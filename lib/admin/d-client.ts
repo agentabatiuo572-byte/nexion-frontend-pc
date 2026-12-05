@@ -426,6 +426,25 @@ export interface D2Withdrawal {
   frozenSource?: string | null;
   /** B233 目标契约，待后端：frozenSource 是 DEPOSIT_INCIDENT 时为 REORG_INVESTIGATING 或 PROVIDER_CONFLICT_HOLD，其余为 null。 */
   depositIncidentKind?: string | null;
+  /** D2: B235（后端已交付）：本轮打款是第几轮，原有提现和首次打款为 1。没有这个键的旧后端按第 1 轮。 */
+  payoutAttemptNo?: number;
+  /** D2: B235（后端已交付）：有 RETRY_PAYOUT 候选、但此刻不能重打时的原因码（19 个资格码，或透传的风险、风险披露码）；能重打或没有候选时为 null。 */
+  retryPayoutBlockedReason?: string | null;
+  /** D2: B239 目标契约，待后端：已退款后又收到打款方结果。没有冲突时为 null；旧后端没有这个键，页面照旧。 */
+  lateConflict?: D2LateConflict | null;
+}
+
+/** D2: B239 目标契约，待后端。needsReview：kind=PAID 且还没对这条冲突登记结论；kind=FAILED 恒为 false。 */
+export interface D2LateConflict {
+  /** 最新一条冲突的凭证号，登记结论时原样带回。 */
+  ref: string;
+  channel: "BANK" | "CREGIS";
+  kind: "PAID" | "FAILED";
+  receivedAt: string;
+  /** 这条冲突之后最近一次成功重查原单的时间，没有为 null。 */
+  recheckedAt: string | null;
+  needsReview: boolean;
+  review: { conclusion: "NO_DUPLICATE" | "RECOVERED"; reason: string; operator: string; reviewedAt: string } | null;
 }
 
 export type D2ReviewAction = "APPROVE" | "DELAY" | "FREEZE" | "UNFREEZE" | "REJECT" | "REFUND";
@@ -1371,6 +1390,33 @@ function d2Integer(value: unknown, field: string, min = 0): number {
   return parsed;
 }
 
+/** D2: B239 目标契约，待后端：按待办的取值校验，对不上整笔按读取失败处理。 */
+function d2LateConflict(value: unknown): D2LateConflict {
+  const row = d2Object(value, "withdrawal.lateConflict");
+  const { channel, kind, needsReview } = row;
+  if ((channel !== "BANK" && channel !== "CREGIS") || (kind !== "PAID" && kind !== "FAILED") || typeof needsReview !== "boolean") d2Invalid("withdrawal.lateConflict");
+  let review: D2LateConflict["review"] = null;
+  if (row.review !== null && row.review !== undefined) {
+    const item = d2Object(row.review, "withdrawal.lateConflict.review");
+    if (item.conclusion !== "NO_DUPLICATE" && item.conclusion !== "RECOVERED") d2Invalid("withdrawal.lateConflict.review.conclusion");
+    review = {
+      conclusion: item.conclusion,
+      reason: d2String(item.reason, "withdrawal.lateConflict.review.reason"),
+      operator: d2String(item.operator, "withdrawal.lateConflict.review.operator"),
+      reviewedAt: d2String(item.reviewedAt, "withdrawal.lateConflict.review.reviewedAt"),
+    };
+  }
+  return {
+    ref: d2String(row.ref, "withdrawal.lateConflict.ref"),
+    channel,
+    kind,
+    receivedAt: d2String(row.receivedAt, "withdrawal.lateConflict.receivedAt"),
+    recheckedAt: row.recheckedAt === null || row.recheckedAt === undefined ? null : d2String(row.recheckedAt, "withdrawal.lateConflict.recheckedAt"),
+    needsReview,
+    review,
+  };
+}
+
 function d2OptionalString(value: unknown, field: string): string {
   if (value === null || value === undefined) return "";
   return d2String(value, field, true);
@@ -1983,6 +2029,11 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
   }
   if (Object.hasOwn(row, "frozenSource")) result.frozenSource = row.frozenSource === null ? null : d2String(row.frozenSource, "withdrawal.frozenSource");
   if (Object.hasOwn(row, "depositIncidentKind")) result.depositIncidentKind = row.depositIncidentKind === null ? null : d2String(row.depositIncidentKind, "withdrawal.depositIncidentKind");
+  // D2: B235 本轮标识和不能重打的原因码：有这个键才带上，码按字符串收，透传的新码不让整页读取失败。
+  if (Object.hasOwn(row, "payoutAttemptNo")) result.payoutAttemptNo = d2Integer(row.payoutAttemptNo, "withdrawal.payoutAttemptNo", 1);
+  if (Object.hasOwn(row, "retryPayoutBlockedReason")) result.retryPayoutBlockedReason = row.retryPayoutBlockedReason === null ? null : d2String(row.retryPayoutBlockedReason, "withdrawal.retryPayoutBlockedReason");
+  // D2: B239 目标契约，待后端：有这个键才带上。
+  if (Object.hasOwn(row, "lateConflict")) result.lateConflict = row.lateConflict === null ? null : d2LateConflict(row.lateConflict);
   if (result.riskScore !== null && (result.riskScore < 0 || result.riskScore > 100)) {
     d2Invalid("withdrawal.financialInvariants");
   }

@@ -48,6 +48,7 @@ import {
   type D2BatchResult,
   type D2CloseAction,
   type D2DevelopmentCapabilities,
+  type D2LateConflict,
   type D2ReviewAction,
   type D2ReviewInput,
   type D2SingleReviewAction,
@@ -586,6 +587,7 @@ const D2_BRANCHES: { from: string[]; trigger: string; to: string[]; note: string
   { from: ["SENT"], trigger: "收到打款结果", to: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], note: "按银行或链上的结果处理，结果不明时继续核对" },
   { from: ["REVIEW_REJECTED"], trigger: "手动退款", to: ["REFUNDED"], note: "仅 USDT 历史遗留记录；提交前先确认钱没有打出去。银行单拒绝时已同时退款" },
   { from: ["TX_FAILED"], trigger: "点「结束本单」", to: ["REFUNDED"], note: "只用于打款方证实失败、钱已自动退回用户余额的单（USDT 和银行卡）。不动钱，也不再打款" },
+  { from: ["TX_FAILED"], trigger: "点「重新打款」", to: ["REVIEW_PASSED"], note: "只用于打款方证实失败、钱已自动退回的 USDT 单。按原单从用户余额再扣原金额和 UVT 抵扣，按原地址重新打款；放行检查全部重跑，大额只给财务主管" },
   { from: ["ADDRESS_INVALID", "TX_FAILED", "TX_ORPHANED"], trigger: "手动退款", to: ["REFUNDED"], note: "只用于没有自动退回记录的旧单，银行单和交给 Cregis 打款的单不给；ERC20 丢失链上确认时冻结并继续占额度，禁止退款；提交前先确认钱没有打出去" },
 ];
 
@@ -747,6 +749,56 @@ function closeCandidates(row: D2Withdrawal): D2CloseAction[] {
   const allowed = row.allowedActions;
   return allowed ? CLOSE_ACTION_ORDER.filter((action) => allowed.includes(action)) : [];
 }
+
+/**
+ * D2: B235 重新打款。D2ReviewAction 不加这个码：现有的提交、重试和批量都不认它，接通前不会被现有写入口带出去。
+ * 按后端 allowedActions 含 RETRY_PAYOUT 显示（D2 说明 5.1）；权限、D5 读权、确认锁和开框时的轮次核对由接线项叠加。
+ */
+function retryCandidate(row: D2Withdrawal) {
+  return row.allowedActions?.includes("RETRY_PAYOUT") === true;
+}
+/** 影响和提交前检查按 D2 说明 5.2 确认框文案表「重新打款」行（OP-51、OP-53）；没有 UVT 抵扣的单不写那一段。 */
+function retryBrief(row: D2Withdrawal) {
+  return {
+    impact: `按原单从用户余额再扣 ${amountText(row.amount)} ${row.asset}${row.nexBurned > 0 ? ` 和 ${row.nexBurned} UVT 抵扣` : ""}，按原地址重新交给 Cregis；打款成功才算完成；打款方证实再次失败的，系统会再自动退回，结果不明的转人工核对。`,
+    check: "先确认上次失败的原因已经排除，理由写清依据或工单号。",
+  };
+}
+/** 大额只给财务主管，超管也不行（B235 规则 3）。后端的原因码不含操作人角色，页面按 addressVerificationRequired 判断。 */
+const RETRY_LARGE_ROLE = "大额重新打款只给财务主管。";
+/**
+ * retryPayoutBlockedReason（B235 规则 10）：一句话写为什么不能重打、去哪处理，常显在按钮旁（OP-126）。
+ * 第 3、5 类透传当前风险和风险披露的码，只收录了常见的，其余写兜底句；码和原值只在「技术信息」（TX-16）。
+ */
+function retryBlockedText(code: string) {
+  switch (code) {
+    case "H1_WITHDRAWAL_DIAL_UNAVAILABLE": return "当前运营阶段的提现设置读不到，不能重新打款；到「运营阶段设置」核对当月设置。";
+    case "A3_STRONG_REVIEW_THRESHOLD_UNAVAILABLE": return "提现强审门槛读不到，分不清是不是大额，不能重新打款；到「系统配置」核对提现强审门槛。";
+    case "K4_RISK_SCORE_UNAVAILABLE": return "这笔现在的风险分算不出来，不能重新打款；稍后刷新再看，一直算不出来时联系风控值班人员。";
+    case "K3_WITHDRAWAL_DECISION_UNAVAILABLE": return "这笔现在的风险规则结论拿不到，不能重新打款；稍后刷新再看，一直拿不到时联系风控值班人员。";
+    case "K3_CURRENT_ROUTE_REQUIRES_FREEZE": return "按现在的提现风险规则，这笔要冻结核验，不能重新打款；到「提现风险规则」核对命中的规则。";
+    case "K3_CURRENT_ROUTE_REQUIRES_DELAY": return "按现在的提现风险规则，这笔要延迟复查，不能重新打款；到「提现风险规则」核对命中的规则。";
+    case "RISK_DISCLOSURE_ACK_REQUIRED": return "用户还没确认现行的风险披露，不能重新打款；用户在 App 里确认后再重打，披露内容在「法律条款与风险披露」。";
+    case "WITHDRAWAL_KILL_SWITCH_DISABLED": return "提现已关停，不能重新打款；到「紧急停用开关」恢复提现后再重打，结束本单照常可用。";
+    case "WITHDRAWAL_GEO_BLOCKED": return "用户所在地区现在不能提现，不能重新打款；到「地区访问限制」核对。";
+    case "WITHDRAWAL_SUBMISSION_TIME_UNAVAILABLE": return "原申请没有提交时间，算不了次数和冷却，不能重新打款；联系值班人员核对这笔的原始记录。";
+    case "H1_COMPLIANCE_THRESHOLD_UNAVAILABLE": return "原申请当月的合规大额线读不到，不能重新打款；到「运营阶段设置」核对当月参数。";
+    case "WITHDRAWAL_COOLDOWN_ACTIVE": return "这笔还在冷却期，不能重新打款；冷却结束后再重打。";
+    case "COVERAGE_UNAVAILABLE": return "兑付覆盖率现在读不到，不能重新打款；稍后刷新再看，一直读不到时联系资金值班人员。";
+    case "COVERAGE_BELOW_REDLINE": return "兑付覆盖率低于红线，不能重新打款；到「资金储备与应付款」补足储备后再重打。";
+    case "WITHDRAWAL_DAILY_LIMIT_EXCEEDED": return "原申请超过用户当天的提现次数上限，不能重新打款；到「提现规则」核对每日次数。";
+    case "WITHDRAWAL_USER_STATUS_BLOCKED": return "用户账户不是正常状态，不能重新打款；到「账户操作」核对，账户恢复正常后再重打。";
+    case "WITHDRAWAL_CLUSTER_RESTRICTED": return "用户所在的账户组被限制提现，不能重新打款；到「多账户风险排查」核对。";
+    case "WITHDRAWAL_WALLET_UNAVAILABLE": return "用户钱包现在读不到，不能重新打款；稍后刷新再看，一直读不到时联系值班人员。";
+    case "D5_BALANCE_RATIO_INVALID": return "余额可提比例读不到或设置不对，不能重新打款；到「提现规则」核对余额可提上限。";
+    case "WITHDRAWAL_BALANCE_LIMIT_EXCEEDED": return "用户现在可提现的 USDT 不够扣原申请金额，不能重新打款；余额够了再重打，不再打款的结束本单。";
+    case "UVT_BALANCE_INSUFFICIENT": return "用户现在的 UVT 不够扣原单的 UVT 抵扣，不能重新打款；UVT 够了再重打，不再打款的结束本单。";
+    case "NEWER_WITHDRAWAL_AFTER_FAILURE": return "用户在这笔失败后又提交过提现，不能重新打款；不再打款的结束本单。";
+    default: return "现在不能重新打款，系统没给出能看懂的原因；联系值班人员核对，原始信息在下方「技术信息」。";
+  }
+}
+/** D2: B239 两种核对结论（D2 说明「待定与已定」第 7 项）。 */
+const LATE_CONCLUSION_LABEL: Record<"NO_DUPLICATE" | "RECOVERED", string> = { NO_DUPLICATE: "没有重复到账", RECOVERED: "重复到账，已另行追回" };
 
 const HOLD_DAYS = /^([1-9]|[1-3][0-9]|4[0-5])$/;
 const HOLD_DAYS_ISSUE = "等待天数要是 1–45 的整数";
@@ -1153,6 +1205,26 @@ function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
       <Fact k="风险">{riskFact(row)}</Fact>
       <Fact k="命中规则">{hitRulesText(row)}</Fact>
       {row.failureReason && !repeatsRisk(reason, riskReasons(row)) && <Fact k={close ? "失败原因" : "冻结原因"}>{reason}</Fact>}
+    </Facts>
+  );
+}
+
+/** D2: B235 重新打款框常显的事实（D2 说明 5.1、B235 规则 3）：重扣的钱是关键数字放第一行（VS-102），完整地址可复制（TX-29），
+ *  风险和放行框同一写法、不标「申请时的」（当期风险由后端提交时重算），能否撤销同放行（OP-47）。 */
+function retryFacts(row: D2Withdrawal, copyAddress: () => void) {
+  return (
+    <Facts>
+      <Fact k="重扣金额" lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
+      <Fact k="重扣 UVT 抵扣">{row.nexBurned > 0 ? `${row.nexBurned} UVT` : "这笔没有 UVT 抵扣"}</Fact>
+      <Fact k="收款地址"><span data-mono>{row.targetAddress}</span>{" "}
+        <IconButton aria-label="复制收款地址" data-size="sm" onClick={copyAddress}><Copy size={13} aria-hidden /></IconButton></Fact>
+      <Fact k="收款网络">{payoutChannel(row)}</Fact>
+      <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
+      <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
+      <Fact k="风险">{riskFact(row)}</Fact>
+      <Fact k="命中规则">{hitRulesText(row)}</Fact>
+      <Fact k="打款轮次">{`第 ${(row.payoutAttemptNo ?? 1) + 1} 次打款`}</Fact>
+      <Fact k="能否撤销" tone={REVIEW_UNDO_TONE.APPROVE}>{REVIEW_UNDO.APPROVE}</Fact>
     </Facts>
   );
 }
@@ -1728,6 +1800,67 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         if (pendingKeys.list().some(record => record.nos.includes(row.withdrawalNo))) throw new Error(REVIEW_NOT_CONFIRMED);
         return submitReview(row, action, reason, undefined, latest => closeRequest(latest, action));
       },
+    };
+  };
+
+  // D2: B235 待接：确认先接占位，不发请求。接线时换成单笔审核提交：action=RETRY_PAYOUT、开框时的 payoutAttemptNo、理由，大额加 addressVerified=true。
+  // latest 是开框时读到的这笔；轮次变了，框里的事实已过时，确认锁住（B235 规则 4）。现在先拿列表里的这笔比，接线时改成开框时重读。
+  const retryRequest = (row: D2Withdrawal, latest?: D2Withdrawal): ActionConfirmReq => {
+    const brief = retryBrief(row);
+    const newerAttempt = latest?.payoutAttemptNo !== undefined && latest.payoutAttemptNo !== row.payoutAttemptNo ? latest.payoutAttemptNo : undefined;
+    return {
+      briefKind: "funds",
+      action: `重新打款 · ${row.withdrawalNo}`,
+      title: "重新打款这笔提现",
+      detail: `当前 ${statusLabel(row.status)}；账户 ${userStatusLabel(row.userStatus)}。确认后立即重新放行这一笔，提交时系统会把放行检查全部重跑一遍，不通过不扣钱。`,
+      facts: retryFacts(row, () => void navigator.clipboard?.writeText(row.targetAddress).then(() => toast("已复制收款地址", "success"), () => toast("复制失败，请手动选择", "error"))),
+      // 大额勾选「地址与风险信息」，默认不勾；是提交条件，不是开框条件（D2 说明 5.2「核实字段」）。
+      businessForm: row.addressVerificationRequired === true ? {
+        kind: "multi-field", title: "大额重新打款核实", fields: [
+          { key: "addressVerified", label: "我已核对地址与风险信息", inputKind: "checkbox", required: true, wide: true, current: "" },
+        ],
+      } : undefined,
+      blockedReason: newerAttempt === undefined ? undefined : `这笔已经有第 ${newerAttempt} 次打款，框里的信息已过时。关闭后重新核对这笔再决定。`,
+      reasonMin: 8,
+      reasonMax: 200,
+      completionCopy: brief.impact,
+      statedBrief: brief,
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      confirmLabel: "确认重新打款",
+      // 直接动钱的最终确认用实心红，同放行（VS-25）。
+      confirmTone: "danger",
+      run: () => { throw new Error("「重新打款」还没接通，本次没有提交，钱和这笔提现都没动。"); },
+    };
+  };
+
+  // D2: B239 待接：确认先接占位，不发请求。接线时换成 POST …/{withdrawalNo}/late-conflict-review，带 Idempotency-Key，请求体 { ref, conclusion, reason }。
+  const lateReviewRequest = (row: D2Withdrawal, conflict: D2LateConflict): ActionConfirmReq => {
+    const brief = { impact: "只记下核对结论，不动钱，不改提现状态；登记后这笔离开「要处理」。", check: "先核对原单的打款结果和用户有没有重复到账，理由写清依据或工单号。" };
+    return {
+      briefKind: "record",
+      action: `登记核对结论 · ${row.withdrawalNo}`,
+      title: "登记冲突的核对结论",
+      detail: "这笔已退款后，打款方又报了「已打款」。这里只记下核对结论：不动钱，不改提现状态，这笔仍是已退款。",
+      facts: <Facts>
+        <Fact k="结束后收到" lead>{`${conflict.channel === "BANK" ? "银行" : "Cregis"}报「已打款」`}</Fact>
+        <Fact k="冲突凭证号"><span data-mono>{conflict.ref}</span></Fact>
+        <Fact k="收到时间">{timeText(conflict.receivedAt)}</Fact>
+        <Fact k="重查原单">{conflict.recheckedAt ? timeText(conflict.recheckedAt) : "还没重查"}</Fact>
+        <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
+      </Facts>,
+      businessForm: { kind: "multi-field", fields: [
+        { key: "conclusion", label: "核对结论", inputKind: "select", segments: true, mustChoose: true, required: true, wide: true, current: "",
+          options: ["NO_DUPLICATE", "RECOVERED"], optionLabels: LATE_CONCLUSION_LABEL },
+      ] },
+      reasonMin: 8,
+      reasonMax: 200,
+      completionCopy: brief.impact,
+      statedBrief: brief,
+      effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
+      confirmLabel: "确认登记",
+      // 只记结论、不动钱，确认用主按钮，不用危险色（VS-25）。
+      confirmTone: "primary",
+      run: () => { throw new Error("「登记核对结论」还没接通，本次没有提交，提现和钱都没动。"); },
     };
   };
 
@@ -2455,6 +2588,37 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     : shown && !submitting && !detailBlockedReason(shown)
       ? bankRecovery ? "点「查询银行打款结果」，不会重新打款。" : cregisRecovery ? "点「核对 Cregis 打款单」，不会重新打款。" : ""
       : "";
+  // D2: B235：按 allowedActions 含 RETRY_PAYOUT 显示，和「结束本单」并列。待接线项叠加权限（finance_d2_withdrawal_refund，财务主管、超管）、D5 读权和确认锁。
+  const retryRow = shown && !scoped && retryCandidate(shown) ? shown : undefined;
+  // 这笔自己不能重打的原因常显在按钮旁（OP-126）：后端的码、门槛读不到（B235 规则 3）、超管遇到大额。加载、读取失败和待确认锁照 detailBlockedReason。
+  const retryBlocked = !retryRow ? undefined
+    : retryRow.retryPayoutBlockedReason ? retryBlockedText(retryRow.retryPayoutBlockedReason)
+    : retryRow.addressVerificationRequired === null ? retryBlockedText("A3_STRONG_REVIEW_THRESHOLD_UNAVAILABLE")
+    : retryRow.addressVerificationRequired && session?.role === "superadmin" ? RETRY_LARGE_ROLE : undefined;
+  // D2: B239 目标契约（待后端）：行上带 lateConflict 时，冲突是什么、重查过没有、核对结论都按它写；没有这个键时下面和今天一样。
+  const conflict = refunded ? shown?.lateConflict ?? undefined : undefined;
+  // 迟到的「失败」只标出来、不用处理；已登记结论的不再要核对（D2 说明「待定与已定」第 7 项）。
+  const lateSettled = conflict?.kind === "FAILED" || !!conflict?.review && !conflict.needsReview;
+  const lateOpen = (lateConflict || !!conflict) && !lateSettled;
+  const lateSummary = conflict?.kind === "FAILED" ? "结束后又报打款失败，不用处理" : lateSettled ? "已登记核对结论" : "结束后又收到打款结果，要核对";
+  const lateNotice = conflict?.kind === "FAILED" ? <Notice tone="neutral">结束后打款方又报打款失败，和这笔已退款的结果一致，没有动钱，不用处理。</Notice>
+    : lateSettled ? undefined
+    : <Notice tone="warn">这条结果没有改这笔提现，也没有动钱，不能当成已打款。{conflict?.recheckedAt ? "已重查原单，核对用户有没有重复到账后登记核对结论。" : lateCheckNext}</Notice>;
+  // 重查过没有、核对结论，一项一行（VS-109）；迟到的失败不用核对，不写。
+  const lateConflictFacts = conflict?.kind === "PAID" && <>
+    <Fact k="重查原单">{conflict.recheckedAt ? timeText(conflict.recheckedAt) : "还没重查"}</Fact>
+    <Fact k="核对结论" tone={conflict.review ? undefined : "warn"}>{conflict.review ? LATE_CONCLUSION_LABEL[conflict.review.conclusion] : "还没登记"}</Fact>
+    {conflict.review && <>
+      <Fact k="核对理由">{conflict.review.reason}</Fact>
+      <Fact k="登记人">{conflict.review.operator}</Fact>
+      <Fact k="登记时间">{timeText(conflict.review.reviewedAt)}</Fact>
+    </>}
+  </>;
+  // 「登记核对结论」只给要核对的那条；没重查过不可点，原因常显并指到重查原单（B239 规则 4、OP-126）。待接线项叠加角色、权限和确认锁。
+  const lateReviewRow = shown && !scoped && conflict?.kind === "PAID" && conflict.needsReview ? conflict : undefined;
+  const lateReviewBlocked = !lateReviewRow || lateReviewRow.recheckedAt ? undefined
+    : `先重查原单，才能登记核对结论${bankRecovery || cregisRecovery ? `：点「${shown?.chain === "BANK-VND" ? "查询银行打款结果" : "核对 Cregis 打款单"}」`
+      : lateRecheckEntry ? `；重查原单要${shown?.chain === "BANK-VND" ? ACTION_ROLE.REFUND : ACTION_ROLE.APPROVE}` : "；这里现在不能重查原单，联系值班人员核对"}。`;
   const simulation = shown && developmentCapabilities?.simulateCooldownExpiry
     && hasAuthority("finance_d2_withdrawal_approve") && developmentSimulationEligible(shown);
   const approveBlocked = shown && detailActions.includes("APPROVE") ? detailBlockedReason(shown, "APPROVE") : undefined;
@@ -2464,19 +2628,21 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const roleNote = !shown ? undefined : needRole ? `${actionLabel(needRole)}这笔需要${needRole === "APPROVE" ? approvalRole(shown) : ACTION_ROLE[needRole]}`
     : needClose ? `${needClose === "CLOSE" ? "结束" : "退款并结束"}这笔需要${CLOSE_ROLE[needClose]}` : undefined;
   // 没有按钮时底部写为什么。后端给了 allowedActions（B233）时：候选都因没权限被滤掉就写没有权限；没有候选但有原因码的，原因写在判断要点，这里只指过去；其余照旧。
-  const idleNote = !shown || detailActions.length || detailCloseActions.length || bankRecovery || cregisRecovery ? undefined
+  const idleNote = !shown || detailActions.length || detailCloseActions.length || bankRecovery || cregisRecovery || retryRow || lateReviewRow ? undefined
     : roleNote ? (b233Actions ? `你没有处理这笔的权限：${roleNote}。` : `${roleNote}，你只能查看。`)
     : b233Actions && blockCode ? "这里现在没有能用的操作，原因见判断要点。"
       : ["TX_ORPHANED", "DEAD"].includes(shown.status.toUpperCase()) ? "这笔打款结果待核对，这里没有可用的操作。到打款方核对，不要重新放行或退款。"
       // 结束后又收到打款结果、自己又不能重查原单时，写谁能查（OP-126），不写「没有人工操作」。
-      : lateConflict ? (lateRecheckEntry ? `重查原单要${shown.chain === "BANK-VND" ? ACTION_ROLE.REFUND : ACTION_ROLE.APPROVE}，你只能查看。` : "这里现在不能重查原单，联系值班人员核对。")
+      : lateOpen ? (lateRecheckEntry ? `重查原单要${shown.chain === "BANK-VND" ? ACTION_ROLE.REFUND : ACTION_ROLE.APPROVE}，你只能查看。` : "这里现在不能重查原单，联系值班人员核对。")
       : "这笔现在没有人工操作。";
   // 常显的只有现在能不能做、为什么不能；放行会怎样收进按钮旁的提示图标（DP-06）。
   // 客服视图只读，不提示做不了的事（ST-39）。随账户冻结的单不给解冻，写去哪解除（OP-126、CP-30）。
-  const decisionNote = shown && !scoped && (detailBlockedReason(shown) ?? approveBlocked ?? (simulation ? simulationBlockedReason(shown) : undefined)
+  const decisionNote = shown && !scoped && (detailBlockedReason(shown) ?? approveBlocked ?? retryBlocked ?? lateReviewBlocked ?? (simulation ? simulationBlockedReason(shown) : undefined)
     ?? (accountFrozenNote ? <>{accountFrozenNote}{idleNote && <span className="d2-note-line">{idleNote}</span>}</> : idleNote));
   const decisionExplain = shown && detailActions.includes("APPROVE") && !approveBlocked
     ? shown.chain === "BANK-VND" ? "点「放行」并确认后立即生效，交给银行打款，打款成功才算完成。" : "点「放行」并确认后立即生效，钱从储备中扣除。"
+    // D2: B235：重新打款会怎样收进按钮旁的提示图标，同放行（DP-06）。
+    : retryRow && !retryBlocked ? "点「重新打款」并确认后立即生效，按原单从用户余额重扣，交给 Cregis 打款，打款成功才算完成。"
     : undefined;
 
   const riskTone = shown ? routingPriorityTone(shown) : undefined;
@@ -2490,10 +2656,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 页面给出「手动退款」的才让人退，其余只指到核对区，不凭状态码下结论（F01、F02）。
   const failed = shown ? ["FAILED", "TX_FAILED"].includes(shown.status.toUpperCase()) : false;
   const b233Fields = shown && [shown.allowedActions, shown.actionBlockedReason, shown.fundsReturned, shown.frozenByAccount,
-    shown.frozenSource, shown.depositIncidentKind].some(value => value !== undefined);
+    shown.frozenSource, shown.depositIncidentKind, shown.payoutAttemptNo, shown.retryPayoutBlockedReason].some(value => value !== undefined);
   // 技术信息关着只写有几项，不露码名（DP-04、TX-16）。
   const techNames = shown ? ([["可做动作", shown.allowedActions], ["不能结束的原因码", shown.actionBlockedReason], ["钱已自动退回", shown.fundsReturned],
-    ["随账户冻结", shown.frozenByAccount], ["冻结来源", shown.frozenSource], ["充值异常类型", shown.depositIncidentKind]] as [string, unknown][])
+    ["随账户冻结", shown.frozenByAccount], ["冻结来源", shown.frozenSource], ["充值异常类型", shown.depositIncidentKind],
+    ["打款轮次", shown.payoutAttemptNo], ["不能重新打款的原因码", shown.retryPayoutBlockedReason]] as [string, unknown][])
     .filter(([, value]) => value !== undefined).map(([name]) => name) : [];
   const techLead = techNames.find(name => name !== "不能结束的原因码") ?? "不能结束的原因";
   const cregisRefundReturned = shown && shown.actionBlockedReason !== "AUTO_REFUND_UNPROVEN"
@@ -2534,17 +2701,17 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const noteRepeatsRisk = shown && !accountFrozen && statusExplain && ["FROZEN", "EXTENDED_HOLD", "DELAYED", "REVIEW_PENDING", "REVIEWING"].includes(shown.status.toUpperCase())
     ? repeatsRisk(lifecycleNote, [riskRoute, ...riskReasons(shown)]) : false;
   // 已结束的单后来又收到打款结果（B233）：要人工核对，不是打款成功，钱也没动。短句在这里，证据在下方渠道区（DP-03）。
-  const stateNote = !shown ? "" : refunded ? (lateConflict ? "结束后打款方又发来打款结果，要核对" : statusExplainOf(shown)) : failed || erc20Blocked || accountFrozen ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给银行打款，按查到的打款结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus || noteRepeatsRisk ? statusExplain : lifecycleNote;
+  const stateNote = !shown ? "" : refunded ? (lateOpen ? "结束后打款方又发来打款结果，要核对" : conflict?.kind === "FAILED" ? "结束后打款方又报打款失败，和已退款一致，不用处理" : conflict?.review ? `结束后又收到打款结果，已登记核对结论：${LATE_CONCLUSION_LABEL[conflict.review.conclusion]}` : statusExplainOf(shown)) : failed || erc20Blocked || accountFrozen ? lifecycleNote : detailProvider ? "按 Cregis 的打款结果结算，不会重新打款。" : shown.chain === "BANK-VND" && ["SENT", "TX_ORPHANED"].includes(shown.status.toUpperCase()) ? "已交给银行打款，按查到的打款结果结算；结果不明时不重发、不手动退款。" : orphaned ? "打款结果不明，不要重新放行" : plainStatus || noteRepeatsRisk ? statusExplain : lifecycleNote;
   // 待审核又没有特别原因时那句是套话，不占判断要点。
   const plainPending = shown ? isReviewPending(shown.status) && (plainStatus || noteRepeatsRisk) : false;
   const delayedRepeat = shown ? !!noteRepeatsRisk && ["EXTENDED_HOLD", "DELAYED"].includes(shown.status.toUpperCase()) : false;
   const judgment: JudgmentRow[] = shown ? [
     { label: "金额", icon: Coins, tone: "money", value: `${amountText(shown.amount)} ${shown.asset}`, reason: `${shown.chain === "BANK-VND" ? "兑换金额" : "到账"} ${amountText(shown.netReceive)} · 手续费 ${amountText(shown.actualFee)}` },
     { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
-    { label: "收款", value: payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
+    { label: "收款", value: (shown.payoutAttemptNo ?? 1) > 1 ? `${payoutChannel(shown)}，第 ${shown.payoutAttemptNo} 次打款` : payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)}，${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits]), ...hitRuleIds(shown)].join(" · ") },
-    ...(plainPending || delayedRepeat ? [] : [{ label: "说明", state: (orphaned || accountFrozen || lateConflict) && !blockText ? "warn" as const : undefined, value: stateNote,
-      reason: lateConflict ? `钱已退回用户余额，这条结果没有再动钱 · 核对见下方「${lateArea}」` : accountFrozen ? `随账户冻结 · ${FROZEN_SOURCE_LABEL[shown.frozenSource ?? ""] ?? "来源没能确认"}` : holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : failed ? failedNote : orphaned && !plainStatus ? lifecycleNote : undefined }]),
+    ...(plainPending || delayedRepeat ? [] : [{ label: "说明", state: (orphaned || accountFrozen || lateOpen) && !blockText ? "warn" as const : undefined, value: stateNote,
+      reason: lateConflict || conflict ? `钱已退回用户余额，这条结果没有再动钱 · ${lateOpen ? "核对" : "记录"}见下方「${lateArea}」` : accountFrozen ? `随账户冻结 · ${FROZEN_SOURCE_LABEL[shown.frozenSource ?? ""] ?? "来源没能确认"}` : holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : failed ? failedNote : orphaned && !plainStatus ? lifecycleNote : undefined }]),
     // 不能结束的原因常显，不论还有没有别的按钮（OP-149、DP-03）。
     ...(blockText ? [{ label: "不能结束", state: "warn" as const, value: blockText.why, reason: blockText.check }] : []),
     ...(detailActions.includes("APPROVE") ? [{ label: "兑付覆盖率", state: !canReadD5 || !d5 ? "warn" as const : coverageBelow ? "danger" as const : undefined, value: !canReadD5 ? "无权限" : d5 ? `${fmtPct(d5.coverageRatio)}，红线 ${fmtConfigPct(d5.redlinePct)}` : "读取失败" }] : []),
@@ -2821,6 +2988,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     // 冻结、延迟的原因只是风险规则时，风险列第二行已经写了，状态列不再写一遍（DT-12）；悬停仍是全文。
                     const lifecycle = lifecycleSummary(row);
                     const lifecycleSub = hitCount && repeatsRisk(lifecycle, [`风险规则：${routeLabel(row.k3RiskRoute)}`, ...riskReasons(row)]) ? undefined : lifecycle;
+                    // D2: B239：已退款又收到「已打款」、要核对的单，在状态旁标出，任何分组都显示；迟到的失败不标（needsReview 恒为 false）。
+                    const conflictMark = row.lateConflict?.needsReview === true;
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
                       {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
@@ -2832,7 +3001,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={amountText(row.amount)} sub={`${row.chain === "BANK-VND" ? "兑换" : "到账"} ${amountText(row.netReceive)}`} /></Td>}
                       <Td><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={hitCount ? reviewBasis : undefined} /></Td>
-                      <Td className="d2-status-cell"><Cell main={<StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>} sub={pendingRow ? "有操作结果未知" : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSub} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycle} /></Td>
+                      <Td className="d2-status-cell"><Cell main={<><StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSub} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycle} /></Td>
                       {columns.isVisible("asset") && <Td><Cell main={<span title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}>{row.chain === "BANK-VND" ? "越南银行卡" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
                       {columns.isVisible("fee") && <Td align="right"><Cell num main={amountText(row.actualFee)} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
                       {columns.isVisible("account") && <Td><Cell main={`账户 ${userStatusLabel(row.userStatus)}`} sub={`近 24h ${row.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}`} /></Td>}
@@ -2862,12 +3031,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       footer={shown && !scoped && <Decision note={drawerResult.length > 0 ? <>{decisionNote}{drawerResult}</> : decisionNote} explain={decisionExplain}
         danger={detailActions.includes("REJECT") ? decisionButton(shown, "REJECT") : detailActions.includes("REFUND") ? decisionButton(shown, "REFUND")
           : detailCloseActions.length > 0 ? <>{detailCloseActions.map((action) => closeButton(shown, action))}</> : undefined}
-        others={<>{drawerQuery}{(["DELAY", "FREEZE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}</>}
+        others={<>{drawerQuery}{(["DELAY", "FREEZE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}
+          {lateReviewRow && <Button disabled={!!submitting} disabledReason={detailBlockedReason(shown) ?? lateReviewBlocked}
+            onClick={() => openActionConfirm(lateReviewRequest(shown, lateReviewRow), shown.withdrawalNo)}>登记核对结论</Button>}</>}
         primary={<>
           {bankRecovery && bankDetail && <Button variant="primary" disabled={!!submitting} disabledReason={detailBlockedReason(shown)} onClick={() => confirmBankRequery(shown, bankDetail)}>查询银行打款结果</Button>}
           {cregisRecovery && cregisDetail && <Button variant="primary" disabled={!!submitting} disabledReason={detailBlockedReason(shown)} onClick={() => confirmCregisRecovery(shown, cregisDetail)}>核对 Cregis 打款单</Button>}
           {simulation && <Button variant="primary" disabled={!!submitting} disabledReason={simulationBlockedReason(shown)} onClick={() => confirmDevelopmentSimulation(shown)}>模拟冷却到期</Button>}
           {(["UNFREEZE", "APPROVE"] as const).filter((action) => detailActions.includes(action)).map((action) => decisionButton(shown, action))}
+          {retryRow && <Button variant="primary" disabled={!!submitting} disabledReason={detailBlockedReason(retryRow) ?? retryBlocked}
+            onClick={() => openActionConfirm(retryRequest(retryRow, rows.records.find((row) => row.withdrawalNo === retryRow.withdrawalNo)), retryRow.withdrawalNo)}>重新打款</Button>}
         </>} />}>
       {shown && <>
         {!scoped && pendingNos.has(shown.withdrawalNo) && drawerTopNote && <Notice tone="warn">{drawerTopNote}</Notice>}
@@ -2882,13 +3055,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <RawRecord label="查看风险原始记录" content={<div className="rd-stack"><p>{shown.riskReason || "—"}</p><p>{shown.riskScoreBreakdown || "—"}</p><p>{shown.hitRules || "—"}</p></div>} />
           </div>
         </Fold>
-        {isCregisWithdrawal(shown) && <Fold inset title="Cregis 打款核对" icon={Link2} alert={!!channelError || !detailLoading && !detailError && (!cregisDetail || cregisDetail.canRecover || !!lateCregisConflict)} alertTone={cregisDetail?.canRecover ? "danger" : "warn"}
-          summary={lateCregisConflict ? "结束后又收到打款结果，要核对" : cregisDetail ? (detailProvider ? cregisStatusLabel(cregisDetail.state) : "未经 Cregis 打款") : detailError ? "还没读取" : "暂时无法获取"}>
+        {isCregisWithdrawal(shown) && <Fold inset title="Cregis 打款核对" icon={Link2} alert={!!channelError || !detailLoading && !detailError && (!cregisDetail || cregisDetail.canRecover || (!!lateCregisConflict || conflict?.channel === "CREGIS") && lateOpen)} alertTone={cregisDetail?.canRecover ? "danger" : "warn"}
+          summary={lateCregisConflict || conflict?.channel === "CREGIS" ? lateSummary : cregisDetail ? (detailProvider ? cregisStatusLabel(cregisDetail.state) : "未经 Cregis 打款") : detailError ? "还没读取" : "暂时无法获取"}>
           {cregisDetail ? <>
             {/* 结束后又收到打款结果（B233）：先一句是什么、下一步，证据在下面（DP-03、OP-126）。不算打款成功，没有动钱。 */}
-            {lateCregisConflict && <Notice tone="warn">
-              这条结果没有改这笔提现，也没有动钱，不能当成已打款。{lateCheckNext}
-            </Notice>}
+            {(lateCregisConflict || conflict?.channel === "CREGIS") && lateNotice}
             <Facts>
             <Fact k="打款渠道">{detailProvider ? "Cregis" : "未经 Cregis 打款"}</Fact>
             <Fact k="打款单号（CID）">{cregisDetail.providerCid ?? (detailProvider ? "还没有，需到 Cregis 查询" : "—")}</Fact>
@@ -2912,17 +3083,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               {lateCregisConflict.txid && <Fact k="报来的交易哈希"><span data-mono title={lateCregisConflict.txid}>{`${lateCregisConflict.txid.slice(0, 8)}…${lateCregisConflict.txid.slice(-6)}`}</span>{" "}
                 <IconButton aria-label="复制交易哈希" data-size="sm" onClick={() => void navigator.clipboard?.writeText(lateCregisConflict.txid ?? "").then(() => toast("已复制交易哈希", "success"), () => toast("复制失败，请手动选择", "error"))}><Copy size={13} aria-hidden /></IconButton></Fact>}
             </>}
+            {conflict?.channel === "CREGIS" && lateConflictFacts}
           </Facts>
             {lateCregisConflict && <RawRecord label="查看这条结果的原始编号" content={<span data-mono>{lateCregisConflict.eventNo}</span>} />}
           </>
             : channelReadState}
         </Fold>}
-        {shown.chain === "BANK-VND" && <Fold inset title="银行打款" icon={Landmark} alert={!!channelError || !detailLoading && !detailError && (!!lateBankConflict || bankDetail?.beneficiaryEligibility?.canWithdraw !== true || bankDetail?.state === "MANUAL_REVIEW")}
-          summary={lateBankConflict ? "结束后又收到打款结果，要核对" : bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
+        {shown.chain === "BANK-VND" && <Fold inset title="银行打款" icon={Landmark} alert={!!channelError || !detailLoading && !detailError && ((!!lateBankConflict || conflict?.channel === "BANK") && lateOpen || bankDetail?.beneficiaryEligibility?.canWithdraw !== true || bankDetail?.state === "MANUAL_REVIEW")}
+          summary={lateBankConflict || conflict?.channel === "BANK" ? lateSummary : bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
           {bankDetail ? <>
-            {lateBankConflict && <Notice tone="warn">
-              这条结果没有改这笔提现，也没有动钱，不能当成已打款。{lateCheckNext}
-            </Notice>}
+            {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
             <Facts>
             <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
             <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
@@ -2942,6 +3112,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               <Fact k="报来时间">{bankEvidenceTime(lateBankConflict.checkedAt)}</Fact>
               <Fact k="这条结果的凭证"><span data-mono>{lateBankConflict.evidenceRef}</span></Fact>
             </>}
+            {conflict?.channel === "BANK" && lateConflictFacts}
           </Facts>{(bankDetail.lastError || !refunded) && <p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按打款方返回的结果自动结算；银行接单不代表已到账"}</p>}</>
             : channelReadState}
         </Fold>}
@@ -3023,6 +3194,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               {shown.frozenByAccount !== undefined && <Fact k="随账户冻结"><span data-mono>{String(shown.frozenByAccount)}</span></Fact>}
               {shown.frozenSource !== undefined && <Fact k="冻结来源"><span data-mono>{shown.frozenSource ?? "null"}</span></Fact>}
               {shown.depositIncidentKind !== undefined && <Fact k="充值异常类型"><span data-mono>{shown.depositIncidentKind ?? "null"}</span></Fact>}
+              {/* D2: B235 本轮标识和不能重打的原因码原值。 */}
+              {shown.payoutAttemptNo !== undefined && <Fact k="打款轮次"><span data-mono>{shown.payoutAttemptNo}</span></Fact>}
+              {shown.retryPayoutBlockedReason !== undefined && <Fact k="不能重新打款的原因码"><span data-mono>{shown.retryPayoutBlockedReason ?? "null"}</span></Fact>}
             </Facts>
           </Fold>}
       </>}
