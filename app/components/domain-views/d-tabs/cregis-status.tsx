@@ -345,8 +345,8 @@ const TERMINAL_OBSERVATION: Record<string, HoldInfo> = {
 };
 /** 链上待核对转人工后，主状态按原因写（accept 规则 9），不统写「链上记录不符待核对」。 */
 const OBSERVATION_STATE: Record<string, string> = {
-  TRADE_AMBIGUOUS: "对上多条记录待核对", AMOUNT_REQUIRES_REVIEW: "金额待人工核对",
-  PROVIDER_FAILED_HOLD: "收款服务报失败待核对", PROVIDER_MISMATCH_HOLD: "收款服务记录不符待核对", DISPUTED_RECEIPT: "冲突回调待核对",
+  TRADE_AMBIGUOUS: "待人工核对", AMOUNT_REQUIRES_REVIEW: "待人工核对",
+  PROVIDER_FAILED_HOLD: "待人工核对", PROVIDER_MISMATCH_HOLD: "待人工核对", DISPUTED_RECEIPT: "待人工核对",
 };
 const terminalObservation = (row: ExceptionRow) => {
   const reason = getCregisTerminalObservationReason(row);
@@ -539,7 +539,8 @@ function observedReviewId(entry: ExceptionEntry): string | undefined {
 /** 列表标签和详情「状态」同一个叫法（look2 N3）：系统在处理的都叫「系统处理中」。 */
 function entryState(entry: ExceptionEntry) {
   const { row } = entry;
-  if (entry.queue === "failedDeliveries") return entry.counted ? "要人处理" : "系统处理中";
+  if (!entry.counted) return "系统处理中";
+  if (entry.queue === "failedDeliveries") return "要人处理";
   if (entry.queue === "heldDeliveries") return "已挂起";
   if (entry.queue === "pendingDeliveries") return "等待处理";
   if (entry.queue === "unattributed") return cregisStateText("UNATTRIBUTED_HOLD");
@@ -604,7 +605,7 @@ function entryConclusion(entry: ExceptionEntry): ReactNode {
     case "unattributed": return lookup(OBSERVATION_REASON, row.reason)?.short ?? "地址无归属或转账早于分配";
     case "providerMissing": return lookup(OBSERVATION_REASON, row.reason)?.short ?? terminalObservation(row)?.short
       ?? (entry.handling === "retry" || entry.handling === "internal" ? automaticFailureConclusion(entry) : undefined);
-    default: return entry.counted ? undefined : `${entryState(entry)}${age}`;
+    default: return entry.counted ? undefined : `${cregisStateText(entry.row.state ?? entry.row.status)}${age}`;
   }
 }
 /** 详情「状态」一行的原因：发生了什么。 */
@@ -1671,7 +1672,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           { label: "金额", icon: Coins, tone: "money", value: entryAmount(entry.row) == null ? "—" : `${usdt(String(entryAmount(entry.row)))} USDT` },
           // 颜色和列表标签一致（entryTag、look2 N3）；原因码、错误码收进问号（look2 N4、TX-05），查证时再看。
           { label: "状态", value: entryState(entry), state: !entry.counted ? "progress" : entry.queue === "failedDeliveries" ? "danger" : String(entry.row.state ?? entry.row.status) === "UNKNOWN" ? "warn" : undefined,
-            reason: <>{entryWhat(entry)}{entryCodes(entry) && <Explain label="技术信息" content={entryCodes(entry)} />}</> },
+            reason: entryWhat(entry) || entryCodes(entry) ? <>{entryWhat(entry)}{entryCodes(entry) && <Explain label="技术信息" content={entryCodes(entry)} />}</> : undefined },
           { label: "网络", value: rowNetwork(entry.row) ?? "网络待核实" },
         ]} />
         {entryUser && <D1UserBlock row={entryUser} href={userHref(entryUser)} />}
