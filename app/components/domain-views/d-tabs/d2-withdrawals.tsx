@@ -775,6 +775,7 @@ function retryBlockedText(code: string) {
     case "H1_WITHDRAWAL_DIAL_UNAVAILABLE": return "当前运营阶段的提现设置读不到，不能重新打款；到「运营阶段设置」核对当月设置。";
     case "A3_STRONG_REVIEW_THRESHOLD_UNAVAILABLE": return "提现强审门槛读不到，分不清是不是大额，不能重新打款；到「系统配置」核对提现强审门槛。";
     case "K4_RISK_SCORE_UNAVAILABLE": return "这笔现在的风险分算不出来，不能重新打款；稍后刷新再看，一直算不出来时联系风控值班人员。";
+    case "K3_WITHDRAWAL_FACTS_UNAVAILABLE": return "这笔现在的风险资料读不到，不能重新打款；稍后刷新再看，一直读不到时联系风控值班人员。";
     case "K3_WITHDRAWAL_DECISION_UNAVAILABLE": return "这笔现在的风险规则结论拿不到，不能重新打款；稍后刷新再看，一直拿不到时联系风控值班人员。";
     case "K3_CURRENT_ROUTE_REQUIRES_FREEZE": return "按现在的提现风险规则，这笔要冻结核验，不能重新打款；到「提现风险规则」核对命中的规则。";
     case "K3_CURRENT_ROUTE_REQUIRES_DELAY": return "按现在的提现风险规则，这笔要延迟复查，不能重新打款；到「提现风险规则」核对命中的规则。";
@@ -1809,7 +1810,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // latest 是开框时读到的这笔；轮次变了，框里的事实已过时，确认锁住（B235 规则 4）。现在先拿列表里的这笔比，接线时改成开框时重读。
   const retryRequest = (row: D2Withdrawal, latest?: D2Withdrawal): ActionConfirmReq => {
     const brief = retryBrief(row);
-    const newerAttempt = latest?.payoutAttemptNo !== undefined && latest.payoutAttemptNo !== row.payoutAttemptNo ? latest.payoutAttemptNo : undefined;
+    const newerAttempt = latest?.payoutAttemptNo !== undefined && latest.payoutAttemptNo > (row.payoutAttemptNo ?? 1) ? latest.payoutAttemptNo : undefined;
     return {
       briefKind: "funds",
       action: `重新打款 · ${row.withdrawalNo}`,
