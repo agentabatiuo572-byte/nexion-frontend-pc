@@ -129,8 +129,17 @@ export async function exceptionList(path: string, beforeId?: string, scope?: Exc
   scope?.assertOwner();
   const response = await financeAdminRequest<unknown>(`/cregis${path}${path.includes("?")?"&":"?"}limit=20&beforeId=${beforeId ? exceptionId(beforeId) : "0"}`, { bankManualAuthEpoch: scope?.authEpoch });
   scope?.assertOwner();
-  return exceptionPage(response, EXCEPTION_USER_FIELDS[path.split("?")[0]]);
+  const page = exceptionPage(response, EXCEPTION_USER_FIELDS[path.split("?")[0]]);
+  // B252：退款工单的派发拦截原因是字符串数组；旧后端没有这个字段。
+  if (path === "/refunds/cases" && page.records.some(row => row.dispatchHoldReasons !== undefined
+    && !(Array.isArray(row.dispatchHoldReasons) && row.dispatchHoldReasons.every(code => typeof code === "string")))) {
+    throw new Error("收到的数据不完整，已停止显示");
+  }
+  return page;
 }
+
+/** B252：已批准退款被资金风险挡住时本轮命中的原因（exceptionList 已校验）；undefined 是旧后端没有这个字段。 */
+export const getCregisRefundHoldReasons = (row: ExceptionRecord) => row.dispatchHoldReasons as readonly string[] | undefined;
 
 export async function readRefundFeePolicy(scope?: ExceptionRequestScope) {
   const value = await exceptionRead("/refunds/fee-policy", scope);
