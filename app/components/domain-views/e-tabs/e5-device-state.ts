@@ -2,6 +2,32 @@ import { CirclePause, PowerOff, type LucideIcon } from "lucide-react";
 import { canActivateE5Device, type E5Device, type E5SimState } from "@/lib/admin/e5-client";
 import type { StateTone } from "@/app/components/rd";
 
+const TASK_REASON_TEXT = new Map([
+  ["ArithmeticException", "任务处理时发生计算错误"],
+  ["IllegalArgumentException", "任务数据不符合处理要求"],
+  ["SIMULATED_WALLET_UNAVAILABLE", "暂时无法读取钱包信息"],
+  ["SIMULATED_TASK_WALLET_CHANGED", "钱包信息已变更，暂时无法结算收益"],
+  ["SIMULATED_TASK_CREDIT_CONFLICT", "收益入账核对未通过"],
+  ["MONTHLY_TARGET_CREDIT_CONFLICT", "收益入账核对未通过"],
+  ["SIMULATED_TASK_SETTLEMENT_CONFLICT", "任务结算状态不一致"],
+  ["SIMULATED_TASK_IDENTITY_CONFLICT", "任务记录与设备状态不一致"],
+  ["SIMULATED_RUNTIME_IDENTITY_CONFLICT", "设备运行状态不一致"],
+  ["SIMULATED_TASK_CREATION_CONFLICT", "任务暂未创建成功"],
+  ["SIMULATED_LEGACY_NOT_DRAINED", "旧任务尚未结清"],
+  ["SKU_POOL_TARGET_REQUIRED", "商品任务池缺少收益目标设置"],
+  ["DEVICE_PAUSED", "设备已暂停"],
+  ["DEVICE_STOPPED", "设备已停止"],
+  ["AFTER_CURRENT", "当前任务结束后已停用"],
+  ["ORDER_REFUND", "设备订单已退款"],
+  ["PROMOTION_REFUND", "设备赠送已撤销"],
+  ["DEVICE_REPLACED", "设备已置换"],
+]);
+
+export function e5TaskReasonText(raw: E5Device["simLastError"]): string {
+  const code = raw?.trim();
+  return code ? TASK_REASON_TEXT.get(code) ?? "系统暂时无法处理这项任务" : "未提供错误原因";
+}
+
 export const E5_STATES: Record<E5SimState, { label: string; tone: StateTone; reason: string; icon?: LucideIcon }> = {
   WAITING_ACTIVATION: { label: "待激活", tone: "neutral", reason: "点「激活」或申请强制激活，以行上的操作为准；每人最多 6 台，包含手机。" },
   WAITING_INIT: { label: "等待初始化", tone: "progress", reason: "系统会自动开始，无需操作。" },
@@ -12,7 +38,7 @@ export const E5_STATES: Record<E5SimState, { label: string; tone: StateTone; rea
   CLOSING: { label: "停用中", tone: "progress", reason: "当前单结束后停用，仍占设备名额，不再接新任务。" },
   STOPPED: { label: "已停用", tone: "done", reason: "设备已停止。仍归原用户的可以申请强制激活，运营用「设备回收」回收的可以申请撤销回收；记录了置换、退役、退款或赠送撤销的不能。" },
   UNBOUND: { label: "已解绑", tone: "done", reason: "已不归原用户，不能再激活。" },
-  ERROR: { label: "出错重试中", tone: "danger", reason: "系统每 30 秒自动重试，原错误和下次重试时间见设备详情。" },
+  ERROR: { label: "出错重试中", tone: "danger", reason: "系统每 30 秒自动重试，错误原因和下次重试时间见设备详情。" },
   SIM_OFF: { icon: PowerOff, label: "任务已关闭", tone: "neutral", reason: "任务已关闭，本页只读。" },
 };
 
