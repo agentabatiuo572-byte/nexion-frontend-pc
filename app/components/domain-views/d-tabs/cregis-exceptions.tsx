@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Coins, FileCheck2, HandCoins, Receipt, RotateCcw, Undo2, User } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, Field, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, Notice, Select, StatusTag, Steps,
+  BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, Notice, Select, StatusTag, Steps,
   Table, Td, Textarea, Th, Tr,
 } from "@/app/components/rd";
 import type { KeyValueRow, StateTone } from "@/app/components/rd";
@@ -12,7 +12,7 @@ import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/a
 import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, type D1RelatedObject } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
+import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isCregisRefundInProgress, isExceptionId, parseCregisUser,
   type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
@@ -38,14 +38,68 @@ const feePolicyChanged = (row: ExceptionRecord, policy: ExceptionRecord) =>
   typeof row.expectedPolicyVersion === "number" && row.expectedPolicyVersion !== policy.version;
 const isMaker = (row: ExceptionRecord, adminId: unknown) => String(row.makerId) === String(adminId);
 const FEE_POLICY_STALE = "手续费规则在这条申请之后改过，这条申请已过期；请拒绝它，需要时重新申请";
+const REFUND_REQUOTE_REJECTIONS = new Set([
+  "CREGIS_REFUND_EVIDENCE_CHANGED",
+]);
+const REFUND_RESIGN_REJECTIONS = new Set([
+  "CREGIS_EXCEPTION_CHALLENGE_INVALID_OR_EXPIRED", "CREGIS_EXCEPTION_EVIDENCE_EXPIRED",
+  "CREGIS_EXCEPTION_EVIDENCE_CHANGED", "CREGIS_EXCEPTION_CHAIN_CHANGED", "CREGIS_EXCEPTION_SIGNATURE_INVALID",
+]);
+/** 原路退款被拒后，确认框里写下一步：先关掉框，再点抽屉里的哪个按钮（ISS-04、D1R2-01）。 */
+const REFUND_NEXT_STEP = {
+  "recheck-quote": "先关掉这个框，在原路退款抽屉里重新点「核对归属与资金证据」读最新报价。",
+  "sign-again": "先关掉这个框，在原路退款抽屉里点「生成钱包签名原文」。",
+  "source-blocked": "先关掉这个框，再按上面说的处理。",
+} as const;
+/** 抽屉里这一步的标题，按 fix2 的三种恢复方式分开写（N02）。 */
+const REFUND_STEP_TITLE = {
+  "recheck-quote": "原报价已作废，要重新核对",
+  "sign-again": "原签名证明已失效，要重新生成并签名",
+  "source-blocked": "这笔现在不能原路退款",
+} as const;
+/** 这笔现在退不了：重新签名、重新核对都过不了，抽屉里不留能点的下一步（手续费没配置、净额不为正也在这里，uifix4 C01）。 */
+const REFUND_SOURCE_REJECTIONS = new Set([
+  "CREGIS_REFUND_FEE_NOT_CONFIGURED", "CREGIS_REFUND_NET_NOT_POSITIVE",
+  "CREGIS_EXCEPTION_SOURCE_CHANGED", "CREGIS_EXCEPTION_SOURCE_MISSING", "CREGIS_REFUND_SOURCE_NOT_ELIGIBLE",
+  "CREGIS_EXCEPTION_OWNER_CONFLICT", "CREGIS_EXCEPTION_SOURCE_ALREADY_ATTRIBUTED", "CREGIS_EXCEPTION_CHALLENGE_USED",
+]);
+
+/** 已批准的退款发送前，系统按这几项核对（后端 requireDispatchSafe，copy4 F01、F02）；底栏不承诺处理完哪一项就会发送。 */
+const REFUND_RISK_HOLD_NOTE = "这张工单不用再操作。挡住它的风险都解除后，系统会自动重试发送。";
+const REFUND_RISK_HOLD_EXPLAIN = <>
+  <p>有下面任一项，系统都先不发送：</p>
+  <p>· 没解除的紧急告警</p>
+  <p>· 别的异常或回调没处理完，含「系统处理中」</p>
+  <p>· 别的退款在发送、等链确认或结果未知</p>
+  <p>· 这个网络的出款未就绪</p>
+  <p>· 系统正在创建收款地址，或处在紧急停用</p>
+  <p>告警和出款状态到「收款状态」看；异常和回调到「异常处理」看。</p>
+  <p>看不出是哪项，联系值班人员。</p>
+</>;
+/** 重新生成原文时链上记录还是对不上：这笔现在退不了，不再叫人重新生成（fix3 D1R3-03）。 */
+const REFUND_CHAIN_STILL_CHANGED = "重新生成后链上记录仍和这笔入金对不上；联系值班人员核对。";
+
+export function getCregisRefundRecovery(failure: unknown) {
+  if (!(failure instanceof DRequestError) || (failure.status !== 409 && failure.code !== 409) || !failure.reasonCode) return undefined;
+  if (REFUND_REQUOTE_REJECTIONS.has(failure.reasonCode)) return "recheck-quote";
+  if (REFUND_RESIGN_REJECTIONS.has(failure.reasonCode)) return "sign-again";
+  if (REFUND_SOURCE_REJECTIONS.has(failure.reasonCode)) return "source-blocked";
+}
+type RefundRecovery = keyof typeof REFUND_STEP_TITLE;
+type ProofFailure = { step: "prepare" | "preview"; tone: "danger" | "warn"; unknown: boolean; text: string; recovery?: RefundRecovery };
+type RefundSourceBlock = ProofFailure & { recovery: "source-blocked"; reasonCode: string };
+
 const feeFormValues = (policy: ExceptionRecord) => ({
   mode: String(policy.mode),
   fee: policy.mode === "FIXED_USDT" ? String(policy.feeUsdt ?? "0") : "0",
 });
 type FeeFormValues = ReturnType<typeof feeFormValues>;
 
-/** 认领或退款的来源：低额入金（EVENT）、未归属链上入金（OBSERVATION）。 */
-export type ClaimSource = { sourceType: string; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null; dust: boolean; user: CregisUser | null; cid?: string };
+type ClaimAction = "LOW_AMOUNT_CREDIT" | "CLAIM_CREDIT" | "REFUND_ORIGIN";
+export type ClaimSource = {
+  sourceType: "EVENT" | "OBSERVATION"; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null;
+  allowedActions: readonly [ClaimAction, ...ClaimAction[]]; user: CregisUser | null; cid?: string;
+};
 export type RecoveredChallenge = { request: ExceptionRecord; challenge: ExceptionRecord };
 type CaseKind = "claim" | "refund" | "incident" | "reorg";
 const CASE_TITLE: Record<CaseKind, string> = { claim: "认领工单", refund: "退款工单", incident: "重组事件", reorg: "重组处置提案" };
@@ -89,7 +143,8 @@ function caseRows(row: ExceptionRecord): KeyValueRow[] {
 type OperationsProps = {
   canManage: boolean; openActionConfirm: DCtx["openActionConfirm"]; sources: ClaimSource[];
   claim: ClaimSource | null; onClaimClose: () => void; onLowAmountReview: (source: ClaimSource) => void;
-  onChanged: () => void; onPendingChanged: () => void; lowAmountReviewPending: boolean;
+  onChanged: () => void; onPendingChanged: () => void; reviewPending: boolean;
+  onReadRefundCases: (records: ExceptionRecord[]) => void;
   lowAmountLookupNote?: string; lowAmountLookupBusy: boolean;
   recoveredChallenge?: RecoveredChallenge | null;
 };
@@ -99,7 +154,7 @@ export function CregisExceptionOperations(props: OperationsProps) {
   return <OwnedExceptionOperations key={`${session.adminId}:${epoch}:${adminAuthLifecycleEpoch()}:${props.canManage}:${session.authorities.join("|")}`}
     {...props} owner={session.adminId} ownerEpoch={epoch} />;
 }
-function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim, onClaimClose, onLowAmountReview, onChanged, onPendingChanged, lowAmountReviewPending, lowAmountLookupNote, lowAmountLookupBusy, recoveredChallenge, owner, ownerEpoch }: OperationsProps & { owner: number; ownerEpoch: number }) {
+function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim, onClaimClose, onLowAmountReview, onChanged, onPendingChanged, reviewPending, onReadRefundCases, lowAmountLookupNote, lowAmountLookupBusy, recoveredChallenge, owner, ownerEpoch }: OperationsProps & { owner: number; ownerEpoch: number }) {
   const session = useAdminAuth(state => state.session);
   const canRefund = canManage && (session?.authorities ?? []).includes("finance_d2_withdrawal_approve");
   const lifecycleEpoch = useRef(adminAuthLifecycleEpoch()).current;
@@ -123,6 +178,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const [errors, setErrors] = useState<Partial<Record<ReadSection, string>>>({});
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (!loading && !errors.refund) onReadRefundCases(refunds.records);
+  }, [errors.refund, loading, onReadRefundCases, refunds.records]);
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<{ kind: CaseKind; id: string } | null>(null);
   /** 四张处置表各自「加载更早」失败的原因，留在各自按钮旁，再点就是重试（ST-10，同入金复核工单）。 */
@@ -222,14 +280,25 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   };
   const readBlock = loading ? "正在加载最新数据" : busy ? "正在提交" : undefined;
   const approval = <StatusTag tone="progress" filled>另一位管理员复核后生效</StatusTag>;
-  const confirm = (spec: { kind: OperatorBriefKind; action: string; title: string; path: string; body: ExceptionRecord; relatedObject?: D1RelatedObject; detail: string; confirmLabel: string; danger?: boolean; review?: boolean; facts?: React.ReactNode; completion?: string; feeApprovalCaseId?: string }) => {
+  const confirm = (spec: { kind: OperatorBriefKind; action: string; title: string; path: string; body: ExceptionRecord; relatedObject?: D1RelatedObject; detail: string; confirmLabel: string; danger?: boolean; review?: boolean; facts?: React.ReactNode; completion?: string; feeApprovalCaseId?: string; onRefundRejected?: (error: unknown) => void }) => {
     const held = d1PendingObjectReason(`/cregis${spec.path}`, spec.body, spec.relatedObject);
     if (held) { setError(held); return; }
     openActionConfirm({ briefKind: spec.kind,
     action: spec.action, title: spec.title, detail: spec.detail, reasonMin: 10, reasonMax: 200, confirmLabel: spec.confirmLabel, confirmTone: spec.danger ? "danger" : "primary",
     effect: spec.review ? <><StatusTag tone="progress" filled>立即生效</StatusTag>{spec.danger && spec.kind === "funds" && spec.confirmLabel === "确认复核" && <IrreversibleTag />}</> : approval, facts: spec.facts,
     completionCopy: spec.completion ?? (spec.review ? "复核通过后系统会再次独立核验，再执行。" : "提交后需另一位管理员复核才执行。"),
-    run: reason => mutate(spec.path, { ...spec.body, reason }, spec.relatedObject, spec.feeApprovalCaseId),
+    run: async reason => {
+      try {
+        await mutate(spec.path, { ...spec.body, reason }, spec.relatedObject, spec.feeApprovalCaseId);
+      } catch (failure) {
+        const recovery = spec.onRefundRejected && getCregisRefundRecovery(failure);
+        if (spec.onRefundRejected && recovery) {
+          if (owns()) spec.onRefundRejected(failure);
+          throw new ConfirmReadConflict(undefined, `${displayAdminError(failure)}${REFUND_NEXT_STEP[recovery]}`, true);
+        }
+        throw failure;
+      }
+    },
   }); };
   const pageMore = async (kind: CaseKind, page: ExceptionPage) => {
     const scope = scopeFor(); scope.assertOwner();
@@ -368,8 +437,10 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       : undefined;
     const disabledReason = pendingProposal ? `这个事件已有待复核的处置提案 #${label(pendingProposal.id)}，先复核或拒绝它`
       : actions.length ? d1PendingObjectReason(`/cregis${path}`, undefined, relatedObject) : undefined;
-    const note = disabledReason ?? (waitsReview(row) && own ? "你发起的，等另一位管理员复核" : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined);
-    return { actions, note, disabledReason };
+    // 已批准的退款被资金风险挡住：这张工单不用再操作，风险都解除后系统自动重试发送（accept2 失败 B、copy4 F02）。
+    const riskHold = kind === "refund" && stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_DISPATCH_RISK_HOLD";
+    const note = disabledReason ?? (waitsReview(row) && own ? "你发起的，等另一位管理员复核" : riskHold ? REFUND_RISK_HOLD_NOTE : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined);
+    return { actions, note, disabledReason, explain: riskHold ? REFUND_RISK_HOLD_EXPLAIN : undefined };
   };
   const caseFold = (kind: CaseKind, icon: typeof Coins) => {
     const page = data[kind];
@@ -383,10 +454,11 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       }
       return waitsReview(row) || ["OPEN", "UNKNOWN", "FAILED_NO_TRANSFER", "DEBT_OPEN"].includes(stateOf(row));
     }).length;
+    const inProgress = kind === "refund" ? page.records.filter(row => ["APPROVED", "SUBMITTING", "SENT"].includes(stateOf(row))).length : 0;
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : inProgress ? `${inProgress} 条等待发送或链确认，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -422,8 +494,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const sameSource = (row: ExceptionRecord) => !!claim && row.sourceType === claim.sourceType && row.sourceId === claim.sourceId;
   // FAILED_NO_TRANSFER keeps its reservation until the existing refund is re-proposed.
   const occupied = claim && (claims.records.find(row => sameSource(row) && waitsReview(row))
-    ?? refunds.records.find(row => sameSource(row) && (waitsReview(row)
-      || ["APPROVED", "SUBMITTING", "UNKNOWN", "SENT", "FAILED_NO_TRANSFER"].includes(stateOf(row)))));
+    ?? refunds.records.find(row => sameSource(row) && isCregisRefundInProgress(row)));
 
   const firstLoad = loading && Object.keys(errors).length === 0 && !policy;
   return <>
@@ -482,7 +553,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
 
     <Drawer open={!!openedRow} onClose={() => setOpened(null)} title={opened ? CASE_TITLE[opened.kind] : ""} sub={openedRow ? `#${label(openedRow.id)}` : undefined} icon={FileCheck2} tone="role-2" busy={busy}
       nav={{ hasPrev: openedIndex > 0, hasNext: openedIndex >= 0 && openedIndex < openedRows.length - 1, onPrev: () => opened && setOpened({ kind: opened.kind, id: String(openedRows[openedIndex - 1]?.id ?? opened.id) }), onNext: () => opened && setOpened({ kind: opened.kind, id: String(openedRows[openedIndex + 1]?.id ?? opened.id) }) }}
-      footer={openedActions && <Decision note={openedActions.note}
+      footer={openedActions && <Decision note={openedActions.note} explain={openedActions.explain}
         danger={openedActions.actions.filter(item => item.danger).map(item => <Button key={item.key} variant="danger-outline" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)}
         others={openedActions.actions.filter(item => !item.danger && !item.primary).map(item => <Button key={item.key} variant="ghost" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)}
         primary={openedActions.actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)} />}>
@@ -490,11 +561,12 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         <JudgmentPoints rows={[
           { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "状态未知", reason: openedRow.makerId != null ? `发起人 ${d1MakerLabel(openedRow.makerName, label(openedRow.makerId), isMaker(openedRow, session?.adminId))}` : undefined },
           { label: "净额", icon: Coins, tone: "money", value: openedRow.netAmount == null ? "—" : `${usdt(String(openedRow.netAmount))} USDT`, reason: openedRow.grossAmount != null ? `毛额 ${usdt(String(openedRow.grossAmount))} · 费用 ${openedRow.feeAmount == null ? "—" : usdt(String(openedRow.feeAmount))}` : undefined },
-          ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: ADMIN_ERROR_MESSAGES[String(openedRow.lastError)] ?? "原因待核对", reason: `错误码 ${label(openedRow.lastError)}` }] : []),
+          // 错误码给查证的人看，收进值后面的问号（TX-05、TX-16）；工单内容里不再写一遍（DT-12）。
+          ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: <>{ADMIN_ERROR_MESSAGES[String(openedRow.lastError)] ?? "原因待核对"}<Explain label="技术信息" content={`错误码 ${label(openedRow.lastError)}`} /></> }] : []),
         ]} />
         {openedUser && <D1UserBlock row={openedUser} href={userHref(openedUser)} />}
         {/* 有用户块时，工单内容里不再重复「用户」一行（DT-12）；没有用户照旧写「用户 —」。 */}
-        <Fold inset title="工单内容" summary={openedRow.evidenceHash ? "含证据摘要" : "工单各项"}><KeyValues rows={caseRows(openedRow).filter(item => !(openedUser && item.key === "user"))} /></Fold>
+        <Fold inset title="工单内容" summary={openedRow.evidenceHash ? "含证据摘要" : "工单各项"}><KeyValues rows={caseRows(openedRow).filter(item => !(openedUser && item.key === "user") && item.key !== "error")} /></Fold>
       </>}
     </Drawer>
 
@@ -503,64 +575,133 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       recoveredChallenge={recoveredChallenge?.request.sourceType === claim.sourceType && recoveredChallenge.request.sourceId === claim.sourceId ? recoveredChallenge : null}
       onPendingChanged={onPendingChanged}
       scopeFor={scopeFor} owns={owns} busy={busy} onClose={onClaimClose}
-      lowAmountReviewPending={lowAmountReviewPending} lowAmountLookupNote={lowAmountLookupNote} lowAmountLookupBusy={lowAmountLookupBusy}
+      reviewPending={reviewPending} lowAmountLookupNote={lowAmountLookupNote} lowAmountLookupBusy={lowAmountLookupBusy}
       onLowAmountReview={() => onLowAmountReview(claim)}
-      onPropose={(path, intent, body, facts) => confirm({ kind: "funds", action: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", title: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", confirmLabel: "提交审批",
+      onPropose={(path, intent, body, facts, onRefundRejected) => confirm({ kind: "funds", action: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", title: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", confirmLabel: "提交审批",
         path, body, facts, relatedObject: { sourceType: claim.sourceType, sourceId: claim.sourceId },
-        detail: "", completion: "提交后需另一位管理员复核才执行。" })} />}
+        detail: "", completion: intent === "CLAIM_CREDIT" ? "复核通过后，净额入账到认领的用户钱包。" : "复核通过后，系统把净额退回原转出地址。", onRefundRejected })} />}
   </>;
 }
 
+export function getCregisRefundQuoteChange(previous: ExceptionRecord | null, current: ExceptionRecord | null) {
+  if (!previous || !current) return undefined;
+  const fee = compareEditDecimals(String(previous.feeAmount), String(current.feeAmount));
+  const net = compareEditDecimals(String(previous.netAmount), String(current.netAmount));
+  if ((fee !== undefined && fee !== 0) || (net !== undefined && net !== 0)) return "amount-changed";
+  if (fee === 0 && net === 0 && previous.evidenceHash !== current.evidenceHash) return "evidence-refreshed";
+}
+
+export function useCregisExceptionEvidence() {
+  const [evidence, setEvidence] = useState<ExceptionRecord | null>(null);
+  const [rejectedRefundQuote, setRejectedRefundQuote] = useState<ExceptionRecord | null>(null);
+  const invalidateRefundQuote = (quote: ExceptionRecord) => {
+    setRejectedRefundQuote(quote);
+    setEvidence(null);
+  };
+  const resetEvidence = () => {
+    setEvidence(null);
+    setRejectedRefundQuote(null);
+  };
+  const refundQuoteChange = getCregisRefundQuoteChange(rejectedRefundQuote, evidence);
+  return { evidence, setEvidence, invalidateRefundQuote, resetEvidence, rejectedRefundQuote, refundQuoteChange };
+}
+
 /** 认领或原路退款：四步，换来源或方式清掉已生成的证明（D1-A43～A45）。 */
-function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, scopeFor, owns, busy, onClose, lowAmountReviewPending, lowAmountLookupNote, lowAmountLookupBusy, onLowAmountReview, onPropose, recoveredChallenge, onPendingChanged }: {
+function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, scopeFor, owns, busy, onClose, reviewPending, lowAmountLookupNote, lowAmountLookupBusy, onLowAmountReview, onPropose, recoveredChallenge, onPendingChanged }: {
   source: ClaimSource; sources: ClaimSource[]; occupiedReason?: string; policyMode: string; canRefund: boolean;
   scopeFor: (write?: boolean, refund?: boolean) => ExceptionRequestScope; owns: () => boolean; busy: boolean; onClose: () => void;
   onLowAmountReview: () => void;
-  lowAmountReviewPending: boolean;
+  reviewPending: boolean;
   lowAmountLookupNote?: string;
   lowAmountLookupBusy: boolean;
-  onPropose: (path: string, intent: string, body: ExceptionRecord, facts: React.ReactNode) => void;
+  onPropose: (path: string, intent: string, body: ExceptionRecord, facts: React.ReactNode, onRefundRejected?: (error: unknown) => void) => void;
   recoveredChallenge?: RecoveredChallenge | null;
   onPendingChanged: () => void;
 }) {
-  const [intent, setIntent] = useState(String(recoveredChallenge?.request.action ?? (source.dust ? "LOW_AMOUNT_CREDIT" : "CLAIM_CREDIT")));
-  const [userInput, setUserInput] = useState(String(recoveredChallenge?.request.targetUserId ?? ""));
+  const recoveredAction = source.allowedActions.find(action => action === recoveredChallenge?.request.action);
+  const [intent, setIntent] = useState<ClaimAction>(recoveredAction ?? source.allowedActions[0]);
+  const [userInput, setUserInput] = useState(recoveredAction === "CLAIM_CREDIT" ? String(recoveredChallenge?.request.targetUserId ?? "") : "");
   const userId = useMemo(() => d1UserIdFromInput(userInput), [userInput]);
   /** 填错的提示等离开输入框再报（OP-15）：逐字输入 U00000006 时不在半截报错。 */
   const [userLeft, setUserLeft] = useState(false);
   const [signature, setSignature] = useState("");
-  const [challenge, setChallenge] = useState<ExceptionRecord | null>(recoveredChallenge?.challenge ?? null);
-  const [evidence, setEvidence] = useState<ExceptionRecord | null>(null);
+  const [challenge, setChallenge] = useState<ExceptionRecord | null>(recoveredAction ? recoveredChallenge?.challenge ?? null : null);
+  const { evidence, setEvidence, invalidateRefundQuote, resetEvidence, rejectedRefundQuote, refundQuoteChange } = useCregisExceptionEvidence();
   const [working, setWorking] = useState(false);
   /** 哪一步没做成：错误贴着出错的那一步写（OP-82）。确定被拒用红，结果未知和核对读回不对用橙黄（VS-107）。 */
-  const [stepFailure, setStepFailure] = useState<{ step: "prepare" | "preview"; tone: "danger" | "warn"; unknown: boolean; text: string } | null>(null);
+  const [proofFailure, setStepFailure] = useState<ProofFailure | null>(null);
+  const [refundSourceBlock, setRefundSourceBlock] = useState<RefundSourceBlock | null>(null);
   /** 签名填错也等离开输入框再报（OP-15），和「认领用户」一致。 */
   const [signatureLeft, setSignatureLeft] = useState(false);
   const selection = useRef(0);
-  const clearProof = () => { selection.current++; setChallenge(null); setEvidence(null); setSignature(""); setSignatureLeft(false); setStepFailure(null); };
+  const clearProof = () => { selection.current++; setChallenge(null); resetEvidence(); setSignature(""); setSignatureLeft(false); setStepFailure(null); };
   const refund = intent === "REFUND_ORIGIN";
+  const stepFailure = refund ? refundSourceBlock ?? proofFailure : proofFailure;
+  const quoteChanged = refund && refundQuoteChange === "amount-changed" ? rejectedRefundQuote : null;
+  const blockRefundSource = (reasonCode: string, text: string) => {
+    clearProof();
+    setRefundSourceBlock({ step: "prepare", tone: "danger", unknown: false, text, recovery: "source-blocked", reasonCode });
+  };
+  const recoverRefundProof = (failure: unknown, quote: ExceptionRecord | null) => {
+    if (!(failure instanceof DRequestError) || !failure.reasonCode) return false;
+    const recovery = getCregisRefundRecovery(failure);
+    if (!recovery) return false;
+    if (recovery === "source-blocked") {
+      blockRefundSource(failure.reasonCode, displayAdminError(failure));
+      return true;
+    }
+    if (recovery === "recheck-quote") {
+      if (quote) invalidateRefundQuote(quote);
+    } else {
+      clearProof();
+    }
+    setStepFailure({ step: recovery === "recheck-quote" ? "preview" : "prepare", tone: "danger", unknown: false, text: displayAdminError(failure), recovery });
+    return true;
+  };
+  const allowsLowAmountCredit = source.allowedActions.includes("LOW_AMOUNT_CREDIT");
+  const reviewHoldRefund = source.sourceType === "EVENT" && !allowsLowAmountCredit;
   const userValid = isExceptionId(userId);
   const proposalPath = refund ? "/refunds/cases" : "/exception-claims";
-  const sourceBlock = (lowAmountReviewPending ? "这笔充值正在复核入账，请先处理入金复核工单" : undefined)
-    ?? occupiedReason ?? d1PendingObjectReason(`/cregis${proposalPath}`, undefined, { sourceType: source.sourceType, sourceId: source.sourceId });
+  const sourceBlock = (reviewPending ? "这笔充值正在复核入账，请先处理入金复核工单" : undefined)
+    ?? occupiedReason ?? d1PendingObjectReason(`/cregis${proposalPath}`, undefined, source)
+    ?? (reviewHoldRefund ? d1PendingObjectReason("/cregis/review-cases", { cid: source.cid }, source) : undefined);
+  // 这笔现在退不了（source-blocked）时，重新生成原文也过不了，不留能点的入口；原因在按钮下面的提示里（OP-126、uifix4 C01）。
   const prepareBlock = working || busy ? "正在处理" : sourceBlock
-    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && source.dust ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined);
+    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && allowsLowAmountCredit ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined)
+    ?? (stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款" : undefined);
   const previewPath = intent === "CLAIM_CREDIT" ? "/exception-claims/preview" : "/refunds/preview";
   const prepare = async () => {
+    if (prepareBlock) return;
+    const regenerating = stepFailure?.recovery === "sign-again";
     const scope = scopeFor(true, refund); scope.assertOwner();
     setWorking(true); setStepFailure(null); const epoch = ++selection.current;
-    setChallenge(null); setEvidence(null); setSignature(""); setSignatureLeft(false);
+    setChallenge(null); resetEvidence(); setSignature(""); setSignatureLeft(false);
     try {
       if (!sources.some(row => row.sourceType === source.sourceType && row.sourceId === source.sourceId)) throw new Error("请选择当前待处理的资金记录");
       const result = await exceptionCommand("/exception-ownership/challenges", { sourceType: source.sourceType,
-        sourceId: exceptionId(source.sourceId), ...(source.dust && source.cid ? { cid: source.cid } : {}),
+        sourceId: exceptionId(source.sourceId), ...(allowsLowAmountCredit && source.cid ? { cid: source.cid } : {}),
         action: intent, targetUserId: intent === "CLAIM_CREDIT" ? exceptionId(userId) : null }, scope);
       scope.assertOwner();
       if (epoch === selection.current) setChallenge(result);
-    } catch (failure) { if (epoch === selection.current && owns()) setStepFailure({ step: "prepare", tone: failure instanceof DOutcomeUnknownError ? "warn" : "danger", unknown: failure instanceof DOutcomeUnknownError, text: displayAdminError(failure) }); }
+    } catch (failure) {
+      if (epoch !== selection.current || !owns()) return;
+      if (refund && failure instanceof DRequestError && failure.reasonCode) {
+        const recovery = getCregisRefundRecovery(failure);
+        if (recovery === "source-blocked" || (regenerating && recovery === "sign-again" && failure.reasonCode === "CREGIS_EXCEPTION_CHAIN_CHANGED")) {
+          blockRefundSource(failure.reasonCode, failure.reasonCode === "CREGIS_EXCEPTION_CHAIN_CHANGED" ? REFUND_CHAIN_STILL_CHANGED : displayAdminError(failure));
+          return;
+        }
+        if (recovery === "sign-again" && failure.reasonCode === "CREGIS_EXCEPTION_CHAIN_CHANGED") {
+          recoverRefundProof(failure, null);
+          return;
+        }
+      }
+      setStepFailure({ step: "prepare", tone: failure instanceof DOutcomeUnknownError ? "warn" : "danger", unknown: failure instanceof DOutcomeUnknownError, text: displayAdminError(failure) });
+    }
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
   };
   const preview = async () => {
+    if (reviewHoldRefund && prepareBlock) return;
     const scope = scopeFor(true, refund); scope.assertOwner();
     if (!challenge) return;
     setWorking(true); setStepFailure(null); const epoch = selection.current;
@@ -572,14 +713,24 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       scope.assertOwner();
       if (epoch !== selection.current) return;
       if (targetUserId === undefined) {
-        setEvidence(result);
+        const reason = result.disabledReason;
+        if (result.canPropose === false && (reason === "CREGIS_REFUND_FEE_NOT_CONFIGURED" || reason === "CREGIS_REFUND_NET_NOT_POSITIVE")) {
+          blockRefundSource(reason, ADMIN_ERROR_MESSAGES[reason]);
+        } else {
+          setEvidence(result);
+        }
       } else {
         const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
         // 读回的目标和这次填的不一致是自相矛盾的回包：原因用 03 ST-37 统一的那句，后面补下一步（OP-152）。
         if (result.targetUserId !== targetUserId) throw new Error("收到的数据不完整，已停止显示。请重新点「核对归属与资金证据」。");
         setEvidence({ ...result, d1User: parseCregisUser(result, targetUserId, invalid) });
       }
-    } catch (failure) { if (epoch === selection.current && owns()) { setEvidence(null); setStepFailure({ step: "preview", tone: failure instanceof DRequestError ? "danger" : "warn", unknown: failure instanceof DOutcomeUnknownError, text: displayAdminError(failure) }); } }
+    } catch (failure) {
+      if (epoch === selection.current && owns() && !(refund && recoverRefundProof(failure, null))) {
+        setEvidence(null);
+        setStepFailure({ step: "preview", tone: failure instanceof DRequestError ? "danger" : "warn", unknown: failure instanceof DOutcomeUnknownError, text: displayAdminError(failure) });
+      }
+    }
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
   };
   const signatureValid = /^0x[0-9a-fA-F]{130}$/.test(signature);
@@ -588,55 +739,73 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     : d1PendingObjectReason("/cregis/review-cases?lowAmount=true", { cid: source.cid }, { sourceType: "EVENT", sourceId: source.sourceId }));
   const evidenceUser = getCregisUser(evidence);
   const step = evidence ? 3 : challenge ? (signatureValid ? 2 : 1) : 0;
-  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : !challenge ? "先生成钱包签名原文" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
+  const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款，原因见上方" : !challenge ? "先生成钱包签名原文"
+    : stepFailure?.recovery === "recheck-quote" ? "原报价已作废，先重新点「核对归属与资金证据」"
+    : stepFailure?.step === "preview" && stepFailure.tone === "danger" ? "核对未通过，原因见上方，不能提交" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
   const options = [
-    source.dust ? { value: "LOW_AMOUNT_CREDIT", label: "低额充值人工入账" } : { value: "CLAIM_CREDIT", label: "认领并入账" },
+    { value: "LOW_AMOUNT_CREDIT", label: "低额充值人工入账" },
+    { value: "CLAIM_CREDIT", label: "认领并入账" },
     ...(canRefund ? [{ value: "REFUND_ORIGIN", label: policyMode === "UNREAD" ? "原路退款（费用没读到）" : policyMode === "UNCONFIGURED" ? "原路退款（费用待配置）" : "原路退款", disabled: policyMode === "UNCONFIGURED" || policyMode === "UNREAD" }] : []),
-  ];
-  return <Drawer open onClose={onClose} title={source.dust ? "处置低额入金" : "认领或退款"} sub={source.title} icon={HandCoins} tone="role-2" busy={working || busy}
+  ].filter(option => source.allowedActions.some(action => action === option.value));
+  const singleAction = options.length === 1;
+  return <Drawer open onClose={onClose} title={reviewHoldRefund ? "原路退款" : allowsLowAmountCredit ? "处置低额入金" : "认领或退款"} sub={source.title} icon={HandCoins} tone="role-2" busy={working || busy}
     footer={lowAmountCredit ? <Decision note={lowAmountBlock ?? lowAmountLookupNote}
-      primary={<Button variant="primary" disabledReason={lowAmountBlock} loading={lowAmountLookupBusy} onClick={onLowAmountReview}>{lowAmountReviewPending ? "打开复核工单" : lowAmountLookupNote && !lowAmountLookupBusy ? "重试" : "核验原充值"}</Button>} />
+      primary={<Button variant="primary" disabledReason={lowAmountBlock} loading={lowAmountLookupBusy} onClick={onLowAmountReview}>{reviewPending ? "打开复核工单" : lowAmountLookupNote && !lowAmountLookupBusy ? "重试" : "核验原充值"}</Button>} />
       : <Decision note={proposeBlock}
       explain="由原转出钱包签名证明归属。交易所或合约不能提供该证明时，保留待核查并联系原平台补证；公开交易哈希不能代替签名。"
       primary={<Button variant="primary" disabledReason={proposeBlock} onClick={() => challenge && evidence && onPropose(proposalPath, intent, {
         challengeId: exceptionChallengeId(challenge.challengeId), signature, ...(intent === "CLAIM_CREDIT" ? { targetUserId: exceptionId(userId) } : {}), evidenceHash: evidence.evidenceHash,
       }, <Facts>
-        <Fact k="净额" lead tone="role-1" unit="USDT">{amount(evidence.netAmount)}</Fact>
+        <Fact k="净额" lead tone="role-1" unit="USDT">{quoteChanged ? <Change from={amount(quoteChanged.netAmount)} to={amount(evidence.netAmount)} /> : amount(evidence.netAmount)}</Fact>
         <Fact k="来源">{source.title}</Fact>
         {refund && source.user && <Fact k="用户"><D1UserText row={source.user} /></Fact>}
         <Fact k="方式">{refund ? "原路退款" : evidenceUser ? <>认领给用户 <D1UserText row={evidenceUser} /></> : `认领给用户 ${userId}`}</Fact>
-        {refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact><Fact k="费用">{amount(evidence.feeAmount)} USDT</Fact></>}
+        {refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact>
+          <Fact k="费用">{quoteChanged ? <Change from={`${amount(quoteChanged.feeAmount)} USDT`} to={`${amount(evidence.feeAmount)} USDT`} /> : `${amount(evidence.feeAmount)} USDT`}</Fact></>}
         <Fact k="证据摘要">{long(evidence.evidenceHash, "hash", "证据摘要")}</Fact>
-      </Facts>)}>提交处置提案</Button>} />}>
-    {!lowAmountCredit && <Steps label="认领或退款进度" items={[
-      { label: "选方式", state: step > 0 ? "done" : "current" },
-      { label: "生成签名原文", state: step > 0 ? "done" : "todo" },
+      </Facts>, refund ? failure => { recoverRefundProof(failure, evidence); } : undefined)}>提交处置提案</Button>} />}>
+    {!lowAmountCredit && <Steps label={reviewHoldRefund ? "原路退款进度" : "认领或退款进度"} items={[
+      ...(singleAction ? [] : [{ label: "选方式", state: step > 0 ? "done" as const : "current" as const }]),
+      { label: "生成签名原文", state: step > 0 ? "done" : singleAction ? "current" : "todo" },
       { label: "核对归属", state: step === 3 ? "done" : step > 0 ? "current" : "todo" },
       { label: "提交提案", state: step === 3 ? "current" : "todo" },
     ]} />}
-    <Facts><Fact k="来源">{source.title}</Fact></Facts>
-    {source.dust && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位财务复核后入账到原客户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
-    <Field label="处置方式" required>
-      <Select aria-label="异常处置方式" value={intent} onChange={(value) => { setIntent(value); clearProof(); }} disabled={working || lowAmountLookupBusy} options={options} />
-    </Field>
+    <Facts><Fact k="来源">{source.title}</Fact>{singleAction && <Fact k="方式">{options[0].label}</Fact>}</Facts>
+    {(allowsLowAmountCredit || reviewHoldRefund) && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位管理员复核后入账到用户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
+    {!singleAction && <Field label="处置方式" required>
+      <Select aria-label="异常处置方式" value={intent} onChange={(value) => {
+        const action = source.allowedActions.find(action => action === value);
+        if (action) { setIntent(action); clearProof(); }
+      }} disabled={working || lowAmountLookupBusy} options={options} />
+    </Field>}
     {!lowAmountCredit && <>
     {intent === "CLAIM_CREDIT" && <Field label="认领用户" required error={userLeft && userInput && !userValid ? "要填用户编码或系统编号，比如 U00000006 或 6" : undefined}>
       <Input aria-label="认领用户的用户编码或系统编号" placeholder="用户编码或系统编号" value={userInput} disabled={working} onBlur={() => setUserLeft(true)} onChange={(event) => { setUserInput(event.target.value.trim()); clearProof(); }} />
     </Field>}
     <div><Button disabledReason={prepareBlock} loading={working && !challenge} onClick={() => void prepare()}>生成钱包签名原文</Button></div>
-    {stepFailure?.step === "prepare" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
+    {stepFailure?.step === "prepare" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : stepFailure.recovery ? REFUND_STEP_TITLE[stepFailure.recovery] : "这一步没有完成"}>{stepFailure.text}</Notice>}
     {challenge && <>
       {/* 有效期写到分钟并标北京时间，不露 T、Z（TX-26）。 */}
       <Field label="钱包签名原文" help={`有效期至 ${formatBusinessTimeCompact(challenge.expiresAt, "—")}（${zoneLabel()}）。请将以上原文交给原转出钱包签名，无须转账或提供私钥。`}>
         <Textarea aria-label="钱包签名原文" readOnly rows={6} value={label(challenge.message)} />
       </Field>
       <Field label="签名结果" required error={signatureLeft && signature && !signatureValid ? "签名是 0x 开头的 130 位十六进制" : undefined}>
-        <Textarea aria-label="钱包签名结果" rows={3} value={signature} disabled={working} onBlur={() => setSignatureLeft(true)} onChange={(event) => { setSignature(event.target.value.trim()); setEvidence(null); }} />
+        <Textarea aria-label="钱包签名结果" rows={3} value={signature} disabled={working} onBlur={() => setSignatureLeft(true)} onChange={(event) => { setSignature(event.target.value.trim()); resetEvidence(); }} />
       </Field>
-      <div><Button disabledReason={working ? "正在处理" : d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
-      {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
+      <div><Button disabled={reviewHoldRefund && !!prepareBlock} disabledReason={working ? "正在处理" : d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
+      {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : stepFailure.recovery ? REFUND_STEP_TITLE[stepFailure.recovery] : "这一步没有完成"}>{stepFailure.text}</Notice>}
     </>}
     {evidence && <Fold inset defaultOpen title="归属与资金证据" summary={`净额 ${amount(evidence.netAmount)} USDT`}>
+      {refund && refundQuoteChange === "evidence-refreshed" && <Notice tone="neutral" title="报价没变">
+        上次被拒后重新核对了证据，费用和净额和上次一样；重新提交即可，理由在确认框里重新填写。
+      </Notice>}
+      {quoteChanged && <Notice tone="warn" title="报价和上次被拒的不一样">
+        <Facts>
+          <Fact k="费用"><Change from={`${amount(quoteChanged.feeAmount)} USDT`} to={`${amount(evidence.feeAmount)} USDT`} /></Fact>
+          <Fact k="净额"><Change from={`${amount(quoteChanged.netAmount)} USDT`} to={`${amount(evidence.netAmount)} USDT`} /></Fact>
+        </Facts>
+        按新报价核对后再提交，理由在确认框里重新填写。
+      </Notice>}
       <KeyValues rows={caseRows(refund ? { ...evidence, d1User: source.user } : evidence)} />
       {refund && evidence.canPropose === false && <p className="rd-note">当前费用规则下不能提交退款，请核对净额及费用配置。</p>}
     </Fold>}

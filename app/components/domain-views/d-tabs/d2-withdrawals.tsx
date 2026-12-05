@@ -214,8 +214,8 @@ const FAILURE_REASON_LABELS: Record<string, string> = {
   CREGIS_SIGN_REJECTED: "Cregis 签名被拒绝，这笔没有打出",
   CREGIS_AUDIT_REJECTED: "Cregis 审核被拒绝，这笔没有打出",
   CREGIS_AUDIT_CANCELLED: "Cregis 审核已取消，这笔没有打出",
-  REORG_INVESTIGATING: "充值疑似被链上回滚，账户冻结调查中",
-  PROVIDER_CONFLICT_HOLD: "充值记录和 Cregis 对不上，账户冻结核查中",
+  REORG_INVESTIGATING: "充值：链重组调查中，账户已冻结",
+  PROVIDER_CONFLICT_HOLD: "充值：收款服务与链上记录冲突，账户已冻结",
   "K1 cluster freeze": "关联账户群组冻结",
   // 账户冻结时没填理由，后端给这笔写的默认值（FinanceWithdrawalControlFacadeAdapter）。
   USER_STATUS_FROZEN: "账户被冻结，冻结时没写原因",
