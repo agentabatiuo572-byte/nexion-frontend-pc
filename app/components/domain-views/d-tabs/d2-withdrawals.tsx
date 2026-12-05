@@ -1815,7 +1815,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       action: `重新打款 · ${row.withdrawalNo}`,
       title: "重新打款这笔提现",
       detail: `当前 ${statusLabel(row.status)}；账户 ${userStatusLabel(row.userStatus)}。确认后立即重新放行这一笔，提交时系统会把放行检查全部重跑一遍，不通过不扣钱。`,
-      facts: retryFacts(row, () => void navigator.clipboard?.writeText(row.targetAddress).then(() => toast("已复制收款地址", "success"), () => toast("复制失败，请手动选择", "error")), coverageFacts()),
+      facts: retryFacts(row, () => void navigator.clipboard?.writeText(row.targetAddress).then(() => toast("已复制", "success"), () => toast("复制失败，请手动选择", "error")), coverageFacts()),
       // 大额勾选「地址与风险信息」，默认不勾；是提交条件，不是开框条件（D2 说明 5.2「核实字段」）。
       businessForm: row.addressVerificationRequired === true ? {
         kind: "multi-field", title: "大额重新打款核实", fields: [
