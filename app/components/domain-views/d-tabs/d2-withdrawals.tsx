@@ -135,6 +135,11 @@ function timeText(value?: string) {
   if (!value) return "—";
   return formatBusinessTimeCompact(value, "时间待核验");
 }
+/** 冲突折叠和登记框里的时间各标一次业务时区（CP-43、TX-25）；同一折叠里的银行时间是越南时间，不能写成「时间均为」。 */
+function zonedTimeText(value?: string) {
+  const text = timeText(value);
+  return /^\d{4}-/.test(text) ? `${text}（${businessZone().label}）` : text;
+}
 
 /** 复查字段按后端存储时钟（北京时间 UTC+8）显示和提交；期限校验仍按 A3 业务日界。 */
 function reviewAtAfter(days: number) {
@@ -761,12 +766,15 @@ function retryCandidate(row: D2Withdrawal) {
 /** 影响和提交前检查按 D2 说明 5.2 确认框文案表「重新打款」行（OP-51、OP-53）；没有 UVT 抵扣的单不写那一段。 */
 function retryBrief(row: D2Withdrawal) {
   return {
-    impact: `按原单从用户余额再扣 ${amountText(row.amount)} ${row.asset}${row.nexBurned > 0 ? ` 和 ${row.nexBurned} UVT 抵扣` : ""}，按原地址重新交给 Cregis；打款成功才算完成；打款方证实再次失败的，系统会再自动退回，结果不明的转人工核对。`,
+    impact: `按原单从用户余额再扣 ${amountText(row.amount)} ${row.asset}${row.nexBurned > 0 ? ` 和 ${row.nexBurned} UVT 抵扣` : ""}，按原地址重新交给 Cregis；打款成功才算完成，再失败会自动退回，结果不明的转人工核对。`,
     check: "先确认上次失败的原因已经排除，理由写清依据或工单号。",
   };
 }
 /** 大额只给财务主管，超管也不行（B235 规则 3）。后端的原因码不含操作人角色，页面按 addressVerificationRequired 判断。 */
 const RETRY_LARGE_ROLE = "大额重新打款只给财务主管。";
+/** 开框后提现强审门槛下调，这笔变成大额，提交被拒：说清本次没有重新打款和下一步（B235 规则 3、OP-97、TX-12）。 */
+const RETRY_BECAME_LARGE = "提现强审门槛变了，这笔现在按大额处理，本次没有重新打款。关闭后重新打开，核对地址与风险信息后再提交。";
+const RETRY_BECAME_LARGE_ROLE = "提现强审门槛变了，这笔现在按大额处理，本次没有重新打款；大额重新打款只给财务主管。";
 /**
  * retryPayoutBlockedReason（B235 规则 10）：一句话写为什么不能重打、去哪处理，常显在按钮旁（OP-126）。
  * 第 3、5 类透传当前风险和风险披露的码，只收录了常见的，其余写兜底句；码和原值只在「技术信息」（TX-16）。
@@ -914,13 +922,18 @@ type ClosedCheckReceipt = { withdrawalNo: string; kind: "bank" | "cregis"; obser
 type ClosedCheckRead = { status: string } | { error: string } | null;
 type ClosedChannelCheck = { receipt: ClosedCheckReceipt; withdrawal: ClosedCheckRead; channel: ClosedCheckRead };
 
-function closedCheckLabel(_receipt: ClosedCheckReceipt) {
-  return "已向打款方查询原单";
+function closedCheckLabel(receipt: ClosedCheckReceipt) {
+  return receipt.kind === "bank" ? "已重查原单" : "已向打款方查询原单";
 }
 
 /** 查到的结果和现在的状态分开写（OP-87）。读失败的那一项不写在这句里：失败卡和「重试」就在旁边（DT-12）。 */
-function closedCheckResult({ receipt, withdrawal, channel }: ClosedChannelCheck) {
+function closedCheckResult({ receipt, withdrawal, channel }: ClosedChannelCheck, recheckedAt?: string | null) {
   const now = (name: string, read: ClosedCheckRead) => !read ? `${name}正在读取…` : "status" in read ? `${name}「${read.status}」` : "";
+  // 银行原单重查后，后端按规则保留银行子单的「打款失败」，那不是这次查到的结果（B239、R03）：只写重查完成和子单现状。
+  if (receipt.kind === "bank") {
+    const current = now("提现", withdrawal);
+    return `${recheckedAt ? `重查时间 ${zonedTimeText(recheckedAt)}。` : ""}银行子单当前状态：${receipt.observed}。${current ? `现在${current}。` : ""}`;
+  }
   const latest = [now("提现", withdrawal), now("打款", channel)].filter(Boolean).join("，");
   return `打款方查到「${receipt.observed}」。${latest ? `现在${latest}。` : ""}`;
 }
@@ -1936,8 +1949,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             && session?.role === "superadmin" && latest?.payoutAttemptNo === payoutAttemptNo
             && latest?.addressVerificationRequired === true;
           if (becameLarge || largeRoleDenied) {
-            // D2: B235 文字待定
-            const blockedReason = largeRoleDenied ? RETRY_LARGE_ROLE : ADMIN_ERROR_MESSAGES.WITHDRAWAL_ADDRESS_CONFIRMATION_REQUIRED;
+            const blockedReason = largeRoleDenied ? RETRY_BECAME_LARGE_ROLE : RETRY_BECAME_LARGE;
             openActionConfirm({ ...request, blockedReason }, row.withdrawalNo);
             if (largeRoleDenied) announcePermissionDenied({ silent: true });
             return new Error(blockedReason);
@@ -2003,8 +2015,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       facts: <Facts>
         <Fact k="结束后收到" lead>{`${conflict.channel === "BANK" ? "银行" : "Cregis "}报「已打款」`}</Fact>
         <Fact k="冲突凭证号"><span data-mono>{conflict.ref}</span></Fact>
-        <Fact k="收到时间">{timeText(conflict.receivedAt)}</Fact>
-        <Fact k="重查原单">{conflict.recheckedAt ? timeText(conflict.recheckedAt) : "还没重查"}</Fact>
+        <Fact k="报来时间">{zonedTimeText(conflict.receivedAt)}</Fact>
+        <Fact k="重查原单">{conflict.recheckedAt ? zonedTimeText(conflict.recheckedAt) : "还没重查"}</Fact>
         <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
       </Facts>,
       businessForm: { kind: "multi-field", fields: [
@@ -2801,12 +2813,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     : <Notice tone="warn">这条结果没有改这笔提现，也没有动钱，不能当成已打款。{conflict?.recheckedAt ? "已重查原单，核对用户有没有重复到账后登记核对结论。" : lateCheckNext}</Notice>;
   // 重查过没有、核对结论，一项一行（VS-109）；迟到的失败不用核对，不写。
   const lateConflictFacts = conflict?.kind === "PAID" && <>
-    <Fact k="重查原单">{conflict.recheckedAt ? timeText(conflict.recheckedAt) : "还没重查"}</Fact>
+    <Fact k="重查原单">{conflict.recheckedAt ? zonedTimeText(conflict.recheckedAt) : "还没重查"}</Fact>
     <Fact k="核对结论" tone={conflict.review ? undefined : "warn"}>{conflict.review ? LATE_CONCLUSION_LABEL[conflict.review.conclusion] : "还没登记"}</Fact>
     {conflict.review && <>
       <Fact k="核对理由">{conflict.review.reason}</Fact>
       <Fact k="登记人">{conflict.review.operator}</Fact>
-      <Fact k="登记时间">{timeText(conflict.review.reviewedAt)}</Fact>
+      <Fact k="登记时间">{zonedTimeText(conflict.review.reviewedAt)}</Fact>
     </>}
   </>;
   // 「登记核对结论」同结束本单的权限；没重查过不可点，原因常显并指到重查原单（B239 规则 4、OP-126）。
@@ -2864,7 +2876,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 技术信息关着只写有几项，不露码名（DP-04、TX-16）。
   const techNames = shown ? ([["可做动作", shown.allowedActions], ["不能结束的原因码", shown.actionBlockedReason], ["钱已自动退回", shown.fundsReturned],
     ["随账户冻结", shown.frozenByAccount], ["冻结来源", shown.frozenSource], ["充值异常类型", shown.depositIncidentKind],
-    ["打款轮次", shown.payoutAttemptNo], ["不能重新打款的原因码", shown.retryPayoutBlockedReason]] as [string, unknown][])
+    ["打款轮次", shown.payoutAttemptNo], ["重打原因码", shown.retryPayoutBlockedReason]] as [string, unknown][])
     .filter(([, value]) => value !== undefined).map(([name]) => name) : [];
   const techLead = techNames.find(name => name !== "不能结束的原因码") ?? "不能结束的原因";
   const cregisRefundReturned = shown && shown.actionBlockedReason !== "AUTO_REFUND_UNPROVEN"
@@ -3248,7 +3260,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         </>} />}>
       {shown && <>
         {!scoped && pendingNos.has(shown.withdrawalNo) && drawerTopNote && <Notice tone="warn">{drawerTopNote}</Notice>}
-        {!scoped && lateCheck && <SettledLine label={closedCheckLabel(lateCheck.receipt)} text={closedCheckResult(lateCheck)} />}
+        {!scoped && lateCheck && <SettledLine label={closedCheckLabel(lateCheck.receipt)} text={closedCheckResult(lateCheck, conflict?.recheckedAt)} />}
         {detailError && <Notice tone="danger" title="详情读取失败" action={<Button size="sm"
           onClick={() => void (lateCheck?.withdrawal && "error" in lateCheck.withdrawal ? readClosedCheck(lateCheck.receipt, "withdrawal") : openDetail(shown))}>重试</Button>}>{detailError}</Notice>}
         <JudgmentPoints title={`判断要点 · 时间均为${businessZone().label}`} loading={detailLoading} rows={judgment} />
@@ -3283,7 +3295,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             </>)}
             {lateCregisConflict && <>
               <Fact k="结束后报的结果">{CREGIS_PROVIDER_STATUS[lateCregisConflict.providerStatus]}</Fact>
-              <Fact k="报来时间">{timeText(lateCregisConflict.receivedAt)}</Fact>
+              <Fact k="报来时间">{zonedTimeText(lateCregisConflict.receivedAt)}</Fact>
               {lateCregisConflict.txid && <Fact k="报来的交易哈希"><span data-mono title={lateCregisConflict.txid}>{`${lateCregisConflict.txid.slice(0, 8)}…${lateCregisConflict.txid.slice(-6)}`}</span>{" "}
                 <IconButton aria-label="复制交易哈希" data-size="sm" onClick={() => void navigator.clipboard?.writeText(lateCregisConflict.txid ?? "").then(() => toast("已复制交易哈希", "success"), () => toast("复制失败，请手动选择", "error"))}><Copy size={13} aria-hidden /></IconButton></Fact>}
             </>}
@@ -3400,7 +3412,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
               {shown.depositIncidentKind !== undefined && <Fact k="充值异常类型"><span data-mono>{shown.depositIncidentKind ?? "null"}</span></Fact>}
               {/* D2: B235 本轮标识和不能重打的原因码原值。 */}
               {shown.payoutAttemptNo !== undefined && <Fact k="打款轮次"><span data-mono>{shown.payoutAttemptNo}</span></Fact>}
-              {shown.retryPayoutBlockedReason !== undefined && <Fact k="不能重新打款的原因码"><span data-mono>{shown.retryPayoutBlockedReason ?? "null"}</span></Fact>}
+              {shown.retryPayoutBlockedReason !== undefined && <Fact k="重打原因码"><span data-mono>{shown.retryPayoutBlockedReason ?? "null"}</span></Fact>}
             </Facts>
           </Fold>}
       </>}
