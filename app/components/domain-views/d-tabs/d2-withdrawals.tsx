@@ -3263,7 +3263,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         </>} />}>
       {shown && <>
         {!scoped && pendingNos.has(shown.withdrawalNo) && drawerTopNote && <Notice tone="warn">{drawerTopNote}</Notice>}
-        {!scoped && lateCheck && <SettledLine label={closedCheckLabel(lateCheck.receipt)} text={closedCheckResult(lateCheck, conflict?.recheckedAt)} />}
+        {!scoped && lateCheck && <SettledLine label={closedCheckLabel(lateCheck.receipt)} text={closedCheckResult(lateCheck, lateCheck.withdrawal && "status" in lateCheck.withdrawal ? conflict?.recheckedAt : null)} />}
         {detailError && <Notice tone="danger" title="详情读取失败" action={<Button size="sm"
           onClick={() => void (lateCheck?.withdrawal && "error" in lateCheck.withdrawal ? readClosedCheck(lateCheck.receipt, "withdrawal") : openDetail(shown))}>重试</Button>}>{detailError}</Notice>}
         <JudgmentPoints title={`判断要点 · 时间均为${businessZone().label}`} loading={detailLoading} rows={judgment} />
