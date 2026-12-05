@@ -1,4 +1,7 @@
-import { financeAdminRequest, type D1RelatedObject } from "./d-client";
+import {
+  financeAdminRequest, readCregisHeldDeliveries, readCregisHoldFields, readCregisObservationReason, readCregisRetryFields, readCregisWaitReason,
+  type CregisHeldDelivery, type CregisHoldFields, type CregisRetryFields, type D1RelatedObject,
+} from "./d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
 
 export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
@@ -197,20 +200,89 @@ export type CregisExceptions = {
   unresolvedExposureUsdt?: number | string;
   openRiskAlertCount?: number;
   pendingAcceptedDeliveries?: number;
-  pendingDeliveries: ExceptionRow[];
+  pendingDeliveries: Array<ExceptionRow & { waitReason?: string | null }>;
   riskAlerts?: ExceptionRow[];
   reconcileRuns?: ExceptionRow[];
   reviewCases?: ExceptionRow[];
   openReviewCaseCount?: number;
   switchCases?: ExceptionRow[];
   uncertainAddresses: ExceptionRow[];
-  heldDeposits: ExceptionRow[];
-  failedDeliveries: ExceptionRow[];
+  heldDeposits: Array<ExceptionRow & CregisHoldFields>;
+  failedDeliveries: Array<ExceptionRow & CregisRetryFields>;
+  heldDeliveries?: CregisHeldDelivery[];
   unattributed: ExceptionRow[];
-  providerMissing: ExceptionRow[];
+  providerMissing: Array<ExceptionRow & CregisRetryFields & { reason?: string | null }>;
 };
 
 const EXCEPTION_QUEUES = ["uncertainAddresses", "heldDeposits", "failedDeliveries", "pendingDeliveries", "unattributed", "providerMissing"] as const;
+export const CREGIS_EXCEPTION_QUEUE_KEYS = [...EXCEPTION_QUEUES, "heldDeliveries"] as const;
+export type CregisExceptionQueueKey = (typeof CREGIS_EXCEPTION_QUEUE_KEYS)[number];
+type CregisExceptionQueueEntry = { key: string; queue: CregisExceptionQueueKey; row: ExceptionRow; counted: boolean };
+type CregisExceptionQueue = { entries: CregisExceptionQueueEntry[]; count: number; capped: boolean };
+
+/** Absent queues have no data or count. Observations already in unattributed appear only there. */
+export function getCregisExceptionQueues(data: CregisExceptions): Partial<Record<CregisExceptionQueueKey, CregisExceptionQueue>> {
+  const queues: Partial<Record<CregisExceptionQueueKey, CregisExceptionQueue>> = {};
+  const unattributedIds = new Set(data.unattributed.map(row => String(row.id)));
+  for (const queue of CREGIS_EXCEPTION_QUEUE_KEYS) {
+    const rows = data[queue];
+    if (rows === undefined) continue;
+    const entries = rows
+      .filter(row => queue !== "providerMissing" || !unattributedIds.has(String(row.id)))
+      .map(row => ({
+        key: `${queue}:${row.status === "MATCHED_PRECISION_HOLD" ? "observation:" : ""}${String(row.id)}`,
+        queue,
+        row,
+        counted: queue !== "pendingDeliveries"
+          && (queue !== "uncertainAddresses" || ["UNKNOWN", "UNATTRIBUTED_HOLD", "RETIRED_HOLD"].includes(String(row.state))),
+      }));
+    queues[queue] = { entries, count: entries.filter(entry => entry.counted).length, capped: rows.length >= 50 };
+  }
+  return queues;
+}
+
+export function findCregisPendingReviewCase(cases: readonly ExceptionRow[], cid: string, eventId?: string) {
+  return cases.find(row => (row.status === "MAKER_DONE" || row.status == null) && row.id != null
+    && (eventId && row.eventId != null ? String(row.eventId) === eventId : String(row.cid) === cid));
+}
+
+export function isCregisRefundInProgress(row: ExceptionRecord) {
+  return ["MAKER_DONE", "PROPOSED", "APPROVED", "SUBMITTING", "UNKNOWN", "SENT", "FAILED_NO_TRANSFER"].includes(String(row.state ?? row.status));
+}
+
+export function findCregisEventRefund(cases: readonly ExceptionRecord[], eventId: string) {
+  return cases.find(row => row.sourceType === "EVENT" && row.sourceId === eventId && isCregisRefundInProgress(row));
+}
+
+export type CregisReviewCreditBlock =
+  | "USER_NOT_ACTIVE" | "REFUND_IN_PROGRESS" | "STATUS_UNREAD" | "PROVIDER_DISABLED"
+  | "RISK_GATE_BLOCKED" | "CREDIT_CONFIG_OFF" | "CREDIT_SWITCH_OFF" | "RISK_GATE_NOT_READY" | "NETWORK_DEPOSIT_OFF";
+type CregisReviewCreditAvailability = { canReview: true; reason?: never } | { canReview: false; reason: CregisReviewCreditBlock };
+
+export function getCregisReviewCreditAvailability(
+  report: CregisExceptions | null,
+  network?: FundsNetwork | null,
+  held?: CregisHoldFields,
+  refundInProgress = false,
+): CregisReviewCreditAvailability {
+  const userStatus = held?.userStatus;
+  if (userStatus !== undefined && userStatus !== "ACTIVE" && (userStatus !== null || held?.holdReason === "USER_NOT_ACTIVE")) {
+    return { canReview: false, reason: "USER_NOT_ACTIVE" };
+  }
+  if (refundInProgress) return { canReview: false, reason: "REFUND_IN_PROGRESS" };
+  if (!report) return { canReview: false, reason: "STATUS_UNREAD" };
+  if (report.mode.toUpperCase() !== "PROVIDER") return { canReview: false, reason: "PROVIDER_DISABLED" };
+  const gate = report.provisionGate;
+  if (gate.state === "BLOCKED") return { canReview: false, reason: "RISK_GATE_BLOCKED" };
+  if (!report.depositCreditEnabled) return { canReview: false, reason: "CREDIT_CONFIG_OFF" };
+  if (!gate.creditEnabled) return { canReview: false, reason: "CREDIT_SWITCH_OFF" };
+  if (gate.state !== "IDLE") return { canReview: false, reason: "RISK_GATE_NOT_READY" };
+  if (report.networkSwitches?.find(row => row.network === network)?.depositEnabled === false) {
+    return { canReview: false, reason: "NETWORK_DEPOSIT_OFF" };
+  }
+  return { canReview: true };
+}
+
 export function parseExceptionUserRows(value: unknown): ExceptionRow[] {
   const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
   if (!Array.isArray(value)) return invalid();
@@ -278,7 +350,20 @@ export function parseExceptions(value: unknown): CregisExceptions {
     provisionGate: { ...data.provisionGate, ...readCregisGateSources(gate) },
     networkSwitches: data.networkSwitches?.map(network => ({ ...network, emergencyReason: readCregisSwitchReason(network.emergencyReason) })),
     uncertainAddresses: parseExceptionUserRows(data.uncertainAddresses),
-    heldDeposits: parseExceptionUserRows(data.heldDeposits),
+    heldDeposits: parseExceptionUserRows(data.heldDeposits).map(row => ({ ...row, ...readCregisHoldFields(row) })),
+    failedDeliveries: data.failedDeliveries.map(value => {
+      const row = exceptionObject(value);
+      return { ...row, ...readCregisRetryFields(row) };
+    }),
+    ...(row.heldDeliveries === undefined ? {} : { heldDeliveries: readCregisHeldDeliveries(row.heldDeliveries) }),
+    pendingDeliveries: data.pendingDeliveries.map(value => {
+      const row = exceptionObject(value);
+      return { ...row, ...readCregisWaitReason(row) };
+    }),
+    providerMissing: data.providerMissing.map(value => {
+      const row = exceptionObject(value);
+      return { ...row, ...readCregisRetryFields(row), ...readCregisObservationReason(row) };
+    }),
     ...(data.reviewCases === undefined ? {} : { reviewCases: parseExceptionUserRows(data.reviewCases) }),
     ...(data.switchCases === undefined ? {} : { switchCases: data.switchCases.map(exceptionMakerRecord) }),
   };

@@ -12,7 +12,7 @@ import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/a
 import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, type D1RelatedObject } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isExceptionId, parseCregisUser,
+import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisUser, isCregisRefundInProgress, isExceptionId, parseCregisUser,
   type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
@@ -44,8 +44,11 @@ const feeFormValues = (policy: ExceptionRecord) => ({
 });
 type FeeFormValues = ReturnType<typeof feeFormValues>;
 
-/** 认领或退款的来源：低额入金（EVENT）、未归属链上入金（OBSERVATION）。 */
-export type ClaimSource = { sourceType: string; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null; dust: boolean; user: CregisUser | null; cid?: string };
+type ClaimAction = "LOW_AMOUNT_CREDIT" | "CLAIM_CREDIT" | "REFUND_ORIGIN";
+export type ClaimSource = {
+  sourceType: "EVENT" | "OBSERVATION"; sourceId: string; title: string; network: "BEP20" | "ERC20" | "TRC20" | null;
+  allowedActions: readonly [ClaimAction, ...ClaimAction[]]; user: CregisUser | null; cid?: string;
+};
 export type RecoveredChallenge = { request: ExceptionRecord; challenge: ExceptionRecord };
 type CaseKind = "claim" | "refund" | "incident" | "reorg";
 const CASE_TITLE: Record<CaseKind, string> = { claim: "认领工单", refund: "退款工单", incident: "重组事件", reorg: "重组处置提案" };
@@ -89,7 +92,8 @@ function caseRows(row: ExceptionRecord): KeyValueRow[] {
 type OperationsProps = {
   canManage: boolean; openActionConfirm: DCtx["openActionConfirm"]; sources: ClaimSource[];
   claim: ClaimSource | null; onClaimClose: () => void; onLowAmountReview: (source: ClaimSource) => void;
-  onChanged: () => void; onPendingChanged: () => void; lowAmountReviewPending: boolean;
+  onChanged: () => void; onPendingChanged: () => void; reviewPending: boolean;
+  onReadRefundCases: (records: ExceptionRecord[]) => void;
   lowAmountLookupNote?: string; lowAmountLookupBusy: boolean;
   recoveredChallenge?: RecoveredChallenge | null;
 };
@@ -99,7 +103,7 @@ export function CregisExceptionOperations(props: OperationsProps) {
   return <OwnedExceptionOperations key={`${session.adminId}:${epoch}:${adminAuthLifecycleEpoch()}:${props.canManage}:${session.authorities.join("|")}`}
     {...props} owner={session.adminId} ownerEpoch={epoch} />;
 }
-function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim, onClaimClose, onLowAmountReview, onChanged, onPendingChanged, lowAmountReviewPending, lowAmountLookupNote, lowAmountLookupBusy, recoveredChallenge, owner, ownerEpoch }: OperationsProps & { owner: number; ownerEpoch: number }) {
+function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim, onClaimClose, onLowAmountReview, onChanged, onPendingChanged, reviewPending, onReadRefundCases, lowAmountLookupNote, lowAmountLookupBusy, recoveredChallenge, owner, ownerEpoch }: OperationsProps & { owner: number; ownerEpoch: number }) {
   const session = useAdminAuth(state => state.session);
   const canRefund = canManage && (session?.authorities ?? []).includes("finance_d2_withdrawal_approve");
   const lifecycleEpoch = useRef(adminAuthLifecycleEpoch()).current;
@@ -123,6 +127,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const [errors, setErrors] = useState<Partial<Record<ReadSection, string>>>({});
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
+  useEffect(() => {
+    if (!loading && !errors.refund) onReadRefundCases(refunds.records);
+  }, [errors.refund, loading, onReadRefundCases, refunds.records]);
   const [busy, setBusy] = useState(false);
   const [opened, setOpened] = useState<{ kind: CaseKind; id: string } | null>(null);
   /** 四张处置表各自「加载更早」失败的原因，留在各自按钮旁，再点就是重试（ST-10，同入金复核工单）。 */
@@ -422,8 +429,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const sameSource = (row: ExceptionRecord) => !!claim && row.sourceType === claim.sourceType && row.sourceId === claim.sourceId;
   // FAILED_NO_TRANSFER keeps its reservation until the existing refund is re-proposed.
   const occupied = claim && (claims.records.find(row => sameSource(row) && waitsReview(row))
-    ?? refunds.records.find(row => sameSource(row) && (waitsReview(row)
-      || ["APPROVED", "SUBMITTING", "UNKNOWN", "SENT", "FAILED_NO_TRANSFER"].includes(stateOf(row)))));
+    ?? refunds.records.find(row => sameSource(row) && isCregisRefundInProgress(row)));
 
   const firstLoad = loading && Object.keys(errors).length === 0 && !policy;
   return <>
@@ -503,7 +509,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       recoveredChallenge={recoveredChallenge?.request.sourceType === claim.sourceType && recoveredChallenge.request.sourceId === claim.sourceId ? recoveredChallenge : null}
       onPendingChanged={onPendingChanged}
       scopeFor={scopeFor} owns={owns} busy={busy} onClose={onClaimClose}
-      lowAmountReviewPending={lowAmountReviewPending} lowAmountLookupNote={lowAmountLookupNote} lowAmountLookupBusy={lowAmountLookupBusy}
+      reviewPending={reviewPending} lowAmountLookupNote={lowAmountLookupNote} lowAmountLookupBusy={lowAmountLookupBusy}
       onLowAmountReview={() => onLowAmountReview(claim)}
       onPropose={(path, intent, body, facts) => confirm({ kind: "funds", action: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", title: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", confirmLabel: "提交审批",
         path, body, facts, relatedObject: { sourceType: claim.sourceType, sourceId: claim.sourceId },
@@ -512,24 +518,25 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
 }
 
 /** 认领或原路退款：四步，换来源或方式清掉已生成的证明（D1-A43～A45）。 */
-function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, scopeFor, owns, busy, onClose, lowAmountReviewPending, lowAmountLookupNote, lowAmountLookupBusy, onLowAmountReview, onPropose, recoveredChallenge, onPendingChanged }: {
+function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, scopeFor, owns, busy, onClose, reviewPending, lowAmountLookupNote, lowAmountLookupBusy, onLowAmountReview, onPropose, recoveredChallenge, onPendingChanged }: {
   source: ClaimSource; sources: ClaimSource[]; occupiedReason?: string; policyMode: string; canRefund: boolean;
   scopeFor: (write?: boolean, refund?: boolean) => ExceptionRequestScope; owns: () => boolean; busy: boolean; onClose: () => void;
   onLowAmountReview: () => void;
-  lowAmountReviewPending: boolean;
+  reviewPending: boolean;
   lowAmountLookupNote?: string;
   lowAmountLookupBusy: boolean;
   onPropose: (path: string, intent: string, body: ExceptionRecord, facts: React.ReactNode) => void;
   recoveredChallenge?: RecoveredChallenge | null;
   onPendingChanged: () => void;
 }) {
-  const [intent, setIntent] = useState(String(recoveredChallenge?.request.action ?? (source.dust ? "LOW_AMOUNT_CREDIT" : "CLAIM_CREDIT")));
-  const [userInput, setUserInput] = useState(String(recoveredChallenge?.request.targetUserId ?? ""));
+  const recoveredAction = source.allowedActions.find(action => action === recoveredChallenge?.request.action);
+  const [intent, setIntent] = useState<ClaimAction>(recoveredAction ?? source.allowedActions[0]);
+  const [userInput, setUserInput] = useState(recoveredAction === "CLAIM_CREDIT" ? String(recoveredChallenge?.request.targetUserId ?? "") : "");
   const userId = useMemo(() => d1UserIdFromInput(userInput), [userInput]);
   /** 填错的提示等离开输入框再报（OP-15）：逐字输入 U00000006 时不在半截报错。 */
   const [userLeft, setUserLeft] = useState(false);
   const [signature, setSignature] = useState("");
-  const [challenge, setChallenge] = useState<ExceptionRecord | null>(recoveredChallenge?.challenge ?? null);
+  const [challenge, setChallenge] = useState<ExceptionRecord | null>(recoveredAction ? recoveredChallenge?.challenge ?? null : null);
   const [evidence, setEvidence] = useState<ExceptionRecord | null>(null);
   const [working, setWorking] = useState(false);
   /** 哪一步没做成：错误贴着出错的那一步写（OP-82）。确定被拒用红，结果未知和核对读回不对用橙黄（VS-107）。 */
@@ -539,14 +546,18 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const selection = useRef(0);
   const clearProof = () => { selection.current++; setChallenge(null); setEvidence(null); setSignature(""); setSignatureLeft(false); setStepFailure(null); };
   const refund = intent === "REFUND_ORIGIN";
+  const allowsLowAmountCredit = source.allowedActions.includes("LOW_AMOUNT_CREDIT");
+  const reviewHoldRefund = source.sourceType === "EVENT" && !allowsLowAmountCredit;
   const userValid = isExceptionId(userId);
   const proposalPath = refund ? "/refunds/cases" : "/exception-claims";
-  const sourceBlock = (lowAmountReviewPending ? "这笔充值正在复核入账，请先处理入金复核工单" : undefined)
-    ?? occupiedReason ?? d1PendingObjectReason(`/cregis${proposalPath}`, undefined, { sourceType: source.sourceType, sourceId: source.sourceId });
+  const sourceBlock = (reviewPending ? "这笔充值正在复核入账，请先处理入金复核工单" : undefined)
+    ?? occupiedReason ?? d1PendingObjectReason(`/cregis${proposalPath}`, undefined, source)
+    ?? (reviewHoldRefund ? d1PendingObjectReason("/cregis/review-cases", { cid: source.cid }, source) : undefined);
   const prepareBlock = working || busy ? "正在处理" : sourceBlock
-    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && source.dust ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined);
+    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到，刷新后再试" : refund && policyMode === "UNCONFIGURED" ? "退款手续费待配置，先在「退款手续费」里配置" : !refund && allowsLowAmountCredit ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined);
   const previewPath = intent === "CLAIM_CREDIT" ? "/exception-claims/preview" : "/refunds/preview";
   const prepare = async () => {
+    if (reviewHoldRefund && prepareBlock) return;
     const scope = scopeFor(true, refund); scope.assertOwner();
     setWorking(true); setStepFailure(null); const epoch = ++selection.current;
     setChallenge(null); setEvidence(null); setSignature(""); setSignatureLeft(false);
@@ -560,6 +571,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
   };
   const preview = async () => {
+    if (reviewHoldRefund && prepareBlock) return;
     const scope = scopeFor(true, refund); scope.assertOwner();
     if (!challenge) return;
     setWorking(true); setStepFailure(null); const epoch = selection.current;
@@ -589,12 +601,13 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const step = evidence ? 3 : challenge ? (signatureValid ? 2 : 1) : 0;
   const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : !challenge ? "先生成钱包签名原文" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
   const options = [
-    source.dust ? { value: "LOW_AMOUNT_CREDIT", label: "低额充值人工入账" } : { value: "CLAIM_CREDIT", label: "认领并入账" },
+    { value: "LOW_AMOUNT_CREDIT", label: "低额充值人工入账" },
+    { value: "CLAIM_CREDIT", label: "认领并入账" },
     ...(canRefund ? [{ value: "REFUND_ORIGIN", label: policyMode === "UNREAD" ? "原路退款（费用没读到）" : policyMode === "UNCONFIGURED" ? "原路退款（费用待配置）" : "原路退款", disabled: policyMode === "UNCONFIGURED" || policyMode === "UNREAD" }] : []),
-  ];
-  return <Drawer open onClose={onClose} title={source.dust ? "处置低额入金" : "认领或退款"} sub={source.title} icon={HandCoins} tone="role-2" busy={working || busy}
+  ].filter(option => source.allowedActions.some(action => action === option.value));
+  return <Drawer open onClose={onClose} title={allowsLowAmountCredit ? "处置低额入金" : "认领或退款"} sub={source.title} icon={HandCoins} tone="role-2" busy={working || busy}
     footer={lowAmountCredit ? <Decision note={lowAmountBlock ?? lowAmountLookupNote}
-      primary={<Button variant="primary" disabledReason={lowAmountBlock} loading={lowAmountLookupBusy} onClick={onLowAmountReview}>{lowAmountReviewPending ? "打开复核工单" : lowAmountLookupNote && !lowAmountLookupBusy ? "重试" : "核验原充值"}</Button>} />
+      primary={<Button variant="primary" disabledReason={lowAmountBlock} loading={lowAmountLookupBusy} onClick={onLowAmountReview}>{reviewPending ? "打开复核工单" : lowAmountLookupNote && !lowAmountLookupBusy ? "重试" : "核验原充值"}</Button>} />
       : <Decision note={proposeBlock}
       explain="由原转出钱包签名证明归属。交易所或合约不能提供该证明时，保留待核查并联系原平台补证；公开交易哈希不能代替签名。"
       primary={<Button variant="primary" disabledReason={proposeBlock} onClick={() => challenge && evidence && onPropose(proposalPath, intent, {
@@ -614,9 +627,12 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       { label: "提交提案", state: step === 3 ? "current" : "todo" },
     ]} />}
     <Facts><Fact k="来源">{source.title}</Fact></Facts>
-    {source.dust && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位财务复核后入账到原客户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
+    {allowsLowAmountCredit && <p className="rd-note">{lowAmountCredit ? "按原充值单核验，另一位财务复核后入账到原客户钱包。" : "退款退回原转出地址，需核对钱包签名和退款费用。"}</p>}
     <Field label="处置方式" required>
-      <Select aria-label="异常处置方式" value={intent} onChange={(value) => { setIntent(value); clearProof(); }} disabled={working || lowAmountLookupBusy} options={options} />
+      <Select aria-label="异常处置方式" value={intent} onChange={(value) => {
+        const action = source.allowedActions.find(action => action === value);
+        if (action) { setIntent(action); clearProof(); }
+      }} disabled={working || lowAmountLookupBusy} options={options} />
     </Field>
     {!lowAmountCredit && <>
     {intent === "CLAIM_CREDIT" && <Field label="认领用户" required error={userLeft && userInput && !userValid ? "要填用户编码或系统编号，比如 U00000006 或 6" : undefined}>
@@ -632,7 +648,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       <Field label="签名结果" required error={signatureLeft && signature && !signatureValid ? "签名是 0x 开头的 130 位十六进制" : undefined}>
         <Textarea aria-label="钱包签名结果" rows={3} value={signature} disabled={working} onBlur={() => setSignatureLeft(true)} onChange={(event) => { setSignature(event.target.value.trim()); setEvidence(null); }} />
       </Field>
-      <div><Button disabledReason={working ? "正在处理" : d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
+      <div><Button disabled={reviewHoldRefund && !!prepareBlock} disabledReason={working ? "正在处理" : d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
       {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
     </>}
     {evidence && <Fold inset defaultOpen title="归属与资金证据" summary={`净额 ${amount(evidence.netAmount)} USDT`}>

@@ -15,6 +15,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { currentRecoveryActor } from "./abe-recovery-access";
 import { d1RetryQueryBlock, fundCommandOrigin, type FundCommandRecord } from "./fund-command-investigation";
 import { isExplicitRejection } from "./explicit-rejection";
+import type { FundsNetwork } from "./cregis-exceptions";
 import type { PreparationNetwork } from "./cregis-funds-preparation";
 import { recoveryNext } from "./recovery-next";
 import { cregisTrc20ReplayBlock, needsCregisReplayTarget } from "./trc20-closed";
@@ -727,7 +728,10 @@ export function d1CommandObject(path: string, body = "", related?: D1RelatedObje
   const [route, query = ""] = path.split("?");
   const params = new URLSearchParams(query);
   const parsed = body ? commandBody(body) : {};
-  if (SOURCE_WRITES.has(route) || (route === "/cregis/review-cases" && params.get("lowAmount") === "true")) {
+  const eventReview = related && "sourceId" in related && related.sourceType === "EVENT"
+    && (route === "/cregis/review-cases" && !params.has("observationId")
+      || /^\/cregis\/review-cases\/[1-9]\d*\/decision$/.test(route));
+  if (SOURCE_WRITES.has(route) || eventReview || (route === "/cregis/review-cases" && params.get("lowAmount") === "true")) {
     const source = related && "sourceId" in related ? related : parsed;
     if (source.sourceType && source.sourceId) return `/cregis/exception-source/${source.sourceType}/${source.sourceId}`;
   }
@@ -1310,6 +1314,85 @@ function d1Object(value: unknown, field: string): Record<string, unknown> {
 function d1String(value: unknown, field: string, allowEmpty = false): string {
   if (typeof value !== "string" || (!allowEmpty && !value.trim())) d1Invalid(field);
   return value;
+}
+
+// B242 目标契约，待后端。缺字段时兼容旧读接口，原因码按原值返回。
+export type CregisHoldFields = { holdReason?: string | null; userStatus?: string | null };
+export function readCregisHoldFields(row: Record<string, unknown>): CregisHoldFields {
+  const { holdReason, userStatus } = row;
+  return {
+    ...(holdReason === undefined ? {} : { holdReason: holdReason === null ? null : d1String(holdReason, "holdReason") }),
+    ...(userStatus === undefined ? {} : { userStatus: userStatus === null ? null : d1String(userStatus, "userStatus") }),
+  };
+}
+
+function cregisDeliveryTime(value: unknown, field: string): string {
+  const time = d1String(value, field);
+  if (!Number.isFinite(parseBusinessTime(time))) d1Invalid(field);
+  return time;
+}
+
+// B242 目标契约，待后端。旧失败回调、链上观察没有重试记录字段。
+export type CregisRetryFields = { attempts?: number; firstFailedAt?: string | null; lastAttemptAt?: string | null };
+export function readCregisRetryFields(row: Record<string, unknown>): CregisRetryFields {
+  const { attempts, firstFailedAt, lastAttemptAt } = row;
+  if (attempts !== undefined && (typeof attempts !== "number" || !Number.isSafeInteger(attempts) || attempts < 0)) {
+    d1Invalid("attempts");
+  }
+  return {
+    ...(attempts === undefined ? {} : { attempts }),
+    ...(firstFailedAt === undefined ? {} : { firstFailedAt: firstFailedAt === null ? null : cregisDeliveryTime(firstFailedAt, "firstFailedAt") }),
+    ...(lastAttemptAt === undefined ? {} : { lastAttemptAt: lastAttemptAt === null ? null : cregisDeliveryTime(lastAttemptAt, "lastAttemptAt") }),
+  };
+}
+
+// B242 目标契约，待后端。原因码留给界面查表，未知码同样可以读取。
+export function readCregisObservationReason(row: Record<string, unknown>): { reason?: string | null } {
+  const { reason } = row;
+  return reason === undefined ? {} : { reason: reason === null ? null : d1String(reason, "providerMissing.reason") };
+}
+
+// B242 目标契约，待后端。等待原因与接收回调时已有的 reason 分开。
+export function readCregisWaitReason(row: Record<string, unknown>): { waitReason?: string | null } {
+  const { waitReason } = row;
+  return waitReason === undefined ? {} : { waitReason: waitReason === null ? null : d1String(waitReason, "pendingDeliveries.waitReason") };
+}
+
+// B242 目标契约，待后端。队列缺失和已读到空数组分别保留。
+export type CregisHeldDelivery = Record<string, unknown> & {
+  id: string | number;
+  chainId: string | number;
+  cid: string | number;
+  txid: string;
+  address: string;
+  grossAmount: string | number;
+  createdAt: string;
+  reason: string;
+};
+export function readCregisHeldDeliveries(value: unknown): CregisHeldDelivery[] {
+  const deliveryId = (value: unknown, field: string) => {
+    if (typeof value === "string" && /^[1-9]\d*$/.test(value)
+      || typeof value === "number" && Number.isSafeInteger(value) && value > 0) return value;
+    return d1Invalid(field);
+  };
+  return d1Array(value, "heldDeliveries").map((value, index) => {
+    const field = (key: string) => `heldDeliveries[${index}].${key}`;
+    const row = d1Object(value, `heldDeliveries[${index}]`);
+    const { grossAmount } = row;
+    if (!(typeof grossAmount === "string" && /^\d+(?:\.\d+)?$/.test(grossAmount))
+      && !(typeof grossAmount === "number" && Number.isFinite(grossAmount) && grossAmount >= 0)) d1Invalid(field("grossAmount"));
+    return {
+      ...row,
+      id: deliveryId(row.id, field("id")),
+      chainId: deliveryId(row.chainId, field("chainId")),
+      cid: deliveryId(row.cid, field("cid")),
+      txid: d1String(row.txid, field("txid")),
+      address: d1String(row.address, field("address")),
+      grossAmount,
+      createdAt: cregisDeliveryTime(row.createdAt, field("createdAt")),
+      reason: d1String(row.reason, field("reason")),
+    };
+  });
 }
 
 function d1OptionalString(value: unknown, field: string): string {
@@ -2642,11 +2725,46 @@ export async function fetchD1BankOrders(
   return page;
 }
 
-/** Keep the existing cursor defaults and let the caller reuse the Cregis deposit page parser. */
-export function fetchD1CregisDeposits(
+export type D1CregisDepositRow = D1UserIdentity & CregisHoldFields & {
+  network?: FundsNetwork; chain_id?: string; chainId?: string; id: string; cid: string; userId: string; txid: string; logIndex: number; address: string;
+  grossAmount: string; feeAmount: string; netAmount: string;
+  confirmations: number; status: string; depositNo?: string | null;
+  createdAt: string; creditedAt?: string | null;
+};
+export type D1CregisDepositPage = { available: boolean; items: D1CregisDepositRow[]; hasMore: boolean; nextBeforeId: string };
+
+function parseDepositPage(value: unknown): D1CregisDepositPage {
+  const invalid = () => { throw new Error("入金记录加载不完整，请刷新后再试"); };
+  if (!value || typeof value !== "object") return invalid();
+  const page = value as Record<string, unknown>;
+  if (typeof page.available !== "boolean" || !Array.isArray(page.items) || typeof page.hasMore !== "boolean"
+      || typeof page.nextBeforeId !== "string" || !/^(0|[1-9]\d*)$/.test(page.nextBeforeId)
+      || page.items.some((item) => !item || typeof item !== "object"
+        || typeof item.id !== "string" || !/^[1-9]\d*$/.test(item.id)
+        || (item.network !== undefined && !["BEP20", "ERC20", "TRC20"].includes(item.network))
+        || typeof item.cid !== "string" || !/^[1-9]\d*$/.test(item.cid)
+        || typeof item.userId !== "string" || !/^[1-9]\d*$/.test(item.userId)
+        || typeof item.txid !== "string"
+        || typeof item.status !== "string" || typeof item.address !== "string"
+        || !Number.isSafeInteger(item.logIndex) || !Number.isSafeInteger(item.confirmations)
+        || ![item.grossAmount, item.feeAmount, item.netAmount].every(isDepositAmount)
+        || typeof item.createdAt !== "string")) {
+    return invalid();
+  }
+  const depositPage = value as D1CregisDepositPage;
+  return {
+    ...depositPage,
+    items: depositPage.items.map((row) => ({ ...row, ...parseD1UserIdentity(row, row.userId, invalid), ...readCregisHoldFields(row) })),
+  };
+}
+
+export const isDepositAmount = (amount: unknown): amount is string =>
+  typeof amount === "string" && /^\d+(?:\.\d{1,8})?$/.test(amount);
+
+export async function fetchD1CregisDeposits(
   { beforeId = "0", limit = 20, ...filters }: { beforeId?: string; limit?: number } & AdvisorOrderFilters = {},
-): Promise<unknown> {
-  return financeAdminRequest<unknown>(`/cregis/deposits${buildQuery({ beforeId, limit, ...filters })}`);
+): Promise<D1CregisDepositPage> {
+  return parseDepositPage(await financeAdminRequest<unknown>(`/cregis/deposits${buildQuery({ beforeId, limit, ...filters })}`));
 }
 
 /** Coverage percentages for the selected order. Only the legacy fallback issues a GET. */
