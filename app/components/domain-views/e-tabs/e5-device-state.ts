@@ -2,30 +2,31 @@ import { CirclePause, PowerOff, type LucideIcon } from "lucide-react";
 import { canActivateE5Device, type E5Device, type E5SimState } from "@/lib/admin/e5-client";
 import type { StateTone } from "@/app/components/rd";
 
-const TASK_REASON_TEXT = new Map([
-  ["ArithmeticException", "任务处理时发生计算错误"],
-  ["IllegalArgumentException", "任务数据不符合处理要求"],
-  ["SIMULATED_WALLET_UNAVAILABLE", "暂时无法读取钱包信息"],
-  ["SIMULATED_TASK_WALLET_CHANGED", "钱包信息已变更，暂时无法结算收益"],
-  ["SIMULATED_TASK_CREDIT_CONFLICT", "收益入账核对未通过"],
-  ["MONTHLY_TARGET_CREDIT_CONFLICT", "收益入账核对未通过"],
-  ["SIMULATED_TASK_SETTLEMENT_CONFLICT", "任务结算状态不一致"],
-  ["SIMULATED_TASK_IDENTITY_CONFLICT", "任务记录与设备状态不一致"],
-  ["SIMULATED_RUNTIME_IDENTITY_CONFLICT", "设备运行状态不一致"],
-  ["SIMULATED_TASK_CREATION_CONFLICT", "任务暂未创建成功"],
-  ["SIMULATED_LEGACY_NOT_DRAINED", "旧任务尚未结清"],
-  ["SKU_POOL_TARGET_REQUIRED", "商品任务池缺少收益目标设置"],
-  ["DEVICE_PAUSED", "设备已暂停"],
-  ["DEVICE_STOPPED", "设备已停止"],
-  ["AFTER_CURRENT", "当前任务结束后已停用"],
-  ["ORDER_REFUND", "设备订单已退款"],
-  ["PROMOTION_REFUND", "设备赠送已撤销"],
-  ["DEVICE_REPLACED", "设备已置换"],
-]);
+const TASK_REASON_TEXT: Readonly<Record<string, string>> = {
+  ArithmeticException: "任务处理时发生计算错误",
+  IllegalArgumentException: "任务数据不符合处理要求",
+  SIMULATED_WALLET_UNAVAILABLE: "暂时无法读取钱包信息",
+  SIMULATED_TASK_WALLET_CHANGED: "钱包信息已变更，暂时无法结算收益",
+  SIMULATED_TASK_CREDIT_CONFLICT: "收益入账核对未通过",
+  MONTHLY_TARGET_CREDIT_CONFLICT: "收益入账核对未通过",
+  SIMULATED_TASK_SETTLEMENT_CONFLICT: "任务结算状态不一致",
+  SIMULATED_TASK_IDENTITY_CONFLICT: "任务记录与设备状态不一致",
+  SIMULATED_RUNTIME_IDENTITY_CONFLICT: "设备运行状态不一致",
+  SIMULATED_TASK_CREATION_CONFLICT: "任务暂未创建成功",
+  SIMULATED_LEGACY_NOT_DRAINED: "旧任务尚未结清",
+  SKU_POOL_TARGET_REQUIRED: "商品任务池缺少收益目标设置",
+  DEVICE_PAUSED: "设备已暂停",
+  DEVICE_STOPPED: "设备已停止",
+  AFTER_CURRENT: "当前任务结束后已停用",
+  ORDER_REFUND: "设备订单已退款",
+  PROMOTION_REFUND: "设备赠送已撤销",
+  DEVICE_REPLACED: "设备已置换",
+};
 
 export function e5TaskReasonText(raw: E5Device["simLastError"]): string {
   const code = raw?.trim();
-  return code ? TASK_REASON_TEXT.get(code) ?? "系统暂时无法处理这项任务" : "未提供错误原因";
+  if (!code) return "未提供错误原因";
+  return Object.hasOwn(TASK_REASON_TEXT, code) ? TASK_REASON_TEXT[code] : "系统暂时无法处理这项任务";
 }
 
 export const E5_STATES: Record<E5SimState, { label: string; tone: StateTone; reason: string; icon?: LucideIcon }> = {
