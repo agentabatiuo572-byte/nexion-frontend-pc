@@ -187,7 +187,7 @@ export function withD1Recovery(
  */
 function recoveryExplain(items: readonly D1PendingItem[]) {
   const queryable = items.some(item => item.record || item.queryOriginal);
-  const legacy = items.filter(item => !item.record && !item.queryOriginal);
+  const legacy = items.some(item => !item.record && !item.queryOriginal);
   const retryable = items.some(item => item.retry && !item.blocked);
   const closable = items.some(item => item.record && fundInvestigationAccess(item.record).canSubmit);
   return <>
@@ -195,9 +195,9 @@ function recoveryExplain(items: readonly D1PendingItem[]) {
     {queryable && (retryable
       ? <p>先查询原操作；按原操作重试只发原内容，不会重复执行。不能再重试时，按查到的结果核查结案。</p>
       : <p>先查询原操作，以查到的结果为准；{closable ? "按查到的结果核查结案。" : "结论到操作记录与审批核对。"}</p>)}
-    {legacy.length > 0 && (retryable
+    {legacy && (retryable
       ? <p>查不了原结果的记录：现在的值只能参考，不能据此认定原操作成没成；按原操作重试，或到操作记录与审批核对。</p>
-      : <p>查不了原结果的记录：{legacy.some(item => item.verify) ? "可以「读取现在的值」参考，但" : ""}不能据此认定原操作成没成；结论到操作记录与审批核对。</p>)}
+      : <p>查不了原结果的记录：可以「读取现在的值」参考，但不能据此认定原操作成没成；结论到操作记录与审批核对。</p>)}
   </>;
 }
 
