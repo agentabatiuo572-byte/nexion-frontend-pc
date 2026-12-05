@@ -79,7 +79,7 @@ const REFUND_RISK_HOLD_EXPLAIN = <>
 /** B252：后端给了本轮挡住发送的项时，详情逐项写是什么、去哪看（uifix6）；按这个顺序列，认不出的码单独一行。 */
 const REFUND_HOLD_REASON: Record<string, string> = {
   OTHER_CRITICAL_ALERT: "有没解除的紧急告警，到「收款状态」看",
-  TRANSPORT_NOT_CONFIGURED: "这个网络的出款未就绪，到「收款状态」看",
+  TRANSPORT_NOT_CONFIGURED: "这个网络的出款未就绪，联系值班人员",
   CRITICAL_DEPOSIT: "有入金在链重组调查中或和收款服务冲突，到「重组事件」看",
   DISPUTED_DELIVERY: "有冲突的回调，到「异常处理」看",
   OTHER_UNRESOLVED: "别的异常没处理完（含「系统处理中」），到「异常处理」看",
