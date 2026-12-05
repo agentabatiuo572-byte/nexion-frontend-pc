@@ -44,7 +44,7 @@ function backendPath(parts: string[]) {
     return "/api/admin/finance/cregis/addresses/provision";
   }
   if (parts[0] === "cregis") {
-    if (parts.length === 3 && ["review-evidence", "low-amount-target", "risk-alerts"].includes(parts[1])
+    if (parts.length === 3 && ["review-evidence", "risk-alerts"].includes(parts[1])
         && /^[1-9][0-9]*$/.test(parts[2])) {
       return `/api/admin/finance/cregis/${parts[1]}/${parts[2]}`;
     }
