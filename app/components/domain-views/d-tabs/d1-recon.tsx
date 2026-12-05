@@ -54,6 +54,17 @@ import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 import { getSupportReaderGuide } from "@/lib/admin/page-guides";
 
+/** 「这页怎么用」里 USDT 充值异常状态单独成组（F6），放进 PageGuide 的 extra 插槽，不混在术语里。下一步写执行角色，能不能原路退款按处置规则写。 */
+const USDT_HOLD_STATES: readonly (readonly [string, string])[] = [
+  ["低额充值待处理", "金额低于这个网络的最低充值额，钱在平台收款地址、没入余额；由有权限的管理员在「异常处理」低额入账或原路退款。"],
+  ["待人工复核", "开关、风险、账户或钱包等原因让系统没有自动入账，钱没入余额；由有权限的管理员在「异常处理」复核入账。用户账户不可用、钱包不存在或地址分配记录对不上的，也可以原路退款；用户账户不可用的先到「账户操作」处理。"],
+  ["已核对，待入账", "链上金额的小数位超出系统能记的位数，钱没入余额；BEP20 由有收款管理权限的管理员人工核对后入账，其他网络联系值班人员核对。"],
+  ["链重组调查中", "已入账的这笔可能被链上回滚，用户账户已冻结；由有权限的管理员在「异常处理」的重组事件里处理。"],
+  ["收款服务与链上记录冲突待处理", "已入账的这笔和收款服务的记录冲突，用户账户已冻结；由有权限的管理员在「异常处理」的重组事件里处理。"],
+  ["回调已挂起", "收款服务发来的回调核对不过，系统停下不再自动处理，这条回调没有入账。地址找不到归属或转账早于分配的，由有权限的管理员在「未归属链上入金」认领或原路退款；和已入账冲突的到「重组事件」找这笔；其余联系值班人员核对。"],
+  ["回调处理失败", "处理回调时出错，这次处理没有生效。系统能自己恢复的会自动重试，不用处理；要人处理的在详情里写去哪。"],
+];
+
 const depositChannelText = (value: string) => ({vietqr:"银行卡支付",bank:"银行转账",card:"国际卡刷卡",trc20:"USDT（TRC20）",bep20:"USDT（BEP20）",erc20:"USDT（ERC20）",hdpay:"银行卡支付",cregis:"USDT 链上充值"} as Record<string,string>)[value.toLowerCase()] ?? value;
 const FLOW_TABS = [
   ["", "全部"],
@@ -277,6 +288,9 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   return <>
     <PageHeader pageId="D1" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"}
       guideContent={scope ? getSupportReaderGuide("D1") : undefined}
+      guideExtra={scope ? undefined : <section className="rd-guide-section"><h3>USDT 充值异常状态</h3>
+        <p>下面几条是 USDT 充值没入账或入账后出了异常的状态，原因写在「收款记录」和「异常处理」的列表和详情里。</p>
+        <dl>{USDT_HOLD_STATES.map(([name, text]) => <div key={name}><dt>{name}：</dt><dd>{text}</dd></div>)}</dl></section>}
       meta={<span className="rd-toolbar">
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}

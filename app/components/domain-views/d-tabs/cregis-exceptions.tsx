@@ -530,7 +530,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       onLowAmountReview={() => onLowAmountReview(claim)}
       onPropose={(path, intent, body, facts, onRefundQuoteRejected) => confirm({ kind: "funds", action: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", title: intent === "CLAIM_CREDIT" ? "提交认领入账提案" : "提交原路退款提案", confirmLabel: "提交审批",
         path, body, facts, relatedObject: { sourceType: claim.sourceType, sourceId: claim.sourceId },
-        detail: "", completion: "提交后需另一位管理员复核才执行。", onRefundQuoteRejected })} />}
+        detail: "", completion: intent === "CLAIM_CREDIT" ? "复核通过后，净额入账到认领的用户钱包。" : "复核通过后，系统把净额退回原转出地址。", onRefundQuoteRejected })} />}
   </>;
 }
 
@@ -568,7 +568,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const [userLeft, setUserLeft] = useState(false);
   const [signature, setSignature] = useState("");
   const [challenge, setChallenge] = useState<ExceptionRecord | null>(recoveredAction ? recoveredChallenge?.challenge ?? null : null);
-  const { evidence, setEvidence, invalidateRefundQuote, resetEvidence } = useCregisExceptionEvidence();
+  const { evidence, setEvidence, invalidateRefundQuote, resetEvidence, rejectedRefundQuote } = useCregisExceptionEvidence();
   const [working, setWorking] = useState(false);
   /** 哪一步没做成：错误贴着出错的那一步写（OP-82）。确定被拒用红，结果未知和核对读回不对用橙黄（VS-107）。 */
   const [stepFailure, setStepFailure] = useState<{ step: "prepare" | "preview"; tone: "danger" | "warn"; unknown: boolean; text: string } | null>(null);
@@ -577,6 +577,9 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const selection = useRef(0);
   const clearProof = () => { selection.current++; setChallenge(null); resetEvidence(); setSignature(""); setSignatureLeft(false); setStepFailure(null); };
   const refund = intent === "REFUND_ORIGIN";
+  /** 退款报价变了被拒（OP-97）：旧金额作废，等重新核对；核对出新报价后和旧的对比费用、净额。 */
+  const quoteVoided = refund && !!rejectedRefundQuote && !evidence;
+  const quoteChanged = refund && rejectedRefundQuote && evidence && rejectedRefundQuote.evidenceHash !== evidence.evidenceHash ? rejectedRefundQuote : null;
   const allowsLowAmountCredit = source.allowedActions.includes("LOW_AMOUNT_CREDIT");
   const reviewHoldRefund = source.sourceType === "EVENT" && !allowsLowAmountCredit;
   const userValid = isExceptionId(userId);
@@ -631,7 +634,8 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const evidenceUser = getCregisUser(evidence);
   const step = evidence ? 3 : challenge ? (signatureValid ? 2 : 1) : 0;
   const proposeBlock = sourceBlock ?? (working || busy ? "正在处理" : !challenge ? "先生成钱包签名原文"
-    : stepFailure?.step === "preview" && stepFailure.tone === "danger" ? "后台没有通过这笔核对，原因见上方，不能提交" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
+    : quoteVoided ? "退款报价变了，先重新核对归属与资金证据"
+    : stepFailure?.step === "preview" && stepFailure.tone === "danger" ? "核对未通过，原因见上方，不能提交" : !evidence ? "先核对归属与资金证据" : refund && evidence.canPropose !== true ? "当前费用规则下不能提交退款，请核对净额及费用配置。" : undefined);
   const options = [
     { value: "LOW_AMOUNT_CREDIT", label: "低额充值人工入账" },
     { value: "CLAIM_CREDIT", label: "认领并入账" },
@@ -646,11 +650,12 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       primary={<Button variant="primary" disabledReason={proposeBlock} onClick={() => challenge && evidence && onPropose(proposalPath, intent, {
         challengeId: exceptionChallengeId(challenge.challengeId), signature, ...(intent === "CLAIM_CREDIT" ? { targetUserId: exceptionId(userId) } : {}), evidenceHash: evidence.evidenceHash,
       }, <Facts>
-        <Fact k="净额" lead tone="role-1" unit="USDT">{amount(evidence.netAmount)}</Fact>
+        <Fact k="净额" lead tone="role-1" unit="USDT">{quoteChanged ? <Change from={amount(quoteChanged.netAmount)} to={amount(evidence.netAmount)} /> : amount(evidence.netAmount)}</Fact>
         <Fact k="来源">{source.title}</Fact>
         {refund && source.user && <Fact k="用户"><D1UserText row={source.user} /></Fact>}
         <Fact k="方式">{refund ? "原路退款" : evidenceUser ? <>认领给用户 <D1UserText row={evidenceUser} /></> : `认领给用户 ${userId}`}</Fact>
-        {refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact><Fact k="费用">{amount(evidence.feeAmount)} USDT</Fact></>}
+        {refund && <><Fact k="原转出地址">{long(evidence.returnAddress, "address", "原转出地址")}</Fact><Fact k="毛额">{amount(evidence.grossAmount)} USDT</Fact>
+          <Fact k="费用">{quoteChanged ? <Change from={`${amount(quoteChanged.feeAmount)} USDT`} to={`${amount(evidence.feeAmount)} USDT`} /> : `${amount(evidence.feeAmount)} USDT`}</Fact></>}
         <Fact k="证据摘要">{long(evidence.evidenceHash, "hash", "证据摘要")}</Fact>
       </Facts>, refund ? failure => {
         invalidateRefundQuote(evidence);
@@ -685,9 +690,19 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
         <Textarea aria-label="钱包签名结果" rows={3} value={signature} disabled={working} onBlur={() => setSignatureLeft(true)} onChange={(event) => { setSignature(event.target.value.trim()); resetEvidence(); }} />
       </Field>
       <div><Button disabled={reviewHoldRefund && !!prepareBlock} disabledReason={working ? "正在处理" : d1PendingObjectReason(`/cregis${previewPath}`) ?? (signatureValid ? undefined : "先粘贴签名结果")} onClick={() => void preview()}>核对归属与资金证据</Button></div>
-      {stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
+      {quoteVoided ? <Notice tone="warn" title="退款报价变了，这次没有提交">
+        {stepFailure?.step === "preview" ? `${stepFailure.text} ` : ""}原来的报价（费用 {amount(rejectedRefundQuote.feeAmount)}、净额 {amount(rejectedRefundQuote.netAmount)} USDT）已作废。点「核对归属与资金证据」读最新报价，核对后重新填写理由再提交。
+      </Notice>
+        : stepFailure?.step === "preview" && <Notice tone={stepFailure.tone} title={stepFailure.unknown ? undefined : "这一步没有完成"}>{stepFailure.text}</Notice>}
     </>}
     {evidence && <Fold inset defaultOpen title="归属与资金证据" summary={`净额 ${amount(evidence.netAmount)} USDT`}>
+      {quoteChanged && <Notice tone="warn" title="报价和上次被拒的不一样">
+        <Facts>
+          <Fact k="费用"><Change from={`${amount(quoteChanged.feeAmount)} USDT`} to={`${amount(evidence.feeAmount)} USDT`} /></Fact>
+          <Fact k="净额"><Change from={`${amount(quoteChanged.netAmount)} USDT`} to={`${amount(evidence.netAmount)} USDT`} /></Fact>
+        </Facts>
+        按新报价核对后再提交，理由在确认框里重新填写。
+      </Notice>}
       <KeyValues rows={caseRows(refund ? { ...evidence, d1User: source.user } : evidence)} />
       {refund && evidence.canPropose === false && <p className="rd-note">当前费用规则下不能提交退款，请核对净额及费用配置。</p>}
     </Fold>}
