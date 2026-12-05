@@ -123,7 +123,7 @@ export function parsePurchasePaymentPolicy(raw: unknown): PurchasePaymentPolicy 
   return raw as PurchasePaymentPolicy;
 }
 export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): PurchasePaymentRecord {
-  const invalid = () => { throw new Error("付款信息不完整，请刷新后再试，暂时不能处理。"); };
+  const invalid = () => { throw new Error("收到的数据不完整，已停止显示。"); };
   if (!object(raw) || !text(raw.intentNo) || !/^[A-Za-z0-9_-]{1,100}$/.test(raw.intentNo) || intentNo !== undefined && raw.intentNo !== intentNo
     || !text(raw.userId) || !text(raw.kind) || !purchasePaymentMethods.includes(raw.paymentMethod as PurchasePaymentMethod)
     || !purchasePaymentStates.includes(raw.status as PurchasePaymentState)
@@ -153,6 +153,6 @@ export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): Pur
 }
 export function parsePurchasePaymentPage(raw: unknown): PurchasePaymentPage {
   if (!object(raw) || !Array.isArray(raw.items) || !integer(raw.total) || !integer(raw.pageNum) || raw.pageNum < 1
-    || !integer(raw.pageSize) || raw.pageSize < 1 || raw.items.length > raw.pageSize || raw.items.length > raw.total) throw new Error("付款记录不完整，请刷新后再试。");
+    || !integer(raw.pageSize) || raw.pageSize < 1 || raw.items.length > raw.pageSize || raw.items.length > raw.total) throw new Error("收到的数据不完整，已停止显示。");
   return { items: raw.items.map(row => parsePurchasePaymentRecord(row)), total: raw.total, pageNum: raw.pageNum, pageSize: raw.pageSize };
 }

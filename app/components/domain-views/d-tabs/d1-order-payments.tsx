@@ -313,7 +313,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
         </tr></thead>
         <tbody>
           {recordsLoading ? <TableLoading columns={columns} rows={5} />
-            : recordsError ? <TableMessage columns={columns} role="alert">付款记录读取失败。{recordsError} <Button size="sm" onClick={() => void loadRecords()}>重试</Button></TableMessage>
+            : recordsError ? <TableMessage columns={columns} role="alert">付款记录加载失败。{recordsError} <Button size="sm" onClick={() => void loadRecords()}>重试</Button></TableMessage>
               : items.length === 0 ? <TableMessage columns={columns} role="status">{filtered ? <>没有符合条件的付款记录。 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无付款记录。用户用银行卡付款时会出现在这里。"}</TableMessage>
                 : items.map(row => {
                   const rowPending = pending.some(item => item.scope === row.intentNo);
@@ -390,7 +390,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
   // 客服视图只读（B215 第 5 条），不出核对和结案。
   const { d1d2ReadOnly: scoped } = useAdvisorScope();
   const canReconcile = !scoped && allowed("finance_d1_bank_reconcile");
-  const block = loading ? "正在加载最新数据" : busy ? "正在提交" : error ? "这笔付款读取失败，刷新后再试" : revalidateBlock(record, pending);
+  const block = loading ? "正在加载最新数据" : busy ? "正在提交" : error ? "这笔付款加载失败，请重试" : revalidateBlock(record, pending);
   function revalidate() {
     if (!record || block || !intentNo || !canReconcile) return;
     const current = record;
@@ -439,7 +439,10 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
     ctx.openActionConfirm({ briefKind: "funds", action: `退款结案 · ${intentNo}`, title: "退款结案", reasonMin: 10, reasonMax: 300, formKey: ++closeoutForm.current,
       confirmLabel: "确认结案", confirmTone: "danger", reasonPlaceholder: "写清工单号和处理依据",
       effect: <><StatusTag tone="progress" filled>立即生效</StatusTag><IrreversibleTag /></>,
-      statedBrief: { impact: "用户实付全额退到用户余额。这笔付款结案并释放占用的名额；待付款的原订单关闭，归还库存和优惠。", check: "核对付款单、用户和退回金额。" },
+      // D1-E: B240：只有购买（ORDER_PAY）才会去关原订单，还要原订单在待付款、没有别的付款在处理；其他用途没有要关的原订单。
+      statedBrief: { impact: current.kind === "ORDER_PAY"
+        ? "用户实付全额退到用户余额。这笔付款结案并释放占用的名额；原订单还在待付款、也没有别的付款在处理时，一并关闭，归还库存和优惠。"
+        : "用户实付全额退到用户余额。这笔付款结案并释放占用的名额。", check: "核对付款单、用户和退回金额。" },
       facts: <Facts>
         <Fact k="退回金额" lead tone="role-1" unit="USDT">{usdt(current.totalUsdt)}</Fact>
         <Fact k="用户"><D1UserText row={current} /></Fact>

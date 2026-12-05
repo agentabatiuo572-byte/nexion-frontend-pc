@@ -183,14 +183,21 @@ export function withD1Recovery(
 /**
  * 面板问号里的说明：带原请求出处的记录先查询原操作、过了时限核查结案；
  * 没有出处的（升级前留下的、这类操作查不了的）只能读现在的值参考，不能据此认定原操作的结果。
+ * 没有一条能按原操作重试时（没有写权限、过了时限、这类操作不能重发），不提重试，只写这时能做的事（OP-124、ST-39）。
  */
 function recoveryExplain(items: readonly D1PendingItem[]) {
   const queryable = items.some(item => item.record || item.queryOriginal);
-  const legacy = items.some(item => !item.record && !item.queryOriginal);
+  const legacy = items.filter(item => !item.record && !item.queryOriginal);
+  const retryable = items.some(item => item.retry && !item.blocked);
+  const closable = items.some(item => item.record && fundInvestigationAccess(item.record).canSubmit);
   return <>
     <p>这些操作发出后没收到明确结果，可能已经生效。有结果前，相关对象不能再操作。</p>
-    {queryable && <p>先查询原操作；按原操作重试只发原内容，不会重复执行。不能再重试时，按查到的结果核查结案。</p>}
-    {legacy && <p>查不了原结果的记录：现在的值只能参考，不能据此认定原操作成没成；按原操作重试，或到操作记录与审批核对。</p>}
+    {queryable && (retryable
+      ? <p>先查询原操作；按原操作重试只发原内容，不会重复执行。不能再重试时，按查到的结果核查结案。</p>
+      : <p>先查询原操作，以查到的结果为准；{closable ? "按查到的结果核查结案。" : "结论到操作记录与审批核对。"}</p>)}
+    {legacy.length > 0 && (retryable
+      ? <p>查不了原结果的记录：现在的值只能参考，不能据此认定原操作成没成；按原操作重试，或到操作记录与审批核对。</p>
+      : <p>查不了原结果的记录：{legacy.some(item => item.verify) ? "可以「读取现在的值」参考，但" : ""}不能据此认定原操作成没成；结论到操作记录与审批核对。</p>)}
   </>;
 }
 
