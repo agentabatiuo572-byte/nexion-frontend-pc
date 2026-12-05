@@ -407,6 +407,34 @@ export function parseSupportFundLeaves(row: Record<string, unknown>, leaves: Rec
   }
   return { fieldStatuses, reasons, value: <T,>(path: string) => values[path] as T | null };
 }
+export function parseOptionalDepositSplit<K extends string>(
+  deposit: Record<string, unknown>,
+  ready: boolean,
+  walletTotalKey: K,
+  directTotalKey: K,
+  field: string,
+): Partial<Record<K, string | null>> & { walletCount?: number | null; directPurchaseCount?: number | null } {
+  const keys = [walletTotalKey, "walletCount", directTotalKey, "directPurchaseCount"] as const;
+  if (keys.every(key => !Object.hasOwn(deposit, key))) return {};
+  if (keys.some(key => !Object.hasOwn(deposit, key))) malformed(`${field}.deposit.split`);
+  const parseAmt = (key: string) => {
+    const raw = deposit[key];
+    if (!ready) { if (raw !== null) malformed(`${field}.deposit.${key}`); return null; }
+    if (typeof raw !== "string" || !FUND_DECIMAL.test(raw)) malformed(`${field}.deposit.${key}`);
+    return raw;
+  };
+  const parseCnt = (key: string) => {
+    const raw = deposit[key];
+    if (!ready) { if (raw !== null) malformed(`${field}.deposit.${key}`); return null; }
+    return count(raw, `${field}.deposit.${key}`);
+  };
+  return {
+    [walletTotalKey]: parseAmt(walletTotalKey),
+    walletCount: parseCnt("walletCount"),
+    [directTotalKey]: parseAmt(directTotalKey),
+    directPurchaseCount: parseCnt("directPurchaseCount"),
+  } as Partial<Record<K, string | null>> & { walletCount?: number | null; directPurchaseCount?: number | null };
+}
 const FUNDS_UNREADABLE: SupportListFunds = { status: "ERROR", evaluatedAt: null, usdtAvailable: null, uvtAvailable: null, deposit: null, withdrawal: null, unfinished: null, fieldStatuses: {}, reasons: {} };
 /** 名单一行的 funds（B153）。校验不过只把这一行的资金降级成整块读取失败（资金格「加载失败」），名单照常显示。 */
 export function parseSupportListFunds(value: unknown, strict = false): SupportListFunds {
@@ -417,12 +445,14 @@ export function parseSupportListFunds(value: unknown, strict = false): SupportLi
     const s = leaves.fieldStatuses;
     // 金额和它的笔数同一批凭证、同一状态（PARTIAL 和 unknownCount 在 parseSupportFundLeaves 里核对）。
     if (s["deposit.totalUsdt"] !== s["deposit.count"] || s["withdrawal.principalTotalUsdt"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principalTotalUsdt"]) malformed("customer.funds.pairs");
+    const depositObj = object(row.deposit, "customer.funds.deposit");
+    const depositSplit = parseOptionalDepositSplit(depositObj, s["deposit.totalUsdt"] === "READY", "walletTotalUsdt", "directPurchaseTotalUsdt", "customer.funds");
     return {
       status: "READY",
       evaluatedAt: timestamp(row.evaluatedAt, "customer.funds.evaluatedAt"),
       usdtAvailable: leaves.value("usdtAvailable"),
       uvtAvailable: leaves.value("uvtAvailable"),
-      deposit: { totalUsdt: leaves.value("deposit.totalUsdt"), count: leaves.value("deposit.count") },
+      deposit: { totalUsdt: leaves.value("deposit.totalUsdt"), count: leaves.value("deposit.count"), ...depositSplit },
       withdrawal: { principalTotalUsdt: leaves.value("withdrawal.principalTotalUsdt"), count: leaves.value("withdrawal.count") },
       unfinished: { count: leaves.value("unfinished.count"), principalTotalUsdt: leaves.value("unfinished.principalTotalUsdt"), unknownCount: leaves.value("unfinished.unknownCount"), earliest: leaves.value("unfinished.earliest") },
       fieldStatuses: s,

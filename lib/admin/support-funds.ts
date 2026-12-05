@@ -42,7 +42,14 @@ export type SupportListFunds = {
   evaluatedAt: string | null;
   usdtAvailable: string | null;
   uvtAvailable: string | null;
-  deposit: { totalUsdt: string | null; count: number | null } | null;
+  deposit: {
+    totalUsdt: string | null;
+    count: number | null;
+    walletTotalUsdt?: string | null;
+    walletCount?: number | null;
+    directPurchaseTotalUsdt?: string | null;
+    directPurchaseCount?: number | null;
+  } | null;
   withdrawal: { principalTotalUsdt: string | null; count: number | null } | null;
   unfinished: { count: number | null; principalTotalUsdt: string | null; unknownCount: number | null; earliest: FundEarliestWithdrawal | null } | null;
   fieldStatuses: Partial<Record<string, FundFieldStatus>>;
@@ -54,7 +61,14 @@ export type SupportFundCurrencySummary = {
   /** 后端按账上有的资产给，USDT、UVT 之外的币种照收，显示原代码（B153 不限币种）。 */
   currency: string;
   available: string | null;
-  deposit: { total: string | null; count: number | null };
+  deposit: {
+    total: string | null;
+    count: number | null;
+    walletTotal?: string | null;
+    walletCount?: number | null;
+    directPurchaseTotal?: string | null;
+    directPurchaseCount?: number | null;
+  };
   withdrawal: { principal: string | null; fee: string | null; net: string | null; count: number | null };
   unfinished: { count: number | null; principal: string | null; unknownCount: number | null; earliest: FundEarliestWithdrawal | null };
   fieldStatuses: Partial<Record<string, FundFieldStatus>>;

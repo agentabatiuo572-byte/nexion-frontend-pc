@@ -1,5 +1,5 @@
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
-import { supportClient, supportRequest, SupportClientError, parseSupportFundLeaves, type SupportCustomerDetail, supportObject as obj, parseSupportId as id, parseSupportCount as count, parseSupportPage as page, supportJson as json, supportQuery as query, parseSupportTime as time, supportWireId } from "./m-support-client.ts";
+import { supportClient, supportRequest, SupportClientError, parseSupportFundLeaves, parseOptionalDepositSplit, type SupportCustomerDetail, supportObject as obj, parseSupportId as id, parseSupportCount as count, parseSupportPage as page, supportJson as json, supportQuery as query, parseSupportTime as time, supportWireId } from "./m-support-client.ts";
 import { parseSupportCustomerStatistics, type SupportCustomerStatistics } from "./support-analytics-client.ts";
 import { parseSupportInvitationInviterDetail, type SupportInvitationInviterDetail } from "./invitation-read-contract.ts";
 import { SUMMARY_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundFlowsGroup, type SupportFundSummary } from "./support-funds.ts";
@@ -126,10 +126,12 @@ export function parseFundSummary(v: unknown, strict = false): SupportFundSummary
     const leaves = parseSupportFundLeaves(row, SUMMARY_FUND_LEAVES, "fundSummary.currency", strict);
     const s = leaves.fieldStatuses;
     if (s["deposit.total"] !== s["deposit.count"] || s["withdrawal.principal"] !== s["withdrawal.count"] || s["unfinished.count"] !== s["unfinished.principal"]) throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.pairs");
+    const depositObj = obj(row.deposit, "fundSummary.currency.deposit");
+    const depositSplit = parseOptionalDepositSplit(depositObj, s["deposit.total"] === "READY", "walletTotal", "directPurchaseTotal", "fundSummary.currency");
     return {
       currency: typeof row.currency === "string" && row.currency.trim() ? row.currency : (() => { throw new Error("SUPPORT_CONTRACT_MALFORMED:fundSummary.currency"); })(),
       available: leaves.value("available"),
-      deposit: { total: leaves.value("deposit.total"), count: leaves.value("deposit.count") },
+      deposit: { total: leaves.value("deposit.total"), count: leaves.value("deposit.count"), ...depositSplit },
       withdrawal: { principal: leaves.value("withdrawal.principal"), fee: leaves.value("withdrawal.fee"), net: leaves.value("withdrawal.net"), count: leaves.value("withdrawal.count") },
       unfinished: { count: leaves.value("unfinished.count"), principal: leaves.value("unfinished.principal"), unknownCount: leaves.value("unfinished.unknownCount"), earliest: leaves.value("unfinished.earliest") },
       fieldStatuses: s, reasons: leaves.reasons,
