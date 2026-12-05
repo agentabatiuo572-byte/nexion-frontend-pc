@@ -183,14 +183,25 @@ export function withD1Recovery(
 /**
  * 面板问号里的说明：带原请求出处的记录先查询原操作、过了时限核查结案；
  * 没有出处的（升级前留下的、这类操作查不了的）只能读现在的值参考，不能据此认定原操作的结果。
+ * 没有一条能按原操作重试时（没有写权限、过了时限、这类操作不能重发），不提重试，只写这时能做的事（OP-124、ST-39）。
  */
 function recoveryExplain(items: readonly D1PendingItem[]) {
   const queryable = items.some(item => item.record || item.queryOriginal);
   const legacy = items.some(item => !item.record && !item.queryOriginal);
+  // 只有带「读取现在的值」按钮（verify）的记录才能这样提示；D8 提案这类没有它的，只指向操作记录与审批。
+  const legacyReadable = items.some(item => !item.record && !item.queryOriginal && item.verify);
+  const retryable = items.some(item => item.retry && !item.blocked);
+  const closable = items.some(item => item.record && fundInvestigationAccess(item.record).canSubmit);
   return <>
     <p>这些操作发出后没收到明确结果，可能已经生效。有结果前，相关对象不能再操作。</p>
-    {queryable && <p>先查询原操作；按原操作重试只发原内容，不会重复执行。不能再重试时，按查到的结果核查结案。</p>}
-    {legacy && <p>查不了原结果的记录：现在的值只能参考，不能据此认定原操作成没成；按原操作重试，或到操作记录与审批核对。</p>}
+    {queryable && (retryable
+      ? <p>先查询原操作；按原操作重试只发原内容，不会重复执行。不能再重试时，按查到的结果核查结案。</p>
+      : <p>先查询原操作，以查到的结果为准；{closable ? "按查到的结果核查结案。" : "结论到操作记录与审批核对。"}</p>)}
+    {legacy && (retryable
+      ? <p>查不了原结果的记录：现在的值只能参考，不能据此认定原操作成没成；按原操作重试，或到操作记录与审批核对。</p>
+      : legacyReadable
+        ? <p>查不了原结果的记录：可以「读取现在的值」参考，但不能据此认定原操作成没成；结论到操作记录与审批核对。</p>
+        : <p>查不了原结果的记录：结论到操作记录与审批核对；看不到那一页的，请有查看权限的同事核对。</p>)}
   </>;
 }
 
@@ -210,7 +221,7 @@ export type D1ConcludedRow = { key: string; label: string; text: string; action?
  * 结果未知的写操作，所在页签顶部常显（OP-93）。只能按原操作重试（OP-94）；重试被后端明确拒绝后才出现「解除待确认」，
  * 后端不按命令号去重的操作只读回事实，不给重试或解除，记录保留到关标签页（决定 03）。解除只清本地记录，不发请求（OP-153）。
  */
-export function PendingNotices({ items, disabled, concluded = [] }: { items: readonly D1PendingItem[]; disabled?: boolean; concluded?: readonly D1ConcludedRow[] }) {
+export function PendingNotices({ items, disabled, concluded = [], hideBlockedRetry }: { items: readonly D1PendingItem[]; disabled?: boolean; concluded?: readonly D1ConcludedRow[]; hideBlockedRetry?: boolean }) {
   const reach = useReach();
   const [running, setRunning] = useState("");
   const [releasable, setReleasable] = useState<readonly string[]>([]);
@@ -320,14 +331,14 @@ export function PendingNotices({ items, disabled, concluded = [] }: { items: rea
             tag: <StatusTag tone={showRefused ? "danger" : status?.tone ?? "warn"}>{showRefused ? "重试被拒绝" : status?.label ?? (item.expired ? "已过期" : "结果未知")}</StatusTag>,
             // 没有「按原操作重试」的记录（这类操作不能重发，或被业务规则挡住）：查到已处理时不叫人去重试。
             line: item.releaseExplanation ?? (showRefused ? rejectedLine : item.onlyCheck ? onlyCheckLine(item, item.onlyCheck, status)
-              : (status?.label === "已处理" && (!item.retry || retryBlock) && !expired ? `后台已处理，看不出成没成；这条不能按原操作重试，${item.verify ? "读取现在的值后" : ""}到操作记录与审批核对。` : status?.line) ?? (item.retry ? item.expired ? "超过 24 小时不能再重试，到操作记录与审批核对。" : item.blocked ? `${item.blocked}。` : item.queryOriginal ? "可以按原操作重试，不会重复执行。" : "查不了原结果，先读取现在的值参考。" : "查不了原结果，也不能重试；现在的值只能参考。")),
+              : (status?.label === "已处理" && (!item.retry || retryBlock) && !expired ? `后台已处理，看不出成没成；这条不能按原操作重试，${item.verify ? "读取现在的值后" : ""}到操作记录与审批核对。` : status?.line) ?? (item.retry ? item.expired ? "超过 24 小时不能再重试，到操作记录与审批核对。" : item.blocked ? `${item.blocked}。` : item.queryOriginal ? "可以按原操作重试，不会重复执行。" : "查不了原结果，先读取现在的值参考。" : item.verify ? "查不了原结果，现在的值只能参考。" : "查不了原结果，到操作记录与审批核对。")),
             note: notes[item.key],
             actions: <>
               {item.record && <FundCheckButtons record={item.record} outcome={outcome} expired={expired} busy={disabled || !!running} checking={running === item.key}
                 onCheck={() => void check(item)} onClose={() => setClosing(item)} />}
               {item.queryOriginal && <Button size="sm" loading={running === `query:${item.key}`} disabled={disabled || (!!running && running !== `query:${item.key}`)} onClick={() => void query(item)}>查询原操作</Button>}
               {item.verify && <Button size="sm" disabled={disabled || !!running} onClick={() => void verify(item)}>读取现在的值</Button>}
-              {item.retry && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
+              {item.retry && !(hideBlockedRetry && item.blocked) && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
               {(item.releaseExplanation || refused && !canClose && !stillRunning) && <Button size="sm" disabled={disabled || !!running} onClick={() => setReleasing(item)}>核实后解除</Button>}
             </>,
             detail: <p><KeepText text="可能已经生效。" />{typeof hint === "string" ? <KeepText text={/[。；]$/.test(hint) ? hint : `${hint}。`} /> : hint}</p>,

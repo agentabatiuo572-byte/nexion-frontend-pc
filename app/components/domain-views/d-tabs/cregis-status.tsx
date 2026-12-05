@@ -1096,11 +1096,13 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         return { line: found ? "查询没有得到确定结果，记录继续保留，到操作记录与审批核对。" : "这次查询没有得出结论，记录继续保留，可以再查一次。" };
       } : undefined,
       retry: replayable ? async () => {
+        const authEpoch = adminAuthLifecycleEpoch();
         setBusy(true);
         try {
           const result = await retryD1PendingCommand(record.commandKey);
-          if (record.path === "/cregis/exception-ownership/challenges") {
+          if (authEpoch === adminAuthLifecycleEpoch() && record.path === "/cregis/exception-ownership/challenges") {
             const request = exceptionObject(JSON.parse(record.body));
+            request.sourceId = String(request.sourceId);
             setRecoveredChallenge({ request, challenge: exceptionObject(result) });
             const entry = entries.find(item => {
               const source = claimSource(item);
@@ -1108,9 +1110,19 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
             });
             if (entry?.row.status === "REVIEW_HOLD") {
               openReviewHoldRefund(entry.row, { canRefund, readBlock, reviewCases, refundCases }, setClaim);
-            } else if (entry) setClaim(claimSource(entry));
+            } else if (entry) {
+              setClaim(claimSource(entry));
+            } else if (request.sourceType === "EVENT" && isExceptionId(request.cid)) {
+              const row = exceptionObject(await financeAdminRequest<unknown>(`/cregis/low-amount-target/${request.cid}`,
+                { bankManualAuthEpoch: authEpoch }));
+              if (authEpoch === adminAuthLifecycleEpoch() && row.status === "DUST_HOLD"
+                  && String(row.cid) === request.cid && String(row.id) === request.sourceId) {
+                setClaim(lowAmountSource({ ...row, d1User: parseCregisUser(row, row.userId,
+                  () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
+              }
+            }
           }
-        } finally { setBusy(false); }
+        } finally { if (authEpoch === adminAuthLifecycleEpoch()) setBusy(false); }
       } : undefined,
       release: () => releaseD1PendingCommand(record.commandKey),
       after: () => { syncPending(); void refresh(); setChildKey(value => value + 1); },
@@ -1330,6 +1342,8 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     const params = new URLSearchParams(query);
     const network = FUNDS_NETWORKS.find(item => item === params.get("network"));
     const lowAmount = params.get("lowAmount") === "true";
+    const sourceId = record.relatedObject && "sourceId" in record.relatedObject ? record.relatedObject.sourceId
+      : lowAmount && original.sourceType === "EVENT" && isExceptionId(String(original.sourceId)) ? String(original.sourceId) : undefined;
     const observationId = params.get("observationId") ?? undefined;
     const label = cregisCommandLabel(record.path);
     const refusal = formatAdminApiError(record.reviewRejection.message, "系统没有说明原因");
@@ -1351,7 +1365,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         ? <Button size="sm" disabledReason={block} onClick={retryReviewLookup}>重试</Button>
         : <Button size="sm" disabledReason={block} loading={lookup?.status === "searching"} onClick={() => caseRow
           ? openReviewCase(caseRow, draft)
-          : openReviewForProposal({ cid: String(original.cid), network, lowAmount, observationId, sourceId: record.relatedObject && "sourceId" in record.relatedObject ? record.relatedObject.sourceId : undefined, draft }, { kind: "rejected-proposal", rowKey: record.commandKey })}>重新核对</Button>,
+          : openReviewForProposal({ cid: String(original.cid), network, lowAmount, observationId, sourceId, draft }, { kind: "rejected-proposal", rowKey: record.commandKey })}>重新核对</Button>,
     };
   });
   // 新的在前：同一工单或 CID 取最近一次被拒的原输入。

@@ -44,7 +44,7 @@ function backendPath(parts: string[]) {
     return "/api/admin/finance/cregis/addresses/provision";
   }
   if (parts[0] === "cregis") {
-    if (parts.length === 3 && ["review-evidence", "low-amount-target", "risk-alerts"].includes(parts[1])
+    if (parts.length === 3 && ["review-evidence", "risk-alerts"].includes(parts[1])
         && /^[1-9][0-9]*$/.test(parts[2])) {
       return `/api/admin/finance/cregis/${parts[1]}/${parts[2]}`;
     }
@@ -127,6 +127,10 @@ function backendPath(parts: string[]) {
   if (parts.length === 3 && parts[0] === "withdrawals" && isText(parts[1]) && parts[2] === "review") {
     return `/api/admin/finance/withdrawals/${encodeURIComponent(parts[1])}/review`;
   }
+  // D2: B239
+  if (parts.length === 3 && parts[0] === "withdrawals" && isText(parts[1]) && parts[2] === "late-conflict-review") {
+    return `/api/admin/finance/withdrawals/${encodeURIComponent(parts[1])}/late-conflict-review`;
+  }
   return null;
 }
 
@@ -152,6 +156,10 @@ async function proxy(request: Request, context: RouteContext) {
   }
   if (targetPath === "/api/admin/finance/withdrawals/address-users" && request.method !== "GET") {
     return jsonError(405, "WITHDRAWAL_ADDRESS_USERS_METHOD_NOT_ALLOWED");
+  }
+  // D2: B239
+  if (path.length === 3 && path[0] === "withdrawals" && path[2] === "late-conflict-review" && request.method !== "POST") {
+    return jsonError(405, "WITHDRAWAL_LATE_CONFLICT_REVIEW_METHOD_NOT_ALLOWED");
   }
   if (path[0] === "withdrawals" && path[2] === "cregis"
       && ((path.length === 3 && !["GET", "HEAD"].includes(request.method))

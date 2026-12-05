@@ -427,11 +427,32 @@ export interface D2Withdrawal {
   frozenSource?: string | null;
   /** B233 目标契约，待后端：frozenSource 是 DEPOSIT_INCIDENT 时为 REORG_INVESTIGATING 或 PROVIDER_CONFLICT_HOLD，其余为 null。 */
   depositIncidentKind?: string | null;
+  /** D2: B235 本轮打款是第几轮，原有提现和首次打款为 1。旧后端缺省时不可作为重打凭证。 */
+  payoutAttemptNo?: number;
+  /** D2: B235（后端已交付）：有 RETRY_PAYOUT 候选、但此刻不能重打时的原因码（19 个资格码，或透传的风险、风险披露码）；能重打或没有候选时为 null。 */
+  retryPayoutBlockedReason?: string | null;
+  /** D2: B239 已退款后又收到打款方结果。没有冲突时为 null；旧后端没有这个键。 */
+  lateConflict?: D2LateConflict | null;
+}
+
+/** D2: B239 待核对指尚未登记结论的 PAID 冲突。 */
+export interface D2LateConflict {
+  /** 最新一条冲突的凭证号，登记结论时原样带回。 */
+  ref: string;
+  channel: "BANK" | "CREGIS";
+  kind: "PAID" | "FAILED";
+  receivedAt: string;
+  /** 这条冲突之后最近一次成功重查原单的时间，没有为 null。 */
+  recheckedAt: string | null;
+  needsReview: boolean;
+  review: { conclusion: "NO_DUPLICATE" | "RECOVERED"; reason: string; operator: string; reviewedAt: string } | null;
 }
 
 export type D2ReviewAction = "APPROVE" | "DELAY" | "FREEZE" | "UNFREEZE" | "REJECT" | "REFUND";
 export type D2CloseAction = "CLOSE" | "REFUND_CLOSE";
-export type D2SingleReviewAction = D2ReviewAction | D2CloseAction;
+export type D2SingleReviewAction = D2ReviewAction | D2CloseAction | "RETRY_PAYOUT";
+export type D2RetryPayoutInput = { payoutAttemptNo: number; addressVerified?: true; reason: string };
+export type D2LateConflictReviewInput = Pick<D2LateConflict, "ref"> & Pick<NonNullable<D2LateConflict["review"]>, "conclusion" | "reason">;
 export const D2_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION = "IDEMPOTENCY_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION";
 
 export interface D2ReviewInput {
@@ -1083,7 +1104,7 @@ type FinanceRequestInit = RequestInit & {
   preparationNetwork?: PreparationNetwork;
 };
 
-async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw", path: string, init?: FinanceRequestInit & { retainOnSuccess?: boolean; localBankReadAuth?: boolean }) {
+async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw", path: string, init?: FinanceRequestInit & { retainOnSuccess?: boolean; localBankReadAuth?: boolean; requireWriteVerdict?: boolean }) {
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
@@ -1227,10 +1248,11 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     //   先前只认 unknown 头:5xx 时命令号已经保住了,提示却仍说「失败」——运营据此重勾一批重试,
     //   而 D2 批量的指纹含 ids,换一批 ids 就是新指纹新号,已放行的那部分会**重复放行**。
     // D2 审核由页面区分新键被占用拒绝和旧键回放被拒；保留此码供它判断。
-    const d2TargetRefusal = base === "finance" && method === "POST" && /^\/withdrawals\/(?:batch|[^/]+\/review)$/.test(path)
+    const d2TargetRefusal = base === "finance" && method === "POST" && /^\/withdrawals\/(?:batch|[^/]+\/(?:review|late-conflict-review))$/.test(path)
       && response.status === 409 && result?.message === D2_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION;
     if (commandKey && ((!d2TargetRefusal && isIdempotencyOutcomeOpen(result?.message))
       || response.headers.get("X-Nexion-Upstream-Outcome")?.toLowerCase() === "unknown"
+      || init?.requireWriteVerdict && (response.status === 408 || !Number.isInteger(result?.code) || typeof result?.message !== "string" || !result.message.trim())
       || outcomeStaysUnknown(response.status, result?.code))) {
       throw new DOutcomeUnknownError(commandKey);
     }
@@ -1461,6 +1483,43 @@ function d2Integer(value: unknown, field: string, min = 0): number {
   const parsed = d2Number(value, field);
   if (!Number.isSafeInteger(parsed) || parsed < min) d2Invalid(field);
   return parsed;
+}
+
+/** D2: B239 按冲突凭证的投影校验，对不上按读取失败处理。 */
+function d2LateConflict(value: unknown): D2LateConflict {
+  const row = d2Object(value, "withdrawal.lateConflict");
+  const { channel, kind, needsReview } = row;
+  if ((channel !== "BANK" && channel !== "CREGIS") || (kind !== "PAID" && kind !== "FAILED") || typeof needsReview !== "boolean") d2Invalid("withdrawal.lateConflict");
+  let review: D2LateConflict["review"] = null;
+  if (row.review !== null) {
+    const item = d2Object(row.review, "withdrawal.lateConflict.review");
+    if (item.conclusion !== "NO_DUPLICATE" && item.conclusion !== "RECOVERED") d2Invalid("withdrawal.lateConflict.review.conclusion");
+    review = {
+      conclusion: item.conclusion,
+      reason: d2String(item.reason, "withdrawal.lateConflict.review.reason"),
+      operator: d2String(item.operator, "withdrawal.lateConflict.review.operator"),
+      reviewedAt: d2DateTime(item.reviewedAt, "withdrawal.lateConflict.review.reviewedAt"),
+    };
+  }
+  const recheckedAt = row.recheckedAt === null ? null : d2DateTime(row.recheckedAt, "withdrawal.lateConflict.recheckedAt");
+  if (needsReview !== (kind === "PAID" && review === null) || (review && (kind !== "PAID" || recheckedAt === null))) {
+    d2Invalid("withdrawal.lateConflict.reviewState");
+  }
+  return {
+    ref: d2String(row.ref, "withdrawal.lateConflict.ref"),
+    channel,
+    kind,
+    receivedAt: d2DateTime(row.receivedAt, "withdrawal.lateConflict.receivedAt"),
+    recheckedAt,
+    needsReview,
+    review,
+  };
+}
+
+function d2DateTime(value: unknown, field: string) {
+  const time = d2String(value, field);
+  if (!Number.isFinite(parseBusinessTime(time))) d2Invalid(field);
+  return time;
 }
 
 function d2OptionalString(value: unknown, field: string): string {
@@ -2075,6 +2134,14 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
   }
   if (Object.hasOwn(row, "frozenSource")) result.frozenSource = row.frozenSource === null ? null : d2String(row.frozenSource, "withdrawal.frozenSource");
   if (Object.hasOwn(row, "depositIncidentKind")) result.depositIncidentKind = row.depositIncidentKind === null ? null : d2String(row.depositIncidentKind, "withdrawal.depositIncidentKind");
+  // D2: B235 本轮标识和不能重打的原因码：有这个键才带上，码按字符串收，透传的新码不让整页读取失败。
+  if (Object.hasOwn(row, "payoutAttemptNo")) result.payoutAttemptNo = d2Integer(row.payoutAttemptNo, "withdrawal.payoutAttemptNo", 1);
+  if (Object.hasOwn(row, "retryPayoutBlockedReason")) result.retryPayoutBlockedReason = row.retryPayoutBlockedReason === null ? null : d2String(row.retryPayoutBlockedReason, "withdrawal.retryPayoutBlockedReason");
+  // D2: B239 保留键缺失和明确返回 null 的区别，列表用它判定后端是否支持筛选。
+  if (Object.hasOwn(row, "lateConflict")) {
+    if (row.lateConflict !== null && status !== "REFUNDED") d2Invalid("withdrawal.lateConflict.status");
+    result.lateConflict = row.lateConflict === null ? null : d2LateConflict(row.lateConflict);
+  }
   if (result.riskScore !== null && (result.riskScore < 0 || result.riskScore > 100)) {
     d2Invalid("withdrawal.financialInvariants");
   }
@@ -2912,10 +2979,17 @@ export async function writeoffD1Reconciliation(channelCode: string, method: "CON
 export async function fetchD2Withdrawals(
   params: {
     status?: string; userId?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string;
-    ipSegment?: string; sortBy?: string; sortDirection?: string; pageNum?: number; pageSize?: number;
+    ipSegment?: string; sortBy?: string; sortDirection?: string; pageNum?: number; pageSize?: number; lateConflictNeedsReview?: true;
   } & AdvisorOrderFilters,
 ) {
-  return normalizeD2Page(await apiRequest<unknown>("finance", `/withdrawals${buildQuery(params)}`));
+  const { lateConflictNeedsReview, ...filters } = params;
+  const page = normalizeD2Page(await apiRequest<unknown>("finance", `/withdrawals${buildQuery({
+    ...filters, lateConflictNeedsReview: lateConflictNeedsReview ? "true" : undefined,
+  })}`));
+  if (lateConflictNeedsReview && page.records.some(row => row.lateConflict?.needsReview !== true)) {
+    d2Invalid("withdrawals.lateConflictNeedsReview");
+  }
+  return page;
 }
 
 function withdrawalAddressNetwork(value: unknown): WithdrawalAddressNetwork {
@@ -3149,7 +3223,7 @@ export async function simulateD2CooldownExpiry(
 
 export async function reviewD2Withdrawal(
   withdrawalNo: string,
-  action: D2SingleReviewAction,
+  action: Exclude<D2SingleReviewAction, "RETRY_PAYOUT">,
   input: D2ReviewInput,
   operator: string,
   idempotencyKey: string,
@@ -3164,6 +3238,28 @@ export async function reviewD2Withdrawal(
     if ((action === "CLOSE" || action === "REFUND_CLOSE")
       && (row.withdrawalNo !== withdrawalNo || row.status !== "REFUNDED")) d2Invalid("withdrawal.closeResult");
     return row;
+  });
+}
+
+// D2: B235 审核回执只证明已受理。轮次和展示字段由列表及详情另行读回。
+export async function retryD2Payout(withdrawalNo: string, input: D2RetryPayoutInput, idempotencyKey: string) {
+  const response = await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/review`, {
+    method: "POST", body: JSON.stringify({ action: "RETRY_PAYOUT", ...input }), idempotencyKey, requireWriteVerdict: true,
+  });
+  readWriteResult(idempotencyKey, () => {
+    const row = d2Object(response, "withdrawal.retryResult");
+    if (row.withdrawalNo !== withdrawalNo || row.status !== "REVIEW_PASSED") d2Invalid("withdrawal.retryResult");
+  });
+}
+
+// D2: B239 登记回执是原冲突的结论，列表及抽屉以登记后的读回为准。
+export async function reviewD2LateConflict(withdrawalNo: string, input: D2LateConflictReviewInput, idempotencyKey: string) {
+  const response = await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/late-conflict-review`, {
+    method: "POST", body: JSON.stringify(input), idempotencyKey, requireWriteVerdict: true,
+  });
+  readWriteResult(idempotencyKey, () => {
+    const conflict = d2LateConflict(response);
+    if (conflict.ref !== input.ref || conflict.review?.conclusion !== input.conclusion) d2Invalid("withdrawal.lateConflictReviewResult");
   });
 }
 

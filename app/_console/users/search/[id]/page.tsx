@@ -212,18 +212,21 @@ const ORDER_STATE: Record<string, readonly [string, "ok" | "warn" | "danger" | "
 };
 /** 充值状态码按后端充值流水的三组上色（OpsFinanceService TOPUP_FLOW_STATUSES），最近一笔的银行卡订单状态按银行卡订单页分组：待确认、待付款是处理中，异常和待核对是要核对的；已入账和不认识的码不上色。 */
 const DEPOSIT_TONE: Record<string, "progress" | "danger"> = Object.fromEntries([
-  ...["CREATED", "PENDING", "CONFIRMING", "WAITING_CONFIRMATION", "CREATING", "AWAITING_PAYMENT", "PROCESSING", "RETURN_PENDING", "OPEN"].map((code) => [code, "progress"] as const),
-  ...["UNKNOWN", "RECEIPT_REVIEW", "MISMATCH_REVIEW", "LATE_REVIEW", "MANUAL_REVIEW"].map((code) => [code, "danger"] as const),
+  ...["CREATED", "PENDING", "CONFIRMING", "WAITING_CONFIRMATION", "CREATING", "AWAITING_PAYMENT", "FUNDS_CONFIRMED", "PROCESSING", "RETURN_PENDING", "OPEN"].map((code) => [code, "progress"] as const),
+  ...["UNKNOWN", "SUBMIT_UNKNOWN", "RECEIPT_REVIEW", "MISMATCH_REVIEW", "LATE_REVIEW", "MANUAL_REVIEW"].map((code) => [code, "danger"] as const),
   ...["FAILED", "DECLINED", "EXPIRED", "REJECTED", "ABNORMAL", "CHARGEBACK", "DISPUTED", "CHARGEBACK_REVIEW", "CHARGEBACK_REFUNDED", "CHARGEBACK_RECOVERED", "CHARGEBACK_PARTIAL"].map((code) => [code, "danger"] as const),
 ]);
 /** 最近一笔充值的来源，叫法和充值与收款对账页一致。 */
 const DEPOSIT_SOURCE: Record<string, string> = {
   DEPOSIT_ORDER: "USDT 链上充值", PAYMENT_RECORD: "国际卡刷卡", CARD_ADMISSION: "国际卡刷卡",
   HDPAY: "银行卡支付", VIETQR: "银行转账", VIETQR_RECONCILIATION: "银行转账回单",
+  DIRECT_PURCHASE: "直付购机",
 };
 /** 最近一笔充值只带状态码，叫法和充值与收款对账页、银行卡订单一致；认不出的不写原码。 */
 const DEPOSIT_STATUS: Record<string, string> = {
-  SUCCESS: "已成功", CONFIRMED: "已确认", CREDITED: "已入账", PAID: "已付款", CREATED: "已创建", PENDING: "待确认", CONFIRMING: "确认中",
+  SUCCESS: "已成功", CONFIRMED: "已确认", CREDITED: "已入账", PAID: "已付款", DELIVERED: "已完成",
+  FUNDS_CONFIRMED: "已收款待完成", SUBMIT_UNKNOWN: "创建结果未知", REFUNDED: "已退款",
+  CREATED: "已创建", PENDING: "待确认", CONFIRMING: "确认中",
   WAITING_CONFIRMATION: "待确认", PROCESSING: "处理中", FAILED: "处理失败", DECLINED: "支付被拒绝", EXPIRED: "已过期", REJECTED: "已拒绝",
   ABNORMAL: "账务异常", CHARGEBACK: "拒付待处理", DISPUTED: "拒付争议中", CHARGEBACK_REVIEW: "拒付复核中", CHARGEBACK_REFUNDED: "拒付已退款",
   CHARGEBACK_RECOVERED: "拒付已追回", CHARGEBACK_PARTIAL: "拒付部分追回", CREATING: "创建中", AWAITING_PAYMENT: "待付款", UNKNOWN: "结果未知",
@@ -526,9 +529,9 @@ const DEPOSIT_RECORD = { title: "充值记录", sub: (row: JsonRecord) => mono(r
   ["金额", amountText(row.amount, row.asset)], ["状态", depositStatus(row)], ["渠道", asText(row.channel)], ["币种", assetText(row.asset) || "—"],
   ["发起时间", detailTime(row.createdAt)], ["确认时间", detailTime(row.confirmedAt)],
 ] as const };
-/** 最近一笔充值（可能不在下面的列表里）：后端只给来源、金额、状态和发起时间，没有确认时间。用户付的币种和入账币种不同时两个都写。 */
-const LATEST_DEPOSIT_RECORD = { title: "最近一笔充值", sub: (row: JsonRecord) => mono(row.depositNo), facts: (row: JsonRecord) => [
-  ["充值金额", amountText(row.amount, row.asset)],
+/** 最近一笔入金（可能不在下面的列表里）：后端只给来源、金额、状态和发起时间，没有确认时间。用户付的币种和入账币种不同时两个都写。 */
+const LATEST_DEPOSIT_RECORD = { title: "最近一笔入金", sub: (row: JsonRecord) => mono(row.depositNo), facts: (row: JsonRecord) => [
+  [row.sourceType === "DIRECT_PURCHASE" ? "实付本金" : "充值金额", amountText(row.amount, row.asset)],
   ...(row.paymentCurrency != null && asText(row.paymentCurrency, "") !== asText(row.asset, "")
     ? [["用户付款", row.paymentAmount == null ? `${assetText(row.paymentCurrency)}，这里看不到付款金额` : amountText(row.paymentAmount, row.paymentCurrency)] as const] : []),
   ["状态", depositStatus(row)], ["来源", asText(row.channel)], ["发起时间", detailTime(row.createdAt)],
@@ -591,8 +594,9 @@ function recordConclusion(kind: RecordKind, row: JsonRecord): { tone: StateTone;
     : FINAL_DEVICE_STATUS.includes(String(row.status).toUpperCase()) ? { tone: "neutral", text: "这台设备已回收或停用，不能再回收或记录置换。" } : undefined;
   if (kind === "order") return orderTone(row) === "danger" ? { tone: "danger", text: "这笔订单付款、开通或拒付有异常，请到订单进度核对。" }
     : orderTone(row) === "ok" ? { tone: "ok", text: "这笔订单已开通，无需重复开通。" } : undefined;
-  if (kind === "deposit" || kind === "topup") return depositTone(row) === "danger" ? { tone: "danger", text: "这笔充值没有到账或有异常，请到充值与收款对账核对。" }
-    : depositTone(row) === "progress" ? { tone: "progress", text: ["CREATING", "AWAITING_PAYMENT"].includes(asText(row.status, "").toUpperCase()) ? "用户还没付款，没有到账。" : "这笔充值还在等待确认，还没有到账。" }
+  if (kind === "deposit" || kind === "topup") return depositTone(row) === "danger" ? { tone: "danger", text: row.sourceType === "DIRECT_PURCHASE" ? "这笔直付购机没有完成或有异常，请到充值与收款对账核对。" : "这笔充值没有到账或有异常，请到充值与收款对账核对。" }
+    : depositTone(row) === "progress" ? { tone: "progress", text: ["CREATING", "AWAITING_PAYMENT"].includes(asText(row.status, "").toUpperCase()) ? "用户还没付款，没有到账。" : row.sourceType === "DIRECT_PURCHASE" ? "这笔直付购机已收款，还在等待完成。" : "这笔充值还在等待确认，还没有到账。" }
+    : row.sourceType === "DIRECT_PURCHASE" && asText(row.status, "").toUpperCase() === "DELIVERED" ? { tone: "ok", text: "这笔直付购机已完成；按用户折后实付本金计入累计入金，不含折扣与支付手续费。" }
     : row.confirmedAt ? { tone: "ok", text: "这笔充值已有确认记录；需要查账时按充值单号核对。" } : undefined;
   if (kind === "session") return row.status === "REVOKED" || row.status === "EXPIRED" ? { tone: "neutral", text: "这次登录已失效，无需再次撤销。" } : undefined;
   if (kind === "notification") return row.readFlag === true || row.readFlag === 1 ? { tone: "neutral", text: "这条通知已读；时间有疑问时可查看时间证据。" } : row.readFlag === false || row.readFlag === 0 ? { tone: "neutral", text: "这条通知尚未读，不能据此判断推送失败。" } : undefined;
@@ -1496,6 +1500,9 @@ export default function UserDetailPage() {
   const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : fundRead?.denied || keys.some((key) => fundUsdt?.fieldStatuses[key] === "FORBIDDEN") ? "无权限" : "—";
   const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.absent ? "这里暂时看不到资金。" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
   const supportDeposit = fundMoney(fundUsdt?.deposit.total, "deposit.total", "deposit.count");
+  const hasDepositSplit = newFunds && fundUsdt?.deposit.walletTotal !== undefined && fundUsdt?.deposit.directPurchaseTotal !== undefined;
+  const supportWalletDeposit = hasDepositSplit ? fundMoney(fundUsdt?.deposit.walletTotal, "deposit.total", "deposit.count") : "—";
+  const supportDirectPurchase = hasDepositSplit ? fundMoney(fundUsdt?.deposit.directPurchaseTotal, "deposit.total", "deposit.count") : "—";
   const supportWithdrawal = fundMoney(fundUsdt?.withdrawal.principal, "withdrawal.principal", "withdrawal.count");
   const supportUnfinished = fundMoney(fundUsdt?.unfinished.principal, "unfinished.count", "unfinished.principal");
   const unknownWithdrawals = fundUsdt?.unfinished.unknownCount ?? 0;
@@ -1507,11 +1514,17 @@ export default function UserDetailPage() {
   /** 这一项的状态是 UNKNOWN：值写「—」，问号里先说这一项暂时无法核对，不猜原因（R12）；整份读取失败照旧用页面上方的提示。 */
   const unknownNote = (field: string) => usdtTotals?.[field] === "UNKNOWN" && <p>这一项暂时无法核对。</p>;
   // 最近一笔写在累计数第二行，一眼对上是哪个数的（产品 2026-11-07）。
-  const depositRecent = <Recent label="最近一笔" openLabel="查看最近一笔充值" keep={supportScope}
-    note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "暂无充值"}
+  const depositSplitLine = hasDepositSplit && supportDeposit !== "—" && supportDeposit !== "无权限"
+    ? <span className="c1-deposit-split">钱包充值 {supportWalletDeposit} · 直付购机 {supportDirectPurchase} USDT</span>
+    : undefined;
+  const depositRecent = <Recent label="最近一笔" openLabel="查看最近一笔入金" keep={supportScope}
+    note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "暂无入金"}
     amount={amountText(latestDeposit?.amount, latestDeposit?.asset)} time={<ListTime value={latestDeposit?.createdAt} />}
     status={asText(latestDeposit?.statusLabel)} tone={latestDeposit ? depositTone(latestDeposit) : undefined}
     onOpen={() => setRecord({ kind: "topup", index: 0 })} />;
+  const depositSub = depositSplitLine || detail.deposits
+    ? <>{depositSplitLine}{detail.deposits && depositRecent}</>
+    : undefined;
   const withdrawalRow = latestWithdrawal;
   const withdrawalRecent = <Recent label="最近一笔" openLabel="查看最近一笔提现" keep={supportScope} note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "暂无提现"}
     amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={<ListTime value={withdrawalRow?.createdAt} />} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
@@ -1519,12 +1532,12 @@ export default function UserDetailPage() {
   const kpis = [
     (detail.financial || showFundSummary) && { label: "钱包可用余额", value: newFunds && !fundRead?.absent ? fundMoney(fundUsdt?.available, "available") : amountValue(summary.walletUsdt ?? profile.walletUsdt), unit: "USDT", tone: "role-1" as const, icon: Wallet, group: "funds", anchor: detail.deposits ? "hub-deposit" : undefined,
       explain: "钱包里现在能用的 USDT。实际能提多少、能不能提，以用户提现页的实时检查为准。" },
-    (detail.deposits || showFundSummary) && { label: "累计充值", value: newFunds ? supportDeposit : fundTotalValue("creditedDepositTotal", summary.depositedUsd), unit: "USDT", tone: "role-2" as const, icon: ArrowDownToLine, group: "funds", anchor: detail.deposits ? "hub-deposit" : undefined, sub: detail.deposits ? depositRecent : undefined, explain: newFunds ? <>
-      <p>{supportDeposit === "—" ? fundWhy("deposit.total", "deposit.count") : "已入账的充值合计。"}</p>
-      {detail.deposits && <p>最近一笔：按发起时间取最新的一笔充值，链上、银行卡支付、银行转账和国际卡都算，待付款和失败的也算。</p>}
+    (detail.deposits || showFundSummary) && { label: "累计入金", value: newFunds ? supportDeposit : fundTotalValue("creditedDepositTotal", summary.depositedUsd), unit: "USDT", tone: "role-2" as const, icon: ArrowDownToLine, group: "funds", anchor: detail.deposits ? "hub-deposit" : undefined, sub: depositSub, explain: newFunds ? <>
+      <p>{supportDeposit === "—" ? fundWhy("deposit.total", "deposit.count") : "已入账的累计入金合计，包含钱包充值和外部直付购机（直付购机按用户折后实付本金计算，不含折扣与支付手续费）。"}</p>
+      {detail.deposits && <p>最近一笔：按发起时间取最新的一笔充值或直付购机，链上、银行卡支付、银行转账、直付购机和国际卡都算，待付款和失败的也算。</p>}
     </> : <>
-      {unknownNote("creditedDepositTotal")}<p>能核对到的已确认充值小计，不保证覆盖这个用户的全部历史，也不是下面列出的那些相加。读不到时写「—」，不算 0。</p>{subtotal("creditedDepositTotal")}
-      <p>最近一笔：按发起时间取最新的一笔充值，链上、银行卡支付、银行转账和国际卡都算，待付款和失败的也算。</p>
+      {unknownNote("creditedDepositTotal")}<p>能核对到的已确认充值与直付购机小计（直付购机按用户折后实付本金计算，不含折扣与支付手续费），不保证覆盖这个用户的全部历史，也不是下面列出的那些相加。读不到时写「—」，不算 0。</p>{subtotal("creditedDepositTotal")}
+      <p>最近一笔：按发起时间取最新的一笔充值或直付购机，链上、银行卡支付、银行转账、直付购机和国际卡都算，待付款和失败的也算。</p>
     </> },
     (detail.withdrawals || showFundSummary) && { label: "累计提现", value: newFunds ? supportWithdrawal : fundTotalValue("successfulWithdrawalPrincipalTotal", summary.withdrawnUsd), unit: "USDT", tone: "role-4" as const, icon: ArrowUpFromLine, group: "funds", anchor: detail.withdrawals ? "hub-withdrawal" : undefined, sub: detail.withdrawals ? withdrawalRecent : undefined, explain: newFunds ? <>
       <p>{supportWithdrawal !== "—" ? "已到账的提现本金合计。" : fundUsdt?.reasons["withdrawal.principal"] === "WITHDRAWAL_STAGE_UNKNOWN" || fundUsdt?.reasons["withdrawal.count"] === "WITHDRAWAL_STAGE_UNKNOWN" ? "有提现单的状态暂时无法确认，确认后显示累计提现和笔数。" : fundWhy("withdrawal.principal", "withdrawal.count")}</p>
@@ -1743,6 +1756,7 @@ export default function UserDetailPage() {
     : record?.kind === "device" && current && deviceAbnormal(current) && reach("/devices/ops") ? { label: "去设备运行管理 →", pathname: "/devices/ops", query: { returnTo: selfHref } }
     : record?.kind === "device" && current && restorableDevice(current) && canProposeRestore && reach("/devices/ops", "device_e5_read") ? { label: "去撤销回收 →", pathname: "/devices/ops", query: { keyword: asText(current.instanceNo, ""), returnTo: selfHref } }
     : record?.kind === "order" && current && orderTone(current) === "danger" && reach("/devices/orders") ? { label: "去订单进度 →", pathname: "/devices/orders", query: { returnTo: selfHref } }
+    : record?.kind === "topup" && current && current.sourceType === "DIRECT_PURCHASE" && reach("/finance/recon") ? { label: "去订单付款核对 →", pathname: "/finance/recon", query: { section: "payments", returnTo: selfHref } }
     : (record?.kind === "deposit" || record?.kind === "topup") && current && depositTone(current) === "danger" && reach("/finance/recon") ? { label: "去充值与收款对账 →", pathname: "/finance/recon", query: { returnTo: selfHref } }
     : undefined;
   const goLink = goTarget && <Link className="rd-btn" data-variant="secondary" data-size="md" href={{ pathname: goTarget.pathname, query: goTarget.query }} prefetch={false}><span className="rd-btn-face">{goTarget.label}</span></Link>;
@@ -1980,8 +1994,13 @@ export default function UserDetailPage() {
 
         {fundsPresent && <div id={nav.anchor("funds")}>
           <Fold title="资金" icon={Wallet} tone="role-1" summary={foldSummary("funds", fundsFailed || fundsAlert, fundsText)} alertTone={fundsFailed || withdrawalExceptions > 0 ? "danger" : "warn"} {...foldProps("funds", fundsFailed || fundsAlert)}>
-            <Block id="hub-deposit" title="充值记录" {...listProps("deposit")} section={detail.deposits} sub={`最多 30 条 · 共 ${numberLabel(detail.deposits?.total)} 笔`}
-              explain={newFunds ? "这里只列已确认的链上充值和停用前的国际卡充值，最多 30 条，银行卡充值不在这里。累计充值以上方为准。" : `这里只列已确认的链上充值和停用前的国际卡充值，最多 30 条，银行卡充值不在这里。确认总额 ${amountText(detail.deposits?.confirmedUsd)} 是能核对到的小计，含银行卡充值，不保证覆盖全部历史，也不是这些行相加。`}>
+            <Block id="hub-deposit" title="充值与直付入金" {...listProps("deposit")} section={detail.deposits} sub={`充值流水最多 30 条 · 共 ${numberLabel(detail.deposits?.total)} 笔`}
+              explain={newFunds ? "累计入金包含钱包充值和外部直付购机（直付购机按用户折后实付本金计算，不含折扣与支付手续费）。下表只列已确认的链上充值和停用前的国际卡充值，最多 30 条，银行卡充值和直付购机明细在「充值与收款对账」核对。" : `下表只列已确认的链上充值和停用前的国际卡充值，最多 30 条，银行卡充值和直付购机不在这里。确认总额 ${amountText(detail.deposits?.confirmedUsd)} 是能核对到的小计，含银行卡充值和直付购机（按折后实付本金），不保证覆盖全部历史，也不是这些行相加。`}>
+              {hasDepositSplit && <Values rows={[
+                ["累计入金", supportDeposit === "—" || supportDeposit === "无权限" ? supportDeposit : `${supportDeposit} USDT · ${numberLabel(fundUsdt?.deposit.count)} 笔`],
+                ["钱包充值", supportWalletDeposit === "—" || supportWalletDeposit === "无权限" ? supportWalletDeposit : `${supportWalletDeposit} USDT · ${numberLabel(fundUsdt?.deposit.walletCount)} 笔`],
+                ["直付购机", supportDirectPurchase === "—" || supportDirectPurchase === "无权限" ? supportDirectPurchase : `${supportDirectPurchase} USDT · ${numberLabel(fundUsdt?.deposit.directPurchaseCount)} 笔`],
+              ]} />}
               <RecordTable label="充值记录" rows={deposits} columns={DEPOSIT_COLUMNS} {...recordProps("deposit")} />
             </Block>
             <Block id="hub-withdrawal" title="提现记录" {...listProps("withdrawal")} section={detail.withdrawals} sub={`最多 30 条 · 共 ${numberLabel(detail.withdrawals?.total)} 笔`}

@@ -679,7 +679,8 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     try {
       if (!sources.some(row => row.sourceType === source.sourceType && row.sourceId === source.sourceId)) throw new Error("请选择当前待处理的资金记录");
       const result = await exceptionCommand("/exception-ownership/challenges", { sourceType: source.sourceType,
-        sourceId: exceptionId(source.sourceId), action: intent, targetUserId: intent === "CLAIM_CREDIT" ? exceptionId(userId) : null }, scope);
+        sourceId: exceptionId(source.sourceId), ...(allowsLowAmountCredit && source.cid ? { cid: source.cid } : {}),
+        action: intent, targetUserId: intent === "CLAIM_CREDIT" ? exceptionId(userId) : null }, scope);
       scope.assertOwner();
       if (epoch === selection.current) setChallenge(result);
     } catch (failure) {
