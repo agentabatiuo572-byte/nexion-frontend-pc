@@ -435,7 +435,8 @@ export function findCregisHeldDeliveryObservation(delivery: ExceptionRow, unattr
   const normalizeAddress = (value: string) => chain === "195" ? value : value.toLowerCase();
   const matches = unattributed.filter(row => String(row.chainId) === chain && isExceptionId(String(row.id))
     && Number.isSafeInteger(row.logIndex) && Number(row.logIndex) >= 0
-    && Number.isSafeInteger(row.blockNumber) && Number(row.blockNumber) > 0
+    // Rows that reach the unattributed queue only through providerMissing carry no blockNumber.
+    && (row.blockNumber === undefined || Number.isSafeInteger(row.blockNumber) && Number(row.blockNumber) > 0)
     && typeof row.txid === "string" && row.txid.toLowerCase() === txid.toLowerCase()
     && typeof row.address === "string" && normalizeAddress(row.address) === normalizeAddress(address)
     && normalizedCregisAmount(row.rawAmount) === gross);
