@@ -87,6 +87,11 @@ const allowed = (authority: string) => { const session = useAdminAuth.getState()
 const RETRY_WINDOW_TEXT = "已超过 10 分钟，不能再重试，请到操作记录与审批核对";
 const PAGE_SIZE = 20;
 
+function refundCloseoutImpact(kind: PurchasePaymentRecord["kind"], moneyImpact: string) {
+  const impact = `${moneyImpact}这笔付款结案并释放占用的名额`;
+  return kind === "ORDER_PAY" ? `${impact}；原订单还在待付款、也没有别的付款在处理时，一并关闭，归还库存和优惠。` : `${impact}。`;
+}
+
 /** 已完成没有、钱和业务的关系，一句话（D1-C61）。 */
 function deliveryNote(record: PurchasePaymentRecord) {
   // D1-E: B240：退到 App 余额的单钱进了用户钱包，去向写在状态那一行。
@@ -200,10 +205,13 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const pendingItem = (row: PendingPurchasePayment): D1PendingItem => {
     const isPolicy = row.scope === "policy";
     const restricted = isPolicy && purchasePaymentChangesTrc20(row.body);
-    const permitted = allowed(isPolicy ? "finance_d1_fx_manage" : "finance_d1_bank_reconcile");
-    // D1-E: B240 — a retained refund command remains available to verify after losing write access.
-    const refundReadOnly = !!row.refundPaymentMethod && !useAdminAuth.getState().session?.authorities.includes("finance_d1_bank_reconcile");
+    const authority = isPolicy ? "finance_d1_fx_manage" : "finance_d1_bank_reconcile";
+    const permitted = useAdminAuth.getState().session?.authorities.includes(authority);
+    const expiryReason = canRetryPurchasePayment(row) ? undefined
+      : row.commandOrigin ? "已超过 10 分钟，不能再重试，先查询原操作" : RETRY_WINDOW_TEXT;
+    const blocked = expiryReason ?? (permitted ? undefined : "这个账号没有这项权限");
     const paymentRecoveryHint = "能读取这笔付款现在的状态作参考，原操作的结果到操作记录与审批确认，这条记录继续保留。";
+    const retryHint = blocked ? "" : "按原操作重试不会重复执行。";
     return {
       key: row.commandKey,
       record: row.commandOrigin ? row : undefined,
@@ -212,10 +220,10 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       // 原请求里有 TRC20 付款手续费：只能查询和读现值，写明为什么和下一步（OP-93、OP-126）。
       onlyCheck: restricted ? `原请求改了 USDT（TRC20）的付款手续费，TRC20 ${TRC20_CLOSED}，不能按原操作重试` : undefined,
       // 订单付款的重新核对和退款结案本来就不带出处（原键回执只读契约在后端待办），不是升级前的旧记录（BUG-549）。
-      hint: restricted ? null : row.commandOrigin ? "结论以查询原操作为准，现在的值只能参考。按原操作重试不会重复执行。"
-        : isPolicy ? "升级前留下的记录，查不了原结果。现在的值只能参考；按原操作重试不会重复执行。"
-        : paymentRecoveryHint + (refundReadOnly ? "" : "按原操作重试不会重复执行。"),
-      blocked: !canRetryPurchasePayment(row) ? row.commandOrigin ? "已超过 10 分钟，不能再重试，先查询原操作" : RETRY_WINDOW_TEXT : permitted ? undefined : "这个账号没有这项权限",
+      hint: restricted ? null : expiryReason ?? (row.commandOrigin ? "结论以查询原操作为准，现在的值只能参考。"
+        : isPolicy ? `升级前留下的记录，查不了原结果。现在的值只能参考${retryHint ? `；${retryHint}` : "。"}`
+        : paymentRecoveryHint + retryHint),
+      blocked,
       auditHref: isPolicy ? "/platform/audit?domain=D" : `/platform/audit?domain=D&object=${encodeURIComponent(row.scope)}`,
       verify: async () => {
         if (isPolicy) {
@@ -227,7 +235,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
         if (owns()) setSelected(current.intentNo);
         return `读到：这笔付款现在是「${shownStateText(current)}」。状态可能是别人改的，记录继续保留。`;
       },
-      retry: restricted || refundReadOnly ? undefined : async checked => {
+      retry: restricted || !permitted ? undefined : async checked => {
         if (mutation.current || !owns()) throw new Error("上一项操作还在处理，请稍后再试");
         mutation.current = true; setBusy(true);
         try {
@@ -241,7 +249,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
           // D1-E: B240：余额退款按原操作重试被拒时写余额退款的话，只看命令自带的退款方式；HDPay 和链上照旧用共用词典。
           if (row.walletRefundAmount !== undefined && failure instanceof PurchasePaymentApiError && !failure.unknownOutcome) {
             const text = failure.reasonCode === "PURCHASE_PAYMENT_REFUND_VERSION_CONFLICT" ? "这笔付款已更新，这次没有退钱。点「读取现在的值」核对最新状态。"
-              : failure.reasonCode === "PURCHASE_PAYMENT_REFUND_ALREADY_CLOSED" ? "这笔付款已经退款结案，这次没有再退钱。点「读取现在的值」后在详情里看退款记录。" : undefined;
+              : failure.reasonCode === "PURCHASE_PAYMENT_REFUND_ALREADY_CLOSED" ? "这笔付款已经退款结案，这次没有再退钱。点「读取现在的值」后在详情里看退款记录。"
+              : failure.reasonCode === "PURCHASE_PAYMENT_REFUND_WALLET_CONFLICT" ? "用户余额刚有变动，这次没有退钱。点「读取现在的值」核对最新状态。" : undefined;
             if (text) throw new PurchasePaymentApiError(text, failure.status, false, failure.reasonCode);
           }
           throw failure;
@@ -269,7 +278,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const filtered = status !== "" || method !== "" || paymentScope.narrows;
   const clearFilters = () => { setStatus(""); setMethod(""); paymentScope.clear(); setPage(1); };
   return <>
-    {!scoped && <PendingNotices items={pendingItems} disabled={busy} />}
+    {!scoped && <PendingNotices items={pendingItems} disabled={busy} hideBlockedRetry />}
     {!scoped && manualCount !== undefined && manualCount !== "failed" && manualCount.n > 0 && status !== "MANUAL_REVIEW" && (
       <Notice tone="warn" title="有付款需人工处理" action={<Button size="sm" onClick={() => { setStatus("MANUAL_REVIEW"); setMethod(""); setPage(1); }}>只看需人工处理</Button>}>
         金额不对、到账太晚或核对没通过的付款，系统不会自动完成，要人核对后处理。
@@ -440,9 +449,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       confirmLabel: "确认结案", confirmTone: "danger", reasonPlaceholder: "写清工单号和处理依据",
       effect: <><StatusTag tone="progress" filled>立即生效</StatusTag><IrreversibleTag /></>,
       // D1-E: B240：只有购买（ORDER_PAY）才会去关原订单，还要原订单在待付款、没有别的付款在处理；其他用途没有要关的原订单。
-      statedBrief: { impact: current.kind === "ORDER_PAY"
-        ? "用户实付全额退到用户余额。这笔付款结案并释放占用的名额；原订单还在待付款、也没有别的付款在处理时，一并关闭，归还库存和优惠。"
-        : "用户实付全额退到用户余额。这笔付款结案并释放占用的名额。", check: "核对付款单、用户和退回金额。" },
+      statedBrief: { impact: refundCloseoutImpact(current.kind, "用户实付全额退到用户余额。"), check: "核对付款单、用户和退回金额。" },
       facts: <Facts>
         <Fact k="退回金额" lead tone="role-1" unit="USDT">{usdt(current.totalUsdt)}</Fact>
         <Fact k="用户"><D1UserText row={current} /></Fact>
@@ -504,7 +511,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
     ctx.openActionConfirm({ briefKind: "funds", action: `退款结案 · ${intentNo}`, title: "退款结案", reasonMin: 10, reasonMax: 300,
       confirmLabel: "确认结案", confirmTone: "danger", reasonPlaceholder: "写清工单号和处理依据",
       effect: <><StatusTag tone="progress" filled>立即生效</StatusTag><IrreversibleTag /></>,
-      statedBrief: { impact: "不发起转账，也不动用户余额。这笔付款结案并释放占用的名额；待付款的原订单关闭，归还库存和优惠。",
+      statedBrief: { impact: refundCloseoutImpact(current.kind, "不发起转账，也不动用户余额。"),
         check: method === "HDPAY_BANK" ? "核对付款单、用户和应付越南盾。" : "核对付款单、用户、退款交易号和日志序号。" },
       facts: <Facts>
         <Fact k="用户实付" lead tone="role-1" unit="USDT">{usdt(current.totalUsdt)}</Fact>

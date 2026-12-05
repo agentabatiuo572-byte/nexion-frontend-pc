@@ -217,7 +217,7 @@ export type D1ConcludedRow = { key: string; label: string; text: string; action?
  * 结果未知的写操作，所在页签顶部常显（OP-93）。只能按原操作重试（OP-94）；重试被后端明确拒绝后才出现「解除待确认」，
  * 后端不按命令号去重的操作只读回事实，不给重试或解除，记录保留到关标签页（决定 03）。解除只清本地记录，不发请求（OP-153）。
  */
-export function PendingNotices({ items, disabled, concluded = [] }: { items: readonly D1PendingItem[]; disabled?: boolean; concluded?: readonly D1ConcludedRow[] }) {
+export function PendingNotices({ items, disabled, concluded = [], hideBlockedRetry }: { items: readonly D1PendingItem[]; disabled?: boolean; concluded?: readonly D1ConcludedRow[]; hideBlockedRetry?: boolean }) {
   const reach = useReach();
   const [running, setRunning] = useState("");
   const [releasable, setReleasable] = useState<readonly string[]>([]);
@@ -334,7 +334,7 @@ export function PendingNotices({ items, disabled, concluded = [] }: { items: rea
                 onCheck={() => void check(item)} onClose={() => setClosing(item)} />}
               {item.queryOriginal && <Button size="sm" loading={running === `query:${item.key}`} disabled={disabled || (!!running && running !== `query:${item.key}`)} onClick={() => void query(item)}>查询原操作</Button>}
               {item.verify && <Button size="sm" disabled={disabled || !!running} onClick={() => void verify(item)}>读取现在的值</Button>}
-              {item.retry && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
+              {item.retry && !(hideBlockedRetry && item.blocked) && <Button size="sm" loading={running === item.key} disabled={disabled || (!!running && running !== item.key)} disabledReason={retryBlock} onClick={() => void retry(item)}>按原操作重试</Button>}
               {(item.releaseExplanation || refused && !canClose && !stillRunning) && <Button size="sm" disabled={disabled || !!running} onClick={() => setReleasing(item)}>核实后解除</Button>}
             </>,
             detail: <p><KeepText text="可能已经生效。" />{typeof hint === "string" ? <KeepText text={/[。；]$/.test(hint) ? hint : `${hint}。`} /> : hint}</p>,
