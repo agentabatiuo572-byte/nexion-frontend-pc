@@ -1068,7 +1068,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   CREGIS_TRADE_MISSING: "链上有这笔转账，收款服务还没有对得上的记录，没有入账；系统会自动重试，不用处理。",
   CREGIS_ERC20_BINDING_PENDING: "这个 ERC20 收款地址的归属还没同步完，这次没有入账；系统会自动重试，不用处理。",
   CREGIS_ADDRESS_OWNER_CHANGED: "处理时收款地址的归属变了，这次没有入账；系统会按最新归属自动重试，不用处理。",
-  CREGIS_CONFLICTING_RECEIPT_PENDING: "同一笔转账还有一条回调没处理完，这次没有入账；系统等它处理完会自动重试，不用处理。",
+  CREGIS_CONFLICTING_RECEIPT_PENDING: "还有一条待核对的冲突回调没处理完，这次没有入账；系统等它处理完会自动重试，不用处理。",
   CREGIS_ADDRESS_HISTORY_PENDING: "收款地址历史转账还没查完，暂时不能完成核对；系统会接着查，不用处理。",
   CREGIS_TRADE_AMBIGUOUS: "这笔链上转账对上了收款服务的多条记录，没有入账；请联系值班人员核对。",
   CREGIS_CHAIN_AMOUNT_REQUIRES_REVIEW: "链上金额超出系统能入账的位数，没有入账；请联系值班人员核对。",
