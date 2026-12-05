@@ -1823,6 +1823,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       blockedReason: newerAttempt === undefined ? undefined : `这笔已经有第 ${newerAttempt} 次打款，框里的信息已过时。关闭后重新核对这笔再决定。`,
       reasonMin: 8,
       reasonMax: 200,
+      // 重新打款按场景写占位（TX-11），提醒先排除上次失败的原因。
+      reasonPlaceholder: brief.check,
       completionCopy: brief.impact,
       statedBrief: brief,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
@@ -1842,7 +1844,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       title: "登记冲突的核对结论",
       detail: "这笔已退款后，打款方又报了「已打款」。这里只记下核对结论：不动钱，不改提现状态，这笔仍是已退款。",
       facts: <Facts>
-        <Fact k="结束后收到" lead>{`${conflict.channel === "BANK" ? "银行" : "Cregis"}报「已打款」`}</Fact>
+        <Fact k="结束后收到" lead>{`${conflict.channel === "BANK" ? "银行" : "Cregis "}报「已打款」`}</Fact>
         <Fact k="冲突凭证号"><span data-mono>{conflict.ref}</span></Fact>
         <Fact k="收到时间">{timeText(conflict.receivedAt)}</Fact>
         <Fact k="重查原单">{conflict.recheckedAt ? timeText(conflict.recheckedAt) : "还没重查"}</Fact>
