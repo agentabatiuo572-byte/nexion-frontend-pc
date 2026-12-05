@@ -18,12 +18,12 @@ import { appendAdvisorOrderFilters, type AdvisorOrderFilters } from "./advisor-o
 const base = "/api/admin/finance";
 /** reasonCode 是后端给的拒绝原因码；只有带原因码的 4xx 才算后端明确拒绝（OP-153）。 */
 export class PurchasePaymentApiError extends Error { constructor(message: string, readonly status: number, readonly unknownOutcome = false, readonly reasonCode?: string) { super(message); this.name = "PurchasePaymentApiError"; } }
-export class PurchasePaymentOutcomeUnknownError extends PurchasePaymentApiError { constructor(message: string, status: number, reasonCode?: string) { super(message, status, true, reasonCode); } }
+export class PurchasePaymentOutcomeUnknownError extends PurchasePaymentApiError { constructor(message: string, status: number, reasonCode?: string) { super(message, status, true, reasonCode); this.name = "PurchasePaymentOutcomeUnknownError"; } }
 async function request(path: string, method = "GET", body?: unknown, key?: string, refundCloseout = false): Promise<unknown> {
   const epoch = adminAuthLifecycleEpoch();
   let response: Response;
   try { response = await guardedFetch(`${base}${path}`, { method, cache: "no-store", signal: AbortSignal.timeout(25_000), ...(body === undefined ? {} : { headers: { "Content-Type": "application/json", "Idempotency-Key": key! }, body: JSON.stringify(body) }) }); }
-  catch { throw new PurchasePaymentApiError(body === undefined ? "订单付款服务暂时无法连接，请重新加载。" : "操作结果未知，请保留原请求并核对，不能重新提交。", 0, body !== undefined); }
+  catch { throw body === undefined ? new PurchasePaymentApiError("订单付款服务暂时无法连接，请重新加载。", 0) : new PurchasePaymentOutcomeUnknownError("操作结果未知，请保留原请求并核对，不能重新提交。", 0); }
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
   const raw = await response.json().catch(() => null);
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();

@@ -102,7 +102,7 @@ function deliveryNote(record: PurchasePaymentRecord) {
   }
   // D1-E: B240：能退到用户余额的单，不写「不会把钱转进用户余额」，免得和「退款结案」打架。
   return record.receipt ? "完成状态还没确定，请核对原业务记录；不会重复完成。"
-    : record.refundMethod === "WALLET" && record.refundCloseoutEligible === true ? "收到钱不等于完成；不会自动退款。" : "收到钱不等于完成；系统不会自动退款，也不会把钱转进用户余额。";
+    : record.refundMethod === "WALLET" && record.refundCloseoutEligible === true ? "收到钱不等于完成；不会自动退款。" : "收到钱不等于完成；不会自动退款，也不会转进用户余额。";
 }
 
 /** 重新核对到账为什么不能点，按顺序写第一条（OP-126）。 */
@@ -492,7 +492,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
           });
           // D1-E: B240：余额退款已经结案时写余额退款的话，框里只留「取消」（OP-126）；HDPay 和链上照旧用共用词典。
           if (rejected && rejected === failure && rejected.reasonCode === "PURCHASE_PAYMENT_REFUND_ALREADY_CLOSED")
-            throw new ConfirmReadConflict(undefined, "这笔付款已经退款结案，这次没有再退钱。关掉后看详情里的退款记录。", true);
+            throw new ConfirmReadConflict(undefined, "这笔付款已退款结案，这次没有再退钱。关掉后看退款记录。", true);
           throw failure;
         } finally { mutation.current = false; if (live.current && owns()) setBusy(false); }
       } });
