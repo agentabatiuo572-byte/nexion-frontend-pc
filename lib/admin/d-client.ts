@@ -813,6 +813,9 @@ function isD1ReviewReceiptRejection(operation: NonNullable<ReturnType<typeof d1R
   if (code === 403 && message === "CREGIS_REVIEW_MAKER_FINANCE_REQUIRED") return true;
   return code === 409 && (message === "CREGIS_REVIEW_EVIDENCE_CHANGED" || message === "CREGIS_REVIEW_EVENT_CHANGED"
     || message === "CREGIS_EXCEPTION_SOURCE_OCCUPIED" || message === "CREGIS_LOW_AMOUNT_REVIEW_INELIGIBLE" || message === "OBJECT_LOCKED_BY_A2"
+    || message === "CREGIS_DEPOSIT_USER_FROZEN" || message === "CREGIS_CREDIT_DISABLED"
+    || message === "CREGIS_DEPOSIT_RISK_GATE_BLOCKED" || message === "CREGIS_REVIEW_POLICY_CHANGED"
+    || message === "CREGIS_REVIEW_NET_INVALID" || message === "CREGIS_REVIEW_PROOF_EXPIRED"
     || (operation === "review-propose" ? ["CREGIS_REVIEW_CASE_EXISTS", "CREGIS_REVIEW_PRECISION_UNAVAILABLE",
         "CREGIS_REVIEW_PROVIDER_MISMATCH", "CREGIS_REVIEW_CHAIN_MISMATCH", "CREGIS_REVIEW_OWNER_MISMATCH",
         "CREGIS_REVIEW_CHAIN_NOT_FINAL", "CREGIS_TOPUP_PRINCIPAL_REQUIRES_EXCEPTION"].includes(message)
@@ -1316,7 +1319,7 @@ function d1String(value: unknown, field: string, allowEmpty = false): string {
   return value;
 }
 
-// B242 目标契约，待后端。缺字段时兼容旧读接口，原因码按原值返回。
+// B242 缺字段时兼容旧读接口，原因码按原值返回。
 export type CregisHoldFields = { holdReason?: string | null; userStatus?: string | null };
 export function readCregisHoldFields(row: Record<string, unknown>): CregisHoldFields {
   const { holdReason, userStatus } = row;
@@ -1332,7 +1335,7 @@ function cregisDeliveryTime(value: unknown, field: string): string {
   return time;
 }
 
-// B242 目标契约，待后端。旧失败回调、链上观察没有重试记录字段。
+// B242 旧失败回调、链上观察没有重试记录字段。
 export type CregisRetryFields = { attempts?: number; firstFailedAt?: string | null; lastAttemptAt?: string | null };
 export function readCregisRetryFields(row: Record<string, unknown>): CregisRetryFields {
   const { attempts, firstFailedAt, lastAttemptAt } = row;
@@ -1346,19 +1349,19 @@ export function readCregisRetryFields(row: Record<string, unknown>): CregisRetry
   };
 }
 
-// B242 目标契约，待后端。原因码留给界面查表，未知码同样可以读取。
+// B242 原因码留给界面查表，未知码同样可以读取。
 export function readCregisObservationReason(row: Record<string, unknown>): { reason?: string | null } {
   const { reason } = row;
   return reason === undefined ? {} : { reason: reason === null ? null : d1String(reason, "providerMissing.reason") };
 }
 
-// B242 目标契约，待后端。等待原因与接收回调时已有的 reason 分开。
+// B242 等待原因与接收回调时已有的 reason 分开。
 export function readCregisWaitReason(row: Record<string, unknown>): { waitReason?: string | null } {
   const { waitReason } = row;
   return waitReason === undefined ? {} : { waitReason: waitReason === null ? null : d1String(waitReason, "pendingDeliveries.waitReason") };
 }
 
-// B242 目标契约，待后端。队列缺失和已读到空数组分别保留。
+// B242 队列缺失和已读到空数组分别保留。
 export type CregisHeldDelivery = Record<string, unknown> & {
   id: string | number;
   chainId: string | number;
