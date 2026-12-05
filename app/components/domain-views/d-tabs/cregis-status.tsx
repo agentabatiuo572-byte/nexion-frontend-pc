@@ -496,7 +496,10 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.id ?? selected), onNext: () => setSelected(items[index + 1]?.id ?? selected) }}>
       {row && (() => { const judgment = depositJudgment(row); return <>
         <JudgmentPoints rows={[
-          { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row), reason: judgment.what },
+          // 认不出的原因码给查证的人看，收进问号，不在「链上交易」里露出（TX-05、copy3 NEEDS 4）。
+          { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row),
+            reason: row.holdReason != null && !Object.hasOwn(HOLD_REASON, row.holdReason)
+              ? <>{judgment.what ?? "记录的原因暂时无法识别"}<Explain label="技术信息" content={`原因码 ${row.holdReason}`} /></> : judgment.what },
           { label: "钱在哪", value: judgment.where, reason: judgment.whereNote },
           { label: "下一步", value: judgment.next },
           { label: "净额", icon: Coins, tone: "money", value: row.creditedAt ? `${usdt(row.netAmount)} USDT` : "—",
@@ -512,7 +515,6 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
             { key: "addr", label: "收款地址", value: <LongValue value={row.address} kind="address" label="收款地址" />, mono: true },
             { key: "found", label: `发现（${zone}）`, value: time(row.createdAt) },
             { key: "credit", label: `入账（${zone}）`, value: row.creditedAt ? time(row.creditedAt) : "尚未入账" },
-            ...(row.holdReason != null && !Object.hasOwn(HOLD_REASON, row.holdReason) ? [{ key: "reason", label: "原因码", value: row.holdReason, mono: true }] : []),
           ]} />
         </Fold>
       </>; })()}
@@ -604,7 +606,8 @@ function entryConclusion(entry: ExceptionEntry): ReactNode {
     case "pendingDeliveries": return `${pendingWait(row)}${age}`;
     case "unattributed": return lookup(OBSERVATION_REASON, row.reason)?.short ?? "地址无归属或转账早于分配";
     case "providerMissing": return lookup(OBSERVATION_REASON, row.reason)?.short ?? terminalObservation(row)?.short
-      ?? (entry.handling === "retry" || entry.handling === "internal" ? automaticFailureConclusion(entry) : undefined);
+      ?? (entry.handling === "retry" || entry.handling === "internal" ? automaticFailureConclusion(entry)
+        : cregisExceptionErrorCode(row) === "AWAITING_CONFIRMATIONS" ? "等链上确认" : undefined);
     default: return entry.counted ? undefined : `${cregisStateText(entry.row.state ?? entry.row.status)}${age}`;
   }
 }
@@ -622,6 +625,8 @@ function entryWhat(entry: ExceptionEntry): ReactNode {
     if (row.reason != null) return lookup(OBSERVATION_REASON, row.reason)?.text;
     const terminal = terminalObservation(row);
     if (terminal) return terminal.text;
+    // 等链上确认是在等，不是出错（copy3 C04）。
+    if (cregisExceptionErrorCode(row) === "AWAITING_CONFIRMATIONS") return "链上确认数还没达到要求，系统在等";
     if (cregisExceptionErrorCode(row)) return entryErrorMessage(entry);
   }
   if (row.lastError) return "有错误记录，错误码在问号里";
@@ -633,11 +638,12 @@ function entryCodes(entry: ExceptionEntry) {
   const { row, queue } = entry;
   const reason = row.reason != null && (queue === "heldDeliveries" || queue === "providerMissing" || queue === "unattributed") ? `原因码 ${text(row.reason)}` : undefined;
   const code = cregisExceptionErrorCode(row);
-  return [reason, code && `错误码 ${code}`].filter(Boolean).join(" · ") || undefined;
+  return [reason, code && `${code === "AWAITING_CONFIRMATIONS" ? "状态码" : "错误码"} ${code}`].filter(Boolean).join(" · ") || undefined;
 }
 /** 没有处理入口的类型写去哪解决（DP-42）。 */
 function entryGuide(entry: ExceptionEntry): string {
-  if (entry.queue === "pendingDeliveries" && entry.row.waitReason === "AWAITING_CONFIRMATIONS") return "链上确认数够了系统会自动处理，不用操作。";
+  if (entry.queue === "pendingDeliveries" && entry.row.waitReason === "AWAITING_CONFIRMATIONS"
+    || entry.queue === "providerMissing" && cregisExceptionErrorCode(entry.row) === "AWAITING_CONFIRMATIONS") return "链上确认数够了系统会自动处理，不用操作。";
   if (entry.handling === "retry") return "不用处理，系统在重试。";
   if (entry.handling === "internal") return "系统在重试，长时间不恢复请联系值班人员。";
   if (!entry.counted) return "系统处理中，不用操作。";
@@ -1456,7 +1462,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         </ConfigList>
       </Panel>}
       <Panel flush icon={AlertTriangle} tone="warn" title="异常" sub={data ? `共 ${countText({ n: entries.length, capped: entriesCapped })} 条，其中 ${entries.length - counted} 条系统处理中` : undefined}
-        explain="各类异常合在一张表。等待中或自动重试的回调、核对中的链上记录和新地址由系统继续处理，标「系统处理中」，不算进要处理的数。每类最多读 50 条，挂起的回调可在表格下方加载更早的。"
+        explain="各类异常合在一张表。等待中或自动重试的回调、核对中的链上记录和新地址由系统继续处理，标「系统处理中」，不算进要处理的数。每类先读 50 条，挂起的回调可在表格下方继续加载。"
         actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refresh(); setChildKey(value => value + 1); }}>刷新</Button>}>
         <Table label="USDT 异常" className="d-num-gap" aria-busy={loading}>
           <thead><tr><Th sticky="start">类型 · 时间（{zone}）</Th><Th>对象</Th><Th icon={User} tone="users">用户</Th><Th align="right" icon={Coins} tone="money">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -1981,8 +1987,9 @@ function ReviewDrawer({ cid: targetCid, network, caseRow, lowAmount: requestedLo
       // 读失败或因业务阻断而未核验时，证据值显示占位，原因在对应提示处。
       { label: "证据", state: error || evidenceBlock ? undefined : !evidence ? "warn" : evidence.providerMatched && evidence.chainMatched ? undefined : "danger",
         // 被账户挡住时不核验证据（fix2 reviewEvidenceBlock），写为什么没核验，不写「正在核验」（look2 N1）。
-        value: evidenceBlock ? `因为${ACCOUNT_NOW[account ?? "unavailable"]}，没有核验证据` : error ? "—" : !evidence ? (caseRow ? "还没刷新证据" : "正在核验") : `收款服务${evidence.providerMatched ? "匹配" : "未匹配"} · 链上${evidence.chainMatched ? "匹配" : "未匹配"}`,
-        reason: evidence ? `核对时间 ${time(evidence.checkedAt)}` : undefined },
+        value: evidenceBlock ? (account === "closed" ? "因为用户账户已注销，没有核验证据" : `因为${ACCOUNT_NOW[account ?? "unavailable"]}，没有核验证据`) : error ? "—" : !evidence ? (caseRow ? "还没刷新证据" : "正在核验") : `收款服务${evidence.providerMatched ? "匹配" : "未匹配"} · 链上${evidence.chainMatched ? "匹配" : "未匹配"}`,
+        // 被挡时「刷新证据」置灰，账户恢复后要重开抽屉才会重新核验（copy3 C07）；已注销恢复不了，不写。
+        reason: evidenceBlock && account !== "closed" ? "账户恢复后关掉抽屉重新打开" : evidence ? `核对时间 ${time(evidence.checkedAt)}` : undefined },
       ...(caseRow ? [{ label: "发起", value: d1MakerLabel(caseRow.makerName, `管理员 ${text(caseRow.makerId)}`, own), reason: text(caseRow.reason), state: own ? "warn" as const : undefined }] : []),
     ]} />
     {user && <D1UserBlock row={user} href={userHref(user)} />}
