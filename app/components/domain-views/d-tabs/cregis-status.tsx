@@ -294,12 +294,12 @@ const waitedSince = (value: unknown) => typeof value === "string" ? waited((Date
 const MANUAL_FAILURE: Record<string, string> = {
   CREGIS_DELIVERY_INVALID: "联系值班人员核对",
   CREGIS_DELIVERY_REVERIFY_FAILED: "联系值班人员核对",
-  CREGIS_ADDRESS_UNATTRIBUTED: "到「未归属链上入金」找对应记录，认领或原路退款",
-  CREGIS_CHAIN_ADDRESS_UNATTRIBUTED: "到「未归属链上入金」找对应记录，认领或原路退款",
-  CREGIS_DEPOSIT_BEFORE_ALLOCATION: "到「未归属链上入金」找对应记录，认领或原路退款",
-  CREGIS_CHAIN_BEFORE_ALLOCATION: "到「未归属链上入金」找对应记录，认领或原路退款",
+  CREGIS_ADDRESS_UNATTRIBUTED: "到「未归属链上入金」认领或原路退款",
+  CREGIS_CHAIN_ADDRESS_UNATTRIBUTED: "到「未归属链上入金」认领或原路退款",
+  CREGIS_DEPOSIT_BEFORE_ALLOCATION: "到「未归属链上入金」认领或原路退款",
+  CREGIS_CHAIN_BEFORE_ALLOCATION: "到「未归属链上入金」认领或原路退款",
   CREGIS_ALLOCATION_ANCHOR_MISMATCH: "联系值班人员核对",
-  CREGIS_DEPOSIT_USER_FROZEN: "先到「账户操作」处理用户账户，恢复后系统会自动重试入账",
+  CREGIS_DEPOSIT_USER_FROZEN: "先到「账户操作」处理用户账户，之后自动重试",
   CREGIS_WALLET_MISSING: "联系值班人员核对",
   CREGIS_CHAIN_MISMATCH: "联系值班人员核对",
 };
@@ -533,10 +533,12 @@ function manualFailureGuide(row: ExceptionRow) {
   return (code && MANUAL_FAILURE[code]) || DUTY;
 }
 
-/** 系统在重试的行：第二行写具体原因（第一小句）和已等多久（D1H-12）；要不要人管写在详情底栏。 */
+/** 系统在重试的行：第二行写具体原因（第一小句）和已等多久（D1H-12）；要不要人管写在详情底栏。
+ *  一格在 1440 下最多约 21 个字（F4）：原因超过 11 个字时这格写「系统在重试」，原因只在详情里写。 */
 function automaticFailureConclusion(entry: ExceptionEntry) {
   const since = waitedSince(entry.row.firstFailedAt ?? (entry.row.firstFailedAt === undefined ? entry.row.createdAt : undefined));
-  return `${entryErrorMessage(entry).split(/[，。]/)[0]}${since ? ` · 已等 ${since}` : ""}`;
+  const reason = entryErrorMessage(entry).split(/[，。]/)[0];
+  return `${[...reason].length <= 11 ? reason : "系统在重试"}${since ? ` · 已等 ${since}` : ""}`;
 }
 /** 异常行第二行的一句结论（DP-13 一格两行）；下一步在详情底栏。 */
 function entryConclusion(entry: ExceptionEntry): ReactNode {
@@ -1395,8 +1397,9 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                     const action = entryAction(item, "exception-row");
                     const refund = refundAction(item);
                     const user = getCregisUser(item.row);
-                    // 业务阻断原因和去哪处理常显在按钮下面（D1H-13、OP-126）；正在加载、正在提交这类不算。
+                    // 业务阻断原因常显在状态下面，只写第一小句，整句在悬停和详情底栏（D1H-13、OP-126、F4）；正在加载、正在提交这类不算。
                     const rowBlock = [action?.block, refund?.block].find(reason => reason && reason !== readBlock);
+                    const conclusion = rowBlock ? rowBlock.split("，")[0] : entryConclusion(item);
                     const buttons = <>{action
                       ? <Button size="sm" disabledReason={action.block} loading={action.loading} onClick={action.run}>{action.label}</Button>
                       : <Button size="sm" variant="ghost" onClick={() => setEntryKey(item.key)}>查看详情</Button>}
@@ -1406,12 +1409,12 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                       <Td><Cell mono main={object.cell} sub={object.sub} title={object.full} /></Td>
                       <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
                       <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : usdt(String(entryAmount(item.row)))} /></Td>
-                      <Td><Cell main={entryTag(item, entryState(item))} sub={entryConclusion(item)}
-                        title={typeof entryConclusion(item) === "string" ? `${entryState(item)}：${entryConclusion(item)}` : entryState(item)} /></Td>
+                      <Td><Cell main={entryTag(item, entryState(item))} sub={conclusion}
+                        title={rowBlock ?? (typeof conclusion === "string" ? `${entryState(item)}：${conclusion}` : entryState(item))} /></Td>
                       <Td sticky="end" align="right">{action?.error
                         ? <Cell main={<><Button size="sm" disabledReason={action.block} onClick={action.run}>{action.label}</Button>{refund && <Button size="sm" variant="ghost" disabledReason={refund.block} onClick={refund.run}>原路退款</Button>}</>}
                           sub={<span role="alert">{action.error.title}：{action.error.reason}</span>} title={`${action.error.title}：${action.error.reason}`} />
-                        : rowBlock ? <Cell main={buttons} sub={rowBlock} title={rowBlock} /> : buttons}</Td>
+                        : buttons}</Td>
                     </Tr>;
                   })}
           </tbody>
