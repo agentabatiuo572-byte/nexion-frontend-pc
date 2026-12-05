@@ -1211,7 +1211,7 @@ function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
 
 /** D2: B235 重新打款框常显的事实（D2 说明 5.1、B235 规则 3）：重扣的钱是关键数字放第一行（VS-102），完整地址可复制（TX-29），
  *  风险和放行框同一写法、不标「申请时的」（当期风险由后端提交时重算），能否撤销同放行（OP-47）。 */
-function retryFacts(row: D2Withdrawal, copyAddress: () => void) {
+function retryFacts(row: D2Withdrawal, copyAddress: () => void, coverage: ReactNode) {
   return (
     <Facts>
       <Fact k="重扣金额" lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
@@ -1223,6 +1223,8 @@ function retryFacts(row: D2Withdrawal, copyAddress: () => void) {
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
       <Fact k="风险">{riskFact(row)}</Fact>
       <Fact k="命中规则">{hitRulesText(row)}</Fact>
+      {/* 单笔资金确认要显示覆盖率（OP-47），同放行。 */}
+      {coverage}
       <Fact k="打款轮次">{`第 ${(row.payoutAttemptNo ?? 1) + 1} 次打款`}</Fact>
       <Fact k="能否撤销" tone={REVIEW_UNDO_TONE.APPROVE}>{REVIEW_UNDO.APPROVE}</Fact>
     </Facts>
@@ -1813,7 +1815,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       action: `重新打款 · ${row.withdrawalNo}`,
       title: "重新打款这笔提现",
       detail: `当前 ${statusLabel(row.status)}；账户 ${userStatusLabel(row.userStatus)}。确认后立即重新放行这一笔，提交时系统会把放行检查全部重跑一遍，不通过不扣钱。`,
-      facts: retryFacts(row, () => void navigator.clipboard?.writeText(row.targetAddress).then(() => toast("已复制收款地址", "success"), () => toast("复制失败，请手动选择", "error"))),
+      facts: retryFacts(row, () => void navigator.clipboard?.writeText(row.targetAddress).then(() => toast("已复制收款地址", "success"), () => toast("复制失败，请手动选择", "error")), coverageFacts()),
       // 大额勾选「地址与风险信息」，默认不勾；是提交条件，不是开框条件（D2 说明 5.2「核实字段」）。
       businessForm: row.addressVerificationRequired === true ? {
         kind: "multi-field", title: "大额重新打款核实", fields: [
