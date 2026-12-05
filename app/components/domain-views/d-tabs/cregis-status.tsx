@@ -1005,7 +1005,10 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       const cid = String(item.row.cid);
       const sourceId = String(item.row.id);
       const relatedObject = isExceptionId(sourceId) ? { sourceType: "EVENT", sourceId } : undefined;
-      const block = readBlock ?? d1PendingObjectReason(reviewProposalPath(network), { cid }, relatedObject);
+      const refund = findCregisEventRefund(refundCases, sourceId);
+      const block = readBlock
+        ?? (refund ? `已有原路退款工单 #${text(refund.id)}，入账和退款只能选一种，在「退款工单」里处理` : undefined)
+        ?? d1PendingObjectReason(reviewProposalPath(network), { cid }, relatedObject);
       // 同一 CID 已有待复核工单：入口直接打开它，不再发起新提案（OP-64、OP-75）。
       const existing = findOpenReviewCase(cid, reviewCases, relatedObject?.sourceId);
       const run = () => { if (!block) openReviewForProposal({ cid, network, sourceId: relatedObject?.sourceId, draft: draftFor(cid) }, { kind, entryKey: item.key }); };
