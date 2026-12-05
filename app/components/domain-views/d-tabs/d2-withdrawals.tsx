@@ -1116,10 +1116,11 @@ async function fetchQueue(query: D2Query, supportAdminId?: SupportAdminIdFilter)
   const parts = await Promise.all(statuses.map(status => readPart({ status })));
   let merged = parts.flatMap(part => part.records);
   if (query.group === "todo") {
-    // 当前筛选可只有已退款冲突单。普通状态组没有行时，用已退款组的常规请求取得投影。
+    // D2: B239 普通状态组没有行时，读取已退款组确认投影；探测读取失败交给列表错误处理。
+    // 已退款组成功读到空页时，可读范围内没有可并入的冲突单。
     const capability = supportsLateConflict(parts) || (!merged.length
       && await fetchD2Withdrawals({ status: "REFUNDED", pageNum: 1, pageSize: 1 })
-        .then(page => supportsLateConflict([page])).catch(() => false));
+        .then(page => supportsLateConflict([page])));
     if (capability) {
       const conflicts = await readPart({ lateConflictNeedsReview: true });
       parts.push(conflicts);
@@ -1929,6 +1930,18 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         }, row.status, OPERATOR(), (cause, latest) => {
           if (!(cause instanceof DRequestError)) return;
           const code = cause.reasonCode ?? "";
+          // D2: B235 角色拒绝也可能是权限变化，仅在同轮读回已变大额时走门槛处理。
+          const becameLarge = !large && cause.status === 422 && code === "WITHDRAWAL_ADDRESS_CONFIRMATION_REQUIRED";
+          const largeRoleDenied = !large && cause.status === 403 && code === "WITHDRAWAL_ROLE_NOT_ALLOWED"
+            && session?.role === "superadmin" && latest?.payoutAttemptNo === payoutAttemptNo
+            && latest?.addressVerificationRequired === true;
+          if (becameLarge || largeRoleDenied) {
+            // D2: B235 文字待定
+            const blockedReason = largeRoleDenied ? RETRY_LARGE_ROLE : ADMIN_ERROR_MESSAGES.WITHDRAWAL_ADDRESS_CONFIRMATION_REQUIRED;
+            openActionConfirm({ ...request, blockedReason }, row.withdrawalNo);
+            if (largeRoleDenied) announcePermissionDenied({ silent: true });
+            return new Error(blockedReason);
+          }
           const locked = code === "RETRY_ROUND_STALE" || !!latest && latest.payoutAttemptNo !== payoutAttemptNo
             ? retryStaleText(row, latest)
             : !writesRef.current ? "列表读取失败，已暂停操作，请先刷新列表"
@@ -2654,7 +2667,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const groupCount = (group: D2Group) => statusCounts
     ? groupStatuses(group).reduce((sum, status) => sum + (statusCounts[status] ?? 0), group === "todo" ? lateConflictCount : 0)
     : undefined;
-  const todoCount = groupCount("todo");
+  // D2: B239 汇总与列表共用 D2-S01 的失败关闭状态。
+  const todoCount = resultsUnavailable ? undefined : groupCount("todo");
   const segments: SegmentItem<D2Group>[] = [
     ...STATUS_GROUPS.map((group) => ({ value: group.value, label: group.label, tone: group.tone, count: groupCount(group.value) })),
     { value: "all", label: "全部", count: groupCount("all") },
