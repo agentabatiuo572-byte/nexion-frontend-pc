@@ -62,6 +62,7 @@ export interface PlatformUpdates extends Snapshot {
   apkUploadEnabled?: boolean;
   androidPublishPush?: boolean;
   iosSigningUrl?: string | null;
+  iosSigningAddressRequiredMessage?: string | null;
   iosSigningEntry?: boolean;
   history: { action: Action; actor: string; reason: string; createdAt: string; before: Snapshot; after: Snapshot }[];
 }
@@ -141,6 +142,7 @@ function isPlatformUpdates(value: unknown, platform: Platform): value is Platfor
     && typeof value.revision === "number" && Number.isSafeInteger(value.revision) && value.revision >= 0
     && typeof value.canRestore === "boolean" && (value.requestReason === null || typeof value.requestReason === "string")
     && (value.iosSigningUrl == null || typeof value.iosSigningUrl === "string")
+    && (value.iosSigningAddressRequiredMessage == null || typeof value.iosSigningAddressRequiredMessage === "string")
     && ["autoPublishOnApproval", "androidPublishPush", "apkUploadEnabled", "iosSigningEntry"].every(key =>
       value[key] === undefined || typeof value[key] === "boolean")
     && Array.isArray(value.artifacts) && value.artifacts.every(isArtifact)
@@ -149,7 +151,8 @@ function isPlatformUpdates(value: unknown, platform: Platform): value is Platfor
 }
 
 export class UpdateError extends Error {
-  constructor(message: string, readonly status: number, readonly rejected = false) { super(message); }
+  constructor(message: string, readonly status: number, readonly rejected = false,
+    readonly iosSigningAddressRequiredMessage?: string) { super(message); }
 }
 
 export function livePolicies(state: Snapshot) {
@@ -218,8 +221,13 @@ export async function requestUpdates(platform: Platform, command?: { action: Act
     const rejected = !unknown && response.status >= 400 && response.status < 500
       && ![408, 425, 429].includes(response.status)
       && typeof result?.code === "number" && result.code !== 0;
-    throw new UpdateError(formatAdminApiError(result?.message, "版本策略读取或保存失败，请刷新当前记录。", command ? "write" : "read"),
-      response.status, rejected);
+    const message = result?.message;
+    const signingAddressRequiredMessage = rejected && response.status === 403 && platform === "ios" && command
+      && ["save", "submit", "approve", "publish"].includes(command.action)
+      && (message === "请先配置测试 iOS 安装地址" || message === "请先配置官方 iOS 安装地址") ? message : undefined;
+    throw new UpdateError(signingAddressRequiredMessage
+      ?? formatAdminApiError(message, "版本策略读取或保存失败，请刷新当前记录。", command ? "write" : "read"),
+      response.status, rejected, signingAddressRequiredMessage);
   }
   const data: unknown = result.data;
   if (!isPlatformUpdates(data, platform)) {
@@ -282,7 +290,7 @@ function canWriteAppVersionAction(admin: AdminSession | null, { action, publishe
 }
 
 export function isAppVersionPermissionError(error: unknown): error is UpdateError {
-  return error instanceof UpdateError && (error.status === 401 || error.status === 403);
+  return error instanceof UpdateError && !error.iosSigningAddressRequiredMessage && (error.status === 401 || error.status === 403);
 }
 
 export function canReplayAppVersionWrite(admin: AdminSession | null, record: PendingAppVersionWrite) {

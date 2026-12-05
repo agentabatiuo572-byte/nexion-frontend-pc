@@ -120,7 +120,8 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
   const [reasons, setReasons] = useState(baseline.reasons);
   const [locale, setLocale] = useState(language);
   const [reason, setReason] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState<string | { signingAddress: string }>("");
+  const signingAddressErrorRef = useRef<HTMLDivElement>(null);
   const [review, setReview] = useState<string>();
   const [packageConflict, setPackageConflict] = useState<PackageDraftConflict>();
   const [busy, setBusy] = useState(false);
@@ -159,6 +160,9 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
     const timer = window.setTimeout(() => leaveStay.current?.focus(), 0);
     return () => window.clearTimeout(timer);
   }, [discard]);
+  useEffect(() => {
+    if (typeof error !== "string") signingAddressErrorRef.current?.scrollIntoView({ block: "nearest" });
+  }, [error, discard]);
 
   async function send() {
     if (inFlight.current || conflict || (uncertain ? !canRetry || !!replayReadBlock : !!newActionBlocked)) return;
@@ -212,7 +216,8 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
       const stillPending = pendingAppVersionWrite(state.platform)?.commandKey === body.requestId;
       setUncertain(stillPending);
       setConflict(!stillPending && cause instanceof UpdateError && cause.rejected && cause.status === 409);
-      setError(displayAdminError(cause));
+      setError(cause instanceof UpdateError && cause.iosSigningAddressRequiredMessage
+        ? { signingAddress: cause.iosSigningAddressRequiredMessage } : displayAdminError(cause));
     } finally { inFlight.current = false; setBusy(false); }
   }
 
@@ -313,11 +318,13 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
       || languageOptions.some(({ value }) => notes[value] !== baseline.notes[value]));
   }
 
+  const errorNotice = error && <Notice tone="danger" title={typeof error === "string" ? error : error.signingAddress}>{uncertain ? pending?.replayRejection
+    ? "按原操作重试已被拒绝。请先核实原操作的结果。"
+    : `尚未确认结果。${canRetry ? APP_VERSION_RETRY_EXPLAIN : ""}「刷新记录」只更新当前版本记录。`
+    : conflict ? "请刷新记录，核对当前状态和权限。" : undefined}</Notice>;
+  const topError = typeof error !== "string" && <div ref={signingAddressErrorRef}>{errorNotice}</div>;
   const feedback = <>
-    {error && <Notice tone="danger" title={error}>{uncertain ? pending?.replayRejection
-      ? "按原操作重试已被拒绝。请先核实原操作的结果。"
-      : `尚未确认结果。${canRetry ? APP_VERSION_RETRY_EXPLAIN : ""}「刷新记录」只更新当前版本记录。`
-      : conflict ? "请刷新记录，核对当前状态和权限。" : undefined}</Notice>}
+    {typeof error === "string" && errorNotice}
     {(!error || packageDecision) && review !== undefined && <Notice tone="warn" title="已刷新记录" actionBelow={!!packageDecision}
       action={packageDecision && <>
         <Button size="sm" disabled={busy} onClick={keepPackageDraft}>保留整包改动</Button>
@@ -340,6 +347,7 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
   </>}><p>离开后这次的修改不会保留。</p></Modal>;
   if (saving) return <Modal className="av-editor" title={title} icon={PackageCheck} sub={`${platforms[state.platform]} · 版本草稿`} onClose={close} dirty={dirty} busy={busy} footer={footer}>
     <div className="rd-form-stack" onChange={() => setDirty(true)}>
+      {topError}
       {canUseSigning && artifacts.length > 0 && <Field label="发布来源">{control =>
         <Select {...control} aria-label="发布来源" disabled={locked} value={releaseSource}
           options={[{ value: "signing", label: "超级签版本" }, { value: "catalog", label: "选择已登记产物" }]}
@@ -381,6 +389,7 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
   return <Modal title={title} icon={ShieldCheck} dirty={dirty} busy={busy} onClose={close} footer={footer}
     sub={<StatusTag tone={action === "publish" || approvingRelease ? "warn" : "progress"}>{action === "publish" || approvingRelease ? "确认后生效" : "线上策略继续生效"}</StatusTag>}>
     <div className="rd-form-stack">
+      {topError}
       <p>{platforms[state.platform]} · {approvingRelease ? "批准后立即发布，向允许系统通知且已上报旧构建号的 TEST iOS 用户发送一次更新通知。" : publishingWithPush ? "发布后，向允许通知且已上报较旧构建号的 Android TEST 设备安排一次系统通知。" : effects[action]}</p>
       {approvingRelease && isSigningRelease(target) && <Notice tone="warn" title="审批前请核对超级签已交付的版本">
         请确认安装地址当前交付的包标识为 ai.uvel.app.test，版本号和实际构建号与本次申请一致。
