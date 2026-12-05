@@ -23,7 +23,7 @@ export type PurchasePaymentRefundReceipt = RefundReceiptDetails & (
   | { channel: "CREGIS"; currency: "USDT"; chainId: typeof refundChainIds[PurchasePaymentUsdtMethod];
     txid: string; logIndex: number; blockNumber: number; blockHash: string;
     fromAddress: string; toAddress: string; arrivalTxid: string; arrivalLogIndex: number }
-  // D1-E: B240 目标契约，待后端（字段名未定）：AllPay 银行卡单退到用户 App 余额的回执，billNo 是这笔退回在用户钱包里的账单号。
+  // D1-E: B240：AllPay 银行卡单退到用户 App 余额的回执，billNo 是这笔退回在用户钱包里的账单号。
   | { channel: "WALLET"; currency: "USDT"; billNo: string }
 );
 export type PurchasePaymentRecord = D1UserIdentity & {
@@ -37,7 +37,7 @@ export type PurchasePaymentRecord = D1UserIdentity & {
   fulfilmentStatus?: "NOT_DELIVERED" | "DELIVERED"; arrivals?: PurchasePaymentArrival[];
   refundStatus?: "REFUNDED" | null; refundReceipt?: PurchasePaymentRefundReceipt | null;
   refundCloseoutEligible?: boolean;
-  /** B240 目标契约，待后端：可结案时怎么结。WALLET 退到用户 App 余额，EXTERNAL_PROOF 登记外部退款凭证，不可结案为 null。 */
+  /** B240：可结案时怎么结。WALLET 退到用户 App 余额，EXTERNAL_PROOF 登记外部退款凭证，不可结案为 null。 */
   refundMethod?: "WALLET" | "EXTERNAL_PROOF" | null;
   /** B240 补充：本来能退到余额的 AllPay 单，因付款用户或其余额账户不可用而不能结案时的原因码。 */
   refundCloseoutBlockedReason?: PurchasePaymentWalletBlock | null;
@@ -71,7 +71,7 @@ function validRefundReceipt(raw: unknown, paymentMethod: PurchasePaymentMethod, 
     || !Number.isFinite(Date.parse(raw.closedAt))
     || !text(raw.reason) || raw.reason.length < 10 || raw.reason.length > 300
     || !text(raw.adminId) || !/^[1-9]\d*$/.test(raw.adminId)) return false;
-  // D1-E: B240 目标契约，待后端：金额是付款时锁定的 USDT，只有银行卡付款会退到 App 余额。
+  // D1-E: B240：金额是付款时锁定的 USDT，只有 AllPay 银行卡付款会退到 App 余额。
   if (raw.channel === "WALLET") return paymentMethod === "HDPAY_BANK" && bankProvider === "ALLPAY"
     && raw.currency === "USDT" && exactAmount(raw.amount) && /[1-9]/.test(raw.amount)
     && trimAmount(raw.amount) === trimAmount(totalUsdt) && text(raw.billNo) && !!raw.billNo.trim();
