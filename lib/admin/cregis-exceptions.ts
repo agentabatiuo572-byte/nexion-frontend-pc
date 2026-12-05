@@ -428,6 +428,11 @@ function normalizedCregisAmount(value: unknown) {
 /** A callback is never an ownership source. Require one matching, verified observation. */
 export function findCregisHeldDeliveryObservation(delivery: ExceptionRow, unattributed: readonly ExceptionRow[]) {
   if (delivery.reason !== "ADDRESS_UNATTRIBUTED" && delivery.reason !== "BEFORE_ALLOCATION") return undefined;
+  // B251: an explicit null or an ID outside the loaded window gives no disposition here.
+  if (delivery.observationId !== undefined) {
+    const id = delivery.observationId;
+    return isExceptionId(id) ? unattributed.find(row => String(row.id) === id) : undefined;
+  }
   const { txid, address } = delivery;
   const chain = String(delivery.chainId);
   const gross = normalizedCregisAmount(delivery.grossAmount);

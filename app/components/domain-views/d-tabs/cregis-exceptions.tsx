@@ -73,6 +73,10 @@ export function getCregisRefundRecovery(failure: unknown) {
   if (REFUND_RESIGN_REJECTIONS.has(failure.reasonCode)) return "sign-again";
   if (REFUND_SOURCE_REJECTIONS.has(failure.reasonCode)) return "source-blocked";
 }
+type RefundRecovery = keyof typeof REFUND_STEP_TITLE;
+type ProofFailure = { step: "prepare" | "preview"; tone: "danger" | "warn"; unknown: boolean; text: string; recovery?: RefundRecovery };
+type RefundSourceBlock = ProofFailure & { recovery: "source-blocked"; reasonCode: string };
+
 const feeFormValues = (policy: ExceptionRecord) => ({
   mode: String(policy.mode),
   fee: policy.mode === "FIXED_USDT" ? String(policy.feeUsdt ?? "0") : "0",
@@ -438,10 +442,11 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       }
       return waitsReview(row) || ["OPEN", "UNKNOWN", "FAILED_NO_TRANSFER", "DEBT_OPEN"].includes(stateOf(row));
     }).length;
+    const inProgress = kind === "refund" ? page.records.filter(row => stateOf(row) === "APPROVED").length : 0;
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : waiting ? `${waiting} 条等处理，共 ${page.records.length} 条` : inProgress ? `共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -612,16 +617,27 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
   const { evidence, setEvidence, invalidateRefundQuote, resetEvidence, rejectedRefundQuote, refundQuoteChange } = useCregisExceptionEvidence();
   const [working, setWorking] = useState(false);
   /** 哪一步没做成：错误贴着出错的那一步写（OP-82）。确定被拒用红，结果未知和核对读回不对用橙黄（VS-107）。 */
-  const [stepFailure, setStepFailure] = useState<{ step: "prepare" | "preview"; tone: "danger" | "warn"; unknown: boolean; text: string; recovery?: keyof typeof REFUND_STEP_TITLE } | null>(null);
+  const [proofFailure, setStepFailure] = useState<ProofFailure | null>(null);
+  const [refundSourceBlock, setRefundSourceBlock] = useState<RefundSourceBlock | null>(null);
   /** 签名填错也等离开输入框再报（OP-15），和「认领用户」一致。 */
   const [signatureLeft, setSignatureLeft] = useState(false);
   const selection = useRef(0);
   const clearProof = () => { selection.current++; setChallenge(null); resetEvidence(); setSignature(""); setSignatureLeft(false); setStepFailure(null); };
   const refund = intent === "REFUND_ORIGIN";
+  const stepFailure = refund ? refundSourceBlock ?? proofFailure : proofFailure;
   const quoteChanged = refund && refundQuoteChange === "amount-changed" ? rejectedRefundQuote : null;
+  const blockRefundSource = (reasonCode: string, text: string) => {
+    clearProof();
+    setRefundSourceBlock({ step: "prepare", tone: "danger", unknown: false, text, recovery: "source-blocked", reasonCode });
+  };
   const recoverRefundProof = (failure: unknown, quote: ExceptionRecord | null) => {
+    if (!(failure instanceof DRequestError) || !failure.reasonCode) return false;
     const recovery = getCregisRefundRecovery(failure);
     if (!recovery) return false;
+    if (recovery === "source-blocked") {
+      blockRefundSource(failure.reasonCode, displayAdminError(failure));
+      return true;
+    }
     if (recovery === "recheck-quote") {
       if (quote) invalidateRefundQuote(quote);
     } else {
@@ -643,7 +659,8 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     ?? (stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款" : undefined);
   const previewPath = intent === "CLAIM_CREDIT" ? "/exception-claims/preview" : "/refunds/preview";
   const prepare = async () => {
-    if (reviewHoldRefund && prepareBlock) return;
+    if (prepareBlock) return;
+    const regenerating = stepFailure?.recovery === "sign-again";
     const scope = scopeFor(true, refund); scope.assertOwner();
     setWorking(true); setStepFailure(null); const epoch = ++selection.current;
     setChallenge(null); resetEvidence(); setSignature(""); setSignatureLeft(false);
@@ -653,7 +670,21 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
         sourceId: exceptionId(source.sourceId), action: intent, targetUserId: intent === "CLAIM_CREDIT" ? exceptionId(userId) : null }, scope);
       scope.assertOwner();
       if (epoch === selection.current) setChallenge(result);
-    } catch (failure) { if (epoch === selection.current && owns()) setStepFailure({ step: "prepare", tone: failure instanceof DOutcomeUnknownError ? "warn" : "danger", unknown: failure instanceof DOutcomeUnknownError, text: displayAdminError(failure) }); }
+    } catch (failure) {
+      if (epoch !== selection.current || !owns()) return;
+      if (refund && failure instanceof DRequestError && failure.reasonCode) {
+        const recovery = getCregisRefundRecovery(failure);
+        if (recovery === "source-blocked" || (regenerating && recovery === "sign-again" && failure.reasonCode === "CREGIS_EXCEPTION_CHAIN_CHANGED")) {
+          blockRefundSource(failure.reasonCode, displayAdminError(failure));
+          return;
+        }
+        if (recovery === "sign-again" && failure.reasonCode === "CREGIS_EXCEPTION_CHAIN_CHANGED") {
+          recoverRefundProof(failure, null);
+          return;
+        }
+      }
+      setStepFailure({ step: "prepare", tone: failure instanceof DOutcomeUnknownError ? "warn" : "danger", unknown: failure instanceof DOutcomeUnknownError, text: displayAdminError(failure) });
+    }
     finally { if (owns()) { setWorking(false); onPendingChanged(); } }
   };
   const preview = async () => {
@@ -669,7 +700,12 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
       scope.assertOwner();
       if (epoch !== selection.current) return;
       if (targetUserId === undefined) {
-        setEvidence(result);
+        const reason = result.disabledReason;
+        if (result.canPropose === false && (reason === "CREGIS_REFUND_FEE_NOT_CONFIGURED" || reason === "CREGIS_REFUND_NET_NOT_POSITIVE")) {
+          blockRefundSource(reason, ADMIN_ERROR_MESSAGES[reason]);
+        } else {
+          setEvidence(result);
+        }
       } else {
         const invalid = () => { throw new Error("收到的数据不完整，已停止显示"); };
         // 读回的目标和这次填的不一致是自相矛盾的回包：原因用 03 ST-37 统一的那句，后面补下一步（OP-152）。

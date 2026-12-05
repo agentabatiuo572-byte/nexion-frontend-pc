@@ -816,8 +816,8 @@ function isD1ReviewReceiptRejection(operation: NonNullable<ReturnType<typeof d1R
     || message === "CREGIS_DEPOSIT_USER_FROZEN" || message === "CREGIS_CREDIT_DISABLED"
     || message === "CREGIS_DEPOSIT_RISK_GATE_BLOCKED" || message === "CREGIS_REVIEW_POLICY_CHANGED"
     || message === "CREGIS_REVIEW_NET_INVALID" || message === "CREGIS_REVIEW_PROOF_EXPIRED"
-    // B244 will return these as explicit 409s. The current wrapped 500 remains unknown.
-    || message === "CREGIS_WALLET_MISSING" || message === "CREGIS_REVIEW_OWNER_MISMATCH"
+    // B244 and B250 are explicit 409s. A wrapped 5xx remains unknown.
+    || message === "CREGIS_WALLET_MISSING" || message === "CREGIS_REVIEW_OWNER_MISMATCH" || message === "CREGIS_ALLOCATION_ANCHOR_MISMATCH"
     || (operation === "review-propose" ? ["CREGIS_REVIEW_CASE_EXISTS", "CREGIS_REVIEW_PRECISION_UNAVAILABLE",
         "CREGIS_REVIEW_PROVIDER_MISMATCH", "CREGIS_REVIEW_CHAIN_MISMATCH",
         "CREGIS_REVIEW_CHAIN_NOT_FINAL", "CREGIS_TOPUP_PRINCIPAL_REQUIRES_EXCEPTION"].includes(message)
@@ -1373,6 +1373,7 @@ export type CregisHeldDelivery = Record<string, unknown> & {
   grossAmount: string | number;
   createdAt: string;
   reason: string;
+  observationId?: string | null;
 };
 export function readCregisHeldDeliveries(value: unknown): CregisHeldDelivery[] {
   const deliveryId = (value: unknown, field: string) => {
@@ -1396,6 +1397,9 @@ export function readCregisHeldDeliveries(value: unknown): CregisHeldDelivery[] {
       grossAmount,
       createdAt: cregisDeliveryTime(row.createdAt, field("createdAt")),
       reason: d1String(row.reason, field("reason")),
+      ...(row.observationId === undefined ? {} : {
+        observationId: row.observationId === null ? null : String(deliveryId(row.observationId, field("observationId"))),
+      }),
     };
   });
 }
