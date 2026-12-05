@@ -47,7 +47,7 @@ const REFUND_RESIGN_REJECTIONS = new Set([
 ]);
 /** 原路退款被拒后，确认框里写下一步：先关掉框，再点抽屉里的哪个按钮（ISS-04、D1R2-01）。 */
 const REFUND_NEXT_STEP = {
-  "recheck-quote": "先关掉这个框，在原路退款抽屉里重新点「核对归属与资金证据」读最新报价。",
+  "recheck-quote": "先关掉这个框，按原路退款抽屉里的提示重新核对报价。",
   "sign-again": "先关掉这个框，在原路退款抽屉里点「生成钱包签名原文」。",
   "source-blocked": "先关掉这个框，再按上面说的处理。",
 } as const;
@@ -81,15 +81,15 @@ const REFUND_HOLD_REASON: Record<string, string> = {
   OTHER_CRITICAL_ALERT: "有没解除的紧急告警，到「收款状态」看",
   TRANSPORT_NOT_CONFIGURED: "这个网络的出款未就绪，联系值班人员",
   CRITICAL_DEPOSIT: "有入金在链重组调查中或和收款服务冲突，到「重组事件」看",
-  DISPUTED_DELIVERY: "有冲突的回调，到「异常处理」看",
-  OTHER_UNRESOLVED: "别的异常没处理完（含「系统处理中」），到「异常处理」看",
+  DISPUTED_DELIVERY: "有失败、不符或冲突的回调，到「异常」列表看",
+  OTHER_UNRESOLVED: "别的异常没处理完（含「系统处理中」），到「异常」列表看",
   OTHER_ACTIVE_REFUND: "别的退款在发送、等链确认或结果未知，到「退款工单」看",
-  GATE_EMERGENCY: "USDT 处在紧急停用，到「通道管理」看",
-  GATE_BUSY: "系统正在创建收款地址，建完会自动接着发",
+  GATE_EMERGENCY: "USDT 已紧急停用，到「通道管理」看",
+  GATE_BUSY: "系统正在创建收款地址，建完后会自动重新核对",
   GATE_MISSING: "收款开关设置缺失，联系值班人员",
 };
 /** 列出了挡住的项时，底栏问号只说这些项是什么时候核对的。 */
-const REFUND_RISK_HOLD_LISTED_EXPLAIN = "列的是系统最近一次核对到的。系统会定时重新核对，刷新本页看最新的。";
+const REFUND_RISK_HOLD_LISTED_EXPLAIN = "上方「挡住发送」是系统最近一次核对的结果。系统会定时重新核对，刷新本页看最新的。";
 /** 重新生成原文时链上记录还是对不上：这笔现在退不了，不再叫人重新生成（fix3 D1R3-03）。 */
 const REFUND_CHAIN_STILL_CHANGED = "重新生成后链上记录仍和这笔入金对不上；联系值班人员核对。";
 
@@ -670,7 +670,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     text: ADMIN_ERROR_MESSAGES.CREGIS_REFUND_FEE_NOT_CONFIGURED, recovery: "source-blocked", reasonCode: "CREGIS_REFUND_FEE_NOT_CONFIGURED" } : null;
   const stepFailure = refund ? refundSourceBlock ?? feeSourceBlock ?? proofFailure : proofFailure;
   // 费用没读到时核对和提交都先停，写怎么恢复（review4 R4-01）。
-  const feeBlock = refund && policyMode === "UNREAD" ? "退款手续费没读到；关掉抽屉，在「退款手续费」点重试" : undefined;
+  const feeBlock = refund && policyMode === "UNREAD" ? "手续费没读到；关掉抽屉，在「退款手续费」点重试" : undefined;
   const quoteChanged = refund && refundQuoteChange === "amount-changed" ? rejectedRefundQuote : null;
   const blockRefundSource = (reasonCode: string, text: string) => {
     clearProof();
@@ -701,7 +701,7 @@ function ClaimDrawer({ source, sources, occupiedReason, policyMode, canRefund, s
     ?? (reviewHoldRefund ? d1PendingObjectReason("/cregis/review-cases", { cid: source.cid }, source) : undefined);
   // 这笔现在退不了（source-blocked）时，重新生成原文也过不了，不留能点的入口；原因在按钮下面的提示里（OP-126、uifix4 C01）。
   const prepareBlock = working || busy ? "正在处理" : sourceBlock
-    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "退款手续费没读到；关掉抽屉，在「退款手续费」点重试" : refund && policyMode === "UNCONFIGURED" ? "手续费还没配置，到「退款手续费」里配置" : !refund && allowsLowAmountCredit ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined)
+    ?? (refund && !canRefund ? "没有退款权限" : refund && policyMode === "UNREAD" ? "手续费没读到；关掉抽屉，在「退款手续费」点重试" : refund && policyMode === "UNCONFIGURED" ? "手续费还没配置，到「退款手续费」里配置" : !refund && allowsLowAmountCredit ? "这笔低额入金已有归属，仅支持原路退款" : !refund && !userValid ? (userInput ? "认领用户的格式不对，先改正" : "先填认领用户") : undefined)
     ?? (stepFailure?.recovery === "source-blocked" ? "这笔现在不能原路退款" : undefined);
   const previewPath = intent === "CLAIM_CREDIT" ? "/exception-claims/preview" : "/refunds/preview";
   const prepare = async () => {
