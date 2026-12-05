@@ -1,0 +1,1350 @@
+"use client";
+
+import { useCallback, useEffect, useState } from "react";
+import {
+  WEBSITE_LOCALES,
+  fetchWebsiteOverview,
+  rollbackWebsiteConfig,
+  saveWebsiteConfig,
+  uploadWebsiteSkuImage,
+  type WebsiteBrandHistoryLocale,
+  type WebsiteDynamicConfig,
+  type WebsiteFaqItem,
+  type WebsiteLocale,
+  type WebsiteOverviewResponse,
+  type WebsiteSkuOverride,
+} from "@/lib/admin/i8-website-client";
+import { useAdminAuth } from "@/lib/store/admin-auth";
+
+type TabId = "sync" | "skus" | "history" | "announcement" | "faq" | "revisions";
+
+const CLOCK_PRESETS = [
+  { value: "Asia/Ho_Chi_Minh|VN", label: "越南时间（UTC+7 · VN）" },
+  { value: "UTC|UTC", label: "UTC（国际协调时 UTC+0）" },
+  { value: "America/New_York|NYC", label: "美国纽约（America/New_York）" },
+  { value: "Asia/Singapore|SGT", label: "新加坡 / 北京（UTC+8）" },
+  { value: "Asia/Tokyo|JST", label: "日本东京（UTC+9）" },
+  { value: "LOCAL|LOCAL", label: "自动跟随访客本地时间" },
+];
+
+function emptyHistoryLocale(): WebsiteBrandHistoryLocale {
+  return {
+    eyebrow: "OUR JOURNEY",
+    title: "",
+    body: "",
+    milestones: [
+      { date: "2024.06.08", title: "", desc: "" },
+      { date: "2024.09", title: "", desc: "" },
+      { date: "2026.10.08", title: "", desc: "" },
+    ],
+  };
+}
+
+function toConsolePreviewUrl(url: string): string {
+  if (!url) return "";
+  return url.startsWith("/api/content/website/media")
+    ? url.replace("/api/content/website/media", "/api/admin/content/website/media")
+    : url;
+}
+
+export function I8Website() {
+  const canWrite = useAdminAuth((s) =>
+    (s.session?.authorities ?? []).includes("content_i8_write"),
+  );
+
+  const [overview, setOverview] = useState<WebsiteOverviewResponse | null>(null);
+  const [draft, setDraft] = useState<WebsiteDynamicConfig | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState<{ kind: "ok" | "err"; text: string } | null>(null);
+
+  const [activeTab, setActiveTab] = useState<TabId>("sync");
+  const [activeLocale, setActiveLocale] = useState<WebsiteLocale>("en");
+  const [expandedSku, setExpandedSku] = useState<string | null>(null);
+  const [uploadingKey, setUploadingKey] = useState<string | null>(null);
+  const [publishReason, setPublishReason] = useState("");
+  const [dirty, setDirty] = useState(false);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const data = await fetchWebsiteOverview();
+      setOverview(data);
+      setDraft(structuredClone(data.config));
+      setDirty(false);
+      if (data.synced.e1ActiveSkus.length > 0) {
+        setExpandedSku((prev) => prev ?? data.synced.e1ActiveSkus[0].skuId);
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "官网配置读取失败，请稍后重试");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const updateDraft = useCallback((updater: (prev: WebsiteDynamicConfig) => WebsiteDynamicConfig) => {
+    setDraft((prev) => {
+      if (!prev) return prev;
+      setDirty(true);
+      return updater(prev);
+    });
+  }, []);
+
+  const handleSave = async () => {
+    if (!draft || !canWrite) return;
+    const reason = publishReason.trim();
+    if (reason.length < 2) {
+      setNotice({ kind: "err", text: "请先填写本次修改原因（至少 2 个字），用于写入操作审计记录。" });
+      return;
+    }
+    setSaving(true);
+    setNotice(null);
+    try {
+      const updated = await saveWebsiteConfig(draft, reason);
+      setOverview(updated);
+      setDraft(structuredClone(updated.config));
+      setDirty(false);
+      setPublishReason("");
+      setNotice({ kind: "ok", text: `已发布动态配置 v${updated.version}，官网前端 JS 已实时生效，无需重新编译。` });
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "发布失败，请重试" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleRollback = async (targetVersion: number) => {
+    if (!canWrite) return;
+    const reason = window.prompt(`确认回滚官网配置到 v${targetVersion}？请输入回滚原因：`, `回滚至 v${targetVersion}`);
+    if (!reason || reason.trim().length < 2) return;
+    setSaving(true);
+    setNotice(null);
+    try {
+      const updated = await rollbackWebsiteConfig(targetVersion, reason.trim());
+      setOverview(updated);
+      setDraft(structuredClone(updated.config));
+      setDirty(false);
+      setNotice({ kind: "ok", text: `已回滚至 v${targetVersion} 快照（新版本号 v${updated.version}），官网已实时生效。` });
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "回滚失败" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const handleUploadSkuImage = async (
+    skuId: string,
+    slot: "std" | "wide",
+    file: File | null,
+  ) => {
+    if (!file || !canWrite) return;
+    const key = `${skuId}:${activeLocale}:${slot}`;
+    setUploadingKey(key);
+    setNotice(null);
+    try {
+      const uploaded = await uploadWebsiteSkuImage(file, skuId, activeLocale, slot);
+      updateDraft((prev) => {
+        const curSku: WebsiteSkuOverride = prev.skuOverrides[skuId] ?? { visible: true, i18n: {} };
+        const curI18n = curSku.i18n ?? {};
+        const curLoc = curI18n[activeLocale] ?? {};
+        return {
+          ...prev,
+          skuOverrides: {
+            ...prev.skuOverrides,
+            [skuId]: {
+              ...curSku,
+              i18n: {
+                ...curI18n,
+                [activeLocale]: {
+                  ...curLoc,
+                  ...(slot === "std" ? { stdImageUrl: uploaded.publicUrl } : { wideImageUrl: uploaded.publicUrl }),
+                },
+              },
+            },
+          },
+        };
+      });
+      setNotice({ kind: "ok", text: `已上传 ${activeLocale.toUpperCase()} ${slot === "std" ? "标准图" : "宽幅图"}，点击右上角“保存并即时生效”后推送到官网。` });
+    } catch (err) {
+      setNotice({ kind: "err", text: err instanceof Error ? err.message : "图片上传失败" });
+    } finally {
+      setUploadingKey(null);
+    }
+  };
+
+  if (loading) {
+    return (
+      <section className="l-card" style={{ padding: 24 }}>
+        <p style={{ color: "var(--v5-ink-3)", fontSize: 13 }}>正在读取官网动态配置与 PC 端同步数据…</p>
+      </section>
+    );
+  }
+
+  if (error || !overview || !draft) {
+    return (
+      <section className="l-card" style={{ padding: 24, display: "flex", flexDirection: "column", gap: 12 }}>
+        <div style={{ color: "var(--v5-danger)", fontSize: 14, fontWeight: 500 }}>官网管理数据加载失败：{error || "未知错误"}</div>
+        <div>
+          <button className="l-btn" type="button" onClick={() => void load()}>重新加载</button>
+        </div>
+      </section>
+    );
+  }
+
+  const localeBar = (
+    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10, flexWrap: "wrap" }}>
+      <div style={{ display: "flex", gap: 6, flexWrap: "wrap" }}>
+        {WEBSITE_LOCALES.map((loc) => {
+          const isCurrent = activeLocale === loc;
+          const isEnabled = (draft.enabledLocales ?? []).includes(loc);
+          return (
+            <button
+              key={loc}
+              type="button"
+              onClick={() => setActiveLocale(loc)}
+              style={{
+                height: 28,
+                padding: "0 10px",
+                borderRadius: 8,
+                border: "none",
+                cursor: "pointer",
+                fontSize: 12,
+                fontWeight: isCurrent ? 600 : 500,
+                background: isCurrent ? "var(--v5-brand)" : "var(--v5-surface-3)",
+                color: isCurrent ? "var(--v5-on-brand)" : "var(--v5-ink-2)",
+              }}
+            >
+              {loc.toUpperCase()}{isEnabled ? " · 已启用" : ""}
+            </button>
+          );
+        })}
+      </div>
+      <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>
+        当前编辑语种：<strong style={{ color: "var(--v5-brand)" }}>{activeLocale.toUpperCase()}</strong>
+      </span>
+    </div>
+  );
+
+  const activeHistory: WebsiteBrandHistoryLocale =
+    draft.brandHistory?.i18n?.[activeLocale] ??
+    draft.brandHistory?.i18n?.en ??
+    emptyHistoryLocale();
+
+  const activeFaqs: WebsiteFaqItem[] = draft.faqs?.i18n?.[activeLocale] ?? [];
+
+  const clockSelectValue = `${draft.clock.timeZone}|${draft.clock.label}`;
+
+  return (
+    <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+      {/* 顶部标题与即时发布栏 */}
+      <section
+        style={{
+          background: "var(--v5-surface)",
+          border: "1px solid var(--v5-border)",
+          borderRadius: 14,
+          padding: "16px 20px",
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "space-between",
+          gap: 16,
+          flexWrap: "wrap",
+        }}
+      >
+        <div>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <span
+              style={{
+                padding: "2px 8px",
+                borderRadius: 999,
+                fontSize: 12,
+                fontWeight: 500,
+                background: "rgba(244, 114, 182, 0.15)",
+                color: "var(--admin-domain-i)",
+              }}
+            >
+              I8 · 官网管理
+            </span>
+            <h1 style={{ margin: 0, fontSize: 18, fontWeight: 600, color: "var(--v5-ink)" }}>
+              UVEL 官网动态配置中心
+            </h1>
+            <span
+              style={{
+                padding: "2px 9px",
+                borderRadius: 999,
+                fontSize: 12,
+                background: "var(--v5-success-soft)",
+                color: "var(--v5-success)",
+              }}
+            >
+              线上版本 v{overview.version} · JS 即时下发
+            </span>
+          </div>
+          <p style={{ margin: "6px 0 0", fontSize: 13, color: "var(--v5-ink-3)" }}>
+            单源同步 PC 端 E1（仅已上架商品）、A3 下载入口、H9 展示数字、I5 法律与 J2 地区限制；修改保存后官网前端 JS 立即刷新，无需重新编译。
+          </p>
+        </div>
+
+        <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <input
+            type="text"
+            value={publishReason}
+            onChange={(e) => setPublishReason(e.target.value)}
+            disabled={!canWrite || saving}
+            placeholder="填写本次变更说明（必填，记入审计）"
+            style={{
+              height: 36,
+              width: 240,
+              borderRadius: 8,
+              border: "none",
+              background: "var(--v5-surface-3)",
+              color: "var(--v5-ink)",
+              padding: "0 12px",
+              fontSize: 13,
+            }}
+          />
+          <button
+            type="button"
+            disabled={!canWrite || saving}
+            onClick={() => void handleSave()}
+            style={{
+              height: 36,
+              padding: "0 16px",
+              borderRadius: 8,
+              border: "none",
+              cursor: !canWrite || saving ? "not-allowed" : "pointer",
+              background: "var(--v5-brand)",
+              color: "var(--v5-on-brand)",
+              fontWeight: 600,
+              fontSize: 13,
+              opacity: !canWrite || saving ? 0.55 : 1,
+            }}
+          >
+            {saving ? "保存发布中…" : dirty ? "保存并即时生效 *" : "保存并即时生效"}
+          </button>
+        </div>
+      </section>
+
+      {notice && (
+        <div
+          role="status"
+          style={{
+            padding: "10px 14px",
+            borderRadius: 10,
+            fontSize: 13,
+            background: notice.kind === "ok" ? "var(--v5-success-soft)" : "var(--v5-danger-soft)",
+            color: notice.kind === "ok" ? "var(--v5-success)" : "var(--v5-danger)",
+          }}
+        >
+          {notice.text}
+        </div>
+      )}
+
+      {/* 子标签页导航 */}
+      <div
+        role="tablist"
+        style={{
+          display: "flex",
+          gap: 6,
+          flexWrap: "wrap",
+          background: "var(--v5-surface)",
+          border: "1px solid var(--v5-border)",
+          borderRadius: 10,
+          padding: 6,
+        }}
+      >
+        {(
+          [
+            ["sync", "PC 同步与数字/时钟"],
+            ["skus", `产品卡片（${overview.synced.e1ActiveSkus.length} 款已上架）`],
+            ["history", "品牌历程（官网+H5）"],
+            ["announcement", "官网公告条"],
+            ["faq", "常见问题 FAQ"],
+            ["revisions", `版本与回滚（${overview.revisions.length}）`],
+          ] as Array<[TabId, string]>
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={activeTab === id}
+            onClick={() => setActiveTab(id)}
+            style={{
+              height: 34,
+              padding: "0 12px",
+              borderRadius: 8,
+              border: "none",
+              cursor: "pointer",
+              fontSize: 13,
+              fontWeight: 500,
+              background: activeTab === id ? "var(--v5-surface-3)" : "transparent",
+              color: activeTab === id ? "var(--v5-ink)" : "var(--v5-ink-3)",
+            }}
+          >
+            {label}
+          </button>
+        ))}
+      </div>
+
+      {/* TAB 1: PC 同步与数字/时钟 */}
+      {activeTab === "sync" && (
+        <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
+          <section
+            style={{
+              background: "var(--v5-surface)",
+              border: "1px solid var(--v5-border)",
+              borderRadius: 14,
+              padding: "16px 18px",
+            }}
+          >
+            <h2 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 600 }}>与 PC 管理端单源同步清单</h2>
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>官网板块</th>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>PC 端数据源</th>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>同步方式</th>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>当前状态</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>下载入口（iOS / Android / H5）</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)" }}>A3 系统配置</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>
+                    <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-success-soft)", color: "var(--v5-success)" }}>自动同步</span>
+                  </td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", color: "var(--v5-ink-2)" }}>
+                    iOS {overview.synced.a3Downloads.ios?.enabled ? "已配置" : "未配置"} · Android {overview.synced.a3Downloads.android?.enabled ? "已配置" : "未配置"} · H5 {overview.synced.a3Downloads.h5?.enabled ? "已配置" : "未配置"}
+                  </td>
+                </tr>
+                <tr>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>产品卡片 SKU</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)" }}>E1 商品管理</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>
+                    <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-warning-soft)", color: "var(--v5-warning)" }}>半同步（仅读已上架；图文倍率独立）</span>
+                  </td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", color: "var(--v5-ink-2)" }}>
+                    已同步 {overview.synced.e1ActiveSkus.length} 款在售商品（已自动过滤 {overview.synced.e1OffShelfCount} 款下架商品）
+                  </td>
+                </tr>
+                <tr>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>展示数字</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)" }}>H9 首页与网络展示设置</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>
+                    <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-warning-soft)", color: "var(--v5-warning)" }}>半同步（设备/任务可同步 H9）</span>
+                  </td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", color: "var(--v5-ink-2)" }}>
+                    国家数支持文本（当前：{draft.stats.countries}）
+                  </td>
+                </tr>
+                <tr>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>法律文档与风险披露</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)" }}>I5 法律条款</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>
+                    <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-success-soft)", color: "var(--v5-success)" }}>自动同步</span>
+                  </td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", color: "var(--v5-ink-2)" }}>{overview.synced.i5LegalStatus}</td>
+                </tr>
+                <tr>
+                  <td style={{ padding: "10px 12px", fontSize: 13 }}>地区访问限制</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, fontFamily: "var(--font-jet-mono)" }}>J2 地区访问限制</td>
+                  <td style={{ padding: "10px 12px", fontSize: 13 }}>
+                    <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-success-soft)", color: "var(--v5-success)" }}>自动同步</span>
+                  </td>
+                  <td style={{ padding: "10px 12px", fontSize: 13, color: "var(--v5-ink-2)" }}>{overview.synced.j2GeoStatus}</td>
+                </tr>
+              </tbody>
+            </table>
+          </section>
+
+          <section
+            style={{
+              background: "var(--v5-surface)",
+              border: "1px solid var(--v5-border)",
+              borderRadius: 14,
+              padding: "16px 18px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div>
+              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>官网 5 项展示数字与统计日期</h2>
+              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--v5-ink-3)" }}>
+                01/02 可勾选自动同步 H9 实时数值；04 覆盖国家数支持填写 `10+` 等带加号文本。
+              </p>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>01 · ACTIVE DEVICES（在线设备数）</span>
+                <input
+                  type="number"
+                  disabled={!canWrite}
+                  value={draft.stats.activeDevices}
+                  onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, activeDevices: Number(e.target.value) || 0 } }))}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
+                />
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    disabled={!canWrite}
+                    checked={draft.stats.syncDevicesFromH9}
+                    onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, syncDevicesFromH9: e.target.checked } }))}
+                  />
+                  优先跟随 H9 同步
+                </span>
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>02 · AI JOBS RUNNING（运行任务数）</span>
+                <input
+                  type="number"
+                  disabled={!canWrite}
+                  value={draft.stats.activeJobs}
+                  onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, activeJobs: Number(e.target.value) || 0 } }))}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
+                />
+                <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+                  <input
+                    type="checkbox"
+                    disabled={!canWrite}
+                    checked={draft.stats.syncJobsFromH9}
+                    onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, syncJobsFromH9: e.target.checked } }))}
+                  />
+                  优先跟随 H9 同步
+                </span>
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>03 · NETWORK NODES（网络节点数）</span>
+                <input
+                  type="number"
+                  disabled={!canWrite}
+                  value={draft.stats.nodes}
+                  onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, nodes: Number(e.target.value) || 0 } }))}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
+                />
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>04 · COUNTRIES（覆盖国家数，支持 10+）</span>
+                <input
+                  type="text"
+                  disabled={!canWrite}
+                  value={draft.stats.countries}
+                  placeholder="例如 10+ 或 47"
+                  onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, countries: e.target.value } }))}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
+                />
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>05 · UPTIME（在线率 %）</span>
+                <input
+                  type="number"
+                  step="0.1"
+                  disabled={!canWrite}
+                  value={draft.stats.uptime}
+                  onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, uptime: Number(e.target.value) || 0 } }))}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
+                />
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>DATA AS OF（统计日期标注）</span>
+                <input
+                  type="text"
+                  disabled={!canWrite}
+                  value={draft.stats.asOf}
+                  placeholder="2026-12"
+                  onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, asOf: e.target.value } }))}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
+                />
+              </label>
+            </div>
+          </section>
+
+          <section
+            style={{
+              background: "var(--v5-surface)",
+              border: "1px solid var(--v5-border)",
+              borderRadius: 14,
+              padding: "16px 18px",
+              display: "flex",
+              flexDirection: "column",
+              gap: 14,
+            }}
+          >
+            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+              <div>
+                <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>顶部导航栏时钟与官方邮箱</h2>
+                <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--v5-ink-3)" }}>
+                  控制官网左上角 LOGO 右侧实时时钟的时区（默认越南时间 VN）、12/24 小时制及显隐。
+                </p>
+              </div>
+              <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+                <input
+                  type="checkbox"
+                  disabled={!canWrite}
+                  checked={draft.clock.enabled}
+                  onChange={(e) => updateDraft((p) => ({ ...p, clock: { ...p.clock, enabled: e.target.checked } }))}
+                />
+                显示导航栏时钟
+              </label>
+            </div>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>显示时区</span>
+                <select
+                  disabled={!canWrite}
+                  value={CLOCK_PRESETS.some((x) => x.value === clockSelectValue) ? clockSelectValue : "Asia/Ho_Chi_Minh|VN"}
+                  onChange={(e) => {
+                    const [timeZone, label] = e.target.value.split("|");
+                    updateDraft((p) => ({ ...p, clock: { ...p.clock, timeZone, label } }));
+                  }}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+                >
+                  {CLOCK_PRESETS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>{opt.label}</option>
+                  ))}
+                </select>
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>时间格式</span>
+                <select
+                  disabled={!canWrite}
+                  value={draft.clock.format}
+                  onChange={(e) => updateDraft((p) => ({ ...p, clock: { ...p.clock, format: e.target.value as "12h" | "24h" } }))}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+                >
+                  <option value="12h">12 小时制（AM / PM）</option>
+                  <option value="24h">24 小时制（00:00 – 23:59）</option>
+                </select>
+              </label>
+
+              <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                <span>官方联系邮箱</span>
+                <input
+                  type="email"
+                  disabled={!canWrite}
+                  value={draft.seo?.contactEmail ?? "service@uvel.ai"}
+                  onChange={(e) => updateDraft((p) => ({ ...p, seo: { ...p.seo, contactEmail: e.target.value } }))}
+                  style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+                />
+              </label>
+            </div>
+          </section>
+        </div>
+      )}
+
+      {/* TAB 2: 产品卡片（仅 E1 已上架商品 + 官网独立上传图/文/倍率，支持 9 语 i18n） */}
+      {activeTab === "skus" && (
+        <section
+          style={{
+            background: "var(--v5-surface)",
+            border: "1px solid var(--v5-border)",
+            borderRadius: 14,
+            padding: "16px 18px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div>
+            <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+              官网产品卡片配置（仅同步 E1 已上架商品 · 共 {overview.synced.e1ActiveSkus.length} 款）
+            </h2>
+            <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--v5-ink-3)" }}>
+              价格自动同步 E1，下架商品已自动过滤（{overview.synced.e1OffShelfCount} 款）；官网 3:2 标准图、桌面叠卡宽幅图、简短文案按 9 语独立维护，算力倍率可微调，绝不影响 App 图。
+            </p>
+          </div>
+
+          {localeBar}
+
+          {overview.synced.e1ActiveSkus.length === 0 ? (
+            <div style={{ background: "var(--v5-surface-2)", borderRadius: 10, padding: 16, fontSize: 13, color: "var(--v5-ink-3)" }}>
+              当前 E1 设备商城暂无已上架商品。请在 E1 上架商品后刷新本页。
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {overview.synced.e1ActiveSkus.map((sku) => {
+                const ov: WebsiteSkuOverride = draft.skuOverrides[sku.skuId] ?? { visible: true, i18n: {} };
+                const visible = ov.visible !== false;
+                const locData = ov.i18n?.[activeLocale] ?? {};
+                const enData = ov.i18n?.en ?? {};
+                const stdUrl = locData.stdImageUrl || enData.stdImageUrl || "";
+                const wideUrl = locData.wideImageUrl || enData.wideImageUrl || "";
+                const isExpanded = expandedSku === sku.skuId;
+
+                return (
+                  <div
+                    key={sku.skuId}
+                    style={{
+                      background: "var(--v5-surface-2)",
+                      borderRadius: 12,
+                      padding: 14,
+                      display: "flex",
+                      flexDirection: "column",
+                      gap: 12,
+                    }}
+                  >
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+                      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                        <strong style={{ fontSize: 14 }}>{sku.name}</strong>
+                        <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-success-soft)", color: "var(--v5-success)" }}>
+                          来自 E1：${Number(sku.priceUsd).toLocaleString("en-US")} · 已上架
+                        </span>
+                        <span style={{ fontSize: 12, color: "var(--v5-ink-3)", fontFamily: "var(--font-jet-mono)" }}>
+                          SKU: {sku.skuId}
+                        </span>
+                      </div>
+
+                      <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                        <label style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--v5-ink-2)" }}>
+                          <input
+                            type="checkbox"
+                            disabled={!canWrite}
+                            checked={visible}
+                            onChange={(e) =>
+                              updateDraft((p) => ({
+                                ...p,
+                                skuOverrides: {
+                                  ...p.skuOverrides,
+                                  [sku.skuId]: { ...(p.skuOverrides[sku.skuId] ?? {}), visible: e.target.checked },
+                                },
+                              }))
+                            }
+                          />
+                          官网展示
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => setExpandedSku(isExpanded ? null : sku.skuId)}
+                          style={{
+                            height: 28,
+                            padding: "0 10px",
+                            borderRadius: 8,
+                            border: "none",
+                            cursor: "pointer",
+                            background: "var(--v5-surface-3)",
+                            color: "var(--v5-ink)",
+                            fontSize: 12,
+                          }}
+                        >
+                          {isExpanded ? "收起配置" : "配图 / 文案 / 倍率"}
+                        </button>
+                      </div>
+                    </div>
+
+                    {isExpanded && (
+                      <div style={{ display: "grid", gridTemplateColumns: "repeat(2, minmax(0, 1fr))", gap: 12 }}>
+                        {/* 标准图上传组件 */}
+                        <div style={{ background: "var(--v5-surface-3)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                          <div style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>
+                            官网标准图（3:2 · {activeLocale.toUpperCase()} · {locData.stdImageUrl ? "当前语种专属图" : "沿用 EN 默认图"}）
+                          </div>
+                          <div style={{ height: 120, borderRadius: 8, background: "#0C0C0D", overflow: "hidden", display: "grid", placeItems: "center" }}>
+                            {stdUrl ? (
+                              <img src={toConsolePreviewUrl(stdUrl)} alt={`${sku.name} 标准图`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            ) : (
+                              <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>尚未上传，官网沿用内置默认图</span>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <label
+                              style={{
+                                height: 28,
+                                padding: "0 10px",
+                                borderRadius: 8,
+                                background: "var(--v5-brand)",
+                                color: "var(--v5-on-brand)",
+                                fontSize: 12,
+                                fontWeight: 600,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                cursor: canWrite ? "pointer" : "not-allowed",
+                                opacity: canWrite ? 1 : 0.5,
+                              }}
+                            >
+                              {uploadingKey === `${sku.skuId}:${activeLocale}:std` ? "上传中…" : "上传替换标准图"}
+                              <input
+                                type="file"
+                                accept="image/png,image/webp,image/jpeg"
+                                hidden
+                                disabled={!canWrite}
+                                onChange={(e) => void handleUploadSkuImage(sku.skuId, "std", e.target.files?.[0] ?? null)}
+                              />
+                            </label>
+                            {locData.stdImageUrl && canWrite && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraft((p) => {
+                                    const cur = p.skuOverrides[sku.skuId] ?? {};
+                                    const curI18n = { ...(cur.i18n ?? {}) };
+                                    const curLoc = { ...(curI18n[activeLocale] ?? {}) };
+                                    delete curLoc.stdImageUrl;
+                                    curI18n[activeLocale] = curLoc;
+                                    return { ...p, skuOverrides: { ...p.skuOverrides, [sku.skuId]: { ...cur, i18n: curI18n } } };
+                                  })
+                                }
+                                style={{ height: 28, padding: "0 10px", borderRadius: 8, border: "none", background: "var(--v5-surface-2)", color: "var(--v5-ink-2)", fontSize: 12, cursor: "pointer" }}
+                              >
+                                恢复默认
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 宽幅图上传组件 */}
+                        <div style={{ background: "var(--v5-surface-3)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                          <div style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>
+                            官网宽幅图（桌面叠卡 · {activeLocale.toUpperCase()} · {locData.wideImageUrl ? "当前语种专属图" : "沿用 EN 默认图"}）
+                          </div>
+                          <div style={{ height: 120, borderRadius: 8, background: "#0C0C0D", overflow: "hidden", display: "grid", placeItems: "center" }}>
+                            {wideUrl ? (
+                              <img src={toConsolePreviewUrl(wideUrl)} alt={`${sku.name} 宽幅图`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                            ) : (
+                              <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>尚未上传，官网沿用内置宽幅图</span>
+                            )}
+                          </div>
+                          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
+                            <label
+                              style={{
+                                height: 28,
+                                padding: "0 10px",
+                                borderRadius: 8,
+                                background: "var(--v5-brand)",
+                                color: "var(--v5-on-brand)",
+                                fontSize: 12,
+                                fontWeight: 600,
+                                display: "inline-flex",
+                                alignItems: "center",
+                                cursor: canWrite ? "pointer" : "not-allowed",
+                                opacity: canWrite ? 1 : 0.5,
+                              }}
+                            >
+                              {uploadingKey === `${sku.skuId}:${activeLocale}:wide` ? "上传中…" : "上传替换宽幅图"}
+                              <input
+                                type="file"
+                                accept="image/png,image/webp,image/jpeg"
+                                hidden
+                                disabled={!canWrite}
+                                onChange={(e) => void handleUploadSkuImage(sku.skuId, "wide", e.target.files?.[0] ?? null)}
+                              />
+                            </label>
+                            {locData.wideImageUrl && canWrite && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  updateDraft((p) => {
+                                    const cur = p.skuOverrides[sku.skuId] ?? {};
+                                    const curI18n = { ...(cur.i18n ?? {}) };
+                                    const curLoc = { ...(curI18n[activeLocale] ?? {}) };
+                                    delete curLoc.wideImageUrl;
+                                    curI18n[activeLocale] = curLoc;
+                                    return { ...p, skuOverrides: { ...p.skuOverrides, [sku.skuId]: { ...cur, i18n: curI18n } } };
+                                  })
+                                }
+                                style={{ height: 28, padding: "0 10px", borderRadius: 8, border: "none", background: "var(--v5-surface-2)", color: "var(--v5-ink-2)", fontSize: 12, cursor: "pointer" }}
+                              >
+                                恢复默认
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                          <span>官网展示算力倍率（如 3× / 117×，可微调）</span>
+                          <input
+                            type="text"
+                            disabled={!canWrite}
+                            value={ov.multiplierDisplay ?? ""}
+                            placeholder={sku.hashRate ? `默认跟随 E1 (${sku.hashRate})` : "例如 3×"}
+                            onChange={(e) =>
+                              updateDraft((p) => ({
+                                ...p,
+                                skuOverrides: {
+                                  ...p.skuOverrides,
+                                  [sku.skuId]: { ...(p.skuOverrides[sku.skuId] ?? {}), multiplierDisplay: e.target.value },
+                                },
+                              }))
+                            }
+                            style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
+                          />
+                        </label>
+
+                        <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+                          <span>官网卡片简短文案（{activeLocale.toUpperCase()} · tagline）</span>
+                          <input
+                            type="text"
+                            disabled={!canWrite}
+                            value={locData.tagline ?? ""}
+                            placeholder={enData.tagline || "输入该语种官网简短卖点文案"}
+                            onChange={(e) =>
+                              updateDraft((p) => {
+                                const cur = p.skuOverrides[sku.skuId] ?? {};
+                                const curI18n = { ...(cur.i18n ?? {}) };
+                                curI18n[activeLocale] = { ...(curI18n[activeLocale] ?? {}), tagline: e.target.value };
+                                return { ...p, skuOverrides: { ...p.skuOverrides, [sku.skuId]: { ...cur, i18n: curI18n } } };
+                              })
+                            }
+                            style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 3: 品牌历程（方案 A：位于 #trust 正上方 · 官网与 H5 共用 · 9 语 i18n） */}
+      {activeTab === "history" && (
+        <section
+          style={{
+            background: "var(--v5-surface)",
+            border: "1px solid var(--v5-border)",
+            borderRadius: 14,
+            padding: "16px 18px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>品牌发展历程（官网 #trust 正上方 + H5 共用 · i18n）</h2>
+              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--v5-ink-3)" }}>
+                统一维护 2024 年孵化至 2026 年 10 月 8 日完成主体注册及美国 MSB 认证的发展历程，支持 9 语即时更新。
+              </p>
+            </div>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <input
+                type="checkbox"
+                disabled={!canWrite}
+                checked={draft.brandHistory.enabled}
+                onChange={(e) => updateDraft((p) => ({ ...p, brandHistory: { ...p.brandHistory, enabled: e.target.checked } }))}
+              />
+              在官网展示此板块
+            </label>
+          </div>
+
+          {localeBar}
+
+          <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+              <span>小标签（Eyebrow · {activeLocale.toUpperCase()}）</span>
+              <input
+                type="text"
+                disabled={!canWrite}
+                value={activeHistory.eyebrow}
+                onChange={(e) =>
+                  updateDraft((p) => ({
+                    ...p,
+                    brandHistory: {
+                      ...p.brandHistory,
+                      i18n: {
+                        ...p.brandHistory.i18n,
+                        [activeLocale]: { ...activeHistory, eyebrow: e.target.value },
+                      },
+                    },
+                  }))
+                }
+                style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+              <span>主标题（{activeLocale.toUpperCase()}）</span>
+              <input
+                type="text"
+                disabled={!canWrite}
+                value={activeHistory.title}
+                onChange={(e) =>
+                  updateDraft((p) => ({
+                    ...p,
+                    brandHistory: {
+                      ...p.brandHistory,
+                      i18n: {
+                        ...p.brandHistory.i18n,
+                        [activeLocale]: { ...activeHistory, title: e.target.value },
+                      },
+                    },
+                  }))
+                }
+                style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+              />
+            </label>
+
+            <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+              <span>创建历史总述（{activeLocale.toUpperCase()}）</span>
+              <textarea
+                disabled={!canWrite}
+                value={activeHistory.body}
+                onChange={(e) =>
+                  updateDraft((p) => ({
+                    ...p,
+                    brandHistory: {
+                      ...p.brandHistory,
+                      i18n: {
+                        ...p.brandHistory.i18n,
+                        [activeLocale]: { ...activeHistory, body: e.target.value },
+                      },
+                    },
+                  }))
+                }
+                style={{ minHeight: 96, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: 10, resize: "vertical" }}
+              />
+            </label>
+
+            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 12 }}>
+              {(activeHistory.milestones ?? []).map((ms, idx) => (
+                <div key={idx} style={{ background: "var(--v5-surface-2)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ fontSize: 12, color: "var(--v5-brand)", fontWeight: 500 }}>里程碑 #{idx + 1}</div>
+                  <input
+                    type="text"
+                    disabled={!canWrite}
+                    value={ms.date}
+                    placeholder="日期，如 2024.06.08"
+                    onChange={(e) =>
+                      updateDraft((p) => {
+                        const list = [...(activeHistory.milestones ?? [])];
+                        list[idx] = { ...list[idx], date: e.target.value };
+                        return {
+                          ...p,
+                          brandHistory: {
+                            ...p.brandHistory,
+                            i18n: { ...p.brandHistory.i18n, [activeLocale]: { ...activeHistory, milestones: list } },
+                          },
+                        };
+                      })
+                    }
+                    style={{ height: 32, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
+                  />
+                  <input
+                    type="text"
+                    disabled={!canWrite}
+                    value={ms.title}
+                    placeholder="节点标题"
+                    onChange={(e) =>
+                      updateDraft((p) => {
+                        const list = [...(activeHistory.milestones ?? [])];
+                        list[idx] = { ...list[idx], title: e.target.value };
+                        return {
+                          ...p,
+                          brandHistory: {
+                            ...p.brandHistory,
+                            i18n: { ...p.brandHistory.i18n, [activeLocale]: { ...activeHistory, milestones: list } },
+                          },
+                        };
+                      })
+                    }
+                    style={{ height: 32, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+                  />
+                  <textarea
+                    disabled={!canWrite}
+                    value={ms.desc}
+                    placeholder="节点说明"
+                    onChange={(e) =>
+                      updateDraft((p) => {
+                        const list = [...(activeHistory.milestones ?? [])];
+                        list[idx] = { ...list[idx], desc: e.target.value };
+                        return {
+                          ...p,
+                          brandHistory: {
+                            ...p.brandHistory,
+                            i18n: { ...p.brandHistory.i18n, [activeLocale]: { ...activeHistory, milestones: list } },
+                          },
+                        };
+                      })
+                    }
+                    style={{ minHeight: 68, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: 8, resize: "vertical" }}
+                  />
+                </div>
+              ))}
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* TAB 4: 官网公告条（9 语 i18n） */}
+      {activeTab === "announcement" && (
+        <section
+          style={{
+            background: "var(--v5-surface)",
+            border: "1px solid var(--v5-border)",
+            borderRadius: 14,
+            padding: "16px 18px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>官网顶部公告条（i18n）</h2>
+              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--v5-ink-3)" }}>
+                开启后在官网顶部导航上方展示，支持 9 种语言分别配置。
+              </p>
+            </div>
+            <label style={{ display: "inline-flex", alignItems: "center", gap: 8, fontSize: 13 }}>
+              <input
+                type="checkbox"
+                disabled={!canWrite}
+                checked={draft.announcement.enabled}
+                onChange={(e) => updateDraft((p) => ({ ...p, announcement: { ...p.announcement, enabled: e.target.checked } }))}
+              />
+              开启公告条
+            </label>
+          </div>
+
+          {localeBar}
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+            <span>公告文案（{activeLocale.toUpperCase()}）</span>
+            <input
+              type="text"
+              disabled={!canWrite}
+              value={draft.announcement.i18n?.[activeLocale] ?? ""}
+              placeholder={`输入 ${activeLocale.toUpperCase()} 公告文案`}
+              onChange={(e) =>
+                updateDraft((p) => ({
+                  ...p,
+                  announcement: {
+                    ...p.announcement,
+                    i18n: { ...p.announcement.i18n, [activeLocale]: e.target.value },
+                  },
+                }))
+              }
+              style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+            />
+          </label>
+
+          <label style={{ display: "flex", flexDirection: "column", gap: 6, fontSize: 12, color: "var(--v5-ink-3)" }}>
+            <span>跳转链接（可选，留空则纯文本展示）</span>
+            <input
+              type="url"
+              disabled={!canWrite}
+              value={draft.announcement.href ?? ""}
+              placeholder="https://..."
+              onChange={(e) => updateDraft((p) => ({ ...p, announcement: { ...p.announcement, href: e.target.value } }))}
+              style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+            />
+          </label>
+        </section>
+      )}
+
+      {/* TAB 5: 常见问题 FAQ（全量列表 + 9 语 i18n） */}
+      {activeTab === "faq" && (
+        <section
+          style={{
+            background: "var(--v5-surface)",
+            border: "1px solid var(--v5-border)",
+            borderRadius: 14,
+            padding: "16px 18px",
+            display: "flex",
+            flexDirection: "column",
+            gap: 14,
+          }}
+        >
+          <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 10 }}>
+            <div>
+              <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
+                官网常见问题 FAQ（{activeLocale.toUpperCase()} 共 {activeFaqs.length} 条）
+              </h2>
+              <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--v5-ink-3)" }}>
+                对应官网首页底部第 06 块问答手风琴，支持 9 语独立维护、新增、删除与上下排序。
+              </p>
+            </div>
+            {canWrite && (
+              <button
+                type="button"
+                onClick={() =>
+                  updateDraft((p) => ({
+                    ...p,
+                    faqs: {
+                      i18n: {
+                        ...p.faqs.i18n,
+                        [activeLocale]: [...activeFaqs, { q: "", a: "" }],
+                      },
+                    },
+                  }))
+                }
+                style={{
+                  height: 32,
+                  padding: "0 12px",
+                  borderRadius: 8,
+                  border: "none",
+                  cursor: "pointer",
+                  background: "var(--v5-brand)",
+                  color: "var(--v5-on-brand)",
+                  fontWeight: 600,
+                  fontSize: 12,
+                }}
+              >
+                + 新增一条 FAQ
+              </button>
+            )}
+          </div>
+
+          {localeBar}
+
+          {activeFaqs.length === 0 ? (
+            <div style={{ background: "var(--v5-surface-2)", borderRadius: 10, padding: 16, fontSize: 13, color: "var(--v5-ink-3)" }}>
+              当前语种（{activeLocale.toUpperCase()}）尚未配置动态覆盖 FAQ，官网将沿用内置默认问答。点击右上角“+ 新增一条 FAQ”可开始维护。
+            </div>
+          ) : (
+            <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+              {activeFaqs.map((item, idx) => (
+                <div key={idx} style={{ background: "var(--v5-surface-2)", borderRadius: 10, padding: 12, display: "flex", flexDirection: "column", gap: 8 }}>
+                  <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                    <strong style={{ fontSize: 13, color: "var(--v5-brand)", fontFamily: "var(--font-jet-mono)" }}>Q{idx + 1}</strong>
+                    {canWrite && (
+                      <div style={{ display: "flex", gap: 6 }}>
+                        <button
+                          type="button"
+                          disabled={idx === 0}
+                          onClick={() =>
+                            updateDraft((p) => {
+                              const next = [...activeFaqs];
+                              [next[idx - 1], next[idx]] = [next[idx], next[idx - 1]];
+                              return { ...p, faqs: { i18n: { ...p.faqs.i18n, [activeLocale]: next } } };
+                            })
+                          }
+                          style={{ height: 26, padding: "0 8px", borderRadius: 6, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink-2)", fontSize: 12, cursor: idx === 0 ? "not-allowed" : "pointer", opacity: idx === 0 ? 0.4 : 1 }}
+                        >
+                          ↑ 上移
+                        </button>
+                        <button
+                          type="button"
+                          disabled={idx === activeFaqs.length - 1}
+                          onClick={() =>
+                            updateDraft((p) => {
+                              const next = [...activeFaqs];
+                              [next[idx], next[idx + 1]] = [next[idx + 1], next[idx]];
+                              return { ...p, faqs: { i18n: { ...p.faqs.i18n, [activeLocale]: next } } };
+                            })
+                          }
+                          style={{ height: 26, padding: "0 8px", borderRadius: 6, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink-2)", fontSize: 12, cursor: idx === activeFaqs.length - 1 ? "not-allowed" : "pointer", opacity: idx === activeFaqs.length - 1 ? 0.4 : 1 }}
+                        >
+                          ↓ 下移
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateDraft((p) => {
+                              const next = activeFaqs.filter((_, i) => i !== idx);
+                              return { ...p, faqs: { i18n: { ...p.faqs.i18n, [activeLocale]: next } } };
+                            })
+                          }
+                          style={{ height: 26, padding: "0 8px", borderRadius: 6, border: "none", background: "var(--v5-danger-soft)", color: "var(--v5-danger)", fontSize: 12, cursor: "pointer" }}
+                        >
+                          删除
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                  <input
+                    type="text"
+                    disabled={!canWrite}
+                    value={item.q}
+                    placeholder="输入问题标题"
+                    onChange={(e) =>
+                      updateDraft((p) => {
+                        const next = [...activeFaqs];
+                        next[idx] = { ...next[idx], q: e.target.value };
+                        return { ...p, faqs: { i18n: { ...p.faqs.i18n, [activeLocale]: next } } };
+                      })
+                    }
+                    style={{ height: 34, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px" }}
+                  />
+                  <textarea
+                    disabled={!canWrite}
+                    value={item.a}
+                    placeholder="输入回答内容"
+                    onChange={(e) =>
+                      updateDraft((p) => {
+                        const next = [...activeFaqs];
+                        next[idx] = { ...next[idx], a: e.target.value };
+                        return { ...p, faqs: { i18n: { ...p.faqs.i18n, [activeLocale]: next } } };
+                      })
+                    }
+                    style={{ minHeight: 68, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: 10, resize: "vertical" }}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
+        </section>
+      )}
+
+      {/* TAB 6: 版本快照与回滚 */}
+      {activeTab === "revisions" && (
+        <section
+          style={{
+            background: "var(--v5-surface)",
+            border: "1px solid var(--v5-border)",
+            borderRadius: 14,
+            padding: "16px 18px",
+          }}
+        >
+          <h2 style={{ margin: "0 0 12px", fontSize: 15, fontWeight: 600 }}>动态配置发布历史（最近 20 版）</h2>
+          {overview.revisions.length === 0 ? (
+            <p style={{ fontSize: 13, color: "var(--v5-ink-3)" }}>尚无发布记录，保存一次配置后会生成可回滚快照。</p>
+          ) : (
+            <table style={{ width: "100%", borderCollapse: "collapse" }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>版本</th>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>变更说明</th>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>操作人</th>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>时间</th>
+                  <th style={{ textAlign: "left", fontSize: 12, fontWeight: 500, color: "var(--v5-ink-3)", padding: "9px 12px", borderBottom: "1px solid var(--v5-border)" }}>操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {overview.revisions.map((rev) => (
+                  <tr key={rev.version}>
+                    <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)" }}>v{rev.version}</td>
+                    <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>{rev.summary}</td>
+                    <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)" }}>{rev.actor}</td>
+                    <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", fontFamily: "var(--font-jet-mono)", color: "var(--v5-ink-3)" }}>{rev.updatedAt}</td>
+                    <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)" }}>
+                      {rev.version === overview.version ? (
+                        <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-success-soft)", color: "var(--v5-success)" }}>当前线上版</span>
+                      ) : canWrite ? (
+                        <button
+                          type="button"
+                          disabled={saving}
+                          onClick={() => void handleRollback(rev.version)}
+                          style={{ height: 28, padding: "0 10px", borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", fontSize: 12, cursor: "pointer" }}
+                        >
+                          回滚到此版
+                        </button>
+                      ) : (
+                        <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>只读</span>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )}
+        </section>
+      )}
+    </div>
+  );
+}

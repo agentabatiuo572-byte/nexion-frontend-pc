@@ -21,6 +21,7 @@ import { I3Campaign } from "./i-tabs/i3-campaign";
 import { I4Trust } from "./i-tabs/i4-trust";
 import { I5Disclosures } from "./i-tabs/i5-disclosures";
 import { I6I18n } from "./i-tabs/i6-i18n";
+import { I8Website } from "./i-tabs/i8-website";
 import type { ConfirmReq, ICtx, ActionConfirmReq } from "./i-tabs/types";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { i6DecimalCompare } from "@/lib/admin/i6-amount";
@@ -33,6 +34,7 @@ const FOLD: Record<string, string> = {
   I4: "I4",
   I5: "I5",
   I6: "I6",
+  I8: "I8",
 };
 
 
@@ -179,8 +181,9 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
   }, [scopeKey]);
 
   useEffect(() => {
+    if (tab === "I8") return;
     void reloadIContent();
-  }, [reloadIContent]);
+  }, [reloadIContent, tab]);
 
   const actions = useMemo(
     () => ({
@@ -302,6 +305,15 @@ export function IDomainView({ meta }: { meta: DomainViewMeta }) {
     return (
       <RdPage className="idom i6-page">
         <I6I18n key={scopeKey} ctx={ctx} errorText={contentError ? contentErrorText(contentError) : null} />
+        {overlays}
+      </RdPage>
+    );
+  }
+
+  if (tab === "I8") {
+    return (
+      <RdPage className="idom i8-page">
+        <I8Website key={scopeKey} />
         {overlays}
       </RdPage>
     );

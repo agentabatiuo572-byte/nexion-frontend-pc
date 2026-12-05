@@ -40,6 +40,7 @@ function backendPath(parts: string[]) {
     "how-it-works",
     "privacy-policy",
     "trust-documents",
+    "website",
   ]);
   if (!allowedHeads.has(parts[0])) return null;
   if (parts.some((part) => !isSafePart(part))) return null;
@@ -78,10 +79,12 @@ async function proxy(request: Request, context: RouteContext) {
   }
   // 信任中心资料文件上传：PDF 上限 20 MB，用自己的上限与错误码，不借用客服附件的配置。
   const documentUpload = request.method === "POST" && path.length === 2 && path[0] === "trust-documents";
+  const websiteMediaUpload = request.method === "POST" && path.length === 2 && path[0] === "website" && path[1] === "media";
   const attachmentUpload = request.method === "POST"
     && (path.length === 2 && path[0] === "conversations" && path[1] === "attachments"
       || path.length === 3 && path[0] === "support-workbench" && path[1] === "bulk" && path[2] === "attachments"
-      || documentUpload);
+      || documentUpload
+      || websiteMediaUpload);
   // 信任中心资料文件（PDF）预览：二进制原样转发，不能按文本读。
   const performanceFile = request.method === "GET" && path.length === 4 && path[0] === "support-workbench"
     && path[1] === "performance-exports" && /^[1-9]\d*$/.test(path[2]) && path[3] === "file";
@@ -91,9 +94,11 @@ async function proxy(request: Request, context: RouteContext) {
   const avatarContent = request.method === "GET" && (path.length === 3 && path[0] === "support-agents" && path[2] === "avatar"
     || path.length === 4 && path[0] === "support-workbench" && path[1] === "customers" && path[3] === "avatar"
     || publicLeaderboardAvatar);
+  const websiteMediaRead = request.method === "GET" && path.length === 2 && path[0] === "website" && path[1] === "media";
   const attachmentContent = request.method === "GET"
     && (path.length === 4 && path[0] === "conversations" && path[1] === "attachments" && path[3] === "content"
-      || avatarContent);
+      || avatarContent
+      || websiteMediaRead);
 
   const passwordChangeBlocked = requirePasswordChangeCleared(await cookies());
   if (passwordChangeBlocked) return passwordChangeBlocked;
