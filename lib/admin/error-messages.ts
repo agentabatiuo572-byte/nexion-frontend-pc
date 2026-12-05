@@ -2047,6 +2047,14 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   WITHDRAWAL_COOLDOWN_ACTIVE: "这笔提现仍在冷却期，本次未放行。请等到详情里的复查时间，再查看系统复查结果并按最新状态处理。",
   WITHDRAWAL_USER_STATUS_BLOCKED: "该用户账户不是正常状态，本次未放行。请到「账户操作」核对原因，由有权限人员恢复正常状态后再处理提现。",
   WITHDRAWAL_ROLE_NOT_ALLOWED: "当前账号无权执行这项提现操作，请联系有权限的管理员处理。",
+  // D2: B235
+  RETRY_ROUND_STALE: "这笔已经有新的一次打款，刚才的信息过时了。请关闭后刷新这笔再决定。",
+  RETRY_ROUND_REQUIRED: "提交里缺少打款轮次，没有提交。请关闭后重新打开这笔再试。",
+  // D2: B239
+  LATE_CONFLICT_STALE: "这条冲突已经变了，可能换了凭证或已有人登记，没有提交。请刷新后看最新状态。",
+  LATE_CONFLICT_RECHECK_REQUIRED: "还没重查原单，不能登记核对结论。先点「核对 Cregis 打款单」或「查询银行打款结果」。",
+  LATE_CONFLICT_NOT_PENDING: "这条冲突已经变了，可能换了凭证或已有人登记，没有提交。请刷新后看最新状态。",
+  LATE_CONFLICT_REVIEW_INVALID: "核对结论没有通过检查，请核对后重新提交。",
   WITHDRAWAL_FREEZE_LIFECYCLE_REQUIRED: "请填写责任人并核对冻结期限。固定期限的复查时间允许相差一天，自定复查须在未来 1–365 天内。无限期冻结仅适用于 USDT 提现，无需填写复查时间。",
   WITHDRAWAL_DELAY_LIFECYCLE_REQUIRED: "延迟信息不符合要求。请填写责任人、1–45 天的等待天数，并将未来复查日设在所选期限前后一天内。",
   WITHDRAWAL_ADDRESS_INVALID: "地址格式不对，请输入完整的 BEP20、ERC20 或 TRC20 地址。",
