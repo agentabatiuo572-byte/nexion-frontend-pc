@@ -12,7 +12,7 @@ import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/a
 import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, type D1RelatedObject } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { EXCEPTION_STATE as STATE, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisRefundHoldReasons, getCregisUser, isCregisRefundInProgress, isExceptionId, parseCregisUser,
+import { EXCEPTION_STATE as STATE, ExceptionPageInvalidError, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisRefundHoldReasons, getCregisUser, isCregisRefundInProgress, isExceptionId, parseCregisUser,
   type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
@@ -34,6 +34,8 @@ const stateOf = (row: ExceptionRecord) => String(row.state ?? row.status);
 const stateTone = (row: ExceptionRecord): StateTone => ["MAKER_DONE", "PROPOSED", "OPEN", "UNKNOWN", "DEBT_OPEN", "FAILED_NO_TRANSFER", "INVESTIGATING", "REVERSED_DEBT"].includes(stateOf(row)) ? "warn"
   : ["COMPLETED", "RESOLVED", "CREDITED", "REVERSED", "RELEASED", "RESTORED"].includes(stateOf(row)) ? "ok" : ["REJECTED", "CANCELLED", "CANCELLED_LATE_EVIDENCE"].includes(stateOf(row)) ? "done" : "progress";
 const waitsReview = (row: ExceptionRecord) => ["MAKER_DONE", "PROPOSED"].includes(stateOf(row));
+/** 已批准的退款被资金风险挡住、还没发出（B242、B252）。 */
+const riskHeld = (row: ExceptionRecord) => stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_DISPATCH_RISK_HOLD";
 const feePolicyChanged = (row: ExceptionRecord, policy: ExceptionRecord) =>
   typeof row.expectedPolicyVersion === "number" && row.expectedPolicyVersion !== policy.version;
 const isMaker = (row: ExceptionRecord, adminId: unknown) => String(row.makerId) === String(adminId);
@@ -66,16 +68,6 @@ const REFUND_SOURCE_REJECTIONS = new Set([
 
 /** 已批准的退款发送前，系统按这几项核对（后端 requireDispatchSafe，copy4 F01、F02）；底栏不承诺处理完哪一项就会发送。 */
 const REFUND_RISK_HOLD_NOTE = "这张工单不用再操作。挡住它的风险都解除后，系统会自动重试发送。";
-const REFUND_RISK_HOLD_EXPLAIN = <>
-  <p>有下面任一项，系统都先不发送：</p>
-  <p>· 没解除的紧急告警</p>
-  <p>· 别的异常或回调没处理完，含「系统处理中」</p>
-  <p>· 别的退款在发送、等链确认或结果未知</p>
-  <p>· 这个网络的出款未就绪</p>
-  <p>· 系统正在创建收款地址，或处在紧急停用</p>
-  <p>告警和出款状态到「收款状态」看；异常和回调到「异常处理」看。</p>
-  <p>看不出是哪项，联系值班人员。</p>
-</>;
 /** B252：后端给了本轮挡住发送的项时，详情逐项写是什么、去哪看（uifix6）；按这个顺序列，认不出的码单独一行。 */
 const REFUND_HOLD_REASON: Record<string, string> = {
   OTHER_CRITICAL_ALERT: "有没解除的紧急告警，到「收款状态」看",
@@ -88,6 +80,12 @@ const REFUND_HOLD_REASON: Record<string, string> = {
   GATE_BUSY: "系统正在创建收款地址，建完后会自动重新核对",
   GATE_MISSING: "收款开关设置缺失，联系值班人员",
 };
+/** 后端没给命中的项（旧后端，或还没重新核对）时，底栏问号列出全部可能和去向（review5 R5-04）。 */
+const REFUND_RISK_HOLD_EXPLAIN = <>
+  <p>有下面任一项，系统都先不发送：</p>
+  {Object.values(REFUND_HOLD_REASON).map(line => <p key={line}>· {line}</p>)}
+  <p>看不出是哪项，联系值班人员。</p>
+</>;
 /** 列出了挡住的项时，底栏问号只说这些项是什么时候核对的。 */
 const REFUND_RISK_HOLD_LISTED_EXPLAIN = "上方「挡住发送」是系统最近一次核对的结果。系统会定时重新核对，刷新本页看最新的。";
 /** 重新生成原文时链上记录还是对不上：这笔现在退不了，不再叫人重新生成（fix3 D1R3-03）。 */
@@ -322,7 +320,14 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       scope.assertOwner();
       setData(previous => ({ ...previous, [kind]: { ...next, records: [...page.records, ...next.records] } }));
     }
-    catch (failure) { if (owns()) setMoreErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) })); }
+    catch (failure) {
+      if (!owns()) return;
+      // 更早的一批内容结构不对：这一块按读取失败处理，清掉已显示的行、停掉依赖它的操作（D1 PRD §6.1、ST-37，review5 R5-05）；没读到仍按续页失败处理（ST-10）。
+      if (failure instanceof ExceptionPageInvalidError) {
+        setData(previous => ({ ...previous, [kind]: EMPTY }));
+        setErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) }));
+      } else setMoreErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) }));
+    }
     finally { if (owns()) setBusy(false); }
   };
   const feeCasesPath = "/refunds/fee-policy/cases";
@@ -452,15 +457,15 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const disabledReason = pendingProposal ? `这个事件已有待复核的处置提案 #${label(pendingProposal.id)}，先复核或拒绝它`
       : actions.length ? d1PendingObjectReason(`/cregis${path}`, undefined, relatedObject) : undefined;
     // 已批准的退款被资金风险挡住：这张工单不用再操作，风险都解除后系统自动重试发送（accept2 失败 B、copy4 F02）。
-    const riskHold = kind === "refund" && stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_DISPATCH_RISK_HOLD";
+    const riskHold = kind === "refund" && riskHeld(row);
     // B252 命中项；空数组（还没重新核对）和旧后端没有这个字段时照旧在问号里列全部可能。
     const holdReasons = riskHold ? getCregisRefundHoldReasons(row) ?? [] : [];
     const note = disabledReason ?? (waitsReview(row) && own ? "你发起的，等另一位管理员复核" : riskHold ? REFUND_RISK_HOLD_NOTE : actions.length === 0 ? (canManage ? "这一条现在没有要你做的事" : "没有修改权限，只能查看") : undefined);
     return { actions, note, disabledReason, holdReasons, explain: riskHold ? (holdReasons.length ? REFUND_RISK_HOLD_LISTED_EXPLAIN : REFUND_RISK_HOLD_EXPLAIN) : undefined };
   };
   // 只读了一批时，数字只说已加载的，不说「都已处理」（ST-07、ST-10，review4 R4-02）。
-  const caseSummary = (page: ExceptionPage, waiting: number, inProgress: number) => {
-    const parts = [waiting ? `${waiting} 条等处理` : "", inProgress ? `${inProgress} 条等待发送或链确认` : ""].filter(Boolean).join("，");
+  const caseSummary = (page: ExceptionPage, waiting: number, held: number, inProgress: number) => {
+    const parts = [waiting ? `${waiting} 条等处理` : "", held ? `${held} 条发送被挡住` : "", inProgress ? `${inProgress} 条等待发送或链确认` : ""].filter(Boolean).join("，");
     if (page.hasMore) return parts ? `已加载 ${page.records.length} 条，其中 ${parts}` : `已加载的 ${page.records.length} 条都已处理，更早的展开后加载`;
     return parts ? `${parts}，共 ${page.records.length} 条` : `共 ${page.records.length} 条，都已处理`;
   };
@@ -476,11 +481,13 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       }
       return waitsReview(row) || ["OPEN", "UNKNOWN", "FAILED_NO_TRANSFER", "DEBT_OPEN"].includes(stateOf(row));
     }).length;
-    const inProgress = kind === "refund" ? page.records.filter(row => ["APPROVED", "SUBMITTING", "SENT"].includes(stateOf(row))).length : 0;
+    // 已批准但被资金风险挡住的单单独计数、标异常并默认展开，不混进正常等待（DP-04、OP-151，review5 R5-03）。
+    const held = kind === "refund" ? page.records.filter(riskHeld).length : 0;
+    const inProgress = kind === "refund" ? page.records.filter(row => ["APPROVED", "SUBMITTING", "SENT"].includes(stateOf(row))).length - held : 0;
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || !!failure} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : caseSummary(page, waiting, inProgress)}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || held > 0 || !!failure} defaultOpen={held > 0} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : caseSummary(page, waiting, held, inProgress)}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -489,7 +496,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
           <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
           {advisorColumn[kind] && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
           <Td align="right"><Cell num main={row.netAmount == null ? "—" : usdt(String(row.netAmount))} /></Td>
-          <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : undefined} /></Td>
+          <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : kind === "refund" && riskHeld(row) ? "发送被挡住" : undefined} /></Td>
           <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setOpened({ kind, id: String(row.id) })}>打开</Button></Td>
         </Tr>; })}</tbody>
       </Table>}
