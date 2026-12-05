@@ -1180,7 +1180,9 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       const lookup = (reviewLookup?.source.kind === "exception-row" || reviewLookup?.source.kind === "exception-drawer")
         && reviewLookup.source.entryKey === item.key ? reviewLookup : undefined;
       if (lookup?.status === "failed") return { label: "重试", block: creditBlock, short: creditShort, error: { title: "待复核工单加载失败", reason: lookup.message }, run: retryReviewLookup };
-      return { label: "入金复核", block: creditBlock, short: creditShort, loading: lookup?.status === "searching", run };
+      // 地址分配记录修好前两种处置都会被拒（fix2 allocationAnchorRequiresVerification、N01），底栏先写这一句。
+      const note = disposition.allocationAnchorRequiresVerification ? "地址分配记录修好前，入账和原路退款都过不了；先联系值班人员核对" : undefined;
+      return { label: "入金复核", block: creditBlock, short: creditShort, note, loading: lookup?.status === "searching", run };
     }
     const observation = item.queue === "heldDeliveries" ? findCregisHeldDeliveryObservation(item.row, unattributedRows) : undefined;
     const source = observation ? unattributedSource(observation) : claimSource(item);
