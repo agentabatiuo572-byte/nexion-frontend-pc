@@ -699,11 +699,11 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   if (!data) return <BlockState state="error" title="风险披露加载失败" detail={errorText ?? "暂时读不到，请稍后重试。"} onRetry={() => void refresh()} retrying={refreshing} />;
 
   /** 同一个版本全页一个词一个颜色（VS-23）：映射已发布、版本可读、引用没有异常才写生效中，其余写真实状态；封存但没切换的写已发布。 */
-  const versionState = (row: DisclosureVersionItemView): { text: string; tone: StateTone } => {
+  const versionState = (row: DisclosureVersionItemView, unknown = "状态未知"): { text: string; tone: StateTone } => {
     const status = row.status.toLowerCase();
     const mapping = jurisdictions.find((item) => item.code === row.jurisdiction);
     if (mapping?.status.toLowerCase() === "published" && mapping.version === row.version && ["published", "superseded"].includes(status) && !issues.has(row.jurisdiction)) return { text: "生效中", tone: "ok" };
-    return { text: statusCell(row.status), tone: status === "draft" ? "neutral" : status === "published" ? "progress" : "done" };
+    return { text: STATUS_TEXT[status] ?? unknown, tone: status === "draft" ? "neutral" : status === "published" ? "progress" : "done" };
   };
   const stats = data.stats;
   const jur = jurCode ? jurisdictions.find((item) => item.code === jurCode) ?? null : null;
@@ -861,7 +861,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
             return (
               <Tr key={versionKey(row)} selected={detail === row} onOpen={() => openVersion(row)}>
                 <Td><Cell main={`${row.jurisdiction} ${row.version}`} sub={`${row.chapters.length} / 7 章`} /></Td>
-                <Td><StatusTag tone={versionState(row).tone}>{versionState(row).text}</StatusTag></Td>
+                <Td><StatusTag tone={versionState(row).tone}>{versionState(row, "未知").text}</StatusTag></Td>
                 <Td>{languageText(row.languageScope, "full")}</Td>
                 <Td><Cell num main={listTime(row.publishedAt || row.updatedAt || row.effectiveDate)} sub={row.operator ? operatorText(row.operator) : undefined} /></Td>
                 <Td sticky="end" align="right"><span className="rd-row-actions"><Button size="sm" onClick={() => openVersion(row)}>查看全文</Button>{isDraft && draftActions(row)}</span></Td>
@@ -954,7 +954,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
       {detail && <>
         <Steps label="披露版本进度" items={versionSteps(detail, jurisdictions.find((item) => item.code === detail.jurisdiction))} />
         <JudgmentPoints title="版本要点" rows={[
-          { label: "状态", value: versionState(detail).text },
+          { label: "状态", value: versionState(detail, "未知").text },
           { label: "语言", value: languageText(detail.languageScope, "full") },
           { label: "章节", value: `${detail.chapters.length} / 7`, state: detail.chapters.length === 7 ? undefined : "warn" },
           { label: "生效日期", value: detail.effectiveDate || "—" },
