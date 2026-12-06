@@ -101,9 +101,10 @@ function normalizeCopyModule(value?: string): string {
   return LEGACY_MODULES[raw] ?? raw.toLowerCase();
 }
 
-/** 版本名称只是把标识再说一遍（如「版本 v1」）时，不跟在标识后面重复显示，免得写成「v1 · 版本 v1」（05 TX-40）。名称本身不改，编辑框里照原样。 */
+/** 名称就是「版本」加这个标识（如 v1 的「版本 v1」）时，不跟在标识后面再写一遍，免得成「v1 · 版本 v1」（05 TX-40）。运营填的其他名字照原样显示；名称本身不改。 */
 function extraVersionName(versionKey: string, name?: string): string | undefined {
-  return name && name.replace(/版本|\s/g, "").toLowerCase() !== versionKey.toLowerCase() ? name : undefined;
+  const text = name?.trim() ?? "";
+  return text && !(text.startsWith("版本") && text.slice(2).trim() === versionKey) ? name : undefined;
 }
 
 function composeAudience(form?: Record<string, string>): string {

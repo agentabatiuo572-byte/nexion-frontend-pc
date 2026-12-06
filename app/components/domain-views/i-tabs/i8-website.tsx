@@ -15,6 +15,7 @@ import {
   type WebsiteSkuOverride,
 } from "@/lib/admin/i8-website-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { amountDisplay } from "@/lib/format";
 
 type TabId = "sync" | "skus" | "history" | "announcement" | "faq" | "revisions";
 
@@ -355,6 +356,8 @@ export function I8Website() {
           >
             {saving ? "保存发布中…" : dirty ? "保存并即时生效 *" : "保存并即时生效"}
           </button>
+          {/* 整页没有写权限时页头右下写一句（ST-39、OP-125、PG-18）；版本记录每行不再写「只读」。 */}
+          {!canWrite && <span style={{ flexBasis: "100%", textAlign: "right", fontSize: 12, color: "var(--v5-ink-3)" }}>你只能查看；修改需要「官网管理」写权限</span>}
         </div>
       </section>
 
@@ -745,7 +748,7 @@ export function I8Website() {
                       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                         <strong style={{ fontSize: 14 }}>{sku.name}</strong>
                         <span style={{ fontSize: 13, color: "var(--v5-ink-2)" }}>
-                          ${Number(sku.priceUsd).toLocaleString("en-US")}
+                          {`${amountDisplay(sku.priceUsd)} USDT`}
                         </span>
                         <span style={{ fontSize: 12, color: "var(--v5-ink-3)", fontFamily: "var(--font-jet-mono)" }}>
                           SKU: {sku.skuId}
@@ -1379,7 +1382,7 @@ export function I8Website() {
                           回滚到此版
                         </button>
                       ) : (
-                        <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>只读</span>
+                        <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>—</span>
                       )}
                     </td>
                   </tr>

@@ -368,7 +368,7 @@ function OutsideCourses({ courses, onOpen }: { courses: OutsideCourse[]; onOpen:
             <Tr key={`${course.courseId}-${index}`}>
               <Td grow><Cell main={course.title} sub={<span data-mono>{course.courseId}</span>} /></Td>
               <Td><Cell main={course.version} /></Td>
-              <Td align="right"><Cell num main={<span className={Number(course.rewardNex) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountDisplay(course.rewardNex)}</span>} /></Td>
+              <Td align="right"><Cell num main={amountDisplay(course.rewardNex)} /></Td>
               <Td align="right" data-fit=""><Button size="sm" onClick={() => onOpen(course)}>打开课程</Button></Td>
             </Tr>,
             last ? <Tr key={`${course.courseId}-${index}-twin`}><Td colSpan={4}><span className="i6-range-twin">同一版本列了两个奖励，打开课程核对</span></Td></Tr> : null,

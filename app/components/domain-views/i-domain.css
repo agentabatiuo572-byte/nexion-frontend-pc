@@ -566,8 +566,7 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 .i6-page .i6-course-tags { display: flex; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-2); }
 .i6-page .i6-course-reward { display: flex; align-items: baseline; gap: var(--rd-space-2); padding: var(--rd-space-2) var(--rd-space-3); border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
 .i6-page .i6-course-reward-k { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
-.i6-page .i6-course-reward-v { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-role-2); }
-:root[data-theme="light"] .i6-page .i6-course-reward-v { color: var(--rd-text); }
+.i6-page .i6-course-reward-v { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-text); }  /* 奖励额是配置值，两套主题都用正文色（06 VS-17） */
 .i6-page .i6-course-reward-v[data-empty] { color: var(--rd-text-3); }
 .i6-page .i6-course-reward-v small { margin-left: var(--rd-space-1); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-medium); color: var(--rd-text-3); }
 .i6-page .i6-course-meta { display: grid; grid-template-columns: fit-content(var(--rd-fact-name-max, 112px)) minmax(0, 1fr); gap: var(--rd-space-1) var(--rd-space-2); margin: 0; }  /* 名称列取这张卡最长的名称（最宽 112），值紧跟（VS-65） */

@@ -2749,8 +2749,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       <Stat tone="role-2" icon={GraduationCap} label="在线课程" value={count(I6_STATS.coursesOnline)} unit="门" sub={`共 ${count(allCourses.length)} 门 · 草稿 ${count(counts.draft)} · 已下架 ${count(counts.archived)}`} />
       <Stat tone="role-1" icon={BookOpen} label="近 7 天学完发出" value={weeklyValue} unit="UVT"
         explain="过去 7 天（滚动，不是自然周）已发到正式用户的课程奖励合计，按实际金额显示，不舍入。" />
-      <Stat tone="role-other" icon={Star} label="首页推荐" value={featuredCourse ? nexGridBrandText(featuredCourse.title) : "未配置"}
-        explain="推荐位只有一个。App 首页先推用户没学完、正在学的课，其次才推这门。" />
+      <Stat tone="role-other" icon={Star} label="首页推荐" value={featuredCourse ? nexGridBrandText(featuredCourse.title) : "未配置"} />
       <RewardRangeStat range={rewardRange} card={rangeView.card} canReadA2={rangeCanReadA2} onAdjust={openRangeDrawer}
         // 写成功、读回失败（OP-87）和范围读不出来（ST-35）时「重试」只重读概览。
         onRetry={retryRangeRead} />
@@ -2896,21 +2895,23 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                   {!versionsLoading && courseVersions.map((row) => {
                     const status = VERSION_STATUS[row.status] ?? { text: "未知", tone: "warn" as StateTone };
                     const title = nexGridBrandText(String(row.payload.titleZh ?? row.payload.titleEn ?? "—"));
+                    // 学完发是这门课配置的奖励额，按配置值用正文色（06 VS-17）；「无」「—」弱色。
+                    const reward = row.payload.rewardNex === null ? NO_REWARD : uvtText(row.payload.rewardNex);
+                    const hasAction = row.status === "DRAFT" && (canWriteI7 || canPublishI7) || row.status === "SUPERSEDED" && canPublishI7;
                     return <Tr key={`${row.courseId}-${row.version}`}>
                       <Td><Cell main={row.version} /></Td>
                       <Td><StatusTag tone={status.tone}>{status.text}</StatusTag></Td>
                       <Td grow><Cell main={title} title={title} /></Td>
-                      <Td align="right"><Cell num={row.payload.rewardNex !== null} main={row.payload.rewardNex === null ? NO_REWARD : <span className={Number(row.payload.rewardNex) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{uvtText(row.payload.rewardNex)}</span>} /></Td>
+                      <Td align="right"><Cell num={row.payload.rewardNex !== null} main={reward === NO_REWARD || reward === "—" ? <span className="rd-weak">{reward}</span> : reward} /></Td>
                       <Td><Cell main={<ListTime value={row.updatedAt} />} /></Td>
-                      <Td align="right" data-fit=""><span className="i6-row-actions">
+                      <Td align="right" data-fit="">{hasAction ? <span className="i6-row-actions">
                         {row.status === "DRAFT" && canWriteI7 && <>
                           <Button size="sm" variant="ghost" disabledReason={editorOpening.blocked} onClick={() => editCourseVersion(versionCourse, row)}>编辑草稿</Button>
                           <Button size="sm" variant="ghost" icon={<Trash2 size={14} aria-hidden />} onClick={() => deleteCourseVersion(versionCourse, row)}>删除草稿</Button>
                         </>}
                         {row.status === "DRAFT" && canPublishI7 && <Button size="sm" variant="primary" onClick={() => publishCourseVersion(versionCourse, row)}>{Number(row.payload.rewardNex) > 0 ? "提交发布" : "发布"}</Button>}
                         {row.status === "SUPERSEDED" && canPublishI7 && <Button size="sm" icon={<RotateCcw size={14} aria-hidden />} onClick={() => rollbackCourseVersion(versionCourse, row)}>回滚到此版本</Button>}
-                        {row.status === "PUBLISHED" && <span className="i6-muted">当前线上版本</span>}
-                      </span></Td>
+                      </span> : <span className="rd-weak">—</span>}</Td>
                     </Tr>;
                   })}
                   {!versionsLoading && courseVersions.length === 0 && <TableMessage columns={6}>暂无历史版本</TableMessage>}

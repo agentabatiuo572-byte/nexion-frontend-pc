@@ -1343,7 +1343,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       {/* ===== 排期 ===== */}
       {scheduleRow && (canSendCampaign(scheduleRow) || !!schedulePendingKey) && (
         <Modal title="排期发送" icon={CalendarClock}
-          sub={<><StatusTag tone={retiredCta(scheduleRow.ctaHref) ? "warn" : "progress"} filled>{retiredCta(scheduleRow.ctaHref) ? RETIRED_SCHEDULE_STATUS : "到点自动发送"}</StatusTag><StatusTag tone="neutral">发出前可以取消</StatusTag></>}
+          sub={<><StatusTag tone={retiredCta(scheduleRow.ctaHref) ? "warn" : "progress"} filled>{retiredCta(scheduleRow.ctaHref) ? RETIRED_SCHEDULE_STATUS : "到点自动发送"}</StatusTag></>}
           busy={submitting} dirty={!!(scheduledAt || scheduleReason || scheduleVerified)}
           onClose={() => { if (!submitting) setScheduleRow(null); }}
           footer={<>
@@ -1358,7 +1358,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
             <Fact k="发给谁">{scheduleRow.audience}</Fact>
             {retiredCta(scheduleRow.ctaHref) && <Fact k="点了去哪" tone="warn">{`${retiredCta(scheduleRow.ctaHref)}（已停用）`}</Fact>}
             <Fact k="优先级" tone={scheduleRow.tier === "critical" ? "danger" : undefined}>{`${I3_TIER_STATE[scheduleRow.tier][0]}${scheduleRow.tier === "critical" ? "（不看用户的通知设置）" : ""}`}</Fact>
-            <Fact k="能不能撤">发出前可以取消，取消后不能再排期；发出后撤不回</Fact>
+            <Fact k="能否撤销" tone="warn">发出前可以取消，取消后不能再排期；发出后撤不回</Fact>
           </Facts>
           {scheduleRow.reach.trim() === "0" && <Notice tone="warn">保存时估算是 0 人。排期时会重新估算，还是 0 人就排不上。</Notice>}
           <Field label={`发送时间（${businessZone().label}）`} required help="要晚于现在。到点后自动发出，排队多时会晚；按那时符合条件的用户发送。">
@@ -1390,7 +1390,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
             {retiredCta(c.ctaHref) && RETIRED_CTA_FIX[liveSt(c)] && <Notice tone="warn">{`${RETIRED_CTA_FIX[liveSt(c)]}。`}</Notice>}
             <Facts>
               <Fact k={reachLabel(c)} lead unit={campaignQuantity(c, "reach") === "—" ? undefined : "人"}>{campaignQuantity(c, "reach")}</Fact>
-              <Fact k="状态"><CampaignStatusTag st={liveSt(c)} label={blockedSchedule(c) ? RETIRED_SCHEDULE_STATUS : undefined} /></Fact>
+              <Fact k="状态"><CampaignStatusTag st={liveSt(c)} /></Fact>
               <Fact k="发送">{c.st === "scheduled" || c.st === "sent" && c.deliveryFacts?.complete ? `${whenText(c)}（${businessZone().label}）` : whenText(c)}</Fact>
               <Fact k="发给谁">{c.audience}</Fact>
               <Fact k="优先级"><StatusTag tone={TIER[c.tier].tone} icon={TIER[c.tier].icon}>{TIER[c.tier].label}</StatusTag></Fact>
