@@ -1175,7 +1175,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
                   <Td><Cell main={e.name || "—"} sub={<span data-mono="">{e.executionId || e.code}</span>} title={e.trig ? `业务原因：${e.trig}` : undefined} /></Td>
                   <Td>{e.mode === "drill"
                     ? <StatusTag tone="neutral" icon={FlaskConical} explain="演练只检查，没动真实业务。">演练</StatusTag>
-                    : <StatusTag tone={e.mode === "emergency" ? "danger" : "neutral"} icon={e.mode === "emergency" ? Siren : Workflow}>{executionModeLabel(e.mode)}</StatusTag>}</Td>
+                    : <StatusTag tone={e.mode === "emergency" ? "danger" : "neutral"} icon={e.mode === "emergency" ? Siren : Workflow}>{executionModeLabel(e.mode) === "未知模式" ? "未知" : executionModeLabel(e.mode)}</StatusTag>}</Td>
                   <Td><StepDots steps={e.steps} drill={e.mode === "drill"} />{e.notificationDispatch.cancelRequested === true && <span className="j4-muted"> · 已登记取消</span>}</Td>
                   <Td><Cell main={e.operator || "—"} sub={roleText(e.roleGate)} /></Td>
                   <Td>{e.rollbackStatus === "NOT_REQUIRED"

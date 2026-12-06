@@ -1141,13 +1141,14 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   /* ── 发起区 ── */
   const accountStatus = upper(contextAccount?.status);
   // 选中的用户名已经在账户框里，这里不再写一遍（DP-61）；系统编号和注册时间进「账户」旁的问号。
-  // 「风险」字段只写档「低」「中」「高」，分数写「3 分」（TX-40）；档用状态色：低绿、中橙黄、高红（VS-17）。
+  // 和账户操作、用户详情同一种写法（TX-40、DT-14）：有分数时字段名「风险分」、值「3 · 低风险」；没分数时字段名「风险档」、值只写「低」。档用状态色：低绿、中橙黄、高红（VS-17）。
   const contextBand = formatC1RiskBand(contextAccount?.riskBand);
-  const contextRisk = [contextBand === "未分档" ? contextBand : contextBand.replace(/风险$/, ""), contextAccount?.riskScore != null && contextAccount.riskScore !== "" ? `${text(contextAccount.riskScore)} 分` : ""].filter(Boolean).join(" · ");
+  const contextScore = contextAccount?.riskScore != null && contextAccount.riskScore !== "" ? text(contextAccount.riskScore) : "";
+  const contextRisk = contextScore ? `${contextScore} · ${contextBand}` : contextBand === "未分档" ? contextBand : contextBand.replace(/风险$/, "");
   const targetCard = contextAccount && (
     <dl className="rd-detail-values" data-proof="c3-target-card">
       <div><dt>账户状态</dt><dd>{accountStatus === "ACTIVE" ? "正常" : <StatusTag tone="warn">{ACCOUNT_STATUS[accountStatus] ?? "未知"}</StatusTag>}</dd></div>
-      <div><dt>风险</dt><dd>{contextBand === "未分档" ? contextRisk : <StatusTag tone={riskBandTone(contextBand)}>{contextRisk}</StatusTag>}</dd></div>
+      <div><dt>{contextScore ? "风险分" : "风险档"}</dt><dd>{contextBand === "未分档" ? contextRisk : <StatusTag tone={riskBandTone(contextBand)}>{contextRisk}</StatusTag>}</dd></div>
       <div><dt>USDT 余额</dt><dd>{quietMoney(contextAccount.walletUsdt)}</dd></div>
       <div><dt>UVT 余额</dt><dd>{quietMoney(contextAccount.walletNex)}</dd></div>
       <div><dt>提现中（USDT）</dt><dd>{quietMoney(context.data?.pendingWithdraw)}</dd></div>

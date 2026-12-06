@@ -51,7 +51,7 @@ const HEALTH: Record<string, { text: string; tone: "ok" | "warn" | "danger" }> =
   stale: { text: "没有新样本", tone: "warn" },
   awaiting_samples: { text: "样本不足", tone: "warn" },
 };
-const healthOf = (status: string) => HEALTH[status] ?? { text: "未知", tone: "warn" as const };
+const healthOf = (status: string) => HEALTH[status] ?? { text: "状态未知", tone: "warn" as const };
 const HEALTH_RULE = "近 5 分钟全部样本不少于 20 个、有成功记录、失败率低于 5% 才算正常。地区过滤开着时，经过可信代理、要判断地区的 App 请求给每个识别源各记一个样本。";
 
 /** 问号里分行写：名称加一句话，一段一行。 */

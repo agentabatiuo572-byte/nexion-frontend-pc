@@ -704,7 +704,7 @@ function Recent({ label, amount, time, status, tone, openLabel, onOpen, note, ke
   tone?: StateTone;
   openLabel?: string;
   onOpen?: () => void;
-  /** 没有这一笔时整行写什么：「暂无提现」或「—」。 */
+  /** 没有这一笔时整行写什么：「无」或「—」。 */
   note?: string;
   /** 客服范围：金额、状态、时间是一组，放不下整组换行，不在分隔号后断开（boards/06 N5）。 */
   keep?: boolean;

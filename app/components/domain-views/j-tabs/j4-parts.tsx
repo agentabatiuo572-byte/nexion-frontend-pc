@@ -144,7 +144,7 @@ export function executionModeLabel(mode: string) {
   if (mode === "drill") return "演练";
   if (mode === "emergency") return "应急执行";
   if (mode === "regular") return "常规执行";
-  return "未知";
+  return "未知模式";
 }
 export function isActiveExecution(execution: SopExecution) {
   return execution.mode !== "drill" && execution.steps.some((step) => step === "pending" || step === "running" || step === "recovering");
@@ -539,7 +539,7 @@ export function TraceDrawer({ execution, onClose }: { execution: SopExecution | 
         <Facts>
           <Fact k="预案">{e.name}<span className="j4-muted"> · <span data-mono="">{e.code}</span></span></Fact>
           <Fact k="开始时间">{j4Time(e.ts)}（{businessZone().label}）</Fact>
-          <Fact k="方式">{executionModeLabel(e.mode)}{drill && <span className="j4-muted">（只检查，没动真实业务）</span>}</Fact>
+          <Fact k="方式">{executionModeLabel(e.mode) === "未知模式" ? "未知" : executionModeLabel(e.mode)}{drill && <span className="j4-muted">（只检查，没动真实业务）</span>}</Fact>
           <Fact k="执行人">{e.operator || "—"}</Fact>
           <Fact k="责任">{roleText(e.roleGate)}</Fact>
           <Fact k="业务原因">{e.trig || "未记录"}</Fact>
