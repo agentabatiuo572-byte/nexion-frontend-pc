@@ -1582,7 +1582,7 @@ function G4GenesisPage() {
         <Table label="节点持有记录" className="g4x-node-table">
           <thead><tr><Th>节点</Th><Th>持有人</Th><Th>来源</Th><Th align="right">累计产出估算（USDT）</Th><Th>状态</Th></tr></thead>
           <tbody>
-            {overview.nodes.length === 0 && <TableMessage columns={5}>暂无节点持有记录</TableMessage>}
+            {overview.nodes.length === 0 && <TableMessage columns={5}>暂无节点持有记录；用户持有创世节点后会显示在这里</TableMessage>}
             {overview.nodes.map((node) => (
               <Tr key={node.id} selected={node.id === nodeDrawer} onOpen={() => setNodeDrawer(node.id)}>
                 <Td><Cell main={<span data-mono>{node.id}</span>} title={node.id} /></Td>

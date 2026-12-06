@@ -985,7 +985,7 @@ function G7RepurchasePage() {
                 <tr><Th>订单号</Th><Th>用户</Th><Th align="right">金额 / 预计奖励（USDT）</Th><Th>下单时规则</Th><Th>状态</Th><Th>开始 / 到期</Th></tr>
               </thead>
               <tbody>
-                {orders.length === 0 && <TableMessage columns={6}>暂无锁定计划订单</TableMessage>}
+                {orders.length === 0 && <TableMessage columns={6}>暂无锁定计划订单；用户加入锁定计划后会显示在这里</TableMessage>}
                 {orders.map((order) => (
                   <tr key={order.orderNo}>
                     <Td><Cell main={<OrderNo value={order.orderNo} />} sub={order.billCorrelationPrefix === order.orderNo
