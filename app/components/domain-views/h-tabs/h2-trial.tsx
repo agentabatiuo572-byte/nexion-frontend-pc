@@ -300,7 +300,7 @@ function usdt(value: unknown) {
 function paramValue(param: TrialParam, product: { name: string | null } | undefined) {
   const unit = TRIAL_PARAM_HELP[param.key]?.input?.unit;
   if (param.key === "trialOffsetCapUSD" && text(param.cur, "").trim() === "") return "不设上限";
-  if (param.key === "trialProductId") return product?.name ?? text(param.cur);
+  if (param.key === "trialProductId") return product?.name ?? text(param.cur, "未配置");
   if (param.key === "trialPriceUSD") return usdt(param.cur);
   if (param.serverOnly) return operatorCopyText(text(param.cur));
   if (unit === "%") return `减 ${text(param.cur)}%`;

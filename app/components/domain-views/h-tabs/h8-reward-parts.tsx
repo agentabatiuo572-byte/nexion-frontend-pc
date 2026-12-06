@@ -43,11 +43,11 @@ export function countText(value: number | undefined | null) {
   return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString("zh-CN") : "—";
 }
 
-/** 一个金额：数字加单位，悬停看后端原值。flow：结算记录这类列表里往来的钱，数字上青（VS-17）；配置的金额不传。 */
-export function Amount({ value, unit, decimals, flow }: { value: string | number | undefined | null; unit: string; decimals?: number; flow?: boolean }) {
+/** 一个金额：数字加单位，悬停看后端原值。flow：结算记录这类列表里往来的钱，数字上青（VS-17）；配置的金额不传。headUnit：币种已写在列头（TX-19），格子只写数字。 */
+export function Amount({ value, unit, decimals, flow, headUnit }: { value: string | number | undefined | null; unit: string; decimals?: number; flow?: boolean; headUnit?: boolean }) {
   const text = amountText(value, decimals);
   if (text === "—") return <span className="h8-amount" data-empty="">—</span>;
-  return <span className="h8-amount" title={`系统记录的原值 ${String(value)} ${unit}`}><span className={flow ? flowClass(value) : undefined}>{text}</span><small>{unit}</small></span>;
+  return <span className="h8-amount" title={`系统记录的原值 ${String(value)} ${unit}`}><span className={flow ? flowClass(value) : undefined}>{text}</span>{!headUnit && <small>{unit}</small>}</span>;
 }
 
 /**

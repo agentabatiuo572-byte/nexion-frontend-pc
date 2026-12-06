@@ -1829,14 +1829,14 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             : awardRows.length === 0 ? <p className="h4l-note">UTC {awards.spinDate?.slice(5) ?? "今天"} 还没有抽奖记录。</p>
             : <>
               <Table label="今天实际发出">
-                <thead><tr><Th>奖型</Th><Th align="right">发出</Th><Th align="right">真钱金额</Th></tr></thead>
+                <thead><tr><Th>奖型</Th><Th align="right">发出</Th><Th align="right">真钱金额（USDT）</Th></tr></thead>
                 <tbody>{awardRows.map(([asset, row]) => {
                   const kind = AWARD_ASSET[asset.toUpperCase()];
                   const money = row.realOutflowCount == null ? null : row.realOutflowCount > 0 ? row.amount : undefined;
                   return <Tr key={asset}>
                     <Td>{kind?.label ?? `其他奖励（${asset}）`}</Td>
                     <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{row.count}</b> <span className="h4-dim">{asset.toUpperCase() === "COUPON" ? "张" : "笔"}</span></span></Td>
-                    <Td align="right">{money ? <span className="h4l-nowrap"><b className={`h4-num ${flowClass(money)}`}>{amountText(money)}</b> <span className="h4-dim">{asset.toUpperCase()}</span></span>
+                    <Td align="right">{money ? <span className="h4l-nowrap"><b className={`h4-num ${flowClass(money)}`}>{amountText(money)}</b></span>
                       : <span className="h4-dim">{money === undefined ? kind?.noMoney ?? "不发真钱" : "—"}</span>}</Td>
                   </Tr>;
                 })}</tbody>

@@ -1357,7 +1357,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         </>}>
         <Table label="结算记录" className="h8-records">
           <colgroup><col className="h8-col-no" /><col className="h8-col-user" /><col className="h8-col-legs" /><col className="h8-col-gift" /><col className="h8-col-invite" /><col className="h8-col-time" /><col className="h8-col-batch" /><col className="h8-col-who" /><col className="h8-col-who" /><col className="h8-col-state" /></colgroup>
-          <thead><tr><Th>结算号</Th><Th><span className="h8-batch"><span>新人</span><small>邀请人</small></span></Th><Th>结算内容</Th><Th align="right">新人礼</Th><Th align="right">邀请奖励</Th><Th>结算时间</Th><Th>这一批</Th><Th>批准人</Th><Th>发起人</Th><Th>状态</Th></tr></thead>
+          <thead><tr><Th>结算号</Th><Th><span className="h8-batch"><span>新人</span><small>邀请人</small></span></Th><Th>结算内容</Th><Th align="right">新人礼</Th><Th align="right"><span className="h8-batch"><span>邀请奖励</span><small>（UVT）</small></span></Th><Th>结算时间</Th><Th>这一批</Th><Th>批准人</Th><Th>发起人</Th><Th>状态</Th></tr></thead>
           <tbody>
             {data.recentSettlements.map((row, index) => (
               <Tr key={row.settlementNo ?? index}>
@@ -1365,8 +1365,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                 {/* 新人和邀请人强相关，合成一格两行，给批准人、发起人两列留出完整账号的宽度（ST-03 第 1 条、ST-04）。 */}
                 <Td><span className="h8-batch"><span>{row.invitedUserId ?? "—"}</span><small>{row.inviterUserId ?? "—"}</small></span></Td>
                 <Td>{row.legs === "BOTH" ? "两笔" : row.legs === "NEWCOMER" ? "仅新人礼" : "仅邀请奖励"}</Td>
-                <Td align="right">{row.legs === "INVITER" ? "—" : <span className="h8-pair"><Amount flow value={row.newcomerUsdt} unit="USDT" decimals={rowUsdtDecimals} /><Amount flow value={row.newcomerNex} unit="UVT" decimals={rowUvtDecimals} /></span>}</Td>
-                <Td align="right">{row.legs === "NEWCOMER" ? "—" : <Amount flow value={row.inviterNex} unit="UVT" decimals={rowInviterDecimals} />}</Td>
+                <Td align="right">{row.legs === "INVITER" ? <span className="h8-muted">—</span> : <span className="h8-pair"><Amount flow value={row.newcomerUsdt} unit="USDT" decimals={rowUsdtDecimals} /><Amount flow value={row.newcomerNex} unit="UVT" decimals={rowUvtDecimals} /></span>}</Td>
+                <Td align="right">{row.legs === "NEWCOMER" ? <span className="h8-muted">—</span> : <Amount flow headUnit value={row.inviterNex} unit="UVT" decimals={rowInviterDecimals} />}</Td>
                 <Td><ListTime value={row.createdAt} /></Td>
                 {/* 冻结份数和批准人、发起人分列，各不超过两行（ST-04、DP-13、验收第 8 组）。 */}
                 <Td>{row.trigger === "AUTO"
