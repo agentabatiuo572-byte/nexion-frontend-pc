@@ -584,7 +584,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         { label: "用户实付", icon: Coins, tone: "money", value: `${usdt(r.totalUsdt)} USDT`, reason: `订单 ${usdt(r.subtotalUsdt)} · 手续费 ${usdt(r.channelFeeUsdt)} · 网络费 ${usdt(r.networkConfirmFeeUsdt)}` },
         { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "待确认"} · ${methodText[r.paymentMethod]}` },
         { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? (r.refundReceipt?.channel === "WALLET" ? "已退到用户余额，付款已结案。" : "退款已核对，付款已结案。") : paymentReasonText(r.reason) },
-        { label: "是否完成", state: r.refundStatus === "REFUNDED" || purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: r.refundStatus === "REFUNDED" ? "没有完成，已退款" : purchaseWasDelivered(r) ? "已完成" : r.receipt ? "业务已确认，待核对" : "还没完成", reason: deliveryNote(r) },
+        { label: "是否完成", state: r.refundStatus === "REFUNDED" || purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: r.refundStatus === "REFUNDED" ? "否，已退款" : purchaseWasDelivered(r) ? "是" : r.receipt ? "业务已确认，待核对" : "否", reason: deliveryNote(r) },
         ...(canReconcile && r.refundCloseoutBlockedReason ? [{ label: "退款结案", state: "warn" as const, value: "不能退到余额", reason: walletBlockCause[r.refundCloseoutBlockedReason] }] : []),
         ...(pending ? [{ label: "结果未知", state: "warn" as const, value: "这笔付款有一次操作结果未知，请在页面上方的提醒里查看。" }] : []),
       ] : []} />}

@@ -250,7 +250,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
           { label: "状态", state: orderTone(current) === "progress" ? undefined : orderTone(current), value: orderStatusText(current.status), reason: `原订单 ${originalOrderStatusText(current.intentStatus)} · 本地 ${settlementStatusText(current.settlementStatus)}` },
           ...(credited(current) ? [{ label: "入账", state: "ok" as const, value: `${usdt(current.creditedUsdt)} USDT`, reason: confirmationSourceText(current.confirmationSource) }]
             // 客服视图只读，不提示做不了的事（ST-39）。
-            : actions.canManage || scoped ? [] : [{ label: "人工入账", value: current.manualCreditAllowed ? "可以人工入账，需财务主管操作" : manualBlockText(current.manualCreditBlockReason) }]),
+            : actions.canManage || scoped ? [] : [{ label: "人工入账", value: current.manualCreditAllowed ? "可以，需财务主管操作" : manualBlockText(current.manualCreditBlockReason) }]),
         ]} />
         <D1UserBlock row={current} href={userHref(current)} />
         <Fold inset title="支付商与确认" summary={current.providerStatus == null ? "—" : `支付商：${providerStatusText(current.providerStatus)}`}>
@@ -268,7 +268,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
             { key: "created", label: `创建（${zone}）`, value: time(current.createdAt) },
             { key: "expires", label: `截止（${zone}）`, value: time(current.expiresAt) },
             { key: "url", label: "付款页", value: current.paymentUrl
-              ? (actions.blocked(current) ? "正在核对，暂不能打开付款页" : <a className="rd-link" href={current.paymentUrl} target="_blank" rel="noopener noreferrer">打开付款页（新窗口）</a>)
+              ? (actions.blocked(current) ? "正在核对，暂不能打开" : <a className="rd-link" href={current.paymentUrl} target="_blank" rel="noopener noreferrer">打开（新窗口）</a>)
               : "无" },
           ]} />
         </Fold>

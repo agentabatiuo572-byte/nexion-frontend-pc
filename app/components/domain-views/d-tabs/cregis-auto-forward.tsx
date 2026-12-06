@@ -190,10 +190,10 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
           <ConfigList label="自动流程开关">
             <ConfigRow name="运行总开关" what="本环境部署时设定，一个开关同时管 BEP20、ERC20、TRC20" when="改部署配置后生效，后台不能改"
               note="开着也不一定会发送：收款服务要处于正式对接模式，这条网络的地址要配好、要允许出款，下面的归集或转出开关也要打开。"
-              value={<SwitchTag on={status.runtimeApproved===true}>{status.runtimeApproved?"已开启":"关闭"}</SwitchTag>}/>
-            <ConfigRow name="自动归集到 Cregis" what="入账后归集到 Cregis 钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.collectionEnabled===true}>{status.collectionEnabled?"开启":"关闭"}</SwitchTag>}
+              value={<SwitchTag on={status.runtimeApproved===true}>{status.runtimeApproved?"开":"关"}</SwitchTag>}/>
+            <ConfigRow name="自动归集到 Cregis" what="入账后归集到 Cregis 钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.collectionEnabled===true}>{status.collectionEnabled?"开":"关"}</SwitchTag>}
               sub={canWrite ? pendingProposal ?? waitingNote : undefined} action={canWrite?<Button size="sm" disabledReason={proposeBlock} onClick={()=>policy("PROPOSE")}>调整</Button>:undefined}/>
-            <ConfigRow name="自动 Cregis 转平台收款钱包" what="归集后转入平台收款钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.paymentEnabled===true}>{status.paymentEnabled?"开启":"关闭"}</SwitchTag>}/>
+            <ConfigRow name="自动 Cregis 转平台收款钱包" what="归集后转入平台收款钱包" when="另一位管理员复核后生效" value={<SwitchTag on={status.paymentEnabled===true}>{status.paymentEnabled?"开":"关"}</SwitchTag>}/>
             <ConfigRow name="Cregis 归集钱包 / 转出来源" value={status.platformAddress==null?"未配置":<LongValue value={String(status.platformAddress)} kind="wallet-summary" label="Cregis 归集钱包地址"/>}/>
             <ConfigRow name="平台收款钱包" value={status.counterpartyAddress==null?"未配置":<LongValue value={String(status.counterpartyAddress)} kind="wallet-summary" label="平台收款钱包地址"/>}/>
             <ConfigRow name="处理范围" value={status.startEventId===null?"尚未首次启用，不会处理历史充值。":"仅处理首次启用水位之后的充值事件。"}/>
