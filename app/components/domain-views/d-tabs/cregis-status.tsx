@@ -1426,9 +1426,9 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       <Stat tone={alertCount > 0 ? "danger" : undefined} icon={BellRing} label="未解除告警" value={data?.openRiskAlertCount != null ? String(data.openRiskAlertCount) : "—"} unit={data?.openRiskAlertCount != null ? "条" : undefined}
         explain="紧急和严重两级、还没解除的告警。告警不算进页头要处理的数，它可能和异常是同一件事。"
         onOpen={data ? () => setAlertsOpen(true) : undefined} openLabel={alertCount > 0 ? "查看告警" : "查看最近对账与告警"} />
-      <Stat tone={data && connected ? switchState(gate?.assignEnabled) : undefined} icon={MapPin} label="地址分配" value={!data ? "—" : !connected ? "未开放" : gate?.assignEnabled ? "开" : "关"}
+      <Stat tone={data && connected ? switchState(gate?.assignEnabled) : undefined} icon={MapPin} label="地址分配" value={!data ? "—" : !connected ? "未开放" : gate?.assignEnabled ? "已开启" : "已关闭"}
         sub={data && connected ? cregisStateText(gate?.state) : undefined} explain="给用户分配 USDT 收款地址。关掉后用户拿不到收款地址。" />
-      <Stat tone={data && connected ? switchState(gate?.creditEnabled) : undefined} icon={ToggleRight} label="自动入账" value={!data ? "—" : !connected ? "未开放" : gate?.creditEnabled ? "开" : "关"}
+      <Stat tone={data && connected ? switchState(gate?.creditEnabled) : undefined} icon={ToggleRight} label="自动入账" value={!data ? "—" : !connected ? "未开放" : gate?.creditEnabled ? "已开启" : "已关闭"}
         explain="到账后自动进用户钱包。关掉后到账的进人工复核，App 写「该方式暂不自动入账。转账前请先联系客服。」" />
     </StatBand>
 
@@ -1437,7 +1437,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         : <div className="rd-stack">
           <ConfigList label="收款状态">
             <ConfigRow name="接入模式" value={MODE_TEXT[data.mode] ?? "未知"} />
-            <ConfigRow name="App 收款入口" value={<SwitchTag on={data.depositEnabled}>{data.depositEnabled ? "开" : "关"}</SwitchTag>} />
+            <ConfigRow name="App 收款入口" value={<SwitchTag on={data.depositEnabled}>{data.depositEnabled ? "已启用" : "已关闭"}</SwitchTag>} />
             <ConfigRow name="自动入账能力" value={!connected ? "未接入" : data.depositCreditEnabled ? "已配置" : "未配置"} />
             <ConfigRow name="链上出款总闸" value={payoutCapabilityState(data).value} note={payoutCapabilityState(data).note} />
             {FUNDS_NETWORKS.map(network => {
