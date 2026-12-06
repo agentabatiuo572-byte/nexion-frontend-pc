@@ -50,7 +50,7 @@ export function SponsorParties({ id, preview, title, oldLabel = "现在的邀请
             <Td key="rank">{party.vRank ?? "—"}</Td>,
             advisor && <Td key="advisor">{party.supportAdvisorName
               ? <><span className="c1sp-line1">{party.supportAdvisorName}</span>{self && sourceText(party.supportBindingSource) && <span className="c1sp-weak c1sp-line2">{sourceText(party.supportBindingSource)}</span>}</>
-              : <span className="c1sp-weak">无</span>}</Td>,
+              : <span className="c1sp-weak">暂无专属客服</span>}</Td>,
           ])}</tr>;
         })}</tbody>
       </Table>

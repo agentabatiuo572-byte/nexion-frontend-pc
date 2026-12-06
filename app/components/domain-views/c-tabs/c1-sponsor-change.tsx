@@ -250,7 +250,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
         <Fact k="新邀请人">{lookup.candidate.nickname} · <span data-mono>{lookup.candidate.userNo}</span></Fact>
         {lookup.candidate.referralCode && <Fact k="邀请码"><span data-mono>{lookup.candidate.referralCode}</span></Fact>}
         <Fact k="状态和等级">{statusLine(lookup.candidate.status, lookup.candidate.vRank)}</Fact>
-        <Fact k="专属客服">{lookup.candidate.supportAdvisorName ?? "无"}</Fact>
+        <Fact k="专属客服">{lookup.candidate.supportAdvisorName ?? "暂无专属客服"}</Fact>
       </Facts>
     </section>}
   </>;

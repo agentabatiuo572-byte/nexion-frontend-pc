@@ -1,0 +1,227 @@
+{
+  "generatedAt": "2026-08-16T03:03:29.008Z",
+  "status": "failed",
+  "runVerifiers": false,
+  "checksPassed": 10,
+  "checksFailed": 2,
+  "verifierRuns": [],
+  "gateRuns": [
+    {
+      "id": "ledger-validate",
+      "status": "passed",
+      "exitCode": 0,
+      "evidence": [
+        "docs/audit/l5-ledger-validate.log"
+      ],
+      "summary": "ledger validation PASS: 38 entries"
+    },
+    {
+      "id": "feature-map-audit",
+      "status": "passed",
+      "exitCode": 0,
+      "evidence": [
+        "docs/audit/l5-feature-map-audit.log"
+      ],
+      "summary": "}"
+    },
+    {
+      "id": "feature-map-operability",
+      "status": "passed",
+      "exitCode": 0,
+      "evidence": [
+        "docs/audit/l5-feature-map-operability.log"
+      ],
+      "summary": "}"
+    },
+    {
+      "id": "feature-map-closure-proof",
+      "status": "passed",
+      "exitCode": 0,
+      "evidence": [
+        "docs/audit/l5-feature-map-closure-proof.log"
+      ],
+      "summary": "\"status\": \"passed\","
+    },
+    {
+      "id": "admin-modal-contract",
+      "status": "passed",
+      "exitCode": 0,
+      "evidence": [
+        "docs/audit/l5-admin-modal-contract.log"
+      ],
+      "summary": "\"status\": \"passed\","
+    },
+    {
+      "id": "admin-list-global",
+      "status": "passed",
+      "exitCode": 0,
+      "evidence": [
+        "docs/audit/l5-admin-list-global.log"
+      ],
+      "summary": "\"status\": \"passed\","
+    },
+    {
+      "id": "uniapp-port-coverage",
+      "status": "passed",
+      "exitCode": 0,
+      "evidence": [
+        "docs/audit/l5-uniapp-port-coverage.log"
+      ],
+      "summary": "\"status\": \"passed\","
+    },
+    {
+      "id": "sku-field-mirror",
+      "status": "passed",
+      "exitCode": 0,
+      "evidence": [
+        "docs/audit/l5-sku-field-mirror.log"
+      ],
+      "summary": "ℹ 旧静态后台 store 已删除(lib/store/admin/platform-config-store.ts)— SKU 权威已迁至真实后端接口，跳过旧 store 镜像核对"
+    },
+    {
+      "id": "canon-sentinel",
+      "status": "failed",
+      "exitCode": 1,
+      "evidence": [
+        "docs/audit/l5-canon-sentinel.log"
+      ],
+      "summary": "Node.js v24.15.0"
+    }
+  ],
+  "postL5Gates": [
+    {
+      "id": "owner-review-readiness",
+      "statusImpact": "non-blocking-for-L5",
+      "command": "npm run verify:owner-review",
+      "report": "docs/audit/owner-review-readiness-report.md",
+      "purpose": "Validates final acceptance docs, latest L5 timestamp, PRD dry-run/apply-check, and owner decision gates after L5 is generated."
+    }
+  ],
+  "routeCounts": {
+    "admin": 66,
+    "uniapp": 92
+  },
+  "checks": [
+    {
+      "id": "L5-01",
+      "title": "Three app verifiers pass",
+      "status": "failed",
+      "details": "not run; invoke with --run-verifiers for L5 closure proof",
+      "evidence": []
+    },
+    {
+      "id": "L5-02",
+      "title": "UniApp route migration and core persona flows",
+      "status": "passed",
+      "details": "uniappRoutes=92; personaProofRows=7; uniapp-port-coverage=passed",
+      "evidence": [
+        "docs/audit/uniapp-full-route-batch-audit-evidence.md",
+        "docs/audit/uniapp-persona-walkthrough-runtime-evidence.md",
+        "docs/audit/shards/uniapp-persona-walkthrough-proof.ndjson"
+      ]
+    },
+    {
+      "id": "L5-03",
+      "title": "Admin and frontend task walkthrough matrix verified",
+      "status": "passed",
+      "details": "FT verified 15/15; AT verified 11/11",
+      "evidence": [
+        "docs/audit/task-walkthrough-matrix.md"
+      ]
+    },
+    {
+      "id": "L5-04",
+      "title": "Runtime route/action traversal has zero blockers",
+      "status": "passed",
+      "details": "routes admin=66, uniapp=92; runtimeBad=0; actionBad=0; listGlobal=passed",
+      "evidence": [
+        "docs/audit/shards/",
+        "docs/audit/admin-global-list-capability-runtime-evidence.md"
+      ]
+    },
+    {
+      "id": "L5-05",
+      "title": "Modal five-tuple and business-specific controls",
+      "status": "passed",
+      "details": "modalContract=passed; featureProofRows=7; actionBad=0",
+      "evidence": [
+        "docs/audit/admin-modal-contract-runtime-evidence.md",
+        "docs/audit/shards/feature-mapping-walkthrough-proof.ndjson"
+      ]
+    },
+    {
+      "id": "L5-06",
+      "title": "Ledger P0/P1/P2 zero open and P3 adjudicated",
+      "status": "passed",
+      "details": "ledger=38; p0p2Open=0; p3Open=0",
+      "evidence": [
+        "docs/audit/ledger.ndjson",
+        "docs/audit/LEDGER.md"
+      ]
+    },
+    {
+      "id": "L5-07",
+      "title": "Feature mapping matrix has zero gap/blocker/walkthrough debt",
+      "status": "passed",
+      "details": "{\"mappings\":18,\"gap\":0,\"blockedByLedger\":0,\"needsTaskWalkthrough\":0,\"provisionallyOperable\":18}",
+      "evidence": [
+        "docs/remediation/inventory/feature-mapping.json",
+        "docs/audit/feature-mapping-operability-audit.json"
+      ]
+    },
+    {
+      "id": "L5-08",
+      "title": "Canon numbers and field mirrors have zero drift",
+      "status": "failed",
+      "details": "canon=failed; skuFieldMirror=passed",
+      "evidence": [
+        "docs/remediation/canon-numbers.json",
+        "scripts/canon-sentinel.mjs",
+        "scripts/sku-field-mirror.mjs"
+      ]
+    },
+    {
+      "id": "L5-09",
+      "title": "i18n mirror, language switching, and meta leak gates",
+      "status": "passed",
+      "details": "FM-013=passed; uniVerify=false",
+      "evidence": [
+        "../Nexion-uniapp/scripts/verify.sh",
+        "docs/audit/shards/feature-mapping-walkthrough-proof.ndjson"
+      ]
+    },
+    {
+      "id": "L5-10",
+      "title": "Meta-leak guard has zero product-visible hits",
+      "status": "passed",
+      "details": "not run; covered when --run-verifiers is used",
+      "evidence": [
+        "../Nexion-uniapp/scripts/verify.sh"
+      ]
+    },
+    {
+      "id": "L5-11",
+      "title": "Runtime console/route errors are zero",
+      "status": "passed",
+      "details": "runtimeBad=0; routeCounts={\"admin\":66,\"uniapp\":92}",
+      "evidence": [
+        "docs/audit/shards/ad-01-runtime.ndjson",
+        "docs/audit/shards/ad-02-runtime.ndjson",
+        "docs/audit/shards/ad-03-runtime.ndjson",
+        "docs/audit/shards/ad-04-runtime.ndjson",
+        "docs/audit/shards/ad-05-runtime.ndjson",
+        "docs/audit/shards/ad-06-runtime.ndjson",
+        "docs/audit/shards/*-runtime.ndjson"
+      ]
+    },
+    {
+      "id": "L5-12",
+      "title": "Closed/verified ledger rows have sentinels",
+      "status": "passed",
+      "details": "verifiedOrClosed=38; missingSentinel=0",
+      "evidence": [
+        "docs/audit/ledger.ndjson"
+      ]
+    }
+  ]
+}

@@ -3164,7 +3164,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {showSelection && <Th control><Checkbox aria-label="全选本页可批量处理的提现单" disabled={selectableVisibleRows.length === 0} checked={allVisibleSelected} indeterminate={!allVisibleSelected && selectedRows.length > 0} onChange={(event) => toggleVisibleSelection(event.target.checked)} /></Th>}
           <Th sticky="start">提现单 · 时间（{businessZone().label}）</Th>
           {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
-          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" /></Th>}
+          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" /></Th>}
           {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
           <Th icon={Shield} tone="risk">风险</Th>
           <Th>状态</Th>
@@ -3365,7 +3365,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             {/* 专属客服（B181）不回答「这笔要不要处理」，不进判断要点（DP-16），和用户资料放一起；旧后端没有这两个键时不写。 */}
             {scope !== "personal" && shown.supportAdvisorName !== undefined && <Fact k="专属客服">{shown.supportAdvisorName || shown.supportAdvisorAccount
               ? <AdvisorName name={shown.supportAdvisorName ?? ""} account={shown.supportAdvisorAccount} />
-              : <span className="rd-weak">无</span>}</Fact>}
+              : <span className="rd-weak">暂无专属客服</span>}</Fact>}
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
             <Fact k="手机号">{shown.phoneMasked || "未展示手机号"}</Fact>
             <Fact k="资产 / 网络">{payoutChannel(shown)}</Fact>

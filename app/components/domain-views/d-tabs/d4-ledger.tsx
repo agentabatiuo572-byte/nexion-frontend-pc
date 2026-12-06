@@ -750,7 +750,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
         <thead><tr>{gapped("th", [
           <Th key="bill" sticky="start">账单</Th>,
           <Th key="user" className="d4-col-user" icon={Users} tone="users">用户</Th>,
-          showAdvisor && <Th key="advisor" className="d4-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服；没有写「无」。" /></Th>,
+          showAdvisor && <Th key="advisor" className="d4-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服；没有写「暂无专属客服」。" /></Th>,
           <Th key="status">状态</Th>,
           <Th key="type" className="d4-col-type">类型</Th>,
           <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
@@ -784,7 +784,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       <Td key="user" className="d4-col-user"><Cell title={userLabel(row)} main={<span className="rd-cell-clip">{operatorNicknameText(row.nickname ?? "") || "—"}</span>} sub={<span data-mono>{row.userNo}</span>} /></Td>,
                       showAdvisor && <Td key="advisor" className="d4-col-advisor">{row.supportAdvisorName
                         ? <Cell title={row.supportAdvisorName} main={advisorName(row.supportAdvisorName)} />
-                        : <Cell main={<span className="d4-aux">无</span>} />}</Td>,
+                        : <Cell main={<span className="d4-aux">暂无专属客服</span>} />}</Td>,
                       // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500（ST-76，hierarchy 修订 5）。
                       <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag tone={status.tone}>{status.label}</StatusTag></span></Td>,
                       <Td key="type" className="d4-col-type"><Cell title={[BILL_TYPE_LABELS[row.billType], billDetail(row)].filter(Boolean).join(" · ")} main={BILL_TYPE_LABELS[row.billType]} sub={billDetail(row) ? <span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{billDetail(row)}</span> : undefined} /></Td>,
@@ -901,8 +901,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           </Panel>}
           <Panel flush icon={Scale} tone="role-1" title="余额核对" sub={[
             userLabel(userData.ledger),
-            // B165：有键才写这一段，只写一次；null 写「无专属客服」，旧后端无键不写。
-            userData.ledger.supportAdvisorName === undefined ? "" : userData.ledger.supportAdvisorName ? `专属客服 ${userData.ledger.supportAdvisorName}` : "无专属客服",
+            // B165：有键才写这一段，只写一次；null 写「暂无专属客服」，旧后端无键不写。
+            userData.ledger.supportAdvisorName === undefined ? "" : userData.ledger.supportAdvisorName ? `专属客服 ${userData.ledger.supportAdvisorName}` : "暂无专属客服",
             `${userData.from || userData.to ? "这段时间" : "全部"}账单 ${userData.ledger.total.toLocaleString("en-US")} 条`,
             "最新在前",
             `时间为${businessZone().label}`,

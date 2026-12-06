@@ -40,7 +40,7 @@ export type AdvisorOptions =
   | { state: "failed"; reason: string }
   | { state: "ready"; items: readonly SupportAdvisorOption[]; allowUnbound: boolean };
 
-/** 「无专属客服」的值，原样传给后端 supportAdminId（B216 第 2 条）。名字和列表格里的 AdvisorNone 一致（DT-14）。 */
+/** 「暂无专属客服」的值，原样传给后端 supportAdminId（B216 第 2 条）。名字和列表格里的 AdvisorNone 一致（DT-14）。 */
 export const ADVISOR_NONE = "NONE";
 
 const LOADING_OPTIONS: AdvisorOptions = { state: "loading" };
@@ -208,7 +208,7 @@ export function scopeChips(filter: ScopeFilter, dateLabel: string, options: Advi
   const picked = options.state === "ready" ? options.items.find((item) => String(item.adminId) === advisor) : undefined;
   return [
     ...(filter.hasDates && range ? [{ key: "scope-date", label: `${dateLabel}${range}（越南时间）`, onRemove: filter.clearDates }] : []),
-    ...(advisor ? [{ key: "scope-advisor", label: advisor === ADVISOR_NONE ? "专属客服：无" : picked ? `专属客服：${advisorLabel(picked)}` : "已按专属客服筛选", onRemove: filter.clearAdvisor }] : []),
+    ...(advisor ? [{ key: "scope-advisor", label: advisor === ADVISOR_NONE ? "专属客服：暂无" : picked ? `专属客服：${advisorLabel(picked)}` : "已按专属客服筛选", onRemove: filter.clearAdvisor }] : []),
   ];
 }
 
@@ -229,12 +229,12 @@ export function ScopeDateField({ filter, dateLabel, inline, listHint }: { filter
 }
 
 /**
- * 专属客服：默认「全部客服」（ST-21）；只给非客服账号「无」，主条上没有上方标签时写「无专属客服」（TX-40）；资格已停用、还有客户的写「已停用」。
+ * 专属客服：默认「全部客服」（ST-21）；只给非客服账号「暂无专属客服」；资格已停用、还有客户的写「已停用」。
  * 名单读取中下拉不可用；读不到时这个筛选不可用并写原因，别的筛选照常（ST-40）。普通客服不渲染它。
  */
 export function ScopeAdvisorField({ filter, options, onRetry, inline }: { filter: ScopeFilter; options: AdvisorOptions; onRetry: () => void; inline?: boolean }) {
   const items: SelectOption[] = [{ value: "", label: "全部客服" },
-    ...(options.state === "ready" && options.allowUnbound ? [{ value: ADVISOR_NONE, label: inline ? "无专属客服" : "无" }] : []),
+    ...(options.state === "ready" && options.allowUnbound ? [{ value: ADVISOR_NONE, label: "暂无专属客服" }] : []),
     ...(options.state === "ready" ? options.items.map((item) => ({ value: String(item.adminId), label: advisorLabel(item) })) : [])];
   const note: ReactNode = options.state === "loading" ? <span className="rd-note">正在加载客服名单…</span>
     : options.state === "failed" ? <span className="rd-note" role="status">{options.reason}，暂时不能选 <InlineRetry onRetry={onRetry} /></span> : null;

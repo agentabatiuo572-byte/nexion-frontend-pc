@@ -320,7 +320,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
           <Th sticky="start"><Explain label="订单号开头是什么意思" content="ORD 是普通购买，BND 是组合购买，TRC 是试用转购买。其他开头看详情里的订单类型。">订单号</Explain></Th>
           <Th><Explain label="状态怎么分组" content="进行中：已下单、已支付、开通中。已交付：已激活、已入库，已入库是设备进了用户的设备仓库但还没激活。失败：支付失败、开通失败、拒付。已结束：已过期、已退款、已取消。">状态</Explain></Th>
           {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
-          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" /></Th>}
+          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" /></Th>}
           {columns.isVisible("sku") && <Th icon={Package} tone="devices">商品</Th>}
           {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
           {columns.isVisible("dc") && <Th icon={Server} tone="devices">托管机房</Th>}
@@ -635,7 +635,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
           {/* 专属客服（B182）不回答「这单下一步做什么」，不进判断要点（DP-16）；旧后端没有这两个键时不写；本人范围的客服不写（同列表）。 */}
           {scope !== "personal" && o.supportAdvisorName !== undefined && <Fact k="专属客服">{o.supportAdvisorName || o.supportAdvisorAccount
             ? <AdvisorName name={o.supportAdvisorName ?? ""} account={o.supportAdvisorAccount} />
-            : <span className="rd-weak">无</span>}</Fact>}
+            : <span className="rd-weak">暂无专属客服</span>}</Fact>}
         </Facts>
       </Fold>
       {e4Detail && <>

@@ -232,16 +232,17 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-strong .rd-weak { font-weight: 400; }  /* 0 和「—」不加粗 */
 .c1-warn { color: var(--rd-warn); }
 .c1-main .c1-count { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
-/* 等级是次要信息（ST-76）：辅助字号；颜色按类别用角色三紫（人和等级，VS-17），状态靠图标。 */
-.c1-level { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-role-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 等级是次要信息（ST-76）：辅助字号、弱色；状态靠图标。 */
+.c1-level { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .c1-none { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .c1-dash { color: var(--rd-text-3); cursor: help; }
 .c1-tip > .rd-explain[data-term]:has(> .c1-dash) { border-bottom: 0; }  /* 只有「—」的解释不画虚线：一列「—」下面各挂一条虚线像两道横线；点开、Enter、悬停照旧 */
 .c1-failed { color: var(--rd-text-3); cursor: help; }
 .c1-failed[data-alone] { color: var(--rd-warn); }  /* 只有这一行失败：橙黄（层级表修订第 4 条） */
-/* 第二行的金额（UVT、累计提现）和第一行同一个类别色（VS-17），只靠辅助字号分主次；单位和「· N 笔」仍是最弱色。 */
+/* 第二行里非 0 的金额（UVT、累计提现）用次文字色，最弱色只给 0、「—」、单位和「· N 笔」（层级表修订第 1 条，VS-11）。 */
+.c1-sub .c1-amt { color: var(--rd-text-2); }
 .c1-sub .c1-amt .c1-unit, .c1-sub .c1-amt .c1-count { color: var(--rd-text-3); }
-/* 默认 / 正常状态不加粗：风险档「低」400（层级表修订第 5 条）。 */
+/* 默认 / 正常状态不加粗：「低风险」400（层级表修订第 5 条）。 */
 .c1-risk-calm .rd-tag { font-weight: 400; }
 .c1-time { white-space: nowrap; }
 /* 右对齐的「累计充值 / 提现」后面紧跟左对齐的「最近登录」：两列之间至少 12px（层级表修订第 6 条），满列没有余宽时也一样。 */
@@ -252,14 +253,6 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-fund-open { padding: 0; border: 0; background: none; color: var(--rd-text); font: inherit; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .c1-fund-open:hover { text-decoration-thickness: 2px; }
 .c1-fund-open:focus-visible, .c1-ip:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 2px; }
-
-/* 列表按信息类别分色（VS-17）：可用余额是持有的钱，用角色一金；提现中、累计充值 / 提现是往来的钱，用角色二青。
-   0 用同色淡一档（和弱文字色对半混），整列是 0 也看得出是哪类钱，有值的行仍然更亮；单位、「· N 笔」、「—」、「无权限」照旧弱色。 */
-.c1-hold .c1-amt { color: var(--rd-role-1); }
-.c1-hold .c1-zero { color: color-mix(in oklab, var(--rd-role-1) 55%, var(--rd-text-3)); }
-.c1-flow .c1-amt, .c1-flow .c1-fund-open:not(.rd-weak) { color: var(--rd-role-2); }
-.c1-flow .c1-zero, .c1-flow .c1-fund-open.c1-zero { color: color-mix(in oklab, var(--rd-role-2) 55%, var(--rd-text-3)); }
-.c1-flow .c1-count { color: var(--rd-text-3); }
 
 /* IP：等宽，弱色；点一下选中整段（复制拿完整 IP），悬停和聚焦看全文。 */
 .c1-ip { font-family: var(--rd-font-mono); user-select: all; cursor: text; }

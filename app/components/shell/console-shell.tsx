@@ -44,12 +44,6 @@ import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 const SESSION_REFRESH_MS = 60_000;
 type AdminBootstrapState = "checking" | "authenticated" | "anonymous" | "error";
 
-/** 这一页里服务端已确认、还没退出的会话。 */
-function confirmedSessionOpen() {
-  const auth = useAdminAuth.getState();
-  return auth.sessionResolution === "authenticated" && auth.isAuthenticated && !!auth.session && !auth.logoutPending && !auth.logoutUnknown;
-}
-
 installAdminAuthFetchLifecycle(resetAdminSession);
 
 function AdminLogoutGate() {
@@ -133,17 +127,9 @@ function PermissionDeniedToast() {
   return null;
 }
 
-/** 只有后台页面挂外壳（会话校验、续会话和外壳的读取都在里面）；404 等非后台路径原样透传。 */
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
-  if (!isPageTabPath(tabPath(usePathname() ?? "/"))) return <>{children}</>;
-  return <ConsoleShellFrame>{children}</ConsoleShellFrame>;
-}
-
-function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   const [mounted, setMounted] = useState(false);
   const [bootstrapState, setBootstrapState] = useState<AdminBootstrapState>("checking");
-  const bootstrapStateRef = useRef(bootstrapState);
-  bootstrapStateRef.current = bootstrapState;
   const [maintenanceBanner, setMaintenanceBanner] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -172,8 +158,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   const sessionResolution = useAdminAuth((s) => s.sessionResolution);
   const authEpoch = useAdminAuth((s) => s.authEpoch);
   const [readDenied, setReadDenied] = useState<{ pathname: string; authEpoch: number }>();
-  // 外壳不随切页重挂：每进一页都重新读，读取被拒只留在当次进入的那一页。
-  useEffect(() => setReadDenied(undefined), [pathname]);
   const logoutPending = useAdminAuth((s) => s.logoutPending);
   const logoutUnknown = useAdminAuth((s) => s.logoutUnknown);
   const logoutError = useAdminAuth((s) => s.logoutError);
@@ -206,16 +190,11 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     }
   }, [signIn]);
 
-  /**
-   * background：切页时的再确认。外壳正显示已确认的后台时不换成校验门：会话没了去登录门，读取出错时保留当前界面
-   * （和 60 秒刷新一样，页面上的草稿不被卸掉，接口仍由服务端把关）。外壳不在已登录状态时照常走校验门。
-   */
-  const restoreAdminSession = useCallback(async (signal?: AbortSignal, background = false) => {
+  const restoreAdminSession = useCallback(async (signal?: AbortSignal) => {
     const attempt = ++bootstrapAttemptRef.current;
     const read = { epoch: adminAuthLifecycleEpoch() };
     bootstrapReadRef.current = read;
-    const quiet = background && bootstrapStateRef.current === "authenticated" && confirmedSessionOpen();
-    if (!quiet) setBootstrapState("checking");
+    setBootstrapState("checking");
     try {
       const auth = await currentAdminSession({ signal });
       if (signal?.aborted || attempt !== bootstrapAttemptRef.current) return;
@@ -225,14 +204,11 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
         confirmAdminSession(auth);
         setBootstrapState("authenticated");
       } else {
-        // 页面接口 401 已经开始退出：由退出那条路径交给登录门，这里不提前清掉退出状态。
-        if (quiet && useAdminAuth.getState().logoutPending) return;
         signOut(useAdminAuth.getState().logoutUnknown);
         setBootstrapState("anonymous");
       }
-    } catch (error) {
+    } catch {
       if (signal?.aborted || attempt !== bootstrapAttemptRef.current) return;
-      if (quiet && !(error instanceof AdminAuthEpochChangedError)) return;
       // Do not turn transport failures or malformed 200s into an anonymous
       // session. Protected content and the login form both stay closed.
       setBootstrapState("error");
@@ -285,13 +261,12 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     window.localStorage.removeItem("nexion-admin-auth-v2");
     // 清理退役的本地业务态;平台配置、券、奖励、审计不得从浏览器持久层恢复。
     window.localStorage.removeItem("nexion-admin-platform-v1");
-    // 每次切页（含浏览器后退、前进）再确认一次会话；首次进入和校验门开着时照常挡住。
-    void restoreAdminSession(controller.signal, true);
+    void restoreAdminSession(controller.signal);
     return () => {
       controller.abort();
       bootstrapAttemptRef.current += 1;
     };
-  }, [mounted, pathname, restoreAdminSession]);
+  }, [mounted, restoreAdminSession]);
 
   useEffect(() => {
     if (!mounted) return;
@@ -299,20 +274,26 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     const onPageShow = (event: PageTransitionEvent) => {
       if (event.persisted) revalidate();
     };
+    // 草稿保护先在同一路径内恢复历史记录；此时切到登录检查会卸载编辑器。
+    const onPopState = () => {
+      if (window.location.pathname !== pathname) revalidate();
+    };
     window.addEventListener("pageshow", onPageShow);
+    window.addEventListener("popstate", onPopState);
     return () => {
       window.removeEventListener("pageshow", onPageShow);
+      window.removeEventListener("popstate", onPopState);
     };
-  }, [mounted, restoreAdminSession]);
+  }, [mounted, pathname, restoreAdminSession]);
 
-  // R-1: every time label follows the business time zone set in A3; refreshed on focus and on each page switch so a zone that just took effect shows up.
+  // R-1: every time label follows the business time zone set in A3; refreshed on focus so a zone that just took effect shows up.
   useEffect(() => {
     if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated) return;
     const load = () => { void fetchBusinessCalendar().catch(() => undefined); };
     load();
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
-  }, [mounted, bootstrapState, isAuthenticated, pathname]);
+  }, [mounted, bootstrapState, isAuthenticated]);
   // Time labels and day / month cuts are computed during render (some once at mount): remount the page when the zone changes.
   const [zoneKey, setZoneKey] = useState(() => businessZone().zoneId);
   useEffect(() => subscribeBusinessZone(() => setZoneKey(businessZone().zoneId)), []);
@@ -403,7 +384,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     };
   }, [authEpoch, bootstrapState, isAuthenticated, logoutPending, logoutUnknown, mounted, session?.adminId, signIn, signOut, restoreAdminSession]);
 
-  // 维护提示：进后台、A3 改动后和每次切页各读一次，读回前保留当前提示。
   useEffect(() => {
     if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || !canReadA3) {
       setMaintenanceBanner(false);
@@ -425,7 +405,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       disposed = true;
       window.removeEventListener("a3:runtime-flags-changed", onChanged);
     };
-  }, [bootstrapState, canReadA3, isAuthenticated, mounted, pathname]);
+  }, [bootstrapState, canReadA3, isAuthenticated, mounted]);
 
   const role = mounted ? authRole : "auditor";
   const operator = mounted ? operatorRaw : "总管理员";
@@ -465,6 +445,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     shouldRedirectHome,
   ]);
 
+  if (!isPageTabPath(pathname)) return <>{children}</>;
   if (logoutPending) return <AdminLogoutGate />;
   if (logoutUnknown) return <AdminSessionRecoveryGate onRetry={() => void restoreAdminSession()} />;
   if (sessionResolution === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;

@@ -746,8 +746,7 @@ export async function updateB5BankRunThresholds(
   return dashboard;
 }
 
-/** refreshKey：值一变就再读一次，读回前保留已显示的数据（外壳用当前路径，切页时刷新顶栏覆盖率和铃铛）。 */
-export function useBDomainDashboard(enabled = true, mode: RiskFeedMode = "default", refreshKey?: string) {
+export function useBDomainDashboard(enabled = true, mode: RiskFeedMode = "default") {
   const session = useAdminAuth((state) => state.session);
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const sessionKey = adminShellSessionKey(session, authEpoch);
@@ -783,7 +782,7 @@ export function useBDomainDashboard(enabled = true, mode: RiskFeedMode = "defaul
       subscribers.delete(subscriber);
       if (!subscribers.size) dashboardSubscribers.delete(key);
     };
-  }, [enabled, key, readDashboard, refreshKey]);
+  }, [enabled, key, readDashboard]);
 
   const current = snapshot?.key === key ? snapshot : undefined;
   const read = enabled ? current?.read ?? cachedDashboards.get(key) ?? null : null;
