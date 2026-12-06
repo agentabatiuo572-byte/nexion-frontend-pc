@@ -1136,7 +1136,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
         <h3 className="i3-group-title" id={`i3-group-${key}`}>{iconOf(icon)}{title}<span className="i3-group-count">{`${rows.length} 条`}</span></h3>
         <div className="i3-cards">
           {(limited ? rows.slice(0, GROUP_PREVIEW) : rows).map((row) => (
-            <CampaignCard key={row.id} row={row} kindLabel={kindLabel(row.kind)} selected={row.id === detail?.id} onOpen={() => setDetail(row)} actions={renderActions(row)} alert={retiredCta(row.ctaHref) ? RETIRED_CTA_FIX[liveSt(row)] : undefined} statusLabel={blockedSchedule(row) ? RETIRED_SCHEDULE_STATUS : undefined} />
+            <CampaignCard key={row.id} row={row} kindLabel={kindLabel(row.kind)} selected={row.id === detail?.id} onOpen={() => setDetail(row)} actions={renderActions(row)} alert={retiredCta(row.ctaHref) ? RETIRED_CTA_FIX[liveSt(row)] : undefined} />
           ))}
         </div>
         {limited && <Button variant="ghost" size="sm" onClick={() => setStFlt(key)}>{`显示全部 ${rows.length} 条`}</Button>}

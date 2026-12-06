@@ -81,10 +81,10 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
       : manager && (rules.state === "loading" || policy.state === "loading") ? <Conclusion state="unknown">正在加载分配规则…</Conclusion>
         : manager && (rules.state === "failed" || policy.state === "failed") ? <Conclusion state="unknown" hint="到「分配规则」页签点「重试」。">分配规则：暂时无法判断新客户怎么分</Conclusion>
           : manager ? <Conclusion state="ok">
-            新客户{auto ? "第一次发消息时按负载自动分配" : `由客服主管分配${policy.fallback == null ? "" : `，等 ${policy.fallback} 分钟没人分就自动兜底`}`}
+            新客户{auto ? "第一次发消息时按负载自动分配" : `由客服主管分配${policy.fallback == null ? "" : "，超时没人分就自动兜底"}`}
           </Conclusion>
             : !hasData ? <Conclusion state="unknown">{loadError ? "话术与模板：暂时无法判断" : "正在加载话术与模板…"}</Conclusion>
-              : <Conclusion state="ok">客服回复时能选 {contentReady ? content.published : "—"} 条话术和模板</Conclusion>;
+              : <Conclusion state="ok">客服回复时能选已发布的话术和模板</Conclusion>;
 
   const notLoaded = (what: string) => loading && !loadError
     ? <BlockState state="loading" title={`正在加载${what}…`} />
