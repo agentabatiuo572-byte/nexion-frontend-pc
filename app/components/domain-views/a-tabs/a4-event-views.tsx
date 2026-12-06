@@ -92,7 +92,7 @@ const ERROR_TEXT: Record<string, string> = {
 };
 
 export function errorText(code: string | null): ReactNode {
-  if (code === null) return <span className="a4-dim">没有记录</span>;
+  if (code === null) return <span className="a4-dim">—</span>;
   return <span className="a4-pair">{ERROR_TEXT[code] ?? "其他错误"}<Explain label="原因码" content={<p>原因码 <span data-mono>{code}</span></p>} /></span>;
 }
 

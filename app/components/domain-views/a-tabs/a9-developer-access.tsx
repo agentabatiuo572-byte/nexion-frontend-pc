@@ -67,7 +67,7 @@ const developerAccessAttempts = createPendingMutationStore<DeveloperAccessAttemp
 /** Real server-backed developer access governance. Navigation ownership remains with the A-domain integrator. */
 /** 过期后能做的事在本页：查询原操作，读到结论就解除。不借用指向「操作记录与审批」的通用句。 */
 const A9_EXPIRED_TEXT = "已超过 24 小时，不能再重试；点「查询原操作」核对。";
-const developerStatusText = (value: string) => ({ PENDING: "待审批", APPROVED: "已批准", REJECTED: "已驳回", REVOKED: "已撤销", EXPIRED: "已过期" } as Record<string,string>)[value] ?? "未知状态";
+const developerStatusText = (value: string, unknown = "状态未知") => ({ PENDING: "待审批", APPROVED: "已批准", REJECTED: "已驳回", REVOKED: "已撤销", EXPIRED: "已过期" } as Record<string,string>)[value] ?? unknown;
 
 type StatusFilter = "" | DeveloperAccessRequest["status"];
 const STATUS_ORDER: readonly StatusFilter[] = ["PENDING", "APPROVED", "REJECTED", "REVOKED", "EXPIRED", ""];
@@ -85,7 +85,7 @@ const UNKNOWN_LOOK = { tone: "neutral" as StateTone, icon: CircleHelp, explain: 
 /** 表格里不带解释（一行一个可点的词太吵），抽屉和确认框里带。 */
 function StatusBadge({ status, quiet, bare }: { status: string; quiet?: boolean; bare?: boolean }) {
   const look = STATUS_LOOK[status] ?? UNKNOWN_LOOK;
-  return <StatusTag tone={quiet ? "neutral" : look.tone} icon={look.icon} explain={bare ? undefined : look.explain}>{developerStatusText(status)}</StatusTag>;
+  return <StatusTag tone={quiet ? "neutral" : look.tone} icon={look.icon} explain={bare ? undefined : look.explain}>{developerStatusText(status, bare ? "未知" : undefined)}</StatusTag>;
 }
 
 const environmentText = (row: DeveloperAccessRequest) => row.sourceEnvironment === "SANDBOX" ? "测试环境" : "正式环境";

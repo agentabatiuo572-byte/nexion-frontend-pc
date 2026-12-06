@@ -78,7 +78,7 @@ export function A2SponsorChangeReview({ ticket, idPrefix, compact, reason }: { t
   if (compact) {
     return <section className="a2-change-review a2sp-approve" aria-label="完整变更内容">
       <Fold inset title={showAdvisor ? "三方情况和专属客服明细" : "三方在提交时的情况"} summary={partiesSummary(preview)} alert={partiesSummary(preview) !== "都正常"}>
-        <SponsorParties id={`${idPrefix}-parties`} preview={preview} title="三方在提交时的情况" advisor={showAdvisor} />
+        <SponsorParties id={`${idPrefix}-parties`} preview={preview} title={showAdvisor ? "三方在提交时的情况" : ""} advisor={showAdvisor} />
         {showAdvisor && <SponsorAdvisorSplit id={`${idPrefix}-advisor`} preview={preview} title="专属客服怎么变" />}
       </Fold>
       <Fold inset title="批准后会怎样" summary="已发的不动，没结算的按新关系算">

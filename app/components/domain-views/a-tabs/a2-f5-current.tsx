@@ -110,9 +110,9 @@ export function F5RecoveryAmounts({ id }: { id: string }) {
 function currentNode(now: F5Current, id: string): ReactNode {
   if (now.state === "loading") return <span className="a2-f5-now"><span className="rd-note">正在加载…</span></span>;
   if (now.state === "missing") return <span className="a2-f5-now"><span><StatusTag tone="danger">查无这笔记录</StatusTag></span>
-    <span className="a2-f5-sub">按记录号没有找到这笔奖励，请发起人核对记录号</span></span>;
+    <span className="a2-f5-sub">请发起人核对记录号</span></span>;
   if (isUnread(now)) return <span className="a2-f5-now"><span><StatusTag tone="warn">读不到</StatusTag> {UNREAD_TEXT[now.state]}{now.state === "failed" && <> {retry([id])}</>}</span>
-    <span className="a2-f5-sub">{NO_BLOCK}</span></span>;
+    <span className="a2-f5-sub">不影响批准</span></span>;
   const { record } = now;
   const group = groupMoney(record);
   return <span className="a2-f5-now">
@@ -159,7 +159,7 @@ export function F5ReissueReadings({ ids, open = false, flat = false }: { ids: re
   // 全部因为同一个原因读不到（没有权限、系统还不支持）时只说一次，下面只列记录号。
   const same = !loading && unreadCount === ids.length && reads.every((now) => now.state === reads[0].state) ? reads[0].state as Unread : undefined;
   const body = same ? <>
-      <p className="rd-note"><StatusTag tone="warn">读不到</StatusTag> {UNREAD_TEXT[same]}；{NO_BLOCK}。{same === "failed" && retry(ids)}</p>
+      <p className="rd-note"><StatusTag tone="warn">读不到</StatusTag> {UNREAD_TEXT[same]}；不影响批准。{same === "failed" && retry(ids)}</p>
       <p className="rd-note" data-mono>{ids.join("、")}</p>
     </> : <>
       <p className="rd-note">{NOW_NOTE}；{NO_BLOCK}。</p>
@@ -178,8 +178,8 @@ export function F5ReissueReadings({ ids, open = false, flat = false }: { ids: re
               const { record } = now;
               return <Tr key={id}>
                 <Td><Cell mono main={id} sub={`用户 ${record.user}`} /></Td>
-                <Td><Cell main={KIND_LABELS[record.kind] ?? "未知奖励类型"} /></Td>
-                <Td align="right"><Cell num main={money(record)} /></Td>
+                <Td><Cell main={KIND_LABELS[record.kind] ?? "未知"} /></Td>
+                <Td align="right"><Cell num main={<><span className={/[1-9]/.test(record.amount) ? "rd-cat-flow" : "rd-cat-flow rd-cat-zero"}>{amountText(record.amount)}</span> <span className="rd-weak">{record.currency}</span></>} /></Td>
                 <Td><StatusBadge status={record.status} explain={false} /></Td>
               </Tr>;
             })}

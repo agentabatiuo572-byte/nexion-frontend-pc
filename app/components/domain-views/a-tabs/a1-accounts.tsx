@@ -917,7 +917,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         <Facts>
           <Fact k="账号" tone={isSelf ? "danger" : undefined}>{operatorDisplayLabel(op)}{isSelf ? "（你自己）" : ""}</Fact>
           <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, op.role)}，停用后保留</Fact>
-          <Fact k="状态"><Change from="启用" to="已停用" /></Fact>
+          <Fact k="状态"><Change from="已启用" to="已停用" /></Fact>
           <Fact k="在线设备">{op.sessions} 台，批准后全部下线</Fact>
           {countsAsEffective && <Fact k="有效的超级管理员"><Change from={`${savedEffectiveSupers} 人`} to={`${savedEffectiveSupers - 1} 人`} /></Fact>}
           {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_disable)}
@@ -967,7 +967,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     facts: (
       <Facts>
         <Fact k="账号">{operatorDisplayLabel(op)}</Fact>
-        <Fact k="状态"><Change from="已停用" to="启用" /></Fact>
+        <Fact k="状态"><Change from="已停用" to="已启用" /></Fact>
         <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, op.role)}，不变</Fact>
         <Fact k="两步验证">{op.tfa ? "已绑定，不变" : "未绑定，登录时先绑定"}</Fact>
         {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_disable)}
@@ -1411,8 +1411,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       name,
       change: request.kind === "proposal"
         ? intent.kind === "logout" ? <>{operatorDisplayLabel(intent.account)} · <Change from={`${intent.account.sessions} 台在线`} to="全部下线" /></>
-          : intent.kind === "disable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="启用" to="已停用" /></>
-          : intent.kind === "enable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已停用" to="启用" /></>
+          : intent.kind === "disable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已启用" to="已停用" /></>
+          : intent.kind === "enable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已停用" to="已启用" /></>
           : intent.kind === "create" ? <><span data-mono>{intent.form.username}</span> · <Change from={request.input.beforeValue} to={request.input.afterValue} /></>
           : <>{"account" in intent ? `${operatorDisplayLabel(intent.account)} · ` : ""}<Change from={request.input.beforeValue} to={request.input.afterValue} /></>
         : intent.kind === "create" ? <>{intent.form.displayName} · <span data-mono>{intent.form.username}</span> · {roleName(record.snapshot.roles, intent.form.role)} · {intent.form.email || "未填邮箱"}</>
@@ -1590,7 +1590,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
 
       <StatBand label="账号安全">
         <Stat lead icon={ShieldUser} tone={!stats ? undefined : effectiveSupers < 2 ? "danger" : "role-3"} label="有效的超级管理员" value={stats ? String(effectiveSupers) : "—"} unit={stats ? "人" : undefined}
-          sub={`底线 2 人 · 启用的超级管理员 ${enabledSupers.length} 人`}
+          sub={`底线 2 人 · 已启用 ${enabledSupers.length} 人`}
           explain="启用、超级管理员角色、已绑定两步验证三样都满足才算。少于 2 人时进入恢复期，只能新建或恢复超级管理员。点这格只看超级管理员。"
           onOpen={() => pickFilter("super")} openLabel="只看超级管理员" selected={filter === "super"} selectedText="已筛选" aria-pressed={filter === "super"} />
         <Stat icon={ShieldCheck} tone={unboundOps.length ? "warn" : "role-3"} label="未绑定两步验证" value={String(unboundOps.length)} unit="个"
@@ -1606,7 +1606,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       </StatBand>
 
       <Panel title="运营账号" icon={Users} tone="role-3" flush
-        sub={`${operators.length} 个 · 启用 ${stats ? stats.activeAccounts : enabledOps.length} · 已停用 ${stats ? stats.disabledAccounts : disabledOps.length} · 时间为${zoneNote()}`}
+        sub={`${operators.length} 个 · 已启用 ${stats ? stats.activeAccounts : enabledOps.length} · 已停用 ${stats ? stats.disabledAccounts : disabledOps.length} · 时间为${zoneNote()}`}
         actions={<Link className="rd-link" href="/platform/roles">角色管理</Link>}
         explain="角色能做什么在「角色管理」设置；这里只给账号分配角色。点一行看详情和全部操作。">
         <div className="a1-list-tools">
@@ -1635,9 +1635,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
                   </Td>
                   <Td><Cell main={roleName(restoring.current?.snapshot.roles ?? roles, op.role)} sub={permissionDiffReady ? permSummary(codesOf(op.role)) : undefined} /></Td>
                   <Td>{op.tfa ? <StatusTag tone="ok" icon={ShieldCheck}>已绑定</StatusTag> : <StatusTag tone="warn" icon={LockKeyhole}>未绑定</StatusTag>}</Td>
-                  <Td><Cell main={<span className="a1-status">{op.status === "enabled" ? "启用" : <StatusTag tone="done">已停用</StatusTag>}{pendingTag(op)}</span>} sub={op.credentialDeliveryStatus === "PASSWORD_CHANGE_REQUIRED" ? credentialStatusText(op.credentialDeliveryStatus) : undefined} /></Td>
+                  <Td><Cell main={<span className="a1-status">{op.status === "enabled" ? "已启用" : <StatusTag tone="done">已停用</StatusTag>}{pendingTag(op)}</span>} sub={op.credentialDeliveryStatus === "PASSWORD_CHANGE_REQUIRED" ? credentialStatusText(op.credentialDeliveryStatus) : undefined} /></Td>
                   <Td align="right"><Cell num main={<AccountListTime value={op.lastLogin} />} /></Td>
-                  <Td align="right"><span className="a1-sessions-count" data-empty={op.sessions > 0 ? undefined : ""}>{op.sessions > 0 ? `${op.sessions.toLocaleString("en-US")} 台` : "未登录"}</span></Td>
+                  <Td align="right"><span className="a1-sessions-count" data-empty={op.sessions > 0 ? undefined : ""}>{op.sessions > 0 ? `${op.sessions.toLocaleString("en-US")} 台` : "无"}</span></Td>
                   <Td sticky="end" data-fit=""><MoreMenu label={`账号操作 ${operatorDisplayLabel(op)}`} items={menuItems(op)} /></Td>
                 </Tr>
               );

@@ -59,16 +59,16 @@ function parameterValueText(row: A5RegistryRow): string {
   if (/^[\[{]/.test(value)) {
     try {
       const parsed = JSON.parse(value);
-      if (parsed && typeof parsed === "object") return `已配置 ${Array.isArray(parsed) ? parsed.length : Object.keys(parsed).length} 项，请进入归属模块查看`;
+      if (parsed && typeof parsed === "object") return `已配置 ${Array.isArray(parsed) ? parsed.length : Object.keys(parsed).length} 项`;
     } catch { /* 非 JSON 的普通文字按原展示处理。 */ }
   }
   if (/^(?:https?:\/\/|\/)/.test(value)) return value;
   return ({ on: "开启", off: "关闭", true: "是", false: "否" } as Record<string,string>)[value] ?? operatorCopyText(value);
 }
 
-/** 开关类按 BOOLEAN 单独读：只认 true/false/on/off，其余写「状态待核实」，空值不当「关闭」。 */
+/** 开关类按 BOOLEAN 单独读：只认 true/false/on/off，其余写「状态未知」，空值不当「关闭」。 */
 function displayValue(row: A5RegistryRow): string {
-  if (row.valueType === "BOOLEAN") return ({ true: "开启", false: "关闭", on: "开启", off: "关闭" } as Record<string, string>)[row.currentValue] ?? "状态待核实";
+  if (row.valueType === "BOOLEAN") return ({ true: "开启", false: "关闭", on: "开启", off: "关闭" } as Record<string, string>)[row.currentValue] ?? "状态未知";
   return parameterValueText(row);
 }
 
@@ -289,16 +289,16 @@ export function PlatformParamsRegistry() {
 
   const ownerCell = (row: A5RegistryRow) => {
     const name = ownerName(row);
-    if (row.canonicalKey === H5_RETIRED_KEY) return <Cell main={<span className="a5-muted">没有修改入口</span>} sub="已停用，值固定为 0" />;
+    if (row.canonicalKey === H5_RETIRED_KEY) return <Cell main={<span className="a5-muted">无</span>} sub="值固定为 0" />;
     const channel = channelTarget(row);
     const href = channel?.href ?? row.ownerRoute;
     const path = href.split(/[?#]/, 1)[0];
-    if (!findByPath(path)) return <Cell title={name} main={name} sub="这一页还没有上线" />;
+    if (!findByPath(path)) return <Cell title={name} main={name} sub="未上线" />;
     if (path === "/finance/channels" && !channel || !reach(href, channel?.read))
-      return <Cell title={name} main={name} sub="你的账号进不去这一页" />;
+      return <Cell title={name} main={name} sub="无权限" />;
     return (
       <Cell title={name} main={<Link className="rd-link a5-owner" href={href} prefetch={false} aria-label={ownerLinkAccessibleName(row)}>{name}</Link>}
-        sub={row.canonicalKey === CONTINUITY_RETIRED_KEY ? "去那里只能查看" : undefined} />
+        sub={row.canonicalKey === CONTINUITY_RETIRED_KEY ? "只读" : undefined} />
     );
   };
 
@@ -315,8 +315,8 @@ export function PlatformParamsRegistry() {
     if (row.live) {
       return row.observedAt ? <Cell num main={<TimeText value={row.observedAt} />} sub="检测时间" /> : <Cell main={<span className="a5-muted">—</span>} sub="这次没有检测" />;
     }
-    if (row.updatedAt === "默认值") return <Cell main={<span className="a5-muted">默认值</span>} sub="还没有保存过" />;
-    if (!row.updatedAt || row.updatedAt === "未知") return <Cell main={<span className="a5-muted">—</span>} sub="时间未知" />;
+    if (row.updatedAt === "默认值") return <Cell main={<span className="a5-muted">默认值</span>} sub="未保存过" />;
+    if (!row.updatedAt || row.updatedAt === "未知") return <Cell main={<span className="a5-muted">—</span>} />;
     return <Cell num main={<TimeText value={row.updatedAt} />} />;
   };
 
@@ -338,7 +338,7 @@ export function PlatformParamsRegistry() {
     const known = isGeo || row.currentValue === "enabled" || row.currentValue === "disabled";
     const status = isGeo
       ? <StatusTag tone={on ? "ok" : "warn"} icon={on ? undefined : Globe2}>{operatorCopyText(row.currentValue)}</StatusTag>
-      : !known ? <StatusTag tone="warn">状态待核实</StatusTag>
+      : !known ? <StatusTag tone="warn">状态未知</StatusTag>
         : on ? <StatusTag tone="ok">在线</StatusTag> : <StatusTag tone="warn" icon={Power}>已关停</StatusTag>;
     const changed = !row.updatedAt || row.updatedAt === "未知" ? "最近变更 —"
       : Number.isFinite(Date.parse(row.updatedAt.replace(" ", "T"))) ? <>最近变更 <ListTime value={row.updatedAt} /></> : operatorCopyText(row.updatedAt);
@@ -450,7 +450,7 @@ export function PlatformParamsRegistry() {
             {overview.sources.map((source) => (
               <Tr key={source.key}>
                 <Td><Cell main={source.label} /></Td>
-                <Td><Cell main={<StatusTag tone={SOURCE_STATUS[source.status]?.tone ?? "neutral"}>{SOURCE_STATUS[source.status]?.label ?? source.status}</StatusTag>} /></Td>
+                <Td><Cell main={<StatusTag tone={SOURCE_STATUS[source.status]?.tone ?? "neutral"}>{SOURCE_STATUS[source.status]?.label ?? "未知"}</StatusTag>} /></Td>
                 <Td align="right"><Cell num main={`${source.rowCount} 条`} /></Td>
                 <Td grow><Cell main={operatorCopyText(source.detail)} title={operatorCopyText(source.detail)} /></Td>
               </Tr>

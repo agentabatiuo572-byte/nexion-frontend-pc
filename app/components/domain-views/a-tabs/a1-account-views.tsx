@@ -273,7 +273,7 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
         <JudgmentPoints title="账号要点" rows={[
           { label: "角色", value: roleName(roles, account.role) },
           { label: "两步验证", value: account.tfa ? "已绑定" : "未绑定", state: account.tfa ? undefined : "warn", reason: account.tfa ? undefined : "下次登录先绑定，绑定前不能正常使用后台" },
-          { label: "状态", value: enabled ? "启用" : "已停用", state: enabled ? undefined : "neutral" },
+          { label: "状态", value: enabled ? "已启用" : "已停用", state: enabled ? undefined : "neutral" },
           { label: "密码", value: credentialStatusText(account.credentialDeliveryStatus) },
           { label: "最近登录", value: `${minuteText(account.lastLogin)}${minuteText(account.lastLogin) === "—" ? "" : `（${businessZone().label}）`}` },
           { label: "工作邮箱", value: account.email || "未填写" },
@@ -321,10 +321,10 @@ export function AccountDetailDrawer({ account, roles, roleCodes, materialPermiss
         <ActionList actions={actions} />
       </section>
 
-      <Fold inset title="角色变更记录" summary={entries.length ? `${entries.length} 次变更` : onlyCurrent ? `当前：${roleName(roles, current?.toRole ?? account.role)}` : "没有记录"}
+      <Fold inset title="角色变更记录" summary={entries.length ? `${entries.length} 次变更` : onlyCurrent ? `当前：${roleName(roles, current?.toRole ?? account.role)}` : "无"}
         explain="最多列 20 条能读到的角色变更。只有当前角色时，可能从没变过，也可能更早的记录没读到。">
         {entries.length ? <Timeline entries={entries} label="角色变更记录" />
-          : <p className="a1-muted">{onlyCurrent ? `当前角色是${roleName(roles, current?.toRole ?? account.role)}，更早的变更记录没有读到。` : "暂无角色变更记录。"}</p>}
+          : <p className="a1-muted">{onlyCurrent ? `当前角色是${roleName(roles, current?.toRole ?? account.role)}，更早的变更记录没有读到。` : "无"}</p>}
       </Fold>
       </div>
     </Drawer>

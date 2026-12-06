@@ -525,7 +525,6 @@
   .a4-backlog-table th:nth-child(3) { width: 104px; }
   .a4-backlog-table th:nth-child(4) { width: 184px; }
 }
-.adom .a4-stack { display: inline-flex; flex-direction: column; }
 .adom .a4-mid { display: flex; min-width: 0; max-width: 100%; }
 .adom .a4-mid > span:first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .adom .a4-mid > span:last-child { flex-shrink: 0; }

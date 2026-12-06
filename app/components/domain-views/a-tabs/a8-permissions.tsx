@@ -315,14 +315,14 @@ export default function A8Permissions() {
     // 角色授权在重读：不拿旧授权给新读到的行下结论（RF02），整列先显示在途。
     if (matrixOpen && matrixLoading) return <span className="rd-skeleton a8-role-skel" aria-label="正在加载角色" />;
     if (!rolesReady) {
-      return <Cell num main={<span className={p.boundRoleCount === 0 ? "a8-muted" : undefined}>{p.boundRoleCount} 个角色</span>}
+      return <Cell num main={<span className={p.boundRoleCount === 0 ? "a8-muted" : undefined}>{p.boundRoleCount} 个</span>}
         sub={matrixOpen && matrixError ? matrixError.kind === "denied" ? MATRIX_DENIED : "角色名没读到" : undefined} />;
     }
     const has = rolesWith(p.permissionCode);
     const rest = has.slice(ROLE_CHIPS);
     return (
       <span className="a8-roles">
-        {has.length === 0 && unreadableRoles.length === 0 && <span className="a8-muted">没有角色</span>}
+        {has.length === 0 && unreadableRoles.length === 0 && <span className="a8-muted">无</span>}
         {has.slice(0, ROLE_CHIPS).map(roleChip)}
         {rest.length > 0 && <Explain label={`另外 ${rest.length} 个角色`} content={rest.map(({ role }) => `${role.roleName}${role.status === 0 ? "（已停用）" : ""}`).join("、")}>等 {has.length} 个</Explain>}
         {unreadableRoles.length > 0 && <span className="a8-role" data-tone="warn" title={`${unreadableRoles.length} 个角色的授权没读到，不代表没有这项权限`}>? {unreadableRoles.length} 个没读到</span>}
@@ -473,7 +473,7 @@ export default function A8Permissions() {
                           onClick={(event) => { event.stopPropagation(); openDetail(p.permissionCode); }}>{permLabel(p.permissionCode, p)}</button>}
                         sub={<span data-mono>{p.permissionCode}</span>} /></Td>
                       <Td><Cell main={<TypeTag type={p.permType} />} sub={menuPathText(p)} title={menuPathText(p)} /></Td>
-                      <Td><Cell main={p.amplifies ? <StatusTag tone="warn" icon={Coins}>可能多付钱</StatusTag> : <span className="a8-muted">—</span>} /></Td>
+                      <Td><Cell main={p.amplifies ? <StatusTag tone="warn" icon={Coins}>可能多付钱</StatusTag> : <span className="a8-muted">无</span>} /></Td>
                       <Td>{rolesCell(p)}</Td>
                     </Tr>
                   ))}
@@ -509,11 +509,11 @@ export default function A8Permissions() {
           <>
             <JudgmentPoints rows={[
               { label: "允许做什么", value: <span className="a8-allow"><TypeTag type={detail.permType} />{detail.description ? operatorCopyText(detail.menuCodePath === "未归类" ? detail.description.replace("「未归类」", `「${menuPathText(detail)}」`) : detail.description) : menuPathText(detail)}</span> },
-              { label: "资金风险", value: detail.amplifies ? <StatusTag tone="warn" icon={Coins} explain={AMPLIFIES_EXPLAIN}>可能多付钱</StatusTag> : "没有标记", state: detail.amplifies ? "warn" : undefined },
+              { label: "资金风险", value: detail.amplifies ? <StatusTag tone="warn" icon={Coins} explain={AMPLIFIES_EXPLAIN}>可能多付钱</StatusTag> : "无", state: detail.amplifies ? "warn" : undefined },
               // 角色授权在重读：不拿旧授权说「没有角色」，先用这次详情读到的启用角色数（RF02 / R2F02）。
               { label: "已绑定角色", value: rolesReady && !matrixLoading && unreadableRoles.length === 0
-                ? <span className="a8-roles">{rolesWith(detail.permissionCode).length === 0 ? <span className="a8-muted">没有角色</span> : rolesWith(detail.permissionCode).map(roleChip)}</span>
-                : <span className="a8-allow">{detail.boundRoleCount} 个（启用中的角色）{canReadRoles && !matrixOpen && <Button size="sm" onClick={() => setMatrixRequested(true)}>看是哪几个</Button>}</span> },
+                ? <span className="a8-roles">{rolesWith(detail.permissionCode).length === 0 ? <span className="a8-muted">无</span> : rolesWith(detail.permissionCode).map(roleChip)}</span>
+                : <span className="a8-allow">{detail.boundRoleCount} 个（启用中）{canReadRoles && !matrixOpen && <Button size="sm" onClick={() => setMatrixRequested(true)}>看是哪几个</Button>}</span> },
             ]} />
             <Facts>
               <Fact k="权限编码"><span data-mono>{detail.permissionCode}</span></Fact>

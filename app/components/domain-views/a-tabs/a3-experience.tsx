@@ -55,15 +55,15 @@ function projectedReleaseNotes(config: PlatformExperienceConfig, source = config
 function draftVsLatest(draft: PlatformExperienceConfig, latest: PlatformExperienceConfig): DiffRow[] {
   const rows: DiffRow[] = [];
   const add = (key: string, label: string, before: string | null | undefined, after: string | null | undefined) => {
-    if ((before ?? "") !== (after ?? "")) rows.push({ key, label, before: before || "空", after: after || "空" });
+    if ((before ?? "") !== (after ?? "")) rows.push({ key, label, before: before || "—", after: after || "—" });
   };
-  const on = (value: boolean) => value ? "启用" : "不启用";
+  const on = (value: boolean) => value ? "已启用" : "已停用";
   add("baseUrl", "分享基础链接", latest.baseUrl, draft.baseUrl);
   for (const key of [...new Set([...latest.channels, ...draft.channels].map((channel) => channel.key))]) {
     const was = latest.channels.find((channel) => channel.key === key), mine = draft.channels.find((channel) => channel.key === key);
     const name = CHANNEL_NAME[key] ?? key;
-    if (!was || !mine) { add(`channel-${key}`, name, was ? "有这个渠道" : "没有", mine ? "有这个渠道" : "没有"); continue; }
-    add(`channel-${key}-on`, `${name} · 启用`, on(was.enabled), on(mine.enabled));
+    if (!was || !mine) { add(`channel-${key}`, name, was ? "有" : "无", mine ? "有" : "无"); continue; }
+    add(`channel-${key}-on`, `${name} · 状态`, on(was.enabled), on(mine.enabled));
     add(`channel-${key}-text`, `${name} · 文案模板`, was.textTemplate, mine.textTemplate);
     add(`channel-${key}-url`, `${name} · 链接模板`, was.urlTemplate, mine.urlTemplate);
   }
@@ -300,8 +300,8 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
         </div>
         {preview("分享", <>
           <dl className="a3-preview-rows">
-            <div><dt>分享出去的链接</dt><dd>{link ? <span className="a3-preview-link">{config.baseUrl}<mark>{SAMPLE_CODE}</mark></span> : <span className="a3-preview-empty">没有链接，App 里分享按钮不可用</span>}</dd></div>
-            <div><dt>分享海报里的外部渠道</dt><dd>{posterChannels.length ? <>{posterChannels.slice(0, -2).map((name) => `${name}、`).join("")}<span className="rd-keep">{posterChannels.slice(-2).join("、")}</span></> : "没有"}<span className="a3-preview-sub">{hiddenInApp.length > 0 && <span className="rd-keep">{hiddenInApp.map((channel) => CHANNEL_NAME[channel.key] ?? channel.key).join("、")} 排在第 4 个之后，不显示；</span>}<span className="rd-keep">固定有保存图片、复制链接</span></span></dd></div>
+            <div><dt>分享出去的链接</dt><dd>{link ? <span className="a3-preview-link">{config.baseUrl}<mark>{SAMPLE_CODE}</mark></span> : <span className="a3-preview-empty">无，App 里分享按钮不可用</span>}</dd></div>
+            <div><dt>分享海报里的外部渠道</dt><dd>{posterChannels.length ? <>{posterChannels.slice(0, -2).map((name) => `${name}、`).join("")}<span className="rd-keep">{posterChannels.slice(-2).join("、")}</span></> : "无"}<span className="a3-preview-sub">{hiddenInApp.length > 0 && <span className="rd-keep">{hiddenInApp.map((channel) => CHANNEL_NAME[channel.key] ?? channel.key).join("、")} 排在第 4 个之后，不显示；</span>}<span className="rd-keep">固定有保存图片、复制链接</span></span></dd></div>
           </dl>
           {webChannels.length > 0 && <>
             <Segments label="看哪个渠道" value={previewChannel?.key ?? ""} onChange={(value) => setPreviewKey(String(value))} items={webChannels.map((channel) => ({ value: channel.key, label: CHANNEL_NAME[channel.key] ?? channel.key }))} />
@@ -396,13 +396,13 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
                 return <Tr key={language.code}>
                   <Td><Cell main={language.nativeName} sub={`${language.zhName} · ${language.code}`} /></Td>
                   <Td>
-                    <Check label={<><span className="rd-sr-only">{language.zhName} App 里可选</span>{language.base && <span className="rd-note">始终开启</span>}</>} aria-label={`${language.zhName} 开启`}
+                    <Check label={<><span className="rd-sr-only">{language.zhName} App 里可选</span>{language.base && <span className="rd-note">始终</span>}</>} aria-label={`${language.zhName} 开启`}
                       checked={language.base || languages === undefined || languages?.includes(language.code) === true}
                       disabled={fieldsLocked || language.base || !languages}
                       onChange={(event) => languages && setConfig({ ...config, interfaceLanguages: INTERFACE_LANGUAGES.map((item) => item.code).filter((code) => code === language.code ? event.target.checked : languages.includes(code)) })} />
                   </Td>
                   <Td>{operatingCode
-                    ? <Check label={<><span className="rd-sr-only">{language.zhName} 发布时必填</span>{operatingCode === "en" && <span className="rd-note">始终必填</span>}</>} aria-label={`${language.zhName} 发布必填`}
+                    ? <Check label={<><span className="rd-sr-only">{language.zhName} 发布时必填</span>{operatingCode === "en" && <span className="rd-note">始终</span>}</>} aria-label={`${language.zhName} 发布必填`}
                       checked={requiredNow.includes(operatingCode)}
                       disabled={fieldsLocked || operatingCode === "en" || !operating}
                       onChange={(event) => operating && setOperating(OPERATING_LANGUAGE_CODES.filter((code) => code === operatingCode ? event.target.checked : operating.includes(code)))} />
@@ -441,7 +441,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
       </>}>
       {error && <Notice tone="danger" title={original ? undefined : "没有保存"}>{error}</Notice>}
       <Facts>
-        {!onlyOperating && <Fact k="改了什么">{changed.length ? changed.join("、") : "没有改动，保存后版本号加一"}</Fact>}
+        {!onlyOperating && <Fact k="改了什么">{changed.length ? changed.join("、") : "无，保存后版本号加一"}</Fact>}
         {unreadable.interface && config.interfaceLanguages && <Fact k="App 里可选"><Change from="读不出" to={operatingNames(config.interfaceLanguages)} /></Fact>}
         {operatingChanged && baseline?.operatingLanguages !== undefined && config.operatingLanguages && <Fact k="发布必填"><Change from={baseline.operatingLanguages ? operatingNames(baseline.operatingLanguages) : "读不出"} to={operatingNames(config.operatingLanguages)} /></Fact>}
         <Fact k="版本">v{config.version} → v{config.version + 1}</Fact>
