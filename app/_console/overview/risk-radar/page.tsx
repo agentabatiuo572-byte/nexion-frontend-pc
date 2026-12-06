@@ -103,9 +103,9 @@ const TRIAGE_BLOCKED = `你只能查看；标记进度需要「${permName("overv
 
 /** 订阅写成人话：开了哪些渠道，外部通知带地址。 */
 const subscriptionChannels = (value: { inApp: boolean; webhook: boolean; webhookUrl: string }) =>
-  [value.inApp && "站内告警", value.webhook && `外部通知 ${value.webhookUrl}`].filter(Boolean).join("、") || "没有开渠道";
+  [value.inApp && "站内告警", value.webhook && `外部通知 ${value.webhookUrl}`].filter(Boolean).join("、") || "无";
 /** 后端没人保存过订阅时接收人是 unassigned。 */
-const subscriberText = (value: string, displayName?: string | null) => (value === "unassigned" ? "暂无接收人" : displayName || value || "—");
+const subscriberText = (value: string, displayName?: string | null) => (value === "unassigned" ? "无" : displayName || value || "—");
 
 /** 全页时间一种写法：2026-11-13 14:30（北京时间），和资金与应付款总览一致。 */
 const timeText = (value: string) => `${formatBusinessTimeCompact(value, "—")}（${businessZone().label}）`;

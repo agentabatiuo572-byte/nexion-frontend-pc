@@ -10,7 +10,7 @@ import { DRequestError, d1PendingObjectReason, financeAdminRequest } from "@/lib
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { exceptionId, exceptionObject, exceptionPage, exceptionRead, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_GAS, PREPARATION_NETWORKS, PREPARATION_STATE, type PreparationConfig, type PreparationKind, type PreparationNetwork } from "@/lib/admin/cregis-funds-preparation";
-import { LongValue, d1MakerLabel, usdt, zoneLabel } from "./d1-shared";
+import { LongValue, catAmount, d1MakerLabel, usdt, zoneLabel } from "./d1-shared";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import type { DCtx } from "./types";
@@ -208,8 +208,8 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
             <thead><tr><Th>准备单 · 业务参考</Th><Th align="right">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
             <tbody>{records.map(row => { const actions = planActions(row); return <Tr key={String(row.planNo)} selected={String(row.planNo) === selected} onOpen={() => setSelected(String(row.planNo))}>
               <Td><Cell mono main={String(row.planNo)} sub={<span data-mono>{String(row.businessReference)}</span>} /></Td>
-              <Td align="right"><Cell num main={usdt(String(row.amountUsdt))} sub={kindLabel(row.kind)} /></Td>
-              <Td><Cell main={<StatusTag tone={planTone(row.state)}>{PREPARATION_STATE[String(row.state)] ?? "状态未知"}</StatusTag>} sub={row.state === "DRAFT" && String(row.makerId) === String(owner) ? "你发起的，等另一位管理员复核" : undefined} /></Td>
+              <Td align="right"><Cell num main={catAmount(usdt(String(row.amountUsdt)), "flow")} sub={kindLabel(row.kind)} /></Td>
+              <Td><Cell main={<StatusTag tone={planTone(row.state)}>{PREPARATION_STATE[String(row.state)] ?? "未知"}</StatusTag>} sub={row.state === "DRAFT" && String(row.makerId) === String(owner) ? "你发起的，等另一位管理员复核" : undefined} /></Td>
               <Td sticky="end" align="right">{actions[0] ? <Button size="sm" disabledReason={planBlock(row)} onClick={actions[0].run}>{actions[0].label}</Button> : <Button size="sm" variant="ghost" onClick={() => setSelected(String(row.planNo))}>查看详情</Button>}</Td>
             </Tr>; })}</tbody>
           </Table>}
@@ -255,7 +255,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
       {plan && <>
         <JudgmentPoints rows={[
           { label: "金额", value: `${usdt(String(plan.amountUsdt))} USDT`, reason: kindLabel(plan.kind) },
-          { label: "状态", state: planTone(plan.state) === "done" ? undefined : planTone(plan.state), value: PREPARATION_STATE[String(plan.state)] ?? "状态未知" },
+          { label: "状态", state: planTone(plan.state) === "done" ? undefined : planTone(plan.state), value: PREPARATION_STATE[String(plan.state)] ?? "未知" },
           { label: "发起人", value: d1MakerLabel(plan.makerName, String(plan.makerId ?? "—"), String(plan.makerId) === String(owner)) },
           { label: "发起理由", value: String(plan.reason), reason: plan.decisionReason ? `复核/取消理由：${String(plan.decisionReason)}` : undefined },
         ]} />

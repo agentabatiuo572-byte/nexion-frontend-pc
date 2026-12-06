@@ -67,6 +67,12 @@ export function usdt(value: number | string | null | undefined): string {
   return /^-?\d+(?:\.\d+)?$/.test(value.trim()) ? amountDisplay(value) : value;
 }
 
+/** 列表格子里的金额按类别上色（06 VS-17）：往来的钱青（flow），持有的钱金（hold），0 淡一档；「—」和不是数字的文字不上色。传已经格式化好的金额（usdt、vnd 的结果）。 */
+export function catAmount(text: string, kind: "flow" | "hold"): ReactNode {
+  if (!/^[+-]?[\d,]+(?:\.\d+)?$/.test(text)) return text;
+  return <span className={`rd-cat-${kind}${/^[+-]?0$/.test(text) ? " rd-cat-zero" : ""}`}>{text}</span>;
+}
+
 /** 越南盾整数金额。 */
 export function vnd(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";

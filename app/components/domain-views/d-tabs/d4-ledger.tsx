@@ -79,7 +79,8 @@ type UserData = { ledger: D4UserLedger; running: D4RunningBalance; from: string;
 type UserError = { message: string; notFound: boolean };
 type Problem = { kind: "user" | "time" };
 
-const billStatus = (status: string) => BILL_STATUS[status.toUpperCase()] ?? { label: "状态未知", tone: "warn" as StateTone };
+/** 表格「状态」列里不认识的状态写「未知」，其余没有「状态」二字的地方写「状态未知」（TX-40、TX-32）。 */
+const billStatus = (status: string, unknown = "状态未知") => BILL_STATUS[status.toUpperCase()] ?? { label: unknown, tone: "warn" as StateTone };
 const credit = (row: D4Bill) => row.direction === "IN" || row.direction === "CREDIT";
 const unit = (asset: string) => nexGridBrandText(asset);
 
@@ -92,9 +93,10 @@ function gapped(tag: "th" | "td", cells: ReactNode[]) {
     : [tag === "th" ? <th key={`gap-${index}`} className="d4-gap" aria-hidden /> : <td key={`gap-${index}`} className="d4-gap" aria-hidden />, cell]);
 }
 
-/** 金额：数字按档位（主指标 500），单位同字号、400、弱色（VS-52）。 */
-function money(value: string, asset: string, strong = false) {
-  return <><span className={strong ? "d4-strong" : undefined}>{value}</span> <span className="d4-unit">{unit(asset)}</span></>;
+/** 金额：数字按档位（主指标 500），单位同字号、400、弱色（VS-52）。数字按类别上色：账单金额是往来的钱（青），余额是持有的钱（金），0 淡一档（VS-17）。 */
+function money(value: string, asset: string, strong = false, cat?: "rd-cat-flow" | "rd-cat-hold") {
+  const className = [strong ? "d4-strong" : "", cat ?? "", cat && value === "0" ? "rd-cat-zero" : ""].filter(Boolean).join(" ");
+  return <><span className={className || undefined}>{value}</span> <span className="d4-unit">{unit(asset)}</span></>;
 }
 
 /** 专属客服名：放不下时中间省略，留最后一个词，一格只有一个省略号（Nguyễn…Hương）；悬停和聚焦看全文（Cell 量 .rd-cell-clip）。 */
@@ -773,7 +775,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                 </TableMessage>
               )
                 : bills.records.map((row) => {
-                  const status = billStatus(row.status);
+                  const status = billStatus(row.status, "未知");
                   // 筛成一种状态时它就是这张表的默认状态：灰字，图标不变，颜色留给例外行（VS-21）。
                   const single = applied.status !== "" && row.status.toUpperCase() === applied.status;
                   const remark = formatD4Remark(row.remark);
@@ -788,7 +790,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500（ST-76，hierarchy 修订 5）。
                       <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag tone={status.tone}>{status.label}</StatusTag></span></Td>,
                       <Td key="type" className="d4-col-type"><Cell title={[BILL_TYPE_LABELS[row.billType], billDetail(row)].filter(Boolean).join(" · ")} main={BILL_TYPE_LABELS[row.billType]} sub={billDetail(row) ? <span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{billDetail(row)}</span> : undefined} /></Td>,
-                      <Td key="amount" align="right"><Cell num main={money(signed(row), row.asset, true)} sub={`余 ${amountText(row.balanceAfter)} ${unit(row.asset)}`} /></Td>,
+                      <Td key="amount" align="right"><Cell num main={money(signed(row), row.asset, true, "rd-cat-flow")} sub={<>余 <span className={zeroAmount(row.balanceAfter) ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{amountText(row.balanceAfter)}</span> {unit(row.asset)}</>} /></Td>,
                       <Td key="time"><Cell num main={<ListTime value={row.createdAt} />} /></Td>,
                       columns.isVisible("remark") && <Td key="remark" className="d4-col-remark"><Cell title={remark.label} main={remark.label} /></Td>,
                       <Td key="action" sticky="end"><Button size="sm" onClick={() => viewAccount(row)}>查这个用户</Button></Td>,
@@ -895,8 +897,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           {balanceAssets.length > 0 && <Panel icon={Scale} tone="role-1" title="区间期初与期末"
             explain="期初取开始时间前最后一笔已结算余额；期末取区间最后一笔已结算余额，没有新流水时沿用期初。未提供的币种余额不按 0 推算。">
             <Facts>{balanceAssets.map((asset) => <Fragment key={asset}>
-              <Fact k={`${unit(asset)} 期初余额`}>{running.openingBalances[asset] === undefined ? "未提供" : `${amountText(running.openingBalances[asset])} ${unit(asset)}`}</Fact>
-              <Fact k={`${unit(asset)} 期末余额`}>{running.closingBalances[asset] === undefined ? "未提供" : `${amountText(running.closingBalances[asset])} ${unit(asset)}`}</Fact>
+              <Fact k={`${unit(asset)} 期初余额`}>{running.openingBalances[asset] === undefined ? <span className="rd-weak">—</span> : `${amountText(running.openingBalances[asset])} ${unit(asset)}`}</Fact>
+              <Fact k={`${unit(asset)} 期末余额`}>{running.closingBalances[asset] === undefined ? <span className="rd-weak">—</span> : `${amountText(running.closingBalances[asset])} ${unit(asset)}`}</Fact>
             </Fragment>)}</Facts>
           </Panel>}
           <Panel flush icon={Scale} tone="role-1" title="余额核对" sub={[
@@ -929,9 +931,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                         : row.settlementBucket === "UNSETTLED"
                           ? <Cell main={<StatusTag tone="done">未结算</StatusTag>} sub="不参与钱包核对" />
                           : <span className="d4-tag" data-quiet="" data-weak=""><StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag></span>}</Td>,
-                      <Td key="amount" align="right"><Cell num main={money(signed(row.bill), row.bill.asset)} /></Td>,
-                      <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter), row.bill.asset, true)}
-                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? `期望 ${amountText(row.expectedBalanceAfter)} ${unit(row.bill.asset)}` : undefined} /></Td>,
+                      <Td key="amount" align="right"><Cell num main={money(signed(row.bill), row.bill.asset, false, "rd-cat-flow")} /></Td>,
+                      <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter), row.bill.asset, true, "rd-cat-hold")}
+                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? <>期望 <span className={zeroAmount(row.expectedBalanceAfter) ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{amountText(row.expectedBalanceAfter)}</span> {unit(row.bill.asset)}</> : undefined} /></Td>,
                       <Td key="time"><Cell num main={<ListTime value={row.bill.createdAt} />} /></Td>,
                       ])}
                     </Tr>
@@ -952,8 +954,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   {categories.map((row) => (
                     <Tr key={row.key}>
                       <Td>{row.label}</Td>
-                      <Td align="right"><Cell num main={signedDiff(row.usdt)} /></Td>
-                      <Td align="right"><Cell num main={signedDiff(row.uvt)} /></Td>
+                      <Td align="right"><Cell num main={<span className={zeroAmount(row.usdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{signedDiff(row.usdt)}</span>} /></Td>
+                      <Td align="right"><Cell num main={<span className={zeroAmount(row.uvt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{signedDiff(row.uvt)}</span>} /></Td>
                     </Tr>
                   ))}
                 </tbody>

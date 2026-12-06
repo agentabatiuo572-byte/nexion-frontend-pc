@@ -790,7 +790,7 @@ export default function DualLedgerPage() {
           return (
             <Tr key={a.key}>
               <Td><Cell main={<>{slot && <span className="rd-chart-swatch" data-slot={slot} aria-hidden />}{liabName(a)}<Explain label={`${liabName(a)}是什么`} content={LIABILITY_EXPLANATIONS[a.key] ?? operatorCopyText(a.label)} /></>} /></Td>
-              <Td align="right"><Cell num full title={amount === null ? undefined : String(amount)} main={amountText(amount, liabDigits)} /></Td>
+              <Td align="right"><Cell num full title={amount === null ? undefined : String(amount)} main={amount === null ? amountText(amount, liabDigits) : <span className={amount === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(amount, liabDigits)}</span>} /></Td>
               <Td align="right"><Cell num full main={valuationReliable ? fmtPct(a.pct) : TREASURY_VALUATION_UNAVAILABLE} /></Td>
             </Tr>
           );

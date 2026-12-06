@@ -897,7 +897,7 @@ export function D3Treasury() {
         {main && (
           <Facts>
             <Fact k="现在可用储备">{money(main.reserve.reserveTotalUsdt)}</Fact>
-            {!amountIssue && <Fact k="登记后可用储备">{main.reserve.reserveTotalUsdt > 0 ? money(main.reserve.reserveTotalUsdt + Number(injectAmount)) : "当前可用储备为 0，登记后以刷新结果为准。"}</Fact>}
+            {!amountIssue && <Fact k="登记后可用储备">{main.reserve.reserveTotalUsdt > 0 ? money(main.reserve.reserveTotalUsdt + Number(injectAmount)) : "以刷新结果为准"}</Fact>}
           </Facts>
         )}
         <Field label="注入金额" required explain="最多两位小数。" error={injectShown.amount ? amountIssue : undefined}>

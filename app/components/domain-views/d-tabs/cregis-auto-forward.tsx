@@ -10,7 +10,7 @@ import { exceptionRead,exceptionList,exceptionCommand,exceptionId,exceptionVersi
 import { d1PendingObjectReason } from "@/lib/admin/d-client";
 import { autoForwardStatus,autoForwardPage,AUTO_STATES,AUTO_ERRORS,type AutoNetwork } from "@/lib/admin/cregis-auto-forward";
 import { autoForwardFlagOn, opensTrc20AutoForward, TRC20_CLOSED } from "@/lib/admin/trc20-closed";
-import { LongValue, SwitchTag, d1MakerLabel, usdt } from "./d1-shared";
+import { LongValue, SwitchTag, catAmount, d1MakerLabel, usdt } from "./d1-shared";
 import type { DCtx } from "./types";
 type Props={canManage:boolean;openActionConfirm:DCtx["openActionConfirm"];onChanged?:()=>void};
 const ROOT="/auto-forward",EMPTY:ExceptionPage={records:[],hasMore:false,nextBeforeId:null};
@@ -202,15 +202,15 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
         {tasksLoading&&records.length===0?<BlockState state="loading" title="正在加载自动任务…"/>
           :tasksError?<BlockState retryKey="cregis-auto-forward-186" state="error" title="自动任务加载失败" detail={tasksError} onRetry={()=>void loadTasks()}/>
           :
-          <Fold inset title="自动任务与原单跟踪" alert={waiting>0} summary={records.length?`${waiting?`${waiting} 个待核查，`:""}共 ${records.length} 个`:"暂无自动任务"}>
+          <Fold inset title="自动任务与原单跟踪" alert={waiting>0} summary={records.length?`${waiting?`${waiting} 个待核查，`:""}共 ${records.length} 个`:"0 个"}>
             {records.length===0?<p className="rd-note">暂无自动任务。关闭状态不会创建任务或发送资金。</p>:<Table label="自动任务">
               <thead><tr><Th>任务</Th><Th align="right">归集全额 · 转入净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
               <tbody>{records.map(row=>{const id=String(row.id),state=String(row.state),actions=taskActions(row);
                 const pending = actions.length ? taskPending(id) : undefined;
                 return <Tr key={id} selected={id===selected} onOpen={()=>setSelected(id)}>
-                <Td><Cell mono main={`任务 ${id}`} sub={`充值事件 ${String(row.eventId)}`}/></Td>
-                <Td align="right"><Cell num main={usdt(String(row.grossAmount))} sub={`转入净额 ${usdt(String(row.netAmount))}`}/></Td>
-                <Td><Cell main={<StatusTag tone={taskTone(state)}>{AUTO_STATES[state]??"状态未知"}</StatusTag>} sub={pending ?? (row.lastError?AUTO_ERRORS[String(row.lastError)]??"任务条件待核实，请联系管理员":undefined)}/></Td>
+                <Td><Cell mono main={`#${id}`} sub={`充值事件 ${String(row.eventId)}`}/></Td>
+                <Td align="right"><Cell num main={catAmount(usdt(String(row.grossAmount)), "flow")} sub={catAmount(usdt(String(row.netAmount)), "flow")}/></Td>
+                <Td><Cell main={<StatusTag tone={taskTone(state)}>{AUTO_STATES[state]??"未知"}</StatusTag>} sub={pending ?? (row.lastError?AUTO_ERRORS[String(row.lastError)]??"任务条件待核实，请联系管理员":undefined)}/></Td>
                 <Td sticky="end" align="right">{actions[0]?<Button size="sm" disabledReason={pending ?? taskBlock} onClick={actions[0].run}>{actions[0].label}</Button>:<Button size="sm" variant="ghost" onClick={()=>setSelected(id)}>查看详情</Button>}</Td>
               </Tr>;})}</tbody>
             </Table>}
@@ -224,7 +224,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
       footer={task&&(()=>{const actions=taskActions(task), reason=taskPending(String(task.id)) ?? taskBlock;return actions.length?<Decision note={reason} primary={actions.map((action,i)=><Button key={action.key} variant={i===0?"primary":"secondary"} disabledReason={reason} onClick={action.run}>{action.label}</Button>)}/>:undefined;})()}>
       {task&&<>
         <JudgmentPoints rows={[
-          {label:"状态",state:taskTone(String(task.state))==="progress"?undefined:taskTone(String(task.state)),value:AUTO_STATES[String(task.state)]??"状态未知",reason:task.lastError?AUTO_ERRORS[String(task.lastError)]??"任务条件待核实，请联系管理员":undefined},
+          {label:"状态",state:taskTone(String(task.state))==="progress"?undefined:taskTone(String(task.state)),value:AUTO_STATES[String(task.state)]??"未知",reason:task.lastError?AUTO_ERRORS[String(task.lastError)]??"任务条件待核实，请联系管理员":undefined},
           {label:"归集",value:`${usdt(String(task.grossAmount))} USDT`,reason:`平台收款钱包 ${usdt(String(task.netAmount))} USDT · 留存手续费 ${usdt(String(task.feeAmount))} USDT`},
         ]}/>
         <Fold inset title="原单和地址" summary={`付款业务号 ${String(task.paymentKey)}`}>
@@ -232,8 +232,8 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
             {key:"from",label:"来源",value:<LongValue value={String(task.sourceAddress)} kind="address" label="来源地址"/>,mono:true},
             {key:"platform",label:"Cregis 归集钱包",value:<LongValue value={String(task.platformAddress)} kind="address" label="Cregis 归集钱包地址"/>,mono:true},
             {key:"to",label:"平台收款钱包",value:<LongValue value={String(task.counterpartyAddress)} kind="address" label="平台收款钱包地址"/>,mono:true},
-            {key:"ccid",label:"归集 CID",value:task.collectionCid==null?"未取得":<LongValue value={String(task.collectionCid)} kind="whole" label="归集 CID" />,mono:true},
-            {key:"pcid",label:"付款 CID",value:task.paymentCid==null?"未取得":<LongValue value={String(task.paymentCid)} kind="whole" label="付款 CID" />,mono:true},
+            {key:"ccid",label:"归集 CID",value:task.collectionCid==null?"—":<LongValue value={String(task.collectionCid)} kind="whole" label="归集 CID" />,mono:true},
+            {key:"pcid",label:"付款 CID",value:task.paymentCid==null?"—":<LongValue value={String(task.paymentCid)} kind="whole" label="付款 CID" />,mono:true},
             ...(task.collectionTxid?[{key:"ctx",label:"归集交易",value:<LongValue value={String(task.collectionTxid)} kind="hash" label="归集交易哈希"/>,mono:true}]:[]),
             ...(task.paymentTxid?[{key:"ptx",label:"付款交易",value:<LongValue value={String(task.paymentTxid)} kind="hash" label="付款交易哈希"/>,mono:true}]:[]),
           ]}/>

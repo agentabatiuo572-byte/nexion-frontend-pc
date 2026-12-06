@@ -239,7 +239,8 @@ function MaturityPanel({ maturity, loading, error, onRetry }: { maturity: D3Matu
   const trial = maturity.trialStressIncluded;
   const dueDays = maturity.daily.filter((row) => row.totalDueUsdt > 0);
   const peak = dueDays.reduce<D3MaturityForecast["daily"][number] | null>((best, row) => (!best || row.totalDueUsdt > best.totalDueUsdt ? row : best), null);
-  const dim = (value: number) => (value === 0 ? <span className="d3-zero">{amountText(value, digits)}</span> : amountText(value, digits));
+  // 到期的钱是往来的钱：青色，0 淡一档（VS-17）。
+  const dim = (value: number) => <span className={value === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(value, digits)}</span>;
   const partList = (row: D3MaturityForecast["daily"][number]): [string, number][] => [["提现", row.withdrawDueUsdt], ["质押奖励", row.interestDueUsdt], ["创世节点", row.genesisDividendUsdt], ...(trial ? [["试用业务", row.trialShadowStressUsdt] as [string, number]] : [])];
   const partText = (list: [string, number][]) => list.map(([name, value]) => `${name} ${amountText(value)}`).join(" · ");
   const parts = (row: D3MaturityForecast["daily"][number]) => partText(partList(row));
@@ -280,7 +281,7 @@ function MaturityPanel({ maturity, loading, error, onRetry }: { maturity: D3Matu
                   <Td className="d3-daily-part" align="right"><Cell num full title={String(row.genesisDividendUsdt)} main={dim(row.genesisDividendUsdt)} /></Td>
                   {trial && <Td className="d3-daily-part" align="right"><Cell num full title={String(row.trialShadowStressUsdt)} main={dim(row.trialShadowStressUsdt)} /></Td>}
                   <Td align="right"><Cell num full title={String(row.totalDueUsdt)} main={dim(row.totalDueUsdt)} /></Td>
-                  <Td align="right"><Cell num full title={String(maturity.cumulative[index].amountUsdt)} main={amountText(maturity.cumulative[index].amountUsdt, digits)} /></Td>
+                  <Td align="right"><Cell num full title={String(maturity.cumulative[index].amountUsdt)} main={dim(maturity.cumulative[index].amountUsdt)} /></Td>
                   <Td className="d3-daily-open" align="right"><Button variant="ghost" size="sm" onClick={() => setSelectedDate(row.date)}>查看构成</Button></Td>
                 </Tr>
               ))}
@@ -376,7 +377,7 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
           return (
             <Tr key={row.category} selected={row.category === selected} onOpen={() => onSelect(row.category)}>
               <Td><Cell main={<>{slot && <span className="rd-chart-swatch" data-slot={slot} aria-hidden />}{categoryText(row.category)}<Explain label={`${categoryText(row.category)}是什么`} content={LIABILITY_EXPLANATIONS[row.category]} /></>} /></Td>
-              <Td align="right"><Cell num full title={row.amountUsdt === null ? undefined : String(row.amountUsdt)} main={amountText(row.amountUsdt, liabilityDigits)} /></Td>
+              <Td align="right"><Cell num full title={row.amountUsdt === null ? undefined : String(row.amountUsdt)} main={row.amountUsdt === null ? amountText(row.amountUsdt, liabilityDigits) : <span className={row.amountUsdt === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(row.amountUsdt, liabilityDigits)}</span>} /></Td>
               <Td align="right"><Cell num full title={row.share === null ? undefined : String(row.share)} main={shareText(row.share)} /></Td>
               <Td><Cell main={treasurySourceLabel(row.source)} /></Td>
             </Tr>
@@ -441,7 +442,7 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
               <Fact k="金额" lead tone="role-2" unit={current.amountUsdt === null ? undefined : "USDT"}>{amountText(current.amountUsdt)}</Fact>
               <Fact k="占比">{shareText(current.share)}</Fact>
               <Fact k="差额">{offReason ? `不计入，${offReason}` : "计入"}</Fact>
-              <Fact k="到期预测">{!DUE_CATEGORIES.includes(current.category) ? <>这类不进到期预测<Explain label="到期预测算哪些" content="到期预测只算提现、质押奖励和创世节点收益" /></> : offReason ? `不计入，${offReason}` : "计入"}</Fact>
+              <Fact k="到期预测">{!DUE_CATEGORIES.includes(current.category) ? <>不计入<Explain label="到期预测算哪些" content="到期预测只算提现、质押奖励和创世节点收益" /></> : offReason ? `不计入，${offReason}` : "计入"}</Fact>
               <Fact k="数据来源">{treasurySourceLabel(current.source)}</Fact>
             </Facts>
             <Fold inset title="技术详情" summary="系统原标签、类型编号、来源和数值">
@@ -467,7 +468,8 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
   const flows = history.data?.flowWindows ?? [];
   const months = history.data?.monthlyNewDeposits ?? [];
   const pending = !history.data && !history.error;
-  const fixed = (value: number) => (value === 0 ? <span className="d3-zero">{amountDisplay(value, 2, "fixed")}</span> : amountDisplay(value, 2, "fixed"));
+  // 流入、流出、新增入金是往来的钱：青色，0 淡一档（VS-17）；净流入带正负号，用正文色（VS-11）。
+  const fixed = (value: number) => <span className={value === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountDisplay(value, 2, "fixed")}</span>;
   const signed = (value: number) => `${value > 0 ? "+" : ""}${amountDisplay(value, 2, "fixed")}`;
   // 图下面给同一份数的表，数值不只靠图和悬停（VS-47）。
   const flowsEmpty = Boolean(history.data) && flows.every((row) => row.inflowWan === 0 && row.outflowWan === 0);
@@ -475,7 +477,7 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
   const activeFlows = flows.filter((row) => row.inflowWan !== 0 || row.outflowWan !== 0);
   const activeMonths = months.filter((row) => row.amountWan !== 0);
   const detail = history.data && (
-    <Panel title="明细" sub="万 USDT" explain="图里的数，单位万 USDT。" icon={ReceiptText} tone="role-2">
+    <Panel title="明细" sub="万 USDT" icon={ReceiptText} tone="role-2">
       <div className="rd-stack">
         <Fold inset title="资金流入和流出明细" summary={`近 ${flows.length} 天`} open={detailOpen === "flow"} onOpenChange={(open) => setDetailOpen(open ? "flow" : null)}>
         <Table label="近 8 天资金流入和流出明细">
@@ -486,7 +488,7 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
                 <Td><Cell num main={row.label} /></Td>
                 <Td align="right"><Cell num main={fixed(row.inflowWan)} /></Td>
                 <Td align="right"><Cell num main={fixed(row.outflowWan)} /></Td>
-                <Td align="right"><Cell num main={row.netWan === 0 ? fixed(0) : signed(row.netWan)} /></Td>
+                <Td align="right"><Cell num main={row.netWan === 0 ? <span className="d3-zero">{amountDisplay(0, 2, "fixed")}</span> : signed(row.netWan)} /></Td>
               </Tr>
             ))}
           </tbody>
@@ -643,10 +645,10 @@ export function forecastDiffRows(before: ForecastValues, after: ForecastValues) 
   return [
     { key: "window", label: "默认预测天数", before: windowDays(before.forecastWindow), after: windowDays(after.forecastWindow) },
     { key: "mode", label: "质押奖励预测", before: interestModeText(before.stakingInterestMode), after: interestModeText(after.stakingInterestMode) },
-    { key: "genesis", label: "计入创世节点收益", before: includedText(before.genesisIncluded), after: includedText(after.genesisIncluded) },
-    { key: "far", label: "计入远期应付款", before: includedText(before.includeFarLiabilities), after: includedText(after.includeFarLiabilities) },
+    { key: "genesis", label: "创世节点收益", before: includedText(before.genesisIncluded), after: includedText(after.genesisIncluded) },
+    { key: "far", label: "远期应付款", before: includedText(before.includeFarLiabilities), after: includedText(after.includeFarLiabilities) },
     { key: "trial", label: "试用业务压力测试", before: before.trialStressEnabled ? "开启" : "关闭", after: after.trialStressEnabled ? "开启" : "关闭" },
-    ...Object.keys(after.reserveCategories).map((key) => ({ key: `reserve-${key}`, label: `储备 · ${categoryText(key)}`, before: key === "otherLiquid" ? "暂不参与计算" : includedText(before.reserveCategories[key]), after: key === "otherLiquid" ? "暂不参与计算" : includedText(after.reserveCategories[key]) })),
+    ...Object.keys(after.reserveCategories).map((key) => ({ key: `reserve-${key}`, label: categoryText(key), before: key === "otherLiquid" ? "暂不参与计算" : includedText(before.reserveCategories[key]), after: key === "otherLiquid" ? "暂不参与计算" : includedText(after.reserveCategories[key]) })),
     ...Object.keys(after.liabilityCategories).map((key) => ({ key: `liability-${key}`, label: `应付款 · ${categoryText(key)}`, before: includedText(before.liabilityCategories[key]), after: includedText(after.liabilityCategories[key]) })),
   ];
 }

@@ -135,6 +135,7 @@ const NA = "未提供";
 const NA_TIP = "系统暂未提供这一格的结论，不代表关闭。";
 const NA_SWITCH = "系统暂未提供这个开关，不代表关闭。";
 const FOLLOW_TIP = "跟随 USDT 充值";
+const FOLLOW_ORDER_TIP = "普通订单、三类购买都跟随 USDT 充值";
 const num = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 6 });
 const pct = (value: number) => num(value) + "%";
 /** 后端给的费率是十进制字符串（如 "0.00"）：去掉末尾的 0，不舍入（TX-20）。 */
@@ -1007,13 +1008,14 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       if (d5 && wdProposal?.state === "PENDING") wd2.sub = [wd2.sub, wdProposal.value ? "待审批：拟开启" : "待审批：拟关闭"].filter(Boolean).join(" · ");
       let ord2: Cell;
       if (!d1) ord2 = noRead("usdt-order");
-      else if (trc) ord2 = { tone: "neutral", label: "跟随 USDT 充值 · 客户端未开放", sub: "普通订单、三类购买", group: "usdt-order", flip: true, tip: FOLLOW_TIP };
+      // 三条 USDT 行都一样的「普通订单、三类购买」「跟随 USDT 充值」不放进格子，收进格子的说明（TX-40）；格子只写能不能用。
+      else if (trc) ord2 = { tone: "neutral", label: "客户端未开放", group: "usdt-order", tip: FOLLOW_ORDER_TIP };
       else {
         const missingRoute = overviewSrc.state === "failed" || deployment?.orderUsdtTopupEnabled.state === "READ_FAILED"
           || deployment?.purchaseUsdtTopupEnabled.state === "READ_FAILED";
         ord2 = { group: "usdt-order", tone: followsTopup ? dep.tone : missingRoute ? "danger" : "neutral",
-          label: FOLLOW_TIP + " · " + (followsTopup ? dep.label : missingRoute ? "读取失败" : overviewSrc.state === "loading" ? "正在加载…" : NA),
-          sub: "普通订单、三类购买", flip: true, tip: followsTopup ? FOLLOW_TIP : NA_TIP };
+          label: followsTopup ? dep.label : missingRoute ? "读取失败" : overviewSrc.state === "loading" ? "正在加载…" : NA,
+          tip: followsTopup ? FOLLOW_ORDER_TIP : NA_TIP };
       }
       rows.push({ name: "USDT · " + net, cells: [dep, wd2, ord2] });
   }

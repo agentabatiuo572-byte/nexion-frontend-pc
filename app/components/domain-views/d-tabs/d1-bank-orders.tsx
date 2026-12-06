@@ -11,7 +11,7 @@ import { adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { businessListTime, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/lib/admin/d-client";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
-import { readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
+import { catAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
@@ -34,15 +34,17 @@ const STATUS_GROUPS = [
 const PAGE_SIZES = [10, 20, 50, 100] as const;
 const BANK_RECEIPT_ZONE = "Asia/Ho_Chi_Minh";
 
-export function orderStatusText(status: string) { return ORDER_STATUS[status] ?? "状态未知"; }
+/** 「状态」列和字段里不认识的状态写「未知」；句子里前面没有「状态」时传「状态未知」（TX-40、TX-32）。 */
+export function orderStatusText(status: string, unknown = "未知") { return ORDER_STATUS[status] ?? unknown; }
 const orderTone = (order: D1BankOrder): StateTone => order.creditedUsdt > 0 || order.status === "CREDITED" ? "ok"
   : order.settlementStatus === "MANUAL_REVIEW" || (BANK_REVIEW_STATUSES as readonly string[]).includes(order.status) || order.status === "UNKNOWN" ? "warn"
     : ["FAILED", "EXPIRED", "CANCELLED", "RETURNED"].includes(order.status) ? "done" : "progress";
-const originalOrderStatusText = (value?: string | null) => value ? ({ AWAITING_PAYMENT: "待付款", EXPIRED: "已过期", CANCELLED: "已取消", RECEIPT_REVIEW: "回单待核对", MISMATCH_REVIEW: "金额或信息不符待核对", LATE_REVIEW: "逾期到账待核对", CREDITED: "已入账", RETURNED: "已登记退回", RETURN_PENDING: "退回处理中" } as Record<string,string>)[value] ?? "原订单状态待核实" : "未提供";
+const originalOrderStatusText = (value?: string | null) => value ? ({ AWAITING_PAYMENT: "待付款", EXPIRED: "已过期", CANCELLED: "已取消", RECEIPT_REVIEW: "回单待核对", MISMATCH_REVIEW: "金额或信息不符待核对", LATE_REVIEW: "逾期到账待核对", CREDITED: "已入账", RETURNED: "已登记退回", RETURN_PENDING: "退回处理中" } as Record<string,string>)[value] ?? "状态未知" : "—";
 const submissionStatusText = (value?: string | null) => value ? ({ PENDING: "待提交", SUBMIT_UNKNOWN: "提交结果待核实", CREATED: "付款单已创建", REJECTED: "支付商拒绝创建" } as Record<string,string>)[value] ?? "未知" : "—";
-const settlementStatusText = (value?: string | null) => value ? ({ UNSETTLED: "未入账", CREDITED: "已入账", MANUAL_REVIEW: "待人工核对" } as Record<string,string>)[value] ?? "未知" : "—";
-const confirmationSourceText = (value?: string | null) => value ? ({ UNCONFIRMED: "尚未确认", ADMIN_MANUAL: "管理员人工确认", BANK_RECEIPT: "银行回单核实", AUTO_PROVIDER: "支付商自动确认", UNKNOWN: "未知" } as Record<string,string>)[value] ?? "未知" : "尚未确认";
-const providerStatusText = (value: unknown) => value == null ? "—" : ({ "0": "支付商：处理中", "1": "支付商：处理中", "3": "支付商：已确认付款", "4": "支付商：结果待核对", "5": "支付商：结果待核对" } as Record<string,string>)[String(value)] ?? "支付商：状态未知";
+const settlementStatusText = (value?: string | null) => value ? ({ UNSETTLED: "未入账", CREDITED: "已入账", MANUAL_REVIEW: "待人工核对" } as Record<string,string>)[value] ?? "状态未知" : "—";
+const confirmationSourceText = (value?: string | null) => value ? ({ UNCONFIRMED: "尚未确认", ADMIN_MANUAL: "管理员人工确认", BANK_RECEIPT: "银行回单核实", AUTO_PROVIDER: "支付商自动确认", UNKNOWN: "未知" } as Record<string,string>)[value] ?? "未知" : "—";
+/** 支付商那边的状态。「支付商」字段里只写状态；列表「状态」列第二行前面加「支付商：」，不认识的写「未知」（TX-40）。 */
+const providerStatusText = (value: unknown, unknown = "状态未知") => value == null ? "—" : ({ "0": "处理中", "1": "处理中", "3": "已确认付款", "4": "结果待核对", "5": "结果待核对" } as Record<string,string>)[String(value)] ?? unknown;
 /** 不能人工入账的原因，后端代码转成中文，不露原始代码（D1 第五节）。 */
 const MANUAL_BLOCK_TEXT: Record<string, string> = {
   HDPAY_ORDER_ALREADY_CREDITED: "这笔已入账，不能重复入账",
@@ -218,9 +220,9 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                     <Td sticky="start"><Cell mono full main={order.intentNo} /></Td>
                     <Td><D1UserCell row={order} href={userHref(order)} /></Td>
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} account={order.supportAdvisorAccount} /></Td>}
-                    <Td align="right"><Cell num main={vnd(order.payableVnd)} sub={`申请 ${usdt(order.requestedUsdt)} USDT`} /></Td>
-                    <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : vnd(order.receivedVnd)} sub={done ? `入账 ${usdt(order.creditedUsdt)} USDT` : order.receivedVnd === null ? "还没收到" : <ListTime value={order.receivedAt} timeZone={BANK_RECEIPT_ZONE} />} /></Td>
-                    <Td><Cell main={<StatusTag tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : providerStatusText(order.providerStatus)} /></Td>
+                    <Td align="right"><Cell num main={catAmount(vnd(order.payableVnd), "flow")} sub={<>申请 {catAmount(usdt(order.requestedUsdt), "flow")} USDT</>} /></Td>
+                    <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : catAmount(vnd(order.receivedVnd), "flow")} sub={done ? <>入账 {catAmount(usdt(order.creditedUsdt), "flow")} USDT</> : order.receivedVnd === null ? undefined : <ListTime value={order.receivedAt} timeZone={BANK_RECEIPT_ZONE} />} /></Td>
+                    <Td><Cell main={<StatusTag tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : order.providerStatus == null ? "—" : `支付商：${providerStatusText(order.providerStatus, "未知")}`} /></Td>
                     <Td sticky="end" align="right"><span className="rd-row-actions">
                       {actions.canManage && !done
                         ? <Button size="sm" disabledReason={block} onClick={() => actions.onManualCredit(order, async () => { await load(); void loadCounts(); })}>人工确认入账</Button>
@@ -243,7 +245,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
         <JudgmentPoints rows={[
           { label: "应付", icon: Coins, tone: "money", value: `${vnd(current.payableVnd)} ₫`, reason: `申请 ${usdt(current.requestedUsdt)} USDT · 锁价 1 USDT = ${vnd(current.lockedFxRateVndPerUsdt)} ₫` },
           { label: "实际收款", state: current.receivedVnd !== null && current.payableVnd !== null && current.receivedVnd !== current.payableVnd ? "warn" : undefined,
-            value: current.receivedVnd === null ? "还没收到" : `${vnd(current.receivedVnd)} ₫`, reason: current.receivedVnd === null ? undefined : `到账 ${businessListTime(current.receivedAt, BANK_RECEIPT_ZONE).full}（越南时间）` },
+            value: current.receivedVnd === null ? "—" : `${vnd(current.receivedVnd)} ₫`, reason: current.receivedVnd === null ? undefined : `到账 ${businessListTime(current.receivedAt, BANK_RECEIPT_ZONE).full}（越南时间）` },
           { label: "附言", value: current.memoCode || "—" },
           { label: "状态", state: orderTone(current) === "progress" ? undefined : orderTone(current), value: orderStatusText(current.status), reason: `原订单 ${originalOrderStatusText(current.intentStatus)} · 本地 ${settlementStatusText(current.settlementStatus)}` },
           ...(credited(current) ? [{ label: "入账", state: "ok" as const, value: `${usdt(current.creditedUsdt)} USDT`, reason: confirmationSourceText(current.confirmationSource) }]
@@ -251,11 +253,11 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
             : actions.canManage || scoped ? [] : [{ label: "人工入账", value: current.manualCreditAllowed ? "可以人工入账，需财务主管操作" : manualBlockText(current.manualCreditBlockReason) }]),
         ]} />
         <D1UserBlock row={current} href={userHref(current)} />
-        <Fold inset title="支付商与确认" summary={providerStatusText(current.providerStatus)}>
+        <Fold inset title="支付商与确认" summary={current.providerStatus == null ? "—" : `支付商：${providerStatusText(current.providerStatus)}`}>
           <KeyValues rows={[
             { key: "submit", label: "提交", value: submissionStatusText(current.submissionStatus) },
             { key: "provider", label: "支付商", value: providerStatusText(current.providerStatus) },
-            ...(current.paymentRail === "HDPAY" && current.submissionStatus === "REJECTED" ? [{ key: "reject", label: "支付商拒绝原因", value: current.providerReason || "支付商未提供具体原因" }] : []),
+            ...(current.paymentRail === "HDPAY" && current.submissionStatus === "REJECTED" ? [{ key: "reject", label: "支付商拒绝原因", value: current.providerReason || "—" }] : []),
             { key: "settle", label: "本地结算", value: settlementStatusText(current.settlementStatus) },
             { key: "source", label: "确认来源", value: confirmationSourceText(current.confirmationSource) },
             { key: "confirm", label: "人工确认单号", value: current.manualConfirmationNo || "—", mono: !!current.manualConfirmationNo },
@@ -267,7 +269,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
             { key: "expires", label: `截止（${zone}）`, value: time(current.expiresAt) },
             { key: "url", label: "付款页", value: current.paymentUrl
               ? (actions.blocked(current) ? "正在核对，暂不能打开付款页" : <a className="rd-link" href={current.paymentUrl} target="_blank" rel="noopener noreferrer">打开付款页（新窗口）</a>)
-              : "这笔订单没有付款链接" },
+              : "无" },
           ]} />
         </Fold>
       </>}

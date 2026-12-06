@@ -142,14 +142,14 @@ function backlogDimension(data: B5Radar): Dimension {
             <span>{BACKLOG_STATE[row.state] ?? "其他"}</span>
             <span className="b5-num" data-zero={row.count === 0 ? "" : undefined}>{fmtNum(row.count)} 单</span>
             <span className="b5-num" data-tone={row.overSlaCount > 0 ? "warn" : undefined} data-zero={row.overSlaCount === 0 ? "" : undefined}>{fmtNum(row.overSlaCount)} 单</span>
-            <span className="b5-num" data-zero={!/[1-9]/.test(row.amountUsdt) ? "" : undefined}>{b5AmountText(row.amountUsdt, amountDigits)}</span>
+            <span className="b5-num"><span className={!/[1-9]/.test(row.amountUsdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{b5AmountText(row.amountUsdt, amountDigits)}</span></span>
           </div>
         ))}
         <div className="b5-backlog-row" data-total="">
           <span>合计</span>
           <span className="b5-num">{fmtNum(w.totalCount)} 单</span>
           <span className="b5-num" data-tone={w.overSlaCount > 0 ? "warn" : undefined}>{fmtNum(w.overSlaCount)} 单</span>
-          <span className="b5-num">{b5AmountText(w.totalAmountUsdt, amountDigits)}</span>
+          <span className="b5-num"><span className={!/[1-9]/.test(w.totalAmountUsdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{b5AmountText(w.totalAmountUsdt, amountDigits)}</span></span>
         </div>
       </div>
     ),
