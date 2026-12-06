@@ -96,11 +96,14 @@ export const percentText = (value: number | string, digits = 2) => {
   return groupDigits(width ? `${int}.${frac.padEnd(width, "0")}` : int);
 };
 
-/** 逐笔金额：每格写自己的位数（最少 2 位、不舍入），数字等宽右对齐，币种单独占固定宽度；悬停看后端原值。 */
+/**
+ * 逐笔金额：每格写自己的位数（最少 2 位、不舍入），数字等宽右对齐，币种单独占固定宽度；悬停看后端原值。
+ * 奖励都是往来的钱：数字用角色二青，0 淡一档（06 VS-17），币种弱色。
+ */
 export function Money({ value, currency }: { value: number | string; currency: string }) {
   return (
     <span className="f5-money" title={`系统记录的原值 ${value} ${currency}`}>
-      <span className="f5-money-num">{amountText(value)}</span>
+      <span className={Number(value) === 0 ? "f5-money-num rd-cat-flow rd-cat-zero" : "f5-money-num rd-cat-flow"}>{amountText(value)}</span>
       <span className="f5-money-cur">{currency}</span>
     </span>
   );

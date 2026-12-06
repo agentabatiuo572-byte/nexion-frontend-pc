@@ -126,7 +126,7 @@ export function F5AnomalyList({ rows, comparisons, sigma, ratio, canWrite, onAdj
               const evidenceWithBasis = evidence && comparison?.available ? `${evidence} · ${layerBasis(comparison)}` : evidence;
               return <Tr key={`${item.currency ?? ""}:${item.id}`}>
                 <Td><Cell main={ANOMALY_TYPES[item.type] ?? item.type} /></Td>
-                {showCurrency && <Td><Cell main={item.currency ?? (item.type === "frequency" ? <span className="f5-weak">不分币种</span> : "—")} /></Td>}
+                {showCurrency && <Td><Cell main={item.currency ?? "—"} /></Td>}
                 <Td><Cell mono main={item.commissionId || "—"} /></Td>
                 <Td><Cell mono main={item.userId ? userCode(item.userId) : "—"} /></Td>
                 <Td grow><Cell main={evidenceWithBasis ?? "—"} title={evidenceWithBasis} /></Td>

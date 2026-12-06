@@ -13,6 +13,7 @@ import { F1_EMPTY_SALARY_FILTERS as EMPTY, teamUserId } from "@/lib/admin/f-over
 import type { F1VRankRow } from "@/lib/admin/f1-client";
 import { amountDisplay } from "@/lib/format";
 import type { FViewCtx } from "./types";
+import { Cat } from "./f-cat";
 import type { F1SalaryClaim, F1SalaryFilters } from "./f1-rank-types";
 import { replaceTeamFilterParams } from "@/lib/admin/team-filter-url";
 
@@ -111,8 +112,8 @@ export function F1SalaryClaims({ ctx, rows }: { ctx: FViewCtx; rows: F1VRankRow[
                 <Tr key={item.claimNo} selected={item.claimNo === openNo} onOpen={() => setOpenNo(item.claimNo)}>
                   <Td><Cell title={item.claimNo} main={<span data-mono="">{item.claimNo}</span>} sub={item.billNo ? <span data-mono="">账单 {item.billNo}</span> : undefined} /></Td>
                   <Td><Cell mono main={item.userCode || item.userId} sub={<span className="f5-sans">{item.nickname || "—"}</span>} /></Td>
-                  <Td><Cell num main={item.month} sub={lateClaim(item) ? `${item.rankCode} · 1 号领上月` : item.rankCode} /></Td>
-                  <Td align="right"><Cell num main={amountDisplay(item.amountUsdt)} /></Td>
+                  <Td><Cell num main={item.month} sub={<><Cat kind="level" value={item.rankCode} />{lateClaim(item) && " · 1 号领上月"}</>} /></Td>
+                  <Td align="right"><Cell num main={<Cat kind="flow" value={amountDisplay(item.amountUsdt)} />} /></Td>
                   <Td className="f1-col-time"><Cell num main={<ListTime value={item.claimedAt} />} /></Td>
                   <Td align="right" sticky="end" data-fit=""><Button size="sm" variant="ghost" onClick={() => setOpenNo(item.claimNo)}>详情</Button></Td>
                 </Tr>
@@ -129,9 +130,9 @@ export function F1SalaryClaims({ ctx, rows }: { ctx: FViewCtx; rows: F1VRankRow[
         {current && <KeyValues rows={[
           { key: "user", label: "用户", value: <>{current.nickname || "—"} · <span data-mono="">{current.userCode || current.userId}</span></> },
           { key: "month", label: "月薪月份", value: current.month },
-          { key: "rank", label: "等级", value: current.rankCode, explain: "这次实际领取用的等级，金额按它锁定；领取后再升级不补差。" },
+          { key: "rank", label: "等级", value: <Cat kind="level" value={current.rankCode} />, explain: "这次实际领取用的等级，金额按它锁定；领取后再升级不补差。" },
           ...(lateClaim(current) ? [{ key: "late", label: "领取方式", value: "1 号领上月", explain: "上个月最后一天升到当月新的最高等级，只能在下月 1 号当天领上个月的。" }] : []),
-          { key: "amt", label: "金额", value: `${amountDisplay(current.amountUsdt)} USDT` },
+          { key: "amt", label: "金额", value: <Cat kind="flow" value={amountDisplay(current.amountUsdt)} unit="USDT" /> },
           { key: "to", label: "到账", value: "直接进可用余额，不冷却" },
           { key: "at", label: `领取时间（${zone}）`, value: formatBusinessTimeCompact(current.claimedAt, "—") },
           { key: "bill", label: "账单", value: current.billNo ? <span data-mono="">{current.billNo}</span> : "—", explain: "可以在「账本与账单核对」按账单号查。" },

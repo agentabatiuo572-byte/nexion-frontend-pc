@@ -47,6 +47,7 @@ import { CONFIG_APPROVER, F3ConfirmHost, SETTLE_APPROVER, type F3Confirm } from 
 import { F3PeriodOverview } from "./f3-period-overview";
 import { F3_PAYOUT_KEYS, F3_PAYOUT_NAMES, F3PayoutConfirm, F3PayoutRows, payoutDirectLine, payoutValueText, pctText, type F3PayoutOpen } from "./f3-payout-control";
 import { amountDisplay } from "@/lib/format";
+import { Cat } from "./f-cat";
 
 const text = (value?: string | null) => operatorCopyText(value && value.trim() ? value.trim() : "—");
 const fmtInt = (value: number | null) => value === null ? "—" : Math.round(value).toLocaleString("en-US");
@@ -629,8 +630,8 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
                 <Tr key={group.date}>
                   <Td><Cell main={group.date} num /></Td>
                   <Td align="right"><Cell main={`${fmtInt(group.owners.size)} 人`} num /></Td>
-                  <Td align="right"><Cell main={group.paid === null ? "—" : `${fmtInt(group.paid)} USDT`} num /></Td>
-                  <Td align="right"><Cell main={group.matched === null ? "—" : `${fmtInt(group.matched)} USDT`} num /></Td>
+                  <Td align="right"><Cell main={<Cat kind="flow" value={fmtInt(group.paid)} unit="USDT" />} num /></Td>
+                  <Td align="right"><Cell main={<Cat kind="flow" value={fmtInt(group.matched)} unit="USDT" />} num /></Td>
                   <Td align="right"><Cell main={group.used === null && group.cap === null ? "—" : `${group.used === null ? "—" : fmtMoney(group.used)} / ${group.cap === null ? "—" : fmtMoney(group.cap)} USDT`} num /></Td>
                   <Td align="right"><Cell main={`${fmtInt(group.blocked)} 条`} num /></Td>
                 </Tr>
@@ -756,19 +757,19 @@ function RecordRow({ row, threshold, selected, onOpen }: { row: F3Settlement; th
       <Td className="f3-col-date"><Cell main={row.settlementDate || "—"} num /></Td>
       <Td>
         <span className="f3-pair-cell">
-          <span className="f3-pair-num" data-small={smaller === "A" ? "" : undefined}>{amountText(row.aRaw, row.a)}</span>
+          <span className="f3-pair-num" data-small={smaller === "A" ? "" : undefined}><Cat kind="flow" value={amountText(row.aRaw, row.a)} /></span>
           {a === null || b === null
             ? <span className="f3-pair-missing" title="这条记录没有两组的订单额">—</span>
             : <F3PairBar a={a} b={b} max={Math.max(a, b)} threshold={threshold} label={`A 组 ${amountText(row.aRaw, row.a)} USDT，B 组 ${amountText(row.bRaw, row.b)} USDT`} />}
-          <span className="f3-pair-num" data-small={smaller === "B" ? "" : undefined}>{amountText(row.bRaw, row.b)}</span>
+          <span className="f3-pair-num" data-small={smaller === "B" ? "" : undefined}><Cat kind="flow" value={amountText(row.bRaw, row.b)} /></span>
           <span className="f3-pair-note">{a === null || b === null ? "—" : `${smaller ? `${smaller} 组少 ${diff}` : "两组一样"} · ${pass}`}</span>
         </span>
       </Td>
-      <Td align="right"><Cell num main={`${amountText(row.todayRaw, row.today)} USDT`} sub={`匹配 ${amountText(row.matchRaw, row.match)} USDT`} /></Td>
+      <Td align="right"><Cell num main={<Cat kind="flow" value={amountText(row.todayRaw, row.today)} unit="USDT" />} sub={<Cat kind="flow" value={amountText(row.matchRaw, row.match)} unit="USDT" />} /></Td>
       <Td>{row.platformReductionPct === null && row.platformUsedUsdt === null && row.platformCapUsdt === null
-        ? <Cell main="—" sub="没有封顶记录" />
+        ? <Cell main="—" />
         : <Cell num main={row.platformReductionPct === null ? "缩减 —" : Number(row.platformReductionPct) === 0 ? "未缩减" : `缩减 ${reductionText(row.platformReductionPct)}`}
-            sub={`该期 ${row.platformUsedUsdt === null ? "—" : fmtMoney(row.platformUsedUsdt)} / ${row.platformCapUsdt === null ? "—" : fmtMoney(row.platformCapUsdt)} USDT`} />}</Td>
+            sub={`${row.platformUsedUsdt === null ? "—" : fmtMoney(row.platformUsedUsdt)} / ${row.platformCapUsdt === null ? "—" : fmtMoney(row.platformCapUsdt)} USDT`} />}</Td>
       <Td><Cell main={<StatusTag tone={state.tone} icon={state.icon} explain={state.explain}>{state.label}</StatusTag>} sub={f3ModeText(row.settlementMode) ?? undefined} /></Td>
     </Tr>
   );
