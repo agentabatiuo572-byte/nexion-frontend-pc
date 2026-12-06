@@ -1818,7 +1818,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             <thead><tr><Th>奖项</Th><Th align="right">今天已用</Th></tr></thead>
             <tbody>{removedUsage.map((row) => <Tr key={row.tierId}>
               <Td><span data-mono="" className="h4l-nowrap">{row.tierName}</span></Td>
-              <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{row.usedToday}</b> 次</span></Td>
+              <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{amountText(row.usedToday)}</b> <span className="h4-dim">次</span></span></Td>
             </Tr>)}</tbody>
           </Table>
         </Fold></div>}

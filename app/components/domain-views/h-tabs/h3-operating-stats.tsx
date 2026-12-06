@@ -86,7 +86,7 @@ export function H3OperatingFold({ stats, open, onOpenChange }: { stats: H3Stats;
           <tbody>
             {rows.map((row) => <Tr key={row.key}>
               <Td><Cell main={row.name} /></Td>
-              <Td align="right"><Cell num main={row.value === "—" ? <span className="rd-weak">—</span> : row.key === "paid" ? listAmounts(row.value, true) : row.value} /></Td>
+              <Td align="right"><Cell num main={row.value === "—" ? <span className="rd-weak">—</span> : row.value.endsWith("%") ? row.value : listAmounts(row.value, row.key === "paid")} /></Td>
               <Td grow><Cell main={row.basis} title={row.basis} /></Td>
               <Td><Cell main={<span className="rd-note">{row.range}</span>} /></Td>
             </Tr>)}

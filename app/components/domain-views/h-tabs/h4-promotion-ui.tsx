@@ -30,6 +30,10 @@ export function amountText(value: string | number | null | undefined, _whole = f
     const raw = String(value);
     return /^-?\d+(\.\d+)?$/.test(raw) ? amountDisplay(raw) : raw;
 }
+/** 表格里的「—」用弱文字色（TX-31、VS-17）。 */
+export const weakDash = <span className="h4-dim">—</span>;
+/** 表格里的数量格：千分位（TX-22），没有值写弱色「—」。 */
+export const countCell = (value: number | null | undefined) => value == null ? weakDash : amountText(value);
 export const TEMPLATE_LABELS = { SKU_GIFT: '单设备赠礼', FIRST_PURCHASE: '首购礼', DIRECT_REFERRAL: '直邀首购双向礼', MULTI_PRODUCT: '多型号组合', REPURCHASE: '复购召回' } as const;
 const STATES: Record<string, string> = { DRAFT: '草稿', SCHEDULED: '已排期', ACTIVE: '进行中', PAUSED: '已暂停', ENDED: '已结束', ARCHIVED: '已归档', PENDING_APPROVAL: '待审批', APPROVED: '已批准', PUBLISHED: '已发布', PENDING: '待发放', READY: '待执行', PROCESSING: '处理中', ISSUED: '已发放', RETRYABLE_FAILED: '可重试失败', OUTCOME_UNKNOWN: '结果未知', REVERSAL_PENDING: '追回待处理', REVERSED: '已冲正', CANCELED: '已取消', CANCELLED: '已取消', MANUAL_REVIEW: '人工审阅', MATCHED: '符合条件', REJECTED: '不符合', UNKNOWN: '未知', COMPLETE: '完整', UNAVAILABLE: '不可用', DELAYED: '延迟', ELIGIBLE: '符合条件', INELIGIBLE: '不符合', AVAILABLE: '可用', SHORTAGE: '不足', BUYER: '购买者', DIRECT_INVITER: '直接邀请人', SUCCEEDED: '成功', FAILED: '失败', NOT_FOUND: '未查到原操作', REVOKED: '已撤销' };
 export const labelState = (value: string) => STATES[value] || '状态未知';
