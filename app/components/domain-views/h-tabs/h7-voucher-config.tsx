@@ -897,9 +897,9 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
               <Facts>
                 <Fact k="类型">{faceValue(v).kind}</Fact>
                 <Fact k={v.type === "fixed" ? "面额" : "减百分之几"}>{v.type === "fixed" ? `${amountText(v.amountUSD)} ${UNIT}` : `${v.percent ?? "—"}%（App 显示「${v.percent ?? "—"}% 折扣」）`}</Fact>
-                <Fact k="使用门槛">{(v.minPurchaseUSD ?? 0) > 0 ? `满 ${amountText(v.minPurchaseUSD)} ${UNIT}` : "无门槛"}</Fact>
+                <Fact k="使用门槛">{(v.minPurchaseUSD ?? 0) > 0 ? `满 ${amountText(v.minPurchaseUSD)} ${UNIT}` : "无"}</Fact>
                 <Fact k="最多减">{(v.maxDiscountUSD ?? 0) > 0 ? `${amountText(v.maxDiscountUSD)} ${UNIT}` : "不封顶"}</Fact>
-                <Fact k="适用商品">{v.applicableSkus.length ? v.applicableSkus.map((id) => skuLabels[id] ?? `已不在当前目录（${id}）`).join("、") : "全部商品"}</Fact>
+                <Fact k="适用商品">{v.applicableSkus.length ? v.applicableSkus.map((id) => skuLabels[id] ?? `已不在当前目录（${id}）`).join("、") : "全部"}</Fact>
                 <Fact k="发给谁">{AUDIENCE_LABEL[v.audience]}</Fact>
                 <Fact k="领取入口">{v.wheelOnly ? <>{WHEEL_ONLY_TEXT}<p className="h7-form-note">{WHEEL_ONLY_HELP}</p></> : surfacesText(v.claimSurfaces)}</Fact>
                 <Fact k="开始">{startDetailText(v.startAt)}</Fact>
@@ -926,7 +926,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
             <Fold title="技术信息" tone="role-other" inset summary="编号和版本">
               <Facts>
                 <Fact k="编号"><span data-mono="">{v.id}</span></Fact>
-                <Fact k="版本">{String(v.version)}</Fact>
+                <Fact k="版本"><span data-mono="">{`v${v.version}`}</span></Fact>
               </Facts>
             </Fold>
             {canWrite && <section className="h7-dispose" aria-label="删除和作废">

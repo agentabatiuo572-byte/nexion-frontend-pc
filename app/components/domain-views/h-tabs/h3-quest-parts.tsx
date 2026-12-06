@@ -185,14 +185,15 @@ export const activeUnbound = (task: QuestTask) => taskStatusOf(task) === "active
 export const taskRetired = (task: QuestTask) => taskStatusOf(task) === "paused" && Boolean(h3MissionEnableRefusal(text(task.taskKind, ""), text(task.taskCode, "")));
 export const RETIRED_NOTE = "质押类已下线";
 
-export function TaskStatusTag({ task }: { task: QuestTask }) {
+/** labelled：前面已经有「状态」二字（状态列、判断要点的状态行），认不出的状态只写「未知」（TX-32、TX-40）。 */
+export function TaskStatusTag({ task, labelled }: { task: QuestTask; labelled?: boolean }) {
   const status = taskStatusOf(task);
   if (status === "active") return <StatusTag tone="ok" icon={CircleCheck} explain="已启用：之后注册的用户（新手任务）、之后发布的每周任务里会有它。已经发给用户的那一份不受影响。">已启用</StatusTag>;
   if (status === "paused") return <StatusTag tone="neutral" icon={CircleSlash} explain={taskRetired(task)
     ? "已停用：质押类每周任务已下线，不能再启用；改名称、奖励和归档照常。已经发给用户的那一份照旧。"
     : "已停用：之后注册和之后发布的每周任务里没有它；已经发给用户的那一份照旧。新建的任务也是这个状态。"}>已停用</StatusTag>;
   if (status === "archived") return <StatusTag tone="done" icon={Archive} explain="已归档：不能再启用，名称、类别和文字不能改；奖励仍可维护。归档后才能删除。">已归档</StatusTag>;
-  return <StatusTag tone="warn" icon={CircleAlert} explain="系统给的状态这页不认识，请联系值班人员核对。">状态未知</StatusTag>;
+  return <StatusTag tone="warn" icon={CircleAlert} explain="系统给的状态这页不认识，请联系值班人员核对。">{labelled ? "未知" : "状态未知"}</StatusTag>;
 }
 
 export function unknownTag(kind: "direct" | "approval") {
@@ -398,7 +399,7 @@ export function DayOneTimeline({ triReward, eligibilityHours }: { triReward: str
   const amount = (value: string | undefined, fallback: string) => value != null
     ? <><b>{amountText(value)}</b><span>UVT</span></>
     : <b data-empty="">{fallback}</b>;
-  const unset = h3HasConfigValue(triReward) ? "读不懂" : "还没设置";
+  const unset = h3HasConfigValue(triReward) ? "读不懂" : "未配置";
   return (
     <figure className="h3-timeline" aria-label={`新手任务奖励时间线，按领取时刻：注册后 24 小时内全额${tri ? ` ${tri.full} UVT` : ""}，${grace ? `到注册后 ${hours} 小时宽限${tri ? ` ${tri.grace} UVT` : ""}，` : ""}之后过期`}>
       <div className="h3-timeline-track" data-grace={grace ? String(Math.min(Math.max(Math.round((hours! - 24) / 24), 1), 6)) : "0"}>

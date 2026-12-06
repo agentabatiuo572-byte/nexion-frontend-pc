@@ -102,7 +102,7 @@ export function H9ModuleCards({ data, failed, rank, rankUnknown, module, onSelec
         </Stat>
 
         <Stat {...tab("globe", "全球网络")} icon={Globe2} tone="role-2"
-          head={<>全球网络{!values ? unreadTag : !globe ? <StatusTag tone="neutral">未配置</StatusTag> : shares ? <StatusTag tone="ok">8 个中心</StatusTag> : <StatusTag tone="warn">比例只读</StatusTag>}</>}
+          head={<>全球网络{!values ? unreadTag : !globe ? <StatusTag tone="neutral">未配置</StatusTag> : shares ? <StatusTag tone="ok">已配置</StatusTag> : <StatusTag tone="warn">比例只读</StatusTag>}</>}
           label="8 个中心占比合计" value={shareTotal == null ? "—" : `${shareTotal.toFixed(2)}%`}
           explain="在线设备和进行中作业按这 8 个比例分到各中心，合计要等于 100%。">
           <dl className="rd-stat-rows">
@@ -112,7 +112,7 @@ export function H9ModuleCards({ data, failed, rank, rankUnknown, module, onSelec
 
         <Stat {...tab("rank", "设备预估排名")} icon={Trophy} tone="role-4"
           head={<>设备预估排名{rankUnknown ? <StatusTag tone="warn">结果未知</StatusTag> : rank.state === "ready" ? <StatusTag tone={rank.config.enabled ? "ok" : "neutral"}>{rank.config.enabled ? "已开启" : "已关闭"}</StatusTag> : <StatusTag tone={rank.state === "failed" ? "danger" : "neutral"}>{rank.state === "failed" ? "读取失败" : "读取中"}</StatusTag>}</>}
-          label="档位" value={rank.state === "ready" ? String(rank.config.tiers.length) : "—"} unit={rank.state === "ready" ? "档" : undefined}
+          label="档位" value={rank.state === "ready" ? String(rank.config.tiers.length) : "—"}
           explain="独立的一套设置：自己的版本、自己保存，和其余五块互不影响。">
           <dl className="rd-stat-rows">
             <div className="rd-stat-row"><dt>排名设置版本</dt><dd data-empty={rank.state === "ready" ? undefined : ""}>{rank.state === "ready" ? `v${rank.config.version}` : "—"}</dd></div>

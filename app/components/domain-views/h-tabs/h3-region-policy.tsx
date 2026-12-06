@@ -53,7 +53,7 @@ export function useH3RegionPolicy(ctx: HCtx, submitProposal: (params: ReturnType
     const rebased = rebaseTerminalDraft(extend(before), extend(desired), extend(latest));
     for (const code of rebased.overlap) rebased.value[code] = latest[code];
     if (rebased.others.length) {
-      const others = rebased.others.map(code => `${code} ${before[code] ?? "未设置"} → ${latest[code] ?? "未设置"}`);
+      const others = rebased.others.map(code => `${code} ${before[code] ?? "未配置"} → ${latest[code] ?? "未配置"}`);
       const mine = rebased.mine.map(code => `${code} ${desired[code] ?? "移除"}`);
       ctx.toast(`别人改过：${others.join("、")}。原拟改：${mine.join("、") || "无"}。${rebased.overlap.length ? `请重新选择 ${rebased.overlap.join("、")} 的规则。` : "请核对合并后的规则。"}`, "warn");
     }
@@ -310,14 +310,14 @@ export function H3RegionPanel({ region, canAudit }: { region: H3RegionState; can
           ))}
           {draft && draft.length === 0 && <TableMessage columns={4}>全部删除后，以后所有用户都用越南时间。</TableMessage>}
           <Tr>
-            <Td><span className="h3-region-other">其他区号</span></Td>
+            <Td><span className="h3-region-other">其他</span></Td>
             <Td><span data-mono="">{DEFAULT_ZONE}</span><span className="h3-region-zone">越南时间 · 默认</span></Td>
             <Td>{windowText(DEFAULT_ZONE, now)}</Td>
             {actual && <Td><ActualWindows windows={actualOther} zone={DEFAULT_ZONE} now={now} showCode /></Td>}
             {draft && <Td sticky="end" data-fit="" />}
           </Tr>
           {actualUnknown.length > 0 && <Tr>
-            <Td><span className="h3-region-other">区号没记下</span></Td>
+            <Td><span className="h3-region-other">未记录</span></Td>
             <Td>—</Td>
             <Td>—</Td>
             <Td><ActualWindows windows={actualUnknown} now={now} /></Td>

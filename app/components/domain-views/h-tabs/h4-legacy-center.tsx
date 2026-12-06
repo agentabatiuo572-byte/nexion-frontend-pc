@@ -62,6 +62,7 @@ import H4EventRules from "./h4-event-rules";
 import H4GenesisRaffle, { useH4RaffleReadback } from "./h4-genesis-raffle";
 import { useH4EditGuard } from "./h4-edit-guard";
 import { amountText } from "./h4-promotion-ui";
+import { flowClass } from "./h-list-colors";
 import {
   ApprovalFact, EventCard, EventPreview, GuardCard, contentFieldsText, contentGaps, gapWeight, languageNames, KIND_LABEL, KIND_OPTIONS, LOCALE_NAME, FIELD_NAME, LegacyNameTag, ProbabilityCompare,
   WHEEL_APP_KINDS, WHEEL_KIND_LABEL, WheelBar, WheelLegend, boolValue, effectApproval, effectByDirection, effectDirect, expiredTag, formStore,
@@ -624,6 +625,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const missingFor = (event: LegacyEvent, required = requiredLanguages, content = eventContent) =>
     eventLocalizedContentGaps(content[event.id], event.appUsesAuthoredRewardName, event.copyReadiness, required);
   /** 还没开放，或玩法还能首次开启：必填语言都要填（和开放、开启时的检查同一个条件）。 */
+  /** 放在「状态」字段里的活动状态：认不出的只写「未知」（TX-32、TX-40）。 */
+  const lifeStatus = (event: LegacyEvent) => { const life = lifecycleOf(event, requiredLanguages); return life.key === "unknown" ? "未知" : life.label; };
   const allLocalesRequired = (event: LegacyEvent) => {
     const rule = rules?.find((row) => row.eventCode === event.id);
     return event.state === "upcoming" || (rule !== undefined && !rule.enabled && !rule.rulesLocked && rule.supported !== false);
@@ -689,7 +692,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     const facts = (approvalRequired?: boolean) => <>
       <Facts>
         <Fact k="活动">{eventName(event.id)}</Fact>
-        <Fact k="状态"><Change from={lifecycleOf(event, requiredLanguages).label} to={opening ? "进行中" : "已结束"} /></Fact>
+        <Fact k="状态"><Change from={lifeStatus(event)} to={opening ? "进行中" : "已结束"} /></Fact>
         {opening && <Fact k="开放后">用户可以在 App 上参加，按活动奖励发放</Fact>}
         {approvalRequired && <ApprovalFact amplify="开放活动" object="活动" />}
       </Facts>
@@ -702,7 +705,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         ? { impact: "开放后不能改回草稿，只能结束。", check: "核对活动和各语言文字都已就绪，理由写清依据。" }
         : { impact: "用户不能再参加；同时停掉这个活动的玩法、取消主推。已有的参与和奖励记录保留，结束后不能再开放。", check: "确认要结束的是这个活动，理由写清依据。" },
       effect: opening ? undefined : <>{effectDirect}<IrreversibleTag /></>,
-      detail: <>当前状态 <b>{lifecycleOf(event, requiredLanguages).label}</b>。</>,
+      detail: <>当前状态 <b>{lifeStatus(event)}</b>。</>,
       content: facts(),
       reason: true,
       // 本地检查会拦下时按钮直接灰着写原因，不再像能提交；拦截条件和 run 里的检查不变。
@@ -847,7 +850,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       statedBrief: { impact: "活动从活动中心消失，这个活动的玩法一起停掉；已有的参与、奖励和操作记录保留。", check: "确认是草稿或已结束的活动，理由写清依据。" },
       effect: <>{effectDirect}<IrreversibleTag /></>,
       detail: <>删除后活动从活动中心消失，已有的参与、奖励和操作记录仍保留。只能删除草稿或已结束的活动。</>,
-      facts: <Facts><Fact k="活动">{eventName(event.id)}</Fact><Fact k="状态">{lifecycleOf(event, requiredLanguages).label}</Fact></Facts>,
+      facts: <Facts><Fact k="活动">{eventName(event.id)}</Fact><Fact k="状态">{lifeStatus(event)}</Fact></Facts>,
       confirmLabel: "删除活动",
       blockedReason: isDeletableQuestEvent(event) ? undefined : "只能删除草稿或已结束的活动",
       confirmTone: "danger",
@@ -1815,7 +1818,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             <thead><tr><Th>奖项</Th><Th align="right">今天已用</Th></tr></thead>
             <tbody>{removedUsage.map((row) => <Tr key={row.tierId}>
               <Td><span data-mono="" className="h4l-nowrap">{row.tierName}</span></Td>
-              <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{row.usedToday}</b> 次</span></Td>
+              <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{amountText(row.usedToday)}</b> <span className="h4-dim">次</span></span></Td>
             </Tr>)}</tbody>
           </Table>
         </Fold></div>}
@@ -1826,14 +1829,14 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             : awardRows.length === 0 ? <p className="h4l-note">UTC {awards.spinDate?.slice(5) ?? "今天"} 还没有抽奖记录。</p>
             : <>
               <Table label="今天实际发出">
-                <thead><tr><Th>奖型</Th><Th align="right">发出</Th><Th align="right">真钱金额</Th></tr></thead>
+                <thead><tr><Th>奖型</Th><Th align="right">发出</Th><Th align="right">真钱金额（USDT）</Th></tr></thead>
                 <tbody>{awardRows.map(([asset, row]) => {
                   const kind = AWARD_ASSET[asset.toUpperCase()];
                   const money = row.realOutflowCount == null ? null : row.realOutflowCount > 0 ? row.amount : undefined;
                   return <Tr key={asset}>
                     <Td>{kind?.label ?? `其他奖励（${asset}）`}</Td>
-                    <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{row.count}</b> {asset.toUpperCase() === "COUPON" ? "张" : "笔"}</span></Td>
-                    <Td align="right">{money ? <span className="h4l-nowrap"><b className="h4-num">{amountText(money)}</b> {asset.toUpperCase()}</span>
+                    <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{row.count}</b> <span className="h4-dim">{asset.toUpperCase() === "COUPON" ? "张" : "笔"}</span></span></Td>
+                    <Td align="right">{money ? <span className="h4l-nowrap"><b className={`h4-num ${flowClass(money)}`}>{amountText(money)}</b></span>
                       : <span className="h4-dim">{money === undefined ? kind?.noMoney ?? "不发真钱" : "—"}</span>}</Td>
                   </Tr>;
                 })}</tbody>
