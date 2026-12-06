@@ -1,2 +1,0 @@
-- button "Back" [ref=e1]
-- button "Notifications" [ref=e2]
