@@ -73,6 +73,10 @@ type K1PendingCommand = PendingMutationRecord & {
 };
 type K1PendingExtra = PendingMutationExtra<K1PendingCommand>;
 const K1_PENDING_KINDS: readonly K1PendingKind[] = ["cluster", "note", "param", "release-param", "registration-param", "entry", "whitelist-add", "whitelist-remove"];
+function earningsKeyOf(params: { userId?: string; customer?: string } | null) {
+  return params ? `${params.userId ?? ""}|${params.customer ?? ""}` : "none";
+}
+
 function isK1PendingCommand(record: PendingMutationRecord): record is K1PendingCommand {
   const value = record as Partial<K1PendingCommand>;
   return value.kind !== undefined && K1_PENDING_KINDS.includes(value.kind) && typeof value.target === "string" && value.target.length > 0
@@ -618,6 +622,9 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const customerParams = customerFilter.params;
   const earningsCustomerOn = customerFilter.mode !== "none";
   const protectedEntriesSeq = useRef(0);
+  // 换了客户条件、新结果还没回来时，不把上一个条件的行和小计挂在新条件下。
+  const [loadedEarningsKey, setLoadedEarningsKey] = useState<string | null>(null);
+  const earningsStale = loadedEarningsKey !== earningsKeyOf(customerParams);
   const [unfilteredEntries, setUnfilteredEntries] = useState<K1ProtectedEntry[] | null>(null);
   // 点「人工放行」先读这笔的最新金额；没读到时留在这一行，不只给提示条（OP-82）。下次点放行时清掉。
   const [releaseReadFailure, setReleaseReadFailure] = useState<{ entryNo: string; text: string } | null>(null);
@@ -655,18 +662,21 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     const seq = ++protectedEntriesSeq.current;
     if (!customerParams) {
       setProtectedEntries([]);
+      setLoadedEarningsKey(earningsKeyOf(null));
       setProtectedEntriesLoading(false);
       setProtectedEntriesError(null);
       setEarningsReadAt("");
       return null;
     }
     const { userId, customer } = customerParams;
+    const key = earningsKeyOf(customerParams);
     setProtectedEntriesLoading(true);
     if (!userId && !customer) setUnfilteredEntries(null);
     try {
       const entries = await ctx.actions.fetchK1ProtectedEntries(userId, customer);
       if (seq !== protectedEntriesSeq.current) return null;
       setProtectedEntries(entries);
+      setLoadedEarningsKey(key);
       if (!userId && !customer) setUnfilteredEntries(entries);
       setProtectedEntriesError(null);
       setEarningsReadAt(businessClock(Date.now()));
@@ -674,6 +684,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     } catch (error) {
       if (seq === protectedEntriesSeq.current) {
         setProtectedEntries([]);
+        setLoadedEarningsKey(key);
         setProtectedEntriesError(readFailureText(error));
       }
       return null;
@@ -2017,7 +2028,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
           <CustomerFilterField list="K1_PROTECTED_EARNINGS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
         </FilterBar>}
         <Panel data-proof="k1-protected-earnings" title="待审核或已锁定的收益" icon={Coins} tone="role-1" flush
-          sub={protectedEntries.length ? `待审核 ${pendingEntries.length} 笔 · 已锁定 ${lockedEntries} 笔${entriesAtLimit ? ` · 最多显示 ${PROTECTED_ENTRY_LIMIT} 条` : ""} · 时间均为${businessZone().label}` : undefined}
+          sub={!earningsStale && protectedEntries.length ? `待审核 ${pendingEntries.length} 笔 · 已锁定 ${lockedEntries} 笔${entriesAtLimit ? ` · 最多显示 ${PROTECTED_ENTRY_LIMIT} 条` : ""} · 时间均为${businessZone().label}` : undefined}
           explain="人工放行要写理由，另一位超级管理员批准后才放行。追回过的，金额下面写原金额和已追回。">
           {protectedEntriesError ? (
             <BlockState state="error" title="收益记录加载失败" detail={`${protectedEntriesError}当前不提供人工放行入口。`} onRetry={() => void refreshProtectedEntries()} retrying={protectedEntriesLoading} />
@@ -2035,7 +2046,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                 </tr>
               </thead>
               <tbody>
-                {protectedEntries.map((entry) => (
+                {!earningsStale && protectedEntries.map((entry) => (
                   <Tr key={entry.entryNo}>
                     <Td><Cell mono full main={entry.entryNo} sub={<ListTime value={entry.createdAt} />} /></Td>
                     {/* 昵称 / 手机号两行，悬停看用户编码（PRD 第 4 条）；账户组号单独一列，用户格不超过两行（ST-04）。 */}
@@ -2059,7 +2070,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                   </Tr>
                 ))}
                 {!protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={7} role="status">{customerFilter.value ? <>没有符合条件的收益记录。<Button size="sm" onClick={customerFilter.clear}>清除筛选</Button></> : "当前没有待审核或已锁定的收益。"}</TableMessage>}
-                {protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={7} role="status">正在加载收益记录…</TableMessage>}
+                {protectedEntriesLoading && (earningsStale || protectedEntries.length === 0) && <TableMessage columns={7} role="status">正在加载收益记录…</TableMessage>}
               </tbody>
             </Table>
           )}

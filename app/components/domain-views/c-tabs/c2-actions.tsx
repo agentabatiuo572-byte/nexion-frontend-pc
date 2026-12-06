@@ -1728,8 +1728,14 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
             help={lookup.state === "not-found" ? "没有找到这个用户，核对后再查。" : undefined}
             error={lookup.state === "empty" ? "先填写再打开。" : lookup.state === "error" ? <>{lookup.error} <InlineRetry onRetry={() => void findAccount()} /></> : undefined}>
             <Input data-search autoComplete="off" spellCheck={false} value={query}
-              onChange={(event) => { setQuery(event.target.value); if (lookup.state === "empty" || lookup.state === "not-found") setLookup({ state: "idle", error: "" }); }} />
+              onChange={(event) => {
+                setQuery(event.target.value);
+                // 改了编号，还没回来的那次查找作废，不能再打开旧编号的账户。
+                if (lookup.state === "loading") lookupSeq.current += 1;
+                if (lookup.state === "empty" || lookup.state === "not-found" || lookup.state === "loading") setLookup({ state: "idle", error: "" });
+              }} />
           </Field>
+          <span role="status" className="rd-sr-only">{lookup.state === "not-found" ? "没有找到这个用户，核对后再查。" : ""}</span>
         </form>
       </Modal>}
     </div>

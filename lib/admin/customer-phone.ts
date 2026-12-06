@@ -111,10 +111,10 @@ export function isPossibleCustomerPhone(value: string): boolean {
   return /^[+0-9()\s-]+$/.test(value) && /[0-9]/.test(value);
 }
 
-/** Keep the existing general search terms and numeric IDs in legacy keyword URLs. */
+/** Keep the existing general search terms and short numeric IDs in legacy keyword URLs; phone-length digits stay on the page. */
 export function customerKeywordUrlValue(keyword: string): string {
   const value = keyword.trim();
-  const privateValue = DIGITS.test(value) ? value.length > 12 : isPossibleCustomerPhone(value);
+  const privateValue = DIGITS.test(value) ? value.length >= 8 : isPossibleCustomerPhone(value);
   return privateValue ? CUSTOMER_FILTER_URL_MARKER : keyword;
 }
 

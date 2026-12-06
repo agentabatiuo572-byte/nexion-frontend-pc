@@ -319,7 +319,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
       </Panel>}
       </Panel>
       <Panel title="用户设备" flush className="e5-list-panel" actions={<ColumnPicker columns={columns} />}>
-        <FilterBar onClear={clear} canClear={!!activeFilters.length || !!customerFilter.value || customerFilter.changed} onSubmit={submitFilters} moreCount={Number(query.productCode !== "all") + Number(!!customerFilter.value)}
+        <FilterBar onClear={clear} canClear={!!activeFilters.length || !!customerFilter.value || customerFilter.changed} onSubmit={submitFilters} querying={loading} moreCount={Number(query.productCode !== "all") + Number(!!customerFilter.value)}
           result={customerFilter.changed ? "条件未应用" : undefined}
           applied={[...customerFilterChip(customerFilter, () => change({})), ...activeFilters.map(([key, value]) => ({ key, label: key === "simState" ? E5_STATES[value as E5SimState]?.label ?? String(value) : key === "source" ? SOURCES[String(value)] ?? String(value) : key === "productCode" ? products.get(String(value)) ?? String(value) : key === "userId" ? `只看用户 ${rows.find(row => row.userId === String(value))?.userNo ?? `系统编号 ${value}`}` : String(value), onRemove: () => { if (key === "keyword") setKeyword(""); change({ [key]: key === "keyword" || key === "userId" ? "" : "all" }); } }))]}
           notice={phoneNotice ? <CustomerFilterNotice reason={phoneNotice} /> : undefined}
