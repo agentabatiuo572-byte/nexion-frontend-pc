@@ -20,6 +20,8 @@ type TabId = "sync" | "skus" | "history" | "announcement" | "faq" | "revisions";
 
 const SKU_IMAGE_PREVIEW: CSSProperties = {
   height: "clamp(180px, 20vw, 280px)",
+  boxSizing: "border-box",
+  padding: 8,
   borderRadius: 8,
   background: "#0C0C0D",
   overflow: "hidden",
