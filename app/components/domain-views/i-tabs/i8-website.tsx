@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
   WEBSITE_LOCALES,
   fetchWebsiteOverview,
@@ -17,6 +17,23 @@ import {
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
 type TabId = "sync" | "skus" | "history" | "announcement" | "faq" | "revisions";
+
+const SKU_IMAGE_PREVIEW: CSSProperties = {
+  height: "clamp(180px, 20vw, 280px)",
+  borderRadius: 8,
+  background: "#0C0C0D",
+  overflow: "hidden",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+};
+
+const SKU_IMAGE: CSSProperties = {
+  display: "block",
+  width: "100%",
+  height: "100%",
+  objectFit: "contain",
+};
 
 const CLOCK_PRESETS = [
   { value: "Asia/Ho_Chi_Minh|VN", label: "越南时间（UTC+7 · VN）" },
@@ -777,9 +794,9 @@ export function I8Website() {
                           <div style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>
                             官网标准图（3:2 · {activeLocale.toUpperCase()} · {locData.stdImageUrl ? "当前语种专属图" : "沿用 EN 默认图"}）
                           </div>
-                          <div style={{ height: 120, borderRadius: 8, background: "#0C0C0D", overflow: "hidden", display: "grid", placeItems: "center" }}>
+                          <div style={SKU_IMAGE_PREVIEW}>
                             {stdUrl ? (
-                              <img src={toConsolePreviewUrl(stdUrl)} alt={`${sku.name} 标准图`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              <img src={toConsolePreviewUrl(stdUrl)} alt={`${sku.name} 标准图`} style={SKU_IMAGE} />
                             ) : (
                               <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>尚未上传，官网沿用内置默认图</span>
                             )}
@@ -835,9 +852,9 @@ export function I8Website() {
                           <div style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>
                             官网宽幅图（桌面叠卡 · {activeLocale.toUpperCase()} · {locData.wideImageUrl ? "当前语种专属图" : "沿用 EN 默认图"}）
                           </div>
-                          <div style={{ height: 120, borderRadius: 8, background: "#0C0C0D", overflow: "hidden", display: "grid", placeItems: "center" }}>
+                          <div style={SKU_IMAGE_PREVIEW}>
                             {wideUrl ? (
-                              <img src={toConsolePreviewUrl(wideUrl)} alt={`${sku.name} 宽幅图`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              <img src={toConsolePreviewUrl(wideUrl)} alt={`${sku.name} 宽幅图`} style={SKU_IMAGE} />
                             ) : (
                               <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>尚未上传，官网沿用内置宽幅图</span>
                             )}
