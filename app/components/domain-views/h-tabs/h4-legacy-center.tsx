@@ -1835,8 +1835,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
                   const money = row.realOutflowCount == null ? null : row.realOutflowCount > 0 ? row.amount : undefined;
                   return <Tr key={asset}>
                     <Td>{kind?.label ?? `其他奖励（${asset}）`}</Td>
-                    <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{row.count}</b> {asset.toUpperCase() === "COUPON" ? "张" : "笔"}</span></Td>
-                    <Td align="right">{money ? <span className="h4l-nowrap"><b className={`h4-num ${flowClass(money)}`}>{amountText(money)}</b> {asset.toUpperCase()}</span>
+                    <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{row.count}</b> <span className="h4-dim">{asset.toUpperCase() === "COUPON" ? "张" : "笔"}</span></span></Td>
+                    <Td align="right">{money ? <span className="h4l-nowrap"><b className={`h4-num ${flowClass(money)}`}>{amountText(money)}</b> <span className="h4-dim">{asset.toUpperCase()}</span></span>
                       : <span className="h4-dim">{money === undefined ? kind?.noMoney ?? "不发真钱" : "—"}</span>}</Td>
                   </Tr>;
                 })}</tbody>

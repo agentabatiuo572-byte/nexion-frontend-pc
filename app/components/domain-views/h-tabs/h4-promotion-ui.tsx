@@ -31,7 +31,7 @@ export function amountText(value: string | number | null | undefined, _whole = f
     return /^-?\d+(\.\d+)?$/.test(raw) ? amountDisplay(raw) : raw;
 }
 export const TEMPLATE_LABELS = { SKU_GIFT: '单设备赠礼', FIRST_PURCHASE: '首购礼', DIRECT_REFERRAL: '直邀首购双向礼', MULTI_PRODUCT: '多型号组合', REPURCHASE: '复购召回' } as const;
-const STATES: Record<string, string> = { DRAFT: '草稿', SCHEDULED: '待开始', ACTIVE: '进行中', PAUSED: '暂停新预留', ENDED: '已结束', ARCHIVED: '已归档', PENDING_APPROVAL: '待审批', APPROVED: '已批准', PUBLISHED: '已发布', PENDING: '待发放', READY: '待执行', PROCESSING: '处理中', ISSUED: '已发放', RETRYABLE_FAILED: '可重试失败', OUTCOME_UNKNOWN: '结果未知', REVERSAL_PENDING: '追回待处理', REVERSED: '已冲正', CANCELED: '已取消', CANCELLED: '已取消', MANUAL_REVIEW: '人工审阅', MATCHED: '符合条件', REJECTED: '不符合', UNKNOWN: '未知', COMPLETE: '完整', UNAVAILABLE: '不可用', DELAYED: '延迟', ELIGIBLE: '符合条件', INELIGIBLE: '不符合', AVAILABLE: '可用', SHORTAGE: '不足', BUYER: '购买者', DIRECT_INVITER: '直接邀请人', SUCCEEDED: '成功', FAILED: '失败', NOT_FOUND: '未查到原操作', REVOKED: '已撤销' };
+const STATES: Record<string, string> = { DRAFT: '草稿', SCHEDULED: '已排期', ACTIVE: '进行中', PAUSED: '已暂停', ENDED: '已结束', ARCHIVED: '已归档', PENDING_APPROVAL: '待审批', APPROVED: '已批准', PUBLISHED: '已发布', PENDING: '待发放', READY: '待执行', PROCESSING: '处理中', ISSUED: '已发放', RETRYABLE_FAILED: '可重试失败', OUTCOME_UNKNOWN: '结果未知', REVERSAL_PENDING: '追回待处理', REVERSED: '已冲正', CANCELED: '已取消', CANCELLED: '已取消', MANUAL_REVIEW: '人工审阅', MATCHED: '符合条件', REJECTED: '不符合', UNKNOWN: '未知', COMPLETE: '完整', UNAVAILABLE: '不可用', DELAYED: '延迟', ELIGIBLE: '符合条件', INELIGIBLE: '不符合', AVAILABLE: '可用', SHORTAGE: '不足', BUYER: '购买者', DIRECT_INVITER: '直接邀请人', SUCCEEDED: '成功', FAILED: '失败', NOT_FOUND: '未查到原操作', REVOKED: '已撤销' };
 export const labelState = (value: string) => STATES[value] || '状态未知';
 /** 放在「状态」列或「…状态」字段里：认不出的状态只写「未知」（TX-32、TX-40）。 */
 export const labelStatus = (value: string) => STATES[value] || '未知';
@@ -69,11 +69,13 @@ export function Notice({ title, children, kind = '' }: {
     children?: ReactNode;
     kind?: string;
 }) { return <RdNotice tone={NOTICE_TONE[kind] ?? 'neutral'} title={title}>{children}</RdNotice>; }
-export function Table({ headers, rows, label }: {
+export function Table({ headers, rows, label, right }: {
     headers: string[];
     rows: ReactNode[][];
     label?: string;
-}) { return <div className="h4-table"><RdTable label={label ?? headers.join('、')}><thead><tr>{headers.map(h => <Th key={h} scope="col">{h}</Th>)}</tr></thead><tbody>{rows.map((row, i) => <Tr key={i}>{row.map((cell, j) => <Td key={j}>{cell}</Td>)}</Tr>)}</tbody></RdTable></div>; }
+    /** 右对齐的列号：金额、数量、百分比（ST-02）。 */
+    right?: number[];
+}) { const align = (j: number) => right?.includes(j) ? 'right' as const : undefined; return <div className="h4-table"><RdTable label={label ?? headers.join('、')}><thead><tr>{headers.map((h, j) => <Th key={h} scope="col" align={align(j)}>{h}</Th>)}</tr></thead><tbody>{rows.map((row, i) => <Tr key={i}>{row.map((cell, j) => <Td key={j} align={align(j)}>{cell}</Td>)}</Tr>)}</tbody></RdTable></div>; }
 export function Stats({ items }: {
     items: Array<[
         string,

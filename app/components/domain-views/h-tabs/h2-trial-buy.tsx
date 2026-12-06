@@ -113,7 +113,7 @@ function listValue(items: readonly BuyDevice[]) {
 
 function AppState({ device }: { device: BuyDevice }) {
   if (device.appState === "hidden") return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={EyeOff}>否</StatusTag></span>} sub={hiddenText(device)} />;
-  if (device.appState === "soldOut") return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={PackageX}>售罄</StatusTag></span>} sub="显示为缺货" />;
+  if (device.appState === "soldOut") return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={PackageX}>是</StatusTag></span>} sub="缺货" />;
   return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={Eye}>是</StatusTag></span>} />;
 }
 

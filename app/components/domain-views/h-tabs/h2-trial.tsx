@@ -44,7 +44,7 @@ import type { EditSpec } from "../design-kit";
 import { AlertTriangle } from "lucide-react";
 import { BUY_CONFLICT, BUY_PENDING_NOTE, BUY_READ_FIRST, BUY_READ_INVALID, BUY_REPLAY_NOTE, BUY_SAVED, BuyListPendingNotice, EDIT_LOCKED, UNKNOWN_TOAST, BuySection, buyListRejection, buyReplayEdits, type BuyListDraft, type BuyListPending, type BuyListSubmitResult, type ReviewBuyReplay } from "./h2-trial-buy";
 import type { HCtx } from "./types";
-import { flowAmounts } from "./h-list-colors";
+import { listAmounts } from "./h-list-colors";
 import type { LeaveIntent } from "@/lib/nav/leave-navigation";
 import { TechInfo } from "../recovery-panel";
 
@@ -442,7 +442,7 @@ function ParamRow({ ctx, param, trialProducts, trialTarget, send, reach, blocked
           {scope.custom > 0 && <Fact k="不变">其他可购买设备 {scope.custom} 款（单独设了{scope.group}）</Fact>}
         </>}
       </Facts> : isProduct ? <Facts>
-        <Fact k="现在">{currentProduct?.name ?? (current || "未配置")}{productMissing && "，不在可选列表"}<Explain label="可选条件和商品编号" content={<>
+        <Fact k="现在">{currentProduct?.name ?? (current || "未配置")}{productMissing && current && "，不在可选列表"}<Explain label="可选条件和商品编号" content={<>
           <p>{help?.howMore}</p>
           <RecordList label="可选商品编号" records={trialProducts.map((product) => ({ id: product.productNo, value: product.name, reference: product.productNo }))} />
         </>} /></Fact>
@@ -451,7 +451,7 @@ function ParamRow({ ctx, param, trialProducts, trialTarget, send, reach, blocked
       </Facts> : undefined,
       ...(isProduct && buyListNos && !buyListNos.includes(current) ? { facts: <>
         <Facts>
-          <Fact k="现在">{currentProduct?.name ?? (current || "未配置")}{productMissing && "，不在可选列表"}<Explain label="可选条件和商品编号" content={<>
+          <Fact k="现在">{currentProduct?.name ?? (current || "未配置")}{productMissing && current && "，不在可选列表"}<Explain label="可选条件和商品编号" content={<>
             <p>{help?.howMore}</p>
             <RecordList label="可选商品编号" records={trialProducts.map((product) => ({ id: product.productNo, value: product.name, reference: product.productNo }))} />
           </>} /></Fact>
@@ -490,7 +490,7 @@ function ParamRow({ ctx, param, trialProducts, trialTarget, send, reach, blocked
     targetStatusUnknown ? "商城状态暂时无法判断" : typeof targetStatus === "string" && (!listingBlocked || statusExplainsBlock) && targetStatus,
     !targetStatusUnknown && !listingBlocked && currentDisplayProduct && stockText(currentDisplayProduct),
     listingBlocked && !statusExplainsBlock && buyProductReason(currentTarget.unavailableReason, currentTarget.status),
-    productMissing && "不在可选列表",
+    productMissing && current && "不在可选列表",
     // 阻断原因要看得见，不只放在灰按钮的提示里（OP-126）。
     deadEndLead,
   ].filter(Boolean).join(" · ");
@@ -1226,7 +1226,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
   if (j1Closed) issues.push({ key: "j1", tone: "danger", title: "试用已被紧急停用开关关闭", body: <>用户现在不能开始试用。{reach(j1Href) && <Link className="rd-link" href={j1Href} prefetch={false}>去紧急停用开关 →</Link>}</> });
   if (productBlocked) issues.push({ key: "product", tone: "danger", title: "试用目标商品不可用", body: product
     ? <>{stockText(product)} · {trialProductReason(product.unavailableReason)}</>
-    : <>商品编号 {productNo || "未配置"} 不在可选列表，用户现在不能开始试用。{reach(pricingHref) && <Link className="rd-link" href={pricingHref} prefetch={false}>到商品管理与上架条件核对「允许试用」</Link>}</> });
+    : <>{productNo ? <>商品编号 {productNo} 不在可选列表</> : "商品编号未配置"}，用户现在不能开始试用。{reach(pricingHref) && <Link className="rd-link" href={pricingHref} prefetch={false}>到商品管理与上架条件核对「允许试用」</Link>}</> });
   if (blockedTarget) issues.push({ key: "product", tone: "danger", title: "试用目标商品不可用", body: <>{buyProductReason(blockedTarget.unavailableReason, blockedTarget.status)}，用户现在不能开始试用。{reach(pricingHref) && <Link className="rd-link" href={pricingHref} prefetch={false}>到商品管理与上架条件查看</Link>}</> });
   if (phaseClosed) issues.push({ key: "phase", tone: "warn", title: "当前运营阶段不开放试用", body: <>用户现在不能开始试用。{reach(phaseHref) && <Link className="rd-link" href={phaseHref} prefetch={false}>去运营阶段设置 →</Link>}</> });
   if (!seatsKnown) issues.push({ key: "seats", tone: "warn", title: "今日实际剩余名额读不到", body: "请稍后刷新；读到之前，不能按这里判断用户今天还能不能领。" });
@@ -1362,7 +1362,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
                         <Tr key={row.session.sid} selected={row.session.sid === currentSid} onOpen={loading ? undefined : () => setCurrentSid(row.session.sid)}>
                           <Td><Cell main={trialOwnerLabel(row.session)} sub={<span data-mono="">{shortSid(row.session.sid)}</span>} title={row.session.sid} full /></Td>
                           <Td><Cell main={<StatusTag tone={row.tone} explain={TRIAL_STATE_HELP[row.session.state]}>{row.label}</StatusTag>} sub={row.session.pendingApproval && <StatusTag tone="warn">待审批</StatusTag>} /></Td>
-                          <Td align="right"><Cell num main={flowAmounts(shadowText(row.session.shadow))} /></Td>
+                          <Td align="right"><Cell num main={listAmounts(shadowText(row.session.shadow), false)} /></Td>
                           {canHandle && <Td sticky="end">{row.terminal ? "—" : <span className="rd-row-actions">{buttons.cancel}</span>}</Td>}
                         </Tr>
                       );

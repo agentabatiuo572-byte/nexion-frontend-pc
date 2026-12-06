@@ -926,7 +926,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
             <Fold title="技术信息" tone="role-other" inset summary="编号和版本">
               <Facts>
                 <Fact k="编号"><span data-mono="">{v.id}</span></Fact>
-                <Fact k="版本">{`v${v.version}`}</Fact>
+                <Fact k="版本"><span data-mono="">{`v${v.version}`}</span></Fact>
               </Facts>
             </Fold>
             {canWrite && <section className="h7-dispose" aria-label="删除和作废">

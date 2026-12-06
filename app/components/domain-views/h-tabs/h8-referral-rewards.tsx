@@ -1382,7 +1382,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                 {[[row.approverName, row.approverAccount], [row.proposerName, row.proposerAccount]].map(([name, account], i) => (
                   <Td key={i}>{row.trigger === "AUTO" || row.proposerName == null && row.approverName == null ? "—"
                     : <span className="h8-who"><span>{name ?? "未记录"}</span>{account && <small className="h8-acct">{account}</small>}</span>}</Td>))}
-                <Td><span className="h8-batch">{row.status === "SETTLED" ? <StatusTag tone="done" icon={Check}>已结算</StatusTag> : <StatusTag tone="warn" icon={CircleAlert}>未知</StatusTag>}<small>{row.trigger === "AUTO" ? "自动结算" : "手动结算"}</small></span></Td>
+                <Td><span className="h8-batch">{row.status === "SETTLED" ? <StatusTag tone="done" icon={Check}>已结算</StatusTag> : <StatusTag tone="warn" icon={CircleAlert}>未知</StatusTag>}<small>{row.trigger === "AUTO" ? "自动" : "手动"}</small></span></Td>
               </Tr>
             ))}
             {!data.recentSettlements.length && <TableMessage columns={10}>{pending > 0
