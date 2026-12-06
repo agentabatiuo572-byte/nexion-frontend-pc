@@ -37,7 +37,7 @@ export function CustomerCell({ row, href, lead }: { row: CustomerRow; href?: str
   const codeShown = id.kind === "user-code";
   const text = (
     <span className="rd-cell cust-cell-text">
-      <span className="rd-cell-main cust-cell-nick">{id.nick ?? <span className="cust-none">—</span>}</span>
+      <span className={id.nick ? "rd-cell-main cust-cell-nick" : "rd-cell-main"}>{id.nick ?? <span className="cust-none">—</span>}</span>
       <span className="rd-cell-sub" data-mono="">{second}</span>
       {id.userNo && !codeShown && <span className="rd-sr-only">，用户编码 {id.userNo}</span>}
     </span>
@@ -49,6 +49,13 @@ export function CustomerCell({ row, href, lead }: { row: CustomerRow; href?: str
     ? <IconTip label={<span className="cust-tip">{id.nick && <span className="cust-tip-nick">{id.nick}</span>}<span>用户编码 <span data-mono="">{id.userNo}</span></span></span>}>{face}</IconTip>
     : face;
   return <span className="cust-cell">{lead}{tipped}</span>;
+}
+
+/** 抽屉和确认框里一行写用户：昵称 手机号 · 用户编码（PRD 第 5 条：确认框照旧写用户编码，加手机号），号码和编码等宽（TX-28）。 */
+export function CustomerText({ row }: { row: CustomerRow }) {
+  const id = useCustomerIdentity(row);
+  const phone = id.kind === "full" || id.kind === "masked" ? id.value : undefined;
+  return <>{id.nick ? `${id.nick} ` : ""}{phone && <><span data-mono="">{phone}</span>{" · "}</>}{id.userNo && <span data-mono="">{id.userNo}</span>}</>;
 }
 
 /** 详情和抽屉里的「手机号」一项：完整号或脱敏号，没有写「—」（TX-31）。 */

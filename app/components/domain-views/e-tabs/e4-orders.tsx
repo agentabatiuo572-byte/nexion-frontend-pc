@@ -129,11 +129,11 @@ const shortNo = (value: string) => value.length > 24 ? `${value.slice(0, 12)}…
 const statusOption = (state: string) => ({ value: state, label: stateLabel(state) });
 /** 用户写「昵称 用户编码」（同 D1、D2），编码等宽（TX-28）；没有昵称或旧后端没有昵称键时只写编码。 */
 const nickOf = (order: EOrder) => order.nickname?.trim() ? operatorNicknameText(order.nickname.trim()) : undefined;
-/** phone：详情抽屉里在昵称后面加手机号（PRD 第 5 条），确认框不加，照旧写昵称和用户编码。 */
-function E4UserText({ order, phone }: { order: EOrder; phone?: boolean }) {
+/** 抽屉和确认框：昵称 手机号 · 用户编码（PRD 第 5 条）。 */
+function E4UserText({ order }: { order: EOrder }) {
   const nick = nickOf(order);
   const identity = useCustomerIdentity({ nickname: order.nickname, userNo: order.user, phoneFull: order.phoneFull, phoneMasked: order.phoneMasked });
-  const number = phone && (identity.kind === "full" || identity.kind === "masked") ? identity.value : undefined;
+  const number = (identity.kind === "full" || identity.kind === "masked") ? identity.value : undefined;
   return <>{nick ? `${nick} ` : ""}{number && <><span data-mono>{number}</span>{" · "}</>}<span data-mono>{order.user}</span></>;
 }
 
@@ -513,7 +513,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     ...(eff === "refunded" ? [o.refundAmountUsdt === null
       ? { label: "实退金额", value: "—", reason: `没有记录实退金额；原订单金额 ${e4Money(o.amt)}` }
       : { label: "实退金额", value: e4Money(o.refundAmountUsdt), reason: `原订单金额 ${e4Money(o.amt)}` }] : []),
-    { label: "对象", icon: User, tone: "users", value: <E4UserText order={o} phone />, reason: o.sku },
+    { label: "对象", icon: User, tone: "users", value: <E4UserText order={o} />, reason: o.sku },
     { label: "金额", icon: Coins, tone: "money", value: e4Money(o.amt), reason: e4Detail ? `${e4Detail.quantity} 台 · ${operatorOrderFact("type", e4Detail.orderType)}` : undefined },
     e4Detail
       ? { label: "付款来源", value: `${operatorOrderFact("payment", e4Detail.paymentMethod)} · ${operatorOrderFact("paymentStatus", e4Detail.paymentStatus)}`, reason: e4Detail.paymentNo ? <span data-mono>{e4Detail.paymentNo}</span> : undefined }

@@ -8,7 +8,7 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { CustomerCell, CustomerFilterField, CustomerPhone } from "../customer-cell";
+import { CustomerCell, CustomerFilterField, CustomerPhone, CustomerText } from "../customer-cell";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, Receipt, RefreshCw, Route, Search, SearchCheck, Shield, ShieldAlert, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -1222,7 +1222,7 @@ function reviewFacts(row: D2Withdrawal, action: D2ReviewAction, bank: D2BankPayo
       {action === "APPROVE" && bankRow && <Fact k="收款账号"><span data-mono>{bank ? `${bank.bankName} ${bank.maskedAccount}` : "读取中，请在详情里核对"}</span></Fact>}
       {action === "APPROVE" && !bankRow && <Fact k="收款地址"><span data-mono>{row.targetAddress}</span></Fact>}
       {action === "APPROVE" && <Fact k="收款网络">{payoutChannel(row)}</Fact>}
-      <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
+      <Fact k="用户"><CustomerText row={row} /></Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
       {action !== "REFUND" && <Fact k="风险">{riskFact(row)}</Fact>}
       {action !== "REFUND" && <Fact k="命中规则">{hitRulesText(row)}</Fact>}
@@ -1252,7 +1252,7 @@ function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
       {close && <Fact k="已退回金额">{amountText(row.amount)} {row.asset}</Fact>}
       <Fact k={close ? "已退回 UVT 抵扣" : "退回 UVT 抵扣"}>{row.nexBurned > 0 ? `${row.nexBurned} UVT` : "这笔没有 UVT 抵扣"}</Fact>
       {!close && <Fact k="钱的去向">{accountNormal ? "退回用户余额" : "退回用户余额，钱留在余额里随账户处置"}</Fact>}
-      <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
+      <Fact k="用户"><CustomerText row={row} /></Fact>
       <Fact k="账户" tone={accountNormal ? undefined : "warn"}>{userStatusLabel(row.userStatus)}</Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
       {/* 提现现在的状态常显，和账户状态各写一行（D2 5.2）。不上色：框里的橙红已有不能撤销、账户、风险三处（VS-107）。 */}
@@ -1276,7 +1276,7 @@ function retryFacts(row: D2Withdrawal, copyAddress: () => void, coverage: ReactN
         <span style={{ whiteSpace: "nowrap" }}>{row.targetAddress.slice(Math.ceil(row.targetAddress.length / 2))}{" "}
         <IconButton aria-label="复制收款地址" data-size="sm" onClick={copyAddress}><Copy size={13} aria-hidden /></IconButton></span></span></Fact>
       <Fact k="收款网络">{payoutChannel(row)}</Fact>
-      <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
+      <Fact k="用户"><CustomerText row={row} /></Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
       <Fact k="风险">{riskFact(row)}</Fact>
       <Fact k="命中规则">{hitRulesText(row)}</Fact>
@@ -1809,7 +1809,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           facts: <Facts>
             <Fact k="状态">{stateChanged ? <Change from={withdrawalLabel(row)} to={state} settled /> : state}</Fact>
             <Fact k="提现单"><span data-mono>{current.withdrawalNo}</span></Fact>
-            <Fact k="用户">{operatorNicknameText(current.nickname)} {current.userNo}</Fact>
+            <Fact k="用户"><CustomerText row={current} /></Fact>
             <Fact k="金额">{amountText(current.amount)} {current.asset}</Fact>
             {latestBlock ? <Fact k="不能结束">{latestBlock.why}</Fact> : <Fact k="最新说明">{lifecycleSummary(current)}</Fact>}
           </Facts>,

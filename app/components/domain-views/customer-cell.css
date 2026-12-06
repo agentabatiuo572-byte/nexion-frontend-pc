@@ -3,6 +3,8 @@
 .cust-cell-face { display: block; min-width: 0; color: inherit; text-decoration: none; border-radius: var(--rd-radius-tag); }
 .cust-cell-face:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
 /* 能进详情：昵称带下划线认出能点（VS-06），第二行手机号跟着变亮。 */
+/* 没有昵称时「—」不画下划线，改由第二行带下划线认出能点。 */
+.cust-cell-face[data-link] .cust-cell-text:not(:has(.cust-cell-nick)) .rd-cell-sub { text-decoration: underline; text-decoration-color: var(--rd-text-3); text-underline-offset: 3px; }
 .cust-cell-face[data-link] .cust-cell-nick { text-decoration: underline; text-decoration-color: var(--rd-text-3); text-underline-offset: 3px; }
 @media (hover: hover) and (pointer: fine) {
   .cust-cell-face[data-link]:hover .cust-cell-nick { text-decoration-color: var(--rd-text); }
