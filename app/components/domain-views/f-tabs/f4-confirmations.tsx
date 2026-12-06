@@ -115,7 +115,7 @@ export function f4Confirmation(ctx: FViewCtx, snapshot: F4ConfirmationSnapshot, 
   const usage = data.quotaUsages.find(row => action === `F.quota.usage.${row.id}.status`)!;
   const paramKey = action;
   const productName = (usage: typeof data.quotaUsages[number]) => data.quotaRows.find(row => (usage.quotaCode && row.quotaCode === usage.quotaCode) || (usage.productNo && row.productNo === usage.productNo))?.name ?? (usage.productNo || usage.quotaCode);
-  const money = (value: number | string | null | undefined) => value == null ? "尚未认可" : `${String(value)} USDT`;
+  const money = (value: number | string | null | undefined) => value == null ? "—" : `${String(value)} USDT`;
   let spec: McSpec;
   switch (true) {
     case action === "settle": {
@@ -436,7 +436,7 @@ export function f4Confirmation(ctx: FViewCtx, snapshot: F4ConfirmationSnapshot, 
       coverageCheck: "批准执行时还会检查兑付覆盖率，读不到也不执行。",
       facts: <Facts>
         <Fact k="申请金额" lead tone="role-1" unit="USDT">{moneyText(packet!.budgetUsdt)}</Fact>
-        <Fact k="认可金额">{packet!.financeReview.recognizedBudgetUsdt == null ? "尚未认可" : `${moneyText(packet!.financeReview.recognizedBudgetUsdt)} USDT`}</Fact>
+        <Fact k="认可金额">{packet!.financeReview.recognizedBudgetUsdt == null ? "—" : `${moneyText(packet!.financeReview.recognizedBudgetUsdt)} USDT`}</Fact>
         <Fact k="类别">{ambassadorBucketLabel(packet!.bucket)}</Fact>
         <Fact k="材料">第 {packet!.materialRevision} 版 · 业务核验和财务核验都已通过</Fact>
         <Fact k="谁来批">另一位超级管理员</Fact>
