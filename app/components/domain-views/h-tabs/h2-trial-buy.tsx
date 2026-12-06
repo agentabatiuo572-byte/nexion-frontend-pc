@@ -668,7 +668,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
                 const reason = listed && candidate.appState === "hidden"
                   ? retainedHint(candidate)
                   : unavailable && on ? `${hiddenText(candidate)}，不能新增，请取消勾选`
-                  : unavailable ? <>不能选：{hiddenText(candidate)}{hiddenText(candidate) === LISTING_BLOCKED && "，商城里也不显示"}{reach(pricingHref(candidate.productNo)) && <> <Link className="rd-link" href={pricingHref(candidate.productNo)} prefetch={false}>到商品管理与上架条件查看</Link></>}</> : undefined;
+                  : unavailable ? <>不能选：{hiddenText(candidate)}{hiddenText(candidate) === LISTING_BLOCKED && "，商城里也不显示"}{reach(pricingHref(candidate.productNo)) && <> <Link className="rd-link" href={pricingHref(candidate.productNo)} prefetch={false}>去商品管理与上架条件 →</Link></>}</> : undefined;
                 const editOpen = pricing && on && !locked && !unavailable && editing.includes(candidate.productNo);
                 const errors = pricing && on && !locked ? Object.keys(editErrors(editOf(candidate.productNo))).length : 0;
                 const name = productName(candidate);

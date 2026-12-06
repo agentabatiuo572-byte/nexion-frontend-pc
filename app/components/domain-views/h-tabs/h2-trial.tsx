@@ -494,7 +494,7 @@ function ParamRow({ ctx, param, trialProducts, trialTarget, send, reach, blocked
     // 阻断原因要看得见，不只放在灰按钮的提示里（OP-126）。
     deadEndLead,
   ].filter(Boolean).join(" · ");
-  const productLink = isProduct && reach(productHref) && <Link className="rd-link" href={productHref} prefetch={false}>到商品管理与上架条件查看</Link>;
+  const productLink = isProduct && reach(productHref) && <Link className="rd-link" href={productHref} prefetch={false}>去商品管理与上架条件 →</Link>;
 
   return (
     <ConfigRow
