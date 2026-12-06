@@ -144,7 +144,7 @@ export function F3Placements() {
           {data.records.map(row => <Tr key={row.memberUserId}>
             <Td><Cell main={<span data-mono>{row.memberUserId}</span>} /></Td>
             <Td>{legTag(row.leg)}</Td>
-            <Td>{row.assignmentSource === "AUTO" ? "自动分组" : row.assignmentSource === "MANUAL" ? "人工分组" : "—"}</Td>
+            <Td>{row.assignmentSource === "AUTO" ? "自动" : row.assignmentSource === "MANUAL" ? "人工" : "—"}</Td>
             <Td><Cell num main={<ListTime value={row.assignedAtIso ?? row.assignedAt} />} /></Td>
             <Td>{row.assignedBy || "—"}</Td>
             <Td data-fit="">{row.leg ? <span className="f3-weak">已分组</span> : canWrite ? <span className="f3-row-actions">{(["A", "B"] as const).map(leg => <Button key={leg} size="sm" disabled={busy || !!pending} onClick={() => selectIntent({ownerUserId: data.ownerUserId, memberUserId: row.memberUserId, leg})}>分到 {leg} 组</Button>)}</span> : <span className="f3-weak">只读</span>}</Td>

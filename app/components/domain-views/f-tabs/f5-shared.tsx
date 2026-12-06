@@ -52,9 +52,10 @@ export const STATUS_META: Record<string, { name: string; tone: StateTone; icon: 
 
 export const statusName = (status: string) => STATUS_META[status]?.name ?? "状态未知";
 
-export function StatusBadge({ status, explain = true }: { status: string; explain?: boolean }) {
+/** short：前面已有「状态」二字（状态列）时，认不出的状态写「未知」（05 TX-40）；没有这个名字的地方写全「状态未知」。 */
+export function StatusBadge({ status, explain = true, short }: { status: string; explain?: boolean; short?: boolean }) {
   const meta = STATUS_META[status];
-  if (!meta) return <StatusTag tone="warn" icon={CircleHelp}>状态未知</StatusTag>;
+  if (!meta) return <StatusTag tone="warn" icon={CircleHelp}>{short ? "未知" : "状态未知"}</StatusTag>;
   return <StatusTag tone={meta.tone} icon={meta.icon} explain={explain ? meta.text : undefined}>{meta.name}</StatusTag>;
 }
 
@@ -66,7 +67,7 @@ export const isGrouped = (row: Pick<F5CommissionEvent, "settlementNo" | "kind">)
 export function reissueOutcome(kind: string, coolingDays?: number) {
   if (kind !== "network" && kind !== "binary") return "批准后立即解锁";
   if (coolingDays === undefined) return "批准后进入冷却期";
-  return coolingDays > 0 ? `批准后进入冷却期，${coolingDays} 天后可解锁` : "批准后进入冷却期，批准时到期";
+  return `批准后进入冷却期（现在 ${coolingDays} 天）`;
 }
 
 /** 用户编码：U 加 8 位数字，和后端给的 user 一个写法。编号不加千分位。 */
@@ -96,11 +97,14 @@ export const percentText = (value: number | string, digits = 2) => {
   return groupDigits(width ? `${int}.${frac.padEnd(width, "0")}` : int);
 };
 
-/** 逐笔金额：每格写自己的位数（最少 2 位、不舍入），数字等宽右对齐，币种单独占固定宽度；悬停看后端原值。 */
-export function Money({ value, currency }: { value: number | string; currency: string }) {
+/**
+ * 逐笔金额：每格写自己的位数（最少 2 位、不舍入），数字等宽右对齐，币种单独占固定宽度；悬停看后端原值。
+ * 列表里奖励是往来的钱：数字用角色二青，0 淡一档（06 VS-17），币种弱色。plain：详情里没有图标底，数字用正文色（VS-14）。
+ */
+export function Money({ value, currency, plain }: { value: number | string; currency: string; plain?: boolean }) {
   return (
     <span className="f5-money" title={`系统记录的原值 ${value} ${currency}`}>
-      <span className="f5-money-num">{amountText(value)}</span>
+      <span className={plain ? "f5-money-num" : Number(value) === 0 ? "f5-money-num rd-cat-flow rd-cat-zero" : "f5-money-num rd-cat-flow"}>{amountText(value)}</span>
       <span className="f5-money-cur">{currency}</span>
     </span>
   );

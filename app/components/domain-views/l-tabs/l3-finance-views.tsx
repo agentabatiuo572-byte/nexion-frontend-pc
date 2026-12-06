@@ -8,6 +8,7 @@ import type { ReactNode } from "react";
 import { BarList, Cell, Donut, Explain, Figure, Fold, Table, Td, Th, Tr, type ChartSlot } from "@/app/components/rd";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
+import { Cat } from "./l-cat";
 
 /** 后端金额是两位小数；页面把几项加起来时去掉浮点误差（0.1 + 0.2），不改精度。 */
 export const cents = (value: number) => Math.round(value * 100) / 100;
@@ -36,15 +37,15 @@ export function RevenueFigure({ streams, total }: { streams: readonly RevenueStr
   const digits = amountDigits([total, ...streams.flatMap((row) => [row.amount, row.previous])]);
   const table = (
     <Table label="四类收入的金额、占比和较上期" className="l3-revenue-table">
-      <thead><tr><Th>收入来源</Th><Th align="right">本期金额</Th><Th align="right">占比</Th><Th align="right">较上期</Th></tr></thead>
+      <thead><tr><Th>收入来源</Th><Th align="right">本期金额（USDT）</Th><Th align="right">占比</Th><Th align="right">较上期 / 上期（USDT）</Th></tr></thead>
       <tbody>
         {streams.map((row) => (
           <Tr key={row.key}>
             <Td><Cell main={<span className="l3-name"><span className="rd-chart-swatch" data-slot={row.slot} aria-hidden />{row.name}<Explain label={`${row.name}怎么算`} content={<><p>{row.explain}</p><p>来源：{row.source}。</p></>} /></span>} /></Td>
-            <Td align="right"><Cell num main={usdt(row.amount, digits)} /></Td>
+            <Td align="right"><Cell num main={<Cat kind="flow" value={amountText(row.amount, digits)} />} /></Td>
             <Td align="right"><Cell num main={row.share === null ? "—" : `${row.share.toFixed(1)}%`} /></Td>
             <Td align="right"><Cell num main={<span className="l3-delta" data-dir={row.momDelta === null || row.momDelta === 0 ? undefined : row.momDelta > 0 ? "up" : "down"}>{row.momDelta === null ? "—" : `${row.momDelta > 0 ? "+" : ""}${row.momDelta.toFixed(1)}%`}</span>}
-              sub={`上期 ${usdt(row.previous, digits)}`} /></Td>
+              sub={<Cat kind="flow" value={amountText(row.previous, digits)} />} /></Td>
           </Tr>
         ))}
       </tbody>
@@ -183,13 +184,13 @@ export function MaturityGroups({ parts, groups, footer }: { parts: readonly Matu
       {footer}
       <Fold inset title="四段明细" summary={`${groups.length} 段 · 每段三类各多少`}>
         <Table label="未来 30 天四段、三类的到期金额" className="l3-groups-table">
-          <thead><tr><Th>时间段</Th>{parts.map((part) => <Th key={part.key} align="right">{part.name}</Th>)}<Th align="right">合计</Th></tr></thead>
+          <thead><tr><Th>时间段</Th>{parts.map((part) => <Th key={part.key} align="right">{part.name}（USDT）</Th>)}<Th align="right">合计（USDT）</Th></tr></thead>
           <tbody>
             {groups.map((group, index) => (
               <Tr key={group.key}>
                 <Td><Cell num main={group.label} sub={`${group.days} 天`} /></Td>
-                {parts.map((part, partIndex) => <Td key={part.key} align="right"><Cell num main={amountText(group.values[partIndex], digits)} /></Td>)}
-                <Td align="right"><Cell num main={usdt(totals[index], digits)} /></Td>
+                {parts.map((part, partIndex) => <Td key={part.key} align="right"><Cell num main={<Cat kind="flow" value={amountText(group.values[partIndex], digits)} />} /></Td>)}
+                <Td align="right"><Cell num main={<Cat kind="flow" value={amountText(totals[index], digits)} />} /></Td>
               </Tr>
             ))}
           </tbody>

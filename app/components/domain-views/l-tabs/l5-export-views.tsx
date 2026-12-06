@@ -95,13 +95,14 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon?: LucideIcon
 
 const LEGACY_PENDING = new Set(["PENDING_CONFIRM", "PENDING_SPLIT_CONFIRM"]);
 
-export function taskStatus(task: LExportTask): { label: string; tone: StateTone; icon?: LucideIcon; explain: string } {
+/** short：状态列里前面已有「状态」二字，认不出的写「未知」（05 TX-40）；详情「现在」一行写全。 */
+export function taskStatus(task: LExportTask, short = false): { label: string; tone: StateTone; icon?: LucideIcon; explain: string } {
   if (!task.supported) return { label: "历史类型已关闭", tone: "neutral", explain: "这种导出类型现在已关闭，只保留记录，不能下载或重新发起。" };
   if (task.st === "READY" && !task.snapshotAvailable) return { label: "没有文件", tone: "neutral", explain: "这份任务没有保存文件，不能下载；需要的话重新创建一份。" };
   // 没有原文件或这类不能重新发起时，不写「可以重新发起」；原因在「最近一次说明」里。
   if (task.st === "FAILED" && !task.acts.includes("retry")) return { ...STATUS.FAILED, explain: "不能重新发起。" };
   if (task.st === "EXPIRED" && !task.acts.includes("retry")) return { ...STATUS.EXPIRED, explain: "不能重新发起，要用请重新导出一份。" };
-  return STATUS[task.st] ?? { label: "状态未知", tone: "warn", explain: `这个状态页面认不出（${task.st}），请刷新；仍然这样请联系技术同事。` };
+  return STATUS[task.st] ?? { label: short ? "未知" : "状态未知", tone: "warn", explain: `这个状态页面认不出（${task.st}），请刷新；仍然这样请联系技术同事。` };
 }
 
 export function TaskStatusTag({ task, unknown, held, rerun }: { task: LExportTask; unknown?: boolean; held?: "MASKING_CONFLICT" | "MASKING_UNCONFIRMED"; rerun?: RerunOutcome }) {
@@ -115,7 +116,7 @@ export function TaskStatusTag({ task, unknown, held, rerun }: { task: LExportTas
   // 文件在、但模式没确认：不写「可下载」，原因写在这一行的操作列。
   const status = held && task.st === "READY"
     ? { tone: "neutral" as const, icon: Clock3, label: "已生成", explain: "文件已生成，但没确认是完整还是脱敏，暂不能下载；原因写在这一行的操作列。" }
-    : taskStatus(task);
+    : taskStatus(task, true);
   return (
     <span className="l5-status">
       {/* 改规则前的待放行任务：后端记的说明还是「待另一管理员审批放行」（OpsBiService 创建时写入），不再摆出来。 */}
@@ -251,7 +252,7 @@ export function AuditTable({ rows, loading, error }: { rows: LExportAuditRow[]; 
             <Td><Cell main={row.who} title={row.who} /></Td>
             <Td grow><Cell main={row.what} sub={row.chain} title={`${row.what} · ${row.chain}`} /></Td>
             <Td align="right"><Cell num main={String(row.rows)} /></Td>
-            <Td><span className="l5-pii">{row.pii ? <StatusTag tone="warn">含隐私</StatusTag> : <span className="l5-weak">无隐私</span>}<MaskTag mask={row.mask} pii={row.pii} policy={row.maskingPolicy} /></span></Td>
+            <Td><span className="l5-pii">{row.pii ? <StatusTag tone="warn">含隐私</StatusTag> : <span className="l5-weak">无</span>}{(row.pii || row.mask !== "—") && <MaskTag mask={row.mask} pii={row.pii} policy={row.maskingPolicy} />}</span></Td>
             <Td><span className="l5-weak l5-nowrap">{row.dl}</span></Td>
           </Tr>
         ))}

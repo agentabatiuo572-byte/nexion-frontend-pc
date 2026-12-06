@@ -46,7 +46,7 @@ const materialRecovery = createFDirectRecovery(reviewAttempts, materialScope, re
     ? "network_f4_ambassador_material_review" : "network_f4_ambassador_finance_review"));
 
 function money(value: number | string | null | undefined) {
-  return value == null ? "尚未认可" : `${moneyText(value)} USDT`;
+  return value == null ? "—" : `${moneyText(value)} USDT`;
 }
 
 function ReviewRecord({ review, title }: { review: F4AmbassadorReview; title: string }) {
@@ -95,14 +95,14 @@ const REVIEW_TAG: Record<F4AmbassadorReview["status"], { text: string; tone: "ok
   PENDING: { text: "待核验", tone: "neutral" },
 };
 
-/** 一次核验的结论卡：结论、谁、什么时候、理由、人数或认可金额。null 的认可金额是「尚未认可」，不是 0。 */
+/** 一次核验的结论卡：结论、谁、什么时候、理由、人数或认可金额。null 的认可金额写「—」，不是 0；还没核验看结论标签（05 TX-40）。 */
 function ReviewCard({ review, title, stage, venue }: { review: F4AmbassadorReview; title: string; stage: "BUSINESS" | "FINANCE"; venue: boolean }) {
   const tag = REVIEW_TAG[review.status] ?? REVIEW_TAG.PENDING;
   return <div className="f4-review-card" data-status={review.status}>
     <span className="f4-review-head"><b>{title}</b><StatusTag tone={tag.tone} icon={review.status === "NEEDS_MORE" ? AlertCircle : undefined}>{tag.text}</StatusTag></span>
     <KeyValues rows={[
       { key: "who", label: "核验人", value: review.reviewerLabel ? maskAuditActor(review.reviewerLabel) : "—", sub: review.reviewedAt ? <ListTime value={review.reviewedAt} /> : undefined },
-      ...(stage === "FINANCE" ? [{ key: "amount", label: "认可金额", value: review.recognizedBudgetUsdt == null ? "尚未认可" : `${moneyText(review.recognizedBudgetUsdt)} USDT` }]
+      ...(stage === "FINANCE" ? [{ key: "amount", label: "认可金额", value: review.recognizedBudgetUsdt == null ? "—" : `${moneyText(review.recognizedBudgetUsdt)} USDT` }]
         : venue ? [{ key: "people", label: "有效去重人数", value: review.verifiedAttendees == null ? "—" : `${count(review.verifiedAttendees)} 人` }] : []),
       { key: "reason", label: "理由", value: review.reason || "—" },
     ]} />
@@ -244,7 +244,7 @@ function MaterialDrawer({ application, ctx, onClose, actorId }: {
                   </li>;
                 })}
               </ul> : <p className="f4-muted">{packet.bucket ? "暂无材料要求" : "等待申请人明确补齐申请类别"}</p>}
-              <KeyValues rows={[{ key: "statement", label: "申请人说明", value: packet.statement || "申请人尚未填写说明" }]} />
+              <KeyValues rows={[{ key: "statement", label: "申请人说明", value: packet.statement || "—" }]} />
             </section>
             <section className="f4-mat-section" aria-labelledby={`f4-mat-reviews-${application.id}`}>
               <h3 id={`f4-mat-reviews-${application.id}`}>两次核验（第 {packet.materialRevision} 版材料）<span className="f4-muted"> · 时间为{zoneNote()}</span></h3>

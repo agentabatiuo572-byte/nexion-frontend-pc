@@ -117,7 +117,7 @@ export function F4Leaderboard({ ctx, data }: { ctx: FViewCtx; data: F4Leadership
         <dl className="f4-board-facts">
           <div><dt>{board.paused ? "暂停时奖池" : "本期奖池"}</dt><dd>{available ? <>{usdt(current!.poolUsdText ?? current!.poolUsd)}<small>USDT</small></> : "—"}</dd></div>
           <div><dt>{board.paused ? "暂停时参赛人数" : "参赛人数"}<Explain label="参赛人数怎么算" content={`参与这个榜排名的人数，这个榜最多统计 ${limit} 人，不是全部用户。`} /></dt><dd>{available ? <>{count(current!.participantCount)}<small>人</small></> : "—"}</dd></div>
-          <div><dt>有奖励的名次</dt><dd>{available ? (current!.topN > 0 ? `前 ${current!.topN} 名` : "没有奖励名次") : "—"}</dd></div>
+          <div><dt>有奖励的名次</dt><dd>{available ? (current!.topN > 0 ? `前 ${current!.topN} 名` : "无") : "—"}</dd></div>
           <div><dt>{board.paused ? "暂停时门槛" : "上榜门槛"}</dt><dd>{available ? minPointsText(current!.minComputePoints) : "—"}</dd></div>
           <div className="f4-board-span"><dt>统计时段</dt><dd>{available ? periodRange(current!.fromInclusive, current!.toExclusive, current!.businessTimezone, data.settlementZone) : "—"}</dd></div>
           <div><dt>取数时间</dt><dd>{available ? stamp(current!.snapshotAt) : "—"}</dd></div>
