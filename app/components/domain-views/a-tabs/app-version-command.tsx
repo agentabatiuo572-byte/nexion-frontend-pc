@@ -62,8 +62,10 @@ export function PolicyChanges({ before, after }: { before: Policy | null; after:
       to={isSigningRelease(after) ? "超级签人工核对" : after?.sha256 || "—"} /></Fact>
     {languageOptions.map(({ value, label }) => <Fact key={value} k={`${label} · 更新说明`}>
       <Change from={before?.notes[value] || "—"} to={after?.notes[value] || "—"} /></Fact>)}
-    {languageOptions.map(({ value, label }) => <Fact key={value} k={`${label} · 强更原因`}>
-      <Change from={before?.reasons[value] || "—"} to={after?.reasons[value] || "—"} /></Fact>)}
+    {((before?.minBuild ?? 1) > 1 || (after?.minBuild ?? 1) > 1) && languageOptions.map(({ value, label }) =>
+      <Fact key={value} k={`${label} · 强更原因`}><Change
+        from={before && before.minBuild > 1 ? before.reasons[value] || "—" : "—"}
+        to={after && after.minBuild > 1 ? after.reasons[value] || "—" : "—"} /></Fact>)}
   </Facts></details></div>;
 }
 

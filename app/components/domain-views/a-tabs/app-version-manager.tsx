@@ -149,7 +149,8 @@ function VersionDetails({ state, pending, blockedReason, replayReadBlock, isPlat
           </Facts>}
           <Segments label="预览语言" value={language} items={languageOptions} onChange={setLanguage} />
           {shown && <div className="av-notes"><h3>更新说明</h3><p lang={language}>{shown.notes[language]}</p>
-            {shown.reasons[language] && <><h3>必须更新的原因</h3><p lang={language}>{shown.reasons[language]}</p></>}</div>}
+            {shown.updateType === "package" && shown.minBuild > 1 && shown.reasons[language] &&
+              <><h3>必须更新的原因</h3><p lang={language}>{shown.reasons[language]}</p></>}</div>}
           {state.status !== "idle" && <Steps label="发布步骤" items={(state.autoPublishOnApproval
             ? ["准备草稿", "超管审批后发布并推送"] : ["准备草稿", "独立审批", state.androidPublishPush ? "发布并推送" : "发布生效"]).map((label, index) =>
             ({ label, state: index < step ? "done" : index === step ? "current" : "todo" }))} />}
