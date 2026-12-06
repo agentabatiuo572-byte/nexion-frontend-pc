@@ -51,7 +51,7 @@ const HEALTH: Record<string, { text: string; tone: "ok" | "warn" | "danger" }> =
   stale: { text: "没有新样本", tone: "warn" },
   awaiting_samples: { text: "样本不足", tone: "warn" },
 };
-const healthOf = (status: string) => HEALTH[status] ?? { text: "状态不明", tone: "warn" as const };
+const healthOf = (status: string) => HEALTH[status] ?? { text: "状态未知", tone: "warn" as const };
 const HEALTH_RULE = "近 5 分钟全部样本不少于 20 个、有成功记录、失败率低于 5% 才算正常。地区过滤开着时，经过可信代理、要判断地区的 App 请求给每个识别源各记一个样本。";
 
 /** 问号里分行写：名称加一句话，一段一行。 */
@@ -956,7 +956,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
                   ? <StatusTag tone="neutral" icon={Unplug} explain="这个入口的单独规则设不了也不会生效；封锁名单和受限名单照常管它。">还没接入</StatusTag>
                   : <span className="j2-mode" data-mode={entry.source}>{entry.sourceLabel || MODE_TEXT[entry.source === "explicit" ? "explicit" : "derived"]}</span>}</Td>
                 <Td>{entry.countries.length === 0
-                  ? <span className="j2-muted">{entry.source === "derived" ? "没有，跟随全局" : "—"}</span>
+                  ? <span className="j2-muted">{entry.source === "derived" ? "无" : "—"}</span>
                   : <span className="j2-entry-cc" title={entry.countries.map((cc) => countryName(cc, countryNames)).join("、")}>
                     {entry.countries.slice(0, 3).map((cc) => <span key={cc} className="j2-cc" data-small=""><CountryLabel cc={cc} names={countryNames} /></span>)}
                     {entry.countries.length > 3 && <span className="j2-more">+{entry.countries.length - 3}</span>}
@@ -1047,7 +1047,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
               <Input type="search" className="j2-filter-search" aria-label="在名单里找国家代码或名称" placeholder="找国家代码或名称" value={countryQuery} onChange={(event) => setCountryQuery(event.target.value)} />
             </div>
             <Table label="名单国家明细" className="j2-country-table">
-              <thead><tr><Th>国家或地区</Th><Th>状态</Th><Th align="right">近 24 小时拦截</Th><Th align="right">按账户国家</Th><Th>最近改动</Th><Th>理由</Th></tr></thead>
+              <thead><tr><Th>国家或地区</Th><Th>状态</Th><Th align="right">近 24 小时拦截</Th><Th align="right">按账户国家 · 余额（USDT）</Th><Th>最近改动</Th><Th>理由</Th></tr></thead>
               <tbody>
                 {policyRows.length === 0
                   ? <TableMessage columns={6}>没有找到「{countryQuery.trim()}」</TableMessage>
@@ -1056,7 +1056,11 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
                       <Td><CountryLabel cc={row.cc} names={countryNames} /></Td>
                       <Td>{row.status === "blocked" ? <StatusTag tone="neutral" icon={Ban}>封锁</StatusTag> : <StatusTag tone="neutral" icon={ShieldMinus}>受限</StatusTag>}</Td>
                       <Td align="right"><span className="j2-num" data-zero={hitText(row.cc) === "0" || hitText(row.cc) === "—" ? "" : undefined}>{hitText(row.cc)}</span></Td>
-                      <Td align="right"><Cell num main={`${count(row.activeUsers)} 位`} sub={`${usdtSum([row.walletUsdt])} USDT`} /></Td>
+                      <Td align="right"><Cell num main={`${count(row.activeUsers)} 位`} sub={(() => {
+                        // 这些账户的钱包余额是持有的钱（06 VS-17）：数字金色，0 淡一档；币种都是 USDT，写在列头（05 TX-19）。
+                        const held = usdtSum([row.walletUsdt]);
+                        return /^-?[\d,]+(\.\d+)?$/.test(held) ? <span className={`rd-cat-hold${/^-?0(\.0+)?$/.test(held) ? " rd-cat-zero" : ""}`}>{held}</span> : held;
+                      })()} /></Td>
                       <Td><Cell num main={<ListTime value={row.updatedAt} />} sub={row.operator || undefined} /></Td>
                       <Td grow><Cell main={row.reason || "—"} title={row.reason || undefined} /></Td>
                     </Tr>
@@ -1116,8 +1120,8 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
                     <Tr key={row.id}>
                       <Td><Cell num main={<ListTime value={row.recordedAt} />} /></Td>
                       <Td><CountryLabel cc={row.countryCode} names={{ ...countryNames, [row.countryCode]: countryNames[row.countryCode] ?? row.countryName }} /></Td>
-                      <Td>{row.endpointKey === null || row.endpointKey === "" ? unknownText : <Cell main={endpointLabels[row.endpointKey] ?? "未登记的入口"} title={endpointLabels[row.endpointKey] ? undefined : row.endpointKey} />}</Td>
-                      <Td>{row.source === null || row.source === "" ? unknownText : <Cell main={edgeSourceLabels[row.source] ?? "未登记的识别源"} title={edgeSourceLabels[row.source] ? undefined : row.source} />}</Td>
+                      <Td>{row.endpointKey === null || row.endpointKey === "" ? unknownText : <Cell main={endpointLabels[row.endpointKey] ?? "未登记"} title={endpointLabels[row.endpointKey] ? undefined : row.endpointKey} />}</Td>
+                      <Td>{row.source === null || row.source === "" ? unknownText : <Cell main={edgeSourceLabels[row.source] ?? "未登记"} title={edgeSourceLabels[row.source] ? undefined : row.source} />}</Td>
                       <Td>{row.userNo === null || row.userNo === "" ? <span className="j2-muted">没有编号</span> : <Cell mono main={row.userNo} />}</Td>
                       <Td align="right"><span className="j2-num">{count(row.eventCount)}</span></Td>
                     </Tr>

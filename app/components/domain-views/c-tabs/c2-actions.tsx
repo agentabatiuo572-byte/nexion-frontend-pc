@@ -66,6 +66,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { AccountDeletionQueue, DELETION_STATUS_LABELS, deletionActionLabel, deletionResultToast, type DeletionAction } from "./account-deletion-queue";
 import type { ActionConfirmReq, CCtx } from "./types";
+import { statusCell } from "./types";
 import { amountDisplay } from "@/lib/format";
 
 const OPERATOR = currentAdminOperator;
@@ -207,23 +208,22 @@ function displayAccount(account: Pick<User360Profile, "userNo" | "nickname" | "p
 }
 
 /**
- * 风险写「3 · 低风险」，同用户详情（DT-14）：后端给了档就用后端的（概况给的是中文档名，也可能是 LOW 这类码），
- * 没给时按和用户详情共用的兜底按分数落档。
+ * 有分数时字段名写「风险分」、值写「3 · 低风险」，没有分数时字段名写「风险档」、值只写「低」，同用户详情（TX-40、DT-14）。
+ * 后端给了档就用后端的（概况给的是中文档名，也可能是 LOW 这类码），有值但认不出写「未知」，不显示原文（同余额与资产调整）；没给时按和用户详情共用的兜底按分数落档；都没有写「—」。
  */
 function riskOf(account: Pick<User360Profile, "riskBand" | "riskScore"> | null | undefined) {
-  if (!account) return { text: "—", tone: "done" as const };
+  if (!account) return { label: "风险", text: "—", tone: "done" as const };
   const raw = account.riskScore;
   const hasScore = raw !== null && raw !== undefined && raw !== "";
   const score = Number(raw);
   const label = text(account.riskBand, "").trim();
   const code = formatC1RiskBand(label);
   const band = code !== "未分档" ? code
-    : label && !["NONE", "UNKNOWN"].includes(label.toUpperCase()) ? label
-      : hasScore && Number.isFinite(score) ? riskBandFromScore(score) : "暂无风险分";
-  return { text: hasScore ? `${text(raw)} · ${band}` : band, tone: riskBandTone(band) };
+    : ["低风险", "中风险", "高风险", "极高风险"].includes(label) ? label
+      : label && !["NONE", "UNKNOWN"].includes(label.toUpperCase()) ? "未知"
+        : hasScore && Number.isFinite(score) ? riskBandFromScore(score) : "—";
+  return { label: hasScore ? "风险分" : "风险档", text: hasScore ? `${text(raw)} · ${band}` : band.replace(/风险$/, ""), tone: riskBandTone(band) };
 }
-
-/** 表格里只给中、高风险上色，低风险和没有档的不上色（VS-21）。 */
 
 /** 金额按全站写法（amountDisplay，同用户详情）：千分位，有几位写几位，整数不写小数点，不舍入。读不到写「—」，不当成 0。 */
 function amountValue(value: unknown) {
@@ -240,11 +240,6 @@ function hashrateValue(value: unknown) {
   if (!match) return raw || "—";
   // 两位以后的尾零去掉（无损），同一笔钱在抽屉和只读视图写一样的位数。
   return `${match[1]}${match[2].replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${(match[3] ?? "").replace(/(?<=\d{2})0+$/, "").padEnd(2, "0")}`;
-}
-
-function amountWith(value: unknown, unit: string) {
-  const shown = amountValue(value);
-  return shown === "—" ? "—" : `${shown} ${unit}`;
 }
 
 function timeText(value: unknown) {
@@ -269,7 +264,7 @@ function listStatus(entry: UserAccountListEntry): { label: string; tone: "neutra
   const status = upper(entry.status);
   return status === "REMOVED" ? { label: "已移出", tone: "done" }
     : status === "EXPIRED" || status === "ACTIVE" ? { label: "已到期", tone: "done" }
-      : { label: "状态未知", tone: "done" };
+      : { label: "未知", tone: "done" };
 }
 
 function listKindText(kind: unknown) {
@@ -433,14 +428,19 @@ function AccountStatusTag({ status, table }: { status: unknown; table?: boolean 
   const meta = formatAccountStatus(status);
   // 表格里正常是默认状态，用灰（VS-21）；抽屉里同用户详情。
   // 中性色默认是时钟（待处理），正常用灰色的勾。
-  return <StatusTag tone={table && meta.tone === "ok" ? "neutral" : meta.tone} icon={meta.icon ?? (meta.tone === "ok" ? CheckCircle2 : undefined)}>{meta.label}</StatusTag>;
+  return <StatusTag tone={table && meta.tone === "ok" ? "neutral" : meta.tone} icon={meta.icon ?? (meta.tone === "ok" ? CheckCircle2 : undefined)}>{table ? statusCell(meta.label) : meta.label}</StatusTag>;
 }
 
 /* ── 用户数据只读视图的四组内容 ── */
 
-function deviceDailyReference(device: JsonRecord): string {
-  if (upper(device.deviceType) === "SHARE") return device.dailyNex == null ? "UVT/天 —" : `${amountValue(device.dailyNex)} UVT/天`;
-  return `${amountWith(device.dailyUsdt, "USDT")} · ${amountWith(device.dailyNex, "UVT")}`;
+/** 日收益参考是设定值，不是往来的钱，又在抽屉里，不上类别色（06 VS-17）；币种弱色，读不到写「—」。 */
+function deviceDailyReference(device: JsonRecord) {
+  const flow = (value: unknown, unit: string) => {
+    const shown = amountValue(value);
+    return shown === "—" ? <span className="rd-weak">—</span> : <>{shown} <span className="rd-weak">{unit}</span></>;
+  };
+  if (upper(device.deviceType) === "SHARE") return flow(device.dailyNex, "UVT/天");
+  return <>{flow(device.dailyUsdt, "USDT")} · {flow(device.dailyNex, "UVT")}</>;
 }
 
 /** 名字和值挨着（Facts，同账户抽屉），不用两端对齐的 KeyValues（VS-65）。 */
@@ -450,7 +450,7 @@ function ImpersonationUserScreen({ screen }: { screen: JsonRecord }) {
     const devices = jsonRecord(screen.deviceSummary);
     return <div data-testid="impersonation-home-screen"><Facts>
       <Fact k="问候语">{text(screen.greeting).replace(/^(你好，)(.+)$/, (_, greeting: string, name: string) => greeting + operatorNicknameText(name))}</Fact>
-      {jsonRecords(screen.assetSummary).map((asset) => <Fact key={`asset-${text(asset.symbol)}`} k={`${nexGridBrandText(text(asset.symbol))} 可用余额`}>{amountWith(asset.available, nexGridBrandText(text(asset.symbol)))}</Fact>)}
+      {jsonRecords(screen.assetSummary).map((asset) => <Fact key={`asset-${text(asset.symbol)}`} k={`${nexGridBrandText(text(asset.symbol))} 可用余额`}>{amountValue(asset.available)}</Fact>)}
       <Fact k="设备概况">{`活跃 ${text(devices.active, "0")} / 共 ${text(devices.total, "0")}`}</Fact>
       <Fact k="首页入口">{Array.isArray(screen.entries) && screen.entries.length ? screen.entries.join(" · ") : "—"}</Fact>
     </Facts></div>;
@@ -458,7 +458,7 @@ function ImpersonationUserScreen({ screen }: { screen: JsonRecord }) {
   if (template === "H5_WALLET") {
     return <div data-testid="impersonation-wallet-screen" className="rd-stack">
       <Facts>
-        {jsonRecords(screen.assets).map((asset) => <Fact key={text(asset.symbol)} k={`${nexGridBrandText(text(asset.symbol))} 可用余额`}>{amountWith(asset.available, nexGridBrandText(text(asset.symbol)))}</Fact>)}
+        {jsonRecords(screen.assets).map((asset) => <Fact key={text(asset.symbol)} k={`${nexGridBrandText(text(asset.symbol))} 可用余额`}>{amountValue(asset.available)}</Fact>)}
       </Facts>
       {Boolean(screen.readOnlyHint) && <p className="rd-weak">{text(screen.readOnlyHint)}</p>}
     </div>;
@@ -474,7 +474,7 @@ function ImpersonationUserScreen({ screen }: { screen: JsonRecord }) {
           {devices.length === 0 ? <TableMessage columns={4}>该用户暂无设备。</TableMessage> : devices.map((device) => (
             <Tr key={text(device.instanceNo)}>
               <Td grow><Cell main={text(device.name)} sub={<span data-mono>{text(device.instanceNo)}</span>} /></Td>
-              <Td><StatusTag tone={["ONLINE", "RUNNING", "BUSY", "ACTIVE"].includes(upper(device.status)) ? "ok" : "done"}>{formatC1DeviceStatus(device.status)}</StatusTag></Td>
+              <Td><StatusTag tone={["ONLINE", "RUNNING", "BUSY", "ACTIVE"].includes(upper(device.status)) ? "ok" : "done"}>{statusCell(formatC1DeviceStatus(device.status))}</StatusTag></Td>
               <Td align="right"><Cell num main={hashrateValue(device.hashrate)} /></Td>
               <Td align="right"><Cell num main={deviceDailyReference(device)} /></Td>
             </Tr>
@@ -487,7 +487,7 @@ function ImpersonationUserScreen({ screen }: { screen: JsonRecord }) {
     <Facts>
       <Fact k="用户编码"><span data-mono>{text(screen.userNo)}</span></Fact>
       <Fact k="昵称">{operatorNicknameText(text(screen.nickname))}</Fact>
-      <Fact k="账户状态">{formatAccountStatus(screen.accountStatus).label}</Fact>
+      <Fact k="账户状态">{statusCell(formatAccountStatus(screen.accountStatus).label)}</Fact>
       <Fact k="分层">{`${text(screen.userLevel)} · ${text(screen.vRank)}`}</Fact>
       <Fact k="安全">{`两步验证 ${screen.twoFactorEnabled ? "已开启" : "未开启"} · 在线设备 ${text(screen.activeSessions, "0")}`}</Fact>
     </Facts>
@@ -964,7 +964,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
           <Fact k="账户状态"><Change from="正常" to="冻结" /></Fact>
           <Fact k="待处理的提现">一起冻结，恢复账户时回到冻结前的状态</Fact>
           <Fact k="登录">冻结期间登录不了，恢复后要重新登录</Fact>
-          <Fact k="风险" tone={risk.tone === "danger" || risk.tone === "warn" ? risk.tone : undefined}>{risk.text}</Fact>
+          <Fact k={risk.label} tone={risk.tone === "danger" || risk.tone === "warn" ? risk.tone : undefined}>{risk.text}</Fact>
         </Facts>,
         detail: impact,
         amplifies: false,
@@ -1105,7 +1105,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       facts: target ? <Facts>
         <Fact k="用户">{displayAccount(target)}</Fact>
-        <Fact k="账户状态">{formatAccountStatus(target.status).label}</Fact>
+        <Fact k="账户状态">{statusCell(formatAccountStatus(target.status).label)}</Fact>
       </Facts> : undefined,
       detail: "能看这个用户的账户、钱包、设备和资料，不能改；打开和每次切页都记进操作记录，到时间自动关闭。",
       amplifies: false,
@@ -1235,7 +1235,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
         <Fact k="用户">{displayAccount(shownAccount)}</Fact>
         {other
           ? <Fact k="现在的名单" tone="warn">{listKind === "BLOCK" ? "信任 · 会被替换成禁入" : `禁入 · 会被替换成信任，禁入解除`}</Fact>
-          : <Fact k="现在的名单">{listEntryText(current)}</Fact>}
+          : <Fact k="现在的名单">{isActiveListEntry(current) ? listEntryText(current) : <span className="rd-weak">无</span>}</Fact>}
       </Facts> : undefined,
       detail: "",
       amplifies: false,
@@ -1723,8 +1723,8 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                       <Tr key={no} selected={trace?.sessionNo === no} aria-label={`查看记录 ${no}`} onOpen={() => setTrace(row)}>
                         <Td><Cell main={<span data-mono>{no}</span>} sub={<ListTime value={row.createdAt} />} /></Td>
                         <Td><Cell main={<>{text(row.operator)} → <span data-mono>{text(row.userNo)}</span></>} /></Td>
-                        <Td><StatusTag tone={status.tone}>{status.label}</StatusTag></Td>
-                        <Td>{active ? <InlineMeter value={ttl > 0 ? left / ttl : 0} text={`剩 ${left} 分钟`} tone="progress" /> : <span className="rd-weak">—</span>}</Td>
+                        <Td><StatusTag tone={status.tone}>{statusCell(status.label)}</StatusTag></Td>
+                        <Td>{active ? <InlineMeter value={ttl > 0 ? left / ttl : 0} text={`${left} 分钟`} tone="progress" /> : <span className="rd-weak">—</span>}</Td>
                         <Td grow><Cell main={text(row.reason)} title={text(row.reason)} /></Td>
                         {canTerminateImpersonation && <Td sticky="end">{active && <Button size="sm" disabled={busy && opening !== `impEnd|${no}`} loading={opening === `impEnd|${no}`} disabledReason={listBlock(`view|${no}`)} onClick={() => void confirmEndView(row)}>立即结束</Button>}</Td>}
                       </Tr>
@@ -1833,12 +1833,12 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
   const statusMeta = formatAccountStatus(shown?.status);
   // 正常时标题旁的标签已经写了，这一行不重复；其他状态跟标签同色（建议 3）。
   const judgment: JudgmentRow[] = !shown ? [] : [
-    ...(shownStatus === "ACTIVE" ? [] : [{ label: "账户状态", value: shownStatus === "FROZEN" ? `冻结 · ${freezeSourceText(fact?.freezeSource)}` : statusMeta.label,
+    ...(shownStatus === "ACTIVE" ? [] : [{ label: "账户状态", value: shownStatus === "FROZEN" ? `冻结 · ${freezeSourceText(fact?.freezeSource)}` : statusCell(statusMeta.label),
       state: statusMeta.tone === "ok" ? undefined : statusMeta.tone,
       reason: shownStatus === "FROZEN" && fact?.freezeSource && !FREEZE_SOURCE[sourceCode] ? <Explain label="冻结来源的原码" content={`来源原码 ${text(fact.freezeSource)}`} /> : undefined }]),
     { label: "在线设备", value: shownActiveCount === null ? "—" : shownActiveCount === 0 ? <span className="rd-weak">0 台</span> : `${shownActiveCount} 台` },
-    { label: "名单", value: listEntryText(shownList), state: upper(shownList?.kind) === "BLOCK" ? "danger" : undefined },
-    { label: "风险", value: shownRisk.text, state: shownRisk.tone === "done" ? undefined : shownRisk.tone },
+    { label: "名单", value: isActiveListEntry(shownList) ? listEntryText(shownList) : <span className="rd-weak">无</span>, state: upper(shownList?.kind) === "BLOCK" ? "danger" : undefined },
+    { label: shownRisk.label, value: shownRisk.text, state: shownRisk.tone === "done" ? undefined : shownRisk.tone },
     ...(shownStatus === "FROZEN" ? [{ label: "一起冻结的提现", value: count(fact?.d2FrozenWithdrawalCount) === null ? "—" : `${count(fact?.d2FrozenWithdrawalCount)} 笔 · 恢复账户时一起恢复` }] : []),
   ];
 
@@ -1855,7 +1855,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
         {context.error && <Notice tone="danger" action={context.error === NO_ID ? undefined : <Button size="sm" loading={context.loading} onClick={reloadContext}>重新加载</Button>}>
           {context.error === NO_ID ? NO_ID : `账户详情加载失败：${sentence(context.error)}`}
         </Notice>}
-        <JudgmentPoints title="判断要点" loading={context.loading && !ctxData} rows={ctxData ? judgment : judgment.filter((row) => row.label === "账户状态" || row.label === "风险")} />
+        <JudgmentPoints title="判断要点" loading={context.loading && !ctxData} rows={ctxData ? judgment : judgment.filter((row) => row.label === "账户状态" || row.label === shownRisk.label)} />
         {ctxData && shownStatus === "FROZEN" && (
           <Panel plain headingLevel={3} title="冻结情况" sub={zoneNote}>
             <Facts>
@@ -1872,8 +1872,9 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
             <Fact k="手机号">{text(shown.phoneMasked)}</Fact>
             {/* 名字同用户详情：分层、可用余额（DT-14）。 */}
             <Fact k="分层">{`${text(shown.userLevel)} · ${text(shown.vRank)}`}</Fact>
-            <Fact k="USDT 可用余额">{amountWith(shown.walletUsdt, "USDT")}</Fact>
-            <Fact k="UVT 可用余额">{amountWith(shown.walletNex, "UVT")}</Fact>
+            {/* 字段名已写币种，值只写数（TX-40），正文色，读不到「—」。 */}
+            <Fact k="USDT 可用余额">{amountValue(shown.walletUsdt)}</Fact>
+            <Fact k="UVT 可用余额">{amountValue(shown.walletNex)}</Fact>
           </Facts>
         </Panel>
         {ctxData && <div className="rd-fold-flush">
@@ -1885,7 +1886,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                   <Tr key={text(row.refreshTokenId)}>
                     {/* 抽屉只有 540 宽：编号和 IP 进设备的第二行，到期不用横向滚动就看得到（D6-key）。 */}
                     <Td grow><Cell main={platformSessionDeviceText(text(row.deviceName))} sub={<span data-mono>{maskedSessionId(row.refreshTokenId)} · {text(row.clientIpMasked)}</span>} /></Td>
-                    <Td><StatusTag tone={isActiveSession(row) ? "ok" : "done"}>{formatC1SessionStatus(row.status)}</StatusTag></Td>
+                    <Td><StatusTag tone={isActiveSession(row) ? "ok" : "done"}>{statusCell(formatC1SessionStatus(row.status))}</StatusTag></Td>
                     {/* 已撤销、已过期的登录没有「到期」可言，写「—」（建议 10）。 */}
                     <Td><Cell num main={isActiveSession(row) ? <ListTime value={row.expiresAt} /> : <span className="rd-weak">—</span>} /></Td>
                   </Tr>

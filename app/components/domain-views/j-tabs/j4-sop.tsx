@@ -643,7 +643,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
         <Facts>
           <Fact k="预案">{draft.name.trim()}</Fact>
           <Fact k="场景和责任">{draft.scene} · {draft.owner} · 响应时限 {draft.sla}</Fact>
-          <Fact k="通道">{draft.emergencyTrack === "true" ? "应急通道" : "常规"}</Fact>
+          <Fact k="通道">{draft.emergencyTrack === "true" ? "应急" : "常规"}</Fact>
           <Fact k="保存后" tone="warn">待演练：演练通过前不能正式执行，不动任何线上业务</Fact>
         </Facts>
         <StepTimeline steps={draft.lines.map(lineStep)} notify={{ campaignNo: draft.notifyCampaignNo, template: draft.notifyTemplate }} label="预案的步骤" />
@@ -1162,7 +1162,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
       explain="正式执行和演练都在这里，最近的在上，最多列 20 次；点一行看逐步追溯。更早的到「操作记录与审批」查。等批准的申请批准前不在这里。失败前已完成的步骤保持生效。"
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=J" prefetch={false}>查看操作记录与审批</Link> : undefined}>
       <Table label="执行记录" className="j4-exec-table" rowFocus>
-        <thead><tr><Th>开始时间</Th><Th>预案</Th><Th>方式</Th><Th>进度</Th><Th>执行人</Th><Th>恢复情况</Th><Th align="right">操作</Th></tr></thead>
+        <thead><tr><Th>开始时间</Th><Th>预案</Th><Th>方式</Th><Th>进度</Th><Th>执行人 · 责任</Th><Th>恢复情况</Th><Th align="right">操作</Th></tr></thead>
         <tbody>
           {EXECS.length === 0
             ? <TableMessage columns={7}>尚无执行记录。{canRun ? "请先完成预案演练，再从可执行的预案发起执行。" : "如需执行，请联系有预案执行权限的同事。"}</TableMessage>
@@ -1175,9 +1175,9 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
                   <Td><Cell main={e.name || "—"} sub={<span data-mono="">{e.executionId || e.code}</span>} title={e.trig ? `业务原因：${e.trig}` : undefined} /></Td>
                   <Td>{e.mode === "drill"
                     ? <StatusTag tone="neutral" icon={FlaskConical} explain="演练只检查，没动真实业务。">演练</StatusTag>
-                    : <StatusTag tone={e.mode === "emergency" ? "danger" : "neutral"} icon={e.mode === "emergency" ? Siren : Workflow}>{executionModeLabel(e.mode)}</StatusTag>}</Td>
+                    : <StatusTag tone={e.mode === "emergency" ? "danger" : "neutral"} icon={e.mode === "emergency" ? Siren : Workflow}>{executionModeLabel(e.mode) === "未知模式" ? "未知" : executionModeLabel(e.mode)}</StatusTag>}</Td>
                   <Td><StepDots steps={e.steps} drill={e.mode === "drill"} />{e.notificationDispatch.cancelRequested === true && <span className="j4-muted"> · 已登记取消</span>}</Td>
-                  <Td><Cell main={e.operator || "—"} sub={`责任 ${roleText(e.roleGate)}`} /></Td>
+                  <Td><Cell main={e.operator || "—"} sub={roleText(e.roleGate)} /></Td>
                   <Td>{e.rollbackStatus === "NOT_REQUIRED"
                     ? <StatusTag tone="neutral" icon={MinusCircle} explain="演练仅校验，未执行生产动作，无需回滚">无需恢复</StatusTag>
                     : e.rollbackStatus === "ROLLED_BACK"
@@ -1265,7 +1265,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
         <Stat icon={Siren} tone="role-3" label="应急通道预案" value={count(emerCount)} unit="个"
           explain="标了应急通道的预案数，不管能不能执行；也不是执行次数。应急通道只影响记录，审批和执行速度和常规一样。" />
         <Stat icon={History} tone="role-other" label="近 90 天正式执行" value={liveExecs == null ? "—" : count(liveExecs)} unit={liveExecs == null ? undefined : "次"}
-          sub={liveExecs == null ? "未提供" : `演练记录 ${drillExecRows == null ? "未提供" : `${count(drillExecRows)} 条`} · 演练就绪 ${!contractReady ? "暂无法统计" : drillExecs == null ? "未提供" : `${count(drillExecs)} 个`}`}
+          sub={liveExecs == null ? "—" : `演练记录 ${drillExecRows == null ? "—" : `${count(drillExecRows)} 条`} · 演练就绪 ${!contractReady ? "暂无法统计" : drillExecs == null ? "—" : `${count(drillExecs)} 个`}`}
           explain="正式执行按开始时间算，部分失败、已取消和还在执行的都算；演练记录是近 90 天演练的条数，同一个预案可以有多条；演练就绪是现在能执行的预案数。不受场景筛选影响。" />
       </StatBand>
       {queueNotice}

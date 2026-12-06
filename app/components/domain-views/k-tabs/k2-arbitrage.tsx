@@ -249,7 +249,7 @@ function otpValueText(definition: ExtraParamDef, value: string | undefined): str
 }
 
 // ── 四类命中：名字、列、等级怎么来（后端投影的真实口径） ──────────────────────────
-type Column = { label: string; main: number; sub?: number; num?: boolean; explain?: string; kind?: "amounts" | "settled" | "multiple" };
+type Column = { label: string; main: number; sub?: number; num?: boolean; explain?: string; kind?: "amounts" | "settled" | "multiple"; /** 这一列币种固定时写进列头，格子只写数（05 TX-19）。 */ unit?: string };
 type ViewUi = { name: string; icon: LucideIcon; subject: string; objectSub?: { label: string; index: number }; what: string; levelRule: string; measure: string; columns: Column[] };
 
 const VIEW_UI: Record<string, ViewUi> = {
@@ -286,7 +286,7 @@ const VIEW_UI: Record<string, ViewUi> = {
     levelRule: "增长超过中位数 10 倍为 4 级，否则 3 级。",
     measure: "本周累计奖励取最近一次统计的值，不舍入；奖励增长倍数保留 2 位小数。",
     columns: [
-      { label: "本周累计奖励", main: 1, num: true, kind: "amounts", explain: "本周有效奖励的累计，取最近一次统计（每 5 分钟一次）的值，不舍入。" },
+      { label: "本周累计奖励（USDT）", main: 1, num: true, kind: "amounts", unit: "USDT", explain: "本周有效奖励的累计，取最近一次统计（每 5 分钟一次）的值，不舍入。" },
       { label: "奖励增长倍数", main: 2, sub: 3, num: true, kind: "multiple", explain: "最近两次统计之间这个账户的奖励增加额，是正增长中位数的多少倍，保留 2 位小数。" },
     ],
   },
@@ -294,6 +294,12 @@ const VIEW_UI: Record<string, ViewUi> = {
 const VIEW_ORDER = ["trial", "tradein", "gift", "board"];
 const viewUi = (view: K2ViewGroup): ViewUi => VIEW_UI[view.key] ?? { name: view.label, icon: ListChecks, subject: "对象", what: view.note, levelRule: "", measure: "", columns: [] };
 const cell = (row: K2Row, index: number) => row.cells[index] ?? "—";
+/** 涉及金额、累计奖励是往来的钱（06 VS-17）：数字青色，0 淡一档，币种弱色；认不出数字的原样写。币种和列头写的一样时不再写（05 TX-19）。 */
+const flowLine = (line: string, unit?: string) => {
+  const hit = /^(-?[\d,]+(?:\.\d+)?)(?:\s+(\S+))?$/.exec(line);
+  if (!hit) return line === "—" ? <span className="rd-weak">—</span> : line;
+  return <><span className={`rd-cat-flow${/^-?0(\.0+)?$/.test(hit[1]) ? " rd-cat-zero" : ""}`}>{hit[1]}</span>{hit[2] && hit[2] !== unit && <span className="rd-weak"> {hit[2]}</span>}</>;
+};
 /** 金额的整数部分加千分位，小数原样保留，不换算、不舍入。 */
 const groupDigits = (text: string) => text.replace(/(^|[\s(])(\d{4,})(?=(\.\d+)?(\s|$))/g, (_, lead: string, digits: string) => lead + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
 /** 原值按全站金额写法（amountDisplay）：去掉后端补的末尾 0、整数不写小数点、千分位，不舍入；科学记数写成普通小数。 */
@@ -618,7 +624,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
         {evidence && <Fact k={evidence.label}>{columnText(r, evidence)}</Fact>}
         <Fact k="风险等级" tone={levelInfo(r.level).tone}>{levelInfo(r.level).text}</Fact>
         {r.clusterId && (r.clusterId === cell(r, 0)
-          ? <Fact k="账户组状态">{CLUSTER_STATUS_LABELS[r.clusterStatus ?? ""] ?? "状态未知"}</Fact>
+          ? <Fact k="账户组状态">{CLUSTER_STATUS_LABELS[r.clusterStatus ?? ""] ?? "未知"}</Fact>
           : <Fact k="账户组">{r.clusterId}{r.clusterStatus ? `（${CLUSTER_STATUS_LABELS[r.clusterStatus] ?? r.clusterStatus}）` : ""}</Fact>)}
       </Facts>
     );
@@ -1000,9 +1006,9 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
           const selected = item.view.key === currentKey;
           const Icon = item.ui.icon;
           const extraRow = item.view.key === "gift"
-            ? { k: "已拦截新人礼", v: `${stat("giftBlockedCnt")} 条`, explain: "处置为「拦截新人礼」的命中记录数，不是拦下的礼金笔数或金额。" }
+            ? { k: "已拦截新人礼", v: stat("giftBlockedCnt") === "—" ? "—" : `${stat("giftBlockedCnt")} 条`, explain: "处置为「拦截新人礼」的命中记录数，不是拦下的礼金笔数或金额。" }
             : item.view.key === "board"
-              ? { k: "刷榜信号", v: `${stat("boardSignals")} 条`, explain: "本周刷榜命中的记录数，含已处置的，不是通知次数。处置排行榜资格在「奖励池、名额与排行榜」。" }
+              ? { k: "刷榜信号", v: stat("boardSignals") === "—" ? "—" : `${stat("boardSignals")} 条`, explain: "本周刷榜命中的记录数，含已处置的，不是通知次数。处置排行榜资格在「奖励池、名额与排行榜」。" }
               : undefined;
           return (
             <Stat key={item.view.key}
@@ -1043,7 +1049,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
                   <Td><Cell mono main={objectRef(cell(r, 0))} sub={ui.objectSub ? objectSubText(r, ui.objectSub.index) : undefined} title={cell(r, 0)} /></Td>
                   {ui.columns.map((column) => {
                     const value = columnValue(r, column);
-                    return <Td key={column.label} align={column.num ? "right" : undefined}><Cell num={column.num} main={value.main.length > 1 ? value.main.map((line) => <span key={line} className="k2-amount-line">{line}</span>) : value.main[0]} sub={value.sub} /></Td>;
+                    return <Td key={column.label} align={column.num ? "right" : undefined}><Cell num={column.num} main={column.kind === "amounts" ? value.main.map((line) => <span key={line} className="k2-amount-line">{flowLine(line, column.unit)}</span>) : value.main.length > 1 ? value.main.map((line) => <span key={line} className="k2-amount-line">{line}</span>) : value.main[0]} sub={value.sub} /></Td>;
                   })}
                   <Td><LevelTag level={r.level} settled={Boolean(r.disposition)} /></Td>
                   <Td align="right" sticky="end">{dispositionCell(r)}</Td>
@@ -1094,7 +1100,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
             <ConfigRow name="升级置换首档抵扣" explainLabel="升级置换首档抵扣" what="升级置换第一档的抵扣比例，和置换套利有关。" where="在「设备使用与升级置换」设置，这里只读。"
               value={ladderReference.status === "loading" ? "正在加载…"
                 : ladderReference.status === "error" ? <span className="k2-ref-failed" role="alert" title={ladderReference.message}>抵扣比例加载失败 · 请稍后重试<Button size="sm" aria-label="重试加载升级置换首档抵扣" onClick={() => setLadderReferenceAttempt((attempt) => attempt + 1)}>重试</Button></span>
-                : <>{ladderReference.value === null ? "未提供" : `${ladderReference.value}%`}{reach("/devices/trade-in", "device_e3_read") && <> · <Link className="rd-link" href="/devices/trade-in">设备使用与升级置换</Link></>}</>} />
+                : <>{ladderReference.value === null ? "—" : `${ladderReference.value}%`}{reach("/devices/trade-in", "device_e3_read") && <> · <Link className="rd-link" href="/devices/trade-in">设备使用与升级置换</Link></>}</>} />
             <ConfigRow name="新人礼金额与发放规则" explainLabel="新人礼金额与发放规则" what="新人礼和邀请奖励发多少、怎么发。" where="在「新人礼与邀请奖励」设置，本页不改金额。"
               value={reach("/growth/referral-rewards", "growth_h8_read") ? <Link className="rd-link" href="/growth/referral-rewards">新人礼与邀请奖励</Link> : "新人礼与邀请奖励（没有查看权限）"} />
           </ConfigList>
@@ -1113,8 +1119,8 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
               ...(ui.objectSub && ui.objectSub.label !== "账户组" ? [{ label: ui.objectSub.label, value: cell(openRow, ui.objectSub.index) }] : []),
               { label: "风险等级", value: <LevelTag level={openRow.level} settled={Boolean(openRow.disposition)} />, reason: ui.levelRule },
               ...ui.columns.map((column) => ({ label: column.label, value: columnText(openRow, column), reason: column.explain })),
-              { label: openRow.clusterId && openRow.clusterId === cell(openRow, 0) ? "账户组状态" : "账户组", value: !openRow.clusterId ? "没有关联账户组"
-                : openRow.clusterId === cell(openRow, 0) ? CLUSTER_STATUS_LABELS[openRow.clusterStatus ?? ""] ?? "状态未知"
+              { label: openRow.clusterId && openRow.clusterId === cell(openRow, 0) ? "账户组状态" : "账户组", value: !openRow.clusterId ? "无"
+                : openRow.clusterId === cell(openRow, 0) ? CLUSTER_STATUS_LABELS[openRow.clusterStatus ?? ""] ?? "未知"
                 : `${openRow.clusterId}（${CLUSTER_STATUS_LABELS[openRow.clusterStatus ?? ""] ?? "状态未知"}）` },
               { label: "处置", value: openRow.disposition ? <StatusTag tone="done" icon={CheckCircle2}>{K2_DISPOSITION_LABELS[openRow.disposition] ?? "已处置"}</StatusTag>
                 : awaitingApproval(openRow) ? pendingTag("另一位超级管理员", "批准前这组账户、登录和提现都不变，这条命中的处置按钮先锁住。") : <StatusTag tone="warn">待处置</StatusTag> },
