@@ -60,6 +60,18 @@ const batchOrderStatusLabel = {
   QUEUED: "仍在队列",
   FAILED: "已失败",
 };
+/** 逐单原因：认得的只写业务原因（「仍在队列」「已取消」看「订单现在」一列），认不出的照原文。 */
+const batchReasonText: Record<string, string> = {
+  EXCHANGE_SWAP_PAUSED: "兑换已暂停",
+  EXCHANGE_DISCLOSURE_GATE_CLOSED: "风险披露闸门已阻断兑换",
+  USER_INACTIVE: "用户已停用",
+  WALLET_UNAVAILABLE: "用户钱包不可用",
+  PLATFORM_CAP_EXCEEDED: "平台当日额度已用尽",
+  USER_CAP_EXCEEDED: "用户当日额度已用尽",
+  GEO_BLOCKED: "用户所在地区已封锁",
+  FEE_EXCEEDS_AMOUNT: "手续费不低于兑换金额",
+  WALLET_BALANCE_CONFLICT: "钱包余额不足或状态已变化",
+};
 type GateKey = "user" | "platform" | "geo";
 
 /** 本页的确认框请求：在共用的 ActionConfirmReq 上只加显示用的字段，提交仍走 run。 */
@@ -1156,8 +1168,8 @@ function G2ExchangePage() {
         <Fact k="这一批" lead unit={count === undefined ? undefined : "单"}>{count === undefined ? "填写最多处理几单" : `最多 ${fmtCount(count)}`}</Fact>
         <Fact k="选哪几单">从最早排队的开始选，不限创建日期；不是列表里勾选的行。停用账户和测试账户的单不在这一批里</Fact>
         <Fact k="金额">{count === undefined ? `排队中 ${fmtCount(stats.queueDepth)} 单` : queueAllVisible && stats.queueDepth > 0
-          ? `按列表估算：最早 ${fmtCount(Math.min(count, queue.length))} 单合计 ${fromMicros(oldestMicros)} USDT。列表里停用、测试账户的单也算进去了，以处理结果为准`
-          : `列表只显示最近 ${fmtCount(queue.length)} 单，算不出这一批的金额；处理结果里逐单列出`}</Fact>
+          ? `按列表估算：最早 ${fmtCount(Math.min(count, queue.length))} 单合计 ${fromMicros(oldestMicros)} USDT。列表里停用、测试账户的单也算进去了；成交金额按执行时的价格和费率算`
+          : `列表只显示最近 ${fmtCount(queue.length)} 单，这里不估算本批金额；处理结果逐单列出状态和原因，成交金额按执行时的价格和费率算`}</Fact>
         <Fact k="每一单">依次检查兑换开关、风险披露闸门、用户、钱包、平台和个人日额度、地区、手续费；通过的马上成交，额度不够的留在队列；额度检查通过后地区被封锁的取消，有预占的退回</Fact>
         {batchBlockedNote && <Fact k="现在" tone="warn">{batchBlockedNote}</Fact>}
       </Facts>;
@@ -1431,9 +1443,7 @@ function G2ExchangePage() {
             {batchItems.length > 0 && <Table label="这一批逐单结果" className="g2x-batch-table">
               <thead><tr><Th>兑换单号</Th><Th>结果</Th><Th>原因</Th><Th>订单现在</Th></tr></thead>
               <tbody>{batchItems.map((row) => {
-                // 后端原因写的是内部代号和「熔断」，闸门挡住、兑换暂停的单换成和结论同一个叫法。
-                const reason = row.reasonCode === "EXCHANGE_DISCLOSURE_GATE_CLOSED" ? "风险披露闸门已阻断兑换"
-                  : row.reasonCode === "EXCHANGE_SWAP_PAUSED" ? "兑换已暂停" : row.reason;
+                const reason = batchReasonText[row.reasonCode] ?? row.reason;
                 return (
                 <tr key={`${row.kind}-${row.exchangeNo}`}>
                   <Td><ExchangeNo value={row.exchangeNo} /></Td>

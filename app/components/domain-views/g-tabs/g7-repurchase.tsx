@@ -134,7 +134,7 @@ const STATE_NAME: Record<string, string> = {
   mature_unclaimed: "到期未领取",
   claimed: "已领取",
   early_withdrawn: "已提前解锁",
-  slashed: "已扣罚",
+  slashed: "已罚没",
   refunded: "已退款",
 };
 const OPEN_STATES = ["pending_lock", "active", "mature_unclaimed"];
@@ -820,6 +820,8 @@ function G7RepurchasePage() {
           {openCount > 0 ? `还有 ${fmtCount(openCount)} 单锁定计划没有结束` : "没有未结束的锁定计划订单"}</Conclusion>;
 
   const distRows = distributionRows(overview.amountDistribution);
+  // 技术对照：后端给的流程状态之外，补上历史订单的「已罚没」「已退款」（PCM-09）。
+  const techStates = [...overview.stateMachine, ...["slashed", "refunded"].filter((state) => !overview.stateMachine.includes(state))];
   const phaseHref = reach("/growth/phase");
   const phase = phaseMultiplier(overview.phaseGate.value);
 
@@ -944,9 +946,9 @@ function G7RepurchasePage() {
             </ul>}
       </Fold>
 
-      <Fold title="技术信息（状态代码和数据来源）" icon={Database} tone="role-other" summary={`${fmtCount(overview.sources.length)} 个来源 · 订单状态 ${fmtCount(overview.stateMachine.length)} 种`}>
-        <p className="g7x-flow">订单状态 {fmtCount(overview.stateMachine.length)} 种：{overview.stateMachine.map((state) => STATE_NAME[state] ?? "未知").join("、")}</p>
-        <p className="g7x-tech" data-mono>{overview.stateMachine.map((state) => `${state} = ${STATE_NAME[state] ?? "未知"}`).join(" · ")}</p>
+      <Fold title="技术信息（状态代码和数据来源）" icon={Database} tone="role-other" summary={`${fmtCount(overview.sources.length)} 个来源 · 订单状态 ${fmtCount(techStates.length)} 种`}>
+        <p className="g7x-flow">订单状态 {fmtCount(techStates.length)} 种：{techStates.map((state) => STATE_NAME[state] ?? "未知").join("、")}</p>
+        <p className="g7x-tech" data-mono>{techStates.map((state) => `${state} = ${STATE_NAME[state] ?? "未知"}`).join(" · ")}</p>
         <p className="g7x-tech" data-mono>{overview.sources.join(" / ")}</p>
       </Fold>
     </>
@@ -956,7 +958,7 @@ function G7RepurchasePage() {
     const reinvest = stats?.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
     return (
       <Panel title="锁定计划订单" icon={ListOrdered} tone="role-3"
-        sub={ordersLoading || ordersError ? undefined : `已显示 ${fmtCount(orders.length)} 单${hasMore ? " · 还有更早的" : ""} · 金额单位 USDT · 时间为${businessZone().label}`}
+        sub={ordersLoading || ordersError ? undefined : `已显示 ${fmtCount(orders.length)} 单${hasMore ? " · 还有更早的" : ""} · 时间为${businessZone().label}`}
         explain={<>
           <p>全部锁定计划订单，从新到旧，每次读 20 单，点「加载更多」接着读更早的。这页只能查看，不能领取、提前解锁或退款。</p>
           <p>每单的年奖励率、期限和预计奖励是下单时记下的，改规则不会重算。</p>
@@ -980,7 +982,7 @@ function G7RepurchasePage() {
           : <>
             <Table label="锁定计划订单" className="g7x-order-table" data-tight="">
               <thead>
-                <tr><Th>订单号</Th><Th>用户</Th><Th align="right">金额 / 预计奖励</Th><Th>下单时规则</Th><Th>状态</Th><Th>开始 / 到期</Th></tr>
+                <tr><Th>订单号</Th><Th>用户</Th><Th align="right">金额 / 预计奖励（USDT）</Th><Th>下单时规则</Th><Th>状态</Th><Th>开始 / 到期</Th></tr>
               </thead>
               <tbody>
                 {orders.length === 0 && <TableMessage columns={6}>暂无锁定计划订单</TableMessage>}

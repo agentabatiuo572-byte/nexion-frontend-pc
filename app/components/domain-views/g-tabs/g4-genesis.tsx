@@ -1193,14 +1193,17 @@ function G4GenesisPage() {
   const airdropLockDaysParam = paramByKey(overview, "airdropLockDays");
   const showcaseEnabledParam = paramByKey(overview, "showcaseEnabled");
   const legacyPriceText = priceParam?.value ? g4ParamValueText("price", priceParam.value) : stats.unitPrice > 0 ? `${g4Amount(stats.unitPrice)} USDT` : "未配置";
+  // 档表明确是空的：还没建第一档，算未配置；档表读不懂或和已售对不上才是不可计算。
+  const tiersEmpty = overview.tierPrice.status === "invalid" && tiers?.length === 0;
   const tierPriceText = overview.tierPrice.status === "active" ? `${g4Amount(overview.tierPrice.tier.priceUSDT)} USDT`
     : overview.tierPrice.status === "legacy" ? legacyPriceText
-      : overview.tierPrice.status === "soldout" ? "已售罄" : "不可计算";
+      : overview.tierPrice.status === "soldout" ? "已售罄" : tiersEmpty ? "未配置" : "不可计算";
   const tierPriceNote = overview.tierPrice.status === "active"
     ? `当前档 ${overview.tierPrice.tier.id} · 这一档还剩 ${fmtInt(overview.tierPrice.tier.to - stats.sold)} 张`
     : overview.tierPrice.status === "legacy" ? "没有价格档位 · 按系列当前价"
       : overview.tierPrice.status === "soldout" ? "所有档位都已售罄"
-        : "价格档位数据有误";
+        : tiersEmpty ? canPriceTiers ? "先在下方价格档位里创建第一档" : "请有价格档位权限的同事创建第一档"
+          : "价格档位数据有误";
 
   const toggleShowcase = () => {
     if (!showcaseEnabledParam || !allowed(paramAuthority(showcaseEnabledParam.key))) return;
@@ -1577,7 +1580,7 @@ function G4GenesisPage() {
           <p>累计产出是估算：按系列当前价和每日比例乘持有天数，不是真实已付的累计；转让记录按来源和状态拼出一条，不是逐笔转让流水。这里只能查看。</p>
         </>}>
         <Table label="节点持有记录" className="g4x-node-table">
-          <thead><tr><Th>节点</Th><Th>持有人</Th><Th>来源</Th><Th align="right">累计产出（估算）</Th><Th>状态</Th></tr></thead>
+          <thead><tr><Th>节点</Th><Th>持有人</Th><Th>来源</Th><Th align="right">累计产出估算（USDT）</Th><Th>状态</Th></tr></thead>
           <tbody>
             {overview.nodes.length === 0 && <TableMessage columns={5}>暂无节点持有记录</TableMessage>}
             {overview.nodes.map((node) => (
@@ -1585,7 +1588,7 @@ function G4GenesisPage() {
                 <Td><Cell main={<span data-mono>{node.id}</span>} title={node.id} /></Td>
                 <Td><Cell main={<span data-mono>{node.owner}</span>} title={node.owner} /></Td>
                 <Td><Cell main={operatorCopyText(node.source)} /></Td>
-                <Td align="right"><Cell num main={usdtText(node.lifetimeDividend)} /></Td>
+                <Td align="right"><Cell num main={g4Amount(node.lifetimeDividend.replace(/^\$/, ""))} /></Td>
                 <Td><StatusTag tone={node.statusTone === "danger" || node.statusTone === "bad" ? "danger" : node.statusTone === "warn" ? "warn" : node.statusTone === "ok" ? "ok" : "neutral"} icon={node.statusTone === "danger" || node.statusTone === "bad" || node.statusTone === "warn" || node.statusTone === "ok" ? undefined : CircleDot}>{operatorCopyText(node.statusLabel)}</StatusTag></Td>
               </Tr>
             ))}

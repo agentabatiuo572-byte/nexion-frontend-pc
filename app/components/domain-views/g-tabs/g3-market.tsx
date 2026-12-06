@@ -259,9 +259,9 @@ function directConfirmation(change: G3DirectChange, value: string | undefined, o
       const approval = original ? original.request.kind === "approval" : value && runtimeApproval(value);
       return <Facts>
         {target !== undefined ? <>
-          <Fact k="选了之后"><Change from={priceMissing ? "暂不可用" : `${price(overview!.currentPrice)} USDT`} to={`${price(target)} USDT（${value} 目标价）`} /></Fact>
-          <Fact k="什么时候变">{approval ? "批准后发布，之后不再自动切换" : original ? "按原操作重试，以原结果为准"
-            : priceMissing ? RUNTIME_PRICE_UNAVAILABLE : `确认后马上按 ${value} 发布现价，之后不再自动切换`}</Fact>
+          <Fact k="选了之后"><Change from={priceMissing ? "暂不可用" : `${price(overview!.currentPrice)} USDT`} to={approval || original ? `${price(target)} USDT（${value} 目标价）` : `${price(target)} USDT（打开时读到的 ${value} 目标价）`} /></Fact>
+          <Fact k="什么时候变">{approval ? `批准后按这个目标价发布，之后不再自动切换；审批期间 ${value} 的目标价被改过会被拒绝，要重新核对后再发起` : original ? "按原操作重试，以原结果为准"
+            : priceMissing ? RUNTIME_PRICE_UNAVAILABLE : `确认后马上按 ${value} 执行时的目标价发布现价，之后不再自动切换`}</Fact>
         </> : value === "未钉住" && overview ? <>
           <Fact k="选了之后">现价不变；之后在排程已配置、没有暂停时，从 D{curDay === 7 ? loopStop ? 7 : 1 : curDay! + 1} 继续推进{curDay === 7 && loopStop ? "（D7 之后选的是停在末值）" : ""}</Fact>
         </> : <Fact k="现价">{priceMissing ? "暂不可用" : `${price(overview!.currentPrice)} USDT`}</Fact>}
@@ -1054,7 +1054,7 @@ function G3MarketEditor() {
                 {(up || down) && <span className="g3-delta" data-dir={up ? "up" : "down"} title={up ? "比前一天高" : "比前一天低"}>
                   {up ? <TrendingUp size={13} aria-hidden /> : <TrendingDown size={13} aria-hidden />}<span className="rd-sr-only">{up ? "比前一天高" : "比前一天低"}</span>
                 </span>}
-                <span className="g3-num">{fieldText(field, current)}</span>
+                <span className="g3-num">{price(current)}</span>
                 {canEdit && <IconButton data-size="sm" aria-label={`修改 D${dayIndex + 1} ${FIELD_NAME[field]}`} disabledReason={lockReason(`weekly:D${dayIndex + 1}:${field}`)} onClick={() => openCurveCellMc(dayIndex, field)}><Pencil size={13} aria-hidden /></IconButton>}
               </span>
             </Td>
@@ -1182,7 +1182,10 @@ function G3MarketEditor() {
                 {paused ? <>
                   <StatusTag tone="warn" icon={PauseCircle}>已暂停</StatusTag>
                   <span className="g3-subnote">按最后一次正式发布的价格结算</span>
-                </> : <StatusTag tone="ok">自动变化中</StatusTag>}
+                </> : pinned || scheduleMissing ? <>
+                  <StatusTag tone="warn" icon={pinned ? PinIcon : TriangleAlert}>{runtimeStatus.label}</StatusTag>
+                  <span className="g3-subnote">仍每 5 分钟采样，不自动切换到下一天</span>
+                </> : <StatusTag tone="ok">{runtimeStatus.label}</StatusTag>}
                 <ObjectTag state={OBJECT_STATES.paused} />
               </span>}
               action={allowed("finprod_g3_engine_pause_toggle") || hasRecovery("paused") ? (describedBy) => (

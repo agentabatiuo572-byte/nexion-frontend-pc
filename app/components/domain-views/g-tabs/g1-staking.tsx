@@ -436,7 +436,7 @@ export function G1Staking() {
                   <Td><Cell mono full main={<span className="g1-no"><span className="g1-no-head">{row.positionNo.slice(0, -8)}</span><span className="g1-no-tail">{row.positionNo.slice(-8)}</span></span>} title={row.positionNo} /></Td>
                   <Td>{userCell(row)}</Td>
                   <Td><Cell main={operatorCopyText(row.tier)} sub={row.lockedApy} title={`${operatorCopyText(row.tier)}，下单时年奖励率 ${row.lockedApy}`} /></Td>
-                  <Td align="right"><Cell num main={row.amount === null ? rowAmount(row.amount) : <span className={Number(row.amount.replace(/[$,\s]/g, "")) === 0 ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{rowAmount(row.amount)}</span>} title={row.amount === null ? MISSING_AMOUNT : undefined} /></Td>
+                  <Td align="right"><Cell num main={row.amount === null ? <span className="rd-weak">{rowAmount(row.amount)}</span> : <span className={Number(row.amount.replace(/[$,\s]/g, "")) === 0 ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{rowAmount(row.amount)}</span>} title={row.amount === null ? MISSING_AMOUNT : undefined} /></Td>
                   <Td><Cell num main={<ListTime value={row.unlockAt} />} sub={<ListTime value={row.lockedAt} />} title={`到期 ${timeText(row.unlockAt)}，开始 ${timeText(row.lockedAt)}`} /></Td>
                   <Td><Cell main={meta ? <StatusTag tone={meta.tone} icon={meta.icon}>{meta.label}</StatusTag> : <StatusTag tone="neutral">{operatorCopyText(row.statusLabel)}</StatusTag>} sub={noteText(row.note, row.estimatedInterestMissing)} title={noteText(row.note, row.estimatedInterestMissing)} /></Td>
                 </Tr>
