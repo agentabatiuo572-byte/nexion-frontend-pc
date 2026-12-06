@@ -127,7 +127,7 @@ export function customerPhoneUnavailableReason(access: CustomerPhoneAccess | nul
 }
 
 function customerFilterProblem(reason: string) {
-  return { ok: false, reason: `${reason}。这次没有查询` } as const;
+  return { ok: false, reason: `${reason}。这次没有查询。` } as const;
 }
 
 export function parseCustomerFilter(input: string, access: CustomerPhoneAccess | null, list?: CustomerPhoneList): CustomerFilterResult {
@@ -142,7 +142,7 @@ export function parseCustomerFilter(input: string, access: CustomerPhoneAccess |
   if (value.length > 32) return customerFilterProblem("请输入有效的手机号或用户编码");
   if (mode === "user-code") {
     const userId = (urlValue?.slice(1) ?? (digitsOnly ? value : "")).replace(/^0+(?=[0-9])/, "");
-    if (!/^[1-9][0-9]*$/.test(userId)) return customerFilterProblem("请输入 U 加数字的用户编码，或纯数字用户编码");
+    if (!/^[1-9][0-9]*$/.test(userId)) return customerFilterProblem("请输入用户编码（如 U00001234）或系统编号");
     return { ok: true, params: list && listsWithoutLegacyFilter.has(list) ? { customer: `U${userId}` } : { userId }, urlValue };
   }
 

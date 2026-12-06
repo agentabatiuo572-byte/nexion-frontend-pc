@@ -198,8 +198,8 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       result={bankScope.changed || customerFilter.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
       notice={withCustomerNotice(bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice, customerFilter.notice)}
     >
-      <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户编码或附言" placeholder="付款单 / 用户编码 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
-      <CustomerFilterField list="D1_BANK_ORDERS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
+      <FilterField grow><Input data-search aria-label="银行订单查询：付款单或附言" placeholder="付款单 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
+      <CustomerFilterField list="D1_BANK_ORDERS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
       {inlineScope && advisors.delivered && <ScopeDateField inline filter={bankScope} dateLabel="创建日期" />}
       {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>

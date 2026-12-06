@@ -96,7 +96,7 @@ const CHIP_PREFIX: Record<FilterKey, string> = {
 };
 /** 导出框里的条件和条件条一个叫法（DT-14）。 */
 const EXPORT_PREFIX: Record<keyof ExportQuery, string> = {
-  ...CHIP_PREFIX, keyword: "关键词", status: "账户状态", riskMin: "风险分 ≥", userId: "系统编号", phoneHash: "手机号哈希", phoneMasked: "脱敏手机号",
+  ...CHIP_PREFIX, keyword: "关键词", status: "账户状态", riskMin: "风险分 ≥", userId: "系统编号", phoneHash: "手机号加密编号", phoneMasked: "脱敏手机号",
 };
 const STATUS: Record<string, { label: string; tone: StateTone; icon: LucideIcon }> = {
   ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2 },
@@ -958,7 +958,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const readOnly = canExport || canChangeInviter ? undefined : `你只能查看；导出需要「${permName("user_c1_export")}」权限`;
 
   return <>
-    <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或邀请码找用户，点一行看完整资料。</AutoGloss>}
+    <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>{phoneSearch ? "按手机号、用户编码、昵称或邀请码找用户，点一行看完整资料。" : "按用户编码、昵称或邀请码找用户，点一行看完整资料。"}</AutoGloss>}
       guideExtra={!canExport ? <p>「技术信息」里的导出步骤不适用。{canOpenDetail ? "" : "你的账号也不能打开用户详情。"}</p> : canOpenDetail ? undefined : <p>你的账号不能打开用户详情。</p>}
       guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable, phone: phoneSearch })}
       meta={canRead && <span className="rd-toolbar">
@@ -966,11 +966,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
       </span>}
       readOnly={readOnly}
-      actions={canExport ? (
+      actions={canExport ? (<>
+        {/* 按手机号查的结果不能导出：原因常显在按钮左边（OP-126），改草稿时也不收起，不和「条件未应用」挤一处。 */}
+        {!pending && phoneExportBlocked && <span className="rd-toolbar-note" data-proof="c1-export-phone-blocked">{phoneExportBlocked}</span>}
         <Button ref={exportButton} icon={<Download size={14} aria-hidden />} disabledReason={pending ? undefined : exportBlocked} onClick={openExport}>
           {pending ? (retryBlocked ? "查看原导出" : "继续原导出") : "导出名单"}
         </Button>
-      ) : undefined} />
+      </>) : undefined} />
 
     {/* 要了完整手机号、文件仍是脱敏的（系统还不支持）：成功提示之后留一条，点「知道了」或再开导出时收起。不是失败（OP-81、ST-57）。 */}
     {maskingFallback && (
@@ -1123,7 +1125,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </FilterField>
       </>}
       applied={chips}
-      result={draftChanged ? "条件未应用" : phoneExportBlocked}
+      result={draftChanged ? "条件未应用" : undefined}
       notice={withCustomerNotice(problem && <span data-proof="c1-filter-refused">{problem.text}这次没有查询。{!listError && shown ? "下面仍是上次的结果。" : ""}</span>, customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : ""))}
     >
       <FilterField grow>
@@ -1352,6 +1354,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     {inviterFor && canChangeInviter && !sponsorUnavailable && (
       <SponsorChangeModal subject={{ userKey: textOf(inviterFor.userNo, ""), userNo: textOf(inviterFor.userNo, ""),
         nickname: present(inviterFor.nickname) ? userNicknameText(String(inviterFor.nickname), inviterFor.phoneMasked) : textOf(inviterFor.userNo, ""),
+        phoneFull: inviterFor.phoneFull, phoneMasked: inviterFor.phoneMasked,
         status: inviterFor.status, vRank: textOf(inviterFor.vRank), inviter: inviterView(inviterFor.inviter) }}
         auditHref={auditHref} onClose={() => setInviterFor(null)} onAccessLost={loseSponsorAccess} initialFind={restartFind}
         onBlocked={() => { syncSponsorTickets(); void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets); }}

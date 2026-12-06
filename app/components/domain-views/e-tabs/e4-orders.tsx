@@ -183,7 +183,8 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
   const flowWait = countOf(["paid", "provisioning"]);
   const refundWait = counts?.provisioning_failed ?? 0;
   const waitCount = flowWait === undefined ? undefined : flowWait + refundWait;
-  const searchNote = query.keyword || customerFilter.value ? "按当前搜索词算。" : "";
+  const customerTerm = customerFilter.mode === "phone-or-user-code" ? "手机号 / 用户编码" : "用户编码";
+  const searchNote = query.keyword || customerFilter.value ? `按当前${[query.keyword && "搜索词", customerFilter.value && customerTerm].filter(Boolean).join("和")}算。` : "";
   const waitTitle = flowWait && refundWait ? <>有 <b>{waitCount}</b> 单等待交付或退款核对</>
     : refundWait ? <>有 <b>{refundWait}</b> 单开通失败待核对</> : <>有 <b>{flowWait}</b> 单等开通或激活</>;
   const waitHint = "点一行看下一步；有待审批标记的订单先等审批结束。";
@@ -278,9 +279,9 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
 
     <StatBand label="订单汇总">
       <Stat tone="role-2" icon={Workflow} label="进行中订单" value={flowCount ?? "—"} unit={flowCount === undefined ? undefined : "单"}
-        sub={countState} explain={`已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
+        sub={countState} explain={`已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
       <Stat icon={AlertTriangle} iconTone={failedCount ? "danger" : undefined} tone={failedCount ? "danger" : undefined} label="失败订单" value={failedCount ?? "—"} unit={failedCount === undefined ? undefined : "单"}
-        sub={countState} explain={`支付失败 / 开通失败 / 拒付三个状态的单数，跟着搜索词、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
+        sub={countState} explain={`支付失败 / 开通失败 / 拒付三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
     </StatBand>
 
     <FilterBar
@@ -295,7 +296,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
       </>}
       // 主条已有分组、细分状态和搜索框三个，日期和专属客服出现时收进「更多筛选」（ST-15）。
       more={(customerFilterOn || delivered || showAdvisor) && <>
-        <CustomerFilterField inMore list="E4_ORDERS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
+        <CustomerFilterField inMore list="E4_ORDERS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
         {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期"
           listHint="在「显示更多列」打开「下单时间」可以对照。" />}
         {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
@@ -324,7 +325,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
       notice={withCustomerNotice(orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice,
         customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
     >
-      <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编码 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
+      <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
     </FilterBar>
 
     <Panel flush icon={ClipboardList} tone="role-2" title={currentGroup ? `${currentGroup.label}的订单` : "全部订单"} explain="点一行看到哪一步、下一步做什么" actions={<ColumnPicker columns={pickerColumns} />}>

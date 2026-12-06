@@ -476,7 +476,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
       end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
       notice={withCustomerNotice(depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice, customerFilter.notice)}
     >
-      <CustomerFilterField list="D1_USDT_DEPOSITS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
+      <CustomerFilterField list="D1_USDT_DEPOSITS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
       {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
       {advisors.showAdvisor && <ScopeAdvisorField inline filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>}
@@ -497,7 +497,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
           {loading && !page ? <TableLoading columns={columns} rows={4} />
             : error?.beforeId === "0" ? readError
               : page && !page.available ? <TableMessage columns={columns} role="status">USDT 收款还没接入或已停用，历史记录暂时查不了（不代表没有入金）。</TableMessage>
-                : items.length === 0 ? <TableMessage columns={columns} role="status">{depositScope.narrows ? "没有符合条件的入金记录。" : scope ? "暂无已核实的链上入金。" : "暂无已核实的链上入金。待处理的回调和缺单可在“异常处理”查看。"}</TableMessage>
+                : items.length === 0 ? <TableMessage columns={columns} role="status">{depositScope.narrows || customerFilter.value ? "没有符合条件的入金记录。" : scope ? "暂无已核实的链上入金。" : "暂无已核实的链上入金。待处理的回调和缺单可在“异常处理”查看。"}</TableMessage>
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
                     <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "充值单缺失，请核对" : "尚未生成充值单"} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>

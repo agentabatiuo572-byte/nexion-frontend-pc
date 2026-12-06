@@ -572,6 +572,7 @@
 .e5-table .e5-col-status { width: clamp(152px, calc(var(--e5-column-space) * .135), 176px); }
 .e5-table .e5-col-income { width: clamp(262px, calc(var(--e5-column-space) * .24), 310px); }
 .e5-table .e5-col-action { width: 60px; }
+.e5-table .e5-col-slots { width: 104px; }  /* 已激活名额：「6/6 ↗」加表头问号 */
 .e5-table-host[data-extra] .e5-table { min-width: calc(1146px + var(--e5-product-width) + var(--e5-source-width)); --e5-column-space: max(1086px, calc(100cqw - 60px - var(--e5-product-width) - var(--e5-source-width))); }
 .e5-table-host[data-extra] .rd-table-scroll { scroll-padding-inline: clamp(126px, 27cqw, 340px) 60px; }
 .e5-table :is(.e5-device-col, .e5-user-col) .rd-cell { max-width: none; }

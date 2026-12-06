@@ -56,7 +56,7 @@ import {
 } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
-import { CustomerFilterNotice, CustomerPhone } from "../customer-cell";
+import { CustomerFilterNotice, CustomerPhone, CustomerText } from "../customer-cell";
 
 const OPERATOR = currentAdminOperator;
 const ASSETS = ["USDT", "UVT"] as const;
@@ -814,7 +814,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       effect: <StatusTag tone="progress" filled explain="由另一位有批准权限的管理员批准；批准前余额不变。">批准后生效</StatusTag>,
       content: <div className="rd-confirm-facts"><Facts>
         <Fact k="调整金额" lead tone="role-1" unit={nexGridBrandText(asset)}>{shownAmount}</Fact>
-        <Fact k="用户">{userText(contextAccount)}</Fact>
+        <Fact k="用户"><CustomerText row={contextAccount} /></Fact>
         <Fact k="余额">{balanceNow !== null && balanceAfter !== null ? <><Change from={money(balanceNow)} to={`约 ${money(balanceAfter)}`} /> {nexGridBrandText(asset)}</> : "—"}</Fact>
         {asset === "UVT" && <Fact k="USDT 等值">≈ {usdEquivalent(amountUsd)} USDT</Fact>}
         <Fact k="原因分类">{reasonCodeLabel(reasonCode)}</Fact>
@@ -900,7 +900,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       <Facts>
         <Fact k={kind === "reverse" ? "冲正金额" : kind === "approve" ? "调整金额" : "申请调整金额"} lead tone="role-1" unit={unit}>{signedAmount(row, 2, flip)}</Fact>
         <Fact k={kind === "reverse" ? "原调整单" : "调整单"}><span data-mono>{no}</span>{kind === "reverse" && ` · ${original}`}</Fact>
-        <Fact k="用户">{userText(row)}</Fact>
+        <Fact k="用户"><CustomerText row={row} /></Fact>
         {balance && <Fact k="余额"><Change from={money(balance.now)} to={`约 ${money(balance.after)}`} tone={isNegative(balance.after) ? "warn" : undefined} /> {unit}</Fact>}
         {uvt && kind === "approve" && Number.isFinite(amountUsdValue) && <Fact k="USDT 等值">≈ {usdEquivalent(amountUsdValue)} USDT</Fact>}
         {/* 系统已按批准时的覆盖率驳回时，不再摆打开时的快照，免得和上面的原因打架。 */}
@@ -1167,7 +1167,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const accountStatus = upper(contextAccount?.status);
   // 选中的用户名已经在账户框里，这里不再写一遍（DP-61）；系统编号和注册时间进「账户」旁的问号。
   const targetCard = contextAccount && (
-    <dl className="rd-detail-values" data-proof="c3-target-card">
+    <dl className="rd-detail-values" data-grid="" data-proof="c3-target-card">
       <div><dt>手机号</dt><dd><CustomerPhone row={contextAccount} /></dd></div>
       <div><dt>账户状态</dt><dd>{accountStatus === "ACTIVE" ? "正常" : <StatusTag tone="warn">{ACCOUNT_STATUS[accountStatus] ?? "状态未知"}</StatusTag>}</dd></div>
       <div><dt>风险</dt><dd>{formatC1RiskBand(contextAccount.riskBand)}{contextAccount.riskScore != null && contextAccount.riskScore !== "" ? `（${text(contextAccount.riskScore)} 分）` : ""}</dd></div>

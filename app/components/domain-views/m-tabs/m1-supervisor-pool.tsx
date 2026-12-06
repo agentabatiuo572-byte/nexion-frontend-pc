@@ -6,7 +6,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { useEffect, useRef, useState } from "react";
 import { Users } from "lucide-react";
 import { supportClient, isIndeterminateSupportError, type SupportAgentCandidate, type SupportBindingPoolItem, type SupportPoolReason } from "../../../../lib/admin/m-support-client";
-import { ListTime, Modal, Button, BatchBar, BlockState, Checkbox, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, MoreMenu, Notice, Panel, Select, StatusTag, Table, Th, Tr, Td, Textarea } from "@/app/components/rd";
+import { ListTime, Modal, Button, BatchBar, BlockState, Checkbox, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, IconTip, Input, MoreMenu, Notice, Panel, Select, StatusTag, Table, Th, Tr, Td, Textarea } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { createPendingMutationStore } from "../../../../lib/admin/pending-mutation-store";
 import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "../../../../lib/admin/business-time";
@@ -16,6 +16,8 @@ import type { MCtx } from "./types";
 import type { MSupportPermission } from "./m5-service-rules";
 import "./m-support-admin.css";
 import { CustomerPhone } from "../customer-cell";
+import { customerPhoneDisplay } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { SupportRandomAssignment, hasPendingRandomAssignment } from "./support-random-assignment";
 import { compactSupportBoardValue } from "./support-leaderboard";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
@@ -138,6 +140,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const hasWrite = useAdminAuth(state => Boolean(state.session?.authorities.includes("service_m1_write")));
   const isSuper = useAdminAuth(state => state.session?.role === "super" || state.session?.role === "superadmin");
+  const { access: phoneAccess } = useCustomerPhoneAccess();
   const [poolDetail, setPoolDetail] = useState<SupportBindingPoolItem | null>(null);
   const [assignmentCustomers, setAssignmentCustomers] = useState<SupportBindingPoolItem[]>([]);
   const [reasonLeft, setReasonLeft] = useState(false);
@@ -345,7 +348,8 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
       {!loading && pool && !error && <>
         {records.length === 0 ? <BlockState state="empty" title={keyword || reasonFilter || groupId !== undefined ? "当前筛选下没有待分配客户，可调整或清除筛选。" : "当前没有待分配客户。"} /> : <Table label="待分配客户" className="m1-pool-table"><colgroup><col /><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th control><Checkbox checked={wholePageSelected} indeterminate={visibleSelected > 0 && !wholePageSelected} disabled={!hasWrite || hasPendingRandomAssignment(adminId ?? 0)} onChange={toggleVisible} aria-label="选择或取消当前页客户" /></Th><Th>客户</Th><Th>入池原因</Th><Th>等待起点</Th><Th>客户留言</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{records.map(item => <Tr key={item.customerId} selected={selected.has(item.customerId)}>
           <Td><Checkbox checked={selected.has(item.customerId)} disabled={!hasWrite || hasPendingRandomAssignment(adminId ?? 0)} onChange={() => toggle(item)} aria-label={`选择客户 ${item.customerNo || item.customerId}`} /></Td>
-          <Td><Button variant="ghost" size="sm" title={operatorNicknameText(item.displayName || "") || item.customerNo || item.customerId} onClick={() => setPoolDetail(item)}>{operatorNicknameText(item.displayName || "") || item.customerNo || item.customerId}</Button><span className="rd-note">{m1CustomerCode(item.customerId)} · <CustomerPhone row={item} /></span></Td>
+          {/* 第二行先写手机号，没有号码写用户编码；用户编码在悬停和键盘聚焦时看（同 customer-cell 的用户格）。 */}
+          <Td><IconTip label={<span className="cust-tip">{operatorNicknameText(item.displayName || "") && <span className="cust-tip-nick">{operatorNicknameText(item.displayName || "")}</span>}<span>用户编码 <span className="m-user-code">{m1CustomerCode(item.customerId)}</span></span></span>}><Button variant="ghost" size="sm" onClick={() => setPoolDetail(item)}>{operatorNicknameText(item.displayName || "") || item.customerNo || item.customerId}</Button></IconTip><span className="rd-note m-user-code">{customerPhoneDisplay(item, phoneAccess) ?? m1CustomerCode(item.customerId)}</span></Td>
           <Td><span title={POOL_REASONS[item.reason]}>{POOL_REASONS[item.reason]}</span><span className="rd-note">{item.autoEligible == null ? "自动资格未知" : item.autoEligible ? "可自动重试" : "需主管处理"}</span></Td>
           <Td><span className="sa-nowrap"><ListTime value={item.waitingSince || item.enteredAt} /></span><span className="rd-note">{item.waitingSince ? "客户留言后等待" : "进入待分配池"}</span></Td>
           <Td>{item.pendingMessageCount == null ? "—" : item.pendingMessageCount ? `${item.pendingMessageCount} 条未回复` : "暂无留言"}<span className="rd-note" title={item.lastMessagePreview || undefined} data-user-content>{item.lastMessagePreview || ""}</span></Td>
@@ -356,7 +360,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
       </>}
     </Panel>
     {poolDetail && <Drawer open title="入池详情" sub={operatorNicknameText(poolDetail.displayName || "") || poolDetail.customerNo || poolDetail.customerId} onClose={() => setPoolDetail(null)} footer={<div className="m1-drawer-actions"><Button onClick={() => setPoolDetail(null)}>返回</Button>{poolDetail.pendingMessageCount ? <Button onClick={() => { window.location.href = `/service/sessions?customerId=${encodeURIComponent(poolDetail.customerId)}`; }}>查看会话记录</Button> : null}{hasWrite && <Button variant="primary" onClick={() => { const item = poolDetail; setPoolDetail(null); openFor(item); }}>分配此客户</Button>}</div>}>
-      <Facts><Fact k="客户编码">{m1CustomerCode(poolDetail.customerId)}</Fact><Fact k="手机号"><CustomerPhone row={poolDetail} /></Fact><Fact k="入池原因">{POOL_REASONS[poolDetail.reason]}</Fact><Fact k="自动分配资格">{poolDetail.autoEligible == null ? "未知" : poolDetail.autoEligible ? "当前可自动重试" : "需主管处理"}</Fact><Fact k="已尝试">{poolDetail.attempts ?? "—"} 次</Fact><Fact k="最近尝试">{poolDetail.lastAttemptAt ? `${formatBusinessTimeCompact(poolDetail.lastAttemptAt, "时间待核验")}（北京时间）` : "尚无记录"}</Fact><Fact k="最近尝试状态">{{ ASSIGNED: "已分配", WAITING_CANDIDATE: "等待合格候选，将按规则重试", PAUSED: "已暂停，需核对分配模式", NONE: "历史记录需明确处理" }[poolDetail.autoAttemptState || ""] || "状态未知"}</Fact><Fact k="最近结果">{{ NO_CANDIDATE: "暂无合格候选", ASSIGNED: "已成功分配", SUPERVISOR_MODE: "当前由主管处理" }[poolDetail.lastOutcome || ""] || (poolDetail.lastOutcome ? "需刷新资料后核对" : "尚无结果")}</Fact><Fact k="客户留言"><span data-user-content>{poolDetail.lastMessagePreview || "暂无留言"}</span></Fact></Facts><Fold title="技术信息" summary="客户、路由与池版本"><Facts><Fact k="客户编号">{poolDetail.customerId}</Fact><Fact k="池版本">{poolDetail.version}</Fact><Fact k="路由版本">{poolDetail.routeVersion ?? "—"}</Fact></Facts></Fold>
+      <Facts><Fact k="客户编码"><span data-mono="">{m1CustomerCode(poolDetail.customerId)}</span></Fact><Fact k="手机号"><CustomerPhone row={poolDetail} /></Fact><Fact k="入池原因">{POOL_REASONS[poolDetail.reason]}</Fact><Fact k="自动分配资格">{poolDetail.autoEligible == null ? "未知" : poolDetail.autoEligible ? "当前可自动重试" : "需主管处理"}</Fact><Fact k="已尝试">{poolDetail.attempts ?? "—"} 次</Fact><Fact k="最近尝试">{poolDetail.lastAttemptAt ? `${formatBusinessTimeCompact(poolDetail.lastAttemptAt, "时间待核验")}（北京时间）` : "尚无记录"}</Fact><Fact k="最近尝试状态">{{ ASSIGNED: "已分配", WAITING_CANDIDATE: "等待合格候选，将按规则重试", PAUSED: "已暂停，需核对分配模式", NONE: "历史记录需明确处理" }[poolDetail.autoAttemptState || ""] || "状态未知"}</Fact><Fact k="最近结果">{{ NO_CANDIDATE: "暂无合格候选", ASSIGNED: "已成功分配", SUPERVISOR_MODE: "当前由主管处理" }[poolDetail.lastOutcome || ""] || (poolDetail.lastOutcome ? "需刷新资料后核对" : "尚无结果")}</Fact><Fact k="客户留言"><span data-user-content>{poolDetail.lastMessagePreview || "暂无留言"}</span></Fact></Facts><Fold title="技术信息" summary="客户、路由与池版本"><Facts><Fact k="客户编号">{poolDetail.customerId}</Fact><Fact k="池版本">{poolDetail.version}</Fact><Fact k="路由版本">{poolDetail.routeVersion ?? "—"}</Fact></Facts></Fold>
     </Drawer>}
     {randomCustomers&&<SupportRandomAssignment customers={randomCustomers} onClose={()=>setRandomCustomers(null)} onDone={()=>{setSelected(new Map());setReload(n=>n+1);window.dispatchEvent(new Event("support-todo-changed"));}}/>}
     {routeItem && scope.mode === "ALL" && isSuper && <PoolRouteModal item={routeItem} groups={scope.groups} onClose={() => setRouteItem(null)} onDone={applied => {

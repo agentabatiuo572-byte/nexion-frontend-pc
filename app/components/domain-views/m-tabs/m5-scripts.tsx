@@ -10,7 +10,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { Archive, CheckCircle2, CircleOff, Headset, Lock, Megaphone, MessageSquareText, MessagesSquare, PauseCircle, Plus, SlidersHorizontal, Upload, Zap } from "lucide-react";
 import {
-  BlockState, Button, Change, Check, CheckGroup, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, IrreversibleTag, KeepText, Modal as RdModal, Notice, NumberInput,
+  BlockState, Button, Change, Check, CheckGroup, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, IconTip, IrreversibleTag, KeepText, Modal as RdModal, Notice, NumberInput,
   PageTabs, Pager as RdPager, Panel, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type TabIds,
 } from "@/app/components/rd";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
@@ -1409,9 +1409,10 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
             const boundAssignment = activeAssignmentByUserId.get(id);
             const alreadyBound = Boolean(boundAssignment);
             const boundToCurrent = boundAssignment?.agentAdminId === agent.adminId;
+            // 第二行先写手机号，没有号码写用户编码；用户编码在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
             return (
+              <IconTip key={`${userNoOf(user)}-${id}`} label={`用户编码 ${userNoOf(user)}`}>
               <button
-                key={`${userNoOf(user)}-${id}`}
                 type="button"
                 data-proof="advisor-user-option"
                 disabled={inputsLocked || alreadyBound}
@@ -1420,11 +1421,12 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{user.nickname || "未命名用户"}</span>
-                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)} · {phoneOf(user) || "未留手机号"}</span>
+                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{phoneOf(user) || userNoOf(user)}</span>
                 </span>
                 {alreadyBound && <span className="chip m5-bound-chip">{boundToCurrent ? "已绑定" : "已绑定其他客服"}</span>}
                 {checked && <Icon name="check" size={15} />}
               </button>
+              </IconTip>
             );
           })}
           {!loading && !error && <Pager page={userPage} total={userTotal} pageSize={SUPPORT_USER_PAGE_SIZE} onPage={setUserPage} />}

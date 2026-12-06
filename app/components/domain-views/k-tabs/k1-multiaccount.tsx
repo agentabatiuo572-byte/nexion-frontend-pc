@@ -42,7 +42,7 @@ import { fetchDirectCommandReceipt } from "@/lib/admin/direct-command-receipt";
 import { isOriginalCommandOrigin } from "@/lib/admin/original-command-query";
 import type { ActionConfirmReq, KCtx } from "./types";
 import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerText } from "../customer-cell";
-import { useCustomerFilter } from "@/lib/admin/use-customer-filter";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { amountDisplay } from "@/lib/format";
 
@@ -2010,8 +2010,11 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
           customerFilter.apply(next);
           if (!customerFilter.changed) void refreshProtectedEntries();
         }} querying={protectedEntriesLoading}
+          onClear={customerFilter.clear} canClear={!!customerFilter.value || customerFilter.changed}
+          applied={customerFilterChip(customerFilter)}
+          result={customerFilter.changed ? "条件未应用" : undefined}
           notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
-          <CustomerFilterField list="K1_PROTECTED_EARNINGS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
+          <CustomerFilterField list="K1_PROTECTED_EARNINGS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
         </FilterBar>}
         <Panel data-proof="k1-protected-earnings" title="待审核或已锁定的收益" icon={Coins} tone="role-1" flush
           sub={protectedEntries.length ? `待审核 ${pendingEntries.length} 笔 · 已锁定 ${lockedEntries} 笔${entriesAtLimit ? ` · 最多显示 ${PROTECTED_ENTRY_LIMIT} 条` : ""} · 时间均为${businessZone().label}` : undefined}
@@ -2023,7 +2026,8 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
               <thead>
                 <tr>
                   <Th>收益记录号 · 生成时间</Th>
-                  <Th icon={Users} tone="users">用户 / 关联账户组</Th>
+                  <Th icon={Users} tone="users">用户</Th>
+                  <Th>关联账户组</Th>
                   <Th>来源</Th>
                   <Th>处理状态</Th>
                   <Th align="right" icon={Coins} tone="money">净额</Th>
@@ -2034,9 +2038,9 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                 {protectedEntries.map((entry) => (
                   <Tr key={entry.entryNo}>
                     <Td><Cell mono full main={entry.entryNo} sub={<ListTime value={entry.createdAt} />} /></Td>
-                    {/* 昵称 / 手机号两行，悬停看用户编码（PRD 第 4 条）；账户组号照旧写在这一格，排第三行。 */}
-                    <Td><CustomerCell row={entry} href={entry.userNo && reach(`/users/search/${entry.userId}`, "user_c1hub_read") ? `/users/search/${entry.userId}` : undefined} />
-                      <span className="rd-cell-sub" data-mono="">{entry.clusterId}</span></Td>
+                    {/* 昵称 / 手机号两行，悬停看用户编码（PRD 第 4 条）；账户组号单独一列，用户格不超过两行（ST-04）。 */}
+                    <Td><CustomerCell row={entry} href={entry.userNo && reach(`/users/search/${entry.userId}`, "user_c1hub_read") ? `/users/search/${entry.userId}` : undefined} /></Td>
+                    <Td><Cell mono main={entry.clusterId} /></Td>
                     <Td><Cell main={sourceName(entry.sourceType)} sub={<span data-mono>{entry.sourceRef}</span>} /></Td>
                     <Td><Cell main={<StatusTag tone={entry.bucket === "bonus_locked" ? "danger" : "warn"} explain={entry.bucket === "bonus_locked" ? "这笔收益被锁定，不能提现。账户组解除后不会自动放行，要人工放行。" : "这笔收益等人工审核，不会到期自动放行。"}>{entry.bucket === "bonus_locked" ? "锁定奖励" : "审核中"}</StatusTag>}
                       sub={(() => {
@@ -2054,8 +2058,8 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                       {releaseReadFailure?.entryNo === entry.entryNo && <span className="k1-release-failed" role="alert">{releaseReadFailure.text}</span>}</Td>
                   </Tr>
                 ))}
-                {!protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={6} role="status">当前没有待审核或已锁定的收益。</TableMessage>}
-                {protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={6} role="status">正在加载收益记录…</TableMessage>}
+                {!protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={7} role="status">{customerFilter.value ? "没有符合条件的收益记录。" : "当前没有待审核或已锁定的收益。"}</TableMessage>}
+                {protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={7} role="status">正在加载收益记录…</TableMessage>}
               </tbody>
             </Table>
           )}

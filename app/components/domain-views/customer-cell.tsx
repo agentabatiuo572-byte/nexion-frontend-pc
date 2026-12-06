@@ -10,7 +10,7 @@
  * - 显示哪一种号码由 lib/admin/customer-phone.ts 的 customerIdentityDisplay 决定，能力在本会话只读一次（useCustomerPhoneAccess）。
  */
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { Button, FilterField, IconTip, Input } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { customerFilterMode, customerIdentityDisplay, type CustomerPhoneFields, type CustomerPhoneList } from "@/lib/admin/customer-phone";
@@ -66,16 +66,27 @@ export function CustomerPhone({ row }: { row: CustomerRow }) {
 
 /** 新条件「手机号 / 用户编码」输入框（PRD 第 6、7、8 条）。条件模式为 none 时不出现；只能按用户编码查时标签写「用户编码」。
  *  value / onChange 接页面的草稿；回车和「查询」走所在 FilterBar 的 onSubmit。 */
-export function CustomerFilterField({ list, value, onChange, id, invalid, inMore, onSubmit }: { list: CustomerPhoneList; value: string; onChange: (value: string) => void; id?: string; invalid?: boolean; inMore?: boolean; onSubmit?: () => void }) {
+/** reveal：刷新后手机号条件没保留（lostOnEntry）、字段又在「更多筛选」里时传 true，进页面展开一次「更多筛选」，让人看到要重输的地方。 */
+export function CustomerFilterField({ list, value, onChange, id, invalid, inMore, onSubmit, reveal }: { list: CustomerPhoneList; value: string; onChange: (value: string) => void; id?: string; invalid?: boolean; inMore?: boolean; onSubmit?: () => void; reveal?: boolean }) {
   const { access } = useCustomerPhoneAccess();
   const mode = customerFilterMode(access, list);
+  const ref = useRef<HTMLInputElement>(null);
+  const revealed = useRef(false);
+  useEffect(() => {
+    // rd 的 FilterBar 没有从外面展开「更多筛选」的口子，点它自己的按钮，展开收起照旧由按钮管。
+    if (!reveal || revealed.current) return;
+    const panel = ref.current?.closest<HTMLElement>(".rd-filter-more");
+    if (!panel) return;
+    revealed.current = true;
+    if (panel.hidden) panel.closest("form")?.querySelector<HTMLButtonElement>(`[aria-controls="${CSS.escape(panel.id)}"]`)?.click();
+  }, [reveal, mode]);
   if (mode === "none") return null;
   const phone = mode === "phone-or-user-code";
   const label = phone ? "手机号 / 用户编码" : "用户编码";
   // 主条里靠占位符认出（同其他检索框）；放进「更多筛选」时和那里的条件一样写标签。
   return (
     <FilterField label={inMore ? label : undefined}>
-      <Input data-search id={id} className={inMore ? undefined : "cust-filter-input"} aria-label={inMore ? undefined : label} aria-invalid={invalid || undefined} inputMode={phone ? "tel" : undefined}
+      <Input ref={ref} data-search id={id} className={inMore ? undefined : "cust-filter-input"} aria-label={inMore ? undefined : label} aria-invalid={invalid || undefined} inputMode={phone ? "tel" : undefined}
         placeholder={inMore ? (phone ? "手机号或用户编码" : "如 U00001234") : phone ? "手机号 / 用户编码" : "用户编码，如 U00001234"} value={value} onChange={(event) => onChange(event.target.value)}
         onKeyDown={onSubmit ? (event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing) return;

@@ -327,7 +327,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       end={records ? (filtered ? "当前筛选 " : "共 ") + records.total.toLocaleString("en-US") + " 笔" : undefined}
       notice={withCustomerNotice(paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice, customerFilter.notice)}
     >
-      <CustomerFilterField list="D1_PAYMENTS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
+      <CustomerFilterField list="D1_PAYMENTS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
       {inlineScope && advisors.delivered && <ScopeDateField inline filter={paymentScope} dateLabel="创建日期" />}
       {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>

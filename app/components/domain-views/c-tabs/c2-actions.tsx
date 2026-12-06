@@ -2,7 +2,7 @@
 
 /**
  * C2 账户操作（工作台页，PG-45）。一页四件事，分四个页签：账户处置（默认）、注销申请、用户数据只读视图、账户名单。
- * 首屏一句话说有没有注销申请等处理，统计带写全量；账户处置有查找框，表格按账户状态分页列出全部账户（默认冻结）。
+ * 首屏一句话说有没有注销申请等处理，统计带写全量；账户处置面板右上「打开单个账户」，表格按账户状态分页列出全部账户（默认冻结）。
  * 写操作照提现审核：先把原操作存好再发；结果未知转成页面上方的待确认条，对象锁住，只能原样重试，
  * 后端明确拒绝后才能解除（OP-91～OP-96）。退出全部设备走审批，未决记录和安全与登录设备共用一份。
  */
@@ -14,7 +14,7 @@ import { ArrowLeft, Ban, CheckCircle2, Copy, Eye, Inbox, Info, ListChecks, LogOu
 import {
   ListTime,
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton,
-  InlineMeter, InlineRetry, Input, JudgmentPoints, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal,
+  Field, InlineMeter, InlineRetry, Input, JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal,
   Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
   type JudgmentRow, type MoreMenuItem,
 } from "@/app/components/rd";
@@ -28,7 +28,7 @@ import { businessClock, businessDay, businessZone, formatBusinessTimeCompact, pa
 import { formatAccountStatus, formatC1DeviceStatus, formatC1RiskBand, formatC1SessionStatus, riskBandFromScore, riskBandTone } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { customerFilterMode, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
-import { useCustomerFilter } from "@/lib/admin/use-customer-filter";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { canReadOwnRecoveryProposal, nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -69,7 +69,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { AccountDeletionQueue, DELETION_STATUS_LABELS, deletionActionLabel, deletionResultToast, type DeletionAction } from "./account-deletion-queue";
 import type { ActionConfirmReq, CCtx } from "./types";
-import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerPhone } from "../customer-cell";
+import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerPhone, CustomerText } from "../customer-cell";
 import { amountDisplay } from "@/lib/format";
 
 const OPERATOR = currentAdminOperator;
@@ -656,10 +656,17 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusUserCode, canReadC2, focusRetry]);
 
-  /* ── 查找账户 ── */
+  /* ── 打开单个账户（面板右上的弹窗） ── */
+  const [oneAccountOpen, setOneAccountOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [lookup, setLookup] = useState<{ state: "idle" | "loading" | "empty" | "not-found" | "error"; error: string }>({ state: "idle", error: "" });
   const lookupSeq = useRef(0);
+  const closeOneAccount = () => {
+    lookupSeq.current += 1;
+    setOneAccountOpen(false);
+    setQuery("");
+    setLookup({ state: "idle", error: "" });
+  };
   const findAccount = async () => {
     const key = query.trim();
     if (!key) { setLookup({ state: "empty", error: "" }); return; }
@@ -669,8 +676,8 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       const next = await fetchUserAccountActionContext(key);
       if (seq !== lookupSeq.current) return;
       if (!next.account) { setLookup({ state: "not-found", error: "" }); return; }
+      closeOneAccount();
       openFromContext(next);
-      setLookup({ state: "idle", error: "" });
     } catch (cause) {
       if (seq !== lookupSeq.current) return;
       setLookup(isUsersRequestNotFound(cause) ? { state: "not-found", error: "" } : { state: "error", error: readError(cause) });
@@ -975,7 +982,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
         effect,
         facts: <Facts>
           <Fact k="会下线的设备" lead unit="台">{devices === null ? "—" : String(devices)}</Fact>
-          <Fact k="用户">{display}</Fact>
+          <Fact k="用户"><CustomerText row={account} /></Fact>
           <Fact k="账户状态"><Change from="正常" to="冻结" /></Fact>
           <Fact k="待处理的提现">一起冻结，恢复账户时回到冻结前的状态</Fact>
           <Fact k="登录">冻结期间登录不了，恢复后要重新登录</Fact>
@@ -1006,7 +1013,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       effect,
       facts: <Facts>
         <Fact k="一起恢复的提现" lead unit="笔">{withdrawals === null ? "—" : String(withdrawals)}</Fact>
-        <Fact k="用户">{display}</Fact>
+        <Fact k="用户"><CustomerText row={account} /></Fact>
         <Fact k="账户状态"><Change from="冻结" to="正常" /></Fact>
         <Fact k="冻结来源">{freezeSourceText(fact?.freezeSource)}</Fact>
         <Fact k="冻结原因">{freezeReasonText(fact)}</Fact>
@@ -1066,7 +1073,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       effect: <StatusTag tone="progress" filled explain="由另一位超级管理员在「操作记录与审批」批准；批准前用户的设备不会下线。">批准后生效</StatusTag>,
       facts: <Facts>
         <Fact k="在线设备" lead unit="台">{String(activeCount)}</Fact>
-        <Fact k="用户">{display}</Fact>
+        <Fact k="用户"><CustomerText row={account} /></Fact>
         <Fact k="退出范围">批准时在线的全部设备</Fact>
       </Facts>,
       // 没有未决记录时说明和影响是一件事，只写影响（VS-105）。
@@ -1119,7 +1126,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       title: "开始查看用户数据",
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       facts: target ? <Facts>
-        <Fact k="用户">{displayAccount(target)}</Fact>
+        <Fact k="用户"><CustomerText row={target} /></Fact>
         <Fact k="账户状态">{formatAccountStatus(target.status).label}</Fact>
       </Facts> : undefined,
       detail: "能看这个用户的账户、钱包、设备和资料，不能改；打开和每次切页都记进操作记录，到时间自动关闭。",
@@ -1167,7 +1174,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       facts: <Facts>
         <Fact k="查看编号"><span data-mono>{sessionNo}</span></Fact>
-        <Fact k="用户">{text(row.userNo)}</Fact>
+        <Fact k="用户"><CustomerText row={row} /></Fact>
         <Fact k="查看人">{text(row.operator)}</Fact>
         <Fact k="剩余时间">{left === null ? "—" : `${left} 分钟`}</Fact>
       </Facts>,
@@ -1247,7 +1254,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       facts: shownAccount ? <Facts>
         {listKind === "BLOCK" && <Fact k="会下线的设备" lead unit="台">{devices === null ? "—" : String(devices)}</Fact>}
-        <Fact k="用户">{displayAccount(shownAccount)}</Fact>
+        <Fact k="用户"><CustomerText row={shownAccount} /></Fact>
         {other
           ? <Fact k="现在的名单" tone="warn">{listKind === "BLOCK" ? "信任 · 会被替换成禁入" : `禁入 · 会被替换成信任，禁入解除`}</Fact>
           : <Fact k="现在的名单">{listEntryText(current)}</Fact>}
@@ -1319,7 +1326,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       title: "移出名单",
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       facts: <Facts>
-        <Fact k="用户">{displayAccount(entry)}</Fact>
+        <Fact k="用户"><CustomerText row={entry} /></Fact>
         <Fact k="名单">{`${listKindText(entry.kind)} · ${entry.expiresAt ? `${timeText(entry.expiresAt)}（${zone}）失效` : "长期"}`}</Fact>
         {block && <Fact k="移出后">{`禁入解除，${loginAfterUnblock(accountStatus)}`}</Fact>}
       </Facts>,
@@ -1649,38 +1656,31 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
   const frozenView = accountStatus === "FROZEN";
   const statusName = ACCOUNT_FILTERS.find((item) => item.value === accountStatus)!.label;
   const accountColumns = (frozenView ? 5 : 3) + (accountActions ? 1 : 0);
+  const clearAccountFilters = () => { customerFilter.clear(); setAccountStatus("FROZEN"); setAccountPage(1); };
 
   const accountsPane = (
     <div className="rd-stack">
-      {/* 右端写列表的范围：为什么要用查找框，也让定宽的框右边不空着（量尺 P2-side）。 */}
-      <FilterBar onSubmit={() => void findAccount()} querying={lookup.state === "loading"}
-        scope={<div className="rd-filter-scope-row"><Segments label="账户状态" value={accountStatus} items={ACCOUNT_FILTERS} onChange={(next) => { setAccountStatus(next); setAccountPage(1); }} /></div>}
-        action={<Button type="submit" loading={lookup.state === "loading"}>打开</Button>}
-        sort={<span className="rd-filter-result">下面按账户状态列出全部账户</span>}
-        notice={lookup.state === "empty" ? "填用户编码、系统编号、邀请码或邮箱。" : lookup.state === "error" ? <>{lookup.error} <InlineRetry onRetry={() => void findAccount()} /></> : undefined}>
-        {/* 定宽查找框，「打开」紧贴右边（同 Ant Input.Search、提现审核），不横跨整行。 */}
-        <FilterField>
-          <Input aria-label="查找账户" placeholder="用户编码、系统编号、邀请码或邮箱" size={46} value={query} aria-invalid={lookup.state === "empty" ? true : undefined}
-            onChange={(event) => { setQuery(event.target.value); if (lookup.state === "empty" || lookup.state === "not-found") setLookup({ state: "idle", error: "" }); }} />
-        </FilterField>
-      </FilterBar>
-      {/* 没找到不是错误：灰字写在框下，不带重试。 */}
-      {lookup.state === "not-found" && <p className="rd-weak" role="status">没有找到这个用户，核对后再查。</p>}
       {staleNotice}
-      {/* 列表条件单独一条，不进上面「查找账户」的表单：那里回车是打开一个账户。 */}
-      {accountCustomerOn && <FilterBar onSubmit={() => {
-        const next = customerFilter.validate();
-        if (!next) return;
-        customerFilter.apply(next);
-        if (accountPage === 1 && !customerFilter.changed) void loadAccountList();
-        else setAccountPage(1);
-      }} querying={accountList.loading}
+      {/* 列表只有这一条筛选：账户状态立即生效，手机号 / 用户编码点「查询」才生效（ST-15、ST-16）；打开单个账户在面板右上的弹窗里，回车不和列表条件混用。 */}
+      <FilterBar
+        scope={<div className="rd-filter-scope-row"><Segments label="账户状态" value={accountStatus} items={ACCOUNT_FILTERS} onChange={(next) => { setAccountStatus(next); setAccountPage(1); }} /></div>}
+        onSubmit={accountCustomerOn ? () => {
+          const next = customerFilter.validate();
+          if (!next) return;
+          customerFilter.apply(next);
+          if (accountPage === 1 && !customerFilter.changed) void loadAccountList();
+          else setAccountPage(1);
+        } : undefined} querying={accountList.loading}
+        onClear={clearAccountFilters} canClear={accountStatus !== "FROZEN" || !!customerFilter.value || customerFilter.changed}
+        applied={customerFilterChip(customerFilter, () => setAccountPage(1))}
+        result={customerFilter.changed ? "条件未应用" : undefined}
         notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
-        <CustomerFilterField list="C2_ACCOUNTS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
-      </FilterBar>}
+        {accountCustomerOn && <CustomerFilterField list="C2_ACCOUNTS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
+      </FilterBar>
       <Panel title="账户" icon={UserRound} tone="role-3" flush
         sub={accountList.data && !accountList.error ? `共 ${accountList.data.total.toLocaleString("en-US")} 个${frozenView ? "冻结" : statusName}账户 · ${zoneNote}` : zoneNote}
-        explain={frozenView ? "按冻结时间从新到旧排。多账户风险排查和充值异常冻结的不能在这里恢复，到对应页面处理。来源单号在账户详情里。" : "找具体用户用上面的查找。"}>
+        explain={frozenView ? "按冻结时间从新到旧排。多账户风险排查和充值异常冻结的不能在这里恢复，到对应页面处理。来源单号在账户详情里。" : "找具体用户点右上「打开单个账户」。"}
+        actions={<Button onClick={() => setOneAccountOpen(true)}>打开单个账户</Button>}>
         {accountList.error ? <BlockState state="error" title={`${statusName}账户读取失败，不显示旧数据`} detail={accountList.error} onRetry={() => void loadAccountList()} retrying={accountList.loading} /> : (
           <Table label="账户">
             <thead><tr>
@@ -1695,7 +1695,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
             </tr></thead>
             <tbody>
               {accountList.loading ? <TableLoading columns={accountColumns} rows={5} />
-                : accountRows.length === 0 ? <TableMessage columns={accountColumns}>{`没有${statusName}的账户`}</TableMessage>
+                : accountRows.length === 0 ? <TableMessage columns={accountColumns}>{customerFilter.value ? <>没有符合条件的{statusName}账户。<Button size="sm" onClick={clearAccountFilters}>清除筛选</Button></> : `没有${statusName}的账户`}</TableMessage>
                   : accountRows.map((account) => {
                     const id = accountId(account);
                     const stuck = account.d2FrozenWithdrawalCount;
@@ -1719,6 +1719,19 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
         {!accountList.error && accountList.data && accountList.data.total > 0 && <Pager label="账户" total={accountList.data.total} page={accountPage} pageSize={accountSize} sizes={PAGE_SIZES} loading={accountList.loading}
           onPage={setAccountPage} onPageSize={(size) => { setAccountSize(size); setAccountPage(1); }} />}
       </Panel>
+      {/* 按一个编号直接打开账户详情，和列表筛选分开：这里回车是打开，不是筛列表。没找到不是错误，灰字写在框下，不带重试。 */}
+      {oneAccountOpen && <Modal title="打开单个账户" icon={SearchCheck} onClose={closeOneAccount}
+        footer={<Decision others={<Button onClick={closeOneAccount}>取消</Button>}
+          primary={<Button variant="primary" loading={lookup.state === "loading"} onClick={() => void findAccount()}>打开</Button>} />}>
+        <form onSubmit={(event) => { event.preventDefault(); if (lookup.state !== "loading") void findAccount(); }}>
+          <Field label="用户编码、系统编号、邀请码或邮箱"
+            help={lookup.state === "not-found" ? "没有找到这个用户，核对后再查。" : undefined}
+            error={lookup.state === "empty" ? "先填写再打开。" : lookup.state === "error" ? <>{lookup.error} <InlineRetry onRetry={() => void findAccount()} /></> : undefined}>
+            <Input data-search autoComplete="off" spellCheck={false} value={query}
+              onChange={(event) => { setQuery(event.target.value); if (lookup.state === "empty" || lookup.state === "not-found") setLookup({ state: "idle", error: "" }); }} />
+          </Field>
+        </form>
+      </Modal>}
     </div>
   );
 

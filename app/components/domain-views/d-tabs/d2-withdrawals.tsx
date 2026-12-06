@@ -2223,7 +2223,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     openActionConfirm({ briefKind: "record",
       action: `核对 Cregis 打款单 · ${row.withdrawalNo}`,
       title: "核对 Cregis 打款单",
-      facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact></Facts>,
+      facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact><Fact k="用户"><CustomerText row={row} /></Fact></Facts>,
       detail: closed ? impact : "到 Cregis 查到这笔提现的打款单号（CID）填在下面。系统会核对收款地址和金额，然后继续跟进这笔提现，不会重新打款。",
       businessForm: { kind: "multi-field", title: "",
         feedback: (value) => {
@@ -2275,7 +2275,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const request: ActionConfirmReq = { briefKind: "record",
       action: `查询银行打款结果 · ${row.withdrawalNo}`,
       title: "查询银行打款结果",
-      facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact></Facts>,
+      facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact><Fact k="用户"><CustomerText row={row} /></Fact></Facts>,
       detail: closed ? impact : "向打款方查询这笔打款的结果，不会重新打款。结果明确就自动完成或退回；有疑问的继续人工核对。原因里不要写完整银行卡号。",
       reasonMin: 10, reasonMax: 200, completionCopy: impact,
       statedBrief: { impact, check: "理由写清依据或工单号，不要写完整银行卡号。" },
@@ -3132,7 +3132,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       moreCount={moreCount}
       onClearMore={resetAdvancedFilters}
       more={<>
-        <CustomerFilterField inMore list="D2_WITHDRAWALS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
+        <CustomerFilterField inMore list="D2_WITHDRAWALS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
         <FilterField wide label={<span>提交日期（越南时间，含起止当天）<Explain label="提交日期的说明"
           content={`按越南时间（UTC+7）算日期。只填开始日期，查这天起的单；只填结束日期，查到这天为止。${listDayHint}`} /></span>}>
           <span key={dateInputRevision} className="rd-filter-range">
@@ -3161,7 +3161,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       result={draftChanged ? "条件未应用" : hasConditions && !resultsUnavailable ? `当前筛选 ${rows.total} 笔` : undefined}
       notice={withCustomerNotice(filterNotice, customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
     >
-      <FilterField grow><Input aria-label="提现单 / 用户" placeholder="输入提现单号、用户编码或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
+      <FilterField grow><Input aria-label="提现单 / 用户" placeholder="提现单号、用户编码或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
     </FilterBar>
     {frozenNote && <p className="d2-filter-note">{frozenNote}</p>}
     </div>

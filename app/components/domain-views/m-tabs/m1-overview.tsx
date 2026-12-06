@@ -14,7 +14,7 @@ import {
   type SupportSla,
   type SupportTicket,
 } from "./data";
-import { Button, Facts, Fact } from "@/app/components/rd";
+import { Button, Facts, Fact, IconTip } from "@/app/components/rd";
 import { Icon, type IconName, Modal, Toggle } from "../design-kit";
 import { catCN, MAvatar } from "./hd-ui";
 import type { MCtx } from "./types";
@@ -986,9 +986,10 @@ function SeatAssignmentModal({
             const boundAssignment = activeAssignmentByUserId.get(id);
             const alreadyBound = Boolean(boundAssignment);
             const boundToCurrent = boundAssignment?.agentAdminId === agent?.adminId;
+            // 第二行先写手机号，没有号码写用户编码；用户编码在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
             return (
+              <IconTip key={`${userNoOf(user)}-${id}`} label={`用户编码 ${userNoOf(user)}`}>
               <div
-                key={`${userNoOf(user)}-${id}`}
                 data-proof="m1-seat-user-option"
                 role={alreadyBound ? undefined : "button"}
                 tabIndex={alreadyBound ? undefined : 0}
@@ -1005,7 +1006,7 @@ function SeatAssignmentModal({
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{user.nickname || "未命名用户"}</span>
-                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)} · {phoneOf(user) || "未留手机号"}</span>
+                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{phoneOf(user) || userNoOf(user)}</span>
                 </span>
                 {alreadyBound && <span className="chip" style={{ height: 20, fontSize: 11, border: "none" }}>{boundToCurrent ? "已绑定" : "已绑定其他客服"}</span>}
                 {boundAssignment && boundToCurrent && (
@@ -1024,6 +1025,7 @@ function SeatAssignmentModal({
                 )}
                 {checked && <Icon name="check" size={15} />}
               </div>
+              </IconTip>
             );
           })}
           {!loading && !error && <Pager page={userPage} total={userTotal} pageSize={SUPPORT_USER_PAGE_SIZE} onPage={setUserPage} />}
