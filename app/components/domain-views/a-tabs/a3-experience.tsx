@@ -452,7 +452,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
       </Facts>
       {conflictDraft.current && conflictRows.length > 0 && <Fold inset title="和最新版本不同的地方" summary={`${conflictRows.length === 1 ? conflictRows[0].label : `${conflictRows.length} 处`} · 保存后按你填的覆盖`}><DiffList rows={conflictRows} /></Fold>}
       <Field label="操作理由" required hint="至少 8 字">
-        {(control) => <Textarea {...control} aria-label="体验配置保存理由" value={original?.reason ?? reason} disabled={Boolean(original) || saving} maxLength={200} rows={2} count={`${reason.trim().length}/200`} placeholder={onlyOperating ? "例如：越南语内容改为必填，工单号" : "例如：上线 Telegram 分享，工单号"} onChange={(event) => setReason(event.target.value)} />}
+        {(control) => <Textarea {...control} aria-label="体验配置保存理由" value={original?.reason ?? reason} disabled={Boolean(original) || saving} maxLength={200} rows={2} count={`${reason.trim().length}/200`} placeholder="写清调整原因和依据" onChange={(event) => setReason(event.target.value)} />}
       </Field>
     </Modal>}
   </div>;

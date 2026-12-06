@@ -327,11 +327,7 @@ export function A4Events({ ctx }: { ctx: ACtx }) {
         </Facts>
         {registryParamFacts(pendingRegistry.input.command.params)}
       </>,
-      detail: <dl>
-        {Object.entries(pendingRegistry.input.command.params).map(([key, value]) => (
-          <div key={key}><dt>{REGISTRY_FIELD_LABELS[key]}</dt><dd>{typeof value === "boolean" ? value ? "是" : "否" : String(value)}</dd></div>
-        ))}
-      </dl>,
+      detail: "",
     });
     return true;
   };
@@ -485,11 +481,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         impact: "关键指标 #1 和用户转化分析按新值重算，历史时段的结果也会变；原始事件不改。",
         check: "要填 30–600 秒的整数，不能和现在一样。",
       },
-      detail: (
-        <>
-          当前 <b>{cur}</b>。修改后关键指标 #1 按新值统计，查询历史时段也按新值重算。
-        </>
-      ),
+      detail: "",
       amplifies: false,
       initialReason: original?.reason,
       getPendingReason: () => commands.find("param:day0")?.reason,
@@ -525,11 +517,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         impact: "不马上删数据；下次清理按新月数判断所有记录，改短会多删旧记录，已删的找不回。",
         check: "要填 13–60 个月的整数，不能和现在一样。",
       },
-      detail: (
-        <>
-          当前 <b>{cur}</b>。下一次清理时，现有记录都按新的月数判断是否到期；至少保留 13 个月（覆盖一个完整运营周期）。
-        </>
-      ),
+      detail: "至少保留 13 个月，覆盖一个完整运营周期。",
       amplifies: false,
       initialReason: original?.reason,
       getPendingReason: () => commands.find("param:event_retention")?.reason,
@@ -565,11 +553,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         impact: "只影响之后的浏览、会话类事件：调低后这两类记下的条数大约按比例变少，不回补；资金、风控、转化类始终全记。",
         check: "要填 0–100 的整数；资金、风控、转化类始终 100%。",
       },
-      detail: (
-        <>
-          当前 <b>{cur}</b>。资金、风控、转化类事件始终全部记录，这里只能调浏览和会话类的采集比例。
-        </>
-      ),
+      detail: "",
       amplifies: false,
       initialReason: original?.reason,
       getPendingReason: () => commands.find("param:sampling")?.reason,
@@ -611,7 +595,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
     openRegistryConfirm({ briefKind: "config",
       action: "登记新事件或字段",
       title: "登记新事件",
-      completion: "批准前目录不变；批准后从「新建」开始，要再按步推进上线。",
+      completion: "从「新建」开始，要再按步推进上线。",
       statedBrief: {
         impact: "",
         check: "格式不对，或事件目录已被别人改过，提交或批准时会被拒绝。",
@@ -729,8 +713,8 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         <Fact k="事件目录版本">{registryVersion}</Fact>
       </Facts>,
       detail: <>
-        事件版本 <b>{schemaSnapshot.version}</b> · 目录版本 <b>{registryVersion}</b> · 发送方 <span data-mono>{schemaSnapshot.producer}</span> ·
-        使用方 <span data-mono>{schemaSnapshot.consumers || "未指定"}</span> · 自定义字段 <span data-mono>{schemaSnapshot.properties}</span>。
+        事件版本 <b>{schemaSnapshot.version}</b> · 发送方 {PRODUCER_TEXT[schemaSnapshot.producer] ?? schemaSnapshot.producer} ·
+        使用方 {consumerParts(schemaSnapshot.consumers, pageName).map((part) => part.text).join("、") || "未指定"}。
         这里只能新增一个字段，事件的其他设置不变。
       </>,
       businessForm: {
@@ -843,7 +827,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
       confirmTone: "danger",
       confirmLabel: "确认清理",
       statedBrief: {
-        impact: "直接执行，删了不能恢复。",
+        impact: "只删超过留存期的用户行为事件记录。",
         check: "已有清理在进行时，这次不删任何数据。",
       },
       facts: <Facts>
@@ -855,7 +839,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         <Fact k="一次最多">每张表 2000 条，剩下的下次再清</Fact>
         <Fact k="删多少条">执行后显示在「到期记录清理」</Fact>
       </Facts>,
-      detail: <>只删超过留存期的用户行为事件记录。</>,
+      detail: "",
       amplifies: false,
       reasonMin: a2ReasonMin,
       reasonMax: 200,
@@ -941,13 +925,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         <Fact k="任务处理">{redriveStatusText(snapshot.deliveryStatus)} · 已试 {snapshot.deliveryAttemptCount} 次</Fact>
         <Fact k="最后的失败原因">{redriveErrorText(snapshot.deliveryLastError ?? snapshot.lastError)}</Fact>
       </Facts>,
-      detail: (
-        <>
-          目标事件编号 <span data-mono>{snapshot.eventId}</span> · 类型 <span data-mono>{snapshot.eventType}</span> ·
-          事件状态 <b>{snapshot.status === "DEAD" ? "已终止" : "已变化"}</b> · 已失败 {snapshot.retryCount} 次；发送状态 <b>{snapshot.deliveryStatus === "DEAD" ? "已终止" : "已变化"}</b> · 已尝试 {snapshot.deliveryAttemptCount} 次。
-          原样重新排队这个事件，内容不做任何修改。只支持以下任务事件：<span data-mono>{H3_DEAD_REDRIVABLE_EVENT_TYPES.join(" / ")}</span>。
-        </>
-      ),
+      detail: "",
       amplifies: false,
       reasonMin: a2ReasonMin,
       reasonMax: 200,
@@ -995,7 +973,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         <Fact k="事件"><span data-mono>{schema.eventName}</span></Fact>
         <Fact k="上线进度"><Change from={lifecycleText(schema.lifecycleState)} to={lifecycleText(next)} tone={next === "disabled" ? "danger" : undefined} /></Fact>
       </Facts>,
-      detail: <>从 <b>{lifecycleText(schema.lifecycleState)}</b> 改为 <b>{lifecycleText(next)}</b>。</>,
+      detail: "",
       amplifies: false,
       reasonMin: 8,
       reasonMax: 200,
@@ -1936,7 +1914,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
                   <Fact k="发送方">{producer}</Fact>
                   <Fact k="使用方">{consumer}</Fact>
                 </Facts>,
-                detail: (<><b>{domain}</b> · 事件 <span data-mono>{event}</span> · 发送方 {producer || "—"} → 使用方 {consumer || "—"}。</>),
+                detail: "",
                 submit: (actor, reason) => {
                   const objectBlock = registryWriteBlock(eventName);
                   if (objectBlock) throw new Error(objectBlock);
