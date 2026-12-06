@@ -144,7 +144,7 @@ export function executionModeLabel(mode: string) {
   if (mode === "drill") return "演练";
   if (mode === "emergency") return "应急执行";
   if (mode === "regular") return "常规执行";
-  return "未知模式";
+  return "未知";
 }
 export function isActiveExecution(execution: SopExecution) {
   return execution.mode !== "drill" && execution.steps.some((step) => step === "pending" || step === "running" || step === "recovering");
@@ -497,8 +497,8 @@ const NOTIFY_STATUS: Record<string, string> = { SKIPPED: "已跳过", DISPATCHED
 const AUDIT_STATUS: Record<string, string> = { PENDING: "待记录", AUDITED: "已记录审计" };
 const ROLLBACK_STATUS: Record<string, string> = { NOT_REQUIRED: "无需恢复（演练未执行生产操作）", ROLLED_BACK: "已恢复可逆操作", PENDING: "待恢复", RUNNING: "恢复中", FAILED: "恢复失败" };
 export function rollbackStatusText(value?: string) {
-  if (!value) return "尚无恢复记录";
-  return ROLLBACK_STATUS[value] ?? "状态未知";
+  if (!value) return "无";
+  return ROLLBACK_STATUS[value] ?? "未知";
 }
 /** 已保存流程里的失败原因码写成人话；原码等宽跟在后面。 */
 const FAILURE_TEXT: Record<string, string> = {
@@ -589,7 +589,7 @@ export function TraceDrawer({ execution, onClose }: { execution: SopExecution | 
         <Panel plain headingLevel={3} title="通知和审计记录">
           <Facts>
             <Fact k="通知">{NOTIFY_STATUS[String(dispatch.status)] ?? "状态未知"}</Fact>
-            <Fact k="发送数">{sent == null ? "未提供" : `${String(sent)} 条`}</Fact>
+            <Fact k="发送数">{sent == null ? "—" : `${String(sent)} 条`}</Fact>
             <Fact k="审计记录">{AUDIT_STATUS[String(dispatch.auditStatus)] ?? "状态未知"}</Fact>
             {failure && <Fact k="失败原因" tone="danger">{failure.text} <span data-mono="">{failure.code}</span></Fact>}
           </Facts>

@@ -516,7 +516,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
   const backfills = [...data.autoConfirmations.filter((row) => row.overdue), ...data.autoConfirmations.filter((row) => !row.overdue)];
   const overdue = backfills.filter((row) => row.overdue);
   const backfillOf = (key: string) => backfills.find((row) => row.key === key);
-  const autoRuleName = (ruleId: string) => data.autoRules.find((rule) => rule.id === ruleId)?.nm ?? "未知自动规则";
+  const autoRuleName = (ruleId: string) => data.autoRules.find((rule) => rule.id === ruleId)?.nm ?? "未知";
   /** 比较的是什么量看规则：R1 是百分比，R2 是 USDT。阈值用事件存下的，不用现在的（R03）。 */
   const signalOf = (row: AutoConfirmationRow) => {
     const unit = data.autoRules.find((rule) => rule.id === row.ruleId)?.unit ?? "";
@@ -848,7 +848,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
                 <Tr key={row.incidentId}>
                   <Td><Cell main={operatorCopyText(row.name)} sub={autoRuleName(row.ruleId)} /></Td>
                   <Td align="right"><Cell num main={`${signalOf(row).value} / ${signalOf(row).threshold}`} /></Td>
-                  <Td><Cell num main={<ListTime value={row.dueAt} />} sub={<><ListTime value={row.triggeredAt} /> 触发</>} /></Td>
+                  <Td><Cell num main={<ListTime value={row.dueAt} />} sub={<ListTime value={row.triggeredAt} />} /></Td>
                   <Td>{row.overdue ? <StatusTag tone="danger">已逾期</StatusTag> : <StatusTag tone="warn">待补录</StatusTag>}</Td>
                   {canKill && <Td align="right"><Button size="sm" disabledReason={blockOf(row.key)} onClick={() => confirmAutoTrigger(row)}>补录结论</Button></Td>}
                 </Tr>
@@ -880,14 +880,14 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
         actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=J">查看操作记录与审批</Link> : undefined}
         open={!!folds.table} onOpenChange={(open) => setFolds((state) => ({ ...state, table: open }))}>
         <Table label="功能开关总表">
-          <thead><tr><Th>业务开关 · 控制的能力</Th><Th>状态</Th><Th>资金影响</Th><Th>恢复需备付金</Th><Th>最近变更</Th></tr></thead>
+          <thead><tr><Th>业务开关 · 控制的能力</Th><Th>状态</Th><Th>资金影响</Th><Th><AutoGloss>恢复需备付金</AutoGloss></Th><Th>最近变更</Th></tr></thead>
           <tbody>
             {gates.map((gate) => (
               <Tr key={gate.key}>
                 <Td><Cell full main={operatorCopyText(gate.name)} sub={UNAVAILABLE_GATES[gate.key]?.detail ?? <>{gateCopy(gate).cap} <Explain label={`${operatorCopyText(gate.name)}控制范围`} content={<AutoGloss>{gateCopy(gate).desc}</AutoGloss>} /></>} /></Td>
                 <Td><Cell main={UNAVAILABLE_GATES[gate.key] ? <StatusTag tone="neutral" icon={Ban}>暂不可用</StatusTag> : gate.enabled ? <StatusTag tone="ok">在线</StatusTag> : <StatusTag tone="warn" icon={Power}>已关停</StatusTag>} sub={gate.emergency ? "应急" : undefined} /></Td>
                 <Td>{UNAVAILABLE_GATES[gate.key] ? "—" : <KeepText text={IMPACT_LABEL[gate.coverageImpactCategory] ?? ""} phrases={IMPACT_KEEP} />}</Td>
-                <Td>{UNAVAILABLE_GATES[gate.key] ? "—" : gate.coveragePrecheckRequired ? <AutoGloss>需核备付金</AutoGloss> : "不需"}</Td>
+                <Td>{UNAVAILABLE_GATES[gate.key] ? "—" : gate.coveragePrecheckRequired ? "需" : "不需"}</Td>
                 <Td><Cell num main={gate.lastChange.split(" · ")[0] || "—"} sub={gate.lastChange.split(" · ").slice(1).join(" · ") || undefined} /></Td>
               </Tr>
             ))}
