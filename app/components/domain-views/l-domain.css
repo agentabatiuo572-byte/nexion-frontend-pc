@@ -457,6 +457,8 @@
 .l3-page .l3-delta { font-variant-numeric: tabular-nums; color: var(--rd-text-2); }
 .l3-page .l3-delta[data-dir="up"] { color: var(--rd-text); }
 .l3-page .l3-delta[data-dir="down"] { color: var(--rd-warn); }
+/* 收入表「较上期」：比例不按正负上色，涨跌都用正文色、保留正负号（06 VS-16、VS-17）；0 和「—」仍弱化 */
+.l3-page .l3-revenue-table .l3-delta[data-dir] { color: var(--rd-text); }
 
 /* 收入表：名称列吃掉剩下的宽度，数字列按内容 */
 .l3-page .l3-revenue-table { width: 100%; }

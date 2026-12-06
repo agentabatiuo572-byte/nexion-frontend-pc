@@ -67,7 +67,7 @@ export const isGrouped = (row: Pick<F5CommissionEvent, "settlementNo" | "kind">)
 export function reissueOutcome(kind: string, coolingDays?: number) {
   if (kind !== "network" && kind !== "binary") return "批准后立即解锁";
   if (coolingDays === undefined) return "批准后进入冷却期";
-  return coolingDays > 0 ? `批准后进入冷却期，${coolingDays} 天后可解锁` : "批准后进入冷却期，批准时到期";
+  return `批准后进入冷却期（现在 ${coolingDays} 天）`;
 }
 
 /** 用户编码：U 加 8 位数字，和后端给的 user 一个写法。编号不加千分位。 */

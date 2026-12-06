@@ -94,10 +94,10 @@ export function F1SalaryClaims({ ctx, rows }: { ctx: FViewCtx; rows: F1VRankRow[
       <FilterField><Select aria-label="月薪等级" value={draft.rank} onChange={(value) => setDraft({ ...draft, rank: value })}
         options={[{ value: "", label: "全部等级" }, ...salaryRanks.map(rank => ({ value: rank, label: rank }))]} /></FilterField>
     </FilterBar>
-    <Panel title="月薪领取记录" icon={Banknote} tone="role-1" flush sub={items.length ? `已加载 ${items.length} 条` : undefined}
+    <Panel title="月薪领取记录" icon={Banknote} tone="role-1" flush sub={`${items.length ? `已加载 ${items.length} 条 · ` : ""}领到直接进可用余额，不冷却`}
       explain={<><p>用户每领一次记一条，一个月最多一条；等级和金额是这次实际领取用的等级和锁定的金额，领取后再升级不补差。</p>
         <p>只能当月领，没领的下月作废；月底最后一天升到当月新的最高等级的，下月 1 号当天还能领上个月的，行里写「1 号领上月」。</p>
-        <p>领到的月薪直接进可用余额，不冷却。按领取时间倒序，每次加载 100 条；账单号可以在「账本与账单核对」查。</p></>}>
+        <p>按领取时间倒序，每次加载 100 条；账单号可以在「账本与账单核对」查。</p></>}>
       <Table label="月薪领取记录" className="f1-table f1-salary-table">
         <thead><tr>
           <Th>领取号</Th><Th>用户</Th><Th>月份 / 等级</Th><Th align="right" className="f1-col-amt">金额（USDT）</Th>
@@ -133,7 +133,6 @@ export function F1SalaryClaims({ ctx, rows }: { ctx: FViewCtx; rows: F1VRankRow[
           { key: "rank", label: "等级", value: current.rankCode, explain: "这次实际领取用的等级，金额按它锁定；领取后再升级不补差。" },
           ...(lateClaim(current) ? [{ key: "late", label: "领取方式", value: "1 号领上月", explain: "上个月最后一天升到当月新的最高等级，只能在下月 1 号当天领上个月的。" }] : []),
           { key: "amt", label: "金额", value: `${amountDisplay(current.amountUsdt)} USDT` },
-          { key: "to", label: "到账", value: "直接进可用余额，不冷却" },
           { key: "at", label: `领取时间（${zone}）`, value: formatBusinessTimeCompact(current.claimedAt, "—") },
           { key: "bill", label: "账单", value: current.billNo ? <span data-mono="">{current.billNo}</span> : "—", explain: "可以在「账本与账单核对」按账单号查。" },
         ]} />}

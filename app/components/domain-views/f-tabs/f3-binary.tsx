@@ -599,8 +599,8 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
             <thead><tr>
               <Th>邀请人</Th>
               <Th className="f3-col-date">结算日</Th>
-              <Th><span className="f3-pair-head"><span>A 组</span><span>B 组<Explain label="两组对比怎么看" side="bottom" content="每一行按这一行较大的一组定长度。实色是较小一组的订单额，灰色是较大一组多出来的；实际匹配额还要扣掉已结算的部分、受每期上限限制，可能更少；刻线和「过没过门槛」按现在的门槛判断，当时的门槛可能不同。" /></span></span></Th>
-              <Th align="right">奖励 / 匹配</Th>
+              <Th><span className="f3-pair-head"><span>A 组</span><span>B 组（USDT）<Explain label="两组对比怎么看" side="bottom" content="每一行按这一行较大的一组定长度。实色是较小一组的订单额，灰色是较大一组多出来的；实际匹配额还要扣掉已结算的部分、受每期上限限制，可能更少；刻线和「过没过门槛」按现在的门槛判断，当时的门槛可能不同。" /></span></span></Th>
+              <Th align="right">奖励 / 匹配（USDT）</Th>
               <Th>全平台封顶<Explain label="全平台封顶怎么看" side="bottom" content={<>
                 <p>缩减：这一期全平台应发超过封顶时，这一笔少发的比例；缩减的部分不补发。</p>
                 <p>该期已用 / 封顶：这条记录所在结算期全平台已发和封顶，自动和手动结算共用。</p>
@@ -620,9 +620,9 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
             <thead><tr>
               <Th>结算日</Th>
               <Th align="right">邀请人</Th>
-              <Th align="right">记账奖励</Th>
-              <Th align="right">匹配订单额</Th>
-              <Th align="right">全平台已用 / 封顶<Explain label="全平台已用和封顶怎么看" side="bottom" content="这一个结算期全平台已发和封顶，自动和手动结算共用。没有封顶记录的旧结算写「—」，不是 0。" /></Th>
+              <Th align="right">记账奖励（USDT）</Th>
+              <Th align="right">匹配订单额（USDT）</Th>
+              <Th align="right">全平台已用 / 封顶（USDT）<Explain label="全平台已用和封顶怎么看" side="bottom" content="这一个结算期全平台已发和封顶，自动和手动结算共用。没有封顶记录的旧结算写「—」，不是 0。" /></Th>
               <Th align="right">被拦下<Explain label="被拦下怎么算" side="bottom" content="这一天结算记录里状态是被拦下的旧记录条数。现在被拦下的结算不写结算记录，列在下面「被拦下的结算」。" /></Th>
             </tr></thead>
             <tbody>
@@ -630,9 +630,9 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
                 <Tr key={group.date}>
                   <Td><Cell main={group.date} num /></Td>
                   <Td align="right"><Cell main={`${fmtInt(group.owners.size)} 人`} num /></Td>
-                  <Td align="right"><Cell main={<Cat kind="flow" value={fmtInt(group.paid)} unit="USDT" />} num /></Td>
-                  <Td align="right"><Cell main={<Cat kind="flow" value={fmtInt(group.matched)} unit="USDT" />} num /></Td>
-                  <Td align="right"><Cell main={group.used === null && group.cap === null ? "—" : `${group.used === null ? "—" : fmtMoney(group.used)} / ${group.cap === null ? "—" : fmtMoney(group.cap)} USDT`} num /></Td>
+                  <Td align="right"><Cell main={<Cat kind="flow" value={fmtInt(group.paid)} />} num /></Td>
+                  <Td align="right"><Cell main={<Cat kind="flow" value={fmtInt(group.matched)} />} num /></Td>
+                  <Td align="right"><Cell main={group.used === null && group.cap === null ? "—" : <>{group.used === null ? "—" : <Cat kind="flow" value={fmtMoney(group.used)} />} / {group.cap === null ? "—" : fmtMoney(group.cap)}</>} num /></Td>
                   <Td align="right"><Cell main={`${fmtInt(group.blocked)} 条`} num /></Td>
                 </Tr>
               ))}
@@ -765,11 +765,11 @@ function RecordRow({ row, threshold, selected, onOpen }: { row: F3Settlement; th
           <span className="f3-pair-note">{a === null || b === null ? "—" : `${smaller ? `${smaller} 组少 ${diff}` : "两组一样"} · ${pass}`}</span>
         </span>
       </Td>
-      <Td align="right"><Cell num main={<Cat kind="flow" value={amountText(row.todayRaw, row.today)} unit="USDT" />} sub={<Cat kind="flow" value={amountText(row.matchRaw, row.match)} unit="USDT" />} /></Td>
+      <Td align="right"><Cell num main={<Cat kind="flow" value={amountText(row.todayRaw, row.today)} />} sub={<Cat kind="flow" value={amountText(row.matchRaw, row.match)} />} /></Td>
       <Td>{row.platformReductionPct === null && row.platformUsedUsdt === null && row.platformCapUsdt === null
         ? <Cell main="—" />
         : <Cell num main={row.platformReductionPct === null ? "缩减 —" : Number(row.platformReductionPct) === 0 ? "未缩减" : `缩减 ${reductionText(row.platformReductionPct)}`}
-            sub={`${row.platformUsedUsdt === null ? "—" : fmtMoney(row.platformUsedUsdt)} / ${row.platformCapUsdt === null ? "—" : fmtMoney(row.platformCapUsdt)} USDT`} />}</Td>
+            sub={<>{row.platformUsedUsdt === null ? "—" : <Cat kind="flow" value={fmtMoney(row.platformUsedUsdt)} />} / {row.platformCapUsdt === null ? "—" : fmtMoney(row.platformCapUsdt)} USDT</>} />}</Td>
       <Td><Cell main={<StatusTag tone={state.tone} icon={state.icon} explain={state.explain}>{state.label}</StatusTag>} sub={f3ModeText(row.settlementMode) ?? undefined} /></Td>
     </Tr>
   );

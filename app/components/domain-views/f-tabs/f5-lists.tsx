@@ -5,11 +5,12 @@
  * 只排版；写入口（调整标准、恢复）调页面传进来的处理函数。
  */
 import { Clock3, History, PauseCircle, ShieldAlert, SlidersHorizontal } from "lucide-react";
-import { Button, Cell, Fold, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
+import { Button, Cell, Explain, Fold, Panel, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import type { F5Anomaly, F5CommissionAuditOverview, F5LayerRatioComparison, F5OperationHistory, F5PendingCalculation } from "@/lib/admin/f1-client";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
-import { KIND_LABELS, Money, deviceEarningSource, percentText, kindNames, operationLabel, rawTime, userCode, zoneNote } from "./f5-shared";
+import { KIND_LABELS, amountText, deviceEarningSource, percentText, kindNames, operationLabel, rawTime, userCode, zoneNote } from "./f5-shared";
+import { Cat } from "./f-cat";
 
 /** 后端异常类型是机器码，页面写中文；不认识的原样写。证据里的奖励类型键换成中文名。 */
 const ANOMALY_TYPES: Record<string, string> = { amount: "金额偏离", frequency: "出现太频繁", "layer-ratio": "层比例偏离" };
@@ -27,7 +28,7 @@ export function F5PendingList({ rows, count, statusFiltered }: { rows: readonly 
       </>}>
       <Table label="等价格的奖励" className="f5-table f5-pending-table">
         <thead><tr>
-          <Th>结算号</Th><Th>奖励类型</Th><Th>来源</Th><Th align="right">计价基数</Th><Th>奖励</Th><Th>发生 / 冷却到期</Th>
+          <Th>结算号</Th><Th>奖励类型</Th><Th>来源</Th><Th align="right">计价基数（USDT）<Explain label="计价基数为什么是「—」" side="bottom" content="好友设备收益的来源可能还有 UVT，要等 UVT 价格可用、折进基数后才完整；算出前写「—」。好友购买按订单金额，照常显示。" /></Th><Th>奖励</Th><Th>发生 / 冷却到期</Th>
         </tr></thead>
         <tbody>
           {statusFiltered ? <TableMessage columns={6} role="status">选了状态时不显示等价格的奖励，把状态改回「全部状态」再查。</TableMessage>
@@ -37,7 +38,7 @@ export function F5PendingList({ rows, count, statusFiltered }: { rows: readonly 
                   <Td><Cell mono full main={row.settlementNo} /></Td>
                   <Td><Cell main={KIND_LABELS[row.kind] ?? "未知"} sub={row.kind === "direct_device_earning" ? deviceEarningSource(row.layer) : "直接邀请的好友"} /></Td>
                   <Td><Cell main={<span data-mono>{row.sourceRef}</span>} sub={operatorNicknameText(row.sourceUserName)} title={row.sourceRef} /></Td>
-                  <Td align="right"><Cell num main={<Money value={row.basisUsdt} currency="USDT" />} /></Td>
+                  <Td align="right"><Cell num main={row.kind === "direct_device_earning" ? "—" : <Cat kind="flow" value={amountText(row.basisUsdt)} />} /></Td>
                   <Td><Cell main={<StatusTag tone="neutral" icon={Clock3} explain="USDT、UVT 都还没算。">等价格</StatusTag>} /></Td>
                   <Td><Cell num main={<ListTime value={rawTime(row.ts)} />} sub={row.unlockAt ? <ListTime value={rawTime(row.unlockAt)} /> : "—"} /></Td>
                 </Tr>

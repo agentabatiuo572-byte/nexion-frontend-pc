@@ -191,15 +191,15 @@ export function DeviceReport({ data, scope, links, panel }: { data: L4Operations
           explain="收益事件按记下的衰减比例分段（四舍五入到两位），没有标衰减的写「未标注」。">
           {data.device.degradation.length === 0 ? <p className="rd-note">这段时间没有收益事件。</p> : (
             <Table label="按衰减程度看产出" className="l4-table">
-              <thead><tr><Th>衰减段</Th><Th align="right">收益事件</Th><Th align="right">实际产出</Th><Th align="right">衰减影响</Th></tr></thead>
+              <thead><tr><Th>衰减段</Th><Th align="right">收益事件</Th><Th align="right">实际产出（USDT）</Th><Th align="right">衰减影响（USDT）</Th></tr></thead>
               <tbody>{data.device.degradation.map((row) => {
                 const rowDigits = amountDigits(data.device.degradation.flatMap((item) => [item.actualUsdt, item.lossUsdt]));
                 return (
                   <Tr key={row.band}>
                     <Td>{operatorCopyText(row.band)}</Td>
                     <Td align="right">{count(row.events)} 次</Td>
-                    <Td align="right"><Cat kind="flow" value={money(row.actualUsdt, rowDigits)} unit="USDT" /></Td>
-                    <Td align="right"><Cat kind="flow" value={money(row.lossUsdt, rowDigits)} unit="USDT" /></Td>
+                    <Td align="right"><Cat kind="flow" value={money(row.actualUsdt, rowDigits)} /></Td>
+                    <Td align="right">{money(row.lossUsdt, rowDigits)}</Td>
                   </Tr>
                 );
               })}</tbody>
@@ -381,7 +381,7 @@ export function PhaseReport({ data, scope, links, panel, phaseNames }: { data: L
           <Table label="各阶段明细" className="l4-table">
             <thead><tr>
               <Th>阶段</Th><Th align="right">活跃人数</Th><Th align="right">留存率</Th><Th align="right">转化率</Th>
-              <Th align="right">转化率较上一阶段</Th><Th align="right">产出</Th><Th align="right">阶段切换</Th><Th align="right">阶段参数调整</Th>
+              <Th align="right">转化率较上一阶段</Th><Th align="right">产出（USDT）</Th><Th align="right">阶段切换</Th><Th align="right">阶段参数调整</Th>
             </tr></thead>
             <tbody>{rows.map((row) => (
               <Tr key={row.phase}>
@@ -390,7 +390,7 @@ export function PhaseReport({ data, scope, links, panel, phaseNames }: { data: L
                 <Td align="right">{pct(row.retentionRate)}</Td>
                 <Td align="right">{pct(row.conversionRate)}</Td>
                 <Td align="right">{pp(row.conversionStepPct)}</Td>
-                <Td align="right"><Cat kind="flow" value={money(row.yieldUsdt, digits)} unit="USDT" /></Td>
+                <Td align="right"><Cat kind="flow" value={money(row.yieldUsdt, digits)} /></Td>
                 <Td align="right">{count(row.transitionCount)} 次</Td>
                 <Td align="right">{count(row.dialChangeCount)} 次</Td>
               </Tr>
@@ -425,18 +425,18 @@ export function HistoryFold({ data, scope }: { data: L4OperationsData; scope: st
       {rows.length === 0 ? <p className="rd-note">所选时间段没有事件，不列时间段。</p> : (
         <Table label="四类报表按同一组时间段对照" className="l4-table">
           <thead><tr>
-            <Th>时间段（起）</Th><Th align="right">设备购置</Th><Th align="right">设备退役</Th><Th align="right">产出</Th>
-            <Th align="right">任务完成</Th><Th align="right">新增直接邀请</Th><Th align="right">团队奖励发放</Th>
+            <Th>时间段（起）</Th><Th align="right">设备购置</Th><Th align="right">设备退役</Th><Th align="right">产出（USDT）</Th>
+            <Th align="right">任务完成</Th><Th align="right">新增直接邀请</Th><Th align="right">团队奖励发放（USDT）</Th>
           </tr></thead>
           <tbody>{rows.map((row) => (
             <Tr key={row.bucket}>
               <Td>{row.bucket}</Td>
               <Td align="right">{count(row.devicePurchases)} 台</Td>
               <Td align="right">{count(row.deviceRetirements)} 台</Td>
-              <Td align="right"><Cat kind="flow" value={money(row.yieldUsdt, digits)} unit="USDT" /></Td>
+              <Td align="right"><Cat kind="flow" value={money(row.yieldUsdt, digits)} /></Td>
               <Td align="right">{count(row.tasksCompleted)} 次</Td>
               <Td align="right">{count(row.directRefs)} 人</Td>
-              <Td align="right"><Cat kind="flow" value={money(row.commissionPaidUsdt, digits)} unit="USDT" /></Td>
+              <Td align="right"><Cat kind="flow" value={money(row.commissionPaidUsdt, digits)} /></Td>
             </Tr>
           ))}</tbody>
         </Table>

@@ -7,7 +7,7 @@
  */
 import { permName } from "@/lib/admin/rbac-labels";
 import type { BusinessFormValue } from "../design-kit";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Download, ListChecks, RefreshCw, RotateCcw } from "lucide-react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
@@ -42,6 +42,7 @@ import {
 import { F5KindTiles, F5StatusFlow } from "./f5-overview";
 import { F5Drawer, type F5RowAction } from "./f5-drawer";
 import { F5AnomalyList, F5HistoryList, F5PendingList, F5SuspensionList } from "./f5-lists";
+import { Cat } from "./f-cat";
 
 const F5_DISPOSAL_CODES = ["f_commission_status", "f5_commission_reverse", "f5_commission_reissue", "f5_commission_suspension"];
 const STATUS_ORDER = ["cooling", "unlocked", "withdrawn", "frozen", "reversed", "recovery_pending", "rejected"];
@@ -397,7 +398,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         <Fact k="补发" lead unit="笔">{String(rows.length)}</Fact>
         <Fact k="补发后">每笔生成一条新记录，原记录保持已冲正</Fact>
         <Fact k="整批" tone="warn">有一笔不合格，整批都不补，不会只补一部分</Fact>
-        <Fact k="用户余额">{[...new Set(rows.map(after))].join("；")}</Fact>
+        <Fact k="用户余额">{[...new Set(rows.map(after))].join("；")}{rows.some((row) => row.kind === "network" || row.kind === "binary") && "；天数以批准时的设置为准"}</Fact>
         <Fact k="能不能撤回">不能；新记录可以再冲正</Fact>
         <Fact k="谁来批准">{approverText("补发权限")}</Fact>
       </Facts>,
@@ -410,7 +411,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
               <Tr key={row.id}>
                 <Td><Cell main={<span data-mono>{row.id}</span>} sub={kindName(row.kind)} /></Td>
                 <Td><Cell mono main={row.user} /></Td>
-                <Td align="right"><Cell num main={<Money value={row.amt} currency={row.cur} />} /></Td>
+                <Td align="right"><Cell num main={<Money value={row.amt} currency={row.cur} plain />} /></Td>
                 <Td><Cell main={after(row)} /></Td>
               </Tr>
             ))}
@@ -903,7 +904,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                       // 等级月薪写「月份 · 等级」；设备收益写和受益人的关系；购买奖励（好友购买、团队购买）写「U… · 第 N 层」（列名已有「来源」，TX-40）。
                       const salary = row.kind === "vrank_salary" ? row : null;
                       const lateClaim = salary?.salaryMonth && salary.claimedAt && isPreviousMonthSalaryClaim(ctx.teamBusinessCalendar, salary.salaryMonth, salary.claimedAt);
-                      const source = salary ? [salary.salaryMonth, salary.salaryRank, lateClaim ? "1 号领上月" : null].filter(Boolean).join(" · ") || "—"
+                      // 月薪等级是等级类，单独上紫色（06 VS-17）；月份和「1 号领上月」仍是第二行的弱色。
+                      const salaryParts: ReactNode[] = salary ? [salary.salaryMonth, salary.salaryRank ? <Cat key="rank" kind="level" value={salary.salaryRank} /> : null, lateClaim ? "1 号领上月" : null].filter(Boolean) : [];
+                      const source: ReactNode = salary ? salaryParts.length ? salaryParts.flatMap((part, at) => at ? [" · ", part] : [part]) : "—"
                         : row.kind === "direct_device_earning" ? `${deviceEarningSource(row.layer)}${row.sourceUserId ? ` ${userCode(row.sourceUserId)}` : ""}`
                         : [row.sourceUserId ? userCode(row.sourceUserId) : "", row.layer ? `第 ${row.layer} 层` : ""].filter(Boolean).join(" · ") || "—";
                       const items = rowActions(row);
