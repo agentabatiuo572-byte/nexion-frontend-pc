@@ -9,6 +9,7 @@
 import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { Bell, AlertTriangle, ChevronRight } from "lucide-react";
 import { InlineRetry } from "@/app/components/rd/block-state";
 import { Fold } from "@/app/components/rd/fold";
@@ -105,6 +106,7 @@ export function NotificationBell() {
   const [a2ReadRequest, setA2ReadRequest] = useState(0);
   const refreshA2 = () => setA2ReadRequest((count) => count + 1);
   const session = useAdminAuth((state) => state.session);
+  const pathname = usePathname();
   const authorities = session?.authorities ?? [];
   const hasAdminSession = session != null;
   const isSuperAdmin = session?.role === "superadmin";
@@ -117,6 +119,7 @@ export function NotificationBell() {
   const { alerts: j2Alerts, error: j2AlertError } = useJ2GeoAlerts(canReadJ2Alerts);
   const { alerts: j3Alerts, error: j3AlertError } = useJ3TamperConfigAlerts(canReadJ3Alerts);
   const { alerts: c2Alerts, error: c2AlertError } = useC2HighRiskAlerts(canReadC2Alerts);
+  // 外壳不随切页重挂：打开抽屉和每次切页都重读待审批，读回前铃铛数不清空。
   useEffect(() => {
     if (!canReadA2) {
       setPendingOperations(null);
@@ -143,8 +146,10 @@ export function NotificationBell() {
     return () => {
       alive = false;
     };
-  }, [canReadA2, a2ReadRequest]);
-  const bDomain = useBDomainDashboard(canReadBDomain);
+  }, [canReadA2, a2ReadRequest, pathname]);
+  const bDomain = useBDomainDashboard(canReadBDomain, "default", pathname);
+  // 外壳不随切页重挂：页面换了就收起抽屉（经离开确认放行的跳转不会走链接自己的关闭回调）。
+  useEffect(() => setOpen(false), [pathname]);
   const bAlerts: ShellAlert[] = (() => {
     if (bDomain.error) {
       return [{ id: "b-sync", level: "high", text: `风险提醒加载失败：${bDomain.error}`, href: "/overview/risk-radar" }];
