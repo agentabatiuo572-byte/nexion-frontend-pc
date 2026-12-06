@@ -10,6 +10,7 @@ import { Explain, KeepText, ListTime, Notice, StatusTag } from "@/app/components
 import { businessZone } from "@/lib/admin/business-time";
 import { recoveryTitle } from "../recovery-panel";
 import { amountDisplay } from "@/lib/format";
+import { flowClass } from "./h-list-colors";
 
 /** 后端金额是普通十进制串（最多 6 位小数）。去掉补的末尾 0，至少 2 位，整数带千分位；不经过浮点，不舍入。 */
 export function amountParts(raw: string | number | undefined | null) {
@@ -42,11 +43,11 @@ export function countText(value: number | undefined | null) {
   return typeof value === "number" && Number.isFinite(value) ? value.toLocaleString("zh-CN") : "—";
 }
 
-/** 一个金额：数字加单位，悬停看后端原值。 */
-export function Amount({ value, unit, decimals }: { value: string | number | undefined | null; unit: string; decimals?: number }) {
+/** 一个金额：数字加单位，悬停看后端原值。flow：结算记录这类列表里往来的钱，数字上青（VS-17）；配置的金额不传。 */
+export function Amount({ value, unit, decimals, flow }: { value: string | number | undefined | null; unit: string; decimals?: number; flow?: boolean }) {
   const text = amountText(value, decimals);
   if (text === "—") return <span className="h8-amount" data-empty="">—</span>;
-  return <span className="h8-amount" title={`系统记录的原值 ${String(value)} ${unit}`}><span>{text}</span><small>{unit}</small></span>;
+  return <span className="h8-amount" title={`系统记录的原值 ${String(value)} ${unit}`}><span className={flow ? flowClass(value) : undefined}>{text}</span><small>{unit}</small></span>;
 }
 
 /**

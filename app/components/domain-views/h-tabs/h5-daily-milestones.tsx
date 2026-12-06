@@ -246,7 +246,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
         facts: (
           <Facts>
             <Fact k="现在" lead unit="%">{current}</Fact>
-            <Fact k={operatorCopyText(other.name)}>{`${text(other.cur)}%，两档合计不能超过 100%`}</Fact>
+            <Fact k={operatorCopyText(other.name)}>{`${text(other.cur, "—")}%，两档合计不能超过 100%`}</Fact>
             {ruleApproverFacts}
           </Facts>
         ),

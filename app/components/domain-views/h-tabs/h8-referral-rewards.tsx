@@ -23,7 +23,7 @@ import { businessListTime, businessZone, formatBusinessTimeCompact, businessCloc
 
 import { Fragment, useCallback, useEffect, useReducer, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Check, Clock3, Gift, Hourglass, ListChecks, Lock, LockOpen, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users, RefreshCw } from "lucide-react";
+import { ArrowLeftRight, Check, CircleAlert, Clock3, Gift, Hourglass, ListChecks, Lock, LockOpen, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users, RefreshCw } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
   IrreversibleTag, KeepText, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
@@ -1299,7 +1299,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           </ConfigList>
         </Panel>
 
-      <Panel title="结算" icon={Route} tone="role-3" sub={`待结算 ${countText(pending)} 位`}
+      <Panel title="结算" icon={Route} tone="role-3"
         explain="手动的批量和指定新人结算都要提交审批，由另一位超级管理员批准后才执行；批准时重查资格和剩余奖励，不受到账时效限制；同一时间只能有一张结算审批单。"
         // 自动结算在发时，手动批量只是补充，用次按钮（V NEEDS DECISION 9，H8 重构说明里记了这个例外）。
         actions={canSettle ? <Button variant={autoOn && data.enabled ? "secondary" : "primary"} disabledReason={settleWriteBlock ?? freshBlocked ?? settleBlock} onClick={conflictDraft.register("settle:batch", () => settle())}>批量结算</Button> : undefined}>
@@ -1307,7 +1307,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         {(autoOn || autoRun) && <div className="h8-auto-run" aria-label="最近一轮自动结算">
           <span className="h8-auto-run-name">最近一轮自动结算</span>
           <span className="h8-auto-run-values">
-          {!autoRun ? <span className="h8-muted">暂无已结束的一轮</span> : <>
+          {!autoRun ? <span className="h8-muted">无</span> : <>
             <span className="h8-auto-run-time" title={`${formatBusinessTimeCompact(autoRun.at, "—")}（${zone}）`}><ListTime value={autoRun.at} /><small>{zone}</small></span>
             {autoRun.status === "COMPLETED"
               ? <span>{autoRun.settled > 0 || autoRun.skipped > 0 ? <>已结算 <b>{countText(autoRun.settled)}</b> 位</> : "没有可结算的新人"}</span>
@@ -1365,8 +1365,8 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                 {/* 新人和邀请人强相关，合成一格两行，给批准人、发起人两列留出完整账号的宽度（ST-03 第 1 条、ST-04）。 */}
                 <Td><span className="h8-batch"><span>{row.invitedUserId ?? "—"}</span><small>{row.inviterUserId ?? "—"}</small></span></Td>
                 <Td>{row.legs === "BOTH" ? "两笔" : row.legs === "NEWCOMER" ? "仅新人礼" : "仅邀请奖励"}</Td>
-                <Td align="right">{row.legs === "INVITER" ? "—" : <span className="h8-pair"><Amount value={row.newcomerUsdt} unit="USDT" decimals={rowUsdtDecimals} /><Amount value={row.newcomerNex} unit="UVT" decimals={rowUvtDecimals} /></span>}</Td>
-                <Td align="right">{row.legs === "NEWCOMER" ? "—" : <Amount value={row.inviterNex} unit="UVT" decimals={rowInviterDecimals} />}</Td>
+                <Td align="right">{row.legs === "INVITER" ? "—" : <span className="h8-pair"><Amount flow value={row.newcomerUsdt} unit="USDT" decimals={rowUsdtDecimals} /><Amount flow value={row.newcomerNex} unit="UVT" decimals={rowUvtDecimals} /></span>}</Td>
+                <Td align="right">{row.legs === "NEWCOMER" ? "—" : <Amount flow value={row.inviterNex} unit="UVT" decimals={rowInviterDecimals} />}</Td>
                 <Td><ListTime value={row.createdAt} /></Td>
                 {/* 冻结份数和批准人、发起人分列，各不超过两行（ST-04、DP-13、验收第 8 组）。 */}
                 <Td>{row.trigger === "AUTO"
@@ -1374,7 +1374,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                     <span>{row.frozenCount == null ? "冻结份数未记录" : row.frozenCount === 0 ? "没有冻结" : `冻结 ${countText(row.frozenCount)} 份`}</span>
                   </span>
                   : row.frozenCount === undefined && row.proposerName === undefined && row.approverName === undefined ? "—"
-                  : row.frozenCount == null && row.proposerName == null && row.approverName == null ? <span className="h8-muted">批次信息未记录</span>
+                  : row.frozenCount == null && row.proposerName == null && row.approverName == null ? <span className="h8-muted">未记录</span>
                     : <span className="h8-batch">
                       <span>{row.frozenCount == null ? "冻结份数未记录" : row.frozenCount === 0 ? "没有冻结" : `冻结 ${countText(row.frozenCount)} 份`}</span>
                     </span>}</Td>
@@ -1382,7 +1382,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                 {[[row.approverName, row.approverAccount], [row.proposerName, row.proposerAccount]].map(([name, account], i) => (
                   <Td key={i}>{row.trigger === "AUTO" || row.proposerName == null && row.approverName == null ? "—"
                     : <span className="h8-who"><span>{name ?? "未记录"}</span>{account && <small className="h8-acct">{account}</small>}</span>}</Td>))}
-                <Td><span className="h8-batch"><StatusTag tone="done" icon={Check}>{row.status === "SETTLED" ? "已结算" : "—"}</StatusTag><small>{row.trigger === "AUTO" ? "自动结算" : "手动结算"}</small></span></Td>
+                <Td><span className="h8-batch">{row.status === "SETTLED" ? <StatusTag tone="done" icon={Check}>已结算</StatusTag> : <StatusTag tone="warn" icon={CircleAlert}>未知</StatusTag>}<small>{row.trigger === "AUTO" ? "自动结算" : "手动结算"}</small></span></Td>
               </Tr>
             ))}
             {!data.recentSettlements.length && <TableMessage columns={10}>{pending > 0

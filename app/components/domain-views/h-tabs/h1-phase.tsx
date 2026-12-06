@@ -1069,12 +1069,12 @@ export default function H1Phase({ ctx,
         </Panel>
       </div>
       <div id={nav.anchor("controls")} className="h1-section">
-        <Fold title="阶段切换设置" icon={GitBranch} tone="role-other" summary={`${describeH1Schedule(rhythm.schedule)} · ${model.controls.find((row) => row.key === "pin")?.value === "未钉住" ? "未锁定当前阶段" : model.controls.find((row) => row.key === "pin")?.value ? "已保存锁定设置" : "锁定当前阶段未设置"}`} open={!!folds.controls} onOpenChange={(open) => setFolds((value) => ({
+        <Fold title="阶段切换设置" icon={GitBranch} tone="role-other" summary={`${describeH1Schedule(rhythm.schedule)} · ${model.controls.find((row) => row.key === "pin")?.value === "未钉住" ? "未锁定当前阶段" : model.controls.find((row) => row.key === "pin")?.value ? "已保存锁定设置" : "锁定当前阶段未配置"}`} open={!!folds.controls} onOpenChange={(open) => setFolds((value) => ({
           ...value,
           controls: open
         }))}>
           <div className="h1-controls-note"><Notice tone="progress">这三项只保存设置，系统目前不会执行。</Notice></div>
-          <ConfigList label="阶段控制配置">{model.controls.map((control) => <ConfigRow key={control.key} name={CONTROL_NAMES[control.key] ?? control.label} what={control.key === "schedule" ? "存下的阶段排程" : control.key === "pin" ? "存下的锁定设置" : "存下的用户群阶段策略"} when="批准后保存，目前不执行" note={control.key === "pin" ? "不锁定也不会自动推进阶段" : "按原文显示，不代表已经生效"} value={control.key === "pin" && control.value === "未钉住" ? "未锁定当前阶段" : control.value ? control.value : <span className="h1-unset">未配置</span>} action={canControl ? <Button size="sm" aria-label={`调整${CONTROL_NAMES[control.key] ?? control.label}`} disabledReason={scopeBlock(`control:${control.key}`)} onClick={() => openControl(control)}>调整</Button> : undefined} />)}</ConfigList>
+          <ConfigList label="阶段控制配置">{model.controls.map((control) => <ConfigRow key={control.key} name={CONTROL_NAMES[control.key] ?? control.label} what={control.key === "schedule" ? "存下的阶段排程" : control.key === "pin" ? "存下的锁定设置" : "存下的用户群阶段策略"} when="批准后保存，目前不执行" note={control.key === "pin" ? "不锁定也不会自动推进阶段" : "按原文显示，不代表已经生效"} value={control.key === "pin" && control.value === "未钉住" ? "未锁定" : control.value ? control.value : <span className="h1-unset">未配置</span>} action={canControl ? <Button size="sm" aria-label={`调整${CONTROL_NAMES[control.key] ?? control.label}`} disabledReason={scopeBlock(`control:${control.key}`)} onClick={() => openControl(control)}>调整</Button> : undefined} />)}</ConfigList>
         </Fold>
       </div>
       <div id={nav.anchor("overrides")} className="h1-section">

@@ -62,6 +62,7 @@ import H4EventRules from "./h4-event-rules";
 import H4GenesisRaffle, { useH4RaffleReadback } from "./h4-genesis-raffle";
 import { useH4EditGuard } from "./h4-edit-guard";
 import { amountText } from "./h4-promotion-ui";
+import { flowClass } from "./h-list-colors";
 import {
   ApprovalFact, EventCard, EventPreview, GuardCard, contentFieldsText, contentGaps, gapWeight, languageNames, KIND_LABEL, KIND_OPTIONS, LOCALE_NAME, FIELD_NAME, LegacyNameTag, ProbabilityCompare,
   WHEEL_APP_KINDS, WHEEL_KIND_LABEL, WheelBar, WheelLegend, boolValue, effectApproval, effectByDirection, effectDirect, expiredTag, formStore,
@@ -1833,7 +1834,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
                   return <Tr key={asset}>
                     <Td>{kind?.label ?? `其他奖励（${asset}）`}</Td>
                     <Td align="right"><span className="h4l-nowrap"><b className="h4-num">{row.count}</b> {asset.toUpperCase() === "COUPON" ? "张" : "笔"}</span></Td>
-                    <Td align="right">{money ? <span className="h4l-nowrap"><b className="h4-num">{amountText(money)}</b> {asset.toUpperCase()}</span>
+                    <Td align="right">{money ? <span className="h4l-nowrap"><b className={`h4-num ${flowClass(money)}`}>{amountText(money)}</b> {asset.toUpperCase()}</span>
                       : <span className="h4-dim">{money === undefined ? kind?.noMoney ?? "不发真钱" : "—"}</span>}</Td>
                   </Tr>;
                 })}</tbody>

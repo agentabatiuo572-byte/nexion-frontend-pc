@@ -11,6 +11,7 @@ import { Cell, Fold, ListTime, Stat, Table, Td, Th, Tr } from "@/app/components/
 import type { H3Stats } from "@/lib/admin/h3-contract";
 import { businessZone } from "@/lib/admin/business-time";
 import { amountText } from "./h3-quest-parts";
+import { flowAmounts } from "./h-list-colors";
 import { amountDisplay } from "@/lib/format";
 
 const count = (value: number) => value.toLocaleString("en-US");
@@ -85,7 +86,7 @@ export function H3OperatingFold({ stats, open, onOpenChange }: { stats: H3Stats;
           <tbody>
             {rows.map((row) => <Tr key={row.key}>
               <Td><Cell main={row.name} /></Td>
-              <Td align="right"><Cell num main={row.value} /></Td>
+              <Td align="right"><Cell num main={row.key === "paid" && row.value !== "—" ? flowAmounts(row.value) : row.value} /></Td>
               <Td grow><Cell main={row.basis} title={row.basis} /></Td>
               <Td><Cell main={<span className="rd-note">{row.range}</span>} /></Td>
             </Tr>)}
