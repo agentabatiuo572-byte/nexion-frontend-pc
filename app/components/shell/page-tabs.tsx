@@ -122,7 +122,8 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
     if ("current" in target) el = currentKey ? tabMain(currentKey) : undefined;
     else if ("pinned" in target) el = pinned[0] ? tabMain(pinned[0].key) : undefined;
     else if ("key" in target) el = tabMain(target.key);
-    else el = openRef.current?.querySelector<HTMLButtonElement>(`[data-row="${CSS.escape(target.row)}"]`);
+    // 下拉被离开确认框收起时，焦点落到这一项的标签（关当前页时就是新的当前标签）。
+    else el = openRef.current ? openRef.current.querySelector<HTMLButtonElement>(`[data-row="${CSS.escape(target.row)}"]`) : tabMain(target.row);
     if (!el) return;
     pendingFocus = null;
     el.focus();
