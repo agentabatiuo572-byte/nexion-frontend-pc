@@ -44,6 +44,12 @@ import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 const SESSION_REFRESH_MS = 60_000;
 type AdminBootstrapState = "checking" | "authenticated" | "anonymous" | "error";
 
+/** 这一页里服务端已确认、还没退出的会话。外壳按路由各挂一份：切页时新挂的外壳直接出界面，会话在后台照常校验。 */
+function confirmedSessionOpen() {
+  const auth = useAdminAuth.getState();
+  return auth.sessionResolution === "authenticated" && auth.isAuthenticated && !!auth.session && !auth.logoutPending && !auth.logoutUnknown;
+}
+
 installAdminAuthFetchLifecycle(resetAdminSession);
 
 function AdminLogoutGate() {
@@ -128,8 +134,8 @@ function PermissionDeniedToast() {
 }
 
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
-  const [mounted, setMounted] = useState(false);
-  const [bootstrapState, setBootstrapState] = useState<AdminBootstrapState>("checking");
+  const [mounted, setMounted] = useState(confirmedSessionOpen);
+  const [bootstrapState, setBootstrapState] = useState<AdminBootstrapState>(() => (confirmedSessionOpen() ? "authenticated" : "checking"));
   const [maintenanceBanner, setMaintenanceBanner] = useState(false);
   const [narrow, setNarrow] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -190,11 +196,12 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     }
   }, [signIn]);
 
-  const restoreAdminSession = useCallback(async (signal?: AbortSignal) => {
+  /** keepShell：已确认的会话切页时不换成校验门，结果回来再按原规则处理（失效去登录门，出错去校验失败门）。 */
+  const restoreAdminSession = useCallback(async (signal?: AbortSignal, keepShell = false) => {
     const attempt = ++bootstrapAttemptRef.current;
     const read = { epoch: adminAuthLifecycleEpoch() };
     bootstrapReadRef.current = read;
-    setBootstrapState("checking");
+    if (!keepShell) setBootstrapState("checking");
     try {
       const auth = await currentAdminSession({ signal });
       if (signal?.aborted || attempt !== bootstrapAttemptRef.current) return;
@@ -261,7 +268,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     window.localStorage.removeItem("nexion-admin-auth-v2");
     // 清理退役的本地业务态;平台配置、券、奖励、审计不得从浏览器持久层恢复。
     window.localStorage.removeItem("nexion-admin-platform-v1");
-    void restoreAdminSession(controller.signal);
+    void restoreAdminSession(controller.signal, confirmedSessionOpen());
     return () => {
       controller.abort();
       bootstrapAttemptRef.current += 1;
@@ -276,7 +283,7 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
     };
     // 草稿保护先在同一路径内恢复历史记录；此时切到登录检查会卸载编辑器。
     const onPopState = () => {
-      if (window.location.pathname !== pathname) revalidate();
+      if (window.location.pathname !== pathname) void restoreAdminSession(undefined, confirmedSessionOpen());
     };
     window.addEventListener("pageshow", onPageShow);
     window.addEventListener("popstate", onPopState);
