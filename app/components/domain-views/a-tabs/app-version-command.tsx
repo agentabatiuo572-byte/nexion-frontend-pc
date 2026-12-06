@@ -31,10 +31,27 @@ const effects: Record<Exclude<Action, "save">, string> = {
   restore: "恢复申请须由另一位管理员批准并发布。已安装的客户端会保留当前软件版本。",
 };
 
+const updateModes = [
+  { value: "recommended", label: "推荐更新" },
+  { value: "required", label: "强制更新" },
+];
+
+function policyUpdateMode(policy: Policy | null) {
+  if (!policy || policy.minBuild === 1) return "recommended";
+  return policy.minBuild === policy.latestBuild ? "required" : String(policy.minBuild);
+}
+
+function updateModeLabel(mode: string) {
+  return updateModes.find(option => option.value === mode)?.label ?? `最低支持构建号 ${mode}`;
+}
+
 export function PolicyChanges({ before, after }: { before: Policy | null; after: Policy | null }) {
   return <div className="av-changes"><Facts>
     <Fact k="版本名称"><Change from={before?.versionName ?? "无策略"} to={after?.versionName ?? "无策略"} /></Fact>
     <Fact k="最新构建号"><Change from={before?.latestBuild ?? "—"} to={after?.latestBuild ?? "—"} /></Fact>
+    {(before ?? after)?.updateType === "package" && <Fact k="更新策略"><Change
+      from={before ? updateModeLabel(policyUpdateMode(before)) : "—"}
+      to={after ? updateModeLabel(policyUpdateMode(after)) : "—"} /></Fact>}
     {(before ?? after)?.updateType === "resource" ? <Fact k="适用安装包构建号"><Change
       from={before ? `${before.minNativeBuild} 至 ${before.maxNativeBuild}` : "—"} to={after ? `${after.minNativeBuild} 至 ${after.maxNativeBuild}` : "—"} /></Fact>
       : <Fact k="最低支持构建号"><Change from={before?.minBuild ?? "—"} to={after?.minBuild ?? "—"} /></Fact>}
@@ -68,7 +85,7 @@ function draftFields(state: PlatformUpdates) {
     signingVersion: signing?.versionName ?? "",
     signingBuild: signing ? String(signing.latestBuild) : "",
     artifactId: editing?.artifactId ?? "",
-    minimum: String(base?.minBuild ?? 1),
+    updateMode: policyUpdateMode(editing?.updateType === "package" ? editing : null),
     notes: editing?.notes ?? { zh: "", en: "", vi: "" },
     reasons: base?.reasons ?? { zh: "", en: "", vi: "" },
   };
@@ -76,7 +93,7 @@ function draftFields(state: PlatformUpdates) {
 
 type PackageDraftConflict = {
   selection: Pick<ReturnType<typeof draftFields>, "releaseSource" | "artifactId" | "signingVersion" | "signingBuild">;
-  minimumChanged: boolean;
+  updateModeChanged: boolean;
   reasonsChanged: Language[];
   keep: boolean;
 };
@@ -115,7 +132,7 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
   const [signingVersion, setSigningVersion] = useState(baseline.signingVersion);
   const [signingBuild, setSigningBuild] = useState(baseline.signingBuild);
   const [artifactId, setArtifactId] = useState(selectedArtifact ?? baseline.artifactId);
-  const [minimum, setMinimum] = useState(baseline.minimum);
+  const [updateMode, setUpdateMode] = useState(baseline.updateMode);
   const [notes, setNotes] = useState(baseline.notes);
   const [reasons, setReasons] = useState(baseline.reasons);
   const [locale, setLocale] = useState(language);
@@ -139,8 +156,8 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
   const packageBlock = packageDecision ? "日常更新不适用你修改的整包字段，请先选择保留或放弃这些改动。" : undefined;
   const newActionBlocked = state.allowedActions.includes(action) ? packageBlock : "最新版本记录已不允许此操作。";
   const latest = signing ? Number(signingBuild) : artifact?.latestBuild;
-  const min = resource ? 1 : Number(minimum);
-  const needsReasons = min > 1;
+  const min = resource || updateMode === "recommended" ? 1 : updateMode === "required" ? latest ?? 0 : Number(updateMode);
+  const needsReasons = !resource && (updateMode === "required" || min > 1);
   const target = action === "restore" ? state.previous ?? null : state.candidate;
   const recovering = action === "restore" || state.restoring;
   const targetPair = targetPolicies(state, recovering);
@@ -232,28 +249,28 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
       const changes: string[] = [];
       if (saving) {
         const latestFields = draftFields(latest);
-        const form = rebaseTerminalDraft(baseline, { releaseSource, signingVersion, signingBuild, artifactId, minimum, notes, reasons }, latestFields);
+        const form = rebaseTerminalDraft(baseline, { releaseSource, signingVersion, signingBuild, artifactId, updateMode, notes, reasons }, latestFields);
         const nextNotes = rebaseTerminalDraft(baseline.notes, notes, latestFields.notes);
         const nextReasons = rebaseTerminalDraft(baseline.reasons, reasons, latestFields.reasons);
         const mergedSigning = latest.iosSigningEntry && latest.iosSigningUrl && form.value.releaseSource === "signing";
         const mergedArtifact = latest.artifacts.find(item => item.artifactId === form.value.artifactId);
-        const minimumChanged = form.mine.includes("minimum");
-        if (!resource && !mergedSigning && mergedArtifact?.updateType === "resource" && (minimumChanged || nextReasons.mine.length > 0)) {
+        const updateModeChanged = form.mine.includes("updateMode");
+        if (!resource && !mergedSigning && mergedArtifact?.updateType === "resource" && (updateModeChanged || nextReasons.mine.length > 0)) {
           setPackageConflict({
             selection: { releaseSource: signing ? "signing" : "catalog", artifactId, signingVersion, signingBuild },
-            minimumChanged, reasonsChanged: nextReasons.mine, keep: false,
+            updateModeChanged, reasonsChanged: nextReasons.mine, keep: false,
           });
         }
         const labels = {
           releaseSource: "发布来源", signingVersion: "版本号", signingBuild: "实际构建号", artifactId: "已核实的构建产物",
-          minimum: "最低支持构建号",
+          updateMode: "更新策略",
         } as const;
         const latestValues = {
           releaseSource: latestFields.releaseSource === "signing" ? "超级签版本" : "选择已登记产物",
           signingVersion: latestFields.signingVersion,
           signingBuild: latestFields.signingBuild,
           artifactId: latestFields.artifactId && latest.candidate ? versionTargetName(latest.candidate) : "未选择",
-          minimum: latestFields.minimum,
+          updateMode: updateModeLabel(latestFields.updateMode),
         };
         for (const field of form.others) {
           if (field === "notes" || field === "reasons") continue;
@@ -271,7 +288,7 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
         setSigningVersion(form.value.signingVersion);
         setSigningBuild(form.value.signingBuild);
         setArtifactId(form.value.artifactId);
-        setMinimum(form.value.minimum);
+        setUpdateMode(form.value.updateMode);
         setNotes(nextNotes.value);
         setReasons(nextReasons.value);
         setDirty(form.mine.some(field => field !== "notes" && field !== "reasons" && form.value[field] !== latestFields[field])
@@ -309,7 +326,7 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
 
   function discardPackageDraft() {
     if (!packageDecision || inFlight.current) return;
-    setMinimum(baseline.minimum);
+    setUpdateMode(baseline.updateMode);
     setReasons(baseline.reasons);
     setPackageConflict(undefined);
     setError("");
@@ -331,7 +348,7 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
         <Button size="sm" disabled={busy} onClick={discardPackageDraft}>放弃这些字段</Button>
       </>}>
       {review}{newActionBlocked ?? "请核对当前内容后再提交。"}
-      {packageDecision?.minimumChanged && <p>最低支持构建号的拟改值为 {minimum}。日常更新固定为 1。</p>}
+      {packageDecision?.updateModeChanged && <p>整包更新策略拟改为「{updateModeLabel(updateMode)}」。</p>}
       {packageDecision?.reasonsChanged.map(key => <p key={key}>必须更新的原因 · {languages[key]} 拟改为「{reasons[key] || "未填写"}」。日常更新不使用此字段。</p>)}
     </Notice>}
   </>;
@@ -375,13 +392,18 @@ export function AppVersionCommand({ state, action, pending, language, selectedAr
         {artifact.updateType === "resource" && <Fact k="适用基座构建号">{artifact.minNativeBuild} 至 {artifact.maxNativeBuild}</Fact>}
       </Facts></Fold>}
       </>}
-      {!resource && <Field label="最低支持构建号" required>{control =>
-        <Input {...control} type="number" step={1} min={1} max={latest || undefined} value={minimum} disabled={locked} onChange={e => setMinimum(e.target.value)} />}</Field>}
+      {!resource && <Field label="更新策略" required help={updateMode === "recommended" ? "旧版用户可以稍后更新。"
+        : updateMode === "required" ? "旧版用户必须更新到这个版本才能继续使用。" : "此草稿保留了原有的最低支持构建号。"}>
+        {control => <Select {...control} aria-label="更新策略" disabled={locked}
+          value={updateModes.some(option => option.value === updateMode) ? updateMode : ""}
+          placeholder={updateModeLabel(updateMode)} options={updateModes}
+          onChange={value => { setUpdateMode(value); setDirty(true); }} />}
+      </Field>}
       <Segments label="编辑语言" items={languageOptions} value={locale} onChange={setLocale} />
       <Field label={`更新说明 · ${languages[locale]}`} required>{control =>
         <Textarea {...control} rows={4} maxLength={1000} disabled={locked} value={notes[locale] ?? ""} onChange={e => setNotes({ ...notes, [locale]: e.target.value })} />}</Field>
-      {!resource && (needsReasons || reasons[locale]) && <Field label={`必须更新的原因 · ${languages[locale]}`} required={needsReasons}
-        help={needsReasons ? "请分别填写三种语言的原因，低于门槛的用户会看到对应语言的提示。" : undefined}>{control =>
+      {needsReasons && <Field label={`必须更新的原因 · ${languages[locale]}`} required
+        help="请分别填写三种语言的原因，旧版用户会看到对应语言的提示。">{control =>
         <Textarea {...control} rows={3} maxLength={1000} disabled={locked} value={reasons[locale] ?? ""} onChange={e => setReasons({ ...reasons, [locale]: e.target.value })} />}</Field>}
       {feedback}
     </div>
