@@ -482,7 +482,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
       sub={<>{!onlyOperating && <StatusTag tone="progress" filled>{onlyUnavailableDownload ? "仅在后台保存，用户仍无法下载" : "保存后 App 下次读取配置时生效"}</StatusTag>}{operatingChanged && <StatusTag tone="progress" filled={onlyOperating}>{onlyOperating ? "保存后" : "发布必填："}下次打开内容编辑器时生效</StatusTag>}</>}
       footer={<>
         <Button disabled={saving} onClick={() => setConfirmOpen(false)}>取消</Button>
-        <Button variant="primary" loading={saving} disabledReason={confirmDisabledReason} onClick={() => void save()}>确认修改</Button>
+        <Button variant="primary" loading={saving} loadingText="提交中…" disabledReason={confirmDisabledReason} onClick={() => void save()}>确认修改</Button>
       </>}>
       {error && <Notice tone="danger" title={original ? undefined : "没有保存"}>{error}</Notice>}
       <Facts>
