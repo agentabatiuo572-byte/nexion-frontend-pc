@@ -59,16 +59,17 @@ export function CustomerPhone({ row }: { row: CustomerRow }) {
 
 /** 新条件「手机号 / 用户编码」输入框（PRD 第 6、7、8 条）。条件模式为 none 时不出现；只能按用户编码查时标签写「用户编码」。
  *  value / onChange 接页面的草稿；回车和「查询」走所在 FilterBar 的 onSubmit。 */
-export function CustomerFilterField({ list, value, onChange, id, invalid }: { list: CustomerPhoneList; value: string; onChange: (value: string) => void; id?: string; invalid?: boolean }) {
+export function CustomerFilterField({ list, value, onChange, id, invalid, inMore }: { list: CustomerPhoneList; value: string; onChange: (value: string) => void; id?: string; invalid?: boolean; inMore?: boolean }) {
   const { access } = useCustomerPhoneAccess();
   const mode = customerFilterMode(access, list);
   if (mode === "none") return null;
   const phone = mode === "phone-or-user-code";
   const label = phone ? "手机号 / 用户编码" : "用户编码";
+  // 主条里靠占位符认出（同其他检索框）；放进「更多筛选」时和那里的条件一样写标签。
   return (
-    <FilterField>
-      <Input data-search id={id} className="cust-filter-input" aria-label={label} aria-invalid={invalid || undefined} inputMode={phone ? "tel" : undefined}
-        placeholder={phone ? "手机号 / 用户编码" : "用户编码，如 U00001234"} value={value} onChange={(event) => onChange(event.target.value)} />
+    <FilterField label={inMore ? label : undefined}>
+      <Input data-search id={id} className={inMore ? undefined : "cust-filter-input"} aria-label={inMore ? undefined : label} aria-invalid={invalid || undefined} inputMode={phone ? "tel" : undefined}
+        placeholder={inMore ? (phone ? "手机号或用户编码" : "如 U00001234") : phone ? "手机号 / 用户编码" : "用户编码，如 U00001234"} value={value} onChange={(event) => onChange(event.target.value)} />
     </FilterField>
   );
 }

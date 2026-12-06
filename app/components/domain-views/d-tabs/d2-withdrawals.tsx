@@ -3103,7 +3103,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       moreCount={moreCount}
       onClearMore={resetAdvancedFilters}
       more={<>
-        <CustomerFilterField list="D2_WITHDRAWALS" value={customerDraft} onChange={setCustomerDraft} />
+        <CustomerFilterField inMore list="D2_WITHDRAWALS" value={customerDraft} onChange={setCustomerDraft} />
         <FilterField wide label={<span>提交日期（越南时间，含起止当天）<Explain label="提交日期的说明"
           content={`按越南时间（UTC+7）算日期。只填开始日期，查这天起的单；只填结束日期，查到这天为止。${listDayHint}`} /></span>}>
           <span key={dateInputRevision} className="rd-filter-range">

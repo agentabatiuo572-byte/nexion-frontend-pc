@@ -296,7 +296,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
       </>}
       // 主条已有分组、细分状态和搜索框三个，日期和专属客服出现时收进「更多筛选」（ST-15）。
       more={(customerFilterOn || delivered || showAdvisor) && <>
-        <CustomerFilterField list="E4_ORDERS" value={customerDraft} onChange={setCustomerDraft} />
+        <CustomerFilterField inMore list="E4_ORDERS" value={customerDraft} onChange={setCustomerDraft} />
         {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期"
           listHint="在「显示更多列」打开「下单时间」可以对照。" />}
         {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
