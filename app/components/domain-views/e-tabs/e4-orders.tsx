@@ -326,7 +326,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
           {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
           {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" /></Th>}
           {columns.isVisible("sku") && <Th icon={Package} tone="devices">商品</Th>}
-          {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
+          {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额（USDT）</Th>}
           {columns.isVisible("dc") && <Th icon={Server} tone="devices">托管机房</Th>}
           {columns.isVisible("orderedAt") && <Th>下单时间（{businessZone().label}）</Th>}
           {columns.isVisible("age") && <Th align="right">下单至今</Th>}
