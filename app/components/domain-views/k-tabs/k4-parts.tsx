@@ -233,7 +233,9 @@ function decimalText(raw: string) {
 /** 提现速度打分那一刻的原始记录：每个币种一行，金额是申请提现的原额，不换算、不相加。 */
 function WithdrawEvidence({ data, id }: { data: K4WithdrawalEvidence; id: string }) {
   const time = (value: string | null) => (value ? formatBusinessTimeCompact(value, "—") : "—");
-  const amount = (count: number, value: string, currency: string) => <Cell num main={`${count} 笔`} sub={`${moneyText(value)} ${currency}`} />;
+  // 币种已经在本行第一列，金额只写数；提现申请额是往来的钱（06 VS-17）：青色，0 淡一档。
+  const flow = (value: string) => { const shown = moneyText(value); return <span className={`rd-cat-flow${/^-?0(\.0+)?$/.test(shown) ? " rd-cat-zero" : ""}`}>{shown}</span>; };
+  const amount = (count: number, value: string) => <Cell num main={`${count} 笔`} sub={flow(value)} />;
   return (
     <div className="k4-withdraw" id={id}>
       <p className="k4-withdraw-head">
@@ -257,10 +259,10 @@ function WithdrawEvidence({ data, id }: { data: K4WithdrawalEvidence; id: string
             {data.assets.map((asset) => (
               <Tr key={asset.currency}>
                 <Td><Cell mono main={asset.currency} /></Td>
-                <Td align="right">{amount(asset.count24h, asset.amount24h, asset.currency)}</Td>
-                <Td align="right">{amount(asset.count7d, asset.amount7d, asset.currency)}</Td>
-                <Td align="right"><Cell num main={`${decimalText(asset.baselineDailyCount)} 笔`} sub={`${moneyText(asset.baselineDailyAmount)} ${asset.currency}`} /></Td>
-                <Td align="right"><Cell num main={asset.max24h === null ? "—" : `${moneyText(asset.max24h)} ${asset.currency}`} /></Td>
+                <Td align="right">{amount(asset.count24h, asset.amount24h)}</Td>
+                <Td align="right">{amount(asset.count7d, asset.amount7d)}</Td>
+                <Td align="right"><Cell num main={`${decimalText(asset.baselineDailyCount)} 笔`} sub={flow(asset.baselineDailyAmount)} /></Td>
+                <Td align="right"><Cell num main={asset.max24h === null ? <span className="rd-weak">—</span> : flow(asset.max24h)} /></Td>
               </Tr>
             ))}
           </tbody>
@@ -332,7 +334,7 @@ export function ContributionTable({ rows, total, label }: { rows: K4Contribution
             <Fragment key={row.dimKey}>
               <Tr>
                 <Td><span className="k4-dim">{row.name}{row.hit ? <StatusTag tone="warn" icon={Crosshair}>命中</StatusTag> : <StatusTag tone="neutral" icon={Minus}>未命中</StatusTag>}</span></Td>
-                <Td align="right"><Cell num main={`${row.subScore} 分`} sub={`权重 ${row.weightPct}%`} /></Td>
+                <Td align="right"><Cell num main={`${row.subScore} 分`} sub={`${row.weightPct}%`} /></Td>
                 <Td>
                   <span className="k4-weight">
                     {total > 0 ? <RatioBar compact quiet label={`${row.name}贡献`} value={row.points} total={total} valueText={`${row.points} 分，系统评分 ${total} 分`} tone="role-4" /> : <span className="k4-bar-gap" aria-hidden />}
