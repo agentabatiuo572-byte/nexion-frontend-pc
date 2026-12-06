@@ -135,6 +135,8 @@ const NA = "未提供";
 const NA_TIP = "系统暂未提供这一格的结论，不代表关闭。";
 const NA_SWITCH = "系统暂未提供这个开关，不代表关闭。";
 const FOLLOW_TIP = "跟随 USDT 充值";
+/** 通道总览「订单付款」列头的说明：只在读到普通订单、三类购买都走充值时显示（TX-09），USDT 各行的格子只写能不能用（TX-40）。 */
+const FOLLOW_ORDER_TIP = "USDT 各行：普通订单、三类购买都先充值再用余额付，能不能用跟着这条网络的 USDT 充值。";
 const num = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 6 });
 const pct = (value: number) => num(value) + "%";
 /** 后端给的费率是十进制字符串（如 "0.00"）：去掉末尾的 0，不舍入（TX-20）。 */
@@ -1007,13 +1009,14 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       if (d5 && wdProposal?.state === "PENDING") wd2.sub = [wd2.sub, wdProposal.value ? "待审批：拟开启" : "待审批：拟关闭"].filter(Boolean).join(" · ");
       let ord2: Cell;
       if (!d1) ord2 = noRead("usdt-order");
-      else if (trc) ord2 = { tone: "neutral", label: "跟随 USDT 充值 · 客户端未开放", sub: "普通订单、三类购买", group: "usdt-order", flip: true, tip: FOLLOW_TIP };
+      // 付款路径只在列头说明写一次，读到两类订单都走充值时才写（TX-40、TX-09）；格子只写能不能用，TRC20 固定是客户端未开放。
+      else if (trc) ord2 = { tone: "neutral", label: "客户端未开放", group: "usdt-order" };
       else {
         const missingRoute = overviewSrc.state === "failed" || deployment?.orderUsdtTopupEnabled.state === "READ_FAILED"
           || deployment?.purchaseUsdtTopupEnabled.state === "READ_FAILED";
         ord2 = { group: "usdt-order", tone: followsTopup ? dep.tone : missingRoute ? "danger" : "neutral",
-          label: FOLLOW_TIP + " · " + (followsTopup ? dep.label : missingRoute ? "读取失败" : overviewSrc.state === "loading" ? "正在加载…" : NA),
-          sub: "普通订单、三类购买", flip: true, tip: followsTopup ? FOLLOW_TIP : NA_TIP };
+          label: followsTopup ? dep.label : missingRoute ? "读取失败" : overviewSrc.state === "loading" ? "正在加载…" : NA,
+          tip: followsTopup ? undefined : NA_TIP };
       }
       rows.push({ name: "USDT · " + net, cells: [dep, wd2, ord2] });
   }
@@ -1286,8 +1289,9 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             </ConfigList>}
       </Panel>
     ),
+    // 面板问号「跟随 USDT 充值」只在读到两类订单都走充值时写，读取失败不断言（TX-09，同总览列头）。
     "usdt-order": () => (
-      <Panel title="USDT · 订单付款" icon={Link2} tone="role-4" explain={FOLLOW_TIP}>
+      <Panel title="USDT · 订单付款" icon={Link2} tone="role-4" explain={followsTopup ? FOLLOW_TIP : undefined}>
         <PendingNotices items={feeItems} disabled={busy} />
         <ConfigList label="付款路线">
           <ConfigRow name="普通订单" note="付款路线是部署设置，这里只读。" value={routeValue(deployment?.orderUsdtTopupEnabled)} />
@@ -1379,7 +1383,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             {overviewSrc.state === "failed" && <BlockState state="error" title="通道总览加载失败" detail={overviewSrc.error} onRetry={retryOverview} />}
             <Table label="通道总览" className="d8-overview">
               <colgroup><col style={{ width: "16%" }} /><col style={{ width: "22%" }} /><col style={{ width: "36%" }} /><col style={{ width: "26%" }} /></colgroup>
-              <thead><tr><Th>通道</Th><Th icon={ArrowDownToLine}>充值</Th><Th icon={ArrowUpFromLine}>提现</Th><Th icon={ShoppingCart}>订单付款</Th></tr></thead>
+              <thead><tr><Th>通道</Th><Th icon={ArrowDownToLine}>充值</Th><Th icon={ArrowUpFromLine}>提现</Th><Th icon={ShoppingCart}>订单付款{followsTopup && <Explain label="订单付款的说明" content={FOLLOW_ORDER_TIP} />}</Th></tr></thead>
               <tbody>
                 {visibleRows.map((row) => (
                   <tr key={row.name}>

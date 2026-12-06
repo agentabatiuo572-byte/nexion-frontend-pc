@@ -69,7 +69,7 @@ export function StagePanel({ data, ranges, nextPhase, phaseNames }: { data: B4Ph
         <div>
           <dt>下一个阶段</dt>
           <dd>
-            {next.value === "没有了" ? <span className="b4-line">没有下一个阶段了</span> : <strong>{next.value}</strong>}
+            {next.value === "没有了" ? <span className="b4-line">无</span> : <strong>{next.value}</strong>}
             <span className="b4-muted">{next.sub}</span>
           </dd>
         </div>
@@ -105,9 +105,10 @@ export function Distribution({ data, ranges, phase, phaseNames }: { data: B4Phas
   const filtered = phase !== "ALL";
   const top = data.phaseDistribution.reduce<B4DistributionRow | null>((best, row) => (!best || row.userCount > best.userCount ? row : best), null);
   const picked = filtered ? data.phaseDistribution.find((row) => row.phase === phase) : undefined;
-  const ageText = (range?: Range) => !range ? "不占月份" : range.to === totalMonths
-    ? `注册第 ${range.from} 个月及以后`
-    : range.from === range.to ? `注册第 ${range.from} 个月` : `注册第 ${range.from}–${range.to} 个月`;
+  // 面板标题已写「注册时长」：条目里只写「第 N 个月」，句子里传「注册」（TX-40）。
+  const ageText = (range?: Range, lead = "") => !range ? "不占月份" : range.to === totalMonths
+    ? `${lead}第 ${range.from} 个月及以后`
+    : range.from === range.to ? `${lead}第 ${range.from} 个月` : `${lead}第 ${range.from}–${range.to} 个月`;
   return (
     <Panel title="用户按注册时长落在哪些阶段" icon={Users} tone="role-3" className="b4-dist"
       sub={`${byMonth ? "按月" : "按运营阶段"}${filtered ? ` · 已筛选 ${phase}` : ""}`}
@@ -120,7 +121,7 @@ export function Distribution({ data, ranges, phase, phaseNames }: { data: B4Phas
       ) : (
         <div className="b4-dist-body">
           <p className="b4-line">
-            共 <b className="b4-strong">{total.toLocaleString()}</b> 人；{top && <>{top.phase} 最多（{ageText(ranges.get(top.phase))}），{top.userCount.toLocaleString()} 人，占 {share(top.userCount, total)}</>}
+            共 <b className="b4-strong">{total.toLocaleString()}</b> 人；{top && <>{top.phase} 最多（{ageText(ranges.get(top.phase), "注册")}），{top.userCount.toLocaleString()} 人，占 {share(top.userCount, total)}</>}
             {picked && picked !== top && <>；你选的 {picked.phase} 有 {picked.userCount.toLocaleString()} 人，占 {share(picked.userCount, total)}</>}
           </p>
           {byMonth ? (

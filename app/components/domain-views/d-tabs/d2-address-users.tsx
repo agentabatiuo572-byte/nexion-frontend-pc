@@ -65,7 +65,7 @@ function RelationCell({ record }: { record: WithdrawalAddressUser }) {
   const [first, ...rest] = bindings;
   const withdrawnNetworks = [...new Set(record.relations.filter((relation) => relation.type === "WITHDRAWN").map((relation) => networkText(relation.network)))];
   const withdrawn = withdrawnNetworks.length > 0;
-  // 提现关系也按网络给（B217 第 3 条），笔数后面写网络，只提现过、没绑定过的用户也能看到是哪条网络。
+  // 提现关系也按网络给（B217 第 3 条），笔数后面写网络，只提现过、没绑定过的用户也能看到是哪条网络。列名已有「提现」，格子第二行不再写（TX-40），悬停写全句。
   const withdrawalText = withdrawn ? `提现 ${record.withdrawalCount} 笔（${withdrawnNetworks.join("、")}），${PAID} ${record.paidWithdrawalCount} 笔` : "没向这个地址提现";
   const lastWithdrawal = withdrawn && record.lastWithdrawalAt ? `，最近 ${businessListTime(record.lastWithdrawalAt).short}` : "";
   return <Cell title={[...bindings.map(bindingText), withdrawn ? `向这个地址${withdrawalText}${lastWithdrawal}` : withdrawalText].join("\n")}
@@ -77,7 +77,7 @@ function RelationCell({ record }: { record: WithdrawalAddressUser }) {
           <BindingTag binding={binding} /> {networkText(binding.network)} · <ListTime value={bindingTime(binding)} /> {binding.type === "CURRENT" ? "生效" : "换掉"}
         </li>)}</ul>}><span className="d2-addr-more">+{rest.length}</span></Explain>}
     </span> : <span className="rd-note">没绑定过</span>}
-    sub={withdrawn ? <>{withdrawalText}{record.lastWithdrawalAt && <> · 最近 <ListTime value={record.lastWithdrawalAt} /></>}</> : <span className="rd-note">{withdrawalText}</span>} />;
+    sub={withdrawn ? <>{record.withdrawalCount} 笔（{withdrawnNetworks.join("、")}），{PAID} {record.paidWithdrawalCount} 笔{record.lastWithdrawalAt && <> · 最近 <ListTime value={record.lastWithdrawalAt} /></>}</> : <span className="rd-note">无</span>} />;
 }
 
 /** 用户格照 D2 列表：不带头像，昵称加等宽用户编码（能进用户详情时可点）；第二行是专属客服，本人范围的客服不出这一行（F10）。 */

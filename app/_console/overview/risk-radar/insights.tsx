@@ -495,9 +495,9 @@ export function InboxTable({ state, items, error, onRetry, canTriage, acknowledg
                   <Td><Cell main={<SignalNo value={item.signalNo} />} /></Td>
                   <Td><Cell main={<StatusTag tone={DELIVERY_TONE[item.deliveryStatus.toUpperCase()] ?? "neutral"}>{deliveryStatusText(item.deliveryStatus)}</StatusTag>}
                     sub={item.receiptSource ? `渠道：${RECEIPT_SOURCE[item.receiptSource] ?? "未知"}` : undefined} /></Td>
-                  <Td><Cell num main={item.deliveredAt ? <ListTime value={item.deliveredAt} /> : <span className="b5-muted">还没送达</span>} /></Td>
-                  <Td><Cell main={item.acknowledgedAt ? <>已确认 <ListTime value={item.acknowledgedAt} /></> : <StatusTag tone="warn">未确认</StatusTag>}
-                    sub={item.readAt ? <>已读 <ListTime value={item.readAt} /></> : "未读"} /></Td>
+                  <Td><Cell num main={item.deliveredAt ? <ListTime value={item.deliveredAt} /> : <span className="b5-muted">—</span>} /></Td>
+                  <Td><Cell main={item.acknowledgedAt ? <ListTime value={item.acknowledgedAt} /> : <StatusTag tone="warn">未确认</StatusTag>}
+                    sub={item.readAt ? <ListTime value={item.readAt} /> : "未读"} /></Td>
                   {canTriage && (
                     <Td align="right" data-fit="">
                       {!item.acknowledgedAt && (

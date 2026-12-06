@@ -35,8 +35,8 @@ const URL_REF = /^[\p{L}\p{N}._:-]{1,64}$/u;
 const URL_STAGES = new Set(["register", DEFAULT_STAGE, "repurchase", "withdraw"]);
 
 /** 后端给的已是百分数、一位小数；没有分母时是 null，写「暂无法计算」，不写 0。 */
-function pct(value: number | null) {
-  return value == null ? "暂无法计算" : `${value.toFixed(1)}%`;
+function pct(value: number | null, empty = "暂无法计算") {
+  return value == null ? empty : `${value.toFixed(1)}%`;
 }
 const people = (value: number) => value.toLocaleString("en-US");
 
@@ -137,8 +137,8 @@ function StageTable({ stages }: { stages: readonly B3Stage[] }) {
                 <>
                   <Td align="right"><Cell num main={item.distinctUsers == null ? "—" : people(item.distinctUsers)} /></Td>
                   <Td align="right"><Cell num main={item.previousUsers == null ? "—" : people(item.previousUsers)} /></Td>
-                  <Td align="right"><Cell num main={item.key === "register" ? "—" : pct(item.cvrFromPrev)} /></Td>
-                  <Td align="right"><Cell num main={item.momDelta == null ? "—" : pct(item.momDelta)} /></Td>
+                  <Td align="right"><Cell num main={item.key === "register" ? "—" : pct(item.cvrFromPrev, "—")} /></Td>
+                  <Td align="right"><Cell num main={item.momDelta == null ? "—" : pct(item.momDelta, "—")} /></Td>
                 </>
               )}
               <Td grow><Cell mono title={event} main={event} /></Td>
@@ -286,7 +286,7 @@ function TrendPanel({ data, stage, onStage }: { data: B3Dashboard; stage: string
                       ? <Td colSpan={2} align="right"><Cell main={`${SMALL_SAMPLE_LABEL}，不显示`} /></Td>
                       : <>
                         <Td align="right"><Cell num main={point.distinctUsers == null ? "—" : people(point.distinctUsers)} /></Td>
-                        <Td align="right"><Cell num main={counting ? "—" : pct(point.cvrFromPrev)} /></Td>
+                        <Td align="right"><Cell num main={counting ? "—" : pct(point.cvrFromPrev, "—")} /></Td>
                       </>}
                   </Tr>
                 ))}
