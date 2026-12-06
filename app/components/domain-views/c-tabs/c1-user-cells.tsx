@@ -99,9 +99,9 @@ export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds
   const uvt: Piece = funds ? piece(funds, ["uvtAvailable"], funds.uvtAvailable) : legacy?.uvt != null ? { kind: "value", text: legacy.uvt, zero: zeroAmount(legacy.uvt) } : { kind: "dash", why: "" };
   // 缺钱包时两行都只写「—」，不带币种，悬停同一句原因（文案 F16）。
   const line = (value: Piece, unit: string) => value.kind === "value"
-    ? <span className={value.zero ? "rd-weak" : "c1-amt"}>{amountDisplay(value.text)} <small className="c1-unit">{unit}</small></span>
+    ? <span className={value.zero ? "rd-weak c1-zero" : "c1-amt"}>{amountDisplay(value.text)} <small className="c1-unit">{unit}</small></span>
     : value.kind === "denied" ? <Denied /> : value.why ? <Dash why={value.why} /> : <span className="rd-weak">—</span>;
-  return <span className="c1-two c1-num"><span className="c1-main c1-strong">{line(usdt, "USDT")}</span><span className="c1-sub">{line(uvt, "UVT")}</span></span>;
+  return <span className="c1-two c1-num c1-hold"><span className="c1-main c1-strong">{line(usdt, "USDT")}</span><span className="c1-sub">{line(uvt, "UVT")}</span></span>;
 }
 
 /**
@@ -125,8 +125,8 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
   // 列表格写已批的短句「另 n 笔未知」（copy.md 01A）：写全「状态未知」这一列要宽 26px，1440 满列会横滚；悬停看全句，资金明细和详情写全。
   const sub = <>{fmtNum(count ?? 0)} 笔{unknown > 0 && <> · <span className="c1-warn" title={`另 ${fmtNum(unknown)} 笔提现状态暂时无法确认，不算进金额`}>另 {fmtNum(unknown)} 笔未知</span></>}</>;
   return (
-    <span className="c1-two c1-num">
-      <span className="c1-main"><button type="button" className={amount.zero ? "c1-fund-open rd-weak" : "c1-fund-open"} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
+    <span className="c1-two c1-num c1-flow">
+      <span className="c1-main"><button type="button" className={amount.zero ? "c1-fund-open rd-weak c1-zero" : "c1-fund-open"} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
         onClick={(event) => { event.stopPropagation(); onOpen(); }}>{amountDisplay(amount.text)}</button></span>
       <span className="c1-sub">{sub}</span>
     </span>
@@ -137,11 +137,11 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
 export function TotalsCell({ funds }: { funds?: SupportListFunds }) {
   if (!funds || funds.status === "ERROR") return <span className="rd-weak">—</span>;
   const line = (amount: Piece, count: number | null | undefined) => amount.kind === "value"
-    ? <span className={amount.zero ? "rd-weak" : "c1-amt"}>{amountDisplay(amount.text)}<span className="c1-count"> · {fmtNum(count ?? 0)} 笔</span></span>
+    ? <span className={amount.zero ? "rd-weak c1-zero" : "c1-amt"}>{amountDisplay(amount.text)}<span className="c1-count"> · {fmtNum(count ?? 0)} 笔</span></span>
     : amount.kind === "denied" ? <Denied /> : <Dash why={amount.why} />;
   const deposit = piece(funds, ["deposit.totalUsdt", "deposit.count"], funds.deposit?.totalUsdt);
   const withdrawal = piece(funds, ["withdrawal.principalTotalUsdt", "withdrawal.count"], funds.withdrawal?.principalTotalUsdt);
-  return <span className="c1-two c1-num"><span className="c1-main">{line(deposit, funds.deposit?.count)}</span><span className="c1-sub">{line(withdrawal, funds.withdrawal?.count)}</span></span>;
+  return <span className="c1-two c1-num c1-flow"><span className="c1-main">{line(deposit, funds.deposit?.count)}</span><span className="c1-sub">{line(withdrawal, funds.withdrawal?.count)}</span></span>;
 }
 
 /**

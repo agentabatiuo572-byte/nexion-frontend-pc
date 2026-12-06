@@ -1883,7 +1883,7 @@ export default function UserDetailPage() {
           { label: "用户编码", value: <span data-mono>{userNo}</span> },
           // 邀请人只在页头写一次，推荐团队里不再写（PRD §4.2）。旧后端没有这个字段时整项不显示，不当成「无邀请人」。
           ...(inviter ? [{ label: "邀请人", value: <InviterValue view={inviter} /> }] : []),
-          // 专属客服只发给超管和客服主管（B158）；没有这个字段时整项不显示，和「暂无专属客服」分开。
+          // 专属客服只发给超管和客服主管（B158）；没有这个字段时整项不显示，和「无」分开。
           ...(profile.supportAdvisor ? [{ label: "专属客服", value: <SupportAdvisorValue advisor={profile.supportAdvisor} /> }] : []),
           { label: "手机", value: asText(profile.phoneMasked) },
           { label: "注册时间", value: shortTime(profile.registeredAt) },
@@ -1936,8 +1936,8 @@ export default function UserDetailPage() {
         explain={detail.risk && !supportScope ? "风险分来自风险评分规则，这页只显示，不重算。" : undefined}>
         <Values rows={[
           ...(detail.risk ? [[hasRiskScore || !riskAuthorityReady ? "风险分" : "风险档", hasRiskScore ? riskTone === "ok"
-            // 低风险是默认状态：和 C1 列表一样安静的灰字加图标、不加粗，颜色留给中、高风险（VS-21、层级表修订第 5 条）。
-            ? <span key="score" className="c1-risk-calm"><StatusTag tone="neutral" icon={ShieldCheck}>{riskScore} · {riskBand}</StatusTag></span>
+            // 低风险和 C1 列表同色：绿字加图标、不加粗，中、高风险更醒目（VS-17、层级表修订第 5 条）。
+            ? <span key="score" className="c1-risk-calm"><StatusTag tone="ok" icon={ShieldCheck}>{riskScore} · {riskBand}</StatusTag></span>
             : <StatusTag key="score" tone={riskTone}>{riskScore} · {riskBand}</StatusTag> : riskBand] as const] : []),
           ...(detail.risk?.flags !== undefined ? [["风险标记", riskFlags(detail.risk.flags, showRiskCases || casesSource === "HIDDEN")] as const] : []),
           ...(showRiskCases ? [[<>风险案件<Explain label="风险案件的口径" content={openCases === null ? "最近 20 条风险案件暂时无法确认。" : "未关闭的案件数按最近 20 条案件计算。"} /></>, openCases === null ? "—" : `${numberLabel(openCases)} 个未关闭`] as const] : []),

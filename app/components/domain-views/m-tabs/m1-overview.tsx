@@ -862,7 +862,7 @@ function SeatAssignmentModal({
             <span>选择客服</span>
             {agents.length === 0 ? (
               <div className="itint" style={{ padding: "10px 12px" }}>
-                <div style={{ fontSize: 13 }}>暂无专属客服客服</div>
+                <div style={{ fontSize: 13 }}>暂无可接待的专属客服</div>
                 <div className="tiny" style={{ color: "var(--ink-4)", marginTop: 4 }}>名单来自有接待资格的账号；接待资格在「运营账号与权限」里设置。</div>
               </div>
             ) : (
