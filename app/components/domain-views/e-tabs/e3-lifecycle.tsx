@@ -454,7 +454,7 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
             detail: "八类一起提交、一起批准，批准后对这类商品的所有设备生效，不改已结算的收益。",
             impact: "改每类商品的产能是否逐月下降。改成免递减时，曲线低于 100% 的月份产能变高，平台多付任务收益。",
             coverageLead: "这次改动会让某类设备产能更高，平台多付任务收益",
-            facts: <Facts><Fact k="现在下降">{declining.map((s) => s.label).join("、") || "—"}</Fact><Fact k="现在始终 100%">{exempt.map((s) => s.label).join("、") || "—"}</Fact></Facts>,
+            facts: <Facts><Fact k="现在下降">{declining.map((s) => s.label).join("、") || "无"}</Fact><Fact k="现在始终 100%">{exempt.map((s) => s.label).join("、") || "无"}</Fact></Facts>,
             fields: APPLY_TO_SKUS.map((s) => ({ key: s.kind, paramKey: `E.device.capacity.applyTo.${s.kind}`, label: s.label, inputKind: "select" as const, options: ["参与递减", "免递减"] })),
           }), true)} />
       </ConfigList>

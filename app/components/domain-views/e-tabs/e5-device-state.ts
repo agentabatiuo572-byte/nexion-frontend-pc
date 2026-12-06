@@ -25,7 +25,7 @@ const TASK_REASON_TEXT: Readonly<Record<string, string>> = {
 
 export function e5TaskReasonText(raw: E5Device["simLastError"]): string {
   const code = raw?.trim();
-  if (!code) return "未提供错误原因";
+  if (!code) return "—";
   return Object.hasOwn(TASK_REASON_TEXT, code) ? TASK_REASON_TEXT[code] : "系统暂时无法处理这项任务";
 }
 

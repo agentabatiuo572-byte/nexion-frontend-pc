@@ -2,7 +2,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useRef, useState, type ReactNode } from "react";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
-import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, CircleDot, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow, XCircle, type LucideIcon } from "lucide-react";
 import {
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, ListTime, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Steps, Table, TableLoading, TableMessage, Td, Th, Timeline, Tr,
@@ -23,11 +23,15 @@ import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { E4PendingCommand, EOrder, EViewCtx } from "./types";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorScope } from "../advisor-scope";
-import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, orderAmount, stateLabel, type E4Query } from "./data";
+import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, ORDER_STATES, orderAmount, stateLabel, type E4Query } from "./data";
 
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
 const e4Amount = (value: number | string | null) => orderAmount(value);
 const e4Money = (value: number | string | null) => `${e4Amount(value)} USDT`;
+/** 订单列表里的往来金额（订单金额、实退）用角色二青，0 淡一档（VS-17）；「—」用弱文字色，和真 0 分开（TX-31）。 */
+const e4Flow = (value: number | string | null) => value === null ? <span className="rd-weak">{e4Amount(value)}</span> : <span className={Number(value) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{e4Amount(value)}</span>;
+/** 筛成一种状态时它就是这张表的默认状态：灰字，图标仍是这个状态原来的图标（同 StatusTag 按状态色给的默认图标），颜色留给例外行（VS-21，同 D4）。 */
+const SINGLE_STATE_ICON: Partial<Record<StateTone, LucideIcon>> = { ok: CheckCircle2, danger: XCircle, progress: CircleDashed, done: CircleDot };
 /** 「26天6小时」写成「26 天 6 小时」（TX-27）：只在数字和单位之间加空格，后端给的时长不变。 */
 const ageText = (age: string) => age.replace(/(\d)(?=[^\d\s.,])/g, "$1 ").replace(/([^\d\s.,])(?=\d)/g, "$1 ");
 /** 「下单至今」悬停看下单时间（TX-27），读不出下单时间时不给悬停。 */
@@ -322,7 +326,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
           {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
           {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" /></Th>}
           {columns.isVisible("sku") && <Th icon={Package} tone="devices">商品</Th>}
-          {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
+          {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额（USDT）</Th>}
           {columns.isVisible("dc") && <Th icon={Server} tone="devices">托管机房</Th>}
           {columns.isVisible("orderedAt") && <Th>下单时间（{businessZone().label}）</Th>}
           {columns.isVisible("age") && <Th align="right">下单至今</Th>}
@@ -335,17 +339,18 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
               </TableMessage>
                 : orders.map((order) => {
                   const state = ctx.orderState(order);
+                  const single = query.state !== "" && state === query.state;
                   return (
                     <Tr key={order.id} selected={ctx.selOrder?.id === order.id} onOpen={() => ctx.openOrder(order)}>
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" data-e4-order-trigger title={order.id} aria-label={`查看订单 ${order.id}`} aria-haspopup="dialog" onClick={() => ctx.openOrder(order)}>{shortNo(order.id)}</button>} /></Td>
-                      <Td><Cell main={<StatusTag tone={ORDER_STATE_TONE[state] ?? "neutral"}>{stateLabel(state)}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
+                      <Td><Cell main={<StatusTag tone={single ? "neutral" : ORDER_STATE_TONE[state] ?? "neutral"} icon={single ? SINGLE_STATE_ICON[ORDER_STATE_TONE[state]] : undefined}>{ORDER_STATES.includes(state) ? stateLabel(state) : "未知"}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
                       {columns.isVisible("user") && <Td>{order.nickname === undefined ? <Cell mono main={order.user} />
                         : <Cell title={nickOf(order) ? `${nickOf(order)} · ${order.user}` : undefined} main={nickOf(order) ?? <span className="rd-weak">—</span>} sub={<span data-mono>{order.user}</span>} />}</Td>}
                       {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount
                         ? <Cell title={advisorFullText(order.supportAdvisorName ?? "", order.supportAdvisorAccount)} main={<AdvisorName clip name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("sku") && <Td className="e4-sku"><Cell main={order.sku} title={order.sku} /></Td>}
-                      {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Amount(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? `实退 ${e4Amount(order.refundAmountUsdt)}` : undefined} /></Td>}
+                      {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Flow(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? <>实退 {e4Flow(order.refundAmountUsdt)}</> : undefined} /></Td>}
                       {columns.isVisible("dc") && <Td><Cell main={order.dc} title={order.dc} /></Td>}
                       {columns.isVisible("orderedAt") && <Td><ListTime value={order.orderedAt} /></Td>}
                       {columns.isVisible("age") && <Td align="right"><Cell num main={ORDER_FINAL_STATES.includes(state) ? "—" : ageText(order.age)} title={ORDER_FINAL_STATES.includes(state) ? undefined : orderedAtHover(order.orderedAt)} /></Td>}
@@ -445,7 +450,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   // 覆盖率一位小数，红线是配置值，按原值写（TX-23）。
   const coverageText = coverageKnown
     ? `当前 ${fmtPct(e4Detail.coverageCurrent!)} → 执行后 ${fmtPct(e4Detail.coverageProjected!)} · 红线 ${fmtConfigPct(e4Detail.coverageRedline!)}`
-    : "暂无数据";
+    : "—";
   const refundBlockText = coverageKnown ? "平台资金低于安全线，暂不能退款" : "兑付覆盖率暂时读不到，暂不能退款";
 
   const index = orders.findIndex((order) => order.id === o.id);
@@ -488,7 +493,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     : !e4Detail ? { label: "下一步", ...pendingFact }
       : nextStep ? { label: "下一步", value: `可以推进到「${stateLabel(nextStep)}」`, reason: canWriteE4 ? "条件都满足了，点下面「推进到下一步」提交审批。" : "条件都满足了，要有修改权限的账号提交。", state: "progress" }
         : progressBlock ? { label: "下一步", value: progressBlock.title, reason: <span title={progressBlock.code}>{progressBlock.text}</span>, state: eff === "placed" ? undefined : "warn" }
-          : { label: "下一步", value: "暂无可推进步骤", reason: "订单已交付，不用处理。" };
+          : { label: "下一步", value: "无", reason: "订单已交付，不用处理。" };
   const coverageReason = <><Explain label="兑付覆盖率是什么" content="平台储备除以应付款，越高越安全。退款后低于红线时不能退款。">兑付覆盖率</Explain> {coverageText}</>;
   const refundRow: JudgmentRow | null = finalized && !refundableState ? null
     : !refundableState ? { label: "退款", value: "不能退款", reason: "用户还没付款。只有已支付、开通中、已激活、已入库或已付款的开通失败订单能退款。" }
@@ -646,7 +651,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
               id: String(device.deviceId),
               value: device.kind === "PROMOTION_GIFT" ? "赠品设备" : "购买设备",
               status: <StatusTag tone={deviceTone(device.status, device.ownershipStatus)}>{operatorDeviceStatus(device.status)} · {({ OWNED: "持有中", REFUNDED: "已退款", REVOKED: "已收回", RECYCLED: "已回收", UNBOUND: "已解绑" } as Record<string, string>)[device.ownershipStatus ?? ""] ?? device.ownershipStatus ?? "持有状态未提供"}</StatusTag>,
-              object: <>设备编号 {device.deviceId} · 托管机房 {device.dcLocation?.trim() || "未记录"} <Explain label="设备原始信息" rows={[{ k: "设备编号", v: String(device.deviceId) }, { k: "托管机房", v: device.dcLocation?.trim() || "未记录" }, { k: "来源", v: device.sourceChannel ?? "未提供" }, { k: "设备状态", v: device.status ?? "未提供" }, { k: "持有状态", v: device.ownershipStatus ?? "未提供" }]} /></>,
+              object: <>设备编号 {device.deviceId} · 托管机房 {device.dcLocation?.trim() || "—"} <Explain label="设备原始信息" rows={[{ k: "设备编号", v: String(device.deviceId) }, { k: "托管机房", v: device.dcLocation?.trim() || "—" }, { k: "来源", v: device.sourceChannel ?? "—" }, { k: "设备状态", v: device.status ?? "—" }, { k: "持有状态", v: device.ownershipStatus ?? "—" }]} /></>,
               reference: device.deviceInstanceNo ?? undefined,
             }))} />}
         </Fold>
