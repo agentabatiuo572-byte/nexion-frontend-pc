@@ -15,7 +15,7 @@ import { CustomerCell, useCustomerIdentity } from "../customer-cell";
  *  unreadable：这一行的用户信息读出来不对，只剩系统编号（cregis-exceptions.ts），照旧后端的样子写编号，旁边说一句没读到。 */
 export type D1UserRow = D1UserIdentity & { userId: string | number; unreadable?: boolean };
 
-/** 用户信息没读到时的那句弱提示，照 03 ST-34「{对象}加载失败」；不写成「没有昵称」「暂无专属客服」。 */
+/** 用户信息没读到时的那句弱提示，照 03 ST-34「{对象}加载失败」；不写成「没有昵称」「无专属客服」。 */
 const UNREADABLE = "用户信息加载失败";
 
 /** 昵称只在这里整理一次：纯空格当作没有昵称（只影响显示）。 */
@@ -56,11 +56,11 @@ export function D1UserCell({ row, href }: { row: D1UserRow | null; href?: string
 
 export function D1AdvisorTh({ account }: { account?: boolean }) {
   return <Th className="d1-col-advisor">专属客服<Explain label="专属客服的说明"
-    content={account ? "现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" : "现在负责这位用户的专属客服；没有写「暂无专属客服」。"} /></Th>;
+    content={account ? "现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" : "现在负责这位用户的专属客服；没有写「无」。"} /></Th>;
 }
 
 /** 「名字 · 账号」（同 C1、D2，B181；旧后端只给名字时只写名字）。有空余宽度时写全文；放不下先中间省略名字，留最后一个词，
- *  悬停和聚焦看全文（ST-75、ST-04）。name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「暂无专属客服」（TX-31）。 */
+ *  悬停和聚焦看全文（ST-75、ST-04）。name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「无」（TX-31）。 */
 export function D1AdvisorCell({ name, account }: { name?: string | null; account?: string | null }) {
   if (name === undefined) return <Cell main={<NoNick />} />;
   if (!name) return <Cell main={<AdvisorNone />} />;
@@ -101,7 +101,7 @@ export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
             {/* 专属客服在编码下面单起一行，放在同一个第二行块里（不是并排的独立块）；名字折行时留在标签右边。 */}
             {scope !== "personal" && row.supportAdvisorName !== undefined && <span className="d1-user-block-advisor">{row.supportAdvisorName
               ? <><span className="d1-user-block-label">专属客服</span><AdvisorName name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></>
-              : <AdvisorNone />}</span>}</span>
+              : <><span className="d1-user-block-label">专属客服</span><AdvisorNone /></>}</span>}</span>
         </span>
       </div>}
   </section>;

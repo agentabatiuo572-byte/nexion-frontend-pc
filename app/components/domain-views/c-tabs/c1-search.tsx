@@ -154,14 +154,14 @@ const dateOk = (value: string) => {
   return Number.isFinite(time) && new Date(time).toISOString().startsWith(value);
 };
 
-/** 高风险红、中风险橙黄、低风险灰；后端返回中文档名，也认英文码。 */
+/** 列名已是「风险」，格子只写档：高红、中橙黄、低绿（TX-40、VS-17）；后端返回中文档名，也认英文码。 */
 function riskOf(value: unknown): { label: string; tone: StateTone; icon: LucideIcon } | null {
   const band = typeof value === "string" ? value.trim() : "";
   if (!band) return null;
   const code = band.toUpperCase();
-  if (code === "HIGH" || band.includes("高")) return { label: "高风险", tone: "danger", icon: ShieldAlert };
-  if (code === "MEDIUM" || band.includes("中")) return { label: "中风险", tone: "warn", icon: ShieldAlert };
-  if (code === "LOW" || band.includes("低")) return { label: "低风险", tone: "neutral", icon: ShieldCheck };
+  if (code === "HIGH" || band.includes("高")) return { label: "高", tone: "danger", icon: ShieldAlert };
+  if (code === "MEDIUM" || band.includes("中")) return { label: "中", tone: "warn", icon: ShieldAlert };
+  if (code === "LOW" || band.includes("低")) return { label: "低", tone: "ok", icon: ShieldCheck };
   return { label: band, tone: "neutral", icon: ShieldCheck };
 }
 
@@ -1160,7 +1160,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           showInviter && <Th key="inviter" className="c1-col-short">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。" /></Th>,
           advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明"
             content={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"} /></Th>,
-          canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="风险分取最近 24 小时内的评分，没有评分写「—」。" /></Th>,
+          canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="上面是风险档，下面是风险分，取最近 24 小时内的评分；没有评分写「—」。" /></Th>,
           showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
             content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>,
           showFunds && <Th key="unfinished" align="right" className="c1-col-num"><span className="c1-th-two">提现中<span>（USDT）</span></span><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>,
@@ -1211,7 +1211,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 canReadRisk && (
                   <Td key="risk">
                     {risk || present(row.riskScore)
-                      ? <Cell main={risk ? <span className={risk.tone === "neutral" ? "c1-risk-calm" : undefined}><StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag></span> : "—"} sub={present(row.riskScore) ? `风险分 ${row.riskScore}` : undefined} />
+                      ? <Cell main={risk ? <span className={risk.tone === "ok" || risk.tone === "neutral" ? "c1-risk-calm" : undefined}><StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag></span> : "—"} sub={present(row.riskScore) ? `${row.riskScore} 分` : undefined} />
                       : <span className="rd-weak">—</span>}
                   </Td>
                 ),

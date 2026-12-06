@@ -1,6 +1,6 @@
 /**
  * 用户列表和用户详情里的专属客服（B158）：谁在负责、怎么分到的。
- * 只有超级管理员和范围内的客服主管拿到这个字段；回包没有这个字段时调用方整项不显示，和「暂无专属客服」分开。
+ * 只有超级管理员和范围内的客服主管拿到这个字段；回包没有这个字段时调用方整项不显示，和「无」分开。
  * C1、D2（之后 D1）共用「名字 · 账号」的写法（B180、B181）。
  */
 import { Cell } from "@/app/components/rd";
@@ -41,19 +41,19 @@ export function AdvisorName({ name, account, clip }: { name: string; account?: s
 /** 名字前段估算不到最小宽 2em（「一个字 + 省略号」，汉字按 1em、其他按 0.6em 算，即两个汉字、三个字母以内）就写全不省略：省不出地方，只会剩半个省略号（阿‥）。 */
 const shortHead = (text: string) => [...text].reduce((width, char) => width + ((char.codePointAt(0) ?? 0) > 0x2e7f ? 1 : 0.6), 0) <= 2;
 
-/** 没有专属客服：表格里次要档弱色（同 C1、D4）。 */
-export function AdvisorNone() {
-  return <span className="sa-none">暂无专属客服</span>;
+/** 没有专属客服：次要档弱色（同 C1、D4）。列名或字段名已写「专属客服」时只写「无」，不重复列名（TX-31、TX-40）；前面没有这个名字时传 labeled，写「无专属客服」。 */
+export function AdvisorNone({ labeled }: { labeled?: boolean }) {
+  return <span className="sa-none">{labeled ? "无专属客服" : "无"}</span>;
 }
 
 /** 表格一格两行：客服在上，绑定来源在下。 */
 export function SupportAdvisorCell({ advisor }: { advisor: SupportAdvisor }) {
-  if (advisor.state === "UNBOUND") return <Cell main={<span className="rd-weak">暂无专属客服</span>} />;
+  if (advisor.state === "UNBOUND") return <Cell main={<span className="rd-weak">无</span>} />;
   return <Cell title={advisor.agentName} main={advisor.agentName} sub={advisor.source ? ASSIGNMENT_SOURCE_LABELS[advisor.source] : undefined} />;
 }
 
 /** 页头事实一行：「名字 · 账号（绑定来源）」。来源放括号里，和账号的「·」分开，一眼看出账号是这位客服的。 */
 export function SupportAdvisorValue({ advisor }: { advisor: SupportAdvisor }) {
-  if (advisor.state === "UNBOUND") return <span className="rd-weak">暂无专属客服</span>;
+  if (advisor.state === "UNBOUND") return <span className="rd-weak">无</span>;
   return <><AdvisorName name={advisor.agentName} account={advisor.agentAccount} />{advisor.source && <span className="rd-weak sa-source">（{ASSIGNMENT_SOURCE_LABELS[advisor.source]}）</span>}</>;
 }
