@@ -469,9 +469,11 @@ const deviceTag = (row: JsonRecord) => {
 };
 const sessionTag = (row: JsonRecord) => <StatusTag tone={asText(row.status, "").toUpperCase() === "ACTIVE" ? "ok" : "done"}>{inStatusField(formatC1SessionStatus(row.status))}</StatusTag>;
 const paymentTag = (row: JsonRecord) => <StatusTag tone={row.status === "BOUND" ? "ok" : "done"}>{row.status === "BOUND" ? (row.isDefault ? "已绑定 · 默认" : "已绑定") : "已解绑"}</StatusTag>;
+/** 「推送」列和字段里写「失败」，「已读」写「未知」，不重复列名（05 TX-40）；共用的显示函数不改。 */
 const pushText = (row: JsonRecord) => asText(row.pushStatus, "").toUpperCase() === "FAILED"
-  ? <StatusTag tone="danger">{formatC1PushStatus(row.pushStatus)}</StatusTag>
+  ? <StatusTag tone="danger">失败</StatusTag>
   : formatC1PushStatus(row.pushStatus);
+const readText = (row: JsonRecord) => (formatC1ReadFlag(row.readFlag) === "已读状态未知" ? "未知" : formatC1ReadFlag(row.readFlag));
 
 const SESSION_COLUMNS: Column[] = [
   { label: "设备", cell: (row) => <Cell main={platformSessionDeviceText(asText(row.deviceName))} /> },
@@ -584,7 +586,7 @@ const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => Reac
     ["金额", amountText(row.amount, row.asset)], ["类型", formatD4Subtype(row.bizType)], ["方向", DIRECTION[asText(row.direction, "").toUpperCase()] ?? "—"], ["币种", assetText(row.asset) || "—"], ["时间", detailTime(row.createdAt)],
   ] },
   notification: { title: "通知", sub: (row) => asText(row.notificationId), facts: (row) => [
-    ["标题", nexGridBrandText(asText(row.title))], ["类型", formatC1NotificationType(row.type)], ["推送", pushText(row)], ["已读", formatC1ReadFlag(row.readFlag)], ["创建时间", detailTime(row.createdAt)],
+    ["标题", nexGridBrandText(asText(row.title))], ["类型", formatC1NotificationType(row.type)], ["推送", pushText(row)], ["已读", readText(row)], ["创建时间", detailTime(row.createdAt)],
   ] },
   order: { title: "商城订单", sub: (row) => mono(row.orderNo), facts: (row) => [
     ["金额", amountText(row.amount)], ["状态", orderStatus(row)], ["商品", asText(row.skuName)], ["机房", datacenterNameText(asText(row.dcLocation))], ["下单时间", detailTime(row.orderedAt)],
@@ -1797,12 +1799,12 @@ export default function UserDetailPage() {
     { label: "通知编号", cell: (row) => {
       const id = Number(row.notificationId);
       return canReadNotificationEvidence && Number.isSafeInteger(id) && id > 0
-        ? <button type="button" className="rd-link rd-link-button" onClick={() => setNotificationEvidence({ userKey, authEpoch, id })}>查看详情 · {id}</button>
+        ? <button type="button" className="rd-link rd-link-button" aria-label={`查看通知 ${id} 的时间证据`} onClick={() => setNotificationEvidence({ userKey, authEpoch, id })}>{id}</button>
         : asText(row.notificationId);
     } },
     { label: "标题", cell: (row) => <Cell main={nexGridBrandText(asText(row.title))} title={asText(row.title)} /> },
     { label: "类型", cell: (row) => formatC1NotificationType(row.type) },
-    { label: "推送 · 已读", cell: (row) => <Cell main={pushText(row)} sub={formatC1ReadFlag(row.readFlag)} /> },
+    { label: "推送 · 已读", cell: (row) => <Cell main={pushText(row)} sub={readText(row)} /> },
     { label: "创建时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
   ];
   const paymentColumns: Column[] = [
