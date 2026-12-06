@@ -9,6 +9,7 @@ import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import { SupportAvatar } from "../m-tabs/support-avatar";
 import { useAdvisorScope } from "../advisor-scope";
+import { CustomerCell, useCustomerIdentity } from "../customer-cell";
 
 /** D1 四个列表和四个抽屉共用的用户格、专属客服列和抽屉用户块（B178），USDT 异常处理也用（B179）。键不存在 = 旧后端，照旧只写用户号。
  *  unreadable：这一行的用户信息读出来不对，只剩系统编号（cregis-exceptions.ts），照旧后端的样子写编号，旁边说一句没读到。 */
@@ -42,19 +43,15 @@ export function useAdvisorColumn(rows: readonly D1UserIdentity[]) {
   return scope === "personal" ? false : shown.current;
 }
 
-/** 列表用户格：头像 + 昵称（主）/ 用户编码（次，等宽，能进用户详情时可点，同 D2）。row 为 null：这一行没有用户，写弱化的「—」。 */
+/** 列表用户格：头像 + 昵称（主）/ 手机号（次，等宽；没有手机号写用户编码），悬停和聚焦看用户编码，能进用户详情时整格可点（customer-cell.tsx，同 D2）。
+ *  row 为 null：这一行没有用户，写弱化的「—」。旧后端（没有 userNo）和用户信息没读到的行照旧写系统编号。 */
 export function D1UserCell({ row, href }: { row: D1UserRow | null; href?: string }) {
   if (!row) return <Cell main={<NoNick />} />;
   if (row.userNo === undefined) {
     const id = String(row.userId);
     return <Cell mono main={href ? <Link className="rd-link" href={href} prefetch={false}>{id}</Link> : id} sub={row.unreadable ? UNREADABLE : undefined} />;
   }
-  const nick = nickOf(row);
-  return <span className="d1-user">
-    <UserAvatar row={row} size={32} />
-    <Cell title={nick ? `${operatorNicknameText(nick)} · ${row.userNo}` : row.userNo} main={nick ? <span className="rd-cell-clip">{operatorNicknameText(nick)}</span> : <NoNick />}
-      sub={href ? <Link className="rd-link" data-mono="" href={href} prefetch={false}>{row.userNo}</Link> : <span data-mono>{row.userNo}</span>} />
-  </span>;
+  return <span className="d1-user"><CustomerCell row={row} href={href} lead={<UserAvatar row={row} size={32} />} /></span>;
 }
 
 export function D1AdvisorTh({ account }: { account?: boolean }) {
@@ -83,6 +80,9 @@ export function D1UserText({ row }: { row: D1UserRow }) {
 export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
   // 本人范围的客服不写专属客服这一行（同列表）。
   const { scope } = useAdvisorScope();
+  // 手机号按 PRD 第 2–5 条：完整号或脱敏号写在用户编码前面，没有就只写用户编码。
+  const identity = useCustomerIdentity(row);
+  const phone = identity.kind === "full" || identity.kind === "masked" ? identity.value : undefined;
   return <section className="d1-user-block" aria-label="用户">
     <div className="d1-user-block-head">
       <h3 className="d1-user-block-title">用户</h3>
@@ -95,7 +95,7 @@ export function D1UserBlock({ row, href }: { row: D1UserRow; href?: string }) {
         <UserAvatar row={row} size={40} />
         {/* 昵称和第二行同一块：昵称是文字本身，第二行是块里的说明（同判断要点的值和原因），不是两个独立块。 */}
         <span className="d1-user-block-text">{nickOf(row) ? operatorNicknameText(nickOf(row)!) : <NoNick />}
-          <span className="d1-user-block-sub"><span data-mono>{row.userNo}</span>
+          <span className="d1-user-block-sub">{phone && <><span data-mono>{phone}</span>{" · "}</>}<span data-mono>{row.userNo}</span>
             {/* 专属客服在编码下面单起一行，放在同一个第二行块里（不是并排的独立块）；名字折行时留在标签右边。 */}
             {scope !== "personal" && row.supportAdvisorName !== undefined && <span className="d1-user-block-advisor">{row.supportAdvisorName
               ? <><span className="d1-user-block-label">专属客服</span><AdvisorName name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></>

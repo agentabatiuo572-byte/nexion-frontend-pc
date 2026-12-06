@@ -50,6 +50,7 @@ import {
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
+import { CustomerFilterField } from "../customer-cell";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 import { getSupportReaderGuide } from "@/lib/admin/page-guides";
@@ -709,7 +710,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
         notice={userRefused && userIssue ? `${userIssue}。这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}`
           : flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice}
       >
-        <FilterField><Input data-search id="d1-flow-user" aria-label="用户编码或系统编号" size={18} placeholder="用户编码或系统编号" aria-invalid={userRefused && userIssue ? true : undefined} title={userIssue} value={userInput} onChange={(e) => { setUserInput(e.target.value); setUserRefused(false); }} /></FilterField>
+        <CustomerFilterField list="D1_TOPUP_FLOWS" id="d1-flow-user" invalid={!!(userRefused && userIssue)} value={userInput} onChange={(value) => { setUserInput(value); setUserRefused(false); }} />
         <FilterField grow><Input data-search id="d1-flow-keyword" aria-label="充值流水查询关键字：充值单号 / 交易号" placeholder="充值单号 / 交易号" value={keyword} onChange={(e) => setKeyword(e.target.value)} /></FilterField>
       </FilterBar>
       <Panel flush icon={FileText} tone="role-2" title="充值流水" explain="链上充值单、历史支付记录和国际卡记录。银行卡支付的订单不在这张表，在「银行卡充值」里看。金额按每一行自己的币种写，不折算。"

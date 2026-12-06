@@ -13,6 +13,9 @@ import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/li
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
+import { CustomerFilterField } from "../customer-cell";
+import { customerFilterMode } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 
@@ -103,7 +106,10 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const bankScope = useScopeFilter({ from: "bankFrom", to: "bankTo", advisor: "bankAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   /** 状态、搜索框加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
-  const inlineScope = 2 + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
+  /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "D1_BANK_ORDERS") 转成已应用条件、条件条和网址。 */
+  const [customerDraft, setCustomerDraft] = useState("");
+  const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "D1_BANK_ORDERS") !== "none";
+  const inlineScope = 2 + (customerFilterOn ? 1 : 0) + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
   const { params: bankFilters, waitingForDelivery: bankWaiting } = bankScope;
   const loading = reading || bankWaiting;
   const requestedKeyword = d1UserIdFromInput(query) ?? query;
@@ -190,6 +196,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       notice={bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice}
     >
       <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户编码或附言" placeholder="付款单 / 用户编码 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
+      <CustomerFilterField list="D1_BANK_ORDERS" value={customerDraft} onChange={setCustomerDraft} />
       {inlineScope && advisors.delivered && <ScopeDateField inline filter={bankScope} dateLabel="创建日期" />}
       {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>

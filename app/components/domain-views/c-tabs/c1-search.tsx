@@ -52,7 +52,9 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { CCtx } from "./types";
 import { TechInfo } from "../recovery-panel";
 import { amountDisplay } from "@/lib/format";
-import { c1KeywordQuery as keywordQuery } from "@/lib/admin/customer-phone";
+import { c1KeywordQuery as keywordQuery, customerFilterMode } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { CustomerCell } from "../customer-cell";
 
 type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
@@ -99,7 +101,10 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon: LucideIcon 
   BANNED: { label: "封禁", tone: "danger", icon: ShieldAlert },
 };
 const UNKNOWN_STATUS = { label: "状态未知", tone: "warn" as StateTone, icon: CircleHelp };
-const SEARCH_EXPLAIN = "可搜用户编码、系统编号、昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。为保护隐私，不能按完整手机号查。";
+/** 搜索框问号按条件模式写（PRD 第 6、8、11 条）：能按手机号查时才说手机号；没交付、没读到能力时不提按手机号查。 */
+const SEARCH_EXPLAIN_CODE = "U 加数字或纯数字按用户编码精确找人；也能搜昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。";
+const SEARCH_EXPLAIN_NO_FULL = `${SEARCH_EXPLAIN_CODE}你没有查看完整手机号的权限，不能按完整手机号查。`;
+const SEARCH_EXPLAIN_PHONE = "可输入完整手机号（带不带区号都行）或末尾至少 4 位。U 加数字按用户编码精确找人；纯数字同时按用户编码和手机号查。也能搜昵称、邀请码、脱敏手机号或手机号加密编号。";
 /** 能看最近登录 IP 的角色（B164 §4）：超级管理员、风控、审计。 */
 /** 列偏好 v2（PLAN P11）：第一次用时继承同账号在 v1 里对专属客服、设备两列的选择，新列用新默认。 */
 const COLUMNS_ID = "c1-users-v2";
@@ -564,7 +569,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const shown = list?.key === listKey ? list.data : null;
   const listReturnTo = `/users/search${searchParams.size ? `?${searchParams.toString()}` : ""}`;
   const total = shown?.total ?? 0;
+  const { access: phoneAccess } = useCustomerPhoneAccess();
+  const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
+  /** 接逻辑：已应用条件实际用了手机号匹配、能力没列出 C1_EXPORT 时，传 c1PhoneExportBlockedReason(实际发送的 keyword, phoneAccess)（PRD 第 10 条）。
+   *  它是业务阻断，原因常显在筛选条的结果位置，紧挨着造成它的条件（OP-126），同时停用「导出名单」。 */
+  const phoneExportBlocked: string | undefined = undefined;
   const exportBlocked = !canRead ? "导出要先能查看用户名单，请管理员开通「查看用户资料」"
+    : phoneExportBlocked ? phoneExportBlocked
     : listLoading && !shown ? "名单还在读取，读完再导出"
     : listError ? "用户列表加载失败，暂不能导出"
       : problem ? "查询条件有误，改好后再导出"
@@ -888,7 +899,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   return <>
     <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或邀请码找用户，点一行看完整资料。</AutoGloss>}
       guideExtra={!canExport ? <p>「技术信息」里的导出步骤不适用。{canOpenDetail ? "" : "你的账号也不能打开用户详情。"}</p> : canOpenDetail ? undefined : <p>你的账号不能打开用户详情。</p>}
-      guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable })}
+      guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable, phone: phoneSearch })}
       meta={canRead && <span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
@@ -1051,14 +1062,14 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </FilterField>
       </>}
       applied={chips}
-      result={draftChanged ? "条件未应用" : undefined}
+      result={draftChanged ? "条件未应用" : phoneExportBlocked}
       notice={problem && <span data-proof="c1-filter-refused">{problem.text}{listError ? "这次没有查询。" : "下面仍是上次的结果。"}</span>}
     >
       <FilterField grow>
-        <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder="用户编码 / 昵称 / 邀请码 / 脱敏手机号" value={draftKeyword}
+        <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 邀请码" : "用户编码 / 昵称 / 邀请码 / 脱敏手机号"} value={draftKeyword}
           onChange={(event) => setDraftKeyword(event.target.value)} />
       </FilterField>
-      <Explain label="搜索支持什么" content={SEARCH_EXPLAIN} />
+      <Explain label="搜索支持什么" content={phoneSearch ? SEARCH_EXPLAIN_PHONE : phoneAccess?.status === "ready" && !phoneAccess.full ? SEARCH_EXPLAIN_NO_FULL : SEARCH_EXPLAIN_CODE} />
     </FilterBar>
 
     {/* 整页资金都没加载出来（每行资金块都是 ERROR）：表格上方一条提示，格子里只写弱字（ST-34、ST-40，决定 11）。 */}
@@ -1119,9 +1130,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Tr key={userNo || textOf(row.id, String(index))} selected={fundsUser !== null && fundsUser.userKey === userNo} onOpen={canOpenDetail ? () => openProfile(row) : undefined}>
                 {gapped("td", [
                 <Td key="user" sticky="start" className="c1-col-user">
-                  {/* 主档：对象（ST-76）。昵称放不下时末尾省略，悬停看全文；编码不截。 */}
-                  <Cell title={nickname || userNo || undefined} main={nickname || (userNo ? <span data-mono>{userNo}</span> : "—")}
-                    sub={nickname && userNo ? <span data-mono>{userNo}</span> : undefined} />
+                  {/* 主档：对象（ST-76）。昵称 / 手机号，悬停和聚焦看用户编码，能打开详情时整格可点（customer-cell.tsx）。 */}
+                  <CustomerCell row={{ nickname, userNo: userNo || undefined, phoneFull: row.phoneFull, phoneMasked: row.phoneMasked }}
+                    href={canOpenDetail && userNo ? profileHref(userNo, listReturnTo) : undefined} />
                 </Td>,
                 <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
                 showInviter && <Td key="inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}

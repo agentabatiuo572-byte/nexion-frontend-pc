@@ -8,6 +8,7 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { CustomerCell, CustomerFilterField, CustomerPhone } from "../customer-cell";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, Receipt, RefreshCw, Route, Search, SearchCheck, Shield, ShieldAlert, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -1152,7 +1153,7 @@ async function fetchQueue(query: D2Query, supportAdminId?: SupportAdminIdFilter)
 
 const QUEUE_COLUMNS: readonly TableColumn[] = [
   { key: "no", label: "提现单 · 时间", locked: "第一列不能关" },
-  { key: "user", label: "用户" },
+  { key: "user", label: "用户", locked: "用户列不能关" },
   // 专属客服（B181）：回包带这两个键才出列和列选项；键一直留在这里，免得读到数据前把用户关掉这列的选择当成坏记录清掉（同 C1）。
   { key: "advisor", label: "专属客服" },
   { key: "amount", label: "金额" },
@@ -1359,6 +1360,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [query, setQuery] = useState<D2Query>(() => queryFromUrl(searchParams, defaultGroup));
   const [draft, setDraft] = useState<D2Filters>(() => filtersOf(query));
   const [ruleFilter, setRuleFilter] = useState(() => searchParams?.get("rule")?.trim() ?? "");
+  /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "D2_WITHDRAWALS") 转成已应用条件、条件条和网址。 */
+  const [customerDraft, setCustomerDraft] = useState("");
   // 专属客服筛选（B216）：普通客服不显示。和提交日期一样点「查询」才生效，写进网址 supportAdminId。
   const advisors = useAdvisorOptions(advisorCapabilities.canReadOptions, advisorCapabilities.d2, advisorCapabilities.allowUnbound);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
@@ -3100,6 +3103,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       moreCount={moreCount}
       onClearMore={resetAdvancedFilters}
       more={<>
+        <CustomerFilterField list="D2_WITHDRAWALS" value={customerDraft} onChange={setCustomerDraft} />
         <FilterField wide label={<span>提交日期（越南时间，含起止当天）<Explain label="提交日期的说明"
           content={`按越南时间（UTC+7）算日期。只填开始日期，查这天起的单；只填结束日期，查到这天为止。${listDayHint}`} /></span>}>
           <span key={dateInputRevision} className="rd-filter-range">
@@ -3128,7 +3132,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       result={draftChanged ? "条件未应用" : hasConditions && !resultsUnavailable ? `当前筛选 ${rows.total} 笔` : undefined}
       notice={filterNotice}
     >
-      <FilterField grow><Input aria-label="提现单 / 用户" placeholder="输入提现单号、用户编号或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
+      <FilterField grow><Input aria-label="提现单 / 用户" placeholder="输入提现单号、用户编码或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
     </FilterBar>
     {frozenNote && <p className="d2-filter-note">{frozenNote}</p>}
     </div>
@@ -3213,9 +3217,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
                       {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
-                      {columns.isVisible("user") && <Td><Cell title={row.nickname.trim() ? `${operatorNicknameText(row.nickname.trim())} · ${row.userNo}` : undefined}
-                        main={row.nickname.trim() ? operatorNicknameText(row.nickname.trim()) : <span className="rd-weak">—</span>}
-                        sub={canReadUserDetail ? <Link className="rd-link" data-mono="" href={`/users/search/${encodeURIComponent(row.userNo)}`}>{row.userNo}</Link> : <span data-mono>{row.userNo}</span>} /></Td>}
+                      {columns.isVisible("user") && <Td><CustomerCell row={row} href={canReadUserDetail ? `/users/search/${encodeURIComponent(row.userNo)}` : undefined} /></Td>}
                       {advisorVisible && <Td className="d2-advisor-cell">{row.supportAdvisorName || row.supportAdvisorAccount
                         ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
@@ -3360,14 +3362,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         </Fold>
         <Fold inset title="收款与用户信息" summary={`账户${userStatusLabel(shown.userStatus)}，24h 第 ${shown.withdrawalCount24h} 笔`} icon={User} tone="users">
           <Facts>
-            <Fact k="用户编号">{canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(shown.userNo)}`}>{shown.userNo}</Link> : shown.userNo}</Fact>
+            <Fact k="用户编码">{canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(shown.userNo)}`}>{shown.userNo}</Link> : shown.userNo}</Fact>
             <Fact k="昵称">{shown.nickname.trim() ? operatorNicknameText(shown.nickname.trim()) : <span className="rd-weak">—</span>}</Fact>
             {/* 专属客服（B181）不回答「这笔要不要处理」，不进判断要点（DP-16），和用户资料放一起；旧后端没有这两个键时不写。 */}
             {scope !== "personal" && shown.supportAdvisorName !== undefined && <Fact k="专属客服">{shown.supportAdvisorName || shown.supportAdvisorAccount
               ? <AdvisorName name={shown.supportAdvisorName ?? ""} account={shown.supportAdvisorAccount} />
               : <span className="rd-weak">暂无专属客服</span>}</Fact>}
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
-            <Fact k="手机号">{shown.phoneMasked || "未展示手机号"}</Fact>
+            <Fact k="手机号"><CustomerPhone row={shown} /></Fact>
             <Fact k="资产 / 网络">{payoutChannel(shown)}</Fact>
             <Fact k="目标地址"><span data-mono>{shown.targetAddress}</span></Fact>
             <Fact k="IP 段">{shown.ipSegment || "—"}</Fact>

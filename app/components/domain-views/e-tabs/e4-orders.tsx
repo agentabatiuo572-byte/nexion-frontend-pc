@@ -2,6 +2,9 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useRef, useState, type ReactNode } from "react";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
+import { CustomerCell, CustomerFilterField, useCustomerIdentity } from "../customer-cell";
+import { customerFilterMode } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
 import {
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
@@ -111,7 +114,7 @@ function OrdinaryRefundImpact({ impact, compact = false }: { impact: E4RefundImp
 const ORDER_COLUMNS: readonly TableColumn[] = [
   { key: "order", label: "订单号", locked: "第一列不能关" },
   { key: "state", label: "状态", locked: "状态要一直看得到" },
-  { key: "user", label: "用户" },
+  { key: "user", label: "用户", locked: "用户列不能关" },
   { key: "advisor", label: "专属客服" },
   { key: "sku", label: "商品" },
   { key: "amount", label: "金额" },
@@ -126,9 +129,12 @@ const shortNo = (value: string) => value.length > 24 ? `${value.slice(0, 12)}…
 const statusOption = (state: string) => ({ value: state, label: stateLabel(state) });
 /** 用户写「昵称 用户编码」（同 D1、D2），编码等宽（TX-28）；没有昵称或旧后端没有昵称键时只写编码。 */
 const nickOf = (order: EOrder) => order.nickname?.trim() ? operatorNicknameText(order.nickname.trim()) : undefined;
-function E4UserText({ order }: { order: EOrder }) {
+/** phone：详情抽屉里在昵称后面加手机号（PRD 第 5 条），确认框不加，照旧写昵称和用户编码。 */
+function E4UserText({ order, phone }: { order: EOrder; phone?: boolean }) {
   const nick = nickOf(order);
-  return <>{nick ? `${nick} ` : ""}<span data-mono>{order.user}</span></>;
+  const identity = useCustomerIdentity({ nickname: order.nickname, userNo: order.user, phoneFull: order.phoneFull, phoneMasked: order.phoneMasked });
+  const number = phone && (identity.kind === "full" || identity.kind === "masked") ? identity.value : undefined;
+  return <>{nick ? `${nick} ` : ""}{number && <><span data-mono>{number}</span>{" · "}</>}<span data-mono>{order.user}</span></>;
 }
 
 /** 列表格里只留「待审批」，动作、提交人和时间写在详情的提示条里（PG-43 每格最多两行）。 */
@@ -154,6 +160,9 @@ const deviceTone = (status: string | null | undefined, ownership: string | null 
 };
 
 export function E4Orders({ ctx }: { ctx: EViewCtx }) {
+  /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "E4_ORDERS") 转成已应用条件，分组、汇总一起按条件。 */
+  const [customerDraft, setCustomerDraft] = useState("");
+  const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "E4_ORDERS") !== "none";
   const { orders, e4Query: query, e4Counts: counts, e4Loading: loading, e4Error: error } = ctx;
   const reach = useReach();
   const [releasing, setReleasing] = useState<E4PendingCommand | null>(null);
@@ -286,7 +295,8 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
         </FilterField>
       </>}
       // 主条已有分组、细分状态和搜索框三个，日期和专属客服出现时收进「更多筛选」（ST-15）。
-      more={(delivered || showAdvisor) && <>
+      more={(customerFilterOn || delivered || showAdvisor) && <>
+        <CustomerFilterField list="E4_ORDERS" value={customerDraft} onChange={setCustomerDraft} />
         {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期"
           listHint="在「显示更多列」打开「下单时间」可以对照。" />}
         {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
@@ -311,7 +321,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
       result={orderScope.changed || keywordChanged ? "条件未应用" : undefined}
       notice={orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice}
     >
-      <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
+      <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编码 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
     </FilterBar>
 
     <Panel flush icon={ClipboardList} tone="role-2" title={currentGroup ? `${currentGroup.label}的订单` : "全部订单"} explain="点一行看到哪一步、下一步做什么" actions={<ColumnPicker columns={pickerColumns} />}>
@@ -340,7 +350,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" data-e4-order-trigger title={order.id} aria-label={`查看订单 ${order.id}`} aria-haspopup="dialog" onClick={() => ctx.openOrder(order)}>{shortNo(order.id)}</button>} /></Td>
                       <Td><Cell main={<StatusTag tone={ORDER_STATE_TONE[state] ?? "neutral"}>{stateLabel(state)}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
                       {columns.isVisible("user") && <Td>{order.nickname === undefined ? <Cell mono main={order.user} />
-                        : <Cell title={nickOf(order) ? `${nickOf(order)} · ${order.user}` : undefined} main={nickOf(order) ?? <span className="rd-weak">—</span>} sub={<span data-mono>{order.user}</span>} />}</Td>}
+                        : <CustomerCell row={{ nickname: order.nickname, userNo: order.user, phoneFull: order.phoneFull, phoneMasked: order.phoneMasked }} />}</Td>}
                       {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount
                         ? <Cell title={advisorFullText(order.supportAdvisorName ?? "", order.supportAdvisorAccount)} main={<AdvisorName clip name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
@@ -503,7 +513,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     ...(eff === "refunded" ? [o.refundAmountUsdt === null
       ? { label: "实退金额", value: "—", reason: `没有记录实退金额；原订单金额 ${e4Money(o.amt)}` }
       : { label: "实退金额", value: e4Money(o.refundAmountUsdt), reason: `原订单金额 ${e4Money(o.amt)}` }] : []),
-    { label: "对象", icon: User, tone: "users", value: <E4UserText order={o} />, reason: o.sku },
+    { label: "对象", icon: User, tone: "users", value: <E4UserText order={o} phone />, reason: o.sku },
     { label: "金额", icon: Coins, tone: "money", value: e4Money(o.amt), reason: e4Detail ? `${e4Detail.quantity} 台 · ${operatorOrderFact("type", e4Detail.orderType)}` : undefined },
     e4Detail
       ? { label: "付款来源", value: `${operatorOrderFact("payment", e4Detail.paymentMethod)} · ${operatorOrderFact("paymentStatus", e4Detail.paymentStatus)}`, reason: e4Detail.paymentNo ? <span data-mono>{e4Detail.paymentNo}</span> : undefined }

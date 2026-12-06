@@ -32,6 +32,9 @@ import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-depo
 import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
+import { CustomerFilterField } from "../customer-cell";
+import { customerFilterMode } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { parseExceptionUserRows, parseExceptions, FUNDS_NETWORKS, availabilityText, findCregisEventRefund, findCregisHeldDeliveryObservation, findCregisPendingReviewCase, getCregisExceptionQueues, getCregisReviewCreditAvailability,
   getCregisFailureWait, getCregisTerminalObservationReason,
   cregisExceptionErrorCode, getCregisDeliveryWaitState, getCregisExceptionErrorMessage, getCregisHeldDepositDisposition, getCregisHoldReasonState, loadCregisHeldDeliveriesPage,
@@ -442,11 +445,14 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const index = items.findIndex((row) => row.id === selected);
   const row = index >= 0 ? items[index] : null;
   const zone = zoneLabel();
+  /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "D1_USDT_DEPOSITS") 转成已应用条件、条件条和网址。 */
+  const [customerDraft, setCustomerDraft] = useState("");
+  const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "D1_USDT_DEPOSITS") !== "none";
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
   return <>
-    {/* 这张表只有发现日期和专属客服两个筛选，不超过 3 个，全放主条（ST-15）。 */}
-    {(advisors.delivered || advisors.showAdvisor) && <FilterBar
+    {/* 这张表的筛选是「手机号 / 用户编码」、发现日期和专属客服，不超过 3 个，全放主条（ST-15）。 */}
+    {(customerFilterOn || advisors.delivered || advisors.showAdvisor) && <FilterBar
       onSubmit={advisors.delivered ? () => { if (depositScope.submit() && !depositScope.changed) void load(); } : undefined}
       querying={loading}
       onClear={advisors.delivered ? depositScope.clear : undefined}
@@ -456,6 +462,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
       end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
       notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice}
     >
+      <CustomerFilterField list="D1_USDT_DEPOSITS" value={customerDraft} onChange={setCustomerDraft} />
       {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
       {advisors.showAdvisor && <ScopeAdvisorField inline filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>}

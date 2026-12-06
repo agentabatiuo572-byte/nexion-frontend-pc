@@ -22,6 +22,9 @@ import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from 
 import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
+import { CustomerFilterField } from "../customer-cell";
+import { customerFilterMode } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 
@@ -144,7 +147,10 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const paymentScope = useScopeFilter({ from: "paymentFrom", to: "paymentTo", advisor: "paymentAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   /** 两个下拉加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
-  const inlineScope = 2 + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
+  /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "D1_PAYMENTS") 转成已应用条件、条件条和网址。 */
+  const [customerDraft, setCustomerDraft] = useState("");
+  const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "D1_PAYMENTS") !== "none";
+  const inlineScope = 2 + (customerFilterOn ? 1 : 0) + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
   const { params: paymentFilters, waitingForDelivery: paymentWaiting } = paymentScope;
   const [policy, setPolicy] = useState<PurchasePaymentPolicy | null>(null);
   const [records, setRecords] = useState<PurchasePaymentPage | null>(null);
@@ -314,6 +320,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       end={records ? (filtered ? "当前筛选 " : "共 ") + records.total.toLocaleString("en-US") + " 笔" : undefined}
       notice={paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice}
     >
+      <CustomerFilterField list="D1_PAYMENTS" value={customerDraft} onChange={setCustomerDraft} />
       {inlineScope && advisors.delivered && <ScopeDateField inline filter={paymentScope} dateLabel="创建日期" />}
       {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>

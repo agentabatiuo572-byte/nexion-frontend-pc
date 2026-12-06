@@ -1,0 +1,17 @@
+/* 客户身份（customer-cell.tsx）：用户格两行沿用表格的 rd-cell（ST-04、ST-76），这里只管整格链接、聚焦和提示。 */
+.cust-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.cust-cell-face { display: block; min-width: 0; color: inherit; text-decoration: none; border-radius: var(--rd-radius-tag); }
+.cust-cell-face:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+/* 能进详情：昵称带下划线认出能点（VS-06），第二行手机号跟着变亮。 */
+.cust-cell-face[data-link] .cust-cell-nick { text-decoration: underline; text-decoration-color: var(--rd-text-3); text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .cust-cell-face[data-link]:hover .cust-cell-nick { text-decoration-color: var(--rd-text); }
+  .cust-cell-face[data-link]:hover .rd-cell-sub { color: var(--rd-text-2); }
+}
+.cust-cell-nick { font-weight: 500; }
+.cust-cell-text .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 号码和编码完整显示（TX-28） */
+.cust-none { font-weight: 400; color: var(--rd-text-3); }
+.cust-tip { display: grid; gap: 4px; }
+.cust-tip [data-mono], .cust-cell-text [data-mono] { font-family: var(--rd-font-mono); }
+.cust-filter-input { width: 200px; }
+.cust-notice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
