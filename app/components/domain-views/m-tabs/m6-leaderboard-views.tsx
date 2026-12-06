@@ -140,6 +140,8 @@ const COLUMNS = 8;
 const BOARD_COLUMN: Record<SupportBoardKey, "amount" | "fp" | "bound"> = { netContribution: "amount", firstPayment: "fp", customers: "bound" };
 /** 表格里的「—」弱化、不加粗（V7）。 */
 function shown(text: string) { return text === "—" ? <span className="m6-dash">—</span> : text; }
+/** 业绩额、客户入金、客户提现是往来的钱：数字用类别色青（VS-17），0 淡一档；人数、名次不上色。 */
+function flowShown(text: string) { return text === "—" ? <span className="m6-dash">—</span> : <span className={`rd-cat-flow${/^-?0$/.test(text) ? " rd-cat-zero" : ""}`}>{text}</span>; }
 /** 金额格第二行先写这一格自己的状态：没核完有已核小计写「已核 x」，没有小计写「待核」；没有数据写原因。 */
 function perfStatus(value: PerfValue): string | undefined {
   if (value.state === "complete") return undefined;
@@ -186,9 +188,9 @@ export function RankingTable({ board, state, perf, extra, delivered, mine, openI
     const inflowStatus = perfStatus(totals.inflow), withdrawalStatus = perfStatus(totals.withdrawal);
     const inflowCount = countLine(more?.withInflow, "人数"), withdrawalCount = countLine(more?.withWithdrawal, "人数"), boundCount = countLine(more?.newlyBound, "新增绑定");
     return <>
-      <Td align="right" data-primary={primary("amount")}><Cell num main={shown(perfText(totals.amount))} sub={perfStatus(totals.amount)} title={perfNote(totals.amount)} /></Td>
-      <Td align="right" data-primary={primary("inflow")}><Cell num main={shown(perfText(totals.inflow))} sub={inflowStatus ?? inflowCount?.text} title={inflowStatus ? perfNote(totals.inflow) : inflowCount?.full} /></Td>
-      <Td align="right" data-primary={primary("withdrawal")}><Cell num main={shown(perfText(totals.withdrawal))} sub={withdrawalStatus ?? withdrawalCount?.text} title={withdrawalStatus ? perfNote(totals.withdrawal) : withdrawalCount?.full} /></Td>
+      <Td align="right" data-primary={primary("amount")}><Cell num main={flowShown(perfText(totals.amount))} sub={perfStatus(totals.amount)} title={perfNote(totals.amount)} /></Td>
+      <Td align="right" data-primary={primary("inflow")}><Cell num main={flowShown(perfText(totals.inflow))} sub={inflowStatus ?? inflowCount?.text} title={inflowStatus ? perfNote(totals.inflow) : inflowCount?.full} /></Td>
+      <Td align="right" data-primary={primary("withdrawal")}><Cell num main={flowShown(perfText(totals.withdrawal))} sub={withdrawalStatus ?? withdrawalCount?.text} title={withdrawalStatus ? perfNote(totals.withdrawal) : withdrawalCount?.full} /></Td>
       <Td align="right" data-primary={primary("fp")}><Cell num main={shown(countShown(row.firstPayment))} sub={fpStatus.sub ?? boundCount?.text} title={fpStatus.sub ? fpStatus.title : boundCount?.full} /></Td>
       <Td align="right" data-primary={primary("bound")}><Cell num main={customers !== "—" && row.canViewCustomers && privateRead
         ? <button type="button" className="rd-link m6-count-link" aria-label={`查看${row.name}的当前绑定客户，${customers} 人`} onClick={() => onCustomers(row)}>{customers}</button>
@@ -288,9 +290,11 @@ function boardCountState(metric: SupportBoardCount): ItemState {
   return metric.coverage === "partial" || PENDING_REASONS.includes(reason) ? { note: "待核", pending: true } : { note: reason, pending: false };
 }
 /** 值、单位和状态写在一行：「— 已核 1,000.12 USDT · 待核」「12 人 待核」。数字和单位之间是真空格（05：数字和单位之间加空格），和共用 Fact 的 unit 同一种写法。 */
-function itemValue(text: string, unit: string, state: ItemState) {
-  if (!state.note) return text === "—" ? "—" : <>{text}<span className="rd-fact-unit">{" "}{unit}</span></>;
-  return <>{text === "—" ? <span className="m6-dash">—</span> : <>{text}<span className="rd-fact-unit">{" "}{unit}</span></>}<span className="m6-fact-note">{state.note}</span></>;
+function itemValue(text: string, unit: string, state: ItemState, cat?: "flow") {
+  // 钱（业绩额、入金、提现）按类别上色（VS-17），人数不传 cat。
+  const value = cat ? <span className={`rd-cat-${cat}${/^-?0$/.test(text) ? " rd-cat-zero" : ""}`}>{text}</span> : text;
+  if (!state.note) return text === "—" ? "—" : <>{value}<span className="rd-fact-unit">{" "}{unit}</span></>;
+  return <>{text === "—" ? <span className="m6-dash">—</span> : <>{value}<span className="rd-fact-unit">{" "}{unit}</span></>}<span className="m6-fact-note">{state.note}</span></>;
 }
 
 export function PerformanceBody({ row, board, month, perf, extra }: {
@@ -325,21 +329,21 @@ export function PerformanceBody({ row, board, month, perf, extra }: {
     {/* 关键数字：当前榜的成绩放最前（VS-102）；「—」和 0 弱化、不放大（VS-11）。 */}
     <div className="m6-lead">
       <span className="m6-lead-label">{lead.label}</span>
-      <span className="m6-lead-value" data-empty={leadEmpty ? "" : undefined}>{lead.text}{lead.text !== "—" && <>{" "}<small>{lead.unit}</small></>}</span>
+      <span className="m6-lead-value" data-empty={leadEmpty ? "" : undefined}>{board === "netContribution" ? flowShown(lead.text) : lead.text}{lead.text !== "—" && <>{" "}<small>{lead.unit}</small></>}</span>
       {lead.state.note && <span className="m6-lead-note">{lead.state.note}</span>}
     </div>
     {/* 三组：名次；业绩额、入金和提现；人数（V13）。关键数字那一项不再在列表里重复。 */}
     <div className="m6-fact-groups">
       <Facts>
-        <Fact k="名次">{rankText(row)}</Fact>
+        <Fact k="名次">{row.rankStatus === "confirmed" && row.rank !== null ? rankText(row) : "未定"}</Fact>
         <Fact k="名次变化">{movement ?? (reason && PENDING_REASONS.includes(reason) ? "待核" : reason) ?? "—"}</Fact>
-        {gap && <Fact k="离前一名差">{itemValue(gap.text, board === "netContribution" ? "USDT" : "人", gap.state)}</Fact>}
+        {gap && <Fact k="离前一名差">{itemValue(gap.text, board === "netContribution" ? "USDT" : "人", gap.state, board === "netContribution" ? "flow" : undefined)}</Fact>}
       </Facts>
       <Facts>
-        {board !== "netContribution" && <Fact k="业绩额">{itemValue(amount.text, "USDT", amount.state)}</Fact>}
-        <Fact k="客户入金">{itemValue(inflow.text, "USDT", inflow.state)}</Fact>
+        {board !== "netContribution" && <Fact k="业绩额">{itemValue(amount.text, "USDT", amount.state, "flow")}</Fact>}
+        <Fact k="客户入金">{itemValue(inflow.text, "USDT", inflow.state, "flow")}</Fact>
         {withInflow && <Fact k="入金人数">{itemValue(withInflow.text, "人", withInflow.state)}</Fact>}
-        <Fact k="客户提现">{itemValue(withdrawal.text, "USDT", withdrawal.state)}</Fact>
+        <Fact k="客户提现">{itemValue(withdrawal.text, "USDT", withdrawal.state, "flow")}</Fact>
         {withWithdrawal && <Fact k="提现人数">{itemValue(withWithdrawal.text, "人", withWithdrawal.state)}</Fact>}
       </Facts>
       <Facts>

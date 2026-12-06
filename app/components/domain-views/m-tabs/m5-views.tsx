@@ -32,7 +32,7 @@ export function M5Flow({ rules, policy }: { rules: M5RulesSummary; policy: M5Pol
   const ruleReady = rules.state === "ready";
   const policyReady = policy.state === "ready";
   const auto = ruleReady && rules.mode === "AUTO_RANDOM";
-  const inherit = !ruleReady ? "—" : rules.inheritance === "UNLIMITED" ? "不限次数" : rules.inheritance === "LIMITED" ? `最多 ${rules.depth ?? "—"} 次` : "未配置";
+  const inherit = !ruleReady ? "—" : rules.inheritance === "UNLIMITED" ? "不限次数" : rules.inheritance === "LIMITED" ? rules.depth == null ? "—" : `最多 ${rules.depth} 次` : "未配置";
   const steps: { key: string; icon: typeof UserPlus; when: string; value: ReactNode; what: ReactNode; muted?: boolean; explain: ReactNode }[] = [
     { key: "register", icon: UserPlus, when: "新用户注册", value: inherit, what: "继承邀请人的专属客服",
       explain: "用专属邀请码注册，或邀请人已有专属客服时，注册时就按「邀请来的用户归谁」归给那位客服。继承不到的进待分配，等第一次发消息再分。" },
