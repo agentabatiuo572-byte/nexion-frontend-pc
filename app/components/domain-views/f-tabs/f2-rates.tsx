@@ -640,7 +640,7 @@ export function F2Legacy({ ctx }: { ctx: FViewCtx }) {
       {legacyParams.length ? <ul className="f2-legacy-list" aria-label="旧参数">
         {legacyParams.map((param) => {
           const value = configuredValue(ctx.f2ConfigValues[param.key] ?? param.value);
-          return <li key={param.id}><span>{F2_HISTORICAL_PARAM_NAMES[param.key]}</span><span>{value || <span className="f2-muted">未配置</span>}</span><StatusTag tone="done" icon={Ban}>已不生效</StatusTag></li>;
+          return <li key={param.id}><span>{F2_HISTORICAL_PARAM_NAMES[param.key]}</span><span>{value || <span className="f2-muted">未配置</span>}</span></li>;
         })}
       </ul> : <p className="f2-muted">没有旧参数。</p>}
     </div>

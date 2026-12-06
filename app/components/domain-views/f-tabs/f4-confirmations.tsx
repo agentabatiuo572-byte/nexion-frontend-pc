@@ -263,7 +263,7 @@ export function f4Confirmation(ctx: FViewCtx, snapshot: F4ConfirmationSnapshot, 
     facts: <KeyValues rows={[
       { key: "user", label: "谁的", value: `用户 ${usage.userId}` },
       { key: "item", label: "哪一类", value: `${productName(usage)} · ${count(usage.quantity)} 台` },
-      { key: "order", label: "订单号", value: usage.orderNo ? <span data-mono>{usage.orderNo}</span> : "无订单号" },
+      { key: "order", label: "订单号", value: usage.orderNo ? <span data-mono>{usage.orderNo}</span> : "无" },
       ...approvalRows(F4_WRITE),
     ]} />,
     detail: "跨月才批准时，名额仍回到原来那个月，批准当月的剩余不会增加。",

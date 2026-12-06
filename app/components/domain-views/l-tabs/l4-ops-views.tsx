@@ -11,6 +11,7 @@ import { businessOffsetMinutes, businessZone } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
 import type { L4DistRow, L4HistoryRow, L4OperationsData, L4PhaseRow } from "./l4-live-data";
+import { Cat } from "./l-cat";
 
 /* ---------------- 数字写法 ---------------- */
 
@@ -197,8 +198,8 @@ export function DeviceReport({ data, scope, links, panel }: { data: L4Operations
                   <Tr key={row.band}>
                     <Td>{operatorCopyText(row.band)}</Td>
                     <Td align="right">{count(row.events)} 次</Td>
-                    <Td align="right">{money(row.actualUsdt, rowDigits)} USDT</Td>
-                    <Td align="right">{money(row.lossUsdt, rowDigits)} USDT</Td>
+                    <Td align="right"><Cat kind="flow" value={money(row.actualUsdt, rowDigits)} unit="USDT" /></Td>
+                    <Td align="right"><Cat kind="flow" value={money(row.lossUsdt, rowDigits)} unit="USDT" /></Td>
                   </Tr>
                 );
               })}</tbody>
@@ -389,7 +390,7 @@ export function PhaseReport({ data, scope, links, panel, phaseNames }: { data: L
                 <Td align="right">{pct(row.retentionRate)}</Td>
                 <Td align="right">{pct(row.conversionRate)}</Td>
                 <Td align="right">{pp(row.conversionStepPct)}</Td>
-                <Td align="right">{money(row.yieldUsdt, digits)} USDT</Td>
+                <Td align="right"><Cat kind="flow" value={money(row.yieldUsdt, digits)} unit="USDT" /></Td>
                 <Td align="right">{count(row.transitionCount)} 次</Td>
                 <Td align="right">{count(row.dialChangeCount)} 次</Td>
               </Tr>
@@ -432,10 +433,10 @@ export function HistoryFold({ data, scope }: { data: L4OperationsData; scope: st
               <Td>{row.bucket}</Td>
               <Td align="right">{count(row.devicePurchases)} 台</Td>
               <Td align="right">{count(row.deviceRetirements)} 台</Td>
-              <Td align="right">{money(row.yieldUsdt, digits)} USDT</Td>
+              <Td align="right"><Cat kind="flow" value={money(row.yieldUsdt, digits)} unit="USDT" /></Td>
               <Td align="right">{count(row.tasksCompleted)} 次</Td>
               <Td align="right">{count(row.directRefs)} 人</Td>
-              <Td align="right">{money(row.commissionPaidUsdt, digits)} USDT</Td>
+              <Td align="right"><Cat kind="flow" value={money(row.commissionPaidUsdt, digits)} unit="USDT" /></Td>
             </Tr>
           ))}</tbody>
         </Table>

@@ -184,13 +184,13 @@ export function MaturityGroups({ parts, groups, footer }: { parts: readonly Matu
       {footer}
       <Fold inset title="四段明细" summary={`${groups.length} 段 · 每段三类各多少`}>
         <Table label="未来 30 天四段、三类的到期金额" className="l3-groups-table">
-          <thead><tr><Th>时间段</Th>{parts.map((part) => <Th key={part.key} align="right">{part.name}</Th>)}<Th align="right">合计</Th></tr></thead>
+          <thead><tr><Th>时间段</Th>{parts.map((part) => <Th key={part.key} align="right">{part.name}</Th>)}<Th align="right">合计（USDT）</Th></tr></thead>
           <tbody>
             {groups.map((group, index) => (
               <Tr key={group.key}>
                 <Td><Cell num main={group.label} sub={`${group.days} 天`} /></Td>
-                {parts.map((part, partIndex) => <Td key={part.key} align="right"><Cell num main={amountText(group.values[partIndex], digits)} /></Td>)}
-                <Td align="right"><Cell num main={usdt(totals[index], digits)} /></Td>
+                {parts.map((part, partIndex) => <Td key={part.key} align="right"><Cell num main={<Cat kind="flow" value={amountText(group.values[partIndex], digits)} />} /></Td>)}
+                <Td align="right"><Cell num main={<Cat kind="flow" value={amountText(totals[index], digits)} />} /></Td>
               </Tr>
             ))}
           </tbody>

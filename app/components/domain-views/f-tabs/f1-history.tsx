@@ -104,7 +104,7 @@ function PromotionDetail({ record }: { record: F1PromotionRecord }) {
   return <>
     <KeyValues rows={[
       { key: "user", label: "用户", value: <>{operatorNicknameText(record.nickname || "—")} · <span data-mono="">{userCode(record.userId)}</span></> },
-      { key: "change", label: "等级变化", value: <><Cat kind="level" value={dash(record.fromCode)} /> → <Cat kind="level" value={dash(record.toCode)} /></> },
+      { key: "change", label: "等级变化", value: `${dash(record.fromCode)} → ${dash(record.toCode)}` },
       { key: "way", label: "方式", value: record.isManual ? "人工调整" : "自动评估" },
       { key: "operator", label: "操作者", value: dash(record.operator) },
       { key: "cohort", label: "用户批次", value: dash(record.cohort), explain: "这位用户最近使用的设备批次，不一定是这次晋升当时的批次。" },
@@ -290,11 +290,11 @@ function PayoutDetail({ record }: { record: F1RewardPayout }) {
   const reward = payoutReward(record);
   const status = PAYOUT_STATUS[record.status];
   return <KeyValues rows={[
-    { key: "reward", label: "奖励", value: <span title={reward.raw}>{reward.unit ? <Cat kind="flow" value={reward.main} unit={reward.unit} /> : reward.main}</span> },
+    { key: "reward", label: "奖励", value: <span title={reward.raw}>{reward.main}{reward.unit && ` ${reward.unit}`}</span> },
     { key: "status", label: "状态", value: status ? <StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag> : "未知",
       explain: record.status === "FAILED" ? "发放失败的这页没有重试入口。" : undefined },
     { key: "user", label: "用户", value: userCode(record.userId), mono: true },
-    { key: "rank", label: "等级", value: <Cat kind="level" value={dash(record.rankCode)} /> },
+    { key: "rank", label: "等级", value: dash(record.rankCode) },
     { key: "sponsor", label: "邀请人", value: dash(record.sponsorUserId), explain: "晋级 UVT 发给本人；以前的记录可能发给了邀请人。" },
     { key: "bill", label: "账单", value: dash(record.billId), mono: !!record.billId },
     { key: "event", label: "奖励记录", value: dash(record.commissionEventId), mono: !!record.commissionEventId, explain: "资金奖励对应的奖励记录；券、商品、自定义奖品没有。" },

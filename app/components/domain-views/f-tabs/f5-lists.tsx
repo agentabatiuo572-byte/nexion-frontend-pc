@@ -35,11 +35,11 @@ export function F5PendingList({ rows, count, statusFiltered }: { rows: readonly 
               : rows.map((row) => (
                 <Tr key={row.settlementNo}>
                   <Td><Cell mono full main={row.settlementNo} /></Td>
-                  <Td><Cell main={KIND_LABELS[row.kind] ?? "未知奖励类型"} sub={row.kind === "direct_device_earning" ? deviceEarningSource(row.layer) : "直接邀请的好友"} /></Td>
+                  <Td><Cell main={KIND_LABELS[row.kind] ?? "未知"} sub={row.kind === "direct_device_earning" ? deviceEarningSource(row.layer) : "直接邀请的好友"} /></Td>
                   <Td><Cell main={<span data-mono>{row.sourceRef}</span>} sub={operatorNicknameText(row.sourceUserName)} title={row.sourceRef} /></Td>
                   <Td align="right"><Cell num main={<Money value={row.basisUsdt} currency="USDT" />} /></Td>
-                  <Td><Cell main={<StatusTag tone="neutral" icon={Clock3}>等价格</StatusTag>} sub="USDT、UVT 都还没算" /></Td>
-                  <Td><Cell num main={<ListTime value={rawTime(row.ts)} />} sub={row.unlockAt ? <>到期 <ListTime value={rawTime(row.unlockAt)} /></> : "没有到期时间"} /></Td>
+                  <Td><Cell main={<StatusTag tone="neutral" icon={Clock3} explain="USDT、UVT 都还没算。">等价格</StatusTag>} /></Td>
+                  <Td><Cell num main={<ListTime value={rawTime(row.ts)} />} sub={<>到期 {row.unlockAt ? <ListTime value={rawTime(row.unlockAt)} /> : "—"}</>} /></Td>
                 </Tr>
               ))}
         </tbody>
@@ -154,7 +154,7 @@ export function F5SuspensionList({ rows, canSuspend, onResume }: { rows: readonl
             : rows.map((item) => (
               <Tr key={`${item.userId}:${item.kind}`}>
                 <Td><Cell mono main={userCode(item.userId)} /></Td>
-                <Td><Cell main={KIND_LABELS[item.kind] ?? "未知奖励类型"} /></Td>
+                <Td><Cell main={KIND_LABELS[item.kind] ?? "未知"} /></Td>
                 <Td grow><Cell main={item.reason || "—"} title={item.reason || undefined} /></Td>
                 <Td><Cell main={item.operator ? maskAuditActor(item.operator) : "—"} /></Td>
                 <Td><Cell num main={<ListTime value={rawTime(item.updatedAt)} />} /></Td>

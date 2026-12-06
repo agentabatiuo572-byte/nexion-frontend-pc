@@ -342,7 +342,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       detail: `冲正 ${row.id}：批准后收回这笔奖励，状态改为${after}。`,
       facts: <Facts>
         {recordFacts(row)}
-        <Fact k="状态"><Change from={statusName(row.status)} to={after} /></Fact>
+        <Fact k="状态"><Change from={STATUS_META[row.status]?.name ?? "未知"} to={after} /></Fact>
         {scopeFact(row, "收回")}
         {tracksRecovery
           ? <Fact k="用户余额" tone="warn">已入账的部分按现在的余额扣回，扣不够的记为待追回，不会扣成负数</Fact>
@@ -478,7 +478,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         : "批准后解除暂停，已冻结的不会自动解冻。",
       facts: <Facts>
         <Fact k="用户">{userCode(item.userId)}</Fact>
-        <Fact k="奖励类型">{kindName(item.kind)}</Fact>
+        <Fact k="奖励类型">{KIND_LABELS[item.kind] ?? "未知"}</Fact>
         <Fact k="状态"><Change from="暂停中" to="恢复" /></Fact>
         {friend
           ? <Fact k="批准后">没有其他冻结条件的好友奖励回到冷却中，到期时间不重新计算；还有其他冻结条件的继续冻结</Fact>
@@ -900,12 +900,12 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                     : events.map((row, index) => {
                       const selectable = !blockedRecord(row) && canReissue && row.status === "reversed" && !isFriend(row) && !row.reversalRecorded;
                       const blockedPick = blockedRecord(row) ?? (row.status === "reversed" && !selectable ? isFriend(row) ? "好友奖励不能补发" : row.reversalRecorded ? "已退款的记录不能补发" : undefined : undefined);
-                      // 等级月薪写「月份 · 等级」；设备收益写和受益人的关系；购买奖励（好友购买、团队购买）写「来自 U… · 第 N 层」。
+                      // 等级月薪写「月份 · 等级」；设备收益写和受益人的关系；购买奖励（好友购买、团队购买）写「U… · 第 N 层」（列名已有「来源」，TX-40）。
                       const salary = row.kind === "vrank_salary" ? row : null;
                       const lateClaim = salary?.salaryMonth && salary.claimedAt && isPreviousMonthSalaryClaim(ctx.teamBusinessCalendar, salary.salaryMonth, salary.claimedAt);
                       const source = salary ? [salary.salaryMonth, salary.salaryRank, lateClaim ? "1 号领上月" : null].filter(Boolean).join(" · ") || "—"
                         : row.kind === "direct_device_earning" ? `${deviceEarningSource(row.layer)}${row.sourceUserId ? ` ${userCode(row.sourceUserId)}` : ""}`
-                        : [row.sourceUserId ? `来自 ${userCode(row.sourceUserId)}` : "", row.layer ? `第 ${row.layer} 层` : ""].filter(Boolean).join(" · ") || "—";
+                        : [row.sourceUserId ? userCode(row.sourceUserId) : "", row.layer ? `第 ${row.layer} 层` : ""].filter(Boolean).join(" · ") || "—";
                       const items = rowActions(row);
                       return (
                         <Tr key={row.id} selected={openRow?.id === row.id} onOpen={() => setOpenId(row.id)} data-group={groupPos(index)}>
@@ -915,7 +915,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                           <Td><Cell mono main={row.user} sub={<span className="f5-sans">{source}</span>} /></Td>
                           <Td align="right"><Cell num main={<Money value={row.amt} currency={row.cur} />} /></Td>
                           <Td className="f5-col-time"><Cell num main={<ListTime value={rawTime(row.settledAt)} />} /></Td>
-                          <Td><Cell main={<StatusBadge status={row.status} />} sub={row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
+                          <Td><Cell main={<StatusBadge status={row.status} short />} sub={row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
                           {rowWrite && <Td sticky="end" data-fit="">{items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
                         </Tr>
                       );

@@ -130,9 +130,9 @@ export function F1SalaryClaims({ ctx, rows }: { ctx: FViewCtx; rows: F1VRankRow[
         {current && <KeyValues rows={[
           { key: "user", label: "用户", value: <>{current.nickname || "—"} · <span data-mono="">{current.userCode || current.userId}</span></> },
           { key: "month", label: "月薪月份", value: current.month },
-          { key: "rank", label: "等级", value: <Cat kind="level" value={current.rankCode} />, explain: "这次实际领取用的等级，金额按它锁定；领取后再升级不补差。" },
+          { key: "rank", label: "等级", value: current.rankCode, explain: "这次实际领取用的等级，金额按它锁定；领取后再升级不补差。" },
           ...(lateClaim(current) ? [{ key: "late", label: "领取方式", value: "1 号领上月", explain: "上个月最后一天升到当月新的最高等级，只能在下月 1 号当天领上个月的。" }] : []),
-          { key: "amt", label: "金额", value: <Cat kind="flow" value={amountDisplay(current.amountUsdt)} unit="USDT" /> },
+          { key: "amt", label: "金额", value: `${amountDisplay(current.amountUsdt)} USDT` },
           { key: "to", label: "到账", value: "直接进可用余额，不冷却" },
           { key: "at", label: `领取时间（${zone}）`, value: formatBusinessTimeCompact(current.claimedAt, "—") },
           { key: "bill", label: "账单", value: current.billNo ? <span data-mono="">{current.billNo}</span> : "—", explain: "可以在「账本与账单核对」按账单号查。" },

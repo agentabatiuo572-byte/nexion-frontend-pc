@@ -12,6 +12,7 @@ import { fetchF4LeaderboardDisqualificationReadiness, fetchF4LeaderboardPayoutPr
 import { f4CurrentWeekSettled } from "@/lib/admin/f4-vote-projection";
 import { f4CurrentWeekPool } from "@/lib/admin/f4-money";
 import { count, decimalText, usdt, moneyText } from "./f4-shared";
+import { Cat } from "./f-cat";
 
 type Read<T> = { state: "loading" } | { state: "failed"; error: string } | { state: "ok"; data: T; at: number };
 export type F4PayoutReadState = { state: "loading" | "failed" } | { state: "ok"; settled: boolean; paused?: boolean; configOnHold?: boolean };
@@ -74,10 +75,10 @@ export function F4PayoutPreviewFacts({ pool, rules = false, onReadStateChange }:
         <tbody>
           {calculation.rows.map((row) => (
             <Tr key={row.userId}>
-              <Td><Cell main={`第 ${row.rank} 名`} /></Td>
+              <Td><Cell num main={String(row.rank)} /></Td>
               <Td><Cell mono main={row.userNo} /></Td>
               <Td align="right"><Cell num main={decimalText(row.computePoints).replace(/\.00$/, "")} /></Td>
-              <Td align="right"><Cell num main={moneyText(row.amount)} /></Td>
+              <Td align="right"><Cell num main={<Cat kind="flow" value={moneyText(row.amount)} />} /></Td>
             </Tr>
           ))}
         </tbody>

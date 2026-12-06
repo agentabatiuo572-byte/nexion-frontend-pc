@@ -540,7 +540,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
             {ctx.f3BlockedCount > 0 && <p>{`另有 ${fmtInt(ctx.f3BlockedCount)} 条旧结算记录是被拦下、被拒、失败或冻结，按结算日列在下面。`}</p>}
           </>} />
         <Stat label="近 7 天自动分组" icon={Shuffle} tone="role-3" value={fmtInt(ctx.f3AutoPlacement7dCount)} unit="人"
-          sub={spillOn ? "自动分组已启用" : "自动分组已关闭"}
+          sub={spillOn ? "已启用" : "已关闭"}
           explain="最近 7 天结算时自动补进 A 组或 B 组的成员数，按分组时间算；不含手动分组。" />
       </StatBand>
       </>}
