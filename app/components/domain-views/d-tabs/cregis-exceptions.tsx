@@ -577,7 +577,8 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
               return <tr key={label(row.id)}>
                 <Td><Cell mono main={`#${label(row.id)}`} sub={proposalNote} title={proposalNote} /></Td>
                 <Td><Cell main={MODE[String(row.mode)]} sub={`固定费 ${amount(row.feeUsdt)} USDT`} /></Td>
-                <Td><Cell main={<StatusTag tone={stateTone(row)}>{feeApprovalStateLabel(stateOf(row))}</StatusTag>} sub={pending} /></Td>
+                {/* 「状态」列不认识的状态写「未知」（TX-40）；共用默认值「状态未知」留给提示句。 */}
+                <Td><Cell main={<StatusTag tone={stateTone(row)}>{Object.hasOwn(STATE, stateOf(row)) ? feeApprovalStateLabel(stateOf(row)) : "未知"}</StatusTag>} sub={pending} /></Td>
                 <Td sticky="end" align="right">{canRefund && waitsReview(row) && (own ? <span className="rd-note">{stale ? "等另一位管理员拒绝" : "等另一位管理员复核"}</span> : <span className="rd-row-actions">
                   <Button size="sm" disabledReason={decisionBlock ?? (stale ? FEE_POLICY_STALE : undefined)} onClick={() => {
                     const caseId = exceptionId(row.id);

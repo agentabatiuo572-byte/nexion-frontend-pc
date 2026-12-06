@@ -1289,8 +1289,9 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
             </ConfigList>}
       </Panel>
     ),
+    // 面板问号「跟随 USDT 充值」只在读到两类订单都走充值时写，读取失败不断言（TX-09，同总览列头）。
     "usdt-order": () => (
-      <Panel title="USDT · 订单付款" icon={Link2} tone="role-4" explain={FOLLOW_TIP}>
+      <Panel title="USDT · 订单付款" icon={Link2} tone="role-4" explain={followsTopup ? FOLLOW_TIP : undefined}>
         <PendingNotices items={feeItems} disabled={busy} />
         <ConfigList label="付款路线">
           <ConfigRow name="普通订单" note="付款路线是部署设置，这里只读。" value={routeValue(deployment?.orderUsdtTopupEnabled)} />

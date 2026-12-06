@@ -135,7 +135,7 @@ function backlogDimension(data: B5Radar): Dimension {
     body: (
       <div className="b5-backlog">
         <div className="b5-backlog-row" data-head="">
-          <span>状态</span><span>单数（全部币种）</span><span>超过 {w.slaHours} 小时的单数</span><span>USDT 金额</span>
+          <span>状态</span><span>单数（全部币种）</span><span>超过 {w.slaHours} 小时的单数</span><span>金额（USDT）</span>
         </div>
         {w.byState.map((row) => (
           <div className="b5-backlog-row" key={row.state}>
