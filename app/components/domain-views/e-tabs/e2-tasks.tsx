@@ -657,12 +657,12 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
               : <RatioBar label="启用占比" value={level.enabledCount} total={level.taskCount} valueText={level.enabledCount === level.taskCount ? `全部启用，共 ${level.taskCount} 个` : `启用 ${level.enabledCount} 个，共 ${level.taskCount} 个`} tone="role-2" />}</div>
           <dl className="rd-stat-rows e2-card-metrics"><div className="rd-stat-row"><dt>平均时长{loaded && <Explain label={`${card.code}平均时长的口径`} content={level.enabledCount === 0 ? "没有启用任务，无法计算。" : "本级启用任务时长的平均值；0–120 分钟是四级共同标尺。"} />}</dt><dd data-empty={!loaded || level.avgDurationMinutes === null ? "" : undefined}>{!loaded ? <span className="rd-skeleton">　　　</span> : level.avgDurationMinutes === null ? "—" : `${level.avgDurationMinutes} 分钟`}</dd></div>
             <div className="e2-card-scale">{!loaded ? <ScaleBar state="loading" label="平均时长" max={120} valueText="正在加载" /> : level.avgDurationMinutes !== null && <ScaleBar quiet label="平均时长" max={120} value={Number(level.avgDurationMinutes)} ticks={MINUTES} valueText={`平均 ${level.avgDurationMinutes} 分钟，刻度 0 到 120 分钟`} tone="role-2" />}</div>
-            <div className="rd-stat-row"><dt>约每天单数{loaded && <Explain label={`${card.code}约每天单数的口径`} content="连续运行时的理论节奏，来自本级启用任务的均值；不承诺某商品的实际单量或收益。没有启用任务，无法计算。" />}</dt><dd data-empty={!loaded || level.estTasksPerDevicePerDay === null ? "" : undefined}>{!loaded ? <span className="rd-skeleton">　　　</span> : level.estTasksPerDevicePerDay === null ? "—" : `约 ${level.estTasksPerDevicePerDay} 单/台/天`}</dd></div></dl>
+            <div className="rd-stat-row"><dt>约每天单数{loaded && <Explain label={`${card.code}约每天单数的口径`} content="连续运行时的理论节奏，来自本级启用任务的均值；不承诺某商品的实际单量或收益。没有启用任务，无法计算。" />}</dt><dd data-empty={!loaded || level.estTasksPerDevicePerDay === null ? "" : undefined}>{!loaded ? <span className="rd-skeleton">　　　</span> : level.estTasksPerDevicePerDay === null ? "—" : `${level.estTasksPerDevicePerDay} 单/台/天`}</dd></div></dl>
           <dl className="rd-stat-rows"><div className="rd-stat-row" data-stack=""><dt>使用它的商品{loaded && <Explain label={`查看使用${card.code}的商品`} content={ready ? <div className="rd-stack e2-product-list" tabIndex={0} aria-label={`${card.code}使用它的商品完整名单`}>{level.referencedBy.length ? Object.entries(PRODUCT_STATES).map(([state, label]) => <div key={state}><strong>{label}</strong>{level.referencedBy.filter(item => item.state === state).map(item => <p key={item.productKey}>{item.productName}</p>)}{!level.referencedBy.some(item => item.state === state) && <p>无</p>}</div>) : "还没有商品使用"}</div> : "使用它的商品暂不可用，请刷新任务等级。"} />}</dt>
             <dd className="e2-product-counts" data-empty={!loaded || !level.referencedBy.length ? "" : undefined}>{!loaded ? <span className="rd-skeleton">　　　　　　</span> : level.referencedBy.length ? Object.entries(PRODUCT_STATES).map(([state, label], index) => {
               const n = level.referencedBy.filter(item => item.state === state).length;
               return <span key={state} data-empty={n === 0 ? "" : undefined}>{index > 0 && "· "}{label} {n}</span>;
-            }) : "还没有商品使用"}</dd></div></dl>
+            }) : "无"}</dd></div></dl>
         </Stat>;
       })}
     </StatBand></div>}
@@ -730,7 +730,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
           <Facts><Fact k="任务等级">{dialog.pool.code} {dialog.pool.name}</Fact>
             {dialog.original && <><Fact k="原操作">{e2CommandLabel(dialog.original)}</Fact><Fact k="首次提交">{businessStamp(dialog.original.createdAt)} · {businessZoneText()} · {dialog.original.actorName}</Fact></>}
             {dialog.kind === "status" && <Fact k={dialog.enabled ? "本次启用" : "本次停用"}>{dialog.tasks.length} 个任务 · 整批一起生效，有一个改不了就都不改</Fact>}
-            {dialog.kind === "random" && dialog.original && <><Fact k="任务数量">{dialog.original.request.kind === "random" ? dialog.original.request.body.count : "—"} 个</Fact><Fact k="限定类型">{dialog.original.request.kind === "random" && dialog.original.request.body.taskClasses ? dialog.original.request.body.taskClasses.map(value => TASK_CLASS_LABELS[value]).join("、") : "不限类型"}</Fact></>}
+            {dialog.kind === "random" && dialog.original && <><Fact k="任务数量">{dialog.original.request.kind === "random" ? dialog.original.request.body.count : "—"} 个</Fact><Fact k="限定类型">{dialog.original.request.kind === "random" && dialog.original.request.body.taskClasses ? dialog.original.request.body.taskClasses.map(value => TASK_CLASS_LABELS[value]).join("、") : "不限"}</Fact></>}
           </Facts>
           {!dialog.original && (dialog.kind === "random" || dialog.enabled) && <Notice tone="neutral">{dialog.kind === "random" ? "生成后立即加入当前等级，仅影响之后新派的任务；整批一起生效，有一个加不了就都不加。" : "只影响之后新派的任务，不改当前单。"}</Notice>}
           {dialog.kind === "status" && !dialog.enabled && <>{impactLoading ? <BlockState state="loading" title="正在计算停用影响…" />
@@ -741,7 +741,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
                 </Notice> : <Notice tone="neutral">没有商品会失去全部可用任务；停用不会取消当前单。</Notice>}</>}</>}
           {!dialog.original && dialog.kind === "random" && <><Field label="任务数量" required help="1–50 个，整数" explain="每次添加 1–50 个，默认启用。各类任务的时长范围见「技术信息」。" error={touched.count ? randomCountBlock : undefined}>
             <NumberInput unit="个" min={1} max={50} step={1} value={count} disabled={saving} onChange={event => setCount(event.target.value)} onBlur={() => setTouched(old => ({ ...old, count: true }))} /></Field>
-            <CheckGroup legend="限定类型" summary={classes.length ? `已选 ${classes.length} 类` : "不限类型"} explain="限制本次随机生成的类型；可多选，不选则不限。不保证每类均匀分到或至少分到一个，不改变已有任务。">
+            <CheckGroup legend="限定类型" summary={classes.length ? `已选 ${classes.length} 类` : "不限"} explain="限制本次随机生成的类型；可多选，不选则不限。不保证每类均匀分到或至少分到一个，不改变已有任务。">
               {TASK_CLASSES.map(value => <Check key={value} label={<TaskClassTag taskClass={value} />} aria-label={TASK_CLASS_LABELS[value]} disabled={saving} checked={classes.includes(value)} onChange={event => setClasses(event.target.checked ? TASK_CLASSES.filter(item => classes.includes(item) || item === value) : classes.filter(item => item !== value))} />)}</CheckGroup></>}
           {dialog.original ? <Facts><Fact k="原操作理由">{dialog.original.request.body.reason}</Fact></Facts>
             : <Field label="操作理由" required hint={legacyReasonRule.ready ? `至少 ${legacyReasonRule.min} 字` : undefined} explain="记录这次调整的依据，随这次操作写入操作记录。"

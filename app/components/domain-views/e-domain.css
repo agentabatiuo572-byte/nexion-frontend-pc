@@ -761,7 +761,7 @@
 .e6-page .e6-phones-table { table-layout: fixed; }
 .e6-page .e6-phones-table .e6-pcol-user { width: 200px; }
 .e6-page .e6-phones-table .e6-pcol-status { width: 136px; }
-.e6-page .e6-phones-table .e6-pcol-daily { width: 120px; }
+.e6-page .e6-phones-table .e6-pcol-daily { width: 144px; }  /* 表头带单位「每日收益（USDT）」，格子里只写数字（TX-19、TX-40） */
 .e6-page .e6-phones-table .e6-pcol-battery { width: 120px; }
 .e6-page .e6-phones-table .e6-pcol-task { width: 240px; }
 .e6-page .e6-phones-table .e6-pcol-action { width: 96px; }
@@ -1070,3 +1070,12 @@
 .e3p-manual dd { margin: 0; color: var(--rd-text-2); }
 /* E6 任务节奏：统计带已经在面板里，不再自带一层底和边，浅色下不出现卡中卡（BUG-419 E6-2）。 */
 :root[data-theme] .e6-rhythm .rd-stats.rd-stats { padding: 0; box-shadow: none; }
+
+/* 列表按信息类别分色（06 VS-17）：E5 本月收益（含第二行预估）、E6 每任务奖励是往来的钱，用角色二青，0 同色淡一档。
+   只管表格；抽屉和确认框里同一个组件仍按 VS-14 用正文色。单位、「预估」「—」照旧弱色。 */
+.e5-income-col .e5-amount { color: var(--rd-role-2); }
+.e5-income-col .e5-amount[data-zero] { color: color-mix(in oklab, var(--rd-role-2) 55%, var(--rd-text-3)); }
+.e5-income-col .e5-income-range .e5-raw-amount { color: var(--rd-role-2); }
+.e6-tasks-table .e6-reward-num { color: var(--rd-role-2); }
+/* 外层 rd-cat-flow / rd-cat-zero 已经给了类别色，里面原值提示的 0 不再改成灰，跟外层走。 */
+.rd-cat-flow .e6-original [data-zero] { color: inherit; }

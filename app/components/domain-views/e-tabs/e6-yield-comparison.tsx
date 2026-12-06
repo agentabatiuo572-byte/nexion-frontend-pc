@@ -32,7 +32,7 @@ function bindingEffect(row: E2YieldComparison) {
 /** 当前绑定的一句话写法，确认框和提交给审批的前值共用。 */
 // 不可用行后端回的名称会退回对比位旧名，只用绑定编号标识商品。
 const currentBinding = (row: E2YieldComparison) => row.available ? `${nexGridBrandText(row.label)} · ${row.productNo}`
-  : row.productNo ? `${row.productNo} · 已下架或收益不完整` : "未选商品";
+  : row.productNo ? `${row.productNo} · 已下架或收益不完整` : "无";
 
 /** 引导对比：手机行来自 T3，商品行各绑一件在售实物商品，换绑走审批。 */
 export function E6YieldComparisonPanel({ ctx, ready }: { ctx: EViewCtx; ready: boolean }) {
@@ -87,13 +87,13 @@ export function E6YieldComparisonPanel({ ctx, ready }: { ctx: EViewCtx; ready: b
           return <Tr key={r.configKey}>
             <Td><Cell main={slotName(r.configKey)} sub={phone ? "当前引导档" : undefined} /></Td>
             <Td grow><div className="e6-yield-product">
-              <Cell full main={phone ? "手机 T3 档位" : r.available ? nexGridBrandText(r.label) : r.productNo ? <span data-mono="">{r.productNo}</span> : "未选商品"} sub={!phone && r.available && r.productNo ? <span data-mono="">{r.productNo}</span> : undefined} />
+              <Cell full main={phone ? "手机 T3 档位" : r.available ? nexGridBrandText(r.label) : r.productNo ? <span data-mono="">{r.productNo}</span> : "无"} sub={!phone && r.available && r.productNo ? <span data-mono="">{r.productNo}</span> : undefined} />
               {pending && (pending.terminal
                 ? <StatusTag tone="done" explain="在上方记录里点「准备新变更」后，才能再次更换。">{`原审批${TERMINAL_NAMES[pending.terminal] ?? "已结束"}`}</StatusTag>
                 : <StatusTag tone={pending.ticketId ? "progress" : "warn"} explain={pending.ticketId ? "另一位超级管理员批准后才换成新商品。" : "原操作已保存，到上方记录里查询结果。"}>{pending.ticketId ? bindingEffect(r).tag : "更换结果未知"}</StatusTag>)}
             </div></Td>
             {phone || r.available
-              ? <><Td align="right" data-num=""><E6Amount raw={r.dailyUsdtText} precision={usdtPrecision} currency="USDT" /></Td><Td align="right" data-num=""><E6Amount raw={r.dailyNexText} precision={uvtPrecision} currency="UVT" /></Td></>
+              ? <><Td align="right" data-num=""><span className={Number(r.dailyUsdtText) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}><E6Amount raw={r.dailyUsdtText} precision={usdtPrecision} currency="USDT" /></span></Td><Td align="right" data-num=""><span className={Number(r.dailyNexText) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}><E6Amount raw={r.dailyNexText} precision={uvtPrecision} currency="UVT" /></span></Td></>
               : <Td colSpan={2} className="e6-yield-off"><Conclusion state="warn" explainTitle={inApp(r) ? "为什么不显示" : "为什么不可用"} explain={r.productNo ? "绑定的商品已下架、商城里看不到，或 USDT、UVT 日收益不完整。可点「更换选品」换一件在售商品。" : "这一位还没有绑定商品。可点「更换选品」选一件在售商品。"}>{r.productNo ? inApp(r) ? "商品不可用，App 引导暂不显示" : "商品不可用" : inApp(r) ? "未选商品，App 引导暂不显示" : "请选一件在售商品"}</Conclusion></Td>}
             {showActions && <Td sticky="end">{!phone && <Button size="sm" disabledReason={blockReason(r)} onClick={() => setPick({ row: r, skuId: "" })}>更换选品</Button>}</Td>}
           </Tr>;

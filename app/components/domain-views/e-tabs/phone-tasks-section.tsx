@@ -52,8 +52,8 @@ function RewardRanges({ seconds, tiers }: { seconds: number; tiers: E2PhoneTier[
   const range = (low: string, high: string) =>
     [low, high].map(daily => formatE6Amount(prorateE6DailyReward(daily, seconds))).join("–");
   return <span className="e6-task-reward">
-    <span>{range(first.dailyUsdtText, last.dailyUsdtText)} USDT</span>
-    <span>{range(first.dailyNexText, last.dailyNexText)} UVT</span>
+    <span><span className="e6-reward-num">{range(first.dailyUsdtText, last.dailyUsdtText)}</span> USDT</span>
+    <span><span className="e6-reward-num">{range(first.dailyNexText, last.dailyNexText)}</span> UVT</span>
   </span>;
 }
 

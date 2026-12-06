@@ -28,6 +28,8 @@ import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDE
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
 const e4Amount = (value: number | string | null) => orderAmount(value);
 const e4Money = (value: number | string | null) => `${e4Amount(value)} USDT`;
+/** 列表里的往来金额（订单金额、实退、待结算收益）用角色二青，0 淡一档（VS-17）；「—」不上色。 */
+const e4Flow = (value: number | string | null) => value === null ? e4Amount(value) : <span className={Number(value) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{e4Amount(value)}</span>;
 /** 「26天6小时」写成「26 天 6 小时」（TX-27）：只在数字和单位之间加空格，后端给的时长不变。 */
 const ageText = (age: string) => age.replace(/(\d)(?=[^\d\s.,])/g, "$1 ").replace(/([^\d\s.,])(?=\d)/g, "$1 ");
 /** 「下单至今」悬停看下单时间（TX-27），读不出下单时间时不给悬停。 */
@@ -88,10 +90,10 @@ function OrdinaryRefundImpact({ impact, compact = false }: { impact: E4RefundImp
       {compact ? <Table label="普通订单退款任务与收益">
         <thead><tr><Th>任务</Th><Th align="right">项数</Th><Th align="right">USDT</Th><Th align="right">UVT</Th></tr></thead>
         <tbody>
-          <tr><Td>完成待结算</Td><Td align="right">{pending ? pending.taskCount.toLocaleString("en-US") : "未知"}</Td><Td align="right">{pending ? e4Amount(pending.usdtAmount) : "未知"}</Td><Td align="right">{pending ? e4Amount(pending.uvtAmount) : "未知"}</Td></tr>
+          <tr><Td>完成待结算</Td><Td align="right">{pending ? pending.taskCount.toLocaleString("en-US") : "未知"}</Td><Td align="right">{pending ? e4Flow(pending.usdtAmount) : "未知"}</Td><Td align="right">{pending ? e4Flow(pending.uvtAmount) : "未知"}</Td></tr>
           <tr><Td>未完成待停止</Td><Td align="right">{impact.runtimeComplete && impact.unfinishedTaskCount !== null ? impact.unfinishedTaskCount.toLocaleString("en-US") : "未知"}</Td><Td align="right">—</Td><Td align="right">—</Td></tr>
           <tr><Td>已停止</Td><Td align="right">{impact.stoppedTaskCount.toLocaleString("en-US")}</Td><Td align="right">—</Td><Td align="right">—</Td></tr>
-          <tr><Td>已到账保留</Td><Td align="right">{impact.creditedRetained.taskCount.toLocaleString("en-US")}</Td><Td align="right">{e4Amount(impact.creditedRetained.usdtAmount)}</Td><Td align="right">{e4Amount(impact.creditedRetained.uvtAmount)}</Td></tr>
+          <tr><Td>已到账保留</Td><Td align="right">{impact.creditedRetained.taskCount.toLocaleString("en-US")}</Td><Td align="right">{e4Flow(impact.creditedRetained.usdtAmount)}</Td><Td align="right">{e4Flow(impact.creditedRetained.uvtAmount)}</Td></tr>
         </tbody>
       </Table> : <Facts>
         <Fact k="完成待结算" unit={pending ? "项" : undefined}>{pending ? pending.taskCount.toLocaleString("en-US") : "未知"}</Fact>
@@ -345,7 +347,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
                         ? <Cell title={advisorFullText(order.supportAdvisorName ?? "", order.supportAdvisorAccount)} main={<AdvisorName clip name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("sku") && <Td className="e4-sku"><Cell main={order.sku} title={order.sku} /></Td>}
-                      {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Amount(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? `实退 ${e4Amount(order.refundAmountUsdt)}` : undefined} /></Td>}
+                      {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Flow(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? <>实退 {e4Flow(order.refundAmountUsdt)}</> : undefined} /></Td>}
                       {columns.isVisible("dc") && <Td><Cell main={order.dc} title={order.dc} /></Td>}
                       {columns.isVisible("orderedAt") && <Td><ListTime value={order.orderedAt} /></Td>}
                       {columns.isVisible("age") && <Td align="right"><Cell num main={ORDER_FINAL_STATES.includes(state) ? "—" : ageText(order.age)} title={ORDER_FINAL_STATES.includes(state) ? undefined : orderedAtHover(order.orderedAt)} /></Td>}
@@ -445,7 +447,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   // 覆盖率一位小数，红线是配置值，按原值写（TX-23）。
   const coverageText = coverageKnown
     ? `当前 ${fmtPct(e4Detail.coverageCurrent!)} → 执行后 ${fmtPct(e4Detail.coverageProjected!)} · 红线 ${fmtConfigPct(e4Detail.coverageRedline!)}`
-    : "暂无数据";
+    : "—";
   const refundBlockText = coverageKnown ? "平台资金低于安全线，暂不能退款" : "兑付覆盖率暂时读不到，暂不能退款";
 
   const index = orders.findIndex((order) => order.id === o.id);
@@ -488,7 +490,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     : !e4Detail ? { label: "下一步", ...pendingFact }
       : nextStep ? { label: "下一步", value: `可以推进到「${stateLabel(nextStep)}」`, reason: canWriteE4 ? "条件都满足了，点下面「推进到下一步」提交审批。" : "条件都满足了，要有修改权限的账号提交。", state: "progress" }
         : progressBlock ? { label: "下一步", value: progressBlock.title, reason: <span title={progressBlock.code}>{progressBlock.text}</span>, state: eff === "placed" ? undefined : "warn" }
-          : { label: "下一步", value: "暂无可推进步骤", reason: "订单已交付，不用处理。" };
+          : { label: "下一步", value: "无", reason: "订单已交付，不用处理。" };
   const coverageReason = <><Explain label="兑付覆盖率是什么" content="平台储备除以应付款，越高越安全。退款后低于红线时不能退款。">兑付覆盖率</Explain> {coverageText}</>;
   const refundRow: JudgmentRow | null = finalized && !refundableState ? null
     : !refundableState ? { label: "退款", value: "不能退款", reason: "用户还没付款。只有已支付、开通中、已激活、已入库或已付款的开通失败订单能退款。" }
@@ -646,7 +648,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
               id: String(device.deviceId),
               value: device.kind === "PROMOTION_GIFT" ? "赠品设备" : "购买设备",
               status: <StatusTag tone={deviceTone(device.status, device.ownershipStatus)}>{operatorDeviceStatus(device.status)} · {({ OWNED: "持有中", REFUNDED: "已退款", REVOKED: "已收回", RECYCLED: "已回收", UNBOUND: "已解绑" } as Record<string, string>)[device.ownershipStatus ?? ""] ?? device.ownershipStatus ?? "持有状态未提供"}</StatusTag>,
-              object: <>设备编号 {device.deviceId} · 托管机房 {device.dcLocation?.trim() || "未记录"} <Explain label="设备原始信息" rows={[{ k: "设备编号", v: String(device.deviceId) }, { k: "托管机房", v: device.dcLocation?.trim() || "未记录" }, { k: "来源", v: device.sourceChannel ?? "未提供" }, { k: "设备状态", v: device.status ?? "未提供" }, { k: "持有状态", v: device.ownershipStatus ?? "未提供" }]} /></>,
+              object: <>设备编号 {device.deviceId} · 托管机房 {device.dcLocation?.trim() || "—"} <Explain label="设备原始信息" rows={[{ k: "设备编号", v: String(device.deviceId) }, { k: "托管机房", v: device.dcLocation?.trim() || "—" }, { k: "来源", v: device.sourceChannel ?? "—" }, { k: "设备状态", v: device.status ?? "—" }, { k: "持有状态", v: device.ownershipStatus ?? "—" }]} /></>,
               reference: device.deviceInstanceNo ?? undefined,
             }))} />}
         </Fold>
