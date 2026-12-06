@@ -888,13 +888,14 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       {tab === "M1" && <M1AnalyticsWorkbench key={authEpoch} permission={permission} ctx={ctx} />}
       {tab === "M4" && <M4KbSla onDeleteBlock={setFaqDeleteBlock} ctx={ctx} title={meta.l2Name} summary={meta.summary} loadError={mError} readAt={safeMData?.knowledgeReadAt} />}
       {tab === "M5" && <M5Page key={authEpoch} ctx={ctx} permission={permission} permissionUnknown={permissionUnknown} hasData={Boolean(safeMData)} loading={ctx.contentLoading} loadError={mError} title={meta.l2Name} summary={meta.summary} authEpoch={authEpoch} />}
-      {tab !== "M1" && tab !== "M4" && tab !== "M5" && !safeMData && !hasM3Recovery ? (
+      {/* 同步失败只在上面的横幅（M3）或重试卡（其余页签）说一次，这里不再重复（TX-40）。 */}
+      {tab !== "M1" && tab !== "M4" && tab !== "M5" && !safeMData && !hasM3Recovery ? (mError ? null : (
         <div className="card card-pad">
           <span className="dim" style={{ fontSize: 13 }}>
-            {mError ? "客服中心暂时无法同步数据,请稍后重试。" : mLoading ? "正在加载客服中心…" : "暂无可展示的客服信息"}
+            {mLoading ? "正在加载客服中心…" : "暂无可展示的客服信息"}
           </span>
         </div>
-      ) : (safeMData || hasM3Recovery) && (
+      )) : (safeMData || hasM3Recovery) && (
         <>
           {tab === "M2" && <p>工单服务已下线，请通过客户会话继续联系。</p>}
           {tab === "M3" && <M3DedicatedChat ctx={ctx} snapshotRevision={conversationSnapshotRevision} back={backToList} summary={M3_SUMMARY} banner={m3Banner} streamReady={conversationStreamReady} reconnecting={conversationReconnecting} reconnectExhausted={reconnectExhausted} />}

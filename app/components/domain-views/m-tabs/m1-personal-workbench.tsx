@@ -57,7 +57,7 @@ const filters: Array<{ value: SupportCustomerFilter; label: string }> = [
   { value: "WINDOW_ACTIVE", label: "当前统计期活跃" },
   { value: "ACTIVE", label: "当前活跃" },
   { value: "DORMANT", label: "沉睡" },
-  { value: "UNKNOWN", label: "状态未知" },
+  { value: "UNKNOWN", label: "未知" },
   { value: "DUE", label: "待维护" },
   { value: "WAITING_REPLY", label: "待回复" },
   { value: "FIRST_CONTACT", label: "首次待联系" },

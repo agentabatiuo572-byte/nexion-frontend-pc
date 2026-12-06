@@ -80,7 +80,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
     : manager && pendingCount > 0 ? <Conclusion state="warn" hint="先在下面逐条核对；有结论前同一项不能再改。">有 {pendingCount} 次保存结果未知</Conclusion>
       : manager && (rules.state === "loading" || policy.state === "loading") ? <Conclusion state="unknown">正在加载分配规则…</Conclusion>
         : manager && (rules.state === "failed" || policy.state === "failed") ? <Conclusion state="unknown" hint="到「分配规则」页签点「重试」。">分配规则：暂时无法判断新客户怎么分</Conclusion>
-          : manager ? <Conclusion state="ok" hint={agentsReady && contentReady ? `${content.agentsOpen} 位客服开放接待，客服回复时能选 ${content.published} 条话术和模板。` : undefined}>
+          : manager ? <Conclusion state="ok">
             新客户{auto ? "第一次发消息时按负载自动分配" : `由客服主管分配${policy.fallback == null ? "" : `，等 ${policy.fallback} 分钟没人分就自动兜底`}`}
           </Conclusion>
             : !hasData ? <Conclusion state="unknown">{loadError ? "话术与模板：暂时无法判断" : "正在加载话术与模板…"}</Conclusion>

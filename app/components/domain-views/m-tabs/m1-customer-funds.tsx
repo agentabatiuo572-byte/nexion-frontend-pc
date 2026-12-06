@@ -201,7 +201,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   const unfinishedEmpty = unknownCount > 0 ? "没有已确认的提现中单，另有 " + fmtNum(unknownCount) + " 笔状态未知，可在「提现」里查看。" : unfinishedCount === null ? "提现中的单暂时无法确认。" : "暂无提现中的单。";
   const table = flows.kind === "error"
     ? <BlockState state="error" title="资金记录加载失败" detail={flows.message} onRetry={() => setFlowsRead(n => n + 1)} />
-    : flows.kind === "denied" ? <BlockState state="denied" compact title="· 无权限" />
+    : flows.kind === "denied" ? <BlockState state="denied" compact title="无权限" />
     : <Table id={"m1-funds-table-" + customerId} label="资金记录" className="m1-funds-table">
       <thead><Tr>{gapped("th", [<Th key="main">提交时间 · 单号</Th>, <Th key="status">状态</Th>, <Th key="amount" align="right">金额（{unit}）</Th>])}</Tr></thead>
       <tbody>

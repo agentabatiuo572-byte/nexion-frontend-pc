@@ -921,8 +921,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     </Panel>
     </div>
     <div {...contentIds.panel("templates")} hidden={contentView !== "templates"} className="rd-tab-pane">
-    <Panel flush icon={Zap} tone="role-2" title="即时回复模板" sub={templateSnapshot ? countSub(templateCount) : undefined}
-      explain="给专属客服用：客服在专属会话回复框里一键选用的短回复。只有已发布的能选到；草稿只在后台；归档后选不到，也不能再发布。每页 5 条。"
+    <Panel flush icon={Zap} tone="role-2" title="即时回复模板" sub={templateSnapshot ? `给专属客服用 · ${countSub(templateCount)}` : "给专属客服用"}
+      explain="只有已发布的能选到；草稿只在后台；归档后选不到，也不能再发布。"
       actions={canManageM5Content && <Button variant="primary" size="sm" data-proof="session-tpl-new" icon={<Plus size={14} aria-hidden />} disabled={!sessionTemplatesAvailable || writePending || blocked(REPLY_TEMPLATE_LIST_KEY)} onClick={newReplyTemplate}>新建模板</Button>}>
       <Table label="即时回复模板" className="m5-content-table">
         <thead><tr>

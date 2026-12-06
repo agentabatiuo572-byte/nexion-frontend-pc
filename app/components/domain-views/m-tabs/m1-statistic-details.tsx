@@ -132,9 +132,9 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
     const expected = view === "NET_CONTRIBUTIONS" ? origin.scopeSummary.financial.currencies.find(row => row.currency === currency)?.net
       : origin.scopeSummary.financial.firstSources.find(row => row.currency === currency)?.[view === "FIRST_DEPOSITS" ? "deposits" : "purchases"];
     const unit = nexGridBrandText(currency);
-    // 首充、期间净额都是往来的钱：数字用类别色青（VS-17），0 淡一档，单位照旧弱色。
-    const money = (value: string) => <><span className={`rd-cat-flow${/^-?0(\.0+)?$/.test(value) ? " rd-cat-zero" : ""}`}>{groupedAmount(value)}</span> {unit}</>;
-    const headings = ["成功时间", "客户", "原归属", "金额 / " + unit];
+    // 抽屉里的统计事实按内容色（VS-14）；明细表的金额列另按类别上色（amountCat）。
+    const money = (value: string) => <>{groupedAmount(value)} {unit}</>;
+    const headings = ["成功时间", "客户", "原归属", `金额（${unit}）`];
     if ("measuredSummary" in list) {
       const { total, visible, restricted } = list.measuredSummary;
       const subtotal = (part: typeof total) => <>{measuredText(part.amount, money)}<span className="m1-stat-count">（{measuredText(part.count, value => value + " 条")}，{measuredText(part.customers, value => value + " 位客户")}）</span></>;
@@ -186,7 +186,7 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
   const places = amountPlaces(list.records.map(row => { const amount = amountFor(row); return amount?.confirmed ?? amount?.observed; }));
   const rows = list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.nickname ?? "") || "—", amountText(amountFor(row), places)]);
   const stable = Boolean(origin.queryVersion && list.queryVersion);
-  return { headings: ["客户编号", "客户名称", fundLabels[metric] + " / " + nexGridBrandText(currency)], rows, total: stable ? list.total : null, next: stable && list.canContinue, summary, note: (metric === "net" ? "按原范围当前客户的累计净额核对。" : "按原筛选的当前客户逐人核对，不受月份筛选。未知表示缺少可核实金额。") + (stable ? "" : " 这次只列出 " + rows.length + " 位客户；统计还在同步，暂时不能翻页。"), version: stable ? list.queryVersion ?? undefined : undefined };
+  return { headings: ["客户编号", "客户名称", `${fundLabels[metric]}（${nexGridBrandText(currency)}）`], rows, total: stable ? list.total : null, next: stable && list.canContinue, summary, note: (metric === "net" ? "按原范围当前客户的累计净额核对。" : "按原筛选的当前客户逐人核对，不受月份筛选。未知表示缺少可核实金额。") + (stable ? "" : " 这次只列出 " + rows.length + " 位客户；统计还在同步，暂时不能翻页。"), version: stable ? list.queryVersion ?? undefined : undefined };
 }
 
 export function M1StatisticDetails({ source, onClose, onInvalid }: { source: StatisticSource; onClose: () => void; onInvalid: (status: number) => void }) {
