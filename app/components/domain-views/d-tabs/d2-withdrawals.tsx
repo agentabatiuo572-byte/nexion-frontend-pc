@@ -8,7 +8,7 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { customerFilterLostFromUrl, type CustomerListQuery } from "@/lib/admin/customer-phone";
+import { CUSTOMER_FILTER_NOT_RETAINED, customerFilterLostFromUrl, customerKeywordLostFromUrl, customerKeywordUrlValue, type CustomerListQuery } from "@/lib/admin/customer-phone";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { CustomerCell, CustomerFilterField, CustomerPhone, CustomerText, withCustomerNotice } from "../customer-cell";
 import { useSearchParams } from "next/navigation";
@@ -1053,10 +1053,12 @@ function queryFromUrl(params: { get: (name: string) => string | null } | null, d
   const createdTo = date("createdTo");
   const reversedDates = isReversedDateRange(createdFrom, createdTo);
   const userId = read("userId");
+  const keyword = read("q");
+  const keywordLost = customerKeywordLostFromUrl(keyword);
   return {
     group,
     status: groupStatuses(group).includes(read("status")) ? read("status") : "",
-    keyword: read("q"),
+    keyword: keywordLost ? "" : keyword,
     userId: /^[1-9]\d{0,18}$/.test(userId) && (userId.length < 19 || userId <= "9223372036854775807") ? userId : "",
     minAmount: amount("minAmount"),
     maxAmount: amount("maxAmount"),
@@ -1066,7 +1068,7 @@ function queryFromUrl(params: { get: (name: string) => string | null } | null, d
     sortDirection: read("dir") === "asc" ? "asc" : DEFAULT_QUERY.sortDirection,
     createdFrom: reversedDates ? "" : createdFrom,
     createdTo: reversedDates ? "" : createdTo,
-    page: !customerFilterLostFromUrl(read("customer")) && Number.isSafeInteger(page) && page > 0 ? page : DEFAULT_QUERY.page,
+    page: !keywordLost && !customerFilterLostFromUrl(read("customer")) && Number.isSafeInteger(page) && page > 0 ? page : DEFAULT_QUERY.page,
     pageSize: PAGE_SIZES.some((size) => size === pageSize) ? pageSize : DEFAULT_QUERY.pageSize,
   };
 }
@@ -1075,7 +1077,7 @@ function queryFromUrl(params: { get: (name: string) => string | null } | null, d
 function writeQueryToUrl(query: D2Query, rule: string, defaultGroup: D2Group) {
   const params = new URLSearchParams(window.location.search);
   const entries: [string, string | number, string | number][] = [
-    ["group", query.group, defaultGroup], ["status", query.status, ""], ["q", query.keyword, ""],
+    ["group", query.group, defaultGroup], ["status", query.status, ""], ["q", customerKeywordUrlValue(query.keyword), ""],
     ["userId", query.userId, ""],
     ["minAmount", query.minAmount, ""], ["maxAmount", query.maxAmount, ""], ["minRiskScore", query.minRiskScore, ""],
     ["ipSegment", query.ipSegment, ""], ["rule", rule, ""], ["sort", query.sortBy, DEFAULT_QUERY.sortBy],
@@ -1363,6 +1365,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const searchParams = useSearchParams();
   // query 是已应用的条件；draft 是输入框里的草稿，点「查询」才生效（ST-18）。
   const [query, setQuery] = useState<D2Query>(() => queryFromUrl(searchParams, defaultGroup));
+  const [keywordLost, setKeywordLost] = useState(() => customerKeywordLostFromUrl(searchParams?.get("q")));
   const [draft, setDraft] = useState<D2Filters>(() => filtersOf(query));
   const [ruleFilter, setRuleFilter] = useState(() => searchParams?.get("rule")?.trim() ?? "");
   const customerFilter = useCustomerFilter("D2_WITHDRAWALS");
@@ -2354,7 +2357,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       void load({ ...query, ...draft, userId: next.value ? "" : query.userId, page: 1 }, {
         advisor: advisorFilter.draftAdvisorId,
         customer: next.params,
-        apply: () => { advisorFilter.submit(); customerFilter.apply(next); },
+        apply: () => { advisorFilter.submit(); customerFilter.apply(next); setKeywordLost(false); },
       });
     }
   };
@@ -2382,6 +2385,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   };
 
   const resetFilters = (group: D2Group, userId = "") => {
+    setKeywordLost(false);
     customerFilter.clear();
     setRuleFilter("");
     advisorFilter.clear();
@@ -3155,7 +3159,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       </>}
       applied={appliedChips}
       result={draftChanged ? "条件未应用" : hasConditions && !resultsUnavailable ? `当前筛选 ${rows.total} 笔` : undefined}
-      notice={withCustomerNotice(filterNotice, customerFilter.notice)}
+      notice={withCustomerNotice(filterNotice, customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
     >
       <FilterField grow><Input aria-label="提现单 / 用户" placeholder="输入提现单号、用户编码或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
     </FilterBar>

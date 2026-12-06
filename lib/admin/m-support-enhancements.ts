@@ -4,10 +4,11 @@ import { parseSupportCustomerStatistics, type SupportCustomerStatistics } from "
 import { parseSupportInvitationInviterDetail, type SupportInvitationInviterDetail } from "./invitation-read-contract.ts";
 import { SUMMARY_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type SupportFlowGroup, type SupportFlowKind, type SupportFundCurrencySummary, type SupportFundFlowRow, type SupportFundFlowsGroup, type SupportFundSummary } from "./support-funds.ts";
 import { businessOffsetMinutes } from "./business-time.ts";
+import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone.ts";
 export type SupportGroup = { status: "READY" | "UNKNOWN" | "FORBIDDEN" | "ERROR"; data: Record<string, unknown> | null; evaluatedAt: string };
 export type SupportFinanceFieldStatus = SupportGroup["status"] | "PARTIAL";
 export type SupportProfile = Record<"finance" | "devices" | "risk" | "annotations" | "service", SupportGroup> & {
-  identity: Omit<SupportGroup, "data"> & { data: (Record<string, unknown> & { inviter?: SupportInvitationInviterDetail }) | null };
+  identity: Omit<SupportGroup, "data"> & { data: (Record<string, unknown> & CustomerPhoneFields & { inviter?: SupportInvitationInviterDetail }) | null };
   statistics: Omit<SupportGroup, "data"> & { data: SupportCustomerStatistics | null };
   actions: Record<string, { allowed: boolean }>;
   performance?: ProfilePerformance;
@@ -75,7 +76,9 @@ export function parseSupportProfile(v: unknown, projection?: ProfilePerformance)
   }
   return {
     ...groups,
-    identity: inviter === undefined ? identity : { ...identity, data: { ...identity.data, inviter } },
+    identity: { ...identity, data: identity.data && {
+      ...identity.data, ...parseCustomerPhoneFields(identity.data), ...(inviter === undefined ? {} : { inviter }),
+    } },
     statistics: { ...statistics, data: statistics.data === null ? null : parseSupportCustomerStatistics(statistics.data, "profile") },
     actions, performance: projection,
   };

@@ -16,7 +16,7 @@ import { E5CommandScope, E5DeviceActions, E5PendingMark, E5Slots } from "./e5-de
 import { E5_STATES, e5StateNote, e5TaskReasonText } from "./e5-device-state";
 import type { EViewCtx } from "./types";
 import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerText } from "../customer-cell";
-import { customerFilterLostFromUrl } from "@/lib/admin/customer-phone";
+import { CUSTOMER_FILTER_NOT_RETAINED, customerFilterLostFromUrl, customerKeywordLostFromUrl, customerKeywordUrlValue } from "@/lib/admin/customer-phone";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { amountDisplay } from "@/lib/format";
@@ -133,6 +133,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState<Query>(DEFAULT_QUERY);
   const [keyword, setKeyword] = useState("");
+  const [keywordLost, setKeywordLost] = useState(false);
   const customerFilter = useCustomerFilter("E5_DEVICES");
   const customerParams = customerFilter.params;
   const [rows, setRows] = useState<E5Device[]>([]);
@@ -166,11 +167,16 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
       const url = new URL(window.location.href);
       const original = url.href;
       if (url.searchParams.has("deviceId")) url.searchParams.delete("deviceId");
-      const restored = readQuery(url.searchParams, firstRead ? customerFilter.lostOnEntry : customerFilterLostFromUrl(url.searchParams.get("customer")));
+      const lost = customerKeywordLostFromUrl(url.searchParams.get("keyword"));
+      if (lost) url.searchParams.delete("keyword");
+      const lostCustomer = firstRead ? customerFilter.lostOnEntry : customerFilterLostFromUrl(url.searchParams.get("customer"));
+      const restored = readQuery(url.searchParams, lost || lostCustomer);
+      if (lost) url.searchParams.delete("pageNum");
       firstRead = false;
       if (url.href !== original) window.history.replaceState(null, "", url);
       setQuery(restored);
       setKeyword(restored.keyword);
+      setKeywordLost(lost);
       setTotalSelected(false);
       setSelectedId(null);
       setReady(true);
@@ -179,7 +185,8 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   }, [customerFilter.lostOnEntry]);
   const change = useCallback((patch: Partial<Query>) => {
     const next = { ...query, pageNum: 1, ...patch }; const url = new URL(window.location.href);
-    for (const [key, value] of Object.entries(next)) {
+    if (patch.keyword !== undefined) setKeywordLost(false);
+    for (const [key, value] of Object.entries({ ...next, keyword: customerKeywordUrlValue(next.keyword) })) {
       if (value === "all" || value === "" || key === "pageNum" && value === 1 || key === "pageSize" && value === 10) url.searchParams.delete(key); else url.searchParams.set(key, String(value));
     }
     window.history.replaceState(null, "", url);
@@ -266,6 +273,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
     customerFilter.apply(next);
     change({ keyword, userId: next.value ? "" : query.userId });
   };
+  const phoneNotice = customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice;
   const clear = () => { setKeyword(""); customerFilter.clear(); change(DEFAULT_QUERY); };
   const productOptions = new Map(products); for (const row of rows) if (!productOptions.has(row.productCode)) productOptions.set(row.productCode, row.productCode); if (query.productCode !== "all" && !productOptions.has(query.productCode)) productOptions.set(query.productCode, query.productCode);
   const activeFilters = Object.entries(query).filter(([key, value]) => ["keyword", "userId", "simState", "source", "productCode"].includes(key) && value !== "" && (key === "userId" || value !== "all"));
@@ -314,7 +322,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
         <FilterBar onClear={clear} canClear={!!activeFilters.length || !!customerFilter.value || customerFilter.changed} onSubmit={submitFilters} action={<></>} moreCount={Number(query.productCode !== "all") + Number(!!customerFilter.value)}
           result={customerFilter.changed ? "条件未应用" : undefined}
           applied={[...customerFilterChip(customerFilter, () => change({})), ...activeFilters.map(([key, value]) => ({ key, label: key === "simState" ? E5_STATES[value as E5SimState]?.label ?? String(value) : key === "source" ? SOURCES[String(value)] ?? String(value) : key === "productCode" ? products.get(String(value)) ?? String(value) : key === "userId" ? `只看用户 ${rows.find(row => row.userId === String(value))?.userNo ?? `ID ${value}`}` : String(value), onRemove: () => { if (key === "keyword") setKeyword(""); change({ [key]: key === "keyword" || key === "userId" ? "" : "all" }); } }))]}
-          notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}
+          notice={phoneNotice ? <CustomerFilterNotice reason={phoneNotice} /> : undefined}
           more={<><CustomerFilterField inMore list="E5_DEVICES" value={customerFilter.draft} onChange={customerFilter.setDraft} onSubmit={submitFilters} /><FilterField><Select aria-label="商品筛选" value={query.productCode} onChange={productCode => change({ productCode })} options={[{ value: "all", label: "全部商品" }, ...Array.from(productOptions).map(([value, label]) => ({ value, label }))]} /></FilterField></>}>
           <FilterField><Select aria-label="设备状态筛选" value={query.simState} onChange={simState => change({ simState })} options={[{ value: "all", label: "全部状态" }]} groups={GROUPS.map(group => ({ label: group.label, options: group.keys.map(value => ({ value, label: E5_STATES[value as E5SimState].label })) }))} /></FilterField>
           <FilterField grow><Input value={keyword} aria-label="搜索用户设备" placeholder="搜索用户 / 设备 / 商品" onChange={event => setKeyword(event.target.value)} /></FilterField>

@@ -109,6 +109,17 @@ export function isPossibleCustomerPhone(value: string): boolean {
   return /^[+0-9()\s-]+$/.test(value) && /[0-9]/.test(value);
 }
 
+/** Keep the existing general search terms and numeric IDs in legacy keyword URLs. */
+export function customerKeywordUrlValue(keyword: string): string {
+  const value = keyword.trim();
+  const privateValue = DIGITS.test(value) ? value.length > 12 : isPossibleCustomerPhone(value);
+  return privateValue ? CUSTOMER_FILTER_URL_MARKER : keyword;
+}
+
+export function customerKeywordLostFromUrl(value: string | null | undefined): boolean {
+  return !!value && customerKeywordUrlValue(value.trim()) === CUSTOMER_FILTER_URL_MARKER;
+}
+
 export function customerPhoneUnavailableReason(access: CustomerPhoneAccess | null) {
   if (!access || access.status === "failed") return CUSTOMER_PHONE_ACCESS_UNREAD;
   if (access.status === "ready" && !access.full) return CUSTOMER_PHONE_PERMISSION_REQUIRED;
@@ -143,11 +154,13 @@ export function parseCustomerFilter(input: string, access: CustomerPhoneAccess |
 }
 
 /** Applies to the actual keyword sent by the list, after legacy hash/mask/ID routing. */
-export function c1PhoneExportBlockedReason(keyword: string | undefined, access: CustomerPhoneAccess | null): string | undefined {
-  if (keyword && isPhoneKeyword(keyword) && !canSearchCustomerPhone(access, "C1_EXPORT")) return C1_PHONE_EXPORT_UNAVAILABLE;
+export function c1PhoneExportBlockedReason(keyword: string | undefined, access: CustomerPhoneAccess | null, scoped = false): string | undefined {
+  if (!keyword || canSearchCustomerPhone(access, "C1_EXPORT")) return;
+  const scopedTail = scoped && isPossibleCustomerPhone(keyword) && /^\d{4,9}$/.test(keyword.replace(/\D/g, ""));
+  if (isPhoneKeyword(keyword) || scopedTail) return C1_PHONE_EXPORT_UNAVAILABLE;
 }
 
-export function c1KeywordQuery(value: string, access: CustomerPhoneAccess | null = null): {
+export function c1KeywordQuery(value: string, access: CustomerPhoneAccess | null = null, scoped = false): {
   keyword?: string; userId?: string; phoneHash?: string; phoneMasked?: string;
 } {
   const keyword = value.trim();
@@ -163,6 +176,8 @@ export function c1KeywordQuery(value: string, access: CustomerPhoneAccess | null
     throw new Error("CUSTOMER_FILTER_INVALID");
   }
   if (/^[0-9]{1,12}$/.test(keyword)) return { userId: keyword };
+  // C1's existing scoped search still accepts formatted short phone fragments.
+  if (scoped && keyword.replace(/\D/g, "").length < 10) return { keyword };
   throw new Error("C1_RAW_PHONE_SEARCH_FORBIDDEN");
 }
 

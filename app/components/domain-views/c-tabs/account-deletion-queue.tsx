@@ -137,7 +137,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const sessionKey = `${adminShellSessionKey(session, authEpoch)}|${session?.role ?? ""}`;
   const zone = businessZone().label;
-  const [rows, setRows] = useState<AccountDeletionRequest[]>([]);
+  const [list, setList] = useState<{ customer?: string; rows: AccountDeletionRequest[] } | null>(null);
   const [selected, setSelected] = useState<AccountDeletionRequest | null>(null);
   const [detailRead, setDetailRead] = useState<DetailRead>(null);
   const [blockedNote, setBlockedNote] = useState<{ requestNo: string; text: string } | null>(null);
@@ -155,6 +155,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const customerFilter = useCustomerFilter("C1_ACCOUNT_DELETIONS", "deletionCustomer");
   const customerParams = customerFilter.params;
   const customerOn = customerFilter.mode !== "none";
+  const rows = customerParams && list && customerParams.customer === list.customer ? list.rows : [];
 
   const publishDetailRead = (next: DetailRead) => {
     detailReadRef.current = next;
@@ -168,7 +169,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     listLoadingRef.current = false;
     setSelected(null);
     publishDetailRead(null);
-    setRows([]);
+    setList(null);
     setTotal(null);
     setError(null);
     setLoading(false);
@@ -188,11 +189,13 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     if (!customerParams) {
       listLoadingRef.current = false;
       setLoading(false);
-      setRows([]);
+      setList(null);
       setTotal(null);
       setError(null);
       return;
     }
+    const { customer } = customerParams;
+    setList(current => current?.customer === customer ? current : null);
     if (!quiet) {
       listLoadingRef.current = true;
       loadingListGenerationRef.current = generation;
@@ -203,9 +206,9 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     }
     setError(null);
     try {
-      const result = await fetchAccountDeletions(status, page, PAGE_SIZE, customerParams.customer);
+      const result = await fetchAccountDeletions(status, page, PAGE_SIZE, customer);
       if (sessionKey !== currentSessionKey() || !isCurrentAccountDeletionListRead(listGenerationRef.current, generation)) return;
-      setRows(result.records);
+      setList({ customer, rows: result.records });
       setTotal(result.total);
       const current = selectedRef.current;
       const next = syncSelectedAccountDeletion(current, result.records);

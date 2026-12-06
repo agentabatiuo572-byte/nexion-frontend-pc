@@ -17,6 +17,7 @@ import { Btn, Chip, Drawer, KV, OperationConfirmModal, useToast, usePendingRepla
 import { RdPage, ReleaseModal } from "@/app/components/rd";
 import { joinRead } from "@/lib/admin/join-read";
 import { businessClock } from "@/lib/admin/business-time";
+import { customerKeywordLostFromUrl } from "@/lib/admin/customer-phone";
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -416,6 +417,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const e4CustomerFilter = useCustomerFilter("E4_ORDERS", "customer", tab === "E4");
   const e4CustomerParams = e4CustomerFilter.params;
   const [e4Query, setE4Query] = useState<E4Query>(() => e4QueryFromUrl(searchParams));
+  const [e4KeywordLost, setE4KeywordLost] = useState(() => customerKeywordLostFromUrl(searchParams?.get("q")));
   const { advisorFilter: advisorCapabilities } = useAdvisorScope();
   const e4Advisors = useAdvisorOptions(tab === "E4" && advisorCapabilities.canReadOptions, advisorCapabilities.e4, advisorCapabilities.allowUnbound);
   const e4Scope = useScopeFilter({ from: "createdFrom", to: "createdTo", advisor: "supportAdminId" }, e4Advisors, tab === "E4");
@@ -428,9 +430,11 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const e4CountSeq = useRef(0);
   const e4DetailSeq = useRef(0);
   const updateE4Query = useCallback((patch: Partial<E4Query>) => {
+    if (patch.keyword !== undefined) setE4KeywordLost(false);
     setE4Query((current) => ({ ...current, ...patch, page: patch.page ?? 1 }));
   }, []);
   const clearE4Filters = useCallback(() => {
+    setE4KeywordLost(false);
     setE4KeywordInput("");
     setE4Query((current) => ({ ...E4_DEFAULT_QUERY, pageSize: current.pageSize }));
   }, []);
@@ -1019,7 +1023,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
 
       {tab === "E2" && <E2Tasks ctx={ctx} />}
       {tab === "E3" && <E3Lifecycle ctx={ctx} />}
-      {tab === "E4" && <E4Orders ctx={ctx} />}
+      {tab === "E4" && <E4Orders ctx={ctx} keywordLost={e4KeywordLost} />}
       {tab === "E5" && <E5Ops ctx={ctx} />}
       {tab === "E6" && <E6ComputeConfigComp ctx={ctx} />}
 

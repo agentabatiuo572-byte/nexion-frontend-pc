@@ -85,12 +85,11 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
   const [lookupApplied, setLookupApplied] = useState(() => {
     const value = customerFilterUrlValue(initialLookup) ?? "";
-    return { value, query: value ? { userId: value.slice(1) } : {}, epoch };
+    return { value, query: value ? { userId: value.slice(1) } : {}, epoch, usesFullPhoneSearch: false };
   });
   const [customerNotice, setCustomerNotice] = useState(customerFilterLostFromUrl(initialLookup) ? CUSTOMER_FILTER_NOT_RETAINED : "");
   const [requiresLookup, setRequiresLookup] = useState(false);
-  const phoneLookup = "keyword" in lookupApplied.query && typeof lookupApplied.query.keyword === "string" && isPhoneKeyword(lookupApplied.query.keyword);
-  const lostLookup = !!lookupApplied.value && (lookupApplied.epoch !== epoch || (phoneLookup && !phoneSearch));
+  const lostLookup = !!lookupApplied.value && (lookupApplied.epoch !== epoch || (lookupApplied.usesFullPhoneSearch && !phoneSearch));
   const notice = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
   const lookupNotice = notice ? <p className="rd-filter-notice" role="alert"><CustomerFilterNotice reason={notice} /></p> : null;
   const [pendingAll, setPendingAll] = useState(false);
@@ -140,7 +139,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   useEffect(() => {
     if (!lostLookup) return;
     setLookup("");
-    setLookupApplied({ value: "", query: {}, epoch });
+    setLookupApplied({ value: "", query: {}, epoch, usesFullPhoneSearch: false });
     setRequiresLookup(true);
     setUserPage(1);
     setCustomerNotice(lookupApplied.epoch !== epoch ? CUSTOMER_FILTER_NOT_RETAINED : customerPhoneUnavailableReason(phoneAccess));
@@ -157,7 +156,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       try {
         const query = value ? await c5UserLookupQuery(value, phoneAccess) : {};
         if (!live) return;
-        setLookupApplied({ value, query, epoch });
+        setLookupApplied({ value, query, epoch, usesFullPhoneSearch: phoneSearch && isPhoneKeyword(value) });
         setUserPage(1);
         setRequiresLookup(false);
         setCustomerNotice("");
@@ -199,7 +198,10 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       return next === current ? accounts : { ...accounts, [phoneReadKey]: next };
     });
   }, [phoneReadKey]);
-  const selectedName = userNicknameText(text(selectedUser?.nickname ?? profile?.nickname, ""), profile?.phoneMasked);
+  const selectedForFocus = selectedUser && focus && (focus === userId || focus === selectedUser.userNo) ? selectedUser : null;
+  const matchingProfile = canFind && selectedForFocus?.userNo && profile?.userNo === selectedForFocus.userNo ? profile : null;
+  const selectedIdentity = selectedForFocus ? { ...matchingProfile, ...selectedForFocus } : null;
+  const selectedName = userNicknameText(text(selectedIdentity?.nickname, ""), selectedIdentity?.phoneMasked);
   useEffect(() => {
     if (!userId || !canFind || profile && profile.userNo === selectedUser?.userNo) return;
     let live = true;
@@ -339,7 +341,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     <PageHeader pageId="C5" title="安全与登录设备" guideContent={getCustomerPhonePageGuide("C5", customerFilterMode(phoneAccess, "C1_PROFILES"))} summary="先选用户，再处理登录、支付密码或手机换机。" back={back && <Link href={back.href}>{back.label}</Link>} meta={<span className="rd-toolbar">{readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void load()}>刷新</Button></span>} readOnly={!rights.some(code => code.startsWith("user_c5_") && code !== "user_c5_read") && !canRevokeAll ? `你只能查看；修改需要「${permName("user_c5_password_reset")}」等权限` : undefined} />
     {!canFind && <Notice tone="warn">查找用户还要「查找用户与查看资料」的读取权限，请联系权限管理员核对授权。</Notice>}
     {!focus && !picker && <Panel title="选择用户" icon={UserRound} explain={phoneSearch ? SEARCH_EXPLAIN_PHONE : SEARCH_EXPLAIN_LOCAL}><div className="c5-search"><Input aria-label="搜索用户" data-search value={lookup} disabled={busy || !canFind} onChange={event => clearSelection(event.target.value)} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 推荐码" : "用户编码 / 昵称 / 推荐码 / 手机号"} /><Explain label="搜索用户的说明" rows={[{ k: "手机号", v: phoneSearch ? SEARCH_PHONE_ROW : "原始手机号只用于本地转换，不会发送" }]} /></div>{lookupNotice}</Panel>}
-    {focus && <Panel icon={UserRound} tone="role-3" title={<span className="c5-identity"><span><strong>{selectedName || text(selectedUser?.userNo, focus)}</strong><span className="c5-identity-meta">{selectedName && <span data-mono>{text(selectedUser?.userNo, focus)}</span>}<span>{profile?.phoneFull || profile?.phoneMasked ? <CustomerPhone row={profile} /> : "手机号未读取"}</span>{profile?.status ? <StatusTag tone={profile.status === "ACTIVE" ? "ok" : "warn"}>{formatAccountStatus(profile.status).label}</StatusTag> : <span>账户状态未读取</span>}</span></span></span>} actions={<Button disabled={busy} onClick={() => setPicker(true)}>更换用户</Button>}>
+    {focus && <Panel icon={UserRound} tone="role-3" title={<span className="c5-identity"><span><strong>{selectedName || text(selectedForFocus?.userNo, focus)}</strong><span className="c5-identity-meta">{selectedName && <span data-mono>{text(selectedForFocus?.userNo, focus)}</span>}<span>{selectedIdentity && (selectedIdentity.phoneFull || selectedIdentity.phoneMasked) ? <CustomerPhone row={selectedIdentity} /> : "手机号未读取"}</span>{matchingProfile?.status ? <StatusTag tone={matchingProfile.status === "ACTIVE" ? "ok" : "warn"}>{formatAccountStatus(matchingProfile.status).label}</StatusTag> : <span>账户状态未读取</span>}</span></span></span>} actions={<Button disabled={busy} onClick={() => setPicker(true)}>更换用户</Button>}>
       <div className="c5-login-band" aria-label="用户登录安全状态"><div><LockKeyhole size={16} /><span>登录锁定</span><strong data-tone={selectedUser?.locked ? "warn" : undefined}>{loading ? "读取中" : lockLabel(selectedUser)}</strong>{selectedUser && <small className="c5-login-fails">登录失败 {text(selectedUser.loginFailCount)} 次</small>}</div><div><ShieldCheck size={16} /><span>两步验证</span><strong>{loading ? "读取中" : selectedUser ? selectedUser.twoFactorEnabled ? "已开启" : "已关闭" : "未确认"}</strong></div><div><KeyRound size={16} /><span>密码重置</span><strong data-tone={selectedUser?.passwordResetRequired ? "warn" : undefined}>{loading ? "读取中" : selectedUser ? selectedUser.passwordResetRequired ? "待用户重置密码" : "未要求重置" : "未确认"}</strong></div></div>
     </Panel>}
     {(() => {

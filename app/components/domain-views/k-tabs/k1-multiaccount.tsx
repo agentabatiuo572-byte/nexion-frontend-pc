@@ -55,6 +55,7 @@ type K1PendingCommand = PendingMutationRecord & {
   kind: K1PendingKind;
   /** 对象：账户组号、参数键、收益记录号或网段。 */
   target: string;
+  entryUserId?: number;
   label: string;
   operator: string;
   reason: string;
@@ -80,6 +81,7 @@ function isK1PendingCommand(record: PendingMutationRecord): record is K1PendingC
     && (value.kind !== "param" && value.kind !== "release-param" || typeof value.operator === "string" && !!value.operator
       && typeof value.value === "string" && (value.kind !== "release-param" || Number.isSafeInteger(value.version) && value.version! >= 0))
     && (value.kind !== "entry" || typeof value.operator === "string" && !!value.operator)
+    && (value.entryUserId === undefined || value.kind === "entry" && Number.isSafeInteger(value.entryUserId) && value.entryUserId > 0)
     && (value.kind !== "registration-param" || isOriginalCommandOrigin(value.commandOrigin, a3ParamCommandRoutes.K1))
     && (value.clusterProposal === undefined || value.kind === "cluster" && validClusterProposal(value))
     && (value.clusterReceipt === undefined || value.kind === "cluster" && !!value.clusterProposal && value.clusterReceipt !== null
@@ -629,6 +631,15 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const overview = ctx.risk.multiAccount;
   const currentRisk = useRef({ overview, contentLoading: ctx.contentLoading, contentError: ctx.contentError, unfilteredEntries });
   currentRisk.current = { overview, contentLoading: ctx.contentLoading, contentError: ctx.contentError, unfilteredEntries };
+  // Earlier pending records did not store a customer ID. A visible exact entry can supply it.
+  const originalEntryUserId = (record: K1PendingExtra) => record.entryUserId
+    ?? currentRisk.current.unfilteredEntries?.find(row => row.entryNo === record.target)?.userId;
+  const readOriginalEntry = async (record: K1PendingExtra) => {
+    const userId = originalEntryUserId(record);
+    if (!userId) return undefined;
+    const entries = await ctx.actions.fetchK1ProtectedEntries(userId);
+    return entries.find(row => row.entryNo === record.target && row.userId === userId);
+  };
   const retryReadProblem = (record: K1PendingExtra) => {
     const live = currentRisk.current;
     if (!live.overview || live.contentLoading || live.contentError) return "请先成功刷新多账户风险数据。";
@@ -636,7 +647,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     if (record.kind === "param" && !live.overview.params.some(row => row.key === record.target)
       || record.kind === "release-param" && !live.overview.releaseParams.some(row => row.key === record.target)
       || record.kind === "whitelist-remove" && !live.overview.whitelist.records.some(row => row.cidr === record.target)) return "请先读到原操作对象的当前数据。";
-    if (record.kind === "entry" && !live.unfilteredEntries?.some(row => row.entryNo === record.target))
+    if (record.kind === "entry" && !originalEntryUserId(record))
       return "请先读到这笔收益的当前数据。";
   };
 
@@ -683,6 +694,16 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   }, [ctx.actions]);
 
   const hasEarningsFilter = !!(customerParams?.customer || customerParams?.userId);
+  const currentEarnings = useRef({ refreshProtectedEntries, hasEarningsFilter });
+  currentEarnings.current = { refreshProtectedEntries, hasEarningsFilter };
+  const refreshReleaseResults = async () => {
+    const current = currentEarnings.current;
+    const [entries] = await Promise.all([
+      current.refreshProtectedEntries(),
+      current.hasEarningsFilter ? refreshPendingEntries() : null,
+    ]);
+    return entries;
+  };
   useEffect(() => {
     if (hasEarningsFilter) void refreshPendingEntries();
   }, [hasEarningsFilter, refreshPendingEntries]);
@@ -954,9 +975,8 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
         ...(record.kind === "entry" ? { ticketBefore: ticket.before } : {}) } });
       ctx.toast("已提交审批，等另一位超级管理员批准。", "success");
       if (record.kind === "entry") {
-        const entries = await refreshPendingEntries();
-        const latest = entries?.find(entry => entry.entryNo === record.target);
-        const note = !entries ? "收益列表没读到，刷新后核对这笔还在不在。"
+        const latest = await readOriginalEntry(record).catch(() => null);
+        const note = latest === null ? "收益列表没读到，刷新后核对这笔还在不在。"
           : !latest ? "这笔不在当前列表里，到操作记录与审批核对。" : "";
         if (note) setPendingNotes(current => ({ ...current, [record.fingerprint]: note }));
         return ticket;
@@ -974,7 +994,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       if (k1Recovery.settleFromQuery(record, result.conclusion) && result.conclusion === "not-executed") retainEditableDraft(record);
       syncPending();
       if (record.kind === "entry") {
-        const entries = await refreshPendingEntries();
+        const entries = await refreshReleaseResults();
         const outcome = ticket.status === "approved" ? "这笔收益已放行，能否提现还看账户组和其他提现条件。" : "这笔收益没有放行，可以重新提交。";
         ctx.toast(`原审批单${PROPOSAL_STATUS[ticket.status]}：${outcome}${entries ? "" : "收益列表没读到，请刷新核对。"}`, entries ? "success" : "warn");
       } else {
@@ -1118,8 +1138,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       }
       case "entry":
         return sendOriginal((key) => ctx.actions.manualReleaseK1Entry(target, reason, key, record.operator), async () => {
-          await refreshProtectedEntries();
-          if (hasEarningsFilter) await refreshPendingEntries();
+          await refreshReleaseResults();
           ctx.toast(`${target} 已放行。能否提现还看账户组和其他提现条件。`, "success");
         }).catch(async (cause) => {
           if (cause instanceof K1RequestError && (cause.reasonCode === "K1_EARNINGS_RELEASE_STALE"
@@ -1144,6 +1163,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     setRetrying(record.fingerprint);
     setPendingNotes(current => ({ ...current, [noteKey]: "" }));
     try {
+      if (record.kind === "entry" && !await readOriginalEntry(record)) throw new Error("请先读到这笔收益的当前数据。");
       await k1Recovery.replay(record, original => runRecord(original, true));
       const saved = pendingCommands.list().find(row => row.commandKey === record.commandKey);
       if (saved?.approval?.acknowledged) await queryReleaseApproval(saved);
@@ -1512,7 +1532,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       reasonMin: 8,
       reasonMax: 200,
       run: async (reason) => {
-        const record: K1PendingExtra = { kind: "entry", target: entry.entryNo, label: `人工放行收益 · ${entry.entryNo}`, operator, reason };
+        const record: K1PendingExtra = { kind: "entry", target: entry.entryNo, entryUserId: entry.userId, label: `人工放行收益 · ${entry.entryNo}`, operator, reason };
         if (approvalRequired) {
           const actor = useAdminAuth.getState().session;
           record.approval = { request: k1EarningsReleaseProposal(entry.entryNo, reason, operator, roleLabel(actor?.role ?? "")),

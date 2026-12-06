@@ -27,9 +27,11 @@ export function useCustomerFilter(list: CustomerPhoneList, urlKey = "customer", 
 
   const sessionChanged = !!applied.value && !applied.restored && applied.epoch !== epoch;
   const phoneLost = applied.phone && mode !== "phone-or-user-code";
+  // A numeric ID applied in ID-only mode would become an ID/phone union.
+  const searchChanged = !applied.phone && mode === "phone-or-user-code" && isPhoneKeyword(applied.value);
   const result = parseCustomerFilter(applied.value, access, list);
   const waitingForAccess = applied.restored && !!applied.value && !access && mode === "none";
-  const invalid = !waitingForAccess && (sessionChanged || phoneLost || !result.ok);
+  const invalid = !waitingForAccess && (sessionChanged || phoneLost || searchChanged || !result.ok);
   const invalidReason = result.ok ? undefined : result.reason;
   const userId = result.ok ? result.params.userId : undefined;
   const customer = result.ok ? result.params.customer : undefined;
@@ -43,9 +45,9 @@ export function useCustomerFilter(list: CustomerPhoneList, urlKey = "customer", 
     setDraft("");
     setDraftRefused(false);
     setRequiresSubmit(!applied.restored);
-    setNotice(sessionChanged ? CUSTOMER_FILTER_NOT_RETAINED
+    setNotice(sessionChanged || searchChanged ? CUSTOMER_FILTER_NOT_RETAINED
       : phoneLost ? customerPhoneUnavailableReason(access) : invalidReason ?? "");
-  }, [invalid, enabled, epoch, applied.restored, sessionChanged, phoneLost, access, invalidReason]);
+  }, [invalid, enabled, epoch, applied.restored, sessionChanged, phoneLost, searchChanged, access, invalidReason]);
 
   const value = invalid ? "" : applied.value;
   const safeValue = value ? customerFilterUrlValue(value) ?? CUSTOMER_FILTER_URL_MARKER : "";

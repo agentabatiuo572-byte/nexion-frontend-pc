@@ -4,6 +4,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
 import { CustomerCell, CustomerFilterField, useCustomerIdentity, withCustomerNotice } from "../customer-cell";
 import { customerFilterChip } from "@/lib/admin/use-customer-filter";
+import { CUSTOMER_FILTER_NOT_RETAINED } from "@/lib/admin/customer-phone";
 import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
 import {
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
@@ -127,9 +128,9 @@ const ORDER_COLUMNS: readonly TableColumn[] = [
 const shortNo = (value: string) => value.length > 24 ? `${value.slice(0, 12)}…${value.slice(-6)}` : value;
 const statusOption = (state: string) => ({ value: state, label: stateLabel(state) });
 /** 用户写「昵称 用户编码」（同 D1、D2），编码等宽（TX-28）；没有昵称或旧后端没有昵称键时只写编码。 */
-const nickOf = (order: EOrder) => order.nickname?.trim() ? operatorNicknameText(order.nickname.trim()) : undefined;
+const nickOf = (order: Pick<EOrder, "nickname">) => order.nickname?.trim() ? operatorNicknameText(order.nickname.trim()) : undefined;
 /** 抽屉和确认框：昵称 手机号 · 用户编码（PRD 第 5 条）。 */
-function E4UserText({ order }: { order: EOrder }) {
+function E4UserText({ order }: { order: Pick<EOrder, "user" | "nickname" | "phoneFull" | "phoneMasked"> }) {
   const nick = nickOf(order);
   const identity = useCustomerIdentity({ nickname: order.nickname, userNo: order.user, phoneFull: order.phoneFull, phoneMasked: order.phoneMasked });
   const number = (identity.kind === "full" || identity.kind === "masked") ? identity.value : undefined;
@@ -158,7 +159,7 @@ const deviceTone = (status: string | null | undefined, ownership: string | null 
   return ownership !== "OWNED" ? "done" : ["ACTIVE", "ONLINE", "BUSY", "RUNNING"].includes(value) ? "ok" : value === "INVENTORY" ? "neutral" : "done";
 };
 
-export function E4Orders({ ctx }: { ctx: EViewCtx }) {
+export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boolean }) {
   const customerFilter = ctx.e4CustomerFilter;
   const customerFilterOn = customerFilter.mode !== "none";
   const { orders, e4Query: query, e4Counts: counts, e4Loading: loading, e4Error: error } = ctx;
@@ -313,14 +314,15 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
         if (!next || (delivered && !orderScope.submit())) return;
         customerFilter.apply(next);
         const keyword = ctx.e4KeywordInput.trim();
-        if (keyword !== query.keyword || orderScope.changed || customerFilter.changed || query.page !== 1) ctx.updateE4Query({ keyword, page: 1 });
+        if (keywordLost || keyword !== query.keyword || orderScope.changed || customerFilter.changed || query.page !== 1) ctx.updateE4Query({ keyword, page: 1 });
         else void ctx.refreshE4();
       }}
       querying={loading}
       onClear={clearFilters}
       canClear={hasConditions || orderScope.changed || keywordChanged || customerFilter.changed}
       result={orderScope.changed || keywordChanged || customerFilter.changed ? "条件未应用" : undefined}
-      notice={withCustomerNotice(orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice, customerFilter.notice)}
+      notice={withCustomerNotice(orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice,
+        customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
     >
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编码 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
     </FilterBar>
@@ -410,6 +412,13 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   const o = selOrder && (orders.find((order) => order.id === selOrder.id) ?? selOrder);
   if (!o) return <Drawer open={false} onClose={ctx.closeOrder} title="订单详情">{null}</Drawer>;
 
+  const detailOrder = e4Detail?.order;
+  const orderIdentity = detailOrder?.id === o.id ? {
+    user: detailOrder.user,
+    nickname: detailOrder.nickname === undefined ? o.nickname : detailOrder.nickname,
+    phoneFull: detailOrder.phoneFull === undefined ? o.phoneFull : detailOrder.phoneFull,
+    phoneMasked: detailOrder.phoneMasked === undefined ? o.phoneMasked : detailOrder.phoneMasked,
+  } : o;
   const eff = ctx.orderState(o);
   const pendingApproval = e4Detail?.order.id === o.id && e4Detail.pendingApproval !== undefined
     ? e4Detail.pendingApproval : e4Detail?.order.pendingApproval ?? o.pendingApproval;
@@ -475,7 +484,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     {lead}
     <Fact k="订单"><span data-mono>{o.id}</span></Fact>
     <Fact k="金额">{e4Money(o.amt)}</Fact>
-    <Fact k="用户"><E4UserText order={o} /></Fact>
+    <Fact k="用户"><E4UserText order={orderIdentity} /></Fact>
     <Fact k="商品">{o.sku}</Fact>
     {rows}
   </Facts>;
@@ -514,7 +523,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     ...(eff === "refunded" ? [o.refundAmountUsdt === null
       ? { label: "实退金额", value: "—", reason: `没有记录实退金额；原订单金额 ${e4Money(o.amt)}` }
       : { label: "实退金额", value: e4Money(o.refundAmountUsdt), reason: `原订单金额 ${e4Money(o.amt)}` }] : []),
-    { label: "对象", icon: User, tone: "users", value: <E4UserText order={o} />, reason: o.sku },
+    { label: "对象", icon: User, tone: "users", value: <E4UserText order={orderIdentity} />, reason: o.sku },
     { label: "金额", icon: Coins, tone: "money", value: e4Money(o.amt), reason: e4Detail ? `${e4Detail.quantity} 台 · ${operatorOrderFact("type", e4Detail.orderType)}` : undefined },
     e4Detail
       ? { label: "付款来源", value: `${operatorOrderFact("payment", e4Detail.paymentMethod)} · ${operatorOrderFact("paymentStatus", e4Detail.paymentStatus)}`, reason: e4Detail.paymentNo ? <span data-mono>{e4Detail.paymentNo}</span> : undefined }
@@ -566,7 +575,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
                   <Facts>
                     <Fact k="原订单金额" lead tone="role-1" unit="USDT">{e4Amount(o.amt)}</Fact>
                     <Fact k="订单"><span data-mono>{o.id}</span></Fact>
-                    <Fact k="用户"><E4UserText order={o} /></Fact>
+                    <Fact k="用户"><E4UserText order={orderIdentity} /></Fact>
                     {channel && <Fact k="退款去向">{REFUND_CHANNEL_LABELS[channel] ?? channel}</Fact>}
                     {/* 退款入口只在读到覆盖率时开。 */}
                     <Fact k="兑付覆盖率"><Change from={fmtPct(e4Detail.coverageCurrent!)} to={fmtPct(e4Detail.coverageProjected!)} /><span className="rd-fact-unit">{" "}全额估算 · 红线 {fmtConfigPct(e4Detail.coverageRedline!)}</span><Explain label="兑付覆盖率什么时候检查" content="这里按整单全额退款估算，少退时实际影响更小。批准执行时系统再查一次，当前或执行后低于红线就不退款。" /></Fact>

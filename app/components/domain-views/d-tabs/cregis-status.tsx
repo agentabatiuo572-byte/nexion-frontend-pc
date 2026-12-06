@@ -413,7 +413,7 @@ function depositJudgment(row: DepositRow): { what?: ReactNode; where: string; wh
 /** USDT 入金记录。客服视图（B215）只留这张表和它的详情，D1 直接挂它。 */
 export function CregisDepositHistory({ advisors, reloadKey }: { advisors: AdvisorOptionsState; reloadKey: number }) {
   const [page, setPage] = useState<DepositPage | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ detail: string; beforeId: string } | null>(null);
   const [reading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
@@ -428,18 +428,24 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const customerParams = customerFilter.params;
   const customerFilterOn = customerFilter.mode !== "none";
   const load = useCallback(async (beforeId = "0") => {
-    if (!customerParams) { setPage(null); setLoading(false); return; }
+    if (!customerParams) { setPage(null); setError(null); setLoading(false); return; }
     if (depositWaiting) return;
     const current = ++requestId.current;
     setLoading(true);
-    setError("");
+    setError(null);
     if (beforeId === "0") setPage(null);
     try {
       const next = await fetchD1CregisDeposits({ beforeId, ...depositFilters, ...customerParams });
-      if (current === requestId.current) setPage((previous) => beforeId !== "0" && previous
-        ? { ...next, items: [...previous.items, ...next.items] } : next);
+      if (current === requestId.current) setPage((previous) => {
+        if (beforeId === "0" || !previous) return next;
+        const items = new Map(previous.items.map(item => [item.id, item]));
+        for (const item of next.items) {
+          if (!items.has(item.id)) items.set(item.id, item);
+        }
+        return { ...next, items: [...items.values()] };
+      });
     } catch (failure) {
-      if (current === requestId.current) setError(displayAdminReadError(failure));
+      if (current === requestId.current) setError({ detail: displayAdminReadError(failure), beforeId });
     } finally {
       if (current === requestId.current) setLoading(false);
     }
@@ -452,6 +458,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
 
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
+  const readError = error && <TableMessage columns={columns} role="alert">入金记录读取失败。{error.detail} <Button size="sm" onClick={() => void load(error.beforeId)}>重试</Button></TableMessage>;
   return <>
     {/* 这张表的筛选是「手机号 / 用户编码」、发现日期和专属客服，不超过 3 个，全放主条（ST-15）。 */}
     {(customerFilterOn || advisors.delivered || advisors.showAdvisor) && <FilterBar
@@ -488,7 +495,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
         </tr></thead>
         <tbody>
           {loading && !page ? <TableLoading columns={columns} rows={4} />
-            : error ? <TableMessage columns={columns} role="alert">入金记录读取失败。{error} <Button size="sm" onClick={() => void load()}>重试</Button></TableMessage>
+            : error?.beforeId === "0" ? readError
               : page && !page.available ? <TableMessage columns={columns} role="status">USDT 收款还没接入或已停用，历史记录暂时查不了（不代表没有入金）。</TableMessage>
                 : items.length === 0 ? <TableMessage columns={columns} role="status">{depositScope.narrows ? "没有符合条件的入金记录。" : scope ? "暂无已核实的链上入金。" : "暂无已核实的链上入金。待处理的回调和缺单可在“异常处理”查看。"}</TableMessage>
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
@@ -502,6 +509,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
                     <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(item.id)}>查看详情</Button></Td>
                   </Tr>)}
+          {error && error.beforeId !== "0" && readError}
         </tbody>
       </Table>
       {page?.available && page.hasMore && <div className="rd-panel-foot"><Button size="sm" loading={loading} onClick={() => void load(page.nextBeforeId)}>加载更早记录</Button></div>}

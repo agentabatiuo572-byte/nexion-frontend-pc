@@ -492,7 +492,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   }
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const identity = profile?.identity.data, finance = profile?.finance.data, service = profile?.service.data, annotations = profile?.annotations.data;
-  const profilePhone = customerPhoneDisplay(conversation?.profile, phoneAccess, identity?.phoneMasked);
+  const profilePhone = customerPhoneDisplay({ ...conversation?.profile, ...identity }, phoneAccess);
   const paymentSecurityPort = useMemo(() => {
     if (scopeDenied || paymentIdentity?.scope !== profileAuthorization) return null;
     return paymentSecurityPorts.support(customerId);
