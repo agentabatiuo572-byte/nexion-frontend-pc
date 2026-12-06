@@ -40,7 +40,7 @@ const orderTone = (order: D1BankOrder): StateTone => order.creditedUsdt > 0 || o
   : order.settlementStatus === "MANUAL_REVIEW" || (BANK_REVIEW_STATUSES as readonly string[]).includes(order.status) || order.status === "UNKNOWN" ? "warn"
     : ["FAILED", "EXPIRED", "CANCELLED", "RETURNED"].includes(order.status) ? "done" : "progress";
 const originalOrderStatusText = (value?: string | null) => value ? ({ AWAITING_PAYMENT: "待付款", EXPIRED: "已过期", CANCELLED: "已取消", RECEIPT_REVIEW: "回单待核对", MISMATCH_REVIEW: "金额或信息不符待核对", LATE_REVIEW: "逾期到账待核对", CREDITED: "已入账", RETURNED: "已登记退回", RETURN_PENDING: "退回处理中" } as Record<string,string>)[value] ?? "状态未知" : "—";
-const submissionStatusText = (value?: string | null) => value ? ({ PENDING: "待提交", SUBMIT_UNKNOWN: "提交结果待核实", CREATED: "付款单已创建", REJECTED: "支付商拒绝创建" } as Record<string,string>)[value] ?? "未知" : "—";
+const submissionStatusText = (value?: string | null) => value ? ({ PENDING: "待提交", SUBMIT_UNKNOWN: "结果待核实", CREATED: "付款单已创建", REJECTED: "支付商拒绝创建" } as Record<string,string>)[value] ?? "状态未知" : "—";
 const settlementStatusText = (value?: string | null) => value ? ({ UNSETTLED: "未入账", CREDITED: "已入账", MANUAL_REVIEW: "待人工核对" } as Record<string,string>)[value] ?? "状态未知" : "—";
 const confirmationSourceText = (value?: string | null) => value ? ({ UNCONFIRMED: "尚未确认", ADMIN_MANUAL: "管理员人工确认", BANK_RECEIPT: "银行回单核实", AUTO_PROVIDER: "支付商自动确认", UNKNOWN: "未知" } as Record<string,string>)[value] ?? "未知" : "—";
 /** 支付商那边的状态。「支付商」字段里只写状态；列表「状态」列第二行前面加「支付商：」，不认识的写「未知」（TX-40）。 */
@@ -253,7 +253,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
             : actions.canManage || scoped ? [] : [{ label: "人工入账", value: current.manualCreditAllowed ? "可以，需财务主管操作" : manualBlockText(current.manualCreditBlockReason) }]),
         ]} />
         <D1UserBlock row={current} href={userHref(current)} />
-        <Fold inset title="支付商与确认" summary={current.providerStatus == null ? "—" : `支付商：${providerStatusText(current.providerStatus)}`}>
+        <Fold inset title="支付商与确认" summary={current.providerStatus == null ? "—" : `支付商：${providerStatusText(current.providerStatus, "未知")}`}>
           <KeyValues rows={[
             { key: "submit", label: "提交", value: submissionStatusText(current.submissionStatus) },
             { key: "provider", label: "支付商", value: providerStatusText(current.providerStatus) },

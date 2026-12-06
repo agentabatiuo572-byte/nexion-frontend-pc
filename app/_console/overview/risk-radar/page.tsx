@@ -102,8 +102,9 @@ const READ_ONLY = `你只能查看；修改需要「${permName("overview_b5_tria
 const TRIAGE_BLOCKED = `你只能查看；标记进度需要「${permName("overview_b5_triage")}」权限。`;
 
 /** 订阅写成人话：开了哪些渠道，外部通知带地址。 */
-const subscriptionChannels = (value: { inApp: boolean; webhook: boolean; webhookUrl: string }) =>
-  [value.inApp && "站内告警", value.webhook && `外部通知 ${value.webhookUrl}`].filter(Boolean).join("、") || "无";
+/** 「发送渠道」字段里没开渠道写「无」；恢复提示里前面没有字段名，写全「没有开渠道」（TX-40）。 */
+const subscriptionChannels = (value: { inApp: boolean; webhook: boolean; webhookUrl: string }, none = "没有开渠道") =>
+  [value.inApp && "站内告警", value.webhook && `外部通知 ${value.webhookUrl}`].filter(Boolean).join("、") || none;
 /** 后端没人保存过订阅时接收人是 unassigned。 */
 const subscriberText = (value: string, displayName?: string | null) => (value === "unassigned" ? "无" : displayName || value || "—");
 
@@ -1210,7 +1211,7 @@ export default function RiskRadarPage() {
               {subscriptionReadAt && (
                 <Facts>
                   <Fact k="现在的接收人">{subscriberNow}</Fact>
-                  <Fact k="发送渠道">{subscriptionChannels(savedSubscription)}</Fact>
+                  <Fact k="发送渠道">{subscriptionChannels(savedSubscription, "无")}</Fact>
                 </Facts>
               )}
             </div>
