@@ -1,13 +1,16 @@
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createSlotAttemptStore } from "@/lib/admin/pending-mutation-store";
 import { outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
+import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
 
 export const ACCOUNT_DELETION_STATUSES = ["REQUESTED", "IN_REVIEW", "BLOCKED", "COMPLETED", "CANCELLED"] as const;
 export type AccountDeletionStatus = typeof ACCOUNT_DELETION_STATUSES[number];
 
-export interface AccountDeletionRequest {
+export interface AccountDeletionRequest extends CustomerPhoneFields {
   requestNo: string;
   userId: number;
+  userNo?: string | null;
+  nickname?: string | null;
   status: AccountDeletionStatus | string;
   version: number;
   requestedAt?: string | null;
@@ -62,7 +65,10 @@ function normalizeRow(raw: unknown): AccountDeletionRequest {
     throw new Error("ACCOUNT_DELETION_RESPONSE_INVALID");
   }
   if (row.originalReason !== null && typeof row.originalReason !== "string") throw new Error("ACCOUNT_DELETION_RESPONSE_INVALID");
-  return { ...row, requestNo, userId, version, status: typeof row.status === "string" ? row.status : "UNKNOWN" } as AccountDeletionRequest;
+  return { ...row, ...parseCustomerPhoneFields(row), requestNo, userId, version,
+    ...(Object.hasOwn(row, "userNo") ? { userNo: typeof row.userNo === "string" ? row.userNo : null } : {}),
+    ...(Object.hasOwn(row, "nickname") ? { nickname: typeof row.nickname === "string" ? row.nickname : null } : {}),
+    status: typeof row.status === "string" ? row.status : "UNKNOWN" } as AccountDeletionRequest;
 }
 
 function normalizePage(raw: unknown, page: number, limit: number): AccountDeletionPage {
@@ -91,9 +97,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return result.data as T;
 }
 
-export async function fetchAccountDeletions(status: AccountDeletionStatus | "", page = 1, limit = 20) {
+export async function fetchAccountDeletions(status: AccountDeletionStatus | "", page = 1, limit = 20, customer?: string) {
   const params = new URLSearchParams({ page: String(page), limit: String(limit) });
   if (status) params.set("status", status);
+  if (customer) params.set("customer", customer);
   const data = await request<unknown>(`/api/admin/users/account-deletions?${params}`);
   return normalizePage(data, page, limit);
 }

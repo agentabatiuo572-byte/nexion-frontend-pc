@@ -1,3 +1,5 @@
+import type { CustomerPhoneFields } from "./customer-phone.ts";
+
 export type WithdrawalAddressInput =
   | { ok: true; network: "EVM" | "TRC20"; address: string }
   | { ok: false; reason: "ADDRESS_REQUIRED" | "WITHDRAWAL_ADDRESS_INVALID" };
@@ -20,7 +22,7 @@ export interface WithdrawalAddressRelation {
   effectiveAt?: string | null;
 }
 
-export interface WithdrawalAddressUser {
+export interface WithdrawalAddressUser extends CustomerPhoneFields {
   userId: string;
   userNo: string | null;
   nickname: string | null;

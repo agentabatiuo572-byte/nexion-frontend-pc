@@ -61,6 +61,7 @@ export function grantMismatch(permCodes: Iterable<string>, menuIds: Iterable<num
   const pagesWithPerm = new Set<number>();
   const noMenu = new Map<number, string[]>();
   for (const code of permissions) {
+    if (code === "user_phone_full_read") continue;
     const catalogMenuId = permByCode.get(code)?.menuId;
     const menuId = catalogMenuId != null && menuById.get(catalogMenuId)?.routePath === "/finance/payout-vnd" && channelMenuId != null
       ? channelMenuId : catalogMenuId;
@@ -69,7 +70,9 @@ export function grantMismatch(permCodes: Iterable<string>, menuIds: Iterable<num
     if (!menus.has(menuId)) noMenu.set(menuId, [...(noMenu.get(menuId) ?? []), code]);
   }
   const catalogPages = new Set<number>();
-  for (const perm of permByCode.values()) if (perm.menuId != null) catalogPages.add(perm.menuId);
+  for (const perm of permByCode.values()) {
+    if (perm.menuId != null && perm.permissionCode !== "user_phone_full_read") catalogPages.add(perm.menuId);
+  }
   const noPerm = [...menus].filter((id) => {
     const node = menuById.get(id);
     if (node?.routePath === "/finance/payout-vnd" && channelMenuId != null) return false;

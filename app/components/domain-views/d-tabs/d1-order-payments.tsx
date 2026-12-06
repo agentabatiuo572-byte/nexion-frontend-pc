@@ -378,11 +378,11 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   </>;
 }
 
-/** 写操作回包可能不带用户资料：同一笔付款保留已读到的编号、昵称、头像和顾问。 */
+/** 写操作回包可能不带用户资料：同一笔付款保留已读到的身份字段。 */
 function keepIdentity(previous: PurchasePaymentRecord | null, next: PurchasePaymentRecord): PurchasePaymentRecord {
   if (previous?.intentNo !== next.intentNo || previous.userId !== next.userId) return next;
   const identity = Object.fromEntries(
-    (["userNo", "nickname", "avatarRef", "supportAdvisorName", "supportAdvisorAccount"] as const)
+    (["userNo", "nickname", "avatarRef", "supportAdvisorName", "supportAdvisorAccount", "phoneFull", "phoneMasked"] as const)
       .filter(key => Object.hasOwn(previous, key))
       .map(key => [key, previous[key]]),
   );

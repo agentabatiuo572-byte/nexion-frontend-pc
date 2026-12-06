@@ -1,4 +1,6 @@
-export type D1UserIdentity = {
+import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone.ts";
+
+export type D1UserIdentity = CustomerPhoneFields & {
   userNo?: string;
   nickname?: string | null;
   avatarRef?: string | null;
@@ -23,7 +25,7 @@ export function parseD1UserIdentity(
   userId: string | number,
   invalid: (field: keyof D1UserIdentity) => never,
 ): D1UserIdentity {
-  const identity: D1UserIdentity = {};
+  const identity: D1UserIdentity = parseCustomerPhoneFields(row);
   if (Object.hasOwn(row, "userNo")) {
     if (typeof row.userNo !== "string" || !/^U\d{8,}$/.test(row.userNo)) invalid("userNo");
     identity.userNo = row.userNo;

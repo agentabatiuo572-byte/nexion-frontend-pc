@@ -52,6 +52,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { CCtx } from "./types";
 import { TechInfo } from "../recovery-panel";
 import { amountDisplay } from "@/lib/format";
+import { c1KeywordQuery as keywordQuery } from "@/lib/admin/customer-phone";
 
 type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
@@ -164,21 +165,6 @@ function rawAmount(value: unknown): string | null {
 /** 金额按全站写法（amountDisplay）：千分位，有几位写几位，整数不写小数点，不舍入、不为对齐补零；第二个参数是旧的整列位数，不再使用。 */
 function amountText(raw: string, _digits?: number) {
   return amountDisplay(raw);
-}
-
-function keywordQuery(value: string): Pick<UserProfileQuery, "keyword" | "userId" | "phoneHash" | "phoneMasked"> {
-  const keyword = value.trim();
-  if (!keyword) return {};
-  if (/^[+0-9()\s-]+$/.test(keyword)) {
-    const digits = keyword.replace(/\D/g, "");
-    if (digits.length >= 10 && digits.length <= 15) {
-      throw new Error("C1_RAW_PHONE_SEARCH_FORBIDDEN");
-    }
-  }
-  if (/^[0-9]{1,9}$/.test(keyword)) return { userId: keyword };
-  if (/^[0-9a-f]{64}$/i.test(keyword)) return { phoneHash: keyword.toLowerCase() };
-  if (/^[0-9]{3}\*{4}[0-9]{4}$/.test(keyword)) return { phoneMasked: keyword };
-  return { keyword };
 }
 
 function keywordAccepted(value: string) {

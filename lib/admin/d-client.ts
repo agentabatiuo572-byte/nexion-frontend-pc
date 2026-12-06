@@ -4,6 +4,7 @@ import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session"
 import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError, fetchAdminReadWithLocalAuth } from "@/lib/admin/auth-lifecycle";
 import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
 import { parseD1UserIdentity, type D1UserIdentity } from "@/lib/admin/d1-user-identity";
+import { parseCustomerPhoneFields, type CustomerListQuery, type CustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { parseExportMaskingHeader } from "@/lib/admin/export-masking";
 import { assertFinanceExportSession, captureFinanceExportSession, financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
@@ -351,7 +352,7 @@ export interface D6FxPreflight {
   fundingCheckPassed: boolean;
 }
 
-export interface D2Withdrawal {
+export interface D2Withdrawal extends CustomerPhoneFields {
   id: number;
   userId: number;
   withdrawalNo: string;
@@ -372,7 +373,6 @@ export interface D2Withdrawal {
   nickname: string;
   supportAdvisorName?: string | null;
   supportAdvisorAccount?: string | null;
-  phoneMasked: string;
   userStatus: string;
   riskScore: number | null;
   hitRules: string;
@@ -1386,7 +1386,7 @@ export function readCregisWaitReason(row: Record<string, unknown>): { waitReason
 }
 
 // B242 队列缺失和已读到空数组分别保留。
-export type CregisHeldDelivery = Record<string, unknown> & {
+export type CregisHeldDelivery = Record<string, unknown> & CustomerPhoneFields & {
   id: string | number;
   chainId: string | number;
   cid: string | number;
@@ -1411,6 +1411,7 @@ export function readCregisHeldDeliveries(value: unknown): CregisHeldDelivery[] {
       && !(typeof grossAmount === "number" && Number.isFinite(grossAmount) && grossAmount >= 0)) d1Invalid(field("grossAmount"));
     return {
       ...row,
+      ...parseCustomerPhoneFields(row),
       id: deliveryId(row.id, field("id")),
       chainId: deliveryId(row.chainId, field("chainId")),
       cid: deliveryId(row.cid, field("cid")),
@@ -2068,7 +2069,7 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
     updatedAt: d2String(row.updatedAt, "withdrawal.updatedAt"),
     userNo: d2String(row.userNo, "withdrawal.userNo"),
     nickname: d2OptionalString(row.nickname, "withdrawal.nickname"),
-    phoneMasked: d2OptionalString(row.phoneMasked, "withdrawal.phoneMasked"),
+    ...parseCustomerPhoneFields(row),
     userStatus: d2String(row.userStatus, "withdrawal.userStatus"),
     riskScore: d2NullableNumber(row.riskScore),
     hitRules: d2OptionalString(row.hitRules, "withdrawal.hitRules"),
@@ -2785,14 +2786,14 @@ export async function retryD1PendingTopupCommand(commandKey: string, missingComm
 
 /** userId 按用户号精确筛（后端 user_id =）；keyword 只模糊匹配单号、凭证和币种，不能用来找人。按发起时间倒序。 */
 export async function fetchD1TopupFlows(
-  params: { status?: string; userId?: string | number; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters,
+  params: { status?: string; userId?: string | number; customer?: string; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters,
 ) {
   return requireD1FlowsPage(await apiRequest<PageResult<D1DepositFlow>>("finance", `/topup/flows${buildQuery(params)}`));
 }
 
 /** localReadAuth 只给人工入账的结果核对用：登录失效时就地退出、保留待确认记录。普通列表和计数走统一退出（ST-47）。 */
 export async function fetchD1BankOrders(
-  params: { paymentRail?: string; status?: string; settlementStatus?: string; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters,
+  params: { paymentRail?: string; status?: string; settlementStatus?: string; keyword?: string; pageNum?: number; pageSize?: number } & AdvisorOrderFilters & CustomerListQuery,
   bankManualAuthEpoch = adminAuthLifecycleEpoch(),
   localReadAuth = false,
 ) {
@@ -2838,7 +2839,7 @@ export const isDepositAmount = (amount: unknown): amount is string =>
   typeof amount === "string" && /^\d+(?:\.\d{1,8})?$/.test(amount);
 
 export async function fetchD1CregisDeposits(
-  { beforeId = "0", limit = 20, ...filters }: { beforeId?: string; limit?: number } & AdvisorOrderFilters = {},
+  { beforeId = "0", limit = 20, ...filters }: { beforeId?: string; limit?: number } & AdvisorOrderFilters & CustomerListQuery = {},
   authEpoch?: number,
 ): Promise<D1CregisDepositPage> {
   return parseDepositPage(await financeAdminRequest<unknown>(`/cregis/deposits${buildQuery({ beforeId, limit, ...filters })}`,
@@ -2978,9 +2979,9 @@ export async function writeoffD1Reconciliation(channelCode: string, method: "CON
 
 export async function fetchD2Withdrawals(
   params: {
-    status?: string; userId?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string;
+    status?: string; keyword?: string; minAmount?: string; maxAmount?: string; minRiskScore?: string;
     ipSegment?: string; sortBy?: string; sortDirection?: string; pageNum?: number; pageSize?: number; lateConflictNeedsReview?: true;
-  } & AdvisorOrderFilters,
+  } & AdvisorOrderFilters & CustomerListQuery,
 ) {
   const { lateConflictNeedsReview, ...filters } = params;
   const page = normalizeD2Page(await apiRequest<unknown>("finance", `/withdrawals${buildQuery({
@@ -3032,6 +3033,7 @@ function parseWithdrawalAddressUser(value: unknown): WithdrawalAddressUser {
     userId,
     userNo: nullableText("userNo"),
     nickname: nullableText("nickname"),
+    ...parseCustomerPhoneFields(row),
     avatarRef: nullableText("avatarRef"),
     supportAdvisorName: nullableText("supportAdvisorName"),
     supportAdvisorAccount: nullableText("supportAdvisorAccount"),

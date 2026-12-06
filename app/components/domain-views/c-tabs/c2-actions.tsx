@@ -27,6 +27,7 @@ import { nexGridBrandText, operatorNicknameText, platformSessionDeviceText, user
 import { businessClock, businessDay, businessZone, formatBusinessTimeCompact, parseBusinessTime, businessStamp } from "@/lib/admin/business-time";
 import { formatAccountStatus, formatC1DeviceStatus, formatC1RiskBand, formatC1SessionStatus, riskBandFromScore, riskBandTone } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
+import { parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { canReadOwnRecoveryProposal, nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -204,6 +205,11 @@ function displayAccount(account: Pick<User360Profile, "userNo" | "nickname" | "p
   const code = text(account.userNo);
   const name = userNicknameText(text(account.nickname, ""), account.phoneMasked);
   return name ? `${code} · ${name}` : code;
+}
+
+function listEntryWithAccount(entry: UserAccountListEntry, account: User360Profile | null | undefined) {
+  return { ...entry, userNo: account?.userNo ?? entry.userNo, nickname: account?.nickname ?? entry.nickname,
+    ...parseCustomerPhoneFields(account) };
 }
 
 /**
@@ -1342,7 +1348,8 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       const fresh = await fetchUserAccountActionContext(id).catch(() => null);
       if (fresh && !isActiveListEntry(fresh.accountList)) { toast(`这个用户现在是「${listEntryText(fresh.accountList)}」，不用再移出`, "warn"); void loadOverview(); return; }
       // 上下文里的名单行不一定带用户编码和昵称，用账户的补上，框里的「用户」不写成「—」。
-      openActionConfirm(removeList({ ...entry, ...(fresh?.accountList ?? {}), userId: entry.userId, userNo: fresh?.account?.userNo ?? entry.userNo, nickname: fresh?.account?.nickname ?? entry.nickname, phoneMasked: fresh?.account?.phoneMasked ?? entry.phoneMasked }, fresh?.account?.status));
+      const latest = { ...entry, ...fresh?.accountList, userId: entry.userId, userNo: entry.userNo, nickname: entry.nickname };
+      openActionConfirm(removeList(listEntryWithAccount(latest, fresh?.account), fresh?.account?.status));
     } finally {
       setOpening("");
     }
@@ -1812,7 +1819,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
     ...(canStartImpersonation ? [{ key: "view", label: "查看这个用户的数据", disabledReason: viewBlock, onSelect: () => startView(shown) }] : []),
     ...(canManageLists && upper(shownList?.kind) !== "ALLOW" ? [{ key: "allow", label: "加入信任名单", disabledReason: listBase, onSelect: () => ctxData && openActionConfirm(addList("ALLOW", ctxData)) }] : []),
     ...(canManageLists && upper(shownList?.kind) !== "BLOCK" ? [{ key: "block", label: "加入禁入名单", disabledReason: listBase, onSelect: () => ctxData && openActionConfirm(addList("BLOCK", ctxData)) }] : []),
-    ...(canManageLists && shownList ? [{ key: "remove", label: "移出名单", disabledReason: listBase, onSelect: () => openActionConfirm(removeList({ ...shownList, userNo: shown.userNo, nickname: shown.nickname }, shown.status)) }] : []),
+    ...(canManageLists && shownList ? [{ key: "remove", label: "移出名单", disabledReason: listBase, onSelect: () => openActionConfirm(removeList(listEntryWithAccount(shownList, shown), shown.status)) }] : []),
   ];
   const primaryKind = shownStatus === "ACTIVE" && canFreeze ? "freeze" : shownStatus === "FROZEN" && canUnfreeze ? "unfreeze" : null;
   const primaryBlock = primaryKind === "unfreeze" ? unfreezeBlock : primaryKind === "freeze" ? drawerBase : undefined;

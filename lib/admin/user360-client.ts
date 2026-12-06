@@ -7,6 +7,7 @@ import { normalizeAuthoritativePage } from "@/lib/admin/authoritative-page-contr
 import { normalizeC3Adjustment } from "@/lib/admin/c3-adjustment-contract";
 import { parseStrictFiniteNumber } from "@/lib/admin/strict-number";
 import { parseBusinessTime } from "@/lib/admin/business-time";
+import { parseCustomerPhoneFields, type CustomerListQuery, type CustomerPhoneFields } from "./customer-phone";
 import { supportRequest, supportObject, parseSupportId, parseSupportListFunds } from "./m-support-client.ts";
 import { fundFlowsRequest, parseFundSummary, type FundFlowsAsk } from "./m-support-enhancements";
 import type { SupportListFunds } from "./support-funds";
@@ -73,7 +74,7 @@ export interface UserProfileQuery {
   pageSize?: number;
 }
 
-export interface User360Profile extends JsonRecord {
+export interface User360Profile extends JsonRecord, CustomerPhoneFields {
   id?: number | string | null;
   userId?: number | string | null;
   userNo?: string | null;
@@ -81,7 +82,6 @@ export interface User360Profile extends JsonRecord {
   inviter?: InvitationInviter & { navigable?: boolean };
   supportAdvisor?: SupportAdvisor;
   funds?: SupportListFunds;
-  phoneMasked?: string | null;
   countryCode?: string | null;
   status?: string | null;
   userLevel?: string | null;
@@ -147,7 +147,7 @@ export interface UserSecurityStats extends JsonRecord {
   tokenReuseToday?: number | string | null;
 }
 
-export interface UserSecurityUserRow extends JsonRecord {
+export interface UserSecurityUserRow extends JsonRecord, CustomerPhoneFields {
   userId?: number | string | null;
   userNo?: string | null;
   nickname?: string | null;
@@ -257,7 +257,7 @@ export interface UserSecurityActionEvidence {
   lockKind?: "SHORT" | "LONG" | null;
 }
 
-export interface UserAccountListEntry extends JsonRecord {
+export interface UserAccountListEntry extends JsonRecord, CustomerPhoneFields {
   userId?: number | string | null;
   userNo?: string | null;
   nickname?: string | null;
@@ -319,8 +319,8 @@ export interface UserAccountActionOverview extends JsonRecord {
 }
 
 export type UserAccountActionStatus = "ACTIVE" | "FROZEN" | "BANNED" | "RESTRICTED" | "DISABLED";
-/** Deliberately excludes risk, wallet, contact and login projections. */
-export interface UserAccountActionRow extends JsonRecord {
+/** Deliberately excludes risk, wallet and login projections. */
+export interface UserAccountActionRow extends JsonRecord, CustomerPhoneFields {
   id: number;
   userNo: string;
   nickname: string | null;
@@ -607,6 +607,10 @@ function isJsonRecord(value: unknown): value is JsonRecord {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+function withCustomerPhoneFields<T extends JsonRecord>(row: T): T & CustomerPhoneFields {
+  return { ...row, ...parseCustomerPhoneFields(row) };
+}
+
 function queryString(query: Record<string, string | number | boolean | null | undefined>) {
   const params = new URLSearchParams();
   Object.entries(query).forEach(([key, value]) => {
@@ -681,7 +685,7 @@ function requireC3Context(value: unknown): UserAssetAdjustmentContext {
     || !c3Numeric(value.nexUsdRate)
     || !c3Numeric(value.largeThresholdUsd)
     || !c3Numeric(value.maxAdjustmentAmount)) return c3ResponseInvalid();
-  return value as UserAssetAdjustmentContext;
+  return { ...value, account: withCustomerPhoneFields(value.account) } as UserAssetAdjustmentContext;
 }
 
 function requireC3Detail(value: unknown): UserAssetAdjustmentDetail {
@@ -815,6 +819,7 @@ export async function fetchUser360(userKey: string, signal?: AbortSignal) {
   const detail = await usersRequest<User360Detail>(`/profiles/${encodeURIComponent(userKey)}/360`, {
     signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
   });
+  if (detail.profile) detail.profile = withCustomerPhoneFields(detail.profile);
   return normalizeUser360Detail(detail, parseInvitationInviterDetail);
 }
 
@@ -1036,15 +1041,15 @@ function requireC2Overview(value: unknown): UserAccountActionOverview {
     return c2ResponseInvalid();
   }
   value.impersonations.forEach(normalizeC2ReadonlySessionTimes);
-  return value as UserAccountActionOverview;
+  return { ...value, accountLists: value.accountLists.map(withCustomerPhoneFields) } as UserAccountActionOverview;
 }
 
 export async function fetchUserAccountActionOverview() {
   return requireC2Overview(await usersRequest<unknown>("/account-actions/overview"));
 }
 
-export async function fetchUserAccountActionPage(status: UserAccountActionStatus = "FROZEN", pageNum = 1, pageSize = 20): Promise<UserPage<UserAccountActionRow>> {
-  const raw = await usersRequest<PageResult<unknown>>(`/account-actions/accounts${queryString({ status, pageNum, pageSize })}`);
+export async function fetchUserAccountActionPage(status: UserAccountActionStatus = "FROZEN", pageNum = 1, pageSize = 20, customer?: string): Promise<UserPage<UserAccountActionRow>> {
+  const raw = await usersRequest<PageResult<unknown>>(`/account-actions/accounts${queryString({ status, pageNum, pageSize, customer })}`);
   const page = normalizeAuthoritativePage(raw, pageNum, pageSize);
   const records = page.records.map(value => {
     if (!isJsonRecord(value) || !Number.isSafeInteger(value.id) || Number(value.id) < 1
@@ -1053,17 +1058,20 @@ export async function fetchUserAccountActionPage(status: UserAccountActionStatus
     for (const key of ["nickname", "registeredAt", "freezeSource", "freezeSourceRef", "freezeReason", "freezeOperator", "frozenAt"]) {
       if (value[key] !== null && typeof value[key] !== "string") return c2ResponseInvalid();
     }
-    return value as UserAccountActionRow;
+    return withCustomerPhoneFields(value as UserAccountActionRow);
   });
   return { ...page, records };
 }
 
 export async function fetchUserAccountActionAccount(userKey: string) {
-  return usersRequest<User360Profile>(`/account-actions/accounts/${encodeURIComponent(userKey)}`);
+  return withCustomerPhoneFields(await usersRequest<User360Profile>(`/account-actions/accounts/${encodeURIComponent(userKey)}`));
 }
 
 export async function fetchUserAccountActionContext(userKey: string) {
-  return usersRequest<UserAccountActionContext>(`/account-actions/accounts/${encodeURIComponent(userKey)}/context`);
+  const context = await usersRequest<UserAccountActionContext>(`/account-actions/accounts/${encodeURIComponent(userKey)}/context`);
+  if (context?.account) context.account = withCustomerPhoneFields(context.account);
+  if (context?.accountList) context.accountList = withCustomerPhoneFields(context.accountList);
+  return context;
 }
 
 export async function fetchUserProfilesPage(query: UserProfileQuery = {}): Promise<UserProfilesPage> {
@@ -1091,7 +1099,7 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}): Promi
   const records = normalized.records.map(profile => {
     const inviter = profile?.inviter === undefined ? undefined : supportObject(profile.inviter, "profile.inviter");
     return {
-      ...profile,
+      ...withCustomerPhoneFields(profile),
       ...(inviter === undefined ? {} : { inviter: Object.hasOwn(inviter, "navigable")
         ? parseInvitationInviterDetail(inviter) : parseInvitationInviter(inviter) }),
       ...(profile?.supportAdvisor === undefined ? {} : { supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) }),
@@ -1185,11 +1193,12 @@ export async function fetchUserAssetAdjustmentDetail(adjustmentNo: string) {
   return requireC3Detail(await usersRequest<unknown>(`/asset-adjustments/${encodeURIComponent(adjustmentNo)}`));
 }
 
-export async function fetchUserAssetAdjustmentAccounts(keyword?: string) {
+export async function fetchUserAssetAdjustmentAccounts(keyword?: string, customerFilter: CustomerListQuery = {}) {
   const page = await usersRequest<PageResult<User360Profile>>(
-    `/asset-adjustments/accounts${queryString({ keyword, pageNum: 1, pageSize: 20 })}`,
+    `/asset-adjustments/accounts${queryString({ keyword, ...customerFilter, pageNum: 1, pageSize: 20 })}`,
   );
-  return normalizePage(page, 1, 20);
+  const normalized = normalizePage(page, 1, 20);
+  return { ...normalized, records: normalized.records.map(withCustomerPhoneFields) };
 }
 
 export async function fetchUserAssetAdjustmentContext(userId: number | string) {
@@ -1258,6 +1267,8 @@ function requireC5Overview(value: unknown): UserSecurityOverview {
     || !overview.lockedUsers.every(validUser)
     || !Array.isArray(overview.sources)
     || !Array.isArray(overview.redlines)) return c5ResponseInvalid();
+  if (overview.selectedUser) overview.selectedUser = withCustomerPhoneFields(overview.selectedUser);
+  overview.lockedUsers = overview.lockedUsers.map(withCustomerPhoneFields);
   return overview;
 }
 

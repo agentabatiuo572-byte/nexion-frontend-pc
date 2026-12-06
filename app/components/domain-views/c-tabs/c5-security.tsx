@@ -11,6 +11,7 @@ import { userNicknameText, platformSessionDeviceText } from "@/lib/admin/brand-c
 import { businessClock, businessZone, businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { formatAccountStatus } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
+import { c5UserLookupQuery as privacySafeUserLookup } from "@/lib/admin/customer-phone";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { canReadOwnRecoveryProposal, nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { c5CommandRecords, prepareC5Command, submitC5Command, forgetC5Command, isCompleteC5Command, type C5CommandKind, type C5Pending } from "@/lib/admin/c5-security-commands";
@@ -48,15 +49,6 @@ const PARAM_HELP: Record<string, { what: string; when: string; effect: string; w
   phoneChangeMaxCount: { what: "统计期内个人改号次数的上限", when: "下一次改号资格检查时采用", effect: "不清除已使用次数，只改变后续资格", where: "App 安全设置的更改手机号摘要" },
   stepUpDays: { what: "敏感操作二次验证的兼容窗口", when: "只读兼容值，本页不能调整", effect: "不代表已核实用户身份", where: "后台会话相关能力" },
 };
-
-async function privacySafeUserLookup(keyword: string) {
-  const digits = keyword.replace(/[^0-9]/g, "");
-  if (digits.length >= 8 && digits.length <= 15 && /^[+0-9()\s-]+$/.test(keyword)) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(digits));
-    return { phoneHash: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("") };
-  }
-  return { keyword };
-}
 
 const initialPhoneReadAccess: PhoneReadAccess = { phoneDenied: false, modelLocksDenied: false };
 
