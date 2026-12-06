@@ -325,6 +325,7 @@
 .i2-channel-tpl-name { min-width: 0; overflow-wrap: anywhere; }
 button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inherit; color: var(--rd-text); text-align: left; cursor: pointer; }
 .i2-channel-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); margin-top: auto; padding-top: var(--rd-space-3); border-top: 1px solid var(--rd-line); }
+.i2-channel-foot > .rd-row-actions { margin-left: auto; }
 .i2-channel-key { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--rd-font-mono); font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 
 /* App 里 Nova 消息的样子：通知列表的一行，照 App 消息中心的排法。 */
@@ -565,7 +566,7 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 .i6-page .i6-course-tags { display: flex; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-2); }
 .i6-page .i6-course-reward { display: flex; align-items: baseline; gap: var(--rd-space-2); padding: var(--rd-space-2) var(--rd-space-3); border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
 .i6-page .i6-course-reward-k { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
-.i6-page .i6-course-reward-v { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-role-1); }
+.i6-page .i6-course-reward-v { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-role-2); }
 :root[data-theme="light"] .i6-page .i6-course-reward-v { color: var(--rd-text); }
 .i6-page .i6-course-reward-v[data-empty] { color: var(--rd-text-3); }
 .i6-page .i6-course-reward-v small { margin-left: var(--rd-space-1); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-medium); color: var(--rd-text-3); }

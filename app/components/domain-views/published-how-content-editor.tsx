@@ -123,7 +123,7 @@ export function PublishedHowContentEditor() {
   };
   return <section className="l-card" data-testid="published-content-how">
     <div className="l-h"><div><div className="ttl">业务规则说明内容</div><div className="sub">各页面分别设置发布版本；规则块只引用系统规则标识，不在此复制业务数值</div></div>
-      <div className="r"><span className="bdg cyan">{({ DRAFT: "草稿", PUBLISHED: "已发布", UNPUBLISHED: "已撤下公开版本" } as Record<string,string>)[document?.status ?? ""] ?? "状态待核实"} · 版本 {document?.revision ?? "—"}</span><button className="l-btn sm" onClick={() => void refresh()} disabled={loading || saving}>刷新</button></div></div>
+      <div className="r"><span className="bdg cyan">{({ DRAFT: "草稿", PUBLISHED: "已发布", UNPUBLISHED: "已撤下公开版本" } as Record<string,string>)[document?.status ?? ""] ?? "状态未知"} · 版本 {document?.revision ?? "—"}</span><button className="l-btn sm" onClick={() => void refresh()} disabled={loading || saving}>刷新</button></div></div>
     <div className="l-b">
       {document && <div className="tiny">{document.hasPublishedVersion ? "当前有公开版本；保存草稿不会替换公开内容。" : "当前没有公开版本；保存草稿不会发布内容。"}</div>}
       {error && <div className="atint warn" role="alert">{error}</div>}

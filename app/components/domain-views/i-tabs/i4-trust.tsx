@@ -68,23 +68,23 @@ type TrustSectionVersion = {
   fields: { key: string; label: string; value: string }[];
   status: string; revision: number; operator: string; updatedAt: string;
 };
-const statusZh = (status?: string) => ({
+const statusZh = (status?: string, unknown = "状态未知") => ({
   published: "已发布", draft: "草稿", archived: "已归档", superseded: "已取代",
   PUBLISHED: "已发布", DRAFT: "草稿", ARCHIVED: "已归档", SUPERSEDED: "已取代",
   pending: "待处理", active: "已启用", disabled: "已停用",
   PENDING: "待处理", ACTIVE: "已启用", DISABLED: "已停用",
   pending_review: "待发布复核", PENDING_REVIEW: "待发布复核",
-} as Record<string, string>)[status ?? ""] ?? "未知状态";
+} as Record<string, string>)[status ?? ""] ?? unknown;
 /** 审批单的结论，和全站同一套叫法；statusZh 只管内容版本的状态。 */
 const TICKET_STATUS: Record<A2OperationRow["status"], string> = { pending: "待审批", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", expired: "已过期" };
 /** 版本一行的状态：公开中的版本写「公开中」，被替代的写「历史版本」。 */
-const versionTone = (status: string, live: boolean): { text: string; tone: StateTone } => {
+const versionTone = (status: string, live: boolean, unknown?: string): { text: string; tone: StateTone } => {
   const value = status.toLowerCase();
   if (value === "draft") return { text: "草稿", tone: "neutral" };
   if (live) return { text: "公开中", tone: "ok" };
   if (value === "superseded") return { text: "历史版本", tone: "done" };
   if (value === "published") return { text: "已下架", tone: "danger" };
-  return { text: statusZh(status), tone: "done" };
+  return { text: statusZh(status, unknown), tone: "done" };
 };
 type TrustDetailKey = string;
 type DraftEditor = {
@@ -1363,7 +1363,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
             {TRUST_SECTION_VERSIONS.map((version) => {
               const section = TRUST_SECTIONS.find((row) => row.key === version.sectionKey);
               const live = !!section && section.v === version.version && isPublished(section.status);
-              const state = versionTone(version.status, live);
+              const state = versionTone(version.status, live, "未知");
               return (
                 <Tr key={`${version.sectionKey}-${version.version}`} onOpen={section ? () => openSecDetail(section) : undefined}>
                   <Td><Cell main={sectionName(version.sectionKey)} sub={<LegacyText text={trustDescriptionText(version.description)} />} /></Td>

@@ -508,7 +508,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
   const displayOf = (key: string) => { const n = novas.find((x) => x.key === key); return n ? channelName(n.key, n.name) : key; };
   const tplFact = (ch: string) => {
     const t = tplOf(ch);
-    return t ? `${t.name} · ${t.v}（${TEMPLATE_STATE_TEXT[tplStatus(ch)] ?? tplStatus(ch)}）` : "没有模板";
+    return t ? `${t.name} · ${t.v}（${TEMPLATE_STATE_TEXT[tplStatus(ch)] ?? tplStatus(ch)}）` : "无";
   };
 
   // ── 单频道 停用 / 启用:走操作确认(不传 edit) ──
@@ -901,11 +901,11 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
       .finally(() => active && setEventLoading(false));
     return () => { active = false; };
   }, [actions.listI2SocialEvents, data, eventPage, eventRefreshKey, eventStatusFilter, eventTypeFilter, toast]);
-  const optionLabel = (options: { value: string; label: string }[], value: string) =>
-    options.find((option) => option.value === value)?.label ?? "类型未知";
+  const optionLabel = (options: { value: string; label: string }[], value: string, unknown = "类型未知") =>
+    options.find((option) => option.value === value)?.label ?? unknown;
   const statusLabel = (value: string) => SOCIAL_EVENT_STATUS_OPTIONS.find((option) => option.value === value)?.label
     ?? ({ ACTIVE: "已验证", DISABLED: "已停用", EXPIRED: "已过期" } as Record<string, string>)[value]
-    ?? "状态未知";
+    ?? "未知";
   const formatEventTime = (value?: string | null) => formatBusinessTimeCompact(value, "—");
   const canRestoreEvent = (expiresAt: string) => new Date(expiresAt).getTime() > Date.now();
   type SocialEvent = (typeof SOCIAL_EVENTS)[number];
@@ -915,13 +915,14 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
   const eventHead = (event: SocialEvent) => [eventType(event), event.amountDisplay || (event.eventType === "vrank" ? noteText(event.sourceNote) : "")].filter(Boolean).join(" · ");
   const eventWho = (event: SocialEvent) => [event.actorDisplay, event.cityDisplay, event.eventType === "vrank" || !event.sourceNote ? "" : noteText(event.sourceNote)].filter(Boolean).join(" · ") || "来源已核验";
   const eventText = (event: SocialEvent) => [event.actorDisplay, event.cityDisplay, event.amountDisplay].filter(Boolean).join(" · ") || "聚合事件";
-  const eventType = (event: SocialEvent) => operatorCopyText(event.eventTypeLabel || optionLabel(SOCIAL_EVENT_TYPE_OPTIONS, event.eventType));
+  /** 前面已有「类型」二字的字段传 "未知"（05 TX-40）；表格第一行前面没有，仍写「类型未知」。 */
+  const eventType = (event: SocialEvent, unknown?: string) => operatorCopyText(event.eventTypeLabel || optionLabel(SOCIAL_EVENT_TYPE_OPTIONS, event.eventType, unknown));
   const eventTag = (status: string) => status === "ACTIVE" ? <StatusTag tone="ok">{statusLabel(status)}</StatusTag>
     : <StatusTag tone="done">{statusLabel(status)}</StatusTag>;
   const eventFacts = (event: SocialEvent, change?: { to: string; tone?: "warn" }) => (
     <Facts>
       <Fact k="事件">{`#${event.id} · ${eventText(event)}`}</Fact>
-      <Fact k="类型">{eventType(event)}</Fact>
+      <Fact k="类型">{eventType(event, "未知")}</Fact>
       <Fact k="状态">{change ? <Change from={statusLabel(event.status)} to={change.to} tone={change.tone} /> : statusLabel(event.status)}</Fact>
       <Fact k="过期时间">{`${formatEventTime(event.expiresAt)}（${businessZone().label}）`}</Fact>
     </Facts>
@@ -1308,14 +1309,14 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
         </Notice>}
         <Table label="消息模板" className="i2-tpl-table">
           <thead>
-            <tr><Th>模板</Th><Th>状态</Th><Th>语言</Th><Th>内容（中文）</Th><Th>点击后去哪</Th>{canWriteI2 && <Th sticky="end">操作</Th>}</tr>
+            <tr><Th>频道 · 版本</Th><Th>状态</Th><Th>语言</Th><Th>内容（中文）</Th><Th>点击后去哪</Th>{canWriteI2 && <Th sticky="end">操作</Th>}</tr>
           </thead>
           <tbody>
             {templatePager.pageRows.map((t) => {
               const st = tplStatus(t.ch);
               return (
                 <Tr key={t.ch} selected={t.ch === detailTpl} onOpen={() => setDetailTpl(t.ch)}>
-                  <Td><Cell main={t.name} sub={`${displayOf(t.ch)} · ${t.v}`} title={t.name} /></Td>
+                  <Td><Cell main={displayOf(t.ch)} sub={<span data-mono="">{t.v}</span>} title={`${displayOf(t.ch)} · ${t.name}`} /></Td>
                   <Td><TemplateTag state={st} /></Td>
                   <Td><span className="i2-lang-chips">
                     {([["中", t.titleZh, t.bodyZh, requiredLanguages.includes("zh")], ["越", t.titleVi, t.bodyVi, requiredLanguages.includes("vi")], ["英", t.titleEn, t.bodyEn, true]] as const).map(([label, title, body, req]) => (
@@ -1489,7 +1490,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
             <Facts>
               <Fact k="事件">{eventText(event)}</Fact>
               <Fact k="来源备注">{noteText(event.sourceNote)}</Fact>
-              <Fact k="类型">{eventType(event)}</Fact>
+              <Fact k="类型">{eventType(event, "未知")}</Fact>
               <Fact k="状态">{statusLabel(event.status)}</Fact>
               <Fact k="发生时间">{formatEventTime(event.occurredAt)}</Fact>
               <Fact k="过期时间">{formatEventTime(event.expiresAt)}</Fact>

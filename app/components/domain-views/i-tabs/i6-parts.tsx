@@ -52,7 +52,7 @@ export const uvtText = (value: unknown) => {
   return amountDisplay(raw);
 };
 /** 后端明确给的 null 是这门课没设奖励，和读不到（「—」）分开写，也不写成 0。 */
-export const NO_REWARD = "未设奖励";
+export const NO_REWARD = "无";
 export const rewardPerUser = (value: unknown) => value === null ? NO_REWARD : `${uvtText(value)} UVT/人`;
 
 export type CourseMode = "create" | "edit" | "version-create" | "version-edit";

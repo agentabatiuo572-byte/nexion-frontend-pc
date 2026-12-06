@@ -150,7 +150,7 @@ export function ChannelCard({ name, channelKey, on, sourceLabel = "取材", sour
         <div><dt><Clock size={14} aria-label="扫描间隔" /></dt><dd>{tickSentence(tick)}</dd></div>
         <div><dt><UserRound size={14} aria-label="个人间隔" /></dt><dd>{cooldownSentence(cooldown)}{phase}</dd></div>
         <div><dt><FileText size={14} aria-label="模板" /></dt><dd className="i2-channel-tpl">
-          <TemplateTag state={templateState} />
+          {template && <TemplateTag state={templateState} />}
           {template ? (onTemplate
             ? <button type="button" className="rd-link i2-channel-tpl-name" onClick={onTemplate}>{`${template.name} · ${template.version}`}</button>
             : <span className="i2-channel-tpl-name">{`${template.name} · ${template.version}`}</span>)
@@ -161,10 +161,10 @@ export function ChannelCard({ name, channelKey, on, sourceLabel = "取材", sour
           <span className="i2-muted">{`点击率（存储值）${ctr}`}</span>
         </dd></div>
       </dl>
-      <footer className="i2-channel-foot">
-        <span className="i2-channel-key" title="频道名称">{footerName}</span>
+      {(footerName !== name || actions) && <footer className="i2-channel-foot">
+        {footerName !== name && <span className="i2-channel-key" title="频道名称">{footerName}</span>}
         {actions && <span className="rd-row-actions">{actions}</span>}
-      </footer>
+      </footer>}
     </article>
   );
 }

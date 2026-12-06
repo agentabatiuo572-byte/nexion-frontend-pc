@@ -95,6 +95,8 @@ const PRIVACY_STATUS: Record<string, string> = { DRAFT: "草稿", PUBLISHED: "�
 const queueTitle = (action: string) => action.replace("披露适用地区版本矩阵", "生效版本设置").replace("披露适用地区", "适用范围");
 const STATUS_TEXT: Record<string, string> = { published: "已发布", draft: "草稿", archived: "已归档", superseded: "已取代", pending: "待处理", active: "已启用", disabled: "已停用", pending_review: "待发布复核" };
 const statusZh = (status?: string) => STATUS_TEXT[(status ?? "").toLowerCase()] ?? "未知状态";
+/** 「状态」列和字段里的写法：前面已有「状态」二字，读不出的只写「未知」（05 TX-40）。statusZh 还写进审批单的改前原文，那里不改。 */
+const statusCell = (status?: string) => STATUS_TEXT[(status ?? "").toLowerCase()] ?? "未知";
 const languageText = (scope?: string, format: "compact" | "full" = "compact") => {
   const names = (scope ?? "").split("+").filter(Boolean).map((code) => LANGUAGE_NAME[code] ?? code);
   if (!names.length) return "—";
@@ -184,7 +186,7 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
         // 去掉 default- 后和发出的版本一样、原值却不同时写原值，不然像是已经改成功。
         const shown = document.version.replace(/^default-/, "");
         const version = shown === op.document.version.replace(/^default-/, "") && document.version !== op.document.version ? document.version : shown;
-        return `查到隐私政策现在是${PRIVACY_STATUS[document.status] ?? "状态待核实"}，正文版本 ${version}。`;
+        return `查到隐私政策现在${PRIVACY_STATUS[document.status] ? `是${PRIVACY_STATUS[document.status]}` : "状态未知"}，正文版本 ${version}。`;
       }
       if (op.kind !== "legal-save" && op.kind !== "legal-transition") return "这条操作查不到结果。";
       // 查证的是原操作的语言、地区和版本，不是页面现在选的范围（REV2-02）。
@@ -193,7 +195,7 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
       setLegalFocus((current) => ({ locale, jurisdiction, nonce: (current?.nonce ?? 0) + 1 }));
       setLegalNonce((value) => value + 1);
       const found = (await fetchLegalTermsAdmin(locale, jurisdiction)).find((row) => row.version === version);
-      return `查到 ${LEGAL_LOCALE[locale] ?? locale} · ${jurisdiction} ${version}：${found ? `现在是${LEGAL_STATUS[found.status] ?? "状态待核实"}` : "这个范围没有这个版本"}。`;
+      return `查到 ${LEGAL_LOCALE[locale] ?? locale} · ${jurisdiction} ${version}：${found ? (LEGAL_STATUS[found.status] ? `现在是${LEGAL_STATUS[found.status]}` : "现在状态未知") : "这个范围没有这个版本"}。`;
     },
   });
 
@@ -401,7 +403,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
       confirmLabel: `提交${labels[action]}审批`,
       detail: <>{effects[action]}</>,
       statedBrief: { impact: effects[action], check: "核对适用范围和状态，理由写清依据或工单号。" },
-      facts: <Facts><Fact k="适用范围">{item.code} · {item.name}</Fact><Fact k="状态"><Change from={statusZh(item.status)} to={statusZh(statuses[action])} /></Fact></Facts>,
+      facts: <Facts><Fact k="适用范围">{item.code} · {item.name}</Fact><Fact k="状态"><Change from={statusCell(item.status)} to={statusCell(statuses[action])} /></Fact></Facts>,
       run: async (reason) => {
         const def = findHighOp("i5_jurisdiction_status")!;
         await submit(`jur:${item.code}`, {
@@ -421,7 +423,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     effect: irreversibleApproval,
     confirmLabel: "提交审批",
     statedBrief: { impact: `批准后这个适用范围从目录删除，代码 ${item.code} 不能再次使用。`, check: "确认这个适用范围不再需要，理由写清依据或工单号。" },
-    facts: <Facts><Fact k="适用范围">{item.code} · {item.name}</Fact><Fact k="状态">{statusZh(item.status)}</Fact></Facts>,
+    facts: <Facts><Fact k="适用范围">{item.code} · {item.name}</Fact><Fact k="状态">{statusCell(item.status)}</Fact></Facts>,
     run: async (reason) => {
       const def = findHighOp("i5_jurisdiction_delete")!;
       await submit(`jur:${item.code}`, {
@@ -463,7 +465,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
       facts: <div className="rd-stack">{current && <Facts><Fact k="适用范围">{current.code} · {nameOf(current.code, current.name)}</Fact><Fact k="当前">{current.version} · {current.countryCodes.join("、") || "未配置国家"}</Fact></Facts>}
         <Fold inset title="各版本的生效日期" summary={`${mappableRows.length} 个版本`}>
           <RecordList label="可选的披露版本" records={mappableRows.map((row) => ({
-            id: versionKey(row), value: row.version, object: `${row.jurisdiction} · 生效日期 ${row.effectiveDate || "日期未提供"}`,
+            id: versionKey(row), value: row.version, object: `${row.jurisdiction} · 生效日期 ${row.effectiveDate || "—"}`,
             status: current && compareVersionsDesc(row.version, current.version) > 0 ? <StatusTag tone="warn">旧版本，选了用户会看回旧内容</StatusTag> : undefined,
           }))} />
         </Fold></div>,
@@ -502,7 +504,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     effect: irreversibleApproval,
     confirmLabel: "提交归档审批",
     statedBrief: { impact: "批准后这个适用范围不再有生效版本，归档的设置不能恢复，要用时重新新增。", check: "核对适用范围和版本，理由写清依据或工单号。" },
-    facts: <Facts><Fact k="涉及用户" lead={j.affected > 0} unit={j.affected > 0 && !isSmall(j.affected) ? "人" : undefined}>{isSmall(j.affected) ? SMALL_SAMPLE : j.affected > 0 ? count(j.affected) : "暂无适用用户"}</Fact><Fact k="适用范围">{j.code} · {nameOf(j.code, j.name)}</Fact><Fact k="生效版本"><Change from={j.version} to="无" /></Fact><Fact k="后果" tone="danger">这个适用范围的用户读不到披露</Fact></Facts>,
+    facts: <Facts><Fact k="涉及用户" lead={j.affected > 0} unit={j.affected > 0 && !isSmall(j.affected) ? "人" : undefined}>{isSmall(j.affected) ? SMALL_SAMPLE : j.affected > 0 ? count(j.affected) : "无"}</Fact><Fact k="适用范围">{j.code} · {nameOf(j.code, j.name)}</Fact><Fact k="生效版本"><Change from={j.version} to="无" /></Fact><Fact k="后果" tone="danger">这个适用范围的用户读不到披露</Fact></Facts>,
     run: async (reason) => {
       const def = findHighOp("i5_matrix_archive")!;
       await submit(`jur:${j.code}`, {
@@ -640,7 +642,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
         ? "批准后用户还看当前版本；「调整生效版本」换成这版后，用户原来的确认失效，之后也能切回旧版本或归档生效设置。这个版本封存，不能再改或删除。"
         : "批准后用户还读不到披露，「设置生效版本」选了这版才显示。这个版本封存，不能再改或删除。", check: change.onlySummary ? "这次只改了总文，核对总文的新旧对照，理由写清版本依据。" : `核对总文和七章的${languageNames(row.languageScope)}内容，理由写清版本依据。` },
       facts: <>
-        <Facts><Fact k="适用范围">{row.jurisdiction} · {nameOf(row.jurisdiction)}</Fact><Fact k="版本"><Change from={current?.version ?? j?.version ?? "无生效版"} to={row.version} /></Fact><Fact k="语言">{scopeChanged ? <Change from={languageText(current?.languageScope)} to={languageText(row.languageScope)} /> : languageText(row.languageScope)}</Fact><Fact k="切换后确认失效">{isSmall(affected) ? SMALL_SAMPLE : `${count(affected)} 人，现在未确认 ${count(pendingAck)} 人`}，近 7 天拦截 {count(row.blocked ?? j?.blocked ?? 0)} 次 <Explain label="不确认会怎样" content={confirmationGates.length ? `切换后没确认的用户做${confirmationGates.join("、")}时会被拦下。` : exchangeRestricted ? "现在没有要先确认才能做的操作，不确认也不影响使用；兑换的阻断和确认无关。" : "现在没有受限动作，不确认也不影响使用。"} /></Fact><Fact k="改动" tone={change.onlySummary ? "warn" : undefined}>{change.headline}</Fact></Facts>
+        <Facts><Fact k="适用范围">{row.jurisdiction} · {nameOf(row.jurisdiction)}</Fact><Fact k="版本"><Change from={current?.version ?? j?.version ?? "无"} to={row.version} /></Fact><Fact k="语言">{scopeChanged ? <Change from={languageText(current?.languageScope)} to={languageText(row.languageScope)} /> : languageText(row.languageScope)}</Fact><Fact k="切换后确认失效">{isSmall(affected) ? SMALL_SAMPLE : `${count(affected)} 人，现在未确认 ${count(pendingAck)} 人`}，近 7 天拦截 {count(row.blocked ?? j?.blocked ?? 0)} 次 <Explain label="不确认会怎样" content={confirmationGates.length ? `切换后没确认的用户做${confirmationGates.join("、")}时会被拦下。` : exchangeRestricted ? "现在没有要先确认才能做的操作，不确认也不影响使用；兑换的阻断和确认无关。" : "现在没有受限动作，不确认也不影响使用。"} /></Fact><Fact k="改动" tone={change.onlySummary ? "warn" : undefined}>{change.headline}</Fact></Facts>
         <PublishDiff current={current} target={row} />
       </>,
       businessForm: {
@@ -701,7 +703,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
     const status = row.status.toLowerCase();
     const mapping = jurisdictions.find((item) => item.code === row.jurisdiction);
     if (mapping?.status.toLowerCase() === "published" && mapping.version === row.version && ["published", "superseded"].includes(status) && !issues.has(row.jurisdiction)) return { text: "生效中", tone: "ok" };
-    return { text: statusZh(row.status), tone: status === "draft" ? "neutral" : status === "published" ? "progress" : "done" };
+    return { text: statusCell(row.status), tone: status === "draft" ? "neutral" : status === "published" ? "progress" : "done" };
   };
   const stats = data.stats;
   const jur = jurCode ? jurisdictions.find((item) => item.code === jurCode) ?? null : null;
@@ -835,8 +837,8 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
               <Tr key={j.code} selected={j.code === jurCode} onOpen={() => openRegion(j.code)}>
                 <Td><Cell main={`${j.code} · ${nameOf(j.code, j.name)}`} sub={j.countryCodes?.join() === j.code ? undefined : `适用 ${j.countryCodes?.join("、") || "未配置"}`} /></Td>
                 <Td><Cell num main={j.version} sub={listTime(j.publishedAt)} /></Td>
-                <Td>{issues.has(j.code) ? <StatusTag tone="danger">版本有问题</StatusTag> : <StatusTag tone={archived ? "done" : "ok"}>{archived ? statusZh(j.status) : "生效中"}</StatusTag>}</Td>
-                <Td>{j.affected === 0 ? <Cell main={<span className="rd-weak">暂无适用用户</span>} /> : isSmall(j.affected) ? <Cell main={SMALL_SAMPLE} />
+                <Td>{issues.has(j.code) ? <StatusTag tone="danger">版本有问题</StatusTag> : <StatusTag tone={archived ? "done" : "ok"}>{archived ? statusCell(j.status) : "生效中"}</StatusTag>}</Td>
+                <Td>{j.affected === 0 ? <Cell main={<span className="rd-weak">无适用用户</span>} /> : isSmall(j.affected) ? <Cell main={SMALL_SAMPLE} />
                   : <Cell main={<InlineMeter value={j.ackProgress / 100} text={ackText(j.ackProgress)} tone={pendingAck > 0 ? "progress" : "ok"} />} sub={`未确认 ${count(pendingAck)} · 共 ${count(j.affected)} 人`} />}</Td>
                 {canPublish && <Td align="right">{archived ? <span className="rd-note">要用时重新新增</span> : <span className="rd-row-actions">
                   <Button size="sm" disabledReason={switchBlocked(j.code)} onClick={() => configMatrix(j)}>调整生效版本</Button>
@@ -889,7 +891,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
             return (
               <Tr key={item.code}>
                 <Td><Cell main={`${item.code} · ${item.name}`} /></Td>
-                <Td><StatusTag tone={status === "active" ? "ok" : status === "disabled" ? "warn" : "done"}>{statusZh(item.status)}</StatusTag></Td>
+                <Td><StatusTag tone={status === "active" ? "ok" : status === "disabled" ? "warn" : "done"}>{statusCell(item.status)}</StatusTag></Td>
                 <Td align="right"><Cell num main={item.referencedVersionCount} /></Td>
                 <Td>{item.hasActiveMapping ? "已配置" : "未配置"}</Td>
                 <Td><Cell main={operatorText(item.lastOperator)} sub={<ListTime value={item.updatedAt} />} title={item.lastOperator} /></Td>
@@ -1002,7 +1004,7 @@ function regionPoints(jur: DisclosureJurisdictionView, issue: string | undefined
       ? { label: "生效版本", value: `无，${jur.version} 已归档，这个适用范围的用户读不到披露` }
       : { label: "生效版本", value: `${jur.version} · ${timeText(jur.publishedAt)} 起`, state: issue ? "danger" : undefined, reason: issue },
     ...(jur.countryCodes?.join() === jur.code ? [] : [{ label: "适用国家/地区", value: jur.countryCodes?.join("、") || "未配置" }]),
-    { label: "用户", value: jur.affected === 0 ? "暂无适用用户" : isSmall(jur.affected) ? SMALL_SAMPLE : `共 ${count(jur.affected)} 人，已确认 ${count(ackedOf(jur))} 人（${ackText(jur.ackProgress)}）` },
+    { label: "用户", value: jur.affected === 0 ? "无" : isSmall(jur.affected) ? SMALL_SAMPLE : `共 ${count(jur.affected)} 人，已确认 ${count(ackedOf(jur))} 人（${ackText(jur.ackProgress)}）` },
     { label: "未确认被拦截", value: `${count(jur.blocked)} 次（近 7 天）` },
     { label: "要不要处理", value: archived ? "归档的设置不用处理，要用时重新新增" : isSmall(jur.affected) || pendingAck > 0 ? todo : "没有未确认的用户" },
   ];

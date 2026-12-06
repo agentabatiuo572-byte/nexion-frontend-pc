@@ -105,7 +105,7 @@ export function whenText(row: CampaignRow): string {
   if (row.st === "draft") return "还没排期";
   if (row.st === "sending") return "正在写入用户通知";
   if (row.st === "sent") return "已发出";
-  if (row.st === "cancelled") return "已取消，不会发送";
+  if (row.st === "cancelled") return "不会发送";
   return row.schedule && row.schedule !== "-" ? row.schedule : "没有发出";
 }
 
