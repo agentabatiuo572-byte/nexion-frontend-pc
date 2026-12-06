@@ -2,7 +2,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useRef, useState, type ReactNode } from "react";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
-import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleDashed, CircleDot, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow, XCircle, type LucideIcon } from "lucide-react";
 import {
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, ListTime, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Steps, Table, TableLoading, TableMessage, Td, Th, Timeline, Tr,
@@ -28,8 +28,10 @@ import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDE
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
 const e4Amount = (value: number | string | null) => orderAmount(value);
 const e4Money = (value: number | string | null) => `${e4Amount(value)} USDT`;
-/** 订单列表里的往来金额（订单金额、实退）用角色二青，0 淡一档（VS-17）；「—」不上色。 */
-const e4Flow = (value: number | string | null) => value === null ? e4Amount(value) : <span className={Number(value) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{e4Amount(value)}</span>;
+/** 订单列表里的往来金额（订单金额、实退）用角色二青，0 淡一档（VS-17）；「—」用弱文字色，和真 0 分开（TX-31）。 */
+const e4Flow = (value: number | string | null) => value === null ? <span className="rd-weak">{e4Amount(value)}</span> : <span className={Number(value) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{e4Amount(value)}</span>;
+/** 筛成一种状态时它就是这张表的默认状态：灰字，图标仍是这个状态原来的图标（同 StatusTag 按状态色给的默认图标），颜色留给例外行（VS-21，同 D4）。 */
+const SINGLE_STATE_ICON: Partial<Record<StateTone, LucideIcon>> = { ok: CheckCircle2, danger: XCircle, progress: CircleDashed, done: CircleDot };
 /** 「26天6小时」写成「26 天 6 小时」（TX-27）：只在数字和单位之间加空格，后端给的时长不变。 */
 const ageText = (age: string) => age.replace(/(\d)(?=[^\d\s.,])/g, "$1 ").replace(/([^\d\s.,])(?=\d)/g, "$1 ");
 /** 「下单至今」悬停看下单时间（TX-27），读不出下单时间时不给悬停。 */
@@ -337,10 +339,11 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
               </TableMessage>
                 : orders.map((order) => {
                   const state = ctx.orderState(order);
+                  const single = query.state !== "" && state === query.state;
                   return (
                     <Tr key={order.id} selected={ctx.selOrder?.id === order.id} onOpen={() => ctx.openOrder(order)}>
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" data-e4-order-trigger title={order.id} aria-label={`查看订单 ${order.id}`} aria-haspopup="dialog" onClick={() => ctx.openOrder(order)}>{shortNo(order.id)}</button>} /></Td>
-                      <Td><Cell main={<StatusTag tone={ORDER_STATE_TONE[state] ?? "neutral"}>{ORDER_STATES.includes(state) ? stateLabel(state) : "未知"}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
+                      <Td><Cell main={<StatusTag tone={single ? "neutral" : ORDER_STATE_TONE[state] ?? "neutral"} icon={single ? SINGLE_STATE_ICON[ORDER_STATE_TONE[state]] : undefined}>{ORDER_STATES.includes(state) ? stateLabel(state) : "未知"}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
                       {columns.isVisible("user") && <Td>{order.nickname === undefined ? <Cell mono main={order.user} />
                         : <Cell title={nickOf(order) ? `${nickOf(order)} · ${order.user}` : undefined} main={nickOf(order) ?? <span className="rd-weak">—</span>} sub={<span data-mono>{order.user}</span>} />}</Td>}
                       {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount

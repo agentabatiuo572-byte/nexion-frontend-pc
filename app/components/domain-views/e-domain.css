@@ -1071,10 +1071,11 @@
 /* E6 任务节奏：统计带已经在面板里，不再自带一层底和边，浅色下不出现卡中卡（BUG-419 E6-2）。 */
 :root[data-theme] .e6-rhythm .rd-stats.rd-stats { padding: 0; box-shadow: none; }
 
-/* 列表按信息类别分色（06 VS-17）：E5 本月收益（含第二行预估）是往来的钱，用角色二青，0 同色淡一档。
-   只管表格；抽屉和确认框里同一个组件仍按 VS-14 用正文色。单位、「预估」「—」照旧弱色。 */
+/* 列表按信息类别分色（06 VS-17）：E5 本月收益的已到账是往来的钱，用角色二青，0 同色淡一档（和 rd-cat-flow、rd-cat-zero 同一取值）。
+   第二行预估是按当前配置算的估算，不上色，跟 .e5-sub 弱色。只管表格；抽屉里同一个组件仍按 VS-14 用正文色。
+   没有设备月数据的「—」用弱文字色，和真 0 分开（TX-31）。 */
 .e5-income-col .e5-amount { color: var(--rd-role-2); }
 .e5-income-col .e5-amount[data-zero] { color: color-mix(in oklab, var(--rd-role-2) 55%, var(--rd-text-3)); }
-.e5-income-col .e5-income-range .e5-raw-amount { color: var(--rd-role-2); }
+.e5-income-col .e5-empty-value { color: var(--rd-text-3); }
 /* 外层 rd-cat-flow / rd-cat-zero 已经给了类别色，里面原值提示的 0 不再改成灰，跟外层走。 */
 .rd-cat-flow .e6-original [data-zero] { color: inherit; }
