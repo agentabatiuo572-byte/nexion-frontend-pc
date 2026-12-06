@@ -734,7 +734,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   };
 
   const createCommand = (userId: string, userNo: string, input: CreateInput, operator: string, retry = false) => sendCommand(
-    { kind: "create", label: `${KIND_LABEL.create} · ${userNo} · ${input.direction === "CREDIT" ? "+" : "-"}${money(input.amount)} ${nexGridBrandText(input.asset)}`, target: userId, userNo, input, operator },
+    { kind: "create", label: `${KIND_LABEL.create} · ${userNo} · ${input.direction === "CREDIT" ? "增加" : "扣减"} ${money(input.amount)} ${nexGridBrandText(input.asset)}`, target: userId, userNo, input, operator },
     (key) => createUserAssetAdjustment(userId, { ...input, operator, idempotencyKey: key }),
     async (result) => {
       const draft = draftRef.current;
@@ -781,7 +781,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     const userNo = text(contextAccount.userNo);
     const input: CreateInput = { asset, direction, amount: amountInput, reasonCode, reason: reasonTrim, evidenceRef: evidenceTrim };
     const generation = contextGeneration.current;
-    const shownAmount = `${direction === "CREDIT" ? "+" : "-"}${money(amountInput)}`;
+    const shownAmount = <><span className="c3-fact-dir">{direction === "CREDIT" ? "增加" : "扣减"}</span> {money(amountInput)}</>;
     openConfirm({
       briefKind: "funds",
       action: `提交${direction === "CREDIT" ? "增加" : "扣减"}调整申请 · ${money(amountInput)} ${nexGridBrandText(asset)}`,
