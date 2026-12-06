@@ -77,14 +77,6 @@ function usdtText(value: string) {
   return operatorCopyText(value).replace(/\$(-?[\d,]*\d(?:\.\d+)?)/g, (_, num: string) => `${g4Amount(num.replace(/,/g, ""))} USDT`);
 }
 
-/** 列表里的累计产出：往来的钱用角色二青，0 淡一档，单位弱色（VS-17）；后端给的不是「$数字」时按原文显示，不上色。 */
-function lifetimeCell(value: string) {
-  const match = /^\$(-?[\d,]*\d(?:\.\d+)?)$/.exec(value.trim());
-  if (!match) return usdtText(value);
-  const num = match[1].replace(/,/g, "");
-  return <><span className={Number(num) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{g4Amount(num)}</span> <span className="rd-weak">USDT</span></>;
-}
-
 /** 后端「时间 操作人 原状态->新状态:理由」这一串：时间按业务时区，状态写中文；认不出的原样显示。 */
 function marketChangeText(raw: string) {
   if (!raw) return "—";
@@ -1593,7 +1585,7 @@ function G4GenesisPage() {
                 <Td><Cell main={<span data-mono>{node.id}</span>} title={node.id} /></Td>
                 <Td><Cell main={<span data-mono>{node.owner}</span>} title={node.owner} /></Td>
                 <Td><Cell main={operatorCopyText(node.source)} /></Td>
-                <Td align="right"><Cell num main={lifetimeCell(node.lifetimeDividend)} /></Td>
+                <Td align="right"><Cell num main={usdtText(node.lifetimeDividend)} /></Td>
                 <Td><StatusTag tone={node.statusTone === "danger" || node.statusTone === "bad" ? "danger" : node.statusTone === "warn" ? "warn" : node.statusTone === "ok" ? "ok" : "neutral"} icon={node.statusTone === "danger" || node.statusTone === "bad" || node.statusTone === "warn" || node.statusTone === "ok" ? undefined : CircleDot}>{operatorCopyText(node.statusLabel)}</StatusTag></Td>
               </Tr>
             ))}

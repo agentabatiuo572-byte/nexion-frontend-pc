@@ -1448,16 +1448,15 @@ function G2ExchangePage() {
         )}
         <Table label="排队中的兑换" className="g2x-queue-table" data-tight="">
           <thead>
-            <tr><Th>兑换单号</Th><Th>用户</Th><Th align="right">兑换</Th><Th>排队原因</Th><Th>排队时间</Th></tr>
+            <tr><Th>兑换单号</Th><Th>用户</Th><Th align="right">兑换</Th><Th>排队时间</Th></tr>
           </thead>
           <tbody>
-            {queue.length === 0 && <TableMessage columns={5}>没有排队中的兑换。</TableMessage>}
+            {queue.length === 0 && <TableMessage columns={4}>没有排队中的兑换。</TableMessage>}
             {queue.map((order) => (
               <Tr key={order.exchangeNo} selected={order.exchangeNo === queueDrawer} onOpen={busy ? undefined : () => setQueueDrawer(order.exchangeNo)}>
                 <Td><ExchangeNo value={order.exchangeNo} /></Td>
-                <Td><Cell main={order.userNo} sub={operatorNicknameText(order.nickname)} title={`${order.userNo} · ${operatorNicknameText(order.nickname)}`} /></Td>
+                <Td grow><Cell main={order.userNo} sub={operatorNicknameText(order.nickname)} title={`${order.userNo} · ${operatorNicknameText(order.nickname)}`} /></Td>
                 <Td align="right"><Cell num main={<><span className={Number(order.toAmount) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{assetNum(order.toAmountText ?? order.toAmount, order.toAsset)}</span> <span className="rd-weak">{order.toAsset}</span></>} sub={<><span className={Number(order.fromAmount) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{assetNum(order.fromAmountText ?? order.fromAmount, order.fromAsset)}</span> {order.fromAsset} 换</>} /></Td>
-                <Td grow><Cell main={queueReasonText(order)} title={queueReasonText(order)} /></Td>
                 <Td><Cell num main={<ListTime value={order.createdAt} />} /></Td>
               </Tr>
             ))}
