@@ -23,12 +23,12 @@ import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { E4PendingCommand, EOrder, EViewCtx } from "./types";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorScope } from "../advisor-scope";
-import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, orderAmount, stateLabel, type E4Query } from "./data";
+import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, ORDER_STATES, orderAmount, stateLabel, type E4Query } from "./data";
 
 /** 显示用金额：按全站金额写法（orderAmount），不舍入；请求和校验用原值。 */
 const e4Amount = (value: number | string | null) => orderAmount(value);
 const e4Money = (value: number | string | null) => `${e4Amount(value)} USDT`;
-/** 列表里的往来金额（订单金额、实退、待结算收益）用角色二青，0 淡一档（VS-17）；「—」不上色。 */
+/** 订单列表里的往来金额（订单金额、实退）用角色二青，0 淡一档（VS-17）；「—」不上色。 */
 const e4Flow = (value: number | string | null) => value === null ? e4Amount(value) : <span className={Number(value) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{e4Amount(value)}</span>;
 /** 「26天6小时」写成「26 天 6 小时」（TX-27）：只在数字和单位之间加空格，后端给的时长不变。 */
 const ageText = (age: string) => age.replace(/(\d)(?=[^\d\s.,])/g, "$1 ").replace(/([^\d\s.,])(?=\d)/g, "$1 ");
@@ -90,10 +90,10 @@ function OrdinaryRefundImpact({ impact, compact = false }: { impact: E4RefundImp
       {compact ? <Table label="普通订单退款任务与收益">
         <thead><tr><Th>任务</Th><Th align="right">项数</Th><Th align="right">USDT</Th><Th align="right">UVT</Th></tr></thead>
         <tbody>
-          <tr><Td>完成待结算</Td><Td align="right">{pending ? pending.taskCount.toLocaleString("en-US") : "未知"}</Td><Td align="right">{pending ? e4Flow(pending.usdtAmount) : "未知"}</Td><Td align="right">{pending ? e4Flow(pending.uvtAmount) : "未知"}</Td></tr>
+          <tr><Td>完成待结算</Td><Td align="right">{pending ? pending.taskCount.toLocaleString("en-US") : "未知"}</Td><Td align="right">{pending ? e4Amount(pending.usdtAmount) : "未知"}</Td><Td align="right">{pending ? e4Amount(pending.uvtAmount) : "未知"}</Td></tr>
           <tr><Td>未完成待停止</Td><Td align="right">{impact.runtimeComplete && impact.unfinishedTaskCount !== null ? impact.unfinishedTaskCount.toLocaleString("en-US") : "未知"}</Td><Td align="right">—</Td><Td align="right">—</Td></tr>
           <tr><Td>已停止</Td><Td align="right">{impact.stoppedTaskCount.toLocaleString("en-US")}</Td><Td align="right">—</Td><Td align="right">—</Td></tr>
-          <tr><Td>已到账保留</Td><Td align="right">{impact.creditedRetained.taskCount.toLocaleString("en-US")}</Td><Td align="right">{e4Flow(impact.creditedRetained.usdtAmount)}</Td><Td align="right">{e4Flow(impact.creditedRetained.uvtAmount)}</Td></tr>
+          <tr><Td>已到账保留</Td><Td align="right">{impact.creditedRetained.taskCount.toLocaleString("en-US")}</Td><Td align="right">{e4Amount(impact.creditedRetained.usdtAmount)}</Td><Td align="right">{e4Amount(impact.creditedRetained.uvtAmount)}</Td></tr>
         </tbody>
       </Table> : <Facts>
         <Fact k="完成待结算" unit={pending ? "项" : undefined}>{pending ? pending.taskCount.toLocaleString("en-US") : "未知"}</Fact>
@@ -340,7 +340,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
                   return (
                     <Tr key={order.id} selected={ctx.selOrder?.id === order.id} onOpen={() => ctx.openOrder(order)}>
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" data-e4-order-trigger title={order.id} aria-label={`查看订单 ${order.id}`} aria-haspopup="dialog" onClick={() => ctx.openOrder(order)}>{shortNo(order.id)}</button>} /></Td>
-                      <Td><Cell main={<StatusTag tone={ORDER_STATE_TONE[state] ?? "neutral"}>{stateLabel(state)}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
+                      <Td><Cell main={<StatusTag tone={ORDER_STATE_TONE[state] ?? "neutral"}>{ORDER_STATES.includes(state) ? stateLabel(state) : "未知"}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
                       {columns.isVisible("user") && <Td>{order.nickname === undefined ? <Cell mono main={order.user} />
                         : <Cell title={nickOf(order) ? `${nickOf(order)} · ${order.user}` : undefined} main={nickOf(order) ?? <span className="rd-weak">—</span>} sub={<span data-mono>{order.user}</span>} />}</Td>}
                       {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount

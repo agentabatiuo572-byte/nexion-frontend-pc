@@ -93,7 +93,7 @@ export function E6YieldComparisonPanel({ ctx, ready }: { ctx: EViewCtx; ready: b
                 : <StatusTag tone={pending.ticketId ? "progress" : "warn"} explain={pending.ticketId ? "另一位超级管理员批准后才换成新商品。" : "原操作已保存，到上方记录里查询结果。"}>{pending.ticketId ? bindingEffect(r).tag : "更换结果未知"}</StatusTag>)}
             </div></Td>
             {phone || r.available
-              ? <><Td align="right" data-num=""><span className={Number(r.dailyUsdtText) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}><E6Amount raw={r.dailyUsdtText} precision={usdtPrecision} currency="USDT" /></span></Td><Td align="right" data-num=""><span className={Number(r.dailyNexText) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}><E6Amount raw={r.dailyNexText} precision={uvtPrecision} currency="UVT" /></span></Td></>
+              ? <><Td align="right" data-num=""><E6Amount raw={r.dailyUsdtText} precision={usdtPrecision} currency="USDT" /></Td><Td align="right" data-num=""><E6Amount raw={r.dailyNexText} precision={uvtPrecision} currency="UVT" /></Td></>
               : <Td colSpan={2} className="e6-yield-off"><Conclusion state="warn" explainTitle={inApp(r) ? "为什么不显示" : "为什么不可用"} explain={r.productNo ? "绑定的商品已下架、商城里看不到，或 USDT、UVT 日收益不完整。可点「更换选品」换一件在售商品。" : "这一位还没有绑定商品。可点「更换选品」选一件在售商品。"}>{r.productNo ? inApp(r) ? "商品不可用，App 引导暂不显示" : "商品不可用" : inApp(r) ? "未选商品，App 引导暂不显示" : "请选一件在售商品"}</Conclusion></Td>}
             {showActions && <Td sticky="end">{!phone && <Button size="sm" disabledReason={blockReason(r)} onClick={() => setPick({ row: r, skuId: "" })}>更换选品</Button>}</Td>}
           </Tr>;
