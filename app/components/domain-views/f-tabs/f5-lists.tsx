@@ -39,7 +39,7 @@ export function F5PendingList({ rows, count, statusFiltered }: { rows: readonly 
                   <Td><Cell main={<span data-mono>{row.sourceRef}</span>} sub={operatorNicknameText(row.sourceUserName)} title={row.sourceRef} /></Td>
                   <Td align="right"><Cell num main={<Money value={row.basisUsdt} currency="USDT" />} /></Td>
                   <Td><Cell main={<StatusTag tone="neutral" icon={Clock3} explain="USDT、UVT 都还没算。">等价格</StatusTag>} /></Td>
-                  <Td><Cell num main={<ListTime value={rawTime(row.ts)} />} sub={<>到期 {row.unlockAt ? <ListTime value={rawTime(row.unlockAt)} /> : "—"}</>} /></Td>
+                  <Td><Cell num main={<ListTime value={rawTime(row.ts)} />} sub={row.unlockAt ? <ListTime value={rawTime(row.unlockAt)} /> : "—"} /></Td>
                 </Tr>
               ))}
         </tbody>

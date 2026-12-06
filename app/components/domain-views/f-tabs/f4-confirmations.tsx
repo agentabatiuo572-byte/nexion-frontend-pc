@@ -115,7 +115,7 @@ export function f4Confirmation(ctx: FViewCtx, snapshot: F4ConfirmationSnapshot, 
   const usage = data.quotaUsages.find(row => action === `F.quota.usage.${row.id}.status`)!;
   const paramKey = action;
   const productName = (usage: typeof data.quotaUsages[number]) => data.quotaRows.find(row => (usage.quotaCode && row.quotaCode === usage.quotaCode) || (usage.productNo && row.productNo === usage.productNo))?.name ?? (usage.productNo || usage.quotaCode);
-  const money = (value: number | string | null | undefined) => value == null ? "—" : `${String(value)} USDT`;
+  const money = (value: number | string | null | undefined) => value == null ? "尚未认可" : `${String(value)} USDT`;
   let spec: McSpec;
   switch (true) {
     case action === "settle": {
