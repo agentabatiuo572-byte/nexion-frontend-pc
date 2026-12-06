@@ -588,8 +588,8 @@ const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => Reac
   exchange: { title: "兑换记录", sub: (row) => mono(row.bizNo), facts: (row) => [
     ["金额", amountText(row.amount, row.asset)], ["类型", formatD4Subtype(row.bizType)], ["方向", DIRECTION[asText(row.direction, "").toUpperCase()] ?? "—"], ["币种", assetText(row.asset) || "—"], ["时间", detailTime(row.createdAt)],
   ] },
-  notification: { title: "通知", sub: (row) => asText(row.notificationId), facts: (row) => [
-    ["标题", nexGridBrandText(asText(row.title))], ["类型", formatC1NotificationType(row.type)], ["推送", pushText(row)], ["已读", readText(row)], ["创建时间", detailTime(row.createdAt)],
+  notification: { title: "通知", sub: (row) => mono(row.notificationId), facts: (row) => [
+    ["标题", nexGridBrandText(asText(row.title))], ["类型", formatC1NotificationType(row.type)], ["推送", pushText(row)], ["已读", ({ 已读: "是", 未读: "否" } as Record<string, string>)[readText(row)] ?? readText(row)], ["创建时间", detailTime(row.createdAt)],
   ] },
   order: { title: "商城订单", sub: (row) => mono(row.orderNo), facts: (row) => [
     ["金额", amountText(row.amount)], ["状态", orderStatus(row)], ["商品", asText(row.skuName)], ["机房", datacenterNameText(asText(row.dcLocation))], ["下单时间", detailTime(row.orderedAt)],
@@ -2103,10 +2103,10 @@ export default function UserDetailPage() {
 
         {recordsPresent && <div id={nav.anchor("records")}>
           <Fold title="记录" icon={FileClock} tone="role-other" summary={foldSummary("records", recordsAlert || recordsFailed, recordsText)} alertTone={recordsFailed || failedPushCount + orderExceptions > 0 ? "danger" : "warn"} {...foldProps("records", recordsAlert || recordsFailed)}>
-            <Block title="参与与通知" {...listProps("notification")} section={detail.notifications} sub="最多 20 条" issue={failedPushCount > 0 ? `${failedPushCount} 条推送失败` : undefined} issueTone="danger" explain="未读、待推送和失败是另外算的总数，不是这些行相加。点通知编号看时间证据。">
+            <Block title="参与与通知" {...listProps("notification")} section={detail.notifications} sub="最多 20 条" issue={failedPushCount > 0 ? `${failedPushCount} 条推送失败` : undefined} issueTone="danger" explain="未读、待发送和失败是另外算的总数，不是这些行相加。点通知编号看时间证据。">
               <Values rows={[
                 ["未读", `${numberLabel(detail.notifications?.unreadCount)} 条`],
-                ["待推送", `${numberLabel(detail.notifications?.pendingPushCount)} 条`],
+                ["待发送", `${numberLabel(detail.notifications?.pendingPushCount)} 条`],
                 ["失败", failedPushCount > 0 ? <StatusTag key="failed" tone="danger">{numberLabel(failedPushCount)} 条</StatusTag> : `${numberLabel(detail.notifications?.failedPushCount)} 条`],
               ]} />
               <RecordTable label="参与与通知" rows={notifications} columns={notificationColumns} {...recordProps("notification")} />

@@ -279,11 +279,11 @@ function quietMoney(value: unknown) {
   return shown === null || !/[1-9]/.test(shown) ? <span className="rd-weak">{moneyOf(value)}</span> : money(shown);
 }
 
-function signedAmount(row: Pick<Row, "amount" | "direction">, digits = 2, flip = false) {
+/** 调整金额写方向，不靠正负号（05 TX-19）：「增加 100」「扣减 100」，币种由调用处接。冲正框传 flip，写冲正单自己的方向。 */
+function directedText(row: Pick<Row, "amount" | "direction">, flip = false) {
   const amount = decimal(row.amount);
   if (amount === null) return "—";
-  const credit = (upper(row.direction) === "CREDIT") !== flip;
-  return `${credit ? "+" : "-"}${money(amount, digits)}`;
+  return `${(upper(row.direction) === "CREDIT") !== flip ? "增加" : "扣减"} ${money(amount)}`;
 }
 
 /** 列表里的调整金额是往来的钱（06 VS-17）：数字青色，0 淡一档；「—」和币种弱色。 */
@@ -859,7 +859,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     : row.reversedBy ? "这笔已冲正过"
       : upper(row.status) !== "APPROVED" ? "只有已批准的原单能冲正" : undefined;
 
-  /** 每个框的事实。驳回、撤回框的关键数字是被决定的那笔，写「申请调整金额」（VS-102）。批准增加余额的框把覆盖率写成一行（和提现审核放行框一样）。 */
+  /** 每个框的事实。驳回、撤回框的关键数字是被决定的那笔，写「申请调整金额」（VS-102）。关键数字前写方向（TX-19），方向是字，用值的字号，大字只给数字。批准增加余额的框把覆盖率写成一行（和提现审核放行框一样）。 */
   const decisionFacts = (latest: UserAssetAdjustmentDetail, kind: Kind, coverageSettled = false) => {
     const row = latest.adjustment ?? {};
     const no = text(row.adjustmentNo, "");
@@ -869,11 +869,12 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     const flip = kind === "reverse";
     const balance = kind === "approve" || kind === "reverse" ? detailBalance(latest, flip) : null;
     const original = `${upper(row.direction) === "CREDIT" ? "增加" : "扣减"} ${moneyOf(row.amount)} ${unit}`;
+    const leadAmount = decimal(row.amount);
     const coverage = coverageOf(latest.coverage);
     const coverageAfter = coverage?.reliable ? projectedCoverage(coverage, "CREDIT", Number(row.amountUsd ?? row.amount)) : undefined;
     return (
       <Facts>
-        <Fact k={kind === "reverse" ? "冲正金额" : kind === "approve" ? "调整金额" : "申请调整金额"} lead tone="role-1" unit={unit}>{signedAmount(row, 2, flip)}</Fact>
+        <Fact k={kind === "reverse" ? "冲正金额" : kind === "approve" ? "调整金额" : "申请调整金额"} lead tone="role-1" unit={unit}>{leadAmount === null ? "—" : <><span className="c3-fact-dir">{(upper(row.direction) === "CREDIT") !== flip ? "增加" : "扣减"}</span> {money(leadAmount)}</>}</Fact>
         <Fact k={kind === "reverse" ? "原调整单" : "调整单"}><span data-mono>{no}</span>{kind === "reverse" && ` · ${original}`}</Fact>
         <Fact k="用户">{userText(row)}</Fact>
         {balance && <Fact k="余额"><Change from={money(balance.now)} to={`约 ${money(balance.after)}`} tone={isNegative(balance.after) ? "warn" : undefined} /> {unit}</Fact>}
@@ -925,7 +926,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
         briefKind: "funds",
         action: `${kind === "approve" ? "批准" : "驳回"}调整申请 · ${no}`,
         title: "批准调整申请",
-        detail: `${userText(row)} · ${signedAmount(row)} ${unit} · ${text(row.reason)}`,
+        detail: `${userText(row)} · ${directedText(row)} ${unit} · ${text(row.reason)}`,
         effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
         facts: decisionFacts(latest, kind, Boolean(blockedReason)),
         // 覆盖率写进事实（同提现审核放行框）；入口已按估算禁用，后端批准时再算一次，不够会改成已驳回。
@@ -945,7 +946,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
         briefKind: "record",
         action: `${kind === "reject" ? "驳回" : "批准"}调整申请 · ${no}`,
         title: "驳回调整申请",
-        detail: `${userText(row)} · ${signedAmount(row)} ${unit} · ${text(row.reason)}`,
+        detail: `${userText(row)} · ${directedText(row)} ${unit} · ${text(row.reason)}`,
         effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
         facts: decisionFacts(latest, kind),
         amplifies: false,
@@ -1064,7 +1065,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       if (!page) { notePending(record, "读取失败，这个用户的待审批暂时读不到。原记录继续保留。"); return; }
       const [latest] = page.records;
       notePending(record, latest
-        ? `读取结果：这个用户现在有 ${page.total} 笔待审批的调整，最新一笔 ${text(latest.adjustmentNo)} · ${signedAmount(latest)} ${nexGridBrandText(text(latest.asset))} · ${formatBusinessTimeCompact(latest.createdAt, "—")}（${zone}）。这不能证明原操作的结果，原记录继续保留。`
+        ? `读取结果：这个用户现在有 ${page.total} 笔待审批的调整，最新一笔 ${text(latest.adjustmentNo)} · ${directedText(latest)} ${nexGridBrandText(text(latest.asset))} · ${formatBusinessTimeCompact(latest.createdAt, "—")}（${zone}）。这不能证明原操作的结果，原记录继续保留。`
         : "读取结果：这个用户现在没有待审批的调整。这不能证明原操作的结果，原记录继续保留。");
       return;
     }
@@ -1399,7 +1400,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     : text(shown?.reviewReason);
 
   const judgment: JudgmentRow[] = !shown ? [] : [
-    { label: "金额", icon: Coins, tone: "money", value: `${signedAmount(shown)} ${shownUnit}`, reason: upper(shown.asset) === "UVT" ? `≈ ${usdEquivalent(Number(shown.amountUsd))} USDT` : undefined },
+    { label: "金额", icon: Coins, tone: "money", value: `${directedText(shown)} ${shownUnit}`, reason: upper(shown.asset) === "UVT" ? `≈ ${usdEquivalent(Number(shown.amountUsd))} USDT` : undefined },
     { label: "用户", icon: User, tone: "users", value: userText(shown), state: detail?.user && upper(detail.user.status) !== "ACTIVE" ? "warn" : undefined, reason: detail?.user ? `账户${ACCOUNT_STATUS[upper(detail.user.status)] ?? "状态未知"}` : undefined },
     shownPending
       ? { label: "余额",

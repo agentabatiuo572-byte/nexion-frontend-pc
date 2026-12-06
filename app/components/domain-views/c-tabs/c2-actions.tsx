@@ -209,7 +209,7 @@ function displayAccount(account: Pick<User360Profile, "userNo" | "nickname" | "p
 
 /**
  * 有分数时字段名写「风险分」、值写「3 · 低风险」，没有分数时字段名写「风险档」、值只写「低」，同用户详情（TX-40、DT-14）。
- * 后端给了档就用后端的（概况给的是中文档名，也可能是 LOW 这类码），没给时按和用户详情共用的兜底按分数落档；都没有写「—」。
+ * 后端给了档就用后端的（概况给的是中文档名，也可能是 LOW 这类码），有值但认不出写「未知」，不显示原文（同余额与资产调整）；没给时按和用户详情共用的兜底按分数落档；都没有写「—」。
  */
 function riskOf(account: Pick<User360Profile, "riskBand" | "riskScore"> | null | undefined) {
   if (!account) return { label: "风险", text: "—", tone: "done" as const };
@@ -219,8 +219,9 @@ function riskOf(account: Pick<User360Profile, "riskBand" | "riskScore"> | null |
   const label = text(account.riskBand, "").trim();
   const code = formatC1RiskBand(label);
   const band = code !== "未分档" ? code
-    : label && !["NONE", "UNKNOWN"].includes(label.toUpperCase()) ? label
-      : hasScore && Number.isFinite(score) ? riskBandFromScore(score) : "—";
+    : ["低风险", "中风险", "高风险", "极高风险"].includes(label) ? label
+      : label && !["NONE", "UNKNOWN"].includes(label.toUpperCase()) ? "未知"
+        : hasScore && Number.isFinite(score) ? riskBandFromScore(score) : "—";
   return { label: hasScore ? "风险分" : "风险档", text: hasScore ? `${text(raw)} · ${band}` : band.replace(/风险$/, ""), tone: riskBandTone(band) };
 }
 
