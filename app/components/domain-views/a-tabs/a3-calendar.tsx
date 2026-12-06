@@ -219,7 +219,7 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
             const row = history.find((item) => item.effectiveDate === column.date && appliesTo(item, track.key));
             return <span key={column.key} role="cell" className="a3-cal-cell">
               {row ? <span className="a3-cal-node" data-pending={row.pending ? "" : undefined} data-current={row.id === current?.id ? "" : undefined} data-past={!row.pending && row.id !== current?.id ? "" : undefined}>
-                <b>{zoneLabel(row.zoneId)}</b><small>{row.offset}{row.pending ? " · 安排中" : row.id === current?.id ? " · 现在用" : ""}</small>
+                <b>{zoneLabel(row.zoneId)}</b><small>{row.offset}{!row.pending && row.id === current?.id ? " · 现在用" : ""}</small>
               </span> : <span className="a3-cal-gap" aria-label="沿用前一个版本" />}
             </span>;
           })}

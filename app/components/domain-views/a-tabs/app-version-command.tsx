@@ -33,7 +33,7 @@ const effects: Record<Exclude<Action, "save">, string> = {
 
 export function PolicyChanges({ before, after }: { before: Policy | null; after: Policy | null }) {
   return <div className="av-changes"><Facts>
-    <Fact k="版本名称"><Change from={before?.versionName ?? "无策略"} to={after?.versionName ?? "无策略"} /></Fact>
+    <Fact k="版本名称"><Change from={before?.versionName ?? "无"} to={after?.versionName ?? "无"} /></Fact>
     <Fact k="最新构建号"><Change from={before?.latestBuild ?? "—"} to={after?.latestBuild ?? "—"} /></Fact>
     {(before ?? after)?.updateType === "resource" ? <Fact k="适用安装包构建号"><Change
       from={before ? `${before.minNativeBuild} 至 ${before.maxNativeBuild}` : "—"} to={after ? `${after.minNativeBuild} 至 ${after.maxNativeBuild}` : "—"} /></Fact>

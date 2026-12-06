@@ -49,7 +49,7 @@ export function A2RoleGrantsChange({ review, fallback, limit = SHOWN }: { review
       {!review ? <>
         <p className="a2-change-sub">这张单是旧单，没有记下增加和去掉了哪些。</p>
         <Fold inset title="技术信息" summary="改后的完整权限和菜单">{fallback}</Fold>
-      </> : empty ? <p className="a2-change-sub">权限和菜单都没有增减。</p> : <>
+      </> : empty ? <p className="a2-change-sub">无</p> : <>
         <Group limit={limit} title="增加的权限" items={perms(review.permissionsAdded)} kind="add" />
         <Group limit={limit} title="去掉的权限" items={perms(review.permissionsRemoved)} kind="remove" />
         <Group limit={limit} title="增加的菜单" items={menus(review.menusAdded)} kind="add" />

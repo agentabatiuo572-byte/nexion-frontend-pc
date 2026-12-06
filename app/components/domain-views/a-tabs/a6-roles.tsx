@@ -102,10 +102,10 @@ const TICKET_LOOK: Record<NonNullable<Submitted["status"]>, { label: string; ton
   approved: { label: "已批准", tone: "ok", icon: CheckCircle2 },
   rejected: { label: "已驳回", tone: "neutral", icon: XCircle },
   withdrawn: { label: "已撤回", tone: "neutral", icon: Undo2 },
-  expired: { label: "审批已过期", tone: "neutral", icon: Hourglass },
+  expired: { label: "已过期", tone: "neutral", icon: Hourglass },
 };
 const ticketTag = (status: Submitted["status"]) => {
-  if (!status) return <StatusTag tone="warn" icon={CircleHelp} explain="审批单已经建好，还没查到它现在的状态。点「查询原操作」再查。">已建单，状态未查到</StatusTag>;
+  if (!status) return <StatusTag tone="warn" icon={CircleHelp} explain="审批单已经建好，还没查到它现在的状态。点「查询原操作」再查。">状态未知</StatusTag>;
   const look = TICKET_LOOK[status];
   return <StatusTag tone={look.tone} icon={look.icon} explain="上次查到的状态。重新进入这页会再查一次，也可以点「查询原操作」。">{look.label}</StatusTag>;
 };
@@ -1246,7 +1246,7 @@ function roleFormConfirmation(isCreate: boolean, detail: A6RoleDetail | null, ro
             <Fact k="角色标识"><span data-mono>{roleCode.trim()}</span></Fact>
             <Fact k="名称">{roleName.trim()}</Fact>
             <Fact k="备注">{remark.trim() || "—"}</Fact>
-            <Fact k="权限和菜单">没有，建好后再授权</Fact>
+            <Fact k="权限和菜单">无</Fact>
           </Facts>,
         }] as const;
     } else {

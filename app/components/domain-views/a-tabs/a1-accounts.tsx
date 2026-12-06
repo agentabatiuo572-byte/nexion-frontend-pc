@@ -655,7 +655,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation((picked = "") => ({ kind: "role", account: op, picked }), { briefKind: "security",
       action: `变更角色 · ${displayName}`,
       title: `改角色 · ${displayName}`,
-      detail: `${displayLabel}现在是${currentName}。`,
+      detail: "",
       icon: "sliders",
       amplifies: false,
       effect: approvalTag("批准前角色和权限不变。"),
@@ -713,7 +713,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         );
       },
       statedBrief: {
-        impact: "批准后按新角色的权限生效，已登录的设备不会被踢下线。",
+        impact: "换成新角色的权限，已登录的设备不会被踢下线。",
         check: "批准时账号已被别人改过，或有效的超级管理员会少于 2 人，会被拒绝。",
       },
       run: async (reason, picked) => {
@@ -752,7 +752,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const reset2fa = (op: A1Operator) => openOperation({ kind: "2fa", account: op }, { briefKind: "security",
     action: `重置两步验证 · ${operatorDisplayName(op)}`,
     title: "重置两步验证",
-    detail: "核实是本人后提交；批准后旧验证器失效，下次登录重新绑定。",
+    detail: "",
     amplifies: false,
     effect: approvalTag("批准前两步验证不变，账号照常可以登录。"),
     confirmTone: "danger",
@@ -766,7 +766,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       </Facts>
     ),
     statedBrief: {
-      impact: "骗子常用这一步盗号，先用另一种方式核实是本人。批准后旧验证器失效、所有设备下线，下次登录重新绑定。",
+      impact: "骗子常用这一步盗号，先用另一种方式核实是本人。旧验证器失效、所有设备下线，下次登录重新绑定。",
       check: "核验方式、时间和工单号写进理由，系统不另外核对；批准时账号已被别人改过或已解绑，会被拒绝。",
     },
     businessForm: {
@@ -798,7 +798,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
   const resetPassword = (op: A1Operator) => openOperation({ kind: "password", account: op }, { briefKind: "security",
     action: `重置密码 · ${operatorDisplayName(op)}`,
     title: "重置密码",
-    detail: "系统生成临时密码并让该账号所有设备下线，对方下次登录须先改密码。",
+    detail: "",
     amplifies: false,
     effect: <>{directTag()}</>,
     confirmTone: "danger",
@@ -812,7 +812,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       </Facts>
     ),
     statedBrief: {
-      impact: "确认后马上生成 20 位临时密码，只在结果里显示一次；这个账号所有设备下线，下次登录先改密码。",
+      impact: "生成 20 位临时密码，只在结果里显示一次；这个账号所有设备下线，下次登录先改密码。",
       check: "核验方式、时间和工单号写进理由；账号刚被别人改过时会提示失败，刷新后重来。",
     },
     businessForm: {
@@ -844,7 +844,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation({ kind: "profile", account: op, form }, { briefKind: "security",
       action: `编辑账号 · ${operatorDisplayName(op)}`,
       title: "提交资料修改",
-      detail: "登录名和邮箱不能与其他账号重复；改登录名后该账号会被强制下线。",
+      detail: "",
       amplifies: false,
       effect: approvalTag("批准前资料和头像都不变。"),
       confirmLabel: "提交审批",
@@ -861,8 +861,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       ),
       statedBrief: {
         impact: usernameChanged
-          ? "批准后改资料；登录名改了，这个账号所有设备下线，要用新登录名重新登录。"
-          : "批准后改资料，已登录的设备不下线；新头像批准后才换上。",
+          ? "登录名改了，这个账号所有设备下线，要用新登录名重新登录。"
+          : "已登录的设备不下线。",
         check: "批准时登录名或邮箱已被占用、账号已被别人改过，会被拒绝。",
       },
       run: async (reason) => {
@@ -908,7 +908,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation({ kind: "disable", account: op }, { briefKind: "security",
       action: `禁用账号 · ${displayName}`,
       title: isSelf ? "停用你自己的账号" : "停用账号",
-      detail: isSelf ? "停用后只能请别的超级管理员重新启用；你提交但还没确认的操作，请先到「操作记录与审批」处理。" : "停用后该账号不能登录；它提交但还没确认的操作，请到「操作记录与审批」处理。",
+      detail: isSelf ? "停用后只能请别的超级管理员重新启用；你发起的待审批单先到「操作记录与审批」处理。" : "它发起的待审批单到「操作记录与审批」处理。",
       amplifies: false,
       effect: approvalTag("批准前账号照常可以登录。"),
       confirmTone: "danger",
@@ -917,15 +917,15 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         <Facts>
           <Fact k="账号" tone={isSelf ? "danger" : undefined}>{operatorDisplayLabel(op)}{isSelf ? "（你自己）" : ""}</Fact>
           <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, op.role)}，停用后保留</Fact>
-          <Fact k="状态"><Change from="启用" to="已停用" /></Fact>
+          <Fact k="状态"><Change from="已启用" to="已停用" /></Fact>
           <Fact k="在线设备">{op.sessions} 台，批准后全部下线</Fact>
           {countsAsEffective && <Fact k="有效的超级管理员"><Change from={`${savedEffectiveSupers} 人`} to={`${savedEffectiveSupers - 1} 人`} /></Fact>}
           {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_disable)}
         </Facts>
       ),
       statedBrief: {
-        impact: isSelf ? "这是你自己的账号，批准后你会被登出、不能再登录。你发起的待审批单不会自动撤回；有主管资格时要先交接负责的组。"
-          : "批准后这个账号所有设备下线、不能再登录，角色保留。它发起的待审批单不会自动撤回；有主管资格时要先交接负责的组。",
+        impact: isSelf ? "这是你自己的账号，你会被登出、不能再登录。你发起的待审批单不会自动撤回；有主管资格时要先交接负责的组。"
+          : "这个账号所有设备下线、不能再登录，角色保留。它发起的待审批单不会自动撤回；有主管资格时要先交接负责的组。",
         check: "批准时账号已被别人改过、有效的超级管理员会少于 2 人，或客服还没交接，会被拒绝。",
       },
     run: async (reason) => {
@@ -960,21 +960,21 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation({ kind: "enable", account: op }, { briefKind: "security",
     action: `启用账号 · ${operatorDisplayName(op)}`,
     title: "启用账号",
-    detail: "批准后可以重新登录，角色不变。",
+    detail: "",
     amplifies: false,
     effect: approvalTag("批准前账号仍是停用的。"),
     confirmLabel: "提交审批",
     facts: (
       <Facts>
         <Fact k="账号">{operatorDisplayLabel(op)}</Fact>
-        <Fact k="状态"><Change from="已停用" to="启用" /></Fact>
+        <Fact k="状态"><Change from="已停用" to="已启用" /></Fact>
         <Fact k="角色">{roleName(restoring.current?.snapshot.roles ?? roles, op.role)}，不变</Fact>
         <Fact k="两步验证">{op.tfa ? "已绑定，不变" : "未绑定，登录时先绑定"}</Fact>
         {approverFacts(A_APPROVAL_PERMISSION_NAMES.platform_a1_account_disable)}
       </Facts>
     ),
     statedBrief: {
-      impact: "批准后可以重新登录，角色和两步验证保持原样；之前撤掉的客服资格不会自动恢复。",
+      impact: "可以重新登录，角色和两步验证保持原样；之前撤掉的客服资格不会自动恢复。",
       check: "批准时账号已被别人改过会被拒绝；恢复期只能启用已绑定两步验证的超级管理员。",
     },
     run: async (reason) => {
@@ -1007,7 +1007,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation({ kind: "logout", account: op }, { briefKind: "security",
       action: `强制登出 · ${displayName}`,
       title: "撤销全部登录",
-      detail: "只有超级管理员能操作；不能撤销自己的登录，也不能撤销其他超级管理员的登录。",
+      detail: "只有超级管理员能提交；不能撤销自己的登录。",
       amplifies: false,
       effect: approvalTag("批准前设备仍在线。"),
       confirmLabel: "提交审批",
@@ -1020,7 +1020,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         </Facts>
       ),
       statedBrief: {
-        impact: "另一位超级管理员批准后，批准时在线的设备全部下线；不改密码和两步验证，对方可以马上重新登录。要让对方登录不了，用「停用账号」。",
+        impact: "批准时在线的设备全部下线；不改密码和两步验证，对方可以马上重新登录。要让对方登录不了，用「停用账号」。",
         check: "对方是超级管理员、是批准人自己，或账号已被别人改过时，批准会被拒绝。",
       },
       run: async (reason) => {
@@ -1073,7 +1073,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     }
     openActionConfirm({ briefKind: "config",
       action: `调整 · ${baseline.name}`,
-      detail: `${baseline.name}：当前 ${curN} ${baseline.unit ?? ""}，可填 ${baseline.min}–${baseline.max} ${baseline.unit ?? ""}。`,
+      detail: `可填 ${baseline.min}–${baseline.max} ${baseline.unit ?? ""}。`,
       amplifies: false,
       edit: { kind: "number", current: `${curN} ${baseline.unit}`, unit: baseline.unit },
       run: (reason, value) => {
@@ -1136,13 +1136,13 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       openOperation({ kind: "create", form, approval: true }, { briefKind: "security",
         action: `提交新建账号审批 · ${form.displayName}`,
         title: "提交新建超级管理员审批",
-        detail: "这里只提交审批，另一位超级管理员批准后才创建账号。",
+        detail: "",
         amplifies: false,
         effect: approvalTag("批准前账号不会建好。"),
         confirmLabel: "提交审批",
         facts: <>{createFacts(form, true)}<Facts>{approverFacts(...(form.useDefaultAvatar || form.avatarAssetId ? [A_APPROVAL_PERMISSION_NAMES.platform_a1_write] : []))}</Facts></>,
         statedBrief: {
-          impact: "另一位超级管理员批准后才创建账号；本页拿不到临时密码，批准后到账号列表点「重置密码」，把临时密码交给本人。",
+          impact: "本页拿不到临时密码，批准后到账号列表点「重置密码」，把临时密码交给本人。",
           check: "批准时登录名或邮箱已被占用会被拒绝；恢复期只能新建超级管理员。",
         },
         run: async (reason) => {
@@ -1162,15 +1162,15 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation({ kind: "create", form, approval: false }, { briefKind: "security",
       action: `新建运营账号 · ${form.displayName}`,
       title: "新建运营账号",
-      detail: form.role === "support" ? "按所选角色开通权限；首次登录须修改密码。专属客服仅服务本人绑定客户，主管资格需另行授予。" : "按所选角色开通权限；首次登录须修改密码。",
+      detail: form.role === "support" ? "专属客服只服务本人绑定的客户，主管资格要另外授予。" : "",
       amplifies: false,
       effect: directTag(),
       confirmLabel: "确认创建账号",
       facts: createFacts(form),
       statedBrief: {
         impact: form.role === "support"
-          ? "确认后马上建好启用的账号，显示一次 20 位临时密码；首次登录先绑定两步验证再改密码。客服账号自动有专属客服资格（未分组）。"
-          : "确认后马上建好启用的账号，显示一次 20 位临时密码；首次登录先绑定两步验证再改密码。",
+          ? "建好启用的账号，显示一次 20 位临时密码；首次登录先绑定两步验证再改密码。客服账号自动有专属客服资格（未分组）。"
+          : "建好启用的账号，显示一次 20 位临时密码；首次登录先绑定两步验证再改密码。",
         check: "登录名或邮箱已被占用、角色不可用时会提示失败；按原操作重试不会建第二个账号。",
       },
       run: async (reason) => {
@@ -1193,7 +1193,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation({ kind: "permission", draft }, { briefKind: "config",
       action: `登记动作权限 · ${draft.code.trim()}`,
       title: "登记新权限",
-      detail: "把新操作加入权限清单，不会自动分给任何角色。需要时到「角色管理」授权。",
+      detail: "",
       amplifies: draft.amplifies,
       coverageLead: "这项权限标记为「会让平台多付钱」",
       coverageCheck: "登记本身不付款、不检查覆盖率；勾了这项，按「高危」类型登记。",
@@ -1208,7 +1208,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         </Facts>
       ),
       statedBrief: {
-        impact: "确认后写进权限清单，不分给任何角色；要用这项权限，到「角色管理」分配给角色。",
+        impact: "写进权限清单，不分给任何角色；要用这项权限，到「角色管理」分配给角色。",
         check: "权限编码格式不对、资源路径不对或这个编码已登记过时，会提示失败。",
       },
       reasonMin: 8,
@@ -1230,7 +1230,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     openOperation({ kind: "session", account: target, sessionId }, { briefKind: "security",
       action: `让单台设备下线 · ${operatorDisplayName(target)}`,
       title: "让这台设备下线",
-      detail: "只让这台设备下线，不影响该账号的其他设备。",
+      detail: "",
       amplifies: false,
       effect: directTag(),
       confirmLabel: "确认让这台设备下线",
@@ -1243,7 +1243,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         </Facts>
       ),
       statedBrief: {
-        impact: "确认后只让这台设备马上下线，这个账号的其他设备不受影响；对方可以重新登录。",
+        impact: "只让这台设备马上下线，这个账号的其他设备不受影响；对方可以重新登录。",
         check: "这台设备已经下线，或账号刚被别人改过时，会提示失败。",
       },
       run: async (reason) => {
@@ -1411,8 +1411,8 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       name,
       change: request.kind === "proposal"
         ? intent.kind === "logout" ? <>{operatorDisplayLabel(intent.account)} · <Change from={`${intent.account.sessions} 台在线`} to="全部下线" /></>
-          : intent.kind === "disable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="启用" to="已停用" /></>
-          : intent.kind === "enable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已停用" to="启用" /></>
+          : intent.kind === "disable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已启用" to="已停用" /></>
+          : intent.kind === "enable" ? <>{operatorDisplayLabel(intent.account)} · <Change from="已停用" to="已启用" /></>
           : intent.kind === "create" ? <><span data-mono>{intent.form.username}</span> · <Change from={request.input.beforeValue} to={request.input.afterValue} /></>
           : <>{"account" in intent ? `${operatorDisplayLabel(intent.account)} · ` : ""}<Change from={request.input.beforeValue} to={request.input.afterValue} /></>
         : intent.kind === "create" ? <>{intent.form.displayName} · <span data-mono>{intent.form.username}</span> · {roleName(record.snapshot.roles, intent.form.role)} · {intent.form.email || "未填邮箱"}</>
@@ -1458,7 +1458,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
     const intent = record.intent;
     const status = qualificationRecovery.state(record);
     const open = () => setQualificationTarget({ id: intent.targetId, kind: intent.payload.qualificationKind });
-    recoveryRows.push({ key: record.commandKey, name: record.label, change: intent.payload.state, submittedAt: record.createdAt,
+    recoveryRows.push({ key: record.commandKey, name: record.label, change: ({ ENABLED: "已启用", DISABLED: "已停用", REMOVED: "已移除" } as Record<string, string>)[intent.payload.state] ?? intent.payload.state, submittedAt: record.createdAt,
       note: status.expired ? RETRY_EXPIRED_TEXT : !overviewReady || governanceFrozen ? errorMessage(new Error("A1_FRESH_OVERVIEW_REQUIRED"))
         : pendingReplayReason(status, errorMessage(new Error("A1_OPERATION_FORBIDDEN"))),
       tag: status.expired ? expiredTag(RETRY_EXPIRED_TEXT) : unknownTag("direct", "提交时没收到确定结果，资格可能已经改了。请查询原操作。"),
@@ -1590,7 +1590,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
 
       <StatBand label="账号安全">
         <Stat lead icon={ShieldUser} tone={!stats ? undefined : effectiveSupers < 2 ? "danger" : "role-3"} label="有效的超级管理员" value={stats ? String(effectiveSupers) : "—"} unit={stats ? "人" : undefined}
-          sub={`底线 2 人 · 启用的超级管理员 ${enabledSupers.length} 人`}
+          sub={`底线 2 人 · 已启用 ${enabledSupers.length} 人`}
           explain="启用、超级管理员角色、已绑定两步验证三样都满足才算。少于 2 人时进入恢复期，只能新建或恢复超级管理员。点这格只看超级管理员。"
           onOpen={() => pickFilter("super")} openLabel="只看超级管理员" selected={filter === "super"} selectedText="已筛选" aria-pressed={filter === "super"} />
         <Stat icon={ShieldCheck} tone={unboundOps.length ? "warn" : "role-3"} label="未绑定两步验证" value={String(unboundOps.length)} unit="个"
@@ -1606,7 +1606,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
       </StatBand>
 
       <Panel title="运营账号" icon={Users} tone="role-3" flush
-        sub={`${operators.length} 个 · 启用 ${stats ? stats.activeAccounts : enabledOps.length} · 已停用 ${stats ? stats.disabledAccounts : disabledOps.length} · 时间为${zoneNote()}`}
+        sub={`${operators.length} 个 · 已启用 ${stats ? stats.activeAccounts : enabledOps.length} · 已停用 ${stats ? stats.disabledAccounts : disabledOps.length} · 时间为${zoneNote()}`}
         actions={<Link className="rd-link" href="/platform/roles">角色管理</Link>}
         explain="角色能做什么在「角色管理」设置；这里只给账号分配角色。点一行看详情和全部操作。">
         <div className="a1-list-tools">
@@ -1635,9 +1635,9 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
                   </Td>
                   <Td><Cell main={roleName(restoring.current?.snapshot.roles ?? roles, op.role)} sub={permissionDiffReady ? permSummary(codesOf(op.role)) : undefined} /></Td>
                   <Td>{op.tfa ? <StatusTag tone="ok" icon={ShieldCheck}>已绑定</StatusTag> : <StatusTag tone="warn" icon={LockKeyhole}>未绑定</StatusTag>}</Td>
-                  <Td><Cell main={<span className="a1-status">{op.status === "enabled" ? "启用" : <StatusTag tone="done">已停用</StatusTag>}{pendingTag(op)}</span>} sub={op.credentialDeliveryStatus === "PASSWORD_CHANGE_REQUIRED" ? credentialStatusText(op.credentialDeliveryStatus) : undefined} /></Td>
+                  <Td><Cell main={<span className="a1-status">{op.status === "enabled" ? "已启用" : <StatusTag tone="done">已停用</StatusTag>}{pendingTag(op)}</span>} sub={op.credentialDeliveryStatus === "PASSWORD_CHANGE_REQUIRED" ? credentialStatusText(op.credentialDeliveryStatus) : undefined} /></Td>
                   <Td align="right"><Cell num main={<AccountListTime value={op.lastLogin} />} /></Td>
-                  <Td align="right"><span className="a1-sessions-count" data-empty={op.sessions > 0 ? undefined : ""}>{op.sessions > 0 ? `${op.sessions.toLocaleString("en-US")} 台` : "未登录"}</span></Td>
+                  <Td align="right"><span className="a1-sessions-count" data-empty={op.sessions > 0 ? undefined : ""}>{op.sessions > 0 ? `${op.sessions.toLocaleString("en-US")} 台` : "无"}</span></Td>
                   <Td sticky="end" data-fit=""><MoreMenu label={`账号操作 ${operatorDisplayLabel(op)}`} items={menuItems(op)} /></Td>
                 </Tr>
               );
