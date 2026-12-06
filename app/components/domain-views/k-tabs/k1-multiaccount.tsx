@@ -2030,7 +2030,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
         <Panel data-proof="k1-protected-earnings" title="待审核或已锁定的收益" icon={Coins} tone="role-1" flush
           sub={!earningsStale && protectedEntries.length ? `待审核 ${pendingEntries.length} 笔 · 已锁定 ${lockedEntries} 笔${entriesAtLimit ? ` · 最多显示 ${PROTECTED_ENTRY_LIMIT} 条` : ""} · 时间均为${businessZone().label}` : undefined}
           explain="人工放行要写理由，另一位超级管理员批准后才放行。追回过的，金额下面写原金额和已追回。">
-          {protectedEntriesError ? (
+          {protectedEntriesError && !earningsStale ? (
             <BlockState state="error" title="收益记录加载失败" detail={`${protectedEntriesError}当前不提供人工放行入口。`} onRetry={() => void refreshProtectedEntries()} retrying={protectedEntriesLoading} />
           ) : (
             <Table label="待审核或已锁定的收益">
@@ -2069,7 +2069,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                       {releaseReadFailure?.entryNo === entry.entryNo && <span className="k1-release-failed" role="alert">{releaseReadFailure.text}</span>}</Td>
                   </Tr>
                 ))}
-                {!protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={7} role="status">{customerFilter.value ? <>没有符合条件的收益记录。<Button size="sm" onClick={customerFilter.clear}>清除筛选</Button></> : "当前没有待审核或已锁定的收益。"}</TableMessage>}
+                {!protectedEntriesLoading && !earningsStale && protectedEntries.length === 0 && <TableMessage columns={7} role="status">{customerFilter.value ? <>没有符合条件的收益记录。<Button size="sm" onClick={customerFilter.clear}>清除筛选</Button></> : "当前没有待审核或已锁定的收益。"}</TableMessage>}
                 {protectedEntriesLoading && (earningsStale || protectedEntries.length === 0) && <TableMessage columns={7} role="status">正在加载收益记录…</TableMessage>}
               </tbody>
             </Table>

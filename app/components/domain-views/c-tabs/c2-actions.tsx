@@ -1721,14 +1721,14 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
           onPage={setAccountPage} onPageSize={(size) => { setAccountSize(size); setAccountPage(1); }} />}
       </Panel>
       {/* 按一个编号直接打开账户详情，和列表筛选分开：这里回车是打开，不是筛列表。没找到不是错误，灰字写在框下，不带重试。 */}
-      {oneAccountOpen && <Modal title="打开单个账户" icon={SearchCheck} busy={lookup.state === "loading"} dirty={!!query.trim()} onClose={closeOneAccount}
+      {oneAccountOpen && <Modal title="打开单个账户" icon={SearchCheck} dirty={!!query.trim()} onClose={closeOneAccount}
         footer={<Decision others={<Button onClick={closeOneAccount}>取消</Button>}
           primary={<Button variant="primary" loading={lookup.state === "loading"} onClick={() => void findAccount()}>打开</Button>} />}>
         <form onSubmit={(event) => { event.preventDefault(); if (lookup.state !== "loading") void findAccount(); }}>
           <Field label="用户编码、系统编号、邀请码或邮箱" required
             help={lookup.state === "not-found" ? "没有找到这个用户，核对后再查。" : undefined}
             error={lookup.state === "empty" ? "先填写再打开。" : lookup.state === "error" ? <>{lookup.error} <InlineRetry onRetry={() => void findAccount()} /></> : undefined}>
-            <Input data-search autoComplete="off" spellCheck={false} placeholder="如 U00001234、邀请码或邮箱" value={query}
+            <Input autoComplete="off" spellCheck={false} placeholder="如 U00001234、邀请码或邮箱" value={query}
               onChange={(event) => {
                 setQuery(event.target.value);
                 // 改了编号，还没回来的那次查找作废，不能再打开旧编号的账户。
