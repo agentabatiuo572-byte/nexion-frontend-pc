@@ -41,7 +41,7 @@ import { a3ParamCommandOrigin, a3ParamCommandRoutes, queryA3ParamCommand } from 
 import { fetchDirectCommandReceipt } from "@/lib/admin/direct-command-receipt";
 import { isOriginalCommandOrigin } from "@/lib/admin/original-command-query";
 import type { ActionConfirmReq, KCtx } from "./types";
-import { CustomerCell, CustomerFilterField, CustomerFilterNotice } from "../customer-cell";
+import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerText } from "../customer-cell";
 import { customerFilterMode } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
@@ -1467,8 +1467,8 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
           <Fact k="原金额" unit={unit}>{exactAmountText(split.gross, places)}</Fact>
           <Fact k="已追回" unit={unit}>{exactAmountText(split.recovered, places)}</Fact>
         </> : (entry.grossAmount === undefined || entry.recoveredAmount === undefined) && <Fact k="原金额和已追回">读不到，只有净额</Fact>}
-        <Fact k="用户">{entry.userNo && reach(`/users/search/${entry.userId}`, "user_c1hub_read")
-          ? <Link className="rd-link" href={`/users/search/${entry.userId}`}>{entry.userNo}</Link> : entry.userNo ?? "用户编码未提供"}</Fact>
+        <Fact k="用户"><CustomerText row={entry} />{entry.userNo && reach(`/users/search/${entry.userId}`, "user_c1hub_read")
+          && <> · <Link className="rd-link" href={`/users/search/${entry.userId}`}>到用户详情</Link></>}</Fact>
         <Fact k="来源">{sourceName(entry.sourceType)} <span data-mono>{entry.sourceRef}</span></Fact>
         <Fact k="收益记录"><span data-mono>{entry.entryNo}</span></Fact>
         <Fact k="账户组"><span data-mono>{entry.clusterId}</span></Fact>
