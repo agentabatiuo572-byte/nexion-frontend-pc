@@ -59,8 +59,8 @@ const PARAM_HELP: Record<string, { what: string; when: string; effect: string; w
 
 const initialPhoneReadAccess: PhoneReadAccess = { phoneDenied: false, modelLocksDenied: false };
 /** 搜索框说明按 C1_PROFILES 的条件模式写（PRD 第 6、8、9、11 条）：能按手机号查时完整号码交给系统查；否则只写原有的本机转换查找，不提按手机号查。 */
-const SEARCH_EXPLAIN_LOCAL = "原始手机号只在本地转换，不发送。U 加数字按用户编码精确找人，昵称、邀请码按关键词查。";
-const SEARCH_EXPLAIN_PHONE = "可输入完整手机号（带不带区号都行）或末尾至少 4 位，交给系统查，不写进网址；U 加数字按用户编码精确找人，纯数字同时按用户编码和手机号查；昵称、邀请码按关键词查。";
+const SEARCH_EXPLAIN_LOCAL = "可搜用户编码、昵称、邀请码或完整手机号。完整手机号在浏览器里加密后再查，不发送原号。";
+const SEARCH_EXPLAIN_PHONE = "可搜手机号（完整号或末尾至少 4 位）、用户编码、昵称或邀请码。纯数字同时按用户编码和手机号查；手机号不写进网址。";
 
 export function C5Security({ ctx }: { ctx: CCtx }) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
@@ -144,7 +144,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     setLookupApplied({ value: "", query: {}, epoch, usesFullPhoneSearch: false });
     setRequiresLookup(true);
     setUserPage(1);
-    setCustomerNotice(lookupApplied.epoch !== epoch ? CUSTOMER_FILTER_NOT_RETAINED : customerPhoneUnavailableReason(phoneAccess));
+    setCustomerNotice(lookupApplied.epoch !== epoch ? CUSTOMER_FILTER_NOT_RETAINED : customerPhoneUnavailableReason(phoneAccess, "C5"));
   }, [lostLookup, epoch, lookupApplied.epoch, phoneAccess]);
   useEffect(() => {
     const value = lookup.trim();
@@ -268,7 +268,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     const label = kind === "revoke-one" ? "退出该设备" : kind === "password-reset" ? "要求重置登录密码" : kind === "disable-2fa" ? "关闭两步验证" : `解除${unlockKind === "LONG" ? "长" : "短"}锁`;
     const effect = kind === "revoke-one" ? "该设备立即下线。" : kind === "password-reset" ? "全部设备下线，下次登录须由用户设置新密码。" : kind === "disable-2fa" ? "关闭后，登录不再受两步验证保护。" : "清除登录失败次数；账户冻结、封禁或待重置密码要求仍可能阻止登录。";
     ctx.openActionConfirm({ briefKind: "security", action: `${label} · ${userLabel(row)}`, title: label, detail: effect, reasonMin: 8, reasonMax: 200, confirmLabel: `确认${kind === "password-reset" ? "要求重置密码" : label}`, confirmTone: kind === "revoke-one" || kind === "disable-2fa" ? "danger" : "primary", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      facts: <Facts><Fact k="用户"><CustomerText row={row} /></Fact>{device ? <><Fact k="设备">{platformSessionDeviceText(text(device.deviceName))}</Fact><Fact k="设备编号">{maskSessionId(target)}</Fact><Fact k="IP">{text(device.clientIpMasked)}</Fact><Fact k="最近活跃">{time(device.lastActiveAt ?? device.issuedAt)}</Fact></> : <>{kind === "disable-2fa" && <Fact k="两步验证"><Change from="已开启" to="已关闭" /></Fact>}<Fact k="登录锁定">{lockLabel(row)}</Fact><Fact k="密码重置">{row.passwordResetRequired ? "待用户重置密码" : "未要求重置"}</Fact>{kind === "unlock" && <><Fact k="登录失败">{text(row.loginFailCount)} 次</Fact><Fact k="锁定原因">{text(row.lockReason)}</Fact></>}</>}</Facts>,
+      facts: <Facts><Fact k="用户"><CustomerText row={row === selectedUser && selectedIdentity ? selectedIdentity : row} /></Fact>{device ? <><Fact k="设备">{platformSessionDeviceText(text(device.deviceName))}</Fact><Fact k="设备编号">{maskSessionId(target)}</Fact><Fact k="IP">{text(device.clientIpMasked)}</Fact><Fact k="最近活跃">{time(device.lastActiveAt ?? device.issuedAt)}</Fact></> : <>{kind === "disable-2fa" && <Fact k="两步验证"><Change from="已开启" to="已关闭" /></Fact>}<Fact k="登录锁定">{lockLabel(row)}</Fact><Fact k="密码重置">{row.passwordResetRequired ? "待用户重置密码" : "未要求重置"}</Fact>{kind === "unlock" && <><Fact k="登录失败">{text(row.loginFailCount)} 次</Fact><Fact k="锁定原因">{text(row.lockReason)}</Fact></>}</>}</Facts>,
       statedBrief: { impact: effect, check: kind === "revoke-one" ? "提交时检查该设备状态与单台退出权限" : "提交时检查当前用户状态、精确权限与本人核验声明" },
       reasonPlaceholder: "例如：已核实用户与设备，并根据工单说明处置依据",
       ...(kind === "revoke-one" ? {} : { businessForm: { kind: "identity-verify" as const, subject: `${userLabel(row)} · ${label}`, presentation: "authorization-and-declaration" as const, serverVerification: { channel: "管理员权限", ticket: kind === "password-reset" ? "要求重置登录密码权限" : kind === "disable-2fa" ? "关闭两步验证权限" : `解除${unlockKind === "LONG" ? "长" : "短"}锁权限`, verifiedAt: "提交时检查", verifiedBy: currentAdminOperator(), expiresAt: "仅本次" } } }),

@@ -92,11 +92,11 @@ export function customerFilterUrlValue(input: string): string | undefined {
 
 export const CUSTOMER_FILTER_NOT_RETAINED = "手机号条件没有保留，请重新输入";
 export const CUSTOMER_CODE_FILTER_NOT_RETAINED = "用户编码条件没有保留，请重新输入";
-export const CUSTOMER_PHONE_PERMISSION_REQUIRED = "你没有查看完整手机号的权限，请用用户编码查";
+export const CUSTOMER_PHONE_PERMISSION_REQUIRED = "你没有查看客户完整手机号的权限，请用用户编码查";
+export const CUSTOMER_PHONE_ACCESS_LOADING = "正在加载手机号查询权限，请稍后再查；现在可以先用用户编码查";
 export const CUSTOMER_PHONE_ACCESS_UNREAD = "没读到手机号查询权限，请重试；现在可以先用用户编码查";
 /** 只能按手机号 / 用户编码新条件查的表（C1 注销、C2 账户）：权限没读到时没有输入框，不能说「先用用户编码查」。 */
-export const CUSTOMER_FILTER_ACCESS_UNREAD = "没读到手机号查询权限，暂时不能按手机号或用户编码筛选，请重试";
-export const CUSTOMER_PHONE_SEARCH_UNAVAILABLE = "这张表暂不支持按手机号查，请用用户编码查";
+export const CUSTOMER_FILTER_ACCESS_UNREAD = "按手机号或用户编码筛选暂时不能用，请重试";
 export const C1_PHONE_EXPORT_UNAVAILABLE = "按手机号查的结果暂不能导出，去掉手机号条件后再导出";
 export const CUSTOMER_FILTER_URL_MARKER = "~phone";
 
@@ -123,10 +123,20 @@ export function customerKeywordLostFromUrl(value: string | null | undefined): bo
   return !!value && customerKeywordUrlValue(value.trim()) === CUSTOMER_FILTER_URL_MARKER;
 }
 
-export function customerPhoneUnavailableReason(access: CustomerPhoneAccess | null) {
-  if (!access || access.status === "failed") return CUSTOMER_PHONE_ACCESS_UNREAD;
+/** 号码被拒时说这里现在能输什么（PRD 第 8 条）：系统没开放时不提按手机号查；每个框能输的不一样。 */
+const CUSTOMER_BOX_INPUTS = {
+  filter: { enter: "用户编码（如 U00001234）或系统编号", use: "用户编码" },
+  C1: { enter: "用户编码、系统编号、昵称、邀请码、脱敏手机号或手机号加密编号", use: "用户编码、昵称或邀请码" },
+  C3: { enter: "用户编码、昵称或邀请码", use: "用户编码、昵称或邀请码" },
+  C5: { enter: "用户编码、昵称、邀请码或完整手机号", use: "用户编码、昵称或邀请码" },
+} as const;
+
+export function customerPhoneUnavailableReason(access: CustomerPhoneAccess | null, box: keyof typeof CUSTOMER_BOX_INPUTS = "filter") {
+  if (!access) return CUSTOMER_PHONE_ACCESS_LOADING;
+  if (access.status === "failed") return CUSTOMER_PHONE_ACCESS_UNREAD;
   if (access.status === "ready" && !access.full) return CUSTOMER_PHONE_PERMISSION_REQUIRED;
-  return CUSTOMER_PHONE_SEARCH_UNAVAILABLE;
+  const inputs = CUSTOMER_BOX_INPUTS[box];
+  return access.status === "ready" ? `这里暂不支持按手机号查，请用${inputs.use}查` : `请输入${inputs.enter}`;
 }
 
 function customerFilterProblem(reason: string) {
@@ -140,8 +150,9 @@ export function parseCustomerFilter(input: string, access: CustomerPhoneAccess |
   const urlValue = customerFilterUrlValue(value);
   const digitsOnly = DIGITS.test(value);
   const phoneLike = (FORMATTED_PHONE.test(value) && /[+ -]/.test(value)) || (digitsOnly && value.length > 12);
-  if (mode !== "phone-or-user-code" && phoneLike) return customerFilterProblem(customerPhoneUnavailableReason(access));
-  if (mode === "none") return customerFilterProblem("这张表暂不支持按客户查询");
+  if (mode !== "phone-or-user-code" && phoneLike) return customerFilterProblem(customerPhoneUnavailableReason(access, list === "C3_ACCOUNTS" ? "C3" : "filter"));
+  // 只在网址带来的条件上出现（这两张表 none 时没有输入框）：条件已去掉，列表照其他条件显示，不说「这次没有查询」。
+  if (mode === "none") return { ok: false, reason: access?.status === "failed" ? CUSTOMER_FILTER_ACCESS_UNREAD : "这张表暂不支持按用户筛选，已去掉用户条件" } as const;
   if (value.length > 32) return customerFilterProblem("请输入有效的手机号或用户编码");
   if (mode === "user-code") {
     const userId = (urlValue?.slice(1) ?? (digitsOnly ? value : "")).replace(/^0+(?=[0-9])/, "");

@@ -458,6 +458,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
 
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
+  const clearDepositFilters = () => { depositScope.clear(); customerFilter.clear(); };
   const readError = error && <TableMessage columns={columns} role="alert">入金记录读取失败。{error.detail} <Button size="sm" onClick={() => void load(error.beforeId)}>重试</Button></TableMessage>;
   return <>
     {/* 这张表的筛选是「手机号 / 用户编码」、发现日期和专属客服，不超过 3 个，全放主条（ST-15）。 */}
@@ -469,7 +470,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
         if (!depositScope.changed && !customerFilter.changed) void load();
       }}
       querying={loading}
-      onClear={() => { depositScope.clear(); customerFilter.clear(); }}
+      onClear={clearDepositFilters}
       canClear={depositScope.narrows || depositScope.changed || !!customerFilter.value || customerFilter.changed}
       applied={[...scopeChips(depositScope, "发现日期", advisorOptions), ...customerFilterChip(customerFilter)]}
       result={depositScope.changed || customerFilter.changed ? "条件未应用" : undefined}
@@ -497,7 +498,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
           {loading && !page ? <TableLoading columns={columns} rows={4} />
             : error?.beforeId === "0" ? readError
               : page && !page.available ? <TableMessage columns={columns} role="status">USDT 收款还没接入或已停用，历史记录暂时查不了（不代表没有入金）。</TableMessage>
-                : items.length === 0 ? <TableMessage columns={columns} role="status">{depositScope.narrows || customerFilter.value ? "没有符合条件的入金记录。" : scope ? "暂无已核实的链上入金。" : "暂无已核实的链上入金。待处理的回调和缺单可在“异常处理”查看。"}</TableMessage>
+                : items.length === 0 ? <TableMessage columns={columns} role="status">{depositScope.narrows || customerFilter.value ? <>没有符合条件的入金记录。 <Button size="sm" onClick={clearDepositFilters}>清除筛选</Button></> : scope ? "暂无已核实的链上入金。" : "暂无已核实的链上入金。待处理的回调和缺单可在「异常处理」查看。"}</TableMessage>
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
                     <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "充值单缺失，请核对" : "尚未生成充值单"} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>

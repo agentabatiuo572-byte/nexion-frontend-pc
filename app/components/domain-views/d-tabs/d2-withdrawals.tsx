@@ -69,7 +69,7 @@ import { usePendingReplayDeadline, type BusinessFormSpec, type BusinessFormValue
 import type { ActionConfirmReq, DCtx } from "./types";
 import { ScopeAdvisorField, scopeChips, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter } from "../advisor-scope";
 import { D2AddressUsers } from "./d2-address-users";
-import { getSupportReaderGuide } from "@/lib/admin/page-guides";
+import { getCustomerFilterPageGuide } from "@/lib/admin/page-guides";
 const OPERATOR = currentAdminOperator;
 const ACTION_AUTHORITY: Record<D2ReviewAction, string> = {
   APPROVE: "finance_d2_withdrawal_approve",
@@ -3055,7 +3055,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   return <>
     <PageHeader pageId="D2" title="提现审核" summary={scope ? "查看客户的提现单和到账进度。" : <AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
-      guideContent={scope ? getSupportReaderGuide("D2") : undefined}
+      guideContent={getCustomerFilterPageGuide("D2", customerFilter.mode === "phone-or-user-code", !!scope)}
       actions={d2.addressUsers && <Button icon={<Search size={14} aria-hidden />} onClick={() => setAddressOpen(true)}>按提现地址查用户</Button>}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${readAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}

@@ -51,11 +51,17 @@ export function CustomerCell({ row, href, lead }: { row: CustomerRow; href?: str
   return <span className="cust-cell">{lead}{tipped}</span>;
 }
 
-/** 抽屉和确认框里一行写用户：昵称 手机号 · 用户编码（PRD 第 5 条：确认框照旧写用户编码，加手机号），号码和编码等宽（TX-28）。 */
+/** 抽屉和确认框里一行写用户：昵称 手机号 · 用户编码（PRD 第 5 条：确认框照旧写用户编码，加手机号），号码和编码等宽（TX-28）。
+ *  三项各自成段、整段换行，换到行首的「·」被裁掉，行首行尾都不留孤立的点（VS-105）；三项都没有写「—」（TX-31）。 */
 export function CustomerText({ row }: { row: CustomerRow }) {
   const id = useCustomerIdentity(row);
   const phone = id.kind === "full" || id.kind === "masked" ? id.value : undefined;
-  return <>{id.nick ? `${id.nick} ` : ""}{phone && <><span data-mono="">{phone}</span>{" · "}</>}{id.userNo && <span data-mono="">{id.userNo}</span>}</>;
+  if (!id.nick && !phone && !id.userNo) return <span className="cust-none">—</span>;
+  return <span className="cust-text">
+    {id.nick && <span>{id.nick}</span>}
+    {phone && <span data-mono="">{phone}</span>}
+    {id.userNo && <span className={phone ? "cust-text-dot" : undefined} data-mono="">{id.userNo}</span>}
+  </span>;
 }
 
 /** 详情和抽屉里的「手机号」一项：完整号或脱敏号，没有写「—」（TX-31）。 */
@@ -87,7 +93,7 @@ export function CustomerFilterField({ list, value, onChange, id, invalid, inMore
   return (
     <FilterField label={inMore ? label : undefined}>
       <Input ref={ref} data-search id={id} className={inMore ? undefined : "cust-filter-input"} aria-label={inMore ? undefined : label} aria-invalid={invalid || undefined} inputMode={phone ? "tel" : undefined}
-        placeholder={inMore ? (phone ? "手机号或用户编码" : "如 U00001234") : phone ? "手机号 / 用户编码" : "用户编码，如 U00001234"} value={value} onChange={(event) => onChange(event.target.value)}
+        placeholder={inMore ? (phone ? "如 +84 912345678 或 U00001234" : "如 U00001234") : phone ? "手机号 / 用户编码" : "用户编码，如 U00001234"} value={value} onChange={(event) => onChange(event.target.value)}
         onKeyDown={onSubmit ? (event) => {
           if (event.key !== "Enter" || event.nativeEvent.isComposing) return;
           event.preventDefault();

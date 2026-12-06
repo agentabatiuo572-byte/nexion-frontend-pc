@@ -337,7 +337,7 @@ export function QuickActionModal({
       >
         <div className="sub" style={{ marginBottom: 8 }}>选择验证通道并向客户发送重置链接</div>
         <div className="row" style={{ gap: 8 }}>
-          <button type="button" className={`chip${via === "sms" ? " sel" : ""}`} onClick={() => setVia("sms")}>手机 {customerPhoneDisplay(profile, phoneAccess, profile.phone) ?? "—"}</button>
+          <button type="button" className={`chip${via === "sms" ? " sel" : ""}`} onClick={() => setVia("sms")}>手机号 {customerPhoneDisplay(profile, phoneAccess, profile.phone) ?? "—"}</button>
           <button type="button" className={`chip${via === "email" ? " sel" : ""}`} onClick={() => setVia("email")}>注册邮箱</button>
         </div>
         <div className="itint" style={{ marginTop: 10 }}>发送后由账户相关同事处理，客服这边不保存记录。</div>

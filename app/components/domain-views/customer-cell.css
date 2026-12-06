@@ -17,3 +17,8 @@
 .cust-tip [data-mono], .cust-cell-text [data-mono] { font-family: var(--rd-font-mono); }
 .cust-filter-input { width: 200px; }
 .cust-notice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* CustomerText：昵称、手机号、用户编码各成一段，放不下时整段换行。每段前留 0.75em，编码段的「·」放在这块里；
+   整体左移 0.75em 再裁掉左边 0.75em，换到行首的那块（连同「·」）落在裁掉的地方，行首行尾都没有孤立的点（VS-105）。 */
+.cust-text { display: inline-flex; flex-wrap: wrap; align-items: baseline; max-width: calc(100% + 0.75em); margin-left: -0.75em; clip-path: inset(-4px -4px -4px 0.75em); }
+.cust-text > span { margin-left: 0.75em; min-width: 0; overflow-wrap: anywhere; }
+.cust-text > .cust-text-dot::before { content: "·"; display: inline-block; width: 0.75em; margin-left: -0.75em; text-align: center; color: var(--rd-text-3); }

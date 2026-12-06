@@ -49,13 +49,14 @@ import {
 } from "@/lib/admin/d-client";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
-import { customerFilterLostFromUrl } from "@/lib/admin/customer-phone";
+import { customerFilterLostFromUrl, customerFilterMode } from "@/lib/admin/customer-phone";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
-import { getSupportReaderGuide } from "@/lib/admin/page-guides";
+import { getCustomerFilterPageGuide } from "@/lib/admin/page-guides";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 
 /** 「这页怎么用」里 USDT 充值异常状态单独成组（F6），放进 PageGuide 的 extra 插槽，不混在术语里。下一步写执行角色，能不能原路退款按处置规则写。 */
 const USDT_HOLD_STATES: readonly (readonly [string, string])[] = [
@@ -231,6 +232,9 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const canRead = d1.orderPayments || (!scoped && isSuper);
   const advisors = useAdvisorOptions(canRead && advisorFilter.canReadOptions, advisorFilter.d1, advisorFilter.allowUnbound);
   const canWriteAny = !scoped && (isSuper || ["finance_d1_bank_reconcile", "finance_d1_channel_manage", "finance_d1_reconcile"].some(code => authorities.includes(code)));
+  // 「这页怎么用」：四个列表都能按手机号查时才写手机号（和各列表共用同一次能力读取）。
+  const { access: phoneAccess } = useCustomerPhoneAccess(canRead);
+  const phoneFilter = (["D1_PAYMENTS", "D1_BANK_ORDERS", "D1_USDT_DEPOSITS", "D1_TOPUP_FLOWS"] as const).every(list => customerFilterMode(phoneAccess, list) === "phone-or-user-code");
   const [section, setSection] = useState<D1Section>(() => (readParam("tab", D1_SECTIONS) as D1Section | null) ?? "payments");
   const tabIds = useTabIds();
   const [counts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
@@ -290,7 +294,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
 
   return <>
     <PageHeader pageId="D1" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"}
-      guideContent={scope ? getSupportReaderGuide("D1") : undefined}
+      guideContent={getCustomerFilterPageGuide("D1", phoneFilter, !!scope)}
       guideExtra={scope ? undefined : <section className="rd-guide-section"><h3>USDT 充值异常状态</h3>
         <p>下面几条是 USDT 充值没入账或入账后出了异常的状态，原因写在「收款记录」和「异常处理」的列表和详情里。</p>
         <dl>{USDT_HOLD_STATES.map(([name, text]) => <div key={name}><dt>{name}：</dt><dd>{text}</dd></div>)}</dl></section>}
@@ -613,6 +617,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const flowRecords = flows?.records ?? [];
   const flowAdvisor = useAdvisorColumn(flowRecords);
   const flowColumns = 6 + (flowAdvisor ? 1 : 0);
+  const clearFlowFilters = () => { setStatus(""); setKeyword(""); setQuery(""); customerFilter.clear(); flowScope.clear(); setPage(1); };
   const flowIndex = flowRecords.findIndex(flow => flow.depositNo === flowSelected);
   const flow = flowIndex >= 0 ? flowRecords[flowIndex] : null;
   const zone = zoneLabel();
@@ -703,7 +708,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
           else { setPage(1); setQuery(keyword.trim()); }
         }}
         querying={flowsLoading}
-        onClear={() => { setStatus(""); setKeyword(""); setQuery(""); customerFilter.clear(); flowScope.clear(); setPage(1); }}
+        onClear={clearFlowFilters}
         canClear={status !== "" || query !== "" || keyword !== "" || flowScope.narrows || flowScope.changed || !!customerFilter.value || customerFilter.changed}
         more={(advisors.delivered || advisors.showAdvisor) && <>
           {advisors.delivered && <ScopeDateField filter={flowScope} dateLabel="提交日期" />}
@@ -732,7 +737,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
           <tbody>
             {flowsLoading ? <TableLoading columns={flowColumns} rows={5} />
               : flowsError ? <TableMessage columns={flowColumns} role="alert">充值流水读取失败。{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
-                : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || customerFilter.value || flowScope.narrows ? "没有符合条件的充值流水。" : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
+                : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || customerFilter.value || flowScope.narrows ? <>没有符合条件的充值流水。 <Button size="sm" onClick={clearFlowFilters}>清除筛选</Button></> : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
                   : flowRecords.map((item) => <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
                     <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>

@@ -508,7 +508,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       setAccounts({ records: [], loading: false, error: "", query: "" });
       setSearchArmed(false);
       setQuery("");
-      setCandidateNotice(customerPhoneUnavailableReason(phoneAccess));
+      setCandidateNotice(customerPhoneUnavailableReason(phoneAccess, "C3"));
       return;
     }
     const customer = /^U[0-9]+$/i.test(keyword) || isPossibleCustomerPhone(keyword)
@@ -900,7 +900,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       <Facts>
         <Fact k={kind === "reverse" ? "冲正金额" : kind === "approve" ? "调整金额" : "申请调整金额"} lead tone="role-1" unit={unit}>{signedAmount(row, 2, flip)}</Fact>
         <Fact k={kind === "reverse" ? "原调整单" : "调整单"}><span data-mono>{no}</span>{kind === "reverse" && ` · ${original}`}</Fact>
-        <Fact k="用户"><CustomerText row={row} /></Fact>
+        <Fact k="用户"><CustomerText row={{ ...latest.user, ...row }} /></Fact>
         {balance && <Fact k="余额"><Change from={money(balance.now)} to={`约 ${money(balance.after)}`} tone={isNegative(balance.after) ? "warn" : undefined} /> {unit}</Fact>}
         {uvt && kind === "approve" && Number.isFinite(amountUsdValue) && <Fact k="USDT 等值">≈ {usdEquivalent(amountUsdValue)} USDT</Fact>}
         {/* 系统已按批准时的覆盖率驳回时，不再摆打开时的快照，免得和上面的原因打架。 */}
@@ -1207,7 +1207,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
           optionsFor={accounts.query ?? null}
           error={accounts.error ? `搜索失败：${accounts.error}` : undefined}
           onRetry={() => setSearchRetry((count) => count + 1)}
-          empty={phoneSearch ? "没有匹配的用户。可以搜手机号（完整号码或末尾至少 4 位）、用户编码、昵称或邀请码" : noFullPhone ? "没有匹配的用户。可以搜用户编码、昵称或邀请码；你没有查看完整手机号的权限，不能按手机号查" : "没有匹配的用户。可以搜用户编码、昵称或邀请码"} />}
+          empty={phoneSearch ? "没有匹配的用户。可以搜手机号（完整号码或末尾至少 4 位）、用户编码、昵称或邀请码" : noFullPhone ? "没有匹配的用户。可以搜用户编码、昵称或邀请码；你没有查看客户完整手机号的权限，不能按手机号查" : "没有匹配的用户。可以搜用户编码、昵称或邀请码"} />}
       </Field>
       {focusError && (/^[1-9]\d*$/.test(focusUserId)
         ? <BlockState compact state="error" title="没有读到网址里的用户" detail={focusError} retrying={context.loading} onRetry={() => setFocusRetry((count) => count + 1)} />
@@ -1417,7 +1417,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
 
   const judgment: JudgmentRow[] = !shown ? [] : [
     { label: "金额", icon: Coins, tone: "money", value: `${signedAmount(shown)} ${shownUnit}`, reason: upper(shown.asset) === "UVT" ? `≈ ${usdEquivalent(Number(shown.amountUsd))} USDT` : undefined },
-    { label: "用户", icon: User, tone: "users", value: userText(shown), state: detail?.user && upper(detail.user.status) !== "ACTIVE" ? "warn" : undefined, reason: detail?.user ? `账户${ACCOUNT_STATUS[upper(detail.user.status)] ?? "状态未知"}` : undefined },
+    { label: "用户", icon: User, tone: "users", value: <CustomerText row={{ ...detail?.user, ...shown }} />, state: detail?.user && upper(detail.user.status) !== "ACTIVE" ? "warn" : undefined, reason: detail?.user ? `账户${ACCOUNT_STATUS[upper(detail.user.status)] ?? "状态未知"}` : undefined },
     shownPending
       ? { label: "余额",
         value: detailLoading ? "正在加载…" : !shownBalance ? <span className="rd-weak">读不到</span>

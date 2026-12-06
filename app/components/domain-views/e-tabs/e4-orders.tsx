@@ -5,6 +5,7 @@ import Link from "next/link";
 import { CustomerCell, CustomerFilterField, useCustomerIdentity, withCustomerNotice } from "../customer-cell";
 import { customerFilterChip } from "@/lib/admin/use-customer-filter";
 import { CUSTOMER_FILTER_NOT_RETAINED } from "@/lib/admin/customer-phone";
+import { getCustomerFilterPageGuide } from "@/lib/admin/page-guides";
 import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
 import {
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
@@ -215,7 +216,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
   const countText = (state: string) => `${counts?.[state] ?? "—"} 单`;
 
   return <>
-    <PageHeader pageId="E4" title="订单进度" summary={<AutoGloss>查设备订单到哪一步，处理交付、失败和退款。</AutoGloss>}
+    <PageHeader pageId="E4" title="订单进度" guideContent={getCustomerFilterPageGuide("E4", customerFilter.mode === "phone-or-user-code")} summary={<AutoGloss>查设备订单到哪一步，处理交付、失败和退款。</AutoGloss>}
       guideExtra={<section className="rd-guide-section"><h3>退款规则</h3><ol>{REFUND_RULES.map((group) => <li key={group.title}><b>{group.title}</b><ol>{group.rules.map((rule) => <li key={rule}>{rule}</li>)}</ol></li>)}</ol></section>}
       meta={<span className="rd-toolbar">
         {ctx.e4ReadAt && <span>{`${ctx.e4ReadAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开、切回这页和点「刷新」时加载，不自动刷新。" /></span>}
@@ -304,7 +305,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
       moreCount={orderScope.count + Number(!!customerFilter.value)}
       // 搜索框里可能是还没查的草稿，已生效的搜索词在条件条上写出来，可以单独移除（ST-15、ST-18，同 D2）。
       applied={[
-        ...(query.keyword ? [{ key: "keyword", label: `订单 / 用户 / 商品：${query.keyword}`, onRemove: () => { ctx.setE4KeywordInput(""); ctx.updateE4Query({ keyword: "", page: 1 }); } }] : []),
+        ...(query.keyword ? [{ key: "keyword", label: `订单号 / 商品：${query.keyword}`, onRemove: () => { ctx.setE4KeywordInput(""); ctx.updateE4Query({ keyword: "", page: 1 }); } }] : []),
         ...customerFilterChip(customerFilter, () => ctx.updateE4Query({ page: 1 })),
         ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
           ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },

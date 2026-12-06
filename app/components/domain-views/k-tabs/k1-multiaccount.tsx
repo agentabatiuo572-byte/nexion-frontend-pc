@@ -655,7 +655,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       || record.kind === "release-param" && !live.overview.releaseParams.some(row => row.key === record.target)
       || record.kind === "whitelist-remove" && !live.overview.whitelist.records.some(row => row.cidr === record.target)) return "请先读到原操作对象的当前数据。";
     if (record.kind === "entry" && !originalEntryUserId(record))
-      return "请先读到这笔收益的当前数据。";
+      return "没有找到这笔收益，请点「刷新」核对是否已处理。";
   };
 
   const refreshProtectedEntries = useCallback(async () => {
@@ -1174,7 +1174,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     setRetrying(record.fingerprint);
     setPendingNotes(current => ({ ...current, [noteKey]: "" }));
     try {
-      if (record.kind === "entry" && !await readOriginalEntry(record)) throw new Error("请先读到这笔收益的当前数据。");
+      if (record.kind === "entry" && !await readOriginalEntry(record)) throw new Error("没有找到这笔收益，请点「刷新」核对是否已处理。");
       await k1Recovery.replay(record, original => runRecord(original, true));
       const saved = pendingCommands.list().find(row => row.commandKey === record.commandKey);
       if (saved?.approval?.acknowledged) await queryReleaseApproval(saved);

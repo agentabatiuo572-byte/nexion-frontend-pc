@@ -106,9 +106,9 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon: LucideIcon 
 };
 const UNKNOWN_STATUS = { label: "状态未知", tone: "warn" as StateTone, icon: CircleHelp };
 /** 搜索框问号按条件模式写（PRD 第 6、8、11 条）：能按手机号查时才说手机号；没交付、没读到能力时不提按手机号查。 */
-const SEARCH_EXPLAIN_CODE = "U 加数字或纯数字按用户编码精确找人；也能搜昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。";
-const SEARCH_EXPLAIN_NO_FULL = `${SEARCH_EXPLAIN_CODE}你没有查看完整手机号的权限，不能按完整手机号查。`;
-const SEARCH_EXPLAIN_PHONE = "可输入完整手机号（带不带区号都行）或末尾至少 4 位。U 加数字按用户编码精确找人；纯数字同时按用户编码和手机号查。也能搜昵称、邀请码、脱敏手机号或手机号加密编号。";
+const SEARCH_EXPLAIN_CODE = "可搜用户编码（U 加数字或系统编号）、昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。";
+const SEARCH_EXPLAIN_NO_FULL = <>{SEARCH_EXPLAIN_CODE}<br />你没有查看客户完整手机号的权限，不能按手机号查。</>;
+const SEARCH_EXPLAIN_PHONE = "可搜手机号（完整号或末尾至少 4 位）、用户编码、昵称、邀请码、脱敏手机号或手机号加密编号。纯数字同时按用户编码和手机号查。";
 /** 能看最近登录 IP 的角色（B164 §4）：超级管理员、风控、审计。 */
 /** 列偏好 v2（PLAN P11）：第一次用时继承同账号在 v1 里对专属客服、设备两列的选择，新列用新默认。 */
 const COLUMNS_ID = "c1-users-v2";
@@ -211,11 +211,12 @@ function exportQueryOf(applied: Applied): ExportQuery {
 /** 导出框里一行一个条件，没有条件写「全部用户」。 */
 function exportScopeLines(query: ExportQuery, hidePhoneKeyword = false) {
   const lines = (Object.entries(query) as [keyof ExportQuery, unknown][])
-    .filter(([key, value]) => !(hidePhoneKeyword && key === "keyword") && present(value))
-    .map(([key, value]) => `${EXPORT_PREFIX[key]} ${key === "riskBand"
+    .filter(([, value]) => present(value))
+    // 不能按手机号导出时不显示号码，但这一行留着，不让「筛选」一项空白（TX-31）。
+    .map(([key, value]) => `${EXPORT_PREFIX[key]} ${hidePhoneKeyword && key === "keyword" ? "手机号（已隐藏）" : key === "riskBand"
       ? RISK_BANDS[String(value)] ?? String(value)
       : key === "status" ? String(value).split(",").map((status) => statusOf(status).label).join("、") : String(value)}`);
-  return lines.length || hidePhoneKeyword ? lines : ["全部用户"];
+  return lines.length ? lines : ["全部用户"];
 }
 
 /** 进页时逐个校验网址参数，不合法的回默认；成对的反了两个都丢（ST-26）。 */
@@ -292,7 +293,7 @@ function writeQuery(applied: Applied, page: number, pageSize: number) {
 function draftProblem(keyword: string, filters: Filters, badFields: readonly FilterKey[], access: CustomerPhoneAccess | null, scoped: boolean): Problem | null {
   if (!keywordAccepted(keyword, access, scoped)) {
     const reason = canSearchCustomerPhone(access, "C1_PROFILES")
-      ? "请输入有效的手机号或用户编码" : customerPhoneUnavailableReason(access);
+      ? "请输入有效的手机号或用户编码" : customerPhoneUnavailableReason(access, "C1");
     return { text: `${reason}。`, fields: [], keyword: true };
   }
   const bad = FILTER_KEYS.filter((key) => badFields.includes(key) && !filters[key]);
@@ -459,7 +460,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setPage(1);
     setRequiresQuery(true);
     setProblem(null);
-    setCustomerNotice(phoneEpoch !== phoneQueryEpoch ? CUSTOMER_FILTER_NOT_RETAINED : customerPhoneUnavailableReason(phoneAccess));
+    setCustomerNotice(phoneEpoch !== phoneQueryEpoch ? CUSTOMER_FILTER_NOT_RETAINED : customerPhoneUnavailableReason(phoneAccess, "C1"));
   }, [lostAppliedPhone, phoneAccess, phoneEpoch, phoneQueryEpoch]);
 
   useEffect(() => {
@@ -650,7 +651,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       : listError ? "用户列表加载失败，列表重新加载成功后再重试"
       : exportOptions?.maskingSelectable !== true ? "这个账号现在不能导出完整手机号，不能按原样重试" : undefined
     : undefined;
-  const retryPhoneBlock = c1PhoneExportBlockedReason(pending?.query.keyword, phoneAccess, scoped);
+  // 原操作不能改条件重试，不说「去掉手机号条件」（OP-94）。
+  const retryPhoneBlock = c1PhoneExportBlockedReason(pending?.query.keyword, phoneAccess, scoped) && "现在不能按手机号导出，不能按原样重试";
   const newExportPhoneBlock = dialog?.mode === "new" ? c1PhoneExportBlockedReason(dialog.query.keyword, phoneAccess, scoped) : undefined;
   const retryBlocked = !pending ? undefined
     : pendingExpired ? RETRY_EXPIRED_TEXT
@@ -1126,7 +1128,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       </>}
       applied={chips}
       result={draftChanged ? "条件未应用" : undefined}
-      notice={withCustomerNotice(problem && <span data-proof="c1-filter-refused">{problem.text}这次没有查询。{!listError && shown ? "下面仍是上次的结果。" : ""}</span>, customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : ""))}
+      notice={(() => {
+        const reason = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
+        const refused = problem && <span data-proof="c1-filter-refused">{problem.text}这次没有查询。{!listError && shown ? "下面仍是上次的结果。" : ""}</span>;
+        // 被拒的原因就是能力没读到那句时只写一行，「重试」跟在这一行后面，同一句不出现两次。
+        return problem && reason && problem.text === `${reason}。` ? withCustomerNotice(null, refused) : withCustomerNotice(refused, reason);
+      })()}
     >
       <FilterField grow>
         <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 邀请码" : "用户编码 / 昵称 / 邀请码 / 脱敏手机号"} value={draftKeyword}
