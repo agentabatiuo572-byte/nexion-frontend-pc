@@ -75,9 +75,7 @@ const SHORT_FUND_REASON: Record<string, string> = {
 const fundKnown = (row: SupportFundCurrencySummary | undefined, ...keys: string[]) => Boolean(row) && keys.every(key => row!.fieldStatuses[key] === "READY" || row!.fieldStatuses[key] === "PARTIAL");
 const fundReasonOf = (row: SupportFundCurrencySummary | undefined, ...keys: string[]): FundReasonCode | undefined => keys.map(key => row?.reasons[key]).find(Boolean);
 /** 流水里的金额：没有值写「—」（TX-31）。 */
-/** 钱按信息类别上色（VS-17）：持有的钱金、往来的钱青，0 淡一档；「—」和单位不上色。 */
-const catMoney = (cat: "hold" | "flow", value: unknown) => <span className={`rd-cat-${cat}${Number(value) === 0 ? " rd-cat-zero" : ""}`}>{grouped(value)}</span>;
-const flowAmount = (value: unknown) => value == null || value === "" ? EMPTY : catMoney("flow", value);
+const flowAmount = (value: unknown) => value == null || value === "" ? EMPTY : grouped(value);
 // 绑定来源 (B8): only dedicated advisors, supervisors and the super admin see it; unknown values hide the row.
 // Display only: thousands separators, backend-padded zeros dropped, at least 2 decimals (same as M1 statistics).
 /** 金额按全站写法（amountDisplay）：千分位、去掉末尾 0、整数不写小数点；认不出的照原样写。 */
@@ -89,12 +87,11 @@ function financeAmount(row: Record<string, unknown>, key: string, status?: Suppo
   if (row.currency === "USDT" && USDT_TOTAL_FIELDS.has(key) && amount === "0" && status !== "READY") return EMPTY;
   return amount;
 }
-/** colored：侧栏按列表上色（VS-17）；展开资料里的事实按内容色（VS-14）。 */
-const statisticMoney = (value?: SupportCustomerStatistics["lifetime"][number]["deposits"], exact = false, colored = false) => {
+/** 客户资料是详情，不按列表上色，金额用内容色（VS-14）。 */
+const statisticMoney = (value?: SupportCustomerStatistics["lifetime"][number]["deposits"], exact = false) => {
   const amount = value?.status === "AVAILABLE" || value?.status === "PARTIAL" ? value.confirmed : null;
   const display = exact ? amount == null ? EMPTY : grouped(amount) : compactSupportBoardValue(amount);
-  const shown = colored && exact && display !== EMPTY ? catMoney("flow", amount) : display;
-  return display !== "-" && display !== EMPTY && value?.status === "PARTIAL" ? <>{shown}（部分统计）</> : shown;
+  return display !== "-" && display !== EMPTY && value?.status === "PARTIAL" ? <>{display}（部分统计）</> : display;
 };
 function Row({ label, value, numeric = false, title, mono = false, amount = false }: { label: ReactNode; value: unknown; numeric?: boolean | "count"; title?: string; /** 用户编码这类编号用等宽字体（TX-28）。 */ mono?: boolean; /** 金额按全站写法显示（PRD §5A）；算力等其他数值照原样。 */ amount?: boolean }) { return <div className="cvp-row"><span className="k">{label}</span><span className={mono ? "v m-user-code" : "v"} data-exact={title} aria-label={title} tabIndex={title ? 0 : undefined}>{numeric && compactSupportBoardValue(value, numeric === "count" ? "count" : "amount") === "-" ? EMPTY : amount ? grouped(value) : show(value)}</span></div>; }
 /** 值是标签、链接、问号这类元素时用它（Row 只写文字和数）。 */
@@ -584,8 +581,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     if (!row || !fundKnown(row, "deposit.total", "deposit.count") || row.deposit.directPurchaseTotal == null) return undefined;
     if (!/[1-9]/.test(row.deposit.directPurchaseTotal)) return undefined;
     const unit = nexGridBrandText(row.currency);
-    // 第二行只给金额数字上青（ST-76、VS-17），文字和币种仍弱色；0 已在上面不写。
-    return <>含直付购机 <span className="rd-cat-flow">{amountDisplay(row.deposit.directPurchaseTotal)}</span>{unit ? ` ${unit}` : ""}</>;
+    return <>含直付购机 {amountDisplay(row.deposit.directPurchaseTotal)}{unit ? ` ${unit}` : ""}</>;
   };
   /** 右栏四格（boards 05）。值读不准写「—」，第二行弱字写短原因，和值同一条左边线；没有查看权限的格不显示（ST-39）。 */
   const fundCells = fundNow ? ([
@@ -599,7 +595,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     : fundRead.error ? <p className="m3-profile-state" role="alert">资金加载失败 · {fundRead.error}<button type="button" className="m3-profile-link" onClick={() => setFundRetry(n => n + 1)}>重试</button></p>
     : !fundNow ? <p className="m3-profile-state">暂无 {fundUnit || summaryCurrency} 资金</p> : null;
   /** 读不准的格子写「—」，问号里写这个币种、这个叶字段自己的原因（fundReasonText）；本金读不准时手续费、实际到账跟着写「—」（ST-40、ST-45）。 */
-  const fundMoney = (f: SupportFundCurrencySummary, value: string | null | undefined, label: string, ...keys: string[]) => fundKnown(f, ...keys) && value != null ? <span className={`rd-cat-${label === "可用余额" ? "hold" : "flow"}${Number(value) === 0 ? " rd-cat-zero" : ""}`}>{amountDisplay(value)}</span>
+  const fundMoney = (f: SupportFundCurrencySummary, value: string | null | undefined, label: string, ...keys: string[]) => fundKnown(f, ...keys) && value != null ? amountDisplay(value)
     : <>{EMPTY}<Explain label={`${nexGridBrandText(f.currency)} ${label}为什么是「—」`} content={fundReasonText(fundReasonOf(f, ...keys))} /></>;
   const hasDirectPurchaseSplit = fundCodes.some(code => fundOf(code)?.deposit.directPurchaseTotal !== undefined);
   const fundRows: { key: string; label: ReactNode; fields: string[]; cell: (row: SupportFundCurrencySummary) => ReactNode }[] = [
@@ -684,7 +680,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const financeCell = (row: Record<string, unknown>, key: string) => {
     const state = (row.fieldStatuses as Record<string,SupportFinanceFieldStatus>|undefined)?.[key];
     const amount = financeAmount(row, key, state);
-    return amount === EMPTY ? amount : <span className={`rd-cat-hold${amount === "0" ? " rd-cat-zero" : ""}`}>{amount}</span>;
+    return amount;
   };
   const summaryUnit = nexGridBrandText(String(summaryCode ?? ""));
   const devicesRead = !pageError.devices && deviceGroup?.status === "READY";
@@ -723,13 +719,13 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     const tag = stage ? <StatusTag tone={withdrawalStageTone(stage)} icon={STAGE_ICON[stage]}>{stage === "UNKNOWN" ? "未知" : WITHDRAWAL_STAGE_LABEL[stage]}</StatusTag>
       : <StatusTag tone={isWithdrawal ? "neutral" : depositTone(status, false)}>{flowStatusLabel(status)}</StatusTag>;
     const unit = nexGridBrandText(String(r.currency ?? ""));
-    const money = (value: unknown) => value == null || value === "" ? EMPTY : <>{catMoney("flow", value)} <small>{unit}</small></>;
+    const money = (value: unknown) => value == null || value === "" ? EMPTY : <>{grouped(value)} <small>{unit}</small></>;
     const bank = r.payoutMethod === "BANK";
     const unfinished = stage && !["SUCCEEDED", "RETURNED", "UNKNOWN"].includes(stage);
     const settled = stage === "SUCCEEDED" && r.fee != null && r.net != null && r.principal != null && sumEquals(String(r.fee), String(r.net), String(r.principal));
     const arrival: [string, ReactNode][] = !isWithdrawal ? [["实际到账", money(r.net)]] : !stage ? []
-      : unfinished ? bank ? [["预计到账", r.paymentAmount ? <>{catMoney("flow", r.paymentAmount)} <small>₫ · 按提交时的银行报价</small></> : EMPTY]] : [["预计到账", money(r.net)]]
-      : stage === "SUCCEEDED" ? [["实际到账", settled ? <>{money(r.net)}{bank && r.settledPaymentAmount ? <> · {catMoney("flow", r.settledPaymentAmount)} <small>₫ 银行实付</small></> : null}</> : EMPTY]] : [];
+      : unfinished ? bank ? [["预计到账", r.paymentAmount ? <>{grouped(r.paymentAmount)} <small>₫ · 按提交时的银行报价</small></> : EMPTY]] : [["预计到账", money(r.net)]]
+      : stage === "SUCCEEDED" ? [["实际到账", settled ? <>{money(r.net)}{bank && r.settledPaymentAmount ? <> · {grouped(r.settledPaymentAmount)} <small>₫ 银行实付</small></> : null}</> : EMPTY]] : [];
     const facts: [string, ReactNode][] = [["详细状态", flowStatusLabel(status)], ["手续费", money(r.fee)], ...arrival,
       ...(isWithdrawal && r.payoutMethod ? [["到账方式", r.payoutMethod === "CHAIN" ? "链上" : bank ? "银行" : EMPTY] as [string, ReactNode]] : []), ["完成时间", dates(r.completedAt)]];
     const note = stage === "UNKNOWN" ? "详细状态对不上提现阶段，暂时无法确认是否到账。" : stage === "RETURNED" ? "已退回余额，不会到账。" : null;
@@ -894,14 +890,12 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
           const reason = fundReasonOf(fundNow, ...cell.fields);
           const sub = cell.value === null ? (cell.key === "unfinished" && cell.sub) || (SHORT_FUND_REASON[reason ?? ""] ?? "暂时无法确认") : cell.sub;
           const value = cell.value === null ? EMPTY : amountDisplay(cell.value);
-          // 可用余额是持有的钱（金），其余三格是往来的钱（青）；0 淡一档（VS-17）。
-          const valueNode = cell.value === null ? EMPTY : <span className={`rd-cat-${cell.key === "available" ? "hold" : "flow"}${Number(cell.value) === 0 ? " rd-cat-zero" : ""}`}>{value}</span>;
-          return <button type="button" key={cell.key} onClick={()=>open360("账户资金")} title={cell.value === null ? `${cell.label}：${fundReasonText(reason)}` : `${cell.label} ${value} ${fundUnit}`}><span>{cell.label}</span><strong data-empty={cell.value === null || Number(cell.value) === 0 ? "" : undefined}>{valueNode}{cell.value !== null && <small>{fundUnit}</small>}</strong>{sub && <em className="m3-profile-fund-sub">{sub}</em>}</button>;
+          return <button type="button" key={cell.key} onClick={()=>open360("账户资金")} title={cell.value === null ? `${cell.label}：${fundReasonText(reason)}` : `${cell.label} ${value} ${fundUnit}`}><span>{cell.label}</span><strong data-empty={cell.value === null || Number(cell.value) === 0 ? "" : undefined}>{value}{cell.value !== null && <small>{fundUnit}</small>}</strong>{sub && <em className="m3-profile-fund-sub">{sub}</em>}</button>;
         })}</div>}</section>
         <section className="m3-profile-section"><div className="m3-profile-heading"><h4>客户标签</h4>{detailLink("标签与内部备注", readOnlyAnnotations ? "查看" : "管理")}</div>{annotationsRetained && annotationState}{(!annotationState || tags.length > 0) && <div className="m3-profile-tags">{tags.length ? tags.map((tag,index)=><span key={`${tag}:${index}`}>{tag}</span>) : <p className="m3-profile-state">暂无标签。</p>}</div>}{!annotationsRetained && annotationState}{profile?.annotations.status === "READY" && <><div className="m3-profile-heading"><h4>最新内部备注</h4>{detailLink("标签与内部备注", readOnlyAnnotations ? "查看" : "管理")}</div>{latestNote ? <p className="m3-profile-note" title={show(latestNote.text)}>{show(latestNote.text)}</p> : <p className="m3-profile-state">暂无内部备注。</p>}</>}</section>
         </>}
         <Fold inset title="账户与设备" explain={<><p>{deviceScope}</p><p>时间为{businessZone().label}。</p></>} actions={detailLink("设备信息")} alert={Boolean(pageError.devices)||deviceGroup?.status==="ERROR"} summary={pageError.devices ? "设备读取失败" : devicesRead ? `在网 ${onlineDevices === "-" ? EMPTY : heldDevices === "-" ? `${onlineDevices} 台` : onlineDevices} / 持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}>{pageError.devices ? <p className="m3-profile-state" role="alert">{pageError.devices}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重试设备</button></p> : !deviceGroup || deviceGroup.status !== "READY" ? <p className="m3-profile-state">{deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重新加载</button></p> : <><Row label="持有设备" value={heldDevices}/><Row label="在网设备" value={compactSupportBoardValue(deviceGroup.data?.onlineCount, "count")}/><Row label="实际总算力" value={show(deviceGroup.data?.hashrateTotal)}/></>}{!profileFailed && <><Row label="地区" value={identity?.region}/><Row label="脱敏手机号" value={identity?.phoneMasked}/><Row label="注册时间" value={dates(identity?.registeredAt)}/><Row label="最近登录" value={dates(identity?.lastLoginAt)}/><Row label="最近有效活动" value={dates(service?.lastEffectiveAt)}/></>}</Fold>
-        {!profileFailed && (statisticsGroup?.status === "FORBIDDEN" ? <DeniedRow title="首充与邀请" /> : <Fold inset title="首充与邀请" actions={detailLink("首充与邀请统计")} alert={statisticsGroup?.status === "ERROR" || !!countsHead || statisticsSummaryStale} alertTone={statisticsGroup?.status === "ERROR" ? "danger" : "warn"} summary={statisticsGroup?.status === "READY" ? statisticsSummaryStale ? "刷新失败" : countsHead || `首充：${firstState}` : statisticsGroup ? statusText[statisticsGroup.status] : "正在加载…"}>{statisticsState ?? <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(true)}<NodeRow label="首充状态">{firstStateNode}</NodeRow>{countRows(true)}<NodeRow label={`邀请累充（${nexGridBrandText(summaryCurrency)}）`}>{statisticMoney(statistics?.invitations.deposits.find(row=>row.currency===summaryCurrency)?.deposits, true, true)}</NodeRow><Row label="账户活跃" value={statistics?.activity.status === "AVAILABLE" ? statistics.activity.state === "ACTIVE" ? "活跃" : statistics.activity.state === "INACTIVE" ? "近期未活跃" : EMPTY : EMPTY}/></div>}{statisticsLive}</Fold>)}
+        {!profileFailed && (statisticsGroup?.status === "FORBIDDEN" ? <DeniedRow title="首充与邀请" /> : <Fold inset title="首充与邀请" actions={detailLink("首充与邀请统计")} alert={statisticsGroup?.status === "ERROR" || !!countsHead || statisticsSummaryStale} alertTone={statisticsGroup?.status === "ERROR" ? "danger" : "warn"} summary={statisticsGroup?.status === "READY" ? statisticsSummaryStale ? "刷新失败" : countsHead || `首充：${firstState}` : statisticsGroup ? statusText[statisticsGroup.status] : "正在加载…"}>{statisticsState ?? <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(true)}<NodeRow label="首充状态">{firstStateNode}</NodeRow>{countRows(true)}<NodeRow label={`邀请累充（${nexGridBrandText(summaryCurrency)}）`}>{statisticMoney(statistics?.invitations.deposits.find(row=>row.currency===summaryCurrency)?.deposits, true)}</NodeRow><Row label="账户活跃" value={statistics?.activity.status === "AVAILABLE" ? statistics.activity.state === "ACTIVE" ? "活跃" : statistics.activity.state === "INACTIVE" ? "近期未活跃" : EMPTY : EMPTY}/></div>}{statisticsLive}</Fold>)}
         <section className="m3-profile-section"><div className="m3-profile-heading"><h4>快捷操作</h4></div><nav className="m3-profile-shortcuts" aria-label="客户快捷入口">{([["历史会话","历史会话","clock",undefined],["重置密码","账户操作","lock",canResetPassword?undefined:passwordHelp],["账户操作","账户操作","wallet",hasAccountEntry?undefined:accountHelp],[readOnlyAnnotations?"查看备注":"添加备注","标签与内部备注","doc",undefined]] as const).filter(([,section]) => accountEntry || section !== "账户操作").map(([label,section,icon,blocked])=><Button key={label} aria-label={`打开客户资料查看${label}`} disabledReason={blocked} onClick={()=>open360(section)}><span aria-hidden="true"><Icon name={icon} size={15}/></span>{label}</Button>)}</nav>{accountEntry && (!canResetPassword || !hasAccountEntry) && <p className="m3-profile-state">账户操作受限 <Explain label="账户操作受限的说明" content={!canResetPassword && !hasAccountEntry ? "这个账号不能重置密码和办账户操作，把鼠标放到按钮上看谁能办。" : !canResetPassword ? "这个账号不能重置密码，把鼠标放到按钮上看谁能办。" : "这个账号不能办账户操作，把鼠标放到按钮上看谁能办。"} /></p>}</section>
       </>}
     </div>

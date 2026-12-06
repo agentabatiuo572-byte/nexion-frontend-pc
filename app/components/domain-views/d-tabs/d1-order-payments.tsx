@@ -607,7 +607,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       </Fold>
       {r.arrivals && <Fold inset title="链上到账" summary={`${r.arrivals.length} 笔`}>
         {r.arrivals.length === 0 ? <p className="rd-note">还没有链上到账记录。</p> : <RecordList label="链上到账" records={r.arrivals.map(row => ({
-          id: `${row.txid}:${row.log_index}`, value: catAmount(usdt(row.amount), "flow"), unit: "USDT",
+          id: `${row.txid}:${row.log_index}`, value: usdt(row.amount), unit: "USDT",
           status: row.status === "CONFIRMED" ? <StatusTag tone="ok">已核对</StatusTag> : row.status === "MANUAL_REVIEW" ? <StatusTag tone="warn">需人工处理</StatusTag> : <StatusTag tone="progress">待确认</StatusTag>,
           // 抽屉里成组的到账用记录列表（CP-46 之二、VS-109）：交易号和日志序号一行，区块号、区块哈希和确认数一行，两个哈希都能悬停、Tab 到复制看全值、复制全值。
           object: <span className="d1-arrival-ids"><span>交易号 <LongValue value={row.txid} kind="hash" label="交易号" tip /> · 日志序号 {row.log_index}</span><span>区块号 {row.block_number} · 区块哈希 <LongValue value={row.block_hash} kind="hash" label="区块哈希" tip /> · 确认数 {row.confirmations}</span></span>,

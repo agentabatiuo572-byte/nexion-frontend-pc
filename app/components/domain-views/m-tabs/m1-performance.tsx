@@ -125,7 +125,7 @@ export function PerfEventsDrawer({ events, page, pageSize, total, observedTotal,
         <Td><span className="sa-nowrap"><ListTime value={row.at} /></span></Td>
         <Td><Cell main={row.customer} sub={<span className="m-user-code">{row.customerNo}</span>} /></Td>
         <Td><Cell main={row.kind} sub={row.detail} /></Td>
-        <Td align="right"><Cell num main={row.delta === null ? "—" : flow(amountDisplay(row.delta))} sub={row.business ?? "—"} /></Td>
+        <Td align="right"><Cell num main={row.delta === null ? "—" : amountDisplay(row.delta)} sub={row.business ?? "—"} /></Td>
       </Tr>)}
     </tbody></Table>}
   </Drawer>;

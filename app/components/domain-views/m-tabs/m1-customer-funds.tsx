@@ -168,8 +168,8 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
       : isWithdrawal ? <StatusTag tone="warn" icon={CircleHelp}>未知</StatusTag>
       : <StatusTag tone={depositTone(r.status, onlyCredited)} icon={/^(CHARGEBACK|DISPUTED)/.test(r.status) ? TriangleAlert : undefined}>{flowStatusLabel(r.status)}</StatusTag>;
     const creditedNote = !isWithdrawal && onlyCredited && !CREDITED_CODES.has(r.status) ? <span className="m1-funds-row-note">已计入累计充值</span> : null;
-    // 金额、手续费、到账都是往来的钱：数字用类别色青（VS-17），0 淡一档；单位、「—」不上色。
-    const flow = (value: string) => <span className={`rd-cat-flow${Number(value) === 0 ? " rd-cat-zero" : ""}`}>{amountDisplay(value)}</span>;
+    // 这张表只挂在抽屉里（C1 资金明细、M1 客户资料），金额用内容色，不按列表上色（VS-14）。
+    const flow = (value: string) => amountDisplay(value);
     const fee = r.fee !== null ? <>{flow(r.fee)} <small>{r.currency}</small></> : dash;
     const unfinished = stage && !["SUCCEEDED", "RETURNED", "UNKNOWN"].includes(stage);
     const settled = stage === "SUCCEEDED" && r.fee !== null && r.net !== null && sumEquals(r.fee, r.net, r.principal);
