@@ -42,11 +42,11 @@ export function g4Plain(value: string) {
   return /^-?\d+\.\d+$/.test(text) ? text.replace(/\.?0+$/, "") : text;
 }
 
-/** 参数值的写法：写单位，不用 $；空值写「未设置」。 */
+/** 参数值的写法：写单位，不用 $；空值写「未配置」。 */
 export function g4ParamValueText(key: string, raw: string | undefined) {
   const value = (raw ?? "").trim();
   if (key === "showcaseEnabled") return value === "true" ? "展示中" : value === "false" ? "已隐藏" : value || "—";
-  if (!value) return key === "divBase" || key === "emissionCurve" ? "未设置" : "—";
+  if (!value) return key === "divBase" || key === "emissionCurve" ? "未配置" : "—";
   if (key === "supply") return /^\d+$/.test(value) ? `${BigInt(value).toLocaleString("en-US")} 张` : value;
   if (key === "price") return `${g4Amount(value)} USDT`;
   if (key === "dividend") return `${g4Plain(value)}% / 日`;

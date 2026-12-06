@@ -112,7 +112,7 @@ export function G3ScheduleResult({ read, onRetry, retrying }: {
           ? <span className="g3-run-detail"><ListTime value={lastAdvance.attemptedAt} />{lastAdvance.outcome === "ADVANCED"
             ? <Change settled from={day(lastAdvance.beforeDayIndex)} to={day(lastAdvance.afterDayIndex)} />
             : <span>{`${day(lastAdvance.afterDayIndex)} 价格已更新`}</span>}</span>
-          : "—（没有记录）"}</Fact>}
+          : "—"}</Fact>}
       </Facts>
     </section>
   );

@@ -56,9 +56,21 @@ const OPERATOR = currentAdminOperator;
 const BATCH_AUTHORITY = "finprod_g2_write";
 const batchOrderStatusLabel = {
   COMPLETED: "已成交",
-  CANCELLED: "订单已取消",
-  QUEUED: "订单仍在队列",
-  FAILED: "订单已失败",
+  CANCELLED: "已取消",
+  QUEUED: "仍在队列",
+  FAILED: "已失败",
+};
+/** 逐单原因：认得的只写业务原因（「仍在队列」「已取消」看「订单现在」一列），认不出的照原文。 */
+const batchReasonText: Record<string, string> = {
+  EXCHANGE_SWAP_PAUSED: "兑换已暂停",
+  EXCHANGE_DISCLOSURE_GATE_CLOSED: "风险披露闸门已阻断兑换",
+  USER_INACTIVE: "用户已停用",
+  WALLET_UNAVAILABLE: "用户钱包不可用",
+  PLATFORM_CAP_EXCEEDED: "平台当日额度已用尽",
+  USER_CAP_EXCEEDED: "用户当日额度已用尽",
+  GEO_BLOCKED: "用户所在地区已封锁",
+  FEE_EXCEEDS_AMOUNT: "手续费不低于兑换金额",
+  WALLET_BALANCE_CONFLICT: "钱包余额不足或状态已变化",
 };
 type GateKey = "user" | "platform" | "geo";
 
@@ -251,7 +263,7 @@ function paramValueText(key: string, raw: string | undefined, display?: string) 
     if (upper === "REJECT" || upper === "REJECTED" || value === "拒绝") return "拒绝";
     return display ? operatorCopyText(display) : value || "—";
   }
-  if (!value) return key === "queueEtaHours" || key === "queueEtaCopy" ? "未设置" : "—";
+  if (!value) return key === "queueEtaHours" || key === "queueEtaCopy" ? "未配置" : "—";
   if (key === "queueEtaHours") return etaHoursValid(value) ? `${value} 小时` : value;
   if (key === "fee") return percent(value);
   if (key === "userDailyCap" || key === "platformDailyCap") return `${amount(value)} USDT`;
@@ -308,7 +320,7 @@ function G2ExchangePage() {
   const readGeneration = useRef(0);
   // Missing/invalid configuration disables execution; an absent fact stays unknown.
   const switchUnavailableReason = overview?.emergencySwitch?.exchange.unavailableReason;
-  const switchBlockedReason = switchUnavailableReason === "MISSING" ? "兑换开关没有设置，兑换现在是停的"
+  const switchBlockedReason = switchUnavailableReason === "MISSING" ? "兑换开关未配置，兑换现在是停的"
     : switchUnavailableReason === "INVALID" ? "兑换开关设置有误，兑换现在是停的" : undefined;
   const j1ExecutionBlocked = overview?.swap.emergencyPaused === true || switchBlockedReason !== undefined;
   const disclosureBlocked = overview?.disclosureGate.exchange === true || overview?.swap.blockedBy === "I5_DISCLOSURE_GATE";
@@ -1014,10 +1026,10 @@ function G2ExchangePage() {
       </Facts>,
       statedBrief: { impact: appLanguage ? `改的是 App ${appLanguage}界面写的预计时间，不改处理顺序，也不会让单子自动成交。` : "改的是排队单上写的预计时间，不改处理顺序，也不会让单子自动成交。", check: "核对新值；理由写清依据或工单号。" },
       edit: key === "queueEtaHours"
-        ? { kind: "number", current, displayCurrent: current ? undefined : "未设置", currentLabel: original ? "提交时" : undefined, disallowCurrent: true,
+        ? { kind: "number", current, displayCurrent: current ? undefined : "未配置", currentLabel: original ? "提交时" : undefined, disallowCurrent: true,
             initialValue: original?.input.value, min: 1, max: 999, step: 1, maxDecimals: 0, unit: "小时", hint: "1–999 的整数",
             validate: value => etaHoursValid(value) ? undefined : "填 1–999 的整数，开头不要写 0", preview: shown }
-        : { kind: "text", current, displayCurrent: current ? undefined : "未设置", currentLabel: original ? "提交时" : undefined, disallowCurrent: true,
+        : { kind: "text", current, displayCurrent: current ? undefined : "未配置", currentLabel: original ? "提交时" : undefined, disallowCurrent: true,
             initialValue: original?.input.value, hint: "写预计多久，不写具体几点；用 {hours} 代表小时数",
             validate: etaCopyIssue, preview: shown },
       getPendingReason: () => pendingG2ExchangeCommand(batchAdminId, path)?.input.reason,
@@ -1156,8 +1168,8 @@ function G2ExchangePage() {
         <Fact k="这一批" lead unit={count === undefined ? undefined : "单"}>{count === undefined ? "填写最多处理几单" : `最多 ${fmtCount(count)}`}</Fact>
         <Fact k="选哪几单">从最早排队的开始选，不限创建日期；不是列表里勾选的行。停用账户和测试账户的单不在这一批里</Fact>
         <Fact k="金额">{count === undefined ? `排队中 ${fmtCount(stats.queueDepth)} 单` : queueAllVisible && stats.queueDepth > 0
-          ? `按列表估算：最早 ${fmtCount(Math.min(count, queue.length))} 单合计 ${fromMicros(oldestMicros)} USDT。列表里停用、测试账户的单也算进去了，以处理结果为准`
-          : `列表只显示最近 ${fmtCount(queue.length)} 单，算不出这一批的金额；处理结果里逐单列出`}</Fact>
+          ? `按列表估算：最早 ${fmtCount(Math.min(count, queue.length))} 单合计 ${fromMicros(oldestMicros)} USDT。列表里停用、测试账户的单也算进去了；成交金额按执行时的价格和费率算`
+          : `列表只显示最近 ${fmtCount(queue.length)} 单，这里不估算本批金额；处理结果逐单列出状态和原因，成交金额按执行时的价格和费率算`}</Fact>
         <Fact k="每一单">依次检查兑换开关、风险披露闸门、用户、钱包、平台和个人日额度、地区、手续费；通过的马上成交，额度不够的留在队列；额度检查通过后地区被封锁的取消，有预占的退回</Fact>
         {batchBlockedNote && <Fact k="现在" tone="warn">{batchBlockedNote}</Fact>}
       </Facts>;
@@ -1212,7 +1224,7 @@ function G2ExchangePage() {
           <p>{switchUnread === "missing" ? "「紧急停用开关」里没有兑换这一项。" : "「紧急停用开关」里兑换这一项存的不是开或关。"}这种情况兑换一律按关闭处理。</p>
           <p>「紧急暂停兑换」不能点，兑换已经是关的；额度和超额度处置策略照常能改。</p>
           {disclosureBlocked && disclosureExplain}
-        </>}>{switchUnread === "missing" ? "兑换开关没有设置" : "兑换开关设置有误"}{disclosureBlocked ? "，风险披露闸门也在阻断兑换" : "，兑换现在是停的"}</Conclusion>
+        </>}>{switchUnread === "missing" ? "兑换开关未配置" : "兑换开关设置有误"}{disclosureBlocked ? "，风险披露闸门也在阻断兑换" : "，兑换现在是停的"}</Conclusion>
     : swap.emergencyPaused
     ? <Conclusion state="warn" icon={PauseCircle}
         hint={disclosureBlocked ? bothStepsHint
@@ -1293,7 +1305,7 @@ function G2ExchangePage() {
     const direct = directCommands.find(row => row.path === `/exchange/params/${key}`);
     const raw = etaRaw(estimate, key);
     const appLanguage = ETA_APP_LANGUAGE[key];
-    const valueText = key === "queueEtaHours" ? paramValueText(key, raw) : !raw ? (appLanguage ? "未设置 · 选填" : "未设置") : etaHoursValid(etaHours) ? etaSentence(raw, etaHours) : raw;
+    const valueText = key === "queueEtaHours" ? paramValueText(key, raw) : !raw ? (appLanguage ? "未配置 · 选填" : "未配置") : etaHoursValid(etaHours) ? etaSentence(raw, etaHours) : raw;
     return (
       <ConfigRow key={key} name={name}
         what={ETA[key].what}
@@ -1345,7 +1357,7 @@ function G2ExchangePage() {
       <StatBand label="兑换摘要">
         <Stat label="兑换开关" icon={swap.emergencyPaused === null ? CircleHelp : !swap.emergencyPaused ? PlayCircle : PauseCircle}
           tone={switchUnread === "absent" ? "neutral" : switchUnread || swap.emergencyPaused ? "warn" : "ok"}
-          value={switchUnread === "absent" ? "—" : switchUnread === "missing" ? "没有设置" : switchUnread === "invalid" ? "设置有误" : !swap.emergencyPaused ? "开着" : "已暂停"}
+          value={switchUnread === "absent" ? "—" : switchUnread === "missing" ? "未配置" : switchUnread === "invalid" ? "设置有误" : !swap.emergencyPaused ? "开着" : "已暂停"}
           sub={switchUnread === "absent" ? "这页读不到" : switchUnread ? "按关闭处理" : swap.emergencyPaused ? "新发起的兑换会被拒绝" : disclosureBlocked ? "兑换被风险披露闸门挡住" : "用户可以发起兑换"}
           explain={switchUnread === "absent" ? "这次没读到兑换开关的状态，到「紧急停用开关」看。"
             : switchUnread ? "「紧急停用开关」里的兑换开关读不出开或关，兑换按关闭处理。"
@@ -1431,9 +1443,7 @@ function G2ExchangePage() {
             {batchItems.length > 0 && <Table label="这一批逐单结果" className="g2x-batch-table">
               <thead><tr><Th>兑换单号</Th><Th>结果</Th><Th>原因</Th><Th>订单现在</Th></tr></thead>
               <tbody>{batchItems.map((row) => {
-                // 后端原因写的是内部代号和「熔断」，闸门挡住、兑换暂停的单换成和结论同一个叫法。
-                const reason = row.reasonCode === "EXCHANGE_DISCLOSURE_GATE_CLOSED" ? "风险披露闸门已阻断兑换，本单仍在队列"
-                  : row.reasonCode === "EXCHANGE_SWAP_PAUSED" ? "兑换已暂停，本单仍在队列" : row.reason;
+                const reason = batchReasonText[row.reasonCode] ?? row.reason;
                 return (
                 <tr key={`${row.kind}-${row.exchangeNo}`}>
                   <Td><ExchangeNo value={row.exchangeNo} /></Td>
@@ -1448,16 +1458,15 @@ function G2ExchangePage() {
         )}
         <Table label="排队中的兑换" className="g2x-queue-table" data-tight="">
           <thead>
-            <tr><Th>兑换单号</Th><Th>用户</Th><Th align="right">兑换</Th><Th>排队原因</Th><Th>排队时间</Th></tr>
+            <tr><Th>兑换单号</Th><Th>用户</Th><Th align="right">兑换</Th><Th>排队时间</Th></tr>
           </thead>
           <tbody>
-            {queue.length === 0 && <TableMessage columns={5}>没有排队中的兑换。</TableMessage>}
+            {queue.length === 0 && <TableMessage columns={4}>没有排队中的兑换。</TableMessage>}
             {queue.map((order) => (
               <Tr key={order.exchangeNo} selected={order.exchangeNo === queueDrawer} onOpen={busy ? undefined : () => setQueueDrawer(order.exchangeNo)}>
                 <Td><ExchangeNo value={order.exchangeNo} /></Td>
-                <Td><Cell main={order.userNo} sub={operatorNicknameText(order.nickname)} title={`${order.userNo} · ${operatorNicknameText(order.nickname)}`} /></Td>
-                <Td align="right"><Cell num main={`${assetNum(order.toAmountText ?? order.toAmount, order.toAsset)} ${order.toAsset}`} sub={`${assetNum(order.fromAmountText ?? order.fromAmount, order.fromAsset)} ${order.fromAsset} 换`} /></Td>
-                <Td grow><Cell main={queueReasonText(order)} title={queueReasonText(order)} /></Td>
+                <Td grow><Cell main={order.userNo} sub={operatorNicknameText(order.nickname)} title={`${order.userNo} · ${operatorNicknameText(order.nickname)}`} /></Td>
+                <Td align="right"><Cell num main={<><span className={Number(order.toAmount) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{assetNum(order.toAmountText ?? order.toAmount, order.toAsset)}</span> <span className="rd-weak">{order.toAsset}</span></>} sub={<><span className={Number(order.fromAmount) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{assetNum(order.fromAmountText ?? order.fromAmount, order.fromAsset)}</span> {order.fromAsset} 换</>} /></Td>
                 <Td><Cell num main={<ListTime value={order.createdAt} />} /></Td>
               </Tr>
             ))}

@@ -160,15 +160,13 @@
 .g2x-no-tail { flex: none; white-space: nowrap; }
 .g2x-queue-table, .g2x-gate-table, .g2x-batch-table { table-layout: fixed; }
 .g2x-queue-table th:nth-child(1) { width: 22%; }
-.g2x-queue-table th:nth-child(2) { width: 22%; }
 .g2x-queue-table th:nth-child(3) { width: 18%; }
-.g2x-queue-table th:nth-child(5) { width: 17%; }
-.g2x-queue-table th:nth-child(4), .g2x-queue-table td:nth-child(4) { padding-left: 32px; }  /* 右对齐的兑换数和左对齐的原因之间留出空 */
+.g2x-queue-table th:nth-child(4) { width: 17%; }
+.g2x-queue-table th:nth-child(4), .g2x-queue-table td:nth-child(4) { padding-left: 32px; }  /* 右对齐的兑换数和左对齐的排队时间之间留出空 */
 @media (max-width: 1279px) {
   .g2x-queue-table th:nth-child(1) { width: 25%; }
-  .g2x-queue-table th:nth-child(2) { width: 17%; }
   .g2x-queue-table th:nth-child(3) { width: 18%; }
-  .g2x-queue-table th:nth-child(5) { width: 136px; }
+  .g2x-queue-table th:nth-child(4) { width: 160px; }  /* 136px 加上左边多出的 24px 留白，时间的内容宽不变 */
 }
 .g2x-gate-table th:nth-child(1) { width: 24%; }
 .g2x-gate-table th:nth-child(2) { width: 30%; }
@@ -233,7 +231,6 @@
 .g4x-node-table th:nth-child(4) { width: 18%; }
 .g4x-sim-table th:nth-child(1) { width: 26%; }
 .g4x-sim-table th:nth-child(2) { width: 12%; }
-.g4x-sim-table th:nth-child(6) { width: 14%; }
 @media (max-width: 1279px) {
   .g4x-node-table th:nth-child(1) { width: 24%; }
   .g4x-sim-table th:nth-child(1) { width: 24%; }
