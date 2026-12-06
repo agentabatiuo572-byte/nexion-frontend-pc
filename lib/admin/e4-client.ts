@@ -3,6 +3,7 @@ import { parseE4OrderPage, validateE4OrderIdentity, type E4OrderIdentity } from 
 import { operatorSkuLabel } from "@/lib/admin/e-operator-display";
 import { parseE4MoneyJson, readE4Money } from "./e4-refund-amount";
 import { appendAdvisorOrderFilters, type AdvisorOrderFilters } from "./advisor-order-filters";
+import { parseCustomerPhoneFields, type CustomerListQuery, type CustomerPhoneFields } from "./customer-phone";
 
 export interface E4PendingApproval {
   action: string | null;
@@ -10,7 +11,7 @@ export interface E4PendingApproval {
   submittedAt: string | null;
 }
 
-export interface E4Order extends E4OrderIdentity {
+export interface E4Order extends E4OrderIdentity, CustomerPhoneFields {
   id: string;
   user: string;
   sku: string;
@@ -36,7 +37,7 @@ interface PageResult<T> {
   records?: T[] | null;
 }
 
-interface BackendOrder extends E4OrderIdentity {
+interface BackendOrder extends E4OrderIdentity, CustomerPhoneFields {
   orderNo: string;
   userNo: string;
   skuId?: string | null;
@@ -52,7 +53,7 @@ interface BackendOrder extends E4OrderIdentity {
   pendingApproval?: E4PendingApproval | null;
 }
 
-export interface E4OrderQuery extends AdvisorOrderFilters {
+export interface E4OrderQuery extends AdvisorOrderFilters, CustomerListQuery {
   state?: string;
   keyword?: string;
   pageNum?: number;
@@ -226,6 +227,8 @@ function queryString(query: E4OrderQuery) {
   const params = new URLSearchParams();
   if (query.state && query.state !== "all") params.set("state", query.state);
   if (query.keyword?.trim()) params.set("keyword", query.keyword.trim());
+  if (query.customer) params.set("customer", query.customer);
+  if (query.userId) params.set("userId", query.userId);
   params.set("pageNum", String(query.pageNum ?? 1));
   params.set("pageSize", String(query.pageSize ?? 10));
   appendAdvisorOrderFilters(params, query);
@@ -237,6 +240,7 @@ function fromOrder(order: BackendOrder): E4Order {
   return {
     id: order.orderNo,
     user: order.userNo,
+    ...parseCustomerPhoneFields(order),
     nickname: order.nickname,
     supportAdvisorName: order.supportAdvisorName,
     supportAdvisorAccount: order.supportAdvisorAccount,
@@ -266,7 +270,7 @@ export async function fetchE4OrderPage(query: E4OrderQuery = {}): Promise<E4Orde
 /** 接口的 state 只收一个值。看整组时按状态分别取到当前页为止，按下单时间合并后切出这一页，总数相加（ST-68）。 */
 export async function fetchE4OrderGroupPage(
   states: readonly string[],
-  query: Required<Pick<E4OrderQuery, "pageNum" | "pageSize" | "keyword">> & AdvisorOrderFilters,
+  query: Required<Pick<E4OrderQuery, "pageNum" | "pageSize" | "keyword">> & AdvisorOrderFilters & CustomerListQuery,
 ): Promise<E4OrderPage> {
   const needed = query.pageNum * query.pageSize;
   const parts = await Promise.all(states.map(async (state) => {

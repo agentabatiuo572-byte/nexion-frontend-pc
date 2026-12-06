@@ -563,17 +563,19 @@
 .e5-table-host { container: e5-devices / inline-size; --e5-product-width: 0px; --e5-source-width: 0px; }
 .e5-table-host[data-product] { --e5-product-width: 176px; }
 .e5-table-host[data-source] { --e5-source-width: 80px; }
-.e5-table { width: 100%; table-layout: fixed; --e5-column-space: calc(100cqw - 60px - var(--e5-product-width) - var(--e5-source-width)); }
+.e5-table-host { --e5-slots-width: 104px; }  /* 已激活名额：「6/6 ↗」加表头问号；和操作列一样按固定宽从可分的宽度里扣掉 */
+.e5-table { width: 100%; table-layout: fixed; --e5-column-space: calc(100cqw - 60px - var(--e5-slots-width) - var(--e5-product-width) - var(--e5-source-width)); }
 .e5-table :is(th, td) { padding-left: 6px; padding-right: 6px; }
-.e5-table .e5-col-device { width: clamp(126px, calc(var(--e5-column-space) * .27), 340px); }
+.e5-table .e5-col-device { width: clamp(126px, calc(var(--e5-column-space) * .2), 340px); }  /* 1440 下给当前任务留够一行；实例号前段省略，后 8 位和悬停全文保留 */
 .e5-table .e5-col-user { width: clamp(190px, calc(var(--e5-column-space) * .165), 224px); }
 .e5-table .e5-col-product { width: var(--e5-product-width); }
 .e5-table .e5-col-source { width: var(--e5-source-width); }
 .e5-table .e5-col-status { width: clamp(152px, calc(var(--e5-column-space) * .135), 176px); }
 .e5-table .e5-col-income { width: clamp(262px, calc(var(--e5-column-space) * .24), 310px); }
 .e5-table .e5-col-action { width: 60px; }
-.e5-table-host[data-extra] .e5-table { min-width: calc(1146px + var(--e5-product-width) + var(--e5-source-width)); --e5-column-space: max(1086px, calc(100cqw - 60px - var(--e5-product-width) - var(--e5-source-width))); }
-.e5-table-host[data-extra] .rd-table-scroll { scroll-padding-inline: clamp(126px, 27cqw, 340px) 60px; }
+.e5-table .e5-col-slots { width: var(--e5-slots-width); }
+.e5-table-host[data-extra] .e5-table { min-width: calc(1146px + var(--e5-slots-width) + var(--e5-product-width) + var(--e5-source-width)); --e5-column-space: max(1086px, calc(100cqw - 60px - var(--e5-slots-width) - var(--e5-product-width) - var(--e5-source-width))); }
+.e5-table-host .rd-table-scroll { scroll-padding-inline: clamp(126px, 20cqw, 340px) 60px; }
 .e5-table :is(.e5-device-col, .e5-user-col) .rd-cell { max-width: none; }
 .e5-table .e5-device-col .rd-cell-main { white-space: nowrap; overflow: hidden; }
 .e5-device-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
@@ -594,7 +596,9 @@
   .e5-table .e5-col-user { width: clamp(144px, calc(var(--e5-column-space) * .209), 184px); }
   .e5-table .e5-col-status { width: 146px; }
   .e5-table .e5-col-income { width: clamp(150px, calc(var(--e5-column-space) * .218), 200px); }
-  .e5-table-host[data-extra] .e5-table { min-width: calc(749px + var(--e5-product-width) + var(--e5-source-width)); --e5-column-space: max(689px, calc(100cqw - 60px - var(--e5-product-width) - var(--e5-source-width))); }
+  /* 多了已激活名额列，1024 放不下：表格在自己的区域里横向滚动，设备列和操作列固定（PG-20） */
+  .e5-table { min-width: calc(749px + var(--e5-slots-width)); }
+  .e5-table-host[data-extra] .e5-table { min-width: calc(749px + var(--e5-slots-width) + var(--e5-product-width) + var(--e5-source-width)); --e5-column-space: max(689px, calc(100cqw - 60px - var(--e5-slots-width) - var(--e5-product-width) - var(--e5-source-width))); }
   .e5-table :is(th, td) { padding-left: 4px; padding-right: 4px; }
   .e5-table .e5-task-head { gap: 2px; }
   .e5-table .e5-income-range > .rd-scale, .e5-table .e5-task-time > .rd-ratio, .e5-table .e5-slot-prefix { display: none; }
@@ -644,7 +648,7 @@
 .e5-table :is(th, td).e5-task-col { padding-left: 12px; }
 .e5-raw-amount { font-variant-numeric: tabular-nums; }
 .e5-raw-amount:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-.e5-list-panel .rd-filter-more { padding: 0; background: none; grid-template-columns: minmax(200px, 320px); }
+.e5-list-panel .rd-filter-more { padding: 0; background: none; grid-template-columns: repeat(auto-fill, minmax(200px, 320px)); }
 .e5-group-choices > button { justify-content: space-between; }
 .rd-drawer[data-e5-detail] .rd-points-title { color: var(--rd-text); font-size: var(--rd-text-section); font-weight: 600; }
 .rd-drawer[data-e5-detail] .e5-income, .rd-drawer[data-e5-detail] .e5-income-range { align-items: flex-start; justify-content: flex-start; }
@@ -684,7 +688,7 @@
 /* 本页没有一行带预估区间时，收益列只放金额或「—」；也没有当前任务时任务列同样收窄。
    省下的宽度给设备、用户、状态，1440 下实例号不再省略，中间不留一片空。 */
 .e5-table-host[data-no-range]:not([data-extra]) .e5-table .e5-col-income { width: 152px; }
-.e5-table-host[data-no-range]:not([data-extra]) .e5-table .e5-col-device { width: clamp(126px, calc(var(--e5-column-space) * .36), 430px); }
+.e5-table-host[data-no-range]:not([data-extra]) .e5-table .e5-col-device { width: clamp(126px, calc(var(--e5-column-space) * .31), 430px); }
 .e5-table-host[data-no-range]:not([data-extra]) .e5-table .e5-col-user { width: clamp(190px, calc(var(--e5-column-space) * .18), 240px); }
 .e5-table-host[data-no-range]:not([data-extra]) .e5-table .e5-col-status { width: clamp(152px, calc(var(--e5-column-space) * .15), 200px); }
 .e5-table-host[data-no-range][data-no-task]:not([data-extra]) .e5-table .e5-col-device { width: auto; }

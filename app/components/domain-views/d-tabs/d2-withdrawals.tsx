@@ -8,6 +8,9 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
+import { CUSTOMER_FILTER_NOT_RETAINED, customerFilterLostFromUrl, customerKeywordLostFromUrl, customerKeywordUrlValue, type CustomerListQuery } from "@/lib/admin/customer-phone";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
+import { CustomerCell, CustomerFilterField, CustomerPhone, CustomerText, withCustomerNotice } from "../customer-cell";
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, Receipt, RefreshCw, Route, Search, SearchCheck, Shield, ShieldAlert, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -66,7 +69,7 @@ import { usePendingReplayDeadline, type BusinessFormSpec, type BusinessFormValue
 import type { ActionConfirmReq, DCtx } from "./types";
 import { ScopeAdvisorField, scopeChips, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter } from "../advisor-scope";
 import { D2AddressUsers } from "./d2-address-users";
-import { getSupportReaderGuide } from "@/lib/admin/page-guides";
+import { getCustomerFilterPageGuide } from "@/lib/admin/page-guides";
 const OPERATOR = currentAdminOperator;
 const ACTION_AUTHORITY: Record<D2ReviewAction, string> = {
   APPROVE: "finance_d2_withdrawal_approve",
@@ -1050,10 +1053,12 @@ function queryFromUrl(params: { get: (name: string) => string | null } | null, d
   const createdTo = date("createdTo");
   const reversedDates = isReversedDateRange(createdFrom, createdTo);
   const userId = read("userId");
+  const keyword = read("q");
+  const keywordLost = customerKeywordLostFromUrl(keyword);
   return {
     group,
     status: groupStatuses(group).includes(read("status")) ? read("status") : "",
-    keyword: read("q"),
+    keyword: keywordLost ? "" : keyword,
     userId: /^[1-9]\d{0,18}$/.test(userId) && (userId.length < 19 || userId <= "9223372036854775807") ? userId : "",
     minAmount: amount("minAmount"),
     maxAmount: amount("maxAmount"),
@@ -1063,7 +1068,7 @@ function queryFromUrl(params: { get: (name: string) => string | null } | null, d
     sortDirection: read("dir") === "asc" ? "asc" : DEFAULT_QUERY.sortDirection,
     createdFrom: reversedDates ? "" : createdFrom,
     createdTo: reversedDates ? "" : createdTo,
-    page: Number.isSafeInteger(page) && page > 0 ? page : DEFAULT_QUERY.page,
+    page: !keywordLost && !customerFilterLostFromUrl(read("customer")) && Number.isSafeInteger(page) && page > 0 ? page : DEFAULT_QUERY.page,
     pageSize: PAGE_SIZES.some((size) => size === pageSize) ? pageSize : DEFAULT_QUERY.pageSize,
   };
 }
@@ -1072,7 +1077,7 @@ function queryFromUrl(params: { get: (name: string) => string | null } | null, d
 function writeQueryToUrl(query: D2Query, rule: string, defaultGroup: D2Group) {
   const params = new URLSearchParams(window.location.search);
   const entries: [string, string | number, string | number][] = [
-    ["group", query.group, defaultGroup], ["status", query.status, ""], ["q", query.keyword, ""],
+    ["group", query.group, defaultGroup], ["status", query.status, ""], ["q", customerKeywordUrlValue(query.keyword), ""],
     ["userId", query.userId, ""],
     ["minAmount", query.minAmount, ""], ["maxAmount", query.maxAmount, ""], ["minRiskScore", query.minRiskScore, ""],
     ["ipSegment", query.ipSegment, ""], ["rule", rule, ""], ["sort", query.sortBy, DEFAULT_QUERY.sortBy],
@@ -1084,7 +1089,10 @@ function writeQueryToUrl(query: D2Query, rule: string, defaultGroup: D2Group) {
     else params.set(name, String(value));
   }
   const search = params.toString();
-  window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
+  if (window.location.search !== (search ? `?${search}` : "")) {
+    // 同步 Next 的查询状态，避免客户条件的恢复覆盖页码重置。
+    window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
+  }
 }
 
 /** 后端 ORDER BY 的本地版：按提交时间排时先按风险档，紧急的在前。 */
@@ -1110,8 +1118,8 @@ function supportsLateConflict(pages: PageResult<D2Withdrawal>[]) {
 }
 
 /** 接口的 status 只收一个值。看整组时按状态分别取到当前页为止，合并排序后切出这一页，总数相加。 */
-async function fetchQueue(query: D2Query, supportAdminId?: SupportAdminIdFilter): Promise<PageResult<D2Withdrawal>> {
-  const filters = { ...filtersOf(query), userId: query.userId };
+async function fetchQueue(query: D2Query, customer: CustomerListQuery, supportAdminId?: SupportAdminIdFilter): Promise<PageResult<D2Withdrawal>> {
+  const filters = { ...filtersOf(query), ...customer, userId: query.userId || customer.userId };
   const statuses = query.status ? [query.status] : query.group === "all" ? [] : groupStatuses(query.group);
   if (statuses.length <= 1) {
     return fetchD2Withdrawals({ ...filters, status: statuses[0] ?? "", pageNum: query.page, pageSize: query.pageSize, supportAdminId });
@@ -1152,7 +1160,7 @@ async function fetchQueue(query: D2Query, supportAdminId?: SupportAdminIdFilter)
 
 const QUEUE_COLUMNS: readonly TableColumn[] = [
   { key: "no", label: "提现单 · 时间", locked: "第一列不能关" },
-  { key: "user", label: "用户" },
+  { key: "user", label: "用户", locked: "用户列不能关" },
   // 专属客服（B181）：回包带这两个键才出列和列选项；键一直留在这里，免得读到数据前把用户关掉这列的选择当成坏记录清掉（同 C1）。
   { key: "advisor", label: "专属客服" },
   { key: "amount", label: "金额" },
@@ -1221,7 +1229,7 @@ function reviewFacts(row: D2Withdrawal, action: D2ReviewAction, bank: D2BankPayo
       {action === "APPROVE" && bankRow && <Fact k="收款账号"><span data-mono>{bank ? `${bank.bankName} ${bank.maskedAccount}` : "读取中，请在详情里核对"}</span></Fact>}
       {action === "APPROVE" && !bankRow && <Fact k="收款地址"><span data-mono>{row.targetAddress}</span></Fact>}
       {action === "APPROVE" && <Fact k="收款网络">{payoutChannel(row)}</Fact>}
-      <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
+      <Fact k="用户"><CustomerText row={row} /></Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
       {action !== "REFUND" && <Fact k="风险">{riskFact(row)}</Fact>}
       {action !== "REFUND" && <Fact k="命中规则">{hitRulesText(row)}</Fact>}
@@ -1251,7 +1259,7 @@ function closeFacts(row: D2Withdrawal, action: D2CloseAction) {
       {close && <Fact k="已退回金额">{amountText(row.amount)} {row.asset}</Fact>}
       <Fact k={close ? "已退回 UVT 抵扣" : "退回 UVT 抵扣"}>{row.nexBurned > 0 ? `${row.nexBurned} UVT` : "这笔没有 UVT 抵扣"}</Fact>
       {!close && <Fact k="钱的去向">{accountNormal ? "退回用户余额" : "退回用户余额，钱留在余额里随账户处置"}</Fact>}
-      <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
+      <Fact k="用户"><CustomerText row={row} /></Fact>
       <Fact k="账户" tone={accountNormal ? undefined : "warn"}>{userStatusLabel(row.userStatus)}</Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
       {/* 提现现在的状态常显，和账户状态各写一行（D2 5.2）。不上色：框里的橙红已有不能撤销、账户、风险三处（VS-107）。 */}
@@ -1275,7 +1283,7 @@ function retryFacts(row: D2Withdrawal, copyAddress: () => void, coverage: ReactN
         <span style={{ whiteSpace: "nowrap" }}>{row.targetAddress.slice(Math.ceil(row.targetAddress.length / 2))}{" "}
         <IconButton aria-label="复制收款地址" data-size="sm" onClick={copyAddress}><Copy size={13} aria-hidden /></IconButton></span></span></Fact>
       <Fact k="收款网络">{payoutChannel(row)}</Fact>
-      <Fact k="用户">{operatorNicknameText(row.nickname)} {row.userNo}</Fact>
+      <Fact k="用户"><CustomerText row={row} /></Fact>
       <Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact>
       <Fact k="风险">{riskFact(row)}</Fact>
       <Fact k="命中规则">{hitRulesText(row)}</Fact>
@@ -1357,8 +1365,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const searchParams = useSearchParams();
   // query 是已应用的条件；draft 是输入框里的草稿，点「查询」才生效（ST-18）。
   const [query, setQuery] = useState<D2Query>(() => queryFromUrl(searchParams, defaultGroup));
+  const [keywordLost, setKeywordLost] = useState(() => customerKeywordLostFromUrl(searchParams?.get("q")));
   const [draft, setDraft] = useState<D2Filters>(() => filtersOf(query));
   const [ruleFilter, setRuleFilter] = useState(() => searchParams?.get("rule")?.trim() ?? "");
+  const customerFilter = useCustomerFilter("D2_WITHDRAWALS");
+  const customerParams = customerFilter.params;
   // 专属客服筛选（B216）：普通客服不显示。和提交日期一样点「查询」才生效，写进网址 supportAdminId。
   const advisors = useAdvisorOptions(advisorCapabilities.canReadOptions, advisorCapabilities.d2, advisorCapabilities.allowUnbound);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
@@ -1417,7 +1428,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const [detailError, setDetailError] = useState("");
   /** 单调递增请求号:并发 load 时只有最后一发的响应可以落地,旧响应不许覆盖新筛选结果。 */
   const requestSeq = useRef(0);
-  const loadedSubmission = useRef<{ query: D2Query; advisor?: SupportAdminIdFilter } | null>(null);
+  const loadedSubmission = useRef<{ query: D2Query; advisor?: SupportAdminIdFilter; customer: CustomerListQuery } | null>(null);
   const countSeq = useRef(0);
   /** 详情抽屉同样只接受最后一次请求；关闭抽屉会主动让在途响应失效。 */
   const detailRequestSeq = useRef(0);
@@ -1496,7 +1507,18 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   const syncPending = () => setPendingCommands(pendingKeys.list().filter((record) => record.kind));
 
-  const load = async (next = queryRef.current, submitted?: { advisor?: SupportAdminIdFilter; applyAdvisor: () => boolean }) => {
+  const load = async (next = queryRef.current, submitted?: { advisor?: SupportAdminIdFilter; apply: () => void; customer: CustomerListQuery }) => {
+    const customer = submitted ? submitted.customer : customerParams;
+    if (!customer) {
+      requestSeq.current++;
+      setRows({ total: 0, pageNum: 1, pageSize: next.pageSize, records: [] });
+      setSelected(new Set());
+      setReadAt("");
+      setWritesEnabled(false);
+      writesRef.current = false;
+      setLoading(false);
+      return;
+    }
     if (advisorRead.current.waitingForDelivery) return;
     const advisor = submitted ? submitted.advisor : advisorRead.current.supportAdminId;
     const seq = ++requestSeq.current;
@@ -1510,7 +1532,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setWritesEnabled(false);
     try {
       const [nextRows, nextD5] = await Promise.all([
-        fetchQueue(next, advisor),
+        fetchQueue(next, customer, advisor),
         canReadD5 ? fetchD5WithdrawalParams() : null,
       ]);
       if (seq !== requestSeq.current) return;
@@ -1543,8 +1565,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       if (seq === requestSeq.current) {
         // 只有日期校验通过才更新已应用条件，保留被拒绝的草稿和上次结果（ST-19）。
         if (submitted && !dateRejected) {
-          loadedSubmission.current = { query: next, advisor };
-          submitted.applyAdvisor();
+          loadedSubmission.current = { query: next, advisor, customer };
+          submitted.apply();
           setQuery(next);
         }
         setLoading(false);
@@ -1591,9 +1613,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   useEffect(() => {
     const submitted = loadedSubmission.current;
-    if (query !== submitted?.query || supportAdminId !== submitted.advisor) void load(query);
+    if (query !== submitted?.query || supportAdminId !== submitted.advisor
+        || customerParams?.customer !== submitted.customer.customer || customerParams?.userId !== submitted.customer.userId || !customerParams) void load(query);
     /* eslint-disable-next-line react-hooks/exhaustive-deps */
-  }, [query, supportAdminId, waitingForDelivery]);
+  }, [query, supportAdminId, waitingForDelivery, customerParams]);
   useEffect(() => {
     void loadCounts();
     if (!scoped) { void loadGate(); syncPending(); }
@@ -1806,7 +1829,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           facts: <Facts>
             <Fact k="状态">{stateChanged ? <Change from={withdrawalLabel(row)} to={state} settled /> : state}</Fact>
             <Fact k="提现单"><span data-mono>{current.withdrawalNo}</span></Fact>
-            <Fact k="用户">{operatorNicknameText(current.nickname)} {current.userNo}</Fact>
+            <Fact k="用户"><CustomerText row={current} /></Fact>
             <Fact k="金额">{amountText(current.amount)} {current.asset}</Fact>
             {latestBlock ? <Fact k="不能结束">{latestBlock.why}</Fact> : <Fact k="最新说明">{lifecycleSummary(current)}</Fact>}
           </Facts>,
@@ -2200,7 +2223,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     openActionConfirm({ briefKind: "record",
       action: `核对 Cregis 打款单 · ${row.withdrawalNo}`,
       title: "核对 Cregis 打款单",
-      facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact></Facts>,
+      facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact><Fact k="用户"><CustomerText row={row} /></Fact></Facts>,
       detail: closed ? impact : "到 Cregis 查到这笔提现的打款单号（CID）填在下面。系统会核对收款地址和金额，然后继续跟进这笔提现，不会重新打款。",
       businessForm: { kind: "multi-field", title: "",
         feedback: (value) => {
@@ -2252,7 +2275,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const request: ActionConfirmReq = { briefKind: "record",
       action: `查询银行打款结果 · ${row.withdrawalNo}`,
       title: "查询银行打款结果",
-      facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact></Facts>,
+      facts: <Facts><Fact k="提现单"><span data-mono>{row.withdrawalNo}</span></Fact><Fact k="金额">{amountText(row.amount)} {row.asset}</Fact><Fact k="用户"><CustomerText row={row} /></Fact></Facts>,
       detail: closed ? impact : "向打款方查询这笔打款的结果，不会重新打款。结果明确就自动完成或退回；有疑问的继续人工核对。原因里不要写完整银行卡号。",
       reasonMin: 10, reasonMax: 200, completionCopy: impact,
       statedBrief: { impact, check: "理由写清依据或工单号，不要写完整银行卡号。" },
@@ -2329,7 +2352,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     setAmountRangeInvalid(invalidRange);
     setDateError(invalidDates ? "invalid" : null);
     if (!invalidRange && !invalidDates) {
-      void load({ ...query, ...draft, page: 1 }, { advisor: advisorFilter.draftAdvisorId, applyAdvisor: advisorFilter.submit });
+      const next = customerFilter.validate();
+      if (!next) return;
+      void load({ ...query, ...draft, userId: next.value ? "" : query.userId, page: 1 }, {
+        advisor: advisorFilter.draftAdvisorId,
+        customer: next.params,
+        apply: () => { advisorFilter.submit(); customerFilter.apply(next); setKeywordLost(false); },
+      });
     }
   };
 
@@ -2349,12 +2378,15 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   };
 
   const resetAdvancedFilters = () => {
+    customerFilter.clear();
     setRuleFilter("");
     advisorFilter.clearAdvisor();
     applyFilters({ createdFrom: "", createdTo: "", minAmount: "", maxAmount: "", minRiskScore: "", ipSegment: "", sortBy: "createdAt", sortDirection: "desc" });
   };
 
   const resetFilters = (group: D2Group, userId = "") => {
+    setKeywordLost(false);
+    customerFilter.clear();
     setRuleFilter("");
     advisorFilter.clear();
     setDraft(DEFAULT_FILTERS);
@@ -2713,16 +2745,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     label: filteredUserNo ? `用户：${filteredUserNo}` : "用户",
     onRemove: () => setQuery((current) => ({ ...current, userId: "", page: 1 })),
   });
-  const withAdvisor = [...conditionChips, ...scopeChips(advisorFilter, "", advisorOptions).map((chip) => ({
+  const withAdvisor = [...conditionChips, ...customerFilterChip(customerFilter, () => setPage(1)), ...scopeChips(advisorFilter, "", advisorOptions).map((chip) => ({
     ...chip, onRemove: () => { chip.onRemove(); setPage(1); },
   }))];
   const appliedChips = ruleFilter ? [...withAdvisor, { key: "rule", label: `触发规则：${ruleFilter}（只筛当前页）`, onRemove: () => setRuleFilter("") }] : withAdvisor;
   const moreCount = [query.createdFrom || query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment, ruleFilter].filter(Boolean).length
-    + (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection ? 1 : 0) + advisorFilter.count;
+    + (query.sortBy !== DEFAULT_FILTERS.sortBy || query.sortDirection !== DEFAULT_FILTERS.sortDirection ? 1 : 0) + advisorFilter.count + Number(!!customerFilter.value);
   const hasConditions = appliedChips.length > 0 || query.status !== "";
   // 空列表的说法只看真正缩小结果的条件；排序、只筛当前页的触发规则不算（ST-33）。
-  const narrowsResults = query.status !== "" || advisorFilter.narrows || [query.userId, query.keyword, query.createdFrom, query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment].some(Boolean);
-  const draftChanged = advisorFilter.changed || (Object.keys(DEFAULT_FILTERS) as (keyof D2Filters)[]).some((key) => draft[key] !== query[key]);
+  const narrowsResults = query.status !== "" || !!customerFilter.value || advisorFilter.narrows || [query.userId, query.keyword, query.createdFrom, query.createdTo, query.minAmount, query.maxAmount, query.minRiskScore, query.ipSegment].some(Boolean);
+  const draftChanged = customerFilter.changed || advisorFilter.changed || (Object.keys(DEFAULT_FILTERS) as (keyof D2Filters)[]).some((key) => draft[key] !== query[key]);
 
   const riskNotice = !riskScoreIsValid(draft.minRiskScore)
     ? `最低风险分须为 0–100 的整数。这次没有查询${error ? "。" : `，列表${query.minRiskScore ? `仍按最低风险分 ${query.minRiskScore}` : "仍是不限风险分的结果"}。`}`
@@ -3023,7 +3055,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
 
   return <>
     <PageHeader pageId="D2" title="提现审核" summary={scope ? "查看客户的提现单和到账进度。" : <AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
-      guideContent={scope ? getSupportReaderGuide("D2") : undefined}
+      guideContent={getCustomerFilterPageGuide("D2", customerFilter.mode === "phone-or-user-code", !!scope)}
       actions={d2.addressUsers && <Button icon={<Search size={14} aria-hidden />} onClick={() => setAddressOpen(true)}>按提现地址查用户</Button>}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${readAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -3100,6 +3132,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       moreCount={moreCount}
       onClearMore={resetAdvancedFilters}
       more={<>
+        <CustomerFilterField inMore list="D2_WITHDRAWALS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
         <FilterField wide label={<span>提交日期（越南时间，含起止当天）<Explain label="提交日期的说明"
           content={`按越南时间（UTC+7）算日期。只填开始日期，查这天起的单；只填结束日期，查到这天为止。${listDayHint}`} /></span>}>
           <span key={dateInputRevision} className="rd-filter-range">
@@ -3126,9 +3159,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       </>}
       applied={appliedChips}
       result={draftChanged ? "条件未应用" : hasConditions && !resultsUnavailable ? `当前筛选 ${rows.total} 笔` : undefined}
-      notice={filterNotice}
+      notice={withCustomerNotice(filterNotice, customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
     >
-      <FilterField grow><Input aria-label="提现单 / 用户" placeholder="输入提现单号、用户编号或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
+      <FilterField grow><Input aria-label="提现单 / 用户" placeholder="提现单号、用户编码或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
     </FilterBar>
     {frozenNote && <p className="d2-filter-note">{frozenNote}</p>}
     </div>
@@ -3213,9 +3246,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
                       {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
-                      {columns.isVisible("user") && <Td><Cell title={row.nickname.trim() ? `${operatorNicknameText(row.nickname.trim())} · ${row.userNo}` : undefined}
-                        main={row.nickname.trim() ? operatorNicknameText(row.nickname.trim()) : <span className="rd-weak">—</span>}
-                        sub={canReadUserDetail ? <Link className="rd-link" data-mono="" href={`/users/search/${encodeURIComponent(row.userNo)}`}>{row.userNo}</Link> : <span data-mono>{row.userNo}</span>} /></Td>}
+                      {columns.isVisible("user") && <Td><CustomerCell row={row} href={canReadUserDetail ? `/users/search/${encodeURIComponent(row.userNo)}` : undefined} /></Td>}
                       {advisorVisible && <Td className="d2-advisor-cell">{row.supportAdvisorName || row.supportAdvisorAccount
                         ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
@@ -3360,14 +3391,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         </Fold>
         <Fold inset title="收款与用户信息" summary={`账户${userStatusLabel(shown.userStatus)}，24h 第 ${shown.withdrawalCount24h} 笔`} icon={User} tone="users">
           <Facts>
-            <Fact k="用户编号">{canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(shown.userNo)}`}>{shown.userNo}</Link> : shown.userNo}</Fact>
+            <Fact k="用户编码">{canReadUserDetail ? <Link className="rd-link" href={`/users/search/${encodeURIComponent(shown.userNo)}`}>{shown.userNo}</Link> : shown.userNo}</Fact>
             <Fact k="昵称">{shown.nickname.trim() ? operatorNicknameText(shown.nickname.trim()) : <span className="rd-weak">—</span>}</Fact>
             {/* 专属客服（B181）不回答「这笔要不要处理」，不进判断要点（DP-16），和用户资料放一起；旧后端没有这两个键时不写。 */}
             {scope !== "personal" && shown.supportAdvisorName !== undefined && <Fact k="专属客服">{shown.supportAdvisorName || shown.supportAdvisorAccount
               ? <AdvisorName name={shown.supportAdvisorName ?? ""} account={shown.supportAdvisorAccount} />
               : <span className="rd-weak">暂无专属客服</span>}</Fact>}
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
-            <Fact k="手机号">{shown.phoneMasked || "未展示手机号"}</Fact>
+            <Fact k="手机号"><CustomerPhone row={shown} /></Fact>
             <Fact k="资产 / 网络">{payoutChannel(shown)}</Fact>
             <Fact k="目标地址"><span data-mono>{shown.targetAddress}</span></Fact>
             <Fact k="IP 段">{shown.ipSegment || "—"}</Fact>

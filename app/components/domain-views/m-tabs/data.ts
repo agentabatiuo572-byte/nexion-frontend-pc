@@ -1,3 +1,4 @@
+import type { CustomerPhoneFields } from "@/lib/admin/customer-phone";
 // 客服中心域 M 数据模型。运行态业务数据由后端 content 接口提供;I.support.*/I.session.* 仅作为视图适配键。
 
 /* ============ M2 Help/Support CMS + Ticket Desk(原 I8）============ */
@@ -155,7 +156,7 @@ export type SessionMsg = { id?: number; sourceConversationNo?: string; sourceCre
  * 客户侧真实账户操作回 C/D 域;systemTags 派生只读,customTags / notes 持久化于后端(nx_customer_tag / nx_customer_note)。 */
 export type CustomerNote = { id: string; ts: number; author: string; text: string };
 export type CustomerLedgerEntry = { label: string; when: string; amount: string; up?: boolean; pending?: boolean };
-export type CustomerProfile = {
+export type CustomerProfile = CustomerPhoneFields & {
   uid: string;
   nickname: string;
   phone: string;

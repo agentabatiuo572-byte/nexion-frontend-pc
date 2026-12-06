@@ -32,6 +32,9 @@ import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-depo
 import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
+import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
+import { parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { parseExceptionUserRows, parseExceptions, FUNDS_NETWORKS, availabilityText, findCregisEventRefund, findCregisHeldDeliveryObservation, findCregisPendingReviewCase, getCregisExceptionQueues, getCregisReviewCreditAvailability,
   getCregisFailureWait, getCregisTerminalObservationReason,
   cregisExceptionErrorCode, getCregisDeliveryWaitState, getCregisExceptionErrorMessage, getCregisHeldDepositDisposition, getCregisHoldReasonState, loadCregisHeldDeliveriesPage,
@@ -410,7 +413,7 @@ function depositJudgment(row: DepositRow): { what?: ReactNode; where: string; wh
 /** USDT 入金记录。客服视图（B215）只留这张表和它的详情，D1 直接挂它。 */
 export function CregisDepositHistory({ advisors, reloadKey }: { advisors: AdvisorOptionsState; reloadKey: number }) {
   const [page, setPage] = useState<DepositPage | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState<{ detail: string; beforeId: string } | null>(null);
   const [reading, setLoading] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
   const userHref = useD1UserDetailHref();
@@ -421,41 +424,60 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   const { params: depositFilters, waitingForDelivery: depositWaiting } = depositScope;
   const loading = reading || depositWaiting;
+  const customerFilter = useCustomerFilter("D1_USDT_DEPOSITS", "usdtCustomer");
+  const customerParams = customerFilter.params;
+  const customerFilterOn = customerFilter.mode !== "none";
   const load = useCallback(async (beforeId = "0") => {
+    if (!customerParams) { setPage(null); setError(null); setLoading(false); return; }
     if (depositWaiting) return;
     const current = ++requestId.current;
     setLoading(true);
-    setError("");
+    setError(null);
     if (beforeId === "0") setPage(null);
     try {
-      const next = await fetchD1CregisDeposits({ beforeId, ...depositFilters });
-      if (current === requestId.current) setPage((previous) => beforeId !== "0" && previous
-        ? { ...next, items: [...previous.items, ...next.items] } : next);
+      const next = await fetchD1CregisDeposits({ beforeId, ...depositFilters, ...customerParams });
+      if (current === requestId.current) setPage((previous) => {
+        if (beforeId === "0" || !previous) return next;
+        const items = new Map(previous.items.map(item => [item.id, item]));
+        for (const item of next.items) {
+          if (!items.has(item.id)) items.set(item.id, item);
+        }
+        return { ...next, items: [...items.values()] };
+      });
     } catch (failure) {
-      if (current === requestId.current) setError(displayAdminReadError(failure));
+      if (current === requestId.current) setError({ detail: displayAdminReadError(failure), beforeId });
     } finally {
       if (current === requestId.current) setLoading(false);
     }
-  }, [depositFilters, depositWaiting]);
+  }, [depositFilters, depositWaiting, customerParams]);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, reloadKey]);
   const items = page?.items ?? [];
   const index = items.findIndex((row) => row.id === selected);
   const row = index >= 0 ? items[index] : null;
   const zone = zoneLabel();
+
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
+  const clearDepositFilters = () => { depositScope.clear(); customerFilter.clear(); };
+  const readError = error && <TableMessage columns={columns} role="alert">入金记录读取失败。{error.detail} <Button size="sm" onClick={() => void load(error.beforeId)}>重试</Button></TableMessage>;
   return <>
-    {/* 这张表只有发现日期和专属客服两个筛选，不超过 3 个，全放主条（ST-15）。 */}
-    {(advisors.delivered || advisors.showAdvisor) && <FilterBar
-      onSubmit={advisors.delivered ? () => { if (depositScope.submit() && !depositScope.changed) void load(); } : undefined}
+    {/* 这张表的筛选是「手机号 / 用户编码」、发现日期和专属客服，不超过 3 个，全放主条（ST-15）。 */}
+    {(customerFilterOn || advisors.delivered || advisors.showAdvisor) && <FilterBar
+      onSubmit={() => {
+        const next = customerFilter.validate();
+        if (!next || !depositScope.submit()) return;
+        customerFilter.apply(next);
+        if (!depositScope.changed && !customerFilter.changed) void load();
+      }}
       querying={loading}
-      onClear={advisors.delivered ? depositScope.clear : undefined}
-      canClear={depositScope.narrows || depositScope.changed}
-      applied={scopeChips(depositScope, "发现日期", advisorOptions)}
-      result={depositScope.changed ? "条件未应用" : undefined}
+      onClear={clearDepositFilters}
+      canClear={depositScope.narrows || depositScope.changed || !!customerFilter.value || customerFilter.changed}
+      applied={[...scopeChips(depositScope, "发现日期", advisorOptions), ...customerFilterChip(customerFilter)]}
+      result={depositScope.changed || customerFilter.changed ? "条件未应用" : undefined}
       end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
-      notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice}
+      notice={withCustomerNotice(depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice, customerFilter.notice)}
     >
+      <CustomerFilterField list="D1_USDT_DEPOSITS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
       {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
       {advisors.showAdvisor && <ScopeAdvisorField inline filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>}
@@ -474,9 +496,9 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
         </tr></thead>
         <tbody>
           {loading && !page ? <TableLoading columns={columns} rows={4} />
-            : error ? <TableMessage columns={columns} role="alert">入金记录读取失败。{error} <Button size="sm" onClick={() => void load()}>重试</Button></TableMessage>
+            : error?.beforeId === "0" ? readError
               : page && !page.available ? <TableMessage columns={columns} role="status">USDT 收款还没接入或已停用，历史记录暂时查不了（不代表没有入金）。</TableMessage>
-                : items.length === 0 ? <TableMessage columns={columns} role="status">{depositScope.narrows ? "没有符合条件的入金记录。" : scope ? "暂无已核实的链上入金。" : "暂无已核实的链上入金。待处理的回调和缺单可在“异常处理”查看。"}</TableMessage>
+                : items.length === 0 ? <TableMessage columns={columns} role="status">{depositScope.narrows || customerFilter.value ? <>没有符合条件的入金记录。 <Button size="sm" onClick={clearDepositFilters}>清除筛选</Button></> : scope ? "暂无已核实的链上入金。" : "暂无已核实的链上入金。待处理的回调和缺单可在「异常处理」查看。"}</TableMessage>
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
                     <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "充值单缺失，请核对" : "尚未生成充值单"} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>
@@ -488,6 +510,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
                     <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(item.id)}>查看详情</Button></Td>
                   </Tr>)}
+          {error && error.beforeId !== "0" && readError}
         </tbody>
       </Table>
       {page?.available && page.hasMore && <div className="rd-panel-foot"><Button size="sm" loading={loading} onClick={() => void load(page.nextBeforeId)}>加载更早记录</Button></div>}
@@ -1117,7 +1140,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                 { bankManualAuthEpoch: authEpoch }));
               if (authEpoch === adminAuthLifecycleEpoch() && row.status === "DUST_HOLD"
                   && String(row.cid) === request.cid && String(row.id) === request.sourceId) {
-                setClaim(lowAmountSource({ ...row, d1User: parseCregisUser(row, row.userId,
+                setClaim(lowAmountSource({ ...row, ...parseCustomerPhoneFields(row), d1User: parseCregisUser(row, row.userId,
                   () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
               }
             }
@@ -1303,7 +1326,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       const row = exceptionObject(await financeAdminRequest<unknown>(`/cregis/low-amount-target/${exceptionId(target.cid)}`, { bankManualAuthEpoch: authEpoch }));
       if (intent !== reviewIntent.current || authEpoch !== adminAuthLifecycleEpoch()) return;
       if (row.status === "DUST_HOLD") {
-        setClaim(lowAmountSource({ ...row, d1User: parseCregisUser(row, row.userId, () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
+        setClaim(lowAmountSource({ ...row, ...parseCustomerPhoneFields(row), d1User: parseCregisUser(row, row.userId, () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
         return;
       }
     }
@@ -1817,7 +1840,7 @@ function parseReviewEvidence(value: unknown, cid: string, network?: FundsNetwork
   if (network && row.network !== network) {
     throw new Error("读到的证据和这笔充值的网络对不上，请刷新证据后再核对。");
   }
-  return { ...row, cid: row.cid, network: row.network, evidenceHash: row.evidenceHash, d1User: parseCregisUser(row, row.userId, invalid) };
+  return { ...row, ...parseCustomerPhoneFields(row), cid: row.cid, network: row.network, evidenceHash: row.evidenceHash, d1User: parseCregisUser(row, row.userId, invalid) };
 }
 
 const reviewQuery = (network?: string | null, lowAmount = false) => network ? `?network=${network}${lowAmount ? "&lowAmount=true" : ""}` : "";

@@ -315,6 +315,7 @@ export const PERM_DISPLAY_NAMES = {
   service_performance_export_summary: "客服工作台-导出业绩汇总",
   user_c1_export: "查找用户与查看资料-导出名单",
   user_c1_read: "查找用户与查看资料-查看",
+  user_phone_full_read: "查看客户完整手机号",
   user_c1_write: "查找用户与查看资料-导出检索名单",
   user_c1hub_2fa_reset: "用户详情-重置两步验证",
   user_c1hub_account_freeze: "用户详情-冻结账户",

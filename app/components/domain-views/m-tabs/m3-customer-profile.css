@@ -195,3 +195,5 @@
 .m1-funds-no{display:inline-block;max-width:100%;margin-top:2px;font-family:var(--rd-font-mono);font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-radius:4px}
 .m1-funds-no:focus-visible{outline:2px solid var(--rd-focus);outline-offset:1px}
 .m1-funds-no-tip{max-width:none;white-space:nowrap;font-family:var(--rd-font-mono)}
+/* 顶部身份卡：「手机号 号码」单独一行，标签和号码不拆开。 */
+.m3-profile-phone { white-space: nowrap; }

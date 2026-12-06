@@ -10,7 +10,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { AlertTriangle, Copy, FileText } from "lucide-react";
 import {
   ListTime,
-  BlockState, Button, Cell, Change, Decision, Drawer, Explain, Fact, Facts, IconButton, IrreversibleTag, JudgmentPoints, KeepText, Notice, Panel,
+  BlockState, Button, Cell, Change, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, IconButton, IrreversibleTag, JudgmentPoints, KeepText, Notice, Panel,
   Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, type JudgmentRow, type StateTone,
 } from "@/app/components/rd";
 import {
@@ -23,6 +23,7 @@ import {
 } from "@/lib/admin/account-deletion-client";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
@@ -32,6 +33,7 @@ import {
   isCurrentAccountDeletionSelection,
   syncSelectedAccountDeletion,
 } from "./account-deletion-queue-state";
+import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerText } from "../customer-cell";
 import type { ActionConfirmReq, CCtx } from "./types";
 
 export const DELETION_STATUS_LABELS: Record<string, string> = {
@@ -135,7 +137,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const sessionKey = `${adminShellSessionKey(session, authEpoch)}|${session?.role ?? ""}`;
   const zone = businessZone().label;
-  const [rows, setRows] = useState<AccountDeletionRequest[]>([]);
+  const [list, setList] = useState<{ customer?: string; rows: AccountDeletionRequest[] } | null>(null);
   const [selected, setSelected] = useState<AccountDeletionRequest | null>(null);
   const [detailRead, setDetailRead] = useState<DetailRead>(null);
   const [blockedNote, setBlockedNote] = useState<{ requestNo: string; text: string } | null>(null);
@@ -150,6 +152,10 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const loadingListGenerationRef = useRef(0);
   const listLoadingRef = useRef(false);
   const titleRef = useRef<HTMLSpanElement>(null);
+  const customerFilter = useCustomerFilter("C1_ACCOUNT_DELETIONS", "deletionCustomer");
+  const customerParams = customerFilter.params;
+  const customerOn = customerFilter.mode !== "none";
+  const rows = customerParams && list && customerParams.customer === list.customer ? list.rows : [];
 
   const publishDetailRead = (next: DetailRead) => {
     detailReadRef.current = next;
@@ -163,7 +169,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     listLoadingRef.current = false;
     setSelected(null);
     publishDetailRead(null);
-    setRows([]);
+    setList(null);
     setTotal(null);
     setError(null);
     setLoading(false);
@@ -180,6 +186,16 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     if (sessionKey !== currentSessionKey()) return;
     const generation = listGenerationRef.current + 1;
     listGenerationRef.current = generation;
+    if (!customerParams) {
+      listLoadingRef.current = false;
+      setLoading(false);
+      setList(null);
+      setTotal(null);
+      setError(null);
+      return;
+    }
+    const { customer } = customerParams;
+    setList(current => current?.customer === customer ? current : null);
     if (!quiet) {
       listLoadingRef.current = true;
       loadingListGenerationRef.current = generation;
@@ -190,9 +206,9 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     }
     setError(null);
     try {
-      const result = await fetchAccountDeletions(status, page, PAGE_SIZE);
+      const result = await fetchAccountDeletions(status, page, PAGE_SIZE, customer);
       if (sessionKey !== currentSessionKey() || !isCurrentAccountDeletionListRead(listGenerationRef.current, generation)) return;
-      setRows(result.records);
+      setList({ customer, rows: result.records });
       setTotal(result.total);
       const current = selectedRef.current;
       const next = syncSelectedAccountDeletion(current, result.records);
@@ -210,7 +226,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
         setLoading(false);
       }
     }
-  }, [page, status, sessionKey]);
+  }, [page, status, sessionKey, customerParams]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -266,6 +282,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     onStatus(next);
     setPage(1);
   };
+  const clearFilters = () => { customerFilter.clear(); changeStatus(""); };
 
   /* ── 确认框：理由在框里填，8–200 字（OP-20、OP-24；后端 1–255 不动） ── */
   const request = (row: AccountDeletionRequest, action: DeletionAction, blockedReason?: ReactNode): ActionConfirmReq => {
@@ -275,7 +292,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     const facts = (
       <Facts>
         <Fact k="申请号"><span data-mono>{row.requestNo}</span></Fact>
-        <Fact k="系统编号">{String(row.userId)}</Fact>
+        <Fact k="用户"><CustomerText row={row} /></Fact>
         <Fact k="状态"><Change from={statusLabel(row.status)} to={statusLabel(TARGET[action])} /></Fact>
         {reviewingAgain && <Fact k={SYSTEM_BLOCKS.includes(previousReason) ? "原拦下原因" : "原拒绝理由"}><KeepText text={reasonText(previousReason)} phrases={["提现冻结金额", "设备订单", "提现、", "充值、", "兑换、", "质押、"]} /></Fact>}
         {action === "block" && <Fact k="理由会显示给用户" tone="warn">App「我的 › 安全设置」写「注销受阻：{"{理由}"}」</Fact>}
@@ -352,7 +369,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   // 已拒绝时标题旁已有标签，状态行不再写一遍；被系统拦下是正常的业务结果，不用红（VS-107），原因只写这一处。
   const judgment: JudgmentRow[] = !selected ? [] : [
     ...(selected.status === "BLOCKED" ? [] : [{ label: "状态", value: statusLabel(selected.status), state: STATUS_TONE[selected.status] === "warn" || STATUS_TONE[selected.status] === "progress" ? STATUS_TONE[selected.status] : undefined }]),
-    { label: "用户", value: <>系统编号 {selected.userId}{canReadUserDetail && <> · <Link className="rd-link" href={`/users/search/${selected.userId}`} prefetch={false}>到用户详情</Link></>}</>,
+    { label: "用户", value: <><CustomerText row={selected} />{canReadUserDetail && <> · <Link className="rd-link" href={`/users/search/${selected.userId}`} prefetch={false}>到用户详情</Link></>}</>,
       reason: selected.status === "IN_REVIEW" || selected.status === "REQUESTED" ? "完成注销前到用户详情核对资金和订单" : undefined },
     { label: "申请时间", value: formatBusinessTimeCompact(selected.requestedAt, "—") },
     // 用户在 App 申请时自己填的理由，之后审核、拒绝、取消都不改它；没填或早期没记下时写「—」，不拿最近理由顶上。
@@ -377,12 +394,27 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
         : actions.includes("complete") ? <Button variant="primary" disabledReason={actionBlock} onClick={() => openActionConfirm(request(selected, "complete"))}>完成注销</Button> : undefined} />
   );
 
-  return (
+  return (<div className="rd-stack">
+    {/* 筛选条一直在：状态是范围，选中立即查询，放最左；手机号 / 用户编码点「查询」才生效（ST-15、ST-16）。能力没读到时条件条只写原因和「重试」。 */}
+    <FilterBar
+      scope={<FilterField><Select aria-label="注销申请状态筛选" value={status} onChange={(value) => changeStatus(value as AccountDeletionStatus | "")}
+        options={[{ value: "", label: "全部状态" }, ...ACCOUNT_DELETION_STATUSES.map((value) => ({ value, label: DELETION_STATUS_LABELS[value] }))]} /></FilterField>}
+      onSubmit={customerOn ? () => {
+        const next = customerFilter.validate();
+        if (!next) return;
+        customerFilter.apply(next);
+        if (page === 1 && !customerFilter.changed) void refresh();
+        else setPage(1);
+      } : undefined} querying={loading}
+      onClear={clearFilters} canClear={status !== "" || !!customerFilter.value || customerFilter.changed}
+      applied={customerFilterChip(customerFilter, () => setPage(1))}
+      result={customerFilter.changed ? "条件未应用" : undefined}
+      notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
+      {customerOn && <CustomerFilterField list="C1_ACCOUNT_DELETIONS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
+    </FilterBar>
     <Panel data-testid="account-deletion-queue" title={<span ref={titleRef} tabIndex={-1} data-section-focus="">注销申请</span>} explainLabel="注销申请" icon={FileText} tone="role-3" flush
       sub={`时间为${zone}`}
-      explain="用户在 App 里申请注销后，在这里审核处理。"
-      actions={<Select aria-label="注销申请状态筛选" value={status} onChange={(value) => changeStatus(value as AccountDeletionStatus | "")}
-        options={[{ value: "", label: "全部状态" }, ...ACCOUNT_DELETION_STATUSES.map((value) => ({ value, label: DELETION_STATUS_LABELS[value] }))]} />}>
+      explain="用户在 App 里申请注销后，在这里审核处理。">
       <Table label="注销申请">
         <thead><tr>
           <Th>申请 · 申请时间</Th>
@@ -393,11 +425,13 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
         <tbody>
           {loading && rows.length === 0 && !error ? <TableLoading columns={4} rows={4} />
             : error ? <TableMessage columns={4} role="alert">注销申请读取失败，不显示旧数据：{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
-              : rows.length === 0 ? <TableMessage columns={4}>暂无申请。{status === "" && <><br /><span className="rd-weak">用户在 App 提交注销后出现在这里。</span></>}</TableMessage>
+              : rows.length === 0 ? <TableMessage columns={4}>{status !== "" || customerFilter.value
+                ? <>没有符合条件的注销申请。<Button size="sm" onClick={clearFilters}>清除筛选</Button></>
+                : <>暂无申请。<br /><span className="rd-weak">用户在 App 提交注销后出现在这里。</span></>}</TableMessage>
                 : rows.map((row) => (
                   <Tr key={row.requestNo} selected={selected?.requestNo === row.requestNo} aria-label={`查看注销申请 ${row.requestNo}`} onOpen={() => void openDetail(row)}>
                     <Td><Cell main={<span data-mono>{shortNo(row.requestNo)}</span>} sub={<ListTime value={row.requestedAt} />} title={row.requestNo} /></Td>
-                    <Td><Cell main={canReadUserDetail ? <Link className="rd-link" href={`/users/search/${row.userId}`} prefetch={false}>系统编号 {row.userId}</Link> : `系统编号 ${row.userId}`} /></Td>
+                    <Td><CustomerCell row={row} href={canReadUserDetail ? `/users/search/${row.userId}` : undefined} /></Td>
                     <Td><StatusTag tone={STATUS_TONE[row.status] ?? "done"}>{statusLabel(row.status)}</StatusTag></Td>
                     <Td grow><Cell main={latestReason(row)} title={latestReason(row)} /></Td>
                   </Tr>
@@ -437,5 +471,5 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
         </div>}
       </Drawer>
     </Panel>
-  );
+  </div>);
 }

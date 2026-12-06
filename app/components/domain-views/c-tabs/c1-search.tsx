@@ -52,12 +52,19 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { CCtx } from "./types";
 import { TechInfo } from "../recovery-panel";
 import { amountDisplay } from "@/lib/format";
+import {
+  c1KeywordQuery as keywordQuery, c1KeywordUrlValue, c1PhoneExportBlockedReason, canSearchCustomerPhone,
+  CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_PHONE_ACCESS_UNREAD, customerPhoneUnavailableReason,
+  customerFilterMode, isPhoneKeyword, isPossibleCustomerPhone, type CustomerPhoneAccess,
+} from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { CustomerCell, withCustomerNotice } from "../customer-cell";
 
 type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
 type Filters = Record<FilterKey, string>;
 /** 已应用的条件：列表、导出、网址都用这一份（ST-24、BUG-203）。 */
-type Applied = { seg: Seg; keyword: string; filters: Filters };
+type Applied = { seg: Seg; keyword: string; keywordParams: ReturnType<typeof keywordQuery>; filters: Filters; usesFullPhoneSearch?: boolean };
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
 type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
@@ -89,7 +96,7 @@ const CHIP_PREFIX: Record<FilterKey, string> = {
 };
 /** 导出框里的条件和条件条一个叫法（DT-14）。 */
 const EXPORT_PREFIX: Record<keyof ExportQuery, string> = {
-  ...CHIP_PREFIX, keyword: "关键词", status: "账户状态", riskMin: "风险分 ≥", userId: "系统编号", phoneHash: "手机号哈希", phoneMasked: "脱敏手机号",
+  ...CHIP_PREFIX, keyword: "关键词", status: "账户状态", riskMin: "风险分 ≥", userId: "系统编号", phoneHash: "手机号加密编号", phoneMasked: "脱敏手机号",
 };
 const STATUS: Record<string, { label: string; tone: StateTone; icon: LucideIcon }> = {
   ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2 },
@@ -98,7 +105,10 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon: LucideIcon 
   BANNED: { label: "封禁", tone: "danger", icon: ShieldAlert },
 };
 const UNKNOWN_STATUS = { label: "状态未知", tone: "warn" as StateTone, icon: CircleHelp };
-const SEARCH_EXPLAIN = "可搜用户编码、系统编号、昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。为保护隐私，不能按完整手机号查。";
+/** 搜索框问号按条件模式写（PRD 第 6、8、11 条）：能按手机号查时才说手机号；没交付、没读到能力时不提按手机号查。 */
+const SEARCH_EXPLAIN_CODE = "可搜用户编码（U 加数字或系统编号）、昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。";
+const SEARCH_EXPLAIN_NO_FULL = <>{SEARCH_EXPLAIN_CODE}<br />你没有查看客户完整手机号的权限，不能按手机号查。</>;
+const SEARCH_EXPLAIN_PHONE = "可搜手机号（完整号或末尾至少 4 位）、用户编码、昵称、邀请码、脱敏手机号或手机号加密编号。纯数字同时按用户编码和手机号查。";
 /** 能看最近登录 IP 的角色（B164 §4）：超级管理员、风控、审计。 */
 /** 列偏好 v2（PLAN P11）：第一次用时继承同账号在 v1 里对专属客服、设备两列的选择，新列用新默认。 */
 const COLUMNS_ID = "c1-users-v2";
@@ -166,24 +176,9 @@ function amountText(raw: string, _digits?: number) {
   return amountDisplay(raw);
 }
 
-function keywordQuery(value: string): Pick<UserProfileQuery, "keyword" | "userId" | "phoneHash" | "phoneMasked"> {
-  const keyword = value.trim();
-  if (!keyword) return {};
-  if (/^[+0-9()\s-]+$/.test(keyword)) {
-    const digits = keyword.replace(/\D/g, "");
-    if (digits.length >= 10 && digits.length <= 15) {
-      throw new Error("C1_RAW_PHONE_SEARCH_FORBIDDEN");
-    }
-  }
-  if (/^[0-9]{1,9}$/.test(keyword)) return { userId: keyword };
-  if (/^[0-9a-f]{64}$/i.test(keyword)) return { phoneHash: keyword.toLowerCase() };
-  if (/^[0-9]{3}\*{4}[0-9]{4}$/.test(keyword)) return { phoneMasked: keyword };
-  return { keyword };
-}
-
-function keywordAccepted(value: string) {
+function keywordAccepted(value: string, access: CustomerPhoneAccess | null, scoped = false) {
   try {
-    keywordQuery(value);
+    keywordQuery(value, access, scoped);
     return true;
   } catch {
     return false;
@@ -196,7 +191,7 @@ const optionalNumber = (value: string) => value === "" ? undefined : Number(valu
 function exportQueryOf(applied: Applied): ExportQuery {
   const { filters } = applied;
   return {
-    ...keywordQuery(applied.keyword),
+    ...applied.keywordParams,
     tier: filters.tier || undefined,
     vRank: filters.vRank || undefined,
     referralCode: filters.referralCode || undefined,
@@ -214,10 +209,11 @@ function exportQueryOf(applied: Applied): ExportQuery {
 }
 
 /** 导出框里一行一个条件，没有条件写「全部用户」。 */
-function exportScopeLines(query: ExportQuery) {
+function exportScopeLines(query: ExportQuery, hidePhoneKeyword = false) {
   const lines = (Object.entries(query) as [keyof ExportQuery, unknown][])
     .filter(([, value]) => present(value))
-    .map(([key, value]) => `${EXPORT_PREFIX[key]} ${key === "riskBand"
+    // 不能按手机号导出时不显示号码，但这一行留着，不让「筛选」一项空白（TX-31）。
+    .map(([key, value]) => `${EXPORT_PREFIX[key]} ${hidePhoneKeyword && key === "keyword" ? "手机号（已隐藏）" : key === "riskBand"
       ? RISK_BANDS[String(value)] ?? String(value)
       : key === "status" ? String(value).split(",").map((status) => statusOf(status).label).join("、") : String(value)}`);
   return lines.length ? lines : ["全部用户"];
@@ -230,7 +226,10 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean) {
   const date = (value: string | null) => dateOk(text(value)) ? text(value) : "";
   const rawSeg = text(params.get("seg"));
   const seg: Seg = rawSeg === "frozen" ? "frozen" : rawSeg === "highrisk" && canReadRisk ? "highrisk" : "all";
-  const q = text(params.get("q"));
+  const rawKeyword = text(params.get("q"));
+  const safeKeyword = c1KeywordUrlValue(rawKeyword);
+  const lostPhone = params.get("qPhone") === "1" || (safeKeyword === CUSTOMER_FILTER_URL_MARKER && rawKeyword !== safeKeyword);
+  const q = !lostPhone && keywordAccepted(safeKeyword, null) ? safeKeyword : "";
   const tier = text(params.get("tier"));
   const vRank = text(params.get("vRank"));
   const riskBand = text(params.get("riskBand"));
@@ -256,17 +255,30 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean) {
   const page = Number(text(params.get("page")));
   const pageSize = Number(text(params.get("pageSize")));
   return {
-    applied: { seg, keyword: keywordAccepted(q) ? q : "", filters },
-    page: Number.isSafeInteger(page) && page > 0 ? page : 1,
+    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters },
+    lostPhone,
+    page: !lostPhone && Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: PAGE_SIZES.some((size) => size === pageSize) ? pageSize : DEFAULT_PAGE_SIZE,
   };
 }
 
-/** 写已应用的条件，替换方式，默认值不写，别的参数不动（ST-23）。原始手机号进不了这里：没通过校验的关键词不会被应用。 */
+function writeKeywordToParams(params: URLSearchParams, keyword: string) {
+  const safe = c1KeywordUrlValue(keyword);
+  if (safe === CUSTOMER_FILTER_URL_MARKER && keyword !== safe) {
+    params.delete("q");
+    params.set("qPhone", "1");
+  } else {
+    params.delete("qPhone");
+    if (safe) params.set("q", safe);
+    else params.delete("q");
+  }
+}
+
+/** 写已应用的条件，替换方式，默认值不写，别的参数不动（ST-23）。可能是手机号的已应用值只写标记。 */
 function writeQuery(applied: Applied, page: number, pageSize: number) {
   const params = new URLSearchParams(window.location.search);
   if (applied.seg === "all") params.delete("seg"); else params.set("seg", applied.seg);
-  if (applied.keyword) params.set("q", applied.keyword); else params.delete("q");
+  writeKeywordToParams(params, applied.keyword);
   if (page === 1) params.delete("page"); else params.set("page", String(page));
   if (pageSize === DEFAULT_PAGE_SIZE) params.delete("pageSize"); else params.set("pageSize", String(pageSize));
   for (const key of FILTER_KEYS) {
@@ -278,8 +290,12 @@ function writeQuery(applied: Applied, page: number, pageSize: number) {
 }
 
 /** 条件有误时不发请求（ST-19）：一次只说一处，出错的框描边。 */
-function draftProblem(keyword: string, filters: Filters, badFields: readonly FilterKey[]): Problem | null {
-  if (!keywordAccepted(keyword)) return { text: `${ADMIN_ERROR_MESSAGES.C1_RAW_PHONE_SEARCH_FORBIDDEN}。`, fields: [], keyword: true };
+function draftProblem(keyword: string, filters: Filters, badFields: readonly FilterKey[], access: CustomerPhoneAccess | null, scoped: boolean): Problem | null {
+  if (!keywordAccepted(keyword, access, scoped)) {
+    const reason = canSearchCustomerPhone(access, "C1_PROFILES")
+      ? "请输入有效的手机号或用户编码" : customerPhoneUnavailableReason(access, "C1");
+    return { text: `${reason}。`, fields: [], keyword: true };
+  }
   const bad = FILTER_KEYS.filter((key) => badFields.includes(key) && !filters[key]);
   if (bad.length) return { text: bad.some((key) => key.startsWith("joined")) ? "注册日期有误：请选一个完整的日期。" : "金额要填数字。", fields: bad };
   const negative = AMOUNT_PAIRS.flatMap(([min, max]) => [min, max]).filter((key) => !amountOk(filters[key]));
@@ -353,10 +369,19 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const fullExport = FULL_EXPORT_ROLES.includes(session?.role ?? "");
   const canOpenDetail = reach("/users/search", "user_c1hub_read");
   const scope = exportScope(session?.adminId);
+  const { access: phoneAccess, epoch: phoneEpoch } = useCustomerPhoneAccess();
+  const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
+  const scoped = session?.supportScopedReader ?? (session?.role === "support");
 
   const [initial] = useState(() => readQuery(searchParams, canReadRisk));
   const [applied, setApplied] = useState<Applied>(initial.applied);
   const [draftKeyword, setDraftKeyword] = useState(initial.applied.keyword);
+  const [customerNotice, setCustomerNotice] = useState(initial.lostPhone ? CUSTOMER_FILTER_NOT_RETAINED : "");
+  const [phoneQueryEpoch, setPhoneQueryEpoch] = useState(phoneEpoch);
+  const [requiresQuery, setRequiresQuery] = useState(false);
+  const appliedPhone = !!applied.keywordParams.keyword && isPossibleCustomerPhone(applied.keywordParams.keyword);
+  const lostAppliedPhone = (appliedPhone && phoneEpoch !== phoneQueryEpoch) || (!!applied.usesFullPhoneSearch && !phoneSearch);
+  const appliedQuery = exportQueryOf(applied);
   const [draftFilters, setDraftFilters] = useState<Filters>(initial.applied.filters);
   // 「高风险」分段时风险等级下拉显示高风险；在下拉里改过再点查询，分段回到「全部」，用下拉的值（BUG-203）。
   const [riskTouched, setRiskTouched] = useState(false);
@@ -428,6 +453,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const exportCooldownUntil = useRef(0);
 
   const listKey = JSON.stringify([applied, page, pageSize]);
+  useEffect(() => {
+    if (!lostAppliedPhone) return;
+    setApplied(current => ({ ...current, keyword: "", keywordParams: {}, usesFullPhoneSearch: undefined }));
+    setDraftKeyword("");
+    setPage(1);
+    setRequiresQuery(true);
+    setProblem(null);
+    setCustomerNotice(phoneEpoch !== phoneQueryEpoch ? CUSTOMER_FILTER_NOT_RETAINED : customerPhoneUnavailableReason(phoneAccess, "C1"));
+  }, [lostAppliedPhone, phoneAccess, phoneEpoch, phoneQueryEpoch]);
 
   useEffect(() => {
     const requestId = ++listRequest.current;
@@ -438,9 +472,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setListError(displayAdminReadError(new Error("ADMIN_PERMISSION_DENIED")));
       return;
     }
+    if (lostAppliedPhone || requiresQuery) {
+      setList(null); setListLoading(false); setListError(""); setReadAt(null);
+      return;
+    }
     setListLoading(true);
     setListError("");
-    void fetchUserProfilesPage({ ...exportQueryOf(applied), pageNum: page, pageSize }).then((data) => {
+    void fetchUserProfilesPage({ ...appliedQuery, pageNum: page, pageSize }).then((data) => {
       if (requestId !== listRequest.current) return;
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
@@ -458,7 +496,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     });
     // listKey 已含 applied、page、pageSize。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, listKey, listReload, scope]);
+  }, [canRead, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery]);
 
   useEffect(() => {
     const requestId = ++overviewRequest.current;
@@ -481,8 +519,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   }, [canRead, overviewReload]);
 
   useEffect(() => {
-    writeQuery(applied, page, pageSize);
-  }, [applied, page, pageSize]);
+    writeQuery(lostAppliedPhone ? { ...applied, keyword: "", keywordParams: {} } : applied, page, pageSize);
+  }, [applied, page, pageSize, lostAppliedPhone]);
 
   useEffect(() => {
     setPending(exportStore.list().find((record) => record.fingerprint === scope) ?? null);
@@ -495,28 +533,40 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       return;
     }
     const timer = window.setTimeout(() => {
-      if (!keywordAccepted(draftKeyword)) {
-        setProblem(draftProblem(draftKeyword, draftFilters, badFields));
+      if (!keywordAccepted(draftKeyword, phoneAccess, scoped)) {
+        setProblem(draftProblem(draftKeyword, draftFilters, badFields, phoneAccess, scoped));
         return;
       }
       setProblem(null);
-      setApplied((current) => ({ ...current, keyword: draftKeyword.trim() }));
+      setRequiresQuery(false);
+      setCustomerNotice("");
+      setPhoneQueryEpoch(phoneEpoch);
+      const keyword = draftKeyword.trim();
+      setApplied((current) => ({
+        ...current, keyword, keywordParams: keywordQuery(keyword, phoneAccess, scoped),
+        usesFullPhoneSearch: phoneSearch && isPhoneKeyword(keyword) || undefined,
+      }));
       setPage(1);
     }, 300);
     return () => window.clearTimeout(timer);
     // 只跟关键词走，筛选草稿在点查询时才校验。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [draftKeyword, applied.keyword]);
+  }, [draftKeyword, applied.keyword, phoneAccess, phoneEpoch, phoneSearch, scoped]);
 
   const syncPending = () => setPending(exportStore.list().find((record) => record.fingerprint === scope) ?? null);
 
   const submitFilters = () => {
-    const found = draftProblem(draftKeyword, draftFilters, badFields);
+    const found = draftProblem(draftKeyword, draftFilters, badFields, phoneAccess, scoped);
     setProblem(found);
     if (found) return;
+    setRequiresQuery(false);
+    setCustomerNotice("");
+    setPhoneQueryEpoch(phoneEpoch);
     setApplied((current) => ({
       seg: riskTouched && current.seg === "highrisk" ? "all" : current.seg,
       keyword: draftKeyword.trim(),
+      keywordParams: keywordQuery(draftKeyword, phoneAccess, scoped),
+      usesFullPhoneSearch: phoneSearch && isPhoneKeyword(draftKeyword.trim()) || undefined,
       filters: { ...draftFilters, referralCode: draftFilters.referralCode.trim() },
     }));
     setDraftFilters((current) => ({ ...current, referralCode: current.referralCode.trim() }));
@@ -546,8 +596,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setRiskTouched(false);
     setBadFields([]);
     setDraftKeyword("");
+    setCustomerNotice("");
+    setRequiresQuery(false);
     setDraftFilters(EMPTY_FILTERS);
-    setApplied({ seg: "all", keyword: "", filters: EMPTY_FILTERS });
+    setApplied({ seg: "all", keyword: "", keywordParams: {}, filters: EMPTY_FILTERS });
     setPage(1);
   };
 
@@ -563,6 +615,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets);
   };
 
+  const safeReturnTo = (params: URLSearchParams) => {
+    writeKeywordToParams(params, lostAppliedPhone ? "" : applied.keyword);
+    return `/users/search${params.size ? `?${params}` : ""}`;
+  };
   const profileHref = (userNo: string, returnTo: string) =>
     `/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
   const openProfile = (profile: User360Profile) => {
@@ -571,14 +627,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       ctx.toast("该用户没有用户编码，无法打开详情", "warn");
       return;
     }
-    const returnTo = `${window.location.pathname}${window.location.search}`;
-    router.push(profileHref(userNo, returnTo));
+    router.push(profileHref(userNo, safeReturnTo(new URLSearchParams(window.location.search))));
   };
 
-  const shown = list?.key === listKey ? list.data : null;
-  const listReturnTo = `/users/search${searchParams.size ? `?${searchParams.toString()}` : ""}`;
+  const shown = !lostAppliedPhone && !requiresQuery && list?.key === listKey ? list.data : null;
+  const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
   const total = shown?.total ?? 0;
+  const phoneExportBlocked = c1PhoneExportBlockedReason(appliedQuery.keyword, phoneAccess, scoped);
   const exportBlocked = !canRead ? "导出要先能查看用户名单，请管理员开通「查看用户资料」"
+    : phoneExportBlocked ? phoneExportBlocked
     : listLoading && !shown ? "名单还在读取，读完再导出"
     : listError ? "用户列表加载失败，暂不能导出"
       : problem ? "查询条件有误，改好后再导出"
@@ -594,10 +651,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       : listError ? "用户列表加载失败，列表重新加载成功后再重试"
       : exportOptions?.maskingSelectable !== true ? "这个账号现在不能导出完整手机号，不能按原样重试" : undefined
     : undefined;
+  // 原操作不能改条件重试，不说「去掉手机号条件」（OP-94）。
+  const retryPhoneBlock = c1PhoneExportBlockedReason(pending?.query.keyword, phoneAccess, scoped) && "现在不能按手机号导出，不能按原样重试";
+  const newExportPhoneBlock = dialog?.mode === "new" ? c1PhoneExportBlockedReason(dialog.query.keyword, phoneAccess, scoped) : undefined;
   const retryBlocked = !pending ? undefined
     : pendingExpired ? RETRY_EXPIRED_TEXT
       : pendingNeedsRisk && !canReadRisk ? "原操作按风险条件筛选，你的账号现在没有风险读权，不能按原操作重试，请到操作记录与审批核对"
-        : retryMaskingBlock;
+        : retryPhoneBlock ?? retryMaskingBlock;
   const retryBlockedByMasking = !!retryMaskingBlock && retryBlocked === retryMaskingBlock;
 
   const closeDialog = () => {
@@ -623,7 +683,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setMaskingFallback(false);
     setExportDenialReason("");
     setReason("");
-    setDialog({ mode: "new", query: exportQueryOf(applied), total });
+    setDialog({ mode: "new", query: appliedQuery, total });
   };
 
   const backToPending = () => {
@@ -679,7 +739,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
    * 明确拒绝丢掉这次的编号，权限拒绝关框（OP-132）；结果未知留着原操作，框转成原操作的样子（OP-93）。
    */
   const runNewExport = async () => {
-    if (dialog?.mode !== "new" || exporting || throttled()) return;
+    if (dialog?.mode !== "new" || newExportPhoneBlock || !canExport || exporting || throttled()) return;
     if (reasonProblem(reason)) {
       setReasonTouched(true);
       return;
@@ -738,7 +798,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
    * 失败不管什么原因都不解除；只有 retryVerdict 认的明确拒绝才给「解除待确认」（F03）。
    */
   const retryExport = async () => {
-    if (!pending || exporting || throttled() || retryBlocked) return;
+    if (!pending || !canExport || exporting || throttled() || retryBlocked) return;
     // retryBlocked 是上次渲染时算的：框开着跨过 24 小时再点，要用现在的时间再判断一次，过期就不发，原记录照旧留着（F06）。
     if (pending.expiresAt <= Date.now()) {
       setDialogNotice({ tone: "warn", title: "不能再重试", text: `${RETRY_EXPIRED_TEXT}` });
@@ -900,19 +960,21 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const readOnly = canExport || canChangeInviter ? undefined : `你只能查看；导出需要「${permName("user_c1_export")}」权限`;
 
   return <>
-    <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>按用户编码、昵称或邀请码找用户，点一行看完整资料。</AutoGloss>}
+    <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>{phoneSearch ? "按手机号、用户编码、昵称或邀请码找用户，点一行看完整资料。" : "按用户编码、昵称或邀请码找用户，点一行看完整资料。"}</AutoGloss>}
       guideExtra={!canExport ? <p>「技术信息」里的导出步骤不适用。{canOpenDetail ? "" : "你的账号也不能打开用户详情。"}</p> : canOpenDetail ? undefined : <p>你的账号不能打开用户详情。</p>}
-      guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable })}
+      guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable, phone: phoneSearch })}
       meta={canRead && <span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
       </span>}
       readOnly={readOnly}
-      actions={canExport ? (
+      actions={canExport ? (<>
+        {/* 按手机号查的结果不能导出：原因常显在按钮左边（OP-126），改草稿时也不收起，不和「条件未应用」挤一处。 */}
+        {!pending && phoneExportBlocked && <span className="rd-toolbar-note" data-proof="c1-export-phone-blocked">{phoneExportBlocked}</span>}
         <Button ref={exportButton} icon={<Download size={14} aria-hidden />} disabledReason={pending ? undefined : exportBlocked} onClick={openExport}>
           {pending ? (retryBlocked ? "查看原导出" : "继续原导出") : "导出名单"}
         </Button>
-      ) : undefined} />
+      </>) : undefined} />
 
     {/* 要了完整手机号、文件仍是脱敏的（系统还不支持）：成功提示之后留一条，点「知道了」或再开导出时收起。不是失败（OP-81、ST-57）。 */}
     {maskingFallback && (
@@ -932,7 +994,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       const grouped = (pending ? 1 : 0) + sponsorPending.length >= 2;
       const exportNext = !pending ? null : !canExport ? <><span className="rd-keep">你的账号现在不能导出名单，</span><span className="rd-keep">请到{auditLink}核对。</span></>
         : pendingExpired ? <><KeepText text="已超过 24 小时，不能再重试，" /><span className="rd-keep">请到{auditLink}核对。</span></>
-          : retryBlocked ? <><KeepText text={retryBlockedByMasking ? `${retryBlocked}，` : "你的账号现在没有风险读权，不能按原操作重试，"} /><span className="rd-keep">请到{auditLink}核对。</span></>
+          : retryBlocked ? <><KeepText text={retryBlockedByMasking || retryPhoneBlock ? `${retryBlocked}，` : "你的账号现在没有风险读权，不能按原操作重试，"} /><span className="rd-keep">请到{auditLink}核对。</span></>
             : <><span className="rd-keep">点右上角「继续原导出」按原操作重试，</span><span className="rd-keep">或到{auditLink}核对。</span></>;
       const exportTech = pending && <TechInfo commandKey={pending.commandKey} rows={[{ k: "操作者", v: pending.operator }, { k: "理由", v: pending.reason }]} />;
       const bars = sponsorPending.map(item => (
@@ -1066,13 +1128,18 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       </>}
       applied={chips}
       result={draftChanged ? "条件未应用" : undefined}
-      notice={problem && <span data-proof="c1-filter-refused">{problem.text}{listError ? "这次没有查询。" : "下面仍是上次的结果。"}</span>}
+      notice={(() => {
+        const reason = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
+        const refused = problem && <span data-proof="c1-filter-refused">{problem.text}这次没有查询。{!listError && shown ? "下面仍是上次的结果。" : ""}</span>;
+        // 被拒的原因就是能力没读到那句时只写一行，「重试」跟在这一行后面，同一句不出现两次。
+        return problem && reason && problem.text === `${reason}。` ? withCustomerNotice(null, refused) : withCustomerNotice(refused, reason);
+      })()}
     >
       <FilterField grow>
-        <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder="用户编码 / 昵称 / 邀请码 / 脱敏手机号" value={draftKeyword}
+        <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 邀请码" : "用户编码 / 昵称 / 邀请码 / 脱敏手机号"} value={draftKeyword}
           onChange={(event) => setDraftKeyword(event.target.value)} />
       </FilterField>
-      <Explain label="搜索支持什么" content={SEARCH_EXPLAIN} />
+      <Explain label="搜索支持什么" content={phoneSearch ? SEARCH_EXPLAIN_PHONE : phoneAccess?.status === "ready" && !phoneAccess.full ? SEARCH_EXPLAIN_NO_FULL : SEARCH_EXPLAIN_CODE} />
     </FilterBar>
 
     {/* 整页资金都没加载出来（每行资金块都是 ERROR）：表格上方一条提示，格子里只写弱字（ST-34、ST-40，决定 11）。 */}
@@ -1133,9 +1200,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Tr key={userNo || textOf(row.id, String(index))} selected={fundsUser !== null && fundsUser.userKey === userNo} onOpen={canOpenDetail ? () => openProfile(row) : undefined}>
                 {gapped("td", [
                 <Td key="user" sticky="start" className="c1-col-user">
-                  {/* 主档：对象（ST-76）。昵称放不下时末尾省略，悬停看全文；编码不截。 */}
-                  <Cell title={nickname || userNo || undefined} main={nickname || (userNo ? <span data-mono>{userNo}</span> : "—")}
-                    sub={nickname && userNo ? <span data-mono>{userNo}</span> : undefined} />
+                  {/* 主档：对象（ST-76）。昵称 / 手机号，悬停和聚焦看用户编码，能打开详情时整格可点（customer-cell.tsx）。 */}
+                  <CustomerCell row={{ nickname, userNo: userNo || undefined, phoneFull: row.phoneFull, phoneMasked: row.phoneMasked }}
+                    href={canOpenDetail && userNo ? profileHref(userNo, listReturnTo) : undefined} />
                 </Td>,
                 <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
                 showInviter && <Td key="inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
@@ -1216,7 +1283,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         footer={dialog.mode === "new" ? (
           <Decision
             others={<Button disabled={exporting} onClick={closeDialog}>取消</Button>}
-            primary={<Button variant="primary" loading={exporting} loadingText="生成中…" disabledReason={reasonError}
+            primary={<Button variant="primary" loading={exporting} loadingText="生成中…" disabledReason={newExportPhoneBlock ?? reasonError}
               onBlockedClick={() => setReasonTouched(true)} onClick={() => void runNewExport()}>确认并导出</Button>} />
         ) : (
           <Decision
@@ -1247,7 +1314,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条</Fact>
             </>}
             <Fact k={dialog.mode === "new" ? "本次导出筛选" : "原操作筛选"}>
-              {exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}).map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
+              {exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}, !!(dialog.mode === "new" ? newExportPhoneBlock : retryPhoneBlock)).map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
             </Fact>
             {/* 原操作的理由只读，写成事实行，不放一个看着能填的框（VS-104）。 */}
             {dialog.mode === "pending" && pending && <Fact k="操作理由">{pending.reason}</Fact>}
@@ -1294,6 +1361,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     {inviterFor && canChangeInviter && !sponsorUnavailable && (
       <SponsorChangeModal subject={{ userKey: textOf(inviterFor.userNo, ""), userNo: textOf(inviterFor.userNo, ""),
         nickname: present(inviterFor.nickname) ? userNicknameText(String(inviterFor.nickname), inviterFor.phoneMasked) : textOf(inviterFor.userNo, ""),
+        phoneFull: inviterFor.phoneFull, phoneMasked: inviterFor.phoneMasked,
         status: inviterFor.status, vRank: textOf(inviterFor.vRank), inviter: inviterView(inviterFor.inviter) }}
         auditHref={auditHref} onClose={() => setInviterFor(null)} onAccessLost={loseSponsorAccess} initialFind={restartFind}
         onBlocked={() => { syncSponsorTickets(); void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets); }}

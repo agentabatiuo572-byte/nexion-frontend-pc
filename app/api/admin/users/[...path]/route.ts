@@ -3,10 +3,10 @@ import { cookies } from "next/headers";
 import { phoneUserRoute } from "@/lib/admin/phone-replacement-routes";
 import { paymentPasswordRoute } from "@/lib/admin/payment-password-routes";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
+import { readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
 
 const BACKEND_BASE_URL = process.env.NEXION_BACKEND_URL || "http://127.0.0.1:8110";
 const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
-const MASKED_PHONE_PATTERN = /^[0-9]{3}\*{4}[0-9]{4}$/;
 const ACTIVE_SUMMARY_PATH = "/api/admin/users/active-summary";
 
 type RouteContext = {
@@ -38,9 +38,7 @@ function sanitizePhoneMasked(value: unknown): unknown {
   return Object.fromEntries(
     Object.entries(value).map(([key, entry]) => [
       key,
-      key === "phoneMasked"
-        ? typeof entry === "string" && MASKED_PHONE_PATTERN.test(entry) ? entry : null
-        : sanitizePhoneMasked(entry),
+      key === "phoneMasked" ? readMaskedCustomerPhone(entry) : sanitizePhoneMasked(entry),
     ]),
   );
 }

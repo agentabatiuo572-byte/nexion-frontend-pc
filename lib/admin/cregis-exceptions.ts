@@ -4,10 +4,11 @@ import {
   type CregisHeldDelivery, type CregisHoldFields, type CregisRetryFields, type D1RelatedObject,
 } from "./d-client";
 import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
+import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
 import { ADMIN_ERROR_MESSAGES } from "./error-messages";
 
 export type CregisUser = D1UserIdentity & { userId: string; unreadable?: true };
-export type ExceptionRecord = Record<string, unknown> & { d1User?: CregisUser | null; makerName?: string | null };
+export type ExceptionRecord = Record<string, unknown> & CustomerPhoneFields & { d1User?: CregisUser | null; makerName?: string | null };
 export type ExceptionPage = { records: ExceptionRecord[]; hasMore: boolean; nextBeforeId: string | null };
 export type ExceptionRequestScope = { authEpoch: number; assertOwner: () => void };
 
@@ -42,8 +43,9 @@ export function parseCregisUser(
   invalid: () => never,
   identityFailure: "fail-read" | "mark-unreadable" = "fail-read",
 ): CregisUser | null {
+  const phone = parseCustomerPhoneFields(row);
   if (userId == null) {
-    if ([row.userNo, row.nickname, row.avatarRef, row.supportAdvisorName].some(value => value != null)) return invalid();
+    if ([row.userNo, row.nickname, row.avatarRef, row.supportAdvisorName, phone.phoneFull, phone.phoneMasked].some(value => value != null)) return invalid();
     if (Object.hasOwn(row, "supportAdvisorAccount")
         && (row.supportAdvisorAccount !== null || row.supportAdvisorName !== null)) return invalid();
     return null;
@@ -90,6 +92,10 @@ export function exceptionMakerRecord(value: unknown): ExceptionRecord {
   return makerName === undefined ? row : { ...row, makerName };
 }
 
+function exceptionCustomer(row: ExceptionRecord, userField: string, invalid: () => never, identityFailure?: "mark-unreadable") {
+  return { ...row, ...parseCustomerPhoneFields(row), d1User: parseCregisUser(row, row[userField], invalid, identityFailure) };
+}
+
 export function exceptionPage(value: unknown, userField?: string): ExceptionPage {
   const row = exceptionObject(value);
   const invalid = () => { throw new Error("异常资金列表读取异常"); };
@@ -100,7 +106,7 @@ export function exceptionPage(value: unknown, userField?: string): ExceptionPage
   if (row.hasMore && (records.length === 0 || exceptionId(row.nextBeforeId) !== records.at(-1)?.id))
     throw new Error("异常资金分页读取异常");
   return {
-    records: userField ? records.map(record => ({ ...record, d1User: parseCregisUser(record, record[userField], invalid) })) : records,
+    records: userField ? records.map(record => exceptionCustomer(record, userField, invalid)) : records,
     hasMore: row.hasMore,
     nextBeforeId: row.nextBeforeId as string | null,
   };
@@ -122,7 +128,10 @@ export async function exceptionRead(path: string, scope?: ExceptionRequestScope)
   scope?.assertOwner();
   const response = await financeAdminRequest<unknown>(`/cregis${path}`, { bankManualAuthEpoch: scope?.authEpoch });
   scope?.assertOwner();
-  return /^\/refunds\/cases\/[1-9]\d*$/.test(path) ? exceptionMakerRecord(response) : exceptionObject(response);
+  if (/^\/refunds\/cases\/[1-9]\d*$/.test(path)) {
+    return exceptionCustomer(exceptionMakerRecord(response), "claimantUserId", () => { throw new Error("收到的数据不完整，已停止显示"); });
+  }
+  return exceptionObject(response);
 }
 
 export async function exceptionList(path: string, beforeId?: string, scope?: ExceptionRequestScope): Promise<ExceptionPage> {
@@ -532,7 +541,7 @@ export function parseExceptionUserRows(value: unknown): ExceptionRow[] {
   return value.map(item => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return invalid();
     const row = exceptionMakerRecord(item);
-    return { ...row, d1User: parseCregisUser(row, row.userId, invalid, "mark-unreadable") };
+    return exceptionCustomer(row, "userId", invalid, "mark-unreadable");
   });
 }
 

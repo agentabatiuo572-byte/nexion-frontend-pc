@@ -7,6 +7,8 @@
  * 例行坐席操作(回复/转交/改状态/推送/归档/标签/备注)直接执行 + 自动 A2 审计;
  * 主动发起会话 / 转工单走真实后端写链。续聊恢复后刷新仍回上次会话。
  */
+import { customerPhoneDisplay, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { subscribeAdminRealtime,getAdminRealtimeSnapshot,watchAdminConversation,sendAdminTyping } from '@/lib/admin/admin-conversation-realtime';
 import { useRouter } from "next/navigation";
@@ -175,7 +177,8 @@ function workbenchUserToCustomerProfile(user: User360Profile): CustomerProfile {
   return {
     uid,
     nickname: textOf(user.nickname).trim() || uid,
-    phone: textOf(user.phoneMasked, "—"),
+    ...parseCustomerPhoneFields(user),
+    phone: customerPhoneDisplay(user, null) ?? "—",
     vlevel: textOf(user.vRank || user.userLevel, "—"),
     systemTags,
     customTags: [],
@@ -1407,7 +1410,9 @@ function UserPanel({
   onAddTag: (t: string) => void;
   onRemoveTag: (t: string) => void;
 }) {
+  const { access: phoneAccess } = useCustomerPhoneAccess();
   const p = convo?.profile;
+  const phone = p ? customerPhoneDisplay(p, phoneAccess, p.phone) ?? "—" : "—";
   const batch = convo?.batchInfo;
   if (!p) {
     return (
@@ -1439,7 +1444,7 @@ function UserPanel({
     ["持有设备", p.device, false],
     ["算力", p.hashrate, false],
     ["地区", p.region, false],
-    ["手机号", p.phone, true],
+    ["手机号", phone, true],
     ["账龄", p.joined, false],
     ["最近活跃", p.lastActive, false],
   ];

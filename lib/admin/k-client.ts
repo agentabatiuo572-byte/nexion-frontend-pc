@@ -4,6 +4,7 @@ import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { isK1LocalIsoDateTime } from "@/lib/admin/k1-date-contract";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import type { A3PlatformParam } from "@/lib/admin/a3-client";
+import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
 
 type ApiResult<T> = {
   code?: number;
@@ -240,10 +241,11 @@ export type K1Cluster = {
   version: number;
 };
 export type K1WhitelistRow = { cidr: string; note: string; operator: string; expireText: string; active: boolean };
-export type K1ProtectedEntry = {
+export type K1ProtectedEntry = CustomerPhoneFields & {
   entryNo: string;
   userId: number;
   userNo: string | null;
+  nickname?: string | null;
   clusterId: string;
   sourceType: string;
   sourceRef: string;
@@ -620,7 +622,7 @@ export type KRiskActions = {
   reloadKRisk: (query?: KRiskOverviewQuery) => Promise<MultiAccountOverview | void>;
   updateK1Param: (key: string, value: string, reason: string, commandKey?: string, operator?: string) => Promise<void>;
   updateK1ReleaseParam: (key: string, value: string, expectedVersion: number, reason: string, commandKey?: string, operator?: string) => Promise<void>;
-  fetchK1ProtectedEntries: (userId?: number) => Promise<K1ProtectedEntry[]>;
+  fetchK1ProtectedEntries: (userId?: number | string, customer?: string) => Promise<K1ProtectedEntry[]>;
   manualReleaseK1Entry: (entryNo: string, reason: string, commandKey?: string, operator?: string) => Promise<void>;
   updateK1ClusterStatus: (clusterId: string, status: ClusterStatus, expectedVersion: number, reason: string, commandKey?: string) => Promise<void>;
   updateK1ClusterReviewNote: (clusterId: string, expectedVersion: number, reason: string, commandKey?: string, operator?: string) => Promise<void>;
@@ -2051,9 +2053,10 @@ const k2ActionMap: Record<string, string> = {
 export const kRiskActions: Omit<KRiskActions, "reloadKRisk"> = {
   updateK1Param: (key, value, reason, commandKey, operator) => apiRequest(`/multi-account/params/${encodeURIComponent(key)}`, { method: "PATCH", commandKey, body: JSON.stringify(withReason({ value }, reason, operator)) }).then(() => undefined),
   updateK1ReleaseParam: (key, value, expectedVersion, reason, commandKey, operator) => apiRequest(`/multi-account/release-params/${encodeURIComponent(key)}`, { method: "PATCH", commandKey, body: JSON.stringify(withReason({ value, expectedVersion }, reason, operator)) }).then(() => undefined),
-  fetchK1ProtectedEntries: async (userId) => {
+  fetchK1ProtectedEntries: async (userId, customer) => {
     const query = new URLSearchParams({ limit: "200" });
     if (userId !== undefined) query.set("userId", String(userId));
+    if (customer) query.set("customer", customer);
     const data = requiredK1Record(await apiRequest(`/multi-account/releases?${query}`), "multiAccount.releases");
     if (data.serverCanonical !== true) invalidK1Response("multiAccount.releases.serverCanonical");
     return requiredK1Array(data.items, "multiAccount.releases.items").map((value, index) => {
@@ -2079,6 +2082,8 @@ export const kRiskActions: Omit<KRiskActions, "reloadKRisk"> = {
         entryNo: requiredK1String(row.entryNo, `${path}.entryNo`),
         userId: requiredK1Integer(row.userId, `${path}.userId`, 1),
         userNo: row.userNo == null ? null : requiredK1String(row.userNo, `${path}.userNo`),
+        ...(Object.hasOwn(row, "nickname") ? { nickname: typeof row.nickname === "string" ? row.nickname : null } : {}),
+        ...parseCustomerPhoneFields(row),
         clusterId: requiredK1String(row.clusterId, `${path}.clusterId`),
         sourceType: requiredK1String(row.sourceType, `${path}.sourceType`),
         sourceRef: requiredK1String(row.sourceRef, `${path}.sourceRef`),

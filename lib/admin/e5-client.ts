@@ -1,4 +1,5 @@
 import { parseE6DecimalJson } from "./e6-decimal";
+import { parseCustomerPhoneFields, type CustomerListQuery, type CustomerPhoneFields } from "./customer-phone";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import {
   parseE5DevicePage,
@@ -34,7 +35,7 @@ export interface E5MonthlyTarget {
   configChangedInCycle: boolean;
 }
 
-export interface E5Device {
+export interface E5Device extends CustomerPhoneFields {
   id: string;
   deviceId: number;
   userId: string;
@@ -108,9 +109,8 @@ export function canActivateE5Device(device: Pick<E5Device, "simState" | "rawStat
 }
 
 export interface E5Overview { total: number; running: number; waitingActivation: number; stopped: number; errorRetry: number; legacyPending: number; waitingConfig: number }
-export interface E5DeviceQuery {
+export interface E5DeviceQuery extends CustomerListQuery {
   keyword?: string;
-  userId?: string;
   simState?: string;
   source?: string;
   productCode?: string;
@@ -138,7 +138,7 @@ interface PageResult<T> {
   records: T[];
 }
 
-interface BackendDevice {
+interface BackendDevice extends CustomerPhoneFields {
   id?: number | string | null;
   userId?: number | string | null;
   userNo?: string | null;
@@ -275,13 +275,14 @@ async function e5Request<T>(path: string, init?: RequestInit & { idempotencyKey?
   return result.data as T;
 }
 
-function queryString(query: E5DeviceQuery) {
+function queryString(query: E5DeviceQuery, phones: boolean) {
   const params = new URLSearchParams();
   for (const key of ["simState", "source", "productCode", "keyword"] as const) {
     const value = query[key]?.trim();
     if (value && value !== "all") params.set(key, value);
   }
   if (query.userId?.trim()) params.set("userId", query.userId.trim());
+  if (!phones && query.customer) params.set("customer", query.customer);
   params.set("pageNum", String(query.pageNum ?? 1));
   params.set("pageSize", String(query.pageSize ?? 10));
   return `?${params}`;
@@ -362,20 +363,23 @@ export function e5HeartbeatLagMinutes(ageSeconds: number | null | undefined): nu
   return typeof ageSeconds === "number" && Number.isFinite(ageSeconds) && ageSeconds >= 0 ? ageSeconds / 60 : null;
 }
 
-function mapDevices(records: BackendDevice[]) {
-  return (records ?? []).map(mapE5Device);
+function mapDevices(records: BackendDevice[], includeCustomerPhone = false) {
+  return (records ?? []).map(row => ({
+    ...mapE5Device(row),
+    ...(includeCustomerPhone ? parseCustomerPhoneFields(row) : {}),
+  }));
 }
 
 export async function fetchE5Devices(query: E5DeviceQuery = {}, phones = false): Promise<E5DevicePage> {
   const page = parseE5DevicePage<PageResult<BackendDevice>>(
-    await e5Request<unknown>(`${phones ? "/phones" : ""}${queryString(query)}`),
+    await e5Request<unknown>(`${phones ? "/phones" : ""}${queryString(query, phones)}`),
     phones,
   );
   return {
     total: toNumber(page.total),
     pageNum: toNumber(page.pageNum, query.pageNum ?? 1),
     pageSize: toNumber(page.pageSize, query.pageSize ?? 10),
-    records: mapDevices(page.records ?? []),
+    records: mapDevices(page.records, !phones),
   };
 }
 

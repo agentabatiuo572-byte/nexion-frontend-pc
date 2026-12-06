@@ -50,6 +50,13 @@ import {
   type UserPage,
 } from "@/lib/admin/user360-client";
 import type { ActionConfirmReq, CCtx } from "./types";
+import {
+  CUSTOMER_PHONE_ACCESS_UNREAD, customerFilterMode, customerIdentityDisplay,
+  customerPhoneUnavailableReason, isPhoneKeyword, isPossibleCustomerPhone, parseCustomerFilter,
+} from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
+import { CustomerFilterNotice, CustomerPhone, CustomerText } from "../customer-cell";
 
 const OPERATOR = currentAdminOperator;
 const ASSETS = ["USDT", "UVT"] as const;
@@ -483,22 +490,46 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const contextGeneration = useRef(0);
   const selectedUserId = accountId(selectedUser);
   const selectedDisplay = selectedUser ? userText(selectedUser) : "";
+  // 候选框按 C3_ACCOUNTS 的条件模式写占位和空态（PRD 第 6、8、11 条）：能按手机号查时才提手机号。
+  const { access: phoneAccess } = useCustomerPhoneAccess();
+  const phoneSearch = customerFilterMode(phoneAccess, "C3_ACCOUNTS") === "phone-or-user-code";
+  const noFullPhone = phoneAccess?.status === "ready" && !phoneAccess.full;
+  const [candidateNotice, setCandidateNotice] = useState("");
+  const phoneCandidate = useRef<{ keyword: string; epoch: number } | null>(null);
+  const customerNotice = candidateNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
 
   useEffect(() => {
     if (!searchArmed) return;
     let active = true;
     // 框里还是已选用户的名字时，按他的用户编码查，下拉里看得到他自己。
     const keyword = selectedUser && query === selectedDisplay ? text(selectedUser.userNo, "") : query.trim();
+    if (phoneCandidate.current?.keyword === keyword && (!phoneSearch || phoneCandidate.current.epoch !== authEpoch)) {
+      phoneCandidate.current = null;
+      setAccounts({ records: [], loading: false, error: "", query: "" });
+      setSearchArmed(false);
+      setQuery("");
+      setCandidateNotice(customerPhoneUnavailableReason(phoneAccess, "C3"));
+      return;
+    }
+    const customer = /^U[0-9]+$/i.test(keyword) || isPossibleCustomerPhone(keyword)
+      ? parseCustomerFilter(keyword, phoneAccess, "C3_ACCOUNTS") : undefined;
+    setAccounts({ records: [], loading: true, error: "" });
     const timer = window.setTimeout(() => {
-      setAccounts((current) => ({ ...current, loading: true, error: "" }));
-      fetchUserAssetAdjustmentAccounts(keyword || undefined)
+      if (customer && !customer.ok) {
+        setCandidateNotice(customer.reason);
+        setAccounts({ records: [], loading: false, error: "", query });
+        return;
+      }
+      setCandidateNotice("");
+      phoneCandidate.current = phoneSearch && isPhoneKeyword(keyword) ? { keyword, epoch: authEpoch } : null;
+      fetchUserAssetAdjustmentAccounts(customer ? undefined : keyword || undefined, customer?.params)
         .then((page) => { if (active) setAccounts({ records: page.records, loading: false, error: "", query }); })
         .catch((cause) => { if (active) setAccounts({ records: [], loading: false, error: readError(cause), query }); });
     }, 300);
     return () => { active = false; window.clearTimeout(timer); };
     // selectedUser 只用来取编码，换人时 query 一定跟着变。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, searchArmed, searchRetry]);
+  }, [query, searchArmed, searchRetry, phoneAccess, phoneSearch, authEpoch]);
 
   const loadContext = useCallback(async (id: string, generation: number) => {
     // 刷新同一个用户时旧余额先留着，读完再换；换了人就清掉，不沿用上一个用户的余额。
@@ -783,7 +814,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       effect: <StatusTag tone="progress" filled explain="由另一位有批准权限的管理员批准；批准前余额不变。">批准后生效</StatusTag>,
       content: <div className="rd-confirm-facts"><Facts>
         <Fact k="调整金额" lead tone="role-1" unit={nexGridBrandText(asset)}>{shownAmount}</Fact>
-        <Fact k="用户">{userText(contextAccount)}</Fact>
+        <Fact k="用户"><CustomerText row={contextAccount} /></Fact>
         <Fact k="余额">{balanceNow !== null && balanceAfter !== null ? <><Change from={money(balanceNow)} to={`约 ${money(balanceAfter)}`} /> {nexGridBrandText(asset)}</> : "—"}</Fact>
         {asset === "UVT" && <Fact k="USDT 等值">≈ {usdEquivalent(amountUsd)} USDT</Fact>}
         <Fact k="原因分类">{reasonCodeLabel(reasonCode)}</Fact>
@@ -869,7 +900,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       <Facts>
         <Fact k={kind === "reverse" ? "冲正金额" : kind === "approve" ? "调整金额" : "申请调整金额"} lead tone="role-1" unit={unit}>{signedAmount(row, 2, flip)}</Fact>
         <Fact k={kind === "reverse" ? "原调整单" : "调整单"}><span data-mono>{no}</span>{kind === "reverse" && ` · ${original}`}</Fact>
-        <Fact k="用户">{userText(row)}</Fact>
+        <Fact k="用户"><CustomerText row={{ ...latest.user, ...row }} /></Fact>
         {balance && <Fact k="余额"><Change from={money(balance.now)} to={`约 ${money(balance.after)}`} tone={isNegative(balance.after) ? "warn" : undefined} /> {unit}</Fact>}
         {uvt && kind === "approve" && Number.isFinite(amountUsdValue) && <Fact k="USDT 等值">≈ {usdEquivalent(amountUsdValue)} USDT</Fact>}
         {/* 系统已按批准时的覆盖率驳回时，不再摆打开时的快照，免得和上面的原因打架。 */}
@@ -1136,7 +1167,8 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const accountStatus = upper(contextAccount?.status);
   // 选中的用户名已经在账户框里，这里不再写一遍（DP-61）；系统编号和注册时间进「账户」旁的问号。
   const targetCard = contextAccount && (
-    <dl className="rd-detail-values" data-proof="c3-target-card">
+    <dl className="rd-detail-values c3-target-card" data-grid="" data-proof="c3-target-card">
+      <div><dt>手机号</dt><dd><CustomerPhone row={contextAccount} /></dd></div>
       <div><dt>账户状态</dt><dd>{accountStatus === "ACTIVE" ? "正常" : <StatusTag tone="warn">{ACCOUNT_STATUS[accountStatus] ?? "状态未知"}</StatusTag>}</dd></div>
       <div><dt>风险</dt><dd>{formatC1RiskBand(contextAccount.riskBand)}{contextAccount.riskScore != null && contextAccount.riskScore !== "" ? `（${text(contextAccount.riskScore)} 分）` : ""}</dd></div>
       <div><dt>USDT 余额</dt><dd>{quietMoney(contextAccount.walletUsdt)}</dd></div>
@@ -1148,15 +1180,15 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const accountOptions = accounts.records.map((account) => ({
     value: accountId(account) || text(account.userNo),
     label: <><span data-mono>{text(account.userNo)}</span> · {operatorNicknameText(text(account.nickname))}</>,
-    extra: account.phoneMasked ? text(account.phoneMasked) : undefined,
+    extra: (() => { const id = customerIdentityDisplay(account, phoneAccess); return id.kind === "full" || id.kind === "masked" ? <span data-mono="">{id.value}</span> : undefined; })(),
     disabled: !accountId(account),
   }));
 
   const formTone = businessBlock ? "warn" : undefined;
   const form = (
     <div className="rd-stack">
-      <Field label="账户" required explain={contextAccount ? `选中的用户：系统编号 ${accountId(contextAccount)}，注册 ${formatBusinessTimeCompact(contextAccount.registeredAt, "—")}（${zone}）` : undefined}>
-        {(control) => <SearchSelect {...control} aria-label="选择资产调整账户" placeholder="搜索用户编码、昵称或邀请码"
+      <Field label="账户" required error={customerNotice ? <CustomerFilterNotice reason={customerNotice} /> : undefined} explain={contextAccount ? `选中的用户：系统编号 ${accountId(contextAccount)}，注册 ${formatBusinessTimeCompact(contextAccount.registeredAt, "—")}（${zone}）` : undefined}>
+        {(control) => <SearchSelect {...control} aria-label="选择资产调整账户" placeholder={phoneSearch ? "搜索手机号、用户编码、昵称或邀请码" : "搜索用户编码、昵称或邀请码"}
           value={query}
           onChange={(next) => {
             setQuery(next);
@@ -1175,7 +1207,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
           optionsFor={accounts.query ?? null}
           error={accounts.error ? `搜索失败：${accounts.error}` : undefined}
           onRetry={() => setSearchRetry((count) => count + 1)}
-          empty="没有匹配的用户。可以搜用户编码、昵称或邀请码，手机号搜不到" />}
+          empty={phoneSearch ? "没有匹配的用户。可以搜手机号（完整号码或末尾至少 4 位）、用户编码、昵称或邀请码" : noFullPhone ? "没有匹配的用户。可以搜用户编码、昵称或邀请码；你没有查看客户完整手机号的权限，不能按手机号查" : "没有匹配的用户。可以搜用户编码、昵称或邀请码"} />}
       </Field>
       {focusError && (/^[1-9]\d*$/.test(focusUserId)
         ? <BlockState compact state="error" title="没有读到网址里的用户" detail={focusError} retrying={context.loading} onRetry={() => setFocusRetry((count) => count + 1)} />
@@ -1385,7 +1417,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
 
   const judgment: JudgmentRow[] = !shown ? [] : [
     { label: "金额", icon: Coins, tone: "money", value: `${signedAmount(shown)} ${shownUnit}`, reason: upper(shown.asset) === "UVT" ? `≈ ${usdEquivalent(Number(shown.amountUsd))} USDT` : undefined },
-    { label: "用户", icon: User, tone: "users", value: userText(shown), state: detail?.user && upper(detail.user.status) !== "ACTIVE" ? "warn" : undefined, reason: detail?.user ? `账户${ACCOUNT_STATUS[upper(detail.user.status)] ?? "状态未知"}` : undefined },
+    { label: "用户", icon: User, tone: "users", value: <CustomerText row={{ ...detail?.user, ...shown }} />, state: detail?.user && upper(detail.user.status) !== "ACTIVE" ? "warn" : undefined, reason: detail?.user ? `账户${ACCOUNT_STATUS[upper(detail.user.status)] ?? "状态未知"}` : undefined },
     shownPending
       ? { label: "余额",
         value: detailLoading ? "正在加载…" : !shownBalance ? <span className="rd-weak">读不到</span>
@@ -1461,7 +1493,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     })} />;
 
   return <>
-    <PageHeader pageId="C3" title="余额与资产调整" summary={<AutoGloss>补偿或纠错时增减用户余额，另一位管理员批准后才入账。</AutoGloss>}
+    <PageHeader pageId="C3" title="余额与资产调整" guideContent={getCustomerPhonePageGuide("C3", customerFilterMode(phoneAccess, "C3_ACCOUNTS"))} summary={<AutoGloss>补偿或纠错时增减用户余额，另一位管理员批准后才入账。</AutoGloss>}
       back={back ? <Link className="rd-link" href={back.href} prefetch={false}>{back.label}</Link> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}

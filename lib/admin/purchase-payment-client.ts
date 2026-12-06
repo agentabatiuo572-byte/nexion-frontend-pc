@@ -14,6 +14,7 @@ import {
 import { d1RetryQueryBlock, fundCommandOrigin, type FundCommandRecord } from "@/lib/admin/fund-command-investigation";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED } from "./trc20-closed";
 import { appendAdvisorOrderFilters, type AdvisorOrderFilters } from "./advisor-order-filters";
+import type { CustomerListQuery } from "./customer-phone";
 
 const base = "/api/admin/finance";
 /** reasonCode 是后端给的拒绝原因码；只有带原因码的 4xx 才算后端明确拒绝（OP-153）。 */
@@ -49,10 +50,12 @@ async function request(path: string, method = "GET", body?: unknown, key?: strin
 export const fetchPurchasePaymentPolicy = async () => parsePurchasePaymentPolicy(await request("/purchase-payment-policy"));
 export const fetchPurchasePaymentRecord = async (intentNo: string) => parsePurchasePaymentRecord(await request(`/purchase-payment-records/${encodeURIComponent(intentNo)}`), intentNo);
 export async function fetchPurchasePaymentRecords(
-  query: { status: string; paymentMethod: string; pageNum: number; pageSize: number } & AdvisorOrderFilters,
+  query: { status: string; paymentMethod: string; pageNum: number; pageSize: number } & AdvisorOrderFilters & CustomerListQuery,
 ) {
-  const { createdFrom, createdTo, supportAdminId, ...legacyQuery } = query;
+  const { createdFrom, createdTo, supportAdminId, customer, userId, ...legacyQuery } = query;
   const params = new URLSearchParams(Object.entries(legacyQuery).map(([key, value]) => [key, String(value)]));
+  if (customer) params.set("customer", customer);
+  if (userId) params.set("userId", userId);
   appendAdvisorOrderFilters(params, { createdFrom, createdTo, supportAdminId });
   return parsePurchasePaymentPage(await request(`/purchase-payment-records?${params}`));
 }

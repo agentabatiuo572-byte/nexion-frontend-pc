@@ -13,6 +13,9 @@ import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/li
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
+import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
+import { customerFilterLostFromUrl } from "@/lib/admin/customer-phone";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 
@@ -88,7 +91,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const [status, setStatus] = useState(() => readParam("bankSettlementStatus", ["MANUAL_REVIEW"]) === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : readParam("bankStatus", Object.keys(ORDER_STATUS)) ?? "");
   const [keyword, setKeyword] = useState(() => readParam("bankQ") ?? "");
   const [query, setQuery] = useState(() => readParam("bankQ") ?? "");
-  const [pageNum, setPageNum] = useState(() => readPage("bankPage"));
+  const [pageNum, setPageNum] = useState(() => customerFilterLostFromUrl(readParam("bankCustomer")) ? 1 : readPage("bankPage"));
   const [pageSize, setPageSize] = useState(() => Number(readParam("bankPageSize", PAGE_SIZES.map(String)) ?? 20));
   const [data, setData] = useState<D1BankOrdersPage | null>(null);
   const [reading, setLoading] = useState(false);
@@ -103,17 +106,21 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   const bankScope = useScopeFilter({ from: "bankFrom", to: "bankTo", advisor: "bankAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   /** 状态、搜索框加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
-  const inlineScope = 2 + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
+  const customerFilter = useCustomerFilter("D1_BANK_ORDERS", "bankCustomer");
+  const customerParams = customerFilter.params;
+  const customerFilterOn = customerFilter.mode !== "none";
+  const inlineScope = 2 + (customerFilterOn ? 1 : 0) + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
   const { params: bankFilters, waitingForDelivery: bankWaiting } = bankScope;
   const loading = reading || bankWaiting;
   const requestedKeyword = d1UserIdFromInput(query) ?? query;
   const load = useCallback(async () => {
+    if (!customerParams) { setData(null); setLoading(false); return; }
     if (bankWaiting) return;
     const authEpoch = adminAuthLifecycleEpoch();
     const current = ++requestId.current;
     setLoading(true); setError(""); setData(null);
     try {
-      const next = await fetchD1BankOrders({ paymentRail: "HDPAY", status: status === "MANUAL_REVIEW" ? undefined : status, settlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : undefined, keyword: requestedKeyword, pageNum, pageSize, ...bankFilters }, authEpoch);
+      const next = await fetchD1BankOrders({ paymentRail: "HDPAY", status: status === "MANUAL_REVIEW" ? undefined : status, settlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : undefined, keyword: requestedKeyword, pageNum, pageSize, ...bankFilters, ...customerParams }, authEpoch);
       if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) {
         const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
         if (pageNum > lastPage) setPageNum(lastPage);
@@ -122,7 +129,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
     } catch (failure) {
       if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) setError(displayAdminReadError(failure));
     } finally { if (authEpoch === adminAuthLifecycleEpoch() && current === requestId.current) setLoading(false); }
-  }, [status, requestedKeyword, pageNum, pageSize, bankFilters, bankWaiting]);
+  }, [status, requestedKeyword, pageNum, pageSize, bankFilters, bankWaiting, customerParams]);
   // 全量待办独立于列表筛选，三种旧状态扣掉与本地待人工的交集。
   const loadCounts = useCallback(async () => {
     if (scoped) return;
@@ -153,16 +160,18 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   useEffect(() => { writeParams({ bankStatus: status === "MANUAL_REVIEW" ? null : status || null, bankSettlementStatus: status === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : null, bankQ: query || null, bankPage: pageNum > 1 ? pageNum : null, bankPageSize: pageSize !== 20 ? pageSize : null }); }, [status, query, pageNum, pageSize]);
 
   const submit = () => {
-    if (!bankScope.submit()) return;
-    if (query === keyword.trim() && pageNum === 1 && !bankScope.changed) void load();
+    const next = customerFilter.validate();
+    if (!next || !bankScope.submit()) return;
+    customerFilter.apply(next);
+    if (query === keyword.trim() && pageNum === 1 && !bankScope.changed && !customerFilter.changed) void load();
     else { setPageNum(1); setQuery(keyword.trim()); }
   };
-  const clearFilters = () => { setStatus(""); setKeyword(""); setQuery(""); bankScope.clear(); setPageNum(1); };
+  const clearFilters = () => { setStatus(""); setKeyword(""); setQuery(""); bankScope.clear(); customerFilter.clear(); setPageNum(1); };
   const records = data?.records ?? [];
   const index = records.findIndex(order => order.intentNo === selected);
   const current = index >= 0 ? records[index] : null;
   const reviewing = reviewCounts && reviewCounts !== "failed" ? [...BANK_REVIEW_STATUSES.filter(value => reviewCounts.byStatus[value] > 0), ...(reviewCounts.manual > 0 ? ["MANUAL_REVIEW"] : [])] : [];
-  const filtered = status !== "" || query !== "" || bankScope.narrows;
+  const filtered = status !== "" || query !== "" || bankScope.narrows || !!customerFilter.value;
   const advisor = useAdvisorColumn(records);
   const columns = 6 + (advisor ? 1 : 0);
   const zone = zoneLabel();
@@ -179,17 +188,18 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
       onSubmit={submit}
       querying={loading}
       onClear={clearFilters}
-      canClear={filtered || keyword !== "" || bankScope.changed}
+      canClear={filtered || keyword !== "" || bankScope.changed || customerFilter.changed}
       more={!inlineScope && (advisors.delivered || advisors.showAdvisor) && <>
         {advisors.delivered && <ScopeDateField filter={bankScope} dateLabel="创建日期" />}
         {advisors.showAdvisor && <ScopeAdvisorField filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={inlineScope ? undefined : bankScope.count}
-      applied={scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } }))}
-      result={bankScope.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
-      notice={bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice}
+      applied={[...scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } })), ...customerFilterChip(customerFilter, () => setPageNum(1))]}
+      result={bankScope.changed || customerFilter.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
+      notice={withCustomerNotice(bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice, customerFilter.notice)}
     >
-      <FilterField grow><Input data-search aria-label="银行订单查询：付款单、用户编码或附言" placeholder="付款单 / 用户编码 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
+      <FilterField grow><Input data-search aria-label="银行订单查询：付款单或附言" placeholder="付款单 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
+      <CustomerFilterField list="D1_BANK_ORDERS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
       {inlineScope && advisors.delivered && <ScopeDateField inline filter={bankScope} dateLabel="创建日期" />}
       {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>

@@ -17,6 +17,7 @@ import { Btn, Chip, Drawer, KV, OperationConfirmModal, useToast, usePendingRepla
 import { RdPage, ReleaseModal } from "@/app/components/rd";
 import { joinRead } from "@/lib/admin/join-read";
 import { businessClock } from "@/lib/admin/business-time";
+import { customerKeywordLostFromUrl } from "@/lib/admin/customer-phone";
 import { createPendingMutationStore, createPendingRecovery, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -65,6 +66,7 @@ import {
   E4_DEFAULT_QUERY, FOLD, ORDER_STATES, e4GroupStates, e4QueryFromUrl, writeE4QueryToUrl, type E4Query,
   EMPTY_SKU_FORM, type SkuForm, skuToForm, formToSku, formToGate, gateRemaining, validateGateForm, validateSkuSpecs, skuNum, stateLabel,
 } from "./e-tabs/data";
+import { useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import type { E4PendingCommand, E6SkuCandidates, Mc, EOp, EViewCtx, EOrder } from "./e-tabs/types";
 import { DevicePoolChoices, FIXED_DEVICE_LEVELS } from "./e-tabs/task-type-policy";
 import { E1Area } from "./e-tabs/hosting-centers";
@@ -412,7 +414,10 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const [e4DetailReading, setE4DetailReading] = useState(false);
   const [e4Error, setE4Error] = useState<string | null>(null);
   const [e4Total, setE4Total] = useState(0);
+  const e4CustomerFilter = useCustomerFilter("E4_ORDERS", "customer", tab === "E4");
+  const e4CustomerParams = e4CustomerFilter.params;
   const [e4Query, setE4Query] = useState<E4Query>(() => e4QueryFromUrl(searchParams));
+  const [e4KeywordLost, setE4KeywordLost] = useState(() => customerKeywordLostFromUrl(searchParams?.get("q")));
   const { advisorFilter: advisorCapabilities } = useAdvisorScope();
   const e4Advisors = useAdvisorOptions(tab === "E4" && advisorCapabilities.canReadOptions, advisorCapabilities.e4, advisorCapabilities.allowUnbound);
   const e4Scope = useScopeFilter({ from: "createdFrom", to: "createdTo", advisor: "supportAdminId" }, e4Advisors, tab === "E4");
@@ -425,9 +430,11 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   const e4CountSeq = useRef(0);
   const e4DetailSeq = useRef(0);
   const updateE4Query = useCallback((patch: Partial<E4Query>) => {
+    if (patch.keyword !== undefined) setE4KeywordLost(false);
     setE4Query((current) => ({ ...current, ...patch, page: patch.page ?? 1 }));
   }, []);
   const clearE4Filters = useCallback(() => {
+    setE4KeywordLost(false);
     setE4KeywordInput("");
     setE4Query((current) => ({ ...E4_DEFAULT_QUERY, pageSize: current.pageSize }));
   }, []);
@@ -435,6 +442,11 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   useEffect(() => { if (tab === "E4") writeE4QueryToUrl(e4Query); }, [tab, e4Query]);
   // silent 是切回页面时的后台重读：不换成骨架屏，抽屉和高亮行不动。失败照样清掉旧数据（E4-S02）。
   const readE4List = useCallback(async (silent = false) => {
+    if (!e4CustomerParams) {
+      setOrders([]); setE4Total(0); setE4ReadAt(""); setE4Error(null);
+      setE4Loading(false); setE4Reading(false);
+      return;
+    }
     if (e4WaitingForDelivery) return;
     const seq = ++e4ListSeq.current;
     setE4Reading(true);
@@ -442,8 +454,8 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     try {
       const states = e4Query.state ? [e4Query.state] : e4GroupStates(e4Query.group);
       const nextPage = states.length > 1
-        ? await fetchE4OrderGroupPage(states, { keyword: e4Query.keyword, pageNum: e4Query.page, pageSize: e4Query.pageSize, ...e4Filters })
-        : await fetchE4OrderPage({ state: states[0], keyword: e4Query.keyword, pageNum: e4Query.page, pageSize: e4Query.pageSize, ...e4Filters });
+        ? await fetchE4OrderGroupPage(states, { keyword: e4Query.keyword, pageNum: e4Query.page, pageSize: e4Query.pageSize, ...e4Filters, ...e4CustomerParams })
+        : await fetchE4OrderPage({ state: states[0], keyword: e4Query.keyword, pageNum: e4Query.page, pageSize: e4Query.pageSize, ...e4Filters, ...e4CustomerParams });
       if (seq !== e4ListSeq.current) return;
       setOrders(nextPage.records);
       setE4Total(nextPage.total);
@@ -463,7 +475,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
         setE4Reading(false);
       }
     }
-  }, [e4Query, e4Filters, e4WaitingForDelivery]);
+  }, [e4Query, e4Filters, e4WaitingForDelivery, e4CustomerParams]);
   /** 列表或开着的详情在读、读失败时事实不是最新的，抽屉和确认框都不能提交（OP-150）。 */
   const e4ReadBlock = e4Reading || e4DetailReading ? "正在加载最新订单状态，读完才能操作"
     : e4Error ? "订单列表读取失败，重试成功后才能操作"
@@ -473,6 +485,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   /** 汇总和流程表的数量。接口没有按组计数，11 个状态各按已应用条件取总数，读不到写「—」，不挡列表和操作。
    *  换条件时先清掉旧数，新数读齐前不能当当前范围显示；切回页面的后台重读范围没变，读齐再换。 */
   const readE4Counts = useCallback(async (silent = false) => {
+    if (!e4CustomerParams) { setE4Counts(null); setE4CountsFailed(false); return; }
     if (e4WaitingForDelivery) return;
     const seq = ++e4CountSeq.current;
     if (!silent) {
@@ -480,7 +493,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       setE4CountsFailed(false);
     }
     try {
-      const pages = await Promise.all(ORDER_STATES.map((state) => fetchE4OrderPage({ state, keyword: e4Query.keyword, pageNum: 1, pageSize: 1, ...e4Filters })));
+      const pages = await Promise.all(ORDER_STATES.map((state) => fetchE4OrderPage({ state, keyword: e4Query.keyword, pageNum: 1, pageSize: 1, ...e4Filters, ...e4CustomerParams })));
       if (seq !== e4CountSeq.current) return;
       setE4Counts(Object.fromEntries(ORDER_STATES.map((state, index) => [state, pages[index].total])));
       setE4CountsFailed(false);
@@ -489,7 +502,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       setE4Counts(null);
       setE4CountsFailed(true);
     }
-  }, [e4Query.keyword, e4Filters, e4WaitingForDelivery]);
+  }, [e4Query.keyword, e4Filters, e4WaitingForDelivery, e4CustomerParams]);
   const currentE4Read = useRef({ readE4List, readE4Counts });
   currentE4Read.current = { readE4List, readE4Counts };
   const refreshE4 = useCallback(() => {
@@ -939,7 +952,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     canReadE2, canWriteE2, tasks, phoneTiers, yieldComparisons, e2Loading, e2Error, e2TaskCatalogReady, e2TaskLoading, e2TasksReadAt, e2TiersReadAt, e2RhythmRevision, refreshE2Tasks, refreshE2Tiers, refreshE2, openAddTask, openEditTask,
     e6SkuCandidates: canReadE6SkuCandidates ? e6SkuCandidateRead : { status: "forbidden" }, refreshE6SkuCandidates,
     canWriteE3, e3Proposals, e3Ready, e3Loading, e3Error, e3Stats, e3Operations, refreshE3,
-    canWriteE4, canRefundE4, orders, e4Loading: e4Loading || e4WaitingForDelivery, e4Error, e4ReadBlock, e4Total, e4Query, e4KeywordInput, e4Counts, e4CountsFailed, e4ReadAt, e4Scope, e4Advisors, updateE4Query, setE4KeywordInput, clearE4Filters, refreshE4,
+    canWriteE4, canRefundE4, orders, e4Loading: e4Loading || e4WaitingForDelivery, e4Error, e4ReadBlock, e4Total, e4Query, e4KeywordInput, e4Counts, e4CountsFailed, e4ReadAt, e4Scope, e4Advisors, e4CustomerFilter, updateE4Query, setE4KeywordInput, clearE4Filters, refreshE4,
     orderState, e4Pending, e4ReceiptAttempts, checkE4Receipt, e4PendingNotes, e4InvestigationResults, e4InvestigationAccess: fundInvestigationAccess, checkE4Investigation, e4RecoveryState: e4Recovery.state, e4OrderWriteBlock, e4Retrying, retryE4Pending, checkE4Pending, canQueryE4, releaseE4Pending, selOrder, e4Detail, e4DetailLoading, e4DetailError, openOrder, closeOrder,
     canReadE5, canWriteE5, canForceActivateE5, canUnbindE5,
     runE5DeviceAction, runE5UserBatch,
@@ -1010,7 +1023,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
 
       {tab === "E2" && <E2Tasks ctx={ctx} />}
       {tab === "E3" && <E3Lifecycle ctx={ctx} />}
-      {tab === "E4" && <E4Orders ctx={ctx} />}
+      {tab === "E4" && <E4Orders ctx={ctx} keywordLost={e4KeywordLost} />}
       {tab === "E5" && <E5Ops ctx={ctx} />}
       {tab === "E6" && <E6ComputeConfigComp ctx={ctx} />}
 

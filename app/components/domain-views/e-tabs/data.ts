@@ -1,3 +1,4 @@
+import { customerFilterLostFromUrl, customerKeywordLostFromUrl, customerKeywordUrlValue } from "@/lib/admin/customer-phone";
 /**
  * E 域核心数据 & 派生口径(从 e-view.tsx 移出,口径不改)。
  * server-canonical:E1/E2/E3/E4 展示值来自后端接口;E5 设备管理来自设备接口。
@@ -60,11 +61,13 @@ export function e4QueryFromUrl(params: Pick<URLSearchParams, "get"> | null): E4Q
   const group = ORDER_STATE_GROUPS.find((item) => item.value === read("group"))?.value ?? "all";
   const page = Number(read("page"));
   const pageSize = Number(read("pageSize"));
+  const keyword = read("q");
+  const keywordLost = customerKeywordLostFromUrl(keyword);
   return {
     group,
     state: group === "all" || e4GroupStates(group).includes(state) ? state : "",
-    keyword: read("q"),
-    page: Number.isSafeInteger(page) && page > 0 ? page : E4_DEFAULT_QUERY.page,
+    keyword: keywordLost ? "" : keyword,
+    page: !keywordLost && !customerFilterLostFromUrl(params?.get("customer")) && Number.isSafeInteger(page) && page > 0 ? page : E4_DEFAULT_QUERY.page,
     pageSize: E4_PAGE_SIZES.some((size) => size === pageSize) ? pageSize : E4_DEFAULT_QUERY.pageSize,
   };
 }
@@ -73,7 +76,7 @@ export function e4QueryFromUrl(params: Pick<URLSearchParams, "get"> | null): E4Q
 export function writeE4QueryToUrl(query: E4Query) {
   const params = new URLSearchParams(window.location.search);
   const entries: [string, string | number, string | number][] = [
-    ["group", query.group, E4_DEFAULT_QUERY.group], ["state", query.state, ""], ["q", query.keyword, ""],
+    ["group", query.group, E4_DEFAULT_QUERY.group], ["state", query.state, ""], ["q", customerKeywordUrlValue(query.keyword), ""],
     ["page", query.page, E4_DEFAULT_QUERY.page], ["pageSize", query.pageSize, E4_DEFAULT_QUERY.pageSize],
   ];
   for (const [name, value, fallback] of entries) {
@@ -81,7 +84,10 @@ export function writeE4QueryToUrl(query: E4Query) {
     else params.set(name, String(value));
   }
   const search = params.toString();
-  window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
+  if (window.location.search !== (search ? `?${search}` : "")) {
+    // 同步 Next 的查询状态，避免客户条件的恢复覆盖页码重置。
+    window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
+  }
 }
 
 // 非终态(仍流转,允许按状态机落定失败终态);placed 另允许「取消订单」。

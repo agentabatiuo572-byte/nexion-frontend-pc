@@ -1,8 +1,12 @@
-/* D2「提现地址关联用户」：540 宽抽屉里的三列表（VS-64、DP-13 每格最多两行）。 */
+/* D2「提现地址关联用户」：540 宽抽屉里的四列表（VS-64、DP-13 每格最多两行）。 */
 .d2-addr-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .d2-addr-meta > span + span::before { content: "·"; margin-right: 8px; color: var(--rd-text-3); }
-.d2-addr-col-user { width: 160px; }
-.d2-addr-col-user > .rd-cell { width: 160px; max-width: 160px; }  /* 固定宽度算进列的最小宽度，关系列再长也挤不窄它 */
+/* 540 宽里四列分宽：用户 136（放得下「+84 910454175」）、专属客服 76、操作按钮，剩下的都给关系列，「现在绑定 BEP20 +1」不截断（ST-04）。 */
+.d2-addr-col-user { width: 136px; }
+.d2-addr-col-user > .cust-cell { width: 136px; max-width: 136px; }  /* 用户格（customer-cell）固定宽度算进列的最小宽度，关系列再长也挤不窄它 */
+/* 专属客服两行：全名、弱灰小字的登录账号，固定列宽里换行，不截断（B180、B181）。 */
+.d2-addr-adv { display: grid; gap: 2px; width: 76px; white-space: normal; overflow-wrap: anywhere; }
+.d2-addr-adv-account { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 /* 关系列只拿剩下的宽度，长的一行省略、悬停看全文，不把用户列挤窄（ST-04）。 */
 .d2-addr-col-rel > .rd-cell { width: 0; min-width: 100%; }
 .d2-addr-user { display: flex; align-items: baseline; gap: 6px; min-width: 0; }

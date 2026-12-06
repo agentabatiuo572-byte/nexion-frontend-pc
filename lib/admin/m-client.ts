@@ -1,3 +1,4 @@
+import { parseCustomerPhoneFields, readMaskedCustomerPhone, type CustomerPhoneFields } from "./customer-phone";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import type { M4FaqCommand } from "./m4-faq-command";
@@ -48,11 +49,10 @@ export type AdminPage<T> = {
   records: T[];
 };
 
-export type MAdvisorBindingUser = {
+export type MAdvisorBindingUser = CustomerPhoneFields & {
   userId: number;
   userNo: string;
   nickname: string;
-  phoneMasked: string;
 };
 
 function assertAdvisorBindingUser(value: unknown): MAdvisorBindingUser {
@@ -68,7 +68,7 @@ function assertAdvisorBindingUser(value: unknown): MAdvisorBindingUser {
     userId,
     userNo: typeof row.userNo === "string" ? row.userNo : "",
     nickname: typeof row.nickname === "string" ? row.nickname : "",
-    phoneMasked: typeof row.phoneMasked === "string" ? row.phoneMasked : "",
+    ...parseCustomerPhoneFields(row),
   };
 }
 
@@ -197,7 +197,7 @@ type ContentConversationMessageView = {
 };
 
 // 后端 ConversationCustomerProfile record 的镜像(跨域聚合客户档案,只读快照)。
-type ConversationCustomerProfile = {
+type ConversationCustomerProfile = CustomerPhoneFields & {
   uid?: string;
   nickname?: string;
   phone?: string;
@@ -1023,7 +1023,8 @@ function adaptCustomerProfile(
   return {
     uid: str(backend.uid, fallbackUid),
     nickname: str(backend.nickname, fallbackUid === "—" ? "未关联用户" : `用户 ${fallbackUid}`),
-    phone: str(backend.phone, "—"),
+    ...parseCustomerPhoneFields(backend),
+    phone: (Object.hasOwn(backend, "phoneMasked") ? readMaskedCustomerPhone(backend.phoneMasked) : readMaskedCustomerPhone(backend.phone)) ?? "—",
     vlevel: str(backend.vlevel, "—"),
     systemTags: systemTags.length ? systemTags : [type === "advisor" ? "顾问会话" : "客服会话"],
     customTags,
@@ -2027,7 +2028,7 @@ export async function fetchMConversationDetail(no: string, signal?: AbortSignal,
 export type M3ReadContext = { conversationNo: string; status: string; version: number; lastSeenMessageId: number; alreadyRead: boolean };
 export type M3MessagePage = {
   conversation: SessionConvo; messages: SessionMsg[]; hasMore: boolean; nextBeforeMessageId: number | null;
-  customerIdentity: { customerId: number; userNo: string; nickname: string | null; phoneMasked: string | null; effectiveLanguage: string };
+  customerIdentity: CustomerPhoneFields & { customerId: number; userNo: string; nickname: string | null; effectiveLanguage: string };
   replyContext: { ready: boolean; targets: Array<{ conversationNo: string; throughMessageId: number }> };
   readContexts: M3ReadContext[];
 };
@@ -2042,12 +2043,12 @@ export function parseM3MessagePage(value: unknown, no: string): M3MessagePage {
     customerId: positive(identity.customerId),
     userNo: nonempty(identity.userNo),
     nickname: nullable(identity.nickname),
-    phoneMasked: nullable(identity.phoneMasked),
+    ...parseCustomerPhoneFields(identity),
     effectiveLanguage: parseSupportEffectiveLanguage(identity.effectiveLanguage),
   };
   if (!Array.isArray(row.messages) || row.messages.length > 10 || typeof row.hasMore !== "boolean" || !Array.isArray(reply.targets) || typeof reply.ready !== "boolean" || !Array.isArray(row.readContexts)) invalid();
   const detail = assertConversationDetail({ conversation: row.conversation, messages: row.messages, historyTruncated: row.hasMore });
-  const conversation = adaptConversation({ ...detail, customerProfile: { uid: customerIdentity.userNo, nickname: customerIdentity.nickname ?? undefined, phone: customerIdentity.phoneMasked ?? undefined } });
+  const conversation = adaptConversation({ ...detail, customerProfile: { uid: customerIdentity.userNo, nickname: customerIdentity.nickname ?? undefined, ...parseCustomerPhoneFields(customerIdentity) } });
   if (conversation.id !== no || conversation.customerId !== String(customerIdentity.customerId)) invalid();
   const rawMessages = row.messages as Array<Record<string, unknown>>;
   const messages = conversation.messages.map((message, index) => ({ ...message, id: positive(message.id), sourceConversationNo: nonempty(rawMessages[index].conversationNo), sourceCreatedAt: String(rawMessages[index].createdAt) }));
@@ -2139,7 +2140,7 @@ async function fetchSupportUsersPage(endpoint: "users", query: UserProfileQuery)
     total: num(page.total, 0),
     pageNum: num(page.pageNum, pageNum),
     pageSize: num(page.pageSize, pageSize),
-    records: asArray<User360Profile>(page.records),
+    records: asArray<User360Profile>(page.records).map(row => ({ ...row, ...parseCustomerPhoneFields(row) })),
   };
 }
 

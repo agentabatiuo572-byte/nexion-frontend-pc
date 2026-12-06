@@ -32,6 +32,7 @@ import {
 } from "@/lib/admin/user360-client";
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
 import { OperationConfirmModal, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
+import { CustomerPhone } from "@/app/components/domain-views/customer-cell";
 import { ListTime, KeepText,
   BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, Notice, PageHeader, Pager, Panel,
   RdPage, ReleaseModal, SectionNav, Segments, Stat, StatBand, StatusTag, Table, Td, Th, Timeline, Tr, useSectionNav, type SectionNavItem, type StateTone, type TimelineEntry,
@@ -1885,7 +1886,7 @@ export default function UserDetailPage() {
           ...(inviter ? [{ label: "邀请人", value: <InviterValue view={inviter} /> }] : []),
           // 专属客服只发给超管和客服主管（B158）；没有这个字段时整项不显示，和「暂无专属客服」分开。
           ...(profile.supportAdvisor ? [{ label: "专属客服", value: <SupportAdvisorValue advisor={profile.supportAdvisor} /> }] : []),
-          { label: "手机", value: asText(profile.phoneMasked) },
+          { label: "手机号", value: <CustomerPhone row={profile} /> },
           { label: "注册时间", value: shortTime(profile.registeredAt) },
           // 最近登录后面跟 IP（只给超级管理员、风控、审计，B164 §4）；回包没有这个键（旧后端或别的角色）时不出 IP。
           { label: "最近登录", value: canReadC1LoginIp(session?.role) && Object.hasOwn(profile, "lastLoginIp") ? <>{shortTime(profile.lastLoginAt)} · {profile.lastLoginIp

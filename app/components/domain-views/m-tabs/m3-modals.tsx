@@ -7,6 +7,8 @@
  *  - QuickActionModal: 历史会话 / 关联工单 / 重置密码 / 账户操作 / 客户备注(不写审计,交 C/D 域复核)
  * 均渲染于 design-kit Modal;合规(运营可读中文 · 数字不自曝)。
  */
+import { customerPhoneDisplay } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Lock } from "lucide-react";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
@@ -198,6 +200,7 @@ export function CustomerProfileModal({
   onClose: () => void;
   onQuick: (kind: "history" | "tickets" | "resetpw" | "account" | "note") => void;
 }) {
+  const { access: phoneAccess } = useCustomerPhoneAccess();
   const riskTone = profile.risk === "低" ? "ok" : "warn";
   const accountRows: Array<[string, string]> = [
     ["持有设备", profile.device],
@@ -228,7 +231,7 @@ export function CustomerProfileModal({
         <div className="col" style={{ display: "flex", flexDirection: "column", gap: 12, minWidth: 0 }}>
           <div>
             <div style={{ fontSize: 17, fontWeight: 600, color: "var(--ink)" }}>{profile.nickname}</div>
-            <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-4)", marginTop: 3 }}>{profile.uid} · {profile.phone}</div>
+            <div className="mono" style={{ fontSize: 11.5, color: "var(--ink-4)", marginTop: 3 }}>{profile.uid} · {customerPhoneDisplay(profile, phoneAccess, profile.phone) ?? "—"}</div>
           </div>
           <div className="row wrap" style={{ gap: 6 }}>
             <span className="bdg cyan">{profile.vlevel}</span>
@@ -301,6 +304,7 @@ export function QuickActionModal({
 }) {
   const [noteText, setNoteText] = useState("");
   const [via, setVia] = useState<"sms" | "email">("sms");
+  const { access: phoneAccess } = useCustomerPhoneAccess();
 
   if (kind === "history") {
     return (
@@ -333,7 +337,7 @@ export function QuickActionModal({
       >
         <div className="sub" style={{ marginBottom: 8 }}>选择验证通道并向客户发送重置链接</div>
         <div className="row" style={{ gap: 8 }}>
-          <button type="button" className={`chip${via === "sms" ? " sel" : ""}`} onClick={() => setVia("sms")}>手机 {profile.phone}</button>
+          <button type="button" className={`chip${via === "sms" ? " sel" : ""}`} onClick={() => setVia("sms")}>手机号 {customerPhoneDisplay(profile, phoneAccess, profile.phone) ?? "—"}</button>
           <button type="button" className={`chip${via === "email" ? " sel" : ""}`} onClick={() => setVia("email")}>注册邮箱</button>
         </div>
         <div className="itint" style={{ marginTop: 10 }}>发送后由账户相关同事处理，客服这边不保存记录。</div>

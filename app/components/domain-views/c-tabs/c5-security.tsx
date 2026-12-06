@@ -11,6 +11,13 @@ import { userNicknameText, platformSessionDeviceText } from "@/lib/admin/brand-c
 import { businessClock, businessZone, businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { formatAccountStatus } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
+import {
+  c5UserLookupQuery, customerFilterMode, customerFilterUrlValue, customerFilterLostFromUrl,
+  customerPhoneUnavailableReason, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_PHONE_ACCESS_UNREAD,
+  isPossibleCustomerPhone, isPhoneKeyword, parseCustomerFilter,
+} from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { canReadOwnRecoveryProposal, nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { c5CommandRecords, prepareC5Command, submitC5Command, forgetC5Command, isCompleteC5Command, type C5CommandKind, type C5Pending } from "@/lib/admin/c5-security-commands";
@@ -26,6 +33,7 @@ import { PaymentPasswordPanel } from "./payment-password-panel";
 import { PhoneReplacementPanel } from "./phone-replacement-panel";
 import type { PhoneReadAccess, UpdatePhoneReadAccess } from "./phone-model-lock-section";
 import type { CCtx } from "./types";
+import { CustomerCell, CustomerFilterNotice, CustomerPhone, CustomerText } from "../customer-cell";
 
 const TABS = ["security", "credentials", "payment", "phone"] as const;
 type Tab = typeof TABS[number];
@@ -49,16 +57,10 @@ const PARAM_HELP: Record<string, { what: string; when: string; effect: string; w
   stepUpDays: { what: "敏感操作二次验证的兼容窗口", when: "只读兼容值，本页不能调整", effect: "不代表已核实用户身份", where: "后台会话相关能力" },
 };
 
-async function privacySafeUserLookup(keyword: string) {
-  const digits = keyword.replace(/[^0-9]/g, "");
-  if (digits.length >= 8 && digits.length <= 15 && /^[+0-9()\s-]+$/.test(keyword)) {
-    const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(digits));
-    return { phoneHash: Array.from(new Uint8Array(digest), byte => byte.toString(16).padStart(2, "0")).join("") };
-  }
-  return { keyword };
-}
-
 const initialPhoneReadAccess: PhoneReadAccess = { phoneDenied: false, modelLocksDenied: false };
+/** 搜索框说明按 C1_PROFILES 的条件模式写（PRD 第 6、8、9、11 条）：能按手机号查时完整号码交给系统查；否则只写原有的本机转换查找，不提按手机号查。 */
+const SEARCH_EXPLAIN_LOCAL = "可搜用户编码、昵称、邀请码或完整手机号。完整手机号在浏览器里加密后再查，不发送原号。";
+const SEARCH_EXPLAIN_PHONE = "可搜手机号（完整号或末尾至少 4 位）、用户编码、昵称或邀请码。纯数字同时按用户编码和手机号查；手机号不写进网址。";
 
 export function C5Security({ ctx }: { ctx: CCtx }) {
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
@@ -75,7 +77,23 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const focus = (params?.get("userCode") ?? "").trim().toUpperCase();
   const tab = TABS.includes(params?.get("tab") as Tab) ? params!.get("tab") as Tab : "security";
   const [overview, setOverview] = useState<UserSecurityOverview | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
-  const [profile, setProfile] = useState<User360Profile | null>(null), [lookup, setLookup] = useState("");
+  const [profile, setProfile] = useState<User360Profile | null>(null);
+  const [initialLookup] = useState(() => params?.get("lookup") ?? "");
+  const [lookup, setLookup] = useState(customerFilterUrlValue(initialLookup) ?? "");
+  const { access: phoneAccess } = useCustomerPhoneAccess();
+  const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
+  const [lookupApplied, setLookupApplied] = useState(() => {
+    const value = customerFilterUrlValue(initialLookup) ?? "";
+    return { value, query: value ? { userId: value.slice(1) } : {}, epoch, usesFullPhoneSearch: false };
+  });
+  const [customerNotice, setCustomerNotice] = useState(customerFilterLostFromUrl(initialLookup) ? CUSTOMER_FILTER_NOT_RETAINED : "");
+  const [requiresLookup, setRequiresLookup] = useState(false);
+  const lostLookup = !!lookupApplied.value && (lookupApplied.epoch !== epoch || (lookupApplied.usesFullPhoneSearch && !phoneSearch));
+  const notice = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
+  // 框里的号码被拒时描边（ST-19）：只认现在提示的就是这个输入的拒绝原因，读取失败、条件没保留不算。
+  const lookupParsed = phoneSearch && isPossibleCustomerPhone(lookup.trim()) ? parseCustomerFilter(lookup.trim(), phoneAccess, "C1_PROFILES") : null;
+  const lookupRefused = !!lookupParsed && !lookupParsed.ok && customerNotice === lookupParsed.reason;
+  const lookupNotice = notice ? <p className="rd-filter-notice" role="alert"><CustomerFilterNotice reason={notice} /></p> : null;
   const [pendingAll, setPendingAll] = useState(false);
   const revocationRelease = useVerifiedRelease(ctx.toast);
   const [revocationNotes, setRevocationNotes] = useState<Record<string, string>>({});
@@ -93,10 +111,10 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   selectedRef.current = focus;
   const ids = useTabIds();
   const setUrl = useCallback((changes: Record<string, string | null>, hash?: string) => {
-    const next = new URLSearchParams(params?.toString() ?? "");
+    const next = new URLSearchParams(window.location.search);
     Object.entries(changes).forEach(([key, value]) => value ? next.set(key, value) : next.delete(key));
     router.replace(`${pathname ?? "/users/security"}${next.size ? `?${next}` : ""}${hash ?? ""}`, { scroll: false });
-  }, [params, pathname, router]);
+  }, [pathname, router]);
   const refreshPending = useCallback(() => setPendingTick(value => value + 1), []);
   useEffect(() => { window.addEventListener("nexion-c5-pending-updated", refreshPending); window.addEventListener("nexion-payment-security-updated", refreshPending); return () => { window.removeEventListener("nexion-c5-pending-updated", refreshPending); window.removeEventListener("nexion-payment-security-updated", refreshPending); }; }, [refreshPending]);
   useEffect(() => {
@@ -121,16 +139,56 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   }, [focus, page, pageSize, epoch, canRead]);
   useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
   useEffect(() => {
-    if (!canRead || !canFind) { setUsers([]); setUsersLoading(false); return; }
+    if (!lostLookup) return;
+    setLookup("");
+    setLookupApplied({ value: "", query: {}, epoch, usesFullPhoneSearch: false });
+    setRequiresLookup(true);
+    setUserPage(1);
+    setCustomerNotice(lookupApplied.epoch !== epoch ? CUSTOMER_FILTER_NOT_RETAINED : customerPhoneUnavailableReason(phoneAccess, "C5"));
+  }, [lostLookup, epoch, lookupApplied.epoch, phoneAccess]);
+  useEffect(() => {
+    const value = lookup.trim();
+    if (lostLookup || value === lookupApplied.value) return;
+    let live = true;
+    const timer = window.setTimeout(async () => {
+      if (phoneSearch && isPossibleCustomerPhone(value)) {
+        const parsed = parseCustomerFilter(value, phoneAccess, "C1_PROFILES");
+        if (!parsed.ok) { setCustomerNotice(parsed.reason); return; }
+      }
+      try {
+        const query = value ? await c5UserLookupQuery(value, phoneAccess) : {};
+        if (!live) return;
+        setLookupApplied({ value, query, epoch, usesFullPhoneSearch: phoneSearch && isPhoneKeyword(value) });
+        setUserPage(1);
+        setRequiresLookup(false);
+        setCustomerNotice("");
+      } catch (failure) {
+        if (live) setCustomerNotice(displayAdminReadError(failure));
+      }
+    }, 300);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [lookup, lookupApplied.value, lostLookup, phoneSearch, phoneAccess, epoch]);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const value = lostLookup ? "" : lookupApplied.value;
+    const safe = customerFilterUrlValue(value) ?? (isPossibleCustomerPhone(value) ? CUSTOMER_FILTER_URL_MARKER : "");
+    if (safe) url.searchParams.set("lookup", safe);
+    else url.searchParams.delete("lookup");
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }, [lookupApplied.value, lostLookup]);
+  useEffect(() => {
+    if (!canRead || !canFind || lostLookup || requiresLookup) {
+      setUsers([]); setUsersLoading(false); setUsersError(""); setUserTotal(0);
+      return;
+    }
     let cancelled = false;
     setUsersLoading(true); setUsers([]); setUsersError("");
-    const timer = window.setTimeout(async () => {
-      try { const result = await fetchUserProfilesPage({ ...(lookup.trim() ? await privacySafeUserLookup(lookup.trim()) : {}), pageNum: userPage, pageSize: userSize }); if (!cancelled) { setUsers(result.records); setUserTotal(result.total); } }
-      catch (failure) { if (!cancelled) { setUsersError(displayAdminReadError(failure)); setUserTotal(0); } }
-      finally { if (!cancelled) setUsersLoading(false); }
-    }, 300);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [lookup, userPage, userSize, userRetry, epoch, canRead, canFind]);
+    void fetchUserProfilesPage({ ...lookupApplied.query, pageNum: userPage, pageSize: userSize })
+      .then(result => { if (!cancelled) { setUsers(result.records); setUserTotal(result.total); } })
+      .catch(failure => { if (!cancelled) { setUsersError(displayAdminReadError(failure)); setUserTotal(0); } })
+      .finally(() => { if (!cancelled) setUsersLoading(false); });
+    return () => { cancelled = true; };
+  }, [lookupApplied, lostLookup, requiresLookup, userPage, userSize, userRetry, epoch, canRead, canFind]);
   const selectedUser = overview?.selectedUser ?? null, userId = userIdOf(selectedUser);
   const phoneReadKey = `${owner}:${userId}`;
   const modelLocksOpened = useCallback(() => setModelLocksTarget(null), []);
@@ -142,11 +200,14 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       return next === current ? accounts : { ...accounts, [phoneReadKey]: next };
     });
   }, [phoneReadKey]);
-  const selectedName = userNicknameText(text(selectedUser?.nickname ?? profile?.nickname, ""), profile?.phoneMasked);
+  const selectedForFocus = selectedUser && focus && (focus === userId || focus === selectedUser.userNo) ? selectedUser : null;
+  const matchingProfile = canFind && selectedForFocus?.userNo && profile?.userNo === selectedForFocus.userNo ? profile : null;
+  const selectedIdentity = selectedForFocus ? { ...matchingProfile, ...selectedForFocus } : null;
+  const selectedName = userNicknameText(text(selectedIdentity?.nickname, ""), selectedIdentity?.phoneMasked);
   useEffect(() => {
     if (!userId || !canFind || profile && profile.userNo === selectedUser?.userNo) return;
     let live = true;
-    void fetchUserProfilesPage({ keyword: text(selectedUser?.userNo, userId), pageNum: 1, pageSize: 20 }).then(result => {
+    void fetchUserProfilesPage({ userId, pageNum: 1, pageSize: 20 }).then(result => {
       if (live) setProfile(result.records.find(row => row.userNo === selectedUser?.userNo) ?? null);
     }).catch(() => { if (live) setProfile(null); });
     return () => { live = false; };
@@ -176,7 +237,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const back = /^\/(?!\/)/.test(rawReturn) && !/[\\\u0000-\u001f]/.test(rawReturn) && reach(rawReturn) ? { href: rawReturn, label: rawReturn.startsWith("/users/search/") ? "返回用户详情" : rawReturn.startsWith("/service/sessions") ? "返回原会话" : rawReturn.startsWith("/users/search") ? "返回用户列表" : "返回来源页面" } : null;
 
   function clearSelection(next: string) {
-    generation.current++; setLookup(next); setUserPage(1); setPage(1); setOverview(null); setProfile(null); setShownSession(null); setShownLock(null); setUrl({ userCode: null });
+    generation.current++; setLookup(next); setPage(1); setOverview(null); setProfile(null); setShownSession(null); setShownLock(null); setUrl({ userCode: null });
   }
   function choose(row: User360Profile) {
     const code = text(row.userNo, "").toUpperCase();
@@ -207,7 +268,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     const label = kind === "revoke-one" ? "退出该设备" : kind === "password-reset" ? "要求重置登录密码" : kind === "disable-2fa" ? "关闭两步验证" : `解除${unlockKind === "LONG" ? "长" : "短"}锁`;
     const effect = kind === "revoke-one" ? "该设备立即下线。" : kind === "password-reset" ? "全部设备下线，下次登录须由用户设置新密码。" : kind === "disable-2fa" ? "关闭后，登录不再受两步验证保护。" : "清除登录失败次数；账户冻结、封禁或待重置密码要求仍可能阻止登录。";
     ctx.openActionConfirm({ briefKind: "security", action: `${label} · ${userLabel(row)}`, title: label, detail: effect, reasonMin: 8, reasonMax: 200, confirmLabel: `确认${kind === "password-reset" ? "要求重置密码" : label}`, confirmTone: kind === "revoke-one" || kind === "disable-2fa" ? "danger" : "primary", effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      facts: <Facts><Fact k="用户">{userLabel(row)}</Fact>{device ? <><Fact k="设备">{platformSessionDeviceText(text(device.deviceName))}</Fact><Fact k="设备编号">{maskSessionId(target)}</Fact><Fact k="IP">{text(device.clientIpMasked)}</Fact><Fact k="最近活跃">{time(device.lastActiveAt ?? device.issuedAt)}</Fact></> : <>{kind === "disable-2fa" && <Fact k="两步验证"><Change from="已开启" to="已关闭" /></Fact>}<Fact k="登录锁定">{lockLabel(row)}</Fact><Fact k="密码重置">{row.passwordResetRequired ? "待用户重置密码" : "未要求重置"}</Fact>{kind === "unlock" && <><Fact k="登录失败">{text(row.loginFailCount)} 次</Fact><Fact k="锁定原因">{text(row.lockReason)}</Fact></>}</>}</Facts>,
+      facts: <Facts><Fact k="用户"><CustomerText row={selectedIdentity && userIdOf(row) === userId ? selectedIdentity : row} /></Fact>{device ? <><Fact k="设备">{platformSessionDeviceText(text(device.deviceName))}</Fact><Fact k="设备编号">{maskSessionId(target)}</Fact><Fact k="IP">{text(device.clientIpMasked)}</Fact><Fact k="最近活跃">{time(device.lastActiveAt ?? device.issuedAt)}</Fact></> : <>{kind === "disable-2fa" && <Fact k="两步验证"><Change from="已开启" to="已关闭" /></Fact>}<Fact k="登录锁定">{lockLabel(row)}</Fact><Fact k="密码重置">{row.passwordResetRequired ? "待用户重置密码" : "未要求重置"}</Fact>{kind === "unlock" && <><Fact k="登录失败">{text(row.loginFailCount)} 次</Fact><Fact k="锁定原因">{text(row.lockReason)}</Fact></>}</>}</Facts>,
       statedBrief: { impact: effect, check: kind === "revoke-one" ? "提交时检查该设备状态与单台退出权限" : "提交时检查当前用户状态、精确权限与本人核验声明" },
       reasonPlaceholder: "例如：已核实用户与设备，并根据工单说明处置依据",
       ...(kind === "revoke-one" ? {} : { businessForm: { kind: "identity-verify" as const, subject: `${userLabel(row)} · ${label}`, presentation: "authorization-and-declaration" as const, serverVerification: { channel: "管理员权限", ticket: kind === "password-reset" ? "要求重置登录密码权限" : kind === "disable-2fa" ? "关闭两步验证权限" : `解除${unlockKind === "LONG" ? "长" : "短"}锁权限`, verifiedAt: "提交时检查", verifiedBy: currentAdminOperator(), expiresAt: "仅本次" } } }),
@@ -220,7 +281,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   function revokeAll() {
     if (!session || !selectedUser || !canRevokeAll) return;
     ctx.openActionConfirm({ briefKind: "security", action: `退出全部设备 · ${userLabel(selectedUser)}`, title: "退出全部设备", detail: "提交后由另一位超级管理员批准，以批准时在线设备为准。", completionCopy: "批准后生效；提交审批不会立即退出设备。", reasonMin: 8, reasonMax: 200, effect: <StatusTag tone="progress" filled>批准后生效</StatusTag>, confirmLabel: "提交全部设备登出审批",
-      facts: <Facts><Fact k="用户">{userLabel(selectedUser)}</Fact><Fact k="当前在线设备">{activeCount ?? "—"}</Fact></Facts>, statedBrief: { impact: "另一位超级管理员批准后，退出该用户批准时的全部在线设备", check: "提交时检查退出全部设备和发起审批两项权限" },
+      facts: <Facts><Fact k="用户"><CustomerText row={selectedIdentity ?? selectedUser} /></Fact><Fact k="当前在线设备">{activeCount ?? "—"}</Fact></Facts>, statedBrief: { impact: "另一位超级管理员批准后，退出该用户批准时的全部在线设备", check: "提交时检查退出全部设备和发起审批两项权限" },
       run: async reason => {
         setBusy(true);
         try {
@@ -273,15 +334,16 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
     } catch (failure) { setRecovery(c5CommandRecords(owner).find(row => row.commandKey === recovery.commandKey) ?? recovery); setRecoveryMessage(displayAdminError(failure)); }
     finally { mutation.current = false; setBusy(false); refreshPending(); }
   }
-  const userTable = <><Table aria-label="用户列表" label="用户列表" className="c5-users"><thead><tr><Th>用户</Th><Th className="c5-phone-col">手机号</Th><Th sticky="end">操作</Th></tr></thead><tbody>
-    {usersLoading ? <TableLoading columns={3} /> : usersError ? <TableMessage columns={3}><BlockState compact state="error" title="用户列表加载失败" detail={usersError} onRetry={() => setUserRetry(value => value + 1)} /></TableMessage> : !users.length ? <TableMessage columns={3}>{lookup.trim() ? "没有找到用户，换个关键词试试" : "暂无用户"}</TableMessage> : users.map(row => <Tr key={text(row.id ?? row.userNo)} onOpen={() => choose(row)}><Td><Cell main={userNicknameText(text(row.nickname, ""), row.phoneMasked) || text(row.userNo)} sub={row.nickname ? text(row.userNo) : undefined} title={userNicknameText(text(row.nickname, ""), row.phoneMasked)} /><span className="c5-mobile-phone">{text(row.phoneMasked)}</span></Td><Td className="c5-phone-col"><Cell mono main={text(row.phoneMasked)} /></Td><Td sticky="end"><Button size="sm" disabled={busy} onClick={() => choose(row)}>查看安全信息</Button></Td></Tr>)}
+  // 用户一格两行：昵称 / 手机号，悬停看用户编码（PRD 第 4 条），原来单独的「手机号」列并进这一格。
+  const userTable = <><Table aria-label="用户列表" label="用户列表" className="c5-users"><thead><tr><Th>用户</Th><Th sticky="end">操作</Th></tr></thead><tbody>
+    {usersLoading ? <TableLoading columns={2} /> : usersError ? <TableMessage columns={2}><BlockState compact state="error" title="用户列表加载失败" detail={usersError} onRetry={() => setUserRetry(value => value + 1)} /></TableMessage> : !users.length ? <TableMessage columns={2}>{lookupApplied.value ? "没有找到用户，换个关键词试试" : "暂无用户"}</TableMessage> : users.map(row => <Tr key={text(row.id ?? row.userNo)} onOpen={() => choose(row)}><Td><CustomerCell row={row} /></Td><Td sticky="end"><Button size="sm" disabled={busy} onClick={() => choose(row)}>查看安全信息</Button></Td></Tr>)}
   </tbody></Table>{userTotal > 0 && <Pager label="用户" total={userTotal} page={userPage} pageSize={userSize} sizes={[20, 50, 100, 200]} loading={usersLoading} onPage={setUserPage} onPageSize={size => { setUserSize(size); setUserPage(1); }} />}</>;
   if (!canRead) return <><PageHeader pageId="C5" title="安全与登录设备" /><BlockState state="denied" title="当前没有查看权限" detail="恢复读取权限后，可以继续查询结果未知的操作。" /></>;
   return <div className="c5-workbench">
-    <PageHeader pageId="C5" title="安全与登录设备" summary="先选用户，再处理登录、支付密码或手机换机。" back={back && <Link href={back.href}>{back.label}</Link>} meta={<span className="rd-toolbar">{readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void load()}>刷新</Button></span>} readOnly={!rights.some(code => code.startsWith("user_c5_") && code !== "user_c5_read") && !canRevokeAll ? `你只能查看；修改需要「${permName("user_c5_password_reset")}」等权限` : undefined} />
+    <PageHeader pageId="C5" title="安全与登录设备" guideContent={getCustomerPhonePageGuide("C5", customerFilterMode(phoneAccess, "C1_PROFILES"))} summary="先选用户，再处理登录、支付密码或手机换机。" back={back && <Link href={back.href}>{back.label}</Link>} meta={<span className="rd-toolbar">{readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} disabledReason={busy ? "正在提交，请稍候" : undefined} onClick={() => void load()}>刷新</Button></span>} readOnly={!rights.some(code => code.startsWith("user_c5_") && code !== "user_c5_read") && !canRevokeAll ? `你只能查看；修改需要「${permName("user_c5_password_reset")}」等权限` : undefined} />
     {!canFind && <Notice tone="warn">查找用户还要「查找用户与查看资料」的读取权限，请联系权限管理员核对授权。</Notice>}
-    {!focus && !picker && <Panel title="选择用户" icon={UserRound} explain="原始手机号只在本地转换，不发送。输入后 300 毫秒查询；用户编码、昵称、推荐码按关键词查。"><div className="c5-search"><Input aria-label="搜索用户" data-search value={lookup} disabled={busy || !canFind} onChange={event => clearSelection(event.target.value)} placeholder="用户编码 / 昵称 / 推荐码 / 手机号" /><Explain label="搜索用户的说明" rows={[{ k: "手机号", v: "原始手机号只用于本地转换，不会发送" }]} /></div></Panel>}
-    {focus && <Panel icon={UserRound} tone="role-3" title={<span className="c5-identity"><span><strong>{selectedName || text(selectedUser?.userNo, focus)}</strong><span className="c5-identity-meta">{selectedName && <span data-mono>{text(selectedUser?.userNo, focus)}</span>}<span>{text(profile?.phoneMasked, "手机号未读取")}</span>{profile?.status ? <StatusTag tone={profile.status === "ACTIVE" ? "ok" : "warn"}>{formatAccountStatus(profile.status).label}</StatusTag> : <span>账户状态未读取</span>}</span></span></span>} actions={<Button disabled={busy} onClick={() => setPicker(true)}>更换用户</Button>}>
+    {!focus && !picker && <Panel title="选择用户" icon={UserRound} explain={phoneSearch ? SEARCH_EXPLAIN_PHONE : SEARCH_EXPLAIN_LOCAL}><div className="c5-search"><Input aria-label="搜索用户" aria-invalid={lookupRefused || undefined} data-search value={lookup} disabled={busy || !canFind} onChange={event => clearSelection(event.target.value)} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 邀请码" : "用户编码 / 昵称 / 邀请码 / 手机号"} /></div>{lookupNotice}</Panel>}
+    {focus && <Panel icon={UserRound} tone="role-3" title={<span className="c5-identity"><span><strong>{selectedName || text(selectedForFocus?.userNo, focus)}</strong><span className="c5-identity-meta">{selectedName && <span data-mono>{text(selectedForFocus?.userNo, focus)}</span>}<span>{selectedIdentity ? <CustomerPhone row={selectedIdentity} /> : "手机号未读取"}</span>{matchingProfile?.status ? <StatusTag tone={matchingProfile.status === "ACTIVE" ? "ok" : "warn"}>{formatAccountStatus(matchingProfile.status).label}</StatusTag> : <span>账户状态未读取</span>}</span></span></span>} actions={<Button disabled={busy} onClick={() => setPicker(true)}>更换用户</Button>}>
       <div className="c5-login-band" aria-label="用户登录安全状态"><div><LockKeyhole size={16} /><span>登录锁定</span><strong data-tone={selectedUser?.locked ? "warn" : undefined}>{loading ? "读取中" : lockLabel(selectedUser)}</strong>{selectedUser && <small className="c5-login-fails">登录失败 {text(selectedUser.loginFailCount)} 次</small>}</div><div><ShieldCheck size={16} /><span>两步验证</span><strong>{loading ? "读取中" : selectedUser ? selectedUser.twoFactorEnabled ? "已开启" : "已关闭" : "未确认"}</strong></div><div><KeyRound size={16} /><span>密码重置</span><strong data-tone={selectedUser?.passwordResetRequired ? "warn" : undefined}>{loading ? "读取中" : selectedUser ? selectedUser.passwordResetRequired ? "待用户重置密码" : "未要求重置" : "未确认"}</strong></div></div>
     </Panel>}
     {(() => {
@@ -334,12 +396,12 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
       <div hidden={tab !== "payment"}><PaymentPasswordPanel key={`payment:${owner}:${epoch}`} userId={userId || null} userLabel={userLabel(selectedUser)} active={tab === "payment"} recovery={paymentRecovery?.owner === owner ? paymentRecovery : null} onRecoveryClose={() => setPaymentRecovery(null)} onRecordChange={setShownPaymentRecord} onPendingChange={refreshPending} onBusyChange={setBusy} /></div>
       <div hidden={tab !== "phone"}><PhoneReplacementPanel active={tab === "phone"} userCode={text(selectedUser?.userNo, "")} key={`phone:${owner}:${epoch}:${userId}`} userId={userId || null} userLabel={userLabel(selectedUser)} readAccess={phoneReadAccess} setReadAccess={setPhoneReadAccess} onModelLocksOpened={modelLocksTarget === phoneReadKey ? modelLocksOpened : undefined} onPendingChange={refreshPending} onBusyChange={setBusy} /></div>
     </div>
-    {picker && <Drawer open onClose={() => setPicker(false)} title="更换用户" icon={UserRound}><div className="c5-search"><Input data-search aria-label="搜索用户" value={lookup} onChange={event => clearSelection(event.target.value)} placeholder="用户编码 / 昵称 / 推荐码 / 手机号" /><Explain label="搜索用户的说明" rows={[{ k: "手机号", v: "原始手机号只用于本地转换，不会发送" }]} /></div>{userTable}</Drawer>}
+    {picker && <Drawer open onClose={() => setPicker(false)} title="更换用户" icon={UserRound} explain={phoneSearch ? SEARCH_EXPLAIN_PHONE : SEARCH_EXPLAIN_LOCAL}><div className="c5-search"><Input data-search aria-label="搜索用户" aria-invalid={lookupRefused || undefined} value={lookup} onChange={event => clearSelection(event.target.value)} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 邀请码" : "用户编码 / 昵称 / 邀请码 / 手机号"} /></div>{lookupNotice}{userTable}</Drawer>}
     {tab === "security" && selectedSession && <Drawer open onClose={() => setShownSession(null)} title="登录设备详情" sub={maskSessionId(text(selectedSession.refreshTokenId))} icon={MonitorSmartphone} nav={{ hasPrev: sessions.indexOf(selectedSession) > 0, hasNext: sessions.indexOf(selectedSession) < sessions.length - 1, onPrev: () => setShownSession(text(sessions[sessions.indexOf(selectedSession) - 1]?.refreshTokenId)), onNext: () => setShownSession(text(sessions[sessions.indexOf(selectedSession) + 1]?.refreshTokenId)) }} footer={<Decision primary={canRevokeOne && <Button variant="danger-outline" disabledReason={userBlocked(userId) ?? (selectedSession.status !== "ACTIVE" ? "只有活跃设备可以退出" : undefined)} onClick={() => selectedUser && begin("revoke-one", selectedUser, selectedSession)}>退出该设备</Button>} />}>
-      <JudgmentPoints rows={[{ label: "用户", value: userLabel(selectedUser), icon: UserRound }, { label: "设备", value: platformSessionDeviceText(text(selectedSession.deviceName)) }, { label: "状态", value: sessionLabel(selectedSession.status) }, { label: "最近活跃", value: time(selectedSession.lastActiveAt ?? selectedSession.issuedAt), state: sessionTimeAnomaly(selectedSession) ? "warn" : undefined, reason: sessionTimeAnomaly(selectedSession) ? "时间记录有误" : undefined }]} /><Facts><Fact k="IP">{text(selectedSession.clientIpMasked)}</Fact><Fact k="登录时间">{time(selectedSession.issuedAt)}</Fact><Fact k="过期时间">{time(selectedSession.expiresAt)}</Fact><Fact k="下线时间">{time(selectedSession.revokedAt)}</Fact><Fact k="时区">{businessZoneText()}</Fact></Facts><Fold title="技术详情" summary="原始时间与遮罩编号"><Facts><Fact k="设备编号">{maskSessionId(text(selectedSession.refreshTokenId))}</Fact>{(["issuedAt", "lastActiveAt", "expiresAt", "revokedAt"] as const).map(key => <Fact key={key} k={key}>{text(selectedSession[key])}</Fact>)}</Facts></Fold>
+      <JudgmentPoints rows={[{ label: "用户", value: selectedUser ? <CustomerText row={selectedIdentity ?? selectedUser} /> : userLabel(selectedUser), icon: UserRound }, { label: "设备", value: platformSessionDeviceText(text(selectedSession.deviceName)) }, { label: "状态", value: sessionLabel(selectedSession.status) }, { label: "最近活跃", value: time(selectedSession.lastActiveAt ?? selectedSession.issuedAt), state: sessionTimeAnomaly(selectedSession) ? "warn" : undefined, reason: sessionTimeAnomaly(selectedSession) ? "时间记录有误" : undefined }]} /><Facts><Fact k="IP">{text(selectedSession.clientIpMasked)}</Fact><Fact k="登录时间">{time(selectedSession.issuedAt)}</Fact><Fact k="过期时间">{time(selectedSession.expiresAt)}</Fact><Fact k="下线时间">{time(selectedSession.revokedAt)}</Fact><Fact k="时区">{businessZoneText()}</Fact></Facts><Fold title="技术详情" summary="原始时间与遮罩编号"><Facts><Fact k="设备编号">{maskSessionId(text(selectedSession.refreshTokenId))}</Fact>{(["issuedAt", "lastActiveAt", "expiresAt", "revokedAt"] as const).map(key => <Fact key={key} k={key}>{text(selectedSession[key])}</Fact>)}</Facts></Fold>
     </Drawer>}
-    {tab === "security" && locksOpen && !shownLock && <Drawer open onClose={() => setLocksOpen(false)} title="锁定账户" sub="最多 5 条 · 按输错次数排序" icon={LockKeyhole}><Table aria-label="被锁定的账户" label="被锁定的账户" className="c5-locks"><thead><tr><Th>用户</Th><Th>锁定类型</Th><Th>原因</Th><Th sticky="end">操作</Th></tr></thead><tbody>{lockedUsers.map(row => <Tr key={userIdOf(row)} onOpen={() => setShownLock(row)}><Td><Cell main={userNicknameText(text(row.nickname, ""), row.phoneMasked) || text(row.userNo)} sub={row.nickname ? text(row.userNo) : undefined} /></Td><Td><StatusTag tone="warn">{row.lockKind === "UNKNOWN" ? "类型未确认" : lockLabel(row)}</StatusTag></Td><Td><Cell main={lockReasonText(row)} title={lockReasonText(row)} /></Td><Td sticky="end">{canUnlock(row) ? <Button size="sm" disabledReason={userBlocked(userIdOf(row))} onClick={() => begin("unlock", row)}>解锁</Button> : <Button variant="ghost" size="sm" onClick={() => setShownLock(row)}>查看详情</Button>}</Td></Tr>)}{!lockedUsers.length && <TableMessage columns={4}>当前可见范围没有锁定账户</TableMessage>}</tbody></Table></Drawer>}
-    {tab === "security" && shownLock && <Drawer open onClose={() => setShownLock(null)} title="登录锁定详情" sub={text(shownLock.userNo)} icon={LockKeyhole} footer={<Decision others={<Button onClick={() => setShownLock(null)}>返回列表</Button>} primary={canUnlock(shownLock) && <Button disabledReason={userBlocked(userIdOf(shownLock))} onClick={() => begin("unlock", shownLock)}>解除{shownLock.lockKind === "LONG" ? "长" : "短"}锁</Button>} />}><JudgmentPoints rows={[{ label: "用户", value: userLabel(shownLock) }, { label: "登录锁定", value: lockLabel(shownLock), state: "warn" }, { label: "输错次数", value: `${text(shownLock.loginFailCount)} 次` }, { label: "密码重置", value: shownLock.passwordResetRequired ? "待用户重置密码" : "未要求重置" }]} /><Facts><Fact k="原因">{lockReasonText(shownLock)}</Fact><Fact k="锁定至">{lockUntilText(shownLock)}</Fact><Fact k="时区">{businessZoneText()}</Fact>{shownLock.lockKind === "UNKNOWN" && <Fact k="解除">到期自动解除，这里不能提前解除</Fact>}</Facts></Drawer>}
+    {tab === "security" && locksOpen && !shownLock && <Drawer open onClose={() => setLocksOpen(false)} title="锁定账户" sub="最多 5 条 · 按输错次数排序" icon={LockKeyhole}><Table aria-label="被锁定的账户" label="被锁定的账户" className="c5-locks"><thead><tr><Th>用户</Th><Th>锁定类型</Th><Th>原因</Th><Th sticky="end">操作</Th></tr></thead><tbody>{lockedUsers.map(row => <Tr key={userIdOf(row)} onOpen={() => setShownLock(row)}><Td><CustomerCell row={row} /></Td><Td><StatusTag tone="warn">{row.lockKind === "UNKNOWN" ? "类型未确认" : lockLabel(row)}</StatusTag></Td><Td><Cell main={lockReasonText(row)} title={lockReasonText(row)} /></Td><Td sticky="end">{canUnlock(row) ? <Button size="sm" disabledReason={userBlocked(userIdOf(row))} onClick={() => begin("unlock", row)}>解锁</Button> : <Button variant="ghost" size="sm" onClick={() => setShownLock(row)}>查看详情</Button>}</Td></Tr>)}{!lockedUsers.length && <TableMessage columns={4}>当前可见范围没有锁定账户</TableMessage>}</tbody></Table></Drawer>}
+    {tab === "security" && shownLock && <Drawer open onClose={() => setShownLock(null)} title="登录锁定详情" sub={text(shownLock.userNo)} icon={LockKeyhole} footer={<Decision others={<Button onClick={() => setShownLock(null)}>返回列表</Button>} primary={canUnlock(shownLock) && <Button disabledReason={userBlocked(userIdOf(shownLock))} onClick={() => begin("unlock", shownLock)}>解除{shownLock.lockKind === "LONG" ? "长" : "短"}锁</Button>} />}><JudgmentPoints rows={[{ label: "用户", value: <CustomerText row={shownLock} /> }, { label: "登录锁定", value: lockLabel(shownLock), state: "warn" }, { label: "输错次数", value: `${text(shownLock.loginFailCount)} 次` }, { label: "密码重置", value: shownLock.passwordResetRequired ? "待用户重置密码" : "未要求重置" }]} /><Facts><Fact k="原因">{lockReasonText(shownLock)}</Fact><Fact k="锁定至">{lockUntilText(shownLock)}</Fact><Fact k="时区">{businessZoneText()}</Fact>{shownLock.lockKind === "UNKNOWN" && <Fact k="解除">到期自动解除，这里不能提前解除</Fact>}</Facts></Drawer>}
     {revocationRelease.dialog}
     {recovery && commandRecords.some(row => row.commandKey === recovery.commandKey) && <Modal title={release ? "解除原操作记录" : "核对原登录操作"} icon={ShieldCheck} onClose={() => { setRecovery(null); setRelease(false); }} busy={busy} dirty={releaseCheck.verified} footer={<Decision others={<Button onClick={() => { if (release) setRelease(false); else setRecovery(null); }}>返回</Button>} primary={release ? <Button variant="primary" disabledReason={releaseCheck.reason} onClick={() => { forgetC5Command(recovery); setRecovery(null); setRelease(false); refreshPending(); }}>确认解除</Button> : recovery.rejection ? <Button onClick={() => setRelease(true)}>核实后解除</Button> : <><Button disabled={busy} onClick={() => void recover(false)}>读取现在的值</Button>{isCompleteC5Command(recovery) && !recovery.returned && !recovery.rejection && recovery.expiresAt > Date.now() && <Button variant="primary" disabledReason={!rights.includes(recovery.kind === "credential" ? "user_c5_write" : recovery.kind === "revoke-one" ? "user_c5_session_revoke_one" : recovery.kind === "password-reset" ? "user_c5_password_reset" : recovery.kind === "disable-2fa" ? "user_c5_2fa_disable" : recovery.lockKind === "LONG" ? "user_c5_unlock_long" : "user_c5_unlock_short") ? "当前缺少原操作权限" : undefined} onClick={() => void recover(true)}>按原操作重试</Button>}</>} />}>
       {release ? <ReleaseBody label={recovery.label ?? "旧登录操作"} explain={recovery.rejection}>{releaseCheck.check}</ReleaseBody> : <><Facts><Fact k="原对象">{recovery.label ?? "旧登录处置（缺少原对象快照）"}</Fact><Fact k="发起时间">{time(new Date(recovery.createdAt).toISOString())}</Fact><Fact k="操作编号"><span data-mono>{recovery.commandKey}</span><IconButton aria-label="复制操作编号" onClick={() => void navigator.clipboard.writeText(recovery.commandKey).then(() => ctx.toast("已复制操作编号"), () => ctx.toast("复制失败，请手动复制", "warn"))}><Copy size={14} /></IconButton></Fact>{recovery.reason && <Fact k="原理由">{recovery.reason}</Fact>}{recovery.version !== undefined && <Fact k="原版本">{recovery.version}</Fact>}{recovery.value && <Fact k="原新值">{recovery.value}</Fact>}</Facts>{!recovery.rejection && <Notice tone="warn">{!isCompleteC5Command(recovery) ? "旧记录缺少完整原请求，只能读取现在的值核对；记录继续保留。" : recovery.expiresAt <= Date.now() ? "原请求已超过 24 小时，不能再重试；记录继续保留。" : recovery.returned ? "操作已返回，页面还没刷新，请点「读取现在的值」核对。" : "按原操作重试只用原对象、原内容和原理由。现在的值说明不了原操作成没成。"}</Notice>}{recovery.rejection && <Notice tone="danger" title="原操作已明确拒绝">{recovery.rejection}{recovery.rejectionCode && <> · <span data-mono>{recovery.rejectionCode}</span></>}</Notice>}{recoveryMessage && recoveryMessage !== recovery.rejection && <Notice tone="warn">{recoveryMessage}</Notice>}</>}

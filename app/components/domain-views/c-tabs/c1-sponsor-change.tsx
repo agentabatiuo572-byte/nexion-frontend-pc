@@ -25,11 +25,15 @@ import { statusView } from "./c1-user-cells";
 import { fmtNum } from "@/lib/format";
 import { SponsorAdvisorSplit, SponsorConsequences, SponsorCountNote, SponsorKeyFacts, SponsorParties, SponsorUndoFact, Who } from "./c1-sponsor-review";
 import { TechInfo } from "../recovery-panel";
+import { CustomerText } from "../customer-cell";
 
 export interface SponsorSubject {
   userKey: string;
   userNo: string;
   nickname: string;
+  /** 确认框对象行的手机号（PRD 第 5 条），按 C1 列表已读到的字段原样传。 */
+  phoneFull?: string | null;
+  phoneMasked?: string | null;
   status: unknown;
   vRank: string;
   inviter: InviterView | undefined;
@@ -225,7 +229,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
   const step1 = <>
     {steps}
     <Facts>
-      <Fact k="用户">{subject.nickname} · <span data-mono>{subject.userNo}</span></Fact>
+      <Fact k="用户"><CustomerText row={{ nickname: subject.nickname === subject.userNo ? undefined : subject.nickname, userNo: subject.userNo, phoneFull: subject.phoneFull, phoneMasked: subject.phoneMasked }} /></Fact>
       <Fact k="账户状态">{statusLine(subject.status, subject.vRank)}</Fact>
       <Fact k="现在的邀请人">{inviterLine(subject.inviter)}</Fact>
     </Facts>

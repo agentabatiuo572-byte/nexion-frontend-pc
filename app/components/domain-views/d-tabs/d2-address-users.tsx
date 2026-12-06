@@ -3,19 +3,18 @@
 /**
  * D2「提现地址关联用户」抽屉（B217）：输完整地址，看这个地址关联了几个用户，分现在绑定、以前绑定、提现过。
  * 地址只在抽屉里，不写进网址（ST-24）；改了输入就清掉上次的结果（ST-18、ST-29）；迟到的响应丢掉（ST-27）。
- * 宽度和 D2 单笔详情一样（VS-64），表三列：用户和专属客服、关系和提现、操作，每格两行（DP-13）。
+ * 宽度和 D2 单笔详情一样（VS-64），表四列：用户、专属客服、关系和提现、操作。专属客服写全名和登录账号两行，长了换行不截断（B180、B181）。
  */
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { Link2, Search, Users } from "lucide-react";
 import { BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Pager, Stat, StatBand, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { businessListTime, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
-import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { DRequestError, fetchD2WithdrawalAddressUsers } from "@/lib/admin/d-client";
 import { validateWithdrawalAddress, type WithdrawalAddressRelation, type WithdrawalAddressUser, type WithdrawalAddressUsersPage } from "@/lib/admin/withdrawal-address";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
-import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
+import { advisorAccountShown } from "@/lib/admin/support-advisor-contract";
 import { LongValue } from "./d1-shared";
+import { CustomerCell } from "../customer-cell";
 import { scopeCountText, type SupportScope } from "../advisor-scope";
 import "./d2-address-users.css";
 
@@ -80,17 +79,14 @@ function RelationCell({ record }: { record: WithdrawalAddressUser }) {
     sub={withdrawn ? <>{withdrawalText}{record.lastWithdrawalAt && <> · 最近 <ListTime value={record.lastWithdrawalAt} /></>}</> : <span className="rd-note">{withdrawalText}</span>} />;
 }
 
-/** 用户格照 D2 列表：不带头像，昵称加等宽用户编码（能进用户详情时可点）；第二行是专属客服，本人范围的客服不出这一行（F10）。 */
-function UserCell({ record, href, advisor }: { record: WithdrawalAddressUser; href?: string; advisor: boolean }) {
-  const nick = record.nickname?.trim() ? operatorNicknameText(record.nickname.trim()) : "";
-  const code = record.userNo ?? record.userId;
-  const advisorText = record.supportAdvisorName ? advisorFullText(record.supportAdvisorName, record.supportAdvisorAccount) : "暂无专属客服";
-  return <Cell title={`${nick ? `${nick} · ` : ""}${code}${advisor ? `\n专属客服：${advisorText}` : ""}`}
-    main={<span className="d2-addr-user">
-      {nick ? <span className="rd-cell-clip">{nick}</span> : <span className="rd-weak">—</span>}
-      {href ? <Link className="rd-link" data-mono="" href={href} prefetch={false}>{code}</Link> : <span data-mono="">{code}</span>}
-    </span>}
-    sub={advisor ? record.supportAdvisorName ? <AdvisorName clip name={record.supportAdvisorName} account={record.supportAdvisorAccount} /> : <AdvisorNone /> : undefined} />;
+/** 专属客服单独一列：第一行全名，第二行弱灰小字登录账号，长了换行，不截断、不靠悬停（B180、B181）；账号和名字相同时只写一次，没有写「无」（TX-40）。 */
+function AdvisorCell({ record }: { record: WithdrawalAddressUser }) {
+  if (!record.supportAdvisorName) return <span className="rd-note">无</span>;
+  const account = advisorAccountShown(record.supportAdvisorName, record.supportAdvisorAccount);
+  return <span className="d2-addr-adv">
+    <span>{record.supportAdvisorName}</span>
+    {account && <span className="d2-addr-adv-account">{account}</span>}
+  </span>;
 }
 
 export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilterUser }: {
@@ -176,6 +172,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                     {page.networks.length > 0 && <span>{page.networks.map(networkText).join("、")}</span>}
                     <span data-mono=""><LongValue value={page.address} kind="address" label="地址" /></span>
                     {scope && <span>{scopeCountText(scope)}</span>}
+                    <span>时间均为{zone}</span>
                   </p>
                   {loading ? <BlockState state="loading" title="正在加载…" /> : <>
                     <StatBand label="关联用户" fit>
@@ -187,16 +184,19 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                     </StatBand>
                     <Table label="关联用户">
                       <thead><tr>
-                        <Th sticky="start" className="d2-addr-col-user">{showAdvisor ? <>用户 · 专属客服<Explain label="专属客服的说明"
-                          content="第二行是现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" /></> : "用户"}</Th>
-                        <Th>关系和提现（{zone}）<Explain label="关系和提现的说明"
+                        <Th sticky="start" className="d2-addr-col-user">用户</Th>
+                        {showAdvisor && <Th className="d2-addr-col-adv">专属客服<Explain label="专属客服的说明"
+                          content="现在负责这位用户的专属客服，第二行是客服的登录账号。" /></Th>}
+                        <Th>关系和提现<Explain label="关系和提现的说明"
                           content={`第一行是这个用户和这个地址的绑定，几条网络都绑定过时点「+n」看全部；第二行只算向这个地址的提现，任何状态都算笔数，「${PAID}」是钱已到账的笔数。`} /></Th>
                         <Th sticky="end" align="right">操作</Th>
                       </tr></thead>
                       <tbody>
                         {page.records.map((record) => <Tr key={record.userId}>
-                          <Td sticky="start" className="d2-addr-col-user"><UserCell record={record} advisor={showAdvisor}
+                          {/* 昵称 / 手机号两行，悬停看用户编码，能进用户详情时整格可点（PRD 第 4 条，customer-cell.tsx）。 */}
+                          <Td sticky="start" className="d2-addr-col-user"><CustomerCell row={record}
                             href={canReadUserDetail && record.userNo ? `/users/search/${encodeURIComponent(record.userNo)}` : undefined} /></Td>
+                          {showAdvisor && <Td className="d2-addr-col-adv"><AdvisorCell record={record} /></Td>}
                           <Td grow className="d2-addr-col-rel"><RelationCell record={record} /></Td>
                           <Td sticky="end" align="right" fit>{record.userNo && <Button size="sm" variant="ghost"
                             onClick={() => onFilterUser({ userId: record.userId, userNo: record.userNo! })}>看提现单</Button>}</Td>

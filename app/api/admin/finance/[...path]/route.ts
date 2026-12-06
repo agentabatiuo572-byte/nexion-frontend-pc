@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { cregisExceptionRoute } from "@/lib/admin/cregis-exception-routes";
+import { readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
 
 const BACKEND_BASE_URL = process.env.NEXION_BACKEND_URL || "http://127.0.0.1:8110";
 const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
@@ -215,7 +216,25 @@ async function proxy(request: Request, context: RouteContext) {
     }
     const outcome = upstream.headers.get("X-Nexion-Upstream-Outcome");
     if (outcome) responseHeaders.set("X-Nexion-Upstream-Outcome", outcome);
-    return new Response(await upstream.text(), {
+    let body = await upstream.text();
+    if (path[0] === "withdrawals" && body && responseHeaders.get("Content-Type")?.includes("application/json")) {
+      // Older D2 projections may put an unmasked short number in phoneMasked.
+      try {
+        let changed = false;
+        const data = JSON.parse(body, (key, value: unknown) => {
+          if (key !== "phoneMasked") return value;
+          const masked = readMaskedCustomerPhone(value);
+          changed ||= masked !== value;
+          return masked;
+        });
+        if (changed) body = JSON.stringify(data);
+      } catch {
+        return Response.json({ code: 502, message: "D2_RESPONSE_INVALID", data: null }, {
+          status: 502, headers: { "Cache-Control": "no-store" },
+        });
+      }
+    }
+    return new Response(body, {
       status: upstream.status,
       headers: responseHeaders,
     });
