@@ -50,6 +50,9 @@ import {
   type UserPage,
 } from "@/lib/admin/user360-client";
 import type { ActionConfirmReq, CCtx } from "./types";
+import { customerFilterMode, customerIdentityDisplay } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { CustomerFilterNotice, CustomerPhone } from "../customer-cell";
 
 const OPERATOR = currentAdminOperator;
 const ASSETS = ["USDT", "UVT"] as const;
@@ -483,6 +486,12 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const contextGeneration = useRef(0);
   const selectedUserId = accountId(selectedUser);
   const selectedDisplay = selectedUser ? userText(selectedUser) : "";
+  // 候选框按 C3_ACCOUNTS 的条件模式写占位和空态（PRD 第 6、8、11 条）：能按手机号查时才提手机号。
+  const { access: phoneAccess } = useCustomerPhoneAccess();
+  const phoneSearch = customerFilterMode(phoneAccess, "C3_ACCOUNTS") === "phone-or-user-code";
+  const noFullPhone = phoneAccess?.status === "ready" && !phoneAccess.full;
+  /** 输入不能查时框下那句（ST-19）：parseCustomerFilter 的原因或读取失败。先保持空，由 wire-phone 设置。 */
+  const [customerNotice] = useState("");
 
   useEffect(() => {
     if (!searchArmed) return;
@@ -1137,6 +1146,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   // 选中的用户名已经在账户框里，这里不再写一遍（DP-61）；系统编号和注册时间进「账户」旁的问号。
   const targetCard = contextAccount && (
     <dl className="rd-detail-values" data-proof="c3-target-card">
+      <div><dt>手机号</dt><dd><CustomerPhone row={contextAccount} /></dd></div>
       <div><dt>账户状态</dt><dd>{accountStatus === "ACTIVE" ? "正常" : <StatusTag tone="warn">{ACCOUNT_STATUS[accountStatus] ?? "状态未知"}</StatusTag>}</dd></div>
       <div><dt>风险</dt><dd>{formatC1RiskBand(contextAccount.riskBand)}{contextAccount.riskScore != null && contextAccount.riskScore !== "" ? `（${text(contextAccount.riskScore)} 分）` : ""}</dd></div>
       <div><dt>USDT 余额</dt><dd>{quietMoney(contextAccount.walletUsdt)}</dd></div>
@@ -1148,15 +1158,15 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const accountOptions = accounts.records.map((account) => ({
     value: accountId(account) || text(account.userNo),
     label: <><span data-mono>{text(account.userNo)}</span> · {operatorNicknameText(text(account.nickname))}</>,
-    extra: account.phoneMasked ? text(account.phoneMasked) : undefined,
+    extra: (() => { const id = customerIdentityDisplay(account, phoneAccess); return id.kind === "full" || id.kind === "masked" ? <span data-mono="">{id.value}</span> : undefined; })(),
     disabled: !accountId(account),
   }));
 
   const formTone = businessBlock ? "warn" : undefined;
   const form = (
     <div className="rd-stack">
-      <Field label="账户" required explain={contextAccount ? `选中的用户：系统编号 ${accountId(contextAccount)}，注册 ${formatBusinessTimeCompact(contextAccount.registeredAt, "—")}（${zone}）` : undefined}>
-        {(control) => <SearchSelect {...control} aria-label="选择资产调整账户" placeholder="搜索用户编码、昵称或邀请码"
+      <Field label="账户" required error={customerNotice ? <CustomerFilterNotice reason={customerNotice} /> : undefined} explain={contextAccount ? `选中的用户：系统编号 ${accountId(contextAccount)}，注册 ${formatBusinessTimeCompact(contextAccount.registeredAt, "—")}（${zone}）` : undefined}>
+        {(control) => <SearchSelect {...control} aria-label="选择资产调整账户" placeholder={phoneSearch ? "搜索手机号、用户编码、昵称或邀请码" : "搜索用户编码、昵称或邀请码"}
           value={query}
           onChange={(next) => {
             setQuery(next);
@@ -1175,7 +1185,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
           optionsFor={accounts.query ?? null}
           error={accounts.error ? `搜索失败：${accounts.error}` : undefined}
           onRetry={() => setSearchRetry((count) => count + 1)}
-          empty="没有匹配的用户。可以搜用户编码、昵称或邀请码，手机号搜不到" />}
+          empty={phoneSearch ? "没有匹配的用户。可以搜手机号（完整号码或末尾至少 4 位）、用户编码、昵称或邀请码" : noFullPhone ? "没有匹配的用户。可以搜用户编码、昵称或邀请码；你没有查看完整手机号的权限，不能按手机号查" : "没有匹配的用户。可以搜用户编码、昵称或邀请码"} />}
       </Field>
       {focusError && (/^[1-9]\d*$/.test(focusUserId)
         ? <BlockState compact state="error" title="没有读到网址里的用户" detail={focusError} retrying={context.loading} onRetry={() => setFocusRetry((count) => count + 1)} />

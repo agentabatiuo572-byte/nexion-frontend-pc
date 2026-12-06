@@ -22,7 +22,7 @@ import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from 
 import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
-import { CustomerFilterField } from "../customer-cell";
+import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { customerFilterMode } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -149,6 +149,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   /** 两个下拉加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
   /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "D1_PAYMENTS") 转成已应用条件、条件条和网址。 */
   const [customerDraft, setCustomerDraft] = useState("");
+  /** 客户条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败，和原有提示上下排。先保持空，由 wire-phone 设置。 */
+  const [customerNotice] = useState("");
   const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "D1_PAYMENTS") !== "none";
   const inlineScope = 2 + (customerFilterOn ? 1 : 0) + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
   const { params: paymentFilters, waitingForDelivery: paymentWaiting } = paymentScope;
@@ -318,7 +320,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       applied={scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
       result={paymentScope.changed ? "条件未应用" : undefined}
       end={records ? (filtered ? "当前筛选 " : "共 ") + records.total.toLocaleString("en-US") + " 笔" : undefined}
-      notice={paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice}
+      notice={withCustomerNotice(paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice, customerNotice)}
     >
       <CustomerFilterField list="D1_PAYMENTS" value={customerDraft} onChange={setCustomerDraft} />
       {inlineScope && advisors.delivered && <ScopeDateField inline filter={paymentScope} dateLabel="创建日期" />}

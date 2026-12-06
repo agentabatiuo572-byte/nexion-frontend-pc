@@ -2,7 +2,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useRef, useState, type ReactNode } from "react";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
-import { CustomerCell, CustomerFilterField, useCustomerIdentity } from "../customer-cell";
+import { CustomerCell, CustomerFilterField, useCustomerIdentity, withCustomerNotice } from "../customer-cell";
 import { customerFilterMode } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
@@ -162,6 +162,8 @@ const deviceTone = (status: string | null | undefined, ownership: string | null 
 export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "E4_ORDERS") 转成已应用条件，分组、汇总一起按条件。 */
   const [customerDraft, setCustomerDraft] = useState("");
+  /** 客户条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败，和原有提示上下排。先保持空，由 wire-phone 设置。 */
+  const [customerNotice] = useState("");
   const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "E4_ORDERS") !== "none";
   const { orders, e4Query: query, e4Counts: counts, e4Loading: loading, e4Error: error } = ctx;
   const reach = useReach();
@@ -319,7 +321,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
       onClear={clearFilters}
       canClear={hasConditions || orderScope.changed || keywordChanged}
       result={orderScope.changed || keywordChanged ? "条件未应用" : undefined}
-      notice={orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice}
+      notice={withCustomerNotice(orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice, customerNotice)}
     >
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编码 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
     </FilterBar>

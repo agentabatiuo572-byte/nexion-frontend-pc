@@ -41,6 +41,9 @@ import { a3ParamCommandOrigin, a3ParamCommandRoutes, queryA3ParamCommand } from 
 import { fetchDirectCommandReceipt } from "@/lib/admin/direct-command-receipt";
 import { isOriginalCommandOrigin } from "@/lib/admin/original-command-query";
 import type { ActionConfirmReq, KCtx } from "./types";
+import { CustomerCell, CustomerFilterField, CustomerFilterNotice } from "../customer-cell";
+import { customerFilterMode } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { amountDisplay } from "@/lib/format";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -609,6 +612,12 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const [protectedEntries, setProtectedEntries] = useState<K1ProtectedEntry[]>([]);
   const [protectedEntriesLoading, setProtectedEntriesLoading] = useState(true);
   const [protectedEntriesError, setProtectedEntriesError] = useState<string | null>(null);
+  // 收益表的「手机号 / 用户编码」条件（PRD 第 6、7、8 条）。草稿在这里，接已应用条件、网址和请求的是下一项（wire-phone）。
+  const { access: phoneAccess } = useCustomerPhoneAccess();
+  const earningsCustomerOn = customerFilterMode(phoneAccess, "K1_PROTECTED_EARNINGS") !== "none";
+  const [customerDraft, setCustomerDraft] = useState("");
+  /** 条件不能查时筛选条下方那句（ST-19）。先保持空，由 wire-phone 设置。 */
+  const [customerNotice] = useState("");
   // 点「人工放行」先读这笔的最新金额；没读到时留在这一行，不只给提示条（OP-82）。下次点放行时清掉。
   const [releaseReadFailure, setReleaseReadFailure] = useState<{ entryNo: string; text: string } | null>(null);
   const [whitelistDraft, setWhitelistDraft] = useState<WhitelistDraft | null>(null);
@@ -1939,7 +1948,10 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
         </>
       )}
 
-      {tab === "earnings" && (
+      {tab === "earnings" && (<>
+        {earningsCustomerOn && <FilterBar onSubmit={() => void refreshProtectedEntries()} querying={protectedEntriesLoading} notice={customerNotice ? <CustomerFilterNotice reason={customerNotice} /> : undefined}>
+          <CustomerFilterField list="K1_PROTECTED_EARNINGS" value={customerDraft} onChange={setCustomerDraft} />
+        </FilterBar>}
         <Panel data-proof="k1-protected-earnings" title="待审核或已锁定的收益" icon={Coins} tone="role-1" flush
           sub={protectedEntries.length ? `待审核 ${pendingEntries.length} 笔 · 已锁定 ${lockedEntries} 笔${entriesAtLimit ? ` · 最多显示 ${PROTECTED_ENTRY_LIMIT} 条` : ""} · 时间均为${businessZone().label}` : undefined}
           explain="人工放行要写理由，另一位超级管理员批准后才放行。追回过的，金额下面写原金额和已追回。">
@@ -1961,9 +1973,9 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                 {protectedEntries.map((entry) => (
                   <Tr key={entry.entryNo}>
                     <Td><Cell mono full main={entry.entryNo} sub={<ListTime value={entry.createdAt} />} /></Td>
-                    <Td><Cell mono main={entry.userNo && reach(`/users/search/${entry.userId}`, "user_c1hub_read")
-                      ? <Link className="rd-link" href={`/users/search/${entry.userId}`}>{entry.userNo}</Link>
-                      : entry.userNo ?? "用户编码未提供"} sub={<span data-mono>{entry.clusterId}</span>} /></Td>
+                    {/* 昵称 / 手机号两行，悬停看用户编码（PRD 第 4 条）；账户组号照旧写在这一格，排第三行。 */}
+                    <Td><CustomerCell row={entry} href={entry.userNo && reach(`/users/search/${entry.userId}`, "user_c1hub_read") ? `/users/search/${entry.userId}` : undefined} />
+                      <span className="rd-cell-sub" data-mono="">{entry.clusterId}</span></Td>
                     <Td><Cell main={sourceName(entry.sourceType)} sub={<span data-mono>{entry.sourceRef}</span>} /></Td>
                     <Td><Cell main={<StatusTag tone={entry.bucket === "bonus_locked" ? "danger" : "warn"} explain={entry.bucket === "bonus_locked" ? "这笔收益被锁定，不能提现。账户组解除后不会自动放行，要人工放行。" : "这笔收益等人工审核，不会到期自动放行。"}>{entry.bucket === "bonus_locked" ? "锁定奖励" : "审核中"}</StatusTag>}
                       sub={(() => {
@@ -1987,7 +1999,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
             </Table>
           )}
         </Panel>
-      )}
+      </>)}
 
       {tab === "rules" && (overviewReady ? (
         <>

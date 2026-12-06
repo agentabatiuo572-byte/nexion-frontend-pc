@@ -6,16 +6,15 @@
  * 宽度和 D2 单笔详情一样（VS-64），表三列：用户和专属客服、关系和提现、操作，每格两行（DP-13）。
  */
 import { useEffect, useRef, useState } from "react";
-import Link from "next/link";
 import { Link2, Search, Users } from "lucide-react";
 import { BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Pager, Stat, StatBand, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { businessListTime, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
-import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { DRequestError, fetchD2WithdrawalAddressUsers } from "@/lib/admin/d-client";
 import { validateWithdrawalAddress, type WithdrawalAddressRelation, type WithdrawalAddressUser, type WithdrawalAddressUsersPage } from "@/lib/admin/withdrawal-address";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import { LongValue } from "./d1-shared";
+import { CustomerCell } from "../customer-cell";
 import { scopeCountText, type SupportScope } from "../advisor-scope";
 import "./d2-address-users.css";
 
@@ -80,17 +79,14 @@ function RelationCell({ record }: { record: WithdrawalAddressUser }) {
     sub={withdrawn ? <>{withdrawalText}{record.lastWithdrawalAt && <> · 最近 <ListTime value={record.lastWithdrawalAt} /></>}</> : <span className="rd-note">{withdrawalText}</span>} />;
 }
 
-/** 用户格照 D2 列表：不带头像，昵称加等宽用户编码（能进用户详情时可点）；第二行是专属客服，本人范围的客服不出这一行（F10）。 */
+/** 用户格照 D2 列表：昵称 / 手机号两行，悬停看用户编码，能进用户详情时整格可点（PRD 第 4 条，customer-cell.tsx）；
+ *  专属客服照旧写在这一格，排第三行，本人范围的客服不出这一行（F10）。 */
 function UserCell({ record, href, advisor }: { record: WithdrawalAddressUser; href?: string; advisor: boolean }) {
-  const nick = record.nickname?.trim() ? operatorNicknameText(record.nickname.trim()) : "";
-  const code = record.userNo ?? record.userId;
-  const advisorText = record.supportAdvisorName ? advisorFullText(record.supportAdvisorName, record.supportAdvisorAccount) : "暂无专属客服";
-  return <Cell title={`${nick ? `${nick} · ` : ""}${code}${advisor ? `\n专属客服：${advisorText}` : ""}`}
-    main={<span className="d2-addr-user">
-      {nick ? <span className="rd-cell-clip">{nick}</span> : <span className="rd-weak">—</span>}
-      {href ? <Link className="rd-link" data-mono="" href={href} prefetch={false}>{code}</Link> : <span data-mono="">{code}</span>}
-    </span>}
-    sub={advisor ? record.supportAdvisorName ? <AdvisorName clip name={record.supportAdvisorName} account={record.supportAdvisorAccount} /> : <AdvisorNone /> : undefined} />;
+  return <>
+    <CustomerCell row={record} href={href} />
+    {advisor && <span className="rd-cell-sub" title={`专属客服：${record.supportAdvisorName ? advisorFullText(record.supportAdvisorName, record.supportAdvisorAccount) : "暂无专属客服"}`}>
+      {record.supportAdvisorName ? <AdvisorName clip name={record.supportAdvisorName} account={record.supportAdvisorAccount} /> : <AdvisorNone />}</span>}
+  </>;
 }
 
 export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilterUser }: {

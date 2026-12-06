@@ -32,7 +32,7 @@ import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-depo
 import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
-import { CustomerFilterField } from "../customer-cell";
+import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { customerFilterMode } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { parseExceptionUserRows, parseExceptions, FUNDS_NETWORKS, availabilityText, findCregisEventRefund, findCregisHeldDeliveryObservation, findCregisPendingReviewCase, getCregisExceptionQueues, getCregisReviewCreditAvailability,
@@ -447,6 +447,8 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const zone = zoneLabel();
   /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "D1_USDT_DEPOSITS") 转成已应用条件、条件条和网址。 */
   const [customerDraft, setCustomerDraft] = useState("");
+  /** 客户条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败，和原有提示上下排。先保持空，由 wire-phone 设置。 */
+  const [customerNotice] = useState("");
   const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "D1_USDT_DEPOSITS") !== "none";
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
@@ -460,7 +462,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
       applied={scopeChips(depositScope, "发现日期", advisorOptions)}
       result={depositScope.changed ? "条件未应用" : undefined}
       end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
-      notice={depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice}
+      notice={withCustomerNotice(depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice, customerNotice)}
     >
       <CustomerFilterField list="D1_USDT_DEPOSITS" value={customerDraft} onChange={setCustomerDraft} />
       {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}

@@ -18,6 +18,8 @@ import { Button, Facts, Fact } from "@/app/components/rd";
 import { Icon, type IconName, Modal, Toggle } from "../design-kit";
 import { catCN, MAvatar } from "./hd-ui";
 import type { MCtx } from "./types";
+import { customerIdentityDisplay } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { fetchMAdvisorBindingUsers, type MAdvisorAssignment, type MAdvisorBindingUser, type MSupportAgent } from "@/lib/admin/m-client";
@@ -675,6 +677,9 @@ function SeatAssignmentModal({
   onClose: () => void;
 }) {
   const [agentAdminId, setAgentAdminId] = useState(initialAgent ? String(initialAgent.adminId) : "");
+  const { access: phoneAccess } = useCustomerPhoneAccess();
+  /** 号码按客户手机号规则取值（PRD 第 2–4 条）：有权限且有完整号写完整号，否则写脱敏号。 */
+  const phoneOf = (user: MAdvisorBindingUser) => { const shown = customerIdentityDisplay(user, phoneAccess); return shown.kind === "full" || shown.kind === "masked" ? shown.value : undefined; };
   const [keyword, setKeyword] = useState("");
   const [userPage, setUserPage] = useState(1);
   const [userTotal, setUserTotal] = useState(0);
@@ -1000,7 +1005,7 @@ function SeatAssignmentModal({
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{user.nickname || "未命名用户"}</span>
-                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)} · {user.phoneMasked || "未留手机号"}</span>
+                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)} · {phoneOf(user) || "未留手机号"}</span>
                 </span>
                 {alreadyBound && <span className="chip" style={{ height: 20, fontSize: 11, border: "none" }}>{boundToCurrent ? "已绑定" : "已绑定其他客服"}</span>}
                 {boundAssignment && boundToCurrent && (

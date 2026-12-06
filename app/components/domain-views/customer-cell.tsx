@@ -81,6 +81,13 @@ export function CustomerFilterField({ list, value, onChange, id, invalid, inMore
   );
 }
 
+/** 筛选条 notice 位置：页面原有的一句和客户条件那句上下排（ST-19）；两句都没有时不占这一行（FilterBar 按有没有 notice 排「条件未应用」）。 */
+export function withCustomerNotice(notice: ReactNode, reason: ReactNode): ReactNode {
+  if (!reason) return notice || undefined;
+  const customer = <CustomerFilterNotice reason={reason} />;
+  return notice ? <>{notice}<br />{customer}</> : customer;
+}
+
 /** 条件不能查时写在筛选条 notice 里的那句（ST-19）。能力读取失败时句末给「重试」，只重读能力（PRD 第 6 条）。 */
 export function CustomerFilterNotice({ reason }: { reason: ReactNode }) {
   const { access, retry } = useCustomerPhoneAccess();

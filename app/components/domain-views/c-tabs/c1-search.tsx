@@ -54,7 +54,7 @@ import { TechInfo } from "../recovery-panel";
 import { amountDisplay } from "@/lib/format";
 import { c1KeywordQuery as keywordQuery, customerFilterMode } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
-import { CustomerCell } from "../customer-cell";
+import { CustomerCell, withCustomerNotice } from "../customer-cell";
 
 type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
@@ -571,6 +571,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const total = shown?.total ?? 0;
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
+  /** 搜索框按手机号规则拒绝（PRD 第 6 条三句提示）或「手机号条件没有保留，请重新输入」时写在筛选条下方（ST-19），和原有的拒绝提示上下排。先保持空，由 wire-phone 设置。 */
+  const [customerNotice] = useState("");
   /** 接逻辑：已应用条件实际用了手机号匹配、能力没列出 C1_EXPORT 时，传 c1PhoneExportBlockedReason(实际发送的 keyword, phoneAccess)（PRD 第 10 条）。
    *  它是业务阻断，原因常显在筛选条的结果位置，紧挨着造成它的条件（OP-126），同时停用「导出名单」。 */
   const phoneExportBlocked: string | undefined = undefined;
@@ -1063,7 +1065,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       </>}
       applied={chips}
       result={draftChanged ? "条件未应用" : phoneExportBlocked}
-      notice={problem && <span data-proof="c1-filter-refused">{problem.text}{listError ? "这次没有查询。" : "下面仍是上次的结果。"}</span>}
+      notice={withCustomerNotice(problem && <span data-proof="c1-filter-refused">{problem.text}{listError ? "这次没有查询。" : "下面仍是上次的结果。"}</span>, customerNotice)}
     >
       <FilterField grow>
         <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 邀请码" : "用户编码 / 昵称 / 邀请码 / 脱敏手机号"} value={draftKeyword}

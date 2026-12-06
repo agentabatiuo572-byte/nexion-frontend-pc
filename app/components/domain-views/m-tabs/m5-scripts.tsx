@@ -50,6 +50,8 @@ import {
   type SessionType,
 } from "./data";
 import type { ActionConfirmReq, MCtx, M5ReadHandle, MWriteFailure } from "./types";
+import { customerIdentityDisplay } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 
 const CAT_KEY = (t: SessionType) => `I.session.cat.${t}.enabled`;
 const POLICY_KEY = (f: string) => `I.session.advisor.policy.${f}`;
@@ -1211,6 +1213,9 @@ function userNoOf(profile: MAdvisorBindingUser): string {
 }
 
 function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx: MCtx; onClose: () => void }) {
+  const { access: phoneAccess } = useCustomerPhoneAccess();
+  /** 号码按客户手机号规则取值（PRD 第 2–4 条）：有权限且有完整号写完整号，否则写脱敏号。 */
+  const phoneOf = (user: MAdvisorBindingUser) => { const shown = customerIdentityDisplay(user, phoneAccess); return shown.kind === "full" || shown.kind === "masked" ? shown.value : undefined; };
   const [keyword, setKeyword] = useState("");
   const [userPage, setUserPage] = useState(1);
   const [userTotal, setUserTotal] = useState(0);
@@ -1415,7 +1420,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{user.nickname || "未命名用户"}</span>
-                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)} · {user.phoneMasked || "未留手机号"}</span>
+                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)} · {phoneOf(user) || "未留手机号"}</span>
                 </span>
                 {alreadyBound && <span className="chip m5-bound-chip">{boundToCurrent ? "已绑定" : "已绑定其他客服"}</span>}
                 {checked && <Icon name="check" size={15} />}

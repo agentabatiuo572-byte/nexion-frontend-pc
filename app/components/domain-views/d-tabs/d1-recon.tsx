@@ -50,7 +50,7 @@ import {
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
-import { CustomerFilterField } from "../customer-cell";
+import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorOptions, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 import { getSupportReaderGuide } from "@/lib/admin/page-guides";
@@ -355,6 +355,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const [query, setQuery] = useState(() => readParam("flowQ") ?? "");
   // 用户编号单独一个框，按后端的 userId 精确查；关键字只匹配单号和交易号，不拿来猜人（D1-Q06）。
   const [userInput, setUserInput] = useState(() => readParam("flowUser") ?? "");
+  /** 客户条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败，和原有提示上下排。先保持空，由 wire-phone 设置。 */
+  const [customerNotice] = useState("");
   const [userQuery, setUserQuery] = useState(() => d1UserIdFromInput(readParam("flowUser") ?? "") ?? "");
   const [page, setPage] = useState(() => readPage("flowPage"));
   const [pageSize, setPageSize] = useState(() => Number(readParam("flowPageSize", FLOW_SIZES.map(String)) ?? 10));
@@ -707,8 +709,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
         moreCount={flowScope.count}
         applied={scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
         result={flowScope.changed ? "条件未应用" : undefined}
-        notice={userRefused && userIssue ? `${userIssue}。这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}`
-          : flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice}
+        notice={withCustomerNotice(userRefused && userIssue ? `${userIssue}。这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}`
+          : flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice, customerNotice)}
       >
         <CustomerFilterField list="D1_TOPUP_FLOWS" id="d1-flow-user" invalid={!!(userRefused && userIssue)} value={userInput} onChange={(value) => { setUserInput(value); setUserRefused(false); }} />
         <FilterField grow><Input data-search id="d1-flow-keyword" aria-label="充值流水查询关键字：充值单号 / 交易号" placeholder="充值单号 / 交易号" value={keyword} onChange={(e) => setKeyword(e.target.value)} /></FilterField>

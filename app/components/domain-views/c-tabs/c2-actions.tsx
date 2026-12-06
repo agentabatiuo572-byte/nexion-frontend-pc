@@ -27,7 +27,8 @@ import { nexGridBrandText, operatorNicknameText, platformSessionDeviceText, user
 import { businessClock, businessDay, businessZone, formatBusinessTimeCompact, parseBusinessTime, businessStamp } from "@/lib/admin/business-time";
 import { formatAccountStatus, formatC1DeviceStatus, formatC1RiskBand, formatC1SessionStatus, riskBandFromScore, riskBandTone } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
+import { customerFilterMode, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { canReadOwnRecoveryProposal, nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -67,6 +68,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { AccountDeletionQueue, DELETION_STATUS_LABELS, deletionActionLabel, deletionResultToast, type DeletionAction } from "./account-deletion-queue";
 import type { ActionConfirmReq, CCtx } from "./types";
+import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerPhone } from "../customer-cell";
 import { amountDisplay } from "@/lib/format";
 
 const OPERATOR = currentAdminOperator;
@@ -748,6 +750,13 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
   }), [data]);
 
   const [accountStatus, setAccountStatus] = useState<UserAccountActionStatus>("FROZEN");
+  // 账户列表的「手机号 / 用户编码」条件（PRD 第 6、7、8 条）：系统没把这张表列进能力时不出现；上面的「查找账户」单户入口照旧。
+  // 草稿在这里，接已应用条件、网址和请求的是下一项（wire-phone）。
+  const { access: phoneAccess } = useCustomerPhoneAccess();
+  const accountCustomerOn = customerFilterMode(phoneAccess, "C2_ACCOUNTS") !== "none";
+  const [customerDraft, setCustomerDraft] = useState("");
+  /** 条件不能查时筛选条下方那句（ST-19）。先保持空，由 wire-phone 设置。 */
+  const [customerNotice] = useState("");
   const [accountPage, setAccountPage] = useState(1);
   const [accountSize, setAccountSize] = useState<number>(10);
   const [accountList, setAccountList] = useState<Block<UserPage<UserAccountActionRow>>>({ data: null, loading: canReadC2, error: "" });
@@ -1655,6 +1664,10 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       {/* 没找到不是错误：灰字写在框下，不带重试。 */}
       {lookup.state === "not-found" && <p className="rd-weak" role="status">没有找到这个用户，核对后再查。</p>}
       {staleNotice}
+      {/* 列表条件单独一条，不进上面「查找账户」的表单：那里回车是打开一个账户。 */}
+      {accountCustomerOn && <FilterBar onSubmit={() => void loadAccountList()} querying={accountList.loading} notice={customerNotice ? <CustomerFilterNotice reason={customerNotice} /> : undefined}>
+        <CustomerFilterField list="C2_ACCOUNTS" value={customerDraft} onChange={setCustomerDraft} />
+      </FilterBar>}
       <Panel title="账户" icon={UserRound} tone="role-3" flush
         sub={accountList.data && !accountList.error ? `共 ${accountList.data.total.toLocaleString("en-US")} 个${frozenView ? "冻结" : statusName}账户 · ${zoneNote}` : zoneNote}
         explain={frozenView ? "按冻结时间从新到旧排。多账户风险排查和充值异常冻结的不能在这里恢复，到对应页面处理。来源单号在账户详情里。" : "找具体用户用上面的查找。"}>
@@ -1679,7 +1692,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                     return (
                       <Tr key={id} selected={accountId(acct) === id} aria-label={`查看账户 ${displayAccount(account)}`} onOpen={() => openAccount(account)}>
                         {/* 账户列伸缩，其余列按内容定宽。 */}
-                        <Td grow><Cell main={<span data-mono>{text(account.userNo, id)}</span>} sub={userNicknameText(text(account.nickname), account.phoneMasked)} /></Td>
+                        <Td grow><CustomerCell row={account} /></Td>
                         {frozenView ? <>
                           <Td><Cell main={freezeSourceText(account.freezeSource)} sub={freezeReasonText(account)} title={freezeReasonText(account)} /></Td>
                           <Td data-fit=""><Cell num main={<ListTime value={account.frozenAt} />} sub={text(account.freezeOperator)} /></Td>
@@ -1774,7 +1787,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
                     const active = isActiveListEntry(entry);
                     return (
                       <Tr key={`${id}-${text(entry.kind)}-${text(entry.status)}`}>
-                        <Td><Cell main={<span data-mono>{text(entry.userNo)}</span>} sub={userNicknameText(text(entry.nickname), entry.phoneMasked)} /></Td>
+                        <Td><CustomerCell row={entry} /></Td>
                         {/* 只有生效中的禁入用红；已移出、已到期降成灰，图标留着分得清禁入和信任（VS-21）。 */}
                         <Td><StatusTag tone={!active ? "done" : upper(entry.kind) === "BLOCK" ? "danger" : "neutral"} icon={upper(entry.kind) === "BLOCK" ? Ban : ShieldCheck}>{listKindText(entry.kind)}</StatusTag></Td>
                         <Td><StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag></Td>
@@ -1876,7 +1889,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
         <Panel plain headingLevel={3} title="账户">
           <Facts>
             <Fact k="昵称">{userNicknameText(text(shown.nickname), shown.phoneMasked)}</Fact>
-            <Fact k="手机号">{text(shown.phoneMasked)}</Fact>
+            <Fact k="手机号"><CustomerPhone row={shown} /></Fact>
             {/* 名字同用户详情：分层、可用余额（DT-14）。 */}
             <Fact k="分层">{`${text(shown.userLevel)} · ${text(shown.vRank)}`}</Fact>
             <Fact k="USDT 可用余额">{amountWith(shown.walletUsdt, "USDT")}</Fact>
