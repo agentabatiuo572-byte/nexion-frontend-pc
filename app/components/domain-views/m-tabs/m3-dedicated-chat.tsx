@@ -1,5 +1,7 @@
 "use client";
 
+import { customerPhoneDisplay, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { permName } from "@/lib/admin/rbac-labels";
 import { useReach } from "@/lib/nav/use-reach";
 import { customerConversations, replyTimeout } from "@/lib/admin/customer-conversations";
@@ -567,12 +569,19 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     messages: messagePages.messages, detailReady: Boolean(messagePages.page),
     status: selectedSummary.version > (pageConversation?.version ?? -1) ? selectedSummary.status : pageConversation?.status ?? selectedSummary.status,
   } : null;
+  const { access: phoneAccess } = useCustomerPhoneAccess();
   const identityMemory = useRef<{ scope: string; rows: Map<string, NonNullable<typeof messagePages.page>["customerIdentity"]> }>({ scope: pageScope, rows: new Map() });
   if (identityMemory.current.scope !== pageScope) identityMemory.current = { scope: pageScope, rows: new Map() };
   if (messagePages.page) identityMemory.current.rows.set(String(messagePages.page.customerIdentity.customerId), messagePages.page.customerIdentity);
   const identityRows = customerRows.map(row => {
     const identity = identityMemory.current.rows.get(String(row.customerId));
-    return identity ? { ...row, customer: identity.nickname ?? row.customer, profile: row.profile ? { ...row.profile, uid: identity.userNo, nickname: identity.nickname ?? row.profile.nickname, phone: identity.phoneMasked ?? row.profile.phone } : row.profile } : row;
+    if (!row.profile) return row;
+    const profile = identity ? {
+      ...row.profile, uid: identity.userNo, nickname: identity.nickname ?? row.profile.nickname,
+      ...parseCustomerPhoneFields(identity),
+    } : row.profile;
+    return { ...row, customer: identity?.nickname ?? row.customer,
+      profile: { ...profile, phone: customerPhoneDisplay(profile, phoneAccess, row.profile.phone) ?? "—" } };
   });
   const filtered = identityRows.filter(convo => tabMatch(convo,listTab,adminId) && (!query.trim() || [convo.customer ?? "", convo.profile?.nickname ?? "", convo.profile?.uid ?? "", `U${customerIdOf(convo).padStart(8, "0")}`, customerIdOf(convo), convo.id].some(value => value.toLowerCase().includes(query.trim().toLowerCase()))))
     .sort(listTab === "pending" || listTab === "unassigned" ? (a, b) => (a.pendingReplySince ?? Infinity) - (b.pendingReplySince ?? Infinity) : (a, b) => (b.lastHumanTs ?? b.lastTs) - (a.lastHumanTs ?? a.lastTs));

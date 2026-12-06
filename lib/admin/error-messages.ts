@@ -3827,6 +3827,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   C1_PAGE_NUM_INVALID: "分页页码无效，请返回第一页重新查询。",
   C1_RAW_PHONE_SEARCH_FORBIDDEN: "为保护用户隐私，不支持按原始手机号检索；请使用脱敏手机号或手机号哈希",
   CUSTOMER_PHONE_ACCESS_RESPONSE_INVALID: "收到的数据不完整，已停止显示。",
+  CUSTOMER_FILTER_INVALID: "请输入有效的手机号或用户编码，最多 32 个字符。",
   // C1 用户列表、统计、导出三个接口的校验码（OpsUserService.validateProfileQuery、exportProfileExcel）。
   C1_RISK_FILTER_FORBIDDEN: "这个账号不能按风险等级筛选，去掉风险条件后再查。",
   C1_PHONE_HASH_INVALID: "手机号哈希要是 64 位十六进制，请检查后再查。",
@@ -4259,7 +4260,6 @@ const ADMIN_READ_ERROR_MESSAGES: Record<string, string> = {
   USERS_RESPONSE_INVALID: "收到的用户资料不完整，已停止显示。请重试。",
   USERS_BACKEND_UNAVAILABLE: "用户服务暂时不可用，请稍后重试。",
   CUSTOMER_PHONE_ACCESS_BACKEND_UNAVAILABLE: SERVICE_DOWN_READ,
-  CUSTOMER_FILTER_INVALID: "请输入有效的手机号或用户编码，最多 32 个字符。",
   TEAMS_BACKEND_UNAVAILABLE: "团队服务暂时不可用，请稍后重试。",
   CONTENT_BACKEND_REDIRECT_BLOCKED: "内容服务返回了无法使用的跳转，暂时读不到数据，请联系值班人员。",
   CONTENT_ROUTE_NOT_FOUND: "这个入口暂时读不到内容，请联系值班人员。",

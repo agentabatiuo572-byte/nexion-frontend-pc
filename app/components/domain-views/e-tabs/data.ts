@@ -1,3 +1,4 @@
+import { customerFilterLostFromUrl } from "@/lib/admin/customer-phone";
 /**
  * E 域核心数据 & 派生口径(从 e-view.tsx 移出,口径不改)。
  * server-canonical:E1/E2/E3/E4 展示值来自后端接口;E5 设备管理来自设备接口。
@@ -64,7 +65,7 @@ export function e4QueryFromUrl(params: Pick<URLSearchParams, "get"> | null): E4Q
     group,
     state: group === "all" || e4GroupStates(group).includes(state) ? state : "",
     keyword: read("q"),
-    page: Number.isSafeInteger(page) && page > 0 ? page : E4_DEFAULT_QUERY.page,
+    page: !customerFilterLostFromUrl(params?.get("customer")) && Number.isSafeInteger(page) && page > 0 ? page : E4_DEFAULT_QUERY.page,
     pageSize: E4_PAGE_SIZES.some((size) => size === pageSize) ? pageSize : E4_DEFAULT_QUERY.pageSize,
   };
 }
@@ -81,7 +82,10 @@ export function writeE4QueryToUrl(query: E4Query) {
     else params.set(name, String(value));
   }
   const search = params.toString();
-  window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}`);
+  if (window.location.search !== (search ? `?${search}` : "")) {
+    // 同步 Next 的查询状态，避免客户条件的恢复覆盖页码重置。
+    window.history.replaceState(null, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
+  }
 }
 
 // 非终态(仍流转,允许按状态机落定失败终态);placed 另允许「取消订单」。

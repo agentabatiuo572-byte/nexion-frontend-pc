@@ -23,8 +23,8 @@ import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, v
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
-import { customerFilterMode } from "@/lib/admin/customer-phone";
-import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
+import { customerFilterLostFromUrl } from "@/lib/admin/customer-phone";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 
@@ -147,18 +147,16 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const paymentScope = useScopeFilter({ from: "paymentFrom", to: "paymentTo", advisor: "paymentAdvisor" }, advisors);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   /** 两个下拉加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
-  /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "D1_PAYMENTS") 转成已应用条件、条件条和网址。 */
-  const [customerDraft, setCustomerDraft] = useState("");
-  /** 客户条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败，和原有提示上下排。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
-  const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "D1_PAYMENTS") !== "none";
+  const customerFilter = useCustomerFilter("D1_PAYMENTS", "paymentCustomer");
+  const customerParams = customerFilter.params;
+  const customerFilterOn = customerFilter.mode !== "none";
   const inlineScope = 2 + (customerFilterOn ? 1 : 0) + (advisors.delivered ? 1 : 0) + (advisors.showAdvisor ? 1 : 0) <= 3;
   const { params: paymentFilters, waitingForDelivery: paymentWaiting } = paymentScope;
   const [policy, setPolicy] = useState<PurchasePaymentPolicy | null>(null);
   const [records, setRecords] = useState<PurchasePaymentPage | null>(null);
   const [status, setStatus] = useState(() => readParam("paymentStatus", [...STATE_GROUPS.flatMap(group => group.states)]) ?? "");
   const [method, setMethod] = useState(() => readParam("paymentMethod", purchasePaymentMethods) ?? "");
-  const [page, setPage] = useState(() => readPage("paymentPage"));
+  const [page, setPage] = useState(() => customerFilterLostFromUrl(readParam("paymentCustomer")) ? 1 : readPage("paymentPage"));
   const [pending, setPending] = useState<PendingPurchasePayment[]>([]), [selected, setSelected] = useState<string | null>(null);
   const [walletReadbackTick, setWalletReadbackTick] = useState(0);
   usePendingReplayDeadline(nextRecoveryDeadline(pending.map(row => ({ expiresAt: purchasePaymentRetryDeadline(row) }))));
@@ -177,10 +175,11 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     finally { if (owns() && sequence === policySequence.current) setPolicyLoading(false); }
   }, [owns]);
   const loadRecords = useCallback(async () => {
+    if (!customerParams) { setRecords(null); setRecordsLoading(false); return; }
     if (paymentWaiting) return;
     const sequence = ++recordSequence.current; setRecordsLoading(true); setRecordsError(""); setRecords(null);
     try {
-      const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize: PAGE_SIZE, ...paymentFilters });
+      const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize: PAGE_SIZE, ...paymentFilters, ...customerParams });
       if (owns() && sequence === recordSequence.current) {
         const lastPage = Math.max(1, Math.ceil(next.total / PAGE_SIZE));
         if (page > lastPage) setPage(lastPage);
@@ -189,7 +188,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     }
     catch (failure) { if (owns() && sequence === recordSequence.current) setRecordsError(message(failure)); }
     finally { if (owns() && sequence === recordSequence.current) setRecordsLoading(false); }
-  }, [status, method, page, owns, paymentFilters, paymentWaiting]);
+  }, [status, method, page, owns, paymentFilters, paymentWaiting, customerParams]);
   // 待人工处理是全量口径，和付款列表的筛选独立。
   const loadCount = useCallback(async () => {
     if (scoped) return;
@@ -292,8 +291,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const statusOptions = STATE_GROUPS.map(group => ({ label: group.label, options: group.states.map(value => ({ value, label: filterText[value] })) }));
   const advisor = useAdvisorColumn(items);
   const columns = 6 + (advisor ? 1 : 0);
-  const filtered = status !== "" || method !== "" || paymentScope.narrows;
-  const clearFilters = () => { setStatus(""); setMethod(""); paymentScope.clear(); setPage(1); };
+  const filtered = status !== "" || method !== "" || paymentScope.narrows || !!customerFilter.value;
+  const clearFilters = () => { setStatus(""); setMethod(""); paymentScope.clear(); customerFilter.clear(); setPage(1); };
   return <>
     {!scoped && <PendingNotices items={pendingItems} disabled={busy} hideBlockedRetry />}
     {!scoped && manualCount !== undefined && manualCount !== "failed" && manualCount.n > 0 && status !== "MANUAL_REVIEW" && (
@@ -313,16 +312,22 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
         {advisors.showAdvisor && <ScopeAdvisorField filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
       moreCount={inlineScope ? undefined : paymentScope.count}
-      onSubmit={advisors.delivered ? () => { if (!paymentScope.submit()) return; if (page === 1 && !paymentScope.changed) void loadRecords(); else setPage(1); } : undefined}
+      onSubmit={customerFilterOn || advisors.delivered ? () => {
+        const next = customerFilter.validate();
+        if (!next || !paymentScope.submit()) return;
+        customerFilter.apply(next);
+        if (page === 1 && !paymentScope.changed && !customerFilter.changed) void loadRecords();
+        else setPage(1);
+      } : undefined}
       querying={recordsLoading}
       onClear={clearFilters}
-      canClear={filtered || paymentScope.changed}
-      applied={scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
-      result={paymentScope.changed ? "条件未应用" : undefined}
+      canClear={filtered || paymentScope.changed || customerFilter.changed}
+      applied={[...scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } })), ...customerFilterChip(customerFilter, () => setPage(1))]}
+      result={paymentScope.changed || customerFilter.changed ? "条件未应用" : undefined}
       end={records ? (filtered ? "当前筛选 " : "共 ") + records.total.toLocaleString("en-US") + " 笔" : undefined}
-      notice={withCustomerNotice(paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice, customerNotice)}
+      notice={withCustomerNotice(paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice, customerFilter.notice)}
     >
-      <CustomerFilterField list="D1_PAYMENTS" value={customerDraft} onChange={setCustomerDraft} />
+      <CustomerFilterField list="D1_PAYMENTS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
       {inlineScope && advisors.delivered && <ScopeDateField inline filter={paymentScope} dateLabel="创建日期" />}
       {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>

@@ -42,8 +42,7 @@ import { fetchDirectCommandReceipt } from "@/lib/admin/direct-command-receipt";
 import { isOriginalCommandOrigin } from "@/lib/admin/original-command-query";
 import type { ActionConfirmReq, KCtx } from "./types";
 import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerText } from "../customer-cell";
-import { customerFilterMode } from "@/lib/admin/customer-phone";
-import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { amountDisplay } from "@/lib/format";
 
@@ -613,12 +612,11 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const [protectedEntries, setProtectedEntries] = useState<K1ProtectedEntry[]>([]);
   const [protectedEntriesLoading, setProtectedEntriesLoading] = useState(true);
   const [protectedEntriesError, setProtectedEntriesError] = useState<string | null>(null);
-  // 收益表的「手机号 / 用户编码」条件（PRD 第 6、7、8 条）。草稿在这里，接已应用条件、网址和请求的是下一项（wire-phone）。
-  const { access: phoneAccess } = useCustomerPhoneAccess();
-  const earningsCustomerOn = customerFilterMode(phoneAccess, "K1_PROTECTED_EARNINGS") !== "none";
-  const [customerDraft, setCustomerDraft] = useState("");
-  /** 条件不能查时筛选条下方那句（ST-19）。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
+  const customerFilter = useCustomerFilter("K1_PROTECTED_EARNINGS", "earningsCustomer");
+  const customerParams = customerFilter.params;
+  const earningsCustomerOn = customerFilter.mode !== "none";
+  const protectedEntriesSeq = useRef(0);
+  const [unfilteredEntries, setUnfilteredEntries] = useState<K1ProtectedEntry[] | null>(null);
   // 点「人工放行」先读这笔的最新金额；没读到时留在这一行，不只给提示条（OP-82）。下次点放行时清掉。
   const [releaseReadFailure, setReleaseReadFailure] = useState<{ entryNo: string; text: string } | null>(null);
   const [whitelistDraft, setWhitelistDraft] = useState<WhitelistDraft | null>(null);
@@ -629,8 +627,8 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const [focusLookupState, setFocusLookupState] = useState<"idle" | "loading" | "positioning" | "found" | "not-found" | "error">("idle");
   const focusPageLoad = useRef(false);
   const overview = ctx.risk.multiAccount;
-  const currentRisk = useRef({ overview, contentLoading: ctx.contentLoading, contentError: ctx.contentError, protectedEntries, protectedEntriesLoading, protectedEntriesError });
-  currentRisk.current = { overview, contentLoading: ctx.contentLoading, contentError: ctx.contentError, protectedEntries, protectedEntriesLoading, protectedEntriesError };
+  const currentRisk = useRef({ overview, contentLoading: ctx.contentLoading, contentError: ctx.contentError, unfilteredEntries });
+  currentRisk.current = { overview, contentLoading: ctx.contentLoading, contentError: ctx.contentError, unfilteredEntries };
   const retryReadProblem = (record: K1PendingExtra) => {
     const live = currentRisk.current;
     if (!live.overview || live.contentLoading || live.contentError) return "请先成功刷新多账户风险数据。";
@@ -638,28 +636,60 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     if (record.kind === "param" && !live.overview.params.some(row => row.key === record.target)
       || record.kind === "release-param" && !live.overview.releaseParams.some(row => row.key === record.target)
       || record.kind === "whitelist-remove" && !live.overview.whitelist.records.some(row => row.cidr === record.target)) return "请先读到原操作对象的当前数据。";
-    if (record.kind === "entry" && (live.protectedEntriesLoading || live.protectedEntriesError || !live.protectedEntries.some(row => row.entryNo === record.target)))
+    if (record.kind === "entry" && !live.unfilteredEntries?.some(row => row.entryNo === record.target))
       return "请先读到这笔收益的当前数据。";
   };
 
   const refreshProtectedEntries = useCallback(async () => {
+    const seq = ++protectedEntriesSeq.current;
+    if (!customerParams) {
+      setProtectedEntries([]);
+      setProtectedEntriesLoading(false);
+      setProtectedEntriesError(null);
+      setEarningsReadAt("");
+      return null;
+    }
+    const { userId, customer } = customerParams;
     setProtectedEntriesLoading(true);
+    if (!userId && !customer) setUnfilteredEntries(null);
     try {
-      const entries = await ctx.actions.fetchK1ProtectedEntries();
+      const entries = await ctx.actions.fetchK1ProtectedEntries(userId, customer);
+      if (seq !== protectedEntriesSeq.current) return null;
       setProtectedEntries(entries);
+      if (!userId && !customer) setUnfilteredEntries(entries);
       setProtectedEntriesError(null);
       setEarningsReadAt(businessClock(Date.now()));
       return entries;
     } catch (error) {
-      setProtectedEntries([]);
-      setProtectedEntriesError(readFailureText(error));
+      if (seq === protectedEntriesSeq.current) {
+        setProtectedEntries([]);
+        setProtectedEntriesError(readFailureText(error));
+      }
       return null;
     } finally {
-      setProtectedEntriesLoading(false);
+      if (seq === protectedEntriesSeq.current) setProtectedEntriesLoading(false);
+    }
+  }, [ctx.actions, customerParams]);
+
+  const refreshPendingEntries = useCallback(async () => {
+    setUnfilteredEntries(null);
+    try {
+      const entries = await ctx.actions.fetchK1ProtectedEntries();
+      setUnfilteredEntries(entries);
+      return entries;
+    } catch {
+      return null;
     }
   }, [ctx.actions]);
 
-  useEffect(() => { void refreshProtectedEntries(); }, [refreshProtectedEntries]);
+  const hasEarningsFilter = !!(customerParams?.customer || customerParams?.userId);
+  useEffect(() => {
+    if (hasEarningsFilter) void refreshPendingEntries();
+  }, [hasEarningsFilter, refreshPendingEntries]);
+  useEffect(() => {
+    void refreshProtectedEntries();
+    return () => { protectedEntriesSeq.current++; };
+  }, [refreshProtectedEntries]);
   const stats = overview?.stats ?? {};
   const params = overview?.params ?? [];
   const freezeThresholdParam = params.find((param) => param.key === "clusterFreezeSuggestThreshold");
@@ -924,7 +954,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
         ...(record.kind === "entry" ? { ticketBefore: ticket.before } : {}) } });
       ctx.toast("已提交审批，等另一位超级管理员批准。", "success");
       if (record.kind === "entry") {
-        const entries = await refreshProtectedEntries();
+        const entries = await refreshPendingEntries();
         const latest = entries?.find(entry => entry.entryNo === record.target);
         const note = !entries ? "收益列表没读到，刷新后核对这笔还在不在。"
           : !latest ? "这笔不在当前列表里，到操作记录与审批核对。" : "";
@@ -944,7 +974,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       if (k1Recovery.settleFromQuery(record, result.conclusion) && result.conclusion === "not-executed") retainEditableDraft(record);
       syncPending();
       if (record.kind === "entry") {
-        const entries = await refreshProtectedEntries();
+        const entries = await refreshPendingEntries();
         const outcome = ticket.status === "approved" ? "这笔收益已放行，能否提现还看账户组和其他提现条件。" : "这笔收益没有放行，可以重新提交。";
         ctx.toast(`原审批单${PROPOSAL_STATUS[ticket.status]}：${outcome}${entries ? "" : "收益列表没读到，请刷新核对。"}`, entries ? "success" : "warn");
       } else {
@@ -1089,6 +1119,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       case "entry":
         return sendOriginal((key) => ctx.actions.manualReleaseK1Entry(target, reason, key, record.operator), async () => {
           await refreshProtectedEntries();
+          if (hasEarningsFilter) await refreshPendingEntries();
           ctx.toast(`${target} 已放行。能否提现还看账户组和其他提现条件。`, "success");
         }).catch(async (cause) => {
           if (cause instanceof K1RequestError && (cause.reasonCode === "K1_EARNINGS_RELEASE_STALE"
@@ -1683,7 +1714,10 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
   const highCount = Number(stats.highClusters ?? 0);
   const openCount = activeCount - frozenCount;
   // 待审收益和账户组是两件事，但同一屏只留一条结论：收益写进结论第二行，按钮跟在结论右边（VS-23）。
-  const earningsTodo = pendingEntries.length > 0 ? (entriesAtLimit ? `已读到的 ${PROTECTED_ENTRY_LIMIT} 条里有 ${pendingEntries.length} 笔等人工审核，实际可能更多` : `${pendingEntries.length} 笔收益等人工审核`) : undefined;
+  const earningsPendingCount = unfilteredEntries?.filter(entry => entry.bucket === "pending_review").length;
+  const earningsTodo = earningsPendingCount ? ((unfilteredEntries?.length ?? 0) >= PROTECTED_ENTRY_LIMIT
+    ? `已读到的 ${PROTECTED_ENTRY_LIMIT} 条里有 ${earningsPendingCount} 笔等人工审核，实际可能更多`
+    : `${earningsPendingCount} 笔收益等人工审核`) : undefined;
   const earningsTip = <Explain label="待审核收益怎么处理" content="这些收益要人工放行，不会到期自动放行。" />;
   const earningsAction = <Button size="sm" onClick={() => setTab("earnings")}>{canRelease ? "去处理 →" : "去查看 →"}</Button>;
   const conclusionHint = (next?: string) => earningsTodo ? <>{next} {earningsTodo}{earningsTip}</> : next;
@@ -1802,10 +1836,10 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
   return (
     <>
-      <PageHeader pageId="K1" title="多账户风险排查" summary="找出可能是同一人的账户，判断后处置。" guideContent={getCustomerPhonePageGuide("K1", customerFilterMode(phoneAccess, "K1_PROTECTED_EARNINGS"))}
+      <PageHeader pageId="K1" title="多账户风险排查" summary="找出可能是同一人的账户，判断后处置。" guideContent={getCustomerPhonePageGuide("K1", customerFilter.mode)}
         meta={<span className="rd-toolbar">
           {shownReadAt && <span>{shownReadAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content={tab === "earnings" ? "打开和点「刷新」时加载，不自动刷新。" : <>打开和点「刷新」时加载，不自动刷新。<br />上次成功检查 {overview?.lastSuccessfulCheckAt ? formatBusinessTimeCompact(overview.lastSuccessfulCheckAt, "—") : "暂无成功检查记录"}</>} /></span>}
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || protectedEntriesLoading} onClick={() => { reloadOverview(); void refreshProtectedEntries(); }}>刷新</Button>
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || protectedEntriesLoading} onClick={() => { reloadOverview(); void refreshProtectedEntries(); if (hasEarningsFilter) void refreshPendingEntries(); }}>刷新</Button>
         </span>}
         readOnly={anyWrite ? undefined : `你只能查看；修改需要「${permName("risk_k1_write")}」等权限`} />
 
@@ -1879,7 +1913,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
       <PageTabs ids={tabIds} label="多账户风险排查内容" value={tab} onChange={setTab} items={[
         { value: "accounts", label: "账户组排查" },
-        { value: "earnings", label: "收益审核", count: !protectedEntriesLoading && !protectedEntriesError ? pendingEntries.length : undefined },
+        { value: "earnings", label: "收益审核", count: earningsPendingCount },
         { value: "rules", label: "规则与名单" },
       ]} />
 
@@ -1950,8 +1984,14 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
       )}
 
       {tab === "earnings" && (<>
-        {earningsCustomerOn && <FilterBar onSubmit={() => void refreshProtectedEntries()} querying={protectedEntriesLoading} notice={customerNotice ? <CustomerFilterNotice reason={customerNotice} /> : undefined}>
-          <CustomerFilterField list="K1_PROTECTED_EARNINGS" value={customerDraft} onChange={setCustomerDraft} />
+        {earningsCustomerOn && <FilterBar onSubmit={() => {
+          const next = customerFilter.validate();
+          if (!next) return;
+          customerFilter.apply(next);
+          if (!customerFilter.changed) void refreshProtectedEntries();
+        }} querying={protectedEntriesLoading}
+          notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
+          <CustomerFilterField list="K1_PROTECTED_EARNINGS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
         </FilterBar>}
         <Panel data-proof="k1-protected-earnings" title="待审核或已锁定的收益" icon={Coins} tone="role-1" flush
           sub={protectedEntries.length ? `待审核 ${pendingEntries.length} 笔 · 已锁定 ${lockedEntries} 笔${entriesAtLimit ? ` · 最多显示 ${PROTECTED_ENTRY_LIMIT} 条` : ""} · 时间均为${businessZone().label}` : undefined}

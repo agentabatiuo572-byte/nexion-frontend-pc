@@ -29,7 +29,8 @@ export async function fetchCustomerPhoneAccess(): Promise<CustomerPhoneAccess> {
     const reasonCode = typeof result?.code === "string" ? result.code
       : typeof result?.message === "string" ? result.message : undefined;
     if (response.status === 403 && reasonCode === "ADMIN_RBAC_RULE_MISSING") return { status: "unavailable" };
-    if (isAdminAuthFailure(response.status, reasonCode)) {
+    if (isAdminAuthFailure(response.status, reasonCode)
+        || (response.status === 403 && reasonCode === "ADMIN_PASSWORD_CHANGE_REQUIRED")) {
       resetAdminSession();
       return sessionExpired;
     }
@@ -82,5 +83,5 @@ export function useCustomerPhoneAccess(enabled = true) {
   }, [enabled, epoch]);
 
   const access = enabled && epoch !== null && read?.epoch === epoch ? read.access : null;
-  return { access, retry: () => { if (enabled && epoch !== null) readAccess(epoch, true); } };
+  return { access, epoch, retry: () => { if (enabled && epoch !== null) readAccess(epoch, true); } };
 }

@@ -11,7 +11,11 @@ import { userNicknameText, platformSessionDeviceText } from "@/lib/admin/brand-c
 import { businessClock, businessZone, businessZoneText, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { formatAccountStatus } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { c5UserLookupQuery as privacySafeUserLookup, customerFilterMode } from "@/lib/admin/customer-phone";
+import {
+  c5UserLookupQuery, customerFilterMode, customerFilterUrlValue, customerFilterLostFromUrl,
+  customerPhoneUnavailableReason, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_PHONE_ACCESS_UNREAD,
+  isPossibleCustomerPhone, isPhoneKeyword, parseCustomerFilter,
+} from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -74,12 +78,21 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const focus = (params?.get("userCode") ?? "").trim().toUpperCase();
   const tab = TABS.includes(params?.get("tab") as Tab) ? params!.get("tab") as Tab : "security";
   const [overview, setOverview] = useState<UserSecurityOverview | null>(null), [loading, setLoading] = useState(true), [error, setError] = useState("");
-  const [profile, setProfile] = useState<User360Profile | null>(null), [lookup, setLookup] = useState("");
+  const [profile, setProfile] = useState<User360Profile | null>(null);
+  const [initialLookup] = useState(() => params?.get("lookup") ?? "");
+  const [lookup, setLookup] = useState(customerFilterUrlValue(initialLookup) ?? "");
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
-  /** 搜索框不能查时框下那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
-  const lookupNotice = customerNotice ? <p className="rd-filter-notice" role="alert"><CustomerFilterNotice reason={customerNotice} /></p> : null;
+  const [lookupApplied, setLookupApplied] = useState(() => {
+    const value = customerFilterUrlValue(initialLookup) ?? "";
+    return { value, query: value ? { userId: value.slice(1) } : {}, epoch };
+  });
+  const [customerNotice, setCustomerNotice] = useState(customerFilterLostFromUrl(initialLookup) ? CUSTOMER_FILTER_NOT_RETAINED : "");
+  const [requiresLookup, setRequiresLookup] = useState(false);
+  const phoneLookup = "keyword" in lookupApplied.query && typeof lookupApplied.query.keyword === "string" && isPhoneKeyword(lookupApplied.query.keyword);
+  const lostLookup = !!lookupApplied.value && (lookupApplied.epoch !== epoch || (phoneLookup && !phoneSearch));
+  const notice = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
+  const lookupNotice = notice ? <p className="rd-filter-notice" role="alert"><CustomerFilterNotice reason={notice} /></p> : null;
   const [pendingAll, setPendingAll] = useState(false);
   const revocationRelease = useVerifiedRelease(ctx.toast);
   const [revocationNotes, setRevocationNotes] = useState<Record<string, string>>({});
@@ -97,10 +110,10 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   selectedRef.current = focus;
   const ids = useTabIds();
   const setUrl = useCallback((changes: Record<string, string | null>, hash?: string) => {
-    const next = new URLSearchParams(params?.toString() ?? "");
+    const next = new URLSearchParams(window.location.search);
     Object.entries(changes).forEach(([key, value]) => value ? next.set(key, value) : next.delete(key));
     router.replace(`${pathname ?? "/users/security"}${next.size ? `?${next}` : ""}${hash ?? ""}`, { scroll: false });
-  }, [params, pathname, router]);
+  }, [pathname, router]);
   const refreshPending = useCallback(() => setPendingTick(value => value + 1), []);
   useEffect(() => { window.addEventListener("nexion-c5-pending-updated", refreshPending); window.addEventListener("nexion-payment-security-updated", refreshPending); return () => { window.removeEventListener("nexion-c5-pending-updated", refreshPending); window.removeEventListener("nexion-payment-security-updated", refreshPending); }; }, [refreshPending]);
   useEffect(() => {
@@ -125,16 +138,56 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   }, [focus, page, pageSize, epoch, canRead]);
   useEffect(() => { void load(); return () => { generation.current++; }; }, [load]);
   useEffect(() => {
-    if (!canRead || !canFind) { setUsers([]); setUsersLoading(false); return; }
+    if (!lostLookup) return;
+    setLookup("");
+    setLookupApplied({ value: "", query: {}, epoch });
+    setRequiresLookup(true);
+    setUserPage(1);
+    setCustomerNotice(lookupApplied.epoch !== epoch ? CUSTOMER_FILTER_NOT_RETAINED : customerPhoneUnavailableReason(phoneAccess));
+  }, [lostLookup, epoch, lookupApplied.epoch, phoneAccess]);
+  useEffect(() => {
+    const value = lookup.trim();
+    if (lostLookup || value === lookupApplied.value) return;
+    let live = true;
+    const timer = window.setTimeout(async () => {
+      if (phoneSearch && isPossibleCustomerPhone(value)) {
+        const parsed = parseCustomerFilter(value, phoneAccess, "C1_PROFILES");
+        if (!parsed.ok) { setCustomerNotice(parsed.reason); return; }
+      }
+      try {
+        const query = value ? await c5UserLookupQuery(value, phoneAccess) : {};
+        if (!live) return;
+        setLookupApplied({ value, query, epoch });
+        setUserPage(1);
+        setRequiresLookup(false);
+        setCustomerNotice("");
+      } catch (failure) {
+        if (live) setCustomerNotice(displayAdminReadError(failure));
+      }
+    }, 300);
+    return () => { live = false; window.clearTimeout(timer); };
+  }, [lookup, lookupApplied.value, lostLookup, phoneSearch, phoneAccess, epoch]);
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    const value = lostLookup ? "" : lookupApplied.value;
+    const safe = customerFilterUrlValue(value) ?? (isPossibleCustomerPhone(value) ? CUSTOMER_FILTER_URL_MARKER : "");
+    if (safe) url.searchParams.set("lookup", safe);
+    else url.searchParams.delete("lookup");
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }, [lookupApplied.value, lostLookup]);
+  useEffect(() => {
+    if (!canRead || !canFind || lostLookup || requiresLookup) {
+      setUsers([]); setUsersLoading(false); setUsersError(""); setUserTotal(0);
+      return;
+    }
     let cancelled = false;
     setUsersLoading(true); setUsers([]); setUsersError("");
-    const timer = window.setTimeout(async () => {
-      try { const result = await fetchUserProfilesPage({ ...(lookup.trim() ? await privacySafeUserLookup(lookup.trim()) : {}), pageNum: userPage, pageSize: userSize }); if (!cancelled) { setUsers(result.records); setUserTotal(result.total); } }
-      catch (failure) { if (!cancelled) { setUsersError(displayAdminReadError(failure)); setUserTotal(0); } }
-      finally { if (!cancelled) setUsersLoading(false); }
-    }, 300);
-    return () => { cancelled = true; window.clearTimeout(timer); };
-  }, [lookup, userPage, userSize, userRetry, epoch, canRead, canFind]);
+    void fetchUserProfilesPage({ ...lookupApplied.query, pageNum: userPage, pageSize: userSize })
+      .then(result => { if (!cancelled) { setUsers(result.records); setUserTotal(result.total); } })
+      .catch(failure => { if (!cancelled) { setUsersError(displayAdminReadError(failure)); setUserTotal(0); } })
+      .finally(() => { if (!cancelled) setUsersLoading(false); });
+    return () => { cancelled = true; };
+  }, [lookupApplied, lostLookup, requiresLookup, userPage, userSize, userRetry, epoch, canRead, canFind]);
   const selectedUser = overview?.selectedUser ?? null, userId = userIdOf(selectedUser);
   const phoneReadKey = `${owner}:${userId}`;
   const modelLocksOpened = useCallback(() => setModelLocksTarget(null), []);
@@ -150,7 +203,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   useEffect(() => {
     if (!userId || !canFind || profile && profile.userNo === selectedUser?.userNo) return;
     let live = true;
-    void fetchUserProfilesPage({ keyword: text(selectedUser?.userNo, userId), pageNum: 1, pageSize: 20 }).then(result => {
+    void fetchUserProfilesPage({ userId, pageNum: 1, pageSize: 20 }).then(result => {
       if (live) setProfile(result.records.find(row => row.userNo === selectedUser?.userNo) ?? null);
     }).catch(() => { if (live) setProfile(null); });
     return () => { live = false; };
@@ -180,7 +233,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   const back = /^\/(?!\/)/.test(rawReturn) && !/[\\\u0000-\u001f]/.test(rawReturn) && reach(rawReturn) ? { href: rawReturn, label: rawReturn.startsWith("/users/search/") ? "返回用户详情" : rawReturn.startsWith("/service/sessions") ? "返回原会话" : rawReturn.startsWith("/users/search") ? "返回用户列表" : "返回来源页面" } : null;
 
   function clearSelection(next: string) {
-    generation.current++; setLookup(next); setUserPage(1); setPage(1); setOverview(null); setProfile(null); setShownSession(null); setShownLock(null); setUrl({ userCode: null });
+    generation.current++; setLookup(next); setPage(1); setOverview(null); setProfile(null); setShownSession(null); setShownLock(null); setUrl({ userCode: null });
   }
   function choose(row: User360Profile) {
     const code = text(row.userNo, "").toUpperCase();
@@ -279,7 +332,7 @@ export function C5Security({ ctx }: { ctx: CCtx }) {
   }
   // 用户一格两行：昵称 / 手机号，悬停看用户编码（PRD 第 4 条），原来单独的「手机号」列并进这一格。
   const userTable = <><Table aria-label="用户列表" label="用户列表" className="c5-users"><thead><tr><Th>用户</Th><Th sticky="end">操作</Th></tr></thead><tbody>
-    {usersLoading ? <TableLoading columns={2} /> : usersError ? <TableMessage columns={2}><BlockState compact state="error" title="用户列表加载失败" detail={usersError} onRetry={() => setUserRetry(value => value + 1)} /></TableMessage> : !users.length ? <TableMessage columns={2}>{lookup.trim() ? "没有找到用户，换个关键词试试" : "暂无用户"}</TableMessage> : users.map(row => <Tr key={text(row.id ?? row.userNo)} onOpen={() => choose(row)}><Td><CustomerCell row={row} /></Td><Td sticky="end"><Button size="sm" disabled={busy} onClick={() => choose(row)}>查看安全信息</Button></Td></Tr>)}
+    {usersLoading ? <TableLoading columns={2} /> : usersError ? <TableMessage columns={2}><BlockState compact state="error" title="用户列表加载失败" detail={usersError} onRetry={() => setUserRetry(value => value + 1)} /></TableMessage> : !users.length ? <TableMessage columns={2}>{lookupApplied.value ? "没有找到用户，换个关键词试试" : "暂无用户"}</TableMessage> : users.map(row => <Tr key={text(row.id ?? row.userNo)} onOpen={() => choose(row)}><Td><CustomerCell row={row} /></Td><Td sticky="end"><Button size="sm" disabled={busy} onClick={() => choose(row)}>查看安全信息</Button></Td></Tr>)}
   </tbody></Table>{userTotal > 0 && <Pager label="用户" total={userTotal} page={userPage} pageSize={userSize} sizes={[20, 50, 100, 200]} loading={usersLoading} onPage={setUserPage} onPageSize={size => { setUserSize(size); setUserPage(1); }} />}</>;
   if (!canRead) return <><PageHeader pageId="C5" title="安全与登录设备" /><BlockState state="denied" title="当前没有查看权限" detail="恢复读取权限后，可以继续查询结果未知的操作。" /></>;
   return <div className="c5-workbench">

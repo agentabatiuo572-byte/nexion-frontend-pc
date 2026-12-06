@@ -50,7 +50,10 @@ import {
   type UserPage,
 } from "@/lib/admin/user360-client";
 import type { ActionConfirmReq, CCtx } from "./types";
-import { customerFilterMode, customerIdentityDisplay } from "@/lib/admin/customer-phone";
+import {
+  CUSTOMER_PHONE_ACCESS_UNREAD, customerFilterMode, customerIdentityDisplay,
+  customerPhoneUnavailableReason, isPhoneKeyword, isPossibleCustomerPhone, parseCustomerFilter,
+} from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { CustomerFilterNotice, CustomerPhone } from "../customer-cell";
@@ -491,24 +494,42 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const phoneSearch = customerFilterMode(phoneAccess, "C3_ACCOUNTS") === "phone-or-user-code";
   const noFullPhone = phoneAccess?.status === "ready" && !phoneAccess.full;
-  /** 输入不能查时框下那句（ST-19）：parseCustomerFilter 的原因或读取失败。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
+  const [candidateNotice, setCandidateNotice] = useState("");
+  const phoneCandidate = useRef<{ keyword: string; epoch: number } | null>(null);
+  const customerNotice = candidateNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
 
   useEffect(() => {
     if (!searchArmed) return;
     let active = true;
     // 框里还是已选用户的名字时，按他的用户编码查，下拉里看得到他自己。
     const keyword = selectedUser && query === selectedDisplay ? text(selectedUser.userNo, "") : query.trim();
+    if (phoneCandidate.current?.keyword === keyword && (!phoneSearch || phoneCandidate.current.epoch !== authEpoch)) {
+      phoneCandidate.current = null;
+      setAccounts({ records: [], loading: false, error: "", query: "" });
+      setSearchArmed(false);
+      setQuery("");
+      setCandidateNotice(customerPhoneUnavailableReason(phoneAccess));
+      return;
+    }
+    const customer = /^U[0-9]+$/i.test(keyword) || isPossibleCustomerPhone(keyword)
+      ? parseCustomerFilter(keyword, phoneAccess, "C3_ACCOUNTS") : undefined;
+    setAccounts({ records: [], loading: true, error: "" });
     const timer = window.setTimeout(() => {
-      setAccounts((current) => ({ ...current, loading: true, error: "" }));
-      fetchUserAssetAdjustmentAccounts(keyword || undefined)
+      if (customer && !customer.ok) {
+        setCandidateNotice(customer.reason);
+        setAccounts({ records: [], loading: false, error: "", query });
+        return;
+      }
+      setCandidateNotice("");
+      phoneCandidate.current = phoneSearch && isPhoneKeyword(keyword) ? { keyword, epoch: authEpoch } : null;
+      fetchUserAssetAdjustmentAccounts(customer ? undefined : keyword || undefined, customer?.params)
         .then((page) => { if (active) setAccounts({ records: page.records, loading: false, error: "", query }); })
         .catch((cause) => { if (active) setAccounts({ records: [], loading: false, error: readError(cause), query }); });
     }, 300);
     return () => { active = false; window.clearTimeout(timer); };
     // selectedUser 只用来取编码，换人时 query 一定跟着变。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, searchArmed, searchRetry]);
+  }, [query, searchArmed, searchRetry, phoneAccess, phoneSearch, authEpoch]);
 
   const loadContext = useCallback(async (id: string, generation: number) => {
     // 刷新同一个用户时旧余额先留着，读完再换；换了人就清掉，不沿用上一个用户的余额。

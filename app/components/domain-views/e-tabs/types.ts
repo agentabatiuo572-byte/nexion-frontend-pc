@@ -1,3 +1,4 @@
+import type { useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import type { ReactNode } from "react";
 import type { OperatorBriefKind, BusinessFormSpec, EditSpec } from "../design-kit";
 import type { AdvisorOptionsState, ScopeFilter } from "../advisor-scope";
@@ -166,6 +167,7 @@ export interface EViewCtx {
   e4ReadAt: string;
   e4Scope: ScopeFilter;
   e4Advisors: AdvisorOptionsState;
+  e4CustomerFilter: ReturnType<typeof useCustomerFilter>;
   updateE4Query: (patch: Partial<E4Query>) => void;
   setE4KeywordInput: (keyword: string) => void;
   clearE4Filters: () => void;

@@ -848,6 +848,7 @@ export async function fetchSupportCustomerFullProfile(customerId: string, signal
         else if (status !== "READY") detail[key] = { sourceStatus: status === "ERROR" ? "ERROR" : "UNKNOWN" };
       }
     }
+    if (detail.profile) detail.profile = withCustomerPhoneFields(detail.profile);
     return normalizeUser360Detail(detail, parseSupportInvitationInviterDetail);
   }, { signal, transformResponseText: preserveUserFundAmounts });
 }
@@ -1041,7 +1042,7 @@ function requireC2Overview(value: unknown): UserAccountActionOverview {
     return c2ResponseInvalid();
   }
   value.impersonations.forEach(normalizeC2ReadonlySessionTimes);
-  return { ...value, accountLists: value.accountLists.map(withCustomerPhoneFields) } as UserAccountActionOverview;
+  return { ...value, accounts: value.accounts.map(withCustomerPhoneFields), accountLists: value.accountLists.map(withCustomerPhoneFields) } as UserAccountActionOverview;
 }
 
 export async function fetchUserAccountActionOverview() {

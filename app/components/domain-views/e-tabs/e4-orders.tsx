@@ -3,8 +3,7 @@ import { useRef, useState, type ReactNode } from "react";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import Link from "next/link";
 import { CustomerCell, CustomerFilterField, useCustomerIdentity, withCustomerNotice } from "../customer-cell";
-import { customerFilterMode } from "@/lib/admin/customer-phone";
-import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { customerFilterChip } from "@/lib/admin/use-customer-filter";
 import { AlertTriangle, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow } from "lucide-react";
 import {
   Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
@@ -160,11 +159,8 @@ const deviceTone = (status: string | null | undefined, ownership: string | null 
 };
 
 export function E4Orders({ ctx }: { ctx: EViewCtx }) {
-  /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "E4_ORDERS") 转成已应用条件，分组、汇总一起按条件。 */
-  const [customerDraft, setCustomerDraft] = useState("");
-  /** 客户条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败，和原有提示上下排。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
-  const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "E4_ORDERS") !== "none";
+  const customerFilter = ctx.e4CustomerFilter;
+  const customerFilterOn = customerFilter.mode !== "none";
   const { orders, e4Query: query, e4Counts: counts, e4Loading: loading, e4Error: error } = ctx;
   const reach = useReach();
   const [releasing, setReleasing] = useState<E4PendingCommand | null>(null);
@@ -186,7 +182,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const flowWait = countOf(["paid", "provisioning"]);
   const refundWait = counts?.provisioning_failed ?? 0;
   const waitCount = flowWait === undefined ? undefined : flowWait + refundWait;
-  const searchNote = query.keyword ? "按当前搜索词算。" : "";
+  const searchNote = query.keyword || customerFilter.value ? "按当前搜索词算。" : "";
   const waitTitle = flowWait && refundWait ? <>有 <b>{waitCount}</b> 单等待交付或退款核对</>
     : refundWait ? <>有 <b>{refundWait}</b> 单开通失败待核对</> : <>有 <b>{flowWait}</b> 单等开通或激活</>;
   const waitHint = "点一行看下一步；有待审批标记的订单先等审批结束。";
@@ -195,10 +191,10 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
   const failedCount = countOf(FAILED_STATES);
   const countState = ctx.e4CountsFailed ? "数量暂时读不到" : counts ? undefined : "读取中";
   const activated = orders.filter((order) => ctx.orderState(order) === "activated");
-  const hasConditions = query.group !== "all" || query.state !== "" || query.keyword !== "" || orderScope.narrows;
+  const hasConditions = query.group !== "all" || query.state !== "" || query.keyword !== "" || orderScope.narrows || !!customerFilter.value;
   /** 搜索框和日期、专属客服一样点「查询」或回车才生效（ST-17 第 3 行）：输了没查的算没应用。 */
   const keywordChanged = ctx.e4KeywordInput.trim() !== query.keyword;
-  const clearFilters = () => { orderScope.clear(); ctx.clearE4Filters(); };
+  const clearFilters = () => { orderScope.clear(); customerFilter.clear(); ctx.clearE4Filters(); };
   // 小数相加有浮点尾巴（0.1 + 0.2），收回到原始金额的位数再显示。toFixed 最多 100 位。
   const activeMicro = activated.some(order => order.amt === null) ? null : activated.reduce((sum, order) => {
     const [whole, fraction = ""] = order.amt!.split(".");
@@ -298,30 +294,33 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
       </>}
       // 主条已有分组、细分状态和搜索框三个，日期和专属客服出现时收进「更多筛选」（ST-15）。
       more={(customerFilterOn || delivered || showAdvisor) && <>
-        <CustomerFilterField inMore list="E4_ORDERS" value={customerDraft} onChange={setCustomerDraft} />
+        <CustomerFilterField inMore list="E4_ORDERS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
         {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期"
           listHint="在「显示更多列」打开「下单时间」可以对照。" />}
         {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
-      moreCount={orderScope.count}
+      moreCount={orderScope.count + Number(!!customerFilter.value)}
       // 搜索框里可能是还没查的草稿，已生效的搜索词在条件条上写出来，可以单独移除（ST-15、ST-18，同 D2）。
       applied={[
         ...(query.keyword ? [{ key: "keyword", label: `订单 / 用户 / 商品：${query.keyword}`, onRemove: () => { ctx.setE4KeywordInput(""); ctx.updateE4Query({ keyword: "", page: 1 }); } }] : []),
+        ...customerFilterChip(customerFilter, () => ctx.updateE4Query({ page: 1 })),
         ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
           ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
         })),
       ]}
       onSubmit={() => {
-        if (delivered && !orderScope.submit()) return;
+        const next = customerFilter.validate();
+        if (!next || (delivered && !orderScope.submit())) return;
+        customerFilter.apply(next);
         const keyword = ctx.e4KeywordInput.trim();
-        if (keyword !== query.keyword || orderScope.changed || query.page !== 1) ctx.updateE4Query({ keyword, page: 1 });
+        if (keyword !== query.keyword || orderScope.changed || customerFilter.changed || query.page !== 1) ctx.updateE4Query({ keyword, page: 1 });
         else void ctx.refreshE4();
       }}
       querying={loading}
       onClear={clearFilters}
-      canClear={hasConditions || orderScope.changed || keywordChanged}
-      result={orderScope.changed || keywordChanged ? "条件未应用" : undefined}
-      notice={withCustomerNotice(orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice, customerNotice)}
+      canClear={hasConditions || orderScope.changed || keywordChanged || customerFilter.changed}
+      result={orderScope.changed || keywordChanged || customerFilter.changed ? "条件未应用" : undefined}
+      notice={withCustomerNotice(orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice, customerFilter.notice)}
     >
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 用户编码 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
     </FilterBar>
@@ -343,7 +342,7 @@ export function E4Orders({ ctx }: { ctx: EViewCtx }) {
           {loading ? <TableLoading columns={tableColumns} rows={Math.min(query.pageSize, 10)} />
             : error ? <TableMessage columns={tableColumns} role="alert">订单加载失败：{error} <Button size="sm" onClick={() => void ctx.refreshE4()}>重试</Button></TableMessage>
               : orders.length === 0 ? <TableMessage columns={tableColumns} role="status">
-                {hasConditions ? <>{query.keyword || orderScope.narrows ? "没有符合条件的订单" : "这个状态下没有订单"} <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无订单"}
+                {hasConditions ? <>{query.keyword || orderScope.narrows || customerFilter.value ? "没有符合条件的订单" : "这个状态下没有订单"} <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无订单"}
               </TableMessage>
                 : orders.map((order) => {
                   const state = ctx.orderState(order);

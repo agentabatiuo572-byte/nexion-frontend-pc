@@ -47,7 +47,9 @@ import {
   type D1VietQrOverview,
   type PageResult,
 } from "@/lib/admin/d-client";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
+import { customerFilterLostFromUrl } from "@/lib/admin/customer-phone";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
@@ -353,12 +355,15 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const [status, setStatus] = useState(() => readParam("flowStatus", FLOW_TABS.map(([key]) => key)) ?? "");
   const [keyword, setKeyword] = useState(() => readParam("flowQ") ?? "");
   const [query, setQuery] = useState(() => readParam("flowQ") ?? "");
-  // 用户编号单独一个框，按后端的 userId 精确查；关键字只匹配单号和交易号，不拿来猜人（D1-Q06）。
-  const [userInput, setUserInput] = useState(() => readParam("flowUser") ?? "");
-  /** 客户条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败，和原有提示上下排。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
-  const [userQuery, setUserQuery] = useState(() => d1UserIdFromInput(readParam("flowUser") ?? "") ?? "");
-  const [page, setPage] = useState(() => readPage("flowPage"));
+  // 老网址里的 flowUser 是已按原规则校验的精确系统编号。
+  const [legacyFlowUser] = useState(() => {
+    const value = readParam("flowUser") ?? "";
+    const id = /^\d+$/.test(value) ? d1UserIdFromInput(value) : undefined;
+    return id ? `U${id.padStart(8, "0")}` : undefined;
+  });
+  const customerFilter = useCustomerFilter("D1_TOPUP_FLOWS", "flowUser", true, legacyFlowUser);
+  const customerParams = customerFilter.params;
+  const [page, setPage] = useState(() => !legacyFlowUser && customerFilterLostFromUrl(readParam("flowUser")) ? 1 : readPage("flowPage"));
   const [pageSize, setPageSize] = useState(() => Number(readParam("flowPageSize", FLOW_SIZES.map(String)) ?? 10));
   const [busy, setBusy] = useState(false);
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
@@ -390,11 +395,12 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   }, [platformData, syncPending]);
 
   const loadFlows = useCallback(async () => {
+    if (!customerParams) { setFlows(null); setFlowsLoading(false); return; }
     if (flowWaiting) return;
     const current = ++flowSeq.current;
     setFlowsLoading(true); setFlowsError("");
     try {
-      const next = await fetchD1TopupFlows({ status, keyword: query, userId: userQuery || undefined, pageNum: page, pageSize, ...flowFilters });
+      const next = await fetchD1TopupFlows({ status, keyword: query, pageNum: page, pageSize, ...flowFilters, ...customerParams });
       if (current === flowSeq.current) {
         const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
         if (page > lastPage) setPage(lastPage);
@@ -405,7 +411,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     } finally {
       if (current === flowSeq.current) setFlowsLoading(false);
     }
-  }, [status, query, userQuery, page, pageSize, flowFilters, flowWaiting]);
+  }, [status, query, page, pageSize, flowFilters, flowWaiting, customerParams]);
 
   // 客服视图不读平台概览和银行卡参数（B215 第 4 条；/vietqr/overview 的读取还会顺带做全局过期和关闭）。
   useEffect(() => { if (!scoped) void loadOverview(); return () => { overviewSeq.current++; }; }, [loadOverview, scoped]);
@@ -418,11 +424,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     void loadFlows();
     setBankKey(value => value + 1);
   }, [reloadTick, loadOverview, loadFlows]);
-  useEffect(() => { writeParams({ flowStatus: status || null, flowQ: query || null, flowUser: userQuery || null, flowPage: page > 1 ? page : null, flowPageSize: pageSize !== 10 ? pageSize : null }); }, [status, query, userQuery, page, pageSize]);
-  const trimmedUserInput = userInput.trim();
-  const nextUser = d1UserIdFromInput(trimmedUserInput) ?? "";
-  const userIssue = trimmedUserInput && !nextUser ? "要填用户编码或系统编号，比如 U00000006 或 6" : undefined;
-  const [userRefused, setUserRefused] = useState(false);
+  useEffect(() => { writeParams({ flowStatus: status || null, flowQ: query || null, flowPage: page > 1 ? page : null, flowPageSize: pageSize !== 10 ? pageSize : null }); }, [status, query, page, pageSize]);
   useEffect(() => { onLedgerCount(overviewLoading && !overview ? undefined : overview ? { n: overview.diffCount } : "failed"); }, [onLedgerCount, overview, overviewLoading]);
 
   const ledgerPending = pending.filter(command => command.path.startsWith("/topup/reconciliation/"));
@@ -694,25 +696,25 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
       <FilterBar
         scope={<Segments label="充值流水状态" value={status} onChange={(key) => { setStatus(key); setPage(1); }} items={FLOW_TABS.map(([value, label]) => ({ value, label }))} />}
         onSubmit={() => {
-          if (userIssue) { setUserRefused(true); return; }
-          if (!flowScope.submit()) return;
-          if (page === 1 && !flowScope.changed && query === keyword.trim() && userQuery === nextUser) void loadFlows();
-          else { setPage(1); setQuery(keyword.trim()); setUserQuery(nextUser); }
+          const next = customerFilter.validate();
+          if (!next || !flowScope.submit()) return;
+          customerFilter.apply(next);
+          if (page === 1 && !flowScope.changed && !customerFilter.changed && query === keyword.trim()) void loadFlows();
+          else { setPage(1); setQuery(keyword.trim()); }
         }}
         querying={flowsLoading}
-        onClear={() => { setStatus(""); setKeyword(""); setQuery(""); setUserInput(""); setUserQuery(""); flowScope.clear(); setPage(1); }}
-        canClear={status !== "" || query !== "" || keyword !== "" || userInput !== "" || userQuery !== "" || flowScope.narrows || flowScope.changed}
+        onClear={() => { setStatus(""); setKeyword(""); setQuery(""); customerFilter.clear(); flowScope.clear(); setPage(1); }}
+        canClear={status !== "" || query !== "" || keyword !== "" || flowScope.narrows || flowScope.changed || !!customerFilter.value || customerFilter.changed}
         more={(advisors.delivered || advisors.showAdvisor) && <>
           {advisors.delivered && <ScopeDateField filter={flowScope} dateLabel="提交日期" />}
           {advisors.showAdvisor && <ScopeAdvisorField filter={flowScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
         </>}
         moreCount={flowScope.count}
-        applied={scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } }))}
-        result={flowScope.changed ? "条件未应用" : undefined}
-        notice={withCustomerNotice(userRefused && userIssue ? `${userIssue}。这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}`
-          : flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice, customerNotice)}
+        applied={[...scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } })), ...customerFilterChip(customerFilter, () => setPage(1))]}
+        result={flowScope.changed || customerFilter.changed ? "条件未应用" : undefined}
+        notice={withCustomerNotice(flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice, customerFilter.notice)}
       >
-        <CustomerFilterField list="D1_TOPUP_FLOWS" id="d1-flow-user" invalid={!!(userRefused && userIssue)} value={userInput} onChange={(value) => { setUserInput(value); setUserRefused(false); }} />
+        <CustomerFilterField list="D1_TOPUP_FLOWS" id="d1-flow-user" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
         <FilterField grow><Input data-search id="d1-flow-keyword" aria-label="充值流水查询关键字：充值单号 / 交易号" placeholder="充值单号 / 交易号" value={keyword} onChange={(e) => setKeyword(e.target.value)} /></FilterField>
       </FilterBar>
       <Panel flush icon={FileText} tone="role-2" title="充值流水" explain="链上充值单、历史支付记录和国际卡记录。银行卡支付的订单不在这张表，在「银行卡充值」里看。金额按每一行自己的币种写，不折算。"
@@ -730,7 +732,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
           <tbody>
             {flowsLoading ? <TableLoading columns={flowColumns} rows={5} />
               : flowsError ? <TableMessage columns={flowColumns} role="alert">充值流水读取失败。{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
-                : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || userQuery || flowScope.narrows ? "没有符合条件的充值流水。" : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
+                : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || customerFilter.value || flowScope.narrows ? "没有符合条件的充值流水。" : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
                   : flowRecords.map((item) => <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
                     <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>

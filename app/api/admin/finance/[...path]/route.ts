@@ -217,9 +217,7 @@ async function proxy(request: Request, context: RouteContext) {
     const outcome = upstream.headers.get("X-Nexion-Upstream-Outcome");
     if (outcome) responseHeaders.set("X-Nexion-Upstream-Outcome", outcome);
     let body = await upstream.text();
-    const withdrawalRead = request.method === "GET" && path[0] === "withdrawals"
-      && (path.length === 1 || (path.length === 2 && path[1] !== "address-users"));
-    if (withdrawalRead && body && responseHeaders.get("Content-Type")?.includes("application/json")) {
+    if (path[0] === "withdrawals" && body && responseHeaders.get("Content-Type")?.includes("application/json")) {
       // Older D2 projections may put an unmasked short number in phoneMasked.
       try {
         let changed = false;

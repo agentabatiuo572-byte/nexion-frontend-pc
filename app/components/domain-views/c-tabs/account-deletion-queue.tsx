@@ -23,8 +23,7 @@ import {
 } from "@/lib/admin/account-deletion-client";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
-import { customerFilterMode } from "@/lib/admin/customer-phone";
-import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
@@ -153,12 +152,9 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const loadingListGenerationRef = useRef(0);
   const listLoadingRef = useRef(false);
   const titleRef = useRef<HTMLSpanElement>(null);
-  // 「手机号 / 用户编码」条件（PRD 第 6、7、8 条）：系统没把这张表列进能力时不出现。草稿在这里，接已应用条件、网址和请求的是下一项（wire-phone）。
-  const { access: phoneAccess } = useCustomerPhoneAccess();
-  const customerOn = customerFilterMode(phoneAccess, "C1_ACCOUNT_DELETIONS") !== "none";
-  const [customerDraft, setCustomerDraft] = useState("");
-  /** 条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
+  const customerFilter = useCustomerFilter("C1_ACCOUNT_DELETIONS", "deletionCustomer");
+  const customerParams = customerFilter.params;
+  const customerOn = customerFilter.mode !== "none";
 
   const publishDetailRead = (next: DetailRead) => {
     detailReadRef.current = next;
@@ -189,6 +185,14 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     if (sessionKey !== currentSessionKey()) return;
     const generation = listGenerationRef.current + 1;
     listGenerationRef.current = generation;
+    if (!customerParams) {
+      listLoadingRef.current = false;
+      setLoading(false);
+      setRows([]);
+      setTotal(null);
+      setError(null);
+      return;
+    }
     if (!quiet) {
       listLoadingRef.current = true;
       loadingListGenerationRef.current = generation;
@@ -199,7 +203,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     }
     setError(null);
     try {
-      const result = await fetchAccountDeletions(status, page, PAGE_SIZE);
+      const result = await fetchAccountDeletions(status, page, PAGE_SIZE, customerParams.customer);
       if (sessionKey !== currentSessionKey() || !isCurrentAccountDeletionListRead(listGenerationRef.current, generation)) return;
       setRows(result.records);
       setTotal(result.total);
@@ -219,7 +223,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
         setLoading(false);
       }
     }
-  }, [page, status, sessionKey]);
+  }, [page, status, sessionKey, customerParams]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -387,8 +391,15 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   );
 
   return (<div className="rd-stack">
-    {customerOn && <FilterBar onSubmit={() => void refresh()} querying={loading} notice={customerNotice ? <CustomerFilterNotice reason={customerNotice} /> : undefined}>
-      <CustomerFilterField list="C1_ACCOUNT_DELETIONS" value={customerDraft} onChange={setCustomerDraft} />
+    {customerOn && <FilterBar onSubmit={() => {
+      const next = customerFilter.validate();
+      if (!next) return;
+      customerFilter.apply(next);
+      if (page === 1 && !customerFilter.changed) void refresh();
+      else setPage(1);
+    }} querying={loading}
+      notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
+      <CustomerFilterField list="C1_ACCOUNT_DELETIONS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
     </FilterBar>}
     <Panel data-testid="account-deletion-queue" title={<span ref={titleRef} tabIndex={-1} data-section-focus="">注销申请</span>} explainLabel="注销申请" icon={FileText} tone="role-3" flush
       sub={`时间为${zone}`}

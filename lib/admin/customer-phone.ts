@@ -60,6 +60,12 @@ export function customerIdentityDisplay(row: CustomerIdentity, access: CustomerP
   };
 }
 
+export function customerPhoneDisplay(row: CustomerPhoneFields | undefined, access: CustomerPhoneAccess | null, legacyMasked?: unknown) {
+  const full = access?.status === "ready" && access.full ? readFullCustomerPhone(row?.phoneFull) : null;
+  const masked = row && Object.hasOwn(row, "phoneMasked") ? row.phoneMasked : legacyMasked;
+  return full ?? readMaskedCustomerPhone(masked) ?? undefined;
+}
+
 const listsWithoutLegacyFilter: ReadonlySet<CustomerPhoneList> = new Set(["C1_ACCOUNT_DELETIONS", "C2_ACCOUNTS"]);
 export type CustomerFilterMode = "none" | "user-code" | "phone-or-user-code";
 export type CustomerListQuery = { userId?: string; customer?: string };
@@ -86,14 +92,27 @@ export function customerFilterUrlValue(input: string): string | undefined {
 
 export const CUSTOMER_FILTER_NOT_RETAINED = "手机号条件没有保留，请重新输入";
 export const CUSTOMER_PHONE_PERMISSION_REQUIRED = "你没有查看完整手机号的权限，请用用户编码查";
+export const CUSTOMER_PHONE_ACCESS_UNREAD = "没读到手机号查询权限，请重试；现在可以先用用户编码查";
+export const CUSTOMER_PHONE_SEARCH_UNAVAILABLE = "这张表暂不支持按手机号查，请用用户编码查";
 export const C1_PHONE_EXPORT_UNAVAILABLE = "按手机号查的结果暂不能导出，去掉手机号条件后再导出";
+export const CUSTOMER_FILTER_URL_MARKER = "~phone";
 
 function phoneDigits(value: string): string {
   return value.replace(/[+ -]/g, "");
 }
 
-function isPhoneKeyword(value: string): boolean {
+export function isPhoneKeyword(value: string): boolean {
   return FORMATTED_PHONE.test(value) && /^[0-9]{4,15}$/.test(phoneDigits(value));
+}
+
+export function isPossibleCustomerPhone(value: string): boolean {
+  return /^[+0-9()\s-]+$/.test(value) && /[0-9]/.test(value);
+}
+
+export function customerPhoneUnavailableReason(access: CustomerPhoneAccess | null) {
+  if (!access || access.status === "failed") return CUSTOMER_PHONE_ACCESS_UNREAD;
+  if (access.status === "ready" && !access.full) return CUSTOMER_PHONE_PERMISSION_REQUIRED;
+  return CUSTOMER_PHONE_SEARCH_UNAVAILABLE;
 }
 
 function customerFilterProblem(reason: string) {
@@ -104,23 +123,19 @@ export function parseCustomerFilter(input: string, access: CustomerPhoneAccess |
   const value = input.trim();
   if (!value) return { ok: true, params: {} };
   const mode = customerFilterMode(access, list);
-  if (mode === "none") return customerFilterProblem("这张表暂不支持按客户查询");
-
   const urlValue = customerFilterUrlValue(value);
   const digitsOnly = DIGITS.test(value);
   const phoneLike = (FORMATTED_PHONE.test(value) && /[+ -]/.test(value)) || (digitsOnly && value.length > 12);
-  if (mode === "user-code" && phoneLike) {
-    return customerFilterProblem(access?.status === "ready" && access.full
-      ? "这张表暂不支持按手机号查，请用用户编码查"
-      : CUSTOMER_PHONE_PERMISSION_REQUIRED);
-  }
+  if (mode !== "phone-or-user-code" && phoneLike) return customerFilterProblem(customerPhoneUnavailableReason(access));
+  if (mode === "none") return customerFilterProblem("这张表暂不支持按客户查询");
+  if (value.length > 32) return customerFilterProblem("请输入有效的手机号或用户编码");
   if (mode === "user-code") {
     const userId = (urlValue?.slice(1) ?? (digitsOnly ? value : "")).replace(/^0+(?=[0-9])/, "");
     if (!/^[1-9][0-9]*$/.test(userId)) return customerFilterProblem("请输入 U 加数字的用户编码，或纯数字用户编码");
     return { ok: true, params: list && listsWithoutLegacyFilter.has(list) ? { customer: `U${userId}` } : { userId }, urlValue };
   }
 
-  if (value.length > 32 || (!urlValue && !digitsOnly && !isPhoneKeyword(value))) {
+  if (!urlValue && !digitsOnly && !isPhoneKeyword(value)) {
     return customerFilterProblem("请输入有效的手机号或用户编码");
   }
   const params = list === "C1_PROFILES" || list === "C1_EXPORT" ? { keyword: value } : { customer: value };
@@ -139,16 +154,31 @@ export function c1KeywordQuery(value: string, access: CustomerPhoneAccess | null
   if (!keyword) return {};
   if (/^[0-9a-f]{64}$/i.test(keyword)) return { phoneHash: keyword.toLowerCase() };
   if (readMaskedCustomerPhone(keyword)) return { phoneMasked: keyword };
-  if (canSearchCustomerPhone(access, "C1_PROFILES")) return { keyword };
-  if (/^[+0-9()\s-]+$/.test(keyword)) {
-    const digits = keyword.replace(/\D/g, "");
-    if (digits.length >= 10 && digits.length <= 15) throw new Error("C1_RAW_PHONE_SEARCH_FORBIDDEN");
+  const code = customerFilterUrlValue(keyword);
+  if (code) return { userId: code.slice(1) };
+  if (USER_CODE.test(keyword)) throw new Error("CUSTOMER_FILTER_INVALID");
+  if (!isPossibleCustomerPhone(keyword)) return { keyword };
+  if (canSearchCustomerPhone(access, "C1_PROFILES")) {
+    if (isPhoneKeyword(keyword) || (DIGITS.test(keyword) && keyword.length <= 32)) return { keyword };
+    throw new Error("CUSTOMER_FILTER_INVALID");
   }
-  if (/^[0-9]{1,9}$/.test(keyword)) return { userId: keyword };
-  return { keyword };
+  if (/^[0-9]{1,12}$/.test(keyword)) return { userId: keyword };
+  throw new Error("C1_RAW_PHONE_SEARCH_FORBIDDEN");
+}
+
+export function c1KeywordUrlValue(value: string): string {
+  if (!value) return "";
+  if (isPossibleCustomerPhone(value) && !/^[0-9a-f]{64}$/i.test(value)) return CUSTOMER_FILTER_URL_MARKER;
+  return customerFilterUrlValue(value) ?? value;
+}
+
+export function customerFilterLostFromUrl(value: string | null | undefined): boolean {
+  return value === CUSTOMER_FILTER_URL_MARKER || (!!value && isPossibleCustomerPhone(value));
 }
 
 export async function c5UserLookupQuery(keyword: string, access: CustomerPhoneAccess | null = null) {
+  const code = customerFilterUrlValue(keyword);
+  if (code) return { userId: code.slice(1) };
   if (canSearchCustomerPhone(access, "C1_PROFILES")) return { keyword };
   const digits = keyword.replace(/[^0-9]/g, "");
   if (digits.length >= 8 && digits.length <= 15 && /^[+0-9()\s-]+$/.test(keyword)) {

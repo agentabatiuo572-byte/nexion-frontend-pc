@@ -28,7 +28,7 @@ import { businessClock, businessDay, businessZone, formatBusinessTimeCompact, pa
 import { formatAccountStatus, formatC1DeviceStatus, formatC1RiskBand, formatC1SessionStatus, riskBandFromScore, riskBandTone } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { customerFilterMode, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
-import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { canReadOwnRecoveryProposal, nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -607,8 +607,9 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       const next = await fetchUserAccountActionContext(id);
       if (generation !== contextGeneration.current) return;
       if (!next.account || accountId(next.account) !== id) throw new Error("账户详情加载失败");
+      const account = next.account;
       setContext({ data: next, loading: false, error: "" });
-      setAcct(next.account);
+      setAcct(current => accountId(current) === id ? { ...parseCustomerPhoneFields(current), ...account } : account);
     } catch (cause) {
       if (generation === contextGeneration.current) setContext({ data: null, loading: false, error: readError(cause) });
     }
@@ -751,13 +752,10 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
   }), [data]);
 
   const [accountStatus, setAccountStatus] = useState<UserAccountActionStatus>("FROZEN");
-  // 账户列表的「手机号 / 用户编码」条件（PRD 第 6、7、8 条）：系统没把这张表列进能力时不出现；上面的「查找账户」单户入口照旧。
-  // 草稿在这里，接已应用条件、网址和请求的是下一项（wire-phone）。
-  const { access: phoneAccess } = useCustomerPhoneAccess();
-  const accountCustomerOn = customerFilterMode(phoneAccess, "C2_ACCOUNTS") !== "none";
-  const [customerDraft, setCustomerDraft] = useState("");
-  /** 条件不能查时筛选条下方那句（ST-19）。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
+  const customerFilter = useCustomerFilter("C2_ACCOUNTS", "accountCustomer", canReadC2);
+  const customerParams = customerFilter.params;
+  const accountCustomerOn = customerFilter.mode !== "none";
+
   const [accountPage, setAccountPage] = useState(1);
   const [accountSize, setAccountSize] = useState<number>(10);
   const [accountList, setAccountList] = useState<Block<UserPage<UserAccountActionRow>>>({ data: null, loading: canReadC2, error: "" });
@@ -765,9 +763,10 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
   const loadAccountList = useCallback(async () => {
     if (!canReadC2) return;
     const seq = ++accountListSeq.current;
+    if (!customerParams) { setAccountList({ data: null, loading: false, error: "" }); return; }
     setAccountList(block => ({ ...block, loading: true, error: "" }));
     try {
-      const page = await fetchUserAccountActionPage(accountStatus, accountPage, accountSize);
+      const page = await fetchUserAccountActionPage(accountStatus, accountPage, accountSize, customerParams.customer);
       if (seq !== accountListSeq.current) return;
       const lastPage = Math.max(1, Math.ceil(page.total / page.pageSize));
       if (page.pageNum > lastPage) { setAccountPage(lastPage); return; }
@@ -775,8 +774,8 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
     } catch (cause) {
       if (seq === accountListSeq.current) setAccountList({ data: null, loading: false, error: readError(cause) });
     }
-  }, [canReadC2, accountStatus, accountPage, accountSize]);
-  useEffect(() => { void loadAccountList(); }, [loadAccountList, authEpoch]);
+  }, [canReadC2, accountStatus, accountPage, accountSize, customerParams]);
+  useEffect(() => { void loadAccountList(); return () => { accountListSeq.current++; }; }, [loadAccountList, authEpoch]);
   const [listPage, setListPage] = useState(1);
   const [listSize, setListSize] = useState<number>(10);
   // 刷新后名单回第 1 页（C2-Q11）；账户页码超出时收回末页。
@@ -1359,7 +1358,10 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       if (fresh && !isActiveListEntry(fresh.accountList)) { toast(`这个用户现在是「${listEntryText(fresh.accountList)}」，不用再移出`, "warn"); void loadOverview(); return; }
       // 上下文里的名单行不一定带用户编码和昵称，用账户的补上，框里的「用户」不写成「—」。
       const latest = { ...entry, ...fresh?.accountList, userId: entry.userId, userNo: entry.userNo, nickname: entry.nickname };
-      openActionConfirm(removeList(listEntryWithAccount(latest, fresh?.account), fresh?.account?.status));
+      openActionConfirm(removeList({
+        ...listEntryWithAccount(latest, fresh?.account),
+        ...parseCustomerPhoneFields(fresh?.accountList),
+      }, fresh?.account?.status));
     } finally {
       setOpening("");
     }
@@ -1515,7 +1517,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
 
   /* ── 页头、待确认、带入、结论、统计带 ── */
   const header = (
-    <PageHeader pageId="C2" title="账户操作" guideContent={getCustomerPhonePageGuide("C2", customerFilterMode(phoneAccess, "C2_ACCOUNTS"), customerFilterMode(phoneAccess, "C1_ACCOUNT_DELETIONS"))} summary={<AutoGloss>冻结或恢复用户账户，管理名单和注销申请。</AutoGloss>}
+    <PageHeader pageId="C2" title="账户操作" guideContent={getCustomerPhonePageGuide("C2", customerFilterMode(customerFilter.access, "C2_ACCOUNTS"), customerFilterMode(customerFilter.access, "C1_ACCOUNT_DELETIONS"))} summary={<AutoGloss>冻结或恢复用户账户，管理名单和注销申请。</AutoGloss>}
       back={back ? <Link href={back.href} prefetch={false}><ArrowLeft size={14} aria-hidden /> {back.label}</Link> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -1666,8 +1668,15 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       {lookup.state === "not-found" && <p className="rd-weak" role="status">没有找到这个用户，核对后再查。</p>}
       {staleNotice}
       {/* 列表条件单独一条，不进上面「查找账户」的表单：那里回车是打开一个账户。 */}
-      {accountCustomerOn && <FilterBar onSubmit={() => void loadAccountList()} querying={accountList.loading} notice={customerNotice ? <CustomerFilterNotice reason={customerNotice} /> : undefined}>
-        <CustomerFilterField list="C2_ACCOUNTS" value={customerDraft} onChange={setCustomerDraft} />
+      {accountCustomerOn && <FilterBar onSubmit={() => {
+        const next = customerFilter.validate();
+        if (!next) return;
+        customerFilter.apply(next);
+        if (accountPage === 1 && !customerFilter.changed) void loadAccountList();
+        else setAccountPage(1);
+      }} querying={accountList.loading}
+        notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
+        <CustomerFilterField list="C2_ACCOUNTS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
       </FilterBar>}
       <Panel title="账户" icon={UserRound} tone="role-3" flush
         sub={accountList.data && !accountList.error ? `共 ${accountList.data.total.toLocaleString("en-US")} 个${frozenView ? "冻结" : statusName}账户 · ${zoneNote}` : zoneNote}
@@ -1809,7 +1818,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
 
   /* ── 账户抽屉 ── */
   const ctxData = context.data && accountId(context.data.account) === accountId(acct) ? context.data : null;
-  const shown = ctxData?.account ?? accounts.find((account) => accountId(account) === accountId(acct)) ?? acct;
+  const shown = acct;
   const shownId = accountId(shown);
   const shownStatus = upper(shown?.status);
   const fact = ctxData?.controlFact ?? null;

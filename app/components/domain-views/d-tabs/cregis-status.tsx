@@ -33,8 +33,8 @@ import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countTe
 import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
-import { customerFilterMode } from "@/lib/admin/customer-phone";
-import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
+import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { parseExceptionUserRows, parseExceptions, FUNDS_NETWORKS, availabilityText, findCregisEventRefund, findCregisHeldDeliveryObservation, findCregisPendingReviewCase, getCregisExceptionQueues, getCregisReviewCreditAvailability,
   getCregisFailureWait, getCregisTerminalObservationReason,
   cregisExceptionErrorCode, getCregisDeliveryWaitState, getCregisExceptionErrorMessage, getCregisHeldDepositDisposition, getCregisHoldReasonState, loadCregisHeldDeliveriesPage,
@@ -424,14 +424,18 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   const { params: depositFilters, waitingForDelivery: depositWaiting } = depositScope;
   const loading = reading || depositWaiting;
+  const customerFilter = useCustomerFilter("D1_USDT_DEPOSITS", "usdtCustomer");
+  const customerParams = customerFilter.params;
+  const customerFilterOn = customerFilter.mode !== "none";
   const load = useCallback(async (beforeId = "0") => {
+    if (!customerParams) { setPage(null); setLoading(false); return; }
     if (depositWaiting) return;
     const current = ++requestId.current;
     setLoading(true);
     setError("");
     if (beforeId === "0") setPage(null);
     try {
-      const next = await fetchD1CregisDeposits({ beforeId, ...depositFilters });
+      const next = await fetchD1CregisDeposits({ beforeId, ...depositFilters, ...customerParams });
       if (current === requestId.current) setPage((previous) => beforeId !== "0" && previous
         ? { ...next, items: [...previous.items, ...next.items] } : next);
     } catch (failure) {
@@ -439,32 +443,33 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
     } finally {
       if (current === requestId.current) setLoading(false);
     }
-  }, [depositFilters, depositWaiting]);
+  }, [depositFilters, depositWaiting, customerParams]);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, reloadKey]);
   const items = page?.items ?? [];
   const index = items.findIndex((row) => row.id === selected);
   const row = index >= 0 ? items[index] : null;
   const zone = zoneLabel();
-  /** 「手机号 / 用户编码」条件的草稿（PRD 第 6、7 条）。接逻辑：查询时用 parseCustomerFilter(…, "D1_USDT_DEPOSITS") 转成已应用条件、条件条和网址。 */
-  const [customerDraft, setCustomerDraft] = useState("");
-  /** 客户条件不能查时筛选条下方那句（ST-19）：parseCustomerFilter 的原因、CUSTOMER_FILTER_NOT_RETAINED 或读取失败，和原有提示上下排。先保持空，由 wire-phone 设置。 */
-  const [customerNotice] = useState("");
-  const customerFilterOn = customerFilterMode(useCustomerPhoneAccess().access, "D1_USDT_DEPOSITS") !== "none";
+
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
   return <>
     {/* 这张表的筛选是「手机号 / 用户编码」、发现日期和专属客服，不超过 3 个，全放主条（ST-15）。 */}
     {(customerFilterOn || advisors.delivered || advisors.showAdvisor) && <FilterBar
-      onSubmit={advisors.delivered ? () => { if (depositScope.submit() && !depositScope.changed) void load(); } : undefined}
+      onSubmit={() => {
+        const next = customerFilter.validate();
+        if (!next || !depositScope.submit()) return;
+        customerFilter.apply(next);
+        if (!depositScope.changed && !customerFilter.changed) void load();
+      }}
       querying={loading}
-      onClear={advisors.delivered ? depositScope.clear : undefined}
-      canClear={depositScope.narrows || depositScope.changed}
-      applied={scopeChips(depositScope, "发现日期", advisorOptions)}
-      result={depositScope.changed ? "条件未应用" : undefined}
+      onClear={() => { depositScope.clear(); customerFilter.clear(); }}
+      canClear={depositScope.narrows || depositScope.changed || !!customerFilter.value || customerFilter.changed}
+      applied={[...scopeChips(depositScope, "发现日期", advisorOptions), ...customerFilterChip(customerFilter)]}
+      result={depositScope.changed || customerFilter.changed ? "条件未应用" : undefined}
       end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
-      notice={withCustomerNotice(depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice, customerNotice)}
+      notice={withCustomerNotice(depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice, customerFilter.notice)}
     >
-      <CustomerFilterField list="D1_USDT_DEPOSITS" value={customerDraft} onChange={setCustomerDraft} />
+      <CustomerFilterField list="D1_USDT_DEPOSITS" value={customerFilter.draft} onChange={customerFilter.setDraft} />
       {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
       {advisors.showAdvisor && <ScopeAdvisorField inline filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
     </FilterBar>}
@@ -1126,7 +1131,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                 { bankManualAuthEpoch: authEpoch }));
               if (authEpoch === adminAuthLifecycleEpoch() && row.status === "DUST_HOLD"
                   && String(row.cid) === request.cid && String(row.id) === request.sourceId) {
-                setClaim(lowAmountSource({ ...row, d1User: parseCregisUser(row, row.userId,
+                setClaim(lowAmountSource({ ...row, ...parseCustomerPhoneFields(row), d1User: parseCregisUser(row, row.userId,
                   () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
               }
             }
@@ -1312,7 +1317,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       const row = exceptionObject(await financeAdminRequest<unknown>(`/cregis/low-amount-target/${exceptionId(target.cid)}`, { bankManualAuthEpoch: authEpoch }));
       if (intent !== reviewIntent.current || authEpoch !== adminAuthLifecycleEpoch()) return;
       if (row.status === "DUST_HOLD") {
-        setClaim(lowAmountSource({ ...row, d1User: parseCregisUser(row, row.userId, () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
+        setClaim(lowAmountSource({ ...row, ...parseCustomerPhoneFields(row), d1User: parseCregisUser(row, row.userId, () => { throw new Error("收到的原充值资料不完整"); }, "mark-unreadable") }));
         return;
       }
     }
@@ -1826,7 +1831,7 @@ function parseReviewEvidence(value: unknown, cid: string, network?: FundsNetwork
   if (network && row.network !== network) {
     throw new Error("读到的证据和这笔充值的网络对不上，请刷新证据后再核对。");
   }
-  return { ...row, cid: row.cid, network: row.network, evidenceHash: row.evidenceHash, d1User: parseCregisUser(row, row.userId, invalid) };
+  return { ...row, ...parseCustomerPhoneFields(row), cid: row.cid, network: row.network, evidenceHash: row.evidenceHash, d1User: parseCregisUser(row, row.userId, invalid) };
 }
 
 const reviewQuery = (network?: string | null, lowAmount = false) => network ? `?network=${network}${lowAmount ? "&lowAmount=true" : ""}` : "";
