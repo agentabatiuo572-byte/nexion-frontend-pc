@@ -29,6 +29,7 @@ import { formatAccountStatus, formatC1DeviceStatus, formatC1RiskBand, formatC1Se
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { customerFilterMode, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { canReadOwnRecoveryProposal, nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -1514,7 +1515,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
 
   /* ── 页头、待确认、带入、结论、统计带 ── */
   const header = (
-    <PageHeader pageId="C2" title="账户操作" summary={<AutoGloss>冻结或恢复用户账户，管理名单和注销申请。</AutoGloss>}
+    <PageHeader pageId="C2" title="账户操作" guideContent={getCustomerPhonePageGuide("C2", customerFilterMode(phoneAccess, "C2_ACCOUNTS"), customerFilterMode(phoneAccess, "C1_ACCOUNT_DELETIONS"))} summary={<AutoGloss>冻结或恢复用户账户，管理名单和注销申请。</AutoGloss>}
       back={back ? <Link href={back.href} prefetch={false}><ArrowLeft size={14} aria-hidden /> {back.label}</Link> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}

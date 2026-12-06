@@ -52,6 +52,7 @@ import {
 import type { ActionConfirmReq, CCtx } from "./types";
 import { customerFilterMode, customerIdentityDisplay } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { CustomerFilterNotice, CustomerPhone } from "../customer-cell";
 
 const OPERATOR = currentAdminOperator;
@@ -1471,7 +1472,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     })} />;
 
   return <>
-    <PageHeader pageId="C3" title="余额与资产调整" summary={<AutoGloss>补偿或纠错时增减用户余额，另一位管理员批准后才入账。</AutoGloss>}
+    <PageHeader pageId="C3" title="余额与资产调整" guideContent={getCustomerPhonePageGuide("C3", customerFilterMode(phoneAccess, "C3_ACCOUNTS"))} summary={<AutoGloss>补偿或纠错时增减用户余额，另一位管理员批准后才入账。</AutoGloss>}
       back={back ? <Link className="rd-link" href={back.href} prefetch={false}>{back.label}</Link> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}

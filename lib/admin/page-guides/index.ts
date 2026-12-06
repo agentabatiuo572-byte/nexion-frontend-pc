@@ -1,5 +1,6 @@
 import { permName } from "@/lib/admin/rbac-labels";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY } from "../operator-copy";
+import type { CustomerFilterMode } from "../customer-phone";
 
 /**
  * 「这页怎么用」的内容，按页面编号取（CP-89，TX-37）。
@@ -1248,7 +1249,7 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
   C5: {
     purpose: "查用户登录、支付密码与手机换机，按区处置。",
     tasks: [
-      { title: "处理登录设备", steps: ["搜索后点「查看安全信息」，核对昵称、编码与脱敏手机号", "在设备行点「退出该设备」，或查看详情", "核对对象和后果，写理由确认；全部设备退出需另一位超级管理员批准"] },
+      { title: "处理登录设备", steps: ["搜索后点「查看安全信息」，核对昵称、手机号和用户编码", "在设备行点「退出该设备」，或查看详情", "核对对象和后果，写理由确认；全部设备退出需另一位超级管理员批准"] },
       { title: "处理支付密码异常", steps: ["切到「支付密码」，查看规则或异常列表", "打开异常详情，核对验证记录与处置审计", "有对应权限时解除锁定或异常标记，到操作记录核对结果"] },
       { title: "处理手机换机", steps: ["切到「手机换机」，核对绑定、资格与当前申请", "核实关联客服记录，再选择次数或间隔豁免签发一次授权", "授权有效 24 小时、一次使用；用户须回 App 主动确认换机"] },
     ],
@@ -1431,6 +1432,33 @@ export function getC1PageGuide({ funds, sponsor, phone = false }: { funds: boole
       .filter((term) => funds || !["提现中", "累计充值 / 提现"].includes(term.name))
       .map((term) => term.name === "最近登录" ? { ...term, text: "最近一次登录的时间；有 IP 权限时下面一行是 IP。" } : term),
   };
+}
+
+/**
+ * C2、C3、C5、E5、K1 按客户手机号能力写（PRD 第 6、8、9 条）：条件模式能按手机号查时才写手机号；系统没开放时不提按手机号查，没出现的条件不写。
+ * mode 是这页主表的条件模式（C5 用 C1_PROFILES 的），deletions 是 C2 页里注销申请表的。
+ */
+export function getCustomerPhonePageGuide(pageId: "C2" | "C3" | "C5" | "E5" | "K1", mode: CustomerFilterMode, deletions: CustomerFilterMode = "none"): PageGuideContent {
+  const guide = PAGE_GUIDES[pageId];
+  const phone = mode === "phone-or-user-code";
+  const by = (value: CustomerFilterMode) => value === "phone-or-user-code" ? "手机号或用户编码" : "用户编码";
+  const [first, second, ...rest] = guide.tasks;
+  if (pageId === "C2") return {
+    ...guide,
+    tasks: [
+      mode === "none" ? first : { ...first, steps: [`在「账户处置」的查找框输入用户编码，或在账户列表上方按${by(mode)}筛选后点一行`, ...first.steps.slice(1)] },
+      deletions === "none" ? second : { ...second, steps: [`切到「注销申请」，要找某位用户时按${by(deletions)}筛选，点一条申请`, ...second.steps.slice(1)] },
+      ...rest,
+    ],
+  };
+  if (pageId === "C3") return phone ? { ...guide, tasks: [{ ...first, steps: ["在「发起调整」搜手机号、用户编码、昵称或邀请码，点选用户", ...first.steps.slice(1)] }, second, ...rest] } : guide;
+  if (pageId === "C5") return phone ? {
+    ...guide,
+    tasks: [{ ...first, steps: ["输入手机号、用户编码、昵称或推荐码，点「查看安全信息」，核对昵称、手机号和用户编码", ...first.steps.slice(1)] }, second, ...rest],
+    terms: guide.terms.map((term) => term.name === "原始手机号搜索" ? { name: "按手机号搜索", text: "完整号码或末尾至少 4 位交给系统按手机号查，不写进网址。" } : term),
+  } : guide;
+  if (pageId === "E5") return mode === "none" ? guide : { ...guide, tasks: [{ ...first, steps: [first.steps[0], `需要按商品或${by(mode)}查时展开更多筛选`, ...first.steps.slice(2)] }, second, ...rest] };
+  return mode === "none" ? guide : { ...guide, tasks: [first, { ...second, steps: [second.steps[0], `只看一位用户时，在表格上方填${by(mode)}，按回车或点「查询」`, ...second.steps.slice(1)] }, ...rest] };
 }
 
 export function getA8PageGuide(canReadRoles: boolean): PageGuideContent {

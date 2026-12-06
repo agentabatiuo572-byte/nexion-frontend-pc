@@ -16,6 +16,9 @@ import { E5CommandScope, E5DeviceActions, E5PendingMark, E5Slots } from "./e5-de
 import { E5_STATES, e5StateNote, e5TaskReasonText } from "./e5-device-state";
 import type { EViewCtx } from "./types";
 import { CustomerCell, CustomerFilterField, CustomerFilterNotice, CustomerText } from "../customer-cell";
+import { customerFilterMode } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { amountDisplay } from "@/lib/format";
 
 const SOURCES: Record<string, string> = { ORDER: "购买", TRADE_IN: "置换", TRIAL: "试用转正", PROMOTION_GIFT: "赠送" };
@@ -132,6 +135,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   const [keyword, setKeyword] = useState("");
   // 「手机号 / 用户编码」条件（PRD 第 6、7、8 条），放在「更多筛选」第一项。草稿在这里，接已应用条件、网址和请求的是下一项（wire-phone）。
   const [customerDraft, setCustomerDraft] = useState("");
+  const { access: phoneAccess } = useCustomerPhoneAccess();
   /** 条件不能查时筛选条下方那句（ST-19）。先保持空，由 wire-phone 设置。 */
   const [customerNotice] = useState("");
   const [rows, setRows] = useState<E5Device[]>([]);
@@ -271,7 +275,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   const pageLayout = rows.length ? { noRange: !rows.some(row => row.monthlyTarget && row.monthlyTarget.rangeLowUsdt !== null && row.monthlyTarget.rangeHighUsdt !== null), noTask: !rows.some(row => row.currentTask) } : null;
   const layout = pageLayout ?? tableLayout;
   if (pageLayout && (pageLayout.noRange !== tableLayout?.noRange || pageLayout.noTask !== tableLayout?.noTask)) setTableLayout(pageLayout);
-  return <RdPage><PageHeader pageId="E5" title="设备管理" summary={roleReadOnly || simOff ? "查看用户设备的运行状态和本月到账。" : "看用户设备运行、到账，处理激活和停用。"} meta={<span className="rd-toolbar">{readAt ? <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开、筛选和点「刷新」时加载，不自动刷新。" /></span> : null}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || overviewLoading} onClick={() => void refresh()}>刷新</Button></span>} readOnly={roleReadOnly ? `你只能查看；修改需要「${permName("device_e5_write")}」等权限` : undefined} />
+  return <RdPage><PageHeader pageId="E5" title="设备管理" guideContent={getCustomerPhonePageGuide("E5", customerFilterMode(phoneAccess, "E5_DEVICES"))} summary={roleReadOnly || simOff ? "查看用户设备的运行状态和本月到账。" : "看用户设备运行、到账，处理激活和停用。"} meta={<span className="rd-toolbar">{readAt ? <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开、筛选和点「刷新」时加载，不自动刷新。" /></span> : null}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || overviewLoading} onClick={() => void refresh()}>刷新</Button></span>} readOnly={roleReadOnly ? `你只能查看；修改需要「${permName("device_e5_write")}」等权限` : undefined} />
     {!ctx.canReadE5 ? <BlockState state="denied" title="没有查看设备的权限" /> : <E5CommandScope ctx={ctx} refresh={refresh} readBack={readBack} toast={ctx.toast} writeBlock={readingCurrent ? "正在加载当前设备状态" : error ? "设备列表读取失败，请先点「重试」" : undefined}>
       <Panel plain className="e5-summary" aria-label="用户设备概览与状态分布">
       {overview?.total !== 0 && <Conclusion state={overviewError || attentionTotal ? "warn" : overview ? "neutral" : "unknown"} icon={Boxes} explain={<><p>这里是用户通过购买、置换、试用转正、赠送得到的设备，不含手机；统计不随筛选变。</p><p>手机在{reach("/devices/compute-config", "device_e5_read") ? <Link href="/devices/compute-config">手机算力配置</Link> : "手机算力配置"}的用户手机里。</p><p>等待启动含待激活、等待初始化、旧任务未结清，后两者点「激活」解决不了。</p><p>其他含等待配置、已暂停、停用中、已解绑、出错重试中、任务已关闭。</p></>}>

@@ -44,6 +44,7 @@ import type { ActionConfirmReq, KCtx } from "./types";
 import { CustomerCell, CustomerFilterField, CustomerFilterNotice } from "../customer-cell";
 import { customerFilterMode } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
+import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { amountDisplay } from "@/lib/format";
 
 const fmt = (n: number) => n.toLocaleString("en-US");
@@ -1801,7 +1802,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
   return (
     <>
-      <PageHeader pageId="K1" title="多账户风险排查" summary="找出可能是同一人的账户，判断后处置。"
+      <PageHeader pageId="K1" title="多账户风险排查" summary="找出可能是同一人的账户，判断后处置。" guideContent={getCustomerPhonePageGuide("K1", customerFilterMode(phoneAccess, "K1_PROTECTED_EARNINGS"))}
         meta={<span className="rd-toolbar">
           {shownReadAt && <span>{shownReadAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content={tab === "earnings" ? "打开和点「刷新」时加载，不自动刷新。" : <>打开和点「刷新」时加载，不自动刷新。<br />上次成功检查 {overview?.lastSuccessfulCheckAt ? formatBusinessTimeCompact(overview.lastSuccessfulCheckAt, "—") : "暂无成功检查记录"}</>} /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || protectedEntriesLoading} onClick={() => { reloadOverview(); void refreshProtectedEntries(); }}>刷新</Button>
