@@ -112,7 +112,7 @@ function DeviceStatus({ device: d, detail = false }: { device: E5Device; detail?
   const sameAsOwnership = d.ownershipStatus === "REFUNDED" && d.pausedReason.trim().toUpperCase() === "ORDER_REFUND" || d.ownershipStatus === "REVOKED" && d.pausedReason.trim().toUpperCase() === "PROMOTION_REFUND";
   const paused = (d.simState === "STOPPED" || d.simState === "UNBOUND") && (["deactivate", "unbind", "recycle", "replace"].includes(d.pausedReason.trim().toLowerCase()) || sameAsOwnership) ? "" : d.pausedReason;
   // 运营「暂停该用户」的理由单独存（opsPauseReason）。已解绑的不再归原用户（任务关闭时看归属），停用中只说停用，都不列。
-  const opsPause = d.opsPaused && d.simState !== "UNBOUND" && d.simState !== "CLOSING" && d.ownershipStatus !== "UNBOUND" ? d.opsPauseReason || "未记录理由" : "";
+  const opsPause = d.opsPaused && d.simState !== "UNBOUND" && d.simState !== "CLOSING" && d.ownershipStatus !== "UNBOUND" ? d.opsPauseReason || "—" : "";
   const specific = d.simState !== "SIM_OFF" && (d.simState === "ERROR" || !!paused || !!opsPause);
   const reason = <>{d.simState === "ERROR" ? <><p>错误原因：{e5TaskReasonText(d.simLastError)}</p><p>下次自动重试：{d.simNextActionAt ? formatBusinessTimeCompact(d.simNextActionAt) : "等系统安排"}</p><p>系统每 30 秒自动重试。</p></> : <>{paused && <p>暂停原因：{pausedReasonText(paused)}</p>}{opsPause && <p>运营暂停：{opsPause}</p>}<p>{d.simState === "WAITING_CONFIG" && detail && reach("/devices/tasks") ? <>没有可用任务，<Link href="/devices/tasks">去任务池核对</Link>。停跑期间不计收益、不补发。</> : note.reason}</p></>}</>;
   return <div className="e5-state"><div className="e5-task-head"><StatusTag tone={value.tone} icon={value.icon}>{label}</StatusTag>{specific && !detail && <Explain label={`${label}的原因`} content={reason} />}</div>
