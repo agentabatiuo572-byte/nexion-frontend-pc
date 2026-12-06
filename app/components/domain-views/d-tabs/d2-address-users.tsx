@@ -84,13 +84,13 @@ function RelationCell({ record }: { record: WithdrawalAddressUser }) {
 function UserCell({ record, href, advisor }: { record: WithdrawalAddressUser; href?: string; advisor: boolean }) {
   const nick = record.nickname?.trim() ? operatorNicknameText(record.nickname.trim()) : "";
   const code = record.userNo ?? record.userId;
-  const advisorText = record.supportAdvisorName ? advisorFullText(record.supportAdvisorName, record.supportAdvisorAccount) : "暂无专属客服";
+  const advisorText = record.supportAdvisorName ? advisorFullText(record.supportAdvisorName, record.supportAdvisorAccount) : "无";
   return <Cell title={`${nick ? `${nick} · ` : ""}${code}${advisor ? `\n专属客服：${advisorText}` : ""}`}
     main={<span className="d2-addr-user">
       {nick ? <span className="rd-cell-clip">{nick}</span> : <span className="rd-weak">—</span>}
       {href ? <Link className="rd-link" data-mono="" href={href} prefetch={false}>{code}</Link> : <span data-mono="">{code}</span>}
     </span>}
-    sub={advisor ? record.supportAdvisorName ? <AdvisorName clip name={record.supportAdvisorName} account={record.supportAdvisorAccount} /> : <AdvisorNone /> : undefined} />;
+    sub={advisor ? record.supportAdvisorName ? <AdvisorName clip name={record.supportAdvisorName} account={record.supportAdvisorAccount} /> : <AdvisorNone labeled /> : undefined} />;
 }
 
 export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilterUser }: {
@@ -188,7 +188,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                     <Table label="关联用户">
                       <thead><tr>
                         <Th sticky="start" className="d2-addr-col-user">{showAdvisor ? <>用户 · 专属客服<Explain label="专属客服的说明"
-                          content="第二行是现在负责这位用户的专属客服，名字后面是客服账号；没有写「暂无专属客服」。" /></> : "用户"}</Th>
+                          content="第二行是现在负责这位用户的专属客服，名字后面是客服账号；没有写「无专属客服」。" /></> : "用户"}</Th>
                         <Th>关系和提现（{zone}）<Explain label="关系和提现的说明"
                           content={`第一行是这个用户和这个地址的绑定，几条网络都绑定过时点「+n」看全部；第二行只算向这个地址的提现，任何状态都算笔数，「${PAID}」是钱已到账的笔数。`} /></Th>
                         <Th sticky="end" align="right">操作</Th>
