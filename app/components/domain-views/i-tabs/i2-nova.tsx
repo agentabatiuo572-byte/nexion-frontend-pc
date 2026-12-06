@@ -508,7 +508,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
   const displayOf = (key: string) => { const n = novas.find((x) => x.key === key); return n ? channelName(n.key, n.name) : key; };
   const tplFact = (ch: string) => {
     const t = tplOf(ch);
-    return t ? `${t.name} · ${t.v}（${TEMPLATE_STATE_TEXT[tplStatus(ch)] ?? tplStatus(ch)}）` : "没有模板";
+    return t ? `${t.name} · ${t.v}（${TEMPLATE_STATE_TEXT[tplStatus(ch)] ?? tplStatus(ch)}）` : "无";
   };
 
   // ── 单频道 停用 / 启用:走操作确认(不传 edit) ──
@@ -901,11 +901,11 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
       .finally(() => active && setEventLoading(false));
     return () => { active = false; };
   }, [actions.listI2SocialEvents, data, eventPage, eventRefreshKey, eventStatusFilter, eventTypeFilter, toast]);
-  const optionLabel = (options: { value: string; label: string }[], value: string) =>
-    options.find((option) => option.value === value)?.label ?? "类型未知";
+  const optionLabel = (options: { value: string; label: string }[], value: string, unknown = "类型未知") =>
+    options.find((option) => option.value === value)?.label ?? unknown;
   const statusLabel = (value: string) => SOCIAL_EVENT_STATUS_OPTIONS.find((option) => option.value === value)?.label
     ?? ({ ACTIVE: "已验证", DISABLED: "已停用", EXPIRED: "已过期" } as Record<string, string>)[value]
-    ?? "状态未知";
+    ?? "未知";
   const formatEventTime = (value?: string | null) => formatBusinessTimeCompact(value, "—");
   const canRestoreEvent = (expiresAt: string) => new Date(expiresAt).getTime() > Date.now();
   type SocialEvent = (typeof SOCIAL_EVENTS)[number];
@@ -913,15 +913,27 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
   const noteText = (note?: string) => !note ? "来源已核验" : note === "LEGACY_COMPLETED" ? "提现已完成（历史状态）" : note === "SUCCESS" ? "提现已完成" : note.replace(/^(V\d+)→(V\d+)$/, "$1 → $2");
   // 表格一行：第一行是「类型 · 金额或变化」，第二行是谁、在哪、来源备注。
   const eventHead = (event: SocialEvent) => [eventType(event), event.amountDisplay || (event.eventType === "vrank" ? noteText(event.sourceNote) : "")].filter(Boolean).join(" · ");
+  /** 表格第一行的值按信息类别上色（06 VS-17）：提现、创世节点成交的金额区间青色，V 等级紫色；币种、人数区间这些参考信息照原样。 */
+  const eventHeadCell = (event: SocialEvent) => {
+    if ((event.eventType === "withdrawal" || event.eventType === "genesis") && event.amountDisplay) {
+      const [, band = event.amountDisplay, unit] = /^(.*?)(\s+[A-Za-z]+)?$/.exec(event.amountDisplay) ?? [];
+      return <>{eventType(event)} · <span className="rd-cat-flow">{band}</span>{unit}</>;
+    }
+    if (event.eventType === "vrank" && !event.amountDisplay && event.sourceNote) {
+      return <>{eventType(event)} · {noteText(event.sourceNote).split(/(V\d+)/).map((part, index) => index % 2 ? <span key={index} className="rd-cat-level">{part}</span> : part)}</>;
+    }
+    return eventHead(event);
+  };
   const eventWho = (event: SocialEvent) => [event.actorDisplay, event.cityDisplay, event.eventType === "vrank" || !event.sourceNote ? "" : noteText(event.sourceNote)].filter(Boolean).join(" · ") || "来源已核验";
   const eventText = (event: SocialEvent) => [event.actorDisplay, event.cityDisplay, event.amountDisplay].filter(Boolean).join(" · ") || "聚合事件";
-  const eventType = (event: SocialEvent) => operatorCopyText(event.eventTypeLabel || optionLabel(SOCIAL_EVENT_TYPE_OPTIONS, event.eventType));
+  /** 前面已有「类型」二字的字段传 "未知"（05 TX-40）；表格第一行前面没有，仍写「类型未知」。 */
+  const eventType = (event: SocialEvent, unknown?: string) => operatorCopyText(event.eventTypeLabel || optionLabel(SOCIAL_EVENT_TYPE_OPTIONS, event.eventType, unknown));
   const eventTag = (status: string) => status === "ACTIVE" ? <StatusTag tone="ok">{statusLabel(status)}</StatusTag>
     : <StatusTag tone="done">{statusLabel(status)}</StatusTag>;
   const eventFacts = (event: SocialEvent, change?: { to: string; tone?: "warn" }) => (
     <Facts>
       <Fact k="事件">{`#${event.id} · ${eventText(event)}`}</Fact>
-      <Fact k="类型">{eventType(event)}</Fact>
+      <Fact k="类型">{eventType(event, "未知")}</Fact>
       <Fact k="状态">{change ? <Change from={statusLabel(event.status)} to={change.to} tone={change.tone} /> : statusLabel(event.status)}</Fact>
       <Fact k="过期时间">{`${formatEventTime(event.expiresAt)}（${businessZone().label}）`}</Fact>
     </Facts>
@@ -1313,9 +1325,12 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
           <tbody>
             {templatePager.pageRows.map((t) => {
               const st = tplStatus(t.ch);
+              // 主文字是运营填的模板名（TX-06）；第二行是频道和版本，模板名就是频道名时不再拼一遍频道（TX-40）。
+              const channel = displayOf(t.ch);
+              const tplWhere = t.name.trim() === channel ? t.v : `${channel} · ${t.v}`;
               return (
                 <Tr key={t.ch} selected={t.ch === detailTpl} onOpen={() => setDetailTpl(t.ch)}>
-                  <Td><Cell main={t.name} sub={`${displayOf(t.ch)} · ${t.v}`} title={t.name} /></Td>
+                  <Td><Cell main={t.name} sub={<>{t.name.trim() === channel ? null : `${channel} · `}<span data-mono="">{t.v}</span></>} title={`${t.name} · ${tplWhere}`} /></Td>
                   <Td><TemplateTag state={st} /></Td>
                   <Td><span className="i2-lang-chips">
                     {([["中", t.titleZh, t.bodyZh, requiredLanguages.includes("zh")], ["越", t.titleVi, t.bodyVi, requiredLanguages.includes("vi")], ["英", t.titleEn, t.bodyEn, true]] as const).map(([label, title, body, req]) => (
@@ -1382,7 +1397,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
           ? <BlockState state="empty" title="还没有真实事件" detail={`没有素材就不发送，不会造假内容。${canWriteI2 ? "点「同步事件」取新事件。" : ""}`} />
           : <Table label="真实事件" className="i2-event-table">
             <thead>
-              <tr><Th>事件</Th><Th>状态</Th><Th>发生时间</Th><Th>过期时间</Th><Th align="right">投递</Th>{canWriteI2 && <Th sticky="end">操作</Th>}</tr>
+              <tr><Th>事件</Th><Th>状态</Th><Th>发生时间</Th><Th>过期时间</Th><Th align="right">投递（次）</Th>{canWriteI2 && <Th sticky="end">操作</Th>}</tr>
             </thead>
             <tbody>
               {eventError ? <TableMessage columns={canWriteI2 ? 6 : 5} role="alert">
@@ -1392,11 +1407,11 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
                   : visibleEventTotal === 0 ? <TableMessage columns={canWriteI2 ? 6 : 5}>这个筛选下没有事件</TableMessage>
                     : visibleSocialEvents.map((event) => (
                       <Tr key={event.id} selected={event.id === detailEvent} onOpen={() => setDetailEvent(event.id)}>
-                        <Td grow><Cell main={eventHead(event)} sub={eventWho(event)} title={`${eventHead(event)} · ${eventWho(event)}`} /></Td>
+                        <Td grow><Cell main={eventHeadCell(event)} sub={eventWho(event)} title={`${eventHead(event)} · ${eventWho(event)}`} /></Td>
                         <Td>{eventTag(event.status)}</Td>
                         <Td><Cell num main={<ListTime value={event.occurredAt} />} /></Td>
                         <Td><Cell num main={<ListTime value={event.expiresAt} />} sub={event.status === "DISABLED" && !canRestoreEvent(event.expiresAt) ? "已到期，不能恢复" : undefined} /></Td>
-                        <Td align="right"><Cell num main={`${event.dispatchCount ?? 0} 次`} /></Td>
+                        <Td align="right"><Cell num main={(event.dispatchCount ?? 0).toLocaleString()} /></Td>
                         {canWriteI2 && <Td sticky="end"><span className="rd-row-actions">
                           {event.status === "ACTIVE" && <Button size="sm" disabledReason={lockReason(`event:${event.id}`) || (eventBusy !== null ? "等当前操作完成" : undefined)} onClick={() => changeSocialEventStatus(event, "DISABLED")}>停用</Button>}
                           {event.status === "DISABLED" && canRestoreEvent(event.expiresAt) && <Button size="sm" disabledReason={lockReason(`event:${event.id}`) || (eventBusy !== null ? "等当前操作完成" : undefined)} onClick={() => changeSocialEventStatus(event, "ACTIVE")}>恢复</Button>}
@@ -1489,7 +1504,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
             <Facts>
               <Fact k="事件">{eventText(event)}</Fact>
               <Fact k="来源备注">{noteText(event.sourceNote)}</Fact>
-              <Fact k="类型">{eventType(event)}</Fact>
+              <Fact k="类型">{eventType(event, "未知")}</Fact>
               <Fact k="状态">{statusLabel(event.status)}</Fact>
               <Fact k="发生时间">{formatEventTime(event.occurredAt)}</Fact>
               <Fact k="过期时间">{formatEventTime(event.expiresAt)}</Fact>

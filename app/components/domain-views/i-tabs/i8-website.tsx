@@ -15,6 +15,7 @@ import {
   type WebsiteSkuOverride,
 } from "@/lib/admin/i8-website-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { amountDisplay } from "@/lib/format";
 
 type TabId = "sync" | "skus" | "history" | "announcement" | "faq" | "revisions";
 
@@ -355,6 +356,8 @@ export function I8Website() {
           >
             {saving ? "保存发布中…" : dirty ? "保存并即时生效 *" : "保存并即时生效"}
           </button>
+          {/* 整页没有写权限时页头右下写一句（ST-39、OP-125、PG-18）；版本记录每行不再写「只读」。 */}
+          {!canWrite && <span style={{ flexBasis: "100%", textAlign: "right", fontSize: 12, color: "var(--v5-ink-3)" }}>你只能查看；修改需要「官网管理」写权限</span>}
         </div>
       </section>
 
@@ -468,7 +471,7 @@ export function I8Website() {
                     <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-warning-soft)", color: "var(--v5-warning)" }}>半同步（设备/任务可同步 H9）</span>
                   </td>
                   <td style={{ padding: "10px 12px", fontSize: 13, borderBottom: "1px solid var(--v5-border)", color: "var(--v5-ink-2)" }}>
-                    国家数支持文本（当前：{draft.stats.countries}）
+                    国家数支持文本：{draft.stats.countries}
                   </td>
                 </tr>
                 <tr>
@@ -705,7 +708,7 @@ export function I8Website() {
         >
           <div>
             <h2 style={{ margin: 0, fontSize: 15, fontWeight: 600 }}>
-              官网产品卡片配置（仅同步 E1 已上架商品 · 共 {overview.synced.e1ActiveSkus.length} 款）
+              官网产品卡片配置
             </h2>
             <p style={{ margin: "4px 0 0", fontSize: 12, color: "var(--v5-ink-3)" }}>
               价格自动同步 E1，下架商品已自动过滤（{overview.synced.e1OffShelfCount} 款）；官网 3:2 标准图、桌面叠卡宽幅图、简短文案按 9 语独立维护，算力倍率可微调，绝不影响 App 图。
@@ -744,8 +747,8 @@ export function I8Website() {
                     <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
                       <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
                         <strong style={{ fontSize: 14 }}>{sku.name}</strong>
-                        <span style={{ padding: "2px 8px", borderRadius: 999, fontSize: 12, background: "var(--v5-success-soft)", color: "var(--v5-success)" }}>
-                          来自 E1：${Number(sku.priceUsd).toLocaleString("en-US")} · 已上架
+                        <span style={{ fontSize: 13, color: "var(--v5-ink-2)" }}>
+                          {`${amountDisplay(sku.priceUsd)} USDT`}
                         </span>
                         <span style={{ fontSize: 12, color: "var(--v5-ink-3)", fontFamily: "var(--font-jet-mono)" }}>
                           SKU: {sku.skuId}
@@ -1379,7 +1382,7 @@ export function I8Website() {
                           回滚到此版
                         </button>
                       ) : (
-                        <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>只读</span>
+                        <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>—</span>
                       )}
                     </td>
                   </tr>
