@@ -984,7 +984,7 @@ function G3MarketEditor() {
   const retiredRows = ([
     { key: "volatilityPct", what: "当天配置里的波动幅度", value: volatilityOverride === null ? null : `±${pctText(volatilityOverride)}`,
       open: () => adj("volatilityPct", "波动幅度", rawValue(volatilityOverride), "") },
-    { key: "oracle", what: "内部定价或外部价格来源", value: oracle === "内部做市" ? "内部定价" : oracle === "外部喂价" ? "外部价格来源" : oracle === "—" ? null : "价格来源未知",
+    { key: "oracle", what: "内部定价或外部价格来源", value: oracle === "内部做市" ? "内部定价" : oracle === "外部喂价" ? "外部价格来源" : oracle === "—" ? null : "未知",
       open: () => openDirect({ action: "override", key: "oracle", current: oracle }) },
     { key: "deviationPct", what: "现价和外部价格相差多少算偏离", value: deviationOverride === null ? null : pctText(deviationOverride),
       open: () => adj("deviationPct", "偏离告警阈值", rawValue(deviationOverride), "") },
@@ -1102,7 +1102,7 @@ function G3MarketEditor() {
 
   const controls = [...overview.controls].sort((a, b) => (CONTROL_ORDER.indexOf(a.key) + 99) % 99 - (CONTROL_ORDER.indexOf(b.key) + 99) % 99);
   const controlCopy: Record<string, { name: string; what: string; when: string; effect: string; value: (value: string) => string }> = {
-    pin: { name: "固定生效日", what: "把价格固定在七天里的某一天，自动推进停下", when: "固定到比现价高的一天要审批，其余直接生效", effect: "固定后按那天的目标价发布现价；选「不固定」现价不变，之后在排程已配置、没有暂停时按排程推进", value: (value) => value === "未钉住" ? "不固定" : `固定在 ${value}` },
+    pin: { name: "固定生效日", what: "把价格固定在七天里的某一天，自动推进停下", when: "固定到比现价高的一天要审批，其余直接生效", effect: "固定后按那天的目标价发布现价；选「不固定」现价不变，之后在排程已配置、没有暂停时按排程推进", value: (value) => value === "未钉住" ? "不固定" : value },
     schedule: { name: "自动按日推进", what: "每天几点切换到下一天的目标价，时区写在时刻后面，不写按 UTC", when: "已有排程直接保存，从下一次排程时刻起按新时间；第一次配置要另一位超级管理员批准", effect: "只改切换时间，现价不当场变；同一个 UTC 日期最多推进一次", value: (value) => value === "" ? "未配置" : value },
     loop: { name: "D7 之后", what: "七天走完后回到 D1 循环，还是一直用 D7", when: "确认后立即保存，到 D7 之后的那次推进才用上", effect: "只决定 D7 之后怎么走，现价不变；停在末值不是暂停", value: (value) => value },
   };
@@ -1138,7 +1138,7 @@ function G3MarketEditor() {
             <p>和计划价差多少：（现价 − 今天计划价）÷ 今天计划价。现价 {priceMissing ? "—" : `${price(overview.currentPrice)} USDT`}，今天 D{curDay} 计划价 {price(todayTarget)} USDT。</p>
           </>} />
         <Stat tone={paused || runtimeStatus.tone === "warn" ? "warn" : "role-3"} icon={paused ? PauseCircle : pinned ? PinIcon : Activity} label="运行方式" value={runtimeStatus.label}
-          sub={`今天 D${curDay} / 7 · ${scheduleMissing ? "自动推进未配置" : schedV}`}
+          sub={`今天 D${curDay} / 7${scheduleMissing && !paused && !pinned ? "" : ` · ${scheduleMissing ? "自动推进未配置" : schedV}`}`}
           explain="暂停优先，其次固定，再次按排程推进。排程实际执行了没有，看「运行方式」里的排程执行情况。" />
         <Stat tone="role-4" icon={Star} label="本周最高目标价" value={price(peak)} unit="USDT"
           sub={peakDay >= 0 ? `D${peakDay + 1}` : undefined}

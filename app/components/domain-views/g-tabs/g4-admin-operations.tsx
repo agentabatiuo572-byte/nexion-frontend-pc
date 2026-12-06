@@ -294,11 +294,11 @@ export default function G4AdminOperations({ ctx, refreshVersion = 0, blocked = f
         <tbody>
           {data.simulations.map((row) => <tr key={row.id}>
             <Td><Cell main={<span data-mono>{row.simulationNo}</span>} title={row.simulationNo} /></Td>
-            <Td>{sideText(row.side)}</Td>
+            <Td>{row.side === "BUY" ? "买入" : row.side === "SELL" ? "卖出" : "未知"}</Td>
             <Td align="right"><Cell num main={g4Count(String(row.quantity))} /></Td>
             <Td align="right"><Cell num main={g4Amount(String(row.unitPrice))} /></Td>
-            <Td align="right"><Cell num main={g4Amount(String(row.notional))} /></Td>
-            <Td><StatusTag tone="neutral" icon={FlaskConical}>{row.recordType === "SIMULATED" ? "模拟记录" : "类型未知"}</StatusTag></Td>
+            <Td align="right"><Cell num main={<span className={Number(row.notional) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{g4Amount(String(row.notional))}</span>} /></Td>
+            <Td><StatusTag tone="neutral" icon={FlaskConical}>{row.recordType === "SIMULATED" ? "模拟记录" : "未知"}</StatusTag></Td>
             <Td><Cell main={row.operator} title={row.operator} /></Td>
             {canWrite && <Td align="right" data-fit=""><Button size="sm" disabled={blocked || readFailed || !!session && listG4DirectCommands(session.adminId).some(command => g4DirectObject(command) === `operations/simulations/${row.id}`)} onClick={() => archive(row.id, row.simulationNo)}>归档</Button></Td>}
           </tr>)}
