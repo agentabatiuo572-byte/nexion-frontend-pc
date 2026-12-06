@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type CSSProperties } from "react";
 import {
   WEBSITE_LOCALES,
   fetchWebsiteOverview,
@@ -17,6 +17,25 @@ import {
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
 type TabId = "sync" | "skus" | "history" | "announcement" | "faq" | "revisions";
+
+const SKU_IMAGE_PREVIEW: CSSProperties = {
+  height: "clamp(180px, 20vw, 280px)",
+  boxSizing: "border-box",
+  padding: 8,
+  borderRadius: 8,
+  background: "#0C0C0D",
+  overflow: "hidden",
+  display: "flex",
+  alignItems: "center",
+  justifyContent: "center",
+};
+
+const SKU_IMAGE: CSSProperties = {
+  display: "block",
+  width: "100%",
+  height: "100%",
+  objectFit: "contain",
+};
 
 const CLOCK_PRESETS = [
   { value: "Asia/Ho_Chi_Minh|VN", label: "越南时间（UTC+7 · VN）" },
@@ -65,15 +84,21 @@ export function I8Website() {
   const [uploadingKey, setUploadingKey] = useState<string | null>(null);
   const [publishReason, setPublishReason] = useState("");
   const [dirty, setDirty] = useState(false);
+  const [editedStats, setEditedStats] = useState({ activeDevices: false, activeJobs: false });
+
+  const applyOverview = useCallback((data: WebsiteOverviewResponse) => {
+    setOverview(data);
+    setDraft(structuredClone(data.config));
+    setEditedStats({ activeDevices: false, activeJobs: false });
+    setDirty(false);
+  }, []);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
       const data = await fetchWebsiteOverview();
-      setOverview(data);
-      setDraft(structuredClone(data.config));
-      setDirty(false);
+      applyOverview(data);
       if (data.synced.e1ActiveSkus.length > 0) {
         setExpandedSku((prev) => prev ?? data.synced.e1ActiveSkus[0].skuId);
       }
@@ -82,7 +107,7 @@ export function I8Website() {
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyOverview]);
 
   useEffect(() => {
     void load();
@@ -107,9 +132,7 @@ export function I8Website() {
     setNotice(null);
     try {
       const updated = await saveWebsiteConfig(draft, reason);
-      setOverview(updated);
-      setDraft(structuredClone(updated.config));
-      setDirty(false);
+      applyOverview(updated);
       setPublishReason("");
       setNotice({ kind: "ok", text: `已发布动态配置 v${updated.version}，官网前端 JS 已实时生效，无需重新编译。` });
     } catch (err) {
@@ -127,9 +150,7 @@ export function I8Website() {
     setNotice(null);
     try {
       const updated = await rollbackWebsiteConfig(targetVersion, reason.trim());
-      setOverview(updated);
-      setDraft(structuredClone(updated.config));
-      setDirty(false);
+      applyOverview(updated);
       setNotice({ kind: "ok", text: `已回滚至 v${targetVersion} 快照（新版本号 v${updated.version}），官网已实时生效。` });
     } catch (err) {
       setNotice({ kind: "err", text: err instanceof Error ? err.message : "回滚失败" });
@@ -237,6 +258,13 @@ export function I8Website() {
     emptyHistoryLocale();
 
   const activeFaqs: WebsiteFaqItem[] = draft.faqs?.i18n?.[activeLocale] ?? [];
+  const h9Stats = overview.synced.h9Stats;
+  const activeDevices = draft.stats.syncDevicesFromH9 && !editedStats.activeDevices
+    ? h9Stats.activeDevices ?? draft.stats.activeDevices
+    : draft.stats.activeDevices;
+  const activeJobs = draft.stats.syncJobsFromH9 && !editedStats.activeJobs
+    ? h9Stats.activeJobs ?? draft.stats.activeJobs
+    : draft.stats.activeJobs;
 
   const clockSelectValue = `${draft.clock.timeZone}|${draft.clock.label}`;
 
@@ -487,8 +515,12 @@ export function I8Website() {
                 <input
                   type="number"
                   disabled={!canWrite}
-                  value={draft.stats.activeDevices}
-                  onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, activeDevices: Number(e.target.value) || 0 } }))}
+                  value={activeDevices}
+                  onChange={(e) => {
+                    const value = Number(e.target.value) || 0;
+                    setEditedStats((p) => ({ ...p, activeDevices: true }));
+                    updateDraft((p) => ({ ...p, stats: { ...p.stats, activeDevices: value } }));
+                  }}
                   style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
                 />
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -496,7 +528,11 @@ export function I8Website() {
                     type="checkbox"
                     disabled={!canWrite}
                     checked={draft.stats.syncDevicesFromH9}
-                    onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, syncDevicesFromH9: e.target.checked } }))}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setEditedStats((p) => ({ ...p, activeDevices: false }));
+                      updateDraft((p) => ({ ...p, stats: { ...p.stats, syncDevicesFromH9: checked } }));
+                    }}
                   />
                   优先跟随 H9 同步
                 </span>
@@ -507,8 +543,12 @@ export function I8Website() {
                 <input
                   type="number"
                   disabled={!canWrite}
-                  value={draft.stats.activeJobs}
-                  onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, activeJobs: Number(e.target.value) || 0 } }))}
+                  value={activeJobs}
+                  onChange={(e) => {
+                    const value = Number(e.target.value) || 0;
+                    setEditedStats((p) => ({ ...p, activeJobs: true }));
+                    updateDraft((p) => ({ ...p, stats: { ...p.stats, activeJobs: value } }));
+                  }}
                   style={{ height: 36, borderRadius: 8, border: "none", background: "var(--v5-surface-3)", color: "var(--v5-ink)", padding: "0 10px", fontFamily: "var(--font-jet-mono)" }}
                 />
                 <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
@@ -516,7 +556,11 @@ export function I8Website() {
                     type="checkbox"
                     disabled={!canWrite}
                     checked={draft.stats.syncJobsFromH9}
-                    onChange={(e) => updateDraft((p) => ({ ...p, stats: { ...p.stats, syncJobsFromH9: e.target.checked } }))}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setEditedStats((p) => ({ ...p, activeJobs: false }));
+                      updateDraft((p) => ({ ...p, stats: { ...p.stats, syncJobsFromH9: checked } }));
+                    }}
                   />
                   优先跟随 H9 同步
                 </span>
@@ -752,9 +796,9 @@ export function I8Website() {
                           <div style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>
                             官网标准图（3:2 · {activeLocale.toUpperCase()} · {locData.stdImageUrl ? "当前语种专属图" : "沿用 EN 默认图"}）
                           </div>
-                          <div style={{ height: 120, borderRadius: 8, background: "#0C0C0D", overflow: "hidden", display: "grid", placeItems: "center" }}>
+                          <div style={SKU_IMAGE_PREVIEW}>
                             {stdUrl ? (
-                              <img src={toConsolePreviewUrl(stdUrl)} alt={`${sku.name} 标准图`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              <img src={toConsolePreviewUrl(stdUrl)} alt={`${sku.name} 标准图`} style={SKU_IMAGE} />
                             ) : (
                               <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>尚未上传，官网沿用内置默认图</span>
                             )}
@@ -810,9 +854,9 @@ export function I8Website() {
                           <div style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>
                             官网宽幅图（桌面叠卡 · {activeLocale.toUpperCase()} · {locData.wideImageUrl ? "当前语种专属图" : "沿用 EN 默认图"}）
                           </div>
-                          <div style={{ height: 120, borderRadius: 8, background: "#0C0C0D", overflow: "hidden", display: "grid", placeItems: "center" }}>
+                          <div style={SKU_IMAGE_PREVIEW}>
                             {wideUrl ? (
-                              <img src={toConsolePreviewUrl(wideUrl)} alt={`${sku.name} 宽幅图`} style={{ width: "100%", height: "100%", objectFit: "cover" }} />
+                              <img src={toConsolePreviewUrl(wideUrl)} alt={`${sku.name} 宽幅图`} style={SKU_IMAGE} />
                             ) : (
                               <span style={{ fontSize: 12, color: "var(--v5-ink-3)" }}>尚未上传，官网沿用内置宽幅图</span>
                             )}
