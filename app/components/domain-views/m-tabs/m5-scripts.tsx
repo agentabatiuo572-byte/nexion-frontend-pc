@@ -829,13 +829,15 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                   : agentTotal === 0 ? <TableMessage columns={rosterColumns} role="status">还没有客服。先在平台管理员里给账号分配客服角色。</TableMessage>
                     : visibleSupportAgents.map((agent) => {
                       const assignments = visibleAdvisorAssignments.filter((row) => row.agentAdminId === agent.adminId && row.status === "ACTIVE");
+                      // 第二行只写和别人不同的：主管写身份，有邮箱写邮箱；人人都是的「专属客服」和空邮箱的「—」不写（TX-40）。悬停整格看全部。
+                      const seatNote = [seatLabel(agent.position), agent.email].filter((text) => text && text !== "专属客服").join(" · ");
                       return <Tr key={agent.id}>
                         <Td>
                           <div className="m5-agent">
                             <SupportAvatar name={agent.name || "客服"} path={agent.avatarAssetId ? advisorAvatarPath(agent.adminId) : undefined} version={agent.avatarVersion} size={32} />
-                            <div className="m5-agent-text">
-                              <span className="m5-agent-name" title={agent.name || undefined}>{agent.name || "名称未同步"}</span>
-                              <span className="rd-note" data-proof="m5-seat-position-label" title={`${seatLabel(agent.position)} · ${agent.email || "—"} · 账号 #${agent.adminId}`}>{seatLabel(agent.position)} · {agent.email || "—"}</span>
+                            <div className="m5-agent-text" title={`${agent.name || "名称未同步"} · ${seatLabel(agent.position)}${agent.email ? ` · ${agent.email}` : ""} · 账号 #${agent.adminId}`}>
+                              <span className="m5-agent-name">{agent.name || "名称未同步"}</span>
+                              {seatNote && <span className="rd-note" data-proof="m5-seat-position-label">{seatNote}</span>}
                             </div>
                           </div>
                         </Td>
@@ -919,26 +921,24 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     </Panel>
     </div>
     <div {...contentIds.panel("templates")} hidden={contentView !== "templates"} className="rd-tab-pane">
-    <Panel flush icon={Zap} tone="role-2" title="即时回复模板" sub={templateSnapshot ? countSub(templateCount) : undefined}
-      explain="客服在专属会话回复框里一键选用的短回复。只有已发布的能选到；草稿只在后台；归档后选不到，也不能再发布。每页 5 条。"
+    <Panel flush icon={Zap} tone="role-2" title="即时回复模板" sub={templateSnapshot ? `给专属客服用 · ${countSub(templateCount)}` : "给专属客服用"}
+      explain="只有已发布的能选到；草稿只在后台；归档后选不到，也不能再发布。"
       actions={canManageM5Content && <Button variant="primary" size="sm" data-proof="session-tpl-new" icon={<Plus size={14} aria-hidden />} disabled={!sessionTemplatesAvailable || writePending || blocked(REPLY_TEMPLATE_LIST_KEY)} onClick={newReplyTemplate}>新建模板</Button>}>
       <Table label="即时回复模板" className="m5-content-table">
         <thead><tr>
           <Th className="m5-col-id">编号</Th>
           <Th>模板</Th>
-          <Th className="m5-col-aud">给谁用</Th>
           <Th className="m5-col-status">状态</Th>
           <Th sticky="end">操作</Th>
         </tr></thead>
         <tbody>
-          {!templateSnapshot ? templateBusy ? <TableLoading columns={5} rows={3} /> : <TableMessage columns={5} role="alert">读到后再列出。</TableMessage>
-            : replyTemplateTotal === 0 ? <TableMessage columns={5} role="status">{canManageM5Content ? "还没有即时回复模板。点「新建模板」写第一条，发布后客服才能选到。" : "还没有即时回复模板。"}</TableMessage>
+          {!templateSnapshot ? templateBusy ? <TableLoading columns={4} rows={3} /> : <TableMessage columns={4} role="alert">读到后再列出。</TableMessage>
+            : replyTemplateTotal === 0 ? <TableMessage columns={4} role="status">{canManageM5Content ? "还没有即时回复模板。点「新建模板」写第一条，发布后客服才能选到。" : "还没有即时回复模板。"}</TableMessage>
               : visibleReplyTemplates.map((row) => {
                 const status = tplStatus(row.id, row.status);
                 return <Tr key={row.id}>
                   <Td><span data-mono="" className="m5-id" title={row.id}><span className="m5-id-head">{row.id.slice(0, -12)}</span><span className="m5-id-tail">{row.id.slice(-12)}</span></span></Td>
                   <Td grow><span className="m5-text" data-user-content="">{row.text}</span></Td>
-                  <Td>专属客服</Td>
                   <Td><ContentStatusTag status={status} /></Td>
                   <Td sticky="end">{contentActions("template", row.id, status)}</Td>
                 </Tr>;

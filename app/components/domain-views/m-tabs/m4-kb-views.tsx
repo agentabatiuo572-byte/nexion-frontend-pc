@@ -148,7 +148,7 @@ export function M4FaqDrawer({ faq, author, nav, busy, canWrite, writeDisabled, o
         { label: "分类", value: catCN(faq.category) },
         { label: "排序", value: <span data-num="">{faq.sortOrder}</span>, reason: "小值靠前" },
         { label: "最近更新", value: <><span data-num="">{formatBusinessTimeCompact(faq.updatedAtRaw, "—")}</span>（{businessZone().label}）· 第 {faq.version} 版</> },
-        ...(author === undefined ? [] : [{ label: "这一版谁改的", value: author ?? "未记录", reason: author === null ? "迁移或预置的问答、修改人账号已删除时查不到" : undefined }]),
+        ...(author === undefined ? [] : [{ label: "这一版谁改的", value: author ?? "—", reason: author === null ? "迁移或预置的问答、修改人账号已删除时查不到" : undefined }]),
       ]} />
       <section className="m4-drawer-block" aria-label={published ? "现在谁读得到" : "发布后谁读得到"}>
         <h3 className="m4-block-title">{published ? "现在谁读得到" : "发布后谁读得到"}</h3>

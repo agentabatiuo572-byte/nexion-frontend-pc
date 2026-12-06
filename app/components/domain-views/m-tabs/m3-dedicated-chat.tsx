@@ -2501,7 +2501,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             </div>;
           })}
         </div>
-        {(query.trim() || listLimit < filtered.length) && <div className="m3s-inbox-foot"><span>{query.trim() ? `搜到 ${countsRead ? filtered.length : "—"} 位` : ""}</span>{listLimit < filtered.length && <Button size="sm" variant="ghost" onClick={() => setListLimit(n => n + LIST_CHUNK)}>加载更多</Button>}</div>}
+        {(query.trim() || listLimit < filtered.length) && <div className="m3s-inbox-foot"><span>{query.trim() && countsRead ? `搜到 ${filtered.length} 位` : ""}</span>{listLimit < filtered.length && <Button size="sm" variant="ghost" onClick={() => setListLimit(n => n + LIST_CHUNK)}>加载更多</Button>}</div>}
       </div>
 
       <div ref={chatColumnRef} className="m3s-chat">
