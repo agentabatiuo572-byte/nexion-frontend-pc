@@ -4,7 +4,7 @@
 .d2-addr-col-user { width: 160px; }
 .d2-addr-col-user > .cust-cell { width: 160px; max-width: 160px; }  /* 用户格（customer-cell）固定宽度算进列的最小宽度，关系列再长也挤不窄它 */
 /* 专属客服只写名字，长名字省略，悬停和聚焦看「名字 · 账号」。 */
-.d2-addr-adv { display: block; width: 88px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--rd-radius-tag); }
+.d2-addr-adv { display: block; width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: var(--rd-radius-tag); }
 .d2-addr-adv:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
 /* 关系列只拿剩下的宽度，长的一行省略、悬停看全文，不把用户列挤窄（ST-04）。 */
 .d2-addr-col-rel > .rd-cell { width: 0; min-width: 100%; }

@@ -170,6 +170,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                     {page.networks.length > 0 && <span>{page.networks.map(networkText).join("、")}</span>}
                     <span data-mono=""><LongValue value={page.address} kind="address" label="地址" /></span>
                     {scope && <span>{scopeCountText(scope)}</span>}
+                    <span>时间均为{zone}</span>
                   </p>
                   {loading ? <BlockState state="loading" title="正在加载…" /> : <>
                     <StatBand label="关联用户" fit>
@@ -184,7 +185,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                         <Th sticky="start" className="d2-addr-col-user">用户</Th>
                         {showAdvisor && <Th className="d2-addr-col-adv">专属客服<Explain label="专属客服的说明"
                           content="现在负责这位用户的专属客服，悬停看客服账号。" /></Th>}
-                        <Th>关系和提现（{zone}）<Explain label="关系和提现的说明"
+                        <Th>关系和提现<Explain label="关系和提现的说明"
                           content={`第一行是这个用户和这个地址的绑定，几条网络都绑定过时点「+n」看全部；第二行只算向这个地址的提现，任何状态都算笔数，「${PAID}」是钱已到账的笔数。`} /></Th>
                         <Th sticky="end" align="right">操作</Th>
                       </tr></thead>

@@ -319,3 +319,5 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-pend-what { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; color: var(--rd-text); }
 .c1-pend-text { min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
 .c1-pend-actions { display: inline-flex; align-items: center; justify-self: end; gap: 8px; }
+/* C3 已选用户事实带：6 项固定排成 3×2 等宽网格（rd 的 data-grid 按项数取列数，6 项会排成一行把手机号挤断）。 */
+.c3-target-card { --rd-detail-cols: 3; }

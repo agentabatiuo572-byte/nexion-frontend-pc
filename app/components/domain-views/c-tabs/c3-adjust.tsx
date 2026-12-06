@@ -1167,7 +1167,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const accountStatus = upper(contextAccount?.status);
   // 选中的用户名已经在账户框里，这里不再写一遍（DP-61）；系统编号和注册时间进「账户」旁的问号。
   const targetCard = contextAccount && (
-    <dl className="rd-detail-values" data-grid="" data-proof="c3-target-card">
+    <dl className="rd-detail-values c3-target-card" data-grid="" data-proof="c3-target-card">
       <div><dt>手机号</dt><dd><CustomerPhone row={contextAccount} /></dd></div>
       <div><dt>账户状态</dt><dd>{accountStatus === "ACTIVE" ? "正常" : <StatusTag tone="warn">{ACCOUNT_STATUS[accountStatus] ?? "状态未知"}</StatusTag>}</dd></div>
       <div><dt>风险</dt><dd>{formatC1RiskBand(contextAccount.riskBand)}{contextAccount.riskScore != null && contextAccount.riskScore !== "" ? `（${text(contextAccount.riskScore)} 分）` : ""}</dd></div>
