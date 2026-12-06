@@ -6,11 +6,12 @@
  * 详情抽屉和批准框共用一份读数：选中一张单时重读，框里不再重复读。
  */
 import { useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
+import { CircleHelp } from "lucide-react";
 import { Cell, Fact, Fold, InlineRetry, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { adminAuthActivityAllowed, adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { fetchF5CommissionByBusinessId, type F5CommissionRecord } from "@/lib/admin/f1-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { amountText, isFriend, KIND_LABELS, reissueOutcome, StatusBadge } from "../f-tabs/f5-shared";
+import { amountText, isFriend, KIND_LABELS, reissueOutcome, STATUS_META, StatusBadge } from "../f-tabs/f5-shared";
 
 type Unread = "denied" | "unsupported" | "failed";
 export type F5Current = { state: "loading" } | { state: "found"; record: F5CommissionRecord } | { state: "missing" } | { state: Unread };
@@ -176,11 +177,12 @@ export function F5ReissueReadings({ ids, open = false, flat = false }: { ids: re
                     : <><StatusTag tone="warn">读不到</StatusTag> {UNREAD_TEXT[now.state]}{now.state === "failed" && <> {retry([id])}</>}</>}</Td>
               </Tr>;
               const { record } = now;
+              // 这张表只在抽屉和批准框里，金额不按列表上色（VS-17 只管列表）。「状态」列认不出的写「未知」，不重复列名（TX-40）。
               return <Tr key={id}>
                 <Td><Cell mono main={id} sub={`用户 ${record.user}`} /></Td>
                 <Td><Cell main={KIND_LABELS[record.kind] ?? "未知"} /></Td>
-                <Td align="right"><Cell num main={<><span className={/[1-9]/.test(record.amount) ? "rd-cat-flow" : "rd-cat-flow rd-cat-zero"}>{amountText(record.amount)}</span> <span className="rd-weak">{record.currency}</span></>} /></Td>
-                <Td><StatusBadge status={record.status} explain={false} /></Td>
+                <Td align="right"><Cell num main={money(record)} /></Td>
+                <Td>{STATUS_META[record.status] ? <StatusBadge status={record.status} explain={false} /> : <StatusTag tone="warn" icon={CircleHelp}>未知</StatusTag>}</Td>
               </Tr>;
             })}
           </tbody>

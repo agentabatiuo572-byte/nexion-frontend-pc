@@ -176,7 +176,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
   const save = async () => {
     if (!config || !canWrite || saving || loading || (!original && !readReady)) return;
     setSuccess(null);
-    if (reason.trim().length < 8 || reason.trim().length > 200) { setError("保存理由必须为 8–200 字，请补充后再保存。"); return; }
+    if (reason.trim().length < 8 || reason.trim().length > 200) { setError("操作理由必须为 8–200 字，请补充后再保存。"); return; }
     setSaving(true); setError(null);
     try {
       const record = original ?? commands.capture({ original: { kind: "experience", config, baseline: baseline! },
@@ -300,7 +300,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
         </div>
         {preview("分享", <>
           <dl className="a3-preview-rows">
-            <div><dt>分享出去的链接</dt><dd>{link ? <span className="a3-preview-link">{config.baseUrl}<mark>{SAMPLE_CODE}</mark></span> : <span className="a3-preview-empty">无，App 里分享按钮不可用</span>}</dd></div>
+            <div><dt>分享出去的链接</dt><dd>{link ? <span className="a3-preview-link">{config.baseUrl}<mark>{SAMPLE_CODE}</mark></span> : <span className="a3-preview-empty">无，仍能打开分享、复制邀请码，暂不能通过链接分享</span>}</dd></div>
             <div><dt>分享海报里的外部渠道</dt><dd>{posterChannels.length ? <>{posterChannels.slice(0, -2).map((name) => `${name}、`).join("")}<span className="rd-keep">{posterChannels.slice(-2).join("、")}</span></> : "无"}<span className="a3-preview-sub">{hiddenInApp.length > 0 && <span className="rd-keep">{hiddenInApp.map((channel) => CHANNEL_NAME[channel.key] ?? channel.key).join("、")} 排在第 4 个之后，不显示；</span>}<span className="rd-keep">固定有保存图片、复制链接</span></span></dd></div>
           </dl>
           {webChannels.length > 0 && <>
@@ -441,17 +441,17 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
       </>}>
       {error && <Notice tone="danger" title={original ? undefined : "没有保存"}>{error}</Notice>}
       <Facts>
-        {!onlyOperating && <Fact k="改了什么">{changed.length ? changed.join("、") : "无，保存后版本号加一"}</Fact>}
+        {!onlyOperating && <Fact k="改了什么">{changed.length ? changed.join("、") : "无"}</Fact>}
         {unreadable.interface && config.interfaceLanguages && <Fact k="App 里可选"><Change from="读不出" to={operatingNames(config.interfaceLanguages)} /></Fact>}
         {operatingChanged && baseline?.operatingLanguages !== undefined && config.operatingLanguages && <Fact k="发布必填"><Change from={baseline.operatingLanguages ? operatingNames(baseline.operatingLanguages) : "读不出"} to={operatingNames(config.operatingLanguages)} /></Fact>}
-        <Fact k="版本">v{config.version} → v{config.version + 1}</Fact>
+        <Fact k="版本"><Change from={`v${config.version}`} to={`v${config.version + 1}`} /></Fact>
         {!onlyOperating && <Fact k="官方下载">{unavailable ? "用户暂时无法下载。后台按填写内容保存官方安装页、iOS 和 Android 链接、版本及三语更新说明。APK 链接会清空。" : "官方渠道"}</Fact>}
         <Fact k="一起保存">分享、下载、语言整组；首页开关不在这里</Fact>
         {operatingChanged && <Fact k="已发布的内容">不变；以后发布按新的必填语言检查</Fact>}
         {!onlyOperating && <Fact k="已有订单和奖励">不重算</Fact>}
       </Facts>
       {conflictDraft.current && conflictRows.length > 0 && <Fold inset title="和最新版本不同的地方" summary={`${conflictRows.length === 1 ? conflictRows[0].label : `${conflictRows.length} 处`} · 保存后按你填的覆盖`}><DiffList rows={conflictRows} /></Fold>}
-      <Field label="保存理由" required help="8–200 字">
+      <Field label="操作理由" required hint="至少 8 字">
         {(control) => <Textarea {...control} aria-label="体验配置保存理由" value={original?.reason ?? reason} disabled={Boolean(original) || saving} maxLength={200} rows={2} count={`${reason.trim().length}/200`} placeholder={onlyOperating ? "例如：越南语内容改为必填，工单号" : "例如：上线 Telegram 分享，工单号"} onChange={(event) => setReason(event.target.value)} />}
       </Field>
     </Modal>}

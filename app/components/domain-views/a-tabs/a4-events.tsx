@@ -725,12 +725,12 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
       },
       facts: <Facts>
         <Fact k="事件"><span data-mono>{schemaSnapshot.eventName}</span></Fact>
-        <Fact k="现有字段">{fields.length ? `${fields.length} 个：${fields.map((field) => field.name).join("、")}` : "无"}</Fact>
+        <Fact k="自定义字段">{fields.length ? `${fields.length} 个：${fields.map((field) => field.name).join("、")}` : "无"}</Fact>
         <Fact k="事件目录版本">{registryVersion}</Fact>
       </Facts>,
       detail: <>
         事件版本 <b>{schemaSnapshot.version}</b> · 目录版本 <b>{registryVersion}</b> · 发送方 <span data-mono>{schemaSnapshot.producer}</span> ·
-        使用方 <span data-mono>{schemaSnapshot.consumers || "未指定"}</span> · 现有字段 <span data-mono>{schemaSnapshot.properties}</span>。
+        使用方 <span data-mono>{schemaSnapshot.consumers || "未指定"}</span> · 自定义字段 <span data-mono>{schemaSnapshot.properties}</span>。
         这里只能新增一个字段，事件的其他设置不变。
       </>,
       businessForm: {

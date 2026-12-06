@@ -54,7 +54,7 @@ function rowValueEffective(row: A5RegistryRow): boolean {
 /** 参数索引只呈现可读摘要；结构化正文在归属菜单编辑，原配置值保留在 DTO 中。 */
 function parameterValueText(row: A5RegistryRow): string {
   const value = row.currentValue.trim();
-  if (!value) return "未填写";
+  if (!value) return "未配置";
   if (E6_DOWNLOAD_COPY_KEYS.has(row.canonicalKey)) return value;
   if (/^[\[{]/.test(value)) {
     try {
@@ -323,7 +323,7 @@ export function PlatformParamsRegistry() {
   const valueCell = (row: A5RegistryRow) => {
     const text = displayValue(row);
     const secret = row.valueType === "SECRET";
-    const weak = text === "未填写" || text === "—";
+    const weak = text === "未配置" || text === "—";
     return (
       <Cell title={text} main={<span className="a5-value" data-tone={row.stale || !rowValueEffective(row) ? "warn" : weak ? "weak" : undefined}>
         {secret && <Lock size={12} aria-hidden />}{text}{row.unit ? <span className="a5-unit">{operatorCopyText(row.unit)}</span> : null}
