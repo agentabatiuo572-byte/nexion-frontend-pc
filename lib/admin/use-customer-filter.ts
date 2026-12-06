@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useCustomerPhoneAccess } from "./customer-phone-access";
 import {
-  CUSTOMER_FILTER_ACCESS_UNREAD, CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_PHONE_ACCESS_UNREAD,
+  CUSTOMER_CODE_FILTER_NOT_RETAINED, CUSTOMER_FILTER_ACCESS_UNREAD, CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_PHONE_ACCESS_UNREAD,
   customerFilterLostFromUrl, customerFilterMode, customerFilterUrlValue, customerPhoneUnavailableReason,
   isPhoneKeyword, parseCustomerFilter, type CustomerListQuery, type CustomerPhoneList,
 } from "./customer-phone";
@@ -45,9 +45,9 @@ export function useCustomerFilter(list: CustomerPhoneList, urlKey = "customer", 
     setDraft("");
     setDraftRefused(false);
     setRequiresSubmit(!applied.restored);
-    setNotice(sessionChanged || searchChanged ? CUSTOMER_FILTER_NOT_RETAINED
+    setNotice(sessionChanged || searchChanged ? (applied.phone ? CUSTOMER_FILTER_NOT_RETAINED : CUSTOMER_CODE_FILTER_NOT_RETAINED)
       : phoneLost ? customerPhoneUnavailableReason(access) : invalidReason ?? "");
-  }, [invalid, enabled, epoch, applied.restored, sessionChanged, phoneLost, searchChanged, access, invalidReason]);
+  }, [invalid, enabled, epoch, applied.restored, applied.phone, sessionChanged, phoneLost, searchChanged, access, invalidReason]);
 
   const value = invalid ? "" : applied.value;
   const safeValue = value ? customerFilterUrlValue(value) ?? CUSTOMER_FILTER_URL_MARKER : "";
