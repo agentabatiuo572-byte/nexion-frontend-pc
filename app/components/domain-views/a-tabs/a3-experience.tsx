@@ -2,7 +2,7 @@
 
 /**
  * A3 App 分享与下载（W05 整组保存），保留原请求字段及验证：
- * 刷新失败清掉表单（BUG-093），理由在点保存时校验8–200；原body由共用store保存，未知后只原样恢复。
+ * 刷新失败清掉表单（BUG-093）；新保存按后台理由规则校验，原 body 由共用 store 保存，结果未知后只原样恢复。
  * 新加的只有界面：分区、每块旁边的「App 上的样子」、保存前的确认框；推荐渠道只填进表单，保存了才生效。
  * App 的拼法照 App share.ts：链接 = 分享基础链接 + 邀请码；外链模板里 {link}、{text} 各换第一个，编码后代入。
  */
@@ -12,9 +12,11 @@ import Link from "next/link";
 import { CircleOff, Download, FilePen, Globe, Home, Languages, Link2, RefreshCw, Share2, Smartphone, type LucideIcon } from "lucide-react";
 import { BlockState, Button, Cell, Change, Check, DiffList, Explain, Fold, KeepText, Fact, Facts, Field, Input, Modal, Notice, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type DiffRow } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
+import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { type A3RecoveryProps } from "@/lib/admin/a3-mutations";
 import { displayAdminError } from "@/lib/admin/error-messages";
+import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessReadClock, businessZone } from "@/lib/admin/business-time";
 import {
@@ -44,6 +46,7 @@ const IN_APP: Record<string, { text: string; tone: "ok" | "neutral" | "warn"; ic
   poster: { text: "App 固定有", tone: "neutral", icon: Smartphone, explain: "App 团队页固定有「分享海报」按钮，这里关掉也还在。" },
 };
 const SAMPLE_CODE = "AB12CD";
+const NO_CHANGES = "还没有改动";
 /** 发布必填语言的叫法（英语、中文、越南语），按九语目录里的中文名。 */
 const operatingNames = (value: readonly string[]) => INTERFACE_LANGUAGES.filter((language) => value.includes(language.code)).sort((a, b) => a.code === "en" ? -1 : b.code === "en" ? 1 : 0).map((language) => language.zhName).join("、");
 
@@ -98,6 +101,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
   const [loadedForm, setLoadedForm] = useState<{ config: PlatformExperienceConfig; baseline: PlatformExperienceConfig } | null>(null);
   const setConfig = (config: PlatformExperienceConfig) => setLoadedForm(current => current && { ...current, config });
   const [reason, setReason] = useState("");
+  const [reasonLeft, setReasonLeft] = useState(false);
   const [loading, setLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -108,6 +112,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
   const conflictDraft = useRef(false);
   const chineseNotesEdited = useRef(false);
   const original = commands.find("experience");
+  const reasonRule = useReasonRule(confirmOpen && !original);
   const savedForm = original?.original.kind === "experience" ? original.original : null;
   const config = confirmOpen && savedForm ? savedForm.config : loadedForm?.config ?? null;
   const baseline = confirmOpen && savedForm ? savedForm.baseline : loadedForm?.baseline ?? null;
@@ -163,6 +168,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
     if (changedOperatingLanguages(config.operatingLanguages, baseline.operatingLanguages)) parts.push("发布必填语言");
     return parts;
   }, [config, baseline]);
+  const hasChanges = changed.length > 0;
 
   if (!canRead) return <BlockState state="denied" title="没有查看 App 分享与下载的权限" />;
   if (loading && !config) return <BlockState state="loading" title="正在加载 App 分享与下载…" />;
@@ -173,10 +179,13 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
   };
   const patchDownload = (patch: Partial<PlatformExperienceConfig["appDownload"]>) => setConfig({ ...config, appDownload: { ...config.appDownload, ...patch } });
 
+  const reasonBlocked = original ? undefined
+    : !reasonRule.ready ? reasonRule.error || "正在加载，稍候即可提交。"
+      : reasonRule.hint(reason) || undefined;
   const save = async () => {
-    if (!config || !canWrite || saving || loading || (!original && !readReady)) return;
+    if (!config || !canWrite || saving || loading || (!original && (!readReady || !hasChanges || reasonBlocked))) return;
     setSuccess(null);
-    if (reason.trim().length < 8 || reason.trim().length > 200) { setError("操作理由必须为 8–200 字，请补充后再保存。"); return; }
+    if (original && (reason.trim().length < 8 || reason.trim().length > 200)) { setError("操作理由必须为 8–200 字，请补充后再保存。"); return; }
     setSaving(true); setError(null);
     try {
       const record = original ?? commands.capture({ original: { kind: "experience", config, baseline: baseline! },
@@ -228,6 +237,10 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
   const requiredNow: readonly string[] = operating ?? (operating === null ? ["en"] : OPERATING_LANGUAGE_CODES);
   const unreadable = { interface: baseline?.interfaceLanguages === null, operating: baseline?.operatingLanguages === null };
   const blockedList = languages === null ? "先重新勾选「App 里可选」的语言" : operating === null ? "先重新勾选「发布时必填」的语言" : undefined;
+  const saveDisabledReason = original ? "结果未知" : loading || !readReady ? "正在加载"
+    : saving ? "正在提交" : blockedList ?? (hasChanges ? undefined : NO_CHANGES);
+  const confirmDisabledReason = original && isRetryExpired(original) ? "已过期" : !canWrite ? "你只能查看"
+    : !original && !hasChanges ? NO_CHANGES : reasonBlocked;
   const setDownloadMode = (source: ExperienceSource, operatingLanguages: PlatformExperienceConfig["operatingLanguages"]) => {
     const releaseNotes = !chineseNotesEdited.current && baseline
       ? { ...config.appDownload.releaseNotes, zh: projectedReleaseNotes(baseline, source, operatingLanguages ?? OPERATING_LANGUAGE_CODES).zh }
@@ -257,7 +270,10 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
         {changed.length ? `有未保存的修改：${changed.join("、")}` : <>{`版本 v${config.version}`}{config.updatedAt && <>{` · ${businessReadClock(config.updatedAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></>}</>}
       </span>
       <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} disabled={loading || saving} loading={loading} onClick={() => void refresh()}>刷新</Button>
-      {canWrite && <Button variant="primary" disabledReason={original ? "结果未知" : loading || !readReady ? "正在加载" : saving ? "正在提交" : blockedList} onClick={() => { if (original || !readReady || !canWrite || blockedList) return; setError(null); setConfirmOpen(true); }}>保存…</Button>}
+      {canWrite && <Button variant="primary" disabledReason={saveDisabledReason} onClick={() => {
+        if (saveDisabledReason) return;
+        setError(null); setReasonLeft(false); setConfirmOpen(true);
+      }}>保存…</Button>}
     </div>
     {success && <Notice tone="ok">{success}</Notice>}
     {conflictDraft.current && !confirmOpen ? <Notice tone="warn" title="别人刚保存过这组配置，你的修改没有保存"
@@ -437,7 +453,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
       sub={<>{!onlyOperating && <StatusTag tone="progress" filled>{onlyUnavailableDownload ? "仅在后台保存，用户仍无法下载" : "保存后 App 下次读取配置时生效"}</StatusTag>}{operatingChanged && <StatusTag tone="progress" filled={onlyOperating}>{onlyOperating ? "保存后" : "发布必填："}下次打开内容编辑器时生效</StatusTag>}</>}
       footer={<>
         <Button disabled={saving} onClick={() => setConfirmOpen(false)}>取消</Button>
-        <Button variant="primary" loading={saving} disabledReason={original && isRetryExpired(original) ? "已过期" : !canWrite ? "你只能查看" : undefined} onClick={() => void save()}>确认修改</Button>
+        <Button variant="primary" loading={saving} disabledReason={confirmDisabledReason} onClick={() => void save()}>确认修改</Button>
       </>}>
       {error && <Notice tone="danger" title={original ? undefined : "没有保存"}>{error}</Notice>}
       <Facts>
@@ -451,8 +467,12 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
         {!onlyOperating && <Fact k="已有订单和奖励">不重算</Fact>}
       </Facts>
       {conflictDraft.current && conflictRows.length > 0 && <Fold inset title="和最新版本不同的地方" summary={`${conflictRows.length === 1 ? conflictRows[0].label : `${conflictRows.length} 处`} · 保存后按你填的覆盖`}><DiffList rows={conflictRows} /></Fold>}
-      <Field label="操作理由" required hint="至少 8 字">
-        {(control) => <Textarea {...control} aria-label="体验配置保存理由" value={original?.reason ?? reason} disabled={Boolean(original) || saving} maxLength={200} rows={2} count={`${reason.trim().length}/200`} placeholder="写清调整原因和依据" onChange={(event) => setReason(event.target.value)} />}
+      <Field label="操作理由" required hint={`至少 ${reasonRule.min} 字`}
+        help={!original && !reasonRule.ready && !reasonRule.error ? reasonBlocked : undefined}
+        error={!original && (reasonRule.error || (reasonLeft && reasonRule.ready ? reasonBlocked : undefined))}>
+        {(control) => <Textarea {...control} aria-label="体验配置保存理由" value={original?.reason ?? reason} disabled={Boolean(original) || saving} maxLength={200} rows={2}
+          count={`${visibleReasonLength(original?.reason ?? reason)}/${reasonRule.max}`} placeholder="写清调整原因和依据"
+          onBlur={() => setReasonLeft(true)} onChange={(event) => setReason(event.target.value)} />}
       </Field>
     </Modal>}
   </div>;
