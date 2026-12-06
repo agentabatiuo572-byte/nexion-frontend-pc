@@ -249,7 +249,7 @@ function otpValueText(definition: ExtraParamDef, value: string | undefined): str
 }
 
 // ── 四类命中：名字、列、等级怎么来（后端投影的真实口径） ──────────────────────────
-type Column = { label: string; main: number; sub?: number; num?: boolean; explain?: string; kind?: "amounts" | "settled" | "multiple" };
+type Column = { label: string; main: number; sub?: number; num?: boolean; explain?: string; kind?: "amounts" | "settled" | "multiple"; /** 这一列币种固定时写进列头，格子只写数（05 TX-19）。 */ unit?: string };
 type ViewUi = { name: string; icon: LucideIcon; subject: string; objectSub?: { label: string; index: number }; what: string; levelRule: string; measure: string; columns: Column[] };
 
 const VIEW_UI: Record<string, ViewUi> = {
@@ -286,7 +286,7 @@ const VIEW_UI: Record<string, ViewUi> = {
     levelRule: "增长超过中位数 10 倍为 4 级，否则 3 级。",
     measure: "本周累计奖励取最近一次统计的值，不舍入；奖励增长倍数保留 2 位小数。",
     columns: [
-      { label: "本周累计奖励", main: 1, num: true, kind: "amounts", explain: "本周有效奖励的累计，取最近一次统计（每 5 分钟一次）的值，不舍入。" },
+      { label: "本周累计奖励（USDT）", main: 1, num: true, kind: "amounts", unit: "USDT", explain: "本周有效奖励的累计，取最近一次统计（每 5 分钟一次）的值，不舍入。" },
       { label: "奖励增长倍数", main: 2, sub: 3, num: true, kind: "multiple", explain: "最近两次统计之间这个账户的奖励增加额，是正增长中位数的多少倍，保留 2 位小数。" },
     ],
   },
@@ -294,11 +294,11 @@ const VIEW_UI: Record<string, ViewUi> = {
 const VIEW_ORDER = ["trial", "tradein", "gift", "board"];
 const viewUi = (view: K2ViewGroup): ViewUi => VIEW_UI[view.key] ?? { name: view.label, icon: ListChecks, subject: "对象", what: view.note, levelRule: "", measure: "", columns: [] };
 const cell = (row: K2Row, index: number) => row.cells[index] ?? "—";
-/** 涉及金额、累计奖励是往来的钱（06 VS-17）：数字青色，0 淡一档，币种弱色；认不出数字的原样写。 */
-const flowLine = (line: string) => {
+/** 涉及金额、累计奖励是往来的钱（06 VS-17）：数字青色，0 淡一档，币种弱色；认不出数字的原样写。币种和列头写的一样时不再写（05 TX-19）。 */
+const flowLine = (line: string, unit?: string) => {
   const hit = /^(-?[\d,]+(?:\.\d+)?)(?:\s+(\S+))?$/.exec(line);
   if (!hit) return line === "—" ? <span className="rd-weak">—</span> : line;
-  return <><span className={`rd-cat-flow${/^-?0(\.0+)?$/.test(hit[1]) ? " rd-cat-zero" : ""}`}>{hit[1]}</span>{hit[2] && <span className="rd-weak"> {hit[2]}</span>}</>;
+  return <><span className={`rd-cat-flow${/^-?0(\.0+)?$/.test(hit[1]) ? " rd-cat-zero" : ""}`}>{hit[1]}</span>{hit[2] && hit[2] !== unit && <span className="rd-weak"> {hit[2]}</span>}</>;
 };
 /** 金额的整数部分加千分位，小数原样保留，不换算、不舍入。 */
 const groupDigits = (text: string) => text.replace(/(^|[\s(])(\d{4,})(?=(\.\d+)?(\s|$))/g, (_, lead: string, digits: string) => lead + digits.replace(/\B(?=(\d{3})+(?!\d))/g, ","));
@@ -1049,7 +1049,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
                   <Td><Cell mono main={objectRef(cell(r, 0))} sub={ui.objectSub ? objectSubText(r, ui.objectSub.index) : undefined} title={cell(r, 0)} /></Td>
                   {ui.columns.map((column) => {
                     const value = columnValue(r, column);
-                    return <Td key={column.label} align={column.num ? "right" : undefined}><Cell num={column.num} main={column.kind === "amounts" ? value.main.map((line) => <span key={line} className="k2-amount-line">{flowLine(line)}</span>) : value.main.length > 1 ? value.main.map((line) => <span key={line} className="k2-amount-line">{line}</span>) : value.main[0]} sub={value.sub} /></Td>;
+                    return <Td key={column.label} align={column.num ? "right" : undefined}><Cell num={column.num} main={column.kind === "amounts" ? value.main.map((line) => <span key={line} className="k2-amount-line">{flowLine(line, column.unit)}</span>) : value.main.length > 1 ? value.main.map((line) => <span key={line} className="k2-amount-line">{line}</span>) : value.main[0]} sub={value.sub} /></Td>;
                   })}
                   <Td><LevelTag level={r.level} settled={Boolean(r.disposition)} /></Td>
                   <Td align="right" sticky="end">{dispositionCell(r)}</Td>
