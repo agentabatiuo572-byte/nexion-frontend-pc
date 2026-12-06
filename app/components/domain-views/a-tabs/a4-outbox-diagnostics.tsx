@@ -115,7 +115,7 @@ export function A4OutboxDiagnostics({ state, describe, canOpenUser }: { state: A
                     <Td>{errorText(row.errorCode)}</Td>
                     <Td>{row.receipts.length
                       ? <span className="a4-receipts">{row.receipts.map((receipt) => <span key={receipt.status}>{RECEIPT_STATUS[receipt.status] ?? "其他"} {receipt.count}</span>)}</span>
-                      : <span className="a4-dim">无</span>}</Td>
+                      : <span className="a4-dim">—</span>}</Td>
                   </Tr>
                 );
               })}
