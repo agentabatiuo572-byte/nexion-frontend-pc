@@ -55,6 +55,34 @@ function projectedReleaseNotes(config: PlatformExperienceConfig, source = config
   return source === "unavailable" ? notes : { ...notes, zh: blankCopiedContentLanguage(required, "zh", { text: notes.en }, { text: notes.zh }).text };
 }
 
+function trimStoredShareText(value: string | null | undefined) {
+  // Share strings reach the server as entered. Java String.trim removes U+0000 through U+0020.
+  return value?.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "") ?? null;
+}
+
+function comparableChannels(channels: PlatformExperienceConfig["channels"]) {
+  return channels.map((channel) => ({
+    key: trimStoredShareText(channel.key),
+    intentType: trimStoredShareText(channel.intentType),
+    textTemplate: trimStoredShareText(channel.textTemplate),
+    urlTemplate: trimStoredShareText(channel.urlTemplate),
+    androidPackage: trimStoredShareText(channel.androidPackage),
+    iosScheme: trimStoredShareText(channel.iosScheme),
+    enabled: channel.enabled,
+  }));
+}
+
+function comparableDownload(download: PlatformExperienceConfig["appDownload"]) {
+  return {
+    ...download,
+    officialUrl: download.officialUrl.trim(),
+    iosUrl: download.iosUrl.trim(),
+    androidUrl: download.androidUrl.trim(),
+    apkUrl: download.source === "unavailable" ? "" : download.apkUrl.trim(),
+    version: download.version.trim(),
+  };
+}
+
 function draftVsLatest(draft: PlatformExperienceConfig, latest: PlatformExperienceConfig): DiffRow[] {
   const rows: DiffRow[] = [];
   const add = (key: string, label: string, before: string | null | undefined, after: string | null | undefined) => {
@@ -161,9 +189,10 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
   const changed = useMemo(() => {
     if (!config || !baseline) return [] as string[];
     const parts: string[] = [];
-    if (config.baseUrl !== baseline.baseUrl) parts.push("分享基础链接");
-    if (JSON.stringify(config.channels) !== JSON.stringify(baseline.channels)) parts.push("分享渠道");
-    if (JSON.stringify(config.appDownload) !== JSON.stringify({ ...baseline.appDownload, releaseNotes: projectedReleaseNotes(baseline) })) parts.push("官方应用下载");
+    if (trimStoredShareText(config.baseUrl) !== trimStoredShareText(baseline.baseUrl)) parts.push("分享基础链接");
+    if (JSON.stringify(comparableChannels(config.channels)) !== JSON.stringify(comparableChannels(baseline.channels))) parts.push("分享渠道");
+    const baselineDownload = { ...baseline.appDownload, releaseNotes: projectedReleaseNotes(baseline) };
+    if (JSON.stringify(comparableDownload(config.appDownload)) !== JSON.stringify(comparableDownload(baselineDownload))) parts.push("官方应用下载");
     if (JSON.stringify(config.interfaceLanguages) !== JSON.stringify(baseline.interfaceLanguages)) parts.push("界面语言");
     if (changedOperatingLanguages(config.operatingLanguages, baseline.operatingLanguages)) parts.push("发布必填语言");
     return parts;
@@ -467,7 +496,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
         {!onlyOperating && <Fact k="已有订单和奖励">不重算</Fact>}
       </Facts>
       {conflictDraft.current && conflictRows.length > 0 && <Fold inset title="和最新版本不同的地方" summary={`${conflictRows.length === 1 ? conflictRows[0].label : `${conflictRows.length} 处`} · 保存后按你填的覆盖`}><DiffList rows={conflictRows} /></Fold>}
-      <Field label="操作理由" required hint={`至少 ${reasonRule.min} 字`}
+      <Field label="操作理由" required hint={!original && reasonRule.ready ? `至少 ${reasonRule.min} 字` : undefined}
         help={!original && !reasonRule.ready && !reasonRule.error ? reasonBlocked : undefined}
         error={!original && (reasonRule.error || (reasonLeft && reasonRule.ready ? reasonBlocked : undefined))}>
         {(control) => <Textarea {...control} aria-label="体验配置保存理由" value={original?.reason ?? reason} disabled={Boolean(original) || saving} maxLength={200} rows={2}
