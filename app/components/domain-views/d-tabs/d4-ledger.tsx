@@ -913,7 +913,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             <Table label="余额核对" data-tight="" className="d4-checks d4-gapped">
               <thead><tr>{gapped("th", [
                 <Th key="bill">账单</Th>,
-                <Th key="result">核对结果</Th>,
+                <Th key="result">核对结果<Explain label="核对结果的说明" content="未结算的账单不参与钱包核对。" /></Th>,
                 <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
                 <Th key="balance" align="right">变动后余额</Th>,
                 <Th key="time">时间</Th>,
@@ -929,7 +929,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       <Td key="result">{row.breakDetected
                         ? <Cell main={<StatusTag tone="danger">对不上</StatusTag>} sub={<span data-tone="danger">差 {signedDiff(row.difference)} {unit(row.bill.asset)}</span>} />
                         : row.settlementBucket === "UNSETTLED"
-                          ? <Cell main={<StatusTag tone="done">未结算</StatusTag>} sub="不参与钱包核对" />
+                          ? <StatusTag tone="done">未结算</StatusTag>
                           : <span className="d4-tag" data-quiet="" data-weak=""><StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag></span>}</Td>,
                       <Td key="amount" align="right"><Cell num main={money(signed(row.bill), row.bill.asset, false, "rd-cat-flow")} /></Td>,
                       <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter), row.bill.asset, true, "rd-cat-hold")}
@@ -954,8 +954,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   {categories.map((row) => (
                     <Tr key={row.key}>
                       <Td>{row.label}</Td>
-                      <Td align="right"><Cell num main={<span className={zeroAmount(row.usdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{signedDiff(row.usdt)}</span>} /></Td>
-                      <Td align="right"><Cell num main={<span className={zeroAmount(row.uvt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{signedDiff(row.uvt)}</span>} /></Td>
+                      {/* 分类合计是入账加、出账减的净差，带正负号，用正文色，0 弱色（VS-11）；每笔账单的金额仍是青色。 */}
+                      <Td align="right"><Cell num main={zeroAmount(row.usdt) ? <span className="rd-weak">{signedDiff(row.usdt)}</span> : signedDiff(row.usdt)} /></Td>
+                      <Td align="right"><Cell num main={zeroAmount(row.uvt) ? <span className="rd-weak">{signedDiff(row.uvt)}</span> : signedDiff(row.uvt)} /></Td>
                     </Tr>
                   ))}
                 </tbody>

@@ -8,7 +8,7 @@ import { BlockState, Button, Check, CheckGroup, Cell, ColumnChart, Conclusion, D
 import { businessOffsetMinutes, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { D3ForecastConfig, D3Main, D3MaturityForecast, D3NetExposure, D3WaterLevel } from "@/lib/admin/d-client";
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
-import { LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liability-labels";
+import { HELD_LIABILITY_CATEGORIES, LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { coverDaysText, formatReserveCoverDays } from "@/lib/admin/treasury-cover-days";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
@@ -279,7 +279,8 @@ function MaturityPanel({ maturity, loading, error, onRetry }: { maturity: D3Matu
                   <Td className="d3-daily-part" align="right"><Cell num full title={String(row.withdrawDueUsdt)} main={dim(row.withdrawDueUsdt)} /></Td>
                   <Td className="d3-daily-part" align="right"><Cell num full title={String(row.interestDueUsdt)} main={dim(row.interestDueUsdt)} /></Td>
                   <Td className="d3-daily-part" align="right"><Cell num full title={String(row.genesisDividendUsdt)} main={dim(row.genesisDividendUsdt)} /></Td>
-                  {trial && <Td className="d3-daily-part" align="right"><Cell num full title={String(row.trialShadowStressUsdt)} main={dim(row.trialShadowStressUsdt)} /></Td>}
+                  {/* 试用压力是估算，不是实际要付的钱：正文色，0 弱色（common §3、VS-17）。 */}
+                  {trial && <Td className="d3-daily-part" align="right"><Cell num full title={String(row.trialShadowStressUsdt)} main={row.trialShadowStressUsdt === 0 ? <span className="d3-zero">{amountText(0, digits)}</span> : amountText(row.trialShadowStressUsdt, digits)} /></Td>}
                   <Td align="right"><Cell num full title={String(row.totalDueUsdt)} main={dim(row.totalDueUsdt)} /></Td>
                   <Td align="right"><Cell num full title={String(maturity.cumulative[index].amountUsdt)} main={dim(maturity.cumulative[index].amountUsdt)} /></Td>
                   <Td className="d3-daily-open" align="right"><Button variant="ghost" size="sm" onClick={() => setSelectedDate(row.date)}>查看构成</Button></Td>
@@ -370,14 +371,14 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
   );
   const liabilityTable = (
     <Table label="九类应付款" className="d-num-gap d3-liabilities">
-      <thead><tr><Th>类型</Th><Th align="right">金额 USDT</Th><Th align="right">占比</Th><Th>数据来源</Th></tr></thead>
+      <thead><tr><Th>类型</Th><Th align="right">金额（USDT）</Th><Th align="right">占比</Th><Th>数据来源</Th></tr></thead>
       <tbody>
         {listed.map((row) => {
           const slot = composition.slots.get(row.category);
           return (
             <Tr key={row.category} selected={row.category === selected} onOpen={() => onSelect(row.category)}>
               <Td><Cell main={<>{slot && <span className="rd-chart-swatch" data-slot={slot} aria-hidden />}{categoryText(row.category)}<Explain label={`${categoryText(row.category)}是什么`} content={LIABILITY_EXPLANATIONS[row.category]} /></>} /></Td>
-              <Td align="right"><Cell num full title={row.amountUsdt === null ? undefined : String(row.amountUsdt)} main={row.amountUsdt === null ? amountText(row.amountUsdt, liabilityDigits) : <span className={row.amountUsdt === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(row.amountUsdt, liabilityDigits)}</span>} /></Td>
+              <Td align="right"><Cell num full title={row.amountUsdt === null ? undefined : String(row.amountUsdt)} main={row.amountUsdt === null ? amountText(row.amountUsdt, liabilityDigits) : <span className={`${HELD_LIABILITY_CATEGORIES.has(row.category) ? "rd-cat-hold" : "rd-cat-flow"}${row.amountUsdt === 0 ? " rd-cat-zero" : ""}`}>{amountText(row.amountUsdt, liabilityDigits)}</span>} /></Td>
               <Td align="right"><Cell num full title={row.share === null ? undefined : String(row.share)} main={shareText(row.share)} /></Td>
               <Td><Cell main={treasurySourceLabel(row.source)} /></Td>
             </Tr>

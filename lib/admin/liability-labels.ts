@@ -26,6 +26,9 @@ export const LIABILITY_EXPLANATIONS: Record<string, string> = {
   unverified_deposit: "已收到、还没确认入账的入金",
 };
 
+/** 九类应付款里属于「持有的钱」的科目（用户钱包余额、质押锁着的本金），列表金额用金色；其余是往来和应付奖励，用青色（06 VS-17）。 */
+export const HELD_LIABILITY_CATEGORIES: ReadonlySet<string> = new Set(["withdrawable_balance", "usdt_staking_principal"]);
+
 export function liabilityDisplayName(category: string, fallback: string): string {
   return LIABILITY_DISPLAY_NAMES[category] ?? fallback;
 }

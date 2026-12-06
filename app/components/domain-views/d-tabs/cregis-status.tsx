@@ -375,6 +375,13 @@ const depositNetSub = (row: DepositRow) => {
   if (frozenAfterCredit(row)) return `${FROZEN_AFTER_CREDIT} · ${gross}`;
   return row.creditedAt ? gross : `${gross} · 入账时扣手续费`;
 };
+/** 收款记录列表第二行：毛额数字按往来的钱上青色，0 淡一档，说明文字仍是弱色（VS-17、ST-76）；悬停和详情仍用 depositNetSub 的整句。 */
+const depositNetSubCell = (row: DepositRow) => {
+  const gross = <>毛额 {catAmount(usdt(row.grossAmount), "flow")}</>;
+  if (row.status === "REFUNDED") return <>{gross} · 原路退回</>;
+  if (frozenAfterCredit(row)) return <>{FROZEN_AFTER_CREDIT} · {gross}</>;
+  return row.creditedAt ? gross : <>{gross} · 入账时扣手续费</>;
+};
 const depositTone = (row: DepositRow): StateTone => {
   if (row.status === "REFUNDED") return "done";
   if (row.status === "REORG_REVERSED") return "neutral";
@@ -484,7 +491,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
                     <Td><Cell main={rowNetwork(item) ?? "待核实"} /></Td>
                     {/* 未入账的净额和手续费是后端占位的 0：按入账时间判断，未入账写「—」，入账后真实的 0 照写（ST-45）。 */}
-                    <Td align="right"><Cell num main={item.creditedAt ? catAmount(usdt(item.netAmount), "flow") : "—"} sub={depositNetSub(item)} title={depositNetSub(item)} /></Td>
+                    <Td align="right"><Cell num main={item.creditedAt ? catAmount(usdt(item.netAmount), "flow") : "—"} sub={depositNetSubCell(item)} title={depositNetSub(item)} /></Td>
                     <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} sub={holdSub(item)} title={holdInfo(item)?.short} /></Td>
                     <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <ListTime value={item.creditedAt} /> : "—"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(item.id)}>查看详情</Button></Td>

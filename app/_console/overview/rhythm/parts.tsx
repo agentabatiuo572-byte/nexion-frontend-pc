@@ -69,7 +69,7 @@ export function StagePanel({ data, ranges, nextPhase, phaseNames }: { data: B4Ph
         <div>
           <dt>下一个阶段</dt>
           <dd>
-            {next.value === "没有了" ? <span className="b4-line">没有</span> : <strong>{next.value}</strong>}
+            {next.value === "没有了" ? <span className="b4-line">无</span> : <strong>{next.value}</strong>}
             <span className="b4-muted">{next.sub}</span>
           </dd>
         </div>

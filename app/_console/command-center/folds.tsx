@@ -28,9 +28,9 @@ import type { FundLevel } from "./status";
 import { useBlock, type Block } from "./use-block";
 
 const usdt = (value: number) => `${fmtAmount(value)} USDT`;
-/** 列表里往来的钱（入金、提现、在途）按类别上青色，0 淡一档；单位不上色（06 VS-17）。 */
+/** 列表里往来的钱（入金、提现、在途）按类别上青色，0 淡一档；单位用弱文字色（06 VS-17）。 */
 const flowUsdt = (value: number | string | null | undefined) => value == null ? "—"
-  : <><span className={Number(value) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{typeof value === "number" ? fmtAmount(value) : moneyText(value)}</span> USDT</>;
+  : <><span className={Number(value) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{typeof value === "number" ? fmtAmount(value) : moneyText(value)}</span> <span className="rd-weak">USDT</span></>;
 /** 充值渠道显示名：接口叫「银行卡支付」，页面和入金卡问号统一叫「银行卡」（DT-14），接口名不动。 */
 const channelName = (channel: string) => (channel === "银行卡支付" ? "银行卡" : channel);
 const FUNNEL_FILTERS = { cohort: "ALL", phase: "ALL", ref: "ALL" };
@@ -241,7 +241,7 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
                   <span>
                     <Explain label="进行中的提现怎么算" content="所有还没结束的提现单：等审核、打款中，也包括被拒或打款失败、钱还没退回的单，测试账号也算。所以比待处理里的待审核提现多。">进行中的提现（含待退回）</Explain>
                   </span>
-                  <span className="cc-num">{fmtNum(ledger.queueBacklogCount)} 笔，{flowUsdt(ledger.queueBacklogUsd)}</span>
+                  <span className="cc-num"><span className="rd-weak">{fmtNum(ledger.queueBacklogCount)} 笔，</span>{flowUsdt(ledger.queueBacklogUsd)}</span>
                 </li>
                 <li>
                   <span>
@@ -304,7 +304,7 @@ function PeriodDetail({ period, summary }: { period: B0SummaryPeriod; summary: B
             {withdrawals.inTransit && (
               <li>
                 <span><Explain label="等着到账的提现怎么算" content={`此刻还在走、用户还没收到钱的提现：等审核、冷却中、打款中、冻结和打款异常的单，不含测试账号，不随时段变。被拒、打款失败等着退回的单不算，所以不会多于「风险与开关」里进行中的提现。数据时间 ${formatBusinessTimeCompact(withdrawals.inTransit.asOf)}。`}>等着到账的提现</Explain></span>
-                <span className="cc-num">{fmtNum(withdrawals.inTransit.count)} 笔，{flowUsdt(withdrawals.inTransit.amountUsdt)}</span>
+                <span className="cc-num"><span className="rd-weak">{fmtNum(withdrawals.inTransit.count)} 笔，</span>{flowUsdt(withdrawals.inTransit.amountUsdt)}</span>
               </li>
             )}
           </ul>
@@ -360,7 +360,7 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
                   {topup.data.reconciliation.length > 0
                     ? (
                       <ul className="cc-list">
-                        {topup.data.reconciliation.map((row) => <li key={row.channel}><span>{channelName(row.channel)}</span><span className="cc-num">{flowUsdt(row.ledgerAmount)}，{fmtNum(row.ledgerCount)} 笔</span></li>)}
+                        {topup.data.reconciliation.map((row) => <li key={row.channel}><span>{channelName(row.channel)}</span><span className="cc-num">{flowUsdt(row.ledgerAmount)}<span className="rd-weak">，{fmtNum(row.ledgerCount)} 笔</span></span></li>)}
                       </ul>
                     )
                     : topupOnCard && <p className="cc-line" data-muted="">今天还没有充值到账</p>}

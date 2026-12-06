@@ -9,7 +9,7 @@ import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operat
 import { Fragment, useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, Receipt, RefreshCw, Route, Search, SearchCheck, Shield, ShieldAlert, User, Wallet, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, CircleHelp, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, OctagonX, Receipt, RefreshCw, Route, Search, SearchCheck, Shield, ShieldAlert, Snowflake, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 import {
@@ -452,6 +452,16 @@ function routeLabel(value?: string) {
 
 function userStatusLabel(value?: string) {
   return ({ active: "正常", enabled: "正常", frozen: "冻结", banned: "封禁", restricted: "受限", disabled: "停用", locked: "锁定" } as Record<string, string>)[value?.toLowerCase() ?? ""] ?? (value ? "未知" : "—");
+}
+
+/** 列表「账户状态」格：状态标签，正常灰字加图标，冻结、受限橙黄，封禁红，和查找用户页同色（VS-17、VS-21、DT-13）；停用、锁定、未知按本页非正常一律橙黄。 */
+function userStatusTag(value?: string) {
+  if (!value) return <span className="rd-weak">—</span>;
+  const key = value.toLowerCase();
+  const [tone, icon]: [StateTone, LucideIcon] = key === "active" || key === "enabled" ? ["neutral", CheckCircle2]
+    : key === "banned" ? ["danger", OctagonX] : key === "frozen" ? ["warn", Snowflake]
+      : key === "restricted" || key === "locked" ? ["warn", Lock] : key === "disabled" ? ["warn", Ban] : ["warn", CircleHelp];
+  return <StatusTag tone={tone} icon={icon}>{userStatusLabel(value)}</StatusTag>;
 }
 
 /** 后端在提交时记下当时的运营阶段：H1:M{第几月}:{P1–P6}（AppWithdrawalService）。 */
@@ -3166,7 +3176,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           <Th sticky="start">提现单 · 时间（{businessZone().label}）</Th>
           {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
           {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" /></Th>}
-          {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额 USDT</Th>}
+          {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额（USDT）</Th>}
           <Th icon={Shield} tone="risk">风险</Th>
           <Th>状态</Th>
           {columns.isVisible("asset") && <Th>资产 / 链</Th>}
@@ -3203,13 +3213,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     const selectionNote = pendingRow || selectable || !anyBatchAction ? "" : "当前动作不适用 · ";
                     const [mainAction, ...moreActions] = allowedActions(row);
                     const tone = routingPriorityTone(row);
-                    // 列名已是「风险」：第一行只写档，第二行写「3 分」，不再写「风险分」「风险规则：」（TX-40）；分流结论和命中条数跟在分数后面。
+                    // 列名已是「风险」：第一行只写档，第二行只写「3 分」（TX-40）；分流结论和命中规则在单笔详情里看。
                     const riskLabel = routingPriorityLabel(row);
-                    const hitCount = listedRiskHits(row)?.length ?? 0;
-                    const reviewBasis = hitCount ? `${k4RiskText(row)} · ${routeLabel(row.k3RiskRoute)} · ${hitCount} 条命中` : k4RiskText(row);
-                    // 冻结、延迟的原因只是风险规则时，风险列第二行已经写了，状态列不再写一遍（DT-12）；悬停仍是全文。
+                    // 冻结、延迟的原因（含风险规则）写在状态列第二行，风险列不再写，这里不用再省（DT-12）。
                     const lifecycle = lifecycleSummary(row);
-                    const lifecycleSub = hitCount && repeatsRisk(lifecycle, [`风险规则：${routeLabel(row.k3RiskRoute)}`, ...riskReasons(row)]) ? undefined : lifecycle;
+                    const lifecycleSub = lifecycle;
                     // D2: B239：已退款又收到「已打款」、要核对的单，在状态旁标出，任何分组都显示；迟到的失败不标（needsReview 恒为 false）。
                     const conflictMark = row.lateConflict?.needsReview === true;
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
@@ -3222,11 +3230,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                         ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={<span className={row.amount === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(row.amount)}</span>} sub={<>{row.chain === "BANK-VND" ? "兑换" : "到账"} <span className={row.netReceive === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(row.netReceive)}</span></>} /></Td>}
-                      <Td><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={reviewBasis} /></Td>
+                      <Td><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={k4RiskText(row)} /></Td>
                       <Td className="d2-status-cell"><Cell main={<><StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : conflictMark ? (row.lateConflict?.recheckedAt ? "已重查原单，待登记结论" : "待重查原单") : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSub} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycle} /></Td>
                       {columns.isVisible("asset") && <Td><Cell main={<span title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}>{row.chain === "BANK-VND" ? "越南银行卡" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
                       {columns.isVisible("fee") && <Td align="right"><Cell num main={<span className={row.actualFee === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(row.actualFee)}</span>} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
-                      {columns.isVisible("account") && <Td><Cell main={userStatusLabel(row.userStatus)} sub={`近 24h ${row.withdrawalCount24h} 笔`} /></Td>}
+                      {columns.isVisible("account") && <Td><Cell main={userStatusTag(row.userStatus)} sub={`近 24h ${row.withdrawalCount24h} 笔`} /></Td>}
                       {columns.isVisible("lifecycle") && <Td><Cell main={lifecycleSummary(row)} sub={holdsForReview(row) ? <>复查时间：<ListTime value={row.holdUntil} /></> : undefined} title={lifecycleSummary(row)} /></Td>}
                       <Td sticky="end" align="right"><span className="rd-row-actions">
                         {mainAction
@@ -3320,7 +3328,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
             <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
             <Fact k="银行到账金额">{`${bankDetail.amountVnd.toLocaleString("en-US")} ₫`}</Fact>
-            <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || "尚未取得"}</Fact>
+            <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || <span className="rd-weak">—</span>}</Fact>
             <Fact k="收款账户">{bankDetail.beneficiaryEligibility?.canWithdraw === true ? "与订单收款账户一致" : "暂不能审核放行"}</Fact>
             {bankDetail.beneficiaryEligibility?.canWithdraw !== true && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
             <Fact k="结算凭证">{bankDetail.settlementEvidence ? bankEvidenceLabels[bankDetail.settlementEvidence.status] : <span className="rd-weak">无</span>}</Fact>

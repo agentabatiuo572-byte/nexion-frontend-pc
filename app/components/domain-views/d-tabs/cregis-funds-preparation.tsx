@@ -22,6 +22,8 @@ const configurationTitle = (network: PreparationNetwork) => `${network} 收款�
 const configurationRequired = (failure: unknown) => failure instanceof DRequestError && failure.status === 503
   && failure.reasonCode === "CREGIS_PREPARATION_CONFIGURATION_REQUIRED";
 const kindLabel = (kind: unknown) => kind === "COLLECTION" ? "归集到 Cregis 准备" : "Cregis 转平台收款钱包准备";
+/** 「准备记录」表里只写去向，表名已说是准备（TX-40）；确认框和抽屉仍用 kindLabel。 */
+const kindRoute = (kind: unknown) => kind === "COLLECTION" ? "归集到 Cregis" : "Cregis 转平台收款钱包";
 /** 下拉选项只能放文字：地址前 6 后 4（TX-29；选项里没法悬停和复制，创建准备单的确认框里悬停看全文、可复制）。
  *  用户编码在前、昵称在后：选择框收起时放不下，省略的是昵称，编码一直看得全（ST-04）。没有昵称只写编码；旧后端照旧「用户 6」；用户信息没读到时说一句。 */
 const sourceUser = (row: PreparationConfig["sources"][number]) => {
@@ -208,7 +210,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
             <thead><tr><Th>准备单 · 业务参考</Th><Th align="right">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
             <tbody>{records.map(row => { const actions = planActions(row); return <Tr key={String(row.planNo)} selected={String(row.planNo) === selected} onOpen={() => setSelected(String(row.planNo))}>
               <Td><Cell mono main={String(row.planNo)} sub={<span data-mono>{String(row.businessReference)}</span>} /></Td>
-              <Td align="right"><Cell num main={catAmount(usdt(String(row.amountUsdt)), "flow")} sub={kindLabel(row.kind)} /></Td>
+              <Td align="right"><Cell num main={catAmount(usdt(String(row.amountUsdt)), "flow")} sub={kindRoute(row.kind)} /></Td>
               <Td><Cell main={<StatusTag tone={planTone(row.state)}>{PREPARATION_STATE[String(row.state)] ?? "未知"}</StatusTag>} sub={row.state === "DRAFT" && String(row.makerId) === String(owner) ? "你发起的，等另一位管理员复核" : undefined} /></Td>
               <Td sticky="end" align="right">{actions[0] ? <Button size="sm" disabledReason={planBlock(row)} onClick={actions[0].run}>{actions[0].label}</Button> : <Button size="sm" variant="ghost" onClick={() => setSelected(String(row.planNo))}>查看详情</Button>}</Td>
             </Tr>; })}</tbody>
