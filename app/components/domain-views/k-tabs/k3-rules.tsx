@@ -656,7 +656,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
           <tbody>{hits.length === 0 && <TableMessage columns={4 + Number(hitColumns.isVisible("reason")) + Number(hitColumns.isVisible("time"))}>{hitAction === "all" ? "暂无触发记录" : "当前处置没有匹配的触发记录"}</TableMessage>}
             {hits.map((hit, index) => <Tr key={`${hit.withdrawalNo}-${hit.ruleId}-${index}`} selected={hitDetail === hit} onOpen={() => setHitDetail(hit)}>
               <Td><Cell mono main={<span className="k3-id"><span>{hit.withdrawalNo.slice(0, -8)}</span><span>{hit.withdrawalNo.slice(-8)}</span></span>} sub={hit.userNo} title={`${hit.withdrawalNo} / ${hit.userNo}`} /></Td>
-              <Td align="right"><Cell num main={(() => { const shown = hitAmount(hit.amountValue ?? hit.amount); return /^-?[\d,]+(\.\d+)?$/.test(shown) ? <span className={`rd-cat-flow${/^-?0(\.0+)?$/.test(shown) ? " rd-cat-zero" : ""}`}>{shown}</span> : shown; })()} sub={hit.currency ?? "币种未记录"} title={hit.amount} /></Td>
+              <Td align="right"><Cell num main={hitAmount(hit.amountValue ?? hit.amount)} sub={hit.currency ?? "币种未记录"} title={hit.amount} /></Td>
               <Td><Cell main={hit.ruleId} sub={dimensionLabel(hit.dimension)} title={hit.ruleId} mono /></Td><Td><ActionTag action={hit.action} /></Td>
               {hitColumns.isVisible("reason") && <Td><Cell main={hitSummary(hit)} title={hitSummary(hit)} /></Td>}{hitColumns.isVisible("time") && <Td><Cell num main={<ListTime value={hit.timeText} />} /></Td>}
             </Tr>)}

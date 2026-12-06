@@ -21,7 +21,7 @@ import {
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { nexGridBrandText, operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
-import { formatC1RiskBand, riskBandTone } from "@/lib/admin/c1-detail-display";
+import { formatC1RiskBand, riskBandFromScore, riskBandTone } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -262,13 +262,6 @@ function isNegative(value: string) {
   return value.startsWith("-") && /[1-9]/.test(value);
 }
 
-/** 这一列要补到几位小数：本页最多的那一位，至少 2 位（ST-02）。 */
-function digitsOf(values: readonly unknown[]) {
-  return values.reduce<number>((most, value) => {
-    const shown = decimal(value);
-    return shown ? Math.max(most, fractionOf(shown).replace(/0+$/, "").length) : most;
-  }, 2);
-}
 
 /** 金额按全站写法（amountDisplay）：千分位，有几位写几位，整数不写小数点，不为对齐补零；digits 是旧的整列位数，不再使用。 */
 function money(value: string, _digits?: number) {
@@ -296,6 +289,13 @@ function signedAmount(row: Pick<Row, "amount" | "direction">, digits = 2, flip =
 /** 列表里的调整金额是往来的钱（06 VS-17）：数字青色，0 淡一档；「—」和币种弱色。 */
 function flowAmount(value: string, unit: string) {
   return value === "—" ? <span className="rd-weak">—</span> : <><span className={catClass("flow", value)}>{value}</span> <span className="rd-weak">{unit}</span></>;
+}
+
+/** 列表里的调整金额写方向，不靠正负号（05 TX-19）：「增加 100 USDT」，方向正文色、数字青色、币种弱色。冲正单记的就是它自己的方向，照写。 */
+function directedAmount(row: Pick<Row, "amount" | "direction">, unit: string) {
+  const amount = decimal(row.amount);
+  if (amount === null) return <span className="rd-weak">—</span>;
+  return <>{upper(row.direction) === "CREDIT" ? "增加" : "扣减"} {flowAmount(money(amount), unit)}</>;
 }
 
 /** USDT 等值是前端换算的数：保留原来的上限 8 位，再按全站写法去掉末尾 0。 */
@@ -1108,8 +1108,6 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const coverageUnknown = !!overview.data && !overviewCoverage?.reliable;
   const queueRows = queue.data?.records ?? [];
   const historyRows = history.data?.records ?? [];
-  const queueDigits = digitsOf(queueRows.map((row) => row.amount));
-  const historyDigits = digitsOf(historyRows.map((row) => row.amount));
   const columns = useTableColumns("c3-history", [
     { key: "no", label: "调整单", locked: "第一列不能关" },
     { key: "user", label: "用户" },
@@ -1142,13 +1140,19 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const accountStatus = upper(contextAccount?.status);
   // 选中的用户名已经在账户框里，这里不再写一遍（DP-61）；系统编号和注册时间进「账户」旁的问号。
   // 和账户操作、用户详情同一种写法（TX-40、DT-14）：有分数时字段名「风险分」、值「3 · 低风险」；没分数时字段名「风险档」、值只写「低」。档用状态色：低绿、中橙黄、高红（VS-17）。
-  const contextBand = formatC1RiskBand(contextAccount?.riskBand);
+  // 后端给的是中文档名（有分数才有档，没分数是空），也认 LOW 这类码；有值但认不出写「未知」，没有分数写「—」（TX-31、TX-40）。
+  const contextBandRaw = text(contextAccount?.riskBand, "").trim();
+  const contextBandCode = formatC1RiskBand(contextBandRaw);
   const contextScore = contextAccount?.riskScore != null && contextAccount.riskScore !== "" ? text(contextAccount.riskScore) : "";
-  const contextRisk = contextScore ? `${contextScore} · ${contextBand}` : contextBand === "未分档" ? contextBand : contextBand.replace(/风险$/, "");
+  const contextBand = contextBandCode !== "未分档" ? contextBandCode
+    : ["低风险", "中风险", "高风险", "极高风险"].includes(contextBandRaw) ? contextBandRaw
+      : contextBandRaw && !["NONE", "UNKNOWN"].includes(contextBandRaw.toUpperCase()) ? "未知"
+        : contextScore && Number.isFinite(Number(contextScore)) ? riskBandFromScore(Number(contextScore)) : "—";
+  const contextRisk = contextScore ? `${contextScore} · ${contextBand}` : contextBand.replace(/风险$/, "");
   const targetCard = contextAccount && (
     <dl className="rd-detail-values" data-proof="c3-target-card">
       <div><dt>账户状态</dt><dd>{accountStatus === "ACTIVE" ? "正常" : <StatusTag tone="warn">{ACCOUNT_STATUS[accountStatus] ?? "未知"}</StatusTag>}</dd></div>
-      <div><dt>{contextScore ? "风险分" : "风险档"}</dt><dd>{contextBand === "未分档" ? contextRisk : <StatusTag tone={riskBandTone(contextBand)}>{contextRisk}</StatusTag>}</dd></div>
+      <div><dt>{contextScore ? "风险分" : "风险档"}</dt><dd>{contextBand === "—" ? contextRisk : <StatusTag tone={riskBandTone(contextBand)}>{contextRisk}</StatusTag>}</dd></div>
       <div><dt>USDT 余额</dt><dd>{quietMoney(contextAccount.walletUsdt)}</dd></div>
       <div><dt>UVT 余额</dt><dd>{quietMoney(contextAccount.walletNex)}</dd></div>
       <div><dt>提现中（USDT）</dt><dd>{quietMoney(context.data?.pendingWithdraw)}</dd></div>
@@ -1296,7 +1300,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
                   <Tr key={no} selected={current?.row.adjustmentNo === no} onOpen={() => void openDetail(row, "queue")}>
                     <Td><Cell main={<span data-mono>{shortNo(no)}</span>} sub={<ListTime value={row.createdAt} />} title={no} /></Td>
                     <Td><Cell main={userText(row)} title={userText(row)} /></Td>
-                    <Td align="right"><Cell num main={flowAmount(signedAmount(row, queueDigits), nexGridBrandText(text(row.asset)))} sub={amountSub} title={[equivalent, row.escalated ? "超过 500 USDT 等值" : ""].filter(Boolean).join(" · ") || undefined} /></Td>
+                    <Td align="right"><Cell num main={directedAmount(row, nexGridBrandText(text(row.asset)))} sub={amountSub} title={[equivalent, row.escalated ? "超过 500 USDT 等值" : ""].filter(Boolean).join(" · ") || undefined} /></Td>
                     <Td grow><Cell main={text(row.reason)} sub={`${reasonCodeLabel(row.reasonCode)} · ${text(row.evidenceRef)}`} title={text(row.reason)} /></Td>
                     <Td><Cell main={text(row.maker)} sub={isMine(row) ? "本人" : undefined} /></Td>
                     {queueActions && <Td sticky="end">{queueAction(row)}</Td>}
@@ -1355,7 +1359,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
                   <Tr key={no} selected={current?.row.adjustmentNo === no} onOpen={() => void openDetail(row, "history")}>
                     <Td><Cell main={<span data-mono>{shortNo(no)}</span>} sub={<ListTime value={historyTime(row)} />} title={no} /></Td>
                     {columns.isVisible("user") && <Td><Cell main={userText(row)} title={userText(row)} /></Td>}
-                    {columns.isVisible("amount") && <Td align="right"><Cell num main={flowAmount(signedAmount(row, historyDigits), nexGridBrandText(text(row.asset)))} sub={upper(row.asset) === "UVT" ? <>≈ {flowAmount(usdEquivalent(Number(row.amountUsd)), "USDT")}</> : undefined} /></Td>}
+                    {columns.isVisible("amount") && <Td align="right"><Cell num main={directedAmount(row, nexGridBrandText(text(row.asset)))} sub={upper(row.asset) === "UVT" ? <>≈ {flowAmount(usdEquivalent(Number(row.amountUsd)), "USDT")}</> : undefined} /></Td>}
                     <Td><Cell title={relation} main={<StatusTag tone={status.tone} explain={status.explain}>{statusCell(status.label)}</StatusTag>} sub={relation && (coverageRejected && !row.reversalOf && !row.reversedBy ? <span data-tone="warn">{relation}</span> : relation)} /></Td>
                     {columns.isVisible("reason") && <Td><Cell main={text(row.reason)} sub={reasonCodeLabel(row.reasonCode)} title={text(row.reason)} /></Td>}
                     {columns.isVisible("evidence") && <Td><Cell main={text(row.evidenceRef)} title={text(row.evidenceRef)} /></Td>}

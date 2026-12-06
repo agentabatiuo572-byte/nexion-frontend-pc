@@ -1260,7 +1260,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
           { label: "操作者", value: historyEntry.operator },
           { label: "理由", value: historyEntry.reason },
         ]} />
-        <ContributionTable rows={historyEntry.contributions} total={historyEntry.modelScore} label="这次评分的五维贡献" />
+        <ContributionTable rows={historyEntry.contributions} total={historyEntry.modelScore} label="这次评分的五维贡献" plain />
       </>}
     </Drawer>
   );

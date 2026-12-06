@@ -1047,7 +1047,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
               <Input type="search" className="j2-filter-search" aria-label="在名单里找国家代码或名称" placeholder="找国家代码或名称" value={countryQuery} onChange={(event) => setCountryQuery(event.target.value)} />
             </div>
             <Table label="名单国家明细" className="j2-country-table">
-              <thead><tr><Th>国家或地区</Th><Th>状态</Th><Th align="right">近 24 小时拦截</Th><Th align="right">按账户国家</Th><Th>最近改动</Th><Th>理由</Th></tr></thead>
+              <thead><tr><Th>国家或地区</Th><Th>状态</Th><Th align="right">近 24 小时拦截</Th><Th align="right">按账户国家 · 余额（USDT）</Th><Th>最近改动</Th><Th>理由</Th></tr></thead>
               <tbody>
                 {policyRows.length === 0
                   ? <TableMessage columns={6}>没有找到「{countryQuery.trim()}」</TableMessage>
@@ -1057,9 +1057,9 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
                       <Td>{row.status === "blocked" ? <StatusTag tone="neutral" icon={Ban}>封锁</StatusTag> : <StatusTag tone="neutral" icon={ShieldMinus}>受限</StatusTag>}</Td>
                       <Td align="right"><span className="j2-num" data-zero={hitText(row.cc) === "0" || hitText(row.cc) === "—" ? "" : undefined}>{hitText(row.cc)}</span></Td>
                       <Td align="right"><Cell num main={`${count(row.activeUsers)} 位`} sub={(() => {
-                        // 这些账户的钱包余额是持有的钱（06 VS-17）：数字金色，0 淡一档，币种弱色。
+                        // 这些账户的钱包余额是持有的钱（06 VS-17）：数字金色，0 淡一档；币种都是 USDT，写在列头（05 TX-19）。
                         const held = usdtSum([row.walletUsdt]);
-                        return /^-?[\d,]+(\.\d+)?$/.test(held) ? <><span className={`rd-cat-hold${/^-?0(\.0+)?$/.test(held) ? " rd-cat-zero" : ""}`}>{held}</span> <span className="rd-weak">USDT</span></> : held;
+                        return /^-?[\d,]+(\.\d+)?$/.test(held) ? <span className={`rd-cat-hold${/^-?0(\.0+)?$/.test(held) ? " rd-cat-zero" : ""}`}>{held}</span> : held;
                       })()} /></Td>
                       <Td><Cell num main={<ListTime value={row.updatedAt} />} sub={row.operator || undefined} /></Td>
                       <Td grow><Cell main={row.reason || "—"} title={row.reason || undefined} /></Td>

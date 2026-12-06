@@ -48,7 +48,7 @@ export function SponsorParties({ id, preview, title, oldLabel = "现在的邀请
             <Td key="who" className="c1sp-weak">{who}</Td>,
             <Td key="user" className="c1sp-user"><span className="c1sp-name" title={party.nickname}>{party.nickname}</span><span className="c1sp-code" data-mono>{party.userNo}</span></Td>,
             <Td key="status"><span className="c1sp-status" data-tone={view.tone}><Icon size={14} strokeWidth={1.9} aria-hidden />{statusCell(view.label)}</span></Td>,
-            <Td key="rank">{party.vRank ? <span className="rd-cat-level">{party.vRank}</span> : <span className="rd-weak">—</span>}</Td>,
+            <Td key="rank">{party.vRank || <span className="rd-weak">—</span>}</Td>,
             advisor && <Td key="advisor">{party.supportAdvisorName
               ? <><span className="c1sp-line1">{party.supportAdvisorName}</span>{self && sourceText(party.supportBindingSource) && <span className="c1sp-weak c1sp-line2">{sourceText(party.supportBindingSource)}</span>}</>
               : <span className="c1sp-weak">无</span>}</Td>,

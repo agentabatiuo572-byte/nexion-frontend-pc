@@ -66,7 +66,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { AccountDeletionQueue, DELETION_STATUS_LABELS, deletionActionLabel, deletionResultToast, type DeletionAction } from "./account-deletion-queue";
 import type { ActionConfirmReq, CCtx } from "./types";
-import { catClass, statusCell } from "./types";
+import { statusCell } from "./types";
 import { amountDisplay } from "@/lib/format";
 
 const OPERATOR = currentAdminOperator;
@@ -239,11 +239,6 @@ function hashrateValue(value: unknown) {
   if (!match) return raw || "—";
   // 两位以后的尾零去掉（无损），同一笔钱在抽屉和只读视图写一样的位数。
   return `${match[1]}${match[2].replace(/\B(?=(\d{3})+(?!\d))/g, ",")}.${(match[3] ?? "").replace(/(?<=\d{2})0+$/, "").padEnd(2, "0")}`;
-}
-
-function amountWith(value: unknown, unit: string) {
-  const shown = amountValue(value);
-  return shown === "—" ? "—" : `${shown} ${unit}`;
 }
 
 function timeText(value: unknown) {
@@ -437,11 +432,11 @@ function AccountStatusTag({ status, table }: { status: unknown; table?: boolean 
 
 /* ── 用户数据只读视图的四组内容 ── */
 
-/** 日收益参考是往来的钱（06 VS-17）：数字青色，0 淡一档，币种弱色；读不到写「—」。 */
+/** 日收益参考是设定值，不是往来的钱，又在抽屉里，不上类别色（06 VS-17）；币种弱色，读不到写「—」。 */
 function deviceDailyReference(device: JsonRecord) {
   const flow = (value: unknown, unit: string) => {
     const shown = amountValue(value);
-    return shown === "—" ? <span className="rd-weak">—</span> : <><span className={catClass("flow", shown)}>{shown}</span> <span className="rd-weak">{unit}</span></>;
+    return shown === "—" ? <span className="rd-weak">—</span> : <>{shown} <span className="rd-weak">{unit}</span></>;
   };
   if (upper(device.deviceType) === "SHARE") return flow(device.dailyNex, "UVT/天");
   return <>{flow(device.dailyUsdt, "USDT")} · {flow(device.dailyNex, "UVT")}</>;
@@ -454,7 +449,7 @@ function ImpersonationUserScreen({ screen }: { screen: JsonRecord }) {
     const devices = jsonRecord(screen.deviceSummary);
     return <div data-testid="impersonation-home-screen"><Facts>
       <Fact k="问候语">{text(screen.greeting).replace(/^(你好，)(.+)$/, (_, greeting: string, name: string) => greeting + operatorNicknameText(name))}</Fact>
-      {jsonRecords(screen.assetSummary).map((asset) => <Fact key={`asset-${text(asset.symbol)}`} k={`${nexGridBrandText(text(asset.symbol))} 可用余额`}>{amountWith(asset.available, nexGridBrandText(text(asset.symbol)))}</Fact>)}
+      {jsonRecords(screen.assetSummary).map((asset) => <Fact key={`asset-${text(asset.symbol)}`} k={`${nexGridBrandText(text(asset.symbol))} 可用余额`}>{amountValue(asset.available)}</Fact>)}
       <Fact k="设备概况">{`活跃 ${text(devices.active, "0")} / 共 ${text(devices.total, "0")}`}</Fact>
       <Fact k="首页入口">{Array.isArray(screen.entries) && screen.entries.length ? screen.entries.join(" · ") : "—"}</Fact>
     </Facts></div>;
@@ -462,7 +457,7 @@ function ImpersonationUserScreen({ screen }: { screen: JsonRecord }) {
   if (template === "H5_WALLET") {
     return <div data-testid="impersonation-wallet-screen" className="rd-stack">
       <Facts>
-        {jsonRecords(screen.assets).map((asset) => <Fact key={text(asset.symbol)} k={`${nexGridBrandText(text(asset.symbol))} 可用余额`}>{amountWith(asset.available, nexGridBrandText(text(asset.symbol)))}</Fact>)}
+        {jsonRecords(screen.assets).map((asset) => <Fact key={text(asset.symbol)} k={`${nexGridBrandText(text(asset.symbol))} 可用余额`}>{amountValue(asset.available)}</Fact>)}
       </Facts>
       {Boolean(screen.readOnlyHint) && <p className="rd-weak">{text(screen.readOnlyHint)}</p>}
     </div>;
@@ -1876,8 +1871,9 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
             <Fact k="手机号">{text(shown.phoneMasked)}</Fact>
             {/* 名字同用户详情：分层、可用余额（DT-14）。 */}
             <Fact k="分层">{`${text(shown.userLevel)} · ${text(shown.vRank)}`}</Fact>
-            <Fact k="USDT 可用余额">{amountWith(shown.walletUsdt, "USDT")}</Fact>
-            <Fact k="UVT 可用余额">{amountWith(shown.walletNex, "UVT")}</Fact>
+            {/* 字段名已写币种，值只写数（TX-40），正文色，读不到「—」。 */}
+            <Fact k="USDT 可用余额">{amountValue(shown.walletUsdt)}</Fact>
+            <Fact k="UVT 可用余额">{amountValue(shown.walletNex)}</Fact>
           </Facts>
         </Panel>
         {ctxData && <div className="rd-fold-flush">

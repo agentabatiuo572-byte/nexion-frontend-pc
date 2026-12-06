@@ -469,10 +469,13 @@ const deviceTag = (row: JsonRecord) => {
 };
 const sessionTag = (row: JsonRecord) => <StatusTag tone={asText(row.status, "").toUpperCase() === "ACTIVE" ? "ok" : "done"}>{inStatusField(formatC1SessionStatus(row.status))}</StatusTag>;
 const paymentTag = (row: JsonRecord) => <StatusTag tone={row.status === "BOUND" ? "ok" : "done"}>{row.status === "BOUND" ? (row.isDefault ? "已绑定 · 默认" : "已绑定") : "已解绑"}</StatusTag>;
-/** 「推送」列和字段里写「失败」，「已读」写「未知」，不重复列名（05 TX-40）；共用的显示函数不改。 */
-const pushText = (row: JsonRecord) => asText(row.pushStatus, "").toUpperCase() === "FAILED"
-  ? <StatusTag tone="danger">失败</StatusTag>
-  : formatC1PushStatus(row.pushStatus);
+/** 「推送」列和字段里写「失败」「待发送」，「已读」写「未知」，不重复列名（05 TX-40）；共用的显示函数不改。 */
+const pushText = (row: JsonRecord) => {
+  const code = asText(row.pushStatus, "").toUpperCase();
+  return code === "FAILED" ? <StatusTag tone="danger">失败</StatusTag>
+    : code === "PENDING" ? "待发送"
+      : formatC1PushStatus(row.pushStatus);
+};
 const readText = (row: JsonRecord) => (formatC1ReadFlag(row.readFlag) === "已读状态未知" ? "未知" : formatC1ReadFlag(row.readFlag));
 
 const SESSION_COLUMNS: Column[] = [
@@ -524,7 +527,7 @@ const EXCHANGE_COLUMNS: Column[] = [
 const ORDER_COLUMNS: Column[] = [
   { label: "订单号", width: "34%", cell: (row) => <Cell mono full main={asText(row.orderNo)} /> },
   { label: "商品 · 机房", width: "22%", cell: (row) => <Cell main={asText(row.skuName)} sub={datacenterNameText(asText(row.dcLocation))} /> },
-  { label: "金额", align: "right", width: "10%", cell: (row) => <Cell num main={catAmount("flow", row.amount)} /> },
+  { label: "金额（USDT）", align: "right", width: "10%", cell: (row) => <Cell num main={catAmount("flow", row.amount, "")} /> },
   { label: "状态", width: "19%", cell: orderStatus },
   { label: "下单时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.orderedAt} />} /> },
 ];
@@ -1804,11 +1807,12 @@ export default function UserDetailPage() {
     } },
     { label: "标题", cell: (row) => <Cell main={nexGridBrandText(asText(row.title))} title={asText(row.title)} /> },
     { label: "类型", cell: (row) => formatC1NotificationType(row.type) },
-    { label: "推送 · 已读", cell: (row) => <Cell main={pushText(row)} sub={readText(row)} /> },
+    // 用户打开通知时推送状态也写成 READ：第一行已是「已读」，第二行不再写一遍（TX-40）。
+    { label: "推送 · 已读", cell: (row) => <Cell main={pushText(row)} sub={asText(row.pushStatus, "").toUpperCase() === "READ" && readText(row) === "已读" ? undefined : readText(row)} /> },
     { label: "创建时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
   ];
   const paymentColumns: Column[] = [
-    { label: "支付方式", cell: (row) => <Cell main={`${asText(row.brand)} ···· ${asText(row.last4)}`} sub={`${asText(row.provider)} · ${asText(row.expiryLabel, "无到期信息")}`} /> },
+    { label: "支付方式", cell: (row) => <Cell main={`${asText(row.brand)} ···· ${asText(row.last4)}`} sub={[asText(row.provider), asText(row.expiryLabel, "")].filter(Boolean).join(" · ")} /> },
     { label: "状态", cell: (row) => <Cell full
       main={paymentTag(row)}
       sub={row.trialGuard ? `历史试用记录 · ${asText(row.trialRefId, "关联试用")}` : row.status !== "BOUND" && row.unboundAt ? <>解绑时间：<ListTime value={row.unboundAt} /></> : undefined} /> },
