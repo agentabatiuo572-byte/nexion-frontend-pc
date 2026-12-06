@@ -84,6 +84,11 @@ function statusLabel(status: string) {
   return DELETION_STATUS_LABELS[status] ?? "状态未知";
 }
 
+/** 「状态」列和字段里写「未知」（TX-40）；句子和抽屉标题旁的标签用 statusLabel 的全称。 */
+function statusCellLabel(status: string) {
+  return DELETION_STATUS_LABELS[status] ?? "未知";
+}
+
 function availableActions(status: string): DeletionAction[] {
   if (status === "REQUESTED") return ["review", "block", "cancel"];
   if (status === "IN_REVIEW") return ["block", "complete", "cancel"];
@@ -276,7 +281,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
       <Facts>
         <Fact k="申请号"><span data-mono>{row.requestNo}</span></Fact>
         <Fact k="系统编号">{String(row.userId)}</Fact>
-        <Fact k="状态"><Change from={statusLabel(row.status)} to={statusLabel(TARGET[action])} /></Fact>
+        <Fact k="状态"><Change from={statusCellLabel(row.status)} to={statusCellLabel(TARGET[action])} /></Fact>
         {reviewingAgain && <Fact k={SYSTEM_BLOCKS.includes(previousReason) ? "原拦下原因" : "原拒绝理由"}><KeepText text={reasonText(previousReason)} phrases={["提现冻结金额", "设备订单", "提现、", "充值、", "兑换、", "质押、"]} /></Fact>}
         {action === "block" && <Fact k="理由会显示给用户" tone="warn">App「我的 › 安全设置」写「注销受阻：{"{理由}"}」</Fact>}
         {action === "complete" && <Fact k="系统先查" tone="warn">有一项没结清就不注销，改成已拒绝：可用 USDT、可用 UVT、提现冻结金额大于 0，或有没结束的提现、充值、兑换、质押、设备订单</Fact>}
@@ -351,7 +356,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const blockedRaw = selected?.status === "BLOCKED" ? (selected.blockReason || selected.reason || "").trim() : "";
   // 已拒绝时标题旁已有标签，状态行不再写一遍；被系统拦下是正常的业务结果，不用红（VS-107），原因只写这一处。
   const judgment: JudgmentRow[] = !selected ? [] : [
-    ...(selected.status === "BLOCKED" ? [] : [{ label: "状态", value: statusLabel(selected.status), state: STATUS_TONE[selected.status] === "warn" || STATUS_TONE[selected.status] === "progress" ? STATUS_TONE[selected.status] : undefined }]),
+    ...(selected.status === "BLOCKED" ? [] : [{ label: "状态", value: statusCellLabel(selected.status), state: STATUS_TONE[selected.status] === "warn" || STATUS_TONE[selected.status] === "progress" ? STATUS_TONE[selected.status] : undefined }]),
     { label: "用户", value: <>系统编号 {selected.userId}{canReadUserDetail && <> · <Link className="rd-link" href={`/users/search/${selected.userId}`} prefetch={false}>到用户详情</Link></>}</>,
       reason: selected.status === "IN_REVIEW" || selected.status === "REQUESTED" ? "完成注销前到用户详情核对资金和订单" : undefined },
     { label: "申请时间", value: formatBusinessTimeCompact(selected.requestedAt, "—") },
@@ -386,7 +391,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
       <Table label="注销申请">
         <thead><tr>
           <Th>申请 · 申请时间</Th>
-          <Th>用户</Th>
+          <Th>用户（系统编号）</Th>
           <Th>状态</Th>
           <Th>最近理由 <Explain label="最近理由的说明" content="每次审核、拒绝或取消都会换成那一次填的理由；被系统拦下的写拦下原因。" /></Th>
         </tr></thead>
@@ -397,8 +402,8 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
                 : rows.map((row) => (
                   <Tr key={row.requestNo} selected={selected?.requestNo === row.requestNo} aria-label={`查看注销申请 ${row.requestNo}`} onOpen={() => void openDetail(row)}>
                     <Td><Cell main={<span data-mono>{shortNo(row.requestNo)}</span>} sub={<ListTime value={row.requestedAt} />} title={row.requestNo} /></Td>
-                    <Td><Cell main={canReadUserDetail ? <Link className="rd-link" href={`/users/search/${row.userId}`} prefetch={false}>系统编号 {row.userId}</Link> : `系统编号 ${row.userId}`} /></Td>
-                    <Td><StatusTag tone={STATUS_TONE[row.status] ?? "done"}>{statusLabel(row.status)}</StatusTag></Td>
+                    <Td><Cell main={canReadUserDetail ? <Link className="rd-link" href={`/users/search/${row.userId}`} prefetch={false}>{row.userId}</Link> : String(row.userId)} /></Td>
+                    <Td><StatusTag tone={STATUS_TONE[row.status] ?? "done"}>{statusCellLabel(row.status)}</StatusTag></Td>
                     <Td grow><Cell main={latestReason(row)} title={latestReason(row)} /></Td>
                   </Tr>
                 ))}
