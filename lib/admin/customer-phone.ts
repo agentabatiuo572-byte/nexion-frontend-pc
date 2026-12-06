@@ -93,6 +93,8 @@ export function customerFilterUrlValue(input: string): string | undefined {
 export const CUSTOMER_FILTER_NOT_RETAINED = "手机号条件没有保留，请重新输入";
 export const CUSTOMER_PHONE_PERMISSION_REQUIRED = "你没有查看完整手机号的权限，请用用户编码查";
 export const CUSTOMER_PHONE_ACCESS_UNREAD = "没读到手机号查询权限，请重试；现在可以先用用户编码查";
+/** 只能按手机号 / 用户编码新条件查的表（C1 注销、C2 账户）：权限没读到时没有输入框，不能说「先用用户编码查」。 */
+export const CUSTOMER_FILTER_ACCESS_UNREAD = "没读到手机号查询权限，暂时不能按手机号或用户编码筛选，请重试";
 export const CUSTOMER_PHONE_SEARCH_UNAVAILABLE = "这张表暂不支持按手机号查，请用用户编码查";
 export const C1_PHONE_EXPORT_UNAVAILABLE = "按手机号查的结果暂不能导出，去掉手机号条件后再导出";
 export const CUSTOMER_FILTER_URL_MARKER = "~phone";

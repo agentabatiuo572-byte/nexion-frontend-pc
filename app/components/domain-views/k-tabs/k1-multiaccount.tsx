@@ -2058,7 +2058,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                       {releaseReadFailure?.entryNo === entry.entryNo && <span className="k1-release-failed" role="alert">{releaseReadFailure.text}</span>}</Td>
                   </Tr>
                 ))}
-                {!protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={7} role="status">{customerFilter.value ? "没有符合条件的收益记录。" : "当前没有待审核或已锁定的收益。"}</TableMessage>}
+                {!protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={7} role="status">{customerFilter.value ? <>没有符合条件的收益记录。<Button size="sm" onClick={customerFilter.clear}>清除筛选</Button></> : "当前没有待审核或已锁定的收益。"}</TableMessage>}
                 {protectedEntriesLoading && protectedEntries.length === 0 && <TableMessage columns={7} role="status">正在加载收益记录…</TableMessage>}
               </tbody>
             </Table>

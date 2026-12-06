@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { useCustomerPhoneAccess } from "./customer-phone-access";
 import {
-  CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_PHONE_ACCESS_UNREAD,
+  CUSTOMER_FILTER_ACCESS_UNREAD, CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_PHONE_ACCESS_UNREAD,
   customerFilterLostFromUrl, customerFilterMode, customerFilterUrlValue, customerPhoneUnavailableReason,
   isPhoneKeyword, parseCustomerFilter, type CustomerListQuery, type CustomerPhoneList,
 } from "./customer-phone";
@@ -85,7 +85,7 @@ export function useCustomerFilter(list: CustomerPhoneList, urlKey = "customer", 
   const refusal = draftResult && !draftResult.ok ? draftResult.reason : undefined;
   return {
     access, mode, draft, value, params, lostOnEntry, changed: draft.trim() !== value || requiresSubmit,
-    notice: refusal || notice || (access?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : ""),
+    notice: refusal || notice || (access?.status === "failed" ? (mode === "none" ? CUSTOMER_FILTER_ACCESS_UNREAD : CUSTOMER_PHONE_ACCESS_UNREAD) : ""),
     refused: !!refusal,
     setDraft: (value: string) => {
       setDraft(value);
