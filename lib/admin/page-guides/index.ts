@@ -1473,14 +1473,17 @@ export function getPageGuide(pageId: string): PageGuideContent | undefined {
   return PAGE_GUIDES[pageId];
 }
 
-export function getB0PageGuide(canReadReserveFlows: boolean, showBusiness = true): PageGuideContent {
+export function getB0PageGuide(canReadReserveFlows: boolean, showBusiness = true, showCurrent = true): PageGuideContent {
   const base = PAGE_GUIDES.B0;
-  // 看不到经营数据的账号没有时段控件和净入金大字，这两步不写（PG-39）。
-  const guide = showBusiness ? base : {
+  // 只写这个账号首页上真有的区：没有经营数据不写时段和净入金大字，没有当前存量不写存量（PG-39）。
+  const guide = showBusiness && showCurrent ? base : {
     ...base,
-    tasks: base.tasks.map((task) => task.title === "看经营数据"
-      ? { title: "看当前存量", steps: task.steps.filter((step) => !step.startsWith("在「经营数据」") && !step.startsWith("大字是净入金")) }
-      : task),
+    tasks: base.tasks.flatMap((task) => {
+      if (task.title !== "看经营数据") return [task];
+      if (showBusiness) return [{ ...task, steps: task.steps.filter((step) => !step.startsWith("「当前存量」")) }];
+      if (!showCurrent) return [];
+      return [{ ...task, title: "看当前存量", steps: ["「当前存量」是加载时的数，不随时段变，只列你有权限看的几项", "点名称旁的问号看怎么算，点当前存量的行进对应的业务页"] }];
+    }),
   };
   if (canReadReserveFlows) return guide;
   return {

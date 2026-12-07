@@ -213,6 +213,9 @@ export default function CommandCenter() {
   const countUnknown = hasPendingSource && !pendingLoading
     && !pendingReads.some((block) => block.data !== null && !block.error)
     && !(canReadJ1 && j1.settled && !j1.error) && !(canConfirmCoverage && fundReady);
+  // 结论句里「另有 N 件」只在待办来源都读完、没有失败时写；刷新中或有来源失败时不写件数（ST-31/40）。
+  const pendingCountPartial = pendingLoading || pendingReads.some((block) => block.loading || Boolean(block.error))
+    || (canReadJ1 && Boolean(j1.error)) || (canConfirmCoverage && (bDomain.loading || Boolean(bDomain.error)));
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
   const firstScreenLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
@@ -260,7 +263,7 @@ export default function CommandCenter() {
   const advice = water && water.tier !== "NORMAL" && water.tier !== "WATCH" ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
   const sentence = statusSentence({
     belowRedline,
-    pendingLoading,
+    pendingLoading: pendingCountPartial,
     tier: water?.tier ?? null,
     days,
     advice: fundReady && level !== "ok" ? advice : null,
@@ -355,7 +358,7 @@ export default function CommandCenter() {
       <PageHeader
         pageId="B0"
         title="今日概览"
-        guideContent={getB0PageGuide(blocks.netFlow, showBusiness)}
+        guideContent={getB0PageGuide(blocks.netFlow, showBusiness, showCurrent)}
         actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
           <HomeHeaderMeta
