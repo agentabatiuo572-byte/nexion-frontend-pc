@@ -19,7 +19,7 @@ import { c7AddDecimal, c7Money } from "./withdrawals/decide";
 import "./orders.css";
 
 /** 画板 09 的文字（copy.md 原样）；带「（加）」注释的是 copy 里没有、这次补的，报告里列出。 */
-const T = {
+export const C7_ORDERS_TEXT = {
   title: "订单",
   emptyTitle: "还没有订单", // （加）
   emptyDetail: "机器人在 App 下单或后台发设备后，会显示在这里。", // （加）
@@ -39,6 +39,7 @@ const T = {
   refreshOrders: "刷新订单",
   done: "已给这笔订单退款", // （加）成功提示，impl-c7cmd 用
 } as const;
+const T = C7_ORDERS_TEXT;
 
 const SOURCE: Record<RobotOrder["source"], string> = { PURCHASE: "App 购买", GRANT: "后台发设备", RANK_REWARD: "等级奖励" };
 /** 订单状态（接口是文本，见报告）：已付款绿，已发放中性，已退款已结束灰（VS-20、VS-24）；不认识的不把代码给运营看，写「—」。 */

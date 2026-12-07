@@ -13,6 +13,7 @@ export type C7PendingScope = { page: "list" } | { page: "pending" } | { page: "d
 
 type PendingOptions = {
   onReadback?: Parameters<typeof queryC7Command>[1];
+  onRejected?: Parameters<typeof queryC7Command>[2];
   onReopen?: (request: C7Reopen) => void;
   onReplay?: (original: C7Original, value: unknown, key: string) => void;
 };
@@ -21,7 +22,7 @@ const DONE = "原操作已成功。";
 const VERIFY = "先到「操作记录」按操作编号核对，再点「核实后解除」。解除不发请求，不进操作记录。";
 const RETRY = "查不到不等于没执行；按原操作重试用同一个操作编号。";
 
-export function useC7PendingItems(scope: C7PendingScope, { onReadback, onReopen, onReplay }: PendingOptions = {}) {
+export function useC7PendingItems(scope: C7PendingScope, { onReadback, onRejected, onReopen, onReplay }: PendingOptions = {}) {
   const router = useRouter();
   const { originals, observations } = useC7CommandJournal();
   const matches = (row: C7Original) => scope.page === "detail"
@@ -57,9 +58,11 @@ export function useC7PendingItems(scope: C7PendingScope, { onReadback, onReopen,
     const original = visible.get(item.key);
     if (!original) return;
     switch (action) {
-      case "query": void queryC7Command(original, onReadback); break;
+      case "query": void queryC7Command(original, onReadback, onRejected); break;
       case "release":
-        if (original.review === "succeeded") void onReadback?.(original, "succeeded");
+        if (original.review === "succeeded") {
+          void Promise.resolve(onReadback?.(original)).then((refreshed) => noteC7ReplaySuccess(original, refreshed));
+        }
         else dismissC7Command(original, false);
         break;
       case "verify-release": dismissC7Command(original, true); break;
@@ -75,7 +78,7 @@ export function useC7PendingItems(scope: C7PendingScope, { onReadback, onReopen,
         void submitC7Command(original, { retry: original }).then(async (result) => {
           if (result.state !== "succeeded") return;
           onReplay?.(original, result.value, result.commandKey);
-          const refreshed = await onReadback?.(original, "succeeded");
+          const refreshed = await onReadback?.(original);
           noteC7ReplaySuccess(original, refreshed);
         });
         break;

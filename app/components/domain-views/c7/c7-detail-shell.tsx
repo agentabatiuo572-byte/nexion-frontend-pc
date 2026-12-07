@@ -15,7 +15,7 @@ import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { tabPath } from "@/lib/nav/page-tab-record";
 import { useReach } from "@/lib/nav/use-reach";
-import { fetchRobotDetail, type RobotDetail, type RobotStatusResult } from "@/lib/admin/robots-api";
+import { fetchRobotDetail, type RobotBackfillResult, type RobotDetail, type RobotStatusResult } from "@/lib/admin/robots-api";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountDisplay } from "@/lib/format";
@@ -24,7 +24,12 @@ import { C7DetailContext, type C7DetailReloadOptions, type C7DetailTab } from ".
 import { C7_DETAIL_TABS } from "./detail-tabs/registry";
 import { C7PendingBar } from "./c7-pending-bar";
 import { completeC7Readback, type C7Reopen } from "./c7-command";
-import { FUNDS_TEXT } from "./detail-tabs/funds/text";
+import { FUNDS_TEXT, balanceRejectedLine } from "./detail-tabs/funds/text";
+import { C7_AMBASSADOR_TEXT } from "./detail-tabs/applications/confirm";
+import { C7_ORDERS_TEXT } from "./detail-tabs/orders";
+import { C7_OVERVIEW_TEXT } from "./detail-tabs/overview/text";
+import { C7_DECIDE_TEXT } from "./detail-tabs/withdrawals/decide";
+import { C7_PAYOUT_TEXT } from "./detail-tabs/withdrawals/payout";
 import { useC7StatusFlow } from "./list/batch-status";
 import { useC7PendingItems } from "./c7-pending-source";
 import { C7PhoneNotice } from "./c7-phone-notice";
@@ -85,6 +90,8 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   const backHref = safeListReturnTo(searchStr);
   const tabIds = useTabIds();
   const [recovery, setRecovery] = useState<C7Reopen>();
+  const [backfillReplay, setBackfillReplay] = useState<RobotBackfillResult>();
+  const [deviceRefreshKey, setDeviceRefreshKey] = useState(0);
   const loadSeq = useRef(0);
   const loadController = useRef<AbortController | null>(null);
   const lastWrittenTab = useRef<C7DetailTab | null>(null);
@@ -105,7 +112,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
     setTab(nextTab);
   }, [searchStr]);
 
-  const load = useCallback(async (options?: C7DetailReloadOptions): Promise<boolean> => {
+  const readDetail = useCallback(async (options?: C7DetailReloadOptions): Promise<RobotDetail | null> => {
     loadController.current?.abort();
     const controller = new AbortController();
     loadController.current = controller;
@@ -113,12 +120,12 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
     setReloading(true);
     try {
       const detail = await fetchRobotDetail(userNo, controller.signal);
-      if (controller.signal.aborted || seq !== loadSeq.current) return false;
+      if (controller.signal.aborted || seq !== loadSeq.current) return null;
       setRead({ kind: "ready", detail, at: Date.now(), stale: false });
       completeC7Readback((row) => row.targets.some((target) => target.userId === detail.userId));
-      return true;
+      return detail;
     } catch (error) {
-      if (controller.signal.aborted || seq !== loadSeq.current) return false;
+      if (controller.signal.aborted || seq !== loadSeq.current) return null;
       const status = error instanceof UsersRequestError ? usersErrorStatus(error) : undefined;
       if (status === 404) setRead({ kind: "missing" });
       else if (status === 403) setRead({ kind: "denied" });
@@ -129,11 +136,12 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           ? { ...prev, stale: true, staleLine: options?.staleLine }
           : { kind: "error", message });
       }
-      return false;
+      return null;
     } finally {
       if (!controller.signal.aborted && seq === loadSeq.current) setReloading(false);
     }
   }, [userNo]);
+  const load = useCallback(async (options?: C7DetailReloadOptions) => !!await readDetail(options), [readDetail]);
 
   useEffect(() => {
     setRead({ kind: "loading" });
@@ -165,6 +173,29 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   const status = useC7StatusFlow({ canWrite, readBlocked, onSettled: () => { void load(); } });
   const pending = useC7PendingItems({ page: "detail", userId: detail?.userId ?? 0 }, {
     onReadback: () => load(),
+    onRejected: async (original, receipt, reason) => {
+      const code = receipt.businessMessage;
+      if (original.kind === "BALANCE" && code === "ROBOT_BALANCE_INSUFFICIENT") {
+        const draft = original.args.body;
+        const fresh = await readDetail({ staleLine: FUNDS_TEXT.staleAfterReceipt });
+        return balanceRejectedLine(draft, (draft.asset === "USDT" ? fresh?.usdt : fresh?.uvt) ?? null);
+      }
+      const fresh = await readDetail();
+      if (original.kind === "EARNINGS_BACKFILL") {
+        if (!fresh) setDeviceRefreshKey((key) => key + 1);
+        return `原因：${reason.replace(/[。！？]$/, "")}。被拒前已补的日期会保留，再确认只补剩下的日期。已保留你填的 ${original.args.body.days} 天。`;
+      }
+      if (code === "ROBOT_PENDING_ALREADY_DECIDED") {
+        if (original.kind === "WITHDRAWAL_ARRIVE" || original.kind === "WITHDRAWAL_RETURN") return C7_DECIDE_TEXT.decided;
+        if (original.kind === "AMBASSADOR_APPROVE" || original.kind === "AMBASSADOR_REJECT") return C7_AMBASSADOR_TEXT.decided;
+      }
+      if (original.kind === "ORDER_REFUND" && code === "ROBOT_ORDER_NOT_REFUNDABLE") return C7_ORDERS_TEXT.rejectedText;
+      if (original.kind === "PHONE_REASSIGN" && code === "ROBOT_PHONE_RANGE_EXHAUSTED") return C7_OVERVIEW_TEXT.rangeExhausted.text;
+      if (code === "ROBOT_PAYOUT_ACCOUNT_IN_USE") {
+        if (original.kind === "PAYOUT_ADDRESS") return C7_PAYOUT_TEXT.addressInUseRejected(original.args.network);
+        if (original.kind === "PAYOUT_BANK_CARD") return C7_PAYOUT_TEXT.cardInUseRejected;
+      }
+    },
     onReopen: (request) => {
       if (request.original.kind === "CREATE") {
         create.reopen({ ...request, original: request.original });
@@ -178,6 +209,11 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
     onReplay: (original, value, key) => {
       if (original.kind === "STATUS" && original.origin.page === "list") {
         status.showReplay({ original, result: value as RobotStatusResult, key });
+      }
+      if (original.kind === "EARNINGS_BACKFILL") {
+        setRecovery(undefined);
+        setBackfillReplay(value as RobotBackfillResult);
+        selectTab("devices");
       }
     },
   });
@@ -238,6 +274,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           staleLine: read.kind === "ready" ? read.staleLine : undefined,
           canWrite, writeBlocked, reload: load, reloading, readBlocked,
           recovery, clearRecovery: () => setRecovery(undefined),
+          backfillReplay, clearBackfillReplay: () => setBackfillReplay(undefined), deviceRefreshKey,
           openTab: selectTab, openCreate: create.openCreate,
         }}>
           <ActivePanel />

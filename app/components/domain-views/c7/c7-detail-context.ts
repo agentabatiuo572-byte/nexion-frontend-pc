@@ -12,7 +12,7 @@
  * - openCreate({ sponsor })：打开新建抽屉，团队页签「给它建下级」传当前机器人。
  */
 import { createContext, useContext } from "react";
-import type { RobotDetail } from "@/lib/admin/robots-api";
+import type { RobotBackfillResult, RobotDetail } from "@/lib/admin/robots-api";
 import type { C7Reopen } from "./c7-command";
 import type { C7OpenCreate } from "./c7-create-entry";
 
@@ -39,6 +39,9 @@ export interface C7DetailContextValue {
   readBlocked?: string;
   recovery?: C7Reopen;
   clearRecovery: () => void;
+  backfillReplay?: RobotBackfillResult;
+  clearBackfillReplay: () => void;
+  deviceRefreshKey: number;
   openTab: (tab: C7DetailTab) => void;
   openCreate: C7OpenCreate;
 }

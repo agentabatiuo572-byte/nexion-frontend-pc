@@ -11,19 +11,26 @@ import { useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { PageHeader, PageTabs, RdPage, useTabIds } from "@/app/components/rd";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
-import { fetchRobotPendingCounts, type RobotPendingCounts } from "@/lib/admin/robots-api";
-import { completeC7Readback } from "./c7-command";
+import { fetchPendingRobotAmbassadorApplications, fetchPendingRobotWithdrawals, fetchRobotPendingCounts, type RobotPendingCounts } from "@/lib/admin/robots-api";
+import { completeC7Readback, updateC7Rejection, type C7Original, type C7Reopen } from "./c7-command";
 import { C7PendingBar } from "./c7-pending-bar";
 import { useC7PendingItems } from "./c7-pending-source";
 import { C7LoadedMeta, useC7CanWrite } from "./c7-shell-parts";
 import { C7_LIST_PATH, C7_TEXT, c7Count } from "./c7-text";
 import { C7PendingWithdrawalsTab } from "./pending-tabs/withdrawals";
 import { C7PendingAmbassadorsTab } from "./pending-tabs/ambassadors";
+import type { C7QueueReadback } from "./pending-tabs/queue";
+import { C7_DECIDE_TEXT } from "./detail-tabs/withdrawals/decide";
+import { C7_AMBASSADOR_TEXT } from "./detail-tabs/applications/confirm";
 import { C7NoAccess } from "./c7-no-access";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import "./c7.css";
 
 type PendingTab = "withdrawals" | "ambassadors";
+
+function decidedLine(tab: PendingTab) {
+  return tab === "withdrawals" ? C7_DECIDE_TEXT.decided : C7_AMBASSADOR_TEXT.decided;
+}
 
 function readPendingTab(search: string): PendingTab {
   return new URLSearchParams(search).get("tab") === "ambassadors" ? "ambassadors" : "withdrawals";
@@ -48,6 +55,8 @@ export function C7PendingShell() {
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
+  const [reopen, setReopen] = useState<C7Reopen>();
+  const queueReadback = useRef<C7QueueReadback | null>(null);
   const tabIds = useTabIds();
   const countsSeq = useRef(0);
   const countsController = useRef<AbortController | null>(null);
@@ -80,7 +89,6 @@ export function C7PendingShell() {
       if (controller.signal.aborted || seq !== countsSeq.current) return false;
       setCounts(next);
       setLoadedAt(Date.now());
-      completeC7Readback((row) => row.origin.page === "pending");
       return true;
     } catch (error) {
       if (controller.signal.aborted || seq !== countsSeq.current) return false;
@@ -96,22 +104,57 @@ export function C7PendingShell() {
     return () => { countsController.current?.abort(); };
   }, [loadCounts]);
 
-  const selectTab = useCallback((next: PendingTab) => {
-    if (next === tab) return;
+  const selectTab = useCallback((next: PendingTab, request?: C7Reopen) => {
+    if (next === tab) {
+      if (request) setReopen(request);
+      return;
+    }
     requestPageDeparture(() => {
+      setReopen(request);
       lastWrittenTab.current = next;
       setTab(next);
       writePendingTab(next);
     }, "leave");
   }, [tab]);
 
+  const readCommand = async (original: C7Original, succeeded: boolean) => {
+    if (original.origin.page !== "pending") return false;
+    const target = original.origin.tab;
+    const fetchQueue = target === "withdrawals" ? fetchPendingRobotWithdrawals : fetchPendingRobotAmbassadorApplications;
+    const readList = target === tab && queueReadback.current
+      ? queueReadback.current(original, succeeded)
+      : fetchQueue({ pageNum: 1, pageSize: 20 }).then(() => true, () => false);
+    const [listRead, countsRead] = await Promise.all([readList, loadCounts()]);
+    if (listRead && countsRead) {
+      completeC7Readback((row) => row.commandKey === original.commandKey);
+      return true;
+    }
+    return false;
+  };
+  const onReopenMissing = useCallback((original: C7Original) => {
+    if (original.origin.page === "pending") updateC7Rejection(original, decidedLine(original.origin.tab));
+  }, []);
   const pending = useC7PendingItems({ page: "pending" }, {
-    onReadback: () => { setReloadKey((key) => key + 1); return loadCounts(); },
+    onReadback: (original) => readCommand(original, true),
+    onRejected: async (original, receipt) => {
+      await readCommand(original, false);
+      if (original.origin.page === "pending" && receipt.businessMessage === "ROBOT_PENDING_ALREADY_DECIDED") {
+        return decidedLine(original.origin.tab);
+      }
+    },
+    onReopen: (request) => {
+      if (request.original.origin.page !== "pending") return;
+      selectTab(request.original.origin.tab, request);
+    },
   });
 
   if (counts === "denied") return <C7NoAccess />;
   const count = (value: number | undefined) => counts === "error" ? "—" : c7Count(value);
-  const tabProps = { reloadKey, canWrite, onDecided: () => void loadCounts() };
+  const tabProps = {
+    reloadKey, canWrite, onDecided: () => void loadCounts(),
+    readback: queueReadback, reopen: reopen?.original.origin.page === "pending" && reopen.original.origin.tab === tab ? reopen : undefined,
+    onReopenMissing,
+  };
   return (
     <RdPage className="c7-page">
       <PageHeader pageId="C7P" useMenuName={false} title={C7_TEXT.pendingTitle} summary={C7_TEXT.pendingSummary}

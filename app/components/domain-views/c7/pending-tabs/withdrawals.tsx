@@ -9,21 +9,22 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { Copy, Wallet } from "lucide-react";
 import { BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, IconButton, JudgmentPoints, ListTime, Notice, Pager, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { fetchPendingRobotWithdrawals, fetchRobotDetail, type RobotDetail, type RobotPage, type RobotPendingWithdrawal } from "@/lib/admin/robots-api";
+import { fetchPendingRobotWithdrawals, fetchRobotDetail, type RobotDetail, type RobotPendingWithdrawal } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { c7RowLock, useC7CommandJournal } from "../c7-command";
+import { c7RowLock, useC7CommandJournal, type C7Original } from "../c7-command";
 import type { C7ConfirmError } from "../c7-confirm";
 import { C7_DECIDE_TEXT, C7WithdrawalDecideConfirm, c7FeeParts as feeParts, c7Money as money, c7WithdrawalMethod as method, c7Zero as zero, useC7WithdrawalCommand, type C7WithdrawalDecide as Decide } from "../detail-tabs/withdrawals/decide";
+import { useC7PendingQueue, type C7PendingTabProps } from "./queue";
 import "./withdrawals.css";
 
-export interface C7PendingTabProps {
-  reloadKey: number;
-  canWrite: boolean;
-  onDecided: () => void;
-}
-
 type Row = RobotPendingWithdrawal;
+
+const rowId = (row: Row) => row.withdrawalNo;
+function isWithdrawal(original: C7Original): original is C7Original<"WITHDRAWAL_RETURN" | "WITHDRAWAL_ARRIVE"> {
+  return original.kind === "WITHDRAWAL_RETURN" || original.kind === "WITHDRAWAL_ARRIVE";
+}
+const originalId = (original: C7Original) => isWithdrawal(original) ? original.args.withdrawalNo : undefined;
 
 /** 画板 12 和 10 ② 的文字（copy.md 原样）；带「（加）」注释的是 copy 里没有、这次补的，报告里列出。 */
 const TEXT = {
@@ -65,60 +66,14 @@ function CopyValue({ label, value, children }: { label: string; value: string; c
   );
 }
 
-export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7PendingTabProps) {
+export function C7PendingWithdrawalsTab(props: C7PendingTabProps) {
+  const { reloadKey, canWrite, onDecided } = props;
   const { originals } = useC7CommandJournal();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [list, setList] = useState<RobotPage<Row> | "error" | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [openNo, setOpenNo] = useState<string | null>(null);
-  /** 处理完或翻页后要打开的位置：换来的新列表（不是 after 那份）到了以后打开这一位上的那一条，没有了就关抽屉。 */
-  const [advanceTo, setAdvanceTo] = useState<{ index: number; after: typeof list } | null>(null);
-  const reqSeq = useRef(0);
-  const controllerRef = useRef<AbortController | null>(null);
-  const prevQueryKey = useRef("");
-
-  const load = useCallback(async () => {
-    controllerRef.current?.abort();
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    const seq = ++reqSeq.current;
-    const queryKey = JSON.stringify([page, pageSize]);
-    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
-      setList(null);
-    }
-    prevQueryKey.current = queryKey;
-    setLoading(true);
-    try {
-      const next = await fetchPendingRobotWithdrawals({ pageNum: page, pageSize }, controller.signal);
-      if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setList(next);
-      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
-      if (page > maxPage) setPage(maxPage);
-    } catch {
-      if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setList("error");
-    } finally {
-      if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
-    }
-  }, [page, pageSize]);
-  useEffect(() => {
-    void load();
-    return () => { controllerRef.current?.abort(); };
-  }, [load, reloadKey]);
-
-  const rows = list && list !== "error" ? list.records : [];
-  useEffect(() => {
-    if (advanceTo === null || loading || list === null || list === advanceTo.after) return;
-    setOpenNo(rows[advanceTo.index]?.withdrawalNo ?? null);
-    setAdvanceTo(null);
-  }, [advanceTo, loading, list, rows]);
-
-  const index = rows.findIndex((row) => row.withdrawalNo === openNo);
-  const current = index >= 0 ? rows[index] : undefined;
-  const total = list && list !== "error" ? list.total : rows.length;
-  /** 处理成功后外框重读数量，列表重读，抽屉停在同一位，也就是原来的下一条。 */
-  const afterDecided = () => { onDecided(); setAdvanceTo({ index, after: list }); void load(); };
+  const {
+    page, setPage, pageSize, setPageSize, list, loading, openId: openNo, open: setOpenNo, reopened,
+    setAdvanceTo, load, rows, index, current, total, afterDecided,
+  } = useC7PendingQueue(props, fetchPendingRobotWithdrawals, rowId, originalId);
+  const recovery = reopened && isWithdrawal(reopened.original) ? reopened.original : undefined;
 
   return (
     <Panel title={TEXT.title} sub={`${TEXT.order} · ${businessZone().label}`} flush>
@@ -161,7 +116,7 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
         </>
       )}
       {current && (
-        <WithdrawalDrawer key={current.withdrawalNo} row={current} position={(page - 1) * pageSize + index + 1} total={total}
+        <WithdrawalDrawer key={reopened ? `${current.withdrawalNo}:${reopened.version}` : current.withdrawalNo} row={current} recovery={recovery} position={(page - 1) * pageSize + index + 1} total={total}
           canWrite={canWrite} reloadKey={reloadKey}
           lock={c7RowLock(originals, current.userId)} listLoading={loading}
           nav={{
@@ -178,8 +133,9 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
   );
 }
 
-function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, lock, listLoading, nav, onClose, onRefreshList, afterDecided }: {
+function WithdrawalDrawer({ row, recovery, position, total, canWrite, reloadKey, lock, listLoading, nav, onClose, onRefreshList, afterDecided }: {
   row: Row;
+  recovery?: C7Original<"WITHDRAWAL_RETURN" | "WITHDRAWAL_ARRIVE">;
   position: number;
   total: number;
   canWrite: boolean;
@@ -192,9 +148,13 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, lock, lis
   afterDecided: () => void;
 }) {
   const [detail, setDetail] = useState<RobotDetail | "error" | null>(null);
-  const [action, setAction] = useState<Decide | null>(null);
-  const command = useC7WithdrawalCommand(() => setAction(null));
-  const cancel = () => { command.clear(); setAction(null); };
+  const [decision, setDecision] = useState<{ action: Decide; note?: string } | null>(() => recovery ? {
+    action: recovery.kind === "WITHDRAWAL_RETURN" ? "return" : "arrive",
+    note: recovery.args.body.operationNote,
+  } : null);
+  const action = decision?.action;
+  const command = useC7WithdrawalCommand(() => setDecision(null));
+  const cancel = () => { command.clear(); setDecision(null); };
   const detailSeq = useRef(0);
   const detailController = useRef<AbortController | null>(null);
   const loadDetail = useCallback(async () => {
@@ -229,7 +189,7 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, lock, lis
       writeBlocked: action === "return" ? returnBlocked : writeBlocked,
       alreadyDecided: () => decidedError(action),
       onSuccess: () => {
-        setAction(null);
+        setDecision(null);
         toast.success(action === "return" ? TEXT.doneReturn : TEXT.doneArrive);
         afterDecided();
       },
@@ -252,8 +212,8 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, lock, lis
           <Decision note={lock ?? TEXT.decideNote}
             danger={detail === "error"
               ? <span className="c7p-withdrawals-blocked"><Button variant="danger-outline" aria-disabled>{TEXT.returnLabel}</Button><span className="c7p-withdrawals-blocked-text">{TEXT.returnBlocked}</span></span>
-              : <Button variant="danger-outline" disabledReason={returnBlocked} onClick={() => setAction("return")}>{TEXT.returnLabel}</Button>}
-            others={<Button variant="secondary" disabledReason={writeBlocked} onClick={() => setAction("arrive")}>{TEXT.arriveLabel}</Button>} />
+              : <Button variant="danger-outline" disabledReason={returnBlocked} onClick={() => setDecision({ action: "return" })}>{TEXT.returnLabel}</Button>}
+            others={<Button variant="secondary" disabledReason={writeBlocked} onClick={() => setDecision({ action: "arrive" })}>{TEXT.arriveLabel}</Button>} />
         )}>
         <JudgmentPoints rows={[
           { label: "金额", value: `${amountDisplay(row.amountUsdt)} USDT · 手续费 ${feeText(row)}` },
@@ -285,7 +245,7 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, lock, lis
         </Fold>
       </Drawer>
       {canWrite && action && (
-        <C7WithdrawalDecideConfirm action={action} row={row} robot={row} balance={balance}
+        <C7WithdrawalDecideConfirm action={action} row={row} robot={row} balance={balance} initialNote={decision?.note}
           error={command.error} phase={command.phase} blockedReason={action === "return" ? returnBlocked : writeBlocked}
           onCancel={cancel} onConfirm={submit} />
       )}

@@ -203,6 +203,7 @@ export function c7IsSending(original: C7Original) {
 }
 
 export function noteC7ReplaySuccess(original: C7Original, refreshed: boolean | void) {
+  if (refreshed === true && activeOriginal(original.commandKey)?.review === "succeeded") forget(original);
   observations.set(original.commandKey, {
     original, state: "succeeded", line: refreshed === true ? "已刷新最新数据。" : undefined,
   });
@@ -257,7 +258,8 @@ export async function submitC7Command<K extends C7CommandKind>(
     // The union is serialized and restored as one discriminated object.
     const run = commands[original.kind] as (args: typeof original.args, key: string, passwords: Passwords) => Promise<CommandResult<K>>;
     const value = await run(original.args, key, passwords);
-    forget(original);
+    if (retry && !c7NeedsPasswords(original)) storeReview(original, "succeeded");
+    else forget(original);
     return { state: "succeeded", value, commandKey: key };
   } catch (error) {
     if (isC7Unknown(error)) return { state: "unknown" };
@@ -277,9 +279,11 @@ export async function submitC7Command<K extends C7CommandKind>(
   }
 }
 
-type Readback = (original: C7Original, outcome: "succeeded" | "rejected") => boolean | void | Promise<boolean | void>;
+type Readback = (original: C7Original) => boolean | void | Promise<boolean | void>;
+type RejectionReadback = (original: C7Original, receipt: Extract<api.RobotReceipt, { state: "REJECTED" }>, reason: string) =>
+  string | undefined | Promise<string | undefined>;
 
-export async function queryC7Command(original: C7Original, readback?: Readback) {
+export async function queryC7Command(original: C7Original, readback?: Readback, readRejection?: RejectionReadback) {
   const key = original.commandKey;
   if (!activeOriginal(key) || sending.has(key) || original.review || observations.get(key)?.state === "querying") return;
   const observe = (state: Observation["state"], line?: string) => {
@@ -292,17 +296,23 @@ export async function queryC7Command(original: C7Original, readback?: Readback) 
     if (!activeOriginal(key)) return;
     switch (receipt.state) {
       case "SUCCEEDED": {
-        const refreshed = await readback?.(original, "succeeded");
+        const refreshed = await readback?.(original);
         if (refreshed !== true) storeReview(original, "succeeded");
         else forget(original);
         observe("succeeded", refreshed === true ? "已刷新最新数据。" : undefined);
         break;
       }
-      case "REJECTED":
+      case "REJECTED": {
+        const reason = formatAdminApiError(receipt.businessMessage, receipt.businessMessage, "write");
+        let line: string | undefined;
+        try {
+          if (readRejection) line = await readRejection(original, receipt, reason);
+          else await readback?.(original);
+        } catch { /* The receipt still establishes the rejection if its readback fails. */ }
         forget(original);
-        observe("rejected", formatAdminApiError(receipt.businessMessage, receipt.businessMessage, "write"));
-        await readback?.(original, "rejected");
+        observe("rejected", line ?? reason);
         break;
+      }
       case "FAILED":
         storeReview(original, "failed");
         observations.delete(key);
@@ -315,6 +325,13 @@ export async function queryC7Command(original: C7Original, readback?: Readback) 
   } catch {
     if (activeOriginal(key)) observe("query-failed");
   }
+}
+
+export function updateC7Rejection(original: C7Original, line: string) {
+  const observation = observations.get(original.commandKey);
+  if (observation?.state !== "rejected") return;
+  observations.set(original.commandKey, { ...observation, line });
+  publish();
 }
 
 export function completeC7Readback(matches: (original: C7Original) => boolean) {

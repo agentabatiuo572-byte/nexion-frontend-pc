@@ -6,27 +6,28 @@
  * 读取：打开时读一页，翻页、刷新重读。网址、迟到响应保护归 impl-c7read。
  * 写入：走共用 C7 命令流程，成功后调 afterDecided（重读列表、外框数量，抽屉跳到下一条）。
  */
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { BadgeCheck } from "lucide-react";
 import { BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, ListTime, Pager, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ambassadorBucketLabel, ambassadorMaterialStateLabel } from "@/lib/admin/f4-ambassador-display";
-import { fetchPendingRobotAmbassadorApplications, robotReceiptScope, type AmbassadorApplication, type RobotPage } from "@/lib/admin/robots-api";
+import { fetchPendingRobotAmbassadorApplications, robotReceiptScope, type AmbassadorApplication } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { c7CommandError, c7RowLock, useC7CommandDialog, useC7CommandJournal } from "../c7-command";
+import { c7CommandError, c7RowLock, useC7CommandDialog, useC7CommandJournal, type C7Original } from "../c7-command";
 import type { C7ConfirmError } from "../c7-confirm";
 import { C7_AMBASSADOR_TEXT as DECIDE, C7AmbassadorConfirm, c7AmbassadorDecidedError, type C7AmbassadorDecision } from "../detail-tabs/applications/confirm";
+import { useC7PendingQueue, type C7PendingTabProps } from "./queue";
 import "./ambassadors.css";
-
-export interface C7PendingTabProps {
-  reloadKey: number;
-  canWrite: boolean;
-  onDecided: () => void;
-}
 
 type Row = AmbassadorApplication;
 type Decide = C7AmbassadorDecision;
+
+const rowId = (row: Row) => row.applicationId;
+function isAmbassador(original: C7Original): original is C7Original<"AMBASSADOR_APPROVE" | "AMBASSADOR_REJECT"> {
+  return original.kind === "AMBASSADOR_APPROVE" || original.kind === "AMBASSADOR_REJECT";
+}
+const originalId = (original: C7Original) => isAmbassador(original) ? original.args.applicationId : undefined;
 
 /** 画板 12 ⑥⑦⑧ 的文字（copy.md 原样），确认框的文字（11 ⑥⑦）在 ../detail-tabs/applications/confirm.tsx；带「（加）」注释的是 copy 里没有、这次补的，报告里列出。 */
 const TEXT = {
@@ -45,60 +46,14 @@ const TEXT = {
 const zero = (value: string) => /^[+-]?0*(?:\.0*)?$/.test(value);
 const stamp = (value: string) => `${formatBusinessTimeCompact(value)}（${businessZone().label}）`;
 
-export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7PendingTabProps) {
+export function C7PendingAmbassadorsTab(props: C7PendingTabProps) {
+  const { canWrite, onDecided } = props;
   const { originals } = useC7CommandJournal();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [list, setList] = useState<RobotPage<Row> | "error" | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [openId, setOpenId] = useState<number | null>(null);
-  /** 处理完或翻页后要打开的位置：换来的新列表（不是 after 那份）到了以后打开这一位上的那一条，没有了就关抽屉。 */
-  const [advanceTo, setAdvanceTo] = useState<{ index: number; after: typeof list } | null>(null);
-  const reqSeq = useRef(0);
-  const controllerRef = useRef<AbortController | null>(null);
-  const prevQueryKey = useRef("");
-
-  const load = useCallback(async () => {
-    controllerRef.current?.abort();
-    const controller = new AbortController();
-    controllerRef.current = controller;
-    const seq = ++reqSeq.current;
-    const queryKey = JSON.stringify([page, pageSize]);
-    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
-      setList(null);
-    }
-    prevQueryKey.current = queryKey;
-    setLoading(true);
-    try {
-      const next = await fetchPendingRobotAmbassadorApplications({ pageNum: page, pageSize }, controller.signal);
-      if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setList(next);
-      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
-      if (page > maxPage) setPage(maxPage);
-    } catch {
-      if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setList("error");
-    } finally {
-      if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
-    }
-  }, [page, pageSize]);
-  useEffect(() => {
-    void load();
-    return () => { controllerRef.current?.abort(); };
-  }, [load, reloadKey]);
-
-  const rows = list && list !== "error" ? list.records : [];
-  useEffect(() => {
-    if (advanceTo === null || loading || list === null || list === advanceTo.after) return;
-    setOpenId(rows[advanceTo.index]?.applicationId ?? null);
-    setAdvanceTo(null);
-  }, [advanceTo, loading, list, rows]);
-
-  const index = rows.findIndex((row) => row.applicationId === openId);
-  const current = index >= 0 ? rows[index] : undefined;
-  const total = list && list !== "error" ? list.total : rows.length;
-  /** 处理成功后（impl-c7cmd 调）：外框重读数量，列表重读，抽屉停在同一位，也就是原来的下一条。 */
-  const afterDecided = () => { onDecided(); setAdvanceTo({ index, after: list }); void load(); };
+  const {
+    page, setPage, pageSize, setPageSize, list, loading, openId, open: setOpenId, reopened,
+    setAdvanceTo, load, rows, index, current, total, afterDecided,
+  } = useC7PendingQueue(props, fetchPendingRobotAmbassadorApplications, rowId, originalId);
+  const recovery = reopened && isAmbassador(reopened.original) ? reopened.original : undefined;
 
   return (
     <Panel title={TEXT.title} sub={`${TEXT.order} · ${businessZone().label}`} flush>
@@ -144,8 +99,8 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
         </>
       )}
       {current && (
-        <ApplicationDrawer key={current.applicationId} row={current} position={(page - 1) * pageSize + index + 1} total={total}
-          canWrite={canWrite} lock={c7RowLock(originals, current.userId)}
+        <ApplicationDrawer key={reopened ? `${current.applicationId}:${reopened.version}` : current.applicationId} row={current} recovery={recovery} position={(page - 1) * pageSize + index + 1} total={total}
+          canWrite={canWrite} lock={c7RowLock(originals, current.userId) ?? (loading ? "正在加载…" : undefined)}
           nav={{
             hasPrev: index > 0 || page > 1,
             hasNext: index < rows.length - 1 || page * pageSize < total,
@@ -160,8 +115,9 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
   );
 }
 
-function ApplicationDrawer({ row, position, total, canWrite, lock, nav, onClose, onRefreshList, afterDecided }: {
+function ApplicationDrawer({ row, recovery, position, total, canWrite, lock, nav, onClose, onRefreshList, afterDecided }: {
   row: Row;
+  recovery?: C7Original<"AMBASSADOR_APPROVE" | "AMBASSADOR_REJECT">;
   position: number;
   total: number;
   canWrite: boolean;
@@ -171,7 +127,10 @@ function ApplicationDrawer({ row, position, total, canWrite, lock, nav, onClose,
   onRefreshList: () => void;
   afterDecided: (decision: Decide) => void;
 }) {
-  const [confirm, setConfirm] = useState<{ action: Decide } | null>(null);
+  const [confirm, setConfirm] = useState<{ action: Decide; note?: string } | null>(() => recovery ? {
+    action: recovery.kind === "AMBASSADOR_APPROVE" ? "approve" : "reject",
+    note: recovery.args.body.operationNote,
+  } : null);
   const command = useC7CommandDialog(() => setConfirm(null));
   const bucket = ambassadorBucketLabel(row.bucket);
   const material = ambassadorMaterialStateLabel(row.materialState);
@@ -236,7 +195,7 @@ function ApplicationDrawer({ row, position, total, canWrite, lock, nav, onClose,
           </Facts>
         </Fold>
       </Drawer>
-      {canWrite && confirm && <C7AmbassadorConfirm key={confirm.action} action={confirm.action} row={row}
+      {canWrite && confirm && <C7AmbassadorConfirm key={confirm.action} action={confirm.action} row={row} initialNote={confirm.note}
         error={command.error} phase={command.phase} blockedReason={lock}
         onCancel={closeConfirm} onConfirm={submit} />}
     </>
