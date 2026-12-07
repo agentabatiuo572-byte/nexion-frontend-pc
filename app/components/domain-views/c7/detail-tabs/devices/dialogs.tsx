@@ -118,7 +118,7 @@ export function C7GrantDrawer({ detail, slots, writeBlocked, initialDraft, onClo
       kind: "DEVICES_GRANT", scope: robotReceiptScope("DEVICES_GRANT", userId),
       args: { userId, body: {
         skuId: product.skuId, quantity, purchasedAt: draft.purchasedAt,
-        settleUpline: hasSponsor ? draft.settleUpline : undefined, operationNote: note,
+        settleUpline: hasSponsor && draft.settleUpline, operationNote: note,
       } },
       ...deviceCommandMeta(detail), object: `${T.grant} · ${product.name} × ${quantity}`,
     }, { title: "没有发设备", writeBlocked, onSuccess: () => { toast.success(T.grantDone(quantity, product.name)); onDone(); } });
