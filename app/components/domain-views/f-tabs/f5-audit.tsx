@@ -9,10 +9,10 @@ import { permName } from "@/lib/admin/rbac-labels";
 import type { BusinessFormValue } from "../design-kit";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Download, ListChecks, RefreshCw, RotateCcw } from "lucide-react";
+import { Download, ListChecks, MoreHorizontal, RefreshCw, RotateCcw } from "lucide-react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import {
-  BatchBar, Button, Cell, Change, Check, Checkbox, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, MoreMenu,
+  BatchBar, Button, Cell, Change, Check, Checkbox, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, IconButton, InlineRetry, Input, IrreversibleTag, MoreMenu,
   Notice, PageHeader, PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
@@ -55,7 +55,7 @@ const f5QueryKey = (query?: F5CommissionQuery | null) => JSON.stringify([
   query?.includeRobots === true,
 ]);
 
-export function F5Audit({ ctx }: { ctx: FViewCtx }) {
+export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { retrying: boolean; onRetry: () => void } }) {
   const canExport = useAdminAuth(({ session }) => session?.authorities.includes("network_f5_export") ?? false);
   const canWrite = ctx.can("network_f5_write");
   const canFreeze = ctx.can("network_f5_commission_freeze");
@@ -599,7 +599,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       reasonPlaceholder: "例如：月度对账，工单号",
       facts: <Facts>
         <Fact k="筛选条件">{scope.length ? scope.join("、") : "未应用筛选，导出全部记录"}</Fact>
-        <Fact k="导出多少">符合条件的全部记录，不只是这一批 20 笔</Fact>
+        <Fact k="导出多少">符合条件的全部记录，不只是这一批 20 笔{includeRobots ? "；不含机器人" : ""}</Fact>
         <Fact k="上限" tone="warn">5 万行、10 MiB，超了不给文件，请缩小筛选</Fact>
         {/* 列数和后端一致：F5CommissionService.java:237–240 写 16 列（OP-116）。 */}
         <Fact k="内容">{choice ? <>16 列，<MaskingText choice={choice} full={userText(false)} masked={userText(true)} /></>
@@ -915,14 +915,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         <FilterField grow><Input aria-label="用户编码或系统编号" placeholder="用户编码或系统编号" value={userId} onChange={(event) => { setUserId(event.target.value); setUserQueryError(false); }} /></FilterField>
       </FilterBar>
       <Panel flush icon={ListChecks} tone="role-1" title="奖励流水" className="f5-records-panel"
-        sub={[recordCounts, canExport ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
+        sub={[recordCounts, canExport && !exportCount ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
         explain={<>
           <p>按上面的筛选查，一批 20 笔，新的在前；「共 N 笔」是符合筛选的总数。点一行看这一笔是怎么来的、现在到哪一步。</p>
           <p>同一个结算组的 USDT 和 UVT 两笔，左边用竖线连在一起。结算时间是这笔最后一次变动的时间，不一定是发奖的时刻。</p>
           <p>导出使用已应用且读取成功的筛选条件，包含全部匹配记录。</p>
           {canReissue && <p>行首勾选已冲正的记录，可以一起补发；好友奖励、来源已经退款的不能勾。</p>}
         </>}
-        actions={canExport ? <>{applied.includeRobots && <span className="rd-toolbar-note">{ROBOT_EXPORT_NOTE}</span>}<Button size="sm" icon={<Download size={14} aria-hidden />} disabledReason={originalExport ? "导出有一次结果未知，先到页面上方处理" : exportOpenBlock} onClick={() => exportAllFiltered()}>导出筛选结果</Button></> : undefined}>
+        actions={canExport ? <>{applied.includeRobots && <span className="rd-toolbar-note">{ROBOT_EXPORT_NOTE}</span>}{exportCount && <span className="rd-toolbar-note">{exportOpenBlock} <InlineRetry retrying={exportCount.retrying} onRetry={exportCount.onRetry} /></span>}<Button size="sm" icon={<Download size={14} aria-hidden />} disabledReason={originalExport ? "导出有一次结果未知，先到页面上方处理" : exportOpenBlock} onClick={() => exportAllFiltered()}>导出筛选结果</Button></> : undefined}>
         {reissueAvailable && selectedRows.length > 0 && (
           <BatchBar summary={`已勾选 ${selectedRows.length} 笔已冲正的记录`} hint={events.some(isRobotEvent) ? ROBOT_REISSUE_BLOCKED : "只能勾选这一批里已冲正、不是好友奖励、来源没有退款的记录；改筛选会清掉勾选。"}>
             <Button size="sm" onClick={() => setSelected([])}>取消勾选</Button>
@@ -967,8 +967,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                             : <Cell mono main={row.user} sub={<span className="f5-sans">{source}</span>} />}</Td>
                           <Td align="right"><Cell num main={<Money value={row.amt} currency={row.cur} />} /></Td>
                           <Td className="f5-col-time"><Cell num main={<ListTime value={rawTime(row.settledAt)} />} /></Td>
-                          <Td><Cell main={<StatusBadge status={row.status} short />} sub={row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
-                          {rowWrite && <Td sticky="end" data-fit="">{isRobotEvent(row) ? <Cell full main={<MoreMenu label={`处置 ${row.id}`} items={[]} disabled />} sub={ROBOT_WRITE_BLOCKED} /> : items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
+                          <Td><Cell main={<StatusBadge status={row.status} short robot={isRobotEvent(row)} />} sub={row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
+                          {rowWrite && <Td sticky="end" data-fit="">{isRobotEvent(row) ? <IconButton aria-label={`处置 ${row.id}`} disabledReason={ROBOT_WRITE_BLOCKED}><MoreHorizontal size={16} aria-hidden /></IconButton> : items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
                         </Tr>
                       );
                     })}
@@ -1017,8 +1017,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       <fieldset className="f5-fieldset" aria-busy={loading}>
         <div className="f5-stack">
         {data && <>
-          <F5StatusFlow data={data} statusFilter={applied.status ?? ""} onStatus={applyStatusFilter} pendingCount={pendingCount} onPending={() => setTab("pending")} />
-          <F5KindTiles data={data} kindFilter={applied.kind ?? ""} onKind={applyKindFilter} open={kindsOpen} onOpenChange={setKindsOpen} />
+          <F5StatusFlow data={data} statusFilter={applied.status ?? ""} onStatus={applyStatusFilter} pendingCount={pendingCount} onPending={() => setTab("pending")} includeRobots={includeRobots} />
+          <F5KindTiles data={data} kindFilter={applied.kind ?? ""} onKind={applyKindFilter} open={kindsOpen} onOpenChange={setKindsOpen} includeRobots={includeRobots} />
         </>}
         <div className="f5-tabs">
           <PageTabs label="奖励记录内容" value={tab} onChange={setTab} ids={tabIds} items={data || tab !== "records" ? tabItems : tabItems.slice(0, 1)} />

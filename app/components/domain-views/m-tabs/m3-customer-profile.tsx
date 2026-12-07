@@ -703,7 +703,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   // 这个账号在这里能办的事：没有的不给入口，写清谁办（M3、OP-126）。
   const accountEntry = source !== "M1";
   const readOnlyAnnotations = source === "M1" && !conversationId;
-  const accountActions = ([["resetPassword", "重置密码", "/users/security"], ["freeze", "冻结账户", "/users/actions"], ["unfreeze", "恢复账户", "/users/actions"], ["adjustBalance", "资金调整", "/users/assets"]] as const).filter(([key]) => (accountActionsBlockedByRobot ? key !== "unfreeze" : profile?.actions[key]?.allowed) && identity?.userNo);
+  const accountActions = ([["resetPassword", "重置密码", "/users/security"], ["freeze", "冻结账户", "/users/actions"], ["unfreeze", "恢复账户", "/users/actions"], ["adjustBalance", "资金调整", "/users/assets"]] as const).filter(([key]) => (accountActionsBlockedByRobot || profile?.actions[key]?.allowed) && identity?.userNo);
   const accountLinks = canReadAccount ? [["提现记录", "hub-withdrawal"], ["设备明细", "hub-devices"]] as const : [];
   const canResetPassword = accountActions.some(([key]) => key === "resetPassword");
   const hasAccountEntry = accountActions.length + accountLinks.length > 0;
@@ -870,7 +870,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       }))} />
       {pager(historyPage,history.length,setHistoryPage,5)}
     </Fold>
-    {accountEntry && <Fold inset title="账户操作" defaultOpen={opens("账户操作")} summary={accountActionsBlockedByRobot ? `${accountLinks.length} 项可用` : hasAccountEntry ? `${accountActions.length + accountLinks.length} 项可用` : "这个账号不能办"}>
+    {accountEntry && <Fold inset title="账户操作" defaultOpen={opens("账户操作")} summary={accountActionsBlockedByRobot ? (accountLinks.length ? "仅可查看 · 写操作不可用" : "写操作不可用") : hasAccountEntry ? `${accountActions.length + accountLinks.length} 项可用` : "这个账号不能办"}>
       {accountLinks.length > 0 && <div className="m3-profile-actions">
         {accountLinks.map(([label,anchor])=><a key={anchor} className="rd-btn" data-variant="secondary" data-size="sm" href={`/users/search/${encodeURIComponent(customerId)}#${anchor}`}><span className="rd-btn-face">{label}</span></a>)}
       </div>}

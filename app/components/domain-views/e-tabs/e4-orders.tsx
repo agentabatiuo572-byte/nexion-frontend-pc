@@ -387,7 +387,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
         </tbody>
       </Table>
       {!error && ctx.e4Total > 0 && <Pager label="订单列表" total={ctx.e4Total} page={query.page} pageSize={query.pageSize} sizes={E4_PAGE_SIZES} loading={loading}
-        note={!loading && activated.length > 0 ? `本页已激活 ${activated.length} 笔，合计 ${e4Money(activeAmount)}，只算这一页` : undefined}
+        note={!loading && activated.length > 0 ? `本页已激活 ${activated.length} 笔，合计 ${e4Money(activeAmount)}，只算这一页${includeRobots ? "，不含机器人" : ""}` : undefined}
         onPage={(page) => ctx.updateE4Query({ page })} onPageSize={(pageSize) => ctx.updateE4Query({ pageSize })} />}
     </Panel>
 
@@ -533,11 +533,13 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
           : { label: "下一步", value: "无", reason: "订单已交付，不用处理。" };
   const coverageReason = <><Explain label="兑付覆盖率是什么" content="平台储备除以应付款，越高越安全。退款后低于红线时不能退款。">兑付覆盖率</Explain> {coverageText}</>;
   const refundRow: JudgmentRow | null = finalized && !refundableState ? null
+    // 机器人的单不在这页退，也不按平台储备判断（PRD §4、§6.5）：不写「符合退款条件」和覆盖率。
+    : isRobot ? { label: "退款", value: "不能在这里退款", reason: "到机器人管理处理" }
     : !refundableState ? { label: "退款", value: "不能退款", reason: "用户还没付款。只有已支付、开通中、已激活、已入库或已付款的开通失败订单能退款。" }
       : !e4Detail ? { label: "退款", ...pendingFact }
         : pendingApproval ? { label: "退款", value: "等待审批结束" }
           : orderPending ? { label: "退款", value: "暂不能退款", state: "warn" }
-          : refundAvailable ? { label: "退款", value: isRobot ? "符合退款条件" : canRefundE4 ? "可申请退款审批" : "符合退款条件，需有退款权的财务主管或超级管理员发起", reason: coverageReason }
+          : refundAvailable ? { label: "退款", value: canRefundE4 ? "可申请退款审批" : "符合退款条件，需有退款权的财务主管或超级管理员发起", reason: coverageReason }
           : { label: "退款", value: refundBlockText, reason: coverageKnown ? coverageReason : "要先读到兑付覆盖率才能退款。过一会儿重新打开这单。", state: coverageKnown ? "danger" : "warn" };
   const rows: JudgmentRow[] = [
     nextRow,
@@ -671,12 +673,12 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
         {e4DetailError} · 为避免按旧数据操作，已暂停处理。
       </Notice>}
       <JudgmentPoints rows={rows} />
-      {e4Detail && e4Detail.orderType !== "TRIAL_CONVERT" && <OrdinaryRefundImpact impact={e4Detail.refundImpact} />}
+      {e4Detail && !isRobot && e4Detail.orderType !== "TRIAL_CONVERT" && <OrdinaryRefundImpact impact={e4Detail.refundImpact} />}
       <Fold inset title="订单信息" icon={Package} tone="devices" open={infoOpen} onOpenChange={setInfoOpen} summary={infoOpen ? undefined : `${o.dc === "—" ? "托管机房标签未提供" : o.dc} · 下单 ${ageText(o.age)}前`}>
         <Facts>
           <Fact k="托管机房标签">{o.dc}</Fact>
           <Fact k="下单时间">{o.orderedAt ? <span title={formatBusinessTimeFull(o.orderedAt, "") || undefined}>{formatBusinessTimeCompact(o.orderedAt, "—")}（{businessZone().label}）</span> : "—"}</Fact>
-          {e4Detail && !finalized && !refundableState && <Fact k="兑付覆盖率">{coverageText}</Fact>}
+          {e4Detail && !isRobot && !finalized && !refundableState && <Fact k="兑付覆盖率">{coverageText}</Fact>}
           {/* 专属客服（B182）不回答「这单下一步做什么」，不进判断要点（DP-16）；旧后端没有这两个键时不写；本人范围的客服不写（同列表）。 */}
           {scope !== "personal" && o.supportAdvisorName !== undefined && <Fact k="专属客服">{o.supportAdvisorName || o.supportAdvisorAccount
             ? <AdvisorName name={o.supportAdvisorName ?? ""} account={o.supportAdvisorAccount} />
@@ -721,7 +723,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
               value: e4Amount(item.amount),
               unit: "USDT",
               at: item.occurredAt,
-              object: <>{operatorOrderFact("source", item.source)} · {operatorOrderFact("direction", item.direction)} <Explain label="资金原始信息" rows={[{ k: "来源", v: item.source }, { k: "收支", v: item.direction }, { k: "状态", v: item.status }]} />{ledgerHref && reach(ledgerHref, "finance_d4_read") && <> · <Link className="rd-link" href={ledgerHref}>到账本与账单核对查看</Link></>}</>,
+              object: <>{operatorOrderFact("source", item.source)} · {operatorOrderFact("direction", item.direction)} <Explain label="资金原始信息" rows={[{ k: "来源", v: item.source }, { k: "收支", v: item.direction }, { k: "状态", v: item.status }]} />{ledgerHref && !isRobot && reach(ledgerHref, "finance_d4_read") && <> · <Link className="rd-link" href={ledgerHref}>到账本与账单核对查看</Link></>}</>,
               status: <StatusTag tone={fundingTone(item.status)}>{operatorOrderFact("fundingStatus", item.status)}</StatusTag>,
               reference: item.bizNo,
             };
@@ -733,7 +735,8 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
         <span>相关页面</span>
         {reach("/platform/audit", "platform_a2_read") && <Link className="rd-link" href={`/platform/audit?domain=E&object=${encodeURIComponent(o.id)}`}>操作记录与审批</Link>}
         {reach("/platform/events") && <Link className="rd-link" href="/platform/events">用户行为事件</Link>}
-        {!e4Detail?.funding.some((item) => e4FundingLedgerHref(item)) && reach("/finance/ledger", "finance_d4_read") && <Link className="rd-link" href={`/finance/ledger?bizNo=${encodeURIComponent(o.id)}`}>按订单号查账单</Link>}
+        {/* 账本与账单核对永远不含机器人（PRD §6.5），机器人的单不给这个入口（ST-62）。 */}
+        {!isRobot && !e4Detail?.funding.some((item) => e4FundingLedgerHref(item)) && reach("/finance/ledger", "finance_d4_read") && <Link className="rd-link" href={`/finance/ledger?bizNo=${encodeURIComponent(o.id)}`}>按订单号查账单</Link>}
       </nav>
     </Drawer>
   );

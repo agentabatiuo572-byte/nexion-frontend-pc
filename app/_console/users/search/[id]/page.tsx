@@ -78,7 +78,7 @@ import { RecoveryPanel, SETTLED_REJECTED, receiptExplain, receiptFact, receiptRe
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { COUNT_LABELS, COUNTS_RULE, CountsExplain, CountsFacts, CountsNotice, CountsRetryButton, InviterValue, countText, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
 import { SupportAdvisorValue } from "@/app/components/support-advisor-view";
-import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotBadge } from "@/app/components/domain-views/c7/robot-badge";
+import { ROBOT_ADMIN_LINK, ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotBadge } from "@/app/components/domain-views/c7/robot-badge";
 import { inviterDetailView, referralCountsView } from "@/app/components/invitation/wiring";
 import "./user-detail.css";
 
@@ -1055,12 +1055,14 @@ export default function UserDetailPage() {
   // 只用这位客户、这次授权读到的概要，换客户、换账号时不先露出上一位的数。
   const fundRead = canReadFunds && fundReadState?.key === fundKey ? fundReadState : null;
   const status = asText(profile?.status ?? summary.status, "UNKNOWN").toUpperCase();
-  const riskAuthorityReady = detail?.risk?.sourceStatus === "READY";
-  const rawRiskScore = riskAuthorityReady ? detail?.risk?.effectiveScore : null;
+  // 机器人不进风控（PRD §6.5）：详情不显示风险分、风险档和风险案件，区块只叫「资产」（copy.md 15b）。
+  const shownRisk = isRobot ? undefined : detail?.risk;
+  const riskAuthorityReady = shownRisk?.sourceStatus === "READY";
+  const rawRiskScore = riskAuthorityReady ? shownRisk?.effectiveScore : null;
   const hasRiskScore = rawRiskScore !== null && rawRiskScore !== undefined && rawRiskScore !== "";
   const riskScore = asNumber(rawRiskScore);
   const riskBand = riskAuthorityReady
-    ? asText(detail?.risk?.bandLabel, hasRiskScore ? riskBandFromScore(riskScore) : "—")
+    ? asText(shownRisk?.bandLabel, hasRiskScore ? riskBandFromScore(riskScore) : "—")
     : "—";
   // 风险档以后端的档为准，档位线可配置，前端不用分数重算；后端没给档时的兜底和账户操作页共用。
   const riskTone = riskBandTone(riskBand);
@@ -1582,12 +1584,12 @@ export default function UserDetailPage() {
   ].filter((value) => !!value).slice(0, 4) as { label: string; value: string; unit: string; tone: "role-1" | "role-2" | "role-3" | "role-4"; icon: typeof Wallet; group: string; anchor?: string; explain?: ReactNode; sub?: ReactNode }[];
 
   const inKpi = (label: string) => kpis.some((kpi) => kpi.label === label);
-  const casesSource = detail.risk?.casesSourceStatus;
+  const casesSource = shownRisk?.casesSourceStatus;
   const showRiskCases = casesSource === "READY" || casesSource === "UNAVAILABLE"
-    || (casesSource === undefined && detail.risk?.cases !== undefined);
-  const reportedCaseCount = asNumber(detail.risk?.openCaseCount, NaN);
+    || (casesSource === undefined && shownRisk?.cases !== undefined);
+  const reportedCaseCount = asNumber(shownRisk?.openCaseCount, NaN);
   // Older C1 replies collapse an unreadable case source to an empty list. A nonempty legacy list still proves a read.
-  const riskCasesRead = casesSource === "READY" || (casesSource === undefined && asArray(detail.risk?.cases).length > 0);
+  const riskCasesRead = casesSource === "READY" || (casesSource === undefined && asArray(shownRisk?.cases).length > 0);
   const openCases = riskCasesRead && Number.isSafeInteger(reportedCaseCount) && reportedCaseCount >= 0 ? reportedCaseCount : null;
   const riskCasesOpen = openCases !== null && openCases > 0;
   // 风险档以后端的档为准：客服只拿到档、没有分数，也要算（R04）。
@@ -1618,7 +1620,7 @@ export default function UserDetailPage() {
     teamFailed && !referralRetrying && "团队与互动",
     recordsFailed && "记录",
     detail.financial?.totalsStatus === "ERROR" && "累计金额",
-    detail.risk && !riskAuthorityReady && !supportScope && "风险分",
+    shownRisk && !riskAuthorityReady && !supportScope && "风险分",
     showRiskCases && openCases === null && "风险案件",
   ].filter((value): value is string => !!value);
   const paymentScopeNote = paymentSecurityPort && paymentSecurity.state === "denied" ? "支付安全无权限，不在本次核对范围。" : "";
@@ -1637,7 +1639,8 @@ export default function UserDetailPage() {
   const checking = paymentSecurityPort && (paymentSecurity.state === "loading" || paymentSecurity.state === "reloading") || !supportScope && (paymentRereading || !paymentMethods && !paymentFailed || !revokeScan && !revokeFailed) || referralRetrying;
   const firstIssue = issues.find((issue) => issue.go);
   const firstGo = firstIssue?.go;
-  const c2Link = canReadC2 && !supportScope
+  // 去 C2 的入口对机器人不可用（PRD §6.5）。
+  const c2Link = canReadC2 && !supportScope && !isRobot
     ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去账户操作 →</span></Link>
     : undefined;
   const k4Link = canReadK4 && !supportScope
@@ -1673,7 +1676,9 @@ export default function UserDetailPage() {
     canReadD4 && ["账本与账单核对", "/finance/ledger"],
     canReadK4 && ["风险评分规则", "/risk/scoring"],
     canReadA2 && ["操作记录与审批", "/platform/audit"],
-  ].filter((item): item is [string, string] => Array.isArray(item));
+  ].filter((item): item is [string, string] => Array.isArray(item))
+    // 机器人不进风控、提现审核和账本（PRD §6.5、决策 9.5），只留操作记录与审批（copy.md 15b）。
+    .filter(([, target]) => !isRobot || target === "/platform/audit");
 
   /** 结果未知的操作收成一个面板（和资金页同一个样子）：每条一行，通用说明只在标题问号里说一次；按钮和可用条件照旧。 */
   // 哪些行有只因资料没刷新成功才点不了的「按原操作重试」「核查结案」：面板那句常显原因只点名这些按钮，一个都没有就不写。
@@ -1781,9 +1786,13 @@ export default function UserDetailPage() {
   const currentDevice = record?.kind === "device" && current ? current : null;
   const currentDeviceWritable = !!currentDevice && canWriteC2 && asNumber(currentDevice.id) > 0 && !FINAL_DEVICE_STATUS.includes(asText(currentDevice.status, "").toUpperCase());
   const currentNotificationId = record?.kind === "notification" && current ? Number(current.notificationId) : 0;
-  const conclusionOf = record && current ? recordConclusion(record.kind, current) : undefined;
+  // 机器人的设备回收错了也不在这里撤销（PRD §6.5），结论不提「申请撤销回收」。
+  const conclusionOf = record && current ? (isRobot && record.kind === "device" && restorableDevice(current)
+    ? { tone: "neutral" as const, text: "这台设备已被运营回收，仍归这位用户。请在机器人管理中操作。" }
+    : recordConclusion(record.kind, current)) : undefined;
   // 写了「请到…核对」就要走得到（DT-06、DT-23）：没有那页权限时只留这句话。
-  const goTarget = record?.kind === "withdrawal" && current && canReadD2 && withdrawalTone(current) !== "ok" ? { label: "去提现审核 →", pathname: "/finance/withdrawals", query: { group: "all", q: asText(current.withdrawalNo, ""), returnTo: selfHref } }
+  // 机器人的记录不在提现审核、对账这些页，设备和订单页默认也不含机器人：不给这些入口（ST-62、PRD §6.5）。
+  const goTarget = isRobot ? undefined : record?.kind === "withdrawal" && current && canReadD2 && withdrawalTone(current) !== "ok" ? { label: "去提现审核 →", pathname: "/finance/withdrawals", query: { group: "all", q: asText(current.withdrawalNo, ""), returnTo: selfHref } }
     : record?.kind === "device" && current && deviceAbnormal(current) && reach("/devices/ops") ? { label: "去设备运行管理 →", pathname: "/devices/ops", query: { returnTo: selfHref } }
     : record?.kind === "device" && current && restorableDevice(current) && canProposeRestore && reach("/devices/ops", "device_e5_read") ? { label: "去撤销回收 →", pathname: "/devices/ops", query: { keyword: asText(current.instanceNo, ""), returnTo: selfHref } }
     : record?.kind === "order" && current && orderTone(current) === "danger" && reach("/devices/orders") ? { label: "去订单进度 →", pathname: "/devices/orders", query: { returnTo: selfHref } }
@@ -1791,6 +1800,8 @@ export default function UserDetailPage() {
     : (record?.kind === "deposit" || record?.kind === "topup") && current && depositTone(current) === "danger" && reach("/finance/recon") ? { label: "去充值与收款对账 →", pathname: "/finance/recon", query: { returnTo: selfHref } }
     : undefined;
   const goLink = goTarget && <Link className="rd-btn" data-variant="secondary" data-size="md" href={{ pathname: goTarget.pathname, query: goTarget.query }} prefetch={false}><span className="rd-btn-face">{goTarget.label}</span></Link>;
+  const robotAdminFooterLink = isRobot && robotAdminHref && <Link className="rd-btn" data-variant="secondary" data-size="md" href={robotAdminHref} prefetch={false}><span className="rd-btn-face">{ROBOT_ADMIN_LINK}</span></Link>;
+  const robotRestore = isRobot && record?.kind === "device" && !!current && restorableDevice(current) && canProposeRestore && reach("/devices/ops", "device_e5_read");
   const recordProps = (kind: RecordKind) => ({ selected: record?.kind === kind && !record.latest ? record.index : undefined, onOpen: (index: number) => setRecord({ kind, index }) });
   const deviceColumns: Column[] = [
     // 第一行设备名和规格，第二行编号尾号，完整编号在悬停和抽屉里（TX-05，不露 PG-、NEX-ORD-、TRIAL-DEV- 这类前缀）。
@@ -1804,7 +1815,7 @@ export default function UserDetailPage() {
     { label: "设定日收益", align: "right", cell: (row) => <Cell num main={amountText(row.dailyUsdt)} sub={amountText(row.dailyNex, "UVT")} /> },
     ...(canWriteC2 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const deviceId = asNumber(row.id);
-      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
+      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>撤销回收</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
       if (!deviceId || FINAL_DEVICE_STATUS.includes(asText(row.status, "").toUpperCase())) return "—";
       return <Cell full main={<span className="rd-row-actions">
         <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "replace")}>回收并记录置换</Button>
@@ -1899,7 +1910,7 @@ export default function UserDetailPage() {
     !devicesPresent && "设备与收益",
     !teamPresent && "团队与互动",
     !recordsPresent && "记录",
-    !detail.risk && "风险",
+    !detail.risk && !isRobot && "风险",
   ].filter(Boolean).join("、");
   const wallet = detail.financial?.wallet as JsonRecord | undefined;
   const securityValue = (value: unknown, on = "是", off = "否") => securityUnread ? "暂时无法确认" : yesNo(value, on, off);
@@ -1950,7 +1961,9 @@ export default function UserDetailPage() {
         ))}
       </StatBand>}
 
-      {hasEntries && <Panel title="处理入口" icon={UserCog} tone="role-3" explain={<><p>账户和资金操作到对应页面办，办完回到这页点「刷新」。</p><p>{inPageWrites ? `这个账号在这页能${inPageWrites}。` : "这个账号在这页不能改任何内容。"}</p></>} actions={<>
+      {/* 机器人的处理入口和资产各只剩几项，两块对等并排（画板 15b、DT-27）；真实用户这层不占盒子，排版不变。 */}
+      <div className={isRobot ? "rd-split" : "c1-pair-contents"} data-even={isRobot ? "" : undefined}>
+      {hasEntries && <Panel title="处理入口" icon={UserCog} tone="role-3" explain={isRobot ? <p>机器人在这页只能查看，修改请到机器人管理。</p> : <><p>账户和资金操作到对应页面办，办完回到这页点「刷新」。</p><p>{inPageWrites ? `这个账号在这页能${inPageWrites}。` : "这个账号在这页不能改任何内容。"}</p></>} actions={<>
             {/* 写去那里能办的事（PRD §6.6-6）：正常账户、当前账号有冻结权时写「冻结账户」，其余写页面名；条件和账户操作页的「冻结」按钮同一个。 */}
             {canReadC2 && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</span></Link>)}
             {canReadC3 && /^[1-9]\d*$/.test(c3UserId) && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>调整余额</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/assets", query: { userCode: userNo, userId: c3UserId, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">调整余额</span></Link>)}
@@ -1966,16 +1979,16 @@ export default function UserDetailPage() {
         </div>
       </Panel>}
 
-      {(detail.risk || detail.financial || showFundSummary) && <Panel title={detail.risk && (detail.financial || showFundSummary) ? "风险与资产" : detail.risk ? "风险" : "资产"} icon={detail.risk ? ShieldAlert : Wallet} tone={detail.risk ? (hasRiskScore ? riskTone : "role-other") : "role-1"}
-        explain={detail.risk && !supportScope ? "风险分来自风险评分规则，这页只显示，不重算。" : undefined}>
+      {(shownRisk || detail.financial || showFundSummary) && <Panel title={shownRisk && (detail.financial || showFundSummary) ? "风险与资产" : shownRisk ? "风险" : "资产"} icon={shownRisk ? ShieldAlert : Wallet} tone={shownRisk ? (hasRiskScore ? riskTone : "role-other") : "role-1"}
+        explain={shownRisk && !supportScope ? "风险分来自风险评分规则，这页只显示，不重算。" : undefined}>
         <Values rows={[
-          ...(detail.risk ? [[hasRiskScore || !riskAuthorityReady ? "风险分" : "风险档", hasRiskScore ? riskTone === "ok"
+          ...(shownRisk ? [[hasRiskScore || !riskAuthorityReady ? "风险分" : "风险档", hasRiskScore ? riskTone === "ok"
             // 低风险和 C1 列表同色：绿字加图标、不加粗，中、高风险更醒目（VS-17、层级表修订第 5 条）。
             ? <span key="score" className="c1-risk-calm"><StatusTag tone="ok" icon={ShieldCheck}>{riskScore} · {riskBand}</StatusTag></span>
             : <StatusTag key="score" tone={riskTone}>{riskScore} · {riskBand}</StatusTag>
             // 没有分数时字段名是「风险档」，值只写「低」「中」「高」，仍用状态色（TX-40、VS-17）。
             : riskBand === "—" ? riskBand : <StatusTag key="score" tone={riskTone}>{riskBand.replace(/风险$/, "")}</StatusTag>] as const] : []),
-          ...(detail.risk?.flags !== undefined ? [["风险标记", riskFlags(detail.risk.flags, showRiskCases || casesSource === "HIDDEN")] as const] : []),
+          ...(shownRisk?.flags !== undefined ? [["风险标记", riskFlags(shownRisk.flags, showRiskCases || casesSource === "HIDDEN")] as const] : []),
           ...(showRiskCases ? [[<>风险案件<Explain label="风险案件的口径" content={openCases === null ? "最近 20 条风险案件暂时无法确认。" : "未关闭的案件数按最近 20 条案件计算。"} /></>, openCases === null ? "—" : `${numberLabel(openCases)} 个未关闭`] as const] : []),
           ...(detail.financial || showFundSummary ? [
             ["UVT 余额", newFunds && !fundRead?.absent
@@ -1988,6 +2001,7 @@ export default function UserDetailPage() {
           ] : []),
         ]} />
       </Panel>}
+      </div>
 
       {sections.length > 0 && <div className="rd-detail-nav"><SectionNav row label="本页分区" items={sections} nav={nav} /></div>}
 
@@ -2152,10 +2166,12 @@ export default function UserDetailPage() {
           onNext: () => setRecord({ ...record, index: record.index + 1 }),
         } : undefined}
         footer={currentDevice && currentDeviceWritable
-          ? <Decision note={deviceBlock(asNumber(currentDevice.id))}
-              explain="两个操作都让设备回收并离线，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，不能撤销；设备回收不留单，回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效；手机不能撤销。"
+          ? <Decision note={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))}
+              explain={isRobot ? undefined : "两个操作都让设备回收并离线，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，不能撤销；设备回收不留单，回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效；手机不能撤销。"}
               danger={<Button variant="danger-outline" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "recycle")}>设备回收</Button>}
-              others={<>{goLink}<Button disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "replace")}>回收并记录置换</Button></>} />
+              others={<>{robotAdminFooterLink}{goLink}<Button disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "replace")}>回收并记录置换</Button></>} />
+          : robotRestore
+            ? <Decision note={ROBOT_WRITE_BLOCKED} others={<>{robotAdminFooterLink}<Button disabledReason={ROBOT_WRITE_BLOCKED}>撤销回收</Button></>} />
           : canReadNotificationEvidence && Number.isSafeInteger(currentNotificationId) && currentNotificationId > 0
             ? <Decision primary={<Button onClick={() => { setRecord(null); setNotificationEvidence({ userKey, authEpoch, id: currentNotificationId }); }}>查看时间证据</Button>} />
             : goLink ? <Decision primary={goLink} /> : undefined}>

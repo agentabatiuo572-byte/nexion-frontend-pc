@@ -209,6 +209,8 @@ function exportQueryOf(applied: Applied): ExportQuery {
   };
 }
 
+const EXPORT_COUNT_FAILED = "导出条数加载失败，暂不能导出";
+
 /** 导出框里一行一个条件，没有条件写「全部用户」。 */
 function exportScopeLines(query: ExportQuery, hidePhoneKeyword = false) {
   const lines = (Object.entries(query) as [keyof ExportQuery, unknown][])
@@ -402,6 +404,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
   const [exportCount, setExportCount] = useState<{ key: string; total: number } | null>(null);
+  // 导出用的真人计数没读到时，只重读这个计数（ST-35）；重读中仍显示原因和转圈。
+  const [exportCountReload, setExportCountReload] = useState(0);
+  const [exportCountRetrying, setExportCountRetrying] = useState(false);
   const [exportCountError, setExportCountError] = useState("");
   const [exportCountLoading, setExportCountLoading] = useState(false);
   const [readAt, setReadAt] = useState<number | null>(null);
@@ -515,6 +520,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setExportCount(null);
       setExportCountError("");
       setExportCountLoading(false);
+      setExportCountRetrying(false);
       return;
     }
     setExportCount((current) => (current?.key === exportCountKey ? current : null));
@@ -528,11 +534,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setExportCount(null);
       setExportCountError(displayAdminReadError(error));
     }).finally(() => {
-      if (requestId === exportCountRequest.current) setExportCountLoading(false);
+      if (requestId !== exportCountRequest.current) return;
+      setExportCountLoading(false);
+      setExportCountRetrying(false);
     });
     // exportCountKey 已含 appliedQuery 全部字段。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, canExport, applied.includeRobots, exportCountKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery]);
+  }, [canRead, canExport, applied.includeRobots, exportCountKey, listReload, exportCountReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery]);
 
   useEffect(() => {
     const requestId = ++overviewRequest.current;
@@ -688,10 +696,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     : listLoading && !shown ? "名单还在读取，读完再导出"
     : listError ? "用户列表加载失败，暂不能导出"
       : problem ? "查询条件有误，改好后再导出"
-        : listLoading || (includeRobots && exportCountLoading) ? "名单还在读取，读完再导出"
-          : includeRobots && exportCountError ? "用户列表加载失败，暂不能导出"
-            : exportTotal === null ? "名单还在读取，读完再导出"
-              : exportTotal === 0 ? "当前条件下没有用户，不用导出" : undefined;
+        : listLoading ? "名单还在读取，读完再导出"
+          // 列表读到了、只是导出用的真人计数没读到：写清是导出条数，不说成列表加载失败（ST-34）。
+          : includeRobots && (exportCountError || exportCountRetrying) ? EXPORT_COUNT_FAILED
+            : includeRobots && exportCountLoading ? "名单还在读取，读完再导出"
+              : exportTotal === null ? "名单还在读取，读完再导出"
+                : exportTotal === 0 ? (includeRobots ? "当前条件下没有真实用户，不用导出" : "当前条件下没有用户，不用导出") : undefined;
 
   const pendingExpired = pending ? pending.expiresAt <= Date.now() : false;
   // 原操作按风险条件筛过，这个账号现在没有风险读权：不重发，也不能删掉风险条件再用原号发（F04）。
@@ -1031,6 +1041,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         {!pending && phoneExportBlocked && <span className="rd-toolbar-note" data-proof="c1-export-phone-blocked">{phoneExportBlocked}</span>}
         {/* 列表勾了「含机器人」时，导出仍只给真实用户：常显在按钮左边，不等打开导出框才知道（PRD §6.5、OP-116）。 */}
         {includeRobots && <span className="rd-toolbar-note">{ROBOT_EXPORT_NOTE}</span>}
+        {!pending && exportBlocked === EXPORT_COUNT_FAILED && <span className="rd-toolbar-note">{EXPORT_COUNT_FAILED} <InlineRetry retrying={exportCountRetrying} onRetry={() => { setExportCountRetrying(true); setExportCountReload((value) => value + 1); }} /></span>}
         <Button ref={exportButton} icon={<Download size={14} aria-hidden />} disabledReason={pending ? undefined : exportBlocked} onClick={openExport}>
           {pending ? (retryBlocked ? "查看原导出" : "继续原导出") : "导出名单"}
         </Button>
@@ -1104,7 +1115,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     {!canRead ? <BlockState state="denied" title="你的账号不能查找用户" detail="需要「查看用户资料」的权限，请管理员在「运营账号与权限」里开通。" /> : <>
     <StatBand label="用户汇总" fit>
       <Stat icon={Users} tone="role-3" label="注册用户" value={overview ? countText(overview.totalUsers) : "—"} unit={overview ? "人" : undefined}
-        sub={statFailed ? <>统计读取失败 <InlineRetry retrying={overviewLoading} onRetry={() => setOverviewReload((value) => value + 1)} /></> : "不含机器人"}
+        sub={statFailed ? <>统计读取失败 <InlineRetry retrying={overviewLoading} onRetry={() => setOverviewReload((value) => value + 1)} /></> : includeRobots ? "不含机器人" : undefined}
         explain="全部注册账户，不随下面的筛选变。" />
       {canReadRisk && (
         <Stat icon={ShieldAlert} iconTone={riskValue === "暂无评分" ? undefined : "danger"} label="高风险用户" value={riskValue} unit={riskValue === "—" || riskValue === "暂无评分" ? undefined : "人"}
@@ -1277,7 +1288,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 advisorVisible && <Td key="advisor" className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>,
                 canReadRisk && (
                   <Td key="risk">
-                    {risk || present(row.riskScore)
+                    {/* 机器人不进风控（PRD §6.5）：风险列写「—」，不显示档位和分数（TX-31）。 */}
+                    {!isRobotRow(row) && (risk || present(row.riskScore))
                       ? <Cell main={risk ? <span className={risk.tone === "ok" || risk.tone === "neutral" ? "c1-risk-calm" : undefined}><StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag></span> : "—"} sub={present(row.riskScore) ? `${row.riskScore} 分` : undefined} />
                       : <span className="rd-weak">—</span>}
                   </Td>
@@ -1386,7 +1398,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条</Fact>
             </>}
             <Fact k={dialog.mode === "new" ? "本次导出筛选" : "原操作筛选"}>
-              {exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}, !!(dialog.mode === "new" ? newExportPhoneBlock : retryPhoneBlock)).map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
+              {[...exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}, !!(dialog.mode === "new" ? newExportPhoneBlock : retryPhoneBlock)),
+                // 列表勾了「含机器人」，文件仍只有真实用户（PRD §6.5、OP-116）。
+                ...(dialog.mode === "new" && includeRobots ? ["不含机器人"] : [])].map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
             </Fact>
             {/* 原操作的理由只读，写成事实行，不放一个看着能填的框（VS-104）。 */}
             {dialog.mode === "pending" && pending && <Fact k="操作理由">{pending.reason}</Fact>}

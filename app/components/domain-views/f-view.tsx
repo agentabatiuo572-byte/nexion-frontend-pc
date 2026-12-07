@@ -252,15 +252,22 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const [f5ReadEpoch, setF5ReadEpoch] = useState(0);
   const f5Submission = useRef<F5ConfirmationSnapshot | undefined>(undefined);
   const f5Query = useRef<F5CommissionQuery>({});
-  type F5ExportRead = { owner?: number; query?: F5CommissionQuery; total?: number; nonRobotTotal?: number; loading?: boolean; nonRobotLoading?: boolean };
+  type F5ExportRead = { owner?: number; query?: F5CommissionQuery; total?: number; nonRobotTotal?: number; loading?: boolean; nonRobotLoading?: boolean; nonRobotRetrying?: boolean };
   const f5ExportRead = useRef<F5ExportRead>({});
   const [, setF5ExportReadTick] = useState(0);
   const updateF5ExportRead = useCallback((next: F5ExportRead) => {
     f5ExportRead.current = next;
     setF5ExportReadTick(value => value + 1);
   }, []);
-  const f5ExportBlocked = (filters: F5CommissionQuery) => f5ExportReadBlock(filters,
-    f5ExportRead.current.owner === useAdminAuth.getState().session?.adminId ? f5ExportRead.current : {});
+  // 勾了「含机器人」时导出只算真人：列表读到了、只是这个计数没读到，写清是导出条数，不说成奖励记录没读到（ST-34）。
+  const f5ExportCountState = (read: F5ExportRead) => !read.query?.includeRobots || read.total === undefined || read.loading ? undefined
+    : read.nonRobotRetrying && read.nonRobotLoading ? "retrying" as const
+      : !read.nonRobotLoading && read.nonRobotTotal === undefined ? "failed" as const : undefined;
+  const f5ExportBlocked = (filters: F5CommissionQuery) => {
+    const read: F5ExportRead = f5ExportRead.current.owner === useAdminAuth.getState().session?.adminId ? f5ExportRead.current : {};
+    return f5ExportCountState(read) && JSON.stringify(f5ExportFilters(filters)) === JSON.stringify(f5ExportFilters(read.query ?? {}))
+      ? "导出条数加载失败，暂不能导出" : f5ExportReadBlock(filters, read);
+  };
   const f1Generation = useRef(0);
   const f1PromotionGeneration = useRef(0);
   const f1PayoutGeneration = useRef(0);
@@ -1287,6 +1294,26 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     return true;
   };
 
+  // 只重读导出用的真人计数，请求和 refreshF5 里那次一样；换条件或再刷新后这次结果作废（ST-35）。
+  const retryF5ExportCount = () => {
+    const read = f5ExportRead.current;
+    const owner = useAdminAuth.getState().session?.adminId;
+    const request = f5Generation.current;
+    if (!read.query || read.owner !== owner) return;
+    updateF5ExportRead({ ...read, nonRobotLoading: true, nonRobotRetrying: true });
+    void fetchF5CommissionAuditOverview({ ...f5ExportFilters(read.query), includeRobots: false, limit: "1" }).then(
+      (page) => {
+        if (request !== f5Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
+        updateF5ExportRead({ ...f5ExportRead.current, nonRobotTotal: page.total, nonRobotLoading: false, nonRobotRetrying: false });
+      },
+      () => {
+        if (request !== f5Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
+        updateF5ExportRead({ ...f5ExportRead.current, nonRobotTotal: undefined, nonRobotLoading: false, nonRobotRetrying: false });
+      },
+    );
+  };
+  const f5ExportCount = f5ExportRead.current.owner === useAdminAuth.getState().session?.adminId ? f5ExportCountState(f5ExportRead.current) : undefined;
+
   const ctx: FViewCtx = {
     runFContinuation,
     canSubmitTeamApproval,
@@ -1845,7 +1872,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       {tab === "F2" && <F2Page ctx={ctx} coverage={f2Overview?.coverage} />}
       {tab === "F3" && <F3Binary ctx={ctx} />}
       {tab === "F4" && <F4Ops ctx={ctx} onOpenCommissions={CTA.F4.onClick} />}
-      {tab === "F5" && <F5Audit ctx={ctx} />}
+      {tab === "F5" && <F5Audit ctx={ctx} exportCount={f5ExportCount && { retrying: f5ExportCount === "retrying", onRetry: retryF5ExportCount }} />}
 
       {mc && <OperationConfirmModal key={mc.f4Snapshot ? mc.commandKey : undefined} briefKind={mc.briefKind}
         action={mc.name}
