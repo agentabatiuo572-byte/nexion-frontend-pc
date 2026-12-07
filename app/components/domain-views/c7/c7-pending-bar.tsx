@@ -10,17 +10,17 @@
  *
  * <C7PendingBar items={items} canWrite={canWrite} onAction={(item, action) => …} />
  * - item.state 决定标签、默认那句话和按钮；④⑤⑦⑧ 这几种的那句话和操作有关，必须传 line（类型上强制）。
- * - item.createdAt 有值时行上写「MM-DD HH:mm 提交，」，标题旁写一次时区（TX-25、OP-93 第 1 条）。
+ * - item.createdAt 有值时行上写「MM-DD HH:mm 提交 · 」再接那句话，标题旁写一次时区（TX-25、OP-93 第 1 条）。
  * - 「按原操作重试」「重新确认」只给有修改权限的账号；「按原操作重试」还要 item.canRetry（没过期，OP-93 第 7 条）。
  * - links 按操作编号给这一行加一个去机器人详情的入口（待处理页原单已不在待处理里时，TX-07、ST-62）。
  */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, ChevronRight, CircleCheck, CircleDot, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
-import { Button, Fact, Facts, Fold, Notice, StatusTag, type StateTone } from "@/app/components/rd";
+import { Button, Fact, Facts, Fold, KeepText, ListTime, Notice, StatusTag, type StateTone } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
-import { fullTitle, recoveryTitle, SentLine } from "@/app/components/domain-views/recovery-panel";
-import { C7_TEXT } from "./c7-text";
+import { fullTitle, recoveryTitle } from "@/app/components/domain-views/recovery-panel";
+import { c7IsStale, C7_TEXT } from "./c7-text";
 import "./c7.css";
 
 type GenericState = "unknown" | "querying" | "processing" | "expired" | "query-failed";
@@ -42,6 +42,8 @@ type Base = {
   retryBlocked?: string;
   needsReadback?: boolean;
   reopenMissing?: boolean;
+  /** 没有能去的「操作记录」（新建的机器人还没有详情页）：不给「去操作记录」。 */
+  hideLogs?: boolean;
 };
 export type C7PendingItem = Base & ({ state: GenericState; line?: string } | { state: SpecificState; line: string });
 
@@ -102,11 +104,12 @@ export function C7PendingBar({ items, canWrite, onAction, links }: {
           const id = `c7-pending-${item.key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
           const line = item.line ?? meta.line ?? "";
           const actions: C7PendingAction[] = meta.actions.filter(
-            (action) => (canWrite || !WRITE_ACTIONS.includes(action)) && (action !== "retry" || item.canRetry),
+            (action) => (canWrite || !WRITE_ACTIONS.includes(action)) && (action !== "retry" || item.canRetry)
+              && !(action === "open-logs" && item.hideLogs),
           );
           if (item.needsReadback) actions.splice(0, actions.length, "readback");
           if (item.reopenMissing) actions.splice(0, actions.length, ...(links?.[item.key] ? [] : ["open-logs"] as const), "dismiss");
-          if (item.canRetry && item.retryBlocked === C7_TEXT.staleBlocked && canWrite) actions.push("retry-read");
+          if (item.canRetry && c7IsStale(item.retryBlocked) && canWrite) actions.push("retry-read");
           return (
             <li key={item.key} className="fund-row">
               <div className="fund-row-line">
@@ -115,7 +118,9 @@ export function C7PendingBar({ items, canWrite, onAction, links }: {
                   <ChevronRight className="fund-row-chevron" size={14} aria-hidden /><span className="fund-row-title" ref={fullTitle}>{item.object}</span>
                 </button>
                 <StatusTag tone={meta.tone} icon={meta.icon}>{meta.label}</StatusTag>
-                <span className="fund-row-text">{item.createdAt !== undefined ? <SentLine createdAt={item.createdAt} line={line} /> : line}</span>
+                <span className="fund-row-text">{item.createdAt !== undefined
+                  ? <><span className="rd-keep"><ListTime value={item.createdAt} /> 提交</span>{line && <>{" · "}<KeepText text={line} /></>}</>
+                  : line}</span>
                 <span className="fund-row-actions">
                   {actions.map((action) => {
                     const label = action === "query" && meta.queryLabel ? meta.queryLabel : ACTION_LABEL[action];
@@ -131,7 +136,6 @@ export function C7PendingBar({ items, canWrite, onAction, links }: {
               </div>
               {expanded && (
                 <div className="fund-row-detail" id={id}>
-                  <p className="fund-row-full">{item.object}</p>
                   <Fold inset title="技术信息" summary="操作编号">
                     <Facts><Fact k="操作编号"><span data-mono="">{item.commandKey}</span></Fact></Facts>
                   </Fold>

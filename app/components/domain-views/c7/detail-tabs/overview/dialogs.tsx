@@ -171,7 +171,8 @@ function profileValue(key: keyof ProfileDraft, draft: ProfileDraft) {
 
 /** 这次改动对 App 的影响（OP-53、OP-146）：只改后台看的写「App 里不变」，改了 App 看得到的写会变什么。 */
 function profileImpact(changed: readonly (keyof ProfileDraft)[], draft: ProfileDraft) {
-  const backend = changed.filter((key) => key === "tags" || key === "remark");
+  const backend = changed.filter((key) => key === "tags" || key === "remark" || key === "registeredAt");
+  const dateNote = changed.includes("registeredAt") ? T.registeredNote : "";
   const app = [
     changed.includes("nickname") ? "App 里显示新昵称" : "",
     changed.includes("language") ? `App 界面换成${languageName(draft.language)}` : "",
@@ -179,11 +180,12 @@ function profileImpact(changed: readonly (keyof ProfileDraft)[], draft: ProfileD
   if (!app.length) {
     if (!backend.length) return undefined;
     if (backend.length === 1 && backend[0] === "remark") return T.remarkOnly;
+    if (backend.length === 1 && backend[0] === "registeredAt") return T.registeredOnly;
     const names = backend.map((key) => PROFILE_LABEL[key]).join("和");
-    return backend.length === 1 ? `只改了${names}，${names}只给后台看，App 里不变。` : `只改了${names}，只给后台看，App 里不变。`;
+    return `${backend.length === 1 ? `只改了${names}，${names}只给后台看，App 里不变。` : `只改了${names}，只给后台看，App 里不变。`}${dateNote}`;
   }
   const tail = backend.length ? `；${backend.map((key) => PROFILE_LABEL[key]).join("和")}只给后台看` : "";
-  return `${app.join("，")}${tail}。`;
+  return `${app.join("，")}${tail}。${dateNote}`;
 }
 
 function C7ProfileConfirm({ detail, initial, draft, changed, command, returnFocus, onClose }:
@@ -209,7 +211,7 @@ function C7ProfileConfirm({ detail, initial, draft, changed, command, returnFocu
         void command.submit<"PROFILE">({
           ...overviewCommandMeta(detail, T.editProfile), kind: "PROFILE", scope: robotReceiptScope("PROFILE", detail.userId),
           args: { userId: detail.userId, body },
-        }, { title: T.editProfile, writeBlocked: command.writeBlocked, onSuccess: () => command.done("已改资料") });
+        }, { title: "没有改资料", writeBlocked: command.writeBlocked, onSuccess: () => command.done("已改资料") });
       }} />
   );
 }
@@ -262,7 +264,7 @@ export function C7AvatarConfirm(props: OverviewDialogProps) {
         void command.submit<"AVATAR">(async () => ({
           ...overviewCommandMeta(detail, T.changeAvatar), kind: "AVATAR", scope: robotReceiptScope("AVATAR", detail.userId),
           args: { userId: detail.userId, body: { file: await saveC7AvatarFile(picked.file), operationNote: note } },
-        }), { title: T.changeAvatar, writeBlocked: props.writeBlocked, onSuccess: () => command.done("已更换头像") });
+        }), { title: "没有更换头像", writeBlocked: props.writeBlocked, onSuccess: () => command.done("已更换头像") });
       }}>
       <div className="rd-form-field">
         <div className="c7-overview-pick">
@@ -296,8 +298,8 @@ function pinProblem(value: string) {
 /** 结果未知后「按原操作重试」的重填框（画板 14 ⑫）：新密码要重新输入，操作备注只读（OP-94）。
  * copy 原句开头「页面刷新过」不总成立；「不一样会被拒绝」也不总成立（查不到不等于没执行，只有后端已有记录时才 409，PRD §6），按真实原因写。 */
 const RETRY_TEXT = {
-  loginImpact: "密码不会保存在浏览器里，要重新输入新登录密码；用同一个操作编号，不会重复重置。",
-  pinImpact: "密码不会保存在浏览器里，要重新输入新支付密码；用同一个操作编号，不会重复重置。",
+  loginImpact: "密码不会保存在浏览器里，要按原来填的重新输入新密码；用同一个操作编号，不会重复重置。",
+  pinImpact: "密码不会保存在浏览器里，要按原来填的重新输入新支付密码；用同一个操作编号，不会重复重置。",
   loginPlaceholder: "重新输入刚才填的新登录密码",
   pinPlaceholder: "重新输入刚才填的新支付密码",
   loginBlocked: "先重新输入新登录密码",
@@ -330,7 +332,7 @@ export function C7PasswordConfirm(props: OverviewDialogProps & { kind: "login" |
           ...overviewCommandMeta(detail, object), kind: "PASSWORDS", scope: robotReceiptScope("PASSWORDS", detail.userId),
           args: { userId: detail.userId, password, body: { operationNote: note } },
         }, {
-          title: object, retry, writeBlocked, passwords: { [password]: value },
+          title: "没有重置密码", retry, writeBlocked, passwords: { [password]: value },
           onSuccess: () => command.done(login ? "已重置登录密码" : "已重置支付密码"),
           onRejected: (code, text) => {
             const error = c7CommandError(code, object, text);
@@ -365,7 +367,7 @@ export function C7KickConfirm(props: OverviewDialogProps) {
         void command.submit<"SESSIONS_REVOKE">({
           ...overviewCommandMeta(detail, T.kick), kind: "SESSIONS_REVOKE", scope: robotReceiptScope("SESSIONS_REVOKE", detail.userId),
           args: { userId: detail.userId, body: { operationNote: note } },
-        }, { title: T.kick, writeBlocked, onSuccess: ({ revokedSessions }) => { c7KickedToast(revokedSessions); command.done(); } });
+        }, { title: "没有踢下线", writeBlocked, onSuccess: ({ revokedSessions }) => { c7KickedToast(revokedSessions); command.done(); } });
       }} />
   );
 }
@@ -392,7 +394,7 @@ export function C7StatusConfirm(props: OverviewDialogProps) {
         void command.submit<"STATUS">({
           ...overviewCommandMeta(detail, label), kind: "STATUS", scope: robotReceiptScope("STATUS", body),
           args: { body },
-        }, { title: label, writeBlocked, onSuccess: ({ succeeded, failed }) => {
+        }, { title: `没有${label}`, writeBlocked, onSuccess: ({ succeeded, failed }) => {
           if (failed.length) {
             setResultError({ ...c7CommandError(failed[0].code, label), final: true });
             void props.reload();

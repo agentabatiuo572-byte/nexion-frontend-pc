@@ -79,7 +79,7 @@ export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, 
     if (!amount || invalid) return;
     const { userId, userNo, nickname } = detail;
     const submitted = { asset, direction, amount };
-    const title = T.confirmTitle(direction, nickname, asset);
+    const title = T.rejectedTitle(direction);
     void command.submit<"BALANCE">({
       kind: "BALANCE",
       scope: robotReceiptScope("BALANCE", userId),

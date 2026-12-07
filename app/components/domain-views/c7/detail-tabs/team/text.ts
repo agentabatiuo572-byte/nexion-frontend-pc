@@ -26,7 +26,7 @@ export const C7_TEAM_TEXT = {
   /** 补：空、读取失败。 */
   directsEmpty: "还没有直推",
   directsEmptyHint: "点「给它建下级」建一个。",
-  readFailed: "团队没读到",
+  readFailed: "直推加载失败",
   countUnknown: "人数没读到",
   /** 团队树（画板 08 ⑤） */
   tree: "团队树",
@@ -36,7 +36,7 @@ export const C7_TEAM_TEXT = {
   view: "查看",
   /** 补：树为空、树读取失败。 */
   treeEmpty: "还没有下级",
-  treeFailed: "团队树没读到",
+  treeFailed: "团队树加载失败",
   /** 分组确认（画板 08 ①） */
   legTitle: (member: string, leg: string) => `把「${member}」分到 ${leg}`,
   legImpact: (leg: string) => `分了不能改，之后它的业绩算进 ${leg}的团队平衡奖励。`,

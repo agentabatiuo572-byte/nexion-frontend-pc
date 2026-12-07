@@ -10,7 +10,7 @@ import {
 } from "./c7-command";
 import type { C7PendingAction, C7PendingItem } from "./c7-pending-bar";
 import { readC7CommandData } from "./c7-recovery-read";
-import { c7DetailPath, C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT } from "./c7-text";
+import { c7DetailPath, c7IsStale, C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT } from "./c7-text";
 
 export type C7PendingScope = { page: "list" } | { page: "pending"; userIds: readonly number[] } | { page: "detail"; userId: number };
 
@@ -24,9 +24,17 @@ type PendingOptions = {
 };
 
 const DONE = "原操作已成功。";
-const VERIFY = "先到「操作记录」按操作编号核对，再点「核实后解除」。解除不发请求，不进操作记录。";
-const VERIFY_CREATED = "按原昵称和上级没有找到这台新机器人；先到列表或「操作记录」按操作编号核对，再点「核对无误，解除」。解除不发请求，不进操作记录。";
-const RETRY = "查不到不等于没执行；按原操作重试用同一个操作编号。";
+const RELEASE_NOTE = "只解除锁定，不重新提交，也不进操作记录。";
+const VERIFY = `先到「操作记录」按操作编号核对，再点「核实后解除」。${RELEASE_NOTE}`;
+/** 补历史收益（画板 14 ⑤⑧）：可能已补了一部分。 */
+const VERIFY_BACKFILL = `可能已补了一部分日期。${VERIFY}`;
+const VERIFY_BACKFILL_RETRY = `先到「操作记录」按操作编号核实这次补没补，再点「核实后解除」。${RELEASE_NOTE}`;
+/** 新建：新机器人还没有详情页，到列表或「操作记录与审批」按操作编号核对。 */
+const VERIFY_CREATE = `先到机器人列表核对有没有建成，或到「操作记录与审批」按操作编号核对，再点「核实后解除」。${RELEASE_NOTE}`;
+const VERIFY_CREATED = `按原昵称和上级没有找到这台新机器人；先到机器人列表核对，或到「操作记录与审批」按操作编号核对，再点「核对无误，解除」。${RELEASE_NOTE}`;
+const EXPIRED_CREATE = "已超过 24 小时，不能再重试，请到机器人列表核对，或到「操作记录与审批」按操作编号核对。";
+const RETRY = "查不到不等于没执行；按原操作重试用同一个操作编号，不会重复执行。";
+const RETRY_BACKFILL = "查不到不等于没执行；按原操作重试用同一个操作编号，不会重复补。";
 const READBACK_FAILED = "操作已成功，最新状态暂时读不到。";
 
 // Same-tab route handoff. The request, identifiers and draft stay out of the URL.
@@ -66,7 +74,9 @@ export function useC7PendingItems(scope: C7PendingScope, {
     if (observation?.state === "querying") {
       items.push({ ...base, state: "querying" });
     } else if (original.review === "failed" || original.review === "retry-rejected") {
-      items.push({ ...base, state: original.review, line: VERIFY });
+      const line = original.kind === "CREATE" ? VERIFY_CREATE
+        : original.kind !== "EARNINGS_BACKFILL" ? VERIFY : original.review === "failed" ? VERIFY_BACKFILL : VERIFY_BACKFILL_RETRY;
+      items.push({ ...base, state: original.review, line, hideLogs: original.kind === "CREATE" });
     } else if (original.review === "verify-succeeded") {
       items.push({ ...base, state: "succeeded", line: VERIFY_CREATED });
     } else if (original.review === "succeeded" || observation?.state === "succeeded") {
@@ -78,16 +88,16 @@ export function useC7PendingItems(scope: C7PendingScope, {
       items.push({ ...base, state: "rejected", line: observation.line ?? "", reopenMissing: observation.reopenMissing });
       if (observation.detailHref && scope.page !== "detail") links[key] = observation.detailHref;
     } else if (observation?.state === "not-found") {
-      if (isRetryExpired(original)) items.push({ ...base, state: "expired" });
+      if (isRetryExpired(original)) items.push({ ...base, state: "expired", ...(original.kind === "CREATE" ? { line: EXPIRED_CREATE } : {}) });
       else {
         const blocked = retryBlocked ?? c7RetryBlocked(original);
         items.push({
-          ...base, state: "not-found", line: blocked === C7_TEXT.staleBlocked ? blocked : RETRY,
+          ...base, state: "not-found", line: c7IsStale(blocked) ? C7_TEXT.retryStale : original.kind === "EARNINGS_BACKFILL" ? RETRY_BACKFILL : RETRY,
           canRetry: c7CanAttemptReplay(original), retryBlocked: blocked,
         });
       }
     } else if (!observation && isRetryExpired(original)) {
-      items.push({ ...base, state: "expired" });
+      items.push({ ...base, state: "expired", ...(original.kind === "CREATE" ? { line: EXPIRED_CREATE } : {}) });
     } else {
       items.push({ ...base, state: observation?.state ?? "unknown", line: observation ? undefined : original.unknownLine });
     }

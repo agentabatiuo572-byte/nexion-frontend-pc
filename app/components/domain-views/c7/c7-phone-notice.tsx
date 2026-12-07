@@ -6,7 +6,7 @@
  *   发请求归 impl-c7cmd；没收到结果或失败时就在提醒里报，按钮可以再点，不锁别的操作（PRD 6.3、画板 04 ⑮）。
  * - 没分到新号（NO_NUMBER）：危险色。原号码、收回时间、现在不能登录；「换号」打开和概览同一个换号确认框。
  * - 没有修改权限：两个按钮都不显示，没有号码时说明换成「由有操作权限的运营换号」（⑫⑭）。
- * - writeBlocked 有值（结果未知待核对）：按钮停用，没有号码时说明换成「先在上方查询原操作」（⑱）。
+ * - writeBlocked 有值：按钮停用，没有号码时说明按实际原因写：待确认的是换号写「先在上方查询原操作」（⑱），别的操作待确认、旧数据各写各的。
  */
 import { useRef, useState } from "react";
 import { ArrowRight, Copy, TriangleAlert } from "lucide-react";
@@ -18,6 +18,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import { C7PhoneReassignConfirm } from "./detail-tabs/overview/phone-reassign";
 import { c7CanWrite, c7Originals, c7RowLock, isC7Unknown } from "./c7-command";
+import { C7_TEXT } from "./c7-text";
 import { c7NoticeAckedToast, C7_OVERVIEW_TEXT as T } from "./detail-tabs/overview/text";
 import "./c7-phone-notice.css";
 
@@ -52,7 +53,9 @@ export function C7PhoneNotice({ detail, canWrite, writeBlocked, reload }: { deta
     void reload();
   };
 
-  const hint = changed ? T.changedHint : !canWrite ? T.noNumberHintReadOnly : writeBlocked ? T.noNumberHintLocked : T.noNumberHint;
+  const reassignPending = c7Originals().some((row) => row.kind === "PHONE_REASSIGN" && row.targets.some((target) => target.userId === detail.userId));
+  const hint = changed ? T.changedHint : !canWrite ? T.noNumberHintReadOnly : !writeBlocked ? T.noNumberHint
+    : reassignPending ? T.noNumberHintLocked : writeBlocked === C7_TEXT.writeLocked ? T.noNumberHintOtherLocked : T.noNumberHintStale;
   const action = canWrite && (changed
     ? <Button variant="secondary" loading={ack === "sending"} loadingText="正在关闭…" disabledReason={writeBlocked} onClick={acknowledge}>{T.ack}</Button>
     : <Button ref={trigger} variant="secondary" disabledReason={writeBlocked} onClick={() => setReassigning(true)}>{T.reassign}</Button>);

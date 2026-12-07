@@ -27,9 +27,12 @@ export const C7_DEVICES_TEXT = {
   empty: "还没有设备",
   emptyHint: "点「发设备」给它发一台。",
   loading: "正在加载…",
-  readFailed: "设备没读到",
+  readFailed: "设备列表加载失败",
   noRunning: "没有运行中的设备，不能补收益",
-  listFailedBlock: "设备没读到，重试后再补",
+  listFailedBlock: "设备列表没读到，重试成功后才能补",
+  listFailedDaily: "设备列表没读到，重试成功后才能改",
+  /** 「重新确认」改单台日收益时设备已不在列表里。 */
+  deviceMissing: "找不到这台设备，请刷新设备列表核对最新状态。",
   /** 发设备抽屉（画板 07 ①③） */
   slotsFull: (used: number, cap: number) => `活动槽位已满 ${used} / ${cap}，发的设备进库存。`,
   /** 补：还有空槽位但数量超出时。 */

@@ -14,13 +14,12 @@
  */
 // audit-ok:password  建号时由运营给机器人（模拟账号）设登录密码和支付密码（PRD §2、§6.2），不是给真人设密码。
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Plus, ShieldCheck } from "lucide-react";
+import { Plus } from "lucide-react";
 import {
-  Button, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, Input, Modal, SearchSelect, Select, Textarea, type SearchOption,
+  Button, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, Input, SearchSelect, Select, Textarea, type SearchOption,
 } from "@/app/components/rd";
 import { useToast } from "@/app/components/domain-views/design-kit";
 import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
-import { formatAdminApiError } from "@/lib/admin/error-messages";
 import { businessStamp, businessZone, formatBusinessDateTimeInput, parseBusinessDateTimeInput, parseBusinessTime } from "@/lib/admin/business-time";
 import {
   fetchRobotOptions, fetchRobots, INTERFACE_LANGUAGES, robotReceiptScope,
@@ -28,7 +27,7 @@ import {
 } from "@/lib/admin/robots-api";
 import type { InterfaceLanguageCode } from "@/lib/admin/platform-experience-client";
 import { C7Confirm, type C7ConfirmError } from "./c7-confirm";
-import { c7CommandError, useC7CommandDialog, type C7Reopen } from "./c7-command";
+import { c7CommandError, c7ErrorText, useC7CommandDialog, type C7Reopen } from "./c7-command";
 import { C7_TEXT } from "./c7-text";
 import "./c7-create-drawer.css";
 
@@ -70,15 +69,11 @@ const T = {
   cancel: "取消",
   submit: "创建机器人",
   confirmTitle: (nickname: string) => `新建机器人「${nickname}」`,
-  confirmImpact: "系统在 +84 专用号段分配手机号，生成固定验证码和邀请码；建好后自动打开它的详情页。",
+  confirmImpact: "系统从 App 支持的 +84 号段里分配一个没人用的手机号，生成固定验证码和邀请码；建好后自动打开它的详情页。",
   confirmLabel: "确认创建",
   factSponsor: "上级",
   none: "无",
   now: "现在",
-  leaveTitle: "放弃这次新建？",
-  leaveText: "填过的内容不会保存，密码也要重新输入。",
-  leaveDiscard: "放弃新建",
-  leaveStay: "继续填写",
   created: (nickname: string) => `已创建机器人「${nickname}」`,
   // + copy 里没有、这次补的字（报告 DETAILS 逐条列出状态）
   nicknameRequired: "填写昵称",
@@ -99,13 +94,13 @@ const T = {
   registeredAtFormat: "按「2026-12-07 10:30」的格式填",
   registeredAtFuture: (now: string) => `不能晚于现在（${now}）`,
   blockedMissing: "先填完带 * 的项",
-  blockedInvalid: "有填错的项，按字段下的提示改",
+  blockedInvalid: "有填错的项，按提示改",
   blockedOptions: "专属客服名单还没读到",
   rejectedTitle: "没有创建",
   backToForm: "返回修改",
   // 按原操作重试（画板 14 ⑪）：copy 原句开头「页面刷新过」不总成立（密码类每次重试都要重填）；
   // 「不一样会被拒绝」也不总成立（查不到不等于没执行，只有后端已有这条记录时才 409，PRD §6），按真实原因写。
-  retryImpact: "密码不会保存在浏览器里，要重新输入两个密码；其他内容按原操作发送，用同一个操作编号，不会重复创建。",
+  retryImpact: "密码不会保存在浏览器里，要按原来填的重新输入两个密码；其他内容按原操作发送，用同一个操作编号，不会重复创建。",
   retryLoginPlaceholder: "重新输入刚才填的登录密码",
   retryPinPlaceholder: "重新输入刚才填的支付密码",
   retryBlocked: "先重新输入两个密码",
@@ -302,10 +297,8 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlo
   const sponsorList: SearchOption[] = sponsorSettled && form.sponsor ? [{ value: String(form.sponsor.userId), label: form.sponsor.nickname, extra: form.sponsor.userNo }] : keyword ? sponsorOptions : [];
 
   const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, confirmPhase === "submitting");
-  // 抽屉自己关（×、取消、Esc、点空白）问画板 03 ③ 那句；导航离开和刷新用共用离开确认，按触发换字（OP-29）。
-  const [closing, setClosing] = useState(false);
-  const leave = () => { if (confirmPhase === "submitting" || leaveGuard.asking) return; setClosing(true); leaveGuard.askClose(); };
-  const stay = () => { setClosing(false); leaveGuard.stay(); };
+  // 抽屉自己关（×、取消、Esc、点空白）、导航离开和刷新都用共用离开确认，按触发换字（OP-29，和另外四个抽屉一样）。
+  const leave = () => { if (confirmPhase === "submitting" || leaveGuard.asking) return; leaveGuard.askClose(); };
   const backToForm = () => { setRejection(null); command.clear(); setPhase("form"); };
   // impl-c7cmd 建成后（读回 RobotDetail）调这一句：提示「已创建机器人「…」」，外框跳到它的详情页（画板 03 ④）。
   const succeeded = (detail: Pick<RobotDetail, "nickname" | "userNo">) => { toast(T.created(detail.nickname), "success"); onCreated(detail.userNo); };
@@ -350,7 +343,7 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlo
 
   const rejectionError: C7ConfirmError | undefined = rejection ? {
     title: T.rejectedTitle,
-    text: formatAdminApiError(rejection, "", "write"),
+    text: c7ErrorText(rejection),
     final: !!retry || rejection === "ROBOT_PHONE_RANGE_EXHAUSTED" || rejection === "ROBOT_NOT_FOUND",
     action: FIELD_REJECTIONS.has(rejection) && !retry ? <Button size="sm" onClick={backToForm}>{T.backToForm}</Button> : undefined,
   } : undefined;
@@ -457,15 +450,7 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlo
         </C7Confirm>
       )}
 
-      {leaveGuard.asking && (closing ? (
-        <Modal title={T.leaveTitle} icon={ShieldCheck} onClose={stay} footer={<>
-          {/* 放弃靠左、继续填写靠右，和决定区同一种排法（DP-40、VS-25）。 */}
-          <Button className="rd-leave-discard" variant="danger-outline" onClick={leaveGuard.discard}>{T.leaveDiscard}</Button>
-          <Button variant="primary" onClick={stay}>{T.leaveStay}</Button>
-        </>}>
-          <p>{T.leaveText}</p>
-        </Modal>
-      ) : <LeaveDialog guard={leaveGuard} />)}
+      <LeaveDialog guard={leaveGuard} />
     </>
   );
 }

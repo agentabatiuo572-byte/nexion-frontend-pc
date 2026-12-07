@@ -60,7 +60,7 @@ export function C7OverviewTab() {
   ];
 
   return (
-    <div className="c7-overview">
+    <div className="c7-overview" data-readonly={canWrite ? undefined : ""}>
       <Panel title={T.profile} actions={canWrite && <>
         <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open("avatar")}>{T.changeAvatar}</Button>
         <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open("profile")}>{T.editProfile}</Button>
@@ -74,9 +74,9 @@ export function C7OverviewTab() {
           <Fact k={T.registeredAt}>{formatBusinessTimeCompact(detail.registeredAt)}<span className="c7-overview-zone">（{businessZone().label}）</span></Fact>
         </Facts>
       </Panel>
-      <Panel title={T.account} flush explain={canWrite ? T.accountExplain : undefined}
+      <Panel title={canWrite ? T.account : T.accountReadOnly} flush explain={canWrite ? T.accountExplain : undefined}
         actions={canWrite && writeBlocked && <span className="c7-overview-locked">{writeBlocked}</span>}>
-        <Table label={T.account}>
+        <Table label={canWrite ? T.account : T.accountReadOnly}>
           <thead>
             <tr>
               <Th>项目</Th>

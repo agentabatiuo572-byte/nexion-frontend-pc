@@ -3,6 +3,7 @@
  * 不进 c7-text.ts（共用件不改），impl-c7cmd 接结果时直接引用这里。
  */
 import { toast } from "@/lib/store/ui";
+import { permName } from "@/lib/admin/rbac-labels";
 import type { RobotTag } from "@/lib/admin/robots-api";
 
 export const C7_TAG_LABEL: Record<RobotTag, string> = { DEMO: "演示", TRAINING: "培训", TEST: "测试" };
@@ -12,6 +13,8 @@ export const C7_OVERVIEW_TEXT = {
   changeAvatar: "更换头像",
   editProfile: "改资料",
   account: "账户操作",
+  /** 只读角色没有按钮，右卡只看状态（TX-08）。 */
+  accountReadOnly: "账户状态",
   accountExplain: "这里的操作一个人确认就立即生效，不用别人审批；换号不能撤销。",
   loginPassword: "登录密码",
   paymentPin: "支付密码",
@@ -30,12 +33,12 @@ export const C7_OVERVIEW_TEXT = {
   disabled: "已停用",
   robot: "机器人",
   /** 换号 */
-  reassignImpact: "系统在 +84 专用号段重新分配一个号码，旧号码作废，不能再登录；固定验证码不变。",
-  reassignImpactNoNumber: "系统在 +84 专用号段分配一个号码，分到后这个机器人就能用它登录；固定验证码不变。",
+  reassignImpact: "系统从 App 支持的 +84 号段里重新分配一个没人用的号码，旧号码作废，不能再登录；固定验证码不变。",
+  reassignImpactNoNumber: "系统从 App 支持的 +84 号段里分配一个没人用的号码，分到后这个机器人就能用它登录；固定验证码不变。",
   assignedLater: "确认后由系统分配",
   reassignConfirm: "确认换号",
   /** 换号被拒：号段用完（ROBOT_PHONE_RANGE_EXHAUSTED，画板 04 ⑰）。 */
-  rangeExhausted: { title: "没有换号", text: "号段已用完，没分到新号码；请取消后联系值班人员扩充号段。", final: true },
+  rangeExhausted: { title: "没有换号", text: "号码池已用完，没分到新号码；有可用号码后再换号。", final: true },
   /** 改资料 */
   nickname: "昵称",
   nicknamePlaceholder: "App 里显示的名字",
@@ -49,6 +52,8 @@ export const C7_OVERVIEW_TEXT = {
   otherProfile: "其他资料",
   unchanged: "没有改",
   remarkOnly: "只改了备注，备注只给后台看，App 里不变。",
+  registeredOnly: "只改了注册时间，App 里不变；发设备能回填的最早购买日期跟着变。",
+  registeredNote: "注册时间还决定发设备能回填的最早购买日期。",
   /** 头像 */
   avatar: "头像",
   avatarNew: "新",
@@ -79,16 +84,19 @@ export const C7_OVERVIEW_TEXT = {
   disableConfirm: "确认停用",
   enableConfirm: "确认恢复",
   /** 号码提醒（画板 04 ⑩⑪⑭⑮⑱） */
-  noticeChanged: "号码已被真人用户注册，系统已给它换了新号码",
-  noticeNoNumber: "号码已被真人用户注册，号段用完，没分到新号码",
+  noticeChanged: "号码让给了真人用户，系统已给它换了新号码",
+  noticeNoNumber: "号码让给了真人用户，号码池用完，没分到新号码",
   oldPhone: "原号码",
   newPhone: "新号码",
   changedAt: "更换时间",
   reclaimedAt: "收回时间",
   changedHint: "演示设备下次登录要用新号码，已登录的不受影响。",
-  noNumberHint: "这个机器人现在不能登录；请联系值班人员扩充号段，扩充后再点「换号」。",
-  noNumberHintReadOnly: "这个机器人现在不能登录；需要扩充号段后由有操作权限的运营换号。",
+  noNumberHint: "这个机器人现在不能登录；有可用号码后点「换号」。",
+  noNumberHintReadOnly: `这个机器人现在不能登录；有可用号码后，由有「${permName("user_c7_write")}」权限的同事换号。`,
   noNumberHintLocked: "这个机器人现在不能登录；换号结果还没确认，先在上方查询原操作。",
+  /** 待确认的不是换号、或者是旧数据时，按实际原因写（不说「换号结果」）。 */
+  noNumberHintOtherLocked: "这个机器人现在不能登录；上一次操作的结果还没确认，确认后才能换号。",
+  noNumberHintStale: "这个机器人现在不能登录；最新数据没读到，在上方重试成功后才能换号。",
   ack: "关闭提醒",
   ackUnknown: "没收到关闭结果，提醒先留着；请再点「关闭提醒」。",
   ackFailed: "提醒没有关掉，请再点「关闭提醒」。",

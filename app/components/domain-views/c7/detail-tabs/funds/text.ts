@@ -13,6 +13,8 @@ export interface BalanceDraft { asset: RobotAsset; direction: BalanceDirection; 
 export const money = (value: string, asset: RobotAsset) => `${amountDisplay(value)} ${asset}`;
 
 const VERB: Record<BalanceDirection, string> = { INCREASE: "增加", DECREASE: "扣减", SET: "设为" };
+/** 作主语、接「没有」时的说法：设为要接值，这里写「设定」（05 TX-12）。 */
+const ACT: Record<BalanceDirection, string> = { INCREASE: "增加", DECREASE: "扣减", SET: "设定" };
 
 export const FUNDS_TEXT = {
   title: "资金流水",
@@ -31,8 +33,8 @@ export const FUNDS_TEXT = {
   retry: "重试",
   /** 余额没读到，下面是旧数据（ST-36）：标题和三种第二句（写成功、这次被拒、查到原操作被拒）。 */
   staleTitle: (clock: string) => `以下是 ${clock} 的数据，刷新失败`,
-  staleAfterWrite: (direction: BalanceDirection) => `${VERB[direction]}已经生效，最新余额没读到。`,
-  staleAfterReject: (direction: BalanceDirection) => `这次${VERB[direction]}没有生效，最新余额没读到。`,
+  staleAfterWrite: (direction: BalanceDirection) => `${ACT[direction]}已经生效，最新余额没读到。`,
+  staleAfterReject: (direction: BalanceDirection) => `这次${ACT[direction]}没有生效，最新余额没读到。`,
   staleAfterReceipt: "原操作没有生效，最新余额没读到。",
   blockedStale: "最新余额没读到，在上方重试成功后才能调余额",
   blockedFailed: "余额加载失败，重试成功后才能调余额",
@@ -57,6 +59,8 @@ export const FUNDS_TEXT = {
   confirmTitle: (direction: BalanceDirection, nickname: string, asset: RobotAsset) => direction === "DECREASE"
     ? `扣减「${nickname}」的 ${asset}`
     : direction === "INCREASE" ? `给「${nickname}」增加 ${asset}` /* （加） */ : `设定「${nickname}」的 ${asset} 余额` /* （加） */,
+  /** 被拒时确认框里的红色标题（写结果）。 */
+  rejectedTitle: (direction: BalanceDirection) => `没有${ACT[direction]}`,
   confirmLabel: { DECREASE: "确认扣减", INCREASE: "确认增加", SET: "确认设定" } as Record<BalanceDirection, string>, // 增加、设为（加）
 } as const;
 
@@ -102,7 +106,7 @@ const CATEGORY: Record<string, string> = {
   purchase: "购买设备",
   refund: "退款",
   swap: "兑换",
-  verification: "验证(历史)",
+  verification: "验证（历史）",
   stake: "质押",
   unstake: "解锁",
   achievement: "成就",
@@ -111,7 +115,7 @@ const CATEGORY: Record<string, string> = {
   DEVICE_EARNING: "设备收益",
   TEAM_PURCHASE_REWARD: "团队购买奖励",
   RANK_REWARD: "等级奖励",
-  DEVICE_PURCHASE: "购机",
+  DEVICE_PURCHASE: "购买设备",
   WITHDRAWAL: "提现",
   WITHDRAWAL_REFUND: "提现退款",
   ORDER_REFUND: "订单退款",

@@ -22,3 +22,5 @@
 
 /* 补历史收益结果第一句（画板 07 ⑤）：正文、次文字。 */
 .c7-devices-result-line { margin: 0; color: var(--rd-text-2); }
+/* 补历史收益完成是成定局的结果，标题前用成功的绿图标底（画板 07 ⑤）；Modal 的 tone 只有灰和红，这里就地换成 ok 的图标底令牌。 */
+.rd-modal.c7-devices-result .rd-modal-head .rd-tile { --tone-tile: var(--rd-ok-tile); --tone-tile-ink: var(--rd-ok-tile-ink); }

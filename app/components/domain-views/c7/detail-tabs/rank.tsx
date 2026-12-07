@@ -99,7 +99,7 @@ export function C7RankTab() {
       {canWrite && active === "set" && <SetRankConfirm key={setRank?.commandKey} initialRank={setRank?.args.body.rank}
         initialNote={setRank?.args.body.operationNote} onClose={close} />}
       {canWrite && active === "restore" && (
-        <C7Confirm key={restore?.commandKey} adjust title={TEXT.restoreTitle(detail.nickname)} impact={TEXT.restoreImpact}
+        <C7Confirm key={restore?.commandKey} title={TEXT.restoreTitle(detail.nickname)} impact={TEXT.restoreImpact}
           facts={[
             { label: TEXT.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
             { label: TEXT.sourceFact, value: <Change from={SOURCE[detail.rankSource]} to={SOURCE.AUTO} /> },
@@ -116,7 +116,7 @@ export function C7RankTab() {
               args: { userId, body: { operationNote: note || undefined } },
               targets: [{ userId, userNo, nickname }],
               origin: { page: "detail", tab: "rank" }, object: TEXT.restore,
-            }, { title: TEXT.restoreTitle(nickname), writeBlocked, onSuccess: () => { close(); toast.success(TEXT.restoreDone); void reload(); } });
+            }, { title: "没有恢复自动评估", writeBlocked, onSuccess: () => { close(); toast.success(TEXT.restoreDone); void reload(); } });
           }} />
       )}
     </>
@@ -161,8 +161,8 @@ function SetRankConfirm({ initialRank, initialNote, onClose }: { initialRank?: R
   const current = preview?.rank === target ? preview : { rank: target, state: "loading" as const };
   const ready = current.state === "ready" ? current.data : null;
   const rewardsGiven = !!ready && ready.firstReach && ready.rewards.length > 0;
-  /** 直接发奖励（或还不知道发不发）时按动钱处理，实心红（VS-25、VS-101）；确定不发奖励、或没改时不红。 */
-  const danger = !same && (current.state !== "ready" || rewardsGiven);
+  /** 确定直接发奖励时按动钱处理，实心红（VS-25、VS-101）；奖励还在读、确定不发奖励、或没改时不红，读到之前确认按钮停用。 */
+  const danger = !same && rewardsGiven;
   const rewardsValue = current.state === "loading" ? TEXT.previewLoading
     : current.state === "error" ? "—"
     : current.data.firstReach ? (rewardsGiven ? rewardText(current.data) : TEXT.noReward)
@@ -192,7 +192,7 @@ function SetRankConfirm({ initialRank, initialNote, onClose }: { initialRank?: R
           args: { userId, body: { rank: target, operationNote: note || undefined } },
           targets: [{ userId, userNo, nickname }],
           origin: { page: "detail", tab: "rank" }, object: `${TEXT.set} · ${target}`,
-        }, { title: TEXT.setTitle(nickname), writeBlocked, onSuccess: () => { onClose(); toast.success(TEXT.setDone(target)); void reload(); } });
+        }, { title: "没有设等级", writeBlocked, onSuccess: () => { onClose(); toast.success(TEXT.setDone(target)); void reload(); } });
       }}>
       <Field label={TEXT.target} required>
         {(control) => (

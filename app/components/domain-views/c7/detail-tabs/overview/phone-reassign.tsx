@@ -39,7 +39,7 @@ export function C7PhoneReassignConfirm(props: OverviewDialogProps) {
           ...overviewCommandMeta(detail, T.reassign), kind: "PHONE_REASSIGN", scope: robotReceiptScope("PHONE_REASSIGN", detail.userId),
           args: { userId: detail.userId, body: { operationNote: note } },
         }, {
-          title: T.reassign, writeBlocked, onSuccess: () => command.done("已换号"),
+          title: "没有换号", writeBlocked, onSuccess: () => command.done("已换号"),
           onRejected: (code, text) => code === "ROBOT_PHONE_RANGE_EXHAUSTED" ? T.rangeExhausted : c7CommandError(code, T.reassign, text),
         });
       }}

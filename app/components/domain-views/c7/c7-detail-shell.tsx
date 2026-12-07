@@ -17,8 +17,9 @@ import { tabPath } from "@/lib/nav/page-tab-record";
 import { useReach } from "@/lib/nav/use-reach";
 import { fetchRobotDetail, type Device, type RobotBackfillResult, type RobotDetail, type RobotOrder, type RobotStatusResult, type Withdrawal } from "@/lib/admin/robots-api";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
+import { displayAdminError } from "@/lib/admin/error-messages";
 import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { amountDisplay } from "@/lib/format";
+import { amountDisplay, fmtNum } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
 import { C7DetailContext, type C7DetailReloadOptions, type C7DetailTab, type C7RecoveryTarget } from "./c7-detail-context";
 import { C7_DETAIL_TABS } from "./detail-tabs/registry";
@@ -140,7 +141,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
       if (status === 404) setRead({ kind: "missing" });
       else if (status === 403) setRead({ kind: "denied" });
       else {
-        const message = error instanceof Error ? error.message : String(error);
+        const message = displayAdminError(error);
         // 首次读取失败整页换成错误卡；刷新或写后重读失败保留上次 detail 并标为旧数据（ST-36）。
         setRead((prev) => prev.kind === "ready"
           ? { ...prev, stale: true, staleLine: options?.staleLine }
@@ -197,7 +198,9 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
       const located = await locateC7RecoveryTarget(original);
       if (located === null) {
         const line = original.kind === "ORDER_REFUND" ? C7_ORDERS_TEXT.rejectedText
-          : original.kind === "DEVICE_DAILY_EARNING" ? C7_DEVICES_TEXT.readFailed : C7_DECIDE_TEXT.decided;
+          : original.kind === "DEVICE_DAILY_EARNING" ? C7_DEVICES_TEXT.deviceMissing
+          : original.kind === "AMBASSADOR_APPROVE" || original.kind === "AMBASSADOR_REJECT" ? C7_AMBASSADOR_TEXT.decided
+          : C7_DECIDE_TEXT.decided;
         markC7ReopenMissing(original, line);
         return;
       }
@@ -207,7 +210,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
       setRecovery(request);
       selectTab(original.origin.tab);
     } catch (error) {
-      if (!handleC7AccessDenied(error)) toast.error(C7_TEXT.staleBlocked);
+      if (!handleC7AccessDenied(error)) toast.error(C7_TEXT.reopenFailed);
     }
   }
   const reopenRouted = useEffectEvent((path: string) => {
@@ -240,7 +243,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
         });
         const checked = await readC7CommandData(original, "rejected", undefined, { detail: fresh }).catch(() => false);
         const line = C7_DEVICES_TEXT.backfillRejected(reason, original.args.body.days);
-        return checked ? line : `${line} ${C7_TEXT.staleBlocked}。`;
+        return checked ? line : `${line}${C7_TEXT.staleContinue}`;
       }
       await readDetail();
       if (code === "ROBOT_PENDING_ALREADY_DECIDED") {
@@ -318,8 +321,8 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
         <Stat label="USDT 余额" value={amountDisplay(detail.usdt)} unit="USDT" tone="role-1" icon={Wallet} />
         <Stat label="UVT 余额" value={amountDisplay(detail.uvt)} unit="UVT" tone="role-1" icon={Wallet} />
         <Stat label="活动槽位" value={String(detail.slots.used)} unit={`/ ${detail.slots.cap}`} tone="role-2" icon={Server}
-          sub={`共 ${detail.deviceCount} 台${inventory > 0 ? ` · ${inventory} 台在库存` : ""}`} />
-        <Stat label="团队" value={String(detail.descendantCount)} unit="人" tone="role-3" icon={UsersRound} sub={`直推 ${detail.directCount}`} />
+          sub={detail.deviceCount === 0 ? C7_DEVICES_TEXT.empty : `共 ${fmtNum(detail.deviceCount)} 台${inventory > 0 ? ` · ${fmtNum(inventory)} 台在库存` : ""}`} />
+        <Stat label="团队" value={fmtNum(detail.descendantCount)} unit="人" tone="role-3" icon={UsersRound} sub={`直推 ${fmtNum(detail.directCount)}`} />
       </StatBand>
       <PageTabs label="机器人详情" value={tab} onChange={selectTab} ids={tabIds}
         items={C7_DETAIL_TABS.map((entry) => ({ value: entry.id, label: entry.label, count: entry.count ? c7Count(entry.count(detail)) : undefined }))} />

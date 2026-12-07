@@ -194,7 +194,7 @@ export function C7PendingShell() {
       if (request.original.origin.page !== "pending") return;
       selectTab(request.original.origin.tab, request);
     },
-    retryBlocked: counts === "error" || queueState === "failed" ? C7_TEXT.staleBlocked
+    retryBlocked: counts === "error" || queueState === "failed" ? C7_TEXT.retryStale
       : loading || queueState === "loading" ? "正在加载…" : undefined,
     onRetryRead: refresh,
   });
@@ -215,10 +215,19 @@ export function C7PendingShell() {
         meta={<C7LoadedMeta loadedAt={loadedAt} loading={loading} onRefresh={() => requestPageRefresh(() => { void refresh(); void pending.refreshRetries(); })} />}
         readOnly={canWrite ? undefined : C7_TEXT.readOnly} />
       <C7PendingBar items={pending.items} canWrite={canWrite} onAction={pending.onAction} links={pending.links} />
-      <PageTabs label="待处理类型" value={tab} onChange={selectTab} ids={tabIds} items={[
-        { value: "withdrawals", label: "提现", count: counts === null ? undefined : count(counts === "error" ? undefined : counts.withdrawals) },
-        { value: "ambassadors", label: "区域大使申请", count: counts === null ? undefined : count(counts === "error" ? undefined : counts.ambassadorApplications) },
-      ]} />
+      <div className="c7-tabs-row">
+        <PageTabs label="待处理类型" value={tab} onChange={selectTab} ids={tabIds} items={[
+          { value: "withdrawals", label: "提现", count: counts === null ? undefined : count(counts === "error" ? undefined : counts.withdrawals) },
+          { value: "ambassadors", label: "区域大使申请", count: counts === null ? undefined : count(counts === "error" ? undefined : counts.ambassadorApplications) },
+        ]} />
+        {/* 只是数量没读到：在页签旁说明，重试只重读数量，队列和打开的抽屉不动（ST-34、ST-35）。 */}
+        {counts === "error" && (
+          <span className="c7-count-note" role="status">
+            待处理数量没读到{" "}
+            <button type="button" className="rd-inline-retry" disabled={loading} onClick={() => void loadCounts()}>{loading ? "重试中…" : C7_TEXT.retry}</button>
+          </span>
+        )}
+      </div>
       <div className="c7-tabpanel" role="tabpanel" id={tabIds.panelId(tab)} aria-labelledby={tabIds.tab(tab)}>
         {tab === "withdrawals" ? <C7PendingWithdrawalsTab {...tabProps} /> : <C7PendingAmbassadorsTab {...tabProps} />}
       </div>

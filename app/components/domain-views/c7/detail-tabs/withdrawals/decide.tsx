@@ -42,7 +42,7 @@ export function useC7WithdrawalCommand(onClose: () => void) {
   }) {
     const returning = action === "return";
     const kind = returning ? "WITHDRAWAL_RETURN" : "WITHDRAWAL_ARRIVE";
-    const title = returning ? C7_DECIDE_TEXT.returnTitle : C7_DECIDE_TEXT.arriveTitle;
+    const title = returning ? C7_DECIDE_TEXT.decidedReturn : C7_DECIDE_TEXT.decidedArrive;
     const label = returning ? C7_DECIDE_TEXT.returnLabel : C7_DECIDE_TEXT.arriveLabel;
     const { userId, userNo, nickname } = robot;
     void command.submit<"WITHDRAWAL_ARRIVE" | "WITHDRAWAL_RETURN">({
@@ -117,6 +117,7 @@ export function C7WithdrawalDecideConfirm({ action, row, robot, balance, error, 
         facts={[
           { label: "机器人", value: robotValue },
           { label: "提现单", value: order },
+          ...(c7Zero(row.feeUvt) ? [] : [{ label: "退回 UVT 手续费", value: `${amountDisplay(row.feeUvt)} UVT` }]),
           { label: "USDT 余额", value: <Change from={amountDisplay(balance.usdt)} to={`${amountDisplay(c7AddDecimal(balance.usdt, row.amountUsdt))} USDT`} /> },
           ...(c7Zero(row.feeUvt) ? [] : [{ label: "UVT 余额", value: <Change from={amountDisplay(balance.uvt)} to={`${amountDisplay(c7AddDecimal(balance.uvt, row.feeUvt))} UVT`} /> }]),
         ]}

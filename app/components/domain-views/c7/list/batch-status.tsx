@@ -14,7 +14,7 @@
  * 预览只读、不带幂等键，提交由 C7 命令流程保存和恢复。
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Ban, CircleCheck, CircleDot, Network } from "lucide-react";
+import { CircleCheck, CircleDot, Network, TriangleAlert } from "lucide-react";
 import { Button, Change, Fact, Facts, Fold, Modal, StatusTag } from "@/app/components/rd";
 import {
   previewRobotStatus, robotReceiptScope, type RobotStatusRequest, type RobotRef, type RobotStatusPreview, type RobotStatusPreviewRequest, type RobotStatusResult,
@@ -23,7 +23,7 @@ import { toast } from "@/lib/store/ui";
 import { fmtNum } from "@/lib/format";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmFact } from "../c7-confirm";
 import { c7RowLock, handleC7AccessDenied, useC7CommandDialog, useC7CommandJournal, type C7Original, type C7Reopen } from "../c7-command";
-import { C7_TEXT } from "../c7-text";
+import { c7IsStale, C7_TEXT } from "../c7-text";
 import { C7_OVERVIEW_TEXT } from "../detail-tabs/overview/text";
 import "./batch-status.css";
 
@@ -280,7 +280,7 @@ export function useC7StatusFlow({ canWrite, onSettled, onRefresh, readBlocked }:
       unknownLine: C7_STATUS_TEXT.pendingLine(targets.length, unitOf(scope)),
       rowLock: C7_STATUS_TEXT.rowLocked(scope, action),
     }, {
-      title: verbOf(action), writeBlocked,
+      title: `没有${verbOf(action)}`, writeBlocked,
       onSuccess: (result, key) => showResult(draft, result, key),
       onRejected: (_, text) => c7StatusRejected(action, text),
     });
@@ -387,7 +387,8 @@ export function useC7StatusFlow({ canWrite, onSettled, onRefresh, readBlocked }:
           )}
           {result.failed.length > 0 && (
             <section className="c7b-group">
-              <StatusTag tone="danger" icon={Ban}>{T.failed(result.failed.length, unit)}</StatusTag>
+              {/* 部分失败要人注意、可以重试，不是动钱的最终确认：用橙黄（VS-107）。 */}
+              <StatusTag tone="warn" icon={TriangleAlert}>{T.failed(result.failed.length, unit)}</StatusTag>
               <ul className="c7b-reasons" aria-label={T.failed(result.failed.length, unit)}>
                 {result.failed.map((ref) => <li key={ref.userId}>{`${ref.nickname}：${failReason(ref.code, action)}`}</li>)}
               </ul>
@@ -429,7 +430,7 @@ export function useC7StatusFlow({ canWrite, onSettled, onRefresh, readBlocked }:
     } else {
       facts.push({ label: T.names, value: <Names items={failed.map((ref) => ref.nickname)} unit={unit} label={T.names} /> });
     }
-    const readError: C7ConfirmError | undefined = readBlocked === C7_TEXT.staleBlocked || preview.kind === "error"
+    const readError: C7ConfirmError | undefined = c7IsStale(readBlocked) || preview.kind === "error"
       ? { ...(single ? T.readFailedOne : T.readFailed), tone: "warn", final: true,
         action: <Button size="sm" onClick={() => readBlocked ? onRefresh?.() : setReadKey((key) => key + 1)}>{T.retry}</Button> }
       : ready && targets.length === 0 ? { ...T.retryNoTarget(action, already.length > 0), tone: "warn", final: true } : undefined;

@@ -16,3 +16,6 @@
 
 /* 页签内容和页签条之间 16，和统计带、页签条之间的区块间距一致（VS-61）。 */
 .c7-tabpanel { display: grid; gap: var(--rd-space-5); min-width: 0; }
+/* 待处理页：数量没读到的说明和「重试」跟在页签后面（ST-34）。 */
+.c7-tabs-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2) var(--rd-space-4); }
+.c7-count-note { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-warn); }

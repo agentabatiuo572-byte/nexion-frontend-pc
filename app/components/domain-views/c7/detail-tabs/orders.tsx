@@ -130,14 +130,14 @@ export function C7OrdersTab() {
       targets: [{ userId, userNo, nickname }],
       origin: { page: "detail", tab: "orders" }, object: `${T.refund} · ${orderNo}`, draft: current,
     }, {
-      title: T.refundTitle, writeBlocked: blocked,
+      title: T.rejectedTitle, writeBlocked: blocked,
       onSuccess: () => {
         close();
         toast.success(T.done);
         void reload().then((refreshed) => { if (!refreshed) void load(); });
       },
       onRejected: (code, message) => code === "ROBOT_ORDER_NOT_REFUNDABLE" ? rejected()
-        : c7CommandError(code, T.refundTitle, message),
+        : c7CommandError(code, T.rejectedTitle, message),
     });
   };
 

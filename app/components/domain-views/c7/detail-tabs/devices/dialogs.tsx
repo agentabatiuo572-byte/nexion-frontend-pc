@@ -121,7 +121,7 @@ export function C7GrantDrawer({ detail, slots, writeBlocked, initialDraft, onClo
         settleUpline: hasSponsor ? draft.settleUpline : undefined, operationNote: note,
       } },
       ...deviceCommandMeta(detail), object: `${T.grant} · ${product.name} × ${quantity}`,
-    }, { title: T.grantTitle(detail.nickname), writeBlocked, onSuccess: () => { toast.success(T.grantDone(quantity, product.name)); onDone(); } });
+    }, { title: "没有发设备", writeBlocked, onSuccess: () => { toast.success(T.grantDone(quantity, product.name)); onDone(); } });
   };
 
   return (
@@ -209,22 +209,22 @@ export function C7BackfillConfirm({ detail, running, returnFocus, writeBlocked, 
         { label: T.backfillDays, value: T.backfillDaysValue(problem ? "—" : days) },
         { label: T.title, value: T.backfillDevices(running) },
       ]}
-      confirmLabel={T.backfillConfirm} blockedReason={writeBlocked ?? (problem ? <span className="rd-sr-only">{problem}</span> : undefined)}
+      confirmLabel={T.backfillConfirm} blockedReason={writeBlocked ?? problem}
       phase={command.phase} error={command.error} initialNote={initialDraft?.operationNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
         if (problem) return;
-        const { userId, nickname } = detail;
-        const title = T.backfillTitle(nickname);
+        const { userId } = detail;
+        const title = "没有补历史收益";
         void command.submit<"EARNINGS_BACKFILL">({
           kind: "EARNINGS_BACKFILL", scope: robotReceiptScope("EARNINGS_BACKFILL", userId),
           args: { userId, body: { days: value, operationNote: note } },
-          ...deviceCommandMeta(detail), object: `${T.backfill} · ${T.backfillDaysValue(days)}`,
+          ...deviceCommandMeta(detail), object: `${T.backfill} ${value} ${T.unitDay}`,
         }, {
           title, writeBlocked, onSuccess: onDone,
           onRejected: async (code, message) => {
             const refreshed = await onRefresh();
             const line = T.backfillRejected(message ?? formatAdminApiError(code, "", "write"), value);
-            return c7CommandError(code, title, refreshed ? line : `${line} ${C7_TEXT.staleBlocked}。`);
+            return c7CommandError(code, title, refreshed ? line : `${line}${C7_TEXT.staleContinue}`);
           },
         });
       }}>
@@ -241,7 +241,7 @@ export function C7BackfillResult({ result, onClose }: { result: RobotBackfillRes
   const referral = Number(result.referralUsdt) === 0 && Number(result.referralUvt) === 0
     ? T.referralNone : T.referral(amountDisplay(result.referralUsdt), amountDisplay(result.referralUvt));
   return (
-    <Modal title={T.resultTitle} icon={CircleCheck} onClose={onClose}
+    <Modal className="c7-devices-result" title={T.resultTitle} icon={CircleCheck} onClose={onClose}
       footer={<Button variant="primary" onClick={onClose}>{T.gotIt}</Button>}>
       <p className="c7-devices-result-line">{T.resultNoPush}</p>
       <Facts>
@@ -273,7 +273,7 @@ export function C7DailyEarningConfirm({ detail, device, returnFocus, writeBlocke
     <C7Confirm adjust title={T.dailyTitle(deviceCode(device))} impact={T.dailyImpact}
       facts={[robotFact(detail), { label: T.colDevice, value: `${device.productName} · ${deviceCode(device)}` }]}
       confirmLabel={T.dailyConfirm}
-      blockedReason={writeBlocked ?? (same ? T.dailySame : blocked ? <span className="rd-sr-only">{blocked}</span> : undefined)}
+      blockedReason={writeBlocked ?? (same ? T.dailySame : blocked)}
       phase={command.phase} error={command.error} initialNote={initialDraft?.operationNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
         if (blocked || same) return;
@@ -283,7 +283,7 @@ export function C7DailyEarningConfirm({ detail, device, returnFocus, writeBlocke
           kind: "DEVICE_DAILY_EARNING", scope: robotReceiptScope("DEVICE_DAILY_EARNING", deviceId),
           args: { deviceId, body: { dailyUsdt: usdt.trim(), dailyUvt: uvt.trim(), operationNote: note } },
           ...deviceCommandMeta(detail), object: title,
-        }, { title, writeBlocked, onSuccess: () => { toast.success(T.dailyDone(deviceCode(device))); onDone(); } });
+        }, { title: "没有改日收益", writeBlocked, onSuccess: () => { toast.success(T.dailyDone(deviceCode(device))); onDone(); } });
       }}>
       <div className="c7-devices-pair">
         <Field label={T.dailyUsdt} required error={left.usdt ? usdtProblem : undefined} help={left.usdt && usdtProblem ? undefined : T.dailyNow(amountDisplay(device.dailyUsdt), "USDT")}>

@@ -39,7 +39,7 @@ export function C7LegConfirm({ detail, member, leg, writeBlocked, reload, onRefr
     <C7Confirm title={T.legTitle(member.nickname, label)} irreversible impact={T.legImpact(label)}
       facts={[
         { label: T.sponsor, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
-        { label: T.direct, value: <C7RobotName nickname={member.nickname} userNo={member.userNo} /> },
+        { label: T.direct, plain: true, value: <C7RobotName nickname={member.nickname} userNo={member.userNo} /> },
         { label: T.colLeg, value: <Change from={T.ungrouped} to={label} /> },
       ]}
       confirmLabel={T.legConfirm(label)} blockedReason={writeBlocked} phase={command.phase} error={command.error}

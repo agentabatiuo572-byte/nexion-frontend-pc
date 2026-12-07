@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { Ban, CircleCheck, Clock3 } from "lucide-react";
 import { BlockState, Button, Cell, Pager, Panel, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { amountDisplay } from "@/lib/format";
+import { displayAdminError } from "@/lib/admin/error-messages";
 import { fetchRobotDevices, type Device, type RobotBackfillResult, type RobotDevicesResult } from "@/lib/admin/robots-api";
 import { useC7Detail } from "../c7-detail-context";
 import { C7BackfillConfirm, C7BackfillResult, C7DailyEarningConfirm, C7GrantDrawer, deviceCode } from "./devices/dialogs";
@@ -43,7 +44,8 @@ export function C7DevicesTab() {
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(20);
   const [data, setData] = useState<RobotDevicesResult | null>(null);
-  const [failed, setFailed] = useState(false);
+  /** 读取失败时是给运营看的原因（ST-34），没失败是 false。 */
+  const [failed, setFailed] = useState<string | false>(false);
   const [loading, setLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -67,10 +69,10 @@ export function C7DevicesTab() {
       setLoading(false);
       const maxPage = Math.max(1, Math.ceil(next.page.total / pageSize));
       if (page > maxPage) setPage(maxPage);
-    }, () => {
+    }, (error: unknown) => {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
       setData(null);
-      setFailed(true);
+      setFailed(displayAdminError(error));
       setLoading(false);
     });
     return () => controller.abort();
@@ -100,9 +102,10 @@ export function C7DevicesTab() {
   const slots = data?.slots ?? detail.slots;
   const rows = data?.page.records ?? [];
   const listBlocked = failed ? T.listFailedBlock : loading ? T.loading : undefined;
+  const listDailyBlocked = failed ? T.listFailedDaily : loading ? T.loading : undefined;
   const noDevices = data?.page.total === 0;
   const backfillReason = writeBlocked ?? listBlocked ?? (noDevices ? T.empty : undefined);
-  const dailyReason = writeBlocked ?? listBlocked;
+  const dailyReason = writeBlocked ?? listDailyBlocked;
   const selected = daily ? rows.find((device) => device.deviceId === daily.args.deviceId) ?? recoveryDevice
     : dialog?.kind === "daily" ? rows.find((device) => device.deviceId === dialog.device.deviceId) ?? dialog.device : undefined;
   const active = backfillReplay ? "result" : grant ? "grant" : backfill ? "backfill" : daily ? "daily" : dialog?.kind;
@@ -118,7 +121,7 @@ export function C7DevicesTab() {
           <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open({ kind: "grant" })}>{T.grant}</Button>
         </>}>
         {failed && !data ? (
-          <BlockState state="error" title={T.readFailed} onRetry={() => setRetryKey((key) => key + 1)} retrying={loading} />
+          <BlockState state="error" title={T.readFailed} detail={failed} onRetry={() => setRetryKey((key) => key + 1)} retrying={loading} />
         ) : (
           <Table label={T.title}>
             <thead>

@@ -161,10 +161,20 @@ export function c7CanWrite() {
     && !auth.session?.passwordChangeRequired && !!auth.session?.authorities.includes("user_c7_write");
 }
 
+/** 全站字典的句子在 C7 不合用的几个错误码，C7 自己的说法（05 TX-09、TX-16；全站字典不改）。 */
+const C7_ERROR_TEXT: Record<string, string> = {
+  IDEMPOTENCY_KEY_PAYLOAD_MISMATCH: "这次填写的内容和原操作不一样，没有执行；请按原内容重试，或到操作记录核对原操作是否已生效。",
+  BINARY_MEMBER_NOT_OWNER_L1: "这位直推已不在当前上级下，请刷新团队列表后核对。",
+  USER_NEW_PASSWORD_POLICY_REJECTED: "登录密码不符合要求，请按密码提示重新填写。",
+};
+
+/** 错误码给运营看的一句：C7 自己的说法优先，其次后台给的句子，最后全站字典。 */
+export const c7ErrorText = (code: string, text?: string) => C7_ERROR_TEXT[code] ?? text ?? formatAdminApiError(code, "", "write");
+
 export function c7CommandError(code: string, title: string, text?: string): C7ConfirmError {
   return {
     title,
-    text: text ?? formatAdminApiError(code, "", "write"),
+    text: text ?? c7ErrorText(code),
     final: code === "ROBOT_PHONE_RANGE_EXHAUSTED" || code === "ROBOT_PENDING_ALREADY_DECIDED"
       || code === "ROBOT_NOT_FOUND" || code === "ADMIN_AUTH_REQUIRED" || code === "FORBIDDEN",
   };
@@ -218,7 +228,7 @@ export function c7CanAttemptReplay(original: C7Original) {
 
 export function c7RetryBlocked(original: C7Original) {
   const readiness = observations.get(original.commandKey)?.retryRead;
-  return readiness === "ready" ? undefined : readiness === "failed" ? C7_TEXT.staleBlocked : "正在加载…";
+  return readiness === "ready" ? undefined : readiness === "failed" ? C7_TEXT.retryStale : "正在加载…";
 }
 
 export async function readC7RetryData(original: C7Original) {
@@ -345,7 +355,7 @@ export async function queryC7Command(original: C7Original, readback?: Readback, 
         break;
       }
       case "REJECTED": {
-        const reason = formatAdminApiError(receipt.businessMessage, receipt.businessMessage, "write");
+        const reason = C7_ERROR_TEXT[receipt.businessMessage] ?? formatAdminApiError(receipt.businessMessage, receipt.businessMessage, "write");
         let line: string | undefined;
         try {
           if (readRejection) line = await readRejection(original, receipt, reason);
@@ -418,8 +428,10 @@ export function useC7CommandDialog(onDenied: () => void) {
       const result = await submitC7Command(operation, options);
       if (result.state === "succeeded") options.onSuccess(result.value, result.commandKey);
       else if (result.state === "denied") onDenied();
-      else if (result.state === "rejected") setError(await (options.onRejected?.(result.code, result.text)
-        ?? c7CommandError(result.code, options.title, result.text)));
+      else if (result.state === "rejected") {
+        const text = c7ErrorText(result.code, result.text);
+        setError(await (options.onRejected?.(result.code, text) ?? c7CommandError(result.code, options.title, text)));
+      }
       setPhase(result.state === "unknown" ? "unknown" : "idle");
     } catch {
       setPhase("idle");

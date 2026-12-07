@@ -234,7 +234,7 @@ function WithdrawalDrawer({ row, recovery, position, total, canWrite, reloadKey,
               <>
                 <Fact k="户名">{row.accountName ?? "—"}</Fact>
                 {/* 银行卡只显示脱敏尾号、不给复制（TX-30），写法同操作记录。 */}
-                <Fact k="卡号">{row.accountNo ? `尾号 ${row.accountNo.replace(/\s+/g, "").slice(-4)}` : "—"}</Fact>
+                <Fact k="卡号">{row.accountNo ? <span data-mono="">{`尾号 ${row.accountNo.replace(/\s+/g, "").slice(-4)}`}</span> : "—"}</Fact>
               </>
             ) : (
               <Fact k="地址">{row.address ? <CopyValue label="地址" value={row.address}><span data-mono="" title={row.address}>{shortAddress(row.address)}</span></CopyValue> : "—"}</Fact>

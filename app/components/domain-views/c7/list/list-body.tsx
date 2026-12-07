@@ -10,11 +10,13 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CircleCheck, Inbox, PhoneOff, Plus, RefreshCw, TriangleAlert } from "lucide-react";
+import { businessZone } from "@/lib/admin/business-time";
 import {
   BatchBar, BlockState, Button, Cell, Checkbox, Conclusion, FilterBar, FilterField, Input, ListTime, MoreMenu, Notice, Pager, Panel,
   Select, StatusTag, Table, TableLoading, Td, Th, Tr, type MoreMenuItem,
 } from "@/app/components/rd";
 import { isPossibleCustomerPhone } from "@/lib/admin/customer-phone";
+import { permName } from "@/lib/admin/rbac-labels";
 import {
   fetchRobotOptions, fetchRobotPendingCounts, fetchRobots, type RobotListResult, type RobotOptions, type RobotPendingCounts, type RobotRank,
   type RobotRow, type RobotStatus, type RobotTag,
@@ -44,7 +46,7 @@ export interface C7ListBodyProps {
 /** 这页自己的文字（copy.md 01、02a、02b；没有进 C7_TEXT，报告里列出）。 */
 const TEXT = {
   panel: "机器人",
-  panelSub: "新建的在前 · 北京时间",
+  panelSub: () => `新建的在前 · ${businessZone().label}`,
   pending: (n: number) => <>机器人有 <b>{c7Count(n)}</b> 件待处理</>,
   pendingParts: (counts: RobotPendingCounts) => [
     counts.withdrawals > 0 ? `提现 ${fmtNum(counts.withdrawals)} 笔` : "",
@@ -54,8 +56,8 @@ const TEXT = {
   viewPending: "查看",
   pendingUnknown: "待处理数量：暂时无法判断",
   retry: "重试",
-  phoneTitle: (n: number) => `${fmtNum(n)} 个机器人的号码被真人用户注册`,
-  phoneText: "已换号的，演示设备下次要用新号码登录；号段用完、没分到新号码的暂时不能登录。",
+  phoneTitle: (n: number) => `${fmtNum(n)} 个机器人的号码让给了真人用户`,
+  phoneText: "已换号的，演示设备下次要用新号码登录；号码池用完、没分到新号码的暂时不能登录，有可用号码后可以在详情里换号。",
   phoneOnly: "只看这些",
   phoneChip: "号码有变动",
   search: "用户编码 / 昵称 / 手机号 / 邀请码",
@@ -65,6 +67,7 @@ const TEXT = {
   allAgents: "全部专属客服",
   rank: "团队等级",
   agent: "专属客服",
+  agentUnknown: "名字没读到",
   total: (n: number) => `共 ${fmtNum(n)} 个`,
   batch: (all: number, disable: number, enable: number) => `已勾选 ${fmtNum(all)} 个 · 可停用 ${fmtNum(disable)} 个 · 可恢复 ${fmtNum(enable)} 个`,
   batchLimit: "一次最多 100 个，请减少勾选",
@@ -78,7 +81,7 @@ const TEXT = {
   view: "查看",
   emptyTitle: "还没有机器人",
   emptyText: "新建后会显示在这里，用来测试、演示或培训。",
-  emptyReadOnly: "有「机器人管理 · 操作」权限的同事新建后，会显示在这里。",
+  emptyReadOnly: `有「${permName("user_c7_write")}」权限的同事新建后，会显示在这里。`,
   noMatchTitle: "没有符合条件的机器人",
   noMatchText: "换个关键词，或清除筛选看全部。",
   clearFilters: "清除筛选",
@@ -183,7 +186,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
   const prevQueryKey = useRef("");
   const lastWrittenSearch = useRef<string | null>(null);
   const prevSearchStr = useRef(searchStr);
-  const readBlocked = read.kind === "error" ? C7_TEXT.staleBlocked : loading || read.kind === "loading" ? "正在加载…" : undefined;
+  const readBlocked = read.kind === "error" ? C7_TEXT.listStale : loading || read.kind === "loading" ? "正在加载…" : undefined;
   const refresh = () => setRetryKey((key) => key + 1);
   const statusFlow = useC7StatusFlow({ canWrite, readBlocked, onRefresh: refresh, onSettled: () => { setChecked(new Map()); refresh(); } });
   const openStatusFlow = statusFlow.open;
@@ -305,7 +308,8 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
     setChecked(new Map());
   }, []);
 
-  const agentName = (id: string) => options?.supportAgents.find((agent) => String(agent.id) === id)?.name ?? id;
+  // 客服名单没读到时不把编号给运营看（TX-03）。
+  const agentName = (id: string) => options?.supportAgents.find((agent) => String(agent.id) === id)?.name ?? TEXT.agentUnknown;
   const chips = [
     applied.phoneNotice && { key: "phoneNotice", label: TEXT.phoneChip, onRemove: () => applyField("phoneNotice", false) },
     applied.keyword.trim() && { key: "keyword", label: `关键词：${applied.keyword.trim()}`, onRemove: () => applyField("keyword", "") },
@@ -453,7 +457,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
         <Conclusion state="warn" icon={Inbox} hint={TEXT.pendingParts(counts)} action={pendingLink(canWrite ? TEXT.goPending : TEXT.viewPending)}>{TEXT.pending(pendingTotal)}</Conclusion>
       )}
       {pendingSlot}
-      <Panel title={TEXT.panel} sub={TEXT.panelSub} flush className="c7l-panel">
+      <Panel title={TEXT.panel} sub={TEXT.panelSub()} flush className="c7l-panel">
         <div className="c7l-top">
         {data && data.phoneNoticeCount > 0 && (
           <Notice tone="warn" title={TEXT.phoneTitle(data.phoneNoticeCount)}

@@ -55,10 +55,10 @@ const ACTION: Record<string, string> = {
   BALANCE: "调余额（方向未记录）",
   BALANCE_INCREASE_USDT: "增加 USDT",
   BALANCE_DECREASE_USDT: "扣减 USDT",
-  BALANCE_SET_USDT: "设为 USDT",
+  BALANCE_SET_USDT: "设定 USDT 余额",
   BALANCE_INCREASE_UVT: "增加 UVT",
   BALANCE_DECREASE_UVT: "扣减 UVT",
-  BALANCE_SET_UVT: "设为 UVT",
+  BALANCE_SET_UVT: "设定 UVT 余额",
   RANK_SET: "设等级",
   RANK_AUTO: "恢复自动评估",
   DEVICES_GRANT: "发设备",
@@ -360,7 +360,7 @@ function content(
   if (action === "SESSIONS_REVOKE" && afterObj) {
     const count = numField(afterObj, "revokedSessions");
     if (count !== null) {
-      const text = `结束 ${count} 个会话`;
+      const text = `退出 ${count} 个登录`;
       return { node: text, title: text, raw: false };
     }
   }
@@ -606,7 +606,7 @@ export function C7LogsTab() {
                     <Td>
                       <span className="c7-logs-action">
                         {label ?? T.other}
-                        {tech.length > 0 && <Explain label={T.techLabel} rows={tech} side="right" align="start" />}
+                        {tech.length > 0 && <Explain label={T.techLabel} rows={tech} side="bottom" align="start" />}
                       </span>
                     </Td>
                     <Td><Cell full main={<span className="c7-logs-content">{shown.node}</span>} title={shown.title} /></Td>

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { BlockState, Button, Cell, Fold, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { displayAdminError } from "@/lib/admin/error-messages";
 import { fetchRobotTeam, fetchRobotTeamTree, type RobotStatus, type RobotTeam, type RobotTeamLeg, type RobotTeamTree } from "@/lib/admin/robots-api";
 import { useC7Detail } from "../c7-detail-context";
 import { c7DetailPath } from "../c7-text";
@@ -44,7 +45,8 @@ function TeamTree({ rootId, refreshKey, summary }: { rootId: number; refreshKey:
   const [open, setOpen] = useState(false);
   const [depth, setDepth] = useState(3);
   const [tree, setTree] = useState<RobotTeamTree | null>(null);
-  const [failed, setFailed] = useState(false);
+  /** 读取失败时是给运营看的原因（ST-34），没失败是 false。 */
+  const [failed, setFailed] = useState<string | false>(false);
   const [loading, setLoading] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
   const reqSeq = useRef(0);
@@ -65,9 +67,9 @@ function TeamTree({ rootId, refreshKey, summary }: { rootId: number; refreshKey:
       if (controller.signal.aborted || seq !== reqSeq.current) return;
       setTree(next);
       setLoading(false);
-    }, () => {
+    }, (error: unknown) => {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setFailed(true);
+      setFailed(displayAdminError(error));
       setLoading(false);
     });
     return () => controller.abort();
@@ -82,7 +84,7 @@ function TeamTree({ rootId, refreshKey, summary }: { rootId: number; refreshKey:
           options={DEPTHS.map((n) => ({ value: String(n), label: T.levels(n) }))} />
       </div>
       {failed && !tree ? (
-        <BlockState state="error" title={T.treeFailed} onRetry={() => setRetryKey((key) => key + 1)} retrying={loading} />
+        <BlockState state="error" title={T.treeFailed} detail={failed} onRetry={() => setRetryKey((key) => key + 1)} retrying={loading} />
       ) : (
         <Table label={T.tree} className="c7-team-tree">
           <thead>
@@ -121,7 +123,7 @@ function TeamTree({ rootId, refreshKey, summary }: { rootId: number; refreshKey:
 export function C7TeamTab() {
   const { detail, loadedAt, canWrite, writeBlocked, reload, recovery, clearRecovery, openCreate } = useC7Detail();
   const [team, setTeam] = useState<RobotTeam | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | false>(false);
   const [loading, setLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);
@@ -137,9 +139,9 @@ export function C7TeamTab() {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
       setTeam(next);
       setLoading(false);
-    }, () => {
+    }, (error: unknown) => {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setFailed(true);
+      setFailed(displayAdminError(error));
       setLoading(false);
     });
     return () => controller.abort();
@@ -190,7 +192,7 @@ export function C7TeamTab() {
         actions={canWrite && <Button size="sm" variant="secondary" disabledReason={writeBlocked}
           onClick={() => openCreate({ sponsor: detail })}>{T.createChild}</Button>}>
         {failed && !team ? (
-          <BlockState state="error" title={T.readFailed} onRetry={() => setRetryKey((key) => key + 1)} retrying={loading} />
+          <BlockState state="error" title={T.readFailed} detail={failed} onRetry={() => setRetryKey((key) => key + 1)} retrying={loading} />
         ) : (
           <Table label={T.directs}>
             <thead>

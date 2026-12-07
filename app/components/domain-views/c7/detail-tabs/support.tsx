@@ -39,7 +39,7 @@ const T = {
   waitAgents: "客服名单还没加载完", // （加）按钮提示
   agentsMissing: "客服名单没加载出来，先重试", // （加）按钮提示
   sameAgent: "和现在的专属客服一样", // （加）按钮提示，照团队页签「和现在的上级一样」
-  rejectedTitle: "没有修改", // （加）impl-c7cmd 用：ROBOT_SUPPORT_AGENT_INVALID
+  rejectedTitle: "没有改专属客服", // （加）被拒时确认框的红色标题
   done: "已改专属客服", // （加）成功提示，impl-c7cmd 用
 } as const;
 

@@ -24,7 +24,7 @@ import "./c7.css";
 export function C7ListShell() {
   const canWrite = useC7CanWrite();
   const [loaded, setLoaded] = useState<{ at: number | null; loading: boolean; failed: boolean }>({ at: null, loading: true, failed: false });
-  const readBlocked = loaded.failed ? C7_TEXT.staleBlocked : loaded.loading ? "正在加载…" : undefined;
+  const readBlocked = loaded.failed ? C7_TEXT.listStaleCreate : loaded.loading ? "正在加载…" : undefined;
   const create = useC7CreateEntry(readBlocked);
   const [reloadKey, setReloadKey] = useState(0);
   const readWaiters = useRef<((read: boolean) => void)[]>([]);
@@ -40,7 +40,7 @@ export function C7ListShell() {
   const pending = useC7PendingItems({ page: "list" }, {
     onReadback: async (original, value) => (await Promise.all([readC7CommandData(original, "succeeded", value), reread()])).every(Boolean),
     onRejected: async () => { await reread(); return undefined; },
-    retryBlocked: readBlocked,
+    retryBlocked: loaded.failed ? C7_TEXT.retryStale : readBlocked,
     onRetryRead: reread,
     onReopen: (request) => {
       if (request.original.kind === "CREATE") create.reopen({ ...request, original: request.original });

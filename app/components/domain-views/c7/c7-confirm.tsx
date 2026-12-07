@@ -47,6 +47,8 @@ export interface C7ConfirmError {
 export interface C7ConfirmFact {
   label: string;
   value: ReactNode;
+  /** 名称不过术语解释（AutoGloss）：页面上就这么叫的词，比如团队页的「直推」，不换成词典里的说法。 */
+  plain?: boolean;
 }
 
 export interface C7ConfirmProps {
@@ -114,7 +116,9 @@ export function C7Confirm({
           <div className="rd-confirm-facts">
             <Facts>
               {lead && <Fact k={lead.label} lead unit={lead.unit}>{lead.value}</Fact>}
-              {facts.map((fact) => <Fact key={fact.label} k={fact.label}>{fact.value}</Fact>)}
+              {facts.map((fact) => fact.plain
+                ? <div key={fact.label} className="rd-fact"><dt>{fact.label}</dt><dd>{fact.value}</dd></div>
+                : <Fact key={fact.label} k={fact.label}>{fact.value}</Fact>)}
             </Facts>
           </div>
         )}

@@ -188,7 +188,7 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
             <Facts>
               <Fact k={T.accountName}>{card.accountName}</Fact>
               {/* 银行卡只显示脱敏尾号、不给复制（TX-30），写法同操作记录。 */}
-              <Fact k={T.accountNo}>{`尾号 ${digitsOf(card.accountNo).slice(-4)}`}</Fact>
+              <Fact k={T.accountNo}><span data-mono="">{`尾号 ${digitsOf(card.accountNo).slice(-4)}`}</span></Fact>
               <Fact k={T.effectiveAt}>{formatBusinessTimeCompact(card.effectiveAt)}</Fact>
             </Facts>
             {canWrite && card.inUse && <p className="c7-withdrawals-why">{T.cardInUse}</p>}
@@ -258,7 +258,7 @@ function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked
       targets: [{ userId, userNo, nickname }],
       origin: { page: "detail", tab: "withdrawals" }, object: `${T.addressTitle} · ${network}`,
     }, {
-      title, writeBlocked: blockedReason,
+      title: replacing ? T.notReplaced : "没有绑定", writeBlocked: blockedReason,
       onSuccess: () => { toast.success(T.doneAddress); onDone(); },
       onRejected: async (code, message) => {
         if (code === "ROBOT_PAYOUT_ACCOUNT_IN_USE") {
@@ -269,7 +269,7 @@ function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked
           setTouched(true);
           setServerInvalid(true);
         }
-        return c7CommandError(code, title, message);
+        return c7CommandError(code, replacing ? T.notReplaced : "没有绑定", message);
       },
     });
   };
@@ -362,7 +362,7 @@ function C7BankCardDrawer({ detail, current, initialDraft, writeBlocked, readFai
       targets: [{ userId, userNo, nickname }],
       origin: { page: "detail", tab: "withdrawals" }, object: T.cardTitle,
     }, {
-      title, writeBlocked,
+      title: replacing ? T.notReplaced : "没有绑定", writeBlocked,
       onSuccess: () => { toast.success(T.doneCard); onDone(); },
       onRejected: async (code, message) => {
         if (code === "ROBOT_PAYOUT_ACCOUNT_IN_USE") {
@@ -370,7 +370,7 @@ function C7BankCardDrawer({ detail, current, initialDraft, writeBlocked, readFai
           await onReload();
           return c7PayoutInUseError(T.cardInUseRejected);
         }
-        const err = c7CommandError(code, title, message);
+        const err = c7CommandError(code, replacing ? T.notReplaced : "没有绑定", message);
         setRejectedText(typeof err.text === "string" ? err.text : null);
         return err;
       },
