@@ -276,14 +276,14 @@ function gapNote(metric: SupportBoardCount, fallback = "数据未同步"): { sub
 }
 
 /** 分页：覆盖不完整时不写总人数（M6-Q04），所以不用共用 Pager（它总写「共 N 条」）；样子和 Pager 一样。 */
-export function BoardPager({ page, pages, total, pageSize, onPage, onPageSize }: { page: number; pages: number; total?: number; pageSize: number; onPage: (page: number) => void; onPageSize: (size: number) => void }) {
+export function BoardPager({ page, pages, total, pageSize, loading, onPage, onPageSize }: { page: number; pages: number; total?: number; pageSize: number; loading: boolean; onPage: (page: number) => void; onPageSize: (size: number) => void }) {
   return <div className="rd-pager" data-list-pager="" data-list-label="全部排名">
     <span className="rd-pager-range">第 {page} / {pages} 页 · 共 {total !== undefined ? total.toLocaleString("en-US") : "—"} 人</span>
     {total === undefined && <span className="rd-pager-note">参榜名单待核</span>}
     <div className="rd-pager-tools">
-      <Select aria-label="全部排名每页条数" value={String(pageSize)} onChange={(value) => onPageSize(Number(value))} options={[5, 10, 20].map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
-      <Button size="sm" aria-label="全部排名 上一页" disabled={page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
-      <Button size="sm" aria-label="全部排名 下一页" disabled={page >= pages} onClick={() => onPage(page + 1)}>下一页</Button>
+      <Select aria-label="全部排名每页条数" value={String(pageSize)} disabled={loading} onChange={(value) => onPageSize(Number(value))} options={[5, 10, 20].map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
+      <Button size="sm" aria-label="全部排名 上一页" disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
+      <Button size="sm" aria-label="全部排名 下一页" disabled={loading || page >= pages} onClick={() => onPage(page + 1)}>下一页</Button>
     </div>
   </div>;
 }

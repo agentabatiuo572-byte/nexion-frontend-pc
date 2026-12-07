@@ -5,7 +5,7 @@ import { isSupportSessionExpired, SupportClientError } from "@/lib/admin/m-suppo
 import { businessZone } from "@/lib/admin/business-time";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Hourglass, MapPin, RefreshCw, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -14,6 +14,8 @@ import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from
 import Link from "next/link";
 import { LeaderboardUpgrading, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Select, useTabIds } from "@/app/components/rd";
+import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
+import { toast, useUI } from "@/lib/store/ui";
 import type { SupportBoardKey, SupportBoardQuery, SupportBoardRow } from "./support-leaderboard";
 import { BOARD_DEFINITION, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, agentAccount, amountPlaces, amountText, countText } from "./m6-leaderboard-views";
 import { PERF_UNAVAILABLE, type PerfTotals } from "./perf-view";
@@ -76,7 +78,8 @@ export function M6Leaderboard() {
   /** 后端说能看的范围变了，按新授权重读还没读成：旧的组目录不再给。 */
   const [scopeStale, setScopeStale] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const pendingLocate = useRef<{ identity: string; query: string } | undefined>(undefined);
+  const pendingLocate = useRef<{ identity: string; query: string; clearedSearch: boolean } | undefined>(undefined);
+  const locateToast = useRef<string | undefined>(undefined);
   const [photos, setPhotos] = useState<{ key: string; urls: Record<string, string> }>();
   const [detail, setDetail] = useState<{ key: string; agentId: string; data?: LeaderboardDetail; error?: string }>();
   const detailAbort = useRef<AbortController | null>(null), detailSequence = useRef(0);
@@ -105,18 +108,33 @@ export function M6Leaderboard() {
   };
   const deny = () => { setDeniedIdentity(identity); setResult(undefined); setLastGood(undefined); setPhotos(undefined); closeDetail(); setFailure({ key: requestKey, text: "这个账号没有业绩榜的读取权限，需要时联系超级管理员。" }); };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const pending = pendingLocate.current;
     if (!pending) return;
     if (!enabled || error || pending.identity !== identity || pending.query !== JSON.stringify(query)) { pendingLocate.current = undefined; return; }
     if (!data) return;
-    const row = containerRef.current?.querySelector<HTMLTableRowElement>('tr[data-self="true"]');
-    row?.scrollIntoView({ block: "center", behavior: "auto" });
     pendingLocate.current = undefined;
-    // 滚动发完再把焦点交给本人的名字：滚动会关掉名字格刚弹出的全文气泡（ST-04、CP-35）。滚动事件在下一帧的动画回调之前发出，等这一帧。
-    const frame = requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>(".sl-person-name button")?.focus({ preventScroll: true }));
-    return () => cancelAnimationFrame(frame);
-  }, [data, enabled, error, identity, query]);
+    const row = containerRef.current?.querySelector<HTMLTableRowElement>('tr[data-self="true"]');
+    const name = row?.querySelector<HTMLButtonElement>(".sl-person-name button");
+    if (!row || !name) return;
+    prioritizeExplicitPageScroll(row);
+    const text = pending.clearedSearch ? "已清除搜索，跳到你在完整榜单里的那一页。" : "已跳到你所在的那一页。";
+    // 先滚动，滚动事件发完后下一帧聚焦，避免关掉姓名的全文气泡（ST-04、CP-35）；聚焦后用顶部提示报结果（CP-70），提示浮在页面上，不推动内容。
+    let focusFrame: number | undefined;
+    const scrollFrame = requestAnimationFrame(() => {
+      if (liveKey.current !== requestKey) return;
+      row.scrollIntoView({ block: "center", behavior: "auto" });
+      focusFrame = requestAnimationFrame(() => {
+        if (liveKey.current !== requestKey) return;
+        name.focus({ preventScroll: true });
+        locateToast.current = toast.success(text);
+      });
+    });
+    return () => {
+      cancelAnimationFrame(scrollFrame);
+      if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
+    };
+  }, [data, enabled, error, identity, query, requestKey]);
 
   useEffect(() => {
     setResult(undefined); setLastGood(undefined); setScopeStale(false); setFailure(undefined); setNotice(undefined); setPhotos(undefined); closeDetail(); setKeyword("");
@@ -224,7 +242,19 @@ export function M6Leaderboard() {
   const managedOption = scopeStale ? undefined : options?.scopeOptions.find(option => option.scope === "managedGroups");
   const tabs = useTabIds();
   const rankingRef = useRef<HTMLDivElement>(null);
-  const locate = () => { if (data) { const target = locateLeaderboardSelf(data, acceptedQuery(data, query)); if (target) { pendingLocate.current = { identity, query: JSON.stringify(target) }; setKeyword(""); closeDetail(); setNotice(query.keyword ? "已清除搜索，跳到你在完整榜单里的那一页。" : "已跳到你所在的那一页。"); setQuery(target); setRefresh(value => value + 1); } } };
+  const locate = () => {
+    if (!data) return;
+    const target = locateLeaderboardSelf(data, acceptedQuery(data, query));
+    if (!target) return;
+    // 上一次定位的成功提示先收起，免得这次读取失败时和错误卡同屏，被当成这次的结果。
+    if (locateToast.current) useUI.getState().dismissToast(locateToast.current);
+    pendingLocate.current = { identity, query: JSON.stringify(target), clearedSearch: !!query.keyword };
+    setKeyword("");
+    closeDetail();
+    setNotice(undefined);
+    setQuery(target);
+    setRefresh(value => value + 1);
+  };
   const viewAll = () => { if (data) { setKeyword(""); closeDetail(); setQuery({ ...acceptedQuery(data, query), keyword: undefined, pageNum: 1 }); setRefresh(value => value + 1); } rankingRef.current?.scrollIntoView({ block: "start", behavior: "auto" }); rankingRef.current?.focus({ preventScroll: true }); };
   const search = (event: React.FormEvent) => { event.preventDefault(); if (!enabled || keyword.length > 200 || /[\x00-\x1f\x7f-\x9f]/.test(keyword)) return; closeDetail(); setNotice(undefined); setQuery(current => ({ ...current, keyword: keyword.trim() || undefined, pageNum: 1, expectedVersion: undefined })); };
   const clearSearch = () => { setKeyword(""); setQuery(current => ({ ...current, keyword: undefined, pageNum: 1, expectedVersion: undefined })); };
@@ -266,7 +296,12 @@ export function M6Leaderboard() {
         {data.total === 0 ? `${scopeText}：暂无参榜客服` : `${scopeText}：${data.total} 人参榜`}；你不在这一版里（{data.self.reason || "当前账号未参榜"}）
       </Conclusion>;
   const scopeSelect = scopeStale ? [] : options?.scopeOptions ?? [];
-  const pages = data ? Math.max(1, Math.ceil(data.matched / data.pageSize)) : 1;
+  /** 已有数据时加载中照常显示分页器，页码不变、按钮禁用；读取失败、0 条时不显示（ST-13、CP-36）。加载中只沿用上一屏真的显示过的分页：读取失败、升级中、业绩额暂不可用时没有分页可留；组授权失效后旧组的人数也不再用（M6 §7）。 */
+  const shownPager = useRef<{ identity: string; data: LeaderboardPage } | undefined>(undefined);
+  if (data) shownPager.current = !perfMissing && data.matched > 0 ? { identity, data } : undefined;
+  else if (error || scopeStale) shownPager.current = undefined;
+  const pagerData = data ?? (shownPager.current?.identity === identity ? shownPager.current.data : undefined);
+  const pages = pagerData ? Math.max(1, Math.ceil(pagerData.matched / pagerData.pageSize)) : 1;
   const emptyText = !data ? undefined : query.keyword
     ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" onClick={clearSearch}>清除搜索</button></span>
     : provisional ? "这一版参榜名单待核。" : "当前范围暂无参榜客服。";
@@ -325,9 +360,9 @@ export function M6Leaderboard() {
                   : <RankingTable board={board} perf={perfOf} extra={extraOf} delivered={delivered} mine={mineRow} openId={visibleDetail?.agentId} mergedId={visibleDetail?.data ? visibleDetail.agentId : undefined} privateRead={privateRead} onOpen={openDetail}
                   onCustomers={customers}
                   state={data ? { kind: "ready", rows, selfId: selfRow?.id, empty: emptyText } : { kind: "loading" }} />}
-                {data && !perfMissing && data.matched > 0 && <BoardPager page={data.pageNum} pages={pages} total={data.candidateCoverage === "COMPLETE" ? data.matched : undefined} pageSize={data.pageSize}
-                  onPageSize={pageSize => { if ([5, 10, 20].includes(pageSize)) { closeDetail(); setQuery({ ...acceptedQuery(data, query), pageNum: 1, pageSize }); } }}
-                  onPage={pageNum => { if (pageNum >= 1 && pageNum <= Math.ceil(data.matched / data.pageSize)) { closeDetail(); setQuery({ ...acceptedQuery(data, query), pageNum }); } }} />}
+                {pagerData && !perfMissing && pagerData.matched > 0 && <BoardPager page={pagerData.pageNum} pages={pages} total={pagerData.candidateCoverage === "COMPLETE" ? pagerData.matched : undefined} pageSize={pagerData.pageSize} loading={!data}
+                  onPageSize={pageSize => { if (data && [5, 10, 20].includes(pageSize)) { closeDetail(); setQuery({ ...acceptedQuery(data, query), pageNum: 1, pageSize }); } }}
+                  onPage={pageNum => { if (data && pageNum >= 1 && pageNum <= Math.ceil(data.matched / data.pageSize)) { closeDetail(); setQuery({ ...acceptedQuery(data, query), pageNum }); } }} />}
               </RankingPanel>
             </div>
           </>}
