@@ -16,7 +16,7 @@ import { completeC7Readback, updateC7Rejection, type C7Original, type C7Reopen }
 import { C7PendingBar } from "./c7-pending-bar";
 import { useC7PendingItems } from "./c7-pending-source";
 import { C7LoadedMeta, useC7CanWrite } from "./c7-shell-parts";
-import { C7_LIST_PATH, C7_TEXT, c7Count } from "./c7-text";
+import { C7_LIST_PATH, C7_TEXT, c7Count, c7DetailPath } from "./c7-text";
 import { C7PendingWithdrawalsTab } from "./pending-tabs/withdrawals";
 import { C7PendingAmbassadorsTab } from "./pending-tabs/ambassadors";
 import type { C7QueueReadback } from "./pending-tabs/queue";
@@ -31,6 +31,13 @@ type PendingTab = "withdrawals" | "ambassadors";
 function decidedLine(tab: PendingTab) {
   return tab === "withdrawals" ? C7_DECIDE_TEXT.decided : C7_AMBASSADOR_TEXT.decided;
 }
+
+/** 「重新确认」时原单已不在待处理里（别人处理掉了）：写清这一点，行上给去这个机器人详情对应页签的入口（OP-152）。 */
+const MISSING_LINE: Record<PendingTab, string> = {
+  withdrawals: "这笔提现已被处理，不在待处理里了。",
+  ambassadors: "这份申请已被处理，不在待处理里了。",
+};
+const DETAIL_TAB: Record<PendingTab, string> = { withdrawals: "withdrawals", ambassadors: "applications" };
 
 function readPendingTab(search: string): PendingTab {
   return new URLSearchParams(search).get("tab") === "ambassadors" ? "ambassadors" : "withdrawals";
@@ -131,8 +138,13 @@ export function C7PendingShell() {
     }
     return false;
   };
+  const [detailLinks, setDetailLinks] = useState<Record<string, string>>({});
   const onReopenMissing = useCallback((original: C7Original) => {
-    if (original.origin.page === "pending") updateC7Rejection(original, decidedLine(original.origin.tab));
+    if (original.origin.page !== "pending") return;
+    const pendingTab = original.origin.tab;
+    const robot = original.targets[0];
+    updateC7Rejection(original, MISSING_LINE[pendingTab]);
+    if (robot) setDetailLinks((links) => ({ ...links, [original.commandKey]: `${c7DetailPath(robot.userNo)}?tab=${DETAIL_TAB[pendingTab]}` }));
   }, []);
   const pending = useC7PendingItems({ page: "pending" }, {
     onReadback: (original) => readCommand(original, true),
@@ -161,7 +173,7 @@ export function C7PendingShell() {
         back={<Link href={C7_LIST_PATH} prefetch={false}><ArrowLeft size={14} aria-hidden /> {C7_TEXT.back}</Link>}
         meta={<C7LoadedMeta loadedAt={loadedAt} loading={loading} onRefresh={() => requestPageRefresh(() => { setReloadKey((key) => key + 1); void loadCounts(); })} />}
         readOnly={canWrite ? undefined : C7_TEXT.readOnly} />
-      <C7PendingBar items={pending.items} canWrite={canWrite} onAction={pending.onAction} />
+      <C7PendingBar items={pending.items} canWrite={canWrite} onAction={pending.onAction} links={detailLinks} />
       <PageTabs label="待处理类型" value={tab} onChange={selectTab} ids={tabIds} items={[
         { value: "withdrawals", label: "提现", count: counts === null ? undefined : count(counts === "error" ? undefined : counts.withdrawals) },
         { value: "ambassadors", label: "区域大使申请", count: counts === null ? undefined : count(counts === "error" ? undefined : counts.ambassadorApplications) },

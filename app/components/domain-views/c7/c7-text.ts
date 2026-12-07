@@ -30,6 +30,18 @@ export const C7_TEXT = {
   notFoundTitle: "找不到这个机器人",
   notFoundDetail: (userNo: string) => `${userNo} 不存在或不是机器人。`,
   toC1: "去查找用户与查看资料 →",
+  /** 详情重读失败、页面按旧数据显示：外框汇总带上方的提示条，所有页签共用（ST-36，画板 05 ⑤⑨⑬）。 */
+  staleTitle: (clock: string) => `以下是 ${clock} 的数据，刷新失败`,
+  /** 旧数据时各写入口的停用原因（OP-126、OP-128）；提示条已写时间，这里不重复。资金页签用自己的一句（画板 05 ⑤）。 */
+  staleBlocked: "最新数据没读到，在上方重试成功后才能修改",
+  retry: "重试",
+  /** 密码类结果未知后「按原操作重试」的重填框（画板 14 ⑪⑫，OP-94）。 */
+  retryTitle: (object: string) => `按原操作重试：${object}`,
+  retryConfirm: "按原操作重试",
+  tech: "技术信息",
+  commandKey: "操作编号",
+  /** 待处理页「重新确认」时原单已不在待处理里：行上给去这个机器人详情的入口（TX-07、ST-62）。 */
+  toDetail: "去机器人详情 →",
 } as const;
 
 /** 操作备注最多 200 个字（PRD 第 9 节、02 EX-19）。 */

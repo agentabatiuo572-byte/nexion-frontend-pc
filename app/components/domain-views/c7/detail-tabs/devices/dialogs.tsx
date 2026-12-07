@@ -16,6 +16,7 @@ import {
 import { c7CommandError, useC7CommandDialog } from "../../c7-command";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
 import { C7_TEXT } from "../../c7-text";
+import { toast } from "@/lib/store/ui";
 import { C7_DEVICES_TEXT as T } from "./text";
 
 interface DialogProps {
@@ -119,7 +120,7 @@ export function C7GrantDrawer({ detail, slots, writeBlocked, initialDraft, onClo
         settleUpline: hasSponsor ? draft.settleUpline : undefined, operationNote: note,
       } },
       ...deviceCommandMeta(detail), object: `${T.grant} · ${product.name} × ${quantity}`,
-    }, { title: T.grantTitle(detail.nickname), writeBlocked, onSuccess: onDone });
+    }, { title: T.grantTitle(detail.nickname), writeBlocked, onSuccess: () => { toast.success(T.grantDone(quantity, product.name)); onDone(); } });
   };
 
   return (
@@ -280,7 +281,7 @@ export function C7DailyEarningConfirm({ detail, device, returnFocus, writeBlocke
           kind: "DEVICE_DAILY_EARNING", scope: robotReceiptScope("DEVICE_DAILY_EARNING", deviceId),
           args: { deviceId, body: { dailyUsdt: usdt.trim(), dailyUvt: uvt.trim(), operationNote: note } },
           ...deviceCommandMeta(detail), object: title,
-        }, { title, writeBlocked, onSuccess: onDone });
+        }, { title, writeBlocked, onSuccess: () => { toast.success(T.dailyDone(deviceCode(device))); onDone(); } });
       }}>
       <div className="c7-devices-pair">
         <Field label={T.dailyUsdt} required error={left.usdt ? usdtProblem : undefined} help={left.usdt && usdtProblem ? undefined : T.dailyNow(amountDisplay(device.dailyUsdt), "USDT")}>

@@ -6,7 +6,7 @@
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { PenLine } from "lucide-react";
-import { Button, Change, CheckGroup, Check, Drawer, Field, Input, Select, Textarea } from "@/app/components/rd";
+import { Button, Change, CheckGroup, Check, Drawer, Fact, Facts, Field, Fold, Input, Select, Textarea } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { INTERFACE_LANGUAGES, robotReceiptScope, type RobotDetail, type RobotProfileRequest, type RobotTag } from "@/lib/admin/robots-api";
 import { businessStamp, formatBusinessDateTimeInput, parseBusinessDateTimeInput, parseBusinessTime } from "@/lib/admin/business-time";
@@ -209,7 +209,7 @@ function C7ProfileConfirm({ detail, initial, draft, changed, command, returnFocu
         void command.submit<"PROFILE">({
           ...overviewCommandMeta(detail, T.editProfile), kind: "PROFILE", scope: robotReceiptScope("PROFILE", detail.userId),
           args: { userId: detail.userId, body },
-        }, { title: T.editProfile, writeBlocked: command.writeBlocked, onSuccess: () => command.done("已保存") });
+        }, { title: T.editProfile, writeBlocked: command.writeBlocked, onSuccess: () => command.done("已改资料") });
       }} />
   );
 }
@@ -293,6 +293,17 @@ function pinProblem(value: string) {
   return undefined;
 }
 
+/** 结果未知后「按原操作重试」的重填框（画板 14 ⑫）：新密码要重新输入，操作备注只读（OP-94）。
+ * copy 原句开头「页面刷新过」不总成立、「不一样会被拒绝」在没有查到原操作时也不成立（PRD §6），按真实原因写。 */
+const RETRY_TEXT = {
+  loginImpact: "密码不会保存在浏览器里，要重新输入新登录密码；用同一个操作编号，不会重复重置。",
+  pinImpact: "密码不会保存在浏览器里，要重新输入新支付密码；用同一个操作编号，不会重复重置。",
+  loginPlaceholder: "重新输入刚才填的新登录密码",
+  pinPlaceholder: "重新输入刚才填的新支付密码",
+  loginBlocked: "先重新输入新登录密码",
+  pinBlocked: "先重新输入新支付密码",
+} as const;
+
 export function C7PasswordConfirm(props: OverviewDialogProps & { kind: "login" | "pin" }) {
   const { kind, detail, returnFocus, onClose, writeBlocked } = props;
   const command = useOverviewWrite(props);
@@ -303,10 +314,15 @@ export function C7PasswordConfirm(props: OverviewDialogProps & { kind: "login" |
   const shownProblem = left ? problem : undefined;
   const object = login ? T.resetLogin : T.resetPin;
   const password = login ? "loginPassword" : "paymentPin";
+  const retry = command.retry;
+  const title = `重置「${detail.nickname}」的${login ? T.loginPassword : T.paymentPin}`;
+  const retryNote = retry?.args.body.operationNote;
   return (
-    <C7Confirm adjust title={`重置「${detail.nickname}」的${login ? T.loginPassword : T.paymentPin}`} impact={login ? T.loginImpact : T.pinImpact}
-      facts={[robotFact(detail)]} confirmLabel={T.resetConfirm}
-      blockedReason={writeBlocked ?? (!value ? (login ? T.loginBlocked : T.pinBlocked) : problem)}
+    <C7Confirm adjust title={retry ? C7_TEXT.retryTitle(title) : title}
+      impact={retry ? (login ? RETRY_TEXT.loginImpact : RETRY_TEXT.pinImpact) : login ? T.loginImpact : T.pinImpact}
+      facts={[robotFact(detail), ...(retryNote ? [{ label: C7_TEXT.noteLabel, value: retryNote }] : [])]}
+      confirmLabel={retry ? C7_TEXT.retryConfirm : T.resetConfirm} withNote={!retry}
+      blockedReason={writeBlocked ?? (!value ? (retry ? (login ? RETRY_TEXT.loginBlocked : RETRY_TEXT.pinBlocked) : login ? T.loginBlocked : T.pinBlocked) : problem)}
       phase={command.phase} error={command.error} initialNote={command.initialNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
         if (!value || problem) return;
@@ -314,8 +330,8 @@ export function C7PasswordConfirm(props: OverviewDialogProps & { kind: "login" |
           ...overviewCommandMeta(detail, object), kind: "PASSWORDS", scope: robotReceiptScope("PASSWORDS", detail.userId),
           args: { userId: detail.userId, password, body: { operationNote: note } },
         }, {
-          title: object, retry: command.retry, writeBlocked, passwords: { [password]: value },
-          onSuccess: () => command.done(login ? "登录密码已重置" : "支付密码已重置"),
+          title: object, retry, writeBlocked, passwords: { [password]: value },
+          onSuccess: () => command.done(login ? "已重置登录密码" : "已重置支付密码"),
           onRejected: (code, text) => {
             const error = c7CommandError(code, object, text);
             return { ...error, final: !!command.retry || error.final };
@@ -324,9 +340,14 @@ export function C7PasswordConfirm(props: OverviewDialogProps & { kind: "login" |
       }}>
       <Field label={login ? T.newLogin : T.newPin} required error={shownProblem} help={shownProblem ? undefined : login ? T.loginRule : T.pinRule}>
         <Input type="password" autoComplete="new-password" inputMode={login ? undefined : "numeric"} maxLength={login ? 64 : 6}
-          placeholder={login ? T.newLoginPlaceholder : T.newPinPlaceholder} value={value}
+          placeholder={retry ? (login ? RETRY_TEXT.loginPlaceholder : RETRY_TEXT.pinPlaceholder) : login ? T.newLoginPlaceholder : T.newPinPlaceholder} value={value}
           onChange={(event) => setValue(event.target.value)} onBlur={() => setLeft(true)} />
       </Field>
+      {retry && (
+        <Fold inset title={C7_TEXT.tech} summary={C7_TEXT.commandKey}>
+          <Facts><Fact k={C7_TEXT.commandKey}><span data-mono="">{retry.commandKey}</span></Fact></Facts>
+        </Fold>
+      )}
     </C7Confirm>
   );
 }

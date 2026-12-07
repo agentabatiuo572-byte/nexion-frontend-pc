@@ -6,8 +6,8 @@
  * 余额来自外框的详情（useC7Detail）。写成功或被拒后重读余额失败时，页面按旧数据处理（ST-36、OP-128）：
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BlockState, Button, FilterBar, ListTime, Notice, Pager, Panel, Select, Table, TableLoading, Td, Th } from "@/app/components/rd";
-import { businessClock, businessZone } from "@/lib/admin/business-time";
+import { BlockState, Button, FilterBar, ListTime, Pager, Panel, Select, Table, TableLoading, Td, Th } from "@/app/components/rd";
+import { businessZone } from "@/lib/admin/business-time";
 import { fetchRobotBills, type RobotAsset, type RobotBill, type RobotPage } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { useC7Detail } from "../c7-detail-context";
@@ -69,7 +69,8 @@ export function C7FundsTab() {
 
   const rows = bills && bills !== "error" ? bills.records : [];
   const balanceReady = balance.kind === "fresh";
-  const blocked = writeBlocked ?? (balance.kind === "stale" ? T.blockedStale : balance.kind === "failed" ? T.blockedFailed : undefined);
+  // 旧数据的提示条在外框汇总带上方（所有页签共用）；这里只写资金自己的停用原因（画板 05 ⑤⑨⑬）。
+  const blocked = balance.kind === "stale" ? T.blockedStale : writeBlocked ?? (balance.kind === "failed" ? T.blockedFailed : undefined);
   const clear = () => { setAsset(""); setPage(1); };
   const original = recovery?.original.kind === "BALANCE" ? recovery.original : undefined;
   const close = () => {
@@ -79,12 +80,6 @@ export function C7FundsTab() {
 
   return (
     <>
-      {balance.kind === "stale" && (
-        <Notice tone="warn" title={T.staleTitle(businessClock(balance.at))}
-          action={<Button size="sm" loading={reloading} loadingText="重试中…" onClick={() => void reload()}>{T.retry}</Button>}>
-          {balance.line || undefined}
-        </Notice>
-      )}
       <Panel title={T.title} sub={businessZone().label} flush
         actions={canWrite && (
           <>

@@ -12,8 +12,10 @@
  * - item.state 决定标签、默认那句话和按钮；④⑤⑦⑧ 这几种的那句话和操作有关，必须传 line（类型上强制）。
  * - item.createdAt 有值时行上写「MM-DD HH:mm 提交，」，标题旁写一次时区（TX-25、OP-93 第 1 条）。
  * - 「按原操作重试」「重新确认」只给有修改权限的账号；「按原操作重试」还要 item.canRetry（没过期，OP-93 第 7 条）。
+ * - links 按操作编号给这一行加一个去机器人详情的入口（待处理页原单已不在待处理里时，TX-07、ST-62）。
  */
 import { useState, type ReactNode } from "react";
+import Link from "next/link";
 import { Ban, ChevronRight, CircleCheck, CircleDot, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Button, Fact, Facts, Fold, Notice, StatusTag, type StateTone } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
@@ -70,10 +72,11 @@ export function c7PendingLocks(items: readonly C7PendingItem[]) {
   return items.some((item) => !RESOLVED.includes(item.state));
 }
 
-export function C7PendingBar({ items, canWrite, onAction }: {
+export function C7PendingBar({ items, canWrite, onAction, links }: {
   items: readonly C7PendingItem[];
   canWrite: boolean;
   onAction: (item: C7PendingItem, action: C7PendingAction) => void;
+  links?: Readonly<Record<string, string>>;
 }) {
   const [all, setAll] = useState(false);
   const [closed, setClosed] = useState<string[]>([]);
@@ -109,6 +112,9 @@ export function C7PendingBar({ items, canWrite, onAction }: {
                       ? <Button key={action} size="sm" loading loadingText="查询中…">{label}</Button>
                       : <Button key={action} size="sm" onClick={() => onAction(item, action)}>{label}</Button>;
                   })}
+                  {links?.[item.commandKey] && (
+                    <Link className="rd-btn" data-variant="secondary" data-size="sm" href={links[item.commandKey]} prefetch={false}><span className="rd-btn-face">{C7_TEXT.toDetail}</span></Link>
+                  )}
                 </span>
               </div>
               {expanded && (

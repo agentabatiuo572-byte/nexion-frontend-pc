@@ -11,6 +11,7 @@ import { amountDisplay } from "@/lib/format";
 import { useC7CommandDialog } from "../c7-command";
 import { useC7Detail } from "../c7-detail-context";
 import { C7Confirm, C7RobotName } from "../c7-confirm";
+import { toast } from "@/lib/store/ui";
 import "./rank.css";
 
 /** 画板 06 的文字（copy.md「## 06」原样）；带「（加）」的是 copy 里没有、这次补的，报告里列出。 */
@@ -24,6 +25,9 @@ const TEXT = {
   manualSource: "手动设定（只升不降）",
   alreadyAuto: "现在就是自动评估，不用恢复",
   setTitle: (nickname: string) => `给「${nickname}」设等级`,
+  /** （加）设等级、恢复自动评估成功的轻提示（OP-81 立即生效；确认框关了，提示留在页面上，ST-57）。 */
+  setDone: (rank: string) => `已把团队等级设为 ${rank}`,
+  restoreDone: "已恢复自动评估",
   setImpact: "设完为手动设定，之后自动评估只升不降。",
   robot: "机器人",
   rankFact: "团队等级",
@@ -112,7 +116,7 @@ export function C7RankTab() {
               args: { userId, body: { operationNote: note || undefined } },
               targets: [{ userId, userNo, nickname }],
               origin: { page: "detail", tab: "rank" }, object: TEXT.restore,
-            }, { title: TEXT.restoreTitle(nickname), writeBlocked, onSuccess: () => { close(); void reload(); } });
+            }, { title: TEXT.restoreTitle(nickname), writeBlocked, onSuccess: () => { close(); toast.success(TEXT.restoreDone); void reload(); } });
           }} />
       )}
     </>
@@ -182,7 +186,7 @@ function SetRankConfirm({ initialRank, initialNote, onClose }: { initialRank?: R
           args: { userId, body: { rank: target, operationNote: note || undefined } },
           targets: [{ userId, userNo, nickname }],
           origin: { page: "detail", tab: "rank" }, object: `${TEXT.set} · ${target}`,
-        }, { title: TEXT.setTitle(nickname), writeBlocked, onSuccess: () => { onClose(); void reload(); } });
+        }, { title: TEXT.setTitle(nickname), writeBlocked, onSuccess: () => { onClose(); toast.success(TEXT.setDone(target)); void reload(); } });
       }}>
       <Field label={TEXT.target} required>
         {(control) => (

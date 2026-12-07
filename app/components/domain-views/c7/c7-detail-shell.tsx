@@ -10,7 +10,7 @@ import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, CircleCheck, Copy, Server, TriangleAlert, UsersRound, Wallet } from "lucide-react";
-import { BlockState, IconButton, PageHeader, PageTabs, Panel, RdPage, Stat, StatBand, StatusTag, useTabIds } from "@/app/components/rd";
+import { BlockState, Button, IconButton, Notice, PageHeader, PageTabs, Panel, RdPage, Stat, StatBand, StatusTag, useTabIds } from "@/app/components/rd";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { tabPath } from "@/lib/nav/page-tab-record";
@@ -168,7 +168,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   }, [pathname, read, reportTabRead]);
 
   const detail = read.kind === "ready" ? read.detail : null;
-  const staleReason = read.kind === "ready" && read.stale ? FUNDS_TEXT.staleTitle(businessClock(read.at)) : undefined;
+  const staleReason = read.kind === "ready" && read.stale ? C7_TEXT.staleBlocked : undefined;
   const readBlocked = staleReason ?? (reloading ? "正在加载…" : undefined);
   const status = useC7StatusFlow({ canWrite, readBlocked, onSettled: () => { void load(); } });
   const pending = useC7PendingItems({ page: "detail", userId: detail?.userId ?? 0 }, {
@@ -259,6 +259,12 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
         ]} />
       <C7PendingBar items={pending.items} canWrite={canWrite} onAction={(item, action) => action === "open-logs" ? selectTab("logs") : pending.onAction(item, action)} />
       <C7PhoneNotice detail={detail} canWrite={canWrite} writeBlocked={writeBlocked} reload={load} />
+      {read.kind === "ready" && read.stale && (
+        <Notice tone="warn" title={C7_TEXT.staleTitle(businessClock(read.at))}
+          action={<Button size="sm" loading={reloading} loadingText="重试中…" onClick={() => void load()}>{C7_TEXT.retry}</Button>}>
+          {read.staleLine || undefined}
+        </Notice>
+      )}
       <StatBand label="机器人汇总">
         <Stat label="USDT 余额" value={amountDisplay(detail.usdt)} unit="USDT" tone="role-1" icon={Wallet} />
         <Stat label="UVT 余额" value={amountDisplay(detail.uvt)} unit="UVT" tone="role-1" icon={Wallet} />

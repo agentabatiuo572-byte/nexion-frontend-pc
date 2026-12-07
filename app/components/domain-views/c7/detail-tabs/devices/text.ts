@@ -56,6 +56,8 @@ export const C7_DEVICES_TEXT = {
   noSponsor: "它没有上级，没有可结算的对象",
   /** 发设备确认（画板 07 ②） */
   grantTitle: (nickname: string) => `给「${nickname}」发设备`,
+  /** 补：发设备成功的轻提示（OP-81 立即生效；抽屉关了，提示留在页面上，ST-57）。 */
+  grantDone: (quantity: number, product: string) => `已发 ${quantity} 台 ${product}`,
   grantImpactFull: "生成一笔后台发设备订单，不扣余额、不能退款；设备进库存。",
   /** 补：活动槽位没满时，设备先占空槽位。 */
   grantImpactSlots: "生成一笔后台发设备订单，不扣余额、不能退款；设备先占空的活动槽位，多的进库存。",
@@ -93,6 +95,8 @@ export const C7_DEVICES_TEXT = {
   gotIt: "知道了",
   /** 改单台日收益（画板 07 ⑥⑦） */
   dailyTitle: (device: string) => `改 ${device} 的日收益`,
+  /** 补：改单台日收益成功的轻提示（OP-81，ST-57）。 */
+  dailyDone: (device: string) => `已改 ${device} 的日收益`,
   dailyImpact: "从下一个业务日起按新值产生收益，已发的不变。",
   dailyUsdt: "日收益 USDT",
   dailyUvt: "日收益 UVT",
