@@ -12,13 +12,13 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import Link from "next/link";
-import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardRangeUnavailable, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
+import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsMonth } from "@/lib/admin/support-analytics-client";
 import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds } from "@/app/components/rd";
 import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
 import { toast, useUI } from "@/lib/store/ui";
 import type { SupportBoardKey, SupportBoardQuery, SupportBoardRow } from "./support-leaderboard";
-import { BOARD_DEFINITION, BOARD_DEFINITION_RANGE, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, agentAccount, amountPlaces, amountText, countText } from "./m6-leaderboard-views";
+import { BOARD_DEFINITION, BOARD_DEFINITION_RANGE, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, agentAccount, amountPlaces, amountText, countText, referenceMonthNote } from "./m6-leaderboard-views";
 import { PERF_UNAVAILABLE, type PerfTotals } from "./perf-view";
 import { boardExtra, leaderboardPerf, leaderboardTotals, type BoardPerf } from "./perf-wiring";
 import { UPGRADING_EXPORT_REASON, usePerformanceExportPorts } from "./perf-export-ports";
@@ -73,11 +73,12 @@ export function M6Leaderboard() {
   const [range, setRange] = useState<BoardRange>(DEFAULT_RANGE);
   const [rangeDraft, setRangeDraft] = useState<{ open: boolean; from: string; to: string }>({ open: false, from: "", to: "" });
   // 失败记在出错的那次读取上：换了查询、翻页或重读后，旧的失败和「榜单已更新」都不再算（BUG-650 复审 F03）。
-  const [refresh, setRefresh] = useState(0), [failure, setFailure] = useState<{ key: string; text: string; conflict?: boolean; upgrading?: boolean; leaderboardContract?: typeof LEADERBOARD_RANGE_CONTRACT }>(), [notice, setNotice] = useState<string>();
+  const [refresh, setRefresh] = useState(0), [failure, setFailure] = useState<{ key: string; text: string; conflict?: boolean; upgrading?: boolean }>(), [notice, setNotice] = useState<string>();
   const [deniedIdentity, setDeniedIdentity] = useState<string>();
   const enabled = allowed && deniedIdentity !== identity;
   const [lastGood, setLastGood] = useState<{ identity: string; data: LeaderboardPage }>();
   const [legacyOnly, setLegacyOnly] = useState(false);
+  const rangeConfirmed = useRef(false);
   const [calendar, setCalendar] = useState<{ identity: string; oldest?: SupportAnalyticsMonth }>();
   const previous = enabled && lastGood?.identity === identity ? lastGood.data : undefined;
   const oldest = calendar?.identity === identity ? calendar.oldest : undefined;
@@ -93,7 +94,7 @@ export function M6Leaderboard() {
   const upgrading = failure?.key === requestKey && failure.upgrading;
   /** 这个账号和权限下最近一次读成的榜单：这次读取失败或还在读时，月份、币种、范围和榜单页签照它的选项继续可用（ST-15，复审 F02）；换账号、权限或被拒时清掉。 */
   const options = data ?? previous;
-  const rangeAvailable = enabled && !legacyOnly && (options?.leaderboardContract ?? (upgrading ? failure?.leaderboardContract : undefined)) === LEADERBOARD_RANGE_CONTRACT;
+  const rangeAvailable = enabled && !legacyOnly && rangeConfirmed.current;
   const dataStart = oldest && !upgrading ? rangeStart(oldest.from, oldest.businessZone ?? timeZone) : undefined;
   const period = rangeDates(range, timeZone);
   const selectedRange = range.preset !== "thisMonth" || range.explicit === true;
@@ -163,14 +164,14 @@ export function M6Leaderboard() {
       if (window.location.pathname !== "/service/leaderboard") return;
       const next = readBoardAddress(new URLSearchParams(window.location.search));
       setResult(undefined); setScopeStale(false); setFailure(undefined); setPhotos(undefined); closeDetail(); setKeyword("");
-      selectedMonth.current = undefined;
+      selectedMonth.current = next.month;
       rejectedVersion.current = undefined;
       setRange(next.range); setRangeDraft({ open: false, from: "", to: "" }); setQuery(next.query);
       setNotice(next.invalid ? INVALID_ADDRESS : undefined);
       setAddressIdentity(identity);
       setRefresh(value => value + 1);
     };
-    setLastGood(undefined); setLegacyOnly(false);
+    setLastGood(undefined); setLegacyOnly(false); rangeConfirmed.current = false;
     restore();
     window.addEventListener("popstate", restore);
     return () => {
@@ -183,9 +184,9 @@ export function M6Leaderboard() {
   useEffect(() => {
     if (!enabled || addressIdentity !== identity || window.location.pathname !== "/service/leaderboard") return;
     const url = new URL(window.location.href);
-    writeBoardAddress(url, query, range);
+    writeBoardAddress(url, query, range, rangeAvailable ? undefined : selectedMonth.current);
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
-  }, [enabled, addressIdentity, identity, query, range]);
+  }, [enabled, addressIdentity, identity, query, range, rangeAvailable, data]);
 
   const needsCalendar = rangeAvailable || rangeNeedsCalendar;
   useEffect(() => {
@@ -241,11 +242,29 @@ export function M6Leaderboard() {
       }
       const signal = request.from ? AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) : controller.signal;
       const wantedPage = query.pageNum ?? 1;
-      const next = await supportLeaderboardClient.page(initial && wantedPage > 1 ? { ...request, pageNum: 1 } : request, signal);
+      const next = await supportLeaderboardClient.page(initial && wantedPage > 1 ? { ...request, pageNum: 1 } : request, signal, {
+        dataStart: oldest?.from,
+        negotiateRange: !rangeConfirmed.current && !legacyOnly,
+        onRangeConfirmed: () => {
+          if (active && !controller.signal.aborted && liveKey.current === requestKey) rangeConfirmed.current = true;
+        },
+      });
       if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
       if (next.self.row && next.self.row.id !== String(session?.adminId)) supportContractMalformed("leaderboard.selfIdentity");
       if (!next.leaderboardContract && selectedRange) { fallbackToMonths(); return; }
       setLastGood({ identity, data: next }); setScopeStale(false);
+      if (next.leaderboardContract) selectedMonth.current = undefined;
+      else if (initial && query.board !== "customers" && !request.month && selectedMonth.current) {
+        const month = selectedMonth.current;
+        if (!next.selectableMonths.includes(month)) {
+          selectedMonth.current = undefined;
+          setNotice(INVALID_ADDRESS);
+          if (wantedPage > 1) { setQuery(current => ({ ...current, pageNum: 1 })); return; }
+        } else if (month !== next.rankMonth) {
+          setQuery(current => ({ ...current, month }));
+          return;
+        }
+      }
       if (initial && wantedPage > 1) {
         const pageNum = Math.min(wantedPage, Math.max(1, Math.ceil(next.matched / next.pageSize)));
         if (pageNum !== wantedPage) setNotice("网址中的页码超出榜单范围，已显示最后一页。");
@@ -261,13 +280,18 @@ export function M6Leaderboard() {
         setQuery(current => ({ ...current, scope: "all", groupId: undefined }));
       }
       else if (status(cause) === 403) deny();
-      else if (cause instanceof LeaderboardRangeUnavailable || cause instanceof LeaderboardUpgrading && !cause.leaderboardContract && selectedRange) fallbackToMonths();
+      else if (cause instanceof LeaderboardUpgrading && !cause.leaderboardContract && selectedRange) fallbackToMonths();
+      else if (!rangeConfirmed.current && query.month && status(cause) === 422 && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_MONTH_UNAVAILABLE") {
+        selectedMonth.current = undefined;
+        resetFirstPage(INVALID_ADDRESS);
+        setQuery(current => ({ ...current, month: undefined }));
+      }
       else if (status(cause) === 422 && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_RANGE_OUT_OF_BOUNDS") resetRange(INVALID_ADDRESS);
       else if (boundLeaderboardSelectorError(cause, query)) selectorLost(query);
       else if (scopeChanged(cause)) scopeLost(cause);
       // 读失败时「正在重新加载…」不再留在错误卡旁边。
       else { setResult(undefined); setNotice(current => current === "正在重新加载…" ? undefined : current); setFailure({ key: requestKey, text: message(cause), conflict: versionChanged(cause),
-        upgrading: cause instanceof LeaderboardUpgrading, leaderboardContract: cause instanceof LeaderboardUpgrading ? cause.leaderboardContract : undefined }); }
+        upgrading: cause instanceof LeaderboardUpgrading }); }
     });
     return () => { active = false; controller.abort(); };
   }, [enabled, addressIdentity, requestKey]);
@@ -338,7 +362,7 @@ export function M6Leaderboard() {
   const landing = session ? defaultConsolePath(session.role, domains, session.authorities, undefined, session.supportScopedReader) : null;
   const reload = () => { if (allowed) { rejectedVersion.current = undefined; setDeniedIdentity(undefined); if (!oldest) setCalendar(undefined); resetFirstPage("正在重新加载…"); } };
   /** 读取失败后的重试：按现在已应用的查询和页码再读一次；只有榜单版本已更新（409）才回第一页重读（ST-35、BUG-650）。 */
-  const retry = () => { if (!allowed) return; if (conflict) reload(); else { setNotice(undefined); setRefresh(value => value + 1); } };
+  const retry = () => { if (!allowed) return; if (conflict) reload(); else { if (rangeNeedsCalendar && !oldest) setCalendar(undefined); setNotice(undefined); setRefresh(value => value + 1); } };
   const readFailed = !data && !denied && !!error;
   const rows = data?.rows.map(withPhoto) ?? [];
   const selfRow = data?.self.row ? withPhoto(data.self.row) : undefined;
@@ -367,8 +391,12 @@ export function M6Leaderboard() {
     setRefresh(value => value + 1);
   };
   const viewAll = () => { if (data) { setKeyword(""); closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), keyword: undefined, pageNum: 1 }); setRefresh(value => value + 1); } rankingRef.current?.scrollIntoView({ block: "start", behavior: "auto" }); rankingRef.current?.focus({ preventScroll: true }); };
-  const search = (event: React.FormEvent) => { event.preventDefault(); if (!enabled || keyword.length > 200 || /[\x00-\x1f\x7f-\x9f]/.test(keyword)) return; closeDetail(); setNotice(undefined); setQuery(current => ({ ...current, keyword: keyword.trim() || undefined, pageNum: 1, expectedVersion: undefined })); };
-  const clearSearch = () => { setKeyword(""); setQuery(current => ({ ...current, keyword: undefined, pageNum: 1, expectedVersion: undefined })); };
+  const applySearch = (value?: string) => {
+    closeDetail(); setNotice(undefined);
+    setQuery(current => ({ ...(data ? bindLeaderboardQuery(data, current) : current), keyword: value, pageNum: 1 }));
+  };
+  const search = (event: React.FormEvent) => { event.preventDefault(); if (!enabled || keyword.length > 200 || /[\x00-\x1f\x7f-\x9f]/.test(keyword)) return; applySearch(keyword.trim() || undefined); };
+  const clearSearch = () => { setKeyword(""); applySearch(); };
   // 新版数据的 self.gap 是本人和榜首（含并列第一）的差；旧版数据仍是和紧挨着的更高一档的差。
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
   const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON : undefined);
@@ -417,9 +445,16 @@ export function M6Leaderboard() {
   const showMovement = !rangeAvailable || board === "customers" || range.preset === "thisMonth";
   /** 「清除筛选」可用：时间段不是「本月」（点过的「本月」也算默认）、范围不是全员榜、币种不是 USDT，或有已提交的搜索。当前绑定客户页签上时间段置灰，不算条件（ST-22）。 */
   const filtered = board !== "customers" && range.preset !== "thisMonth" || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
-  // WIRE: 清除筛选（ST-22，一键回默认并重新查询）：时间段回 DEFAULT_RANGE 并收起自定义草稿（当前绑定客户页签上记住的时间段也一起回「本月」），范围回全员榜、去掉 groupId，币种回 USDT，清掉已提交的搜索和搜索框，回第 1 页、不带旧版本重读；网址照常由写网址的 effect 改。「清除搜索」保留，只清姓名。
-  const clearFilters = () => undefined;
+  const clearFilters = () => {
+    closeDetail(); setNotice(undefined); setKeyword("");
+    selectedMonth.current = undefined;
+    setRange(DEFAULT_RANGE); setRangeDraft({ open: false, from: "", to: "" });
+    setQuery(current => ({ board: current.board, scope: "all", currency: "USDT", pageNum: 1, pageSize: current.pageSize }));
+  };
   const definition = (rangeAvailable ? BOARD_DEFINITION_RANGE : BOARD_DEFINITION)[board];
+  const referenceMonth = board === "customers" ? data?.referenceMonth : undefined;
+  const definitionRows = referenceMonth ? definition.rows.map(row => row.k === "时间"
+    ? { ...row, v: `${row.v}${referenceMonthNote(referenceMonth)}` } : row) : definition.rows;
   const excludedFirstPayments = data?.excludedFirstPaymentCustomerCount;
   const superAdmin = session?.role === "superadmin" || session?.role === "super";
   const exportMonth = rangeAvailable ? period.to.slice(0, 7) : currentQuery.month;
@@ -472,7 +507,7 @@ export function M6Leaderboard() {
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
       <div {...tabs.panel(board)} className="m6-board">
         {rangeAvailable ? <FilterBar onSubmit={rangeDraft.open && board !== "customers" ? applyRange : undefined} action={<></>} onClear={clearFilters} canClear={filtered}
-          sort={<span className="m6-board-line">{definition.line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={definition.rows} /></span>}
+          sort={<span className="m6-board-line">{definition.line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={definitionRows} /></span>}
           notice={rangeDraft.open && board !== "customers" && draftProblem ? `${draftProblem}这次没有查询。` : undefined}
           scope={board === "customers"
             ? <span className="m6-range" data-off="">
@@ -546,7 +581,7 @@ export function M6Leaderboard() {
             </div>
           </>}
       </div>
-      {visibleDetail && <Drawer open title="公开成绩" explain="公开成绩只有合计，不含分渠道和客户明细。" sub={detailAgent && detailAccount ? <span>{detailAgent.name} · <span className="m6-sub-account">{detailAccount}</span> · {BOARD_LABEL[board]}榜</span> : `${detailAgent?.name ?? "客服"} · ${BOARD_LABEL[board]}榜`} icon={UserRound} onClose={closeDetail}
+      {visibleDetail && <Drawer open title="公开成绩" explain={`公开成绩只有合计，不含分渠道和客户明细。${board === "customers" && visibleDetail.data?.referenceMonth ? referenceMonthNote(visibleDetail.data.referenceMonth) : ""}`} sub={detailAgent && detailAccount ? <span>{detailAgent.name} · <span className="m6-sub-account">{detailAccount}</span> · {BOARD_LABEL[board]}榜</span> : `${detailAgent?.name ?? "客服"} · ${BOARD_LABEL[board]}榜`} icon={UserRound} onClose={closeDetail}
         nav={{ hasPrev: detailIndex > 0, hasNext: detailIndex >= 0 && detailIndex < rows.length - 1, onPrev: () => { if (detailIndex > 0) openDetail(rows[detailIndex - 1].id); }, onNext: () => { if (detailIndex >= 0 && detailIndex < rows.length - 1) openDetail(rows[detailIndex + 1].id); } }}
         footer={<Decision note={detailRow && !(privateRead && detailRow.canViewCustomers) ? "暂无这位客服的客户明细查看权限。" : undefined}
           others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}

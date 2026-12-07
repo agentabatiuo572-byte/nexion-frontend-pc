@@ -62,10 +62,10 @@ export const DEFAULT_RANGE: BoardRange = { preset: "thisMonth" };
 const DEFAULT_BOARD = "netContribution";
 const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZES = [5, 10, 20];
-const URL_FIELDS = ["board", "range", "from", "to", "page", "pageSize", "scope", "groupId"] as const;
+const URL_FIELDS = ["board", "range", "from", "to", "page", "pageSize", "scope", "groupId", "month"] as const;
 
 export function readBoardAddress(params: URLSearchParams) {
-  const [board, preset, from, to, page, pageSize, scope, groupId] = URL_FIELDS.map(field => params.get(field));
+  const [board, preset, from, to, page, pageSize, scope, groupId, month] = URL_FIELDS.map(field => params.get(field));
   const validBoard = board === null || board === DEFAULT_BOARD || board === "firstPayment" || board === "customers";
   const validSize = pageSize === null || PAGE_SIZES.some(size => String(size) === pageSize);
   const validPage = page === null || /^[1-9]\d*$/.test(page) && Number.isSafeInteger(Number(page));
@@ -73,8 +73,9 @@ export function readBoardAddress(params: URLSearchParams) {
   const validGroup = groupId === null || scope !== null && scope !== "all" && /^[1-9]\d*$/.test(groupId) && Number.isSafeInteger(Number(groupId));
   const validRange = preset === "custom" ? !rangeProblem(from ?? "", to ?? "")
     : from === null && to === null && (preset === null || RANGE_PRESETS.some(item => item.value === preset));
+  const validMonth = month === null || preset === null && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month);
   const repeated = URL_FIELDS.some(field => params.getAll(field).length > 1);
-  const invalid = repeated || !validBoard || !validRange || !validPage || !validSize || !validScope || !validGroup;
+  const invalid = repeated || !validBoard || !validRange || !validPage || !validSize || !validScope || !validGroup || !validMonth;
   const range: BoardRange = !validRange || repeated || preset === null ? DEFAULT_RANGE
     : preset === "thisMonth" ? { preset, explicit: true }
     : preset === "custom" ? { preset, from: from!, to: to! } : { preset: preset as Exclude<RangePreset, "custom" | "thisMonth"> };
@@ -83,10 +84,10 @@ export function readBoardAddress(params: URLSearchParams) {
     groupId: !repeated && validScope && validGroup ? groupId ?? undefined : undefined,
     pageNum: !invalid && page ? Number(page) : 1,
     pageSize: !repeated && validSize && pageSize ? Number(pageSize) : DEFAULT_PAGE_SIZE };
-  return { query, range, invalid };
+  return { query, range, month: !repeated && validMonth ? month ?? undefined : undefined, invalid };
 }
 
-export function writeBoardAddress(url: URL, query: LeaderboardQuery, range: BoardRange) {
+export function writeBoardAddress(url: URL, query: LeaderboardQuery, range: BoardRange, month?: string) {
   const values = {
     board: query.board === DEFAULT_BOARD ? undefined : query.board,
     range: range.preset === "thisMonth" && !range.explicit ? undefined : range.preset,
@@ -96,6 +97,7 @@ export function writeBoardAddress(url: URL, query: LeaderboardQuery, range: Boar
     pageSize: query.pageSize && query.pageSize !== DEFAULT_PAGE_SIZE ? String(query.pageSize) : undefined,
     scope: query.scope === "all" ? undefined : query.scope,
     groupId: query.groupId,
+    month,
   };
   for (const field of URL_FIELDS) {
     const value = values[field];

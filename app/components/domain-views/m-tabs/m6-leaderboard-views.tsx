@@ -16,6 +16,10 @@ import { perfCountText, perfNote, perfText, type BoardExtra, type PerfCount, typ
 
 export const BOARD_LABEL: Record<SupportBoardKey, string> = { netContribution: "业绩额", firstPayment: "首充人数", customers: "当前绑定客户" };
 
+export function referenceMonthNote(month?: string) {
+  return `业绩额、首充人数是${month ? ` ${month} ` : "这个月"}的参考数。`;
+}
+
 /** 三类榜各一句话：只写数据（跟不跟月份、单位），怎么算收进问号。 */
 export const BOARD_DEFINITION: Record<SupportBoardKey, { line: string; rows: { k: string; v: string }[] }> = {
   netContribution: {
@@ -37,7 +41,7 @@ export const BOARD_DEFINITION: Record<SupportBoardKey, { line: string; rows: { k
     line: "现在的数 · 人",
     rows: [
       { k: "算谁", v: "发布时名下有效绑定的客户，同一位客户只算一次；不是这个月新增。" },
-      { k: "时间", v: "每次发布时重新数，不随所选月份变；表里的业绩额、首充人数是这个月的参考数。" },
+      { k: "时间", v: `每次发布时重新数，不随所选月份变；表里的${referenceMonthNote()}` },
     ],
   },
 };

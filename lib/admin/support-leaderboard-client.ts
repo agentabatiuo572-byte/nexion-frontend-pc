@@ -40,6 +40,17 @@ export function leaderboardRangeDays(from: string, to: string) {
 }
 function version(value: unknown): string { const result = text(value); if (!/^slb-v1:[a-f0-9]{64}$/.test(result)) invalid("version"); return result; }
 function instant(value: unknown): string { const result = text(value); if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,9})?Z$/.test(result) || !Number.isFinite(Date.parse(result)) || new Date(result).toISOString().slice(0, 19) !== result.slice(0, 19)) invalid("instant"); return result; }
+function instantKey(value: string) {
+  const [seconds, fraction = ""] = value.slice(0, -1).split(".");
+  return `${seconds}.${fraction.padEnd(9, "0")}`;
+}
+function midnightKey(day: string, zone: string, nextDay = false) {
+  const nominal = Date.parse(day) + (nextDay ? 86_400_000 : 0);
+  const offset = new Intl.DateTimeFormat("en-US", { timeZone: zone, timeZoneName: "longOffset" })
+    .formatToParts(nominal).find(part => part.type === "timeZoneName")?.value;
+  if (!offset) invalid("businessZone");
+  return instantKey(new Date(`${new Date(nominal).toISOString().slice(0, 19)}${offset === "GMT" ? "Z" : offset.slice(3)}`).toISOString());
+}
 function decimal(value: unknown, signed = false): string | null { if (value === null) return null; const result = text(value); if (!(signed ? /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/ : /^(?:0|[1-9]\d*)(?:\.\d+)?$/).test(result)) invalid("decimal"); return result; }
 const REASON_TEXT: Record<typeof REASONS[number], string> = {
   NONE: "", SOURCE_INCOMPLETE: "部分数据暂不可用", HISTORY_UNKNOWN: "历史记录未同步", ATTRIBUTION_UNKNOWN: "贡献归属未同步", REFUNDS_UNKNOWN: "退款记录未同步", SOURCE_FAILED: "数据暂不可用，请重试", CANDIDATES_INCOMPLETE: "参榜资料还在汇总", METRIC_INCOMPLETE: "成绩还在汇总", HISTORICAL_MONTH: "历史月份不比较每日变化", MONTH_START: "月初暂无同月可比名次", NO_BASELINE: "暂无昨日可比名次", DEFINITION_CHANGED: "统计口径已变化", SCOPE_CHANGED: "统计范围已变化", MEMBERS_CHANGED: "参榜人员已变化", NOT_A_CANDIDATE: "当前账号未参榜", LEADER: "已达到榜首成绩",
@@ -88,7 +99,7 @@ function metadata(r: Record<string, unknown>, q: LeaderboardQuery) {
   };
   if (result.queryVersion !== result.viewVersion || !result.sourceVersion || !result.definitionVersion || Date.parse(result.publishedAt) < Date.parse(result.asOf)
     || (dateRange ? result.board === "customers" || result.rankMonth !== null || result.referenceMonth !== null
-      || Date.parse(dateRange.effectiveFrom) >= Date.parse(dateRange.effectiveTo) || Date.parse(dateRange.effectiveTo) > Date.parse(result.asOf)
+      || instantKey(dateRange.effectiveFrom) >= instantKey(dateRange.effectiveTo) || instantKey(dateRange.effectiveTo) > instantKey(result.asOf)
       : result.board === "customers" ? result.rankMonth !== null : result.rankMonth === null || result.rankMonth !== result.referenceMonth)
     || result.excludedFirstPaymentCustomerCount !== undefined && (result.scope !== "all" || result.refreshFailed)
     || !result.currencies.includes(result.currency) || !result.scopeOptions.some(s => s.scope === result.scope)
@@ -195,8 +206,17 @@ function positiveRankMetric(row: SupportBoardRow, board: LeaderboardMetadata["bo
   const value = (board === "customers" ? row.customers : board === "firstPayment" ? row.firstPayment : row.amount).value;
   return value !== null && !value.startsWith("-") && /[1-9]/.test(value);
 }
-export function parseLeaderboardPage(value: unknown, q: LeaderboardQuery) {
+export function parseLeaderboardPage(value: unknown, q: LeaderboardQuery, dataStart?: string) {
   const r = responseObject(value, META_FIELDS + " total ranked unranked matched pageNum pageSize rows self podium"), meta = metadata(r, q); matches(meta, q);
+  if (meta.dateRange) {
+    const { from, to, effectiveFrom, effectiveTo } = meta.dateRange;
+    if (!dataStart) invalid("rangeDataStart");
+    const dayStart = midnightKey(from, meta.businessZone);
+    const dayEnd = midnightKey(to, meta.businessZone, true);
+    const historyStart = instantKey(dataStart), asOf = instantKey(meta.asOf);
+    if (instantKey(effectiveFrom) !== (dayStart > historyStart ? dayStart : historyStart)
+      || instantKey(effectiveTo) !== (dayEnd < asOf ? dayEnd : asOf)) invalid("effectiveRange");
+  }
   const total = integer(r.total), ranked = integer(r.ranked), unranked = integer(r.unranked), matched = integer(r.matched), pageNum = integer(r.pageNum, 1), pageSize = integer(r.pageSize, 1, 100);
   const rows = unique(array(r.rows, value => row(value, meta)), r => r.id), s = object(r.self, "row gap reason pageNum");
   const self = { row: s.row === null ? null : row(s.row, meta), gap: decimal(s.gap), reason: reason(s.reason), pageNum: s.pageNum === null ? null : integer(s.pageNum, 1) };
@@ -271,18 +291,19 @@ export function locateLeaderboardSelf(page: LeaderboardPage, q: LeaderboardQuery
 export class LeaderboardUpgrading extends Error {
   constructor(readonly leaderboardContract?: typeof LEADERBOARD_RANGE_CONTRACT) { super("数据正在升级"); }
 }
-export class LeaderboardRangeUnavailable extends Error {}
 function oldLeaderboardSelector(error: unknown) {
   return legacyPerformanceSelectorError(error, "SUPPORT_LEADERBOARD_QUERY_INVALID", "SUPPORT_METRIC_VERSION_UNSUPPORTED", "SUPPORT_LEADERBOARD_INVALID_QUERY");
 }
 export function boundLeaderboardSelectorError(error: unknown, query: LeaderboardQuery) {
-  return query.metricVersion === PERFORMANCE_VERSION && !!query.expectedVersion && oldLeaderboardSelector(error);
+  return !query.leaderboardContract && query.metricVersion === PERFORMANCE_VERSION && !!query.expectedVersion && oldLeaderboardSelector(error);
 }
 export const supportLeaderboardClient = {
-  async page(q: LeaderboardQuery, signal?: AbortSignal): Promise<LeaderboardPage> {
+  async page(q: LeaderboardQuery, signal: AbortSignal, { dataStart, negotiateRange, onRangeConfirmed }: {
+    dataStart?: string; negotiateRange: boolean; onRangeConfirmed: () => void;
+  }): Promise<LeaderboardPage> {
     const read = (input: LeaderboardQuery) => supportRequest(`/support-workbench/leaderboard${leaderboardQueryString(input)}`, value => value, { signal });
-    if (q.expectedVersion || q.currency === "UVT") return parseLeaderboardPage(await read(q), q);
-    const monthly = { ...q, leaderboardContract: undefined, from: undefined, to: undefined };
+    if (q.expectedVersion || q.currency === "UVT") return parseLeaderboardPage(await read(q), q, dataStart);
+    const monthly = { ...q, leaderboardContract: undefined, from: undefined, to: undefined, month: q.leaderboardContract ? undefined : q.month };
     const legacy = { ...monthly, metricVersion: undefined };
     const next = { ...q, metricVersion: PERFORMANCE_VERSION } satisfies LeaderboardQuery;
     let accepted = next;
@@ -290,8 +311,21 @@ export const supportLeaderboardClient = {
     try {
       response = await read(next);
     } catch (error) {
-      if (next.leaderboardContract && legacyPerformanceSelectorError(error, "SUPPORT_LEADERBOARD_QUERY_INVALID", "SUPPORT_LEADERBOARD_INVALID_QUERY", "SUPPORT_LEADERBOARD_CONTRACT_UNSUPPORTED", "SUPPORT_METRIC_VERSION_UNSUPPORTED")) {
-        if (next.from || next.month) throw new LeaderboardRangeUnavailable();
+      if (next.leaderboardContract) {
+        const unsupported = (cause: unknown) => cause instanceof SupportClientError && cause.status === 422 && cause.apiCode === 422 && cause.data == null
+          && ["SUPPORT_LEADERBOARD_QUERY_INVALID", "SUPPORT_LEADERBOARD_CONTRACT_UNSUPPORTED", "SUPPORT_METRIC_VERSION_UNSUPPORTED"].includes(cause.backendMessage ?? "");
+        if (!negotiateRange || !unsupported(error)) throw error;
+        // The old backend rejects the marker even on a valid month read. A date-only
+        // rejection does not establish that the server lacks RANGE_V1.
+        if (q.from || q.month) {
+          const probe = await read({ ...monthly, metricVersion: PERFORMANCE_VERSION, leaderboardContract: q.leaderboardContract }).catch(probeError => {
+            if (!unsupported(probeError)) throw probeError;
+          });
+          if (probe !== undefined) {
+            if (performanceObject(probe).leaderboardContract === LEADERBOARD_RANGE_CONTRACT) onRangeConfirmed();
+            throw error;
+          }
+        }
         accepted = { ...monthly, metricVersion: PERFORMANCE_VERSION };
         try { response = await read(accepted); }
         catch (fallbackError) {
@@ -303,9 +337,11 @@ export const supportLeaderboardClient = {
         return parseLeaderboardPage(await read(legacy), legacy);
       }
     }
-    if (accepted.leaderboardContract && performanceObject(response).leaderboardContract === undefined) {
-      if (accepted.from || accepted.month) throw new LeaderboardRangeUnavailable();
-      accepted = { ...accepted, leaderboardContract: undefined };
+    if (accepted.leaderboardContract) {
+      const marker = performanceObject(response).leaderboardContract;
+      if (marker === LEADERBOARD_RANGE_CONTRACT) onRangeConfirmed();
+      else if (marker === undefined && negotiateRange && !accepted.from && !accepted.month) accepted = { ...accepted, leaderboardContract: undefined };
+      else invalid("queryMismatch");
     }
     const generation = performanceGeneration(response);
     if (generation === "UPGRADING") {
@@ -314,10 +350,11 @@ export const supportLeaderboardClient = {
       throw new LeaderboardUpgrading(accepted.leaderboardContract);
     }
     if (generation === "LEGACY") {
+      if (accepted.leaderboardContract) invalid("queryMismatch");
       parseLeaderboardPage(response, legacy);
       return parseLeaderboardPage(await read(legacy), legacy);
     }
-    return parseLeaderboardPage(response, accepted);
+    return parseLeaderboardPage(response, accepted, dataStart);
   },
   detail(agentId: string, q: LeaderboardQuery, signal?: AbortSignal): Promise<LeaderboardDetail> {
     id(agentId);
