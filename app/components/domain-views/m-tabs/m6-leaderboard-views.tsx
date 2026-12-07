@@ -127,9 +127,9 @@ export function Podium({ rows, total, status, onOpen, onViewAll }: {
       : <ol className="m6-podium" data-count={rows.length}>
         {rows.map((row) => {
           const account = agentAccount(row);
-          // 名字和组放不下时省略，悬停看全文（ST-04）；账号单独一行，完整显示。
+          // 账号单独一行，完整显示。
           return <li key={row.id} data-rank={row.rank ?? undefined}>
-            <button type="button" className="m6-podium-card" onClick={() => onOpen(row.id)} aria-label={`${agentText(row)}，${rankText(row)}，查看成绩`} title={`${agentText(row)} · ${row.groupName || "待分组"}`}>
+            <button type="button" className="m6-podium-card" onClick={() => onOpen(row.id)} aria-label={`${agentText(row)}，${rankText(row)}，查看成绩`}>
               <span className="m6-podium-rank">{row.isTied && <small>并列第</small>}<b>{row.rank}</b></span>
               <Avatar row={row} size="lg" />
               <span className="m6-podium-name">{row.name}</span>
