@@ -76,6 +76,10 @@ const DEFAULT_PAGE_SIZE = 20;
 const PAGE_SIZES = [5, 10, 20];
 const URL_FIELDS = ["board", "range", "from", "to", "page", "pageSize", "scope", "groupId", "month"] as const;
 
+function validAddressMonth(month: string, hasRange: boolean) {
+  return !hasRange && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month);
+}
+
 export function readBoardAddress(params: URLSearchParams) {
   const [board, preset, from, to, page, pageSize, scope, groupId, month] = URL_FIELDS.map(field => params.get(field));
   const validBoard = board === null || board === DEFAULT_BOARD || board === "firstPayment" || board === "customers";
@@ -85,7 +89,7 @@ export function readBoardAddress(params: URLSearchParams) {
   const validGroup = groupId === null || scope !== null && scope !== "all" && /^[1-9]\d*$/.test(groupId) && Number.isSafeInteger(Number(groupId));
   const validRange = preset === "custom" ? !rangeProblem(from ?? "", to ?? "")
     : from === null && to === null && (preset === null || RANGE_PRESETS.some(item => item.value === preset));
-  const validMonth = month === null || preset === null && /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(month);
+  const validMonth = month === null || validAddressMonth(month, preset !== null || from !== null || to !== null);
   const repeated = URL_FIELDS.some(field => params.getAll(field).length > 1);
   const invalid = repeated || !validBoard || !validRange || !validPage || !validSize || !validScope || !validGroup || !validMonth;
   const range: BoardRange = !validRange || repeated || preset === null ? DEFAULT_RANGE
@@ -100,16 +104,17 @@ export function readBoardAddress(params: URLSearchParams) {
 }
 
 export function writeBoardAddress(url: URL, query: LeaderboardQuery, range: BoardRange, month?: string) {
+  const preset = range.preset === "thisMonth" && !range.explicit ? undefined : range.preset;
   const values = {
     board: query.board === DEFAULT_BOARD ? undefined : query.board,
-    range: range.preset === "thisMonth" && !range.explicit ? undefined : range.preset,
+    range: preset,
     from: range.preset === "custom" ? range.from : undefined,
     to: range.preset === "custom" ? range.to : undefined,
     page: query.pageNum && query.pageNum > 1 ? String(query.pageNum) : undefined,
     pageSize: query.pageSize && query.pageSize !== DEFAULT_PAGE_SIZE ? String(query.pageSize) : undefined,
     scope: query.scope === "all" ? undefined : query.scope,
     groupId: query.groupId,
-    month,
+    month: month && validAddressMonth(month, preset !== undefined) ? month : undefined,
   };
   for (const field of URL_FIELDS) {
     const value = values[field];

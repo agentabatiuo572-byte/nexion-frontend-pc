@@ -436,6 +436,7 @@ export function M6Leaderboard() {
   const rangeBlocked = !rangeDraft.from || !rangeDraft.to ? "先选开始和结束日期" : draftProblem?.replace(/。$/, "");
   const rangeUnapplied = rangeDraft.open && !(range.preset === "custom" && range.from === rangeDraft.from && range.to === rangeDraft.to);
   const changeRange = (next: BoardRange) => {
+    selectedMonth.current = undefined;
     closeDetail(); setNotice(undefined); setRange(next);
     setQuery(current => ({ ...current, month: undefined, from: undefined, to: undefined, pageNum: 1, expectedVersion: undefined }));
   };
