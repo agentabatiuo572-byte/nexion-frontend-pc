@@ -3,12 +3,12 @@
 /**
  * 机器人详情 ·「团队等级」页签（画板 06）：一张面板，V0～V8 等级条、当前等级和来源；标题行右侧「恢复自动评估」「设等级」。
  * 设等级：单值改动直接在确认框里选目标等级（OP-12），默认选现在的等级（OP-19），选了别的等级才读奖励预览（POST rank/preview，只读）。
- * 写入做到确认框打开为止，onConfirm 是 TODO(impl-c7cmd)。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Change, Field, LevelStrip, Panel, Select } from "@/app/components/rd";
-import { previewRobotRank, type RobotRank, type RobotRankPreview } from "@/lib/admin/robots-api";
+import { previewRobotRank, robotReceiptScope, type RobotRank, type RobotRankPreview } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
+import { useC7CommandDialog } from "../c7-command";
 import { useC7Detail } from "../c7-detail-context";
 import { C7Confirm, C7RobotName } from "../c7-confirm";
 import "./rank.css";
@@ -59,8 +59,18 @@ const rewardText = (preview: RobotRankPreview) => preview.rewards
 type Preview = { rank: RobotRank; state: "loading" } | { rank: RobotRank; state: "error" } | { rank: RobotRank; state: "ready"; data: RobotRankPreview };
 
 export function C7RankTab() {
-  const { detail, canWrite, writeBlocked } = useC7Detail();
+  const { detail, canWrite, writeBlocked, reload, recovery, clearRecovery } = useC7Detail();
   const [dialog, setDialog] = useState<"set" | "restore" | null>(null);
+  const original = recovery?.original;
+  const setRank = original?.kind === "RANK" ? original : undefined;
+  const restore = original?.kind === "RANK_AUTO" ? original : undefined;
+  const active = setRank ? "set" : restore ? "restore" : dialog;
+  const close = () => {
+    setDialog(null);
+    if (setRank || restore) clearRecovery();
+  };
+  const command = useC7CommandDialog(close);
+  const cancel = () => { command.clear(); close(); };
   const auto = detail.rankSource === "AUTO";
   const index = RANKS.indexOf(detail.rank);
 
@@ -82,28 +92,37 @@ export function C7RankTab() {
           </dl>
         </div>
       </Panel>
-      {dialog === "set" && <SetRankConfirm onClose={() => setDialog(null)} />}
-      {dialog === "restore" && (
-        <C7Confirm adjust title={TEXT.restoreTitle(detail.nickname)} impact={TEXT.restoreImpact}
+      {canWrite && active === "set" && <SetRankConfirm key={setRank?.commandKey} initialRank={setRank?.args.body.rank}
+        initialNote={setRank?.args.body.operationNote} onClose={close} />}
+      {canWrite && active === "restore" && (
+        <C7Confirm key={restore?.commandKey} adjust title={TEXT.restoreTitle(detail.nickname)} impact={TEXT.restoreImpact}
           facts={[
             { label: TEXT.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
             { label: TEXT.sourceFact, value: <Change from={SOURCE[detail.rankSource]} to={SOURCE.AUTO} /> },
             { label: TEXT.nowRank, value: TEXT.nowRankValue(detail.rank) },
           ]}
-          confirmLabel={TEXT.confirmRestore}
-          onCancel={() => setDialog(null)}
+          confirmLabel={TEXT.confirmRestore} phase={command.phase} error={command.error}
+          initialNote={restore?.args.body.operationNote} blockedReason={writeBlocked ?? (auto ? TEXT.alreadyAuto : undefined)}
+          onCancel={cancel}
           onConfirm={(note) => {
-            void note;
-            // TODO(impl-c7cmd)：restoreRobotAutoRank(detail.userId, key, { operationNote: note || undefined })；成功 setDialog(null)、reload()，结果未知按 OP-93。
+            if (auto) return;
+            const { userId, userNo, nickname } = detail;
+            void command.submit<"RANK_AUTO">({
+              kind: "RANK_AUTO", scope: robotReceiptScope("RANK_AUTO", userId),
+              args: { userId, body: { operationNote: note || undefined } },
+              targets: [{ userId, userNo, nickname }],
+              origin: { page: "detail", tab: "rank" }, object: TEXT.restore,
+            }, { title: TEXT.restoreTitle(nickname), writeBlocked, onSuccess: () => { close(); void reload(); } });
           }} />
       )}
     </>
   );
 }
 
-function SetRankConfirm({ onClose }: { onClose: () => void }) {
-  const { detail } = useC7Detail();
-  const [target, setTarget] = useState<RobotRank>(detail.rank);
+function SetRankConfirm({ initialRank, initialNote, onClose }: { initialRank?: RobotRank; initialNote?: string; onClose: () => void }) {
+  const { detail, writeBlocked, reload } = useC7Detail();
+  const command = useC7CommandDialog(onClose);
+  const [target, setTarget] = useState<RobotRank>(initialRank ?? detail.rank);
   const [preview, setPreview] = useState<Preview | null>(null);
   const same = target === detail.rank;
   const controllerRef = useRef<AbortController | null>(null);
@@ -151,13 +170,19 @@ function SetRankConfirm({ onClose }: { onClose: () => void }) {
       error={!same && current.state === "error" ? {
         tone: "warn", final: true, title: TEXT.previewFailTitle, text: TEXT.previewFailText,
         action: <Button size="sm" onClick={() => loadPreview(target)}>{TEXT.retry}</Button>,
-      } : undefined}
-      blockedReason={same ? TEXT.same : current.state === "loading" ? TEXT.previewWait : undefined}
-      confirmLabel={TEXT.confirmSet}
+      } : command.error}
+      blockedReason={writeBlocked ?? (same ? TEXT.same : current.state === "loading" ? TEXT.previewWait : undefined)}
+      confirmLabel={TEXT.confirmSet} phase={command.phase} initialNote={initialNote}
       onCancel={onClose}
       onConfirm={(note) => {
-        void note;
-        // TODO(impl-c7cmd)：setRobotRank(detail.userId, { rank: target, operationNote: note || undefined }, key)；成功 onClose()、reload()，结果未知按 OP-93。
+        if (same || !ready) return;
+        const { userId, userNo, nickname } = detail;
+        void command.submit<"RANK">({
+          kind: "RANK", scope: robotReceiptScope("RANK", userId),
+          args: { userId, body: { rank: target, operationNote: note || undefined } },
+          targets: [{ userId, userNo, nickname }],
+          origin: { page: "detail", tab: "rank" }, object: `${TEXT.set} · ${target}`,
+        }, { title: TEXT.setTitle(nickname), writeBlocked, onSuccess: () => { onClose(); void reload(); } });
       }}>
       <Field label={TEXT.target} required>
         {(control) => (

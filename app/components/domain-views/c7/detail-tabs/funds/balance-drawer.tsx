@@ -4,17 +4,19 @@
  * 调余额抽屉和叠在上面的确认框（画板 05 ①～④、⑧、⑨、⑫；OP-12 多个字段的一件事用抽屉，OP-31 确认框叠在抽屉上，取消回到抽屉、草稿还在）。
  * balanceReady=false：余额没读到（ST-36、OP-128），抽屉里给提示和重试，「调余额」停用，原因写在按钮旁。
  * initialDraft：待确认条「重新确认」带回的草稿（画板 05 ⑫），一打开就按现在的余额校验。
- * 写入做到确认框打开为止，onConfirm 是 TODO(impl-c7cmd)。
  */
 import { useRef, useState } from "react";
 import { Wallet } from "lucide-react";
 import { Button, Change, Drawer, Field, Notice, NumberInput, RadioGroup } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
-import type { RobotAsset, RobotDetail } from "@/lib/admin/robots-api";
+import { robotReceiptScope, type RobotAsset, type RobotDetail } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
-import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
+import { toast } from "@/lib/store/ui";
+import { c7CommandError, useC7CommandDialog } from "../../c7-command";
+import { C7Confirm, C7RobotName } from "../../c7-confirm";
+import type { C7DetailReloadOptions } from "../../c7-detail-context";
 import { C7_TEXT } from "../../c7-text";
-import { FUNDS_TEXT as T, money, type BalanceDirection, type BalanceDraft } from "./text";
+import { balanceDoneToast, balancePendingObject, FUNDS_TEXT as T, insufficientError, money, type BalanceDirection, type BalanceDraft } from "./text";
 
 const DECIMAL = /^\d+(?:\.\d+)?$/;
 const scaleOf = (value: string) => value.split(".")[1]?.length ?? 0;
@@ -41,24 +43,27 @@ function compareDecimal(a: string, b: string) {
 const ASSETS: readonly RobotAsset[] = ["USDT", "UVT"];
 const DIRECTIONS: readonly BalanceDirection[] = ["INCREASE", "DECREASE", "SET"];
 
-export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, initialDraft, initialConfirm, onClose }: {
+export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, initialDraft, initialNote, reload, writeBlocked, onClose }: {
   detail: RobotDetail;
   balanceReady: boolean;
   retrying: boolean;
   onRetryBalance: () => void;
   initialDraft?: BalanceDraft;
-  initialConfirm?: { error?: C7ConfirmError; phase?: C7ConfirmPhase };
+  initialNote?: string;
+  reload: (options?: C7DetailReloadOptions) => Promise<boolean>;
+  writeBlocked?: string;
   onClose: () => void;
 }) {
   const initial = useRef<BalanceDraft>(initialDraft ?? { asset: "USDT", direction: "INCREASE", amount: "" });
   const [draft, setDraft] = useState<BalanceDraft>(initial.current);
   /** 离开金额框或点过提交才报错（OP-15）；带回的草稿一打开就报。 */
   const [touched, setTouched] = useState(!!initialDraft);
-  const [confirm, setConfirm] = useState<{ error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(initialConfirm ?? null);
+  const [confirm, setConfirm] = useState(false);
+  const command = useC7CommandDialog(onClose);
   const { asset, direction } = draft;
   const amount = draft.amount.trim();
   const dirty = draft.asset !== initial.current.asset || draft.direction !== initial.current.direction || amount !== initial.current.amount.trim();
-  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, confirm?.phase === "submitting");
+  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, command.phase === "submitting");
   const balance = asset === "USDT" ? detail.usdt : detail.uvt;
   const balanceText = money(balance, asset);
   const invalid = !amount ? undefined
@@ -68,18 +73,40 @@ export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, 
   const fieldError = touched ? invalid : undefined;
   const help = !balanceReady ? undefined : direction === "INCREASE" ? T.helpPositive : direction === "DECREASE" ? T.helpDecrease(balanceText) : T.helpSet(balanceText);
   const after = !DECIMAL.test(amount) ? balance : direction === "SET" ? amount : addDecimal(balance, direction === "DECREASE" ? `-${amount}` : amount);
+  const blockedReason = writeBlocked ?? (!balanceReady ? T.drawerBlocked : undefined);
 
   const submit = (note: string) => {
-    void note;
-    // TODO(impl-c7cmd)：adjustRobotBalance(detail.userId, { asset, direction, amount, operationNote: note || undefined }, key)。
-    // 成功：toast.success(balanceDoneToast(draft))，setConfirm(null)，onClose()，reload()；重读失败按画板 05 ⑤ 标旧数据。
-    // ROBOT_BALANCE_INSUFFICIENT：重读详情，setConfirm({ error: insufficientError(draft, 重读成功没有) })，取消后回到这里按新余额就地报错（画板 05 ③④⑧）。
-    // 提交中 phase="submitting"；超时、断网、5xx：phase="unknown"，关掉后由待确认条接着核对（OP-93，对象用 balancePendingObject(draft)）。
+    if (!amount || invalid) return;
+    const { userId, userNo, nickname } = detail;
+    const submitted = { asset, direction, amount };
+    const title = T.confirmTitle(direction, nickname, asset);
+    void command.submit<"BALANCE">({
+      kind: "BALANCE",
+      scope: robotReceiptScope("BALANCE", userId),
+      args: { userId, body: { ...submitted, operationNote: note || undefined } },
+      targets: [{ userId, userNo, nickname }],
+      origin: { page: "detail", tab: "funds" },
+      object: balancePendingObject(submitted),
+      draft: submitted,
+    }, {
+      title, writeBlocked: blockedReason,
+      onSuccess: () => {
+        onClose();
+        toast.success(balanceDoneToast(submitted));
+        void reload({ staleLine: T.staleAfterWrite(direction) });
+      },
+      onRejected: async (code, message) => {
+        if (code !== "ROBOT_BALANCE_INSUFFICIENT") return c7CommandError(code, title, message);
+        setTouched(true);
+        const refreshed = await reload({ staleLine: T.staleAfterReject(direction) });
+        return insufficientError(submitted, refreshed);
+      },
+    });
   };
 
   return (
     <>
-      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} busy={confirm?.phase === "submitting"} keepOnControls={dirty} icon={Wallet} title={T.adjust} explain={T.drawerExplain}
+      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} busy={command.phase === "submitting"} keepOnControls={dirty} icon={Wallet} title={T.adjust} explain={T.drawerExplain}
         sub={<>{detail.nickname} <span data-mono="">{detail.userNo}</span></>}
         footer={
           <div className="rd-decision">
@@ -88,8 +115,8 @@ export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, 
             {!balanceReady && <span className="c7-funds-foot-reason">{T.drawerBlocked}</span>}
             <Button variant="primary"
               aria-disabled={!balanceReady || (touched && !!invalid) || undefined}
-              disabledReason={balanceReady && !amount ? T.needAmount : undefined}
-              onClick={() => { if (!balanceReady) return; setTouched(true); if (!invalid) setConfirm({}); }}>{T.adjust}</Button>
+              disabledReason={blockedReason ?? (!amount ? T.needAmount : undefined)}
+              onClick={() => { if (blockedReason) return; setTouched(true); if (amount && !invalid) setConfirm(true); }}>{T.adjust}</Button>
           </div>
         }>
         {!balanceReady && (
@@ -121,12 +148,13 @@ export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, 
             {
               label: T.balanceOf(asset),
               value: !balanceReady ? "—"
-                : confirm.error ? balanceText
+                : command.error ? balanceText
                 : <Change from={amountDisplay(balance)} to={money(after, asset)} />,
             },
           ]}
-          confirmLabel={T.confirmLabel[direction]} error={confirm.error} phase={confirm.phase}
-          onCancel={() => setConfirm(null)} onConfirm={submit} />
+          confirmLabel={T.confirmLabel[direction]} error={command.error} phase={command.phase}
+          initialNote={initialNote} blockedReason={blockedReason ?? invalid}
+          onCancel={() => { command.clear(); setConfirm(false); }} onConfirm={submit} />
       )}
       <LeaveDialog guard={leaveGuard} />
     </>

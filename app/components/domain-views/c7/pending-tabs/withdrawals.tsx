@@ -4,7 +4,6 @@
  * 机器人待处理 ·「提现」页签：画板 12 ①～⑤、⑧（审核中的提现列表、右侧处理抽屉、标已到账和退回的确认框）。
  * 外框传 reloadKey（页头「刷新」后加 1，按它重读）、canWrite（没有修改权限时决定区整个不显示，OP-124）、onDecided（处理完让外框重读两个页签的数量）。
  * 读取：打开时读一页，翻页、刷新重读；抽屉打开时读这个机器人的详情拿余额（退回的前后值要用）。网址、迟到响应保护归 impl-c7read。
- * 写入：做到 C7Confirm 打开为止，onConfirm 是 TODO(impl-c7cmd)；成功后调 afterDecided（重读列表、外框数量，抽屉跳到下一条）。
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, Wallet } from "lucide-react";
@@ -13,8 +12,9 @@ import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-ti
 import { fetchPendingRobotWithdrawals, fetchRobotDetail, type RobotDetail, type RobotPage, type RobotPendingWithdrawal } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import type { C7ConfirmError, C7ConfirmPhase } from "../c7-confirm";
-import { C7_DECIDE_TEXT, C7WithdrawalDecideConfirm, c7FeeParts as feeParts, c7Money as money, c7WithdrawalMethod as method, c7Zero as zero, type C7WithdrawalDecide as Decide } from "../detail-tabs/withdrawals/decide";
+import { c7RowLock, useC7CommandJournal } from "../c7-command";
+import type { C7ConfirmError } from "../c7-confirm";
+import { C7_DECIDE_TEXT, C7WithdrawalDecideConfirm, c7FeeParts as feeParts, c7Money as money, c7WithdrawalMethod as method, c7Zero as zero, useC7WithdrawalCommand, type C7WithdrawalDecide as Decide } from "../detail-tabs/withdrawals/decide";
 import "./withdrawals.css";
 
 export interface C7PendingTabProps {
@@ -66,6 +66,7 @@ function CopyValue({ label, value, children }: { label: string; value: string; c
 }
 
 export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7PendingTabProps) {
+  const { originals } = useC7CommandJournal();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [list, setList] = useState<RobotPage<Row> | "error" | null>(null);
@@ -116,7 +117,7 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
   const index = rows.findIndex((row) => row.withdrawalNo === openNo);
   const current = index >= 0 ? rows[index] : undefined;
   const total = list && list !== "error" ? list.total : rows.length;
-  /** 处理成功后（impl-c7cmd 调）：外框重读数量，列表重读，抽屉停在同一位，也就是原来的下一条。 */
+  /** 处理成功后外框重读数量，列表重读，抽屉停在同一位，也就是原来的下一条。 */
   const afterDecided = () => { onDecided(); setAdvanceTo({ index, after: list }); void load(); };
 
   return (
@@ -139,6 +140,7 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
             <tbody>
               {list === null ? <TableLoading columns={6} /> : rows.map((row) => {
                 const [fee, fee2] = feeParts(row);
+                const lock = canWrite ? c7RowLock(originals, row.userId) : undefined;
                 return (
                   <Tr key={row.withdrawalNo} selected={row.withdrawalNo === openNo} onOpen={() => setOpenNo(row.withdrawalNo)}>
                     <Td sticky="start"><Cell main={row.nickname} sub={<span data-mono="">{row.userNo}</span>} title={row.nickname} /></Td>
@@ -146,7 +148,7 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
                     <Td align="right"><Cell num main={money(row.amountUsdt, "USDT")} /></Td>
                     <Td align="right"><Cell num main={fee ? money(fee.value, fee.unit) : money("0")} sub={fee2 && money(fee2.value, fee2.unit)} /></Td>
                     <Td><ListTime value={row.submittedAt} /></Td>
-                    <Td sticky="end"><Button size="sm" onClick={() => setOpenNo(row.withdrawalNo)}>{canWrite ? TEXT.handle : TEXT.view}</Button></Td>
+                    <Td sticky="end"><Button size="sm" disabledReason={lock} onClick={() => setOpenNo(row.withdrawalNo)}>{canWrite ? TEXT.handle : TEXT.view}</Button></Td>
                   </Tr>
                 );
               })}
@@ -161,6 +163,7 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
       {current && (
         <WithdrawalDrawer key={current.withdrawalNo} row={current} position={(page - 1) * pageSize + index + 1} total={total}
           canWrite={canWrite} reloadKey={reloadKey}
+          lock={c7RowLock(originals, current.userId)} listLoading={loading}
           nav={{
             hasPrev: index > 0 || page > 1,
             hasNext: index < rows.length - 1 || page * pageSize < total,
@@ -175,19 +178,23 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
   );
 }
 
-function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onClose, onRefreshList, afterDecided }: {
+function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, lock, listLoading, nav, onClose, onRefreshList, afterDecided }: {
   row: Row;
   position: number;
   total: number;
   canWrite: boolean;
   reloadKey: number;
+  lock?: string;
+  listLoading: boolean;
   nav: { hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void };
   onClose: () => void;
   onRefreshList: () => void;
-  afterDecided: (decision: Decide) => void;
+  afterDecided: () => void;
 }) {
   const [detail, setDetail] = useState<RobotDetail | "error" | null>(null);
-  const [confirm, setConfirm] = useState<{ action: Decide; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
+  const [action, setAction] = useState<Decide | null>(null);
+  const command = useC7WithdrawalCommand(() => setAction(null));
+  const cancel = () => { command.clear(); setAction(null); };
   const detailSeq = useRef(0);
   const detailController = useRef<AbortController | null>(null);
   const loadDetail = useCallback(async () => {
@@ -212,34 +219,41 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
 
   const bank = row.rail === "BANK";
   const balance = detail && detail !== "error" ? detail : null;
+  const writeBlocked = lock ?? (listLoading ? "正在加载…" : undefined);
+  const returnBlocked = writeBlocked ?? (balance ? undefined : detail === "error" ? TEXT.returnBlocked : TEXT.returnLoading);
 
   const submit = (note: string) => {
-    void note;
-    // TODO(impl-c7cmd)：confirm.action 是 "return" 调 returnRobotWithdrawal(row.withdrawalNo, key, { operationNote })，"arrive" 调 markRobotWithdrawalArrived。
-    // 成功：toast.success(action === "return" ? TEXT.doneReturn : TEXT.doneArrive)，setConfirm(null)，afterDecided(action)。
-    // ROBOT_PENDING_ALREADY_DECIDED：setConfirm({ action, error: decidedError(action) })。提交中、结果未知走 C7Confirm 的 phase。
+    if (!action || row.status !== "REVIEWING") return;
+    command.decide({
+      action, withdrawalNo: row.withdrawalNo, robot: row, page: "pending", note,
+      writeBlocked: action === "return" ? returnBlocked : writeBlocked,
+      alreadyDecided: () => decidedError(action),
+      onSuccess: () => {
+        setAction(null);
+        toast.success(action === "return" ? TEXT.doneReturn : TEXT.doneArrive);
+        afterDecided();
+      },
+    });
   };
   const decidedError = (action: Decide): C7ConfirmError => ({
     tone: "warn",
     final: true,
     title: action === "return" ? TEXT.decidedReturn : TEXT.decidedArrive,
     text: TEXT.decided,
-    action: <Button size="sm" onClick={() => { setConfirm(null); onRefreshList(); }}>{TEXT.refreshList}</Button>,
+    action: <Button size="sm" onClick={() => { cancel(); onRefreshList(); }}>{TEXT.refreshList}</Button>,
   });
-  void decidedError;
-  void afterDecided;
 
   return (
     <>
-      <Drawer open onClose={onClose} icon={Wallet} tone="role-2" title={bank ? "银行卡提现" : "USDT 提现"}
+      <Drawer open onClose={onClose} busy={command.phase === "submitting"} icon={Wallet} tone="role-2" title={bank ? "银行卡提现" : "USDT 提现"}
         sub={<>{row.nickname} <span data-mono="">{row.userNo}</span> · 第 {position} / {total} 条</>}
         nav={nav}
         footer={canWrite && (
-          <Decision note={TEXT.decideNote}
+          <Decision note={lock ?? TEXT.decideNote}
             danger={detail === "error"
               ? <span className="c7p-withdrawals-blocked"><Button variant="danger-outline" aria-disabled>{TEXT.returnLabel}</Button><span className="c7p-withdrawals-blocked-text">{TEXT.returnBlocked}</span></span>
-              : <Button variant="danger-outline" disabledReason={balance ? undefined : TEXT.returnLoading} onClick={() => setConfirm({ action: "return" })}>{TEXT.returnLabel}</Button>}
-            others={<Button variant="secondary" onClick={() => setConfirm({ action: "arrive" })}>{TEXT.arriveLabel}</Button>} />
+              : <Button variant="danger-outline" disabledReason={returnBlocked} onClick={() => setAction("return")}>{TEXT.returnLabel}</Button>}
+            others={<Button variant="secondary" disabledReason={writeBlocked} onClick={() => setAction("arrive")}>{TEXT.arriveLabel}</Button>} />
         )}>
         <JudgmentPoints rows={[
           { label: "金额", value: `${amountDisplay(row.amountUsdt)} USDT · 手续费 ${feeText(row)}` },
@@ -270,9 +284,10 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
           </Facts>
         </Fold>
       </Drawer>
-      {confirm && (
-        <C7WithdrawalDecideConfirm action={confirm.action} row={row} robot={row} balance={balance}
-          error={confirm.error} phase={confirm.phase} onCancel={() => setConfirm(null)} onConfirm={submit} />
+      {canWrite && action && (
+        <C7WithdrawalDecideConfirm action={action} row={row} robot={row} balance={balance}
+          error={command.error} phase={command.phase} blockedReason={action === "return" ? returnBlocked : writeBlocked}
+          onCancel={cancel} onConfirm={submit} />
       )}
     </>
   );

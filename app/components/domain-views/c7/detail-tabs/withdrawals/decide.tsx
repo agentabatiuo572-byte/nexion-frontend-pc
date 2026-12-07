@@ -5,8 +5,9 @@
  * 从 pending-tabs/withdrawals.tsx 原样抽出：样子、文字和前后值算法都不变。
  */
 import { Change } from "@/app/components/rd";
-import type { Withdrawal } from "@/lib/admin/robots-api";
+import { robotReceiptScope, type RobotRef, type Withdrawal } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
+import { c7CommandError, useC7CommandDialog } from "../../c7-command";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
 
 export type C7WithdrawalDecide = "return" | "arrive";
@@ -29,6 +30,35 @@ export const C7_DECIDE_TEXT = {
   doneReturn: "已退回这笔提现", // （加）成功提示
   doneArrive: "已标为已到账", // （加）成功提示
 } as const;
+
+export function useC7WithdrawalCommand(onClose: () => void) {
+  const command = useC7CommandDialog(onClose);
+
+  function decide({
+    action, withdrawalNo, robot, page, note, writeBlocked, onSuccess, alreadyDecided,
+  }: {
+    action: C7WithdrawalDecide; withdrawalNo: string; robot: RobotRef; page: "detail" | "pending";
+    note: string; writeBlocked?: string; onSuccess: () => void; alreadyDecided: () => C7ConfirmError;
+  }) {
+    const returning = action === "return";
+    const kind = returning ? "WITHDRAWAL_RETURN" : "WITHDRAWAL_ARRIVE";
+    const title = returning ? C7_DECIDE_TEXT.returnTitle : C7_DECIDE_TEXT.arriveTitle;
+    const label = returning ? C7_DECIDE_TEXT.returnLabel : C7_DECIDE_TEXT.arriveLabel;
+    const { userId, userNo, nickname } = robot;
+    void command.submit<"WITHDRAWAL_ARRIVE" | "WITHDRAWAL_RETURN">({
+      kind, scope: robotReceiptScope(kind, withdrawalNo),
+      args: { withdrawalNo, body: { operationNote: note } },
+      targets: [{ userId, userNo, nickname }],
+      origin: { page, tab: "withdrawals" }, object: `${label} · ${withdrawalNo}`,
+    }, {
+      title, writeBlocked, onSuccess,
+      onRejected: (code, message) => code === "ROBOT_PENDING_ALREADY_DECIDED" ? alreadyDecided()
+        : c7CommandError(code, title, message),
+    });
+  }
+
+  return { ...command, decide };
+}
 
 export const c7Zero = (value: string) => /^[+-]?0*(?:\.0*)?$/.test(value);
 
@@ -58,13 +88,15 @@ export const c7Money = (value: string, unit?: string) => (
 );
 
 /** 退回和标已到账的确认框。balance 是这个机器人现在的余额（退回要用它算前后值）。 */
-export function C7WithdrawalDecideConfirm({ action, row, robot, balance, error, phase, returnFocus, onCancel, onConfirm }: {
+export function C7WithdrawalDecideConfirm({ action, row, robot, balance, error, phase, blockedReason, initialNote, returnFocus, onCancel, onConfirm }: {
   action: C7WithdrawalDecide;
   row: Withdrawal;
   robot: { nickname: string; userNo: string };
   balance: { usdt: string; uvt: string } | null;
   error?: C7ConfirmError;
   phase?: C7ConfirmPhase;
+  blockedReason?: string;
+  initialNote?: string;
   returnFocus?: () => HTMLElement | null;
   onCancel: () => void;
   onConfirm: (note: string) => void;
@@ -83,7 +115,7 @@ export function C7WithdrawalDecideConfirm({ action, row, robot, balance, error, 
           { label: "USDT 余额", value: <Change from={amountDisplay(balance.usdt)} to={`${amountDisplay(c7AddDecimal(balance.usdt, row.amountUsdt))} USDT`} /> },
           ...(c7Zero(row.feeUvt) ? [] : [{ label: "UVT 余额", value: <Change from={amountDisplay(balance.uvt)} to={`${amountDisplay(c7AddDecimal(balance.uvt, row.feeUvt))} UVT`} /> }]),
         ]}
-        confirmLabel={T.returnConfirm} error={error} phase={phase} returnFocus={returnFocus}
+        confirmLabel={T.returnConfirm} error={error} phase={phase} blockedReason={blockedReason} initialNote={initialNote} returnFocus={returnFocus}
         onCancel={onCancel} onConfirm={onConfirm} />
     );
   }
@@ -91,7 +123,7 @@ export function C7WithdrawalDecideConfirm({ action, row, robot, balance, error, 
     <C7Confirm irreversible title={T.arriveTitle} impact={T.arriveImpact}
       lead={{ label: "提现金额", value: amountDisplay(row.amountUsdt), unit: "USDT" }}
       facts={[{ label: "机器人", value: robotValue }, { label: "提现单", value: order }]}
-      confirmLabel={T.arriveConfirm} error={error} phase={phase} returnFocus={returnFocus}
+      confirmLabel={T.arriveConfirm} error={error} phase={phase} blockedReason={blockedReason} initialNote={initialNote} returnFocus={returnFocus}
       onCancel={onCancel} onConfirm={onConfirm} />
   );
 }

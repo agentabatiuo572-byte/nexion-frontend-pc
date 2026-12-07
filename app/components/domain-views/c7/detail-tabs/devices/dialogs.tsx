@@ -2,7 +2,6 @@
 
 /**
  * 「设备」页签的写操作（画板 07 ①～⑦）：发设备抽屉和它的确认框、补历史收益确认框和结果面板、改单台日收益。
- * 每个框的 onConfirm 只到这里为止，发请求、读回、结果未知归 impl-c7cmd（TODO(impl-c7cmd)）；phase、error 由调用方传进来。
  * 发设备、补历史收益不能撤销（PRD 第 6 节操作方式），按 C7Confirm 的 irreversible；发设备抽屉里打开它的按钮不用绿色主按钮（08 DT-20）。
  */
 import { useEffect, useRef, useState } from "react";
@@ -10,18 +9,18 @@ import { CircleCheck, Server } from "lucide-react";
 import { Button, Check, CheckGroup, Drawer, Fact, Facts, Field, Input, Modal, Notice, NumberInput, Select } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { amountDisplay } from "@/lib/format";
-import { fetchRobotOptions, type Device, type RobotBackfillResult, type RobotDetail, type RobotOptions } from "@/lib/admin/robots-api";
+import {
+  fetchRobotOptions, robotReceiptScope, type Device, type RobotBackfillRequest, type RobotBackfillResult,
+  type RobotDailyEarningRequest, type RobotDetail, type RobotGrantDevicesRequest, type RobotOptions,
+} from "@/lib/admin/robots-api";
+import { c7CommandError, useC7CommandDialog } from "../../c7-command";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
 import { C7_TEXT } from "../../c7-text";
 import { C7_DEVICES_TEXT as T } from "./text";
 
-export interface C7DeviceDialogResult {
-  phase?: C7ConfirmPhase;
-  error?: C7ConfirmError;
-}
-
-interface DialogProps extends C7DeviceDialogResult {
+interface DialogProps {
   detail: RobotDetail;
+  writeBlocked?: string;
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
 }
@@ -29,6 +28,10 @@ interface DialogProps extends C7DeviceDialogResult {
 type Product = RobotOptions["products"][number];
 
 const robotFact = (detail: RobotDetail) => ({ label: T.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> });
+
+function deviceCommandMeta({ userId, userNo, nickname }: RobotDetail) {
+  return { targets: [{ userId, userNo, nickname }], origin: { page: "detail", tab: "devices" } as const };
+}
 
 /** 越南业务日（UTC+7）的 YYYY-MM-DD：设备购买日期和补历史收益都按它（PRD 6.3 日期口径）。 */
 export const vietnamDay = (timestamp: number) => new Date(timestamp + 7 * 3_600_000).toISOString().slice(0, 10);
@@ -50,17 +53,25 @@ const isDecimal = (value: string) => /^\d+(\.\d+)?$/.test(value.trim());
 
 interface GrantDraft { skuId: string; quantity: string; purchasedAt: string; settleUpline: boolean }
 
-export function C7GrantDrawer({ detail, slots, phase, error, onClose }: Omit<DialogProps, "returnFocus"> & { slots: RobotDetail["slots"] }) {
+export function C7GrantDrawer({ detail, slots, writeBlocked, initialDraft, onClose, onDone }: Omit<DialogProps, "returnFocus"> & {
+  slots: RobotDetail["slots"];
+  initialDraft?: RobotGrantDevicesRequest;
+  onDone: () => void;
+}) {
   const today = vietnamDay(Date.now());
   const registeredDay = vietnamDay(Date.parse(detail.registeredAt));
   const hasSponsor = !!detail.sponsor;
   const [options, setOptions] = useState<Product[] | null>(null);
   const [optionsFailed, setOptionsFailed] = useState(false);
   const [optionsKey, setOptionsKey] = useState(0);
-  const initial = useRef<GrantDraft>({ skuId: "", quantity: "1", purchasedAt: today, settleUpline: hasSponsor });
+  const initial = useRef<GrantDraft>({
+    skuId: initialDraft?.skuId ?? "", quantity: String(initialDraft?.quantity ?? 1),
+    purchasedAt: initialDraft?.purchasedAt ?? today, settleUpline: initialDraft?.settleUpline ?? true,
+  });
   const [draft, setDraft] = useState<GrantDraft>(initial.current);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [confirming, setConfirming] = useState(false);
+  const command = useC7CommandDialog(onClose);
   const submitRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -92,22 +103,34 @@ export function C7GrantDrawer({ detail, slots, phase, error, onClose }: Omit<Dia
     || draft.quantity !== initial.current.quantity
     || draft.purchasedAt !== initial.current.purchasedAt
     || draft.settleUpline !== initial.current.settleUpline;
-  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, phase === "submitting");
+  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, command.phase === "submitting");
   const free = Math.max(0, slots.cap - slots.used);
   const submit = () => {
     if (Object.keys(errors).length) { setTouched({ skuId: true, quantity: true, purchasedAt: true }); return; }
     setConfirming(true);
   };
+  const confirm = (note: string) => {
+    if (!product || Object.keys(errors).length) return;
+    const { userId } = detail;
+    void command.submit<"DEVICES_GRANT">({
+      kind: "DEVICES_GRANT", scope: robotReceiptScope("DEVICES_GRANT", userId),
+      args: { userId, body: {
+        skuId: product.skuId, quantity, purchasedAt: draft.purchasedAt,
+        settleUpline: hasSponsor ? draft.settleUpline : undefined, operationNote: note,
+      } },
+      ...deviceCommandMeta(detail), object: `${T.grant} · ${product.name} × ${quantity}`,
+    }, { title: T.grantTitle(detail.nickname), writeBlocked, onSuccess: onDone });
+  };
 
   return (
     <>
-      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} title={T.grant} icon={Server} tone="role-other" busy={phase === "submitting"} keepOnControls={dirty}
+      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} title={T.grant} icon={Server} tone="role-other" busy={command.phase === "submitting"} keepOnControls={dirty}
         sub={<>{detail.nickname} <span data-mono="">{detail.userNo}</span></>}
         footer={(
           <div className="rd-decision">
             <Button variant="secondary" onClick={leaveGuard.askClose}>{C7_TEXT.cancel}</Button>
             <span className="rd-decision-spacer" />
-            <Button ref={submitRef} variant="danger-outline" disabledReason={options ? undefined : optionsFailed ? T.productFailed : T.productLoading} onClick={submit}>{T.grant}</Button>
+            <Button ref={submitRef} variant="danger-outline" disabledReason={writeBlocked ?? (optionsFailed ? T.productFailed : options ? undefined : T.productLoading)} onClick={submit}>{T.grant}</Button>
           </div>
         )}>
         <div className="c7-devices-form">
@@ -136,16 +159,18 @@ export function C7GrantDrawer({ detail, slots, phase, error, onClose }: Omit<Dia
       </Drawer>
       {confirming && product && (
         <C7GrantConfirm detail={detail} product={product} quantity={quantity} purchasedAt={draft.purchasedAt}
-          settleUpline={hasSponsor && draft.settleUpline} fullSlots={free === 0} phase={phase} error={error}
-          returnFocus={() => submitRef.current} onClose={() => setConfirming(false)} />
+          settleUpline={hasSponsor && draft.settleUpline} fullSlots={free === 0} phase={command.phase} error={command.error}
+          writeBlocked={writeBlocked} initialNote={initialDraft?.operationNote}
+          returnFocus={() => submitRef.current} onClose={() => { command.clear(); setConfirming(false); }} onConfirm={confirm} />
       )}
       <LeaveDialog guard={leaveGuard} />
     </>
   );
 }
 
-function C7GrantConfirm({ detail, product, quantity, purchasedAt, settleUpline, fullSlots, phase, error, returnFocus, onClose }: DialogProps & {
+function C7GrantConfirm({ detail, product, quantity, purchasedAt, settleUpline, fullSlots, phase, error, returnFocus, onClose, writeBlocked, initialNote, onConfirm }: DialogProps & {
   product: Product; quantity: number; purchasedAt: string; settleUpline: boolean; fullSlots: boolean;
+  phase: C7ConfirmPhase; error?: C7ConfirmError; initialNote?: string; onConfirm: (note: string) => void;
 }) {
   const price = amountDisplay(product.priceUsdt);
   const settle = !detail.sponsor ? T.settleNone : settleUpline ? T.settleYes(detail.sponsor.nickname) : T.settleNo;
@@ -160,18 +185,18 @@ function C7GrantConfirm({ detail, product, quantity, purchasedAt, settleUpline, 
         { label: T.settleUpline, value: settle },
       ]}
       confirmLabel={T.grantConfirm} phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
-      onConfirm={(note) => {
-        // TODO(impl-c7cmd): grantRobotDevices(detail.userId, { skuId: product.skuId, quantity, purchasedAt, settleUpline, operationNote: note }, key)，
-        // 成功后关抽屉、重读设备列表并 reload()；拒绝写回 error，抽屉里的草稿保留（OP-31）。
-        void note;
-      }} />
+      initialNote={initialNote} blockedReason={writeBlocked} onConfirm={onConfirm} />
   );
 }
 
 /* ───────── 补历史收益（画板 07 ④⑤） ───────── */
 
-export function C7BackfillConfirm({ detail, running, phase, error, returnFocus, onClose }: DialogProps & { running: number }) {
-  const [days, setDays] = useState("30");
+export function C7BackfillConfirm({ detail, running, returnFocus, writeBlocked, initialDraft, onClose, onDone, onRefresh }: DialogProps & {
+  running: number; initialDraft?: RobotBackfillRequest;
+  onDone: (result: RobotBackfillResult) => void; onRefresh: () => Promise<void>;
+}) {
+  const command = useC7CommandDialog(onClose);
+  const [days, setDays] = useState(String(initialDraft?.days ?? 30));
   const [left, setLeft] = useState(false);
   const value = Number(days);
   const problem = /^\d+$/.test(days) && value >= 1 && value <= 90 ? undefined : T.daysError;
@@ -182,12 +207,23 @@ export function C7BackfillConfirm({ detail, running, phase, error, returnFocus, 
         { label: T.backfillDays, value: T.backfillDaysValue(problem ? "—" : days) },
         { label: T.title, value: T.backfillDevices(running) },
       ]}
-      confirmLabel={T.backfillConfirm} blockedReason={problem ? <span className="rd-sr-only">{problem}</span> : undefined}
-      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      confirmLabel={T.backfillConfirm} blockedReason={writeBlocked ?? (problem ? <span className="rd-sr-only">{problem}</span> : undefined)}
+      phase={command.phase} error={command.error} initialNote={initialDraft?.operationNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): backfillRobotEarnings(detail.userId, { days: value, operationNote: note }, key)，成功后关框、打开 C7BackfillResult、重读设备列表并 reload()。
-        // 被拒时已补的日期保留（PRD 第 7 节回执说明），拒绝文字按读回写，不写成「没有补」。
-        void note;
+        if (problem) return;
+        const { userId, nickname } = detail;
+        const title = T.backfillTitle(nickname);
+        void command.submit<"EARNINGS_BACKFILL">({
+          kind: "EARNINGS_BACKFILL", scope: robotReceiptScope("EARNINGS_BACKFILL", userId),
+          args: { userId, body: { days: value, operationNote: note } },
+          ...deviceCommandMeta(detail), object: `${T.backfill} · ${T.backfillDaysValue(days)}`,
+        }, {
+          title, writeBlocked, onSuccess: onDone,
+          onRejected: async (code, message) => {
+            await onRefresh();
+            return c7CommandError(code, title, message);
+          },
+        });
       }}>
       <Field label={T.daysField} required error={left ? problem : undefined} help={left && problem ? undefined : T.daysRange}>
         <NumberInput aria-label={T.daysField} unit={T.unitDay} min={1} max={90} step={1} value={days}
@@ -217,24 +253,34 @@ export function C7BackfillResult({ result, onClose }: { result: RobotBackfillRes
 
 /* ───────── 改单台日收益（画板 07 ⑥⑦） ───────── */
 
-export function C7DailyEarningConfirm({ detail, device, phase, error, returnFocus, onClose }: DialogProps & { device: Device }) {
+export function C7DailyEarningConfirm({ detail, device, returnFocus, writeBlocked, initialDraft, onClose, onDone }: DialogProps & {
+  device: Device; initialDraft?: RobotDailyEarningRequest; onDone: () => void;
+}) {
+  const command = useC7CommandDialog(onClose);
   // 两个值一起改：预填现在的值，只改一项时另一项不用重打（OP-19 管单值输入，见报告）。
-  const [usdt, setUsdt] = useState(amountDisplay(device.dailyUsdt).replace(/,/g, ""));
-  const [uvt, setUvt] = useState(amountDisplay(device.dailyUvt).replace(/,/g, ""));
+  const [usdt, setUsdt] = useState(initialDraft?.dailyUsdt ?? amountDisplay(device.dailyUsdt).replace(/,/g, ""));
+  const [uvt, setUvt] = useState(initialDraft?.dailyUvt ?? amountDisplay(device.dailyUvt).replace(/,/g, ""));
   const [left, setLeft] = useState<Record<string, boolean>>({});
   const usdtProblem = isDecimal(usdt) ? undefined : T.dailyError("USDT");
   const uvtProblem = isDecimal(uvt) ? undefined : T.dailyError("UVT");
-  const same = !usdtProblem && !uvtProblem && Number(usdt) === Number(device.dailyUsdt) && Number(uvt) === Number(device.dailyUvt);
+  const same = !usdtProblem && !uvtProblem
+    && amountDisplay(usdt) === amountDisplay(device.dailyUsdt) && amountDisplay(uvt) === amountDisplay(device.dailyUvt);
   const blocked = usdtProblem || uvtProblem;
   return (
     <C7Confirm adjust title={T.dailyTitle(deviceCode(device))} impact={T.dailyImpact}
       facts={[robotFact(detail), { label: T.colDevice, value: `${device.productName} · ${deviceCode(device)}` }]}
       confirmLabel={T.dailyConfirm}
-      blockedReason={same ? T.dailySame : blocked ? <span className="rd-sr-only">{blocked}</span> : undefined}
-      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      blockedReason={writeBlocked ?? (same ? T.dailySame : blocked ? <span className="rd-sr-only">{blocked}</span> : undefined)}
+      phase={command.phase} error={command.error} initialNote={initialDraft?.operationNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): updateRobotDailyEarning(device.deviceId, { dailyUsdt: usdt, dailyUvt: uvt, operationNote: note }, key)，成功后关框并重读设备列表。
-        void note;
+        if (blocked || same) return;
+        const { deviceId } = device;
+        const title = T.dailyTitle(deviceCode(device));
+        void command.submit<"DEVICE_DAILY_EARNING">({
+          kind: "DEVICE_DAILY_EARNING", scope: robotReceiptScope("DEVICE_DAILY_EARNING", deviceId),
+          args: { deviceId, body: { dailyUsdt: usdt.trim(), dailyUvt: uvt.trim(), operationNote: note } },
+          ...deviceCommandMeta(detail), object: title,
+        }, { title, writeBlocked, onSuccess: onDone });
       }}>
       <div className="c7-devices-pair">
         <Field label={T.dailyUsdt} required error={left.usdt ? usdtProblem : undefined} help={left.usdt && usdtProblem ? undefined : T.dailyNow(amountDisplay(device.dailyUsdt), "USDT")}>

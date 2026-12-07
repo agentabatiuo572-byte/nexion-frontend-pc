@@ -4,7 +4,6 @@
  * 机器人详情 ·「资金」页签（画板 05）：资金流水表（币种筛选、清除筛选、翻页），标题行右侧「调余额」开抽屉，确认框叠在抽屉上。
  * 读取只做最简单的一次：打开时读一页，换币种、翻页、页头刷新（detail 换了一份）重读；网址和迟到响应归 impl-c7read。
  * 余额来自外框的详情（useC7Detail）。写成功或被拒后重读余额失败时，页面按旧数据处理（ST-36、OP-128）：
- * 外框现在读失败会整页换成错误卡，还报不出「旧数据」，balance 状态先留在这里，由 impl-c7read / impl-c7cmd 接（见报告）。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BlockState, Button, FilterBar, ListTime, Notice, Pager, Panel, Select, Table, TableLoading, Td, Th } from "@/app/components/rd";
@@ -26,13 +25,13 @@ function balanceState(stale: boolean, loadedAt: number, staleLine?: string): Bal
 }
 
 export function C7FundsTab() {
-  const { detail, loadedAt, stale, staleLine, canWrite, writeBlocked, reload, reloading } = useC7Detail();
+  const { detail, loadedAt, stale, staleLine, canWrite, writeBlocked, reload, reloading, recovery, clearRecovery } = useC7Detail();
   const [asset, setAsset] = useState<"" | RobotAsset>("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [bills, setBills] = useState<RobotPage<RobotBill> | "error" | null>(null);
   const [loading, setLoading] = useState(true);
-  const [drawer, setDrawer] = useState<{ draft?: BalanceDraft; confirm?: Parameters<typeof BalanceDrawer>[0]["initialConfirm"] } | null>(null);
+  const [drawer, setDrawer] = useState(false);
   const reqSeq = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
   const prevQueryKey = useRef("");
@@ -72,6 +71,11 @@ export function C7FundsTab() {
   const balanceReady = balance.kind === "fresh";
   const blocked = writeBlocked ?? (balance.kind === "stale" ? T.blockedStale : balance.kind === "failed" ? T.blockedFailed : undefined);
   const clear = () => { setAsset(""); setPage(1); };
+  const original = recovery?.original.kind === "BALANCE" ? recovery.original : undefined;
+  const close = () => {
+    setDrawer(false);
+    if (original) clearRecovery();
+  };
 
   return (
     <>
@@ -86,7 +90,7 @@ export function C7FundsTab() {
           <>
             {blocked && <span className="c7-funds-reason">{blocked}</span>}
             {balance.kind === "failed" && !writeBlocked && <Button size="sm" loading={reloading} loadingText="重试中…" onClick={() => void reload()}>{T.retry}</Button>}
-            <Button size="sm" aria-disabled={blocked ? true : undefined} onClick={blocked ? undefined : () => setDrawer({})}>{T.adjust}</Button>
+            <Button size="sm" aria-disabled={blocked ? true : undefined} onClick={blocked ? undefined : () => setDrawer(true)}>{T.adjust}</Button>
           </>
         )}>
         <div className="c7-funds-filter">
@@ -127,9 +131,10 @@ export function C7FundsTab() {
           </>
         )}
       </Panel>
-      {drawer && (
-        <BalanceDrawer detail={detail} balanceReady={balanceReady} retrying={reloading} onRetryBalance={() => void reload()}
-          initialDraft={drawer.draft} initialConfirm={drawer.confirm} onClose={() => setDrawer(null)} />
+      {canWrite && (drawer || original) && (
+        <BalanceDrawer key={original?.commandKey} detail={detail} balanceReady={balanceReady} retrying={reloading}
+          writeBlocked={blocked} reload={reload} onRetryBalance={() => void reload()}
+          initialDraft={original?.draft as BalanceDraft | undefined} initialNote={original?.args.body.operationNote} onClose={close} />
       )}
     </>
   );

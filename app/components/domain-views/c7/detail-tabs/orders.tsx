@@ -4,15 +4,16 @@
  * 机器人详情 ·「订单」页签（画板 09 ①②）：一张订单表，只有 App 里用余额买的已付订单（接口给 refundable）有「退款」，
  * 后台发设备和等级奖励的订单金额下面写「不扣余额」，没有退款按钮（PRD 第 6.3 节，画板 09 ①）。
  * 读取：打开时读一页，翻页、页头「刷新」（详情重读，detail 换新）后重读。网址、迟到响应保护归 impl-c7read。
- * 写入：做到 C7Confirm 打开为止，onConfirm 是 TODO(impl-c7cmd)。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleCheck, CircleDot, Undo2 } from "lucide-react";
 import { BlockState, Button, Cell, Change, ListTime, Pager, Panel, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
-import { fetchRobotOrders, type RobotOrder, type RobotPage } from "@/lib/admin/robots-api";
+import { fetchRobotOrders, robotReceiptScope, type RobotOrder, type RobotPage } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
-import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../c7-confirm";
+import { toast } from "@/lib/store/ui";
+import { c7CommandError, useC7CommandDialog } from "../c7-command";
+import { C7Confirm, C7RobotName, type C7ConfirmError } from "../c7-confirm";
 import { useC7Detail } from "../c7-detail-context";
 import { c7AddDecimal, c7Money } from "./withdrawals/decide";
 import "./orders.css";
@@ -48,12 +49,17 @@ const STATUS: Record<string, { label: string; tone: "ok" | "neutral" | "done"; i
 };
 
 export function C7OrdersTab() {
-  const { detail, canWrite, writeBlocked } = useC7Detail();
+  const { detail, canWrite, writeBlocked, reload, recovery, clearRecovery } = useC7Detail();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [list, setList] = useState<RobotPage<RobotOrder> | "error" | null>(null);
   const [loading, setLoading] = useState(true);
-  const [confirm, setConfirm] = useState<{ order: RobotOrder; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
+  const [selected, setSelected] = useState<RobotOrder | null>(null);
+  const original = recovery?.original.kind === "ORDER_REFUND" ? recovery.original : undefined;
+  const confirm = original ? original.draft as RobotOrder | undefined : selected;
+  const close = () => { setSelected(null); if (original) clearRecovery(); };
+  const command = useC7CommandDialog(close);
+  const cancel = () => { command.clear(); close(); };
   const trigger = useRef<HTMLElement | null>(null);
   const reqSeq = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
@@ -93,18 +99,33 @@ export function C7OrdersTab() {
     title: T.rejectedTitle,
     text: T.rejectedText,
     final: true,
-    action: <Button size="sm" onClick={() => { setConfirm(null); void load(); }}>{T.refreshOrders}</Button>,
+    action: <Button size="sm" onClick={() => { cancel(); void load(); }}>{T.refreshOrders}</Button>,
   });
-  void rejected;
-
-  const submit = (note: string) => {
-    void note;
-    // TODO(impl-c7cmd)：refundRobotOrder(detail.userId, confirm.order.orderNo, key, { operationNote })。
-    // 成功：toast.success(T.done)，setConfirm(null)，reload()（余额、槽位跟着变）。
-    // ROBOT_ORDER_NOT_REFUNDABLE：setConfirm({ order, error: rejected() })。提交中、结果未知走 C7Confirm 的 phase。
-  };
 
   const rows = list && list !== "error" ? list.records : [];
+  const current = rows.find((order) => order.orderNo === confirm?.orderNo);
+  const blocked = writeBlocked ?? (loading ? "正在加载…" : list === "error" ? T.failTitle : undefined);
+  const submit = (note: string) => {
+    if (!current?.refundable) return;
+    const { userId, userNo, nickname } = detail;
+    const { orderNo } = current;
+    void command.submit<"ORDER_REFUND">({
+      kind: "ORDER_REFUND", scope: robotReceiptScope("ORDER_REFUND", orderNo),
+      args: { userId, orderNo, body: { operationNote: note } },
+      targets: [{ userId, userNo, nickname }],
+      origin: { page: "detail", tab: "orders" }, object: `${T.refund} · ${orderNo}`, draft: current,
+    }, {
+      title: T.refundTitle, writeBlocked: blocked,
+      onSuccess: () => {
+        close();
+        toast.success(T.done);
+        void reload().then((refreshed) => { if (!refreshed) void load(); });
+      },
+      onRejected: (code, message) => code === "ROBOT_ORDER_NOT_REFUNDABLE" ? rejected()
+        : c7CommandError(code, T.refundTitle, message),
+    });
+  };
+
   const columns = canWrite ? 8 : 7;
   return (
     <Panel title={T.title} sub={businessZone().label} flush
@@ -141,8 +162,8 @@ export function C7OrdersTab() {
                     {canWrite && (
                       <Td align="right">
                         {order.refundable && (
-                          <Button size="sm" variant="secondary" disabledReason={writeBlocked}
-                            onClick={(event) => { trigger.current = event.currentTarget; setConfirm({ order }); }}>{T.refund}</Button>
+                          <Button size="sm" variant="secondary" disabledReason={blocked}
+                            onClick={(event) => { trigger.current = event.currentTarget; setSelected(order); }}>{T.refund}</Button>
                         )}
                       </Td>
                     )}
@@ -157,19 +178,20 @@ export function C7OrdersTab() {
           )}
         </>
       )}
-      {confirm && (
-        <C7Confirm irreversible title={T.refundTitle} impact={T.refundImpact(confirm.order.quantity)}
-          lead={{ label: "退款金额", value: amountDisplay(confirm.order.amountUsdt), unit: "USDT" }}
+      {canWrite && confirm && (
+        <C7Confirm key={original?.commandKey} irreversible title={T.refundTitle} impact={T.refundImpact(confirm.quantity)}
+          lead={{ label: "退款金额", value: amountDisplay(confirm.amountUsdt), unit: "USDT" }}
           facts={[
             { label: "机器人", value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
-            { label: "订单", value: <><span data-mono="">{confirm.order.orderNo}</span> · {confirm.order.productName} × {confirm.order.quantity}</> },
-            { label: "USDT 余额", value: <Change from={amountDisplay(detail.usdt)} to={`${amountDisplay(c7AddDecimal(detail.usdt, confirm.order.amountUsdt))} USDT`} /> },
+            { label: "订单", value: <><span data-mono="">{confirm.orderNo}</span> · {confirm.productName} × {confirm.quantity}</> },
+            { label: "USDT 余额", value: <Change from={amountDisplay(detail.usdt)} to={`${amountDisplay(c7AddDecimal(detail.usdt, confirm.amountUsdt))} USDT`} /> },
             { label: T.reversedLabel, value: T.reversed },
             { label: T.unchangedLabel, value: T.unchanged },
           ]}
-          confirmLabel={T.refundConfirm} error={confirm.error} phase={confirm.phase}
+          confirmLabel={T.refundConfirm} error={command.error} phase={command.phase}
+          initialNote={original?.args.body.operationNote} blockedReason={blocked ?? (!current?.refundable ? T.rejectedText : undefined)}
           returnFocus={() => trigger.current}
-          onCancel={() => setConfirm(null)} onConfirm={submit} />
+          onCancel={cancel} onConfirm={submit} />
       )}
     </Panel>
   );

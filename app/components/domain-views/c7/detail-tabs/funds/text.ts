@@ -91,10 +91,23 @@ export function balanceRejectedLine(draft: BalanceDraft, balanceNow: string | nu
 }
 
 /**
- * 流水类型（category 同 App 账单）。后端还没给全部取值：这里是模拟后端用到的 8 个，名字照画板和 App 账单的叫法；
- * 不认识的写「其他」，不把代码给运营看（DP-30）。取值表待后端确认，见报告。
+ * App 钱包账单的 category 中文名，兼容模拟代理保留的画板分类。
  */
 const CATEGORY: Record<string, string> = {
+  earn: "算力收益",
+  refer: "邀请奖励",
+  bonus: "奖励",
+  topup: "充值",
+  withdraw: "提现",
+  purchase: "购买设备",
+  refund: "退款",
+  swap: "兑换",
+  verification: "验证(历史)",
+  stake: "质押",
+  unstake: "解锁",
+  achievement: "成就",
+  clawback: "奖励扣回",
+  other: "其他",
   DEVICE_EARNING: "设备收益",
   TEAM_PURCHASE_REWARD: "团队购买奖励",
   RANK_REWARD: "等级奖励",
@@ -104,4 +117,4 @@ const CATEGORY: Record<string, string> = {
   ORDER_REFUND: "订单退款",
   OTHER: "其他",
 };
-export const billCategory = (code: string) => CATEGORY[code] ?? "其他";
+export const billCategory = (code: string) => Object.hasOwn(CATEGORY, code) ? CATEGORY[code] : CATEGORY.other;

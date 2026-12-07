@@ -12,9 +12,11 @@ import { BlockState, Button, Cell, Pager, Panel, StatusTag, Table, TableLoading,
 import { amountDisplay } from "@/lib/format";
 import { fetchRobotDevices, type Device, type RobotBackfillResult, type RobotDevicesResult } from "@/lib/admin/robots-api";
 import { useC7Detail } from "../c7-detail-context";
-import { C7BackfillConfirm, C7BackfillResult, C7DailyEarningConfirm, C7GrantDrawer, deviceCode, type C7DeviceDialogResult } from "./devices/dialogs";
+import { C7BackfillConfirm, C7BackfillResult, C7DailyEarningConfirm, C7GrantDrawer, deviceCode } from "./devices/dialogs";
 import { C7_DEVICES_TEXT as T } from "./devices/text";
-import "./devices.css";type Dialog = { kind: "grant" } | { kind: "backfill" } | { kind: "daily"; device: Device } | { kind: "result"; result: RobotBackfillResult };
+import "./devices.css";
+
+type Dialog = { kind: "grant" } | { kind: "backfill" } | { kind: "daily"; device: Device } | { kind: "result"; result: RobotBackfillResult };
 
 const PAGE_SIZES = [10, 20, 50] as const;
 
@@ -37,7 +39,7 @@ function DeviceStatus({ device }: { device: Device }) {
 }
 
 export function C7DevicesTab() {
-  const { detail, canWrite, writeBlocked } = useC7Detail();
+  const { detail, canWrite, writeBlocked, recovery, clearRecovery, reload } = useC7Detail();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(20);
   const [data, setData] = useState<RobotDevicesResult | null>(null);
@@ -45,7 +47,6 @@ export function C7DevicesTab() {
   const [loading, setLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [result] = useState<C7DeviceDialogResult>({});
   const trigger = useRef<HTMLElement | null>(null);
   const reqSeq = useRef(0);
   const prevQueryKey = useRef("");
@@ -68,6 +69,7 @@ export function C7DevicesTab() {
       if (page > maxPage) setPage(maxPage);
     }, () => {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
+      setData(null);
       setFailed(true);
       setLoading(false);
     });
@@ -75,11 +77,23 @@ export function C7DevicesTab() {
   }, [detail, page, pageSize, retryKey]);
 
   const open = (next: Dialog) => (event: { currentTarget: HTMLElement }) => { trigger.current = event.currentTarget; setDialog(next); };
-  const close = () => setDialog(null);
-  const shared = { detail, ...result, returnFocus: () => trigger.current, onClose: close };
+  const original = recovery?.original;
+  const grant = original?.kind === "DEVICES_GRANT" ? original : undefined;
+  const backfill = original?.kind === "EARNINGS_BACKFILL" ? original : undefined;
+  const daily = original?.kind === "DEVICE_DAILY_EARNING" ? original : undefined;
+  const recovered = grant ?? backfill ?? daily;
+  const close = () => { setDialog(null); if (recovered) clearRecovery(); };
+  const reloadDevices = () => setRetryKey((key) => key + 1);
+  const refresh = async () => { if (!await reload()) reloadDevices(); };
+  const shared = { detail, writeBlocked, returnFocus: () => trigger.current, onClose: close };
   const slots = data?.slots ?? detail.slots;
   const rows = data?.page.records ?? [];
-  const backfillReason = writeBlocked ?? (failed ? T.listFailedBlock : data && slots.used === 0 ? T.noRunning : undefined);
+  const listBlocked = failed ? T.listFailedBlock : loading ? T.loading : undefined;
+  const backfillReason = writeBlocked ?? listBlocked ?? (slots.used === 0 ? T.noRunning : undefined);
+  const dailyReason = writeBlocked ?? listBlocked;
+  const selected = daily ? rows.find((device) => device.deviceId === daily.args.deviceId)
+    : dialog?.kind === "daily" ? rows.find((device) => device.deviceId === dialog.device.deviceId) ?? dialog.device : undefined;
+  const active = grant ? "grant" : backfill ? "backfill" : daily ? "daily" : dialog?.kind;
   const columns = canWrite ? 7 : 6;
 
   return (
@@ -127,7 +141,7 @@ export function C7DevicesTab() {
                     <Td><span className="c7-devices-date">{device.purchasedAt}</span></Td>
                     {canWrite && (
                       <Td sticky="end">
-                        <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open({ kind: "daily", device })}>{T.editDaily}</Button>
+                        <Button size="sm" variant="secondary" disabledReason={dailyReason} onClick={open({ kind: "daily", device })}>{T.editDaily}</Button>
                       </Td>
                     )}
                   </Tr>
@@ -141,9 +155,13 @@ export function C7DevicesTab() {
         )}
       </Panel>
 
-      {dialog?.kind === "grant" && <C7GrantDrawer {...shared} slots={slots} />}
-      {dialog?.kind === "backfill" && <C7BackfillConfirm {...shared} running={slots.used} />}
-      {dialog?.kind === "daily" && <C7DailyEarningConfirm {...shared} device={dialog.device} />}
+      {canWrite && active === "grant" && <C7GrantDrawer key={grant?.commandKey} {...shared} slots={slots}
+        initialDraft={grant?.args.body} onDone={() => { close(); void refresh(); }} />}
+      {canWrite && active === "backfill" && <C7BackfillConfirm key={backfill?.commandKey} {...shared} running={slots.used}
+        writeBlocked={backfillReason} initialDraft={backfill?.args.body} onRefresh={refresh}
+        onDone={(result) => { close(); setDialog({ kind: "result", result }); void refresh(); }} />}
+      {canWrite && active === "daily" && selected && <C7DailyEarningConfirm key={daily?.commandKey} {...shared} device={selected}
+        writeBlocked={dailyReason} initialDraft={daily?.args.body} onDone={() => { close(); reloadDevices(); }} />}
       {dialog?.kind === "result" && <C7BackfillResult result={dialog.result} onClose={close} />}
     </>
   );
