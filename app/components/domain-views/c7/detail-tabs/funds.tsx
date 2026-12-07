@@ -6,9 +6,11 @@
  * 余额来自外框的详情（useC7Detail）。写成功或被拒后重读余额失败时，页面按旧数据处理（ST-36、OP-128）：
  */
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { BlockState, Button, FilterBar, ListTime, Pager, Panel, Select, Table, TableLoading, Td, Th } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
 import { fetchRobotBills, type RobotAsset, type RobotBill, type RobotPage } from "@/lib/admin/robots-api";
+import { UsersRequestError } from "@/lib/admin/user360-client";
 import { amountDisplay } from "@/lib/format";
 import { useC7Detail } from "../c7-detail-context";
 import { BalanceDrawer } from "./funds/balance-drawer";
@@ -24,17 +26,64 @@ function balanceState(stale: boolean, loadedAt: number, staleLine?: string): Bal
   return stale ? { kind: "stale", at: loadedAt, line: staleLine ?? "" } : { kind: "fresh" };
 }
 
+const PAGE_SIZES = [10, 20, 50] as const;
+const DEFAULT_PAGE_SIZE = 20;
+
+function readFundsUrl(search: string): { asset: "" | RobotAsset; page: number; pageSize: number } {
+  const params = new URLSearchParams(search);
+  const rawAsset = params.get("asset") ?? "";
+  const asset: "" | RobotAsset = rawAsset === "USDT" || rawAsset === "UVT" ? rawAsset : "";
+  const rawPage = Number(params.get("fundsPage") ?? "");
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const rawPageSize = Number(params.get("fundsPageSize") ?? "");
+  const pageSize = (PAGE_SIZES as readonly number[]).includes(rawPageSize) ? rawPageSize : DEFAULT_PAGE_SIZE;
+  return { asset, page, pageSize };
+}
+
+function writeFundsUrl(asset: "" | RobotAsset, page: number, pageSize: number): string {
+  const params = new URLSearchParams(window.location.search);
+  if (asset) params.set("asset", asset); else params.delete("asset");
+  if (page > 1) params.set("fundsPage", String(page)); else params.delete("fundsPage");
+  if (pageSize !== DEFAULT_PAGE_SIZE) params.set("fundsPageSize", String(pageSize)); else params.delete("fundsPageSize");
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    window.history.replaceState(window.history.state, "", next);
+  }
+  return search;
+}
+
 export function C7FundsTab() {
   const { detail, loadedAt, stale, staleLine, canWrite, writeBlocked, reload, reloading, recovery, clearRecovery } = useC7Detail();
-  const [asset, setAsset] = useState<"" | RobotAsset>("");
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [bills, setBills] = useState<RobotPage<RobotBill> | "error" | null>(null);
+  const searchParams = useSearchParams();
+  const searchStr = searchParams.toString();
+  const [initial] = useState(() => readFundsUrl(typeof window !== "undefined" ? window.location.search : searchStr));
+  const [asset, setAsset] = useState<"" | RobotAsset>(initial.asset);
+  const [page, setPage] = useState(initial.page);
+  const [pageSize, setPageSize] = useState(initial.pageSize);
+  const [bills, setBills] = useState<RobotPage<RobotBill> | { error: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [drawer, setDrawer] = useState(false);
   const reqSeq = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
   const prevQueryKey = useRef("");
+  const lastWrittenSearch = useRef<string | null>(null);
+  const prevSearchStr = useRef(searchStr);
+
+  useEffect(() => {
+    lastWrittenSearch.current = writeFundsUrl(asset, page, pageSize);
+  }, [asset, page, pageSize]);
+
+  useEffect(() => {
+    if (prevSearchStr.current === searchStr) return;
+    prevSearchStr.current = searchStr;
+    if (lastWrittenSearch.current === searchStr) return;
+    lastWrittenSearch.current = searchStr;
+    const next = readFundsUrl(searchStr);
+    setAsset(next.asset);
+    setPage(next.page);
+    setPageSize(next.pageSize);
+  }, [searchStr]);
 
   const load = useCallback(async () => {
     controllerRef.current?.abort();
@@ -53,9 +102,10 @@ export function C7FundsTab() {
       setBills(next);
       const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
       if (page > maxPage) setPage(maxPage);
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setBills("error");
+      const detailText = error instanceof UsersRequestError && error.code === "C7_RESPONSE_INVALID" ? error.message : T.failDetail;
+      setBills({ error: detailText });
     } finally {
       if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
     }
@@ -67,7 +117,9 @@ export function C7FundsTab() {
 
   const balance: BalanceRead = balanceState(stale, loadedAt, staleLine);
 
-  const rows = bills && bills !== "error" ? bills.records : [];
+  const billsError = bills && "error" in bills ? bills.error : null;
+  const billsPage = bills && !("error" in bills) ? bills : null;
+  const rows = billsPage ? billsPage.records : [];
   const balanceReady = balance.kind === "fresh";
   // 旧数据的提示条在外框汇总带上方（所有页签共用）；这里只写资金自己的停用原因（画板 05 ⑤⑨⑬）。
   const blocked = balance.kind === "stale" ? T.blockedStale : writeBlocked ?? (balance.kind === "failed" ? T.blockedFailed : undefined);
@@ -93,9 +145,9 @@ export function C7FundsTab() {
             scope={<Select aria-label={T.colAsset} value={asset} onChange={(value) => { setAsset(value as "" | RobotAsset); setPage(1); }}
               options={[{ value: "", label: T.allAssets }, { value: "USDT", label: "USDT" }, { value: "UVT", label: "UVT" }]} />} />
         </div>
-        {bills === "error" ? (
-          <BlockState state="error" title={T.failTitle} detail={T.failDetail} onRetry={() => void load()} retrying={loading} />
-        ) : bills && bills.total === 0 && !loading ? (
+        {billsError ? (
+          <BlockState state="error" title={T.failTitle} detail={billsError} onRetry={() => void load()} retrying={loading} />
+        ) : billsPage && billsPage.total === 0 && !loading ? (
           asset ? <BlockState state="empty" title={T.emptyFilteredTitle} /> : <BlockState state="empty" title={T.emptyTitle} detail={T.emptyDetail} />
         ) : (
           <>
@@ -108,7 +160,7 @@ export function C7FundsTab() {
                 <Th align="right">{T.colAfter}</Th>
               </tr></thead>
               <tbody>
-                {bills === null ? <TableLoading columns={5} /> : rows.map((row) => (
+                {billsPage === null ? <TableLoading columns={5} /> : rows.map((row) => (
                   <tr key={row.billNo}>
                     <Td><ListTime value={row.at} /></Td>
                     <Td>{billCategory(row.category)}</Td>
@@ -119,8 +171,8 @@ export function C7FundsTab() {
                 ))}
               </tbody>
             </Table>
-            {bills !== null && (
-              <Pager label={T.title} total={bills.total} page={page} pageSize={pageSize} sizes={[10, 20, 50]} loading={loading}
+            {billsPage !== null && (
+              <Pager label={T.title} total={billsPage.total} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={loading}
                 onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
             )}
           </>

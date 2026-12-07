@@ -5,55 +5,118 @@ import { usersRequest, UsersOutcomeUnknownError, UsersRequestError } from "./use
 
 export { INTERFACE_LANGUAGES } from "./platform-experience-client";
 
-type Guard<T> = (value: unknown) => value is T;
-type Checked<G> = G extends Guard<infer T> ? T : never;
+const INVALID = Symbol("INVALID");
+type Parser<T> = (value: unknown) => T | typeof INVALID;
+type Output<P> = P extends Parser<infer T> ? T : never;
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
-const text = (value: unknown): value is string => typeof value === "string";
-const boolean = (value: unknown): value is boolean => typeof value === "boolean";
-const integer = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value);
-const count = (value: unknown): value is number => integer(value) && value >= 0;
-const id = (value: unknown): value is number => integer(value) && value > 0;
-const pageSize = (value: unknown): value is number => id(value) && value <= 100;
-const decimal = (value: unknown): value is string => text(value) && /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i.test(value);
-const instant = (value: unknown): value is string =>
-  text(value) && /^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value));
-const date = (value: unknown): value is string => text(value) && /^\d{4}-\d{2}-\d{2}$/.test(value);
-const userNo = (value: unknown): value is string => text(value) && /^U\d+$/.test(value);
-const phone = (value: unknown): value is string => text(value) && /^\d+$/.test(value);
-const phoneMasked = (value: unknown): value is string => text(value) && /^\d{3}\*{4}\d{4}$/.test(value);
-const otp = (value: unknown): value is string => text(value) && /^\d{6}$/.test(value);
-const language = (value: unknown): value is InterfaceLanguageCode =>
-  INTERFACE_LANGUAGES.some(option => option.code === value);
+const guard = <T>(check: (value: unknown) => value is T): Parser<T> => (value) => check(value) ? value : INVALID;
 
-function oneOf<const T extends readonly string[]>(...options: T): Guard<T[number]> {
-  return (value): value is T[number] => text(value) && options.includes(value);
+const DECIMAL_RE = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/;
+const MAX_DECIMAL_EXPONENT = 1000;
+
+/** Normalize a decimal string (including scientific notation like 1E-8 / 0E-8) into plain decimal notation at the read boundary (C7-02, TX-20). */
+export function normalizeDecimalString(value: unknown): string | null {
+  if (typeof value !== "string") return null;
+  const match = DECIMAL_RE.exec(value);
+  if (!match) return null;
+  const [, sign, intRaw, fracRaw = "", expRaw] = match;
+  let intPart = intRaw;
+  let fracPart = fracRaw;
+  if (expRaw !== undefined) {
+    const exp = Number(expRaw);
+    if (!Number.isSafeInteger(exp) || Math.abs(exp) > MAX_DECIMAL_EXPONENT) return null;
+    const digits = intRaw + fracRaw;
+    if (/^0+$/.test(digits)) return "0";
+    const point = intRaw.length + exp;
+    if (point <= 0) {
+      intPart = "0";
+      fracPart = "0".repeat(-point) + digits;
+    } else if (point >= digits.length) {
+      intPart = digits + "0".repeat(point - digits.length);
+      fracPart = "";
+    } else {
+      intPart = digits.slice(0, point);
+      fracPart = digits.slice(point);
+    }
+  }
+  intPart = intPart.replace(/^0+(?=\d)/, "");
+  fracPart = fracPart.replace(/0+$/, "");
+  if (intPart === "0" && !fracPart) return "0";
+  return `${sign}${intPart}${fracPart ? `.${fracPart}` : ""}`;
 }
 
-function nullable<T>(check: Guard<T>): Guard<T | null> {
-  return (value): value is T | null => value === null || check(value);
+const isText = (value: unknown): value is string => typeof value === "string";
+const isInteger = (value: unknown): value is number => typeof value === "number" && Number.isSafeInteger(value);
+
+const text = guard(isText);
+const boolean = guard((value): value is boolean => typeof value === "boolean");
+const count = guard((value): value is number => isInteger(value) && value >= 0);
+const id = guard((value): value is number => isInteger(value) && value > 0);
+const pageSize = guard((value): value is number => isInteger(value) && value > 0 && value <= 100);
+const decimal: Parser<string> = (value) => normalizeDecimalString(value) ?? INVALID;
+const instant = guard((value): value is string =>
+  isText(value) && /^\d{4}-\d{2}-\d{2}T.+(?:Z|[+-]\d{2}:\d{2})$/.test(value) && Number.isFinite(Date.parse(value)));
+const date = guard((value): value is string => isText(value) && /^\d{4}-\d{2}-\d{2}$/.test(value));
+const userNo = guard((value): value is string => isText(value) && /^U\d+$/.test(value));
+const phone = guard((value): value is string => isText(value) && /^\d+$/.test(value));
+const phoneMasked = guard((value): value is string => isText(value) && /^\d{3}\*{4}\d{4}$/.test(value));
+const otp = guard((value): value is string => isText(value) && /^\d{6}$/.test(value));
+const language = guard((value): value is InterfaceLanguageCode =>
+  INTERFACE_LANGUAGES.some(option => option.code === value));
+
+function oneOf<const T extends readonly string[]>(...options: T): Parser<T[number]> {
+  return guard((value): value is T[number] => isText(value) && options.includes(value));
 }
 
-function optional<T>(check: Guard<T>): Guard<T | null | undefined> {
-  return (value): value is T | null | undefined => value == null || check(value);
+function nullable<T>(parse: Parser<T>): Parser<T | null> {
+  return (value) => value === null ? null : parse(value);
 }
 
-function list<T>(check: Guard<T>): Guard<T[]> {
-  return (value): value is T[] => Array.isArray(value) && value.every(check);
+function optional<T>(parse: Parser<T>): Parser<T | null | undefined> {
+  return (value) => value === null || value === undefined ? value : parse(value);
 }
 
-type ObjectShape = Record<string, Guard<unknown>>;
+function list<T>(parse: Parser<T>): Parser<T[]> {
+  return (value) => {
+    if (!Array.isArray(value)) return INVALID;
+    const out: T[] = [];
+    for (const item of value) {
+      const parsed = parse(item);
+      if (parsed === INVALID) return INVALID;
+      out.push(parsed);
+    }
+    return out;
+  };
+}
+
+type ObjectShape = Record<string, Parser<unknown>>;
 type ObjectValue<S extends ObjectShape> =
-  { [K in keyof S as undefined extends Checked<S[K]> ? never : K]: Checked<S[K]> }
-  & { [K in keyof S as undefined extends Checked<S[K]> ? K : never]?: Exclude<Checked<S[K]>, undefined> };
+  { [K in keyof S as undefined extends Output<S[K]> ? never : K]: Output<S[K]> }
+  & { [K in keyof S as undefined extends Output<S[K]> ? K : never]?: Exclude<Output<S[K]>, undefined> };
 
-function shape<S extends ObjectShape>(fields: S): Guard<ObjectValue<S>> {
-  return (value): value is ObjectValue<S> => isRecord(value)
-    && Object.entries(fields).every(([name, check]) => check(value[name]));
+function shape<S extends ObjectShape>(fields: S): Parser<ObjectValue<S>> {
+  return (value) => {
+    if (!isRecord(value)) return INVALID;
+    const out: Record<string, unknown> = {};
+    for (const [name, parse] of Object.entries(fields)) {
+      const parsed = parse(value[name]);
+      if (parsed === INVALID) return INVALID;
+      if (parsed !== undefined) out[name] = parsed;
+    }
+    return out as ObjectValue<S>;
+  };
 }
 
-function page<T>(record: Guard<T>): Guard<RobotPage<T>> {
+function refine<T>(parse: Parser<T>, predicate: (value: T) => boolean): Parser<T> {
+  return (value) => {
+    const parsed = parse(value);
+    return parsed === INVALID || !predicate(parsed) ? INVALID : parsed;
+  };
+}
+
+function page<T>(record: Parser<T>): Parser<RobotPage<T>> {
   return shape({ total: count, pageNum: id, pageSize, records: list(record) });
 }
 
@@ -64,12 +127,12 @@ const network = oneOf("USDT-BEP20", "USDT-ERC20");
 const asset = oneOf("USDT", "UVT");
 const leg = oneOf("A", "B");
 
-export type RobotStatus = Checked<typeof status>;
-export type RobotRank = Checked<typeof rank>;
-export type RobotTag = Checked<typeof tag>;
-export type RobotPayoutNetwork = Checked<typeof network>;
-export type RobotAsset = Checked<typeof asset>;
-export type RobotTeamLeg = Checked<typeof leg>;
+export type RobotStatus = Output<typeof status>;
+export type RobotRank = Output<typeof rank>;
+export type RobotTag = Output<typeof tag>;
+export type RobotPayoutNetwork = Output<typeof network>;
+export type RobotAsset = Output<typeof asset>;
+export type RobotTeamLeg = Output<typeof leg>;
 
 const robotIdentity = { userId: id, userNo, nickname: text };
 const robotRef = shape(robotIdentity);
@@ -95,8 +158,7 @@ const rowFields = {
   phoneNotice: nullable(phoneNotice),
 };
 const robotRowShape = shape(rowFields);
-const robotRow: Guard<Checked<typeof robotRowShape>> = (value): value is Checked<typeof robotRowShape> =>
-  robotRowShape(value) && (value.phoneNotice?.kind !== "NO_NUMBER" || value.phoneFull === null);
+const robotRow = refine(robotRowShape, (value) => value.phoneNotice?.kind !== "NO_NUMBER" || value.phoneFull === null);
 
 const robotDetailShape = shape({
   ...rowFields,
@@ -112,8 +174,7 @@ const robotDetailShape = shape({
   pendingWithdrawals: count,
   pendingAmbassadorApplications: count,
 });
-const robotDetail: Guard<Checked<typeof robotDetailShape>> = (value): value is Checked<typeof robotDetailShape> =>
-  robotDetailShape(value) && (value.phoneNotice?.kind !== "NO_NUMBER" || value.phoneFull === null);
+const robotDetail = refine(robotDetailShape, (value) => value.phoneNotice?.kind !== "NO_NUMBER" || value.phoneFull === null);
 
 const device = shape({
   deviceId: id, instanceNo: text, skuId: text, productName: text, phoneDevice: boolean, purchasedAt: date, status: text,
@@ -126,7 +187,10 @@ const withdrawalFields = {
 };
 const withdrawal = shape(withdrawalFields);
 const pendingWithdrawal = shape({ ...withdrawalFields, ...robotIdentity });
-const decidedBy = (value: unknown): value is string | number => text(value) || id(value);
+const decidedBy: Parser<string | number> = (value) => {
+  const s = text(value);
+  return s !== INVALID ? s : id(value);
+};
 const ambassadorApplication = shape({
   applicationId: id, ...robotIdentity, rank, city: text, eventDate: date, budgetUsdt: decimal,
   bucket: oneOf("venue", "kol", "print", "dev"), materialState: oneOf("NOT_SUBMITTED", "PENDING", "NEEDS_MORE", "PASSED"),
@@ -153,13 +217,15 @@ const statusResult = shape({
 const balanceResult = shape(balances);
 const rankResult = shape({ rank, source: oneOf("MANUAL") });
 const autoRankResult = shape({ rank, source: oneOf("AUTO") });
-const quantity = (value: unknown): value is string | number => decimal(value) || count(value);
+const quantity: Parser<string | number> = (value) => {
+  const dec = decimal(value);
+  return dec !== INVALID ? dec : count(value);
+};
 const rankPreviewShape = shape({
   rank, firstReach: boolean,
   rewards: list(shape({ type: oneOf("UVT", "SKU", "VOUCHER", "OTHER"), name: text, quantity })),
 });
-const rankPreview: Guard<Checked<typeof rankPreviewShape>> = (value): value is Checked<typeof rankPreviewShape> =>
-  rankPreviewShape(value) && (value.firstReach || value.rewards.length === 0);
+const rankPreview = refine(rankPreviewShape, (value) => value.firstReach || value.rewards.length === 0);
 const bill = shape({ billNo: text, at: instant, category: text, asset, amount: decimal, balanceAfter: decimal });
 const devices = shape({ slots, page: page(device) });
 const grantResult = shape({ orderNo: text, deviceIds: list(id) });
@@ -174,10 +240,16 @@ const teamTree = shape({
   nodes: list(shape({ ...robotIdentity, rank, level: count, parentUserId: nullable(id), status })),
 });
 const teamLegResult = shape({ memberUserId: id, leg });
-const order = shape({
+const orderShape = shape({
   orderNo: text, productName: text, quantity: id, amountUsdt: decimal, source: oneOf("PURCHASE", "GRANT", "RANK_REWARD"),
   purchasedAt: instant, status: oneOf("PAID", "GRANTED", "REFUNDED"), refundable: boolean,
 });
+/** 只有 App 购买且已付款且 refundable=true 的订单才可退款（PRD §6.3、C7-10）。 */
+export function isRobotOrderRefundable(value: Pick<RobotOrder, "source" | "status" | "refundable">): boolean {
+  return value.source === "PURCHASE" && value.status === "PAID" && value.refundable;
+}
+/** 发放类或非已付订单却返回 refundable=true 属于自相矛盾回包，按 ST-37 读取失败处理。 */
+const order = refine(orderShape, (value) => !value.refundable || (value.source === "PURCHASE" && value.status === "PAID"));
 const payoutAccounts = shape({
   addresses: list(shape({ network, address: text, effectiveAt: instant, inUse: boolean })),
   bankCard: nullable(shape({ accountName: text, accountNo: text, effectiveAt: instant, inUse: boolean })),
@@ -185,45 +257,45 @@ const payoutAccounts = shape({
 const ambassadorApplications = shape({ records: list(ambassadorApplication) });
 
 export type RobotLogValue = null | boolean | string | number | RobotLogValue[] | { [key: string]: RobotLogValue };
-const jsonValue = (value: unknown): value is RobotLogValue =>
-  value === null || boolean(value) || text(value) || typeof value === "number"
-  || Array.isArray(value) || isRecord(value);
+const jsonValue = guard((value): value is RobotLogValue =>
+  value === null || typeof value === "boolean" || isText(value) || typeof value === "number"
+  || Array.isArray(value) || isRecord(value));
 const robotLog = shape({
   at: instant, operator: text, action: text, before: jsonValue, after: jsonValue,
   note: nullable(text), commandKey: nullable(text),
 });
 
-export type RobotRef = Checked<typeof robotRef>;
-export type RobotRow = Checked<typeof robotRow>;
-export type RobotDetail = Checked<typeof robotDetail>;
-export type Device = Checked<typeof device>;
-export type Withdrawal = Checked<typeof withdrawal>;
-export type RobotPendingWithdrawal = Checked<typeof pendingWithdrawal>;
-export type AmbassadorApplication = Checked<typeof ambassadorApplication>;
-export type RobotOptions = Checked<typeof robotOptions>;
-export type RobotPendingCounts = Checked<typeof pendingCounts>;
-export type RobotListResult = Checked<typeof robotPage>;
-export type RobotAvatarResult = Checked<typeof avatarResult>;
-export type RobotPasswordsResult = Checked<typeof passwordResult>;
-export type RobotSessionsResult = Checked<typeof sessionsResult>;
-export type RobotPhoneResult = Checked<typeof phoneResult>;
-export type RobotStatusPreview = Checked<typeof statusPreview>;
-export type RobotStatusResult = Checked<typeof statusResult>;
-export type RobotBalanceResult = Checked<typeof balanceResult>;
-export type RobotRankResult = Checked<typeof rankResult>;
-export type RobotAutoRankResult = Checked<typeof autoRankResult>;
-export type RobotRankPreview = Checked<typeof rankPreview>;
-export type RobotBill = Checked<typeof bill>;
-export type RobotDevicesResult = Checked<typeof devices>;
-export type RobotGrantDevicesResult = Checked<typeof grantResult>;
-export type RobotBackfillResult = Checked<typeof backfillResult>;
-export type RobotTeam = Checked<typeof team>;
-export type RobotTeamTree = Checked<typeof teamTree>;
-export type RobotTeamLegResult = Checked<typeof teamLegResult>;
-export type RobotOrder = Checked<typeof order>;
-export type RobotPayoutAccounts = Checked<typeof payoutAccounts>;
-export type RobotAmbassadorApplications = Checked<typeof ambassadorApplications>;
-export type RobotLog = Checked<typeof robotLog>;
+export type RobotRef = Output<typeof robotRef>;
+export type RobotRow = Output<typeof robotRow>;
+export type RobotDetail = Output<typeof robotDetail>;
+export type Device = Output<typeof device>;
+export type Withdrawal = Output<typeof withdrawal>;
+export type RobotPendingWithdrawal = Output<typeof pendingWithdrawal>;
+export type AmbassadorApplication = Output<typeof ambassadorApplication>;
+export type RobotOptions = Output<typeof robotOptions>;
+export type RobotPendingCounts = Output<typeof pendingCounts>;
+export type RobotListResult = Output<typeof robotPage>;
+export type RobotAvatarResult = Output<typeof avatarResult>;
+export type RobotPasswordsResult = Output<typeof passwordResult>;
+export type RobotSessionsResult = Output<typeof sessionsResult>;
+export type RobotPhoneResult = Output<typeof phoneResult>;
+export type RobotStatusPreview = Output<typeof statusPreview>;
+export type RobotStatusResult = Output<typeof statusResult>;
+export type RobotBalanceResult = Output<typeof balanceResult>;
+export type RobotRankResult = Output<typeof rankResult>;
+export type RobotAutoRankResult = Output<typeof autoRankResult>;
+export type RobotRankPreview = Output<typeof rankPreview>;
+export type RobotBill = Output<typeof bill>;
+export type RobotDevicesResult = Output<typeof devices>;
+export type RobotGrantDevicesResult = Output<typeof grantResult>;
+export type RobotBackfillResult = Output<typeof backfillResult>;
+export type RobotTeam = Output<typeof team>;
+export type RobotTeamTree = Output<typeof teamTree>;
+export type RobotTeamLegResult = Output<typeof teamLegResult>;
+export type RobotOrder = Output<typeof order>;
+export type RobotPayoutAccounts = Output<typeof payoutAccounts>;
+export type RobotAmbassadorApplications = Output<typeof ambassadorApplications>;
+export type RobotLog = Output<typeof robotLog>;
 
 export type RobotPageQuery = { pageNum: number; pageSize: number };
 export type RobotPage<T> = RobotPageQuery & { total: number; records: T[] };
@@ -335,27 +407,28 @@ function invalidResponse(commandKey?: string): never {
   throw new UsersRequestError(200, INVALID_RESPONSE, formatAdminApiError(INVALID_RESPONSE, "", "read"));
 }
 
-async function request<T>(path: string, check: Guard<T>, init?: RequestInit & { idempotencyKey?: string; readOnly?: boolean }) {
+async function request<T>(path: string, parse: Parser<T>, init?: RequestInit & { idempotencyKey?: string; readOnly?: boolean }) {
   const timeout = AbortSignal.timeout(30_000);
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   const raw = await usersRequest<unknown>(`${PREFIX}${path}`, {
     ...init, signal, requireReadableOutcome: init?.idempotencyKey !== undefined,
   });
-  if (!check(raw)) return invalidResponse(init?.idempotencyKey);
-  return raw;
+  const parsed = parse(raw);
+  if (parsed === INVALID) return invalidResponse(init?.idempotencyKey);
+  return parsed;
 }
 
-function read<T>(path: string, check: Guard<T>, signal?: AbortSignal) {
-  return request(path, check, { signal });
+function read<T>(path: string, parse: Parser<T>, signal?: AbortSignal) {
+  return request(path, parse, { signal });
 }
 
-function preview<T>(path: string, check: Guard<T>, body: object, signal?: AbortSignal) {
-  return request(path, check, { method: "POST", body: JSON.stringify(body), readOnly: true, signal });
+function preview<T>(path: string, parse: Parser<T>, body: object, signal?: AbortSignal) {
+  return request(path, parse, { method: "POST", body: JSON.stringify(body), readOnly: true, signal });
 }
 
-function write<T>(method: "POST" | "PATCH" | "PUT", path: string, check: Guard<T>, commandKey: string, body: object) {
+function write<T>(method: "POST" | "PATCH" | "PUT", path: string, parse: Parser<T>, commandKey: string, body: object) {
   if (!commandKey.trim() || commandKey.length > 128) throw new Error("IDEMPOTENCY_KEY_INVALID");
-  return request(path, check, { method, body: body instanceof FormData ? body : JSON.stringify(body), idempotencyKey: commandKey });
+  return request(path, parse, { method, body: body instanceof FormData ? body : JSON.stringify(body), idempotencyKey: commandKey });
 }
 
 export function fetchRobots(params: RobotListQuery, signal?: AbortSignal) {

@@ -8,7 +8,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Copy, SlidersHorizontal } from "lucide-react";
-import { BlockState, Button, Change, Drawer, Fact, Facts, Field, IconButton, Input, ListTime, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Change, Drawer, Fact, Facts, Field, IconButton, Input, ListTime, Notice, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import {
@@ -71,6 +71,9 @@ export const C7_PAYOUT_TEXT = {
   replaceCardImpact: "立即可用；旧卡不能再选；App 里只显示卡号后 4 位。", // （加）
   doneAddress: "已保存提现地址", // （加）成功提示
   doneCard: "已保存银行卡", // （加）成功提示
+  retry: "重试", // （加）重读预绑账户失败时重试
+  addressReloadFail: "最新预绑提现地址没读到，重试成功后才能继续。", // （加）C7-19
+  cardReloadFail: "最新预绑银行卡没读到，重试成功后才能继续。", // （加）C7-19
 } as const;
 const T = C7_PAYOUT_TEXT;
 
@@ -78,7 +81,6 @@ const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 /** 地址按 TX-29 写前 6 位…后 4 位，全文给悬停和复制。 */
 const shortAddress = (address: string) => address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;
 const digitsOf = (value: string) => value.replace(/\s+/g, "");
-const cardNo = (value: string) => digitsOf(value).replace(/(\d{4})(?=\d)/g, "$1 ");
 
 function CopyValue({ label, value, children }: { label: string; value: string; children: ReactNode }) {
   return (
@@ -101,10 +103,16 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
   accounts: Read<RobotPayoutAccounts>;
   loading: boolean;
   onRetry: () => void;
-  onReload: () => void;
+  onReload: () => Promise<boolean>;
 }) {
   const { recovery, clearRecovery } = useC7Detail();
   const [dialog, setDialog] = useState<{ kind: "address"; network: RobotPayoutNetwork } | { kind: "card" } | null>(null);
+  const lastAccounts = useRef<{ userId: number; value: RobotPayoutAccounts } | null>(null);
+  if (accounts && accounts !== "error") {
+    lastAccounts.current = { userId: detail.userId, value: accounts };
+  } else if (lastAccounts.current && lastAccounts.current.userId !== detail.userId) {
+    lastAccounts.current = null;
+  }
   const original = recovery?.original;
   const address = original?.kind === "PAYOUT_ADDRESS" ? original : undefined;
   const bank = original?.kind === "PAYOUT_BANK_CARD" ? original : undefined;
@@ -114,12 +122,21 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
   const close = () => { setDialog(null); if (address || bank) clearRecovery(); };
 
   const ready = options && options !== "error" && accounts && accounts !== "error" ? { options, accounts } : null;
+  const accountsFailed = accounts === "error";
+  const addressFailed = options === "error" || accounts === "error";
+  const effectiveAccounts = accounts && accounts !== "error" ? accounts : lastAccounts.current?.value ?? null;
   const card = accounts && accounts !== "error" ? accounts.bankCard : null;
+  const effectiveCard = effectiveAccounts?.bankCard ?? null;
   const addressRows = ready ? ready.options.payoutNetworks.map((network) => ({ network, bound: ready.accounts.addresses.find((item) => item.network === network) ?? null })) : [];
   const busyRows = addressRows.filter((row) => row.bound?.inUse);
-  const selectedAddress = active?.kind === "address" ? addressRows.find((row) => row.network === active.network) : undefined;
+  const selectedNetwork = active?.kind === "address" ? active.network : undefined;
+  const selectedBound = selectedNetwork
+    ? effectiveAccounts?.addresses.find((item) => item.network === selectedNetwork) ?? null
+    : null;
   const readBlocked = writeBlocked ?? (loading ? "正在加载…" : undefined);
   const cardBlocked = card?.inUse ? T.cardInUse : readBlocked;
+  const addressDialogBlocked = addressFailed ? T.addressFailTitle : selectedBound?.inUse ? T.addressInUse(selectedNetwork!) : readBlocked;
+  const cardDialogBlocked = accountsFailed ? T.cardFailTitle : effectiveCard?.inUse ? T.cardInUse : readBlocked;
 
   return (
     <div className="c7-withdrawals-split">
@@ -182,16 +199,16 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
         )}
       </Panel>
 
-      {canWrite && selectedAddress && (
-        <C7AddressConfirm key={address?.commandKey} detail={detail} network={selectedAddress.network}
-          current={selectedAddress.bound?.address ?? null} initialDraft={address?.args.body}
-          writeBlocked={selectedAddress.bound?.inUse ? T.addressInUse(selectedAddress.network) : readBlocked}
-          returnFocus={() => trigger.current} onClose={close} onDone={() => { close(); onReload(); }} onReload={onReload} />
+      {canWrite && selectedNetwork && (ready || effectiveAccounts !== null || address) && (
+        <C7AddressConfirm key={address?.commandKey} detail={detail} network={selectedNetwork}
+          current={selectedBound?.address ?? null} initialDraft={address?.args.body}
+          writeBlocked={addressDialogBlocked} readFailed={addressFailed} reloading={loading}
+          returnFocus={() => trigger.current} onClose={close} onDone={() => { close(); void onReload(); }} onRetry={onRetry} onReload={onReload} />
       )}
-      {canWrite && active?.kind === "card" && accounts && accounts !== "error" && (
-        <C7BankCardDrawer key={bank?.commandKey} detail={detail} current={card}
-          initialDraft={bank?.args.body} writeBlocked={cardBlocked}
-          onClose={close} onDone={() => { close(); onReload(); }} onReload={onReload} />
+      {canWrite && active?.kind === "card" && (accounts !== null || effectiveAccounts !== null || bank) && (
+        <C7BankCardDrawer key={bank?.commandKey} detail={detail} current={effectiveCard}
+          initialDraft={bank?.args.body} writeBlocked={cardDialogBlocked} readFailed={accountsFailed} reloading={loading}
+          onClose={close} onDone={() => { close(); void onReload(); }} onRetry={onRetry} onReload={onReload} />
       )}
     </div>
   );
@@ -208,16 +225,19 @@ export function c7PayoutInUseError(text: string): C7ConfirmError {
 }
 
 /** 绑定或替换一个网络的地址（画板 16 ①②③）：改一个值，在确认框里直接填，网络是只读事实（OP-19、OP-42）。 */
-function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked, returnFocus, onClose, onDone, onReload }: {
+function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked, readFailed, reloading, returnFocus, onClose, onDone, onRetry, onReload }: {
   detail: RobotDetail;
   network: RobotPayoutNetwork;
   current: string | null;
   initialDraft?: RobotPayoutAddressRequest;
   writeBlocked?: string;
+  readFailed: boolean;
+  reloading: boolean;
   returnFocus: () => HTMLElement | null;
   onClose: () => void;
   onDone: () => void;
-  onReload: () => void;
+  onRetry: () => void;
+  onReload: () => Promise<boolean>;
 }) {
   const command = useC7CommandDialog(onClose);
   const [value, setValue] = useState(initialDraft?.address ?? "");
@@ -240,9 +260,9 @@ function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked
     }, {
       title, writeBlocked: blockedReason,
       onSuccess: () => { toast.success(T.doneAddress); onDone(); },
-      onRejected: (code, message) => {
+      onRejected: async (code, message) => {
         if (code === "ROBOT_PAYOUT_ACCOUNT_IN_USE") {
-          onReload();
+          await onReload();
           return c7PayoutInUseError(T.addressInUseRejected(network));
         }
         if (code === "ROBOT_PAYOUT_ACCOUNT_INVALID") {
@@ -253,6 +273,21 @@ function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked
       },
     });
   };
+
+  const retryButton = <Button size="sm" loading={reloading} loadingText="重试中…" onClick={onRetry}>{T.retry}</Button>;
+  const confirmError: C7ConfirmError | undefined = serverInvalid ? undefined
+    : command.error
+      ? readFailed
+        ? {
+            ...command.error,
+            text: <>{command.error.text} {T.addressReloadFail}</>,
+            final: true,
+            action: <>{retryButton}{command.error.action}</>,
+          }
+        : command.error
+      : readFailed
+        ? { title: T.addressFailTitle, text: T.addressReloadFail, tone: "warn", final: true, action: retryButton }
+        : undefined;
 
   return (
     <C7Confirm adjust
@@ -270,7 +305,7 @@ function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked
       ]}
       confirmLabel={replacing ? T.confirmReplace : T.confirmBind}
       blockedReason={blockedReason}
-      error={serverInvalid ? undefined : command.error} phase={command.phase} initialNote={initialDraft?.operationNote}
+      error={confirmError} phase={command.phase} initialNote={initialDraft?.operationNote}
       returnFocus={returnFocus} onCancel={onClose} onConfirm={submit}>
       <Field label={replacing ? T.newAddressField : T.addressField} required
         help={T.addressHelp} error={touched && address && (!valid || serverInvalid) ? T.addressError : undefined}>
@@ -283,20 +318,24 @@ function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked
 }
 
 /** 绑定或替换越南银行卡（画板 16 ④⑤）：两个字段用抽屉，点「绑定银行卡」在抽屉上叠确认框，取消回到抽屉，填的还在（OP-12、OP-31）。 */
-function C7BankCardDrawer({ detail, current, initialDraft, writeBlocked, onClose, onDone, onReload }: {
+function C7BankCardDrawer({ detail, current, initialDraft, writeBlocked, readFailed, reloading, onClose, onDone, onRetry, onReload }: {
   detail: RobotDetail;
   current: RobotPayoutAccounts["bankCard"];
   initialDraft?: RobotBankCardRequest;
   writeBlocked?: string;
+  readFailed: boolean;
+  reloading: boolean;
   onClose: () => void;
   onDone: () => void;
-  onReload: () => void;
+  onRetry: () => void;
+  onReload: () => Promise<boolean>;
 }) {
   const command = useC7CommandDialog(onClose);
   const [name, setName] = useState(initialDraft?.accountName ?? "");
   const [number, setNumber] = useState(initialDraft?.accountNo ?? "");
   const [touched, setTouched] = useState({ name: false, number: false });
   const [confirming, setConfirming] = useState(false);
+  const [rejectedText, setRejectedText] = useState<string | null>(null);
   const saveRef = useRef<HTMLButtonElement>(null);
   const replacing = current !== null;
   const accountName = name.trim();
@@ -311,11 +350,12 @@ function C7BankCardDrawer({ detail, current, initialDraft, writeBlocked, onClose
   const { userId, userNo, nickname } = detail;
   const title = replacing ? T.replaceCardTitle(nickname) : T.bindCardTitle(nickname);
   const save = () => {
+    if (writeBlocked || same) return;
     if (errors.name || errors.number) { setTouched({ name: true, number: true }); return; }
     setConfirming(true);
   };
   const submit = (note: string) => {
-    if (same || errors.name || errors.number) return;
+    if (writeBlocked || same || errors.name || errors.number) return;
     void command.submit<"PAYOUT_BANK_CARD">({
       kind: "PAYOUT_BANK_CARD", scope: robotReceiptScope("PAYOUT_BANK_CARD", userId),
       args: { userId, body: { accountName, accountNo: digits, operationNote: note } },
@@ -324,15 +364,32 @@ function C7BankCardDrawer({ detail, current, initialDraft, writeBlocked, onClose
     }, {
       title, writeBlocked,
       onSuccess: () => { toast.success(T.doneCard); onDone(); },
-      onRejected: (code, message) => {
+      onRejected: async (code, message) => {
         if (code === "ROBOT_PAYOUT_ACCOUNT_IN_USE") {
-          onReload();
+          setRejectedText(T.cardInUseRejected);
+          await onReload();
           return c7PayoutInUseError(T.cardInUseRejected);
         }
-        return c7CommandError(code, title, message);
+        const err = c7CommandError(code, title, message);
+        setRejectedText(typeof err.text === "string" ? err.text : null);
+        return err;
       },
     });
   };
+
+  const retryButton = <Button size="sm" loading={reloading} loadingText="重试中…" onClick={onRetry}>{T.retry}</Button>;
+  const confirmError: C7ConfirmError | undefined = command.error
+    ? readFailed
+      ? {
+          ...command.error,
+          text: <>{command.error.text} {T.cardReloadFail}</>,
+          final: true,
+          action: <>{retryButton}{command.error.action}</>,
+        }
+      : command.error
+    : readFailed
+      ? { title: T.cardFailTitle, text: rejectedText ? `${rejectedText} ${T.cardReloadFail}` : T.cardReloadFail, tone: "warn", final: true, action: retryButton }
+      : undefined;
 
   return (
     <>
@@ -346,12 +403,17 @@ function C7BankCardDrawer({ detail, current, initialDraft, writeBlocked, onClose
             <Button ref={saveRef} variant="primary" disabledReason={writeBlocked ?? (same ? T.cardSame : undefined)} onClick={save}>{replacing ? T.replaceCard : T.bindCard}</Button>
           </div>
         )}>
+        {readFailed && (
+          <Notice tone="warn" title={T.cardFailTitle} action={retryButton}>
+            {rejectedText ? `${rejectedText} ${T.cardReloadFail}` : T.cardReloadFail}
+          </Notice>
+        )}
         <div className="c7-withdrawals-form">
           <Field label={T.accountName} required help={T.accountNameHelp} error={touched.name ? errors.name : undefined}>
-            <Input value={name} maxLength={64} autoComplete="off" onChange={(event) => setName(event.target.value)} onBlur={() => setTouched((now) => ({ ...now, name: true }))} />
+            <Input value={name} maxLength={64} autoComplete="off" onChange={(event) => { setName(event.target.value); if (!readFailed) setRejectedText(null); }} onBlur={() => setTouched((now) => ({ ...now, name: true }))} />
           </Field>
           <Field label={T.accountNo} required help={T.accountNoHelp} error={touched.number ? errors.number : undefined}>
-            <Input className="c7-withdrawals-mono" inputMode="numeric" value={number} maxLength={32} autoComplete="off" onChange={(event) => setNumber(event.target.value)} onBlur={() => setTouched((now) => ({ ...now, number: true }))} />
+            <Input className="c7-withdrawals-mono" inputMode="numeric" value={number} maxLength={32} autoComplete="off" onChange={(event) => { setNumber(event.target.value); if (!readFailed) setRejectedText(null); }} onBlur={() => setTouched((now) => ({ ...now, number: true }))} />
           </Field>
         </div>
       </Drawer>
@@ -362,10 +424,10 @@ function C7BankCardDrawer({ detail, current, initialDraft, writeBlocked, onClose
           facts={[
             { label: "机器人", value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
             { label: T.accountName, value: <Change from={current ? current.accountName : T.notSet} to={accountName} /> },
-            { label: T.accountNo, value: <Change from={current ? <span data-mono="">{`尾号 ${digitsOf(current.accountNo).slice(-4)}`}</span> : T.notSet} to={<span data-mono="">{cardNo(digits)}</span>} /> },
+            { label: T.accountNo, value: <Change from={current ? <span data-mono="">{`尾号 ${digitsOf(current.accountNo).slice(-4)}`}</span> : T.notSet} to={<span data-mono="">{`尾号 ${digits.slice(-4)}`}</span>} /> },
           ]}
           confirmLabel={replacing ? T.confirmReplace : T.confirmBind}
-          error={command.error} phase={command.phase} initialNote={initialDraft?.operationNote} blockedReason={writeBlocked ?? (same ? T.cardSame : undefined)}
+          error={confirmError} phase={command.phase} initialNote={initialDraft?.operationNote} blockedReason={writeBlocked ?? (same ? T.cardSame : undefined)}
           returnFocus={() => saveRef.current} onCancel={() => { command.clear(); setConfirming(false); }} onConfirm={submit} />
       )}
       <LeaveDialog guard={leaveGuard} />

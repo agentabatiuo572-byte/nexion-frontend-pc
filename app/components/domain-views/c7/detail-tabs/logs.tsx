@@ -7,10 +7,12 @@
  * 动作名和 before / after 扁平对象按 PRD 第 7 节「操作记录」31 个 action 格式化；认不出的动作写「其他操作」，认不出的值写「—」，原文进技术信息（DT-14）；银行卡只显示户名和尾号，原文不进技术信息（TX-30）。
  * 读取：打开时读一页，翻页、页头「刷新」（详情重读，detail 换新）后重读。网址、迟到响应保护归 impl-c7read。
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import { BlockState, Cell, Change, Explain, ListTime, Pager, Panel, Table, TableLoading, Td, Th, Tr, type ExplainRow } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { fetchRobotLogs, INTERFACE_LANGUAGES, type RobotLog, type RobotLogValue, type RobotPage } from "@/lib/admin/robots-api";
+import { fetchRobotLogs, INTERFACE_LANGUAGES, normalizeDecimalString, type RobotLog, type RobotLogValue, type RobotPage } from "@/lib/admin/robots-api";
+import { UsersRequestError } from "@/lib/admin/user360-client";
 import { amountDisplay } from "@/lib/format";
 import { useC7Detail } from "../c7-detail-context";
 import "./logs.css";
@@ -28,6 +30,7 @@ const T = {
   failDetail: "服务暂时不可用，请稍后重试。",
   other: "其他操作", // （加）认不出的动作
   none: "无", // （加）改上级前后没有上级
+  ungrouped: "未分组", // （加）F3 分组前态（C7-28）
   techLabel: "这条操作的技术信息", // （加）读屏名
   commandKey: "操作编号", // （加）
   rawAction: "原动作", // （加）
@@ -48,6 +51,7 @@ const ACTION: Record<string, string> = {
   PHONE_NOTICE_ACK: "关闭号码提醒",
   DISABLE: "停用",
   ENABLE: "恢复",
+  BALANCE: "调余额（方向未记录）",
   BALANCE_INCREASE_USDT: "增加 USDT",
   BALANCE_DECREASE_USDT: "扣减 USDT",
   BALANCE_SET_USDT: "设为 USDT",
@@ -79,9 +83,11 @@ const WORD: Record<string, string> = {
 };
 /** 换完还剩英文代码（大写加下划线，币种和网络名除外）就不上表。 */
 const CODE = /\b(?!USDT\b|UVT\b|UVEL\b|BEP20\b|ERC20\b|V\d\b)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b(?!USDT\b|UVT\b|UVEL\b|BEP20\b|ERC20\b)[A-Z]{4,}\b/;
-const MONEY = /^(-?\d+(?:\.\d+)?) (USDT|UVT)$/;
+const MONEY = /^(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?) (USDT|UVT)$/;
 const PHONE = /^\d{3}\*{4}\d{4}$/;
 const ZERO = /^[+-]?0*(?:\.0*)?$/;
+const PAGE_SIZES = [10, 20, 50] as const;
+const DEFAULT_PAGE_SIZE = 20;
 const TAG_LABEL: Record<string, string> = { DEMO: "演示", TRAINING: "培训", TEST: "测试" };
 const PROFILE_FIELD_LABEL: Record<string, string> = {
   nickname: "昵称", language: "语言", tags: "用途标签", remark: "备注", registeredAt: "注册时间",
@@ -106,7 +112,9 @@ function plain(value: RobotLogValue): string | null {
 
 function phoneText(value: RobotLogValue) {
   if (value === null) return T.noNumber;
-  const raw = typeof value === "string" ? value : strField(asObj(value), "phone");
+  const obj = asObj(value);
+  if (obj && obj.phone === null) return T.noNumber;
+  const raw = typeof value === "string" ? value : strField(obj, "phone");
   return raw && PHONE.test(raw) ? `+84 ${raw}` : null;
 }
 
@@ -147,6 +155,7 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
         if (name && tail) return `${name} 尾号 ${tail}`;
         if (tail) return `尾号 ${tail}`;
         if (name) return name;
+        if (obj.accountName === null || obj.accountNoTail === null || obj.accountNo === null) return T.none;
         return "—";
       }
       return typeof value === "string" ? value.replace(/\d[\d\s]{6,}\d/g, (digits) => `尾号 ${digits.replace(/\s/g, "").slice(-4)}`) : "—";
@@ -163,10 +172,25 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
     return { node: "—", raw: true };
   }
 
+  if (action === "BALANCE") {
+    const beforeAsset = strField(beforeObj, "asset");
+    const afterAsset = strField(afterObj, "asset");
+    const unit = afterAsset ?? beforeAsset;
+    const b = normalizeDecimalString(strField(beforeObj, "balance"));
+    const a = normalizeDecimalString(strField(afterObj, "balance"));
+    if ((unit === "USDT" || unit === "UVT") && (!beforeAsset || !afterAsset || beforeAsset === afterAsset) && b !== null && a !== null) {
+      return {
+        node: <Change settled from={amountDisplay(b)} to={<><span className="rd-cat-hold">{amountDisplay(a)}</span> {unit}</>} />,
+        title: `${amountDisplay(b)} → ${amountDisplay(a)} ${unit}`,
+        raw: false,
+      };
+    }
+  }
+
   const balanceUnit = /^BALANCE_(?:INCREASE|DECREASE|SET)_(USDT|UVT)$/.exec(action)?.[1];
   if (balanceUnit) {
-    const b = strField(beforeObj, "balance");
-    const a = strField(afterObj, "balance");
+    const b = normalizeDecimalString(strField(beforeObj, "balance"));
+    const a = normalizeDecimalString(strField(afterObj, "balance"));
     if (b !== null && a !== null) {
       return {
         node: <Change settled from={amountDisplay(b)} to={<><span className="rd-cat-hold">{amountDisplay(a)}</span> {balanceUnit}</>} />,
@@ -209,7 +233,13 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
       if (value === null) return T.none;
       if (typeof value === "string") return plain(value);
       const obj = asObj(value);
-      return obj ? strField(obj, "sponsorUserNo") ?? (numField(obj, "sponsorUserId") !== null ? String(numField(obj, "sponsorUserId")) : null) : null;
+      if (!obj) return null;
+      const no = strField(obj, "sponsorUserNo");
+      if (no !== null) return no.trim() || T.none;
+      const id = numField(obj, "sponsorUserId");
+      if (id !== null) return String(id);
+      if (obj.sponsorUserNo === null || obj.sponsorUserId === null) return T.none;
+      return null;
     };
     const from = sponsorOf(before);
     const to = sponsorOf(after);
@@ -217,19 +247,39 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
   }
 
   if (action === "SUPPORT_AGENT_CHANGE") {
-    const agentOf = (value: RobotLogValue) => typeof value === "string" ? plain(value) : strField(asObj(value), "supportAgentName");
+    const agentOf = (value: RobotLogValue) => {
+      if (value === null) return T.none;
+      if (typeof value === "string") return plain(value);
+      const obj = asObj(value);
+      if (!obj) return null;
+      const name = strField(obj, "supportAgentName");
+      if (name !== null) return name;
+      if (obj.supportAgentName === null) return T.none;
+      return null;
+    };
     const from = agentOf(before);
     const to = agentOf(after);
     if (from && to) return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
   }
 
   if (action === "F3_LEG_ASSIGN" && afterObj) {
-    const leg = strField(afterObj, "leg");
-    const member = strField(afterObj, "memberUserNo") ?? (numField(afterObj, "memberUserId") !== null ? String(numField(afterObj, "memberUserId")) : null);
-    if (leg === "A" || leg === "B") {
-      const legText = leg === "A" ? "A 组" : "B 组";
-      const text = member ? `${member} · ${legText}` : legText;
-      return { node: text, title: text, raw: false };
+    const legLabel = (leg: string | null) => leg === "A" ? "A 组" : leg === "B" ? "B 组" : null;
+    const toLeg = legLabel(strField(afterObj, "leg") ?? strField(afterObj, "f3Leg"));
+    const fromLeg = before === null
+      ? T.ungrouped
+      : beforeObj
+        ? (legLabel(strField(beforeObj, "leg") ?? strField(beforeObj, "f3Leg"))
+          ?? (beforeObj.leg === null || beforeObj.f3Leg === null ? T.ungrouped : null))
+        : null;
+    const member = strField(afterObj, "memberUserNo") ?? strField(beforeObj, "memberUserNo")
+      ?? (numField(afterObj, "memberUserId") !== null ? String(numField(afterObj, "memberUserId")) : null);
+    if (toLeg && fromLeg) {
+      const prefix = member ? `${member} · ` : "";
+      return {
+        node: <>{prefix}<Change settled from={fromLeg} to={toLeg} /></>,
+        title: `${prefix}${fromLeg} → ${toLeg}`,
+        raw: false,
+      };
     }
   }
 
@@ -344,8 +394,8 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
 
   if (action === "WITHDRAWAL_RETURN" && afterObj) {
     const withdrawalNo = strField(afterObj, "withdrawalNo");
-    const amountUsdt = strField(afterObj, "amountUsdt");
-    const feeUvt = strField(afterObj, "feeUvt");
+    const amountUsdt = normalizeDecimalString(strField(afterObj, "amountUsdt"));
+    const feeUvt = normalizeDecimalString(strField(afterObj, "feeUvt"));
     if (withdrawalNo) {
       const refund = [
         amountUsdt ? `${amountDisplay(amountUsdt)} USDT` : "",
@@ -360,7 +410,8 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
     const network = strField(afterObj, "network") ?? strField(beforeObj, "network");
     const beforeAddr = strField(beforeObj, "address");
     const afterAddr = strField(afterObj, "address");
-    if (afterAddr) {
+    const beforeExplicitNone = before === null || (beforeObj !== null && beforeObj.address === null);
+    if (afterAddr && (beforeAddr !== null || beforeExplicitNone)) {
       const prefix = network ? `${network} · ` : "";
       const fromShort = beforeAddr ? shortAddress(beforeAddr) : T.none;
       const toShort = shortAddress(afterAddr);
@@ -389,31 +440,94 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
 
 const rawText = (value: RobotLogValue) => (value === null ? "—" : typeof value === "string" ? value : JSON.stringify(value));
 
+function readLogsUrl(search: string): { page: number; pageSize: number } {
+  const params = new URLSearchParams(search);
+  const rawPage = Number(params.get("logsPage") ?? "");
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const rawPageSize = Number(params.get("logsPageSize") ?? "");
+  const pageSize = (PAGE_SIZES as readonly number[]).includes(rawPageSize) ? rawPageSize : DEFAULT_PAGE_SIZE;
+  return { page, pageSize };
+}
+
+function writeLogsUrl(page: number, pageSize: number): string {
+  const params = new URLSearchParams(window.location.search);
+  if (page > 1) params.set("logsPage", String(page)); else params.delete("logsPage");
+  if (pageSize !== DEFAULT_PAGE_SIZE) params.set("logsPageSize", String(pageSize)); else params.delete("logsPageSize");
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    window.history.replaceState(window.history.state, "", next);
+  }
+  return search;
+}
+
 export function C7LogsTab() {
   const { detail } = useC7Detail();
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
-  const [list, setList] = useState<RobotPage<RobotLog> | "error" | null>(null);
+  const searchParams = useSearchParams();
+  const searchStr = searchParams.toString();
+  const [initial] = useState(() => readLogsUrl(typeof window !== "undefined" ? window.location.search : searchStr));
+  const [page, setPage] = useState(initial.page);
+  const [pageSize, setPageSize] = useState(initial.pageSize);
+  const [list, setList] = useState<RobotPage<RobotLog> | { error: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const reqSeq = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+  const prevQueryKey = useRef("");
+  const lastWrittenSearch = useRef<string | null>(null);
+  const prevSearchStr = useRef(searchStr);
+
+  useEffect(() => {
+    lastWrittenSearch.current = writeLogsUrl(page, pageSize);
+  }, [page, pageSize]);
+
+  useEffect(() => {
+    if (prevSearchStr.current === searchStr) return;
+    prevSearchStr.current = searchStr;
+    if (lastWrittenSearch.current === searchStr) return;
+    lastWrittenSearch.current = searchStr;
+    const next = readLogsUrl(searchStr);
+    setPage(next.page);
+    setPageSize(next.pageSize);
+  }, [searchStr]);
 
   const load = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const seq = ++reqSeq.current;
+    const queryKey = JSON.stringify([detail.userId, page, pageSize]);
+    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
+      setList(null);
+    }
+    prevQueryKey.current = queryKey;
     setLoading(true);
     try {
-      setList(await fetchRobotLogs(detail.userId, { pageNum: page, pageSize }));
-    } catch {
-      setList("error");
+      const next = await fetchRobotLogs(detail.userId, { pageNum: page, pageSize }, controller.signal);
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
+      setList(next);
+      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
+      if (page > maxPage) setPage(maxPage);
+    } catch (error) {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
+      const detailText = error instanceof UsersRequestError && error.code === "C7_RESPONSE_INVALID" ? error.message : T.failDetail;
+      setList({ error: detailText });
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
     }
   }, [detail, page, pageSize]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { controllerRef.current?.abort(); };
+  }, [load]);
 
-  const rows = list && list !== "error" ? list.records : [];
+  const listError = list && "error" in list ? list.error : null;
+  const listPage = list && !("error" in list) ? list : null;
+  const rows = listPage ? listPage.records : [];
   return (
     <Panel title={T.title} sub={`${T.scope} · ${businessZone().label}`} flush>
-      {list === "error" ? (
-        <BlockState state="error" title={T.failTitle} detail={T.failDetail} onRetry={() => void load()} retrying={loading} />
-      ) : list && list.total === 0 && !loading ? (
+      {listError ? (
+        <BlockState state="error" title={T.failTitle} detail={listError} onRetry={() => void load()} retrying={loading} />
+      ) : listPage && listPage.total === 0 && !loading ? (
         <BlockState state="empty" title={T.emptyTitle} detail={T.emptyDetail} />
       ) : (
         <>
@@ -426,7 +540,7 @@ export function C7LogsTab() {
               <Th>操作备注</Th>
             </tr></thead>
             <tbody>
-              {list === null ? <TableLoading columns={5} /> : rows.map((log, index) => {
+              {listPage === null ? <TableLoading columns={5} /> : rows.map((log, index) => {
                 const label = ACTION[log.action];
                 const shown = content(log);
                 const tech: ExplainRow[] = [
@@ -452,8 +566,8 @@ export function C7LogsTab() {
               })}
             </tbody>
           </Table>
-          {list !== null && (
-            <Pager label={T.title} total={list.total} page={page} pageSize={pageSize} sizes={[10, 20, 50]} loading={loading}
+          {listPage !== null && (
+            <Pager label={T.title} total={listPage.total} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={loading}
               onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
           )}
         </>

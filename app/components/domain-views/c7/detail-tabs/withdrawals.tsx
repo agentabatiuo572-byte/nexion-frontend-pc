@@ -10,6 +10,7 @@ import { CircleCheck, Clock3, Undo2 } from "lucide-react";
 import { BlockState, Button, Cell, ListTime, Pager, Panel, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
 import { fetchRobotOptions, fetchRobotPayoutAccounts, fetchRobotWithdrawals, type RobotOptions, type RobotPage, type RobotPayoutAccounts, type Withdrawal } from "@/lib/admin/robots-api";
+import { UsersRequestError } from "@/lib/admin/user360-client";
 import { toast } from "@/lib/store/ui";
 import type { C7ConfirmError } from "../c7-confirm";
 import { useC7Detail } from "../c7-detail-context";
@@ -37,7 +38,7 @@ export function C7WithdrawalsTab() {
   const { detail, canWrite, writeBlocked, reload, recovery, clearRecovery } = useC7Detail();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [list, setList] = useState<RobotPage<Withdrawal> | "error" | null>(null);
+  const [list, setList] = useState<RobotPage<Withdrawal> | { error: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [options, setOptions] = useState<RobotOptions | "error" | null>(null);
   const [accounts, setAccounts] = useState<RobotPayoutAccounts | "error" | null>(null);
@@ -72,9 +73,10 @@ export function C7WithdrawalsTab() {
       setList(next);
       const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
       if (page > maxPage) setPage(maxPage);
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted || seq !== listSeq.current) return;
-      setList("error");
+      const detailText = error instanceof UsersRequestError && error.code === "C7_RESPONSE_INVALID" ? error.message : T.failDetail;
+      setList({ error: detailText });
     } finally {
       if (!controller.signal.aborted && seq === listSeq.current) setLoading(false);
     }
@@ -84,23 +86,25 @@ export function C7WithdrawalsTab() {
     return () => { listController.current?.abort(); };
   }, [load]);
 
-  const loadPayout = useCallback(async () => {
+  const loadPayout = useCallback(async (): Promise<boolean> => {
     payoutController.current?.abort();
     const controller = new AbortController();
     payoutController.current = controller;
     const seq = ++payoutSeq.current;
     setPayoutLoading(true);
+    let ok = true;
     await Promise.all([
       fetchRobotOptions(controller.signal).then(
         (next) => { if (!controller.signal.aborted && seq === payoutSeq.current) setOptions(next); },
-        () => { if (!controller.signal.aborted && seq === payoutSeq.current) setOptions("error"); },
+        () => { ok = false; if (!controller.signal.aborted && seq === payoutSeq.current) setOptions("error"); },
       ),
       fetchRobotPayoutAccounts(detail.userId, controller.signal).then(
         (next) => { if (!controller.signal.aborted && seq === payoutSeq.current) setAccounts(next); },
-        () => { if (!controller.signal.aborted && seq === payoutSeq.current) setAccounts("error"); },
+        () => { ok = false; if (!controller.signal.aborted && seq === payoutSeq.current) setAccounts("error"); },
       ),
     ]);
     if (!controller.signal.aborted && seq === payoutSeq.current) setPayoutLoading(false);
+    return !controller.signal.aborted && seq === payoutSeq.current && ok;
   }, [detail]);
   useEffect(() => {
     void loadPayout();
@@ -116,11 +120,13 @@ export function C7WithdrawalsTab() {
     action: <Button size="sm" onClick={() => { cancel(); void load(); }}>{C7_DECIDE_TEXT.refreshList}</Button>,
   });
 
-  const rows = list && list !== "error" ? list.records : [];
+  const listError = list && "error" in list ? list.error : null;
+  const listPage = list && !("error" in list) ? list : null;
+  const rows = listPage ? listPage.records : [];
   const current = rows.find((row) => row.withdrawalNo === (decision?.args.withdrawalNo ?? selected?.row.withdrawalNo));
   const action = decision ? decision.kind === "WITHDRAWAL_RETURN" ? "return" : "arrive" : selected?.action;
   const confirmRow = current ?? selected?.row;
-  const blocked = writeBlocked ?? (loading ? "正在加载…" : list === "error" ? T.failTitle : undefined);
+  const blocked = writeBlocked ?? (loading ? "正在加载…" : listError ? T.failTitle : undefined);
   const submit = (note: string) => {
     if (!action || current?.status !== "REVIEWING") return;
     command.decide({
@@ -143,9 +149,9 @@ export function C7WithdrawalsTab() {
     <div className="c7-withdrawals">
       <Panel title={T.title} explain={T.explain} sub={businessZone().label} flush
         actions={canWrite && writeBlocked && <span className="c7-withdrawals-locked">{writeBlocked}</span>}>
-        {list === "error" ? (
-          <BlockState state="error" title={T.failTitle} detail={T.failDetail} onRetry={() => void load()} retrying={loading} />
-        ) : list && list.total === 0 && !loading ? (
+        {listError ? (
+          <BlockState state="error" title={T.failTitle} detail={listError} onRetry={() => void load()} retrying={loading} />
+        ) : listPage && listPage.total === 0 && !loading ? (
           <BlockState state="empty" title={T.emptyTitle} detail={T.emptyDetail} />
         ) : (
           <>
@@ -161,7 +167,7 @@ export function C7WithdrawalsTab() {
                 {canWrite && <Th align="right">操作</Th>}
               </tr></thead>
               <tbody>
-                {list === null ? <TableLoading columns={columns} /> : rows.map((row) => {
+                {listPage === null ? <TableLoading columns={columns} /> : rows.map((row) => {
                   const status = STATUS[row.status];
                   const [fee, fee2] = c7FeeParts(row);
                   return (
@@ -188,8 +194,8 @@ export function C7WithdrawalsTab() {
                 })}
               </tbody>
             </Table>
-            {list !== null && (
-              <Pager label={T.title} total={list.total} page={page} pageSize={pageSize} sizes={[10, 20, 50]} loading={loading}
+            {listPage !== null && (
+              <Pager label={T.title} total={listPage.total} page={page} pageSize={pageSize} sizes={[10, 20, 50]} loading={loading}
                 onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
             )}
           </>
@@ -197,7 +203,7 @@ export function C7WithdrawalsTab() {
       </Panel>
 
       <C7PayoutPanels detail={detail} canWrite={canWrite} writeBlocked={writeBlocked} options={options} accounts={accounts}
-        loading={payoutLoading} onRetry={() => void loadPayout()} onReload={() => void loadPayout()} />
+        loading={payoutLoading} onRetry={() => void loadPayout()} onReload={loadPayout} />
 
       {canWrite && action && confirmRow && (
         <C7WithdrawalDecideConfirm key={decision?.commandKey} action={action} row={confirmRow} robot={detail} balance={detail}

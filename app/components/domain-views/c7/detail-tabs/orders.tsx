@@ -9,7 +9,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleCheck, CircleDot, Undo2 } from "lucide-react";
 import { BlockState, Button, Cell, Change, ListTime, Pager, Panel, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
-import { fetchRobotOrders, robotReceiptScope, type RobotOrder, type RobotPage } from "@/lib/admin/robots-api";
+import { fetchRobotOrders, isRobotOrderRefundable, robotReceiptScope, type RobotOrder, type RobotPage } from "@/lib/admin/robots-api";
+import { UsersRequestError } from "@/lib/admin/user360-client";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
 import { c7CommandError, useC7CommandDialog } from "../c7-command";
@@ -53,7 +54,7 @@ export function C7OrdersTab() {
   const { detail, canWrite, writeBlocked, reload, recovery, clearRecovery } = useC7Detail();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
-  const [list, setList] = useState<RobotPage<RobotOrder> | "error" | null>(null);
+  const [list, setList] = useState<RobotPage<RobotOrder> | { error: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<RobotOrder | null>(null);
   const original = recovery?.original.kind === "ORDER_REFUND" ? recovery.original : undefined;
@@ -83,9 +84,10 @@ export function C7OrdersTab() {
       setList(next);
       const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
       if (page > maxPage) setPage(maxPage);
-    } catch {
+    } catch (error) {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setList("error");
+      const detailText = error instanceof UsersRequestError && error.code === "C7_RESPONSE_INVALID" ? error.message : T.failDetail;
+      setList({ error: detailText });
     } finally {
       if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
     }
@@ -103,11 +105,14 @@ export function C7OrdersTab() {
     action: <Button size="sm" onClick={() => { cancel(); void load(); }}>{T.refreshOrders}</Button>,
   });
 
-  const rows = list && list !== "error" ? list.records : [];
+  const listError = list && "error" in list ? list.error : null;
+  const listPage = list && !("error" in list) ? list : null;
+  const rows = listPage ? listPage.records : [];
   const current = rows.find((order) => order.orderNo === confirm?.orderNo);
-  const blocked = writeBlocked ?? (loading ? "正在加载…" : list === "error" ? T.failTitle : undefined);
+  const currentRefundable = !!current && isRobotOrderRefundable(current);
+  const blocked = writeBlocked ?? (loading ? "正在加载…" : listError ? T.failTitle : undefined);
   const submit = (note: string) => {
-    if (!current?.refundable) return;
+    if (!current || !isRobotOrderRefundable(current)) return;
     const { userId, userNo, nickname } = detail;
     const { orderNo } = current;
     void command.submit<"ORDER_REFUND">({
@@ -131,9 +136,9 @@ export function C7OrdersTab() {
   return (
     <Panel title={T.title} sub={businessZone().label} flush
       actions={canWrite && writeBlocked && <span className="c7-orders-locked">{writeBlocked}</span>}>
-      {list === "error" ? (
-        <BlockState state="error" title={T.failTitle} detail={T.failDetail} onRetry={() => void load()} retrying={loading} />
-      ) : list && list.total === 0 && !loading ? (
+      {listError ? (
+        <BlockState state="error" title={T.failTitle} detail={listError} onRetry={() => void load()} retrying={loading} />
+      ) : listPage && listPage.total === 0 && !loading ? (
         <BlockState state="empty" title={T.emptyTitle} detail={T.emptyDetail} />
       ) : (
         <>
@@ -149,7 +154,7 @@ export function C7OrdersTab() {
               {canWrite && <Th align="right">操作</Th>}
             </tr></thead>
             <tbody>
-              {list === null ? <TableLoading columns={columns} /> : rows.map((order) => {
+              {listPage === null ? <TableLoading columns={columns} /> : rows.map((order) => {
                 const status = STATUS[order.status];
                 return (
                   <Tr key={order.orderNo}>
@@ -162,7 +167,7 @@ export function C7OrdersTab() {
                     <Td><ListTime value={order.purchasedAt} /></Td>
                     {canWrite && (
                       <Td align="right">
-                        {order.refundable && (
+                        {isRobotOrderRefundable(order) && (
                           <Button size="sm" variant="secondary" disabledReason={blocked}
                             onClick={(event) => { trigger.current = event.currentTarget; setSelected(order); }}>{T.refund}</Button>
                         )}
@@ -173,8 +178,8 @@ export function C7OrdersTab() {
               })}
             </tbody>
           </Table>
-          {list !== null && (
-            <Pager label={T.title} total={list.total} page={page} pageSize={pageSize} sizes={[10, 20, 50]} loading={loading}
+          {listPage !== null && (
+            <Pager label={T.title} total={listPage.total} page={page} pageSize={pageSize} sizes={[10, 20, 50]} loading={loading}
               onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
           )}
         </>
@@ -190,7 +195,7 @@ export function C7OrdersTab() {
             { label: T.unchangedLabel, value: T.unchanged },
           ]}
           confirmLabel={T.refundConfirm} error={command.error} phase={command.phase}
-          initialNote={original?.args.body.operationNote} blockedReason={blocked ?? (!current?.refundable ? T.rejectedText : undefined)}
+          initialNote={original?.args.body.operationNote} blockedReason={blocked ?? (!currentRefundable ? T.rejectedText : undefined)}
           returnFocus={() => trigger.current}
           onCancel={cancel} onConfirm={submit} />
       )}

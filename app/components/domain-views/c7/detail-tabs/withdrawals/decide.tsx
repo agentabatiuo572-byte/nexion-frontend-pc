@@ -65,7 +65,12 @@ export const c7Zero = (value: string) => /^[+-]?0*(?:\.0*)?$/.test(value);
 /** 十进制字符串相加（余额前后值）：按位对齐成整数再加，不经过浮点。 */
 export function c7AddDecimal(a: string, b: string) {
   const scale = Math.max(a.split(".")[1]?.length ?? 0, b.split(".")[1]?.length ?? 0);
-  const scaled = (value: string) => { const [int, fraction = ""] = value.split("."); return BigInt(int + fraction.padEnd(scale, "0")); };
+  const scaled = (value: string) => {
+    const negative = value.startsWith("-");
+    const [int, fraction = ""] = value.replace(/^[+-]/, "").split(".");
+    const n = BigInt(int + fraction.padEnd(scale, "0"));
+    return negative ? -n : n;
+  };
   const sum = scaled(a) + scaled(b);
   const digits = (sum < BigInt(0) ? -sum : sum).toString().padStart(scale + 1, "0");
   return `${sum < BigInt(0) ? "-" : ""}${scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits}`;
