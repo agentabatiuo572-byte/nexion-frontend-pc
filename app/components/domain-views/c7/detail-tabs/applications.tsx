@@ -2,6 +2,7 @@
 
 /**
  * 机器人详情 ·「申请」页签（画板 11 ④～⑦）：这个机器人提交的区域大使申请，一张表。
+ * 列按 ST-01 排：编号、状态、业务字段（城市、活动日期、类别、材料）、预算、提交时间、操作（画板把预算放在类别前，按规范改，见报告）。
  * 待处理的行有「拒绝」「通过」（两种都不能撤销，确认框和待处理页共用 ./applications/confirm.tsx）；已处理的行在状态下面写处理时间和处理人。
  * 读取：打开时读一次（接口不分页），页头「刷新」（详情重读，detail 换新）后重读。迟到响应保护归 impl-c7read。
  * 写入：做到 C7Confirm 打开为止，onConfirm 是 TODO(impl-c7cmd)。
@@ -87,9 +88,9 @@ export function C7ApplicationsTab() {
             <Th>状态</Th>
             <Th>城市</Th>
             <Th>活动日期</Th>
-            <Th align="right">预算</Th>
             <Th>类别</Th>
             <Th>材料</Th>
+            <Th align="right">预算</Th>
             <Th>提交时间</Th>
             {canWrite && <Th align="right">操作</Th>}
           </tr></thead>
@@ -107,11 +108,11 @@ export function C7ApplicationsTab() {
                   </Td>
                   <Td><Cell main={row.city} title={row.city} /></Td>
                   <Td><Cell num main={row.eventDate} /></Td>
+                  <Td><Cell main={ambassadorBucketLabel(row.bucket)} /></Td>
+                  <Td><Cell main={ambassadorMaterialStateLabel(row.materialState)} /></Td>
                   <Td align="right">
                     <Cell num main={<><span className={zero(row.budgetUsdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountDisplay(row.budgetUsdt)}</span><span className="rd-weak"> USDT</span></>} />
                   </Td>
-                  <Td><Cell main={ambassadorBucketLabel(row.bucket)} /></Td>
-                  <Td><Cell main={ambassadorMaterialStateLabel(row.materialState)} /></Td>
                   <Td><ListTime value={row.submittedAt} /></Td>
                   {canWrite && (
                     <Td align="right">
