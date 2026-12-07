@@ -307,9 +307,9 @@ export function M6Leaderboard() {
   const draftSpan = rangeDraft.from && rangeDraft.to ? (Date.parse(rangeDraft.to) - Date.parse(rangeDraft.from)) / 86_400_000 + 1 : undefined;
   const rangeProblem = draftSpan === undefined ? undefined
     : draftSpan < 1 ? "开始日期不能晚于结束日期。"
+    : draftSpan > RANGE_MAX_DAYS ? `一次最多选 ${RANGE_MAX_DAYS} 天，现在选了 ${draftSpan} 天。`
     : RANGE_DATA_START && rangeDraft.from < RANGE_DATA_START.day ? `最早只能选 ${RANGE_DATA_START.text.replace(/ \d{2}:\d{2}$/, "")}。`
-    : rangeDraft.to > today ? "最晚只能选到今天。"
-    : draftSpan > RANGE_MAX_DAYS ? `一次最多选 ${RANGE_MAX_DAYS} 天，现在选了 ${draftSpan} 天。` : undefined;
+    : rangeDraft.to > today ? "最晚只能选到今天。" : undefined;
   const rangeBlocked = !rangeDraft.from || !rangeDraft.to ? "先选开始和结束日期" : rangeProblem?.replace(/。$/, "");
   const rangeUnapplied = rangeDraft.open && !(range.preset === "custom" && range.from === rangeDraft.from && range.to === rangeDraft.to);
   const pickRange = (preset: RangePreset) => {
