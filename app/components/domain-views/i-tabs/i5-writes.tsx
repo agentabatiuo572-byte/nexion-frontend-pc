@@ -311,7 +311,11 @@ function armDocumentBack(navigation: BrowserNavigation): HistoryBridge | undefin
   return bridge;
 }
 
-function resumePageNavigation(navigate: PageNavigation) {
+/**
+ * 离开带有跨文档返回桥接（armDocumentBack）的草稿页时，先消费桥接槽位再跳转；
+ * 避免编辑器卸载时 releaseBridge(false) 的 traverseTo(bridge.base) 触发 popstate 取消正在进行的 router.push。
+ */
+export function resumePageNavigation(navigate: PageNavigation) {
   const bridge = historyBridge;
   if (bridge?.releasing) {
     void bridge.releasing.then(() => navigate());

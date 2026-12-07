@@ -12,7 +12,7 @@ import { C7PendingBar } from "./c7-pending-bar";
 import { useC7PendingItems } from "./c7-pending-source";
 import { useC7CreateEntry } from "./c7-create-entry";
 import { C7LoadedMeta, useC7CanWrite } from "./c7-shell-parts";
-import { C7_TEXT } from "./c7-text";
+import { C7_LIST_PATH, C7_TEXT } from "./c7-text";
 import type { RobotStatusResult } from "@/lib/admin/robots-api";
 import type { C7Original, C7Reopen } from "./c7-command";
 import { readC7CommandData } from "./c7-recovery-read";
@@ -25,7 +25,9 @@ export function C7ListShell() {
   const canWrite = useC7CanWrite();
   const [loaded, setLoaded] = useState<{ at: number | null; loading: boolean; failed: boolean }>({ at: null, loading: true, failed: false });
   const readBlocked = loaded.failed ? C7_TEXT.listStaleCreate : loaded.loading ? "正在加载…" : undefined;
-  const create = useC7CreateEntry(readBlocked);
+  const listReturnTo = useRef(C7_LIST_PATH);
+  const onReturnTo = useCallback((href: string) => { listReturnTo.current = href; }, []);
+  const create = useC7CreateEntry(readBlocked, () => listReturnTo.current);
   const [reloadKey, setReloadKey] = useState(0);
   const readWaiters = useRef<((read: boolean) => void)[]>([]);
   useEffect(() => () => {
@@ -68,7 +70,7 @@ export function C7ListShell() {
         })} />}
         actions={canWrite ? <Button variant="primary" disabledReason={create.blockedReason} icon={<Plus size={14} aria-hidden />} onClick={() => create.openCreate()}>{C7_TEXT.create}</Button> : undefined}
         readOnly={canWrite ? undefined : C7_TEXT.readOnly} />
-      <C7ListBody reloadKey={reloadKey} onLoaded={onLoaded} onDenied={onDenied} canWrite={canWrite} openCreate={create.openCreate}
+      <C7ListBody reloadKey={reloadKey} onLoaded={onLoaded} onDenied={onDenied} onReturnTo={onReturnTo} canWrite={canWrite} openCreate={create.openCreate}
         originals={pending.originals} recovery={recovery} replayed={replayed}
         pendingSlot={<C7PendingBar items={pending.items} canWrite={canWrite} onAction={pending.onAction} />} />
       {create.drawer}

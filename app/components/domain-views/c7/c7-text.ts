@@ -6,6 +6,9 @@ import { permName } from "@/lib/admin/rbac-labels";
 export const C7_LIST_PATH = "/users/robots";
 export const C7_PENDING_PATH = "/users/robots/pending";
 export const c7DetailPath = (userNo: string) => `${C7_LIST_PATH}/${encodeURIComponent(userNo)}`;
+export const c7DetailHref = (userNo: string, returnTo?: string) => !returnTo || returnTo === C7_LIST_PATH
+  ? c7DetailPath(userNo)
+  : `${c7DetailPath(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
 
 export const C7_TEXT = {
   listTitle: "机器人管理",
