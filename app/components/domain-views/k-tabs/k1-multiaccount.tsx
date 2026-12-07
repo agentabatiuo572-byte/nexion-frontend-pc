@@ -194,7 +194,8 @@ const APPROVAL_LINE = {
 } as const;
 const PENDING_PARAM_TIP = "另一位超级管理员批准后才生效，批准前仍按现在的值；审批结束前这一项不能再改。";
 const PENDING_ENTRY_TIP = "另一位超级管理员批准后才放行，批准前这笔仍锁着；审批结束前不能再提交。";
-const sourceName = k1EarningSourceName;
+/** 「来源」列和字段里写「未知」，不写「来源未知」（05 TX-40）。 */
+const sourceName = (code: string | null | undefined) => (k1EarningSourceName(code) === "来源未知" ? "未知" : k1EarningSourceName(code));
 const RISK_REASON_PLACEHOLDER = "写清场景和依据，例如：合租办公网络、已知合作账户、客服举报线索";
 const CONFLICT_TEXT = "这项刚被别人改过。";
 const EXPIRED_TEXT = "已超过 24 小时，不能再重试，请到操作记录与审批核对。";
@@ -1816,7 +1817,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
         reason: impact.desc,
       },
     ];
-    if (issues.length) rows.push({ label: "账户状态", value: [restricted && `${restricted} 个已受限`, unknown && `${unknown} 个状态未知`].filter(Boolean).join("，"), state: restricted ? "danger" : "warn", reason: "逐个账户的状态见账户明细。" });
+    if (issues.length) rows.push({ label: "账户状态", value: [restricted && `${restricted} 个已受限`, unknown && `${unknown} 个未知`].filter(Boolean).join("，"), state: restricted ? "danger" : "warn", reason: "逐个账户的状态见账户明细。" });
     if (c.reviewNote) rows.push({ label: "复审备注", value: c.reviewNote });
     return (
       <Panel id={DETAIL_ID} title={`账户组 ${c.id}`} sub={`${c.layerLabel} · ${c.n} 个账户`} icon={Users} tone="role-3" actions={<StatusTag tone={statusTone} explain={statusExplain}>{statusLabel}</StatusTag>}>
@@ -2062,8 +2063,10 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                       })()} /></Td>
                     <Td align="right">{(() => {
                       const split = recoveredSplit(entry);
-                      return <Cell num full main={`${netAmountText(entry)} ${nexGridBrandText(entry.asset)}`}
-                        sub={split ? `原 ${exactAmountText(split.gross)} · 已追回 ${exactAmountText(split.recovered)}` : undefined} />;
+                      // 净额是往来的钱（06 VS-17）：数字青色，0 淡一档，币种弱色；悬停仍是整句。
+                      const flow = (value: string) => <span className={`rd-cat-flow${/^-?0(\.0+)?$/.test(value) ? " rd-cat-zero" : ""}`}>{value}</span>;
+                      return <Cell num full title={`${netAmountText(entry)} ${nexGridBrandText(entry.asset)}`} main={<>{flow(netAmountText(entry))} <span className="rd-weak">{nexGridBrandText(entry.asset)}</span></>}
+                        sub={split ? <>原 {flow(exactAmountText(split.gross))} · 已追回 {flow(exactAmountText(split.recovered))}</> : undefined} />;
                     })()}</Td>
                     <Td align="right">{canRelease && <Button size="sm" disabledReason={blockedBy("entry", entry.entryNo, protectedEntriesLoading) ?? (overviewFailed ? "风险数据读取失败，恢复后才能放行" : undefined)} onClick={() => releaseProtectedEntry(entry)}>人工放行</Button>}
                       {releaseReadFailure?.entryNo === entry.entryNo && <span className="k1-release-failed" role="alert">{releaseReadFailure.text}</span>}</Td>

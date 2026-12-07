@@ -264,3 +264,8 @@
 .m1-todo-points-asof { margin: 4px 0 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .m1-todo-drawer-actions { display: flex; justify-content: flex-end; gap: 8px; }
 .m1-todo-drawer-actions:not(:first-child) { margin-top: 8px; }
+/* 列表按信息类别分色（VS-17）：钱的数字跟 rd-cat-* 走（持有的钱金、往来的钱青），盖过上面 .sa-link 的正文色和 .sa-quiet 的弱色；0 用同色淡一档。「—」不加类，仍是弱色。 */
+.sa-link.rd-cat-hold,.sa-number.rd-cat-hold{color:var(--rd-role-1)}
+.sa-link.rd-cat-flow,.sa-number.rd-cat-flow{color:var(--rd-role-2)}
+.sa-link.rd-cat-hold.rd-cat-zero,.sa-number.rd-cat-hold.rd-cat-zero{color:color-mix(in oklab,var(--rd-role-1) 55%,var(--rd-text-3))}
+.sa-link.rd-cat-flow.rd-cat-zero,.sa-number.rd-cat-flow.rd-cat-zero{color:color-mix(in oklab,var(--rd-role-2) 55%,var(--rd-text-3))}

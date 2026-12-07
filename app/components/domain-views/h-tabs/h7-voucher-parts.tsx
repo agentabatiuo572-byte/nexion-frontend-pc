@@ -63,7 +63,7 @@ export function skuText(skus: readonly string[], labels: Record<string, string>)
   return `${skus.length} 个商品`;
 }
 
-export const surfacesText = (surfaces: readonly string[]) => surfaces.map((s) => SURFACE_LABEL[s] ?? "其他页面").join("、") || "不限入口";
+export const surfacesText = (surfaces: readonly string[]) => surfaces.map((s) => SURFACE_LABEL[s] ?? "其他页面").join("、") || "不限";
 
 /** 转盘专发券：四个自领入口都拒绝，只有幸运转盘中奖能发；它的空入口不是「不限」。PC 保存不改这一项。 */
 export const WHEEL_ONLY_TEXT = "仅转盘发放";

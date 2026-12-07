@@ -135,21 +135,21 @@ function backlogDimension(data: B5Radar): Dimension {
     body: (
       <div className="b5-backlog">
         <div className="b5-backlog-row" data-head="">
-          <span>状态</span><span>单数（全部币种）</span><span>超过 {w.slaHours} 小时</span><span>USDT 金额</span>
+          <span>状态</span><span>单数（全部币种）</span><span>超过 {w.slaHours} 小时的单数</span><span>金额（USDT）</span>
         </div>
         {w.byState.map((row) => (
           <div className="b5-backlog-row" key={row.state}>
             <span>{BACKLOG_STATE[row.state] ?? "其他"}</span>
-            <span className="b5-num" data-zero={row.count === 0 ? "" : undefined}>{fmtNum(row.count)} 单</span>
-            <span className="b5-num" data-tone={row.overSlaCount > 0 ? "warn" : undefined} data-zero={row.overSlaCount === 0 ? "" : undefined}>{fmtNum(row.overSlaCount)} 单</span>
-            <span className="b5-num" data-zero={!/[1-9]/.test(row.amountUsdt) ? "" : undefined}>{b5AmountText(row.amountUsdt, amountDigits)}</span>
+            <span className="b5-num" data-zero={row.count === 0 ? "" : undefined}>{fmtNum(row.count)}</span>
+            <span className="b5-num" data-tone={row.overSlaCount > 0 ? "warn" : undefined} data-zero={row.overSlaCount === 0 ? "" : undefined}>{fmtNum(row.overSlaCount)}</span>
+            <span className="b5-num"><span className={!/[1-9]/.test(row.amountUsdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{b5AmountText(row.amountUsdt, amountDigits)}</span></span>
           </div>
         ))}
         <div className="b5-backlog-row" data-total="">
           <span>合计</span>
-          <span className="b5-num">{fmtNum(w.totalCount)} 单</span>
-          <span className="b5-num" data-tone={w.overSlaCount > 0 ? "warn" : undefined}>{fmtNum(w.overSlaCount)} 单</span>
-          <span className="b5-num">{b5AmountText(w.totalAmountUsdt, amountDigits)}</span>
+          <span className="b5-num">{fmtNum(w.totalCount)}</span>
+          <span className="b5-num" data-tone={w.overSlaCount > 0 ? "warn" : undefined}>{fmtNum(w.overSlaCount)}</span>
+          <span className="b5-num"><span className={!/[1-9]/.test(w.totalAmountUsdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{b5AmountText(w.totalAmountUsdt, amountDigits)}</span></span>
         </div>
       </div>
     ),

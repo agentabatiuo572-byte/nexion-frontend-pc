@@ -84,7 +84,7 @@ export function PublishedContentEditor({ kind }: { kind: Kind }) {
           <div className={styles.subtitle}>{meta.subtitle}</div>
         </div>
         <div className={styles.headerActions}>
-          <span className={styles.status}>{({DRAFT:"草稿",PUBLISHED:"已发布",SUPERSEDED:"历史版本",REVOKED:"已撤回",UNPUBLISHED:"已撤下公开版本",draft:"草稿",published:"已发布"} as Record<string,string>)[document?.status ?? ""] ?? "状态待核实"}{document && <> · 版本 {document.revision}</>}{document && (document.hasPublishedVersion ? " · 已有公开版，草稿不替换" : " · 暂无公开版")}</span>
+          <span className={styles.status}>{({DRAFT:"草稿",PUBLISHED:"已发布",SUPERSEDED:"历史版本",REVOKED:"已撤回",UNPUBLISHED:"已撤下公开版本",draft:"草稿",published:"已发布"} as Record<string,string>)[document?.status ?? ""] ?? "状态未知"}{document && <> · 版本 {document.revision}</>}{document && (document.hasPublishedVersion ? " · 已有公开版，草稿不替换" : " · 无公开版")}</span>
           <button className={`${styles.button} ${styles.smallButton}`} type="button" onClick={() => void refresh()} disabled={loading}>刷新</button>
           <button
             className={`${styles.button} ${styles.smallButton} ${styles.toggleButton}`}

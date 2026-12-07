@@ -347,7 +347,7 @@ export function HostingCentersPage({ onBack }: { onBack?: () => void } = {}) {
               <Td align="right" data-num="">{center.weight}</Td>
               <Td grow>{center.enabled
                 ? <span className="hc-share"><RatioBar label={`${center.name} 新设备约占`} value={center.weight} total={total} valueText={`约占 ${shareText(center.weight, total)}`} tone="role-2" compact quiet /><span className="hc-share-num">{shareText(center.weight, total)}</span></span>
-                : <span className="hc-muted">停用，不分配新设备</span>}</Td>
+                : <span className="hc-muted">不分配</span>}</Td>
             </Tr>) : <TableMessage columns={4}>没有机房</TableMessage>}
           </tbody>
         </Table>

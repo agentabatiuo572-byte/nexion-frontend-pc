@@ -101,6 +101,12 @@ function normalizeCopyModule(value?: string): string {
   return LEGACY_MODULES[raw] ?? raw.toLowerCase();
 }
 
+/** 名称就是「版本」加这个标识（如 v1 的「版本 v1」）时，不跟在标识后面再写一遍，免得成「v1 · 版本 v1」（05 TX-40）。运营填的其他名字照原样显示；名称本身不改。 */
+function extraVersionName(versionKey: string, name?: string): string | undefined {
+  const text = name?.trim() ?? "";
+  return text && !(text.startsWith("版本") && text.slice(2).trim() === versionKey) ? name : undefined;
+}
+
 function composeAudience(form?: Record<string, string>): string {
   const phaseMin = form?.phaseMin || "P1";
   const phaseMax = form?.phaseMax || "P3";
@@ -454,7 +460,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
     .sort((left, right) => left.sortOrder - right.sortOrder || left.versionKey.localeCompare(right.versionKey));
   const ACTIVE_VERSION_OPTIONS = VERSION_OPTIONS
     .filter((option) => option.status.toUpperCase() === "ACTIVE")
-    .map((option) => ({ value: option.versionKey, label: `${option.versionKey} · ${option.name}`, status: option.status }));
+    .map((option) => ({ value: option.versionKey, label: extraVersionName(option.versionKey, option.name) ? `${option.versionKey} · ${option.name}` : option.versionKey, status: option.status }));
   const ACTIVE_EXPERIMENT_COPY_KEYS = new Set(
     (data?.experiments ?? [])
       .filter((experiment) => experiment.state.toLowerCase() === "scheduled" || experiment.state.toLowerCase() === "running")
@@ -517,7 +523,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
 
   const findVersion = (copyKey: string, version?: string) => (version ? COPY_VERSIONS.find((row) => row.copyKey === copyKey && row.v === version) : undefined);
   const findCopy = (key: string) => COPY_POOL.find((copy) => copy.key === key);
-  const optionName = (versionKey?: string) => VERSION_OPTIONS.find((option) => option.versionKey === versionKey)?.name;
+  const optionName = (versionKey?: string) => { const option = VERSION_OPTIONS.find((item) => item.versionKey === versionKey); return option && extraVersionName(option.versionKey, option.name); };
   const positionName = (positionKey?: string) => COPY_POSITION_ROWS.find((position) => position.positionKey === positionKey)?.name ?? positionKey ?? "—";
   // c090ae36 uses the public reader's predicate, including legacy saved drafts.
   // The current version, not draftVersion/draftCopyPosition, determines delivery.
@@ -766,7 +772,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
     confirmTone: "danger",
     confirmLabel: "确认删除",
     statedBrief: { impact: "这个版本从目录里删掉，不能恢复；用过的版本删不掉。", check: "核对版本标识；不想再用可以改成停用。" },
-    facts: <Facts><Fact k="版本">{option.versionKey} · {option.name}</Fact><Fact k="被用过">{option.usageCount} 次</Fact></Facts>,
+    facts: <Facts><Fact k="版本">{option.versionKey}{extraVersionName(option.versionKey, option.name) ? ` · ${option.name}` : ""}</Fact><Fact k="被用过">{option.usageCount} 次</Fact></Facts>,
     run: (reason) => runBackend(actions.deleteI1CopyVersionOption(option.versionKey, option.revision, reason), `文案版本 ${option.versionKey} 已删除`),
   });
 
@@ -1460,9 +1466,9 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
             options={[{ value: "all", label: "全部文案" }, ...COPY_POOL.map((copy) => ({ value: copy.key, label: `${copy.desc} · ${copy.key}` }))]} />
         </FilterField>
       </FilterBar>
-      <Panel title="内容历史" icon={History} tone="role-3" flush sub={`${filteredVersions.length} 条 · ${ZONE}`} explain="每条文案各个版本的内容、状态和最近一次操作。「最后变动」是这条记录最后一次变化的时间，被新版本换下也算，不一定是旁边那次操作的时间。" data-proof="copy-version-list">
+      <Panel title="内容历史" icon={History} tone="role-3" flush sub={`${filteredVersions.length} 条 · ${ZONE}`} explain="每条文案各个版本的内容、状态和最近一次操作。「最后变动」是这条记录最后一次变化的时间，被新版本换下也算，不一定是上面那次操作的时间。" data-proof="copy-version-list">
         <Table label="内容历史" className="i1-history">
-          <thead><tr><Th>文案</Th><Th>版本</Th><Th>中文内容</Th><Th>位置</Th><Th>最近操作</Th><Th align="right">操作</Th></tr></thead>
+          <thead><tr><Th>文案</Th><Th>版本</Th><Th>中文内容</Th><Th>位置</Th><Th>最近操作 · 最后变动</Th><Th align="right">操作</Th></tr></thead>
           <tbody>
             {pagedVersions.map((row) => {
               const copy = COPY_POOL.find((item) => item.key === row.copyKey);
@@ -1477,7 +1483,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
                   <Td grow><Cell main={row.zh ? nexGridBrandText(row.zh) : <StatusTag tone="warn">中文缺失</StatusTag>} title={row.zh ? nexGridBrandText(row.zh) : undefined}
                     sub={lack.length ? <span className="i1-warn-text">缺{lack.join("、")}</span> : undefined} /></Td>
                   <Td><Cell main={positionName(row.copyPosition)} sub={moduleLabel(row.surface)} /></Td>
-                  <Td><Cell main={chainText(row.chain)} sub={row.at ? <>最后变动 <ListTime value={row.at} /></> : row.ts ? `最后变动 ${row.ts}` : "—"} title={row.chain ? chainText(row.chain) : undefined} /></Td>
+                  <Td><Cell main={chainText(row.chain)} sub={row.at ? <ListTime value={row.at} /> : row.ts || "—"} title={row.chain ? chainText(row.chain) : undefined} /></Td>
                   <Td align="right" data-fit="">{items.length > 0 ? <MoreMenu label={`${row.copyKey} ${row.v} 的操作`} items={items} /> : <span className="i1-weak">—</span>}</Td>
                 </Tr>
               );
@@ -1504,7 +1510,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
               const active = option.status.toUpperCase() === "ACTIVE";
               return (
                 <tr key={option.versionKey}>
-                  <Td><Cell main={<b data-mono="">{option.versionKey}</b>} sub={option.name} title={`${option.versionKey} · ${option.name}`} /></Td>
+                  <Td><Cell main={<b data-mono="">{option.versionKey}</b>} sub={extraVersionName(option.versionKey, option.name)} title={`${option.versionKey} · ${option.name}`} /></Td>
                   <Td grow><Cell main={option.description || <span className="i1-weak">—</span>} title={option.description || undefined} /></Td>
                   <Td><StatusTag tone={active ? "ok" : "done"}>{active ? "已启用" : "已停用"}</StatusTag></Td>
                   <Td align="right">{option.sortOrder}</Td>

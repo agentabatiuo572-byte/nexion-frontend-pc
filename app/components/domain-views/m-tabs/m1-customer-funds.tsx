@@ -164,19 +164,21 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
     const stage = r.withdrawalStage;
     const isWithdrawal = r.kind === "WITHDRAWAL";
     const tag = isWithdrawal && stage
-      ? <StatusTag tone={stage === "UNKNOWN" ? "warn" : withdrawalStageTone(stage, onlySucceeded && segment === "WITHDRAWAL")} icon={STAGE_ICON[stage]}>{WITHDRAWAL_STAGE_LABEL[stage]}</StatusTag>
-      : isWithdrawal ? <StatusTag tone="warn" icon={CircleHelp}>状态未知</StatusTag>
+      ? <StatusTag tone={stage === "UNKNOWN" ? "warn" : withdrawalStageTone(stage, onlySucceeded && segment === "WITHDRAWAL")} icon={STAGE_ICON[stage]}>{stage === "UNKNOWN" ? "未知" : WITHDRAWAL_STAGE_LABEL[stage]}</StatusTag>
+      : isWithdrawal ? <StatusTag tone="warn" icon={CircleHelp}>未知</StatusTag>
       : <StatusTag tone={depositTone(r.status, onlyCredited)} icon={/^(CHARGEBACK|DISPUTED)/.test(r.status) ? TriangleAlert : undefined}>{flowStatusLabel(r.status)}</StatusTag>;
     const creditedNote = !isWithdrawal && onlyCredited && !CREDITED_CODES.has(r.status) ? <span className="m1-funds-row-note">已计入累计充值</span> : null;
-    const fee = r.fee !== null ? <>{amountDisplay(r.fee)} <small>{r.currency}</small></> : dash;
+    // 这张表只挂在抽屉里（C1 资金明细、M1 客户资料），金额用内容色，不按列表上色（VS-14）。
+    const flow = (value: string) => amountDisplay(value);
+    const fee = r.fee !== null ? <>{flow(r.fee)} <small>{r.currency}</small></> : dash;
     const unfinished = stage && !["SUCCEEDED", "RETURNED", "UNKNOWN"].includes(stage);
     const settled = stage === "SUCCEEDED" && r.fee !== null && r.net !== null && sumEquals(r.fee, r.net, r.principal);
     const facts: Array<[string, ReactNode, boolean?]> = isWithdrawal ? [
       ["手续费", fee],
-      ...(unfinished && r.payoutMethod === "BANK" ? [] : unfinished ? [["预计到账", r.net !== null ? <>{amountDisplay(r.net)} <small>{r.currency}</small></> : dash] as [string, ReactNode]]
-        : stage === "SUCCEEDED" ? [["实际到账", settled ? <>{amountDisplay(r.net!)} <small>{r.currency}</small>{r.payoutMethod === "BANK" && r.settledPaymentAmount ? <> · {amountDisplay(r.settledPaymentAmount)} <small>₫ 银行实付</small></> : null}</> : dash] as [string, ReactNode]] : []),
+      ...(unfinished && r.payoutMethod === "BANK" ? [] : unfinished ? [["预计到账", r.net !== null ? <>{flow(r.net)} <small>{r.currency}</small></> : dash] as [string, ReactNode]]
+        : stage === "SUCCEEDED" ? [["实际到账", settled ? <>{flow(r.net!)} <small>{r.currency}</small>{r.payoutMethod === "BANK" && r.settledPaymentAmount ? <> · {flow(r.settledPaymentAmount)} <small>₫ 银行实付</small></> : null}</> : dash] as [string, ReactNode]] : []),
       ["到账方式", payout(r.payoutMethod)],
-      ...(unfinished && r.payoutMethod === "BANK" ? [["预计到账", r.paymentAmount ? <>{amountDisplay(r.paymentAmount)} <small>₫ · 按提交时的银行报价</small></> : dash, true] as [string, ReactNode, boolean]] : []),
+      ...(unfinished && r.payoutMethod === "BANK" ? [["预计到账", r.paymentAmount ? <>{flow(r.paymentAmount)} <small>₫ · 按提交时的银行报价</small></> : dash, true] as [string, ReactNode, boolean]] : []),
       ["完成时间", time(r.completedAt)],
     ] : [["入账时间", time(r.completedAt)]];
     const note = stage === "UNKNOWN" ? "暂时无法确认是否到账。" : stage === "RETURNED" ? "已退回余额，不会到账。" : null;
@@ -185,7 +187,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
         {gapped("td", [
           <Td key="main"><span className="m1-funds-main"><ListTime value={r.createdAt} primary /></span><OrderNo value={r.bizNo} /></Td>,
           <Td key="status"><span className="m1-funds-status">{tag}{creditedNote}</span></Td>,
-          <Td key="amount" align="right"><span className="m1-funds-amount">{amountDisplay(r.principal)}<ChevronDown className="m1-funds-caret" size={14} aria-hidden /></span></Td>,
+          <Td key="amount" align="right"><span className="m1-funds-amount">{flow(r.principal)}<ChevronDown className="m1-funds-caret" size={14} aria-hidden /></span></Td>,
         ])}
       </Tr>
       {open && <tr className="m1-funds-detail"><td colSpan={5}>
@@ -199,7 +201,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   const unfinishedEmpty = unknownCount > 0 ? "没有已确认的提现中单，另有 " + fmtNum(unknownCount) + " 笔状态未知，可在「提现」里查看。" : unfinishedCount === null ? "提现中的单暂时无法确认。" : "暂无提现中的单。";
   const table = flows.kind === "error"
     ? <BlockState state="error" title="资金记录加载失败" detail={flows.message} onRetry={() => setFlowsRead(n => n + 1)} />
-    : flows.kind === "denied" ? <BlockState state="denied" compact title="· 无权限" />
+    : flows.kind === "denied" ? <BlockState state="denied" compact title="无权限" />
     : <Table id={"m1-funds-table-" + customerId} label="资金记录" className="m1-funds-table">
       <thead><Tr>{gapped("th", [<Th key="main">提交时间 · 单号</Th>, <Th key="status">状态</Th>, <Th key="amount" align="right">金额（{unit}）</Th>])}</Tr></thead>
       <tbody>

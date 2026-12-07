@@ -1592,3 +1592,12 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
    空格子自己不要内边距（表格密度档的内边距规则选择器更具体，这里用 !important 盖住，只作用于空格子）。 */
 .rd-table :is(th, td).tbl-gap { width: var(--tbl-gap, 0px); min-width: var(--tbl-gap, 0px); padding: 0 !important; }
 .rd-table[data-measure] { width: max-content; }
+
+/* 列表按信息类别分色（06 VS-17）：只加在格子里的数字或短词上，单位、笔数、「—」「无」不加。值是 0 时再加 rd-cat-zero，用同色淡一档，整列是 0 也认得出类别。
+   放在文件末尾，盖过同优先级的 .rd-weak、.rd-cell-sub。 */
+.rd-cat-hold { color: var(--rd-role-1); }
+.rd-cat-flow { color: var(--rd-role-2); }
+.rd-cat-level { color: var(--rd-role-3); }
+.rd-cat-hold.rd-cat-zero { color: color-mix(in oklab, var(--rd-role-1) 55%, var(--rd-text-3)); }
+.rd-cat-flow.rd-cat-zero { color: color-mix(in oklab, var(--rd-role-2) 55%, var(--rd-text-3)); }
+.rd-cat-level.rd-cat-zero { color: color-mix(in oklab, var(--rd-role-3) 55%, var(--rd-text-3)); }

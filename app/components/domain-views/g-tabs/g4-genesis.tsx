@@ -79,7 +79,7 @@ function usdtText(value: string) {
 
 /** 后端「时间 操作人 原状态->新状态:理由」这一串：时间按业务时区，状态写中文；认不出的原样显示。 */
 function marketChangeText(raw: string) {
-  if (!raw) return "暂无记录";
+  if (!raw) return "—";
   const match = /^(\S+) (\S+) (\w+)->(\w+):([\s\S]*)$/.exec(raw.trim());
   if (!match) return <span className="g4x-wrap" data-mono>{raw}</span>;
   const state = (value: string) => value === "open" ? "开放" : value === "closed" ? "暂未开放" : value;
@@ -1192,15 +1192,18 @@ function G4GenesisPage() {
   const emissionCurveParam = paramByKey(overview, "emissionCurve");
   const airdropLockDaysParam = paramByKey(overview, "airdropLockDays");
   const showcaseEnabledParam = paramByKey(overview, "showcaseEnabled");
-  const legacyPriceText = priceParam?.value ? g4ParamValueText("price", priceParam.value) : stats.unitPrice > 0 ? `${g4Amount(stats.unitPrice)} USDT` : "系列当前价未设置";
+  const legacyPriceText = priceParam?.value ? g4ParamValueText("price", priceParam.value) : stats.unitPrice > 0 ? `${g4Amount(stats.unitPrice)} USDT` : "未配置";
+  // 档表明确是空的：还没建第一档，算未配置；档表读不懂或和已售对不上才是不可计算。
+  const tiersEmpty = overview.tierPrice.status === "invalid" && tiers?.length === 0;
   const tierPriceText = overview.tierPrice.status === "active" ? `${g4Amount(overview.tierPrice.tier.priceUSDT)} USDT`
     : overview.tierPrice.status === "legacy" ? legacyPriceText
-      : overview.tierPrice.status === "soldout" ? "已售罄" : "暂无价格";
+      : overview.tierPrice.status === "soldout" ? "已售罄" : tiersEmpty ? "未配置" : "不可计算";
   const tierPriceNote = overview.tierPrice.status === "active"
     ? `当前档 ${overview.tierPrice.tier.id} · 这一档还剩 ${fmtInt(overview.tierPrice.tier.to - stats.sold)} 张`
     : overview.tierPrice.status === "legacy" ? "没有价格档位 · 按系列当前价"
       : overview.tierPrice.status === "soldout" ? "所有档位都已售罄"
-        : "价格档位数据有误，暂时无法显示价格";
+        : tiersEmpty ? canPriceTiers ? "先在下方价格档位里创建第一档" : "请有价格档位权限的同事创建第一档"
+          : "价格档位数据有误";
 
   const toggleShowcase = () => {
     if (!showcaseEnabledParam || !allowed(paramAuthority(showcaseEnabledParam.key))) return;
@@ -1256,7 +1259,7 @@ function G4GenesisPage() {
       : !overview.emissionGate.open
         ? { text: "未开启", tone: "neutral", sub: "「开始发放收益」还没开", icon: PauseCircle }
         : dividendUnset
-          ? { text: "未配置比例", tone: "warn", sub: "每日收益比例未配置", icon: CircleHelp }
+          ? { text: "还没发", tone: "warn", sub: "每日收益比例未配置", icon: CircleHelp }
           : { text: "还没发", tone: "warn", sub: `批次 ${dividend.batchNo || "—"} · 要手动发放`, icon: CalendarClock };
 
   const conclusion = !overview.catalogAvailable
@@ -1553,7 +1556,7 @@ function G4GenesisPage() {
               <div><dt>挂售中</dt><dd>{fmtInt(stats.secondary.listed)} 个</dd></div>
             </dl>
             <p className="g4x-sources-note">创世市场最近修改：{marketChangeText(overview.market.lastChange)}</p>
-            <p className="g4x-sources-note">封锁地区：{geoBlocked === "-" ? "—" : geoBlocked}</p>
+            <p className="g4x-sources-note">封锁地区：{geoBlocked === "-" ? "无" : geoBlocked}</p>
           </div>
         </Panel>
       </div>
@@ -1577,15 +1580,15 @@ function G4GenesisPage() {
           <p>累计产出是估算：按系列当前价和每日比例乘持有天数，不是真实已付的累计；转让记录按来源和状态拼出一条，不是逐笔转让流水。这里只能查看。</p>
         </>}>
         <Table label="节点持有记录" className="g4x-node-table">
-          <thead><tr><Th>节点</Th><Th>持有人</Th><Th>来源</Th><Th align="right">累计产出（估算）</Th><Th>状态</Th></tr></thead>
+          <thead><tr><Th>节点</Th><Th>持有人</Th><Th>来源</Th><Th align="right">累计产出估算（USDT）</Th><Th>状态</Th></tr></thead>
           <tbody>
-            {overview.nodes.length === 0 && <TableMessage columns={5}>暂无节点持有记录</TableMessage>}
+            {overview.nodes.length === 0 && <TableMessage columns={5}>暂无节点持有记录；用户持有创世节点后会显示在这里</TableMessage>}
             {overview.nodes.map((node) => (
               <Tr key={node.id} selected={node.id === nodeDrawer} onOpen={() => setNodeDrawer(node.id)}>
                 <Td><Cell main={<span data-mono>{node.id}</span>} title={node.id} /></Td>
                 <Td><Cell main={<span data-mono>{node.owner}</span>} title={node.owner} /></Td>
                 <Td><Cell main={operatorCopyText(node.source)} /></Td>
-                <Td align="right"><Cell num main={usdtText(node.lifetimeDividend)} /></Td>
+                <Td align="right"><Cell num main={g4Amount(node.lifetimeDividend.replace(/^\$/, ""))} /></Td>
                 <Td><StatusTag tone={node.statusTone === "danger" || node.statusTone === "bad" ? "danger" : node.statusTone === "warn" ? "warn" : node.statusTone === "ok" ? "ok" : "neutral"} icon={node.statusTone === "danger" || node.statusTone === "bad" || node.statusTone === "warn" || node.statusTone === "ok" ? undefined : CircleDot}>{operatorCopyText(node.statusLabel)}</StatusTag></Td>
               </Tr>
             ))}
@@ -1597,7 +1600,7 @@ function G4GenesisPage() {
 
       <Fold title="技术信息（数据来源和状态）" icon={Database} tone="role-other" summary={`${fmtInt(overview.sources.length)} 个来源 · 节点状态 ${overview.stateMachine.length} 种`}>
         <p className="g4x-sources" data-mono>{overview.sources.join(" / ") || "—"}</p>
-        <p className="g4x-sources-note">节点状态（固定的状态顺序，不是各状态的数量）：{overview.stateMachine.map((state) => STATE_LABEL[state] ?? "状态未知").join(" → ")}。节点持有、收益和转让记录都由系统统一记账。</p>
+        <p className="g4x-sources-note">节点状态（固定的状态顺序，不是各状态的数量）：{overview.stateMachine.map((state) => STATE_LABEL[state] ?? "未知").join(" → ")}。节点持有、收益和转让记录都由系统统一记账。</p>
       </Fold>
 
       {selectedNode && <NodeDrawer node={selectedNode} nodes={overview.nodes} onSelect={setNodeDrawer} onClose={() => setNodeDrawer(null)} />}

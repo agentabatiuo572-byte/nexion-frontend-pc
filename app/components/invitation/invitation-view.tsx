@@ -72,7 +72,7 @@ function Unconfirmed({ note }: { note: string }) {
 /** 表格里的邀请人：一格两行，昵称在上、用户编码在下（等宽、不截，TX-28）；不做链接，整行照旧打开这一行的用户（ST-06）。 */
 export function InviterCell({ view }: { view: InviterView | undefined }) {
   if (!view) return <span className="rd-weak">—</span>;
-  if (view.kind === "none") return <Cell main={<span className="rd-weak">无邀请人</span>} />;
+  if (view.kind === "none") return <Cell main={<span className="rd-weak">无</span>} />;
   if (view.kind === "unknown") return <Cell main={<Unconfirmed note={view.note} />} />;
   if (view.kind === "deleted") return <Cell title={`${view.userNo} 已删除`} main={<span data-mono>{view.userNo}</span>} sub="已删除" />;
   const name = view.nickname?.trim();
@@ -82,7 +82,7 @@ export function InviterCell({ view }: { view: InviterView | undefined }) {
 /** 一行里的邀请人：「昵称 用户编码」。能打开时整段是正文色带下划线的链接（VS-06）；长昵称省略、编码不截，悬停看全文。 */
 export function InviterValue({ view }: { view: InviterView | undefined }) {
   if (!view) return <span className="rd-weak">—</span>;
-  if (view.kind === "none") return <span className="rd-weak">无邀请人</span>;
+  if (view.kind === "none") return <span className="rd-weak">无</span>;
   if (view.kind === "unknown") return <Unconfirmed note={view.note} />;
   if (view.kind === "deleted") return <span className="inv-value"><span data-mono className="inv-code">{view.userNo}</span><span className="rd-weak">· 已删除</span></span>;
   const name = view.nickname?.trim();

@@ -231,9 +231,11 @@ function decimalText(raw: string) {
 }
 
 /** 提现速度打分那一刻的原始记录：每个币种一行，金额是申请提现的原额，不换算、不相加。 */
-function WithdrawEvidence({ data, id }: { data: K4WithdrawalEvidence; id: string }) {
+function WithdrawEvidence({ data, id, plain }: { data: K4WithdrawalEvidence; id: string; plain?: boolean }) {
   const time = (value: string | null) => (value ? formatBusinessTimeCompact(value, "—") : "—");
-  const amount = (count: number, value: string, currency: string) => <Cell num main={`${count} 笔`} sub={`${moneyText(value)} ${currency}`} />;
+  // 币种已经在本行第一列，金额只写数；页面上的表里提现申请额是往来的钱（06 VS-17）：青色，0 淡一档。抽屉里（plain）不按列表上色。
+  const flow = (value: string) => { const shown = moneyText(value); return plain ? shown : <span className={flowClass(shown)}>{shown}</span>; };
+  const amount = (count: number, value: string) => <Cell num main={`${count} 笔`} sub={flow(value)} />;
   return (
     <div className="k4-withdraw" id={id}>
       <p className="k4-withdraw-head">
@@ -257,10 +259,10 @@ function WithdrawEvidence({ data, id }: { data: K4WithdrawalEvidence; id: string
             {data.assets.map((asset) => (
               <Tr key={asset.currency}>
                 <Td><Cell mono main={asset.currency} /></Td>
-                <Td align="right">{amount(asset.count24h, asset.amount24h, asset.currency)}</Td>
-                <Td align="right">{amount(asset.count7d, asset.amount7d, asset.currency)}</Td>
-                <Td align="right"><Cell num main={`${decimalText(asset.baselineDailyCount)} 笔`} sub={`${moneyText(asset.baselineDailyAmount)} ${asset.currency}`} /></Td>
-                <Td align="right"><Cell num main={asset.max24h === null ? "—" : `${moneyText(asset.max24h)} ${asset.currency}`} /></Td>
+                <Td align="right">{amount(asset.count24h, asset.amount24h)}</Td>
+                <Td align="right">{amount(asset.count7d, asset.amount7d)}</Td>
+                <Td align="right"><Cell num main={`${decimalText(asset.baselineDailyCount)} 笔`} sub={flow(asset.baselineDailyAmount)} /></Td>
+                <Td align="right"><Cell num main={asset.max24h === null ? <span className="rd-weak">—</span> : flow(asset.max24h)} /></Td>
               </Tr>
             ))}
           </tbody>
@@ -287,8 +289,22 @@ function windowTip(name: string, window: K4WithdrawalWindow, perAsset: Array<{ c
   return window.amount === null && spread.length > 1 ? `${line}：${spread.map((asset) => `${asset.count} 笔 ${moneyText(asset.amount)} ${asset.currency}`).join("，")}` : line;
 }
 
+/** 提现申请额是往来的钱（06 VS-17）：青色，0 淡一档。 */
+const flowClass = (shown: string) => `rd-cat-flow${/^-?0(\.0+)?$/.test(shown) ? " rd-cat-zero" : ""}`;
+
+/** 页面上的格子：窗口名和「· N 笔」、币种弱色，申请额青色（06 VS-17）；抽屉里（plain）照原来的整句，不按列表上色。 */
+function windowCell(name: string, window: K4WithdrawalWindow, plain?: boolean) {
+  if (plain) return windowText(name, window);
+  const count = countText(String(window.count));
+  const shown = window.amount !== null && window.currency !== null && count !== "0" ? moneyText(window.amount) : null;
+  return <>
+    <span className="rd-weak">{name} · {count} 笔</span>
+    {shown !== null && <>{" "}<span className="rd-weak">·</span>{" "}<span className={flowClass(shown)}>{shown}</span>{" "}<span className="rd-weak">{window.currency}</span></>}
+  </>;
+}
+
 /** 提现速度的证据：三个窗口分三段并排，放不下按段换行，段内不折行（VS-109）。悬停或键盘聚焦看同一套写法的原币种证据。 */
-function WithdrawWindows({ data }: { data: K4WithdrawalEvidence }) {
+function WithdrawWindows({ data, plain }: { data: K4WithdrawalEvidence; plain?: boolean }) {
   const { summary, assets } = data;
   const tip = [
     windowTip("24 小时", summary.last24h, assets.map((asset) => ({ count: String(asset.count24h), amount: asset.amount24h, currency: asset.currency }))),
@@ -300,9 +316,9 @@ function WithdrawWindows({ data }: { data: K4WithdrawalEvidence }) {
       <Tooltip.Root>
         <Tooltip.Trigger asChild>
           <span className="k4-evidence-wins" tabIndex={0}>
-            <span>{windowText("24 小时", summary.last24h)}</span>
-            <span>{windowText("7 天", summary.last7d)}</span>
-            <span>{windowText("历史日均", summary.baselineDaily)}</span>
+            <span>{windowCell("24 小时", summary.last24h, plain)}</span>
+            <span>{windowCell("7 天", summary.last7d, plain)}</span>
+            <span>{windowCell("历史日均", summary.baselineDaily, plain)}</span>
           </span>
         </Tooltip.Trigger>
         <Tooltip.Portal><Tooltip.Content className="rd-tip rd-cell-tip k4-evidence-tip" sideOffset={6}>{tip.join("\n")}</Tooltip.Content></Tooltip.Portal>
@@ -314,7 +330,7 @@ function WithdrawWindows({ data }: { data: K4WithdrawalEvidence }) {
 /**
  * 一个用户五维贡献：子分、权重、贡献和证据。提现速度用结构化记录，可以展开看各币种。
  */
-export function ContributionTable({ rows, total, label }: { rows: K4Contribution[]; total: number; label: string }) {
+export function ContributionTable({ rows, total, label, plain }: { rows: K4Contribution[]; total: number; label: string; /** 放在抽屉里：金额不按列表上色（06 VS-17 只管列表）。 */ plain?: boolean }) {
   const [open, setOpen] = useState(false);
   const detailId = useId();
   return (
@@ -332,7 +348,7 @@ export function ContributionTable({ rows, total, label }: { rows: K4Contribution
             <Fragment key={row.dimKey}>
               <Tr>
                 <Td><span className="k4-dim">{row.name}{row.hit ? <StatusTag tone="warn" icon={Crosshair}>命中</StatusTag> : <StatusTag tone="neutral" icon={Minus}>未命中</StatusTag>}</span></Td>
-                <Td align="right"><Cell num main={`${row.subScore} 分`} sub={`权重 ${row.weightPct}%`} /></Td>
+                <Td align="right"><Cell num main={`${row.subScore} 分`} sub={`${row.weightPct}%`} /></Td>
                 <Td>
                   <span className="k4-weight">
                     {total > 0 ? <RatioBar compact quiet label={`${row.name}贡献`} value={row.points} total={total} valueText={`${row.points} 分，系统评分 ${total} 分`} tone="role-4" /> : <span className="k4-bar-gap" aria-hidden />}
@@ -342,14 +358,14 @@ export function ContributionTable({ rows, total, label }: { rows: K4Contribution
                 <Td grow>
                   <span className="k4-evidence-cell">
                     {row.structured
-                      ? <WithdrawWindows data={row.structured} />
+                      ? <WithdrawWindows data={row.structured} plain={plain} />
                       : <span className="k4-evidence" data-user-content="" title={evidence === "—" ? undefined : evidence || undefined}>{evidence || "—"}</span>}
                     {row.structured && <Button size="sm" variant="ghost" className="k4-evidence-toggle" aria-expanded={open} aria-controls={detailId}
                       icon={<ChevronDown size={14} aria-hidden className="k4-chevron" data-open={open ? "" : undefined} />} onClick={() => setOpen((value) => !value)}>各币种明细</Button>}
                   </span>
                 </Td>
               </Tr>
-              {row.structured && open && <tr className="k4-withdraw-row"><td colSpan={4}><WithdrawEvidence data={row.structured} id={detailId} /></td></tr>}
+              {row.structured && open && <tr className="k4-withdraw-row"><td colSpan={4}><WithdrawEvidence data={row.structured} id={detailId} plain={plain} /></td></tr>}
             </Fragment>
           );
         })}

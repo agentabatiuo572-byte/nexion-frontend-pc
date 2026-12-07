@@ -7,6 +7,7 @@
 import { useState } from "react";
 import { AlertCircle, Ban, FileText, Package, PauseCircle, Plus, Users } from "lucide-react";
 import { BlockState, Button, Cell, Explain, Fold, InlineRetry, KeyValues, Panel, RatioBar, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
+import { Cat } from "./f-cat";
 import { TechInfo } from "../recovery-panel";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { ambassadorBucketLabel, ambassadorMaterialStateLabel, formatF4AmbassadorBucketRule, formatF4AmbassadorBucketTitle } from "@/lib/admin/f4-ambassador-display";
@@ -162,9 +163,9 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
                 <Td><span data-mono>{usage.userId}</span></Td>
                 <Td>{quotaName(usage) ? <Cell main={quotaName(usage)} sub={<span data-mono>{usage.productNo || usage.quotaCode}</span>} /> : <Cell main={<span data-mono>{usage.productNo || usage.quotaCode}</span>} />}</Td>
                 <Td align="right"><Cell num main={`${count(usage.quantity)} 台`} /></Td>
-                <Td>{usage.orderNo ? <Cell mono main={usage.orderNo} /> : <span className="f4-muted">无订单号</span>}</Td>
+                <Td>{usage.orderNo ? <Cell mono main={usage.orderNo} /> : <span className="f4-muted">无</span>}</Td>
                 <Td><Cell num main={<ListTime value={usage.occurredAt} />} /></Td>
-                <Td>{usage.status.toUpperCase() === "ACTIVE" ? <StatusTag tone="ok">占用中</StatusTag> : usage.status.toUpperCase() === "RECYCLED" ? <StatusTag tone="done">已回收</StatusTag> : <StatusTag tone="neutral">{usage.status || "状态未知"}</StatusTag>}</Td>
+                <Td>{usage.status.toUpperCase() === "ACTIVE" ? <StatusTag tone="ok">占用中</StatusTag> : usage.status.toUpperCase() === "RECYCLED" ? <StatusTag tone="done">已回收</StatusTag> : <StatusTag tone="neutral">{usage.status || "未知"}</StatusTag>}</Td>
                 <Td data-fit="">{canWrite && <Button size="sm" disabled={usage.status.toUpperCase() !== "ACTIVE"} disabledReason={usage.status.toUpperCase() === "ACTIVE" ? ctx.f4ExpiredReason(recycleSnapshot(usage)) : undefined} variant={usage.status.toUpperCase() === "ACTIVE" ? "danger-outline" : "ghost"} onClick={() => openRecycle(usage)}>回收</Button>}</Td>
               </Tr>) : <TableMessage columns={8}>还没有已用记录</TableMessage>}
             </tbody>
@@ -193,8 +194,8 @@ export function F4Quota({ ctx, data, onOpenMaterials }: { ctx: FViewCtx; data: F
           <tbody>
             {shown.length ? shown.map(({ application, stage }) => <Tr key={application.id} onOpen={() => onOpenMaterials(application)}>
               <Td><Cell main={operatorNicknameText(application.applicantName)} sub={<span data-mono>#{application.id}</span>} /></Td>
-              <Td><Cell main={`${application.region}${application.city ? ` / ${application.city}` : ""}`} sub={application.currentRank} /></Td>
-              <Td><Cell main={ambassadorBucketLabel(application.bucket)} sub={`${moneyText(application.requestedBudgetUsd)} USDT`} /></Td>
+              <Td><Cell main={`${application.region}${application.city ? ` / ${application.city}` : ""}`} sub={<Cat kind="level" value={application.currentRank} />} /></Td>
+              <Td><Cell main={ambassadorBucketLabel(application.bucket)} sub={<Cat kind="flow" value={moneyText(application.requestedBudgetUsd)} unit="USDT" />} /></Td>
               <Td>
                 <span className="f4-stage">
                   <RatioBar compact steps label="申请进度" value={stage.done} total={4} tone={stage.tone === "done" ? "done" : "role-3"} valueText={`第 ${Math.min(stage.done + 1, 4)} 步，共 4 步`} quiet />

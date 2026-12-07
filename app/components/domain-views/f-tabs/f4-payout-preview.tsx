@@ -74,7 +74,7 @@ export function F4PayoutPreviewFacts({ pool, rules = false, onReadStateChange }:
         <tbody>
           {calculation.rows.map((row) => (
             <Tr key={row.userId}>
-              <Td><Cell main={`第 ${row.rank} 名`} /></Td>
+              <Td><Cell num main={String(row.rank)} /></Td>
               <Td><Cell mono main={row.userNo} /></Td>
               <Td align="right"><Cell num main={decimalText(row.computePoints).replace(/\.00$/, "")} /></Td>
               <Td align="right"><Cell num main={moneyText(row.amount)} /></Td>

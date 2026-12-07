@@ -60,13 +60,13 @@ export function PeriodPerfPanel({ perf, month, asOf, monthControl, onDetail, sta
         <Panel plain headingLevel={3} title="入金构成" sub="4 个渠道" explain="四个渠道各自的净额，已含本期更正。退款退回余额不算；核实过的站外退款记成本期更正（负数）。">
           <Table label="入金构成" className="m1-perf-table"><thead><Tr><Th>渠道</Th><Th align="right">金额（USDT）</Th></Tr></thead><tbody>
             {perf.inflow.map(row => <Tr key={row.label}><Td><span className={row.sub ? "m1-perf-sub-row" : undefined}>{row.label}</span></Td>
-              <Td align="right"><Cell num main={perfText(row.value)} sub={row.value.state === "partial" ? row.value.missing : undefined} title={perfNote(row.value)} /></Td></Tr>)}
+              <Td align="right"><Cell num main={flow(perfText(row.value))} sub={row.value.state === "partial" ? row.value.missing : undefined} title={perfNote(row.value)} /></Td></Tr>)}
           </tbody></Table>
         </Panel>
         <Panel plain headingLevel={3} title="提现构成" sub="按提现网络" explain="业绩按钱包扣款算；手续费和客户到手只作参考。">
-          <Table label="提现构成" className="m1-perf-table"><thead><Tr><Th>网络</Th><Th align="right">钱包扣款</Th><Th align="right">手续费</Th><Th align="right">客户到手</Th></Tr></thead><tbody>
+          <Table label="提现构成" className="m1-perf-table"><thead><Tr><Th>网络</Th><Th align="right">钱包扣款（USDT）</Th><Th align="right">手续费（USDT）</Th><Th align="right">客户到手（USDT）</Th></Tr></thead><tbody>
             {perf.withdrawals.map(row => <Tr key={row.label}><Td>{row.label}</Td>
-              {[row.walletDebited, row.fee, row.received].map((value, index) => <Td key={index} align="right"><Cell num main={perfText(value)} title={perfNote(value)} /></Td>)}</Tr>)}
+              {[row.walletDebited, row.fee, row.received].map((value, index) => <Td key={index} align="right"><Cell num main={flow(perfText(value))} title={perfNote(value)} /></Td>)}</Tr>)}
           </tbody></Table>
         </Panel>
       </div>
@@ -87,6 +87,8 @@ function transferred(events: PerfEvents) {
   const { amount, count } = events.restricted;
   return !(amount.state === "complete" && Number(amount.value) === 0 && count.state === "complete" && count.value === 0);
 }
+/** 往来的钱（入金、提现、业绩额）：数字用类别色青（VS-17），0 淡一档；「—」不上色。 */
+const flow = (text: string) => text === "—" ? text : <span className={`rd-cat-flow${/^-?0$/.test(text) ? " rd-cat-zero" : ""}`}>{text}</span>;
 /** 合计没有数时只写「—」，不带「（— 条，— 位客户）」。 */
 const summaryText = (part: { amount: PerfValue; count: PerfCount; customers: PerfCount }) => part.amount.state !== "complete" ? <>—</>
   : <>{perfText(part.amount)} USDT<span className="m1-perf-count">（{perfCountText(part.count)} 条，{perfCountText(part.customers)} 位客户）</span></>;

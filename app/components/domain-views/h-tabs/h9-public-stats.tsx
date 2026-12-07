@@ -128,7 +128,7 @@ function sameBands(a: H9PercentileBand[], b: H9PercentileBand[]) {
 
 /** 一个参数值写成人话：金额两位起、不舍入；空写清楚是什么。 */
 function valueText(key: ScalarKey, value: number | null | undefined): string {
-  if (value === undefined) return "未设置";
+  if (value === undefined) return "未配置";
   if (value === null) return "不发布";
   const field = H9_FIELDS.find((item) => item.key === key)!;
   return MONEY_KEYS.has(key) ? paid(value) : `${count(value)} ${field.unit}`;

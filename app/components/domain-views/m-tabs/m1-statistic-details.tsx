@@ -28,7 +28,7 @@ const beijingTime = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "
 export const beijing = (time: string) => { const parts = Object.fromEntries(beijingTime.formatToParts(new Date(time)).map(part => [part.type, part.value])); return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`; };
 const changed = () => new SupportClientError(409, undefined, "SUPPORT_STATISTIC_CHANGED");
 /** 统计、能看到、看不到各是一条事实，分三行写，不拼进一个值（VS-109）。 */
-const countFacts = (total: number, visible: number, restricted: number, unit: string) => [{ k: "统计总数", v: total + unit }, { k: "你能看到", v: visible + unit }, { k: "看不到的", v: restricted ? restricted + unit : "没有" }];
+const countFacts = (total: number, visible: number, restricted: number, unit: string) => [{ k: "统计总数", v: total + unit }, { k: "你能看到", v: visible + unit }, { k: "看不到的", v: restricted ? restricted + unit : <span className="rd-weak">无</span> }];
 
 async function maintenancePage(source: Extract<StatisticSource, { kind: "maintenance" }>, page: number, version: string | undefined, cache: { current: SuccessList | null }, signal: AbortSignal): Promise<Result> {
   const { overview, choice: { metric, day } } = source;
@@ -38,7 +38,7 @@ async function maintenancePage(source: Extract<StatisticSource, { kind: "mainten
     const list = current.customers;
     if (!list.available || list.filter !== "STOPPED" || list.records.some(row => row.maintenanceEnabled)) throw new Error("STOPPED_LIST_UNAVAILABLE");
     if (current.overview.scope.actorId !== scope.actorId || list.total !== current.overview.counts.stoppedMaintenanceCustomers) throw changed();
-    return { headings: ["客户编号", "客户名称", "当前归属客服编号"], rows: list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.displayName ?? "") || "未登记", String(row.agentAdminId ?? "未知")]), total: list.total, next: page * PAGE_SIZE < list.total, summary: "当前暂停主动维护 " + list.total + " 人", note: `按当前归属逐页核对 · 本页核对时间（${businessZone().label}） ${formatBusinessTimeCompact(current.overview.evaluatedAt, "—")}` };
+    return { headings: ["客户编号", "客户名称", "当前归属客服编号"], rows: list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.displayName ?? "") || "—", String(row.agentAdminId ?? "—")]), total: list.total, next: page * PAGE_SIZE < list.total, summary: "当前暂停主动维护 " + list.total + " 人", note: `按当前归属逐页核对 · 本页核对时间（${businessZone().label}） ${formatBusinessTimeCompact(current.overview.evaluatedAt, "—")}` };
   }
   const byCustomer = metric === "SUCCESSFUL_CUSTOMER";
   if (!performance.scopeVersion) return { headings: [], rows: [], total: null, next: false, summary: "明细还在同步", note: "这项维护统计还在同步，暂时核对不了明细，稍后刷新工作台再看。" };
@@ -67,7 +67,7 @@ async function maintenancePage(source: Extract<StatisticSource, { kind: "mainten
     return { headings: ["最近成功时间", "客户编号", "成功周期数"], firstColumnIsTime: true, rows: list.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: list.rows.length, next: page * PAGE_SIZE < list.rows.length, summary: "", facts: countFacts(performance.successfulCustomerCount, list.rows.length, list.restricted, " 人"), note: period, version: first.queryVersion };
   }
   return { headings: ["事件时间", "客户编号", "原客服编号", "关联记录编号"], firstColumnIsTime: true,
-    rows: first.records.map(row => [row.eventAt, row.customerId, row.agentId, (metric === "EXECUTION" ? "执行 " + row.id + " · 周期 " + row.cycleId + " · 消息 " : "周期 " + row.id + " · 成功事件 ") + (row.sourceId ?? "未知") + " · 归属 " + row.assignmentId]), total: first.visibleCount, next: page * PAGE_SIZE < first.visibleCount,
+    rows: first.records.map(row => [row.eventAt, row.customerId, row.agentId, (metric === "EXECUTION" ? "执行 " + row.id + " · 周期 " + row.cycleId + " · 消息 " : "周期 " + row.id + " · 成功事件 ") + (row.sourceId ?? "—") + " · 归属 " + row.assignmentId]), total: first.visibleCount, next: page * PAGE_SIZE < first.visibleCount,
     summary: "", facts: countFacts(first.total, first.visibleCount, first.restrictedCount, " 条"), note: period, version: first.queryVersion };
 }
 
@@ -99,9 +99,9 @@ function exactGroupSum(values: string[], total: string) {
   return values.reduce((sum, value) => sum + units(value), BigInt(0)) === units(total);
 }
 
-function measuredText<T>(metric: ReturnType<typeof performanceMeasured<T>>, display: (value: T) => string) {
+function measuredText<T>(metric: ReturnType<typeof performanceMeasured<T>>, display: (value: T) => ReactNode): ReactNode {
   if (metric.value !== null) return display(metric.value);
-  return metric.observed === null ? "—" : display(metric.observed) + "（已核小计）";
+  return metric.observed === null ? "—" : <>{display(metric.observed)}（已核小计）</>;
 }
 
 async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page: number, version: string | undefined, signal: AbortSignal): Promise<Result> {
@@ -132,13 +132,14 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
     const expected = view === "NET_CONTRIBUTIONS" ? origin.scopeSummary.financial.currencies.find(row => row.currency === currency)?.net
       : origin.scopeSummary.financial.firstSources.find(row => row.currency === currency)?.[view === "FIRST_DEPOSITS" ? "deposits" : "purchases"];
     const unit = nexGridBrandText(currency);
-    const money = (value: string) => groupedAmount(value) + " " + unit;
-    const headings = ["成功时间", "客户", "原归属", "金额 / " + unit];
+    // 抽屉里的统计事实和明细表都按内容色（VS-14），不按列表上色。
+    const money = (value: string) => <>{groupedAmount(value)} {unit}</>;
+    const headings = ["成功时间", "客户", "原归属", `金额（${unit}）`];
     if ("measuredSummary" in list) {
       const { total, visible, restricted } = list.measuredSummary;
       const subtotal = (part: typeof total) => <>{measuredText(part.amount, money)}<span className="m1-stat-count">（{measuredText(part.count, value => value + " 条")}，{measuredText(part.customers, value => value + " 位客户")}）</span></>;
       return { headings, firstColumnIsTime: true, rows: [], total: null, next: false, summary: "首充历史还在同步",
-        historyIncomplete: true, note: "首充历史还在同步，当前只能核对已确认的小计。",
+        historyIncomplete: true, note: "当前只能核对已确认的小计。",
         facts: [{ k: "统计总额", v: subtotal(total) }, { k: "核实情况", v: "首充历史还在同步" },
           { k: "你能看到", v: subtotal(visible) }, { k: "看不到的", v: subtotal(restricted) }] };
     }
@@ -149,9 +150,9 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
     } else if (expected?.confirmed == null || !exactGroupSum([detail.totalAmount!], expected.confirmed)) throw changed();
     const title = view === "NET_CONTRIBUTIONS" ? fundLabels.net : view === "FIRST_DEPOSITS" ? "充值首充" : "付费购机首充";
     const groupName = (groupId: string | null) => groupId == null ? null : origin.scopeSummary.groups.find(row => row.groupId === groupId)?.name ?? "组编号 " + groupId;
-    // 原归属是这笔钱成功那一刻算给的客服和小组，不是客户现在的归属；没有有效归属写「没有归属」。
+    // 原归属是这笔钱成功那一刻算给的客服和小组，不是客户现在的归属；没有有效归属写「无」（TX-40）。
     const owner = (row: (typeof list.records)[number]): string | PairCell => {
-      if (row.agentId == null && row.groupId == null) return "没有归属";
+      if (row.agentId == null && row.groupId == null) return "无";
       const agent = row.agentId == null ? null : row.agentDisplayName ?? "客服 " + row.agentId, group = groupName(row.groupId);
       return { main: agent ?? group ?? "", sub: agent ? group ?? undefined : undefined };
     };
@@ -160,11 +161,11 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
       { k: "核实情况", v: detail.status === "AVAILABLE" ? "全部已核实"
         : <>部分已核实{detail.observedAmount != null && <> · 含未核实的共 {money(detail.observedAmount)}</>}<Explain label="部分已核实是什么意思" content="有的资金记录还没核实完。统计总额只算已核实的，「含未核实的共」把还没核实的也算进去。" /></> },
       { k: "你能看到", v: <>{money(detail.visibleAmount!)}<span className="m1-stat-count">（{detail.visibleCount} 条，{detail.visibleCustomerCount} 位客户）</span></> },
-      { k: "看不到的", v: detail.restrictedCount === 0 ? "没有"
+      { k: "看不到的", v: detail.restrictedCount === 0 ? <span className="rd-weak">无</span>
         : <>{money(detail.restrictedAmount!)}<span className="m1-stat-count">（{detail.restrictedCount} 条，{detail.restrictedCustomerCount} 位客户）</span><Explain label="看不到的是什么" content="这些客户不在你的查看范围里，金额计入统计总额，不列明细。" /></> },
     ];
     return { headings, firstColumnIsTime: true,
-      rows: list.records.map(row => [row.succeededAt, { main: operatorNicknameText(row.nickname ?? "") || "未登记", sub: row.customerNo ?? row.customerId, code: true }, owner(row), groupedAmount(row.amount)]),
+      rows: list.records.map(row => [row.succeededAt, { main: operatorNicknameText(row.nickname ?? "") || "—", sub: row.customerNo ?? row.customerId, code: true }, owner(row), groupedAmount(row.amount)]),
       total: list.total, next: list.canContinue, facts,
       summary: "统计 " + detail.totalAmount + " " + unit + " · 你能看到 " + detail.visibleAmount + " " + unit + " · 看不到 " + detail.restrictedAmount + " " + unit,
       note: view === "NET_CONTRIBUTIONS" ? "列出成功时间在这段时间里的每一笔，按成功那一刻的归属算给客服和小组；金额是原币种原值，负数是退款或提现扣回。"
@@ -183,9 +184,9 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
   checkSummary(list);
   const amountFor = (row: (typeof list.records)[number]) => metric === "net" ? row.lifetime.find(item => item.currency === currency)?.net : fundAmount(row.funds, metric, currency);
   const places = amountPlaces(list.records.map(row => { const amount = amountFor(row); return amount?.confirmed ?? amount?.observed; }));
-  const rows = list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.nickname ?? "") || "未登记", amountText(amountFor(row), places)]);
+  const rows = list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.nickname ?? "") || "—", amountText(amountFor(row), places)]);
   const stable = Boolean(origin.queryVersion && list.queryVersion);
-  return { headings: ["客户编号", "客户名称", fundLabels[metric] + " / " + nexGridBrandText(currency)], rows, total: stable ? list.total : null, next: stable && list.canContinue, summary, note: (metric === "net" ? "按原范围当前客户的累计净额核对。" : "按原筛选的当前客户逐人核对，不受月份筛选。未知表示缺少可核实金额。") + (stable ? "" : " 这次只列出 " + rows.length + " 位客户；统计还在同步，暂时不能翻页。"), version: stable ? list.queryVersion ?? undefined : undefined };
+  return { headings: ["客户编号", "客户名称", `${fundLabels[metric]}（${nexGridBrandText(currency)}）`], rows, total: stable ? list.total : null, next: stable && list.canContinue, summary, note: (metric === "net" ? "按原范围当前客户的累计净额核对。" : "按原筛选的当前客户逐人核对，不受月份筛选。未知表示缺少可核实金额。") + (stable ? "" : " 这次只列出 " + rows.length + " 位客户；统计还在同步，暂时不能翻页。"), version: stable ? list.queryVersion ?? undefined : undefined };
 }
 
 export function M1StatisticDetails({ source, onClose, onInvalid }: { source: StatisticSource; onClose: () => void; onInvalid: (status: number) => void }) {
@@ -215,7 +216,7 @@ export function M1StatisticDetails({ source, onClose, onInvalid }: { source: Sta
   // 没有可见行时表内写空状态和下一步；总数没数完时也不写 0（ST-33、ST-12，BUG-657）。
   // 期间明细（首充、期间净额）按月份列，空了引导换月份；当前客户的余额、提现和累计净额按当前筛选的客户列，和月份无关，空了引导回去改筛选（复审 F05）。
   const periodEvent = source.kind === "fund" && (!!source.detailView || source.metric === "net" && source.query.basis === "PERIOD_EVENT");
-  const empty = result?.historyIncomplete ? "首充历史还在同步，暂时不能列出明细。"
+  const empty = result?.historyIncomplete ? "暂时不能列出明细。"
     : source.kind !== "fund" ? "没有你能看到的记录"
     : periodEvent ? <>所选月份没有你能看到的{title}记录。<button type="button" className="rd-link" onClick={onClose}>返回工作台换个月份</button></>
     : <>{source.metric === "net" ? "当前范围" : "当前筛选"}里没有你能看到的客户。<button type="button" className="rd-link" onClick={onClose}>{source.metric === "net" ? "返回工作台" : "返回工作台改筛选"}</button></>;

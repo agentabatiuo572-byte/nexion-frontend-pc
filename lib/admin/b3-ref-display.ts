@@ -17,7 +17,7 @@ const REF_VALUE_LABELS: Record<string, string> = {
 };
 
 /** 空/内部占位值:没有有效推荐码归因。 */
-function isBlankRef(value: string) {
+export function isBlankRef(value: string) {
   const normalized = value.trim().toLowerCase();
   return normalized === "" || normalized === "null" || normalized === "undefined" || normalized === "nan";
 }
@@ -28,7 +28,7 @@ function isBlankRef(value: string) {
  */
 export function formatB3RefOption(value: unknown) {
   if (typeof value !== "string") return "未知渠道";
-  if (isBlankRef(value)) return "无推荐码 / 自然渠道";
+  if (isBlankRef(value)) return "自然渠道";
   return REF_VALUE_LABELS[value.trim().toLowerCase()] ?? value.trim();
 }
 

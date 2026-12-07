@@ -214,14 +214,14 @@ export function displayValue(key: string, state: H7FormValue, skuLabels: Record<
     case "type": return raw === "percent" ? "折扣券" : "满减券";
     case "amountUSD": case "minPurchaseUSD": case "maxDiscountUSD": {
       const n = num(raw);
-      if (n === undefined) return key === "amountUSD" ? "—" : key === "minPurchaseUSD" ? "无门槛" : "不封顶";
-      if (n === 0 && key !== "amountUSD") return key === "minPurchaseUSD" ? "无门槛" : "不封顶";
+      if (n === undefined) return key === "amountUSD" ? "—" : key === "minPurchaseUSD" ? "无" : "不封顶";
+      if (n === 0 && key !== "amountUSD") return key === "minPurchaseUSD" ? "无" : "不封顶";
       return `${amountText(n)} ${UNIT}`;
     }
     case "percent": return raw ? `${raw}%` : "—";
     case "issuanceLimit": return Number(raw) === 0 ? "不限量" : `${countText(Number(raw))} 张`;
-    case "applicableSkus": { const ids = list(raw); return ids.length ? ids.map((id) => skuLabels[id] ?? `已不在目录（${id}）`).join("、") : "全部商品"; }
-    case "claimSurfaces": { const ids = list(raw); return ids.length ? ids.map((id) => SURFACE_LABEL[id] ?? "其他页面").join("、") : "不限入口"; }
+    case "applicableSkus": { const ids = list(raw); return ids.length ? ids.map((id) => skuLabels[id] ?? `已不在目录（${id}）`).join("、") : "全部"; }
+    case "claimSurfaces": { const ids = list(raw); return ids.length ? ids.map((id) => SURFACE_LABEL[id] ?? "其他页面").join("、") : "不限"; }
     case "audience": return AUDIENCE_LABEL[raw === "new" ? "new" : "all"];
     case "status": return raw === "paused" ? "已暂停" : "投放中";
     case "startDate": return raw ? dateStamp(raw, toMs) || raw : "立即";

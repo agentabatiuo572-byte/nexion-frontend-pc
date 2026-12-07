@@ -105,7 +105,7 @@ export function whenText(row: CampaignRow): string {
   if (row.st === "draft") return "还没排期";
   if (row.st === "sending") return "正在写入用户通知";
   if (row.st === "sent") return "已发出";
-  if (row.st === "cancelled") return "已取消，不会发送";
+  if (row.st === "cancelled") return "不会发送";
   return row.schedule && row.schedule !== "-" ? row.schedule : "没有发出";
 }
 
@@ -179,13 +179,12 @@ export function NotificationPreview({ lang, title, body, ctaLabel, tier, kindLab
 }
 
 /** 一条活动的卡：标题、通知第一行、发给谁和人数、什么时候发、动作。整张可点开详情。 */
-export function CampaignCard({ row, kindLabel, selected, onOpen, actions, alert, statusLabel }: {
+export function CampaignCard({ row, kindLabel, selected, onOpen, actions, alert }: {
   row: CampaignRow;
   kindLabel: string;
   selected: boolean;
   onOpen: () => void;
   actions?: ReactNode;
-  statusLabel?: string;
   /** 排期或发送前要先处理的事（比如去向已停用）：一个标签，悬停看怎么办。 */
   alert?: string;
 }) {
@@ -193,7 +192,7 @@ export function CampaignCard({ row, kindLabel, selected, onOpen, actions, alert,
   return (
     <article className="i3-card" data-selected={selected ? "" : undefined} data-status={row.st}>
       <div className="i3-card-tags">
-        <CampaignStatusTag st={row.st} label={statusLabel} />
+        <CampaignStatusTag st={row.st} />
         <TierTag tier={row.tier} />
         <span className="i3-card-kind">{kindLabel}</span>
         {alert && <StatusTag tone="warn" icon={AlertTriangle} explain={alert}>去向已停用</StatusTag>}

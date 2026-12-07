@@ -10,11 +10,13 @@ import { businessZone } from '@/lib/admin/business-time';
 import type { AudiencePreview, Budget, Catalog, Draft, PromotionListItem, PromotionPage } from '@/lib/admin/promotion-types';
 import type { PendingPromotion } from '@/lib/admin/promotion-client';
 import { TEMPLATE_LABELS, amountText, formatTime, labelState, stateTone, text, zoneLabel } from './h4-promotion-ui';
+import { flowClass } from './h-list-colors';
 
 export const OPERATION_LABELS: Record<string, string> = { createPromotion: '新建活动', saveDraft: '保存活动草稿', copyPromotion: '复制为新活动', createDraftVersion: '创建改版草稿', submitPromotion: '提交审核', withdrawPromotion: '撤回审核', approvePromotion: '审核确认', rejectPromotion: '驳回候选版本', publishPromotion: '发布', pausePromotion: '暂停新预留', resumePromotion: '恢复新预留', endPromotion: '终止活动', archivePromotion: '归档活动', deletePromotion: '删除活动', retryReward: '重试原奖励项', reconcileReward: '核查原结果', cancelReward: '取消原奖励项', reverseReward: '发起冲正', resolveReward: '异常审阅', createExport: '导出当前报表', createPolicy: '新建政策草稿', approvePolicy: '批准政策', revokePolicy: '撤销政策' };
 
 export { amountText };
-export const Amount = ({ value, unit }: { value: string | number | null | undefined; unit?: string }) => value === null || value === undefined || value === '' ? <span className="h4-dim">未提供</span> : <span className="h4-num" title={String(value)}>{amountText(value, unit === '台')}{unit ? ` ${unit}` : ''}</span>;
+/** flow：列表里往来的钱（发放、冲正、实付、退款）上青（VS-17）；统计、摘要里的不传。 */
+export const Amount = ({ value, unit, flow }: { value: string | number | null | undefined; unit?: string; flow?: boolean }) => value === null || value === undefined || value === '' ? <span className="h4-dim">未提供</span> : <span className={flow ? `h4-num ${flowClass(value)}` : 'h4-num'} title={String(value)}>{amountText(value, unit === '台')}{unit ? ` ${unit}` : ''}</span>;
 
 /** 预算的资产名：设备按商品名，立减写清是订单立减。 */
 export const budgetName = (budget: Pick<Budget, 'asset' | 'productNo'>, catalog: Catalog | null) => budget.asset === 'DEVICE' ? `赠品 · ${text(catalog?.skus.find(s => s.productNo === budget.productNo)?.name) === '未提供' ? budget.productNo || '设备' : text(catalog?.skus.find(s => s.productNo === budget.productNo)?.name)}` : budget.asset === 'DISCOUNT_USDT' ? '订单立减' : budget.asset;

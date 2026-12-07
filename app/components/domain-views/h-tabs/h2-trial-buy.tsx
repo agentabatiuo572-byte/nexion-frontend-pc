@@ -105,16 +105,16 @@ export function buyListRejection(outcome: Extract<BuyListSubmitResult, { kind: "
 
 /** 配置行的值：数量写正文，不用处理的状态写次文字（PLAN R7）。 */
 function listValue(items: readonly BuyDevice[]) {
-  if (items.length === 0) return { value: "未添加", sub: "" };
+  if (items.length === 0) return { value: "无", sub: "" };
   const hidden = items.filter((item) => item.appState === "hidden").length;
   const soldOut = items.filter((item) => item.appState === "soldOut").length;
   return { value: `${items.length} 款`, sub: [hidden && `${hidden} 款 App 不显示`, soldOut && `${soldOut} 款售罄`].filter(Boolean).join(" · ") };
 }
 
 function AppState({ device }: { device: BuyDevice }) {
-  if (device.appState === "hidden") return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={EyeOff}>App 不显示</StatusTag></span>} sub={hiddenText(device)} />;
-  if (device.appState === "soldOut") return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={PackageX}>售罄</StatusTag></span>} sub="App 显示为缺货" />;
-  return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={Eye}>显示</StatusTag></span>} />;
+  if (device.appState === "hidden") return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={EyeOff}>否</StatusTag></span>} sub={hiddenText(device)} />;
+  if (device.appState === "soldOut") return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={PackageX}>是</StatusTag></span>} sub="缺货" />;
+  return <Cell main={<span className="h2-buy-state"><StatusTag tone="neutral" icon={Eye}>是</StatusTag></span>} />;
 }
 
 export function BuyListPendingNotice({ record, canWrite, onRetry, onRelease, retrying, auditLink }: {
@@ -148,7 +148,7 @@ export function BuyListPendingNotice({ record, canWrite, onRetry, onRelease, ret
       {auditLink && <> {auditLink}</>}
       <Explain label="技术信息" side="bottom" align="end" rows={[
         { k: "操作编号", v: <span data-mono="" className="h2-nowrap">{record.commandKey}</span> },
-        { k: "改后清单", v: record.nextNames.length > 0 ? record.nextNames.join("、") : "空" },
+        { k: "改后清单", v: record.nextNames.length > 0 ? record.nextNames.join("、") : "无" },
         ...(priced?.lines.length ? [{ k: "优惠变化", v: <span className="h2-others-note">{priced.lines.map((line) => <span key={line}>{line}</span>)}</span> }] : []),
         { k: "理由", v: record.reason },
       ]} />
@@ -545,7 +545,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
           {othersNote}
           <DiffList rows={diffRows} restTitle="其余设备" named />
           <Facts>
-            <Fact k="改后共">{after.value === "未添加" ? "0 款" : after.value}{after.sub && <> · {after.sub}</>}</Fact>
+            <Fact k="改后共">{after.value === "无" ? "0 款" : after.value}{after.sub && <> · {after.sub}</>}</Fact>
             {pricing && <Fact k="默认的试用期折扣">{defaultDiscount(pricing)}</Fact>}
             {pricing && <Fact k="默认的专享立减">{defaultEarly(pricing)}</Fact>}
           </Facts>
@@ -668,7 +668,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
                 const reason = listed && candidate.appState === "hidden"
                   ? retainedHint(candidate)
                   : unavailable && on ? `${hiddenText(candidate)}，不能新增，请取消勾选`
-                  : unavailable ? <>不能选：{hiddenText(candidate)}{hiddenText(candidate) === LISTING_BLOCKED && "，商城里也不显示"}{reach(pricingHref(candidate.productNo)) && <> <Link className="rd-link" href={pricingHref(candidate.productNo)} prefetch={false}>到商品管理与上架条件查看</Link></>}</> : undefined;
+                  : unavailable ? <>不能选：{hiddenText(candidate)}{hiddenText(candidate) === LISTING_BLOCKED && "，商城里也不显示"}{reach(pricingHref(candidate.productNo)) && <> <Link className="rd-link" href={pricingHref(candidate.productNo)} prefetch={false}>去商品管理与上架条件 →</Link></>}</> : undefined;
                 const editOpen = pricing && on && !locked && !unavailable && editing.includes(candidate.productNo);
                 const errors = pricing && on && !locked ? Object.keys(editErrors(editOf(candidate.productNo))).length : 0;
                 const name = productName(candidate);

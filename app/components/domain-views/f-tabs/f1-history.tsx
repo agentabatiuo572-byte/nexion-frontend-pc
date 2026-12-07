@@ -17,6 +17,7 @@ import { F1_VOUCHER_REISSUE, F1_VOUCHER_REISSUE_UNAVAILABLE, F1_VOUCHER_REVERSE_
 import type { FViewCtx } from "./types";
 import { teamUserId } from "@/lib/admin/f-overview-contract";
 import { userCode } from "./f5-shared";
+import { Cat } from "./f-cat";
 import { SUPER_APPROVER, PAYOUT_STATUS, PAYOUT_TYPES, payoutReward, rewardKind, type F1Confirm } from "./f1-shared";
 
 const dash = (value: string) => value || "—";
@@ -77,7 +78,7 @@ export function F1PromotionHistory({ ctx, rows, canPromote, onOverride }: { ctx:
               : records.map((record) => (
                 <Tr key={record.id} selected={record.id === openId} onOpen={() => setOpenId(record.id)}>
                   <Td><Cell main={operatorNicknameText(record.nickname || "—")} sub={<span data-mono="">{userCode(record.userId)}</span>} title={record.nickname || undefined} /></Td>
-                  <Td><span className="f1-change">{dash(record.fromCode)}<ArrowRight size={13} aria-label="到" />{dash(record.toCode)}</span></Td>
+                  <Td><span className="f1-change"><Cat kind="level" value={dash(record.fromCode)} /><ArrowRight size={13} aria-label="到" /><Cat kind="level" value={dash(record.toCode)} /></span></Td>
                   <Td><Cell main={record.isManual ? <StatusTag tone="progress" icon={UserCog}>人工</StatusTag> : <StatusTag tone="neutral" icon={Cpu}>自动</StatusTag>}
                     sub={record.isManual ? dash(record.operator) : record.cohort ? `批次 ${record.cohort}` : undefined} /></Td>
                   <Td grow><Cell main={reasonText(record.reason)} title={TRIGGER_REASON[record.reason.trim()] ? undefined : record.reason || undefined} /></Td>
@@ -122,7 +123,7 @@ export function f1PayoutConfirmation(ctx: FViewCtx, record: F1RewardPayout, acti
     const kind = rewardKind(record.rewardType);
     const reward = payoutReward(record);
     const rewardText = reward.unit ? `${reward.main} ${reward.unit}` : reward.main;
-    const from = PAYOUT_STATUS[record.status]?.label ?? "状态未知";
+    const from = PAYOUT_STATUS[record.status]?.label ?? "未知";
     const voucherReverse = action === "reverse" && kind === "voucher";
     const impact = action === "reissue"
       ? kind === "fund" ? `批准后按原发放单重新记一笔 ${rewardText} 应付：付给邀请人的立即可用，付给本人的先进冷却期。批准时检查兑付覆盖率。`
@@ -255,9 +256,9 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
                 return (
                   <Tr key={record.payoutId} selected={record.payoutId === openId} onOpen={() => setOpenId(record.payoutId)}>
                     <Td><Cell main={<span data-mono>{record.payoutId}</span>} sub={<span data-mono="">{userCode(record.userId)}</span>} /></Td>
-                    <Td><Cell main={<span title={reward.raw}>{reward.main}{reward.unit && <small className="f1-unit"> {reward.unit}</small>}</span>} sub={`${dash(record.rankCode)} · ${record.rewardType.toUpperCase() === "USDT" || record.rewardType.toUpperCase() === "UVT" ? "资金" : PAYOUT_TYPES.find((item) => item.value === record.rewardType.toUpperCase())?.label ?? dash(record.rewardType)}`} /></Td>
-                    <Td>{status ? <StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag> : <StatusTag tone="warn">状态未知</StatusTag>}</Td>
-                    <Td><Cell main={<ListTime value={record.reversedAt || record.grantedAt} />} sub={record.reversedAt ? "冲正时间" : record.grantedAt ? "发放时间" : undefined} num /></Td>
+                    <Td><Cell main={<span title={reward.raw}>{reward.unit ? <Cat kind="flow" value={reward.main} /> : reward.main}{reward.unit && <small className="f1-unit"> {reward.unit}</small>}</span>} sub={<><Cat kind="level" value={dash(record.rankCode)} />{kindLabel(record.rewardType) && ` · ${kindLabel(record.rewardType)}`}</>} /></Td>
+                    <Td>{status ? <StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag> : <StatusTag tone="warn">未知</StatusTag>}</Td>
+                    <Td><Cell main={<ListTime value={record.reversedAt || record.grantedAt} />} sub={record.reversedAt ? "冲正" : record.grantedAt ? "发放" : undefined} num /></Td>
                     {canAct && <Td align="right" sticky="end" data-fit="">{actions(record) ?? <span className="f1-weak">—</span>}</Td>}
                   </Tr>
                 );
@@ -278,12 +279,19 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
   );
 }
 
+/** 第二行的奖励类型：资金看单位、券和商品看第一行的前缀就知道，不再写（05 TX-40 第二行不重复第一行）；自定义奖品和没认出的类型才写。 */
+function kindLabel(rewardType: string) {
+  const type = rewardType.toUpperCase();
+  if (type === "USDT" || type === "UVT" || type === "VOUCHER" || type === "SKU") return null;
+  return PAYOUT_TYPES.find((item) => item.value === type)?.label ?? dash(rewardType);
+}
+
 function PayoutDetail({ record }: { record: F1RewardPayout }) {
   const reward = payoutReward(record);
   const status = PAYOUT_STATUS[record.status];
   return <KeyValues rows={[
     { key: "reward", label: "奖励", value: <span title={reward.raw}>{reward.main}{reward.unit && ` ${reward.unit}`}</span> },
-    { key: "status", label: "状态", value: status ? <StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag> : "状态未知",
+    { key: "status", label: "状态", value: status ? <StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag> : "未知",
       explain: record.status === "FAILED" ? "发放失败的这页没有重试入口。" : undefined },
     { key: "user", label: "用户", value: userCode(record.userId), mono: true },
     { key: "rank", label: "等级", value: dash(record.rankCode) },

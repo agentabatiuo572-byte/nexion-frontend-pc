@@ -596,7 +596,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
         {stale && <Notice tone="warn">{staleText(after.failure)}</Notice>}
         <Facts>
           <Fact k="人机验证"><Change from={basis.stats?.captchaTemporarilyDisabled ? "临时关闭" : "开启"} to="开启" /></Fact>
-          <Fact k="原定恢复">{restoreAt}{restoreChanged && <> <StatusTag tone="warn" explain={`你打开时：${formatCaptchaRestoreAt(reread!.opened.stats?.captchaRestoreAt)}`}>刚改过</StatusTag></>}</Fact>
+          <Fact k="原定恢复">{restoreAt === "恢复时间未知" ? "未知" : restoreAt}{restoreChanged && <> <StatusTag tone="warn" explain={`你打开时：${formatCaptchaRestoreAt(reread!.opened.stats?.captchaRestoreAt)}`}>刚改过</StatusTag></>}</Fact>
         </Facts>
         {reread && (isVersionConflict(reread.failure)
           ? <Notice tone="warn" title="刚被别人改过，这次没有保存">{restoreChanged ? "原定恢复时间变了，上面已换成最新的。" : "人机验证仍是临时关闭。"}你填的理由还在，核对后再点确认。</Notice>
@@ -776,7 +776,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
         <Conclusion state="warn" lead icon={ShieldOff}
           hint={canWrite ? "除 H5 注册的强制验证外，发验证码不用拖滑块；服务恢复后可在下方立即恢复。" : "除 H5 注册的强制验证外，发验证码不用拖滑块。"}
           explain="到点系统自动恢复；页面不自己倒计时，刷新后才看得到。">
-          人机验证已临时关闭，{restoreText}自动恢复
+          人机验证已临时关闭，{restoreText === "恢复时间未知" ? restoreText : `${restoreText}自动恢复`}
         </Conclusion>
       ) : (
         <Conclusion state="ok" icon={ShieldCheck}
@@ -847,7 +847,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
           <div className="c6-captcha" data-off={captchaOff ? "" : undefined}>
             <div className="c6-captcha-state">
               <StatusTag tone={captchaOff ? "warn" : "ok"}>{captchaOff ? "临时关闭" : "开启"}</StatusTag>
-              <strong>{captchaOff ? `${restoreText}自动恢复` : "发验证码前按规则要求拖滑块"}</strong>
+              <strong>{captchaOff ? (restoreText === "恢复时间未知" ? restoreText : `${restoreText}自动恢复`) : "发验证码前按规则要求拖滑块"}</strong>
             </div>
             {canWrite && (captchaOff
               ? <Button variant="primary" disabledReason={unavailable("captchaOff")} onClick={() => restoreCaptcha(overview)}>立即恢复</Button>

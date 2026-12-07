@@ -375,9 +375,9 @@ export default function A7Menus() {
         <Fact k="菜单">{menuNameText(n)} <span className="a7-code" data-mono>{n.menuCode}</span></Fact>
         <Fact k="位置">{parent ? `${menuNameText(parent)} 下的页面` : "一级菜单"}</Fact>
         {n.routePath && <Fact k="页面地址"><span data-mono>{n.routePath}</span></Fact>}
-        <Fact k="下级菜单" tone={n.children.length ? "danger" : undefined}>{n.children.length ? `${n.children.length} 个，删除会被拒绝` : "没有"}</Fact>
-        {n.roleBindingCount !== undefined && <Fact k="勾了它的角色" tone={n.roleBindingCount ? "danger" : undefined}>{n.roleBindingCount ? `${n.roleBindingCount} 个（含已停用的），删除会被拒绝` : "没有"}</Fact>}
-        {n.activePermissionCount !== undefined && <Fact k="挂着的权限" tone={n.activePermissionCount ? "danger" : undefined}>{n.activePermissionCount ? `${n.activePermissionCount} 项启用的，删除会被拒绝` : "没有"}</Fact>}
+        <Fact k="下级菜单" tone={n.children.length ? "danger" : undefined}>{n.children.length ? `${n.children.length} 个，删除会被拒绝` : "无"}</Fact>
+        {n.roleBindingCount !== undefined && <Fact k="勾了它的角色" tone={n.roleBindingCount ? "danger" : undefined}>{n.roleBindingCount ? `${n.roleBindingCount} 个（含已停用的），删除会被拒绝` : "无"}</Fact>}
+        {n.activePermissionCount !== undefined && <Fact k="挂着的权限" tone={n.activePermissionCount ? "danger" : undefined}>{n.activePermissionCount ? `${n.activePermissionCount} 项启用的，删除会被拒绝` : "无"}</Fact>}
         {(n.roleBindingCount === undefined || n.activePermissionCount === undefined) && <Fact k="权限和角色引用">这页读不到，提交时再检查</Fact>}
       </Facts>,
       content: n.children.length ? (

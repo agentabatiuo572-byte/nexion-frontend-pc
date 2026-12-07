@@ -25,7 +25,7 @@ const STATUS: Record<string, { text: string; tone: StateTone }> = {
   SUPERSEDED: { text: "历史版本", tone: "done" },
   REVOKED: { text: "已撤回", tone: "warn" },
 };
-const statusOf = (row: LegalTermsVersion) => STATUS[row.status] ?? { text: "版本状态待核实", tone: "warn" as StateTone };
+const statusOf = (row: LegalTermsVersion) => STATUS[row.status] ?? { text: "未知", tone: "warn" as StateTone };
 const timeText = (value: string) => formatBusinessTimeCompact(value, value);
 /** 列表里的生效时间（ST-76）：带时刻的用列表短格式；旧文字照原样写。 */
 const listTime = (value: string) => /^\d{4}-\d{2}-\d{2}[T ]\d/.test(value) ? <ListTime value={value} /> : value;
@@ -192,7 +192,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
       confirmLabel: "确认发布，立即生效",
       statedBrief: { impact: jurisdiction !== "GLOBAL" ? `${scopeText} 的条款立即换成这个版本，${published ? "旧版本转为历史，" : ""}发布后不能再改。App 现在只读 GLOBAL，用户看不到这个版本。`
         : `用户立即看到这个版本，不用重新同意。${published ? "旧版本转为历史，" : ""}发布后不能再改。撤回不会恢复旧版本，撤回后这些用户${locale === "en" ? "读不到条款" : "改看英文版"}；要用回旧内容，只能新建草稿再发布。`, check: "核对版本、节数和生效时间，理由写清发布依据。" },
-      facts: <Facts><Fact k="范围">{scopeText}</Fact>{jurisdiction === "GLOBAL" && <Fact k="谁会看到">{locale === "en" ? "看英文和另外六种语言的用户，以及没有自己版本的中文、越南语用户" : `看${localeName(locale)}的用户`}</Fact>}<Fact k="版本"><Change from={published ? `${published.version}（${published.sections.length} 节）` : "无已发布版本"} to={`${row.version}（${row.sections.length} 节）`} /></Fact><Fact k="条文生效时间">{timeText(row.effectiveAt)}（{businessZone().label}）</Fact></Facts>,
+      facts: <Facts><Fact k="范围">{scopeText}</Fact>{jurisdiction === "GLOBAL" && <Fact k="谁会看到">{locale === "en" ? "看英文和另外六种语言的用户，以及没有自己版本的中文、越南语用户" : `看${localeName(locale)}的用户`}</Fact>}<Fact k="版本"><Change from={published ? `${published.version}（${published.sections.length} 节）` : "无"} to={`${row.version}（${row.sections.length} 节）`} /></Fact><Fact k="条文生效时间">{timeText(row.effectiveAt)}（{businessZone().label}）</Fact></Facts>,
       reasonPlaceholder: "例如：法务审定稿，工单号",
       run: async (reason) => {
         const result = await writes.send({ target, label: `发布法律条款 · ${scopeText} ${row.version}`, op: { kind: "legal-transition", action: "publish", row, reason } });
@@ -307,7 +307,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
         <Facts>
           <Fact k="状态"><StatusTag tone={statusOf(shown).tone}>{statusOf(shown).text}</StatusTag></Fact>
           <Fact k="生效时间">{timeText(shown.effectiveAt)}（{businessZone().label}）</Fact>
-          <Fact k="节数">{shown.sections.length} 节</Fact>
+          <Fact k="节数">{shown.sections.length}</Fact>
         </Facts>
         <div className="rd-doc">
           <h3>{shown.title}</h3>

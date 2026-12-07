@@ -65,7 +65,7 @@ import {
   type XdMetric,
 } from "./l2-funnel-views";
 
-/** 试用这条线（L2-BE-02，后端 5cb76001）：开始试用 → 试用后购买两步。旧后端不给 trialFunnel，照旧写「来源未接上」。 */
+/** 试用这条线（L2-BE-02，后端 5cb76001）：开始试用 → 试用后购买两步。旧后端不给 trialFunnel，数写「—」，第二行写「试用人数还没接上」。 */
 const TRIAL_OLD_NOTE = "试用人数还没接上，先不显示，不是 0 人。";
 const trialReason = (reason: string | null | undefined) => formatAdminApiError(reason ?? "TRIAL_EVENT_LINKAGE_INCOMPLETE", "试用人数暂不可用。");
 
@@ -766,7 +766,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const day7Rate = day7.available === true && typeof day7.value === "number" ? day7.value : null;
   const day7Value = day7.suppressed === true ? SMALL_SAMPLE_LABEL
     : day7Rate !== null ? pct(day7Rate) : retentionReasonLabel(day7.unavailableReason);
-  const trialValue = !TRIAL ? "来源未接上" : !TRIAL.available ? "不可用" : trialSmall ? SMALL_SAMPLE_LABEL : TRIAL_BUY?.arr ?? "—";
+  const trialValue = !TRIAL ? "—" : !TRIAL.available ? "不可用" : trialSmall ? SMALL_SAMPLE_LABEL : TRIAL_BUY?.arr ?? "—";
   const stats = (
     <StatBand label="这批用户的关键数字">
       <Stat label={`最近一个注册${cohortKind}`} value={latestCohort.suppressed ? SMALL_SAMPLE_LABEL : latestCohort.size == null ? "—" : people(latestCohort.size)} unit={latestCohort.suppressed || latestCohort.size == null ? undefined : "人"}
