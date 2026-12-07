@@ -40,26 +40,38 @@ function treeOrder(nodes: readonly TreeNode[], rootId: number) {
   return ordered;
 }
 
-function TeamTree({ rootId, summary }: { rootId: number; summary: string }) {
+function TeamTree({ rootId, refreshKey, summary }: { rootId: number; refreshKey: number; summary: string }) {
   const [open, setOpen] = useState(false);
   const [depth, setDepth] = useState(3);
   const [tree, setTree] = useState<RobotTeamTree | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
+  const reqSeq = useRef(0);
+  const prevQueryKey = useRef("");
 
   useEffect(() => {
     if (!open) return;
     const controller = new AbortController();
+    const seq = ++reqSeq.current;
+    const queryKey = JSON.stringify([rootId, depth]);
+    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
+      setTree(null);
+    }
+    prevQueryKey.current = queryKey;
     setLoading(true);
     setFailed(false);
-    fetchRobotTeamTree(rootId, depth, controller.signal).then((next) => { setTree(next); setLoading(false); }, () => {
-      if (controller.signal.aborted) return;
+    fetchRobotTeamTree(rootId, depth, controller.signal).then((next) => {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
+      setTree(next);
+      setLoading(false);
+    }, () => {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
       setFailed(true);
       setLoading(false);
     });
     return () => controller.abort();
-  }, [open, rootId, depth, retryKey]);
+  }, [open, rootId, depth, refreshKey, retryKey]);
 
   const rows = useMemo(() => tree ? treeOrder(tree.nodes, rootId) : [], [tree, rootId]);
   return (
@@ -107,7 +119,7 @@ function TeamTree({ rootId, summary }: { rootId: number; summary: string }) {
 }
 
 export function C7TeamTab() {
-  const { detail, canWrite, writeBlocked, openCreate } = useC7Detail();
+  const { detail, loadedAt, canWrite, writeBlocked, openCreate } = useC7Detail();
   const [team, setTeam] = useState<RobotTeam | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -115,13 +127,19 @@ export function C7TeamTab() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [result] = useState<C7TeamDialogResult>({});
   const trigger = useRef<HTMLElement | null>(null);
+  const reqSeq = useRef(0);
 
   useEffect(() => {
     const controller = new AbortController();
+    const seq = ++reqSeq.current;
     setLoading(true);
     setFailed(false);
-    fetchRobotTeam(detail.userId, controller.signal).then((next) => { setTeam(next); setLoading(false); }, () => {
-      if (controller.signal.aborted) return;
+    fetchRobotTeam(detail.userId, controller.signal).then((next) => {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
+      setTeam(next);
+      setLoading(false);
+    }, () => {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
       setFailed(true);
       setLoading(false);
     });
@@ -201,7 +219,7 @@ export function C7TeamTab() {
         )}
       </Panel>
 
-      <TeamTree rootId={detail.userId}
+      <TeamTree rootId={detail.userId} refreshKey={loadedAt}
         summary={team ? T.treeSummary(team.descendantCount, team.disabledDescendantCount) : failed ? T.countUnknown : T.treeSummary(detail.descendantCount, 0)} />
 
       {dialog?.kind === "sponsor" && <C7SponsorConfirm {...shared} />}

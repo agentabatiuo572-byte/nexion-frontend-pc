@@ -8,6 +8,7 @@
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { PenLine } from "lucide-react";
 import { Button, Change, CheckGroup, Check, Drawer, Field, Input, Select, Textarea } from "@/app/components/rd";
+import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { INTERFACE_LANGUAGES, type RobotDetail, type RobotTag } from "@/lib/admin/robots-api";
 import { businessStamp, formatBusinessDateTimeInput, parseBusinessDateTimeInput, parseBusinessTime } from "@/lib/admin/business-time";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
@@ -73,6 +74,8 @@ export function C7ProfileDrawer({ detail, phase, error, onClose }: Omit<DialogPr
   else if (registered > now) errors.registeredAt = `不能晚于现在（${businessStamp(now)}）`;
   else if (detail.earliestPurchasedAt && vietnamDay(registered) > detail.earliestPurchasedAt) errors.registeredAt = `注册那天晚于最早购买日 ${detail.earliestPurchasedAt}，改到这天或更早`;
   const shown = (key: keyof ProfileDraft) => touched[key] ? errors[key] : undefined;
+  const dirty = changed.length > 0;
+  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, phase === "submitting");
   const save = () => {
     if (Object.keys(errors).length) { setTouched({ nickname: true, registeredAt: true }); return; }
     setConfirming(true);
@@ -80,11 +83,11 @@ export function C7ProfileDrawer({ detail, phase, error, onClose }: Omit<DialogPr
 
   return (
     <>
-      <Drawer open onClose={onClose} title={T.editProfile} icon={PenLine} tone="role-other" busy={phase === "submitting"} keepOnControls={changed.length > 0}
+      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} title={T.editProfile} icon={PenLine} tone="role-other" busy={phase === "submitting"} keepOnControls={dirty}
         sub={<>{detail.nickname} <span data-mono="">{detail.userNo}</span></>}
         footer={(
           <div className="rd-decision">
-            <Button variant="secondary" onClick={onClose}>{C7_TEXT.cancel}</Button>
+            <Button variant="secondary" onClick={leaveGuard.askClose}>{C7_TEXT.cancel}</Button>
             <span className="rd-decision-spacer" />
             <Button ref={saveRef} variant="primary" disabledReason={changed.length ? undefined : "还没有改动"} onClick={save}>{T.save}</Button>
           </div>
@@ -118,6 +121,7 @@ export function C7ProfileDrawer({ detail, phase, error, onClose }: Omit<DialogPr
         <C7ProfileConfirm detail={detail} initial={initial} draft={draft} changed={changed} phase={phase} error={error}
           returnFocus={() => saveRef.current} onClose={() => setConfirming(false)} />
       )}
+      <LeaveDialog guard={leaveGuard} />
     </>
   );
 }

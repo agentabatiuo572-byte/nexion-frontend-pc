@@ -47,16 +47,27 @@ export function C7DevicesTab() {
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [result] = useState<C7DeviceDialogResult>({});
   const trigger = useRef<HTMLElement | null>(null);
+  const reqSeq = useRef(0);
+  const prevQueryKey = useRef("");
 
   useEffect(() => {
     const controller = new AbortController();
+    const seq = ++reqSeq.current;
+    const queryKey = JSON.stringify([detail.userId, page, pageSize]);
+    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
+      setData(null);
+    }
+    prevQueryKey.current = queryKey;
     setLoading(true);
     setFailed(false);
     fetchRobotDevices(detail.userId, { pageNum: page, pageSize }, controller.signal).then((next) => {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
       setData(next);
       setLoading(false);
+      const maxPage = Math.max(1, Math.ceil(next.page.total / pageSize));
+      if (page > maxPage) setPage(maxPage);
     }, () => {
-      if (controller.signal.aborted) return;
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
       setFailed(true);
       setLoading(false);
     });

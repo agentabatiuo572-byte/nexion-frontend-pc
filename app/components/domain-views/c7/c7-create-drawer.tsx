@@ -18,6 +18,7 @@ import {
   Button, Check, CheckGroup, Decision, Drawer, Field, Input, Modal, SearchSelect, Select, Textarea, type SearchOption,
 } from "@/app/components/rd";
 import { useToast } from "@/app/components/domain-views/design-kit";
+import { useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { formatAdminApiError } from "@/lib/admin/error-messages";
 import { businessStamp, businessZone, parseBusinessDateTimeInput } from "@/lib/admin/business-time";
 import {
@@ -187,7 +188,7 @@ function createRequest(form: Form, note: string): CreateRobotRequest {
   };
 }
 
-type Phase = "form" | "confirm" | "leaving";
+type Phase = "form" | "confirm";
 
 export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerProps) {
   const [form, setForm] = useState<Form>(() => initialForm(sponsor));
@@ -204,6 +205,7 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
   const [sponsorFor, setSponsorFor] = useState<string | null>(null);
   const [sponsorFailed, setSponsorFailed] = useState(false);
   const [sponsorKey, setSponsorKey] = useState(0);
+  const sponsorRetryRef = useRef(false);
   const [, toast] = useToast();
   const submitButton = useRef<HTMLButtonElement>(null);
 
@@ -211,22 +213,46 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
   useEffect(() => {
     const controller = new AbortController();
     setOptionsFailed(false);
-    fetchRobotOptions(controller.signal).then(setOptions, () => { if (!controller.signal.aborted) setOptionsFailed(true); });
+    fetchRobotOptions(controller.signal).then(
+      (result) => { if (!controller.signal.aborted) setOptions(result); },
+      () => { if (!controller.signal.aborted) setOptionsFailed(true); },
+    );
     return () => controller.abort();
   }, [optionsKey]);
 
-  // 上级候选：按框里的字查一次（ST-29）。TODO(impl-c7read)：300ms 防抖、丢弃迟到响应、改字清掉已选的上级。
+  // 上级候选：300ms 防抖、丢弃迟到响应、清空输入时清掉旧结果（ST-29、ST-27）。
   const keyword = form.sponsorText.trim();
+  const sponsorSettled = !!form.sponsor && form.sponsor.nickname === form.sponsorText;
   useEffect(() => {
-    if (!keyword || form.sponsor?.nickname === form.sponsorText) return;
+    if (!keyword) {
+      sponsorRetryRef.current = false;
+      setSponsorOptions([]);
+      setSponsorFor(null);
+      setSponsorFailed(false);
+      return;
+    }
+    if (sponsorSettled) {
+      sponsorRetryRef.current = false;
+      return;
+    }
     const controller = new AbortController();
+    const immediate = sponsorRetryRef.current;
+    sponsorRetryRef.current = false;
     setSponsorFailed(false);
-    fetchRobots({ keyword, pageNum: 1, pageSize: 10 }, controller.signal).then((page) => {
-      setSponsorOptions(page.records.map((row) => ({ value: String(row.userId), label: row.nickname, extra: row.userNo })));
-      setSponsorFor(form.sponsorText);
-    }, () => { if (!controller.signal.aborted) { setSponsorFailed(true); setSponsorFor(form.sponsorText); } });
-    return () => controller.abort();
-  }, [keyword, sponsorKey]); // eslint-disable-line react-hooks/exhaustive-deps
+    const queryText = form.sponsorText;
+    const timer = window.setTimeout(() => {
+      fetchRobots({ keyword, pageNum: 1, pageSize: 10 }, controller.signal).then((page) => {
+        if (controller.signal.aborted) return;
+        setSponsorOptions(page.records.map((row) => ({ value: String(row.userId), label: row.nickname, extra: row.userNo })));
+        setSponsorFor(queryText);
+      }, () => {
+        if (controller.signal.aborted) return;
+        setSponsorFailed(true);
+        setSponsorFor(queryText);
+      });
+    }, immediate ? 0 : 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
+  }, [keyword, sponsorSettled, sponsorKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const now = Date.now();
   const issues = problems(form, now);
@@ -250,10 +276,10 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
   }, [options, form.supportAgentId, supportAgentName]);
   const timeValue = registeredAtValue(form.registeredAt);
   // 已选的上级还在框里（预填或刚选中）：候选就是它自己，不再搜索。
-  const sponsorSettled = !!form.sponsor && form.sponsor.nickname === form.sponsorText;
   const sponsorList: SearchOption[] = sponsorSettled && form.sponsor ? [{ value: String(form.sponsor.userId), label: form.sponsor.nickname, extra: form.sponsor.userNo }] : keyword ? sponsorOptions : [];
 
-  const leave = () => { if (confirmPhase === "submitting") return; if (dirty) setPhase("leaving"); else onClose(); };
+  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, confirmPhase === "submitting");
+  const leave = () => { if (confirmPhase === "submitting") return; leaveGuard.askClose(); };
   const backToForm = () => { setRejection(null); setConfirmPhase("idle"); setPhase("form"); };
   // impl-c7cmd 建成后（读回 RobotDetail）调这一句：提示「已创建机器人「…」」，外框跳到它的详情页（画板 03 ④）。
   const succeeded = (detail: Pick<RobotDetail, "nickname" | "userNo">) => { toast(T.created(detail.nickname), "success"); onCreated(detail.userNo); };
@@ -266,7 +292,7 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
 
   return (
     <>
-      <Drawer open title={T.title} icon={Plus} keepOnControls={dirty} onClose={leave}
+      <Drawer open title={T.title} icon={Plus} busy={confirmPhase === "submitting"} keepOnControls={dirty} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} onClose={leave}
         footer={<Decision others={<Button onClick={leave}>{T.cancel}</Button>}
           primary={<Button ref={submitButton} variant="primary" disabledReason={blockedReason} onBlockedClick={() => setSubmitted(true)}
             onClick={() => { setRejection(null); setPhase("confirm"); }}>{T.submit}</Button>} />}>
@@ -298,10 +324,17 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
           </Field>
           <Field label={T.sponsor} hint={T.optional} help={T.sponsorHelp}>
             {(control) => <SearchSelect {...control} aria-label={T.sponsor} placeholder={T.sponsorPlaceholder} value={form.sponsorText}
-              onChange={(value) => set("sponsorText", value)}
+              onChange={(value) => {
+                setForm((current) => ({
+                  ...current,
+                  sponsorText: value,
+                  sponsor: current.sponsor && current.sponsor.nickname === value ? current.sponsor : null,
+                }));
+                setSponsorFailed(false);
+              }}
               options={sponsorList} selected={form.sponsor ? String(form.sponsor.userId) : undefined}
               optionsFor={sponsorSettled || !keyword ? form.sponsorText : sponsorFor} empty={T.sponsorEmpty}
-              error={sponsorFailed ? T.sponsorFailed : undefined} onRetry={() => setSponsorKey((key) => key + 1)}
+              error={sponsorFailed ? T.sponsorFailed : undefined} onRetry={() => { sponsorRetryRef.current = true; setSponsorFor(null); setSponsorFailed(false); setSponsorKey((key) => key + 1); }}
               onSelect={(value) => {
                 const option = sponsorList.find((item) => item.value === value);
                 if (!option) return;
@@ -353,11 +386,11 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
         />
       )}
 
-      {phase === "leaving" && (
-        <Modal title={T.leaveTitle} icon={ShieldCheck} onClose={() => setPhase("form")} footer={<>
+      {leaveGuard.asking && (
+        <Modal title={T.leaveTitle} icon={ShieldCheck} onClose={leaveGuard.stay} footer={<>
           {/* 放弃靠左、继续填写靠右，和决定区同一种排法（DP-40、VS-25）。 */}
-          <Button className="rd-leave-discard" variant="danger-outline" onClick={onClose}>{T.leaveDiscard}</Button>
-          <Button variant="primary" onClick={() => setPhase("form")}>{T.leaveStay}</Button>
+          <Button className="rd-leave-discard" variant="danger-outline" onClick={leaveGuard.discard}>{T.leaveDiscard}</Button>
+          <Button variant="primary" onClick={leaveGuard.stay}>{T.leaveStay}</Button>
         </>}>
           <p>{T.leaveText}</p>
         </Modal>

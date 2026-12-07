@@ -17,11 +17,22 @@ import type { C7OpenCreate } from "./c7-create-entry";
 
 export type C7DetailTab = "overview" | "funds" | "rank" | "devices" | "team" | "orders" | "withdrawals" | "support" | "applications" | "logs";
 
+export interface C7DetailReloadOptions {
+  /** 写操作成功或被拒后重读失败时，写操作附带的说明；普通刷新失败不传。 */
+  staleLine?: string;
+}
+
 export interface C7DetailContextValue {
   detail: RobotDetail;
+  /** 最近一次成功读到详情的时间戳（ms）。 */
+  loadedAt: number;
+  /** 点刷新或写成功后重读失败：保留上次读到的 detail，标为旧数据（ST-36、OP-128）。 */
+  stale: boolean;
+  /** 重读失败的附加说明（普通刷新失败为 undefined；写操作后重读失败可传入）。 */
+  staleLine?: string;
   canWrite: boolean;
   writeBlocked?: string;
-  reload: () => void;
+  reload: (options?: C7DetailReloadOptions) => Promise<boolean>;
   reloading: boolean;
   openTab: (tab: C7DetailTab) => void;
   openCreate: C7OpenCreate;

@@ -8,6 +8,7 @@
 import { useEffect, useRef, useState } from "react";
 import { CircleCheck, Server } from "lucide-react";
 import { Button, Check, CheckGroup, Drawer, Fact, Facts, Field, Input, Modal, Notice, NumberInput, Select } from "@/app/components/rd";
+import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { amountDisplay } from "@/lib/format";
 import { fetchRobotOptions, type Device, type RobotBackfillResult, type RobotDetail, type RobotOptions } from "@/lib/admin/robots-api";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
@@ -66,7 +67,11 @@ export function C7GrantDrawer({ detail, slots, phase, error, onClose }: Omit<Dia
     const controller = new AbortController();
     setOptionsFailed(false);
     fetchRobotOptions(controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
       setOptions(result.products);
+      if (!initial.current.skuId && result.products[0]) {
+        initial.current = { ...initial.current, skuId: result.products[0].skuId };
+      }
       setDraft((current) => current.skuId || !result.products[0] ? current : { ...current, skuId: result.products[0].skuId });
     }, () => { if (!controller.signal.aborted) setOptionsFailed(true); });
     return () => controller.abort();
@@ -83,7 +88,11 @@ export function C7GrantDrawer({ detail, slots, phase, error, onClose }: Omit<Dia
   else if (draft.purchasedAt < registeredDay) errors.purchasedAt = T.dateTooEarly(registeredDay);
   else if (draft.purchasedAt > today) errors.purchasedAt = T.dateTooLate(today);
   const shown = (key: keyof GrantDraft) => touched[key] ? errors[key] : undefined;
-  const dirty = draft.quantity !== initial.current.quantity || draft.purchasedAt !== initial.current.purchasedAt || draft.settleUpline !== initial.current.settleUpline;
+  const dirty = (!!initial.current.skuId && draft.skuId !== initial.current.skuId)
+    || draft.quantity !== initial.current.quantity
+    || draft.purchasedAt !== initial.current.purchasedAt
+    || draft.settleUpline !== initial.current.settleUpline;
+  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, phase === "submitting");
   const free = Math.max(0, slots.cap - slots.used);
   const submit = () => {
     if (Object.keys(errors).length) { setTouched({ skuId: true, quantity: true, purchasedAt: true }); return; }
@@ -92,11 +101,11 @@ export function C7GrantDrawer({ detail, slots, phase, error, onClose }: Omit<Dia
 
   return (
     <>
-      <Drawer open onClose={onClose} title={T.grant} icon={Server} tone="role-other" busy={phase === "submitting"} keepOnControls={dirty}
+      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} title={T.grant} icon={Server} tone="role-other" busy={phase === "submitting"} keepOnControls={dirty}
         sub={<>{detail.nickname} <span data-mono="">{detail.userNo}</span></>}
         footer={(
           <div className="rd-decision">
-            <Button variant="secondary" onClick={onClose}>{C7_TEXT.cancel}</Button>
+            <Button variant="secondary" onClick={leaveGuard.askClose}>{C7_TEXT.cancel}</Button>
             <span className="rd-decision-spacer" />
             <Button ref={submitRef} variant="danger-outline" disabledReason={options ? undefined : optionsFailed ? T.productFailed : T.productLoading} onClick={submit}>{T.grant}</Button>
           </div>
@@ -130,6 +139,7 @@ export function C7GrantDrawer({ detail, slots, phase, error, onClose }: Omit<Dia
           settleUpline={hasSponsor && draft.settleUpline} fullSlots={free === 0} phase={phase} error={error}
           returnFocus={() => submitRef.current} onClose={() => setConfirming(false)} />
       )}
+      <LeaveDialog guard={leaveGuard} />
     </>
   );
 }

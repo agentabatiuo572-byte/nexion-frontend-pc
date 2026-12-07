@@ -73,10 +73,10 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const [userQueryError, setUserQueryError] = useState(false);
   const [cohort, setCohort] = useState("");
   const [status, setStatus] = useState("");
-  const [includeRobots, setIncludeRobots] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // 已应用条件独立于正在编辑的草稿，并在翻批时保持不变。
   const [applied, setApplied] = useState<F5CommissionQuery>({});
+  const includeRobots = applied.includeRobots === true;
   const [tab, setActiveTab] = useState<F5Tab>("records");
   const setTab = (next: F5Tab) => {
     setActiveTab(next);
@@ -96,7 +96,6 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       setUserId(next.userId ?? "");
       setCohort(next.cohort ?? "");
       setStatus(next.status ?? "");
-      setIncludeRobots(next.includeRobots === true);
       setActiveTab(nextTab);
       setSelected([]);
       replaceTeamFilterParams({ tab: nextTab === "records" ? undefined : nextTab });
@@ -186,7 +185,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     userId: teamUserId(userId) ?? undefined,
     cohort: cohort.trim() || undefined,
     status: status || undefined,
-    includeRobots: includeRobots ? true : undefined,
+    includeRobots: applied.includeRobots ? true : undefined,
     limit: "20",
   });
   const load = (next: F5CommissionQuery) => {
@@ -200,6 +199,11 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       includeRobots: next.includeRobots ? "true" : undefined,
     });
     void ctx.refreshF5(next);
+  };
+  /** 含机器人是范围控件（ST-16）：勾选立即生效，不把未提交的草稿带上。 */
+  const toggleIncludeRobots = (next: boolean) => {
+    setSelected([]);
+    load({ ...applied, includeRobots: next ? true : undefined, cursor: undefined, limit: "20" });
   };
 
   const applyKindFilter = (selectedKind: string) => {
@@ -215,7 +219,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     setTab("records");
     if (applied.status !== "recovery_pending" || applied.kind || applied.currency || applied.userId || applied.cohort || applied.includeRobots) {
       setStatus("recovery_pending");
-      setKind(""); setCurrency(""); setUserId(""); setCohort(""); setIncludeRobots(false);
+      setKind(""); setCurrency(""); setUserId(""); setCohort("");
       setUserQueryError(false);
       setSelected([]);
       load({ status: "recovery_pending", limit: "20" });
@@ -239,14 +243,13 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
   const clearFilters = () => {
     setUserQueryError(false);
-    setKind(""); setCurrency(""); setUserId(""); setCohort(""); setStatus(""); setIncludeRobots(false); setSelected([]);
+    setKind(""); setCurrency(""); setUserId(""); setCohort(""); setStatus(""); setSelected([]);
     load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, includeRobots: undefined, limit: "20" });
   };
   const hasDraft = !!(kind || currency || userId.trim() || cohort.trim() || status || includeRobots);
   // 草稿和已应用条件不一致时在「查询」旁写「条件未应用」（ST-18）；用户输入按查询时的换算比。
   const draftChanged = (kind || undefined) !== applied.kind || (status || undefined) !== applied.status || (currency || undefined) !== applied.currency
-    || (cohort.trim() || undefined) !== applied.cohort || (userId.trim() ? teamUserId(userId) ?? userId.trim() : undefined) !== applied.userId
-    || (includeRobots || undefined) !== applied.includeRobots;
+    || (cohort.trim() || undefined) !== applied.cohort || (userId.trim() ? teamUserId(userId) ?? userId.trim() : undefined) !== applied.userId;
 
   const groupMoney = (row: F5CommissionEvent) => row.amountUSDT !== undefined && row.amountNEX !== undefined
     ? `${amountText(row.amountUSDT)} USDT + ${amountText(row.amountNEX)} UVT` : "—";
@@ -578,7 +581,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       action: "导出当前筛选的全部奖励", title: "导出筛选结果", briefKind: "export", confirmLabel: "导出 CSV", exportFilters: filters, exportKey: () => commandKey,
       reloadExport: () => {
         setKind(filters.kind ?? ""); setCurrency(filters.currency ?? ""); setUserId(filters.userId ?? "");
-        setCohort(filters.cohort ?? ""); setStatus(filters.status ?? ""); setIncludeRobots(false);
+        setCohort(filters.cohort ?? ""); setStatus(filters.status ?? "");
         load({ ...filters, includeRobots: undefined, cursor: undefined, limit: "20" });
       },
       // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
@@ -840,7 +843,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     applied.currency ? { key: "currency", label: applied.currency, onRemove: () => { setCurrency(""); setSelected([]); load({ ...applied, currency: undefined, cursor: undefined }); } } : null,
     applied.userId ? { key: "user", label: `用户 ${userCode(applied.userId)}`, onRemove: () => { setUserId(""); setSelected([]); load({ ...applied, userId: undefined, cursor: undefined }); } } : null,
     applied.cohort ? { key: "cohort", label: `${applied.cohort} 注册`, onRemove: () => { setCohort(""); setSelected([]); load({ ...applied, cohort: undefined, cursor: undefined }); } } : null,
-    applied.includeRobots ? { key: "includeRobots", label: "含机器人", onRemove: () => { setIncludeRobots(false); setSelected([]); load({ ...applied, includeRobots: undefined, cursor: undefined }); } } : null,
+    applied.includeRobots ? { key: "includeRobots", label: "含机器人", onRemove: () => toggleIncludeRobots(false) } : null,
   ].filter((chip): chip is { key: string; label: string; onRemove: () => void } => chip !== null);
 
   const conclusion = () => {
@@ -893,7 +896,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         more={<>
           <FilterField label="币种"><Select aria-label="全部币种" value={currency} onChange={setCurrency} options={currencyOptions} /></FilterField>
           <FilterField label="注册月份"><Input aria-label="用户群" type="month" title="按收款用户的注册月份筛选" value={cohort} onChange={(event) => setCohort(event.target.value)} /></FilterField>
-          <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>
+          <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => toggleIncludeRobots(event.target.checked)} /></FilterField>
         </>}
         moreCount={moreCount}>
         <FilterField><Select aria-label="奖励类型" value={kind} onChange={setKind} options={kindOptions} /></FilterField>

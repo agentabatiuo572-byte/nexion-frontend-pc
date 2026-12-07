@@ -55,18 +55,38 @@ export function C7OrdersTab() {
   const [loading, setLoading] = useState(true);
   const [confirm, setConfirm] = useState<{ order: RobotOrder; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const reqSeq = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+  const prevQueryKey = useRef("");
 
   const load = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const seq = ++reqSeq.current;
+    const queryKey = JSON.stringify([detail.userId, page, pageSize]);
+    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
+      setList(null);
+    }
+    prevQueryKey.current = queryKey;
     setLoading(true);
     try {
-      setList(await fetchRobotOrders(detail.userId, { pageNum: page, pageSize }));
+      const next = await fetchRobotOrders(detail.userId, { pageNum: page, pageSize }, controller.signal);
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
+      setList(next);
+      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
+      if (page > maxPage) setPage(maxPage);
     } catch {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
       setList("error");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
     }
   }, [detail, page, pageSize]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { controllerRef.current?.abort(); };
+  }, [load]);
 
   /** 后台拒绝（ROBOT_ORDER_NOT_REFUNDABLE，画板 09 ②）：框不关，确认停用，下一步是刷新订单（OP-81、OP-126）。 */
   const rejected = (): C7ConfirmError => ({

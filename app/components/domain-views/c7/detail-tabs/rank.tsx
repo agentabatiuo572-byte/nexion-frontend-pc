@@ -5,7 +5,7 @@
  * 设等级：单值改动直接在确认框里选目标等级（OP-12），默认选现在的等级（OP-19），选了别的等级才读奖励预览（POST rank/preview，只读）。
  * 写入做到确认框打开为止，onConfirm 是 TODO(impl-c7cmd)。
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Change, Field, LevelStrip, Panel, Select } from "@/app/components/rd";
 import { previewRobotRank, type RobotRank, type RobotRankPreview } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
@@ -106,19 +106,27 @@ function SetRankConfirm({ onClose }: { onClose: () => void }) {
   const [target, setTarget] = useState<RobotRank>(detail.rank);
   const [preview, setPreview] = useState<Preview | null>(null);
   const same = target === detail.rank;
+  const controllerRef = useRef<AbortController | null>(null);
+  const reqSeq = useRef(0);
 
-  const loadPreview = useCallback((rank: RobotRank, signal?: AbortSignal) => {
+  const loadPreview = useCallback((rank: RobotRank) => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const seq = ++reqSeq.current;
     setPreview({ rank, state: "loading" });
-    previewRobotRank(detail.userId, { rank }, signal).then(
-      (data) => { if (!signal?.aborted) setPreview({ rank, state: "ready", data }); },
-      () => { if (!signal?.aborted) setPreview({ rank, state: "error" }); },
+    previewRobotRank(detail.userId, { rank }, controller.signal).then(
+      (data) => { if (!controller.signal.aborted && seq === reqSeq.current) setPreview({ rank, state: "ready", data }); },
+      () => { if (!controller.signal.aborted && seq === reqSeq.current) setPreview({ rank, state: "error" }); },
     );
   }, [detail.userId]);
   useEffect(() => {
-    if (same) return;
-    const controller = new AbortController();
-    loadPreview(target, controller.signal);
-    return () => controller.abort();
+    if (same) {
+      controllerRef.current?.abort();
+      return;
+    }
+    loadPreview(target);
+    return () => { controllerRef.current?.abort(); };
   }, [same, target, loadPreview]);
 
   const current = preview?.rank === target ? preview : { rank: target, state: "loading" as const };

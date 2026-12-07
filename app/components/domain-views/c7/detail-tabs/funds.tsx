@@ -6,7 +6,7 @@
  * 余额来自外框的详情（useC7Detail）。写成功或被拒后重读余额失败时，页面按旧数据处理（ST-36、OP-128）：
  * 外框现在读失败会整页换成错误卡，还报不出「旧数据」，balance 状态先留在这里，由 impl-c7read / impl-c7cmd 接（见报告）。
  */
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { BlockState, Button, FilterBar, ListTime, Notice, Pager, Panel, Select, Table, TableLoading, Td, Th } from "@/app/components/rd";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { fetchRobotBills, type RobotAsset, type RobotBill, type RobotPage } from "@/lib/admin/robots-api";
@@ -21,31 +21,52 @@ type BalanceRead = { kind: "fresh" } | { kind: "stale"; at: number; line: string
 
 const zero = (value: string) => /^[+-]?0*(?:\.0*)?$/.test(value);
 const signed = (value: string) => value.startsWith("-") ? amountDisplay(value) : `+${amountDisplay(value)}`;
+function balanceState(stale: boolean, loadedAt: number, staleLine?: string): BalanceRead {
+  return stale ? { kind: "stale", at: loadedAt, line: staleLine ?? "" } : { kind: "fresh" };
+}
 
 export function C7FundsTab() {
-  const { detail, canWrite, writeBlocked, reload, reloading } = useC7Detail();
+  const { detail, loadedAt, stale, staleLine, canWrite, writeBlocked, reload, reloading } = useC7Detail();
   const [asset, setAsset] = useState<"" | RobotAsset>("");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [bills, setBills] = useState<RobotPage<RobotBill> | "error" | null>(null);
   const [loading, setLoading] = useState(true);
-  /** TODO(impl-c7read / impl-c7cmd)：写成功或被拒后重读详情失败时设 stale（带那次读到的时间和第二句：T.staleAfterWrite / staleAfterReject / staleAfterReceipt），余额没读到设 failed；外框要先能报出这两种（见报告）。 */
-  const [balance, setBalance] = useState<BalanceRead>({ kind: "fresh" });
   const [drawer, setDrawer] = useState<{ draft?: BalanceDraft; confirm?: Parameters<typeof BalanceDrawer>[0]["initialConfirm"] } | null>(null);
+  const reqSeq = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+  const prevQueryKey = useRef("");
 
   const load = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const seq = ++reqSeq.current;
+    const queryKey = JSON.stringify([detail.userId, page, pageSize, asset]);
+    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
+      setBills(null);
+    }
+    prevQueryKey.current = queryKey;
     setLoading(true);
     try {
-      setBills(await fetchRobotBills(detail.userId, { pageNum: page, pageSize, asset: asset || undefined }));
+      const next = await fetchRobotBills(detail.userId, { pageNum: page, pageSize, asset: asset || undefined }, controller.signal);
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
+      setBills(next);
+      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
+      if (page > maxPage) setPage(maxPage);
     } catch {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
       setBills("error");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
     }
   }, [detail, page, pageSize, asset]);
-  useEffect(() => { void load(); }, [load]);
-  /** 外框读到新的一份详情，余额就是最新的了（哪处重试成功都一起恢复，画板 05 ⑨）。 */
-  useEffect(() => { setBalance({ kind: "fresh" }); }, [detail]);
+  useEffect(() => {
+    void load();
+    return () => { controllerRef.current?.abort(); };
+  }, [load]);
+
+  const balance: BalanceRead = balanceState(stale, loadedAt, staleLine);
 
   const rows = bills && bills !== "error" ? bills.records : [];
   const balanceReady = balance.kind === "fresh";
@@ -56,15 +77,15 @@ export function C7FundsTab() {
     <>
       {balance.kind === "stale" && (
         <Notice tone="warn" title={T.staleTitle(businessClock(balance.at))}
-          action={<Button size="sm" loading={reloading} loadingText="重试中…" onClick={reload}>{T.retry}</Button>}>
-          {balance.line}
+          action={<Button size="sm" loading={reloading} loadingText="重试中…" onClick={() => void reload()}>{T.retry}</Button>}>
+          {balance.line || undefined}
         </Notice>
       )}
       <Panel title={T.title} sub={businessZone().label} flush
         actions={canWrite && (
           <>
             {blocked && <span className="c7-funds-reason">{blocked}</span>}
-            {balance.kind === "failed" && !writeBlocked && <Button size="sm" loading={reloading} loadingText="重试中…" onClick={reload}>{T.retry}</Button>}
+            {balance.kind === "failed" && !writeBlocked && <Button size="sm" loading={reloading} loadingText="重试中…" onClick={() => void reload()}>{T.retry}</Button>}
             <Button size="sm" aria-disabled={blocked ? true : undefined} onClick={blocked ? undefined : () => setDrawer({})}>{T.adjust}</Button>
           </>
         )}>
@@ -107,7 +128,7 @@ export function C7FundsTab() {
         )}
       </Panel>
       {drawer && (
-        <BalanceDrawer detail={detail} balanceReady={balanceReady} retrying={reloading} onRetryBalance={reload}
+        <BalanceDrawer detail={detail} balanceReady={balanceReady} retrying={reloading} onRetryBalance={() => void reload()}
           initialDraft={drawer.draft} initialConfirm={drawer.confirm} onClose={() => setDrawer(null)} />
       )}
     </>

@@ -10,6 +10,7 @@ import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Copy, SlidersHorizontal } from "lucide-react";
 import { BlockState, Button, Change, Drawer, Fact, Facts, Field, IconButton, Input, ListTime, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
+import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { RobotDetail, RobotOptions, RobotPayoutAccounts, RobotPayoutNetwork } from "@/lib/admin/robots-api";
 import { toast } from "@/lib/store/ui";
@@ -266,6 +267,7 @@ function C7BankCardDrawer({ detail, current, onClose, onDone }: {
   };
   const same = replacing && accountName === current.accountName && digits === digitsOf(current.accountNo);
   const dirty = !!(name || number);
+  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, confirming?.phase === "submitting");
   const save = () => {
     if (errors.name || errors.number) { setTouched({ name: true, number: true }); return; }
     setConfirming({});
@@ -280,12 +282,12 @@ function C7BankCardDrawer({ detail, current, onClose, onDone }: {
 
   return (
     <>
-      <Drawer open onClose={onClose} title={replacing ? T.replaceCardDrawer : T.bindCardDrawer} icon={SlidersHorizontal} tone="role-other"
+      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} title={replacing ? T.replaceCardDrawer : T.bindCardDrawer} icon={SlidersHorizontal} tone="role-other"
         busy={confirming?.phase === "submitting"} keepOnControls={dirty}
         sub={<>{detail.nickname} <span data-mono="">{detail.userNo}</span></>}
         footer={(
           <div className="rd-decision">
-            <Button variant="secondary" onClick={onClose}>{C7_TEXT.cancel}</Button>
+            <Button variant="secondary" onClick={leaveGuard.askClose}>{C7_TEXT.cancel}</Button>
             <span className="rd-decision-spacer" />
             <Button ref={saveRef} variant="primary" disabledReason={same ? T.cardSame : undefined} onClick={save}>{replacing ? T.replaceCard : T.bindCard}</Button>
           </div>
@@ -312,6 +314,7 @@ function C7BankCardDrawer({ detail, current, onClose, onDone }: {
           error={confirming.error} phase={confirming.phase}
           returnFocus={() => saveRef.current} onCancel={() => setConfirming(null)} onConfirm={submit} />
       )}
+      <LeaveDialog guard={leaveGuard} />
     </>
   );
 }

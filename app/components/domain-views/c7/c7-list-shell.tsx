@@ -7,6 +7,7 @@
 import { useCallback, useState } from "react";
 import { Plus } from "lucide-react";
 import { Button, PageHeader, RdPage } from "@/app/components/rd";
+import { requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { C7PendingBar } from "./c7-pending-bar";
 import { useC7PendingItems } from "./c7-pending-source";
 import { useC7CreateEntry } from "./c7-create-entry";
@@ -29,7 +30,7 @@ export function C7ListShell() {
   return (
     <RdPage className="c7-page">
       <PageHeader pageId="C7" title={C7_TEXT.listTitle} summary={C7_TEXT.listSummary}
-        meta={<C7LoadedMeta loadedAt={loaded.at} loading={loaded.loading} onRefresh={() => setReloadKey((key) => key + 1)} />}
+        meta={<C7LoadedMeta loadedAt={loaded.at} loading={loaded.loading} onRefresh={() => requestPageRefresh(() => setReloadKey((key) => key + 1))} />}
         actions={canWrite ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} onClick={() => create.openCreate()}>{C7_TEXT.create}</Button> : undefined}
         readOnly={canWrite ? undefined : C7_TEXT.readOnly} />
       <C7ListBody reloadKey={reloadKey} onLoaded={onLoaded} onDenied={onDenied} canWrite={canWrite} openCreate={create.openCreate}

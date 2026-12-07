@@ -6,12 +6,13 @@
  * 待确认条插槽、号码提醒插槽、汇总带（USDT 余额、UVT 余额、活动槽位、团队）、页签条、当前页签。
  * 读取只做最简单的一次：打开时读，点「刷新」重读（防迟到响应、网址里的页签由 impl-c7read 接）。
  */
-import { useCallback, useContext, useEffect, useState } from "react";
+import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, CircleCheck, Copy, Server, TriangleAlert, UsersRound, Wallet } from "lucide-react";
 import { BlockState, IconButton, PageHeader, PageTabs, Panel, RdPage, Stat, StatBand, StatusTag, useTabIds } from "@/app/components/rd";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
+import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { tabPath } from "@/lib/nav/page-tab-record";
 import { useReach } from "@/lib/nav/use-reach";
 import { fetchRobotDetail, type RobotDetail } from "@/lib/admin/robots-api";
@@ -19,7 +20,7 @@ import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client"
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { C7DetailContext, type C7DetailTab } from "./c7-detail-context";
+import { C7DetailContext, type C7DetailReloadOptions, type C7DetailTab } from "./c7-detail-context";
 import { C7_DETAIL_TABS } from "./detail-tabs/registry";
 import { C7PendingBar, c7PendingLocks } from "./c7-pending-bar";
 import { useC7PendingItems } from "./c7-pending-source";
@@ -32,10 +33,34 @@ import "./c7.css";
 
 type Read =
   | { kind: "loading" }
-  | { kind: "ready"; detail: RobotDetail; at: number }
+  | { kind: "ready"; detail: RobotDetail; at: number; stale: boolean; staleLine?: string }
   | { kind: "missing" }
   | { kind: "denied" }
   | { kind: "error"; message: string };
+
+const DETAIL_TAB_IDS = new Set<string>(C7_DETAIL_TABS.map((entry) => entry.id));
+
+function readDetailTab(search: string): C7DetailTab {
+  const value = new URLSearchParams(search).get("tab") ?? "";
+  return DETAIL_TAB_IDS.has(value) ? (value as C7DetailTab) : "overview";
+}
+
+function writeDetailTab(tab: C7DetailTab) {
+  const params = new URLSearchParams(window.location.search);
+  if (tab === "overview") params.delete("tab"); else params.set("tab", tab);
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    window.history.replaceState(window.history.state, "", next);
+  }
+}
+
+/** ST-60：返回地址只接受后台内部路径，不接受 // 开头。 */
+function safeListReturnTo(search: string): string {
+  const raw = new URLSearchParams(search).get("returnTo") ?? "";
+  if (!raw.startsWith("/") || raw.startsWith("//")) return C7_LIST_PATH;
+  return raw.split(/[?#]/, 1)[0] === C7_LIST_PATH ? raw : C7_LIST_PATH;
+}
 
 function CopyValue({ label, value }: { label: string; value: string }) {
   const copy = () => {
@@ -48,26 +73,78 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   const canWrite = useC7CanWrite();
   const reach = useReach();
   const pathname = usePathname();
+  const searchParams = useSearchParams();
+  const searchStr = searchParams.toString();
   const reportTabRead = useContext(PageTabDetailRead);
   const [read, setRead] = useState<Read>({ kind: "loading" });
   const [reloading, setReloading] = useState(false);
-  const [tab, setTab] = useState<C7DetailTab>("overview");
+  const [tab, setTab] = useState<C7DetailTab>(() => readDetailTab(searchStr));
+  const backHref = safeListReturnTo(searchStr);
   const tabIds = useTabIds();
   const create = useC7CreateEntry();
+  const loadSeq = useRef(0);
+  const loadController = useRef<AbortController | null>(null);
+  const lastWrittenTab = useRef<C7DetailTab | null>(null);
+  const prevSearchStr = useRef(searchStr);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    writeDetailTab(tab);
+  }, [tab]);
+
+  useEffect(() => {
+    if (prevSearchStr.current === searchStr) return;
+    prevSearchStr.current = searchStr;
+    const nextTab = readDetailTab(searchStr);
+    if (lastWrittenTab.current === nextTab) {
+      lastWrittenTab.current = null;
+      return;
+    }
+    setTab(nextTab);
+  }, [searchStr]);
+
+  const load = useCallback(async (options?: C7DetailReloadOptions): Promise<boolean> => {
+    loadController.current?.abort();
+    const controller = new AbortController();
+    loadController.current = controller;
+    const seq = ++loadSeq.current;
     setReloading(true);
     try {
-      const detail = await fetchRobotDetail(userNo);
-      setRead({ kind: "ready", detail, at: Date.now() });
+      const detail = await fetchRobotDetail(userNo, controller.signal);
+      if (controller.signal.aborted || seq !== loadSeq.current) return false;
+      setRead({ kind: "ready", detail, at: Date.now(), stale: false });
+      return true;
     } catch (error) {
+      if (controller.signal.aborted || seq !== loadSeq.current) return false;
       const status = error instanceof UsersRequestError ? usersErrorStatus(error) : undefined;
-      setRead(status === 404 ? { kind: "missing" } : status === 403 ? { kind: "denied" } : { kind: "error", message: error instanceof Error ? error.message : String(error) });
+      if (status === 404) setRead({ kind: "missing" });
+      else if (status === 403) setRead({ kind: "denied" });
+      else {
+        const message = error instanceof Error ? error.message : String(error);
+        // 首次读取失败整页换成错误卡；刷新或写后重读失败保留上次 detail 并标为旧数据（ST-36）。
+        setRead((prev) => prev.kind === "ready"
+          ? { ...prev, stale: true, staleLine: options?.staleLine }
+          : { kind: "error", message });
+      }
+      return false;
     } finally {
-      setReloading(false);
+      if (!controller.signal.aborted && seq === loadSeq.current) setReloading(false);
     }
   }, [userNo]);
-  useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    setRead({ kind: "loading" });
+    void load();
+    return () => { loadController.current?.abort(); };
+  }, [load]);
+
+  const selectTab = useCallback((next: C7DetailTab) => {
+    if (next === tab) return;
+    requestPageDeparture(() => {
+      lastWrittenTab.current = next;
+      setTab(next);
+      writeDetailTab(next);
+    }, "leave");
+  }, [tab]);
 
   useEffect(() => {
     if (!pathname) return;
@@ -80,13 +157,13 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
 
   const detail = read.kind === "ready" ? read.detail : null;
   const pending = useC7PendingItems({ page: "detail", userId: detail?.userId ?? 0 });
-  const back = <Link href={C7_LIST_PATH} prefetch={false}><ArrowLeft size={14} aria-hidden /> {C7_TEXT.back}</Link>;
+  const back = <Link href={backHref} prefetch={false}><ArrowLeft size={14} aria-hidden /> {C7_TEXT.back}</Link>;
 
   if (read.kind === "denied") return <C7NoAccess />;
   if (!detail) {
     const body = read.kind === "loading" ? <BlockState state="loading" title="正在加载…" />
       : read.kind === "missing" ? <C7StateCard title={C7_TEXT.notFoundTitle} detail={C7_TEXT.notFoundDetail(userNo)} actions={<>
-          <Link className="rd-btn" data-variant="secondary" data-size="md" href={C7_LIST_PATH} prefetch={false}><span className="rd-btn-face">{C7_TEXT.back}</span></Link>
+          <Link className="rd-btn" data-variant="secondary" data-size="md" href={backHref} prefetch={false}><span className="rd-btn-face">{C7_TEXT.back}</span></Link>
           {reach("/users/search") && <Link className="rd-btn" data-variant="secondary" data-size="md" href="/users/search" prefetch={false}><span className="rd-btn-face">{C7_TEXT.toC1}</span></Link>}
         </>} />
       : <BlockState state="error" title="机器人详情加载失败" detail={read.kind === "error" ? read.message : undefined} onRetry={() => void load()} retrying={reloading} />;
@@ -108,7 +185,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           ? <StatusTag tone="neutral" icon={CircleCheck} filled>已启用</StatusTag>
           : <StatusTag tone="warn" icon={TriangleAlert} filled>已停用</StatusTag>}
         level={`团队等级 ${detail.rank} · ${detail.rankSource === "MANUAL" ? "手动设定" : "自动评估"}`}
-        meta={<C7LoadedMeta loadedAt={read.kind === "ready" ? read.at : null} loading={reloading} onRefresh={() => void load()} />}
+        meta={<C7LoadedMeta loadedAt={read.kind === "ready" ? read.at : null} loading={reloading} onRefresh={() => requestPageRefresh(() => { void load(); })} />}
         readOnly={canWrite ? undefined : C7_TEXT.readOnly}
         facts={[
           { label: "用户编码", value: <span data-mono="">{detail.userNo}</span> },
@@ -119,7 +196,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           { label: "专属客服", value: detail.supportAgent.name },
           { label: "注册时间", value: formatBusinessTimeCompact(detail.registeredAt) },
         ]} />
-      <C7PendingBar items={pending.items} canWrite={canWrite} onAction={(item, action) => action === "open-logs" ? setTab("logs") : pending.onAction(item, action)} />
+      <C7PendingBar items={pending.items} canWrite={canWrite} onAction={(item, action) => action === "open-logs" ? selectTab("logs") : pending.onAction(item, action)} />
       <C7PhoneNotice detail={detail} canWrite={canWrite} writeBlocked={locked ? C7_TEXT.writeLocked : undefined} reload={() => void load()} />
       <StatBand label="机器人汇总">
         <Stat label="USDT 余额" value={amountDisplay(detail.usdt)} unit="USDT" tone="role-1" icon={Wallet} />
@@ -128,12 +205,14 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           sub={`共 ${detail.deviceCount} 台${inventory > 0 ? ` · ${inventory} 台在库存` : ""}`} />
         <Stat label="团队" value={String(detail.descendantCount)} unit="人" tone="role-3" icon={UsersRound} sub={`直推 ${detail.directCount}`} />
       </StatBand>
-      <PageTabs label="机器人详情" value={tab} onChange={setTab} ids={tabIds}
+      <PageTabs label="机器人详情" value={tab} onChange={selectTab} ids={tabIds}
         items={C7_DETAIL_TABS.map((entry) => ({ value: entry.id, label: entry.label, count: entry.count ? c7Count(entry.count(detail)) : undefined }))} />
       <div className="c7-tabpanel" role="tabpanel" id={tabIds.panelId(tab)} aria-labelledby={tabIds.tab(tab)}>
         <C7DetailContext.Provider value={{
-          detail, canWrite, writeBlocked: locked ? C7_TEXT.writeLocked : undefined, reload: () => void load(), reloading,
-          openTab: setTab, openCreate: create.openCreate,
+          detail, loadedAt: read.kind === "ready" ? read.at : Date.now(), stale: read.kind === "ready" && read.stale,
+          staleLine: read.kind === "ready" ? read.staleLine : undefined,
+          canWrite, writeBlocked: locked ? C7_TEXT.writeLocked : undefined, reload: load, reloading,
+          openTab: selectTab, openCreate: create.openCreate,
         }}>
           <ActivePanel />
         </C7DetailContext.Provider>

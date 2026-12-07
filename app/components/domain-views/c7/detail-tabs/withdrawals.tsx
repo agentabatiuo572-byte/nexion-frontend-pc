@@ -44,28 +44,63 @@ export function C7WithdrawalsTab() {
   const [payoutLoading, setPayoutLoading] = useState(true);
   const [confirm, setConfirm] = useState<{ action: C7WithdrawalDecide; row: Withdrawal; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const listSeq = useRef(0);
+  const listController = useRef<AbortController | null>(null);
+  const prevQueryKey = useRef("");
+  const payoutSeq = useRef(0);
+  const payoutController = useRef<AbortController | null>(null);
 
   const load = useCallback(async () => {
+    listController.current?.abort();
+    const controller = new AbortController();
+    listController.current = controller;
+    const seq = ++listSeq.current;
+    const queryKey = JSON.stringify([detail.userId, page, pageSize]);
+    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
+      setList(null);
+    }
+    prevQueryKey.current = queryKey;
     setLoading(true);
     try {
-      setList(await fetchRobotWithdrawals(detail.userId, { pageNum: page, pageSize }));
+      const next = await fetchRobotWithdrawals(detail.userId, { pageNum: page, pageSize }, controller.signal);
+      if (controller.signal.aborted || seq !== listSeq.current) return;
+      setList(next);
+      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
+      if (page > maxPage) setPage(maxPage);
     } catch {
+      if (controller.signal.aborted || seq !== listSeq.current) return;
       setList("error");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && seq === listSeq.current) setLoading(false);
     }
   }, [detail, page, pageSize]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => {
+    void load();
+    return () => { listController.current?.abort(); };
+  }, [load]);
 
   const loadPayout = useCallback(async () => {
+    payoutController.current?.abort();
+    const controller = new AbortController();
+    payoutController.current = controller;
+    const seq = ++payoutSeq.current;
     setPayoutLoading(true);
     await Promise.all([
-      fetchRobotOptions().then(setOptions, () => setOptions("error")),
-      fetchRobotPayoutAccounts(detail.userId).then(setAccounts, () => setAccounts("error")),
+      fetchRobotOptions(controller.signal).then(
+        (next) => { if (!controller.signal.aborted && seq === payoutSeq.current) setOptions(next); },
+        () => { if (!controller.signal.aborted && seq === payoutSeq.current) setOptions("error"); },
+      ),
+      fetchRobotPayoutAccounts(detail.userId, controller.signal).then(
+        (next) => { if (!controller.signal.aborted && seq === payoutSeq.current) setAccounts(next); },
+        () => { if (!controller.signal.aborted && seq === payoutSeq.current) setAccounts("error"); },
+      ),
     ]);
-    setPayoutLoading(false);
+    if (!controller.signal.aborted && seq === payoutSeq.current) setPayoutLoading(false);
   }, [detail]);
-  useEffect(() => { void loadPayout(); }, [loadPayout]);
+  useEffect(() => {
+    void loadPayout();
+    return () => { payoutController.current?.abort(); };
+  }, [loadPayout]);
 
   /** 「刚被别人处理过」（ROBOT_PENDING_ALREADY_DECIDED）：框不关，确认停用，下一步是刷新列表（VS-107 橙黄）。 */
   const decidedError = (action: C7WithdrawalDecide): C7ConfirmError => ({

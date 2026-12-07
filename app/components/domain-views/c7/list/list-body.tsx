@@ -3,17 +3,18 @@
 /**
  * 机器人管理列表的主体（画板 01、02a、02b；13 的停用、恢复从这里的勾选和行菜单进）。
  * 从上到下：待处理结论（有待处理才显示）、待确认条（外框给）、「机器人」面板：号码提醒、查询区、批量条、表格、分页。
- * 读取只做最简单的一次：打开时、点「查询」、翻页、页头「刷新」各读一次。筛选写网址、防抖、迟到响应由 impl-c7read 接（TODO(impl-c7read)）。
+ * 读取和筛选按 ST-16 / ST-23 / ST-24 / ST-27 / ST-60：状态与用途标签立即生效，关键字与更多筛选点「查询」生效，已应用条件与页码写网址（手机号不写网址）。
  * 停用、恢复：勾选和行菜单交给 useC7StatusFlow（batch-status.tsx，画板 13 的预览确认框、结果面板和重试）。
  */
-import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { CircleCheck, Inbox, PhoneOff, Plus, RefreshCw, TriangleAlert } from "lucide-react";
 import {
   BatchBar, BlockState, Button, Cell, Checkbox, Conclusion, FilterBar, FilterField, Input, ListTime, MoreMenu, Notice, Pager, Panel,
   Select, StatusTag, Table, TableLoading, Td, Th, Tr, type MoreMenuItem,
 } from "@/app/components/rd";
+import { isPossibleCustomerPhone } from "@/lib/admin/customer-phone";
 import {
   fetchRobotOptions, fetchRobotPendingCounts, fetchRobots, type RobotListResult, type RobotOptions, type RobotPendingCounts, type RobotRank,
   type RobotRow, type RobotStatus, type RobotTag,
@@ -22,7 +23,7 @@ import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client"
 import { amountDisplay, fmtNum } from "@/lib/format";
 import type { C7OpenCreate } from "../c7-create-entry";
 import { C7StateCard } from "../c7-shell-parts";
-import { C7_PENDING_PATH, C7_TEXT, c7DetailPath } from "../c7-text";
+import { C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT, c7DetailPath } from "../c7-text";
 import { useC7StatusFlow } from "./batch-status";
 import "./list-body.css";
 
@@ -104,6 +105,50 @@ interface Filters {
 const NO_FILTERS: Filters = { keyword: "", status: "", tag: "", rank: "", supportAgentId: "", phoneNotice: false };
 const sameFilters = (a: Filters, b: Filters) => (Object.keys(a) as (keyof Filters)[]).every((key) => a[key] === b[key]);
 
+function readListUrl(search: string): { filters: Filters; page: number; pageSize: number } {
+  const params = new URLSearchParams(search);
+  const rawQ = (params.get("q") ?? "").trim();
+  const keyword = rawQ && !isPossibleCustomerPhone(rawQ) ? rawQ : "";
+  const rawStatus = params.get("status") ?? "";
+  const status: Filters["status"] = rawStatus === "ENABLED" || rawStatus === "DISABLED" ? rawStatus : "";
+  const rawTag = params.get("tag") ?? "";
+  const tag: Filters["tag"] = rawTag === "DEMO" || rawTag === "TRAINING" || rawTag === "TEST" ? rawTag : "";
+  const rawRank = params.get("rank") ?? "";
+  const rank: Filters["rank"] = (RANKS as readonly string[]).includes(rawRank) ? (rawRank as RobotRank) : "";
+  const rawAgent = (params.get("supportAgentId") ?? "").trim();
+  const supportAgentId = /^[1-9]\d*$/.test(rawAgent) ? rawAgent : "";
+  const phoneNotice = params.get("phoneNotice") === "true";
+  const rawPage = Number(params.get("page") ?? "");
+  const page = Number.isSafeInteger(rawPage) && rawPage > 0 ? rawPage : 1;
+  const rawPageSize = Number(params.get("pageSize") ?? "");
+  const pageSize = (PAGE_SIZES as readonly number[]).includes(rawPageSize) ? rawPageSize : PAGE_SIZES[0];
+  return { filters: { keyword, status, tag, rank, supportAgentId, phoneNotice }, page, pageSize };
+}
+
+/** 写已应用条件和页码（ST-23）：默认值不写，手机号不写进网址（ST-24、PRD §6.1）。 */
+function applyListParams(params: URLSearchParams, applied: Filters, page: number, pageSize: number) {
+  const keyword = applied.keyword.trim();
+  if (keyword && !isPossibleCustomerPhone(keyword)) params.set("q", keyword); else params.delete("q");
+  if (applied.status) params.set("status", applied.status); else params.delete("status");
+  if (applied.tag) params.set("tag", applied.tag); else params.delete("tag");
+  if (applied.rank) params.set("rank", applied.rank); else params.delete("rank");
+  if (applied.supportAgentId) params.set("supportAgentId", applied.supportAgentId); else params.delete("supportAgentId");
+  if (applied.phoneNotice) params.set("phoneNotice", "true"); else params.delete("phoneNotice");
+  if (page > 1) params.set("page", String(page)); else params.delete("page");
+  if (pageSize !== PAGE_SIZES[0]) params.set("pageSize", String(pageSize)); else params.delete("pageSize");
+}
+
+function writeListUrl(applied: Filters, page: number, pageSize: number): string {
+  const params = new URLSearchParams(window.location.search);
+  applyListParams(params, applied, page, pageSize);
+  const search = params.toString();
+  const next = `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`;
+  if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+    window.history.replaceState(window.history.state, "", next);
+  }
+  return search;
+}
+
 type ListRead = { kind: "loading" } | { kind: "ready"; page: RobotListResult } | { kind: "error"; message: string };
 type Checked = Map<number, { status: RobotStatus }>;
 
@@ -116,10 +161,13 @@ function Money({ value, unit, strong }: { value: string; unit: string; strong?: 
 
 export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrite, openCreate }: C7ListBodyProps) {
   const router = useRouter();
-  const [draft, setDraft] = useState<Filters>(NO_FILTERS);
-  const [applied, setApplied] = useState<Filters>(NO_FILTERS);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState<number>(PAGE_SIZES[0]);
+  const searchParams = useSearchParams();
+  const searchStr = searchParams.toString();
+  const [initial] = useState(() => readListUrl(searchStr));
+  const [draft, setDraft] = useState<Filters>(initial.filters);
+  const [applied, setApplied] = useState<Filters>(initial.filters);
+  const [page, setPage] = useState(initial.page);
+  const [pageSize, setPageSize] = useState<number>(initial.pageSize);
   const [read, setRead] = useState<ListRead>({ kind: "loading" });
   const [loading, setLoading] = useState(false);
   const [retryKey, setRetryKey] = useState(0);
@@ -127,12 +175,40 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
   const [countsKey, setCountsKey] = useState(0);
   const [options, setOptions] = useState<RobotOptions | null>(null);
   const [checked, setChecked] = useState<Checked>(() => new Map());
+  const listRequest = useRef(0);
+  const prevQueryKey = useRef("");
+  const lastWrittenSearch = useRef<string | null>(null);
+  const prevSearchStr = useRef(searchStr);
   const statusFlow = useC7StatusFlow({ canWrite, onSettled: () => { setChecked(new Map()); setRetryKey((key) => key + 1); } });
   const openStatusFlow = statusFlow.open;
 
-  // TODO(impl-c7read)：条件和页码写网址、防抖、丢掉迟到的响应。
+  // 网址同步（ST-23、ST-24）：已应用条件和页码用 replaceState 写进网址；浏览器前进后退或外部带参跳回按网址恢复。
   useEffect(() => {
-    let alive = true;
+    lastWrittenSearch.current = writeListUrl(applied, page, pageSize);
+  }, [applied, page, pageSize]);
+
+  useEffect(() => {
+    if (prevSearchStr.current === searchStr) return;
+    prevSearchStr.current = searchStr;
+    if (lastWrittenSearch.current === searchStr) return;
+    lastWrittenSearch.current = searchStr;
+    const next = readListUrl(searchStr);
+    setDraft(next.filters);
+    setApplied(next.filters);
+    setPage(next.page);
+    setPageSize(next.pageSize);
+    setChecked(new Map());
+  }, [searchStr]);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const requestId = ++listRequest.current;
+    const queryKey = JSON.stringify([applied, page, pageSize]);
+    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
+      // 换条件、翻页清掉旧内容，同条件刷新保留旧内容（ST-32）。
+      setRead({ kind: "loading" });
+    }
+    prevQueryKey.current = queryKey;
     setLoading(true);
     onLoaded(null, true);
     fetchRobots({
@@ -143,30 +219,37 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
       rank: applied.rank || undefined,
       supportAgentId: applied.supportAgentId ? Number(applied.supportAgentId) : undefined,
       phoneNotice: applied.phoneNotice || undefined,
-    }).then((result) => {
-      if (!alive) return;
+    }, controller.signal).then((result) => {
+      if (controller.signal.aborted || requestId !== listRequest.current) return;
       setRead({ kind: "ready", page: result });
       onLoaded(Date.now(), false);
+      const maxPage = Math.max(1, Math.ceil(result.total / pageSize));
+      if (page > maxPage) setPage(maxPage);
     }, (error: unknown) => {
-      if (!alive) return;
+      if (controller.signal.aborted || requestId !== listRequest.current) return;
       if (error instanceof UsersRequestError && usersErrorStatus(error) === 403) onDenied();
       setRead({ kind: "error", message: error instanceof Error ? error.message : String(error) });
       onLoaded(null, false);
-    }).finally(() => { if (alive) setLoading(false); });
-    return () => { alive = false; };
+    }).finally(() => {
+      if (!controller.signal.aborted && requestId === listRequest.current) setLoading(false);
+    });
+    return () => controller.abort();
   }, [applied, page, pageSize, reloadKey, retryKey, onLoaded, onDenied]);
 
   useEffect(() => {
-    let alive = true;
-    fetchRobotPendingCounts().then((value) => { if (alive) setCounts(value); }, () => { if (alive) setCounts("error"); });
-    return () => { alive = false; };
+    const controller = new AbortController();
+    fetchRobotPendingCounts(controller.signal).then(
+      (value) => { if (!controller.signal.aborted) setCounts(value); },
+      () => { if (!controller.signal.aborted) setCounts("error"); },
+    );
+    return () => controller.abort();
   }, [reloadKey, countsKey]);
 
   useEffect(() => {
-    let alive = true;
+    const controller = new AbortController();
     // 专属客服的选项读不到时，下拉里只有「全部专属客服」，别的条件照常能用。
-    fetchRobotOptions().then((value) => { if (alive) setOptions(value); }, () => undefined);
-    return () => { alive = false; };
+    fetchRobotOptions(controller.signal).then((value) => { if (!controller.signal.aborted) setOptions(value); }, () => undefined);
+    return () => controller.abort();
   }, []);
 
   const apply = useCallback((next: Filters) => {
@@ -176,18 +259,54 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
     setChecked(new Map());
   }, []);
 
+  /** 范围控件和条件块移除只改这一项，不把未提交的草稿带上（ST-16）。 */
+  const applyField = useCallback(<K extends keyof Filters>(key: K, value: Filters[K]) => {
+    setDraft((current) => ({ ...current, [key]: value }));
+    setApplied((current) => ({ ...current, [key]: value }));
+    setPage(1);
+    setChecked(new Map());
+  }, []);
+
+  const submitDraft = useCallback(() => {
+    const next: Filters = {
+      ...applied,
+      keyword: draft.keyword.trim(),
+      rank: draft.rank,
+      supportAgentId: draft.supportAgentId,
+    };
+    setDraft(next);
+    setApplied(next);
+    setPage(1);
+    setChecked(new Map());
+  }, [applied, draft.keyword, draft.rank, draft.supportAgentId]);
+
+  const clearMore = useCallback(() => {
+    setDraft((current) => ({ ...current, rank: "", supportAgentId: "" }));
+    setApplied((current) => ({ ...current, rank: "", supportAgentId: "" }));
+    setPage(1);
+    setChecked(new Map());
+  }, []);
+
   const agentName = (id: string) => options?.supportAgents.find((agent) => String(agent.id) === id)?.name ?? id;
   const chips = [
-    applied.phoneNotice && { key: "phoneNotice", label: TEXT.phoneChip, onRemove: () => apply({ ...applied, phoneNotice: false }) },
-    applied.keyword.trim() && { key: "keyword", label: `关键词：${applied.keyword.trim()}`, onRemove: () => apply({ ...applied, keyword: "" }) },
-    applied.status && { key: "status", label: `状态：${STATUS_LABEL[applied.status]}`, onRemove: () => apply({ ...applied, status: "" }) },
-    applied.tag && { key: "tag", label: `用途标签：${TAG_LABEL[applied.tag]}`, onRemove: () => apply({ ...applied, tag: "" }) },
-    applied.rank && { key: "rank", label: `${TEXT.rank}：${applied.rank}`, onRemove: () => apply({ ...applied, rank: "" }) },
-    applied.supportAgentId && { key: "agent", label: `${TEXT.agent}：${agentName(applied.supportAgentId)}`, onRemove: () => apply({ ...applied, supportAgentId: "" }) },
+    applied.phoneNotice && { key: "phoneNotice", label: TEXT.phoneChip, onRemove: () => applyField("phoneNotice", false) },
+    applied.keyword.trim() && { key: "keyword", label: `关键词：${applied.keyword.trim()}`, onRemove: () => applyField("keyword", "") },
+    applied.status && { key: "status", label: `状态：${STATUS_LABEL[applied.status]}`, onRemove: () => applyField("status", "") },
+    applied.tag && { key: "tag", label: `用途标签：${TAG_LABEL[applied.tag]}`, onRemove: () => applyField("tag", "") },
+    applied.rank && { key: "rank", label: `${TEXT.rank}：${applied.rank}`, onRemove: () => applyField("rank", "") },
+    applied.supportAgentId && { key: "agent", label: `${TEXT.agent}：${agentName(applied.supportAgentId)}`, onRemove: () => applyField("supportAgentId", "") },
   ].filter((chip): chip is { key: string; label: string; onRemove: () => void } => !!chip);
   const filtered = chips.length > 0;
-  const unapplied = !sameFilters(draft, applied);
+  const unapplied = !sameFilters({ ...draft, keyword: draft.keyword.trim() }, { ...applied, keyword: applied.keyword.trim() });
   const moreCount = (applied.rank ? 1 : 0) + (applied.supportAgentId ? 1 : 0);
+
+  const returnParams = new URLSearchParams();
+  applyListParams(returnParams, applied, page, pageSize);
+  const returnSearch = returnParams.toString();
+  const listReturnTo = returnSearch ? `${C7_LIST_PATH}?${returnSearch}` : C7_LIST_PATH;
+  const detailHref = (userNo: string) => listReturnTo === C7_LIST_PATH
+    ? c7DetailPath(userNo)
+    : `${c7DetailPath(userNo)}?returnTo=${encodeURIComponent(listReturnTo)}`;
 
   const data = read.kind === "ready" ? read.page : null;
   const rows = data?.records ?? [];
@@ -263,7 +382,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
               const isChecked = checked.has(row.userId);
               const notice = row.phoneNotice?.kind;
               return (
-                <Tr key={row.userId} className={isChecked ? "c7l-row-checked" : undefined} onOpen={() => router.push(c7DetailPath(row.userNo))}>
+                <Tr key={row.userId} className={isChecked ? "c7l-row-checked" : undefined} onOpen={() => router.push(detailHref(row.userNo))}>
                   {canWrite && <Td><Checkbox aria-label={`勾选 ${row.nickname}`} checked={isChecked} onChange={() => toggle(row)} /></Td>}
                   <Td>
                     <Cell title={row.nickname}
@@ -289,7 +408,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
                   <Td><ListTime value={row.registeredAt} /></Td>
                   <Td sticky="end">
                     <span className="c7l-ops">
-                      <Link className="rd-btn" data-variant="secondary" data-size="sm" href={c7DetailPath(row.userNo)} prefetch={false} aria-label={`查看 ${row.nickname}`}><span className="rd-btn-face">{TEXT.view}</span></Link>
+                      <Link className="rd-btn" data-variant="secondary" data-size="sm" href={detailHref(row.userNo)} prefetch={false} aria-label={`查看 ${row.nickname}`}><span className="rd-btn-face">{TEXT.view}</span></Link>
                       {canWrite && <MoreMenu label={`更多操作 ${row.userNo}`} items={rowMenu(row)} />}
                     </span>
                   </Td>
@@ -320,7 +439,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
             <p className="c7l-notice-text">{TEXT.phoneText}</p>
           </Notice>
         )}
-        <FilterBar onSubmit={() => apply(draft)} querying={loading} onClear={() => apply(NO_FILTERS)} canClear={filtered || unapplied}
+        <FilterBar onSubmit={submitDraft} querying={loading} onClear={() => apply(NO_FILTERS)} canClear={filtered || unapplied}
           more={<>
             <FilterField label={TEXT.rank}>
               <Select aria-label={TEXT.rank} value={draft.rank} onChange={(value) => setDraft({ ...draft, rank: value as Filters["rank"] })}
@@ -332,18 +451,18 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
             </FilterField>
           </>}
           moreCount={moreCount}
-          onClearMore={() => apply({ ...draft, rank: "", supportAgentId: "" })}
+          onClearMore={clearMore}
           applied={chips}
           result={unapplied ? "条件未应用" : filtered && data ? TEXT.total(data.total) : undefined}>
           <FilterField grow>
             <Input aria-label="搜索机器人" placeholder={TEXT.search} value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} />
           </FilterField>
           <FilterField>
-            <Select aria-label="状态" value={draft.status} onChange={(value) => setDraft({ ...draft, status: value as Filters["status"] })}
+            <Select aria-label="状态" value={applied.status} onChange={(value) => applyField("status", value as Filters["status"])}
               options={[{ value: "", label: TEXT.allStatus }, { value: "ENABLED", label: STATUS_LABEL.ENABLED }, { value: "DISABLED", label: STATUS_LABEL.DISABLED }]} />
           </FilterField>
           <FilterField>
-            <Select aria-label="用途标签" value={draft.tag} onChange={(value) => setDraft({ ...draft, tag: value as Filters["tag"] })}
+            <Select aria-label="用途标签" value={applied.tag} onChange={(value) => applyField("tag", value as Filters["tag"])}
               options={[{ value: "", label: TEXT.allTags }, ...(Object.keys(TAG_LABEL) as RobotTag[]).map((tag) => ({ value: tag, label: TAG_LABEL[tag] }))]} />
           </FilterField>
         </FilterBar>

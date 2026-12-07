@@ -5,7 +5,7 @@
  * onConfirm 只到这里为止，发请求、读回、结果未知归 impl-c7cmd（TODO(impl-c7cmd)）；phase、error 由调用方传进来。
  * 分组不能撤销（PRD 第 3 节），按 C7Confirm 的 irreversible。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Change, Field, SearchSelect, type SearchOption } from "@/app/components/rd";
 import { fetchRobots, type RobotDetail, type RobotRef, type RobotTeam, type RobotTeamLeg } from "@/lib/admin/robots-api";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
@@ -58,22 +58,36 @@ export function C7SponsorConfirm({ detail, phase, error, returnFocus, onClose }:
   const [foundFor, setFoundFor] = useState<string | null>(null);
   const [searchFailed, setSearchFailed] = useState(false);
   const [searchKey, setSearchKey] = useState(0);
+  const retryRef = useRef(false);
   const pickedText = picked === NONE ? T.noSponsorOption : picked ? refText(picked) : null;
   const settled = pickedText === text;
   const keyword = settled ? "" : text.trim();
 
   useEffect(() => {
-    if (!keyword) return;
+    if (!keyword) {
+      retryRef.current = false;
+      setFound([]);
+      setFoundFor(null);
+      setSearchFailed(false);
+      return;
+    }
     const controller = new AbortController();
+    const immediate = retryRef.current;
+    retryRef.current = false;
     setSearchFailed(false);
-    const timer = setTimeout(() => {
-      // TODO(impl-c7read)：防抖和迟到响应按统一写法收口。
+    const queryText = text;
+    const timer = window.setTimeout(() => {
       fetchRobots({ keyword, pageNum: 1, pageSize: 10 }, controller.signal).then((page) => {
+        if (controller.signal.aborted) return;
         setFound(page.records.filter((row) => row.userId !== detail.userId).map(({ userId, userNo, nickname }) => ({ userId, userNo, nickname })));
-        setFoundFor(text);
-      }, () => { if (!controller.signal.aborted) { setSearchFailed(true); setFoundFor(text); } });
-    }, 250);
-    return () => { clearTimeout(timer); controller.abort(); };
+        setFoundFor(queryText);
+      }, () => {
+        if (controller.signal.aborted) return;
+        setSearchFailed(true);
+        setFoundFor(queryText);
+      });
+    }, immediate ? 0 : 300);
+    return () => { window.clearTimeout(timer); controller.abort(); };
   }, [keyword, searchKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const noneOption: SearchOption = { value: NONE, label: T.noSponsorOption };
@@ -105,10 +119,10 @@ export function C7SponsorConfirm({ detail, phase, error, returnFocus, onClose }:
       <Field label={T.newSponsor} required help={T.newSponsorHelp}>
         {(control) => (
           <SearchSelect {...control} aria-label={T.newSponsor} aria-required placeholder={T.searchPlaceholder} value={text}
-            onChange={(value) => { setText(value); if (value !== pickedText) setPicked(null); }}
+            onChange={(value) => { setText(value); if (value !== pickedText) setPicked(null); setSearchFailed(false); }}
             options={list} selected={picked === NONE ? NONE : picked ? String(picked.userId) : undefined}
             optionsFor={settled || !keyword ? text : foundFor} empty={T.searchEmpty}
-            error={searchFailed ? T.searchFailed : undefined} onRetry={() => setSearchKey((key) => key + 1)}
+            error={searchFailed ? T.searchFailed : undefined} onRetry={() => { retryRef.current = true; setFoundFor(null); setSearchFailed(false); setSearchKey((key) => key + 1); }}
             onSelect={(value) => {
               if (value === NONE) { setPicked(NONE); setText(T.noSponsorOption); return; }
               const ref = (settled && picked && picked !== NONE ? [picked] : found).find((item) => String(item.userId) === value);

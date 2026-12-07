@@ -6,9 +6,10 @@
  * initialDraft：待确认条「重新确认」带回的草稿（画板 05 ⑫），一打开就按现在的余额校验。
  * 写入做到确认框打开为止，onConfirm 是 TODO(impl-c7cmd)。
  */
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Wallet } from "lucide-react";
 import { Button, Change, Drawer, Field, Notice, NumberInput, RadioGroup } from "@/app/components/rd";
+import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import type { RobotAsset, RobotDetail } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
@@ -49,12 +50,15 @@ export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, 
   initialConfirm?: { error?: C7ConfirmError; phase?: C7ConfirmPhase };
   onClose: () => void;
 }) {
-  const [draft, setDraft] = useState<BalanceDraft>(initialDraft ?? { asset: "USDT", direction: "INCREASE", amount: "" });
+  const initial = useRef<BalanceDraft>(initialDraft ?? { asset: "USDT", direction: "INCREASE", amount: "" });
+  const [draft, setDraft] = useState<BalanceDraft>(initial.current);
   /** 离开金额框或点过提交才报错（OP-15）；带回的草稿一打开就报。 */
   const [touched, setTouched] = useState(!!initialDraft);
   const [confirm, setConfirm] = useState<{ error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(initialConfirm ?? null);
   const { asset, direction } = draft;
   const amount = draft.amount.trim();
+  const dirty = draft.asset !== initial.current.asset || draft.direction !== initial.current.direction || amount !== initial.current.amount.trim();
+  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, confirm?.phase === "submitting");
   const balance = asset === "USDT" ? detail.usdt : detail.uvt;
   const balanceText = money(balance, asset);
   const invalid = !amount ? undefined
@@ -75,11 +79,11 @@ export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, 
 
   return (
     <>
-      <Drawer open onClose={onClose} icon={Wallet} title={T.adjust} explain={T.drawerExplain}
+      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} busy={confirm?.phase === "submitting"} keepOnControls={dirty} icon={Wallet} title={T.adjust} explain={T.drawerExplain}
         sub={<>{detail.nickname} <span data-mono="">{detail.userNo}</span></>}
         footer={
           <div className="rd-decision">
-            <Button variant="secondary" onClick={onClose}>{C7_TEXT.cancel}</Button>
+            <Button variant="secondary" onClick={leaveGuard.askClose}>{C7_TEXT.cancel}</Button>
             <span className="rd-decision-spacer" />
             {!balanceReady && <span className="c7-funds-foot-reason">{T.drawerBlocked}</span>}
             <Button variant="primary"
@@ -124,6 +128,7 @@ export function BalanceDrawer({ detail, balanceReady, retrying, onRetryBalance, 
           confirmLabel={T.confirmLabel[direction]} error={confirm.error} phase={confirm.phase}
           onCancel={() => setConfirm(null)} onConfirm={submit} />
       )}
+      <LeaveDialog guard={leaveGuard} />
     </>
   );
 }

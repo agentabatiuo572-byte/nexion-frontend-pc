@@ -6,7 +6,7 @@
  * 读取：打开时读一页，翻页、刷新重读；抽屉打开时读这个机器人的详情拿余额（退回的前后值要用）。网址、迟到响应保护归 impl-c7read。
  * 写入：做到 C7Confirm 打开为止，onConfirm 是 TODO(impl-c7cmd)；成功后调 afterDecided（重读列表、外框数量，抽屉跳到下一条）。
  */
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Copy, Wallet } from "lucide-react";
 import { BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, IconButton, JudgmentPoints, ListTime, Notice, Pager, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -74,22 +74,42 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
   const [openNo, setOpenNo] = useState<string | null>(null);
   /** 处理完或翻页后要打开的位置：换来的新列表（不是 after 那份）到了以后打开这一位上的那一条，没有了就关抽屉。 */
   const [advanceTo, setAdvanceTo] = useState<{ index: number; after: typeof list } | null>(null);
+  const reqSeq = useRef(0);
+  const controllerRef = useRef<AbortController | null>(null);
+  const prevQueryKey = useRef("");
 
   const load = useCallback(async () => {
+    controllerRef.current?.abort();
+    const controller = new AbortController();
+    controllerRef.current = controller;
+    const seq = ++reqSeq.current;
+    const queryKey = JSON.stringify([page, pageSize]);
+    if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
+      setList(null);
+    }
+    prevQueryKey.current = queryKey;
     setLoading(true);
     try {
-      setList(await fetchPendingRobotWithdrawals({ pageNum: page, pageSize }));
+      const next = await fetchPendingRobotWithdrawals({ pageNum: page, pageSize }, controller.signal);
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
+      setList(next);
+      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
+      if (page > maxPage) setPage(maxPage);
     } catch {
+      if (controller.signal.aborted || seq !== reqSeq.current) return;
       setList("error");
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
     }
   }, [page, pageSize]);
-  useEffect(() => { void load(); }, [load, reloadKey]);
+  useEffect(() => {
+    void load();
+    return () => { controllerRef.current?.abort(); };
+  }, [load, reloadKey]);
 
   const rows = list && list !== "error" ? list.records : [];
   useEffect(() => {
-    if (advanceTo === null || loading || list === advanceTo.after) return;
+    if (advanceTo === null || loading || list === null || list === advanceTo.after) return;
     setOpenNo(rows[advanceTo.index]?.withdrawalNo ?? null);
     setAdvanceTo(null);
   }, [advanceTo, loading, list, rows]);
@@ -169,15 +189,27 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
 }) {
   const [detail, setDetail] = useState<RobotDetail | "error" | null>(null);
   const [confirm, setConfirm] = useState<{ action: Decide; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
+  const detailSeq = useRef(0);
+  const detailController = useRef<AbortController | null>(null);
   const loadDetail = useCallback(async () => {
+    detailController.current?.abort();
+    const controller = new AbortController();
+    detailController.current = controller;
+    const seq = ++detailSeq.current;
     setDetail(null);
     try {
-      setDetail(await fetchRobotDetail(row.userId));
+      const next = await fetchRobotDetail(row.userId, controller.signal);
+      if (controller.signal.aborted || seq !== detailSeq.current) return;
+      setDetail(next);
     } catch {
+      if (controller.signal.aborted || seq !== detailSeq.current) return;
       setDetail("error");
     }
   }, [row.userId]);
-  useEffect(() => { void loadDetail(); }, [loadDetail, reloadKey]);
+  useEffect(() => {
+    void loadDetail();
+    return () => { detailController.current?.abort(); };
+  }, [loadDetail, reloadKey]);
 
   const bank = row.rail === "BANK";
   const balance = detail && detail !== "error" ? detail : null;
