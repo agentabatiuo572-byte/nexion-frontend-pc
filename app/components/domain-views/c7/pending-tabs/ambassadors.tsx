@@ -171,6 +171,7 @@ function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRef
   };
   const decidedError = (action: Decide): C7ConfirmError => ({
     tone: "warn",
+    final: true,
     title: action === "approve" ? TEXT.decidedApprove : TEXT.decidedReject,
     text: TEXT.decided,
     action: <Button size="sm" onClick={() => { setConfirm(null); onRefreshList(); }}>{TEXT.refreshList}</Button>,

@@ -46,6 +46,7 @@ const TEXT = {
   arriveLabel: "标已到账",
   returnTitle: "退回这笔提现",
   returnImpact: "提现金额和抵扣手续费用掉的 UVT 回到余额，App 里显示为已退回。",
+  returnImpactNoUvt: "提现金额回到余额，App 里显示为已退回。", // （加）没有用 UVT 抵扣手续费时
   returnConfirm: "确认退回",
   arriveTitle: "把这笔提现标为已到账",
   arriveImpact: "App 里显示为已到账，钱不回余额，不会真实打款。",
@@ -228,6 +229,7 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
   };
   const decidedError = (action: Decide): C7ConfirmError => ({
     tone: "warn",
+    final: true,
     title: action === "return" ? TEXT.decidedReturn : TEXT.decidedArrive,
     text: TEXT.decided,
     action: <Button size="sm" onClick={() => { setConfirm(null); onRefreshList(); }}>{TEXT.refreshList}</Button>,
@@ -276,7 +278,7 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
         </Fold>
       </Drawer>
       {confirm?.action === "return" && balance && (
-        <C7Confirm irreversible title={TEXT.returnTitle} impact={TEXT.returnImpact}
+        <C7Confirm irreversible title={TEXT.returnTitle} impact={zero(row.feeUvt) ? TEXT.returnImpactNoUvt : TEXT.returnImpact}
           lead={{ label: "退回金额", value: amountDisplay(row.amountUsdt), unit: "USDT" }}
           facts={[
             { label: "机器人", value: robot },
