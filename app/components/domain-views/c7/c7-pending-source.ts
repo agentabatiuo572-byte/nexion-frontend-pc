@@ -86,6 +86,8 @@ export function useC7PendingItems(scope: C7PendingScope, {
           canRetry: c7CanAttemptReplay(original), retryBlocked: blocked,
         });
       }
+    } else if (!observation && isRetryExpired(original)) {
+      items.push({ ...base, state: "expired" });
     } else {
       items.push({ ...base, state: observation?.state ?? "unknown", line: observation ? undefined : original.unknownLine });
     }
