@@ -182,6 +182,8 @@ export function M6Leaderboard() {
     void supportLeaderboardClient.detail(agentId, bound, controller.signal).then(next => {
       if (next.sourceVersion !== data.sourceVersion || next.definitionVersion !== data.definitionVersion || next.asOf !== data.asOf || next.referenceMonth !== data.referenceMonth || next.state !== data.state || next.candidateCoverage !== data.candidateCoverage) supportContractMalformed("leaderboard.detailSnapshot");
       if (JSON.stringify(next.row.extra) !== JSON.stringify(sourceRow.extra)) supportContractMalformed("leaderboard.detailExtraMismatch");
+      // B259：同一版同一位客服，列表和详情的登录账号必须一致（都没有也算一致）。
+      if (next.row.account !== sourceRow.account) supportContractMalformed("leaderboard.detailAccountMismatch");
       if (!controller.signal.aborted && sequence === detailSequence.current && liveKey.current === requestKey) setDetail({ key: requestKey, agentId, data: next });
     }).catch(cause => {
       if (controller.signal.aborted || sequence !== detailSequence.current || liveKey.current !== requestKey) return;
@@ -252,7 +254,7 @@ export function M6Leaderboard() {
       : <Conclusion state="unknown">正在加载榜单…</Conclusion>
     : perfMissing ? <Conclusion state="unknown">{BOARD_LABEL[board]}：{boardPerf.kind === "unavailable" ? boardPerf.reason : PERF_UNAVAILABLE}，暂不排名次</Conclusion>
     : provisional ? <Conclusion state="unknown" icon={Hourglass} action={locateAction}
-        explain="有数据还没核完时，这一版不排名次，也不评前三名；已经核完的业绩照常显示。核完后系统发布新的一版，点「刷新」查看。">{BOARD_LABEL[board]}：这一版有数据没核完，暂不排名次</Conclusion>
+        explain="有数据还没核完时，这一版不排名次，也不评前三名；已经核完的业绩照常显示。">{BOARD_LABEL[board]}：这一版有数据没核完，暂不排名次</Conclusion>
     : selfConfirmed ? <Conclusion state="neutral" lead explain={rankRule} action={locateAction}>
         我排{selfRow.isTied ? "并列" : ""}第 <b>{selfRow.rank}</b> 名{selfRow.rank !== 1 && gapText ? `，${legacyGap ? "离前一名差" : "离榜首差"} ${gapText} ${unit}` : ""}
       </Conclusion>
@@ -265,7 +267,7 @@ export function M6Leaderboard() {
   const pages = data ? Math.max(1, Math.ceil(data.matched / data.pageSize)) : 1;
   const emptyText = !data ? undefined : query.keyword
     ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" onClick={clearSearch}>清除搜索</button></span>
-    : provisional ? "这一版参榜名单待核，核完后点「刷新」查看。" : "当前范围暂无参榜客服。";
+    : provisional ? "这一版参榜名单待核。" : "当前范围暂无参榜客服。";
   const detailIndex = visibleDetail ? rows.findIndex(row => row.id === visibleDetail.agentId) : -1;
   // 抽屉副标题写「名字 · 账号」：账号在这个抽屉里只写这一处（DT-12），读取中和读取失败时也看得到。
   const detailAgent = visibleDetail ? detailRow ?? [...rows, ...podiumRows, ...(selfRow ? [selfRow] : [])].find(row => row.id === visibleDetail.agentId) : undefined;
