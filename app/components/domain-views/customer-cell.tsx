@@ -67,7 +67,7 @@ export function CustomerText({ row }: { row: CustomerRow }) {
 /** 详情和抽屉里的「手机号」一项：完整号或脱敏号，没有写「—」（TX-31）。 */
 export function CustomerPhone({ row }: { row: CustomerRow }) {
   const id = useCustomerIdentity(row);
-  return id.kind === "full" || id.kind === "masked" ? <span data-mono="">{id.value}</span> : <span className="cust-none">—</span>;
+  return id.kind === "full" || id.kind === "masked" ? <span className="cust-num" data-mono="">{id.value}</span> : <span className="cust-none">—</span>;
 }
 
 /** 新条件「手机号 / 用户编码」输入框（PRD 第 6、7、8 条）。条件模式为 none 时不出现；只能按用户编码查时标签写「用户编码」。

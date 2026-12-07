@@ -15,6 +15,8 @@
 .cust-none { font-weight: 400; color: var(--rd-text-3); }
 .cust-tip { display: grid; gap: 4px; }
 .cust-tip [data-mono], .cust-cell-text [data-mono] { font-family: var(--rd-font-mono); }
+/* 抽屉、确认框、详情和候选里的号码和编码：等宽，不在号码中间折行（TX-28）。 */
+.cust-text [data-mono], .cust-num { font-family: var(--rd-font-mono); white-space: nowrap; }
 .cust-filter-input { width: 200px; }
 .cust-notice { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 /* CustomerText：昵称、手机号、用户编码各成一段，放不下时整段换行。每段前留 0.75em，编码段的「·」放在这块里；

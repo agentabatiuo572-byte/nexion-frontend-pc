@@ -135,7 +135,7 @@ function E4UserText({ order }: { order: Pick<EOrder, "user" | "nickname" | "phon
   const nick = nickOf(order);
   const identity = useCustomerIdentity({ nickname: order.nickname, userNo: order.user, phoneFull: order.phoneFull, phoneMasked: order.phoneMasked });
   const number = (identity.kind === "full" || identity.kind === "masked") ? identity.value : undefined;
-  return <>{nick ? `${nick} ` : ""}{number && <><span data-mono>{number}</span>{" · "}</>}<span data-mono>{order.user}</span></>;
+  return <>{nick ? `${nick} ` : ""}{number && <><span className="cust-num" data-mono>{number}</span>{" · "}</>}<span className="cust-num" data-mono>{order.user}</span></>;
 }
 
 /** 列表格里只留「待审批」，动作、提交人和时间写在详情的提示条里（PG-43 每格最多两行）。 */
