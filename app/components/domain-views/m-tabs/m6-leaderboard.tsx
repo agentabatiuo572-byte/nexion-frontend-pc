@@ -385,8 +385,8 @@ export function M6Leaderboard() {
               <span id={rangeHintId} className="m6-range-note">不分时间段</span>
             </span>
             : <span className="m6-range">
-              <Segments<RangePreset> label="时间段" value={rangeDraft.open ? "custom" : range.preset} onChange={pickRange} items={RANGE_PRESETS} />
-              {rangeCrossesStart && <span className="m6-range-note">数据从 {RANGE_DATA_START?.text} 起</span>}
+              <Segments<RangePreset> label="时间段" value={rangeDraft.open ? "custom" : range.preset} onChange={pickRange} items={RANGE_PRESETS} describedBy={rangeHintId} />
+              <span id={rangeHintId} className="m6-range-note">{businessZone().label}</span>
             </span>}>
           {board !== "customers" && rangeDraft.open && <div className="rd-filter-line m6-range-custom">
             <span className="rd-filter-group">
@@ -401,8 +401,10 @@ export function M6Leaderboard() {
             </span>
             <Button type="submit" disabledReason={rangeBlocked}>应用</Button>
             {rangeUnapplied && <span className="rd-filter-unapplied m6-range-unapplied" role="status">条件未应用，列表仍是「{rangeLabel}」</span>}
-            <span className="m6-range-rule">{businessZone().label} · 含起止两天 · 最长 {RANGE_MAX_DAYS} 天</span>
+            <span className="m6-range-rule">含起止两天 · 最长 {RANGE_MAX_DAYS} 天</span>
           </div>}
+          {/* 跨过数据起点：单独一行写在选择器下面，出现、消失都不挪动同一行的其他控件。 */}
+          {board !== "customers" && rangeCrossesStart && <p className="rd-filter-line m6-range-start">数据从 {RANGE_DATA_START?.text} 起</p>}
           <FilterField label="范围"><Select aria-label="范围" disabled={!scopeSelect.length} value={options && !scopeStale ? currentQuery.scope : ""} onChange={value => changeQuery({ ...currentQuery, scope: value })} placeholder={scopeStale ? readFailed ? "范围没读到，先重试" : "正在重读范围" : "加载后可选"}
             groups={[{ label: "榜单范围", options: scopeSelect.map(option => ({ value: option.scope, label: option.scope === "ownGroup" ? `${scopeLabels.ownGroup}（${option.groups[0]?.name ?? "本组"}）` : option.scope === "managedGroups" ? `${scopeLabels.managedGroups}（全部负责组）` : scopeLabels[option.scope] })) },
               ...(managedOption ? [{ label: "负责的单个组", options: managedOption.groups.map(group => ({ value: scopeValue("managedGroups", group.id), label: group.name })) }] : [])]} /></FilterField>

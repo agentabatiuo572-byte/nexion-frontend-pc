@@ -175,7 +175,7 @@ export function Podium({ rows, total, status, onOpen, onViewAll, positiveOnly = 
   return <Panel title="前三名" icon={Trophy} tone="role-1" className="m6-podium-panel"
     explain={positiveOnly ? "同一版榜单里成绩大于 0 的前三个名次；成绩相同的并列，最多列 4 位。" : "同一版榜单里成绩最好的前三个名次；成绩相同的并列，最多列 4 位。"}>
     {status.kind === "loading" ? <BlockState state="loading" title="正在加载前三名…" />
-      : rows.length === 0 ? <BlockState state="empty" title={positiveOnly && participants > 0 ? "这段时间还没有业绩" : "这个范围还没有排出名次的客服"} />
+      : rows.length === 0 ? <BlockState state="empty" title={positiveOnly && participants > 0 ? board === "customers" ? "还没有客服绑定客户" : "这段时间还没有业绩" : "这个范围还没有排出名次的客服"} />
       : rest ? <div className="m6-podium-row" data-count={rows.length}>{list}<p className="m6-podium-rest">{rest}</p></div>
       : list}
     {more > 0 && <p className="m6-podium-more"><button type="button" className="rd-link" onClick={onViewAll}>还有 {more} 位并列，查看全部排名</button><ArrowRight size={14} aria-hidden /></p>}
