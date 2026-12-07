@@ -8,12 +8,13 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Copy, Wallet } from "lucide-react";
-import { BlockState, Button, Cell, Change, Decision, Drawer, Fact, Facts, Fold, IconButton, JudgmentPoints, ListTime, Notice, Pager, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, IconButton, JudgmentPoints, ListTime, Notice, Pager, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchPendingRobotWithdrawals, fetchRobotDetail, type RobotDetail, type RobotPage, type RobotPendingWithdrawal } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../c7-confirm";
+import type { C7ConfirmError, C7ConfirmPhase } from "../c7-confirm";
+import { C7_DECIDE_TEXT, C7WithdrawalDecideConfirm, c7FeeParts as feeParts, c7Money as money, c7WithdrawalMethod as method, c7Zero as zero, type C7WithdrawalDecide as Decide } from "../detail-tabs/withdrawals/decide";
 import "./withdrawals.css";
 
 export interface C7PendingTabProps {
@@ -23,7 +24,6 @@ export interface C7PendingTabProps {
 }
 
 type Row = RobotPendingWithdrawal;
-type Decide = "return" | "arrive";
 
 /** 画板 12 和 10 ② 的文字（copy.md 原样）；带「（加）」注释的是 copy 里没有、这次补的，报告里列出。 */
 const TEXT = {
@@ -42,50 +42,13 @@ const TEXT = {
   detailFailed: "机器人详情加载失败。",
   returnBlocked: "余额加载失败，重试成功后才能退回",
   returnLoading: "余额还在加载", // （加）余额读回前「退回」不可点的原因
-  returnLabel: "退回",
-  arriveLabel: "标已到账",
-  returnTitle: "退回这笔提现",
-  returnImpact: "提现金额和抵扣手续费用掉的 UVT 回到余额，App 里显示为已退回。",
-  returnImpactNoUvt: "提现金额回到余额，App 里显示为已退回。", // （加）没有用 UVT 抵扣手续费时
-  returnConfirm: "确认退回",
-  arriveTitle: "把这笔提现标为已到账",
-  arriveImpact: "App 里显示为已到账，钱不回余额，不会真实打款。",
-  arriveConfirm: "确认已到账",
-  decided: "这笔提现刚才已被处理，请刷新列表核对最新状态。",
-  decidedReturn: "没有退回",
-  decidedArrive: "没有标为已到账", // （加）同一句的标已到账版本
-  refreshList: "刷新列表",
-  doneReturn: "已退回这笔提现", // （加）成功提示
-  doneArrive: "已标为已到账", // （加）成功提示
+  ...C7_DECIDE_TEXT,
 } as const;
 
-const zero = (value: string) => /^[+-]?0*(?:\.0*)?$/.test(value);
-
-/** 十进制字符串相加（余额前后值）：按位对齐成整数再加，不经过浮点。 */
-function addDecimal(a: string, b: string) {
-  const scale = Math.max(a.split(".")[1]?.length ?? 0, b.split(".")[1]?.length ?? 0);
-  const scaled = (value: string) => { const [int, fraction = ""] = value.split("."); return BigInt(int + fraction.padEnd(scale, "0")); };
-  const sum = scaled(a) + scaled(b);
-  const digits = (sum < BigInt(0) ? -sum : sum).toString().padStart(scale + 1, "0");
-  return `${sum < BigInt(0) ? "-" : ""}${scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits}`;
-}
-
-const method = (row: Row) => row.rail === "BANK"
-  ? `越南银行卡 · 尾号 ${(row.accountNo ?? "").slice(-4)}`
-  : `USDT · ${(row.network ?? "").replace(/^USDT-/, "")}`;
 /** 地址按 TX-29 写前 6 位…后 4 位，全文给悬停和复制。 */
 const shortAddress = (address: string) => address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;
 const cardNo = (value: string) => value.replace(/\s+/g, "").replace(/(\d{4})(?=\d)/g, "$1 ");
-/** 手续费：USDT、UVT 哪种不是 0 写哪种（画板写「2.5 UVT」），都是 0 写 0。 */
-const feeParts = (row: Row) => [
-  ...(zero(row.feeUsdt) ? [] : [{ value: row.feeUsdt, unit: "USDT" }]),
-  ...(zero(row.feeUvt) ? [] : [{ value: row.feeUvt, unit: "UVT" }]),
-];
 const feeText = (row: Row) => feeParts(row).map((fee) => `${amountDisplay(fee.value)} ${fee.unit}`).join(" + ") || "0";
-/** 列表里的钱：往来的钱用青（VS-17），0 淡一档；单位弱文字。 */
-const money = (value: string, unit?: string) => (
-  <><span className={zero(value) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountDisplay(value)}</span>{unit && <span className="rd-weak"> {unit}</span>}</>
-);
 /** 退回回到余额的：提现金额（USDT）和抵扣手续费用掉的 UVT（PRD 第 4 节提现、第 6.3 节）。 */
 const refundText = (row: Row) => zero(row.feeUvt)
   ? `${amountDisplay(row.amountUsdt)} USDT`
@@ -218,8 +181,6 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
 
   const bank = row.rail === "BANK";
   const balance = detail && detail !== "error" ? detail : null;
-  const robot = <C7RobotName nickname={row.nickname} userNo={row.userNo} />;
-  const order = <><span data-mono="">{row.withdrawalNo}</span> · {method(row)}</>;
 
   const submit = (note: string) => {
     void note;
@@ -277,24 +238,9 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
           </Facts>
         </Fold>
       </Drawer>
-      {confirm?.action === "return" && balance && (
-        <C7Confirm irreversible title={TEXT.returnTitle} impact={zero(row.feeUvt) ? TEXT.returnImpactNoUvt : TEXT.returnImpact}
-          lead={{ label: "退回金额", value: amountDisplay(row.amountUsdt), unit: "USDT" }}
-          facts={[
-            { label: "机器人", value: robot },
-            { label: "提现单", value: order },
-            { label: "USDT 余额", value: <Change from={amountDisplay(balance.usdt)} to={`${amountDisplay(addDecimal(balance.usdt, row.amountUsdt))} USDT`} /> },
-            ...(zero(row.feeUvt) ? [] : [{ label: "UVT 余额", value: <Change from={amountDisplay(balance.uvt)} to={`${amountDisplay(addDecimal(balance.uvt, row.feeUvt))} UVT`} /> }]),
-          ]}
-          confirmLabel={TEXT.returnConfirm} error={confirm.error} phase={confirm.phase}
-          onCancel={() => setConfirm(null)} onConfirm={submit} />
-      )}
-      {confirm?.action === "arrive" && (
-        <C7Confirm irreversible title={TEXT.arriveTitle} impact={TEXT.arriveImpact}
-          lead={{ label: "提现金额", value: amountDisplay(row.amountUsdt), unit: "USDT" }}
-          facts={[{ label: "机器人", value: robot }, { label: "提现单", value: order }]}
-          confirmLabel={TEXT.arriveConfirm} error={confirm.error} phase={confirm.phase}
-          onCancel={() => setConfirm(null)} onConfirm={submit} />
+      {confirm && (
+        <C7WithdrawalDecideConfirm action={confirm.action} row={row} robot={row} balance={balance}
+          error={confirm.error} phase={confirm.phase} onCancel={() => setConfirm(null)} onConfirm={submit} />
       )}
     </>
   );
