@@ -18,14 +18,14 @@ export const ROBOT_REISSUE_BLOCKED = "机器人不能补发";
 
 /** 「机器人」标签：账户类别，不是状态（VS-84 文字放带底标签），所以用 rd 标签的中性灰底、不带状态图标和状态色，字重和正文一样（画板 15a–15d）。 */
 export function RobotBadge() {
-  return <span className="rd-tag" data-tone="neutral" data-filled="" style={{ fontWeight: 400 }}>{ROBOT_LABEL}</span>;
+  return <span className="rd-tag" data-tone="neutral" data-filled="" style={{ fontWeight: 400, paddingInline: "var(--rd-space-1)" }}>{ROBOT_LABEL}</span>;
 }
 
 /** 名字和「机器人」标签排一行：标签对齐名字那一行，名字下面的第二行不动。 */
 export function RobotNamed({ robot, children }: { robot: boolean; children: ReactNode }) {
   if (!robot) return <>{children}</>;
   return (
-    <span style={{ display: "inline-flex", alignItems: "flex-start", gap: "var(--rd-space-2)", maxWidth: "100%" }}>
+    <span style={{ display: "inline-flex", alignItems: "flex-start", gap: "var(--rd-space-1)", maxWidth: "100%" }}>
       {children}
       <RobotBadge />
     </span>

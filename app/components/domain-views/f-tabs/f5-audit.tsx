@@ -821,7 +821,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const selectableRowIds = events.filter(isRowSelectable).map((row) => row.id);
   const allSelectableSelected = selectableRowIds.length > 0 && selectableRowIds.every((id) => selected.includes(id));
   const toggleSelectAll = () => setSelected(allSelectableSelected ? [] : selectableRowIds);
-  void openRowIsRobot; void robotAdminHref; void toggleSelectAll;
+  void robotAdminHref; void toggleSelectAll;
   // 详情抽屉：这一笔本身没有待审批、同组另一种币有时，判断要点里写是哪一笔、拟改什么（OP-63）。
   const groupPendingTicket = openRow && !loading && !error && !pendingOn({ id: openRow.id, auditKey: openRow.auditKey })
     ? approvalTickets.find(ticket => f5PendingCommissionOverlaps(ticket, openRow, events, ctx.f5Proposals)) : undefined;
@@ -954,7 +954,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                           <Td align="right"><Cell num main={<Money value={row.amt} currency={row.cur} />} /></Td>
                           <Td className="f5-col-time"><Cell num main={<ListTime value={rawTime(row.settledAt)} />} /></Td>
                           <Td><Cell main={<StatusBadge status={row.status} short />} sub={row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
-                          {rowWrite && <Td sticky="end" data-fit="">{items.length && isRobotEvent(row) ? <Cell full main={<MoreMenu label={`处置 ${row.id}`} items={[]} disabled />} sub={ROBOT_WRITE_BLOCKED} /> : items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
+                          {rowWrite && <Td sticky="end" data-fit="">{isRobotEvent(row) ? <Cell full main={<MoreMenu label={`处置 ${row.id}`} items={[]} disabled />} sub={ROBOT_WRITE_BLOCKED} /> : items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
                         </Tr>
                       );
                     })}
@@ -1027,7 +1027,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         </div>
       </fieldset>
       <F5Drawer row={openRow} rows={events} history={data?.operationHistory ?? []} ledgerAllowed={canReadD4} coverageAllowed={canReadB1} l4Allowed={canReadL4} a2Allowed={canReadA2}
-        actions={rowActions} readOnly={!rowWrite} busyReason={loading ? busyText : undefined} lockReason={openRow ? blockedRecord(openRow) : undefined}
+        actions={(row) => isRobotEvent(row) ? rowActions(row).map((item) => ({ ...item, disabledReason: ROBOT_WRITE_BLOCKED })) : rowActions(row)} readOnly={!rowWrite} busyReason={loading ? busyText : undefined} lockReason={openRow ? openRowIsRobot ? ROBOT_WRITE_BLOCKED : blockedRecord(openRow) : undefined}
         groupPending={groupPendingTicket && openRow ? { id: events.find(row => row.id !== openRow.id && row.settlementNo === openRow.settlementNo && pendingOn({ id: row.id, auditKey: row.auditKey }))?.id, change: `${groupPendingTicket.action}：${groupPendingTicket.before} → ${groupPendingTicket.after}` } : undefined}
         onOpen={(row) => setOpenId(row.id)} onClose={() => setOpenId(null)} />
       {confirm && <F5ConfirmHost key={confirm.draft?.commandKey ?? confirm.recovery?.original.commandKey ?? "fresh"} confirm={confirm} ctx={ctx} onClose={() => setConfirm(null)} />}
