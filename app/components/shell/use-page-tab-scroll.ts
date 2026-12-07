@@ -6,6 +6,11 @@ import { updatePageTabRecord } from "@/lib/nav/page-tab-record";
 type TabVisit = { adminId: number; key: string; href: string; scroll?: number; visit: number };
 
 const loadingContent = '[data-page-entering], [data-page-module-loading], [data-state="loading"], [aria-busy="true"], .rd-skeleton';
+const explicitScroll = "nexion:explicit-page-scroll";
+
+export function prioritizeExplicitPageScroll(target: Element) {
+  target.dispatchEvent(new Event(explicitScroll, { bubbles: true }));
+}
 
 export function usePageTabScroll(
   main: RefObject<HTMLElement | null>,
@@ -95,6 +100,7 @@ export function usePageTabScroll(
       pane.removeEventListener("touchmove", recordInput);
       pane.removeEventListener("keydown", recordKey);
       pane.removeEventListener("pointerdown", recordScrollbar);
+      pane.removeEventListener(explicitScroll, recordInput);
     };
     if (!hash) pane.scrollTop = 0;
     if (content) resize.observe(content);
@@ -104,6 +110,7 @@ export function usePageTabScroll(
     pane.addEventListener("touchmove", recordInput, { passive: true });
     pane.addEventListener("keydown", recordKey);
     pane.addEventListener("pointerdown", recordScrollbar);
+    pane.addEventListener(explicitScroll, recordInput);
     apply();
     return () => {
       remember(false);

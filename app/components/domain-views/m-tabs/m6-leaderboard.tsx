@@ -5,7 +5,7 @@ import { isSupportSessionExpired, SupportClientError } from "@/lib/admin/m-suppo
 import { businessZone } from "@/lib/admin/business-time";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Hourglass, MapPin, RefreshCw, UserRound } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -14,6 +14,7 @@ import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from
 import Link from "next/link";
 import { LeaderboardUpgrading, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Select, useTabIds } from "@/app/components/rd";
+import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
 import type { SupportBoardKey, SupportBoardQuery, SupportBoardRow } from "./support-leaderboard";
 import { BOARD_DEFINITION, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, agentAccount, amountPlaces, amountText, countText } from "./m6-leaderboard-views";
 import { PERF_UNAVAILABLE, type PerfTotals } from "./perf-view";
@@ -76,7 +77,8 @@ export function M6Leaderboard() {
   /** 后端说能看的范围变了，按新授权重读还没读成：旧的组目录不再给。 */
   const [scopeStale, setScopeStale] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
-  const pendingLocate = useRef<{ identity: string; query: string } | undefined>(undefined);
+  const pendingLocate = useRef<{ identity: string; query: string; clearedSearch: boolean } | undefined>(undefined);
+  const [locateNotice, setLocateNotice] = useState<{ key: string; text: string }>();
   const [photos, setPhotos] = useState<{ key: string; urls: Record<string, string> }>();
   const [detail, setDetail] = useState<{ key: string; agentId: string; data?: LeaderboardDetail; error?: string }>();
   const detailAbort = useRef<AbortController | null>(null), detailSequence = useRef(0);
@@ -105,18 +107,31 @@ export function M6Leaderboard() {
   };
   const deny = () => { setDeniedIdentity(identity); setResult(undefined); setLastGood(undefined); setPhotos(undefined); closeDetail(); setFailure({ key: requestKey, text: "这个账号没有业绩榜的读取权限，需要时联系超级管理员。" }); };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const pending = pendingLocate.current;
     if (!pending) return;
     if (!enabled || error || pending.identity !== identity || pending.query !== JSON.stringify(query)) { pendingLocate.current = undefined; return; }
     if (!data) return;
-    const row = containerRef.current?.querySelector<HTMLTableRowElement>('tr[data-self="true"]');
-    row?.scrollIntoView({ block: "center", behavior: "auto" });
     pendingLocate.current = undefined;
-    // 滚动发完再把焦点交给本人的名字：滚动会关掉名字格刚弹出的全文气泡（ST-04、CP-35）。滚动事件在下一帧的动画回调之前发出，等这一帧。
-    const frame = requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>(".sl-person-name button")?.focus({ preventScroll: true }));
-    return () => cancelAnimationFrame(frame);
-  }, [data, enabled, error, identity, query]);
+    const row = containerRef.current?.querySelector<HTMLTableRowElement>('tr[data-self="true"]');
+    const name = row?.querySelector<HTMLButtonElement>(".sl-person-name button");
+    if (!row || !name) return;
+    prioritizeExplicitPageScroll(row);
+    setLocateNotice({ key: requestKey, text: pending.clearedSearch ? "已清除搜索，跳到你在完整榜单里的那一页。" : "已跳到你所在的那一页。" });
+    // 提示先进入布局，再滚动。滚动事件发完后下一帧聚焦，避免关掉姓名的全文气泡（ST-04、CP-35）。
+    let focusFrame: number | undefined;
+    const scrollFrame = requestAnimationFrame(() => {
+      if (liveKey.current !== requestKey) return;
+      row.scrollIntoView({ block: "center", behavior: "auto" });
+      focusFrame = requestAnimationFrame(() => {
+        if (liveKey.current === requestKey) name.focus({ preventScroll: true });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(scrollFrame);
+      if (focusFrame !== undefined) cancelAnimationFrame(focusFrame);
+    };
+  }, [data, enabled, error, identity, query, requestKey]);
 
   useEffect(() => {
     setResult(undefined); setLastGood(undefined); setScopeStale(false); setFailure(undefined); setNotice(undefined); setPhotos(undefined); closeDetail(); setKeyword("");
@@ -224,7 +239,18 @@ export function M6Leaderboard() {
   const managedOption = scopeStale ? undefined : options?.scopeOptions.find(option => option.scope === "managedGroups");
   const tabs = useTabIds();
   const rankingRef = useRef<HTMLDivElement>(null);
-  const locate = () => { if (data) { const target = locateLeaderboardSelf(data, acceptedQuery(data, query)); if (target) { pendingLocate.current = { identity, query: JSON.stringify(target) }; setKeyword(""); closeDetail(); setNotice(query.keyword ? "已清除搜索，跳到你在完整榜单里的那一页。" : "已跳到你所在的那一页。"); setQuery(target); setRefresh(value => value + 1); } } };
+  const locate = () => {
+    if (!data) return;
+    const target = locateLeaderboardSelf(data, acceptedQuery(data, query));
+    if (!target) return;
+    pendingLocate.current = { identity, query: JSON.stringify(target), clearedSearch: !!query.keyword };
+    setKeyword("");
+    closeDetail();
+    setNotice(undefined);
+    setQuery(target);
+    setRefresh(value => value + 1);
+  };
+  const visibleNotice = data && locateNotice?.key === requestKey ? locateNotice.text : notice;
   const viewAll = () => { if (data) { setKeyword(""); closeDetail(); setQuery({ ...acceptedQuery(data, query), keyword: undefined, pageNum: 1 }); setRefresh(value => value + 1); } rankingRef.current?.scrollIntoView({ block: "start", behavior: "auto" }); rankingRef.current?.focus({ preventScroll: true }); };
   const search = (event: React.FormEvent) => { event.preventDefault(); if (!enabled || keyword.length > 200 || /[\x00-\x1f\x7f-\x9f]/.test(keyword)) return; closeDetail(); setNotice(undefined); setQuery(current => ({ ...current, keyword: keyword.trim() || undefined, pageNum: 1, expectedVersion: undefined })); };
   const clearSearch = () => { setKeyword(""); setQuery(current => ({ ...current, keyword: undefined, pageNum: 1, expectedVersion: undefined })); };
@@ -300,7 +326,7 @@ export function M6Leaderboard() {
         </FilterBar>
         {board === "netContribution" && groupScope && <Notice tone="done">组榜按业绩发生时所在的组算：调组后以前的业绩仍算在原来的组，所以榜上可能有已经不在这个组的客服。</Notice>}
         {conflict ? <Notice tone="warn">榜单已更新，请刷新后重试。</Notice>
-          : notice && notice !== "正在重新加载…" && <Notice tone={notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
+          : visibleNotice && visibleNotice !== "正在重新加载…" && <Notice tone={visibleNotice.startsWith("已") ? "ok" : "progress"}>{visibleNotice}</Notice>}
         {/* 最新一版没发布成功、上一版还没过时限时也提示（R12）：数据截至在页头。 */}
         {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" onClick={() => resetFirstPage("正在重新加载…")}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
         {conclusion}
