@@ -35,7 +35,9 @@
 /* 并列写「并列第 n 名」：「并列第」整块，不再另加「第」（F2）。 */
 .m6-page .m6-podium-rank:has(small)::before { content: none; }
 .m6-page .m6-podium-name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); }
-/* 有登录账号时（B259）账号单独一行，紧跟在名字下面、和名字同一列；辅助字号、弱文字色；完整显示，太长按字折行，不省略。 */
+/* 有登录账号时（B259）账号单独一行，紧跟在名字下面、和名字同一列；辅助字号、弱文字色；完整显示，太长按字折行，不省略。
+   这时名字也在卡内换行，不省略，卡面读得全；没有账号的卡照旧一行省略。 */
+.m6-page .m6-podium-card:has(> .m6-podium-account) .m6-podium-name { white-space: normal; overflow-wrap: anywhere; }
 .m6-page .m6-podium-card:has(> .m6-podium-account) { grid-template-areas: "avatar rank" "avatar name" "avatar account" "group group" "value value"; }
 .m6-page .m6-podium-account { grid-area: account; min-width: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }
 .m6-page .m6-podium-group { grid-area: group; display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; margin-top: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -102,6 +104,10 @@
 .m6-page .m6-sub-account { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .m6-page .m6-identity-text .m6-name { min-width: 0; max-width: 100%; justify-content: flex-start; padding-inline: 0; color: var(--rd-text); font-weight: var(--rd-weight-medium); }
 .m6-page .m6-identity-text .m6-name .rd-btn-face { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 客服格包在 Cell 里（ST-04）：名字那段是块，Cell 才量得到有没有被省略；格子不设 280 上限，宽屏仍吃满客服列；不裁内容，名字按钮的聚焦框不被切。 */
+.m6-page .m6-identity-text .m6-name .rd-cell-clip { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m6-page .m6-table .rd-cell:has(> .rd-cell-main > .m6-identity) { max-width: none; }
+.m6-page .m6-table .rd-cell-main:has(> .m6-identity) { overflow: visible; }
 .m6-page .m6-count-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .m6-page .m6-empty { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-2); }
 .m6-page .m6-empty .rd-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
