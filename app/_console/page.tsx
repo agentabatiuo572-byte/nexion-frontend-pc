@@ -9,19 +9,20 @@
 import "./overview/b-domain.css";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Download, ListChecks, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
-import { Button, Conclusion, Explain, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
+import { Download, RefreshCw } from "lucide-react";
+import { Button, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
 import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
-import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks } from "@/lib/admin/b0-access";
+import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, canReadHomeDailyReport } from "@/lib/admin/b0-access";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
 import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0PromotionUnfulfilled, fetchB0ReferralPending } from "@/lib/admin/b0-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { fetchB2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import { fetchB2Reserve } from "@/lib/admin/b2-client";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { DAILY_REPORT_PATH, fetchHomeYesterday } from "@/lib/admin/daily-report-client";
 import { fetchD1TopupOverview, fetchD2Withdrawals } from "@/lib/admin/d-client";
 import { supportClient } from "@/lib/admin/m-support-client";
 import { PERSONAL_TODO_HOME, SUPPORT_TODO_HOME } from "@/lib/admin/support-todo-route";
@@ -30,14 +31,19 @@ import { B5_FROM_HOME, B5_PATH } from "@/lib/admin/risk-feed";
 import { riskCategoryRows, riskCategoryTitle } from "./overview/risk-radar/categories";
 import { fmtAmount, fmtNum } from "@/lib/format";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { getB0PageGuide } from "@/lib/admin/page-guides";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { downloadB0Snapshot, pendingB0Export } from "@/lib/admin/b0-export-client";
 import { toast } from "@/lib/store/ui";
-import { BusinessPanel, shownBusinessPeriod, usePeriodChoice } from "./command-center/business";
+import { shownBusinessPeriod, usePeriodChoice } from "./command-center/period";
+import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard } from "./command-center/home";
+import { homeBusinessData } from "./command-center/home-business-data";
+import { HomeHeaderMeta } from "./command-center/home-header";
+import { homeMetricHref, homeSystemWithdrawalsHref } from "./command-center/home-links";
 import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, useFoldChoices } from "./command-center/folds";
-import { PendingPanel, riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
+import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
 
@@ -81,66 +87,78 @@ export default function CommandCenter() {
   const blocks = useMemo(() => b0Blocks(session?.authorities ?? [], session?.role ?? "",
     reach(B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader),
   [session?.authorities, session?.role, session?.supportReadModes, session?.supportScopedReader, reach]);
-  const canShowBankReview = blocks.bankManualReview && reach(B0_BANK_REVIEW_PATH);
+  const canShowBankReview = blocks.bankManualReview && Boolean(homeMetricHref("deposits", reach));
+  const canReadDailyReport = canReadHomeDailyReport(blocks.netDeposits, session?.menuCodes);
+  const dailyReportHref = canReadDailyReport && reach(DAILY_REPORT_PATH) ? DAILY_REPORT_PATH : undefined;
+  const withdrawHref = blocks.withdrawals ? homeMetricHref("withdrawals", reach) : undefined;
+  const devicesHref = blocks.devices ? homeMetricHref("devices", reach) : undefined;
+  const canReadApprovals = blocks.approvals && reach("/platform/audit");
+  const canReadJ1 = blocks.j1 && reach("/emergency/kill-switch");
+  const canConfirmCoverage = blocks.fund && reach(RESERVE_PAGE);
 
   const [refreshKey, setRefreshKey] = useState(0);
   const bDomain = useBDomainDashboard(blocks.fund);
   const canReachRiskRadar = reach(B5_PATH, "overview_b5_read");
   const canReadRiskFeed = blocks.fund && canReachRiskRadar;
   const pendingRisk = useBDomainDashboard(canReadRiskFeed, "OPEN_BY_CATEGORY");
-  const reserve = useBlock(fetchB2Reserve, blocks.coverDays, refreshKey);
+  const reserve = useBlock(fetchB2Reserve, blocks.fund && blocks.coverDays, refreshKey);
   const flows = useBlock(fetchB2LiquidityHistory, blocks.netFlow, refreshKey);
-  const business = useBlock(fetchB0Business, blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers, refreshKey);
+  const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
+  const business = useBlock(fetchB0Business, showBusiness, refreshKey);
+  const yesterday = useBlock(fetchHomeYesterday, canReadDailyReport, refreshKey, true);
   const devices = useBlock(fetchB0Devices, blocks.devices, refreshKey);
   const exchangeQueue = useBlock(fetchB0ExchangeQueue, blocks.exchangeQueue, refreshKey);
   const referralRewards = useBlock(fetchB0ReferralPending, blocks.referralRewards, refreshKey);
   const promotionRewards = useBlock(fetchB0PromotionUnfulfilled, blocks.promotionRewards, refreshKey);
   const topup = useBlock(fetchD1TopupOverview, blocks.topup, refreshKey);
-  const approvals = useBlock(fetchA2Overview, blocks.approvals && reach("/platform/audit"), refreshKey);
+  const approvals = useBlock(fetchA2Overview, canReadApprovals, refreshKey);
   // 待审核按提现读权读：提现审核页可达时写在待处理，不可达时写在提现卡上，都要有这个数。
   const reviewPending = useBlock(countReviewPending, blocks.withdrawals, refreshKey);
   const systemProcessing = useBlock(countSystemProcessing, blocks.withdrawals, refreshKey);
-  const orphaned = useBlock(countOrphaned, blocks.withdrawals && reach("/finance/withdrawals"), refreshKey);
+  const orphaned = useBlock(countOrphaned, Boolean(withdrawHref), refreshKey);
   // 有 M 读权限但没有客服读取范围的账号，接口回 403，这一行不出现，不算读取失败。
   const canReadSupportTodo = blocks.support;
-  const supportTodo = useBlock(countSupportTodo, canReadSupportTodo, refreshKey);
-  const canReadJ1 = blocks.j1 && reach("/emergency/kill-switch");
+  const supportTodo = useBlock(countSupportTodo, canReadSupportTodo, refreshKey, true);
   const j1 = useJ1DutyAlerts(canReadJ1);
+  // 点「刷新」后紧急开关重读完之前，结论句不写待办件数（轮询时不算，免得每 30 秒闪一次）。
+  const [j1Refreshing, setJ1Refreshing] = useState(false);
 
   // 客服待办和紧急开关告警每 30 秒更新（5.3）；紧急开关的轮询在 useJ1DutyAlerts 里。
   const reloadSupport = supportTodo.reload;
   useEffect(() => {
-    if (!canReadSupportTodo) return undefined;
+    if (!canReadSupportTodo || supportTodo.denied) return undefined;
     const timer = window.setInterval(reloadSupport, 30_000);
     return () => window.clearInterval(timer);
-  }, [canReadSupportTodo, reloadSupport]);
+  }, [canReadSupportTodo, reloadSupport, supportTodo.denied]);
 
   const { ledger, liquidity, rhythm, riskRadar, warnings, alerts } = bDomain;
   // 刷新失败时不用旧的资金数据下结论（T05 第 4 条）。
   const fundReady = bDomain.hasData && !bDomain.error;
-  const coverage = fundReady ? { ratio: ledger.coverageRatio, redline: ledger.redlinePct, healthy: ledger.healthyPct } : null;
+  const coverage = fundReady ? { ratio: ledger.coverageRatio, redline: ledger.redlinePct, healthy: ledger.healthyPct, breached: ledger.redlineBreached } : null;
   const water = reserve.data?.waterLevel ?? null;
   const level = fundLevel(coverage, water?.tier ?? null);
-  const belowRedline = Boolean(coverage && coverage.ratio < coverage.redline);
+  // 跌破红线用 B1 按原值判定的结果，不用舍入后的覆盖率比（和资金与应付款总览一致）。
+  const belowRedline = Boolean(coverage?.breached);
   const belowHealthy = Boolean(coverage && coverage.ratio < coverage.healthy);
   const fundFailed = Boolean(bDomain.error) || Boolean(reserve.error);
   const withdrawGate = fundReady ? riskRadar.gates.find((gate) => gate.dom === "withdraw") : undefined;
-  // 没有 B1 的账号也读到了 J1：没开的业务在这里呈现，不补 B1 权限（F07）。有 B1 时「风险与开关」写得更细。
-  const closedBusinesses = !blocks.fund || bDomain.error ? j1.alerts.find((alert) => alert.id === "J1-KILL-STATE") : undefined;
+  // B1 结论不可用时，才用 J1 的关停状态回退。J1 待补录始终独立。
+  const useJ1SwitchFallback = canReadJ1 && (!blocks.fund || Boolean(bDomain.error));
+  const closedBusinesses = useJ1SwitchFallback ? j1.alerts.find((alert) => alert.id === "J1-KILL-STATE") : undefined;
   const withdrawClosed = withdrawGate ? !withdrawGate.on : Boolean(closedBusinesses?.closedKeys?.includes("withdraw"));
 
   const rows: (PendingRow | PendingFailure)[] = [];
-  if (fundReady && belowRedline && !alerts.coverageRedlineAcked && reach(RESERVE_PAGE)) {
+  if (fundReady && belowRedline && !alerts.coverageRedlineAcked && canConfirmCoverage) {
     rows.push({ key: "coverage", title: "覆盖率告警待确认", sub: "跌破红线，还没人确认", owner: "财务", href: RESERVE_PAGE, tone: "danger" });
   }
-  const backfill = j1.alerts.find((alert) => alert.id === "J1-AUTO-CONFIRM");
-  if (j1.error) rows.push({ key: "j1", name: "紧急开关", reason: j1.error, onRetry: () => void refreshJ1DutyAlerts() });
+  const backfill = canReadJ1 ? j1.alerts.find((alert) => alert.id === "J1-AUTO-CONFIRM") : undefined;
+  if (canReadJ1 && j1.error) rows.push({ key: "j1", name: "紧急开关", reason: j1.error, onRetry: () => void refreshJ1DutyAlerts() });
   else if (backfill) rows.push({ key: "j1", title: `紧急开关待补录 ${backfill.count ?? 0} 项`, sub: backfill.hint, owner: "风控", href: opsAlertHref(backfill), tone: backfill.level === "high" ? "danger" : undefined });
   if (closedBusinesses) rows.push({ key: "j1-closed", title: closedBusinesses.title, sub: closedBusinesses.hint, owner: "风控", href: opsAlertHref(closedBusinesses), tone: "warn" });
   // 风控条目合成一行，点进风险提醒页的「待处理风险 · 按类型」（design-plan 板 1）。
   const risks = riskCategoryRows(pendingRisk.riskRadar.feed, reach);
   // 信号类只写条数，涉及账户数留给类型列表；副行里「·」只分隔类别（VR-01）。
-  const riskRow = pendingRisk.error ? null : riskSummaryRow(risks.map((item) => ({ sev: item.sev, title: item.kind === "signal" ? `${item.name} ${fmtNum(item.count)} 条` : riskCategoryTitle(item) })), B5_FROM_HOME);
+  const riskRow = !canReadRiskFeed || pendingRisk.error ? null : riskSummaryRow(risks.map((item) => ({ sev: item.sev, title: item.kind === "signal" ? `${item.name} ${fmtNum(item.count)} 条` : riskCategoryTitle(item) })), B5_FROM_HOME);
   // 读取失败的行写一句原因（ST-34），按读取的口吻写，不写「提交类操作请先刷新」（OP-84）。
   if (pendingRisk.error) rows.push({ key: "risk", name: "待处理风险", reason: displayAdminReadError(pendingRisk.error), onRetry: () => void pendingRisk.reload() });
   else if (riskRow) rows.push(riskRow);
@@ -151,23 +169,23 @@ export default function CommandCenter() {
     const queue = approvals.data.operationQueue.filter(isActivePendingApproval).sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts));
     if (queue.length) rows.push({ key: "a2", title: `待审批操作 ${queue.length} 条`, sub: approvalDetail(queue[0]), owner: approvalOwner(queue[0]), href: "/platform/audit" });
   }
-  if (reach("/finance/withdrawals")) {
+  if (withdrawHref) {
     if (reviewPending.error) rows.push({ key: "review", name: "待审核提现", reason: reviewPending.error, onRetry: reviewPending.reload });
-    else if (reviewPending.data) rows.push({ key: "review", title: `待审核提现 ${reviewPending.data} 笔`, owner: "财务", href: `/finance/withdrawals?status=${REVIEW_PENDING}` });
+    else if (reviewPending.data) rows.push({ key: "review", title: `待审核提现 ${reviewPending.data} 笔`, owner: "财务", href: `${withdrawHref}?status=${REVIEW_PENDING}` });
   }
   if (supportTodo.error) rows.push({ key: "support", name: "客服待跟进", reason: supportTodo.error, onRetry: supportTodo.reload });
   else if (supportTodo.data) {
     const managesSupport = session?.supportReadModes?.some(mode => mode === "ALL" || mode === "MANAGED");
     rows.push({ key: "support", title: `客服待跟进 ${supportTodo.data} 位`, owner: "客服", href: managesSupport ? SUPPORT_TODO_HOME : PERSONAL_TODO_HOME });
   }
-  // 设备读取失败已在结论句和设备卡上写过，这里不再重复；为 0 的状态不占行。
-  if (devices.data) {
+  if (devices.error) rows.push({ key: "device", name: "设备数据", reason: devices.error, onRetry: devices.reload });
+  else if (devices.data) {
     const deviceRows = [
       { state: "ERROR", count: devices.data.errorRetry, title: "设备出错重试中", sub: "系统每 30 秒自动重试，持续出错看设备详情" },
       { state: "LEGACY_PENDING", count: devices.data.legacyPending, title: "旧任务未结清", sub: "结清前不接新单，先核对旧任务" },
       { state: "WAITING_CONFIG", count: devices.data.waitingConfig, title: "设备等待配置", sub: "没有可用任务，去任务池核对" },
     ];
-    for (const row of deviceRows) if (row.count > 0) rows.push({ key: `device-${row.state}`, title: `${row.title} ${fmtNum(row.count)} 台`, sub: row.sub, owner: "设备", href: reach("/devices/ops") ? `/devices/ops?simState=${row.state}` : undefined, tone: "warn" });
+    for (const row of deviceRows) if (row.count > 0) rows.push({ key: `device-${row.state}`, title: `${row.title} ${fmtNum(row.count)} 台`, sub: row.sub, owner: "设备", href: devicesHref ? `${devicesHref}?simState=${row.state}` : undefined, tone: "warn" });
   }
   if (canShowBankReview) {
     if (topup.error) rows.push({ key: "bank-review", name: BANK_REVIEW_LABEL, reason: topup.error, onRetry: topup.reload });
@@ -183,11 +201,23 @@ export default function CommandCenter() {
   const pendingRows = rows.length - pendingFailed.length;
   const urgentRows = (riskRow?.tone === "danger" ? 1 : 0) + (!j1.error && backfill?.level === "high" ? 1 : 0);
   const firstLoad = (block: Block<unknown>) => block.loading && block.data === null;
-  const pendingLoading = [approvals, reviewPending, orphaned, supportTodo].some(firstLoad)
-    || (canShowBankReview && firstLoad(topup)) || (canReadJ1 && !j1.settled) || firstLoad(pendingRisk);
-  const hasPendingSource = blocks.fund || blocks.j1 || blocks.withdrawals || blocks.approvals || blocks.support
-    || blocks.devices || canShowBankReview;
-  const showPending = hasPendingSource && (rows.length > 0 || pendingLoading);
+  const pendingReads = [
+    ...(canReadApprovals ? [approvals] : []),
+    ...(withdrawHref ? [orphaned, reviewPending] : []),
+    ...(canReadSupportTodo && !supportTodo.denied ? [supportTodo] : []),
+    ...(blocks.devices ? [devices] : []),
+    ...(canReadRiskFeed ? [pendingRisk] : []),
+    ...(canShowBankReview ? [topup] : []),
+  ];
+  const pendingLoading = pendingReads.some((block) => block.data === null && !block.error)
+    || (canReadJ1 && !j1.settled) || (canConfirmCoverage && !fundReady && !bDomain.error);
+  const hasPendingSource = pendingReads.length > 0 || canReadJ1 || canConfirmCoverage;
+  const countUnknown = hasPendingSource && !pendingLoading
+    && !pendingReads.some((block) => block.data !== null && !block.error)
+    && !(canReadJ1 && j1.settled && !j1.error) && !(canConfirmCoverage && fundReady);
+  // 结论句里「另有 N 件」只在待办来源都读完、没有失败时写；刷新中或有来源失败时不写件数（ST-31/40）。
+  const pendingCountPartial = pendingLoading || pendingReads.some((block) => block.loading || Boolean(block.error))
+    || (canReadJ1 && (j1Refreshing || Boolean(j1.error))) || (canConfirmCoverage && (bDomain.loading || Boolean(bDomain.error)));
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
   const firstScreenLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
@@ -196,14 +226,17 @@ export default function CommandCenter() {
     || [reserve, flows, topup, systemProcessing, ...businessBlocks].some(firstLoad);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 页头时间只在至少一块读到数据时写；全部没读到时只留「刷新」（ST-31）。
-  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk].some((block) => block.data !== null);
+  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday].some((block) => block.data !== null);
   useEffect(() => { if (!firstScreenLoading) setReadAt(anyRead ? Date.now() : null); }, [firstScreenLoading, anyRead]);
   const clock = readAt === null ? null : businessClock(readAt);
   const refresh = () => {
     setRefreshKey((key) => key + 1);
     if (blocks.fund) void bDomain.reload();
     if (canReadRiskFeed) void pendingRisk.reload();
-    if (blocks.j1) void refreshJ1DutyAlerts();
+    if (canReadJ1) {
+      setJ1Refreshing(true);
+      void refreshJ1DutyAlerts().finally(() => setJ1Refreshing(false));
+    }
   };
 
   const folds = useFoldChoices(session?.adminId);
@@ -235,6 +268,7 @@ export default function CommandCenter() {
   const advice = water && water.tier !== "NORMAL" && water.tier !== "WATCH" ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
   const sentence = statusSentence({
     belowRedline,
+    pendingLoading: pendingCountPartial,
     tier: water?.tier ?? null,
     days,
     advice: fundReady && level !== "ok" ? advice : null,
@@ -249,15 +283,12 @@ export default function CommandCenter() {
     riskFeedUnavailable: canReachRiskRadar && !canReadRiskFeed,
     fundSafe: fundReady && level === "ok" && !reserve.error,
     failed: [
-      ...(business.error && blocks.moneyFlows ? ["入金和提现"] : []),
-      ...(business.error && blocks.sales ? ["销售额"] : []),
-      ...(business.error && blocks.newUsers ? ["注册用户"] : []),
-      ...(business.error && blocks.activeUsers ? ["活跃用户"] : []),
+      ...(business.error ? ["经营数据"] : []),
+      ...(yesterday.error ? ["昨日日报"] : []),
       ...(flows.error ? ["资金进出"] : []),
       ...(systemProcessing.error ? ["系统处理中提现"] : []),
-      ...(reviewPending.error && !reach("/finance/withdrawals") ? ["待审核提现"] : []),
+      ...(reviewPending.error && !withdrawHref ? ["待审核提现"] : []),
       ...(topup.error && !canShowBankReview ? ["今日充值"] : []),
-      ...(devices.error ? ["设备数据"] : []),
       ...(exchangeQueue.error ? ["兑换排队"] : []),
       ...(referralRewards.error ? ["待结算新人"] : []),
       ...(promotionRewards.error ? ["活动奖励"] : []),
@@ -267,7 +298,6 @@ export default function CommandCenter() {
   });
   const retryFund = () => {
     if (bDomain.error) void bDomain.reload();
-    if (pendingRisk.error) void pendingRisk.reload();
     if (reserve.error) reserve.reload();
   };
   // 结论句只给一个对应的入口。
@@ -284,38 +314,34 @@ export default function CommandCenter() {
           : undefined;
   const phase = rhythm.h1;
   const phaseText = phase.currentPhase ? `${phase.currentPhase} 阶段 · 第 ${phase.currentMonth}/${phase.totalMonths} 月` : "运营阶段未配置";
-  const fundOpen = folds.isOpen("fund", fundAlert);
 
-  const { period, setPeriod } = usePeriodChoice(session?.adminId);
+  const { period, setPeriod } = usePeriodChoice();
   const shownPeriod = shownBusinessPeriod(blocks, period);
-  const anyBusinessCard = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers || blocks.devices
-    || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards;
   const showFundLine = blocks.fund && !(fundReady && level !== "ok") && !sentence.fundFailed;
 
-  const fundLine = !showFundLine ? null : bDomain.error ? (
-    <div className="cc-fundline" role="alert" data-tone="warn">
-      <ShieldAlert size={16} aria-hidden />
-      <span>资金数据读取失败 · <InlineRetry onRetry={() => void bDomain.reload()} /></span>
-    </div>
+  // 资金安全一句放在待处理头部右侧（v3）；资金告警和资金读取失败由结论横幅说，这里不放。
+  const fund = !showFundLine ? undefined : bDomain.error ? (
+    <HomeFund failed text={<>资金数据读取失败 · <InlineRetry aria-label="重试读取资金数据" onRetry={() => void bDomain.reload()} /></>} />
   ) : reserve.error ? (
-    <div className="cc-fundline" role="alert" data-tone="warn">
-      <ShieldAlert size={16} aria-hidden />
-      <span>{fundText} · 可覆盖天数读取失败 · <InlineRetry onRetry={reserve.reload} /></span>
-    </div>
+    <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserve.reload} /></>} />
+  ) : fundReady ? (
+    <HomeFund text={fundText} explain={<>{fundExplain} 展开下面的「资金明细」看数。</>} />
   ) : (
-    <div className="cc-fundline" data-tone={fundReady ? "ok" : undefined}>
-      <ShieldCheck size={16} aria-hidden />
-      {fundReady ? <Explain label="资金安全怎么看" content={fundExplain}>{fundText}</Explain> : <span>正在加载资金安全…</span>}
-      {fundReady && (
-        <button type="button" className="cc-fundline-toggle" aria-expanded={fundOpen} onClick={() => (fundOpen ? folds.setOpen("fund", false) : openFold("fund", "fund"))}>
-          {fundOpen ? "收起明细" : "展开明细"}
-          <ChevronDown className="cc-fundline-chevron" data-open={fundOpen ? "" : undefined} size={16} aria-hidden />
-        </button>
-      )}
-    </div>
+    <HomeFund text="正在加载资金安全…" />
   );
+  // 结论横幅只在有告警、读取失败或看不到风险汇总时出现（DP-05）；「有 N 件事」「一切正常」由待处理自己说。
+  const showBanner = sentence.state === "danger" || (!statusLoading && (sentence.state === "warn" || sentence.state === "unknown" || Boolean(sentence.aboutRiskFeed)));
+  const pendingMode = hasPendingSource ? (rows.length > 0 || pendingLoading || countUnknown ? "busy" : "calm") : fund ? "calm" : "none";
+  const calmText = !hasPendingSource ? null : sentence.state === "ok" ? "一切正常，没有要你处理的事" : "没有要你处理的事";
+  // 资金短句不显示（资金告警、提现压力等结论优先）时，可覆盖天数的读取失败和重试放进横幅次行。
+  const reserveFailure = reserve.error && !showFundLine && !sentence.fundFailed ? { reason: reserve.error, onRetry: reserve.reload } : undefined;
 
-  const fundInPending = showPending;
+  // 经营数据：接口这一期的读数换成首屏要的样子；后端没给的块是 undefined（没有查看权限），不当 0。
+  const businessData = business.data ? homeBusinessData(
+    business.data[shownPeriod], business.data.today, blocks.salesDetail,
+  ) : null;
+  const reward = blocks.referralRewards || blocks.promotionRewards;
+  const showCurrent = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || reward;
 
   const exportSnapshot = () => {
     if (!canExport || !session || (!pendingExport && !fundReady)) return;
@@ -333,48 +359,25 @@ export default function CommandCenter() {
   };
 
   return (
-    <RdPage className="cc">
+    <RdPage className="cc hm-page">
       <PageHeader
         pageId="B0"
         title="今日概览"
-        summary="今天的状况和要处理的事"
+        guideContent={getB0PageGuide(blocks.netFlow, showBusiness, showCurrent)}
         actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
-          <span className="cc-meta">
-            {fundReady && (
-              <span className="cc-meta-item">
-                {reach("/overview/rhythm")
-                  ? <><Link href="/overview/rhythm" prefetch={false}>{phaseText}</Link><Explain label="运营阶段是什么" content="平台按运营阶段调整提现冷却、奖励加成这些参数，这里写现在是哪个阶段、这轮运营的第几个月。在运营阶段设置里调整，这页只显示。" /></>
-                  : <Explain label="运营阶段是什么" content="平台按运营阶段调整提现冷却、奖励加成这些参数，这里写现在是哪个阶段、这轮运营的第几个月。在运营阶段设置里调整，这页只显示。">{phaseText}</Explain>}
-              </span>
-            )}
-            {clock && <span>{`${clock} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载；客服待办和紧急开关告警另外每 30 秒更新。" /></span>}
-            <Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={firstScreenLoading} onClick={refresh}>刷新</Button>
-          </span>
+          <HomeHeaderMeta
+            phase={fundReady ? phaseText : null}
+            phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined}
+            clock={clock}
+            zone={businessZone().label}
+            refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={firstScreenLoading || yesterday.loading} onClick={refresh}>刷新</Button>}
+          />
         )}
       />
       <BDomainWarnings warnings={warnings} />
 
-      <section className="rd-panel cc-brief" aria-label="今天的状况">
-        <Conclusion
-          state={sentence.state}
-          strong={sentence.strong}
-          lead
-          icon={sentence.state === "neutral" ? ListChecks : sentence.aboutFund ? ShieldAlert : undefined}
-          hint={sentence.hint}
-          explain={sentence.explain}
-          action={briefAction}
-        >
-          {sentence.text}
-        </Conclusion>
-
-        {(showPending || showFundLine) && (
-          <div className="cc-brief-body">
-            {showPending && <PendingPanel rows={rows} failures={pendingFailed.length} loading={pendingLoading} aside={fundInPending ? fundLine : undefined} />}
-            {!fundInPending && fundLine && <div className="cc-lines">{fundLine}</div>}
-          </div>
-        )}
-      </section>
+      {showBanner && <HomeStatusBanner sentence={sentence} action={briefAction} reserveFailure={reserveFailure} />}
       {/* 导出结果未知：原快照、理由和请求号在浏览器里，刷新后也要看得见，并能回到原确认框（入口同页头按钮）。放在今天的状况下面，不抢首屏结论。 */}
       {canExport && pendingExport && (
         <Notice tone="warn" title="上次导出资金数据结果未知" action={<Button size="sm" onClick={exportSnapshot}>查看原导出</Button>}>
@@ -382,22 +385,51 @@ export default function CommandCenter() {
         </Notice>
       )}
 
-      {anyBusinessCard && (
-        <BusinessPanel
-          blocks={blocks}
-          period={period}
-          onPeriodChange={setPeriod}
-          business={business}
-          devices={devices}
-          exchangeQueue={exchangeQueue}
-          referralRewards={referralRewards}
-          promotionRewards={promotionRewards}
-          reviewPending={reviewPending}
-          systemProcessing={systemProcessing}
-          clock={clock}
-          reach={reach}
-        />
-      )}
+      <HomeBento
+        pendingMode={pendingMode}
+        business={showBusiness ? (
+          <HomeBusiness
+            period={shownPeriod}
+            onPeriodChange={setPeriod}
+            switchable={shownBusinessPeriod(blocks, "all") === "all"}
+            data={businessData}
+            loading={business.loading}
+            error={business.error}
+            onRetry={business.reload}
+            show={{ deposits: blocks.deposits, withdrawals: blocks.withdrawals, sales: blocks.sales, newUsers: blocks.newUsers, activeUsers: blocks.activeUsers }}
+            reserveFlowsBelow={blocks.netFlow}
+            hrefs={{
+              deposits: homeMetricHref("deposits", reach),
+              withdrawals: homeMetricHref("withdrawals", reach),
+              net: homeMetricHref("net", reach),
+              sales: homeMetricHref("sales", reach),
+              registrations: homeMetricHref("registrations", reach),
+              active: homeMetricHref("active", reach),
+            }}
+          />
+        ) : undefined}
+        pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={calmText} />}
+        yesterday={canReadDailyReport && !yesterday.denied ? (
+          <HomeYesterdayCard report={yesterday.data} href={dailyReportHref} error={yesterday.error} loading={yesterday.loading} onRetry={yesterday.reload} />
+        ) : undefined}
+        current={showCurrent ? (
+          <HomeCurrent
+            devices={blocks.devices ? devices : null}
+            withdrawProcessing={blocks.withdrawals ? systemProcessing : null}
+            reviewPending={blocks.withdrawals && !withdrawHref ? reviewPending : null}
+            exchange={blocks.exchangeQueue ? exchangeQueue : null}
+            referral={blocks.referralRewards ? referralRewards : null}
+            promotion={blocks.promotionRewards ? promotionRewards : null}
+            hrefs={{
+              devices: devicesHref,
+              withdraw: homeSystemWithdrawalsHref(withdrawHref),
+              exchange: homeMetricHref("exchange", reach),
+              reward: homeMetricHref(blocks.referralRewards ? "referral" : "promotion", reach),
+              promotion: homeMetricHref("promotion", reach),
+            }}
+          />
+        ) : undefined}
+      />
 
       <div className="cc-folds" ref={foldsRef}>
         {blocks.fund && (

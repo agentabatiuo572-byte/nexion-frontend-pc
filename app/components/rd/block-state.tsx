@@ -150,10 +150,11 @@ export function BlockState({ state, title, detail, onRetry, retrying, retryLabel
  * 一个数字或一行读不到时用这个，其他内容不受影响。
  * retrying：这次重读正在进行，写「重试中…」、aria-busy。blocked：别的原因暂时不能点（比如写操作进行中），文字不变。
  * 两种都用 aria-disabled，不用原生 disabled：原生 disabled 一按下焦点就掉到页面上（Chrome）。
+ * aria-label：同一处有几个重试时各给读屏名（比如「重试读取设备数据」），要以看得见的「重试」开头；重读中不用它，读「重试中…」。不传时读屏名就是看得见的字。
  */
-export const InlineRetry = forwardRef<HTMLButtonElement, { onRetry: () => void; retrying?: boolean; blocked?: boolean; label?: string }>(function InlineRetry({ onRetry, retrying, blocked, label = "重试" }, ref) {
+export const InlineRetry = forwardRef<HTMLButtonElement, { onRetry: () => void; retrying?: boolean; blocked?: boolean; label?: string; "aria-label"?: string }>(function InlineRetry({ onRetry, retrying, blocked, label = "重试", "aria-label": ariaLabel }, ref) {
   const inactive = retrying || blocked;
-  return <button ref={ref} type="button" className="rd-inline-retry" aria-disabled={inactive || undefined} aria-busy={retrying || undefined} onClick={inactive ? undefined : onRetry}>{retrying ? "重试中…" : label}</button>;
+  return <button ref={ref} type="button" className="rd-inline-retry" aria-label={retrying ? undefined : ariaLabel} aria-disabled={inactive || undefined} aria-busy={retrying || undefined} onClick={inactive ? undefined : onRetry}>{retrying ? "重试中…" : label}</button>;
 });
 
 const NOTICE_ICON: Record<StateTone, LucideIcon> = { ok: CheckCircle2, warn: AlertTriangle, danger: ShieldAlert, progress: Clock3, done: Info, neutral: Info };

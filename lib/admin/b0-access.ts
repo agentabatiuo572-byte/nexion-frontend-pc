@@ -9,7 +9,7 @@ export const B0_SUPPORT_TODO_PATH = "/service/overview";
 
 export function b0Blocks(
   authorities: readonly string[],
-  role: string,
+  _role: string,
   supportOverviewReachable: boolean,
   supportReadModes?: readonly string[],
   supportScopedReader?: boolean,
@@ -18,6 +18,7 @@ export function b0Blocks(
   const supportScoped = isSupportScopedReader(supportScopedReader);
   const d1 = !supportScoped && has("finance_d1_read");
   const d2 = !supportScoped && has("finance_d2_read");
+  const salesDetail = has("bi_l3_read");
   return {
     fund: has("overview_b1_read"),
     coverDays: has("finance_d3_read") || has("overview_b2_read"),
@@ -27,7 +28,8 @@ export function b0Blocks(
     support: supportOverviewReachable && Boolean(supportReadModes?.length)
       && (has("service_m1_read") || has("service_m3_read")),
     // 客服的订单进度读权按客服范围看订单（后端 B183），不带出全平台销售额（后端 B184）。
-    sales: has("bi_l3_read") || has("overview_b0_sales_read") || (has("device_e4_read") && role !== "support"),
+    sales: salesDetail || has("overview_b0_sales_read") || (has("device_e4_read") && !supportScoped),
+    salesDetail,
     moneyFlows: d1 || d2,
     deposits: d1,
     netDeposits: d1 && d2,
@@ -40,13 +42,18 @@ export function b0Blocks(
     promotionRewards: has("growth_promotion_read"),
     bankManualReview: d1,
     topup: d1,
-    redemption: has("bi_l3_read"),
+    redemption: salesDetail,
     funnel: has("overview_b3_read"),
     kpi: has("bi_l1_read"),
   };
 }
 
 export type B0Blocks = ReturnType<typeof b0Blocks>;
+
+/** 日报读权看后端授予的 B6 菜单码，可早于前端页面上线。 */
+export function canReadHomeDailyReport(netDeposits: boolean, menuCodes: readonly string[] | undefined) {
+  return netDeposits && menuCodes?.includes("B6") === true;
+}
 
 /** 看得到待处理或经营数的账号，打开就有今天的事，登录后落今日概览（Q-20）。 */
 export function b0HasDailyWork(blocks: B0Blocks, canReachBankReview = false) {

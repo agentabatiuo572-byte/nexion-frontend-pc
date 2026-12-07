@@ -165,7 +165,7 @@ export async function fetchB0Redemption() {
 
 export async function fetchB0Devices() {
   const data = await read("/api/admin/devices/overview");
-  return {
+  const devices = {
     total: amount(data.total, "total"),
     running: amount(data.running, "running"),
     waitingActivation: amount(data.waitingActivation, "waitingActivation"),
@@ -174,6 +174,10 @@ export async function fetchB0Devices() {
     legacyPending: amount(data.legacyPending, "legacyPending"),
     waitingConfig: amount(data.waitingConfig, "waitingConfig"),
   };
+  if (Object.values(devices).some((value) => !Number.isSafeInteger(value) || value < 0)
+    || devices.running + devices.waitingActivation + devices.stopped > devices.total
+    || devices.errorRetry + devices.legacyPending + devices.waitingConfig > devices.total) return invalid("devices");
+  return devices;
 }
 
 export type B0Kpi = {

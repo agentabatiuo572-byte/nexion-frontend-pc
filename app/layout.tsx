@@ -6,7 +6,7 @@ import "./components/shell/shell.css";
 import { ToastHost } from "./components/kit/toast-host";
 import { ConfirmDialog } from "./components/kit/confirm-dialog";
 import { TooltipLayer } from "./components/kit/tooltip-layer";
-import { ConsoleShell } from "./components/shell/console-shell";
+import { ShellSwitch } from "./components/shell/shell-switch";
 import { ThemeScript } from "./components/rd/theme-switch";
 import { LEGACY_HISTORY_SCRIPT } from "@/lib/nav/legacy-history";
 
@@ -32,7 +32,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-full">
         {/* 外壳挂在根布局，切页时侧栏、顶栏和页面标签栏不重挂。 */}
-        <ConsoleShell>{children}</ConsoleShell>
+        <ShellSwitch>{children}</ShellSwitch>
         <TooltipLayer />
         <ToastHost />
         <ConfirmDialog />
