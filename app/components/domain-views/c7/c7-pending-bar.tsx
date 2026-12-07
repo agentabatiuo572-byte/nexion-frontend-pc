@@ -27,7 +27,7 @@ type GenericState = "unknown" | "querying" | "processing" | "expired" | "query-f
 type SpecificState = "succeeded" | "rejected" | "failed" | "not-found" | "retry-rejected";
 export type C7PendingState = GenericState | SpecificState;
 
-export type C7PendingAction = "query" | "release" | "reconfirm" | "open-logs" | "verify-release" | "retry";
+export type C7PendingAction = "query" | "release" | "reconfirm" | "open-logs" | "verify-release" | "retry" | "readback" | "retry-read" | "dismiss";
 
 type Base = {
   key: string;
@@ -39,6 +39,9 @@ type Base = {
   commandKey: string;
   /** 没过期、能按原操作重试（OP-93 第 7 条）。 */
   canRetry?: boolean;
+  retryBlocked?: string;
+  needsReadback?: boolean;
+  reopenMissing?: boolean;
 };
 export type C7PendingItem = Base & ({ state: GenericState; line?: string } | { state: SpecificState; line: string });
 
@@ -62,6 +65,9 @@ const ACTION_LABEL: Record<C7PendingAction, string> = {
   "open-logs": "去操作记录 →",
   "verify-release": "核实后解除",
   retry: "按原操作重试",
+  readback: C7_TEXT.retry,
+  "retry-read": C7_TEXT.retry,
+  dismiss: "收起",
 };
 
 const WRITE_ACTIONS: readonly C7PendingAction[] = ["reconfirm", "retry"];
@@ -95,7 +101,12 @@ export function C7PendingBar({ items, canWrite, onAction, links }: {
           const expanded = !closed.includes(item.key);
           const id = `c7-pending-${item.key.replace(/[^A-Za-z0-9_-]/g, "-")}`;
           const line = item.line ?? meta.line ?? "";
-          const actions = meta.actions.filter((action) => (canWrite || !WRITE_ACTIONS.includes(action)) && (action !== "retry" || item.canRetry));
+          const actions: C7PendingAction[] = meta.actions.filter(
+            (action) => (canWrite || !WRITE_ACTIONS.includes(action)) && (action !== "retry" || item.canRetry),
+          );
+          if (item.needsReadback) actions.splice(0, actions.length, "readback");
+          if (item.reopenMissing) actions.splice(0, actions.length, ...(links?.[item.key] ? [] : ["open-logs"] as const), "dismiss");
+          if (item.canRetry && item.retryBlocked === C7_TEXT.staleBlocked && canWrite) actions.push("retry-read");
           return (
             <li key={item.key} className="fund-row">
               <div className="fund-row-line">
@@ -110,7 +121,8 @@ export function C7PendingBar({ items, canWrite, onAction, links }: {
                     const label = action === "query" && meta.queryLabel ? meta.queryLabel : ACTION_LABEL[action];
                     return item.state === "querying"
                       ? <Button key={action} size="sm" loading loadingText="查询中…">{label}</Button>
-                      : <Button key={action} size="sm" onClick={() => onAction(item, action)}>{label}</Button>;
+                      : <Button key={action} size="sm" disabledReason={action === "retry" ? item.retryBlocked : undefined}
+                          onClick={() => onAction(item, action)}>{label}</Button>;
                   })}
                   {links?.[item.commandKey] && (
                     <Link className="rd-btn" data-variant="secondary" data-size="sm" href={links[item.commandKey]} prefetch={false}><span className="rd-btn-face">{C7_TEXT.toDetail}</span></Link>

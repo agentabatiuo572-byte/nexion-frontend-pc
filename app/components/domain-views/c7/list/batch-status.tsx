@@ -22,7 +22,8 @@ import {
 import { toast } from "@/lib/store/ui";
 import { fmtNum } from "@/lib/format";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmFact } from "../c7-confirm";
-import { c7RowLock, useC7CommandDialog, useC7CommandJournal, type C7Original, type C7Reopen } from "../c7-command";
+import { c7RowLock, handleC7AccessDenied, useC7CommandDialog, useC7CommandJournal, type C7Original, type C7Reopen } from "../c7-command";
+import { C7_TEXT } from "../c7-text";
 import { C7_OVERVIEW_TEXT } from "../detail-tabs/overview/text";
 import "./batch-status.css";
 
@@ -174,11 +175,12 @@ export type C7StatusFlowState =
     subject?: C7StatusSubject;
     failed: readonly RobotRef[];
     succeededCount: number;
-
+    selection: RobotStatusPreviewRequest;
+    preview: PreviewRead;
   };
 
-export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
-  canWrite: boolean; onSettled?: () => void; readBlocked?: string;
+export function useC7StatusFlow({ canWrite, onSettled, onRefresh, readBlocked }: {
+  canWrite: boolean; onSettled?: () => void; onRefresh?: () => void; readBlocked?: string;
 }) {
   const [flow, setFlow] = useState<C7StatusFlowState | null>(null);
   const [readKey, setReadKey] = useState(0);
@@ -194,17 +196,27 @@ export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
     setFlow({ step: "confirm", request, subject, preview: { kind: "loading" } });
   }, []);
 
-  const confirmRequest = flow?.step === "confirm" ? flow.request : null;
+  const confirmRequest = flow?.step === "confirm" ? flow.request : flow?.step === "retry" ? flow.selection : null;
+  const previewBlocked = flow?.step === "retry" && !!readBlocked;
   useEffect(() => {
     if (!confirmRequest) return;
     const controller = new AbortController();
-    setFlow((current) => current?.step === "confirm" ? { ...current, preview: { kind: "loading" } } : current);
+    const update = (preview: PreviewRead) => setFlow((current) => {
+      const request = current?.step === "confirm" ? current.request : current?.step === "retry" ? current.selection : null;
+      return current && current.step !== "result" && request === confirmRequest ? { ...current, preview } : current;
+    });
+    update({ kind: "loading" });
+    if (previewBlocked) return;
     previewRobotStatus(confirmRequest, controller.signal).then(
-      (data) => { if (!controller.signal.aborted) setFlow((current) => current?.step === "confirm" && current.request === confirmRequest ? { ...current, preview: { kind: "ready", data } } : current); },
-      () => { if (!controller.signal.aborted) setFlow((current) => current?.step === "confirm" && current.request === confirmRequest ? { ...current, preview: { kind: "error" } } : current); },
+      (data) => { if (!controller.signal.aborted) update({ kind: "ready", data }); },
+      (error) => {
+        if (controller.signal.aborted) return;
+        if (handleC7AccessDenied(error)) setFlow(null);
+        else update({ kind: "error" });
+      },
     );
     return () => controller.abort();
-  }, [confirmRequest, readKey]);
+  }, [confirmRequest, previewBlocked, readKey]);
 
   const returnFocus = useCallback(() => (trigger.current?.isConnected ? trigger.current : null), []);
   const close = () => { command.clear(); setFlow(null); };
@@ -221,9 +233,10 @@ export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
   function showResult(draft: StatusDraft, result: RobotStatusResult, commandKey: string) {
     const { request, subject, already = [] } = draft;
     const scope = scopeOf(request, subject);
-    const skipped = [
+    const resolved = new Set([...result.succeeded, ...result.skipped, ...result.failed].map((row) => row.userId));
+    const skipped = request.scope === "TREE" ? result.skipped : [
       ...result.skipped,
-      ...already.filter((row) => !result.skipped.some((skip) => skip.userId === row.userId))
+      ...already.filter((row) => !resolved.has(row.userId))
         .map((row) => ({ ...row, reason: request.action === "DISABLE" ? "ALREADY_DISABLED" : "ALREADY_ENABLED" })),
     ];
     if (scope === "one" && result.succeeded.length === 1) {
@@ -242,7 +255,7 @@ export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
     const { request, subject } = draft;
     const scope = scopeOf(request, subject);
     const action = body.action;
-    const refs = [...targets];
+    const refs = body.scope === "TREE" ? [...targets, ...draft.already ?? []] : [...targets];
     if (body.rootUserId && subject && !refs.some((target) => target.userId === body.rootUserId)) {
       refs.push({ ...subject, userId: body.rootUserId });
     }
@@ -269,6 +282,7 @@ export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
     const ready = preview.kind === "ready" ? preview.data : null;
     const targets = ready?.targets ?? [];
     const already = ready?.alreadyInState ?? [];
+    const blocked = lockReason(request.scope === "TREE" ? [...targets, ...already] : targets, request.rootUserId);
     const one = targets[0] ?? already[0];
     const nickname = subject?.nickname ?? one?.nickname ?? "";
     const facts: C7ConfirmFact[] = [];
@@ -301,7 +315,7 @@ export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
         lead={lead}
         facts={facts}
         confirmLabel={T.confirm(scope, action, targets.length)}
-        blockedReason={lockReason(targets, request.rootUserId) ?? (preview.kind !== "loading" ? undefined : scope === "one" ? T.loadingOne : T.loadingBlocked)}
+        blockedReason={blocked ?? (preview.kind !== "loading" ? undefined : scope === "one" ? T.loadingOne : T.loadingBlocked)}
         error={command.error ?? readError}
         phase={command.phase}
         initialNote={initialNote}
@@ -309,7 +323,7 @@ export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
         onCancel={close}
         onConfirm={(note) => {
           const selection = request.scope === "TREE" ? request : { action, userIds: targets.map((row) => row.userId) };
-          submit({ ...selection, operationNote: note }, { request, subject, already }, targets, lockReason(targets, request.rootUserId));
+          submit({ ...selection, operationNote: note }, { request, subject, already }, targets, blocked);
         }}
       >
         {preview.kind === "loading" && scope !== "one" && <p className="c7b-loading" role="status">{T.loading}</p>}
@@ -332,7 +346,13 @@ export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
         footer={<>
           <Button variant={result.failed.length > 0 && canWrite ? "secondary" : "primary"} onClick={done}>{T.ok}</Button>
           {result.failed.length > 0 && canWrite && (
-            <Button variant="primary" onClick={() => { command.clear(); setFlow({ step: "retry", request, subject, failed: result.failed, succeededCount: result.succeeded.length }); }}>
+            <Button variant="primary" onClick={() => {
+              command.clear();
+              setFlow({
+                step: "retry", request, subject, failed: result.failed, succeededCount: result.succeeded.length,
+                selection: { action, userIds: result.failed.map((row) => row.userId) }, preview: { kind: "loading" },
+              });
+            }}>
               {T.retryFailed(result.failed.length, unit)}
             </Button>
           )}
@@ -366,30 +386,38 @@ export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
       </Modal>
     );
   } else if (flow?.step === "retry") {
-    const { request, subject, failed, succeededCount } = flow;
+    const { request, subject, failed, succeededCount, selection, preview } = flow;
     const scope = scopeOf(request, subject);
     const unit = unitOf(scope);
     const action = request.action;
     const T = C7_STATUS_TEXT;
-    const single = failed.length === 1 ? failed[0] : undefined;
+    const ready = preview.kind === "ready" ? preview.data : null;
+    const targets = ready?.targets ?? [];
+    const shown = ready ? targets : failed;
+    const single = shown.length === 1 ? shown[0] : undefined;
+    const readError: C7ConfirmError | undefined = readBlocked === C7_TEXT.staleBlocked || preview.kind === "error"
+      ? { ...(single ? T.readFailedOne : T.readFailed), tone: "warn", final: true,
+        action: <Button size="sm" onClick={() => readBlocked ? onRefresh?.() : setReadKey((key) => key + 1)}>{T.retry}</Button> }
+      : ready && targets.length === 0 ? { ...T.noTarget(scopeOf(selection), action), tone: "warn", final: true } : undefined;
     node = (
       <C7Confirm
         key={`retry-${failed.map((ref) => ref.userId).join(",")}`}
         title={single ? `${verbOf(action)}「${single.nickname}」` : T.retryTitleMany(action, failed.length, unit)}
         impact={T.retryImpact(action, failed.length, succeededCount, unit)}
-        lead={single ? undefined : { label: T.will(action), value: fmtNum(failed.length), unit }}
+        lead={single ? undefined : { label: T.will(action), value: fmtNum(shown.length), unit }}
         facts={single
           ? [{ label: T.robot, value: <C7RobotName nickname={single.nickname} userNo={single.userNo} /> },
             { label: T.status, value: <Change from={action === "DISABLE" ? "已启用" : "已停用"} to={stateOf(action)} /> }]
-          : [{ label: T.names, value: <Names items={failed.map((ref) => ref.nickname)} unit={unit} label={T.names} /> }]}
-        confirmLabel={`确认${verbOf(action)} ${fmtNum(failed.length)} ${unit}`}
-        error={command.error}
+          : [{ label: T.names, value: <Names items={shown.map((ref) => ref.nickname)} unit={unit} label={T.names} /> }]}
+        confirmLabel={`确认${verbOf(action)} ${fmtNum(shown.length)} ${unit}`}
+        error={command.error ?? readError}
         phase={command.phase}
-        blockedReason={lockReason(failed)}
+        blockedReason={lockReason(targets) ?? (preview.kind === "loading" ? T.loadingBlocked : undefined)}
         returnFocus={returnFocus}
         onCancel={done}
         onConfirm={(note) => {
-          submit({ action, userIds: failed.map((row) => row.userId), operationNote: note }, { request, subject }, failed, lockReason(failed));
+          if (!ready) return;
+          submit({ action, userIds: targets.map((row) => row.userId), operationNote: note }, { request: selection, already: ready.alreadyInState }, targets, lockReason(targets));
         }}
       />
     );

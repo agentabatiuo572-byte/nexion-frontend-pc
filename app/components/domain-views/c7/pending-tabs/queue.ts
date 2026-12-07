@@ -7,6 +7,7 @@ import type { C7Original, C7Reopen } from "../c7-command";
 type QueueId = number | string;
 
 export type C7QueueReadback = (original: C7Original, succeeded: boolean) => Promise<boolean>;
+export type C7QueueReadState = "loading" | "ready" | "failed";
 
 export interface C7PendingTabProps {
   reloadKey: number;
@@ -15,16 +16,20 @@ export interface C7PendingTabProps {
   readback: RefObject<C7QueueReadback | null>;
   reopen?: C7Reopen;
   onReopenMissing: (original: C7Original) => void;
+  paging: RobotPageQuery;
+  setPage: (page: number) => void;
+  setPageSize: (size: number) => void;
+  onQueueState: (state: C7QueueReadState) => void;
+  onQueueUserIds: (ids: readonly number[]) => void;
 }
 
-export function useC7PendingQueue<Row, Id extends QueueId>(
-  { reloadKey, onDecided, readback, reopen, onReopenMissing }: C7PendingTabProps,
+export function useC7PendingQueue<Row extends { userId: number }, Id extends QueueId>(
+  { reloadKey, onDecided, readback, reopen, onReopenMissing, paging, setPage, setPageSize, onQueueState, onQueueUserIds }: C7PendingTabProps,
   fetchPage: (query: RobotPageQuery, signal: AbortSignal) => Promise<RobotPage<Row>>,
   rowId: (row: Row) => Id,
   originalId: (original: C7Original) => Id | undefined,
 ) {
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(20);
+  const { pageNum: page, pageSize } = paging;
   const [list, setList] = useState<RobotPage<Row> | "error" | null>(null);
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<Id | null>(null);
@@ -50,6 +55,7 @@ export function useC7PendingQueue<Row, Id extends QueueId>(
     if (prevQueryKey.current && prevQueryKey.current !== queryKey) setList(null);
     prevQueryKey.current = queryKey;
     setLoading(true);
+    onQueueState("loading");
     try {
       const next = await readPage(page);
       if (signal.aborted) return false;
@@ -81,15 +87,20 @@ export function useC7PendingQueue<Row, Id extends QueueId>(
         }
       }
       setList(currentPage);
+      onQueueUserIds(currentPage.records.map((row) => row.userId));
+      onQueueState("ready");
       if (pageNum !== page || page > maxPage) setPage(Math.min(pageNum, maxPage));
       return true;
     } catch {
-      if (!signal.aborted) setList("error");
+      if (!signal.aborted) {
+        setList("error");
+        onQueueState("failed");
+      }
       return false;
     } finally {
       if (!signal.aborted) setLoading(false);
     }
-  }, [fetchPage, onReopenMissing, originalId, page, pageSize, rowId]);
+  }, [fetchPage, onQueueState, onQueueUserIds, onReopenMissing, originalId, page, pageSize, rowId, setPage]);
 
   useEffect(() => {
     const original = reopen !== handledReopen.current ? reopen?.original : undefined;

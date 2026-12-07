@@ -1,37 +1,59 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import { isPendingCommandOwnedBy, isRetryExpired } from "@/lib/admin/pending-mutation-store";
+import { requestPageDeparture } from "@/lib/nav/leave-navigation";
 import {
-  c7CanReplay, c7CanWrite, c7IsSending, c7NeedsPasswords, dismissC7Command, noteC7ReplaySuccess, queryC7Command,
+  c7CanAttemptReplay, c7CanWrite, c7IsSending, c7NeedsPasswords, c7RetryBlocked, dismissC7Command, queryC7Command,
+  readC7RetryData, settleC7Readback,
   submitC7Command, useC7CommandJournal, type C7Original, type C7Reopen,
 } from "./c7-command";
 import type { C7PendingAction, C7PendingItem } from "./c7-pending-bar";
-import { c7DetailPath, C7_LIST_PATH } from "./c7-text";
+import { readC7CommandData } from "./c7-recovery-read";
+import { c7DetailPath, C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT } from "./c7-text";
 
-export type C7PendingScope = { page: "list" } | { page: "pending" } | { page: "detail"; userId: number };
+export type C7PendingScope = { page: "list" } | { page: "pending"; userIds: readonly number[] } | { page: "detail"; userId: number };
 
 type PendingOptions = {
   onReadback?: Parameters<typeof queryC7Command>[1];
   onRejected?: Parameters<typeof queryC7Command>[2];
   onReopen?: (request: C7Reopen) => void;
   onReplay?: (original: C7Original, value: unknown, key: string) => void;
+  retryBlocked?: string;
+  onRetryRead?: () => Promise<unknown>;
 };
 
 const DONE = "原操作已成功。";
 const VERIFY = "先到「操作记录」按操作编号核对，再点「核实后解除」。解除不发请求，不进操作记录。";
 const RETRY = "查不到不等于没执行；按原操作重试用同一个操作编号。";
+const READBACK_FAILED = "操作已成功，最新状态暂时读不到。";
 
-export function useC7PendingItems(scope: C7PendingScope, { onReadback, onRejected, onReopen, onReplay }: PendingOptions = {}) {
+// Same-tab route handoff. The request, identifiers and draft stay out of the URL.
+let routedReopen: { path: string; request: C7Reopen } | undefined;
+export function takeC7RoutedReopen(path: string) {
+  if (routedReopen?.path !== path) return;
+  const { request } = routedReopen;
+  routedReopen = undefined;
+  if (isPendingCommandOwnedBy(request.original) && c7CanWrite()) return request;
+}
+
+export function useC7PendingItems(scope: C7PendingScope, {
+  onReadback = (original, replayed) => readC7CommandData(original, "succeeded", replayed),
+  onRejected, onReopen, onReplay, retryBlocked, onRetryRead,
+}: PendingOptions = {}) {
   const router = useRouter();
   const { originals, observations } = useC7CommandJournal();
-  const matches = (row: C7Original) => scope.page === "detail"
-    ? row.targets.some((target) => target.userId === scope.userId)
-    : row.origin.page === scope.page || (scope.page === "list" && row.kind === "CREATE");
+  const matches = (row: C7Original) => {
+    if (scope.page === "detail") return row.targets.some((target) => target.userId === scope.userId);
+    if (row.origin.page === scope.page) return true;
+    if (scope.page === "pending") return row.targets.some((target) => scope.userIds.includes(target.userId));
+    return row.kind === "CREATE";
+  };
   const visible = new Map<string, C7Original>();
   for (const { original } of observations) if (matches(original)) visible.set(original.commandKey, original);
   for (const original of originals) if (matches(original)) visible.set(original.commandKey, original);
   const items: C7PendingItem[] = [];
+  const links: Record<string, string> = {};
   for (const [key, original] of visible) {
     const observation = observations.find((item) => item.original.commandKey === key);
     const base = {
@@ -40,18 +62,43 @@ export function useC7PendingItems(scope: C7PendingScope, { onReadback, onRejecte
         ? `${original.targets[0].nickname} · ${original.object}` : original.object,
     };
     if (c7IsSending(original)) continue;
-    if (original.review === "failed" || original.review === "retry-rejected") {
+    if (observation?.state === "querying") {
+      items.push({ ...base, state: "querying" });
+    } else if (original.review === "failed" || original.review === "retry-rejected") {
       items.push({ ...base, state: original.review, line: VERIFY });
     } else if (original.review === "succeeded" || observation?.state === "succeeded") {
-      items.push({ ...base, state: "succeeded", line: observation?.line ?? DONE });
+      items.push({
+        ...base, state: "succeeded", line: observation?.line ?? (original.review ? READBACK_FAILED : DONE),
+        needsReadback: original.review === "succeeded",
+      });
     } else if (observation?.state === "rejected") {
-      items.push({ ...base, state: "rejected", line: observation.line ?? "" });
+      items.push({ ...base, state: "rejected", line: observation.line ?? "", reopenMissing: observation.reopenMissing });
+      if (observation.detailHref && scope.page !== "detail") links[key] = observation.detailHref;
     } else if (observation?.state === "not-found") {
       if (isRetryExpired(original)) items.push({ ...base, state: "expired" });
-      else items.push({ ...base, state: "not-found", line: RETRY, canRetry: c7CanReplay(original) });
+      else {
+        const blocked = retryBlocked ?? c7RetryBlocked(original);
+        items.push({
+          ...base, state: "not-found", line: blocked === C7_TEXT.staleBlocked ? blocked : RETRY,
+          canRetry: c7CanAttemptReplay(original), retryBlocked: blocked,
+        });
+      }
     } else {
       items.push({ ...base, state: observation?.state ?? "unknown", line: observation ? undefined : original.unknownLine });
     }
+  }
+
+  function reopen(request: C7Reopen) {
+    const { origin, targets } = request.original;
+    const pending = origin.page === "pending" && scope.page !== "pending";
+    const detail = origin.page === "detail" && scope.page === "pending" && targets[0];
+    if (!pending && !detail) { onReopen?.(request); return; }
+    const path = detail ? c7DetailPath(detail.userNo) : C7_PENDING_PATH;
+    const tab = origin.tab;
+    requestPageDeparture(() => {
+      routedReopen = { path, request };
+      router.push(tab ? `${path}?tab=${tab}` : path);
+    }, "leave");
   }
 
   function onAction(item: C7PendingItem, action: C7PendingAction) {
@@ -60,26 +107,25 @@ export function useC7PendingItems(scope: C7PendingScope, { onReadback, onRejecte
     switch (action) {
       case "query": void queryC7Command(original, onReadback, onRejected); break;
       case "release":
-        if (original.review === "succeeded") {
-          void Promise.resolve(onReadback?.(original)).then((refreshed) => noteC7ReplaySuccess(original, refreshed));
-        }
-        else dismissC7Command(original, false);
+      case "dismiss": dismissC7Command(original, false); break;
+      case "readback": void settleC7Readback(original, onReadback); break;
+      case "retry-read":
+        void Promise.all([onRetryRead?.(), readC7RetryData(original)]);
         break;
       case "verify-release": dismissC7Command(original, true); break;
       case "reconfirm":
-        if (c7CanWrite() && item.state === "rejected") onReopen?.({ original, mode: "reconfirm" });
+        if (c7CanWrite() && item.state === "rejected" && !item.reopenMissing) reopen({ original, mode: "reconfirm" });
         break;
       case "retry":
-        if (!c7CanReplay(original)) break;
+        if (retryBlocked || c7RetryBlocked(original) || !c7CanAttemptReplay(original)) break;
         if (c7NeedsPasswords(original)) {
-          onReopen?.({ original, mode: "retry" });
+          reopen({ original, mode: "retry" });
           break;
         }
         void submitC7Command(original, { retry: original }).then(async (result) => {
           if (result.state !== "succeeded") return;
           onReplay?.(original, result.value, result.commandKey);
-          const refreshed = await onReadback?.(original);
-          noteC7ReplaySuccess(original, refreshed);
+          await settleC7Readback(original, onReadback, result.value);
         });
         break;
       case "open-logs":
@@ -89,5 +135,7 @@ export function useC7PendingItems(scope: C7PendingScope, { onReadback, onRejecte
     }
   }
 
-  return { items, onAction, originals, locked: scope.page === "detail" && originals.some(matches) };
+  const refreshRetries = () => Promise.all(items.filter((item) => item.state === "not-found" && item.canRetry)
+    .map((item) => readC7RetryData(visible.get(item.key)!)));
+  return { items, links, onAction, originals, refreshRetries, locked: scope.page === "detail" && originals.some(matches) };
 }

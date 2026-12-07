@@ -14,7 +14,8 @@ import { useC7CreateEntry } from "./c7-create-entry";
 import { C7LoadedMeta, useC7CanWrite } from "./c7-shell-parts";
 import { C7_TEXT } from "./c7-text";
 import type { RobotStatusResult } from "@/lib/admin/robots-api";
-import { completeC7Readback, type C7Original, type C7Reopen } from "./c7-command";
+import type { C7Original, C7Reopen } from "./c7-command";
+import { readC7CommandData } from "./c7-recovery-read";
 import type { C7StatusReplay } from "./list/batch-status";
 import { C7ListBody } from "./list/list-body";
 import { C7NoAccess } from "./c7-no-access";
@@ -22,7 +23,9 @@ import "./c7.css";
 
 export function C7ListShell() {
   const canWrite = useC7CanWrite();
-  const create = useC7CreateEntry();
+  const [loaded, setLoaded] = useState<{ at: number | null; loading: boolean; failed: boolean }>({ at: null, loading: true, failed: false });
+  const readBlocked = loaded.failed ? C7_TEXT.staleBlocked : loaded.loading ? "正在加载…" : undefined;
+  const create = useC7CreateEntry(readBlocked);
   const [reloadKey, setReloadKey] = useState(0);
   const readWaiters = useRef<((read: boolean) => void)[]>([]);
   useEffect(() => () => {
@@ -35,7 +38,10 @@ export function C7ListShell() {
   const [recovery, setRecovery] = useState<C7Reopen<"STATUS">>();
   const [replayed, setReplayed] = useState<C7StatusReplay>();
   const pending = useC7PendingItems({ page: "list" }, {
-    onReadback: reread,
+    onReadback: async (original, value) => (await Promise.all([readC7CommandData(original, "succeeded", value), reread()])).every(Boolean),
+    onRejected: async () => { await reread(); return undefined; },
+    retryBlocked: readBlocked,
+    onRetryRead: reread,
     onReopen: (request) => {
       if (request.original.kind === "CREATE") create.reopen({ ...request, original: request.original });
       if (request.original.kind === "STATUS") setRecovery({ ...request, original: request.original });
@@ -44,12 +50,10 @@ export function C7ListShell() {
       if (original.kind === "STATUS") setReplayed({ original: original as C7Original<"STATUS">, result: value as RobotStatusResult, key });
     },
   });
-  const [loaded, setLoaded] = useState<{ at: number | null; loading: boolean }>({ at: null, loading: false });
   const onLoaded = useCallback((at: number | null, loading: boolean) => {
-    setLoaded((value) => ({ at: at ?? value.at, loading }));
+    setLoaded((value) => ({ at: at ?? value.at, loading, failed: !loading && at === null }));
     if (loading) return;
     const read = at !== null;
-    if (read) completeC7Readback((row) => row.origin.page === "list" || row.kind === "CREATE");
     readWaiters.current.splice(0).forEach((resolve) => resolve(read));
   }, []);
   const [denied, setDenied] = useState(false);
@@ -58,7 +62,10 @@ export function C7ListShell() {
   return (
     <RdPage className="c7-page">
       <PageHeader pageId="C7" title={C7_TEXT.listTitle} summary={C7_TEXT.listSummary}
-        meta={<C7LoadedMeta loadedAt={loaded.at} loading={loaded.loading} onRefresh={() => requestPageRefresh(() => setReloadKey((key) => key + 1))} />}
+        meta={<C7LoadedMeta loadedAt={loaded.at} loading={loaded.loading} onRefresh={() => requestPageRefresh(() => {
+          setReloadKey((key) => key + 1);
+          void pending.refreshRetries();
+        })} />}
         actions={canWrite ? <Button variant="primary" disabledReason={create.blockedReason} icon={<Plus size={14} aria-hidden />} onClick={() => create.openCreate()}>{C7_TEXT.create}</Button> : undefined}
         readOnly={canWrite ? undefined : C7_TEXT.readOnly} />
       <C7ListBody reloadKey={reloadKey} onLoaded={onLoaded} onDenied={onDenied} canWrite={canWrite} openCreate={create.openCreate}

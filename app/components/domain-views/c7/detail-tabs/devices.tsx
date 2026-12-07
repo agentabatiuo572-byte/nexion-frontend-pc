@@ -39,7 +39,7 @@ function DeviceStatus({ device }: { device: Device }) {
 }
 
 export function C7DevicesTab() {
-  const { detail, canWrite, writeBlocked, recovery, clearRecovery, reload, backfillReplay, clearBackfillReplay, deviceRefreshKey } = useC7Detail();
+  const { detail, canWrite, writeBlocked, recovery, recoveryDevice, clearRecovery, reload, backfillReplay, clearBackfillReplay, deviceRefreshKey } = useC7Detail();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState<number>(20);
   const [data, setData] = useState<RobotDevicesResult | null>(null);
@@ -89,13 +89,21 @@ export function C7DevicesTab() {
   };
   const reloadDevices = () => setRetryKey((key) => key + 1);
   const refresh = async () => { if (!await reload()) reloadDevices(); };
+  const refreshRejectedBackfill = async () => {
+    const [balance, devices] = await Promise.all([
+      reload(), fetchRobotDevices(detail.userId, { pageNum: page, pageSize }).then(() => true, () => false),
+    ]);
+    if (!balance) reloadDevices();
+    return balance && devices;
+  };
   const shared = { detail, writeBlocked, returnFocus: () => trigger.current, onClose: close };
   const slots = data?.slots ?? detail.slots;
   const rows = data?.page.records ?? [];
   const listBlocked = failed ? T.listFailedBlock : loading ? T.loading : undefined;
-  const backfillReason = writeBlocked ?? listBlocked ?? (slots.used === 0 ? T.noRunning : undefined);
+  const noDevices = data?.page.total === 0;
+  const backfillReason = writeBlocked ?? listBlocked ?? (noDevices ? T.empty : undefined);
   const dailyReason = writeBlocked ?? listBlocked;
-  const selected = daily ? rows.find((device) => device.deviceId === daily.args.deviceId)
+  const selected = daily ? rows.find((device) => device.deviceId === daily.args.deviceId) ?? recoveryDevice
     : dialog?.kind === "daily" ? rows.find((device) => device.deviceId === dialog.device.deviceId) ?? dialog.device : undefined;
   const active = backfillReplay ? "result" : grant ? "grant" : backfill ? "backfill" : daily ? "daily" : dialog?.kind;
   const result = backfillReplay ?? (dialog?.kind === "result" ? dialog.result : undefined);
@@ -105,7 +113,7 @@ export function C7DevicesTab() {
     <>
       <Panel className="c7-devices" title={T.title} sub={T.zoneSub} flush
         actions={canWrite && <>
-          {(writeBlocked || (data && slots.used === 0)) && <span className="c7-devices-locked">{writeBlocked ?? T.noRunning}</span>}
+          {(writeBlocked || noDevices) && <span className="c7-devices-locked">{writeBlocked ?? T.empty}</span>}
           <Button size="sm" variant="secondary" disabledReason={backfillReason} onClick={open({ kind: "backfill" })}>{T.backfill}</Button>
           <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open({ kind: "grant" })}>{T.grant}</Button>
         </>}>
@@ -163,7 +171,7 @@ export function C7DevicesTab() {
       {canWrite && active === "grant" && <C7GrantDrawer key={grant?.commandKey} {...shared} slots={slots}
         initialDraft={grant?.args.body} onDone={() => { close(); void refresh(); }} />}
       {canWrite && active === "backfill" && <C7BackfillConfirm key={backfill?.commandKey} {...shared} running={slots.used}
-        writeBlocked={backfillReason} initialDraft={backfill?.args.body} onRefresh={refresh}
+        writeBlocked={backfillReason} initialDraft={backfill?.args.body} onRefresh={refreshRejectedBackfill}
         onDone={(result) => { close(); setDialog({ kind: "result", result }); void refresh(); }} />}
       {canWrite && active === "daily" && selected && <C7DailyEarningConfirm key={daily?.commandKey} {...shared} device={selected}
         writeBlocked={dailyReason} initialDraft={daily?.args.body} onDone={() => { close(); reloadDevices(); }} />}

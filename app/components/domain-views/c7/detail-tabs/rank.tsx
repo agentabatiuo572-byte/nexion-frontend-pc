@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, Change, Field, LevelStrip, Panel, Select } from "@/app/components/rd";
 import { previewRobotRank, robotReceiptScope, type RobotRank, type RobotRankPreview } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
-import { useC7CommandDialog } from "../c7-command";
+import { handleC7AccessDenied, useC7CommandDialog } from "../c7-command";
 import { useC7Detail } from "../c7-detail-context";
 import { C7Confirm, C7RobotName } from "../c7-confirm";
 import { toast } from "@/lib/store/ui";
@@ -128,9 +128,11 @@ function SetRankConfirm({ initialRank, initialNote, onClose }: { initialRank?: R
   const command = useC7CommandDialog(onClose);
   const [target, setTarget] = useState<RobotRank>(initialRank ?? detail.rank);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const same = target === detail.rank;
+  const same = target === detail.rank && detail.rankSource === "MANUAL";
   const controllerRef = useRef<AbortController | null>(null);
   const reqSeq = useRef(0);
+  const closeRef = useRef(onClose);
+  closeRef.current = onClose;
 
   const loadPreview = useCallback((rank: RobotRank) => {
     controllerRef.current?.abort();
@@ -140,7 +142,11 @@ function SetRankConfirm({ initialRank, initialNote, onClose }: { initialRank?: R
     setPreview({ rank, state: "loading" });
     previewRobotRank(detail.userId, { rank }, controller.signal).then(
       (data) => { if (!controller.signal.aborted && seq === reqSeq.current) setPreview({ rank, state: "ready", data }); },
-      () => { if (!controller.signal.aborted && seq === reqSeq.current) setPreview({ rank, state: "error" }); },
+      (error) => {
+        if (controller.signal.aborted || seq !== reqSeq.current) return;
+        if (handleC7AccessDenied(error)) closeRef.current();
+        else setPreview({ rank, state: "error" });
+      },
     );
   }, [detail.userId]);
   useEffect(() => {

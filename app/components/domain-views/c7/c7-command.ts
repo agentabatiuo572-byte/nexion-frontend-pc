@@ -7,8 +7,10 @@ import * as api from "@/lib/admin/robots-api";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { resetAdminSession } from "@/lib/admin/auth-session";
 import type { C7ConfirmError, C7ConfirmPhase } from "./c7-confirm";
 import type { C7DetailTab } from "./c7-detail-context";
+import { readC7CommandData } from "./c7-recovery-read";
 import { C7_TEXT } from "./c7-text";
 
 type Passwords = { loginPassword?: string; paymentPin?: string };
@@ -100,31 +102,19 @@ const store = createPendingMutationStore<C7Original>({
     && typeof row.args === "object" && Array.isArray(row.targets) && typeof row.object === "string",
 });
 
-// The existing journal is tab-scoped. Keep its serialized records across tab closure without
-// altering the shared store's behavior for any other family.
-let restored = false;
-function restoreJournal() {
-  if (restored || typeof window === "undefined") return;
-  try {
-    const saved = window.localStorage.getItem(storageKey);
-    if (saved !== null) window.sessionStorage.setItem(storageKey, saved);
-    restored = true;
-  } catch { /* Save still requires both storage writes to succeed before sending. */ }
-}
-
-function mirrorRecord(commandKey: string, record?: C7Original) {
-  const saved = JSON.parse(window.localStorage.getItem(storageKey) ?? "{}") as Record<string, C7Original>;
-  if (record) saved[commandKey] = record;
-  else delete saved[commandKey];
-  if (Object.keys(saved).length) window.localStorage.setItem(storageKey, JSON.stringify(saved));
-  else window.localStorage.removeItem(storageKey);
-}
-
-type Observation = { state: "querying" | "processing" | "not-found" | "query-failed" | "succeeded" | "rejected"; original: C7Original; line?: string };
+type Observation = {
+  state: "querying" | "processing" | "not-found" | "query-failed" | "succeeded" | "rejected";
+  original: C7Original;
+  line?: string;
+  retryRead?: "checking" | "ready" | "failed";
+  reopenMissing?: true;
+  detailHref?: string;
+};
 const observations = new Map<string, Observation>();
 const sending = new Set<string>();
 const listeners = new Set<() => void>();
 let revision = 0;
+let removedLegacyMirror = false;
 
 function publish() {
   revision++;
@@ -137,7 +127,11 @@ function subscribe(listener: () => void) {
 }
 
 export function c7Originals() {
-  restoreJournal();
+  if (!removedLegacyMirror && typeof window !== "undefined") {
+    removedLegacyMirror = true;
+    // Remove copies written by the previous journal without importing them into this tab.
+    try { window.localStorage.removeItem(storageKey); } catch { /* The journal only uses sessionStorage. */ }
+  }
   return store.list();
 }
 
@@ -177,6 +171,14 @@ export function isC7Unknown(error: unknown) {
   return status === undefined || status < 400 || status >= 500;
 }
 
+export function handleC7AccessDenied(error: unknown) {
+  const status = error instanceof UsersRequestError ? usersErrorStatus(error)
+    : error instanceof Error && "status" in error ? error.status : undefined;
+  if (status === 401) resetAdminSession();
+  else if (status === 403) announcePermissionDenied();
+  return status === 401 || status === 403;
+}
+
 type SendResult<T> =
   | { state: "succeeded"; value: T; commandKey: string }
   | { state: "rejected"; code: string; text?: string }
@@ -185,13 +187,10 @@ type SendResult<T> =
 function forget(original: C7Original) {
   if (!isPendingCommandOwnedBy(original)) return;
   store.forget(original.scope, original.commandKey);
-  try { mirrorRecord(original.commandKey); } catch { /* Keep the tab journal authoritative if the mirror is unavailable. */ }
 }
 
 function storeReview(original: C7Original, review: C7Original["review"]) {
-  if (store.updateMetadata(original.scope, original.commandKey, { review })) {
-    try { mirrorRecord(original.commandKey, { ...original, review }); } catch { /* The tab retains the review state. */ }
-  }
+  store.updateMetadata(original.scope, original.commandKey, { review });
 }
 
 function activeOriginal(commandKey: string) {
@@ -202,22 +201,38 @@ export function c7IsSending(original: C7Original) {
   return sending.has(original.commandKey);
 }
 
-export function noteC7ReplaySuccess(original: C7Original, refreshed: boolean | void) {
-  if (refreshed === true && activeOriginal(original.commandKey)?.review === "succeeded") forget(original);
-  observations.set(original.commandKey, {
-    original, state: "succeeded", line: refreshed === true ? "已刷新最新数据。" : undefined,
-  });
-  publish();
-}
-
 export function c7NeedsPasswords(original: C7Original) {
   return original.kind === "CREATE" || original.kind === "PASSWORDS";
 }
 
-export function c7CanReplay(original: C7Original) {
+export function c7CanAttemptReplay(original: C7Original) {
   return c7CanWrite() && isPendingCommandOwnedBy(original) && !!activeOriginal(original.commandKey)
     && !sending.has(original.commandKey) && !isRetryExpired(original) && !original.review
     && observations.get(original.commandKey)?.state === "not-found";
+}
+
+export function c7RetryBlocked(original: C7Original) {
+  const readiness = observations.get(original.commandKey)?.retryRead;
+  return readiness === "ready" ? undefined : readiness === "failed" ? C7_TEXT.staleBlocked : "正在加载…";
+}
+
+export async function readC7RetryData(original: C7Original) {
+  const key = original.commandKey;
+  const previous = observations.get(key);
+  if (previous?.state !== "not-found" || previous.retryRead === "checking" || !c7CanAttemptReplay(original)) return false;
+  const reading = { ...previous, retryRead: "checking" as const };
+  observations.set(key, reading);
+  publish();
+  let ready = false;
+  try {
+    ready = await readC7CommandData(original, "retry");
+  } catch (error) {
+    handleC7AccessDenied(error);
+  }
+  if (observations.get(key) !== reading || !activeOriginal(key)) return false;
+  observations.set(key, { ...previous, retryRead: ready ? "ready" : "failed" });
+  publish();
+  return ready;
 }
 
 export async function submitC7Command<K extends C7CommandKind>(
@@ -232,7 +247,8 @@ export async function submitC7Command<K extends C7CommandKind>(
   const existing = c7Originals();
   let original: C7Original;
   if (retry) {
-    if (!c7CanReplay(retry) || retry.kind !== operation.kind) return { state: "blocked" };
+    if (retry.kind !== operation.kind || c7RetryBlocked(retry) || !await readC7RetryData(retry)
+      || !c7CanAttemptReplay(retry)) return { state: "blocked" };
     original = retry;
   } else {
     if (existing.some((row) => (operation.kind === "CREATE" && row.kind === "CREATE") || operation.targets.some((target) =>
@@ -242,7 +258,6 @@ export async function submitC7Command<K extends C7CommandKind>(
       store.remember(operation.scope, key, operation);
       const saved = activeOriginal(key);
       if (!saved || !store.isDurablyStored(operation.scope, key)) throw new Error("A3_ORIGINAL_STORAGE_FAILED");
-      mirrorRecord(key, saved);
       original = saved;
     } catch {
       store.forget(operation.scope, key);
@@ -267,7 +282,7 @@ export async function submitC7Command<K extends C7CommandKind>(
     const status = usersErrorStatus(rejection);
     if (status === 401 || status === 403) {
       if (!retry) forget(original);
-      if (status === 403) announcePermissionDenied();
+      handleC7AccessDenied(rejection);
       return { state: "denied" };
     }
     if (retry) storeReview(original, "retry-rejected");
@@ -279,13 +294,31 @@ export async function submitC7Command<K extends C7CommandKind>(
   }
 }
 
-type Readback = (original: C7Original) => boolean | void | Promise<boolean | void>;
+type Readback = (original: C7Original, replayed?: unknown) => boolean | Promise<boolean>;
 type RejectionReadback = (original: C7Original, receipt: Extract<api.RobotReceipt, { state: "REJECTED" }>, reason: string) =>
   string | undefined | Promise<string | undefined>;
+
+export async function settleC7Readback(original: C7Original, readback: Readback, replayed?: unknown) {
+  const key = original.commandKey;
+  if (!activeOriginal(key)) return;
+  storeReview(original, "succeeded");
+  observations.set(key, { original, state: "querying" });
+  publish();
+  let refreshed = false;
+  try {
+    refreshed = await readback(original, replayed);
+  } catch (error) {
+    handleC7AccessDenied(error);
+  }
+  if (refreshed) forget(original);
+  observations.set(key, { original, state: "succeeded", line: refreshed ? "已刷新最新数据。" : "操作已成功，最新状态暂时读不到。" });
+  publish();
+}
 
 export async function queryC7Command(original: C7Original, readback?: Readback, readRejection?: RejectionReadback) {
   const key = original.commandKey;
   if (!activeOriginal(key) || sending.has(key) || original.review || observations.get(key)?.state === "querying") return;
+  const previous = observations.get(key);
   const observe = (state: Observation["state"], line?: string) => {
     observations.set(key, { original, state, line });
     publish();
@@ -296,10 +329,7 @@ export async function queryC7Command(original: C7Original, readback?: Readback, 
     if (!activeOriginal(key)) return;
     switch (receipt.state) {
       case "SUCCEEDED": {
-        const refreshed = await readback?.(original);
-        if (refreshed !== true) storeReview(original, "succeeded");
-        else forget(original);
-        observe("succeeded", refreshed === true ? "已刷新最新数据。" : undefined);
+        await settleC7Readback(original, readback ?? ((row) => readC7CommandData(row, "succeeded")));
         break;
       }
       case "REJECTED": {
@@ -318,29 +348,27 @@ export async function queryC7Command(original: C7Original, readback?: Readback, 
         observations.delete(key);
         publish();
         break;
-      case "NOT_FOUND": observe("not-found"); break;
+      case "NOT_FOUND":
+        observe("not-found");
+        await readC7RetryData(original);
+        break;
       case "PROCESSING":
       case "UNKNOWN": observe("processing"); break;
     }
-  } catch {
-    if (activeOriginal(key)) observe("query-failed");
+  } catch (error) {
+    if (handleC7AccessDenied(error)) {
+      if (previous) observations.set(key, previous);
+      else observations.delete(key);
+      publish();
+    } else if (activeOriginal(key)) observe("query-failed");
   }
 }
 
-export function updateC7Rejection(original: C7Original, line: string) {
+export function markC7ReopenMissing(original: C7Original, line: string, detailHref?: string) {
   const observation = observations.get(original.commandKey);
   if (observation?.state !== "rejected") return;
-  observations.set(original.commandKey, { ...observation, line });
+  observations.set(original.commandKey, { ...observation, line, reopenMissing: true, detailHref });
   publish();
-}
-
-export function completeC7Readback(matches: (original: C7Original) => boolean) {
-  for (const original of c7Originals()) {
-    if (original.review !== "succeeded" || !matches(original)) continue;
-    forget(original);
-    observations.set(original.commandKey, { original, state: "succeeded", line: "已刷新最新数据。" });
-    publish();
-  }
 }
 
 export function dismissC7Command(original: C7Original, verified: boolean) {

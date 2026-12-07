@@ -6,7 +6,7 @@
  * 待确认条插槽、号码提醒插槽、汇总带（USDT 余额、UVT 余额、活动槽位、团队）、页签条、当前页签。
  * 读取只做最简单的一次：打开时读，点「刷新」重读（防迟到响应、网址里的页签由 impl-c7read 接）。
  */
-import { useCallback, useContext, useEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useEffectEvent, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft, CircleCheck, Copy, Server, TriangleAlert, UsersRound, Wallet } from "lucide-react";
@@ -15,7 +15,7 @@ import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { tabPath } from "@/lib/nav/page-tab-record";
 import { useReach } from "@/lib/nav/use-reach";
-import { fetchRobotDetail, type RobotBackfillResult, type RobotDetail, type RobotStatusResult } from "@/lib/admin/robots-api";
+import { fetchRobotDetail, type Device, type RobotBackfillResult, type RobotDetail, type RobotStatusResult } from "@/lib/admin/robots-api";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountDisplay } from "@/lib/format";
@@ -23,15 +23,17 @@ import { toast } from "@/lib/store/ui";
 import { C7DetailContext, type C7DetailReloadOptions, type C7DetailTab } from "./c7-detail-context";
 import { C7_DETAIL_TABS } from "./detail-tabs/registry";
 import { C7PendingBar } from "./c7-pending-bar";
-import { completeC7Readback, type C7Reopen } from "./c7-command";
+import { handleC7AccessDenied, markC7ReopenMissing, type C7Reopen } from "./c7-command";
 import { FUNDS_TEXT, balanceRejectedLine } from "./detail-tabs/funds/text";
 import { C7_AMBASSADOR_TEXT } from "./detail-tabs/applications/confirm";
+import { C7_DEVICES_TEXT } from "./detail-tabs/devices/text";
 import { C7_ORDERS_TEXT } from "./detail-tabs/orders";
 import { C7_OVERVIEW_TEXT } from "./detail-tabs/overview/text";
 import { C7_DECIDE_TEXT } from "./detail-tabs/withdrawals/decide";
 import { C7_PAYOUT_TEXT } from "./detail-tabs/withdrawals/payout";
 import { useC7StatusFlow } from "./list/batch-status";
-import { useC7PendingItems } from "./c7-pending-source";
+import { takeC7RoutedReopen, useC7PendingItems } from "./c7-pending-source";
+import { locateC7RecoveryTarget, readC7CommandData } from "./c7-recovery-read";
 import { C7PhoneNotice } from "./c7-phone-notice";
 import { useC7CreateEntry } from "./c7-create-entry";
 import { C7LoadedMeta, C7StateCard, useC7CanWrite } from "./c7-shell-parts";
@@ -90,6 +92,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   const backHref = safeListReturnTo(searchStr);
   const tabIds = useTabIds();
   const [recovery, setRecovery] = useState<C7Reopen>();
+  const [recoveryDevice, setRecoveryDevice] = useState<Device>();
   const [backfillReplay, setBackfillReplay] = useState<RobotBackfillResult>();
   const [deviceRefreshKey, setDeviceRefreshKey] = useState(0);
   const loadSeq = useRef(0);
@@ -122,7 +125,6 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
       const detail = await fetchRobotDetail(userNo, controller.signal);
       if (controller.signal.aborted || seq !== loadSeq.current) return null;
       setRead({ kind: "ready", detail, at: Date.now(), stale: false });
-      completeC7Readback((row) => row.targets.some((target) => target.userId === detail.userId));
       return detail;
     } catch (error) {
       if (controller.signal.aborted || seq !== loadSeq.current) return null;
@@ -170,9 +172,50 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   const detail = read.kind === "ready" ? read.detail : null;
   const staleReason = read.kind === "ready" && read.stale ? C7_TEXT.staleBlocked : undefined;
   const readBlocked = staleReason ?? (reloading ? "正在加载…" : undefined);
-  const status = useC7StatusFlow({ canWrite, readBlocked, onSettled: () => { void load(); } });
+  const status = useC7StatusFlow({ canWrite, readBlocked, onRefresh: () => { void load(); }, onSettled: () => { void load(); } });
+  const create = useC7CreateEntry(readBlocked);
+  async function reopen(request: C7Reopen) {
+    const { original } = request;
+    if (original.kind === "CREATE") {
+      create.reopen({ ...request, original });
+      return;
+    }
+    if (original.kind === "STATUS" && original.origin.page === "list") {
+      status.reopen({ ...request, original });
+      return;
+    }
+    if (original.origin.page !== "detail") return;
+    try {
+      const located = await locateC7RecoveryTarget(original);
+      if (located === null) {
+        const line = original.kind === "ORDER_REFUND" ? C7_ORDERS_TEXT.rejectedText
+          : original.kind === "DEVICE_DAILY_EARNING" ? C7_DEVICES_TEXT.readFailed : C7_DECIDE_TEXT.decided;
+        markC7ReopenMissing(original, line);
+        return;
+      }
+      setRecoveryDevice(located && "deviceId" in located.row ? located.row : undefined);
+      setRecovery(request);
+      selectTab(original.origin.tab);
+    } catch (error) {
+      if (!handleC7AccessDenied(error)) toast.error(C7_TEXT.staleBlocked);
+    }
+  }
+  const reopenRouted = useEffectEvent((path: string) => {
+    const request = takeC7RoutedReopen(path);
+    if (request) void reopen(request);
+  });
+  useEffect(() => { if (pathname && detail) reopenRouted(pathname); }, [pathname, detail?.userId]);
+
   const pending = useC7PendingItems({ page: "detail", userId: detail?.userId ?? 0 }, {
-    onReadback: () => load(),
+    onReadback: async (original, value) => {
+      const visible = load();
+      if (original.kind === "STATUS" || original.kind === "CREATE") {
+        return (await Promise.all([visible, readC7CommandData(original, "succeeded", value)])).every(Boolean);
+      }
+      return readC7CommandData(original, "succeeded", value, { detail: visible });
+    },
+    retryBlocked: readBlocked,
+    onRetryRead: load,
     onRejected: async (original, receipt, reason) => {
       const code = receipt.businessMessage;
       if (original.kind === "BALANCE" && code === "ROBOT_BALANCE_INSUFFICIENT") {
@@ -180,11 +223,16 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
         const fresh = await readDetail({ staleLine: FUNDS_TEXT.staleAfterReceipt });
         return balanceRejectedLine(draft, (draft.asset === "USDT" ? fresh?.usdt : fresh?.uvt) ?? null);
       }
-      const fresh = await readDetail();
       if (original.kind === "EARNINGS_BACKFILL") {
-        if (!fresh) setDeviceRefreshKey((key) => key + 1);
-        return `原因：${reason.replace(/[。！？]$/, "")}。被拒前已补的日期会保留，再确认只补剩下的日期。已保留你填的 ${original.args.body.days} 天。`;
+        const fresh = load().then((ok) => {
+          if (!ok) setDeviceRefreshKey((key) => key + 1);
+          return ok;
+        });
+        const checked = await readC7CommandData(original, "rejected", undefined, { detail: fresh }).catch(() => false);
+        const line = C7_DEVICES_TEXT.backfillRejected(reason, original.args.body.days);
+        return checked ? line : `${line} ${C7_TEXT.staleBlocked}。`;
       }
+      await readDetail();
       if (code === "ROBOT_PENDING_ALREADY_DECIDED") {
         if (original.kind === "WITHDRAWAL_ARRIVE" || original.kind === "WITHDRAWAL_RETURN") return C7_DECIDE_TEXT.decided;
         if (original.kind === "AMBASSADOR_APPROVE" || original.kind === "AMBASSADOR_REJECT") return C7_AMBASSADOR_TEXT.decided;
@@ -196,16 +244,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
         if (original.kind === "PAYOUT_BANK_CARD") return C7_PAYOUT_TEXT.cardInUseRejected;
       }
     },
-    onReopen: (request) => {
-      if (request.original.kind === "CREATE") {
-        create.reopen({ ...request, original: request.original });
-      } else if (request.original.kind === "STATUS" && request.original.origin.page === "list") {
-        status.reopen({ ...request, original: request.original });
-      } else if (request.original.origin.page === "detail") {
-        setRecovery(request);
-        selectTab(request.original.origin.tab);
-      }
-    },
+    onReopen: (request) => { void reopen(request); },
     onReplay: (original, value, key) => {
       if (original.kind === "STATUS" && original.origin.page === "list") {
         status.showReplay({ original, result: value as RobotStatusResult, key });
@@ -218,7 +257,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
     },
   });
   const writeBlocked = readBlocked ?? (pending.locked ? C7_TEXT.writeLocked : undefined);
-  const create = useC7CreateEntry(readBlocked);
+  const refresh = () => { void load(); void pending.refreshRetries(); };
   const back = <Link href={backHref} prefetch={false}><ArrowLeft size={14} aria-hidden /> {C7_TEXT.back}</Link>;
 
   if (read.kind === "denied") return <C7NoAccess />;
@@ -246,7 +285,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           ? <StatusTag tone="neutral" icon={CircleCheck} filled>已启用</StatusTag>
           : <StatusTag tone="warn" icon={TriangleAlert} filled>已停用</StatusTag>}
         level={`团队等级 ${detail.rank} · ${detail.rankSource === "MANUAL" ? "手动设定" : "自动评估"}`}
-        meta={<C7LoadedMeta loadedAt={read.kind === "ready" ? read.at : null} loading={reloading} onRefresh={() => requestPageRefresh(() => { void load(); })} />}
+        meta={<C7LoadedMeta loadedAt={read.kind === "ready" ? read.at : null} loading={reloading} onRefresh={() => requestPageRefresh(refresh)} />}
         readOnly={canWrite ? undefined : C7_TEXT.readOnly}
         facts={[
           { label: "用户编码", value: <span data-mono="">{detail.userNo}</span> },
@@ -261,7 +300,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
       <C7PhoneNotice detail={detail} canWrite={canWrite} writeBlocked={writeBlocked} reload={load} />
       {read.kind === "ready" && read.stale && (
         <Notice tone="warn" title={C7_TEXT.staleTitle(businessClock(read.at))}
-          action={<Button size="sm" loading={reloading} loadingText="重试中…" onClick={() => void load()}>{C7_TEXT.retry}</Button>}>
+          action={<Button size="sm" loading={reloading} loadingText="重试中…" onClick={refresh}>{C7_TEXT.retry}</Button>}>
           {read.staleLine || undefined}
         </Notice>
       )}
@@ -279,7 +318,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           detail, loadedAt: read.kind === "ready" ? read.at : Date.now(), stale: read.kind === "ready" && read.stale,
           staleLine: read.kind === "ready" ? read.staleLine : undefined,
           canWrite, writeBlocked, reload: load, reloading, readBlocked,
-          recovery, clearRecovery: () => setRecovery(undefined),
+          recovery, recoveryDevice, clearRecovery: () => { setRecovery(undefined); setRecoveryDevice(undefined); },
           backfillReplay, clearBackfillReplay: () => setBackfillReplay(undefined), deviceRefreshKey,
           openTab: selectTab, openCreate: create.openCreate,
         }}>

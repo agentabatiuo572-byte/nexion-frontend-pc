@@ -14,6 +14,7 @@ import {
   type RobotDailyEarningRequest, type RobotDetail, type RobotGrantDevicesRequest, type RobotOptions,
 } from "@/lib/admin/robots-api";
 import { c7CommandError, useC7CommandDialog } from "../../c7-command";
+import { formatAdminApiError } from "@/lib/admin/error-messages";
 import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
 import { C7_TEXT } from "../../c7-text";
 import { toast } from "@/lib/store/ui";
@@ -194,7 +195,7 @@ function C7GrantConfirm({ detail, product, quantity, purchasedAt, settleUpline, 
 
 export function C7BackfillConfirm({ detail, running, returnFocus, writeBlocked, initialDraft, onClose, onDone, onRefresh }: DialogProps & {
   running: number; initialDraft?: RobotBackfillRequest;
-  onDone: (result: RobotBackfillResult) => void; onRefresh: () => Promise<void>;
+  onDone: (result: RobotBackfillResult) => void; onRefresh: () => Promise<boolean>;
 }) {
   const command = useC7CommandDialog(onClose);
   const [days, setDays] = useState(String(initialDraft?.days ?? 30));
@@ -221,8 +222,9 @@ export function C7BackfillConfirm({ detail, running, returnFocus, writeBlocked, 
         }, {
           title, writeBlocked, onSuccess: onDone,
           onRejected: async (code, message) => {
-            await onRefresh();
-            return c7CommandError(code, title, message);
+            const refreshed = await onRefresh();
+            const line = T.backfillRejected(message ?? formatAdminApiError(code, "", "write"), value);
+            return c7CommandError(code, title, refreshed ? line : `${line} ${C7_TEXT.staleBlocked}。`);
           },
         });
       }}>

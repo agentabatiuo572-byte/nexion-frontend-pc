@@ -23,7 +23,7 @@ import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client"
 import { amountDisplay, fmtNum } from "@/lib/format";
 import type { C7OpenCreate } from "../c7-create-entry";
 import { C7StateCard } from "../c7-shell-parts";
-import { C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT, c7DetailPath } from "../c7-text";
+import { C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT, c7Count, c7DetailPath } from "../c7-text";
 import { c7RowLock, type C7Original, type C7Reopen } from "../c7-command";
 import { useC7StatusFlow, type C7StatusReplay } from "./batch-status";
 import "./list-body.css";
@@ -45,7 +45,7 @@ export interface C7ListBodyProps {
 const TEXT = {
   panel: "机器人",
   panelSub: "新建的在前 · 北京时间",
-  pending: (n: number) => <>机器人有 <b>{fmtNum(n)}</b> 件待处理</>,
+  pending: (n: number) => <>机器人有 <b>{c7Count(n)}</b> 件待处理</>,
   pendingParts: (counts: RobotPendingCounts) => [
     counts.withdrawals > 0 ? `提现 ${fmtNum(counts.withdrawals)} 笔` : "",
     counts.ambassadorApplications > 0 ? `区域大使申请 ${fmtNum(counts.ambassadorApplications)} 份` : "",
@@ -154,7 +154,7 @@ function writeListUrl(applied: Filters, page: number, pageSize: number): string 
 }
 
 type ListRead = { kind: "loading" } | { kind: "ready"; page: RobotListResult } | { kind: "error"; message: string };
-type Checked = Map<number, { status: RobotStatus }>;
+type Checked = Map<number, { status?: RobotStatus }>;
 
 const isZero = (value: string) => Number(value) === 0;
 
@@ -183,8 +183,9 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
   const prevQueryKey = useRef("");
   const lastWrittenSearch = useRef<string | null>(null);
   const prevSearchStr = useRef(searchStr);
-  const readBlocked = loading ? "正在加载…" : undefined;
-  const statusFlow = useC7StatusFlow({ canWrite, readBlocked, onSettled: () => { setChecked(new Map()); setRetryKey((key) => key + 1); } });
+  const readBlocked = read.kind === "error" ? C7_TEXT.staleBlocked : loading || read.kind === "loading" ? "正在加载…" : undefined;
+  const refresh = () => setRetryKey((key) => key + 1);
+  const statusFlow = useC7StatusFlow({ canWrite, readBlocked, onRefresh: refresh, onSettled: () => { setChecked(new Map()); refresh(); } });
   const openStatusFlow = statusFlow.open;
   useEffect(() => {
     if (recovery) statusFlow.reopen(recovery);
@@ -215,6 +216,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
     const controller = new AbortController();
     const requestId = ++listRequest.current;
     const queryKey = JSON.stringify([applied, page, pageSize]);
+    const samePage = prevQueryKey.current === queryKey;
     if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
       // 换条件、翻页清掉旧内容，同条件刷新保留旧内容（ST-32）。
       setRead({ kind: "loading" });
@@ -233,6 +235,11 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
     }, controller.signal).then((result) => {
       if (controller.signal.aborted || requestId !== listRequest.current) return;
       setRead({ kind: "ready", page: result });
+      setChecked((current) => {
+        if (!current.size) return current;
+        const states = new Map(result.records.map((row) => [row.userId, row.status]));
+        return new Map([...current].map(([id, row]) => [id, { status: states.get(id) ?? (samePage ? undefined : row.status) }]));
+      });
       onLoaded(Date.now(), false);
       const maxPage = Math.max(1, Math.ceil(result.total / pageSize));
       if (page > maxPage) setPage(maxPage);
