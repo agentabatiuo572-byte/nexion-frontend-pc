@@ -88,7 +88,8 @@ export function M6Leaderboard() {
   const rangeNeedsCalendar = !legacyOnly && (range.preset === "custom" || query.board !== "customers" && range.preset !== "thisMonth"
     || !!selectedMonth.current && (!previous || rangeConfirmed.current));
   const waitingCalendar = rangeNeedsCalendar && calendar?.identity !== identity;
-  const requestKey = identity + "|" + JSON.stringify({ query, range, refresh, waitingCalendar, legacyOnly });
+  const keyForQuery = (query: LeaderboardQuery) => identity + "|" + JSON.stringify({ query, range, refresh, waitingCalendar, legacyOnly });
+  const requestKey = keyForQuery(query);
   const liveKey = useRef(requestKey); liveKey.current = enabled ? requestKey : "";
   const [result, setResult] = useState<{ key: string; data: LeaderboardPage }>();
   const data = enabled && result?.key === requestKey ? result.data : undefined;
@@ -202,7 +203,7 @@ export function M6Leaderboard() {
   }, [enabled, addressIdentity, identity, needsCalendar, calendar]);
 
   useEffect(() => {
-    if (!enabled || addressIdentity !== identity || waitingCalendar) return;
+    if (!enabled || addressIdentity !== identity || waitingCalendar || result?.key === requestKey) return;
     const controller = new AbortController(); let active = true;
     setResult(undefined); setFailure(undefined); closeDetail();
     const resetRange = (text: string) => {
@@ -215,6 +216,20 @@ export function M6Leaderboard() {
       setLegacyOnly(true); setLastGood(undefined);
       resetRange(UNSUPPORTED_ADDRESS);
     };
+    const readPage = async (request: LeaderboardQuery) => {
+      const signal = request.from ? AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) : controller.signal;
+      const next = await supportLeaderboardClient.page(request, signal, {
+        dataStart: oldest?.from,
+        negotiateRange: !rangeConfirmed.current && !legacyOnly,
+        onRangeConfirmed: () => {
+          if (active && !controller.signal.aborted && liveKey.current === requestKey) rangeConfirmed.current = true;
+        },
+      });
+      if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
+      if (next.self.row && next.self.row.id !== String(session?.adminId)) supportContractMalformed("leaderboard.selfIdentity");
+      return next;
+    };
+    let boundQuery = query;
     const read = async () => {
       if (legacyOnly && selectedRange) {
         resetRange(UNSUPPORTED_ADDRESS);
@@ -242,17 +257,10 @@ export function M6Leaderboard() {
           }
         }
       }
-      const signal = request.from ? AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) : controller.signal;
       const wantedPage = query.pageNum ?? 1;
-      const next = await supportLeaderboardClient.page(initial && wantedPage > 1 ? { ...request, pageNum: 1 } : request, signal, {
-        dataStart: oldest?.from,
-        negotiateRange: !rangeConfirmed.current && !legacyOnly,
-        onRangeConfirmed: () => {
-          if (active && !controller.signal.aborted && liveKey.current === requestKey) rangeConfirmed.current = true;
-        },
-      });
-      if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
-      if (next.self.row && next.self.row.id !== String(session?.adminId)) supportContractMalformed("leaderboard.selfIdentity");
+      // The API requires a snapshot version for any page after the first.
+      const next = await readPage(initial && wantedPage > 1 ? { ...request, pageNum: 1 } : request);
+      if (!next || !active || controller.signal.aborted || liveKey.current !== requestKey) return;
       if (!next.leaderboardContract && selectedRange) { fallbackToMonths(); return; }
       setLastGood({ identity, data: next }); setScopeStale(false);
       if (next.leaderboardContract && selectedMonth.current) {
@@ -279,8 +287,14 @@ export function M6Leaderboard() {
       }
       if (initial && wantedPage > 1) {
         const pageNum = Math.min(wantedPage, Math.max(1, Math.ceil(next.matched / next.pageSize)));
-        if (pageNum !== wantedPage) setNotice("网址中的页码超出榜单范围，已显示最后一页。");
-        setQuery({ ...bindLeaderboardQuery(next, query), pageNum });
+        boundQuery = { ...bindLeaderboardQuery(next, query), pageNum };
+        const page = pageNum === 1 ? next : await readPage(boundQuery);
+        if (!page || !active || controller.signal.aborted || liveKey.current !== requestKey) return;
+        // Commit the page number and its rows together, after the final read succeeds.
+        if (pageNum !== wantedPage && notice !== "正在重新加载…") setNotice("网址中的页码超出榜单范围，已显示最后一页。");
+        setLastGood({ identity, data: page });
+        setQuery(boundQuery);
+        setResult({ key: keyForQuery(boundQuery), data: page });
         return;
       }
       setResult({ key: requestKey, data: next });
@@ -299,7 +313,7 @@ export function M6Leaderboard() {
         setQuery(current => ({ ...current, month: undefined }));
       }
       else if (status(cause) === 422 && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_RANGE_OUT_OF_BOUNDS") resetRange(INVALID_ADDRESS);
-      else if (boundLeaderboardSelectorError(cause, query)) selectorLost(query);
+      else if (boundLeaderboardSelectorError(cause, boundQuery)) selectorLost(boundQuery);
       else if (scopeChanged(cause)) scopeLost(cause);
       // 读失败时「正在重新加载…」不再留在错误卡旁边。
       else { setResult(undefined); setNotice(current => current === "正在重新加载…" ? undefined : current); setFailure({ key: requestKey, text: message(cause), conflict: versionChanged(cause),
@@ -372,9 +386,19 @@ export function M6Leaderboard() {
   const denied = !allowed || deniedIdentity === identity;
   /** 看不到榜单时给一个去处（ST-38「返回有权限的页面」，和外壳的无权限页同一个落点）。 */
   const landing = session ? defaultConsolePath(session.role, domains, session.authorities, undefined, session.supportScopedReader) : null;
-  const reload = () => { if (allowed) { rejectedVersion.current = undefined; setDeniedIdentity(undefined); if (!oldest) setCalendar(undefined); resetFirstPage("正在重新加载…"); } };
-  /** 读取失败后的重试：按现在已应用的查询和页码再读一次；只有榜单版本已更新（409）才回第一页重读（ST-35、BUG-650）。 */
-  const retry = () => { if (!allowed) return; if (conflict) reload(); else { if (rangeNeedsCalendar && !oldest) setCalendar(undefined); setNotice(undefined); setRefresh(value => value + 1); } };
+  const reload = () => {
+    if (!allowed) return;
+    rejectedVersion.current = undefined;
+    setDeniedIdentity(undefined);
+    if (!oldest) setCalendar(undefined);
+    if (conflict) {
+      resetFirstPage("正在重新加载…");
+      return;
+    }
+    setNotice("正在重新加载…");
+    setQuery(current => ({ ...current, expectedVersion: undefined }));
+    setRefresh(value => value + 1);
+  };
   const readFailed = !data && !denied && !!error;
   const rows = data?.rows.map(withPhoto) ?? [];
   const selfRow = data?.self.row ? withPhoto(data.self.row) : undefined;
@@ -566,7 +590,7 @@ export function M6Leaderboard() {
         {conflict ? <Notice tone="warn">榜单已更新，请刷新后重试。</Notice>
           : notice && notice !== "正在重新加载…" && <Notice tone={notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
         {/* 最新一版没发布成功、上一版还没过时限时也提示（R12）：数据截至在页头。 */}
-        {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" onClick={() => resetFirstPage("正在重新加载…")}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
+        {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" onClick={reload}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
         {conclusion}
         {!data && denied ? <BlockState state="denied" title="这个账号不能查看业绩榜"
             detail={<>看榜要有客服工作台或专属会话的查看权限，并且是专属客服、客服主管或超级管理员；需要时联系超级管理员。{landing && landing !== "/service/leaderboard" && <> <Link className="rd-link" href={landing} prefetch={false}>返回有权限的页面</Link></>}</>}
@@ -584,7 +608,7 @@ export function M6Leaderboard() {
                 {/* 读取失败时查询控件（月份、币种、范围、搜索）照常留着，失败只在榜单这一块写（ST-15、ST-34）。 */}
                 {/* 数据升级中是单独一个状态，不写成「加载失败」；结论已写「数据正在升级」，这里只写下一步。 */}
                 {upgrading ? <BlockState state="empty" title="名次和金额暂不显示" detail="升级完后点「刷新」查看新的一版。" onRetry={allowed ? reload : undefined} retryLabel="刷新" />
-                  : readFailed ? <BlockState state="error" title="榜单加载失败" detail={error} onRetry={allowed ? retry : undefined} retryLabel="重试" />
+                  : readFailed ? <BlockState state="error" title="榜单加载失败" detail={error} onRetry={allowed ? reload : undefined} retryLabel="重试" />
                   : perfMissing ? <BlockState state="empty" title={PERF_UNAVAILABLE} detail="名次和金额暂不显示；首充人数、当前绑定客户两个榜照常看。" />
                   : <RankingTable board={board} movement={showMovement} perf={perfOf} extra={extraOf} delivered={delivered} mine={mineRow} openId={visibleDetail?.agentId} mergedId={visibleDetail?.data ? visibleDetail.agentId : undefined} privateRead={privateRead} onOpen={openDetail}
                   onCustomers={customers}
