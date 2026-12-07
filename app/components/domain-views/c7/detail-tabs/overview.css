@@ -1,1 +1,51 @@
 /* 机器人详情「概览」页签的样式（ui-c7detail）。只用 --rd-* 令牌；类名前缀 c7-overview-。 */
+
+/* 资料和账户操作等宽并排、等高（DT-27、VS-66）；内容区放不下 480 + 480 时上下排。 */
+.c7-overview {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+
+.c7-overview-avatar {
+  display: inline-grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  object-fit: cover;
+  background: var(--rd-role-3-tile);
+  color: var(--rd-role-3-tile-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.c7-overview-remark { overflow-wrap: anywhere; }
+
+/* 账户操作的「项目」列：名字不折行，「现在」列占剩下的宽度（画板 04 ①）。 */
+.c7-overview th:first-child,
+.c7-overview td:first-child { white-space: nowrap; width: 1%; }
+.c7-overview-zone,
+.c7-overview-aux {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--rd-text-3);
+}
+
+/* 「上一次操作的结果还没确认」：业务阻断原因常显在标题行右侧（OP-126、画板 04 ⑱）。 */
+.c7-overview-locked {
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--rd-warn);
+  white-space: nowrap;
+}
+
+/* 改资料抽屉：字段竖排，组间 16（画板 04 ②）。 */
+.c7-overview-form { display: grid; gap: 16px; }
+.c7-overview-form .rd-check-grid { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+
+/* 头像确认框：选图按钮和格式说明一行（画板 04 ④⑤）。 */
+.c7-overview-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }

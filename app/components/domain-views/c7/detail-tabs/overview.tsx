@@ -1,15 +1,93 @@
 "use client";
 
 /**
- * 机器人详情 ·「概览」页签：画板 04（资料、账户操作，换号、改资料、重置密码、踢下线）。
- * TODO(ui-c7detail)：只改这个文件和 overview.css。数据和动作从 useC7Detail() 取（见 ../c7-detail-context.ts），
- * 写操作的确认框用 ../c7-confirm.tsx 的 C7Confirm。
+ * 机器人详情 ·「概览」页签（画板 04 ①②～⑧⑪⑱，13 ①②）：左边「资料」，右边「账户操作」，两块等宽并排（DT-27）。
+ * 数据和动作从 useC7Detail() 取；没有修改权限时写按钮整个不显示、「账户操作」不留操作列（OP-124、OP-125）；
+ * writeBlocked 有值时（有结果未知待核对，OP-93 第 2 条）按钮停用，原因在「账户操作」标题行常显一次（OP-126）。
+ * 每个写操作只做到确认框（overview/dialogs.tsx、overview/phone-reassign.tsx），发请求归 impl-c7cmd。
  */
+import { useRef, useState, type ReactNode } from "react";
+import { CircleCheck, TriangleAlert } from "lucide-react";
+import { Button, Fact, Facts, Panel, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { INTERFACE_LANGUAGES } from "@/lib/admin/robots-api";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useC7Detail } from "../c7-detail-context";
-import { C7TabPlaceholder } from "./placeholder";
+import { C7Avatar, C7AvatarConfirm, C7KickConfirm, C7PasswordConfirm, C7ProfileDrawer, C7StatusConfirm, type C7DialogResult } from "./overview/dialogs";
+import { C7PhoneReassignConfirm } from "./overview/phone-reassign";
+import { C7_OVERVIEW_TEXT as T, C7_TAG_LABEL } from "./overview/text";
 import "./overview.css";
 
+type Dialog = "profile" | "avatar" | "login" | "pin" | "kick" | "reassign" | "status";
+
 export function C7OverviewTab() {
-  useC7Detail();
-  return <C7TabPlaceholder title="概览" />;
+  const { detail, canWrite, writeBlocked } = useC7Detail();
+  const [dialog, setDialog] = useState<Dialog | null>(null);
+  const [result, setResult] = useState<C7DialogResult>({});
+  const trigger = useRef<HTMLElement | null>(null);
+  const open = (next: Dialog) => (event: { currentTarget: HTMLElement }) => { trigger.current = event.currentTarget; setResult({}); setDialog(next); };
+  const close = () => setDialog(null);
+  const shared = { detail, ...result, returnFocus: () => trigger.current, onClose: close };
+
+  const action = (label: string, next: Dialog) => canWrite && (
+    <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open(next)}>{label}</Button>
+  );
+  const language = INTERFACE_LANGUAGES.find((item) => item.code === detail.language)?.zhName ?? detail.language;
+  const enabled = detail.status === "ENABLED";
+  const rows: { label: string; now: ReactNode; action: ReactNode }[] = [
+    { label: T.loginPassword, now: T.isSet, action: action(T.resetLogin, "login") },
+    { label: T.paymentPin, now: T.isSet, action: action(T.resetPin, "pin") },
+    { label: T.sessions, now: "—", action: action(T.kick, "kick") },
+    { label: T.phone, now: detail.phoneFull ? <span data-mono="">+84 {detail.phoneFull}</span> : <span className="rd-weak">{T.none}</span>, action: action(T.reassign, "reassign") },
+    {
+      label: T.status,
+      now: enabled ? <StatusTag tone="neutral" icon={CircleCheck}>{T.enabled}</StatusTag> : <StatusTag tone="warn" icon={TriangleAlert}>{T.disabled}</StatusTag>,
+      action: action(enabled ? T.disable : T.enable, "status"),
+    },
+  ];
+
+  return (
+    <div className="c7-overview">
+      <Panel title={T.profile} actions={canWrite && <>
+        <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open("avatar")}>{T.changeAvatar}</Button>
+        <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open("profile")}>{T.editProfile}</Button>
+      </>}>
+        <Facts>
+          <Fact k={T.avatar}><C7Avatar url={detail.avatarUrl} nickname={detail.nickname} /></Fact>
+          <Fact k={T.nickname}>{detail.nickname}</Fact>
+          <Fact k={T.language}>{language}</Fact>
+          <Fact k={T.tags}>{detail.tags.length ? detail.tags.map((tag) => C7_TAG_LABEL[tag]).join("、") : "—"}</Fact>
+          <Fact k={T.remark}>{detail.remark?.trim() ? <span className="c7-overview-remark">{detail.remark}</span> : "—"}</Fact>
+          <Fact k={T.registeredAt}>{formatBusinessTimeCompact(detail.registeredAt)}<span className="c7-overview-zone">（{businessZone().label}）</span></Fact>
+        </Facts>
+      </Panel>
+      <Panel title={T.account} flush explain={canWrite ? T.accountExplain : undefined}
+        actions={canWrite && writeBlocked && <span className="c7-overview-locked">{writeBlocked}</span>}>
+        <Table label={T.account}>
+          <thead>
+            <tr>
+              <Th>项目</Th>
+              <Th>现在</Th>
+              {canWrite && <Th align="right">操作</Th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <Tr key={row.label}>
+                <Td>{row.label}</Td>
+                <Td>{row.now}</Td>
+                {canWrite && <Td align="right">{row.action}</Td>}
+              </Tr>
+            ))}
+          </tbody>
+        </Table>
+      </Panel>
+
+      {dialog === "profile" && <C7ProfileDrawer {...shared} />}
+      {dialog === "avatar" && <C7AvatarConfirm {...shared} />}
+      {(dialog === "login" || dialog === "pin") && <C7PasswordConfirm kind={dialog} {...shared} />}
+      {dialog === "kick" && <C7KickConfirm {...shared} />}
+      {dialog === "reassign" && <C7PhoneReassignConfirm {...shared} />}
+      {dialog === "status" && <C7StatusConfirm {...shared} />}
+    </div>
+  );
 }

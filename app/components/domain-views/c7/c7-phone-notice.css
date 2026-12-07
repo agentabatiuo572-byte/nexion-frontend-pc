@@ -1,0 +1,30 @@
+/* 号码提醒（ui-c7detail，画板 04 ⑩⑪⑮⑱）。只用 --rd-* 令牌；类名前缀 c7-notice-。 */
+
+/* 原号码 → 新号码、时间排一行，标签弱、值强（VS-54）；放不下时折行。 */
+.c7-notice-facts {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  margin-top: 4px;
+  font-size: var(--rd-text-body);
+  line-height: 22px;
+  color: var(--rd-text);
+}
+.c7-notice-facts [data-mono] { font-family: var(--rd-font-mono); font-weight: 500; }
+.c7-notice-facts [data-old] { color: var(--rd-text-3); font-weight: 400; }
+.c7-notice-k { font-size: 13px; line-height: 18px; color: var(--rd-text-3); }
+.c7-notice-k[data-gap] { margin-left: 8px; }
+.c7-notice-arrow { color: var(--rd-text-3); flex: none; }
+.c7-notice-when { white-space: nowrap; }
+.c7-notice-hint { margin: 4px 0 0; color: var(--rd-text-2); }
+
+/* 关闭提醒没收到结果或失败：注意色带图标，留在提醒里（VS-107、画板 04 ⑮）。 */
+.c7-notice-error {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin: 4px 0 0;
+  color: var(--rd-warn);
+}
+.c7-notice-error svg { flex: none; }

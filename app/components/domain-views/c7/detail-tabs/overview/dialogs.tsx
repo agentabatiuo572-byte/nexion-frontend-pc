@@ -1,0 +1,290 @@
+"use client";
+
+/**
+ * 概览页签的写操作（画板 04 ②～⑧、13 ①②）：改资料抽屉和它的确认框、更换头像、重置登录密码和支付密码、踢下线、停用或恢复一个。
+ * 每个框的 onConfirm 只到这里为止，发请求、读回、结果未知归 impl-c7cmd（TODO(impl-c7cmd)）；phase、error 由调用方传进来。
+ * 输入的密码只在这个框的状态里，不进浏览器存储（PRD 第 6 节）。// audit-ok:password：给机器人模拟账号设密码是 PRD 第 2、6 节定的功能。
+ */
+import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
+import { PenLine } from "lucide-react";
+import { Button, Change, CheckGroup, Check, Drawer, Field, Input, Select, Textarea } from "@/app/components/rd";
+import { INTERFACE_LANGUAGES, type RobotDetail, type RobotTag } from "@/lib/admin/robots-api";
+import { businessStamp, formatBusinessDateTimeInput, parseBusinessDateTimeInput, parseBusinessTime } from "@/lib/admin/business-time";
+import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
+import { C7_TEXT } from "../../c7-text";
+import { C7_OVERVIEW_TEXT as T, C7_TAG_LABEL } from "./text";
+
+export interface C7DialogResult {
+  phase?: C7ConfirmPhase;
+  error?: C7ConfirmError;
+}
+
+interface DialogProps extends C7DialogResult {
+  detail: RobotDetail;
+  returnFocus?: () => HTMLElement | null;
+  onClose: () => void;
+}
+
+const robotFact = (detail: RobotDetail) => ({ label: T.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> });
+const languageName = (code: string) => INTERFACE_LANGUAGES.find((language) => language.code === code)?.zhName ?? code;
+const TAGS: readonly RobotTag[] = ["DEMO", "TRAINING", "TEST"];
+const tagsText = (tags: readonly RobotTag[]) => tags.length ? TAGS.filter((tag) => tags.includes(tag)).map((tag) => C7_TAG_LABEL[tag]).join("、") : "—";
+/** 越南业务日（UTC+7）的 YYYY-MM-DD，和最早购买日比（PRD 6.3 日期口径）。 */
+const vietnamDay = (timestamp: number) => new Date(timestamp + 7 * 3_600_000).toISOString().slice(0, 10);
+
+/** 头像：有图用图，没图写昵称里第一个字（去掉「演示-」这类前缀）。 */
+export function C7Avatar({ url, nickname }: { url?: string | null; nickname: string }) {
+  if (url) return <img className="c7-overview-avatar" src={url} alt="" />;
+  const name = nickname.includes("-") ? nickname.slice(nickname.indexOf("-") + 1) : nickname;
+  return <span className="c7-overview-avatar" aria-hidden>{Array.from(name.trim() || nickname)[0] ?? ""}</span>;
+}
+
+/* ───────── 改资料（画板 04 ②③） ───────── */
+
+interface ProfileDraft { nickname: string; language: string; tags: RobotTag[]; remark: string; registeredAt: string }
+
+function draftOf(detail: RobotDetail): ProfileDraft {
+  return {
+    nickname: detail.nickname,
+    language: detail.language,
+    tags: TAGS.filter((tag) => detail.tags.includes(tag)),
+    remark: detail.remark ?? "",
+    registeredAt: formatBusinessDateTimeInput(parseBusinessTime(detail.registeredAt)),
+  };
+}
+
+export function C7ProfileDrawer({ detail, phase, error, onClose }: Omit<DialogProps, "returnFocus">) {
+  const initial = useMemo(() => draftOf(detail), [detail]);
+  const [draft, setDraft] = useState(initial);
+  const [touched, setTouched] = useState<Record<string, boolean>>({});
+  const [confirming, setConfirming] = useState(false);
+  const saveRef = useRef<HTMLButtonElement>(null);
+  const set = <K extends keyof ProfileDraft>(key: K, value: ProfileDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
+  const leave = (key: keyof ProfileDraft) => () => setTouched((current) => ({ ...current, [key]: true }));
+
+  const changed = (Object.keys(initial) as (keyof ProfileDraft)[]).filter((key) => key === "tags"
+    ? initial.tags.join() !== draft.tags.join()
+    : key === "nickname" || key === "remark" ? initial[key].trim() !== draft[key].trim() : initial[key] !== draft[key]);
+  const now = Date.now();
+  const registered = draft.registeredAt ? parseBusinessDateTimeInput(draft.registeredAt) : NaN;
+  const errors: Partial<Record<keyof ProfileDraft, string>> = {};
+  if (!draft.nickname.trim()) errors.nickname = "昵称不能空，填 App 里显示的名字";
+  if (!Number.isFinite(registered)) errors.registeredAt = "填注册时间";
+  else if (registered > now) errors.registeredAt = `不能晚于现在（${businessStamp(now)}）`;
+  else if (detail.earliestPurchasedAt && vietnamDay(registered) > detail.earliestPurchasedAt) errors.registeredAt = `注册那天晚于最早购买日 ${detail.earliestPurchasedAt}，改到这天或更早`;
+  const shown = (key: keyof ProfileDraft) => touched[key] ? errors[key] : undefined;
+  const save = () => {
+    if (Object.keys(errors).length) { setTouched({ nickname: true, registeredAt: true }); return; }
+    setConfirming(true);
+  };
+
+  return (
+    <>
+      <Drawer open onClose={onClose} title={T.editProfile} icon={PenLine} tone="role-other" busy={phase === "submitting"} keepOnControls={changed.length > 0}
+        sub={<>{detail.nickname} <span data-mono="">{detail.userNo}</span></>}
+        footer={(
+          <div className="rd-decision">
+            <Button variant="secondary" onClick={onClose}>{C7_TEXT.cancel}</Button>
+            <span className="rd-decision-spacer" />
+            <Button ref={saveRef} variant="primary" disabledReason={changed.length ? undefined : "还没有改动"} onClick={save}>{T.save}</Button>
+          </div>
+        )}>
+        <div className="c7-overview-form">
+          <Field label={T.nickname} required error={shown("nickname")}>
+            <Input value={draft.nickname} placeholder={T.nicknamePlaceholder} maxLength={32} onChange={(event) => set("nickname", event.target.value)} onBlur={leave("nickname")} />
+          </Field>
+          <Field label={T.language} required>
+            <Select aria-label={T.language} value={draft.language} onChange={(value) => set("language", value)}
+              options={INTERFACE_LANGUAGES.map((language) => ({ value: language.code, label: language.zhName }))} />
+          </Field>
+          <CheckGroup legend={<>{T.tags}<span className="rd-form-hint">{T.optional}</span></>}>
+            {TAGS.map((tag) => (
+              <Check key={tag} label={C7_TAG_LABEL[tag]} checked={draft.tags.includes(tag)}
+                onChange={(event) => set("tags", TAGS.filter((item) => item === tag ? event.target.checked : draft.tags.includes(item)))} />
+            ))}
+          </CheckGroup>
+          <Field label={T.remark} hint={T.optional}>
+            <Textarea rows={2} maxLength={200} value={draft.remark} onChange={(event) => set("remark", event.target.value)} />
+          </Field>
+          <Field label={T.registeredAt} required hint="北京时间" error={shown("registeredAt")}
+            help={shown("registeredAt") ? undefined : detail.earliestPurchasedAt
+              ? `按越南时间（UTC+7）算，注册那天不能晚于最早购买日 ${detail.earliestPurchasedAt}`
+              : `不能晚于现在（${businessStamp(now)}）`}>
+            <Input type="datetime-local" step={60} value={draft.registeredAt} onChange={(event) => set("registeredAt", event.target.value)} onBlur={leave("registeredAt")} />
+          </Field>
+        </div>
+      </Drawer>
+      {confirming && (
+        <C7ProfileConfirm detail={detail} initial={initial} draft={draft} changed={changed} phase={phase} error={error}
+          returnFocus={() => saveRef.current} onClose={() => setConfirming(false)} />
+      )}
+    </>
+  );
+}
+
+const PROFILE_LABEL: Record<keyof ProfileDraft, string> = { nickname: T.nickname, language: T.language, tags: T.tags, remark: T.remark, registeredAt: T.registeredAt };
+
+function profileValue(key: keyof ProfileDraft, draft: ProfileDraft) {
+  if (key === "language") return languageName(draft.language);
+  if (key === "tags") return tagsText(draft.tags);
+  if (key === "registeredAt") return draft.registeredAt.replace("T", " ");
+  return draft[key].trim() || "—";
+}
+
+/** 这次改动对 App 的影响（OP-53、OP-146）：只改后台看的写「App 里不变」，改了 App 看得到的写会变什么。 */
+function profileImpact(changed: readonly (keyof ProfileDraft)[], draft: ProfileDraft) {
+  const backend = changed.filter((key) => key === "tags" || key === "remark");
+  const app = [
+    changed.includes("nickname") ? "App 里显示新昵称" : "",
+    changed.includes("language") ? `App 界面换成${languageName(draft.language)}` : "",
+  ].filter(Boolean);
+  if (!app.length) {
+    if (!backend.length) return undefined;
+    if (backend.length === 1 && backend[0] === "remark") return T.remarkOnly;
+    const names = backend.map((key) => PROFILE_LABEL[key]).join("和");
+    return backend.length === 1 ? `只改了${names}，${names}只给后台看，App 里不变。` : `只改了${names}，只给后台看，App 里不变。`;
+  }
+  const tail = backend.length ? `；${backend.map((key) => PROFILE_LABEL[key]).join("和")}只给后台看` : "";
+  return `${app.join("，")}${tail}。`;
+}
+
+function C7ProfileConfirm({ detail, initial, draft, changed, phase, error, returnFocus, onClose }: DialogProps & { initial: ProfileDraft; draft: ProfileDraft; changed: (keyof ProfileDraft)[] }) {
+  const facts = [
+    robotFact(detail),
+    ...changed.map((key) => ({ label: PROFILE_LABEL[key], value: <Change from={profileValue(key, initial)} to={profileValue(key, draft)} /> })),
+    ...(changed.length < 5 ? [{ label: T.otherProfile, value: T.unchanged }] : []),
+  ];
+  return (
+    <C7Confirm title={`改「${detail.nickname}」的资料`} impact={profileImpact(changed, draft)} facts={facts} confirmLabel={T.profileConfirm}
+      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      onConfirm={(note) => {
+        // TODO(impl-c7cmd): updateRobotProfile(detail.userId, { 只带 changed 里的字段（registeredAt 用 parseBusinessDateTimeInput 换成时刻）, operationNote: note }, key)，
+        // 成功后关抽屉并 reload()；拒绝写回 error，抽屉里的草稿保留（OP-31）。
+        void note;
+      }} />
+  );
+}
+
+/* ───────── 更换头像（画板 04 ④⑤） ───────── */
+
+const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
+const AVATAR_MAX = 2 * 1024 * 1024;
+const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB`;
+
+export function C7AvatarConfirm({ detail, phase, error, returnFocus, onClose }: DialogProps) {
+  const input = useRef<HTMLInputElement>(null);
+  const [picked, setPicked] = useState<{ file: File; url: string } | null>(null);
+  const [problem, setProblem] = useState<string>();
+  useEffect(() => () => { if (picked) URL.revokeObjectURL(picked.url); }, [picked]);
+
+  const choose = (event: ChangeEvent<HTMLInputElement>) => {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    const ext = file.name.includes(".") ? file.name.slice(file.name.lastIndexOf(".") + 1).toUpperCase() : "";
+    setPicked(null);
+    if (!AVATAR_TYPES.includes(file.type)) { setProblem(`${file.name} 是 ${ext || "别的格式"}，换一张 PNG、JPEG 或 WebP`); return; }
+    if (file.size > AVATAR_MAX) { setProblem(`${file.name} 有 ${fileSize(file.size)}，超过 2 MB，换一张小一点的`); return; }
+    const url = URL.createObjectURL(file);
+    const probe = new Image();
+    probe.onload = () => { setProblem(undefined); setPicked({ file, url }); };
+    probe.onerror = () => { URL.revokeObjectURL(url); setProblem(`${file.name} 打不开，换一张 PNG、JPEG 或 WebP`); };
+    probe.src = url;
+  };
+
+  const facts = [robotFact(detail), ...(picked ? [
+    { label: T.avatar, value: <Change from={<C7Avatar url={detail.avatarUrl} nickname={detail.nickname} />} to={<img className="c7-overview-avatar" src={picked.url} alt={T.avatarNew} />} /> },
+    { label: T.avatarFile, value: `${picked.file.name} · ${fileSize(picked.file.size)}` },
+  ] : [])];
+  return (
+    <C7Confirm title={`更换「${detail.nickname}」的头像`} impact={T.avatarImpact} facts={facts} confirmLabel={T.avatarConfirm}
+      blockedReason={picked ? undefined : <span className="rd-sr-only">先选一张图片</span>}
+      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      onConfirm={(note) => {
+        // TODO(impl-c7cmd): uploadRobotAvatar(detail.userId, { file: picked.file, operationNote: note }, key)，成功后 reload()；
+        // 上传失败保留这张图给重试（OP-113）。
+        void note;
+      }}>
+      <div className="rd-form-field">
+        <div className="c7-overview-pick">
+          <Button variant="secondary" onClick={() => input.current?.click()}>{picked ? T.avatarRepick : T.avatarPick}</Button>
+          <span className="c7-overview-aux" id="c7-avatar-rule">{T.avatarRule}</span>
+          <input ref={input} type="file" hidden accept={AVATAR_TYPES.join(",")} aria-describedby="c7-avatar-rule" onChange={choose} />
+        </div>
+        {problem && <div className="rd-form-error" role="alert">{problem}</div>}
+      </div>
+    </C7Confirm>
+  );
+}
+
+/* ───────── 重置登录密码、支付密码（画板 04 ⑥⑦） ───────── */
+
+function loginProblem(value: string, phone: string | null) {
+  if (value.length < 8 || value.length > 64 || !/[A-Za-z]/.test(value) || !/\d/.test(value)) return "要 8–64 位，含字母和数字";
+  if (/(.)\1{5}/.test(value)) return "有 6 个及以上连续相同的字符，换一个";
+  if (phone && value.includes(phone)) return "含手机号，换一个";
+  return undefined;
+}
+
+function pinProblem(value: string) {
+  if (!/^\d{6}$/.test(value)) return "要 6 位数字";
+  const digits = Array.from(value, Number);
+  const step = digits[1] - digits[0];
+  if ((step === 0 || step === 1 || step === -1) && digits.every((digit, index) => index === 0 || digit - digits[index - 1] === step)) return "不能是 6 位相同或连续的数字，换一个";
+  return undefined;
+}
+
+export function C7PasswordConfirm({ kind, detail, phase, error, returnFocus, onClose }: DialogProps & { kind: "login" | "pin" }) {
+  const [value, setValue] = useState("");
+  const [left, setLeft] = useState(false);
+  const login = kind === "login";
+  const problem = value ? (login ? loginProblem(value, detail.phoneFull) : pinProblem(value)) : undefined;
+  const shownProblem = left ? problem : undefined;
+  return (
+    <C7Confirm title={`重置「${detail.nickname}」的${login ? T.loginPassword : T.paymentPin}`} impact={login ? T.loginImpact : T.pinImpact}
+      facts={[robotFact(detail)]} confirmLabel={T.resetConfirm}
+      blockedReason={!value ? (login ? T.loginBlocked : T.pinBlocked) : problem ? <span className="rd-sr-only">{problem}</span> : undefined}
+      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      onConfirm={(note) => {
+        // TODO(impl-c7cmd): resetRobotPasswords(detail.userId, { loginPassword | paymentPin: value, operationNote: note }, key)；
+        // 密码不存浏览器，结果未知后要重试时请运营重新输入（PRD 第 6 节）。
+        void note;
+      }}>
+      <Field label={login ? T.newLogin : T.newPin} required error={shownProblem} help={shownProblem ? undefined : login ? T.loginRule : T.pinRule}>
+        <Input type="password" autoComplete="new-password" inputMode={login ? undefined : "numeric"} maxLength={login ? 64 : 6}
+          placeholder={login ? T.newLoginPlaceholder : T.newPinPlaceholder} value={value}
+          onChange={(event) => setValue(event.target.value)} onBlur={() => setLeft(true)} />
+      </Field>
+    </C7Confirm>
+  );
+}
+
+/* ───────── 踢下线（画板 04 ⑧） ───────── */
+
+export function C7KickConfirm({ detail, phase, error, returnFocus, onClose }: DialogProps) {
+  return (
+    <C7Confirm title={`让「${detail.nickname}」下线`} impact={T.kickImpact} facts={[robotFact(detail)]} confirmLabel={T.kickConfirm}
+      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      onConfirm={(note) => {
+        // TODO(impl-c7cmd): revokeRobotSessions(detail.userId, key, { operationNote: note })，成功后 c7KickedToast(result.revokedSessions)（画板 04 ⑨）。
+        void note;
+      }} />
+  );
+}
+
+/* ───────── 停用、恢复一个（画板 13 ①②，单个用 C7Confirm） ───────── */
+
+export function C7StatusConfirm({ detail, phase, error, returnFocus, onClose }: DialogProps) {
+  const disabling = detail.status === "ENABLED";
+  return (
+    <C7Confirm title={`${disabling ? T.disable : T.enable}「${detail.nickname}」`} impact={disabling ? T.disableImpact : T.enableImpact}
+      facts={[robotFact(detail), { label: T.status, value: <Change from={disabling ? T.enabled : T.disabled} to={disabling ? T.disabled : T.enabled} /> }]}
+      confirmLabel={disabling ? T.disableConfirm : T.enableConfirm}
+      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      onConfirm={(note) => {
+        // TODO(impl-c7cmd): setRobotStatus({ userIds: [detail.userId], action: disabling ? "DISABLE" : "ENABLE", operationNote: note }, key)，成功后 reload()。
+        void note;
+      }} />
+  );
+}
+
