@@ -210,12 +210,16 @@ export function parseLeaderboardPage(value: unknown, q: LeaderboardQuery, dataSt
   const r = responseObject(value, META_FIELDS + " total ranked unranked matched pageNum pageSize rows self podium"), meta = metadata(r, q); matches(meta, q);
   if (meta.dateRange) {
     const { from, to, effectiveFrom, effectiveTo } = meta.dateRange;
-    if (!dataStart) invalid("rangeDataStart");
     const dayStart = midnightKey(from, meta.businessZone);
     const dayEnd = midnightKey(to, meta.businessZone, true);
-    const historyStart = instantKey(dataStart), asOf = instantKey(meta.asOf);
-    if (instantKey(effectiveFrom) !== (dayStart > historyStart ? dayStart : historyStart)
-      || instantKey(effectiveTo) !== (dayEnd < asOf ? dayEnd : asOf)) invalid("effectiveRange");
+    const actualStart = instantKey(effectiveFrom), asOf = instantKey(meta.asOf);
+    if (actualStart < dayStart || instantKey(effectiveTo) !== (dayEnd < asOf ? dayEnd : asOf)) invalid("effectiveRange");
+    if (dataStart) {
+      const historyStart = instantKey(dataStart);
+      if (actualStart !== (dayStart > historyStart ? dayStart : historyStart)) invalid("effectiveRange");
+    } else if (actualStart > dayStart) {
+      throw new LeaderboardRangeDataStartUnavailable();
+    }
   }
   const total = integer(r.total), ranked = integer(r.ranked), unranked = integer(r.unranked), matched = integer(r.matched), pageNum = integer(r.pageNum, 1), pageSize = integer(r.pageSize, 1, 100);
   const rows = unique(array(r.rows, value => row(value, meta)), r => r.id), s = object(r.self, "row gap reason pageNum");
@@ -291,6 +295,7 @@ export function locateLeaderboardSelf(page: LeaderboardPage, q: LeaderboardQuery
 export class LeaderboardUpgrading extends Error {
   constructor(readonly leaderboardContract?: typeof LEADERBOARD_RANGE_CONTRACT) { super("数据正在升级"); }
 }
+export class LeaderboardRangeDataStartUnavailable extends Error {}
 function oldLeaderboardSelector(error: unknown) {
   return legacyPerformanceSelectorError(error, "SUPPORT_LEADERBOARD_QUERY_INVALID", "SUPPORT_METRIC_VERSION_UNSUPPORTED", "SUPPORT_LEADERBOARD_INVALID_QUERY");
 }

@@ -49,6 +49,18 @@ export function rangeStart(instant: string, timeZone: string) {
   return { day, text: `${Number(month)} 月 ${Number(date)} 日 ${stamped.slice(11)}` };
 }
 
+export function rangeFromMonth(month: string, timeZone: string, firstDay?: string): BoardRange | undefined {
+  const currentMonth = businessDay(0, timeZone).slice(0, 7);
+  if (month > currentMonth || firstDay && month < firstDay.slice(0, 7)) return undefined;
+  if (month === currentMonth) return { preset: "thisMonth", explicit: true };
+  if (month === rangeDates({ preset: "lastMonth" }, timeZone).to.slice(0, 7)) return { preset: "lastMonth" };
+
+  const from = `${month}-01`;
+  const nextMonth = new Date(from);
+  nextMonth.setUTCMonth(nextMonth.getUTCMonth() + 1);
+  return { preset: "custom", from: firstDay && firstDay > from ? firstDay : from, to: dayBefore(nextMonth.toISOString().slice(0, 10)) };
+}
+
 export function rangeProblem(from: string, to: string, today?: string, dataStart?: ReturnType<typeof rangeStart>) {
   if (!isLeaderboardDate(from) || !isLeaderboardDate(to)) return "请选择有效的开始和结束日期。";
   const days = leaderboardRangeDays(from, to);

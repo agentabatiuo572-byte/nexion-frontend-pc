@@ -12,7 +12,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import Link from "next/link";
-import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
+import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardRangeDataStartUnavailable, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { supportPerformanceAnalyticsClient, type SupportAnalyticsMonth } from "@/lib/admin/support-analytics-client";
 import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds } from "@/app/components/rd";
 import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
@@ -24,7 +24,7 @@ import { boardExtra, leaderboardPerf, leaderboardTotals, type BoardPerf } from "
 import { UPGRADING_EXPORT_REASON, usePerformanceExportPorts } from "./perf-export-ports";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { PerfExportDialog } from "./perf-export";
-import { DEFAULT_RANGE, RANGE_PRESETS, rangeDates, rangeProblem, rangeStart, readBoardAddress, recognizeRange, writeBoardAddress, type BoardRange, type RangePreset } from "./m6-leaderboard-range";
+import { DEFAULT_RANGE, RANGE_PRESETS, rangeDates, rangeFromMonth, rangeProblem, rangeStart, readBoardAddress, recognizeRange, writeBoardAddress, type BoardRange, type RangePreset } from "./m6-leaderboard-range";
 import "./m6-leaderboard.css";
 
 function status(error: unknown): number | undefined {
@@ -38,6 +38,7 @@ function scopeChanged(error: unknown): boolean {
 }
 function message(error: unknown): string {
   if (error instanceof LeaderboardUpgrading) return error.message;
+  if (error instanceof LeaderboardRangeDataStartUnavailable) return "数据起点暂时无法读取，无法核对所选时间段。";
   if (error instanceof DOMException && error.name === "TimeoutError") return "榜单查询超时，请重试。";
   const contractError = supportContractReadError(error);
   if (contractError) return contractError;
@@ -84,7 +85,8 @@ export function M6Leaderboard() {
   const oldest = calendar?.identity === identity ? calendar.oldest : undefined;
   const timeZone = previous?.businessZone ?? oldest?.businessZone ?? businessZone().zoneId;
   const zoneLabel = timeZone === businessZone().zoneId ? businessZone().label : timeZone === "Asia/Shanghai" ? "北京时间" : timeZone;
-  const rangeNeedsCalendar = !legacyOnly && (range.preset === "custom" || query.board !== "customers" && range.preset !== "thisMonth");
+  const rangeNeedsCalendar = !legacyOnly && (range.preset === "custom" || query.board !== "customers" && range.preset !== "thisMonth"
+    || !!selectedMonth.current && (!previous || rangeConfirmed.current));
   const waitingCalendar = rangeNeedsCalendar && calendar?.identity !== identity;
   const requestKey = identity + "|" + JSON.stringify({ query, range, refresh, waitingCalendar, legacyOnly });
   const liveKey = useRef(requestKey); liveKey.current = enabled ? requestKey : "";
@@ -184,7 +186,7 @@ export function M6Leaderboard() {
   useEffect(() => {
     if (!enabled || addressIdentity !== identity || window.location.pathname !== "/service/leaderboard") return;
     const url = new URL(window.location.href);
-    writeBoardAddress(url, query, range, rangeAvailable ? undefined : selectedMonth.current);
+    writeBoardAddress(url, query, range, selectedMonth.current);
     if (url.href !== window.location.href) window.history.replaceState(null, "", url);
   }, [enabled, addressIdentity, identity, query, range, rangeAvailable, data]);
 
@@ -253,8 +255,18 @@ export function M6Leaderboard() {
       if (next.self.row && next.self.row.id !== String(session?.adminId)) supportContractMalformed("leaderboard.selfIdentity");
       if (!next.leaderboardContract && selectedRange) { fallbackToMonths(); return; }
       setLastGood({ identity, data: next }); setScopeStale(false);
-      if (next.leaderboardContract) selectedMonth.current = undefined;
-      else if (initial && query.board !== "customers" && !request.month && selectedMonth.current) {
+      if (next.leaderboardContract && selectedMonth.current) {
+        const month = selectedMonth.current;
+        const converted = next.selectableMonths.includes(month) ? rangeFromMonth(month, next.businessZone, dataStart?.day) : undefined;
+        if (!converted) { resetRange(INVALID_ADDRESS); return; }
+        if (converted.preset === "custom" && !dataStart && !next.selectableMonths.some(value => value < month)) {
+          throw new LeaderboardRangeDataStartUnavailable();
+        }
+        selectedMonth.current = undefined;
+        setRange(converted);
+        return;
+      }
+      if (!next.leaderboardContract && initial && query.board !== "customers" && !request.month && selectedMonth.current) {
         const month = selectedMonth.current;
         if (!next.selectableMonths.includes(month)) {
           selectedMonth.current = undefined;
@@ -447,8 +459,10 @@ export function M6Leaderboard() {
   const filtered = board !== "customers" && range.preset !== "thisMonth" || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
   const clearFilters = () => {
     closeDetail(); setNotice(undefined); setKeyword("");
-    selectedMonth.current = undefined;
-    setRange(DEFAULT_RANGE); setRangeDraft({ open: false, from: "", to: "" });
+    if (board !== "customers") {
+      selectedMonth.current = undefined;
+      setRange(DEFAULT_RANGE); setRangeDraft({ open: false, from: "", to: "" });
+    }
     setQuery(current => ({ board: current.board, scope: "all", currency: "USDT", pageNum: 1, pageSize: current.pageSize }));
   };
   const definition = (rangeAvailable ? BOARD_DEFINITION_RANGE : BOARD_DEFINITION)[board];
