@@ -38,7 +38,9 @@ const SKIP_NAMES = 3;
 const verbOf = (action: Action) => (action === "DISABLE" ? "停用" : "恢复");
 const stateOf = (action: Action) => (action === "DISABLE" ? "已停用" : "已启用");
 const alreadyOf = (action: Action) => (action === "DISABLE" ? "已是停用" : "已是启用");
-const scopeOf = (request: RobotStatusPreviewRequest): Scope => (request.scope === "TREE" ? "tree" : (request.userIds?.length ?? 0) === 1 ? "one" : "checked");
+/** 一个机器人的写法只给从行菜单进来的（带 subject）；批量条只勾了一个时仍按勾选的写，标题和名单都从预览来。 */
+const scopeOf = (request: RobotStatusPreviewRequest, subject?: C7StatusSubject): Scope =>
+  request.scope === "TREE" ? "tree" : subject && (request.userIds?.length ?? 0) === 1 ? "one" : "checked";
 const unitOf = (scope: Scope) => (scope === "tree" ? "人" : "个");
 
 /** 这条流程自己的文字（copy.md「## 13」；画板没写到的状态由 ui-c7batch 补，报告里逐条列出）。 */
@@ -136,9 +138,9 @@ function Names({ items, unit, label }: { items: readonly ReactNode[]; unit: stri
     <>
       <ul className="c7b-names" aria-label={label}>{shown.map((item, index) => <li key={index}>{item}</li>)}</ul>
       {items.length > NAMES_SHOWN && (
-        <button type="button" className="c7b-more" aria-expanded={all} onClick={() => setAll((value) => !value)}>
+        <Button size="sm" variant="ghost" className="c7b-more" aria-expanded={all} onClick={() => setAll((value) => !value)}>
           {all ? C7_STATUS_TEXT.showLess : C7_STATUS_TEXT.showAll(items.length, unit)}
-        </button>
+        </Button>
       )}
     </>
   );
@@ -198,11 +200,13 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
 
   const returnFocus = useCallback(() => (trigger.current?.isConnected ? trigger.current : null), []);
   const close = () => setFlow(null);
+  /** 已经有过一次提交（结果面板、重试）后关掉：清勾选、重读列表，让已成功的人显示成新状态。 */
+  const done = () => { setFlow(null); onSettled?.(); };
 
   let node: ReactNode = null;
   if (flow?.step === "confirm") {
     const { request, subject, preview, phase, error } = flow;
-    const scope = scopeOf(request);
+    const scope = scopeOf(request, subject);
     const unit = unitOf(scope);
     const action = request.action;
     const T = C7_STATUS_TEXT;
@@ -260,12 +264,11 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
     );
   } else if (flow?.step === "result") {
     const { request, subject, result, commandKey } = flow;
-    const scope = scopeOf(request);
+    const scope = scopeOf(request, subject);
     const unit = unitOf(scope);
     const action = request.action;
     const T = C7_STATUS_TEXT;
     const nickname = subject?.nickname ?? result.succeeded[0]?.nickname ?? result.failed[0]?.nickname ?? result.skipped[0]?.nickname ?? "";
-    const done = () => { setFlow(null); onSettled?.(); };
     node = (
       <Modal
         className="rd-confirm c7b-result-modal"
@@ -310,8 +313,8 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
       </Modal>
     );
   } else if (flow?.step === "retry") {
-    const { request, failed, succeededCount, phase, error } = flow;
-    const scope = scopeOf(request);
+    const { request, subject, failed, succeededCount, phase, error } = flow;
+    const scope = scopeOf(request, subject);
     const unit = unitOf(scope);
     const action = request.action;
     const T = C7_STATUS_TEXT;
@@ -330,7 +333,7 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
         error={error}
         phase={phase}
         returnFocus={returnFocus}
-        onCancel={close}
+        onCancel={done}
         onConfirm={(note) => {
           // TODO(impl-c7cmd): 新的操作编号（OP-107：只重试失败的），setRobotStatus({ action, userIds: failed.map(f => f.userId), operationNote: note }, newRobotCommandKey())，
           //   结果同样用 setFlow({ step: "result", … })；全部成功时提示并 onSettled()。
