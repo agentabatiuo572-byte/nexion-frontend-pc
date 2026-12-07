@@ -116,7 +116,7 @@ const robotDetail: Guard<Checked<typeof robotDetailShape>> = (value): value is C
   robotDetailShape(value) && (value.phoneNotice?.kind !== "NO_NUMBER" || value.phoneFull === null);
 
 const device = shape({
-  deviceId: id, skuId: id, productName: text, phoneDevice: boolean, purchasedAt: date, status: text,
+  deviceId: id, skuId: text, productName: text, phoneDevice: boolean, purchasedAt: date, status: text,
   slotState: oneOf("ACTIVE", "INVENTORY"), dailyUsdt: decimal, dailyUvt: decimal, totalUsdt: decimal, totalUvt: decimal,
 });
 const withdrawalFields = {
@@ -134,7 +134,7 @@ const ambassadorApplication = shape({
 });
 const robotOptions = shape({
   supportAgents: list(supportAgent),
-  products: list(shape({ skuId: id, name: text, phoneDevice: boolean, priceUsdt: decimal, dailyUsdt: decimal, dailyUvt: decimal })),
+  products: list(shape({ skuId: text, name: text, phoneDevice: boolean, priceUsdt: decimal, dailyUsdt: decimal, dailyUvt: decimal })),
   tags: list(tag),
   payoutNetworks: list(network),
 });
@@ -267,7 +267,7 @@ export type RobotBalanceRequest = RobotOperationNote & {
 export type RobotRankPreviewRequest = { rank: RobotRank };
 export type RobotRankRequest = RobotRankPreviewRequest & RobotOperationNote;
 export type RobotGrantDevicesRequest = RobotOperationNote & {
-  skuId: number; quantity: number; purchasedAt: string; settleUpline?: boolean;
+  skuId: string; quantity: number; purchasedAt: string; settleUpline?: boolean;
 };
 export type RobotDailyEarningRequest = RobotOperationNote & { dailyUsdt: string; dailyUvt: string };
 export type RobotBackfillRequest = RobotOperationNote & { days: number };
