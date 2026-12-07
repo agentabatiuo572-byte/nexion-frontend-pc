@@ -90,7 +90,7 @@ export function C7SponsorConfirm({ detail, phase, error, returnFocus, onClose }:
   const to = next === NONE ? T.none : next ? next.nickname : null;
 
   return (
-    <C7Confirm title={T.sponsorTitle(detail.nickname)} impact={impact}
+    <C7Confirm adjust title={T.sponsorTitle(detail.nickname)} impact={impact}
       facts={[
         { label: T.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
         { label: T.sponsor, value: to !== null && !same ? <Change from={from} to={to} /> : from },

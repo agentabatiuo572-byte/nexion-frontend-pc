@@ -32,8 +32,8 @@ const robotFact = (detail: RobotDetail) => ({ label: T.robot, value: <C7RobotNam
 /** 越南业务日（UTC+7）的 YYYY-MM-DD：设备购买日期和补历史收益都按它（PRD 6.3 日期口径）。 */
 export const vietnamDay = (timestamp: number) => new Date(timestamp + 7 * 3_600_000).toISOString().slice(0, 10);
 
-/** 设备在表格和标题里的编号。TODO(contract)：Device 只有 deviceId，没有画板上的「DV80012345-01」这种编号，契约定了再换（报告 NEEDS DECISION）。 */
-export const deviceCode = (device: Device) => String(device.deviceId);
+/** 设备在表格和标题里的编号：instanceNo，和 E5 显示的设备编号一致（PRD #310）。 */
+export const deviceCode = (device: Device) => device.instanceNo;
 
 /** 售价 × 数量：按十进制原文算，不经过浮点（TX-20 不舍入）。 */
 function times(price: string, quantity: number) {
@@ -217,7 +217,7 @@ export function C7DailyEarningConfirm({ detail, device, phase, error, returnFocu
   const same = !usdtProblem && !uvtProblem && Number(usdt) === Number(device.dailyUsdt) && Number(uvt) === Number(device.dailyUvt);
   const blocked = usdtProblem || uvtProblem;
   return (
-    <C7Confirm title={T.dailyTitle(deviceCode(device))} impact={T.dailyImpact}
+    <C7Confirm adjust title={T.dailyTitle(deviceCode(device))} impact={T.dailyImpact}
       facts={[robotFact(detail), { label: T.colDevice, value: `${device.productName} · ${deviceCode(device)}` }]}
       confirmLabel={T.dailyConfirm}
       blockedReason={same ? T.dailySame : blocked ? <span className="rd-sr-only">{blocked}</span> : undefined}

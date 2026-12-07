@@ -116,7 +116,7 @@ const robotDetail: Guard<Checked<typeof robotDetailShape>> = (value): value is C
   robotDetailShape(value) && (value.phoneNotice?.kind !== "NO_NUMBER" || value.phoneFull === null);
 
 const device = shape({
-  deviceId: id, skuId: text, productName: text, phoneDevice: boolean, purchasedAt: date, status: text,
+  deviceId: id, instanceNo: text, skuId: text, productName: text, phoneDevice: boolean, purchasedAt: date, status: text,
   slotState: oneOf("ACTIVE", "INVENTORY"), dailyUsdt: decimal, dailyUvt: decimal, totalUsdt: decimal, totalUvt: decimal,
 });
 const withdrawalFields = {
