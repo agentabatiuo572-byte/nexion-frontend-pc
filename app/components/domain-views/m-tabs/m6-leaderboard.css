@@ -8,6 +8,17 @@
 /* 榜单口径：筛选栏右端一行短语加问号。 */
 .m6-page .m6-board-line { display: inline-flex; align-items: center; gap: var(--rd-space-2); color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 
+/* 时间段（B260）：快捷项和「自定义」一组分段，旁边一句弱字（不分时间段、数据起点）；自定义的起止日期另起一行，「应用」紧跟日期，未应用的提示紧跟「应用」（ST-18、ST-20）。 */
+.m6-page .m6-range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2) var(--rd-space-3); min-width: 0; }
+.m6-page .m6-range-note { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; }
+/* 「当前绑定客户」：整组置灰，看得出不能点，「不分时间段」说明为什么。 */
+.m6-page .m6-range[data-off] .rd-segs { opacity: .55; }
+.m6-page .m6-range-custom { padding-top: var(--rd-space-1); }
+.m6-page .m6-range-custom .rd-input[type="date"] { width: 160px; }
+.m6-page .m6-range-unapplied { color: var(--rd-warn); }
+.m6-page .m6-range-start { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.m6-page .m6-range-rule { margin-left: auto; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; }
+
 /* 头像：和 M1、M3 一样的圆形，读不到图写姓名首字。 */
 .m6-avatar { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: var(--rd-brand-soft); color: var(--rd-text); font-size: var(--rd-text-body); font-weight: var(--rd-weight-semibold); }
 .m6-avatar[data-size="lg"] { width: 48px; height: 48px; font-size: var(--rd-text-section); }
@@ -47,8 +58,14 @@
 .m6-page .m6-podium > li[data-rank="1"] .m6-podium-card { border-color: var(--rd-role-1); }
 .m6-page .m6-podium > li[data-rank="1"] .m6-podium-rank b { color: var(--rd-role-1); }
 :root[data-theme="light"] .m6-page .m6-podium > li[data-rank="1"] .m6-podium-rank b { color: var(--rd-text); }
-.m6-page .m6-podium-more { display: flex; align-items: center; gap: var(--rd-space-1); margin: var(--rd-space-3) 0 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
-.m6-page .m6-podium-more .rd-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+/* 只有 1、2 位成绩大于 0：卡片照三张的列宽排，空出的列写一句原因，弱字、竖直居中，不画占位卡。 */
+.m6-page .m6-podium-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--rd-space-4); align-items: center; }
+.m6-page .m6-podium-row > .m6-podium { grid-column: span 2; --m6-cols: 2; max-width: none; }
+.m6-page .m6-podium-row[data-count="1"] > .m6-podium { grid-column: span 1; --m6-cols: 1; }
+.m6-page .m6-podium-rest { margin: 0; padding-inline: var(--rd-space-4); grid-column: span 1; color: var(--rd-text-3); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.m6-page .m6-podium-row[data-count="1"] > .m6-podium-rest { grid-column: span 2; }
+/* 标题行右侧的「还有 n 位并列，查看全部排名」：次文字色，不加箭头（VS-06）。 */
+.m6-page .m6-podium-panel .rd-panel-actions .rd-link { padding: 0; border: 0; background: none; font: inherit; font-size: var(--rd-text-aux); color: var(--rd-text-2); cursor: pointer; }
 
 /* 全部排名：搜索在面板标题行右边。 */
 .m6-page .m6-search { display: flex; align-items: center; gap: var(--rd-space-2); }

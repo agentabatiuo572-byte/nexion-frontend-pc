@@ -5,7 +5,7 @@
  * 数字写法：金额按后端原值，千分位，去掉补的末尾 0，同一组按最多的小数位对齐（至少两位），不舍入、不缩写；人数千分位。
  */
 import { useState, type ReactNode } from "react";
-import { ArrowRight, ListOrdered, Trophy } from "lucide-react";
+import { ListOrdered, Trophy } from "lucide-react";
 import { BlockState, Button, Cell, Explain, Fact, Facts, Notice, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { SupportBoardCount, SupportBoardKey, SupportBoardQualification, SupportBoardRow } from "./support-leaderboard";
 import { amountDisplay } from "@/lib/format";
@@ -15,6 +15,10 @@ import { perfCountText, perfNote, perfText, type BoardExtra, type PerfCount, typ
 /* ---------------- 名字和口径 ---------------- */
 
 export const BOARD_LABEL: Record<SupportBoardKey, string> = { netContribution: "业绩额", firstPayment: "首充人数", customers: "当前绑定客户" };
+
+export function referenceMonthNote(month?: string) {
+  return `业绩额、首充人数是${month ? ` ${month} ` : "这个月"}的参考数。`;
+}
 
 /** 三类榜各一句话：只写数据（跟不跟月份、单位），怎么算收进问号。 */
 export const BOARD_DEFINITION: Record<SupportBoardKey, { line: string; rows: { k: string; v: string }[] }> = {
@@ -37,7 +41,36 @@ export const BOARD_DEFINITION: Record<SupportBoardKey, { line: string; rows: { k
     line: "现在的数 · 人",
     rows: [
       { k: "算谁", v: "发布时名下有效绑定的客户，同一位客户只算一次；不是这个月新增。" },
-      { k: "时间", v: "每次发布时重新数，不随所选月份变；表里的业绩额、首充人数是这个月的参考数。" },
+      { k: "时间", v: `每次发布时重新数，不随所选月份变；表里的${referenceMonthNote()}` },
+    ],
+  },
+};
+
+/** 后端新版（按时间段看）上线后的说法：照 PRD「给运营和客服看的规则」，口径不变，句子改短。 */
+export const BOARD_DEFINITION_RANGE: Record<SupportBoardKey, { line: string; rows: { k: string; v: string }[] }> = {
+  netContribution: {
+    line: "按所选时间段 · USDT · 以实际结算为准",
+    rows: [
+      { k: "业绩额", v: "客户入金减客户提现，可以是负数，只算 USDT；以系统入账为准。" },
+      { k: "客户入金", v: "链上和银行卡充值到账，加链上或银行卡付款的合格购机（按业务价），同一笔只算一次。余额购机、余额退款、人工加款、奖励不算。" },
+      { k: "客户提现", v: "成功的提现，按钱包实际扣的，含手续费；处理中、失败、被拒、已退回的不算。" },
+      { k: "更正", v: "充值更正、撤销和已核实的直付退款，记在确认那天，冲回原来那笔的客服和组；撤销记减，恢复记加。" },
+      { k: "算给谁", v: "发生时绑定的客服和所在的组；客户后来换客服或调组，已发生的不跟着走。" },
+    ],
+  },
+  firstPayment: {
+    line: "按所选时间段 · 人",
+    rows: [
+      { k: "算谁", v: "客户第一次付款（成功充值或付费购机）在所选时间段里；每位客户只算一次。" },
+      { k: "算给谁", v: "付款时这位客户的专属客服。" },
+      { k: "不计入", v: "付款历史查不清，或查不清这笔归谁的客户。" },
+    ],
+  },
+  customers: {
+    line: "现在的数 · 人",
+    rows: [
+      { k: "算谁", v: "截至这一版数据时间，名下有效绑定的客户，同一位客户只算一次。" },
+      { k: "时间", v: "不分时间段，每次发布时重新数。" },
     ],
   },
 };
@@ -112,19 +145,23 @@ export function QualificationTag({ row, always = false }: { row: SupportBoardRow
 /* ---------------- 前三名 ---------------- */
 
 /** 前三名卡只写名次、姓名和组，不写成绩：成绩只在全部排名里写一次（ST-74、DP-61）。 */
-export function Podium({ rows, total, status, onOpen, onViewAll }: {
+export function Podium({ rows, total, status, onOpen, onViewAll, positiveOnly = false, board, participants = 0 }: {
   rows: SupportBoardRow[];
   total: number;
+  /** 后端新版：前三名只放成绩大于 0 的人（B260 第 5 条）。旧版照旧。 */
+  positiveOnly?: boolean;
+  board?: SupportBoardKey;
+  /** 这一版参榜人数：有人参榜、前三名却空着，就是没人成绩大于 0。 */
+  participants?: number;
   status: { kind: "ready" } | { kind: "loading" };
   onOpen: (id: string) => void;
   onViewAll: () => void;
 }) {
   const more = rows.length ? Math.max(0, total - rows.length) : 0;
-  return <Panel title="前三名" icon={Trophy} tone="role-1" className="m6-podium-panel"
-    explain="同一版榜单里成绩最好的前三个名次；成绩相同的并列，最多列 4 位。">
-    {status.kind === "loading" ? <BlockState state="loading" title="正在加载前三名…" />
-      : rows.length === 0 ? <BlockState state="empty" title="这个范围还没有排出名次的客服" />
-      : <ol className="m6-podium" data-count={rows.length}>
+  // 只有 1、2 位成绩大于 0 时，卡片照三张的宽度排，空出来的位置写一句为什么（版面不塌，也不造假卡）；参榜的只有这一两位时也一样（PRD「前三名」，12-08 补定）。
+  const rest = positiveOnly && rows.length > 0 && rows.length < 3
+    ? board === "customers" ? "其余客服还没有绑定客户" : "其余客服这段时间还没有业绩" : undefined;
+  const list = <ol className="m6-podium" data-count={rows.length}>
         {rows.map((row) => {
           const account = agentAccount(row);
           // 账号单独一行，完整显示；回包有账号时名字在卡内换行，不省略（B259）。账号和名字相同时只写名字这一份（data-whole），它也要完整。
@@ -138,8 +175,18 @@ export function Podium({ rows, total, status, onOpen, onViewAll }: {
             </button>
           </li>;
         })}
-      </ol>}
-    {more > 0 && <p className="m6-podium-more"><button type="button" className="rd-link" onClick={onViewAll}>还有 {more} 位并列，查看全部排名</button><ArrowRight size={14} aria-hidden /></p>}
+      </ol>;
+  // 「查看…」放在标题行右侧，不加箭头（VS-06）。
+  return <Panel title="前三名" icon={Trophy} tone="role-1" className="m6-podium-panel"
+    actions={more > 0 ? <button type="button" className="rd-link" onClick={onViewAll}>还有 {more} 位并列，查看全部排名</button> : undefined}
+    explain={positiveOnly ? "同一版榜单里成绩大于 0 的前三个名次；成绩相同的并列，最多列 4 位。" : "同一版榜单里成绩最好的前三个名次；成绩相同的并列，最多列 4 位。"}>
+    {status.kind === "loading" ? <BlockState state="loading" title="正在加载前三名…" />
+      // 空着时标题照 PRD 原文，下面一句写下一步（ST-33、DP-42）。
+      : rows.length === 0 ? positiveOnly && participants > 0
+        ? <BlockState state="empty" title={board === "customers" ? "还没有客服绑定客户" : "这段时间还没有业绩"} detail={board === "customers" ? "客服名下有了绑定客户，就会排进这里。" : "可以换个时间段看看。"} />
+        : <BlockState state="empty" title="这个范围还没有排出名次的客服" detail="有客服排出名次后，前三名会显示在这里。" />
+      : rest ? <div className="m6-podium-row" data-count={rows.length}>{list}<p className="m6-podium-rest">{rest}</p></div>
+      : list}
   </Panel>;
 }
 
@@ -174,8 +221,10 @@ export function previousGapText(extra: BoardExtra | undefined, board: SupportBoa
   return board === "netContribution" ? <>{flowShown(amountDisplay(gap.value))} USDT</> : `${countText(gap.value)} 人`;
 }
 
-export function RankingTable({ board, state, perf, extra, delivered, mine, openId, mergedId, privateRead, onOpen, onCustomers }: {
+export function RankingTable({ board, movement: showMovement = true, state, perf, extra, delivered, mine, openId, mergedId, privateRead, onOpen, onCustomers }: {
   board: SupportBoardKey;
+  /** 名次变化：后端新版只在「本月」给，其他时间段整项不显示，不留空也不写「—」（第 6 条）。 */
+  movement?: boolean;
   state: BoardTableState;
   /** 这一行的业绩额、入金合计、提现合计。 */
   perf: (agentId: string) => PerfTotals;
@@ -229,6 +278,11 @@ export function RankingTable({ board, state, perf, extra, delivered, mine, openI
   const viewButton = (row: SupportBoardRow) => <Td sticky="end"><Button size="sm" onClick={() => onOpen(row.id)}>查看成绩<span className="rd-sr-only">：{agentText(row)}</span></Button></Td>;
   const groupNote = (row: SupportBoardRow) => <>{row.groupName || "待分组"}<QualificationTag row={row} /></>;
   const mineGap = mine && previousGapText(extra(mine.id), board);
+  /** 名次格第二行的名次变化：普通行和「我的成绩」共用；movement 为 false 时整项不写。 */
+  const moveNote = (row: SupportBoardRow) => {
+    const text = showMovement && row.rankStatus === "confirmed" ? movementText(row) : undefined;
+    return text ? <span className="m6-move" data-kind={row.movement.kind}>{text.replace("较上一业务日", "").replace("和上一业务日", "")}</span> : undefined;
+  };
   return <Table label="全部排名" className="m6-table">
     <thead><tr>
       <Th data-col="rank">名次</Th>
@@ -242,7 +296,7 @@ export function RankingTable({ board, state, perf, extra, delivered, mine, openI
     </tr></thead>
     {mine && state.kind === "ready" && state.rows.length > 0 && <tbody className="m6-mine">
       <Tr onOpen={() => onOpen(mine.id)} selected={openId === mine.id} mark="hit">
-        <Td><Cell main={<span className="m6-mine-title">我的成绩</span>} /></Td>
+        <Td><Cell main={<span className="m6-mine-title">我的成绩</span>} sub={moveNote(mine)} /></Td>
         <Td>{identity(mine, mergedId === mine.id ? undefined : mineGap ? <>离前一名差 {mineGap}</> : groupNote(mine))}</Td>
         {metricCells(mine)}
         {viewButton(mine)}
@@ -253,10 +307,9 @@ export function RankingTable({ board, state, perf, extra, delivered, mine, openI
         : state.rows.length === 0 ? <TableMessage columns={COLUMNS}>{state.empty}</TableMessage>
         : state.rows.map((row) => {
           const self = row.id === state.selfId;
-          const movement = movementText(row);
           return <Tr key={row.id} onOpen={() => onOpen(row.id)} selected={openId === row.id} mark={self ? "hit" : undefined} data-self={self ? "true" : undefined}>
             <Td><Cell main={row.rankStatus === "confirmed" && row.rank !== null ? <span className="m6-rank">{row.isTied && <small>并列第</small>}{row.rank}</span> : shown("—")}
-              sub={row.rankStatus === "confirmed" && movement ? <span className="m6-move" data-kind={row.movement.kind}>{movement.replace("较上一业务日", "").replace("和上一业务日", "")}</span> : undefined} /></Td>
+              sub={moveNote(row)} /></Td>
             <Td>{identity(row, groupNote(row), self)}</Td>
             {metricCells(row)}
             {viewButton(row)}
@@ -288,8 +341,8 @@ export function BoardPager({ page, pages, total, pageSize, loading, onPage, onPa
   </div>;
 }
 
-export function RankingPanel({ children, search }: { children: ReactNode; search: ReactNode }) {
-  return <Panel title="全部排名" icon={ListOrdered} tone="role-3" flush actions={search} className="m6-ranking-panel">{children}</Panel>;
+export function RankingPanel({ children, search, sub }: { children: ReactNode; search: ReactNode; sub?: ReactNode }) {
+  return <Panel title="全部排名" icon={ListOrdered} tone="role-3" flush sub={sub} actions={search} className="m6-ranking-panel">{children}</Panel>;
 }
 
 /* ---------------- 公开成绩 ---------------- */
@@ -317,9 +370,11 @@ function itemValue(text: string, unit: string, state: ItemState) {
   return <>{text === "—" ? <span className="m6-dash">—</span> : <>{text}<span className="rd-fact-unit">{" "}{unit}</span></>}<span className="m6-fact-note">{state.note}</span></>;
 }
 
-export function PerformanceBody({ row, board, month, perf, extra }: {
+export function PerformanceBody({ row, board, movement: showMovement = true, month, perf, extra }: {
   row: SupportBoardRow;
   board: SupportBoardKey;
+  /** 名次变化不显示时整项不出现（第 6 条）。 */
+  movement?: boolean;
   month: string;
   perf: PerfTotals;
   /** 同一版详情回包中的 B167 数据。 */
@@ -356,7 +411,7 @@ export function PerformanceBody({ row, board, month, perf, extra }: {
     <div className="m6-fact-groups">
       <Facts>
         <Fact k="名次">{row.rankStatus === "confirmed" && row.rank !== null ? rankText(row) : "未定"}</Fact>
-        <Fact k="名次变化">{movement ?? (reason && PENDING_REASONS.includes(reason) ? "待核" : reason) ?? "—"}</Fact>
+        {showMovement && <Fact k="名次变化">{movement ?? (reason && PENDING_REASONS.includes(reason) ? "待核" : reason) ?? "—"}</Fact>}
         {gap && <Fact k="离前一名差">{itemValue(gap.text, board === "netContribution" ? "USDT" : "人", gap.state)}</Fact>}
       </Facts>
       <Facts>
