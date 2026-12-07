@@ -47,6 +47,7 @@ import { m1CustomerCode } from "./m1-customer-code";
 import { scopedDraftSlot, identifySavedCustomer, supportLengthHint, blocksNewSend, failedDraftCopies, closeFailedDraft, restoreFailedDraft, SUPPORT_MESSAGE_MAX_LENGTH, refusedMessage, firstPendingKey, originalCustomerId, parseConversations, redactCustomerSends, sendJournal, pendingMessages, pendingSendCustomers, readSavedSends, recoveryKey, rememberPending, replySlot, useSendJournalRevision, validCustomerId, type MessageLocator, type Pending, type SavedSend, type StoredMessage } from "./m-message-journal";
 export { validCustomerId } from "./m-message-journal";
 import "./m3-dedicated-chat.css";
+import { ROBOT_WRITE_BLOCKED, RobotBadge } from "../c7/robot-badge";
 import { useM3MessagePages } from "./use-m3-message-pages";
 
 type Intent = "SERVICE" | "MAINTENANCE";
@@ -576,7 +577,6 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const canOpenRobotAdmin = reach("/users/robots");
   const selectedRobotKey = selected?.profile?.uid && selected.profile.uid !== "—" ? selected.profile.uid : selected?.customerId;
   const robotAdminHref = selectedIsRobot && canOpenRobotAdmin && selectedRobotKey ? `/users/robots/${encodeURIComponent(selectedRobotKey)}` : undefined;
-  void isRobotConversation;
   void robotAdminHref;
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const identityMemory = useRef<{ scope: string; rows: Map<string, NonNullable<typeof messagePages.page>["customerIdentity"]> }>({ scope: pageScope, rows: new Map() });
@@ -2410,7 +2410,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     ...(selected && canWriteM3 && selected.ownerAdminId === adminId ? [{ key: "archive", label: selected.archived ? "撤销归档" : "归档", disabledReason: actionChecking ? "正在核对客户归属…" : sharedWriteBlock ?? archiveMemberBlock(archiveMembers(selected)) ?? (!selected.archived && allReplyTargets.length ? "客户还有消息没回，先回复才能归档" : undefined), onSelect: () => void archiveOne(selected) }] : []),
     ...(canReviewAll && selected?.customerId ? selectedUnbound
       ? [{ key: "pool", label: "前往待绑定客户池", onSelect: () => window.location.assign("/service/overview?view=pool") }]
-      : canTransfer ? [{ key: "transfer", label: "正式转绑客户", onSelect: () => { if (selected.robot) return; window.location.assign(`/service/overview?customerId=${encodeURIComponent(selected.customerId!)}&action=transfer`); } }] : [] : []),
+      : canTransfer ? [{ key: "transfer", label: "正式转绑客户", disabledReason: selected.robot ? ROBOT_WRITE_BLOCKED : undefined, onSelect: () => { if (selected.robot) return; window.location.assign(`/service/overview?customerId=${encodeURIComponent(selected.customerId!)}&action=transfer`); } }] : [] : []),
   ];
   const inboxMenu: MoreMenuItem[] = [
     { key: "timeout", label: "超时策略", disabledReason: canReadTimeout ? undefined : "需要会话查看权限", onSelect: () => void openTimeout() },
@@ -2512,6 +2512,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
                   <span id={previewId} className="m3s-row-preview" data-user-content="" title={fullPreview}>{kind === "IMAGE" ? "[图片]" : kind === "SKU" ? "[商品推荐]" : kind === "LINK" ? "[页面链接]" : message?.text || convo.lastPreview || (hasMessage === false ? "尚无人工消息" : "消息摘要暂不可用")}</span>
                   <span className="m3s-row-meta">
                     <StatusTag tone={tagTone} explain={STATE_HELP[timeoutLabel ? "late" : replyLabel]}>{timeoutLabel || replyLabel}</StatusTag>
+                    {isRobotConversation(convo) && <RobotBadge />}
                     {(holdText || !timeoutLabel) && <span className="m3s-row-owner" data-hold={holdText ? (convo.holder?.adminId === adminId ? "mine" : "other") : undefined} title={holdText || `${convo.archived ? "已归档" : conversationStateLabel(convo.status)} · ${ownerLabel(convo.owner)}`}>{holdText || `${convo.archived ? "已归档" : conversationStateLabel(convo.status)} · ${ownerLabel(convo.owner)}`}</span>}
                     {convo.unread > 0 && <span className="m3s-unread" aria-label={`${convo.unread} 条未读`}>{convo.unread}<span className="sr-only"> 条未读</span></span>}
                   </span>

@@ -78,6 +78,7 @@ import { RecoveryPanel, SETTLED_REJECTED, receiptExplain, receiptFact, receiptRe
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { COUNT_LABELS, COUNTS_RULE, CountsExplain, CountsFacts, CountsNotice, CountsRetryButton, InviterValue, countText, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
 import { SupportAdvisorValue } from "@/app/components/support-advisor-view";
+import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotBadge } from "@/app/components/domain-views/c7/robot-badge";
 import { inviterDetailView, referralCountsView } from "@/app/components/invitation/wiring";
 import "./user-detail.css";
 
@@ -1003,7 +1004,6 @@ export default function UserDetailPage() {
   const c3UserId = typeof userId === "string" || (typeof userId === "number" && Number.isSafeInteger(userId)) ? String(userId) : "";
   const userNo = asText(profile?.userNo ?? summary.userNo);
   const robotAdminHref = canOpenRobotAdmin && userNo !== "—" ? `/users/robots/${encodeURIComponent(userNo)}` : null;
-  void robotAdminHref;
   const nickname = asText(profile?.nickname, "用户详情");
   const displayNickname = userNicknameText(nickname, profile?.phoneMasked);
   const reportTabRead = useContext(PageTabDetailRead);
@@ -1807,8 +1807,8 @@ export default function UserDetailPage() {
       if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
       if (!deviceId || FINAL_DEVICE_STATUS.includes(asText(row.status, "").toUpperCase())) return "—";
       return <Cell full main={<span className="rd-row-actions">
-        <Button size="sm" disabledReason={deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "replace")}>回收并记录置换</Button>
-        <Button size="sm" variant="danger-outline" disabledReason={deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "recycle")}>设备回收</Button>
+        <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "replace")}>回收并记录置换</Button>
+        <Button size="sm" variant="danger-outline" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "recycle")}>设备回收</Button>
       </span>} sub={deviceBlock(deviceId)} />;
     } }] : []),
   ];
@@ -1836,7 +1836,7 @@ export default function UserDetailPage() {
       const blocked = methodBlock(method);
       const trialBlock = method.trialGuard ? "这张卡有历史试用关联记录，暂时不能解绑。" : undefined;
       const visibleBlock = blocked ?? (trialBlock ? undefined : staleWriteReason);
-      return <Cell full sub={visibleBlock} main={<Button size="sm" disabledReason={visibleBlock ?? trialBlock} onClick={() => openUnbind(method)}>解绑</Button>} />;
+      return <Cell full sub={visibleBlock} main={<Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : visibleBlock ?? trialBlock} onClick={() => openUnbind(method)}>解绑</Button>} />;
     } }] : []),
   ];
 
@@ -1909,7 +1909,7 @@ export default function UserDetailPage() {
       <PageHeader pageId={supportScope ? "C1S" : "C1D"} title={displayNickname}
         summary={supportScope ? "这个客户的资料、资金、设备和记录。" : "这个用户的资料、资金、设备和记录。"}
         back={<Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> {returnLabel}</Link>}
-        status={<StatusTag tone={statusTone(status)} icon={STATUS_ICON[status]} filled>{statusLabel(status)}</StatusTag>}
+        status={<><StatusTag tone={statusTone(status)} icon={STATUS_ICON[status]} filled>{statusLabel(status)}</StatusTag>{isRobot && <RobotBadge />}</>}
         level={`用户分层 ${asText(profile.userLevel)} · 团队等级 ${asText(profile.vRank)}`}
         facts={[
           { label: "用户编码", value: <span data-mono>{userNo}</span> },
@@ -1931,6 +1931,8 @@ export default function UserDetailPage() {
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? `你只能查看；修改需要「${permName("user_c1hub_write")}」等权限` : undefined}
         guideExtra={hiddenNote ? <p>这个账号看不到的区块不显示：{hiddenNote}。</p> : undefined} />
 
+      {/* 机器人只读：原因只在这里说一次，下面的写按钮灰掉，悬停看同一句（OP-126、OP-127，画板 15b）。 */}
+      {isRobot && <Notice tone="neutral" title={ROBOT_WRITE_BLOCKED} action={<RobotAdminLink href={robotAdminHref} />}>这页的写入口对机器人都不可用，下面灰掉的按钮都是这个原因。</Notice>}
       {conclusion}
       {recoveryPanel}
       {writeResultNotice}
@@ -1950,10 +1952,10 @@ export default function UserDetailPage() {
 
       {hasEntries && <Panel title="处理入口" icon={UserCog} tone="role-3" explain={<><p>账户和资金操作到对应页面办，办完回到这页点「刷新」。</p><p>{inPageWrites ? `这个账号在这页能${inPageWrites}。` : "这个账号在这页不能改任何内容。"}</p></>} actions={<>
             {/* 写去那里能办的事（PRD §6.6-6）：正常账户、当前账号有冻结权时写「冻结账户」，其余写页面名；条件和账户操作页的「冻结」按钮同一个。 */}
-            {canReadC2 && <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</span></Link>}
-            {canReadC3 && /^[1-9]\d*$/.test(c3UserId) && <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/assets", query: { userCode: userNo, userId: c3UserId, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">调整余额</span></Link>}
-            {canReadC5 && <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/security", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">安全与登录设备</span></Link>}
-            {canWriteC1 && <Button size="sm" disabledReason={!c3UserId ? "读不到用户号，刷新后再试" : nicknameBlock} onClick={openNicknameReset}>重置昵称</Button>}
+            {canReadC2 && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</span></Link>)}
+            {canReadC3 && /^[1-9]\d*$/.test(c3UserId) && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>调整余额</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/assets", query: { userCode: userNo, userId: c3UserId, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">调整余额</span></Link>)}
+            {canReadC5 && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>安全与登录设备</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/security", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">安全与登录设备</span></Link>)}
+            {canWriteC1 && <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : !c3UserId ? "读不到用户号，刷新后再试" : nicknameBlock} onClick={openNicknameReset}>重置昵称</Button>}
       </>}>
         <div className="rd-detail-entries">
           {canWriteC1 && nicknameBlock && <p className="rd-toolbar-note">{nicknameBlock}</p>}
@@ -2004,7 +2006,7 @@ export default function UserDetailPage() {
               {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
             </Block>}
             {paymentSecurityPort && <div className="rd-detail-block">
-              <PaymentSecurityBlock key={`${readKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={`${displayNickname} · ${userNo}`} reloadKey={reloadTick} canRelease={canReleasePayment} writeBlockedReason={profileWriteBlockedReason} onWriteBusy={setPaymentWriteBusy}
+              <PaymentSecurityBlock key={`${readKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={`${displayNickname} · ${userNo}`} reloadKey={reloadTick} canRelease={canReleasePayment} writeBlockedReason={isRobot ? ROBOT_WRITE_BLOCKED : profileWriteBlockedReason} onWriteBusy={setPaymentWriteBusy}
                 onState={onPaymentSecurity} onRetry={() => keepFoldOpen("security")} />
             </div>}
             {!supportScope && <Block id="hub-payment-methods" title="支付方式" {...listProps("payment")} section={{ sourceStatus: "READY" }} failure={paymentError} failureRetry={{ onRetry: () => { keepFoldOpen("security"); void loadPaymentMethods(); }, retrying: paymentLoading }} reloading={paymentLoading && !!paymentError}
@@ -2152,8 +2154,8 @@ export default function UserDetailPage() {
         footer={currentDevice && currentDeviceWritable
           ? <Decision note={deviceBlock(asNumber(currentDevice.id))}
               explain="两个操作都让设备回收并离线，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，不能撤销；设备回收不留单，回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效；手机不能撤销。"
-              danger={<Button variant="danger-outline" disabledReason={deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "recycle")}>设备回收</Button>}
-              others={<>{goLink}<Button disabledReason={deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "replace")}>回收并记录置换</Button></>} />
+              danger={<Button variant="danger-outline" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "recycle")}>设备回收</Button>}
+              others={<>{goLink}<Button disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "replace")}>回收并记录置换</Button></>} />
           : canReadNotificationEvidence && Number.isSafeInteger(currentNotificationId) && currentNotificationId > 0
             ? <Decision primary={<Button onClick={() => { setRecord(null); setNotificationEvidence({ userKey, authEpoch, id: currentNotificationId }); }}>查看时间证据</Button>} />
             : goLink ? <Decision primary={goLink} /> : undefined}>

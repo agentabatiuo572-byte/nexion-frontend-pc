@@ -197,3 +197,6 @@
 .m1-funds-no-tip{max-width:none;white-space:nowrap;font-family:var(--rd-font-mono)}
 /* 顶部身份卡：「手机号 号码」单独一行，标签和号码不拆开。 */
 .m3-profile-phone { white-space: nowrap; }
+
+/* 机器人客户：资料入口下面写一次原因，跟着去机器人管理的入口（画板 15c）。 */
+.m3-profile-robot { display: flex; flex-direction: column; align-items: flex-start; gap: var(--rd-space-1); margin-top: var(--rd-space-3); }

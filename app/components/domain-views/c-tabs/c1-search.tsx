@@ -12,7 +12,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
-  BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
+  BlockState, Button, Cell, Check, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
   Fold, Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
   useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
@@ -59,6 +59,7 @@ import {
 } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { CustomerCell, withCustomerNotice } from "../customer-cell";
+import { ROBOT_EXPORT_NOTE, ROBOT_WRITE_BLOCKED, RobotNamed } from "../c7/robot-badge";
 
 type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
@@ -934,7 +935,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     const code = textOf(row.userNo, "");
     return canOpenRobotAdmin && code ? `/users/robots/${encodeURIComponent(code)}` : null;
   };
-  void includeRobots; void setIncludeRobots; void robotAdminHref;
+  void robotAdminHref;
   /** 结案后「重新发起」：这位用户在当前列表里、账号还能改时才给，带上原来的查找方式，影响和理由重新核对。 */
   const restartFor = (record: (typeof sponsorPending)[number]["record"]) => {
     const row = rows.find(other => textOf(other.userNo, "") === record.subject.userNo);
@@ -991,6 +992,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       actions={canExport ? (<>
         {/* 按手机号查的结果不能导出：原因常显在按钮左边（OP-126），改草稿时也不收起，不和「条件未应用」挤一处。 */}
         {!pending && phoneExportBlocked && <span className="rd-toolbar-note" data-proof="c1-export-phone-blocked">{phoneExportBlocked}</span>}
+        {/* 列表勾了「含机器人」时，导出仍只给真实用户：常显在按钮左边，不等打开导出框才知道（PRD §6.5、OP-116）。 */}
+        {includeRobots && <span className="rd-toolbar-note">{ROBOT_EXPORT_NOTE}</span>}
         <Button ref={exportButton} icon={<Download size={14} aria-hidden />} disabledReason={pending ? undefined : exportBlocked} onClick={openExport}>
           {pending ? (retryBlocked ? "查看原导出" : "继续原导出") : "导出名单"}
         </Button>
@@ -1064,7 +1067,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     {!canRead ? <BlockState state="denied" title="你的账号不能查找用户" detail="需要「查看用户资料」的权限，请管理员在「运营账号与权限」里开通。" /> : <>
     <StatBand label="用户汇总" fit>
       <Stat icon={Users} tone="role-3" label="注册用户" value={overview ? countText(overview.totalUsers) : "—"} unit={overview ? "人" : undefined}
-        sub={statFailed ? <>统计读取失败 <InlineRetry retrying={overviewLoading} onRetry={() => setOverviewReload((value) => value + 1)} /></> : undefined}
+        sub={statFailed ? <>统计读取失败 <InlineRetry retrying={overviewLoading} onRetry={() => setOverviewReload((value) => value + 1)} /></> : "不含机器人"}
         explain="全部注册账户，不随下面的筛选变。" />
       {canReadRisk && (
         <Stat icon={ShieldAlert} iconTone={riskValue === "暂无评分" ? undefined : "danger"} label="高风险用户" value={riskValue} unit={riskValue === "—" || riskValue === "暂无评分" ? undefined : "人"}
@@ -1146,7 +1149,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           </span>
         </FilterField>
       </>}
-      applied={chips}
+      applied={includeRobots ? [...chips, { key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : chips}
       result={draftChanged ? "条件未应用" : undefined}
       notice={(() => {
         const reason = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
@@ -1160,6 +1163,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           onChange={(event) => setDraftKeyword(event.target.value)} />
       </FilterField>
       <Explain label="搜索支持什么" content={phoneSearch ? SEARCH_EXPLAIN_PHONE : phoneAccess?.status === "ready" && !phoneAccess.full ? SEARCH_EXPLAIN_NO_FULL : SEARCH_EXPLAIN_CODE} />
+      {/* 范围控件，勾上立即重查（ST-16）；默认不含，清除筛选回到不含（ST-21、ST-22）。 */}
+      <Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} />
     </FilterBar>
 
     {/* 整页资金都没加载出来（每行资金块都是 ERROR）：表格上方一条提示，格子里只写弱字（ST-34、ST-40，决定 11）。 */}
@@ -1221,8 +1226,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 {gapped("td", [
                 <Td key="user" sticky="start" className="c1-col-user">
                   {/* 主档：对象（ST-76）。昵称 / 手机号，悬停和聚焦看用户编码，能打开详情时整格可点（customer-cell.tsx）。 */}
-                  <CustomerCell row={{ nickname, userNo: userNo || undefined, phoneFull: row.phoneFull, phoneMasked: row.phoneMasked }}
-                    href={canOpenDetail && userNo ? profileHref(userNo, listReturnTo) : undefined} />
+                  <RobotNamed robot={isRobotRow(row)}>
+                    <CustomerCell row={{ nickname, userNo: userNo || undefined, phoneFull: row.phoneFull, phoneMasked: row.phoneMasked }}
+                      href={canOpenDetail && userNo ? profileHref(userNo, listReturnTo) : undefined} />
+                  </RobotNamed>
                 </Td>,
                 <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
                 showInviter && <Td key="inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
@@ -1249,7 +1256,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                       <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
                       {canChangeInviter && <MoreMenu label={`更多操作 ${userNo}`} items={[{
                         key: "inviter", label: "修改邀请人",
-                        disabledReason: deleted ? "这位用户已删除或已注销，不能修改邀请人。"
+                        disabledReason: isRobotRow(row) ? ROBOT_WRITE_BLOCKED
+                          : deleted ? "这位用户已删除或已注销，不能修改邀请人。"
                           : status === "DISABLED" ? "已注销的用户不能修改邀请人"
                             : sponsorUnavailable ? "暂不可用"
                               : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
