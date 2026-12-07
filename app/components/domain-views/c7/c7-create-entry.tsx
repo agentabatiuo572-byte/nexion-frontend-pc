@@ -12,6 +12,8 @@
  */
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
+import { resumePageNavigation } from "@/app/components/domain-views/i-tabs/i5-writes";
+import { pageNavigation } from "@/lib/nav/leave-navigation";
 import { C7CreateDrawer, type C7CreateSponsor } from "./c7-create-drawer";
 import { c7CanWrite, useC7CommandJournal, type C7Reopen } from "./c7-command";
 import { C7_TEXT, c7DetailPath } from "./c7-text";
@@ -30,7 +32,7 @@ export function useC7CreateEntry(writeBlocked?: string) {
   const drawer = open && (
     <C7CreateDrawer key={open.recovery?.original.commandKey} sponsor={open.sponsor} recovery={open.recovery}
       writeBlocked={writeBlocked} onClose={() => setOpen(null)}
-      onCreated={(userNo) => { setOpen(null); router.push(c7DetailPath(userNo)); }} />
+      onCreated={(userNo) => { setOpen(null); resumePageNavigation(pageNavigation(router, c7DetailPath(userNo))); }} />
   );
   return { openCreate, drawer, reopen, blockedReason: createLocked ? C7_TEXT.writeLocked : writeBlocked };
 }
