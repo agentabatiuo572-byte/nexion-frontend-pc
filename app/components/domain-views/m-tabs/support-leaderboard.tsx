@@ -13,7 +13,7 @@ export type SupportBoardCount = { value: string | null; coverage: SupportBoardCo
 export type SupportBoardAmount = SupportBoardCount & { currency: string; periodLabel: string; sourceVersion: string };
 export type SupportBoardQualification = "ACTIVE" | "DISABLED" | "REMOVED" | "HANDOVER_REQUIRED" | "UNKNOWN";
 export type SupportBoardRow = {
-  id: string; name: string; groupName: string; avatarUrl?: string;
+  id: string; name: string; account?: string; groupName: string; avatarUrl?: string;
   /** Published with every row by the backend; only the preview fixture leaves it out. */
   qualification?: SupportBoardQualification;
   /** Server-authoritative rank and tie state; never inferred from a page or reference amount. */
