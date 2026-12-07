@@ -13,7 +13,7 @@ import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-ti
 import { fetchPendingRobotWithdrawals, fetchRobotDetail, type RobotDetail, type RobotPage, type RobotPendingWithdrawal } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { C7Confirm, C7RobotName, type C7ConfirmError } from "../c7-confirm";
+import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../c7-confirm";
 import "./withdrawals.css";
 
 export interface C7PendingTabProps {
@@ -108,8 +108,8 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
   const [list, setList] = useState<RobotPage<Row> | "error" | null>(null);
   const [loading, setLoading] = useState(true);
   const [openNo, setOpenNo] = useState<string | null>(null);
-  /** 处理完要跳到的位置：重读后打开这一位上的那一条，没有了就关抽屉。 */
-  const [advanceTo, setAdvanceTo] = useState<number | null>(null);
+  /** 处理完或翻页后要打开的位置：换来的新列表（不是 after 那份）到了以后打开这一位上的那一条，没有了就关抽屉。 */
+  const [advanceTo, setAdvanceTo] = useState<{ index: number; after: typeof list } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -125,15 +125,16 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
 
   const rows = list && list !== "error" ? list.records : [];
   useEffect(() => {
-    if (advanceTo === null || loading) return;
-    setOpenNo(rows[Math.min(advanceTo, rows.length - 1)]?.withdrawalNo ?? null);
+    if (advanceTo === null || loading || list === advanceTo.after) return;
+    setOpenNo(rows[advanceTo.index]?.withdrawalNo ?? null);
     setAdvanceTo(null);
-  }, [advanceTo, loading, rows]);
+  }, [advanceTo, loading, list, rows]);
 
   const index = rows.findIndex((row) => row.withdrawalNo === openNo);
   const current = index >= 0 ? rows[index] : undefined;
+  const total = list && list !== "error" ? list.total : rows.length;
   /** 处理成功后（impl-c7cmd 调）：外框重读数量，列表重读，抽屉停在同一位，也就是原来的下一条。 */
-  const afterDecided = () => { onDecided(); setAdvanceTo(index); void load(); };
+  const afterDecided = () => { onDecided(); setAdvanceTo({ index, after: list }); void load(); };
 
   return (
     <Panel title={TEXT.title} sub={`${TEXT.order} · ${businessZone().label}`} flush>
@@ -175,9 +176,14 @@ export function C7PendingWithdrawalsTab({ reloadKey, canWrite, onDecided }: C7Pe
         </>
       )}
       {current && (
-        <WithdrawalDrawer key={current.withdrawalNo} row={current} position={(page - 1) * pageSize + index + 1} total={list && list !== "error" ? list.total : rows.length}
+        <WithdrawalDrawer key={current.withdrawalNo} row={current} position={(page - 1) * pageSize + index + 1} total={total}
           canWrite={canWrite} reloadKey={reloadKey}
-          nav={{ hasPrev: index > 0, hasNext: index < rows.length - 1, onPrev: () => setOpenNo(rows[index - 1].withdrawalNo), onNext: () => setOpenNo(rows[index + 1].withdrawalNo) }}
+          nav={{
+            hasPrev: index > 0 || page > 1,
+            hasNext: index < rows.length - 1 || page * pageSize < total,
+            onPrev: () => { if (index > 0) setOpenNo(rows[index - 1].withdrawalNo); else { setAdvanceTo({ index: pageSize - 1, after: list }); setPage(page - 1); } },
+            onNext: () => { if (index < rows.length - 1) setOpenNo(rows[index + 1].withdrawalNo); else { setAdvanceTo({ index: 0, after: list }); setPage(page + 1); } },
+          }}
           onClose={() => setOpenNo(null)}
           onRefreshList={() => { onDecided(); void load(); }}
           afterDecided={afterDecided} />
@@ -198,7 +204,7 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
   afterDecided: (decision: Decide) => void;
 }) {
   const [detail, setDetail] = useState<RobotDetail | "error" | null>(null);
-  const [confirm, setConfirm] = useState<{ action: Decide; error?: C7ConfirmError } | null>(null);
+  const [confirm, setConfirm] = useState<{ action: Decide; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
   const loadDetail = useCallback(async () => {
     setDetail(null);
     try {
@@ -278,14 +284,14 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
             { label: "USDT 余额", value: <Change from={amountDisplay(balance.usdt)} to={`${amountDisplay(addDecimal(balance.usdt, row.amountUsdt))} USDT`} /> },
             ...(zero(row.feeUvt) ? [] : [{ label: "UVT 余额", value: <Change from={amountDisplay(balance.uvt)} to={`${amountDisplay(addDecimal(balance.uvt, row.feeUvt))} UVT`} /> }]),
           ]}
-          confirmLabel={TEXT.returnConfirm} error={confirm.error}
+          confirmLabel={TEXT.returnConfirm} error={confirm.error} phase={confirm.phase}
           onCancel={() => setConfirm(null)} onConfirm={submit} />
       )}
       {confirm?.action === "arrive" && (
         <C7Confirm irreversible title={TEXT.arriveTitle} impact={TEXT.arriveImpact}
           lead={{ label: "提现金额", value: amountDisplay(row.amountUsdt), unit: "USDT" }}
           facts={[{ label: "机器人", value: robot }, { label: "提现单", value: order }]}
-          confirmLabel={TEXT.arriveConfirm} error={confirm.error}
+          confirmLabel={TEXT.arriveConfirm} error={confirm.error} phase={confirm.phase}
           onCancel={() => setConfirm(null)} onConfirm={submit} />
       )}
     </>

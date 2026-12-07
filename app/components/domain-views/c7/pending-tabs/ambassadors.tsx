@@ -14,7 +14,7 @@ import { ambassadorBucketLabel, ambassadorMaterialStateLabel } from "@/lib/admin
 import { fetchPendingRobotAmbassadorApplications, type AmbassadorApplication, type RobotPage } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { C7Confirm, C7RobotName, type C7ConfirmError } from "../c7-confirm";
+import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../c7-confirm";
 import "./ambassadors.css";
 
 export interface C7PendingTabProps {
@@ -63,8 +63,8 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
   const [list, setList] = useState<RobotPage<Row> | "error" | null>(null);
   const [loading, setLoading] = useState(true);
   const [openId, setOpenId] = useState<number | null>(null);
-  /** 处理完要跳到的位置：重读后打开这一位上的那一条，没有了就关抽屉。 */
-  const [advanceTo, setAdvanceTo] = useState<number | null>(null);
+  /** 处理完或翻页后要打开的位置：换来的新列表（不是 after 那份）到了以后打开这一位上的那一条，没有了就关抽屉。 */
+  const [advanceTo, setAdvanceTo] = useState<{ index: number; after: typeof list } | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -80,15 +80,16 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
 
   const rows = list && list !== "error" ? list.records : [];
   useEffect(() => {
-    if (advanceTo === null || loading) return;
-    setOpenId(rows[Math.min(advanceTo, rows.length - 1)]?.applicationId ?? null);
+    if (advanceTo === null || loading || list === advanceTo.after) return;
+    setOpenId(rows[advanceTo.index]?.applicationId ?? null);
     setAdvanceTo(null);
-  }, [advanceTo, loading, rows]);
+  }, [advanceTo, loading, list, rows]);
 
   const index = rows.findIndex((row) => row.applicationId === openId);
   const current = index >= 0 ? rows[index] : undefined;
+  const total = list && list !== "error" ? list.total : rows.length;
   /** 处理成功后（impl-c7cmd 调）：外框重读数量，列表重读，抽屉停在同一位，也就是原来的下一条。 */
-  const afterDecided = () => { onDecided(); setAdvanceTo(index); void load(); };
+  const afterDecided = () => { onDecided(); setAdvanceTo({ index, after: list }); void load(); };
 
   return (
     <Panel title={TEXT.title} sub={`${TEXT.order} · ${businessZone().label}`} flush>
@@ -131,9 +132,14 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
         </>
       )}
       {current && (
-        <ApplicationDrawer key={current.applicationId} row={current} position={(page - 1) * pageSize + index + 1} total={list && list !== "error" ? list.total : rows.length}
+        <ApplicationDrawer key={current.applicationId} row={current} position={(page - 1) * pageSize + index + 1} total={total}
           canWrite={canWrite}
-          nav={{ hasPrev: index > 0, hasNext: index < rows.length - 1, onPrev: () => setOpenId(rows[index - 1].applicationId), onNext: () => setOpenId(rows[index + 1].applicationId) }}
+          nav={{
+            hasPrev: index > 0 || page > 1,
+            hasNext: index < rows.length - 1 || page * pageSize < total,
+            onPrev: () => { if (index > 0) setOpenId(rows[index - 1].applicationId); else { setAdvanceTo({ index: pageSize - 1, after: list }); setPage(page - 1); } },
+            onNext: () => { if (index < rows.length - 1) setOpenId(rows[index + 1].applicationId); else { setAdvanceTo({ index: 0, after: list }); setPage(page + 1); } },
+          }}
           onClose={() => setOpenId(null)}
           onRefreshList={() => { onDecided(); void load(); }}
           afterDecided={afterDecided} />
@@ -152,7 +158,7 @@ function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRef
   onRefreshList: () => void;
   afterDecided: (decision: Decide) => void;
 }) {
-  const [confirm, setConfirm] = useState<{ action: Decide; error?: C7ConfirmError } | null>(null);
+  const [confirm, setConfirm] = useState<{ action: Decide; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
   const bucket = ambassadorBucketLabel(row.bucket);
   const material = ambassadorMaterialStateLabel(row.materialState);
   const budget = amountDisplay(row.budgetUsdt);
@@ -182,6 +188,7 @@ function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRef
       { label: "材料", value: material },
     ],
     error: confirm?.error,
+    phase: confirm?.phase,
     onCancel: () => setConfirm(null),
     onConfirm: submit,
   };
