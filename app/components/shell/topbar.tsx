@@ -6,6 +6,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ChevronDown, Gauge, Headset, LogOut, Search, UserRound, UserRoundPen } from "lucide-react";
 import dynamic from "next/dynamic";
+import { usePathname } from "next/navigation";
 import { canAccessResolvedPath, findByPath, roleLabel, type AdminRole, type NavDomain } from "@/lib/nav/console-nav";
 import { isCommandPaletteBlockedByModal } from "@/lib/nav/leave-navigation";
 import { useReach } from "@/lib/nav/use-reach";
@@ -162,7 +163,8 @@ const COVERAGE_PATH = "/overview/dual-ledger";
 
 // 顶栏兑付覆盖率；目标页可达时可打开双账本。
 function CoveragePill({ enabled, destinationName }: { enabled: boolean; destinationName?: string }) {
-  const bDomain = useBDomainDashboard(enabled);
+  // 外壳不随切页重挂：每次切页重读，读回前保留当前数值。
+  const bDomain = useBDomainDashboard(enabled, "default", usePathname());
   const reach = useReach();
   const cov = bDomain.ledger.coverageRatio;
   const redline = bDomain.ledger.redlinePct;
