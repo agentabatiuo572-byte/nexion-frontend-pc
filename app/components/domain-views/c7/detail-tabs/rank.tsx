@@ -1,15 +1,163 @@
 "use client";
 
 /**
- * 机器人详情 ·「团队等级」页签：画板 06（设等级、恢复自动评估）。
- * TODO(ui-c7funds)：只改这个文件和 rank.css。数据和动作从 useC7Detail() 取（见 ../c7-detail-context.ts），
- * 写操作的确认框用 ../c7-confirm.tsx 的 C7Confirm。
+ * 机器人详情 ·「团队等级」页签（画板 06）：一张面板，V0～V8 等级条、当前等级和来源；标题行右侧「恢复自动评估」「设等级」。
+ * 设等级：单值改动直接在确认框里选目标等级（OP-12），默认选现在的等级（OP-19），选了别的等级才读奖励预览（POST rank/preview，只读）。
+ * 写入做到确认框打开为止，onConfirm 是 TODO(impl-c7cmd)。
  */
+import { useCallback, useEffect, useState } from "react";
+import { Button, Change, Field, LevelStrip, Panel, Select } from "@/app/components/rd";
+import { previewRobotRank, type RobotRank, type RobotRankPreview } from "@/lib/admin/robots-api";
+import { amountDisplay } from "@/lib/format";
 import { useC7Detail } from "../c7-detail-context";
-import { C7TabPlaceholder } from "./placeholder";
+import { C7Confirm, C7RobotName } from "../c7-confirm";
 import "./rank.css";
 
+/** 画板 06 的文字（copy.md「## 06」原样）；带「（加）」的是 copy 里没有、这次补的，报告里列出。 */
+const TEXT = {
+  title: "团队等级",
+  explain: "设等级随时可设任意一级，设完为手动设定，之后自动评估只升不降；恢复自动评估后，下次评估按实际业绩和条件计算，可能升也可能降。",
+  restore: "恢复自动评估",
+  set: "设等级",
+  current: "当前等级",
+  source: "来源",
+  manualSource: "手动设定（只升不降）",
+  alreadyAuto: "现在就是自动评估，不用恢复",
+  setTitle: (nickname: string) => `给「${nickname}」设等级`,
+  setImpact: "设完为手动设定，之后自动评估只升不降。",
+  robot: "机器人",
+  rankFact: "团队等级",
+  rewards: "将发放的奖励",
+  afterDown: "降级后",
+  notTakenBack: "已发的奖励不收回",
+  reached: (rank: string) => `${rank} 已到达过，不重复发放奖励`,
+  noReward: "这一级没有配置奖励", // （加）第一次到达但没有配置奖励（rewards 为空），待产品定稿
+  previewLoading: "正在加载…", // （加）
+  previewWait: "将发放的奖励还在加载", // （加）读到之前确认按钮的提示
+  previewFailTitle: "将发放的奖励加载失败",
+  previewFailText: "服务暂时不可用，重试成功后才能确认。",
+  retry: "重试",
+  target: "目标等级",
+  confirmSet: "确认设等级",
+  same: "和现在一样，没有要改的",
+  restoreTitle: (nickname: string) => `恢复「${nickname}」的自动评估`,
+  restoreImpact: "下次评估按实际业绩和条件计算，可能升也可能降；已发的奖励不收回。",
+  sourceFact: "等级来源",
+  nowRank: "现在的等级",
+  nowRankValue: (rank: string) => `${rank}，到下次评估前不变`,
+  confirmRestore: "确认恢复",
+} as const;
+
+const RANKS: readonly RobotRank[] = ["V0", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"];
+const SOURCE = { MANUAL: "手动设定", AUTO: "自动评估" } as const;
+
+/** 奖励一项写一段：UVT 写金额（TX-20），实物和券写「名称 × 数量」（画板 06 ①）。 */
+const rewardText = (preview: RobotRankPreview) => preview.rewards
+  .map((reward) => reward.type === "UVT" ? `${amountDisplay(reward.quantity)} UVT` : `${reward.name} × ${reward.quantity}`)
+  .join("、");
+
+type Preview = { rank: RobotRank; state: "loading" } | { rank: RobotRank; state: "error" } | { rank: RobotRank; state: "ready"; data: RobotRankPreview };
+
 export function C7RankTab() {
-  useC7Detail();
-  return <C7TabPlaceholder title="团队等级" />;
+  const { detail, canWrite, writeBlocked } = useC7Detail();
+  const [dialog, setDialog] = useState<"set" | "restore" | null>(null);
+  const auto = detail.rankSource === "AUTO";
+  const index = RANKS.indexOf(detail.rank);
+
+  return (
+    <>
+      <Panel title={TEXT.title} explain={TEXT.explain}
+        actions={canWrite && (
+          <>
+            {(writeBlocked || auto) && <span className="c7-rank-reason" data-tone={writeBlocked ? "warn" : undefined}>{writeBlocked ?? TEXT.alreadyAuto}</span>}
+            <Button size="sm" aria-disabled={writeBlocked || auto ? true : undefined} onClick={writeBlocked || auto ? undefined : () => setDialog("restore")}>{TEXT.restore}</Button>
+            <Button size="sm" aria-disabled={writeBlocked ? true : undefined} onClick={writeBlocked ? undefined : () => setDialog("set")}>{TEXT.set}</Button>
+          </>
+        )}>
+        <div className="c7-rank-body">
+          <LevelStrip quiet label={TEXT.title} levels={RANKS.map((rank) => ({ key: rank, label: rank }))} selectedKeys={RANKS.slice(0, index + 1)} />
+          <dl className="c7-rank-kv">
+            <div><dt>{TEXT.current}</dt><dd><strong className="c7-rank-now">{detail.rank}</strong></dd></div>
+            <div><dt>{TEXT.source}</dt><dd>{auto ? SOURCE.AUTO : TEXT.manualSource}</dd></div>
+          </dl>
+        </div>
+      </Panel>
+      {dialog === "set" && <SetRankConfirm onClose={() => setDialog(null)} />}
+      {dialog === "restore" && (
+        <C7Confirm title={TEXT.restoreTitle(detail.nickname)} impact={TEXT.restoreImpact}
+          facts={[
+            { label: TEXT.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
+            { label: TEXT.sourceFact, value: <Change from={SOURCE[detail.rankSource]} to={SOURCE.AUTO} /> },
+            { label: TEXT.nowRank, value: TEXT.nowRankValue(detail.rank) },
+          ]}
+          confirmLabel={TEXT.confirmRestore}
+          onCancel={() => setDialog(null)}
+          onConfirm={(note) => {
+            void note;
+            // TODO(impl-c7cmd)：restoreRobotAutoRank(detail.userId, key, { operationNote: note || undefined })；成功 setDialog(null)、reload()，结果未知按 OP-93。
+          }} />
+      )}
+    </>
+  );
 }
+
+function SetRankConfirm({ onClose }: { onClose: () => void }) {
+  const { detail } = useC7Detail();
+  const [target, setTarget] = useState<RobotRank>(detail.rank);
+  const [preview, setPreview] = useState<Preview | null>(null);
+  const same = target === detail.rank;
+
+  const loadPreview = useCallback((rank: RobotRank, signal?: AbortSignal) => {
+    setPreview({ rank, state: "loading" });
+    previewRobotRank(detail.userId, { rank }, signal).then(
+      (data) => { if (!signal?.aborted) setPreview({ rank, state: "ready", data }); },
+      () => { if (!signal?.aborted) setPreview({ rank, state: "error" }); },
+    );
+  }, [detail.userId]);
+  useEffect(() => {
+    if (same) return;
+    const controller = new AbortController();
+    loadPreview(target, controller.signal);
+    return () => controller.abort();
+  }, [same, target, loadPreview]);
+
+  const current = preview?.rank === target ? preview : { rank: target, state: "loading" as const };
+  const ready = current.state === "ready" ? current.data : null;
+  const rewardsGiven = !!ready && ready.firstReach && ready.rewards.length > 0;
+  /** 直接发奖励（或还不知道发不发）时按动钱处理，实心红（VS-25、VS-101）；确定不发奖励、或没改时不红。 */
+  const danger = !same && (current.state !== "ready" || rewardsGiven);
+  const rewardsValue = current.state === "loading" ? TEXT.previewLoading
+    : current.state === "error" ? "—"
+    : current.data.firstReach ? (rewardsGiven ? rewardText(current.data) : TEXT.noReward)
+    : TEXT.reached(target);
+  const before = `${detail.rank} · ${SOURCE[detail.rankSource]}`;
+
+  return (
+    <C7Confirm danger={danger} title={TEXT.setTitle(detail.nickname)} impact={TEXT.setImpact}
+      facts={[
+        { label: TEXT.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
+        { label: TEXT.rankFact, value: same ? before : <Change from={before} to={`${target} · ${SOURCE.MANUAL}`} /> },
+        ...(same ? [] : [{ label: TEXT.rewards, value: rewardsValue }]),
+        ...(rewardsGiven ? [{ label: TEXT.afterDown, value: TEXT.notTakenBack }] : []),
+      ]}
+      error={!same && current.state === "error" ? {
+        tone: "warn", final: true, title: TEXT.previewFailTitle, text: TEXT.previewFailText,
+        action: <Button size="sm" onClick={() => loadPreview(target)}>{TEXT.retry}</Button>,
+      } : undefined}
+      blockedReason={same ? TEXT.same : current.state === "loading" ? TEXT.previewWait : undefined}
+      confirmLabel={TEXT.confirmSet}
+      onCancel={onClose}
+      onConfirm={(note) => {
+        void note;
+        // TODO(impl-c7cmd)：setRobotRank(detail.userId, { rank: target, operationNote: note || undefined }, key)；成功 onClose()、reload()，结果未知按 OP-93。
+      }}>
+      <Field label={TEXT.target} required>
+        {(control) => (
+          <Select {...control} aria-label={TEXT.target} value={target} onChange={(value) => setTarget(value as RobotRank)}
+            options={RANKS.map((rank) => ({ value: rank, label: rank }))} />
+        )}
+      </Field>
+    </C7Confirm>
+  );
+}
+

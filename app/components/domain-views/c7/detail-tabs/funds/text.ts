@@ -1,0 +1,107 @@
+/**
+ * 机器人详情「资金」页签的文字（画板 05，copy.md「## 05」原样）。
+ * 带「（加）」的是 copy 里没有、这次补的（增加和设为两种方式、空状态、本地校验），报告里列出。
+ * 下面几个函数给 impl-c7cmd 用：拒绝时的框内错误、成功提示、待确认条的对象和被拒原因。
+ */
+import { amountDisplay } from "@/lib/format";
+import type { RobotAsset } from "@/lib/admin/robots-api";
+
+export type BalanceDirection = "INCREASE" | "DECREASE" | "SET";
+export interface BalanceDraft { asset: RobotAsset; direction: BalanceDirection; amount: string }
+
+/** 金额带币种：有几位写几位、千分位（TX-20）。 */
+export const money = (value: string, asset: RobotAsset) => `${amountDisplay(value)} ${asset}`;
+
+const VERB: Record<BalanceDirection, string> = { INCREASE: "增加", DECREASE: "扣减", SET: "设为" };
+
+export const FUNDS_TEXT = {
+  title: "资金流水",
+  adjust: "调余额",
+  allAssets: "全部币种",
+  colTime: "时间",
+  colType: "类型",
+  colAsset: "币种",
+  colAmount: "变动",
+  colAfter: "变动后余额",
+  emptyTitle: "还没有资金流水", // （加）ST-33 本来没有
+  emptyDetail: "有收益、购买、提现或调余额后，会显示在这里。", // （加）
+  emptyFilteredTitle: "没有符合条件的流水", // （加）ST-33 筛选后没有
+  failTitle: "资金流水加载失败",
+  failDetail: "最新流水暂时没读到，重试只重读流水。",
+  retry: "重试",
+  /** 余额没读到，下面是旧数据（ST-36）：标题和三种第二句（写成功、这次被拒、查到原操作被拒）。 */
+  staleTitle: (clock: string) => `以下是 ${clock} 的数据，刷新失败`,
+  staleAfterWrite: (direction: BalanceDirection) => `${VERB[direction]}已经生效，最新余额没读到。`,
+  staleAfterReject: (direction: BalanceDirection) => `这次${VERB[direction]}没有生效，最新余额没读到。`,
+  staleAfterReceipt: "原操作没有生效，最新余额没读到。",
+  blockedStale: "最新余额没读到，在上方重试成功后才能调余额",
+  blockedFailed: "余额加载失败，重试成功后才能调余额",
+  drawerExplain: "确认后立即生效，不用别人审批；机器人的余额不计入兑付覆盖率，也不能充值。",
+  asset: "币种",
+  direction: "方式",
+  amount: "金额",
+  verb: VERB,
+  needAmount: "先填金额", // （加）金额空着时「调余额」按钮的提示（OP-126 表单条件放按钮提示）
+  helpDecrease: (balance: string) => `请输入大于 0 的数，不能超过现在的余额 ${balance}`,
+  helpPositive: "请输入大于 0 的数", // （加）增加；扣减时余额没读到
+  helpSet: (balance: string) => `请输入 0 或更大的数，现在的余额 ${balance}`, // （加）设为（PRD 第 7 节：非负）
+  errorPositive: "要填大于 0 的数", // （加）
+  errorNonNegative: "要填 0 或更大的数", // （加）
+  errorOver: (balance: string) => `超过现在的余额 ${balance}，请改小金额`,
+  drawerNoticeTitle: "最新余额没读到",
+  drawerNoticeText: "核对不了当前余额；重试成功后才能调余额。",
+  drawerBlocked: "余额没读到，重试成功后才能调余额",
+  impact: "App 账单里记为其他类，不显示操作备注；不计入兑付覆盖率。",
+  robot: "机器人",
+  balanceOf: (asset: RobotAsset) => `${asset} 余额`,
+  confirmTitle: (direction: BalanceDirection, nickname: string, asset: RobotAsset) => direction === "DECREASE"
+    ? `扣减「${nickname}」的 ${asset}`
+    : direction === "INCREASE" ? `给「${nickname}」增加 ${asset}` /* （加） */ : `设定「${nickname}」的 ${asset} 余额` /* （加） */,
+  confirmLabel: { DECREASE: "确认扣减", INCREASE: "确认增加", SET: "确认设定" } as Record<BalanceDirection, string>, // 增加、设为（加）
+} as const;
+
+/** 扣减被拒（ROBOT_BALANCE_INSUFFICIENT，画板 05 ③⑧）：impl-c7cmd 先重读详情，balanceRead 是重读成功没有。final：再点确认只会被同样拒绝（OP-126）。 */
+export function insufficientError(draft: BalanceDraft, balanceRead: boolean) {
+  const amount = money(draft.amount, draft.asset);
+  return {
+    title: "没有扣减",
+    text: balanceRead
+      ? `余额不够扣 ${amount}，余额已刷新。取消后改小金额再提交。`
+      : `余额不够扣 ${amount}。最新余额没读到，取消后在抽屉里重试，读到再改金额提交。`,
+    final: true,
+  };
+}
+
+/** 成功提示（画板 05 ⑤「已扣减 500 UVT」）。 */
+export function balanceDoneToast(draft: BalanceDraft) {
+  return draft.direction === "SET" ? `已把 ${draft.asset} 余额设为 ${money(draft.amount, draft.asset)}` /* （加） */ : `已${VERB[draft.direction]} ${money(draft.amount, draft.asset)}`;
+}
+
+/** 待确认条一行的对象（画板 05 ⑩「扣减 500 UVT」）。 */
+export function balancePendingObject(draft: BalanceDraft) {
+  return `${VERB[draft.direction]} ${money(draft.amount, draft.asset)}`;
+}
+
+/** 查到原操作被拒（画板 05 ⑪⑬）：读到余额时写现在是多少，没读到就不写（P5-04）。 */
+export function balanceRejectedLine(draft: BalanceDraft, balanceNow: string | null) {
+  const amount = money(draft.amount, draft.asset);
+  return balanceNow === null
+    ? `原因：余额不够扣 ${amount}。最新余额没读到，已保留你填的内容。`
+    : `原因：余额不够扣 ${amount}，现在是 ${money(balanceNow, draft.asset)}。已保留你填的内容。`;
+}
+
+/**
+ * 流水类型（category 同 App 账单）。后端还没给全部取值：这里是模拟后端用到的 8 个，名字照画板和 App 账单的叫法；
+ * 不认识的写「其他」，不把代码给运营看（DP-30）。取值表待后端确认，见报告。
+ */
+const CATEGORY: Record<string, string> = {
+  DEVICE_EARNING: "设备收益",
+  TEAM_PURCHASE_REWARD: "团队购买奖励",
+  RANK_REWARD: "等级奖励",
+  DEVICE_PURCHASE: "购机",
+  WITHDRAWAL: "提现",
+  WITHDRAWAL_REFUND: "提现退款",
+  ORDER_REFUND: "订单退款",
+  OTHER: "其他",
+};
+export const billCategory = (code: string) => CATEGORY[code] ?? "其他";
