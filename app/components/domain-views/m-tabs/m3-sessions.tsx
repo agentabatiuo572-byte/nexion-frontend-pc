@@ -467,18 +467,18 @@ export function M3Sessions({ ctx }: { ctx: MCtx }) {
     setParam(LAST_CONVO_KEY, id, { action: "记录坐席当前会话", reason: "ui-state" });
   };
 
-  const resolvedOpen = convos.filter((c) => c.status === "resolved" && !c.archived).length;
+  const resolvedOpen = convos.filter((c) => !c.robot && c.status === "resolved" && !c.archived).length;
 
   // 收件箱分类计数(待处理数量:未读 / 转入待处理 等),独立于搜索词。
   const segCounts = useMemo(() => {
-    const live = convos.filter((c) => !c.archived);
+    const live = convos.filter((c) => !c.robot && !c.archived);
     return {
       all: live.length,
       unread: live.filter((c) => c.unread > 0).length,
       incoming: live.filter((c) => c.transfer != null).length,
       active: live.filter((c) => c.status === "open").length,
       resolved: live.filter((c) => c.status === "resolved").length,
-      archived: convos.filter((c) => c.archived).length,
+      archived: convos.filter((c) => !c.robot && c.archived).length,
     } as Record<ConvSeg, number>;
   }, [convos]);
 

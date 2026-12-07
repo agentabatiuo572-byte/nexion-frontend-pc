@@ -31,18 +31,24 @@ const GROUPS = [
   { label: "运行、暂停、停用中", keys: ["RUNNING", "PAUSED", "CLOSING"] },
   { label: "已结束与关闭", keys: ["STOPPED", "UNBOUND", "SIM_OFF"] },
 ];
-interface Query { keyword: string; userId: string; simState: string; source: string; productCode: string; pageNum: number; pageSize: number }
+interface Query { keyword: string; userId: string; simState: string; source: string; productCode: string; includeRobots: boolean; pageNum: number; pageSize: number }
 const PAGE_SIZES = [10, 20, 50];
-const DEFAULT_QUERY: Query = { keyword: "", userId: "", simState: "all", source: "all", productCode: "all", pageNum: 1, pageSize: 10 };
+const DEFAULT_QUERY: Query = { keyword: "", userId: "", simState: "all", source: "all", productCode: "all", includeRobots: false, pageNum: 1, pageSize: 10 };
 function readQuery(params: URLSearchParams, lostCustomer: boolean): Query {
   const pageNum = params.get("pageNum")?.trim() ?? String(DEFAULT_QUERY.pageNum);
   const pageSize = params.get("pageSize")?.trim() ?? String(DEFAULT_QUERY.pageSize);
+  const rawIncludeRobots = params.get("includeRobots")?.trim();
+  const includeRobots = rawIncludeRobots === "true";
+  if (params.has("includeRobots") && !includeRobots) {
+    params.delete("includeRobots");
+  }
   const query: Query = {
     keyword: params.get("keyword") ?? DEFAULT_QUERY.keyword,
     userId: params.get("userId")?.trim() ?? DEFAULT_QUERY.userId,
     simState: params.get("simState") ?? DEFAULT_QUERY.simState,
     source: params.get("source") ?? DEFAULT_QUERY.source,
     productCode: params.get("productCode") ?? DEFAULT_QUERY.productCode,
+    includeRobots,
     pageNum: lostCustomer ? 1 : Number(pageNum),
     pageSize: Number(pageSize),
   };
@@ -187,7 +193,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
     const next = { ...query, pageNum: 1, ...patch }; const url = new URL(window.location.href);
     if (patch.keyword !== undefined) setKeywordLost(false);
     for (const [key, value] of Object.entries({ ...next, keyword: customerKeywordUrlValue(next.keyword) })) {
-      if (value === "all" || value === "" || key === "pageNum" && value === 1 || key === "pageSize" && value === 10) url.searchParams.delete(key); else url.searchParams.set(key, String(value));
+      if (value === "all" || value === "" || value === false || key === "pageNum" && value === 1 || key === "pageSize" && value === 10) url.searchParams.delete(key); else url.searchParams.set(key, String(value));
     }
     window.history.replaceState(null, "", url);
     setSelectedId(null); setTotalSelected(false); setQuery(next);
@@ -199,7 +205,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
     setReadingCurrent(true);
     if (!preserveScreen) { setLoading(true); setError(""); setRows([]); }
     try {
-      const result = await fetchE5Devices({ ...query, ...customerParams, userId: query.userId || customerParams.userId });
+      const result = await fetchE5Devices({ ...query, includeRobots: query.includeRobots ? true : undefined, ...customerParams, userId: query.userId || customerParams.userId });
       if (request.current !== id) return;
       const lastPage = Math.max(1, Math.ceil(result.total / query.pageSize));
       setError("");
@@ -266,6 +272,13 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   };
   const selected = rows.find(row => row.deviceId === selectedId);
   const index = rows.findIndex(row => row.deviceId === selectedId);
+  const includeRobots = query.includeRobots;
+  const setIncludeRobots = (next: boolean) => change({ includeRobots: next });
+  const canOpenRobotAdmin = reach("/users/robots");
+  const isRobotDevice = (device: E5Device) => device.robot === true;
+  const selectedIsRobot = Boolean(selected?.robot);
+  const robotAdminHref = (device: Pick<E5Device, "userNo">) => canOpenRobotAdmin && device.userNo ? `/users/robots/${encodeURIComponent(device.userNo)}` : null;
+  void includeRobots; void setIncludeRobots; void isRobotDevice; void selectedIsRobot; void robotAdminHref;
   const submitFilters = () => {
     if (loading) return;
     const next = customerFilter.validate();
@@ -319,7 +332,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
       </Panel>}
       </Panel>
       <Panel title="用户设备" flush className="e5-list-panel" actions={<ColumnPicker columns={columns} />}>
-        <FilterBar onClear={clear} canClear={!!activeFilters.length || !!customerFilter.value || customerFilter.changed} onSubmit={submitFilters} querying={loading} moreCount={Number(query.productCode !== "all") + Number(!!customerFilter.value)}
+        <FilterBar onClear={clear} canClear={!!activeFilters.length || query.includeRobots || !!customerFilter.value || customerFilter.changed} onSubmit={submitFilters} querying={loading} moreCount={Number(query.productCode !== "all") + Number(!!customerFilter.value)}
           result={customerFilter.changed ? "条件未应用" : undefined}
           applied={[...customerFilterChip(customerFilter, () => change({})), ...activeFilters.map(([key, value]) => ({ key, label: key === "simState" ? E5_STATES[value as E5SimState]?.label ?? String(value) : key === "source" ? SOURCES[String(value)] ?? String(value) : key === "productCode" ? products.get(String(value)) ?? String(value) : key === "userId" ? `只看用户 ${rows.find(row => row.userId === String(value))?.userNo ?? `系统编号 ${value}`}` : String(value), onRemove: () => { if (key === "keyword") setKeyword(""); change({ [key]: key === "keyword" || key === "userId" ? "" : "all" }); } }))]}
           notice={phoneNotice ? <CustomerFilterNotice reason={phoneNotice} /> : undefined}

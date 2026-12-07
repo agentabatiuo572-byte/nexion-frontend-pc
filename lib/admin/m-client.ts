@@ -53,6 +53,7 @@ export type MAdvisorBindingUser = CustomerPhoneFields & {
   userId: number;
   userNo: string;
   nickname: string;
+  robot?: boolean;
 };
 
 function assertAdvisorBindingUser(value: unknown): MAdvisorBindingUser {
@@ -68,6 +69,7 @@ function assertAdvisorBindingUser(value: unknown): MAdvisorBindingUser {
     userId,
     userNo: typeof row.userNo === "string" ? row.userNo : "",
     nickname: typeof row.nickname === "string" ? row.nickname : "",
+    robot: row.robot === true,
     ...parseCustomerPhoneFields(row),
   };
 }
@@ -170,6 +172,7 @@ type ContentConversationView = {
   updatedAt?: string;
   version?: number;
   holder?: unknown;
+  robot?: boolean;
 };
 
 type ContentConversationMessageView = {
@@ -217,6 +220,7 @@ type ConversationCustomerProfile = CustomerPhoneFields & {
   lastActive?: string;
   ledger?: Array<{ label?: string; when?: string; amount?: string; up?: boolean; pending?: boolean }>;
   notes?: Array<{ id?: string; ts?: number; author?: string; text?: string }>;
+  robot?: boolean;
 };
 
 type ContentConversationDetail = {
@@ -489,6 +493,7 @@ export type MAdvisorAssignment = {
   operator?: string;
   reason?: string;
   updatedAt?: string;
+  robot?: boolean;
 };
 
 export type MSupportAgentPage = AdminPage<MSupportAgent> & {
@@ -1013,6 +1018,7 @@ function adaptCustomerProfile(
       lastActive: "刚刚",
       ledger: [],
       notes: [],
+      robot: base.robot === true,
     };
   }
   // detail 场景:后端已跨域聚合真实档案,逐字段兜底
@@ -1052,6 +1058,7 @@ function adaptCustomerProfile(
       author: str(row.author),
       text: str(row.text),
     })),
+    robot: backend.robot === true || base.robot === true,
   };
 }
 
@@ -1421,6 +1428,7 @@ function adaptConversation(detail: ContentConversationDetail | ContentConversati
     transfer,
     // B15 inbox holder: undefined while the backend does not send the field.
     holder: base.holder === undefined ? undefined : parseSupportSessionHolder(base.holder, "conversation.holder"),
+    robot: base.robot === true || profile.robot === true,
   };
 }
 
@@ -1562,6 +1570,7 @@ function adaptAdvisorAssignment(row: Record<string, unknown>): MAdvisorAssignmen
     operator: str(row.operator, ""),
     reason: str(row.reason, ""),
     updatedAt: str(row.updatedAt, ""),
+    robot: row.robot === true,
   };
 }
 
@@ -1977,7 +1986,7 @@ export async function fetchMRecentAdvisorConversations(ownerAdminId: number, sig
     if (!["ADVISOR", "SUPPORT"].includes(upper(row.conversationType, ""))) return [];
     const customerId = row.customerId ?? row.userId;
     if (!Number.isSafeInteger(customerId) || Number(customerId) <= 0 || !row.conversationNo) return [];
-    return [{ conversationNo: row.conversationNo, customerId: String(customerId), lastMessage: str(row.lastMessage), lastMessageKind: str(row.lastMessageKind), lastTs: asTs(row.lastMessageAt ?? row.updatedAt), unreadCount: num(row.unreadCount, 0), customerName: row.customerNickname?.trim() || undefined }];
+    return [{ conversationNo: row.conversationNo, customerId: String(customerId), lastMessage: str(row.lastMessage), lastMessageKind: str(row.lastMessageKind), lastTs: asTs(row.lastMessageAt ?? row.updatedAt), unreadCount: num(row.unreadCount, 0), customerName: row.customerNickname?.trim() || undefined, robot: row.robot === true }];
   });
 }
 
@@ -2028,7 +2037,7 @@ export async function fetchMConversationDetail(no: string, signal?: AbortSignal,
 export type M3ReadContext = { conversationNo: string; status: string; version: number; lastSeenMessageId: number; alreadyRead: boolean };
 export type M3MessagePage = {
   conversation: SessionConvo; messages: SessionMsg[]; hasMore: boolean; nextBeforeMessageId: number | null;
-  customerIdentity: CustomerPhoneFields & { customerId: number; userNo: string; nickname: string | null; effectiveLanguage: string };
+  customerIdentity: CustomerPhoneFields & { customerId: number; userNo: string; nickname: string | null; effectiveLanguage: string; robot: boolean };
   replyContext: { ready: boolean; targets: Array<{ conversationNo: string; throughMessageId: number }> };
   readContexts: M3ReadContext[];
 };
@@ -2045,10 +2054,11 @@ export function parseM3MessagePage(value: unknown, no: string): M3MessagePage {
     nickname: nullable(identity.nickname),
     ...parseCustomerPhoneFields(identity),
     effectiveLanguage: parseSupportEffectiveLanguage(identity.effectiveLanguage),
+    robot: identity.robot === true,
   };
   if (!Array.isArray(row.messages) || row.messages.length > 10 || typeof row.hasMore !== "boolean" || !Array.isArray(reply.targets) || typeof reply.ready !== "boolean" || !Array.isArray(row.readContexts)) invalid();
   const detail = assertConversationDetail({ conversation: row.conversation, messages: row.messages, historyTruncated: row.hasMore });
-  const conversation = adaptConversation({ ...detail, customerProfile: { uid: customerIdentity.userNo, nickname: customerIdentity.nickname ?? undefined, ...parseCustomerPhoneFields(customerIdentity) } });
+  const conversation = adaptConversation({ ...detail, customerProfile: { uid: customerIdentity.userNo, nickname: customerIdentity.nickname ?? undefined, robot: customerIdentity.robot, ...parseCustomerPhoneFields(customerIdentity) } });
   if (conversation.id !== no || conversation.customerId !== String(customerIdentity.customerId)) invalid();
   const rawMessages = row.messages as Array<Record<string, unknown>>;
   const messages = conversation.messages.map((message, index) => ({ ...message, id: positive(message.id), sourceConversationNo: nonempty(rawMessages[index].conversationNo), sourceCreatedAt: String(rawMessages[index].createdAt) }));
@@ -2119,8 +2129,10 @@ export async function fetchMSupportWorkbenchUsers(query: UserProfileQuery = {}):
 export async function fetchMAdvisorBindingUsers(query: UserProfileQuery = {}): Promise<AdminPage<MAdvisorBindingUser>> {
   const pageNum = query.pageNum ?? 1;
   const pageSize = query.pageSize ?? 10;
+  const { includeRobots: _includeRobots, ...rest } = query;
+  void _includeRobots;
   const page = await apiRequest<AdminPage<unknown>>(
-    `/support-workbench/advisor-users${supportWorkbenchQueryString({ ...query, pageNum, pageSize })}`,
+    `/support-workbench/advisor-users${supportWorkbenchQueryString({ ...rest, pageNum, pageSize })}`,
   );
   return {
     total: num(page.total, 0),
@@ -2133,14 +2145,16 @@ export async function fetchMAdvisorBindingUsers(query: UserProfileQuery = {}): P
 async function fetchSupportUsersPage(endpoint: "users", query: UserProfileQuery): Promise<AdminPage<User360Profile>> {
   const pageNum = query.pageNum ?? 1;
   const pageSize = query.pageSize ?? 10;
+  const { includeRobots: _includeRobots, ...rest } = query;
+  void _includeRobots;
   const page = await apiRequest<AdminPage<User360Profile>>(
-    `/support-workbench/${endpoint}${supportWorkbenchQueryString({ ...query, pageNum, pageSize })}`,
+    `/support-workbench/${endpoint}${supportWorkbenchQueryString({ ...rest, pageNum, pageSize })}`,
   );
   return {
     total: num(page.total, 0),
     pageNum: num(page.pageNum, pageNum),
     pageSize: num(page.pageSize, pageSize),
-    records: asArray<User360Profile>(page.records).map(row => ({ ...row, ...parseCustomerPhoneFields(row) })),
+    records: asArray<User360Profile>(page.records).map(row => ({ ...row, ...parseCustomerPhoneFields(row), robot: row.robot === true })),
   };
 }
 

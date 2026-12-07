@@ -65,12 +65,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const canReadA2 = reach("/platform/audit", "platform_a2_read");
   const canReadA4 = reach("/platform/events");
   const canReadSalary = reach("/network/v-rank", "network_f1_read");
+  const canOpenRobotAdmin = reach("/users/robots");
   const [kind, setKind] = useState("");
   const [currency, setCurrency] = useState("");
   const [userId, setUserId] = useState("");
   const [userQueryError, setUserQueryError] = useState(false);
   const [cohort, setCohort] = useState("");
   const [status, setStatus] = useState("");
+  const [includeRobots, setIncludeRobots] = useState(false);
   const [selected, setSelected] = useState<string[]>([]);
   // 已应用条件独立于正在编辑的草稿，并在翻批时保持不变。
   const [applied, setApplied] = useState<F5CommissionQuery>({});
@@ -78,6 +80,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const setTab = (next: F5Tab) => {
     setActiveTab(next);
     replaceTeamFilterParams({ tab: next === "records" ? undefined : next });
+    if (next === "records" && applied.includeRobots && !ctx.f5AppliedQuery?.includeRobots) {
+      void ctx.refreshF5({ ...applied, cursor: undefined, limit: "20" });
+    }
   };
   useEffect(() => {
     const read = () => {
@@ -90,6 +95,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       setUserId(next.userId ?? "");
       setCohort(next.cohort ?? "");
       setStatus(next.status ?? "");
+      setIncludeRobots(next.includeRobots === true);
       setActiveTab(nextTab);
       setSelected([]);
       replaceTeamFilterParams({ tab: nextTab === "records" ? undefined : nextTab });
@@ -152,7 +158,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const exportOpenBlock = exportBlockedReason || (exportMaskingRefreshing ? "正在刷新导出权限，读完才能新开导出" : undefined);
   const events = useMemo(() => data?.commissionEvents ?? [], [data]);
   const selectedRows = useMemo(
-    () => events.filter((row) => selected.includes(row.id)),
+    () => events.filter((row) => !row.robot && selected.includes(row.id)),
     [events, selected],
   );
   const anyWrite = canWrite || canFreeze || canSuspend || canRelease || canReverse || canReissue;
@@ -179,11 +185,19 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     userId: teamUserId(userId) ?? undefined,
     cohort: cohort.trim() || undefined,
     status: status || undefined,
+    includeRobots: includeRobots ? true : undefined,
     limit: "20",
   });
   const load = (next: F5CommissionQuery) => {
     setApplied(next);
-    replaceTeamFilterParams({ kind: next.kind, currency: next.currency, userId: next.userId, cohort: next.cohort, status: next.status });
+    replaceTeamFilterParams({
+      kind: next.kind,
+      currency: next.currency,
+      userId: next.userId,
+      cohort: next.cohort,
+      status: next.status,
+      includeRobots: next.includeRobots ? "true" : undefined,
+    });
     void ctx.refreshF5(next);
   };
 
@@ -198,9 +212,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   /** 页级提示「看待追回」：查看全范围待追回，切到流水页签并滚到表格。 */
   const showRecovery = () => {
     setTab("records");
-    if (applied.status !== "recovery_pending" || applied.kind || applied.currency || applied.userId || applied.cohort) {
+    if (applied.status !== "recovery_pending" || applied.kind || applied.currency || applied.userId || applied.cohort || applied.includeRobots) {
       setStatus("recovery_pending");
-      setKind(""); setCurrency(""); setUserId(""); setCohort("");
+      setKind(""); setCurrency(""); setUserId(""); setCohort(""); setIncludeRobots(false);
       setUserQueryError(false);
       setSelected([]);
       load({ status: "recovery_pending", limit: "20" });
@@ -224,13 +238,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
   const clearFilters = () => {
     setUserQueryError(false);
-    setKind(""); setCurrency(""); setUserId(""); setCohort(""); setStatus(""); setSelected([]);
-    load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, limit: "20" });
+    setKind(""); setCurrency(""); setUserId(""); setCohort(""); setStatus(""); setIncludeRobots(false); setSelected([]);
+    load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, includeRobots: undefined, limit: "20" });
   };
-  const hasDraft = !!(kind || currency || userId.trim() || cohort.trim() || status);
+  const hasDraft = !!(kind || currency || userId.trim() || cohort.trim() || status || includeRobots);
   // 草稿和已应用条件不一致时在「查询」旁写「条件未应用」（ST-18）；用户输入按查询时的换算比。
   const draftChanged = (kind || undefined) !== applied.kind || (status || undefined) !== applied.status || (currency || undefined) !== applied.currency
-    || (cohort.trim() || undefined) !== applied.cohort || (userId.trim() ? teamUserId(userId) ?? userId.trim() : undefined) !== applied.userId;
+    || (cohort.trim() || undefined) !== applied.cohort || (userId.trim() ? teamUserId(userId) ?? userId.trim() : undefined) !== applied.userId
+    || (includeRobots || undefined) !== applied.includeRobots;
 
   const groupMoney = (row: F5CommissionEvent) => row.amountUSDT !== undefined && row.amountNEX !== undefined
     ? `${amountText(row.amountUSDT)} USDT + ${amountText(row.amountNEX)} UVT` : "—";
@@ -248,6 +263,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
 
   // 单笔冻结 / 提前解锁 / 解冻：可逆的「先按住观察」，和不可逆的冲正分开。提交走外壳原有的 updateF5Config（f_commission_status 审批单）。
   const dispose = (action: "freeze" | "unlock" | "unfreeze", row: F5CommissionEvent, recovery?: F5Recovery) => {
+    if (row.robot) return;
     const friend = isFriend(row);
     const grouped = isGrouped(row);
     // 暂停名单最多 100 条：命中能说明在暂停，没命中不能说明没暂停，所以只写命中的。
@@ -329,6 +345,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
 
   const reverse = (row: F5CommissionEvent, recovery?: F5Recovery) => {
+    if (row.robot) return;
     const friend = isFriend(row);
     const salary = row.kind === "vrank_salary";
     const tracksRecovery = isGrouped(row) || row.kind === "vrank_salary";
@@ -372,12 +389,13 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
 
   const reissue = (rows = selectedRows, policy = data?.coolingPolicy, recovery?: F5Recovery) => {
+    if (rows.some((row) => row.robot)) return;
     const limitReason = reissueLimitReason(rows.length);
     if (!recovery && limitReason) {
       ctx.toast(limitReason);
       return;
     }
-    if (rows.some(row => isFriend(row) || row.reversalRecorded || row.status !== "reversed")) {
+    if (rows.some(row => row.robot || isFriend(row) || row.reversalRecorded || row.status !== "reversed")) {
       ctx.toast("好友奖励、已退款或待追回的记录不能补发。");
       return;
     }
@@ -427,6 +445,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
 
   const suspend = (row: F5CommissionEvent, recovery?: F5Recovery) => {
+    if (row.robot) return;
     setConfirm({
       recovery, snapshot: recovery?.original.f5Snapshot ?? { action: "suspend", row },
       action: `暂停用户 ${row.userId} 的奖励`, title: "暂停用户奖励", briefKind: "funds", completionCopy: `${APPROVER}在「操作记录与审批」批准后才执行；批准前这位用户的奖励照常。`,
@@ -558,8 +577,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       action: "导出当前筛选的全部奖励", title: "导出筛选结果", briefKind: "export", confirmLabel: "导出 CSV", exportFilters: filters, exportKey: () => commandKey,
       reloadExport: () => {
         setKind(filters.kind ?? ""); setCurrency(filters.currency ?? ""); setUserId(filters.userId ?? "");
-        setCohort(filters.cohort ?? ""); setStatus(filters.status ?? "");
-        load({ ...filters, cursor: undefined, limit: "20" });
+        setCohort(filters.cohort ?? ""); setStatus(filters.status ?? ""); setIncludeRobots(false);
+        load({ ...filters, includeRobots: undefined, cursor: undefined, limit: "20" });
       },
       // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
       effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
@@ -753,16 +772,19 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         });
         if (action === "reissue") {
           for (const row of rows) {
-            const blocked = blockedRecord(row) ?? (isFriend(row) || row.reversalRecorded || row.status !== "reversed" ? "当前不能补发" : undefined);
+            const blocked = blockedRecord(row) ?? (row.robot ? "机器人请在机器人管理中操作" : isFriend(row) || row.reversalRecorded || row.status !== "reversed" ? "当前不能补发" : undefined);
             if (blocked) notes.push(`${row.id} · ${blocked}`);
           }
           if (!notes.length) reissue(rows, data.coolingPolicy);
         } else {
           const row = rows[0];
           if (row) {
-            const option = rowActions(row).find(item => item.key === action);
-            if (!option || option.disabledReason) notes.push(`${row.id} · ${option?.disabledReason ?? "当前不能执行原处置"}`);
-            else option.onSelect();
+            if (row.robot) notes.push(`${row.id} · 机器人请在机器人管理中操作`);
+            else {
+              const option = rowActions(row).find(item => item.key === action);
+              if (!option || option.disabledReason) notes.push(`${row.id} · ${option?.disabledReason ?? "当前不能执行原处置"}`);
+              else option.onSelect();
+            }
           }
         }
         setDraftReadNotes(current => ({ ...current, [original.commandKey]: notes }));
@@ -791,6 +813,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
   const columns = 5 + (canReissue ? 1 : 0) + (rowWrite ? 1 : 0);
   const openRow = openId ? events.find((row) => row.id === openId) ?? null : null;
+  const isRobotEvent = (row: F5CommissionEvent) => row.robot === true;
+  const openRowIsRobot = Boolean(openRow?.robot);
+  const robotAdminHref = (row: Pick<F5CommissionEvent, "user">) => canOpenRobotAdmin && row.user ? `/users/robots/${encodeURIComponent(row.user)}` : null;
+  const isRowSelectable = (row: F5CommissionEvent) => !row.robot && !blockedRecord(row) && canReissue && row.status === "reversed" && !isFriend(row) && !row.reversalRecorded;
+  const selectableRowIds = events.filter(isRowSelectable).map((row) => row.id);
+  const allSelectableSelected = selectableRowIds.length > 0 && selectableRowIds.every((id) => selected.includes(id));
+  const toggleSelectAll = () => setSelected(allSelectableSelected ? [] : selectableRowIds);
+  void isRobotEvent; void openRowIsRobot; void robotAdminHref; void toggleSelectAll;
   // 详情抽屉：这一笔本身没有待审批、同组另一种币有时，判断要点里写是哪一笔、拟改什么（OP-63）。
   const groupPendingTicket = openRow && !loading && !error && !pendingOn({ id: openRow.id, auditKey: openRow.auditKey })
     ? approvalTickets.find(ticket => f5PendingCommissionOverlaps(ticket, openRow, events, ctx.f5Proposals)) : undefined;
@@ -899,7 +929,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                     {appliedChips.length ? <>没有符合条件的奖励记录 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "还没有奖励记录"}
                   </TableMessage>
                     : events.map((row, index) => {
-                      const selectable = !blockedRecord(row) && canReissue && row.status === "reversed" && !isFriend(row) && !row.reversalRecorded;
+                      const selectable = isRowSelectable(row);
                       const blockedPick = blockedRecord(row) ?? (row.status === "reversed" && !selectable ? isFriend(row) ? "好友奖励不能补发" : row.reversalRecorded ? "已退款的记录不能补发" : undefined : undefined);
                       // 等级月薪写「月份 · 等级」；设备收益写和受益人的关系；购买奖励（好友购买、团队购买）写「U… · 第 N 层」（列名已有「来源」，TX-40）。
                       const salary = row.kind === "vrank_salary" ? row : null;
@@ -912,7 +942,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                       const items = rowActions(row);
                       return (
                         <Tr key={row.id} selected={openRow?.id === row.id} onOpen={() => setOpenId(row.id)} data-group={groupPos(index)}>
-                          {canReissue && <Td>{row.status === "reversed" && <Checkbox aria-label={`选择 ${row.id}`} disabled={!selectable} title={blockedPick} checked={selected.includes(row.id)} onChange={(event) => setSelected((old) => event.target.checked ? [...old, row.id] : old.filter((id) => id !== row.id))} />}</Td>}
+                          {canReissue && <Td>{row.status === "reversed" && <Checkbox aria-label={`选择 ${row.id}`} disabled={!selectable} title={blockedPick} checked={selected.includes(row.id)} onChange={(event) => { if (row.robot || !selectable) return; setSelected((old) => event.target.checked ? [...old, row.id] : old.filter((id) => id !== row.id)); }} />}</Td>}
                           <Td><Cell main={<button type="button" className="rd-cell-link" data-mono="" aria-haspopup="dialog" aria-label={`查看奖励 ${row.id}`} onClick={() => setOpenId(row.id)}>{row.id}</button>}
                             sub={<>{kindName(row.kind)}{row.settlementNo ? <span className="f5-group-tag">{compareDecimal(row.amountUSDT ?? "", "0") === 1 && compareDecimal(row.amountNEX ?? "", "0") === 1 ? "双币组" : "结算组"}</span> : null}{salary?.claimNo ? <span className="f5-sans"> · <span data-mono="" title={`月薪领取的领取号 ${salary.claimNo}`}>{salary.claimNo}</span></span> : null}</>} /></Td>
                           <Td><Cell mono main={row.user} sub={<span className="f5-sans">{source}</span>} /></Td>

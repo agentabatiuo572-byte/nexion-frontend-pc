@@ -64,9 +64,9 @@ type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
 type Filters = Record<FilterKey, string>;
 /** 已应用的条件：列表、导出、网址都用这一份（ST-24、BUG-203）。 */
-type Applied = { seg: Seg; keyword: string; keywordParams: ReturnType<typeof keywordQuery>; filters: Filters; usesFullPhoneSearch?: boolean };
+type Applied = { seg: Seg; keyword: string; keywordParams: ReturnType<typeof keywordQuery>; filters: Filters; includeRobots: boolean; usesFullPhoneSearch?: boolean };
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
-type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize">;
+type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize" | "includeRobots">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
 type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean; advisorColumns: boolean };
 type StoredExport = Omit<PendingExport, "masked" | "advisorColumns"> & { masked?: boolean; advisorColumns?: boolean };
@@ -254,8 +254,9 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean) {
   if (filters.joinedFrom && filters.joinedTo && filters.joinedFrom > filters.joinedTo) filters.joinedFrom = filters.joinedTo = "";
   const page = Number(text(params.get("page")));
   const pageSize = Number(text(params.get("pageSize")));
+  const includeRobots = text(params.get("includeRobots")) === "true";
   return {
-    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters },
+    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters, includeRobots },
     lostPhone,
     page: !lostPhone && Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: PAGE_SIZES.some((size) => size === pageSize) ? pageSize : DEFAULT_PAGE_SIZE,
@@ -285,6 +286,8 @@ function writeQuery(applied: Applied, page: number, pageSize: number) {
     if (applied.filters[key]) params.set(key, applied.filters[key]);
     else params.delete(key);
   }
+  if (applied.includeRobots) params.set("includeRobots", "true");
+  else params.delete("includeRobots");
   const search = params.toString();
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
 }
@@ -368,6 +371,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const canExport = authorities.includes("user_c1_export");
   const fullExport = FULL_EXPORT_ROLES.includes(session?.role ?? "");
   const canOpenDetail = reach("/users/search", "user_c1hub_read");
+  const canOpenRobotAdmin = reach("/users/robots");
   const scope = exportScope(session?.adminId);
   const { access: phoneAccess, epoch: phoneEpoch } = useCustomerPhoneAccess();
   const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
@@ -478,7 +482,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }
     setListLoading(true);
     setListError("");
-    void fetchUserProfilesPage({ ...appliedQuery, pageNum: page, pageSize }).then((data) => {
+    void fetchUserProfilesPage({ ...appliedQuery, ...(applied.includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }).then((data) => {
       if (requestId !== listRequest.current) return;
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
@@ -568,6 +572,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       keywordParams: keywordQuery(draftKeyword, phoneAccess, scoped),
       usesFullPhoneSearch: phoneSearch && isPhoneKeyword(draftKeyword.trim()) || undefined,
       filters: { ...draftFilters, referralCode: draftFilters.referralCode.trim() },
+      includeRobots: current.includeRobots,
     }));
     setDraftFilters((current) => ({ ...current, referralCode: current.referralCode.trim() }));
     setRiskTouched(false);
@@ -591,6 +596,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setPage(1);
   };
 
+  const includeRobots = applied.includeRobots;
+  const setIncludeRobots = (next: boolean) => {
+    setProblem(null);
+    setApplied((current) => (current.includeRobots === next ? current : { ...current, includeRobots: next }));
+    setPage(1);
+  };
+
   const clearAll = () => {
     setProblem(null);
     setRiskTouched(false);
@@ -599,7 +611,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setCustomerNotice("");
     setRequiresQuery(false);
     setDraftFilters(EMPTY_FILTERS);
-    setApplied({ seg: "all", keyword: "", keywordParams: {}, filters: EMPTY_FILTERS });
+    setApplied({ seg: "all", keyword: "", keywordParams: {}, filters: EMPTY_FILTERS, includeRobots: false });
     setPage(1);
   };
 
@@ -617,6 +629,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const safeReturnTo = (params: URLSearchParams) => {
     writeKeywordToParams(params, lostAppliedPhone ? "" : applied.keyword);
+    if (applied.includeRobots) params.set("includeRobots", "true");
+    else params.delete("includeRobots");
     return `/users/search${params.size ? `?${params}` : ""}`;
   };
   const profileHref = (userNo: string, returnTo: string) =>
@@ -845,7 +859,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const showInviter = rows.some(row => row.inviter !== undefined);
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
-  const hasConditions = applied.seg !== "all" || applied.keyword !== "" || FILTER_KEYS.some((key) => applied.filters[key] !== "");
+  const hasConditions = applied.seg !== "all" || applied.keyword !== "" || applied.includeRobots || FILTER_KEYS.some((key) => applied.filters[key] !== "");
   const filtersChanged = riskTouched || FILTER_KEYS.some((key) => draftFilters[key] !== applied.filters[key]);
   const draftChanged = filtersChanged || (problem?.keyword === true && draftKeyword.trim() !== applied.keyword);
   const invalid = (key: FilterKey) => problem?.fields.includes(key) || undefined;
@@ -915,10 +929,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setInviterFor(null);
     if (cause === "permission") announcePermissionDenied();
   };
+  const isRobotRow = (row: User360Profile) => row.robot === true;
+  const robotAdminHref = (row: User360Profile) => {
+    const code = textOf(row.userNo, "");
+    return canOpenRobotAdmin && code ? `/users/robots/${encodeURIComponent(code)}` : null;
+  };
+  void includeRobots; void setIncludeRobots; void robotAdminHref;
   /** 结案后「重新发起」：这位用户在当前列表里、账号还能改时才给，带上原来的查找方式，影响和理由重新核对。 */
   const restartFor = (record: (typeof sponsorPending)[number]["record"]) => {
     const row = rows.find(other => textOf(other.userNo, "") === record.subject.userNo);
-    if (!row || !canChangeInviter || sponsorUnavailable) return undefined;
+    if (!row || isRobotRow(row) || !canChangeInviter || sponsorUnavailable) return undefined;
     return () => { setRestartFind(record.findInput ?? { by: "USER_NO", value: record.newSponsor.userNo, country: "" }); setInviterFor(row); };
   };
   const sponsorTerminal = (phase: SponsorBarPhase) => ["approved", "rejected", "withdrawn", "stale", "expired"].includes(phase);
@@ -1234,7 +1254,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                             : sponsorUnavailable ? "暂不可用"
                               : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
                                 : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
-                        onSelect: () => { setRestartFind(undefined); setInviterFor(row); },
+                        onSelect: () => { if (isRobotRow(row)) return; setRestartFind(undefined); setInviterFor(row); },
                       }]} />}
                     </span>
                   </Td>
@@ -1358,7 +1378,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </div>
       </Modal>
     )}
-    {inviterFor && canChangeInviter && !sponsorUnavailable && (
+    {inviterFor && !isRobotRow(inviterFor) && canChangeInviter && !sponsorUnavailable && (
       <SponsorChangeModal subject={{ userKey: textOf(inviterFor.userNo, ""), userNo: textOf(inviterFor.userNo, ""),
         nickname: present(inviterFor.nickname) ? userNicknameText(String(inviterFor.nickname), inviterFor.phoneMasked) : textOf(inviterFor.userNo, ""),
         phoneFull: inviterFor.phoneFull, phoneMasked: inviterFor.phoneMasked,

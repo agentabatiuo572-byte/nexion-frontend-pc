@@ -563,24 +563,34 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   }, ctx.loadConversationDetail);
   const pageConversation = messagePages.page?.conversation.id === selectedSummary?.id ? messagePages.page?.conversation : null;
   const selected = selectedSummary ? { ...selectedSummary, ...(pageConversation ?? {}),
+    robot: Boolean(selectedSummary.robot || pageConversation?.robot),
     writeState: messagePages.writeState,
     holder: selectedSummary.holder,
     version: Math.max(selectedSummary.version, pageConversation?.version ?? 0),
     messages: messagePages.messages, detailReady: Boolean(messagePages.page),
     status: selectedSummary.version > (pageConversation?.version ?? -1) ? selectedSummary.status : pageConversation?.status ?? selectedSummary.status,
   } : null;
+  const reach = useReach();
+  const isRobotConversation = (row: SessionConvo) => row.robot === true;
+  const selectedIsRobot = Boolean(selected?.robot);
+  const canOpenRobotAdmin = reach("/users/robots");
+  const selectedRobotKey = selected?.profile?.uid && selected.profile.uid !== "—" ? selected.profile.uid : selected?.customerId;
+  const robotAdminHref = selectedIsRobot && canOpenRobotAdmin && selectedRobotKey ? `/users/robots/${encodeURIComponent(selectedRobotKey)}` : undefined;
+  void isRobotConversation;
+  void robotAdminHref;
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const identityMemory = useRef<{ scope: string; rows: Map<string, NonNullable<typeof messagePages.page>["customerIdentity"]> }>({ scope: pageScope, rows: new Map() });
   if (identityMemory.current.scope !== pageScope) identityMemory.current = { scope: pageScope, rows: new Map() };
   if (messagePages.page) identityMemory.current.rows.set(String(messagePages.page.customerIdentity.customerId), messagePages.page.customerIdentity);
   const identityRows = customerRows.map(row => {
     const identity = identityMemory.current.rows.get(String(row.customerId));
-    if (!row.profile) return row;
+    const robot = Boolean(row.robot || identity?.robot);
+    if (!row.profile) return { ...row, robot };
     const profile = identity ? {
-      ...row.profile, uid: identity.userNo, nickname: identity.nickname ?? row.profile.nickname,
+      ...row.profile, uid: identity.userNo, nickname: identity.nickname ?? row.profile.nickname, robot,
       ...parseCustomerPhoneFields(identity),
-    } : row.profile;
-    return { ...row, customer: identity?.nickname ?? row.customer,
+    } : { ...row.profile, robot };
+    return { ...row, robot, customer: identity?.nickname ?? row.customer,
       profile: { ...profile, phone: customerPhoneDisplay(profile, phoneAccess, row.profile.phone) ?? "—" } };
   });
   const filtered = identityRows.filter(convo => tabMatch(convo,listTab,adminId) && (!query.trim() || [convo.customer ?? "", convo.profile?.nickname ?? "", convo.profile?.uid ?? "", `U${customerIdOf(convo).padStart(8, "0")}`, customerIdOf(convo), convo.id].some(value => value.toLowerCase().includes(query.trim().toLowerCase()))))
@@ -2253,13 +2263,13 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     window.history.replaceState(null, "", url);
   };
   const late = (row: SessionConvo) => timeoutPolicy ? replyTimeout(row.pendingReplySince, timeoutNow, timeoutPolicy.warnMinutes, timeoutPolicy.closeMinutes) : "";
-  const waitingRows = customerRows.filter(row => tabMatch(row, "pending", adminId)).sort((a, b) => (a.pendingReplySince ?? Infinity) - (b.pendingReplySince ?? Infinity));
+  const waitingRows = customerRows.filter(row => !row.robot && tabMatch(row, "pending", adminId)).sort((a, b) => (a.pendingReplySince ?? Infinity) - (b.pendingReplySince ?? Infinity));
   const lateCount = waitingRows.filter(row => late(row)).length;
   const oldestWaiting = waitingRows[0];
   // 结论只说当前筛选的范围；另一范围要处理的事单独写一句，主管的待分配不管停在哪个范围都要看到。
   const filterName = reviewing && agentFilter ? teamAgents.find(([id]) => id === agentFilter)?.[1] : undefined;
-  const unassignedCount = canReviewAll ? customerConversations(visible.filter(row => row.ownerAdminId !== adminId)).filter(row => tabMatch(row, "unassigned", adminId)).length : 0;
-  const otherScopeWaiting = canReviewAll ? customerConversations(visible.filter(row => filterName ? row.ownerAdminId !== agentFilter : reviewing ? row.ownerAdminId === adminId : row.ownerAdminId !== adminId)).filter(row => tabMatch(row, "pending", adminId)).length : 0;
+  const unassignedCount = canReviewAll ? customerConversations(visible.filter(row => !row.robot && row.ownerAdminId !== adminId)).filter(row => tabMatch(row, "unassigned", adminId)).length : 0;
+  const otherScopeWaiting = canReviewAll ? customerConversations(visible.filter(row => !row.robot && (filterName ? row.ownerAdminId !== agentFilter : reviewing ? row.ownerAdminId === adminId : row.ownerAdminId !== adminId))).filter(row => tabMatch(row, "pending", adminId)).length : 0;
   const otherScopeName = filterName ? "其他范围" : reviewing ? "我的客户" : (scopeMode === "ALL" ? "其他客户" : "组内其他客户");
   const rowName = (row: SessionConvo) => userNicknameText(row.customer || row.profile?.nickname || `客户 ${row.customerId}`, row.profile?.phone);
   const waitingHint = [
@@ -2386,8 +2396,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   // 范围或会话没读到时数字写「—」，不写 0（ST-34、ST-31）。
   const countsRead = conversationsAvailable && !qualificationUnknown;
   const tabItems = [...tabs].sort(([a], [b]) => TAB_ORDER.indexOf(a) - TAB_ORDER.indexOf(b)).map(([value, label]) => {
-    const count = customerRows.filter(row => tabMatch(row, value, adminId)).length;
-    const overdue = value === "unassigned" ? customerRows.some(row => tabMatch(row, value, adminId) && row.pendingReplySince != null && timeoutNow - row.pendingReplySince >= (ctx.unboundAlertMinutes ?? 5) * 60000) : value === "pending" && customerRows.some(row => tabMatch(row, value, adminId) && Boolean(late(row)));
+    const count = customerRows.filter(row => !row.robot && tabMatch(row, value, adminId)).length;
+    const overdue = value === "unassigned" ? customerRows.some(row => !row.robot && tabMatch(row, value, adminId) && row.pendingReplySince != null && timeoutNow - row.pendingReplySince >= (ctx.unboundAlertMinutes ?? 5) * 60000) : value === "pending" && customerRows.some(row => !row.robot && tabMatch(row, value, adminId) && Boolean(late(row)));
     return { value, label: <>{label}{overdue && <span className="sr-only">（有客户已超时待处理）</span>}{!countsRead && " —"}</>, count: countsRead ? count : undefined, tone: overdue ? "warn" as const : undefined };
   });
   const frontTabs = tabItems.slice(0, 2), moreTabs = tabItems.slice(2);
@@ -2400,7 +2410,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
     ...(selected && canWriteM3 && selected.ownerAdminId === adminId ? [{ key: "archive", label: selected.archived ? "撤销归档" : "归档", disabledReason: actionChecking ? "正在核对客户归属…" : sharedWriteBlock ?? archiveMemberBlock(archiveMembers(selected)) ?? (!selected.archived && allReplyTargets.length ? "客户还有消息没回，先回复才能归档" : undefined), onSelect: () => void archiveOne(selected) }] : []),
     ...(canReviewAll && selected?.customerId ? selectedUnbound
       ? [{ key: "pool", label: "前往待绑定客户池", onSelect: () => window.location.assign("/service/overview?view=pool") }]
-      : canTransfer ? [{ key: "transfer", label: "正式转绑客户", onSelect: () => window.location.assign(`/service/overview?customerId=${encodeURIComponent(selected.customerId!)}&action=transfer`) }] : [] : []),
+      : canTransfer ? [{ key: "transfer", label: "正式转绑客户", onSelect: () => { if (selected.robot) return; window.location.assign(`/service/overview?customerId=${encodeURIComponent(selected.customerId!)}&action=transfer`); } }] : [] : []),
   ];
   const inboxMenu: MoreMenuItem[] = [
     { key: "timeout", label: "超时策略", disabledReason: canReadTimeout ? undefined : "需要会话查看权限", onSelect: () => void openTimeout() },

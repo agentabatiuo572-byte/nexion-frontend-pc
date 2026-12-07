@@ -279,10 +279,15 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     setNotice(status === 409 ? "统计已变化，已重新查询工作台和明细第一页。" : "查看权限已变化，已关闭明细并重新核对范围。");
     setRowsRefresh(n => n + 1);
   }, []);
+  const isRobotDetail = Boolean(detail?.robot || detail?.profile?.identity.data?.robot);
+  const canOpenRobotAdmin = reach("/users/robots");
+  const robotDetailKey = detail?.customerNo || (typeof detail?.profile?.identity.data?.userNo === "string" ? detail.profile.identity.data.userNo : undefined) || detail?.customerId;
+  const robotAdminHref = isRobotDetail && canOpenRobotAdmin && robotDetailKey ? `/users/robots/${encodeURIComponent(robotDetailKey)}` : undefined;
+  void robotAdminHref;
   const paymentSecurityPort = useMemo(() => {
     if (!detail || detailLoading || detailError || detail.customerId !== detailId || detailActorKey !== sessionKey) return null;
-    return paymentSecurityPorts.support(detail.customerId);
-  }, [detail, detailLoading, detailError, detailId, detailActorKey, sessionKey]);
+    return paymentSecurityPorts.support(detail.customerId, isRobotDetail);
+  }, [detail, detailLoading, detailError, detailId, detailActorKey, sessionKey, isRobotDetail]);
 
   useEffect(() => {
     setSelfAvatarSnapshot(null); setMaintenanceChoice(null);
@@ -462,7 +467,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     finally { if (detailsGeneration.current === generation) setDetailLoading(false); }
   };
   const saveMaintenance = async () => {
-    if (!detail || !detail.assignmentId || !maintenanceAction || saving || detailLoading || invitationRetrying || maintenanceNeedsRefresh || maintenancePending || detail.agentAdminId !== adminId) return;
+    if (isRobotDetail || !detail || !detail.assignmentId || !maintenanceAction || saving || detailLoading || invitationRetrying || maintenanceNeedsRefresh || maintenancePending || detail.agentAdminId !== adminId) return;
     const actor = actorStamp();
     const generation = detailsGeneration.current;
     const payload: MaintenancePayload = { customerId: detail.customerId, assignmentId: detail.assignmentId, enabled: maintenanceAction === "resume", reason: reason.trim(), expectedVersion: detail.maintenanceVersion };
@@ -556,6 +561,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const maintenanceBlocked = maintenancePending ? "这位客户有一次维护调整结果未知，暂时不能再调整。关闭资料后，到页面上方查询原操作。" : undefined;
   const maintenanceLocked = "这位客户有一次维护调整结果未知，先到页面上方查询原操作";
   const openMaintenance = (customer: SupportCustomerDetailWithProfile) => {
+    if (customer.robot || customer.profile?.identity.data?.robot) return;
     const failed = failedMaintenance.current.get(customer.customerId);
     const original = failed && failed.actorId === adminId ? failed.payload : undefined;
     const enabled = !customer.maintenanceEnabled;

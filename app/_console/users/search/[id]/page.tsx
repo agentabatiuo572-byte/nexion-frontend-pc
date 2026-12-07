@@ -765,6 +765,7 @@ export default function UserDetailPage() {
   const canReadD4 = reach("/finance/ledger", "finance_d4_read");
   const canReadK4 = reach("/risk/scoring");
   const canReadA2 = reach("/platform/audit", "platform_a2_read");
+  const canOpenRobotAdmin = reach("/users/robots");
   const params = useParams<{ id: string }>();
   const searchParams = useSearchParams();
   const userKey = params?.id?.trim() ?? "";
@@ -996,10 +997,13 @@ export default function UserDetailPage() {
   }, [supportScope, userKey, conversationNo, denyRead]);
 
   const profile: User360Profile | null = detail?.profile ?? null;
+  const isRobot = Boolean(detail?.robot || profile?.robot);
   const summary: User360Summary = detail?.summary ?? {};
   const userId = profile?.id ?? summary.userId;
   const c3UserId = typeof userId === "string" || (typeof userId === "number" && Number.isSafeInteger(userId)) ? String(userId) : "";
   const userNo = asText(profile?.userNo ?? summary.userNo);
+  const robotAdminHref = canOpenRobotAdmin && userNo !== "—" ? `/users/robots/${encodeURIComponent(userNo)}` : null;
+  void robotAdminHref;
   const nickname = asText(profile?.nickname, "用户详情");
   const displayNickname = userNicknameText(nickname, profile?.phoneMasked);
   const reportTabRead = useContext(PageTabDetailRead);
@@ -1018,8 +1022,8 @@ export default function UserDetailPage() {
   const profileWriteBlockedReason = staleWriteReason || referralRetrying ? loading || referralRetrying ? PROFILE_REREAD_BLOCK : staleWriteReason : undefined;
   const paymentSecurityPort = useMemo(() => {
     if (detailKey !== readKey || !hasDetail || !c3UserId) return null;
-    return supportScope ? paymentSecurityPorts.support(c3UserId) : paymentSecurityPorts.global(c3UserId);
-  }, [detailKey, readKey, hasDetail, c3UserId, supportScope]);
+    return supportScope ? paymentSecurityPorts.support(c3UserId, isRobot) : paymentSecurityPorts.global(c3UserId, isRobot);
+  }, [detailKey, readKey, hasDetail, c3UserId, supportScope, isRobot]);
   // P13：资金权限独立于 /360 的旧账单和资金记录权限。
   const [fundReadState, setFundRead] = useState<{ key: string; summary?: SupportFundSummary; absent?: true; denied?: true; error?: string } | null>(null);
   const canReadFunds = detailKey === readKey && hasDetail && (supportScope
@@ -1158,6 +1162,7 @@ export default function UserDetailPage() {
   /** 查询原操作、核查结案的结论提示用的对象：设备操作写「动作 · 设备名 · 尾号」，旧记录也不露完整编号；其余照存的标签。 */
   const resultLabel = (command: C1CommandInput) => command.kind === "replace" || command.kind === "recycle" ? `${deviceLabel(command).action} · ${deviceResult(command)}` : command.label;
   const execute = async (command: C1CommandInput) => {
+    if (isRobot) return;
     if (String(useAdminAuth.getState().session?.adminId) !== command.adminKey) throw new Error("COMMAND_INVESTIGATION_FORBIDDEN");
     if (staleWriteReason) throw new Error(staleWriteReason);
     const slot = commandSlot(command);
@@ -1227,7 +1232,7 @@ export default function UserDetailPage() {
 
   /** 按原操作重试：同命令号、同内容、同理由，不接受新输入（OP-94）。只有成功才解除待确认。过期和查不到都不解除（OP-96、OP-153）。 */
   const retryPending = async (command: C1Command) => {
-    if (command.expiresAt <= Date.now() || staleWriteReason) return;
+    if (isRobot || command.expiresAt <= Date.now() || staleWriteReason) return;
     const device = isDeviceCommand(command);
     if (pendingRetryBlock(command) || device && (!canWriteC2 || command.legacy || busyReason)) return;
     if (!c1UserCommands.isDurablyStored(command.fingerprint, command.commandKey)) {
@@ -1284,6 +1289,7 @@ export default function UserDetailPage() {
 
   /** 核查结案：按原请求号交后端核对证据（同 A3、A4、D7）；结了案才解除，没结案的按新查到的结论显示。 */
   const closePending = async (command: C1Command, evidence: FundCommandEvidence) => {
+    if (isRobot) return;
     if (staleWriteReason) throw new Error(staleWriteReason);
     const result = await queryUserDetailCommand(command, evidence);
     if (String(useAdminAuth.getState().session?.adminId) !== (command.adminKey || adminKey)) return;
@@ -1309,7 +1315,9 @@ export default function UserDetailPage() {
     : paymentLoading ? "正在加载支付方式，读完再操作" : busyReason;
   const deviceBlock = (deviceId: number) => pendingCommands.some((command) => command.deviceId === deviceId) ? "这台设备有结果未知的操作，先到页面上方核对" : busyReason ?? staleWriteReason;
 
-  const openNicknameReset = () => setActionConfirm({ briefKind: "record",
+  const openNicknameReset = () => {
+    if (isRobot) return;
+    setActionConfirm({ briefKind: "record",
     action: `重置昵称 · ${displayNickname}`,
     title: "重置昵称",
     detail: "系统会生成一个不含手机号等个人信息的新昵称，替换当前昵称。",
@@ -1319,7 +1327,10 @@ export default function UserDetailPage() {
     statedBrief: { impact: "立即替换这个用户的昵称，结果会记录在操作记录中。", check: "核对操作对象，理由写清依据或工单号。" },
     run: (reason) => execute({ kind: "nickname", label: `重置昵称 · ${displayNickname}`, adminKey, userId: c3UserId, reason, operator: currentAdminOperator(), nickname }),
   });
-  const openUnbind = (method: UserPaymentMethod) => setActionConfirm({ briefKind: "record",
+  };
+  const openUnbind = (method: UserPaymentMethod) => {
+    if (isRobot) return;
+    setActionConfirm({ briefKind: "record",
     action: `解绑支付方式 · 尾号 ${method.last4}`,
     title: "解绑支付方式",
     detail: "解绑后立即停止作为默认支付方式；若它是默认卡，系统会改用其他已绑定方式作默认。",
@@ -1331,7 +1342,9 @@ export default function UserDetailPage() {
     statedBrief: { impact: "立即解绑，这张卡要用户自己重新绑定。支付商那边的撤销另外处理，完成前这张卡仍可能被扣款。", check: "核对卡的尾号和用户，理由写清依据或工单号。" },
     run: (reason) => execute({ kind: "unbind", label: `解绑支付方式 · 尾号 ${method.last4}`, adminKey, userId: c3UserId, reason, operator: currentAdminOperator(), methodId: method.id, version: method.version }),
   });
+  };
   const openDeviceAction = (device: JsonRecord, operation: "replace" | "recycle") => {
+    if (isRobot) return;
     const deviceId = asNumber(device.id);
     const instance = asText(device.instanceNo);
     // 结果提示和「正在执行」写「动作 · 设备名 · 尾号」，不露 PG- 这类前缀（TX-05、BUG-643）；待确认条对象格只写其中的设备名和尾号，动作写进同一行的结论（见 recoveryItems）。完整编号在悬停里。只改新写入的记录，旧记录照原样显示。
@@ -2177,7 +2190,7 @@ export default function UserDetailPage() {
         && notificationEvidence.userKey === userKey && notificationEvidence.authEpoch === authEpoch && (
         <NotificationTimeEvidenceDrawer key={`${userKey}:${authEpoch}:${notificationEvidence.id}`}
           userKey={userKey} notificationId={notificationEvidence.id} actorKey={session?.adminId == null ? undefined : String(session.adminId)}
-          canCorrect={canCorrectNotificationTime} writeBlockedReason={profileWriteBlockedReason} onWriteBusy={setNotificationWriteBusy} onPendingChange={syncPending} onCorrected={() => {
+          canCorrect={canCorrectNotificationTime && !isRobot} writeBlockedReason={profileWriteBlockedReason} onWriteBusy={setNotificationWriteBusy} onPendingChange={syncPending} onCorrected={() => {
             const text = `通知 ${notificationEvidence.id} 已按投递事实校正时间，已读状态保持不变。`;
             setWriteResult({ key: readKey, text, tone: "ok" });
             void load().then(refreshed => {

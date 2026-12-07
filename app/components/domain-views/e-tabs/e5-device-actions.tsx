@@ -124,6 +124,7 @@ export function E5CommandScope({ children, ctx, refresh, readBack, toast, writeB
   }, [sync, epoch]);
   const allowed = canSendE5Command;
   const execute = async (record: E5Command, retry: boolean) => {
+    if (record.device.robot) return;
     if (writeBlock) throw new Error(writeBlock);
     if (busy) throw new Error("另一个设备操作正在提交，请稍后核对。");
     if (!allowed(record)) throw new Error("当前账号缺少原操作所需权限，请核对授权。");
@@ -184,12 +185,13 @@ export function E5CommandScope({ children, ctx, refresh, readBack, toast, writeB
     } catch (cause) { setReadResults(values => ({ ...values, [record.commandKey]: displayAdminReadError(cause) })); }
   };
   const prepareDraft = async (record: E5Command) => {
-    if (writeBlock || busy || openEditors.current.size || !allowed(record)) return;
+    if (record.device.robot || writeBlock || busy || openEditors.current.size || !allowed(record)) return;
     try {
       const list = await fetchE5Devices({ keyword: record.device.serial, userId: record.device.userId, pageNum: 1, pageSize: 10 });
       if (openEditors.current.size || !allowed(record)) return;
       const device = list.records.find(row => row.deviceId === record.device.deviceId && row.userId === record.device.userId && row.serial === record.device.serial);
       if (!device) throw new Error("原设备状态或归属已变化，请重新核对。");
+      if (device.robot) return;
       setRestoring({ record, device });
     } catch (error) { toast(displayAdminReadError(error)); }
   };
@@ -290,7 +292,11 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
   const state = useContext(CommandsContext)!;
   const session = useAdminAuth(s => s.session);
   const epoch = useAdminAuth(s => s.authEpoch);
-  const [action, setAction] = useState<E5Intent | null>(null);
+  const [action, setActionState] = useState<E5Intent | null>(null);
+  const setAction = (next: E5Intent | null) => {
+    if (next && d.robot) return;
+    setActionState(next);
+  };
   const [candidateOpen, setCandidateOpen] = useState(false);
   const [candidate, setCandidate] = useState<LegacyUnknownCandidate | null>(null);
   const [candidateError, setCandidateError] = useState("");
@@ -335,6 +341,7 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
     if (blockers.length || phone) return "这个设备或用户有结果未知的操作，请先核对原操作";
     return intent === "activate" && !activatable || intent === "force-activate" && !forceActivatable ? formatAdminApiError("INVALID_STATE_TRANSITION", "INVALID_STATE_TRANSITION") : undefined;
   };
+  const isRobot = d.robot === true;
   const options: MoreMenuItem[] = [];
   const add = (intent: E5Intent, label: string, extra?: string) => options.push({ key: intent, label, danger: intent === "unbind" || intent === "pause", disabledReason: locked(intent) ?? extra, onSelect: () => setAction(intent) });
   if (!readOnly) {
@@ -345,9 +352,10 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
     if (ctx.canWriteE5 && (d.opsPaused ? canResumeE5UserDevicesFrom(d) : !d.pausedReason && deactivatable)) add(d.opsPaused ? "resume" : "pause", d.opsPaused ? "恢复该用户" : "暂停该用户");
     // 缺审批发起权限时不显示（OP-124、OP-131）。
     if (restorable && ctx.canWriteE5 && session.authorities.includes("platform_a2_proposal_create")) add("restore", "撤销回收", replaced ? "回收并记录置换的设备撤销后也不会恢复派单，暂不支持" : restoreActivates && full ? "已达 6 台激活上限（含手机）" : undefined);
-    if (!phones && d.simState === "LEGACY_PENDING" && ctx.canWriteE5 && session.authorities.includes("platform_a2_proposal_create")) options.push({ key: "legacy-check", label: "终结资格", disabledReason: locked("legacy"), onSelect: () => { setCandidateOpen(true); void readCandidate(); } });
+    if (!phones && d.simState === "LEGACY_PENDING" && ctx.canWriteE5 && session.authorities.includes("platform_a2_proposal_create")) options.push({ key: "legacy-check", label: "终结资格", disabledReason: locked("legacy"), onSelect: () => { if (isRobot) return; setCandidateOpen(true); void readCandidate(); } });
   }
   async function readCandidate() {
+    if (isRobot) return;
     setReading(true); setCandidateError(""); setCandidate(null);
     try {
       const fresh = await fetchLegacyUnknownCandidate(d.deviceId);
@@ -397,6 +405,7 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
       blockedReason={locked(action) ?? (slotChange && full ? "已达 6 台激活上限（含手机）" : undefined)}
       detail={proposal ? "审批进度到「操作记录与审批」看。" : action === "resume" ? "一次最多恢复 200 台，实际恢复几台看提交结果。" : "提交后页面会显示结果。"}
       onClose={() => { setAction(null); onRecoveryClose?.(); }} onConfirm={async reason => {
+        if (isRobot) return;
         if (locked(action)) throw new Error(String(locked(action)));
         const auth = useAdminAuth.getState();
         if (auth.authEpoch !== epoch || auth.session?.adminId !== session.adminId) throw new Error("管理员会话已变化，请重新进入设备页面。");

@@ -194,12 +194,13 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   }, [customerId, mode, reload, pending, canWrite]);
 
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending]);
+  const isRobot = Boolean(detail?.robot);
   const chosen = targets?.find((agent) => agent.adminId === target);
   const trimmed = reason.trim();
   const reasonRule = useMOperationReason(canWrite && !pending && Boolean(detail && targets), reason);
 
   async function send(record: TransferRecord, replay = false) {
-    if (submittingTransfers.has(record.commandKey) || !transferActor(record.actorId)?.authorities.includes("service_m1_write")
+    if (isRobot || submittingTransfers.has(record.commandKey) || !transferActor(record.actorId)?.authorities.includes("service_m1_write")
       || replay && transferRecovery.state(record).replayBlock) return;
     const actor = actorStamp();
     let written = false;
@@ -246,7 +247,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
     }
   }
   async function submit() {
-    if (!detail?.assignmentId || !chosen || !reasonRule.ok || !adminId || saving || pending
+    if (isRobot || !detail?.assignmentId || !chosen || !reasonRule.ok || !adminId || saving || pending
       || !transferActor(adminId)?.authorities.includes("service_m1_write")
       || transferCommands.list().some(row => row.payload.customers.some(item => item.id === customerId))) return;
     const payload: TransferPayload = { targetAgentAdminId: chosen.adminId, customers: [{ id: detail.customerId, expectedAssignmentId: detail.assignmentId, expectedVersion: detail.assignmentVersion }], reason: trimmed };

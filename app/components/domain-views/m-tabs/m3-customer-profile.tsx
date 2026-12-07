@@ -185,7 +185,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const [paySub, setPaySub] = useState<{ id: string; release: boolean } | null>(null);
   const [payFrame, setPayFrame] = useState<PaymentSecurityFrame | null>(null);
   const [payFooter, setPayFooter] = useState<HTMLDivElement | null>(null);
-  const openPaySub = (next: { id: string; release: boolean }) => { setPaySub(next); setPayFrame(null); setView360(true); };
+  const openPaySub = (next: { id: string; release: boolean }) => { setPaySub({ ...next, release: isRobot ? false : next.release }); setPayFrame(null); setView360(true); };
   const closePaySub = () => {
     setPaySub(null); setPayFrame(null);
     // 回到全部分组后焦点回「查看详情」（OP-46）。
@@ -494,11 +494,18 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   }
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const identity = profile?.identity.data, finance = profile?.finance.data, service = profile?.service.data, annotations = profile?.annotations.data;
+  const isRobot = Boolean(identity?.robot === true || conversation?.robot === true);
+  const canOpenRobotAdmin = reach("/users/robots");
+  const robotKey = typeof identity?.userNo === "string" && identity.userNo ? identity.userNo : conversation?.profile?.uid && conversation.profile.uid !== "—" ? conversation.profile.uid : customerId;
+  const robotAdminHref = isRobot && canOpenRobotAdmin && robotKey ? `/users/robots/${encodeURIComponent(robotKey)}` : undefined;
+  const accountActionsBlockedByRobot = isRobot;
+  void robotAdminHref;
+  void accountActionsBlockedByRobot;
   const profilePhone = customerPhoneDisplay({ ...conversation?.profile, ...identity }, phoneAccess);
   const paymentSecurityPort = useMemo(() => {
     if (scopeDenied || paymentIdentity?.scope !== profileAuthorization) return null;
-    return paymentSecurityPorts.support(customerId);
-  }, [scopeDenied, paymentIdentity?.scope, profileAuthorization, customerId]);
+    return paymentSecurityPorts.support(customerId, isRobot);
+  }, [scopeDenied, paymentIdentity?.scope, profileAuthorization, customerId, isRobot]);
   const paymentUserLabel = paymentIdentity?.label ?? customerId;
   const statisticsGroup = profile?.statistics;
   const statistics = statisticsGroup?.status === "READY" ? statisticsGroup.data : null;

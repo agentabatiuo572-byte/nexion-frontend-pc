@@ -176,6 +176,7 @@ export type CustomerProfile = CustomerPhoneFields & {
   lastActive: string;
   ledger: CustomerLedgerEntry[];
   notes?: CustomerNote[];
+  robot?: boolean;
 };
 
 /* ============ 跨坐席转交(转入待处理)============
@@ -244,6 +245,7 @@ export type SessionConvo = {
   batchInfo?: { audienceDesc: string; identity: string; script: string }; // 人群群发会话上下文(无单一客户档案,右栏显批次信息)
   transfer?: SessionTransfer; // 跨坐席转交态;存在即「转入待处理」(挂目标坐席 B/队列/备勤池,待接收/退回)
   holder?: { adminId: number; name: string; role: "ADVISOR" | "SUPERVISOR" | "ADMIN" } | null; // B15 当前接待人;undefined = 后端尚未下发
+  robot?: boolean;
 };
 
 /* M3 会话、客户档案运行态必须从后端 content/conversations 与客服工作台接口读取。 */

@@ -27,7 +27,7 @@ function byLoad(a: SupportAgentCandidate, b: SupportAgentCandidate): number {
 }
 
 /** M-13: assign a dedicated advisor from inside the conversation instead of the pool page. */
-export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrite, onClose, onAssigned }: { adminId: number; customerId: string; customerName: string; canWrite: boolean; onClose: () => void; onAssigned: (advisorName: string) => void }) {
+export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrite, isRobot = false, onClose, onAssigned }: { adminId: number; customerId: string; customerName: string; canWrite: boolean; isRobot?: boolean; onClose: () => void; onAssigned: (advisorName: string) => void }) {
   const [item, setItem] = useState<SupportBindingPoolItem | null>(null);
   const [agents, setAgents] = useState<SupportAgentCandidate[] | null>(null);
   const [loadError, setLoadError] = useState("");
@@ -63,7 +63,7 @@ export function AssignAdvisorDialog({ adminId, customerId, customerName, canWrit
   const reasonOk = rule.ok(reason);
 
   function assign() {
-    if (!item || !chosen || !reasonOk || saving || !canWrite) return;
+    if (isRobot || item?.robot || !item || !chosen || !reasonOk || saving || !canWrite) return;
     void command.run("submit", { targetName: chosen.name, request: {
       targetAgentAdminId: chosen.adminId, customers: [{ id: customerId, expectedAssignmentId: null, expectedVersion: item.version }], reason: reason.trim(),
     } });
