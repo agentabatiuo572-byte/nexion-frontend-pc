@@ -187,7 +187,6 @@ a.hm-todo:hover { background: var(--rd-hover); }
 .hm-yc-b { position: absolute; width: var(--hm-bw); left: calc(var(--i) * 100% / 7 + (100% / 7 - var(--hm-bw)) / 2); min-height: 3px; }
 .hm-yc-b[data-tone="pos"] { background: var(--rd-ok); border-radius: 3px 3px 0 0; }
 .hm-yc-b[data-tone="neg"] { background: var(--rd-danger); border-radius: 0 0 3px 3px; }
-.hm-yc-b[data-tone="nil"] { height: 2px; min-height: 0; background: var(--rd-text-3); border-radius: 1px; }
 .hm-yc-b[data-partial] { background: repeating-linear-gradient(-45deg, var(--rd-ok) 0 1.5px, transparent 1.5px 4px); box-shadow: inset 0 0 0 1px var(--rd-ok); }
 .hm-yc-x { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); margin-top: 10px; color: var(--rd-text-3); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); text-align: center; font-variant-numeric: tabular-nums; }
 .hm-yc-x span:last-child { color: var(--rd-text); font-weight: 600; }

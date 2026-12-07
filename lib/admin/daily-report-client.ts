@@ -131,7 +131,9 @@ export async function fetchHomeYesterday(): Promise<HomeYesterday> {
       || remark.totalDays !== daysBetween(start, end) + 1) return invalid();
     if (start <= yesterday && yesterday <= end) {
       if (activity) return invalid();
-      activity = { name: remark.name, from: monthDay(start), to: monthDay(end), day: daysBetween(start, yesterday) + 1, days: remark.totalDays };
+      // 起或止不在今年（业务时区）时两头都写完整日期，否则只写月-日（TX-26）。
+      const fullDates = start.slice(0, 4) !== today.slice(0, 4) || end.slice(0, 4) !== today.slice(0, 4);
+      activity = { name: remark.name, from: fullDates ? start : monthDay(start), to: fullDates ? end : monthDay(end), day: daysBetween(start, yesterday) + 1, days: remark.totalDays };
     }
   }
 

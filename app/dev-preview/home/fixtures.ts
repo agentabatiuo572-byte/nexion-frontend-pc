@@ -2,7 +2,7 @@
  * 首页 v3 开发预览的样本，照抄设计稿 daily-report/proto/fixtures.json（2026-12-08，probe-home 已核对）。
  * 只给 /dev-preview/home 用，不进首页：真实首页的数一律来自接口。
  * 另加两个单边资金样本（跟进 impl-home-look-1 第 1 条）：只有入金读权、只有提现读权。
- * edges（look-home-2）：日报只有 4 天（统计从 12-03 起）、366 天的长活动、待处理 7 行且余项里有一项读取失败。
+ * edges（look-home-2）：日报只有 4 天（统计从 12-03 起）、366 天的跨年长活动、待处理 7 行且余项里有一项读取失败（原因是两句、带「请稍后重试」）。
  * 净入金入金和提现都为 0 的样本就是 zero。
  */
 export const HOME_FIXTURES = {
@@ -1126,7 +1126,7 @@ export const HOME_FIXTURES = {
             {
               "failed": true,
               "name": "越南盾充值待人工复核",
-              "reason": "网络超时，没有拿到结果"
+              "reason": "网络超时，没有拿到结果。请稍后重试。"
             }
           ],
           "fundSafety": "资金安全：正常，可覆盖 1 年以上",
@@ -1165,8 +1165,8 @@ export const HOME_FIXTURES = {
           ],
           "activity": {
             "name": "年度会员成长计划",
-            "from": "05-26",
-            "to": "05-26",
+            "from": "2026-05-26",
+            "to": "2027-05-26",
             "day": 195,
             "days": 366
           },

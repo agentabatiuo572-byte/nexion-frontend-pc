@@ -82,7 +82,9 @@ function yesterdayData(y: NonNullable<State["yesterday"]>): HomeYesterday {
     // 样本的走势是连续的日子、最后一天是昨天：和首页一样按日子放进 7 格，并给实际起止。
     trend: y.trend.map((t, index) => ({ date: mmdd(t.date), weekday: t.weekday, net: t.net, status: t.status === "partial" ? "partial" : "full", dayIndex: 7 - y.trend.length + index })),
     trendRange: y.trend.length ? { from: mmdd(y.trend[0].date), to: mmdd(y.trend[y.trend.length - 1].date) } : undefined,
-    activity: y.activity && { ...y.activity, from: mmdd(y.activity.from), to: mmdd(y.activity.to) },
+    // 和首页一样：起或止不在今年时两头写完整日期（TX-26），今年取样本加载时间的年份。
+    activity: y.activity && ([y.activity.from, y.activity.to].some((d) => /^\d{4}-/.test(d) && d.slice(0, 4) !== y.asOf.slice(0, 4))
+      ? y.activity : { ...y.activity, from: mmdd(y.activity.from), to: mmdd(y.activity.to) }),
   };
 }
 

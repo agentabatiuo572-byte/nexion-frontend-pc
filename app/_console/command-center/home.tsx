@@ -72,7 +72,7 @@ function Delta({ cur, prev, prevLabel, unit, unavailable }: { cur: number | stri
 /** 读不到的一项：写原因和重试，不当 0（ST-34/35）。 */
 function Unread({ name, block }: { name: string; block: Block<unknown> }) {
   return block.error
-    ? <>{name}加载失败<Explain label={`${name}为什么读不到`} content={block.error} /> · <InlineRetry onRetry={block.reload} /></>
+    ? <>{name}加载失败<Explain label={`${name}为什么读不到`} content={block.error} /> · <InlineRetry aria-label={`重试读取${name}`} onRetry={block.reload} /></>
     : <>正在加载…</>;
 }
 
@@ -314,6 +314,12 @@ const LIMIT = 5;
  * 待处理：每行一件事和一个入口，只跳转（PG-41）。最多 5 行，其余写一行「其余 N 项」，不折叠（DP-03）。
  * 没有待办时收成一行确认条；读不到的来源写失败和重试，不计件数（合同第 3 条）。
  */
+/** 余项一行里的失败原因：只留第一句，去掉「请重试」这类话（旁边就是重试按钮）；什么都不剩就不写原因。 */
+function restReason(reason?: string) {
+  const first = reason?.split(/[。；;！!？?]/)[0].replace(/[，,][^，,]*(?:重试|再试)[^，,]*/g, "").trim();
+  return first && !/重试|再试/.test(first) ? `${first} · ` : "";
+}
+
 export function HomePending({ rows, failures, loading, fund, calmText = "一切正常，没有要你处理的事" }: {
   rows: readonly (PendingRow | PendingFailure)[];
   failures: number;
@@ -350,7 +356,7 @@ export function HomePending({ rows, failures, loading, fund, calmText = "一切�
             <div key={row.key} className="hm-todo" data-failed="" role="alert">
               <span className="hm-todo-main">
                 <span className="hm-todo-t">{row.name}加载失败</span>
-                <span className="hm-todo-s">{row.reason ? `${row.reason} · ` : ""}<InlineRetry onRetry={row.onRetry} /></span>
+                <span className="hm-todo-s">{row.reason ? `${row.reason} · ` : ""}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
               </span>
             </div>
           );
@@ -377,7 +383,7 @@ export function HomePending({ rows, failures, loading, fund, calmText = "一切�
           {rest.map((row, index) => (
             <span key={row.key}>
               {index > 0 && "、"}
-              {isFailure(row) ? <span>{row.name}加载失败 · {row.reason ? `${row.reason} · ` : ""}<InlineRetry onRetry={row.onRetry} /></span> : row.href ? <Link href={row.href} prefetch={false}>{row.title}</Link> : row.title}
+              {isFailure(row) ? <span>{row.name}加载失败 · {restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span> : row.href ? <Link href={row.href} prefetch={false}>{row.title}</Link> : row.title}
             </span>
           ))}
         </p>
@@ -432,9 +438,10 @@ function YesterdayTrend({ trend, trendRange }: Pick<HomeYesterday, "trend" | "tr
         <span className="hm-yc-zero" style={{ top: `${zero.toFixed(2)}%` }} />
         {trend.map((point, index) => {
           const v = values[index];
+          // 净入金为 0 的日子不画（ST-64），只留下面的日期标签。
+          if (v === 0) return null;
           const tip = `${point.date} ${point.weekday} 净入金 ${fullMoney(point.net, true)} USDT${point.status === "partial" ? "（还没汇总完）" : ""}`;
           const i = { ["--i" as string]: point.dayIndex ?? index + offset };
-          if (v === 0) return <i key={point.date} className="hm-yc-b" data-tone="nil" title={tip} style={{ ...i, top: `calc(${zero.toFixed(2)}% - 1px)` }} />;
           const height = `${(Math.abs(v) / total * 100).toFixed(2)}%`;
           return <i key={point.date} className="hm-yc-b" data-tone={v > 0 ? "pos" : "neg"} data-partial={point.status === "partial" ? "" : undefined} data-seg-value={Math.abs(v)} title={tip}
             style={{ ...i, height, ...(v > 0 ? { bottom: `${(100 - zero).toFixed(2)}%` } : { top: `${zero.toFixed(2)}%` }) }} />;
@@ -556,7 +563,7 @@ export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending,
   const activityLinked = Boolean(rewardDetail && rewardDetail.data !== null && hrefs.promotion);
   const activity = !rewardDetail ? null : rewardDetail.data === null
     ? <Unread name="活动奖励" block={rewardDetail} />
-    : activityLinked ? <Link className="rd-link" href={hrefs.promotion!} prefetch={false} aria-label={`${activityText}，${HOME_METRIC_TARGETS.promotion.label}`}>{activityText}</Link> : activityText;
+    : activityLinked ? <Link className="hm-mlink" href={hrefs.promotion!} prefetch={false} aria-label={`${activityText}，${HOME_METRIC_TARGETS.promotion.label}`}>{activityText}</Link> : activityText;
   const dv = devices?.data;
   const other = dv ? dv.total - dv.running - dv.waitingActivation - dv.stopped : 0;
   const segs = dv ? [

@@ -300,9 +300,9 @@ export default function CommandCenter() {
 
   // 资金安全一句放在待处理头部右侧（v3）；资金告警和资金读取失败由结论横幅说，这里不放。
   const fund = !showFundLine ? undefined : bDomain.error ? (
-    <HomeFund failed text={<>资金数据读取失败 · <InlineRetry onRetry={() => void bDomain.reload()} /></>} />
+    <HomeFund failed text={<>资金数据读取失败 · <InlineRetry aria-label="重试读取资金数据" onRetry={() => void bDomain.reload()} /></>} />
   ) : reserve.error ? (
-    <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry onRetry={reserve.reload} /></>} />
+    <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserve.reload} /></>} />
   ) : fundReady ? (
     <HomeFund text={fundText} explain={<>{fundExplain} 展开下面的「资金明细」看数。</>} />
   ) : (
