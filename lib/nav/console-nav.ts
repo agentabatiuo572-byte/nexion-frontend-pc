@@ -116,6 +116,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "C3", name: "余额与资产调整", path: "/users/assets", prdAnchor: "C3", batch: "V1", status: "flagship" },
       { id: "C5", name: "安全与登录设备", path: "/users/security", prdAnchor: "C5", batch: "V1", status: "flagship" },
       { id: "C6", name: "注册与登录风险", path: "/users/reg-risk", prdAnchor: "C6", batch: "V1", status: "flagship" },
+      { id: "C7", name: "机器人管理", path: "/users/robots", prdAnchor: "C7", batch: "V1", status: "flagship" },
     ],
   },
   {
@@ -510,6 +511,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
         && (item.id !== "D8" || snapshot.authorities?.some(code => /^finance_d[157]_read$/.test(code)))
         && (item.id !== "B5" || canReadB5)
         && (item.id !== "L5" || canReadL5)
+        && (item.id !== "C7" || snapshot.authorities?.includes("user_c7_read"))
         && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReadOwnPerformanceExports))
       .flatMap((item) => {
         const node = findNode(item.id.toUpperCase(), (candidate) =>
@@ -578,6 +580,8 @@ export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals",
   "/devices/pricing",
   "/users/security",
   "/users/reg-risk",
+  "/users/robots",
+  "/users/robots/pending",
   "/service/overview",
   "/service/kb-sla",
   "/service/scripts",
@@ -611,7 +615,7 @@ export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals",
   "/overview/rhythm",
 ];
 /** 不在菜单里的详情页，路径带对象编号，按前缀认。 */
-export const REDESIGNED_DETAIL_PREFIXES: readonly string[] = ["/users/search/", "/service/customers/"];
+export const REDESIGNED_DETAIL_PREFIXES: readonly string[] = ["/users/search/", "/users/robots/", "/service/customers/"];
 export const isRedesignedPath = (pathname: string) => {
   const path = pathname.split(/[?#]/, 1)[0];
   return REDESIGNED_PATHS.includes(path) || REDESIGNED_DETAIL_PREFIXES.some((prefix) => path.startsWith(prefix));

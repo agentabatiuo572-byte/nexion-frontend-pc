@@ -9,6 +9,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { findByPath, type NavDomain } from "@/lib/nav/console-nav";
+import { ROBOT_PENDING_PATH, tabPath } from "@/lib/nav/page-tab-record";
+import { PAGE_TABS_TEXT } from "./page-tabs";
 
 export function Breadcrumb({ domains }: { domains: NavDomain[] }) {
   const pathname = usePathname() ?? "";
@@ -33,7 +35,8 @@ export function Breadcrumb({ domains }: { domains: NavDomain[] }) {
       if (parent) {
         crumbs.push({ label: parent.domain.name });
         crumbs.push({ label: parent.l2.name });
-        crumbs.push({ label: decodeURIComponent(parts[parts.length - 1]) });
+        crumbs.push({ label: tabPath(pathname) === ROBOT_PENDING_PATH
+          ? PAGE_TABS_TEXT.robotPending : decodeURIComponent(parts[parts.length - 1]) });
       } else {
         parts.forEach((seg) => crumbs.push({ label: decodeURIComponent(seg) }));
       }

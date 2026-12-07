@@ -711,9 +711,9 @@ export function isUsersRequestNotFound(error: unknown) {
   return error instanceof UsersRequestError && error.status === 404;
 }
 
-export async function usersRequest<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; idempotencyKey?: string; requireReadableOutcome?: boolean }) {
+export async function usersRequest<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; idempotencyKey?: string; requireReadableOutcome?: boolean; readOnly?: boolean }) {
   const headers = new Headers(init?.headers);
-  if (init?.body && !headers.has("Content-Type")) {
+  if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   const method = (init?.method ?? "GET").toUpperCase();
@@ -782,7 +782,7 @@ export async function usersRequest<T>(path: string, init?: RequestInit & { idemp
     throw Object.assign(new UsersRequestError(
       response.status,
       serverMessage,
-      formatAdminApiError(serverMessage, `USERS_REQUEST_FAILED_${response.status}`, method === "GET" ? "read" : "write"),
+      formatAdminApiError(serverMessage, `USERS_REQUEST_FAILED_${response.status}`, method === "GET" || init?.readOnly ? "read" : "write"),
       result?.code,
     ), { reasonCode: serverMessage });
   }

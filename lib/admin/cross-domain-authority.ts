@@ -1,4 +1,5 @@
 const READ_AUTHORITY_BY_PATH = {
+  "/users/robots": "user_c7_read",
   "/finance/pool": ["finance_d3_read", "overview_b2_read", "overview_b1_read"],
   "/overview/dual-ledger": "overview_b1_read",
   "/overview/risk-radar": "overview_b5_read",

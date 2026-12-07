@@ -35,6 +35,7 @@
     "C3": ["OPS-C-03", "OPS-C-21"],
     "C5": ["OPS-C-18", "OPS-C-37", "OPS-C-38"],
     "C6": ["OPS-C-20"],
+    "C7": ["OPS-C-40"],
     "D1": ["OPS-D-04", "OPS-D-21", "OPS-D-23", "OPS-D-24", "OPS-D-26", "OPS-D-28", "OPS-D-29", "OPS-D-30"],
     "D2": ["OPS-D-10", "OPS-D-27"],
     "D3": ["OPS-D-09", "OPS-D-15", "OPS-D-25"],
@@ -132,6 +133,11 @@
       {"type": "pc-runtime", "file": "app/components/domain-views/ported.ts", "positivePatterns": ["^export const PORTED_DOMAINS = new Set<string>\\(\\[\\s*[^\\]]*\"C\""]},
       {"type": "pc-runtime", "file": "app/components/domain-views/registry.tsx", "positivePatterns": ["import\\(\"\\./c-view\"\\)\\.then\\(m => m\\.CDomainView\\)", "VIEWS\\[code\\]", "C: CDomainView,", "<View meta=\\{meta\\} />"]},
       {"type": "pc-runtime", "file": "app/components/domain-views/c-view.tsx", "positivePatterns": ["\\btab === \"C6\"\\)?\\s*(?:&&|(?:\\{\\s*)?return(?:\\s*\\(\\s*<RdPage[^>]*>\\s*)?)\\s*<C6Regrisk\\b"]}
+    ],
+    "C7": [
+      {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"C7\", [^\\n]+?path: \"/users/robots\""]},
+      {"type": "pc-runtime", "file": "app/users/robots/layout.tsx", "positivePatterns": ["<ConsoleLayout>\\{children\\}</ConsoleLayout>"]},
+      {"type": "pc-runtime", "file": "app/users/robots/page.tsx", "positivePatterns": ["export \\{ default \\} from \"@/app/_console/users/robots/page\""]}
     ],
     "D1": [
       {"type": "pc-runtime", "file": "lib/nav/console-nav.ts", "positivePatterns": ["\\{ id: \"D1\", [^\\n]+?path: \"/finance/recon\""]},
@@ -1067,6 +1073,17 @@
           ]
         }
       }
+    },
+    {
+      "id": "OPS-C-40",
+      "domain": "C",
+      "object": "机器人账号、设备、资金、团队及待处理事项",
+      "action": "查阅并管理机器人，处理机器人提现与区域大使申请",
+      "status": "pending",
+      "view": "app/_console/users/robots/page.tsx",
+      "batch": "P2",
+      "restActions": ["createRobot", "updateRobotProfile", "uploadRobotAvatar", "resetRobotPasswords", "revokeRobotSessions", "reassignRobotPhone", "ackRobotPhoneNotice", "setRobotStatus", "adjustRobotBalance", "setRobotRank", "restoreRobotAutoRank", "grantRobotDevices", "updateRobotDailyEarning", "backfillRobotEarnings", "updateRobotSponsor", "assignRobotTeamLeg", "refundRobotOrder", "markRobotWithdrawalArrived", "returnRobotWithdrawal", "putRobotPayoutAddress", "putRobotBankCard", "approveRobotAmbassadorApplication", "rejectRobotAmbassadorApplication", "updateRobotSupportAgent"],
+      "note": "已登记入口、查看权限、接口契约和转发。页面操作接线与 B256 上游交付后再验收。"
     },
     {
       "id": "OPS-C-21",
