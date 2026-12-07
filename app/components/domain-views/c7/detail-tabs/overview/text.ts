@@ -35,7 +35,7 @@ export const C7_OVERVIEW_TEXT = {
   assignedLater: "确认后由系统分配",
   reassignConfirm: "确认换号",
   /** 换号被拒：号段用完（ROBOT_PHONE_RANGE_EXHAUSTED，画板 04 ⑰）。 */
-  rangeExhausted: { title: "没有换号", text: "号段已用完，没分到新号码；请取消后联系值班人员扩充号段。" },
+  rangeExhausted: { title: "没有换号", text: "号段已用完，没分到新号码；请取消后联系值班人员扩充号段。", final: true },
   /** 改资料 */
   nickname: "昵称",
   nicknamePlaceholder: "App 里显示的名字",

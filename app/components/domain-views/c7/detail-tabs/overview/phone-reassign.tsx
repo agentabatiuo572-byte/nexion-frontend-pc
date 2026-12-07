@@ -29,7 +29,6 @@ export function C7PhoneReassignConfirm({ detail, phase, error, returnFocus, onCl
         { label: T.phone, value: error ? current : <Change from={current} to={T.assignedLater} /> },
       ]}
       confirmLabel={T.reassignConfirm}
-      blockedReason={error ? <span className="rd-sr-only">{error.title}</span> : undefined}
       error={error}
       phase={phase}
       returnFocus={returnFocus}
