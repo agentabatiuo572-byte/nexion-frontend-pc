@@ -13,6 +13,7 @@ import { useC7CreateEntry } from "./c7-create-entry";
 import { C7LoadedMeta, useC7CanWrite } from "./c7-shell-parts";
 import { C7_TEXT } from "./c7-text";
 import { C7ListBody } from "./list/list-body";
+import { C7NoAccess } from "./c7-no-access";
 import "./c7.css";
 
 export function C7ListShell() {
@@ -22,13 +23,16 @@ export function C7ListShell() {
   const [reloadKey, setReloadKey] = useState(0);
   const [loaded, setLoaded] = useState<{ at: number | null; loading: boolean }>({ at: null, loading: false });
   const onLoaded = useCallback((at: number | null, loading: boolean) => setLoaded((value) => ({ at: at ?? value.at, loading })), []);
+  const [denied, setDenied] = useState(false);
+  const onDenied = useCallback(() => setDenied(true), []);
+  if (denied) return <C7NoAccess />;
   return (
     <RdPage className="c7-page">
       <PageHeader pageId="C7" title={C7_TEXT.listTitle} summary={C7_TEXT.listSummary}
         meta={<C7LoadedMeta loadedAt={loaded.at} loading={loaded.loading} onRefresh={() => setReloadKey((key) => key + 1)} />}
         actions={canWrite ? <Button variant="primary" icon={<Plus size={14} aria-hidden />} onClick={() => create.openCreate()}>{C7_TEXT.create}</Button> : undefined}
         readOnly={canWrite ? undefined : C7_TEXT.readOnly} />
-      <C7ListBody reloadKey={reloadKey} onLoaded={onLoaded} canWrite={canWrite} openCreate={create.openCreate}
+      <C7ListBody reloadKey={reloadKey} onLoaded={onLoaded} onDenied={onDenied} canWrite={canWrite} openCreate={create.openCreate}
         pendingSlot={<C7PendingBar items={pending.items} canWrite={canWrite} onAction={pending.onAction} />} />
       {create.drawer}
     </RdPage>

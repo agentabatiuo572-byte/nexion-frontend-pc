@@ -16,6 +16,8 @@ import { C7LoadedMeta, useC7CanWrite } from "./c7-shell-parts";
 import { C7_LIST_PATH, C7_TEXT, c7Count } from "./c7-text";
 import { C7PendingWithdrawalsTab } from "./pending-tabs/withdrawals";
 import { C7PendingAmbassadorsTab } from "./pending-tabs/ambassadors";
+import { C7NoAccess } from "./c7-no-access";
+import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import "./c7.css";
 
 type PendingTab = "withdrawals" | "ambassadors";
@@ -23,7 +25,7 @@ type PendingTab = "withdrawals" | "ambassadors";
 export function C7PendingShell() {
   const canWrite = useC7CanWrite();
   const [tab, setTab] = useState<PendingTab>("withdrawals");
-  const [counts, setCounts] = useState<RobotPendingCounts | "error" | null>(null);
+  const [counts, setCounts] = useState<RobotPendingCounts | "error" | "denied" | null>(null);
   const [loadedAt, setLoadedAt] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
@@ -35,15 +37,16 @@ export function C7PendingShell() {
     try {
       setCounts(await fetchRobotPendingCounts());
       setLoadedAt(Date.now());
-    } catch {
-      // 数量读不到写「—」（PageTabs），页签内容照常各自读取（ST-40）。
-      setCounts("error");
+    } catch (error) {
+      // 数量读不到写「—」（PageTabs），页签内容照常各自读取（ST-40）；接口拒绝查看时整页换成画板 17。
+      setCounts(error instanceof UsersRequestError && usersErrorStatus(error) === 403 ? "denied" : "error");
     } finally {
       setLoading(false);
     }
   }, []);
   useEffect(() => { void loadCounts(); }, [loadCounts]);
 
+  if (counts === "denied") return <C7NoAccess />;
   const count = (value: number | undefined) => counts === "error" ? "—" : c7Count(value);
   const tabProps = { reloadKey, canWrite, onDecided: () => void loadCounts() };
   return (

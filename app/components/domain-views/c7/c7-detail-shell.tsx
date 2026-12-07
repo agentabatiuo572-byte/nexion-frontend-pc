@@ -26,6 +26,7 @@ import { useC7PendingItems } from "./c7-pending-source";
 import { C7PhoneNotice } from "./c7-phone-notice";
 import { useC7CreateEntry } from "./c7-create-entry";
 import { C7LoadedMeta, C7StateCard, useC7CanWrite } from "./c7-shell-parts";
+import { C7NoAccess } from "./c7-no-access";
 import { C7_LIST_PATH, C7_TEXT, c7Count } from "./c7-text";
 import "./c7.css";
 
@@ -81,13 +82,13 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   const pending = useC7PendingItems({ page: "detail", userId: detail?.userId ?? 0 });
   const back = <Link href={C7_LIST_PATH} prefetch={false}><ArrowLeft size={14} aria-hidden /> {C7_TEXT.back}</Link>;
 
+  if (read.kind === "denied") return <C7NoAccess />;
   if (!detail) {
     const body = read.kind === "loading" ? <BlockState state="loading" title="正在加载…" />
       : read.kind === "missing" ? <C7StateCard title={C7_TEXT.notFoundTitle} detail={C7_TEXT.notFoundDetail(userNo)} actions={<>
           <Link className="rd-btn" data-variant="secondary" data-size="md" href={C7_LIST_PATH} prefetch={false}><span className="rd-btn-face">{C7_TEXT.back}</span></Link>
           {reach("/users/search") && <Link className="rd-btn" data-variant="secondary" data-size="md" href="/users/search" prefetch={false}><span className="rd-btn-face">{C7_TEXT.toC1}</span></Link>}
         </>} />
-      : read.kind === "denied" ? <BlockState state="denied" title="没有这个页面的查看权限" detail="你的账号没有开通「机器人管理」，要用这页请联系超级管理员。" />
       : <BlockState state="error" title="机器人详情加载失败" detail={read.kind === "error" ? read.message : undefined} onRetry={() => void load()} retrying={reloading} />;
     return (
       <RdPage className="c7-page">
