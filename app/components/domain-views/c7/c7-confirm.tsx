@@ -19,7 +19,7 @@
  * >{要填的业务字段（children），放在事实和备注之间（OP-42）}</C7Confirm>
  *
  * - 生效标签默认「立即生效」（EX-19：C7 写操作单人直接生效）；不改线上的传 effect 覆盖。
- * - error.tone：提交被拒写 danger（默认，读屏 alert）；「刚被别人处理过」这类写 warn（VS-107）。error.action 放「刷新列表」这类下一步。
+ * - error.tone：提交被拒写 danger（默认，读屏 alert）；「刚被别人处理过」这类写 warn（VS-107）。error.action 放「刷新列表」这类下一步；error.final 让确认按钮停用（再提交也是同一个拒绝）。
  * - phase="unknown"：框顶写结果未知，输入冻结，确认不可点；「取消」换成「关闭」，关掉后由待确认条接着核对。
  * - 操作备注按 OP-21 数可见字；最多 200 字，超过的输不进去。
  */
@@ -40,6 +40,8 @@ export interface C7ConfirmError {
   tone?: "danger" | "warn";
   /** 下一步按钮，比如「刷新列表」「去机器人待处理 →」。 */
   action?: ReactNode;
+  /** 再提交只会得到同一个拒绝（如「刚被别人处理过」）：确认按钮停用，原因就是这条错误（OP-126）。 */
+  final?: boolean;
 }
 
 export interface C7ConfirmFact {
@@ -95,8 +97,8 @@ export function C7Confirm({
           variant={red ? "danger" : "primary"}
           loading={submitting}
           loadingText="提交中…"
-          aria-disabled={unknown || !!blockedReason || undefined}
-          onClick={() => { if (!unknown && !blockedReason && !submitting) onConfirm(note); }}
+          aria-disabled={unknown || !!blockedReason || error?.final || undefined}
+          onClick={() => { if (!unknown && !blockedReason && !error?.final && !submitting) onConfirm(note); }}
         >{confirmLabel}</Button>
       </>}
     >
