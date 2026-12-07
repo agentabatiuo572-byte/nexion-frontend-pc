@@ -24,12 +24,15 @@ import type { Block } from "./use-block";
 
 export type { HomeYesterday } from "@/lib/admin/daily-report-client";
 
-export function HomeStatusBanner({ sentence, action }: {
+export function HomeStatusBanner({ sentence, action, reserveFailure }: {
   sentence: StatusSentence;
   action?: ReactNode;
-  /** 红线已确认、储备读取失败。错误位置由首屏视觉交接决定。 */
+  /** 红线已确认、储备读取失败：可覆盖天数本该写在这句话里，读不到就在第二行写原因和只重读储备的重试（ST-34/35/40）。 */
   reserveFailure?: { reason: string; onRetry: () => void };
 }) {
+  const failure = reserveFailure && (
+    <span className="hm-brief-fail">可覆盖天数加载失败 · {restReason(reserveFailure.reason)}<InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserveFailure.onRetry} /></span>
+  );
   return (
     <section className="rd-panel cc-brief" aria-label="今天的状况">
       <Conclusion
@@ -37,7 +40,7 @@ export function HomeStatusBanner({ sentence, action }: {
         strong={sentence.strong}
         lead
         icon={sentence.state === "neutral" ? ListChecks : sentence.aboutFund ? ShieldAlert : undefined}
-        hint={sentence.hint}
+        hint={failure ? <>{sentence.hint && <span className="hm-brief-hint">{sentence.hint}</span>}{failure}</> : sentence.hint}
         explain={sentence.explain}
         action={action}
       >
@@ -95,10 +98,10 @@ function Delta({ cur, prev, prevLabel, unit, unavailable }: { cur: number | stri
   return <span className="hm-delta" title={title}>{difference > 0 ? "+" : "−"}{absoluteUnitsText(tenths, 1)}%</span>;
 }
 
-/** 读不到的一项：写原因和重试，不当 0（ST-34/35）。 */
+/** 读不到的一项：常显一句原因（和待处理余项同一规则）和重试，不当 0（ST-34/35）。 */
 function Unread({ name, block }: { name: string; block: Block<unknown> }) {
   return block.error
-    ? <>{name}加载失败<Explain label={`${name}为什么读不到`} content={block.error} /> · <InlineRetry aria-label={`重试读取${name}`} onRetry={block.reload} /></>
+    ? <span className="hm-unread">{name}加载失败 · {restReason(block.error)}<InlineRetry aria-label={`重试读取${name}`} onRetry={block.reload} /></span>
     : <>正在加载…</>;
 }
 
@@ -374,7 +377,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
     <section className="hm-pn hm-pend" aria-label="待处理" aria-busy={loading || undefined}>
       <div className="hm-pend-head">
         <h2>待处理</h2>
-        {!countUnknown && (!loading || count > 0) ? <span className="hm-pend-n">{fmtNum(count)} 件</span> : null}
+        {countUnknown ? <span className="hm-pend-n" data-unknown="">件数未知</span> : !loading || count > 0 ? <span className="hm-pend-n">{fmtNum(count)} 件</span> : null}
         {failures > 0 && !countUnknown && <span className="hm-pend-warn">部分来源加载失败，数量可能不全</span>}
         {fund}
       </div>
@@ -404,6 +407,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
             : <div key={row.key} className="hm-todo" data-tone={row.tone}>{inner}</div>;
         })}
         {loading && <div className="hm-state" role="status">正在加载…</div>}
+        {countUnknown && !rows.length && <p className="hm-state">待办没读到，暂无法判断有没有要你处理的事</p>}
       </div>
       {rest.length > 0 && (
         <p className="hm-rest">
@@ -436,21 +440,27 @@ export function HomeFund({ text, explain, failed }: { text: ReactNode; explain?:
 function YesterdayTrend({ trend, trendRange }: Pick<HomeYesterday, "trend" | "trendRange">) {
   const values = trend.map((point) => Number(point.net));
   const outflowDays = values.filter((v) => v < 0).length;
-  const chartTitle = trendRange ? `${trendRange.from} 到 ${trendRange.to}` : undefined;
-  // 不足 7 天：实际起止在图上方常显一行（ST-66、DP-06 第 2 级），不只放在悬停里。
-  const shortRange = trendRange && trend.length < 7 ? `${chartTitle} 共 ${trend.length} 天有数据` : null;
-  const head = (
-    <div className="hm-yc-k">
-      <span title={chartTitle}>近 7 天净入金</span>
-      <span className="hm-yc-lg">
-        <span><i className="hm-sq" style={{ background: "var(--rd-ok)" }} />净流入</span>
-        <span><i className="hm-sq" style={{ background: "var(--rd-danger)" }} />净流出 {outflowDays} 天</span>
-      </span>
-    </div>
-  );
   // 少于 2 天或全是 0：不画图，一句话代替（DP-62、ST-64）。
-  if (trend.length < 2 || values.every((v) => v === 0)) {
-    return <div className="hm-yc"><div className="hm-yc-k"><span title={chartTitle}>近 7 天净入金</span></div><p className="hm-yc-none">{trend.length < 2 ? "数据不足，暂时无法显示" : trend.length === 7 ? "近 7 天每天净入金都是 0" : `${chartTitle}每天净入金都是 0`}</p></div>;
+  const drawn = trend.length >= 2 && !values.every((v) => v === 0);
+  // 标题写单位，实际起止在标题下常显一行，三种情况都写（ST-66、ST-71），不只放在悬停里。
+  const range = !trendRange ? null
+    : `${trendRange.from === trendRange.to ? trendRange.from : `${trendRange.from} 到 ${trendRange.to}`}${trend.length < 7 ? ` 共 ${trend.length} 天有数据` : ""}`;
+  const head = (
+    <>
+      <div className="hm-yc-k">
+        <span>近 7 天净入金 · USDT</span>
+        {drawn && (
+          <span className="hm-yc-lg">
+            <span><i className="hm-sq" style={{ background: "var(--rd-ok)" }} />净流入</span>
+            <span><i className="hm-sq" style={{ background: "var(--rd-danger)" }} />净流出 {outflowDays} 天</span>
+          </span>
+        )}
+      </div>
+      {range && <p className="hm-yc-range">{range}</p>}
+    </>
+  );
+  if (!drawn) {
+    return <div className="hm-yc">{head}<p className="hm-yc-none">{trend.length < 2 ? "数据不足，暂时无法显示" : "每天净入金都是 0"}</p></div>;
   }
   const pmax = Math.max(0, ...values);
   const nmax = Math.max(0, ...values.map((v) => -v));
@@ -460,7 +470,6 @@ function YesterdayTrend({ trend, trendRange }: Pick<HomeYesterday, "trend" | "tr
   return (
     <div className="hm-yc">
       {head}
-      {shortRange && <p className="hm-yc-range">{shortRange}</p>}
       <div className="hm-yc-plot" role="img" aria-label={`近 7 天每天净入金：${trend.map((p) => `${p.weekday} ${fullMoney(p.net, true)} USDT`).join("，")}`}>
         <span className="hm-yc-hl" />
         <span className="hm-yc-zero" style={{ top: `${zero.toFixed(2)}%` }} />
@@ -582,10 +591,16 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
   /** promotion：新人和活动奖励都能看时，奖励行里活动分项的去处。 */
   hrefs: { devices?: string; withdraw?: string; exchange?: string; reward?: string; promotion?: string };
 }) {
-  const sources = [devices, withdrawProcessing, reviewPending, exchange, referral, promotion].filter((block) => block !== null && block !== undefined);
-  const sharedReadAt = sources[0]?.readAt;
-  const clock = sharedReadAt != null && sources.every((block) => block.readAt === sharedReadAt)
-    ? businessClock(sharedReadAt) : null;
+  // 读到的来源在同一分钟读回才在标题写一个时刻；否则每项写自己的读取时刻（ST-43）。读不到的来源没有数，不参与。
+  const readClocks = [devices, withdrawProcessing, reviewPending, exchange, referral, promotion]
+    .flatMap((block) => (block?.readAt != null ? [businessClock(block.readAt)] : []));
+  const clock = readClocks.length > 0 && readClocks.every((time) => time === readClocks[0]) ? readClocks[0] : null;
+  const readTimes = (...blocks: (Block<unknown> | null | undefined)[]) => clock ? []
+    : [...new Set(blocks.flatMap((block) => (block?.readAt != null ? [businessClock(block.readAt)] : [])))];
+  const timeTail = (...blocks: (Block<unknown> | null | undefined)[]) => {
+    const times = readTimes(...blocks);
+    return times.length > 0 && <span className="hm-at"> · {times.join("、")} 读取</span>;
+  };
   const dash = <span className="hm-num" data-size="kpi" data-zero=""><span className="hm-i">—</span></span>;
   const reward = referral ?? promotion;
   const rewardDetail = referral ? promotion : null;
@@ -597,11 +612,16 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
   const dv = devices?.data;
   const other = dv ? dv.total - dv.running - dv.waitingActivation - dv.stopped : 0;
   const segs = dv ? [
-    { label: "运行中", value: dv.running, color: "--rd-chart-2" },
-    { label: "等待启动", value: dv.waitingActivation, color: "--rd-chart-1" },
-    { label: "已停用", value: dv.stopped, color: "--rd-chart-other" },
-    { label: "其他", value: other, color: "--rd-chart-other-2" },
+    { label: "运行中", value: dv.running, color: "--rd-chart-2", all: "全部运行中" },
+    { label: "等待启动", value: dv.waitingActivation, color: "--rd-chart-1", all: "全部等待启动" },
+    { label: "已停用", value: dv.stopped, color: "--rd-chart-other", all: "全部已停用" },
+    { label: "其他", value: other, color: "--rd-chart-other-2", all: "全部是其他状态" },
   ] : [];
+  // 只有一类时不画组成条，一句话写这一类和台数；这时总数就是这一类的数，不再写「共 N 台」（DP-61、DP-62、ST-64）。
+  const present = segs.filter((s) => s.value > 0);
+  const only = present.length === 1 ? present[0] : null;
+  const devTime = readTimes(devices)[0];
+  const devTotal = dv && dv.total > 0 && !only ? <>共 <b>{fmtNum(dv.total)}</b> 台</> : null;
   return (
     <section className="hm-pn hm-cur" aria-label="当前存量">
       <div className="hm-ph"><h2>当前存量</h2><span className="hm-ph-sub">{clock ? `${clock} 时的数量 · ` : ""}不随时段变</span></div>
@@ -610,9 +630,13 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
           <div className="hm-dev">
             <div className="hm-dev-k">
               <MetricLink name="设备" href={hrefs.devices} target="devices" /><Explain label="设备怎么算" content="此刻的用户设备，不含手机，不随时段变。其他 = 总数减去运行中、等待启动、已停用。等待启动包含待激活、等待初始化和旧任务未结清的设备。" />
-              {dv && <span className="hm-dev-tot">共 <b>{fmtNum(dv.total)}</b> 台</span>}
+              {(devTime || devTotal) && <span className="hm-dev-tot">{devTime && `${devTime} 读取`}{devTime && devTotal && " · "}{devTotal}</span>}
             </div>
-            {dv ? (
+            {!dv ? <p className="hm-cnote" role={devices.error ? "alert" : "status"}><Unread name="设备数据" block={devices} /></p>
+              : dv.total === 0 ? <p className="hm-cnote">现在没有设备</p>
+              : only ? (
+                <div className="hm-dev-hero"><i className="hm-sq" style={{ background: `var(${only.color})` }} /><Count n={only.value} size="sub" /><span className="hm-u2">台{only.all}</span></div>
+              ) : (
               <>
                 <div className="hm-dev-hero"><i className="hm-sq" style={{ background: "var(--rd-chart-2)" }} /><Count n={dv.running} size="sub" /><span className="hm-u2">台运行中</span></div>
                 {dv.total > 0 && (
@@ -624,7 +648,7 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
                   {segs.slice(1).map((s) => <span key={s.label}><i className="hm-sq" style={{ background: `var(${s.color})` }} />{s.label} <b data-zero={s.value === 0 ? "" : undefined}>{fmtNum(s.value)}</b></span>)}
                 </div>
               </>
-            ) : <p className="hm-cnote" role={devices.error ? "alert" : "status"}><Unread name="设备数据" block={devices} /></p>}
+            )}
           </div>
         )}
         {(withdrawProcessing || exchange || reward) && (
@@ -635,14 +659,18 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
                 sub={<>
                   {withdrawProcessing.data === null ? <Unread name="系统处理中提现" block={withdrawProcessing} /> : withdrawProcessing.data ? "系统在打款，不用人工处理" : "现在没有在打款的提现"}
                   {reviewPending && <> · {reviewPending.data === null ? <Unread name="待审核提现" block={reviewPending} /> : `待审核 ${fmtNum(reviewPending.data)} 笔`}</>}
+                  {timeTail(withdrawProcessing, reviewPending)}
                 </>} />
             )}
             {exchange && (
               <StockRow href={exchange.error ? undefined : hrefs.exchange} title="兑换排队"
                 value={exchange.data === null ? dash : <Count n={exchange.data.depth} unit="笔" size="kpi" />}
-                sub={exchange.data === null ? <Unread name="兑换排队" block={exchange} />
-                  : exchange.data.depth === 0 ? "现在没有排队"
-                    : exchange.data.estimateHours === null ? "预计处理时长未设置" : `预计处理时长 ${fmtNum(exchange.data.estimateHours)} 小时（设置值）`} />
+                sub={<>
+                  {exchange.data === null ? <Unread name="兑换排队" block={exchange} />
+                    : exchange.data.depth === 0 ? "现在没有排队"
+                      : exchange.data.estimateHours === null ? "预计处理时长未设置" : `预计处理时长 ${fmtNum(exchange.data.estimateHours)} 小时（设置值）`}
+                  {timeTail(exchange)}
+                </>} />
             )}
             {reward && (
               <StockRow href={reward.data === null ? undefined : hrefs.reward} title={referral ? "奖励待结算" : "活动奖励待结算"} subLink={activityLinked || Boolean(rewardDetail?.error)}
@@ -651,6 +679,7 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
                   {reward.data === null ? <Unread name={referral ? "待结算新人" : "活动奖励"} block={reward} />
                     : referral ? "新人奖励按人" : "活动奖励按项"}
                   {activity && <> · {activity}</>}
+                  {timeTail(reward, rewardDetail)}
                 </>} />
             )}
           </div>

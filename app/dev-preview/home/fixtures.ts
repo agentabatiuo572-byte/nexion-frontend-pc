@@ -4,6 +4,7 @@
  * 另加两个单边资金样本（跟进 impl-home-look-1 第 1 条）：只有入金读权、只有提现读权。
  * edges：366 天跨年活动和待办局部失败。report-short-history：统计起点截短到四天。
  * 净入金入金和提现都为 0 的样本就是 zero。
+ * 文件末尾另组两个样本：midnight-outflow（零点刚过、昨天还没汇总完且为负），devices-all-running（设备只有运行中一类）。
  */
 export const HOME_FIXTURES = {
   "shell": {
@@ -1284,3 +1285,21 @@ export const HOME_FIXTURES = {
     }
   }
 };
+
+// 零点刚过、昨天还没汇总完且为负：时段读数和读取时刻沿用 midnight，只把昨天换成负数（末柱斜纹跟负向红色）。
+const midnightState = HOME_FIXTURES.variants.midnight.state;
+const midnightTrend = midnightState.yesterday.trend;
+// 设备只有运行中一类：其余沿用 zero（没有待办，不和设备待办矛盾）。
+Object.assign(HOME_FIXTURES.variants, {
+  "midnight-outflow": {
+    base: "data",
+    state: {
+      ...midnightState,
+      yesterday: { ...midnightState.yesterday, net: "-24380.52", trend: [...midnightTrend.slice(0, -1), { ...midnightTrend[midnightTrend.length - 1], net: "-24380.52" }] },
+    },
+  },
+  "devices-all-running": {
+    base: "zero",
+    state: { current: { ...HOME_FIXTURES.states.zero.current, dev: { running: 58, waiting: 0, stopped: 0, other: 0, total: 58 } } },
+  },
+});
