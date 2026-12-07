@@ -12,10 +12,14 @@ import type { ReactNode } from "react";
 import { ChevronRight, CircleCheck, Headset, Server, ShieldAlert, ShieldCheck, Stamp, Wallet, type LucideIcon } from "lucide-react";
 import { BlockState, Explain, InlineRetry, Segments } from "@/app/components/rd";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
+import { absoluteUnitsText, decimalValues, moneyDisplayParts } from "@/lib/admin/b0-decimal";
+import type { HomeYesterday } from "@/lib/admin/daily-report-client";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { PERIODS } from "./period";
 import type { PendingFailure, PendingRow } from "./pending";
 import type { Block } from "./use-block";
+
+export type { HomeYesterday } from "@/lib/admin/daily-report-client";
 
 /* ---------- 数字 ---------- */
 
@@ -24,23 +28,20 @@ type NumSize = "hero" | "sub" | "title" | "kpi";
 /** 全值：千分位、不舍入，负号用 −。 */
 const fullMoney = (raw: string, signed?: boolean) => {
   const text = amountDisplay(raw);
-  return text.startsWith("-") ? `−${text.slice(1)}` : `${signed && Number(raw) > 0 ? "+" : ""}${text}`;
+  return text.startsWith("-") ? `−${text.slice(1)}` : `${signed && text !== "0" ? "+" : ""}${text}`;
 };
 
 export function Money({ raw, unit = "USDT", size, signed, flat }: { raw: string; unit?: string; size?: NumSize; signed?: boolean; flat?: boolean }) {
-  const value = Number(raw);
+  const parts = moneyDisplayParts(raw);
   const full = `${fullMoney(raw, signed)}${unit ? ` ${unit}` : ""}`;
-  const sign = value < 0 ? "−" : signed && value > 0 ? "+" : "";
+  const sign = parts.sign === "-" ? "−" : signed ? parts.sign : "";
   let body: ReactNode;
-  if (value === 0) body = "0";
-  else if (Math.abs(value) < 0.005) body = <span className="hm-lt">{sign === "+" ? "" : sign}小于 0.01</span>;
-  else {
-    const [int, dec] = Math.abs(value).toFixed(2).split(".");
-    body = <>{sign}{Number(int).toLocaleString("en-US")}<span className="hm-d">.{dec}</span></>;
-  }
+  if (!parts.sign) body = "0";
+  else if (parts.small) body = <span className="hm-lt">{parts.sign === "-" ? "大于 -0.01" : "小于 0.01"}</span>;
+  else body = <>{sign}{parts.whole}<span className="hm-d">.{parts.fraction}</span></>;
   return (
-    <span className="hm-num" data-size={size} data-sign={signed ? (value > 0 ? "pos" : value < 0 ? "neg" : undefined) : undefined}
-      data-zero={value === 0 ? "" : undefined} data-flat={flat ? "" : undefined} title={full} role="img" aria-label={full}>
+    <span className="hm-num" data-size={size} data-sign={signed ? (parts.sign === "+" ? "pos" : parts.sign === "-" ? "neg" : undefined) : undefined}
+      data-zero={!parts.sign ? "" : undefined} data-flat={flat ? "" : undefined} title={full} role="img" aria-label={full}>
       <span className="hm-i" aria-hidden>{body}</span>{unit && <span className="hm-u" aria-hidden>{unit}</span>}
     </span>
   );
@@ -51,18 +52,20 @@ function Count({ n, unit, size }: { n: number; unit?: string; size?: NumSize }) 
 }
 
 /** 涨跌：只和上一期同一时刻比；「全部」不比；上期为 0 不算百分比；两期都 0 写持平；上期算不出写明。中性色（红线 3）。 */
-function Delta({ cur, prev, prevLabel, unit, unavailable }: { cur: number | string | null; prev: number | string | null; prevLabel: string | null; unit: string; unavailable?: boolean }) {
-  if (!prevLabel || cur === null) return null;
-  if (unavailable) return <span className="hm-delta" data-flat="" title={`${prevLabel}算不出，没有可比的数`}>无可比数据</span>;
-  if (prev === null) return null;
-  const c = Number(cur);
-  const p = Number(prev);
+function Delta({ cur, prev, prevLabel, unit, unavailable }: { cur: number | string | null; prev: number | string | null; prevLabel: string | null; unit: string; unavailable?: string }) {
+  if (!prevLabel) return null;
+  if (cur === null || prev === null) {
+    return <span className="hm-delta" data-flat="" title={unavailable ?? `${prevLabel}算不出，没有可比的数`}>无可比数据</span>;
+  }
+  const { previousUnits, difference } = decimalValues(cur, prev);
   const title = `${prevLabel} ${typeof prev === "string" ? fullMoney(prev) : fmtNum(prev)} ${unit}`;
-  if (p === 0 && c === 0) return <span className="hm-delta" data-flat="" title={title}>持平</span>;
-  if (p === 0) return <span className="hm-delta" data-flat="" title={title}>{prevLabel}为 0</span>;
-  const rate = (c - p) / Math.abs(p) * 100;
-  if (Math.abs(rate) < 0.05) return <span className="hm-delta" data-flat="" title={title}>0.0%</span>;
-  return <span className="hm-delta" title={title}>{rate > 0 ? "+" : "−"}{Math.abs(rate).toFixed(1)}%</span>;
+  if (difference === BigInt(0)) return <span className="hm-delta" data-flat="" title={title}>持平</span>;
+  if (previousUnits === BigInt(0)) return <span className="hm-delta" data-flat="" title={title}>{prevLabel}为 0</span>;
+  const baseline = previousUnits < 0 ? -previousUnits : previousUnits;
+  const distance = difference < 0 ? -difference : difference;
+  const tenths = (distance * BigInt(2000) + baseline) / (BigInt(2) * baseline);
+  if (tenths === BigInt(0)) return <span className="hm-delta" data-flat="" title={title}>{difference > 0 ? "增加" : "减少"}不足 0.1%</span>;
+  return <span className="hm-delta" title={title}>{difference > 0 ? "+" : "−"}{absoluteUnitsText(tenths, 1)}%</span>;
 }
 
 /** 读不到的一项：写原因和重试，不当 0（ST-34/35）。 */
@@ -74,21 +77,21 @@ function Unread({ name, block }: { name: string; block: Block<unknown> }) {
 
 /* ---------- 经营数据（唯一焦点） ---------- */
 
-export type HomeMoneyFlow = { amount: string | null; previous: string | null; previousUnavailable?: boolean; count: number | null };
+export type HomeMoneyFlow = { amount: string | null; previous: string | null; previousUnavailable?: string; count: number | null };
 /** 首屏要的经营数据。某一块是 undefined：账号有这一项的卡，但后端这一期没给，按没有查看权限写，不当 0。 */
 export type HomeBusinessData = {
   /** 时段说明：起止和时区，由接口的 range、asOf 写成。 */
   meta: string;
   /** 这次比的是哪一段，写进问号；「全部」为 null。 */
   compareWindow: string | null;
-  /** TODO(wire-home): 上月较短、已越过可比长度时为 true，问号写明比到上月末为止（合同第 2 条）。 */
+  /** 上月较短、已越过可比长度时，问号写明实际停止时刻。 */
   comparisonEndsAtMonthEnd?: boolean;
   /** 今天是周一、本周和今日相同时为 true（首页按两期 range.from 相同判断）。 */
   weekSameAsToday?: boolean;
   deposits?: HomeMoneyFlow;
   withdrawals?: HomeMoneyFlow;
-  net?: { amount: string | null; previous: string | null; previousUnavailable?: boolean };
-  sales?: { available: boolean; amount: string | null; previous: string | null; previousUnavailable?: boolean; orders: number | null; average: string | null; refunds: string | null };
+  net?: { amount: string | null; previous: string | null; previousUnavailable?: string };
+  sales?: { available: boolean; amount: string | null; previous: string | null; reason?: string; previousUnavailable?: string; orders: number | null; average: string | null; refunds: string | null };
   registrations?: { count: number; previous: number | null; firstDeposit: number; firstPurchase: number; cumulative: number };
   active?: { available: boolean; count: number | null; previous: number | null };
 };
@@ -137,7 +140,8 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   /** 有 overview_b2_read：问号里指路「资金进出」里的储备账净流入。 */
   reserveFlowsBelow: boolean;
 }) {
-  const { word, previous: prevLabel } = PERIODS.find((item) => item.value === period)!;
+  const { word, previous } = PERIODS.find((item) => item.value === period)!;
+  const prevLabel = !data?.compareWindow ? null : data.comparisonEndsAtMonthEnd ? "上月" : previous;
   const both = show.deposits && show.withdrawals;
   const dep = data?.deposits;
   const wd = data?.withdrawals;
@@ -146,26 +150,34 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   const wdV = Number(wd?.amount ?? 0);
   const netV = Number(net?.amount ?? 0);
   const tone = !net || net.amount === null ? "zero" : netV > 0 ? "pos" : netV < 0 ? "neg" : "zero";
-  const meta = !data ? null
-    : `${data.meta}${prevLabel ? ` · 涨跌比${prevLabel}` : " · 累计，不对比"}${period === "week" && data.weekSameAsToday ? " · 今天周一，本周即今日" : ""}`;
+  const comparisonMeta = prevLabel ? ` · 涨跌比${prevLabel}` : period === "all" ? " · 累计，不对比" : "";
+  const meta = data ? `${data.meta}${comparisonMeta}${period === "week" && data.weekSameAsToday ? " · 今天周一，本周即今日" : ""}` : null;
   const explain = (
     <>
-      <p>今日、本周、本月从这一期第一天 0 点算到现在，和上一期同样长的一段比{data?.compareWindow ? `，这次比的是 ${data.compareWindow}` : ""}{data?.comparisonEndsAtMonthEnd ? "；上月没有这么多天，比到上月月末为止" : ""}。只写涨跌，不分好坏。上一期为 0 时写「为 0」，不算百分比；上一期算不出时写「无可比数据」，不当 0。</p>
+      <p>今日、本周、本月从这一期第一天 0 点算到现在，{data?.comparisonEndsAtMonthEnd ? "和上月比" : "和上一期同样长的一段比"}{data?.compareWindow ? `，这次比的是 ${data.compareWindow}` : ""}{data?.comparisonEndsAtMonthEnd ? "；上月没有这么多天，比到上月月末为止" : ""}。只写涨跌，不分好坏。上一期为 0 时写「为 0」，不算百分比；上一期算不出时写「无可比数据」，不当 0。</p>
       <p>「全部」从统计起点算到最近一次按天汇总，不对比。测试账号都不算。</p>
       {both && <p>净入金是入金总额减提现总额，不算储备流入，也不等于银行现金净变化{reserveFlowsBelow ? "。储备账的净流入在下面「资金进出」里" : ""}。</p>}
     </>
   );
 
   let heroSub: ReactNode = null;
+  let heroSubTitle: string | undefined;
   if (net && dep && wd) {
-    if (depV === 0 && wdV === 0) heroSub = `${word}没有入金和提现`;
-    else if (!prevLabel) heroSub = "入金总额减提现总额";
-    else if (net.previousUnavailable) heroSub = `${prevLabel}算不出，无可比数据`;
-    else if (net.previous === null || net.amount === null) heroSub = "入金总额减提现总额";
-    else if (Number(net.previous) === 0) heroSub = `${prevLabel}为 0`;
-    else {
-      const diff = Math.round((netV - Number(net.previous)) * 1e6) / 1e6;
-      heroSub = diff === 0 ? `和${prevLabel}持平` : <>比{prevLabel}{diff > 0 ? "多 " : "少 "}<b><Money raw={String(Math.abs(diff))} flat /></b></>;
+    const noFlows = dep.amount !== null && wd.amount !== null && amountDisplay(dep.amount) === "0" && amountDisplay(wd.amount) === "0";
+    if (!prevLabel) heroSub = noFlows ? `${word}没有入金和提现` : "入金总额减提现总额";
+    else if (net.previous === null || net.amount === null) {
+      heroSub = `${prevLabel}算不出，无可比数据`;
+      heroSubTitle = net.previousUnavailable;
+    } else {
+      const { difference, previousUnits, scale } = decimalValues(net.amount, net.previous);
+      if (difference === BigInt(0)) {
+        heroSub = noFlows ? `${word}没有入金和提现` : `和${prevLabel}持平`;
+        if (noFlows) heroSubTitle = `和${prevLabel}持平`;
+      } else if (previousUnits === BigInt(0)) {
+        heroSub = `${prevLabel}为 0`;
+      } else {
+        heroSub = <>比{prevLabel}{difference > 0 ? "多 " : "少 "}<b><Money raw={absoluteUnitsText(difference, scale)} flat /></b></>;
+      }
     }
   }
 
@@ -200,12 +212,11 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
         <>
           <div className="hm-cv">
             {sale.available && sale.amount !== null ? <Money raw={sale.amount} size="title" /> : <span className="hm-num" data-size="title" data-zero=""><span className="hm-i">—</span></span>}
-            {sale.available ? <Delta cur={sale.amount} prev={sale.previous} prevLabel={prevLabel} unit="USDT" unavailable={sale.previousUnavailable} /> : <span className="hm-delta" data-flat="">暂时算不出</span>}
+            {sale.available ? <Delta cur={sale.amount} prev={sale.previous} prevLabel={prevLabel} unit="USDT" unavailable={sale.previousUnavailable} /> : <span className="hm-delta" data-flat="" title={sale.reason}>暂时算不出</span>}
           </div>
-          {/* TODO(wire-home): 订单为 0 且退款为 0 才写「还没有成交」（跟进 4）；条件由接口字段判断。 */}
-          {sale.available && sale.orders === 0 && Number(sale.refunds ?? 0) === 0
+          {sale.available && sale.orders === 0 && sale.refunds !== null && amountDisplay(sale.refunds) === "0"
             ? <p className="hm-cnote">{word}还没有成交</p>
-            : (
+            : sale.orders !== null && (
               <dl className="hm-kv">
                 <div><dt>订单</dt><dd>{sale.orders === null ? "—" : `${fmtNum(sale.orders)} 单`}</dd></div>
                 <div><dt>客单价</dt><dd data-na={sale.average === null ? "" : undefined}>{sale.average === null ? "没有有效订单" : <Money raw={sale.average} flat />}</dd></div>
@@ -267,7 +278,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
                 <div className="hm-hero">
                   <div className="hm-hero-k"><i className="hm-hatch" data-tone={tone} aria-hidden />净入金<span className="hm-eq">= 入金总额 − 提现总额</span></div>
                   {net.amount === null ? <span className="hm-num" data-size="hero" data-zero=""><span className="hm-i">—</span></span> : <Money raw={net.amount} size="hero" signed />}
-                  {heroSub && <p className="hm-hero-sub">{heroSub}</p>}
+                  {heroSub && <p className="hm-hero-sub" title={heroSubTitle}>{heroSub}</p>}
                 </div>
               )}
               <div className="hm-flows">{flowRows}{axis}</div>
@@ -309,6 +320,7 @@ export function HomePending({ rows, failures, loading, fund, calmText = "一切�
   }
   const shown = rows.slice(0, LIMIT);
   const rest = rows.slice(LIMIT);
+  const restCount = rest.filter((row) => !isFailure(row)).length;
   const count = rows.length - failures;
   return (
     <section className="hm-pn hm-pend" aria-label="待处理" aria-busy={loading || undefined}>
@@ -347,11 +359,11 @@ export function HomePending({ rows, failures, loading, fund, calmText = "一切�
       </div>
       {rest.length > 0 && (
         <p className="hm-rest">
-          其余 {rest.length} 项：
+          {restCount > 0 && `其余 ${restCount} 项：`}
           {rest.map((row, index) => (
             <span key={row.key}>
               {index > 0 && "、"}
-              {isFailure(row) ? <>{row.name}加载失败 · <InlineRetry label={`重试读取${row.name}`} onRetry={row.onRetry} /></> : row.href ? <Link href={row.href} prefetch={false}>{row.title}</Link> : row.title}
+              {isFailure(row) ? <span title={row.reason}>{row.name}加载失败 · <InlineRetry label={`重试读取${row.name}`} onRetry={row.onRetry} /></span> : row.href ? <Link href={row.href} prefetch={false}>{row.title}</Link> : row.title}
             </span>
           ))}
         </p>
@@ -373,27 +385,13 @@ export function HomeFund({ text, explain, failed }: { text: ReactNode; explain?:
 
 /* ---------- 昨日日报（整卡入口，DP-66 例外） ---------- */
 
-/** TODO(wire-home): 接经营日报（B6）的日报读取（业务昨天及之前 6 天），字段名按接口改。 */
-export type HomeYesterday = {
-  /** 业务昨天，MM-DD。 */
-  date: string;
-  weekday: string;
-  /** 昨天全天净入金，十进制原文。 */
-  net: string;
-  /** partial：昨天还没汇总完，按 asOf 写截至。 */
-  status: "full" | "partial";
-  asOf: string;
-  /** 业务昨天及之前 6 天，按日期升序。 */
-  trend: readonly { date: string; weekday: string; net: string; status: "full" | "partial" }[];
-  activity: { name: string; from: string; to: string; day: number; days: number } | null;
-};
-
-function YesterdayTrend({ trend }: { trend: HomeYesterday["trend"] }) {
+function YesterdayTrend({ trend, trendRange }: Pick<HomeYesterday, "trend" | "trendRange">) {
   const values = trend.map((point) => Number(point.net));
   const outflowDays = values.filter((v) => v < 0).length;
+  const chartTitle = trendRange ? `${trendRange.from} 到 ${trendRange.to}` : undefined;
   const head = (
     <div className="hm-yc-k">
-      <span>近 7 天净入金</span>
+      <span title={chartTitle}>近 7 天净入金</span>
       <span className="hm-yc-lg">
         <span><i className="hm-sq" style={{ background: "var(--rd-ok)" }} />净流入</span>
         <span><i className="hm-sq" style={{ background: "var(--rd-danger)" }} />净流出 {outflowDays} 天</span>
@@ -402,7 +400,7 @@ function YesterdayTrend({ trend }: { trend: HomeYesterday["trend"] }) {
   );
   // 少于 2 天或全是 0：不画图，一句话代替（DP-62、ST-64）。
   if (trend.length < 2 || values.every((v) => v === 0)) {
-    return <div className="hm-yc"><div className="hm-yc-k"><span>近 7 天净入金</span></div><p className="hm-yc-none">{trend.length < 2 ? "数据不足，暂时无法显示" : "近 7 天每天净入金都是 0"}</p></div>;
+    return <div className="hm-yc"><div className="hm-yc-k"><span title={chartTitle}>近 7 天净入金</span></div><p className="hm-yc-none">{trend.length < 2 ? "数据不足，暂时无法显示" : trend.length === 7 ? "近 7 天每天净入金都是 0" : `${chartTitle}每天净入金都是 0`}</p></div>;
   }
   const pmax = Math.max(0, ...values);
   const nmax = Math.max(0, ...values.map((v) => -v));
@@ -418,40 +416,40 @@ function YesterdayTrend({ trend }: { trend: HomeYesterday["trend"] }) {
         {trend.map((point, index) => {
           const v = values[index];
           const tip = `${point.date} ${point.weekday} 净入金 ${fullMoney(point.net, true)} USDT${point.status === "partial" ? "（还没汇总完）" : ""}`;
-          const i = { ["--i" as string]: index + offset };
+          const i = { ["--i" as string]: point.dayIndex ?? index + offset };
           if (v === 0) return <i key={point.date} className="hm-yc-b" data-tone="nil" title={tip} style={{ ...i, top: `calc(${zero.toFixed(2)}% - 1px)` }} />;
           const height = `${(Math.abs(v) / total * 100).toFixed(2)}%`;
           return <i key={point.date} className="hm-yc-b" data-tone={v > 0 ? "pos" : "neg"} data-partial={point.status === "partial" ? "" : undefined} data-seg-value={Math.abs(v)} title={tip}
             style={{ ...i, height, ...(v > 0 ? { bottom: `${(100 - zero).toFixed(2)}%` } : { top: `${zero.toFixed(2)}%` }) }} />;
         })}
       </div>
-      <div className="hm-yc-x" aria-hidden>{trend.map((point) => <span key={point.date} title={point.date}>{point.weekday}</span>)}</div>
+      <div className="hm-yc-x" aria-hidden>{trend.map((point) => <span key={point.date} title={point.date} style={point.dayIndex === undefined ? undefined : { gridColumnStart: point.dayIndex + 1 }}>{point.weekday}</span>)}</div>
     </div>
   );
 }
 
-export function HomeYesterdayCard({ report, href, error, onRetry }: {
+export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
   report: HomeYesterday | null;
   /** 经营日报本月；目标不可达时不传，卡不可点（X03）。 */
   href?: string;
-  /** TODO(wire-home): 日报读不到时的原因和卡内重试（合同第 3 条：昨日日报和走势共用一次读取）。 */
   error?: string | null;
+  loading?: boolean;
   onRetry?: () => void;
 }) {
-  const head = (partial: boolean) => (
+  const head = (
     <div className="hm-ph">
       <h2>昨日日报</h2>
-      {report && <span className="hm-ph-sub">{report.date} {report.weekday}{partial ? "" : " · 全天"}</span>}
-      {href && <span className="hm-go">经营日报<ChevronRight size={16} aria-hidden /></span>}
+      {report && <span className="hm-ph-sub">{report.date} {report.weekday}{report.status === "full" ? " · 全天" : ""}</span>}
+      {report && href && <span className="hm-go">经营日报<ChevronRight size={16} aria-hidden /></span>}
     </div>
   );
   if (!report) {
     return (
       <section className="hm-pn hm-yest" aria-label="昨日日报">
-        {head(false)}
+        {head}
         <div className="hm-state">
           {error ? <BlockState retryKey="home-yesterday" compact state="error" title="昨日日报加载失败" detail={error} onRetry={onRetry} />
-            : <BlockState compact state="loading" title="正在加载…" />}
+            : loading ? <BlockState compact state="loading" title="正在加载…" /> : null}
         </div>
       </section>
     );
@@ -460,14 +458,16 @@ export function HomeYesterdayCard({ report, href, error, onRetry }: {
   const activity = report.activity;
   const body = (
     <>
-      {head(partial)}
+      {head}
       <div className="hm-y-body">
         <div className="hm-y-hero">
-          <div className="hm-y-k">{partial ? "昨天净入金" : "昨天全天净入金"}</div>
-          <Money raw={report.net} size="sub" signed />
-          <p className="hm-y-sub">{partial ? `截至 ${report.asOf.slice(11, 16)}，还没汇总完` : "按北京时间 00:00 到 24:00"}</p>
+          <div className="hm-y-k">{report.status === "full" ? "昨天全天净入金" : "昨天净入金"}</div>
+          {report.net === null ? <p className="hm-y-sub">还没有数据</p> : <>
+            <Money raw={report.net} size="sub" signed />
+            <p className="hm-y-sub">{partial ? `截至 ${report.asOfClock ?? report.asOf.slice(11, 16)}，还没汇总完` : `按${report.zoneLabel ?? "北京时间"} 00:00 到 24:00`}</p>
+          </>}
         </div>
-        <YesterdayTrend trend={report.trend} />
+        <YesterdayTrend trend={report.trend} trendRange={report.trendRange} />
         {activity ? (
           <div className="hm-act">
             <span className="hm-act-name" title={activity.name}>{activity.name}</span>
@@ -519,8 +519,11 @@ export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending,
   const dash = <span className="hm-num" data-size="kpi" data-zero=""><span className="hm-i">—</span></span>;
   const reward = referral ?? promotion;
   const rewardDetail = referral ? promotion : null;
+  const activity = !rewardDetail ? null : rewardDetail.data === null
+    ? <Unread name="活动奖励" block={rewardDetail} />
+    : rewardDetail.data ? `另有活动奖励 ${fmtNum(rewardDetail.data)} 项` : "没有活动奖励待结算";
   const dv = devices?.data;
-  const other = dv ? Math.max(0, dv.total - dv.running - dv.waitingActivation - dv.stopped) : 0;
+  const other = dv ? dv.total - dv.running - dv.waitingActivation - dv.stopped : 0;
   const segs = dv ? [
     { label: "运行中", value: dv.running, color: "--rd-chart-2" },
     { label: "等待启动", value: dv.waitingActivation, color: "--rd-chart-1" },
@@ -572,11 +575,11 @@ export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending,
             {reward && (
               <StockRow href={reward.error || rewardDetail?.error ? undefined : hrefs.reward} title={referral ? "奖励待结算" : "活动奖励待结算"}
                 value={reward.data === null ? dash : <Count n={reward.data} unit={referral ? "人" : "项"} size="kpi" />}
-                sub={reward.data === null ? <Unread name={referral ? "待结算新人" : "活动奖励"} block={reward} />
-                  : !referral ? "活动奖励按项"
-                    : !rewardDetail ? "新人奖励按人"
-                      : rewardDetail.data === null ? <>新人奖励按人 · <Unread name="活动奖励" block={rewardDetail} /></>
-                        : rewardDetail.data ? `新人奖励按人 · 另有活动奖励 ${fmtNum(rewardDetail.data)} 项` : "新人奖励按人 · 没有活动奖励待结算"} />
+                sub={<>
+                  {reward.data === null ? <Unread name={referral ? "待结算新人" : "活动奖励"} block={reward} />
+                    : referral ? "新人奖励按人" : "活动奖励按项"}
+                  {activity && <> · {activity}</>}
+                </>} />
             )}
           </div>
         )}

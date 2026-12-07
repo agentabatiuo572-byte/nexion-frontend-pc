@@ -1,3 +1,7 @@
+"use client";
+
+import { useState } from "react";
+import type { B0Blocks } from "@/lib/admin/b0-access";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { amountDisplay } from "@/lib/format";
 
@@ -15,3 +19,31 @@ export function moneyText(value: string) {
 }
 
 export const usdtText = (value: string | null | undefined) => value == null ? "—" : `${moneyText(value)} USDT`;
+
+/** 只有存量卡时切时段没有用，不放切换，按今日。 */
+const canSwitchPeriod = (blocks: B0Blocks) => blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
+export const shownBusinessPeriod = (blocks: B0Blocks, chosen: B0SummaryPeriod): B0SummaryPeriod => canSwitchPeriod(blocks) ? chosen : "today";
+
+/** 上次选的时段按账号记住；读不到或写不进时按今日，不影响这页（DP-50）。 */
+export function usePeriodChoice(adminId: number | undefined) {
+  const key = `nexion-admin-b0-period-v1:${adminId ?? "anonymous"}`;
+  const [period, setPeriod] = useState<B0SummaryPeriod>(() => {
+    try {
+      const saved = window.localStorage.getItem(key);
+      return PERIODS.find((item) => item.value === saved)?.value ?? "today";
+    } catch {
+      return "today";
+    }
+  });
+  return {
+    period,
+    setPeriod: (next: B0SummaryPeriod) => {
+      try {
+        window.localStorage.setItem(key, next);
+        setPeriod(next);
+      } catch {
+        setPeriod("today");
+      }
+    },
+  };
+}
