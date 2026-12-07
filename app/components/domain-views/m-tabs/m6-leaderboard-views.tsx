@@ -127,12 +127,12 @@ export function Podium({ rows, total, status, onOpen, onViewAll }: {
       : <ol className="m6-podium" data-count={rows.length}>
         {rows.map((row) => {
           const account = agentAccount(row);
-          // 账号单独一行，完整显示；有账号时名字在卡内换行，不省略（B259）。
+          // 账号单独一行，完整显示；回包有账号时名字在卡内换行，不省略（B259）。账号和名字相同时只写名字这一份（data-whole），它也要完整。
           return <li key={row.id} data-rank={row.rank ?? undefined}>
             <button type="button" className="m6-podium-card" onClick={() => onOpen(row.id)} aria-label={`${agentText(row)}，${rankText(row)}，查看成绩`}>
               <span className="m6-podium-rank">{row.isTied && <small>并列第</small>}<b>{row.rank}</b></span>
               <Avatar row={row} size="lg" />
-              <span className="m6-podium-name">{row.name}</span>
+              <span className="m6-podium-name" data-account={row.account ? "" : undefined} data-whole={row.account && !account ? "" : undefined}>{row.name}</span>
               {account && <span className="m6-podium-account">{account}</span>}
               <span className="m6-podium-group">{row.groupName || "待分组"}<QualificationTag row={row} /></span>
             </button>
@@ -213,14 +213,15 @@ export function RankingTable({ board, state, perf, extra, delivered, mine, openI
     </>;
   };
   /** 客服格两行（DP-13）：名字和「我」；第二行先写完整登录账号，再写组或离前一名差。账号不省略。
-   *  名字放不下时省略：名字那段带 rd-cell-clip，Cell 量得到；聚焦名字按钮时气泡写「名字 · 账号 · 组」，鼠标走原生 title（ST-04、CP-35），不多一个 Tab 停靠点。 */
+   *  名字放不下时省略：名字那段带 rd-cell-clip，Cell 量得到；聚焦名字按钮时气泡写「名字 · 账号 · 组」，鼠标走原生 title（ST-04、CP-35），不多一个 Tab 停靠点。
+   *  账号和名字相同时只写名字这一份，它同时是账号：完整显示，放不下换行（data-whole，B259）。 */
   const identity = (row: SupportBoardRow, note: ReactNode, self = false) => {
     const account = agentAccount(row);
     const full = `${agentText(row)} · ${row.groupName || "待分组"}`;
     return <Cell title={full} main={<span className="m6-identity">
       <Avatar row={row} />
       <span className="m6-identity-text">
-        <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={full} onClick={() => onOpen(row.id)}><span className="rd-cell-clip">{row.name}</span></Button>{self && <span className="m6-me">我</span>}</span>
+        <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={full} data-whole={row.account && !account ? "" : undefined} onClick={() => onOpen(row.id)}><span className="rd-cell-clip">{row.name}</span></Button>{self && <span className="m6-me">我</span>}</span>
         {(account || note !== undefined) && <span className="rd-note">{account && <><span className="m6-account">{account}</span>{note !== undefined && <span className="m6-account-sep">·</span>}</>}{note}</span>}
       </span>
     </span>} />;

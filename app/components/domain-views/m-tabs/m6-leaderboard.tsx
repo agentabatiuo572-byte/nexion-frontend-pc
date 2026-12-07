@@ -112,8 +112,10 @@ export function M6Leaderboard() {
     if (!data) return;
     const row = containerRef.current?.querySelector<HTMLTableRowElement>('tr[data-self="true"]');
     row?.scrollIntoView({ block: "center", behavior: "auto" });
-    row?.querySelector<HTMLButtonElement>(".sl-person-name button")?.focus({ preventScroll: true });
     pendingLocate.current = undefined;
+    // 滚动发完再把焦点交给本人的名字：滚动会关掉名字格刚弹出的全文气泡（ST-04、CP-35）。滚动事件在下一帧的动画回调之前发出，等这一帧。
+    const frame = requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>(".sl-person-name button")?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
   }, [data, enabled, error, identity, query]);
 
   useEffect(() => {
