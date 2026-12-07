@@ -24,7 +24,7 @@
  * - 操作备注按 OP-21 数可见字；最多 200 字，超过的输不进去。
  */
 import { useState, type ReactNode } from "react";
-import { ShieldCheck, TriangleAlert } from "lucide-react";
+import { ShieldCheck, SlidersHorizontal, TriangleAlert } from "lucide-react";
 import { Button, Fact, Facts, IrreversibleTag, Modal, Notice, StatusTag } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { C7_NOTE_MAX, C7_TEXT } from "./c7-text";
@@ -53,6 +53,8 @@ export interface C7ConfirmProps {
   title: ReactNode;
   impact?: ReactNode;
   danger?: boolean;
+  /** 改一个值（改资料、设等级、绑定地址这类）：标题前用滑杆图标，确认一件事用默认盾牌（VS-101）。 */
+  adjust?: boolean;
   irreversible?: boolean;
   effect?: ReactNode;
   lead?: { label: string; value: string; unit?: ReactNode };
@@ -71,7 +73,7 @@ export interface C7ConfirmProps {
 }
 
 export function C7Confirm({
-  title, impact, danger = false, irreversible = false, effect, lead, facts = [], children, confirmLabel, blockedReason, error,
+  title, impact, danger = false, adjust = false, irreversible = false, effect, lead, facts = [], children, confirmLabel, blockedReason, error,
   phase = "idle", withNote = true, initialNote = "", returnFocus, onCancel, onConfirm,
 }: C7ConfirmProps) {
   const [note, setNote] = useState(initialNote);
@@ -84,7 +86,7 @@ export function C7Confirm({
     <Modal
       className="rd-confirm"
       title={title}
-      icon={red ? TriangleAlert : ShieldCheck}
+      icon={red ? TriangleAlert : adjust ? SlidersHorizontal : ShieldCheck}
       tone={red ? "danger" : "neutral"}
       sub={<>{effect ?? <StatusTag tone="progress" filled>{C7_TEXT.effectNow}</StatusTag>}{irreversible && <IrreversibleTag />}</>}
       busy={submitting}

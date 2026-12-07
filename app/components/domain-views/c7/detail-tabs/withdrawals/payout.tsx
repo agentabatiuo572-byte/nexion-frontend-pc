@@ -219,7 +219,7 @@ function C7AddressConfirm({ detail, network, current, returnFocus, onClose, onDo
   void setState;
 
   return (
-    <C7Confirm
+    <C7Confirm adjust
       title={replacing ? T.replaceAddressTitle(detail.nickname, network) : T.bindAddressTitle(detail.nickname, network)}
       impact={replacing ? T.replaceAddressImpact : T.bindAddressImpact}
       facts={[
@@ -300,7 +300,7 @@ function C7BankCardDrawer({ detail, current, onClose, onDone }: {
         </div>
       </Drawer>
       {confirming && (
-        <C7Confirm
+        <C7Confirm adjust
           title={replacing ? T.replaceCardTitle(detail.nickname) : T.bindCardTitle(detail.nickname)}
           impact={replacing ? T.replaceCardImpact : T.bindCardImpact}
           facts={[

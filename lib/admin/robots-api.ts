@@ -176,7 +176,7 @@ const teamTree = shape({
 const teamLegResult = shape({ memberUserId: id, leg });
 const order = shape({
   orderNo: text, productName: text, quantity: id, amountUsdt: decimal, source: oneOf("PURCHASE", "GRANT", "RANK_REWARD"),
-  purchasedAt: instant, status: text, refundable: boolean,
+  purchasedAt: instant, status: oneOf("PAID", "GRANTED", "REFUNDED"), refundable: boolean,
 });
 const payoutAccounts = shape({
   addresses: list(shape({ network, address: text, effectiveAt: instant, inUse: boolean })),

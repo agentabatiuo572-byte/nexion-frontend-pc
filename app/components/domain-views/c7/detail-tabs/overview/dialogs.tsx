@@ -155,7 +155,7 @@ function C7ProfileConfirm({ detail, initial, draft, changed, phase, error, retur
     ...(changed.length < 5 ? [{ label: T.otherProfile, value: T.unchanged }] : []),
   ];
   return (
-    <C7Confirm title={`改「${detail.nickname}」的资料`} impact={profileImpact(changed, draft)} facts={facts} confirmLabel={T.profileConfirm}
+    <C7Confirm adjust title={`改「${detail.nickname}」的资料`} impact={profileImpact(changed, draft)} facts={facts} confirmLabel={T.profileConfirm}
       phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
         // TODO(impl-c7cmd): updateRobotProfile(detail.userId, { 只带 changed 里的字段（registeredAt 用 parseBusinessDateTimeInput 换成时刻）, operationNote: note }, key)，
@@ -197,7 +197,7 @@ export function C7AvatarConfirm({ detail, phase, error, returnFocus, onClose }: 
     { label: T.avatarFile, value: `${picked.file.name} · ${fileSize(picked.file.size)}` },
   ] : [])];
   return (
-    <C7Confirm title={`更换「${detail.nickname}」的头像`} impact={T.avatarImpact} facts={facts} confirmLabel={T.avatarConfirm}
+    <C7Confirm adjust title={`更换「${detail.nickname}」的头像`} impact={T.avatarImpact} facts={facts} confirmLabel={T.avatarConfirm}
       blockedReason={picked ? undefined : <span className="rd-sr-only">先选一张图片</span>}
       phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
@@ -241,7 +241,7 @@ export function C7PasswordConfirm({ kind, detail, phase, error, returnFocus, onC
   const problem = value ? (login ? loginProblem(value, detail.phoneFull) : pinProblem(value)) : undefined;
   const shownProblem = left ? problem : undefined;
   return (
-    <C7Confirm title={`重置「${detail.nickname}」的${login ? T.loginPassword : T.paymentPin}`} impact={login ? T.loginImpact : T.pinImpact}
+    <C7Confirm adjust title={`重置「${detail.nickname}」的${login ? T.loginPassword : T.paymentPin}`} impact={login ? T.loginImpact : T.pinImpact}
       facts={[robotFact(detail)]} confirmLabel={T.resetConfirm}
       blockedReason={!value ? (login ? T.loginBlocked : T.pinBlocked) : problem ? <span className="rd-sr-only">{problem}</span> : undefined}
       phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
