@@ -198,7 +198,7 @@ export function C7AvatarConfirm({ detail, phase, error, returnFocus, onClose }: 
   ] : [])];
   return (
     <C7Confirm adjust title={`更换「${detail.nickname}」的头像`} impact={T.avatarImpact} facts={facts} confirmLabel={T.avatarConfirm}
-      blockedReason={picked ? undefined : <span className="rd-sr-only">先选一张图片</span>}
+      blockedReason={picked ? undefined : "先选一张图片"}
       phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
         // TODO(impl-c7cmd): uploadRobotAvatar(detail.userId, { file: picked.file, operationNote: note }, key)，成功后 reload()；
@@ -243,7 +243,7 @@ export function C7PasswordConfirm({ kind, detail, phase, error, returnFocus, onC
   return (
     <C7Confirm adjust title={`重置「${detail.nickname}」的${login ? T.loginPassword : T.paymentPin}`} impact={login ? T.loginImpact : T.pinImpact}
       facts={[robotFact(detail)]} confirmLabel={T.resetConfirm}
-      blockedReason={!value ? (login ? T.loginBlocked : T.pinBlocked) : problem ? <span className="rd-sr-only">{problem}</span> : undefined}
+      blockedReason={!value ? (login ? T.loginBlocked : T.pinBlocked) : problem ? problem : undefined}
       phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
         // TODO(impl-c7cmd): resetRobotPasswords(detail.userId, { loginPassword | paymentPin: value, operationNote: note }, key)；

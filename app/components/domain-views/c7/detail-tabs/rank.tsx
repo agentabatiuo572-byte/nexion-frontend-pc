@@ -84,7 +84,7 @@ export function C7RankTab() {
       </Panel>
       {dialog === "set" && <SetRankConfirm onClose={() => setDialog(null)} />}
       {dialog === "restore" && (
-        <C7Confirm title={TEXT.restoreTitle(detail.nickname)} impact={TEXT.restoreImpact}
+        <C7Confirm adjust title={TEXT.restoreTitle(detail.nickname)} impact={TEXT.restoreImpact}
           facts={[
             { label: TEXT.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
             { label: TEXT.sourceFact, value: <Change from={SOURCE[detail.rankSource]} to={SOURCE.AUTO} /> },
@@ -133,7 +133,7 @@ function SetRankConfirm({ onClose }: { onClose: () => void }) {
   const before = `${detail.rank} · ${SOURCE[detail.rankSource]}`;
 
   return (
-    <C7Confirm danger={danger} title={TEXT.setTitle(detail.nickname)} impact={TEXT.setImpact}
+    <C7Confirm adjust danger={danger} title={TEXT.setTitle(detail.nickname)} impact={TEXT.setImpact}
       facts={[
         { label: TEXT.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
         { label: TEXT.rankFact, value: same ? before : <Change from={before} to={`${target} · ${SOURCE.MANUAL}`} /> },

@@ -12,7 +12,7 @@
  *   lead={{ label: "扣减", value: "500", unit: "UVT" }}                // 关键数字，每框最多一个（VS-102）
  *   facts={[{ label: "机器人", value: <C7RobotName … /> }, { label: "UVT 余额", value: <Change from="3,250.75" to="2,750.75 UVT" /> }]}
  *   confirmLabel="确认扣减"
- *   blockedReason="先填新支付密码"                   // 框里还没填完：按钮不可点，底栏左边写原因（OP-126）
+ *   blockedReason="先填新支付密码"                   // 框里还没填完、没改动：按钮不可点，原因放在按钮提示里（OP-126）
  *   error={{ title: "没有扣减", text: "余额不够扣 3,000 UVT，余额已刷新。取消后改小金额再提交。" }}  // 业务拒绝：留在框里可改（OP-81）
  *   phase="submitting" | "unknown"                   // 提交中全部锁定（OP-33）；结果未知冻结（OP-81、OP-93）
  *   onCancel={…} onConfirm={(note) => …}            // note 是选填的操作备注，原样交给接口的 operationNote
@@ -81,7 +81,7 @@ export function C7Confirm({
   const submitting = phase === "submitting";
   const unknown = phase === "unknown";
   const frozen = submitting || unknown;
-  const hint = unknown ? C7_TEXT.writeLocked : blockedReason;
+  const hint = unknown ? C7_TEXT.writeLocked : undefined;
   return (
     <Modal
       className="rd-confirm"
@@ -99,7 +99,8 @@ export function C7Confirm({
           variant={red ? "danger" : "primary"}
           loading={submitting}
           loadingText="提交中…"
-          aria-disabled={unknown || !!blockedReason || error?.final || undefined}
+          disabledReason={unknown || error?.final ? undefined : blockedReason}
+          aria-disabled={unknown || error?.final || undefined}
           onClick={() => { if (!unknown && !blockedReason && !error?.final && !submitting) onConfirm(note); }}
         >{confirmLabel}</Button>
       </>}
