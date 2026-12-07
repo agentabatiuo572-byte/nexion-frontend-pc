@@ -2,10 +2,11 @@
 
 /**
  * 机器人在别的页面上的样子（画板 15a–15d，PRD §6.5）：名字旁的「机器人」标签、写入口不可用的原因、去机器人管理的入口。
- * C1、用户详情、M3、F5 先用，E4、E5、M1 跟着用。只用 rd 组件和 --rd-* 令牌，不另加样式文件。
+ * C1、用户详情、M3、F5、E4、E5、M1 共用。只用 rd 组件和 --rd-* 令牌，样式在 robot-badge.css。
  */
 import Link from "next/link";
 import type { ReactNode } from "react";
+import "./robot-badge.css";
 
 export const ROBOT_LABEL = "机器人";
 /** 写入口对机器人不可用时的原因，按钮的禁用原因和提示条标题都用这一句（OP-126、OP-127）。 */
@@ -18,14 +19,14 @@ export const ROBOT_REISSUE_BLOCKED = "机器人不能补发";
 
 /** 「机器人」标签：账户类别，不是状态（VS-84 文字放带底标签），所以用 rd 标签的中性灰底、不带状态图标和状态色，字重和正文一样（画板 15a–15d）。 */
 export function RobotBadge() {
-  return <span className="rd-tag" data-tone="neutral" data-filled="" style={{ fontWeight: 400, paddingInline: "var(--rd-space-1)" }}>{ROBOT_LABEL}</span>;
+  return <span className="rd-tag c7-robot-badge" data-tone="neutral" data-filled="">{ROBOT_LABEL}</span>;
 }
 
 /** 名字和「机器人」标签排一行：标签对齐名字那一行，名字下面的第二行不动。 */
 export function RobotNamed({ robot, children }: { robot: boolean; children: ReactNode }) {
   if (!robot) return <>{children}</>;
   return (
-    <span style={{ display: "inline-flex", alignItems: "flex-start", gap: "var(--rd-space-1)", maxWidth: "100%" }}>
+    <span className="c7-robot-named">
       {children}
       <RobotBadge />
     </span>

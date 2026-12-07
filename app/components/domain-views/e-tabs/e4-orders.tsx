@@ -8,7 +8,7 @@ import { CUSTOMER_FILTER_NOT_RETAINED } from "@/lib/admin/customer-phone";
 import { getCustomerFilterPageGuide } from "@/lib/admin/page-guides";
 import { AlertTriangle, CheckCircle2, CircleDashed, CircleDot, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow, XCircle, type LucideIcon } from "lucide-react";
 import {
-  Button, Cell, Change, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
+  Button, Cell, Change, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, ListTime, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Steps, Table, TableLoading, TableMessage, Td, Th, Timeline, Tr,
   useTableColumns, type JudgmentRow, type SegmentItem, type StateTone, type TableColumn,
 } from "@/app/components/rd";
@@ -26,6 +26,7 @@ import { PromotionRefundImpact } from "../promotion-refund-impact";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { FundClosureModal, FundRecoveryPanel, type FundRecoveryRow } from "../fund-command-check";
 import type { E4PendingCommand, EOrder, EViewCtx } from "./types";
+import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotNamed } from "../c7/robot-badge";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, scopeReadOnlyText, useAdvisorScope } from "../advisor-scope";
 import { E4_PAGE_SIZES, ORDER_FINAL_STATES, ORDER_FLOW, ORDER_STATE_GROUPS, ORDER_STATE_TONE, ORDER_STATES, orderAmount, stateLabel, type E4Query } from "./data";
 
@@ -174,7 +175,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
   const setIncludeRobots = (next: boolean) => ctx.updateE4Query({ includeRobots: next });
   const isRobotOrder = (order: EOrder) => order.robot === true;
   const robotAdminHref = (order: Pick<EOrder, "user">) => canOpenRobotAdmin && order.user ? `/users/robots/${encodeURIComponent(order.user)}` : null;
-  void includeRobots; void setIncludeRobots; void isRobotOrder; void robotAdminHref;
+  void robotAdminHref;
   const [releasing, setReleasing] = useState<E4PendingCommand | null>(null);
   const [closing, setClosing] = useState<E4PendingCommand | null>(null);
   const columns = useTableColumns("e4-orders", ORDER_COLUMNS);
@@ -290,7 +291,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
 
     <StatBand label="订单汇总">
       <Stat tone="role-2" icon={Workflow} label="进行中订单" value={flowCount ?? "—"} unit={flowCount === undefined ? undefined : "单"}
-        sub={countState} explain={`已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
+        sub={countState ?? (includeRobots ? "不含机器人" : undefined)} explain={`已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
       <Stat icon={AlertTriangle} iconTone={failedCount ? "danger" : undefined} tone={failedCount ? "danger" : undefined} label="失败订单" value={failedCount ?? "—"} unit={failedCount === undefined ? undefined : "单"}
         sub={countState} explain={`支付失败 / 开通失败 / 拒付三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
     </StatBand>
@@ -320,6 +321,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
         ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
           ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
         })),
+        ...(includeRobots ? [{ key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : []),
       ]}
       onSubmit={() => {
         const next = customerFilter.validate();
@@ -337,6 +339,8 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
         customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
     >
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
+      {/* 范围控件，勾上立即重查、回第 1 页（ST-16）；默认不含，清除筛选回到不含（ST-21、ST-22）。和 C1 一样放在主条：第 4 个露出的筛选，因为机器人行只能靠它看到（ST-15 超限说明）。 */}
+      <Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} />
     </FilterBar>
 
     <Panel flush icon={ClipboardList} tone="role-2" title={currentGroup ? `${currentGroup.label}的订单` : "全部订单"} explain="点一行看到哪一步、下一步做什么" actions={<ColumnPicker columns={pickerColumns} />}>
@@ -365,8 +369,8 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
                     <Tr key={order.id} selected={ctx.selOrder?.id === order.id} onOpen={() => ctx.openOrder(order)}>
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" data-e4-order-trigger title={order.id} aria-label={`查看订单 ${order.id}`} aria-haspopup="dialog" onClick={() => ctx.openOrder(order)}>{shortNo(order.id)}</button>} /></Td>
                       <Td><Cell main={<StatusTag tone={single ? "neutral" : ORDER_STATE_TONE[state] ?? "neutral"} icon={single ? SINGLE_STATE_ICON[ORDER_STATE_TONE[state]] : undefined}>{ORDER_STATES.includes(state) ? stateLabel(state) : "未知"}</StatusTag>} sub={order.pendingApproval ? <StatusTag tone="warn">待审批</StatusTag> : STATE_NEXT[state]} /></Td>
-                      {columns.isVisible("user") && <Td>{order.nickname === undefined ? <Cell mono main={order.user} />
-                        : <CustomerCell row={{ nickname: order.nickname, userNo: order.user, phoneFull: order.phoneFull, phoneMasked: order.phoneMasked }} />}</Td>}
+                      {columns.isVisible("user") && <Td><RobotNamed robot={isRobotOrder(order)}>{order.nickname === undefined ? <Cell mono main={order.user} />
+                        : <CustomerCell row={{ nickname: order.nickname, userNo: order.user, phoneFull: order.phoneFull, phoneMasked: order.phoneMasked }} />}</RobotNamed></Td>}
                       {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount
                         ? <Cell title={advisorFullText(order.supportAdvisorName ?? "", order.supportAdvisorAccount)} main={<AdvisorName clip name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
@@ -435,7 +439,6 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     phoneMasked: detailOrder.phoneMasked === undefined ? o.phoneMasked : detailOrder.phoneMasked,
   } : o;
   const robotAdminHref = canOpenRobotAdmin && orderIdentity.user ? `/users/robots/${encodeURIComponent(orderIdentity.user)}` : null;
-  void robotAdminHref;
   const eff = ctx.orderState(o);
   const pendingApproval = e4Detail?.order.id === o.id && e4Detail.pendingApproval !== undefined
     ? e4Detail.pendingApproval : e4Detail?.order.pendingApproval ?? o.pendingApproval;
@@ -523,7 +526,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     : finalized
     ? { label: "结果", value: STATE_TEXT[eff] }
     : !e4Detail ? { label: "下一步", ...pendingFact }
-      : nextStep ? { label: "下一步", value: `可以推进到「${stateLabel(nextStep)}」`, reason: canWriteE4 ? "条件都满足了，点下面「推进到下一步」提交审批。" : "条件都满足了，要有修改权限的账号提交。", state: "progress" }
+      : nextStep ? { label: "下一步", value: `可以推进到「${stateLabel(nextStep)}」`, reason: isRobot ? undefined : canWriteE4 ? "条件都满足了，点下面「推进到下一步」提交审批。" : "条件都满足了，要有修改权限的账号提交。", state: "progress" }
         : progressBlock ? { label: "下一步", value: progressBlock.title, reason: <span title={progressBlock.code}>{progressBlock.text}</span>, state: eff === "placed" ? undefined : "warn" }
           : { label: "下一步", value: "无", reason: "订单已交付，不用处理。" };
   const coverageReason = <><Explain label="兑付覆盖率是什么" content="平台储备除以应付款，越高越安全。退款后低于红线时不能退款。">兑付覆盖率</Explain> {coverageText}</>;
@@ -532,7 +535,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
       : !e4Detail ? { label: "退款", ...pendingFact }
         : pendingApproval ? { label: "退款", value: "等待审批结束" }
           : orderPending ? { label: "退款", value: "暂不能退款", state: "warn" }
-          : refundAvailable ? { label: "退款", value: canRefundE4 ? "可申请退款审批" : "符合退款条件，需有退款权的财务主管或超级管理员发起", reason: coverageReason }
+          : refundAvailable ? { label: "退款", value: isRobot ? "符合退款条件" : canRefundE4 ? "可申请退款审批" : "符合退款条件，需有退款权的财务主管或超级管理员发起", reason: coverageReason }
           : { label: "退款", value: refundBlockText, reason: coverageKnown ? coverageReason : "要先读到兑付覆盖率才能退款。过一会儿重新打开这单。", state: coverageKnown ? "danger" : "warn" };
   const rows: JudgmentRow[] = [
     nextRow,
@@ -540,7 +543,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
     ...(eff === "refunded" ? [o.refundAmountUsdt === null
       ? { label: "实退金额", value: "—", reason: `没有记录实退金额；原订单金额 ${e4Money(o.amt)}` }
       : { label: "实退金额", value: e4Money(o.refundAmountUsdt), reason: `原订单金额 ${e4Money(o.amt)}` }] : []),
-    { label: "对象", icon: User, tone: "users", value: <E4UserText order={orderIdentity} />, reason: o.sku },
+    { label: "对象", icon: User, tone: "users", value: <RobotNamed robot={isRobot}><E4UserText order={orderIdentity} /></RobotNamed>, reason: o.sku },
     { label: "金额", icon: Coins, tone: "money", value: e4Money(o.amt), reason: e4Detail ? `${e4Detail.quantity} 台 · ${operatorOrderFact("type", e4Detail.orderType)}` : undefined },
     e4Detail
       ? { label: "付款来源", value: `${operatorOrderFact("payment", e4Detail.paymentMethod)} · ${operatorOrderFact("paymentStatus", e4Detail.paymentStatus)}`, reason: e4Detail.paymentNo ? <span data-mono>{e4Detail.paymentNo}</span> : undefined }
@@ -551,10 +554,11 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
   const refundBlocked = canRefundE4 && refundableState && !!e4Detail && !refundAvailable;
   const hasAction = !!nextState || canCancel || (canWriteE4 && terminalOptions.length > 0) || (canRefundE4 && refundableState);
   // 常显的只有现在能不能做；按下去会怎样收进按钮旁的提示图标（DP-06）。
-  const note = !canWriteE4 && !canRefundE4 ? "你只能查看这单。"
+  // 机器人的单：底部只写一次原因，旁边给去机器人管理的入口；按钮灰掉（OP-126、DT-12，同 F5 抽屉）。
+  const note = isRobot ? ROBOT_WRITE_BLOCKED : !canWriteE4 && !canRefundE4 ? "你只能查看这单。"
     : !hasAction ? "这单现在没有人工操作。"
     : waitReason && (!orderPending || pendingApproval) ? `${waitReason}。` : undefined;
-  const consequence = (!canWriteE4 && !canRefundE4) || !hasAction ? undefined
+  const consequence = isRobot || (!canWriteE4 && !canRefundE4) || !hasAction ? undefined
     : refundBlocked ? `${coverageKnown ? "退款后平台资金会低于安全线，补足后才能退款。" : "要先读到兑付覆盖率才能退款。"}${terminalOptions.length > 0 ? "「标记失败结果」不会退款。" : ""}`
     : canRefundE4 && refundableState ? `退款不可撤销。批准后钱退回用户钱包；符合条件的购买设备停用${giftClause}。${terminalOptions.includes("chargeback") ? "标记拒付不会退款，标记后也不能再退。" : terminalOptions.length > 0 ? "「标记失败结果」不会退款。" : ""}`
       : canCancel ? "提交后要批准才生效。用户还没付款，取消和标记失败都不涉及退款。"
@@ -568,7 +572,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
       sub={<>{o.id} <IconButton aria-label="复制订单号" data-size="sm" onClick={copyNo}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={ORDER_STATE_TONE[eff] ?? "neutral"} explain={STATE_TEXT[eff]}>{stateLabel(eff)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prev), hasNext: Boolean(next), onPrev: () => { if (prev) ctx.openOrder(prev); }, onNext: () => { if (next) ctx.openOrder(next); } }}
       footer={<Decision note={note} explain={consequence}
-        danger={canRefundE4 && refundableState && <Button variant="danger-outline" disabledReason={waitReason ?? (refundReady ? undefined : refundBlockText)} onClick={() => {
+        danger={canRefundE4 && refundableState && <Button variant="danger-outline" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : waitReason ?? (refundReady ? undefined : refundBlockText)} onClick={() => {
           if (isRobot || !e4Detail || !refundReady) return;
           const channels = e4Detail.refundChannels.length ? e4Detail.refundChannels : ["WALLET"];
           // 只有一个去向时没得选，写成事实，不给下拉（OP-126）。
@@ -626,14 +630,15 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
           });
         }}>退款</Button>}
         others={<>
-          {canCancel && <Button disabledReason={waitReason} onClick={() => { if (isRobot) return; openActionConfirm({ briefKind: "record", name: "取消订单 · " + o.id, title: "取消订单", op: "order-cancel", orderId: o.id, amplify: false, effect: irreversibleApproval, confirmLabel: "提交审批", confirmTone: "danger", reasonPlaceholder: reasonHint,
+          {isRobot && <RobotAdminLink href={robotAdminHref} />}
+          {canCancel && <Button disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : waitReason} onClick={() => { if (isRobot) return; openActionConfirm({ briefKind: "record", name: "取消订单 · " + o.id, title: "取消订单", op: "order-cancel", orderId: o.id, amplify: false, effect: irreversibleApproval, confirmLabel: "提交审批", confirmTone: "danger", reasonPlaceholder: reasonHint,
             statedBrief: { impact: "订单终止，占用的库存放回。用户没付款，不涉及退款", check: "核对订单和取消原因，理由写清依据或工单号。" },
             facts: orderFacts(<Fact k="当前状态">{stateLabel(eff)}</Fact>),
             detail: `取消 ${o.id}（${stateLabel(eff)}）。用户还没付款，取消后订单终止。`,
             businessForm: { kind: "multi-field", fields: [
               { key: "closeReasonCode", label: "取消原因（用户可见）", current: "", inputKind: "select", options: ["", ...E4_CLOSE_REASONS.cancelled], optionLabels: { "": "请选择取消原因", ...E4_CLOSE_REASON_LABELS }, required: true, wide: true },
             ] } }); }}>取消订单</Button>}
-          {canWriteE4 && terminalOptions.length > 0 && <Button disabledReason={waitReason} onClick={() => {
+          {canWriteE4 && terminalOptions.length > 0 && <Button disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : waitReason} onClick={() => {
             if (isRobot) return;
             // 已支付只能拒付，开通中只能开通失败：只有一个结果时写成事实，不给下拉（OP-126）。
             const only = terminalOptions.length === 1 ? terminalOptions[0] : undefined;
@@ -652,7 +657,7 @@ function E4OrderDrawer({ ctx }: { ctx: EViewCtx }) {
                 : reasonFields.length > 0 ? { kind: "multi-field", fields: reasonFields } : undefined });
           }}>标记失败结果</Button>}
         </>}
-        primary={nextState && <Button variant="primary" disabledReason={waitReason} onClick={() => { if (isRobot) return; openActionConfirm({ briefKind: "record", name: `推进订单 · ${o.id} → ${stateLabel(nextState)}`, title: "推进订单", op: "order-state", orderId: o.id, fixedVal: nextState, amplify: false, effect: approvalTag, confirmLabel: "提交审批", reasonPlaceholder: reasonHint,
+        primary={nextState && <Button variant="primary" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : waitReason} onClick={() => { if (isRobot) return; openActionConfirm({ briefKind: "record", name: `推进订单 · ${o.id} → ${stateLabel(nextState)}`, title: "推进订单", op: "order-state", orderId: o.id, fixedVal: nextState, amplify: false, effect: approvalTag, confirmLabel: "提交审批", reasonPlaceholder: reasonHint,
           statedBrief: { impact: nextState === "provisioning" ? "订单进入开通中，接着到「设备管理」激活设备" : "订单完成交付，不用再处理", check: "核对状态变化，理由写清依据或工单号。" },
           facts: orderFacts(<Fact k="状态变化"><Change from={stateLabel(eff)} to={stateLabel(nextState)} /></Fact>),
           detail: `手动推进 ${o.id}：${stateLabel(eff)} → ${stateLabel(nextState)}` }); }}>推进到下一步</Button>}

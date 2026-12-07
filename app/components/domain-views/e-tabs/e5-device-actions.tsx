@@ -27,6 +27,7 @@ import { CommandClosureModal, CommandOutcomeLine, commandOutcomeSummary, PROPOSA
 import { SETTLED_REJECTED, businessCodeOf } from "../recovery-panel";
 import { CustomerText } from "../customer-cell";
 import type { EViewCtx } from "./types";
+import { ROBOT_WRITE_BLOCKED } from "../c7/robot-badge";
 
 function Fact({ label, value, mono, copy }: { label: string; value?: ReactNode; mono?: boolean; copy?: boolean }) {
   const [feedback, setFeedback] = useState("");
@@ -343,7 +344,8 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
   };
   const isRobot = d.robot === true;
   const options: MoreMenuItem[] = [];
-  const add = (intent: E5Intent, label: string, extra?: string) => options.push({ key: intent, label, danger: intent === "unbind" || intent === "pause", disabledReason: locked(intent) ?? extra, onSelect: () => setAction(intent) });
+  // 机器人的设备：每一项都灰掉，原因写在菜单项里（OP-126，同 C1 行菜单）。
+  const add = (intent: E5Intent, label: string, extra?: string) => options.push({ key: intent, label, danger: intent === "unbind" || intent === "pause", disabledReason: isRobot ? ROBOT_WRITE_BLOCKED : locked(intent) ?? extra, onSelect: () => setAction(intent) });
   if (!readOnly) {
     if (activatable && ctx.canWriteE5) add("activate", "激活", full ? "已达 6 台激活上限（含手机）" : undefined);
     if (forceActivatable && ctx.canForceActivateE5) add("force-activate", "强制激活", !platform ? "还需审批发起权限，请联系管理员" : full ? "已达 6 台激活上限（含手机）" : undefined);
@@ -352,7 +354,7 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
     if (ctx.canWriteE5 && (d.opsPaused ? canResumeE5UserDevicesFrom(d) : !d.pausedReason && deactivatable)) add(d.opsPaused ? "resume" : "pause", d.opsPaused ? "恢复该用户" : "暂停该用户");
     // 缺审批发起权限时不显示（OP-124、OP-131）。
     if (restorable && ctx.canWriteE5 && session.authorities.includes("platform_a2_proposal_create")) add("restore", "撤销回收", replaced ? "回收并记录置换的设备撤销后也不会恢复派单，暂不支持" : restoreActivates && full ? "已达 6 台激活上限（含手机）" : undefined);
-    if (!phones && d.simState === "LEGACY_PENDING" && ctx.canWriteE5 && session.authorities.includes("platform_a2_proposal_create")) options.push({ key: "legacy-check", label: "终结资格", disabledReason: locked("legacy"), onSelect: () => { if (isRobot) return; setCandidateOpen(true); void readCandidate(); } });
+    if (!phones && d.simState === "LEGACY_PENDING" && ctx.canWriteE5 && session.authorities.includes("platform_a2_proposal_create")) options.push({ key: "legacy-check", label: "终结资格", disabledReason: isRobot ? ROBOT_WRITE_BLOCKED : locked("legacy"), onSelect: () => { if (isRobot) return; setCandidateOpen(true); void readCandidate(); } });
   }
   async function readCandidate() {
     if (isRobot) return;
@@ -377,7 +379,7 @@ export function E5DeviceActions({ device: d, ctx, phones = false, inline = false
   const proposal = !!action && PROPOSALS.includes(action);
   const slotChange = action === "activate" || action === "force-activate" || action === "restore" && restoreActivates;
   return <>
-    {!recovered && (options.length ? inline ? <div className="rd-toolbar">{options.map(option => <Button key={option.key} size="sm" variant={option.danger ? "danger-outline" : "secondary"} disabledReason={option.disabledReason} onClick={option.onSelect}>{option.label}</Button>)}</div> : <MoreMenu label={`操作 ${d.serial}`} items={options} /> : phones ? <span className="rd-muted" title="当前权限或状态没有可执行的操作">{!ctx.canWriteE5 && !ctx.canForceActivateE5 && !ctx.canUnbindE5 ? "只读" : "—"}</span> : d.simState === "CLOSING" ? inline ? <span className="rd-muted">停用中，当前任务结束后自动停用，暂时没有可做的操作。</span> : <IconButton aria-label={`操作 ${d.serial}`} disabledReason="停用中，结算后自动停用，暂时没有可做的操作"><MoreHorizontal size={16} aria-hidden /></IconButton> : inline ? <span className="rd-muted">{readOnly ? "任务已关闭，仅可查看设备事实。" : "当前账号或设备状态没有可执行的操作。"}</span> : null)}
+    {!recovered && (options.length ? inline ? <div className="rd-toolbar">{options.map(option => <Button key={option.key} size="sm" variant={option.danger ? "danger-outline" : "secondary"} disabledReason={option.disabledReason} onClick={option.onSelect}>{option.label}</Button>)}</div> : <MoreMenu label={`操作 ${d.serial}`} items={options} /> : phones ? <span className="rd-muted" title="当前权限或状态没有可执行的操作">{!ctx.canWriteE5 && !ctx.canForceActivateE5 && !ctx.canUnbindE5 ? "只读" : "—"}</span> : d.simState === "CLOSING" ? inline ? <span className="rd-muted">停用中，当前任务结束后自动停用，暂时没有可做的操作。</span> : <IconButton aria-label={`操作 ${d.serial}`} disabledReason="停用中，结算后自动停用，暂时没有可做的操作"><MoreHorizontal size={16} aria-hidden /></IconButton> : inline && !isRobot ? <span className="rd-muted">{readOnly ? "任务已关闭，仅可查看设备事实。" : "当前账号或设备状态没有可执行的操作。"}</span> : null)}
     {candidateOpen && <Modal title="旧任务终结资格" onClose={() => { setCandidateOpen(false); onRecoveryClose?.(); }} busy={reading} footer={<Decision
       danger={candidate?.eligible && !reading && <Button variant="danger" disabledReason={locked("legacy")} onClick={async () => {
           setReading(true); setCandidateError("");
