@@ -1,1 +1,9 @@
 /* 机器人待处理「提现」页签的样式（ui-c7pend）。只用 --rd-* 令牌；类名前缀 c7p-withdrawals-。 */
+
+/* 抽屉里可复制的值（地址、卡号）：值和复制按钮紧挨着，不换行（画板 12 ①③）。 */
+.c7p-withdrawals-copy { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.c7p-withdrawals-copy .rd-iconbtn { width: 24px; height: 24px; }
+
+/* ④ 余额读不到：「退回」不可点，原因常显在按钮右边（OP-126、OP-150），注意色辅助字。 */
+.c7p-withdrawals-blocked { display: inline-flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
+.c7p-withdrawals-blocked-text { color: var(--rd-warn); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
