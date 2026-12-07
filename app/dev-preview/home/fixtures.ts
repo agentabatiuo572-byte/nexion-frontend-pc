@@ -2,7 +2,7 @@
  * 首页 v3 开发预览的样本，照抄设计稿 daily-report/proto/fixtures.json（2026-12-08，probe-home 已核对）。
  * 只给 /dev-preview/home 用，不进首页：真实首页的数一律来自接口。
  * 另加两个单边资金样本（跟进 impl-home-look-1 第 1 条）：只有入金读权、只有提现读权。
- * edges（look-home-2）：日报只有 4 天（统计从 12-03 起）、366 天的跨年长活动、待处理 7 行且余项里有一项读取失败（原因是两句、带「请稍后重试」）。
+ * edges：366 天跨年活动和待办局部失败。report-short-history：统计起点截短到四天。
  * 净入金入金和提现都为 0 的样本就是 zero。
  */
 export const HOME_FIXTURES = {
@@ -811,12 +811,6 @@ export const HOME_FIXTURES = {
   "variants": {
     "midnight": {
       "base": "data",
-      "access": {
-        "finance_d1_read": true,
-        "finance_d2_read": true,
-        "supportScopedReader": false,
-        "b6Menu": true
-      },
       "shell": {
         "now": "2026-12-07 周一 00:03（北京时间）",
         "topbarUtc": "16:03:00 UTC"
@@ -1079,12 +1073,6 @@ export const HOME_FIXTURES = {
     },
     "edges": {
       "base": "data",
-      "access": {
-        "finance_d1_read": true,
-        "finance_d2_read": true,
-        "supportScopedReader": false,
-        "b6Menu": true
-      },
       "state": {
         "pending": {
           "limit": 5,
@@ -1126,12 +1114,66 @@ export const HOME_FIXTURES = {
             {
               "failed": true,
               "name": "越南盾充值待人工复核",
+              "href": "/finance/recon?tab=bank&bankSettlementStatus=MANUAL_REVIEW",
               "reason": "网络超时，没有拿到结果。请稍后重试。"
             }
           ],
           "fundSafety": "资金安全：正常，可覆盖 1 年以上",
           "emptyText": "一切正常，没有要你处理的事"
         },
+        "yesterday": {
+          "date": "12-06",
+          "weekday": "周日",
+          "net": "101385.131623",
+          "status": "full",
+          "trend": [
+            { "date": "11-30", "weekday": "周一", "net": "109198.90294", "status": "full" },
+            { "date": "12-01", "weekday": "周二", "net": "78291.9061", "status": "full" },
+            { "date": "12-02", "weekday": "周三", "net": "-36468.65", "status": "full" },
+            {
+              "date": "12-03",
+              "weekday": "周四",
+              "net": "215802.39",
+              "status": "full"
+            },
+            {
+              "date": "12-04",
+              "weekday": "周五",
+              "net": "-21978.026",
+              "status": "full"
+            },
+            {
+              "date": "12-05",
+              "weekday": "周六",
+              "net": "73201.5361",
+              "status": "full"
+            },
+            {
+              "date": "12-06",
+              "weekday": "周日",
+              "net": "101385.131623",
+              "status": "full"
+            }
+          ],
+          "activity": {
+            "name": "年度会员成长计划",
+            "from": "2026-07-01",
+            "to": "2027-07-01",
+            "day": 159,
+            "days": 366
+          },
+          "timezone": "Asia/Shanghai",
+          "statisticsStart": "2026-07-01",
+          "from": "2026-11-30",
+          "to": "2026-12-06",
+          "asOf": "2026-12-07T00:00:00+08:00"
+        }
+      }
+    },
+    "report-short-history": {
+      "base": "data",
+      "authorities": ["finance_d1_read", "finance_d2_read"],
+      "state": {
         "yesterday": {
           "date": "12-06",
           "weekday": "周日",
@@ -1163,39 +1205,79 @@ export const HOME_FIXTURES = {
               "status": "full"
             }
           ],
-          "activity": {
-            "name": "年度会员成长计划",
-            "from": "2026-05-26",
-            "to": "2027-05-26",
-            "day": 195,
-            "days": 366
-          },
+          "activity": null,
           "timezone": "Asia/Shanghai",
           "statisticsStart": "2026-12-03",
-          "from": "2026-11-30",
+          "from": "2026-12-03",
           "to": "2026-12-06",
           "asOf": "2026-12-07T00:00:00+08:00"
+        },
+        "business": {
+          "today": {
+            "meta": "12-07 00:00 起 · 截至 12-07 13:05 · 北京时间",
+            "compWindow": "12-06 00:00 到 12-06 13:05",
+            "dep": { "amt": "143816.899", "prev": "151204.36", "count": 834 },
+            "wd": { "amt": "77661.27", "prev": "98345.5", "count": 295 },
+            "net": { "amt": "66155.629", "prev": "52858.86" }
+          },
+          "week": {
+            "meta": "12-07 00:00 起 · 截至 12-07 13:05 · 北京时间",
+            "compWindow": "11-30 00:00 到 11-30 13:05",
+            "dep": { "amt": "143816.899", "prev": "0", "count": 834 },
+            "wd": { "amt": "77661.27", "prev": "0", "count": 295 },
+            "net": { "amt": "66155.629", "prev": "0" }
+          },
+          "month": {
+            "meta": "12-01 00:00 起 · 截至 12-07 13:05 · 北京时间",
+            "compWindow": "11-01 00:00 到 11-07 13:05",
+            "dep": { "amt": "843816.899", "prev": "0", "count": 4034 },
+            "wd": { "amt": "409250.238277", "prev": "0", "count": 1795 },
+            "net": { "amt": "434566.660723", "prev": "0" }
+          },
+          "all": {
+            "meta": "2026-12-03 起 · 按天汇总到 12-07 00:00 · 北京时间",
+            "compWindow": null,
+            "dep": { "amt": "700000", "prev": null, "count": 3200 },
+            "wd": { "amt": "331588.968277", "prev": null, "count": 1500 },
+            "net": { "amt": "368411.031723", "prev": null }
+          }
         }
       }
     },
-    "report-unpublished": {
+    "deposit-only": {
       "base": "data",
-      "access": {
-        "finance_d1_read": true,
-        "finance_d2_read": true,
-        "supportScopedReader": false,
-        "b6Menu": true
-      },
-      "reportPageReachable": false
+      "authorities": ["finance_d1_read"],
+      "b6Menu": false
+    },
+    "withdraw-only": {
+      "base": "data",
+      "authorities": ["finance_d2_read"],
+      "b6Menu": false
+    },
+    "reserve-error-redline": {
+      "base": "data",
+      "reserveError": "服务暂时不可用，请稍后重试。"
+    },
+    "stock-separate-read-times": {
+      "base": "data",
+      "separateStockReads": true
+    },
+    "pending-all-failed": {
+      "base": "data",
+      "authorities": ["device_e5_read"],
+      "b6Menu": false,
+      "deviceError": "服务暂时不可用，请稍后重试。"
+    },
+    "activity-rewards-error": {
+      "base": "data",
+      "promotionError": "服务暂时不可用，请稍后重试。"
+    },
+    "report-unpublished": {
+      "base": "data"
     },
     "noreport": {
       "base": "data",
-      "access": {
-        "finance_d1_read": true,
-        "finance_d2_read": true,
-        "supportScopedReader": false,
-        "b6Menu": false
-      },
+      "b6Menu": false,
       "state": {
         "yesterday": null
       }

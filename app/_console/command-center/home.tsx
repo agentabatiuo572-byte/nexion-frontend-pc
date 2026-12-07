@@ -9,18 +9,43 @@
 import "./home.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { ChevronRight, CircleCheck, Headset, Server, ShieldAlert, ShieldCheck, Stamp, Wallet, type LucideIcon } from "lucide-react";
-import { BlockState, Explain, InlineRetry, Segments } from "@/app/components/rd";
+import { ChevronRight, CircleCheck, Headset, ListChecks, Server, ShieldAlert, ShieldCheck, Stamp, Wallet, type LucideIcon } from "lucide-react";
+import { BlockState, Conclusion, Explain, InlineRetry, Segments } from "@/app/components/rd";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { absoluteUnitsText, decimalValues, moneyDisplayParts } from "@/lib/admin/b0-decimal";
+import { businessClock } from "@/lib/admin/business-time";
 import type { HomeYesterday } from "@/lib/admin/daily-report-client";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { HOME_METRIC_TARGETS } from "./home-links";
 import { PERIODS } from "./period";
 import type { PendingFailure, PendingRow } from "./pending";
+import type { StatusSentence } from "./status";
 import type { Block } from "./use-block";
 
 export type { HomeYesterday } from "@/lib/admin/daily-report-client";
+
+export function HomeStatusBanner({ sentence, action }: {
+  sentence: StatusSentence;
+  action?: ReactNode;
+  /** 红线已确认、储备读取失败。错误位置由首屏视觉交接决定。 */
+  reserveFailure?: { reason: string; onRetry: () => void };
+}) {
+  return (
+    <section className="rd-panel cc-brief" aria-label="今天的状况">
+      <Conclusion
+        state={sentence.state}
+        strong={sentence.strong}
+        lead
+        icon={sentence.state === "neutral" ? ListChecks : sentence.aboutFund ? ShieldAlert : undefined}
+        hint={sentence.hint}
+        explain={sentence.explain}
+        action={action}
+      >
+        {sentence.text}
+      </Conclusion>
+    </section>
+  );
+}
 
 /* ---------- 数字 ---------- */
 
@@ -64,8 +89,9 @@ function Delta({ cur, prev, prevLabel, unit, unavailable }: { cur: number | stri
   if (previousUnits === BigInt(0)) return <span className="hm-delta" data-flat="" title={title}>{prevLabel}为 0</span>;
   const baseline = previousUnits < 0 ? -previousUnits : previousUnits;
   const distance = difference < 0 ? -difference : difference;
-  const tenths = (distance * BigInt(2000) + baseline) / (BigInt(2) * baseline);
-  if (tenths === BigInt(0)) return <span className="hm-delta" data-flat="" title={title}>{difference > 0 ? "增加" : "减少"}不足 0.1%</span>;
+  const scaled = distance * BigInt(1000);
+  if (scaled < baseline) return <span className="hm-delta" data-flat="" title={title}>{difference > 0 ? "增加" : "减少"}不足 0.1%</span>;
+  const tenths = (scaled * BigInt(2) + baseline) / (BigInt(2) * baseline);
   return <span className="hm-delta" title={title}>{difference > 0 ? "+" : "−"}{absoluteUnitsText(tenths, 1)}%</span>;
 }
 
@@ -320,17 +346,19 @@ function restReason(reason?: string) {
   return first && !/重试|再试|稍后/.test(first) ? `${first} · ` : "";
 }
 
-export function HomePending({ rows, failures, loading, fund, calmText = "一切正常，没有要你处理的事" }: {
+export function HomePending({ rows, failures, loading, countUnknown, fund, calmText = "一切正常，没有要你处理的事" }: {
   rows: readonly (PendingRow | PendingFailure)[];
   failures: number;
   loading: boolean;
+  /** 可读待办来源都失败时没有件数，空态也未确认。 */
+  countUnknown: boolean;
   /** 头部右侧的资金安全一句；没有资金读权或资金告警（由结论横幅说）时不传。 */
   fund?: ReactNode;
   /** null：账号看不到任何待办来源，只放资金安全一句，不说「没有要你处理的事」。 */
   calmText?: string | null;
 }) {
   const isFailure = (row: PendingRow | PendingFailure): row is PendingFailure => "onRetry" in row;
-  if (!rows.length && !loading) {
+  if (!rows.length && !loading && !countUnknown) {
     return (
       <section className="hm-pn hm-pend" data-calm="" aria-label="待处理">
         {calmText !== null && <><span className="hm-ok"><CircleCheck size={18} strokeWidth={1.9} aria-hidden /></span><b>{calmText}</b><span className="hm-cm">· 待处理</span></>}
@@ -346,8 +374,8 @@ export function HomePending({ rows, failures, loading, fund, calmText = "一切�
     <section className="hm-pn hm-pend" aria-label="待处理" aria-busy={loading || undefined}>
       <div className="hm-pend-head">
         <h2>待处理</h2>
-        {!loading || count > 0 ? <span className="hm-pend-n">{fmtNum(count)} 件</span> : null}
-        {failures > 0 && <span className="hm-pend-warn">部分来源加载失败，数量可能不全</span>}
+        {!countUnknown && (!loading || count > 0) ? <span className="hm-pend-n">{fmtNum(count)} 件</span> : null}
+        {failures > 0 && !countUnknown && <span className="hm-pend-warn">部分来源加载失败，数量可能不全</span>}
         {fund}
       </div>
       <div className="hm-todos">
@@ -542,10 +570,8 @@ function StockRow({ href, title, value, sub, subLink }: { href?: string; title: 
   return href ? <Link className="hm-stk" href={href} prefetch={false}>{inner}</Link> : <div className="hm-stk">{inner}</div>;
 }
 
-export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending, exchange, referral, promotion, hrefs }: {
-  /** 加载时刻 HH:mm，存量写「当前」不写实时。 */
-  clock: string | null;
-  /** 没有读权限的项传 null，不出现。 */
+export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchange, referral, promotion, hrefs }: {
+  /** 每个获准读取的来源带自己的 readAt，没有读权限的项传 null。 */
   devices: Block<HomeDevices> | null;
   withdrawProcessing: Block<number> | null;
   /** 提现审核页不可达时，待审核笔数写在提现这一行（合同：目标不可达时留在提现处）；可达时在待处理里，这里传 null。 */
@@ -556,6 +582,10 @@ export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending,
   /** promotion：新人和活动奖励都能看时，奖励行里活动分项的去处。 */
   hrefs: { devices?: string; withdraw?: string; exchange?: string; reward?: string; promotion?: string };
 }) {
+  const sources = [devices, withdrawProcessing, reviewPending, exchange, referral, promotion].filter((block) => block !== null && block !== undefined);
+  const sharedReadAt = sources[0]?.readAt;
+  const clock = sharedReadAt != null && sources.every((block) => block.readAt === sharedReadAt)
+    ? businessClock(sharedReadAt) : null;
   const dash = <span className="hm-num" data-size="kpi" data-zero=""><span className="hm-i">—</span></span>;
   const reward = referral ?? promotion;
   const rewardDetail = referral ? promotion : null;
@@ -615,7 +645,7 @@ export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending,
                     : exchange.data.estimateHours === null ? "预计处理时长未设置" : `预计处理时长 ${fmtNum(exchange.data.estimateHours)} 小时（设置值）`} />
             )}
             {reward && (
-              <StockRow href={reward.error || rewardDetail?.error ? undefined : hrefs.reward} title={referral ? "奖励待结算" : "活动奖励待结算"} subLink={activityLinked}
+              <StockRow href={reward.data === null ? undefined : hrefs.reward} title={referral ? "奖励待结算" : "活动奖励待结算"} subLink={activityLinked || Boolean(rewardDetail?.error)}
                 value={reward.data === null ? dash : <Count n={reward.data} unit={referral ? "人" : "项"} size="kpi" />}
                 sub={<>
                   {reward.data === null ? <Unread name={referral ? "待结算新人" : "活动奖励"} block={reward} />

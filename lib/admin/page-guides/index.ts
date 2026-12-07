@@ -25,6 +25,8 @@ const MY_EXPORTS_TASK = {
   title: "下载自己提交的",
   steps: ["在「导出记录」点一条看内容和进度", "提交后就能下载；没了原范围的只能看编号和状态"],
 };
+const B0_NET_DEPOSITS_GUIDE = "入金总额减提现总额。储备账的净流入不一样";
+const B0_RESERVE_FLOW_GUIDE = "在「资金进出」里看。";
 
 const PAGE_GUIDES: Record<string, PageGuideContent> = {
   "A3-app-versions": {
@@ -605,7 +607,7 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
     more: "阶段、人数、八项参数和下个月的变化来自同一次读取：打开页面、换查看方式或阶段、换月份、点刷新时重读。入金、流出和预算单独读取，只在打开页面时读一次；点刷新不重读，读不到时那块有重试。读取阶段和人数、导出、点进运营阶段设置会记一条操作记录，不改数据；钱的进出和在新浏览器标签页打开不记。导出按当前查看方式和阶段出各阶段人数；选的月份只记在文件里，不筛人数。八项参数的生效状态系统给得不准，这页不显示。预算是配置里本月四类的金额，不是已经花掉的钱。",
   },
   B0: {
-    keep: ["填理由后登记并下载", "在「资金进出」里看。"],
+    keep: ["填理由后登记并下载", B0_RESERVE_FLOW_GUIDE],
     purpose: "每天第一眼看这里，判断今天要不要动手。",
     tasks: [
       { title: "处理待办", steps: ["看「待处理」有几件；资金告警、读取失败时页头下面另有一句提醒", "点「待处理」里最上面一行", "到业务页处理，这页不审批"] },
@@ -615,7 +617,7 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
     terms: [
       { name: "入金总额", text: "用户从外部打进平台、已经入账的钱，按入账时间算。用余额买设备、财务注资和待确认的单不算。" },
       { name: "提现总额", text: "已经完成的提现本金，按完成时间算。待审、处理中、被拒和已退款的单不算。" },
-      { name: "净入金", text: "入金总额减提现总额。储备账的净流入不一样，在「资金进出」里看。" },
+      { name: "净入金", text: `${B0_NET_DEPOSITS_GUIDE}，${B0_RESERVE_FLOW_GUIDE}` },
       { name: "系统处理中", text: "「当前存量」里的一行，和提现审核页「系统处理中」是同一组单，是此刻的笔数，切时段不变。待审核的笔数在待处理里。" },
       { name: "覆盖率", text: "顶栏那个百分比，储备除以应付款，和红线、健康线比。" },
       { name: "红线", text: "覆盖率的告警线。跌破时这页变红；提现放行会重新核对覆盖率，低于红线不能放行。手动关停或恢复业务，到「紧急停用开关」按权限处理。" },
@@ -1469,6 +1471,16 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
 
 export function getPageGuide(pageId: string): PageGuideContent | undefined {
   return PAGE_GUIDES[pageId];
+}
+
+export function getB0PageGuide(canReadReserveFlows: boolean): PageGuideContent {
+  const guide = PAGE_GUIDES.B0;
+  if (canReadReserveFlows) return guide;
+  return {
+    ...guide,
+    keep: guide.keep?.filter((phrase) => phrase !== B0_RESERVE_FLOW_GUIDE),
+    terms: guide.terms.map((term) => term.name === "净入金" ? { ...term, text: `${B0_NET_DEPOSITS_GUIDE}。` } : term),
+  };
 }
 
 /**

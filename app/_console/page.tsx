@@ -9,8 +9,8 @@
 import "./overview/b-domain.css";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Download, ListChecks, RefreshCw, ShieldAlert } from "lucide-react";
-import { Button, Conclusion, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
+import { Download, RefreshCw } from "lucide-react";
+import { Button, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
@@ -31,16 +31,17 @@ import { B5_FROM_HOME, B5_PATH } from "@/lib/admin/risk-feed";
 import { riskCategoryRows, riskCategoryTitle } from "./overview/risk-radar/categories";
 import { fmtAmount, fmtNum } from "@/lib/format";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { getB0PageGuide } from "@/lib/admin/page-guides";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { downloadB0Snapshot, pendingB0Export } from "@/lib/admin/b0-export-client";
 import { toast } from "@/lib/store/ui";
 import { shownBusinessPeriod, usePeriodChoice } from "./command-center/period";
-import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeYesterdayCard } from "./command-center/home";
+import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard } from "./command-center/home";
 import { homeBusinessData } from "./command-center/home-business-data";
 import { HomeHeaderMeta } from "./command-center/home-header";
-import { homeMetricHref } from "./command-center/home-links";
+import { homeMetricHref, homeSystemWithdrawalsHref } from "./command-center/home-links";
 import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, useFoldChoices } from "./command-center/folds";
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
@@ -93,6 +94,7 @@ export default function CommandCenter() {
   const devicesHref = blocks.devices ? homeMetricHref("devices", reach) : undefined;
   const canReadApprovals = blocks.approvals && reach("/platform/audit");
   const canReadJ1 = blocks.j1 && reach("/emergency/kill-switch");
+  const canConfirmCoverage = blocks.fund && reach(RESERVE_PAGE);
 
   const [refreshKey, setRefreshKey] = useState(0);
   const bDomain = useBDomainDashboard(blocks.fund);
@@ -137,12 +139,13 @@ export default function CommandCenter() {
   const belowHealthy = Boolean(coverage && coverage.ratio < coverage.healthy);
   const fundFailed = Boolean(bDomain.error) || Boolean(reserve.error);
   const withdrawGate = fundReady ? riskRadar.gates.find((gate) => gate.dom === "withdraw") : undefined;
-  // 没有 B1 的账号也读到了 J1：没开的业务在这里呈现，不补 B1 权限（F07）。有 B1 时「风险与开关」写得更细。
-  const closedBusinesses = canReadJ1 ? j1.alerts.find((alert) => alert.id === "J1-KILL-STATE") : undefined;
+  // B1 结论不可用时，才用 J1 的关停状态回退。J1 待补录始终独立。
+  const useJ1SwitchFallback = canReadJ1 && (!blocks.fund || Boolean(bDomain.error));
+  const closedBusinesses = useJ1SwitchFallback ? j1.alerts.find((alert) => alert.id === "J1-KILL-STATE") : undefined;
   const withdrawClosed = withdrawGate ? !withdrawGate.on : Boolean(closedBusinesses?.closedKeys?.includes("withdraw"));
 
   const rows: (PendingRow | PendingFailure)[] = [];
-  if (fundReady && belowRedline && !alerts.coverageRedlineAcked && reach(RESERVE_PAGE)) {
+  if (fundReady && belowRedline && !alerts.coverageRedlineAcked && canConfirmCoverage) {
     rows.push({ key: "coverage", title: "覆盖率告警待确认", sub: "跌破红线，还没人确认", owner: "财务", href: RESERVE_PAGE, tone: "danger" });
   }
   const backfill = canReadJ1 ? j1.alerts.find((alert) => alert.id === "J1-AUTO-CONFIRM") : undefined;
@@ -195,12 +198,20 @@ export default function CommandCenter() {
   const pendingRows = rows.length - pendingFailed.length;
   const urgentRows = (riskRow?.tone === "danger" ? 1 : 0) + (!j1.error && backfill?.level === "high" ? 1 : 0);
   const firstLoad = (block: Block<unknown>) => block.loading && block.data === null;
-  const pendingLoading = [approvals, orphaned, supportTodo, devices, pendingRisk].some(firstLoad)
-    || (Boolean(withdrawHref) && firstLoad(reviewPending)) || (canShowBankReview && firstLoad(topup))
-    || (canReadJ1 && !j1.settled) || (blocks.fund && bDomain.loading && !bDomain.hasData);
-  const hasPendingSource = (blocks.fund && reach(RESERVE_PAGE)) || canReadJ1 || canReadRiskFeed
-    || Boolean(withdrawHref) || canReadApprovals || (canReadSupportTodo && !supportTodo.denied)
-    || blocks.devices || canShowBankReview;
+  const pendingReads = [
+    ...(canReadApprovals ? [approvals] : []),
+    ...(withdrawHref ? [orphaned, reviewPending] : []),
+    ...(canReadSupportTodo && !supportTodo.denied ? [supportTodo] : []),
+    ...(blocks.devices ? [devices] : []),
+    ...(canReadRiskFeed ? [pendingRisk] : []),
+    ...(canShowBankReview ? [topup] : []),
+  ];
+  const pendingLoading = pendingReads.some((block) => block.data === null && !block.error)
+    || (canReadJ1 && !j1.settled) || (canConfirmCoverage && !fundReady && !bDomain.error);
+  const hasPendingSource = pendingReads.length > 0 || canReadJ1 || canConfirmCoverage;
+  const countUnknown = hasPendingSource && !pendingLoading
+    && !pendingReads.some((block) => block.data !== null && !block.error)
+    && !(canReadJ1 && j1.settled && !j1.error) && !(canConfirmCoverage && fundReady);
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
   const firstScreenLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
@@ -294,7 +305,7 @@ export default function CommandCenter() {
   const phase = rhythm.h1;
   const phaseText = phase.currentPhase ? `${phase.currentPhase} 阶段 · 第 ${phase.currentMonth}/${phase.totalMonths} 月` : "运营阶段未配置";
 
-  const { period, setPeriod } = usePeriodChoice(session?.adminId);
+  const { period, setPeriod } = usePeriodChoice();
   const shownPeriod = shownBusinessPeriod(blocks, period);
   const showFundLine = blocks.fund && !(fundReady && level !== "ok") && !sentence.fundFailed;
 
@@ -309,9 +320,10 @@ export default function CommandCenter() {
     <HomeFund text="正在加载资金安全…" />
   );
   // 结论横幅只在有告警、读取失败或看不到风险汇总时出现（DP-05）；「有 N 件事」「一切正常」由待处理自己说。
-  const showBanner = !statusLoading && (sentence.state === "danger" || sentence.state === "warn" || sentence.state === "unknown" || Boolean(sentence.aboutRiskFeed));
-  const pendingMode = hasPendingSource ? (rows.length > 0 || pendingLoading ? "busy" : "calm") : fund ? "calm" : "none";
+  const showBanner = sentence.state === "danger" || (!statusLoading && (sentence.state === "warn" || sentence.state === "unknown" || Boolean(sentence.aboutRiskFeed)));
+  const pendingMode = hasPendingSource ? (rows.length > 0 || pendingLoading || countUnknown ? "busy" : "calm") : fund ? "calm" : "none";
   const calmText = !hasPendingSource ? null : sentence.state === "ok" ? "一切正常，没有要你处理的事" : "没有要你处理的事";
+  const reserveFailure = belowRedline && reserve.error ? { reason: reserve.error, onRetry: reserve.reload } : undefined;
 
   // 经营数据：接口这一期的读数换成首屏要的样子；后端没给的块是 undefined（没有查看权限），不当 0。
   const businessData = business.data ? homeBusinessData(
@@ -340,6 +352,7 @@ export default function CommandCenter() {
       <PageHeader
         pageId="B0"
         title="今日概览"
+        guideContent={getB0PageGuide(blocks.netFlow)}
         actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
           <HomeHeaderMeta
@@ -353,21 +366,7 @@ export default function CommandCenter() {
       />
       <BDomainWarnings warnings={warnings} />
 
-      {showBanner && (
-        <section className="rd-panel cc-brief" aria-label="今天的状况">
-          <Conclusion
-            state={sentence.state}
-            strong={sentence.strong}
-            lead
-            icon={sentence.state === "neutral" ? ListChecks : sentence.aboutFund ? ShieldAlert : undefined}
-            hint={sentence.hint}
-            explain={sentence.explain}
-            action={briefAction}
-          >
-            {sentence.text}
-          </Conclusion>
-        </section>
-      )}
+      {showBanner && <HomeStatusBanner sentence={sentence} action={briefAction} reserveFailure={reserveFailure} />}
       {/* 导出结果未知：原快照、理由和请求号在浏览器里，刷新后也要看得见，并能回到原确认框（入口同页头按钮）。放在今天的状况下面，不抢首屏结论。 */}
       {canExport && pendingExport && (
         <Notice tone="warn" title="上次导出资金数据结果未知" action={<Button size="sm" onClick={exportSnapshot}>查看原导出</Button>}>
@@ -398,13 +397,12 @@ export default function CommandCenter() {
             }}
           />
         ) : undefined}
-        pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} fund={fund} calmText={calmText} />}
+        pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={calmText} />}
         yesterday={canReadDailyReport && !yesterday.denied ? (
           <HomeYesterdayCard report={yesterday.data} href={dailyReportHref} error={yesterday.error} loading={yesterday.loading} onRetry={yesterday.reload} />
         ) : undefined}
         current={showCurrent ? (
           <HomeCurrent
-            clock={clock}
             devices={blocks.devices ? devices : null}
             withdrawProcessing={blocks.withdrawals ? systemProcessing : null}
             reviewPending={blocks.withdrawals && !withdrawHref ? reviewPending : null}
@@ -413,7 +411,7 @@ export default function CommandCenter() {
             promotion={blocks.promotionRewards ? promotionRewards : null}
             hrefs={{
               devices: devicesHref,
-              withdraw: withdrawHref,
+              withdraw: homeSystemWithdrawalsHref(withdrawHref),
               exchange: homeMetricHref("exchange", reach),
               reward: homeMetricHref(blocks.referralRewards ? "referral" : "promotion", reach),
               promotion: homeMetricHref("promotion", reach),

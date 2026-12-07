@@ -15,3 +15,7 @@ export function homeMetricHref(key: keyof typeof HOME_METRIC_TARGETS, reach: (hr
   const { path, read } = HOME_METRIC_TARGETS[key];
   return reach(path, read) ? path : undefined;
 }
+
+export function homeSystemWithdrawalsHref(withdrawHref: string | undefined) {
+  return withdrawHref ? `${withdrawHref}?group=system` : undefined;
+}

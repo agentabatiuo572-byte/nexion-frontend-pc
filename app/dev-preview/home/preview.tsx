@@ -3,38 +3,43 @@
 /**
  * 今日概览首屏的开发预览：用设计稿样本（fixtures.ts）渲染首页四块，供和设计稿同宽截图对比。
  * 只在开发环境出现（page.tsx 在生产 notFound，外壳在 shell-switch.tsx 只对开发环境放行这条路径）。
- * 网址参数：?state=data|zero|outflow|noreport|midnight|report-unpublished|deposit-only|withdraw-only|edges &period=today|week|month|all &theme=light|dark。
+ * 网址参数：state 取 fixtures.ts 的样本名，period 分 today/week/month/all，theme 分 light/dark。
  */
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { ArrowLeftRight, Download, RefreshCw, ShieldCheck, Target, Users, Wallet } from "lucide-react";
-import { Button, Explain, Fold, PageHeader, RdPage } from "@/app/components/rd";
+import { Button, Fold, PageHeader, RdPage } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
-import { canReadHomeDailyReport } from "@/lib/admin/b0-access";
-import { CONSOLE_NAV } from "@/lib/nav/console-nav";
+import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, canReadHomeDailyReport, type B0Blocks } from "@/lib/admin/b0-access";
+import { businessClock } from "@/lib/admin/business-time";
+import { requiredReadAuthority } from "@/lib/admin/cross-domain-authority";
+import { DAILY_REPORT_PATH } from "@/lib/admin/daily-report-client";
+import { getB0PageGuide } from "@/lib/admin/page-guides";
+import { canAccessResolvedPath, CONSOLE_NAV, menuCodesFromAuthorities, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
-import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeYesterdayCard, type HomeBusinessData, type HomeYesterday } from "@/app/_console/command-center/home";
+import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard, type HomeBusinessData, type HomeYesterday } from "@/app/_console/command-center/home";
 import { FUND_EXPLAIN, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
-import type { PendingRow } from "@/app/_console/command-center/pending";
+import { homeMetricHref, homeSystemWithdrawalsHref } from "@/app/_console/command-center/home-links";
+import type { PendingFailure, PendingRow } from "@/app/_console/command-center/pending";
+import { usePeriodChoice } from "@/app/_console/command-center/period";
 import type { Block } from "@/app/_console/command-center/use-block";
-import { HOME_METRIC_TARGETS } from "@/app/_console/command-center/home-links";
-import type { PendingFailure } from "@/app/_console/command-center/pending";
 import { HOME_FIXTURES } from "./fixtures";
 
 type Flow = { amt: string; prev: string | null; count: number };
 type Period = {
   meta: string; compWindow: string | null;
   dep: Flow; wd: Flow; net: { amt: string; prev: string | null };
-  sale: { amt: string; prev: string | null; orders: number; aov: string | null; refunds: string };
-  reg: { count: number; prev: number | null; fd: number; fp: number; cum: number };
-  act: { count: number | null; prev: number | null; available: boolean };
+  sale?: { amt: string; prev: string | null; orders: number; aov: string | null; refunds: string };
+  reg?: { count: number; prev: number | null; fd: number; fp: number; cum: number };
+  act?: { count: number | null; prev: number | null; available: boolean };
 };
 type Trend = { date: string; weekday: string; net: string; status: string };
+type PendingItem = { title?: string; sub?: string; owner?: PendingRow["owner"]; href: string; failed?: boolean; name?: string; reason?: string };
 type State = {
   loaded: string;
   /** failed 的一项是读取失败行：name 和 reason，按首页同样的写法和重试。 */
-  pending: { items: { title?: string; sub?: string; owner?: string; href?: string; failed?: boolean; name?: string; reason?: string }[]; fundSafety: string; emptyText: string };
+  pending: { items: PendingItem[]; fundSafety: string; emptyText: string };
   yesterday: { date: string; weekday: string; net: string; status: string; asOf: string; trend: Trend[]; activity: { name: string; from: string; to: string; day: number; days: number } | null } | null;
   business: Record<B0SummaryPeriod, Period>;
   current: { dev: { running: number; waiting: number; stopped: number; other: number; total: number }; withdrawProcessing: number; exchangeQueue: { depth: number; hours: number | null }; rewardPending: { people: number; items: number } };
@@ -42,37 +47,50 @@ type State = {
 type Variant = {
   base: string;
   state?: Partial<State>;
-  access: { finance_d1_read: boolean; finance_d2_read: boolean; supportScopedReader: boolean; b6Menu: boolean };
-  reportPageReachable?: boolean;
+  authorities?: string[];
+  b6Menu?: boolean;
+  reserveError?: string;
+  separateStockReads?: boolean;
+  deviceError?: string;
+  promotionError?: string;
 };
 type Root = { shell: { operator: string; phase: string }; states: Record<string, State>; variants: Record<string, Variant> };
 const FX = HOME_FIXTURES as unknown as Root;
 
-const STATES = ["data", "zero", "outflow", "noreport", "midnight", "report-unpublished", "deposit-only", "withdraw-only", "edges"] as const;
-const PERIOD_KEYS: readonly B0SummaryPeriod[] = ["today", "week", "month", "all"];
+const STATES = [...Object.keys(FX.states), ...Object.keys(FX.variants)];
+const PREVIEW_AUTHORITIES = [
+  "finance_d1_read", "finance_d2_read", "overview_b1_read", "overview_b2_read", "overview_b3_read", "overview_b0_export",
+  "device_e4_read", "device_e5_read", "user_c1_read", "bi_l1_read", "bi_l2_read", "bi_l3_read",
+  "finprod_g2_read", "growth_h8_read", "growth_promotion_read", "platform_a2_read", "service_m1_read",
+];
 
 function dataset(name: string): State {
-  if (name === "deposit-only" || name === "withdraw-only") return FX.states.data;
   if (FX.states[name]) return FX.states[name];
   const variant = FX.variants[name];
   return { ...FX.states[variant.base], ...variant.state } as State;
 }
 const mmdd = (date: string) => (/^\d{4}-/.test(date) ? date.slice(5) : date);
-const ready = <T,>(data: T): Block<T> => ({ data, error: null, loading: false, reload: () => undefined });
+function fixtureRead<T>(data: T, readAt: number, error: string | null, reload: () => void): Block<T> {
+  return { data: error ? null : data, error, loading: false, readAt: error ? null : readAt, reload };
+}
 
-function businessData(state: State, period: B0SummaryPeriod): HomeBusinessData {
+function businessData(state: State, period: B0SummaryPeriod, blocks: B0Blocks): HomeBusinessData {
   const b = state.business[period];
   const today = state.business.today;
+  const { sale, reg, act } = b;
   return {
     meta: b.meta,
     compareWindow: b.compWindow,
     weekSameAsToday: period === "week" && b.dep.amt === today.dep.amt && b.dep.count === today.dep.count,
-    deposits: { amount: b.dep.amt, previous: b.dep.prev, count: b.dep.count },
-    withdrawals: { amount: b.wd.amt, previous: b.wd.prev, count: b.wd.count },
-    net: { amount: b.net.amt, previous: b.net.prev },
-    sales: { available: true, amount: b.sale.amt, previous: b.sale.prev, orders: b.sale.orders, average: b.sale.aov, refunds: b.sale.refunds },
-    registrations: { count: b.reg.count, previous: b.reg.prev, firstDeposit: b.reg.fd, firstPurchase: b.reg.fp, cumulative: b.reg.cum },
-    active: { available: b.act.available, count: b.act.count, previous: b.act.prev },
+    deposits: blocks.deposits ? { amount: b.dep.amt, previous: b.dep.prev, count: b.dep.count } : undefined,
+    withdrawals: blocks.withdrawals ? { amount: b.wd.amt, previous: b.wd.prev, count: b.wd.count } : undefined,
+    net: blocks.netDeposits ? { amount: b.net.amt, previous: b.net.prev } : undefined,
+    sales: blocks.sales && sale ? {
+      available: true, amount: sale.amt, previous: sale.prev,
+      orders: blocks.salesDetail ? sale.orders : null, average: blocks.salesDetail ? sale.aov : null, refunds: blocks.salesDetail ? sale.refunds : null,
+    } : undefined,
+    registrations: blocks.newUsers && reg ? { count: reg.count, previous: reg.prev, firstDeposit: reg.fd, firstPurchase: reg.fp, cumulative: reg.cum } : undefined,
+    active: blocks.activeUsers && act ? { available: act.available, count: act.count, previous: act.prev } : undefined,
   };
 }
 
@@ -88,43 +106,82 @@ function yesterdayData(y: NonNullable<State["yesterday"]>): HomeYesterday {
   };
 }
 
-const PREVIEW_DOMAINS = CONSOLE_NAV;
-
 export function HomePreview() {
   const query = useSearchParams();
-  const stateName = (STATES as readonly string[]).includes(query.get("state") ?? "") ? query.get("state")! : "data";
-  const [period, setPeriod] = useState<B0SummaryPeriod>(() => (PERIOD_KEYS as readonly string[]).includes(query.get("period") ?? "") ? query.get("period") as B0SummaryPeriod : "today");
+  const requestedState = query.get("state") ?? "";
+  const stateName = STATES.includes(requestedState) ? requestedState : "data";
   const theme = query.get("theme") === "dark" ? "dark" : "light";
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
+  return <PreviewSample key={stateName} stateName={stateName} />;
+}
 
-  const state = useMemo(() => dataset(stateName), [stateName]);
+function PreviewSample({ stateName }: { stateName: string }) {
+  const { period, setPeriod } = usePeriodChoice();
+  const state = dataset(stateName);
   const variant = FX.variants[stateName];
-  const access = variant?.access;
-  const canReadDailyReport = !access || canReadHomeDailyReport(
-    access.finance_d1_read && access.finance_d2_read && !access.supportScopedReader,
-    access.b6Menu ? ["B6"] : [],
-  );
-  const reportHref = variant?.reportPageReachable === false ? undefined : "/overview/daily-report?month=2026-12";
-  const show = {
-    deposits: stateName !== "withdraw-only",
-    withdrawals: stateName !== "deposit-only",
-    sales: true, newUsers: true, activeUsers: true,
+  const authorities = variant?.authorities ?? PREVIEW_AUTHORITIES;
+  const menuCodes = variant?.authorities ? menuCodesFromAuthorities(authorities) : CONSOLE_NAV.flatMap((domain) => domain.l2.map((item) => item.id));
+  if (variant?.b6Menu !== false) menuCodes.push("B6");
+  const role = "superadmin";
+  const domains = variant?.authorities ? resolveVisibleDomains({ role, authorities, menuCodes }) : CONSOLE_NAV;
+  const reach = (href: string, read = requiredReadAuthority(href)) => {
+    const codes = typeof read === "string" ? [read] : read;
+    return canAccessResolvedPath(domains, href.split(/[?#]/, 1)[0]) && (!codes || codes.some((code) => authorities.includes(code)));
   };
-  const clock = state.loaded.split(" ")[0];
-  const rows: (PendingRow | PendingFailure)[] = state.pending.items.map((item, index) => item.failed
-    ? { key: String(index), name: item.name!, reason: item.reason, onRetry: () => undefined }
-    : { key: String(index), title: item.title!, sub: item.sub, owner: item.owner as PendingRow["owner"], href: item.href });
-  const failures = state.pending.items.filter((item) => item.failed).length;
-  const fund = <HomeFund text={state.pending.fundSafety} explain={FUND_EXPLAIN} />;
+  const blocks = b0Blocks(authorities, role, reach(B0_SUPPORT_TODO_PATH), ["ALL"]);
+  const canReadDailyReport = canReadHomeDailyReport(blocks.netDeposits, menuCodes);
+  const reportHref = canReadDailyReport && reach(DAILY_REPORT_PATH) ? DAILY_REPORT_PATH : undefined;
+  const withdrawHref = blocks.withdrawals ? homeMetricHref("withdrawals", reach) : undefined;
+  const canShowBankReview = blocks.bankManualReview && Boolean(homeMetricHref("deposits", reach));
+  const show = {
+    deposits: blocks.deposits, withdrawals: blocks.withdrawals, sales: blocks.sales,
+    newUsers: blocks.newUsers, activeUsers: blocks.activeUsers,
+  };
+
+  const [readAt, setReadAt] = useState(() => Date.parse(`2026-12-07T${state.loaded.split(" ")[0]}:00+08:00`));
+  const [recovered, setRecovered] = useState({ bank: false, devices: false, reserve: false, promotion: false });
+  const recover = (source: keyof typeof recovered) => setRecovered((current) => ({ ...current, [source]: true }));
+  const refresh = () => {
+    setReadAt((time) => time + 60_000);
+    setRecovered({ bank: true, devices: true, reserve: true, promotion: true });
+  };
+  const clock = businessClock(readAt);
+  const deviceError = !recovered.devices ? variant?.deviceError : undefined;
+  const rows: (PendingRow | PendingFailure)[] = [];
+  for (const [index, item] of state.pending.items.entries()) {
+    const path = item.href.split(/[?#]/, 1)[0];
+    const key = String(index);
+    if (path === "/finance/withdrawals" && !withdrawHref
+      || path === "/platform/audit" && !(blocks.approvals && reach(path))
+      || path === B0_SUPPORT_TODO_PATH && !blocks.support
+      || path === "/devices/ops" && (!blocks.devices || deviceError)
+      || path === B0_BANK_REVIEW_PATH && !canShowBankReview) continue;
+    if (item.failed) {
+      if (recovered.bank) rows.push({ key, title: `${item.name} 1 笔`, owner: "财务", href: item.href });
+      else rows.push({ key, name: item.name!, reason: item.reason, onRetry: () => recover("bank") });
+    } else {
+      rows.push({ key, title: item.title!, sub: item.sub, owner: item.owner!, href: reach(item.href) ? item.href : undefined });
+    }
+  }
+  if (blocks.devices && deviceError) rows.push({ key: "device", name: "设备数据", reason: deviceError, onRetry: () => recover("devices") });
+  const hasPendingSource = blocks.fund || blocks.devices || Boolean(withdrawHref) || blocks.approvals || blocks.support || canShowBankReview;
+  const failures = rows.filter((row) => "onRetry" in row).length;
+  const countUnknown = Boolean(deviceError);
+  const reserveFailure = variant?.reserveError && !recovered.reserve ? { reason: variant.reserveError, onRetry: () => recover("reserve") } : undefined;
+  const fund = blocks.fund && !variant?.reserveError ? <HomeFund text={state.pending.fundSafety} explain={FUND_EXPLAIN} /> : undefined;
+  const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
+  const showCurrent = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards;
+  const otherStockReadAt = variant?.separateStockReads ? readAt - 60_000 : readAt;
+  const servicePending = blocks.support ? 15 : 0;
   const c = state.current;
 
   return (
     <div className="grid h-screen w-screen overflow-clip" style={{ gridTemplateColumns: "var(--admin-sidebar-w) 1fr", gridTemplateRows: "var(--admin-topbar-h) minmax(0, 1fr)", background: "var(--rd-bg)" }}>
       <div style={{ gridColumn: 1, gridRow: "1 / span 2", minWidth: 0 }}>
-        <Sidebar role="superadmin" domains={PREVIEW_DOMAINS} collapsed={false} expanded={["B"]} servicePending={15} />
+        <Sidebar role={role} domains={domains} collapsed={false} expanded={["B"]} servicePending={servicePending} />
       </div>
       <div style={{ gridColumn: 2, gridRow: 1, minWidth: 0 }}>
-        <TopBar role="superadmin" operator={FX.shell.operator} domains={PREVIEW_DOMAINS} authorities={[]} servicePending={15} />
+        <TopBar role={role} operator={FX.shell.operator} domains={domains} authorities={variant?.authorities ?? []} servicePending={servicePending} />
       </div>
       <main style={{ gridColumn: 2, gridRow: 2, minWidth: 0, overflowY: "auto", padding: "var(--admin-gutter)" }}>
         <div className="content-shell">
@@ -132,31 +189,34 @@ export function HomePreview() {
             <PageHeader
               pageId="B0"
               title="今日概览"
-              actions={<Button icon={<Download size={15} aria-hidden />}>导出资金数据</Button>}
-              meta={<HomeHeaderMeta phase={FX.shell.phase} phaseHref="/overview/rhythm" clock={clock} zone="北京时间" refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />}>刷新</Button>} />}
+              guideContent={getB0PageGuide(blocks.netFlow)}
+              actions={authorities.includes("overview_b0_export") && <Button icon={<Download size={15} aria-hidden />}>导出资金数据</Button>}
+              meta={<HomeHeaderMeta phase={blocks.fund ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>} />}
             />
+            {variant?.reserveError && <HomeStatusBanner
+              sentence={{ state: "danger", strong: true, aboutFund: true, text: `资金告警：覆盖率跌破红线${recovered.reserve ? "，可覆盖 5 天" : ""}` }}
+              reserveFailure={reserveFailure} />}
             <HomeBento
-              pendingMode={rows.length ? "busy" : "calm"}
-              business={<HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={businessData(state, period)} loading={false} error={null} onRetry={() => undefined} show={show} reserveFlowsBelow
-                hrefs={{ deposits: HOME_METRIC_TARGETS.deposits.path, withdrawals: HOME_METRIC_TARGETS.withdrawals.path, net: HOME_METRIC_TARGETS.net.path, sales: HOME_METRIC_TARGETS.sales.path, registrations: HOME_METRIC_TARGETS.registrations.path, active: HOME_METRIC_TARGETS.active.path }} />}
-              pending={<HomePending rows={rows} failures={failures} loading={false} fund={fund} calmText={state.pending.emptyText} />}
+              pendingMode={rows.length ? "busy" : hasPendingSource ? "calm" : "none"}
+              business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={businessData(state, period, blocks)} loading={false} error={null} onRetry={refresh} show={show} reserveFlowsBelow={blocks.netFlow}
+                hrefs={{ deposits: homeMetricHref("deposits", reach), withdrawals: withdrawHref, net: homeMetricHref("net", reach), sales: homeMetricHref("sales", reach), registrations: homeMetricHref("registrations", reach), active: homeMetricHref("active", reach) }} /> : undefined}
+              pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={false} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} /> : undefined}
               yesterday={canReadDailyReport && state.yesterday ? <HomeYesterdayCard report={yesterdayData(state.yesterday)} href={reportHref} /> : undefined}
-              current={<HomeCurrent
-                clock={clock}
-                devices={ready({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped })}
-                withdrawProcessing={ready(c.withdrawProcessing)}
-                exchange={ready({ depth: c.exchangeQueue.depth, estimateHours: c.exchangeQueue.hours })}
-                referral={ready(c.rewardPending.people)}
-                promotion={ready(c.rewardPending.items)}
-                hrefs={{ devices: "/devices/ops", withdraw: "/finance/withdrawals", exchange: "/finance-products/exchange", reward: "/growth/referral-rewards", promotion: HOME_METRIC_TARGETS.promotion.path }}
-              />}
+              current={showCurrent ? <HomeCurrent
+                devices={blocks.devices ? fixtureRead({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped }, readAt, deviceError ?? null, () => recover("devices")) : null}
+                withdrawProcessing={blocks.withdrawals ? fixtureRead(c.withdrawProcessing, otherStockReadAt, null, refresh) : null}
+                exchange={blocks.exchangeQueue ? fixtureRead({ depth: c.exchangeQueue.depth, estimateHours: c.exchangeQueue.hours }, otherStockReadAt, null, refresh) : null}
+                referral={blocks.referralRewards ? fixtureRead(c.rewardPending.people, otherStockReadAt, null, refresh) : null}
+                promotion={blocks.promotionRewards ? fixtureRead(c.rewardPending.items, otherStockReadAt, recovered.promotion ? null : variant?.promotionError ?? null, () => recover("promotion")) : null}
+                hrefs={{ devices: homeMetricHref("devices", reach), withdraw: homeSystemWithdrawalsHref(withdrawHref), exchange: homeMetricHref("exchange", reach), reward: homeMetricHref(blocks.referralRewards ? "referral" : "promotion", reach), promotion: homeMetricHref("promotion", reach) }}
+              /> : undefined}
             />
             <div className="cc-folds">
-              <Fold icon={Wallet} title="资金明细" summary="储备多于应付款，未来 7 天有到期"><span /></Fold>
-              <Fold icon={ShieldCheck} title="风险与开关" summary="5 个业务都开着，没有异常账户"><span /></Fold>
-              <Fold icon={ArrowLeftRight} title="资金进出" summary="近 8 天流入多于流出"><span /></Fold>
-              <Fold icon={Users} title="用户与转化" summary="点开看注册到提现各步人数"><span /></Fold>
-              <Fold icon={Target} title="关键指标" summary="点开看哪些目标没达到"><span /></Fold>
+              {blocks.fund && <Fold icon={Wallet} title="资金明细" summary={variant?.reserveError ? "资金告警，储备不够付应付款，未来 7 天有到期" : "储备多于应付款，未来 7 天有到期"}><span /></Fold>}
+              {blocks.fund && <Fold icon={ShieldCheck} title="风险与开关" summary="5 个业务都开着，没有异常账户"><span /></Fold>}
+              {(blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals) && <Fold icon={ArrowLeftRight} title="资金进出" summary={blocks.netFlow ? "近 8 天流入多于流出" : undefined}><span /></Fold>}
+              {(blocks.funnel || blocks.newUsers) && <Fold icon={Users} title="用户与转化" summary="点开看注册到提现各步人数"><span /></Fold>}
+              {blocks.kpi && <Fold icon={Target} title="关键指标" summary="点开看哪些目标没达到"><span /></Fold>}
             </div>
           </RdPage>
         </div>

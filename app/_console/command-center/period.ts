@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useSyncExternalStore } from "react";
 import type { B0Blocks } from "@/lib/admin/b0-access";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { amountDisplay } from "@/lib/format";
@@ -24,26 +24,29 @@ export const usdtText = (value: string | null | undefined) => value == null ? "�
 const canSwitchPeriod = (blocks: B0Blocks) => blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
 export const shownBusinessPeriod = (blocks: B0Blocks, chosen: B0SummaryPeriod): B0SummaryPeriod => canSwitchPeriod(blocks) ? chosen : "today";
 
-/** 上次选的时段按账号记住；读不到或写不进时按今日，不影响这页（DP-50）。 */
-export function usePeriodChoice(adminId: number | undefined) {
-  const key = `nexion-admin-b0-period-v1:${adminId ?? "anonymous"}`;
-  const [period, setPeriod] = useState<B0SummaryPeriod>(() => {
-    try {
-      const saved = window.localStorage.getItem(key);
-      return PERIODS.find((item) => item.value === saved)?.value ?? "today";
-    } catch {
-      return "today";
-    }
-  });
-  return {
-    period,
-    setPeriod: (next: B0SummaryPeriod) => {
-      try {
-        window.localStorage.setItem(key, next);
-        setPeriod(next);
-      } catch {
-        setPeriod("today");
-      }
-    },
+const defaultPeriod = () => "today" as const;
+
+function readPeriod(): B0SummaryPeriod {
+  const value = new URLSearchParams(window.location.search).get("period");
+  return PERIODS.find((item) => item.value === value)?.value ?? defaultPeriod();
+}
+
+function subscribePeriod(listener: () => void) {
+  window.addEventListener("nexion-address-changed", listener);
+  window.addEventListener("popstate", listener);
+  return () => {
+    window.removeEventListener("nexion-address-changed", listener);
+    window.removeEventListener("popstate", listener);
   };
+}
+
+function writePeriod(next: B0SummaryPeriod) {
+  const url = new URL(window.location.href);
+  url.searchParams.set("period", next);
+  window.history.replaceState(null, "", url);
+}
+
+/** 同一张卡切换已读的时间窗，按网址恢复，不新增浏览器历史（ST-16/23/26）。 */
+export function usePeriodChoice() {
+  return { period: useSyncExternalStore(subscribePeriod, readPeriod, defaultPeriod), setPeriod: writePeriod };
 }
