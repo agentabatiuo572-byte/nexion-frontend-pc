@@ -4,7 +4,7 @@
  * 机器人管理列表的主体（画板 01、02a、02b；13 的停用、恢复从这里的勾选和行菜单进）。
  * 从上到下：待处理结论（有待处理才显示）、待确认条（外框给）、「机器人」面板：号码提醒、查询区、批量条、表格、分页。
  * 读取只做最简单的一次：打开时、点「查询」、翻页、页头「刷新」各读一次。筛选写网址、防抖、迟到响应由 impl-c7read 接（TODO(impl-c7read)）。
- * 停用、恢复只做到能勾选、按钮能点：点了交给 openStatusFlow，预览弹窗和结果面板是画板 13（TODO(ui-c7batch)）。
+ * 停用、恢复：勾选和行菜单交给 useC7StatusFlow（batch-status.tsx，画板 13 的预览确认框、结果面板和重试）。
  */
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
@@ -16,13 +16,14 @@ import {
 } from "@/app/components/rd";
 import {
   fetchRobotOptions, fetchRobotPendingCounts, fetchRobots, type RobotListResult, type RobotOptions, type RobotPendingCounts, type RobotRank,
-  type RobotRow, type RobotStatus, type RobotStatusPreviewRequest, type RobotTag,
+  type RobotRow, type RobotStatus, type RobotTag,
 } from "@/lib/admin/robots-api";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import type { C7OpenCreate } from "../c7-create-entry";
 import { C7StateCard } from "../c7-shell-parts";
 import { C7_PENDING_PATH, C7_TEXT, c7DetailPath } from "../c7-text";
+import { useC7StatusFlow } from "./batch-status";
 import "./list-body.css";
 
 export interface C7ListBodyProps {
@@ -106,11 +107,6 @@ const sameFilters = (a: Filters, b: Filters) => (Object.keys(a) as (keyof Filter
 type ListRead = { kind: "loading" } | { kind: "ready"; page: RobotListResult } | { kind: "error"; message: string };
 type Checked = Map<number, { status: RobotStatus }>;
 
-/** 停用、恢复的入口：画板 13 的预览弹窗和结果面板接在这里。TODO(ui-c7batch)：打开预览，确认后 TODO(impl-c7cmd) 发请求。 */
-function openStatusFlow(selection: RobotStatusPreviewRequest) {
-  void selection;
-}
-
 const isZero = (value: string) => Number(value) === 0;
 
 function Money({ value, unit, strong }: { value: string; unit: string; strong?: boolean }) {
@@ -131,6 +127,8 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
   const [countsKey, setCountsKey] = useState(0);
   const [options, setOptions] = useState<RobotOptions | null>(null);
   const [checked, setChecked] = useState<Checked>(() => new Map());
+  const statusFlow = useC7StatusFlow({ canWrite, onSettled: () => { setChecked(new Map()); setRetryKey((key) => key + 1); } });
+  const openStatusFlow = statusFlow.open;
 
   // TODO(impl-c7read)：条件和页码写网址、防抖、丢掉迟到的响应。
   useEffect(() => {
@@ -212,10 +210,10 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
 
   const rowMenu = (row: RobotRow): MoreMenuItem[] => [
     row.status === "ENABLED"
-      ? { key: "disable", label: TEXT.disable, onSelect: () => openStatusFlow({ action: "DISABLE", userIds: [row.userId] }) }
-      : { key: "enable", label: TEXT.enable, onSelect: () => openStatusFlow({ action: "ENABLE", userIds: [row.userId] }) },
-    { key: "tree-disable", label: TEXT.treeDisable, onSelect: () => openStatusFlow({ action: "DISABLE", rootUserId: row.userId, scope: "TREE" }) },
-    { key: "tree-enable", label: TEXT.treeEnable, onSelect: () => openStatusFlow({ action: "ENABLE", rootUserId: row.userId, scope: "TREE" }) },
+      ? { key: "disable", label: TEXT.disable, onSelect: () => openStatusFlow({ action: "DISABLE", userIds: [row.userId] }, row) }
+      : { key: "enable", label: TEXT.enable, onSelect: () => openStatusFlow({ action: "ENABLE", userIds: [row.userId] }, row) },
+    { key: "tree-disable", label: TEXT.treeDisable, onSelect: () => openStatusFlow({ action: "DISABLE", rootUserId: row.userId, scope: "TREE" }, row) },
+    { key: "tree-enable", label: TEXT.treeEnable, onSelect: () => openStatusFlow({ action: "ENABLE", rootUserId: row.userId, scope: "TREE" }, row) },
   ];
 
   const pendingTotal = counts && counts !== "error" ? counts.withdrawals + counts.ambassadorApplications : 0;
@@ -236,8 +234,8 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
         {canWrite && checked.size > 0 && (
           <BatchBar summary={<>{TEXT.batch(checked.size, canDisable.length, canEnable.length)}{overLimit && <span className="c7l-batch-limit">{overLimit}</span>}</>}>
             <Button variant="ghost" onClick={() => setChecked(new Map())}>{TEXT.clearChecked}</Button>
-            {canDisable.length > 0 && <Button disabledReason={overLimit} onClick={() => openStatusFlow({ action: "DISABLE", userIds: canDisable })}>{TEXT.disableN(canDisable.length)}</Button>}
-            {canEnable.length > 0 && <Button disabledReason={overLimit} onClick={() => openStatusFlow({ action: "ENABLE", userIds: canEnable })}>{TEXT.enableN(canEnable.length)}</Button>}
+            {canDisable.length > 0 && <Button disabledReason={overLimit} onClick={() => openStatusFlow({ action: "DISABLE", userIds: [...checked.keys()] })}>{TEXT.disableN(canDisable.length)}</Button>}
+            {canEnable.length > 0 && <Button disabledReason={overLimit} onClick={() => openStatusFlow({ action: "ENABLE", userIds: [...checked.keys()] })}>{TEXT.enableN(canEnable.length)}</Button>}
           </BatchBar>
         )}
         <Table label="机器人" className="c7l-table">
@@ -352,6 +350,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
         </div>
         {body}
       </Panel>
+      {statusFlow.node}
     </>
   );
 }
