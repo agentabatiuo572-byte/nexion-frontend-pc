@@ -12,15 +12,14 @@
  */
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
-import type { RobotRef } from "@/lib/admin/robots-api";
-import { C7CreateDrawer } from "./c7-create-drawer";
+import { C7CreateDrawer, type C7CreateSponsor } from "./c7-create-drawer";
 import { c7DetailPath } from "./c7-text";
 
-export type C7OpenCreate = (options?: { sponsor?: RobotRef }) => void;
+export type C7OpenCreate = (options?: { sponsor?: C7CreateSponsor }) => void;
 
 export function useC7CreateEntry() {
   const router = useRouter();
-  const [open, setOpen] = useState<{ sponsor?: RobotRef } | null>(null);
+  const [open, setOpen] = useState<{ sponsor?: C7CreateSponsor } | null>(null);
   const openCreate = useCallback<C7OpenCreate>((options) => setOpen({ sponsor: options?.sponsor }), []);
   const drawer = open && (
     <C7CreateDrawer sponsor={open.sponsor} onClose={() => setOpen(null)}
