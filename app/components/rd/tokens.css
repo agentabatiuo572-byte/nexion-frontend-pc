@@ -33,6 +33,7 @@
   --rd-bg: #0E0F11;            /* 页面底 */
   --rd-bg-sidebar: #131417;    /* 侧栏 */
   --rd-panel: #1A1B1F;         /* 面板 */
+  --rd-panel-focal: #1E2026;   /* 唯一焦点面板（深色微亮黑曜石面，绝不复用 --rd-bg 呈抠空洞） */
   --rd-panel-inner: #232429;   /* 面板内小块、折叠组、已结束标签底 */
   --rd-control: #2D2E34;       /* 输入框、普通按钮 */
   --rd-hover: #202126;         /* 行悬停 */
@@ -44,8 +45,9 @@
   --rd-tab-hover: rgba(255, 255, 255, 0.04);
   --rd-scrim: rgba(0, 0, 0, 0.6);
   --rd-table-edge: rgba(0, 0, 0, 0.55); /* 表格横向滚动时边上的影子，提示还有内容 */
-  /* 浮层高度：boxShadowSecondary。平面内容不投影，下拉、气泡、抽屉、弹窗才有。 */
+  /* 浮层高度：boxShadowSecondary。常规面板不投影；全屏唯一焦点面板用 --rd-shadow-focal 抬高。 */
   --rd-shadow-float: 0 6px 16px 0 rgba(0, 0, 0, 0.32), 0 3px 6px -4px rgba(0, 0, 0, 0.48), 0 9px 28px 8px rgba(0, 0, 0, 0.2);
+  --rd-shadow-focal: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 1px 0 rgba(255, 255, 255, 0.08);
 
   /* 文字 */
   --rd-text: #F1F2F4;          /* 主文字、数值 */
@@ -112,8 +114,8 @@
      相邻两档明度差四档 0.10、五档 0.075（OKLCH）。最深一档就是 --rd-chart-seq-high。组件传 tone「level-n」，不直接读这些变量。 */
   --rd-level-1: #91772C;  --rd-level-2: #B3953F;  --rd-level-3: #D5B455;  --rd-level-4: #F9D46B;                            /* 四档 */
   --rd-level5-1: #91772C; --rd-level5-2: #AA8E3C; --rd-level5-3: #C3A44B; --rd-level5-4: #DEBC5B; --rd-level5-5: #F9D46B;   /* 五档 */
-  --rd-chart-neg: #C82D43;     /* 正负对比：负 */
-  --rd-chart-pos: #0074CA;     /* 正负对比：正 */
+  --rd-chart-neg: var(--rd-danger); /* 统一对齐 VS-11 差额正绿负红，消除蓝/绿冲突 */
+  --rd-chart-pos: var(--rd-ok);
   --rd-chart-mid: #34363C;     /* 正负对比：中点 */
 
   /* 圆角 */
@@ -131,12 +133,14 @@
   --rd-weight-medium: 500;
   --rd-weight-semibold: 600;
 
-  /* 字号 / 行高：只有四级加一个关键数字 */
-  --rd-text-title: 24px;       --rd-lh-title: 32px;     /* 页面标题、统计数字 */
+  /* 字号 / 行高：完整 6 级 + 唯一焦点关键数字（VS-50 v2） */
+  --rd-text-key: 40px;         --rd-lh-key: 48px;       /* 唯一焦点关键数字，每屏最多一个 */
+  --rd-text-subhero: 28px;     --rd-lh-subhero: 36px;   /* 次级主指标 / 数据带大数 */
+  --rd-text-title: 24px;       --rd-lh-title: 32px;     /* 页面标题、常规统计数字 */
+  --rd-text-kpi: 20px;         --rd-lh-kpi: 28px;       /* 紧凑读数 / 资金流子项 */
   --rd-text-section: 16px;     --rd-lh-section: 24px;   /* 区块标题 */
   --rd-text-body: 14px;        --rd-lh-body: 22px;      /* 正文、表格第一行、按钮，最小正文 */
   --rd-text-aux: 13px;         --rd-lh-aux: 18px;       /* 辅助：第二行、字段名、时间、单位 */
-  --rd-text-key: 40px;         --rd-lh-key: 48px;       /* 关键数字，每屏一个 */
 
   /* 间距 */
   --rd-space-1: 4px;
@@ -173,11 +177,13 @@
   color-scheme: light;
 
   --rd-shadow-float: 0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12), 0 9px 28px 8px rgba(0, 0, 0, 0.05);
+  --rd-shadow-focal: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.06);
 
   /* 表面：面板和侧栏是白，页面底浅灰 */
   --rd-bg: #F2F3F6;
   --rd-bg-sidebar: #FFFFFF;
   --rd-panel: #FFFFFF;
+  --rd-panel-focal: #FFFFFF;
   --rd-panel-inner: #F3F4F7;
   --rd-control: #E8EAEF;
   --rd-hover: #F6F7F9;
@@ -193,7 +199,7 @@
   /* 文字 */
   --rd-text: #16181D;
   --rd-text-2: #474C55;
-  --rd-text-3: #5B616B;
+  --rd-text-3: #686E79; /* 实测：白底 5.13:1 / panel-inner 4.66:1 / 页面底 4.62:1，全过 AA 且拉开与 text-2 层次差至 1.68 */
   --rd-text-disabled: #9AA0A9;
   --rd-text-on-brand: #0A0A0A;
   --rd-text-on-danger: #FFFFFF;
@@ -254,8 +260,8 @@
   /* 等级色阶：最浅一档对白 3.4:1、对面板内小块和选中底 3.1:1，再浅就够不到 3:1，所以深端比 --rd-chart-seq-high 再深两档；相邻两档明度差四档 0.073、五档 0.063。 */
   --rd-level-1: #B78104;  --rd-level-2: #9B6D00;  --rd-level-3: #815900;  --rd-level-4: #664600;
   --rd-level5-1: #B78104; --rd-level5-2: #9F7000; --rd-level5-3: #885F00; --rd-level5-4: #714E00; --rd-level5-5: #5A3D00;
-  --rd-chart-neg: #D3384E;
-  --rd-chart-pos: #3177DC;
+  --rd-chart-neg: var(--rd-danger);
+  --rd-chart-pos: var(--rd-ok);
   --rd-chart-mid: #C9CED6;
 
   /* 圆角、字体、字号、间距、控件尺寸和深色相同，不重复声明 */
