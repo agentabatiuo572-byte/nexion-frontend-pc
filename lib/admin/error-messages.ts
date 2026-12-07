@@ -441,7 +441,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   ROBOT_BALANCE_INSUFFICIENT: "余额不够，本次没有扣减。请刷新后按最新余额调整金额。",
   ROBOT_AMOUNT_INVALID: "金额格式或范围不符合要求，请核对后重新填写。",
   ROBOT_BACKFILL_DAYS_INVALID: "补历史收益的天数须为 1–90 天，请调整后再提交。",
-  ROBOT_PHONE_RANGE_EXHAUSTED: "可用号码已用完，没分到新号码；有可用号码后再试。",
+  ROBOT_PHONE_RANGE_EXHAUSTED: "号码池已用完，没分到新号码；有可用号码后再试。",
   ROBOT_PRODUCT_INVALID: "所选商品已不可用，请刷新商品列表后重新选择。",
   ROBOT_STATUS_TARGET_INVALID: "停用或恢复的对象有变，请重新选择要处理的机器人。",
   ROBOT_PAYOUT_ACCOUNT_IN_USE: "有审核中的提现在用，不能替换。先处理那笔提现。",
