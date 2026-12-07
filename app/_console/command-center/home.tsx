@@ -146,7 +146,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   const wdV = Number(wd?.amount ?? 0);
   const netV = Number(net?.amount ?? 0);
   const tone = !net || net.amount === null ? "zero" : netV > 0 ? "pos" : netV < 0 ? "neg" : "zero";
-  const meta = !data ? (error ? "读取失败" : "正在加载…")
+  const meta = !data ? null
     : `${data.meta}${prevLabel ? ` · 涨跌比${prevLabel}` : " · 累计，不对比"}${period === "week" && data.weekSameAsToday ? " · 今天周一，本周即今日" : ""}`;
   const explain = (
     <>
@@ -253,10 +253,10 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
         <Explain label="经营数据怎么算" content={explain} />
         {switchable && <span className="hm-ph-end"><Segments label="经营数据时段" value={period} items={PERIODS} onChange={onPeriodChange} /></span>}
       </div>
-      <p className="hm-pmeta" title={meta}>{meta}</p>
+      {meta && <p className="hm-pmeta" title={meta}>{meta}</p>}
       {!data ? (
         <div className="hm-state">
-          {error ? <BlockState compact state="error" title="经营数据加载失败" detail={error} onRetry={onRetry} retrying={loading} retryLabel="重试" />
+          {error ? <BlockState retryKey="home-business" compact state="error" title="经营数据加载失败" detail={error} onRetry={onRetry} retrying={loading} retryLabel="重试" />
             : loading ? <BlockState compact state="loading" title="正在加载…" /> : null}
         </div>
       ) : (
@@ -450,7 +450,7 @@ export function HomeYesterdayCard({ report, href, error, onRetry }: {
       <section className="hm-pn hm-yest" aria-label="昨日日报">
         {head(false)}
         <div className="hm-state">
-          {error ? <BlockState compact state="error" title="昨日日报加载失败" detail={error} onRetry={onRetry} />
+          {error ? <BlockState retryKey="home-yesterday" compact state="error" title="昨日日报加载失败" detail={error} onRetry={onRetry} />
             : <BlockState compact state="loading" title="正在加载…" />}
         </div>
       </section>
