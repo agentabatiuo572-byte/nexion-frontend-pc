@@ -67,7 +67,7 @@ import { f4ProposalRecovery, F4_POLICY_SLOT, f4PendingFor, f4PolicySpec, listF4P
 import { f4PolicyRecovery, listF4PolicyWrites, queryF4Policy, sendF4Policy } from "@/lib/admin/f4-policy-write";
 import { f5ConfirmationSlot, f5PendingCommissionOverlaps, f5ProposalCommissionRows, listF5Proposals, queryF5Proposal, releaseF5Proposal, sendF5Proposal, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { f5AnomalyChanged, f5AnomalyRecovery, F5_ANOMALY_UNCHANGED, listF5AnomalyWrites, queryF5Anomaly, sendF5Anomaly } from "@/lib/admin/f5-anomaly-write";
-import { f5ExportableTotal, f5ExportReadBlock, submitF5Export } from "@/lib/admin/f5-export-operation";
+import { f5ExportFilters, f5ExportReadBlock, submitF5Export } from "@/lib/admin/f5-export-operation";
 import { F1OutcomeUncertainError, isF1OutcomeUncertainError, type FDirectAttempt } from "@/lib/admin/f1-stable-write";
 import { fetchBusinessCalendar, type BusinessCalendarView } from "@/lib/admin/business-calendar-client";
 import { readF5Filters, readF5Tab, replaceTeamFilterParams } from "@/lib/admin/team-filter-url";
@@ -821,18 +821,30 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const owner = useAdminAuth.getState().session?.adminId;
     const append = !!query.cursor;
     const base = { ...query, cursor: undefined };
+    const queryKeyOf = (target?: F5CommissionQuery | null) => JSON.stringify([f5ExportFilters(target ?? {}), target?.includeRobots === true]);
+    const queryChanged = !append && queryKeyOf(base) !== queryKeyOf(f5Query.current);
     if (!append) f5Query.current = base;
     const previousExportRead = f5ExportRead.current;
+    const canReuseNonRobotTotal = append
+      && previousExportRead.owner === owner
+      && previousExportRead.nonRobotTotal !== undefined
+      && JSON.stringify(f5ExportFilters(base)) === JSON.stringify(f5ExportFilters(previousExportRead.query ?? {}));
+    const needNonRobotCount = base.includeRobots === true && !canReuseNonRobotTotal;
     f5ExportRead.current = { owner, loading: true };
     const originals = owner === undefined ? [] : listF5Proposals(owner);
     setF5Proposals(originals);
     const directOriginals = owner === undefined ? [] : listF5AnomalyWrites(owner);
     setF5AnomalyWrites(directOriginals);
+    if (queryChanged) {
+      // 换条件清掉旧行，新查询返回前不再显示上一轮结果（ST-32）。
+      setF5Page(current => current ? { ...current, overview: { ...current.overview, commissionEvents: [] }, nextQuery: null } : null);
+    }
     setF5Loading(true);
     setF5Error(null);
     setF5AppendError(null);
-    const [overview, queue, anomalyReceipts, ...lookups] = await Promise.allSettled([
+    const [overview, nonRobotOverview, queue, anomalyReceipts, ...lookups] = await Promise.allSettled([
       fetchF5CommissionAuditOverview(query),
+      needNonRobotCount ? fetchF5CommissionAuditOverview({ ...f5ExportFilters(base), includeRobots: false, limit: "1" }) : Promise.resolve(null),
       canReadA2 ? fetchA2Overview({ domain: "F" }, true) : Promise.resolve(null),
       Promise.allSettled(directOriginals.filter(row => row.commandKey !== skipKey).map(row => queryF5Anomaly(owner!, row))),
       ...originals.filter(row => row.commandKey !== skipKey).map(row => queryF5Proposal(owner!, row)),
@@ -840,10 +852,14 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     if (request !== f5Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
     if (overview.status === "fulfilled") {
       const page = overview.value;
-      const mergedEvents = append && f5Page
-        ? [...new Map([...f5Page.overview.commissionEvents, ...page.commissionEvents].map(row => [row.id, row])).values()]
-        : [...new Map(page.commissionEvents.map(row => [row.id, row])).values()];
-      f5ExportRead.current = { owner, query: base, total: page.total, nonRobotTotal: f5ExportableTotal(page, base, mergedEvents) };
+      const nonRobotTotal = !base.includeRobots
+        ? page.total
+        : canReuseNonRobotTotal
+          ? previousExportRead.nonRobotTotal
+          : nonRobotOverview.status === "fulfilled" && nonRobotOverview.value
+            ? nonRobotOverview.value.total
+            : undefined;
+      f5ExportRead.current = { owner, query: base, total: page.total, nonRobotTotal };
       setF5AnomalyUnreadOwner(undefined);
       setF5Page(current => {
         const items = append && current ? [...current.overview.commissionEvents, ...page.commissionEvents] : page.commissionEvents;

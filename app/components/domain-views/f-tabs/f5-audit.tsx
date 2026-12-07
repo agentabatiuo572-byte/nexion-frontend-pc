@@ -26,7 +26,7 @@ import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNot
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canRetryF5Proposal, f5OriginalCommissionOverlaps, f5PendingCommissionOverlaps, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
-import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
+import { f5ExportFilters, f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
 import { assertAdminExportSession, captureAdminExportSession, fetchExportMaskingOptions } from "@/lib/admin/export-masking";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
@@ -50,6 +50,10 @@ const STATUS_ORDER = ["cooling", "unlocked", "withdrawn", "frozen", "reversed", 
 const SETTLED = ["reversed", "withdrawn", "rejected", "recovery_pending"];
 const REISSUE_MAX = 100;
 const reissueLimitReason = (count: number) => count > REISSUE_MAX ? `每批最多补发 ${REISSUE_MAX} 笔` : undefined;
+const f5QueryKey = (query?: F5CommissionQuery | null) => JSON.stringify([
+  f5ExportFilters(query ?? {}),
+  query?.includeRobots === true,
+]);
 
 export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const canExport = useAdminAuth(({ session }) => session?.authorities.includes("network_f5_export") ?? false);
@@ -98,6 +102,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       setStatus(next.status ?? "");
       setActiveTab(nextTab);
       setSelected([]);
+      setOpenId(null);
       replaceTeamFilterParams({ tab: nextTab === "records" ? undefined : nextTab });
     };
     read();
@@ -153,10 +158,11 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const suspendableKinds = data?.suspendableKinds ?? [];
   const reissueAvailable = canReissue && !error && !!data;
   const busyText = "奖励记录正在更新";
-  const exportBlockedReason = ctx.f5ExportBlocked(f5AppliedQuery ?? {});
+  const exportBlockedReason = ctx.f5ExportBlocked(applied);
   // 完整导出被拒后正在重读能不能选完整：读完前不能新开导出，要说出来（ST-57）。
   const exportOpenBlock = exportBlockedReason || (exportMaskingRefreshing ? "正在刷新导出权限，读完才能新开导出" : undefined);
-  const events = useMemo(() => data?.commissionEvents ?? [], [data]);
+  const recordsMatch = !!data && f5QueryKey(applied) === f5QueryKey(f5AppliedQuery);
+  const events = useMemo(() => (recordsMatch ? data.commissionEvents : []), [data, recordsMatch]);
   const selectedRows = useMemo(
     () => events.filter((row) => !row.robot && selected.includes(row.id)),
     [events, selected],
@@ -189,6 +195,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     limit: "20",
   });
   const load = (next: F5CommissionQuery) => {
+    if (f5QueryKey(next) !== f5QueryKey(applied)) setOpenId(null);
     setApplied(next);
     replaceTeamFilterParams({
       kind: next.kind,
@@ -824,7 +831,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const selectableRowIds = events.filter(isRowSelectable).map((row) => row.id);
   const allSelectableSelected = selectableRowIds.length > 0 && selectableRowIds.every((id) => selected.includes(id));
   const toggleSelectAll = () => setSelected(allSelectableSelected ? [] : selectableRowIds);
-  void robotAdminHref; void toggleSelectAll;
+  void toggleSelectAll;
   // 详情抽屉：这一笔本身没有待审批、同组另一种币有时，判断要点里写是哪一笔、拟改什么（OP-63）。
   const groupPendingTicket = openRow && !loading && !error && !pendingOn({ id: openRow.id, auditKey: openRow.auditKey })
     ? approvalTickets.find(ticket => f5PendingCommissionOverlaps(ticket, openRow, events, ctx.f5Proposals)) : undefined;
@@ -885,7 +892,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const currencyOptions = [{ value: "", label: "全部币种" }, { value: "USDT", label: "USDT" }, { value: "UVT", label: "UVT" }];
   const moreCount = Number(!!applied.kind) + Number(!!applied.currency) + Number(!!applied.cohort);
   const recordCounts = loading && data ? "正在更新，暂不能查询或处理"
-    : data ? data.total === events.length ? `共 ${data.total.toLocaleString("en-US")} 笔 · 时间为${zoneNote()}` : `共 ${data.total.toLocaleString("en-US")} 笔符合条件 · 这一批 ${events.length} 笔 · 时间为${zoneNote()}` : undefined;
+    : data && recordsMatch ? data.total === events.length ? `共 ${data.total.toLocaleString("en-US")} 笔 · 时间为${zoneNote()}` : `共 ${data.total.toLocaleString("en-US")} 笔符合条件 · 这一批 ${events.length} 笔 · 时间为${zoneNote()}` : undefined;
 
   const recordsPanel = (
     <div className="f5-records" id="f5-records">
@@ -933,7 +940,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
               {rowWrite && <Th sticky="end" className="f5-col-act">处置</Th>}
             </tr></thead>
             <tbody>
-              {!data && loading ? <TableLoading columns={columns} rows={8} />
+              {(!data && loading) || (data && !recordsMatch && !error) ? <TableLoading columns={columns} rows={8} />
                 : !data && error ? <TableMessage columns={columns} role="alert">奖励记录读取失败：{error.replace(/[。.\s]+$/, "")}。数据不完整，批量补发已暂停。 <Button size="sm" onClick={() => void ctx.refreshF5()}>重试</Button></TableMessage>
                   : events.length === 0 ? <TableMessage columns={columns} role="status">
                     {appliedChips.length ? <>没有符合条件的奖励记录 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "还没有奖励记录"}
@@ -967,7 +974,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                     })}
             </tbody>
           </Table>
-        {data && (f5NextQuery || events.length > 20) && (
+        {data && recordsMatch && (f5NextQuery || events.length > 20) && (
           <div className="f5-batch-nav">
             <span>{f5AppendError ?? `已加载 ${events.length} 笔，按新到旧`}</span>
             {events.length > 20 && <Button size="sm" disabled={loading} icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setSelected([]); load(applied); }}>回到第一批</Button>}
@@ -1034,7 +1041,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         </div>
       </fieldset>
       <F5Drawer row={openRow} rows={events} history={data?.operationHistory ?? []} ledgerAllowed={canReadD4} coverageAllowed={canReadB1} l4Allowed={canReadL4} a2Allowed={canReadA2}
-        actions={(row) => isRobotEvent(row) ? rowActions(row).map((item) => ({ ...item, disabledReason: ROBOT_WRITE_BLOCKED })) : rowActions(row)} readOnly={!rowWrite} busyReason={loading ? busyText : undefined} lockReason={openRow ? openRowIsRobot ? ROBOT_WRITE_BLOCKED : blockedRecord(openRow) : undefined}
+        robotAdminHref={openRow && openRowIsRobot ? robotAdminHref(openRow) : null}
+        actions={(row) => isRobotEvent(row) ? rowActions(row).map((item) => ({ ...item, disabledReason: ROBOT_WRITE_BLOCKED, onSelect: () => {} })) : rowActions(row)} readOnly={!rowWrite} busyReason={loading ? busyText : undefined} lockReason={openRow ? openRowIsRobot ? ROBOT_WRITE_BLOCKED : blockedRecord(openRow) : undefined}
         groupPending={groupPendingTicket && openRow ? { id: events.find(row => row.id !== openRow.id && row.settlementNo === openRow.settlementNo && pendingOn({ id: row.id, auditKey: row.auditKey }))?.id, change: `${groupPendingTicket.action}：${groupPendingTicket.before} → ${groupPendingTicket.after}` } : undefined}
         onOpen={(row) => setOpenId(row.id)} onClose={() => setOpenId(null)} />
       {confirm && <F5ConfirmHost key={confirm.draft?.commandKey ?? confirm.recovery?.original.commandKey ?? "fresh"} confirm={confirm} ctx={ctx} onClose={() => setConfirm(null)} />}

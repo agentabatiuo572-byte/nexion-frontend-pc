@@ -1088,7 +1088,7 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}): Promi
   const { usdtMin, usdtMax, nexMin, nexMax, includeRobots, ...rest } = query;
   const page = await usersRequest<PageResult<User360Profile> & { exportOptions?: unknown }>(`/profiles${queryString({
     ...rest,
-    ...(includeRobots ? { includeRobots: true } : {}),
+    ...(includeRobots !== undefined ? { includeRobots } : {}),
     walletUsdtMin: usdtMin,
     walletUsdtMax: usdtMax,
     walletNexMin: nexMin,

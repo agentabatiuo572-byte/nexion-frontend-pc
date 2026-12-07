@@ -14,6 +14,7 @@ import {
   KIND_LABELS, Money, STATUS_META, StatusBadge, amountText, deviceEarningSource, isFriend, isGrouped, kindNames, operationLabel, rawTime, timeText, userCode, zoneNote,
 } from "./f5-shared";
 import { F5RecoveryAmounts } from "../a-tabs/a2-f5-current";
+import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotNamed } from "../c7/robot-badge";
 
 export type F5RowAction = { key: string; label: string; danger?: boolean; disabledReason?: string; onSelect: () => void };
 
@@ -45,7 +46,7 @@ function Step({ icon: Icon, title, children, tone }: { icon: typeof User; title:
   );
 }
 
-export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l4Allowed, a2Allowed, actions, readOnly, busyReason, lockReason, groupPending, onOpen, onClose }: {
+export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l4Allowed, a2Allowed, robotAdminHref, actions, readOnly, busyReason, lockReason, groupPending, onOpen, onClose }: {
   row: F5CommissionEvent | null;
   rows: readonly F5CommissionEvent[];
   history: readonly F5OperationHistory[];
@@ -53,6 +54,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
   coverageAllowed: boolean;
   l4Allowed: boolean;
   a2Allowed: boolean;
+  robotAdminHref?: string | null;
   actions: (row: F5CommissionEvent) => F5RowAction[];
   readOnly: boolean;
   /** 列表读取中时写原因，按钮全部禁用。 */
@@ -65,6 +67,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
   onClose: () => void;
 }) {
   if (!row) return <Drawer open={false} onClose={onClose} title="奖励详情">{null}</Drawer>;
+  const isRobot = row.robot === true;
   const meta = STATUS_META[row.status];
   const index = rows.findIndex((item) => item.id === row.id);
   const prev = index > 0 ? rows[index - 1] : undefined;
@@ -90,7 +93,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
     { label: "金额", icon: Coins, tone: "money", value: <Money value={row.amt} currency={row.cur} plain />, reason: row.status === "recovery_pending" && row.kind === "vrank_salary"
       ? <span className="f5-trace-warn"><F5RecoveryAmounts id={row.id} /></span>
       : friend && groupMoney ? `整组 ${groupMoney}` : grouped ? "结算组里的一笔；同组另一种币（如有）是另一条记录" : undefined },
-    { label: "用户", icon: User, tone: "users", value: row.user, reason: KIND_LABELS[row.kind] ?? "未知奖励类型" },
+    { label: "用户", icon: User, tone: "users", value: <RobotNamed robot={isRobot}>{row.user}</RobotNamed>, reason: KIND_LABELS[row.kind] ?? "未知奖励类型" },
     {
       label: "处置范围",
       value: friend ? "好友奖励整组一起处理" : grouped ? "只动这一笔" : "单笔记录",
@@ -103,18 +106,19 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
       ? <><Link className="rd-link" href={`/finance/ledger?bizNo=${encodeURIComponent(row.ledgerBizNo)}`} prefetch={false}>到账本与账单核对查看</Link> <span data-mono>{row.ledgerBizNo}</span></>
       : <>有账本记录 <span data-mono>{row.ledgerBizNo}</span>，你没有查看账本与账单核对的权限</>
     : ledgerAllowed ? "这笔还没有资金账本记录" : "你没有查看账本与账单核对的权限";
-  const note = readOnly ? "你只能查看这笔。"
-    : busyReason ? `${busyReason}。`
-      : !list.length ? "这笔现在没有可做的处置。" : lockReason;
+  const note = isRobot ? ROBOT_WRITE_BLOCKED
+    : readOnly ? "你只能查看这笔。"
+      : busyReason ? `${busyReason}。`
+        : !list.length ? "这笔现在没有可做的处置。" : lockReason;
 
   return (
     <Drawer open onClose={onClose} title="奖励详情" icon={ScrollText} tone="role-1"
       sub={<><span data-mono>{row.id}</span><StatusBadge status={row.status} /></>}
       nav={{ hasPrev: !!prev, hasNext: !!next, onPrev: () => { if (prev) onOpen(prev); }, onNext: () => { if (next) onOpen(next); } }}
       footer={<Decision note={note}
-        explain={list.length ? "每个处置都先提交审批，另一位超级管理员批准后才执行。暂停此类奖励针对这位用户，不只这一笔。" : undefined}
+        explain={!isRobot && list.length ? "每个处置都先提交审批，另一位超级管理员批准后才执行。暂停此类奖励针对这位用户，不只这一笔。" : undefined}
         danger={danger.length ? <>{danger.map(button)}</> : undefined}
-        others={others.length ? <>{others.map(button)}</> : undefined} />}>
+        others={(isRobot && robotAdminHref) || others.length ? <>{isRobot && <RobotAdminLink href={robotAdminHref} />}{others.map(button)}</> : undefined} />}>
       <JudgmentPoints rows={points} />
       <section className="f5-trace-wrap" aria-label="这一笔是怎么来的">
         <h3 className="f5-trace-heading">这一笔是怎么来的<span className="f5-weak">时间为{zoneNote()}</span></h3>

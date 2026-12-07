@@ -204,7 +204,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
   const waitExplain = `${flowWait ? "设备分配和激活在「设备管理」做。" : ""}${searchNote}` || undefined;
   const failedCount = countOf(FAILED_STATES);
   const countState = ctx.e4CountsFailed ? "数量暂时读不到" : counts ? undefined : "读取中";
-  const activated = orders.filter((order) => ctx.orderState(order) === "activated");
+  const activated = orders.filter((order) => !isRobotOrder(order) && ctx.orderState(order) === "activated");
   const hasConditions = query.group !== "all" || query.state !== "" || query.keyword !== "" || query.includeRobots || orderScope.narrows || !!customerFilter.value;
   /** 搜索框和日期、专属客服一样点「查询」或回车才生效（ST-17 第 3 行）：输了没查的算没应用。 */
   const keywordChanged = ctx.e4KeywordInput.trim() !== query.keyword;
