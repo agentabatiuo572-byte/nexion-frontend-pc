@@ -15,7 +15,7 @@ import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
 import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
-import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks } from "@/lib/admin/b0-access";
+import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, canReadHomeDailyReport } from "@/lib/admin/b0-access";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
 import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0PromotionUnfulfilled, fetchB0ReferralPending } from "@/lib/admin/b0-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
@@ -87,7 +87,8 @@ export default function CommandCenter() {
     reach(B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader),
   [session?.authorities, session?.role, session?.supportReadModes, session?.supportScopedReader, reach]);
   const canShowBankReview = blocks.bankManualReview && Boolean(homeMetricHref("deposits", reach));
-  const canSeeDailyReport = blocks.netDeposits && reach(DAILY_REPORT_PATH);
+  const canReadDailyReport = canReadHomeDailyReport(blocks.netDeposits, session?.menuCodes);
+  const dailyReportHref = canReadDailyReport && reach(DAILY_REPORT_PATH) ? DAILY_REPORT_PATH : undefined;
   const withdrawHref = blocks.withdrawals ? homeMetricHref("withdrawals", reach) : undefined;
   const devicesHref = blocks.devices ? homeMetricHref("devices", reach) : undefined;
   const canReadApprovals = blocks.approvals && reach("/platform/audit");
@@ -102,7 +103,7 @@ export default function CommandCenter() {
   const flows = useBlock(fetchB2LiquidityHistory, blocks.netFlow, refreshKey);
   const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
   const business = useBlock(fetchB0Business, showBusiness, refreshKey);
-  const yesterday = useBlock(fetchHomeYesterday, canSeeDailyReport, refreshKey, true);
+  const yesterday = useBlock(fetchHomeYesterday, canReadDailyReport, refreshKey, true);
   const devices = useBlock(fetchB0Devices, blocks.devices, refreshKey);
   const exchangeQueue = useBlock(fetchB0ExchangeQueue, blocks.exchangeQueue, refreshKey);
   const referralRewards = useBlock(fetchB0ReferralPending, blocks.referralRewards, refreshKey);
@@ -390,8 +391,8 @@ export default function CommandCenter() {
           />
         ) : undefined}
         pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} fund={fund} calmText={calmText} />}
-        yesterday={canSeeDailyReport && !yesterday.denied ? (
-          <HomeYesterdayCard report={yesterday.data} href={DAILY_REPORT_PATH} error={yesterday.error} loading={yesterday.loading} onRetry={yesterday.reload} />
+        yesterday={canReadDailyReport && !yesterday.denied ? (
+          <HomeYesterdayCard report={yesterday.data} href={dailyReportHref} error={yesterday.error} loading={yesterday.loading} onRetry={yesterday.reload} />
         ) : undefined}
         current={showCurrent ? (
           <HomeCurrent

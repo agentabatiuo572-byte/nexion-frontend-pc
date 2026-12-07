@@ -50,6 +50,11 @@ export function b0Blocks(
 
 export type B0Blocks = ReturnType<typeof b0Blocks>;
 
+/** 日报读权看后端授予的 B6 菜单码，可早于前端页面上线。 */
+export function canReadHomeDailyReport(netDeposits: boolean, menuCodes: readonly string[] | undefined) {
+  return netDeposits && menuCodes?.includes("B6") === true;
+}
+
 /** 看得到待处理或经营数的账号，打开就有今天的事，登录后落今日概览（Q-20）。 */
 export function b0HasDailyWork(blocks: B0Blocks, canReachBankReview = false) {
   return blocks.fund || blocks.j1 || blocks.withdrawals || blocks.approvals || blocks.support

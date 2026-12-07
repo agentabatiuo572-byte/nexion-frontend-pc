@@ -1075,6 +1075,16 @@ export const HOME_FIXTURES = {
         }
       }
     },
+    "report-unpublished": {
+      "base": "data",
+      "access": {
+        "finance_d1_read": true,
+        "finance_d2_read": true,
+        "supportScopedReader": false,
+        "b6Menu": true
+      },
+      "reportPageReachable": false
+    },
     "noreport": {
       "base": "data",
       "access": {

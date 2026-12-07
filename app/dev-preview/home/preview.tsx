@@ -3,7 +3,7 @@
 /**
  * 今日概览首屏的开发预览：用设计稿样本（fixtures.ts）渲染首页四块，供和设计稿同宽截图对比。
  * 只在开发环境出现（page.tsx 在生产 notFound，外壳在 shell-switch.tsx 只对开发环境放行这条路径）。
- * 网址参数和设计稿一样：?state=data|zero|outflow|noreport|midnight|deposit-only|withdraw-only &period=today|week|month|all &theme=light|dark。
+ * 网址参数：?state=data|zero|outflow|noreport|midnight|report-unpublished|deposit-only|withdraw-only &period=today|week|month|all &theme=light|dark。
  */
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -11,6 +11,7 @@ import { ArrowLeftRight, Download, RefreshCw, ShieldCheck, Target, Users, Wallet
 import { Button, Explain, Fold, PageHeader, RdPage } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
+import { canReadHomeDailyReport } from "@/lib/admin/b0-access";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeYesterdayCard, type HomeBusinessData, type HomeYesterday } from "@/app/_console/command-center/home";
@@ -35,10 +36,16 @@ type State = {
   business: Record<B0SummaryPeriod, Period>;
   current: { dev: { running: number; waiting: number; stopped: number; other: number; total: number }; withdrawProcessing: number; exchangeQueue: { depth: number; hours: number | null }; rewardPending: { people: number; items: number } };
 };
-type Root = { shell: { operator: string; phase: string }; states: Record<string, State>; variants: Record<string, { base: string; state?: Partial<State> }> };
+type Variant = {
+  base: string;
+  state?: Partial<State>;
+  access: { finance_d1_read: boolean; finance_d2_read: boolean; supportScopedReader: boolean; b6Menu: boolean };
+  reportPageReachable?: boolean;
+};
+type Root = { shell: { operator: string; phase: string }; states: Record<string, State>; variants: Record<string, Variant> };
 const FX = HOME_FIXTURES as unknown as Root;
 
-const STATES = ["data", "zero", "outflow", "noreport", "midnight", "deposit-only", "withdraw-only"] as const;
+const STATES = ["data", "zero", "outflow", "noreport", "midnight", "report-unpublished", "deposit-only", "withdraw-only"] as const;
 const PERIOD_KEYS: readonly B0SummaryPeriod[] = ["today", "week", "month", "all"];
 
 function dataset(name: string): State {
@@ -84,6 +91,13 @@ export function HomePreview() {
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
 
   const state = useMemo(() => dataset(stateName), [stateName]);
+  const variant = FX.variants[stateName];
+  const access = variant?.access;
+  const canReadDailyReport = !access || canReadHomeDailyReport(
+    access.finance_d1_read && access.finance_d2_read && !access.supportScopedReader,
+    access.b6Menu ? ["B6"] : [],
+  );
+  const reportHref = variant?.reportPageReachable === false ? undefined : "/overview/daily-report?month=2026-12";
   const show = {
     deposits: stateName !== "withdraw-only",
     withdrawals: stateName !== "deposit-only",
@@ -115,7 +129,7 @@ export function HomePreview() {
               pendingMode={rows.length ? "busy" : "calm"}
               business={<HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={businessData(state, period)} loading={false} error={null} onRetry={() => undefined} show={show} reserveFlowsBelow />}
               pending={<HomePending rows={rows} failures={0} loading={false} fund={fund} calmText={state.pending.emptyText} />}
-              yesterday={state.yesterday ? <HomeYesterdayCard report={yesterdayData(state.yesterday)} href="/overview/daily-report?month=2026-12" /> : undefined}
+              yesterday={canReadDailyReport && state.yesterday ? <HomeYesterdayCard report={yesterdayData(state.yesterday)} href={reportHref} /> : undefined}
               current={<HomeCurrent
                 clock={clock}
                 devices={ready({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped })}
