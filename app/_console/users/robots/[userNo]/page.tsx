@@ -1,3 +1,10 @@
+"use client";
+
+import { useParams } from "next/navigation";
+import { C7DetailShell } from "@/app/components/domain-views/c7/c7-detail-shell";
+
 export default function RobotDetailPage() {
-  return <><h1>机器人管理</h1><p>建设中</p></>;
+  const { userNo } = useParams<{ userNo: string }>();
+  const code = decodeURIComponent(userNo);
+  return <C7DetailShell key={code} userNo={code} />;
 }
