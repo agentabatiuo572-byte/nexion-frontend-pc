@@ -64,8 +64,8 @@
 .m6-page .m6-podium-row[data-count="1"] > .m6-podium { grid-column: span 1; --m6-cols: 1; }
 .m6-page .m6-podium-rest { margin: 0; padding-inline: var(--rd-space-4); grid-column: span 1; color: var(--rd-text-3); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .m6-page .m6-podium-row[data-count="1"] > .m6-podium-rest { grid-column: span 2; }
-.m6-page .m6-podium-more { display: flex; align-items: center; gap: var(--rd-space-1); margin: var(--rd-space-3) 0 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
-.m6-page .m6-podium-more .rd-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
+/* 标题行右侧的「还有 n 位并列，查看全部排名」：次文字色，不加箭头（VS-06）。 */
+.m6-page .m6-podium-panel .rd-panel-actions .rd-link { padding: 0; border: 0; background: none; font: inherit; font-size: var(--rd-text-aux); color: var(--rd-text-2); cursor: pointer; }
 
 /* 全部排名：搜索在面板标题行右边。 */
 .m6-page .m6-search { display: flex; align-items: center; gap: var(--rd-space-2); }
