@@ -2,28 +2,49 @@
 
 /**
  * 概览页签的写操作（画板 04 ②～⑧、13 ①②）：改资料抽屉和它的确认框、更换头像、重置登录密码和支付密码、踢下线、停用或恢复一个。
- * 每个框的 onConfirm 只到这里为止，发请求、读回、结果未知归 impl-c7cmd（TODO(impl-c7cmd)）；phase、error 由调用方传进来。
  * 输入的密码只在这个框的状态里，不进浏览器存储（PRD 第 6 节）。// audit-ok:password：给机器人模拟账号设密码是 PRD 第 2、6 节定的功能。
  */
 import { useEffect, useMemo, useRef, useState, type ChangeEvent } from "react";
 import { PenLine } from "lucide-react";
 import { Button, Change, CheckGroup, Check, Drawer, Field, Input, Select, Textarea } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
-import { INTERFACE_LANGUAGES, type RobotDetail, type RobotTag } from "@/lib/admin/robots-api";
+import { INTERFACE_LANGUAGES, robotReceiptScope, type RobotDetail, type RobotProfileRequest, type RobotTag } from "@/lib/admin/robots-api";
 import { businessStamp, formatBusinessDateTimeInput, parseBusinessDateTimeInput, parseBusinessTime } from "@/lib/admin/business-time";
-import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
+import { C7Confirm, C7RobotName, type C7ConfirmError } from "../../c7-confirm";
+import { toast } from "@/lib/store/ui";
+import type { InterfaceLanguageCode } from "@/lib/admin/platform-experience-client";
+import { c7CommandError, restoreC7AvatarFile, saveC7AvatarFile, useC7CommandDialog, type C7Operation, type C7Reopen } from "../../c7-command";
+import type { C7DetailReloadOptions } from "../../c7-detail-context";
 import { C7_TEXT } from "../../c7-text";
-import { C7_OVERVIEW_TEXT as T, C7_TAG_LABEL } from "./text";
+import { c7KickedToast, C7_OVERVIEW_TEXT as T, C7_TAG_LABEL } from "./text";
 
-export interface C7DialogResult {
-  phase?: C7ConfirmPhase;
-  error?: C7ConfirmError;
-}
-
-interface DialogProps extends C7DialogResult {
+export interface OverviewDialogProps {
   detail: RobotDetail;
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
+  reload: (options?: C7DetailReloadOptions) => Promise<boolean>;
+  writeBlocked?: string;
+  recovery?: C7Reopen;
+}
+
+export function overviewCommandMeta(detail: RobotDetail, object: string) {
+  const { userId, userNo, nickname } = detail;
+  return { targets: [{ userId, userNo, nickname }], origin: { page: "detail" as const, tab: "overview" as const }, object } satisfies Omit<C7Operation, "kind" | "args" | "scope">;
+}
+
+export function useOverviewWrite({ onClose, reload, writeBlocked, recovery }: OverviewDialogProps) {
+  const command = useC7CommandDialog(onClose);
+  return {
+    ...command,
+    initialNote: recovery?.original.args.body.operationNote,
+    retry: recovery?.mode === "retry" ? recovery.original : undefined,
+    writeBlocked,
+    done(message?: string) {
+      onClose();
+      if (message) toast.success(message);
+      void reload();
+    },
+  };
 }
 
 const robotFact = (detail: RobotDetail) => ({ label: T.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> });
@@ -54,9 +75,18 @@ function draftOf(detail: RobotDetail): ProfileDraft {
   };
 }
 
-export function C7ProfileDrawer({ detail, phase, error, onClose }: Omit<DialogProps, "returnFocus">) {
+export function C7ProfileDrawer(props: OverviewDialogProps) {
+  const { detail, onClose, recovery } = props;
+  const command = useOverviewWrite(props);
   const initial = useMemo(() => draftOf(detail), [detail]);
-  const [draft, setDraft] = useState(initial);
+  const [draft, setDraft] = useState(() => {
+    if (recovery?.original.kind !== "PROFILE") return initial;
+    const { registeredAt, ...fields } = recovery.original.args.body;
+    return {
+      ...initial, ...fields,
+      registeredAt: registeredAt ? formatBusinessDateTimeInput(parseBusinessTime(registeredAt)) : initial.registeredAt,
+    };
+  });
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [confirming, setConfirming] = useState(false);
   const saveRef = useRef<HTMLButtonElement>(null);
@@ -75,21 +105,22 @@ export function C7ProfileDrawer({ detail, phase, error, onClose }: Omit<DialogPr
   else if (detail.earliestPurchasedAt && vietnamDay(registered) > detail.earliestPurchasedAt) errors.registeredAt = `注册那天晚于最早购买日 ${detail.earliestPurchasedAt}，改到这天或更早`;
   const shown = (key: keyof ProfileDraft) => touched[key] ? errors[key] : undefined;
   const dirty = changed.length > 0;
-  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, phase === "submitting");
+  const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, command.phase === "submitting");
   const save = () => {
+    if (props.writeBlocked || !changed.length) return;
     if (Object.keys(errors).length) { setTouched({ nickname: true, registeredAt: true }); return; }
     setConfirming(true);
   };
 
   return (
     <>
-      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} title={T.editProfile} icon={PenLine} tone="role-other" busy={phase === "submitting"} keepOnControls={dirty}
+      <Drawer open onClose={leaveGuard.askClose} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} title={T.editProfile} icon={PenLine} tone="role-other" busy={command.phase === "submitting"} keepOnControls={dirty}
         sub={<>{detail.nickname} <span data-mono="">{detail.userNo}</span></>}
         footer={(
           <div className="rd-decision">
             <Button variant="secondary" onClick={leaveGuard.askClose}>{C7_TEXT.cancel}</Button>
             <span className="rd-decision-spacer" />
-            <Button ref={saveRef} variant="primary" disabledReason={changed.length ? undefined : "还没有改动"} onClick={save}>{T.save}</Button>
+            <Button ref={saveRef} variant="primary" disabledReason={props.writeBlocked ?? (changed.length ? undefined : "还没有改动")} onClick={save}>{T.save}</Button>
           </div>
         )}>
         <div className="c7-overview-form">
@@ -118,8 +149,11 @@ export function C7ProfileDrawer({ detail, phase, error, onClose }: Omit<DialogPr
         </div>
       </Drawer>
       {confirming && (
-        <C7ProfileConfirm detail={detail} initial={initial} draft={draft} changed={changed} phase={phase} error={error}
-          returnFocus={() => saveRef.current} onClose={() => setConfirming(false)} />
+        <C7ProfileConfirm detail={detail} initial={initial} draft={draft} changed={changed} command={command}
+          returnFocus={() => saveRef.current} onClose={() => {
+            if (command.phase === "unknown") onClose();
+            else { command.clear(); setConfirming(false); }
+          }} />
       )}
       <LeaveDialog guard={leaveGuard} />
     </>
@@ -152,7 +186,10 @@ function profileImpact(changed: readonly (keyof ProfileDraft)[], draft: ProfileD
   return `${app.join("，")}${tail}。`;
 }
 
-function C7ProfileConfirm({ detail, initial, draft, changed, phase, error, returnFocus, onClose }: DialogProps & { initial: ProfileDraft; draft: ProfileDraft; changed: (keyof ProfileDraft)[] }) {
+function C7ProfileConfirm({ detail, initial, draft, changed, command, returnFocus, onClose }:
+  Pick<OverviewDialogProps, "detail" | "returnFocus" | "onClose"> & {
+    initial: ProfileDraft; draft: ProfileDraft; changed: (keyof ProfileDraft)[]; command: ReturnType<typeof useOverviewWrite>;
+  }) {
   const facts = [
     robotFact(detail),
     ...changed.map((key) => ({ label: PROFILE_LABEL[key], value: <Change from={profileValue(key, initial)} to={profileValue(key, draft)} /> })),
@@ -160,11 +197,19 @@ function C7ProfileConfirm({ detail, initial, draft, changed, phase, error, retur
   ];
   return (
     <C7Confirm adjust title={`改「${detail.nickname}」的资料`} impact={profileImpact(changed, draft)} facts={facts} confirmLabel={T.profileConfirm}
-      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      phase={command.phase} error={command.error} blockedReason={command.writeBlocked} initialNote={command.initialNote}
+      returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): updateRobotProfile(detail.userId, { 只带 changed 里的字段（registeredAt 用 parseBusinessDateTimeInput 换成时刻）, operationNote: note }, key)，
-        // 成功后关抽屉并 reload()；拒绝写回 error，抽屉里的草稿保留（OP-31）。
-        void note;
+        const body: RobotProfileRequest = { operationNote: note };
+        if (changed.includes("nickname")) body.nickname = draft.nickname.trim();
+        if (changed.includes("language")) body.language = draft.language as InterfaceLanguageCode;
+        if (changed.includes("tags")) body.tags = draft.tags;
+        if (changed.includes("remark")) body.remark = draft.remark.trim();
+        if (changed.includes("registeredAt")) body.registeredAt = new Date(parseBusinessDateTimeInput(draft.registeredAt)).toISOString();
+        void command.submit<"PROFILE">({
+          ...overviewCommandMeta(detail, T.editProfile), kind: "PROFILE", scope: robotReceiptScope("PROFILE", detail.userId),
+          args: { userId: detail.userId, body },
+        }, { title: T.editProfile, writeBlocked: command.writeBlocked, onSuccess: () => command.done("已保存") });
       }} />
   );
 }
@@ -175,11 +220,19 @@ const AVATAR_TYPES = ["image/png", "image/jpeg", "image/webp"];
 const AVATAR_MAX = 2 * 1024 * 1024;
 const fileSize = (bytes: number) => bytes < 1024 * 1024 ? `${Math.max(1, Math.round(bytes / 1024))} KB` : `${(bytes / 1024 / 1024).toFixed(1).replace(/\.0$/, "")} MB`;
 
-export function C7AvatarConfirm({ detail, phase, error, returnFocus, onClose }: DialogProps) {
+export function C7AvatarConfirm(props: OverviewDialogProps) {
+  const { detail, returnFocus, onClose, recovery } = props;
+  const command = useOverviewWrite(props);
   const input = useRef<HTMLInputElement>(null);
   const [picked, setPicked] = useState<{ file: File; url: string } | null>(null);
   const [problem, setProblem] = useState<string>();
   useEffect(() => () => { if (picked) URL.revokeObjectURL(picked.url); }, [picked]);
+
+  useEffect(() => {
+    if (recovery?.original.kind !== "AVATAR") return;
+    const file = restoreC7AvatarFile(recovery.original.args.body.file);
+    setPicked({ file, url: URL.createObjectURL(file) });
+  }, [recovery]);
 
   const choose = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -202,12 +255,14 @@ export function C7AvatarConfirm({ detail, phase, error, returnFocus, onClose }: 
   ] : [])];
   return (
     <C7Confirm adjust title={`更换「${detail.nickname}」的头像`} impact={T.avatarImpact} facts={facts} confirmLabel={T.avatarConfirm}
-      blockedReason={picked ? undefined : "先选一张图片"}
-      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      blockedReason={props.writeBlocked ?? (picked ? undefined : "先选一张图片")}
+      phase={command.phase} error={command.error} initialNote={command.initialNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): uploadRobotAvatar(detail.userId, { file: picked.file, operationNote: note }, key)，成功后 reload()；
-        // 上传失败保留这张图给重试（OP-113）。
-        void note;
+        if (!picked) return;
+        void command.submit<"AVATAR">(async () => ({
+          ...overviewCommandMeta(detail, T.changeAvatar), kind: "AVATAR", scope: robotReceiptScope("AVATAR", detail.userId),
+          args: { userId: detail.userId, body: { file: await saveC7AvatarFile(picked.file), operationNote: note } },
+        }), { title: T.changeAvatar, writeBlocked: props.writeBlocked, onSuccess: () => command.done("已更换头像") });
       }}>
       <div className="rd-form-field">
         <div className="c7-overview-pick">
@@ -238,21 +293,34 @@ function pinProblem(value: string) {
   return undefined;
 }
 
-export function C7PasswordConfirm({ kind, detail, phase, error, returnFocus, onClose }: DialogProps & { kind: "login" | "pin" }) {
+export function C7PasswordConfirm(props: OverviewDialogProps & { kind: "login" | "pin" }) {
+  const { kind, detail, returnFocus, onClose, writeBlocked } = props;
+  const command = useOverviewWrite(props);
   const [value, setValue] = useState("");
   const [left, setLeft] = useState(false);
   const login = kind === "login";
   const problem = value ? (login ? loginProblem(value, detail.phoneFull) : pinProblem(value)) : undefined;
   const shownProblem = left ? problem : undefined;
+  const object = login ? T.resetLogin : T.resetPin;
+  const password = login ? "loginPassword" : "paymentPin";
   return (
     <C7Confirm adjust title={`重置「${detail.nickname}」的${login ? T.loginPassword : T.paymentPin}`} impact={login ? T.loginImpact : T.pinImpact}
       facts={[robotFact(detail)]} confirmLabel={T.resetConfirm}
-      blockedReason={!value ? (login ? T.loginBlocked : T.pinBlocked) : problem ? problem : undefined}
-      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      blockedReason={writeBlocked ?? (!value ? (login ? T.loginBlocked : T.pinBlocked) : problem)}
+      phase={command.phase} error={command.error} initialNote={command.initialNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): resetRobotPasswords(detail.userId, { loginPassword | paymentPin: value, operationNote: note }, key)；
-        // 密码不存浏览器，结果未知后要重试时请运营重新输入（PRD 第 6 节）。
-        void note;
+        if (!value || problem) return;
+        void command.submit<"PASSWORDS">({
+          ...overviewCommandMeta(detail, object), kind: "PASSWORDS", scope: robotReceiptScope("PASSWORDS", detail.userId),
+          args: { userId: detail.userId, password, body: { operationNote: note } },
+        }, {
+          title: object, retry: command.retry, writeBlocked, passwords: { [password]: value },
+          onSuccess: () => command.done(login ? "登录密码已重置" : "支付密码已重置"),
+          onRejected: (code, text) => {
+            const error = c7CommandError(code, object, text);
+            return { ...error, final: !!command.retry || error.final };
+          },
+        });
       }}>
       <Field label={login ? T.newLogin : T.newPin} required error={shownProblem} help={shownProblem ? undefined : login ? T.loginRule : T.pinRule}>
         <Input type="password" autoComplete="new-password" inputMode={login ? undefined : "numeric"} maxLength={login ? 64 : 6}
@@ -265,30 +333,50 @@ export function C7PasswordConfirm({ kind, detail, phase, error, returnFocus, onC
 
 /* ───────── 踢下线（画板 04 ⑧） ───────── */
 
-export function C7KickConfirm({ detail, phase, error, returnFocus, onClose }: DialogProps) {
+export function C7KickConfirm(props: OverviewDialogProps) {
+  const { detail, returnFocus, onClose, writeBlocked } = props;
+  const command = useOverviewWrite(props);
   return (
     <C7Confirm title={`让「${detail.nickname}」下线`} impact={T.kickImpact} facts={[robotFact(detail)]} confirmLabel={T.kickConfirm}
-      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      phase={command.phase} error={command.error} blockedReason={writeBlocked} initialNote={command.initialNote}
+      returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): revokeRobotSessions(detail.userId, key, { operationNote: note })，成功后 c7KickedToast(result.revokedSessions)（画板 04 ⑨）。
-        void note;
+        void command.submit<"SESSIONS_REVOKE">({
+          ...overviewCommandMeta(detail, T.kick), kind: "SESSIONS_REVOKE", scope: robotReceiptScope("SESSIONS_REVOKE", detail.userId),
+          args: { userId: detail.userId, body: { operationNote: note } },
+        }, { title: T.kick, writeBlocked, onSuccess: ({ revokedSessions }) => { c7KickedToast(revokedSessions); command.done(); } });
       }} />
   );
 }
 
 /* ───────── 停用、恢复一个（画板 13 ①②，单个用 C7Confirm） ───────── */
 
-export function C7StatusConfirm({ detail, phase, error, returnFocus, onClose }: DialogProps) {
-  const disabling = detail.status === "ENABLED";
+export function C7StatusConfirm(props: OverviewDialogProps) {
+  const { detail, returnFocus, onClose, writeBlocked, recovery } = props;
+  const command = useOverviewWrite(props);
+  const [resultError, setResultError] = useState<C7ConfirmError>();
+  const disabling = recovery?.original.kind === "STATUS"
+    ? recovery.original.args.body.action === "DISABLE" : detail.status === "ENABLED";
+  const label = disabling ? T.disable : T.enable;
+  const already = disabling ? detail.status === "DISABLED" : detail.status === "ENABLED";
   return (
-    <C7Confirm title={`${disabling ? T.disable : T.enable}「${detail.nickname}」`} impact={disabling ? T.disableImpact : T.enableImpact}
+    <C7Confirm title={`${label}「${detail.nickname}」`} impact={disabling ? T.disableImpact : T.enableImpact}
       facts={[robotFact(detail), { label: T.status, value: <Change from={disabling ? T.enabled : T.disabled} to={disabling ? T.disabled : T.enabled} /> }]}
       confirmLabel={disabling ? T.disableConfirm : T.enableConfirm}
-      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      phase={command.phase} error={command.error ?? resultError} initialNote={command.initialNote}
+      blockedReason={writeBlocked ?? (already ? (disabling ? T.disabled : T.enabled) : undefined)}
+      returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): setRobotStatus({ userIds: [detail.userId], action: disabling ? "DISABLE" : "ENABLE", operationNote: note }, key)，成功后 reload()。
-        void note;
+        const body = { userIds: [detail.userId], action: disabling ? "DISABLE" as const : "ENABLE" as const, operationNote: note };
+        void command.submit<"STATUS">({
+          ...overviewCommandMeta(detail, label), kind: "STATUS", scope: robotReceiptScope("STATUS", body),
+          args: { body },
+        }, { title: label, writeBlocked, onSuccess: ({ succeeded, failed }) => {
+          if (failed.length) {
+            setResultError({ ...c7CommandError(failed[0].code, label), final: true });
+            void props.reload();
+          } else command.done(succeeded.length ? (disabling ? T.disabled : T.enabled) : undefined);
+        } });
       }} />
   );
 }
-

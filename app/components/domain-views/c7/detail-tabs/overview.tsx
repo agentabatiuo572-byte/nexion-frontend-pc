@@ -6,13 +6,13 @@
  * writeBlocked 有值时（有结果未知待核对，OP-93 第 2 条）按钮停用，原因在「账户操作」标题行常显一次（OP-126）。
  * 每个写操作只做到确认框（overview/dialogs.tsx、overview/phone-reassign.tsx），发请求归 impl-c7cmd。
  */
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { Button, Fact, Facts, Panel, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { INTERFACE_LANGUAGES } from "@/lib/admin/robots-api";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useC7Detail } from "../c7-detail-context";
-import { C7Avatar, C7AvatarConfirm, C7KickConfirm, C7PasswordConfirm, C7ProfileDrawer, C7StatusConfirm, type C7DialogResult } from "./overview/dialogs";
+import { C7Avatar, C7AvatarConfirm, C7KickConfirm, C7PasswordConfirm, C7ProfileDrawer, C7StatusConfirm } from "./overview/dialogs";
 import { C7PhoneReassignConfirm } from "./overview/phone-reassign";
 import { C7_OVERVIEW_TEXT as T, C7_TAG_LABEL } from "./overview/text";
 import "./overview.css";
@@ -20,13 +20,27 @@ import "./overview.css";
 type Dialog = "profile" | "avatar" | "login" | "pin" | "kick" | "reassign" | "status";
 
 export function C7OverviewTab() {
-  const { detail, canWrite, writeBlocked } = useC7Detail();
+  const { detail, canWrite, writeBlocked, readBlocked, reload, recovery, clearRecovery } = useC7Detail();
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [result, setResult] = useState<C7DialogResult>({});
   const trigger = useRef<HTMLElement | null>(null);
-  const open = (next: Dialog) => (event: { currentTarget: HTMLElement }) => { trigger.current = event.currentTarget; setResult({}); setDialog(next); };
-  const close = () => setDialog(null);
-  const shared = { detail, ...result, returnFocus: () => trigger.current, onClose: close };
+  const original = recovery?.original;
+  const restoredDialog: Dialog | undefined = original?.kind === "PROFILE" ? "profile"
+    : original?.kind === "AVATAR" ? "avatar"
+    : original?.kind === "PASSWORDS" ? (original.args.password === "loginPassword" ? "login" : "pin")
+    : original?.kind === "SESSIONS_REVOKE" ? "kick"
+    : original?.kind === "PHONE_REASSIGN" ? "reassign"
+    : original?.kind === "STATUS" ? "status" : undefined;
+  useEffect(() => {
+    if (restoredDialog) setDialog(restoredDialog);
+  }, [restoredDialog, original?.commandKey]);
+  const open = (next: Dialog) => (event: { currentTarget: HTMLElement }) => {
+    if (!canWrite || writeBlocked) return;
+    trigger.current = event.currentTarget;
+    clearRecovery();
+    setDialog(next);
+  };
+  const close = () => { setDialog(null); clearRecovery(); };
+  const shared = { detail, writeBlocked: recovery?.mode === "retry" ? readBlocked : writeBlocked, reload, recovery, returnFocus: () => trigger.current, onClose: close };
 
   const action = (label: string, next: Dialog) => canWrite && (
     <Button size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open(next)}>{label}</Button>
@@ -82,12 +96,12 @@ export function C7OverviewTab() {
         </Table>
       </Panel>
 
-      {dialog === "profile" && <C7ProfileDrawer {...shared} />}
-      {dialog === "avatar" && <C7AvatarConfirm {...shared} />}
-      {(dialog === "login" || dialog === "pin") && <C7PasswordConfirm kind={dialog} {...shared} />}
-      {dialog === "kick" && <C7KickConfirm {...shared} />}
-      {dialog === "reassign" && <C7PhoneReassignConfirm {...shared} />}
-      {dialog === "status" && <C7StatusConfirm {...shared} />}
+      {canWrite && dialog === "profile" && <C7ProfileDrawer key={original?.commandKey} {...shared} />}
+      {canWrite && dialog === "avatar" && <C7AvatarConfirm {...shared} />}
+      {canWrite && (dialog === "login" || dialog === "pin") && <C7PasswordConfirm key={original?.commandKey} kind={dialog} {...shared} />}
+      {canWrite && dialog === "kick" && <C7KickConfirm {...shared} />}
+      {canWrite && dialog === "reassign" && <C7PhoneReassignConfirm {...shared} />}
+      {canWrite && dialog === "status" && <C7StatusConfirm {...shared} />}
     </div>
   );
 }

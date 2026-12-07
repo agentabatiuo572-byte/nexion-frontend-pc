@@ -20,13 +20,14 @@ import {
 import { useToast } from "@/app/components/domain-views/design-kit";
 import { useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { formatAdminApiError } from "@/lib/admin/error-messages";
-import { businessStamp, businessZone, parseBusinessDateTimeInput } from "@/lib/admin/business-time";
+import { businessStamp, businessZone, formatBusinessDateTimeInput, parseBusinessDateTimeInput, parseBusinessTime } from "@/lib/admin/business-time";
 import {
-  fetchRobotOptions, fetchRobots, INTERFACE_LANGUAGES,
+  fetchRobotOptions, fetchRobots, INTERFACE_LANGUAGES, robotReceiptScope,
   type CreateRobotRequest, type RobotDetail, type RobotRef, type RobotTag,
 } from "@/lib/admin/robots-api";
 import type { InterfaceLanguageCode } from "@/lib/admin/platform-experience-client";
-import { C7Confirm, type C7ConfirmError, type C7ConfirmPhase } from "./c7-confirm";
+import { C7Confirm, type C7ConfirmError } from "./c7-confirm";
+import { c7CommandError, useC7CommandDialog, type C7Reopen } from "./c7-command";
 import "./c7-create-drawer.css";
 
 /** 「给它建下级」传当前机器人：上级预填为它，有专属客服、用途标签的一并预填（PRD §6.3）。RobotDetail 可以直接传。 */
@@ -35,6 +36,8 @@ export type C7CreateSponsor = RobotRef & { supportAgent?: { id: number; name: st
 export interface C7CreateDrawerProps {
   /** 预填的上级（团队页签「给它建下级」传当前机器人）；列表页头打开时不传。 */
   sponsor?: C7CreateSponsor;
+  recovery?: C7Reopen<"CREATE">;
+  writeBlocked?: string;
   onClose: () => void;
   /** 建成后（读回详情）交给外框，外框跳到它的详情页。 */
   onCreated: (userNo: string) => void;
@@ -190,13 +193,24 @@ function createRequest(form: Form, note: string): CreateRobotRequest {
 
 type Phase = "form" | "confirm";
 
-export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerProps) {
-  const [form, setForm] = useState<Form>(() => initialForm(sponsor));
+export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlocked }: C7CreateDrawerProps) {
+  const [form, setForm] = useState<Form>(() => {
+    const initial = initialForm(sponsor);
+    if (!recovery) return initial;
+    const body = recovery.original.args.body;
+    const savedSponsor = recovery.original.draft as RobotRef | undefined;
+    return {
+      ...initial, nickname: body.nickname, language: body.language, supportAgentId: String(body.supportAgentId),
+      sponsor: savedSponsor ?? null, sponsorText: savedSponsor?.nickname ?? "", tags: body.tags ?? [], remark: body.remark ?? "",
+      registeredAt: body.registeredAt ? formatBusinessDateTimeInput(parseBusinessTime(body.registeredAt)).replace("T", " ") : "",
+    };
+  });
   const initial = useRef(form);
   const [touched, setTouched] = useState<Partial<Record<FieldKey, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
   const [phase, setPhase] = useState<Phase>("form");
-  const [confirmPhase, setConfirmPhase] = useState<C7ConfirmPhase>("idle");
+  const command = useC7CommandDialog(onClose);
+  const confirmPhase = command.phase;
   const [rejection, setRejection] = useState<string | null>(null);
   const [options, setOptions] = useState<Options | null>(null);
   const [optionsFailed, setOptionsFailed] = useState(false);
@@ -261,7 +275,8 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
   const set = <K extends keyof Form>(key: K, value: Form[K]) => setForm((current) => ({ ...current, [key]: value }));
   const missing = !form.nickname.trim() || !form.supportAgentId || !form.loginPassword || !form.paymentPin;
   const invalid = Object.values(issues).some(Boolean);
-  const blockedReason = !options ? T.blockedOptions : missing ? T.blockedMissing : invalid ? T.blockedInvalid : undefined;
+  const retry = recovery?.mode === "retry" ? recovery.original : undefined;
+  const blockedReason = writeBlocked ?? (!options ? T.blockedOptions : missing ? T.blockedMissing : invalid ? T.blockedInvalid : undefined);
   // 上级搜索框里只打了字、没选中的不算填过（rd：搜索框不算填内容）；选中的上级算。
   const comparable = (value: Form) => JSON.stringify({ ...value, sponsorText: "" });
   const dirty = comparable(form) !== comparable(initial.current);
@@ -280,13 +295,14 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
 
   const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, confirmPhase === "submitting");
   const leave = () => { if (confirmPhase === "submitting") return; leaveGuard.askClose(); };
-  const backToForm = () => { setRejection(null); setConfirmPhase("idle"); setPhase("form"); };
+  const backToForm = () => { setRejection(null); command.clear(); setPhase("form"); };
   // impl-c7cmd 建成后（读回 RobotDetail）调这一句：提示「已创建机器人「…」」，外框跳到它的详情页（画板 03 ④）。
   const succeeded = (detail: Pick<RobotDetail, "nickname" | "userNo">) => { toast(T.created(detail.nickname), "success"); onCreated(detail.userNo); };
 
   const rejectionError: C7ConfirmError | undefined = rejection ? {
     title: T.rejectedTitle,
     text: formatAdminApiError(rejection, "", "write"),
+    final: !!retry || rejection === "ROBOT_PHONE_RANGE_EXHAUSTED" || rejection === "ROBOT_NOT_FOUND",
     action: FIELD_REJECTIONS.has(rejection) ? <Button size="sm" onClick={backToForm}>{T.backToForm}</Button> : undefined,
   } : undefined;
 
@@ -295,7 +311,7 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
       <Drawer open title={T.title} icon={Plus} busy={confirmPhase === "submitting"} keepOnControls={dirty} onPointerDownOutside={leaveGuard.keepDraftForLeaveLink} onClose={leave}
         footer={<Decision others={<Button onClick={leave}>{T.cancel}</Button>}
           primary={<Button ref={submitButton} variant="primary" disabledReason={blockedReason} onBlockedClick={() => setSubmitted(true)}
-            onClick={() => { setRejection(null); setPhase("confirm"); }}>{T.submit}</Button>} />}>
+            onClick={() => { if (blockedReason) return; command.clear(); setRejection(null); setPhase("confirm"); }}>{T.submit}</Button>} />}>
         <div className="c7-create-form">
           {optionsFailed && (
             <p className="c7-create-options-failed" role="alert">
@@ -373,15 +389,27 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated }: C7CreateDrawerPr
           ]}
           confirmLabel={T.confirmLabel}
           phase={confirmPhase}
-          error={rejectionError}
+          error={rejectionError ?? command.error}
+          initialNote={recovery?.original.args.body.operationNote}
+          blockedReason={writeBlocked}
           returnFocus={() => submitButton.current}
           // 结果未知时「关闭」连抽屉一起关：密码不留在页面上，列表的待确认条接着核对（OP-93、PRD §7）。
           onCancel={() => { if (confirmPhase === "unknown") onClose(); else backToForm(); }}
           onConfirm={(note) => {
-            // TODO(impl-c7cmd)：先存原操作（OP-92，密码不存），setConfirmPhase("submitting")，
-            // createRobot(createRequest(form, note), newRobotCommandKey())：
-            //   成功 → succeeded(detail)；业务拒绝 → setRejection(code)、setConfirmPhase("idle")；结果未知 → setConfirmPhase("unknown")。
-            void createRequest(form, note);
+            if (blockedReason) return;
+            const { loginPassword, paymentPin, ...body } = createRequest(form, note);
+            void command.submit<"CREATE">({
+              kind: "CREATE", scope: robotReceiptScope("CREATE"), args: { body },
+              origin: sponsor ? { page: "detail", tab: "team" } : { page: "list" },
+              targets: sponsor ? [{ userId: sponsor.userId, userNo: sponsor.userNo, nickname: sponsor.nickname }] : [],
+              object: T.confirmTitle(body.nickname), draft: form.sponsor ?? undefined,
+            }, {
+              title: T.rejectedTitle, retry, writeBlocked, passwords: { loginPassword, paymentPin }, onSuccess: succeeded,
+              onRejected: (code, text) => {
+                setRejection(code || null);
+                return c7CommandError(code, T.rejectedTitle, text);
+              },
+            });
           }}
         />
       )}

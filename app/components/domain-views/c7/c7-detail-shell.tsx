@@ -15,14 +15,17 @@ import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { tabPath } from "@/lib/nav/page-tab-record";
 import { useReach } from "@/lib/nav/use-reach";
-import { fetchRobotDetail, type RobotDetail } from "@/lib/admin/robots-api";
+import { fetchRobotDetail, type RobotDetail, type RobotStatusResult } from "@/lib/admin/robots-api";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
 import { C7DetailContext, type C7DetailReloadOptions, type C7DetailTab } from "./c7-detail-context";
 import { C7_DETAIL_TABS } from "./detail-tabs/registry";
-import { C7PendingBar, c7PendingLocks } from "./c7-pending-bar";
+import { C7PendingBar } from "./c7-pending-bar";
+import { completeC7Readback, type C7Reopen } from "./c7-command";
+import { FUNDS_TEXT } from "./detail-tabs/funds/text";
+import { useC7StatusFlow } from "./list/batch-status";
 import { useC7PendingItems } from "./c7-pending-source";
 import { C7PhoneNotice } from "./c7-phone-notice";
 import { useC7CreateEntry } from "./c7-create-entry";
@@ -81,7 +84,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   const [tab, setTab] = useState<C7DetailTab>(() => readDetailTab(searchStr));
   const backHref = safeListReturnTo(searchStr);
   const tabIds = useTabIds();
-  const create = useC7CreateEntry();
+  const [recovery, setRecovery] = useState<C7Reopen>();
   const loadSeq = useRef(0);
   const loadController = useRef<AbortController | null>(null);
   const lastWrittenTab = useRef<C7DetailTab | null>(null);
@@ -112,6 +115,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
       const detail = await fetchRobotDetail(userNo, controller.signal);
       if (controller.signal.aborted || seq !== loadSeq.current) return false;
       setRead({ kind: "ready", detail, at: Date.now(), stale: false });
+      completeC7Readback((row) => row.targets.some((target) => target.userId === detail.userId));
       return true;
     } catch (error) {
       if (controller.signal.aborted || seq !== loadSeq.current) return false;
@@ -156,7 +160,29 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   }, [pathname, read, reportTabRead]);
 
   const detail = read.kind === "ready" ? read.detail : null;
-  const pending = useC7PendingItems({ page: "detail", userId: detail?.userId ?? 0 });
+  const staleReason = read.kind === "ready" && read.stale ? FUNDS_TEXT.staleTitle(businessClock(read.at)) : undefined;
+  const readBlocked = staleReason ?? (reloading ? "正在加载…" : undefined);
+  const status = useC7StatusFlow({ canWrite, readBlocked, onSettled: () => { void load(); } });
+  const pending = useC7PendingItems({ page: "detail", userId: detail?.userId ?? 0 }, {
+    onReadback: () => load(),
+    onReopen: (request) => {
+      if (request.original.kind === "CREATE") {
+        create.reopen({ ...request, original: request.original });
+      } else if (request.original.kind === "STATUS" && request.original.origin.page === "list") {
+        status.reopen({ ...request, original: request.original });
+      } else if (request.original.origin.page === "detail") {
+        setRecovery(request);
+        selectTab(request.original.origin.tab);
+      }
+    },
+    onReplay: (original, value, key) => {
+      if (original.kind === "STATUS" && original.origin.page === "list") {
+        status.showReplay({ original, result: value as RobotStatusResult, key });
+      }
+    },
+  });
+  const writeBlocked = readBlocked ?? (pending.locked ? C7_TEXT.writeLocked : undefined);
+  const create = useC7CreateEntry(readBlocked);
   const back = <Link href={backHref} prefetch={false}><ArrowLeft size={14} aria-hidden /> {C7_TEXT.back}</Link>;
 
   if (read.kind === "denied") return <C7NoAccess />;
@@ -175,7 +201,6 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
     );
   }
 
-  const locked = c7PendingLocks(pending.items);
   const inventory = Math.max(0, detail.deviceCount - detail.slots.used);
   const ActivePanel = (C7_DETAIL_TABS.find((entry) => entry.id === tab) ?? C7_DETAIL_TABS[0]).Panel;
   return (
@@ -197,7 +222,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           { label: "注册时间", value: formatBusinessTimeCompact(detail.registeredAt) },
         ]} />
       <C7PendingBar items={pending.items} canWrite={canWrite} onAction={(item, action) => action === "open-logs" ? selectTab("logs") : pending.onAction(item, action)} />
-      <C7PhoneNotice detail={detail} canWrite={canWrite} writeBlocked={locked ? C7_TEXT.writeLocked : undefined} reload={() => void load()} />
+      <C7PhoneNotice detail={detail} canWrite={canWrite} writeBlocked={writeBlocked} reload={load} />
       <StatBand label="机器人汇总">
         <Stat label="USDT 余额" value={amountDisplay(detail.usdt)} unit="USDT" tone="role-1" icon={Wallet} />
         <Stat label="UVT 余额" value={amountDisplay(detail.uvt)} unit="UVT" tone="role-1" icon={Wallet} />
@@ -211,13 +236,15 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
         <C7DetailContext.Provider value={{
           detail, loadedAt: read.kind === "ready" ? read.at : Date.now(), stale: read.kind === "ready" && read.stale,
           staleLine: read.kind === "ready" ? read.staleLine : undefined,
-          canWrite, writeBlocked: locked ? C7_TEXT.writeLocked : undefined, reload: load, reloading,
+          canWrite, writeBlocked, reload: load, reloading, readBlocked,
+          recovery, clearRecovery: () => setRecovery(undefined),
           openTab: selectTab, openCreate: create.openCreate,
         }}>
           <ActivePanel />
         </C7DetailContext.Provider>
       </div>
       {create.drawer}
+      {status.node}
     </RdPage>
   );
 }

@@ -11,22 +11,25 @@
  * flow.open({ action: "DISABLE", rootUserId: row.userId, scope: "TREE" }, row);
  * return <>{…}{flow.node}</>;
  *
- * 这里只读预览（previewRobotStatus，只读、不带幂等键）。提交、读回、结果未知归 impl-c7cmd（TODO(impl-c7cmd)）：
- * 确认框的 phase、error，结果面板的 result、commandKey 都由 setFlow 填进来，样子已经做好。
+ * 预览只读、不带幂等键，提交由 C7 命令流程保存和恢复。
  */
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { Ban, CircleCheck, CircleDot, Network } from "lucide-react";
 import { Button, Change, Fact, Facts, Fold, Modal, StatusTag } from "@/app/components/rd";
 import {
-  previewRobotStatus, type RobotRef, type RobotStatusPreview, type RobotStatusPreviewRequest, type RobotStatusResult,
+  previewRobotStatus, robotReceiptScope, type RobotStatusRequest, type RobotRef, type RobotStatusPreview, type RobotStatusPreviewRequest, type RobotStatusResult,
 } from "@/lib/admin/robots-api";
+import { toast } from "@/lib/store/ui";
 import { fmtNum } from "@/lib/format";
-import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmFact, type C7ConfirmPhase } from "../c7-confirm";
+import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmFact } from "../c7-confirm";
+import { c7RowLock, useC7CommandDialog, useC7CommandJournal, type C7Original, type C7Reopen } from "../c7-command";
 import { C7_OVERVIEW_TEXT } from "../detail-tabs/overview/text";
 import "./batch-status.css";
 
 type Action = RobotStatusPreviewRequest["action"];
 type Scope = "one" | "checked" | "tree";
+type StatusDraft = { request: RobotStatusPreviewRequest; subject?: C7StatusSubject; already?: RobotRef[] };
+export type C7StatusReplay = { original: C7Original<"STATUS">; result: RobotStatusResult; key: string };
 /** 列表行里带过来的对象：标题、「机器人」一行和单个的「状态」前后值用。 */
 export interface C7StatusSubject { nickname: string; userNo: string }
 
@@ -154,8 +157,7 @@ export type C7StatusFlowState =
     request: RobotStatusPreviewRequest;
     subject?: C7StatusSubject;
     preview: PreviewRead;
-    phase?: C7ConfirmPhase;
-    error?: C7ConfirmError;
+    initialNote?: string;
   }
   | {
     /** 逐个结果（画板 13 ⑦）：impl-c7cmd 拿到 setRobotStatus 的读回后填。 */
@@ -172,14 +174,20 @@ export type C7StatusFlowState =
     subject?: C7StatusSubject;
     failed: readonly RobotRef[];
     succeededCount: number;
-    phase?: C7ConfirmPhase;
-    error?: C7ConfirmError;
+
   };
 
-export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; onSettled?: () => void }) {
+export function useC7StatusFlow({ canWrite, onSettled, readBlocked }: {
+  canWrite: boolean; onSettled?: () => void; readBlocked?: string;
+}) {
   const [flow, setFlow] = useState<C7StatusFlowState | null>(null);
   const [readKey, setReadKey] = useState(0);
   const trigger = useRef<HTMLElement | null>(null);
+  const command = useC7CommandDialog(() => setFlow(null));
+  const { originals } = useC7CommandJournal();
+  const lockReason = (targets: readonly RobotRef[], rootId?: number) => readBlocked
+    ?? (rootId ? c7RowLock(originals, rootId) : undefined)
+    ?? targets.map((target) => c7RowLock(originals, target.userId)).find(Boolean);
 
   const open = useCallback((request: RobotStatusPreviewRequest, subject?: C7StatusSubject) => {
     trigger.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
@@ -199,13 +207,61 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
   }, [confirmRequest, readKey]);
 
   const returnFocus = useCallback(() => (trigger.current?.isConnected ? trigger.current : null), []);
-  const close = () => setFlow(null);
+  const close = () => { command.clear(); setFlow(null); };
   /** 已经有过一次提交（结果面板、重试）后关掉：清勾选、重读列表，让已成功的人显示成新状态。 */
-  const done = () => { setFlow(null); onSettled?.(); };
+  const done = () => { close(); onSettled?.(); };
+
+  const reopen = (recovery: C7Reopen<"STATUS">) => {
+    const draft = recovery.original.draft as StatusDraft | undefined;
+    if (!draft) return;
+    command.clear();
+    setFlow({ ...draft, step: "confirm", initialNote: recovery.original.args.body.operationNote, preview: { kind: "loading" } });
+  };
+
+  function showResult(draft: StatusDraft, result: RobotStatusResult, commandKey: string) {
+    const { request, subject, already = [] } = draft;
+    const scope = scopeOf(request, subject);
+    const skipped = [
+      ...result.skipped,
+      ...already.filter((row) => !result.skipped.some((skip) => skip.userId === row.userId))
+        .map((row) => ({ ...row, reason: request.action === "DISABLE" ? "ALREADY_DISABLED" : "ALREADY_ENABLED" })),
+    ];
+    if (scope === "one" && result.succeeded.length === 1) {
+      toast.success(stateOf(request.action), result.succeeded[0].nickname);
+      close();
+    } else setFlow({ step: "result", request, subject, result: { ...result, skipped }, commandKey });
+    onSettled?.();
+  }
+
+  const showReplay = ({ original, result, key }: C7StatusReplay) => {
+    showResult((original.draft as StatusDraft | undefined) ?? { request: original.args.body }, result, key);
+  };
+
+  function submit(body: RobotStatusRequest, draft: StatusDraft, targets: readonly RobotRef[], writeBlocked?: string) {
+    if (!canWrite || !targets.length || writeBlocked) return;
+    const { request, subject } = draft;
+    const scope = scopeOf(request, subject);
+    const action = body.action;
+    const refs = [...targets];
+    if (body.rootUserId && subject && !refs.some((target) => target.userId === body.rootUserId)) {
+      refs.push({ ...subject, userId: body.rootUserId });
+    }
+    void command.submit<"STATUS">({
+      kind: "STATUS", scope: robotReceiptScope("STATUS", body), args: { body },
+      origin: { page: "list" }, targets: refs, draft,
+      object: C7_STATUS_TEXT.pendingObject(scope, action, targets.length, subject?.nickname ?? targets[0].nickname),
+      unknownLine: C7_STATUS_TEXT.pendingLine(targets.length, unitOf(scope)),
+      rowLock: C7_STATUS_TEXT.rowLocked(scope, action),
+    }, {
+      title: verbOf(action), writeBlocked,
+      onSuccess: (result, key) => showResult(draft, result, key),
+      onRejected: (_, text) => c7StatusRejected(action, text),
+    });
+  }
 
   let node: ReactNode = null;
   if (flow?.step === "confirm") {
-    const { request, subject, preview, phase, error } = flow;
+    const { request, subject, preview, initialNote } = flow;
     const scope = scopeOf(request, subject);
     const unit = unitOf(scope);
     const action = request.action;
@@ -245,18 +301,15 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
         lead={lead}
         facts={facts}
         confirmLabel={T.confirm(scope, action, targets.length)}
-        blockedReason={preview.kind !== "loading" ? undefined : scope === "one" ? T.loadingOne : T.loadingBlocked}
-        error={error ?? readError}
-        phase={phase}
+        blockedReason={lockReason(targets, request.rootUserId) ?? (preview.kind !== "loading" ? undefined : scope === "one" ? T.loadingOne : T.loadingBlocked)}
+        error={command.error ?? readError}
+        phase={command.phase}
+        initialNote={initialNote}
         returnFocus={returnFocus}
         onCancel={close}
         onConfirm={(note) => {
-          // TODO(impl-c7cmd): newRobotCommandKey() 存好原操作（OP-92）后 setRobotStatus(提交体, key)。
-          //   一个、按团队树：提交体就是 request；勾选的：只发 targets（OP-102），{ action, userIds: targets.map(t => t.userId), operationNote: note }。
-          //   待确认的 scope 用 robotReceiptScope("STATUS", 提交体)，待确认条的对象和那句话用 C7_STATUS_TEXT.pendingObject / pendingLine。
-          //   一个：成功后提示并 onSettled()；勾选的、按团队树：setFlow({ step: "result", request, subject, result, commandKey: key })。
-          //   整次被拒：setFlow({ ...flow, phase: "idle", error: c7StatusRejected(action, 原因) })；结果未知：phase "unknown"。
-          void note;
+          const selection = request.scope === "TREE" ? request : { action, userIds: targets.map((row) => row.userId) };
+          submit({ ...selection, operationNote: note }, { request, subject, already }, targets, lockReason(targets, request.rootUserId));
         }}
       >
         {preview.kind === "loading" && scope !== "one" && <p className="c7b-loading" role="status">{T.loading}</p>}
@@ -279,7 +332,7 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
         footer={<>
           <Button variant={result.failed.length > 0 && canWrite ? "secondary" : "primary"} onClick={done}>{T.ok}</Button>
           {result.failed.length > 0 && canWrite && (
-            <Button variant="primary" onClick={() => setFlow({ step: "retry", request, subject, failed: result.failed, succeededCount: result.succeeded.length })}>
+            <Button variant="primary" onClick={() => { command.clear(); setFlow({ step: "retry", request, subject, failed: result.failed, succeededCount: result.succeeded.length }); }}>
               {T.retryFailed(result.failed.length, unit)}
             </Button>
           )}
@@ -313,7 +366,7 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
       </Modal>
     );
   } else if (flow?.step === "retry") {
-    const { request, subject, failed, succeededCount, phase, error } = flow;
+    const { request, subject, failed, succeededCount } = flow;
     const scope = scopeOf(request, subject);
     const unit = unitOf(scope);
     const action = request.action;
@@ -330,18 +383,17 @@ export function useC7StatusFlow({ canWrite, onSettled }: { canWrite: boolean; on
             { label: T.status, value: <Change from={action === "DISABLE" ? "已启用" : "已停用"} to={stateOf(action)} /> }]
           : [{ label: T.names, value: <Names items={failed.map((ref) => ref.nickname)} unit={unit} label={T.names} /> }]}
         confirmLabel={`确认${verbOf(action)} ${fmtNum(failed.length)} ${unit}`}
-        error={error}
-        phase={phase}
+        error={command.error}
+        phase={command.phase}
+        blockedReason={lockReason(failed)}
         returnFocus={returnFocus}
         onCancel={done}
         onConfirm={(note) => {
-          // TODO(impl-c7cmd): 新的操作编号（OP-107：只重试失败的），setRobotStatus({ action, userIds: failed.map(f => f.userId), operationNote: note }, newRobotCommandKey())，
-          //   结果同样用 setFlow({ step: "result", … })；全部成功时提示并 onSettled()。
-          void note;
+          submit({ action, userIds: failed.map((row) => row.userId), operationNote: note }, { request, subject }, failed, lockReason(failed));
         }}
       />
     );
   }
 
-  return { open, node, flow, setFlow };
+  return { open, node, reopen, showReplay };
 }

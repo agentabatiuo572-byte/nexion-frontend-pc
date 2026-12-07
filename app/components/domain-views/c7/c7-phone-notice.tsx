@@ -11,17 +11,21 @@
 import { useRef, useState } from "react";
 import { ArrowRight, Copy, TriangleAlert } from "lucide-react";
 import { Button, IconButton, Notice } from "@/app/components/rd";
-import type { RobotDetail } from "@/lib/admin/robots-api";
+import { ackRobotPhoneNotice, type RobotDetail } from "@/lib/admin/robots-api";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { toast } from "@/lib/store/ui";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import { C7PhoneReassignConfirm } from "./detail-tabs/overview/phone-reassign";
-import { C7_OVERVIEW_TEXT as T } from "./detail-tabs/overview/text";
+import { c7CanWrite, c7Originals, c7RowLock, isC7Unknown } from "./c7-command";
+import { c7NoticeAckedToast, C7_OVERVIEW_TEXT as T } from "./detail-tabs/overview/text";
 import "./c7-phone-notice.css";
 
 /** 关闭提醒的进行状态：没收到结果（超时、断网）和明确失败分开写，都留在提醒里，可以再点。 */
 type AckState = "idle" | "sending" | "unknown" | "failed";
 
-export function C7PhoneNotice({ detail, canWrite, writeBlocked, reload }: { detail: RobotDetail; canWrite: boolean; writeBlocked?: string; reload: () => void }) {
+export function C7PhoneNotice({ detail, canWrite, writeBlocked, reload }: { detail: RobotDetail; canWrite: boolean; writeBlocked?: string; reload: () => Promise<boolean> }) {
+  const sending = useRef(false);
   const [ack, setAck] = useState<AckState>("idle");
   const [reassigning, setReassigning] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -30,11 +34,22 @@ export function C7PhoneNotice({ detail, canWrite, writeBlocked, reload }: { deta
   const changed = notice.kind === "AUTO_CHANGED";
   const when = <span className="c7-notice-when">{formatBusinessTimeCompact(notice.changedAt)}<span className="c7-notice-k">（{businessZone().label}）</span></span>;
 
-  const acknowledge = () => {
-    // TODO(impl-c7cmd): setAck("sending") → ackRobotPhoneNotice(detail.userId)；成功 c7NoticeAckedToast() 后 reload()（提醒消失）；
-    // 超时或断网 setAck("unknown")，有明确错误 setAck("failed")。不进待确认条，不锁别的操作（PRD 6.3）。
-    void reload;
-    void setAck;
+  const acknowledge = async () => {
+    if (sending.current || !c7CanWrite() || writeBlocked || c7RowLock(c7Originals(), detail.userId)) return;
+    sending.current = true;
+    setAck("sending");
+    try {
+      await ackRobotPhoneNotice(detail.userId);
+    } catch (error) {
+      if (error instanceof UsersRequestError && usersErrorStatus(error) === 403) announcePermissionDenied({ silent: true });
+      setAck(isC7Unknown(error) ? "unknown" : "failed");
+      return;
+    } finally {
+      sending.current = false;
+    }
+    setAck("idle");
+    c7NoticeAckedToast();
+    void reload();
   };
 
   const hint = changed ? T.changedHint : !canWrite ? T.noNumberHintReadOnly : writeBlocked ? T.noNumberHintLocked : T.noNumberHint;
@@ -63,7 +78,7 @@ export function C7PhoneNotice({ detail, canWrite, writeBlocked, reload }: { deta
           <p className="c7-notice-error" role="alert"><TriangleAlert size={14} aria-hidden />{ack === "unknown" ? T.ackUnknown : T.ackFailed}</p>
         )}
       </Notice>
-      {reassigning && <C7PhoneReassignConfirm detail={detail} returnFocus={() => trigger.current} onClose={() => setReassigning(false)} />}
+      {reassigning && <C7PhoneReassignConfirm detail={detail} reload={reload} writeBlocked={writeBlocked} returnFocus={() => trigger.current} onClose={() => setReassigning(false)} />}
     </>
   );
 }

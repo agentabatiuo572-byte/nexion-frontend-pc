@@ -12,6 +12,7 @@ import { ArrowLeft } from "lucide-react";
 import { PageHeader, PageTabs, RdPage, useTabIds } from "@/app/components/rd";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { fetchRobotPendingCounts, type RobotPendingCounts } from "@/lib/admin/robots-api";
+import { completeC7Readback } from "./c7-command";
 import { C7PendingBar } from "./c7-pending-bar";
 import { useC7PendingItems } from "./c7-pending-source";
 import { C7LoadedMeta, useC7CanWrite } from "./c7-shell-parts";
@@ -48,7 +49,6 @@ export function C7PendingShell() {
   const [loading, setLoading] = useState(false);
   const [reloadKey, setReloadKey] = useState(0);
   const tabIds = useTabIds();
-  const pending = useC7PendingItems({ page: "pending" });
   const countsSeq = useRef(0);
   const countsController = useRef<AbortController | null>(null);
   const lastWrittenTab = useRef<PendingTab | null>(null);
@@ -77,13 +77,16 @@ export function C7PendingShell() {
     setLoading(true);
     try {
       const next = await fetchRobotPendingCounts(controller.signal);
-      if (controller.signal.aborted || seq !== countsSeq.current) return;
+      if (controller.signal.aborted || seq !== countsSeq.current) return false;
       setCounts(next);
       setLoadedAt(Date.now());
+      completeC7Readback((row) => row.origin.page === "pending");
+      return true;
     } catch (error) {
-      if (controller.signal.aborted || seq !== countsSeq.current) return;
+      if (controller.signal.aborted || seq !== countsSeq.current) return false;
       // 数量读不到写「—」（PageTabs），页签内容照常各自读取（ST-40）；接口拒绝查看时整页换成画板 17。
       setCounts(error instanceof UsersRequestError && usersErrorStatus(error) === 403 ? "denied" : "error");
+      return false;
     } finally {
       if (!controller.signal.aborted && seq === countsSeq.current) setLoading(false);
     }
@@ -101,6 +104,10 @@ export function C7PendingShell() {
       writePendingTab(next);
     }, "leave");
   }, [tab]);
+
+  const pending = useC7PendingItems({ page: "pending" }, {
+    onReadback: () => { setReloadKey((key) => key + 1); return loadCounts(); },
+  });
 
   if (counts === "denied") return <C7NoAccess />;
   const count = (value: number | undefined) => counts === "error" ? "—" : c7Count(value);

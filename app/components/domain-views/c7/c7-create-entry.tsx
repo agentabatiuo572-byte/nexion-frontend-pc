@@ -13,17 +13,24 @@
 import { useCallback, useState } from "react";
 import { useRouter } from "next/navigation";
 import { C7CreateDrawer, type C7CreateSponsor } from "./c7-create-drawer";
-import { c7DetailPath } from "./c7-text";
+import { c7CanWrite, useC7CommandJournal, type C7Reopen } from "./c7-command";
+import { C7_TEXT, c7DetailPath } from "./c7-text";
 
 export type C7OpenCreate = (options?: { sponsor?: C7CreateSponsor }) => void;
 
-export function useC7CreateEntry() {
+export function useC7CreateEntry(writeBlocked?: string) {
   const router = useRouter();
-  const [open, setOpen] = useState<{ sponsor?: C7CreateSponsor } | null>(null);
-  const openCreate = useCallback<C7OpenCreate>((options) => setOpen({ sponsor: options?.sponsor }), []);
+  const { originals } = useC7CommandJournal();
+  const createLocked = originals.some((row) => row.kind === "CREATE");
+  const [open, setOpen] = useState<{ sponsor?: C7CreateSponsor; recovery?: C7Reopen<"CREATE"> } | null>(null);
+  const openCreate = useCallback<C7OpenCreate>((options) => {
+    if (c7CanWrite() && !createLocked && !writeBlocked) setOpen({ sponsor: options?.sponsor });
+  }, [createLocked, writeBlocked]);
+  const reopen = (recovery: C7Reopen<"CREATE">) => { if (c7CanWrite()) setOpen({ recovery }); };
   const drawer = open && (
-    <C7CreateDrawer sponsor={open.sponsor} onClose={() => setOpen(null)}
+    <C7CreateDrawer key={open.recovery?.original.commandKey} sponsor={open.sponsor} recovery={open.recovery}
+      writeBlocked={writeBlocked} onClose={() => setOpen(null)}
       onCreated={(userNo) => { setOpen(null); router.push(c7DetailPath(userNo)); }} />
   );
-  return { openCreate, drawer };
+  return { openCreate, drawer, reopen, blockedReason: createLocked ? C7_TEXT.writeLocked : writeBlocked };
 }

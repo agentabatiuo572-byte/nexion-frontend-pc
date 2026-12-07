@@ -13,6 +13,7 @@
  */
 import { createContext, useContext } from "react";
 import type { RobotDetail } from "@/lib/admin/robots-api";
+import type { C7Reopen } from "./c7-command";
 import type { C7OpenCreate } from "./c7-create-entry";
 
 export type C7DetailTab = "overview" | "funds" | "rank" | "devices" | "team" | "orders" | "withdrawals" | "support" | "applications" | "logs";
@@ -34,6 +35,10 @@ export interface C7DetailContextValue {
   writeBlocked?: string;
   reload: (options?: C7DetailReloadOptions) => Promise<boolean>;
   reloading: boolean;
+  /** Independent read guard for retrying an original that owns the result-unknown lock. */
+  readBlocked?: string;
+  recovery?: C7Reopen;
+  clearRecovery: () => void;
   openTab: (tab: C7DetailTab) => void;
   openCreate: C7OpenCreate;
 }

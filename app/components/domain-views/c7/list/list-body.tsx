@@ -24,7 +24,8 @@ import { amountDisplay, fmtNum } from "@/lib/format";
 import type { C7OpenCreate } from "../c7-create-entry";
 import { C7StateCard } from "../c7-shell-parts";
 import { C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT, c7DetailPath } from "../c7-text";
-import { useC7StatusFlow } from "./batch-status";
+import { c7RowLock, type C7Original, type C7Reopen } from "../c7-command";
+import { useC7StatusFlow, type C7StatusReplay } from "./batch-status";
 import "./list-body.css";
 
 export interface C7ListBodyProps {
@@ -33,6 +34,9 @@ export interface C7ListBodyProps {
   /** 列表接口单独返回 403：外框整页换成画板 17（C7NoAccess）。 */
   onDenied: () => void;
   pendingSlot: ReactNode;
+  originals: readonly C7Original[];
+  recovery?: C7Reopen<"STATUS">;
+  replayed?: C7StatusReplay;
   canWrite: boolean;
   openCreate: C7OpenCreate;
 }
@@ -159,7 +163,7 @@ function Money({ value, unit, strong }: { value: string; unit: string; strong?: 
   return <><span className={`rd-cat-hold${zero ? " rd-cat-zero" : strong ? " c7l-strong" : ""}`}>{amountDisplay(value)}</span> <span className="c7l-unit">{unit}</span></>;
 }
 
-export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrite, openCreate }: C7ListBodyProps) {
+export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrite, openCreate, originals, recovery, replayed }: C7ListBodyProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchStr = searchParams.toString();
@@ -179,8 +183,15 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
   const prevQueryKey = useRef("");
   const lastWrittenSearch = useRef<string | null>(null);
   const prevSearchStr = useRef(searchStr);
-  const statusFlow = useC7StatusFlow({ canWrite, onSettled: () => { setChecked(new Map()); setRetryKey((key) => key + 1); } });
+  const readBlocked = loading ? "正在加载…" : undefined;
+  const statusFlow = useC7StatusFlow({ canWrite, readBlocked, onSettled: () => { setChecked(new Map()); setRetryKey((key) => key + 1); } });
   const openStatusFlow = statusFlow.open;
+  useEffect(() => {
+    if (recovery) statusFlow.reopen(recovery);
+  }, [recovery]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (replayed) statusFlow.showReplay(replayed);
+  }, [replayed]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // 网址同步（ST-23、ST-24）：已应用条件和页码用 replaceState 写进网址；浏览器前进后退或外部带参跳回按网址恢复。
   useEffect(() => {
@@ -310,7 +321,9 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
 
   const data = read.kind === "ready" ? read.page : null;
   const rows = data?.records ?? [];
-  const pageChecked = rows.filter((row) => checked.has(row.userId)).length;
+  const rowLock = (row: RobotRow) => c7RowLock(originals, row.userId) ?? readBlocked;
+  const selectableRows = rows.filter((row) => !rowLock(row));
+  const pageChecked = selectableRows.filter((row) => checked.has(row.userId)).length;
   const toggle = (row: RobotRow) => setChecked((current) => {
     const next = new Map(current);
     if (next.has(row.userId)) next.delete(row.userId); else next.set(row.userId, { status: row.status });
@@ -318,11 +331,12 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
   });
   const togglePage = () => setChecked((current) => {
     const next = new Map(current);
-    if (pageChecked === rows.length) rows.forEach((row) => next.delete(row.userId));
-    else rows.forEach((row) => next.set(row.userId, { status: row.status }));
+    if (pageChecked === selectableRows.length) selectableRows.forEach((row) => next.delete(row.userId));
+    else selectableRows.forEach((row) => next.set(row.userId, { status: row.status }));
     return next;
   });
-  const checkedIds = (status: RobotStatus) => [...checked].filter(([, value]) => value.status === status).map(([id]) => id);
+  const selectableChecked = [...checked].filter(([id]) => !c7RowLock(originals, id));
+  const checkedIds = (status: RobotStatus) => selectableChecked.filter(([, value]) => value.status === status).map(([id]) => id);
   const canDisable = checkedIds("ENABLED");
   const canEnable = checkedIds("DISABLED");
   const overLimit = checked.size > BATCH_MAX ? TEXT.batchLimit : undefined;
@@ -353,8 +367,8 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
         {canWrite && checked.size > 0 && (
           <BatchBar summary={<>{TEXT.batch(checked.size, canDisable.length, canEnable.length)}{overLimit && <span className="c7l-batch-limit">{overLimit}</span>}</>}>
             <Button variant="ghost" onClick={() => setChecked(new Map())}>{TEXT.clearChecked}</Button>
-            {canDisable.length > 0 && <Button disabledReason={overLimit} onClick={() => openStatusFlow({ action: "DISABLE", userIds: [...checked.keys()] })}>{TEXT.disableN(canDisable.length)}</Button>}
-            {canEnable.length > 0 && <Button disabledReason={overLimit} onClick={() => openStatusFlow({ action: "ENABLE", userIds: [...checked.keys()] })}>{TEXT.enableN(canEnable.length)}</Button>}
+            {canDisable.length > 0 && <Button disabledReason={overLimit ?? readBlocked} onClick={() => openStatusFlow({ action: "DISABLE", userIds: selectableChecked.map(([id]) => id) })}>{TEXT.disableN(canDisable.length)}</Button>}
+            {canEnable.length > 0 && <Button disabledReason={overLimit ?? readBlocked} onClick={() => openStatusFlow({ action: "ENABLE", userIds: selectableChecked.map(([id]) => id) })}>{TEXT.enableN(canEnable.length)}</Button>}
           </BatchBar>
         )}
         <Table label="机器人" className="c7l-table">
@@ -362,8 +376,8 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
             <tr>
               {canWrite && (
                 <Th control className="c7l-check-col">
-                  <Checkbox aria-label="全选本页" checked={rows.length > 0 && pageChecked === rows.length} indeterminate={pageChecked > 0 && pageChecked < rows.length}
-                    disabled={rows.length === 0} onChange={togglePage} />
+                  <Checkbox aria-label="全选本页" checked={rows.length > 0 && pageChecked === selectableRows.length} indeterminate={pageChecked > 0 && pageChecked < selectableRows.length}
+                    disabled={selectableRows.length === 0} onChange={togglePage} />
                 </Th>
               )}
               <Th>机器人</Th>
@@ -379,11 +393,12 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
           </thead>
           <tbody>
             {!data ? <TableLoading columns={columns} /> : rows.map((row) => {
-              const isChecked = checked.has(row.userId);
+              const lockedReason = rowLock(row);
+              const isChecked = checked.has(row.userId) && !lockedReason;
               const notice = row.phoneNotice?.kind;
               return (
                 <Tr key={row.userId} className={isChecked ? "c7l-row-checked" : undefined} onOpen={() => router.push(detailHref(row.userNo))}>
-                  {canWrite && <Td><Checkbox aria-label={`勾选 ${row.nickname}`} checked={isChecked} onChange={() => toggle(row)} /></Td>}
+                  {canWrite && <Td><Checkbox aria-label={`勾选 ${row.nickname}`} checked={isChecked} disabled={!!lockedReason} title={lockedReason} onChange={() => toggle(row)} /></Td>}
                   <Td>
                     <Cell title={row.nickname}
                       main={<span className="c7l-name"><span className="c7l-nick">{row.nickname}</span>{row.tags.map((tag) => <span key={tag} className="c7l-tag">{TAG_LABEL[tag]}</span>)}</span>}
@@ -407,9 +422,9 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
                   <Td>{row.supportAgent.name}</Td>
                   <Td><ListTime value={row.registeredAt} /></Td>
                   <Td sticky="end">
-                    <span className="c7l-ops">
+                    <span className="c7l-ops" title={lockedReason}>
                       <Link className="rd-btn" data-variant="secondary" data-size="sm" href={detailHref(row.userNo)} prefetch={false} aria-label={`查看 ${row.nickname}`}><span className="rd-btn-face">{TEXT.view}</span></Link>
-                      {canWrite && <MoreMenu label={`更多操作 ${row.userNo}`} items={rowMenu(row)} />}
+                      {canWrite && <MoreMenu label={`更多操作 ${row.userNo}`} items={rowMenu(row)} disabled={!!lockedReason} />}
                     </span>
                   </Td>
                 </Tr>
