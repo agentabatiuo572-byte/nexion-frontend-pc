@@ -1,1 +1,24 @@
 /* 机器人详情「设备」页签的样式（ui-c7team）。只用 --rd-* 令牌；类名前缀 c7-devices-。 */
+
+/* 单位、「· 进槽位后才产生」、空状态第二句：弱文字，跟在数字后面（VS-17 单位弱、VS-52 单位和数字同一档）。 */
+.c7-devices-unit { color: var(--rd-text-3); }
+
+/* 购买日期是时间列：辅助字号、等宽数字（TX-26，列表时间用辅助字号）。 */
+.c7-devices-date { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+/* 标题行右侧常显的阻断原因（OP-126），和概览「账户操作」同一个写法。 */
+.c7-devices-locked { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-warn); white-space: nowrap; align-self: center; }
+
+.c7-devices-empty { display: grid; gap: var(--rd-space-1); justify-items: center; }
+
+/* 发设备抽屉：字段竖排，组间 16（同概览改资料抽屉）。 */
+.c7-devices-form { display: grid; gap: var(--rd-space-4); }
+
+/* 确认框「订单金额」下面一行「售价 × 数量，不扣余额」：辅助字、弱文字（画板 07 ②）。 */
+.c7-devices-fact-sub { display: block; margin-top: var(--rd-space-1); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
+
+/* 改单台日收益：两个值并排，各占一半（画板 07 ⑥、06 VS-103 几项一起改字段并排）。 */
+.c7-devices-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-4); }
+
+/* 补历史收益结果第一句（画板 07 ⑤）：正文、次文字。 */
+.c7-devices-result-line { margin: 0; color: var(--rd-text-2); }
