@@ -703,7 +703,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   // 这个账号在这里能办的事：没有的不给入口，写清谁办（M3、OP-126）。
   const accountEntry = source !== "M1";
   const readOnlyAnnotations = source === "M1" && !conversationId;
-  const accountActions = ([["resetPassword", "重置密码", "/users/security"], ["freeze", "冻结账户", "/users/actions"], ["unfreeze", "恢复账户", "/users/actions"], ["adjustBalance", "资金调整", "/users/assets"]] as const).filter(([key]) => (accountActionsBlockedByRobot || profile?.actions[key]?.allowed) && identity?.userNo);
+  const accountActions = ([["resetPassword", "重置密码", "/users/security"], ["freeze", "冻结账户", "/users/actions"], ["unfreeze", "恢复账户", "/users/actions"], ["adjustBalance", "资金调整", "/users/assets"]] as const).filter(([key]) => (accountActionsBlockedByRobot ? key !== "unfreeze" : profile?.actions[key]?.allowed) && identity?.userNo);
   const accountLinks = canReadAccount ? [["提现记录", "hub-withdrawal"], ["设备明细", "hub-devices"]] as const : [];
   const canResetPassword = accountActions.some(([key]) => key === "resetPassword");
   const hasAccountEntry = accountActions.length + accountLinks.length > 0;
