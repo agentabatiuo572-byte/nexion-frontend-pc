@@ -448,7 +448,7 @@ function YesterdayTrend({ trend, trendRange }: Pick<HomeYesterday, "trend" | "tr
   const head = (
     <>
       <div className="hm-yc-k">
-        <span>近 7 天净入金 · USDT</span>
+        <span>{trend.length < 7 ? "每日净入金" : "近 7 天净入金"} · USDT</span>
         {drawn && (
           <span className="hm-yc-lg">
             <span><i className="hm-sq" style={{ background: "var(--rd-ok)" }} />净流入</span>
@@ -470,7 +470,7 @@ function YesterdayTrend({ trend, trendRange }: Pick<HomeYesterday, "trend" | "tr
   return (
     <div className="hm-yc">
       {head}
-      <div className="hm-yc-plot" role="img" aria-label={`近 7 天每天净入金：${trend.map((p) => `${p.weekday} ${fullMoney(p.net, true)} USDT`).join("，")}`}>
+      <div className="hm-yc-plot" role="img" aria-label={`${trend.length < 7 ? "" : "近 7 天"}每天净入金：${trend.map((p) => `${p.weekday} ${fullMoney(p.net, true)} USDT`).join("，")}`}>
         <span className="hm-yc-hl" />
         <span className="hm-yc-zero" style={{ top: `${zero.toFixed(2)}%` }} />
         {trend.map((point, index) => {

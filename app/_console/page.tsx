@@ -132,10 +132,11 @@ export default function CommandCenter() {
   const { ledger, liquidity, rhythm, riskRadar, warnings, alerts } = bDomain;
   // 刷新失败时不用旧的资金数据下结论（T05 第 4 条）。
   const fundReady = bDomain.hasData && !bDomain.error;
-  const coverage = fundReady ? { ratio: ledger.coverageRatio, redline: ledger.redlinePct, healthy: ledger.healthyPct } : null;
+  const coverage = fundReady ? { ratio: ledger.coverageRatio, redline: ledger.redlinePct, healthy: ledger.healthyPct, breached: ledger.redlineBreached } : null;
   const water = reserve.data?.waterLevel ?? null;
   const level = fundLevel(coverage, water?.tier ?? null);
-  const belowRedline = Boolean(coverage && coverage.ratio < coverage.redline);
+  // 跌破红线用 B1 按原值判定的结果，不用舍入后的覆盖率比（和资金与应付款总览一致）。
+  const belowRedline = Boolean(coverage?.breached);
   const belowHealthy = Boolean(coverage && coverage.ratio < coverage.healthy);
   const fundFailed = Boolean(bDomain.error) || Boolean(reserve.error);
   const withdrawGate = fundReady ? riskRadar.gates.find((gate) => gate.dom === "withdraw") : undefined;
@@ -259,6 +260,7 @@ export default function CommandCenter() {
   const advice = water && water.tier !== "NORMAL" && water.tier !== "WATCH" ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
   const sentence = statusSentence({
     belowRedline,
+    pendingLoading,
     tier: water?.tier ?? null,
     days,
     advice: fundReady && level !== "ok" ? advice : null,
@@ -323,7 +325,8 @@ export default function CommandCenter() {
   const showBanner = sentence.state === "danger" || (!statusLoading && (sentence.state === "warn" || sentence.state === "unknown" || Boolean(sentence.aboutRiskFeed)));
   const pendingMode = hasPendingSource ? (rows.length > 0 || pendingLoading || countUnknown ? "busy" : "calm") : fund ? "calm" : "none";
   const calmText = !hasPendingSource ? null : sentence.state === "ok" ? "一切正常，没有要你处理的事" : "没有要你处理的事";
-  const reserveFailure = belowRedline && reserve.error ? { reason: reserve.error, onRetry: reserve.reload } : undefined;
+  // 资金短句不显示（资金告警、提现压力等结论优先）时，可覆盖天数的读取失败和重试放进横幅次行。
+  const reserveFailure = reserve.error && !showFundLine && !sentence.fundFailed ? { reason: reserve.error, onRetry: reserve.reload } : undefined;
 
   // 经营数据：接口这一期的读数换成首屏要的样子；后端没给的块是 undefined（没有查看权限），不当 0。
   const businessData = business.data ? homeBusinessData(
@@ -352,7 +355,7 @@ export default function CommandCenter() {
       <PageHeader
         pageId="B0"
         title="今日概览"
-        guideContent={getB0PageGuide(blocks.netFlow)}
+        guideContent={getB0PageGuide(blocks.netFlow, showBusiness)}
         actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
           <HomeHeaderMeta

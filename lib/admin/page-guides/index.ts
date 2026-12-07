@@ -1473,8 +1473,15 @@ export function getPageGuide(pageId: string): PageGuideContent | undefined {
   return PAGE_GUIDES[pageId];
 }
 
-export function getB0PageGuide(canReadReserveFlows: boolean): PageGuideContent {
-  const guide = PAGE_GUIDES.B0;
+export function getB0PageGuide(canReadReserveFlows: boolean, showBusiness = true): PageGuideContent {
+  const base = PAGE_GUIDES.B0;
+  // 看不到经营数据的账号没有时段控件和净入金大字，这两步不写（PG-39）。
+  const guide = showBusiness ? base : {
+    ...base,
+    tasks: base.tasks.map((task) => task.title === "看经营数据"
+      ? { title: "看当前存量", steps: task.steps.filter((step) => !step.startsWith("在「经营数据」") && !step.startsWith("大字是净入金")) }
+      : task),
+  };
   if (canReadReserveFlows) return guide;
   return {
     ...guide,

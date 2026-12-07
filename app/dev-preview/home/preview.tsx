@@ -189,7 +189,7 @@ function PreviewSample({ stateName }: { stateName: string }) {
             <PageHeader
               pageId="B0"
               title="今日概览"
-              guideContent={getB0PageGuide(blocks.netFlow)}
+              guideContent={getB0PageGuide(blocks.netFlow, blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers)}
               actions={authorities.includes("overview_b0_export") && <Button icon={<Download size={15} aria-hidden />}>导出资金数据</Button>}
               meta={<HomeHeaderMeta phase={blocks.fund ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>} />}
             />

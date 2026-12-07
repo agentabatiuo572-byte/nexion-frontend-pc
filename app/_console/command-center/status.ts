@@ -8,8 +8,8 @@ import type { B2WaterLevel } from "@/lib/admin/b2-client";
 /** 资金三档，覆盖率和水位等级取更差的一个（决定 4）。 */
 export type FundLevel = "ok" | "warn" | "danger";
 
-export function fundLevel(coverage: { ratio: number; redline: number; healthy: number } | null, tier: B2WaterLevel["tier"] | null): FundLevel {
-  if ((coverage && coverage.ratio < coverage.redline) || tier === "DANGER") return "danger";
+export function fundLevel(coverage: { ratio: number; redline: number; healthy: number; breached?: boolean } | null, tier: B2WaterLevel["tier"] | null): FundLevel {
+  if ((coverage && (coverage.breached ?? coverage.ratio < coverage.redline)) || tier === "DANGER") return "danger";
   if ((coverage && coverage.ratio < coverage.healthy) || tier === "WARNING") return "warn";
   return "ok";
 }
@@ -64,9 +64,11 @@ export function statusSentence(input: {
   /** 其他块读取失败时的名字，不能再说「一切正常」。 */
   failed: readonly string[];
   loading: boolean;
+  /** 待处理还有来源在读：不写「另有 N 件」，件数等读全再说。 */
+  pendingLoading?: boolean;
 }): StatusSentence {
   const { pendingRows, days, advice } = input;
-  const also = (count: number) => (count > 0 ? `。另有 ${count} 件事要处理` : "");
+  const also = (count: number) => (count > 0 && !input.pendingLoading ? `。另有 ${count} 件事要处理` : "");
   const withDays = (text: string) => (days ? `${text}，${days}` : text);
   if (input.belowRedline) return { state: "danger", strong: true, aboutFund: true, text: withDays("资金告警：覆盖率跌破红线"), hint: advice ?? undefined };
   if (input.tier === "DANGER") return { state: "danger", strong: true, aboutFund: true, text: days ? `资金告警：储备只够付${days.replace("可覆盖 ", "")}` : "资金告警：储备只够付不到 7 天", hint: advice ?? undefined };
