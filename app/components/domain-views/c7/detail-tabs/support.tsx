@@ -5,16 +5,17 @@
  * - 会话入口跳 M3 对应会话；还没有会话时写「还没有会话」，不给入口（PRD 6.3）。入口只在 M3 可达、并且登录者就是这位客服或能看全部会话时显示（OP-133、ST-58）。
  * - 「改专属客服」是改一个值：确认框用滑杆图标（VS-101），新客服的下拉默认选现在的客服（OP-19），没换时确认不可点、原因在按钮提示里（OP-18、VS-103）。
  *   客服名单来自 fetchRobotOptions().supportAgents，打开确认框时读。
- * 写入：做到 C7Confirm 打开为止，onConfirm 是 TODO(impl-c7cmd)。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Button, Change, Field, Panel, Select } from "@/app/components/rd";
-import { fetchRobotOptions, type RobotDetail } from "@/lib/admin/robots-api";
+import { fetchRobotOptions, robotReceiptScope, type RobotDetail } from "@/lib/admin/robots-api";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { toast } from "@/lib/store/ui";
 import { useReach } from "@/lib/nav/use-reach";
-import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../c7-confirm";
-import { useC7Detail } from "../c7-detail-context";
+import { c7CommandError, useC7CommandDialog, type C7Reopen } from "../c7-command";
+import { C7Confirm, C7RobotName } from "../c7-confirm";
+import { useC7Detail, type C7DetailReloadOptions } from "../c7-detail-context";
 import "./support.css";
 
 /** 画板 11 ①～③ 的文字（copy.md 原样）；带「（加）」注释的是 copy 里没有、这次补的，报告里列出。 */
@@ -45,24 +46,35 @@ const T = {
 const SESSIONS_PATH = "/service/sessions";
 
 export function C7SupportTab() {
-  const { detail, canWrite, writeBlocked } = useC7Detail();
+  const { detail, canWrite, writeBlocked, reload, recovery, clearRecovery } = useC7Detail();
   const reach = useReach();
   const session = useAdminAuth((state) => state.session);
   const [editing, setEditing] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
+  const original = recovery?.original;
 
-  // 会话入口：M3 可达，并且登录者是这位客服或能看全部会话（超管、全量审阅）。
-  // TODO(impl-c7read)：「登录者是这位客服」按 session.adminId 和 supportAgent.id 比，前提是两边是同一种编号，见报告。
+  useEffect(() => {
+    if (canWrite && original?.kind === "SUPPORT_AGENT") setEditing(true);
+  }, [canWrite, original?.commandKey, original?.kind]);
+
+  // 会话入口：M3 可达，并且登录者是这位客服（supportAgent.id 同登录会话的 adminId，PRD 第 7 节）或能看全部会话（超管、supportReadModes 含 ALL）。
   const canSeeAll = session?.role === "superadmin" || session?.role === "super" || session?.supportReadModes?.includes("ALL") === true;
   const showLink = detail.conversationNo !== null && reach(SESSIONS_PATH, "service_m3_read")
     && (canSeeAll || session?.adminId === detail.supportAgent.id);
+
+  const open = () => {
+    if (!canWrite || writeBlocked) return;
+    clearRecovery();
+    setEditing(true);
+  };
+  const close = () => { setEditing(false); clearRecovery(); };
 
   return (
     <Panel title={T.title} explain={T.explain}
       actions={canWrite && (
         <>
           {writeBlocked && <span className="c7-support-locked">{writeBlocked}</span>}
-          <Button ref={trigger} size="sm" variant="secondary" disabledReason={writeBlocked} onClick={() => setEditing(true)}>{T.change}</Button>
+          <Button ref={trigger} size="sm" variant="secondary" disabledReason={writeBlocked} onClick={open}>{T.change}</Button>
         </>
       )}>
       <dl className="c7-support-facts" data-factrow="">
@@ -87,34 +99,50 @@ export function C7SupportTab() {
           </dd>
         </div>
       </dl>
-      {editing && <SupportAgentConfirm detail={detail} returnFocus={() => trigger.current} onClose={() => setEditing(false)} />}
+      {canWrite && editing && (
+        <SupportAgentConfirm key={original?.commandKey} detail={detail} writeBlocked={writeBlocked} reload={reload}
+          recovery={original?.kind === "SUPPORT_AGENT" ? recovery : undefined}
+          returnFocus={() => trigger.current} onClose={close} />
+      )}
     </Panel>
   );
 }
 
 type Agent = RobotDetail["supportAgent"];
 
-function SupportAgentConfirm({ detail, phase, error, returnFocus, onClose }: {
+function SupportAgentConfirm({ detail, writeBlocked, reload, recovery, returnFocus, onClose }: {
   detail: RobotDetail;
-  phase?: C7ConfirmPhase;
-  error?: C7ConfirmError;
+  writeBlocked?: string;
+  reload: (options?: C7DetailReloadOptions) => Promise<boolean>;
+  recovery?: C7Reopen;
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
 }) {
+  const command = useC7CommandDialog(onClose);
   const current = detail.supportAgent;
   const [agents, setAgents] = useState<Agent[] | "error" | null>(null);
   // 选项类默认选现在的值（OP-19）。
-  const [picked, setPicked] = useState(String(current.id));
+  const [picked, setPicked] = useState(() =>
+    recovery?.original.kind === "SUPPORT_AGENT" ? String(recovery.original.args.body.supportAgentId) : String(current.id),
+  );
+  const controllerRef = useRef<AbortController | null>(null);
+  const initialNote = recovery?.original.kind === "SUPPORT_AGENT" ? recovery.original.args.body.operationNote : undefined;
 
   const load = useCallback(() => {
+    controllerRef.current?.abort();
     const controller = new AbortController();
+    controllerRef.current = controller;
     setAgents(null);
-    fetchRobotOptions(controller.signal).then((options) => setAgents(options.supportAgents), () => {
+    fetchRobotOptions(controller.signal).then((options) => {
+      if (!controller.signal.aborted) setAgents(options.supportAgents);
+    }, () => {
       if (!controller.signal.aborted) setAgents("error");
     });
-    return () => controller.abort();
   }, []);
-  useEffect(load, [load]);
+  useEffect(() => {
+    load();
+    return () => { controllerRef.current?.abort(); };
+  }, [load]);
 
   const list = agents && agents !== "error" ? agents : [];
   // 现在的客服已停用、不在名单里时照样列出来，下拉才显示得出现在的值。
@@ -122,7 +150,7 @@ function SupportAgentConfirm({ detail, phase, error, returnFocus, onClose }: {
     .map((agent) => ({ value: String(agent.id), label: agent.name }));
   const next = list.find((agent) => String(agent.id) === picked);
   const same = picked === String(current.id);
-  const blockedReason = agents === null ? T.waitAgents : agents === "error" ? T.agentsMissing : same || !next ? T.sameAgent : undefined;
+  const blockedReason = writeBlocked ?? (agents === null ? T.waitAgents : agents === "error" ? T.agentsMissing : same || !next ? T.sameAgent : undefined);
 
   return (
     <C7Confirm adjust title={T.confirmTitle(detail.nickname)} impact={T.impact}
@@ -130,12 +158,30 @@ function SupportAgentConfirm({ detail, phase, error, returnFocus, onClose }: {
         { label: T.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
         { label: T.agent, value: next && !same ? <Change from={current.name} to={next.name} /> : current.name },
       ]}
-      confirmLabel={T.confirm} blockedReason={blockedReason} phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      confirmLabel={T.confirm} blockedReason={blockedReason} phase={command.phase} error={command.error}
+      initialNote={initialNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd)：updateRobotSupportAgent(detail.userId, { supportAgentId: next.id, operationNote: note }, key)。
-        // 成功：toast.success(T.done)，onClose()，reload()（页头「专属客服」和这一页一起更新）。
-        // ROBOT_SUPPORT_AGENT_INVALID：error={{ title: T.rejectedTitle, text: 错误码中文 }}，框里的选择保留，名单重读（load()）。提交中、结果未知走 C7Confirm 的 phase。
-        void note;
+        if (!next || same) return;
+        void command.submit<"SUPPORT_AGENT">({
+          kind: "SUPPORT_AGENT",
+          scope: robotReceiptScope("SUPPORT_AGENT", detail.userId),
+          args: { userId: detail.userId, body: { supportAgentId: next.id, operationNote: note } },
+          targets: [{ userId: detail.userId, userNo: detail.userNo, nickname: detail.nickname }],
+          origin: { page: "detail", tab: "support" },
+          object: T.change,
+        }, {
+          title: T.rejectedTitle,
+          writeBlocked,
+          onSuccess: () => {
+            onClose();
+            toast.success(T.done);
+            void reload();
+          },
+          onRejected: (code, text) => {
+            if (code === "ROBOT_SUPPORT_AGENT_INVALID") load();
+            return c7CommandError(code, T.rejectedTitle, text);
+          },
+        });
       }}>
       <Field label={T.newAgent} required
         error={agents === "error" ? <span className="c7-support-retry">{T.agentsFailed}<Button size="sm" onClick={load}>{T.retry}</Button></span> : undefined}>

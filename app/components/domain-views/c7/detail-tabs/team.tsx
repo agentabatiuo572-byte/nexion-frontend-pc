@@ -13,7 +13,7 @@ import { BlockState, Button, Cell, Fold, Panel, Select, StatusTag, Table, TableL
 import { fetchRobotTeam, fetchRobotTeamTree, type RobotStatus, type RobotTeam, type RobotTeamLeg, type RobotTeamTree } from "@/lib/admin/robots-api";
 import { useC7Detail } from "../c7-detail-context";
 import { c7DetailPath } from "../c7-text";
-import { C7LegConfirm, C7SponsorConfirm, type C7TeamDialogResult } from "./team/dialogs";
+import { C7LegConfirm, C7SponsorConfirm } from "./team/dialogs";
 import { C7_LEG_LABEL, C7_TEAM_TEXT as T } from "./team/text";
 import "./team.css";type Direct = RobotTeam["directs"][number];
 type Dialog = { kind: "sponsor" } | { kind: "leg"; member: Direct; leg: RobotTeamLeg };
@@ -119,13 +119,12 @@ function TeamTree({ rootId, refreshKey, summary }: { rootId: number; refreshKey:
 }
 
 export function C7TeamTab() {
-  const { detail, loadedAt, canWrite, writeBlocked, openCreate } = useC7Detail();
+  const { detail, loadedAt, canWrite, writeBlocked, reload, recovery, clearRecovery, openCreate } = useC7Detail();
   const [team, setTeam] = useState<RobotTeam | null>(null);
   const [failed, setFailed] = useState(false);
   const [loading, setLoading] = useState(true);
   const [retryKey, setRetryKey] = useState(0);
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [result] = useState<C7TeamDialogResult>({});
   const trigger = useRef<HTMLElement | null>(null);
   const reqSeq = useRef(0);
 
@@ -146,11 +145,29 @@ export function C7TeamTab() {
     return () => controller.abort();
   }, [detail, retryKey]);
 
-  const open = (next: Dialog) => (event: { currentTarget: HTMLElement }) => { trigger.current = event.currentTarget; setDialog(next); };
-  const close = () => setDialog(null);
-  const shared = { detail, ...result, returnFocus: () => trigger.current, onClose: close };
   const sponsor = detail.sponsor;
   const directs = team?.directs ?? [];
+  const original = recovery?.original;
+  useEffect(() => {
+    if (!canWrite || !original) return;
+    if (original.kind === "SPONSOR") {
+      setDialog({ kind: "sponsor" });
+    } else if (original.kind === "F3_LEG") {
+      const member = directs.find((item) => item.userId === original.args.body.memberUserId)
+        ?? (original.draft as Direct | undefined);
+      if (member) setDialog({ kind: "leg", member, leg: original.args.body.leg });
+    }
+  }, [canWrite, original?.commandKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const open = (next: Dialog) => (event: { currentTarget: HTMLElement }) => {
+    if (!canWrite || writeBlocked) return;
+    trigger.current = event.currentTarget;
+    clearRecovery();
+    setDialog(next);
+  };
+  const close = () => { setDialog(null); clearRecovery(); };
+  const refreshTeam = () => setRetryKey((key) => key + 1);
+  const shared = { detail, writeBlocked, reload, recovery, returnFocus: () => trigger.current, onClose: close };
   const locked = canWrite && writeBlocked && <span className="c7-team-locked">{writeBlocked}</span>;
 
   return (
@@ -222,8 +239,8 @@ export function C7TeamTab() {
       <TeamTree rootId={detail.userId} refreshKey={loadedAt}
         summary={team ? T.treeSummary(team.descendantCount, team.disabledDescendantCount) : failed ? T.countUnknown : T.treeSummary(detail.descendantCount, 0)} />
 
-      {dialog?.kind === "sponsor" && <C7SponsorConfirm {...shared} />}
-      {dialog?.kind === "leg" && <C7LegConfirm {...shared} member={dialog.member} leg={dialog.leg} />}
+      {canWrite && dialog?.kind === "sponsor" && <C7SponsorConfirm key={original?.commandKey} {...shared} />}
+      {canWrite && dialog?.kind === "leg" && <C7LegConfirm key={original?.commandKey} {...shared} member={dialog.member} leg={dialog.leg} onRefreshTeam={refreshTeam} />}
     </div>
   );
 }

@@ -45,11 +45,13 @@ export function c7AmbassadorDecidedError(action: C7AmbassadorDecision, onRefresh
   };
 }
 
-export function C7AmbassadorConfirm({ action, row, error, phase, returnFocus, onCancel, onConfirm }: {
+export function C7AmbassadorConfirm({ action, row, error, phase, blockedReason, initialNote, returnFocus, onCancel, onConfirm }: {
   action: C7AmbassadorDecision;
   row: AmbassadorApplication;
   error?: C7ConfirmError;
   phase?: C7ConfirmPhase;
+  blockedReason?: string;
+  initialNote?: string;
   returnFocus?: () => HTMLElement | null;
   onCancel: () => void;
   onConfirm: (note: string) => void;
@@ -67,6 +69,7 @@ export function C7AmbassadorConfirm({ action, row, error, phase, returnFocus, on
         { label: "类别", value: ambassadorBucketLabel(row.bucket) },
         { label: "材料", value: ambassadorMaterialStateLabel(row.materialState) },
       ]}
-      error={error} phase={phase} returnFocus={returnFocus} onCancel={onCancel} onConfirm={onConfirm} />
+      blockedReason={blockedReason} error={error} phase={phase} initialNote={initialNote}
+      returnFocus={returnFocus} onCancel={onCancel} onConfirm={onConfirm} />
   );
 }

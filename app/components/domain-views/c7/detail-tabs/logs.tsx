@@ -4,14 +4,13 @@
  * 机器人详情 ·「操作记录」页签（画板 11 ⑧）：「机器人管理」里的操作和系统换号，一张表，最新的在上。
  * 每条写提交时间、操作、内容（前后值）、操作者、操作备注；操作编号放进「操作」旁的技术信息（OP-154、DP-30），查证时打开、可以复制。
  * 号码一律打码（PRD 第 7 节 logs），前面加 +84 和页头同一种写法；系统换号的操作者写「系统」，没分到新号写「没有号码」。
- * 接口的 action 和 before / after 只约定了换号两种（PRD 第 7 节），其余按模拟代理现在的写法翻成运营的话；认不出的不把代码和原始数据放到表上，
- * 写「其他操作」「—」，原文进技术信息（DT-14、走查规则第 4 条）。见报告 NEEDS DECISION。
+ * 动作名和 before / after 扁平对象按 PRD 第 7 节「操作记录」31 个 action 格式化；认不出的动作写「其他操作」，认不出的值写「—」，原文进技术信息（DT-14）；银行卡只显示户名和尾号，原文不进技术信息（TX-30）。
  * 读取：打开时读一页，翻页、页头「刷新」（详情重读，detail 换新）后重读。网址、迟到响应保护归 impl-c7read。
  */
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { BlockState, Cell, Change, Explain, ListTime, Pager, Panel, Table, TableLoading, Td, Th, Tr, type ExplainRow } from "@/app/components/rd";
-import { businessZone } from "@/lib/admin/business-time";
-import { fetchRobotLogs, type RobotLog, type RobotLogValue, type RobotPage } from "@/lib/admin/robots-api";
+import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { fetchRobotLogs, INTERFACE_LANGUAGES, type RobotLog, type RobotLogValue, type RobotPage } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { useC7Detail } from "../c7-detail-context";
 import "./logs.css";
@@ -82,6 +81,20 @@ const WORD: Record<string, string> = {
 const CODE = /\b(?!USDT\b|UVT\b|UVEL\b|BEP20\b|ERC20\b|V\d\b)[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b|\b(?!USDT\b|UVT\b|UVEL\b|BEP20\b|ERC20\b)[A-Z]{4,}\b/;
 const MONEY = /^(-?\d+(?:\.\d+)?) (USDT|UVT)$/;
 const PHONE = /^\d{3}\*{4}\d{4}$/;
+const ZERO = /^[+-]?0*(?:\.0*)?$/;
+const TAG_LABEL: Record<string, string> = { DEMO: "演示", TRAINING: "培训", TEST: "测试" };
+const PROFILE_FIELD_LABEL: Record<string, string> = {
+  nickname: "昵称", language: "语言", tags: "用途标签", remark: "备注", registeredAt: "注册时间",
+};
+
+type LogObj = Record<string, RobotLogValue>;
+const asObj = (value: RobotLogValue): LogObj | null =>
+  value !== null && typeof value === "object" && !Array.isArray(value) ? value : null;
+const strField = (obj: LogObj | null, key: string): string | null =>
+  obj && typeof obj[key] === "string" ? obj[key] : null;
+const numField = (obj: LogObj | null, key: string): number | null =>
+  obj && typeof obj[key] === "number" ? obj[key] : null;
+const shortAddress = (address: string) => address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;
 
 /** 一个值能不能直接写在表上：只认字符串和数字，翻完不带代码；对象、数组、布尔一律不上表。 */
 function plain(value: RobotLogValue): string | null {
@@ -91,29 +104,275 @@ function plain(value: RobotLogValue): string | null {
   return CODE.test(text) ? null : text;
 }
 
-const phoneText = (value: RobotLogValue) => (value === null ? T.noNumber : typeof value === "string" && PHONE.test(value) ? `+84 ${value}` : null);
+function phoneText(value: RobotLogValue) {
+  if (value === null) return T.noNumber;
+  const raw = typeof value === "string" ? value : strField(asObj(value), "phone");
+  return raw && PHONE.test(raw) ? `+84 ${raw}` : null;
+}
+
+function profileFieldValue(key: string, value: RobotLogValue | undefined): string | null {
+  if (value === undefined || value === null) return T.none;
+  if (key === "language" && typeof value === "string") {
+    return INTERFACE_LANGUAGES.find((item) => item.code === value)?.zhName ?? value;
+  }
+  if (key === "tags" && Array.isArray(value)) {
+    const names = value.filter((item): item is string => typeof item === "string").map((tag) => TAG_LABEL[tag] ?? tag);
+    return names.length ? names.join("、") : T.none;
+  }
+  if (key === "registeredAt" && typeof value === "string") {
+    return formatBusinessTimeCompact(value);
+  }
+  if (typeof value === "string") return value.trim() || T.none;
+  return plain(value);
+}
 
 /** 「内容」一格：前后值写成 现在 → 改后（已生效，settled），只有改后的写改后；读不懂的写「—」，原文进技术信息。 */
 function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean } {
   const { action, before, after } = log;
+  const beforeObj = asObj(before);
+  const afterObj = asObj(after);
+
   if (action === "PHONE_NOTICE_ACK") return { node: T.noticeAck, title: T.noticeAck, raw: false };
   if (action === "AVATAR_UPDATE") return { node: T.avatar, raw: false };
+
   if (action === "PAYOUT_BANK_CARD_SET") {
-    // 银行卡只显示脱敏尾号（TX-30），户名照写；不走 plain()，大写户名不当代码，原文也不进技术信息。
-    const card = (value: RobotLogValue) => (value === null ? T.none : typeof value === "string" ? value.replace(/\d[\d\s]{6,}\d/g, (digits) => `尾号 ${digits.replace(/\s/g, "").slice(-4)}`) : "—");
+    // 银行卡只显示户名和脱敏尾号（PRD 第 7 节、TX-30），原文不进技术信息。
+    const card = (value: RobotLogValue) => {
+      if (value === null) return T.none;
+      const obj = asObj(value);
+      if (obj) {
+        const name = strField(obj, "accountName")?.trim() ?? "";
+        const rawTail = strField(obj, "accountNoTail") ?? strField(obj, "accountNo");
+        const tail = rawTail ? rawTail.replace(/\s+/g, "").slice(-4) : "";
+        if (name && tail) return `${name} 尾号 ${tail}`;
+        if (tail) return `尾号 ${tail}`;
+        if (name) return name;
+        return "—";
+      }
+      return typeof value === "string" ? value.replace(/\d[\d\s]{6,}\d/g, (digits) => `尾号 ${digits.replace(/\s/g, "").slice(-4)}`) : "—";
+    };
     const from = card(before);
     const to = card(after);
     return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
   }
+
   if (action === "PHONE_REASSIGN" || action === "PHONE_AUTO_CHANGED") {
     const from = phoneText(before);
     const to = phoneText(after);
     if (from && to) return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
     return { node: "—", raw: true };
   }
-  if (action === "RANK_SET" && typeof before === "string" && typeof after === "string") {
-    return { node: <Change settled from={<span className="rd-cat-level">{before}</span>} to={<span className="rd-cat-level">{after}</span>} />, raw: false };
+
+  const balanceUnit = /^BALANCE_(?:INCREASE|DECREASE|SET)_(USDT|UVT)$/.exec(action)?.[1];
+  if (balanceUnit) {
+    const b = strField(beforeObj, "balance");
+    const a = strField(afterObj, "balance");
+    if (b !== null && a !== null) {
+      return {
+        node: <Change settled from={amountDisplay(b)} to={<><span className="rd-cat-hold">{amountDisplay(a)}</span> {balanceUnit}</>} />,
+        title: `${amountDisplay(b)} → ${amountDisplay(a)} ${balanceUnit}`,
+        raw: false,
+      };
+    }
   }
+
+  if (action === "RANK_SET") {
+    const b = typeof before === "string" ? before : strField(beforeObj, "rank");
+    const a = typeof after === "string" ? after : strField(afterObj, "rank");
+    if (b && a) {
+      return {
+        node: <Change settled from={<span className="rd-cat-level">{b}</span>} to={<span className="rd-cat-level">{a}</span>} />,
+        title: `${b} → ${a}`,
+        raw: false,
+      };
+    }
+  }
+
+  if (action === "RANK_AUTO") {
+    const b = strField(beforeObj, "rankSource") ?? strField(beforeObj, "rank");
+    const a = strField(afterObj, "rankSource") ?? strField(afterObj, "rank");
+    const from = b ? WORD[b] ?? b : null;
+    const to = a ? WORD[a] ?? a : null;
+    if (from && to) return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
+  }
+
+  if (action === "DISABLE" || action === "ENABLE") {
+    const b = strField(beforeObj, "status");
+    const a = strField(afterObj, "status");
+    const from = b ? WORD[b] ?? plain(b) : null;
+    const to = a ? WORD[a] ?? plain(a) : null;
+    if (from && to) return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
+  }
+
+  if (action === "SPONSOR_CHANGE") {
+    const sponsorOf = (value: RobotLogValue) => {
+      if (value === null) return T.none;
+      if (typeof value === "string") return plain(value);
+      const obj = asObj(value);
+      return obj ? strField(obj, "sponsorUserNo") ?? (numField(obj, "sponsorUserId") !== null ? String(numField(obj, "sponsorUserId")) : null) : null;
+    };
+    const from = sponsorOf(before);
+    const to = sponsorOf(after);
+    if (from && to) return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
+  }
+
+  if (action === "SUPPORT_AGENT_CHANGE") {
+    const agentOf = (value: RobotLogValue) => typeof value === "string" ? plain(value) : strField(asObj(value), "supportAgentName");
+    const from = agentOf(before);
+    const to = agentOf(after);
+    if (from && to) return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
+  }
+
+  if (action === "F3_LEG_ASSIGN" && afterObj) {
+    const leg = strField(afterObj, "leg");
+    const member = strField(afterObj, "memberUserNo") ?? (numField(afterObj, "memberUserId") !== null ? String(numField(afterObj, "memberUserId")) : null);
+    if (leg === "A" || leg === "B") {
+      const legText = leg === "A" ? "A 组" : "B 组";
+      const text = member ? `${member} · ${legText}` : legText;
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if ((action === "AMBASSADOR_APPROVE" || action === "AMBASSADOR_REJECT") && afterObj) {
+    const id = numField(afterObj, "applicationId") ?? strField(afterObj, "applicationId");
+    if (id !== null) {
+      const text = `申请 ${id}`;
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "CREATE" && afterObj) {
+    const parts = [strField(afterObj, "nickname"), strField(afterObj, "userNo")].filter((part): part is string => Boolean(part));
+    if (parts.length) {
+      const text = parts.join(" · ");
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "PROFILE_UPDATE" && (beforeObj || afterObj)) {
+    const keys = [...new Set([...Object.keys(beforeObj ?? {}), ...Object.keys(afterObj ?? {})])];
+    const items = keys.map((key) => {
+      const label = PROFILE_FIELD_LABEL[key];
+      const from = profileFieldValue(key, beforeObj?.[key]);
+      const to = profileFieldValue(key, afterObj?.[key]);
+      return label && from !== null && to !== null ? { label, from, to } : null;
+    });
+    if (items.length > 0 && items.every((item): item is NonNullable<typeof item> => item !== null)) {
+      if (items.length === 1) {
+        const [{ label, from, to }] = items;
+        return { node: <>{label}：<Change settled from={from} to={to} /></>, title: `${label}：${from} → ${to}`, raw: false };
+      }
+      const text = items.map(({ label, from, to }) => `${label}：${from} → ${to}`).join("；");
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "PASSWORDS_RESET" && afterObj) {
+    const parts = [
+      afterObj.loginPasswordReset === true ? "登录密码" : "",
+      afterObj.paymentPinReset === true ? "支付密码" : "",
+    ].filter(Boolean);
+    if (parts.length) {
+      const text = parts.join("、");
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "SESSIONS_REVOKE" && afterObj) {
+    const count = numField(afterObj, "revokedSessions");
+    if (count !== null) {
+      const text = `结束 ${count} 个会话`;
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "DEVICES_GRANT" && afterObj) {
+    const quantity = numField(afterObj, "quantity");
+    const skuId = strField(afterObj, "skuId");
+    const orderNo = strField(afterObj, "orderNo");
+    const parts = [quantity !== null ? `${quantity} 台` : "", skuId ?? "", orderNo ?? ""].filter(Boolean);
+    if (parts.length) {
+      const text = parts.join(" · ");
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "DEVICE_DAILY_EARNING" && beforeObj && afterObj) {
+    const pair = (obj: LogObj) => {
+      const usdt = strField(obj, "dailyUsdt");
+      const uvt = strField(obj, "dailyUvt");
+      return usdt !== null && uvt !== null ? `${amountDisplay(usdt)} USDT / ${amountDisplay(uvt)} UVT` : null;
+    };
+    const from = pair(beforeObj);
+    const to = pair(afterObj);
+    const device = strField(afterObj, "instanceNo") ?? strField(beforeObj, "instanceNo");
+    if (from && to) {
+      const prefix = device ? `${device} · ` : "";
+      return { node: <>{prefix}<Change settled from={from} to={to} /></>, title: `${prefix}${from} → ${to}`, raw: false };
+    }
+  }
+
+  if (action === "EARNINGS_BACKFILL" && afterObj) {
+    const credited = numField(afterObj, "creditedDays");
+    const skipped = numField(afterObj, "skippedDays");
+    const usdt = strField(afterObj, "usdt");
+    const uvt = strField(afterObj, "uvt");
+    const parts = [
+      credited !== null ? `补 ${credited} 天${skipped && skipped > 0 ? `（跳过 ${skipped} 天）` : ""}` : "",
+      usdt !== null ? `${amountDisplay(usdt)} USDT` : "",
+      uvt !== null ? `${amountDisplay(uvt)} UVT` : "",
+    ].filter(Boolean);
+    if (parts.length) {
+      const text = parts.join(" · ");
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "ORDER_REFUND" && afterObj) {
+    const orderNo = strField(afterObj, "orderNo");
+    const amountUsdt = strField(afterObj, "amountUsdt");
+    if (orderNo) {
+      const text = amountUsdt ? `${orderNo} · ${amountDisplay(amountUsdt)} USDT` : orderNo;
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "WITHDRAWAL_ARRIVE" && afterObj) {
+    const withdrawalNo = strField(afterObj, "withdrawalNo");
+    if (withdrawalNo) return { node: withdrawalNo, title: withdrawalNo, raw: false };
+  }
+
+  if (action === "WITHDRAWAL_RETURN" && afterObj) {
+    const withdrawalNo = strField(afterObj, "withdrawalNo");
+    const amountUsdt = strField(afterObj, "amountUsdt");
+    const feeUvt = strField(afterObj, "feeUvt");
+    if (withdrawalNo) {
+      const refund = [
+        amountUsdt ? `${amountDisplay(amountUsdt)} USDT` : "",
+        feeUvt && !ZERO.test(feeUvt) ? `${amountDisplay(feeUvt)} UVT` : "",
+      ].filter(Boolean).join(" + ");
+      const text = refund ? `${withdrawalNo} · 退回 ${refund}` : withdrawalNo;
+      return { node: text, title: text, raw: false };
+    }
+  }
+
+  if (action === "PAYOUT_ADDRESS_SET" && afterObj) {
+    const network = strField(afterObj, "network") ?? strField(beforeObj, "network");
+    const beforeAddr = strField(beforeObj, "address");
+    const afterAddr = strField(afterObj, "address");
+    if (afterAddr) {
+      const prefix = network ? `${network} · ` : "";
+      const fromShort = beforeAddr ? shortAddress(beforeAddr) : T.none;
+      const toShort = shortAddress(afterAddr);
+      const fromFull = beforeAddr ?? T.none;
+      return {
+        node: <>{prefix}<Change settled from={fromShort} to={toShort} /></>,
+        title: `${prefix}${fromFull} → ${afterAddr}`,
+        raw: false,
+      };
+    }
+  }
+
   const moneyFrom = typeof before === "string" ? MONEY.exec(before) : null;
   const moneyTo = typeof after === "string" ? MONEY.exec(after) : null;
   if (moneyFrom && moneyTo && moneyFrom[2] === moneyTo[2]) {

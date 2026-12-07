@@ -4,17 +4,18 @@
  * 机器人待处理 ·「区域大使申请」页签：画板 12 ⑥～⑧（待处理的区域大使申请、处理抽屉），确认框照画板 11 ⑥⑦。
  * 外框传 reloadKey（页头「刷新」后加 1，按它重读）、canWrite（没有修改权限时决定区整个不显示，OP-124）、onDecided（处理完让外框重读两个页签的数量）。
  * 读取：打开时读一页，翻页、刷新重读。网址、迟到响应保护归 impl-c7read。
- * 写入：做到 C7Confirm 打开为止，onConfirm 是 TODO(impl-c7cmd)；成功后调 afterDecided（重读列表、外框数量，抽屉跳到下一条）。
+ * 写入：走共用 C7 命令流程，成功后调 afterDecided（重读列表、外框数量，抽屉跳到下一条）。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { BadgeCheck } from "lucide-react";
 import { BlockState, Button, Cell, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, ListTime, Pager, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ambassadorBucketLabel, ambassadorMaterialStateLabel } from "@/lib/admin/f4-ambassador-display";
-import { fetchPendingRobotAmbassadorApplications, type AmbassadorApplication, type RobotPage } from "@/lib/admin/robots-api";
+import { fetchPendingRobotAmbassadorApplications, robotReceiptScope, type AmbassadorApplication, type RobotPage } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import type { C7ConfirmError, C7ConfirmPhase } from "../c7-confirm";
+import { c7CommandError, c7RowLock, useC7CommandDialog, useC7CommandJournal } from "../c7-command";
+import type { C7ConfirmError } from "../c7-confirm";
 import { C7_AMBASSADOR_TEXT as DECIDE, C7AmbassadorConfirm, c7AmbassadorDecidedError, type C7AmbassadorDecision } from "../detail-tabs/applications/confirm";
 import "./ambassadors.css";
 
@@ -45,6 +46,7 @@ const zero = (value: string) => /^[+-]?0*(?:\.0*)?$/.test(value);
 const stamp = (value: string) => `${formatBusinessTimeCompact(value)}（${businessZone().label}）`;
 
 export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7PendingTabProps) {
+  const { originals } = useC7CommandJournal();
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [list, setList] = useState<RobotPage<Row> | "error" | null>(null);
@@ -118,7 +120,9 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
               <Th sticky="end">操作</Th>
             </tr></thead>
             <tbody>
-              {list === null ? <TableLoading columns={8} /> : rows.map((row) => (
+              {list === null ? <TableLoading columns={8} /> : rows.map((row) => {
+                const rowLock = c7RowLock(originals, row.userId);
+                return (
                 <Tr key={row.applicationId} selected={row.applicationId === openId} onOpen={() => setOpenId(row.applicationId)}>
                   <Td sticky="start"><Cell main={row.nickname} sub={<span data-mono="">{row.userNo}</span>} title={row.nickname} /></Td>
                   <Td><Cell main={row.city} title={row.city} /></Td>
@@ -127,9 +131,10 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
                   <Td><Cell main={ambassadorMaterialStateLabel(row.materialState)} /></Td>
                   <Td align="right"><Cell num main={<><span className={zero(row.budgetUsdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountDisplay(row.budgetUsdt)}</span><span className="rd-weak"> USDT</span></>} /></Td>
                   <Td><ListTime value={row.submittedAt} /></Td>
-                  <Td sticky="end"><Button size="sm" onClick={() => setOpenId(row.applicationId)}>{canWrite ? TEXT.handle : TEXT.view}</Button></Td>
+                  <Td sticky="end"><Button size="sm" disabledReason={canWrite ? rowLock : undefined} onClick={() => setOpenId(row.applicationId)}>{canWrite ? TEXT.handle : TEXT.view}</Button></Td>
                 </Tr>
-              ))}
+                );
+              })}
             </tbody>
           </Table>
           {list !== null && (
@@ -140,7 +145,7 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
       )}
       {current && (
         <ApplicationDrawer key={current.applicationId} row={current} position={(page - 1) * pageSize + index + 1} total={total}
-          canWrite={canWrite}
+          canWrite={canWrite} lock={c7RowLock(originals, current.userId)}
           nav={{
             hasPrev: index > 0 || page > 1,
             hasNext: index < rows.length - 1 || page * pageSize < total,
@@ -155,32 +160,55 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
   );
 }
 
-function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRefreshList, afterDecided }: {
+function ApplicationDrawer({ row, position, total, canWrite, lock, nav, onClose, onRefreshList, afterDecided }: {
   row: Row;
   position: number;
   total: number;
   canWrite: boolean;
+  lock?: string;
   nav: { hasPrev: boolean; hasNext: boolean; onPrev: () => void; onNext: () => void };
   onClose: () => void;
   onRefreshList: () => void;
   afterDecided: (decision: Decide) => void;
 }) {
-  const [confirm, setConfirm] = useState<{ action: Decide; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
+  const [confirm, setConfirm] = useState<{ action: Decide } | null>(null);
+  const command = useC7CommandDialog(() => setConfirm(null));
   const bucket = ambassadorBucketLabel(row.bucket);
   const material = ambassadorMaterialStateLabel(row.materialState);
   const budget = amountDisplay(row.budgetUsdt);
 
-  const submit = (note: string) => {
-    void note;
-    // TODO(impl-c7cmd)：confirm.action 是 "approve" 调 approveRobotAmbassadorApplication(row.applicationId, key, { operationNote })，"reject" 调 rejectRobotAmbassadorApplication。
-    // 成功：toast.success(action === "approve" ? DECIDE.doneApprove : DECIDE.doneReject)，setConfirm(null)，afterDecided(action)。
-    // ROBOT_PENDING_ALREADY_DECIDED：setConfirm({ action, error: decidedError(action) })。提交中、结果未知走 C7Confirm 的 phase。
-  };
-  const decidedError = (action: Decide): C7ConfirmError => c7AmbassadorDecidedError(action, () => { setConfirm(null); onRefreshList(); });
-  void decidedError;
-  void afterDecided;
-  void toast;
+  const closeConfirm = () => { setConfirm(null); command.clear(); };
+  const decidedError = (action: Decide): C7ConfirmError => c7AmbassadorDecidedError(action, () => { closeConfirm(); onRefreshList(); });
 
+  const submit = (note: string) => {
+    if (!confirm) return;
+    const { action } = confirm;
+    const kind = action === "approve" ? "AMBASSADOR_APPROVE" : "AMBASSADOR_REJECT";
+    const title = action === "approve" ? DECIDE.decidedApprove : DECIDE.decidedReject;
+    void command.submit(
+      {
+        kind,
+        scope: robotReceiptScope(kind, row.applicationId),
+        args: { applicationId: row.applicationId, body: { operationNote: note } },
+        targets: [{ userId: row.userId, userNo: row.userNo, nickname: row.nickname }],
+        origin: { page: "pending", tab: "ambassadors" },
+        object: `${action === "approve" ? DECIDE.approveLabel : DECIDE.rejectLabel}区域大使申请 ${row.applicationId}`,
+        draft: row,
+      },
+      {
+        title,
+        writeBlocked: lock,
+        onSuccess: () => {
+          closeConfirm();
+          toast.success(action === "approve" ? DECIDE.doneApprove : DECIDE.doneReject);
+          afterDecided(action);
+        },
+        onRejected: (code, text) => code === "ROBOT_PENDING_ALREADY_DECIDED"
+          ? decidedError(action)
+          : c7CommandError(code, title, text),
+      },
+    );
+  };
 
   return (
     <>
@@ -188,9 +216,9 @@ function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRef
         sub={<>{row.nickname} <span data-mono="">{row.userNo}</span> · 第 {position} / {total} 条</>}
         nav={nav}
         footer={canWrite && (
-          <Decision note={TEXT.decideNote}
-            danger={<Button variant="danger-outline" onClick={() => setConfirm({ action: "reject" })}>{DECIDE.rejectLabel}</Button>}
-            others={<Button variant="secondary" onClick={() => setConfirm({ action: "approve" })}>{DECIDE.approveLabel}</Button>} />
+          <Decision note={lock ?? TEXT.decideNote}
+            danger={<Button variant="danger-outline" disabledReason={lock} onClick={() => { if (lock) return; command.clear(); setConfirm({ action: "reject" }); }}>{DECIDE.rejectLabel}</Button>}
+            others={<Button variant="secondary" disabledReason={lock} onClick={() => { if (lock) return; command.clear(); setConfirm({ action: "approve" }); }}>{DECIDE.approveLabel}</Button>} />
         )}>
         <JudgmentPoints rows={[
           { label: "机器人", value: `${row.nickname} · 团队等级 ${row.rank}` },
@@ -208,8 +236,9 @@ function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRef
           </Facts>
         </Fold>
       </Drawer>
-      {confirm && <C7AmbassadorConfirm key={confirm.action} action={confirm.action} row={row} error={confirm.error} phase={confirm.phase}
-        onCancel={() => setConfirm(null)} onConfirm={submit} />}
+      {canWrite && confirm && <C7AmbassadorConfirm key={confirm.action} action={confirm.action} row={row}
+        error={command.error} phase={command.phase} blockedReason={lock}
+        onCancel={closeConfirm} onConfirm={submit} />}
     </>
   );
 }

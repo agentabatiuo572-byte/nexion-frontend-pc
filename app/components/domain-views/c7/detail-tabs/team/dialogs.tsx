@@ -2,22 +2,23 @@
 
 /**
  * 「团队」页签的写操作（画板 08 ①～④）：分到 A / B 组、改上级（含改成没有上级、没改动）。
- * onConfirm 只到这里为止，发请求、读回、结果未知归 impl-c7cmd（TODO(impl-c7cmd)）；phase、error 由调用方传进来。
  * 分组不能撤销（PRD 第 3 节），按 C7Confirm 的 irreversible。
  */
 import { useEffect, useRef, useState } from "react";
-import { Change, Field, SearchSelect, type SearchOption } from "@/app/components/rd";
-import { fetchRobots, type RobotDetail, type RobotRef, type RobotTeam, type RobotTeamLeg } from "@/lib/admin/robots-api";
-import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../../c7-confirm";
+import { Button, Change, Field, SearchSelect, type SearchOption } from "@/app/components/rd";
+import { formatAdminApiError } from "@/lib/admin/error-messages";
+import { fetchRobots, robotReceiptScope, type RobotDetail, type RobotRef, type RobotTeam, type RobotTeamLeg } from "@/lib/admin/robots-api";
+import { toast } from "@/lib/store/ui";
+import { c7CommandError, useC7CommandDialog, type C7Reopen } from "../../c7-command";
+import { C7Confirm, C7RobotName } from "../../c7-confirm";
+import type { C7DetailReloadOptions } from "../../c7-detail-context";
 import { C7_LEG_LABEL, C7_TEAM_TEXT as T } from "./text";
 
-export interface C7TeamDialogResult {
-  phase?: C7ConfirmPhase;
-  error?: C7ConfirmError;
-}
-
-interface DialogProps extends C7TeamDialogResult {
+interface DialogProps {
   detail: RobotDetail;
+  writeBlocked?: string;
+  reload: (options?: C7DetailReloadOptions) => Promise<boolean>;
+  recovery?: C7Reopen;
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
 }
@@ -26,8 +27,14 @@ type Direct = RobotTeam["directs"][number];
 
 /* ───────── 分到 A / B 组（画板 08 ①） ───────── */
 
-export function C7LegConfirm({ detail, member, leg, phase, error, returnFocus, onClose }: DialogProps & { member: Direct; leg: RobotTeamLeg }) {
+export function C7LegConfirm({ detail, member, leg, writeBlocked, reload, onRefreshTeam, recovery, returnFocus, onClose }: DialogProps & {
+  member: Direct;
+  leg: RobotTeamLeg;
+  onRefreshTeam: () => void;
+}) {
+  const command = useC7CommandDialog(onClose);
   const label = C7_LEG_LABEL[leg];
+  const initialNote = recovery?.original.kind === "F3_LEG" ? recovery.original.args.body.operationNote : undefined;
   return (
     <C7Confirm title={T.legTitle(member.nickname, label)} irreversible impact={T.legImpact(label)}
       facts={[
@@ -35,11 +42,38 @@ export function C7LegConfirm({ detail, member, leg, phase, error, returnFocus, o
         { label: T.direct, value: <C7RobotName nickname={member.nickname} userNo={member.userNo} /> },
         { label: T.colLeg, value: <Change from={T.ungrouped} to={label} /> },
       ]}
-      confirmLabel={T.legConfirm(label)} phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      confirmLabel={T.legConfirm(label)} blockedReason={writeBlocked} phase={command.phase} error={command.error}
+      initialNote={initialNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): assignRobotTeamLeg(detail.userId, { memberUserId: member.userId, leg, operationNote: note }, key)，成功后重读团队。
-        // ROBOT_F3_LEG_ASSIGNED（别人先分了）按「刚被别人处理过」写 warn + final。
-        void note;
+        void command.submit<"F3_LEG">({
+          kind: "F3_LEG",
+          scope: robotReceiptScope("F3_LEG", detail.userId),
+          args: { userId: detail.userId, body: { memberUserId: member.userId, leg, operationNote: note } },
+          targets: [{ userId: detail.userId, userNo: detail.userNo, nickname: detail.nickname }],
+          origin: { page: "detail", tab: "team" },
+          object: T.legTitle(member.nickname, label),
+          draft: member,
+        }, {
+          title: "没有分组",
+          writeBlocked,
+          onSuccess: () => {
+            onClose();
+            toast.success(`已分到 ${label}`);
+            void reload().then((ok) => { if (!ok) onRefreshTeam(); });
+          },
+          onRejected: (code, text) => {
+            if (code === "ROBOT_F3_LEG_ASSIGNED") {
+              return {
+                tone: "warn",
+                final: true,
+                title: "没有分组",
+                text: text ?? formatAdminApiError(code, "", "write"),
+                action: <Button size="sm" onClick={() => { onClose(); onRefreshTeam(); }}>刷新列表</Button>,
+              };
+            }
+            return c7CommandError(code, "没有分组", text);
+          },
+        });
       }} />
   );
 }
@@ -49,11 +83,24 @@ export function C7LegConfirm({ detail, member, leg, phase, error, returnFocus, o
 const NONE = "none";
 const refText = (ref: RobotRef) => `${ref.nickname} · ${ref.userNo}`;
 
-export function C7SponsorConfirm({ detail, phase, error, returnFocus, onClose }: DialogProps) {
+function initialSponsorPick(detail: RobotDetail, recovery?: C7Reopen): RobotRef | typeof NONE {
+  if (recovery?.original.kind === "SPONSOR") {
+    if (recovery.original.args.body.sponsorUserId === null) return NONE;
+    const saved = recovery.original.draft as RobotRef | null | undefined;
+    if (saved && saved.userId === recovery.original.args.body.sponsorUserId) return saved;
+  }
+  return detail.sponsor ?? NONE;
+}
+
+export function C7SponsorConfirm({ detail, writeBlocked, reload, recovery, returnFocus, onClose }: DialogProps) {
+  const command = useC7CommandDialog(onClose);
   const current = detail.sponsor;
   // 选项类默认选当前值（OP-19）：打开时框里就是现在的上级，没有上级时是「不要上级」。
-  const [picked, setPicked] = useState<RobotRef | typeof NONE | null>(current ?? NONE);
-  const [text, setText] = useState(current ? refText(current) : T.noSponsorOption);
+  const [picked, setPicked] = useState<RobotRef | typeof NONE | null>(() => initialSponsorPick(detail, recovery));
+  const [text, setText] = useState(() => {
+    const start = initialSponsorPick(detail, recovery);
+    return start === NONE ? T.noSponsorOption : refText(start);
+  });
   const [found, setFound] = useState<RobotRef[]>([]);
   const [foundFor, setFoundFor] = useState<string | null>(null);
   const [searchFailed, setSearchFailed] = useState(false);
@@ -62,6 +109,7 @@ export function C7SponsorConfirm({ detail, phase, error, returnFocus, onClose }:
   const pickedText = picked === NONE ? T.noSponsorOption : picked ? refText(picked) : null;
   const settled = pickedText === text;
   const keyword = settled ? "" : text.trim();
+  const initialNote = recovery?.original.kind === "SPONSOR" ? recovery.original.args.body.operationNote : undefined;
 
   useEffect(() => {
     if (!keyword) {
@@ -109,12 +157,28 @@ export function C7SponsorConfirm({ detail, phase, error, returnFocus, onClose }:
         { label: T.robot, value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
         { label: T.sponsor, value: to !== null && !same ? <Change from={from} to={to} /> : from },
       ]}
-      confirmLabel={T.sponsorConfirm} blockedReason={next === null ? T.pickFirst : same ? T.sameSponsor : undefined}
-      phase={phase} error={error} returnFocus={returnFocus} onCancel={onClose}
+      confirmLabel={T.sponsorConfirm} blockedReason={writeBlocked ?? (next === null ? T.pickFirst : same ? T.sameSponsor : undefined)}
+      phase={command.phase} error={command.error} initialNote={initialNote} returnFocus={returnFocus} onCancel={onClose}
       onConfirm={(note) => {
-        // TODO(impl-c7cmd): updateRobotSponsor(detail.userId, { sponsorUserId: nextId ?? null, operationNote: note }, key)，成功后 reload() 并重读团队。
-        // ROBOT_SPONSOR_CYCLE（选了自己的下级）、ROBOT_SPONSOR_NOT_ROBOT 写回 error，框里的选择保留。
-        void note;
+        if (next === null || same) return;
+        void command.submit<"SPONSOR">({
+          kind: "SPONSOR",
+          scope: robotReceiptScope("SPONSOR", detail.userId),
+          args: { userId: detail.userId, body: { sponsorUserId: nextId ?? null, operationNote: note } },
+          targets: [{ userId: detail.userId, userNo: detail.userNo, nickname: detail.nickname }],
+          origin: { page: "detail", tab: "team" },
+          object: T.changeSponsor,
+          draft: next === NONE ? null : next,
+        }, {
+          title: "没有改上级",
+          writeBlocked,
+          onSuccess: () => {
+            onClose();
+            toast.success("已改上级");
+            void reload();
+          },
+          onRejected: (code, text) => c7CommandError(code, "没有改上级", text),
+        });
       }}>
       <Field label={T.newSponsor} required help={T.newSponsorHelp}>
         {(control) => (

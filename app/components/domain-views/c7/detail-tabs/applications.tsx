@@ -5,16 +5,17 @@
  * 列按 ST-01 排：编号、状态、业务字段（城市、活动日期、类别、材料）、预算、提交时间、操作（画板把预算放在类别前，按规范改，见报告）。
  * 待处理的行有「拒绝」「通过」（两种都不能撤销，确认框和待处理页共用 ./applications/confirm.tsx）；已处理的行在状态下面写处理时间和处理人。
  * 读取：打开时读一次（接口不分页），页头「刷新」（详情重读，detail 换新）后重读。迟到响应保护归 impl-c7read。
- * 写入：做到 C7Confirm 打开为止，onConfirm 是 TODO(impl-c7cmd)。
  */
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { CircleCheck, CircleX, Clock } from "lucide-react";
 import { BlockState, Button, Cell, ListTime, Panel, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
 import { ambassadorBucketLabel, ambassadorMaterialStateLabel } from "@/lib/admin/f4-ambassador-display";
-import { fetchRobotAmbassadorApplications, type AmbassadorApplication } from "@/lib/admin/robots-api";
+import { fetchRobotAmbassadorApplications, robotReceiptScope, type AmbassadorApplication } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
-import type { C7ConfirmError, C7ConfirmPhase } from "../c7-confirm";
+import { toast } from "@/lib/store/ui";
+import { c7CommandError, useC7CommandDialog } from "../c7-command";
+import type { C7ConfirmError } from "../c7-confirm";
 import { useC7Detail } from "../c7-detail-context";
 import { C7_AMBASSADOR_TEXT as DECIDE, C7AmbassadorConfirm, c7AmbassadorDecidedError, type C7AmbassadorDecision } from "./applications/confirm";
 import "./applications.css";
@@ -38,11 +39,12 @@ const STATUS: Record<AmbassadorApplication["status"], { label: string; tone: "wa
 const zero = (value: string) => /^[+-]?0*(?:\.0*)?$/.test(value);
 
 export function C7ApplicationsTab() {
-  const { detail, canWrite, writeBlocked, reload } = useC7Detail();
+  const { detail, canWrite, writeBlocked, reload, recovery, clearRecovery } = useC7Detail();
   const [records, setRecords] = useState<AmbassadorApplication[] | "error" | null>(null);
   const [loading, setLoading] = useState(true);
-  const [confirm, setConfirm] = useState<{ action: C7AmbassadorDecision; row: AmbassadorApplication; error?: C7ConfirmError; phase?: C7ConfirmPhase } | null>(null);
+  const [confirm, setConfirm] = useState<{ action: C7AmbassadorDecision; row: AmbassadorApplication; initialNote?: string } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const command = useC7CommandDialog(() => { setConfirm(null); clearRecovery(); });
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -56,23 +58,63 @@ export function C7ApplicationsTab() {
   }, [detail]);
   useEffect(() => { void load(); }, [load]);
 
-  const refreshList = () => { setConfirm(null); reload(); };
+  const rows = records && records !== "error" ? records : [];
+  const original = recovery?.original;
+  useEffect(() => {
+    if (!canWrite || !original) return;
+    if (original.kind !== "AMBASSADOR_APPROVE" && original.kind !== "AMBASSADOR_REJECT") return;
+    const row = rows.find((item) => item.applicationId === original.args.applicationId)
+      ?? (original.draft as AmbassadorApplication | undefined);
+    if (!row) return;
+    command.clear();
+    setConfirm({
+      action: original.kind === "AMBASSADOR_APPROVE" ? "approve" : "reject",
+      row,
+      initialNote: original.args.body.operationNote,
+    });
+  }, [canWrite, original?.commandKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const closeConfirm = () => { setConfirm(null); command.clear(); clearRecovery(); };
+  const refreshList = () => { closeConfirm(); void reload(); };
   const decidedError = (action: C7AmbassadorDecision): C7ConfirmError => c7AmbassadorDecidedError(action, refreshList);
-  void decidedError;
 
   const submit = (note: string) => {
-    void note;
-    // TODO(impl-c7cmd)：confirm.action 是 "approve" 调 approveRobotAmbassadorApplication(confirm.row.applicationId, key, { operationNote })，"reject" 调 rejectRobotAmbassadorApplication。
-    // 成功：toast.success(action === "approve" ? DECIDE.doneApprove : DECIDE.doneReject)，setConfirm(null)，reload()（详情重读：页签上的待处理数跟着变，这张表也重读）。
-    // ROBOT_PENDING_ALREADY_DECIDED：setConfirm({ ...confirm, error: decidedError(action) })。提交中、结果未知走 C7Confirm 的 phase。
+    if (!confirm) return;
+    const { action, row } = confirm;
+    const kind = action === "approve" ? "AMBASSADOR_APPROVE" : "AMBASSADOR_REJECT";
+    const title = action === "approve" ? DECIDE.decidedApprove : DECIDE.decidedReject;
+    void command.submit(
+      {
+        kind,
+        scope: robotReceiptScope(kind, row.applicationId),
+        args: { applicationId: row.applicationId, body: { operationNote: note } },
+        targets: [{ userId: detail.userId, userNo: detail.userNo, nickname: detail.nickname }],
+        origin: { page: "detail", tab: "applications" },
+        object: `${action === "approve" ? DECIDE.approveLabel : DECIDE.rejectLabel}区域大使申请 ${row.applicationId}`,
+        draft: row,
+      },
+      {
+        title,
+        writeBlocked,
+        onSuccess: () => {
+          closeConfirm();
+          toast.success(action === "approve" ? DECIDE.doneApprove : DECIDE.doneReject);
+          void reload();
+        },
+        onRejected: (code, text) => code === "ROBOT_PENDING_ALREADY_DECIDED"
+          ? decidedError(action)
+          : c7CommandError(code, title, text),
+      },
+    );
   };
 
   const open = (event: MouseEvent<HTMLElement>, action: C7AmbassadorDecision, row: AmbassadorApplication) => {
+    if (!canWrite || writeBlocked) return;
     trigger.current = event.currentTarget;
+    command.clear();
+    clearRecovery();
     setConfirm({ action, row });
   };
-
-  const rows = records && records !== "error" ? records : [];
   const columns = canWrite ? 9 : 8;
   return (
     <Panel title={T.title} sub={businessZone().label} flush
@@ -130,9 +172,11 @@ export function C7ApplicationsTab() {
           </tbody>
         </Table>
       )}
-      {confirm && (
-        <C7AmbassadorConfirm key={confirm.action} action={confirm.action} row={confirm.row} error={confirm.error} phase={confirm.phase}
-          returnFocus={() => trigger.current} onCancel={() => setConfirm(null)} onConfirm={submit} />
+      {canWrite && confirm && (
+        <C7AmbassadorConfirm key={`${confirm.action}-${confirm.row.applicationId}-${original?.commandKey ?? ""}`}
+          action={confirm.action} row={confirm.row} error={command.error} phase={command.phase}
+          blockedReason={writeBlocked} initialNote={confirm.initialNote}
+          returnFocus={() => trigger.current} onCancel={closeConfirm} onConfirm={submit} />
       )}
     </Panel>
   );
