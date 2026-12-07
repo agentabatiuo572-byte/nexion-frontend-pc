@@ -301,6 +301,7 @@ function content(
           ?? (beforeObj.leg === null || beforeObj.f3Leg === null ? T.ungrouped : null))
         : null;
     const member = strField(afterObj, "memberUserNo") ?? strField(beforeObj, "memberUserNo")
+      ?? strField(afterObj, "memberUserId")
       ?? (numField(afterObj, "memberUserId") !== null ? String(numField(afterObj, "memberUserId")) : null);
     if (toLeg && fromLeg) {
       const prefix = member ? `${member} · ` : "";
