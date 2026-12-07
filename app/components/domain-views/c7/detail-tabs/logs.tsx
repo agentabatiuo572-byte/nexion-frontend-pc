@@ -49,6 +49,7 @@ const ACTION: Record<string, string> = {
   SESSIONS_REVOKE: "踢下线",
   PHONE_REASSIGN: "换号",
   PHONE_AUTO_CHANGED: "系统换号",
+  PHONE_AUTO_DEACTIVATED: "手机自动放回仓库",
   PHONE_NOTICE_ACK: "关闭号码提醒",
   DISABLE: "停用",
   ENABLE: "恢复",
@@ -191,6 +192,12 @@ function content(
     const from = card(before);
     const to = card(after);
     return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
+  }
+
+  if (action === "PHONE_AUTO_DEACTIVATED") {
+    const ids = Array.isArray(afterObj?.deviceIds) ? afterObj.deviceIds.map(String).join("、") : "";
+    const title = `${ids ? `设备 ${ids}：` : ""}在用 → 设备仓库`;
+    return { node: <>{ids ? <>设备 <span data-mono="">{ids}</span> </> : null}<Change settled from="在用" to="设备仓库" /></>, title, raw: false };
   }
 
   if (action === "PHONE_REASSIGN" || action === "PHONE_AUTO_CHANGED") {
