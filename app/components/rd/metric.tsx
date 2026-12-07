@@ -1,6 +1,6 @@
 /**
  * MetricBoard、MetricCard 经营卡（CP-40 的看板变体）。一屏要并排看 4 个以上、每个都带对比和分项时用，
- * 少于这个用 StatBand。目前只有今日概览用，产品批准了它放六张（PG-41）。
+ * 少于这个用 StatBand。今日概览首屏已改用 command-center/home.tsx 的四块（v3 设计稿），目前没有页面在用这组卡。
  *
  * <MetricBoard title="经营数据" explain="…" tools={<Segments … />} meta="11-02 至今 · 截至 16:20 · 北京时间" rows={3} long={isLong}>
  *   <MetricCard label="入金总额" icon={ArrowDownToLine} tone="role-2" value="12,480.00" unit="USDT" compare="昨日全天 9,300.00 USDT"
@@ -22,7 +22,6 @@
  * - 金额写完整数字，不折行、不缩字。这组卡任一时段有 13 个字符以上的主数（8 位整数带小数）时，页面给 MetricBoard 传 long，
  *   放不下三列就两列（VS-65）；按所有时段定，切时段列数不变。
  * - 组件默认按张数排：3、6 张三列；4 张够宽四列，不够两两一行；2 张两列。窄到放不下三列时两列。
- *   今日概览的排法写在 B0 自己的样式里（app/_console/overview/b-domain.css）：1 到 9 张最后一排都不留空格，图标每张卡固定一色。
  * - 整张可点传 href，名称行右边有箭头，悬停整张变亮；openLabel 是读屏名字，目标页不可达时不传（X03），也就没有箭头。
  *   问号和重试浮在上面，各点各的。
  * - 带 data-cp="stat"，首屏检查按它数。

@@ -9,8 +9,8 @@
 import "./overview/b-domain.css";
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronDown, Download, ListChecks, RefreshCw, ShieldAlert, ShieldCheck } from "lucide-react";
-import { Button, Conclusion, Explain, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
+import { Download, ListChecks, RefreshCw, ShieldAlert } from "lucide-react";
+import { Button, Conclusion, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
@@ -35,15 +35,19 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { downloadB0Snapshot, pendingB0Export } from "@/lib/admin/b0-export-client";
 import { toast } from "@/lib/store/ui";
-import { BusinessPanel, shownBusinessPeriod, usePeriodChoice } from "./command-center/business";
+import { shownBusinessPeriod, usePeriodChoice } from "./command-center/business";
+import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeYesterdayCard, type HomeBusinessData, type HomeMoneyFlow } from "./command-center/home";
+import { HomeHeaderMeta } from "./command-center/home-header";
 import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, useFoldChoices } from "./command-center/folds";
-import { PendingPanel, riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
+import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
 
 const RESERVE_PAGE = "/overview/dual-ledger";
 const BANK_REVIEW_PAGE = `${B0_BANK_REVIEW_PATH}?tab=bank&bankSettlementStatus=MANUAL_REVIEW`;
 const BANK_REVIEW_LABEL = "越南盾充值待人工复核";
+/** TODO(wire-home): 经营日报（B6）页面和菜单上线后的路径；现在不可达，昨日日报整块收起、不请求（合同第 1 条）。 */
+const DAILY_REPORT_PATH = "/overview/daily-report";
 
 const REVIEW_PENDING = "REVIEW_PENDING";
 const TX_ORPHANED = "TX_ORPHANED";
@@ -187,7 +191,6 @@ export default function CommandCenter() {
     || (canShowBankReview && firstLoad(topup)) || (canReadJ1 && !j1.settled) || firstLoad(pendingRisk);
   const hasPendingSource = blocks.fund || blocks.j1 || blocks.withdrawals || blocks.approvals || blocks.support
     || blocks.devices || canShowBankReview;
-  const showPending = hasPendingSource && (rows.length > 0 || pendingLoading);
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
   const firstScreenLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
@@ -284,38 +287,63 @@ export default function CommandCenter() {
           : undefined;
   const phase = rhythm.h1;
   const phaseText = phase.currentPhase ? `${phase.currentPhase} 阶段 · 第 ${phase.currentMonth}/${phase.totalMonths} 月` : "运营阶段未配置";
-  const fundOpen = folds.isOpen("fund", fundAlert);
 
   const { period, setPeriod } = usePeriodChoice(session?.adminId);
   const shownPeriod = shownBusinessPeriod(blocks, period);
-  const anyBusinessCard = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers || blocks.devices
-    || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards;
   const showFundLine = blocks.fund && !(fundReady && level !== "ok") && !sentence.fundFailed;
 
-  const fundLine = !showFundLine ? null : bDomain.error ? (
-    <div className="cc-fundline" role="alert" data-tone="warn">
-      <ShieldAlert size={16} aria-hidden />
-      <span>资金数据读取失败 · <InlineRetry onRetry={() => void bDomain.reload()} /></span>
-    </div>
+  // 资金安全一句放在待处理头部右侧（v3）；资金告警和资金读取失败由结论横幅说，这里不放。
+  const fund = !showFundLine ? undefined : bDomain.error ? (
+    <HomeFund failed text={<>资金数据读取失败 · <InlineRetry onRetry={() => void bDomain.reload()} /></>} />
   ) : reserve.error ? (
-    <div className="cc-fundline" role="alert" data-tone="warn">
-      <ShieldAlert size={16} aria-hidden />
-      <span>{fundText} · 可覆盖天数读取失败 · <InlineRetry onRetry={reserve.reload} /></span>
-    </div>
+    <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry onRetry={reserve.reload} /></>} />
+  ) : fundReady ? (
+    <HomeFund text={fundText} explain={<>{fundExplain} 展开下面的「资金明细」看数。</>} />
   ) : (
-    <div className="cc-fundline" data-tone={fundReady ? "ok" : undefined}>
-      <ShieldCheck size={16} aria-hidden />
-      {fundReady ? <Explain label="资金安全怎么看" content={fundExplain}>{fundText}</Explain> : <span>正在加载资金安全…</span>}
-      {fundReady && (
-        <button type="button" className="cc-fundline-toggle" aria-expanded={fundOpen} onClick={() => (fundOpen ? folds.setOpen("fund", false) : openFold("fund", "fund"))}>
-          {fundOpen ? "收起明细" : "展开明细"}
-          <ChevronDown className="cc-fundline-chevron" data-open={fundOpen ? "" : undefined} size={16} aria-hidden />
-        </button>
-      )}
-    </div>
+    <HomeFund text="正在加载资金安全…" />
   );
+  // 结论横幅只在有告警、读取失败或看不到风险汇总时出现（DP-05）；「有 N 件事」「一切正常」由待处理自己说。
+  const showBanner = !statusLoading && (sentence.state === "danger" || sentence.state === "warn" || sentence.state === "unknown" || Boolean(sentence.aboutRiskFeed));
+  const pendingMode = hasPendingSource ? (rows.length > 0 || pendingLoading ? "busy" : "calm") : fund ? "calm" : "none";
+  const calmText = !hasPendingSource ? null : sentence.state === "ok" ? "一切正常，没有要你处理的事" : "没有要你处理的事";
 
-  const fundInPending = showPending;
+  // 经营数据：接口这一期的读数换成首屏要的样子；后端没给的块是 undefined（没有查看权限），不当 0。
+  const summary = business.data?.[shownPeriod];
+  const flow = (block: NonNullable<typeof summary>["blocks"]["deposits"]): HomeMoneyFlow | undefined => block && {
+    amount: block.amountUsdt, previous: block.previousAmountUsdt, previousUnavailable: Boolean(block.previousUnavailableReason),
+    count: typeof block.breakdown?.count === "number" ? block.breakdown.count : null,
+  };
+  const businessData: HomeBusinessData | null = !summary ? null : {
+    meta: shownPeriod === "all"
+      ? `${summary.statisticsStart} 起 · 按天汇总到 ${formatBusinessTimeCompact(summary.asOf)} · ${businessZone().label}`
+      : `${formatBusinessTimeCompact(summary.range.from)} 起 · 截至 ${formatBusinessTimeCompact(summary.asOf)} · ${businessZone().label}`,
+    compareWindow: summary.comparison ? `${formatBusinessTimeCompact(summary.comparison.from)} 到 ${formatBusinessTimeCompact(summary.comparison.toExclusive)}` : null,
+    // TODO(wire-home): 上月较短、比到上月末为止时置 true（合同第 2 条），要看接口怎么给。
+    comparisonEndsAtMonthEnd: undefined,
+    weekSameAsToday: shownPeriod === "week" && summary.range.from === business.data?.today.range.from,
+    deposits: flow(summary.blocks.deposits),
+    withdrawals: flow(summary.blocks.withdrawals),
+    net: summary.blocks.netDeposits && { amount: summary.blocks.netDeposits.amountUsdt, previous: summary.blocks.netDeposits.previousAmountUsdt, previousUnavailable: Boolean(summary.blocks.netDeposits.previousUnavailableReason) },
+    sales: summary.blocks.sales && {
+      available: summary.blocks.sales.available,
+      amount: summary.blocks.sales.amountUsdt,
+      previous: summary.blocks.sales.previousAmountUsdt,
+      previousUnavailable: Boolean(summary.blocks.sales.previousUnavailableReason),
+      orders: typeof summary.blocks.sales.breakdown?.orderCount === "number" ? summary.blocks.sales.breakdown.orderCount : null,
+      average: (summary.blocks.sales.breakdown?.averageOrderUsdt as string | null | undefined) ?? null,
+      refunds: (summary.blocks.sales.breakdown?.refundsUsdt as string | undefined) ?? null,
+    },
+    registrations: summary.blocks.registrations && {
+      count: summary.blocks.registrations.count, previous: summary.blocks.registrations.previousCount, cumulative: summary.blocks.registrations.cumulativeCount,
+      firstDeposit: summary.blocks.registrations.firstDepositCount, firstPurchase: summary.blocks.registrations.firstPurchaseCount,
+    },
+    active: summary.blocks.activeUsers && { available: summary.blocks.activeUsers.available, count: summary.blocks.activeUsers.count, previous: summary.blocks.activeUsers.previousCount },
+  };
+  const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
+  const reward = blocks.referralRewards || blocks.promotionRewards;
+  const showCurrent = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || reward;
+  // TODO(wire-home): 有 B6 菜单才出昨日日报（合同第 1 条）；接上日报读取后把 report、error、onRetry 换成真实读数。
+  const canSeeDailyReport = reach(DAILY_REPORT_PATH);
 
   const exportSnapshot = () => {
     if (!canExport || !session || (!pendingExport && !fundReady)) return;
@@ -333,48 +361,38 @@ export default function CommandCenter() {
   };
 
   return (
-    <RdPage className="cc">
+    <RdPage className="cc hm-page">
       <PageHeader
         pageId="B0"
         title="今日概览"
-        summary="今天的状况和要处理的事"
         actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
-          <span className="cc-meta">
-            {fundReady && (
-              <span className="cc-meta-item">
-                {reach("/overview/rhythm")
-                  ? <><Link href="/overview/rhythm" prefetch={false}>{phaseText}</Link><Explain label="运营阶段是什么" content="平台按运营阶段调整提现冷却、奖励加成这些参数，这里写现在是哪个阶段、这轮运营的第几个月。在运营阶段设置里调整，这页只显示。" /></>
-                  : <Explain label="运营阶段是什么" content="平台按运营阶段调整提现冷却、奖励加成这些参数，这里写现在是哪个阶段、这轮运营的第几个月。在运营阶段设置里调整，这页只显示。">{phaseText}</Explain>}
-              </span>
-            )}
-            {clock && <span>{`${clock} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载；客服待办和紧急开关告警另外每 30 秒更新。" /></span>}
-            <Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={firstScreenLoading} onClick={refresh}>刷新</Button>
-          </span>
+          <HomeHeaderMeta
+            phase={fundReady ? phaseText : null}
+            phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined}
+            clock={clock}
+            zone={businessZone().label}
+            refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={firstScreenLoading} onClick={refresh}>刷新</Button>}
+          />
         )}
       />
       <BDomainWarnings warnings={warnings} />
 
-      <section className="rd-panel cc-brief" aria-label="今天的状况">
-        <Conclusion
-          state={sentence.state}
-          strong={sentence.strong}
-          lead
-          icon={sentence.state === "neutral" ? ListChecks : sentence.aboutFund ? ShieldAlert : undefined}
-          hint={sentence.hint}
-          explain={sentence.explain}
-          action={briefAction}
-        >
-          {sentence.text}
-        </Conclusion>
-
-        {(showPending || showFundLine) && (
-          <div className="cc-brief-body">
-            {showPending && <PendingPanel rows={rows} failures={pendingFailed.length} loading={pendingLoading} aside={fundInPending ? fundLine : undefined} />}
-            {!fundInPending && fundLine && <div className="cc-lines">{fundLine}</div>}
-          </div>
-        )}
-      </section>
+      {showBanner && (
+        <section className="rd-panel cc-brief" aria-label="今天的状况">
+          <Conclusion
+            state={sentence.state}
+            strong={sentence.strong}
+            lead
+            icon={sentence.state === "neutral" ? ListChecks : sentence.aboutFund ? ShieldAlert : undefined}
+            hint={sentence.hint}
+            explain={sentence.explain}
+            action={briefAction}
+          >
+            {sentence.text}
+          </Conclusion>
+        </section>
+      )}
       {/* 导出结果未知：原快照、理由和请求号在浏览器里，刷新后也要看得见，并能回到原确认框（入口同页头按钮）。放在今天的状况下面，不抢首屏结论。 */}
       {canExport && pendingExport && (
         <Notice tone="warn" title="上次导出资金数据结果未知" action={<Button size="sm" onClick={exportSnapshot}>查看原导出</Button>}>
@@ -382,22 +400,42 @@ export default function CommandCenter() {
         </Notice>
       )}
 
-      {anyBusinessCard && (
-        <BusinessPanel
-          blocks={blocks}
-          period={period}
-          onPeriodChange={setPeriod}
-          business={business}
-          devices={devices}
-          exchangeQueue={exchangeQueue}
-          referralRewards={referralRewards}
-          promotionRewards={promotionRewards}
-          reviewPending={reviewPending}
-          systemProcessing={systemProcessing}
-          clock={clock}
-          reach={reach}
-        />
-      )}
+      <HomeBento
+        pendingMode={pendingMode}
+        business={showBusiness ? (
+          <HomeBusiness
+            period={shownPeriod}
+            onPeriodChange={setPeriod}
+            switchable={shownBusinessPeriod(blocks, "all") === "all"}
+            data={businessData}
+            loading={business.loading}
+            error={business.error}
+            onRetry={business.reload}
+            show={{ deposits: blocks.deposits, withdrawals: blocks.withdrawals, sales: blocks.sales, newUsers: blocks.newUsers, activeUsers: blocks.activeUsers }}
+            reserveFlowsBelow={blocks.netFlow}
+          />
+        ) : undefined}
+        pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} fund={fund} calmText={calmText} />}
+        yesterday={canSeeDailyReport ? <HomeYesterdayCard report={null} href={DAILY_REPORT_PATH} /> : undefined}
+        current={showCurrent ? (
+          <HomeCurrent
+            clock={clock}
+            devices={blocks.devices ? devices : null}
+            withdrawProcessing={blocks.withdrawals ? systemProcessing : null}
+            reviewPending={blocks.withdrawals && !reach("/finance/withdrawals") ? reviewPending : null}
+            exchange={blocks.exchangeQueue ? exchangeQueue : null}
+            referral={blocks.referralRewards ? referralRewards : null}
+            promotion={blocks.promotionRewards ? promotionRewards : null}
+            hrefs={{
+              devices: reach("/devices/ops") ? "/devices/ops" : undefined,
+              withdraw: reach("/finance/withdrawals") ? "/finance/withdrawals" : undefined,
+              exchange: reach("/finance-products/exchange") ? "/finance-products/exchange" : undefined,
+              reward: blocks.referralRewards ? (reach("/growth/referral-rewards") ? "/growth/referral-rewards" : undefined)
+                : reach("/growth/events", "growth_promotion_read") ? "/growth/events" : undefined,
+            }}
+          />
+        ) : undefined}
+      />
 
       <div className="cc-folds" ref={foldsRef}>
         {blocks.fund && (

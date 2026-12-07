@@ -470,7 +470,7 @@ export function FunnelFold({ funnel, period, registrations, refreshKey, reach, o
   const [summary, setSummary] = useState<string | null>(null);
   const trend = registrations && period !== "today" ? <RegistrationTrend period={period} registrations={registrations} /> : null;
   const title = funnel ? summary ?? (opened ? "正在加载…" : "点开看注册到提现各步人数")
-    : registrations ? (period === "today" ? "选本周、本月或全部看新注册走势" : `${PERIODS.find((item) => item.value === period)!.label}新注册 ${fmtNum(registrations.count)} 人的走势`)
+    : registrations ? (period === "today" ? "选本周、本月或全部看新注册走势" : `${PERIODS.find((item) => item.value === period)!.label}每${period === "all" ? "月" : "天"}新注册的走势`)
       : "正在加载…";
   return (
     <Fold title="用户与转化" summary={title} icon={Users} tone="role-3" open={open} onOpenChange={onOpenChange}

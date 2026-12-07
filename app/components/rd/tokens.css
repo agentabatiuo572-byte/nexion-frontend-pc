@@ -75,6 +75,7 @@
   --rd-warn: #ED9300;          --rd-warn-bg: #3E2918;    --rd-warn-tile: #553214;    --rd-warn-tile-ink: #ED9300;    --rd-warn-pill: #403119;
   --rd-danger: #FF5F6D;        --rd-danger-bg: #401F27;  --rd-danger-tile: #59212C;  --rd-danger-tile-ink: #FF5F6D;  --rd-danger-pill: #43272D;
   --rd-danger-bg-strong: #4E202A; /* 资金告警这类必须最醒目的横幅 */
+  --rd-warn-line: #5A3D17;     /* 待处理头带的细边 */
   --rd-progress: #3B9EF7;      --rd-progress-bg: #142F45; --rd-progress-tile: #113B5D; --rd-progress-tile-ink: #3B9EF7; --rd-progress-pill: #203346;
   --rd-done: #989EA9;          --rd-done-bg: #232429;    --rd-done-tile: #2A2B31;    --rd-done-tile-ink: #989EA9;    --rd-done-pill: #232429;
   --rd-danger-button: #DC2626; --rd-danger-button-hover: #C21F1F;
@@ -105,6 +106,7 @@
   --rd-chart-3: #8A55C4;       /* 紫 */
   --rd-chart-4: #D667A1;       /* 品红 */
   --rd-chart-other: #6A707C;
+  --rd-chart-other-2: #A3A9B4; /* 第二个「其他」段（设备四段条的「其他」） */
   --rd-chart-grid: #26272C;
   --rd-chart-axis: #34363C;
   --rd-chart-label: #989EA9;
@@ -134,6 +136,7 @@
   --rd-weight-semibold: 600;
 
   /* 字号 / 行高：完整 6 级 + 唯一焦点关键数字（VS-50 v2） */
+  --rd-text-hero: 44px;        --rd-lh-hero: 50px;      /* 首页净入金主数（DESIGN-CORE 36–44px 700） */
   --rd-text-key: 40px;         --rd-lh-key: 48px;       /* 唯一焦点关键数字，每屏最多一个 */
   --rd-text-subhero: 28px;     --rd-lh-subhero: 36px;   /* 次级主指标 / 数据带大数 */
   --rd-text-title: 24px;       --rd-lh-title: 32px;     /* 页面标题、常规统计数字 */
@@ -141,6 +144,8 @@
   --rd-text-section: 16px;     --rd-lh-section: 24px;   /* 区块标题 */
   --rd-text-body: 14px;        --rd-lh-body: 22px;      /* 正文、表格第一行、按钮，最小正文 */
   --rd-text-aux: 13px;         --rd-lh-aux: 18px;       /* 辅助：第二行、字段名、时间、单位 */
+  --rd-text-note: 12.5px;      --rd-lh-note: 18px;      /* 卡内弱说明、键值小字 */
+  --rd-text-axis: 12px;        --rd-lh-axis: 16px;      /* 图表刻度、负责人胶囊 */
 
   /* 间距 */
   --rd-space-1: 4px;
@@ -222,6 +227,7 @@
   --rd-warn: #B24400;          --rd-warn-bg: #FBF1E4;    --rd-warn-tile: #D1601F;    --rd-warn-tile-ink: #FFFFFF;    --rd-warn-pill: #F6E9E0;
   --rd-danger: #B61537;        --rd-danger-bg: #FBE9EC;  --rd-danger-tile: #D3384E;  --rd-danger-tile-ink: #FFFFFF;  --rd-danger-pill: #F6E3E7;
   --rd-danger-bg-strong: #F6DADF;
+  --rd-warn-line: #F0DCC2;
   --rd-progress: #145EC1;      --rd-progress-bg: #E8EFFA; --rd-progress-tile: #3177DC; --rd-progress-tile-ink: #FFFFFF; --rd-progress-pill: #E3ECF8;
   --rd-done: #5B616B;          --rd-done-bg: #F3F4F7;    --rd-done-tile: #E8EAEF;    --rd-done-tile-ink: #5B616B;    --rd-done-pill: #E8EAEF;
   --rd-danger-button: #DC2626; --rd-danger-button-hover: #C21F1F;
@@ -252,6 +258,7 @@
   --rd-chart-3: #794DB6;
   --rd-chart-4: #CB5790;
   --rd-chart-other: #8A919C;
+  --rd-chart-other-2: #5B616B;
   --rd-chart-grid: #E2E5EA;
   --rd-chart-axis: #C9CED6;
   --rd-chart-label: #5B616B;
