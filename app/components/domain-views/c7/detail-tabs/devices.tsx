@@ -32,8 +32,10 @@ function Money({ value, unit, note }: { value: string; unit: string; note?: stri
   );
 }
 
+const isDeviceStopped = (device: Device) => device.slotState === "STOPPED" || device.status === "STOPPED" || device.status === "DISABLED";
+
 function DeviceStatus({ device }: { device: Device }) {
-  if (device.status === "DISABLED") return <StatusTag tone="done" icon={Ban}>{T.stopped}</StatusTag>;
+  if (isDeviceStopped(device)) return <StatusTag tone="done" icon={Ban}>{T.stopped}</StatusTag>;
   return device.slotState === "ACTIVE"
     ? <StatusTag tone="ok" icon={CircleCheck}>{T.running}</StatusTag>
     : <StatusTag tone="neutral" icon={Clock3}>{T.inventory}</StatusTag>;
@@ -151,13 +153,13 @@ export function C7DevicesTab() {
                     <Td>{device.phoneDevice ? T.phoneType : T.boxType}</Td>
                     <Td align="right">
                       <Cell num main={<Money value={device.dailyUsdt} unit="USDT" />}
-                        sub={<Money value={device.dailyUvt} unit="UVT" note={device.slotState === "INVENTORY" && device.status !== "DISABLED" ? T.slotLater : undefined} />} />
+                        sub={<Money value={device.dailyUvt} unit="UVT" note={device.slotState === "INVENTORY" && !isDeviceStopped(device) ? T.slotLater : undefined} />} />
                     </Td>
                     <Td align="right"><Cell num main={<Money value={device.totalUsdt} unit="USDT" />} sub={<Money value={device.totalUvt} unit="UVT" />} /></Td>
                     <Td><span className="c7-devices-date">{device.purchasedAt}</span></Td>
                     {canWrite && (
                       <Td sticky="end">
-                        <Button size="sm" variant="secondary" disabledReason={dailyReason} onClick={open({ kind: "daily", device })}>{T.editDaily}</Button>
+                        <Button size="sm" variant="secondary" disabledReason={dailyReason ?? (isDeviceStopped(device) ? T.dailyStopped : undefined)} onClick={open({ kind: "daily", device })}>{T.editDaily}</Button>
                       </Td>
                     )}
                   </Tr>
@@ -177,7 +179,7 @@ export function C7DevicesTab() {
         writeBlocked={backfillReason} initialDraft={backfill?.args.body} onRefresh={refreshRejectedBackfill}
         onDone={(result) => { close(); setDialog({ kind: "result", result }); void refresh(); }} />}
       {canWrite && active === "daily" && selected && <C7DailyEarningConfirm key={daily?.commandKey} {...shared} device={selected}
-        writeBlocked={dailyReason} initialDraft={daily?.args.body} onDone={() => { close(); reloadDevices(); }} />}
+        writeBlocked={dailyReason ?? (isDeviceStopped(selected) ? T.dailyStopped : undefined)} initialDraft={daily?.args.body} onDone={() => { close(); reloadDevices(); }} />}
       {result && <C7BackfillResult result={result} onClose={close} />}
     </>
   );

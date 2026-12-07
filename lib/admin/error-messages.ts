@@ -451,6 +451,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   ROBOT_DATE_IN_FUTURE: "注册时间不能晚于现在，购买日期不能晚于今天。请调整填写的日期。",
   ROBOT_QUANTITY_INVALID: "发设备的数量须为 1–20 台，请调整后再提交。",
   ROBOT_LANGUAGE_INVALID: "所选语言不可用，请从界面语言列表重新选择。",
+  ROBOT_RANK_INVALID: "等级不在 V0–V8 里，请重新选择。",
   PAYMENT_PASSWORD_TOO_SIMPLE: "支付密码不能是 6 位相同或连续的数字，请重新填写。",
   PAYMENT_PASSWORD_INVALID: "支付密码须为 6 位数字，请核对后重新填写。",
   USER_NEW_PASSWORD_POLICY_REJECTED: "新登录密码不符合要求，请按密码提示重新填写。",

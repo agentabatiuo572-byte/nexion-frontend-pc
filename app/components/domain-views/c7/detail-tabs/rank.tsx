@@ -55,9 +55,11 @@ const TEXT = {
 const RANKS: readonly RobotRank[] = ["V0", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"];
 const SOURCE = { MANUAL: "手动设定", AUTO: "自动评估" } as const;
 
-/** 奖励一项写一段：UVT 写金额（TX-20），实物和券写「名称 × 数量」（画板 06 ①）。 */
+/** 奖励一项写一段：USDT/UVT 写金额（TX-20），实物和券写「名称 × 数量」（画板 06 ①）。 */
 const rewardText = (preview: RobotRankPreview) => preview.rewards
-  .map((reward) => reward.type === "UVT" ? `${amountDisplay(reward.quantity)} UVT` : `${reward.name} × ${reward.quantity}`)
+  .map((reward) => reward.type === "USDT" || reward.type === "UVT"
+    ? `${amountDisplay(reward.quantity)} ${reward.type}`
+    : `${reward.name} × ${reward.quantity}`)
   .join("、");
 
 type Preview = { rank: RobotRank; state: "loading" } | { rank: RobotRank; state: "error" } | { rank: RobotRank; state: "ready"; data: RobotRankPreview };

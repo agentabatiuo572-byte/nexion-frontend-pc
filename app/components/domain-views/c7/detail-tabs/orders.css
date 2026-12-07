@@ -1,5 +1,7 @@
 /* 机器人详情「订单」页签的样式（ui-c7pay）。只用 --rd-* 令牌；类名前缀 c7-orders-。 */
 
 .c7-orders-num { font-variant-numeric: tabular-nums; }
+/* 购买日期是时间列：辅助字号、等宽数字（TX-26，与设备页签购买日期同一种写法）。 */
+.c7-orders-date { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 /* 有结果未知待核对时，修改按钮停用的原因在标题行常显一次（OP-93 第 2 条、OP-126）。 */
 .c7-orders-locked { font-size: 13px; line-height: 18px; color: var(--rd-warn); }

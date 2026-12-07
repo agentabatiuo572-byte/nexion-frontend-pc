@@ -53,7 +53,16 @@ const isInteger = (value: unknown): value is number => typeof value === "number"
 const text = guard(isText);
 const boolean = guard((value): value is boolean => typeof value === "boolean");
 const count = guard((value): value is number => isInteger(value) && value >= 0);
-const id = guard((value): value is number => isInteger(value) && value > 0);
+const positiveInt = guard((value): value is number => isInteger(value) && value > 0);
+const POSITIVE_ID_RE = /^[1-9]\d*$/;
+const id: Parser<number> = (value) => {
+  if (isInteger(value) && value > 0) return value;
+  if (isText(value) && POSITIVE_ID_RE.test(value)) {
+    const parsed = Number(value);
+    if (Number.isSafeInteger(parsed) && parsed > 0 && String(parsed) === value) return parsed;
+  }
+  return INVALID;
+};
 const pageSize = guard((value): value is number => isInteger(value) && value > 0 && value <= 100);
 const decimal: Parser<string> = (value) => normalizeDecimalString(value) ?? INVALID;
 const instant = guard((value): value is string =>
@@ -117,7 +126,7 @@ function refine<T>(parse: Parser<T>, predicate: (value: T) => boolean): Parser<T
 }
 
 function page<T>(record: Parser<T>): Parser<RobotPage<T>> {
-  return shape({ total: count, pageNum: id, pageSize, records: list(record) });
+  return shape({ total: count, pageNum: positiveInt, pageSize, records: list(record) });
 }
 
 const status = oneOf("ENABLED", "DISABLED");
@@ -178,7 +187,7 @@ const robotDetail = refine(robotDetailShape, (value) => value.phoneNotice?.kind 
 
 const device = shape({
   deviceId: id, instanceNo: text, skuId: text, productName: text, phoneDevice: boolean, purchasedAt: date, status: text,
-  slotState: oneOf("ACTIVE", "INVENTORY"), dailyUsdt: decimal, dailyUvt: decimal, totalUsdt: decimal, totalUvt: decimal,
+  slotState: oneOf("ACTIVE", "INVENTORY", "STOPPED"), dailyUsdt: decimal, dailyUvt: decimal, totalUsdt: decimal, totalUvt: decimal,
 });
 const withdrawalFields = {
   withdrawalNo: text, rail: oneOf("USDT", "BANK"), network: optional(text), address: optional(text),
@@ -203,7 +212,7 @@ const robotOptions = shape({
   payoutNetworks: list(network),
 });
 
-const robotPage = shape({ total: count, pageNum: id, pageSize, records: list(robotRow), phoneNoticeCount: count });
+const robotPage = shape({ total: count, pageNum: positiveInt, pageSize, records: list(robotRow), phoneNoticeCount: count });
 const avatarResult = shape({ avatarUrl: text });
 const passwordResult = shape({ loginPasswordReset: boolean, paymentPinReset: boolean });
 const sessionsResult = shape({ revokedSessions: count });
@@ -217,13 +226,20 @@ const statusResult = shape({
 const balanceResult = shape(balances);
 const rankResult = shape({ rank, source: oneOf("MANUAL") });
 const autoRankResult = shape({ rank, source: oneOf("AUTO") });
-const quantity: Parser<string | number> = (value) => {
-  const dec = decimal(value);
-  return dec !== INVALID ? dec : count(value);
+const quantity: Parser<string> = (value) => {
+  if (typeof value === "number") {
+    if (!Number.isFinite(value) || value < 0) return INVALID;
+    return normalizeDecimalString(String(value)) ?? INVALID;
+  }
+  if (isText(value)) {
+    if (value.startsWith("-")) return INVALID;
+    return normalizeDecimalString(value) ?? INVALID;
+  }
+  return INVALID;
 };
 const rankPreviewShape = shape({
   rank, firstReach: boolean,
-  rewards: list(shape({ type: oneOf("UVT", "SKU", "VOUCHER", "OTHER"), name: text, quantity })),
+  rewards: list(shape({ type: oneOf("USDT", "UVT", "SKU", "VOUCHER", "OTHER"), name: text, quantity })),
 });
 const rankPreview = refine(rankPreviewShape, (value) => value.firstReach || value.rewards.length === 0);
 const bill = shape({ billNo: text, at: instant, category: text, asset, amount: decimal, balanceAfter: decimal });
@@ -241,8 +257,8 @@ const teamTree = shape({
 });
 const teamLegResult = shape({ memberUserId: id, leg });
 const orderShape = shape({
-  orderNo: text, productName: text, quantity: id, amountUsdt: decimal, source: oneOf("PURCHASE", "GRANT", "RANK_REWARD"),
-  purchasedAt: instant, status: oneOf("PAID", "GRANTED", "REFUNDED"), refundable: boolean,
+  orderNo: text, productName: text, quantity: positiveInt, amountUsdt: decimal, source: oneOf("PURCHASE", "GRANT", "RANK_REWARD"),
+  purchasedAt: date, status: oneOf("PAID", "GRANTED", "REFUNDED"), refundable: boolean,
 });
 /** 只有 App 购买且已付款且 refundable=true 的订单才可退款（PRD §6.3、C7-10）。 */
 export function isRobotOrderRefundable(value: Pick<RobotOrder, "source" | "status" | "refundable">): boolean {

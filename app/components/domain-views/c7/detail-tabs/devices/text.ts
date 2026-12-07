@@ -22,6 +22,7 @@ export const C7_DEVICES_TEXT = {
   inventory: "在库存",
   /** 补：退款后设备停用（PRD 第 4 节）。 */
   stopped: "已停用",
+  dailyStopped: "这台设备已停用",
   slotLater: "进槽位后才产生",
   /** 补：空、读取失败、没有运行中的设备。 */
   empty: "还没有设备",

@@ -7,8 +7,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import { CircleCheck, CircleDot, Undo2 } from "lucide-react";
-import { BlockState, Button, Cell, Change, ListTime, Pager, Panel, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
-import { businessZone } from "@/lib/admin/business-time";
+import { BlockState, Button, Cell, Change, Pager, Panel, StatusTag, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
 import { fetchRobotOrders, isRobotOrderRefundable, robotReceiptScope, type RobotOrder, type RobotPage } from "@/lib/admin/robots-api";
 import { UsersRequestError } from "@/lib/admin/user360-client";
 import { amountDisplay } from "@/lib/format";
@@ -22,6 +21,7 @@ import "./orders.css";
 /** 画板 09 的文字（copy.md 原样）；带「（加）」注释的是 copy 里没有、这次补的，报告里列出。 */
 export const C7_ORDERS_TEXT = {
   title: "订单",
+  zoneSub: "购买日期为越南时间（UTC+7）",
   emptyTitle: "还没有订单", // （加）
   emptyDetail: "机器人在 App 下单或后台发设备后，会显示在这里。", // （加）
   failTitle: "订单加载失败", // （加）照 02a ③「机器人列表加载失败」
@@ -143,7 +143,7 @@ export function C7OrdersTab() {
 
   const columns = canWrite ? 8 : 7;
   return (
-    <Panel title={T.title} sub={businessZone().label} flush
+    <Panel title={T.title} sub={T.zoneSub} flush
       actions={canWrite && writeBlocked && <span className="c7-orders-locked">{writeBlocked}</span>}>
       {listError ? (
         <BlockState state="error" title={T.failTitle} detail={listError} onRetry={() => void load()} retrying={loading} />
@@ -159,7 +159,7 @@ export function C7OrdersTab() {
               <Th>状态</Th>
               <Th align="right">数量</Th>
               <Th align="right">订单金额</Th>
-              <Th>下单时间</Th>
+              <Th>购买日期</Th>
               {canWrite && <Th align="right">操作</Th>}
             </tr></thead>
             <tbody>
@@ -173,7 +173,7 @@ export function C7OrdersTab() {
                     <Td>{status ? <StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag> : "—"}</Td>
                     <Td align="right"><span className="c7-orders-num">{order.quantity}</span></Td>
                     <Td align="right"><Cell num main={c7Money(order.amountUsdt, "USDT")} sub={order.source === "PURCHASE" ? undefined : T.notDeducted} /></Td>
-                    <Td><ListTime value={order.purchasedAt} /></Td>
+                    <Td><span className="c7-orders-date">{order.purchasedAt}</span></Td>
                     {canWrite && (
                       <Td align="right">
                         {isRobotOrderRefundable(order) && (
