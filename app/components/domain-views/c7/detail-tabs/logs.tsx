@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useSearchParams } from "next/navigation";
 import { BlockState, Cell, Change, Explain, ListTime, Pager, Panel, Table, TableLoading, Td, Th, Tr, type ExplainRow } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { fetchRobotLogs, INTERFACE_LANGUAGES, normalizeDecimalString, type RobotLog, type RobotLogValue, type RobotPage } from "@/lib/admin/robots-api";
+import { fetchRobotLogs, fetchRobotOptions, INTERFACE_LANGUAGES, normalizeDecimalString, type RobotLog, type RobotLogValue, type RobotPage } from "@/lib/admin/robots-api";
 import { UsersRequestError } from "@/lib/admin/user360-client";
 import { amountDisplay } from "@/lib/format";
 import { useC7Detail } from "../c7-detail-context";
@@ -33,6 +33,7 @@ const T = {
   ungrouped: "未分组", // （加）F3 分组前态（C7-28）
   techLabel: "这条操作的技术信息", // （加）读屏名
   commandKey: "操作编号", // （加）
+  skuId: "商品编码", // （加）
   rawAction: "原动作", // （加）
   rawBefore: "原值（改前）", // （加）
   rawAfter: "原值（改后）", // （加）
@@ -134,8 +135,35 @@ function profileFieldValue(key: string, value: RobotLogValue | undefined): strin
   return plain(value);
 }
 
+function hasExistingPayoutBefore(action: string, before: RobotLogValue): boolean {
+  if (before === null) return false;
+  const obj = asObj(before);
+  if (!obj) return true;
+  if (action === "PAYOUT_ADDRESS_SET") return obj.address !== null;
+  if (action === "PAYOUT_BANK_CARD_SET") {
+    const hasName = Boolean(strField(obj, "accountName")?.trim());
+    const hasNo = Boolean(strField(obj, "accountNoTail") ?? strField(obj, "accountNo"));
+    if (hasName || hasNo) return true;
+    return obj.accountName !== null && obj.accountNoTail !== null && obj.accountNo !== null;
+  }
+  return true;
+}
+
+function actionLabel(log: RobotLog): string | undefined {
+  if (log.action === "PAYOUT_ADDRESS_SET") {
+    return hasExistingPayoutBefore(log.action, log.before) ? "替换提现地址" : "绑定提现地址";
+  }
+  if (log.action === "PAYOUT_BANK_CARD_SET") {
+    return hasExistingPayoutBefore(log.action, log.before) ? "替换银行卡" : "绑定银行卡";
+  }
+  return ACTION[log.action];
+}
+
 /** 「内容」一格：前后值写成 现在 → 改后（已生效，settled），只有改后的写改后；读不懂的写「—」，原文进技术信息。 */
-function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean } {
+function content(
+  log: RobotLog,
+  productNames: ReadonlyMap<string, string>,
+): { node: ReactNode; title?: string; raw: boolean; extraTech?: ExplainRow[] } {
   const { action, before, after } = log;
   const beforeObj = asObj(before);
   const afterObj = asObj(after);
@@ -213,11 +241,12 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
   }
 
   if (action === "RANK_AUTO") {
-    const b = strField(beforeObj, "rankSource") ?? strField(beforeObj, "rank");
-    const a = strField(afterObj, "rankSource") ?? strField(afterObj, "rank");
-    const from = b ? WORD[b] ?? b : null;
-    const to = a ? WORD[a] ?? a : null;
+    const b = strField(beforeObj, "source") ?? strField(beforeObj, "rankSource") ?? strField(beforeObj, "rank");
+    const a = strField(afterObj, "source") ?? strField(afterObj, "rankSource") ?? strField(afterObj, "rank");
+    const from = b ? WORD[b] ?? plain(b) : null;
+    const to = a ? WORD[a] ?? plain(a) : null;
     if (from && to) return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
+    if (before === null && to) return { node: to, title: to, raw: false };
   }
 
   if (action === "DISABLE" || action === "ENABLE") {
@@ -338,12 +367,19 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
 
   if (action === "DEVICES_GRANT" && afterObj) {
     const quantity = numField(afterObj, "quantity");
-    const skuId = strField(afterObj, "skuId");
-    const orderNo = strField(afterObj, "orderNo");
-    const parts = [quantity !== null ? `${quantity} 台` : "", skuId ?? "", orderNo ?? ""].filter(Boolean);
+    const skuId = strField(afterObj, "skuId")?.trim() || null;
+    const orderNo = strField(afterObj, "orderNo")?.trim() || null;
+    const productName = strField(afterObj, "productName")?.trim()
+      || (skuId ? productNames.get(skuId)?.trim() : undefined)
+      || null;
+    const itemPart = productName
+      ? (quantity !== null ? `${productName} × ${quantity}` : productName)
+      : (quantity !== null ? `${quantity} 台设备` : "");
+    const parts = [itemPart, orderNo ?? ""].filter(Boolean);
     if (parts.length) {
       const text = parts.join(" · ");
-      return { node: text, title: text, raw: false };
+      const extraTech = skuId ? [{ k: T.skuId, v: <span data-mono="">{skuId}</span> }] : undefined;
+      return { node: text, title: text, raw: false, extraTech };
     }
   }
 
@@ -470,11 +506,25 @@ export function C7LogsTab() {
   const [pageSize, setPageSize] = useState(initial.pageSize);
   const [list, setList] = useState<RobotPage<RobotLog> | { error: string } | null>(null);
   const [loading, setLoading] = useState(true);
+  const [productNames, setProductNames] = useState<ReadonlyMap<string, string>>(() => new Map());
   const reqSeq = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
   const prevQueryKey = useRef("");
   const lastWrittenSearch = useRef<string | null>(null);
   const prevSearchStr = useRef(searchStr);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetchRobotOptions(controller.signal).then(
+      (options) => {
+        if (!controller.signal.aborted) {
+          setProductNames(new Map(options.products.map((product) => [product.skuId, product.name])));
+        }
+      },
+      () => undefined,
+    );
+    return () => { controller.abort(); };
+  }, []);
 
   useEffect(() => {
     lastWrittenSearch.current = writeLogsUrl(page, pageSize);
@@ -541,10 +591,11 @@ export function C7LogsTab() {
             </tr></thead>
             <tbody>
               {listPage === null ? <TableLoading columns={5} /> : rows.map((log, index) => {
-                const label = ACTION[log.action];
-                const shown = content(log);
+                const label = actionLabel(log);
+                const shown = content(log, productNames);
                 const tech: ExplainRow[] = [
                   ...(log.commandKey ? [{ k: T.commandKey, v: <span data-mono="">{log.commandKey}</span> }] : []),
+                  ...(shown.extraTech ?? []),
                   ...(label ? [] : [{ k: T.rawAction, v: <span data-mono="">{log.action}</span> }]),
                   ...(shown.raw ? [{ k: T.rawBefore, v: <span data-mono="">{rawText(log.before)}</span> }, { k: T.rawAfter, v: <span data-mono="">{rawText(log.after)}</span> }] : []),
                 ];
