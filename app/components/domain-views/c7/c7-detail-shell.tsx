@@ -17,7 +17,7 @@ import { tabPath } from "@/lib/nav/page-tab-record";
 import { useReach } from "@/lib/nav/use-reach";
 import { fetchRobotDetail, type Device, type RobotBackfillResult, type RobotDetail, type RobotOrder, type RobotStatusResult, type Withdrawal } from "@/lib/admin/robots-api";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
@@ -141,7 +141,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
       if (status === 404) setRead({ kind: "missing" });
       else if (status === 403) setRead({ kind: "denied" });
       else {
-        const message = displayAdminError(error);
+        const message = displayAdminReadError(error);
         // 首次读取失败整页换成错误卡；刷新或写后重读失败保留上次 detail 并标为旧数据（ST-36）。
         setRead((prev) => prev.kind === "ready"
           ? { ...prev, stale: true, staleLine: options?.staleLine }

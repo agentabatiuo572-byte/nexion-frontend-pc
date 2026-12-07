@@ -163,7 +163,7 @@ export function c7CanWrite() {
 
 /** 全站字典的句子在 C7 不合用的几个错误码，C7 自己的说法（05 TX-09、TX-16；全站字典不改）。 */
 const C7_ERROR_TEXT: Record<string, string> = {
-  IDEMPOTENCY_KEY_PAYLOAD_MISMATCH: "这次填写的内容和原操作不一样，没有执行；请按原内容重试，或到操作记录核对原操作是否已生效。",
+  IDEMPOTENCY_KEY_PAYLOAD_MISMATCH: "这次填写的内容和原操作不一样，没有执行；先到「操作记录」按操作编号核对原操作是否已生效，再点「核实后解除」。",
   BINARY_MEMBER_NOT_OWNER_L1: "这位直推已不在当前上级下，请刷新团队列表后核对。",
   USER_NEW_PASSWORD_POLICY_REJECTED: "登录密码不符合要求，请按密码提示重新填写。",
 };

@@ -10,7 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { Ban, CircleCheck, Clock3 } from "lucide-react";
 import { BlockState, Button, Cell, Pager, Panel, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { amountDisplay } from "@/lib/format";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchRobotDevices, type Device, type RobotBackfillResult, type RobotDevicesResult } from "@/lib/admin/robots-api";
 import { useC7Detail } from "../c7-detail-context";
 import { C7BackfillConfirm, C7BackfillResult, C7DailyEarningConfirm, C7GrantDrawer, deviceCode } from "./devices/dialogs";
@@ -72,7 +72,7 @@ export function C7DevicesTab() {
     }, (error: unknown) => {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
       setData(null);
-      setFailed(displayAdminError(error));
+      setFailed(displayAdminReadError(error));
       setLoading(false);
     });
     return () => controller.abort();

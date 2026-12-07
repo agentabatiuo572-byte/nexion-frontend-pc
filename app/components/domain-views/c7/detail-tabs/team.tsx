@@ -10,7 +10,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleCheck, TriangleAlert } from "lucide-react";
 import { BlockState, Button, Cell, Fold, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchRobotTeam, fetchRobotTeamTree, type RobotStatus, type RobotTeam, type RobotTeamLeg, type RobotTeamTree } from "@/lib/admin/robots-api";
 import { useC7Detail } from "../c7-detail-context";
 import { c7DetailPath } from "../c7-text";
@@ -69,7 +69,7 @@ function TeamTree({ rootId, refreshKey, summary }: { rootId: number; refreshKey:
       setLoading(false);
     }, (error: unknown) => {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setFailed(displayAdminError(error));
+      setFailed(displayAdminReadError(error));
       setLoading(false);
     });
     return () => controller.abort();
@@ -141,7 +141,7 @@ export function C7TeamTab() {
       setLoading(false);
     }, (error: unknown) => {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setFailed(displayAdminError(error));
+      setFailed(displayAdminReadError(error));
       setLoading(false);
     });
     return () => controller.abort();

@@ -335,7 +335,7 @@ export function C7PasswordConfirm(props: OverviewDialogProps & { kind: "login" |
           title: "没有重置密码", retry, writeBlocked, passwords: { [password]: value },
           onSuccess: () => command.done(login ? "已重置登录密码" : "已重置支付密码"),
           onRejected: (code, text) => {
-            const error = c7CommandError(code, object, text);
+            const error = c7CommandError(code, `没有${object}`, text);
             return { ...error, final: !!command.retry || error.final };
           },
         });
@@ -396,7 +396,7 @@ export function C7StatusConfirm(props: OverviewDialogProps) {
           args: { body },
         }, { title: `没有${label}`, writeBlocked, onSuccess: ({ succeeded, failed }) => {
           if (failed.length) {
-            setResultError({ ...c7CommandError(failed[0].code, label), final: true });
+            setResultError({ ...c7CommandError(failed[0].code, `没有${label}`), final: true });
             void props.reload();
           } else command.done(succeeded.length ? (disabling ? T.disabled : T.enabled) : undefined);
         } });

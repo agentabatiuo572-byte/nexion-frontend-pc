@@ -40,7 +40,7 @@ export function C7PhoneReassignConfirm(props: OverviewDialogProps) {
           args: { userId: detail.userId, body: { operationNote: note } },
         }, {
           title: "没有换号", writeBlocked, onSuccess: () => command.done("已换号"),
-          onRejected: (code, text) => code === "ROBOT_PHONE_RANGE_EXHAUSTED" ? T.rangeExhausted : c7CommandError(code, T.reassign, text),
+          onRejected: (code, text) => code === "ROBOT_PHONE_RANGE_EXHAUSTED" ? T.rangeExhausted : c7CommandError(code, "没有换号", text),
         });
       }}
     />
