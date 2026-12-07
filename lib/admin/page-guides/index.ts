@@ -1480,7 +1480,7 @@ export function getB0PageGuide(canReadReserveFlows: boolean, showBusiness = true
     ...base,
     tasks: base.tasks.flatMap((task) => {
       if (task.title !== "看经营数据") return [task];
-      if (showBusiness) return [{ ...task, steps: task.steps.filter((step) => !step.startsWith("「当前存量」")) }];
+      if (showBusiness) return [{ ...task, steps: task.steps.filter((step) => !step.startsWith("「当前存量」")).map((step) => step.replace("点待处理和当前存量的行", "点待处理的行")) }];
       if (!showCurrent) return [];
       return [{ ...task, title: "看当前存量", steps: ["「当前存量」是加载时的数，不随时段变，只列你有权限看的几项", "点名称旁的问号看怎么算，点当前存量的行进对应的业务页"] }];
     }),

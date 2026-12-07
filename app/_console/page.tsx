@@ -120,6 +120,8 @@ export default function CommandCenter() {
   const canReadSupportTodo = blocks.support;
   const supportTodo = useBlock(countSupportTodo, canReadSupportTodo, refreshKey, true);
   const j1 = useJ1DutyAlerts(canReadJ1);
+  // 点「刷新」后紧急开关重读完之前，结论句不写待办件数（轮询时不算，免得每 30 秒闪一次）。
+  const [j1Refreshing, setJ1Refreshing] = useState(false);
 
   // 客服待办和紧急开关告警每 30 秒更新（5.3）；紧急开关的轮询在 useJ1DutyAlerts 里。
   const reloadSupport = supportTodo.reload;
@@ -215,7 +217,7 @@ export default function CommandCenter() {
     && !(canReadJ1 && j1.settled && !j1.error) && !(canConfirmCoverage && fundReady);
   // 结论句里「另有 N 件」只在待办来源都读完、没有失败时写；刷新中或有来源失败时不写件数（ST-31/40）。
   const pendingCountPartial = pendingLoading || pendingReads.some((block) => block.loading || Boolean(block.error))
-    || (canReadJ1 && Boolean(j1.error)) || (canConfirmCoverage && (bDomain.loading || Boolean(bDomain.error)));
+    || (canReadJ1 && (j1Refreshing || Boolean(j1.error))) || (canConfirmCoverage && (bDomain.loading || Boolean(bDomain.error)));
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
   const firstScreenLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
@@ -231,7 +233,10 @@ export default function CommandCenter() {
     setRefreshKey((key) => key + 1);
     if (blocks.fund) void bDomain.reload();
     if (canReadRiskFeed) void pendingRisk.reload();
-    if (canReadJ1) void refreshJ1DutyAlerts();
+    if (canReadJ1) {
+      setJ1Refreshing(true);
+      void refreshJ1DutyAlerts().finally(() => setJ1Refreshing(false));
+    }
   };
 
   const folds = useFoldChoices(session?.adminId);
