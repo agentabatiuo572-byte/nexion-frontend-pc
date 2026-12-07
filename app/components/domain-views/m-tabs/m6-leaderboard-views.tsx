@@ -9,6 +9,7 @@ import { ArrowRight, ListOrdered, Trophy } from "lucide-react";
 import { BlockState, Button, Cell, Explain, Fact, Facts, Notice, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { SupportBoardCount, SupportBoardKey, SupportBoardQualification, SupportBoardRow } from "./support-leaderboard";
 import { amountDisplay } from "@/lib/format";
+import { advisorAccountShown } from "@/lib/admin/support-advisor-contract";
 import { perfCountText, perfNote, perfText, type BoardExtra, type PerfCount, type PerfTotals, type PerfValue } from "./perf-view";
 
 /* ---------------- 名字和口径 ---------------- */
@@ -45,6 +46,16 @@ const QUALIFICATION: Record<SupportBoardQualification, { text: string; tone: "do
   ACTIVE: { text: "在岗", tone: "ok" }, DISABLED: { text: "已停用", tone: "done" }, REMOVED: { text: "已移除", tone: "done" },
   HANDOVER_REQUIRED: { text: "待交接", tone: "neutral" }, UNKNOWN: { text: "资格未确认", tone: "neutral" },
 };
+
+/** 客服的完整登录账号（B259）：和名字相同或后端还没给时不写（同 AdvisorName，B180、B181）。 */
+export function agentAccount(row: SupportBoardRow) {
+  return advisorAccountShown(row.name, row.account);
+}
+/** 悬停和读屏的全文：「名字 · 账号」，没有账号时只写名字。 */
+export function agentText(row: SupportBoardRow) {
+  const account = agentAccount(row);
+  return account ? `${row.name} · ${account}` : row.name;
+}
 
 /* ---------------- 数字写法 ---------------- */
 
@@ -114,16 +125,19 @@ export function Podium({ rows, total, status, onOpen, onViewAll }: {
     {status.kind === "loading" ? <BlockState state="loading" title="正在加载前三名…" />
       : rows.length === 0 ? <BlockState state="empty" title="这个范围还没有排出名次的客服" />
       : <ol className="m6-podium" data-count={rows.length}>
-        {rows.map((row) => (
-          <li key={row.id} data-rank={row.rank ?? undefined}>
-            <button type="button" className="m6-podium-card" onClick={() => onOpen(row.id)} aria-label={`${row.name}，${rankText(row)}，查看成绩`}>
+        {rows.map((row) => {
+          const account = agentAccount(row);
+          // 名字和组放不下时省略，悬停看全文（ST-04）；账号单独一行，完整显示。
+          return <li key={row.id} data-rank={row.rank ?? undefined}>
+            <button type="button" className="m6-podium-card" onClick={() => onOpen(row.id)} aria-label={`${agentText(row)}，${rankText(row)}，查看成绩`} title={`${agentText(row)} · ${row.groupName || "待分组"}`}>
               <span className="m6-podium-rank">{row.isTied && <small>并列第</small>}<b>{row.rank}</b></span>
               <Avatar row={row} size="lg" />
               <span className="m6-podium-name">{row.name}</span>
+              {account && <span className="m6-podium-account">{account}</span>}
               <span className="m6-podium-group">{row.groupName || "待分组"}<QualificationTag row={row} /></span>
             </button>
-          </li>
-        ))}
+          </li>;
+        })}
       </ol>}
     {more > 0 && <p className="m6-podium-more"><button type="button" className="rd-link" onClick={onViewAll}>还有 {more} 位并列，查看全部排名</button><ArrowRight size={14} aria-hidden /></p>}
   </Panel>;
@@ -194,18 +208,22 @@ export function RankingTable({ board, state, perf, extra, delivered, mine, openI
       <Td align="right" data-primary={primary("withdrawal")}><Cell num main={flowShown(perfText(totals.withdrawal))} sub={withdrawalStatus ?? withdrawalCount?.text} title={withdrawalStatus ? perfNote(totals.withdrawal) : withdrawalCount?.full} /></Td>
       <Td align="right" data-primary={primary("fp")}><Cell num main={shown(countShown(row.firstPayment))} sub={fpStatus.sub ?? boundCount?.text} title={fpStatus.sub ? fpStatus.title : boundCount?.full} /></Td>
       <Td align="right" data-primary={primary("bound")}><Cell num main={customers !== "—" && row.canViewCustomers && privateRead
-        ? <button type="button" className="rd-link m6-count-link" aria-label={`查看${row.name}的当前绑定客户，${customers} 人`} onClick={() => onCustomers(row)}>{customers}</button>
+        ? <button type="button" className="rd-link m6-count-link" aria-label={`查看${agentText(row)}的当前绑定客户，${customers} 人`} onClick={() => onCustomers(row)}>{customers}</button>
         : shown(customers)} {...gapNote(row.customers)} /></Td>
     </>;
   };
-  const identity = (row: SupportBoardRow, note: ReactNode, self = false) => <span className="m6-identity">
-    <Avatar row={row} />
-    <span className="m6-identity-text">
-      <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={`${row.name} · ${row.groupName || "待分组"}`} onClick={() => onOpen(row.id)}>{row.name}</Button>{self && <span className="m6-me">我</span>}</span>
-      {note !== undefined && <span className="rd-note">{note}</span>}
-    </span>
-  </span>;
-  const viewButton = (row: SupportBoardRow) => <Td sticky="end"><Button size="sm" onClick={() => onOpen(row.id)}>查看成绩<span className="rd-sr-only">：{row.name}</span></Button></Td>;
+  /** 客服格两行（DP-13）：名字和「我」；第二行先写完整登录账号，再写组或离前一名差。账号不省略。 */
+  const identity = (row: SupportBoardRow, note: ReactNode, self = false) => {
+    const account = agentAccount(row);
+    return <span className="m6-identity">
+      <Avatar row={row} />
+      <span className="m6-identity-text">
+        <span className="sl-person-name"><Button variant="ghost" size="sm" className="m6-name" title={`${agentText(row)} · ${row.groupName || "待分组"}`} onClick={() => onOpen(row.id)}>{row.name}</Button>{self && <span className="m6-me">我</span>}</span>
+        {(account || note !== undefined) && <span className="rd-note">{account && <><span className="m6-account">{account}</span>{note !== undefined && <span className="m6-account-sep">·</span>}</>}{note}</span>}
+      </span>
+    </span>;
+  };
+  const viewButton = (row: SupportBoardRow) => <Td sticky="end"><Button size="sm" onClick={() => onOpen(row.id)}>查看成绩<span className="rd-sr-only">：{agentText(row)}</span></Button></Td>;
   const groupNote = (row: SupportBoardRow) => <>{row.groupName || "待分组"}<QualificationTag row={row} /></>;
   const mineGap = mine && previousGapText(extra(mine.id), board);
   return <Table label="全部排名" className="m6-table">
