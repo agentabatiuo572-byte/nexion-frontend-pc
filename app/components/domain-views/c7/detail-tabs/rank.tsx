@@ -203,4 +203,3 @@ function SetRankConfirm({ initialRank, initialNote, onClose }: { initialRank?: R
     </C7Confirm>
   );
 }
-

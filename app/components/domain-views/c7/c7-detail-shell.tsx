@@ -343,4 +343,3 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
     </RdPage>
   );
 }
-

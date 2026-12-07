@@ -454,4 +454,3 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlo
     </>
   );
 }
-
