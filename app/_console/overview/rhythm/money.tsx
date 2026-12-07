@@ -48,8 +48,8 @@ function RatioPanel({ data }: { data: B4GrowthFlowHistory }) {
               : <>{monthTick(latest.label)}{ratio > 1 ? "进得多" : "出得多"}：入金是流出的 <b className="b4-strong">{ratio}</b> 倍</>}
         </p>
         <p className="b4-amounts">
-          <span>入金 <b>{usdt(latest.newInflowUsdt)}</b> USDT</span>
-          <span>流出 <b data-zero={latest.outflowUsdt === 0 ? "" : undefined}>{usdt(latest.outflowUsdt)}</b> USDT</span>
+          <span>入金 <b><span className={latest.newInflowUsdt === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{usdt(latest.newInflowUsdt)}</span></b> USDT</span>
+          <span>流出 <b><span className={latest.outflowUsdt === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{usdt(latest.outflowUsdt)}</span></b> USDT</span>
         </p>
         {drawable ? (
           <TrendLines label={`近 8 个业务月入金 ÷ 流出，健康线 ${data.healthyRatio}${ratio === null ? "" : `，本月 ${ratio}`}`}
@@ -70,8 +70,8 @@ function RatioPanel({ data }: { data: B4GrowthFlowHistory }) {
               {[...rows].reverse().map((row) => (
                 <Tr key={row.label}>
                   <Td>{row.label}</Td>
-                  <Td align="right"><Cell num main={usdt(row.newInflowUsdt)} /></Td>
-                  <Td align="right"><Cell num main={usdt(row.outflowUsdt)} /></Td>
+                  <Td align="right"><Cell num main={<span className={row.newInflowUsdt === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{usdt(row.newInflowUsdt)}</span>} /></Td>
+                  <Td align="right"><Cell num main={<span className={row.outflowUsdt === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{usdt(row.outflowUsdt)}</span>} /></Td>
                   <Td align="right">{row.ratio === null ? <span className="b4-muted" title="当月没有流出，算不出比值">—</span> : <Cell num main={row.ratio.toFixed(4)} title={String(row.ratio)} />}</Td>
                 </Tr>
               ))}

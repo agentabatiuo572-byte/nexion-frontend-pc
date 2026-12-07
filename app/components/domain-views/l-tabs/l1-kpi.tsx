@@ -151,7 +151,7 @@ function targetGap(k: Kpi) {
   if (k.value == null) return "—";
   const gap = k.dir === "lte" ? k.target - k.value : k.value - k.target;
   const size = `${Number(Math.abs(gap).toFixed(1))} ${k.unit === "%" ? "个百分点" : unitText(k).trim()}`;
-  return gap === 0 ? "等于目标" : gap > 0 ? `好于目标 ${size}` : `差 ${size}`;
+  return gap === 0 ? "等于目标" : gap > 0 ? `好于 ${size}` : `差 ${size}`;
 }
 
 /** 按注册批次看时图上最后一个有数值的批次：表里「最近一批」和「距目标」都用它，和图上最后一个点是同一个数。 */
@@ -854,7 +854,7 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
             sub={<>距目标 {ylOffset}% 以内 · <button type="button" className="rd-link" onClick={() => setEditingOffset(true)}>调整接近范围</button></>}
             explain={`没达标，但离目标不超过 ${ylOffset}%；购买转化在健康带外也算这里。调整只改你看到的状态，不改业务规则。`} />
           <Stat label="暂无法判断" value={unavailable} tone={unavailable > 0 ? "done" : undefined} icon={CircleHelp} iconTone="done" sub={blankKinds.length ? blankSummary : "每项都算得出"} explain="来源不全、观察期未满、未采集、没有数据的算不出；样本过小的数值受保护。都不按 0% 算，也不算未达标。" />
-          <Stat label="当前运营阶段" value={phaseKnown ? String(phase.code) : "未提供"} unit={phaseKnown ? `· ${String(phase.name ?? "")} · 第 ${num(phase.month, 0)} 月` : undefined} tone="role-2" icon={Flag}
+          <Stat label="当前运营阶段" value={phaseKnown ? String(phase.code) : "—"} unit={phaseKnown ? `· ${String(phase.name ?? "")} · 第 ${num(phase.month, 0)} 月` : undefined} tone="role-2" icon={Flag}
             explain={PHASE_SWITCH_IDX >= 0 ? "趋势图已标出运营阶段切换时间。" : grouped ? "按注册批次看时图上不标阶段切换，切换时间到「运营阶段状态」看。" : "当前时间范围内没有阶段切换记录。"} />
         </StatBand>
 

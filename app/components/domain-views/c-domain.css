@@ -75,6 +75,8 @@
 .cdom .esc-note .b b { color: var(--ink-2); }
 .cdom .susp-row { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px dashed var(--border); flex-wrap: wrap; }
 .cdom .susp-row:last-of-type { border-bottom: none; }
+/* 调整框关键数字前的方向「增加 / 扣减」（05 TX-19）：方向是字，按关键信息的值写 14 / 22、500、正文色，大字只给数字（VS-100、VS-102、DT-21）。确认框不在 .cdom 里，不加前缀。 */
+.rd-fact[data-lead] .c3-fact-dir { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; color: var(--rd-text); }
 
 /* ============================ C5 ============================ */
 .cdom .lock-row { display: flex; align-items: center; gap: 12px; padding: 10px 2px; border-bottom: 1px dashed var(--border); cursor: pointer; flex-wrap: wrap; }

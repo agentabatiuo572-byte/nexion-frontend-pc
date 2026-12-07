@@ -47,7 +47,7 @@ import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNot
  * - 记录只追加：没有改、删记录的接口，页面也不给入口。所有写操作都要填理由。
  */
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Archive, ArrowLeft, ClipboardList, CloudOff, Coins, Copy, Download, FileText, Flame, History, Inbox, ListChecks, Lock, RefreshCw, SearchX, Siren, SlidersHorizontal, Users } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
@@ -322,10 +322,10 @@ function V8PromotionRewardFact() {
 
   const current = reward?.readerId === readerId ? reward : undefined;
   const source = "（现在的模板，执行时按当时的配置；以前到过 V8 的不再发）";
-  const text = readerId === undefined ? "晋级奖励模板 · 无权限"
+  const text = readerId === undefined ? "无权限"
     : !current || current.status === "loading" ? "正在加载…"
-    : current.status === "error" ? <>晋级奖励模板加载失败 · {current.text}{" "}<InlineRetry onRetry={readTemplate} /></>
-    : (current.status === "ready" ? current.text : "没有晋级奖励") + source;
+    : current.status === "error" ? <>加载失败 · {current.text}{" "}<InlineRetry onRetry={readTemplate} /></>
+    : (current.status === "ready" ? current.text : "无") + source;
   return <Fact k="V8 晋级奖励 · 首次到达发给本人">{text}</Fact>;
 }
 
@@ -389,6 +389,14 @@ function f4ApprovalResultText(result: F4ApprovalBusinessResult) {
   if (result.status === "NOT_EXECUTED") return `没有发钱：${f4ResultReason(result)}`;
   const amounts = Object.entries(result.amountsByCurrency).map(([currency, amount]) => `${payoutAmount(amount)} ${currency}`);
   return `入账 ${count(result.creditedCount)} 笔，合计 ${amounts.join("、")}`;
+}
+
+/** 审批结果表「结果」第二行：入账金额是往来的钱，数字青色，0 淡一档；笔数和币种留第二行的弱色（VS-17）。抽屉和提示仍用上面的文字。 */
+function f4ApprovalResultCell(result: F4ApprovalBusinessResult): ReactNode {
+  if (result.status === "NOT_EXECUTED") return f4ApprovalResultText(result);
+  return <>入账 {count(result.creditedCount)} 笔，合计 {Object.entries(result.amountsByCurrency).map(([currency, amount], index) => <Fragment key={currency}>
+    {index > 0 && "、"}<span className={/[1-9]/.test(amount) ? "rd-cat-flow" : "rd-cat-flow rd-cat-zero"}>{payoutAmount(amount)}</span> {currency}
+  </Fragment>)}</>;
 }
 
 function f4BlockedText(reasonCode: F4ApprovalAttemptResult["reasonCode"]) {
@@ -873,10 +881,10 @@ function logDeltaText({ delta, approvalAction, action, resourceType }: A2AuditLo
   return delta.split(" → ").map((part) => part === "true" ? "是" : part === "false" ? "否" : part).join(" → ");
 }
 
-/** 动作名的显示：认得出的写中文；没收录的动作码写「未识别的操作」，原码在抽屉的技术信息里；本来就是中文的照写。 */
+/** 动作名的显示：认得出的写中文；没收录的动作码写「未识别」（列名和字段名已经是「动作」，TX-40），原码在抽屉的技术信息里；本来就是中文的照写。 */
 function logActionShown({ action: code, actionLabel }: A2AuditLogRow) {
   const text = actionLabel ?? logActionText(code);
-  return text === code && /^[A-Za-z][\w.:-]*$/.test(code) && /[_.:]|[a-z][A-Z]/.test(code) ? { text: "未识别的操作", raw: code } : { text };
+  return text === code && /^[A-Za-z][\w.:-]*$/.test(code) && /[_.:]|[a-z][A-Z]/.test(code) ? { text: "未识别", raw: code } : { text };
 }
 
 /** 操作记录对象是配置键时，写对应页面上这一项的名字（G2 兑换参数各行；A3 界面语言表的两列）。A3 整组保存记在分享链接键上，只写类型「App 分享与下载」。 */
@@ -921,7 +929,7 @@ function logObject(l: A2AuditLogRow): { kind?: string; id?: string; raw?: string
   const named = h3ConfigName(id) ?? AUDIT_CONFIG_KEY_NAMES[id];
   const shownId = named ?? (!id || id === type || INTERNAL_OBJECT_ID.test(id) ? undefined : id);
   const hidden = !AUDIT_RESOURCE_NAMES[type] || shownId !== id;
-  return { kind: shownId || kind ? kind : "未识别的对象", id: shownId, raw: hidden ? l.obj : undefined };
+  return { kind: shownId || kind ? kind : "未识别", id: shownId, raw: hidden ? l.obj : undefined };
 }
 
 /** 后端时间是存储时钟、没有时区，按业务时区显示（TX-25、TX-26）。只到分钟时补秒再解析。 */
@@ -1239,7 +1247,7 @@ const F1_VOUCHER_SKIP_REASON: Record<string, string> = {
   ORDER_NOT_SETTLED: "订单还没付款",
 };
 const f1VoucherResultText = (disposition?: string) => !disposition ? "—"
-  : F1_VOUCHER_RESULT[disposition] ?? (disposition.startsWith("GRANT_STATUS_") ? "券已不可用，没有扣款" : "系统记下的处置暂时无法显示");
+  : F1_VOUCHER_RESULT[disposition] ?? (disposition.startsWith("GRANT_STATUS_") ? "券已不可用，没有扣款" : "暂时无法显示");
 
 function g3ControlReviewAfter(before: Record<string, unknown>, after: Record<string, unknown>, operationCode?: string) {
   if (operationCode !== "g3_market_policy_change") return undefined;
@@ -1666,7 +1674,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       : { state: "error", message: "退款金额未读取" }
     : undefined;
   const refundAmountText = (amount: RefundAmount) => amount.state === "ok" ? `${orderAmount(amount.amount)} USDT`
-    : amount.state === "loading" ? "正在加载" : "退款金额未读取";
+    : amount.state === "loading" ? "正在加载" : "未读取";
 
   // 已应用的条件后端查过了，以后端的结果为准；对象还会命中详情里的命令号这类字段，前端再按窄的字段筛会把查到的记录删掉（M4）。
   const logRows = records?.recentLogs ?? [];
@@ -1728,7 +1736,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   };
   const f4ResultTexts = useMemo(() => new Map((records?.operationQueue ?? []).flatMap(ticket => {
     if (ticket.status !== "approved") return [];
-    const text = ticket.f4ResultUnreadable ? F4_RESULT_UNREADABLE : ticket.businessResult && f4ApprovalResultText(ticket.businessResult);
+    const text = ticket.f4ResultUnreadable ? "读不到，以操作记录为准" : ticket.businessResult && f4ApprovalResultText(ticket.businessResult);
     return text ? [[ticket.id, text] as const] : [];
   })), [records]);
   const historyResult = (id: string) => {
@@ -1739,6 +1747,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       if (number) return number === E1_CREATE_NUMBER_UNREAD ? number : `商品编号 ${number}`;
     }
     return f4ResultTexts.get(id);
+  };
+  /** 列表格子用：F4 实际入账的金额上色，其余和 historyResult 一样。businessResult 只有 F4 结算单有，和商品编号不重叠。 */
+  const historyResultCell = (id: string): ReactNode => {
+    const result = (records?.operationQueue ?? []).find(ticket => ticket.id === id && ticket.status === "approved" && !ticket.f4ResultUnreadable)?.businessResult;
+    return result ? f4ApprovalResultCell(result) : historyResult(id);
   };
   const histPages = Math.max(1, Math.ceil(historyRows.length / histPageSize));
   const histSafePage = Math.min(histPage, histPages);
@@ -3271,6 +3284,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   </TableMessage>
                 ) : qPageRows.map((w) => {
                   const change = approvalQueueChange(w);
+                  // 人工放行收益的净额是往来的钱：数字青色，0 淡一档，币种弱色（VS-17）。退回「看审批详情」这类写法时不套。
+                  const k1 = k1TicketView(w);
+                  const k1Net = k1?.kind === "release" && change.main === `${k1Amount(k1.net)} ${nexGridBrandText(k1.asset)}` ? k1 : undefined;
                   const { action: name, object } = approvalTitleParts(w);
                   // 和首页、消息中心同一个判断（approvalChangeSummary）；objectText 认不出时原样返回系统键（current、配置键），这种不写。
                   const showObject = approvalShownObject(w);
@@ -3278,7 +3294,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   return (
                     <Tr key={w.id} selected={w.id === ticketId} onOpen={() => { if (!submitting) setTicketId(w.id); }}>
                       <Td sticky="start"><Cell main={name} sub={showObject ? object : undefined} title={`${name}\n对象：${object || "—"}\n${w.id} · ${bizTime(w.rawTs, w.ts)}（${zone}）${isH7VoucherApproval(w.operationCode) ? `\n谁能批准：${approvalExecutorLabel(w)}` : ""}`} /></Td>
-                      <Td><Cell main={change.main} sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
+                      <Td><Cell main={k1Net ? <><span className={/[1-9]/.test(k1Net.net) ? "rd-cat-flow" : "rd-cat-flow rd-cat-zero"}>{k1Amount(k1Net.net)}</span> <span className="rd-weak">{nexGridBrandText(k1Net.asset)}</span></> : change.main}
+                        sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
                       <Td><Cell main={w.operator} sub={`${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`} /></Td>
                       {/* 上次被挡下的原因常显；时间在悬停提示里，完整时间在详情（ST-04、TX-25）。 */}
                       <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
@@ -3384,7 +3401,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         </Panel>
       ) : (
         <Panel flush icon={History} tone="role-3" title="审批结果"
-          sub={recordStats ? `按上方筛选 · 累计 已批准 ${count(recordStats.weeklyApproved)} · 已驳回 ${count(recordStats.weeklyRejected)} · 已撤回 ${count(recordStats.weeklyWithdrawn)} · 已过期 ${count(recordStats.weeklyExpired)}` : undefined}
+          sub={recordStats ? `累计 已批准 ${count(recordStats.weeklyApproved)} · 已驳回 ${count(recordStats.weeklyRejected)} · 已撤回 ${count(recordStats.weeklyWithdrawn)} · 已过期 ${count(recordStats.weeklyExpired)}` : undefined}
           explain={`按上面的筛选数全部处理过的审批单，不分时间段。${VIEW_NOTE}`}>
           <Table label="审批结果" data-tight="">
             <thead><tr>
@@ -3400,11 +3417,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   <TableMessage columns={5} role="status">{hasApplied ? "当前筛选下暂无处理历史" : "暂无处理历史"}</TableMessage>
                 ) : histPageRows.map((h) => {
                   const resultText = historyResult(h.id);
-                  const status = <StatusTag tone={HIST_TONE[h.st] ?? "done"}>{HIST_LABEL[h.st] ?? h.st}</StatusTag>;
+                  const status = <StatusTag tone={HIST_TONE[h.st] ?? "done"}>{HIST_LABEL[h.st] ?? "状态未知"}</StatusTag>;
                   return <Tr key={h.id} selected={h.id === historyId} onOpen={() => setHistoryId(h.id)}>
                     <Td sticky="start"><Cell mono full main={h.id} /></Td>
                     <Td grow><Cell main={historyActionName(h)} title={historyActionName(h)} /></Td>
-                    <Td>{resultText ? <Cell main={status} sub={resultText} title={resultText} /> : status}</Td>
+                    <Td>{resultText ? <Cell main={status} sub={historyResultCell(h.id)} title={resultText} /> : status}</Td>
                     <Td><Cell main={historyActorText(h.chain)} /></Td>
                     <Td><Cell num main={businessListTime(h.t).iso ? <ListTime value={h.t} /> : h.t} /></Td>
                   </Tr>;
@@ -3436,7 +3453,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
               return <ConfigRow key={p.key} {...common} value={<span className="a2-locked" title="系统固定，不能关闭"><Lock size={13} aria-hidden />必填</span>} />;
             }
             if (p.key === "confirm_list") {
-              return <ConfigRow key={p.key} {...common} note={undefined} value={confirmCategories.length ? `${confirmCategories.length} 类` : <span className="rd-weak">暂无分类说明</span>}
+              return <ConfigRow key={p.key} {...common} note={undefined} value={confirmCategories.length ? `${confirmCategories.length} 类` : <span className="rd-weak">—</span>}
                 action={(describedBy) => <Button size="sm" aria-describedby={describedBy} onClick={() => setConfirmListOpen(true)}>查看清单</Button>} />;
             }
             if (p.key === "ttl" || p.key === "retention" || p.key === "schema") {
@@ -3465,10 +3482,10 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             <div><dt>未到期</dt><dd data-empty={retentionPreview.notYetExpiredRows === 0 ? "" : undefined}>{count(retentionPreview.notYetExpiredRows)} 条</dd></div>
             <div><dt>旧版历史<Explain label="旧版历史的说明" content="没有到期时间的旧记录，清理不会动它们。" /></dt><dd data-empty={retentionPreview.legacyRowsWithoutExpireAt === 0 ? "" : undefined}>{count(retentionPreview.legacyRowsWithoutExpireAt)} 条</dd></div>
             <div><dt>上次手动清理</dt><dd>{retentionRunError
-              ? <>上次清理情况加载失败：{retentionRunError} <InlineRetry onRetry={() => void refreshRetentionRun()} /></>
+              ? <>加载失败：{retentionRunError} <InlineRetry onRetry={() => void refreshRetentionRun()} /></>
               : retentionRun
                 ? `${bizTime(retentionRun.evaluatedAt, retentionRun.evaluatedAt)}${retentionRun.lockAcquired ? "" : "（当时有其他清理在进行）"} · 归档 ${count(retentionRun.archivedRows)} 条 · 移除 ${count(retentionRun.deletedRows)} 条`
-                : "还没有手动清理过"}</dd></div>
+                : "无"}</dd></div>
           </dl>
         )}
       </Panel>
@@ -3769,7 +3786,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       </Drawer>
 
       <Drawer open={Boolean(history)} onClose={() => setHistoryId(null)} title="处理过程" icon={History} tone="role-3"
-        sub={shownHistory && <><span data-mono>{shownHistory.id}</span> <StatusTag tone={HIST_TONE[shownHistory.st] ?? "done"}>{HIST_LABEL[shownHistory.st] ?? shownHistory.st}</StatusTag></>}
+        sub={shownHistory && <><span data-mono>{shownHistory.id}</span> <StatusTag tone={HIST_TONE[shownHistory.st] ?? "done"}>{HIST_LABEL[shownHistory.st] ?? "状态未知"}</StatusTag></>}
         nav={{ hasPrev: historyIndex > 0, hasNext: historyIndex >= 0 && historyIndex < histPageRows.length - 1, onPrev: () => { if (historyIndex > 0) setHistoryId(histPageRows[historyIndex - 1].id); }, onNext: () => { if (historyIndex >= 0 && histPageRows[historyIndex + 1]) setHistoryId(histPageRows[historyIndex + 1].id); } }}>
         {shownHistory && <>
           <JudgmentPoints title={`判断要点 · 时间为${zone}`} rows={[
@@ -3793,7 +3810,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             {voucherResult.state === "available" ? <Facts>
               {voucherResult.amountUsdt && <Fact k="实际扣回" lead tone="role-1" unit="USDT">{payoutAmount(voucherResult.amountUsdt)}</Fact>}
               <Fact k="券处置">{f1VoucherResultText(voucherResult.disposition)}</Fact>
-              {voucherResult.skippedReason && <Fact k="没有扣回的原因">{F1_VOUCHER_SKIP_REASON[voucherResult.skippedReason] ?? "系统记下的原因暂时无法显示"}</Fact>}
+              {voucherResult.skippedReason && <Fact k="没有扣回的原因">{F1_VOUCHER_SKIP_REASON[voucherResult.skippedReason] ?? "暂时无法显示"}</Fact>}
             </Facts> : <p className="rd-note">没读到这张单的实际结果，可能是较早批准的单没有记下。到{reach("/finance/ledger") ? <Link className="rd-link" href="/finance/ledger" prefetch={false}>「账本与账单核对」</Link> : "「账本与账单核对」"}核对这笔冲正的 USDT 流水。</p>}
           </section>}
           <Fold inset title="技术信息" summary={historyTech.map(({ k }) => k).join("、")}>

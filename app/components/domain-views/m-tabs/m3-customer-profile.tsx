@@ -11,6 +11,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { supportEnhancements, type SupportProfile, type SupportGroup, type SupportFinanceFieldStatus } from "@/lib/admin/m-support-enhancements";
 import { perfText } from "./perf-view";
+import { ownerLabel } from "./hd-ui";
 import { profilePerf } from "./perf-wiring";
 import { supportClient, SupportClientError, isSupportFundDenial, isSupportScopeDenial, isSupportSessionExpired, supportCustomerNotFound, type SupportMaintenanceHistory } from "@/lib/admin/m-support-client";
 import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
@@ -88,10 +89,11 @@ function financeAmount(row: Record<string, unknown>, key: string, status?: Suppo
   if (row.currency === "USDT" && USDT_TOTAL_FIELDS.has(key) && amount === "0" && status !== "READY") return EMPTY;
   return amount;
 }
+/** 客户资料是详情，不按列表上色，金额用内容色（VS-14）。 */
 const statisticMoney = (value?: SupportCustomerStatistics["lifetime"][number]["deposits"], exact = false) => {
   const amount = value?.status === "AVAILABLE" || value?.status === "PARTIAL" ? value.confirmed : null;
   const display = exact ? amount == null ? EMPTY : grouped(amount) : compactSupportBoardValue(amount);
-  return display !== "-" && display !== EMPTY && value?.status === "PARTIAL" ? `${display}（部分统计）` : display;
+  return display !== "-" && display !== EMPTY && value?.status === "PARTIAL" ? <>{display}（部分统计）</> : display;
 };
 function Row({ label, value, numeric = false, title, mono = false, amount = false }: { label: ReactNode; value: unknown; numeric?: boolean | "count"; title?: string; /** 用户编码这类编号用等宽字体（TX-28）。 */ mono?: boolean; /** 金额按全站写法显示（PRD §5A）；算力等其他数值照原样。 */ amount?: boolean }) { return <div className="cvp-row"><span className="k">{label}</span><span className={mono ? "v m-user-code" : "v"} data-exact={title} aria-label={title} tabIndex={title ? 0 : undefined}>{numeric && compactSupportBoardValue(value, numeric === "count" ? "count" : "amount") === "-" ? EMPTY : amount ? grouped(value) : show(value)}</span></div>; }
 /** 值是标签、链接、问号这类元素时用它（Row 只写文字和数）。 */
@@ -527,14 +529,18 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     </p>;
   const firstKnown = statistics?.first.status === "AVAILABLE";
   const firstConfirmed = firstKnown && statistics?.first.state === "CONFIRMED";
-  const firstState = firstConfirmed ? "已首充" : firstKnown && statistics?.first.state === "NONE" ? "未首充" : "未知";
+  // 首充状态写「有」「无」，不重复「首充」（TX-40）；摘要读作「首充：有」。
+  const firstState = firstConfirmed ? "有" : firstKnown && statistics?.first.state === "NONE" ? "无" : "未知";
+  const firstStateNode = firstState === "无" ? <span className="rd-weak">无</span> : firstState;
   // 累计业绩额（只算 USDT，自起算点以来）。接线前只有夹具给数，生产路径写「业绩数据暂不可用」（perf-wiring.ts）。
   const perfOfProfile = profilePerf(profile?.performance);
-  const cumulativeText = perfOfProfile.cumulative.state === "complete" ? `${perfText(perfOfProfile.cumulative)} USDT（自 2026-11-20 起）` : "—";
+  // 只出现在展开资料的事实里，按内容色（VS-14），不上列表类别色。
+  const cumulativeText = perfOfProfile.cumulative.state === "complete" ? `${perfText(perfOfProfile.cumulative)} USDT` : "—";
   /** 没有数时「—」后面写原因（ST-45），不只放在悬停里。 */
   const cumulativeReason = perfOfProfile.cumulative.state === "unavailable" ? perfOfProfile.cumulative.reason : perfOfProfile.cumulative.state === "partial" ? "有数据没核完" : undefined;
   const firstSource = firstConfirmed ? perfOfProfile.firstSource ?? (statistics?.first.kind === "DEPOSIT" ? "充值" : statistics?.first.kind === "DEVICE_PURCHASE" ? "购机" : "-") : "-";
-  const advisorName = service?.agentName ?? conversation?.owner;
+  // 会话缺名字时 owner 是占位「Unassigned」，不当名字显示（F01）。
+  const advisorName = service?.agentName ?? (conversation?.owner !== "Unassigned" ? conversation?.owner : undefined);
   const canSeeAssignmentSource = session?.role === "super" || session?.role === "superadmin" || Boolean(session?.supportReadModes?.some(mode => mode === "PERSONAL" || mode === "MANAGED"));
   const assignmentSource = canSeeAssignmentSource && Object.hasOwn(ASSIGNMENT_SOURCE_LABELS, String(service?.assignmentSource)) ? ASSIGNMENT_SOURCE_LABELS[String(service?.assignmentSource) as SupportAssignmentSource] : undefined;
   const advisorId = typeof service?.agentAdminId === "number" ? service.agentAdminId : conversation?.ownerAdminId;
@@ -567,11 +573,11 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const fundNow = fundOf(summaryCode ?? summaryCurrency);
   const fundUnit = nexGridBrandText(String(summaryCode ?? ""));
   const fundCount = (n: number | null | undefined) => n == null ? EMPTY : n.toLocaleString("en-US");
-  /** 提现中第二行：已知的笔数，有状态未知的单另写「另 n 笔状态未知」；只有未知的单时写「n 笔{提现}状态未知」（boards 05）。确证 0 不写。 */
-  const unfinishedLine = (row: SupportFundCurrencySummary | undefined, noun = "") => {
+  /** 提现中第二行：已知的笔数，有状态未知的单另写「另 n 笔状态未知」；只有未知的单时写「n 笔状态未知」，不重复格子名「提现中金额」里的提现（boards 05、TX-40）。确证 0 不写。 */
+  const unfinishedLine = (row: SupportFundCurrencySummary | undefined) => {
     if (!row) return undefined;
     const unknown = row.unfinished.unknownCount ?? 0;
-    if (!fundKnown(row, "unfinished.count", "unfinished.principal") || row.unfinished.count === null) return unknown > 0 ? `${fundCount(unknown)} 笔${noun}状态未知` : undefined;
+    if (!fundKnown(row, "unfinished.count", "unfinished.principal") || row.unfinished.count === null) return unknown > 0 ? `${fundCount(unknown)} 笔状态未知` : undefined;
     if (row.unfinished.count === 0 && unknown === 0) return undefined;
     return `${fundCount(row.unfinished.count)} 笔${unknown > 0 ? ` · 另 ${fundCount(unknown)} 笔状态未知` : ""}`;
   };
@@ -579,15 +585,15 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     if (!row || !fundKnown(row, "deposit.total", "deposit.count") || row.deposit.directPurchaseTotal == null) return undefined;
     if (!/[1-9]/.test(row.deposit.directPurchaseTotal)) return undefined;
     const unit = nexGridBrandText(row.currency);
-    return `含直付购机 ${amountDisplay(row.deposit.directPurchaseTotal)}${unit ? ` ${unit}` : ""}`;
+    return <>含直付购机 {amountDisplay(row.deposit.directPurchaseTotal)}{unit ? ` ${unit}` : ""}</>;
   };
   /** 右栏四格（boards 05）。值读不准写「—」，第二行弱字写短原因，和值同一条左边线；没有查看权限的格不显示（ST-39）。 */
   const fundCells = fundNow ? ([
     { key: "available", label: "可用余额", fields: ["available"], value: fundKnown(fundNow, "available") ? fundNow.available : null },
-    { key: "unfinished", label: "提现中金额", fields: ["unfinished.count", "unfinished.principal"], value: fundKnown(fundNow, "unfinished.count", "unfinished.principal") ? fundNow.unfinished.principal : null, sub: unfinishedLine(fundNow, "提现") },
+    { key: "unfinished", label: "提现中金额", fields: ["unfinished.count", "unfinished.principal"], value: fundKnown(fundNow, "unfinished.count", "unfinished.principal") ? fundNow.unfinished.principal : null, sub: unfinishedLine(fundNow) },
     { key: "deposit", label: "累计入金", fields: ["deposit.total", "deposit.count"], value: fundKnown(fundNow, "deposit.total", "deposit.count") ? fundNow.deposit.total : null, sub: directPurchaseLine(fundNow) },
     { key: "withdrawal", label: "累计提现", fields: ["withdrawal.principal", "withdrawal.count"], value: fundKnown(fundNow, "withdrawal.principal", "withdrawal.count") ? fundNow.withdrawal.principal : null },
-  ] as { key: string; label: string; fields: string[]; value: string | null; sub?: string }[]).filter(cell => !cell.fields.some(key => fundNow.fieldStatuses[key] === "FORBIDDEN")) : [];
+  ] as { key: string; label: string; fields: string[]; value: string | null; sub?: ReactNode }[]).filter(cell => !cell.fields.some(key => fundNow.fieldStatuses[key] === "FORBIDDEN")) : [];
   const fundState = !fundRead ? <p className="m3-profile-state" role="status">正在加载资金…</p>
     : fundRead.absent ? <p className="m3-profile-state">这里暂时看不到资金</p>
     : fundRead.error ? <p className="m3-profile-state" role="alert">资金加载失败 · {fundRead.error}<button type="button" className="m3-profile-link" onClick={() => setFundRetry(n => n + 1)}>重试</button></p>
@@ -684,6 +690,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const devicesRead = !pageError.devices && deviceGroup?.status === "READY";
   const deviceScope = "持有和在网只算现在的设备。完整客户档案里的设备数是全部记录，含已回收和已停用的，两个数不一样是正常的。";
   const heldDevices = compactSupportBoardValue(deviceStatuses?.heldCount === "READY" ? deviceGroup?.data?.heldCount : null, "count");
+  const onlineDevices = compactSupportBoardValue(deviceGroup?.data?.onlineCount, "count");
   // 这个账号在这里能办的事：没有的不给入口，写清谁办（M3、OP-126）。
   const accountEntry = source !== "M1";
   const readOnlyAnnotations = source === "M1" && !conversationId;
@@ -713,7 +720,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     // 阶段已在 parseLegacyFlows 里核对：没给是旧后端，给了一定认得。
     const stage = isWithdrawal && r.withdrawalStage !== undefined ? r.withdrawalStage as WithdrawalStage : undefined;
     // 提现阶段没给（旧后端）时不猜阶段：照原状态词写，不上色，也不写「实际到账」（申请时就有净额，不是到账证据）。
-    const tag = stage ? <StatusTag tone={withdrawalStageTone(stage)} icon={STAGE_ICON[stage]}>{WITHDRAWAL_STAGE_LABEL[stage]}</StatusTag>
+    const tag = stage ? <StatusTag tone={withdrawalStageTone(stage)} icon={STAGE_ICON[stage]}>{stage === "UNKNOWN" ? "未知" : WITHDRAWAL_STAGE_LABEL[stage]}</StatusTag>
       : <StatusTag tone={isWithdrawal ? "neutral" : depositTone(status, false)}>{flowStatusLabel(status)}</StatusTag>;
     const unit = nexGridBrandText(String(r.currency ?? ""));
     const money = (value: unknown) => value == null || value === "" ? EMPTY : <>{grouped(value)} <small>{unit}</small></>;
@@ -750,11 +757,11 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     {/* 摘要和右栏同一写法：人数读不全时只写这件事并默认展开（DP-04、PG-53）。 */}
     <Group title="首充与邀请统计" open={opens("首充与邀请统计")} summary={statisticsSummaryStale ? "刷新失败" : countsHead || `首充：${firstState}`} warn={!!countsHead || statisticsSummaryStale} note="首充是第一次成功充值或合格付费购机，含购机直接付款；赠送与试用不计入。" group={statisticsGroup} deniedInTitle failed={Boolean(error)} retry={statisticsRetry.onRetry} retrying={statisticsRetry.retrying} retryLabel={statisticsInFlight ? "重试中…" : "重试"} retryDetail={statisticsRetryError || "这次没读出这组统计，其他资料照常。"} errorTitle="首充与邀请加载失败" alertTone={statisticsGroup?.status === "ERROR" ? "danger" : "warn"} live={statisticsLive}>
       {/* 这一组的名称列按最长的「团队奖励范围内（人）」放宽（DESIGN.md 名称列按组定宽）。 */}
-      <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(false)}<Row label="首充状态" value={firstState}/><Row label="首充来源" value={firstSource}/><Row label="首充时间" value={firstConfirmed && statistics?.first.succeededAt ? dates(statistics.first.succeededAt) : "-"}/><Row label="首充金额" value={firstConfirmed && statistics?.first.amount != null && statistics.first.currency ? `${grouped(statistics.first.amount)} ${nexGridBrandText(statistics.first.currency)}` : "-"}/>
+      <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(false)}<NodeRow label="首充状态">{firstStateNode}</NodeRow><Row label="首充来源" value={firstSource}/><Row label="首充时间" value={firstConfirmed && statistics?.first.succeededAt ? dates(statistics.first.succeededAt) : "-"}/><NodeRow label="首充金额">{firstConfirmed && statistics?.first.amount != null && statistics.first.currency ? `${grouped(statistics.first.amount)} ${nexGridBrandText(statistics.first.currency)}` : EMPTY}</NodeRow>
       {/* 同一个数一页只写一处（ST-74）：统计和资金两组都读到时，累计业绩额只写在账户资金里；资金组读不到时写在这里。 */}
-      {(perfOfProfile.both || (!profile?.performance && profile?.finance.status === "READY")) ? <div className="cvp-row"><span className="k">累计业绩额</span><span className="v"><button type="button" className="rd-link m3-profile-link" onClick={()=>open360("账户资金")}>见下方账户资金</button></span></div> : <Row label="累计业绩额" value={cumulativeReason ? `— · ${cumulativeReason}` : cumulativeText}/>}
+      {(perfOfProfile.both || (!profile?.performance && profile?.finance.status === "READY")) ? <div className="cvp-row"><span className="k">累计业绩额</span><span className="v"><button type="button" className="rd-link m3-profile-link" onClick={()=>open360("账户资金")}>见下方账户资金</button></span></div> : <NodeRow label="累计业绩额">{cumulativeReason ? `— · ${cumulativeReason}` : <>{cumulativeText}（自 2026-11-20 起）</>}</NodeRow>}
       {countRows(false)}
-      {statistics?.lifetime.map(row=>{const invited=statistics.invitations.deposits.find(item=>item.currency===row.currency)?.deposits;return <div key={row.currency}><h4>{nexGridBrandText(row.currency)} · 累计</h4>{/* 展开视图是详情，金额写完整值，币种在小标题里（TX-20、TX-21，BUG-652）；侧栏摘要卡照旧用紧凑写法。 */}<Row label="本人充值" value={statisticMoney(row.deposits, true)}/><Row label="团队成员充值" value={statisticMoney(invited, true)}/></div>;})}
+      {statistics?.lifetime.map(row=>{const invited=statistics.invitations.deposits.find(item=>item.currency===row.currency)?.deposits;return <div key={row.currency}><h4>{nexGridBrandText(row.currency)} · 累计</h4>{/* 展开视图是详情，金额写完整值，币种在小标题里（TX-20、TX-21，BUG-652）；侧栏摘要卡照旧用紧凑写法。 */}<NodeRow label="本人充值">{statisticMoney(row.deposits, true)}</NodeRow><NodeRow label="团队成员充值">{statisticMoney(invited, true)}</NodeRow></div>;})}
       </div>
     </Group>
     {/* 账户资金表：B153 的累计、提现中、可用余额和旧 /360 的余额各自读取、各自失败。旧资金组没读成时表照样放在组里（available），失败卡另写（ST-40）。 */}
@@ -787,7 +794,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       </div>
       <div className="m3-flow-tools"><Button size="sm" variant="ghost" disabledReason={flowFiltered ? undefined : "没有筛选条件"} onClick={clearFlowFilters}>清除筛选</Button></div>
       {pageError.flows ? <BlockState state="error" compact title="资金流水加载失败" detail={pageError.flows} onRetry={()=>setPageRetry(n=>n+1)} retryLabel="重试" />
-        : flowGroup && flowGroup.status !== "READY" ? <BlockState state={flowGroup.status === "ERROR" ? "error" : "empty"} compact title={flowGroup.status === "FORBIDDEN" ? "· 无权限" : flowGroup.status === "ERROR" ? "资金流水加载失败" : "资金流水暂时无法确认"} onRetry={flowGroup.status === "FORBIDDEN" ? undefined : ()=>setPageRetry(n=>n+1)} retryLabel="重试" />
+        : flowGroup && flowGroup.status !== "READY" ? <BlockState state={flowGroup.status === "ERROR" ? "error" : "empty"} compact title={flowGroup.status === "FORBIDDEN" ? "无权限" : flowGroup.status === "ERROR" ? "资金流水加载失败" : "资金流水暂时无法确认"} onRetry={flowGroup.status === "FORBIDDEN" ? undefined : ()=>setPageRetry(n=>n+1)} retryLabel="重试" />
         : <>
           <Table label="资金流水" className="m3-flow-table">
             <colgroup><col className="m3-flow-col-main" /><col className="m3-flow-col-kind" /><col className="m3-flow-col-status" /><col className="m3-flow-col-amount" /></colgroup>
@@ -799,9 +806,9 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
           {flowGroup?.status === "READY" && typeof flowGroup.data?.total === "number" && flowGroup.data.total > 0 && <Pager label="资金流水" total={flowGroup.data.total} page={flowPage} pageSize={10} sizes={[10]} onPage={setFlowPage} onPageSize={() => undefined} />}
         </>}
     </Fold>
-    <Group title="风险信息" open={opens("风险信息")} summary={riskLevel} note="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。" {...groupReadProps("risk")} failed={Boolean(error)}><Row label="风险等级" value={riskLevel}/>{profile?.risk.data?.serviceExplanation ? <div className="m3-profile-explanation"><span>服务说明</span><p>{show(profile.risk.data.serviceExplanation)}</p></div> : <Row label="服务说明" value={null}/>}<Row label="评估时间" value={dates(profile?.risk.data?.evaluatedAt)}/></Group>
+    <Group title="风险信息" open={opens("风险信息")} summary={riskLevel} note="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。" {...groupReadProps("risk")} failed={Boolean(error)}><NodeRow label="风险等级"><StatusTag tone={riskLevel === "低风险" ? "ok" : riskLevel === "中风险" ? "warn" : riskLevel === "高风险" ? "danger" : "neutral"}>{riskLevel.replace(/风险$/, "")}</StatusTag></NodeRow>{profile?.risk.data?.serviceExplanation ? <div className="m3-profile-explanation"><span>服务说明</span><p>{show(profile.risk.data.serviceExplanation)}</p></div> : <Row label="服务说明" value={null}/>}<Row label="评估时间" value={dates(profile?.risk.data?.evaluatedAt)}/></Group>
     {view360 && paymentSecurityPort && <PaymentSecurityBlock key={`${paymentScope}|modal|${paymentSecurityPort.key}`} port={paymentSecurityPort} reloadKey={profileScope} userLabel={paymentUserLabel} canRelease={canReleasePayment} writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onOpenDetail={openPaySub} />}
-    <Fold inset title="设备信息" explain={deviceScope} {...recordFold("设备信息")} alert={Boolean(pageError.devices)} summary={pageError.devices ? "加载失败" : devicesRead ? `持有 ${heldDevices} 台 · 在网 ${compactSupportBoardValue(deviceGroup?.data?.onlineCount, "count")} 台` : deviceGroup ? statusText[deviceGroup.status] : "正在加载…"}>{pageError.devices ? <div role="alert">{pageError.devices}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></div> : !deviceGroup ? <p role="status">正在加载设备…</p> : deviceGroup.status !== "READY" ? <p>{statusText[deviceGroup.status]}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></p> : <><Row numeric="count" label="持有设备" value={deviceStatuses?.heldCount==="READY"?deviceGroup.data?.heldCount:null}/><Row numeric="count" label="在网设备" value={deviceGroup.data?.onlineCount}/><Row numeric label="实际总算力" value={deviceGroup.data?.hashrateTotal}/><p className="m-admin-muted">设备记录（含历史）</p>{!devices.length&&<p>没有设备记录。</p>}{devices.map((r,i)=><Fold inset key={String(r.id??i)} title={show(r.name)} summary={show(r.instanceNo)}><Row label="在网情况" value={labelState(r.runtimeStatus)}/><Row numeric label="实际算力" value={r.hashrate}/><Row numeric amount label="实际收益" value={r.dailyUsdt}/><Row label="最近心跳" value={dates(r.heartbeatAt)}/><Row label="激活时间" value={dates(r.activatedAt)}/></Fold>)}{pager(devicePage,deviceGroup.data?.total,setDevicePage)}</>}</Fold>
+    <Fold inset title="设备信息" explain={deviceScope} {...recordFold("设备信息")} alert={Boolean(pageError.devices)} summary={pageError.devices ? "加载失败" : devicesRead ? `持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`} · 在网 ${onlineDevices === "-" ? EMPTY : `${onlineDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载…"}>{pageError.devices ? <div role="alert">{pageError.devices}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></div> : !deviceGroup ? <p role="status">正在加载设备…</p> : deviceGroup.status !== "READY" ? <p>{statusText[deviceGroup.status]}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></p> : <><Row numeric="count" label="持有设备" value={deviceStatuses?.heldCount==="READY"?deviceGroup.data?.heldCount:null}/><Row numeric="count" label="在网设备" value={deviceGroup.data?.onlineCount}/><Row numeric label="实际总算力" value={deviceGroup.data?.hashrateTotal}/><p className="m-admin-muted">设备记录（含历史）</p>{!devices.length&&<p>没有设备记录。</p>}{devices.map((r,i)=><Fold inset key={String(r.id??i)} title={show(r.name)} summary={show(r.instanceNo)}><Row label="在网情况" value={labelState(r.runtimeStatus)}/><Row numeric label="实际算力" value={r.hashrate}/><Row numeric amount label="实际收益" value={r.dailyUsdt}/><Row label="最近心跳" value={dates(r.heartbeatAt)}/><Row label="激活时间" value={dates(r.activatedAt)}/></Fold>)}{pager(devicePage,deviceGroup.data?.total,setDevicePage)}</>}</Fold>
     <Group title="标签与内部备注" {...recordFold("标签与内部备注")} summary={`${tags.length} 个标签 · ${asRows(annotations?.notes).length} 条备注`} {...groupReadProps("annotations")} failed={Boolean(error)}
       available={(annotations || systemTags?.length) ? <><p className="rd-form-group-title">系统标签（只读）</p><div className="m3-profile-tags">{systemTags?.map(t=><span key={String(t)}>{show(t)}</span>)}</div></> : undefined}>
       {/* 资料重读期间标签和备注都不能改：原因在这一组顶上常显一次（OP-126）；有更优先的原因（不能写、正在保存、上次刷新失败）时不写。 */}
@@ -819,8 +826,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       {writable&&<div className="m3-profile-editor"><Field label="新内部备注">{control=><Textarea {...control} value={note} maxLength={1000} disabled={!writable||writing||statisticsRetrying||annotationsStale||Boolean(annotationBlock)} onChange={e=>setNote(e.target.value)}/>}</Field><Button size="sm" disabled={!writable||writing||annotationsStale||!note.trim()} disabledReason={writable && !writing && !annotationsStale && note.trim() ? annotationBlock ?? invitationWriteBlock : undefined} onClick={()=>void annotate(id=>ctx.addCustomerNote(id,note.trim()),()=>setNote(""))}>保存备注</Button></div>}
       {!writable&&<p className="m-admin-muted">只读 <Explain label="谁能修改标签和备注" content={conversation ? "只有这位客户当前的专属客服能改，客服主管审阅时只读。" : "还没有服务会话，标签和备注只读。发出第一条消息后，专属客服就能修改。"}/></p>}{writeError&&<p role="alert">{writeError}</p>}
     </Group>
-    <Group title="服务与维护" open={opens("服务与维护")} summary={advisorName ? `当前专属客服 ${String(advisorName)}` : "无专属客服"} {...groupReadProps("service")} failed={Boolean(error)}>
-      <div className="cvp-row"><span className="k">当前专属客服</span><span className="v m3-profile-advisor"><SupportAvatar name={String(advisorName??"专属客服")} size={22} path={advisorId&&service?.advisorAvatar?advisorAvatarPath(advisorId,customerId):undefined} version={typeof (service?.advisorAvatar as Record<string,unknown>|undefined)?.version==="number"?(service?.advisorAvatar as {version:number}).version:undefined}/>{show(advisorName)}</span></div><Row label="归属状态" value={labelState(service?.assignmentState)}/>{assignmentSource && <Row label="绑定来源" value={assignmentSource}/>}<Row label="会话状态" value={service?.conversationCount===0?"暂无会话":labelState(serviceConversationStatus)}/><Row label="账户活动" value={labelState(service?.activityStatus)}/><Row label="主动维护" value={service?.maintenanceEnabled==null?"未知":service.maintenanceEnabled?"正常维护":"不再维护"}/><Row label="有效活动" value={dates(service?.lastEffectiveAt)}/><Row label="下次维护" value={dates(service?.nextMaintenanceAt)}/><Row label="最近服务" value={dates(lastServiceAt)}/><Row label="首次待联系" value={service?.firstContact}/><Row label="待专属客服回复" value={waitingReply}/>
+    <Group title="服务与维护" open={opens("服务与维护")} summary={advisorName ? `当前专属客服 ${String(advisorName)}` : service?.assignmentState === "UNBOUND" ? "无专属客服" : service?.assignmentState === "BOUND" ? "专属客服名字没读到" : "专属客服未知"} {...groupReadProps("service")} failed={Boolean(error)}>
+      <div className="cvp-row"><span className="k">当前专属客服</span><span className="v m3-profile-advisor"><SupportAvatar name={String(advisorName??"专属客服")} size={22} path={advisorId&&service?.advisorAvatar?advisorAvatarPath(advisorId,customerId):undefined} version={typeof (service?.advisorAvatar as Record<string,unknown>|undefined)?.version==="number"?(service?.advisorAvatar as {version:number}).version:undefined}/>{advisorName ? String(advisorName) : service?.assignmentState === "UNBOUND" ? <span className="rd-weak">无</span> : service?.assignmentState === "BOUND" ? `${EMPTY} · 名字没读到` : EMPTY}</span></div><Row label="归属状态" value={labelState(service?.assignmentState)}/>{assignmentSource && <Row label="绑定来源" value={assignmentSource}/>}<NodeRow label="会话状态">{service?.conversationCount===0?<span className="rd-weak">无</span>:labelState(serviceConversationStatus)}</NodeRow><Row label="账户活动" value={labelState(service?.activityStatus)}/><Row label="主动维护" value={service?.maintenanceEnabled==null?"未知":service.maintenanceEnabled?"正常维护":"不再维护"}/><Row label="有效活动" value={dates(service?.lastEffectiveAt)}/><Row label="下次维护" value={dates(service?.nextMaintenanceAt)}/><Row label="最近服务" value={dates(lastServiceAt)}/><Row label="首次待联系" value={service?.firstContact}/><Row label="待专属客服回复" value={waitingReply}/>
       {transferEntry && <div className="m3-profile-actions"><a className="rd-btn" data-variant="secondary" data-size="sm" href={`/service/overview?customerId=${customerId}&action=transfer`}><span className="rd-btn-face">维护状态与正式转绑</span></a></div>}
     </Group>
     <Fold inset title="最近服务记录" {...recordFold("最近服务记录")} summary={conversation?.detailReady ? `最近 ${Math.min(4, conversation.messages.length)} 条` : "打开后查看"}>
@@ -848,7 +855,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     <Fold inset title="历史会话" explain="只显示你有权查看的。总数按这位客户的全部会话算。" {...recordFold("历史会话")} summary={typeof service?.conversationCount === "number" && service.conversationCount !== history.length ? `可看 ${history.length} / 共 ${service.conversationCount}` : `${history.length} 段`}>
       <RecordList label="历史会话" records={history.slice((historyPage-1)*5,historyPage*5).map(c => ({ id: c.id,
         value: onHistory ? <Button size="sm" onClick={()=>{setView360(false);onHistory(c.id);}}>{c.status === "open" ? "进行中" : "已结束"}</Button> : c.status === "open" ? "进行中" : "已结束",
-        object: c.owner, at: Number.isFinite(c.lastTs) && c.lastTs > 0 ? new Date(c.lastTs).toISOString() : undefined, reference: c.id,
+        object: c.owner !== "Unassigned" ? c.owner : c.ownerUnbound ? ownerLabel(c.owner) : c.ownerAgentId ? `${EMPTY} · 专属客服名字没读到` : EMPTY, at: Number.isFinite(c.lastTs) && c.lastTs > 0 ? new Date(c.lastTs).toISOString() : undefined, reference: c.id,
       }))} />
       {pager(historyPage,history.length,setHistoryPage,5)}
     </Fold>
@@ -891,8 +898,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         })}</div>}</section>
         <section className="m3-profile-section"><div className="m3-profile-heading"><h4>客户标签</h4>{detailLink("标签与内部备注", readOnlyAnnotations ? "查看" : "管理")}</div>{annotationsRetained && annotationState}{(!annotationState || tags.length > 0) && <div className="m3-profile-tags">{tags.length ? tags.map((tag,index)=><span key={`${tag}:${index}`}>{tag}</span>) : <p className="m3-profile-state">暂无标签。</p>}</div>}{!annotationsRetained && annotationState}{profile?.annotations.status === "READY" && <><div className="m3-profile-heading"><h4>最新内部备注</h4>{detailLink("标签与内部备注", readOnlyAnnotations ? "查看" : "管理")}</div>{latestNote ? <p className="m3-profile-note" title={show(latestNote.text)}>{show(latestNote.text)}</p> : <p className="m3-profile-state">暂无内部备注。</p>}</>}</section>
         </>}
-        <Fold inset title="账户与设备" explain={<><p>{deviceScope}</p><p>时间为{businessZone().label}。</p></>} actions={detailLink("设备信息")} alert={Boolean(pageError.devices)||deviceGroup?.status==="ERROR"} summary={pageError.devices ? "设备读取失败" : devicesRead ? `在网 ${compactSupportBoardValue(deviceGroup?.data?.onlineCount, "count")} / 持有 ${heldDevices} 台` : deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}>{pageError.devices ? <p className="m3-profile-state" role="alert">{pageError.devices}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重试设备</button></p> : !deviceGroup || deviceGroup.status !== "READY" ? <p className="m3-profile-state">{deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重新加载</button></p> : <><Row label="持有设备" value={heldDevices}/><Row label="在网设备" value={compactSupportBoardValue(deviceGroup.data?.onlineCount, "count")}/><Row label="实际总算力" value={show(deviceGroup.data?.hashrateTotal)}/></>}{!profileFailed && <><Row label="地区" value={identity?.region}/><Row label="注册时间" value={dates(identity?.registeredAt)}/><Row label="最近登录" value={dates(identity?.lastLoginAt)}/><Row label="最近有效活动" value={dates(service?.lastEffectiveAt)}/></>}</Fold>
-        {!profileFailed && (statisticsGroup?.status === "FORBIDDEN" ? <DeniedRow title="首充与邀请" /> : <Fold inset title="首充与邀请" actions={detailLink("首充与邀请统计")} alert={statisticsGroup?.status === "ERROR" || !!countsHead || statisticsSummaryStale} alertTone={statisticsGroup?.status === "ERROR" ? "danger" : "warn"} summary={statisticsGroup?.status === "READY" ? statisticsSummaryStale ? "刷新失败" : countsHead || `首充：${firstState}` : statisticsGroup ? statusText[statisticsGroup.status] : "正在加载…"}>{statisticsState ?? <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(true)}<Row label="首充状态" value={firstState}/>{countRows(true)}<Row label={`邀请累充（${nexGridBrandText(summaryCurrency)}）`} value={statisticMoney(statistics?.invitations.deposits.find(row=>row.currency===summaryCurrency)?.deposits, true)}/><Row label="账户活跃" value={statistics?.activity.status === "AVAILABLE" ? statistics.activity.state === "ACTIVE" ? "活跃" : statistics.activity.state === "INACTIVE" ? "近期未活跃" : EMPTY : EMPTY}/></div>}{statisticsLive}</Fold>)}
+        <Fold inset title="账户与设备" explain={<><p>{deviceScope}</p><p>时间为{businessZone().label}。</p></>} actions={detailLink("设备信息")} alert={Boolean(pageError.devices)||deviceGroup?.status==="ERROR"} summary={pageError.devices ? "设备读取失败" : devicesRead ? `在网 ${onlineDevices === "-" ? EMPTY : heldDevices === "-" ? `${onlineDevices} 台` : onlineDevices} / 持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}>{pageError.devices ? <p className="m3-profile-state" role="alert">{pageError.devices}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重试设备</button></p> : !deviceGroup || deviceGroup.status !== "READY" ? <p className="m3-profile-state">{deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重新加载</button></p> : <><Row label="持有设备" value={heldDevices}/><Row label="在网设备" value={compactSupportBoardValue(deviceGroup.data?.onlineCount, "count")}/><Row label="实际总算力" value={show(deviceGroup.data?.hashrateTotal)}/></>}{!profileFailed && <><Row label="地区" value={identity?.region}/><Row label="注册时间" value={dates(identity?.registeredAt)}/><Row label="最近登录" value={dates(identity?.lastLoginAt)}/><Row label="最近有效活动" value={dates(service?.lastEffectiveAt)}/></>}</Fold>
+        {!profileFailed && (statisticsGroup?.status === "FORBIDDEN" ? <DeniedRow title="首充与邀请" /> : <Fold inset title="首充与邀请" actions={detailLink("首充与邀请统计")} alert={statisticsGroup?.status === "ERROR" || !!countsHead || statisticsSummaryStale} alertTone={statisticsGroup?.status === "ERROR" ? "danger" : "warn"} summary={statisticsGroup?.status === "READY" ? statisticsSummaryStale ? "刷新失败" : countsHead || `首充：${firstState}` : statisticsGroup ? statusText[statisticsGroup.status] : "正在加载…"}>{statisticsState ?? <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(true)}<NodeRow label="首充状态">{firstStateNode}</NodeRow>{countRows(true)}<NodeRow label={`邀请累充（${nexGridBrandText(summaryCurrency)}）`}>{statisticMoney(statistics?.invitations.deposits.find(row=>row.currency===summaryCurrency)?.deposits, true)}</NodeRow><Row label="账户活跃" value={statistics?.activity.status === "AVAILABLE" ? statistics.activity.state === "ACTIVE" ? "活跃" : statistics.activity.state === "INACTIVE" ? "近期未活跃" : EMPTY : EMPTY}/></div>}{statisticsLive}</Fold>)}
         <section className="m3-profile-section"><div className="m3-profile-heading"><h4>快捷操作</h4></div><nav className="m3-profile-shortcuts" aria-label="客户快捷入口">{([["历史会话","历史会话","clock",undefined],["重置密码","账户操作","lock",canResetPassword?undefined:passwordHelp],["账户操作","账户操作","wallet",hasAccountEntry?undefined:accountHelp],[readOnlyAnnotations?"查看备注":"添加备注","标签与内部备注","doc",undefined]] as const).filter(([,section]) => accountEntry || section !== "账户操作").map(([label,section,icon,blocked])=><Button key={label} aria-label={`打开客户资料查看${label}`} disabledReason={blocked} onClick={()=>open360(section)}><span aria-hidden="true"><Icon name={icon} size={15}/></span>{label}</Button>)}</nav>{accountEntry && (!canResetPassword || !hasAccountEntry) && <p className="m3-profile-state">账户操作受限 <Explain label="账户操作受限的说明" content={!canResetPassword && !hasAccountEntry ? "这个账号不能重置密码和办账户操作，把鼠标放到按钮上看谁能办。" : !canResetPassword ? "这个账号不能重置密码，把鼠标放到按钮上看谁能办。" : "这个账号不能办账户操作，把鼠标放到按钮上看谁能办。"} /></p>}</section>
       </>}
     </div>

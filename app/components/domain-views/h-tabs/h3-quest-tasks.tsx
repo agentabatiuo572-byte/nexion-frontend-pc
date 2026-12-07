@@ -1085,7 +1085,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     const reward = legacyAssetText(text(mission.reward));
     const unit = /[A-Za-z]+$/.exec(reward.text.trim())?.[0];
     const format = (value: string) => unit ? `${monthlyAmount(value)} ${unit}` : monthlyAmount(value);
-    return { rewardKey, reward, unit, rewardShown: monthlyAmount(reward.text), format, lock: backendLock(rewardKey), label: text(mission.theme) };
+    return { rewardKey, reward, unit, rewardShown: monthlyAmount(reward.text), format, lock: backendLock(rewardKey), label: text(mission.theme, "—") };
   };
   const lockReason = (key: string) => {
     const lock = backendLock(key);
@@ -1527,7 +1527,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const t2Active = t2.filter((task) => taskStatusOf(task) === "active");
 
   // ----- 首日 -----
-  const triCurrent = triFirst ? "还没设置" : dayOneRewardText(triRaw);
+  const triCurrent = triFirst ? "未配置" : dayOneRewardText(triRaw);
   const triDirection = (value?: string) => {
     const next = parseTriReward(value);
     if (!tri || !next) return null;
@@ -1764,9 +1764,9 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
                   : pendingOf(rewardKey) ? pendingTag() : null;
                 return <Tr key={text(mission.id)}>
                   <Td grow><Cell main={label} sub={text(mission.goals, "") || "—"} title={label} /></Td>
-                  <Td><Cell main={text(mission.age)} /></Td>
+                  <Td><Cell main={text(mission.age, "—")} /></Td>
                   <Td align="right"><Cell num main={rewardShown} sub={mark || reward.legacy ? <span data-tagline="">{mark}{reward.legacy && "旧名称 NEX"}</span> : undefined} /></Td>
-                  <Td><TaskStatusTag task={mission} /></Td>
+                  <Td><TaskStatusTag task={mission} labelled /></Td>
                   {canModuleWrite && <Td sticky="end" data-fit=""><span className="rd-row-actions">
                     <Button size="sm" disabledReason={lockReason(rewardKey)} onClick={conflictDraft.register(JSON.stringify(["openTaskReward:1", mission.id]), () => openTaskReward(rewardKey, text(mission.theme), text(mission.reward), {
                       title: "改月度挑战奖励",
@@ -1847,7 +1847,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
                   <Td><Cell main={<span data-mono="">{contract.missionCode || contract.serverEvent ? "任务记录" : "—"}</span>} /></Td>
                   <Td align="right"><Cell num main={sample == null || sample === "" ? "—" : numericValue(sample).toLocaleString("en-US")} /></Td>
                   <Td align="right"><Cell num main={text(contract.anomalyPct, "—")} /></Td>
-                  <Td grow><Cell title={`后续业务 ${text(contract.downstream, "—")} · 七天 ${text(contract.day7, "—")} · 报表项 ${text(contract.bi, "—")}`} main={`默认：${boolValue(contract.b3Default === undefined ? contract.b3 : contract.b3Default) ? "计入转化" : "不计入转化"} · ${boolValue(contract.retentionOnlyDefault === undefined ? contract.retentionOnly : contract.retentionOnlyDefault) ? "仅留存" : "不只算留存"}`}
+                  <Td grow><Cell title={`后续业务 ${text(contract.downstream, "—")} · 七天 ${text(contract.day7, "—")} · 报表项 ${text(contract.bi, "—")}`} main={`${boolValue(contract.b3Default === undefined ? contract.b3 : contract.b3Default) ? "计入转化" : "不计入转化"} · ${boolValue(contract.retentionOnlyDefault === undefined ? contract.retentionOnly : contract.retentionOnlyDefault) ? "仅留存" : "不只算留存"}`}
                     sub={`后续业务 ${text(contract.downstream, "—")} · 七天 ${text(contract.day7, "—")} · 报表项 ${text(contract.bi, "—")}`} /></Td>
                 </Tr>;
               })}
@@ -1907,7 +1907,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
           primary={!detailArchived ? <Button variant={taskStatusOf(detailTask) === "active" ? "secondary" : "primary"} disabledReason={missionEnableReason(detailTask)} onClick={conflictDraft.register(JSON.stringify(["openMissionStatus:3", detailTask?.taskCode ?? detailTask?.id]), () => openMissionStatus(detailTask, detailName))}>{taskStatusOf(detailTask) === "active" ? "停用" : "启用"}</Button> : undefined} /> : undefined}>
         {detailTask && detail && <>
           <JudgmentPoints rows={[
-            { label: "状态", value: <TaskStatusTag task={detailTask} />, reason: taskRetired(detailTask) ? "质押类每周任务已下线，不能再启用；改名称、奖励和归档照常" : undefined },
+            { label: "状态", value: <TaskStatusTag task={detailTask} labelled />, reason: taskRetired(detailTask) ? "质押类每周任务已下线，不能再启用；改名称、奖励和归档照常" : undefined },
             { label: "做了什么算完成", state: activeUnbound(detailTask) ? "warn" : undefined,
               value: detailCompletion?.text,
               reason: detailNeedsBinding ? detailBindings.length ? "到「完成条件」页签核查绑定" : "到「完成条件」页签绑定"

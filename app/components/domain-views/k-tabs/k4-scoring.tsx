@@ -972,7 +972,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
               <Tr key={`${model.version}-${model.state}`}>
                 <Td><span className="k4-version">v{model.version}<StatusTag tone={model.state === "active" ? "ok" : model.state === "draft" ? "warn" : "done"}>{STATE_TEXT[model.state] ?? "状态未知"}</StatusTag></span></Td>
                 <Td><Cell main={model.createdBy} sub={<ListStamp value={model.createdAt} />} /></Td>
-                <Td><Cell main={model.publishedBy ?? "—"} sub={model.publishedAt ? <ListStamp value={model.publishedAt} /> : "未发布"} /></Td>
+                <Td><Cell main={model.publishedBy ?? "—"} sub={model.publishedAt ? <ListStamp value={model.publishedAt} /> : undefined} /></Td>
                 <Td grow><Cell main={model.reason} title={model.reason} /></Td>
                 <Td align="right" data-fit="">
                   {canModelWrite && model.state === "archived"
@@ -1139,7 +1139,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
                     {lookupUser.history.map((row, index) => (
                       <Tr key={`${row.createdAt}-${row.modelVersion}-${index}`} selected={historyEntry === row} onOpen={() => setHistoryEntry(row)}>
                         <Td><Cell num main={<ListStamp value={row.createdAt} primary />} /></Td>
-                        <Td>{row.scoreState === "manually-overridden" ? <StatusTag tone="warn" icon={PenLine}>人工改分</StatusTag> : <StatusTag tone="neutral">{SCORE_STATE_TEXT[row.scoreState] ?? "来源未知"}</StatusTag>}</Td>
+                        <Td>{row.scoreState === "manually-overridden" ? <StatusTag tone="warn" icon={PenLine}>人工改分</StatusTag> : <StatusTag tone="neutral">{SCORE_STATE_TEXT[row.scoreState] ?? "未知"}</StatusTag>}</Td>
                         <Td>{versionText(row.modelVersion)}</Td>
                         <Td align="right"><Cell num main={row.modelScore === row.effectiveScore ? `${row.effectiveScore} 分` : `${row.modelScore} → ${row.effectiveScore} 分`} /></Td>
                         <Td><Cell main={row.operator} /></Td>
@@ -1254,13 +1254,13 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
       sub={historyEntry ? `${lookupUser?.userNo ?? ""} · ${stamp(historyEntry.createdAt)}（${businessZone().label}）` : undefined}>
       {historyEntry && <>
         <JudgmentPoints rows={[
-          { label: "来源", value: SCORE_STATE_TEXT[historyEntry.scoreState] ?? "来源未知", state: historyEntry.scoreState === "manually-overridden" ? "warn" : undefined },
+          { label: "来源", value: SCORE_STATE_TEXT[historyEntry.scoreState] ?? "未知", state: historyEntry.scoreState === "manually-overridden" ? "warn" : undefined },
           { label: "有效分", value: `${historyEntry.effectiveScore} 分` },
           { label: "系统评分", value: `${historyEntry.modelScore} 分 · 规则版本 ${versionText(historyEntry.modelVersion)}` },
           { label: "操作者", value: historyEntry.operator },
           { label: "理由", value: historyEntry.reason },
         ]} />
-        <ContributionTable rows={historyEntry.contributions} total={historyEntry.modelScore} label="这次评分的五维贡献" />
+        <ContributionTable rows={historyEntry.contributions} total={historyEntry.modelScore} label="这次评分的五维贡献" plain />
       </>}
     </Drawer>
   );

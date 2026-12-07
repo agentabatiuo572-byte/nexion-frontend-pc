@@ -183,7 +183,8 @@ export function e1SkuDiff(before: OpsSku | undefined, after: OpsSku, raw?: SkuFo
     if ("before" in field) return field;
     const { key, label, unit } = field;
     if (!before && key === "id") return { key, label, before: "未创建", after: "待生成", note: undefined };
-    const value = (sku: OpsSku) => e1Value(key === "badge" ? skuBadgeReviewText(sku.badge) : sku[key], unit, shown);
+    // 月收益目标缺配置在首屏、抽屉、确认里都写「未配置」（ST-45）；送审原文（proposal）照旧。
+    const value = (sku: OpsSku) => mode !== "proposal" && key === "monthlyTargetUsdt" && sku.monthlyTargetUsdt == null ? "未配置" : e1Value(key === "badge" ? skuBadgeReviewText(sku.badge) : sku[key], unit, shown);
     const input = raw && numericInputs.includes(key)
       ? key === "displaySoldBase" ? after.displaySoldBase?.toString() : raw[key as keyof SkuForm]
       : undefined;

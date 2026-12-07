@@ -18,7 +18,7 @@ import { EXCEPTION_STATE as STATE, ExceptionPageInvalidError, feeApprovalStateLa
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
-import { LongValue, d1MakerLabel, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
+import { LongValue, catAmount, d1MakerLabel, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -450,9 +450,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         actions.push({ key: String(action), label: ACTION[String(action)], primary: index === 0, run: () => void proposeReorg(row, String(action), path) }));
     }
     if (kind === "reorg" && canManage && waitsReview(row) && !own) {
-      // 复核框和发起框看到的一样：净额、事件号、用户都写出来；提案列表还没带净额时这一行写「尚未提供」（OP-47、OP-69）。
+      // 复核框和发起框看到的一样：净额、事件号、用户都写出来；提案列表还没带净额时这一行写「—」（OP-47、OP-69、TX-31）。
       const reorgUser = getCregisUser(row);
-      const facts = <Facts>{row.netAmount != null ? net : <Fact k="净额">尚未提供</Fact>}<Fact k="事件">{row.incidentId == null ? "—" : <span data-mono>#{String(row.incidentId)}</span>}</Fact><Fact k="用户">{reorgUser ? <D1UserText row={reorgUser} /> : "—"}</Fact><Fact k="处置">{ACTION[String(row.action)] ?? label(row.action)}</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact>{makerFacts}</Facts>;
+      const facts = <Facts>{row.netAmount != null ? net : <Fact k="净额">—</Fact>}<Fact k="事件">{row.incidentId == null ? "—" : <span data-mono>#{String(row.incidentId)}</span>}</Fact><Fact k="用户">{reorgUser ? <D1UserText row={reorgUser} /> : "—"}</Fact><Fact k="处置">{ACTION[String(row.action)] ?? label(row.action)}</Fact><Fact k="证据摘要">{long(row.evidenceHash, "hash", "证据摘要")}</Fact>{makerFacts}</Facts>;
       actions.push({ key: "approve", label: "复核处置", primary: true, run: () => confirm({ kind: row.action === "UNFREEZE" ? "security" : "funds", review: true, danger: true, action: `复核：${ACTION[String(row.action)] ?? "重组处置"}`, title: "复核重组处置", confirmLabel: "确认复核", path, relatedObject, body: { expectedVersion: exceptionVersion(row.version), decision: "APPROVE" }, facts,
         detail: "只处置本事件，其他冻结和资金开关保持原规则。" }) });
       actions.push({ key: "reject", label: "拒绝", danger: true, run: () => confirm({ kind: "record", review: true, action: "拒绝重组处置", title: "拒绝重组处置", confirmLabel: "确认拒绝", path, relatedObject, body: { expectedVersion: exceptionVersion(row.version), decision: "REJECT" }, facts,
@@ -494,7 +494,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || held > 0 || !!failure} defaultOpen={held > 0} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "暂无记录" : caseSummary(page, waiting, held, inProgress)}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || held > 0 || !!failure} defaultOpen={held > 0} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "0 条" : caseSummary(page, waiting, held, inProgress)}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
         <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
@@ -502,8 +502,8 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
           <Td><Cell mono main={`#${label(row.id)}`} sub={kind === "incident" || kind === "reorg" ? (ACTION[String(row.action)] ?? undefined) : undefined} /></Td>
           <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
           {advisorColumn[kind] && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
-          <Td align="right"><Cell num main={row.netAmount == null ? "—" : usdt(String(row.netAmount))} /></Td>
-          <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "状态未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : kind === "refund" && riskHeld(row) ? "发送被挡住"
+          <Td align="right"><Cell num main={row.netAmount == null ? "—" : catAmount(usdt(String(row.netAmount)), "flow")} /></Td>
+          <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : kind === "refund" && riskHeld(row) ? "发送被挡住"
             : kind === "refund" && stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_PAYOUT_GATE_CLOSED" ? "出款总闸已关闭" : undefined} /></Td>
           <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setOpened({ kind, id: String(row.id) })}>打开</Button></Td>
         </Tr>; })}</tbody>
@@ -578,7 +578,8 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
               return <tr key={label(row.id)}>
                 <Td><Cell mono main={`#${label(row.id)}`} sub={proposalNote} title={proposalNote} /></Td>
                 <Td><Cell main={MODE[String(row.mode)]} sub={`固定费 ${amount(row.feeUsdt)} USDT`} /></Td>
-                <Td><Cell main={<StatusTag tone={stateTone(row)}>{feeApprovalStateLabel(stateOf(row))}</StatusTag>} sub={pending} /></Td>
+                {/* 「状态」列不认识的状态写「未知」（TX-40）；共用默认值「状态未知」留给提示句。 */}
+                <Td><Cell main={<StatusTag tone={stateTone(row)}>{Object.hasOwn(STATE, stateOf(row)) ? feeApprovalStateLabel(stateOf(row)) : "未知"}</StatusTag>} sub={pending} /></Td>
                 <Td sticky="end" align="right">{canRefund && waitsReview(row) && (own ? <span className="rd-note">{stale ? "等另一位管理员拒绝" : "等另一位管理员复核"}</span> : <span className="rd-row-actions">
                   <Button size="sm" disabledReason={decisionBlock ?? (stale ? FEE_POLICY_STALE : undefined)} onClick={() => {
                     const caseId = exceptionId(row.id);
@@ -601,7 +602,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         primary={openedActions.actions.filter(item => item.primary).map(item => <Button key={item.key} variant="primary" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)} />}>
       {openedRow && <>
         <JudgmentPoints rows={[
-          { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "状态未知", reason: openedRow.makerId != null ? `发起人 ${d1MakerLabel(openedRow.makerName, label(openedRow.makerId), isMaker(openedRow, session?.adminId))}` : undefined },
+          { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "未知", reason: openedRow.makerId != null ? `发起人 ${d1MakerLabel(openedRow.makerName, label(openedRow.makerId), isMaker(openedRow, session?.adminId))}` : undefined },
           { label: "净额", icon: Coins, tone: "money", value: openedRow.netAmount == null ? "—" : `${usdt(String(openedRow.netAmount))} USDT`, reason: openedRow.grossAmount != null ? `毛额 ${usdt(String(openedRow.grossAmount))} · 费用 ${openedRow.feeAmount == null ? "—" : usdt(String(openedRow.feeAmount))}` : undefined },
           // 错误码给查证的人看，收进值后面的问号（TX-05、TX-16）；工单内容里不再写一遍（DT-12）。
           ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: <>{ADMIN_ERROR_MESSAGES[String(openedRow.lastError)] ?? "原因待核对"}<Explain label="技术信息" content={unknownHold.length

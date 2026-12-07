@@ -138,7 +138,7 @@ export function formatFacts(rule: Pick<IosModelRule, "minOsVersion" | "maxOsMajo
     rule.scales?.length ? `@${rule.scales.join("/")}x` : "",
     rule.screens?.length ? rule.screens.join("、") : "",
   ].filter(Boolean);
-  return parts.join(" · ") || "未填写";
+  return parts.join(" · ") || "—";
 }
 
 export type IosDeviceFacts = Pick<IosModelRule, "minOsVersion" | "maxOsMajor" | "scales" | "screens">;

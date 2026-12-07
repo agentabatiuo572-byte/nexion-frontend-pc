@@ -29,7 +29,7 @@ import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-pre
 import { CregisAutoForward } from "./cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
-import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, catAmount, countText, d1MakerLabel, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
@@ -159,7 +159,8 @@ const ALERT_KIND: Record<string, string> = {
 };
 /** 挂起的充值在异常表和收款记录表用同一个名字，和 C2 用户操作页一致（TX-32、DT-14）。 */
 const HOLD_STATE_TEXT: Record<string, string> = { DUST_HOLD: "低额充值待处理", REVIEW_HOLD: "待人工复核", MATCHED_PRECISION_HOLD: "已核对，待入账", REORG_INVESTIGATING: "链重组调查中", PROVIDER_CONFLICT_HOLD: "收款服务与链上记录冲突待处理" };
-const cregisStateText = (value: unknown) => ({ IDLE: "暂无地址在创建", BUSY: "正在创建地址", BLOCKED: "风险暂停", DISABLED: "未接入收款服务", MISSING: "开关设置缺失", UNKNOWN: "创建结果待核实", PROVISIONING: "地址创建中", VERIFYING: "地址核对中", UNATTRIBUTED_HOLD: "未归属充值待处理", RETIRED_HOLD: "停用地址充值待处理", ...HOLD_STATE_TEXT, PROVIDER_MISSING: "收款服务缺单待核对", CHAIN_MISMATCH_HOLD: "链上记录不符待核对", RUNNING: "对账中", COMPLETE: "完整对账完成", INCOMPLETE: "对账未完成", MAKER_DONE: "待另一位管理员复核", RESOLVED: "复核处理完成", REJECTED: "已驳回" } as Record<string,string>)[String(value)] ?? "状态待核实";
+/** 不认识的状态写「状态未知」；「状态」列和字段里传「未知」（TX-32、TX-40）。 */
+const cregisStateText = (value: unknown, unknown = "状态未知") => ({ IDLE: "暂无地址在创建", BUSY: "正在创建地址", BLOCKED: "风险暂停", DISABLED: "未接入收款服务", MISSING: "开关设置缺失", UNKNOWN: "创建结果待核实", PROVISIONING: "地址创建中", VERIFYING: "地址核对中", UNATTRIBUTED_HOLD: "未归属充值待处理", RETIRED_HOLD: "停用地址充值待处理", ...HOLD_STATE_TEXT, PROVIDER_MISSING: "收款服务缺单待核对", CHAIN_MISMATCH_HOLD: "链上记录不符待核对", RUNNING: "对账中", COMPLETE: "完整对账完成", INCOMPLETE: "对账未完成", MAKER_DONE: "待另一位管理员复核", RESOLVED: "复核处理完成", REJECTED: "已驳回" } as Record<string,string>)[String(value)] ?? unknown;
 const SEVERITY: Record<string, [string, StateTone]> = { P0: ["紧急", "danger"], P1: ["严重", "danger"], P2: ["警告", "warn"], P3: ["提示", "neutral"] };
 function rowNetwork(row: NetworkFields): FundsNetwork | null {
   if (row.network === "BEP20" || row.network === "ERC20" || row.network === "TRC20") return row.network;
@@ -366,7 +367,7 @@ const time = (value: unknown) => formatBusinessTimeCompact(typeof value === "str
 const isMaker = (row: ExceptionRow, adminId: unknown) => String(row.makerId) === String(adminId);
 
 const DEPOSIT_STATUS: Record<string, string> = { CREDITED: "已入账", REFUNDED: "已退款", REORG_REVERSED: "已冲正", ...HOLD_STATE_TEXT };
-const depositLabel = (row: DepositRow) => row.status === "CREDITED" && !row.depositNo ? "入账记录异常" : DEPOSIT_STATUS[row.status] ?? "充值状态待核实";
+const depositLabel = (row: DepositRow) => row.status === "CREDITED" && !row.depositNo ? "入账记录异常" : DEPOSIT_STATUS[row.status] ?? "未知";
 /** 已入账后进入调查的两种状态：净额是真的；实际冻结了多少这里没读到，可能是 0，不写「资金已冻结」（D1H-14），引到重组事件核对。 */
 const FROZEN_AFTER_CREDIT = "已入账，冻结额见重组事件";
 const frozenAfterCredit = (row: DepositRow) => !!row.creditedAt && (row.status === "PROVIDER_CONFLICT_HOLD" || row.status === "REORG_INVESTIGATING");
@@ -376,6 +377,13 @@ const depositNetSub = (row: DepositRow) => {
   if (row.status === "REFUNDED") return `${gross} · 原路退回`;
   if (frozenAfterCredit(row)) return `${FROZEN_AFTER_CREDIT} · ${gross}`;
   return row.creditedAt ? gross : `${gross} · 入账时扣手续费`;
+};
+/** 收款记录列表第二行：毛额数字按往来的钱上青色，0 淡一档，说明文字仍是弱色（VS-17、ST-76）；悬停和详情仍用 depositNetSub 的整句。 */
+const depositNetSubCell = (row: DepositRow) => {
+  const gross = <>毛额 {catAmount(usdt(row.grossAmount), "flow")}</>;
+  if (row.status === "REFUNDED") return <>{gross} · 原路退回</>;
+  if (frozenAfterCredit(row)) return <>{FROZEN_AFTER_CREDIT} · {gross}</>;
+  return row.creditedAt ? gross : <>{gross} · 入账时扣手续费</>;
 };
 const depositTone = (row: DepositRow): StateTone => {
   if (row.status === "REFUNDED") return "done";
@@ -500,14 +508,14 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
               : page && !page.available ? <TableMessage columns={columns} role="status">USDT 收款还没接入或已停用，历史记录暂时查不了（不代表没有入金）。</TableMessage>
                 : items.length === 0 ? <TableMessage columns={columns} role="status">{depositScope.narrows || customerFilter.value ? <>没有符合条件的入金记录。 <Button size="sm" onClick={clearDepositFilters}>清除筛选</Button></> : scope ? "暂无已核实的链上入金。" : "暂无已核实的链上入金。待处理的回调和缺单可在「异常处理」查看。"}</TableMessage>
                   : items.map((item) => <Tr key={item.id} selected={item.id === selected} onOpen={() => setSelected(item.id)}>
-                    <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "充值单缺失，请核对" : "尚未生成充值单"} /></Td>
+                    <Td sticky="start"><Cell mono main={`CID ${item.cid}`} sub={item.depositNo ? <span data-mono>{item.depositNo}</span> : item.status === "CREDITED" ? "缺失，请核对" : "—"} /></Td>
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
-                    <Td><Cell main={rowNetwork(item) ?? "网络待核实"} /></Td>
+                    <Td><Cell main={rowNetwork(item) ?? "待核实"} /></Td>
                     {/* 未入账的净额和手续费是后端占位的 0：按入账时间判断，未入账写「—」，入账后真实的 0 照写（ST-45）。 */}
-                    <Td align="right"><Cell num main={item.creditedAt ? usdt(item.netAmount) : "—"} sub={depositNetSub(item)} title={depositNetSub(item)} /></Td>
+                    <Td align="right"><Cell num main={item.creditedAt ? catAmount(usdt(item.netAmount), "flow") : "—"} sub={depositNetSubCell(item)} title={depositNetSub(item)} /></Td>
                     <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} sub={holdSub(item)} title={holdInfo(item)?.short} /></Td>
-                    <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
+                    <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <ListTime value={item.creditedAt} /> : "—"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(item.id)}>查看详情</Button></Td>
                   </Tr>)}
           {error && error.beforeId !== "0" && readError}
@@ -527,17 +535,17 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
           { label: "下一步", value: judgment.next },
           { label: "净额", icon: Coins, tone: "money", value: row.creditedAt ? `${usdt(row.netAmount)} USDT` : "—",
             reason: row.creditedAt && row.status !== "REFUNDED" ? `${depositNetSub(row)} · 手续费 ${usdt(row.feeAmount)}` : depositNetSub(row) },
-          { label: "网络", value: rowNetwork(row) ?? "网络待核实" },
+          { label: "网络", value: rowNetwork(row) ?? "待核实" },
         ]} />
         <D1UserBlock row={row} href={userHref(row)} />
         <Fold inset title="链上交易" summary={`确认数 ${row.confirmations}`}>
           <KeyValues rows={[
-            { key: "no", label: "充值单号", value: row.depositNo ? <LongValue value={row.depositNo} kind="whole" label="充值单号" /> : row.status === "CREDITED" ? "没找到充值单" : "尚未生成", mono: !!row.depositNo },
+            { key: "no", label: "充值单号", value: row.depositNo ? <LongValue value={row.depositNo} kind="whole" label="充值单号" /> : row.status === "CREDITED" ? "缺失，请核对" : "—", mono: !!row.depositNo },
             { key: "tx", label: "交易哈希", value: <LongValue value={row.txid} kind="hash" label="交易哈希" />, mono: true },
             { key: "log", label: "日志序号", value: row.logIndex },
             { key: "addr", label: "收款地址", value: <LongValue value={row.address} kind="address" label="收款地址" />, mono: true },
             { key: "found", label: `发现（${zone}）`, value: time(row.createdAt) },
-            { key: "credit", label: `入账（${zone}）`, value: row.creditedAt ? time(row.creditedAt) : "尚未入账" },
+            { key: "credit", label: `入账（${zone}）`, value: row.creditedAt ? time(row.creditedAt) : "—" },
           ]} />
         </Fold>
       </>; })()}
@@ -577,7 +585,7 @@ function entryState(entry: ExceptionEntry) {
   if (entry.queue === "pendingDeliveries") return "等待处理";
   if (entry.queue === "unattributed") return cregisStateText("UNATTRIBUTED_HOLD");
   const reason = row.status === "CHAIN_MISMATCH_HOLD" ? (row.reason != null ? String(row.reason) : getCregisTerminalObservationReason(row)) : undefined;
-  return reason && Object.hasOwn(OBSERVATION_STATE, reason) ? OBSERVATION_STATE[reason] : cregisStateText(row.state ?? row.status);
+  return reason && Object.hasOwn(OBSERVATION_STATE, reason) ? OBSERVATION_STATE[reason] : cregisStateText(row.state ?? row.status, "未知");
 }
 /** 等待中的回调为什么在等（B242 waitReason）；旧接口没有这个字段时只写「等待处理」。 */
 const pendingWait = (row: ExceptionRow) => {
@@ -1481,7 +1489,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                 <Td align="right"><Cell num main={pool.assigned} sub={`总计 ${pool.total}${pool.limit > 0 ? ` / ${pool.limit}` : " · 无上限"}`} /></Td>
                 <Td align="right"><Cell num main={pool.verifying} sub={`待核查 ${pool.unknown}`} /></Td>
               </> : <Td colSpan={3}><Cell main={network === "TRC20" ? (pool || !data.addressPools ? "暂不可用" : "尚未配置") : pool || !data.addressPools ? "暂不可用，请刷新核对" : "尚未配置，请核对部署后刷新"} /></Td>}
-              <Td><Cell num main={reconLatest(network) ? <ListTime value={reconLatest(network)} /> : "尚无"} /></Td>
+              <Td><Cell num main={reconLatest(network) ? <ListTime value={reconLatest(network)} /> : "—"} /></Td>
               {canManage && <Td sticky="end" align="right"><span className="rd-row-actions">
                 <Button size="sm" disabledReason={provisionBlock(data, network) ?? readBlock ?? d1PendingObjectReason(`/cregis/addresses/provision?network=${network}`)} onClick={() => confirmCommand({ kind: "record",
                   action: `补充一个 ${network} 专属收款地址`, title: `补充 ${network} 收款地址`, confirmLabel: "确认补充", effect: now,
@@ -1490,7 +1498,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                   completion: "提交后立即执行。地址核对通过后才会分配给用户。", path: `/cregis/addresses/provision?network=${network}` })}>补充收款地址</Button>
                 <MoreMenu label={`${network} 更多操作`} items={[{ key: "recon", label: "立即完整对账", disabledReason: readBlock ?? (networkConfigured(data, network) ? undefined : "这个网络尚未配置") ?? d1PendingObjectReason(`/cregis/reconciliation/run?network=${network}`), onSelect: () => confirmCommand({ kind: "record",
                   action: `立即运行 ${network} 完整对账`, title: `立即完整对账`, confirmLabel: "确认对账", effect: now,
-                  facts: <Facts><Fact k="网络">{network}</Fact><Fact k="最近完整对账">{reconLatest(network) ? `${time(reconLatest(network))}（${zone}）` : "尚无"}</Fact></Facts>,
+                  facts: <Facts><Fact k="网络">{network}</Fact><Fact k="最近完整对账">{reconLatest(network) ? `${time(reconLatest(network))}（${zone}）` : "—"}</Fact></Facts>,
                   detail: `核对收款服务和 ${network} 链上记录。`, completion: "可能给漏掉的充值补入账。查出不明或对不上的款，会暂停 USDT 收款和出款（银行卡、越南盾照常）；已入账的款 5 分钟后仍对不上，还会冻结该用户、他的提现和这笔钱，并让他退出登录。",
                   path: `/cregis/reconciliation/run?network=${network}` }) }]} />
               </span></Td>}
@@ -1543,7 +1551,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                       <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
                       <Td><Cell mono main={object.cell} sub={object.sub} title={object.full} /></Td>
                       <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
-                      <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : usdt(String(entryAmount(item.row)))} /></Td>
+                      <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : catAmount(usdt(String(entryAmount(item.row))), "flow")} /></Td>
                       <Td><Cell main={entryTag(item, entryState(item))} sub={conclusion}
                         title={rowBlock ?? (typeof conclusion === "string" ? `${entryState(item)}：${conclusion}` : entryState(item))} /></Td>
                       <Td sticky="end" align="right">{action?.error
@@ -1577,7 +1585,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
               <Td><Cell mono main={`#${text(row.id)}`} sub={`CID ${text(row.cid)}${row.action === "CREDIT_DUST_HOLD" ? ` · ${LOW_AMOUNT_REVIEW_LABEL}` : ""}`} /></Td>
               <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
               {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
-              <Td align="right"><Cell num main={usdt(text(row.proposedNetAmount))} sub={`毛额 ${usdt(text(row.grossAmount))}`} /></Td>
+              <Td align="right"><Cell num main={catAmount(usdt(text(row.proposedNetAmount)), "flow")} sub={<>毛额 {catAmount(usdt(text(row.grossAmount)), "flow")}</>} /></Td>
               <Td><Cell main={d1MakerLabel(row.makerName, `管理员 ${text(row.makerId)}`)} sub={own ? "你发起的" : undefined} title={d1MakerLabel(row.makerName, `管理员 ${text(row.makerId)}`, own)} /></Td>
               <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => openReviewCase(row)}>打开工单</Button></Td>
             </Tr>; })}</tbody>
@@ -1680,7 +1688,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       {!data ? <BlockState state="error" title="收款状态加载失败" detail={error} onRetry={() => void refresh()} /> : <>
         <JudgmentPoints rows={[
           { label: "未解除告警", state: alertCount > 0 ? "danger" : undefined, value: `${alertCount} 条`, reason: alerts.length < alertCount ? `显示前 ${alerts.length} 条` : undefined },
-          ...FUNDS_NETWORKS.map(network => ({ label: `${network} 完整对账`, value: reconLatest(network) ? `${time(reconLatest(network))}（${zone}）` : "尚无" })),
+          ...FUNDS_NETWORKS.map(network => ({ label: `${network} 完整对账`, value: reconLatest(network) ? `${time(reconLatest(network))}（${zone}）` : "—" })),
         ]} />
         <Fold inset title="最近对账" summary={`${data.reconcileRuns?.length ?? 0} 次`} defaultOpen>
           {(data.reconcileRuns ?? []).length === 0 ? <p className="rd-note">还没有对账记录。</p> : <Table label="最近对账">
@@ -1743,7 +1751,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           // 颜色和列表标签一致（entryTag、look2 N3）；原因码、错误码收进问号（look2 N4、TX-05），查证时再看。
           { label: "状态", value: entryState(entry), state: !entry.counted ? "progress" : entry.queue === "failedDeliveries" ? "danger" : String(entry.row.state ?? entry.row.status) === "UNKNOWN" ? "warn" : undefined,
             reason: entryWhat(entry) || entryCodes(entry) ? <>{entryWhat(entry)}{entryCodes(entry) && <Explain label="技术信息" content={entryCodes(entry)} />}</> : undefined },
-          { label: "网络", value: rowNetwork(entry.row) ?? "网络待核实" },
+          { label: "网络", value: rowNetwork(entry.row) ?? "待核实" },
         ]} />
         {entryUser && <D1UserBlock row={entryUser} href={userHref(entryUser)} />}
         <Fold inset title="记录" summary={entryObject(entry).main}>
@@ -1996,8 +2004,8 @@ function ReviewDrawer({ cid: targetCid, network, caseRow, lowAmount: requestedLo
   const evidenceUser = getCregisUser(evidence);
   // 网络只用请求带的（工单按列表投影的 chainId）或证据读回的，不把缺省猜成 BEP20；两样都没有时，刷新证据前写「刷新证据后显示」（BUG-679）。
   const shownNetwork = evidence?.network ?? verifiedDeposit?.network ?? network;
-  // 证据读失败时和同组其他值一样写「—」（ST-34）；工单网络本身读不到时仍写「网络待核实」。
-  const networkLabel = shownNetwork ? `USDT（${shownNetwork}）` : shownNetwork === null ? "网络待核实" : error || evidenceBlock ? "—" : evidence ? "网络待核实" : "刷新证据后显示";
+  // 证据读失败时和同组其他值一样写「—」（ST-34）；工单网络本身读不到时写「待核实」（都在「网络」下面，TX-40）。
+  const networkLabel = shownNetwork ? `USDT（${shownNetwork}）` : shownNetwork === null ? "待核实" : error || evidenceBlock ? "—" : evidence ? "待核实" : "刷新证据后显示";
   // 证据摘要是核对用的长编号，系统已比对过，确认框里不放，在抽屉「链上证据」里看（OP-54、DP-30）。
   const caseFacts = caseRow && <Facts>
     <Fact k="净入账" lead tone="role-1" unit="USDT">{usdt(text(caseRow.proposedNetAmount))}</Fact>

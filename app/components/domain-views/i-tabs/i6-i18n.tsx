@@ -115,7 +115,7 @@ const ISSUE_NAME: Record<string, string> = { "missing-zh": "缺中文", "missing
 const issueName = (issue: { code: string; kind: string }) => ISSUE_NAME[issue.code] ?? issue.kind;
 /** 审批单前后值原文「v1 · published · 25 UVT」写成「v1 在线 · 25 UVT」。 */
 const approvalValue = (value: string) => (value.replace(/\bNEX\b/g, "UVT").replace(/ · published · /g, " 在线 · ").replace(/ · draft · /g, " 草稿 · ").replace(/ · ready · /g, " 草稿 · ").replace(/ · archived · /g, " 已下架 · "));
-const msgStatus = (status?: string) => MSG_STATUS[status ?? ""] ?? { text: "状态未知", tone: "warn" as StateTone };
+const msgStatus = (status?: string) => MSG_STATUS[status ?? ""] ?? { text: "未知", tone: "warn" as StateTone };
 const langValue = (message: Pick<I18nMessagePairView, "zh" | "vi" | "en">, lang: Lang) => message[lang] ?? "";
 /**
  * 存三语草稿、保存修复的确认框：改了的语言列前后值，没改的收进折叠（OP-49、VS-103）。
@@ -2487,7 +2487,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                   </span></Td>
                   {LANGS.map((item) => {
                     const text = langValue(message, item.key);
-                    return <Td key={item.key}>{i6HasCopyText(text) ? <Cell main={text} title={text} /> : requiredLanguages.includes(item.key) ? <StatusTag tone="warn" icon={TriangleAlert}>缺{item.label}</StatusTag> : "—"}</Td>;
+                    return <Td key={item.key}>{i6HasCopyText(text) ? <Cell main={text} title={text} /> : requiredLanguages.includes(item.key) ? <StatusTag tone="warn" icon={TriangleAlert}>缺</StatusTag> : "—"}</Td>;
                   })}
                   <Td><Cell main={<StatusTag tone={msgStatus(message.status).tone} icon={message.status === "draft" ? FilePen : undefined}>{msgStatus(message.status).text}</StatusTag>} sub={message.version} /></Td>
                 </Tr>;
@@ -2567,8 +2567,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
             {LANGS.map((item) => {
               const text = langValue(sm, item.key);
               return <div key={item.key} className="i6-lang" data-missing={i6HasCopyText(text) ? undefined : ""}>
-                <div className="i6-lang-head"><span>{item.label}</span>{!i6HasCopyText(text) && <StatusTag tone="warn" icon={TriangleAlert}>缺{item.label}</StatusTag>}</div>
-                <p className="i6-lang-text">{i6HasCopyText(text) ? text : `还没有${item.label}`}</p>
+                <div className="i6-lang-head"><span>{item.label}</span>{!i6HasCopyText(text) && <StatusTag tone="warn" icon={TriangleAlert}>缺</StatusTag>}</div>
+                <p className="i6-lang-text">{i6HasCopyText(text) ? text : "—"}</p>
               </div>;
             })}
           </section>
@@ -2583,8 +2583,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                   const complete = [row.zh, row.en, row.vi].filter(Boolean).length;
                   const current = row.version === sm.version;
                   return <Tr key={`${row.messageKey}-${row.version}`} selected={compareVersion === row.version}>
-                    <Td><Cell main={row.version} sub={current ? "当前版本" : undefined} /></Td>
-                    <Td><StatusTag tone={msgStatus(row.status).tone}>{statusLabel(row.status)}</StatusTag></Td>
+                    <Td><Cell main={row.version} sub={current ? "当前" : undefined} /></Td>
+                    <Td><StatusTag tone={msgStatus(row.status).tone}>{msgStatus(row.status).text}</StatusTag></Td>
                     <Td>{complete}/3</Td>
                     <Td><Cell main={<ListTime value={row.versionUpdatedAt} />} sub={row.versionCreatedAt ? <>创建 <ListTime value={row.versionCreatedAt} /></> : undefined} /></Td>
                     <Td align="right" data-fit=""><span className="i6-row-actions">
@@ -2749,8 +2749,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       <Stat tone="role-2" icon={GraduationCap} label="在线课程" value={count(I6_STATS.coursesOnline)} unit="门" sub={`共 ${count(allCourses.length)} 门 · 草稿 ${count(counts.draft)} · 已下架 ${count(counts.archived)}`} />
       <Stat tone="role-1" icon={BookOpen} label="近 7 天学完发出" value={weeklyValue} unit="UVT"
         explain="过去 7 天（滚动，不是自然周）已发到正式用户的课程奖励合计，按实际金额显示，不舍入。" />
-      <Stat tone="role-other" icon={Star} label="首页推荐" value={featuredCourse ? nexGridBrandText(featuredCourse.title) : "未设置"}
-        explain="推荐位只有一个。App 首页先推用户没学完、正在学的课，其次才推这门。" />
+      <Stat tone="role-other" icon={Star} label="首页推荐" value={featuredCourse ? nexGridBrandText(featuredCourse.title) : "未配置"} />
       <RewardRangeStat range={rewardRange} card={rangeView.card} canReadA2={rangeCanReadA2} onAdjust={openRangeDrawer}
         // 写成功、读回失败（OP-87）和范围读不出来（ST-35）时「重试」只重读概览。
         onRetry={retryRangeRead} />
@@ -2803,11 +2802,11 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
           </div>}
     </Panel>
 
-    <Fold title="首页推荐" icon={Star} summary={featuredCourse ? "已设置" : "未设置推荐课程"}
+    <Fold title="首页推荐" icon={Star} summary={featuredCourse ? "已配置" : "未配置"}
       explain="推荐位只有一个，只能选已发布的课，不能取消推荐。App 首页先推用户没学完、正在学的课，其次才推这门。"
       actions={canWriteI7 ? <Button size="sm" onClick={setFeat}>换推荐课</Button> : undefined}>
       <Facts>
-        <Fact k="推荐课程">{featuredCourse ? `${nexGridBrandText(featuredCourse.title)}（${featuredCourse.id}）` : "未设置推荐课程"}</Fact>
+        <Fact k="推荐课程">{featuredCourse ? `${nexGridBrandText(featuredCourse.title)}（${featuredCourse.id}）` : "未配置"}</Fact>
       </Facts>
     </Fold>
 
@@ -2844,7 +2843,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                 items={LANGS.map((item) => ({ value: item.key, label: item.label, missing: !langDone(versionCourse, item.key) }))} /></div>
               <Facts>
                 <Fact k="标题">{(versionCourse[`title${courseLang === "zh" ? "Zh" : courseLang === "vi" ? "Vi" : "En"}` as "titleZh"] || "—")}</Fact>
-                <Fact k="状态">{(COURSE_STATUS[liveStatus(versionCourse)] ?? { text: "状态未知" }).text} · {versionCourse.v}{hiddenTag(versionCourse) && <> {hiddenTag(versionCourse)}</>}</Fact>
+                <Fact k="状态">{(COURSE_STATUS[liveStatus(versionCourse)] ?? { text: "未知" }).text} · {versionCourse.v}{hiddenTag(versionCourse) && <> {hiddenTag(versionCourse)}</>}</Fact>
                 <Fact k="学完发" unit={versionCourse.rewardRaw === null ? undefined : "UVT/人"}>{versionCourse.rewardRaw === null ? NO_REWARD : uvtText(versionCourse.rewardRaw)}</Fact>
                 <Fact k="分类">{categoryLabel(versionCourse.cat)}</Fact>
                 <Fact k="形式和难度">{FORMAT_LABEL[versionCourse.format] ?? versionCourse.format} · {LEVEL_LABEL[versionCourse.level] ?? versionCourse.level}</Fact>
@@ -2890,34 +2889,36 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
             </div>
             {versionsError ? <BlockState state="error" title="版本列表加载失败" detail={versionsError} onRetry={() => setVersionsRetry((value) => value + 1)} />
               : <Table label="课程版本">
-                <thead><tr><Th>版本</Th><Th>状态</Th><Th>中文标题</Th><Th align="right">学完发</Th><Th>更新时间</Th><Th align="right">操作</Th></tr></thead>
+                <thead><tr><Th>版本</Th><Th>状态</Th><Th>中文标题</Th><Th align="right">学完发（UVT）</Th><Th>更新时间</Th><Th align="right">操作</Th></tr></thead>
                 <tbody>
                   {versionsLoading && <TableLoading columns={6} rows={3} />}
                   {!versionsLoading && courseVersions.map((row) => {
-                    const status = VERSION_STATUS[row.status] ?? { text: "状态未知", tone: "warn" as StateTone };
+                    const status = VERSION_STATUS[row.status] ?? { text: "未知", tone: "warn" as StateTone };
                     const title = nexGridBrandText(String(row.payload.titleZh ?? row.payload.titleEn ?? "—"));
+                    // 学完发是这门课配置的奖励额，按配置值用正文色（06 VS-17）；「无」「—」弱色。
+                    const reward = row.payload.rewardNex === null ? NO_REWARD : uvtText(row.payload.rewardNex);
+                    const hasAction = row.status === "DRAFT" && (canWriteI7 || canPublishI7) || row.status === "SUPERSEDED" && canPublishI7;
                     return <Tr key={`${row.courseId}-${row.version}`}>
                       <Td><Cell main={row.version} /></Td>
                       <Td><StatusTag tone={status.tone}>{status.text}</StatusTag></Td>
                       <Td grow><Cell main={title} title={title} /></Td>
-                      <Td align="right"><Cell num={row.payload.rewardNex !== null} main={row.payload.rewardNex === null ? NO_REWARD : `${uvtText(row.payload.rewardNex)} UVT`} /></Td>
+                      <Td align="right"><Cell num={row.payload.rewardNex !== null} main={reward === NO_REWARD || reward === "—" ? <span className="rd-weak">{reward}</span> : reward} /></Td>
                       <Td><Cell main={<ListTime value={row.updatedAt} />} /></Td>
-                      <Td align="right" data-fit=""><span className="i6-row-actions">
+                      <Td align="right" data-fit="">{hasAction ? <span className="i6-row-actions">
                         {row.status === "DRAFT" && canWriteI7 && <>
                           <Button size="sm" variant="ghost" disabledReason={editorOpening.blocked} onClick={() => editCourseVersion(versionCourse, row)}>编辑草稿</Button>
                           <Button size="sm" variant="ghost" icon={<Trash2 size={14} aria-hidden />} onClick={() => deleteCourseVersion(versionCourse, row)}>删除草稿</Button>
                         </>}
                         {row.status === "DRAFT" && canPublishI7 && <Button size="sm" variant="primary" onClick={() => publishCourseVersion(versionCourse, row)}>{Number(row.payload.rewardNex) > 0 ? "提交发布" : "发布"}</Button>}
                         {row.status === "SUPERSEDED" && canPublishI7 && <Button size="sm" icon={<RotateCcw size={14} aria-hidden />} onClick={() => rollbackCourseVersion(versionCourse, row)}>回滚到此版本</Button>}
-                        {row.status === "PUBLISHED" && <span className="i6-muted">当前线上版本</span>}
-                      </span></Td>
+                      </span> : <span className="rd-weak">—</span>}</Td>
                     </Tr>;
                   })}
                   {!versionsLoading && courseVersions.length === 0 && <TableMessage columns={6}>暂无历史版本</TableMessage>}
                 </tbody>
               </Table>}
             {!versionsError && !versionsLoading && courseVersions.length > 0 && <Fold inset title="技术信息" summary="每个版本的修订号">
-              <Facts>{courseVersions.map((row) => <Fact key={`${row.courseId}-${row.version}`} k={row.version}>修订号 {row.revision}</Fact>)}</Facts>
+              <Facts>{courseVersions.map((row) => <Fact key={`${row.courseId}-${row.version}`} k={row.version}>{row.revision}</Fact>)}</Facts>
             </Fold>}
           </div>}
         </div>

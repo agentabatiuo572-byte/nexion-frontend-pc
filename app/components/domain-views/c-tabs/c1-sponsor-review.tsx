@@ -11,6 +11,7 @@ import { CircleCheck, PauseCircle } from "lucide-react";
 import { ASSIGNMENT_SOURCE_LABELS, type SupportAssignmentSource } from "@/lib/admin/support-advisor-contract";
 import { fmtNum } from "@/lib/format";
 import { statusView } from "./c1-user-cells";
+import { statusCell } from "./types";
 import { gapped, useEvenGaps } from "../even-gaps";
 import type { SponsorAdvisorPlan, SponsorParty, SponsorPreview, SponsorResult } from "@/lib/admin/c1-sponsor-change";
 // A2 审批单详情也用这些影响块：样式在 C 域样式表里，这里带上，A2 页面才有。
@@ -46,8 +47,8 @@ export function SponsorParties({ id, preview, title, oldLabel = "现在的邀请
           return <tr key={who}>{gapped("td", [
             <Td key="who" className="c1sp-weak">{who}</Td>,
             <Td key="user" className="c1sp-user"><span className="c1sp-name" title={party.nickname}>{party.nickname}</span><span className="c1sp-code" data-mono>{party.userNo}</span></Td>,
-            <Td key="status"><span className="c1sp-status" data-tone={view.tone}><Icon size={14} strokeWidth={1.9} aria-hidden />{view.label}</span></Td>,
-            <Td key="rank">{party.vRank ?? "—"}</Td>,
+            <Td key="status"><span className="c1sp-status" data-tone={view.tone}><Icon size={14} strokeWidth={1.9} aria-hidden />{statusCell(view.label)}</span></Td>,
+            <Td key="rank">{party.vRank || <span className="rd-weak">—</span>}</Td>,
             advisor && <Td key="advisor">{party.supportAdvisorName
               ? <><span className="c1sp-line1">{party.supportAdvisorName}</span>{self && sourceText(party.supportBindingSource) && <span className="c1sp-weak c1sp-line2">{sourceText(party.supportBindingSource)}</span>}</>
               : <span className="c1sp-weak">无</span>}</Td>,
@@ -158,7 +159,7 @@ export function SponsorKeyRows({ preview, label = "影响人数（预览时）",
   return <>
     <Fact k={label} lead unit={preview.affected.total === null ? undefined : <>人{before && <span className="c1sp-was">上次 {n(before.affected.total)} 人</span>}</>}>{n(preview.affected.total)}</Fact>
     {object !== undefined && <Fact k="对象">{object}</Fact>}
-    <Fact k="邀请人"><Change from={preview.oldSponsor ? <Who party={preview.oldSponsor} /> : "无邀请人"} to={<Who party={preview.newSponsor} />} /></Fact>
+    <Fact k="邀请人"><Change from={preview.oldSponsor ? <Who party={preview.oldSponsor} /> : <span className="rd-weak">无</span>} to={<Who party={preview.newSponsor} />} /></Fact>
     {rebind && <Fact k="专属客服"><Change from={fromNames || "—"} to={plan!.target!.name} /> 换 {n(plan!.rebindTotal)} 人{before && lastRebind !== undefined && ` · 上次 ${n(lastRebind)} 人`}</Fact>}
   </>;
 }

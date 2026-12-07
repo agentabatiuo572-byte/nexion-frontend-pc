@@ -19,7 +19,7 @@ import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFunds, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState, type PurchasePaymentWalletBlock } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
-import { LongValue, PendingNotices, withD1Recovery, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, withD1Recovery, catAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
@@ -354,8 +354,8 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
                     <Td sticky="start"><Cell mono full main={row.intentNo} sub={<ListTime value={row.createdAt} />} /></Td>
                     <Td><D1UserCell row={row} href={userHref(row)} /></Td>
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></Td>}
-                    <Td><Cell main={kindText[row.kind] ?? "用途待确认"} sub={methodText[row.paymentMethod]} /></Td>
-                    <Td align="right"><Cell num main={usdt(row.totalUsdt)} sub={`订单 ${usdt(row.subtotalUsdt)}`} /></Td>
+                    <Td><Cell main={kindText[row.kind] ?? "待确认"} sub={methodText[row.paymentMethod]} /></Td>
+                    <Td align="right"><Cell num main={catAmount(usdt(row.totalUsdt), "flow")} sub={<>订单 {catAmount(usdt(row.subtotalUsdt), "flow")}</>} /></Td>
                     <Td><Cell main={<StatusTag tone={shownStateTone(row)}>{shownStateText(row)}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : reason} title={reason} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(row.intentNo)}>查看详情</Button></Td>
                   </Tr>;
@@ -544,8 +544,8 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
         <Fact k="用户"><D1UserText row={current} /></Fact>
         <Fact k="付款方式">{methodText[method]}</Fact>
         {method === "HDPAY_BANK" ? <>
-          <Fact k="应付越南盾" unit="₫">{current.amountVnd ? vnd(current.amountVnd) : "尚未提供"}</Fact>
-          <Fact k="支付商单号">{current.providerReference || "尚未提供"}</Fact>
+          <Fact k="应付越南盾" unit={current.amountVnd ? "₫" : undefined}>{current.amountVnd ? vnd(current.amountVnd) : "—"}</Fact>
+          <Fact k="支付商单号">{current.providerReference || "—"}</Fact>
         </> : arrival && <Fact k="原到账"><span data-mono><LongValue value={arrival.txid} kind="hash" label="交易号" /></span> · 日志序号 {arrival.log_index} · {usdt(arrival.amount)} USDT</Fact>}
         <Fact k="现在状态">{shownStateText(current)}</Fact>
       </Facts>,
@@ -596,9 +596,9 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
     {error ? <BlockState state="error" title="付款详情加载失败" detail={error} onRetry={() => void load()} />
       : <JudgmentPoints loading={loading || !r} rows={r ? [
         { label: "用户实付", icon: Coins, tone: "money", value: `${usdt(r.totalUsdt)} USDT`, reason: `订单 ${usdt(r.subtotalUsdt)} · 手续费 ${usdt(r.channelFeeUsdt)} · 网络费 ${usdt(r.networkConfirmFeeUsdt)}` },
-        { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "用途待确认"} · ${methodText[r.paymentMethod]}` },
+        { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "待确认"} · ${methodText[r.paymentMethod]}` },
         { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? (r.refundReceipt?.channel === "WALLET" ? "已退到用户余额，付款已结案。" : "退款已核对，付款已结案。") : paymentReasonText(r.reason) },
-        { label: "是否完成", state: r.refundStatus === "REFUNDED" || purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: r.refundStatus === "REFUNDED" ? "没有完成，已退款" : purchaseWasDelivered(r) ? "已完成" : r.receipt ? "业务已确认，待核对" : "还没完成", reason: deliveryNote(r) },
+        { label: "是否完成", state: r.refundStatus === "REFUNDED" || purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: r.refundStatus === "REFUNDED" ? "否，已退款" : purchaseWasDelivered(r) ? "是" : r.receipt ? "业务已确认，待核对" : "否", reason: deliveryNote(r) },
         ...(canReconcile && r.refundCloseoutBlockedReason ? [{ label: "退款结案", state: "warn" as const, value: "不能退到余额", reason: walletBlockCause[r.refundCloseoutBlockedReason] }] : []),
         ...(pending ? [{ label: "结果未知", state: "warn" as const, value: "这笔付款有一次操作结果未知，请在页面上方的提醒里查看。" }] : []),
       ] : []} />}
@@ -606,20 +606,20 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       <D1UserBlock row={r} href={userHref(r)} />
       <Fold inset title="金额明细" summary={r.paymentMethod === "HDPAY_BANK" ? (r.amountVnd ? `应付 ${vnd(r.amountVnd)} ₫` : "应付越南盾尚未提供") : r.paymentMethod === "CREGIS_USDT_TRC20" ? "外部链上费用由用户另付" : "矿工费由用户另付"}>
         <KeyValues rows={[
-          { key: "business", label: "订单金额", value: r.businessAmountUsdt == null ? "尚未提供" : `${usdt(r.businessAmountUsdt)} USDT` },
+          { key: "business", label: "订单金额", value: r.businessAmountUsdt == null ? "—" : `${usdt(r.businessAmountUsdt)} USDT` },
           { key: "subtotal", label: "收款金额", value: `${usdt(r.subtotalUsdt)} USDT` },
-          { key: "round", label: "取整差额", value: r.roundingAdjustmentUsdt == null ? "尚未提供" : `${usdt(r.roundingAdjustmentUsdt)} USDT` },
+          { key: "round", label: "取整差额", value: r.roundingAdjustmentUsdt == null ? "—" : `${usdt(r.roundingAdjustmentUsdt)} USDT` },
           { key: "fee", label: "手续费", value: `${usdt(r.channelFeeUsdt)} USDT` },
           { key: "network", label: "网络费", value: `${usdt(r.networkConfirmFeeUsdt)} USDT` },
-          { key: "cost", label: "通道实际成本", value: r.providerActualFeeUsdt == null ? "尚未提供" : `${usdt(r.providerActualFeeUsdt)} USDT` },
+          { key: "cost", label: "通道实际成本", value: r.providerActualFeeUsdt == null ? "—" : `${usdt(r.providerActualFeeUsdt)} USDT` },
           ...(r.paymentMethod === "HDPAY_BANK" ? [
-            { key: "fx", label: "锁定汇率", value: r.fxRateVndPerUsdt ? `1 USDT = ${vnd(r.fxRateVndPerUsdt)} ₫` : "尚未提供" },
-            { key: "vnd", label: "应付越南盾", value: r.amountVnd ? `${vnd(r.amountVnd)} ₫` : "尚未提供" },
+            { key: "fx", label: "锁定汇率", value: r.fxRateVndPerUsdt ? `1 USDT = ${vnd(r.fxRateVndPerUsdt)} ₫` : "—" },
+            { key: "vnd", label: "应付越南盾", value: r.amountVnd ? `${vnd(r.amountVnd)} ₫` : "—" },
           ] : r.paymentMethod === "CREGIS_USDT_TRC20" ? [{ key: "gas", label: "外部链上费用", value: "用户在钱包里另付的 TRX、能量和带宽不算在内。" }]
             : [{ key: "gas", label: "矿工费", value: `用户在自己钱包里另付的 ${r.paymentMethod === "CREGIS_USDT_ERC20" ? "ETH" : "BNB"} 矿工费不算在内。` }]),
         ]} />
       </Fold>
-      {r.arrivals && <Fold inset title="链上到账" summary={r.arrivals.length ? `${r.arrivals.length} 笔` : "还没有链上到账记录"}>
+      {r.arrivals && <Fold inset title="链上到账" summary={`${r.arrivals.length} 笔`}>
         {r.arrivals.length === 0 ? <p className="rd-note">还没有链上到账记录。</p> : <RecordList label="链上到账" records={r.arrivals.map(row => ({
           id: `${row.txid}:${row.log_index}`, value: usdt(row.amount), unit: "USDT",
           status: row.status === "CONFIRMED" ? <StatusTag tone="ok">已核对</StatusTag> : row.status === "MANUAL_REVIEW" ? <StatusTag tone="warn">需人工处理</StatusTag> : <StatusTag tone="progress">待确认</StatusTag>,
@@ -650,10 +650,10 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       </Fold>}
       <Fold inset title="单号和版本" summary={r.providerReference ? "含支付商单号" : "支付商单号尚未提供"}>
         <KeyValues rows={[
-          { key: "version", label: "付款单版本", value: r.version ?? "尚未提供" },
-          { key: "fee", label: "锁定费用版本", value: r.feePolicyVersion ?? "尚未提供" },
+          { key: "version", label: "付款单版本", value: r.version ?? "—" },
+          { key: "fee", label: "锁定费用版本", value: r.feePolicyVersion ?? "—" },
           ...(r.paymentMethod === "HDPAY_BANK" ? [{ key: "bankProvider", label: "支付商", value: r.bankProvider === "ALLPAY" ? "AllPay" : "HDPay" }] : []),
-          { key: "provider", label: "支付商单号", value: r.providerReference || "尚未提供", mono: !!r.providerReference },
+          { key: "provider", label: "支付商单号", value: r.providerReference || "—", mono: !!r.providerReference },
           { key: "created", label: `创建时间（${zoneLabel()}）`, value: time(r.createdAt) },
           { key: "updated", label: `更新时间（${zoneLabel()}）`, value: time(r.updatedAt) },
         ]} />

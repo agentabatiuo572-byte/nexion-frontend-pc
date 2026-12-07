@@ -22,6 +22,7 @@ import {
   type SponsorFindBy, type SponsorFindInput, type SponsorLock, type SponsorParty, type SponsorPendingRecord, type SponsorPreview, type SponsorQueryState, type SponsorSubmitOutcome,
 } from "@/lib/admin/c1-sponsor-change";
 import { statusView } from "./c1-user-cells";
+import { statusCell } from "./types";
 import { fmtNum } from "@/lib/format";
 import { SponsorAdvisorSplit, SponsorConsequences, SponsorCountNote, SponsorKeyFacts, SponsorParties, SponsorUndoFact, Who } from "./c1-sponsor-review";
 import { TechInfo } from "../recovery-panel";
@@ -63,9 +64,10 @@ function changedText(before: SponsorPreview, after: SponsorPreview) {
   return parts.length ? "下面写着「上次」的就是变了的人数。" : "人数没变，影响范围的其他内容有变化。";
 }
 
-const statusLine = (status: unknown, vRank: string | null | undefined) => `${statusView(status).label} · 团队等级 ${vRank ?? "—"}`;
+/** 「账户状态」字段写「正常 · 团队等级 V3」；「状态和等级」字段已经写了等级，只写「正常 · V3」。未知写「未知」（TX-40）。 */
+const statusLine = (status: unknown, vRank: string | null | undefined, rankNamed = false) => `${statusCell(statusView(status).label)} · ${rankNamed ? "" : "团队等级 "}${vRank ?? "—"}`;
 const inviterLine = (view: InviterView | undefined) => {
-  if (!view || view.kind === "none") return "无邀请人";
+  if (!view || view.kind === "none") return <span className="rd-weak">无</span>;
   if (view.kind === "deleted") return <><span data-mono>{view.userNo}</span> · 已删除</>;
   if (view.kind === "unknown") return "无法确认";
   return <>{view.nickname ?? ""}{view.nickname ? " · " : ""}<span data-mono>{view.userNo}</span></>;
@@ -253,8 +255,8 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
       <Facts>
         <Fact k="新邀请人">{lookup.candidate.nickname} · <span data-mono>{lookup.candidate.userNo}</span></Fact>
         {lookup.candidate.referralCode && <Fact k="邀请码"><span data-mono>{lookup.candidate.referralCode}</span></Fact>}
-        <Fact k="状态和等级">{statusLine(lookup.candidate.status, lookup.candidate.vRank)}</Fact>
-        <Fact k="专属客服">{lookup.candidate.supportAdvisorName ?? "无"}</Fact>
+        <Fact k="状态和等级">{statusLine(lookup.candidate.status, lookup.candidate.vRank, true)}</Fact>
+        <Fact k="专属客服">{lookup.candidate.supportAdvisorName ?? <span className="rd-weak">无</span>}</Fact>
       </Facts>
     </section>}
   </>;
@@ -280,7 +282,7 @@ export function SponsorChangeModal({ subject, onClose, onDone, submit, auditHref
       </Notice>
       <Facts>
         <Fact k="影响人数（预览时）">—</Fact>
-        <Fact k="邀请人"><Change from={ready.oldSponsor ? <Who party={ready.oldSponsor} /> : "无邀请人"} to={<Who party={ready.newSponsor} />} /></Fact>
+        <Fact k="邀请人"><Change from={ready.oldSponsor ? <Who party={ready.oldSponsor} /> : <span className="rd-weak">无</span>} to={<Who party={ready.newSponsor} />} /></Fact>
       </Facts>
     </>}
     {ready && !incomplete && <>

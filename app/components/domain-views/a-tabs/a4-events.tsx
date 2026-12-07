@@ -98,7 +98,7 @@ const H3_DEAD_REDRIVABLE_EVENT_TYPES = [
 ] as const;
 
 const redriveStatusText = (value: string) => REDRIVE_STATUS[value] ?? "状态未知";
-const lifecycleText = (value: string) => LIFECYCLE_TEXT[value as A4Lifecycle] ?? "未知状态";
+const lifecycleText = (value: string) => LIFECYCLE_TEXT[value as A4Lifecycle] ?? "状态未知";
 /** 长事件名只在「.」「_」后面折行，不断在单词中间。 */
 const breakable = (name: string) => name.split(/(?<=[._])/).map((part, index) => <span key={index}>{index > 0 && <wbr />}{part}</span>);
 /** 重新排队预览的失败摘要：后端只给受控原因码，翻成人话，原码收进问号（决定表「全站-标识外露」）。 */
@@ -327,11 +327,7 @@ export function A4Events({ ctx }: { ctx: ACtx }) {
         </Facts>
         {registryParamFacts(pendingRegistry.input.command.params)}
       </>,
-      detail: <dl>
-        {Object.entries(pendingRegistry.input.command.params).map(([key, value]) => (
-          <div key={key}><dt>{REGISTRY_FIELD_LABELS[key]}</dt><dd>{typeof value === "boolean" ? value ? "是" : "否" : String(value)}</dd></div>
-        ))}
-      </dl>,
+      detail: "",
     });
     return true;
   };
@@ -485,11 +481,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         impact: "关键指标 #1 和用户转化分析按新值重算，历史时段的结果也会变；原始事件不改。",
         check: "要填 30–600 秒的整数，不能和现在一样。",
       },
-      detail: (
-        <>
-          当前 <b>{cur}</b>。修改后关键指标 #1 按新值统计，查询历史时段也按新值重算。
-        </>
-      ),
+      detail: "",
       amplifies: false,
       initialReason: original?.reason,
       getPendingReason: () => commands.find("param:day0")?.reason,
@@ -525,11 +517,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         impact: "不马上删数据；下次清理按新月数判断所有记录，改短会多删旧记录，已删的找不回。",
         check: "要填 13–60 个月的整数，不能和现在一样。",
       },
-      detail: (
-        <>
-          当前 <b>{cur}</b>。下一次清理时，现有记录都按新的月数判断是否到期；至少保留 13 个月（覆盖一个完整运营周期）。
-        </>
-      ),
+      detail: "至少保留 13 个月，覆盖一个完整运营周期。",
       amplifies: false,
       initialReason: original?.reason,
       getPendingReason: () => commands.find("param:event_retention")?.reason,
@@ -565,11 +553,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         impact: "只影响之后的浏览、会话类事件：调低后这两类记下的条数大约按比例变少，不回补；资金、风控、转化类始终全记。",
         check: "要填 0–100 的整数；资金、风控、转化类始终 100%。",
       },
-      detail: (
-        <>
-          当前 <b>{cur}</b>。资金、风控、转化类事件始终全部记录，这里只能调浏览和会话类的采集比例。
-        </>
-      ),
+      detail: "",
       amplifies: false,
       initialReason: original?.reason,
       getPendingReason: () => commands.find("param:sampling")?.reason,
@@ -611,7 +595,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
     openRegistryConfirm({ briefKind: "config",
       action: "登记新事件或字段",
       title: "登记新事件",
-      completion: "批准前目录不变；批准后从「新建」开始，要再按步推进上线。",
+      completion: "从「新建」开始，要再按步推进上线。",
       statedBrief: {
         impact: "",
         check: "格式不对，或事件目录已被别人改过，提交或批准时会被拒绝。",
@@ -725,12 +709,12 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
       },
       facts: <Facts>
         <Fact k="事件"><span data-mono>{schemaSnapshot.eventName}</span></Fact>
-        <Fact k="现有字段">{fields.length ? `${fields.length} 个：${fields.map((field) => field.name).join("、")}` : "暂无自定义字段"}</Fact>
+        <Fact k="自定义字段">{fields.length ? `${fields.length} 个：${fields.map((field) => field.name).join("、")}` : "无"}</Fact>
         <Fact k="事件目录版本">{registryVersion}</Fact>
       </Facts>,
       detail: <>
-        事件版本 <b>{schemaSnapshot.version}</b> · 目录版本 <b>{registryVersion}</b> · 发送方 <span data-mono>{schemaSnapshot.producer}</span> ·
-        使用方 <span data-mono>{schemaSnapshot.consumers || "未指定"}</span> · 现有字段 <span data-mono>{schemaSnapshot.properties}</span>。
+        事件版本 <b>{schemaSnapshot.version}</b> · 发送方 {PRODUCER_TEXT[schemaSnapshot.producer] ?? schemaSnapshot.producer} ·
+        使用方 {consumerParts(schemaSnapshot.consumers, pageName).map((part) => part.text).join("、") || "未指定"}。
         这里只能新增一个字段，事件的其他设置不变。
       </>,
       businessForm: {
@@ -843,7 +827,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
       confirmTone: "danger",
       confirmLabel: "确认清理",
       statedBrief: {
-        impact: "直接执行，删了不能恢复。",
+        impact: "只删超过留存期的用户行为事件记录。",
         check: "已有清理在进行时，这次不删任何数据。",
       },
       facts: <Facts>
@@ -855,7 +839,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         <Fact k="一次最多">每张表 2000 条，剩下的下次再清</Fact>
         <Fact k="删多少条">执行后显示在「到期记录清理」</Fact>
       </Facts>,
-      detail: <>只删超过留存期的用户行为事件记录。</>,
+      detail: "",
       amplifies: false,
       reasonMin: a2ReasonMin,
       reasonMax: 200,
@@ -941,13 +925,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         <Fact k="任务处理">{redriveStatusText(snapshot.deliveryStatus)} · 已试 {snapshot.deliveryAttemptCount} 次</Fact>
         <Fact k="最后的失败原因">{redriveErrorText(snapshot.deliveryLastError ?? snapshot.lastError)}</Fact>
       </Facts>,
-      detail: (
-        <>
-          目标事件编号 <span data-mono>{snapshot.eventId}</span> · 类型 <span data-mono>{snapshot.eventType}</span> ·
-          事件状态 <b>{snapshot.status === "DEAD" ? "已终止" : "已变化"}</b> · 已失败 {snapshot.retryCount} 次；发送状态 <b>{snapshot.deliveryStatus === "DEAD" ? "已终止" : "已变化"}</b> · 已尝试 {snapshot.deliveryAttemptCount} 次。
-          原样重新排队这个事件，内容不做任何修改。只支持以下任务事件：<span data-mono>{H3_DEAD_REDRIVABLE_EVENT_TYPES.join(" / ")}</span>。
-        </>
-      ),
+      detail: "",
       amplifies: false,
       reasonMin: a2ReasonMin,
       reasonMax: 200,
@@ -995,7 +973,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         <Fact k="事件"><span data-mono>{schema.eventName}</span></Fact>
         <Fact k="上线进度"><Change from={lifecycleText(schema.lifecycleState)} to={lifecycleText(next)} tone={next === "disabled" ? "danger" : undefined} /></Fact>
       </Facts>,
-      detail: <>从 <b>{lifecycleText(schema.lifecycleState)}</b> 改为 <b>{lifecycleText(next)}</b>。</>,
+      detail: "",
       amplifies: false,
       reasonMin: 8,
       reasonMax: 200,
@@ -1431,7 +1409,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
     <StatBand label="事件概况">
       <Stat lead icon={Inbox} tone={backlogTotal ? "warn" : undefined} iconTone={backlogTotal ? "warn" : "role-2"} label="没投递出去"
         value={!canReadOutbox ? "无权限" : diag ? String(diag.total) : "—"} unit={diag ? "条" : undefined}
-        sub={!canReadOutbox ? undefined : diag ? (diag.total > 0 ? `最久已等 ${waited(diag.oldestSeconds)}` : "没有积压") : outbox.error ? "读取失败" : "正在查询"}
+        sub={!canReadOutbox ? undefined : diag ? (diag.total > 0 ? `最久已等 ${waited(diag.oldestSeconds)}` : undefined) : outbox.error ? "读取失败" : "正在查询"}
         explain="还在等发送或发送失败、等下次重试的事件。不含已终止（死信）的。"
         onOpen={() => setTab("delivery")} openLabel="查看没投递出去的事件" />
       <Stat icon={Activity} tone="role-2" label="今日事件" value={A4_STATS.todayEvents} unit="条"
@@ -1557,7 +1535,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         </div>
       </Panel>
 
-      <Fold title="每条事件都带的字段" summary={`${COMMON_FIELDS.length} 项，所有事件固定带上`} icon={Boxes}
+      <Fold title="每条事件都带的字段" summary={`${COMMON_FIELDS.length} 项`} icon={Boxes}
         explain="这些是事件外层的通用字段，说明由系统给出；不是某条事件的具体内容，也不显示用户隐私原文。">
         {COMMON_FIELDS.length ? (
           <Table label="通用字段" className="a4-common-table">
@@ -1655,7 +1633,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
       // 后端这个时间是执行清理的时间，不是删到哪一天之前；截止点不返回。
       ? <>上次清理：<ListTime value={retentionRun.evaluatedAt} /></>
       : <>{minute(retentionRun.evaluatedAt)} 那次有别的清理在进行，没有删除</>
-    : retentionRunError ? <span className="a4-warn">上次清理结果读取失败</span> : <span className="a4-dim">没有读到上次手动清理的结果</span>;
+    : retentionRunError ? <span className="a4-warn">上次清理结果读取失败</span> : <span className="a4-dim">—</span>;
   const paramMeta: Record<string, { what: string; when: string; effect: string; open: () => void }> = {
     day0: { what: "注册后多少秒内拿到首笔收益，算作 Day0 接入", when: "确认后立即生效", effect: "关键指标 #1 和用户转化分析每次查询都按现在的值重算，改了以后历史时段的结果也会变；原始事件不改。30–600 秒。", open: () => adjDay0() },
     event_retention: { what: "事件记录保留多少个月", when: "确认后立即生效，不会马上删数据", effect: "下一次清理时按新的月数算：改短会让更多旧记录被删，以前记下的也一样；改长只会让以后少删，已经删掉的找不回来。13–60 个月。", open: () => adjEventRetention() },
@@ -1693,7 +1671,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         {retentionRun && <p className="a4-note">{zoneNote()}</p>}
       </Panel>
 
-      <Fold title="八项关键指标怎么算" summary={`${KPI_FORMULAS.length} 项，用上面的事件统计`} icon={Activity}
+      <Fold title="八项关键指标怎么算" summary="用上面的事件统计" icon={Activity}
         explain="这里只是计算方式的说明，不是指标的数值，也不能在这里修改。#1 跟着首笔收益到账时限变。"
         actions={reach("/analytics/kpi", "bi_l1_read") ? <Link className="rd-link" href="/analytics/kpi">查看关键指标</Link> : undefined}>
         <Table label="关键指标计算方式" className="a4-kpi-table">
@@ -1859,7 +1837,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
               <Steps label="上线进度" items={LIFECYCLE_ORDER.map((state, index) => ({ label: LIFECYCLE_TEXT[state], state: index < at ? "done" as const : index === at ? "current" as const : "todo" as const }))} />
               <Facts>
                 <Fact k="现在">{LIFECYCLE_TEXT[detailSchema.lifecycleState]}：{LIFECYCLE_NOW[detailSchema.lifecycleState]}</Fact>
-                <Fact k="下一步">{next ? `改为${LIFECYCLE_TEXT[next]}` : "没有下一步：已停用是终点。"}</Fact>
+                <Fact k="下一步">{next ? `改为${LIFECYCLE_TEXT[next]}` : "无"}</Fact>
                 {next && <Fact k="推进后">{LIFECYCLE_AFTER[next]}</Fact>}
               </Facts>
             </div>
@@ -1871,7 +1849,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
               <Fact k="采集比例">{detailSchema.samplingPolicy}</Fact>
               <Fact k="版本">事件 {detailSchema.version} · 上线进度 v{detailSchema.lifecycleVersion}</Fact>
             </Facts>
-            <Fold title="字段" summary={fields.length ? `${fields.length} 个` : "暂无自定义字段"} inset defaultOpen>
+            <Fold title="字段" summary={fields.length ? `${fields.length} 个` : "无"} inset defaultOpen>
               {fields.length ? (
                 <Table label="事件字段" className="a4-field-table">
                   <thead><tr><Th>字段名</Th><Th>类型</Th></tr></thead>
@@ -1936,7 +1914,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
                   <Fact k="发送方">{producer}</Fact>
                   <Fact k="使用方">{consumer}</Fact>
                 </Facts>,
-                detail: (<><b>{domain}</b> · 事件 <span data-mono>{event}</span> · 发送方 {producer || "—"} → 使用方 {consumer || "—"}。</>),
+                detail: "",
                 submit: (actor, reason) => {
                   const objectBlock = registryWriteBlock(eventName);
                   if (objectBlock) throw new Error(objectBlock);

@@ -33,7 +33,7 @@ import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { DOutcomeUnknownError } from "@/lib/admin/d-client";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
-import { LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liability-labels";
+import { HELD_LIABILITY_CATEGORIES, LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
@@ -782,7 +782,7 @@ export default function DualLedgerPage() {
   const nonZeroCount = ranked.filter((a) => liabAmount(a) === null || (liabAmount(a) ?? 0) > 0).length;
   const liabilityTable = (
     <Table label="九类应付款" className="b1-liabilities">
-      <thead><tr><Th>类型</Th><Th align="right">金额 USDT</Th><Th align="right">占比</Th></tr></thead>
+      <thead><tr><Th>类型</Th><Th align="right">金额（USDT）</Th><Th align="right">占比</Th></tr></thead>
       <tbody>
         {listed.map((a) => {
           const slot = slots.get(a.key);
@@ -790,7 +790,7 @@ export default function DualLedgerPage() {
           return (
             <Tr key={a.key}>
               <Td><Cell main={<>{slot && <span className="rd-chart-swatch" data-slot={slot} aria-hidden />}{liabName(a)}<Explain label={`${liabName(a)}是什么`} content={LIABILITY_EXPLANATIONS[a.key] ?? operatorCopyText(a.label)} /></>} /></Td>
-              <Td align="right"><Cell num full title={amount === null ? undefined : String(amount)} main={amountText(amount, liabDigits)} /></Td>
+              <Td align="right"><Cell num full title={amount === null ? undefined : String(amount)} main={amount === null ? amountText(amount, liabDigits) : <span className={`${HELD_LIABILITY_CATEGORIES.has(a.key) ? "rd-cat-hold" : "rd-cat-flow"}${amount === 0 ? " rd-cat-zero" : ""}`}>{amountText(amount, liabDigits)}</span>} /></Td>
               <Td align="right"><Cell num full main={valuationReliable ? fmtPct(a.pct) : TREASURY_VALUATION_UNAVAILABLE} /></Td>
             </Tr>
           );

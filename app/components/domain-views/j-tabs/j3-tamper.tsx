@@ -850,8 +850,8 @@ function J3AccountRow({ account: a, feedK4, userRef, pathName, canViewK1, canFre
     : <StatusTag tone="warn" icon={CircleHelp} explain="这个时间范围里这个账户的拦截没有一条进入风险提醒的风险信号。">风险提醒没送到</StatusTag>;
   return (
     <Tr>
-      <Td><Cell mono main={userRef(a.userCode)} sub={a.cluster ? <>关联组 <span data-mono>{a.cluster}</span></> : "没有关联账户组"} /></Td>
-      <Td align="right"><Cell num main={num(a.cnt)} sub={<span className="j3-last">最近 <ListTime value={a.lastOccurredAt} /></span>} /></Td>
+      <Td><Cell mono main={userRef(a.userCode)} sub={a.cluster ? <>关联组 <span data-mono>{a.cluster}</span></> : "无关联组"} /></Td>
+      <Td align="right"><Cell num main={num(a.cnt)} sub={<span className="j3-last"><ListTime value={a.lastOccurredAt} /></span>} /></Td>
       <Td grow><Cell main={names.length ? names.join("、") : "—"} title={a.paths.length ? a.paths.map((key) => `${pathName(key)}（${key}）`).join("、") : undefined} /></Td>
       <Td><span className="j3-feed-tags">{k4}{b5}</span></Td>
       <Td sticky="end">

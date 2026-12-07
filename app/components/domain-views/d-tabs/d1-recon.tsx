@@ -20,7 +20,7 @@ import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/ad
 import { CregisDepositHistory, CregisStatus } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
-import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
+import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, catAmount, countText, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
   D1_COMMAND_EXPIRED_TEXT,
@@ -188,8 +188,9 @@ const D1_STATUS_LABELS: Record<string, string> = {
   PARTIAL_ANOMALY: "部分追回异常",
 };
 
+/** 只用在「状态」列和「状态」字段：不认识的写「未知」（TX-40）。 */
 function d1StatusText(status: string) {
-  return D1_STATUS_LABELS[status.toUpperCase()] ?? "状态未知";
+  return D1_STATUS_LABELS[status.toUpperCase()] ?? "未知";
 }
 
 /** 金额和笔数是不是真的一致：按原数比，挂账不等于对上（D1-A10）。 */
@@ -554,7 +555,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     if (path.startsWith("/vietqr/orders/")) {
       const latest = await fetchD1BankOrders({ keyword: code, pageNum: 1, pageSize: 20 }, undefined, true);
       const order = latest.records.find(value => value.intentNo === code);
-      return order ? `读到：这笔现在是「${orderStatusText(order.status)}」${order.creditedUsdt > 0 ? `，已入账 ${usdt(order.creditedUsdt)} USDT` : "，还没入账"}。${kept}` : "读到：列表里暂时找不到这笔，记录继续保留。";
+      return order ? `读到：这笔现在是「${orderStatusText(order.status, "状态未知")}」${order.creditedUsdt > 0 ? `，已入账 ${usdt(order.creditedUsdt)} USDT` : "，还没入账"}。${kept}` : "读到：列表里暂时找不到这笔，记录继续保留。";
     }
     const current = await fetchD1TopupOverview();
     setOverview(current);
@@ -611,7 +612,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const hasDiff = (overview?.diffCount ?? 0) > 0;
   const registered = reconRows.filter(row => row.reconciled && mismatched(row)).length;
   const reconSummary = overviewLoading && !overview ? "正在加载" : !overview ? "读取失败"
-    : reconRows.length === 0 ? "今天还没有支付商流水或入账记录"
+    : reconRows.length === 0 ? "今天没有流水"
       : hasDiff ? "有通道没对上，要挂账"
         : registered ? `没有待挂账的差异；${registered} 个通道的差异已挂账，金额仍对不上` : "今天的通道金额与笔数都一致";
   const flowRecords = flows?.records ?? [];
@@ -689,8 +690,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
                 <thead><tr><Th>通道</Th><Th align="right">支付商（USDT）</Th><Th align="right">平台（USDT）</Th><Th>差异</Th>{canReconcile && <Th sticky="end" align="right">操作</Th>}</tr></thead>
                 <tbody>{reconRows.map(row => <tr key={row.channel}>
                   <Td><Cell main={depositChannelText(row.channel)} /></Td>
-                  <Td align="right"><Cell num main={usdt(row.providerAmount)} sub={`${row.providerCount} 笔`} /></Td>
-                  <Td align="right"><Cell num main={usdt(row.ledgerAmount)} sub={`${row.ledgerCount} 笔`} /></Td>
+                  <Td align="right"><Cell num main={catAmount(usdt(row.providerAmount), "flow")} sub={`${row.providerCount} 笔`} /></Td>
+                  <Td align="right"><Cell num main={catAmount(usdt(row.ledgerAmount), "flow")} sub={`${row.ledgerCount} 笔`} /></Td>
                   <Td><Cell main={<StatusTag tone={!mismatched(row) ? "ok" : row.reconciled ? "done" : "warn"}>{diffText(row)}</StatusTag>} sub={row.reconciled && mismatched(row) ? gapText(row) : undefined} /></Td>
                   {canReconcile && <Td sticky="end" align="right">{!row.reconciled && mismatched(row)
                     ? <Button size="sm" disabledReason={readingReason ?? d1PendingObjectReason(`/topup/reconciliation/${encodeURIComponent(row.channel)}/writeoff`)} onClick={() => writeoff(row)}>挂账</Button>
@@ -743,7 +744,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
                     <Td><D1UserCell row={item} href={userHref(item)} /></Td>
                     {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
                     <Td><Cell main={depositChannelText(item.channel)} /></Td>
-                    <Td align="right"><Cell num main={`${usdt(item.amount)} ${nexGridBrandText(item.asset)}`} sub={`实收 ${usdt(item.providerReceived)}`} /></Td>
+                    <Td align="right"><Cell num main={<>{catAmount(usdt(item.amount), "flow")} <span className="rd-weak">{nexGridBrandText(item.asset)}</span></>} sub={<>实收 {catAmount(usdt(item.providerReceived), "flow")}</>} /></Td>
                     <Td><Cell main={<StatusTag tone={flowTone(item.status)}>{d1StatusText(item.status)}</StatusTag>} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setFlowSelected(item.depositNo)}>查看详情</Button></Td>
                   </Tr>)}
@@ -765,8 +766,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
             <KeyValues rows={[
               { key: "proof", label: "交易号", value: flow.proof || "—", mono: !!flow.proof },
               { key: "created", label: `提交（${zone}）`, value: time(flow.createdAt) },
-              { key: "confirmed", label: `确认（${zone}）`, value: flow.confirmedAt ? time(flow.confirmedAt) : "尚未确认" },
-              { key: "credited", label: `入账（${zone}）`, value: flow.creditedAt ? time(flow.creditedAt) : "尚未入账" },
+              { key: "confirmed", label: `确认（${zone}）`, value: flow.confirmedAt ? time(flow.confirmedAt) : "—" },
+              { key: "credited", label: `入账（${zone}）`, value: flow.creditedAt ? time(flow.creditedAt) : "—" },
             ]} />
           </Fold>
         </>}

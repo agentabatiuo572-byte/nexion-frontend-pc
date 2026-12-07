@@ -21,7 +21,7 @@ import {
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { nexGridBrandText, operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
-import { formatC1RiskBand } from "@/lib/admin/c1-detail-display";
+import { formatC1RiskBand, riskBandFromScore, riskBandTone } from "@/lib/admin/c1-detail-display";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -57,6 +57,7 @@ import {
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { CustomerFilterNotice, CustomerPhone, CustomerText } from "../customer-cell";
+import { catClass, statusCell } from "./types";
 
 const OPERATOR = currentAdminOperator;
 const ASSETS = ["USDT", "UVT"] as const;
@@ -268,13 +269,6 @@ function isNegative(value: string) {
   return value.startsWith("-") && /[1-9]/.test(value);
 }
 
-/** 这一列要补到几位小数：本页最多的那一位，至少 2 位（ST-02）。 */
-function digitsOf(values: readonly unknown[]) {
-  return values.reduce<number>((most, value) => {
-    const shown = decimal(value);
-    return shown ? Math.max(most, fractionOf(shown).replace(/0+$/, "").length) : most;
-  }, 2);
-}
 
 /** 金额按全站写法（amountDisplay）：千分位，有几位写几位，整数不写小数点，不为对齐补零；digits 是旧的整列位数，不再使用。 */
 function money(value: string, _digits?: number) {
@@ -292,11 +286,23 @@ function quietMoney(value: unknown) {
   return shown === null || !/[1-9]/.test(shown) ? <span className="rd-weak">{moneyOf(value)}</span> : money(shown);
 }
 
-function signedAmount(row: Pick<Row, "amount" | "direction">, digits = 2, flip = false) {
+/** 调整金额写方向，不靠正负号（05 TX-19）：「增加 100」「扣减 100」，币种由调用处接。冲正框传 flip，写冲正单自己的方向。 */
+function directedText(row: Pick<Row, "amount" | "direction">, flip = false) {
   const amount = decimal(row.amount);
   if (amount === null) return "—";
-  const credit = (upper(row.direction) === "CREDIT") !== flip;
-  return `${credit ? "+" : "-"}${money(amount, digits)}`;
+  return `${(upper(row.direction) === "CREDIT") !== flip ? "增加" : "扣减"} ${money(amount)}`;
+}
+
+/** 列表里的调整金额是往来的钱（06 VS-17）：数字青色，0 淡一档；「—」和币种弱色。 */
+function flowAmount(value: string, unit: string) {
+  return value === "—" ? <span className="rd-weak">—</span> : <><span className={catClass("flow", value)}>{value}</span> <span className="rd-weak">{unit}</span></>;
+}
+
+/** 列表里的调整金额写方向，不靠正负号（05 TX-19）：「增加 100 USDT」，方向正文色、数字青色、币种弱色。冲正单记的就是它自己的方向，照写。 */
+function directedAmount(row: Pick<Row, "amount" | "direction">, unit: string) {
+  const amount = decimal(row.amount);
+  if (amount === null) return <span className="rd-weak">—</span>;
+  return <>{upper(row.direction) === "CREDIT" ? "增加" : "扣减"} {flowAmount(money(amount), unit)}</>;
 }
 
 /** USDT 等值是前端换算的数：保留原来的上限 8 位，再按全站写法去掉末尾 0。 */
@@ -759,7 +765,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   };
 
   const createCommand = (userId: string, userNo: string, input: CreateInput, operator: string, retry = false) => sendCommand(
-    { kind: "create", label: `${KIND_LABEL.create} · ${userNo} · ${input.direction === "CREDIT" ? "+" : "-"}${money(input.amount)} ${nexGridBrandText(input.asset)}`, target: userId, userNo, input, operator },
+    { kind: "create", label: `${KIND_LABEL.create} · ${userNo} · ${input.direction === "CREDIT" ? "增加" : "扣减"} ${money(input.amount)} ${nexGridBrandText(input.asset)}`, target: userId, userNo, input, operator },
     (key) => createUserAssetAdjustment(userId, { ...input, operator, idempotencyKey: key }),
     async (result) => {
       const draft = draftRef.current;
@@ -806,7 +812,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     const userNo = text(contextAccount.userNo);
     const input: CreateInput = { asset, direction, amount: amountInput, reasonCode, reason: reasonTrim, evidenceRef: evidenceTrim };
     const generation = contextGeneration.current;
-    const shownAmount = `${direction === "CREDIT" ? "+" : "-"}${money(amountInput)}`;
+    const shownAmount = <><span className="c3-fact-dir">{direction === "CREDIT" ? "增加" : "扣减"}</span> {money(amountInput)}</>;
     openConfirm({
       briefKind: "funds",
       action: `提交${direction === "CREDIT" ? "增加" : "扣减"}调整申请 · ${money(amountInput)} ${nexGridBrandText(asset)}`,
@@ -884,7 +890,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     : row.reversedBy ? "这笔已冲正过"
       : upper(row.status) !== "APPROVED" ? "只有已批准的原单能冲正" : undefined;
 
-  /** 每个框的事实。驳回、撤回框的关键数字是被决定的那笔，写「申请调整金额」（VS-102）。批准增加余额的框把覆盖率写成一行（和提现审核放行框一样）。 */
+  /** 每个框的事实。驳回、撤回框的关键数字是被决定的那笔，写「申请调整金额」（VS-102）。关键数字前写方向（TX-19），方向是字，用值的字号，大字只给数字。批准增加余额的框把覆盖率写成一行（和提现审核放行框一样）。 */
   const decisionFacts = (latest: UserAssetAdjustmentDetail, kind: Kind, coverageSettled = false) => {
     const row = latest.adjustment ?? {};
     const no = text(row.adjustmentNo, "");
@@ -894,11 +900,12 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     const flip = kind === "reverse";
     const balance = kind === "approve" || kind === "reverse" ? detailBalance(latest, flip) : null;
     const original = `${upper(row.direction) === "CREDIT" ? "增加" : "扣减"} ${moneyOf(row.amount)} ${unit}`;
+    const leadAmount = decimal(row.amount);
     const coverage = coverageOf(latest.coverage);
     const coverageAfter = coverage?.reliable ? projectedCoverage(coverage, "CREDIT", Number(row.amountUsd ?? row.amount)) : undefined;
     return (
       <Facts>
-        <Fact k={kind === "reverse" ? "冲正金额" : kind === "approve" ? "调整金额" : "申请调整金额"} lead tone="role-1" unit={unit}>{signedAmount(row, 2, flip)}</Fact>
+        <Fact k={kind === "reverse" ? "冲正金额" : kind === "approve" ? "调整金额" : "申请调整金额"} lead tone="role-1" unit={unit}>{leadAmount === null ? "—" : <><span className="c3-fact-dir">{(upper(row.direction) === "CREDIT") !== flip ? "增加" : "扣减"}</span> {money(leadAmount)}</>}</Fact>
         <Fact k={kind === "reverse" ? "原调整单" : "调整单"}><span data-mono>{no}</span>{kind === "reverse" && ` · ${original}`}</Fact>
         <Fact k="用户"><CustomerText row={{ ...latest.user, ...row }} /></Fact>
         {balance && <Fact k="余额"><Change from={money(balance.now)} to={`约 ${money(balance.after)}`} tone={isNegative(balance.after) ? "warn" : undefined} /> {unit}</Fact>}
@@ -950,7 +957,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
         briefKind: "funds",
         action: `${kind === "approve" ? "批准" : "驳回"}调整申请 · ${no}`,
         title: "批准调整申请",
-        detail: `${userText(row)} · ${signedAmount(row)} ${unit} · ${text(row.reason)}`,
+        detail: `${userText(row)} · ${directedText(row)} ${unit} · ${text(row.reason)}`,
         effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
         facts: decisionFacts(latest, kind, Boolean(blockedReason)),
         // 覆盖率写进事实（同提现审核放行框）；入口已按估算禁用，后端批准时再算一次，不够会改成已驳回。
@@ -970,7 +977,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
         briefKind: "record",
         action: `${kind === "reject" ? "驳回" : "批准"}调整申请 · ${no}`,
         title: "驳回调整申请",
-        detail: `${userText(row)} · ${signedAmount(row)} ${unit} · ${text(row.reason)}`,
+        detail: `${userText(row)} · ${directedText(row)} ${unit} · ${text(row.reason)}`,
         effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
         facts: decisionFacts(latest, kind),
         amplifies: false,
@@ -1089,7 +1096,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       if (!page) { notePending(record, "读取失败，这个用户的待审批暂时读不到。原记录继续保留。"); return; }
       const [latest] = page.records;
       notePending(record, latest
-        ? `读取结果：这个用户现在有 ${page.total} 笔待审批的调整，最新一笔 ${text(latest.adjustmentNo)} · ${signedAmount(latest)} ${nexGridBrandText(text(latest.asset))} · ${formatBusinessTimeCompact(latest.createdAt, "—")}（${zone}）。这不能证明原操作的结果，原记录继续保留。`
+        ? `读取结果：这个用户现在有 ${page.total} 笔待审批的调整，最新一笔 ${text(latest.adjustmentNo)} · ${directedText(latest)} ${nexGridBrandText(text(latest.asset))} · ${formatBusinessTimeCompact(latest.createdAt, "—")}（${zone}）。这不能证明原操作的结果，原记录继续保留。`
         : "读取结果：这个用户现在没有待审批的调整。这不能证明原操作的结果，原记录继续保留。");
       return;
     }
@@ -1133,8 +1140,6 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   const coverageUnknown = !!overview.data && !overviewCoverage?.reliable;
   const queueRows = queue.data?.records ?? [];
   const historyRows = history.data?.records ?? [];
-  const queueDigits = digitsOf(queueRows.map((row) => row.amount));
-  const historyDigits = digitsOf(historyRows.map((row) => row.amount));
   const columns = useTableColumns("c3-history", [
     { key: "no", label: "调整单", locked: "第一列不能关" },
     { key: "user", label: "用户" },
@@ -1166,11 +1171,21 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
   /* ── 发起区 ── */
   const accountStatus = upper(contextAccount?.status);
   // 选中的用户名已经在账户框里，这里不再写一遍（DP-61）；系统编号和注册时间进「账户」旁的问号。
+  // 和账户操作、用户详情同一种写法（TX-40、DT-14）：有分数时字段名「风险分」、值「3 · 低风险」；没分数时字段名「风险档」、值只写「低」。档用状态色：低绿、中橙黄、高红（VS-17）。
+  // 后端给的是中文档名（有分数才有档，没分数是空），也认 LOW 这类码；有值但认不出写「未知」，没有分数写「—」（TX-31、TX-40）。
+  const contextBandRaw = text(contextAccount?.riskBand, "").trim();
+  const contextBandCode = formatC1RiskBand(contextBandRaw);
+  const contextScore = contextAccount?.riskScore != null && contextAccount.riskScore !== "" ? text(contextAccount.riskScore) : "";
+  const contextBand = contextBandCode !== "未分档" ? contextBandCode
+    : ["低风险", "中风险", "高风险", "极高风险"].includes(contextBandRaw) ? contextBandRaw
+      : contextBandRaw && !["NONE", "UNKNOWN"].includes(contextBandRaw.toUpperCase()) ? "未知"
+        : contextScore && Number.isFinite(Number(contextScore)) ? riskBandFromScore(Number(contextScore)) : "—";
+  const contextRisk = contextScore ? `${contextScore} · ${contextBand}` : contextBand.replace(/风险$/, "");
   const targetCard = contextAccount && (
     <dl className="rd-detail-values c3-target-card" data-grid="" data-proof="c3-target-card">
       <div><dt>手机号</dt><dd><CustomerPhone row={contextAccount} /></dd></div>
-      <div><dt>账户状态</dt><dd>{accountStatus === "ACTIVE" ? "正常" : <StatusTag tone="warn">{ACCOUNT_STATUS[accountStatus] ?? "状态未知"}</StatusTag>}</dd></div>
-      <div><dt>风险</dt><dd>{formatC1RiskBand(contextAccount.riskBand)}{contextAccount.riskScore != null && contextAccount.riskScore !== "" ? `（${text(contextAccount.riskScore)} 分）` : ""}</dd></div>
+      <div><dt>账户状态</dt><dd>{accountStatus === "ACTIVE" ? "正常" : <StatusTag tone="warn">{ACCOUNT_STATUS[accountStatus] ?? "未知"}</StatusTag>}</dd></div>
+      <div><dt>{contextScore ? "风险分" : "风险档"}</dt><dd>{contextBand === "—" ? contextRisk : <StatusTag tone={riskBandTone(contextBand)}>{contextRisk}</StatusTag>}</dd></div>
       <div><dt>USDT 余额</dt><dd>{quietMoney(contextAccount.walletUsdt)}</dd></div>
       <div><dt>UVT 余额</dt><dd>{quietMoney(contextAccount.walletNex)}</dd></div>
       <div><dt>提现中（USDT）</dt><dd>{quietMoney(context.data?.pendingWithdraw)}</dd></div>
@@ -1311,15 +1326,16 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
                 const no = text(row.adjustmentNo, "");
                 const uvt = upper(row.asset) === "UVT";
                 const equivalent = uvt ? `≈ ${usdEquivalent(Number(row.amountUsd))} USDT` : "";
+                const equivalentShown = uvt ? <>≈ {flowAmount(usdEquivalent(Number(row.amountUsd)), "USDT")}</> : undefined;
                 // 大额做成短标签，不拼进长句被截掉（看图复查 11）。
-                const amountSub = row.escalated ? <span data-tagline="">{equivalent && <span>{equivalent}</span>}<StatusTag tone="warn" explain={LARGE_EXPLAIN}>大额</StatusTag></span> : equivalent;
+                const amountSub = row.escalated ? <span data-tagline="">{equivalentShown && <span>{equivalentShown}</span>}<StatusTag tone="warn" explain={LARGE_EXPLAIN}>大额</StatusTag></span> : equivalentShown;
                 return (
                   <Tr key={no} selected={current?.row.adjustmentNo === no} onOpen={() => void openDetail(row, "queue")}>
                     <Td><Cell main={<span data-mono>{shortNo(no)}</span>} sub={<ListTime value={row.createdAt} />} title={no} /></Td>
                     <Td><Cell main={userText(row)} title={userText(row)} /></Td>
-                    <Td align="right"><Cell num main={`${signedAmount(row, queueDigits)} ${nexGridBrandText(text(row.asset))}`} sub={amountSub || undefined} title={[equivalent, row.escalated ? "超过 500 USDT 等值" : ""].filter(Boolean).join(" · ") || undefined} /></Td>
-                    <Td grow><Cell main={text(row.reason)} sub={`${reasonCodeLabel(row.reasonCode)} · 凭证 ${text(row.evidenceRef)}`} title={text(row.reason)} /></Td>
-                    <Td><Cell main={text(row.maker)} sub={isMine(row) ? "你提交的" : undefined} /></Td>
+                    <Td align="right"><Cell num main={directedAmount(row, nexGridBrandText(text(row.asset)))} sub={amountSub} title={[equivalent, row.escalated ? "超过 500 USDT 等值" : ""].filter(Boolean).join(" · ") || undefined} /></Td>
+                    <Td grow><Cell main={text(row.reason)} sub={`${reasonCodeLabel(row.reasonCode)} · ${text(row.evidenceRef)}`} title={text(row.reason)} /></Td>
+                    <Td><Cell main={text(row.maker)} sub={isMine(row) ? "本人" : undefined} /></Td>
                     {queueActions && <Td sticky="end">{queueAction(row)}</Td>}
                   </Tr>
                 );
@@ -1376,8 +1392,8 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
                   <Tr key={no} selected={current?.row.adjustmentNo === no} onOpen={() => void openDetail(row, "history")}>
                     <Td><Cell main={<span data-mono>{shortNo(no)}</span>} sub={<ListTime value={historyTime(row)} />} title={no} /></Td>
                     {columns.isVisible("user") && <Td><Cell main={userText(row)} title={userText(row)} /></Td>}
-                    {columns.isVisible("amount") && <Td align="right"><Cell num main={`${signedAmount(row, historyDigits)} ${nexGridBrandText(text(row.asset))}`} sub={upper(row.asset) === "UVT" ? `≈ ${usdEquivalent(Number(row.amountUsd))} USDT` : undefined} /></Td>}
-                    <Td><Cell title={relation} main={<StatusTag tone={status.tone} explain={status.explain}>{status.label}</StatusTag>} sub={relation && (coverageRejected && !row.reversalOf && !row.reversedBy ? <span data-tone="warn">{relation}</span> : relation)} /></Td>
+                    {columns.isVisible("amount") && <Td align="right"><Cell num main={directedAmount(row, nexGridBrandText(text(row.asset)))} sub={upper(row.asset) === "UVT" ? <>≈ {flowAmount(usdEquivalent(Number(row.amountUsd)), "USDT")}</> : undefined} /></Td>}
+                    <Td><Cell title={relation} main={<StatusTag tone={status.tone} explain={status.explain}>{statusCell(status.label)}</StatusTag>} sub={relation && (coverageRejected && !row.reversalOf && !row.reversedBy ? <span data-tone="warn">{relation}</span> : relation)} /></Td>
                     {columns.isVisible("reason") && <Td><Cell main={text(row.reason)} sub={reasonCodeLabel(row.reasonCode)} title={text(row.reason)} /></Td>}
                     {columns.isVisible("evidence") && <Td><Cell main={text(row.evidenceRef)} title={text(row.evidenceRef)} /></Td>}
                     {columns.isVisible("ledger") && <Td>{ledgerCell(row)}</Td>}
@@ -1416,7 +1432,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     : text(shown?.reviewReason);
 
   const judgment: JudgmentRow[] = !shown ? [] : [
-    { label: "金额", icon: Coins, tone: "money", value: `${signedAmount(shown)} ${shownUnit}`, reason: upper(shown.asset) === "UVT" ? `≈ ${usdEquivalent(Number(shown.amountUsd))} USDT` : undefined },
+    { label: "金额", icon: Coins, tone: "money", value: `${directedText(shown)} ${shownUnit}`, reason: upper(shown.asset) === "UVT" ? `≈ ${usdEquivalent(Number(shown.amountUsd))} USDT` : undefined },
     { label: "用户", icon: User, tone: "users", value: <CustomerText row={{ ...detail?.user, ...shown }} />, state: detail?.user && upper(detail.user.status) !== "ACTIVE" ? "warn" : undefined, reason: detail?.user ? `账户${ACCOUNT_STATUS[upper(detail.user.status)] ?? "状态未知"}` : undefined },
     shownPending
       ? { label: "余额",

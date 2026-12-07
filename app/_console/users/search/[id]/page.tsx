@@ -288,6 +288,17 @@ function amountText(value: unknown, asset: unknown = "USDT") {
   return amount === "—" || !unit ? amount : `${amount} ${unit}`;
 }
 
+/** 列表格子里的钱按类别上色（06 VS-17）：hold 持有的钱（金）、flow 往来的钱（青），0 淡一档；「—」和币种弱色。详情字段里的钱仍用正文色（VS-14）。 */
+function catAmount(kind: "hold" | "flow", value: unknown, asset: unknown = "USDT") {
+  const amount = amountValue(value);
+  const unit = assetText(asset);
+  if (amount === "—") return <span className="rd-weak">—</span>;
+  return <><span className={`rd-cat-${kind}${/^-?0(\.0+)?$/.test(amount) ? " rd-cat-zero" : ""}`}>{amount}</span>{unit && <span className="rd-weak"> {unit}</span>}</>;
+}
+
+/** 「状态」列和字段里写「未知」，不写「状态未知」「未知状态」（05 TX-40）；前面没有「状态」二字的地方照旧写全。 */
+const inStatusField = (label: string) => (label === "状态未知" || label === "未知状态" ? "未知" : label);
+
 function statusLabel(value: unknown) {
   const key = asText(value).toUpperCase();
   return STATUS_LABEL[key] ?? "状态未知";
@@ -428,9 +439,9 @@ function riskFlags(flags: unknown, showsCases: boolean) {
   }).filter(Boolean).join(" · ") || "无";
 }
 
-/** 支付商撤销状态的显示名（BUG-762，02 OP-85、05 TX-32）。后端只写 PENDING、CONFIRMED、FAILED；没见过的值不猜，写「状态未知」（03 ST-45）。 */
+/** 支付商撤销状态的显示名（BUG-762，02 OP-85、05 TX-32）。后端只写 PENDING、CONFIRMED、FAILED；没见过的值不猜，「支付商撤销状态」字段里写「未知」（03 ST-45、05 TX-40）。 */
 const PSP_REVOKE_TEXT: Record<string, string> = { PENDING: "等待支付商确认", CONFIRMED: "支付商已确认撤销", FAILED: "撤销失败" };
-const pspRevokeText = (value: unknown) => { const code = asText(value, "").trim().toUpperCase(); return code ? PSP_REVOKE_TEXT[code] ?? "状态未知" : "—"; };
+const pspRevokeText = (value: unknown) => { const code = asText(value, "").trim().toUpperCase(); return code ? PSP_REVOKE_TEXT[code] ?? "未知" : "—"; };
 
 const revokeUnfinished = (method: UserPaymentMethod) => method.status !== "BOUND" && !!method.pspRevokeStatus && !/^(revoked|confirmed|success|succeeded|done|completed)$/i.test(method.pspRevokeStatus);
 
@@ -443,24 +454,30 @@ const statusCell = (table: Record<string, readonly [string, "ok" | "warn" | "dan
 };
 const withdrawalStatus = (row: JsonRecord) => {
   const tone = withdrawalTone(row);
-  return tone ? <StatusTag tone={tone}>{withdrawalLabel(row)}</StatusTag> : withdrawalLabel(row);
+  const label = inStatusField(withdrawalLabel(row));
+  return tone ? <StatusTag tone={tone}>{label}</StatusTag> : label;
 };
 /** 已入账照旧写字，待确认和异常才用标签。 */
 const depositStatus = (row: JsonRecord) => {
   const tone = depositTone(row);
   return tone ? <StatusTag tone={tone}>{asText(row.statusLabel)}</StatusTag> : asText(row.statusLabel);
 };
-const orderStatus = (row: JsonRecord) => statusCell(ORDER_STATE, asText(row.state, "").toLowerCase(), "订单状态待核实");
+const orderStatus = (row: JsonRecord) => statusCell(ORDER_STATE, asText(row.state, "").toLowerCase(), "未知");
 const deviceTag = (row: JsonRecord) => {
   const status = asText(row.status, "").toUpperCase();
   const tone = deviceAbnormal(row) ? "danger" : FINAL_DEVICE_STATUS.includes(status) ? "done" : ["ONLINE", "RUNNING", "ACTIVE"].includes(status) ? "ok" : "neutral";
-  return <StatusTag tone={tone}>{formatC1DeviceStatus(status)}</StatusTag>;
+  return <StatusTag tone={tone}>{inStatusField(formatC1DeviceStatus(status))}</StatusTag>;
 };
-const sessionTag = (row: JsonRecord) => <StatusTag tone={asText(row.status, "").toUpperCase() === "ACTIVE" ? "ok" : "done"}>{formatC1SessionStatus(row.status)}</StatusTag>;
+const sessionTag = (row: JsonRecord) => <StatusTag tone={asText(row.status, "").toUpperCase() === "ACTIVE" ? "ok" : "done"}>{inStatusField(formatC1SessionStatus(row.status))}</StatusTag>;
 const paymentTag = (row: JsonRecord) => <StatusTag tone={row.status === "BOUND" ? "ok" : "done"}>{row.status === "BOUND" ? (row.isDefault ? "已绑定 · 默认" : "已绑定") : "已解绑"}</StatusTag>;
-const pushText = (row: JsonRecord) => asText(row.pushStatus, "").toUpperCase() === "FAILED"
-  ? <StatusTag tone="danger">{formatC1PushStatus(row.pushStatus)}</StatusTag>
-  : formatC1PushStatus(row.pushStatus);
+/** 「推送」列和字段里写「失败」「待发送」，「已读」写「未知」，不重复列名（05 TX-40）；共用的显示函数不改。 */
+const pushText = (row: JsonRecord) => {
+  const code = asText(row.pushStatus, "").toUpperCase();
+  return code === "FAILED" ? <StatusTag tone="danger">失败</StatusTag>
+    : code === "PENDING" ? "待发送"
+      : formatC1PushStatus(row.pushStatus);
+};
+const readText = (row: JsonRecord) => (formatC1ReadFlag(row.readFlag) === "已读状态未知" ? "未知" : formatC1ReadFlag(row.readFlag));
 
 const SESSION_COLUMNS: Column[] = [
   { label: "设备", cell: (row) => <Cell main={platformSessionDeviceText(asText(row.deviceName))} /> },
@@ -471,29 +488,29 @@ const SESSION_COLUMNS: Column[] = [
 ];
 const DEPOSIT_COLUMNS: Column[] = [
   { label: "充值单号", width: "34%", cell: (row) => <Cell mono full main={asText(row.depositNo)} /> },
-  { label: "金额 · 渠道", align: "right", width: "23%", cell: (row) => <Cell num main={amountText(row.amount, row.asset)} sub={asText(row.channel)} /> },
+  { label: "金额 · 渠道", align: "right", width: "23%", cell: (row) => <Cell num main={catAmount("flow", row.amount, row.asset)} sub={asText(row.channel)} /> },
   { label: "状态", width: "28%", cell: (row) => <Cell main={asText(row.statusLabel)} /> },
   { label: "确认时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.confirmedAt} />} /> },
 ];
 const WITHDRAWAL_COLUMNS: Column[] = [
   { label: "提现单号", width: "34%", cell: (row) => <Cell mono full main={asText(row.withdrawalNo)} /> },
-  { label: "金额 · 链", align: "right", width: "23%", cell: (row) => <Cell num main={amountText(row.amount, row.asset)} sub={asText(row.chain)} /> },
-  { label: "状态 · 风险分", width: "28%", cell: (row) => <Cell main={withdrawalStatus(row)} sub={`风险分 ${asText(row.riskScore)}`} /> },
+  { label: "金额 · 链", align: "right", width: "23%", cell: (row) => <Cell num main={catAmount("flow", row.amount, row.asset)} sub={asText(row.chain)} /> },
+  { label: "状态 · 风险分", width: "28%", cell: (row) => <Cell main={withdrawalStatus(row)} sub={row.riskScore == null || row.riskScore === "" ? "—" : `${asText(row.riskScore)} 分`} /> },
   { label: "创建时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
 ];
 const EARNING_COLUMNS: Column[] = [
   { label: "业务单号", cell: (row) => <Cell mono full main={asText(row.bizNo)} /> },
   { label: "类型 · 方向", cell: (row) => <Cell main={formatD4Subtype(row.bizType)} sub={DIRECTION[asText(row.direction, "").toUpperCase()] ?? "—"} /> },
-  { label: "金额 · 余额", align: "right", cell: (row) => <Cell num main={amountText(row.amount, row.asset)} sub={amountText(row.balanceAfter, row.asset)} /> },
+  { label: "金额 · 余额", align: "right", cell: (row) => <Cell num main={catAmount("flow", row.amount, row.asset)} sub={catAmount("hold", row.balanceAfter, row.asset)} /> },
   { label: "时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
 ];
 /** 币种写进列头，格子只写数（TX-19）；时区由 RecordTable 写进第一个时间列的列头（TX-25）。 */
 const MEMBER_COLUMNS: Column[] = [
   { label: "成员编码", width: "18%", cell: (row) => <Cell mono main={asText(row.memberNo)} /> },
   { label: "昵称", width: "22%", cell: (row) => <Cell main={operatorNicknameText(asText(row.nickname))} /> },
-  { label: "团队等级", width: "14%", cell: (row) => asText(row.vRank) },
+  { label: "团队等级", width: "14%", cell: (row) => asText(row.vRank) === "—" ? <span className="rd-weak">—</span> : <span className="rd-cat-level">{asText(row.vRank)}</span> },
   { label: "相隔邀请次数", align: "right", width: "14%", cell: (row) => <Cell num main={asText(row.level)} /> },
-  { label: "贡献额（USDT）", align: "right", width: "16%", cell: (row) => <Cell num main={amountValue(row.volume)} /> },
+  { label: "贡献额（USDT）", align: "right", width: "16%", cell: (row) => <Cell num main={catAmount("flow", row.volume, "")} /> },
   { label: "加入时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
 ];
 const ENGAGEMENT_COLUMNS: Column[] = [
@@ -505,13 +522,13 @@ const ENGAGEMENT_COLUMNS: Column[] = [
 const EXCHANGE_COLUMNS: Column[] = [
   { label: "业务单号", cell: (row) => <Cell mono full main={asText(row.bizNo)} /> },
   { label: "类型 · 方向", cell: (row) => <Cell main={formatD4Subtype(row.bizType)} sub={DIRECTION[asText(row.direction, "").toUpperCase()] ?? "—"} /> },
-  { label: "金额", align: "right", cell: (row) => <Cell num main={amountText(row.amount, row.asset)} /> },
+  { label: "金额", align: "right", cell: (row) => <Cell num main={catAmount("flow", row.amount, row.asset)} /> },
   { label: "时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
 ];
 const ORDER_COLUMNS: Column[] = [
   { label: "订单号", width: "34%", cell: (row) => <Cell mono full main={asText(row.orderNo)} /> },
   { label: "商品 · 机房", width: "22%", cell: (row) => <Cell main={asText(row.skuName)} sub={datacenterNameText(asText(row.dcLocation))} /> },
-  { label: "金额", align: "right", width: "10%", cell: (row) => <Cell num main={amountText(row.amount)} /> },
+  { label: "金额（USDT）", align: "right", width: "10%", cell: (row) => <Cell num main={catAmount("flow", row.amount, "")} /> },
   { label: "状态", width: "19%", cell: orderStatus },
   { label: "下单时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.orderedAt} />} /> },
 ];
@@ -542,7 +559,7 @@ const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => Reac
     ["状态", sessionTag(row)], ["IP", asText(row.clientIpMasked)], ["登录时间", detailTime(row.issuedAt)], ["过期时间", detailTime(row.expiresAt)],
   ] },
   payment: { title: "支付方式", sub: (row) => `${asText(row.brand)} ···· ${asText(row.last4)}`, facts: (row) => [
-    ["状态", paymentTag(row)], ["提供商", asText(row.provider)], ["有效期", asText(row.expiryLabel, "无到期信息")],
+    ["状态", paymentTag(row)], ["提供商", asText(row.provider)], ["有效期", asText(row.expiryLabel, "无")],
     ["历史试用关联", row.trialGuard ? `历史试用记录 · ${asText(row.trialRefId, "关联试用")}` : "否"],
     ["解绑时间", shortTime(row.unboundAt)], ["支付商撤销状态", pspRevokeText(row.pspRevokeStatus)], ["撤销请求编号", asText(row.revokeCommandNo)],
     ["重试次数", asText(row.revokeAttempts)], ["撤销时限", shortTime(row.revokeDeadlineAt)], ["最近错误", row.revokeLastError ? displayAdminError(String(row.revokeLastError)) : "—"],
@@ -557,7 +574,7 @@ const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => Reac
   ] },
   device: { title: "设备明细", sub: (row) => mono(row.instanceNo), facts: (row) => [
     ["状态", deviceTag(row)], ["运行状态", formatC1RuntimeStatus(row.runtimeStatus)], ["名称", asText(row.name)], ["规格", formatC1DeviceTier(row.productTier)],
-    ["设定日收益 USDT", amountText(row.dailyUsdt)], ["设定日收益 UVT", amountText(row.dailyNex, "UVT")],
+    ["设定日收益 USDT", amountValue(row.dailyUsdt)], ["设定日收益 UVT", amountValue(row.dailyNex)],
   ] },
   earning: { title: "收益明细", sub: (row) => mono(row.bizNo), facts: (row) => [
     ["金额", amountText(row.amount, row.asset)], ["余额", amountText(row.balanceAfter, row.asset)], ["类型", formatD4Subtype(row.bizType)],
@@ -572,8 +589,8 @@ const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => Reac
   exchange: { title: "兑换记录", sub: (row) => mono(row.bizNo), facts: (row) => [
     ["金额", amountText(row.amount, row.asset)], ["类型", formatD4Subtype(row.bizType)], ["方向", DIRECTION[asText(row.direction, "").toUpperCase()] ?? "—"], ["币种", assetText(row.asset) || "—"], ["时间", detailTime(row.createdAt)],
   ] },
-  notification: { title: "通知", sub: (row) => asText(row.notificationId), facts: (row) => [
-    ["标题", nexGridBrandText(asText(row.title))], ["类型", formatC1NotificationType(row.type)], ["推送", pushText(row)], ["已读", formatC1ReadFlag(row.readFlag)], ["创建时间", detailTime(row.createdAt)],
+  notification: { title: "通知", sub: (row) => mono(row.notificationId), facts: (row) => [
+    ["标题", nexGridBrandText(asText(row.title))], ["类型", formatC1NotificationType(row.type)], ["推送", pushText(row)], ["已读", ({ 已读: "是", 未读: "否" } as Record<string, string>)[readText(row)] ?? readText(row)], ["创建时间", detailTime(row.createdAt)],
   ] },
   order: { title: "商城订单", sub: (row) => mono(row.orderNo), facts: (row) => [
     ["金额", amountText(row.amount)], ["状态", orderStatus(row)], ["商品", asText(row.skuName)], ["机房", datacenterNameText(asText(row.dcLocation))], ["下单时间", detailTime(row.orderedAt)],
@@ -691,7 +708,7 @@ function Recent({ label, amount, time, status, tone, openLabel, onOpen, note, ke
   tone?: StateTone;
   openLabel?: string;
   onOpen?: () => void;
-  /** 没有这一笔时整行写什么：「暂无提现」或「—」。 */
+  /** 没有这一笔时整行写什么：「无」或「—」。 */
   note?: string;
   /** 客服范围：金额、状态、时间是一组，放不下整组换行，不在分隔号后断开（boards/06 N5）。 */
   keep?: boolean;
@@ -1039,8 +1056,8 @@ export default function UserDetailPage() {
   const hasRiskScore = rawRiskScore !== null && rawRiskScore !== undefined && rawRiskScore !== "";
   const riskScore = asNumber(rawRiskScore);
   const riskBand = riskAuthorityReady
-    ? asText(detail?.risk?.bandLabel, hasRiskScore ? riskBandFromScore(riskScore) : "暂无风险分")
-    : "暂无风险分";
+    ? asText(detail?.risk?.bandLabel, hasRiskScore ? riskBandFromScore(riskScore) : "—")
+    : "—";
   // 风险档以后端的档为准，档位线可配置，前端不用分数重算；后端没给档时的兜底和账户操作页共用。
   const riskTone = riskBandTone(riskBand);
   const nonActive = status !== "ACTIVE" && status !== "UNKNOWN";
@@ -1519,7 +1536,7 @@ export default function UserDetailPage() {
     ? <span className="c1-deposit-split">钱包充值 {supportWalletDeposit} · 直付购机 {supportDirectPurchase} USDT</span>
     : undefined;
   const depositRecent = <Recent label="最近一笔" openLabel="查看最近一笔入金" keep={supportScope}
-    note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "暂无入金"}
+    note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "无"}
     amount={amountText(latestDeposit?.amount, latestDeposit?.asset)} time={<ListTime value={latestDeposit?.createdAt} />}
     status={asText(latestDeposit?.statusLabel)} tone={latestDeposit ? depositTone(latestDeposit) : undefined}
     onOpen={() => setRecord({ kind: "topup", index: 0 })} />;
@@ -1527,7 +1544,7 @@ export default function UserDetailPage() {
     ? <>{depositSplitLine}{detail.deposits && depositRecent}</>
     : undefined;
   const withdrawalRow = latestWithdrawal;
-  const withdrawalRecent = <Recent label="最近一笔" openLabel="查看最近一笔提现" keep={supportScope} note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "暂无提现"}
+  const withdrawalRecent = <Recent label="最近一笔" openLabel="查看最近一笔提现" keep={supportScope} note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "无"}
     amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={<ListTime value={withdrawalRow?.createdAt} />} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
     onOpen={() => setRecord({ kind: "withdrawal", index: 0, latest: true })} />;
   const kpis = [
@@ -1621,7 +1638,7 @@ export default function UserDetailPage() {
   const checkedExplain = <p>核对了：{checked.join("、")}。{scopeNote}。</p>;
   const pendingCount = pendingCommands.length + corrections.length;
   const conclusion = nonActive
-    ? <Conclusion state={status === "BANNED" ? "danger" : "warn"} lead icon={ShieldAlert} hint={issueText || undefined} explain={checkedExplain} action={c2Link}>账户状态：{statusLabel(status)}，提现和交易可能受限。</Conclusion>
+    ? <Conclusion state={status === "BANNED" ? "danger" : "warn"} lead icon={ShieldAlert} hint={issueText || undefined} explain={checkedExplain} action={c2Link}>账户状态：{inStatusField(statusLabel(status))}，提现和交易可能受限。</Conclusion>
     : issues.length > 0
       ? <Conclusion state={issues.some((issue) => issue.danger) ? "danger" : "warn"} hint={issueText} explain={checkedExplain} action={firstGo ? <Button onClick={firstGo}>{firstIssue?.goLabel}</Button> : (riskHigh || riskCasesOpen) ? k4Link : undefined}>有 <b>{issues.length}</b> 件事要处理{unreadCount && `，${unreadCount}`}</Conclusion>
       : status === "UNKNOWN"
@@ -1768,7 +1785,7 @@ export default function UserDetailPage() {
     { label: "设备 · 编号尾号", cell: (row) => {
       const instance = asText(row.instanceNo, "");
       return <Cell main={[asText(row.name, ""), formatC1DeviceTier(row.productTier)].filter((text) => text && text !== "—").join(" · ") || "—"}
-        sub={instance ? <>{asText(row.sourceChannel, "").toUpperCase() === "TRIAL" ? "试用转正 · " : ""}编号尾号 <span data-mono>{instance.slice(-6)}</span></> : "—"} title={instance || undefined} />;
+        sub={instance ? <>{asText(row.sourceChannel, "").toUpperCase() === "TRIAL" ? "试用转正 · " : ""}<span data-mono>{instance.slice(-6)}</span></> : "—"} title={instance || undefined} />;
     } },
     { label: "状态", cell: (row) => <Cell main={deviceTag(row)} sub={formatC1RuntimeStatus(row.runtimeStatus)} /> },
     { label: "设定日收益", align: "right", cell: (row) => <Cell num main={amountText(row.dailyUsdt)} sub={amountText(row.dailyNex, "UVT")} /> },
@@ -1786,16 +1803,17 @@ export default function UserDetailPage() {
     { label: "通知编号", cell: (row) => {
       const id = Number(row.notificationId);
       return canReadNotificationEvidence && Number.isSafeInteger(id) && id > 0
-        ? <button type="button" className="rd-link rd-link-button" onClick={() => setNotificationEvidence({ userKey, authEpoch, id })}>查看详情 · {id}</button>
+        ? <button type="button" className="rd-link rd-link-button" aria-label={`查看通知 ${id} 的时间证据`} onClick={() => setNotificationEvidence({ userKey, authEpoch, id })}>{id}</button>
         : asText(row.notificationId);
     } },
     { label: "标题", cell: (row) => <Cell main={nexGridBrandText(asText(row.title))} title={asText(row.title)} /> },
     { label: "类型", cell: (row) => formatC1NotificationType(row.type) },
-    { label: "推送 · 已读", cell: (row) => <Cell main={pushText(row)} sub={formatC1ReadFlag(row.readFlag)} /> },
+    // 用户打开通知时推送状态也写成 READ：第一行已是「已读」，第二行不再写一遍（TX-40）。
+    { label: "推送 · 已读", cell: (row) => <Cell main={pushText(row)} sub={asText(row.pushStatus, "").toUpperCase() === "READ" && readText(row) === "已读" ? undefined : readText(row)} /> },
     { label: "创建时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.createdAt} />} /> },
   ];
   const paymentColumns: Column[] = [
-    { label: "支付方式", cell: (row) => <Cell main={`${asText(row.brand)} ···· ${asText(row.last4)}`} sub={`${asText(row.provider)} · ${asText(row.expiryLabel, "无到期信息")}`} /> },
+    { label: "支付方式", cell: (row) => <Cell main={`${asText(row.brand)} ···· ${asText(row.last4)}`} sub={[asText(row.provider), asText(row.expiryLabel, "")].filter(Boolean).join(" · ")} /> },
     { label: "状态", cell: (row) => <Cell full
       main={paymentTag(row)}
       sub={row.trialGuard ? `历史试用记录 · ${asText(row.trialRefId, "关联试用")}` : row.status !== "BOUND" && row.unboundAt ? <>解绑时间：<ListTime value={row.unboundAt} /></> : undefined} /> },
@@ -1939,13 +1957,15 @@ export default function UserDetailPage() {
           ...(detail.risk ? [[hasRiskScore || !riskAuthorityReady ? "风险分" : "风险档", hasRiskScore ? riskTone === "ok"
             // 低风险和 C1 列表同色：绿字加图标、不加粗，中、高风险更醒目（VS-17、层级表修订第 5 条）。
             ? <span key="score" className="c1-risk-calm"><StatusTag tone="ok" icon={ShieldCheck}>{riskScore} · {riskBand}</StatusTag></span>
-            : <StatusTag key="score" tone={riskTone}>{riskScore} · {riskBand}</StatusTag> : riskBand] as const] : []),
+            : <StatusTag key="score" tone={riskTone}>{riskScore} · {riskBand}</StatusTag>
+            // 没有分数时字段名是「风险档」，值只写「低」「中」「高」，仍用状态色（TX-40、VS-17）。
+            : riskBand === "—" ? riskBand : <StatusTag key="score" tone={riskTone}>{riskBand.replace(/风险$/, "")}</StatusTag>] as const] : []),
           ...(detail.risk?.flags !== undefined ? [["风险标记", riskFlags(detail.risk.flags, showRiskCases || casesSource === "HIDDEN")] as const] : []),
           ...(showRiskCases ? [[<>风险案件<Explain label="风险案件的口径" content={openCases === null ? "最近 20 条风险案件暂时无法确认。" : "未关闭的案件数按最近 20 条案件计算。"} /></>, openCases === null ? "—" : `${numberLabel(openCases)} 个未关闭`] as const] : []),
           ...(detail.financial || showFundSummary ? [
             ["UVT 余额", newFunds && !fundRead?.absent
-              ? fundRead?.denied || fundUvt?.fieldStatuses.available === "FORBIDDEN" ? "无权限" : amountText(fundUvt?.available, "UVT")
-              : amountText(summary.walletNex ?? profile.walletNex, "UVT")] as const,
+              ? fundRead?.denied || fundUvt?.fieldStatuses.available === "FORBIDDEN" ? "无权限" : amountValue(fundUvt?.available)
+              : amountValue(summary.walletNex ?? profile.walletNex)] as const,
             newFunds
               ? [<>提现中金额<Explain label="提现中金额的口径" content={<>{supportUnfinished === "—" && <p>{fundWhy("unfinished.count", "unfinished.principal")}</p>}<p>钱已从余额扣出、还没到账也没退回的提现本金合计。状态暂时无法确认的单不算在里面。</p></>} /></>,
                 <>{supportUnfinished === "—" || supportUnfinished === "无权限" ? supportUnfinished : `${supportUnfinished} USDT`}{unfinishedLine && <span className="rd-note c1-value-sub">{unfinishedLine}</span>}</>] as const
@@ -2084,10 +2104,10 @@ export default function UserDetailPage() {
 
         {recordsPresent && <div id={nav.anchor("records")}>
           <Fold title="记录" icon={FileClock} tone="role-other" summary={foldSummary("records", recordsAlert || recordsFailed, recordsText)} alertTone={recordsFailed || failedPushCount + orderExceptions > 0 ? "danger" : "warn"} {...foldProps("records", recordsAlert || recordsFailed)}>
-            <Block title="参与与通知" {...listProps("notification")} section={detail.notifications} sub="最多 20 条" issue={failedPushCount > 0 ? `${failedPushCount} 条推送失败` : undefined} issueTone="danger" explain="未读、待推送和失败是另外算的总数，不是这些行相加。点通知编号看时间证据。">
+            <Block title="参与与通知" {...listProps("notification")} section={detail.notifications} sub="最多 20 条" issue={failedPushCount > 0 ? `${failedPushCount} 条推送失败` : undefined} issueTone="danger" explain="未读、待发送和失败是另外算的总数，不是这些行相加。点通知编号看时间证据。">
               <Values rows={[
                 ["未读", `${numberLabel(detail.notifications?.unreadCount)} 条`],
-                ["待推送", `${numberLabel(detail.notifications?.pendingPushCount)} 条`],
+                ["待发送", `${numberLabel(detail.notifications?.pendingPushCount)} 条`],
                 ["失败", failedPushCount > 0 ? <StatusTag key="failed" tone="danger">{numberLabel(failedPushCount)} 条</StatusTag> : `${numberLabel(detail.notifications?.failedPushCount)} 条`],
               ]} />
               <RecordTable label="参与与通知" rows={notifications} columns={notificationColumns} {...recordProps("notification")} />

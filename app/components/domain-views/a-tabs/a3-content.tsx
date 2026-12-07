@@ -365,9 +365,9 @@ function DeveloperDocs({ commands, recovery, onRecovered, incoming, toast, onDir
         <Preview title="开发者文档">
           <div className="a3-doc-preview" data-user-content="">
             <b>接口</b>
-            {endpoints.length ? <ul>{endpoints.map((item, index) => <li key={index}><span className="a3-method">{text(item.method) || "—"}</span><span className="a3-path">{text(item.path) || "—"}</span></li>)}</ul> : <span className="a3-preview-empty">没有接口</span>}
+            {endpoints.length ? <ul>{endpoints.map((item, index) => <li key={index}><span className="a3-method">{text(item.method) || "—"}</span><span className="a3-path">{text(item.path) || "—"}</span></li>)}</ul> : <span className="a3-preview-empty">无</span>}
             <b>事件</b>
-            {events.some((item) => item.trim()) ? <ul className="a3-events">{events.filter((item) => item.trim()).map((item, index) => <li key={index}>{item}</li>)}</ul> : <span className="a3-preview-empty">没有事件</span>}
+            {events.some((item) => item.trim()) ? <ul className="a3-events">{events.filter((item) => item.trim()).map((item, index) => <li key={index}>{item}</li>)}</ul> : <span className="a3-preview-empty">无</span>}
             <b>请求示例</b><pre>{text(example.request) || "—"}</pre>
             <b>响应示例</b><pre>{text(example.response) || "—"}</pre>
           </div>

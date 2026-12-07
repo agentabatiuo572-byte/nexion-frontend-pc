@@ -10,3 +10,9 @@ import type { DCtx } from "../d-tabs/types";
 export type { ActionConfirmReq, ConfirmReq, ConfirmChip } from "../k-tabs/types";
 
 export type CCtx = DCtx & { closeConfirms: () => void };
+
+/** 「状态」列和「状态」字段里写「未知」，不写「状态未知」（05 TX-40）；前面没有「状态」二字的地方照旧写全。 */
+export const statusCell = (label: string) => (label === "状态未知" ? "未知" : label);
+
+/** 列表格子的类别色（06 VS-17）：hold 持有的钱（金）、flow 往来的钱（青）、level 等级（紫），值是 0 再淡一档。只加在数字或短词上，单位、笔数、「—」「无」不加。 */
+export const catClass = (kind: "hold" | "flow" | "level", value: string) => `rd-cat-${kind}${/^[+-]?0(\.0+)?$/.test(value) ? " rd-cat-zero" : ""}`;

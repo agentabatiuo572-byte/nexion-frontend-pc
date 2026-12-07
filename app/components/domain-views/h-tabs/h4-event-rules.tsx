@@ -516,7 +516,7 @@ export default function H4EventRules({ ctx, eventContent, requiredLanguages = OP
           <p className="h4l-desc">{supported ? PLAY_SENTENCE[playKey({ kind: row.kind, rules: eventRuleDraftRules(row) })] ?? "—" : "这类玩法已停用，只能查看。"}</p>
           <dl className="h4l-facts">
             {keyParams({ kind: row.kind, rules: eventRuleDraftRules(row) }).map(([k, v]) => <div key={k}><dt>{k}</dt><dd className={k === "平台最多付" ? "h4l-pay" : undefined}>{v}</dd></div>)}
-            <div><dt><CalendarRange size={14} aria-hidden />时间</dt><dd>{row.startsAt || row.endsAt ? <><span className="h4-num">{formatTime(row.startsAt, "Asia/Shanghai")}</span> → <span className="h4-num">{formatTime(row.endsAt, "Asia/Shanghai")}</span></> : <span className="h4-dim">尚未配置</span>}</dd></div>
+            <div><dt><CalendarRange size={14} aria-hidden />时间</dt><dd>{row.startsAt || row.endsAt ? <><span className="h4-num">{formatTime(row.startsAt, "Asia/Shanghai")}</span> → <span className="h4-num">{formatTime(row.endsAt, "Asia/Shanghai")}</span></> : <span className="h4-dim">未配置</span>}</dd></div>
           </dl>
           <footer className="h4-card-foot">
             {ended(row) || row.enabled ? <span className="h4-dim">—</span> : readiness.ready

@@ -80,11 +80,11 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
     : manager && pendingCount > 0 ? <Conclusion state="warn" hint="先在下面逐条核对；有结论前同一项不能再改。">有 {pendingCount} 次保存结果未知</Conclusion>
       : manager && (rules.state === "loading" || policy.state === "loading") ? <Conclusion state="unknown">正在加载分配规则…</Conclusion>
         : manager && (rules.state === "failed" || policy.state === "failed") ? <Conclusion state="unknown" hint="到「分配规则」页签点「重试」。">分配规则：暂时无法判断新客户怎么分</Conclusion>
-          : manager ? <Conclusion state="ok" hint={agentsReady && contentReady ? `${content.agentsOpen} 位客服开放接待，客服回复时能选 ${content.published} 条话术和模板。` : undefined}>
-            新客户{auto ? "第一次发消息时按负载自动分配" : `由客服主管分配，等 ${policy.fallback ?? "—"} 分钟没人分就自动兜底`}
+          : manager ? <Conclusion state="ok">
+            新客户{auto ? "第一次发消息时按负载自动分配" : `由客服主管分配${policy.fallback == null ? "" : "，超时没人分就自动兜底"}`}
           </Conclusion>
             : !hasData ? <Conclusion state="unknown">{loadError ? "话术与模板：暂时无法判断" : "正在加载话术与模板…"}</Conclusion>
-              : <Conclusion state="ok">客服回复时能选 {contentReady ? content.published : "—"} 条话术和模板</Conclusion>;
+              : <Conclusion state="ok">客服回复时能选已发布的话术和模板</Conclusion>;
 
   const notLoaded = (what: string) => loading && !loadError
     ? <BlockState state="loading" title={`正在加载${what}…`} />
@@ -109,7 +109,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
         {manager && <Stat icon={Headset} tone="role-3" label="开放接待" value={agentsReady ? content.agentsOpen : "—"} unit={agentsReady ? "位" : undefined}
           sub={agentsReady ? `暂停接新单 ${content.agentsBusy} · 共 ${content.agentsTotal} 位` : undefined}
           explain="你能管的客服里开着接待的人数。暂停接新单的，自动分配、人工转接和主管随机分配都不会分给他；邀请来的新用户仍可能分给他。点这一格看客服名册。" onOpen={() => setTab("roster")} openLabel="看客服接待名册" />}
-        {manager && <Stat icon={MessageCircleHeart} tone="role-3" label="欢迎语最近修改" value={welcome.state !== "ready" ? "—" : welcomeDate ?? "还没改过"}
+        {manager && <Stat icon={MessageCircleHeart} tone="role-3" label="欢迎语最近修改" value={welcome.state !== "ready" ? "—" : welcomeDate ?? "无"}
           sub={welcome.state === "ready" ? "只影响之后注册的用户" : undefined}
           explain="新用户注册后收到的第一条消息，中文、英语、越南语各一份。点这一格看内容。" onOpen={() => setTab("welcome")} openLabel="看欢迎语" />}
         <Stat icon={MessageSquareText} tone="role-2" label="客服能选的话术和模板" value={contentReady ? content.published : "—"} unit={contentReady ? "条" : undefined}

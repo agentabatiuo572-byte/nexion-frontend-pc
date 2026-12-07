@@ -8,7 +8,7 @@ import type { OutboxDeadLetters, OutboxDiagnostics, OutboxFilters } from "@/lib/
 import { ListTime, BarList, BlockState, Button, Cell, Check, Explain, FilterBar, FilterField, Input, Notice, Panel, Select, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { BACKLOG_STATUS, H3_TYPE_TEXT, RECEIPT_STATUS, errorText, waited, zoneNote } from "./a4-event-views";
 
-const statusText = (value: string) => BACKLOG_STATUS[value] ?? RECEIPT_STATUS[value] ?? "未知状态";
+const statusText = (value: string) => BACKLOG_STATUS[value] ?? RECEIPT_STATUS[value] ?? "状态未知";
 const emptyFilters: OutboxFilters = { eventType: "", status: "", unresolvedOnly: false };
 export const A4_USER_NOTE = "能看到用户编号的才显示，点编号打开用户详情。显示「—」可能是这条事件不属于某位用户、没查到这位用户、用户已删除、你没有查看用户的权限，或这位用户不在你的客服范围内；页面分不出是哪一种。";
 /** Whose event this is: a user number links to the user detail; an empty one stays 「—」, whatever the reason. */
@@ -107,15 +107,15 @@ export function A4OutboxDiagnostics({ state, describe, canOpenUser }: { state: A
                     <Td>
                       <span className="a4-pair">
                         <StatusTag tone={row.status === "FAILED" ? "warn" : "neutral"}>{statusText(row.status)}</StatusTag>
-                        <span className="a4-dim">已重试 <span data-num>{row.retryCount}</span> 次</span>
+                        <span className="a4-dim"><span data-num>{row.retryCount}</span> 次</span>
                         {row.auditLinkUnresolved && <StatusTag tone="warn" explain="这条「查看用户资料」事件找不到对应的操作记录，待核查。">缺操作记录</StatusTag>}
                       </span>
                     </Td>
-                    <Td><Cell main={<ListTime value={row.createdAt} />} sub={row.nextRetryAt ? <>下次 <ListTime value={row.nextRetryAt} /></> : "没有安排重试"} /></Td>
+                    <Td><Cell main={<ListTime value={row.createdAt} />} sub={row.nextRetryAt ? <ListTime value={row.nextRetryAt} /> : "无"} /></Td>
                     <Td>{errorText(row.errorCode)}</Td>
                     <Td>{row.receipts.length
                       ? <span className="a4-receipts">{row.receipts.map((receipt) => <span key={receipt.status}>{RECEIPT_STATUS[receipt.status] ?? "其他"} {receipt.count}</span>)}</span>
-                      : <span className="a4-dim a4-stack"><span>还没有处理结果</span><span>不代表成功</span></span>}</Td>
+                      : <span className="a4-dim">—</span>}</Td>
                   </Tr>
                 );
               })}
@@ -168,7 +168,7 @@ export function A4DeadLetterSummary({ canRead }: { canRead: boolean }) {
           <thead><tr><Th>周任务事件</Th><Th align="right">原事件终止</Th><Th align="right">两层都终止</Th><Th>最早一条</Th></tr></thead>
           <tbody>{data.types.map((row) => (
             <Tr key={row.questCode}>
-              <Td><Cell main={H3_TYPE_TEXT[row.eventType] ?? row.eventType} /></Td>
+              <Td><Cell main={(H3_TYPE_TEXT[row.eventType] ?? row.eventType).replace(/^周任务：?/, "")} /></Td>
               <Td align="right"><span data-num>{row.outboxDeadCount}</span> 条</Td>
               <Td align="right"><span data-num>{row.bothLayersDeadCount}</span> 条</Td>
               <Td><Cell main={<ListTime value={row.oldestOutboxLastStateAt} />}

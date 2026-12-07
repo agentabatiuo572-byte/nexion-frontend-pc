@@ -8,7 +8,7 @@ import type { KeyboardEvent, ReactNode } from "react";
 import { TrendingDown } from "lucide-react";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { Cell, ColumnChart, Explain, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
-import { formatB3RefOption } from "@/lib/admin/b3-ref-display";
+import { l2RefLabel } from "./l2-scope-text";
 import { funnelEventText } from "@/lib/admin/funnel-conversion";
 import { INTERFACE_LANGUAGES } from "@/lib/admin/platform-experience-client";
 import { DAU_NOT_COLLECTED_LABEL, retentionReasonLabel, SMALL_SAMPLE_LABEL } from "./l1-l2-live-data";
@@ -303,13 +303,13 @@ export function RetentionHeatmap({ kind, cohorts, columns, selected, curveFor, d
 
 const LANGUAGE_NAME = new Map<string, string>(INTERFACE_LANGUAGES.map((item) => [item.code, item.zhName]));
 
-/** 交叉表的行是后端拼的「渠道 · 运营阶段」：渠道按「用户转化概览」的叫法归一（空值写成自然渠道），阶段原样，SYSTEM 写成系统记录。 */
+/** 交叉表的行是后端拼的「渠道 · 运营阶段」：渠道按 l2RefLabel（没有推荐码的写自然渠道），阶段原样，SYSTEM 写成系统记录，没记下的写未知（列名已有阶段，TX-40）。 */
 export function crossRowLabel(value: unknown) {
   const raw = typeof value === "string" ? value : String(value ?? "");
   const separator = raw.indexOf(" · ");
-  if (separator < 0) return { ref: formatB3RefOption(raw), phase: "" };
+  if (separator < 0) return { ref: l2RefLabel(raw), phase: "" };
   const phase = raw.slice(separator + 3).trim();
-  return { ref: formatB3RefOption(raw.slice(0, separator)), phase: phase === "SYSTEM" ? "系统记录" : phase === "unknown" ? "未记录阶段" : phase };
+  return { ref: l2RefLabel(raw.slice(0, separator)), phase: phase === "SYSTEM" ? "系统记录" : phase === "unknown" ? "未知" : phase };
 }
 
 /** 渠道 × 语言的一项指标。深浅按这张表里的高低，最高、最低的格子带字标出；样本过小、没有这个组合各写一种。 */

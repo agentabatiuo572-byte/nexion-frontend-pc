@@ -138,7 +138,7 @@ export function F5StatusFlow({ data, statusFilter, onStatus, pendingCount, onPen
             <tbody>
               {policy.map((item) => (
                 <Tr key={item.kind}>
-                  <Td>{KIND_LABELS[item.kind] ?? "未知奖励类型"}</Td>
+                  <Td>{KIND_LABELS[item.kind] ?? "未知"}</Td>
                   <Td align="right">{item.days ? `${item.days} 天` : "即时"}</Td>
                   <Td grow>{item.policy.includes("commission/cooling-days") ? "按团队奖励的统一冷却天数" : operatorCopyText(item.policy) || "—"}</Td>
                 </Tr>

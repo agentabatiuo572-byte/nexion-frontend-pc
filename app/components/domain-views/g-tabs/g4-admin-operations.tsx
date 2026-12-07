@@ -290,19 +290,18 @@ export default function G4AdminOperations({ ctx, refreshVersion = 0, blocked = f
         {simulationAction || <span />}
       </div>}
       <Table label="模拟成交记录" className="g4x-sim-table">
-        <thead><tr><Th>编号</Th><Th>方向</Th><Th align="right">数量</Th><Th align="right">单价（USDT）</Th><Th align="right">金额（USDT）</Th><Th>类型</Th><Th>操作者</Th>{canWrite && <Th align="right">动作</Th>}</tr></thead>
+        <thead><tr><Th>编号</Th><Th>方向</Th><Th align="right">数量</Th><Th align="right">单价（USDT）</Th><Th align="right">金额（USDT）</Th><Th>操作者</Th>{canWrite && <Th align="right">动作</Th>}</tr></thead>
         <tbody>
           {data.simulations.map((row) => <tr key={row.id}>
             <Td><Cell main={<span data-mono>{row.simulationNo}</span>} title={row.simulationNo} /></Td>
-            <Td>{sideText(row.side)}</Td>
+            <Td>{row.side === "BUY" ? "买入" : row.side === "SELL" ? "卖出" : "未知"}</Td>
             <Td align="right"><Cell num main={g4Count(String(row.quantity))} /></Td>
             <Td align="right"><Cell num main={g4Amount(String(row.unitPrice))} /></Td>
             <Td align="right"><Cell num main={g4Amount(String(row.notional))} /></Td>
-            <Td><StatusTag tone="neutral" icon={FlaskConical}>{row.recordType === "SIMULATED" ? "模拟记录" : "类型未知"}</StatusTag></Td>
             <Td><Cell main={row.operator} title={row.operator} /></Td>
             {canWrite && <Td align="right" data-fit=""><Button size="sm" disabled={blocked || readFailed || !!session && listG4DirectCommands(session.adminId).some(command => g4DirectObject(command) === `operations/simulations/${row.id}`)} onClick={() => archive(row.id, row.simulationNo)}>归档</Button></Td>}
           </tr>)}
-          {!data.simulations.length && <TableMessage columns={canWrite ? 8 : 7}>暂无模拟成交记录</TableMessage>}
+          {!data.simulations.length && <TableMessage columns={canWrite ? 7 : 6}>暂无模拟成交记录</TableMessage>}
         </tbody>
       </Table>
     </Fold>

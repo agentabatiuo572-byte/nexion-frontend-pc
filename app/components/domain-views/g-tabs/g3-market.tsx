@@ -259,9 +259,9 @@ function directConfirmation(change: G3DirectChange, value: string | undefined, o
       const approval = original ? original.request.kind === "approval" : value && runtimeApproval(value);
       return <Facts>
         {target !== undefined ? <>
-          <Fact k="选了之后"><Change from={priceMissing ? "暂不可用" : `${price(overview!.currentPrice)} USDT`} to={`${price(target)} USDT（${value} 目标价）`} /></Fact>
-          <Fact k="什么时候变">{approval ? "批准后发布，之后不再自动切换" : original ? "按原操作重试，以原结果为准"
-            : priceMissing ? RUNTIME_PRICE_UNAVAILABLE : `确认后马上按 ${value} 发布现价，之后不再自动切换`}</Fact>
+          <Fact k="选了之后"><Change from={priceMissing ? "暂不可用" : `${price(overview!.currentPrice)} USDT`} to={approval || original ? `${price(target)} USDT（${value} 目标价）` : `${price(target)} USDT（打开时读到的 ${value} 目标价）`} /></Fact>
+          <Fact k="什么时候变">{approval ? `批准后按这个目标价发布，之后不再自动切换；审批期间 ${value} 的目标价被改过会被拒绝，要重新核对后再发起` : original ? "按原操作重试，以原结果为准"
+            : priceMissing ? RUNTIME_PRICE_UNAVAILABLE : `确认后马上按 ${value} 执行时的目标价发布现价，之后不再自动切换`}</Fact>
         </> : value === "未钉住" && overview ? <>
           <Fact k="选了之后">现价不变；之后在排程已配置、没有暂停时，从 D{curDay === 7 ? loopStop ? 7 : 1 : curDay! + 1} 继续推进{curDay === 7 && loopStop ? "（D7 之后选的是停在末值）" : ""}</Fact>
         </> : <Fact k="现价">{priceMissing ? "暂不可用" : `${price(overview!.currentPrice)} USDT`}</Fact>}
@@ -984,7 +984,7 @@ function G3MarketEditor() {
   const retiredRows = ([
     { key: "volatilityPct", what: "当天配置里的波动幅度", value: volatilityOverride === null ? null : `±${pctText(volatilityOverride)}`,
       open: () => adj("volatilityPct", "波动幅度", rawValue(volatilityOverride), "") },
-    { key: "oracle", what: "内部定价或外部价格来源", value: oracle === "内部做市" ? "内部定价" : oracle === "外部喂价" ? "外部价格来源" : oracle === "—" ? null : "价格来源未知",
+    { key: "oracle", what: "内部定价或外部价格来源", value: oracle === "内部做市" ? "内部定价" : oracle === "外部喂价" ? "外部价格来源" : oracle === "—" ? null : "未知",
       open: () => openDirect({ action: "override", key: "oracle", current: oracle }) },
     { key: "deviationPct", what: "现价和外部价格相差多少算偏离", value: deviationOverride === null ? null : pctText(deviationOverride),
       open: () => adj("deviationPct", "偏离告警阈值", rawValue(deviationOverride), "") },
@@ -1054,7 +1054,7 @@ function G3MarketEditor() {
                 {(up || down) && <span className="g3-delta" data-dir={up ? "up" : "down"} title={up ? "比前一天高" : "比前一天低"}>
                   {up ? <TrendingUp size={13} aria-hidden /> : <TrendingDown size={13} aria-hidden />}<span className="rd-sr-only">{up ? "比前一天高" : "比前一天低"}</span>
                 </span>}
-                <span className="g3-num">{fieldText(field, current)}</span>
+                <span className="g3-num">{price(current)}</span>
                 {canEdit && <IconButton data-size="sm" aria-label={`修改 D${dayIndex + 1} ${FIELD_NAME[field]}`} disabledReason={lockReason(`weekly:D${dayIndex + 1}:${field}`)} onClick={() => openCurveCellMc(dayIndex, field)}><Pencil size={13} aria-hidden /></IconButton>}
               </span>
             </Td>
@@ -1102,7 +1102,7 @@ function G3MarketEditor() {
 
   const controls = [...overview.controls].sort((a, b) => (CONTROL_ORDER.indexOf(a.key) + 99) % 99 - (CONTROL_ORDER.indexOf(b.key) + 99) % 99);
   const controlCopy: Record<string, { name: string; what: string; when: string; effect: string; value: (value: string) => string }> = {
-    pin: { name: "固定生效日", what: "把价格固定在七天里的某一天，自动推进停下", when: "固定到比现价高的一天要审批，其余直接生效", effect: "固定后按那天的目标价发布现价；选「不固定」现价不变，之后在排程已配置、没有暂停时按排程推进", value: (value) => value === "未钉住" ? "不固定" : `固定在 ${value}` },
+    pin: { name: "固定生效日", what: "把价格固定在七天里的某一天，自动推进停下", when: "固定到比现价高的一天要审批，其余直接生效", effect: "固定后按那天的目标价发布现价；选「不固定」现价不变，之后在排程已配置、没有暂停时按排程推进", value: (value) => value === "未钉住" ? "不固定" : value },
     schedule: { name: "自动按日推进", what: "每天几点切换到下一天的目标价，时区写在时刻后面，不写按 UTC", when: "已有排程直接保存，从下一次排程时刻起按新时间；第一次配置要另一位超级管理员批准", effect: "只改切换时间，现价不当场变；同一个 UTC 日期最多推进一次", value: (value) => value === "" ? "未配置" : value },
     loop: { name: "D7 之后", what: "七天走完后回到 D1 循环，还是一直用 D7", when: "确认后立即保存，到 D7 之后的那次推进才用上", effect: "只决定 D7 之后怎么走，现价不变；停在末值不是暂停", value: (value) => value },
   };
@@ -1138,7 +1138,7 @@ function G3MarketEditor() {
             <p>和计划价差多少：（现价 − 今天计划价）÷ 今天计划价。现价 {priceMissing ? "—" : `${price(overview.currentPrice)} USDT`}，今天 D{curDay} 计划价 {price(todayTarget)} USDT。</p>
           </>} />
         <Stat tone={paused || runtimeStatus.tone === "warn" ? "warn" : "role-3"} icon={paused ? PauseCircle : pinned ? PinIcon : Activity} label="运行方式" value={runtimeStatus.label}
-          sub={`今天 D${curDay} / 7 · ${scheduleMissing ? "自动推进未配置" : schedV}`}
+          sub={`今天 D${curDay} / 7${scheduleMissing && !paused && !pinned ? "" : ` · ${scheduleMissing ? "自动推进未配置" : schedV}`}`}
           explain="暂停优先，其次固定，再次按排程推进。排程实际执行了没有，看「运行方式」里的排程执行情况。" />
         <Stat tone="role-4" icon={Star} label="本周最高目标价" value={price(peak)} unit="USDT"
           sub={peakDay >= 0 ? `D${peakDay + 1}` : undefined}
@@ -1182,7 +1182,10 @@ function G3MarketEditor() {
                 {paused ? <>
                   <StatusTag tone="warn" icon={PauseCircle}>已暂停</StatusTag>
                   <span className="g3-subnote">按最后一次正式发布的价格结算</span>
-                </> : <StatusTag tone="ok">自动变化中</StatusTag>}
+                </> : pinned || scheduleMissing ? <>
+                  <StatusTag tone="warn" icon={pinned ? PinIcon : TriangleAlert}>{runtimeStatus.label}</StatusTag>
+                  <span className="g3-subnote">仍每 5 分钟采样，不自动切换到下一天</span>
+                </> : <StatusTag tone="ok">{runtimeStatus.label}</StatusTag>}
                 <ObjectTag state={OBJECT_STATES.paused} />
               </span>}
               action={allowed("finprod_g3_engine_pause_toggle") || hasRecovery("paused") ? (describedBy) => (

@@ -39,7 +39,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
-import { BODY_SENT, campaignQuantity, CampaignCard, CampaignStatusTag, CapCard, chars, I3PendingCapNotice, I3RecoveryNotice, LANG_NAME, NotificationPreview, quantityText, reachLabel, ScheduleItem, sentWindow, deliveryGap, splitBody, TIER, TierTag, TITLE_SENT, whenText, type CampaignRow, type I3RecoveryRow, type Lang, type TierK } from "./i3-parts";
+import { BODY_SENT, campaignQuantity, CampaignCard, CampaignStatusTag, CapCard, chars, I3PendingCapNotice, I3RecoveryNotice, LANG_NAME, NotificationPreview, quantityText, reachLabel, ScheduleItem, sentWindow, deliveryGap, splitBody, TIER, TITLE_SENT, whenText, type CampaignRow, type I3RecoveryRow, type Lang, type TierK } from "./i3-parts";
 import { amountDisplay } from "@/lib/format";
 import { LeaveDialog } from "./i5-writes";
 import { compareH3Decimal, h3Decimal } from "@/lib/admin/h3-contract";
@@ -274,7 +274,8 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
   const CAP_TIERS = data?.capRules ?? [];
   const AUDIENCE_CATALOG = data?.audienceCatalog;
   const DELIVERY_CATALOG = data?.deliveryCatalog;
-  const kindLabel = (kind: string) => DELIVERY_CATALOG?.kinds.find((option) => option.value === kind)?.label ?? "类型未知";
+  /** 前面已有「类型」「通知类型」字样的地方传 "未知"，不再写「类型未知」（05 TX-40）。 */
+  const kindLabel = (kind: string, unknown = "类型未知") => DELIVERY_CATALOG?.kinds.find((option) => option.value === kind)?.label ?? unknown;
   const SWIPE_ROWS = data?.swipeRoutes ?? [];
   const readBarrier = useRef(data);
   const latestRead = useRef(data);
@@ -685,7 +686,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
     let rebuild: (() => void) | undefined;
     let lead: string | undefined;
     const reopen = (task: () => void, value?: string) => () => { prefill.current = { reason: requested.reason, value }; task(); prefill.current = null; };
-    const stateText = (row?: { status?: string; st?: string; schedule: string }) => row ? `${STATUS_TEXT[(row.status ?? row.st) as CampaignRow["st"]] ?? "状态未知"}${row.schedule ? ` · ${row.schedule}` : ""}` : "没有了";
+    const stateText = (row?: { status?: string; st?: string; schedule: string }, unknown = "状态未知") => row ? `${STATUS_TEXT[(row.status ?? row.st) as CampaignRow["st"]] ?? unknown}${row.schedule ? ` · ${row.schedule}` : ""}` : "没有了";
     const campaignId = requested.editing?.id ?? requested.scheduleRow?.id ?? campaignCommand?.target ?? "";
     const now = latestRows.find((row) => row.id === campaignId);
     const live = CAMPAIGNS.find((row) => row.id === campaignId);
@@ -708,8 +709,8 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
         const part = (value?: string) => value === undefined ? { title: undefined, body: undefined } : splitNotificationBody(value);
         const routeName = (href: string) => retiredCta(href) ? `${retiredCta(href)}（已停用）` : DELIVERY_CATALOG?.ctaRoutes.find((option) => option.value === href)?.label ?? href;
         const languageName = (value: string) => AUDIENCE_CATALOG?.languages.find((option) => option.value === value)?.label ?? value;
-        rows = [...inGroup("基本信息", [conflictRow("状态", stateText(now), "草稿"), conflictRow("名称", now?.name, form.name),
-          conflictRow("通知类型", now ? kindLabel(now.kind) : undefined, kindLabel(form.kind)),
+        rows = [...inGroup("基本信息", [conflictRow("状态", stateText(now, "未知"), "草稿"), conflictRow("名称", now?.name, form.name),
+          conflictRow("通知类型", now ? kindLabel(now.kind, "未知") : undefined, kindLabel(form.kind, "未知")),
           conflictRow("优先级", now ? TIER[now.tier].label : undefined, TIER[form.tier].label),
           conflictRow("点了去哪", now && routeName(now.ctaHref), routeName(form.ctaHref)),
           conflictRow("按钮文字", now?.ctaLabel, DELIVERY_CATALOG?.ctaRoutes.find((option) => option.value === form.ctaHref)?.label),
@@ -736,7 +737,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       } else if (requested.scheduleRow) {
         columns = ["现在", "你填的"];
         rebuildLabel = "按最新的重新填写";
-        rows = [conflictRow("状态", stateText(now), "草稿"), conflictRow("发送时间", now?.schedule, requested.scheduledAt?.replace("T", " ")),
+        rows = [conflictRow("状态", stateText(now, "未知"), "草稿"), conflictRow("发送时间", now?.schedule, requested.scheduledAt?.replace("T", " ")),
           conflictRow("中文内容", now?.bodyZh, requested.scheduleRow.bodyZh)];
         rows[0].changed = !!now && now.status !== "draft";
         if (!gone && now && now.status !== "draft") gone = `这条通知现在是${stateText(now)}，不能再排期。`;
@@ -748,8 +749,8 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
         const routeName = (href?: string) => href === undefined ? undefined : retiredCta(href) ? `${retiredCta(href)}（已停用）` : DELIVERY_CATALOG?.ctaRoutes.find((option) => option.value === href)?.label ?? href;
         const budget = (row?: NotificationCampaignRow) => row?.budget === null || row?.budget === undefined ? undefined : `${row.budget} USD`;
         // 别人改的可能是名称、预算这些，不只状态和正文；只比两项会出现「两边一样」却被拒。
-        rows = [conflictRow("状态", opened ? stateText(opened) : "—", stateText(now)), conflictRow("名称", opened?.name, now?.name),
-          conflictRow("通知类型", opened && kindLabel(opened.kind), now && kindLabel(now.kind)),
+        rows = [conflictRow("状态", opened ? stateText(opened, "未知") : "—", stateText(now, "未知")), conflictRow("名称", opened?.name, now?.name),
+          conflictRow("通知类型", opened && kindLabel(opened.kind, "未知"), now && kindLabel(now.kind, "未知")),
           conflictRow("优先级", opened && TIER[opened.tier]?.label, now && TIER[now.tier]?.label),
           conflictRow("发给谁", opened?.audience, now?.audience), conflictRow("点了去哪", routeName(opened?.ctaHref), routeName(now?.ctaHref)),
           budgetConflictRow(budget(opened), budget(now)), conflictRow("中文内容", opened?.bodyZh, now?.bodyZh),
@@ -839,7 +840,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
         const budget = (value: string | number | null | undefined) => value == null ? "" : `${amountDisplay(value)} USD`;
         const changes: Array<[string, string, string]> = [
           ["名称", editing.name, payload.name],
-          ["通知类型", kindLabel(editing.kind), kindLabel(payload.kind)],
+          ["通知类型", kindLabel(editing.kind, "未知"), kindLabel(payload.kind, "未知")],
           ["优先级", TIER[editing.tier].label, TIER[payload.tier].label],
           ["点了去哪", ctaLabelOf(editing.ctaHref), ctaLabelOf(payload.ctaHref)],
           ["按钮文字", editing.ctaLabel, payload.ctaLabel ?? ""],
@@ -1135,7 +1136,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
         <h3 className="i3-group-title" id={`i3-group-${key}`}>{iconOf(icon)}{title}<span className="i3-group-count">{`${rows.length} 条`}</span></h3>
         <div className="i3-cards">
           {(limited ? rows.slice(0, GROUP_PREVIEW) : rows).map((row) => (
-            <CampaignCard key={row.id} row={row} kindLabel={kindLabel(row.kind)} selected={row.id === detail?.id} onOpen={() => setDetail(row)} actions={renderActions(row)} alert={retiredCta(row.ctaHref) ? RETIRED_CTA_FIX[liveSt(row)] : undefined} statusLabel={blockedSchedule(row) ? RETIRED_SCHEDULE_STATUS : undefined} />
+            <CampaignCard key={row.id} row={row} kindLabel={kindLabel(row.kind)} selected={row.id === detail?.id} onOpen={() => setDetail(row)} actions={renderActions(row)} alert={retiredCta(row.ctaHref) ? RETIRED_CTA_FIX[liveSt(row)] : undefined} />
           ))}
         </div>
         {limited && <Button variant="ghost" size="sm" onClick={() => setStFlt(key)}>{`显示全部 ${rows.length} 条`}</Button>}
@@ -1205,7 +1206,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       </StatBand>
 
       <Panel title="通知活动" icon={Bell} tone="role-3" data-proof="i3-campaign-list" sub={`${filtered.length} 条 · 时间为${businessZone().label}`}
-        explain="按状态分组：等着发的按发送时间排，最近要发的在前；其余按建立时间，新的在前。点卡片看内容和详情。">
+        explain="按状态分组；除了等着发的，其余按建立时间，新的在前。点卡片看内容和详情。">
         <FilterBar scope={<Segments label="按状态筛选" value={stFlt} onChange={setStFlt} items={ST_FLT.map(([value, label]) => ({ value, label, count: countOf(value) }))} />}
           sort={<span className="rd-filter-result">等着发的按时间排，最近的在前</span>} />
         {listEmpty
@@ -1259,10 +1260,10 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
               <thead><tr><Th>通知类型</Th><Th>没设「点了去哪」时左滑去</Th></tr></thead>
               <tbody>
                 {Object.entries(KIND_DEFAULT_ROUTE).map(([kind, href]) => (
-                  <Tr key={kind}><Td>{kindLabel(kind)}</Td><Td grow>{ctaLabelOf(href)}</Td></Tr>
+                  <Tr key={kind}><Td>{kindLabel(kind, "未知")}</Td><Td grow>{ctaLabelOf(href)}</Td></Tr>
                 ))}
-                <Tr><Td>{kindLabel("staking")}</Td><Td grow><span className="i3-weak">不跳转（质押页已下线）</span></Td></Tr>
-                <Tr><Td>{kindLabel("system")}</Td><Td grow><span className="i3-weak">不跳转（系统通知左滑不跳）</span></Td></Tr>
+                <Tr><Td>{kindLabel("staking", "未知")}</Td><Td grow><span className="i3-weak">不跳转（质押页已下线）</span></Td></Tr>
+                <Tr><Td>{kindLabel("system", "未知")}</Td><Td grow><span className="i3-weak">不跳转（系统通知）</span></Td></Tr>
               </tbody>
             </Table>
           </section>
@@ -1276,9 +1277,9 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
                   const destination = ctaLabelOf(route);
                   return (
                     <Tr key={r.kind}>
-                      <Td>{DELIVERY_CATALOG?.kinds.find((option) => option.value === r.kind)?.label ?? "未识别的通知类型"}</Td>
+                      <Td>{DELIVERY_CATALOG?.kinds.find((option) => option.value === r.kind)?.label ?? "未知"}</Td>
                       <Td>{!route || route === "-" || route.startsWith("—") ? <span className="i3-weak">不跳转</span>
-                        : <span data-mono="">{destination === route ? "跳转待核对" : destination.replace(/\bGenesis\b/g, "创世节点")}</span>}</Td>
+                        : <span data-mono="">{destination === route ? "待核对" : destination.replace(/\bGenesis\b/g, "创世节点")}</span>}</Td>
                       <Td grow>{operatorCopyText(r.note).replace(/\s*-\s*system kind\s*/i, "：系统通知").replace(/\s*->\s*/g, " → ")}</Td>
                     </Tr>
                   );
@@ -1342,7 +1343,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       {/* ===== 排期 ===== */}
       {scheduleRow && (canSendCampaign(scheduleRow) || !!schedulePendingKey) && (
         <Modal title="排期发送" icon={CalendarClock}
-          sub={<><StatusTag tone={retiredCta(scheduleRow.ctaHref) ? "warn" : "progress"} filled>{retiredCta(scheduleRow.ctaHref) ? RETIRED_SCHEDULE_STATUS : "到点自动发送"}</StatusTag><StatusTag tone="neutral">发出前可以取消</StatusTag></>}
+          sub={<><StatusTag tone={retiredCta(scheduleRow.ctaHref) ? "warn" : "progress"} filled>{retiredCta(scheduleRow.ctaHref) ? RETIRED_SCHEDULE_STATUS : "到点自动发送"}</StatusTag></>}
           busy={submitting} dirty={!!(scheduledAt || scheduleReason || scheduleVerified)}
           onClose={() => { if (!submitting) setScheduleRow(null); }}
           footer={<>
@@ -1357,7 +1358,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
             <Fact k="发给谁">{scheduleRow.audience}</Fact>
             {retiredCta(scheduleRow.ctaHref) && <Fact k="点了去哪" tone="warn">{`${retiredCta(scheduleRow.ctaHref)}（已停用）`}</Fact>}
             <Fact k="优先级" tone={scheduleRow.tier === "critical" ? "danger" : undefined}>{`${I3_TIER_STATE[scheduleRow.tier][0]}${scheduleRow.tier === "critical" ? "（不看用户的通知设置）" : ""}`}</Fact>
-            <Fact k="能不能撤">发出前可以取消，取消后不能再排期；发出后撤不回</Fact>
+            <Fact k="能否撤销" tone="warn">发出前可以取消，取消后不能再排期；发出后撤不回</Fact>
           </Facts>
           {scheduleRow.reach.trim() === "0" && <Notice tone="warn">保存时估算是 0 人。排期时会重新估算，还是 0 人就排不上。</Notice>}
           <Field label={`发送时间（${businessZone().label}）`} required help="要晚于现在。到点后自动发出，排队多时会晚；按那时符合条件的用户发送。">
@@ -1382,18 +1383,18 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
           const fallbackRoute = KIND_DEFAULT_ROUTE[c.kind];
           return <>
             <div className="rd-toolbar i3-detail-read">
-              <span>{`${readStamp || "—"} · 详情是这一刻的列表内容`}</span>
+              <span>{readStamp || "—"}</span>
               <Button variant="ghost" size="sm" loading={contentLoading} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void actions.reloadIContent()}>刷新</Button>
             </div>
             {!shownDetail && <Notice tone="warn">刷新后的列表里没有这条了，可能已被删除。下面是之前读到的内容。</Notice>}
             {retiredCta(c.ctaHref) && RETIRED_CTA_FIX[liveSt(c)] && <Notice tone="warn">{`${RETIRED_CTA_FIX[liveSt(c)]}。`}</Notice>}
             <Facts>
               <Fact k={reachLabel(c)} lead unit={campaignQuantity(c, "reach") === "—" ? undefined : "人"}>{campaignQuantity(c, "reach")}</Fact>
-              <Fact k="状态"><CampaignStatusTag st={liveSt(c)} label={blockedSchedule(c) ? RETIRED_SCHEDULE_STATUS : undefined} /></Fact>
+              <Fact k="状态"><CampaignStatusTag st={liveSt(c)} /></Fact>
               <Fact k="发送">{c.st === "scheduled" || c.st === "sent" && c.deliveryFacts?.complete ? `${whenText(c)}（${businessZone().label}）` : whenText(c)}</Fact>
               <Fact k="发给谁">{c.audience}</Fact>
-              <Fact k="优先级"><TierTag tier={c.tier} /></Fact>
-              <Fact k="类型">{kindLabel(c.kind)}</Fact>
+              <Fact k="优先级"><StatusTag tone={TIER[c.tier].tone} icon={TIER[c.tier].icon}>{TIER[c.tier].label}</StatusTag></Fact>
+              <Fact k="类型">{kindLabel(c.kind, "未知")}</Fact>
             </Facts>
             <section className="i3-detail-block" aria-label="通知内容">
               <div className="i3-detail-head">
@@ -1418,8 +1419,8 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
                 ? <Fact k="点了去哪" tone="warn">{`${retiredCta(c.ctaHref)}（已停用）`}</Fact>
                 : retiredCta(c.ctaHref)
                 ? <Fact k="点了去哪" tone="warn">{`${retiredCta(c.ctaHref)}：${RETIRED_CTA_NOTE}`}<Explain label="已下线的去向" content="App 里不再显示这个按钮，点通知只标已读。原来存的去向照原样留在这条活动里。" /></Fact>
-                : <Fact k="点了去哪">{c.ctaHref ? ctaLabelOf(c.ctaHref) : "无跳转（点了只标已读）"}</Fact>}
-              <Fact k="左滑">{c.kind === "system" ? "不跳转（系统通知左滑不跳）" : retiredWalletCta(c.ctaHref) ? RETIRED_WALLET_LABEL : retiredCta(c.ctaHref) ? "不跳转（设的页面已下线）" : c.ctaHref ? `去「${ctaLabelOf(c.ctaHref)}」` : fallbackRoute ? `去「${ctaLabelOf(fallbackRoute)}」（按类型默认）` : c.kind === "staking" ? "不跳转（质押页已下线）" : "不跳转"}</Fact>
+                : <Fact k="点了去哪">{c.ctaHref ? ctaLabelOf(c.ctaHref) : "无（点了只标已读）"}</Fact>}
+              <Fact k="左滑">{c.kind === "system" ? "不跳转（系统通知）" : retiredWalletCta(c.ctaHref) ? RETIRED_WALLET_LABEL : retiredCta(c.ctaHref) ? "不跳转（设的页面已下线）" : c.ctaHref ? `去「${ctaLabelOf(c.ctaHref)}」` : fallbackRoute ? `去「${ctaLabelOf(fallbackRoute)}」（按类型默认）` : c.kind === "staking" ? "不跳转（质押页已下线）" : "不跳转"}</Fact>
               <Fact k="预算">{budget === undefined || budget === "null" ? "—" : `${amountDisplay(budget)} USD（只记录，不扣款、不发奖）`}</Fact>
             </Facts>
             {c.tier === "critical" && <Notice tone="neutral">紧急通知不看用户的通知设置，也不按保留上限清理。</Notice>}

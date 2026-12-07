@@ -578,7 +578,7 @@
 .j2-page .j2-country-table th:nth-child(1) { width: 18%; }
 .j2-page .j2-country-table th:nth-child(2) { width: 88px; }
 .j2-page .j2-country-table th:nth-child(3) { width: 128px; }
-.j2-page .j2-country-table th:nth-child(4) { width: 132px; }
+.j2-page .j2-country-table th:nth-child(4) { width: 172px; }  /* 列头「按账户国家 · 余额（USDT）」不折行放得下 */
 .j2-page .j2-country-table th:nth-child(5) { width: 160px; }
 
 /* 拦截记录 */

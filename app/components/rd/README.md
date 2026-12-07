@@ -102,6 +102,7 @@ import { RdPage, PageHeader, Conclusion, StatBand, Stat, Panel } from "@/app/com
 
 - 状态 `ok`、`warn`、`danger`、`progress`、`done`、`neutral`：这件事现在怎么样。已结束用 `done`，不用 `ok`；列表的默认状态（要处理列表里的待审核）用 `neutral`，颜色留给例外行（VS-21）。
 - 角色 `role-1` 金（持有的钱）、`role-2` 青（往来的钱和物）、`role-3` 紫（人和时限）、`role-4` 品红（规则给的数）、`role-other` 灰：页内的数字和图标底。常见数字的槽位看 VS-12。
+- 列表格子的类别色（VS-17）：数字或短词加 `rd-cat-hold`（金，持有的钱）、`rd-cat-flow`（青，往来的钱）、`rd-cat-level`（紫，等级），值是 0 再加 `rd-cat-zero`（同色淡一档）；单位、笔数、「—」「无」不加。哪类列用哪个色看 VS-17 的表。
 - 域色 `money`、`users`、`devices`、`risk`、`system`：只用在侧栏和表头小图标（`Th` 的 `tone`）。内容区的数字和图标底不用它。
 - 等级色阶 `level-1`…`level-4`，五档 `level-1`…`level-5`（`LevelTone`，`levelTone(第几个)` 取值）：同一金色相由浅到深，只表示「第几级」，不表示好坏和收益高低。只给小图形（格、柱、段），等级名和数字仍是文字色；图标底、状态标签、`Stat` 的数字不收它。五档的取值和四档不同，外层要有 `data-levels="5"`，`LevelStrip`、`StepBar`、`ScaleBar` 自己会挂，页面不用管。
 

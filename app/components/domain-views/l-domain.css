@@ -453,10 +453,9 @@
 .l3-page .l3-caliber { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .l3-page .l3-trend { display: flex; flex-direction: column; gap: var(--rd-space-2); padding-top: var(--rd-space-3); border-top: 1px solid var(--rd-line); }
 
-/* 涨跌只给方向一个弱色：涨是正文色，跌是警示色；0 和「—」弱化 */
+/* 较上期、差额这类带正负号的差：涨跌都用正文色、保留正负号，不按正负上色（06 VS-11、VS-16）；0 和「—」弱化。要人注意的是覆盖率和红线，不靠这里 */
 .l3-page .l3-delta { font-variant-numeric: tabular-nums; color: var(--rd-text-2); }
-.l3-page .l3-delta[data-dir="up"] { color: var(--rd-text); }
-.l3-page .l3-delta[data-dir="down"] { color: var(--rd-warn); }
+.l3-page .l3-delta[data-dir] { color: var(--rd-text); }
 
 /* 收入表：名称列吃掉剩下的宽度，数字列按内容 */
 .l3-page .l3-revenue-table { width: 100%; }

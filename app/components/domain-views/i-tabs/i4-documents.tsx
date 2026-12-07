@@ -347,7 +347,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
                 ? <Notice tone="neutral">{editorError}</Notice>
                 : <Notice tone="danger" title={editor.mode === "upload" ? "这次没有上传" : "这次没有恢复"}>{editorError}</Notice>)}
           <Facts>
-            <Fact k={conflicted ? "你打开时用的" : "现在用的"}>{editor.document.source === "UPLOADED" ? "已上传的文件" : "默认文件"}</Fact>
+            <Fact k={conflicted ? "你打开时用的" : "现在用的"}>{editor.document.source === "UPLOADED" ? "上传的文件" : "默认文件"}</Fact>
             <Fact k="文件"><span title={editor.document.fileName} data-user-content="">{editor.document.fileName}</span></Fact>
             {editor.mode === "restore" && <Fact k="恢复成">随系统发布的默认文件</Fact>}
             {pendingFile && <Fact k="原上传的文件"><span data-user-content="" title={`SHA256 ${pendingFile.sha256}`}>{`${pendingFile.name} · ${sizeText(pendingFile.size)} · 指纹 ${pendingFile.sha256.slice(0, 12)}…`}</span></Fact>}

@@ -84,7 +84,7 @@ export function F3SettlementDrawer({ row, state, nav, onClose }: {
         <Panel plain headingLevel={3} title="全平台封顶"
           explain="这一期全平台应发超过封顶时按比例缩减，缩减的不补发。已用和封顶是这个结算期全平台的数，自动和手动结算共用。">
           <Facts>
-            <Fact k="这一笔缩减">{row.platformReductionPct === null ? NONE : Number(row.platformReductionPct) === 0 ? "未缩减" : reductionText(row.platformReductionPct)}</Fact>
+            <Fact k="这一笔缩减">{row.platformReductionPct === null ? NONE : Number(row.platformReductionPct) === 0 ? "0%" : reductionText(row.platformReductionPct)}</Fact>
             <Fact k="该期已用">{money(row.platformUsedUsdt) ?? NONE}</Fact>
             <Fact k="该期封顶">{money(row.platformCapUsdt) ?? NONE}</Fact>
           </Facts>

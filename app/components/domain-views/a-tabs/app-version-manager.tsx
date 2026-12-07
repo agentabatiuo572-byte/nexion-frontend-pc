@@ -83,8 +83,8 @@ function Preview({ state, language }: { state: PlatformUpdates; language: Langua
         </Notice>
         <Facts>
           {policy.updateType === "package" ? <>
-            <Fact k="必须更新">{policy.minBuild === 1 ? "无此区间" : `小于 ${policy.minBuild}`}</Fact>
-            <Fact k="可以稍后更新">{policy.minBuild === policy.latestBuild ? "无此区间" : `${policy.minBuild} 至 ${policy.latestBuild - 1}`}</Fact>
+            <Fact k="必须更新">{policy.minBuild === 1 ? "无" : `小于 ${policy.minBuild}`}</Fact>
+            <Fact k="可以稍后更新">{policy.minBuild === policy.latestBuild ? "无" : `${policy.minBuild} 至 ${policy.latestBuild - 1}`}</Fact>
             <Fact k="已是最新版本">{policy.latestBuild} 及以上</Fact></> : <>
             <Fact k="适用安装包构建号">{policy.minNativeBuild} 至 {policy.maxNativeBuild}</Fact>
             <Fact k="最新资源构建号">{policy.latestBuild}</Fact></>}
@@ -287,7 +287,7 @@ export function AppVersionManager() {
         <Table label="平台版本"><thead><tr><Th>平台</Th><Th>线上版本</Th><Th align="right">线上构建号</Th><Th align="right">最低支持构建号</Th><Th>发布进度</Th><Th sticky="end">操作</Th></tr></thead>
           <tbody>{platformKeys.map(key => { const row = records[key], Icon = key === "android" ? Bot : Smartphone; return <Tr key={key} selected={key === platform}>
             <Td><span className="av-name"><Icon size={16} />{platforms[key]}</span></Td>
-            <Td>{row ? row.live?.versionName ?? "无策略" : "—"}</Td><Td align="right">{row?.live?.latestBuild ?? "—"}</Td><Td align="right">{row ? livePolicies(row).package?.minBuild ?? "—" : "—"}</Td>
+            <Td>{row ? row.live?.versionName ?? "无" : "—"}</Td><Td align="right">{row?.live?.latestBuild ?? "—"}</Td><Td align="right">{row ? livePolicies(row).package?.minBuild ?? "—" : "—"}</Td>
             <Td>{row ? stage(row) : errors[key] ? "读取失败" : "读取中"}{pendingByPlatform[key] && !busyByPlatform[key] && <StatusTag tone="warn">结果待确认</StatusTag>}</Td>
             <Td sticky="end"><Button size="sm" variant="ghost" aria-label={`查看 ${platforms[key]} 策略`} aria-pressed={platform === key} onClick={() => setPlatform(key)}>{platform === key ? "当前平台" : "查看策略"}</Button></Td>
           </Tr>; })}</tbody></Table>
