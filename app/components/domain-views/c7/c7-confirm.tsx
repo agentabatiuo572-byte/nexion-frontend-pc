@@ -24,7 +24,7 @@
  * - 操作备注按 OP-21 数可见字；最多 200 字，超过的输不进去。
  */
 import { useState, type ReactNode } from "react";
-import { Clock, ShieldCheck, TriangleAlert } from "lucide-react";
+import { ShieldCheck, TriangleAlert } from "lucide-react";
 import { Button, Fact, Facts, IrreversibleTag, Modal, Notice, StatusTag } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { C7_NOTE_MAX, C7_TEXT } from "./c7-text";
@@ -84,7 +84,7 @@ export function C7Confirm({
       title={title}
       icon={red ? TriangleAlert : ShieldCheck}
       tone={red ? "danger" : "neutral"}
-      sub={<>{effect ?? <StatusTag tone="progress" icon={Clock} filled>{C7_TEXT.effectNow}</StatusTag>}{irreversible && <IrreversibleTag />}</>}
+      sub={<>{effect ?? <StatusTag tone="progress" filled>{C7_TEXT.effectNow}</StatusTag>}{irreversible && <IrreversibleTag />}</>}
       busy={submitting}
       returnFocus={returnFocus}
       onClose={onCancel}

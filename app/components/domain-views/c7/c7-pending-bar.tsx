@@ -15,9 +15,9 @@
  */
 import { useState, type ReactNode } from "react";
 import { Ban, ChevronRight, CircleCheck, CircleDot, Clock, TriangleAlert, type LucideIcon } from "lucide-react";
-import { Button, Fact, Facts, Fold, ListTime, Notice, StatusTag, type StateTone } from "@/app/components/rd";
+import { Button, Fact, Facts, Fold, Notice, StatusTag, type StateTone } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
-import { recoveryTitle } from "@/app/components/domain-views/recovery-panel";
+import { fullTitle, recoveryTitle, SentLine } from "@/app/components/domain-views/recovery-panel";
 import { C7_TEXT } from "./c7-text";
 import "./c7.css";
 
@@ -40,13 +40,13 @@ type Base = {
 };
 export type C7PendingItem = Base & ({ state: GenericState; line?: string } | { state: SpecificState; line: string });
 
-const STATES: Record<C7PendingState, { label: string; tone: StateTone; icon: LucideIcon; line?: string; actions: readonly C7PendingAction[] }> = {
+const STATES: Record<C7PendingState, { label: string; tone: StateTone; icon: LucideIcon; line?: string; actions: readonly C7PendingAction[]; queryLabel?: string }> = {
   unknown: { label: "结果未知", tone: "warn", icon: TriangleAlert, line: C7_TEXT.unknownLine, actions: ["query"] },
   querying: { label: "查询中", tone: "progress", icon: Clock, line: "正在查询原操作…", actions: ["query"] },
   succeeded: { label: "已成功", tone: "ok", icon: CircleCheck, actions: ["release"] },
   rejected: { label: "被拒绝", tone: "neutral", icon: CircleDot, actions: ["reconfirm"] },
   failed: { label: "系统记为失败", tone: "warn", icon: TriangleAlert, actions: ["open-logs", "verify-release"] },
-  processing: { label: "还在执行", tone: "progress", icon: Clock, line: "稍后再查，执行完之前不要重试。", actions: ["query"] },
+  processing: { label: "还在执行", tone: "progress", icon: Clock, line: "稍后再查，执行完之前不要重试。", actions: ["query"], queryLabel: "再查一次" },
   "not-found": { label: "没有查到", tone: "warn", icon: TriangleAlert, actions: ["query", "retry"] },
   "retry-rejected": { label: "重试被拒绝", tone: "danger", icon: Ban, actions: ["verify-release"] },
   expired: { label: "已过期", tone: "warn", icon: TriangleAlert, line: "已超过 24 小时，不能再重试，请到「操作记录」按操作编号核对。", actions: ["query"] },
@@ -98,14 +98,17 @@ export function C7PendingBar({ items, canWrite, onAction }: {
               <div className="fund-row-line">
                 <button type="button" className="fund-row-toggle" aria-expanded={expanded} aria-controls={id}
                   onClick={() => setClosed((keys) => expanded ? [...keys, item.key] : keys.filter((key) => key !== item.key))}>
-                  <ChevronRight className="fund-row-chevron" size={14} aria-hidden /><span className="fund-row-title">{item.object}</span>
+                  <ChevronRight className="fund-row-chevron" size={14} aria-hidden /><span className="fund-row-title" ref={fullTitle}>{item.object}</span>
                 </button>
                 <StatusTag tone={meta.tone} icon={meta.icon}>{meta.label}</StatusTag>
-                <span className="fund-row-text">{item.createdAt !== undefined && <><ListTime value={item.createdAt} /> 提交，</>}{line}</span>
+                <span className="fund-row-text">{item.createdAt !== undefined ? <SentLine createdAt={item.createdAt} line={line} /> : line}</span>
                 <span className="fund-row-actions">
-                  {actions.map((action) => item.state === "querying"
-                    ? <Button key={action} size="sm" loading loadingText="查询中…">{ACTION_LABEL[action]}</Button>
-                    : <Button key={action} size="sm" onClick={() => onAction(item, action)}>{ACTION_LABEL[action]}</Button>)}
+                  {actions.map((action) => {
+                    const label = action === "query" && meta.queryLabel ? meta.queryLabel : ACTION_LABEL[action];
+                    return item.state === "querying"
+                      ? <Button key={action} size="sm" loading loadingText="查询中…">{label}</Button>
+                      : <Button key={action} size="sm" onClick={() => onAction(item, action)}>{label}</Button>;
+                  })}
                 </span>
               </div>
               {expanded && (
