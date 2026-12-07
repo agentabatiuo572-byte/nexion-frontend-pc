@@ -415,6 +415,10 @@ export function M6Leaderboard() {
     ? effectiveStart : data && !data.dateRange && dataStart && data.rankMonth === oldest?.month && period.from <= dataStart.day ? dataStart : undefined;
   /** 当前绑定客户不分时间段，沿用日变化。 */
   const showMovement = !rangeAvailable || board === "customers" || range.preset === "thisMonth";
+  /** 「清除筛选」可用：时间段不是「本月」（点过的「本月」也算默认）、范围不是全员榜、币种不是 USDT，或有已提交的搜索。当前绑定客户页签上时间段置灰，不算条件（ST-22）。 */
+  const filtered = board !== "customers" && range.preset !== "thisMonth" || query.scope !== "all" || query.currency !== "USDT" || !!query.keyword;
+  // WIRE: 清除筛选（ST-22，一键回默认并重新查询）：时间段回 DEFAULT_RANGE 并收起自定义草稿（当前绑定客户页签上记住的时间段也一起回「本月」），范围回全员榜、去掉 groupId，币种回 USDT，清掉已提交的搜索和搜索框，回第 1 页、不带旧版本重读；网址照常由写网址的 effect 改。「清除搜索」保留，只清姓名。
+  const clearFilters = () => undefined;
   const definition = (rangeAvailable ? BOARD_DEFINITION_RANGE : BOARD_DEFINITION)[board];
   const excludedFirstPayments = data?.excludedFirstPaymentCustomerCount;
   const superAdmin = session?.role === "superadmin" || session?.role === "super";
@@ -467,7 +471,7 @@ export function M6Leaderboard() {
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
       <div {...tabs.panel(board)} className="m6-board">
-        {rangeAvailable ? <FilterBar onSubmit={rangeDraft.open && board !== "customers" ? applyRange : undefined} action={<></>}
+        {rangeAvailable ? <FilterBar onSubmit={rangeDraft.open && board !== "customers" ? applyRange : undefined} action={<></>} onClear={clearFilters} canClear={filtered}
           sort={<span className="m6-board-line">{definition.line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={definition.rows} /></span>}
           notice={rangeDraft.open && board !== "customers" && draftProblem ? `${draftProblem}这次没有查询。` : undefined}
           scope={board === "customers"

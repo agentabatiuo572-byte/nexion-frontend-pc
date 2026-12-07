@@ -154,8 +154,8 @@ export function Podium({ rows, total, status, onOpen, onViewAll, positiveOnly = 
   onViewAll: () => void;
 }) {
   const more = rows.length ? Math.max(0, total - rows.length) : 0;
-  // 只有 1、2 位成绩大于 0 时，卡片照三张的宽度排，空出来的位置写一句为什么（版面不塌，也不造假卡）。
-  const rest = positiveOnly && rows.length > 0 && rows.length < 3 && participants > rows.length
+  // 只有 1、2 位成绩大于 0 时，卡片照三张的宽度排，空出来的位置写一句为什么（版面不塌，也不造假卡）；参榜的只有这一两位时也一样（PRD「前三名」，12-08 补定）。
+  const rest = positiveOnly && rows.length > 0 && rows.length < 3
     ? board === "customers" ? "其余客服还没有绑定客户" : "其余客服这段时间还没有业绩" : undefined;
   const list = <ol className="m6-podium" data-count={rows.length}>
         {rows.map((row) => {
@@ -175,7 +175,10 @@ export function Podium({ rows, total, status, onOpen, onViewAll, positiveOnly = 
   return <Panel title="前三名" icon={Trophy} tone="role-1" className="m6-podium-panel"
     explain={positiveOnly ? "同一版榜单里成绩大于 0 的前三个名次；成绩相同的并列，最多列 4 位。" : "同一版榜单里成绩最好的前三个名次；成绩相同的并列，最多列 4 位。"}>
     {status.kind === "loading" ? <BlockState state="loading" title="正在加载前三名…" />
-      : rows.length === 0 ? <BlockState state="empty" title={positiveOnly && participants > 0 ? board === "customers" ? "还没有客服绑定客户" : "这段时间还没有业绩" : "这个范围还没有排出名次的客服"} />
+      // 空着时标题照 PRD 原文，下面一句写下一步（ST-33、DP-42）。
+      : rows.length === 0 ? positiveOnly && participants > 0
+        ? <BlockState state="empty" title={board === "customers" ? "还没有客服绑定客户" : "这段时间还没有业绩"} detail={board === "customers" ? "客服名下有了绑定客户，就会排进这里。" : "可以换个时间段看看。"} />
+        : <BlockState state="empty" title="这个范围还没有排出名次的客服" detail="有客服排出名次后，前三名会显示在这里。" />
       : rest ? <div className="m6-podium-row" data-count={rows.length}>{list}<p className="m6-podium-rest">{rest}</p></div>
       : list}
     {more > 0 && <p className="m6-podium-more"><button type="button" className="rd-link" onClick={onViewAll}>还有 {more} 位并列，查看全部排名</button><ArrowRight size={14} aria-hidden /></p>}
@@ -270,6 +273,11 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
   const viewButton = (row: SupportBoardRow) => <Td sticky="end"><Button size="sm" onClick={() => onOpen(row.id)}>查看成绩<span className="rd-sr-only">：{agentText(row)}</span></Button></Td>;
   const groupNote = (row: SupportBoardRow) => <>{row.groupName || "待分组"}<QualificationTag row={row} /></>;
   const mineGap = mine && previousGapText(extra(mine.id), board);
+  /** 名次格第二行的名次变化：普通行和「我的成绩」共用；movement 为 false 时整项不写。 */
+  const moveNote = (row: SupportBoardRow) => {
+    const text = showMovement && row.rankStatus === "confirmed" ? movementText(row) : undefined;
+    return text ? <span className="m6-move" data-kind={row.movement.kind}>{text.replace("较上一业务日", "").replace("和上一业务日", "")}</span> : undefined;
+  };
   return <Table label="全部排名" className="m6-table">
     <thead><tr>
       <Th data-col="rank">名次</Th>
@@ -283,7 +291,7 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
     </tr></thead>
     {mine && state.kind === "ready" && state.rows.length > 0 && <tbody className="m6-mine">
       <Tr onOpen={() => onOpen(mine.id)} selected={openId === mine.id} mark="hit">
-        <Td><Cell main={<span className="m6-mine-title">我的成绩</span>} /></Td>
+        <Td><Cell main={<span className="m6-mine-title">我的成绩</span>} sub={moveNote(mine)} /></Td>
         <Td>{identity(mine, mergedId === mine.id ? undefined : mineGap ? <>离前一名差 {mineGap}</> : groupNote(mine))}</Td>
         {metricCells(mine)}
         {viewButton(mine)}
@@ -294,10 +302,9 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
         : state.rows.length === 0 ? <TableMessage columns={COLUMNS}>{state.empty}</TableMessage>
         : state.rows.map((row) => {
           const self = row.id === state.selfId;
-          const movement = showMovement ? movementText(row) : undefined;
           return <Tr key={row.id} onOpen={() => onOpen(row.id)} selected={openId === row.id} mark={self ? "hit" : undefined} data-self={self ? "true" : undefined}>
             <Td><Cell main={row.rankStatus === "confirmed" && row.rank !== null ? <span className="m6-rank">{row.isTied && <small>并列第</small>}{row.rank}</span> : shown("—")}
-              sub={row.rankStatus === "confirmed" && movement ? <span className="m6-move" data-kind={row.movement.kind}>{movement.replace("较上一业务日", "").replace("和上一业务日", "")}</span> : undefined} /></Td>
+              sub={moveNote(row)} /></Td>
             <Td>{identity(row, groupNote(row), self)}</Td>
             {metricCells(row)}
             {viewButton(row)}
