@@ -296,8 +296,11 @@ export function M6Leaderboard() {
         {data.total === 0 ? `${scopeText}：暂无参榜客服` : `${scopeText}：${data.total} 人参榜`}；你不在这一版里（{data.self.reason || "当前账号未参榜"}）
       </Conclusion>;
   const scopeSelect = scopeStale ? [] : options?.scopeOptions ?? [];
-  /** 已有数据时加载中照常显示分页器，页码不变、按钮禁用；读取失败、0 条时不显示（ST-13、CP-36）。 */
-  const pagerData = data ?? (error ? undefined : options);
+  /** 已有数据时加载中照常显示分页器，页码不变、按钮禁用；读取失败、0 条时不显示（ST-13、CP-36）。加载中只沿用上一屏真的显示过的分页：读取失败、升级中、业绩额暂不可用时没有分页可留；组授权失效后旧组的人数也不再用（M6 §7）。 */
+  const shownPager = useRef<{ identity: string; data: LeaderboardPage } | undefined>(undefined);
+  if (data) shownPager.current = !perfMissing && data.matched > 0 ? { identity, data } : undefined;
+  else if (error || scopeStale) shownPager.current = undefined;
+  const pagerData = data ?? (shownPager.current?.identity === identity ? shownPager.current.data : undefined);
   const pages = pagerData ? Math.max(1, Math.ceil(pagerData.matched / pagerData.pageSize)) : 1;
   const emptyText = !data ? undefined : query.keyword
     ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" onClick={clearSearch}>清除搜索</button></span>
