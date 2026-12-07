@@ -23,7 +23,7 @@ import { requestAdminLogout } from "@/lib/admin/logout-request";
 import { ADMIN_SESSION_EXPIRED_EVENT, resetAdminSession } from "@/lib/admin/auth-session";
 import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import { B5_PATH } from "@/lib/admin/risk-feed";
-import { canAccessResolvedPath, defaultConsolePath, effectiveMenuPageName, findByPath, isRedesignedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { canAccessResolvedPath, defaultConsolePath, effectiveMenuPageName, findByPath, isRedesignedPath, resolveVisibleDomains, staticMenuPageName } from "@/lib/nav/console-nav";
 import { useAdminTheme } from "@/app/components/rd/theme-switch";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
@@ -534,7 +534,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
             <PageTransition>
               <Fragment key={`${sessionKey}|${zoneKey}|${pageTabs.reloadRevision}`}>
                 <PageTabDetailRead.Provider value={pageTabs.detailRead}>
-                  {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes)} /> : children}
+                  {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes) ?? staticMenuPageName(pathname)} /> : children}
                 </PageTabDetailRead.Provider>
               </Fragment>
             </PageTransition>

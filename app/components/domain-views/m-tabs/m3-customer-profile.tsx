@@ -28,6 +28,10 @@ import { AlertTriangle, ChevronDown } from "lucide-react";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type FundReasonCode, type SupportFundCurrencySummary, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
 import { OrderNo, STAGE_ICON, depositTone, flowStatusLabel, flowStatusLabels, sumEquals } from "./support-fund-parts";
 import "./m3-customer-profile.css";
+import { ROBOT_LABEL, ROBOT_WRITE_BLOCKED, RobotAdminLink } from "../c7/robot-badge";
+
+/** 机器人客户在这里不能办的账户级操作（PRD §6.5，画板 15c②）。 */
+const ROBOT_ACCOUNT_NOTE = "重置密码、冻结和恢复账户、资金调整、转绑客服、解除支付安全锁定都不可用；标签和内部备注照常可用。";
 import { PaymentSecurityBlock } from "@/app/components/payment-security/payment-security-block";
 import { PaymentSecurityDetail, type PaymentSecurityFrame } from "@/app/components/payment-security/payment-security-card";
 import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
@@ -185,7 +189,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const [paySub, setPaySub] = useState<{ id: string; release: boolean } | null>(null);
   const [payFrame, setPayFrame] = useState<PaymentSecurityFrame | null>(null);
   const [payFooter, setPayFooter] = useState<HTMLDivElement | null>(null);
-  const openPaySub = (next: { id: string; release: boolean }) => { setPaySub(next); setPayFrame(null); setView360(true); };
+  const openPaySub = (next: { id: string; release: boolean }) => { setPaySub({ ...next, release: isRobot ? false : next.release }); setPayFrame(null); setView360(true); };
   const closePaySub = () => {
     setPaySub(null); setPayFrame(null);
     // 回到全部分组后焦点回「查看详情」（OP-46）。
@@ -494,11 +498,16 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   }
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const identity = profile?.identity.data, finance = profile?.finance.data, service = profile?.service.data, annotations = profile?.annotations.data;
+  const isRobot = Boolean(identity?.robot === true || conversation?.robot === true);
+  const canOpenRobotAdmin = reach("/users/robots");
+  const robotKey = typeof identity?.userNo === "string" && identity.userNo ? identity.userNo : conversation?.profile?.uid && conversation.profile.uid !== "—" ? conversation.profile.uid : customerId;
+  const robotAdminHref = isRobot && canOpenRobotAdmin && robotKey ? `/users/robots/${encodeURIComponent(robotKey)}` : undefined;
+  const accountActionsBlockedByRobot = isRobot;
   const profilePhone = customerPhoneDisplay({ ...conversation?.profile, ...identity }, phoneAccess);
   const paymentSecurityPort = useMemo(() => {
     if (scopeDenied || paymentIdentity?.scope !== profileAuthorization) return null;
-    return paymentSecurityPorts.support(customerId);
-  }, [scopeDenied, paymentIdentity?.scope, profileAuthorization, customerId]);
+    return paymentSecurityPorts.support(customerId, isRobot);
+  }, [scopeDenied, paymentIdentity?.scope, profileAuthorization, customerId, isRobot]);
   const paymentUserLabel = paymentIdentity?.label ?? customerId;
   const statisticsGroup = profile?.statistics;
   const statistics = statisticsGroup?.status === "READY" ? statisticsGroup.data : null;
@@ -694,7 +703,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   // 这个账号在这里能办的事：没有的不给入口，写清谁办（M3、OP-126）。
   const accountEntry = source !== "M1";
   const readOnlyAnnotations = source === "M1" && !conversationId;
-  const accountActions = ([["resetPassword", "重置密码", "/users/security"], ["freeze", "冻结账户", "/users/actions"], ["unfreeze", "恢复账户", "/users/actions"], ["adjustBalance", "资金调整", "/users/assets"]] as const).filter(([key]) => profile?.actions[key]?.allowed && identity?.userNo);
+  const accountActions = ([["resetPassword", "重置密码", "/users/security"], ["freeze", "冻结账户", "/users/actions"], ["unfreeze", "恢复账户", "/users/actions"], ["adjustBalance", "资金调整", "/users/assets"]] as const).filter(([key]) => (accountActionsBlockedByRobot || profile?.actions[key]?.allowed) && identity?.userNo);
   const accountLinks = canReadAccount ? [["提现记录", "hub-withdrawal"], ["设备明细", "hub-devices"]] as const : [];
   const canResetPassword = accountActions.some(([key]) => key === "resetPassword");
   const hasAccountEntry = accountActions.length + accountLinks.length > 0;
@@ -748,6 +757,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     </Fragment>;
   };
   const body = <div className="m3-service-profile">
+    {/* 机器人：账户级写操作的原因在框顶写一次，标签和备注照常（OP-126、OP-127，画板 15c②）。 */}
+    {accountActionsBlockedByRobot && <Notice tone="neutral" title={ROBOT_WRITE_BLOCKED} action={<RobotAdminLink href={robotAdminHref} />}>{ROBOT_ACCOUNT_NOTE}</Notice>}
     {profileFailed ? <BlockState state="error" compact title="客户资料加载失败" detail={error} onRetry={retryProfile} retryLabel="重试" />
       : error && <Notice tone="danger" action={<Button size="sm" onClick={retryProfile}>重新加载资料</Button>}>{error}</Notice>}
     {!scopeDenied && <>
@@ -806,11 +817,11 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
           {flowGroup?.status === "READY" && typeof flowGroup.data?.total === "number" && flowGroup.data.total > 0 && <Pager label="资金流水" total={flowGroup.data.total} page={flowPage} pageSize={10} sizes={[10]} onPage={setFlowPage} onPageSize={() => undefined} />}
         </>}
     </Fold>
-    <Group title="风险信息" open={opens("风险信息")} summary={riskLevel} note="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。" {...groupReadProps("risk")} failed={Boolean(error)}><NodeRow label="风险等级"><StatusTag tone={riskLevel === "低风险" ? "ok" : riskLevel === "中风险" ? "warn" : riskLevel === "高风险" ? "danger" : "neutral"}>{riskLevel.replace(/风险$/, "")}</StatusTag></NodeRow>{profile?.risk.data?.serviceExplanation ? <div className="m3-profile-explanation"><span>服务说明</span><p>{show(profile.risk.data.serviceExplanation)}</p></div> : <Row label="服务说明" value={null}/>}<Row label="评估时间" value={dates(profile?.risk.data?.evaluatedAt)}/></Group>
-    {view360 && paymentSecurityPort && <PaymentSecurityBlock key={`${paymentScope}|modal|${paymentSecurityPort.key}`} port={paymentSecurityPort} reloadKey={profileScope} userLabel={paymentUserLabel} canRelease={canReleasePayment} writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onOpenDetail={openPaySub} />}
+    <Group title="风险信息" open={opens("风险信息")} summary={isRobot ? "没有风险等级" : riskLevel} note="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。" {...groupReadProps("risk")} failed={Boolean(error)}>{isRobot ? <p className="m-admin-muted">机器人不进风控，没有风险等级。</p> : <><NodeRow label="风险等级"><StatusTag tone={riskLevel === "低风险" ? "ok" : riskLevel === "中风险" ? "warn" : riskLevel === "高风险" ? "danger" : "neutral"}>{riskLevel.replace(/风险$/, "")}</StatusTag></NodeRow>{profile?.risk.data?.serviceExplanation ? <div className="m3-profile-explanation"><span>服务说明</span><p>{show(profile.risk.data.serviceExplanation)}</p></div> : <Row label="服务说明" value={null}/>}<Row label="评估时间" value={dates(profile?.risk.data?.evaluatedAt)}/></>}</Group>
+    {view360 && paymentSecurityPort && <PaymentSecurityBlock key={`${paymentScope}|modal|${paymentSecurityPort.key}`} port={paymentSecurityPort} reloadKey={profileScope} userLabel={paymentUserLabel} canRelease={canReleasePayment} writeBlockedReason={accountActionsBlockedByRobot ? ROBOT_WRITE_BLOCKED : invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onOpenDetail={openPaySub} />}
     <Fold inset title="设备信息" explain={deviceScope} {...recordFold("设备信息")} alert={Boolean(pageError.devices)} summary={pageError.devices ? "加载失败" : devicesRead ? `持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`} · 在网 ${onlineDevices === "-" ? EMPTY : `${onlineDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载…"}>{pageError.devices ? <div role="alert">{pageError.devices}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></div> : !deviceGroup ? <p role="status">正在加载设备…</p> : deviceGroup.status !== "READY" ? <p>{statusText[deviceGroup.status]}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></p> : <><Row numeric="count" label="持有设备" value={deviceStatuses?.heldCount==="READY"?deviceGroup.data?.heldCount:null}/><Row numeric="count" label="在网设备" value={deviceGroup.data?.onlineCount}/><Row numeric label="实际总算力" value={deviceGroup.data?.hashrateTotal}/><p className="m-admin-muted">设备记录（含历史）</p>{!devices.length&&<p>没有设备记录。</p>}{devices.map((r,i)=><Fold inset key={String(r.id??i)} title={show(r.name)} summary={show(r.instanceNo)}><Row label="在网情况" value={labelState(r.runtimeStatus)}/><Row numeric label="实际算力" value={r.hashrate}/><Row numeric amount label="实际收益" value={r.dailyUsdt}/><Row label="最近心跳" value={dates(r.heartbeatAt)}/><Row label="激活时间" value={dates(r.activatedAt)}/></Fold>)}{pager(devicePage,deviceGroup.data?.total,setDevicePage)}</>}</Fold>
     <Group title="标签与内部备注" {...recordFold("标签与内部备注")} summary={`${tags.length} 个标签 · ${asRows(annotations?.notes).length} 条备注`} {...groupReadProps("annotations")} failed={Boolean(error)}
-      available={(annotations || systemTags?.length) ? <><p className="rd-form-group-title">系统标签（只读）</p><div className="m3-profile-tags">{systemTags?.map(t=><span key={String(t)}>{show(t)}</span>)}</div></> : undefined}>
+      available={(annotations || systemTags?.length || isRobot) ? <><p className="rd-form-group-title">系统标签（只读）</p><div className="m3-profile-tags">{isRobot && !systemTags?.includes(ROBOT_LABEL) && <span>{ROBOT_LABEL}</span>}{systemTags?.map(t=><span key={String(t)}>{show(t)}</span>)}</div></> : undefined}>
       {/* 资料重读期间标签和备注都不能改：原因在这一组顶上常显一次（OP-126）；有更优先的原因（不能写、正在保存、上次刷新失败）时不写。 */}
       {writable && !writing && !annotationsStale && invitationWriteBlock && <p className="rd-toolbar-note">{invitationWriteBlock}</p>}
       {/* 原操作还没处理完：标签和备注的入口都停用，原因和去处在这一组顶上常显一次（OP-126），说法和发送框旁一致；这一组在弹窗里时发送框被盖住，原因要写全。 */}
@@ -828,7 +839,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     </Group>
     <Group title="服务与维护" open={opens("服务与维护")} summary={advisorName ? `当前专属客服 ${String(advisorName)}` : service?.assignmentState === "UNBOUND" ? "无专属客服" : service?.assignmentState === "BOUND" ? "专属客服名字没读到" : "专属客服未知"} {...groupReadProps("service")} failed={Boolean(error)}>
       <div className="cvp-row"><span className="k">当前专属客服</span><span className="v m3-profile-advisor"><SupportAvatar name={String(advisorName??"专属客服")} size={22} path={advisorId&&service?.advisorAvatar?advisorAvatarPath(advisorId,customerId):undefined} version={typeof (service?.advisorAvatar as Record<string,unknown>|undefined)?.version==="number"?(service?.advisorAvatar as {version:number}).version:undefined}/>{advisorName ? String(advisorName) : service?.assignmentState === "UNBOUND" ? <span className="rd-weak">无</span> : service?.assignmentState === "BOUND" ? `${EMPTY} · 名字没读到` : EMPTY}</span></div><Row label="归属状态" value={labelState(service?.assignmentState)}/>{assignmentSource && <Row label="绑定来源" value={assignmentSource}/>}<NodeRow label="会话状态">{service?.conversationCount===0?<span className="rd-weak">无</span>:labelState(serviceConversationStatus)}</NodeRow><Row label="账户活动" value={labelState(service?.activityStatus)}/><Row label="主动维护" value={service?.maintenanceEnabled==null?"未知":service.maintenanceEnabled?"正常维护":"不再维护"}/><Row label="有效活动" value={dates(service?.lastEffectiveAt)}/><Row label="下次维护" value={dates(service?.nextMaintenanceAt)}/><Row label="最近服务" value={dates(lastServiceAt)}/><Row label="首次待联系" value={service?.firstContact}/><Row label="待专属客服回复" value={waitingReply}/>
-      {transferEntry && <div className="m3-profile-actions"><a className="rd-btn" data-variant="secondary" data-size="sm" href={`/service/overview?customerId=${customerId}&action=transfer`}><span className="rd-btn-face">维护状态与正式转绑</span></a></div>}
+      {transferEntry && <div className="m3-profile-actions">{accountActionsBlockedByRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>维护状态与正式转绑</Button> : <a className="rd-btn" data-variant="secondary" data-size="sm" href={`/service/overview?customerId=${customerId}&action=transfer`}><span className="rd-btn-face">维护状态与正式转绑</span></a>}</div>}
     </Group>
     <Fold inset title="最近服务记录" {...recordFold("最近服务记录")} summary={conversation?.detailReady ? `最近 ${Math.min(4, conversation.messages.length)} 条` : "打开后查看"}>
       {!conversation ? <p>{profile?.service.status === "READY" && service?.conversationCount === 0 ? "暂无服务记录。" : "尚未打开服务会话，可从历史会话查看记录。"}</p>
@@ -859,15 +870,15 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       }))} />
       {pager(historyPage,history.length,setHistoryPage,5)}
     </Fold>
-    {accountEntry && <Fold inset title="账户操作" defaultOpen={opens("账户操作")} summary={hasAccountEntry ? `${accountActions.length + accountLinks.length} 项可用` : "这个账号不能办"}>
+    {accountEntry && <Fold inset title="账户操作" defaultOpen={opens("账户操作")} summary={accountActionsBlockedByRobot ? (accountLinks.length ? "仅可查看 · 写操作不可用" : "写操作不可用") : hasAccountEntry ? `${accountActions.length + accountLinks.length} 项可用` : "这个账号不能办"}>
       {accountLinks.length > 0 && <div className="m3-profile-actions">
         {accountLinks.map(([label,anchor])=><a key={anchor} className="rd-btn" data-variant="secondary" data-size="sm" href={`/users/search/${encodeURIComponent(customerId)}#${anchor}`}><span className="rd-btn-face">{label}</span></a>)}
       </div>}
       {accountActions.length > 0 && <div className="m3-profile-actions">
-        {accountActions.map(([key,label,path])=><a key={key} className="rd-btn" data-variant={key === "freeze" ? "danger-outline" : "secondary"} data-size="sm" href={`${path}?userCode=${encodeURIComponent(String(identity?.userNo))}&userId=${encodeURIComponent(customerId)}${path==="/users/actions"?`&source=${source}`:""}&returnTo=${encodeURIComponent("/service/sessions?customerId="+customerId)}`}><span className="rd-btn-face">{label}</span></a>)}
+        {accountActions.map(([key,label,path])=>accountActionsBlockedByRobot ? <Button key={key} size="sm" variant={key === "freeze" ? "danger-outline" : "secondary"} disabledReason={ROBOT_WRITE_BLOCKED}>{label}</Button> : <a key={key} className="rd-btn" data-variant={key === "freeze" ? "danger-outline" : "secondary"} data-size="sm" href={`${path}?userCode=${encodeURIComponent(String(identity?.userNo))}&userId=${encodeURIComponent(customerId)}${path==="/users/actions"?`&source=${source}`:""}&returnTo=${encodeURIComponent("/service/sessions?customerId="+customerId)}`}><span className="rd-btn-face">{label}</span></a>)}
       </div>}
-      {!canResetPassword && <p className="m-admin-muted m3-account-note">重置密码：{passwordWho}</p>}
-      {accountActions.length < 3 && <p className="m-admin-muted m3-account-note">冻结、恢复账户、调整余额：{accountWho}</p>}
+      {!accountActionsBlockedByRobot && !canResetPassword && <p className="m-admin-muted m3-account-note">重置密码：{passwordWho}</p>}
+      {!accountActionsBlockedByRobot && accountActions.length < 3 && <p className="m-admin-muted m3-account-note">冻结、恢复账户、调整余额：{accountWho}</p>}
     </Fold>}
     <p className="m3-profile-updated">资料更新时间：<ListTime value={profile?.identity.evaluatedAt} />{businessListTime(profile?.identity.evaluatedAt).iso && `（${businessZone().label}）`}</p>
     </>}
@@ -875,10 +886,11 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   return <div className="m3-customer-sidebar">
     <header className="m3-profile-identity"><SupportAvatar name={userNicknameText(String(identity?.nickname ?? "客户"), identity?.phoneMasked)} path={identity?.avatar ? customerAvatarPath(customerId) : undefined} size={44}/><div><h3 className="m3-profile-name" title={userNicknameText(show(identity?.nickname), identity?.phoneMasked)}><span className="m3-profile-nick">{identity?.nickname == null ? "客户资料不完整" : userNicknameText(show(identity.nickname), identity?.phoneMasked)}</span>{levelSummary && <span className="m3-profile-level">{levelSummary}</span>}</h3><p className="m3-profile-meta"><span className="m3-profile-uid">用户编码 <span className="m-user-code">{identity?.userNo == null ? EMPTY : show(identity.userNo)}</span></span>{profilePhone && <span className="m3-profile-uid m3-profile-phone">手机号 <span className="m-user-code">{profilePhone}</span></span>}{advisorName && <span className="m3-profile-owner">当前专属客服 {String(advisorName)}</span>}{inviter && <span className="m3-profile-owner m3-profile-inviter">邀请人 <InviterValue view={inviter} /></span>}</p></div></header>
     {!scopeDenied && <div className="m3-profile-entries"><Button size="sm" onClick={()=>open360()}>在本页展开资料</Button><a className="rd-btn m3-profile-full" data-variant="secondary" data-size="sm" href={`/service/customers/${encodeURIComponent(customerId)}${profileSearch ? `?${profileSearch}` : ""}`}><span className="rd-btn-face">查看完整客户档案</span></a></div>}
+    {!scopeDenied && accountActionsBlockedByRobot && <div className="m3-profile-robot"><p className="rd-toolbar-note">{ROBOT_WRITE_BLOCKED}</p><RobotAdminLink href={robotAdminHref} variant="ghost" /></div>}
     {view360 && <Modal title={payFrame?.step === "confirm" ? payFrame.title : "客户资料全部分组"} icon={paySub ? "shield" : "users"} wide busy={Boolean(payFrame?.busy)} dirty={Boolean(payFrame?.dirty)} inputScope={payFrame?.step}
       sub={paySub ? payFrame?.step === "confirm" ? <StatusTag tone="progress" filled>立即生效</StatusTag> : paymentUserLabel : undefined}
       onClose={()=>setView360(false)} footer={paySub ? payFrame?.footer ? <div ref={setPayFooter} className="m3-pay-foot" /> : undefined : <Button onClick={()=>setView360(false)}>{source === "M1" ? "关闭" : "返回会话"}</Button>}>
-      {paySub && paymentSecurityPort && <PaymentSecurityDetail key={`${paymentScope}|${paymentSecurityPort.key}|${paySub.id}`} port={paymentSecurityPort} recordId={paySub.id} userLabel={paymentUserLabel} objectNoun="客户" initialAction={paySub.release} retryMissingRelease writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} onClose={closePaySub}
+      {paySub && paymentSecurityPort && <PaymentSecurityDetail key={`${paymentScope}|${paymentSecurityPort.key}|${paySub.id}`} port={paymentSecurityPort} recordId={paySub.id} userLabel={paymentUserLabel} objectNoun="客户" initialAction={paySub.release} retryMissingRelease writeBlockedReason={accountActionsBlockedByRobot ? ROBOT_WRITE_BLOCKED : invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} onClose={closePaySub}
         host={{ footer: payFooter, backLabel: "返回客户资料全部分组", onBack: closePaySub, confirmInline: true, onFrame: setPayFrame }} />}
       <div hidden={Boolean(paySub)}>{body}</div>
     </Modal>}
@@ -887,9 +899,9 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         : error && <div className="m3-profile-state" role="alert">{error}<button type="button" className="m3-profile-link" onClick={retryProfile}>重新加载资料</button></div>}
       {!scopeDenied && <>
         {!profileFailed && summaryState("identity")}
-        {!view360 && paymentSecurityPort && <PaymentSecurityBlock key={`${paymentScope}|sidebar|${paymentSecurityPort.key}`} port={paymentSecurityPort} reloadKey={profileScope} userLabel={paymentUserLabel} canRelease={canReleasePayment} writeBlockedReason={invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onOpenDetail={openPaySub} />}
+        {!view360 && paymentSecurityPort && <PaymentSecurityBlock key={`${paymentScope}|sidebar|${paymentSecurityPort.key}`} port={paymentSecurityPort} reloadKey={profileScope} userLabel={paymentUserLabel} canRelease={canReleasePayment} writeBlockedReason={accountActionsBlockedByRobot ? ROBOT_WRITE_BLOCKED : invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onOpenDetail={openPaySub} />}
         {!profileFailed && <>
-        <section className="m3-profile-section"><div className="m3-profile-heading"><h4>风险研判<Explain label="风险研判的说明" content="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。"/></h4>{detailLink("风险信息")}</div>{summaryState("risk")}{profile?.risk.status === "READY" && <div className="m3-profile-risk" data-tone={riskLevel === "低风险" ? "low" : riskLevel === "中风险" ? "medium" : riskLevel === "高风险" ? "high" : "unknown"}><span>{riskLevel}</span><p>{typeof risk?.serviceExplanation === "string" && risk.serviceExplanation ? risk.serviceExplanation : <>评估时间 <span className="rd-keep">{dates(risk?.evaluatedAt)}{dates(risk?.evaluatedAt) !== EMPTY ? `（${businessZone().label}）` : ""}</span></>}</p></div>}</section>
+        <section className="m3-profile-section"><div className="m3-profile-heading"><h4>风险研判<Explain label="风险研判的说明" content="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。"/></h4>{detailLink("风险信息")}</div>{isRobot ? <p className="m3-profile-state">机器人不进风控，没有风险等级。</p> : summaryState("risk")}{!isRobot && profile?.risk.status === "READY" && <div className="m3-profile-risk" data-tone={riskLevel === "低风险" ? "low" : riskLevel === "中风险" ? "medium" : riskLevel === "高风险" ? "high" : "unknown"}><span>{riskLevel}</span><p>{typeof risk?.serviceExplanation === "string" && risk.serviceExplanation ? risk.serviceExplanation : <>评估时间 <span className="rd-keep">{dates(risk?.evaluatedAt)}{dates(risk?.evaluatedAt) !== EMPTY ? `（${businessZone().label}）` : ""}</span></>}</p></div>}</section>
         <section className="m3-profile-section" data-counts-scope=""><div className="m3-profile-heading"><h4>资金概览</h4><div>{fundCodes.length > 1 ? <div className="m3-profile-currency"><Select aria-label="资金摘要币种" value={String(summaryCode)} onChange={setSummaryCurrency} options={fundCodes.map(code=>({value:code,label:nexGridBrandText(code)}))}/></div> : <span>{summaryCode == null ? "币种未同步" : summaryUnit}</span>}{detailLink("账户资金")}</div></div>{summaryState("finance", financeFocus.arm)}{fundState}{fundCells.length > 0 && <div className="m3-profile-funds">{fundCells.map(cell => {
           const reason = fundReasonOf(fundNow, ...cell.fields);
           const sub = cell.value === null ? (cell.key === "unfinished" && cell.sub) || (SHORT_FUND_REASON[reason ?? ""] ?? "暂时无法确认") : cell.sub;
@@ -900,7 +912,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         </>}
         <Fold inset title="账户与设备" explain={<><p>{deviceScope}</p><p>时间为{businessZone().label}。</p></>} actions={detailLink("设备信息")} alert={Boolean(pageError.devices)||deviceGroup?.status==="ERROR"} summary={pageError.devices ? "设备读取失败" : devicesRead ? `在网 ${onlineDevices === "-" ? EMPTY : heldDevices === "-" ? `${onlineDevices} 台` : onlineDevices} / 持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}>{pageError.devices ? <p className="m3-profile-state" role="alert">{pageError.devices}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重试设备</button></p> : !deviceGroup || deviceGroup.status !== "READY" ? <p className="m3-profile-state">{deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重新加载</button></p> : <><Row label="持有设备" value={heldDevices}/><Row label="在网设备" value={compactSupportBoardValue(deviceGroup.data?.onlineCount, "count")}/><Row label="实际总算力" value={show(deviceGroup.data?.hashrateTotal)}/></>}{!profileFailed && <><Row label="地区" value={identity?.region}/><Row label="注册时间" value={dates(identity?.registeredAt)}/><Row label="最近登录" value={dates(identity?.lastLoginAt)}/><Row label="最近有效活动" value={dates(service?.lastEffectiveAt)}/></>}</Fold>
         {!profileFailed && (statisticsGroup?.status === "FORBIDDEN" ? <DeniedRow title="首充与邀请" /> : <Fold inset title="首充与邀请" actions={detailLink("首充与邀请统计")} alert={statisticsGroup?.status === "ERROR" || !!countsHead || statisticsSummaryStale} alertTone={statisticsGroup?.status === "ERROR" ? "danger" : "warn"} summary={statisticsGroup?.status === "READY" ? statisticsSummaryStale ? "刷新失败" : countsHead || `首充：${firstState}` : statisticsGroup ? statusText[statisticsGroup.status] : "正在加载…"}>{statisticsState ?? <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(true)}<NodeRow label="首充状态">{firstStateNode}</NodeRow>{countRows(true)}<NodeRow label={`邀请累充（${nexGridBrandText(summaryCurrency)}）`}>{statisticMoney(statistics?.invitations.deposits.find(row=>row.currency===summaryCurrency)?.deposits, true)}</NodeRow><Row label="账户活跃" value={statistics?.activity.status === "AVAILABLE" ? statistics.activity.state === "ACTIVE" ? "活跃" : statistics.activity.state === "INACTIVE" ? "近期未活跃" : EMPTY : EMPTY}/></div>}{statisticsLive}</Fold>)}
-        <section className="m3-profile-section"><div className="m3-profile-heading"><h4>快捷操作</h4></div><nav className="m3-profile-shortcuts" aria-label="客户快捷入口">{([["历史会话","历史会话","clock",undefined],["重置密码","账户操作","lock",canResetPassword?undefined:passwordHelp],["账户操作","账户操作","wallet",hasAccountEntry?undefined:accountHelp],[readOnlyAnnotations?"查看备注":"添加备注","标签与内部备注","doc",undefined]] as const).filter(([,section]) => accountEntry || section !== "账户操作").map(([label,section,icon,blocked])=><Button key={label} aria-label={`打开客户资料查看${label}`} disabledReason={blocked} onClick={()=>open360(section)}><span aria-hidden="true"><Icon name={icon} size={15}/></span>{label}</Button>)}</nav>{accountEntry && (!canResetPassword || !hasAccountEntry) && <p className="m3-profile-state">账户操作受限 <Explain label="账户操作受限的说明" content={!canResetPassword && !hasAccountEntry ? "这个账号不能重置密码和办账户操作，把鼠标放到按钮上看谁能办。" : !canResetPassword ? "这个账号不能重置密码，把鼠标放到按钮上看谁能办。" : "这个账号不能办账户操作，把鼠标放到按钮上看谁能办。"} /></p>}</section>
+        <section className="m3-profile-section"><div className="m3-profile-heading"><h4>快捷操作</h4></div><nav className="m3-profile-shortcuts" aria-label="客户快捷入口">{([["历史会话","历史会话","clock",undefined],["重置密码","账户操作","lock",accountActionsBlockedByRobot?ROBOT_WRITE_BLOCKED:canResetPassword?undefined:passwordHelp],["账户操作","账户操作","wallet",accountActionsBlockedByRobot?ROBOT_WRITE_BLOCKED:hasAccountEntry?undefined:accountHelp],[readOnlyAnnotations?"查看备注":"添加备注","标签与内部备注","doc",undefined]] as const).filter(([,section]) => accountEntry || section !== "账户操作").map(([label,section,icon,blocked])=><Button key={label} aria-label={`打开客户资料查看${label}`} disabledReason={blocked} onClick={()=>open360(section)}><span aria-hidden="true"><Icon name={icon} size={15}/></span>{label}</Button>)}</nav>{accountEntry && !accountActionsBlockedByRobot && (!canResetPassword || !hasAccountEntry) && <p className="m3-profile-state">账户操作受限 <Explain label="账户操作受限的说明" content={!canResetPassword && !hasAccountEntry ? "这个账号不能重置密码和办账户操作，把鼠标放到按钮上看谁能办。" : !canResetPassword ? "这个账号不能重置密码，把鼠标放到按钮上看谁能办。" : "这个账号不能办账户操作，把鼠标放到按钮上看谁能办。"} /></p>}</section>
       </>}
     </div>
   </div>;

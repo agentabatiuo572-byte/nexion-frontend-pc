@@ -362,7 +362,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         const conversations = previous.conversations.slice();
         // Message-only history reads must not replace an already verified profile with list placeholders.
         const prior = conversations[index];
-        const withHolder = { ...detail, holder: detail.holder === undefined ? prior.holder : detail.holder };
+        const withHolder = { ...detail, holder: detail.holder === undefined ? prior.holder : detail.holder, robot: Boolean(detail.robot || prior.robot) };
         conversations[index] = includeCustomerProfile ? withHolder : { ...withHolder, profile: prior.profile, customer: prior.customer };
         return { ...previous, conversations };
       });
@@ -404,7 +404,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
             const updated = byNo.get(conversation.id);
             return updated && conversation.customerId === customerId && conversation.ownerAdminId === updated.ownerAdminId
               && conversation.assignmentId === updated.assignmentId && conversation.version <= updated.version
-              ? { ...conversation, ...updated, messages: conversation.messages, profile: conversation.profile,
+              ? { ...conversation, ...updated, robot: Boolean(updated.robot ?? conversation.robot), messages: conversation.messages, profile: conversation.profile,
                 customer: conversation.customer, detailReady: conversation.id !== no && updated.version === conversation.version && conversation.detailReady,
                 writeState: conversation.status === updated.status ? conversation.writeState : undefined }
               : conversation;
@@ -433,7 +433,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
         && row.ownerAdminId === updated.ownerAdminId && row.assignmentId === original.assignmentId && row.version < updated.version
         ? { ...row, detailReady: false, version: updated.version, lastTs: updated.lastTs, lastHumanTs: updated.lastHumanTs, lastPublicMessageId: updated.lastPublicMessageId,
           lastPreview: updated.lastPreview, lastMessageKind: updated.lastMessageKind, unread: updated.unread,
-          pendingReplyCount: updated.pendingReplyCount, pendingReplySince: updated.pendingReplySince, status: updated.status }
+          pendingReplyCount: updated.pendingReplyCount, pendingReplySince: updated.pendingReplySince, status: updated.status, robot: Boolean(updated.robot || row.robot) }
         : row),
     });
     if (!conversationStreamReady) void refreshLiveConversation(no).catch(() => {});

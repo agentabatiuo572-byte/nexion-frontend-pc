@@ -12,7 +12,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, TriangleAlert, Users, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
-  BlockState, Button, Cell, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
+  BlockState, Button, Cell, Check, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
   Fold, Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
   useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
@@ -59,14 +59,15 @@ import {
 } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { CustomerCell, withCustomerNotice } from "../customer-cell";
+import { ROBOT_EXPORT_NOTE, ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotNamed } from "../c7/robot-badge";
 
 type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
 type Filters = Record<FilterKey, string>;
 /** 已应用的条件：列表、导出、网址都用这一份（ST-24、BUG-203）。 */
-type Applied = { seg: Seg; keyword: string; keywordParams: ReturnType<typeof keywordQuery>; filters: Filters; usesFullPhoneSearch?: boolean };
+type Applied = { seg: Seg; keyword: string; keywordParams: ReturnType<typeof keywordQuery>; filters: Filters; includeRobots: boolean; usesFullPhoneSearch?: boolean };
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
-type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize">;
+type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize" | "includeRobots">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
 type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean; advisorColumns: boolean };
 type StoredExport = Omit<PendingExport, "masked" | "advisorColumns"> & { masked?: boolean; advisorColumns?: boolean };
@@ -208,6 +209,8 @@ function exportQueryOf(applied: Applied): ExportQuery {
   };
 }
 
+const EXPORT_COUNT_FAILED = "导出条数加载失败，暂不能导出";
+
 /** 导出框里一行一个条件，没有条件写「全部用户」。 */
 function exportScopeLines(query: ExportQuery, hidePhoneKeyword = false) {
   const lines = (Object.entries(query) as [keyof ExportQuery, unknown][])
@@ -254,8 +257,9 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean) {
   if (filters.joinedFrom && filters.joinedTo && filters.joinedFrom > filters.joinedTo) filters.joinedFrom = filters.joinedTo = "";
   const page = Number(text(params.get("page")));
   const pageSize = Number(text(params.get("pageSize")));
+  const includeRobots = text(params.get("includeRobots")) === "true";
   return {
-    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters },
+    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters, includeRobots },
     lostPhone,
     page: !lostPhone && Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: PAGE_SIZES.some((size) => size === pageSize) ? pageSize : DEFAULT_PAGE_SIZE,
@@ -285,6 +289,8 @@ function writeQuery(applied: Applied, page: number, pageSize: number) {
     if (applied.filters[key]) params.set(key, applied.filters[key]);
     else params.delete(key);
   }
+  if (applied.includeRobots) params.set("includeRobots", "true");
+  else params.delete("includeRobots");
   const search = params.toString();
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
 }
@@ -368,6 +374,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const canExport = authorities.includes("user_c1_export");
   const fullExport = FULL_EXPORT_ROLES.includes(session?.role ?? "");
   const canOpenDetail = reach("/users/search", "user_c1hub_read");
+  const canOpenRobotAdmin = reach("/users/robots");
   const scope = exportScope(session?.adminId);
   const { access: phoneAccess, epoch: phoneEpoch } = useCustomerPhoneAccess();
   const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
@@ -396,6 +403,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [listError, setListError] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
+  const [exportCount, setExportCount] = useState<{ key: string; total: number } | null>(null);
+  // 导出用的真人计数没读到时，只重读这个计数（ST-35）；重读中仍显示原因和转圈。
+  const [exportCountReload, setExportCountReload] = useState(0);
+  const [exportCountRetrying, setExportCountRetrying] = useState(false);
+  const [exportCountError, setExportCountError] = useState("");
+  const [exportCountLoading, setExportCountLoading] = useState(false);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 后端按角色裁掉字段（UserProfileListView）：读到相应字段才显示列及选项；零行不推断可见，读取中沿用上一次。
   const [shape, setShape] = useState({ balance: false, device: false, funds: false });
@@ -430,6 +443,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [overviewReload, setOverviewReload] = useState(0);
   const listRequest = useRef(0);
+  const exportCountRequest = useRef(0);
   const overviewRequest = useRef(0);
 
   const [pending, setPending] = useState<StoredExport | null>(null);
@@ -453,6 +467,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const exportCooldownUntil = useRef(0);
 
   const listKey = JSON.stringify([applied, page, pageSize]);
+  const exportCountKey = JSON.stringify(appliedQuery);
   useEffect(() => {
     if (!lostAppliedPhone) return;
     setApplied(current => ({ ...current, keyword: "", keywordParams: {}, usesFullPhoneSearch: undefined }));
@@ -478,7 +493,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }
     setListLoading(true);
     setListError("");
-    void fetchUserProfilesPage({ ...appliedQuery, pageNum: page, pageSize }).then((data) => {
+    void fetchUserProfilesPage({ ...appliedQuery, ...(applied.includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }).then((data) => {
       if (requestId !== listRequest.current) return;
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
@@ -497,6 +512,35 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     // listKey 已含 applied、page、pageSize。
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [canRead, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery]);
+
+  // 含机器人时，导出范围仍永远不含机器人（PRD §6.5、OP-116、OP-119）：用同一已应用条件另取不含机器人的权威总数。
+  useEffect(() => {
+    const requestId = ++exportCountRequest.current;
+    if (!canRead || !canExport || !applied.includeRobots || lostAppliedPhone || requiresQuery) {
+      setExportCount(null);
+      setExportCountError("");
+      setExportCountLoading(false);
+      setExportCountRetrying(false);
+      return;
+    }
+    setExportCount((current) => (current?.key === exportCountKey ? current : null));
+    setExportCountError("");
+    setExportCountLoading(true);
+    void fetchUserProfilesPage({ ...appliedQuery, includeRobots: false, pageNum: 1, pageSize: PAGE_SIZES[0] }).then((data) => {
+      if (requestId !== exportCountRequest.current) return;
+      setExportCount({ key: exportCountKey, total: data.total });
+    }, (error) => {
+      if (requestId !== exportCountRequest.current) return;
+      setExportCount(null);
+      setExportCountError(displayAdminReadError(error));
+    }).finally(() => {
+      if (requestId !== exportCountRequest.current) return;
+      setExportCountLoading(false);
+      setExportCountRetrying(false);
+    });
+    // exportCountKey 已含 appliedQuery 全部字段。
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [canRead, canExport, applied.includeRobots, exportCountKey, listReload, exportCountReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery]);
 
   useEffect(() => {
     const requestId = ++overviewRequest.current;
@@ -568,6 +612,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       keywordParams: keywordQuery(draftKeyword, phoneAccess, scoped),
       usesFullPhoneSearch: phoneSearch && isPhoneKeyword(draftKeyword.trim()) || undefined,
       filters: { ...draftFilters, referralCode: draftFilters.referralCode.trim() },
+      includeRobots: current.includeRobots,
     }));
     setDraftFilters((current) => ({ ...current, referralCode: current.referralCode.trim() }));
     setRiskTouched(false);
@@ -591,6 +636,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setPage(1);
   };
 
+  const includeRobots = applied.includeRobots;
+  const setIncludeRobots = (next: boolean) => {
+    setProblem(null);
+    setApplied((current) => (current.includeRobots === next ? current : { ...current, includeRobots: next }));
+    setPage(1);
+  };
+
   const clearAll = () => {
     setProblem(null);
     setRiskTouched(false);
@@ -599,7 +651,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setCustomerNotice("");
     setRequiresQuery(false);
     setDraftFilters(EMPTY_FILTERS);
-    setApplied({ seg: "all", keyword: "", keywordParams: {}, filters: EMPTY_FILTERS });
+    setApplied({ seg: "all", keyword: "", keywordParams: {}, filters: EMPTY_FILTERS, includeRobots: false });
     setPage(1);
   };
 
@@ -617,6 +669,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const safeReturnTo = (params: URLSearchParams) => {
     writeKeywordToParams(params, lostAppliedPhone ? "" : applied.keyword);
+    if (applied.includeRobots) params.set("includeRobots", "true");
+    else params.delete("includeRobots");
     return `/users/search${params.size ? `?${params}` : ""}`;
   };
   const profileHref = (userNo: string, returnTo: string) =>
@@ -633,6 +687,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const shown = !lostAppliedPhone && !requiresQuery && list?.key === listKey ? list.data : null;
   const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
   const total = shown?.total ?? 0;
+  const exportTotal = includeRobots
+    ? (exportCount?.key === exportCountKey ? exportCount.total : null)
+    : shown ? total : null;
   const phoneExportBlocked = c1PhoneExportBlockedReason(appliedQuery.keyword, phoneAccess, scoped);
   const exportBlocked = !canRead ? "导出要先能查看用户名单，请管理员开通「查看用户资料」"
     : phoneExportBlocked ? phoneExportBlocked
@@ -640,7 +697,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     : listError ? "用户列表加载失败，暂不能导出"
       : problem ? "查询条件有误，改好后再导出"
         : listLoading ? "名单还在读取，读完再导出"
-          : total === 0 ? "当前条件下没有用户，不用导出" : undefined;
+          // 列表读到了、只是导出用的真人计数没读到：写清是导出条数，不说成列表加载失败（ST-34）。
+          : includeRobots && (exportCountError || exportCountRetrying) ? EXPORT_COUNT_FAILED
+            : includeRobots && exportCountLoading ? "名单还在读取，读完再导出"
+              : exportTotal === null ? "名单还在读取，读完再导出"
+                : exportTotal === 0 ? (includeRobots ? "当前条件下没有真实用户，不用导出" : "当前条件下没有用户，不用导出") : undefined;
 
   const pendingExpired = pending ? pending.expiresAt <= Date.now() : false;
   // 原操作按风险条件筛过，这个账号现在没有风险读权：不重发，也不能删掉风险条件再用原号发（F04）。
@@ -679,11 +740,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setDialog({ mode: "pending" });
       return;
     }
+    if (exportBlocked || exportTotal === null) return;
     setExportMasked(exportOptions?.maskingSelectable !== true);
     setMaskingFallback(false);
     setExportDenialReason("");
     setReason("");
-    setDialog({ mode: "new", query: appliedQuery, total });
+    setDialog({ mode: "new", query: appliedQuery, total: exportTotal });
   };
 
   const backToPending = () => {
@@ -845,7 +907,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const showInviter = rows.some(row => row.inviter !== undefined);
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
-  const hasConditions = applied.seg !== "all" || applied.keyword !== "" || FILTER_KEYS.some((key) => applied.filters[key] !== "");
+  const hasConditions = applied.seg !== "all" || applied.keyword !== "" || applied.includeRobots || FILTER_KEYS.some((key) => applied.filters[key] !== "");
   const filtersChanged = riskTouched || FILTER_KEYS.some((key) => draftFilters[key] !== applied.filters[key]);
   const draftChanged = filtersChanged || (problem?.keyword === true && draftKeyword.trim() !== applied.keyword);
   const invalid = (key: FilterKey) => problem?.fields.includes(key) || undefined;
@@ -861,6 +923,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const showIp = canReadC1LoginIp(session?.role) && rows.some(row => Object.hasOwn(row, "lastLoginIp"));
   // 选列偏好：可切换的列一直留在偏好里（读到数据前不当成坏记录清掉，CP-85），没数据的不进列选择。
   useMemo(() => inheritColumnChoice(session?.adminId, advisorAccount), [session?.adminId, advisorAccount]);
+  const isRobotRow = (row: User360Profile) => row.robot === true;
+  const robotAdminHref = (row: User360Profile) => {
+    const code = textOf(row.userNo, "");
+    return canOpenRobotAdmin && code ? `/users/robots/${encodeURIComponent(code)}` : null;
+  };
+  const showActionColumn = canOpenDetail || (canOpenRobotAdmin && rows.some((row) => isRobotRow(row) && !!robotAdminHref(row)));
   const columns = useTableColumns(COLUMNS_ID, [
     { key: "user", label: "用户", locked: "第一列不能关" },
     { key: "status", label: "状态 · 等级", locked: "状态和等级不能关" },
@@ -873,7 +941,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     { key: "login", label: showIp ? "最近登录 / IP" : "最近登录" },
     { key: "registered", label: "注册时间", extra: true },
     { key: "device", label: "设备", extra: true },
-    ...(canOpenDetail ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
+    ...(showActionColumn ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
   ]);
   const advisorData = advisorAccount && rows.some(row => row.supportAdvisor !== undefined);
   // 新后端（B180）给了客服账号才在问号里说名字后面是什么；旧后端只有名字。
@@ -886,7 +954,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 回包没带的列不进列选择（选了也看不到）；偏好键照旧保留。
   const pickerColumns = { ...columns, all: columns.all.filter(column => (column.key !== "advisor" || advisorData) && (column.key !== "totals" || showFunds) && (column.key !== "device" || showDevice)) };
   const columnCount = 2 + Number(showInviter) + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (showFunds ? 1 : 0) + Number(totalsVisible)
-    + Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible) + (canOpenDetail ? 1 : 0);
+    + Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible) + (showActionColumn ? 1 : 0);
   // 用表头的名字，新手才对得上（DT-14）。
   const hidden = [
     !advisorAccount && "专属客服", !canReadRisk && "风险",
@@ -918,7 +986,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   /** 结案后「重新发起」：这位用户在当前列表里、账号还能改时才给，带上原来的查找方式，影响和理由重新核对。 */
   const restartFor = (record: (typeof sponsorPending)[number]["record"]) => {
     const row = rows.find(other => textOf(other.userNo, "") === record.subject.userNo);
-    if (!row || !canChangeInviter || sponsorUnavailable) return undefined;
+    if (!row || isRobotRow(row) || !canChangeInviter || sponsorUnavailable) return undefined;
     return () => { setRestartFind(record.findInput ?? { by: "USER_NO", value: record.newSponsor.userNo, country: "" }); setInviterFor(row); };
   };
   const sponsorTerminal = (phase: SponsorBarPhase) => ["approved", "rejected", "withdrawn", "stale", "expired"].includes(phase);
@@ -971,6 +1039,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       actions={canExport ? (<>
         {/* 按手机号查的结果不能导出：原因常显在按钮左边（OP-126），改草稿时也不收起，不和「条件未应用」挤一处。 */}
         {!pending && phoneExportBlocked && <span className="rd-toolbar-note" data-proof="c1-export-phone-blocked">{phoneExportBlocked}</span>}
+        {/* 列表勾了「含机器人」时，导出仍只给真实用户：常显在按钮左边，不等打开导出框才知道（PRD §6.5、OP-116）。 */}
+        {includeRobots && <span className="rd-toolbar-note">{ROBOT_EXPORT_NOTE}</span>}
+        {!pending && exportBlocked === EXPORT_COUNT_FAILED && <span className="rd-toolbar-note">{EXPORT_COUNT_FAILED} <InlineRetry retrying={exportCountRetrying} onRetry={() => { setExportCountRetrying(true); setExportCountReload((value) => value + 1); }} /></span>}
         <Button ref={exportButton} icon={<Download size={14} aria-hidden />} disabledReason={pending ? undefined : exportBlocked} onClick={openExport}>
           {pending ? (retryBlocked ? "查看原导出" : "继续原导出") : "导出名单"}
         </Button>
@@ -1044,7 +1115,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     {!canRead ? <BlockState state="denied" title="你的账号不能查找用户" detail="需要「查看用户资料」的权限，请管理员在「运营账号与权限」里开通。" /> : <>
     <StatBand label="用户汇总" fit>
       <Stat icon={Users} tone="role-3" label="注册用户" value={overview ? countText(overview.totalUsers) : "—"} unit={overview ? "人" : undefined}
-        sub={statFailed ? <>统计读取失败 <InlineRetry retrying={overviewLoading} onRetry={() => setOverviewReload((value) => value + 1)} /></> : undefined}
+        sub={statFailed ? <>统计读取失败 <InlineRetry retrying={overviewLoading} onRetry={() => setOverviewReload((value) => value + 1)} /></> : includeRobots ? "不含机器人" : undefined}
         explain="全部注册账户，不随下面的筛选变。" />
       {canReadRisk && (
         <Stat icon={ShieldAlert} iconTone={riskValue === "暂无评分" ? undefined : "danger"} label="高风险用户" value={riskValue} unit={riskValue === "—" || riskValue === "暂无评分" ? undefined : "人"}
@@ -1059,8 +1130,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     </StatBand>
 
     <FilterBar
-      // 分段独占一行：1024 下和搜索框、三个按钮排一行放不下，「清除筛选」会单个掉到下一行。
-      scope={<div className="rd-filter-scope-row"><Segments label="用户状态快捷筛选" value={applied.seg} onChange={changeSeg}
+      // 含机器人和分段独占一行：1024 下和搜索框、三个按钮排一行放不下，「清除筛选」会单个掉到下一行。
+      scope={<div className="rd-filter-scope-row">
+        {/* 「含机器人」是范围控件：勾上立即重查（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
+        <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>
+        <Segments label="用户状态快捷筛选" value={applied.seg} onChange={changeSeg}
         items={[
           { value: "all" as Seg, label: "全部" },
           { value: "frozen" as Seg, label: "冻结、受限、封禁" },
@@ -1126,7 +1200,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           </span>
         </FilterField>
       </>}
-      applied={chips}
+      applied={includeRobots ? [...chips, { key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : chips}
       result={draftChanged ? "条件未应用" : undefined}
       notice={(() => {
         const reason = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
@@ -1169,7 +1243,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             content={showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。"} /></Th>,
           registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,
           deviceVisible && <Th key="device" align="right">设备<Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。" /></Th>,
-          canOpenDetail && <Th key="action" sticky="end">操作</Th>,
+          showActionColumn && <Th key="action" sticky="end">操作</Th>,
         ])}</tr></thead>
         <tbody>
           {listError ? (
@@ -1196,13 +1270,17 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             const deleted = status === "DELETED" || row.isDeleted === true || row.isDeleted === 1;
             const sponsorLocked = sponsorPending.some(item => !sponsorTerminal(item.phase)
               && (item.record.subject.userNo === userNo || item.record.newSponsor.userNo === userNo));
+            const robotHref = isRobotRow(row) ? robotAdminHref(row) : null;
             return (
-              <Tr key={userNo || textOf(row.id, String(index))} selected={fundsUser !== null && fundsUser.userKey === userNo} onOpen={canOpenDetail ? () => openProfile(row) : undefined}>
+              <Tr key={userNo || textOf(row.id, String(index))} selected={fundsUser !== null && fundsUser.userKey === userNo}
+                onOpen={canOpenDetail ? () => openProfile(row) : robotHref ? () => router.push(robotHref) : undefined}>
                 {gapped("td", [
                 <Td key="user" sticky="start" className="c1-col-user">
                   {/* 主档：对象（ST-76）。昵称 / 手机号，悬停和聚焦看用户编码，能打开详情时整格可点（customer-cell.tsx）。 */}
-                  <CustomerCell row={{ nickname, userNo: userNo || undefined, phoneFull: row.phoneFull, phoneMasked: row.phoneMasked }}
-                    href={canOpenDetail && userNo ? profileHref(userNo, listReturnTo) : undefined} />
+                  <RobotNamed robot={isRobotRow(row)}>
+                    <CustomerCell row={{ nickname, userNo: userNo || undefined, phoneFull: row.phoneFull, phoneMasked: row.phoneMasked }}
+                      href={canOpenDetail && userNo ? profileHref(userNo, listReturnTo) : robotHref ?? undefined} />
+                  </RobotNamed>
                 </Td>,
                 <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
                 showInviter && <Td key="inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
@@ -1210,7 +1288,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 advisorVisible && <Td key="advisor" className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>,
                 canReadRisk && (
                   <Td key="risk">
-                    {risk || present(row.riskScore)
+                    {/* 机器人不进风控（PRD §6.5）：风险列写「—」，不显示档位和分数（TX-31）。 */}
+                    {!isRobotRow(row) && (risk || present(row.riskScore))
                       ? <Cell main={risk ? <span className={risk.tone === "ok" || risk.tone === "neutral" ? "c1-risk-calm" : undefined}><StatusTag tone={risk.tone} icon={risk.icon}>{risk.label}</StatusTag></span> : "—"} sub={present(row.riskScore) ? `${row.riskScore} 分` : undefined} />
                       : <span className="rd-weak">—</span>}
                   </Td>
@@ -1222,21 +1301,26 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 loginVisible && <Td key="login" className="c1-col-login"><LoginCell at={row.lastLoginAt} ip={row.lastLoginIp} showIp={showIp} /></Td>,
                 registeredVisible && <Td key="registered" className="c1-aux"><ListTime value={row.registeredAt} /></Td>,
                 deviceVisible && <Td key="device" align="right"><Cell num main={textOf(row.deviceCount)} sub={present(row.activeDeviceCount) ? `活跃 ${row.activeDeviceCount}` : undefined} /></Td>,
-                canOpenDetail && (
-                  // 「查看资料」次要小号；「⋯」只给能改邀请人的账号（OP-05、CP-31）。
+                showActionColumn && (
+                  // 「查看资料」次要小号；「⋯」只给能改邀请人的账号（OP-05、CP-31）。没有 C1 详情读权但有 C7 读权的机器人行给去机器人管理入口（PRD §6.5）。
                   <Td key="action" sticky="end" data-fit="">
-                    <span className="c1-ops">
-                      <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
-                      {canChangeInviter && <MoreMenu label={`更多操作 ${userNo}`} items={[{
-                        key: "inviter", label: "修改邀请人",
-                        disabledReason: deleted ? "这位用户已删除或已注销，不能修改邀请人。"
-                          : status === "DISABLED" ? "已注销的用户不能修改邀请人"
-                            : sponsorUnavailable ? "暂不可用"
-                              : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
-                                : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
-                        onSelect: () => { setRestartFind(undefined); setInviterFor(row); },
-                      }]} />}
-                    </span>
+                    {canOpenDetail ? (
+                      <span className="c1-ops">
+                        <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
+                        {canChangeInviter && <MoreMenu label={`更多操作 ${userNo}`} items={[{
+                          key: "inviter", label: "修改邀请人",
+                          disabledReason: isRobotRow(row) ? ROBOT_WRITE_BLOCKED
+                            : deleted ? "这位用户已删除或已注销，不能修改邀请人。"
+                            : status === "DISABLED" ? "已注销的用户不能修改邀请人"
+                              : sponsorUnavailable ? "暂不可用"
+                                : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
+                                  : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
+                          onSelect: () => { if (isRobotRow(row)) return; setRestartFind(undefined); setInviterFor(row); },
+                        }]} />}
+                      </span>
+                    ) : robotHref ? (
+                      <span className="c1-ops"><RobotAdminLink href={robotHref} /></span>
+                    ) : <span className="rd-weak">—</span>}
                   </Td>
                 ),
                 ])}
@@ -1314,7 +1398,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条</Fact>
             </>}
             <Fact k={dialog.mode === "new" ? "本次导出筛选" : "原操作筛选"}>
-              {exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}, !!(dialog.mode === "new" ? newExportPhoneBlock : retryPhoneBlock)).map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
+              {[...exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}, !!(dialog.mode === "new" ? newExportPhoneBlock : retryPhoneBlock)),
+                // 列表勾了「含机器人」，文件仍只有真实用户（PRD §6.5、OP-116）。
+                ...(dialog.mode === "new" && includeRobots ? ["不含机器人"] : [])].map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
             </Fact>
             {/* 原操作的理由只读，写成事实行，不放一个看着能填的框（VS-104）。 */}
             {dialog.mode === "pending" && pending && <Fact k="操作理由">{pending.reason}</Fact>}
@@ -1358,7 +1444,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </div>
       </Modal>
     )}
-    {inviterFor && canChangeInviter && !sponsorUnavailable && (
+    {inviterFor && !isRobotRow(inviterFor) && canChangeInviter && !sponsorUnavailable && (
       <SponsorChangeModal subject={{ userKey: textOf(inviterFor.userNo, ""), userNo: textOf(inviterFor.userNo, ""),
         nickname: present(inviterFor.nickname) ? userNicknameText(String(inviterFor.nickname), inviterFor.phoneMasked) : textOf(inviterFor.userNo, ""),
         phoneFull: inviterFor.phoneFull, phoneMasked: inviterFor.phoneMasked,

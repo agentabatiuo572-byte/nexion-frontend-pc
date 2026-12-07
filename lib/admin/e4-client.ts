@@ -22,6 +22,7 @@ export interface E4Order extends E4OrderIdentity, CustomerPhoneFields {
   age: string;
   orderedAt: string;
   pendingApproval?: E4PendingApproval | null;
+  robot?: boolean;
 }
 
 interface ApiResult<T> {
@@ -51,11 +52,13 @@ interface BackendOrder extends E4OrderIdentity, CustomerPhoneFields {
   orderedAt?: string | null;
   updatedAt?: string | null;
   pendingApproval?: E4PendingApproval | null;
+  robot?: boolean | null;
 }
 
 export interface E4OrderQuery extends AdvisorOrderFilters, CustomerListQuery {
   state?: string;
   keyword?: string;
+  includeRobots?: boolean;
   pageNum?: number;
   pageSize?: number;
 }
@@ -118,6 +121,7 @@ export function e4FundingLedgerHref(item: E4OrderFunding): string | null {
 }
 
 export interface E4OrderDetail {
+  robot?: boolean;
   order: E4Order;
   refundReason: string | null;
   pendingApproval?: E4PendingApproval | null;
@@ -229,6 +233,7 @@ function queryString(query: E4OrderQuery) {
   if (query.keyword?.trim()) params.set("keyword", query.keyword.trim());
   if (query.customer) params.set("customer", query.customer);
   if (query.userId) params.set("userId", query.userId);
+  if (query.includeRobots !== undefined) params.set("includeRobots", String(query.includeRobots));
   params.set("pageNum", String(query.pageNum ?? 1));
   params.set("pageSize", String(query.pageSize ?? 10));
   appendAdvisorOrderFilters(params, query);
@@ -252,6 +257,7 @@ function fromOrder(order: BackendOrder): E4Order {
     age: order.ageText?.trim() || "—",
     orderedAt: order.orderedAt ?? "",
     pendingApproval: order.pendingApproval,
+    robot: order.robot === true,
   };
 }
 
@@ -270,7 +276,7 @@ export async function fetchE4OrderPage(query: E4OrderQuery = {}): Promise<E4Orde
 /** 接口的 state 只收一个值。看整组时按状态分别取到当前页为止，按下单时间合并后切出这一页，总数相加（ST-68）。 */
 export async function fetchE4OrderGroupPage(
   states: readonly string[],
-  query: Required<Pick<E4OrderQuery, "pageNum" | "pageSize" | "keyword">> & AdvisorOrderFilters & CustomerListQuery,
+  query: Required<Pick<E4OrderQuery, "pageNum" | "pageSize" | "keyword">> & Pick<E4OrderQuery, "includeRobots"> & AdvisorOrderFilters & CustomerListQuery,
 ): Promise<E4OrderPage> {
   const needed = query.pageNum * query.pageSize;
   const parts = await Promise.all(states.map(async (state) => {
@@ -326,9 +332,11 @@ export async function fetchE4OrderDetail(orderId: string): Promise<E4OrderDetail
       stoppedTaskCount: number(row.stoppedTaskCount, true), creditedRetained: earnings(row.creditedRetained),
     };
   }
+  const isRobot = detail.robot === true || detail.order?.robot === true;
   return {
     ...detail,
-    order: fromOrder(detail.order),
+    robot: isRobot,
+    order: { ...fromOrder(detail.order), robot: isRobot },
     refundReason: detail.history?.findLast(row => row.toState.toLowerCase() === "refunded")?.reason ?? null,
     userId: toNumber(detail.userId),
     quantity: toNumber(detail.quantity, 1),

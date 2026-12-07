@@ -1,0 +1,13 @@
+/* 机器人详情「资金」页签的样式（ui-c7funds）。只用 --rd-* 令牌；类名前缀 c7-funds-。 */
+
+/* 「调余额」停用时按钮旁的原因（画板 05 ⑤⑥⑩，OP-126 业务阻断常显）：辅助字、注意色，不折行。 */
+.c7-funds-reason { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-warn); white-space: nowrap; }
+
+/* 贴边面板里的筛选条：左右和面板标题对齐（VS-61），和表格之间 12（VS-65）。 */
+.c7-funds-filter { padding: 0 var(--rd-panel-pad-x) var(--rd-space-3); }
+
+/* 抽屉表单：三个字段之间 16。 */
+.c7-funds-form { display: grid; gap: var(--rd-space-4); }
+
+/* 抽屉底栏「调余额」停用的原因（画板 05 ⑨）：结论，主文字色（VS-108），紧挨按钮。 */
+.c7-funds-foot-reason { align-self: center; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text); }

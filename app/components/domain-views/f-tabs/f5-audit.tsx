@@ -9,10 +9,10 @@ import { permName } from "@/lib/admin/rbac-labels";
 import type { BusinessFormValue } from "../design-kit";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { Download, ListChecks, RefreshCw, RotateCcw } from "lucide-react";
+import { Download, ListChecks, MoreHorizontal, RefreshCw, RotateCcw } from "lucide-react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import {
-  BatchBar, Button, Cell, Change, Checkbox, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, MoreMenu,
+  BatchBar, Button, Cell, Change, Check, Checkbox, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, IconButton, InlineRetry, Input, IrreversibleTag, MoreMenu,
   Notice, PageHeader, PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
@@ -20,12 +20,13 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { fetchF5CommissionByBusinessId, type F5CommissionEvent, type F5CommissionQuery, type F5ExportReceipt } from "@/lib/admin/f1-client";
 import type { F5Recovery, FViewCtx } from "./types";
 import { FReleaseButton } from "./f-release";
+import { ROBOT_EXPORT_NOTE, ROBOT_REISSUE_BLOCKED, ROBOT_WRITE_BLOCKED, RobotNamed } from "../c7/robot-badge";
 import { fQueryLine, type FQueryLine } from "./f-recovery-state";
 import { createMaskingChoice, ExportMaskingChoiceField, ExportMaskingFallbackNotice, MaskingText, type MaskingChoice } from "@/app/components/export-masking-choice";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { canRetryF5Proposal, f5OriginalCommissionOverlaps, f5PendingCommissionOverlaps, f5ProposalAuthority, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { canRetryF5Anomaly, f5AnomalyChanged, F5_ANOMALY_UNCHANGED } from "@/lib/admin/f5-anomaly-write";
-import { f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
+import { f5ExportFilters, f5ExportRecovery, isF5UnmaskedExportForbidden, pendingF5Export } from "@/lib/admin/f5-export-operation";
 import { assertAdminExportSession, captureAdminExportSession, fetchExportMaskingOptions } from "@/lib/admin/export-masking";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
@@ -49,8 +50,12 @@ const STATUS_ORDER = ["cooling", "unlocked", "withdrawn", "frozen", "reversed", 
 const SETTLED = ["reversed", "withdrawn", "rejected", "recovery_pending"];
 const REISSUE_MAX = 100;
 const reissueLimitReason = (count: number) => count > REISSUE_MAX ? `每批最多补发 ${REISSUE_MAX} 笔` : undefined;
+const f5QueryKey = (query?: F5CommissionQuery | null) => JSON.stringify([
+  f5ExportFilters(query ?? {}),
+  query?.includeRobots === true,
+]);
 
-export function F5Audit({ ctx }: { ctx: FViewCtx }) {
+export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { retrying: boolean; onRetry: () => void } }) {
   const canExport = useAdminAuth(({ session }) => session?.authorities.includes("network_f5_export") ?? false);
   const canWrite = ctx.can("network_f5_write");
   const canFreeze = ctx.can("network_f5_commission_freeze");
@@ -65,6 +70,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const canReadA2 = reach("/platform/audit", "platform_a2_read");
   const canReadA4 = reach("/platform/events");
   const canReadSalary = reach("/network/v-rank", "network_f1_read");
+  const canOpenRobotAdmin = reach("/users/robots");
   const [kind, setKind] = useState("");
   const [currency, setCurrency] = useState("");
   const [userId, setUserId] = useState("");
@@ -74,10 +80,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const [selected, setSelected] = useState<string[]>([]);
   // 已应用条件独立于正在编辑的草稿，并在翻批时保持不变。
   const [applied, setApplied] = useState<F5CommissionQuery>({});
+  const includeRobots = applied.includeRobots === true;
   const [tab, setActiveTab] = useState<F5Tab>("records");
   const setTab = (next: F5Tab) => {
     setActiveTab(next);
     replaceTeamFilterParams({ tab: next === "records" ? undefined : next });
+    if (next === "records" && applied.includeRobots && !ctx.f5AppliedQuery?.includeRobots) {
+      void ctx.refreshF5({ ...applied, cursor: undefined, limit: "20" });
+    }
   };
   useEffect(() => {
     const read = () => {
@@ -92,6 +102,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       setStatus(next.status ?? "");
       setActiveTab(nextTab);
       setSelected([]);
+      setOpenId(null);
       replaceTeamFilterParams({ tab: nextTab === "records" ? undefined : nextTab });
     };
     read();
@@ -147,12 +158,13 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const suspendableKinds = data?.suspendableKinds ?? [];
   const reissueAvailable = canReissue && !error && !!data;
   const busyText = "奖励记录正在更新";
-  const exportBlockedReason = ctx.f5ExportBlocked(f5AppliedQuery ?? {});
+  const exportBlockedReason = ctx.f5ExportBlocked(applied);
   // 完整导出被拒后正在重读能不能选完整：读完前不能新开导出，要说出来（ST-57）。
   const exportOpenBlock = exportBlockedReason || (exportMaskingRefreshing ? "正在刷新导出权限，读完才能新开导出" : undefined);
-  const events = useMemo(() => data?.commissionEvents ?? [], [data]);
+  const recordsMatch = !!data && !!f5AppliedQuery && f5QueryKey(applied) === f5QueryKey(f5AppliedQuery);
+  const events = useMemo(() => (recordsMatch ? data.commissionEvents : []), [data, recordsMatch]);
   const selectedRows = useMemo(
-    () => events.filter((row) => selected.includes(row.id)),
+    () => events.filter((row) => !row.robot && selected.includes(row.id)),
     [events, selected],
   );
   const anyWrite = canWrite || canFreeze || canSuspend || canRelease || canReverse || canReissue;
@@ -179,12 +191,26 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     userId: teamUserId(userId) ?? undefined,
     cohort: cohort.trim() || undefined,
     status: status || undefined,
+    includeRobots: applied.includeRobots ? true : undefined,
     limit: "20",
   });
   const load = (next: F5CommissionQuery) => {
+    if (f5QueryKey(next) !== f5QueryKey(applied)) setOpenId(null);
     setApplied(next);
-    replaceTeamFilterParams({ kind: next.kind, currency: next.currency, userId: next.userId, cohort: next.cohort, status: next.status });
+    replaceTeamFilterParams({
+      kind: next.kind,
+      currency: next.currency,
+      userId: next.userId,
+      cohort: next.cohort,
+      status: next.status,
+      includeRobots: next.includeRobots ? "true" : undefined,
+    });
     void ctx.refreshF5(next);
+  };
+  /** 含机器人是范围控件（ST-16）：勾选立即生效，不把未提交的草稿带上。 */
+  const toggleIncludeRobots = (next: boolean) => {
+    setSelected([]);
+    load({ ...applied, includeRobots: next ? true : undefined, cursor: undefined, limit: "20" });
   };
 
   const applyKindFilter = (selectedKind: string) => {
@@ -198,7 +224,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   /** 页级提示「看待追回」：查看全范围待追回，切到流水页签并滚到表格。 */
   const showRecovery = () => {
     setTab("records");
-    if (applied.status !== "recovery_pending" || applied.kind || applied.currency || applied.userId || applied.cohort) {
+    if (applied.status !== "recovery_pending" || applied.kind || applied.currency || applied.userId || applied.cohort || applied.includeRobots) {
       setStatus("recovery_pending");
       setKind(""); setCurrency(""); setUserId(""); setCohort("");
       setUserQueryError(false);
@@ -225,9 +251,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const clearFilters = () => {
     setUserQueryError(false);
     setKind(""); setCurrency(""); setUserId(""); setCohort(""); setStatus(""); setSelected([]);
-    load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, limit: "20" });
+    load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, includeRobots: undefined, limit: "20" });
   };
-  const hasDraft = !!(kind || currency || userId.trim() || cohort.trim() || status);
+  const hasDraft = !!(kind || currency || userId.trim() || cohort.trim() || status || includeRobots);
   // 草稿和已应用条件不一致时在「查询」旁写「条件未应用」（ST-18）；用户输入按查询时的换算比。
   const draftChanged = (kind || undefined) !== applied.kind || (status || undefined) !== applied.status || (currency || undefined) !== applied.currency
     || (cohort.trim() || undefined) !== applied.cohort || (userId.trim() ? teamUserId(userId) ?? userId.trim() : undefined) !== applied.userId;
@@ -248,6 +274,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
 
   // 单笔冻结 / 提前解锁 / 解冻：可逆的「先按住观察」，和不可逆的冲正分开。提交走外壳原有的 updateF5Config（f_commission_status 审批单）。
   const dispose = (action: "freeze" | "unlock" | "unfreeze", row: F5CommissionEvent, recovery?: F5Recovery) => {
+    if (row.robot) return;
     const friend = isFriend(row);
     const grouped = isGrouped(row);
     // 暂停名单最多 100 条：命中能说明在暂停，没命中不能说明没暂停，所以只写命中的。
@@ -329,6 +356,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
 
   const reverse = (row: F5CommissionEvent, recovery?: F5Recovery) => {
+    if (row.robot) return;
     const friend = isFriend(row);
     const salary = row.kind === "vrank_salary";
     const tracksRecovery = isGrouped(row) || row.kind === "vrank_salary";
@@ -372,12 +400,13 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
 
   const reissue = (rows = selectedRows, policy = data?.coolingPolicy, recovery?: F5Recovery) => {
+    if (rows.some((row) => row.robot)) return;
     const limitReason = reissueLimitReason(rows.length);
     if (!recovery && limitReason) {
       ctx.toast(limitReason);
       return;
     }
-    if (rows.some(row => isFriend(row) || row.reversalRecorded || row.status !== "reversed")) {
+    if (rows.some(row => row.robot || isFriend(row) || row.reversalRecorded || row.status !== "reversed")) {
       ctx.toast("好友奖励、已退款或待追回的记录不能补发。");
       return;
     }
@@ -427,6 +456,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
 
   const suspend = (row: F5CommissionEvent, recovery?: F5Recovery) => {
+    if (row.robot) return;
     setConfirm({
       recovery, snapshot: recovery?.original.f5Snapshot ?? { action: "suspend", row },
       action: `暂停用户 ${row.userId} 的奖励`, title: "暂停用户奖励", briefKind: "funds", completionCopy: `${APPROVER}在「操作记录与审批」批准后才执行；批准前这位用户的奖励照常。`,
@@ -559,7 +589,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       reloadExport: () => {
         setKind(filters.kind ?? ""); setCurrency(filters.currency ?? ""); setUserId(filters.userId ?? "");
         setCohort(filters.cohort ?? ""); setStatus(filters.status ?? "");
-        load({ ...filters, cursor: undefined, limit: "20" });
+        load({ ...filters, includeRobots: undefined, cursor: undefined, limit: "20" });
       },
       // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
       effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
@@ -569,7 +599,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       reasonPlaceholder: "例如：月度对账，工单号",
       facts: <Facts>
         <Fact k="筛选条件">{scope.length ? scope.join("、") : "未应用筛选，导出全部记录"}</Fact>
-        <Fact k="导出多少">符合条件的全部记录，不只是这一批 20 笔</Fact>
+        <Fact k="导出多少">符合条件的全部记录，不只是这一批 20 笔{includeRobots ? "；不含机器人" : ""}</Fact>
         <Fact k="上限" tone="warn">5 万行、10 MiB，超了不给文件，请缩小筛选</Fact>
         {/* 列数和后端一致：F5CommissionService.java:237–240 写 16 列（OP-116）。 */}
         <Fact k="内容">{choice ? <>16 列，<MaskingText choice={choice} full={userText(false)} masked={userText(true)} /></>
@@ -753,16 +783,19 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         });
         if (action === "reissue") {
           for (const row of rows) {
-            const blocked = blockedRecord(row) ?? (isFriend(row) || row.reversalRecorded || row.status !== "reversed" ? "当前不能补发" : undefined);
+            const blocked = blockedRecord(row) ?? (row.robot ? "机器人请在机器人管理中操作" : isFriend(row) || row.reversalRecorded || row.status !== "reversed" ? "当前不能补发" : undefined);
             if (blocked) notes.push(`${row.id} · ${blocked}`);
           }
           if (!notes.length) reissue(rows, data.coolingPolicy);
         } else {
           const row = rows[0];
           if (row) {
-            const option = rowActions(row).find(item => item.key === action);
-            if (!option || option.disabledReason) notes.push(`${row.id} · ${option?.disabledReason ?? "当前不能执行原处置"}`);
-            else option.onSelect();
+            if (row.robot) notes.push(`${row.id} · 机器人请在机器人管理中操作`);
+            else {
+              const option = rowActions(row).find(item => item.key === action);
+              if (!option || option.disabledReason) notes.push(`${row.id} · ${option?.disabledReason ?? "当前不能执行原处置"}`);
+              else option.onSelect();
+            }
           }
         }
         setDraftReadNotes(current => ({ ...current, [original.commandKey]: notes }));
@@ -791,6 +824,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   };
   const columns = 5 + (canReissue ? 1 : 0) + (rowWrite ? 1 : 0);
   const openRow = openId ? events.find((row) => row.id === openId) ?? null : null;
+  const isRobotEvent = (row: F5CommissionEvent) => row.robot === true;
+  const openRowIsRobot = Boolean(openRow?.robot);
+  const robotAdminHref = (row: Pick<F5CommissionEvent, "user">) => canOpenRobotAdmin && row.user ? `/users/robots/${encodeURIComponent(row.user)}` : null;
+  const isRowSelectable = (row: F5CommissionEvent) => !row.robot && !blockedRecord(row) && canReissue && row.status === "reversed" && !isFriend(row) && !row.reversalRecorded;
+  const selectableRowIds = events.filter(isRowSelectable).map((row) => row.id);
+  const allSelectableSelected = selectableRowIds.length > 0 && selectableRowIds.every((id) => selected.includes(id));
+  const toggleSelectAll = () => setSelected(allSelectableSelected ? [] : selectableRowIds);
+  void toggleSelectAll;
   // 详情抽屉：这一笔本身没有待审批、同组另一种币有时，判断要点里写是哪一笔、拟改什么（OP-63）。
   const groupPendingTicket = openRow && !loading && !error && !pendingOn({ id: openRow.id, auditKey: openRow.auditKey })
     ? approvalTickets.find(ticket => f5PendingCommissionOverlaps(ticket, openRow, events, ctx.f5Proposals)) : undefined;
@@ -809,6 +850,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
     applied.currency ? { key: "currency", label: applied.currency, onRemove: () => { setCurrency(""); setSelected([]); load({ ...applied, currency: undefined, cursor: undefined }); } } : null,
     applied.userId ? { key: "user", label: `用户 ${userCode(applied.userId)}`, onRemove: () => { setUserId(""); setSelected([]); load({ ...applied, userId: undefined, cursor: undefined }); } } : null,
     applied.cohort ? { key: "cohort", label: `${applied.cohort} 注册`, onRemove: () => { setCohort(""); setSelected([]); load({ ...applied, cohort: undefined, cursor: undefined }); } } : null,
+    applied.includeRobots ? { key: "includeRobots", label: "含机器人", onRemove: () => toggleIncludeRobots(false) } : null,
   ].filter((chip): chip is { key: string; label: string; onRemove: () => void } => chip !== null);
 
   const conclusion = () => {
@@ -848,9 +890,9 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const kindOptions = [{ value: "", label: "全部类型" }, ...(data?.commissionKinds ?? []).map((item) => ({ value: item.key, label: KIND_LABELS[item.key] ?? item.lbl }))];
   const statusOptions = [{ value: "", label: "全部状态" }, ...STATUS_ORDER.map((item) => ({ value: item, label: STATUS_META[item].name }))];
   const currencyOptions = [{ value: "", label: "全部币种" }, { value: "USDT", label: "USDT" }, { value: "UVT", label: "UVT" }];
-  const moreCount = Number(!!applied.currency) + Number(!!applied.cohort);
+  const moreCount = Number(!!applied.kind) + Number(!!applied.currency) + Number(!!applied.cohort);
   const recordCounts = loading && data ? "正在更新，暂不能查询或处理"
-    : data ? data.total === events.length ? `共 ${data.total.toLocaleString("en-US")} 笔 · 时间为${zoneNote()}` : `共 ${data.total.toLocaleString("en-US")} 笔符合条件 · 这一批 ${events.length} 笔 · 时间为${zoneNote()}` : undefined;
+    : data && recordsMatch ? data.total === events.length ? `共 ${data.total.toLocaleString("en-US")} 笔 · 时间为${zoneNote()}` : `共 ${data.total.toLocaleString("en-US")} 笔符合条件 · 这一批 ${events.length} 笔 · 时间为${zoneNote()}` : undefined;
 
   const recordsPanel = (
     <div className="f5-records" id="f5-records">
@@ -858,26 +900,31 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         result={draftChanged ? "条件未应用" : undefined}
         applied={appliedChips.length ? appliedChips : undefined}
         notice={userQueryError ? "查询条件有误：请填用户编码或正整数系统编号。这次没有查询。" : undefined}
+        // 主条露出含机器人、状态和用户三个（ST-15）：批量补发只认已冲正、「看待追回」也落在状态上，所以状态留在外面；类型在上面的奖种卡也能点选，收进「更多筛选」。
+        scope={<>
+          {/* 「含机器人」是范围控件：勾上立即重查（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
+          <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => toggleIncludeRobots(event.target.checked)} /></FilterField>
+        </>}
         more={<>
+          <FilterField label="奖励类型"><Select aria-label="奖励类型" value={kind} onChange={setKind} options={kindOptions} /></FilterField>
           <FilterField label="币种"><Select aria-label="全部币种" value={currency} onChange={setCurrency} options={currencyOptions} /></FilterField>
           <FilterField label="注册月份"><Input aria-label="用户群" type="month" title="按收款用户的注册月份筛选" value={cohort} onChange={(event) => setCohort(event.target.value)} /></FilterField>
         </>}
         moreCount={moreCount}>
-        <FilterField><Select aria-label="奖励类型" value={kind} onChange={setKind} options={kindOptions} /></FilterField>
         <FilterField><Select aria-label="奖励状态" value={status} onChange={setStatus} options={statusOptions} /></FilterField>
         <FilterField grow><Input aria-label="用户编码或系统编号" placeholder="用户编码或系统编号" value={userId} onChange={(event) => { setUserId(event.target.value); setUserQueryError(false); }} /></FilterField>
       </FilterBar>
       <Panel flush icon={ListChecks} tone="role-1" title="奖励流水" className="f5-records-panel"
-        sub={[recordCounts, canExport ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
+        sub={[recordCounts, canExport && !exportCount ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
         explain={<>
           <p>按上面的筛选查，一批 20 笔，新的在前；「共 N 笔」是符合筛选的总数。点一行看这一笔是怎么来的、现在到哪一步。</p>
           <p>同一个结算组的 USDT 和 UVT 两笔，左边用竖线连在一起。结算时间是这笔最后一次变动的时间，不一定是发奖的时刻。</p>
           <p>导出使用已应用且读取成功的筛选条件，包含全部匹配记录。</p>
           {canReissue && <p>行首勾选已冲正的记录，可以一起补发；好友奖励、来源已经退款的不能勾。</p>}
         </>}
-        actions={canExport ? <Button size="sm" icon={<Download size={14} aria-hidden />} disabledReason={originalExport ? "导出有一次结果未知，先到页面上方处理" : exportOpenBlock} onClick={() => exportAllFiltered()}>导出筛选结果</Button> : undefined}>
+        actions={canExport ? <>{applied.includeRobots && <span className="rd-toolbar-note">{ROBOT_EXPORT_NOTE}</span>}{exportCount && <span className="rd-toolbar-note">{exportOpenBlock} <InlineRetry retrying={exportCount.retrying} onRetry={exportCount.onRetry} /></span>}<Button size="sm" icon={<Download size={14} aria-hidden />} disabledReason={originalExport ? "导出有一次结果未知，先到页面上方处理" : exportOpenBlock} onClick={() => exportAllFiltered()}>导出筛选结果</Button></> : undefined}>
         {reissueAvailable && selectedRows.length > 0 && (
-          <BatchBar summary={`已勾选 ${selectedRows.length} 笔已冲正的记录`} hint="只能勾选这一批里已冲正、不是好友奖励、来源没有退款的记录；改筛选会清掉勾选。">
+          <BatchBar summary={`已勾选 ${selectedRows.length} 笔已冲正的记录`} hint={events.some(isRobotEvent) ? ROBOT_REISSUE_BLOCKED : "只能勾选这一批里已冲正、不是好友奖励、来源没有退款的记录；改筛选会清掉勾选。"}>
             <Button size="sm" onClick={() => setSelected([])}>取消勾选</Button>
             <Button size="sm" variant="primary" disabledReason={reissueLimitReason(selectedRows.length) ?? selectedRows.map(row => blockedRecord(row)).find(Boolean)} onClick={() => reissue()}>批量补发</Button>
           </BatchBar>
@@ -893,14 +940,14 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
               {rowWrite && <Th sticky="end" className="f5-col-act">处置</Th>}
             </tr></thead>
             <tbody>
-              {!data && loading ? <TableLoading columns={columns} rows={8} />
+              {(!data && loading) || (data && !recordsMatch && !error) ? <TableLoading columns={columns} rows={8} />
                 : !data && error ? <TableMessage columns={columns} role="alert">奖励记录读取失败：{error.replace(/[。.\s]+$/, "")}。数据不完整，批量补发已暂停。 <Button size="sm" onClick={() => void ctx.refreshF5()}>重试</Button></TableMessage>
                   : events.length === 0 ? <TableMessage columns={columns} role="status">
                     {appliedChips.length ? <>没有符合条件的奖励记录 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "还没有奖励记录"}
                   </TableMessage>
                     : events.map((row, index) => {
-                      const selectable = !blockedRecord(row) && canReissue && row.status === "reversed" && !isFriend(row) && !row.reversalRecorded;
-                      const blockedPick = blockedRecord(row) ?? (row.status === "reversed" && !selectable ? isFriend(row) ? "好友奖励不能补发" : row.reversalRecorded ? "已退款的记录不能补发" : undefined : undefined);
+                      const selectable = isRowSelectable(row);
+                      const blockedPick = blockedRecord(row) ?? (row.status === "reversed" && !selectable ? isRobotEvent(row) ? ROBOT_REISSUE_BLOCKED : isFriend(row) ? "好友奖励不能补发" : row.reversalRecorded ? "已退款的记录不能补发" : undefined : undefined);
                       // 等级月薪写「月份 · 等级」；设备收益写和受益人的关系；购买奖励（好友购买、团队购买）写「U… · 第 N 层」（列名已有「来源」，TX-40）。
                       const salary = row.kind === "vrank_salary" ? row : null;
                       const lateClaim = salary?.salaryMonth && salary.claimedAt && isPreviousMonthSalaryClaim(ctx.teamBusinessCalendar, salary.salaryMonth, salary.claimedAt);
@@ -912,20 +959,22 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
                       const items = rowActions(row);
                       return (
                         <Tr key={row.id} selected={openRow?.id === row.id} onOpen={() => setOpenId(row.id)} data-group={groupPos(index)}>
-                          {canReissue && <Td>{row.status === "reversed" && <Checkbox aria-label={`选择 ${row.id}`} disabled={!selectable} title={blockedPick} checked={selected.includes(row.id)} onChange={(event) => setSelected((old) => event.target.checked ? [...old, row.id] : old.filter((id) => id !== row.id))} />}</Td>}
+                          {canReissue && <Td>{row.status === "reversed" && <Checkbox aria-label={`选择 ${row.id}`} disabled={!selectable} title={blockedPick} checked={selected.includes(row.id)} onChange={(event) => { if (row.robot || !selectable) return; setSelected((old) => event.target.checked ? [...old, row.id] : old.filter((id) => id !== row.id)); }} />}</Td>}
                           <Td><Cell main={<button type="button" className="rd-cell-link" data-mono="" aria-haspopup="dialog" aria-label={`查看奖励 ${row.id}`} onClick={() => setOpenId(row.id)}>{row.id}</button>}
                             sub={<>{kindName(row.kind)}{row.settlementNo ? <span className="f5-group-tag">{compareDecimal(row.amountUSDT ?? "", "0") === 1 && compareDecimal(row.amountNEX ?? "", "0") === 1 ? "双币组" : "结算组"}</span> : null}{salary?.claimNo ? <span className="f5-sans"> · <span data-mono="" title={`月薪领取的领取号 ${salary.claimNo}`}>{salary.claimNo}</span></span> : null}</>} /></Td>
-                          <Td><Cell mono main={row.user} sub={<span className="f5-sans">{source}</span>} /></Td>
+                          <Td>{isRobotEvent(row)
+                            ? <Cell main={<RobotNamed robot><span data-mono="">{row.user}</span></RobotNamed>} sub={<span className="f5-sans">{source}</span>} />
+                            : <Cell mono main={row.user} sub={<span className="f5-sans">{source}</span>} />}</Td>
                           <Td align="right"><Cell num main={<Money value={row.amt} currency={row.cur} />} /></Td>
                           <Td className="f5-col-time"><Cell num main={<ListTime value={rawTime(row.settledAt)} />} /></Td>
-                          <Td><Cell main={<StatusBadge status={row.status} short />} sub={row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
-                          {rowWrite && <Td sticky="end" data-fit="">{items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
+                          <Td><Cell main={<StatusBadge status={row.status} short robot={isRobotEvent(row)} />} sub={row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
+                          {rowWrite && <Td sticky="end" data-fit="">{isRobotEvent(row) ? <IconButton aria-label={`处置 ${row.id}`} disabledReason={ROBOT_WRITE_BLOCKED}><MoreHorizontal size={16} aria-hidden /></IconButton> : items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
                         </Tr>
                       );
                     })}
             </tbody>
           </Table>
-        {data && (f5NextQuery || events.length > 20) && (
+        {data && recordsMatch && (f5NextQuery || events.length > 20) && (
           <div className="f5-batch-nav">
             <span>{f5AppendError ?? `已加载 ${events.length} 笔，按新到旧`}</span>
             {events.length > 20 && <Button size="sm" disabled={loading} icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setSelected([]); load(applied); }}>回到第一批</Button>}
@@ -968,8 +1017,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
       <fieldset className="f5-fieldset" aria-busy={loading}>
         <div className="f5-stack">
         {data && <>
-          <F5StatusFlow data={data} statusFilter={applied.status ?? ""} onStatus={applyStatusFilter} pendingCount={pendingCount} onPending={() => setTab("pending")} />
-          <F5KindTiles data={data} kindFilter={applied.kind ?? ""} onKind={applyKindFilter} open={kindsOpen} onOpenChange={setKindsOpen} />
+          <F5StatusFlow data={data} statusFilter={applied.status ?? ""} onStatus={applyStatusFilter} pendingCount={pendingCount} onPending={() => setTab("pending")} includeRobots={includeRobots} />
+          <F5KindTiles data={data} kindFilter={applied.kind ?? ""} onKind={applyKindFilter} open={kindsOpen} onOpenChange={setKindsOpen} includeRobots={includeRobots} />
         </>}
         <div className="f5-tabs">
           <PageTabs label="奖励记录内容" value={tab} onChange={setTab} ids={tabIds} items={data || tab !== "records" ? tabItems : tabItems.slice(0, 1)} />
@@ -992,7 +1041,8 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         </div>
       </fieldset>
       <F5Drawer row={openRow} rows={events} history={data?.operationHistory ?? []} ledgerAllowed={canReadD4} coverageAllowed={canReadB1} l4Allowed={canReadL4} a2Allowed={canReadA2}
-        actions={rowActions} readOnly={!rowWrite} busyReason={loading ? busyText : undefined} lockReason={openRow ? blockedRecord(openRow) : undefined}
+        robotAdminHref={openRow && openRowIsRobot ? robotAdminHref(openRow) : null}
+        actions={(row) => isRobotEvent(row) ? rowActions(row).map((item) => ({ ...item, disabledReason: ROBOT_WRITE_BLOCKED, onSelect: () => {} })) : rowActions(row)} readOnly={!rowWrite} busyReason={loading ? busyText : undefined} lockReason={openRow ? openRowIsRobot ? ROBOT_WRITE_BLOCKED : blockedRecord(openRow) : undefined}
         groupPending={groupPendingTicket && openRow ? { id: events.find(row => row.id !== openRow.id && row.settlementNo === openRow.settlementNo && pendingOn({ id: row.id, auditKey: row.auditKey }))?.id, change: `${groupPendingTicket.action}：${groupPendingTicket.before} → ${groupPendingTicket.after}` } : undefined}
         onOpen={(row) => setOpenId(row.id)} onClose={() => setOpenId(null)} />
       {confirm && <F5ConfirmHost key={confirm.draft?.commandKey ?? confirm.recovery?.original.commandKey ?? "fresh"} confirm={confirm} ctx={ctx} onClose={() => setConfirm(null)} />}

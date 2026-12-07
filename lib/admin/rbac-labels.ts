@@ -358,6 +358,8 @@ export const PERM_DISPLAY_NAMES = {
   user_c5_write: "安全与登录设备-修改",
   user_c6_read: "注册与登录风险-查看",
   user_c6_write: "注册与登录风险-修改",
+  user_c7_read: "机器人管理-查看",
+  user_c7_write: "机器人管理-操作",
   PERM_ADMIN_READ: "旧版通用-查看运营账号",
   PERM_ADMIN_ROLE_ASSIGN: "旧版通用-给账号分配角色",
   PERM_ADMIN_WRITE: "旧版通用-修改运营账号",

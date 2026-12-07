@@ -455,6 +455,7 @@ interface BackendF5CommissionEvent extends F5ActionAvailability, F5SalaryFields 
   version?: number | string | null;
   frozenFromStatus?: string | null;
   ledgerBizNo?: string | null;
+  robot?: boolean | null;
 }
 
 interface BackendF5StatusItem {
@@ -1112,6 +1113,7 @@ export interface F5CommissionKind {
   lbl: string;
   amt: string;
   ct: string;
+  count?: number;
   cls: string;
   amtColor?: string;
 }
@@ -1154,6 +1156,7 @@ export interface F5CommissionEvent extends F5ActionAvailability, F5SalaryFields 
   version: number;
   frozenFromStatus?: string;
   ledgerBizNo?: string;
+  robot?: boolean;
 }
 
 export interface F5PendingCalculation {
@@ -1178,6 +1181,7 @@ export interface F5CommissionQuery {
   userId?: string;
   cohort?: string;
   status?: string;
+  includeRobots?: boolean;
   cursor?: string;
   limit?: string;
 }
@@ -1876,6 +1880,7 @@ function parseF5CommissionEvent(item: BackendF5CommissionEvent): F5CommissionEve
     reversalRecorded: item.reversalRecorded ?? undefined,
     canUnlock: item.canUnlock, unlockBlockedReason: item.unlockBlockedReason,
     canReverse: item.canReverse, reverseBlockedReason: item.reverseBlockedReason, groupStatus: item.groupStatus,
+    robot: item.robot === true,
   };
 }
 
@@ -1888,6 +1893,7 @@ function normalizeF5Overview(data: BackendF5CommissionAuditOverview | null | und
     lbl: item.label,
     amt: item.amountLabel,
     ct: item.countLabel,
+    count: toNumber(item.count),
     cls: item.className,
     amtColor: optionalText(item.amountColor),
   }));
@@ -2325,6 +2331,7 @@ export type F5CommissionRecord = F5ActionAvailability & F5RecoveryAmounts & {
   version: number;
   amountUSDT?: string;
   amountNEX?: string;
+  robot?: boolean;
 };
 export type F5CommissionRead = { status: "found"; record: F5CommissionRecord; event: F5CommissionEvent } | { status: "not-found" };
 
@@ -2365,14 +2372,19 @@ export async function fetchF5CommissionByBusinessId(commissionId: string): Promi
     ...readF5RecoveryAmounts(row),
     canUnlock: row.canUnlock as boolean | undefined, unlockBlockedReason: row.unlockBlockedReason as string | null | undefined,
     canReverse: row.canReverse as boolean | undefined, reverseBlockedReason: row.reverseBlockedReason as string | null | undefined,
-    groupStatus: row.groupStatus as string | undefined } };
+    groupStatus: row.groupStatus as string | undefined,
+    robot: row.robot === true } };
 }
 
 export async function fetchF5CommissionAuditOverview(query: F5CommissionQuery = {}) {
   const search = new URLSearchParams();
   search.set("schemaVersion", "2");
   for (const [key, value] of Object.entries(query)) {
-    if (value?.trim()) search.set(key, value.trim());
+    if (key === "includeRobots") {
+      if (value === true) search.set(key, "true");
+      continue;
+    }
+    if (typeof value === "string" && value.trim()) search.set(key, value.trim());
   }
   const suffix = search.size ? `?${search.toString()}` : "";
   const data = await f1Request<unknown>(`/commissions${suffix}`);

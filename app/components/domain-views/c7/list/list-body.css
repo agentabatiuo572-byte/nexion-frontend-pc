@@ -1,0 +1,27 @@
+/* 机器人管理列表主体的样式（ui-c7list）。只用 --rd-* 令牌；类名前缀 c7l-。 */
+
+/* 贴边面板里，号码提醒和查询区、整块状态卡按面板内边距排（VS-61）；表格、批量条、分页贴边。 */
+.c7l-top { display: flex; flex-direction: column; gap: 12px; padding: 0 var(--rd-panel-pad-x) 12px; }
+.c7l-state { padding: 0 var(--rd-panel-pad-x) var(--rd-panel-pad-y); }
+
+/* 号码提醒的第二句：次文字，紧跟标题（画板 01）。 */
+.c7l-notice-text { margin: 4px 0 0; color: var(--rd-text-2); }
+
+/* 勾选超过 100 个：原因常显在数字后面，橙黄（OP-126、VS-107）。 */
+.c7l-batch-limit { margin-left: 12px; color: var(--rd-warn); font-weight: 400; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+
+.c7l-table .c7l-check-col { width: 40px; }
+.c7l-table tr.c7l-row-checked > td { background: var(--rd-selected); }
+
+/* 机器人列：昵称 500 + 用途标签；第二行用户编码 · 手机号，号码异常时状态标签代替或跟在号码后（ST-76）。 */
+.c7l-name { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.c7l-nick { font-weight: 500; }
+.c7l-tag { display: inline-flex; align-items: center; height: 22px; padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--rd-control); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; }
+.c7l-ids { white-space: nowrap; }
+.c7l-ids .rd-tag { font-size: inherit; vertical-align: bottom; }
+
+.c7l-strong { font-weight: 500; }
+.c7l-unit { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.c7l-zero { color: var(--rd-text-3); }
+
+.c7l-ops { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; white-space: nowrap; }

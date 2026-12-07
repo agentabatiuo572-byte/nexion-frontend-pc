@@ -94,7 +94,7 @@ export async function queryPaymentPolicy(owner: number) {
 }
 
 export interface PaymentSecurityPort {
-  readonly key: string; readonly surface: "global" | "support"; readonly userId: string;
+  readonly key: string; readonly surface: "global" | "support"; readonly userId: string; readonly isRobot?: boolean;
   summary(): Promise<PaymentSecuritySummary>;
   detail(recordId: string): Promise<PaymentSecurityDetail>;
   attempts(recordId: string, page: number, pageSize: number): ReturnType<typeof fetchPaymentAttempts>;
@@ -103,20 +103,23 @@ export interface PaymentSecurityPort {
 const recordBase = "/api/admin/users/security/payment-password-records";
 const paymentRecordsPath = (surface: "global" | "support", userId: string) => surface === "global" ? recordBase : `/api/admin/content/support-workbench/customers/${encodeURIComponent(userId)}/payment-password/records`;
 const releaseBody = (userId: string, recordId: string, operation: PaymentReleaseReceipt["operation"], expectedVersion: number | null, reason: string) => JSON.stringify({ userId, recordId, operation, expectedVersion, reason, confirmed: true });
-function securityPort(surface: "global" | "support", userId: string): PaymentSecurityPort {
+function securityPort(surface: "global" | "support", userId: string, isRobot = false): PaymentSecurityPort {
   const valid = /^[1-9]\d*$/.test(userId);
   const scoped = `/api/admin/content/support-workbench/customers/${encodeURIComponent(userId)}/payment-password`;
   const records = paymentRecordsPath(surface, userId);
   const identity = () => { if (!valid) throw new Error("客户身份尚未确认，请重新打开客户资料。"); };
   return {
-    key: `${surface}:${userId}`, surface, userId,
+    key: `${surface}:${userId}`, surface, userId, isRobot,
     async summary() { identity(); return parsePaymentSecuritySummary(await request(surface === "global" ? `/api/admin/users/profiles/${userId}/security/payment-password/summary` : `${scoped}/summary`), userId); },
     async detail(recordId) { identity(); return parsePaymentSecurityDetail(await request(`${records}/${encodeURIComponent(recordId)}`), userId, recordId); },
     async attempts(recordId, page, pageSize) { identity(); return parsePaymentAttempts(await request(`${records}/${encodeURIComponent(recordId)}/attempts?pageNum=${page}&pageSize=${pageSize}`), userId); },
     async receipt(commandKey) { identity(); return request(`${records}/commands/${encodeURIComponent(commandKey)}`); },
   };
 }
-export const paymentSecurityPorts = { global: (userId: string) => securityPort("global", userId), support: (customerId: string) => securityPort("support", customerId) };
+export const paymentSecurityPorts = {
+  global: (userId: string, isRobot = false) => securityPort("global", userId, isRobot),
+  support: (customerId: string, isRobot = false) => securityPort("support", customerId, isRobot),
+};
 export async function fetchPaymentSecurityRecords(query: { keyword: string; state: string; from: string; to: string; pageNum: number; pageSize: number }) {
   const params = new URLSearchParams(Object.entries(query).map(([key, value]) => [key, String(value)]));
   return parsePaymentSecurityPage(await request(`${recordBase}?${params}`));
@@ -138,6 +141,7 @@ export function isCompletePaymentRelease(row: PendingPaymentRelease): row is Pen
     && row.body === releaseBody(row.userId, row.recordId, row.operation, row.expectedVersion!, row.reason);
 }
 export async function submitPaymentRelease(owner: number, port: PaymentSecurityPort, record: PaymentSecurityRecord, reason: string) {
+  if (port.isRobot) throw new Error("机器人请在机器人管理中操作。");
   if (!Number.isSafeInteger(owner) || owner < 1 || !/^[1-9]\d*$/.test(port.userId) || record.userId !== port.userId || !record.capabilities.releaseAllowed || record.version === null || record.type === "UNSUPPORTED" || record.state !== "ACTIVE" || reason.trim().length < 8 || reason.trim().length > 200) throw new Error("当前处置条件或原因不符合要求，请重新核对详情。");
   if (pendingPaymentRelease(owner, port.userId)) throw new Error("请先查询该用户上一笔解除结果，不能重复提交。");
   const commandKey = createA2CommandKey("payment-release"), fingerprint = `payment-release|${owner}|${port.userId}`;
@@ -152,6 +156,7 @@ export async function submitPaymentRelease(owner: number, port: PaymentSecurityP
   return await sendPaymentRelease({ ...original, fingerprint, commandKey }) ?? queryPaymentRelease(owner, port);
 }
 export async function retryPaymentRelease(owner: number, port: PaymentSecurityPort) {
+  if (port.isRobot) throw new Error("机器人请在机器人管理中操作。");
   const row = pendingPaymentRelease(owner, port.userId);
   if (!row || row.portKey !== port.key || !isCompletePaymentRelease(row) || row.expiresAt <= Date.now()) throw new Error("此原解除只能从原入口查询，不能重发。");
   if (!releases.isDurablyStored(row.fingerprint, row.commandKey)) throw new Error("浏览器无法保存原操作，不能重发，请先查询结果。");

@@ -453,9 +453,10 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     if (!silent) setE4Loading(true);
     try {
       const states = e4Query.state ? [e4Query.state] : e4GroupStates(e4Query.group);
+      const robotParam = e4Query.includeRobots ? { includeRobots: true } : {};
       const nextPage = states.length > 1
-        ? await fetchE4OrderGroupPage(states, { keyword: e4Query.keyword, pageNum: e4Query.page, pageSize: e4Query.pageSize, ...e4Filters, ...e4CustomerParams })
-        : await fetchE4OrderPage({ state: states[0], keyword: e4Query.keyword, pageNum: e4Query.page, pageSize: e4Query.pageSize, ...e4Filters, ...e4CustomerParams });
+        ? await fetchE4OrderGroupPage(states, { keyword: e4Query.keyword, pageNum: e4Query.page, pageSize: e4Query.pageSize, ...robotParam, ...e4Filters, ...e4CustomerParams })
+        : await fetchE4OrderPage({ state: states[0], keyword: e4Query.keyword, pageNum: e4Query.page, pageSize: e4Query.pageSize, ...robotParam, ...e4Filters, ...e4CustomerParams });
       if (seq !== e4ListSeq.current) return;
       setOrders(nextPage.records);
       setE4Total(nextPage.total);
@@ -493,7 +494,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
       setE4CountsFailed(false);
     }
     try {
-      const pages = await Promise.all(ORDER_STATES.map((state) => fetchE4OrderPage({ state, keyword: e4Query.keyword, pageNum: 1, pageSize: 1, ...e4Filters, ...e4CustomerParams })));
+      const pages = await Promise.all(ORDER_STATES.map((state) => fetchE4OrderPage({ state, keyword: e4Query.keyword, includeRobots: false, pageNum: 1, pageSize: 1, ...e4Filters, ...e4CustomerParams })));
       if (seq !== e4CountSeq.current) return;
       setE4Counts(Object.fromEntries(ORDER_STATES.map((state, index) => [state, pages[index].total])));
       setE4CountsFailed(false);
@@ -579,6 +580,11 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
     setE4DetailLoading(false);
   }, []);
   const orderById = useMemo(() => new Map(orders.map((order) => [order.id, order])), [orders]);
+  const isRobotOrder = useCallback((orderId: string) => Boolean(
+    (e4Detail?.order.id === orderId && (e4Detail.robot || e4Detail.order.robot))
+    || (selOrder?.id === orderId && selOrder.robot)
+    || orderById.get(orderId)?.robot,
+  ), [e4Detail, selOrder, orderById]);
   const orderState = useCallback((order: EOrder): string => e4Detail?.order.id === order.id
     ? e4Detail.order.state
     : orderById.get(order.id)?.state ?? order.state, [e4Detail, orderById]);
@@ -674,6 +680,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   useEffect(() => { if (tab === "E4") syncE4Pending(); }, [tab, syncE4Pending]);
   /** 先存完整原请求再发；未知时保留原框并冻结输入。旧指纹记录只查询，不另建一笔。 */
   const sendE4Proposal = async (spec: ProposeSpec, retained?: E4PendingCommand) => {
+    if (isRobotOrder(spec.obj)) return false;
     const block = e4OrderWriteBlock(spec.command.op);
     if (block) throw new Error(block);
     const scope = `order|${spec.obj}`;
@@ -761,6 +768,7 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
   };
   /** 按原操作重试：同命令号、同内容、同理由，不接受新输入（OP-94）。只有后端明确拒绝才给解除入口。 */
   const retryE4Pending = async (record: E4PendingCommand) => {
+    if (isRobotOrder(record.orderNo)) return;
     if (record.receivedTicketId || record.creationConfirmed) {
       setE4Retrying(record.fingerprint);
       try { await readE4CurrentProposal(record); }
@@ -1114,6 +1122,10 @@ function ELegacyDomainView({ meta }: { meta: DomainViewMeta }) {
             if (!e3Proposals.allowed(e3Confirm === "param-multi") || e3Loading || e3Error || !e3Ready) throw new Error("FORBIDDEN");
           }
           const original = mc.orderId ? currentE4Command(mc.orderId!) : undefined;
+          if (mc.orderId && isRobotOrder(mc.orderId)) {
+            setActionConfirm(null);
+            return;
+          }
           if (original) {
             await sendE4Proposal(original.spec, original);
             setSelOrder(null);

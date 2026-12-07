@@ -1,6 +1,7 @@
 type CustomerConversation = {
   id: string; customerId?: string; status: string; lastTs: number; unread: number;
   archived?: boolean; pendingReplyCount?: number | null; pendingReplySince?: number | null;
+  robot?: boolean;
 };
 
 /** Keep original IDs for receipts and commands while exposing one inbox row per customer. */
@@ -17,7 +18,8 @@ export function customerConversations<T extends CustomerConversation>(rows: T[])
     return { ...current, archived: group.every(row=>row.archived===true), lastTs: ordered[0].lastTs,
       unread: group.reduce((sum, row) => sum + row.unread, 0),
       pendingReplyCount: group.every(row => typeof row.pendingReplyCount === "number") ? group.reduce((sum, row) => sum + row.pendingReplyCount!, 0) : null,
-      pendingReplySince: pendingTimes.length ? Math.min(...pendingTimes) : null };
+      pendingReplySince: pendingTimes.length ? Math.min(...pendingTimes) : null,
+      robot: group.some((row) => row.robot === true) };
   }).sort((a, b) => b.lastTs - a.lastTs);
 }
 

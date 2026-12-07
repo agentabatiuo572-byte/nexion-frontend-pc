@@ -63,8 +63,10 @@ function FlowLink({ label, dir = "right", tone }: { label: ReactNode; dir?: "rig
 }
 
 /** 奖励走到哪一步：主路 等价格 → 冷却中 → 已解锁 → 已提现；岔路 冻结（可解冻）、冲正（余额不够的进待追回）。点一个状态筛下方列表。 */
-export function F5StatusFlow({ data, statusFilter, onStatus, pendingCount, onPending }: {
+export function F5StatusFlow({ data, statusFilter, onStatus, pendingCount, onPending, includeRobots }: {
   data: F5CommissionAuditOverview;
+  /** 下方列表勾了「含机器人」：这里的统计照旧不含机器人，要写明（PRD §6.5、PG-29）。 */
+  includeRobots?: boolean;
   statusFilter: string;
   onStatus: (status: string) => void;
   /** 等价格的组数；选了状态时后端不返回这一项，页面传 undefined。 */
@@ -85,7 +87,7 @@ export function F5StatusFlow({ data, statusFilter, onStatus, pendingCount, onPen
   const policy = data.coolingPolicy;
   return (
     <Panel icon={Route} tone="role-2" title="奖励走到哪一步" className="f5-flow-panel"
-      sub={<>全部记录{total && <> · 合计 {total.usdt} USDT · {total.uvt} UVT</>}</>}
+      sub={<>全部记录{includeRobots && " · 不含机器人"}{total && <> · 合计 {total.usdt} USDT · {total.uvt} UVT</>}</>}
       explain={<>
         <p>数的是全部记录，不跟下方筛选变。点一个状态只看这个状态，再点一次取消。</p>
         <p>合计是{kindCountLabel(data.commissionKinds.length)}、所有状态的金额相加，含已冲正和已拒绝，不是实际发出的钱；两种币分开算。</p>
@@ -158,7 +160,7 @@ const sharePct = (count: number, total: number) => {
   return count > 0 && value < 0.05 ? "<0.1%" : `${value.toFixed(1).replace(/\.0$/, "")}%`;
 };
 
-export function F5KindTiles({ data, kindFilter, onKind, open, onOpenChange }: { data: F5CommissionAuditOverview; kindFilter: string; onKind: (kind: string) => void; open: boolean; onOpenChange: (open: boolean) => void }) {
+export function F5KindTiles({ data, kindFilter, onKind, open, onOpenChange, includeRobots }: { data: F5CommissionAuditOverview; kindFilter: string; onKind: (kind: string) => void; open: boolean; onOpenChange: (open: boolean) => void; includeRobots?: boolean }) {
   const counts = data.commissionKinds.map((item) => Number.parseInt(item.ct, 10) || 0);
   const total = counts.reduce((sum, value) => sum + value, 0);
   const allOn = kindFilter === "";
@@ -173,7 +175,7 @@ export function F5KindTiles({ data, kindFilter, onKind, open, onOpenChange }: { 
   };
   return (
     <Fold icon={Layers3} tone="role-1" title={`${kindCountLabel(data.commissionKinds.length)}奖励`} open={open} onOpenChange={onOpenChange}
-      summary={`全部记录 · ${data.commissionKinds.length} 类${kindFilter ? ` · 正在看${KIND_LABELS[kindFilter] ?? "所选类型"}` : ""}`}
+      summary={`全部记录${includeRobots ? " · 不含机器人" : ""} · ${data.commissionKinds.length} 类${kindFilter ? ` · 正在看${KIND_LABELS[kindFilter] ?? "所选类型"}` : ""}`}
       explain={<><p>每类的笔数和两种币的金额，算全部记录，不跟下方筛选变。条是这一类占全部笔数的比例，按笔数算，不按金额。</p>
         <p>按现行七层规则：好友购买奖励只有购买拆分开启时的第 1 层；第 2 层和拆分停用时的第 1 层记为团队购买奖励，行内写第几层。以前按旧规则生成的记录保留当时的类型。点「全部类型」清除类型筛选。</p></>}>
       <div className="f5-kinds" role="radiogroup" aria-label="按奖励类型筛选下方流水" onKeyDown={moveFocus}>

@@ -41,6 +41,8 @@ const VIEWS = "app/components/domain-views";
 /** 已迁到共享 store 的文件:必须仍 import 它,且不得再出现裸内存态幂等键。 */
 const MIGRATED = [
   "lib/admin/a4-client.ts",
+  // C7 robot writes keep the original command per receipt scope for checks after unknown outcomes; same-key retry within 24h.
+  "app/components/domain-views/c7/c7-command.ts",
   // Payment policy changes retain the original command for query-only audit recovery after unknown outcomes.
   "lib/admin/payment-password-client.ts",
   // Order-payment policy and revalidation retain immutable owner/payload/key after unknown outcomes; same-key retry is time bounded.
@@ -181,6 +183,7 @@ const MIGRATED = [
  * key = `<相对路径>#<标识符>`(**不写行号**:并发改动会漂移)。
  */
 const KNOWN = {
+  "app/components/domain-views/c7/c7-command.ts#observations": { verdict: "not-idempotency", reason: "只存回执查询的显示结果（已生效、被拒绝、没有查到等），原命令和命令号由 pending-mutation-store 保存，刷新后重新查询" },
   "app/components/domain-views/d-tabs/d2-withdrawals.tsx#failedReviewDrafts": { verdict: "not-idempotency", reason: "查到原操作失败后仅回填新确认的理由与表单，原命令与恢复由 pendingKeys 管理" },
   "app/components/domain-views/a-tabs/a2-audit.tsx#refusedPayoutReasons": { verdict: "not-idempotency", reason: "发放审批明确拒绝后供再次确认的理由草稿，原决定仍由 a2Commands 保存" },
   "app/components/domain-views/a-tabs/a2-audit.tsx#e1CoverageRefusalReasons": { verdict: "not-idempotency", reason: "覆盖率明确拒绝后供核查的理由草稿，原决定仍由 a2Commands 保存" },

@@ -69,7 +69,7 @@ export function supportAlert(title: string, body: string, tag: string, href = "/
   } catch { /* some browsers only allow notifications from a service worker */ }
 }
 
-export type AlertConversation = { id: string; customerId?: string; customer?: string; ownerAdminId?: number | null; ownerUnbound?: boolean; unread: number; archived?: boolean; pendingReplyCount?: number | null; pendingReplySince?: number | null };
+export type AlertConversation = { id: string; customerId?: string; customer?: string; ownerAdminId?: number | null; ownerUnbound?: boolean; unread: number; archived?: boolean; pendingReplyCount?: number | null; pendingReplySince?: number | null; robot?: boolean };
 
 /**
  * Watches the inbox snapshot and alerts on: more unread in my conversations, a customer newly assigned
@@ -80,12 +80,13 @@ export function useSupportInboxAlerts(conversations: AlertConversation[] | null,
   const baseline = useRef<{ adminId: number; unread: Map<string, number>; mine: Set<string>; overdue: Set<string> } | null>(null);
   useEffect(() => {
     if (!conversations || !adminId) return;
-    const mineRows = conversations.filter((row) => row.ownerAdminId === adminId && !row.archived);
+    const humanConversations = conversations.filter((row) => !row.robot);
+    const mineRows = humanConversations.filter((row) => row.ownerAdminId === adminId && !row.archived);
     const unread = new Map(mineRows.map((row) => [row.id, row.unread]));
     // Archived conversations still count as my customers, so un-archiving never looks like a new assignment.
-    const mine = new Set(conversations.filter((row) => row.ownerAdminId === adminId).map((row) => row.customerId ?? row.id));
+    const mine = new Set(humanConversations.filter((row) => row.ownerAdminId === adminId).map((row) => row.customerId ?? row.id));
     const now = Date.now();
-    const overdue = new Set(supervisor ? conversations.filter((row) => row.ownerUnbound && (row.pendingReplyCount ?? 0) > 0 && row.pendingReplySince && now - row.pendingReplySince >= alertMinutes * 60000).map((row) => row.customerId ?? row.id) : []);
+    const overdue = new Set(supervisor ? humanConversations.filter((row) => row.ownerUnbound && (row.pendingReplyCount ?? 0) > 0 && row.pendingReplySince && now - row.pendingReplySince >= alertMinutes * 60000).map((row) => row.customerId ?? row.id) : []);
     unreadTotal = mineRows.reduce((sum, row) => sum + row.unread, 0);
     emit();
     const previous = baseline.current;

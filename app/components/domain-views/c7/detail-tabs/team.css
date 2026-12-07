@@ -1,0 +1,21 @@
+/* 机器人详情「团队」页签的样式（ui-c7team）。只用 --rd-* 令牌；类名前缀 c7-team-。 */
+
+/* 三块（上级、直推、团队树）上下排，区块间 20（VS-61）。 */
+.c7-team { display: grid; gap: var(--rd-space-5); min-width: 0; }
+
+/* 上级一行：名字是这一块的值，用正文色、500，编码等宽弱字（画板 08 ①）。 */
+.c7-team-sponsor .c7-team-sponsor-value { color: var(--rd-text); font-size: var(--rd-text-body); font-weight: 500; }
+.c7-team-sponsor .c7-team-sponsor-value .rd-weak,
+.c7-team-sponsor .c7-team-sponsor-value.rd-weak { color: var(--rd-text-3); font-weight: 400; }
+
+/* 标题行右侧常显的阻断原因（OP-126），和概览同一个写法。 */
+.c7-team-locked { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-warn); white-space: nowrap; align-self: center; }
+
+.c7-team-actions { display: inline-flex; gap: var(--rd-space-2); }
+.c7-team-empty { display: grid; gap: var(--rd-space-1); justify-items: center; }
+
+/* 团队树：「显示 N 层」贴右（画板 08 ⑤），层级列固定宽，名字按层缩进 24。 */
+.c7-team-tree-tools { display: flex; justify-content: flex-end; align-items: center; gap: var(--rd-space-2); margin-bottom: var(--rd-space-3); }
+.c7-team-tree-label { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.c7-team-node { display: inline-flex; align-items: baseline; gap: var(--rd-space-3); white-space: nowrap; }
+.c7-team-level { display: inline-block; min-width: 3em; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; }

@@ -67,10 +67,10 @@ import { f4ProposalRecovery, F4_POLICY_SLOT, f4PendingFor, f4PolicySpec, listF4P
 import { f4PolicyRecovery, listF4PolicyWrites, queryF4Policy, sendF4Policy } from "@/lib/admin/f4-policy-write";
 import { f5ConfirmationSlot, f5PendingCommissionOverlaps, f5ProposalCommissionRows, listF5Proposals, queryF5Proposal, releaseF5Proposal, sendF5Proposal, type F5ConfirmationSnapshot } from "@/lib/admin/f5-approval";
 import { f5AnomalyChanged, f5AnomalyRecovery, F5_ANOMALY_UNCHANGED, listF5AnomalyWrites, queryF5Anomaly, sendF5Anomaly } from "@/lib/admin/f5-anomaly-write";
-import { f5ExportReadBlock, submitF5Export } from "@/lib/admin/f5-export-operation";
+import { f5ExportFilters, f5ExportReadBlock, submitF5Export } from "@/lib/admin/f5-export-operation";
 import { F1OutcomeUncertainError, isF1OutcomeUncertainError, type FDirectAttempt } from "@/lib/admin/f1-stable-write";
 import { fetchBusinessCalendar, type BusinessCalendarView } from "@/lib/admin/business-calendar-client";
-import { readF5Filters, replaceTeamFilterParams } from "@/lib/admin/team-filter-url";
+import { readF5Filters, readF5Tab, replaceTeamFilterParams } from "@/lib/admin/team-filter-url";
 import { listF1PolicyOperations, queryF1PolicyOperation, submitF1Policy } from "@/lib/admin/f1-policy-change";
 import { pendingConfigApproval, submitConfigApproval, teamFundApprovalAuthority, type TeamFundApprovalValues } from "@/lib/admin/withdrawal-config-approval";
 import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
@@ -207,6 +207,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const [f2ActivationPendingError, setF2ActivationPendingError] = useState<string | null>(null);
   const canReadA2 = can("platform_a2_read");
   const canReadF4 = can("network_f4_read");
+  const canExportF5 = can("network_f5_export");
   const [f2Loading, setF2Loading] = useState(tab === "F2");
   const [f2Error, setF2Error] = useState<string | null>(null);
   const [f3Proposals, setF3Proposals] = useState<FDomainAttempt[]>([]);
@@ -237,7 +238,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const f4Submission = useRef<F4ConfirmationSnapshot | undefined>(undefined);
   const [f5Page, setF5Page] = useState<{
     overview: F5CommissionAuditOverview;
-    query: F5CommissionQuery;
+    query: F5CommissionQuery | null;
     nextQuery: F5CommissionQuery | null;
   } | null>(null);
   const [f5Loading, setF5Loading] = useState(tab === "F5");
@@ -251,9 +252,22 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const [f5ReadEpoch, setF5ReadEpoch] = useState(0);
   const f5Submission = useRef<F5ConfirmationSnapshot | undefined>(undefined);
   const f5Query = useRef<F5CommissionQuery>({});
-  const f5ExportRead = useRef<{ owner?: number; query?: F5CommissionQuery; total?: number; loading?: boolean }>({});
-  const f5ExportBlocked = (filters: F5CommissionQuery) => f5ExportReadBlock(filters,
-    f5ExportRead.current.owner === useAdminAuth.getState().session?.adminId ? f5ExportRead.current : {});
+  type F5ExportRead = { owner?: number; query?: F5CommissionQuery; total?: number; nonRobotTotal?: number; loading?: boolean; nonRobotLoading?: boolean; nonRobotRetrying?: boolean };
+  const f5ExportRead = useRef<F5ExportRead>({});
+  const [, setF5ExportReadTick] = useState(0);
+  const updateF5ExportRead = useCallback((next: F5ExportRead) => {
+    f5ExportRead.current = next;
+    setF5ExportReadTick(value => value + 1);
+  }, []);
+  // 勾了「含机器人」时导出只算真人：列表读到了、只是这个计数没读到，写清是导出条数，不说成奖励记录没读到（ST-34）。
+  const f5ExportCountState = (read: F5ExportRead) => !read.query?.includeRobots || read.total === undefined || read.loading ? undefined
+    : read.nonRobotRetrying && read.nonRobotLoading ? "retrying" as const
+      : !read.nonRobotLoading && read.nonRobotTotal === undefined ? "failed" as const : undefined;
+  const f5ExportBlocked = (filters: F5CommissionQuery) => {
+    const read: F5ExportRead = f5ExportRead.current.owner === useAdminAuth.getState().session?.adminId ? f5ExportRead.current : {};
+    return f5ExportCountState(read) && JSON.stringify(f5ExportFilters(filters)) === JSON.stringify(f5ExportFilters(read.query ?? {}))
+      ? "导出条数加载失败，暂不能导出" : f5ExportReadBlock(filters, read);
+  };
   const f1Generation = useRef(0);
   const f1PromotionGeneration = useRef(0);
   const f1PayoutGeneration = useRef(0);
@@ -821,13 +835,38 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const owner = useAdminAuth.getState().session?.adminId;
     const append = !!query.cursor;
     const base = { ...query, cursor: undefined };
+    const queryKeyOf = (target?: F5CommissionQuery | null) => JSON.stringify([f5ExportFilters(target ?? {}), target?.includeRobots === true]);
+    const queryChanged = !append && queryKeyOf(base) !== queryKeyOf(f5Query.current);
     if (!append) f5Query.current = base;
     const previousExportRead = f5ExportRead.current;
-    f5ExportRead.current = { owner, loading: true };
+    const hasExportAuth = canExportF5 && !!useAdminAuth.getState().session?.authorities.includes("network_f5_export");
+    const canReuseNonRobotTotal = append
+      && previousExportRead.owner === owner
+      && previousExportRead.nonRobotTotal !== undefined
+      && JSON.stringify(f5ExportFilters(base)) === JSON.stringify(f5ExportFilters(previousExportRead.query ?? {}));
+    const needNonRobotCount = hasExportAuth && base.includeRobots === true && !canReuseNonRobotTotal;
+    updateF5ExportRead({ owner, loading: true, nonRobotLoading: needNonRobotCount });
+    if (needNonRobotCount) {
+      // 导出用的真人计数独立更新，不阻塞明细展示（ST-40）；计数未回或失败时导出保持停用。
+      void fetchF5CommissionAuditOverview({ ...f5ExportFilters(base), includeRobots: false, limit: "1" }).then(
+        (nonRobotPage) => {
+          if (request !== f5Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
+          updateF5ExportRead({ ...f5ExportRead.current, owner, nonRobotTotal: nonRobotPage.total, nonRobotLoading: false });
+        },
+        () => {
+          if (request !== f5Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
+          updateF5ExportRead({ ...f5ExportRead.current, owner, nonRobotTotal: undefined, nonRobotLoading: false });
+        },
+      );
+    }
     const originals = owner === undefined ? [] : listF5Proposals(owner);
     setF5Proposals(originals);
     const directOriginals = owner === undefined ? [] : listF5AnomalyWrites(owner);
     setF5AnomalyWrites(directOriginals);
+    if (queryChanged) {
+      // 换条件清掉旧行与旧查询标记，新查询返回前一律按读取中占位（ST-32）。
+      setF5Page(current => current ? { ...current, overview: { ...current.overview, commissionEvents: [] }, query: null, nextQuery: null } : null);
+    }
     setF5Loading(true);
     setF5Error(null);
     setF5AppendError(null);
@@ -838,10 +877,16 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       ...originals.filter(row => row.commandKey !== skipKey).map(row => queryF5Proposal(owner!, row)),
     ]);
     if (request !== f5Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
-    f5ExportRead.current = overview.status === "fulfilled" ? { owner, query: base, total: overview.value.total }
-      : append ? previousExportRead : { owner };
     if (overview.status === "fulfilled") {
       const page = overview.value;
+      const currentExport = f5ExportRead.current;
+      const nonRobotTotal = !base.includeRobots
+        ? page.total
+        : canReuseNonRobotTotal
+          ? previousExportRead.nonRobotTotal
+          : currentExport.nonRobotTotal;
+      const nonRobotLoading = needNonRobotCount && currentExport.nonRobotLoading === true;
+      updateF5ExportRead({ owner, query: base, total: page.total, nonRobotTotal, loading: false, nonRobotLoading });
       setF5AnomalyUnreadOwner(undefined);
       setF5Page(current => {
         const items = append && current ? [...current.overview.commissionEvents, ...page.commissionEvents] : page.commissionEvents;
@@ -851,8 +896,17 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
           nextQuery: page.nextCursor ? { ...base, cursor: page.nextCursor } : null,
         };
       });
-    } else if (append) setF5AppendError(displayAdminReadError(overview.reason));
-    else {
+    } else if (append) {
+      const currentExport = f5ExportRead.current;
+      updateF5ExportRead({
+        ...previousExportRead,
+        loading: false,
+        nonRobotTotal: needNonRobotCount ? currentExport.nonRobotTotal : previousExportRead.nonRobotTotal,
+        nonRobotLoading: needNonRobotCount && currentExport.nonRobotLoading === true,
+      });
+      setF5AppendError(displayAdminReadError(overview.reason));
+    } else {
+      updateF5ExportRead({ owner, loading: false, nonRobotLoading: false });
       setF5Page(null); setF5Error(displayAdminReadError(overview.reason));
       if (anomalyWritten || anomalyReceipts.status === "fulfilled"
         && anomalyReceipts.value.some(receipt => receipt.status === "fulfilled" && receipt.value.settled && receipt.value.conclusion === "succeeded")) {
@@ -869,7 +923,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     }
     if (!skipKey) setF5ReadEpoch(epoch => epoch + 1);
     setF5Loading(false);
-  }, [canReadA2, session?.adminId]);
+  }, [canExportF5, canReadA2, session?.adminId, updateF5ExportRead]);
 
   const recoverF5: FViewCtx["recoverF5"] = async (record, mode) => {
     const owner = useAdminAuth.getState().session?.adminId;
@@ -920,6 +974,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const events = f5Page.overview.commissionEvents;
     const snapshot = f5Submission.current;
     const targets = f5ProposalCommissionRows(spec, snapshot, events);
+    const targetIds = new Set(targets.map(target => target.id));
+    if (events.some(row => row.robot && targetIds.has(row.id)) || snapshot?.row?.robot || snapshot?.rows?.some(row => row.robot)) return;
     const originals = listF5Proposals(owner);
     const pending = f5ApprovalRows.some(row => spec.command.op === "f5_commission_suspension"
       ? row.status === "pending" && row.operationCode === spec.command.op && row.obj === spec.obj
@@ -934,9 +990,20 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   useEffect(() => {
     if (tab !== "F5") return;
     const read = () => {
-      const filters = readF5Filters(new URLSearchParams(window.location.search));
-      replaceTeamFilterParams({ ...filters, cursor: undefined, limit: undefined });
-      void refreshF5({ ...filters, limit: "20" });
+      const params = new URLSearchParams(window.location.search);
+      const filters = readF5Filters(params);
+      const activeTab = readF5Tab(params);
+      replaceTeamFilterParams({
+        kind: filters.kind,
+        currency: filters.currency,
+        userId: filters.userId,
+        cohort: filters.cohort,
+        status: filters.status,
+        includeRobots: filters.includeRobots ? "true" : undefined,
+        cursor: undefined,
+        limit: undefined,
+      });
+      void refreshF5({ ...filters, includeRobots: activeTab === "records" ? filters.includeRobots : undefined, limit: "20" });
     };
     read();
     window.addEventListener("popstate", read);
@@ -1226,6 +1293,26 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     setActionConfirm(null);
     return true;
   };
+
+  // 只重读导出用的真人计数，请求和 refreshF5 里那次一样；换条件或再刷新后这次结果作废（ST-35）。
+  const retryF5ExportCount = () => {
+    const read = f5ExportRead.current;
+    const owner = useAdminAuth.getState().session?.adminId;
+    const request = f5Generation.current;
+    if (!read.query || read.owner !== owner) return;
+    updateF5ExportRead({ ...read, nonRobotLoading: true, nonRobotRetrying: true });
+    void fetchF5CommissionAuditOverview({ ...f5ExportFilters(read.query), includeRobots: false, limit: "1" }).then(
+      (page) => {
+        if (request !== f5Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
+        updateF5ExportRead({ ...f5ExportRead.current, nonRobotTotal: page.total, nonRobotLoading: false, nonRobotRetrying: false });
+      },
+      () => {
+        if (request !== f5Generation.current || owner !== useAdminAuth.getState().session?.adminId) return;
+        updateF5ExportRead({ ...f5ExportRead.current, nonRobotTotal: undefined, nonRobotLoading: false, nonRobotRetrying: false });
+      },
+    );
+  };
+  const f5ExportCount = f5ExportRead.current.owner === useAdminAuth.getState().session?.adminId ? f5ExportCountState(f5ExportRead.current) : undefined;
 
   const ctx: FViewCtx = {
     runFContinuation,
@@ -1785,7 +1872,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       {tab === "F2" && <F2Page ctx={ctx} coverage={f2Overview?.coverage} />}
       {tab === "F3" && <F3Binary ctx={ctx} />}
       {tab === "F4" && <F4Ops ctx={ctx} onOpenCommissions={CTA.F4.onClick} />}
-      {tab === "F5" && <F5Audit ctx={ctx} />}
+      {tab === "F5" && <F5Audit ctx={ctx} exportCount={f5ExportCount && { retrying: f5ExportCount === "retrying", onRetry: retryF5ExportCount }} />}
 
       {mc && <OperationConfirmModal key={mc.f4Snapshot ? mc.commandKey : undefined} briefKind={mc.briefKind}
         action={mc.name}

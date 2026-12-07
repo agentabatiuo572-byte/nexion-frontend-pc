@@ -1,0 +1,18 @@
+/* 机器人详情「团队等级」页签的样式（ui-c7funds）。只用 --rd-* 令牌；类名前缀 c7-rank-。 */
+
+/* 等级条在左、当前等级和来源在右，一行铺满面板（DT-27、VS-67）；容器窄时上下排。 */
+.c7-rank-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-4) var(--rd-space-7); }
+.c7-rank-body > .rd-levelstrip { flex: 0 1 560px; min-width: 320px; max-width: 560px; }
+/* 团队等级是「等级」类信息，用角色三紫（VS-17）；档位带只用槽位色（VS-49、VS-40），所以已到的格用图表三，不用组件默认的金色等级色阶。 */
+.c7-rank-body .rd-levelstrip-cell[data-on] { --fill: var(--rd-chart-3); }
+/* 画板 06 ① 的段条只有颜色和档名，没有「✓」（组件给选中格加的勾这里不要）。 */
+.c7-rank-body .rd-levelstrip-text > svg { display: none; }
+.c7-rank-kv { flex: 1 1 320px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-3) var(--rd-space-5); margin: 0; }
+.c7-rank-kv dt { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+.c7-rank-kv dd { margin: var(--rd-space-1) 0 0; min-height: 32px; display: flex; align-items: center; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; color: var(--rd-text); }
+/* 当前等级借统计数字那一档 24 / 32（VS-50）；浅色主题角色色不上字，用正文色（VS-14、画板 06 ①）。 */
+.c7-rank-now { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 600; color: var(--rd-text); }
+
+/* 按钮旁不能点的原因（画板 06 ⑤，OP-126）：辅助字；结果未知的锁定用注意色。 */
+.c7-rank-reason { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
+.c7-rank-reason[data-tone="warn"] { color: var(--rd-warn); }

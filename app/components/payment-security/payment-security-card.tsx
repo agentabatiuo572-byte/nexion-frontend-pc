@@ -149,7 +149,7 @@ export function PaymentSecurityDetail({ port, recordId, userLabel, objectNoun = 
     && pending.expiresAt > Date.now() && mayRelease(session);
   const reasonValid = reasonRule.ok(reason) && reason.trim().length >= 8 && reason.trim().length <= 200;
   async function execute(queryOnly: boolean, replay = false) {
-    if (mutation.current || (!queryOnly && writeBlockedReason) || replay && !mayRelease(session) || !queryOnly && !replay && (!record || !canRelease || !reasonValid || !confirmed)) return;
+    if (mutation.current || (!queryOnly && (port.isRobot || writeBlockedReason)) || replay && !mayRelease(session) || !queryOnly && !replay && (!record || !canRelease || !reasonValid || !confirmed)) return;
     if (!queryOnly && !replay) setViewedCommandKey(undefined);
     mutation.current = true;
     if (!queryOnly) onWriteBusy?.(true);

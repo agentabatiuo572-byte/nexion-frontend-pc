@@ -28,6 +28,47 @@ function isC1ReadPath(parts: string[]) {
   );
 }
 
+function robotRouteMethods(parts: string[]): string[] | undefined {
+  const [, subject, resource, action, target] = parts;
+  const isId = (value: string | undefined) => /^[1-9]\d*$/.test(value ?? "");
+  const isReference = (value: string | undefined) => isNonEmpty(value) && value !== "." && value !== "..";
+
+  if (parts.length === 1) return ["GET", "POST"];
+  if (parts.length === 2) {
+    if (subject === "options" || isId(subject) || /^U\d+$/.test(subject)) return ["GET"];
+    if (subject === "status") return ["POST"];
+  }
+  if (parts.length === 3) {
+    if (subject === "pending" && resource === "counts") return ["GET"];
+    if (subject === "status" && resource === "preview") return ["POST"];
+    if (["withdrawals", "ambassador-applications"].includes(subject) && resource === "pending") return ["GET"];
+  }
+  if (parts.length === 4) {
+    if (subject === "devices" && isId(resource) && action === "daily-earning") return ["PATCH"];
+    if (subject === "withdrawals" && isReference(resource) && ["arrive", "return"].includes(action)) return ["POST"];
+    if (subject === "ambassador-applications" && isId(resource) && ["approve", "reject"].includes(action)) return ["POST"];
+  }
+  if (!isId(subject)) return;
+  if (parts.length === 3) {
+    if (["profile", "sponsor", "support-agent"].includes(resource)) return ["PATCH"];
+    if (["avatar", "passwords", "balance", "rank", "f3-legs"].includes(resource)) return ["POST"];
+    if (["bills", "team", "orders", "withdrawals", "payout-accounts", "ambassador-applications", "logs"].includes(resource)) return ["GET"];
+    if (resource === "devices") return ["GET", "POST"];
+  }
+  if (parts.length === 4) {
+    if (resource === "sessions" && action === "revoke"
+      || resource === "phone" && action === "reassign"
+      || resource === "phone-notice" && action === "ack"
+      || resource === "rank" && ["preview", "auto"].includes(action)
+      || resource === "earnings" && action === "backfill") return ["POST"];
+    if (resource === "team" && action === "tree") return ["GET"];
+    if (resource === "payout-accounts" && action === "bank-card") return ["PUT"];
+  }
+  if (parts.length === 5 && resource === "orders" && isReference(action) && target === "refund") return ["POST"];
+  if (parts.length === 5 && resource === "payout-accounts" && action === "addresses"
+    && ["USDT-BEP20", "USDT-ERC20"].includes(target)) return ["PUT"];
+}
+
 function sanitizePhoneMasked(value: unknown): unknown {
   if (Array.isArray(value)) {
     return value.map(sanitizePhoneMasked);
@@ -189,7 +230,12 @@ function backendPath(parts: string[]) {
 async function proxy(request: Request, context: RouteContext) {
   const { path = [] } = await context.params;
   if (isC1ReadPath(path) && request.method !== "GET") return jsonError(405, "METHOD_NOT_ALLOWED");
-  const targetPath = backendPath(path);
+  const isRobotRoute = path[0] === "robots";
+  const robotMethods = isRobotRoute ? robotRouteMethods(path) : undefined;
+  if (robotMethods && !robotMethods.includes(request.method)) return jsonError(405, "METHOD_NOT_ALLOWED");
+  const targetPath = isRobotRoute
+    ? robotMethods && `/api/admin/users/${path.map(encodeURIComponent).join("/")}`
+    : backendPath(path);
   const phone = phoneUserRoute(path);
   if (phone && request.method !== phone.method) return jsonError(405, "METHOD_NOT_ALLOWED");
   const paymentPassword = paymentPasswordRoute(path);
@@ -228,10 +274,11 @@ async function proxy(request: Request, context: RouteContext) {
 
   const hasBody = request.method !== "GET" && request.method !== "HEAD";
   try {
+    const requestBody = hasBody ? (isRobotRoute ? await request.arrayBuffer() : await request.text()) : undefined;
     const upstream = await fetch(targetUrl, {
       method: request.method,
       headers,
-      body: hasBody ? await request.text() : undefined,
+      body: requestBody,
       signal: AbortSignal.timeout(20_000),
       cache: "no-store",
     });
@@ -251,7 +298,7 @@ async function proxy(request: Request, context: RouteContext) {
     if (outcome) responseHeaders.set("X-Nexion-Upstream-Outcome", outcome);
     const body = await upstream.arrayBuffer();
     if (
-      upstream.ok &&
+      !isRobotRoute && upstream.ok &&
       responseHeaders.get("Content-Type")?.includes("application/json") &&
       targetPath.startsWith("/api/admin/users/")
     ) {
@@ -293,8 +340,19 @@ export async function PATCH(request: Request, context: RouteContext) {
   return proxy(request, context);
 }
 
+export async function PUT(request: Request, context: RouteContext) {
+  const { path = [] } = await context.params;
+  if (path[0] !== "robots") return new Response(null, { status: 405 });
+  return proxy(request, context);
+}
+
 export async function OPTIONS(_request: Request, context: RouteContext) {
   const { path = [] } = await context.params;
   if (isC1ReadPath(path)) return jsonError(405, "METHOD_NOT_ALLOWED");
+  if (path[0] === "robots") {
+    const methods = robotRouteMethods(path);
+    if (!methods) return jsonError(404, "USERS_ROUTE_NOT_FOUND");
+    return new Response(null, { status: 204, headers: { Allow: [...methods, "OPTIONS"].join(", ") } });
+  }
   return new Response(null, { status: 204, headers: { Allow: "GET, HEAD, OPTIONS, PATCH, POST" } });
 }

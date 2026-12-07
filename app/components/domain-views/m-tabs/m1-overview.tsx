@@ -183,22 +183,22 @@ export function M1Overview({ ctx }: { ctx: MCtx }) {
     () => seatAssignmentAgents.filter((agent) => isDedicatedSupportAgent(agent)),
     [seatAssignmentAgents],
   );
-  const activeAdvisorAssignmentCount = advisorAssignments.filter((row) => row.status === "ACTIVE").length;
+  const activeAdvisorAssignmentCount = advisorAssignments.filter((row) => !row.robot && row.status === "ACTIVE").length;
 
   const openTickets = tickets.filter((t) => ACTIVE_TICKET_STATUSES.has(t.status)).length;
   const pendingUser = tickets.filter((t) => t.status === "pending_user").length;
-  const liveSessions = convos.filter((c) => c.status === "open" && !c.archived).length;
-  const pendingReplies = convos.filter((c) => c.status === "open" && !c.archived && c.unread > 0).length;
+  const liveSessions = convos.filter((c) => !c.robot && c.status === "open" && !c.archived).length;
+  const pendingReplies = convos.filter((c) => !c.robot && c.status === "open" && !c.archived && c.unread > 0).length;
 
   const loadCfg = useMemo(() => loadConfigFromBackendParams(pget), [ctx.params, pget]);
 
   const knownAgentNames = new Set(supportAgents.map((agent) => agent.name));
   const unassignedLoadCount = tickets.filter((ticket) => isActiveTicket(ticket) && !knownAgentNames.has(ticket.owner)).length
-    + convos.filter((convo) => convo.status === "open" && !knownAgentNames.has(convo.owner)).length;
+    + convos.filter((convo) => !convo.robot && convo.status === "open" && !knownAgentNames.has(convo.owner)).length;
   const loadRows = supportAgents.map((a) => {
     const openTk = tickets.filter((t) => t.owner === a.name && isActiveTicket(t)).length;
-    const openCv = convos.filter((c) => c.owner === a.name && c.status === "open").length;
-    const assignments = advisorAssignments.filter((row) => row.agentAdminId === a.adminId && row.status === "ACTIVE").length;
+    const openCv = convos.filter((c) => !c.robot && c.owner === a.name && c.status === "open").length;
+    const assignments = advisorAssignments.filter((row) => !row.robot && row.agentAdminId === a.adminId && row.status === "ACTIVE").length;
     const total = openTk + openCv;
     const cap = numOr(pget(AGENT_CAP_KEY(a.name)), a.maxConcurrent || loadCfg?.defaultCap || 0);
     const busy = Boolean(a.busy);

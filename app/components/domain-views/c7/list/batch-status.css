@@ -1,0 +1,18 @@
+/* 机器人停用、恢复的预览确认框和结果面板（画板 13，ui-c7batch）。只用 --rd-* 令牌；类名前缀 c7b-。 */
+
+/* 名单：一个名字一项，横排折行，项间 4 / 12（VS-65 同组 8 上下收紧一档，名字之间靠空白分开，不拼成一串文字，VS-109）。 */
+.c7b-names { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 0; padding: 0; list-style: none; }
+.c7b-names > li { white-space: nowrap; }
+
+/* 「展开全部 N 人」：rd 弱按钮（和待确认条的「展开全部」同一种），跟在名单下面。 */
+.c7b-more { margin-top: 4px; }
+
+/* 预览还在读：一行状态文字，占在事实块的位置，读到后换成事实（ST-31）。 */
+.c7b-loading { margin: 0; padding: 12px 16px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); color: var(--rd-text-2); }
+
+/* 结果面板（OP-106）：成功、跳过、失败各一块，块间 12，块内标签和名单 8（VS-65）；块用面板内小块底，不描边（VS-71、VS-72）。 */
+.c7b-result { display: grid; gap: 12px; }
+.c7b-group { display: grid; justify-items: start; gap: 8px; padding: 12px 16px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
+.c7b-group > .c7b-names, .c7b-group > .c7b-reasons { justify-self: stretch; }
+.c7b-reasons { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; }
+.c7b-result-modal .rd-fold { margin-top: 12px; }

@@ -52,11 +52,18 @@ export const STATUS_META: Record<string, { name: string; tone: StateTone; icon: 
 
 export const statusName = (status: string) => STATUS_META[status]?.name ?? "状态未知";
 
+/** 机器人的奖励在这页不能补发、解冻或冲正（PRD §6.5）：状态说明去掉这些后续动作，只写状态本身（TX-09）。 */
+const ROBOT_STATUS_TEXT: Record<string, string> = {
+  reversed: "奖励已收回，记录到此结束。",
+  frozen: "被按住了，到期也不会解锁。",
+};
+export const statusText = (status: string, robot?: boolean) => (robot ? ROBOT_STATUS_TEXT[status] : undefined) ?? STATUS_META[status]?.text;
+
 /** short：前面已有「状态」二字（状态列）时，认不出的状态写「未知」（05 TX-40）；没有这个名字的地方写全「状态未知」。 */
-export function StatusBadge({ status, explain = true, short }: { status: string; explain?: boolean; short?: boolean }) {
+export function StatusBadge({ status, explain = true, short, robot }: { status: string; explain?: boolean; short?: boolean; robot?: boolean }) {
   const meta = STATUS_META[status];
   if (!meta) return <StatusTag tone="warn" icon={CircleHelp}>{short ? "未知" : "状态未知"}</StatusTag>;
-  return <StatusTag tone={meta.tone} icon={meta.icon} explain={explain ? meta.text : undefined}>{meta.name}</StatusTag>;
+  return <StatusTag tone={meta.tone} icon={meta.icon} explain={explain ? statusText(status, robot) : undefined}>{meta.name}</StatusTag>;
 }
 
 

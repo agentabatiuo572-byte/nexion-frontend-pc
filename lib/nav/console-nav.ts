@@ -116,6 +116,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "C3", name: "余额与资产调整", path: "/users/assets", prdAnchor: "C3", batch: "V1", status: "flagship" },
       { id: "C5", name: "安全与登录设备", path: "/users/security", prdAnchor: "C5", batch: "V1", status: "flagship" },
       { id: "C6", name: "注册与登录风险", path: "/users/reg-risk", prdAnchor: "C6", batch: "V1", status: "flagship" },
+      { id: "C7", name: "机器人管理", path: "/users/robots", prdAnchor: "C7", batch: "V1", status: "flagship" },
     ],
   },
   {
@@ -392,14 +393,31 @@ function effectivePageName(item: NavL2, node?: EffectiveMenuNode) {
   return !name || name === LEGACY_MENU_NAMES[item.id] || STOCK_MENU_ALIASES[item.id]?.includes(name) ? item.name : name;
 }
 
+function matchL2ByPath(path: string): { domain: NavDomain; l2: NavL2 } | null {
+  const clean = path.replace(/\/+$/, "") || "/";
+  const exact = findByPath(clean);
+  if (exact) return exact;
+  for (const domain of CONSOLE_NAV) {
+    for (const l2 of domain.l2) {
+      if (clean.startsWith(`${l2.path}/`)) return { domain, l2 };
+    }
+  }
+  return null;
+}
+
 /** A denied read can still have a safe name in the current authorized menu payload. */
 export function effectiveMenuPageName(path: string, nodes?: EffectiveMenuNode[]) {
-  const match = findByPath(path);
+  const match = matchL2ByPath(path);
   if (!match) return;
   const node = nodes?.find(item => item.routePath === match.l2.path
     && item.menuCode.trim().toUpperCase() === match.l2.id
     && item.parentCode?.trim().toUpperCase() === match.domain.code);
   if (node) return effectivePageName(match.l2, node);
+}
+
+/** Static CONSOLE_NAV page name fallback when a denied page is not in authorized menus (same as Breadcrumb). */
+export function staticMenuPageName(path: string): string | undefined {
+  return matchL2ByPath(path)?.l2.name;
 }
 
 /** RBAC:superadmin 全可见;客服后台角色只看显式 support 域;roles 省略=其它角色可见;roles=[] 仅 superadmin。 */
@@ -510,6 +528,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
         && (item.id !== "D8" || snapshot.authorities?.some(code => /^finance_d[157]_read$/.test(code)))
         && (item.id !== "B5" || canReadB5)
         && (item.id !== "L5" || canReadL5)
+        && (item.id !== "C7" || snapshot.authorities?.includes("user_c7_read"))
         && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReadOwnPerformanceExports))
       .flatMap((item) => {
         const node = findNode(item.id.toUpperCase(), (candidate) =>
@@ -578,6 +597,8 @@ export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals",
   "/devices/pricing",
   "/users/security",
   "/users/reg-risk",
+  "/users/robots",
+  "/users/robots/pending",
   "/service/overview",
   "/service/kb-sla",
   "/service/scripts",
@@ -611,7 +632,7 @@ export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals",
   "/overview/rhythm",
 ];
 /** 不在菜单里的详情页，路径带对象编号，按前缀认。 */
-export const REDESIGNED_DETAIL_PREFIXES: readonly string[] = ["/users/search/", "/service/customers/"];
+export const REDESIGNED_DETAIL_PREFIXES: readonly string[] = ["/users/search/", "/users/robots/", "/service/customers/"];
 export const isRedesignedPath = (pathname: string) => {
   const path = pathname.split(/[?#]/, 1)[0];
   return REDESIGNED_PATHS.includes(path) || REDESIGNED_DETAIL_PREFIXES.some((prefix) => path.startsWith(prefix));

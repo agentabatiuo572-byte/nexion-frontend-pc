@@ -6,7 +6,7 @@ import { LayoutGrid } from "lucide-react";
 import { canAccessResolvedPath, CONSOLE_NAV, findByPath, type NavDomain } from "@/lib/nav/console-nav";
 import { pageNavigation, requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import {
-  detailTabType, tabPath, tabUserCode, updatePageTabRecord, usePageTabRecord, type PageTabRecord,
+  detailTabType, ROBOT_PENDING_PATH, tabPath, tabUserCode, updatePageTabRecord, usePageTabRecord, type PageTabRecord,
 } from "@/lib/nav/page-tab-record";
 import { useUI } from "@/lib/store/ui";
 import { DOMAIN_TONE } from "@/app/components/rd/tone";
@@ -24,7 +24,7 @@ let pendingNavigation: { adminId: number; sourceHref: string; target: string; re
 const address = () => window.location.pathname + window.location.search + window.location.hash;
 
 export function isPageTabPath(path: string) {
-  return path === "/" || !!detailTabType(path) || !!findByPath(path);
+  return path === "/" || path === ROBOT_PENDING_PATH || !!detailTabType(path) || !!findByPath(path);
 }
 
 function domainInfo(domain: NavDomain) {
@@ -34,10 +34,15 @@ function domainInfo(domain: NavDomain) {
 function describe(path: string, domains: NavDomain[]) {
   if (path === "/") return { label: HOME_LABEL, domainName: HOME_LABEL, icon: LayoutGrid, tone: "system" as const };
   const kind = detailTabType(path);
-  if (kind) {
-    const code = kind === "user" ? "C" : "M";
+  if (kind || path === ROBOT_PENDING_PATH) {
+    const code = kind === "customer" ? "M" : "C";
     const domain = domains.find(item => item.code === code) ?? CONSOLE_NAV.find(item => item.code === code)!;
-    return { label: kind === "user" ? PAGE_TABS_TEXT.userDetail : PAGE_TABS_TEXT.customerProfile, ...domainInfo(domain) };
+    const label = {
+      user: PAGE_TABS_TEXT.userDetail,
+      customer: PAGE_TABS_TEXT.customerProfile,
+      robot: PAGE_TABS_TEXT.robotDetail,
+    };
+    return { label: kind ? label[kind] : PAGE_TABS_TEXT.robotPending, ...domainInfo(domain) };
   }
   const match = findByPath(path, domains) ?? findByPath(path);
   if (match) return { label: match.l2.name, ...domainInfo(match.domain) };
@@ -69,7 +74,7 @@ function enforceLimit(entries: PageTabRecord[], landingPath: string | null, curr
 
 function tabAllowed(path: string, domains: NavDomain[], canSeeHome: boolean) {
   if (path === "/") return canSeeHome;
-  if (detailTabType(path)) return canAccessResolvedPath(domains, path);
+  if (detailTabType(path) || path === ROBOT_PENDING_PATH) return canAccessResolvedPath(domains, path);
   return !!findByPath(path, domains);
 }
 

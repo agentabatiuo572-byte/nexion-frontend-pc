@@ -8,7 +8,7 @@ import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-p
 export type SupportGroup = { status: "READY" | "UNKNOWN" | "FORBIDDEN" | "ERROR"; data: Record<string, unknown> | null; evaluatedAt: string };
 export type SupportFinanceFieldStatus = SupportGroup["status"] | "PARTIAL";
 export type SupportProfile = Record<"finance" | "devices" | "risk" | "annotations" | "service", SupportGroup> & {
-  identity: Omit<SupportGroup, "data"> & { data: (Record<string, unknown> & CustomerPhoneFields & { inviter?: SupportInvitationInviterDetail }) | null };
+  identity: Omit<SupportGroup, "data"> & { data: (Record<string, unknown> & CustomerPhoneFields & { inviter?: SupportInvitationInviterDetail; robot?: boolean }) | null };
   statistics: Omit<SupportGroup, "data"> & { data: SupportCustomerStatistics | null };
   actions: Record<string, { allowed: boolean }>;
   performance?: ProfilePerformance;
@@ -45,7 +45,11 @@ export function parseSupportGroup(v: unknown): SupportGroup {
   return { status, data: status === "READY" ? obj(r.data, "group.data") : null, evaluatedAt: time(r.evaluatedAt, "group.evaluatedAt") };
 }
 export function parseSupportProfile(v: unknown, projection?: ProfilePerformance): SupportProfile {
-  const r = obj(obj(v, "detail").profile, "profile");
+  const root = obj(v, "detail");
+  const r = obj(root.profile, "profile");
+  const customerRecord = root.customer && typeof root.customer === "object" && !Array.isArray(root.customer)
+    ? (root.customer as Record<string, unknown>)
+    : null;
   const groups = Object.fromEntries(["finance", "devices", "risk", "annotations", "service"].map(k => [k, parseSupportGroup(r[k])])) as Record<"finance" | "devices" | "risk" | "annotations" | "service", SupportGroup>;
   const identity = parseSupportGroup(r.identity);
   const inviter = identity.data?.inviter === undefined ? undefined : parseSupportInvitationInviterDetail(obj(identity.data.inviter, "identity.inviter"));
@@ -74,10 +78,11 @@ export function parseSupportProfile(v: unknown, projection?: ProfilePerformance)
       .filter(key => key !== "performance")
       .map(key => [key, financeData[key]]));
   }
+  const robot = identity.data?.robot === true || root.robot === true || customerRecord?.robot === true;
   return {
     ...groups,
     identity: { ...identity, data: identity.data && {
-      ...identity.data, ...parseCustomerPhoneFields(identity.data), ...(inviter === undefined ? {} : { inviter }),
+      ...identity.data, ...parseCustomerPhoneFields(identity.data), ...(inviter === undefined ? {} : { inviter }), robot,
     } },
     statistics: { ...statistics, data: statistics.data === null ? null : parseSupportCustomerStatistics(statistics.data, "profile") },
     actions, performance: projection,

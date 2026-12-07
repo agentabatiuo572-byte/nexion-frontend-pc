@@ -1,0 +1,11 @@
+/* 新建机器人抽屉（画板 03）。只用 --rd-* 令牌，深浅两套主题自然都有。类名前缀 c7-create-。 */
+
+/* 字段一项一行（540 宽抽屉，README「弹窗里的四层」）；字段块之间 16，和弹窗正文相邻两块同一档（VS-60、DT-25）。 */
+.c7-create-form { display: grid; gap: var(--rd-space-4); min-width: 0; }
+
+/* 表单选项没读到：一句原因加「重试」，原因用正文（VS-51），重试紧跟其后。 */
+.c7-create-options-failed { display: flex; align-items: center; gap: var(--rd-space-2); margin: 0; color: var(--rd-danger); }
+
+/* 用途标签只有三个短选项：排成一行（画板 03），不在 540 宽里竖着叠成三行（DT-27）；字段名到选项 8，和其他字段的名称到控件一样。 */
+.c7-create-form .rd-check-group legend { gap: 0; }
+.c7-create-form .rd-check-grid { display: flex; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-6); margin-top: var(--rd-space-2); }

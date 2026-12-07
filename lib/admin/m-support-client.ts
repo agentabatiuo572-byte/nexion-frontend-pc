@@ -76,6 +76,7 @@ export type SupportCustomer = {
   firstContactSinceAt: string | null;
   maintenanceDueAt: string | null;
   evaluatedAt: string;
+  robot: boolean;
 };
 export type SupportCustomerDetail = SupportCustomer & { effectiveLanguage: string; agentAdminId: number; maintenanceEnabled: boolean; maintenanceVersion: number; profile?: Record<string, unknown> };
 export type SupportMaintenanceRecord = { id: string; agentAdminId: string | null; kind: string; occurredAt: string; state?: string };
@@ -101,6 +102,7 @@ export type SupportBindingPoolItem = CustomerPhoneFields & {
   attempts?: number;
   lastAttemptAt?: string | null;
   lastOutcome?: string | null;
+  robot?: boolean;
 };
 export type SupportAgentCandidate = {
   adminId: number;
@@ -506,6 +508,7 @@ function customer(value: unknown, evaluatedAt: string): SupportCustomer {
     firstContactSinceAt,
     maintenanceDueAt,
     evaluatedAt,
+    robot: row.robot === true,
   };
 }
 const EFFECTIVE_SUPPORT_LANGUAGES = new Set(["en-US", "zh-CN", "vi-VN", "id-ID", "ms-MY", "fil-PH", "ru-RU", "kk-KZ", "uz-UZ"]);
@@ -533,6 +536,7 @@ function detail(value: unknown): SupportCustomerDetail {
   const parsed = customer(rawCustomer, timestamp(row.evaluatedAt, "detail.evaluatedAt"));
   return {
     ...parsed,
+    robot: parsed.robot || row.robot === true,
     ...(row.profile === undefined ? {} : { profile: legacyCustomerProfile(row.profile) }),
     effectiveLanguage: parseSupportEffectiveLanguage(rawCustomer.effectiveLanguage),
     agentAdminId: positive(parsed.agentAdminId, "detail.agentAdminId"),
@@ -770,7 +774,7 @@ export const supportClient = {
   bindingPool: (options: { pageNum: number; pageSize: number; keyword?: string; reason?: SupportPoolReason; groupId?: number; signal?: AbortSignal }) =>
     request(`/support-agents/binding-pool${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, reason: options.reason, groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId") })}`, (value) => page(value, (entry): SupportBindingPoolItem => {
       const row = object(entry, "bindingPool.item");
-      return { ...parsePoolRoute(row), customerId: id(row.customerId, "bindingPool.customerId"), reason: enumValue(row.reason, POOL_REASONS, "bindingPool.reason"), enteredAt: timestamp(row.enteredAt, "bindingPool.enteredAt"), version: count(row.version, "bindingPool.version"), customerNo: optionalString(row.customerNo, "bindingPool.customerNo"), displayName: optionalString(row.displayName ?? row.nickname ?? undefined, "bindingPool.displayName"), ...parseCustomerPhoneFields(row), inviterCustomerId: row.inviterCustomerId === null ? null : row.inviterCustomerId === undefined ? undefined : id(row.inviterCustomerId, "bindingPool.inviterCustomerId"), pendingMessageCount: row.pendingMessageCount === undefined ? undefined : count(row.pendingMessageCount, "bindingPool.pendingMessageCount"), autoEligible: row.autoEligible==null?undefined:row.autoEligible===0?false:row.autoEligible===1?true:bool(row.autoEligible,"pool.autoEligible"), autoAttemptState: optionalString(row.autoAttemptState,"pool.autoAttemptState"), attempts: row.attempts==null?undefined:count(row.attempts,"pool.attempts"), lastAttemptAt: nullableTimestamp(row.lastAttemptAt,"pool.lastAttemptAt"), lastOutcome: row.lastOutcome==null?row.lastOutcome:nullableString(row.lastOutcome,"pool.lastOutcome"), lastMessageAt: nullableTimestamp(row.lastMessageAt, "bindingPool.lastMessageAt"), waitingSince: nullableTimestamp(row.waitingSince, "bindingPool.waitingSince"), lastMessagePreview: row.lastMessagePreview == null ? null : nullableString(row.lastMessagePreview, "bindingPool.lastMessagePreview") };
+      return { ...parsePoolRoute(row), customerId: id(row.customerId, "bindingPool.customerId"), reason: enumValue(row.reason, POOL_REASONS, "bindingPool.reason"), enteredAt: timestamp(row.enteredAt, "bindingPool.enteredAt"), version: count(row.version, "bindingPool.version"), customerNo: optionalString(row.customerNo, "bindingPool.customerNo"), displayName: optionalString(row.displayName ?? row.nickname ?? undefined, "bindingPool.displayName"), ...parseCustomerPhoneFields(row), inviterCustomerId: row.inviterCustomerId === null ? null : row.inviterCustomerId === undefined ? undefined : id(row.inviterCustomerId, "bindingPool.inviterCustomerId"), pendingMessageCount: row.pendingMessageCount === undefined ? undefined : count(row.pendingMessageCount, "bindingPool.pendingMessageCount"), autoEligible: row.autoEligible==null?undefined:row.autoEligible===0?false:row.autoEligible===1?true:bool(row.autoEligible,"pool.autoEligible"), autoAttemptState: optionalString(row.autoAttemptState,"pool.autoAttemptState"), attempts: row.attempts==null?undefined:count(row.attempts,"pool.attempts"), lastAttemptAt: nullableTimestamp(row.lastAttemptAt,"pool.lastAttemptAt"), lastOutcome: row.lastOutcome==null?row.lastOutcome:nullableString(row.lastOutcome,"pool.lastOutcome"), lastMessageAt: nullableTimestamp(row.lastMessageAt, "bindingPool.lastMessageAt"), waitingSince: nullableTimestamp(row.waitingSince, "bindingPool.waitingSince"), lastMessagePreview: row.lastMessagePreview == null ? null : nullableString(row.lastMessagePreview, "bindingPool.lastMessagePreview"), robot: row.robot === true };
     }), { signal: options.signal }),
   agents: (options: { pageNum: number; pageSize: number; groupId?: number; signal?: AbortSignal }) =>
     request(`/support-agents/page${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId") })}`, (value) => page(value, (entry): SupportAgentCandidate => {

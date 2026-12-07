@@ -70,6 +70,7 @@ export interface UserProfileQuery {
   riskBand?: string;
   joinedFrom?: string;
   joinedTo?: string;
+  includeRobots?: boolean;
   pageNum?: number;
   pageSize?: number;
 }
@@ -79,6 +80,7 @@ export interface User360Profile extends JsonRecord, CustomerPhoneFields {
   userId?: number | string | null;
   userNo?: string | null;
   nickname?: string | null;
+  robot?: boolean;
   inviter?: InvitationInviter & { navigable?: boolean };
   supportAdvisor?: SupportAdvisor;
   funds?: SupportListFunds;
@@ -497,6 +499,7 @@ interface User360TeamSection extends User360Section {
 }
 
 export interface User360Detail<Inviter extends InvitationInviterDetail = InvitationInviterDetail> extends JsonRecord {
+  robot?: boolean;
   latestDeposit?: UserLatestFundActivity | null;
   latestWithdrawal?: UserLatestFundActivity | null;
   latestDepositStatus?: "READY" | "ERROR";
@@ -711,9 +714,9 @@ export function isUsersRequestNotFound(error: unknown) {
   return error instanceof UsersRequestError && error.status === 404;
 }
 
-export async function usersRequest<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; idempotencyKey?: string; requireReadableOutcome?: boolean }) {
+export async function usersRequest<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; idempotencyKey?: string; requireReadableOutcome?: boolean; readOnly?: boolean }) {
   const headers = new Headers(init?.headers);
-  if (init?.body && !headers.has("Content-Type")) {
+  if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
   const method = (init?.method ?? "GET").toUpperCase();
@@ -782,7 +785,7 @@ export async function usersRequest<T>(path: string, init?: RequestInit & { idemp
     throw Object.assign(new UsersRequestError(
       response.status,
       serverMessage,
-      formatAdminApiError(serverMessage, `USERS_REQUEST_FAILED_${response.status}`, method === "GET" ? "read" : "write"),
+      formatAdminApiError(serverMessage, `USERS_REQUEST_FAILED_${response.status}`, method === "GET" || init?.readOnly ? "read" : "write"),
       result?.code,
     ), { reasonCode: serverMessage });
   }
@@ -794,9 +797,13 @@ export async function usersRequest<T>(path: string, init?: RequestInit & { idemp
 function normalizeUser360Detail<Inviter extends InvitationInviterDetail>(
   detail: User360Detail<Inviter>, parseInviter: (row: JsonRecord) => Inviter,
 ) {
+  const isRobot = detail.robot === true || detail.profile?.robot === true;
   const profile = detail.profile;
+  if (profile) {
+    detail.profile = { ...profile, robot: isRobot };
+  }
   if (profile?.inviter !== undefined) {
-    detail.profile = { ...profile, inviter: parseInviter(supportObject(profile.inviter, "profile.inviter")) };
+    detail.profile = { ...detail.profile, inviter: parseInviter(supportObject(profile.inviter, "profile.inviter")) };
   }
   if (profile?.supportAdvisor !== undefined) {
     detail.profile = { ...detail.profile, supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) };
@@ -811,7 +818,7 @@ function normalizeUser360Detail<Inviter extends InvitationInviterDetail>(
       detail[key] = { ...section, countReasons: section.countReasons.map(parseInvitationCountReason) };
     }
   }
-  return { ...detail, ...parseUserLatestFunds(detail) };
+  return { ...detail, robot: isRobot, ...parseUserLatestFunds(detail) };
 }
 
 export async function fetchUser360(userKey: string, signal?: AbortSignal) {
@@ -1078,9 +1085,10 @@ export async function fetchUserAccountActionContext(userKey: string) {
 export async function fetchUserProfilesPage(query: UserProfileQuery = {}): Promise<UserProfilesPage> {
   const pageNum = query.pageNum ?? 1;
   const pageSize = query.pageSize ?? 50;
-  const { usdtMin, usdtMax, nexMin, nexMax, ...rest } = query;
+  const { usdtMin, usdtMax, nexMin, nexMax, includeRobots, ...rest } = query;
   const page = await usersRequest<PageResult<User360Profile> & { exportOptions?: unknown }>(`/profiles${queryString({
     ...rest,
+    ...(includeRobots !== undefined ? { includeRobots } : {}),
     walletUsdtMin: usdtMin,
     walletUsdtMax: usdtMax,
     walletNexMin: nexMin,
@@ -1101,6 +1109,7 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}): Promi
     const inviter = profile?.inviter === undefined ? undefined : supportObject(profile.inviter, "profile.inviter");
     return {
       ...withCustomerPhoneFields(profile),
+      robot: profile?.robot === true,
       ...(inviter === undefined ? {} : { inviter: Object.hasOwn(inviter, "navigable")
         ? parseInvitationInviterDetail(inviter) : parseInvitationInviter(inviter) }),
       ...(profile?.supportAdvisor === undefined ? {} : { supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) }),
@@ -1131,7 +1140,8 @@ export async function exportUserProfilesCsv(
   masked: boolean,
   operator = currentAdminOperator(),
 ) {
-  const { usdtMin, usdtMax, nexMin, nexMax, ...rest } = query;
+  const { usdtMin, usdtMax, nexMin, nexMax, includeRobots: _includeRobots, ...rest } = query;
+  void _includeRobots;
   const response = await guardedFetch("/api/admin/users/profiles/export", {
     method: "POST",
     headers: {

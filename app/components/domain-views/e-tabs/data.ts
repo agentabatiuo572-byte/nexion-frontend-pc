@@ -29,6 +29,7 @@ export interface E4Query {
   group: "all" | (typeof ORDER_STATE_GROUPS)[number]["value"];
   state: string;
   keyword: string;
+  includeRobots: boolean;
   page: number;
   pageSize: number;
 }
@@ -51,7 +52,7 @@ export const orderAmountDigits = (value: number | string | null) => value === nu
  */
 export const orderAmount = (value: number | string | null, _digits?: number) => value === null ? "—" : amountDisplay(String(value));
 export const orderMoney = (value: number | string | null) => `${orderAmount(value)} USDT`;
-export const E4_DEFAULT_QUERY: E4Query = { group: "all", state: "", keyword: "", page: 1, pageSize: 10 };
+export const E4_DEFAULT_QUERY: E4Query = { group: "all", state: "", keyword: "", includeRobots: false, page: 1, pageSize: 10 };
 export const e4GroupStates = (group: E4Query["group"]): readonly string[] => ORDER_STATE_GROUPS.find((item) => item.value === group)?.states ?? [];
 
 /** 查询状态从网址读，不合法的参数按默认值（ST-23）。 */
@@ -67,6 +68,7 @@ export function e4QueryFromUrl(params: Pick<URLSearchParams, "get"> | null): E4Q
     group,
     state: group === "all" || e4GroupStates(group).includes(state) ? state : "",
     keyword: keywordLost ? "" : keyword,
+    includeRobots: read("includeRobots") === "true",
     page: !keywordLost && !customerFilterLostFromUrl(params?.get("customer")) && Number.isSafeInteger(page) && page > 0 ? page : E4_DEFAULT_QUERY.page,
     pageSize: E4_PAGE_SIZES.some((size) => size === pageSize) ? pageSize : E4_DEFAULT_QUERY.pageSize,
   };
@@ -83,6 +85,8 @@ export function writeE4QueryToUrl(query: E4Query) {
     if (value === fallback) params.delete(name);
     else params.set(name, String(value));
   }
+  if (query.includeRobots) params.set("includeRobots", "true");
+  else params.delete("includeRobots");
   const search = params.toString();
   if (window.location.search !== (search ? `?${search}` : "")) {
     // 同步 Next 的查询状态，避免客户条件的恢复覆盖页码重置。

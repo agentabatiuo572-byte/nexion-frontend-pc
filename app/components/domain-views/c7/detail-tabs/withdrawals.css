@@ -1,0 +1,42 @@
+/* 机器人详情「提现」页签的样式（ui-c7pay）。只用 --rd-* 令牌；类名前缀 c7-withdrawals-。 */
+
+/* 提现记录在上，预绑地址和银行卡在下，区块之间 20（VS-61）。 */
+.c7-withdrawals { display: grid; gap: 20px; }
+
+/* 预绑地址和越南银行卡等宽并排（DT-27、VS-66）；内容区放不下 480 + 480 时上下排。 */
+.c7-withdrawals-split {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(480px, 1fr));
+  gap: 20px;
+  align-items: stretch;
+}
+
+/* 审核中的两个行操作并排，间距 8（VS-65）。 */
+.c7-withdrawals-ops { display: inline-flex; gap: 8px; white-space: nowrap; }
+
+/* 网络名不折行（画板 10 ①）。 */
+.c7-withdrawals-nowrap { white-space: nowrap; }
+
+/* 可复制的值（地址、卡号）：值和复制按钮紧挨着，不换行。 */
+.c7-withdrawals-copy { display: inline-flex; align-items: center; gap: 2px; white-space: nowrap; }
+.c7-withdrawals-copy .rd-iconbtn { width: 24px; height: 24px; }
+
+/* 地址、卡号的值和输入框用等宽字体（VS-52）。 */
+.c7-withdrawals-copy [data-mono], .c7-withdrawals-mono { font-family: var(--rd-font-mono); }
+
+/* 「替换」停用的业务原因常显（OP-126）：窄的操作列放不下，挪到表格下面整行（VS-105）。 */
+.c7-withdrawals-why {
+  margin: 0;
+  padding: 12px 20px 16px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--rd-text-2);
+}
+.c7-withdrawals-why + .c7-withdrawals-why { padding-top: 0; }
+.rd-facts + .c7-withdrawals-why { padding: 12px 0 0; }
+
+/* 「上一次操作的结果还没确认」：业务阻断原因常显在标题行右侧（OP-126）。 */
+.c7-withdrawals-locked { font-size: 13px; line-height: 18px; color: var(--rd-warn); white-space: nowrap; }
+
+/* 绑定银行卡抽屉：字段竖排，组间 16（画板 16 ④）。 */
+.c7-withdrawals-form { display: grid; gap: 16px; }

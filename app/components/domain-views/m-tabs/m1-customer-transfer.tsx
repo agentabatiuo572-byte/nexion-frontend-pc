@@ -18,6 +18,7 @@ import { MAuditLink, mFocusTarget, MReleaseModal } from "./m-release";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { useMOperationReason } from "./m-operation-reason";
 import "./m-support-workbench.css";
+import { ROBOT_WRITE_BLOCKED, RobotNamed } from "../c7/robot-badge";
 
 type TransferPayload = Parameters<typeof supportClient.transfer>[0];
 type TransferRecord = { fingerprint: string; commandKey: string; createdAt: number; expiresAt: number; actorId: number; payload: TransferPayload; customerName?: string; fromName?: string; targetName?: string };
@@ -194,12 +195,13 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
   }, [customerId, mode, reload, pending, canWrite]);
 
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending]);
+  const isRobot = Boolean(detail?.robot);
   const chosen = targets?.find((agent) => agent.adminId === target);
   const trimmed = reason.trim();
   const reasonRule = useMOperationReason(canWrite && !pending && Boolean(detail && targets), reason);
 
   async function send(record: TransferRecord, replay = false) {
-    if (submittingTransfers.has(record.commandKey) || !transferActor(record.actorId)?.authorities.includes("service_m1_write")
+    if (isRobot || submittingTransfers.has(record.commandKey) || !transferActor(record.actorId)?.authorities.includes("service_m1_write")
       || replay && transferRecovery.state(record).replayBlock) return;
     const actor = actorStamp();
     let written = false;
@@ -246,7 +248,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
     }
   }
   async function submit() {
-    if (!detail?.assignmentId || !chosen || !reasonRule.ok || !adminId || saving || pending
+    if (isRobot || !detail?.assignmentId || !chosen || !reasonRule.ok || !adminId || saving || pending
       || !transferActor(adminId)?.authorities.includes("service_m1_write")
       || transferCommands.list().some(row => row.payload.customers.some(item => item.id === customerId))) return;
     const payload: TransferPayload = { targetAgentAdminId: chosen.adminId, customers: [{ id: detail.customerId, expectedAssignmentId: detail.assignmentId, expectedVersion: detail.assignmentVersion }], reason: trimmed };
@@ -296,7 +298,7 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
       <Button type="button" variant={recoveryState.replayBlock && !recoveryState.replayRejection ? "primary" : "secondary"} loading={querying} loadingText="查询中…" disabled={saving} disabledReason={canQuery ? undefined : "当前账号没有客服工作台查看权限"} onClick={() => void check()}>查询原操作</Button>
       {recoveryState.replayRejection ? canQuery && <Button type="button" disabled={saving} onClick={() => setReleasing(true)}>核实后解除</Button>
         : <Button type="button" variant={recoveryState.replayBlock ? "secondary" : "primary"} loading={recoveryState.busy === "replay"} loadingText="提交中…" disabled={saving} disabledReason={saving ? undefined : mReplayReason(recoveryState, "当前账号没有办理转绑的权限，不能重试。")} onClick={() => void send(pending, true)}>按原操作重试</Button>}</>
-    : <><Button type="button" disabled={saving} onClick={onClose}>取消</Button>{onOpenOwn && denied && detail?.agentAdminId === adminId && <Button type="button" onClick={onOpenOwn}>查看我的客户资料</Button>}{targets && <Button type="button" variant="primary" disabled={saving} loading={saving} loadingText="提交中…" disabledReason={!chosen ? "请选择目标专属客服" : reasonRule.blocked} onClick={() => void submit()}>确认正式转绑</Button>}</>;
+    : <><Button type="button" disabled={saving} onClick={onClose}>取消</Button>{onOpenOwn && denied && detail?.agentAdminId === adminId && <Button type="button" onClick={onOpenOwn}>查看我的客户资料</Button>}{targets && <Button type="button" variant="primary" disabled={saving} loading={saving} loadingText="提交中…" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : !chosen ? "请选择目标专属客服" : reasonRule.blocked} onClick={() => void submit()}>确认正式转绑</Button>}</>;
 
   if (releasing && pending) return <TransferRelease record={pending} returnFocus={returnFocus} onCancel={() => setReleasing(false)} onReleased={onClose} />;
   return <Modal title="正式转绑客户" icon="users" busy={saving} returnFocus={returnFocus} onClose={onClose} footer={footer}><div className="m1-transfer-form">
@@ -307,11 +309,14 @@ export function CustomerTransferDialog({ customerId, mode, onClose, onDone, onOp
       : loadError ? <BlockState state="error" title="客户归属加载失败" detail={loadError} onRetry={() => setReload((value) => value + 1)} />
       : !detail || !targets ? <BlockState state="loading" title="正在加载客户归属和可接待的专属客服…" />
       : <>
-        <Facts><Fact k="客户">{detail.displayName || detail.customerNo || detail.customerId}</Fact><Fact k="用户编码"><span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact><Fact k={chosen ? "专属客服变更" : "当前专属客服"}>{chosen ? <Change from={detail.agentName ?? "—"} to={<span className="s5a-transfer-effect"><SupportAvatar name={chosen.name} path={chosen.avatarAssetId ? advisorAvatarPath(chosen.adminId) : undefined} version={chosen.avatarVersion} size={20} />{chosen.name}</span>} /> : detail.agentName ?? "—"}</Fact></Facts>
+        <Facts><Fact k="客户"><RobotNamed robot={isRobot}>{detail.displayName || detail.customerNo || detail.customerId}</RobotNamed></Fact><Fact k="用户编码"><span data-mono>{m1CustomerCode(detail.customerId)}</span></Fact><Fact k={chosen ? "专属客服变更" : "当前专属客服"}>{chosen ? <Change from={detail.agentName ?? "—"} to={<span className="s5a-transfer-effect"><SupportAvatar name={chosen.name} path={chosen.avatarAssetId ? advisorAvatarPath(chosen.adminId) : undefined} version={chosen.avatarVersion} size={20} />{chosen.name}</span>} /> : detail.agentName ?? "—"}</Fact></Facts>
+        {/* 机器人只读：不给选人和理由，原因写一次，确认按钮灰掉（PRD §6.5、OP-127）。 */}
+        {isRobot ? <Notice tone="neutral" title={ROBOT_WRITE_BLOCKED} /> : <>
         <Notice tone="warn">仅变更当前客户的专属客服；提交后原专属客服立即失去私聊与图片权限。</Notice>
         {targets.length === 0 ? <Notice tone="warn">暂无可接待的其他专属客服。请到「运营账号与权限」核对接待资格。</Notice> : <Field label="目标专属客服" required><Select aria-label="目标专属客服" value={String(target ?? "")} disabled={saving} onChange={value => setTarget(Number(value) || null)} options={[{ value: "", label: "请选择专属客服" }, ...targets.map(agent => ({ value: String(agent.adminId), label: `${agent.name}${agent.busy ? " · 忙碌" : ""}` }))]} /></Field>}
         {chosen && <Facts><Fact k="目标绑定人数">{chosen.assignedUserCount}</Fact><Fact k="当前会话负载">{chosen.currentActiveSessions ?? "—"}</Fact><Fact k="同时接待上限">{chosen.maxConcurrent ?? "不限"}</Fact></Facts>}
         <Field label="操作理由" required hint={reasonRule.hint} error={reason ? reasonRule.fieldError : undefined}><Textarea value={reason} disabled={saving} count={reasonRule.count} onChange={event => setReason(event.target.value)} /></Field>
+        </>}
         <Fold inset title="技术信息" summary="绑定版本"><Facts><Fact k="绑定版本">{String(detail.assignmentVersion)}</Fact></Facts></Fold>
       </>}
     {error && !pending && <Notice tone="danger">{error}</Notice>}

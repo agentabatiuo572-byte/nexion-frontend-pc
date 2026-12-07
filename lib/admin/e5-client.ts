@@ -85,6 +85,7 @@ export interface E5Device extends CustomerPhoneFields {
   pendingDeactivate: boolean;
   slotNo: number | null;
   slot: string;
+  robot: boolean;
 }
 
 /** userDeviceSlotNo proves effective ownership; system pause reasons are never cleared by batch resume. */
@@ -114,6 +115,7 @@ export interface E5DeviceQuery extends CustomerListQuery {
   simState?: string;
   source?: string;
   productCode?: string;
+  includeRobots?: boolean;
   pageNum?: number;
   pageSize?: number;
 }
@@ -185,6 +187,7 @@ interface BackendDevice extends CustomerPhoneFields {
   thermalState?: string | null;
   activeDevicesForUser?: number | string | null;
   userDeviceSlotNo?: number | string | null;
+  robot?: boolean | null;
 }
 
 function toNumber(value: number | string | boolean | null | undefined, fallback = 0) {
@@ -283,6 +286,7 @@ function queryString(query: E5DeviceQuery, phones: boolean) {
   }
   if (query.userId?.trim()) params.set("userId", query.userId.trim());
   if (!phones && query.customer) params.set("customer", query.customer);
+  if (!phones && query.includeRobots !== undefined) params.set("includeRobots", String(query.includeRobots));
   params.set("pageNum", String(query.pageNum ?? 1));
   params.set("pageSize", String(query.pageSize ?? 10));
   return `?${params}`;
@@ -356,6 +360,7 @@ export function mapE5Device(row: BackendDevice): E5Device {
     pendingDeactivate,
     slotNo: slotNo > 0 ? slotNo : null,
     slot: slotNo > 0 ? String(slotNo) : "—",
+    robot: row.robot === true,
   };
 }
 

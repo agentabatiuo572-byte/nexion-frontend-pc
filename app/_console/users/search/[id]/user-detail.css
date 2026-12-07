@@ -8,3 +8,6 @@
 .rd-detail-recent.c1-recent-keep .rd-keep { white-space: nowrap; }
 /* 风险与资产里的「低风险」：默认状态不加粗（层级表修订第 5 条，和 C1 列表同一个样子）。 */
 .c1-risk-calm .rd-tag { font-weight: 400; }
+
+/* 处理入口和资产的包层：机器人用 rd-split 并排（画板 15b），真实用户这层不占盒子，排版不变。 */
+.c1-pair-contents { display: contents; }

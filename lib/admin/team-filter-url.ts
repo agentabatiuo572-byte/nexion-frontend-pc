@@ -17,6 +17,7 @@ export function readF5Filters(params: URLSearchParams): F5CommissionQuery {
     userId: teamUserId(params.get("userId") ?? "") ?? undefined,
     cohort: /^\d{4}-(?:0[1-9]|1[0-2])$/.test(cohort) ? cohort : undefined,
     status: F5_STATUSES.includes(status) ? status : undefined,
+    includeRobots: params.get("includeRobots") === "true" ? true : undefined,
   };
 }
 

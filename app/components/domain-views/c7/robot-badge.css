@@ -1,0 +1,14 @@
+/* 机器人在别的页面上的样子（画板 15a–15d）：「机器人」标签和名字排一行。只用 --rd-* 令牌。 */
+
+/* 账户类别，不是状态：rd 中性带底标签，字重和正文一样，左右内边距收到 4px，不挤窄列表的窄列（C1 专属客服列）。 */
+.rd-tag.c7-robot-badge[data-filled] { padding-inline: var(--rd-space-1); font-weight: 400; }
+/* 页头、表格悬停行、弹窗里带底的事实块，底色和中性标签底几乎同色：这些地方换成控件底，底色看得出（画板 15b）。 */
+.rd-head .rd-tag.c7-robot-badge[data-filled],
+tr:hover .rd-tag.c7-robot-badge[data-filled],
+.rd-modal-body .rd-facts .rd-tag.c7-robot-badge[data-filled] { background: var(--rd-control); }
+
+/* 抽屉底部「现在不能做的原因」是结论，用主文字色（VS-108）。 */
+.rd-toolbar-note.c7-robot-reason { color: var(--rd-text); }
+
+/* 标签对齐名字那一行，名字下面的第二行不动。 */
+.c7-robot-named { display: inline-flex; align-items: flex-start; gap: var(--rd-space-1); max-width: 100%; }

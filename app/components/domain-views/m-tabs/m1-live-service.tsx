@@ -44,7 +44,7 @@ export function M1LiveService({ ctx, sessionsReachable, alertMinutes = ctx.unbou
   // 没有名单权限时重读也读不到：结论只按会话判断，不提示重读名单。
   const unknown = !conversationsReady || !agentsReady && !agentsDenied;
   const facts = useMemo(() => {
-    const convos = parse<SessionConvo>(ctx.pget("I.session.convos")).filter((row) => !row.archived && (row.pendingReplyCount ?? 0) > 0);
+    const convos = parse<SessionConvo>(ctx.pget("I.session.convos")).filter((row) => !row.robot && !row.archived && (row.pendingReplyCount ?? 0) > 0);
     const customers = (rows: SessionConvo[]) => new Set(rows.map((row) => String(row.customerId ?? row.id))).size;
     const waiting = convos.filter((row) => !row.ownerUnbound), unassigned = convos.filter((row) => row.ownerUnbound);
     const oldest = Math.min(...convos.map((row) => row.pendingReplySince ?? Infinity));
