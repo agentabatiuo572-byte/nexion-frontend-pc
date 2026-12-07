@@ -25,7 +25,7 @@ import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client"
 import { amountDisplay, fmtNum } from "@/lib/format";
 import type { C7OpenCreate } from "../c7-create-entry";
 import { C7StateCard } from "../c7-shell-parts";
-import { C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT, c7Count, c7DetailPath } from "../c7-text";
+import { C7_LIST_PATH, C7_PENDING_PATH, C7_TEXT, c7Count, c7DetailHref } from "../c7-text";
 import { c7RowLock, type C7Original, type C7Reopen } from "../c7-command";
 import { useC7StatusFlow, type C7StatusReplay } from "./batch-status";
 import "./list-body.css";
@@ -35,6 +35,7 @@ export interface C7ListBodyProps {
   onLoaded: (at: number | null, loading: boolean) => void;
   /** 列表接口单独返回 403：外框整页换成画板 17（C7NoAccess）。 */
   onDenied: () => void;
+  onReturnTo?: (returnTo: string) => void;
   pendingSlot: ReactNode;
   originals: readonly C7Original[];
   recovery?: C7Reopen<"STATUS">;
@@ -166,7 +167,7 @@ function Money({ value, unit, strong }: { value: string; unit: string; strong?: 
   return <><span className={`rd-cat-hold${zero ? " rd-cat-zero" : strong ? " c7l-strong" : ""}`}>{amountDisplay(value)}</span> <span className="c7l-unit">{unit}</span></>;
 }
 
-export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrite, openCreate, originals, recovery, replayed }: C7ListBodyProps) {
+export function C7ListBody({ reloadKey, onLoaded, onDenied, onReturnTo, pendingSlot, canWrite, openCreate, originals, recovery, replayed }: C7ListBodyProps) {
   const router = useRouter();
   const searchParams = useSearchParams();
   const searchStr = searchParams.toString();
@@ -326,9 +327,10 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, pendingSlot, canWrit
   applyListParams(returnParams, applied, page, pageSize);
   const returnSearch = returnParams.toString();
   const listReturnTo = returnSearch ? `${C7_LIST_PATH}?${returnSearch}` : C7_LIST_PATH;
-  const detailHref = (userNo: string) => listReturnTo === C7_LIST_PATH
-    ? c7DetailPath(userNo)
-    : `${c7DetailPath(userNo)}?returnTo=${encodeURIComponent(listReturnTo)}`;
+  const detailHref = (userNo: string) => c7DetailHref(userNo, listReturnTo);
+  useEffect(() => {
+    onReturnTo?.(listReturnTo);
+  }, [listReturnTo, onReturnTo]);
 
   const data = read.kind === "ready" ? read.page : null;
   const rows = data?.records ?? [];
