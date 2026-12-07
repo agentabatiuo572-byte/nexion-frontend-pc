@@ -309,7 +309,7 @@ function C7BankCardDrawer({ detail, current, onClose, onDone }: {
           facts={[
             { label: "机器人", value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
             { label: T.accountName, value: <Change from={current ? current.accountName : T.notSet} to={accountName} /> },
-            { label: T.accountNo, value: <Change from={current ? <span data-mono="">{cardNo(current.accountNo)}</span> : T.notSet} to={<span data-mono="">{cardNo(digits)}</span>} /> },
+            { label: T.accountNo, value: <Change from={current ? <span data-mono="">{`尾号 ${digitsOf(current.accountNo).slice(-4)}`}</span> : T.notSet} to={<span data-mono="">{cardNo(digits)}</span>} /> },
           ]}
           confirmLabel={replacing ? T.confirmReplace : T.confirmBind}
           error={confirming.error} phase={confirming.phase}
