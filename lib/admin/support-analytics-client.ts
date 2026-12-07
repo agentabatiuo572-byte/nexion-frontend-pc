@@ -419,7 +419,7 @@ function query(options: Omit<SupportAnalyticsQuery, "view"> & { view: SupportAna
     firstDependent: firstState !== "ALL" || sortKey === "FIRST_SUCCEEDED_AT" || sortKey === "FIRST_CONFIRMED_CUSTOMER_COUNT" };
 }
 /** One business month and its exact UTC window from the server's business calendar (BUG-005). */
-export type SupportAnalyticsMonth = { month: string; from: string; to: string; generation?: "READY" };
+export type SupportAnalyticsMonth = { month: string; from: string; to: string; businessZone?: string; generation?: "READY" };
 export function parseSupportAnalyticsMonths(value: unknown): SupportAnalyticsMonth[] {
   const generation = performanceGeneration(value);
   const months = array(object(value, "months metricVersion generation").months, entry => {
@@ -428,7 +428,12 @@ export function parseSupportAnalyticsMonths(value: unknown): SupportAnalyticsMon
     if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) malformed("month");
     const from = instant(row.from), to = instant(row.to);
     if (parseBusinessTime(from) >= parseBusinessTime(to)) malformed("monthWindow");
-    return { month, from, to, generation: generation === "READY" ? generation : undefined };
+    const businessZone = row.businessZone === undefined ? undefined : text(row.businessZone);
+    if (businessZone !== undefined) {
+      try { new Intl.DateTimeFormat("en", { timeZone: businessZone }); }
+      catch { malformed("monthZone"); }
+    }
+    return { month, from, to, businessZone, generation: generation === "READY" ? generation : undefined };
   });
   if ((generation === "LEGACY" && months.length === 0) || new Set(months.map(row => row.month)).size !== months.length) malformed("months");
   return months;

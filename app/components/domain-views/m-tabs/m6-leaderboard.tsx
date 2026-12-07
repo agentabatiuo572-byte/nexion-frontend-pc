@@ -12,7 +12,8 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { canAccessResolvedPath, defaultConsolePath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import Link from "next/link";
-import { LeaderboardUpgrading, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
+import { LEADERBOARD_RANGE_CONTRACT, LEADERBOARD_RANGE_MAX_DAYS, LeaderboardRangeUnavailable, LeaderboardUpgrading, bindLeaderboardQuery, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
+import { supportPerformanceAnalyticsClient, type SupportAnalyticsMonth } from "@/lib/admin/support-analytics-client";
 import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Segments, Select, useTabIds } from "@/app/components/rd";
 import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
 import { toast, useUI } from "@/lib/store/ui";
@@ -21,9 +22,9 @@ import { BOARD_DEFINITION, BOARD_DEFINITION_RANGE, BOARD_LABEL, BoardPager, Perf
 import { PERF_UNAVAILABLE, type PerfTotals } from "./perf-view";
 import { boardExtra, leaderboardPerf, leaderboardTotals, type BoardPerf } from "./perf-wiring";
 import { UPGRADING_EXPORT_REASON, usePerformanceExportPorts } from "./perf-export-ports";
-import { PERFORMANCE_VERSION } from "@/lib/admin/support-performance-contract";
 import { supportContractMalformed } from "@/lib/admin/m-support-read-contract";
 import { PerfExportDialog } from "./perf-export";
+import { DEFAULT_RANGE, RANGE_PRESETS, rangeDates, rangeProblem, rangeStart, readBoardAddress, recognizeRange, writeBoardAddress, type BoardRange, type RangePreset } from "./m6-leaderboard-range";
 import "./m6-leaderboard.css";
 
 function status(error: unknown): number | undefined {
@@ -37,33 +38,19 @@ function scopeChanged(error: unknown): boolean {
 }
 function message(error: unknown): string {
   if (error instanceof LeaderboardUpgrading) return error.message;
+  if (error instanceof DOMException && error.name === "TimeoutError") return "榜单查询超时，请重试。";
   const contractError = supportContractReadError(error);
   if (contractError) return contractError;
   return status(error) === 403 ? "这个账号没有业绩榜的读取权限，需要时联系超级管理员。"
     : versionChanged(error) ? "榜单已更新，或你能看的范围变了，请从第一页重新加载。"
       : error instanceof SupportClientError ? displayAdminReadError(error) : "榜单加载失败，请重试。";
 }
-/* ---------------- 按时间段看（PRD 2026-12-07 第 1–12 条，B260）：界面已搭好，下面三个占位由接线换成真实值 ---------------- */
-
-type RangePreset = "today" | "yesterday" | "last7" | "thisMonth" | "lastMonth" | "custom";
-const RANGE_PRESETS: { value: RangePreset; label: string }[] = [
-  { value: "today", label: "今天" }, { value: "yesterday", label: "昨天" }, { value: "last7", label: "近 7 天" },
-  { value: "thisMonth", label: "本月" }, { value: "lastMonth", label: "上月" }, { value: "custom", label: "自定义" },
-];
-const RANGE_MAX_DAYS = 92;
-// WIRE: 回包回显了新版标记（leaderboardContract=RANGE_V1）时为 true；没回显、旧后端（不认识标记的 422）时为 false：
-//   页面保持月份下拉和旧说明（PRD 第 12 条）。占位先给 false，接线前页面和现在一样。
-const RANGE_AVAILABLE = false as boolean;
-// WIRE: 最早可选日期：/analytics/months?metricVersion=NET_INFLOW_V1 列表里最早那个月的 from，按回包 businessZone 换成业务日（day）
-//   和「11 月 20 日 22:57」（text）；跨过起点时 text 改用回包 effectiveFrom。升级中或读失败时为 undefined，不显示可选起点（第 4 条）。
-const RANGE_DATA_START = { day: "2026-11-20", text: "11 月 20 日 22:57" } as { day: string; text: string } | undefined;
-// WIRE: 回包的 excludedFirstPaymentCustomerCount（B261 第 6 条：只给总管理员的全员榜）。没有这个字段时为 undefined。
-const RANGE_EXCLUDED_FIRST_PAYMENT = undefined as number | undefined;
 /** 起止日期「MM-DD 至 MM-DD」，列表里的短写法（TX-26）。 */
 function rangeDays(from: string, to: string) { return from === to ? from.slice(5) : `${from.slice(5)} 至 ${to.slice(5)}`; }
 
 function scopeValue(scope: string, groupId?: string) { return groupId ? `${scope}:${groupId}` : scope; }
-function acceptedQuery(data: LeaderboardPage, query: LeaderboardQuery): LeaderboardQuery { return { ...query, metricVersion: data.generation === "READY" ? PERFORMANCE_VERSION : undefined, month: data.rankMonth ?? undefined, currency: data.currency, expectedVersion: data.viewVersion }; }
+const INVALID_ADDRESS = "网址中的榜单查询条件无效，已恢复默认值。";
+const UNSUPPORTED_ADDRESS = "当前系统暂时无法查看链接中的时间段，已返回本月榜单。";
 
 /** Public aggregates have their own lifecycle; entering M6 never mounts the private M1/M3 hooks. */
 export function M6Leaderboard() {
@@ -79,24 +66,37 @@ export function M6Leaderboard() {
     && session.authorities.some(code => code === "service_m1_read" || code === "service_m3_read") && canAccessResolvedPath(domains, "/service/leaderboard");
   const privateRead = !!session?.authorities.includes("service_m1_read") && canAccessResolvedPath(domains, "/service/overview");
   const [query, setQuery] = useState<LeaderboardQuery>({ board: "netContribution", currency: "USDT", scope: "all", pageNum: 1, pageSize: 20 });
+  const [addressIdentity, setAddressIdentity] = useState<string>();
   const selectedMonth = useRef<string | undefined>(undefined);
   const [keyword, setKeyword] = useState("");
   /** 已应用的时间段和「自定义」里还没应用的起止日期。新打开页面默认「本月」（第 8 条）；去「当前绑定客户」再回来时这里不动，恢复原来的时间段。 */
-  const [range, setRange] = useState<{ preset: RangePreset; from?: string; to?: string }>({ preset: "thisMonth" });
+  const [range, setRange] = useState<BoardRange>(DEFAULT_RANGE);
   const [rangeDraft, setRangeDraft] = useState<{ open: boolean; from: string; to: string }>({ open: false, from: "", to: "" });
   // 失败记在出错的那次读取上：换了查询、翻页或重读后，旧的失败和「榜单已更新」都不再算（BUG-650 复审 F03）。
-  const [refresh, setRefresh] = useState(0), [failure, setFailure] = useState<{ key: string; text: string; conflict?: boolean; upgrading?: boolean }>(), [notice, setNotice] = useState<string>();
+  const [refresh, setRefresh] = useState(0), [failure, setFailure] = useState<{ key: string; text: string; conflict?: boolean; upgrading?: boolean; leaderboardContract?: typeof LEADERBOARD_RANGE_CONTRACT }>(), [notice, setNotice] = useState<string>();
   const [deniedIdentity, setDeniedIdentity] = useState<string>();
   const enabled = allowed && deniedIdentity !== identity;
-  const requestKey = identity + "|" + JSON.stringify(query) + "|" + refresh;
+  const [lastGood, setLastGood] = useState<{ identity: string; data: LeaderboardPage }>();
+  const [legacyOnly, setLegacyOnly] = useState(false);
+  const [calendar, setCalendar] = useState<{ identity: string; oldest?: SupportAnalyticsMonth }>();
+  const previous = enabled && lastGood?.identity === identity ? lastGood.data : undefined;
+  const oldest = calendar?.identity === identity ? calendar.oldest : undefined;
+  const timeZone = previous?.businessZone ?? oldest?.businessZone ?? businessZone().zoneId;
+  const zoneLabel = timeZone === businessZone().zoneId ? businessZone().label : timeZone === "Asia/Shanghai" ? "北京时间" : timeZone;
+  const rangeNeedsCalendar = !legacyOnly && (range.preset === "custom" || query.board !== "customers" && range.preset !== "thisMonth");
+  const waitingCalendar = rangeNeedsCalendar && calendar?.identity !== identity;
+  const requestKey = identity + "|" + JSON.stringify({ query, range, refresh, waitingCalendar, legacyOnly });
   const liveKey = useRef(requestKey); liveKey.current = enabled ? requestKey : "";
   const [result, setResult] = useState<{ key: string; data: LeaderboardPage }>();
   const data = enabled && result?.key === requestKey ? result.data : undefined;
   const error = failure?.key === requestKey ? failure.text : undefined, conflict = !!error && !!failure?.conflict;
   const upgrading = failure?.key === requestKey && failure.upgrading;
   /** 这个账号和权限下最近一次读成的榜单：这次读取失败或还在读时，月份、币种、范围和榜单页签照它的选项继续可用（ST-15，复审 F02）；换账号、权限或被拒时清掉。 */
-  const [lastGood, setLastGood] = useState<{ identity: string; data: LeaderboardPage }>();
-  const options = data ?? (enabled && lastGood?.identity === identity ? lastGood.data : undefined);
+  const options = data ?? previous;
+  const rangeAvailable = enabled && !legacyOnly && (options?.leaderboardContract ?? (upgrading ? failure?.leaderboardContract : undefined)) === LEADERBOARD_RANGE_CONTRACT;
+  const dataStart = oldest && !upgrading ? rangeStart(oldest.from, oldest.businessZone ?? timeZone) : undefined;
+  const period = rangeDates(range, timeZone);
+  const selectedRange = range.preset !== "thisMonth" || range.explicit === true;
   /** 后端说能看的范围变了，按新授权重读还没读成：旧的组目录不再给。 */
   const [scopeStale, setScopeStale] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
@@ -158,39 +158,126 @@ export function M6Leaderboard() {
     };
   }, [data, enabled, error, identity, query, requestKey]);
 
-  useEffect(() => {
-    setResult(undefined); setLastGood(undefined); setScopeStale(false); setFailure(undefined); setNotice(undefined); setPhotos(undefined); closeDetail(); setKeyword("");
-    selectedMonth.current = undefined;
-    setRange({ preset: "thisMonth" }); setRangeDraft({ open: false, from: "", to: "" });
-    rejectedVersion.current = undefined;
-    setQuery({ board: "netContribution", currency: "USDT", scope: "all", pageNum: 1, pageSize: 20 });
-    return () => { detailSequence.current++; detailAbort.current?.abort(); };
+  useLayoutEffect(() => {
+    const restore = () => {
+      if (window.location.pathname !== "/service/leaderboard") return;
+      const next = readBoardAddress(new URLSearchParams(window.location.search));
+      setResult(undefined); setScopeStale(false); setFailure(undefined); setPhotos(undefined); closeDetail(); setKeyword("");
+      selectedMonth.current = undefined;
+      rejectedVersion.current = undefined;
+      setRange(next.range); setRangeDraft({ open: false, from: "", to: "" }); setQuery(next.query);
+      setNotice(next.invalid ? INVALID_ADDRESS : undefined);
+      setAddressIdentity(identity);
+      setRefresh(value => value + 1);
+    };
+    setLastGood(undefined); setLegacyOnly(false);
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => {
+      window.removeEventListener("popstate", restore);
+      detailSequence.current++; detailAbort.current?.abort();
+    };
     // The key includes account, permissions, explicit menus and logout state.
   }, [identity]);
 
   useEffect(() => {
+    if (!enabled || addressIdentity !== identity || window.location.pathname !== "/service/leaderboard") return;
+    const url = new URL(window.location.href);
+    writeBoardAddress(url, query, range);
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }, [enabled, addressIdentity, identity, query, range]);
+
+  const needsCalendar = rangeAvailable || rangeNeedsCalendar;
+  useEffect(() => {
+    if (!enabled || addressIdentity !== identity || !needsCalendar || calendar?.identity === identity) return;
+    const controller = new AbortController();
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]);
+    void supportPerformanceAnalyticsClient.months(signal).then(result => {
+      if (!controller.signal.aborted) setCalendar({ identity, oldest: result.generation === "READY" ? result.months.at(-1) : undefined });
+    }).catch(() => { if (!controller.signal.aborted) setCalendar({ identity }); });
+    return () => controller.abort();
+  }, [enabled, addressIdentity, identity, needsCalendar, calendar]);
+
+  useEffect(() => {
+    if (!enabled || addressIdentity !== identity || waitingCalendar) return;
     const controller = new AbortController(); let active = true;
     setResult(undefined); setFailure(undefined); closeDetail();
-    if (enabled) void supportLeaderboardClient.page(query, controller.signal).then(next => {
+    const resetRange = (text: string) => {
+      setRange(DEFAULT_RANGE); setRangeDraft({ open: false, from: "", to: "" });
+      selectedMonth.current = undefined;
+      resetFirstPage(text);
+      setQuery(current => ({ ...current, month: undefined, from: undefined, to: undefined, leaderboardContract: undefined }));
+    };
+    const fallbackToMonths = () => {
+      setLegacyOnly(true); setLastGood(undefined);
+      resetRange(UNSUPPORTED_ADDRESS);
+    };
+    const read = async () => {
+      if (legacyOnly && selectedRange) {
+        resetRange(UNSUPPORTED_ADDRESS);
+        return;
+      }
+      if (range.preset === "custom" && rangeProblem(range.from, range.to, businessDay(0, timeZone), dataStart)) {
+        resetRange(INVALID_ADDRESS);
+        return;
+      }
+      const initial = !query.expectedVersion;
+      let request = query;
+      if (initial) {
+        const contract = !legacyOnly && (!options || rangeAvailable) ? LEADERBOARD_RANGE_CONTRACT : undefined;
+        request = { ...query, leaderboardContract: contract, from: undefined, to: undefined };
+        if (contract && query.board !== "customers") {
+          request.month = undefined;
+          if (range.preset !== "thisMonth") {
+            // Last month may start before the first available date. The month API still
+            // works if that directory is unavailable, but cannot report effectiveFrom.
+            if (range.preset === "lastMonth" && !dataStart) request.month = period.to.slice(0, 7);
+            else {
+              request.from = range.preset !== "custom" && dataStart && period.from < dataStart.day && dataStart.day <= period.to ? dataStart.day : period.from;
+              request.to = period.to;
+            }
+          }
+        }
+      }
+      const signal = request.from ? AbortSignal.any([controller.signal, AbortSignal.timeout(3000)]) : controller.signal;
+      const wantedPage = query.pageNum ?? 1;
+      const next = await supportLeaderboardClient.page(initial && wantedPage > 1 ? { ...request, pageNum: 1 } : request, signal);
+      if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
       if (next.self.row && next.self.row.id !== String(session?.adminId)) supportContractMalformed("leaderboard.selfIdentity");
-      if (active && !controller.signal.aborted && liveKey.current === requestKey) { setResult({ key: requestKey, data: next }); setLastGood({ identity, data: next }); setScopeStale(false); }
-    }).catch(cause => {
+      if (!next.leaderboardContract && selectedRange) { fallbackToMonths(); return; }
+      setLastGood({ identity, data: next }); setScopeStale(false);
+      if (initial && wantedPage > 1) {
+        const pageNum = Math.min(wantedPage, Math.max(1, Math.ceil(next.matched / next.pageSize)));
+        if (pageNum !== wantedPage) setNotice("网址中的页码超出榜单范围，已显示最后一页。");
+        setQuery({ ...bindLeaderboardQuery(next, query), pageNum });
+        return;
+      }
+      setResult({ key: requestKey, data: next });
+    };
+    void read().catch(cause => {
       if (!active || controller.signal.aborted || liveKey.current !== requestKey || isSupportSessionExpired(cause)) return;
-      if (status(cause) === 403) deny();
+      if (status(cause) === 403 && query.scope !== "all" && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_DENIED") {
+        resetFirstPage("当前账号不能查看所选范围，已返回全员榜。");
+        setQuery(current => ({ ...current, scope: "all", groupId: undefined }));
+      }
+      else if (status(cause) === 403) deny();
+      else if (cause instanceof LeaderboardRangeUnavailable || cause instanceof LeaderboardUpgrading && !cause.leaderboardContract && selectedRange) fallbackToMonths();
+      else if (status(cause) === 422 && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_RANGE_OUT_OF_BOUNDS") resetRange(INVALID_ADDRESS);
       else if (boundLeaderboardSelectorError(cause, query)) selectorLost(query);
       else if (scopeChanged(cause)) scopeLost(cause);
       // 读失败时「正在重新加载…」不再留在错误卡旁边。
-      else { setResult(undefined); setNotice(current => current === "正在重新加载…" ? undefined : current); setFailure({ key: requestKey, text: message(cause), conflict: versionChanged(cause), upgrading: cause instanceof LeaderboardUpgrading }); }
+      else { setResult(undefined); setNotice(current => current === "正在重新加载…" ? undefined : current); setFailure({ key: requestKey, text: message(cause), conflict: versionChanged(cause),
+        upgrading: cause instanceof LeaderboardUpgrading, leaderboardContract: cause instanceof LeaderboardUpgrading ? cause.leaderboardContract : undefined }); }
     });
     return () => { active = false; controller.abort(); };
-  }, [enabled, requestKey]);
+  }, [enabled, addressIdentity, requestKey]);
 
   useEffect(() => {
     const controller = new AbortController(), urls: Record<string, string> = {}; let active = true;
     setPhotos(undefined);
     if (data) {
       const rows = new Map([...data.rows, ...(data.podium?.rows ?? []), ...(data.self.row ? [data.self.row] : [])].map(row => [row.id, row]));
-      const q = acceptedQuery(data, query);
+      const q = bindLeaderboardQuery(data, query);
       for (const row of rows.values()) if (row.avatarUrl) void fetchLeaderboardAvatar(row.avatarUrl, row.id, q, data.viewVersion, controller.signal).then(blob => {
         if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
         urls[row.id] = URL.createObjectURL(blob); setPhotos({ key: requestKey, urls: { ...urls } });
@@ -210,10 +297,10 @@ export function M6Leaderboard() {
     if (!options && !readFailed) return;
     const [scope, groupId] = next.scope.split(":");
     if (options && (!scopeStale && !options.scopeOptions.some(option => option.scope === scope && (!groupId || option.groups.some(group => group.id === groupId)))
-      || !options.currencies.includes(next.currency as "USDT" | "UVT") || query.board !== "customers" && next.board !== "customers" && next.month && !options.selectableMonths.includes(next.month))) return;
+      || !options.currencies.includes(next.currency as "USDT" | "UVT") || !rangeAvailable && query.board !== "customers" && next.board !== "customers" && next.month && !options.selectableMonths.includes(next.month))) return;
     closeDetail(); setNotice(undefined);
-    if (next.month) selectedMonth.current = next.month;
-    setQuery({ board: next.board, currency: next.currency as "USDT" | "UVT", scope: scope as LeaderboardQuery["scope"], groupId, month: next.board === "customers" ? undefined : next.month || undefined, keyword: query.keyword, pageNum: 1, pageSize: query.pageSize });
+    if (!rangeAvailable && next.month) selectedMonth.current = next.month;
+    setQuery({ board: next.board, currency: next.currency as "USDT" | "UVT", scope: scope as LeaderboardQuery["scope"], groupId, month: rangeAvailable || next.board === "customers" ? undefined : next.month || undefined, keyword: query.keyword, pageNum: 1, pageSize: query.pageSize });
   };
   const openDetail = (agentId: string) => {
     if (!data || !enabled) return;
@@ -221,9 +308,10 @@ export function M6Leaderboard() {
     if (!sourceRow) return;
     detailAbort.current?.abort(); const controller = new AbortController(); detailAbort.current = controller;
     const sequence = ++detailSequence.current; setDetail({ key: requestKey, agentId });
-    const bound = acceptedQuery(data, query);
+    const bound = bindLeaderboardQuery(data, query);
     void supportLeaderboardClient.detail(agentId, bound, controller.signal).then(next => {
-      if (next.sourceVersion !== data.sourceVersion || next.definitionVersion !== data.definitionVersion || next.asOf !== data.asOf || next.referenceMonth !== data.referenceMonth || next.state !== data.state || next.candidateCoverage !== data.candidateCoverage) supportContractMalformed("leaderboard.detailSnapshot");
+      if (next.sourceVersion !== data.sourceVersion || next.definitionVersion !== data.definitionVersion || next.asOf !== data.asOf || next.referenceMonth !== data.referenceMonth || next.state !== data.state || next.candidateCoverage !== data.candidateCoverage
+        || next.businessZone !== data.businessZone || next.dateRange?.effectiveFrom !== data.dateRange?.effectiveFrom || next.dateRange?.effectiveTo !== data.dateRange?.effectiveTo) supportContractMalformed("leaderboard.detailSnapshot");
       if (JSON.stringify(next.row.extra) !== JSON.stringify(sourceRow.extra)) supportContractMalformed("leaderboard.detailExtraMismatch");
       // B259：同一版同一位客服，列表和详情的登录账号必须一致（都没有也算一致）。
       if (next.row.account !== sourceRow.account) supportContractMalformed("leaderboard.detailAccountMismatch");
@@ -248,7 +336,7 @@ export function M6Leaderboard() {
   const denied = !allowed || deniedIdentity === identity;
   /** 看不到榜单时给一个去处（ST-38「返回有权限的页面」，和外壳的无权限页同一个落点）。 */
   const landing = session ? defaultConsolePath(session.role, domains, session.authorities, undefined, session.supportScopedReader) : null;
-  const reload = () => { if (allowed) { rejectedVersion.current = undefined; setDeniedIdentity(undefined); resetFirstPage("正在重新加载…"); } };
+  const reload = () => { if (allowed) { rejectedVersion.current = undefined; setDeniedIdentity(undefined); if (!oldest) setCalendar(undefined); resetFirstPage("正在重新加载…"); } };
   /** 读取失败后的重试：按现在已应用的查询和页码再读一次；只有榜单版本已更新（409）才回第一页重读（ST-35、BUG-650）。 */
   const retry = () => { if (!allowed) return; if (conflict) reload(); else { setNotice(undefined); setRefresh(value => value + 1); } };
   const readFailed = !data && !denied && !!error;
@@ -267,7 +355,7 @@ export function M6Leaderboard() {
   const rankingRef = useRef<HTMLDivElement>(null);
   const locate = () => {
     if (!data) return;
-    const target = locateLeaderboardSelf(data, acceptedQuery(data, query));
+    const target = locateLeaderboardSelf(data, bindLeaderboardQuery(data, query));
     if (!target) return;
     // 上一次定位的成功提示先收起，免得这次读取失败时和错误卡同屏，被当成这次的结果。
     if (locateToast.current) useUI.getState().dismissToast(locateToast.current);
@@ -278,7 +366,7 @@ export function M6Leaderboard() {
     setQuery(target);
     setRefresh(value => value + 1);
   };
-  const viewAll = () => { if (data) { setKeyword(""); closeDetail(); setQuery({ ...acceptedQuery(data, query), keyword: undefined, pageNum: 1 }); setRefresh(value => value + 1); } rankingRef.current?.scrollIntoView({ block: "start", behavior: "auto" }); rankingRef.current?.focus({ preventScroll: true }); };
+  const viewAll = () => { if (data) { setKeyword(""); closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), keyword: undefined, pageNum: 1 }); setRefresh(value => value + 1); } rankingRef.current?.scrollIntoView({ block: "start", behavior: "auto" }); rankingRef.current?.focus({ preventScroll: true }); };
   const search = (event: React.FormEvent) => { event.preventDefault(); if (!enabled || keyword.length > 200 || /[\x00-\x1f\x7f-\x9f]/.test(keyword)) return; closeDetail(); setNotice(undefined); setQuery(current => ({ ...current, keyword: keyword.trim() || undefined, pageNum: 1, expectedVersion: undefined })); };
   const clearSearch = () => { setKeyword(""); setQuery(current => ({ ...current, keyword: undefined, pageNum: 1, expectedVersion: undefined })); };
   // 新版数据的 self.gap 是本人和榜首（含并列第一）的差；旧版数据仍是和紧挨着的更高一档的差。
@@ -302,32 +390,35 @@ export function M6Leaderboard() {
   /** 「我的成绩」：同一版已排名次、没有已提交的搜索、本人在榜、本人不在当前页（M6 页规）；不算进分页，不改匹配人数。 */
   const mineRow = selfRow && selfConfirmed && !query.keyword && !rows.some(row => row.id === selfRow.id) ? selfRow : undefined;
   /* 时间段：快捷项点了立即生效；自定义要点「应用」（ST-16、ST-20）。起止颠倒、越界、超过 92 天时不应用，原因写在框下（ST-19、OP-15）。 */
-  const today = businessDay();
-  const rangeLabel = range.preset === "custom" && range.from && range.to ? rangeDays(range.from, range.to) : RANGE_PRESETS.find(item => item.value === range.preset)?.label ?? "本月";
-  const draftSpan = rangeDraft.from && rangeDraft.to ? (Date.parse(rangeDraft.to) - Date.parse(rangeDraft.from)) / 86_400_000 + 1 : undefined;
-  const rangeProblem = draftSpan === undefined ? undefined
-    : draftSpan < 1 ? "开始日期不能晚于结束日期。"
-    : draftSpan > RANGE_MAX_DAYS ? `一次最多选 ${RANGE_MAX_DAYS} 天，现在选了 ${draftSpan} 天。`
-    : RANGE_DATA_START && rangeDraft.from < RANGE_DATA_START.day ? `最早只能选 ${RANGE_DATA_START.text.replace(/ \d{2}:\d{2}$/, "")}。`
-    : rangeDraft.to > today ? "最晚只能选到今天。" : undefined;
-  const rangeBlocked = !rangeDraft.from || !rangeDraft.to ? "先选开始和结束日期" : rangeProblem?.replace(/。$/, "");
+  const today = businessDay(0, timeZone);
+  const rangeLabel = range.preset === "custom" ? rangeDays(range.from, range.to) : RANGE_PRESETS.find(item => item.value === range.preset)?.label ?? "本月";
+  const draftProblem = rangeDraft.from && rangeDraft.to ? rangeProblem(rangeDraft.from, rangeDraft.to, today, dataStart) : undefined;
+  const rangeBlocked = !rangeDraft.from || !rangeDraft.to ? "先选开始和结束日期" : draftProblem?.replace(/。$/, "");
   const rangeUnapplied = rangeDraft.open && !(range.preset === "custom" && range.from === rangeDraft.from && range.to === rangeDraft.to);
+  const changeRange = (next: BoardRange) => {
+    closeDetail(); setNotice(undefined); setRange(next);
+    setQuery(current => ({ ...current, month: undefined, from: undefined, to: undefined, pageNum: 1, expectedVersion: undefined }));
+  };
   const pickRange = (preset: RangePreset) => {
-    if (preset === "custom") { setRangeDraft({ open: true, from: range.from ?? "", to: range.to ?? "" }); return; }
+    if (preset === "custom") { setRangeDraft({ open: true, from: range.preset === "custom" ? range.from : "", to: range.preset === "custom" ? range.to : "" }); return; }
     setRangeDraft(current => ({ ...current, open: false }));
-    // WIRE: 快捷项按业务时区算出起止，写进网址（记下点的是哪一项）并重读第 1 页（第 3、8、10 条）。
-    setRange({ preset });
+    changeRange(preset === "thisMonth" ? { preset, explicit: true } : { preset });
   };
   const applyRange = () => {
     if (rangeBlocked) return;
-    // WIRE: 起止正好等于某个快捷项时按那一项处理，同时等于几项按「本月」（第 7 条）；写进网址并重读第 1 页。
-    setRange({ preset: "custom", from: rangeDraft.from, to: rangeDraft.to });
+    const next = recognizeRange(rangeDraft.from, rangeDraft.to, timeZone);
+    if (next.preset !== "custom") setRangeDraft(current => ({ ...current, open: false }));
+    changeRange(next);
   };
-  // WIRE: 跨过起点改用回包的 effectiveFrom 判断（实际起点晚于所选开始日 0 点）。
-  const rangeCrossesStart = !!RANGE_DATA_START && (range.preset === "lastMonth" || range.preset === "custom" && !!range.from && range.from <= RANGE_DATA_START.day);
-  /** 名次变化只在「本月」显示；「当前绑定客户」不分时间段，照旧显示（第 6 条）。WIRE: 按第 7 条认定后的快捷项判断。 */
-  const showMovement = !RANGE_AVAILABLE || board === "customers" || range.preset === "thisMonth";
-  const definition = (RANGE_AVAILABLE ? BOARD_DEFINITION_RANGE : BOARD_DEFINITION)[board];
+  const effectiveStart = data?.dateRange && dataStart ? rangeStart(data.dateRange.effectiveFrom, data.businessZone) : undefined;
+  const clippedStart = effectiveStart && (effectiveStart.day > period.from || effectiveStart.day === period.from && !effectiveStart.text.endsWith("00:00"))
+    ? effectiveStart : data && !data.dateRange && dataStart && data.rankMonth === oldest?.month && period.from <= dataStart.day ? dataStart : undefined;
+  /** 当前绑定客户不分时间段，沿用日变化。 */
+  const showMovement = !rangeAvailable || board === "customers" || range.preset === "thisMonth";
+  const definition = (rangeAvailable ? BOARD_DEFINITION_RANGE : BOARD_DEFINITION)[board];
+  const excludedFirstPayments = data?.excludedFirstPaymentCustomerCount;
+  const superAdmin = session?.role === "superadmin" || session?.role === "super";
+  const exportMonth = rangeAvailable ? period.to.slice(0, 7) : currentQuery.month;
   const rangeHintId = `${tabs.panelId(board)}-range`;
   const locateAction = data && data.self.pageNum !== null ? <Button icon={<MapPin size={14} aria-hidden />} onClick={locate}>定位到我</Button> : undefined;
   const conclusion = !data
@@ -341,7 +432,7 @@ export function M6Leaderboard() {
     : selfConfirmed ? <Conclusion state="neutral" lead explain={rankRule} action={locateAction}>
         我排{selfRow.isTied ? "并列" : ""}第 <b>{selfRow.rank}</b> 名{selfRow.rank !== 1 && gapText ? `，${legacyGap ? "离前一名差" : "离榜首差"} ${gapText} ${unit}` : ""}
       </Conclusion>
-    : <Conclusion state="neutral" explain={`你不在这一版榜单里：${data.self.reason || "当前账号未参榜"}。参榜要有客服资格，兼任客服的主管也算；看的是别的组、或${RANGE_AVAILABLE ? "这段时间" : "这个月"}没有客服资格时不在榜上。`}
+    : <Conclusion state="neutral" explain={`你不在这一版榜单里：${data.self.reason || "当前账号未参榜"}。参榜要有客服资格，兼任客服的主管也算；看的是别的组、或${rangeAvailable ? "这段时间" : "这个月"}没有客服资格时不在榜上。`}
         hint={managedOption && query.scope === "all" ? "要看你负责的组，在「范围」里选负责组榜。" : undefined}
         action={managedOption && query.scope === "all" ? <Button onClick={() => changeQuery({ ...currentQuery, scope: "managedGroups" })}>看我负责的组</Button> : undefined}>
         {data.total === 0 ? `${scopeText}：暂无参榜客服` : `${scopeText}：${data.total} 人参榜`}；你不在这一版里（{data.self.reason || "当前账号未参榜"}）
@@ -362,7 +453,7 @@ export function M6Leaderboard() {
   const detailAccount = detailAgent && agentAccount(detailAgent);
   return <RdPage className="m6-page">
     <div ref={containerRef} className="m6-body">
-      <PageHeader pageId="M6" guideId={RANGE_AVAILABLE ? "M6-range" : "M6"} title="业绩榜" summary={RANGE_AVAILABLE ? "看客服团队这段时间谁做得好、我排第几。" : "看客服团队这个月谁做得好、我排第几。"}
+      <PageHeader pageId="M6" guideId={rangeAvailable ? "M6-range" : "M6"} title="业绩榜" summary={rangeAvailable ? "看客服团队这段时间谁做得好、我排第几。" : "看客服团队这个月谁做得好、我排第几。"}
         actions={<>
           {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <>
             {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}
@@ -370,15 +461,15 @@ export function M6Leaderboard() {
           </>}
         </>}
         meta={<span className="rd-toolbar">
-          {data && <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）<Explain label="数据时间说明" content={RANGE_AVAILABLE ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
+          {data && <span>数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）<Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
           {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
       <div {...tabs.panel(board)} className="m6-board">
-        {RANGE_AVAILABLE ? <FilterBar onSubmit={rangeDraft.open && board !== "customers" ? applyRange : undefined} action={<></>}
+        {rangeAvailable ? <FilterBar onSubmit={rangeDraft.open && board !== "customers" ? applyRange : undefined} action={<></>}
           sort={<span className="m6-board-line">{definition.line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={definition.rows} /></span>}
-          notice={rangeDraft.open && board !== "customers" && rangeProblem ? `${rangeProblem}这次没有查询。` : undefined}
+          notice={rangeDraft.open && board !== "customers" && draftProblem ? `${draftProblem}这次没有查询。` : undefined}
           scope={board === "customers"
             ? <span className="m6-range" data-off="">
               <Segments<RangePreset | "none"> label="时间段" value="none" describedBy={rangeHintId} onChange={() => undefined} items={RANGE_PRESETS.map(item => ({ ...item, disabled: true }))} />
@@ -386,25 +477,25 @@ export function M6Leaderboard() {
             </span>
             : <span className="m6-range">
               <Segments<RangePreset> label="时间段" value={rangeDraft.open ? "custom" : range.preset} onChange={pickRange} items={RANGE_PRESETS} describedBy={rangeHintId} />
-              <span id={rangeHintId} className="m6-range-note">{businessZone().label}</span>
+              <span id={rangeHintId} className="m6-range-note">{zoneLabel}</span>
             </span>}>
           {board !== "customers" && rangeDraft.open && <div className="rd-filter-line m6-range-custom">
             <span className="rd-filter-group">
               <label className="rd-note" htmlFor={`${rangeHintId}-from`}>开始</label>
-              <Input id={`${rangeHintId}-from`} type="date" value={rangeDraft.from} min={RANGE_DATA_START?.day} max={today} aria-invalid={!!rangeProblem || undefined}
+              <Input id={`${rangeHintId}-from`} type="date" value={rangeDraft.from} min={dataStart?.day} max={today} aria-invalid={!!draftProblem || undefined}
                 onChange={event => setRangeDraft({ ...rangeDraft, from: event.target.value })} />
             </span>
             <span className="rd-filter-group">
               <label className="rd-note" htmlFor={`${rangeHintId}-to`}>结束</label>
-              <Input id={`${rangeHintId}-to`} type="date" value={rangeDraft.to} min={RANGE_DATA_START?.day} max={today} aria-invalid={!!rangeProblem || undefined}
+              <Input id={`${rangeHintId}-to`} type="date" value={rangeDraft.to} min={dataStart?.day} max={today} aria-invalid={!!draftProblem || undefined}
                 onChange={event => setRangeDraft({ ...rangeDraft, to: event.target.value })} />
             </span>
             <Button type="submit" disabledReason={rangeBlocked}>应用</Button>
             {rangeUnapplied && <span className="rd-filter-unapplied m6-range-unapplied" role="status">条件未应用，列表仍是「{rangeLabel}」</span>}
-            <span className="m6-range-rule">含起止两天 · 最长 {RANGE_MAX_DAYS} 天</span>
+            <span className="m6-range-rule">含起止两天 · 最长 {LEADERBOARD_RANGE_MAX_DAYS} 天</span>
           </div>}
           {/* 跨过数据起点：单独一行写在选择器下面，出现、消失都不挪动同一行的其他控件。 */}
-          {board !== "customers" && rangeCrossesStart && <p className="rd-filter-line m6-range-start">数据从 {RANGE_DATA_START?.text} 起</p>}
+          {board !== "customers" && clippedStart && <p className="rd-filter-line m6-range-start">数据从 {clippedStart.text} 起</p>}
           <FilterField label="范围"><Select aria-label="范围" disabled={!scopeSelect.length} value={options && !scopeStale ? currentQuery.scope : ""} onChange={value => changeQuery({ ...currentQuery, scope: value })} placeholder={scopeStale ? readFailed ? "范围没读到，先重试" : "正在重读范围" : "加载后可选"}
             groups={[{ label: "榜单范围", options: scopeSelect.map(option => ({ value: option.scope, label: option.scope === "ownGroup" ? `${scopeLabels.ownGroup}（${option.groups[0]?.name ?? "本组"}）` : option.scope === "managedGroups" ? `${scopeLabels.managedGroups}（全部负责组）` : scopeLabels[option.scope] })) },
               ...(managedOption ? [{ label: "负责的单个组", options: managedOption.groups.map(group => ({ value: scopeValue("managedGroups", group.id), label: group.name })) }] : [])]} /></FilterField>
@@ -428,10 +519,10 @@ export function M6Leaderboard() {
             onRetry={allowed ? reload : undefined} retryLabel="重新核验" />
           : <>
             {/* 这一版不排名次（有数据没核完、或业绩额暂不可用）时不画前三名。 */}
-            {data && !provisional && !perfMissing && <Podium rows={podiumRows} total={data?.podium?.total ?? 0} onOpen={openDetail} onViewAll={viewAll} positiveOnly={RANGE_AVAILABLE} board={board} participants={data.total}
+            {data && !provisional && !perfMissing && <Podium rows={podiumRows} total={data?.podium?.total ?? 0} onOpen={openDetail} onViewAll={viewAll} positiveOnly={rangeAvailable} board={board} participants={data.total}
               status={!data ? { kind: "loading" } : { kind: "ready" }} />}
             <div ref={rankingRef} tabIndex={-1} className="m6-ranking-anchor">
-              <RankingPanel sub={RANGE_AVAILABLE && board === "firstPayment" && query.scope === "all" && !!RANGE_EXCLUDED_FIRST_PAYMENT ? `另有 ${RANGE_EXCLUDED_FIRST_PAYMENT} 位客户历史不全，未计入` : undefined} search={<form className="m6-search" role="search" onSubmit={search}>
+              <RankingPanel sub={rangeAvailable && board === "firstPayment" && query.scope === "all" && superAdmin && !!excludedFirstPayments ? `另有 ${excludedFirstPayments} 位客户历史不全，未计入` : undefined} search={<form className="m6-search" role="search" onSubmit={search}>
                   <Input aria-label="查找客服" data-search="" placeholder={options?.generation === "LEGACY" ? "显示名或完整客服账号编号" : "客服显示名，如 Lin Ruoxi"} value={keyword} maxLength={200} disabled={!enabled} onChange={event => setKeyword(event.target.value)} />
                   <Button type="submit" disabled={!enabled}>查询</Button>
                   {!!query.keyword && <Button variant="ghost" onClick={clearSearch}>清除搜索</Button>}
@@ -445,8 +536,8 @@ export function M6Leaderboard() {
                   onCustomers={customers}
                   state={data ? { kind: "ready", rows, selfId: selfRow?.id, empty: emptyText } : { kind: "loading" }} />}
                 {pagerData && !perfMissing && pagerData.matched > 0 && <BoardPager page={pagerData.pageNum} pages={pages} total={pagerData.candidateCoverage === "COMPLETE" ? pagerData.matched : undefined} pageSize={pagerData.pageSize} loading={!data}
-                  onPageSize={pageSize => { if (data && [5, 10, 20].includes(pageSize)) { closeDetail(); setQuery({ ...acceptedQuery(data, query), pageNum: 1, pageSize }); } }}
-                  onPage={pageNum => { if (data && pageNum >= 1 && pageNum <= Math.ceil(data.matched / data.pageSize)) { closeDetail(); setQuery({ ...acceptedQuery(data, query), pageNum }); } }} />}
+                  onPageSize={pageSize => { if (data && [5, 10, 20].includes(pageSize)) { closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), pageNum: 1, pageSize }); } }}
+                  onPage={pageNum => { if (data && pageNum >= 1 && pageNum <= Math.ceil(data.matched / data.pageSize)) { closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), pageNum }); } }} />}
               </RankingPanel>
             </div>
           </>}
@@ -457,10 +548,10 @@ export function M6Leaderboard() {
           others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
           primary={detailRow && privateRead && detailRow.canViewCustomers ? <Button variant="primary" onClick={() => customers(detailRow)}>查看当前绑定客户</Button> : undefined} />}>
         {!visibleDetail.data ? <Notice tone={visibleDetail.error ? "danger" : "progress"} title={visibleDetail.error ? "公开成绩加载失败" : undefined}>{visibleDetail.error ?? "正在加载成绩…"}</Notice>
-          : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} movement={showMovement} month={RANGE_AVAILABLE && board !== "customers" ? rangeLabel : visibleDetail.data.referenceMonth} perf={detailRow.performance ? leaderboardTotals(detailRow.performance) : perfOf(detailRow.id)}
+          : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} movement={showMovement} month={rangeAvailable && board !== "customers" ? rangeLabel : visibleDetail.data.referenceMonth ?? ""} perf={detailRow.performance ? leaderboardTotals(detailRow.performance) : perfOf(detailRow.id)}
             extra={boardExtra(detailRow.extra)} />}
       </Drawer>}
-      {exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts} initialMonth={currentQuery.month} initialScope={query.groupId ? `GROUP:${query.groupId}` : query.scope === "all" ? "ALL" : "MANAGED_GROUPS"} onClose={() => setExportOpen(false)} onRecords={exportsPorts.persona.canReadMine && privateRead ? () => router.push("/service/overview?view=exports") : undefined} />}
+      {exportOpen && exportsPorts && <PerfExportDialog ports={exportsPorts} initialMonth={exportMonth} initialScope={query.groupId ? `GROUP:${query.groupId}` : query.scope === "all" ? "ALL" : "MANAGED_GROUPS"} onClose={() => setExportOpen(false)} onRecords={exportsPorts.persona.canReadMine && privateRead ? () => router.push("/service/overview?view=exports") : undefined} />}
     </div>
   </RdPage>;
 }
