@@ -25,6 +25,7 @@ type PendingOptions = {
 
 const DONE = "原操作已成功。";
 const VERIFY = "先到「操作记录」按操作编号核对，再点「核实后解除」。解除不发请求，不进操作记录。";
+const VERIFY_CREATED = "按原昵称和上级没有找到这台新机器人；先到列表或「操作记录」按操作编号核对，再点「核对无误，解除」。解除不发请求，不进操作记录。";
 const RETRY = "查不到不等于没执行；按原操作重试用同一个操作编号。";
 const READBACK_FAILED = "操作已成功，最新状态暂时读不到。";
 
@@ -66,6 +67,8 @@ export function useC7PendingItems(scope: C7PendingScope, {
       items.push({ ...base, state: "querying" });
     } else if (original.review === "failed" || original.review === "retry-rejected") {
       items.push({ ...base, state: original.review, line: VERIFY });
+    } else if (original.review === "verify-succeeded") {
+      items.push({ ...base, state: "succeeded", line: VERIFY_CREATED });
     } else if (original.review === "succeeded" || observation?.state === "succeeded") {
       items.push({
         ...base, state: "succeeded", line: observation?.line ?? (original.review ? READBACK_FAILED : DONE),
@@ -106,7 +109,7 @@ export function useC7PendingItems(scope: C7PendingScope, {
     if (!original) return;
     switch (action) {
       case "query": void queryC7Command(original, onReadback, onRejected); break;
-      case "release":
+      case "release": dismissC7Command(original, original.review === "verify-succeeded"); break;
       case "dismiss": dismissC7Command(original, false); break;
       case "readback": void settleC7Readback(original, onReadback); break;
       case "retry-read":

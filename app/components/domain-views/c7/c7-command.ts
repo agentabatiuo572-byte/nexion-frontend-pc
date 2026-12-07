@@ -10,7 +10,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { resetAdminSession } from "@/lib/admin/auth-session";
 import type { C7ConfirmError, C7ConfirmPhase } from "./c7-confirm";
 import type { C7DetailTab } from "./c7-detail-context";
-import { readC7CommandData } from "./c7-recovery-read";
+import { readC7CommandData, registerC7CreateUnmatched } from "./c7-recovery-read";
 import { C7_TEXT } from "./c7-text";
 
 type Passwords = { loginPassword?: string; paymentPin?: string };
@@ -90,7 +90,7 @@ export type C7Operation<K extends C7CommandKind = C7CommandKind> =
   { [P in K]: CommandMeta & { kind: P; args: CommandArgs<P> } }[K];
 
 export type C7Original<K extends C7CommandKind = C7CommandKind> = C7Operation<K> & PendingMutationRecord & {
-  review?: "failed" | "retry-rejected" | "succeeded";
+  review?: "failed" | "retry-rejected" | "succeeded" | "verify-succeeded";
 };
 export type C7Reopen<K extends C7CommandKind = C7CommandKind> = { original: C7Original<K>; mode: "reconfirm" | "retry" };
 
@@ -109,8 +109,13 @@ type Observation = {
   retryRead?: "checking" | "ready" | "failed";
   reopenMissing?: true;
   detailHref?: string;
+  createUnmatched?: true;
 };
 const observations = new Map<string, Observation>();
+registerC7CreateUnmatched((key) => {
+  const current = observations.get(key);
+  if (current) observations.set(key, { ...current, createUnmatched: true });
+});
 const sending = new Set<string>();
 const listeners = new Set<() => void>();
 let revision = 0;
@@ -310,8 +315,15 @@ export async function settleC7Readback(original: C7Original, readback: Readback,
   } catch (error) {
     handleC7AccessDenied(error);
   }
-  if (refreshed) forget(original);
-  observations.set(key, { original, state: "succeeded", line: refreshed ? "已刷新最新数据。" : "操作已成功，最新状态暂时读不到。" });
+  if (!activeOriginal(key)) return;
+  const unmatched = observations.get(key)?.createUnmatched === true;
+  if (refreshed && unmatched) {
+    storeReview(original, "verify-succeeded");
+    observations.delete(key);
+  } else {
+    if (refreshed) forget(original);
+    observations.set(key, { original, state: "succeeded", line: refreshed ? "已刷新最新数据。" : "操作已成功，最新状态暂时读不到。" });
+  }
   publish();
 }
 
@@ -374,7 +386,7 @@ export function markC7ReopenMissing(original: C7Original, line: string, detailHr
 export function dismissC7Command(original: C7Original, verified: boolean) {
   const current = activeOriginal(original.commandKey);
   if (current) {
-    if (!verified || (current.review !== "failed" && current.review !== "retry-rejected")) return;
+    if (!verified || (current.review !== "failed" && current.review !== "retry-rejected" && current.review !== "verify-succeeded")) return;
     forget(current);
   }
   observations.delete(original.commandKey);

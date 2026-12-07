@@ -161,7 +161,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const exportBlockedReason = ctx.f5ExportBlocked(applied);
   // 完整导出被拒后正在重读能不能选完整：读完前不能新开导出，要说出来（ST-57）。
   const exportOpenBlock = exportBlockedReason || (exportMaskingRefreshing ? "正在刷新导出权限，读完才能新开导出" : undefined);
-  const recordsMatch = !!data && f5QueryKey(applied) === f5QueryKey(f5AppliedQuery);
+  const recordsMatch = !!data && !!f5AppliedQuery && f5QueryKey(applied) === f5QueryKey(f5AppliedQuery);
   const events = useMemo(() => (recordsMatch ? data.commissionEvents : []), [data, recordsMatch]);
   const selectedRows = useMemo(
     () => events.filter((row) => !row.robot && selected.includes(row.id)),

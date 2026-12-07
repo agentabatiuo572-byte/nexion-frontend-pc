@@ -105,8 +105,22 @@ export const C7_STATUS_TEXT = {
   retryFailed: (n: number, unit: string) => `重试失败的 ${fmtNum(n)} ${unit}`,
   /* 重试失败的人（画板 13 ⑧） */
   retryTitleMany: (action: Action, n: number, unit: string) => `${verbOf(action)}失败的 ${fmtNum(n)} ${unit}`,
-  retryImpact: (action: Action, failed: number, done: number, unit: string) =>
-    `这是一次新操作，只发失败的这 ${fmtNum(failed)} ${unit}${done > 0 ? `；已成功的 ${fmtNum(done)} ${unit}不会重复${verbOf(action)}` : ""}。`,
+  retryTitleNone: (action: Action, unit: string) => `${verbOf(action)} 0 ${unit}`,
+  retryNoTarget: (action: Action, hasSkipped: boolean) => ({
+    title: `没有要${verbOf(action)}的`,
+    text: hasSkipped ? `上次失败的都${alreadyOf(action)}。` : `上次失败的没有可${verbOf(action)}的对象。`,
+  }),
+  retryImpact: (action: Action, actionable: number, done: number, unit: string, skipped = 0) => {
+    const doneNote = done > 0 ? `；已成功的 ${fmtNum(done)} ${unit}不会重复${verbOf(action)}` : "";
+    if (actionable === 0) {
+      return skipped > 0
+        ? `已重新核对：上次失败的 ${fmtNum(skipped)} ${unit}都${alreadyOf(action)}，这次没有要${verbOf(action)}的${doneNote}。`
+        : `已重新核对：这次没有要${verbOf(action)}的${doneNote}。`;
+    }
+    return skipped > 0
+      ? `这是一次新操作，只发仍需${verbOf(action)}的这 ${fmtNum(actionable)} ${unit}，${fmtNum(skipped)} ${unit}${alreadyOf(action)}会跳过${doneNote}。`
+      : `这是一次新操作，只发失败的这 ${fmtNum(actionable)} ${unit}${doneNote}。`;
+  },
   /* 列表上的待确认条和锁住的行（画板 13 ①），impl-c7cmd 接结果未知时用。 */
   pendingObject: (scope: Scope, action: Action, count: number, nickname: string) => C7_STATUS_TEXT.title(scope, action, count, nickname),
   pendingLine: (n: number, unit: string) =>
@@ -393,22 +407,39 @@ export function useC7StatusFlow({ canWrite, onSettled, onRefresh, readBlocked }:
     const T = C7_STATUS_TEXT;
     const ready = preview.kind === "ready" ? preview.data : null;
     const targets = ready?.targets ?? [];
+    const already = ready?.alreadyInState ?? [];
     const shown = ready ? targets : failed;
-    const single = shown.length === 1 ? shown[0] : undefined;
+    const single = shown.length === 1 && already.length === 0 ? shown[0] : undefined;
+    const facts: C7ConfirmFact[] = [];
+    if (single) {
+      facts.push(
+        { label: T.robot, value: <C7RobotName nickname={single.nickname} userNo={single.userNo} /> },
+        { label: T.status, value: <Change from={action === "DISABLE" ? "已启用" : "已停用"} to={stateOf(action)} /> },
+      );
+    } else if (ready) {
+      if (already.length > 0) {
+        facts.push({
+          label: T.skipped(already.length, unit),
+          value: <Names items={already.map((ref) => `${ref.nickname}：${alreadyOf(action)}`)} unit={unit} label={T.skipped(already.length, unit)} />,
+        });
+      }
+      if (targets.length > 0) {
+        facts.push({ label: T.names, value: <Names items={targets.map((ref) => ref.nickname)} unit={unit} label={T.names} /> });
+      }
+    } else {
+      facts.push({ label: T.names, value: <Names items={failed.map((ref) => ref.nickname)} unit={unit} label={T.names} /> });
+    }
     const readError: C7ConfirmError | undefined = readBlocked === C7_TEXT.staleBlocked || preview.kind === "error"
       ? { ...(single ? T.readFailedOne : T.readFailed), tone: "warn", final: true,
         action: <Button size="sm" onClick={() => readBlocked ? onRefresh?.() : setReadKey((key) => key + 1)}>{T.retry}</Button> }
-      : ready && targets.length === 0 ? { ...T.noTarget(scopeOf(selection), action), tone: "warn", final: true } : undefined;
+      : ready && targets.length === 0 ? { ...T.retryNoTarget(action, already.length > 0), tone: "warn", final: true } : undefined;
     node = (
       <C7Confirm
         key={`retry-${failed.map((ref) => ref.userId).join(",")}`}
-        title={single ? `${verbOf(action)}「${single.nickname}」` : T.retryTitleMany(action, failed.length, unit)}
-        impact={T.retryImpact(action, failed.length, succeededCount, unit)}
+        title={single ? `${verbOf(action)}「${single.nickname}」` : shown.length === 0 ? T.retryTitleNone(action, unit) : T.retryTitleMany(action, shown.length, unit)}
+        impact={T.retryImpact(action, shown.length, succeededCount, unit, already.length)}
         lead={single ? undefined : { label: T.will(action), value: fmtNum(shown.length), unit }}
-        facts={single
-          ? [{ label: T.robot, value: <C7RobotName nickname={single.nickname} userNo={single.userNo} /> },
-            { label: T.status, value: <Change from={action === "DISABLE" ? "已启用" : "已停用"} to={stateOf(action)} /> }]
-          : [{ label: T.names, value: <Names items={shown.map((ref) => ref.nickname)} unit={unit} label={T.names} /> }]}
+        facts={facts}
         confirmLabel={`确认${verbOf(action)} ${fmtNum(shown.length)} ${unit}`}
         error={command.error ?? readError}
         phase={command.phase}
@@ -416,7 +447,7 @@ export function useC7StatusFlow({ canWrite, onSettled, onRefresh, readBlocked }:
         returnFocus={returnFocus}
         onCancel={done}
         onConfirm={(note) => {
-          if (!ready) return;
+          if (!ready || targets.length === 0) return;
           submit({ action, userIds: targets.map((row) => row.userId), operationNote: note }, { request: selection, already: ready.alreadyInState }, targets, lockReason(targets));
         }}
       />

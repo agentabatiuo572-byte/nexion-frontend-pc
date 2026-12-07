@@ -36,8 +36,16 @@ export function locateC7RecoveryTarget(original: C7Original, pageSize = 20) {
   }
 }
 
-async function readCreatedRobot(original: C7Original<"CREATE">, replayed?: RobotDetail) {
-  if (replayed) return (await fetchRobotDetail(replayed.userId)).userId === replayed.userId;
+let onCreateUnmatched: ((commandKey: string) => void) | undefined;
+
+export function registerC7CreateUnmatched(handler: (commandKey: string) => void) {
+  onCreateUnmatched = handler;
+}
+
+async function readCreatedRobot(original: C7Original<"CREATE">, replayed?: RobotDetail): Promise<"found" | "unmatched" | "failed"> {
+  if (replayed) {
+    return (await fetchRobotDetail(replayed.userId)).userId === replayed.userId ? "found" : "failed";
+  }
   const { nickname, sponsorUserId } = original.args.body;
   // A receipt only carries the state. Match the creation log before trusting a nickname match.
   const found = await findC7Record(async (query) => {
@@ -50,8 +58,8 @@ async function readCreatedRobot(original: C7Original<"CREATE">, replayed?: Robot
     }));
     return { ...page, records: matches.filter((row) => row !== null) };
   }, () => true);
-  if (!found) return false;
-  return (await fetchRobotDetail(found.row.userId)).userId === found.row.userId;
+  if (!found) return "unmatched";
+  return (await fetchRobotDetail(found.row.userId)).userId === found.row.userId ? "found" : "failed";
 }
 
 async function readStatusTargets(original: C7Original<"STATUS">, result?: RobotStatusResult) {
@@ -87,7 +95,9 @@ export async function readC7CommandData(original: C7Original, mode: Mode, replay
       reads?.queue ?? true,
       parent === undefined ? undefined : fetchRobotTeam(parent),
     ]);
-    return created && queue;
+    if (!queue || created === "failed") return false;
+    if (created === "unmatched") onCreateUnmatched?.(original.commandKey);
+    return true;
   }
 
   const { userId } = original.targets[0] ?? {};
