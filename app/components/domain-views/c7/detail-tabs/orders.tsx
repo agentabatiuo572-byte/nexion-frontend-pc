@@ -13,7 +13,7 @@ import { fetchRobotOrders, isRobotOrderRefundable, robotReceiptScope, type Robot
 import { UsersRequestError } from "@/lib/admin/user360-client";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { c7CommandError, useC7CommandDialog } from "../c7-command";
+import { c7CommandError, markC7ReopenMissing, useC7CommandDialog, type C7Reopen } from "../c7-command";
 import { C7Confirm, C7RobotName, type C7ConfirmError } from "../c7-confirm";
 import { useC7Detail } from "../c7-detail-context";
 import { c7AddDecimal, c7Money } from "./withdrawals/decide";
@@ -57,20 +57,27 @@ export function C7OrdersTab() {
   const [list, setList] = useState<RobotPage<RobotOrder> | { error: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<RobotOrder | null>(null);
+  const [checkedRecovery, setCheckedRecovery] = useState<C7Reopen>();
   const original = recovery?.original.kind === "ORDER_REFUND" ? recovery.original : undefined;
-  const confirm = original ? original.draft as RobotOrder | undefined : selected;
+  const orderRecovery = original ? recovery : undefined;
   const close = () => { setSelected(null); if (original) clearRecovery(); };
   const command = useC7CommandDialog(close);
   const cancel = () => { command.clear(); close(); };
   const trigger = useRef<HTMLElement | null>(null);
   const reqSeq = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
+  const inFlightRef = useRef(false);
   const prevQueryKey = useRef("");
+  const lastLoadRef = useRef<{ load: (recover?: C7Reopen) => Promise<void>; recovery?: C7Reopen } | null>(null);
+  const skipLoadRef = useRef<{ detail: typeof detail; page: number; pageSize: number; recovery?: C7Reopen } | null>(null);
+  const clearRecoveryRef = useRef(clearRecovery);
+  clearRecoveryRef.current = clearRecovery;
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (recover?: C7Reopen) => {
     controllerRef.current?.abort();
     const controller = new AbortController();
     controllerRef.current = controller;
+    inFlightRef.current = true;
     const seq = ++reqSeq.current;
     const queryKey = JSON.stringify([detail.userId, page, pageSize]);
     if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
@@ -79,23 +86,71 @@ export function C7OrdersTab() {
     prevQueryKey.current = queryKey;
     setLoading(true);
     try {
-      const next = await fetchRobotOrders(detail.userId, { pageNum: page, pageSize }, controller.signal);
+      let next = await fetchRobotOrders(detail.userId, { pageNum: page, pageSize }, controller.signal);
       if (controller.signal.aborted || seq !== reqSeq.current) return;
-      setList(next);
       const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
-      if (page > maxPage) setPage(maxPage);
+      let targetPage = Math.min(page, maxPage);
+      if (page > maxPage) {
+        next = await fetchRobotOrders(detail.userId, { pageNum: targetPage, pageSize }, controller.signal);
+        if (controller.signal.aborted || seq !== reqSeq.current) return;
+      }
+      const target = recover?.original.kind === "ORDER_REFUND" ? recover.original : undefined;
+      if (target) {
+        const matches = (order: RobotOrder) => order.orderNo === target.args.orderNo;
+        let found = next.records.some(matches);
+        if (!found) {
+          for (let candidate = 1; candidate <= maxPage; candidate++) {
+            if (candidate === targetPage) continue;
+            const other = await fetchRobotOrders(detail.userId, { pageNum: candidate, pageSize }, controller.signal);
+            if (controller.signal.aborted || seq !== reqSeq.current) return;
+            if (!other.records.some(matches)) continue;
+            next = other;
+            targetPage = candidate;
+            found = true;
+            break;
+          }
+        }
+        if (!found) {
+          markC7ReopenMissing(target, T.rejectedText);
+          clearRecoveryRef.current();
+        } else {
+          setCheckedRecovery(recover);
+        }
+      }
+      setList(next);
+      inFlightRef.current = false;
+      if (targetPage !== page) {
+        prevQueryKey.current = JSON.stringify([detail.userId, targetPage, pageSize]);
+        skipLoadRef.current = { detail, page: targetPage, pageSize, recovery: recover };
+        setPage(targetPage);
+      }
     } catch (error) {
       if (controller.signal.aborted || seq !== reqSeq.current) return;
       const detailText = error instanceof UsersRequestError && error.code === "C7_RESPONSE_INVALID" ? error.message : T.failDetail;
       setList({ error: detailText });
     } finally {
-      if (!controller.signal.aborted && seq === reqSeq.current) setLoading(false);
+      if (!controller.signal.aborted && seq === reqSeq.current) {
+        inFlightRef.current = false;
+        setLoading(false);
+      }
     }
   }, [detail, page, pageSize]);
   useEffect(() => {
-    void load();
-    return () => { controllerRef.current?.abort(); };
-  }, [load]);
+    const skip = skipLoadRef.current;
+    if (skip && skip.detail === detail && skip.page === page && skip.pageSize === pageSize && skip.recovery === orderRecovery) {
+      skipLoadRef.current = null;
+      lastLoadRef.current = { load, recovery: orderRecovery };
+      return;
+    }
+    skipLoadRef.current = null;
+    if (!orderRecovery && lastLoadRef.current?.load === load) return;
+    lastLoadRef.current = { load, recovery: orderRecovery };
+    void load(orderRecovery);
+    return () => {
+      if (inFlightRef.current) lastLoadRef.current = null;
+      controllerRef.current?.abort();
+    };
+  }, [detail, load, orderRecovery, page, pageSize]);
 
   /** 后台拒绝（ROBOT_ORDER_NOT_REFUNDABLE，画板 09 ②）：框不关，确认停用，下一步是刷新订单（OP-81、OP-126）。 */
   const rejected = (): C7ConfirmError => ({
@@ -108,7 +163,9 @@ export function C7OrdersTab() {
   const listError = list && "error" in list ? list.error : null;
   const listPage = list && !("error" in list) ? list : null;
   const rows = listPage ? listPage.records : [];
-  const current = rows.find((order) => order.orderNo === confirm?.orderNo);
+  const current = rows.find((order) => order.orderNo === (original?.args.orderNo ?? selected?.orderNo));
+  const locating = !!orderRecovery && checkedRecovery !== orderRecovery;
+  const confirm = original ? (locating ? undefined : current ?? original.draft as RobotOrder | undefined) : selected;
   const currentRefundable = !!current && isRobotOrderRefundable(current);
   const blocked = writeBlocked ?? (loading ? "正在加载…" : listError ? T.failTitle : undefined);
   const submit = (note: string) => {
@@ -137,7 +194,7 @@ export function C7OrdersTab() {
     <Panel title={T.title} sub={businessZone().label} flush
       actions={canWrite && writeBlocked && <span className="c7-orders-locked">{writeBlocked}</span>}>
       {listError ? (
-        <BlockState state="error" title={T.failTitle} detail={listError} onRetry={() => void load()} retrying={loading} />
+        <BlockState state="error" title={T.failTitle} detail={listError} onRetry={() => void load(orderRecovery)} retrying={loading} />
       ) : listPage && listPage.total === 0 && !loading ? (
         <BlockState state="empty" title={T.emptyTitle} detail={T.emptyDetail} />
       ) : (
