@@ -98,6 +98,13 @@ function content(log: RobotLog): { node: ReactNode; title?: string; raw: boolean
   const { action, before, after } = log;
   if (action === "PHONE_NOTICE_ACK") return { node: T.noticeAck, title: T.noticeAck, raw: false };
   if (action === "AVATAR_UPDATE") return { node: T.avatar, raw: false };
+  if (action === "PAYOUT_BANK_CARD_SET") {
+    // 银行卡只显示脱敏尾号（TX-30），户名照写；不走 plain()，大写户名不当代码，原文也不进技术信息。
+    const card = (value: RobotLogValue) => (value === null ? T.none : typeof value === "string" ? value.replace(/\d[\d\s]{6,}\d/g, (digits) => `尾号 ${digits.replace(/\s/g, "").slice(-4)}`) : "—");
+    const from = card(before);
+    const to = card(after);
+    return { node: <Change settled from={from} to={to} />, title: `${from} → ${to}`, raw: false };
+  }
   if (action === "PHONE_REASSIGN" || action === "PHONE_AUTO_CHANGED") {
     const from = phoneText(before);
     const to = phoneText(after);
@@ -178,7 +185,7 @@ export function C7LogsTab() {
                         {tech.length > 0 && <Explain label={T.techLabel} rows={tech} side="right" align="start" />}
                       </span>
                     </Td>
-                    <Td><Cell main={<span className="c7-logs-content">{shown.node}</span>} title={shown.title} /></Td>
+                    <Td><Cell full main={<span className="c7-logs-content">{shown.node}</span>} title={shown.title} /></Td>
                     <Td><Cell main={operator} title={operator} /></Td>
                     <Td><Cell main={log.note?.trim() ? log.note : "—"} title={log.note?.trim() || undefined} /></Td>
                   </Tr>
