@@ -387,7 +387,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
             <div key={row.key} className="hm-todo" data-failed="" role="alert">
               <span className="hm-todo-main">
                 <span className="hm-todo-t">{row.name}加载失败</span>
-                <span className="hm-todo-s">{row.reason ? `${row.reason} · ` : ""}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
+                <span className="hm-todo-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
               </span>
             </div>
           );
