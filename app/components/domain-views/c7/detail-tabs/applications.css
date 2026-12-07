@@ -1,1 +1,6 @@
 /* 机器人详情「申请」页签的样式（ui-c7apply）。只用 --rd-* 令牌；类名前缀 c7-applications-。 */
+
+/* 一行里「拒绝」「通过」两个小按钮：同组 8px（VS-65），贴操作列右边（ST-02）。 */
+.c7-applications-actions { display: inline-flex; gap: var(--rd-space-2); justify-content: flex-end; }
+/* 有结果未知待核对时，修改按钮停用的原因在标题行常显一次（OP-93 第 2 条、OP-126）。 */
+.c7-applications-locked { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-warn); }

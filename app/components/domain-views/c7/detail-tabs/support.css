@@ -1,1 +1,13 @@
 /* 机器人详情「专属客服」页签的样式（ui-c7apply）。只用 --rd-* 令牌；类名前缀 c7-support-。 */
+
+/* 当前客服、会话：一行两项，按列线等宽排（PG-50 事实行），标签在上弱、值在下强（VS-54），标签和值之间 4（VS-65）。 */
+.c7-support-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-4); margin: 0; }
+.c7-support-facts > div { display: grid; gap: var(--rd-space-1); min-width: 0; }
+.c7-support-facts dt { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.c7-support-facts dd { margin: 0; color: var(--rd-text); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; }
+/* 会话编号和「去专属会话 →」同组 8px，不换行。 */
+.c7-support-conversation { display: inline-flex; align-items: center; gap: var(--rd-space-2); flex-wrap: wrap; }
+/* 客服名单没读到：错误一句话和「重试」并排。 */
+.c7-support-retry { display: inline-flex; align-items: center; gap: var(--rd-space-2); }
+/* 有结果未知待核对时，修改按钮停用的原因在标题行常显一次（OP-93 第 2 条、OP-126）。 */
+.c7-support-locked { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-warn); }

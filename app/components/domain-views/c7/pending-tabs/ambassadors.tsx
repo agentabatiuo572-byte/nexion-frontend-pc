@@ -14,7 +14,8 @@ import { ambassadorBucketLabel, ambassadorMaterialStateLabel } from "@/lib/admin
 import { fetchPendingRobotAmbassadorApplications, type AmbassadorApplication, type RobotPage } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from "../c7-confirm";
+import type { C7ConfirmError, C7ConfirmPhase } from "../c7-confirm";
+import { C7_AMBASSADOR_TEXT as DECIDE, C7AmbassadorConfirm, c7AmbassadorDecidedError, type C7AmbassadorDecision } from "../detail-tabs/applications/confirm";
 import "./ambassadors.css";
 
 export interface C7PendingTabProps {
@@ -24,9 +25,9 @@ export interface C7PendingTabProps {
 }
 
 type Row = AmbassadorApplication;
-type Decide = "approve" | "reject";
+type Decide = C7AmbassadorDecision;
 
-/** 画板 12 ⑥⑦⑧ 和 11 ⑥⑦ 的文字（copy.md 原样）；带「（加）」注释的是 copy 里没有、这次补的，报告里列出。 */
+/** 画板 12 ⑥⑦⑧ 的文字（copy.md 原样），确认框的文字（11 ⑥⑦）在 ../detail-tabs/applications/confirm.tsx；带「（加）」注释的是 copy 里没有、这次补的，报告里列出。 */
 const TEXT = {
   title: "待处理的区域大使申请",
   order: "先提交的在前",
@@ -38,20 +39,6 @@ const TEXT = {
   view: "查看", // （加）只读角色的行入口（ST-06）
   outcome: "通过或拒绝后 App 跟着变；不发真实预算",
   decideNote: "两种处理都不能撤销，点了会再确认一次。",
-  rejectLabel: "拒绝",
-  approveLabel: "通过",
-  approveTitle: "通过这份区域大使申请",
-  approveImpact: "App 里这份申请显示为已通过；不发真实预算。",
-  approveConfirm: "确认通过",
-  rejectTitle: "拒绝这份区域大使申请",
-  rejectImpact: "App 里这份申请显示为没通过。",
-  rejectConfirm: "确认拒绝",
-  decided: "这份申请刚才已被处理，请刷新列表核对最新状态。", // （加）照 12 ② 提现那句
-  decidedApprove: "没有通过", // （加）
-  decidedReject: "没有拒绝", // （加）
-  refreshList: "刷新列表",
-  doneApprove: "已通过这份申请", // （加）成功提示
-  doneReject: "已拒绝这份申请", // （加）成功提示
 } as const;
 
 const zero = (value: string) => /^[+-]?0*(?:\.0*)?$/.test(value);
@@ -166,33 +153,14 @@ function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRef
   const submit = (note: string) => {
     void note;
     // TODO(impl-c7cmd)：confirm.action 是 "approve" 调 approveRobotAmbassadorApplication(row.applicationId, key, { operationNote })，"reject" 调 rejectRobotAmbassadorApplication。
-    // 成功：toast.success(action === "approve" ? TEXT.doneApprove : TEXT.doneReject)，setConfirm(null)，afterDecided(action)。
+    // 成功：toast.success(action === "approve" ? DECIDE.doneApprove : DECIDE.doneReject)，setConfirm(null)，afterDecided(action)。
     // ROBOT_PENDING_ALREADY_DECIDED：setConfirm({ action, error: decidedError(action) })。提交中、结果未知走 C7Confirm 的 phase。
   };
-  const decidedError = (action: Decide): C7ConfirmError => ({
-    tone: "warn",
-    final: true,
-    title: action === "approve" ? TEXT.decidedApprove : TEXT.decidedReject,
-    text: TEXT.decided,
-    action: <Button size="sm" onClick={() => { setConfirm(null); onRefreshList(); }}>{TEXT.refreshList}</Button>,
-  });
+  const decidedError = (action: Decide): C7ConfirmError => c7AmbassadorDecidedError(action, () => { setConfirm(null); onRefreshList(); });
   void decidedError;
   void afterDecided;
   void toast;
 
-  const shared = {
-    lead: { label: "预算", value: budget, unit: "USDT" },
-    facts: [
-      { label: "机器人", value: <C7RobotName nickname={row.nickname} userNo={row.userNo} /> },
-      { label: "申请", value: <><span data-mono="">{row.applicationId}</span> · {row.city} · {row.eventDate}</> },
-      { label: "类别", value: bucket },
-      { label: "材料", value: material },
-    ],
-    error: confirm?.error,
-    phase: confirm?.phase,
-    onCancel: () => setConfirm(null),
-    onConfirm: submit,
-  };
 
   return (
     <>
@@ -201,8 +169,8 @@ function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRef
         nav={nav}
         footer={canWrite && (
           <Decision note={TEXT.decideNote}
-            danger={<Button variant="danger-outline" onClick={() => setConfirm({ action: "reject" })}>{TEXT.rejectLabel}</Button>}
-            others={<Button variant="secondary" onClick={() => setConfirm({ action: "approve" })}>{TEXT.approveLabel}</Button>} />
+            danger={<Button variant="danger-outline" onClick={() => setConfirm({ action: "reject" })}>{DECIDE.rejectLabel}</Button>}
+            others={<Button variant="secondary" onClick={() => setConfirm({ action: "approve" })}>{DECIDE.approveLabel}</Button>} />
         )}>
         <JudgmentPoints rows={[
           { label: "机器人", value: `${row.nickname} · 团队等级 ${row.rank}` },
@@ -220,8 +188,8 @@ function ApplicationDrawer({ row, position, total, canWrite, nav, onClose, onRef
           </Facts>
         </Fold>
       </Drawer>
-      {confirm?.action === "approve" && <C7Confirm irreversible title={TEXT.approveTitle} impact={TEXT.approveImpact} confirmLabel={TEXT.approveConfirm} {...shared} />}
-      {confirm?.action === "reject" && <C7Confirm irreversible title={TEXT.rejectTitle} impact={TEXT.rejectImpact} confirmLabel={TEXT.rejectConfirm} {...shared} />}
+      {confirm && <C7AmbassadorConfirm key={confirm.action} action={confirm.action} row={row} error={confirm.error} phase={confirm.phase}
+        onCancel={() => setConfirm(null)} onConfirm={submit} />}
     </>
   );
 }

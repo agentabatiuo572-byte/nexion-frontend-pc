@@ -1,1 +1,6 @@
 /* 机器人详情「操作记录」页签的样式（ui-c7apply）。只用 --rd-* 令牌；类名前缀 c7-logs-。 */
+
+/* 操作名和技术信息的问号：名称后 4（VS-85），不换行。 */
+.c7-logs-action { display: inline-flex; align-items: center; gap: var(--rd-space-1); white-space: nowrap; }
+/* 「内容」一格的前后值一行写完（ST-04），放不下由格子省略、悬停看全文，不让箭头后的新值掉到第二行。 */
+.c7-logs-content .rd-fact-change { flex-wrap: nowrap; white-space: nowrap; }
