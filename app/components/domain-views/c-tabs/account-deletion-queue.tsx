@@ -423,7 +423,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
       <Table label="注销申请">
         <thead><tr>
           <Th>申请 · 申请时间</Th>
-          <Th>用户（系统编号）</Th>
+          <Th>用户</Th>
           <Th>状态</Th>
           <Th>最近理由 <Explain label="最近理由的说明" content="每次审核、拒绝或取消都会换成那一次填的理由；被系统拦下的写拦下原因。" /></Th>
         </tr></thead>
