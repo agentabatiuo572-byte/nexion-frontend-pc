@@ -160,7 +160,8 @@ export function parseCustomerFilter(input: string, access: CustomerPhoneAccess |
     return { ok: true, params: list && listsWithoutLegacyFilter.has(list) ? { customer: `U${userId}` } : { userId }, urlValue };
   }
 
-  if (!urlValue && !digitsOnly && !isPhoneKeyword(value)) {
+  // 纯数字最多 15 位（用户编码 12 位内、手机号 15 位内），更长的哪个都对不上，就地拦下（ST-19）。
+  if (!urlValue && !(digitsOnly ? value.length <= 15 : isPhoneKeyword(value))) {
     return customerFilterProblem("请输入有效的手机号或用户编码");
   }
   const params = list === "C1_PROFILES" || list === "C1_EXPORT" ? { keyword: value } : { customer: value };
@@ -186,7 +187,7 @@ export function c1KeywordQuery(value: string, access: CustomerPhoneAccess | null
   if (USER_CODE.test(keyword)) throw new Error("CUSTOMER_FILTER_INVALID");
   if (!isPossibleCustomerPhone(keyword)) return { keyword };
   if (canSearchCustomerPhone(access, "C1_PROFILES")) {
-    if (isPhoneKeyword(keyword) || (DIGITS.test(keyword) && keyword.length <= 32)) return { keyword };
+    if (isPhoneKeyword(keyword) || (DIGITS.test(keyword) && keyword.length <= 15)) return { keyword };
     throw new Error("CUSTOMER_FILTER_INVALID");
   }
   if (/^[0-9]{1,12}$/.test(keyword)) return { userId: keyword };
