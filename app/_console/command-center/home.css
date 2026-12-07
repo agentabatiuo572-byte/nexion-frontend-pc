@@ -5,8 +5,9 @@
  */
 .hm-page { --hm-pad-x: 20px; }
 /* 内容区左贴侧栏；≥2000 放宽到 1840（DESIGN-CORE 二.4 看板档），只管这一页。 */
-.content-shell:has(> .hm-page) { margin-left: 0; }
-@media (min-width: 2000px) { .content-shell:has(> .hm-page) { max-width: 1840px; } }
+/* 外壳里页面外面还套着转场层，所以不用直接子选择器。 */
+.content-shell:has(.hm-page) { margin-left: 0; }
+@media (min-width: 2000px) { .content-shell:has(.hm-page) { max-width: 1840px; } }
 
 .hm-meta { display: flex; align-items: center; gap: 14px; white-space: nowrap; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .hm-phase { display: inline-flex; align-items: center; gap: 6px; height: 24px; padding: 0 9px; border-radius: 999px; background: var(--rd-panel); box-shadow: inset 0 0 0 1px var(--rd-line); color: var(--rd-text-2); font-size: var(--rd-text-note); }
@@ -132,6 +133,9 @@ a.hm-phase:hover { color: var(--rd-text); }
 .hm-pend-head h2 { margin: 0; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-text); }
 .hm-pend-n { font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); line-height: 20px; font-weight: 600; color: var(--rd-warn); padding: 0 8px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--rd-warn-line); background: var(--rd-panel); }
 .hm-pend-warn { color: var(--rd-text-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); }
+/* 有来源读不到时，这句另起一行放在标题下，不和资金安全挤一行。 */
+.hm-pend-head:has(.hm-pend-warn) { flex-wrap: wrap; row-gap: 0; padding-block: 10px; }
+.hm-pend-head:has(.hm-pend-warn) .hm-pend-warn { order: 9; flex-basis: 100%; padding-left: 18px; }
 .hm-fund { margin-left: auto; display: flex; align-items: center; gap: 6px; color: var(--rd-text-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); white-space: nowrap; }
 .hm-fund > svg { color: var(--rd-ok); flex: none; }
 .hm-fund[data-tone="warn"] > svg { color: var(--rd-warn); }
@@ -142,12 +146,12 @@ a.hm-todo:hover { background: var(--rd-hover); }
 .hm-todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .hm-todo-t { display: flex; align-items: center; gap: 6px; font-size: var(--rd-text-body); line-height: 21px; font-weight: 600; color: var(--rd-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
 .hm-todo[data-tone="danger"] .hm-todo-t { color: var(--rd-danger); }
-.hm-todo-s { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-todo-s { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-text-3); }
 .hm-todo[data-failed] .hm-todo-s { white-space: normal; }
 .hm-own { display: inline-flex; align-items: center; gap: 5px; flex: none; height: 22px; padding: 0 8px; border-radius: 5px; background: var(--rd-panel-inner); color: var(--rd-text-2); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); }
 .hm-own svg { color: var(--rd-text-3); }
 .hm-chev { color: var(--rd-text-3); flex: none; }
-.hm-rest { margin: 0; padding: 10px var(--hm-pad-x) 14px; border-top: 1px solid var(--rd-line); color: var(--rd-text-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hm-rest { margin: 0; padding: 10px var(--hm-pad-x) 14px; border-top: 1px solid var(--rd-line); color: var(--rd-text-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); }
 .hm-rest a { color: var(--rd-text); font-weight: 500; text-decoration: underline; text-decoration-color: var(--rd-line-strong); text-underline-offset: 3px; }
 /* 零待办：1 行安静确认条 */
 .hm-pend[data-calm] { flex-direction: row; align-items: center; gap: 10px; min-height: 52px; padding: 0 var(--hm-pad-x); white-space: nowrap; }

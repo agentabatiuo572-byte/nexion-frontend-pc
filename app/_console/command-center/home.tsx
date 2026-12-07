@@ -10,7 +10,7 @@ import "./home.css";
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ChevronRight, CircleCheck, Headset, Server, ShieldAlert, ShieldCheck, Stamp, Wallet, type LucideIcon } from "lucide-react";
-import { Explain, InlineRetry, Segments } from "@/app/components/rd";
+import { BlockState, Explain, InlineRetry, Segments } from "@/app/components/rd";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { PERIODS } from "./period";
@@ -255,8 +255,9 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
       </div>
       <p className="hm-pmeta" title={meta}>{meta}</p>
       {!data ? (
-        <div className="hm-state" data-tone={error ? "failed" : undefined} role={error ? "alert" : "status"}>
-          {error ? <>经营数据加载失败：{error} · <InlineRetry label="重试读取经营数据" onRetry={onRetry} /></> : loading ? "正在加载…" : null}
+        <div className="hm-state">
+          {error ? <BlockState compact state="error" title="经营数据加载失败" detail={error} onRetry={onRetry} retrying={loading} retryLabel="重试" />
+            : loading ? <BlockState compact state="loading" title="正在加载…" /> : null}
         </div>
       ) : (
         <>
@@ -331,8 +332,8 @@ export function HomePending({ rows, failures, loading, fund, calmText = "一切�
           const inner = (
             <>
               <span className="hm-todo-main">
-                <span className="hm-todo-t">{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}{row.title}</span>
-                {row.sub && <span className="hm-todo-s" title={typeof row.sub === "string" ? row.sub : undefined}>{row.sub}</span>}
+                <span className="hm-todo-t" title={row.title}>{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}{row.title}</span>
+                {row.sub && <span className="hm-todo-s">{row.sub}</span>}
               </span>
               <span className="hm-own">{OwnerIcon && <OwnerIcon size={13} strokeWidth={1.9} aria-hidden />}{row.owner}</span>
               {row.href && <ChevronRight className="hm-chev" size={16} aria-hidden />}
@@ -448,8 +449,9 @@ export function HomeYesterdayCard({ report, href, error, onRetry }: {
     return (
       <section className="hm-pn hm-yest" aria-label="昨日日报">
         {head(false)}
-        <div className="hm-state" data-tone={error ? "failed" : undefined} role={error ? "alert" : "status"}>
-          {error ? <>昨日日报加载失败：{error}{onRetry && <> · <InlineRetry label="重试读取昨日日报" onRetry={onRetry} /></>}</> : "正在加载…"}
+        <div className="hm-state">
+          {error ? <BlockState compact state="error" title="昨日日报加载失败" detail={error} onRetry={onRetry} />
+            : <BlockState compact state="loading" title="正在加载…" />}
         </div>
       </section>
     );
