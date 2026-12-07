@@ -24,7 +24,7 @@ function sourceText(row: F5CommissionEvent): { title: ReactNode; sub?: ReactNode
   if (row.kind === "direct_purchase") return { title: <>好友 {who ?? "—"} 的购买订单</>, sub: row.sourceRef ? <span data-mono>{row.sourceRef}</span> : undefined };
   if (row.kind === "direct_device_earning") return {
     title: <>{deviceEarningSource(row.layer)} {who ?? "—"} 的设备收益</>,
-    sub: <>{row.sourceRef ? <><span data-mono>{row.sourceRef}</span> · </> : null}设备 {row.sourceDeviceId ? <span data-mono>{row.sourceDeviceId}</span> : "不适用"}</>,
+    sub: row.sourceRef || row.sourceDeviceId ? <>{row.sourceRef ? <span data-mono>{row.sourceRef}</span> : null}{row.sourceRef && row.sourceDeviceId ? " · " : null}{row.sourceDeviceId ? <>设备 <span data-mono>{row.sourceDeviceId}</span></> : null}</> : undefined,
   };
   const layer = row.layer ? `第 ${row.layer} 层` : undefined;
   if (!who && !layer && !row.sourceRef) return { title: KIND_LABELS[row.kind] ?? "未知奖励类型", sub: "没有来源用户" };
