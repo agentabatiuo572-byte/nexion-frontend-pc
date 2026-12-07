@@ -15,12 +15,12 @@ import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { requestPageDeparture, requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { tabPath } from "@/lib/nav/page-tab-record";
 import { useReach } from "@/lib/nav/use-reach";
-import { fetchRobotDetail, type Device, type RobotBackfillResult, type RobotDetail, type RobotStatusResult } from "@/lib/admin/robots-api";
+import { fetchRobotDetail, type Device, type RobotBackfillResult, type RobotDetail, type RobotOrder, type RobotStatusResult, type Withdrawal } from "@/lib/admin/robots-api";
 import { UsersRequestError, usersErrorStatus } from "@/lib/admin/user360-client";
 import { businessClock, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
-import { C7DetailContext, type C7DetailReloadOptions, type C7DetailTab } from "./c7-detail-context";
+import { C7DetailContext, type C7DetailReloadOptions, type C7DetailTab, type C7RecoveryTarget } from "./c7-detail-context";
 import { C7_DETAIL_TABS } from "./detail-tabs/registry";
 import { C7PendingBar } from "./c7-pending-bar";
 import { handleC7AccessDenied, markC7ReopenMissing, type C7Reopen } from "./c7-command";
@@ -93,6 +93,14 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
   const tabIds = useTabIds();
   const [recovery, setRecovery] = useState<C7Reopen>();
   const [recoveryDevice, setRecoveryDevice] = useState<Device>();
+  const [recoveryOrder, setRecoveryOrder] = useState<C7RecoveryTarget<RobotOrder>>();
+  const [recoveryWithdrawal, setRecoveryWithdrawal] = useState<C7RecoveryTarget<Withdrawal>>();
+  const clearRecovery = () => {
+    setRecovery(undefined);
+    setRecoveryDevice(undefined);
+    setRecoveryOrder(undefined);
+    setRecoveryWithdrawal(undefined);
+  };
   const [backfillReplay, setBackfillReplay] = useState<RobotBackfillResult>();
   const [deviceRefreshKey, setDeviceRefreshKey] = useState(0);
   const loadSeq = useRef(0);
@@ -194,6 +202,8 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
         return;
       }
       setRecoveryDevice(located && "deviceId" in located.row ? located.row : undefined);
+      setRecoveryOrder(located && "orderNo" in located.row ? { row: located.row, pageNum: located.pageNum } : undefined);
+      setRecoveryWithdrawal(located && "withdrawalNo" in located.row ? { row: located.row, pageNum: located.pageNum } : undefined);
       setRecovery(request);
       selectTab(original.origin.tab);
     } catch (error) {
@@ -250,7 +260,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
         status.showReplay({ original, result: value as RobotStatusResult, key });
       }
       if (original.kind === "EARNINGS_BACKFILL") {
-        setRecovery(undefined);
+        clearRecovery();
         setBackfillReplay(value as RobotBackfillResult);
         selectTab("devices");
       }
@@ -318,7 +328,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           detail, loadedAt: read.kind === "ready" ? read.at : Date.now(), stale: read.kind === "ready" && read.stale,
           staleLine: read.kind === "ready" ? read.staleLine : undefined,
           canWrite, writeBlocked, reload: load, reloading, readBlocked,
-          recovery, recoveryDevice, clearRecovery: () => { setRecovery(undefined); setRecoveryDevice(undefined); },
+          recovery, recoveryDevice, recoveryOrder, recoveryWithdrawal, clearRecovery,
           backfillReplay, clearBackfillReplay: () => setBackfillReplay(undefined), deviceRefreshKey,
           openTab: selectTab, openCreate: create.openCreate,
         }}>

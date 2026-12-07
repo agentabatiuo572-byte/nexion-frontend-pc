@@ -12,7 +12,7 @@
  * - openCreate({ sponsor })：打开新建抽屉，团队页签「给它建下级」传当前机器人。
  */
 import { createContext, useContext } from "react";
-import type { Device, RobotBackfillResult, RobotDetail } from "@/lib/admin/robots-api";
+import type { Device, RobotBackfillResult, RobotDetail, RobotOrder, Withdrawal } from "@/lib/admin/robots-api";
 import type { C7Reopen } from "./c7-command";
 import type { C7OpenCreate } from "./c7-create-entry";
 
@@ -21,6 +21,11 @@ export type C7DetailTab = "overview" | "funds" | "rank" | "devices" | "team" | "
 export interface C7DetailReloadOptions {
   /** 写操作成功或被拒后重读失败时，写操作附带的说明；普通刷新失败不传。 */
   staleLine?: string;
+}
+
+export interface C7RecoveryTarget<Row> {
+  row: Row;
+  pageNum: number;
 }
 
 export interface C7DetailContextValue {
@@ -39,6 +44,8 @@ export interface C7DetailContextValue {
   readBlocked?: string;
   recovery?: C7Reopen;
   recoveryDevice?: Device;
+  recoveryOrder?: C7RecoveryTarget<RobotOrder>;
+  recoveryWithdrawal?: C7RecoveryTarget<Withdrawal>;
   clearRecovery: () => void;
   backfillReplay?: RobotBackfillResult;
   clearBackfillReplay: () => void;

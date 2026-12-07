@@ -12,7 +12,6 @@ import { businessZone } from "@/lib/admin/business-time";
 import { fetchRobotOptions, fetchRobotPayoutAccounts, fetchRobotWithdrawals, type RobotOptions, type RobotPage, type RobotPayoutAccounts, type Withdrawal } from "@/lib/admin/robots-api";
 import { UsersRequestError } from "@/lib/admin/user360-client";
 import { toast } from "@/lib/store/ui";
-import { markC7ReopenMissing, type C7Reopen } from "../c7-command";
 import type { C7ConfirmError } from "../c7-confirm";
 import { useC7Detail } from "../c7-detail-context";
 import { C7_DECIDE_TEXT, C7WithdrawalDecideConfirm, c7FeeParts, c7Money, c7WithdrawalMethod, useC7WithdrawalCommand, type C7WithdrawalDecide } from "./withdrawals/decide";
@@ -36,8 +35,11 @@ const STATUS: Record<Withdrawal["status"], { label: string; tone: "warn" | "ok" 
 };
 
 export function C7WithdrawalsTab() {
-  const { detail, canWrite, writeBlocked, reload, recovery, clearRecovery } = useC7Detail();
-  const [page, setPage] = useState(1);
+  const { detail, canWrite, writeBlocked, reload, recovery, recoveryWithdrawal, clearRecovery } = useC7Detail();
+  const original = recovery?.original;
+  const decision = original?.kind === "WITHDRAWAL_ARRIVE" || original?.kind === "WITHDRAWAL_RETURN" ? original : undefined;
+  const located = decision ? recoveryWithdrawal?.row : undefined;
+  const [page, setPage] = useState(() => decision && recoveryWithdrawal ? recoveryWithdrawal.pageNum : 1);
   const [pageSize, setPageSize] = useState(20);
   const [list, setList] = useState<RobotPage<Withdrawal> | { error: string } | null>(null);
   const [loading, setLoading] = useState(true);
@@ -45,30 +47,27 @@ export function C7WithdrawalsTab() {
   const [accounts, setAccounts] = useState<RobotPayoutAccounts | "error" | null>(null);
   const [payoutLoading, setPayoutLoading] = useState(true);
   const [selected, setSelected] = useState<{ action: C7WithdrawalDecide; row: Withdrawal } | null>(null);
-  const [checkedRecovery, setCheckedRecovery] = useState<C7Reopen>();
-  const original = recovery?.original;
-  const decision = original?.kind === "WITHDRAWAL_ARRIVE" || original?.kind === "WITHDRAWAL_RETURN" ? original : undefined;
-  const withdrawalRecovery = decision ? recovery : undefined;
   const close = () => { setSelected(null); if (decision) clearRecovery(); };
   const command = useC7WithdrawalCommand(close);
   const cancel = () => { command.clear(); close(); };
   const trigger = useRef<HTMLElement | null>(null);
   const listSeq = useRef(0);
   const listController = useRef<AbortController | null>(null);
-  const listInFlightRef = useRef(false);
   const prevQueryKey = useRef("");
-  const lastLoadRef = useRef<{ load: (recover?: C7Reopen) => Promise<void>; recovery?: C7Reopen } | null>(null);
-  const skipLoadRef = useRef<{ detail: typeof detail; page: number; pageSize: number; recovery?: C7Reopen } | null>(null);
-  const clearRecoveryRef = useRef(clearRecovery);
-  clearRecoveryRef.current = clearRecovery;
   const payoutSeq = useRef(0);
   const payoutController = useRef<AbortController | null>(null);
 
-  const load = useCallback(async (recover?: C7Reopen) => {
+  useEffect(() => {
+    if (decision && recoveryWithdrawal) {
+      setPageSize(20);
+      setPage(recoveryWithdrawal.pageNum);
+    }
+  }, [decision, recoveryWithdrawal]);
+
+  const load = useCallback(async () => {
     listController.current?.abort();
     const controller = new AbortController();
     listController.current = controller;
-    listInFlightRef.current = true;
     const seq = ++listSeq.current;
     const queryKey = JSON.stringify([detail.userId, page, pageSize]);
     if (prevQueryKey.current && prevQueryKey.current !== queryKey) {
@@ -77,72 +76,23 @@ export function C7WithdrawalsTab() {
     prevQueryKey.current = queryKey;
     setLoading(true);
     try {
-      let next = await fetchRobotWithdrawals(detail.userId, { pageNum: page, pageSize }, controller.signal);
+      const next = await fetchRobotWithdrawals(detail.userId, { pageNum: page, pageSize }, controller.signal);
       if (controller.signal.aborted || seq !== listSeq.current) return;
-      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
-      let targetPage = Math.min(page, maxPage);
-      if (page > maxPage) {
-        next = await fetchRobotWithdrawals(detail.userId, { pageNum: targetPage, pageSize }, controller.signal);
-        if (controller.signal.aborted || seq !== listSeq.current) return;
-      }
-      const target = recover?.original.kind === "WITHDRAWAL_ARRIVE" || recover?.original.kind === "WITHDRAWAL_RETURN"
-        ? recover.original : undefined;
-      if (target) {
-        const matches = (row: Withdrawal) => row.withdrawalNo === target.args.withdrawalNo;
-        let found = next.records.some(matches);
-        if (!found) {
-          for (let candidate = 1; candidate <= maxPage; candidate++) {
-            if (candidate === targetPage) continue;
-            const other = await fetchRobotWithdrawals(detail.userId, { pageNum: candidate, pageSize }, controller.signal);
-            if (controller.signal.aborted || seq !== listSeq.current) return;
-            if (!other.records.some(matches)) continue;
-            next = other;
-            targetPage = candidate;
-            found = true;
-            break;
-          }
-        }
-        if (!found) {
-          markC7ReopenMissing(target, C7_DECIDE_TEXT.decided);
-          clearRecoveryRef.current();
-        } else {
-          setCheckedRecovery(recover);
-        }
-      }
       setList(next);
-      listInFlightRef.current = false;
-      if (targetPage !== page) {
-        prevQueryKey.current = JSON.stringify([detail.userId, targetPage, pageSize]);
-        skipLoadRef.current = { detail, page: targetPage, pageSize, recovery: recover };
-        setPage(targetPage);
-      }
+      const maxPage = Math.max(1, Math.ceil(next.total / pageSize));
+      if (page > maxPage) setPage(maxPage);
     } catch (error) {
       if (controller.signal.aborted || seq !== listSeq.current) return;
       const detailText = error instanceof UsersRequestError && error.code === "C7_RESPONSE_INVALID" ? error.message : T.failDetail;
       setList({ error: detailText });
     } finally {
-      if (!controller.signal.aborted && seq === listSeq.current) {
-        listInFlightRef.current = false;
-        setLoading(false);
-      }
+      if (!controller.signal.aborted && seq === listSeq.current) setLoading(false);
     }
   }, [detail, page, pageSize]);
   useEffect(() => {
-    const skip = skipLoadRef.current;
-    if (skip && skip.detail === detail && skip.page === page && skip.pageSize === pageSize && skip.recovery === withdrawalRecovery) {
-      skipLoadRef.current = null;
-      lastLoadRef.current = { load, recovery: withdrawalRecovery };
-      return;
-    }
-    skipLoadRef.current = null;
-    if (!withdrawalRecovery && lastLoadRef.current?.load === load) return;
-    lastLoadRef.current = { load, recovery: withdrawalRecovery };
-    void load(withdrawalRecovery);
-    return () => {
-      if (listInFlightRef.current) lastLoadRef.current = null;
-      listController.current?.abort();
-    };
-  }, [detail, load, page, pageSize, withdrawalRecovery]);
+    void load();
+    return () => { listController.current?.abort(); };
+  }, [load]);
 
   const loadPayout = useCallback(async (): Promise<boolean> => {
     payoutController.current?.abort();
@@ -181,10 +131,10 @@ export function C7WithdrawalsTab() {
   const listError = list && "error" in list ? list.error : null;
   const listPage = list && !("error" in list) ? list : null;
   const rows = listPage ? listPage.records : [];
-  const current = rows.find((row) => row.withdrawalNo === (decision?.args.withdrawalNo ?? selected?.row.withdrawalNo));
-  const locating = !!withdrawalRecovery && checkedRecovery !== withdrawalRecovery;
+  const current = rows.find((row) => row.withdrawalNo === (decision?.args.withdrawalNo ?? selected?.row.withdrawalNo))
+    ?? (located?.withdrawalNo === decision?.args.withdrawalNo ? located : undefined);
   const action = decision ? decision.kind === "WITHDRAWAL_RETURN" ? "return" : "arrive" : selected?.action;
-  const confirmRow = decision ? (locating ? undefined : current) : (current ?? selected?.row);
+  const confirmRow = current ?? selected?.row;
   const blocked = writeBlocked ?? (loading ? "正在加载…" : listError ? T.failTitle : undefined);
   const submit = (note: string) => {
     if (!action || current?.status !== "REVIEWING") return;
@@ -209,7 +159,7 @@ export function C7WithdrawalsTab() {
       <Panel title={T.title} explain={T.explain} sub={businessZone().label} flush
         actions={canWrite && writeBlocked && <span className="c7-withdrawals-locked">{writeBlocked}</span>}>
         {listError ? (
-          <BlockState state="error" title={T.failTitle} detail={listError} onRetry={() => void load(withdrawalRecovery)} retrying={loading} />
+          <BlockState state="error" title={T.failTitle} detail={listError} onRetry={() => void load()} retrying={loading} />
         ) : listPage && listPage.total === 0 && !loading ? (
           <BlockState state="empty" title={T.emptyTitle} detail={T.emptyDetail} />
         ) : (
