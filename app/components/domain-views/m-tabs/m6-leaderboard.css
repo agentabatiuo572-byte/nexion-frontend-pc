@@ -35,6 +35,11 @@
 /* 并列写「并列第 n 名」：「并列第」整块，不再另加「第」（F2）。 */
 .m6-page .m6-podium-rank:has(small)::before { content: none; }
 .m6-page .m6-podium-name { grid-area: name; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); }
+/* 有登录账号时（B259）账号单独一行，紧跟在名字下面、和名字同一列；辅助字号、弱文字色；完整显示，太长按字折行，不省略。
+   回包有账号时名字也在卡内换行，不省略，卡面读得全（账号和名字相同、只写一份时也一样）；没有账号的卡照旧一行省略。 */
+.m6-page .m6-podium-name[data-account] { white-space: normal; overflow-wrap: anywhere; }
+.m6-page .m6-podium-card:has(> .m6-podium-account) { grid-template-areas: "avatar rank" "avatar name" "avatar account" "group group" "value value"; }
+.m6-page .m6-podium-account { grid-area: account; min-width: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }
 .m6-page .m6-podium-group { grid-area: group; display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; margin-top: var(--rd-space-2); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .m6-page .m6-podium-value { grid-area: value; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-1); margin-top: var(--rd-space-1); }
 .m6-page .m6-podium-value b { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -91,8 +96,23 @@
 .m6-page .m6-identity-text { display: flex; flex-direction: column; min-width: 0; }
 .m6-page .m6-identity-text .sl-person-name { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
 .m6-page .m6-identity-text .rd-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 第二行的登录账号（B259）：字号颜色跟这一行（辅助、弱文字）；完整显示，不省略。和组放不下一行时组换到下一行；账号单独一行还放不下才按字折行。 */
+.m6-page .m6-identity-text .m6-account { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
+/* 「账号 · 组」的点：flex 间距 8 两边各收成 4，和「名字 · 账号」的点一样宽；放不下时点留在账号后面，组换到下一行，账号不从中间断开。 */
+.m6-page .m6-identity-text .m6-account-sep { margin-inline: calc(var(--rd-space-1) - var(--rd-space-2)); }
+/* 公开成绩副标题里的账号整段换行，不在「-」处断开；比整行还长才按字折行。 */
+.m6-page .m6-sub-account { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
 .m6-page .m6-identity-text .m6-name { min-width: 0; max-width: 100%; justify-content: flex-start; padding-inline: 0; color: var(--rd-text); font-weight: var(--rd-weight-medium); }
 .m6-page .m6-identity-text .m6-name .rd-btn-face { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 客服格包在 Cell 里（ST-04）：名字那段是块，Cell 才量得到有没有被省略；格子不设 280 上限，宽屏仍吃满客服列；不裁内容，名字按钮的聚焦框不被切。 */
+.m6-page .m6-identity-text .m6-name .rd-cell-clip { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.m6-page .m6-table .rd-cell:has(> .rd-cell-main > .m6-identity) { max-width: none; }
+.m6-page .m6-table .rd-cell-main:has(> .m6-identity) { overflow: visible; }
+/* 账号和名字相同、只写一份时（B259），这一份也是账号：完整显示，放不下换行，不省略；按钮随行数长高，一行时仍是 24。
+   账号只有字母、数字和 . _ -，不带空格：按字折行，两行等长，不留两三个字的孤行。 */
+.m6-page .m6-identity-text .sl-person-name .m6-name[data-whole] { height: auto; min-height: var(--rd-control-h-sm); white-space: normal; text-align: left; }
+.m6-page .m6-identity-text .m6-name[data-whole] :is(.rd-btn-face, .rd-cell-clip) { overflow: visible; white-space: normal; word-break: break-all; text-wrap: balance; }
+.m6-page .m6-podium-name[data-whole] { word-break: break-all; text-wrap: balance; }
 .m6-page .m6-count-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .m6-page .m6-empty { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-2); }
 .m6-page .m6-empty .rd-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }

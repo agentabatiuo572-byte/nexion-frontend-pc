@@ -15,7 +15,7 @@ import Link from "next/link";
 import { LeaderboardUpgrading, boundLeaderboardSelectorError, fetchLeaderboardAvatar, locateLeaderboardSelf, supportLeaderboardClient, type LeaderboardDetail, type LeaderboardPage, type LeaderboardQuery } from "@/lib/admin/support-leaderboard-client";
 import { BlockState, Button, Conclusion, Decision, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Notice, PageHeader, PageTabs, RdPage, Select, useTabIds } from "@/app/components/rd";
 import type { SupportBoardKey, SupportBoardQuery, SupportBoardRow } from "./support-leaderboard";
-import { BOARD_DEFINITION, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, amountPlaces, amountText, countText } from "./m6-leaderboard-views";
+import { BOARD_DEFINITION, BOARD_LABEL, BoardPager, PerformanceBody, Podium, RankingPanel, RankingTable, agentAccount, amountPlaces, amountText, countText } from "./m6-leaderboard-views";
 import { PERF_UNAVAILABLE, type PerfTotals } from "./perf-view";
 import { boardExtra, leaderboardPerf, leaderboardTotals, type BoardPerf } from "./perf-wiring";
 import { UPGRADING_EXPORT_REASON, usePerformanceExportPorts } from "./perf-export-ports";
@@ -112,8 +112,10 @@ export function M6Leaderboard() {
     if (!data) return;
     const row = containerRef.current?.querySelector<HTMLTableRowElement>('tr[data-self="true"]');
     row?.scrollIntoView({ block: "center", behavior: "auto" });
-    row?.querySelector<HTMLButtonElement>(".sl-person-name button")?.focus({ preventScroll: true });
     pendingLocate.current = undefined;
+    // 滚动发完再把焦点交给本人的名字：滚动会关掉名字格刚弹出的全文气泡（ST-04、CP-35）。滚动事件在下一帧的动画回调之前发出，等这一帧。
+    const frame = requestAnimationFrame(() => row?.querySelector<HTMLButtonElement>(".sl-person-name button")?.focus({ preventScroll: true }));
+    return () => cancelAnimationFrame(frame);
   }, [data, enabled, error, identity, query]);
 
   useEffect(() => {
@@ -182,6 +184,8 @@ export function M6Leaderboard() {
     void supportLeaderboardClient.detail(agentId, bound, controller.signal).then(next => {
       if (next.sourceVersion !== data.sourceVersion || next.definitionVersion !== data.definitionVersion || next.asOf !== data.asOf || next.referenceMonth !== data.referenceMonth || next.state !== data.state || next.candidateCoverage !== data.candidateCoverage) supportContractMalformed("leaderboard.detailSnapshot");
       if (JSON.stringify(next.row.extra) !== JSON.stringify(sourceRow.extra)) supportContractMalformed("leaderboard.detailExtraMismatch");
+      // B259：同一版同一位客服，列表和详情的登录账号必须一致（都没有也算一致）。
+      if (next.row.account !== sourceRow.account) supportContractMalformed("leaderboard.detailAccountMismatch");
       if (!controller.signal.aborted && sequence === detailSequence.current && liveKey.current === requestKey) setDetail({ key: requestKey, agentId, data: next });
     }).catch(cause => {
       if (controller.signal.aborted || sequence !== detailSequence.current || liveKey.current !== requestKey) return;
@@ -252,7 +256,7 @@ export function M6Leaderboard() {
       : <Conclusion state="unknown">正在加载榜单…</Conclusion>
     : perfMissing ? <Conclusion state="unknown">{BOARD_LABEL[board]}：{boardPerf.kind === "unavailable" ? boardPerf.reason : PERF_UNAVAILABLE}，暂不排名次</Conclusion>
     : provisional ? <Conclusion state="unknown" icon={Hourglass} action={locateAction}
-        explain="有数据还没核完时，这一版不排名次，也不评前三名；已经核完的业绩照常显示。核完后系统发布新的一版，点「刷新」查看。">{BOARD_LABEL[board]}：这一版有数据没核完，暂不排名次</Conclusion>
+        explain="有数据还没核完时，这一版不排名次，也不评前三名；已经核完的业绩照常显示。">{BOARD_LABEL[board]}：这一版有数据没核完，暂不排名次</Conclusion>
     : selfConfirmed ? <Conclusion state="neutral" lead explain={rankRule} action={locateAction}>
         我排{selfRow.isTied ? "并列" : ""}第 <b>{selfRow.rank}</b> 名{selfRow.rank !== 1 && gapText ? `，${legacyGap ? "离前一名差" : "离榜首差"} ${gapText} ${unit}` : ""}
       </Conclusion>
@@ -265,9 +269,11 @@ export function M6Leaderboard() {
   const pages = data ? Math.max(1, Math.ceil(data.matched / data.pageSize)) : 1;
   const emptyText = !data ? undefined : query.keyword
     ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" onClick={clearSearch}>清除搜索</button></span>
-    : provisional ? "这一版参榜名单待核，核完后点「刷新」查看。" : "当前范围暂无参榜客服。";
+    : provisional ? "这一版参榜名单待核。" : "当前范围暂无参榜客服。";
   const detailIndex = visibleDetail ? rows.findIndex(row => row.id === visibleDetail.agentId) : -1;
-  const detailName = visibleDetail ? detailRow?.name ?? [...rows, ...podiumRows, ...(selfRow ? [selfRow] : [])].find(row => row.id === visibleDetail.agentId)?.name : undefined;
+  // 抽屉副标题写「名字 · 账号」：账号在这个抽屉里只写这一处（DT-12），读取中和读取失败时也看得到。
+  const detailAgent = visibleDetail ? detailRow ?? [...rows, ...podiumRows, ...(selfRow ? [selfRow] : [])].find(row => row.id === visibleDetail.agentId) : undefined;
+  const detailAccount = detailAgent && agentAccount(detailAgent);
   return <RdPage className="m6-page">
     <div ref={containerRef} className="m6-body">
       <PageHeader pageId="M6" title="业绩榜" summary="看客服团队这个月谁做得好、我排第几。"
@@ -326,7 +332,7 @@ export function M6Leaderboard() {
             </div>
           </>}
       </div>
-      {visibleDetail && <Drawer open title="公开成绩" explain="公开成绩只有合计，不含分渠道和客户明细。" sub={`${detailName ?? "客服"} · ${BOARD_LABEL[board]}榜`} icon={UserRound} onClose={closeDetail}
+      {visibleDetail && <Drawer open title="公开成绩" explain="公开成绩只有合计，不含分渠道和客户明细。" sub={detailAgent && detailAccount ? <span>{detailAgent.name} · <span className="m6-sub-account">{detailAccount}</span> · {BOARD_LABEL[board]}榜</span> : `${detailAgent?.name ?? "客服"} · ${BOARD_LABEL[board]}榜`} icon={UserRound} onClose={closeDetail}
         nav={{ hasPrev: detailIndex > 0, hasNext: detailIndex >= 0 && detailIndex < rows.length - 1, onPrev: () => { if (detailIndex > 0) openDetail(rows[detailIndex - 1].id); }, onNext: () => { if (detailIndex >= 0 && detailIndex < rows.length - 1) openDetail(rows[detailIndex + 1].id); } }}
         footer={<Decision note={detailRow && !(privateRead && detailRow.canViewCustomers) ? "暂无这位客服的客户明细查看权限。" : undefined}
           others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
