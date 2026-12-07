@@ -25,6 +25,12 @@ a.hm-phase:hover { color: var(--rd-text); }
 .hm-sq { display: inline-block; width: 8px; height: 8px; border-radius: 2px; flex: none; }
 .hm-state { padding: 16px var(--hm-pad-x) 20px; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .hm-state[data-tone="failed"] { color: var(--rd-text-2); }
+/* 指标名文字链接：颜色跟名字原样，悬停出文字色下划线（名字旁没有箭头，下划线要看得出），键盘焦点环 2px（CP-30、VS-06、VS-75） */
+.hm-mlink { color: inherit; text-decoration: none; border-radius: 2px; }
+.hm-mlink:hover { text-decoration: underline; text-underline-offset: 3px; }
+/* 首屏四块里的链接都用全站焦点环（VS-75）；整行链接画在行内，不压到面板边上 */
+.hm-pn a:focus-visible, a.hm-pn:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+.hm-pn a.hm-todo:focus-visible { outline-offset: -2px; }
 
 /* 数字工艺：整数大字领头 + 小数 0.56em 退后 + 单位弱灰；悬停和读屏给原值 */
 .hm-num { font-family: var(--rd-font); font-variant-numeric: tabular-nums; font-weight: 600; white-space: nowrap; color: var(--rd-text); letter-spacing: -.01em; }
@@ -88,6 +94,8 @@ a.hm-phase:hover { color: var(--rd-text); }
 .hm-hero > .hm-num { display: block; margin-top: 8px; }
 .hm-hero-sub { margin: 10px 0 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; }
 .hm-hero-sub b { color: var(--rd-text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.hm-hero-sub[data-wrap] { white-space: normal; }
+.hm-hero-sub[data-wrap] > span { white-space: nowrap; }
 .hm-flows { min-width: 0; display: flex; flex-direction: column; gap: 14px; padding-left: 28px; border-left: 1px solid var(--rd-line); }
 .hm-biz-main[data-single] .hm-flows { padding-left: 0; border-left: 0; }
 .hm-fl-top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; white-space: nowrap; }
@@ -172,6 +180,7 @@ a.hm-todo:hover { background: var(--rd-hover); }
 .hm-yc-k { display: flex; align-items: center; gap: 8px; color: var(--rd-text-3); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); white-space: nowrap; }
 .hm-yc-lg { margin-left: auto; display: flex; align-items: center; gap: 12px; }
 .hm-yc-lg span { display: inline-flex; align-items: center; gap: 5px; }
+.hm-yc-range { margin: 4px 0 0; color: var(--rd-text-3); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .hm-yc-plot { position: relative; flex: 1; min-height: 96px; margin-top: 10px; }
 .hm-yc-hl { position: absolute; top: -6px; bottom: -6px; left: calc(6 * 100% / 7); width: calc(100% / 7); border-radius: 6px; background: var(--rd-panel-inner); }
 .hm-yc-zero { position: absolute; left: 0; right: 0; height: 0; border-top: 1px dashed var(--rd-line-strong); }
@@ -193,6 +202,9 @@ a.hm-todo:hover { background: var(--rd-hover); }
 .hm-cells { display: grid; gap: 2px; width: 96px; }
 .hm-cells i { height: 6px; border-radius: 1px; background: var(--rd-line-strong); }
 .hm-cells i[data-on] { background: var(--rd-brand-ink); }
+/* 超过 30 天的活动：连续进度条，槽和填充同分格的两种颜色；非零至少 4px */
+.hm-cells[data-bar] { display: block; height: 6px; border-radius: 3px; background: var(--rd-line-strong); overflow: hidden; }
+.hm-cells[data-bar] > i { display: block; height: 100%; min-width: 4px; border-radius: 3px; background: var(--rd-brand-ink); }
 .hm-act-d { color: var(--rd-text-2); font-variant-numeric: tabular-nums; font-weight: 500; white-space: nowrap; flex: none; }
 @container hmyest (min-width: 600px) {
   .hm-y-body { grid-template-columns: minmax(200px, .62fr) minmax(0, 1.38fr); grid-template-rows: minmax(0, 1fr) auto; column-gap: 28px; }
@@ -233,6 +245,13 @@ a.hm-todo:hover { background: var(--rd-hover); }
 .hm-stk-t { font-size: var(--rd-text-body); line-height: 21px; color: var(--rd-text); font-weight: 500; white-space: nowrap; }
 .hm-stk-s { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-text-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 a.hm-stk:hover .hm-stk-t { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rd-line-strong); }
+/* 副行里另有链接的整行：标题链接铺满整行，副行的链接和重试浮在上面 */
+.hm-stk[data-stretch] { position: relative; }
+.hm-stk-a { text-decoration: none; }
+.hm-stk-a::after { content: ""; position: absolute; inset: 0; }
+.hm-stk-a:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rd-line-strong); }
+.hm-stk[data-stretch] .hm-stk-s :is(a, button) { position: relative; z-index: 1; }
+.hm-pn a.hm-stk:focus-visible { outline-offset: -2px; }
 .hm-cur-body[data-nodev] .hm-stks { margin-top: 0; border-top: 0; }
 @container hmcur (min-width: 900px) {
   .hm-cur-body { flex-direction: row; align-items: stretch; gap: 0; padding: 12px var(--hm-pad-x) 18px; }

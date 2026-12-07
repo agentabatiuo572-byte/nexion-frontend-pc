@@ -15,6 +15,7 @@ import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { absoluteUnitsText, decimalValues, moneyDisplayParts } from "@/lib/admin/b0-decimal";
 import type { HomeYesterday } from "@/lib/admin/daily-report-client";
 import { amountDisplay, fmtNum } from "@/lib/format";
+import { HOME_METRIC_TARGETS } from "./home-links";
 import { PERIODS } from "./period";
 import type { PendingFailure, PendingRow } from "./pending";
 import type { Block } from "./use-block";
@@ -71,8 +72,16 @@ function Delta({ cur, prev, prevLabel, unit, unavailable }: { cur: number | stri
 /** 读不到的一项：写原因和重试，不当 0（ST-34/35）。 */
 function Unread({ name, block }: { name: string; block: Block<unknown> }) {
   return block.error
-    ? <>{name}加载失败<Explain label={`${name}为什么读不到`} content={block.error} /> · <InlineRetry label={`重试读取${name}`} onRetry={block.reload} /></>
+    ? <>{name}加载失败<Explain label={`${name}为什么读不到`} content={block.error} /> · <InlineRetry onRetry={block.reload} /></>
     : <>正在加载…</>;
+}
+
+/**
+ * 指标名做文字链接（CP-30）：目标可达才可点，悬停下划线；读屏名是看得见的指标名加 home-links 的去处。目标不可达时是普通文字（X03）。
+ * 只包名字，计数、问号和重试都在链接外面。
+ */
+function MetricLink({ name, href, target }: { name: string; href?: string; target: keyof typeof HOME_METRIC_TARGETS }) {
+  return href ? <Link className="hm-mlink" href={href} prefetch={false} aria-label={`${name}，${HOME_METRIC_TARGETS[target].label}`}>{name}</Link> : <>{name}</>;
 }
 
 /* ---------- 经营数据（唯一焦点） ---------- */
@@ -106,12 +115,12 @@ function scaleOf(max: number) {
 }
 const tickLabel = (value: number) => value === 0 ? "0" : value >= 1e4 ? `${Number.isInteger(value / 1e4) ? fmtNum(value / 1e4) : (value / 1e4).toFixed(1)} 万` : fmtNum(value);
 
-function FlowRow({ label, extra, flow, color, pct, gap, prevLabel }: { label: string; extra: string; flow: HomeMoneyFlow; color: string; pct: number; gap: { from: number; to: number; tone: "pos" | "neg"; value: number } | null; prevLabel: string | null }) {
+function FlowRow({ label, extra, flow, color, pct, gap, prevLabel, href, target }: { label: string; extra: string; flow: HomeMoneyFlow; color: string; pct: number; gap: { from: number; to: number; tone: "pos" | "neg"; value: number } | null; prevLabel: string | null; href?: string; target: "deposits" | "withdrawals" }) {
   const value = Number(flow.amount ?? 0);
   return (
     <div className="hm-fl">
       <div className="hm-fl-top">
-        <span className="hm-fl-k"><i className="hm-sq" style={{ background: `var(${color})` }} />{label}<span className="hm-fl-c">{extra}</span></span>
+        <span className="hm-fl-k"><i className="hm-sq" style={{ background: `var(${color})` }} /><MetricLink name={label} href={href} target={target} /><span className="hm-fl-c">{extra}</span></span>
         <span className="hm-fl-v">
           {flow.amount === null ? <span className="hm-delta" data-flat="">算不出</span> : <Money raw={flow.amount} size="kpi" />}
           <Delta cur={flow.amount} prev={flow.previous} prevLabel={prevLabel} unit="USDT" unavailable={flow.previousUnavailable} />
@@ -127,7 +136,7 @@ function FlowRow({ label, extra, flow, color, pct, gap, prevLabel }: { label: st
 
 const DENIED = <>没有查看权限<Explain label="为什么没有" content="你的账号没有这一项的查看权限。需要看，请管理员在「运营账号与权限」里开通。" /></>;
 
-export function HomeBusiness({ period, onPeriodChange, switchable, data, loading, error, onRetry, show, reserveFlowsBelow }: {
+export function HomeBusiness({ period, onPeriodChange, switchable, data, loading, error, onRetry, show, reserveFlowsBelow, hrefs = {} }: {
   period: B0SummaryPeriod;
   onPeriodChange: (period: B0SummaryPeriod) => void;
   switchable: boolean;
@@ -139,6 +148,8 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   show: { deposits: boolean; withdrawals: boolean; sales: boolean; newUsers: boolean; activeUsers: boolean };
   /** 有 overview_b2_read：问号里指路「资金进出」里的储备账净流入。 */
   reserveFlowsBelow: boolean;
+  /** 指标名的去处（home-links）；目标不可达的不传，名字是普通文字。 */
+  hrefs?: Partial<Record<"deposits" | "withdrawals" | "net" | "sales" | "registrations" | "active", string>>;
 }) {
   const { word, previous } = PERIODS.find((item) => item.value === period)!;
   const prevLabel = !data?.compareWindow ? null : data.comparisonEndsAtMonthEnd ? "上月" : previous;
@@ -162,6 +173,8 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
 
   let heroSub: ReactNode = null;
   let heroSubTitle: string | undefined;
+  /** 两句并排时允许在逗号处换行，每句自己不断开。 */
+  let heroSubWrap = false;
   if (net && dep && wd) {
     const noFlows = dep.amount !== null && wd.amount !== null && amountDisplay(dep.amount) === "0" && amountDisplay(wd.amount) === "0";
     if (!prevLabel) heroSub = noFlows ? `${word}没有入金和提现` : "入金总额减提现总额";
@@ -171,8 +184,9 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
     } else {
       const { difference, previousUnits, scale } = decimalValues(net.amount, net.previous);
       if (difference === BigInt(0)) {
-        heroSub = noFlows ? `${word}没有入金和提现` : `和${prevLabel}持平`;
-        if (noFlows) heroSubTitle = `和${prevLabel}持平`;
+        // 入金和提现都为 0：「持平」和「没有入金和提现」一起常显，不只放在悬停里。
+        heroSub = noFlows ? <><span>{word}没有入金和提现</span>，<span>和{prevLabel}持平</span></> : `和${prevLabel}持平`;
+        heroSubWrap = noFlows;
       } else if (previousUnits === BigInt(0)) {
         heroSub = `${prevLabel}为 0`;
       } else {
@@ -189,11 +203,11 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
     const gapIn = net && netV < 0 && scale ? { from: pct(depV), to: pct(wdV), tone: "neg" as const, value: -netV } : null;
     const gapOut = net && netV > 0 && scale ? { from: pct(wdV), to: pct(depV), tone: "pos" as const, value: netV } : null;
     if (show.deposits) flowRows.push(dep
-      ? <FlowRow key="dep" label="入金总额" extra={dep.count === null ? "" : `${fmtNum(dep.count)} 笔`} flow={dep} color="--rd-chart-2" pct={pct(depV)} gap={gapIn} prevLabel={prevLabel} />
-      : <div key="dep" className="hm-fl-top"><span className="hm-fl-k">入金总额</span><span className="hm-fl-c">{DENIED}</span></div>);
+      ? <FlowRow key="dep" label="入金总额" extra={dep.count === null ? "" : `${fmtNum(dep.count)} 笔`} flow={dep} color="--rd-chart-2" pct={pct(depV)} gap={gapIn} prevLabel={prevLabel} href={hrefs.deposits} target="deposits" />
+      : <div key="dep" className="hm-fl-top"><span className="hm-fl-k"><MetricLink name="入金总额" href={hrefs.deposits} target="deposits" /></span><span className="hm-fl-c">{DENIED}</span></div>);
     if (show.withdrawals) flowRows.push(wd
-      ? <FlowRow key="wd" label="提现总额" extra={wd.count === null ? "" : `已完成 ${fmtNum(wd.count)} 笔`} flow={wd} color="--rd-chart-4" pct={pct(wdV)} gap={gapOut} prevLabel={prevLabel} />
-      : <div key="wd" className="hm-fl-top"><span className="hm-fl-k">提现总额</span><span className="hm-fl-c">{DENIED}</span></div>);
+      ? <FlowRow key="wd" label="提现总额" extra={wd.count === null ? "" : `已完成 ${fmtNum(wd.count)} 笔`} flow={wd} color="--rd-chart-4" pct={pct(wdV)} gap={gapOut} prevLabel={prevLabel} href={hrefs.withdrawals} target="withdrawals" />
+      : <div key="wd" className="hm-fl-top"><span className="hm-fl-k"><MetricLink name="提现总额" href={hrefs.withdrawals} target="withdrawals" /></span><span className="hm-fl-c">{DENIED}</span></div>);
     if (scale) {
       const ticks: number[] = [];
       for (let x = 0; x <= scale.top + 1e-9; x += scale.step) ticks.push(x);
@@ -207,7 +221,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   const cells: ReactNode[] = [];
   if (show.sales && data) cells.push(
     <div key="sale" className="hm-cell">
-      <div className="hm-ck">销售额</div>
+      <div className="hm-ck"><MetricLink name="销售额" href={hrefs.sales} target="sales" /></div>
       {!sale ? <p className="hm-cnote">{DENIED}</p> : (
         <>
           <div className="hm-cv">
@@ -229,7 +243,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   );
   if (show.newUsers && data) cells.push(
     <div key="reg" className="hm-cell">
-      <div className="hm-ck">{period === "all" ? "累计注册" : "新注册"}</div>
+      <div className="hm-ck"><MetricLink name={period === "all" ? "累计注册" : "新注册"} href={hrefs.registrations} target="registrations" /></div>
       {!reg ? <p className="hm-cnote">{DENIED}</p> : (
         <>
           <div className="hm-cv"><Count n={reg.count} unit="人" size="title" /><Delta cur={reg.count} prev={reg.previous} prevLabel={prevLabel} unit="人" /></div>
@@ -244,7 +258,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   );
   if (show.activeUsers && data) cells.push(
     <div key="act" className="hm-cell">
-      <div className="hm-ck">活跃用户</div>
+      <div className="hm-ck"><MetricLink name="活跃用户" href={hrefs.active} target="active" /></div>
       {!act ? <p className="hm-cnote">{DENIED}</p> : (
         <>
           <div className="hm-cv">
@@ -276,9 +290,9 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
             <div className="hm-biz-main" data-single={net ? undefined : ""}>
               {net && (
                 <div className="hm-hero">
-                  <div className="hm-hero-k"><i className="hm-hatch" data-tone={tone} aria-hidden />净入金<span className="hm-eq">= 入金总额 − 提现总额</span></div>
+                  <div className="hm-hero-k"><i className="hm-hatch" data-tone={tone} aria-hidden /><MetricLink name="净入金" href={hrefs.net} target="net" /><span className="hm-eq">= 入金总额 − 提现总额</span></div>
                   {net.amount === null ? <span className="hm-num" data-size="hero" data-zero=""><span className="hm-i">—</span></span> : <Money raw={net.amount} size="hero" signed />}
-                  {heroSub && <p className="hm-hero-sub" title={heroSubTitle}>{heroSub}</p>}
+                  {heroSub && <p className="hm-hero-sub" title={heroSubTitle} data-wrap={heroSubWrap ? "" : undefined}>{heroSub}</p>}
                 </div>
               )}
               <div className="hm-flows">{flowRows}{axis}</div>
@@ -336,7 +350,7 @@ export function HomePending({ rows, failures, loading, fund, calmText = "一切�
             <div key={row.key} className="hm-todo" data-failed="" role="alert">
               <span className="hm-todo-main">
                 <span className="hm-todo-t">{row.name}加载失败</span>
-                <span className="hm-todo-s">{row.reason ? `${row.reason} · ` : ""}<InlineRetry label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
+                <span className="hm-todo-s">{row.reason ? `${row.reason} · ` : ""}<InlineRetry onRetry={row.onRetry} /></span>
               </span>
             </div>
           );
@@ -363,7 +377,7 @@ export function HomePending({ rows, failures, loading, fund, calmText = "一切�
           {rest.map((row, index) => (
             <span key={row.key}>
               {index > 0 && "、"}
-              {isFailure(row) ? <span title={row.reason}>{row.name}加载失败 · <InlineRetry label={`重试读取${row.name}`} onRetry={row.onRetry} /></span> : row.href ? <Link href={row.href} prefetch={false}>{row.title}</Link> : row.title}
+              {isFailure(row) ? <span>{row.name}加载失败 · {row.reason ? `${row.reason} · ` : ""}<InlineRetry onRetry={row.onRetry} /></span> : row.href ? <Link href={row.href} prefetch={false}>{row.title}</Link> : row.title}
             </span>
           ))}
         </p>
@@ -389,6 +403,8 @@ function YesterdayTrend({ trend, trendRange }: Pick<HomeYesterday, "trend" | "tr
   const values = trend.map((point) => Number(point.net));
   const outflowDays = values.filter((v) => v < 0).length;
   const chartTitle = trendRange ? `${trendRange.from} 到 ${trendRange.to}` : undefined;
+  // 不足 7 天：实际起止在图上方常显一行（ST-66、DP-06 第 2 级），不只放在悬停里。
+  const shortRange = trendRange && trend.length < 7 ? `${chartTitle} 共 ${trend.length} 天有数据` : null;
   const head = (
     <div className="hm-yc-k">
       <span title={chartTitle}>近 7 天净入金</span>
@@ -410,6 +426,7 @@ function YesterdayTrend({ trend, trendRange }: Pick<HomeYesterday, "trend" | "tr
   return (
     <div className="hm-yc">
       {head}
+      {shortRange && <p className="hm-yc-range">{shortRange}</p>}
       <div className="hm-yc-plot" role="img" aria-label={`近 7 天每天净入金：${trend.map((p) => `${p.weekday} ${fullMoney(p.net, true)} USDT`).join("，")}`}>
         <span className="hm-yc-hl" />
         <span className="hm-yc-zero" style={{ top: `${zero.toFixed(2)}%` }} />
@@ -473,9 +490,16 @@ export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
             <span className="hm-act-name" title={activity.name}>{activity.name}</span>
             <span className="hm-act-dt">{activity.from} 到 {activity.to}</span>
             <span className="hm-act-p">
-              <span className="hm-cells" aria-hidden style={{ gridTemplateColumns: `repeat(${activity.days}, 1fr)` }}>
-                {Array.from({ length: activity.days }, (_, i) => <i key={i} data-on={i < activity.day ? "" : undefined} />)}
-              </span>
+              {activity.days > 30 ? (
+                // 超过 30 天分格会撑破轨道（最长 366 天），改成连续进度条，宽度和分格一样。
+                <span className="hm-cells" data-bar="" aria-hidden>
+                  {activity.day > 0 && <i data-seg-value={activity.day} style={{ width: `${(Math.min(activity.day, activity.days) / activity.days * 100).toFixed(2)}%` }} />}
+                </span>
+              ) : (
+                <span className="hm-cells" aria-hidden style={{ gridTemplateColumns: `repeat(${activity.days}, 1fr)` }}>
+                  {Array.from({ length: activity.days }, (_, i) => <i key={i} data-on={i < activity.day ? "" : undefined} />)}
+                </span>
+              )}
               <span className="hm-act-d">第 {activity.day}/{activity.days} 天</span>
             </span>
           </div>
@@ -492,7 +516,15 @@ export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
 
 export type HomeDevices = { total: number; running: number; waitingActivation: number; stopped: number };
 
-function StockRow({ href, title, value, sub }: { href?: string; title: string; value: ReactNode; sub: ReactNode }) {
+function StockRow({ href, title, value, sub, subLink }: { href?: string; title: string; value: ReactNode; sub: ReactNode; subLink?: boolean }) {
+  // 副行里另有链接（奖励行的活动分项）时整行不能再包一层链接：标题做链接并铺满整行，副行的链接浮在上面，两个链接不嵌套。
+  if (href && subLink) return (
+    <div className="hm-stk" data-stretch="">
+      <span className="hm-stk-main"><Link className="hm-stk-t hm-stk-a" href={href} prefetch={false}>{title}</Link><span className="hm-stk-s">{sub}</span></span>
+      {value}
+      <ChevronRight className="hm-chev" size={16} aria-hidden />
+    </div>
+  );
   const inner = (
     <>
       <span className="hm-stk-main"><span className="hm-stk-t">{title}</span><span className="hm-stk-s">{sub}</span></span>
@@ -514,14 +546,17 @@ export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending,
   exchange: Block<{ depth: number; estimateHours: number | null }> | null;
   referral: Block<number> | null;
   promotion: Block<number> | null;
-  hrefs: { devices?: string; withdraw?: string; exchange?: string; reward?: string };
+  /** promotion：新人和活动奖励都能看时，奖励行里活动分项的去处。 */
+  hrefs: { devices?: string; withdraw?: string; exchange?: string; reward?: string; promotion?: string };
 }) {
   const dash = <span className="hm-num" data-size="kpi" data-zero=""><span className="hm-i">—</span></span>;
   const reward = referral ?? promotion;
   const rewardDetail = referral ? promotion : null;
+  const activityText = rewardDetail?.data ? `另有活动奖励 ${fmtNum(rewardDetail.data)} 项` : "没有活动奖励待结算";
+  const activityLinked = Boolean(rewardDetail && rewardDetail.data !== null && hrefs.promotion);
   const activity = !rewardDetail ? null : rewardDetail.data === null
     ? <Unread name="活动奖励" block={rewardDetail} />
-    : rewardDetail.data ? `另有活动奖励 ${fmtNum(rewardDetail.data)} 项` : "没有活动奖励待结算";
+    : activityLinked ? <Link className="rd-link" href={hrefs.promotion!} prefetch={false} aria-label={`${activityText}，${HOME_METRIC_TARGETS.promotion.label}`}>{activityText}</Link> : activityText;
   const dv = devices?.data;
   const other = dv ? dv.total - dv.running - dv.waitingActivation - dv.stopped : 0;
   const segs = dv ? [
@@ -537,7 +572,7 @@ export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending,
         {devices && (
           <div className="hm-dev">
             <div className="hm-dev-k">
-              设备<Explain label="设备怎么算" content="此刻的用户设备，不含手机，不随时段变。其他 = 总数减去运行中、等待启动、已停用。等待启动包含待激活、等待初始化和旧任务未结清的设备。" />
+              <MetricLink name="设备" href={hrefs.devices} target="devices" /><Explain label="设备怎么算" content="此刻的用户设备，不含手机，不随时段变。其他 = 总数减去运行中、等待启动、已停用。等待启动包含待激活、等待初始化和旧任务未结清的设备。" />
               {dv && <span className="hm-dev-tot">共 <b>{fmtNum(dv.total)}</b> 台</span>}
             </div>
             {dv ? (
@@ -573,7 +608,7 @@ export function HomeCurrent({ clock, devices, withdrawProcessing, reviewPending,
                     : exchange.data.estimateHours === null ? "预计处理时长未设置" : `预计处理时长 ${fmtNum(exchange.data.estimateHours)} 小时（设置值）`} />
             )}
             {reward && (
-              <StockRow href={reward.error || rewardDetail?.error ? undefined : hrefs.reward} title={referral ? "奖励待结算" : "活动奖励待结算"}
+              <StockRow href={reward.error || rewardDetail?.error ? undefined : hrefs.reward} title={referral ? "奖励待结算" : "活动奖励待结算"} subLink={activityLinked}
                 value={reward.data === null ? dash : <Count n={reward.data} unit={referral ? "人" : "项"} size="kpi" />}
                 sub={<>
                   {reward.data === null ? <Unread name={referral ? "待结算新人" : "活动奖励"} block={reward} />

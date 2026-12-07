@@ -3,7 +3,7 @@
 /**
  * 今日概览首屏的开发预览：用设计稿样本（fixtures.ts）渲染首页四块，供和设计稿同宽截图对比。
  * 只在开发环境出现（page.tsx 在生产 notFound，外壳在 shell-switch.tsx 只对开发环境放行这条路径）。
- * 网址参数：?state=data|zero|outflow|noreport|midnight|report-unpublished|deposit-only|withdraw-only &period=today|week|month|all &theme=light|dark。
+ * 网址参数：?state=data|zero|outflow|noreport|midnight|report-unpublished|deposit-only|withdraw-only|edges &period=today|week|month|all &theme=light|dark。
  */
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -18,6 +18,8 @@ import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeYester
 import { FUND_EXPLAIN, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
 import type { PendingRow } from "@/app/_console/command-center/pending";
 import type { Block } from "@/app/_console/command-center/use-block";
+import { HOME_METRIC_TARGETS } from "@/app/_console/command-center/home-links";
+import type { PendingFailure } from "@/app/_console/command-center/pending";
 import { HOME_FIXTURES } from "./fixtures";
 
 type Flow = { amt: string; prev: string | null; count: number };
@@ -31,7 +33,8 @@ type Period = {
 type Trend = { date: string; weekday: string; net: string; status: string };
 type State = {
   loaded: string;
-  pending: { items: { title: string; sub?: string; owner: string; href: string }[]; fundSafety: string; emptyText: string };
+  /** failed 的一项是读取失败行：name 和 reason，按首页同样的写法和重试。 */
+  pending: { items: { title?: string; sub?: string; owner?: string; href?: string; failed?: boolean; name?: string; reason?: string }[]; fundSafety: string; emptyText: string };
   yesterday: { date: string; weekday: string; net: string; status: string; asOf: string; trend: Trend[]; activity: { name: string; from: string; to: string; day: number; days: number } | null } | null;
   business: Record<B0SummaryPeriod, Period>;
   current: { dev: { running: number; waiting: number; stopped: number; other: number; total: number }; withdrawProcessing: number; exchangeQueue: { depth: number; hours: number | null }; rewardPending: { people: number; items: number } };
@@ -45,7 +48,7 @@ type Variant = {
 type Root = { shell: { operator: string; phase: string }; states: Record<string, State>; variants: Record<string, Variant> };
 const FX = HOME_FIXTURES as unknown as Root;
 
-const STATES = ["data", "zero", "outflow", "noreport", "midnight", "report-unpublished", "deposit-only", "withdraw-only"] as const;
+const STATES = ["data", "zero", "outflow", "noreport", "midnight", "report-unpublished", "deposit-only", "withdraw-only", "edges"] as const;
 const PERIOD_KEYS: readonly B0SummaryPeriod[] = ["today", "week", "month", "all"];
 
 function dataset(name: string): State {
@@ -76,7 +79,9 @@ function businessData(state: State, period: B0SummaryPeriod): HomeBusinessData {
 function yesterdayData(y: NonNullable<State["yesterday"]>): HomeYesterday {
   return {
     date: mmdd(y.date), weekday: y.weekday, net: y.net, status: y.status === "partial" ? "partial" : "full", asOf: y.asOf,
-    trend: y.trend.map((t) => ({ date: mmdd(t.date), weekday: t.weekday, net: t.net, status: t.status === "partial" ? "partial" : "full" })),
+    // 样本的走势是连续的日子、最后一天是昨天：和首页一样按日子放进 7 格，并给实际起止。
+    trend: y.trend.map((t, index) => ({ date: mmdd(t.date), weekday: t.weekday, net: t.net, status: t.status === "partial" ? "partial" : "full", dayIndex: 7 - y.trend.length + index })),
+    trendRange: y.trend.length ? { from: mmdd(y.trend[0].date), to: mmdd(y.trend[y.trend.length - 1].date) } : undefined,
     activity: y.activity && { ...y.activity, from: mmdd(y.activity.from), to: mmdd(y.activity.to) },
   };
 }
@@ -104,7 +109,10 @@ export function HomePreview() {
     sales: true, newUsers: true, activeUsers: true,
   };
   const clock = state.loaded.split(" ")[0];
-  const rows: PendingRow[] = state.pending.items.map((item, index) => ({ key: String(index), title: item.title, sub: item.sub, owner: item.owner as PendingRow["owner"], href: item.href }));
+  const rows: (PendingRow | PendingFailure)[] = state.pending.items.map((item, index) => item.failed
+    ? { key: String(index), name: item.name!, reason: item.reason, onRetry: () => undefined }
+    : { key: String(index), title: item.title!, sub: item.sub, owner: item.owner as PendingRow["owner"], href: item.href });
+  const failures = state.pending.items.filter((item) => item.failed).length;
   const fund = <HomeFund text={state.pending.fundSafety} explain={FUND_EXPLAIN} />;
   const c = state.current;
 
@@ -127,8 +135,9 @@ export function HomePreview() {
             />
             <HomeBento
               pendingMode={rows.length ? "busy" : "calm"}
-              business={<HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={businessData(state, period)} loading={false} error={null} onRetry={() => undefined} show={show} reserveFlowsBelow />}
-              pending={<HomePending rows={rows} failures={0} loading={false} fund={fund} calmText={state.pending.emptyText} />}
+              business={<HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={businessData(state, period)} loading={false} error={null} onRetry={() => undefined} show={show} reserveFlowsBelow
+                hrefs={{ deposits: HOME_METRIC_TARGETS.deposits.path, withdrawals: HOME_METRIC_TARGETS.withdrawals.path, net: HOME_METRIC_TARGETS.net.path, sales: HOME_METRIC_TARGETS.sales.path, registrations: HOME_METRIC_TARGETS.registrations.path, active: HOME_METRIC_TARGETS.active.path }} />}
+              pending={<HomePending rows={rows} failures={failures} loading={false} fund={fund} calmText={state.pending.emptyText} />}
               yesterday={canReadDailyReport && state.yesterday ? <HomeYesterdayCard report={yesterdayData(state.yesterday)} href={reportHref} /> : undefined}
               current={<HomeCurrent
                 clock={clock}
@@ -137,7 +146,7 @@ export function HomePreview() {
                 exchange={ready({ depth: c.exchangeQueue.depth, estimateHours: c.exchangeQueue.hours })}
                 referral={ready(c.rewardPending.people)}
                 promotion={ready(c.rewardPending.items)}
-                hrefs={{ devices: "/devices/ops", withdraw: "/finance/withdrawals", exchange: "/finance-products/exchange", reward: "/growth/referral-rewards" }}
+                hrefs={{ devices: "/devices/ops", withdraw: "/finance/withdrawals", exchange: "/finance-products/exchange", reward: "/growth/referral-rewards", promotion: HOME_METRIC_TARGETS.promotion.path }}
               />}
             />
             <div className="cc-folds">

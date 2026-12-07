@@ -388,6 +388,14 @@ export default function CommandCenter() {
             onRetry={business.reload}
             show={{ deposits: blocks.deposits, withdrawals: blocks.withdrawals, sales: blocks.sales, newUsers: blocks.newUsers, activeUsers: blocks.activeUsers }}
             reserveFlowsBelow={blocks.netFlow}
+            hrefs={{
+              deposits: homeMetricHref("deposits", reach),
+              withdrawals: homeMetricHref("withdrawals", reach),
+              net: homeMetricHref("net", reach),
+              sales: homeMetricHref("sales", reach),
+              registrations: homeMetricHref("registrations", reach),
+              active: homeMetricHref("active", reach),
+            }}
           />
         ) : undefined}
         pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} fund={fund} calmText={calmText} />}
@@ -408,6 +416,7 @@ export default function CommandCenter() {
               withdraw: withdrawHref,
               exchange: homeMetricHref("exchange", reach),
               reward: homeMetricHref(blocks.referralRewards ? "referral" : "promotion", reach),
+              promotion: homeMetricHref("promotion", reach),
             }}
           />
         ) : undefined}

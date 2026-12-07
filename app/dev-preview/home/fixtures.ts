@@ -2,6 +2,8 @@
  * 首页 v3 开发预览的样本，照抄设计稿 daily-report/proto/fixtures.json（2026-12-08，probe-home 已核对）。
  * 只给 /dev-preview/home 用，不进首页：真实首页的数一律来自接口。
  * 另加两个单边资金样本（跟进 impl-home-look-1 第 1 条）：只有入金读权、只有提现读权。
+ * edges（look-home-2）：日报只有 4 天（统计从 12-03 起）、366 天的长活动、待处理 7 行且余项里有一项读取失败。
+ * 净入金入金和提现都为 0 的样本就是 zero。
  */
 export const HOME_FIXTURES = {
   "shell": {
@@ -1072,6 +1074,107 @@ export const HOME_FIXTURES = {
               "reason": "ALL_TIME_ACTIVE_NOT_PROVIDED"
             }
           }
+        }
+      }
+    },
+    "edges": {
+      "base": "data",
+      "access": {
+        "finance_d1_read": true,
+        "finance_d2_read": true,
+        "supportScopedReader": false,
+        "b6Menu": true
+      },
+      "state": {
+        "pending": {
+          "limit": 5,
+          "items": [
+            {
+              "title": "待审批操作 3 条",
+              "sub": "最早一条：停用账号 · 请在审批详情核对",
+              "owner": "其他",
+              "href": "/platform/audit"
+            },
+            {
+              "title": "待审核提现 2 笔",
+              "owner": "财务",
+              "href": "/finance/withdrawals?status=REVIEW_PENDING"
+            },
+            {
+              "title": "客服待跟进 15 位",
+              "owner": "客服",
+              "href": "/service/overview?view=todo&entry=overview"
+            },
+            {
+              "title": "设备出错重试中 6 台",
+              "owner": "设备",
+              "href": "/devices/ops?simState=ERROR",
+              "sub": "系统每 30 秒自动重试，持续出错看设备详情"
+            },
+            {
+              "title": "旧任务未结清 5 台",
+              "sub": "结清前不接新单，先核对旧任务",
+              "owner": "设备",
+              "href": "/devices/ops?simState=LEGACY_PENDING"
+            },
+            {
+              "title": "设备等待配置 3 台",
+              "owner": "设备",
+              "href": "/devices/ops?simState=WAITING_CONFIG",
+              "sub": "没有可用任务，去任务池核对"
+            },
+            {
+              "failed": true,
+              "name": "越南盾充值待人工复核",
+              "reason": "网络超时，没有拿到结果"
+            }
+          ],
+          "fundSafety": "资金安全：正常，可覆盖 1 年以上",
+          "emptyText": "一切正常，没有要你处理的事"
+        },
+        "yesterday": {
+          "date": "12-06",
+          "weekday": "周日",
+          "net": "101385.131623",
+          "status": "full",
+          "trend": [
+            {
+              "date": "12-03",
+              "weekday": "周四",
+              "net": "215802.39",
+              "status": "full"
+            },
+            {
+              "date": "12-04",
+              "weekday": "周五",
+              "net": "-21978.026",
+              "status": "full"
+            },
+            {
+              "date": "12-05",
+              "weekday": "周六",
+              "net": "73201.5361",
+              "status": "full"
+            },
+            {
+              "date": "12-06",
+              "weekday": "周日",
+              "net": "101385.131623",
+              "status": "full"
+            }
+          ],
+          "activity": {
+            "name": "年度会员成长计划",
+            "from": "05-26",
+            "to": "05-26",
+            "day": 195,
+            "days": 366
+          },
+          "timezone": "Asia/Shanghai",
+          "statisticsStart": "2026-12-03",
+          "from": "2026-11-30",
+          "to": "2026-12-06",
+          "asOf": "2026-12-07T00:00:00+08:00"
         }
       }
     },
