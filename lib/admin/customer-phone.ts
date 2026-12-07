@@ -187,7 +187,7 @@ export function c1KeywordQuery(value: string, access: CustomerPhoneAccess | null
   if (USER_CODE.test(keyword)) throw new Error("CUSTOMER_FILTER_INVALID");
   if (!isPossibleCustomerPhone(keyword)) return { keyword };
   if (canSearchCustomerPhone(access, "C1_PROFILES")) {
-    if (isPhoneKeyword(keyword) || (DIGITS.test(keyword) && keyword.length <= 15)) return { keyword };
+    if (keyword.length <= 32 && (isPhoneKeyword(keyword) || (DIGITS.test(keyword) && keyword.length <= 15))) return { keyword };
     throw new Error("CUSTOMER_FILTER_INVALID");
   }
   if (/^[0-9]{1,12}$/.test(keyword)) return { userId: keyword };

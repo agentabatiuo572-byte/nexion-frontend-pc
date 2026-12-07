@@ -1179,7 +1179,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
 
   const accountOptions = accounts.records.map((account) => ({
     value: accountId(account) || text(account.userNo),
-    label: <><span data-mono>{text(account.userNo)}</span> · {operatorNicknameText(text(account.nickname))}</>,
+    label: <><span className="cust-num" data-mono>{text(account.userNo)}</span> · {operatorNicknameText(text(account.nickname))}</>,
     extra: (() => { const id = customerIdentityDisplay(account, phoneAccess); return id.kind === "full" || id.kind === "masked" ? <span className="cust-num" data-mono="">{id.value}</span> : undefined; })(),
     disabled: !accountId(account),
   }));
