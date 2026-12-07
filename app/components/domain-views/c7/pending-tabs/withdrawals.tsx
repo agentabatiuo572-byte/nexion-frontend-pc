@@ -47,7 +47,6 @@ const TEXT = {
 
 /** 地址按 TX-29 写前 6 位…后 4 位，全文给悬停和复制。 */
 const shortAddress = (address: string) => address.length > 12 ? `${address.slice(0, 6)}…${address.slice(-4)}` : address;
-const cardNo = (value: string) => value.replace(/\s+/g, "").replace(/(\d{4})(?=\d)/g, "$1 ");
 const feeText = (row: Row) => feeParts(row).map((fee) => `${amountDisplay(fee.value)} ${fee.unit}`).join(" + ") || "0";
 /** 退回回到余额的：提现金额（USDT）和抵扣手续费用掉的 UVT（PRD 第 4 节提现、第 6.3 节）。 */
 const refundText = (row: Row) => zero(row.feeUvt)
@@ -260,7 +259,8 @@ function WithdrawalDrawer({ row, position, total, canWrite, reloadKey, nav, onCl
             {bank ? (
               <>
                 <Fact k="户名">{row.accountName ?? "—"}</Fact>
-                <Fact k="卡号">{row.accountNo ? <CopyValue label="卡号" value={row.accountNo}><span data-mono="">{cardNo(row.accountNo)}</span></CopyValue> : "—"}</Fact>
+                {/* 银行卡只显示脱敏尾号、不给复制（TX-30），写法同操作记录。 */}
+                <Fact k="卡号">{row.accountNo ? `尾号 ${row.accountNo.replace(/\s+/g, "").slice(-4)}` : "—"}</Fact>
               </>
             ) : (
               <Fact k="地址">{row.address ? <CopyValue label="地址" value={row.address}><span data-mono="" title={row.address}>{shortAddress(row.address)}</span></CopyValue> : "—"}</Fact>

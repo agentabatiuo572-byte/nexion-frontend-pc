@@ -1082,8 +1082,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     </StatBand>
 
     <FilterBar
-      // 分段独占一行：1024 下和搜索框、三个按钮排一行放不下，「清除筛选」会单个掉到下一行。
-      scope={<div className="rd-filter-scope-row"><Segments label="用户状态快捷筛选" value={applied.seg} onChange={changeSeg}
+      // 含机器人和分段独占一行：1024 下和搜索框、三个按钮排一行放不下，「清除筛选」会单个掉到下一行。
+      scope={<div className="rd-filter-scope-row">
+        {/* 「含机器人」是范围控件：勾上立即重查（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
+        <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>
+        <Segments label="用户状态快捷筛选" value={applied.seg} onChange={changeSeg}
         items={[
           { value: "all" as Seg, label: "全部" },
           { value: "frozen" as Seg, label: "冻结、受限、封禁" },
@@ -1163,8 +1166,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           onChange={(event) => setDraftKeyword(event.target.value)} />
       </FilterField>
       <Explain label="搜索支持什么" content={phoneSearch ? SEARCH_EXPLAIN_PHONE : phoneAccess?.status === "ready" && !phoneAccess.full ? SEARCH_EXPLAIN_NO_FULL : SEARCH_EXPLAIN_CODE} />
-      {/* 范围控件，勾上立即重查（ST-16）；默认不含，清除筛选回到不含（ST-21、ST-22）。 */}
-      <Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} />
     </FilterBar>
 
     {/* 整页资金都没加载出来（每行资金块都是 ERROR）：表格上方一条提示，格子里只写弱字（ST-34、ST-40，决定 11）。 */}

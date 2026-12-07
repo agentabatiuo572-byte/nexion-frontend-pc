@@ -158,7 +158,8 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
           <>
             <Facts>
               <Fact k={T.accountName}>{card.accountName}</Fact>
-              <Fact k={T.accountNo}><CopyValue label="卡号" value={digitsOf(card.accountNo)}><span data-mono="">{cardNo(card.accountNo)}</span></CopyValue></Fact>
+              {/* 银行卡只显示脱敏尾号、不给复制（TX-30），写法同操作记录。 */}
+              <Fact k={T.accountNo}>{`尾号 ${digitsOf(card.accountNo).slice(-4)}`}</Fact>
               <Fact k={T.effectiveAt}>{formatBusinessTimeCompact(card.effectiveAt)}</Fact>
             </Facts>
             {canWrite && card.inUse && <p className="c7-withdrawals-why">{T.cardInUse}</p>}

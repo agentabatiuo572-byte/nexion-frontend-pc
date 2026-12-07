@@ -883,7 +883,7 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
   const kindOptions = [{ value: "", label: "全部类型" }, ...(data?.commissionKinds ?? []).map((item) => ({ value: item.key, label: KIND_LABELS[item.key] ?? item.lbl }))];
   const statusOptions = [{ value: "", label: "全部状态" }, ...STATUS_ORDER.map((item) => ({ value: item, label: STATUS_META[item].name }))];
   const currencyOptions = [{ value: "", label: "全部币种" }, { value: "USDT", label: "USDT" }, { value: "UVT", label: "UVT" }];
-  const moreCount = Number(!!applied.currency) + Number(!!applied.cohort) + Number(!!applied.includeRobots);
+  const moreCount = Number(!!applied.kind) + Number(!!applied.currency) + Number(!!applied.cohort);
   const recordCounts = loading && data ? "正在更新，暂不能查询或处理"
     : data ? data.total === events.length ? `共 ${data.total.toLocaleString("en-US")} 笔 · 时间为${zoneNote()}` : `共 ${data.total.toLocaleString("en-US")} 笔符合条件 · 这一批 ${events.length} 笔 · 时间为${zoneNote()}` : undefined;
 
@@ -893,13 +893,17 @@ export function F5Audit({ ctx }: { ctx: FViewCtx }) {
         result={draftChanged ? "条件未应用" : undefined}
         applied={appliedChips.length ? appliedChips : undefined}
         notice={userQueryError ? "查询条件有误：请填用户编码或正整数系统编号。这次没有查询。" : undefined}
-        more={<>
-          <FilterField label="币种"><Select aria-label="全部币种" value={currency} onChange={setCurrency} options={currencyOptions} /></FilterField>
-          <FilterField label="注册月份"><Input aria-label="用户群" type="month" title="按收款用户的注册月份筛选" value={cohort} onChange={(event) => setCohort(event.target.value)} /></FilterField>
+        // 主条露出含机器人、状态和用户三个（ST-15）：批量补发只认已冲正、「看待追回」也落在状态上，所以状态留在外面；类型在上面的奖种卡也能点选，收进「更多筛选」。
+        scope={<>
+          {/* 「含机器人」是范围控件：勾上立即重查（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
           <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => toggleIncludeRobots(event.target.checked)} /></FilterField>
         </>}
+        more={<>
+          <FilterField label="奖励类型"><Select aria-label="奖励类型" value={kind} onChange={setKind} options={kindOptions} /></FilterField>
+          <FilterField label="币种"><Select aria-label="全部币种" value={currency} onChange={setCurrency} options={currencyOptions} /></FilterField>
+          <FilterField label="注册月份"><Input aria-label="用户群" type="month" title="按收款用户的注册月份筛选" value={cohort} onChange={(event) => setCohort(event.target.value)} /></FilterField>
+        </>}
         moreCount={moreCount}>
-        <FilterField><Select aria-label="奖励类型" value={kind} onChange={setKind} options={kindOptions} /></FilterField>
         <FilterField><Select aria-label="奖励状态" value={status} onChange={setStatus} options={statusOptions} /></FilterField>
         <FilterField grow><Input aria-label="用户编码或系统编号" placeholder="用户编码或系统编号" value={userId} onChange={(event) => { setUserId(event.target.value); setUserQueryError(false); }} /></FilterField>
       </FilterBar>

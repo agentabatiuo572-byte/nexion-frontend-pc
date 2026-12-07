@@ -297,26 +297,30 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
     </StatBand>
 
     <FilterBar
-      // 分组和细分状态是范围，选了就生效，放在左边（ST-16 第 1 行，同 D2 的状态下拉）；搜索词、下单日期和专属客服是条件，点「查询」或回车才生效。
+      // 含机器人、分组和细分状态是范围，选了就生效（ST-16 第 1 行，同 D2 的状态下拉）；搜索词、下单日期和专属客服是条件，点「查询」或回车才生效。
+      // 主条露出含机器人、分组和搜索框三个（ST-15、01-附录 E4 第一层「搜索和状态分段」）；细分状态、日期和专属客服收进「更多筛选」，细分状态选了照样立即生效。
       scope={<>
+        {/* 「含机器人」是范围控件：勾上立即重查、回第 1 页（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
+        <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>
         <Segments label="订单状态分组" value={query.group} items={segments} onChange={(group) => ctx.updateE4Query({ group, state: "" })} />
-        <FilterField>
+      </>}
+      more={<>
+        <FilterField label="订单状态">
           {currentGroup
             ? <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.states.map(statusOption)]} />
             : <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: "全部状态" }]} groups={ORDER_STATE_GROUPS.map((group) => ({ label: group.label, options: group.states.map(statusOption) }))} />}
         </FilterField>
-      </>}
-      // 主条已有分组、细分状态和搜索框三个，日期和专属客服出现时收进「更多筛选」（ST-15）。
-      more={(customerFilterOn || delivered || showAdvisor) && <>
-        <CustomerFilterField inMore list="E4_ORDERS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
+        {(customerFilterOn || delivered || showAdvisor) && <CustomerFilterField inMore list="E4_ORDERS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
         {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期"
           listHint="在「显示更多列」打开「下单时间」可以对照。" />}
         {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </>}
-      moreCount={orderScope.count + Number(!!customerFilter.value)}
+      moreCount={orderScope.count + Number(!!customerFilter.value) + Number(query.state !== "")}
       // 搜索框里可能是还没查的草稿，已生效的搜索词在条件条上写出来，可以单独移除（ST-15、ST-18，同 D2）。
       applied={[
         ...(query.keyword ? [{ key: "keyword", label: `订单号 / 商品：${query.keyword}`, onRemove: () => { ctx.setE4KeywordInput(""); ctx.updateE4Query({ keyword: "", page: 1 }); } }] : []),
+        // 细分状态收在「更多筛选」里，收起时靠条件条看得见、能单独移除（ST-15）。
+        ...(query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : []),
         ...customerFilterChip(customerFilter, () => ctx.updateE4Query({ page: 1 })),
         ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
           ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
@@ -339,8 +343,6 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
         customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
     >
       <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
-      {/* 范围控件，勾上立即重查、回第 1 页（ST-16）；默认不含，清除筛选回到不含（ST-21、ST-22）。和 C1 一样放在主条：第 4 个露出的筛选，因为机器人行只能靠它看到（ST-15 超限说明）。 */}
-      <Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} />
     </FilterBar>
 
     <Panel flush icon={ClipboardList} tone="role-2" title={currentGroup ? `${currentGroup.label}的订单` : "全部订单"} explain="点一行看到哪一步、下一步做什么" actions={<ColumnPicker columns={pickerColumns} />}>

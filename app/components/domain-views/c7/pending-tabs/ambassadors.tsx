@@ -111,9 +111,9 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
               <Th sticky="start">机器人</Th>
               <Th>城市</Th>
               <Th>活动日期</Th>
-              <Th align="right">预算</Th>
               <Th>类别</Th>
               <Th>材料</Th>
+              <Th align="right">预算</Th>
               <Th>提交时间</Th>
               <Th sticky="end">操作</Th>
             </tr></thead>
@@ -123,9 +123,9 @@ export function C7PendingAmbassadorsTab({ reloadKey, canWrite, onDecided }: C7Pe
                   <Td sticky="start"><Cell main={row.nickname} sub={<span data-mono="">{row.userNo}</span>} title={row.nickname} /></Td>
                   <Td><Cell main={row.city} title={row.city} /></Td>
                   <Td><Cell num main={row.eventDate} /></Td>
-                  <Td align="right"><Cell num main={<><span className={zero(row.budgetUsdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountDisplay(row.budgetUsdt)}</span><span className="rd-weak"> USDT</span></>} /></Td>
                   <Td><Cell main={ambassadorBucketLabel(row.bucket)} /></Td>
                   <Td><Cell main={ambassadorMaterialStateLabel(row.materialState)} /></Td>
+                  <Td align="right"><Cell num main={<><span className={zero(row.budgetUsdt) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountDisplay(row.budgetUsdt)}</span><span className="rd-weak"> USDT</span></>} /></Td>
                   <Td><ListTime value={row.submittedAt} /></Td>
                   <Td sticky="end"><Button size="sm" onClick={() => setOpenId(row.applicationId)}>{canWrite ? TEXT.handle : TEXT.view}</Button></Td>
                 </Tr>
