@@ -3,6 +3,8 @@
 /* 等级条在左、当前等级和来源在右，一行铺满面板（DT-27、VS-67）；容器窄时上下排。 */
 .c7-rank-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-4) var(--rd-space-7); }
 .c7-rank-body > .rd-levelstrip { flex: 0 1 560px; min-width: 320px; max-width: 560px; }
+/* 团队等级是「等级」类信息，用角色三紫（VS-17）；档位带只用槽位色（VS-49、VS-40），所以已到的格用图表三，不用组件默认的金色等级色阶。 */
+.c7-rank-body .rd-levelstrip-cell[data-on] { --fill: var(--rd-chart-3); }
 .c7-rank-kv { flex: 1 1 320px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-3) var(--rd-space-5); margin: 0; }
 .c7-rank-kv dt { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .c7-rank-kv dd { margin: var(--rd-space-1) 0 0; min-height: 32px; display: flex; align-items: center; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; color: var(--rd-text); }
