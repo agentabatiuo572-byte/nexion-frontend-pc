@@ -314,10 +314,10 @@ const LIMIT = 5;
  * 待处理：每行一件事和一个入口，只跳转（PG-41）。最多 5 行，其余写一行「其余 N 项」，不折叠（DP-03）。
  * 没有待办时收成一行确认条；读不到的来源写失败和重试，不计件数（合同第 3 条）。
  */
-/** 余项一行里的失败原因：只留第一句，去掉「请重试」这类话（旁边就是重试按钮）；什么都不剩就不写原因。 */
+/** 余项一行里的失败原因：只留第一句，去掉「请重试」「请稍后再查」这类话（旁边就是重试按钮）；什么都不剩就不写原因。 */
 function restReason(reason?: string) {
-  const first = reason?.split(/[。；;！!？?]/)[0].replace(/[，,][^，,]*(?:重试|再试)[^，,]*/g, "").trim();
-  return first && !/重试|再试/.test(first) ? `${first} · ` : "";
+  const first = reason?.split(/[。；;！!？?]/)[0].replace(/[，,][^，,]*(?:重试|再试|稍后)[^，,]*/g, "").trim();
+  return first && !/重试|再试|稍后/.test(first) ? `${first} · ` : "";
 }
 
 export function HomePending({ rows, failures, loading, fund, calmText = "一切正常，没有要你处理的事" }: {
