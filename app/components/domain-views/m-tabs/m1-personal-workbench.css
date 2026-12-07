@@ -70,9 +70,14 @@
 .m1-identity>.m1-identity-line>.avatar-control-button{margin-left:auto}
 .m1-identity>.rd-fold,:root[data-theme="light"] .m1-identity>.rd-fold{border-top:1px solid var(--rd-line);border-radius:0 0 var(--rd-radius-panel) var(--rd-radius-panel);background:none;box-shadow:none}
 /* Recent conversations: the customer name is a left-aligned text button on the fold's left edge. */
-.m1-recent-list>li>.rd-btn{justify-self:start;max-width:100%;height:auto;padding-inline:0;place-items:center start;color:var(--rd-text);font-weight:500}
-.m1-recent-list>li>.rd-btn .rd-btn-face{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
+.m1-recent-list>li>.rd-btn,.m1-recent-list>li>.c7-robot-named>.rd-btn{justify-self:start;max-width:100%;height:auto;padding-inline:0;place-items:center start;color:var(--rd-text);font-weight:500}
+.m1-recent-list>li>.rd-btn .rd-btn-face,.m1-recent-list>li>.c7-robot-named>.rd-btn .rd-btn-face{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;display:block}
 .m1-recent-list>li:last-child{border-bottom:0}
+/* 机器人客户：名字和「机器人」标签排在同一格，名字太长时省略名字，标签不缩（画板 15a 的行写法）。 */
+.m1-recent-list>li>.c7-robot-named{justify-self:start;min-width:0}
+:is(.m1-recent-list,.m1-customer-name) .c7-robot-named .rd-btn{min-width:0}
+:is(.m1-recent-list,.m1-customer-name) .c7-robot-named .rd-btn-face{max-width:100%}
+:is(.m1-recent-list,.m1-customer-name) .c7-robot-named>.c7-robot-badge{flex:none}
 /* Figures inside the second-layer folds: label over a heavier value, all tiles one weight. */
 .m1-tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:12px;margin:0 0 12px;padding:0;list-style:none}
 .m1-tiles>li{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0;padding:12px 16px;border-radius:var(--rd-radius-control);background:var(--rd-panel-inner)}
