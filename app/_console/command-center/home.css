@@ -1,6 +1,6 @@
 /*
  * 今日概览首屏（v3.1 设计稿 home-v3.1.html，用户 2026-12-08 选定）。
- * 有待办：「待处理 | 昨日日报」一行，下面「经营数据」「当前存量」两个域，<1860 上下叠、≥1860 并排（内容最宽 1840，居中）。
+ * 有待办：「待处理 | 昨日日报」一行，下面「经营数据」「当前存量」两个域上下叠（内容区同全站最宽 1520，居中）。
  * 没有待办：确认条在最上，昨日日报落到两个域下面通栏；没有日报权限时整块收起，不留空位。
  * 外卡 16px 圆角 + 1px 细边；卡内子舱一律 border: 0，靠底色分层（DESIGN-CORE 铁律 1）。
  * 颜色、圆角、阴影取全站 v3.1 token（tokens.css 的 --rd-surface / --rd-ink / --rd-spine-* …）；稿里的字号档只在这一页定义（--hm-n*、--hm-fs-*）。
@@ -11,10 +11,6 @@
   --hm-n34: 34px; --hm-n30: 30px; --hm-n28: 28px; --hm-n26: 26px; --hm-n22: 22px; --hm-n20: 20px; --hm-n18: 18px;
   --hm-fs-day: 40px; --hm-fs-t: 13.5px; --hm-fs-s: 11.5px; --hm-fs-xs: 11px; --hm-fs-axis: 10.5px;
 }
-
-/* ───── 宽度三档：1554 主布局铺满；≥1860 居中限宽 1840 ───── */
-.content-shell:has(.hm-page) { max-width: none; }
-@media (min-width: 1860px) { .content-shell:has(.hm-page) { max-width: 1840px; } }
 
 /* 页头右侧：阶段胶囊、加载时刻、刷新 */
 .hm-meta { display: flex; align-items: center; gap: 12px; white-space: nowrap; color: var(--rd-ink-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
@@ -90,17 +86,9 @@ a.hm-pn { text-decoration: none; }
 .hm-bento { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); align-items: stretch; }
 .hm-cur-grid { flex: 1; display: grid; gap: 16px; grid-template-columns: minmax(0, 1.25fr) minmax(340px, 1fr); }
 .hm-cur-grid[data-n="1"] { grid-template-columns: minmax(0, 1fr); }
-@media (min-width: 1860px) {
-  .hm-top { grid-template-columns: minmax(520px, .76fr) minmax(0, 1.24fr); }
-  .hm-top .hm-todos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .hm-bento:not([data-single]) { grid-template-columns: minmax(0, 1.62fr) minmax(420px, 1fr); }
-  .hm-bento:not([data-single]) .hm-cur-grid { display: flex; flex-direction: column; }
-}
 
 /* ───── 昨日日报：日期书脊 | 净入金 | 近 7 天柱图（整卡进经营日报） ───── */
 .hm-brief:not([data-state]) { display: grid; grid-template-columns: 166px minmax(256px, 1fr) minmax(256px, 1.06fr); gap: 14px; padding: 12px; align-items: stretch; transition: border-color .15s, box-shadow .15s; }
-/* ≥1860 的分栏要写在通用声明之后，否则同特异性被上面一行盖住 */
-@media (min-width: 1860px) { .hm-brief:not([data-state]) { grid-template-columns: 180px minmax(286px, 1fr) minmax(350px, 1.14fr); gap: 16px; } }
 /* 窗口窄（1280 带侧栏）时不溢出：一行放不下日报三栏，柱图换到第二行；再窄，待处理和日报上下排 */
 .hm-home { container: hmhome / inline-size; }
 @container hmhome (max-width: 1180px) {
@@ -256,11 +244,10 @@ a.hm-kpi:hover { background: var(--rd-surface-hover); }
 .hm-fund .rd-explain { color: inherit; }
 .hm-fund[data-tone="warn"] { background: var(--rd-amber-soft); border-color: var(--rd-amber-border); color: var(--rd-amber); }
 .hm-todos { flex: 1; display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(60px, auto); align-content: start; }
-/* 只有 1–2 条：按条数排，不留空列；行撑满卡高，不留底部空洞。和日报同排且 <1860 时竖排，副行一行写完 */
+/* 只有 1–2 条：按条数排，不留空列；行撑满卡高，不留底部空洞。和日报同排时竖排，副行一行写完 */
 .hm-top .hm-todos:is([data-n="1"], [data-n="2"]) { align-content: stretch; }
 .hm-top .hm-todos[data-n="1"], .hm-top[data-brief] .hm-todos[data-n="2"] { grid-template-columns: minmax(0, 1fr); }
 .hm-top:not([data-brief]) .hm-todos[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@media (min-width: 1860px) { .hm-top[data-brief] .hm-todos[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .hm-todo { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; min-height: 60px; padding: 9px 11px 9px 14px; border: 0; border-radius: 10px; background: var(--rd-amber-soft); box-shadow: inset 3.5px 0 0 var(--rd-amber-bar); color: inherit; text-decoration: none; transition: filter .14s; }
 a.hm-todo:hover { filter: brightness(.97); }
 [data-theme="dark"] a.hm-todo:hover, :root:not([data-theme="light"]) a.hm-todo:hover { filter: brightness(1.15); }

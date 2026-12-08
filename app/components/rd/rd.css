@@ -1395,9 +1395,9 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 
 /* 配置页（CP-87、CP-88、CP-91、CP-54）：配置项一行一项、一行高，名称和提示图标在左，当前值和动作在右；说明都在气泡里（DP-06）；分组导航和页级状态放在内容旁边。 */
 /* 列由列表定，行用 subgrid 跟着：名称列取这一组最长的名称，最宽 280（再长在 280 里折行），值左对齐成一列紧跟名称，动作贴右边线（VS-65、亲密性：空白不是宽度分配剩下的） */
-.rd-config { --rd-config-value-min: 112px; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(var(--rd-config-value-min), var(--rd-config-value-max)) 88px minmax(0, 1fr); column-gap: 20px; }  /* 末列吃掉剩余宽度：按钮跟着值，分隔线仍通栏 */
+.rd-config { --rd-config-value-min: 112px; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(var(--rd-config-value-min), 1fr) minmax(88px, max-content); column-gap: 20px; }  /* 值列吃掉剩余宽度，动作贴面板右边线，不停在卡片中间 */
 .rd-config > * { grid-column: 1 / -1; }
-.rd-config-row { position: relative; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, var(--rd-config-value-max)) 88px minmax(0, 1fr); align-items: center; gap: 4px 20px; min-height: 44px; padding: 8px 0; border-top: 1px solid var(--rd-line); }  /* VS-72/73 v2：用 1px 细分隔线帮宽配置行对准操作按钮 */
+.rd-config-row { position: relative; display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, 1fr) minmax(88px, max-content); align-items: center; gap: 4px 20px; min-height: 44px; padding: 8px 0; border-top: 1px solid var(--rd-line); }  /* VS-72/73 v2：用 1px 细分隔线帮宽配置行对准操作按钮 */
 .rd-config > .rd-config-row { grid-template-columns: subgrid; }
 .rd-config-row:first-child { padding-top: 0; border-top: 0; }
 .rd-config-row:last-child { padding-bottom: 0; }
@@ -1410,15 +1410,11 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-config-group-title { margin: 0 0 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 500; color: var(--rd-text-2); }
 .rd-config-group > * { grid-column: 1 / -1; }
 /* 同一面板或折叠里叠着几组（组标题 + 列表）：几组共用一套列，值对齐成一列（亲密性：同一块里的设置是一组）。并排的组各有各的父级，不受影响。 */
-:is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) { display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, var(--rd-config-value-max)) 88px minmax(0, 1fr); column-gap: 20px; align-content: start; }
+:is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) { display: grid; grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, 1fr) minmax(88px, max-content); column-gap: 20px; align-content: start; }
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > * { grid-column: 1 / -1; min-width: 0; }
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > .rd-config-group,
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > .rd-config-group > .rd-config { grid-template-columns: subgrid; }
-/* 配置页（内容区封顶 1120，VS-65）里动作贴面板右边线：值和按钮的跨距由 1120 封顶管住，不再让按钮停在卡片中间、右边空一截。D8 通道管理也是配置页，只是总览表铺满，一并按这条排。其余全宽页面里的配置行仍是按钮跟着值。 */
-:where(.content-shell[data-width="narrow"], .rd-config-layout, .d8-tabpanel) .rd-config,
-:where(.content-shell[data-width="narrow"], .rd-config-layout, .d8-tabpanel) .rd-config-row { grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, 1fr) minmax(88px, max-content); }
-:where(.content-shell[data-width="narrow"], .rd-config-layout, .d8-tabpanel) :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) { grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, 1fr) minmax(88px, max-content); }
-.rd-config-layout { container-type: inline-size; max-width: 1120px; } /* 窄档 1120px 根治 D5 配置页 800px 按钮鸿沟，同时保持 P1-right 与面板右边线齐平 */
+.rd-config-layout { container-type: inline-size; }
 .rd-config-grid { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: var(--rd-section-gap); align-items: start; }
 .rd-config-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--rd-section-gap); min-width: 0; }
 .rd-config-groups > * { scroll-margin-top: 48px; }

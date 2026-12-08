@@ -3,7 +3,7 @@
  * 颜色、圆角、阴影都取全站 --rd-* token（tokens.css）；活动的冷石青蓝用离原型最近的全站色（不用紫，VS-110）：
  * 小计行 --rd-act-row，带子 --rd-act-band，带子和小计上的字 --rd-act-ink，区间外延续的虚线 --rd-act-dash（tokens.css，取值同选定稿）。
  * 外卡 1px 细边 16px 圆角；合计行、小计行、带子、气泡卡里的子舱都是 border: 0 的底色块。
- * 宽度：1554 主布局 13 列一屏放下；≥1860 居中限宽 1840（shell.css 的 .content-shell）。
+ * 宽度：1554 主布局 13 列一屏放下；更宽时内容区最宽 1520 居中（globals.css 的 .content-shell，全站同一宽度）。
  */
 
 /* 原型里比全站最小字号档（12px）还小的两档，只在这一页定义（同 home.css 的 --hm-fs-*） */

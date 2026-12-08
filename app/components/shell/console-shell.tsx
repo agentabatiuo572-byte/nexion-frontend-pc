@@ -133,8 +133,6 @@ function PermissionDeniedToast() {
   return null;
 }
 
-/** 配置页（规范 01 页面类型表的 25 页）：内容区封顶 1120、左对齐（VS-65、DESIGN-CORE 铁律 3），其余页面 1840 居中。 */
-const CONFIG_PAGE_IDS = new Set(["A3", "A4", "C6", "D5", "D6", "D7", "E2", "E3", "E6", "F1", "F2", "F3", "F4", "G1", "G2", "G3", "G4", "G7", "H1", "H2", "H3", "H5", "H8", "H9", "M5"]);
 
 /** 只有后台页面挂外壳（会话校验、续会话和外壳的读取都在里面）；404 等非后台路径原样透传。 */
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
@@ -528,7 +526,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
           padding: "var(--admin-gutter)",
         }}
       >
-        <div className="content-shell" data-width={menu && CONFIG_PAGE_IDS.has(menu.id) ? "narrow" : undefined}>
+        <div className="content-shell">
           {maintenanceBanner && (
             <div role="status" className="rd-maintenance">
               <b>平台维护提示已开启</b> · 当前后台可能正在进行维护操作，请谨慎提交高风险变更。

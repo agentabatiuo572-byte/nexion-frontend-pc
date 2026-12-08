@@ -188,10 +188,6 @@ body {
   max-width: 1520px;
   margin: 0 auto;
 }
-/* 三档语义内容宽（DESIGN-CORE v2）：默认保持 1520 兼容旧页，新页按任务选用 narrow / standard / wide */
-.content-shell[data-width="narrow"] { max-width: 1120px; }
-.content-shell[data-width="standard"] { max-width: 1440px; }
-.content-shell[data-width="wide"] { max-width: 1680px; }
 
 /* ============================================================================
    设计稿签名:带 hover 浮层的标签(通俗标签可见 · §锚点/代号收进即时浮层)

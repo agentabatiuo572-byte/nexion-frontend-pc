@@ -168,11 +168,6 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--rd-space-3);
 }
-@media (min-width: 1860px) {
-  .radarpage .b5-quiet-list {
-    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
-  }
-}
 .radarpage .b5-quiet-row {
   display: flex;
   flex-direction: column;
