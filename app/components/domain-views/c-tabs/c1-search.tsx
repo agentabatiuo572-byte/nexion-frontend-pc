@@ -1313,8 +1313,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </thead>
         <tbody>
           {listError ? (
-            <TableMessage columns={columnCount * 2 - 1} role="alert">
-              <span data-proof="c1-list-failed">用户列表加载失败，不显示旧数据：{listError}</span> <Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>
+            <TableMessage columns={columnCount * 2 - 1} role="alert" title="用户列表加载失败">
+              <span data-proof="c1-list-failed">不显示旧数据：{listError}</span> <Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>
             </TableMessage>
           ) : !shown && listLoading ? (
             <TableLoading columns={columnCount * 2 - 1} rows={Math.min(pageSize, 10)} />
