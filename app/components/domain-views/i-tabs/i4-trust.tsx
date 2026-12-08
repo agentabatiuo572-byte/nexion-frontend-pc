@@ -1148,7 +1148,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
   const readOnly = !canDraftTrust && !canPublishStandard && !canPublishSensitive ? `你只能查看；修改需要「${permName("content_i4_write")}」等权限` : undefined;
   const permissionNote = canDraftTrust && !canPublishStandard && !canPublishSensitive ? "你可以写草稿；提交发布、回滚、下架要有发布权限。" : undefined;
   const header = (
-    <PageHeader pageId="I4" title="信任中心" summary="管 App 信任中心的六个版块和四份公司资料。" readOnly={readOnly}
+    <PageHeader pageId="I4" align="summary" title="信任中心" summary="管 App 信任中心的六个版块和四份公司资料。" readOnly={readOnly}
       guideExtra={permissionNote ? <p>{permissionNote}</p> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{readAt} 加载（{businessZone().label}） · 每 10 秒更新<Explain label="数据时间说明" content="打开和点「刷新」时加载；页面开着时每 10 秒自动加载一次。" /></span>}
@@ -1346,7 +1346,7 @@ export function I4Trust({ ctx, errorText }: { ctx: ICtx; errorText?: string | nu
         clearedCount={orderedSections.reduce((sum, s) => sum + (snapshotBlanking(snapshot.view, s.key)?.all ? 0 : snapshotSection(s.key)?.fields.filter((field) => field.cleared).length ?? 0), 0)}
         versionDiff={orderedSections.filter((s) => { const row = snapshotSection(s.key); return row && row.version !== s.v; }).length} />
 
-      <Panel title="用户现在看到的" icon={LayoutList} tone="role-2" sub={!issues.length && (blankedCount > 0 || pendingTrustSectionKeys.size === 0) ? `受管 ${I4_STATS.managedSections} 个` : `受管 ${I4_STATS.managedSections} 个 · 公开中 ${publicCount} 个`}
+      <Panel title="用户现在看到的" sub={!issues.length && (blankedCount > 0 || pendingTrustSectionKeys.size === 0) ? `受管 ${I4_STATS.managedSections} 个` : `受管 ${I4_STATS.managedSections} 个 · 公开中 ${publicCount} 个`}
         explain="按 App 里的顺序排。卡里是当前版的中文内容，读到 App 实际公开的状态后，没公开的项不列出。点卡片看三种语言、历史版本和草稿。">
         {cards.length === 0
           ? <BlockState state="empty" title="没有读到信任版块" detail="没有读到版块，这页不补示例内容。" />

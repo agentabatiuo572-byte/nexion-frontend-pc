@@ -15,8 +15,8 @@ import {
   RefreshCw, Route, ShieldAlert, ShieldCheck, SlidersHorizontal, TriangleAlert, UsersRound,
 } from "lucide-react";
 import {
-  BarList, BlockState, Button, Cell, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListTime, Modal,
-  Notice, NumberInput, PageHeader, Panel, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr,
+  BarList, BlockState, Button, Cell, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListBand, ListTime, Modal,
+  Notice, NumberInput, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr,
 } from "@/app/components/rd";
 import type { JCtx } from "./types";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
@@ -425,7 +425,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
           : alertUnavailable ? "告警阈值读不出，报表里的告警账户算不出来" : !hasData ? exportEmptyReason : undefined;
 
   const header = (
-    <PageHeader pageId="J3" title="篡改防御监控"
+    <PageHeader pageId="J3" align="summary" title="篡改防御监控"
       summary="看系统拦下了多少次篡改请求、打在哪里、哪些账户要处理。"
       actions={<>
         {canExport && (
@@ -722,22 +722,18 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
         onChange={loadWindow} />}
       sort={<span className="rd-filter-result">时间范围管拦截次数、走势、入口、告警账户和导出</span>} />
 
-    <StatBand label="篡改拦截统计" fit>
-      <Stat lead={accountTotal === 0 && totalPath > 0} tone="role-2" icon={ShieldAlert} label={`${W}拦截`} value={num(totalPath)} unit="次" sub={deltaText}
-        explain={`和紧挨着的${PREVIOUS_SPAN[win]}比。前一段为 0 而这段有拦截时没法算百分比。`} />
-      <Stat tone="role-2" icon={CalendarDays} label="近 7 天拦截" value={num(total7d)} unit="次" sub={`日均约 ${num(Math.round(total7d / 7))} 次`}
-        explain="固定看近 7 天，不随时间范围变。日均是 7 天合计除以 7 后四舍五入。" />
-      <Stat tone="role-4" icon={Gauge} label="告警阈值" value={data.alertConfig.threshold?.toString() ?? "读不出"} unit={data.alertConfig.threshold === null ? undefined : "次 / 24 小时"}
-        sub={`风险评分：${feedText(data.alertConfig.feedK4)}`}
-        explain={<>
-          <p>一个账户 24 小时内被拦到这个次数就进告警名单；看 7 天、30 天时门槛按 7 倍、30 倍算。</p>
-          <p>「风险评分：计入」表示新的篡改事件会给账户加风险分；不计入时风险提醒照常收到。</p>
-          <p>「紧急停用开关」页的篡改告警激增规则读的也是这个阈值，那条规则只在这页统计账户，不发通知、不自动关停。</p>
-        </>} />
-    </StatBand>
+    <ListBand label="篡改拦截统计" items={[
+      { key: "window", label: `${W}拦截`, dot: "progress", value: num(totalPath), unit: "次", sub: deltaText, explain: { label: `${W}拦截的口径`, content: `和紧挨着的${PREVIOUS_SPAN[win]}比。前一段为 0 而这段有拦截时没法算百分比。` } },
+      { key: "7d", label: "近 7 天拦截", dot: "neutral", value: num(total7d), unit: "次", sub: `日均约 ${num(Math.round(total7d / 7))} 次`, explain: { label: "近 7 天拦截的口径", content: "固定看近 7 天，不随时间范围变。日均是 7 天合计除以 7 后四舍五入。" } },
+      { key: "threshold", label: "告警阈值", dot: "neutral", value: data.alertConfig.threshold?.toString() ?? "读不出", unit: data.alertConfig.threshold === null ? undefined : "次 / 24 小时", sub: `风险评分：${feedText(data.alertConfig.feedK4)}`, explain: { label: "告警阈值的口径", content: <>
+        <p>一个账户 24 小时内被拦到这个次数就进告警名单；看 7 天、30 天时门槛按 7 倍、30 倍算。</p>
+        <p>「风险评分：计入」表示新的篡改事件会给账户加风险分；不计入时风险提醒照常收到。</p>
+        <p>「紧急停用开关」页的篡改告警激增规则读的也是这个阈值，那条规则只在这页统计账户，不发通知、不自动关停。</p>
+      </> } },
+    ]} />
 
     <div className="rd-split" data-even="">
-      <Panel title="拦截走势" icon={ChartColumn} tone="role-2" sub={`${W} · ${win === "24h" ? "按小时" : "按天"} · ${zone}`}
+      <Panel title="拦截走势" sub={`${W} · ${win === "24h" ? "按小时" : "按天"} · ${zone}`}
         explain="只画有拦截的时段，没有拦截的时段不占位，所以柱子之间的间隔不代表时间长短。都是已被拦下的请求。">
         {!data.hasData || d.pts.length === 0
           ? <BlockState state="empty" title={`${W}没有拦截记录`} detail={coverageComplete ? undefined : "没接入的入口不在统计里。"} />
@@ -749,7 +745,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
           </>}
       </Panel>
 
-      <Panel title="被拦最多的入口" icon={Route} tone="role-2" sub={`${W} · 共 ${num(totalPath)} 次`}
+      <Panel title="被拦最多的入口" sub={`${W} · 共 ${num(totalPath)} 次`}
         explain="按入口统计被拦下的篡改请求，从多到少排。中文名后面是入口的编号；账户数是被拦过的不同账户。">
         {TAMPER_PATHS.length === 0
           ? <BlockState state="empty" title={`${W}没有篡改记录`} />
@@ -767,7 +763,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
     </div>
 
     <div ref={accountsRef} className="j3-accounts">
-      <Panel title="达到告警阈值的账户" icon={UsersRound} tone="role-3" flush
+      <Panel title="达到告警阈值的账户" flush
         sub={alertUnavailable ? `${W} · 阈值读不出` : `${W} · 门槛 ≥ ${num(alertThreshold)} 次 · 共 ${num(accountPager.total)} 个`}
         explain={<>
           <p>{W}内被拦次数达到门槛的账户，按次数从多到少排。本页不冻结账户，处理请去账户操作或多账户排查。</p>

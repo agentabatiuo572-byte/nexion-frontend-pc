@@ -13,7 +13,7 @@ import { eCommandClosureOffer, eCommandClosureRequests } from "@/lib/admin/e-com
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, Globe2, Replace, Unplug, History, ListOrdered, Plus, Radar, RefreshCw, ShieldMinus, Siren, Waypoints } from "lucide-react";
-import { BarList, BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, KeepText, KeyValues, ListTime, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { BarList, BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, KeepText, KeyValues, ListBand, ListTime, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchJ2GeoHitDetails, fetchJ2GeoHitSummary, getJ2PendingCommand, isEmergencyOutcomeUncertain, listJ2PendingCommands, listJ2LegacyCommands, queryJ2Command, jEmergencyRecovery, jEmergencyRetryBlocked, retryJ2Command, type GeoBlockOverview, type GeoCountry, type GeoEndpoint, type GeoHitDetailPage, type GeoHitSummary, type GeoRecentChange, type J2PendingCommand, type J2CommandBody } from "@/lib/admin/j-client";
 import { fundCommandSettled, fundInvestigationAccess, type FundCommandRecord, type FundInvestigationOutcome } from "@/lib/admin/fund-command-investigation";
@@ -420,7 +420,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
   const readOnly = !canCountry && !canEndpoint && !canEdge && !canEmergency;
 
   const header = (actionsSlot?: ReactNode) => (
-    <PageHeader pageId="J2" title="地区访问限制"
+    <PageHeader pageId="J2" align="summary" title="地区访问限制"
       summary="按来访地区封锁 App，或只拦资金和奖励类操作。"
       actions={actionsSlot}
       meta={<span className="rd-toolbar">
@@ -866,7 +866,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
       ? canCountry && <Button disabledReason={contentLoading ? READING : countryWriteUnknown ? "结果未知" : undefined} onClick={() => openListEditor("blocked")}>编辑封锁名单</Button>
       : canCountry && <Button disabledReason={contentLoading ? READING : countryWriteUnknown ? "结果未知" : limitedEditDisabled ? "没有可以加进受限名单的国家：其他国家都已封锁，先从封锁名单去掉" : undefined} onClick={() => openListEditor("limited")}>编辑受限名单</Button>;
     return (
-      <Panel title={blockedList ? "封锁名单" : "受限名单"} icon={blockedList ? Ban : ShieldMinus} tone="role-4"
+      <Panel title={blockedList ? "封锁名单" : "受限名单"}
         sub={`${count(rows.length)} 个国家或地区`}
         explain={explainRows(blockedList ? [
           { k: "管什么", v: "名单里的国家或地区，用户的 App 请求都被拒：注册、登录、浏览、资金操作都不行。" },
@@ -910,7 +910,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
     return <StatusTag tone="ok" explain="不受地区限制；紧急停用开关等其他限制照旧。">不受地区限制</StatusTag>;
   };
   const endpointPanel = (
-    <Panel id="j2-endpoints" title="功能入口规则" icon={Waypoints} tone="role-4" flush
+    <Panel id="j2-endpoints" title="功能入口规则" flush
       sub={`${count(geoEndpoints.length)} 个入口`}
       explain={explainRows([
         { k: "两层怎么合起来", v: "一个请求先看封锁名单，再看这个入口有没有单独封锁，最后看受限名单；先命中哪条就按哪条处理。" },
@@ -978,7 +978,7 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
   const failRate = metricOf("地区解析失败率");
   const unknownSourceHits = [...perSourceHits].filter(([key]) => !edgeSourceLabels[key]);
   const edgePanel = (
-    <Panel id="j2-edge" title="地区识别" icon={Radar} tone="role-other" sub={`现在用 ${currentEdgeLabel}`}
+    <Panel id="j2-edge" title="地区识别" sub={`现在用 ${currentEdgeLabel}`}
       explain={explainRows([
         { k: "怎么识别", v: "按可信边缘代理在请求头里给的国家判断，后台不自己查 IP，也不信用户自报的地区。" },
         { k: "识别不出时", v: "当前识别源给不出国家时，刚切换的 5 分钟内先试旧源；仍给不出或给的不对就拒绝（提示无法确认地区），这类拒绝不算进拦截次数。" },
@@ -1206,17 +1206,14 @@ export function J2GeoBlock({ ctx }: { ctx: JCtx }) {
       {header(emergencyAction || undefined)}
       {recovery}
       {conclusion}
-      <StatBand label="地区限制摘要">
-        <Stat icon={Ban} tone="role-4" label="封锁的国家或地区" value={count(banned.length)} unit="个" explain="用户的 App 请求都被拒；后台、支付回调不受影响。" />
-        <Stat icon={ShieldMinus} tone="role-4" label="受限的国家或地区" value={count(limited.length)} unit="个" explain="能登录浏览，资金和奖励类操作被拒。" />
-        {allHits
-          ? <Stat icon={ListOrdered} tone="role-other" label="近 24 小时拦截" value={count(allHits.totalBlockedEvents)} unit="次" sub={allHits.countryCount === 0 ? "没有拦截" : allHits.countryCount > 20 ? `${count(allHits.countryCount)} 个国家和地区 · 前 20 个 ${count(totalHits)} 次` : `${count(allHits.countryCount)} 个国家和地区`}
-            explain={<><p>滚动 24 小时，不是自然日；只算识别出国家又被拒绝的请求，按次数算，不是人数。</p><p>{allHitsWindow}</p></>} />
-          : <Stat icon={ListOrdered} tone="role-other" label="近 24 小时拦截" value={count(totalHits)} unit="次" sub={hitSummary.state === "error" ? "前 20 个国家合计 · 总数没读到" : "前 20 个国家合计"}
-            explain={<>滚动 24 小时，不是自然日；只算识别出国家又被拒绝的请求，按国家最多算前 20 个，可能比真实总数少。{hitSummary.state === "error" && <>所有国家的合计没读到：{hitSummary.message}</>}</>} />}
-        <Stat icon={Radar} tone={sourceBroken ? "danger" : currentHealth.tone === "ok" ? "role-other" : "warn"} label="地区识别" value={currentHealth.text} sub={currentEdgeLabel}
-          explain={HEALTH_RULE} onOpen={() => document.getElementById("j2-edge")?.scrollIntoView({ block: "start" })} openLabel={`地区识别：${currentEdgeLabel}，${currentHealth.text}，查看识别源`} />
-      </StatBand>
+      <ListBand label="地区限制摘要" items={[
+        { key: "banned", label: "封锁的国家或地区", dot: "danger", value: count(banned.length), unit: "个", explain: { label: "封锁的国家或地区的口径", content: "用户的 App 请求都被拒；后台、支付回调不受影响。" } },
+        { key: "limited", label: "受限的国家或地区", dot: "warn", value: count(limited.length), unit: "个", explain: { label: "受限的国家或地区的口径", content: "能登录浏览，资金和奖励类操作被拒。" } },
+        allHits
+          ? { key: "hits", label: "近 24 小时拦截", dot: "neutral", value: count(allHits.totalBlockedEvents), unit: "次", sub: allHits.countryCount === 0 ? "没有拦截" : allHits.countryCount > 20 ? `${count(allHits.countryCount)} 个国家和地区 · 前 20 个 ${count(totalHits)} 次` : `${count(allHits.countryCount)} 个国家和地区`, explain: { label: "近 24 小时拦截的口径", content: <><p>滚动 24 小时，不是自然日；只算识别出国家又被拒绝的请求，按次数算，不是人数。</p><p>{allHitsWindow}</p></> } }
+          : { key: "hits", label: "近 24 小时拦截", dot: "neutral", value: count(totalHits), unit: "次", sub: hitSummary.state === "error" ? "前 20 个国家合计 · 总数没读到" : "前 20 个国家合计", explain: { label: "近 24 小时拦截的口径", content: <>滚动 24 小时，不是自然日；只算识别出国家又被拒绝的请求，按国家最多算前 20 个，可能比真实总数少。{hitSummary.state === "error" && <>所有国家的合计没读到：{hitSummary.message}</>}</> } },
+        { key: "edge", label: "地区识别", dot: sourceBroken ? "danger" : currentHealth.tone === "ok" ? "ok" : "warn", tone: sourceBroken ? "danger" : currentHealth.tone === "ok" ? "neutral" : "warn", value: currentHealth.text, sub: currentEdgeLabel, explain: { label: "地区识别的口径", content: HEALTH_RULE }, onSelect: () => document.getElementById("j2-edge")?.scrollIntoView({ block: "start" }), openLabel: `地区识别：${currentEdgeLabel}，${currentHealth.text}，查看识别源` },
+      ]} />
       <div className="rd-split" data-even="">
         {listCard("blocked")}
         {listCard("limited")}
