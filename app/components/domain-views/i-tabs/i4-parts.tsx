@@ -198,7 +198,6 @@ export function SectionCard({ card }: { card: SectionCardModel }) {
     <article className="i4-card" data-selected={card.selected ? "" : undefined} data-problem={card.problems.length || card.status.tone === "danger" ? "" : undefined} aria-label={`${card.name}，${card.status.text}`}>
       <header className="i4-card-head">
         <span className="i4-card-no" aria-hidden>{card.index}</span>
-        <IconTile tone="role-2" icon={info?.icon ?? ShieldCheck} size={28} />
         <div className="i4-card-title">
           <h3><button type="button" className="i4-card-open" onClick={card.onOpen}>{card.name}</button></h3>
           <span className="i4-card-meta">当前版本 {card.version || "—"}</span>

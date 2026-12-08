@@ -13,7 +13,7 @@ import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLa
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import Link from "next/link";
 import { Copy, FilePen, FileText, Globe2, History, ListChecks, MapPinned, Plus, RefreshCw, ShieldAlert, ShieldCheck, Users } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, Stat, StatBand, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, IconButton, Input, InlineMeter, InlineRetry, IrreversibleTag, JudgmentPoints, ListBand, ListTime, LocaleTabs, Modal, MoreMenu, Notice, PageHeader, PageTabs, Panel, RecordList, Select, StatusTag, Steps, Table, TableMessage, Td, Textarea, Th, Tr, type JudgmentRow, type StateTone, useTabIds } from "@/app/components/rd";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessClock, businessDay, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { disclosurePublicationIssue, hasStoredDisclosureEnglish } from "@/lib/admin/disclosure-publication-diagnostic";
@@ -201,7 +201,7 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
 
   if (!tabs.length) {
     return <>
-      <PageHeader pageId="I5" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" />
+      <PageHeader pageId="I5" align="summary" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" />
       <BlockState state="denied" title="没有这个页面的查看权限" detail="这个账号读不了风险披露和法律条款，需要超级管理员开通。" />
     </>;
   }
@@ -230,7 +230,7 @@ export function I5Disclosures({ ctx, errorText }: { ctx: ICtx; errorText: string
 
 function DisclosureHeader({ tab, head, readOnly, guideExtra }: { tab: TabKey | null; head?: TabHead; readOnly?: string; guideExtra?: ReactNode }) {
   return (
-    <PageHeader pageId="I5" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" readOnly={readOnly} guideExtra={guideExtra}
+    <PageHeader pageId="I5" align="summary" title="法律条款与风险披露" summary="管风险披露、法律条款和隐私政策的版本。" readOnly={readOnly} guideExtra={guideExtra}
       meta={head && <span className="rd-toolbar">
         {head.readAt && <span>{head.readAt} 加载（{businessZone().label}）{tab === "disclosure" ? <> · 每 10 秒更新<Explain label="数据时间说明" content="打开和点「刷新」时加载；页面开着时每 10 秒自动加载一次。" /></> : <Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" />}</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={head.busy} disabled={head.disabled} onClick={head.refresh}>刷新</Button>
@@ -769,13 +769,13 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
   return <>
     {errorText && <Notice tone="warn" title="数据没有读到最新" action={<Button size="sm" loading={refreshing} onClick={() => void refresh()}>重试</Button>}>{errorText} 下面是上次读到的内容，现在不能修改。</Notice>}
     {conclusion}
-    <StatBand label="风险披露关键数字">
-      <Stat tone="role-3" icon={Users} label="当前版本未确认用户" value={count(stats.staleAckUsers)} unit="人" explain="用户自己在 App 里确认，不是运营待办。" />
-      <Stat tone="role-2" icon={Globe2} label="生效的适用范围" value={effectiveCount} unit="个" explain="已发布、正在生效的适用范围数，已归档的不算。" />
-    </StatBand>
+    <ListBand label="风险披露关键数字" items={[
+      { key: "stale-ack", label: "当前版本未确认用户", dot: "neutral", value: count(stats.staleAckUsers), unit: "人", explain: { label: "当前版本未确认用户的口径", content: "用户自己在 App 里确认，不是运营待办。" } },
+      { key: "effective", label: "生效的适用范围", dot: "ok", value: effectiveCount, unit: "个", explain: { label: "生效的适用范围的口径", content: "已发布、正在生效的适用范围数，已归档的不算。" } },
+    ]} />
 
     {queueFailed && <Notice tone="warn" title="待审批读取失败" action={<InlineRetry onRetry={() => void loadQueue()} />}>审批中的操作这里看不到，到「操作记录与审批」核对。</Notice>}
-    {todoCount > 0 && <Panel title="草稿和待审批" icon={FilePen} tone="role-1" sub={`时间为${businessZone().label}`} flush>
+    {todoCount > 0 && <Panel title="草稿和待审批" sub={`时间为${businessZone().label}`} flush>
         <Table label="草稿和待审批">
           <thead><tr><Th>内容</Th><Th>状态</Th><Th>变更 / 下一步</Th><Th align="right">操作</Th></tr></thead>
           <tbody>
@@ -823,7 +823,7 @@ function DisclosureTab({ ctx, errorText, writes, has, queueNonce, onHead }: { ct
       </div>
     )}
 
-    <Panel title="各适用范围生效版本" icon={MapPinned} tone="role-2" flush explain="用户现在看的版本。适用范围可以是地区或监管机构；适用国家决定哪些用户使用这个版本。确认进度不是运营待办。" actions={canPublish ? <Button size="sm" disabledReason={newMappingBlocked} onClick={() => configMatrix()}>设置生效版本</Button> : undefined}>
+    <Panel title="各适用范围生效版本" flush explain="用户现在看的版本。适用范围可以是地区或监管机构；适用国家决定哪些用户使用这个版本。确认进度不是运营待办。" actions={canPublish ? <Button size="sm" disabledReason={newMappingBlocked} onClick={() => configMatrix()}>设置生效版本</Button> : undefined}>
       {[...issues].map(([code, issue]) => (
         <div className="rd-panel-line" key={code} data-proof="disclosure-publication-issue"><Notice tone="danger" title={`${code} 生效版本有问题`}>{issue}</Notice></div>
       ))}
