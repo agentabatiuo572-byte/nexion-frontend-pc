@@ -76,10 +76,25 @@ export function c7AddDecimal(a: string, b: string) {
   return `${sum < BigInt(0) ? "-" : ""}${scale ? `${digits.slice(0, -scale)}.${digits.slice(-scale)}` : digits}`;
 }
 
-/** 提现方式：「USDT · BEP20」「越南银行卡 · 尾号 6789」。 */
-export const c7WithdrawalMethod = (row: Withdrawal) => row.rail === "BANK"
-  ? `越南银行卡 · 尾号 ${(row.accountNo ?? "").slice(-4)}`
-  : `USDT · ${(row.network ?? "").replace(/^USDT-/, "")}`;
+export const C7_BANK_MISSING = "未选银行";
+
+/** 后端响应是否包含银行字段（区分旧契约省略银行字段与新契约未选银行）。 */
+export const c7HasBankField = (row: Pick<Withdrawal, "bankCode" | "bankName">) =>
+  row.bankName !== undefined || row.bankCode !== undefined;
+
+export const c7BankDisplayName = (row: Pick<Withdrawal, "bankCode" | "bankName">) => {
+  const name = row.bankName?.trim();
+  return name && name !== "ACCOUNT_ROUTED" ? name : C7_BANK_MISSING;
+};
+
+/** 提现方式：「USDT · BEP20」「越南银行卡 · Vietcombank · 尾号 6789」（旧响应省略银行字段时保持「越南银行卡 · 尾号 6789」）。 */
+export const c7WithdrawalMethod = (row: Withdrawal) => {
+  if (row.rail !== "BANK") return `USDT · ${(row.network ?? "").replace(/^USDT-/, "")}`;
+  const tail = `尾号 ${(row.accountNo ?? "").replace(/\s+/g, "").slice(-4)}`;
+  return c7HasBankField(row)
+    ? `越南银行卡 · ${c7BankDisplayName(row)} · ${tail}`
+    : `越南银行卡 · ${tail}`;
+};
 
 /** 手续费：USDT、UVT 哪种不是 0 写哪种（画板写「2.5 UVT」），都是 0 写 0。 */
 export const c7FeeParts = (row: Withdrawal) => [

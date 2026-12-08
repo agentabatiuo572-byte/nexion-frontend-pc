@@ -182,7 +182,7 @@ export function C7WithdrawalsTab() {
                   return (
                     <Tr key={row.withdrawalNo}>
                       <Td><Cell mono main={row.withdrawalNo} /></Td>
-                      <Td><Cell main={c7WithdrawalMethod(row)} /></Td>
+                      <Td><Cell main={<span className="c7-withdrawals-method">{c7WithdrawalMethod(row)}</span>} /></Td>
                       <Td><StatusTag tone={status.tone} icon={status.icon}>{status.label}</StatusTag></Td>
                       <Td align="right"><Cell num main={c7Money(row.amountUsdt, "USDT")} /></Td>
                       <Td align="right"><Cell num main={fee ? c7Money(fee.value, fee.unit) : c7Money("0")} sub={fee2 && c7Money(fee2.value, fee2.unit)} /></Td>

@@ -8,7 +8,7 @@
 import { useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Copy, SlidersHorizontal } from "lucide-react";
-import { BlockState, Button, Change, Drawer, Fact, Facts, Field, IconButton, Input, ListTime, Notice, Panel, Table, TableLoading, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Change, Drawer, Fact, Facts, Field, IconButton, Input, ListTime, Notice, Panel, SearchSelect, Table, TableLoading, Td, Th, Tr, type SearchOption } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import {
@@ -59,10 +59,16 @@ export const C7_PAYOUT_TEXT = {
   cardInUseRejected: "有审核中的银行卡提现，不能替换。先处理那笔提现。", // （加）替换被拒时，照地址那一句
   accountName: "户名",
   accountNameHelp: "和银行卡上的一致",
+  accountNameHelpBank: "和银行卡上的一致，自动转成大写、去掉声调",
   accountNameError: "填户名", // （加）
   accountNo: "卡号",
   accountNoHelp: "只填户名和卡号，不用选银行。",
+  accountNoHelpBank: "选开户银行，再填户名和卡号。",
   accountNoError: "要填 8–24 位数字的卡号", // （加）范围按后端校验
+  bank: "开户银行",
+  bankPlaceholder: "搜索银行名称或简称",
+  bankEmpty: "没有找到这家银行",
+  bankMissing: "未选银行",
   cardSame: "户名和卡号都没改", // （加）
   bankCardSame: "银行、户名和卡号都没改",
   bankRequired: "先选开户银行",
@@ -88,6 +94,8 @@ const shortAddress = (address: string) => address.length > 12 ? `${address.slice
 const digitsOf = (value: string) => value.replace(/\s+/g, "");
 const normalizeAccountName = (value: string) => value.normalize("NFD")
   .replace(/\p{M}/gu, "").replace(/[đĐ]/g, "D").toUpperCase().replace(/\s+/g, " ").trim();
+const foldBankSearch = (value: string) => value.normalize("NFD")
+  .replace(/\p{M}/gu, "").replace(/[đĐ]/g, "d").toLowerCase().trim();
 
 function CopyValue({ label, value, children }: { label: string; value: string; children: ReactNode }) {
   return (
@@ -144,9 +152,18 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
   const { bankDirectoryFailed, bankAccountFailed, readFailure, retryBankCardRead } = c7BankCardReadState(options, accounts, onRetry);
   const payoutReadFailed = bankDirectoryFailed || bankAccountFailed;
   const banks = options && options !== "error" ? options.banks : undefined;
+  const bankRequired = !!banks?.length;
   const effectiveAccounts = accounts && accounts !== "error" ? accounts : lastAccounts.current?.value ?? null;
   const card = accounts && accounts !== "error" ? accounts.bankCard : null;
   const effectiveCard = effectiveAccounts?.bankCard ?? null;
+  const showCardBank = bankRequired || Boolean(card?.bankName?.trim());
+  const directoryNotice = canWrite && bankDirectoryFailed && !bankAccountFailed && readFailure ? (
+    <div className="c7-withdrawals-dir-notice">
+      <Notice tone="warn" action={<Button size="sm" loading={loading} loadingText="重试中…" onClick={retryBankCardRead}>{T.retry}</Button>}>
+        {readFailure.detail}
+      </Notice>
+    </div>
+  ) : null;
   const addressRows = ready ? ready.options.payoutNetworks.map((network) => ({ network, bound: ready.accounts.addresses.find((item) => item.network === network) ?? null })) : [];
   const busyRows = addressRows.filter((row) => row.bound?.inUse);
   const selectedNetwork = active?.kind === "address" ? active.network : undefined;
@@ -206,16 +223,21 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
         ) : card ? (
           <>
             <Facts>
+              {showCardBank && <Fact k={T.bank}>{card.bankName?.trim() || T.bankMissing}</Fact>}
               <Fact k={T.accountName}>{card.accountName}</Fact>
               {/* 银行卡只显示脱敏尾号、不给复制（TX-30），写法同操作记录。 */}
               <Fact k={T.accountNo}><span data-mono="">{`尾号 ${digitsOf(card.accountNo).slice(-4)}`}</span></Fact>
               <Fact k={T.effectiveAt}>{formatBusinessTimeCompact(card.effectiveAt)}</Fact>
             </Facts>
+            {directoryNotice}
             {canWrite && card.inUse && <p className="c7-withdrawals-why">{T.cardInUse}</p>}
           </>
         ) : (
-          <C7StateCard title={T.cardEmptyTitle} detail={T.cardEmptyDetail}
-            actions={canWrite && <Button size="sm" variant="secondary" disabledReason={cardBlocked} onClick={open({ kind: "card" })}>{T.bindCard}</Button>} />
+          <>
+            {directoryNotice}
+            <C7StateCard title={T.cardEmptyTitle} detail={T.cardEmptyDetail}
+              actions={canWrite && <Button size="sm" variant="secondary" disabledReason={cardBlocked} onClick={open({ kind: "card" })}>{T.bindCard}</Button>} />
+          </>
         )}
       </Panel>
 
@@ -355,6 +377,7 @@ function C7BankCardDrawer({ detail, current, banks, initialDraft, writeBlocked, 
   const [name, setName] = useState(initialDraft?.accountName ?? "");
   const [number, setNumber] = useState(initialDraft?.accountNo ?? "");
   const [bankCode, setBankCode] = useState(initialDraft?.bankCode ?? "");
+  const [bankQuery, setBankQuery] = useState<string | null>(null);
   const [touched, setTouched] = useState({ name: false, number: false });
   const [confirming, setConfirming] = useState(false);
   const [rejectedText, setRejectedText] = useState<string | null>(null);
@@ -362,6 +385,24 @@ function C7BankCardDrawer({ detail, current, banks, initialDraft, writeBlocked, 
   const replacing = current !== null;
   const bankRequired = !!banks?.length;
   const selectedBank = banks?.find((bank) => bank.code === bankCode);
+  const bankText = bankQuery ?? selectedBank?.name ?? "";
+  const bankNeedle = bankQuery === null ? "" : foldBankSearch(bankQuery);
+  const bankNeedleCompact = bankNeedle.replace(/\s+/g, "");
+  const bankOptions: SearchOption[] = bankRequired
+    ? banks
+      .filter((bank) => {
+        if (!bankNeedle) return true;
+        const foldedName = foldBankSearch(bank.name);
+        const foldedCode = foldBankSearch(bank.code);
+        return foldedName.includes(bankNeedle) || foldedCode.includes(bankNeedle)
+          || (bankNeedleCompact.length > 0 && (foldedName.replace(/\s+/g, "").includes(bankNeedleCompact) || foldedCode.replace(/\s+/g, "").includes(bankNeedleCompact)));
+      })
+      .map((bank) => ({ value: bank.code, label: bank.name, extra: bank.code }))
+    : [];
+  const currentBankLabel = current?.bankName?.trim()
+    || (current?.bankCode ? banks?.find((bank) => bank.code === current.bankCode)?.name : undefined)
+    || T.bankMissing;
+  const nextBankLabel = selectedBank?.name ?? "—";
   const accountName = bankRequired ? normalizeAccountName(name) : name.trim();
   const digits = digitsOf(number);
   const errors = {
@@ -438,11 +479,37 @@ function C7BankCardDrawer({ detail, current, banks, initialDraft, writeBlocked, 
           </Notice>
         )}
         <div className="c7-withdrawals-form">
-          <Field label={T.accountName} required help={T.accountNameHelp} error={touched.name ? errors.name : undefined}>
+          {bankRequired && (
+            <Field label={T.bank} required>
+              {(control) => (
+                <SearchSelect
+                  {...control}
+                  aria-label={T.bank}
+                  aria-required
+                  placeholder={T.bankPlaceholder}
+                  value={bankText}
+                  onChange={(next) => {
+                    setBankQuery(next);
+                    setBankCode("");
+                    if (!readFailure) setRejectedText(null);
+                  }}
+                  options={bankOptions}
+                  selected={selectedBank?.code}
+                  onSelect={(code) => {
+                    setBankCode(code);
+                    setBankQuery(null);
+                    if (!readFailure) setRejectedText(null);
+                  }}
+                  empty={T.bankEmpty}
+                />
+              )}
+            </Field>
+          )}
+          <Field label={T.accountName} required help={bankRequired ? T.accountNameHelpBank : T.accountNameHelp} error={touched.name ? errors.name : undefined}>
             <Input value={name} maxLength={bankRequired ? undefined : 64} autoComplete="off" onChange={(event) => { setName(event.target.value); if (!readFailure) setRejectedText(null); }}
               onBlur={() => { if (bankRequired) setName(accountName); setTouched((now) => ({ ...now, name: true })); }} />
           </Field>
-          <Field label={T.accountNo} required help={T.accountNoHelp} error={touched.number ? errors.number : undefined}>
+          <Field label={T.accountNo} required help={bankRequired ? T.accountNoHelpBank : T.accountNoHelp} error={touched.number ? errors.number : undefined}>
             <Input className="c7-withdrawals-mono" inputMode="numeric" value={number} maxLength={32} autoComplete="off" onChange={(event) => { setNumber(event.target.value); if (!readFailure) setRejectedText(null); }} onBlur={() => setTouched((now) => ({ ...now, number: true }))} />
           </Field>
         </div>
@@ -453,8 +520,26 @@ function C7BankCardDrawer({ detail, current, banks, initialDraft, writeBlocked, 
           impact={replacing ? T.replaceCardImpact : T.bindCardImpact}
           facts={[
             { label: "机器人", value: <C7RobotName nickname={detail.nickname} userNo={detail.userNo} /> },
-            { label: T.accountName, value: <Change from={current ? current.accountName : T.notSet} to={accountName} /> },
-            { label: T.accountNo, value: <Change from={current ? <span data-mono="">{`尾号 ${digitsOf(current.accountNo).slice(-4)}`}</span> : T.notSet} to={<span data-mono="">{`尾号 ${digits.slice(-4)}`}</span>} /> },
+            ...(bankRequired ? [{
+              label: T.bank,
+              value: replacing
+                ? (current.bankCode === selectedBank?.code && current.bankName?.trim()
+                  ? nextBankLabel
+                  : <Change from={currentBankLabel} to={nextBankLabel} />)
+                : nextBankLabel,
+            }] : []),
+            {
+              label: T.accountName,
+              value: bankRequired && replacing && current.accountName === accountName
+                ? accountName
+                : <Change from={current ? current.accountName : T.notSet} to={accountName} />,
+            },
+            {
+              label: T.accountNo,
+              value: bankRequired && replacing && digitsOf(current.accountNo) === digits
+                ? <span data-mono="">{`尾号 ${digits.slice(-4)}`}</span>
+                : <Change from={current ? <span data-mono="">{`尾号 ${digitsOf(current.accountNo).slice(-4)}`}</span> : T.notSet} to={<span data-mono="">{`尾号 ${digits.slice(-4)}`}</span>} />,
+            },
           ]}
           confirmLabel={replacing ? T.confirmReplace : T.confirmBind}
           error={confirmError} phase={command.phase} initialNote={initialDraft?.operationNote} blockedReason={blockedReason}

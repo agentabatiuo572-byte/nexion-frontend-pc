@@ -1237,7 +1237,8 @@ function reviewFacts(row: D2Withdrawal, action: D2ReviewAction, bank: D2BankPayo
     <Facts>
       {/* 金额是这个框的关键数字，放第一行（VS-102）。 */}
       <Fact k="金额" lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
-      {action === "APPROVE" && bankRow && <Fact k="收款账号"><span data-mono>{bank ? [bank.bankName, bank.maskedAccount].filter(Boolean).join(" ") : "读取中，请在详情里核对"}</span></Fact>}
+      {action === "APPROVE" && bankRow && <Fact k="开户银行">{bank ? (bank.bankName ?? "未选银行") : "读取中，请在详情里核对"}</Fact>}
+      {action === "APPROVE" && bankRow && <Fact k="收款账号">{bank ? <span data-mono>{bank.maskedAccount}</span> : "读取中，请在详情里核对"}</Fact>}
       {action === "APPROVE" && !bankRow && <Fact k="收款地址"><span data-mono>{row.targetAddress}</span></Fact>}
       {action === "APPROVE" && <Fact k="收款网络">{payoutChannel(row)}</Fact>}
       <Fact k="用户"><CustomerText row={row} /></Fact>
@@ -2974,7 +2975,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const judgment: JudgmentRow[] = shown ? [
     { label: "金额", icon: Coins, tone: "money", value: `${amountText(shown.amount)} ${shown.asset}`, reason: `${shown.chain === "BANK-VND" ? "兑换金额" : "到账"} ${amountText(shown.netReceive)} · 手续费 ${amountText(shown.actualFee)}` },
     { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
-    { label: "收款", value: (shown.payoutAttemptNo ?? 1) > 1 ? `${payoutChannel(shown)}，第 ${shown.payoutAttemptNo} 次打款` : payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
+    { label: "收款", value: (shown.payoutAttemptNo ?? 1) > 1 ? `${payoutChannel(shown)}，第 ${shown.payoutAttemptNo} 次打款` : payoutChannel(shown),
+      state: shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw === false ? "warn" : undefined,
+      reason: shown.chain === "BANK-VND"
+        ? bankDetail?.withdrawalNo === shown.withdrawalNo
+          ? `${bankDetail.bankName ?? "未选银行"} · ${bankDetail.maskedAccount}`
+          : "账户信息见下方"
+        : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)} · ${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits]), ...hitRuleIds(shown)].join(" · ") },
     ...(plainPending || delayedRepeat ? [] : [{ label: "说明", state: (orphaned || accountFrozen || lateOpen) && !blockText ? "warn" as const : undefined, value: stateNote,
       reason: lateConflict || conflict ? `钱已退回用户余额，这条结果没有再动钱 · ${lateOpen ? "核对" : "记录"}见下方「${lateArea}」` : accountFrozen ? `随账户冻结 · ${FROZEN_SOURCE_LABEL[shown.frozenSource ?? ""] ?? "来源没能确认"}` : holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : failed ? failedNote : orphaned && !plainStatus ? lifecycleNote : undefined }]),
@@ -3358,13 +3365,15 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           summary={lateBankConflict || conflict?.channel === "BANK" ? lateSummary : bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
           {bankDetail ? <>
             {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
+            {bankDetail.beneficiaryEligibility?.canWithdraw !== true && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
             <Facts>
-            <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
+            <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact>
+            <Fact k="开户银行">{bankDetail.bankName ?? "未选银行"}</Fact>
+            <Fact k="收款账号"><span data-mono>{bankDetail.maskedAccount}</span></Fact>
             <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
             <Fact k="银行到账金额">{`${bankDetail.amountVnd.toLocaleString("en-US")} ₫`}</Fact>
             <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || <span className="rd-weak">—</span>}</Fact>
             <Fact k="收款账户">{bankDetail.beneficiaryEligibility?.canWithdraw === true ? "与订单收款账户一致" : "暂不能审核放行"}</Fact>
-            {bankDetail.beneficiaryEligibility?.canWithdraw !== true && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
             <Fact k="结算凭证">{bankDetail.settlementEvidence ? bankEvidenceLabels[bankDetail.settlementEvidence.status] : <span className="rd-weak">无</span>}</Fact>
             {bankDetail.settlementEvidence?.evidenceRef && <>
               <Fact k="凭证编号">{bankDetail.settlementEvidence.evidenceRef}</Fact>
@@ -3413,6 +3422,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
             <Fact k="手机号"><CustomerPhone row={shown} /></Fact>
             <Fact k="资产 / 网络">{payoutChannel(shown)}</Fact>
+            {shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && <Fact k="开户银行">{bankDetail.bankName ?? "未选银行"}</Fact>}
             <Fact k="目标地址"><span data-mono>{shown.targetAddress}</span></Fact>
             <Fact k="IP 段">{shown.ipSegment || "—"}</Fact>
             {deviceFacts(shown.deviceSummary)}

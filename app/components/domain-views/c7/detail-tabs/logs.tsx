@@ -144,7 +144,8 @@ function hasExistingPayoutBefore(action: string, before: RobotLogValue): boolean
   if (action === "PAYOUT_BANK_CARD_SET") {
     const hasName = Boolean(strField(obj, "accountName")?.trim());
     const hasNo = Boolean(strField(obj, "accountNoTail") ?? strField(obj, "accountNo"));
-    if (hasName || hasNo) return true;
+    const hasBank = Boolean(strField(obj, "bankName")?.trim() || strField(obj, "bankCode")?.trim());
+    if (hasName || hasNo || hasBank) return true;
     return obj.accountName !== null && obj.accountNoTail !== null && obj.accountNo !== null;
   }
   return true;
@@ -164,6 +165,7 @@ function actionLabel(log: RobotLog): string | undefined {
 function content(
   log: RobotLog,
   productNames: ReadonlyMap<string, string>,
+  bankNames: ReadonlyMap<string, string>,
 ): { node: ReactNode; title?: string; raw: boolean; extraTech?: ExplainRow[] } {
   const { action, before, after } = log;
   const beforeObj = asObj(before);
@@ -173,7 +175,7 @@ function content(
   if (action === "AVATAR_UPDATE") return { node: T.avatar, raw: false };
 
   if (action === "PAYOUT_BANK_CARD_SET") {
-    // 银行卡只显示户名和脱敏尾号（PRD 第 7 节、TX-30），原文不进技术信息。
+    // 银行卡只显示开户银行、户名和脱敏尾号（PRD 第 7 节、TX-30），原文不进技术信息。
     const card = (value: RobotLogValue) => {
       if (value === null) return T.none;
       const obj = asObj(value);
@@ -181,11 +183,22 @@ function content(
         const name = strField(obj, "accountName")?.trim() ?? "";
         const rawTail = strField(obj, "accountNoTail") ?? strField(obj, "accountNo");
         const tail = rawTail ? rawTail.replace(/\s+/g, "").slice(-4) : "";
-        if (name && tail) return `${name} 尾号 ${tail}`;
-        if (tail) return `尾号 ${tail}`;
-        if (name) return name;
-        if (obj.accountName === null || obj.accountNoTail === null || obj.accountNo === null) return T.none;
-        return "—";
+        const rawBankName = strField(obj, "bankName")?.trim() ?? "";
+        const rawBankCode = strField(obj, "bankCode")?.trim() ?? "";
+        const hasBankKey = "bankName" in obj || "bankCode" in obj;
+        const bank = rawBankName && rawBankName !== "ACCOUNT_ROUTED"
+          ? rawBankName
+          : rawBankCode && rawBankCode !== "ACCOUNT_ROUTED"
+            ? (bankNames.get(rawBankCode) ?? rawBankCode)
+            : "";
+        const holder = name && tail ? `${name} 尾号 ${tail}` : tail ? `尾号 ${tail}` : name;
+        if (!bank && !holder) {
+          if (obj.accountName === null || obj.accountNoTail === null || obj.accountNo === null) return T.none;
+          return hasBankKey ? "未选银行" : "—";
+        }
+        const bankLabel = bank || (hasBankKey ? "未选银行" : "");
+        if (bankLabel && holder) return `${bankLabel} · ${holder}`;
+        return bankLabel || holder;
       }
       return typeof value === "string" ? value.replace(/\d[\d\s]{6,}\d/g, (digits) => `尾号 ${digits.replace(/\s/g, "").slice(-4)}`) : "—";
     };
@@ -515,6 +528,7 @@ export function C7LogsTab() {
   const [list, setList] = useState<RobotPage<RobotLog> | { error: string } | null>(null);
   const [loading, setLoading] = useState(true);
   const [productNames, setProductNames] = useState<ReadonlyMap<string, string>>(() => new Map());
+  const [bankNames, setBankNames] = useState<ReadonlyMap<string, string>>(() => new Map());
   const reqSeq = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
   const prevQueryKey = useRef("");
@@ -527,6 +541,9 @@ export function C7LogsTab() {
       (options) => {
         if (!controller.signal.aborted) {
           setProductNames(new Map(options.products.map((product) => [product.skuId, product.name])));
+          if (options.banks?.length) {
+            setBankNames(new Map(options.banks.map((bank) => [bank.code, bank.name])));
+          }
         }
       },
       () => undefined,
@@ -600,7 +617,7 @@ export function C7LogsTab() {
             <tbody>
               {listPage === null ? <TableLoading columns={5} /> : rows.map((log, index) => {
                 const label = actionLabel(log);
-                const shown = content(log, productNames);
+                const shown = content(log, productNames, bankNames);
                 const tech: ExplainRow[] = [
                   ...(log.commandKey ? [{ k: T.commandKey, v: <span data-mono="">{log.commandKey}</span> }] : []),
                   ...(shown.extraTech ?? []),
