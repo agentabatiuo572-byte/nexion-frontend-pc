@@ -35,7 +35,7 @@ export interface SearchOption {
   group?: string;
 }
 
-export function SearchSelect({ value, onChange, options, selected, onSelect, onOpen, loading = false, optionsFor, error, onRetry, empty = "没有匹配的结果", placeholder, disabled, id, "aria-label": ariaLabel, "aria-describedby": describedBy, "aria-invalid": invalid, "aria-required": ariaRequired }: {
+export function SearchSelect({ value, onChange, options, selected, onSelect, onOpen, onBlur: onBlurProp, loading = false, optionsFor, error, onRetry, empty = "没有匹配的结果", placeholder, disabled, id, "aria-label": ariaLabel, "aria-describedby": describedBy, "aria-invalid": invalid, "aria-required": ariaRequired }: {
   value: string;
   onChange: (value: string) => void;
   options: readonly SearchOption[];
@@ -44,6 +44,8 @@ export function SearchSelect({ value, onChange, options, selected, onSelect, onO
   onSelect: (value: string) => void;
   /** 每次展开时调用：页面据此开始查询。 */
   onOpen?: () => void;
+  /** 焦点离开输入框和下拉时调用，用于失焦校验。 */
+  onBlur?: () => void;
   loading?: boolean;
   /** 远程搜索时这组候选对应的输入；和 value 不同（或 null）时当作还在搜索。不传就是本地候选，不比较。 */
   optionsFor?: string | null;
@@ -114,7 +116,10 @@ export function SearchSelect({ value, onChange, options, selected, onSelect, onO
     }
   };
   const onBlur = (event: FocusEvent<HTMLInputElement>) => {
-    if (!popRef.current?.contains(event.relatedTarget as Node | null)) setOpen(false);
+    if (!popRef.current?.contains(event.relatedTarget as Node | null)) {
+      setOpen(false);
+      onBlurProp?.();
+    }
   };
   const optionRow = (option: SearchOption, index: number) => (
     <div

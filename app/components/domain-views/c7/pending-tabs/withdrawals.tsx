@@ -14,7 +14,7 @@ import { amountDisplay } from "@/lib/format";
 import { toast } from "@/lib/store/ui";
 import { c7RowLock, useC7CommandJournal, type C7Original } from "../c7-command";
 import type { C7ConfirmError } from "../c7-confirm";
-import { C7_DECIDE_TEXT, C7WithdrawalDecideConfirm, c7FeeParts as feeParts, c7Money as money, c7WithdrawalMethod as method, c7Zero as zero, useC7WithdrawalCommand, type C7WithdrawalDecide as Decide } from "../detail-tabs/withdrawals/decide";
+import { C7_DECIDE_TEXT, C7WithdrawalDecideConfirm, c7BankDisplayName, c7FeeParts as feeParts, c7HasBankField, c7Money as money, c7WithdrawalMethod as method, c7Zero as zero, useC7WithdrawalCommand, type C7WithdrawalDecide as Decide } from "../detail-tabs/withdrawals/decide";
 import { useC7PendingQueue, type C7PendingTabProps } from "./queue";
 import "./withdrawals.css";
 
@@ -99,7 +99,7 @@ export function C7PendingWithdrawalsTab(props: C7PendingTabProps) {
                 return (
                   <Tr key={row.withdrawalNo} selected={row.withdrawalNo === openNo} onOpen={() => setOpenNo(row.withdrawalNo)}>
                     <Td sticky="start"><Cell main={row.nickname} sub={<span data-mono="">{row.userNo}</span>} title={row.nickname} /></Td>
-                    <Td><Cell main={method(row)} sub={<span data-mono="">{row.withdrawalNo}</span>} /></Td>
+                    <Td><Cell main={<span className="c7p-withdrawals-method">{method(row)}</span>} sub={<span data-mono="">{row.withdrawalNo}</span>} /></Td>
                     <Td align="right"><Cell num main={money(row.amountUsdt, "USDT")} /></Td>
                     <Td align="right"><Cell num main={fee ? money(fee.value, fee.unit) : money("0")} sub={fee2 && money(fee2.value, fee2.unit)} /></Td>
                     <Td><ListTime value={row.submittedAt} /></Td>
@@ -232,6 +232,7 @@ function WithdrawalDrawer({ row, recovery, position, total, canWrite, reloadKey,
             <Fact k="方式">{bank ? "越南银行卡" : method(row)}</Fact>
             {bank ? (
               <>
+                {c7HasBankField(row) && <Fact k="开户银行">{c7BankDisplayName(row)}</Fact>}
                 <Fact k="户名">{row.accountName ?? "—"}</Fact>
                 {/* 银行卡只显示脱敏尾号、不给复制（TX-30），写法同操作记录。 */}
                 <Fact k="卡号">{row.accountNo ? <span data-mono="">{`尾号 ${row.accountNo.replace(/\s+/g, "").slice(-4)}`}</span> : "—"}</Fact>

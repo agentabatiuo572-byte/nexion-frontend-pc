@@ -31,7 +31,7 @@ function stateTag(record: PaymentSecurityRecord) {
 /** 判断要点、折叠摘要用的一句：锁定写「支付密码已锁定」，异常标记写「支付密码待核查」，其余照状态词。 */
 const summaryText = (record: PaymentSecurityRecord) => record.state === "ACTIVE" && record.type === "PAYMENT_PASSWORD_LOCK" ? "支付密码已锁定" : record.state === "ACTIVE" && record.type === "PAYMENT_PASSWORD_EXCEPTION" ? "支付密码待核查" : stateText(record);
 
-export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canRelease, retryMissingRelease, writeBlockedReason, onWriteBusy, onState, onRetry, onOpenDetail, group = false }: {
+export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canRelease, retryMissingRelease, writeBlockedReason, onWriteBusy, onState, onRetry, onOpenDetail, group = false, flat = false }: {
   port: PaymentSecurityPort;
   userLabel: string;
   /** 页面刷新时变，这一块跟着重读。 */
@@ -49,6 +49,8 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   onOpenDetail?: (selected: { id: string; release: boolean }) => void;
   /** 和旁边的折叠组同一种外观（带边的块，DT-22）：标题行不放按钮，「刷新」放进块内和「查看详情」同一行。不传时样子不变。 */
   group?: boolean;
+  /** v3.1 详情页签内平铺块：无折叠外壳，标题 + 键值条，按详情样板展示。 */
+  flat?: boolean;
 }) {
   const session = useAdminAuth((state) => state.session), epoch = useAdminAuth((state) => state.authEpoch);
   const [summary, setSummary] = useState<PaymentSecuritySummary | null>(null);
@@ -118,8 +120,53 @@ export function PaymentSecurityBlock({ port, userLabel, reloadKey = 0, canReleas
   const pendingRow = showPending ? pendingPaymentRelease(owner, port.userId) : null;
   // 折叠标题的摘要：有待确认的解除时说这件事（注意色），不在「无异常」上标橙（DT-13）；页面拿到的 line 不变。
   const foldLine = showPending && summary ? record?.state === "ACTIVE" ? `${line} · 有一笔解除结果未知` : "有一笔解除结果未知" : line;
-  const refresh = !denied && !error && <Button ref={refreshButton} size="sm" aria-label="刷新支付安全" icon={<RefreshCcw size={13} aria-hidden />} loading={loading} onClick={() => { onRetry?.(); void load(); }}>刷新</Button>;
+  const refresh = !denied && !error && <Button ref={refreshButton} variant={flat ? "ghost" : "secondary"} size="sm" aria-label="刷新支付安全" icon={<RefreshCcw size={13} aria-hidden />} loading={loading} onClick={() => { onRetry?.(); void load(); }}>刷新</Button>;
   if (!session) return null;
+  if (flat) {
+    return (
+      <>
+        <section className="ud-blk" aria-label="支付安全">
+          <div className="ud-blk-hd">
+            <h3>支付安全</h3>
+            {summary && <span className="ud-blk-sub" role="status">数据时间 <ListTime value={summary.observedAt} />（{businessZone().label}）{refreshing && " · 正在重新加载…"}</span>}
+            {refresh && <span className="ud-blk-end">{refresh}</span>}
+          </div>
+          <div ref={box} className="rd-detail-block">
+            {error ? <BlockState retryKey="payment-security-block-87" state={loading ? "loading" : "error"} compact title={loading ? "正在重新加载支付安全…" : "支付安全加载失败"} detail={loading ? undefined : error} onRetry={() => { onRetry?.(); void load(); }} retrying={loading} />
+              : denied ? <BlockState state="denied" compact title="无权限" />
+              : loading && !summary ? <dl className="ud-vals"><div><dt>当前状态</dt><dd className="rd-weak">正在加载…</dd></div></dl>
+              : record ? (
+                <>
+                  <dl className="ud-vals">
+                    <div><dt>当前状态</dt><dd>{stateTag(record)}</dd></div>
+                    <div><dt>异常原因</dt><dd>{record.reason}</dd></div>
+                    {record.lockedUntil && <div><dt>锁定到</dt><dd>{formatBusinessTimeCompact(record.lockedUntil, "暂无记录")}</dd></div>}
+                  </dl>
+                  <div className="rd-toolbar">
+                    <Button size="sm" data-ps-detail="" onClick={() => open({ id: record.id, release: false })}>查看详情</Button>
+                    {record.state === "ACTIVE" && canRelease && <Button size="sm"
+                      disabledReason={pending ? "有一笔解除结果未知，先查询原操作" : refreshing ? "正在重新加载支付安全，读到后再解除" : record.capabilities.releaseAllowed ? writeBlockedReason : record.capabilities.disabledReason || "现在不能解除"}
+                      onClick={() => open({ id: record.id, release: true })}>{actionText(record)}</Button>}
+                  </div>
+                  {record.state === "ACTIVE" && canRelease && !pending && (!record.capabilities.releaseAllowed || writeBlockedReason) && <p className="rd-toolbar-note">{!record.capabilities.releaseAllowed ? record.capabilities.disabledReason || "现在不能解除" : writeBlockedReason}</p>}
+                </>
+              ) : summary ? (
+                <dl className="ud-vals"><div><dt>当前状态</dt><dd><StatusTag tone="ok">支付密码无异常</StatusTag></dd></div></dl>
+              ) : null}
+            {pendingRow && <Notice tone="warn" title="解除结果未知" actionBelow
+              action={<Button size="sm" onClick={() => open({ id: pendingRow.recordId, release: false })}>查询原操作</Button>}>
+              <p><span className="rd-keep">{pendingRow.operation === "RELEASE_LOCK" ? "解除支付密码锁定" : "解除支付密码异常"}</span> · <span className="rd-keep"><ListTime value={pendingRow.createdAt} />（{businessZone().label}）</span> · 不要重复提交，先查询原操作。</p>
+              <Fold inset title="技术信息" summary="原操作的对象、理由、版本和编号"><Facts><Fact k="原记录"><span data-mono>{pendingRow.recordId}</span></Fact><Fact k="原理由">{pendingRow.reason ?? "原记录没存这一项，只能查询原操作"}</Fact><Fact k="原版本">{pendingRow.expectedVersion ?? "原记录没存这一项，只能查询原操作"}</Fact><Fact k="操作编号"><span data-mono>{pendingRow.commandKey}</span></Fact></Facts></Fold>
+            </Notice>}
+            {!denied && !error && (
+              <p className="ud-note">支付密码仅用于钱包余额付款。银行卡支付和 USDT 链上直付无需支付密码，不受此锁定影响。{record ? " 解除只处理本条支付密码异常，登录状态不受影响。" : summary ? " 历史处置记录仍保留。" : ""}</p>
+            )}
+          </div>
+        </section>
+        {selected && <PaymentSecurityDetail key={`${port.key}:${owner}:${epoch}:${selected.id}`} port={port} recordId={selected.id} userLabel={userLabel} initialAction={selected.release} retryMissingRelease={retryMissingRelease} writeBlockedReason={writeBlockedReason} onWriteBusy={onWriteBusy} onClose={() => { setSelected(null); setPending(!!pendingPaymentRelease(owner, port.userId)); }} />}
+      </>
+    );
+  }
   return (
     <>
       <Fold inset={!group} title="支付安全" alert={state === "exception" || state === "failed" || showPending} alertTone={error ? "danger" : "warn"} summary={foldLine}

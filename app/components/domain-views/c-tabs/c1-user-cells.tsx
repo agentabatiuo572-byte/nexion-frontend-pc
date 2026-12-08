@@ -6,8 +6,9 @@
  * READY / PARTIAL 写值，UNKNOWN / ERROR 写「—」并在悬停写原因，FORBIDDEN 写「无权限」。
  */
 import type { ReactNode, SyntheticEvent } from "react";
-import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert, UserRound, UserRoundX } from "lucide-react";
-import { Cell, Explain, IconCell, IconTip, ListTime } from "@/app/components/rd";
+import Link from "next/link";
+import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert } from "lucide-react";
+import { Cell, Explain, IconCell, IconTip, ListTime, StatusTag, type StateTone } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { fundReasonText, type FundReasonCode, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
@@ -15,7 +16,52 @@ import type { SupportAdvisor } from "@/lib/admin/support-advisor-contract";
 import { ASSIGNMENT_SOURCE_LABELS } from "@/lib/admin/support-advisor-contract";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
 
-type StatusView = { label: string; tone: string; icon: typeof CheckCircle2; tip: string };
+const DECIMAL_STR = /^([+-]?)(\d+)(?:\.(\d*))?$/;
+
+/**
+ * 列表同列金额统一小数位（DESIGN-CORE 红线 3 / M-04）：
+ * 用字符串十进制进位精确四舍五入，不走浮点；整数补齐 2 位小数使同列小数点对齐；
+ * 极小非零写「小于 0.01」/「大于 -0.01」，完整未舍入原值保留在 full 中供 title 与 aria-label 使用。
+ */
+export function formatUniformAmount(raw: string, digits = 2): { text: string; full: string; zero: boolean; tiny: boolean; rounded: boolean } {
+  const trimmed = raw.trim();
+  const full = amountDisplay(trimmed);
+  const match = DECIMAL_STR.exec(trimmed);
+  if (!match) return { text: full, full, zero: false, tiny: false, rounded: false };
+  const sign = match[1] === "-" ? "-" : "";
+  const intPart = match[2] || "0";
+  const fracRaw = match[3] ?? "";
+  const fracTrimmed = fracRaw.replace(/0+$/, "");
+  if (/^0+$/.test(intPart) && !fracTrimmed) {
+    return { text: digits > 0 ? `0.${"0".repeat(digits)}` : "0", full, zero: true, tiny: false, rounded: false };
+  }
+  const padded = fracRaw.padEnd(digits + 1, "0");
+  const head = padded.slice(0, digits);
+  if (/^0+$/.test(intPart) && /^0*$/.test(head)) {
+    const unit = digits > 0 ? `0.${"0".repeat(digits - 1)}1` : "1";
+    return { text: sign === "-" ? `大于 -${unit}` : `小于 ${unit}`, full, zero: false, tiny: true, rounded: true };
+  }
+  const rawDigits = (intPart.replace(/^0+(?=\d)/, "") || "0") + head;
+  let str = rawDigits;
+  if (Number(padded[digits]) >= 5) {
+    const arr = rawDigits.split("");
+    let carry = 1;
+    for (let i = arr.length - 1; i >= 0 && carry; i--) {
+      const sum = Number(arr[i]) + carry;
+      arr[i] = String(sum % 10);
+      carry = sum >= 10 ? 1 : 0;
+    }
+    str = (carry ? "1" : "") + arr.join("");
+  }
+  str = str.padStart(digits + 1, "0");
+  const outInt = digits > 0 ? str.slice(0, -digits) : str;
+  const outFrac = digits > 0 ? str.slice(-digits) : "";
+  const grouped = outInt.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const text = digits > 0 ? `${sign}${grouped}.${outFrac}` : `${sign}${grouped}`;
+  return { text, full, zero: false, tiny: false, rounded: fracTrimmed.length > digits };
+}
+
+type StatusView = { label: string; tone: StateTone; icon: typeof CheckCircle2; tip: string };
 /** 状态图标和悬停的两句话（TX-39：这个状态是什么意思；下一步去哪、谁来处理）。 */
 const STATUS_VIEW: Record<string, StatusView> = {
   ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2, tip: "正常：账户能正常使用。不用处理。" },
@@ -27,32 +73,62 @@ const STATUS_VIEW: Record<string, StatusView> = {
 const STATUS_UNKNOWN: StatusView = { label: "状态未知", tone: "warn", icon: CircleHelp, tip: "状态未知：暂时无法确认账户状态。到用户详情核对。" };
 export const statusView = (value: unknown) => STATUS_VIEW[String(value ?? "").toUpperCase()] ?? STATUS_UNKNOWN;
 
-/** 「状态 · 等级」一格：状态图标（悬停、点击或 Enter 看意思）+「L1 · V2」（普通档）。 */
+/** 「状态 · 等级」一格：正常保留安静图标 + 等级；冻结、受限、封禁、已注销、状态未知等异常状态写图标加文字标签（照列表样板，look F3 / DP-03）。 */
 export function StatusLevelCell({ status, level }: { status: unknown; level: string }) {
+  const key = String(status ?? "").toUpperCase();
   const view = statusView(status);
   const Icon = view.icon;
-  return <IconCell label={`状态：${view.label}`} tip={view.tip} tone={view.tone} icon={<Icon size={16} strokeWidth={1.9} aria-hidden />}
-    after={<span className="c1-level">{level}</span>} />;
+  if (key === "ACTIVE") {
+    return <IconCell label={`状态：${view.label}`} tip={view.tip} tone={view.tone} icon={<Icon size={16} strokeWidth={1.9} aria-hidden />}
+      after={<span className="c1-level">{level}</span>} />;
+  }
+  return (
+    <span className="c1-two c1-status-abnormal">
+      <span className="c1-status-tip" onClick={stopRow} onKeyDown={stopRow}>
+        <Explain label={`状态：${view.label}`} content={view.tip}>
+          <StatusTag tone={view.tone} icon={Icon} filled>{view.label}</StatusTag>
+        </Explain>
+      </span>
+      <span className="c1-level">{level}</span>
+    </span>
+  );
 }
 
 /**
- * 邀请人五态（PLAN §3.6）：有且能点（直下划线，点开邀请人资料，不触发整行）、有但不能点（悬停写原因）、无（「无」，有含义的值，TX-31）、已删除、无法确认。
+ * 邀请人五态（M-04 补上文字）：有且能点（链接显示昵称/编码，点开邀请人资料，不触发整行）、有但不能点（显示文字，悬停/点击看原因）、无（「无」）、已删除、无法确认。
  * blockedNote：有邀请人但不能点时写的原因（账号不能打开详情、系统还没升级、不在客服范围）。
  */
 export function InviterIconCell({ view, href, blockedNote, unknownNote }: { view: InviterView | undefined; href?: string; blockedNote?: string; unknownNote?: string }) {
   if (!view) return <span className="rd-weak">—</span>;
   if (view.kind === "none") return <span className="c1-none">无</span>;
   if (view.kind === "deleted") {
-    return <IconCell label={`邀请人 ${view.userNo} 已删除`} tip={`${view.userNo} · 已删除`} tone="weak" icon={<UserRoundX size={16} strokeWidth={1.9} aria-hidden />} />;
+    return <Cell title={`${view.userNo} · 已删除`} main={<span className="rd-weak" data-mono="">{view.userNo}</span>} sub="已删除" />;
   }
   if (view.kind === "unknown") {
-    return <IconCell label="邀请人无法确认" tip={`无法确认邀请人：${unknownNote ?? view.note}`} tone="warn" icon={<TriangleAlert size={16} strokeWidth={1.9} aria-hidden />} />;
+    return (
+      <CellExplain label="邀请人无法确认" reason={`无法确认邀请人：${unknownNote ?? view.note}`}>
+        <span className="c1-inviter-warn"><TriangleAlert size={13} strokeWidth={2} aria-hidden />无法确认</span>
+      </CellExplain>
+    );
   }
-  const who = [view.nickname?.trim(), view.userNo].filter(Boolean).join(" ");
-  const icon = <UserRound size={16} strokeWidth={1.9} aria-hidden />;
-  return href
-    ? <IconCell label={`邀请人 ${who}，打开资料`} tip={`${who} · 点开看资料`} href={href} icon={icon} />
-    : <IconCell label={`邀请人 ${who}`} tip={blockedNote ? `${who} · ${blockedNote}` : who} icon={icon} />;
+  const name = view.nickname?.trim();
+  const who = [name, view.userNo].filter(Boolean).join(" ");
+  if (href) {
+    return (
+      <Link className="c1-inviter-link" href={href} prefetch={false} onClick={stopRow}
+        aria-label={`邀请人 ${who}，打开资料`} title={`${who} · 点开看资料`}>
+        <span className="c1-inviter-main">{name || <span data-mono="">{view.userNo}</span>}</span>
+        {name && <span className="c1-inviter-sub" data-mono="">{view.userNo}</span>}
+      </Link>
+    );
+  }
+  const body = (
+    <span className="c1-inviter-text" title={blockedNote ? `${who} · ${blockedNote}` : who}>
+      <span className="c1-inviter-main">{name || <span data-mono="">{view.userNo}</span>}</span>
+      {name && <span className="c1-inviter-sub" data-mono="">{view.userNo}</span>}
+    </span>
+  );
+  return blockedNote ? <CellExplain label={`邀请人 ${who}`} reason={`${who} · ${blockedNote}`}>{body}</CellExplain> : body;
 }
 
 /**
@@ -89,7 +165,7 @@ function Dash({ why: reason }: { why: string }) {
 }
 const Denied = () => <span className="rd-weak">无权限</span>;
 
-/** 可用余额：USDT 一行（主档，加粗），UVT 第二行（次要档）。旧后端没有资金块时传 legacy（walletUsdt、walletNex）。 */
+/** 可用余额：USDT 一行（主档，加粗），UVT 第二行（次要档）。同列统一 2 位小数，完整未舍入值放 title 和 aria-label（M-04）。 */
 export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds; legacy?: { usdt: string | null; uvt: string | null }; alone?: boolean }) {
   if (funds?.status === "ERROR") {
     // 只有这一行失败（上方没有横幅）时用橙黄提醒；整表失败时上方已有横幅，格内弱色（层级表修订第 4 条）。都不用红。
@@ -98,15 +174,20 @@ export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds
   const usdt: Piece = funds ? piece(funds, ["usdtAvailable"], funds.usdtAvailable) : legacy?.usdt != null ? { kind: "value", text: legacy.usdt, zero: zeroAmount(legacy.usdt) } : { kind: "dash", why: "" };
   const uvt: Piece = funds ? piece(funds, ["uvtAvailable"], funds.uvtAvailable) : legacy?.uvt != null ? { kind: "value", text: legacy.uvt, zero: zeroAmount(legacy.uvt) } : { kind: "dash", why: "" };
   // 缺钱包时两行都只写「—」，不带币种，悬停同一句原因（文案 F16）。
-  const line = (value: Piece, unit: string) => value.kind === "value"
-    ? <span className={value.zero ? "rd-weak c1-zero" : "c1-amt"}>{amountDisplay(value.text)} <small className="c1-unit">{unit}</small></span>
-    : value.kind === "denied" ? <Denied /> : value.why ? <Dash why={value.why} /> : <span className="rd-weak">—</span>;
+  const line = (value: Piece, unit: string) => {
+    if (value.kind === "value") {
+      const fmt = formatUniformAmount(value.text, 2);
+      const fullLabel = `${fmt.full} ${unit}`;
+      return <span className={fmt.zero ? "rd-weak c1-zero" : "c1-amt"} title={fullLabel} aria-label={fullLabel}>{fmt.text} <small className="c1-unit">{unit}</small></span>;
+    }
+    return value.kind === "denied" ? <Denied /> : value.why ? <Dash why={value.why} /> : <span className="rd-weak">—</span>;
+  };
   return <span className="c1-two c1-num c1-hold"><span className="c1-main c1-strong">{line(usdt, "USDT")}</span><span className="c1-sub">{line(uvt, "UVT")}</span></span>;
 }
 
 /**
  * 提现中：金额是这一行唯一的资金按钮，打开资金明细（落在「提现中」段，决定 1-7）；第二行笔数和「另 n 笔未知」。
- * 只有状态未知的单：金额「—」（悬停原因）仍是打开资金明细的按钮（codex F01），第二行「n 笔状态未知」。确证 0：「0」和「0 笔」。
+ * 只有状态未知的单：金额「—」（悬停原因）仍是打开资金明细的按钮（codex F01），第二行「n 笔状态未知」。同列统一 2 位小数，完整值放 title 与 aria-label。
  */
 export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFunds; name: string; onOpen: () => void }) {
   if (!funds || funds.status === "ERROR") return <span className="rd-weak">—</span>;
@@ -122,23 +203,36 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
       : <Dash why={amount.why} />;
     return <span className="c1-two c1-num"><span className="c1-main">{open}</span>{unknown > 0 && <span className="c1-sub c1-warn">{fmtNum(unknown)} 笔状态未知</span>}</span>;
   }
+  const fmt = formatUniformAmount(amount.text, 2);
+  const isEmptyZero = fmt.zero && (count ?? 0) === 0 && unknown === 0;
   // 列表格写已批的短句「另 n 笔未知」（copy.md 01A）：写全「状态未知」这一列要宽 26px，1440 满列会横滚；悬停看全句，资金明细和详情写全。
   const sub = <>{fmtNum(count ?? 0)} 笔{unknown > 0 && <> · <span className="c1-warn" title={`另 ${fmtNum(unknown)} 笔提现状态暂时无法确认，不算进金额`}>另 {fmtNum(unknown)} 笔未知</span></>}</>;
   return (
     <span className="c1-two c1-num c1-flow">
-      <span className="c1-main"><button type="button" className={amount.zero ? "c1-fund-open rd-weak c1-zero" : "c1-fund-open"} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
-        onClick={(event) => { event.stopPropagation(); onOpen(); }}>{amountDisplay(amount.text)}</button></span>
+      <span className="c1-main">
+        {isEmptyZero ? (
+          <span className="rd-weak c1-zero" title={`${fmt.full} USDT`} aria-label={`${fmt.full} USDT`}>{fmt.text}</span>
+        ) : (
+          <button type="button" className={fmt.zero ? "c1-fund-open rd-weak c1-zero" : "c1-fund-open"} title={`${fmt.full} USDT`} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
+            onClick={(event) => { event.stopPropagation(); onOpen(); }}>{fmt.text}</button>
+        )}
+      </span>
       <span className="c1-sub">{sub}</span>
     </span>
   );
 }
 
-/** 累计充值 / 提现并成一格：上充值、下提现，各带笔数；「—」悬停写原因。第二行按 ST-04、ST-76 是次要档。 */
+/** 累计充值 / 提现并成一格：上充值、下提现，各带笔数；同列统一 2 位小数，完整值放 title 与 aria-label。 */
 export function TotalsCell({ funds }: { funds?: SupportListFunds }) {
   if (!funds || funds.status === "ERROR") return <span className="rd-weak">—</span>;
-  const line = (amount: Piece, count: number | null | undefined) => amount.kind === "value"
-    ? <span className={amount.zero ? "rd-weak c1-zero" : "c1-amt"}>{amountDisplay(amount.text)}<span className="c1-count"> · {fmtNum(count ?? 0)} 笔</span></span>
-    : amount.kind === "denied" ? <Denied /> : <Dash why={amount.why} />;
+  const line = (amount: Piece, count: number | null | undefined) => {
+    if (amount.kind === "value") {
+      const fmt = formatUniformAmount(amount.text, 2);
+      const fullLabel = `${fmt.full} USDT`;
+      return <span className={fmt.zero ? "rd-weak c1-zero" : "c1-amt"} title={fullLabel} aria-label={fullLabel}>{fmt.text}<span className="c1-count"> · {fmtNum(count ?? 0)} 笔</span></span>;
+    }
+    return amount.kind === "denied" ? <Denied /> : <Dash why={amount.why} />;
+  };
   const deposit = piece(funds, ["deposit.totalUsdt", "deposit.count"], funds.deposit?.totalUsdt);
   const withdrawal = piece(funds, ["withdrawal.principalTotalUsdt", "withdrawal.count"], funds.withdrawal?.principalTotalUsdt);
   return <span className="c1-two c1-num c1-flow"><span className="c1-main">{line(deposit, funds.deposit?.count)}</span><span className="c1-sub">{line(withdrawal, funds.withdrawal?.count)}</span></span>;
