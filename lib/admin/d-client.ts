@@ -3148,7 +3148,7 @@ export async function recoverD2CregisPayout(withdrawalNo: string, providerCid: s
 
 export interface D2BankPayout {
   withdrawalNo: string; state: string; version: number; providerOrderId: string | null; providerStatus: number | null; lastError: string | null;
-  bankName: string; maskedAccount: string; amountVnd: number; rateVnd: number; feeUsdt: number; netUsdt: number;
+  bankCode: string; bankName: string | null; maskedAccount: string; amountVnd: number; rateVnd: number; feeUsdt: number; netUsdt: number;
   beneficiaryEligibility: BankBeneficiaryEligibility | null;
   settlementEvidence: BankSettlementEvidence | null;
   canRequery: boolean;
@@ -3158,6 +3158,8 @@ export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPay
   const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/bank`), "bankPayout");
   const quote = d2Object(row.quote, "bankQuote");
   if (row.withdrawalNo !== withdrawalNo || row.provider !== "HDPAY") d2Invalid("bankIdentity");
+  const bankCode = quote.bankCode == null ? "" : d2String(quote.bankCode, "bankCode", true);
+  const bankName = quote.bankName == null ? "" : d2String(quote.bankName, "bankName", true);
   const amountVnd = d2Number(quote.amountVnd, "amountVnd");
   const rateVnd = d2Number(quote.rateVnd, "rateVnd");
   const feeUsdt = d2Number(quote.feeUsdt, "feeUsdt"), netUsdt = d2Number(quote.netUsdt, "netUsdt");
@@ -3183,7 +3185,9 @@ export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPay
   return { withdrawalNo, state, version,
     providerOrderId, canRequery: row.canRequery === true, latePayoutConflict,
     providerStatus: d2NullableNumber(row.providerStatus), lastError: row.lastError == null ? null : d2String(row.lastError, "bankError"),
-    bankName: d2String(quote.bankName, "bankName"), maskedAccount: d2String(quote.maskedAccount, "maskedAccount"),
+    bankCode: bankCode === "ACCOUNT_ROUTED" ? "" : bankCode,
+    bankName: bankName && bankName !== "ACCOUNT_ROUTED" ? bankName : null,
+    maskedAccount: d2String(quote.maskedAccount, "maskedAccount"),
     amountVnd, rateVnd, feeUsdt, netUsdt,
     beneficiaryEligibility: readBankEvidence(parseBankEligibility, row.beneficiaryEligibility), settlementEvidence: readBankEvidence(parseBankSettlement, row.settlementEvidence) };
 }

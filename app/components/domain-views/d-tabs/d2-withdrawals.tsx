@@ -1237,7 +1237,7 @@ function reviewFacts(row: D2Withdrawal, action: D2ReviewAction, bank: D2BankPayo
     <Facts>
       {/* 金额是这个框的关键数字，放第一行（VS-102）。 */}
       <Fact k="金额" lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
-      {action === "APPROVE" && bankRow && <Fact k="收款账号"><span data-mono>{bank ? `${bank.bankName} ${bank.maskedAccount}` : "读取中，请在详情里核对"}</span></Fact>}
+      {action === "APPROVE" && bankRow && <Fact k="收款账号"><span data-mono>{bank ? [bank.bankName, bank.maskedAccount].filter(Boolean).join(" ") : "读取中，请在详情里核对"}</span></Fact>}
       {action === "APPROVE" && !bankRow && <Fact k="收款地址"><span data-mono>{row.targetAddress}</span></Fact>}
       {action === "APPROVE" && <Fact k="收款网络">{payoutChannel(row)}</Fact>}
       <Fact k="用户"><CustomerText row={row} /></Fact>
@@ -2700,7 +2700,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     if (action === "APPROVE" && !canReadD5) return "你没有「提现规则」的查看权限，读不到额度和覆盖率，不能放行";
     if (action === "APPROVE" && approveBlock(row)) return approveBlock(row);
     if (action === "APPROVE" && approveGateReason) return approveGateReason;
-    if (action === "APPROVE" && bankDetail?.withdrawalNo === row.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw !== true) return BANK_BLOCK;
+    if (action === "APPROVE" && bankDetail?.withdrawalNo === row.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw !== true) {
+      const reason = bankDetail.beneficiaryEligibility?.reasonCode;
+      return reason === "BANK_CODE_MISSING" ? displayAdminError(new Error(reason)) : BANK_BLOCK;
+    }
     return undefined;
   }
 

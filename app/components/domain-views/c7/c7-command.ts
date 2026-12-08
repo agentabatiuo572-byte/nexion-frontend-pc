@@ -10,7 +10,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { resetAdminSession } from "@/lib/admin/auth-session";
 import type { C7ConfirmError, C7ConfirmPhase } from "./c7-confirm";
 import type { C7DetailTab } from "./c7-detail-context";
-import { readC7CommandData, registerC7CreateUnmatched } from "./c7-recovery-read";
+import { readC7CommandData, registerC7CreateUnmatched, verifyC7BankCardReadback } from "./c7-recovery-read";
 import { C7_TEXT } from "./c7-text";
 
 type Passwords = { loginPassword?: string; paymentPin?: string };
@@ -199,7 +199,7 @@ export function handleC7AccessDenied(error: unknown) {
 type SendResult<T> =
   | { state: "succeeded"; value: T; commandKey: string }
   | { state: "rejected"; code: string; text?: string; backfillSummary?: api.RobotBackfillResult }
-  | { state: "unknown" | "blocked" | "denied" };
+  | { state: "unknown" | "blocked" | "denied" | "readback-needed" };
 
 function forget(original: C7Original) {
   if (!isPendingCommandOwnedBy(original)) return;
@@ -290,6 +290,16 @@ export async function submitC7Command<K extends C7CommandKind>(
     // The union is serialized and restored as one discriminated object.
     const run = commands[original.kind] as (args: typeof original.args, key: string, passwords: Passwords) => Promise<CommandResult<K>>;
     const value = await run(original.args, key, passwords);
+    if (!retry && original.kind === "PAYOUT_BANK_CARD" && original.args.body.bankCode) {
+      const { userId, body } = original.args;
+      // The write returned success. Retain the command until the stored account has been verified.
+      storeReview(original, "succeeded");
+      const verified = await verifyC7BankCardReadback(userId, body).catch((error) => {
+        handleC7AccessDenied(error);
+        return false;
+      });
+      if (!verified) return { state: "readback-needed" };
+    }
     if (retry && !c7NeedsPasswords(original)) storeReview(original, "succeeded");
     else forget(original);
     return { state: "succeeded", value, commandKey: key };
@@ -406,7 +416,7 @@ export function dismissC7Command(original: C7Original, verified: boolean) {
   publish();
 }
 
-export function useC7CommandDialog(onDenied: () => void) {
+export function useC7CommandDialog(onClose: () => void) {
   const [phase, setPhase] = useState<C7ConfirmPhase>("idle");
   const [error, setError] = useState<C7ConfirmError>();
   const busy = useRef(false);
@@ -430,7 +440,7 @@ export function useC7CommandDialog(onDenied: () => void) {
       const operation = typeof prepare === "function" ? await prepare() : prepare;
       const result = await submitC7Command(operation, options);
       if (result.state === "succeeded") options.onSuccess(result.value, result.commandKey);
-      else if (result.state === "denied") onDenied();
+      else if (result.state === "denied" || result.state === "readback-needed") onClose();
       else if (result.state === "rejected") {
         const text = c7ErrorText(result.code, result.text);
         setError(await (options.onRejected?.(result.code, text, result.backfillSummary) ?? c7CommandError(result.code, options.title, text)));
