@@ -598,7 +598,8 @@ export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
   const partial = report.status === "partial";
   const v = report.net === null ? 0 : Number(report.net);
   const tone = partial || report.net === null ? undefined : v > 0 ? "pos" : v < 0 ? "neg" : undefined;
-  const pill = partial ? "还在汇总" : report.net === null ? null : v > 0 ? "净流入" : v < 0 ? "净流出" : "净额为 0";
+  // 净额为 0 时旁边已是「0 USDT」，不再写「净额为 0」（DP-61）。
+  const pill = partial ? "还在汇总" : report.net === null ? null : v > 0 ? "净流入" : v < 0 ? "净流出" : null;
   const zone = report.zoneLabel ?? "北京时间";
   const [month, day] = report.date.split("-");
   const activity = report.activity;
