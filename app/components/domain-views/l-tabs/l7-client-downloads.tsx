@@ -299,6 +299,7 @@ function L7CardsGrid({
               today={today}
               sinceDate={since.websiteClicks}
               partialClock={webCoveredClock}
+              syncGap={webCoveredPartial}
               groupName="官网下载点击"
               ariaLabel="官网下载点击趋势"
             />
@@ -329,6 +330,7 @@ function L7CardsGrid({
               today={today}
               sinceDate={since.websiteClicks}
               partialClock={webCoveredClock}
+              syncGap={webCoveredPartial}
               groupName="官网下载点击"
               ariaLabel="官网下载点击趋势"
             />

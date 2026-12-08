@@ -75,7 +75,7 @@ function buildXAxisIndices(count: number): number[] {
 
 /** 根据日期范围是否跨年决定短标签是否带年份。 */
 function spansMultipleYears(rows: readonly Pick<L7Row, "from" | "to">[]): boolean {
-  if (rows.length < 2) return false;
+  if (rows.length === 0) return false;
   return rows[0].from.slice(0, 4) !== rows[rows.length - 1].to.slice(0, 4);
 }
 
@@ -133,6 +133,7 @@ export function L7LineChart({
   partialClock,
   groupName,
   ariaLabel,
+  syncGap,
 }: {
   rows: readonly L7Row[];
   series: readonly L7SeriesDef[];
@@ -147,6 +148,8 @@ export function L7LineChart({
   partialClock: string | null;
   groupName: string;
   ariaLabel: string;
+  /** 官网数据没同步到所选范围的截止（含部分覆盖的桶）。 */
+  syncGap?: boolean;
 }) {
   const patternId = useId();
   const plotRef = useRef<HTMLDivElement>(null);
@@ -189,8 +192,10 @@ export function L7LineChart({
   if (stats.maxVal === 0) {
     const leadSpace = /^[A-Za-z0-9]/.test(groupName) ? " " : "";
     // 0 只说已统计到的时段；选段里还有开始统计前或官网尚未同步的时段时，分开写明
-    const unsynced = nullReasons?.some((r) => r === "not-yet-synced") ?? false;
-    const preStart = values.some((v, i) => v === null && nullReasons?.[i] !== "not-yet-synced");
+    // 部分覆盖的桶也算：所选范围起点早于起算日，或官网没同步到所选范围的截止
+    const unsynced = (nullReasons?.some((r) => r === "not-yet-synced") ?? false) || !!syncGap;
+    const preStart = values.some((v, i) => v === null && nullReasons?.[i] !== "not-yet-synced")
+      || (!!sinceDate && rows.length > 0 && rows[0].from < sinceDate);
     const scope = unsynced ? (preStart ? "所选范围内已统计的时段" : "所选范围内已同步的时段") : preStart ? "所选范围内已统计的时段" : "所选时段内";
     const rest = unsynced
       ? preStart ? "，其余时段还没开始统计或尚未同步" : "，其余时段尚未同步"

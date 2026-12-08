@@ -95,14 +95,21 @@ function DateCell({
     return (
       <td className="l7-dt">
         <span className="l7-d">{ym}</span>
-        {partialSpan && <span className="l7-w">{`${row.from.slice(5)}–${row.to.slice(5)}`}</span>}
+        {partialSpan && <span className="l7-w l7-w-line">{`${row.from.slice(5)}–${row.to.slice(5)}`}</span>}
         {current && asOfClock && <span className="l7-asof">截至 {asOfClock}</span>}
       </td>
     );
   }
   return (
     <td className="l7-dt">
-      <span className="l7-d">{`${shortMd(row.from, showYear)} 至 ${shortMd(row.to, showYear)}`}</span>
+      {showYear ? (
+        <>
+          <span className="l7-d">{shortMd(row.from, true)}</span>
+          <span className="l7-w l7-w-line">{`至 ${shortMd(row.to, true)}`}</span>
+        </>
+      ) : (
+        <span className="l7-d">{`${shortMd(row.from, false)} 至 ${shortMd(row.to, false)}`}</span>
+      )}
       {current && asOfClock && <span className="l7-asof">截至 {asOfClock}</span>}
     </td>
   );
@@ -151,17 +158,12 @@ export function L7DetailTable({
     [ordered, safePage, pageSize],
   );
 
-  const showYear = rows.length > 1 && rows[0].from.slice(0, 4) !== rows[rows.length - 1].to.slice(0, 4);
+  const showYear = rows.length > 0 && rows[0].from.slice(0, 4) !== rows[rows.length - 1].to.slice(0, 4);
   const hasCurrent = rows.some((row) => isCurrentPeriod(row, today));
   const currentScopeLabel = granularity === "day" ? "今天" : granularity === "week" ? "当前周" : "当前月";
   const zeroLegendText = granularity === "day" ? "当天没有" : "当期没有";
-  // 首列按最长的合法内容定宽（ST-75）：不满整月的月份带起止、跨年时日和周带年份
-  const hasPartialMonth = granularity === "month" && rows.some((row) => {
-    const [y, m] = row.from.slice(0, 7).split("-").map(Number);
-    const lastDay = String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0");
-    return row.from.slice(8) !== "01" || row.to !== `${row.from.slice(0, 7)}-${lastDay}`;
-  });
-  const dateColWidth = granularity === "week" ? (showYear ? 216 : 148) : granularity === "month" ? (hasPartialMonth ? 184 : 112) : showYear ? 140 : 112;
+  // 首列按最长的合法内容定宽（ST-75）：不满整月的起止、跨年的周止日换到第二行；跨年的按日带年份和星期放一行
+  const dateColWidth = granularity === "week" ? 148 : granularity === "day" && showYear ? 140 : 112;
 
   return (
     <section className="rd-panel l7-table-panel" aria-labelledby="l7-rows-title">
@@ -183,22 +185,23 @@ export function L7DetailTable({
 
       <div className="l7-tw">
         <div className="l7-table-scroll" tabIndex={0} role="region" aria-label={tableTitle}>
-          <table className="l7-table" aria-label={tableTitle}>
+          <table className="l7-table" aria-label={tableTitle} style={{ minWidth: `${988 + dateColWidth}px` }}>
             <colgroup>
               <col style={{ width: `${dateColWidth}px` }} />
+              {/* 表头较宽的列定宽（Android 76、Web App 84、来源未知 78，含左右内边距），iOS、去官网、H5 均分余下宽度 */}
+              <col />
+              <col style={{ width: "76px" }} />
               <col />
               <col />
+              <col style={{ width: "76px" }} />
+              <col style={{ width: "84px" }} />
               <col />
+              <col style={{ width: "76px" }} />
               <col />
-              <col />
-              <col />
-              <col />
-              <col />
-              <col />
-              <col />
+              <col style={{ width: "76px" }} />
               <col />
               <col style={{ width: "104px" }} />
-              <col />
+              <col style={{ width: "78px" }} />
               <col style={{ width: "80px" }} />
             </colgroup>
             <thead>

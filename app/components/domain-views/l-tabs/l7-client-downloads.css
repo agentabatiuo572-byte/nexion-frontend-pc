@@ -164,10 +164,13 @@
 /* ───── 四组卡片 2×2 网格 ───── */
 .l7-g4 {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  /* 点击、官网、首次打开三组一排等高，注册独占一行（注册总有数，图最宽） */
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--rd-space-4);
-  /* 收成一行的卡按自身内容高，不被同行有图的卡撑出空白 */
-  align-items: start;
+}
+
+.l7-g4 > .l7-gc-reg {
+  grid-column: 1 / -1;
 }
 
 @media (max-width: 1080px) {
@@ -406,7 +409,9 @@
   border: 0;
 }
 
+/* 同排有图时撑满到和图舱同高，卡底对齐；全排收起时只占一行 */
 .l7-gc-ch-collapsed {
+  flex: 1;
   padding: 10px var(--rd-space-4);
   min-height: 38px;
   display: flex;
@@ -885,6 +890,12 @@
 
 .l7-table td.l7-dt .l7-w {
   color: var(--rd-ink-3);
+}
+
+.l7-table td.l7-dt .l7-w-line {
+  display: block;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
 }
 
 .l7-asof {
