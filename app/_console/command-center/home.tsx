@@ -8,7 +8,7 @@
  */
 import "./home.css";
 import Link from "next/link";
-import { useState, type ReactNode } from "react";
+import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
 import { Check, ChevronRight, Headset, ListChecks, Server, ShieldAlert, ShieldCheck, ShoppingBag, Stamp, Users, Wallet, type LucideIcon } from "lucide-react";
 import { BlockState, Conclusion, Explain, InlineRetry, Segments } from "@/app/components/rd";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
@@ -87,7 +87,8 @@ function Count({ n, unit, size }: { n: number; unit?: string; size?: NumSize }) 
 const Dash = ({ size, title }: { size: NumSize; title?: string }) => <span className="hm-num" data-size={size} data-zero="" title={title}><span className="hm-i">—</span></span>;
 
 /** 涨跌：只和上一期同一时刻比；「全部」不比；上期为 0 不算百分比；两期都 0 写持平；上期算不出写明。中性色（红线 3）。 */
-function Delta({ cur, prev, prevLabel, unit, unavailable }: { cur: number | string | null; prev: number | string | null; prevLabel: string | null; unit: string; unavailable?: string }) {
+/** prevShown：旁边已常显上期原值（「昨同 0」）时，上期为 0 不再写「为 0」，同一个上期 0 只出现一处（DP-61、ST-72）。 */
+function Delta({ cur, prev, prevLabel, unit, unavailable, prevShown }: { cur: number | string | null; prev: number | string | null; prevLabel: string | null; unit: string; unavailable?: string; prevShown?: boolean }) {
   if (!prevLabel) return null;
   if (cur === null || prev === null) {
     return <span className="hm-delta" data-flat="" title={unavailable ?? `${prevLabel}算不出，没有可比的数`}>无可比数据</span>;
@@ -95,7 +96,7 @@ function Delta({ cur, prev, prevLabel, unit, unavailable }: { cur: number | stri
   const { previousUnits, difference } = decimalValues(cur, prev);
   const title = `${prevLabel} ${typeof prev === "string" ? fullMoney(prev) : fmtNum(prev)} ${unit}`;
   if (difference === BigInt(0)) return <span className="hm-delta" data-flat="" title={title}>持平</span>;
-  if (previousUnits === BigInt(0)) return <span className="hm-delta" data-flat="" title={title}>{prevLabel}为 0</span>;
+  if (previousUnits === BigInt(0)) return prevShown ? null : <span className="hm-delta" data-flat="" title={title}>{prevLabel}为 0</span>;
   const baseline = previousUnits < 0 ? -previousUnits : previousUnits;
   const distance = difference < 0 ? -difference : difference;
   const scaled = distance * BigInt(1000);
@@ -121,7 +122,7 @@ function MetricLink({ name, href, target }: { name: string; href?: string; targe
 }
 
 /** 卡内标题行（DESIGN-CORE 铁律 1：单卡标题放卡内）。给了去处时整行是链接，右端带箭头。 */
-function CardHead({ icon: Icon, title, href, end, children }: { icon: LucideIcon; title: string; href?: string; end?: ReactNode; children?: ReactNode }) {
+function CardHead({ icon: Icon, title, href, end, children }: { icon: LucideIcon; title: ReactNode; href?: string; end?: ReactNode; children?: ReactNode }) {
   const inner = (
     <>
       <span className="hm-c-t"><span className="hm-c-ic" aria-hidden><Icon size={14} strokeWidth={1.9} /></span>{title}{children}</span>
@@ -173,7 +174,7 @@ function Leg({ label, color, flow, extra, prevLabel, href }: { label: string; co
     <Tile className="hm-leg" href={href}>
       <span className="hm-leg-hd">
         <span className="hm-leg-k"><i className="hm-sw" data-c={color} aria-hidden />{label}</span>
-        <Delta cur={flow.amount} prev={flow.previous} prevLabel={prevLabel} unit="USDT" unavailable={flow.previousUnavailable} />
+        <Delta cur={flow.amount} prev={flow.previous} prevLabel={prevLabel} unit="USDT" unavailable={flow.previousUnavailable} prevShown />
       </span>
       {flow.amount === null ? <span className="hm-leg-na">算不出</span> : <Money raw={flow.amount} size={intLength(flow.amount) >= 10 ? "n22" : "n28"} />}
       <span className="hm-leg-ft"><span>{prevShort(prevLabel, flow.previous)}</span>{extra && <b>{extra}</b>}</span>
@@ -254,14 +255,14 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   if (data && show.withdrawals) legs.push(wd
     ? <Leg key="wd" label="提现总额" color="out" flow={wd} extra={wd.count === null ? "" : `已完成 ${fmtNum(wd.count)} 笔`} prevLabel={prevLabel} href={hrefs.withdrawals} />
     : <DeniedLeg key="wd" label="提现总额" color="out" />);
-  // 入金和提现同一根槽按金额分段（ST-70）；两边都是 0 时只留一条虚线，不画假段。槽旁不再写两数，免得同屏重复（DP-61）。
+  // 入金和提现同一根槽按金额分段（ST-70）；两边都是 0 时只留一条虚线和一句不带数字的话，不画假段。槽旁不再写两数，免得同屏重复（DP-61）。
   const railTotal = depV + wdV;
   const rail = net && dep && wd ? (railTotal > 0 ? (
     <div className="hm-rail" role="img" aria-label={`入金 ${dep.amount === null ? "算不出" : fullMoney(dep.amount)} USDT，提现 ${wd.amount === null ? "算不出" : fullMoney(wd.amount)} USDT`}>
       {depV > 0 && <i data-c="in" data-seg-value={depV} style={{ flex: `${depV} 1 0` }} />}
       {wdV > 0 && <i data-c="out" data-seg-value={wdV} style={{ flex: `${wdV} 1 0` }} />}
     </div>
-  ) : <div className="hm-rail" data-idle="" aria-hidden />) : null;
+  ) : <div className="hm-rail-wrap"><div className="hm-rail" data-idle="" aria-hidden /><span className="hm-rail-cap">{word}暂无进出流水</span></div>) : null;
 
   const sale = data?.sales;
   const reg = data?.registrations;
@@ -276,15 +277,14 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
             {sale.available && sale.amount !== null ? <Money raw={sale.amount} size="n34" /> : <Dash size="n34" />}
             {sale.available ? <Delta cur={sale.amount} prev={sale.previous} prevLabel={prevLabel} unit="USDT" unavailable={sale.previousUnavailable} /> : <span className="hm-delta" data-flat="" title={sale.reason}>暂时算不出</span>}
           </div>
-          {sale.available && sale.orders === 0 && sale.refunds !== null && amountDisplay(sale.refunds) === "0"
-            ? <p className="hm-cnote">{word}还没有成交</p>
-            : sale.orders !== null && (
-              <div className="hm-ledger">
-                <div className="hm-lc"><span className="hm-lk">订单数</span><Count n={sale.orders} unit="单" size="n18" /></div>
-                <div className="hm-lc"><span className="hm-lk">客单价 <em>USDT</em></span>{sale.average === null ? <Dash size="n18" title="没有有效订单" /> : <Money raw={sale.average} size="n18" bare />}</div>
-                <div className="hm-lc"><span className="hm-lk">已扣退款 <em>USDT</em></span>{sale.refunds === null ? <Dash size="n18" /> : <Money raw={sale.refunds} size="n18" bare />}</div>
-              </div>
-            )}
+          {/* 没有成交时照样写 0 单、客单价 —、已扣退款 0（都是真实字段），不掏空卡片（v3.1 稿零态） */}
+          {sale.orders !== null && (
+            <div className="hm-ledger">
+              <div className="hm-lc"><span className="hm-lk">订单数</span><Count n={sale.orders} unit="单" size="n18" /></div>
+              <div className="hm-lc"><span className="hm-lk">客单价 <em>USDT</em></span>{sale.average === null ? <Dash size="n18" title="没有有效订单" /> : <Money raw={sale.average} size="n18" bare />}</div>
+              <div className="hm-lc"><span className="hm-lk">已扣退款 <em>USDT</em></span>{sale.refunds === null ? <Dash size="n18" /> : <Money raw={sale.refunds} size="n18" bare />}</div>
+            </div>
+          )}
         </>
       )}
     </article>,
@@ -297,7 +297,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
         {!act ? <span className="hm-cnote">{DENIED}</span> : act.available && act.count !== null ? (
           <>
             <Count n={act.count} unit="人" size="n28" />
-            <span className="hm-kpi-ft"><span>{prevShort(prevLabel, act.previous, "人")}</span><Delta cur={act.count} prev={act.previous} prevLabel={prevLabel} unit="人" /></span>
+            <span className="hm-kpi-ft"><span>{prevShort(prevLabel, act.previous, "人")}</span><Delta cur={act.count} prev={act.previous} prevLabel={prevLabel} unit="人" prevShown /></span>
           </>
         ) : <><Dash size="n28" /><span className="hm-kpi-ft"><span>全部时段不统计</span></span></>}
       </Tile>,
@@ -308,7 +308,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
         {!reg ? <span className="hm-cnote">{DENIED}</span> : (
           <>
             <Count n={reg.count} unit="人" size="n28" />
-            <span className="hm-kpi-ft"><span>{prevShort(prevLabel, reg.previous, "人")}</span><Delta cur={reg.count} prev={reg.previous} prevLabel={prevLabel} unit="人" /></span>
+            <span className="hm-kpi-ft"><span>{prevShort(prevLabel, reg.previous, "人")}</span><Delta cur={reg.count} prev={reg.previous} prevLabel={prevLabel} unit="人" prevShown /></span>
           </>
         )}
       </Tile>,
@@ -472,8 +472,9 @@ const PLOT_W = 94;
 const SLOT = PLOT_W / 7;
 
 /**
- * 近 7 天净入金：SVG 双向零轴柱图，正负同一刻度。只画有数且不为 0 的日子（ST-64），日期标签只写有数据的日子。
- * 横向位置用百分比，随宽度伸缩、换主题不用重画；悬停某一格，读数栏写那天的全值。
+ * 近 7 天净入金：SVG 双向零轴柱图，正负同一刻度，柱高按原值比例（DP-63）。只画有数且不为 0 的日子（ST-64），日期标签只写有数据的日子。
+ * 横向位置用百分比，随宽度伸缩、换主题不用重画；柱宽和高亮列在 CSS 里按格宽封顶（柱 ≤36px，高亮 = 柱宽 + 12，v3.1 稿）。
+ * 悬停某一格，读数栏写那天的全值。
  */
 function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "trend" | "trendRange" | "asOfClock">) {
   const [hover, setHover] = useState<number | null>(null);
@@ -490,21 +491,24 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
   const pv = point ? Number(point.net) : 0;
   const head = (
     <span className="hm-ch-top">
-      <span className="hm-ch-t">{trend.length < 7 ? "每日净入金" : "近 7 天净入金"}{drawn && <span className="hm-pill" data-tone={outflowDays ? "neg" : undefined}>{outflowDays ? `${outflowDays} 天为负` : "无净流出日"}</span>}</span>
+      <span className="hm-ch-t"><span>{trend.length < 7 ? "每日净入金" : "近 7 天净入金"} <em>USDT</em></span>{drawn && <span className="hm-pill" data-tone={outflowDays ? "neg" : undefined}>{outflowDays ? `${outflowDays} 天为负` : "无净流出日"}</span>}</span>
       {drawn && <span className="hm-ch-lg"><span><i className="hm-sw" data-c="in" aria-hidden />流入</span><span><i className="hm-sw" data-c="out" aria-hidden />流出</span></span>}
     </span>
   );
   if (!drawn) {
-    return <div className="hm-chart">{head}{range && <span className="hm-ro"><span className="hm-ro-l">{range}</span></span>}<p className="hm-ch-empty">{trend.length < 2 ? "数据不足，暂时无法显示" : "每天净入金都是 0"}</p></div>;
+    return <div className="hm-chart">{head}{range && <span className="hm-ro" data-compact=""><span className="hm-ro-l">{range}</span></span>}<p className="hm-ch-empty">{trend.length < 2 ? "数据不足，暂时无法显示" : "每天净入金都是 0"}</p></div>;
   }
   const pmax = Math.max(0, ...values);
   const nmax = Math.max(0, ...values.map((v) => -v));
   const total = pmax + nmax;
   const zero = pmax / total * 100;
-  const minH = 6;
-  // 当前格那天是 0（没画柱）时，所有柱都用实色，不留一组全是浅色的柱（对比度 ≥3:1）。
-  const allOn = values[active] === 0;
+  // 绘图区高 66px：按比例不到 2px 的非零柱照原值画，另在零轴上加一个同色圆点，看得出那天有数，柱子不增高、不越出自己那一侧。
+  const PLOT_H = 66;
+  // 当前格那天是 0（没画柱）或还没汇总完（斜纹）时，其余柱都用实色，不留一组全是浅色的柱（对比度 ≥3:1）。
+  const allOn = values[active] === 0 || trend[active].status === "partial";
   const bw = SLOT * 0.46;
+  const center = (slot: number) => slot * SLOT + SLOT / 2;
+  const cx = (slot: number) => ({ "--hm-cx": `${center(slot).toFixed(2)}%` }) as CSSProperties;
   return (
     <div className="hm-chart">
       {head}
@@ -531,31 +535,42 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
         }}
         onMouseLeave={() => setHover(null)}>
         <defs>
-          <pattern id="hm-ch-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
-            <rect className="hm-ch-hatch-bg" width="6" height="6" /><rect className="hm-ch-hatch-fg" width="2.4" height="6" />
-          </pattern>
+          {(["pos", "neg"] as const).map((tone) => (
+            <pattern key={tone} id={`hm-ch-hatch-${tone}`} className="hm-ch-hatch" data-tone={tone} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+              <rect className="hm-ch-hatch-bg" width="6" height="6" /><rect className="hm-ch-hatch-fg" width="2.4" height="6" />
+            </pattern>
+          ))}
         </defs>
-        <rect className="hm-ch-col" x={`${(slots[active] * SLOT + SLOT * 0.08).toFixed(2)}%`} y="0" width={`${(SLOT * 0.84).toFixed(2)}%`} height="95" rx="9" />
+        <rect className="hm-ch-col" style={cx(slots[active])} x={`${(slots[active] * SLOT + SLOT * 0.08).toFixed(2)}%`} y="0" width={`${(SLOT * 0.84).toFixed(2)}%`} height="95" rx="9" />
         <svg x="0" y="6" width="100%" height="66" overflow="visible">
           <line className="hm-ch-zero" x1="0" x2={`${PLOT_W + 1}%`} y1={`${zero.toFixed(2)}%`} y2={`${zero.toFixed(2)}%`} />
           <text className="hm-ch-tick" x="100%" y={`${zero.toFixed(2)}%`} dy="3.5" textAnchor="end">0</text>
           {trend.map((p, index) => {
             const v = values[index];
             if (v === 0) return null;
-            const h = Math.max(minH, Math.abs(v) / total * 100);
+            const h = Math.abs(v) / total * 100;
             const y = v > 0 ? zero - h : zero;
+            const tone = v > 0 ? "pos" : "neg";
+            const title = <title>{`${p.date} ${p.weekday} 净入金 ${fullMoney(p.net, true)} USDT${p.status === "partial" ? "（还没汇总完）" : ""}`}</title>;
             return (
-              <rect key={p.date} className="hm-ch-bar" data-tone={v > 0 ? "pos" : "neg"} data-on={index === active || allOn ? "" : undefined} data-partial={p.status === "partial" ? "" : undefined}
-                data-seg-value={Math.abs(v)} x={`${(slots[index] * SLOT + (SLOT - bw) / 2).toFixed(2)}%`} width={`${bw.toFixed(2)}%`}
-                y={`${y.toFixed(2)}%`} height={`${h.toFixed(2)}%`} rx="5">
-                <title>{`${p.date} ${p.weekday} 净入金 ${fullMoney(p.net, true)} USDT${p.status === "partial" ? "（还没汇总完）" : ""}`}</title>
-              </rect>
+              <Fragment key={p.date}>
+                <rect className="hm-ch-bar" data-tone={tone} data-on={index === active || allOn ? "" : undefined} data-partial={p.status === "partial" ? "" : undefined}
+                  data-seg-value={Math.abs(v)} style={cx(slots[index])} x={`${(center(slots[index]) - bw / 2).toFixed(2)}%`} width={`${bw.toFixed(2)}%`}
+                  y={`${y.toFixed(3)}%`} height={`${h.toFixed(3)}%`} rx="5">{title}</rect>
+                {h / 100 * PLOT_H < 2 && <circle className="hm-ch-dot" data-tone={tone} cx={`${center(slots[index]).toFixed(2)}%`} cy={`${zero.toFixed(3)}%`} r="3">{title}</circle>}
+              </Fragment>
             );
           })}
         </svg>
-        {trend.map((p, index) => (
-          <text key={p.date} className="hm-ch-x" data-on={index === active ? "" : undefined} x={`${(slots[index] * SLOT + SLOT / 2).toFixed(2)}%`} y="91" textAnchor="middle">{p.date}</text>
-        ))}
+        {/* 格宽不足（图舱 ≤312px，1554 主布局）时只写两位日，月份藏起，读数栏已写起止；宽时写完整月-日（v3.1 稿） */}
+        {trend.map((p, index) => {
+          const [mm, dd] = p.date.split("-");
+          return (
+            <text key={p.date} className="hm-ch-x" data-on={index === active ? "" : undefined} x={`${center(slots[index]).toFixed(2)}%`} y="91" textAnchor="middle">
+              {dd ? <><tspan className="hm-ch-mm">{mm}-</tspan>{dd}</> : p.date}
+            </text>
+          );
+        })}
       </svg>
     </div>
   );
@@ -671,11 +686,13 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
   const clock = readClocks.length > 0 && readClocks.every((time) => time === readClocks[0]) ? readClocks[0] : null;
   // 标题只写时分（v3 稿）；悬停看到分钟的完整时间（TX-26）。
   const clockAt = clock ? [devices, withdrawProcessing, reviewPending, exchange, referral, promotion].find((block) => block?.readAt != null)?.readAt ?? null : null;
+  // 各来源读回时刻不同：每项写自己的时分，悬停看完整时间（ST-43、TX-26）；同一分钟的只写一次。
   const readTimes = (...blocks: (Block<unknown> | null | undefined)[]) => clock ? []
-    : [...new Set(blocks.flatMap((block) => (block?.readAt != null ? [businessClock(block.readAt)] : [])))];
+    : [...new Map(blocks.flatMap((block) => (block?.readAt != null ? [[businessClock(block.readAt), block.readAt] as const] : []))).entries()];
+  const readTime = ([text, at]: readonly [string, number]) => <time dateTime={new Date(at).toISOString()} title={businessStamp(at)}>{text}</time>;
   const timeTail = (...blocks: (Block<unknown> | null | undefined)[]) => {
     const times = readTimes(...blocks);
-    return times.length > 0 && <span className="hm-at"> · {times.join("、")} 读取</span>;
+    return times.length > 0 && <span className="hm-at"> · {times.map((time, index) => <Fragment key={time[0]}>{index > 0 && "、"}{readTime(time)}</Fragment>)} 读取</span>;
   };
   const dash = <Dash size="n22" />;
   const reward = referral ?? promotion;
@@ -708,9 +725,11 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
       <div className="hm-cur-grid" data-n={(devices ? 1 : 0) + (withdrawProcessing || exchange || reward ? 1 : 0)}>
         {devices && (
           <article className="hm-pn hm-dev" aria-label="设备状态">
-            <CardHead icon={Server} title="设备状态 · 当前" end={(devTime || devTotal) ? <span className="hm-chip">{devTime && `${devTime} 读取`}{devTime && devTotal && " · "}{devTotal}</span> : undefined}>
+            <CardHead icon={Server} title={!dv || dv.total === 0 ? <MetricLink name="设备状态 · 当前" href={hrefs.devices} target="devices" /> : "设备状态 · 当前"}
+              end={(devTime || devTotal) ? <span className="hm-chip">{devTime && <>{readTime(devTime)} 读取</>}{devTime && devTotal && " · "}{devTotal}</span> : undefined}>
               <Explain label="设备怎么算" content="此刻的用户设备，不含手机，不随时段变。其他 = 总数减去运行中、等待启动、已停用。等待启动包含待激活、等待初始化和旧任务未结清的设备。" />
             </CardHead>
+            {/* 读取失败、加载中或没有设备时下面没有设备链接，标题就是去设备页的入口（CP-30，同一个去处）；有数时入口在大数字上，标题不再重复 */}
             {!dv ? <p className="hm-cnote" role={devices.error ? "alert" : "status"}><Unread name="设备数据" block={devices} /></p>
               : dv.total === 0 ? <p className="hm-cnote">现在没有设备</p>
               : only ? (

@@ -4,7 +4,7 @@
  * PageGuide「这页怎么用」（CP-89，TX-37）。PageHeader 按 pageId 自动放入口，内容写在
  * lib/admin/page-guides/，没有内容的页不显示入口。
  *
- * 第一次来时入口的问号上有一个进行中蓝的小圆点，悬停和聚焦时提示「第一次来，可以先看这里」，读屏从 aria-describedby 读到；
+ * 第一次来时入口的书本图标上有一个进行中蓝的小圆点，悬停和聚焦时提示「第一次来，可以先看这里」，读屏从 aria-describedby 读到；
  * 不抢焦点、不自动打开、不盖住内容。打开一次抽屉后按账号和页面记住，不再出现；读不到记忆时当已看过，不反复打扰。
  * 提示气泡受控：圆点不在时不打开（Radix 打开时会把气泡的 id 拼进 aria-describedby，气泡不渲染就成了空引用）；
  * 气泡开着时读屏读气泡，关着时读 hidden 的那句，不读两遍，也不在按钮后面按顺序再读一遍。
@@ -14,7 +14,7 @@
  */
 import { useEffect, useId, useState, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { CircleHelp } from "lucide-react";
+import { BookOpen } from "lucide-react";
 import { getPageGuide, type PageGuideContent } from "@/lib/admin/page-guides";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { Fold } from "./fold";
@@ -56,7 +56,7 @@ export function PageGuide({ pageId, guideId = pageId, extra, content }: { pageId
         <Tooltip.Root open={hint && tip} onOpenChange={setTip}>
           <Tooltip.Trigger asChild>
             <button type="button" className="rd-guide-entry" aria-describedby={hint && !tip ? hintId : undefined} onClick={() => { dismissHint(); setOpen(true); }}>
-              <CircleHelp size={14} aria-hidden /> 这页怎么用
+              <BookOpen size={14} aria-hidden /> 这页怎么用
               {hint && <span className="rd-guide-dot" aria-hidden />}
             </button>
           </Tooltip.Trigger>
@@ -64,7 +64,7 @@ export function PageGuide({ pageId, guideId = pageId, extra, content }: { pageId
         </Tooltip.Root>
       </Tooltip.Provider>
       {hint && <span id={hintId} hidden>第一次来，可以先看这里</span>}
-      <Drawer open={open} onClose={() => setOpen(false)} title="这页怎么用" icon={CircleHelp}>
+      <Drawer open={open} onClose={() => setOpen(false)} title="这页怎么用" icon={BookOpen}>
         <section className="rd-guide-section">
           <h3>这页管什么</h3>
           <p>{guide.purpose}</p>

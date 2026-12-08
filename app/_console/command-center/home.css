@@ -132,13 +132,14 @@ a.hm-pn { text-decoration: none; }
 @media (min-width: 1860px) {
   .hm-top { grid-template-columns: minmax(520px, .76fr) minmax(0, 1.24fr); }
   .hm-top .hm-todos { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-  .hm-brief:not([data-state]) { grid-template-columns: 180px minmax(286px, 1fr) minmax(350px, 1.14fr); gap: 16px; }
   .hm-bento:not([data-single]) { grid-template-columns: minmax(0, 1.62fr) minmax(420px, 1fr); }
   .hm-bento:not([data-single]) .hm-cur-grid { display: flex; flex-direction: column; }
 }
 
 /* ───── 昨日日报：日期书脊 | 净入金 | 近 7 天柱图（整卡进经营日报） ───── */
 .hm-brief:not([data-state]) { display: grid; grid-template-columns: 166px minmax(256px, 1fr) minmax(256px, 1.06fr); gap: 14px; padding: 12px; align-items: stretch; transition: border-color .15s, box-shadow .15s; }
+/* ≥1860 的分栏要写在通用声明之后，否则同特异性被上面一行盖住 */
+@media (min-width: 1860px) { .hm-brief:not([data-state]) { grid-template-columns: 180px minmax(286px, 1fr) minmax(350px, 1.14fr); gap: 16px; } }
 a.hm-brief:hover { border-color: var(--hm-border-strong); box-shadow: var(--hm-shadow-hover); }
 .hm-brief[data-state] { padding: 15px 16px; gap: 10px; }
 .hm-brief h2 { margin: 0; font: inherit; }
@@ -170,12 +171,14 @@ a.hm-brief:hover { border-color: var(--hm-border-strong); box-shadow: var(--hm-s
 .hm-b-eq { color: var(--hm-ink-3); font-size: var(--hm-fs-s); }
 .hm-b-cta { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--hm-cta-border); background: var(--hm-cta-bg); color: var(--hm-ink); font-size: var(--rd-text-axis); font-weight: 600; white-space: nowrap; flex: none; transition: background .14s; }
 a.hm-brief:hover .hm-b-cta { background: var(--hm-cta-hover); }
-.hm-chart { display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; padding: 10px 12px 8px; border: 0; border-radius: var(--hm-r-tile); background: var(--hm-chart-bg); }
+.hm-chart { container: hmchart / inline-size; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; padding: 10px 12px 8px; border: 0; border-radius: var(--hm-r-tile); background: var(--hm-chart-bg); }
 .hm-ch-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; white-space: nowrap; }
 .hm-ch-t { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-note); font-weight: 600; color: var(--hm-ink-2); }
+.hm-ch-t em { font-style: normal; font-size: var(--hm-fs-xs); font-weight: 500; color: var(--hm-ink-3); }
 .hm-ch-lg { display: inline-flex; align-items: center; gap: 9px; color: var(--hm-ink-3); font-size: var(--hm-fs-xs); }
 .hm-ch-lg span { display: inline-flex; align-items: center; gap: 4px; }
 .hm-ro { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-height: 26px; padding: 0 9px; border-radius: 7px; background: var(--hm-surface); font-size: var(--hm-fs-s); white-space: nowrap; }
+.hm-ro[data-compact] { align-self: flex-start; }  /* 全 0 或不足两天：只写起止，收成紧凑的范围条，不拉满整行 */
 .hm-ro-l { display: inline-flex; align-items: center; gap: 6px; min-width: 0; color: var(--hm-ink-2); font-weight: 600; font-variant-numeric: tabular-nums; }
 .hm-ro-pill { display: inline-flex; align-items: center; height: 17px; padding: 0 5px; border-radius: 4px; background: var(--hm-subtle); color: var(--hm-ink-3); font-size: var(--hm-fs-axis); font-weight: 600; }
 .hm-ro-r { flex: none; color: var(--hm-ink-3); font-variant-numeric: tabular-nums; }
@@ -184,6 +187,11 @@ a.hm-brief:hover .hm-b-cta { background: var(--hm-cta-hover); }
 .hm-ro-r[data-tone="neg"] { color: var(--hm-rose); }
 .hm-ch-svg { display: block; overflow: visible; }
 .hm-ch-col { fill: var(--hm-chart-col-hi); }
+/* 柱宽按格宽的 46%，封顶 36px；高亮列 = 柱宽 + 12（v3.1 稿）。x、width 属性是不支持 CSS 几何属性时的退路。 */
+.hm-ch-svg { --hm-bw: min(36px, 6.18%); }
+.hm-ch-bar { x: calc(var(--hm-cx) - var(--hm-bw) / 2); width: var(--hm-bw); }
+.hm-ch-col { x: calc(var(--hm-cx) - var(--hm-bw) / 2 - 6px); width: calc(var(--hm-bw) + 12px); }
+@container hmchart (max-width: 312px) { .hm-ch-mm { display: none; } }
 .hm-ch-zero { stroke: var(--hm-chart-axis); stroke-width: 1; stroke-dasharray: 3 3; }
 .hm-ch-tick, .hm-ch-x { font-family: var(--rd-font); font-size: var(--hm-fs-axis); font-variant-numeric: tabular-nums; fill: var(--hm-ink-3); }
 .hm-ch-x[data-on] { fill: var(--hm-ink); font-weight: 700; }
@@ -191,12 +199,16 @@ a.hm-brief:hover .hm-b-cta { background: var(--hm-cta-hover); }
 .hm-ch-bar[data-tone="neg"] { fill: var(--hm-bar-neg); }
 .hm-ch-bar[data-tone="pos"][data-on] { fill: var(--hm-bar-pos-hi); }
 .hm-ch-bar[data-tone="neg"][data-on] { fill: var(--hm-bar-neg-hi); }
-/* 还没汇总完的柱：斜纹 + 描边（ST-67、TX-24） */
-.hm-ch-bar[data-partial] { fill: url(#hm-ch-hatch); stroke-width: 1.2; }
-.hm-ch-bar[data-partial][data-tone="pos"] { stroke: var(--hm-bar-pos-hi); }
-.hm-ch-bar[data-partial][data-tone="neg"] { stroke: var(--hm-bar-neg-hi); }
-.hm-ch-hatch-bg { fill: var(--hm-bar-pos-hi); opacity: .28; }
-.hm-ch-hatch-fg { fill: var(--hm-bar-pos-hi); }
+/* 还没汇总完的柱：斜纹 + 描边，正负各用自己的颜色；写在高亮实色之后，默认高亮的末柱也保留斜纹（ST-67、TX-24） */
+.hm-ch-bar[data-partial] { stroke-width: 1.2; }
+.hm-ch-bar[data-partial][data-tone="pos"] { fill: url(#hm-ch-hatch-pos); stroke: var(--hm-bar-pos-hi); }
+.hm-ch-bar[data-partial][data-tone="neg"] { fill: url(#hm-ch-hatch-neg); stroke: var(--hm-bar-neg-hi); }
+.hm-ch-hatch-bg { opacity: .28; }
+.hm-ch-hatch[data-tone="pos"] > rect { fill: var(--hm-bar-pos-hi); }
+.hm-ch-hatch[data-tone="neg"] > rect { fill: var(--hm-bar-neg-hi); }
+/* 很小的非零值：零轴上一个同色圆点，柱子不增高（DP-63） */
+.hm-ch-dot[data-tone="pos"] { fill: var(--hm-bar-pos-hi); }
+.hm-ch-dot[data-tone="neg"] { fill: var(--hm-bar-neg-hi); }
 .hm-ch-empty { margin: 0; flex: 1; display: grid; place-items: center; min-height: 96px; padding: 8px; color: var(--hm-ink-3); font-size: var(--rd-text-axis); text-align: center; }
 .hm-brief-state { flex: 1; }
 
@@ -219,6 +231,9 @@ a.hm-leg:hover { background: var(--hm-hover); }
 .hm-rail > i[data-c="in"] { background: var(--hm-emerald-bar); }
 .hm-rail > i[data-c="out"] { background: var(--hm-rose-bar); }
 .hm-rail[data-idle] { height: 3px; background: repeating-linear-gradient(90deg, var(--hm-border-strong) 0 6px, transparent 6px 11px); }
+.hm-rail-wrap { display: flex; align-items: center; gap: 12px; }
+.hm-rail-wrap > .hm-rail { flex: 1; }
+.hm-rail-cap { color: var(--hm-ink-3); font-size: var(--rd-text-axis); white-space: nowrap; }
 .hm-net { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0; padding: 18px 20px 15px; border: 0; border-left: 1px solid var(--hm-border); color: inherit; text-decoration: none; background-color: var(--hm-focal-pos-base); background-image: var(--hm-focal-pos-bg); transition: filter .14s; }
 a.hm-net:hover { filter: saturate(1.06); }
 .hm-net[data-tone="neg"] { background-color: var(--hm-focal-neg-base); background-image: var(--hm-focal-neg-bg); }
@@ -269,6 +284,11 @@ a.hm-kpi:hover { background: var(--hm-hover); }
 .hm-fund .rd-explain { color: inherit; }
 .hm-fund[data-tone="warn"] { background: var(--hm-amber-soft); border-color: var(--hm-amber-border); color: var(--hm-amber); }
 .hm-todos { flex: 1; display: grid; gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-auto-rows: minmax(60px, auto); align-content: start; }
+/* 只有 1–2 条：按条数排，不留空列；行撑满卡高，不留底部空洞。和日报同排且 <1860 时竖排，副行一行写完 */
+.hm-top .hm-todos:is([data-n="1"], [data-n="2"]) { align-content: stretch; }
+.hm-top .hm-todos[data-n="1"], .hm-top[data-brief] .hm-todos[data-n="2"] { grid-template-columns: minmax(0, 1fr); }
+.hm-top:not([data-brief]) .hm-todos[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+@media (min-width: 1860px) { .hm-top[data-brief] .hm-todos[data-n="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .hm-todo { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; min-height: 60px; padding: 9px 11px 9px 14px; border: 0; border-radius: 10px; background: var(--hm-amber-soft); box-shadow: inset 3.5px 0 0 var(--hm-amber-bar); color: inherit; text-decoration: none; transition: filter .14s; }
 a.hm-todo:hover { filter: brightness(.97); }
 [data-theme="dark"] a.hm-todo:hover, :root:not([data-theme="light"]) a.hm-todo:hover { filter: brightness(1.15); }
@@ -278,7 +298,7 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-todo-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .hm-own { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 20px; padding: 0 7px; border-radius: var(--hm-r-pill); background: var(--hm-surface); color: var(--hm-ink-2); font-size: var(--hm-fs-xs); font-weight: 600; white-space: nowrap; }
 .hm-todo-t { display: flex; align-items: center; gap: 6px; font-size: var(--hm-fs-t); line-height: 19px; font-weight: 700; color: var(--hm-ink); font-variant-numeric: tabular-nums; }
-.hm-todo-s { font-size: var(--hm-fs-s); line-height: 16px; color: var(--hm-ink-3); }
+.hm-todo-s { font-size: var(--hm-fs-s); line-height: 16px; color: var(--hm-ink-3); text-wrap: balance; }  /* 折行时两行等长，不留一两个孤字；不截断 */
 .hm-rest { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 60px; padding: 9px 12px; border: 0; border-radius: 10px; background: var(--hm-subtle); color: var(--hm-ink-3); font-size: var(--hm-fs-s); }
 .hm-rest a { display: inline-flex; align-items: center; gap: 2px; color: var(--hm-ink); font-size: var(--rd-text-note); font-weight: 600; text-decoration: none; }
 .hm-rest a:hover { text-decoration: underline; text-underline-offset: 3px; }
@@ -319,14 +339,14 @@ a.hm-stk:hover, .hm-stk[data-stretch]:hover { background: var(--hm-hover); }
 .hm-stk-s { font-size: var(--rd-text-axis); line-height: 17px; color: var(--hm-ink-3); }
 /* 副行里另有链接的整行：标题链接铺满整行，副行的链接和重试浮在上面 */
 .hm-stk-a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
-.hm-stk[data-stretch] .hm-stk-s :is(a, button) { position: relative; z-index: 1; }
+.hm-stk[data-stretch] .hm-stk-s :is(a, button, time) { position: relative; z-index: 1; }
 @container hmstock (min-width: 560px) {
   .hm-stks { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .hm-stk { flex-direction: column; align-items: flex-start; gap: 6px; padding: 12px 14px; }
   .hm-stk-main { display: contents; }
   .hm-stk-t { order: 1; padding-right: 18px; }
   .hm-stk-s { order: 2; }
-  .hm-stk > .hm-num { order: 3; }
+  .hm-stk > .hm-num { order: 3; margin-top: auto; }  /* 副行一行或两行，三张卡的数字都落在底边，底线对齐 */
   .hm-stk > .hm-chev { position: absolute; right: 10px; top: 12px; }
 }
 
