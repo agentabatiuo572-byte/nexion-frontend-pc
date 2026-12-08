@@ -344,8 +344,8 @@ export async function queryC7Command(original: C7Original, readback?: Readback, 
   const key = original.commandKey;
   if (!activeOriginal(key) || sending.has(key) || original.review || observations.get(key)?.state === "querying") return;
   const previous = observations.get(key);
-  const observe = (state: Observation["state"], line?: string) => {
-    observations.set(key, { original, state, line });
+  const observe = (state: Observation["state"], line?: string, backfillSummary?: api.RobotBackfillResult) => {
+    observations.set(key, { original, state, line, backfillSummary });
     publish();
   };
   observe("querying");
@@ -365,8 +365,7 @@ export async function queryC7Command(original: C7Original, readback?: Readback, 
           else await readback?.(original);
         } catch { /* The receipt still establishes the rejection if its readback fails. */ }
         forget(original);
-        observations.set(key, { original, state: "rejected", line: line ?? reason, backfillSummary: receipt.backfillSummary });
-        publish();
+        observe("rejected", line ?? reason, receipt.backfillSummary);
         break;
       }
       case "FAILED":

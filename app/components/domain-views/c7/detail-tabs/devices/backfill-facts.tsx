@@ -23,7 +23,7 @@ export function C7BackfillFacts({ result, lead = false }: { result: RobotBackfil
   );
 }
 
-/** 被拒前已入账的部分：creditedDays 大于 0 才有；是 0 或没有汇总时只留拒绝那句话（text.ts backfillRejected）。确认框和待确认条同一个样子。 */
+/** 被拒前已入账的部分：creditedDays 大于 0 才有；是 0 或没有汇总时只留拒绝那句话（text.ts backfillRejected）。确认框和待确认条同一组行。 */
 export function C7BackfillCredited({ result }: { result?: RobotBackfillResult }) {
   if (!result || result.creditedDays === 0) return null;
   return (
