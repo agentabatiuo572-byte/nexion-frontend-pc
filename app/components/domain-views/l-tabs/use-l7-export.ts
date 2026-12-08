@@ -6,19 +6,21 @@ import { resetAdminSession } from "@/lib/admin/auth-session";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { eCommandRollbackConfirmed } from "@/lib/admin/e-command-investigation";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
 import { fundCommandOrigin, fundCommandResult, type FundCommandOrigin } from "@/lib/admin/fund-command-investigation";
 import { createL7Export, isLOutcomeUnknownError, type L7ReportInput } from "@/lib/admin/l-client";
 import { l7Scope, parseL7Scope } from "@/lib/admin/l7-contract";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { isOriginalCommandOrigin, queryOriginalCommand } from "@/lib/admin/original-command-query";
-import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { createPendingMutationStore, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { buildL7ExportConfirmReq, L7_EXPORT_COLUMNS_TEXT, L7_EXPORT_RECIPIENT } from "./l7-export";
-import type { L7BodyState, L7ExportReceipt, L7PendingExport } from "./l7-types";
+import { useExportReplayRelease } from "./use-export-replay-release";
+import type { L7BodyState, L7ExportFailure, L7ExportReceipt, L7PendingExport } from "./l7-types";
 import type { LCtx } from "./types";
 
 const EXPORT_SCOPE = "l7-export";
+const BUSINESS_REJECTION_PREFIX = "L7_BUSINESS:";
 const ORIGIN = { originalMethod: "POST", originalPath: "/api/admin/bi/reports", readAuthority: "bi_l7_read" } as const;
 type Command = PendingMutationRecord & {
   input: L7ReportInput;
@@ -47,9 +49,17 @@ function canWrite(owner: string) {
     && session?.authorities.includes("bi_l7_read") && session.authorities.includes("bi_l7_write");
 }
 
+function savedRejectionCode(record: Command): string | undefined {
+  // Older L7 records kept display text for generic 4xx responses, including temporary blocks.
+  if (typeof record.replayRejection === "string" && record.replayRejection.startsWith(BUSINESS_REJECTION_PREFIX)) {
+    return record.replayRejection.slice(BUSINESS_REJECTION_PREFIX.length) || undefined;
+  }
+}
+
 export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, today: string) {
   const [pending, setPending] = useState<Command | null>(null);
   const [receipt, setReceipt] = useState<L7ExportReceipt | null>(null);
+  const [exportFailure, setExportFailure] = useState<L7ExportFailure | null>(null);
   const [checkStatus, setCheckStatus] = useState<L7PendingExport["checkStatus"]>();
   const [checkMessage, setCheckMessage] = useState<string>();
   const [checking, setChecking] = useState(false);
@@ -59,6 +69,7 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
   const source = body.kind === "ready" && !body.refreshFailed && !refreshing ? body.data : null;
   const latestSource = useRef(source);
   latestSource.current = source;
+  const release = useExportReplayRelease(commands, ctx.toast);
 
   useEffect(() => { setPending(commands.list()[0] ?? null); }, []);
   useEffect(() => {
@@ -70,14 +81,31 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
     return () => clearTimeout(timer);
   }, [pending]);
 
-  function complete(record: Command, id?: string) {
-    commands.forget(EXPORT_SCOPE, record.commandKey);
+  function clearPending() {
     setPending(null);
     setCheckStatus(undefined);
     setCheckMessage(undefined);
+  }
+
+  function complete(record: Command, id?: string) {
+    commands.forget(EXPORT_SCOPE, record.commandKey);
+    clearPending();
     draft.current = null;
     const { granularity, from, to } = record.input;
-    setReceipt({ id, granularity, from, to });
+    const scope = { granularity, from, to };
+    setReceipt(id ? { ...scope, source: "submit", id } : { ...scope, source: "lookup" });
+  }
+
+  function canRelease(record: Command) {
+    return Boolean(ctx.canExport && !busy.current && savedRejectionCode(record) && canWrite(record.commandOrigin.originalAdminId));
+  }
+
+  function releaseOriginal() {
+    if (!pending || !canRelease(pending)) return;
+    release.ask(pending, "导出客户端与下载汇总", record => {
+      draft.current = record;
+      clearPending();
+    }, undefined, canRelease);
   }
 
   async function send(record: Command, replay: boolean) {
@@ -85,25 +113,26 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
     try {
       complete(record, await createL7Export(input, reason, operator, commandKey));
     } catch (error) {
-      const failure = error as { status?: number; reasonCode?: string };
-      const rejected = !isLOutcomeUnknownError(error) && !failure.reasonCode?.startsWith("IDEMPOTENCY_")
-        && isDeterministicRejection(failure.status ?? 0);
-      if (rejected && replay) {
+      const status = (error as { status?: number } | null)?.status;
+      const rejectionCode = status !== undefined && status < 500 && status !== 403 && status !== 404
+        && !isLOutcomeUnknownError(error) ? explicitRejectionCode(error) : undefined;
+      if (rejectionCode && replay) {
         const message = displayAdminError(error);
-        commands.markReplayRejected(EXPORT_SCOPE, commandKey, message);
+        commands.markReplayRejected(EXPORT_SCOPE, commandKey, BUSINESS_REJECTION_PREFIX + rejectionCode);
         setCheckMessage(`重试被拒绝：${message} 请核对原操作。`);
-      } else if (rejected) {
+      } else if (rejectionCode) {
         commands.forget(EXPORT_SCOPE, commandKey);
       }
       if (String(useAdminAuth.getState().session?.adminId) === commandOrigin.originalAdminId) {
         setPending(commands.list()[0] ?? null);
       }
-      if (failure.status === 403) {
+      if (status === 401) resetAdminSession();
+      if (status === 403) {
         ctx.closeActionConfirm?.();
         announcePermissionDenied();
         return;
       }
-      if (rejected && !replay) throw error;
+      if (rejectionCode && !replay) throw error;
     }
   }
 
@@ -118,6 +147,7 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
     const commandOrigin = fundCommandOrigin(ORIGIN.originalMethod, ORIGIN.originalPath, ORIGIN.readAuthority);
     if (!canWrite(commandOrigin.originalAdminId)) return;
     setReceipt(null);
+    setExportFailure(null);
     const confirm = buildL7ExportConfirmReq({
       granularity, from, to, timezone, includesToday: to === today, websiteUnavailable: website.status === "UNAVAILABLE",
       async onSubmit(reason) {
@@ -161,22 +191,31 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
     try {
       const result = await queryOriginalCommand(pending, ORIGIN, pending.commandOrigin.originalAdminId);
       const verdict = fundCommandResult(result);
+      const rolledBack = eCommandRollbackConfirmed(result);
+      const replayRejection = savedRejectionCode(pending);
       if (verdict === "SUCCEEDED") {
         complete(pending);
-      } else if (verdict === "REJECTED" || verdict === "NOT_EXECUTED" || eCommandRollbackConfirmed(result)) {
+      } else if (verdict === "REJECTED" || verdict === "NOT_EXECUTED" || rolledBack) {
         commands.forget(EXPORT_SCOPE, pending.commandKey);
         draft.current = pending;
-        setPending(null);
-        ctx.toast("原操作没有生成文件。重新打开导出时会保留原理由，请核对后再提交。", "warn");
+        clearPending();
+        const { granularity, from, to } = pending.input;
+        const message = result && "businessMessage" in result && typeof result.businessMessage === "string"
+          ? result.businessMessage.trim() : "";
+        setExportFailure({
+          granularity, from, to,
+          status: rolledBack ? "rolled-back" : verdict === "REJECTED" ? "rejected" : "not-executed",
+          reason: message ? displayAdminError(message) : undefined,
+        });
       } else if (result === null && isRetryExpired(pending)) {
         setCheckMessage(RETRY_EXPIRED_TEXT);
-      } else if (result === null && !pending.replayRejection) {
+      } else if (result === null && !replayRejection) {
         setCheckStatus("not-found");
         setCheckMessage("没有查到原操作记录。");
       } else {
         setCheckStatus("still-unknown");
-        setCheckMessage(pending.replayRejection
-          ? `重试被拒绝：${pending.replayRejection} 请到「操作记录与审批」核对。`
+        setCheckMessage(replayRejection
+          ? `重试被拒绝：${displayAdminError(replayRejection)} 请到「操作记录与审批」核对。`
           : "原操作的结果仍未确认，请稍后再查询。");
       }
     } catch (error) {
@@ -192,7 +231,7 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
   }
 
   async function retryOriginal() {
-    if (!pending || busy.current || pending.replayRejection || checkStatus !== "not-found"
+    if (!pending || busy.current || savedRejectionCode(pending) || checkStatus !== "not-found"
       || !canWrite(pending.commandOrigin.originalAdminId)) return;
     if (isRetryExpired(pending)) {
       setCheckStatus(undefined);
@@ -217,13 +256,21 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
   }
 
   const expired = pending && isRetryExpired(pending);
+  const replayRejection = pending && savedRejectionCode(pending);
   const pendingExport: L7PendingExport | null = pending && {
     ...pending.input,
     commandKey: pending.commandKey,
     createdAt: pending.createdAt,
     reason: pending.reason,
-    checkStatus: expired || pending.replayRejection ? undefined : checkStatus,
-    checkMessage: checkMessage ?? (expired ? RETRY_EXPIRED_TEXT : pending.replayRejection),
+    checkStatus: expired || replayRejection ? undefined : checkStatus,
+    checkMessage: checkMessage ?? (expired ? RETRY_EXPIRED_TEXT : replayRejection ? displayAdminError(replayRejection) : undefined),
   };
-  return { openConfirm, pendingExport, receipt, checking, retrying, checkOriginal, retryOriginal, dismissReceipt: () => setReceipt(null) };
+  return {
+    openConfirm, pendingExport, receipt, exportFailure, checking, retrying, checkOriginal, retryOriginal,
+    canReleasePending: !!pending && canRelease(pending),
+    releaseOriginal,
+    releaseDialog: release.dialog,
+    dismissReceipt: () => setReceipt(null),
+    dismissExportFailure: () => setExportFailure(null),
+  };
 }

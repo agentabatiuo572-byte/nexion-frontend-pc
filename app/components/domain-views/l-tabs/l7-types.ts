@@ -4,7 +4,7 @@
  */
 import type { ReactNode } from "react";
 
-import { daysBetween, isIsoDate, type L7ClientDownloadsData, type L7Granularity, type L7Row, type L7WebsiteCoverage } from "@/lib/admin/l7-contract";
+import { daysBetween, isIsoDate, type L7ClientDownloadsData, type L7Granularity, type L7Query, type L7Row, type L7WebsiteCoverage } from "@/lib/admin/l7-contract";
 export {
   L7_GRANULARITY_LABEL,
   type L7ClientDownloadsData,
@@ -29,12 +29,12 @@ export interface L7PendingExport {
   checkMessage?: string;
 }
 
-export interface L7ExportReceipt {
-  id?: string;
-  granularity: L7Granularity;
-  from: string;
-  to: string;
-}
+export type L7ExportReceipt = L7Query & ({ source: "submit"; id: string } | { source: "lookup" });
+
+export type L7ExportFailure = L7Query & {
+  status: "rejected" | "not-executed" | "rolled-back";
+  reason?: string;
+};
 
 export const L7_TABLE_TITLE: Record<L7Granularity, string> = {
   day: "按日明细",
@@ -176,6 +176,8 @@ export interface L7ClientDownloadsViewProps {
   canReachL5: boolean;
   pendingExport?: L7PendingExport | null;
   exportReceipt?: L7ExportReceipt | null;
+  exportFailure?: L7ExportFailure | null;
+  canReleasePending?: boolean;
   checkingPending?: boolean;
   retryingPending?: boolean;
   onGranularityChange: (next: L7Granularity) => void;
@@ -190,7 +192,9 @@ export interface L7ClientDownloadsViewProps {
   onOpenExport: () => void;
   onCheckPending?: () => void;
   onRetryPending?: () => void;
+  onReleasePending?: () => void;
   onDismissReceipt?: () => void;
+  onDismissExportFailure?: () => void;
   /** 额外弹层（例如测试/预览占位或自定义确认框）。 */
   overlays?: ReactNode;
 }

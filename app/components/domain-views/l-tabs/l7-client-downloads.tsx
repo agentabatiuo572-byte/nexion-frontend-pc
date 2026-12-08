@@ -502,7 +502,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
 
       <L7ExportNotices
         pendingExport={pendingExport}
-        exportReceipt={exportReceipt}
+        exportReceipt={exportReceipt?.source === "submit" ? exportReceipt : undefined}
         canExport={canExport}
         canReachL5={canReachL5}
         checkingPending={checkingPending}
@@ -666,6 +666,8 @@ export function L7ClientDownloads({ ctx, title, summary }: { ctx: LCtx; title: s
       canReachL5={reach(L7_EXPORT_PAGE_PATH, "bi_l5_read")}
       pendingExport={exp.pendingExport}
       exportReceipt={exp.receipt}
+      exportFailure={exp.exportFailure}
+      canReleasePending={exp.canReleasePending}
       checkingPending={exp.checking}
       retryingPending={exp.retrying}
       onGranularityChange={read.changeGranularity}
@@ -680,7 +682,10 @@ export function L7ClientDownloads({ ctx, title, summary }: { ctx: LCtx; title: s
       onOpenExport={exp.openConfirm}
       onCheckPending={exp.checkOriginal}
       onRetryPending={exp.retryOriginal}
+      onReleasePending={exp.releaseOriginal}
       onDismissReceipt={exp.dismissReceipt}
+      onDismissExportFailure={exp.dismissExportFailure}
+      overlays={exp.releaseDialog}
     />
   );
 }
