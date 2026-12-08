@@ -179,6 +179,7 @@ const robotDetailShape = shape({
   earliestPurchasedAt: nullable(date),
   conversationNo: nullable(text),
   slots,
+  inventoryCount: optional(count),
   descendantCount: count,
   pendingWithdrawals: count,
   pendingAmbassadorApplications: count,

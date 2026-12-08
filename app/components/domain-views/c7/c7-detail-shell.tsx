@@ -289,7 +289,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
     );
   }
 
-  const inventory = Math.max(0, detail.deviceCount - detail.slots.used);
+  const inventory = detail.inventoryCount ?? 0;
   const ActivePanel = (C7_DETAIL_TABS.find((entry) => entry.id === tab) ?? C7_DETAIL_TABS[0]).Panel;
   return (
     <RdPage className="c7-page">
