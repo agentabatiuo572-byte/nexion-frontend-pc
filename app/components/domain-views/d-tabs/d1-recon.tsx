@@ -317,7 +317,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const crossRows = D1_SECTIONS.filter(key => key !== section && activity[key].length > 0).map(key => ({ section: key, lines: activity[key] }));
 
   return <>
-    <PageHeader pageId="D1" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"}
+    <PageHeader pageId="D1" align="summary" title="充值与收款对账" summary={scope ? SUPPORT_SUMMARY : "核对订单付款和充值，处理没对上的钱。"}
       guideContent={getCustomerFilterPageGuide("D1", phoneFilter, !!scope)}
       guideExtra={scope ? undefined : <section className="rd-guide-section"><h3>USDT 充值异常状态</h3>
         <p>下面几条是 USDT 充值没入账或入账后出了异常的状态，原因写在「收款记录」和「异常处理」的列表和详情里。</p>
@@ -838,7 +838,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
           </thead>
           <tbody>
             {flowsLoading ? <TableLoading columns={flowColumns} rows={5} />
-              : flowsError ? <TableMessage columns={flowColumns} role="alert">充值流水读取失败。{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
+              : flowsError ? <TableMessage columns={flowColumns} role="alert" title="充值流水加载失败">{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
                 : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || customerFilter.value || flowScope.narrows ? <>没有符合条件的充值流水。 <Button size="sm" onClick={clearFlowFilters}>清除筛选</Button></> : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
                   : flowRecords.map((item) => {
                     const assetUnit = nexGridBrandText(item.asset);

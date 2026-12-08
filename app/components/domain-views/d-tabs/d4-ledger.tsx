@@ -678,7 +678,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
 
   const readAt = tab === "all" ? billsReadAt : userData?.readAt ?? null;
   const header = (
-    <PageHeader pageId="D4" title="账本与账单核对" summary={<AutoGloss>查账单，核对用户余额和钱包是否一致。</AutoGloss>}
+    <PageHeader pageId="D4" align="summary" title="账本与账单核对" summary={<AutoGloss>查账单，核对用户余额和钱包是否一致。</AutoGloss>}
       guideExtra={canGlobalRead ? undefined : <p>你的账号只能按用户查账单，「全平台账单」相关的步骤不适用。</p>}
       meta={canUserRead ? (
         <span className="rd-toolbar">

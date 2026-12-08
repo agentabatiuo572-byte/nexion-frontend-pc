@@ -164,9 +164,6 @@
 .d2-segs { display: inline-flex; align-items: center; gap: var(--rd-space-1); }  /* 问号紧跟分段（VS-85） */
 
 /* ── v3.1 列表母版布局（照 archetype-list.html，颜色/字号/间距全部走 --rd-* 变量） ── */
-/* 2560 页头右侧弱按钮不向内容列外多伸出内边距（rollout 2560 右缘对齐） */
-.ddom .rd-head-actions > .rd-btn[data-variant="ghost"]:last-child,
-.ddom .rd-head-actions > .rd-head-time:last-child .rd-btn[data-variant="ghost"]:last-child { margin-right: 0; }
 /* D1 配置行操作链接不折成两行 */
 .ddom .rd-config-action { white-space: nowrap; }
 

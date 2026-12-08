@@ -469,7 +469,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const advisor = useAdvisorColumn(items);
   const columns = 7 + (advisor ? 1 : 0);
   const clearDepositFilters = () => { depositScope.clear(); customerFilter.clear(); };
-  const readError = error && <TableMessage columns={columns} role="alert">入金记录读取失败。{error.detail} <Button size="sm" onClick={() => void load(error.beforeId)}>重试</Button></TableMessage>;
+  const readError = error && <TableMessage columns={columns} role="alert" title="入金记录加载失败">{error.detail} <Button size="sm" onClick={() => void load(error.beforeId)}>重试</Button></TableMessage>;
   return <>
     {/* 这张表的筛选是「手机号 / 用户编码」、发现日期和专属客服，不超过 3 个，全放主条（ST-15）。 */}
     <Panel flush title="USDT 入金记录 / 充值单" explain="链上转账经收款服务和链上核实后生成入金记录；入账时扣手续费、生成充值单。"
@@ -1574,7 +1574,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           <thead><tr><Th sticky="start">类型 · 时间（{zone}）</Th><Th>对象</Th><Th>用户</Th><Th align="right">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
           <tbody>
             {loading && !data ? <TableLoading columns={6} rows={3} />
-              : !data ? <TableMessage columns={6} role="alert">异常读取失败。{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
+              : !data ? <TableMessage columns={6} role="alert" title="异常记录加载失败">{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
                 : entries.length === 0 ? <TableMessage columns={6} role="status">暂无异常。</TableMessage>
                   : entries.map(item => {
                     const object = entryObject(item);

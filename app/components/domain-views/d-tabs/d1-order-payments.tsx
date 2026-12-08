@@ -356,7 +356,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
         </thead>
         <tbody>
           {recordsLoading ? <TableLoading columns={columns} rows={5} />
-            : recordsError ? <TableMessage columns={columns} role="alert">付款记录加载失败。{recordsError} <Button size="sm" onClick={() => void loadRecords()}>重试</Button></TableMessage>
+            : recordsError ? <TableMessage columns={columns} role="alert" title="付款记录加载失败">{recordsError} <Button size="sm" onClick={() => void loadRecords()}>重试</Button></TableMessage>
               : items.length === 0 ? <TableMessage columns={columns} role="status">{filtered ? <>没有符合条件的付款记录。 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无付款记录。用户用银行卡付款时会出现在这里。"}</TableMessage>
                 : items.map(row => {
                   const rowPending = pending.some(item => item.scope === row.intentNo);

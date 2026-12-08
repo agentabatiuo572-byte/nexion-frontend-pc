@@ -231,7 +231,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
         </thead>
         <tbody>
           {loading ? <TableLoading columns={columns} rows={5} />
-            : error ? <TableMessage columns={columns} role="alert">银行订单读取失败，不能当作已对平。{error} <Button size="sm" onClick={() => void load()}>重试</Button></TableMessage>
+            : error ? <TableMessage columns={columns} role="alert" title="银行订单加载失败">不能当作已对平。{error} <Button size="sm" onClick={() => void load()}>重试</Button></TableMessage>
               : records.length === 0 ? <TableMessage columns={columns} role="status">{filtered ? <>没有符合条件的订单，可以换个筛选条件或用付款单号查询。 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无银行卡支付订单。用户在 App 充值页选银行卡支付后会出现在这里。"}</TableMessage>
                 : records.map(order => {
                   const done = credited(order);
