@@ -308,7 +308,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
         ? <Conclusion state="unknown" explain={explain}>正在加载要处理的事</Conclusion>
         : total > 0
           ? <Conclusion state={showAlertInBanner ? "danger" : "warn"} lead explain={explain} hint={bannerFailed.length ? undefined : "点页签上带数字的区处理"} action={bannerFailed.length ? retryAll : undefined}>
-            {alertLead && `${alertLead}；`}有 <b>{totalText}</b> 项要处理{bannerFailed.length ? `，${failedNames}读取失败，这个数不全` : ""}
+            {alertLead && `${alertLead}；`}有 <b>{totalText}</b> 项要处理{bannerFailed.length ? `，${failedNames}读取失败，这个数不全` : failed.length ? "，这个数不全" : ""}
           </Conclusion>
           : showAlertInBanner
             ? <Conclusion state="danger" explain={explain} hint="到「USDT 充值」看告警。">{alertLead}{bannerFailed.length ? `；${failedNames}读取失败` : ""}</Conclusion>
