@@ -113,6 +113,8 @@
 .l2-page [data-heat="2"] { background: color-mix(in srgb, var(--rd-chart-seq-high) 50%, var(--rd-chart-seq-low)); }
 .l2-page [data-heat="3"] { background: color-mix(in srgb, var(--rd-chart-seq-high) 75%, var(--rd-chart-seq-low)); color: var(--rd-bg); }
 .l2-page [data-heat="4"] { background: var(--rd-chart-seq-high); color: var(--rd-bg); }
+[data-theme="light"] .l2-page [data-heat="3"] { background: color-mix(in srgb, var(--rd-chart-seq-high) 55%, var(--rd-chart-seq-low)); color: var(--rd-text); }
+[data-theme="light"] .l2-page [data-heat="4"] { color: var(--rd-surface); }
 .l2-page .l2-heat-cell[data-mark] { border-color: var(--rd-text); }
 .l2-page .l2-heat-cell[data-state] { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); font-size: var(--rd-text-aux); }
 .l2-page .l2-heat-cell[data-state="young"],
@@ -226,6 +228,8 @@
 
 /* 四张报表卡：同时是页签，选中的卡尖角指着下面的报表 */
 .l4-page .rd-stats[data-cards] .rd-stat-head { font-weight: var(--rd-weight-medium); }
+.l4-page .rd-stats[data-cards] .rd-stat-main { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; column-gap: 8px; }
+.l4-page .rd-stats[data-cards] .rd-stat-label { grid-column: 1 / -1; }
 /* 筛选栏右侧：现在看一句和保存为视图排一行，放不下时换行 */
 .l4-page .l4-sort { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--rd-space-2) var(--rd-space-4); }
 .l4-page .l4-sort > .rd-filter-result { margin-left: 0; }
