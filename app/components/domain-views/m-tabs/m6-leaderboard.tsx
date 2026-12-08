@@ -122,6 +122,7 @@ export function M6Leaderboard() {
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingLocate = useRef<{ identity: string; query: string; clearedSearch: boolean } | undefined>(undefined);
   const locateToast = useRef<string | undefined>(undefined);
+  const settledBlock = useRef<{ identity: string; reason?: string } | undefined>(undefined);
   const [photos, setPhotos] = useState<{ key: string; urls: Record<string, string> }>();
   const [detail, setDetail] = useState<{ version: string; agentId: string; data?: LeaderboardDetail; error?: string; retryBlocked?: boolean }>();
   const detailAbort = useRef<AbortController | null>(null), detailSequence = useRef(0);
@@ -465,10 +466,13 @@ export function M6Leaderboard() {
   const clearSearch = () => { if (rereading) return; setKeyword(""); applySearch(); };
   // 新版数据的 self.gap 是本人和榜首（含并列第一）的差；旧版数据仍是和紧挨着的更高一档的差。
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
-  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON
+  const boardBlock = upgrading ? UPGRADING_EXPORT_REASON
     : readFailed ? "榜单没读到，重试成功后才能导出"
     : data?.refreshFailed ? "最新一版没有发布成功，发布成功后才能导出"
-    : data?.stale ? "榜单数据已过期，最新一版发布后才能导出" : undefined);
+    : data?.stale ? "榜单数据已过期，最新一版发布后才能导出" : undefined;
+  // 导出被挡后要等读到健康的一版才恢复（OP-128、PRD B258）：读取中沿用上一次读完时的原因，换榜单也一样。
+  if (!reading) settledBlock.current = { identity, reason: boardBlock };
+  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (reading ? settledBlock.current?.identity === identity ? settledBlock.current.reason : undefined : boardBlock);
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
   const rankRule = "名次按发布时的精确成绩从高到低排；成绩相同名次并列，下一名跳过（1、2、2、4）。"
@@ -656,7 +660,7 @@ export function M6Leaderboard() {
       {visibleDetail && <Drawer open title="公开成绩" explain={`公开成绩只有合计，不含分渠道和客户明细。${board === "customers" && visibleDetail.data?.referenceMonth ? referenceMonthNote(visibleDetail.data.referenceMonth) : ""}`} sub={detailAgent && detailAccount ? <span>{detailAgent.name} · <span className="m6-sub-account">{detailAccount}</span> · {BOARD_LABEL[board]}榜</span> : `${detailAgent?.name ?? "客服"} · ${BOARD_LABEL[board]}榜`} icon={UserRound} onClose={closeDetail}
         nav={{ hasPrev: detailIndex > 0, hasNext: detailIndex >= 0 && detailIndex < rows.length - 1, onPrev: () => { if (detailIndex > 0) openDetail(rows[detailIndex - 1].id); }, onNext: () => { if (detailIndex >= 0 && detailIndex < rows.length - 1) openDetail(rows[detailIndex + 1].id); } }}
         footer={<Decision note={detailRow && !(privateRead && detailRow.canViewCustomers) ? "暂无这位客服的客户明细查看权限。" : undefined}
-          others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && !visibleDetail.retryBlocked && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
+          others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && !(visibleDetail.retryBlocked && rereading) && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
           primary={detailRow && privateRead && detailRow.canViewCustomers ? <Button variant="primary" onClick={() => customers(detailRow)}>查看当前绑定客户</Button> : undefined} />}>
         {!visibleDetail.data ? <Notice tone={visibleDetail.error ? "danger" : "progress"} title={visibleDetail.error ? "公开成绩加载失败" : undefined}>{visibleDetail.error ?? "正在加载成绩…"}</Notice>
           : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} movement={showMovement} month={rangeAvailable && board !== "customers" ? rangeLabel : visibleDetail.data.referenceMonth ?? ""} perf={detailRow.performance ? leaderboardTotals(detailRow.performance) : perfOf(detailRow.id)}
