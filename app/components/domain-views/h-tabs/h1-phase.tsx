@@ -38,6 +38,7 @@ import {
   Fact,
   Facts,
   Fold,
+  ListBand,
   Notice,
   PageHeader,
   Panel,
@@ -991,13 +992,12 @@ export default function H1Phase({ ctx,
       {error && <Notice tone="danger" action={<Button size="sm" onClick={() => void reload()}>重试</Button>}>运营阶段数据加载失败：{error} 下面是上次读到的值，刷新成功前不能修改。</Notice>}
       {fundingBlocked && <Notice tone="warn" action={reach("/finance/pool") ? <Link className="rd-link" href="/finance/pool" prefetch={false}>核对资金储备与应付款 →</Link> : undefined}>暂时不能放大调整：{!coverage?.reliable ? "兑付覆盖率读数不可靠。" : "兑付覆盖率低于红线或没读到。"}</Notice>}
       <Conclusion state={configUnavailable ? "warn" : "neutral"} icon={Flag} hint={configUnavailable ? `${configUnavailable}，请联系值班人员处理。` : undefined} explain={configUnavailable ? "这页不会自动补默认值，处理好后刷新。" : undefined}>{configUnavailable ? "阶段配置不可用" : `当前 ${phaseLabel}`} · {describeH1Schedule(rhythm.schedule)}</Conclusion>
-      <StatBand label="本月摘要">
-        <Stat icon={ShieldCheck} label="兑付覆盖率" value={ratio == null ? "—" : format(coverage?.coverageRatio)} unit={ratio == null ? undefined : "%"} sub={`红线 ${redline == null ? "—" : text(coverage?.redlinePct)}${redline == null ? "" : "%"}`} tone={fundingBlocked ? "warn" : undefined} explain="没读到、不大于 0 或读数不可靠时，不能据此判断资金正常。" />
-        <Stat icon={Users} label="当月邀请加成" value={format(currentRow?.dials.inviteRewardMultiplier)} unit={currentRow?.dials.inviteRewardMultiplier == null ? undefined : "倍"} tone="role-4" />
-        <Stat icon={ListChecks} label="当月任务加成" value={format(currentRow?.dials.questBonusMultiplier)} unit={currentRow?.dials.questBonusMultiplier == null ? undefined : "倍"} tone="role-4" />
-        <Stat icon={Clock3} label="当月到账审查窗口" value={format(currentRow?.dials.withdrawCooldownDays,
-          0)} unit={currentRow?.dials.withdrawCooldownDays == null ? undefined : "天"} tone="role-3" explain={DIALS[3].effect} />
-      </StatBand>
+      <ListBand label="本月摘要" items={[
+        { key: "coverage", dot: fundingBlocked ? "warn" : "ok", tone: fundingBlocked ? "warn" : "neutral", label: "兑付覆盖率", value: ratio == null ? "—" : format(coverage?.coverageRatio), unit: ratio == null ? undefined : "%", sub: `红线 ${redline == null ? "—" : text(coverage?.redlinePct)}${redline == null ? "" : "%"}`, explain: { label: "兑付覆盖率说明", content: "没读到、不大于 0 或读数不可靠时，不能据此判断资金正常。" } },
+        { key: "invite", dot: "neutral", label: "当月邀请加成", value: format(currentRow?.dials.inviteRewardMultiplier), unit: currentRow?.dials.inviteRewardMultiplier == null ? undefined : "倍" },
+        { key: "quest", dot: "neutral", label: "当月任务加成", value: format(currentRow?.dials.questBonusMultiplier), unit: currentRow?.dials.questBonusMultiplier == null ? undefined : "倍" },
+        { key: "cooldown", dot: "progress", label: "当月到账审查窗口", value: format(currentRow?.dials.withdrawCooldownDays, 0), unit: currentRow?.dials.withdrawCooldownDays == null ? undefined : "天", explain: { label: "当月到账审查窗口说明", content: DIALS[3].effect } },
+      ]} />
       <div className="h1-navigation">
         <SectionNav row label="本页分组" items={SECTIONS} nav={nav} />
       </div>

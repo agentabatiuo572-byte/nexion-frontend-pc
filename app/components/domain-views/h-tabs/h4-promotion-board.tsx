@@ -5,7 +5,7 @@
  */
 import { useId, type ReactNode } from 'react';
 import { AlarmClock, CalendarRange, CircleAlert, FileClock, Gift, ListChecks, Lock, Megaphone, Users, Wallet } from 'lucide-react';
-import { Button, ChartLegend, Conclusion, Explain, ListTime, MoreMenu, Notice, Panel, RatioBar, SegmentBar, Stat, StatBand, StatusTag, type MoreMenuItem } from '@/app/components/rd';
+import { Button, ChartLegend, Conclusion, Explain, ListBand, ListTime, MoreMenu, Notice, Panel, RatioBar, SegmentBar, Stat, StatBand, StatusTag, type MoreMenuItem } from '@/app/components/rd';
 import { businessZone } from '@/lib/admin/business-time';
 import type { AudiencePreview, Budget, Catalog, Draft, PromotionListItem, PromotionPage } from '@/lib/admin/promotion-types';
 import type { PendingPromotion } from '@/lib/admin/promotion-client';
@@ -175,12 +175,12 @@ export function PromotionOverview({ page, pendingCount, catalog, onOpenRewards, 
         <Conclusion state={waiting === 0 ? pendingCount > 0 ? 'neutral' : 'ok' : s.unresolved > 0 ? 'warn' : 'neutral'} lead={waiting > 0} explain={<><p>奖励待处理数是全部匹配活动的合计（失败、结果未知、待追回、人工审阅）。</p><p>候选版本和预算按当前列表这一页的活动统计。剩余不到总额一成算快用完，这是这页的提醒线。</p></>}>
             {sentence}
         </Conclusion>
-        <StatBand label="促销活动概况">
-            <Stat label="进行中活动" value={s.activeActivities} unit="个" icon={Megaphone} tone="role-3" explain="当前筛选下处于进行中的活动数。"/>
-            <Stat label="待处理奖励" value={s.unresolved} unit="项" icon={CircleAlert} tone={s.unresolved > 0 ? 'warn' : undefined} explain="发放失败、结果未知、追回待处理和人工审阅的奖励合计。"/>
-            <Stat label="已预留奖励" value={s.reserved} unit="项" icon={Gift} tone="role-2" explain="下单时锁定、等用户付款的奖励项数。"/>
-            <Stat label="未付款订单" value={s.unpaidOrders} unit="单" icon={Users} tone="role-2" explain="带活动预留、还没付款的订单；超过原付款截止后释放。"/>
-        </StatBand>
+        <ListBand label="促销活动概况" items={[
+            { key: 'active', dot: 'ok', label: '进行中活动', value: s.activeActivities, unit: '个', explain: { label: '进行中活动说明', content: '当前筛选下处于进行中的活动数。' } },
+            { key: 'unresolved', dot: s.unresolved > 0 ? 'warn' : 'neutral', tone: s.unresolved > 0 ? 'warn' : 'neutral', label: '待处理奖励', value: s.unresolved, unit: '项', explain: { label: '待处理奖励说明', content: '发放失败、结果未知、追回待处理和人工审阅的奖励合计。' } },
+            { key: 'reserved', dot: 'progress', label: '已预留奖励', value: s.reserved, unit: '项', explain: { label: '已预留奖励说明', content: '下单时锁定、等用户付款的奖励项数。' } },
+            { key: 'unpaid', dot: 'neutral', label: '未付款订单', value: s.unpaidOrders, unit: '单', explain: { label: '未付款订单说明', content: '带活动预留、还没付款的订单；超过原付款截止后释放。' } },
+        ]}/>
         {waiting > 0 && <Panel title="等你处理" icon={AlarmClock} tone="warn" sub={`${waiting} 件`} explain="点一行进入那个活动的详情或奖励台账。处理完回到列表会自动刷新。">
             <ul className="h4-todo">
                 {reviewing.map(p => <li key={`r-${p.activityId}`}><button type="button" onClick={() => onOpenDetail(p.activityId)}><StatusTag tone="warn" icon={FileClock}>{p.draftVersionState === 'APPROVED' ? '已批准' : '待审批'}</StatusTag><span className="h4-todo-title">{p.name || '未命名草稿'}</span><span className="h4-todo-sub">候选 v{p.draftVersion}{p.draftVersionState === 'APPROVED' ? '，下一步发布' : ''}{p.activeVersion ? `，线上 v${p.activeVersion} 照常运行` : '，还没有线上版本'}</span></button></li>)}

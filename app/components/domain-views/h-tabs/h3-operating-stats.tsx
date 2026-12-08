@@ -7,7 +7,7 @@
  */
 import type { ReactNode } from "react";
 import { Coins } from "lucide-react";
-import { Cell, Fold, ListTime, Stat, Table, Td, Th, Tr } from "@/app/components/rd";
+import { Cell, Fold, ListTime, Stat, Table, Td, Th, Tr, type ListBandItem } from "@/app/components/rd";
 import type { H3Stats } from "@/lib/admin/h3-contract";
 import { businessZone } from "@/lib/admin/business-time";
 import { amountText } from "./h3-quest-parts";
@@ -54,6 +54,25 @@ function rowsOf(s: H3Stats): Row[] {
       basis: !ok ? "这次读不到" : s.monthlyInflightAvailable && s.monthlyInflight != null
         ? "本月完成任务或参加活动的用户，一人算一次" : "没有这项统计" },
   ];
+}
+
+/** 页头第四格（ListBand 项）：本周发放的 UVT 任务奖励；点开下面的「经营统计」。 */
+export function h3OperatingBandItem(stats: H3Stats, onOpen: () => void): ListBandItem {
+  const ok = stats.operatingStatsAvailable === true;
+  const uvt = ok && stats.weeklyNex != null ? money(stats.weeklyNex) : "—";
+  const others = (stats.weeklyPaidByAsset ?? []).filter((row) => row.asset !== "UVT");
+  return {
+    key: "operatingStats",
+    dot: "ok",
+    label: "本周发放的任务奖励",
+    value: uvt,
+    unit: uvt === "—" ? undefined : "UVT",
+    sub: !ok ? "这次读不到，不是 0" : others.length ? `另有 ${others.map((row) => `${money(row.amount)} ${row.asset}`).join("、")}`
+      : stats.weeklyDone != null ? `本周完成 ${count(stats.weeklyDone)} 次每周任务` : "本周完成数算不准",
+    onSelect: onOpen,
+    openLabel: "打开经营统计",
+    explain: { label: "本周发放的任务奖励说明", content: "本周（周一起）已到账的任务奖励，只算 UVT。领取率、完成次数在下面的「经营统计」。" },
+  };
 }
 
 /** 页头第四格：本周发放的 UVT 任务奖励；点开下面的「经营统计」。 */
