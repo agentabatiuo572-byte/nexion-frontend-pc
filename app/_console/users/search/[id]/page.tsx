@@ -1039,7 +1039,7 @@ export default function UserDetailPage() {
     setError(message);
     setLoading(false);
   }, [readKey, stopReferralRetry, stopLoginSecurityRetry]);
-  const denyLoginDevicesRead = useCallback(() => denyRead(USER_READ_DENIED), [denyRead]);
+  const denyLoginDevicesRead = useCallback(() => denyRead(supportScope ? CUSTOMER_READ_DENIED : USER_READ_DENIED), [denyRead, supportScope]);
   const readProfile = useCallback((signal?: AbortSignal) => supportScope
     ? fetchSupportCustomerFullProfile(userKey, signal)
     : fetchUser360(userKey, signal), [supportScope, userKey]);
@@ -1115,10 +1115,14 @@ export default function UserDetailPage() {
     try {
       const next = await readProfile(controller.signal);
       if (!active()) return;
-      setRecord(null);
-      setDetail(next);
-      setReadAt(Date.now());
-      setReferralError(null);
+      setDetail((current) => current && Object.assign({}, current, {
+        acquisitionStatus: next.acquisitionStatus,
+        acquisition: next.acquisition,
+        summary: Object.assign({}, current.summary, {
+          onlineSessionCount: next.summary?.onlineSessionCount,
+          onlineSessionCountStatus: next.summary?.onlineSessionCountStatus,
+        }),
+      }));
     } catch (error) {
       if (!active()) return;
       const message = denialMessage(error);
@@ -1292,10 +1296,11 @@ export default function UserDetailPage() {
   const canReadSessions = detailKey === readKey && Array.isArray(detail?.sessions);
   const sessions = useMemo(() => asArray(detail?.sessions), [detail?.sessions]);
   const loginDevices = useLoginDevices({
-    scope: canReadSessions && !supportScope ? readKey : null,
+    scope: canReadSessions ? readKey : null,
     userKey,
     pageNum: loginDevicesPage,
     pageSize: loginDevicesPageSize,
+    reloadTick,
     onOutOfScope: denyLoginDevicesRead,
   });
   // 后端下发最近最多 50 条会话样本（含 REVOKED）。默认只渲染最近一页，筛选或换用户回第 1 页。
@@ -1855,7 +1860,7 @@ export default function UserDetailPage() {
   // 去处理的页面从这里来，要回到同一个页签，本页的返回地址跟着（SPM-03）。
   const selfQuery = new URLSearchParams({ returnTo });
   if (activeTab) selfQuery.set("tab", activeTab);
-  if (canReadSessions && !supportScope) setLoginDevicesPagination(selfQuery, loginDevicesPage, loginDevicesPageSize);
+  if (canReadSessions) setLoginDevicesPagination(selfQuery, loginDevicesPage, loginDevicesPageSize);
   const selfHref = `${pathname ?? ""}?${selfQuery}`;
   // 去 C2 的入口对机器人不可用（PRD §6.5）。
   const c2Link = canReadC2 && !supportScope && !isRobot
@@ -2075,10 +2080,23 @@ export default function UserDetailPage() {
 
   const paymentCount = paymentError || paymentRereading ? null : paymentMethods?.total ?? null;
   const joined = (items: unknown[]) => items.filter(Boolean).join(" · ");
+  const securityRisk = joined([
+    summary.locked === true && "账号已锁定",
+    paymentSecurity.state === "exception" && "支付密码有异常",
+    paymentSecurity.pending && "支付密码解除结果未知",
+    unfinishedRevokes.length > 0 && `${unfinishedRevokes.length} 张卡仍可能被扣款`,
+  ]);
   const securityText = securityFailed
-    ? joined([onlineCountFailed && onlineSummary.text, securityUnread && "账号锁定和两步验证暂时无法确认", paymentSecurity.state === "failed" && "支付安全暂时无法确认", paymentFailed && "支付方式加载失败", !paymentError && revokeFailed && "撤销状态加载失败"])
+    ? joined([
+      securityUnread && "账号锁定和两步验证暂时无法确认",
+      paymentSecurity.state === "failed" && "支付安全暂时无法确认",
+      paymentFailed && "支付方式加载失败",
+      !paymentError && revokeFailed && "撤销状态加载失败",
+      onlineCountFailed && securityRisk,
+      onlineCountFailed && onlineSummary.text,
+    ])
     : securityAlert
-      ? joined([summary.locked === true && "账号已锁定", paymentSecurity.state === "exception" && "支付密码有异常", paymentSecurity.pending && "支付密码解除结果未知", unfinishedRevokes.length > 0 && `${unfinishedRevokes.length} 张卡仍可能被扣款`])
+      ? securityRisk
       : joined([
         detail.sessions && onlineSummary.text,
         // 客服范围看不到两步验证时不写成「关闭」（F04）。
@@ -2549,6 +2567,7 @@ export default function UserDetailPage() {
                       onRetry={loginDevices.retry}
                       retrying={loginDevices.retrying}
                       loadingPage={loginDevices.loadingPage}
+                      refreshing={loginDevices.refreshing}
                     />
                     {hasNewLoginSecurityBlocks && (
                       <Block span2 title="登录记录" section={{ sourceStatus: "READY" }} sub={sessionSub} note={sessionNote}>

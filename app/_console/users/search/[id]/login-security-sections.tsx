@@ -303,6 +303,7 @@ export function LoginDevicesBlock({
   onRetry,
   retrying,
   loadingPage,
+  refreshing,
 }: {
   state: LoginDevicesLoadState;
   onPage: (page: number) => void;
@@ -310,6 +311,7 @@ export function LoginDevicesBlock({
   onRetry: () => void;
   retrying?: boolean;
   loadingPage?: boolean;
+  refreshing?: boolean;
 }) {
   if (state.status === "hidden") return null;
 
@@ -319,7 +321,7 @@ export function LoginDevicesBlock({
   const zoneLabel = businessZone().label;
 
   return (
-    <section id="hub-login-devices" className="ud-blk ud-span2" aria-busy={state.status === "loading" || loadingPage || undefined}>
+    <section id="hub-login-devices" className="ud-blk ud-span2" aria-busy={state.status === "loading" || loadingPage || refreshing || undefined}>
       <div className="ud-blk-hd">
         <h3>历史登录设备</h3>
         <Explain
@@ -400,7 +402,7 @@ export function LoginDevicesBlock({
             page={page.pageNum}
             pageSize={page.pageSize}
             sizes={LOGIN_DEVICE_PAGE_SIZES}
-            loading={Boolean(loadingPage)}
+            loading={loadingPage || refreshing}
             onPage={onPage}
             onPageSize={onPageSize}
           />
