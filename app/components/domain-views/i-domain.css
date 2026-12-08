@@ -672,6 +672,11 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 /* 统计格第二行：状态或原因在前，「调整」在最后（V16）；放不下时「调整」换到下一行，不冒出格子。 */
 .i6-range-line { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); white-space: nowrap; }
 .i6-range-line .rd-tag { font-size: var(--rd-text-aux); }
+/* 课程概况：奖励范围的长值和锁定原因要完整显示，不按统计带的单行裁切 */
+.i6-course-band .d-gtab-v { white-space: normal; flex-wrap: wrap; }
+.i6-course-band .d-gtab-v b { overflow-wrap: anywhere; }
+.i6-course-band .d-gtab-s { white-space: normal; overflow: visible; }
+.i6-course-band .i6-range-line { white-space: normal; }
 /* 审批结束的回执行：改后值不是待生效，用次要文字色（视觉复核 N02）。 */
 .i6-pending-change[data-ended] .rd-fact-change [data-after] { color: var(--rd-text-2); font-weight: 400; }
 /* 编辑抽屉：两个框按最长合法值 999,999,999,999.999999 定宽，所有状态同宽（V08）。 */

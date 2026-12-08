@@ -2744,7 +2744,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     {conflictUi}
     {courseRecovery}
     {ordinaryClosure}{recoveryDialogs}
-    <ListBand label="课程概况" items={[
+    <ListBand label="课程概况" className="i6-course-band" items={[
       { key: "online", label: "在线课程", dot: "ok", value: count(I6_STATS.coursesOnline), unit: "门", sub: `共 ${count(allCourses.length)} 门 · 草稿 ${count(counts.draft)} · 已下架 ${count(counts.archived)}` },
       { key: "weekly", label: "近 7 天学完发出", dot: "progress", value: weeklyValue, unit: "UVT", explain: { label: "近 7 天学完发出的口径", content: "过去 7 天（滚动，不是自然周）已发到正式用户的课程奖励合计，按实际金额显示，不舍入。" } },
       { key: "featured", label: "首页推荐", dot: "neutral", value: featuredCourse ? nexGridBrandText(featuredCourse.title) : "未配置" },
