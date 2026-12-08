@@ -267,9 +267,6 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-flow .c1-zero, .c1-flow .c1-fund-open.c1-zero { color: var(--rd-ink-zero); }
 .c1-flow .c1-count { color: var(--rd-ink-3); }
 
-/* 页头与面板末位弱按钮不外凸内容列右端（2560 量尺对齐）。 */
-.cdom .rd-head-actions .rd-btn[data-variant="ghost"]:last-child,
-.c1-list-panel .rd-panel-actions > .rd-btn[data-variant="ghost"]:last-child { margin-right: 0; }
 
 /* C1 列表样板分组统计带（M-01）：外卡 1px 描边 + 内嵌分段卡 border: 0，无方形图标贴片。 */
 .c1-band-panel { padding: var(--rd-space-2); }
@@ -312,7 +309,6 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 /* 筛选条收进表格面板（M-01）：左右与表格边线对齐，第二行条件标签和提示不套色阶底。 */
 .c1-list-panel > .rd-filter { margin: 0 var(--rd-panel-pad-x) 10px; gap: 8px; }
 .c1-list-panel > .rd-filter > .rd-filter-row + .rd-filter-row { padding: 0; background: transparent; border-radius: 0; }
-.c1-list-panel > .rd-filter > .rd-filter-row .rd-btn[data-variant="ghost"]:last-child { margin-right: 0; }
 
 /* 分组表头（M-01）：组间空列跟 --tbl-gap 同步，不参与 useEvenGaps 计数。 */
 .rd-table.c1-list thead tr.c1-grp-row th { padding-top: 6px; padding-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--rd-ink-3); border-bottom: 0; }

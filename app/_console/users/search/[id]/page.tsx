@@ -1513,7 +1513,7 @@ export default function UserDetailPage() {
   const withdrawalsWaiting = withdrawals.filter((row) => withdrawalTone(row) === "warn").length;
   const orderExceptions = orders.filter((row) => orderTone(row) === "danger").length;
   const deviceExceptions = devices.filter(deviceAbnormal).length;
-  const securityPresent = !!detail?.sessions || !!paymentSecurityPort || !supportScope;
+  const securityPresent = !!detail?.sessions || !!paymentSecurityPort || paymentMethodsApplicable;
   const fundsPresent = !!(detail?.deposits || detail?.withdrawals || detail?.account || detail?.financial);
   const devicesPresent = !!(detail?.devices || detail?.earnings);
   const teamPresent = !!(detail?.referral || detail?.engagement || detail?.vrank);

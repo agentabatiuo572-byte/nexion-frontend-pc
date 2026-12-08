@@ -1058,7 +1058,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const searchHint = phoneSearch ? SEARCH_EXPLAIN_PHONE : phoneAccess?.status === "ready" && !phoneAccess.full ? SEARCH_EXPLAIN_NO_FULL : SEARCH_EXPLAIN_CODE;
 
   return <>
-    <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>{phoneSearch ? "按手机号、用户编码、昵称或邀请码找用户，点一行看完整资料。" : "按用户编码、昵称或邀请码找用户，点一行看完整资料。"}</AutoGloss>}
+    <PageHeader pageId="C1" align="summary" title="查找用户与查看资料" summary={<AutoGloss>{phoneSearch ? "按手机号、用户编码、昵称或邀请码找用户，点一行看完整资料。" : "按用户编码、昵称或邀请码找用户，点一行看完整资料。"}</AutoGloss>}
       guideExtra={!canExport ? <p>「技术信息」里的导出步骤不适用。{canOpenDetail ? "" : "你的账号也不能打开用户详情。"}</p> : canOpenDetail ? undefined : <p>你的账号不能打开用户详情。</p>}
       guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable, phone: phoneSearch })}
       meta={canRead && <span className="rd-toolbar">

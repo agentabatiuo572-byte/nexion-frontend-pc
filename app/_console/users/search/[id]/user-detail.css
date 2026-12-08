@@ -1,9 +1,6 @@
 /* C1 用户详情 & M 域客服客户详情：对齐 DESIGN-CORE v3.1 详情样板（archetype-detail.html）。
    只用 --rd-* 令牌，不写原始色值；第 1 层外卡走共用 .rd-panel，卡内第 2 层舱体一律无边（border: 0）靠底色分层。 */
 
-/* 页头末位弱按钮不外凸内容列右端（覆盖 rd.css:119,777 的负右边距，保证 2560 右缘量尺对齐）。 */
-.ud-page .rd-head-actions .rd-btn[data-variant="ghost"]:last-child { margin-right: 0; }
-
 /* 页头等级胶囊（用户分层 · 团队等级） */
 .ud-lvl { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 11px; border-radius: var(--rd-r-pill); border: 1px solid var(--rd-border); background: var(--rd-surface); color: var(--rd-ink-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); white-space: nowrap; }
 .ud-lvl b { color: var(--rd-ink); font-weight: 600; }
@@ -218,7 +215,6 @@
 .ud-blk-hd h3 { margin: 0; font-size: var(--rd-text-body); line-height: 20px; font-weight: 700; color: var(--rd-ink); white-space: nowrap; }
 .ud-blk-sub { color: var(--rd-ink-3); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); }
 .ud-blk-end { margin-left: auto; display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.ud-blk-end > .rd-btn[data-variant="ghost"]:last-child { margin-right: 0; }
 
 /* 页签内第 2 层浅底无框数据条 */
 .ud-vals { margin: 0; display: flex; flex-wrap: wrap; row-gap: 8px; background: var(--rd-surface-subtle); border: 0; border-radius: 10px; padding: 10px 0; min-width: 0; }
