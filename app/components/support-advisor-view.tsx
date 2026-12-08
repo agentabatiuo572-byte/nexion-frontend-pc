@@ -41,6 +41,13 @@ export function AdvisorName({ name, account, clip }: { name: string; account?: s
 /** 名字前段估算不到最小宽 2em（「一个字 + 省略号」，汉字按 1em、其他按 0.6em 算，即两个汉字、三个字母以内）就写全不省略：省不出地方，只会剩半个省略号（阿‥）。 */
 const shortHead = (text: string) => [...text].reduce((width, char) => width + ((char.codePointAt(0) ?? 0) > 0x2e7f ? 1 : 0.6), 0) <= 2;
 
+/** 表格里的专属客服格（照列表样板 archetype-list.html）：名字一行，账号在下面一行弱色；放不下只在末尾省略，悬停和聚焦看「名字 · 账号」全文（ST-04、ST-76）。 */
+export function AdvisorCell({ name, account }: { name: string; account?: string | null }) {
+  const label = advisorLabel(name, account);
+  const shown = advisorAccountShown(label, account);
+  return <Cell title={advisorFullText(name, account)} main={label} sub={shown ? <span className="sa-account">{shown}</span> : undefined} />;
+}
+
 /** 没有专属客服：次要档弱色（同 C1、D4）。列名或字段名已写「专属客服」时只写「无」，不重复列名（TX-31、TX-40）；前面没有这个名字时传 labeled，写「无专属客服」。 */
 export function AdvisorNone({ labeled }: { labeled?: boolean }) {
   return <span className="sa-none">{labeled ? "无专属客服" : "无"}</span>;

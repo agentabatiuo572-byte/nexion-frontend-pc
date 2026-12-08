@@ -14,7 +14,7 @@ import { CustomerCell, CustomerFilterField, CustomerPhone, CustomerText, withCus
 import { useSearchParams } from "next/navigation";
 import { AlertTriangle, Ban, CheckCircle2, ChevronRight, CircleHelp, ClipboardList, Coins, Copy, Flag, History, Landmark, Link2, Lock, OctagonX, Receipt, RefreshCw, Route, Search, SearchCheck, Shield, ShieldAlert, Snowflake, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
-import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
+import { AdvisorCell, AdvisorName, AdvisorNone } from "@/app/components/support-advisor-view";
 import {
   BatchBar, BlockState, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Change, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
   JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Select, StatusTag, Table, Timeline,
@@ -3362,7 +3362,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                       <Td sticky="start" className={showSelection ? "d2-no-sticky" : undefined}><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
                       {columns.isVisible("user") && <Td><CustomerCell row={row} href={canReadUserDetail ? `/users/search/${encodeURIComponent(row.userNo)}` : undefined} /></Td>}
                       {advisorVisible && <Td className="d2-advisor-cell">{row.supportAdvisorName || row.supportAdvisorAccount
-                        ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
+                        ? <AdvisorCell name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={
                         <span className="d2-amt-row">

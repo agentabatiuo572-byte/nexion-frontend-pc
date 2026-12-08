@@ -372,8 +372,8 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d1-user .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 用户编码完整显示（TX-28） */
 .d1-aux { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .d1-none { font-weight: 400; color: var(--rd-text-3); }  /* 没有昵称的「—」：弱化但看得见 */
-/* 专属客服列（ST-75、look F1）：有空余宽度按内容展开到全文；窄宽一行连着写「名字 · 账号」，只在末尾省略一次，完整内容放 title。 */
-.d1-col-advisor .rd-cell { max-width: none; min-width: 120px; }
+/* 专属客服列（ST-75、look-d1c）：名字一行、账号下面一行（照列表样板），放不下只在末尾省略，悬停看全文。 */
+.d1-col-advisor .rd-cell { min-width: 96px; max-width: 140px; }
 /* 抽屉用户块：标题行和「判断要点」同一档（13 / 18 弱文字），「查看用户详情」贴标题行右侧，次文字色（VS-06）。 */
 .d1-user-block { display: grid; gap: 8px; }
 .d1-user-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
