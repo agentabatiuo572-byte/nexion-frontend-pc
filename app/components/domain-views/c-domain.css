@@ -112,9 +112,12 @@
 .c5-account-actions { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--rd-space-3); padding: var(--rd-space-4) var(--rd-space-5); border-top: 1px solid var(--rd-line); }
 .c5-account-actions > span { display: inline-flex; align-items: center; gap: var(--rd-space-1); color: var(--rd-text-3); }
 .c5-workbench .rd-table, .rd-drawer .c5-users, .rd-drawer .c5-locks, .rd-drawer .c5-attempts { table-layout: fixed; min-width: 0; }
-.c5-users th:first-child { width: 50%; }
-.c5-users th:nth-child(2) { width: 26%; }
-.c5-users th:last-child { width: 24%; }
+/* 候选用户（ST-75）：状态、两步验证、时间、操作按内容给定宽，用户列吃剩余；更换用户抽屉窄，只留用户和操作 */
+.c5-users th.c5-ucol-status { width: 120px; }
+.c5-users th.c5-ucol-2fa { width: 104px; }
+.c5-users th.c5-ucol-time { width: 148px; }
+.c5-users th:last-child { width: 148px; }
+.rd-drawer .c5-users .c5-ucol { display: none; }
 .c5-mobile-phone { display: none; }
 /* 列宽（ST-75）：状态、IP、时间、操作、结果、来源这类内容有上限的列按页面规格的范围给 px，到上限就停；
    多出的宽度给设备、用户、对象、原因列（不写宽度，吃剩余）。 */
