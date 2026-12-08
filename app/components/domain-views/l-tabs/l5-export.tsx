@@ -15,8 +15,8 @@ import {
   ScrollText, ShieldCheck, ShieldQuestion,
 } from "lucide-react";
 import {
-  BlockState, Button, Cell, Conclusion, Explain, Fact, Facts, Fold, IconTile, Notice, PageHeader, PageTabs, Panel,
-  Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
+  BlockState, Button, Cell, Conclusion, Explain, Fact, Facts, Fold, ListBand, Notice, PageHeader, PageTabs, Panel,
+  Segments, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
@@ -442,6 +442,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       pageId="L5"
       title={title}
       summary={summary}
+      align="summary"
       actions={canCreateSomething ? <Button icon={<FilePlus2 size={14} aria-hidden />} disabledReason={createBlocked} onClick={() => { setRefTab("tasks"); requestAnimationFrame(() => scrollTo(createRef.current)); }}>新建导出</Button> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -872,18 +873,18 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     : <>「{pageName(path, fallback)}」</>;
   const createPanel = (
     <div ref={createRef} className="l5-anchor">
-      <Panel title={<span tabIndex={-1} data-l5-focus="">新建导出</span>} explainLabel="新建导出" icon={FilePlus2} sub="三种出口，去向不同"
+      <Panel title={<span tabIndex={-1} data-l5-focus="">新建导出</span>} explainLabel="新建导出" sub="三种出口，去向不同"
         explain={<><p>汇总和当前披露快照生成后进上面的任务列表，直接可下载；8 类账单确认后浏览器直接下载，不进任务列表。三种都要填理由并写进记录。</p><p>{canSelectMasking ? "8 类账单可以选完整或脱敏，脱敏时隐藏用户编码，业务编号里代表这位用户的那段也隐藏，其余原样。" : "8 类账单隐藏用户编码，业务编号里代表这位用户的那段也隐藏，其余原样。"}</p><p>资金明细在 {linkTo(L3_PAGE, "财务报表")} 提交，团队关系明细在 {linkTo(L4_PAGE, "设备、任务与团队报表")} 提交，提交后都能在任务列表下载。</p></>}>
         <div className="l5-create">
           <article className="l5-create-card" aria-labelledby="l5-create-agg">
-            <div className="l5-create-head"><IconTile tone="role-2" icon={FileSpreadsheet} size={28} /><h3 id="l5-create-agg">汇总数据</h3><Explain label="汇总数据是什么" content="关键指标、转化与留存、财务、运营四类汇总，不含个人信息。创建那一刻取数，以后下载还是那一刻的数。" /></div>
+            <div className="l5-create-head"><h3 id="l5-create-agg">汇总数据</h3><Explain label="汇总数据是什么" content="关键指标、转化与留存、财务、运营四类汇总，不含个人信息。创建那一刻取数，以后下载还是那一刻的数。" /></div>
             <RouteFacts rows={[["进任务列表", "进"], ["拿到文件", "生成后在任务列表下载", true]]} />
             {canExportSummary && <p className="l5-create-types">这个账号能导：{aggregateNames(exportTypes)}</p>}
             {canExportSummary && createBlocked && <p className="l5-create-types">{createBlocked}</p>}
             {canExportSummary && <div className="l5-create-foot"><Button icon={<FileSpreadsheet size={14} aria-hidden />} disabledReason={createBlocked} onClick={newExport}>导出汇总数据</Button></div>}
           </article>
           <article className="l5-create-card" aria-labelledby="l5-create-reg">
-            <div className="l5-create-head"><IconTile tone="role-3" icon={ScrollText} size={28} /><h3 id="l5-create-reg">当前披露快照</h3><Explain label="当前披露快照是什么" content={`按「${i5Name}」当前生效的版本，生成给监管看的汇总报告，不含单个用户明细。`} /></div>
+            <div className="l5-create-head"><h3 id="l5-create-reg">当前披露快照</h3><Explain label="当前披露快照是什么" content={`按「${i5Name}」当前生效的版本，生成给监管看的汇总报告，不含单个用户明细。`} /></div>
             <RouteFacts rows={[["进任务列表", "进"], ["拿到文件", "生成后在任务列表下载", true]]} />
             {ctx.canGenerateRegulatory && createBlocked && <p className="l5-create-types">{createBlocked}</p>}
             {!createBlocked && regulatoryLoading && <BlockState compact state="loading" title="正在加载可用的地区和版本…" />}
@@ -905,7 +906,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
             {ctx.canGenerateRegulatory && <div className="l5-create-foot"><Button icon={<ScrollText size={14} aria-hidden />} disabledReason={regulatoryBlocked} onClick={requestRegulatoryReport}>生成当前披露快照</Button></div>}
           </article>
           <article className="l5-create-card" aria-labelledby="l5-create-ledger">
-            <div className="l5-create-head"><IconTile tone="role-1" icon={ReceiptText} size={28} /><h3 id="l5-create-ledger">8 类账单明细</h3><Explain label="8 类账单明细是什么" content={<><p>兑换、充值、提现、收益、团队奖励、退款、奖励、购买，全平台所有时间。</p><p>{canSelectMasking ? "可以选完整或脱敏，默认完整：完整时用户编码和业务编号写原值；脱敏时用户编码只保留首尾字符，业务编号里代表这位用户的那段也一样。" : "用户编码只保留首尾字符，业务编号里代表这位用户的那段也一样。"}不导出昵称、备注。要按日期、用户筛，到「{ledgerName}」导出。</p></>} /></div>
+            <div className="l5-create-head"><h3 id="l5-create-ledger">8 类账单明细</h3><Explain label="8 类账单明细是什么" content={<><p>兑换、充值、提现、收益、团队奖励、退款、奖励、购买，全平台所有时间。</p><p>{canSelectMasking ? "可以选完整或脱敏，默认完整：完整时用户编码和业务编号写原值；脱敏时用户编码只保留首尾字符，业务编号里代表这位用户的那段也一样。" : "用户编码只保留首尾字符，业务编号里代表这位用户的那段也一样。"}不导出昵称、备注。要按日期、用户筛，到「{ledgerName}」导出。</p></>} /></div>
             <RouteFacts rows={[["进任务列表", "不进"], ["拿到文件", "确认后直接下载 CSV，最多 10 万行", true]]} />
             {ctx.canExportLedger && createBlocked && <p className="l5-create-types">{createBlocked}</p>}
             {ctx.canExportLedger && <div className="l5-create-foot"><Button icon={<ReceiptText size={14} aria-hidden />} disabledReason={createBlocked} loading={ledgerExporting} loadingText="正在导出…" onClick={requestLedgerDownload}>导出 8 类账单明细</Button></div>}
@@ -1037,6 +1038,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   /* ---------------- 结论和四个数 ---------------- */
   const pending = L5_STATS.pending;
   const selectedFilter = L5_TASK_FILTERS.find(item => item.value === filterStatus)!;
+  const readyFilterSelected = filterStatus === "READY";
   const selectFilter = (next: L5TaskFilter) => {
     setFilterStatus(next);
     setTaskPageNum(1);
@@ -1073,16 +1075,39 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       </Conclusion>
     : <Conclusion state="ok" icon={ShieldCheck}>没有要处理的导出</Conclusion>;
   const stats = (
-    <StatBand label="导出任务统计">
-      <Stat icon={Download} tone="role-2" label="可下载" value={String(L5_STATS.ready)} unit="份"
-        sub={L5_STATS.legacyReadyWithoutSnapshot > 0 ? `另有 ${L5_STATS.legacyReadyWithoutSnapshot} 份没有文件` : undefined}
-        explain="已生成、有文件的任务。链接只给你用，签发后 24 小时内有效。点这格只看已就绪的任务（含没有文件的）。"
-        onOpen={toggleReadyFilter} openLabel={`可下载 ${L5_STATS.ready} 份，点击只看已就绪`} selected={filterStatus === "READY"} selectedText="已筛选" aria-pressed={filterStatus === "READY"} />
-      <Stat icon={LockKeyhole} tone="role-3" label="含隐私任务" value={String(L5_STATS.sensitive)} unit="份"
-        explain="文件里有用户编码这类个人信息（资金明细、团队关系明细）。系统开放完整导出后，只有超级管理员能选完整，其他角色导出的都是脱敏的。" />
-      <Stat icon={Files} tone="role-other" label="累计导出任务" value={String(L5_STATS.total)} unit="份"
-        explain="六类导出任务的总数，不分谁创建的；不含 8 类账单直接下载（那个不进任务列表）。" />
-    </StatBand>
+    <ListBand label="导出任务统计" mode="summary" items={[
+      {
+        key: "ready",
+        label: "可下载",
+        dot: L5_STATS.ready > 0 ? "ok" : "neutral",
+        value: String(L5_STATS.ready),
+        unit: "份",
+        sub: [
+          readyFilterSelected ? "已筛选" : undefined,
+          L5_STATS.legacyReadyWithoutSnapshot > 0 ? `另有 ${L5_STATS.legacyReadyWithoutSnapshot} 份没有文件` : undefined,
+        ].filter(Boolean).join(" · ") || undefined,
+        explain: { label: "可下载的说明", content: "已生成、有文件的任务。链接只给你用，签发后 24 小时内有效。点这格只看已就绪的任务（含没有文件的）。" },
+        onSelect: toggleReadyFilter,
+        openLabel: `可下载 ${L5_STATS.ready} 份，点击只看已就绪`,
+        selected: readyFilterSelected,
+      },
+      {
+        key: "sensitive",
+        label: "含隐私任务",
+        dot: "neutral",
+        value: String(L5_STATS.sensitive),
+        unit: "份",
+        explain: { label: "含隐私任务的说明", content: "文件里有用户编码这类个人信息（资金明细、团队关系明细）。系统开放完整导出后，只有超级管理员能选完整，其他角色导出的都是脱敏的。" },
+      },
+      {
+        key: "total",
+        label: "累计导出任务",
+        dot: "neutral",
+        value: String(L5_STATS.total),
+        unit: "份",
+        explain: { label: "累计导出任务的说明", content: "六类导出任务的总数，不分谁创建的；不含 8 类账单直接下载（那个不进任务列表）。" },
+      },
+    ]} />
   );
 
   /* ---------------- 导出任务：一张表 ---------------- */
@@ -1123,7 +1148,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const listState = taskLoading || (!taskPage && !taskError) ? "loading" : taskError ? "error" : "ready";
   const taskPanel = (
     <div ref={listRef} className="l5-anchor">
-      <Panel title={<span tabIndex={-1} data-l5-focus="">导出任务</span>} explainLabel="导出任务" icon={ListChecks}
+      <Panel title={<span tabIndex={-1} data-l5-focus="">导出任务</span>} explainLabel="导出任务"
         sub={taskPage ? `共 ${taskTotal} 份 · 每页 8 份${visibleTasks.some((t) => reportScopeParts(t.scope).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
         explain={<>
           <p>各报表页和这页创建的导出都在这里，提交后就能下载。</p>
@@ -1191,7 +1216,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       <PageTabs<RefTab> label="导出任务、规则和记录" value={refTab} items={refTabs} onChange={setRefTab} ids={refIds} />
       {refTab === "tasks" && <div {...refIds.panel("tasks")} className="l5-ref-main">{taskPanel}{createPanel}</div>}
       {refTab === "rules" && (
-        <Panel {...refIds.panel("rules")} title="导出规则" icon={ShieldCheck} sub="固定规则，不能在这页改">
+        <Panel {...refIds.panel("rules")} title="导出规则" sub="固定规则，不能在这页改">
           <dl className="l5-params">
             {EXPORT_PARAMS.map((p) => (
               <div key={p.k}>
@@ -1210,13 +1235,13 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         </Panel>
       )}
       {refTab === "masks" && (
-        <Panel {...refIds.panel("masks")} title="脱敏规则" icon={LockKeyhole} sub={`${MASK_RULES.length} 项信息 · 固定规则`}
+        <Panel {...refIds.panel("masks")} title="脱敏规则" sub={`${MASK_RULES.length} 项信息 · 固定规则`}
           explain="手机号、银行卡、地址和证件这些原文都不能导出，也没有审批解密的办法。">
           <MaskRuleTable rules={MASK_RULES} />
         </Panel>
       )}
       {refTab === "audit" && (
-        <Panel {...refIds.panel("audit")} title="导出记录" icon={ScrollText} sub={`最近 50 条 · 时间为${businessZone().label}`}
+        <Panel {...refIds.panel("audit")} title="导出记录" sub={`最近 50 条 · 时间为${businessZone().label}`}
           explain={<><p>系统记下的导出：汇总、当前披露快照、8 类账单、团队树明细和用户名单导出，和「{pageName(AUDIT_PAGE, "操作记录与审批")}」是同一份记录。</p><p>只读，这页不写核查结果；「下载」一列只说明已记录，不能从这里下载文件。每次下载文件的记录不在这里，到「{pageName(AUDIT_PAGE, "操作记录与审批")}」查。</p></>}
           actions={auditError ? <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void ctx.reloadBi?.()}>重新加载</Button> : undefined}>
           <AuditTable rows={AUDIT_ROWS} loading={auditLoading} error={auditError} />

@@ -16,7 +16,7 @@ import { Activity, CheckCircle2, CircleHelp, Download, Flag, Gauge, ListChecks, 
 import { AutoGloss } from "@/app/components/kit/gloss";
 import type { KpiTrendPoint } from "@/lib/admin/kpi-trend";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
-import { ListTime, KeepText, BlockState, Button, Cell, Check, Conclusion, DiffField, Explain, Fact, Facts, Figure, FilterBar, FilterField, Fold, Input, Modal, Notice, NumberInput, PageHeader, Panel, RecordList, Segments, Select, Sparkline, Stat, StatBand, StatusTag, Table, Td, Th, ThresholdMeter, Tr, TrendLines, type ChartSlot, type StateTone } from "@/app/components/rd";
+import { ListBand, ListTime, KeepText, BlockState, Button, Cell, Check, Conclusion, DiffField, Explain, Fact, Facts, Figure, FilterBar, FilterField, Fold, Input, Modal, Notice, NumberInput, PageHeader, Panel, RecordList, Segments, Select, Sparkline, StatusTag, Table, Td, Th, ThresholdMeter, Tr, TrendLines, type ChartSlot, type StateTone } from "@/app/components/rd";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -848,18 +848,46 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
               ? <Conclusion state="ok" hint="这页无需处理。">关键指标：全部达标</Conclusion>
               : <Conclusion state="neutral" explain={unavailable > 0 ? "有的项算不出或人数太少，不算达标。" : "接近目标的排在下面最前面。"}>关键指标：没有未达标的项</Conclusion>}
 
-        <StatBand label="指标概览">
-          <Stat lead={red === 0} label="已达标指标" value={green} unit={`/ ${applicableCount}`} tone={green > 0 ? "ok" : undefined} icon={CheckCircle2} iconTone="ok" explain={applicableCount < KPIS.length ? "满足对应指标的目标。创世节点售罄速度按注册批次看时不适用，不计入。" : "满足对应指标的目标。"} />
-          <Stat label="接近目标的指标" value={yellow} tone={yellow > 0 ? "warn" : undefined} icon={Gauge} iconTone="warn"
-            sub={<>距目标 {ylOffset}% 以内 · <button type="button" className="rd-link" onClick={() => setEditingOffset(true)}>调整接近范围</button></>}
-            explain={`没达标，但离目标不超过 ${ylOffset}%；购买转化在健康带外也算这里。调整只改你看到的状态，不改业务规则。`} />
-          <Stat label="暂无法判断" value={unavailable} tone={unavailable > 0 ? "done" : undefined} icon={CircleHelp} iconTone="done" sub={blankKinds.length ? blankSummary : "每项都算得出"} explain="来源不全、观察期未满、未采集、没有数据的算不出；样本过小的数值受保护。都不按 0% 算，也不算未达标。" />
-          <Stat label="当前运营阶段" value={phaseKnown ? String(phase.code) : "—"} unit={phaseKnown ? `· ${String(phase.name ?? "")} · 第 ${num(phase.month, 0)} 月` : undefined} tone="role-2" icon={Flag}
-            explain={PHASE_SWITCH_IDX >= 0 ? "趋势图已标出运营阶段切换时间。" : grouped ? "按注册批次看时图上不标阶段切换，切换时间到「运营阶段状态」看。" : "当前时间范围内没有阶段切换记录。"} />
-        </StatBand>
+        <ListBand label="指标概览" mode="summary" items={[
+          {
+            key: "green",
+            label: "已达标指标",
+            dot: green > 0 ? "ok" : "neutral",
+            tone: green > 0 ? "ok" : "neutral",
+            value: green,
+            unit: `/ ${applicableCount}`,
+            explain: { label: "已达标指标的说明", content: applicableCount < KPIS.length ? "满足对应指标的目标。创世节点售罄速度按注册批次看时不适用，不计入。" : "满足对应指标的目标。" },
+          },
+          {
+            key: "yellow",
+            label: "接近目标的指标",
+            dot: yellow > 0 ? "warn" : "neutral",
+            tone: yellow > 0 ? "warn" : "neutral",
+            value: yellow,
+            sub: <>距目标 {ylOffset}% 以内 · <button type="button" className="rd-link" onClick={() => setEditingOffset(true)}>调整接近范围</button></>,
+            explain: { label: "接近目标的指标的说明", content: `没达标，但离目标不超过 ${ylOffset}%；购买转化在健康带外也算这里。调整只改你看到的状态，不改业务规则。` },
+          },
+          {
+            key: "unavailable",
+            label: "暂无法判断",
+            dot: "neutral",
+            tone: "neutral",
+            value: unavailable,
+            sub: blankKinds.length ? blankSummary : "每项都算得出",
+            explain: { label: "暂无法判断的说明", content: "来源不全、观察期未满、未采集、没有数据的算不出；样本过小的数值受保护。都不按 0% 算，也不算未达标。" },
+          },
+          {
+            key: "phase",
+            label: "当前运营阶段",
+            dot: "neutral",
+            value: phaseKnown ? String(phase.code) : "—",
+            unit: phaseKnown ? `· ${String(phase.name ?? "")} · 第 ${num(phase.month, 0)} 月` : undefined,
+            explain: { label: "当前运营阶段的说明", content: PHASE_SWITCH_IDX >= 0 ? "趋势图已标出运营阶段切换时间。" : grouped ? "按注册批次看时图上不标阶段切换，切换时间到「运营阶段状态」看。" : "当前时间范围内没有阶段切换记录。" },
+          },
+        ]} />
 
         <div className="rd-split" data-detail="">
-          <Panel title="七项指标" sub={applied.granularity ? `${regTime(applied)} · 按${GROUP_NAME[applied.granularity]} · ${WEEKS.length} 批` : undefined} explain="未达标的排在前面，点一行看明细。" icon={ListChecks} tone="role-2" flush>
+          <Panel title="七项指标" sub={applied.granularity ? `${regTime(applied)} · 按${GROUP_NAME[applied.granularity]} · ${WEEKS.length} 批` : undefined} explain="未达标的排在前面，点一行看明细。" flush>
             <Table label="选择要查看的关键指标" rowFocus data-tight={showTrendColumn ? "" : undefined}>
               <thead><tr>
                 <Th>指标</Th>
@@ -979,7 +1007,7 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
           </Panel>
         </div>
 
-        {showTrendColumn && <Fold title="这几项相对目标在变好还是变坏" icon={Activity} tone="role-2" summary={drawnCount ? `已选 ${picks.length} 项，画出 ${drawnCount} 项` : `已选 ${picks.length} 项，没有走势可画`}
+        {showTrendColumn && <Fold title="这几项相对目标在变好还是变坏" summary={drawnCount ? `已选 ${picks.length} 项，画出 ${drawnCount} 项` : `已选 ${picks.length} 项，没有走势可画`}
           explain={<>
             <p>{grouped ? "至少留一项。对比多个指标在各注册批次的走向，看是哪一批变了。" : "至少留一项。对比多个指标的趋势，观察运营阶段切换后的变化；原因可到「运营阶段状态」或「运营阶段设置」查看。按行为记录中的运营阶段统计。"}</p>
             <p>高于 100 是好于目标。越高越好的指标算实际值 ÷ 目标值，越低越好的算目标值 ÷ 实际值，只看各自的走向，不比谁离目标远。</p>
@@ -1053,7 +1081,7 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
           </div>
         </Fold>}
 
-        <Fold title="指标规则表" icon={Lock} summary={`${KPIS.length} 项 · 算法和目标已锁定`}
+        <Fold title="指标规则表" summary={`${KPIS.length} 项 · 算法和目标已锁定`}
           explain={<>
             <p><AutoGloss>每项关键指标怎么算一目了然 · 要改算法须走事件统计规则管理 + 操作确认,本页改不了</AutoGloss></p>
             <p><AutoGloss>推广率表示发出过邀请的设备持有者占比；各项指标的可用性和统计范围以当前读到的数据为准。</AutoGloss></p>
@@ -1104,6 +1132,7 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
         pageId="L1"
         title={title}
         summary={<AutoGloss>{summary}</AutoGloss>}
+        align="summary"
         actions={exporting.button}
         meta={<span className="rd-toolbar">
           {asOfText

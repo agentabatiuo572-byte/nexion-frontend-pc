@@ -10,7 +10,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { CalendarCheck, CalendarRange, Download, Filter, Gift, Hourglass, Languages, RefreshCw, Route, TrendingDown, TrendingUp, Users, Wallet } from "lucide-react";
-import { BlockState, Button, Check, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, Notice, PageHeader, PageTabs, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, Td, Th, Tr, Cell, TrendLines, useTabIds } from "@/app/components/rd";
+import { BlockState, Button, Check, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, ListBand, Notice, PageHeader, PageTabs, Panel, Segments, Select, StatusTag, Table, Td, Th, Tr, Cell, TrendLines, useTabIds } from "@/app/components/rd";
 import { displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import {
   fetchL2Cross,
@@ -198,14 +198,18 @@ function LiveStagesView({ stages, reason }: { stages: L2LiveStage[]; reason: str
         explain="四个数各自统计，不是同一批人，相除得出的不是转化率，所以页面不画漏斗、不算比例。">
         用户转化：详细数据暂不可用
       </Conclusion>
-      <StatBand label="四项各自的累计人数">
-        {stages.map((stage) => {
-          const text = LIVE_STAGE_TEXT[stage.key];
-          return <Stat key={stage.key} label={text?.label ?? stage.label} value={stage.suppressed || stage.count == null ? SMALL_SAMPLE_LABEL : people(stage.count)} unit={stage.suppressed || stage.count == null ? undefined : "人"}
-            sub={stage.suppressed ? "少于 5 人，不显示" : "各自累计 · 不能相除"} tone="role-3" icon={text?.icon ?? Users} />;
-        })}
-      </StatBand>
-      <Panel title="这四个数从哪来" icon={Filter} tone="role-other" flush
+      <ListBand label="四项各自的累计人数" mode="summary" items={stages.map((stage) => {
+        const text = LIVE_STAGE_TEXT[stage.key];
+        return {
+          key: stage.key,
+          label: text?.label ?? stage.label,
+          dot: "neutral",
+          value: stage.suppressed || stage.count == null ? SMALL_SAMPLE_LABEL : people(stage.count),
+          unit: stage.suppressed || stage.count == null ? undefined : "人",
+          sub: stage.suppressed ? "少于 5 人，不显示" : "各自累计 · 不能相除",
+        };
+      })} />
+      <Panel title="这四个数从哪来" flush
         explain={<><p>每项按人数算，同一个人只算一次；没有用户编号的按匿名编号或单条事件算。</p><p>不限时间范围，和详细漏斗的「最近 400 天」不是同一个范围。{PROTECT_NOTE}</p></>}>
         <Table label="四项累计人数的来源">
           <thead><tr><Th>项目</Th><Th align="right">人数</Th><Th>统计的是</Th><Th>对应事件</Th></tr></thead>
@@ -614,6 +618,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       pageId="L2"
       title={title}
       summary={summary}
+      align="summary"
       actions={ctx.canExport ? (
         <span className="l2-pair" data-pair="">
           <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked} onClick={exportFunnel}>{exportLabel}</Button>
@@ -768,20 +773,42 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     : day7Rate !== null ? pct(day7Rate) : retentionReasonLabel(day7.unavailableReason);
   const trialValue = !TRIAL ? "—" : !TRIAL.available ? "不可用" : trialSmall ? SMALL_SAMPLE_LABEL : TRIAL_BUY?.arr ?? "—";
   const stats = (
-    <StatBand label="这批用户的关键数字">
-      <Stat label={`最近一个注册${cohortKind}`} value={latestCohort.suppressed ? SMALL_SAMPLE_LABEL : latestCohort.size == null ? "—" : people(latestCohort.size)} unit={latestCohort.suppressed || latestCohort.size == null ? undefined : "人"}
-        sub={latestCohort.suppressed ? `${latestCohort.w} · 少于 5 人，不显示` : `${latestCohort.w} 注册`} tone={latestCohort.suppressed ? "role-other" : "role-3"} icon={Users}
-        explain={`按注册${cohortKind}分组后最新的一组，可能是还没过完的这一${cohortKind}，也可能是更早的一${cohortKind}。`} />
-      <Stat label="注册到提现" value={FUNNEL[0].suppressed || FUNNEL[FUNNEL.length - 1].suppressed ? SMALL_SAMPLE_LABEL : fullCvr == null ? "—" : `${fullCvr}%`}
-        sub={FUNNEL[0].suppressed || FUNNEL[FUNNEL.length - 1].suppressed ? "少于 5 人，不显示" : registrations && withdrawals != null ? `${people(withdrawals)} ÷ ${people(registrations)} 人` : "注册 0 人，算不出"} tone={fullCvr == null || FUNNEL[0].suppressed || FUNNEL[FUNNEL.length - 1].suppressed ? "role-other" : "role-3"} icon={Route}
-        explain="同一批注册用户里最后提交了提现申请的比例，不是到账率。" />
-      <Stat label="第 7 天仍活跃" value={day7Value} tone={day7Rate !== null ? "role-3" : "role-other"} icon={CalendarCheck}
-        sub={day7.unavailableReason === "NO_MATURE_DAY7_COHORT" ? "还没有注册满 7 天的周" : `最近满 7 天的注册周 · 目标 ${String(day7.target ?? 60)}%`}
-        explain={<><p>只看最近一个注册满 7 天的注册周（按月分组时也按周）：注册后第 7 天当天有日活记录的人 ÷ 这批注册人数，不是 7 天里任意一天。目标只用来对照，不触发任何操作。</p>{retentionCollectionFrom && <p>完整日活采集始于 {retentionCollectionFrom}。</p>}</>} />
-      <Stat label="试用后购买比例" value={trialValue} tone={TRIAL?.available && !trialSmall && TRIAL_BUY?.arr ? "role-3" : TRIAL && !TRIAL.available ? "warn" : "role-other"} icon={Gift}
-        sub={!TRIAL ? "试用人数还没接上" : !TRIAL.available ? "试用记录不全" : trialSmall ? "少于 5 人，不显示" : TRIAL_START?.n != null && TRIAL_BUY?.n != null ? `${people(TRIAL_BUY.n)} ÷ ${people(TRIAL_START.n)} 人` : "—"}
-        explain={<><p>开始试用的人里，用同一笔试用确认购买的比例。试用是另一条线，不算进首购转化率。</p>{!TRIAL ? <p>{TRIAL_OLD_NOTE}</p> : !TRIAL.available && <p>{trialReason(TRIAL.reason)}</p>}</>} />
-    </StatBand>
+    <ListBand label="这批用户的关键数字" mode="summary" items={[
+      {
+        key: "latestCohort",
+        label: `最近一个注册${cohortKind}`,
+        dot: "neutral",
+        value: latestCohort.suppressed ? SMALL_SAMPLE_LABEL : latestCohort.size == null ? "—" : people(latestCohort.size),
+        unit: latestCohort.suppressed || latestCohort.size == null ? undefined : "人",
+        sub: latestCohort.suppressed ? `${latestCohort.w} · 少于 5 人，不显示` : `${latestCohort.w} 注册`,
+        explain: { label: `最近一个注册${cohortKind}的说明`, content: `按注册${cohortKind}分组后最新的一组，可能是还没过完的这一${cohortKind}，也可能是更早的一${cohortKind}。` },
+      },
+      {
+        key: "fullCvr",
+        label: "注册到提现",
+        dot: "neutral",
+        value: FUNNEL[0].suppressed || FUNNEL[FUNNEL.length - 1].suppressed ? SMALL_SAMPLE_LABEL : fullCvr == null ? "—" : `${fullCvr}%`,
+        sub: FUNNEL[0].suppressed || FUNNEL[FUNNEL.length - 1].suppressed ? "少于 5 人，不显示" : registrations && withdrawals != null ? `${people(withdrawals)} ÷ ${people(registrations)} 人` : "注册 0 人，算不出",
+        explain: { label: "注册到提现的说明", content: "同一批注册用户里最后提交了提现申请的比例，不是到账率。" },
+      },
+      {
+        key: "day7",
+        label: "第 7 天仍活跃",
+        dot: "neutral",
+        value: day7Value,
+        sub: day7.unavailableReason === "NO_MATURE_DAY7_COHORT" ? "还没有注册满 7 天的周" : `最近满 7 天的注册周 · 目标 ${String(day7.target ?? 60)}%`,
+        explain: { label: "第 7 天仍活跃的说明", content: <><p>只看最近一个注册满 7 天的注册周（按月分组时也按周）：注册后第 7 天当天有日活记录的人 ÷ 这批注册人数，不是 7 天里任意一天。目标只用来对照，不触发任何操作。</p>{retentionCollectionFrom && <p>完整日活采集始于 {retentionCollectionFrom}。</p>}</> },
+      },
+      {
+        key: "trial",
+        label: "试用后购买比例",
+        dot: TRIAL && !TRIAL.available ? "warn" : "neutral",
+        tone: TRIAL && !TRIAL.available ? "warn" : "neutral",
+        value: trialValue,
+        sub: !TRIAL ? "试用人数还没接上" : !TRIAL.available ? "试用记录不全" : trialSmall ? "少于 5 人，不显示" : TRIAL_START?.n != null && TRIAL_BUY?.n != null ? `${people(TRIAL_BUY.n)} ÷ ${people(TRIAL_START.n)} 人` : "—",
+        explain: { label: "试用后购买比例的说明", content: <><p>开始试用的人里，用同一笔试用确认购买的比例。试用是另一条线，不算进首购转化率。</p>{!TRIAL ? <p>{TRIAL_OLD_NOTE}</p> : !TRIAL.available && <p>{trialReason(TRIAL.reason)}</p>}</> },
+      },
+    ]} />
   );
 
   /* ---- 所选一步：人数、耗时、怎么算；首购这一步下面挂试用线。 ---- */
@@ -826,7 +853,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   );
   const stepPanel = (
     <Panel id={DETAIL_ID} role="tabpanel" aria-labelledby={`l2-step-${safeStage}`}
-      title={`第 ${safeStage + 1} 步 · ${s.stage}`} icon={Hourglass} tone="role-3"
+      title={`第 ${safeStage + 1} 步 · ${s.stage}`}
       explain={<><p>这一步怎么算：{STEP_RULE[safeStage]}</p><p>对应事件：{funnelEventText(STAGE_EV[safeStage] ?? s.ev)}；用户阶段：{s.lc}。</p></>}
       sub={s.suppressed ? SMALL_SAMPLE_LABEL : s.users == null ? undefined : `${people(s.users)} 人`}
       actions={<Button size="sm" variant="ghost" loading={queryLoading} onClick={() => void applySlice(L2_STAGE_EVENTS[safeStage])}>刷新这一步</Button>}>
@@ -887,11 +914,11 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : cohortKind === "周" ? "改分组只换显示，改天数会重新查询" : "改分组只换显示"}</span>
       </div>
       <div className="rd-split" data-detail="">
-        <Panel title={`按注册${cohortKind}的留存`} icon={CalendarRange} tone="role-3" sub={`最近 ${COHORTS.length} 个注册${cohortKind} · ${scope}`}
+        <Panel title={`按注册${cohortKind}的留存`} sub={`最近 ${COHORTS.length} 个注册${cohortKind} · ${scope}`}
           explain={<><p>每一行是同一{cohortKind}注册的人，每一格是这批人注册后第 N 天当天有日活记录的比例，不是 N 天里任意一天。</p><p>这批人里还有人注册不满 N 天时不算，写「未到」。只列最近 6 个注册{cohortKind}。点一行在右边看它的曲线。</p><p>{PROTECT_NOTE}</p></>}>
           {detailState(activeDetails.cohorts) ?? <RetentionHeatmap kind={cohortKind} cohorts={COHORTS} columns={retentionColumns} selected={selectedCohort.w} curveFor={loadCurve} disabled={queryLoading} />}
         </Panel>
-        <Panel title={`${selectedCohort.w} 的留存曲线`} icon={TrendingUp} tone="role-3"
+        <Panel title={`${selectedCohort.w} 的留存曲线`}
           explain={<><p>这批人注册后第 0、1、3、7、14、21、30、60 天当天有日活记录的比例，只画已有留存率的点，缺少日活采集的点留空。第 0 天（注册当天）固定是 100%，不是实测，所以不画。</p><p>灰线是用来对比的另一批，可以选最近两批。</p></>}>
           {detailState(activeDetails.curve) ?? (selectedCohort.suppressed
               ? <BlockState state="empty" title="这批少于 5 人，曲线不显示" />
@@ -926,7 +953,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
           onChange={(value) => { if (!queryLoading) void loadDetail({ kind: "crossAnalysis", metric: value }); }} />
         <span className="rd-toolbar-note l2-toolbar-end" role="status">{queryLoading ? "正在加载…" : "换指标会重新查询 · 行列固定，不能排序"}</span>
       </div>
-      <Panel title={`各渠道、语言的${METRIC_NAME[metric]}`} icon={Languages} tone="role-3" sub={`按注册时的渠道、阶段和语言 · ${scope}`}
+      <Panel title={`各渠道、语言的${METRIC_NAME[metric]}`} sub={`按注册时的渠道、阶段和语言 · ${scope}`}
         explain={<>
           <p>{metric === "cvr" ? "注册后完成首购的人 ÷ 注册人数。" : metric === "ret" ? "注册后第 7 天当天有日活记录的人 ÷ 注册人数；还有人不满 7 天的组合不算。" : "开始试用的人里用同一笔试用确认购买的比例，试用是另一条线。"}</p>
           <p>行是注册时带的渠道和当时的运营阶段，列是注册时的语言。颜色越深越高，最高、最低的格子标了字，方便找最好和最差的组合。行列固定，不能排序和分页。</p>
@@ -949,7 +976,7 @@ export function L2Funnel({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     {conclusion}
     {stats}
     <div className="rd-split" data-detail="">
-      <Panel title="同一批用户的四步转化" icon={Filter} tone="role-3" sub={scope}
+      <Panel title="同一批用户的四步转化" sub={scope}
         explain={<><p>条的长度和人数成比例，第一步注册是 100%。两步之间写这一步的转化率和掉了多少人。点一步，右边看这一步的详情；会按输入框里的条件重新查一次。</p>{caliberNote()}</>}>
         <div className="rd-stack">
           {registrations == null
