@@ -17,7 +17,7 @@
 .m6-page .m6-range-custom .rd-input[type="date"] { width: 160px; }
 .m6-page .m6-range-unapplied { color: var(--rd-warn); }
 .m6-page .m6-range-start { margin: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.m6-page .m6-range-rule { margin-left: auto; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; }
+.m6-page .m6-range-rule { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; }
 
 /* 头像：和 M1、M3 一样的圆形，读不到图写姓名首字。 */
 .m6-avatar { flex: none; display: inline-grid; place-items: center; width: 32px; height: 32px; border-radius: 50%; overflow: hidden; background: var(--rd-brand-soft); color: var(--rd-text); font-size: var(--rd-text-body); font-weight: var(--rd-weight-semibold); }
