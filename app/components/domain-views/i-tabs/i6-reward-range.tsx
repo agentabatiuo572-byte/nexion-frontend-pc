@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { CalendarClock, CircleSlash, Clock3, FilePen, ListChecks, LockKeyhole, LockKeyholeOpen, TriangleAlert, Zap } from "lucide-react";
-import { Button, Cell, Change, Decision, Drawer, Fact, Facts, Field, InlineRetry, Notice, NumberInput, Stat, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { Button, Cell, Change, Decision, Drawer, Fact, Facts, Field, InlineRetry, Notice, NumberInput, Stat, StatusTag, Table, Td, Th, Tr, type ListBandItem } from "@/app/components/rd";
 import { TechInfo } from "../recovery-panel";
 import { rejectedTag, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
@@ -132,6 +132,46 @@ const CARD_EXPLAIN = (
     <dt>显示位置</dt><dd>用户看不到，只限制课程能填的奖励</dd>
   </dl>
 );
+function RangeRetryButton({ onRetry }: { onRetry: () => Promise<unknown> | void }) {
+  const [retrying, setRetrying] = useState(false);
+  const retry = () => { setRetrying(true); void Promise.resolve(onRetry()).finally(() => setRetrying(false)); };
+  return <InlineRetry onRetry={retry} retrying={retrying} />;
+}
+
+export function rewardRangeBandItem({ range, card, canReadA2, onAdjust, onRetry }: {
+  range: RangeValue; card: RangeCardState; canReadA2: boolean; onAdjust: () => void; onRetry: () => Promise<unknown> | void;
+}): ListBandItem {
+  const adjust = (reason?: string) => <Button size="sm" aria-label="调整单课奖励范围" disabledReason={reason} onClick={onAdjust}>调整</Button>;
+  const rejected = (verb: "改成" | "放宽到", to: RangeValue) => <>{rejectedTag()}<span>{verb} {rangeText(to)} UVT</span>{adjust(RETRY_REJECTED_TEXT)}</>;
+  const failed = card.kind === "read-failed" || card.kind === "readback-failed" && range.min === "—";
+  const line = (() => {
+    switch (card.kind) {
+      case "readonly": return null;
+      case "editable": return <>{card.blockedReason && <span>{card.blockedReason}</span>}{adjust(card.blockedReason)}</>;
+      case "pending": return card.submitted
+        ? <><StatusTag tone="neutral">已提交，状态未查到</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{!card.readonly && adjust("申请已提交，审批状态还没查到；先在上方「待处理的课程操作」点「查询原操作」。")}</>
+        : <><StatusTag tone="warn" icon={Clock3}>待审批</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{!card.readonly && adjust("在等审批，批准、驳回或撤回后才能改。")}</>;
+      case "legacy": return <><span>暂不支持调整</span>{adjust("当前版本暂不支持调整范围，请联系值班人员。")}</>;
+      case "unknown-direct": return card.rejected ? rejected("改成", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>结果未知</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust("上次修改结果未知，到上方「待处理的课程操作」点「按原操作重试」。")}</>;
+      case "expired-direct": return card.rejected ? rejected("改成", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>已超过 24 小时</StatusTag><span>改成 {rangeText(card.to)} UVT</span>{adjust(canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。")}</>;
+      case "unknown-proposal": return card.rejected ? rejected("放宽到", card.to) : <><StatusTag tone="warn" icon={TriangleAlert}>{card.expired ? "已超过 24 小时" : "结果未知"}</StatusTag><span>放宽到 {rangeText(card.to)} UVT</span>{adjust(card.expired ? (canReadA2 ? RETRY_EXPIRED_TEXT : "已超过 24 小时，不能再重试，请有审批查看权限的人核对。") : card.queried
+        ? "刚才没查到原审批单，到上方「待处理的课程操作」点「查询原操作」或「按原操作重试」。"
+        : "上次提交结果未知，到上方「待处理的课程操作」点「查询原操作」。")}</>;
+      case "readback-failed": return <><span>已改好，最新数据没加载出来</span><RangeRetryButton onRetry={onRetry} /></>;
+      case "read-failed": return <><span>范围没加载出来</span><RangeRetryButton onRetry={onRetry} />{card.canAdjust && adjust("刷新页面后再试")}</>;
+    }
+  })();
+  return {
+    key: "reward-range",
+    label: RANGE_NAME,
+    dot: failed ? "warn" : "neutral",
+    value: failed ? "—" : rangeText(range),
+    unit: failed ? undefined : "UVT",
+    explain: { label: `${RANGE_NAME}的口径`, content: CARD_EXPLAIN },
+    sub: line ? <span className="i6-range-line">{line}</span> : undefined,
+  };
+}
+
 export function RewardRangeStat({ range, card, canReadA2, onAdjust, onRetry }: {
   range: RangeValue; card: RangeCardState; canReadA2: boolean; onAdjust: () => void; onRetry: () => Promise<unknown> | void;
 }) {
