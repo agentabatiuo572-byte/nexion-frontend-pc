@@ -155,7 +155,13 @@ export function L7DetailTable({
   const hasCurrent = rows.some((row) => isCurrentPeriod(row, today));
   const currentScopeLabel = granularity === "day" ? "今天" : granularity === "week" ? "当前周" : "当前月";
   const zeroLegendText = granularity === "day" ? "当天没有" : "当期没有";
-  const dateColWidth = granularity === "week" ? 148 : 112;
+  // 首列按最长的合法内容定宽（ST-75）：不满整月的月份带起止、跨年时日和周带年份
+  const hasPartialMonth = granularity === "month" && rows.some((row) => {
+    const [y, m] = row.from.slice(0, 7).split("-").map(Number);
+    const lastDay = String(new Date(Date.UTC(y, m, 0)).getUTCDate()).padStart(2, "0");
+    return row.from.slice(8) !== "01" || row.to !== `${row.from.slice(0, 7)}-${lastDay}`;
+  });
+  const dateColWidth = granularity === "week" ? (showYear ? 216 : 148) : granularity === "month" ? (hasPartialMonth ? 184 : 112) : showYear ? 140 : 112;
 
   return (
     <section className="rd-panel l7-table-panel" aria-labelledby="l7-rows-title">

@@ -239,14 +239,15 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* 失败提示直接占满卡内宽，不再套一层灰底（VS-72 两层以内） */
 .l7-gc-fail {
   flex: 1;
   display: flex;
-  align-items: center;
-  justify-content: center;
   margin: var(--rd-space-3);
-  border-radius: var(--rd-r-tile);
-  background: var(--rd-chart-bg);
+}
+
+.l7-gc-fail > * {
+  flex: 1;
 }
 
 .l7-gc-sync {

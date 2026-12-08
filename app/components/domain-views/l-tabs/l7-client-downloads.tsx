@@ -177,10 +177,14 @@ function L7CardsGrid({
   refreshing?: boolean;
   onRetry: () => void;
 }) {
-  const { totals, rows, since, website, granularity, asOf, timezone } = data;
+  const { totals, rows, since, website, granularity, asOf, timezone, to } = data;
   const asOfClock = formatInstantInZone(asOf, timezone)?.clock ?? null;
   // 官网组「截至」单独使用 website.coveredUntil，不用页头 asOf
   const webCoveredClock = formatInstantInZone(website.coveredUntil, timezone)?.clock ?? null;
+  // 只有官网数据没覆盖到所选范围的截止（页头 asOf 与结束日次日零点中较早的那个）时才单独写官网「截至」
+  const webCoveredDate = formatInstantInZone(website.coveredUntil, timezone)?.date ?? null;
+  const webCoveredPartial = !!website.coveredUntil && !!webCoveredDate && webCoveredDate <= to
+    && Date.parse(website.coveredUntil) < Date.parse(asOf);
 
   const h5Values = rows.map((r) => (r.h5Clicks ? [r.h5Clicks.ios, r.h5Clicks.android, r.h5Clicks.official] : null));
   const webValues = rows.map((r) =>
@@ -265,7 +269,7 @@ function L7CardsGrid({
               }
             />
           }
-          rightHint={websiteCoverage.totals === "counted" && webCoveredClock && website.coveredUntil && new Date(website.coveredUntil).getTime() < new Date(asOf).getTime() ? `截至 ${webCoveredClock}` : undefined}
+          rightHint={websiteCoverage.totals === "counted" && webCoveredClock && webCoveredPartial ? `截至 ${webCoveredClock}` : undefined}
         />
         {websiteCoverage.totals === "unavailable" ? (
           <div className="l7-gc-fail">

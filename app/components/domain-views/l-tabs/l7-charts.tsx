@@ -191,8 +191,10 @@ export function L7LineChart({
     // 0 只说已统计到的时段；选段里还有开始统计前或官网尚未同步的时段时，分开写明
     const unsynced = nullReasons?.some((r) => r === "not-yet-synced") ?? false;
     const preStart = values.some((v, i) => v === null && nullReasons?.[i] !== "not-yet-synced");
-    const scope = unsynced ? (preStart ? "已统计的时段内" : "已同步的时段内") : preStart ? (sinceDate ? `${sinceDate} 开始统计以来` : "开始统计以来") : "所选时段内";
-    const rest = unsynced ? (preStart ? "，其余时段还没开始统计或尚未同步" : "，其余时段尚未同步") : "";
+    const scope = unsynced ? (preStart ? "所选范围内已统计的时段" : "所选范围内已同步的时段") : preStart ? "所选范围内已统计的时段" : "所选时段内";
+    const rest = unsynced
+      ? preStart ? "，其余时段还没开始统计或尚未同步" : "，其余时段尚未同步"
+      : preStart ? (sinceDate ? `，${sinceDate} 之前还没开始统计` : "，其余时段还没开始统计") : "";
     return (
       <div className="l7-gc-ch l7-gc-ch-collapsed">
         <p className="l7-ch-empty">{`${scope}没有${leadSpace}${groupName}记录（全部为 0）${rest}。`}</p>
