@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Coins, Landmark, RefreshCw, User } from "lucide-react";
+import { Coins, Landmark, RefreshCw } from "lucide-react";
 import {
   BlockState, Button, Cell, Decision, Drawer, FilterBar, FilterField, Fold, Input, JudgmentPoints, KeyValues, Notice, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
@@ -11,7 +11,7 @@ import { adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { businessListTime, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/lib/admin/d-client";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
-import { catAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
+import { fixedCatAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
@@ -184,41 +184,51 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
         回单、金额或到账时间和订单对不上，要人核对后再人工入账；挂着多张回单的要先核清回单，这页没有入口，请联系财务负责人。
       </Notice>
     )}
-    <FilterBar
-      scope={<FilterField><Select aria-label="银行订单状态" value={status} onChange={value => { setStatus(value); setPageNum(1); }} options={[{ value: "", label: "全部状态" }]}
-        groups={STATUS_GROUPS.map(group => ({ label: group.label, options: group.statuses.map(value => ({ value, label: ORDER_STATUS[value] })) }))} /></FilterField>}
-      onSubmit={submit}
-      querying={loading}
-      onClear={clearFilters}
-      canClear={filtered || keyword !== "" || bankScope.changed || customerFilter.changed}
-      more={!inlineScope && (advisors.delivered || advisors.showAdvisor) && <>
-        {advisors.delivered && <ScopeDateField filter={bankScope} dateLabel="创建日期" />}
-        {advisors.showAdvisor && <ScopeAdvisorField filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-      </>}
-      moreCount={inlineScope ? undefined : bankScope.count}
-      applied={[...scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } })), ...customerFilterChip(customerFilter, () => setPageNum(1))]}
-      result={bankScope.changed || customerFilter.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
-      notice={withCustomerNotice(bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice, customerFilter.notice)}
-    >
-      <FilterField grow><Input data-search aria-label="银行订单查询：付款单或附言" placeholder="付款单 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
-      <CustomerFilterField list="D1_BANK_ORDERS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
-      {inlineScope && advisors.delivered && <ScopeDateField inline filter={bankScope} dateLabel="创建日期" />}
-      {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-    </FilterBar>
-    <Panel flush icon={Landmark} tone="role-2" title="银行卡支付订单"
+    <Panel flush title="银行卡支付订单"
       sub={data ? <>数据时间 <ListTime value={data.asOf} />（{zone}）· 到账时间为越南时间</> : undefined}
       explain="包含所有状态的订单。订单数不等于实际收款，收到多少、入账多少看「实际收款」列。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void load(); if (!scoped) { void loadCounts(); void onRefreshOverview(); } }}>刷新</Button>}>
+      <div className="d-panel-filter">
+        <FilterBar
+          scope={<FilterField><Select aria-label="银行订单状态" value={status} onChange={value => { setStatus(value); setPageNum(1); }} options={[{ value: "", label: "全部状态" }]}
+            groups={STATUS_GROUPS.map(group => ({ label: group.label, options: group.statuses.map(value => ({ value, label: ORDER_STATUS[value] })) }))} /></FilterField>}
+          onSubmit={submit}
+          querying={loading}
+          onClear={clearFilters}
+          canClear={filtered || keyword !== "" || bankScope.changed || customerFilter.changed}
+          more={!inlineScope && (advisors.delivered || advisors.showAdvisor) && <>
+            {advisors.delivered && <ScopeDateField filter={bankScope} dateLabel="创建日期" />}
+            {advisors.showAdvisor && <ScopeAdvisorField filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+          </>}
+          moreCount={inlineScope ? undefined : bankScope.count}
+          applied={[...scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } })), ...customerFilterChip(customerFilter, () => setPageNum(1))]}
+          result={bankScope.changed || customerFilter.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
+          notice={withCustomerNotice(bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice, customerFilter.notice)}
+        >
+          <FilterField grow><Input data-search aria-label="银行订单查询：付款单或附言" placeholder="付款单 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
+          <CustomerFilterField list="D1_BANK_ORDERS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
+          {inlineScope && advisors.delivered && <ScopeDateField inline filter={bankScope} dateLabel="创建日期" />}
+          {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={bankScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        </FilterBar>
+      </div>
       <Table label="银行卡支付订单" aria-busy={loading}>
-        <thead><tr>
-          <Th sticky="start">付款单</Th>
-          <Th icon={User} tone="users">用户</Th>
-          {advisor && <D1AdvisorTh account={advisor === "account"} />}
-          <Th align="right" icon={Coins} tone="money">应付（₫）</Th>
-          <Th align="right">实际收款（₫）</Th>
-          <Th>状态</Th>
-          <Th sticky="end" align="right">操作</Th>
-        </tr></thead>
+        <thead>
+          <tr>
+            <th colSpan={advisor ? 3 : 2}>单据与用户</th>
+            <th colSpan={2}>应收与实收</th>
+            <th className="d-judge">核对状态</th>
+            <th aria-hidden />
+          </tr>
+          <tr>
+            <Th sticky="start">付款单</Th>
+            <Th>用户</Th>
+            {advisor && <D1AdvisorTh account={advisor === "account"} />}
+            <Th align="right">应付（₫）</Th>
+            <Th align="right">实际收款（₫）</Th>
+            <Th className="d-judge">状态</Th>
+            <Th sticky="end" align="right">操作</Th>
+          </tr>
+        </thead>
         <tbody>
           {loading ? <TableLoading columns={columns} rows={5} />
             : error ? <TableMessage columns={columns} role="alert">银行订单读取失败，不能当作已对平。{error} <Button size="sm" onClick={() => void load()}>重试</Button></TableMessage>
@@ -230,9 +240,9 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                     <Td sticky="start"><Cell mono full main={order.intentNo} /></Td>
                     <Td><D1UserCell row={order} href={userHref(order)} /></Td>
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} account={order.supportAdvisorAccount} /></Td>}
-                    <Td align="right"><Cell num main={catAmount(vnd(order.payableVnd), "flow")} sub={<>申请 {catAmount(usdt(order.requestedUsdt), "flow")} USDT</>} /></Td>
-                    <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : catAmount(vnd(order.receivedVnd), "flow")} sub={done ? <>入账 {catAmount(usdt(order.creditedUsdt), "flow")} USDT</> : order.receivedVnd === null ? undefined : <ListTime value={order.receivedAt} timeZone={BANK_RECEIPT_ZONE} />} /></Td>
-                    <Td><Cell main={<StatusTag tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : order.providerStatus == null ? "—" : `支付商：${providerStatusText(order.providerStatus, "未知")}`} /></Td>
+                    <Td align="right"><Cell num main={fixedCatAmount(order.payableVnd, "flow", { decimals: 0, currency: "₫" })} sub={<>申请 {fixedCatAmount(order.requestedUsdt, "flow")} USDT</>} /></Td>
+                    <Td align="right"><Cell num main={order.receivedVnd === null ? "—" : fixedCatAmount(order.receivedVnd, "flow", { decimals: 0, currency: "₫" })} sub={done ? <>入账 {fixedCatAmount(order.creditedUsdt, "flow")} USDT</> : order.receivedVnd === null ? undefined : <ListTime value={order.receivedAt} timeZone={BANK_RECEIPT_ZONE} />} /></Td>
+                    <Td className="d-judge"><Cell main={<StatusTag filled tone={orderTone(order)}>{orderStatusText(order.status)}</StatusTag>} sub={actions.blocked(order) ? "有入账结果未知" : order.settlementStatus === "MANUAL_REVIEW" ? "本地待人工核对" : order.providerStatus == null ? "—" : `支付商：${providerStatusText(order.providerStatus, "未知")}`} /></Td>
                     <Td sticky="end" align="right"><span className="rd-row-actions">
                       {actions.canManage && !done
                         ? <Button size="sm" disabledReason={block} onClick={() => actions.onManualCredit(order, async () => { await load(); void loadCounts(); })}>人工确认入账</Button>
@@ -246,7 +256,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
         onPage={setPageNum} onPageSize={size => { setPageSize(size); setPageNum(1); }} />}
     </Panel>
 
-    <Drawer open={!!current} onClose={() => setSelected(null)} title="银行卡订单" sub={current?.intentNo} icon={Landmark} tone="role-2"
+    <Drawer open={!!current} onClose={() => setSelected(null)} title="银行卡订单" sub={current?.intentNo} icon={Landmark} tone="role-other"
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < records.length - 1, onPrev: () => setSelected(records[index - 1]?.intentNo ?? selected), onNext: () => setSelected(records[index + 1]?.intentNo ?? selected) }}
       footer={current && actions.canManage && !credited(current) ? <Decision note={creditBlock(current, actions)}
         explain="确认后立即入账到用户钱包，不能撤销。实际到账金额必须等于应付金额。"

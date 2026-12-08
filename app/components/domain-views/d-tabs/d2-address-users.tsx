@@ -6,8 +6,9 @@
  * 宽度和 D2 单笔详情一样（VS-64），表四列：用户、专属客服、关系和提现、操作。专属客服写全名和登录账号两行，长了换行不截断（B180、B181）。
  */
 import { useEffect, useRef, useState } from "react";
-import { Link2, Search, Users } from "lucide-react";
-import { BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Pager, Stat, StatBand, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { Link2, Search } from "lucide-react";
+import { BlockState, Button, Cell, Drawer, Explain, FilterBar, FilterField, Input, ListTime, Pager, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { DListBand } from "./d-list-band";
 import { businessListTime, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { DRequestError, fetchD2WithdrawalAddressUsers } from "@/lib/admin/d-client";
 import { validateWithdrawalAddress, type WithdrawalAddressRelation, type WithdrawalAddressUser, type WithdrawalAddressUsersPage } from "@/lib/admin/withdrawal-address";
@@ -146,7 +147,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
   // 本人范围的客服，名单里的人都是自己的客户，不出专属客服（F10）；主管照出。
   const showAdvisor = scope !== "personal";
 
-  return <Drawer open={open} onClose={onClose} title="提现地址关联用户" icon={Search} tone="role-3"
+  return <Drawer open={open} onClose={onClose} title="提现地址关联用户" icon={Search} tone="role-other"
     explain="看一个提现地址关联了几个用户，用来发现几个账号共用同一个地址。">
     {lookup.state === "unavailable"
       // 旧后端没有这个接口：不是读取失败，没有重试；给能做的下一步（DP-42）。
@@ -175,18 +176,26 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                     <span>时间均为{zone}</span>
                   </p>
                   {loading ? <BlockState state="loading" title="正在加载…" /> : <>
-                    <StatBand label="关联用户" fit>
-                      <Stat lead tone="role-3" icon={Users} label="关联用户" value={page.userCount} unit="人"
-                        explain="一个用户可能同时属于几种关系，只算一次，所以右边三项加起来可能比它多。BEP20 和 ERC20 的同一个地址是同一个钱包，两条网络合起来算，不分大小写；TRC20 地址区分大小写。" />
-                      <Stat label="现在绑定" value={page.counts.current} unit="人" explain="提现地址现在填的是这个地址，含刚绑定或刚换成它、还没到生效时间的（标「待生效」）。" />
-                      <Stat label="以前绑定" value={page.counts.previous} unit="人" explain="绑定过这个地址，后来换成了别的地址。" />
-                      <Stat label="提现过" value={page.counts.withdrawn} unit="人" explain="向这个地址提交过提现，任何状态都算。" />
-                    </StatBand>
+                    <DListBand label="关联用户" mode="summary" items={[
+                      {
+                        key: "total",
+                        label: "关联用户",
+                        dot: "neutral",
+                        value: page.userCount.toLocaleString("en-US"),
+                        unit: "人",
+                        explain: {
+                          label: "关联用户的口径",
+                          content: "一个用户可能同时属于几种关系，只算一次，所以各项加起来可能比总数多。BEP20 和 ERC20 的同一个地址合起来算，不分大小写；TRC20 区分大小写。",
+                        },
+                      },
+                      { key: "current", label: "现在绑定", dot: "ok", value: page.counts.current.toLocaleString("en-US"), unit: "人", sub: "含待生效地址" },
+                      { key: "previous", label: "以前绑定", dot: "done", value: page.counts.previous.toLocaleString("en-US"), unit: "人", sub: "后来换成了别的地址" },
+                      { key: "withdrawn", label: "提现过", dot: "warn", value: page.counts.withdrawn.toLocaleString("en-US"), unit: "人", sub: "任意状态提现单" },
+                    ]} />
                     <Table label="关联用户">
                       <thead><tr>
                         <Th sticky="start" className="d2-addr-col-user">用户</Th>
-                        {showAdvisor && <Th className="d2-addr-col-adv">专属客服<Explain label="专属客服的说明"
-                          content="现在负责这位用户的专属客服，第二行是客服的登录账号。" /></Th>}
+                        {showAdvisor && <Th className="d2-addr-col-adv"><span title="现在负责这位用户的专属客服，第二行是客服的登录账号。">专属客服</span></Th>}
                         <Th>关系和提现<Explain label="关系和提现的说明"
                           content={`第一行是这个用户和这个地址的绑定，几条网络都绑定过时点「+n」看全部；第二行只算向这个地址的提现，任何状态都算笔数，「${PAID}」是钱已到账的笔数。`} /></Th>
                         <Th sticky="end" align="right">操作</Th>

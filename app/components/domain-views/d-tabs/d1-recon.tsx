@@ -8,10 +8,10 @@ import Link from "next/link";
 import { useReach } from "@/lib/nav/use-reach";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowLeftRight, Coins, FileText, Hash, RefreshCw, Scale, Settings2, ShieldAlert, User } from "lucide-react";
+import { Coins, FileText, RefreshCw, Scale, Settings2, ShieldAlert } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, JudgmentPoints, KeyValues,
-  Notice, PageHeader, PageTabs, Pager, Panel, Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
+  BlockState, Button, Cell, Change, ConfigList, IrreversibleTag, ConfigRow, Conclusion, Drawer, Fact, Facts, FilterBar, FilterField, Fold, InlineRetry, Input, JudgmentPoints, KeyValues,
+  Notice, PageHeader, PageTabs, Pager, Panel, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, ListTime,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
@@ -20,7 +20,9 @@ import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/ad
 import { CregisDepositHistory, CregisStatus } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
-import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, catAmount, countText, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
+import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, fixedCatAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
+import { DListBand } from "./d-list-band";
+import { formatFixedAmount } from "./d-amount";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
   D1_COMMAND_EXPIRED_TEXT,
@@ -300,7 +302,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
         <p>下面几条是 USDT 充值没入账或入账后出了异常的状态，原因写在「收款记录」和「异常处理」的列表和详情里。</p>
         <dl>{USDT_HOLD_STATES.map(([name, text]) => <div key={name}><dt>{name}：</dt><dd>{text}</dd></div>)}</dl></section>}
       meta={<span className="rd-toolbar">
-        {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        {readAt !== null && <span title="打开和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => setReloadTick(value => value + 1)}>刷新</Button></span>}
       readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；修改需要「${permName("finance_d1_reconcile")}」等权限`} />
     {/* 处理摘要和跨区提醒都是要处理的事，客服视图不显示（B215）。 */}
@@ -632,7 +634,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
         refreshKey={`${vietQr?.asOf ?? ""}:${bankKey}`}
         blocked={(order) => bankPending.some(command => command.path === `/vietqr/orders/${order.intentNo}/manual-credit`)}
         onManualCredit={(order, onSettled) => openBankManualCredit(order, async () => { await Promise.all([onSettled(), loadOverview()]); })} />
-      {!scoped && <Fold title="银行卡支付设置" icon={Settings2} tone="role-4" summary={bankSummary}
+      {!scoped && <Fold title="银行卡支付设置" icon={Settings2} tone="role-other" summary={bankSummary}
         alert={!!overviewError || !!vietQrError || bankChannels.some(channel => !channel.enabled)} alertTone={overviewError || vietQrError ? "danger" : "warn"}>
         {overviewError && <BlockState state="error" compact title="充值通道加载失败" detail={overviewError} onRetry={() => void loadOverview()} />}
         {vietQrError && <BlockState state="error" compact title="银行卡支付参数加载失败" detail={vietQrError} onRetry={() => void loadOverview()} />}
@@ -641,19 +643,18 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
           {bankChannels.map(channel => {
             const name = depositChannelText(channel.code) ?? channel.id;
             return <ConfigRow key={channel.code} name={name}
-              what="银行卡充值入口开不开" where="App 充值页的银行卡支付入口"
-              effect="关掉后 App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响"
+              sub="App 充值页入口；关掉后不影响已在付款的充值和订单付款"
               value={<SwitchTag on={channel.enabled}>{channel.enabled ? "开" : "关"}</SwitchTag>}
               action={channelLink("bank-topup", "topup-switch")} />;
           })}
-          <ConfigRow name="单笔上限" what="银行卡充值一笔的上限" where="App 充值页 › 银行卡支付「单笔限额」"
+          <ConfigRow name="单笔上限" sub="App 充值页 › 银行卡支付「单笔限额」"
             value={perTxLimit != null ? `${perTxLimit.toLocaleString("en-US")} USDT` : "—"}
             action={channelLink("bank-topup", "topup-limit")} />
-          <ConfigRow name="最低充值金额" what="银行卡充值的最低金额" where="App 充值页 › 银行卡支付「单笔限额」" effect="只限制充值，不限制订单付款"
+          <ConfigRow name="最低充值金额" sub="只限制充值，不限制订单付款"
             value="在「银行卡 · 订单付款」的付款费用里设置"
             action={channelLink("bank-order", "order-fees")} />
-          <ConfigRow name="USDT 链上充值" what="收款地址分配、入账和异常处理由 USDT 收款开关控制"
-            value="在「USDT 充值」看" sub="BEP20、ERC20、TRC20"
+          <ConfigRow name="USDT 链上充值"
+            value="在「USDT 充值」看" sub="BEP20、ERC20、TRC20（由 USDT 收款开关控制）"
             action={<Button size="sm" onClick={() => onGo("usdt")}>查看实际状态</Button>} />
         </ConfigList>
       </Fold>}
@@ -671,17 +672,54 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
       )}
       {scoped ? null : overviewError && !overview
         ? <BlockState state="error" title="今日入账和对账差异加载失败" detail={overviewError} onRetry={() => void loadOverview()} />
-        : <StatBand label="今日充值">
-          <Stat tone="role-1" icon={Coins} label="今日入账" value={overview ? usdt(overview.ledgerTotal) : "—"} unit={overview ? "USDT" : undefined}
-            explain="今天对账记录里平台已入账的充值合计，只算 USDT，按业务日算。和上面的历史累计无关。" />
-          <Stat tone="role-2" icon={Hash} label="今日入账笔数" value={overview ? String(overview.ledgerCount) : "—"} unit={overview ? "笔" : undefined} />
-          <Stat tone={hasDiff ? "warn" : undefined} icon={Scale} iconTone={hasDiff ? "warn" : undefined} label="对账差异" value={overview && reconRows.length ? String(overview.diffCount) : "—"} unit={overview && reconRows.length ? "个通道" : undefined}
-            sub={overview && !reconRows.length ? "今天还没有流水" : undefined}
-            explain="今天支付商记录和平台账目对不上、还没挂账的通道数。已挂账的差异仍在，但不算在这里。" />
-          <Stat tone={hasDiff ? "warn" : undefined} icon={ArrowLeftRight} label="差异金额" value={overview && reconRows.length ? usdt(overview.diffAmount) : "—"} unit={overview && reconRows.length ? "USDT" : undefined}
-            explain="还没挂账的通道里，支付商金额减平台金额的合计。" />
-        </StatBand>}
-      {!scoped && <Fold title="对账差异" icon={Scale} tone="role-2" summary={reconSummary} alert={hasDiff} open={reconOpen ?? hasDiff} onOpenChange={setReconOpen}
+        : (() => {
+          const ledgerAmt = overview ? formatFixedAmount(overview.ledgerTotal, { decimals: 2, currency: "USDT" }) : null;
+          const diffAmt = overview && reconRows.length ? formatFixedAmount(overview.diffAmount, { decimals: 2, currency: "USDT" }) : null;
+          return <DListBand label="今日充值" mode="summary" items={[
+            {
+              key: "ledgerTotal",
+              label: "今日入账",
+              dot: "ok",
+              value: ledgerAmt ? ledgerAmt.display : "—",
+              unit: ledgerAmt ? "USDT" : undefined,
+              valueTitle: ledgerAmt?.full,
+              valueAriaLabel: ledgerAmt?.full,
+              zero: ledgerAmt?.isZero,
+              sub: "按业务日统计平台已入账 USDT",
+              explain: { label: "今日入账的口径", content: "今天对账记录里平台已入账的充值合计，只算 USDT，按业务日算。和上面的历史累计无关。" },
+            },
+            {
+              key: "ledgerCount",
+              label: "今日入账笔数",
+              dot: "neutral",
+              value: overview ? overview.ledgerCount.toLocaleString("en-US") : "—",
+              unit: overview ? "笔" : undefined,
+              sub: "今天平台已入账笔数",
+            },
+            {
+              key: "diffCount",
+              label: "对账差异",
+              dot: hasDiff ? "warn" : "done",
+              tone: hasDiff ? "warn" : "neutral",
+              value: overview && reconRows.length ? String(overview.diffCount) : "—",
+              unit: overview && reconRows.length ? "个通道" : undefined,
+              sub: overview && !reconRows.length ? "今天还没有流水" : "未挂账的差异通道",
+            },
+            {
+              key: "diffAmount",
+              label: "差异金额",
+              dot: hasDiff ? "warn" : "done",
+              tone: hasDiff ? "warn" : "neutral",
+              value: diffAmt ? diffAmt.display : "—",
+              unit: diffAmt ? "USDT" : undefined,
+              valueTitle: diffAmt?.full,
+              valueAriaLabel: diffAmt?.full,
+              zero: diffAmt?.isZero,
+              sub: "未挂账通道支付商减平台合计",
+            },
+          ]} />;
+        })()}
+      {!scoped && <Fold title="对账差异" icon={Scale} tone="role-other" summary={reconSummary} alert={hasDiff} open={reconOpen ?? hasDiff} onOpenChange={setReconOpen}
         explain="支付商记录和平台账目按通道比对，今天的数。有数据后会自动对比；没有数据不代表已经对上。">
         {overviewLoading && !overview ? <BlockState state="loading" title="正在加载对账差异…" />
           : !overview ? <BlockState state="error" title="对账差异加载失败" detail={overviewError} onRetry={() => void loadOverview()} />
@@ -690,70 +728,83 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
                 <thead><tr><Th>通道</Th><Th align="right">支付商（USDT）</Th><Th align="right">平台（USDT）</Th><Th>差异</Th>{canReconcile && <Th sticky="end" align="right">操作</Th>}</tr></thead>
                 <tbody>{reconRows.map(row => <tr key={row.channel}>
                   <Td><Cell main={depositChannelText(row.channel)} /></Td>
-                  <Td align="right"><Cell num main={catAmount(usdt(row.providerAmount), "flow")} sub={`${row.providerCount} 笔`} /></Td>
-                  <Td align="right"><Cell num main={catAmount(usdt(row.ledgerAmount), "flow")} sub={`${row.ledgerCount} 笔`} /></Td>
-                  <Td><Cell main={<StatusTag tone={!mismatched(row) ? "ok" : row.reconciled ? "done" : "warn"}>{diffText(row)}</StatusTag>} sub={row.reconciled && mismatched(row) ? gapText(row) : undefined} /></Td>
+                  <Td align="right"><Cell num main={fixedCatAmount(row.providerAmount, "flow")} sub={`${row.providerCount} 笔`} /></Td>
+                  <Td align="right"><Cell num main={fixedCatAmount(row.ledgerAmount, "flow")} sub={`${row.ledgerCount} 笔`} /></Td>
+                  <Td><Cell main={<StatusTag filled tone={!mismatched(row) ? "ok" : row.reconciled ? "done" : "warn"}>{diffText(row)}</StatusTag>} sub={row.reconciled && mismatched(row) ? gapText(row) : undefined} /></Td>
                   {canReconcile && <Td sticky="end" align="right">{!row.reconciled && mismatched(row)
                     ? <Button size="sm" disabledReason={readingReason ?? d1PendingObjectReason(`/topup/reconciliation/${encodeURIComponent(row.channel)}/writeoff`)} onClick={() => writeoff(row)}>挂账</Button>
                     : <span className="rd-note">—</span>}</Td>}
                 </tr>)}</tbody>
               </Table>}
       </Fold>}
-      <FilterBar
-        scope={<Segments label="充值流水状态" value={status} onChange={(key) => { setStatus(key); setPage(1); }} items={FLOW_TABS.map(([value, label]) => ({ value, label }))} />}
-        onSubmit={() => {
-          const next = customerFilter.validate();
-          if (!next || !flowScope.submit()) return;
-          customerFilter.apply(next);
-          if (page === 1 && !flowScope.changed && !customerFilter.changed && query === keyword.trim()) void loadFlows();
-          else { setPage(1); setQuery(keyword.trim()); }
-        }}
-        querying={flowsLoading}
-        onClear={clearFlowFilters}
-        canClear={status !== "" || query !== "" || keyword !== "" || flowScope.narrows || flowScope.changed || !!customerFilter.value || customerFilter.changed}
-        more={(advisors.delivered || advisors.showAdvisor) && <>
-          {advisors.delivered && <ScopeDateField filter={flowScope} dateLabel="提交日期" />}
-          {advisors.showAdvisor && <ScopeAdvisorField filter={flowScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-        </>}
-        moreCount={flowScope.count}
-        applied={[...scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } })), ...customerFilterChip(customerFilter, () => setPage(1))]}
-        result={flowScope.changed || customerFilter.changed ? "条件未应用" : undefined}
-        notice={withCustomerNotice(flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice, customerFilter.notice)}
-      >
-        <CustomerFilterField list="D1_TOPUP_FLOWS" id="d1-flow-user" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
-        <FilterField grow><Input data-search id="d1-flow-keyword" aria-label="充值流水查询关键字：充值单号 / 交易号" placeholder="充值单号 / 交易号" value={keyword} onChange={(e) => setKeyword(e.target.value)} /></FilterField>
-      </FilterBar>
-      <Panel flush icon={FileText} tone="role-2" title="充值流水" explain="链上充值单、历史支付记录和国际卡记录。银行卡支付的订单不在这张表，在「银行卡充值」里看。金额按每一行自己的币种写，不折算。"
+      <Panel flush title="充值流水" sub="链上充值单、历史支付记录与国际卡记录 · 按原币种显示"
         actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={flowsLoading} onClick={() => { void loadFlows(); if (!scoped) void loadOverview(); }}>刷新</Button>}>
+        <div className="d-panel-filter">
+          <FilterBar
+            scope={<Segments label="充值流水状态" value={status} onChange={(key) => { setStatus(key); setPage(1); }} items={FLOW_TABS.map(([value, label]) => ({ value, label }))} />}
+            onSubmit={() => {
+              const next = customerFilter.validate();
+              if (!next || !flowScope.submit()) return;
+              customerFilter.apply(next);
+              if (page === 1 && !flowScope.changed && !customerFilter.changed && query === keyword.trim()) void loadFlows();
+              else { setPage(1); setQuery(keyword.trim()); }
+            }}
+            querying={flowsLoading}
+            onClear={clearFlowFilters}
+            canClear={status !== "" || query !== "" || keyword !== "" || flowScope.narrows || flowScope.changed || !!customerFilter.value || customerFilter.changed}
+            more={(advisors.delivered || advisors.showAdvisor) && <>
+              {advisors.delivered && <ScopeDateField filter={flowScope} dateLabel="提交日期" />}
+              {advisors.showAdvisor && <ScopeAdvisorField filter={flowScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+            </>}
+            moreCount={flowScope.count}
+            applied={[...scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } })), ...customerFilterChip(customerFilter, () => setPage(1))]}
+            result={flowScope.changed || customerFilter.changed ? "条件未应用" : undefined}
+            notice={withCustomerNotice(flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice, customerFilter.notice)}
+          >
+            <CustomerFilterField list="D1_TOPUP_FLOWS" id="d1-flow-user" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
+            <FilterField grow><Input data-search id="d1-flow-keyword" aria-label="充值流水查询关键字：充值单号 / 交易号" placeholder="充值单号 / 交易号" value={keyword} onChange={(e) => setKeyword(e.target.value)} /></FilterField>
+          </FilterBar>
+        </div>
         <Table label="充值流水" aria-busy={flowsLoading}>
-          <thead><tr>
-            <Th sticky="start">充值单 · 提交时间（{zone}）</Th>
-            <Th icon={User} tone="users">用户</Th>
-            {flowAdvisor && <D1AdvisorTh account={flowAdvisor === "account"} />}
-            <Th>通道</Th>
-            <Th align="right" icon={Coins} tone="money">金额</Th>
-            <Th>状态</Th>
-            <Th sticky="end" align="right">操作</Th>
-          </tr></thead>
+          <thead>
+            <tr>
+              <th colSpan={flowAdvisor ? 3 : 2}>单据与用户</th>
+              <th colSpan={2}>通道与金额</th>
+              <th className="d-judge">入账状态</th>
+              <th aria-hidden />
+            </tr>
+            <tr>
+              <Th sticky="start">充值单 · 提交时间（{zone}）</Th>
+              <Th>用户</Th>
+              {flowAdvisor && <D1AdvisorTh account={flowAdvisor === "account"} />}
+              <Th>通道</Th>
+              <Th align="right">金额</Th>
+              <Th className="d-judge">状态</Th>
+              <Th sticky="end" align="right">操作</Th>
+            </tr>
+          </thead>
           <tbody>
             {flowsLoading ? <TableLoading columns={flowColumns} rows={5} />
               : flowsError ? <TableMessage columns={flowColumns} role="alert">充值流水读取失败。{flowsError} <Button size="sm" onClick={() => void loadFlows()}>重试</Button></TableMessage>
                 : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || customerFilter.value || flowScope.narrows ? <>没有符合条件的充值流水。 <Button size="sm" onClick={clearFlowFilters}>清除筛选</Button></> : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
-                  : flowRecords.map((item) => <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
-                    <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
-                    <Td><D1UserCell row={item} href={userHref(item)} /></Td>
-                    {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
-                    <Td><Cell main={depositChannelText(item.channel)} /></Td>
-                    <Td align="right"><Cell num main={<>{catAmount(usdt(item.amount), "flow")} <span className="rd-weak">{nexGridBrandText(item.asset)}</span></>} sub={<>实收 {catAmount(usdt(item.providerReceived), "flow")}</>} /></Td>
-                    <Td><Cell main={<StatusTag tone={flowTone(item.status)}>{d1StatusText(item.status)}</StatusTag>} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
-                    <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setFlowSelected(item.depositNo)}>查看详情</Button></Td>
-                  </Tr>)}
+                  : flowRecords.map((item) => {
+                    const assetUnit = nexGridBrandText(item.asset);
+                    return <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
+                      <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
+                      <Td><D1UserCell row={item} href={userHref(item)} /></Td>
+                      {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
+                      <Td><Cell main={depositChannelText(item.channel)} /></Td>
+                      <Td align="right"><Cell num main={<>{fixedCatAmount(item.amount, "flow", { currency: assetUnit })} <span className="rd-weak">{assetUnit}</span></>} sub={<>实收 {fixedCatAmount(item.providerReceived, "flow", { currency: assetUnit })}</>} /></Td>
+                      <Td className="d-judge"><Cell main={<StatusTag filled tone={flowTone(item.status)}>{d1StatusText(item.status)}</StatusTag>} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
+                      <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setFlowSelected(item.depositNo)}>查看详情</Button></Td>
+                    </Tr>;
+                  })}
           </tbody>
         </Table>
         {flows && flows.total > 0 && <Pager label="充值流水" sizeLabel="充值流水" total={flows.total} page={flows.pageNum} pageSize={pageSize} sizes={FLOW_SIZES} loading={flowsLoading}
           onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />}
       </Panel>
-      <Drawer open={!!flow} onClose={() => setFlowSelected(null)} title="充值流水" sub={flow?.depositNo} icon={FileText} tone="role-2"
+      <Drawer open={!!flow} onClose={() => setFlowSelected(null)} title="充值流水" sub={flow?.depositNo} icon={FileText} tone="role-other"
         nav={{ hasPrev: flowIndex > 0, hasNext: flowIndex >= 0 && flowIndex < flowRecords.length - 1, onPrev: () => setFlowSelected(flowRecords[flowIndex - 1]?.depositNo ?? flowSelected), onNext: () => setFlowSelected(flowRecords[flowIndex + 1]?.depositNo ?? flowSelected) }}>
         {flow && <>
           <JudgmentPoints rows={[

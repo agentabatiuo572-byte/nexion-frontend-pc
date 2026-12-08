@@ -18,6 +18,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
+import { formatFixedAmount } from "./d-amount";
 
 export type D1Section = "payments" | "bank" | "usdt" | "ledger";
 export const D1_SECTIONS: readonly D1Section[] = ["payments", "bank", "usdt", "ledger"];
@@ -71,6 +72,22 @@ export function usdt(value: number | string | null | undefined): string {
 export function catAmount(text: string, kind: "flow" | "hold"): ReactNode {
   if (!/^[+-]?[\d,]+(?:\.\d+)?$/.test(text)) return text;
   return <span className={`rd-cat-${kind}${/^[+-]?0$/.test(text) ? " rd-cat-zero" : ""}`}>{text}</span>;
+}
+
+/** 表格金额列统一小数位（M-04、DESIGN-CORE 红线 3）：同一列统一小数位，极小非零写「小于 0.01」，完整未舍入原值放 title 和 aria-label。 */
+export function fixedCatAmount(
+  value: number | string | null | undefined,
+  kind: "flow" | "hold",
+  options: { decimals?: number; currency?: string; signed?: boolean } = {},
+): ReactNode {
+  const { decimals = 2, currency = "USDT", signed = false } = options;
+  const res = formatFixedAmount(value, { decimals, currency, signed });
+  if (res.empty) return "—";
+  return (
+    <span className={`rd-cat-${kind}${res.isZero ? " rd-cat-zero" : ""}`} title={res.full} aria-label={res.full}>
+      {res.display}
+    </span>
+  );
 }
 
 /** 越南盾整数金额。 */

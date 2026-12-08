@@ -160,20 +160,126 @@
 
 /* 提现审核筛选条：下面那句去向说明和筛选条是一组，离筛选条 12，和筛选条里的行距一样；它不是填错，正文次文字（ST-19、VS-51）。 */
 .d2-filter { display: flex; flex-direction: column; gap: var(--rd-space-3); }
-.d2-filter-note { margin: 0; color: var(--rd-text-2); }
+.d2-filter-note { margin: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .d2-segs { display: inline-flex; align-items: center; gap: var(--rd-space-1); }  /* 问号紧跟分段（VS-85） */
+
+/* ── v3.1 列表母版布局（照 archetype-list.html，颜色/字号/间距全部走 --rd-* 变量） ── */
+/* 2560 页头右侧弱按钮不向内容列外多伸出内边距（rollout 2560 右缘对齐） */
+.ddom .rd-head-actions > .rd-btn[data-variant="ghost"]:last-child,
+.ddom .rd-head-actions > .rd-head-time:last-child .rd-btn[data-variant="ghost"]:last-child { margin-right: 0; }
+/* D1 配置行操作链接不折成两行 */
+.ddom .rd-config-action { white-space: nowrap; }
+
+/* D2 页头规则胶囊：到账时限 | 每日提现次数上限 */
+.d2-rule-pill { display: inline-flex; align-items: center; gap: var(--rd-space-2); height: 28px; padding: 0 var(--rd-space-3); border-radius: var(--rd-r-pill); background: var(--rd-surface); box-shadow: inset 0 0 0 1px var(--rd-border); color: var(--rd-ink-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); text-decoration: none; white-space: nowrap; }
+a.d2-rule-pill:hover { background: var(--rd-surface-hover); color: var(--rd-ink); }
+a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+.d2-rule-pill b { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.d2-rule-pill i { width: 1px; height: 12px; background: var(--rd-border-strong); flex: none; }
+
+/* 分段统计带（archetype-list.html .band / .gtab）：16px 外卡内铺满 2–4 格，无方形图标贴片 */
+.d-band-panel { padding: 0; overflow: hidden; }
+.d-band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; min-width: 0; }
+.d-band[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.d-band[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@container ddom (max-width: 960px) { .d-band { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container ddom (max-width: 520px) { .d-band, .d-band[data-cols="2"], .d-band[data-cols="3"] { grid-template-columns: minmax(0, 1fr); } }
+.d-gtab { position: relative; display: flex; flex-direction: column; gap: var(--rd-space-1); padding: var(--rd-space-3) var(--rd-space-5) var(--rd-space-4); border-radius: 0; min-width: 0; transition: background-color .14s; }
+.d-gtab + .d-gtab { border-left: 1px solid var(--rd-border); }
+@container ddom (max-width: 960px) {
+  .d-band .d-gtab:nth-child(odd) { border-left: none; }
+  .d-band .d-gtab:nth-child(n+3) { border-top: 1px solid var(--rd-border); }
+}
+@container ddom (max-width: 520px) {
+  .d-band .d-gtab + .d-gtab { border-left: none; border-top: 1px solid var(--rd-border); }
+}
+.d-gtab-hit { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
+.d-gtab-hit:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
+.d-gtab:has(> .d-gtab-hit) > :not(.d-gtab-hit) { position: relative; pointer-events: none; }
+.d-gtab:has(> .d-gtab-hit) :is(.rd-explain, a, button:not(.d-gtab-hit)) { pointer-events: auto; }
+@media (hover: hover) and (pointer: fine) { .d-gtab[data-interactive]:not([data-selected]):hover { background: var(--rd-surface-subtle); } }
+.d-gtab[data-selected] { background: var(--rd-sel-bg); }
+.d-gtab[data-selected]::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px; background: var(--rd-ink); pointer-events: none; }
+.d-gtab[data-selected][data-tone="warn"] { background: var(--rd-amber-soft); }
+.d-gtab[data-selected][data-tone="warn"]::before { background: var(--rd-amber-bar); }
+.d-gtab[data-selected][data-tone="danger"] { background: var(--rd-rose-soft); }
+.d-gtab[data-selected][data-tone="danger"]::before { background: var(--rd-rose-bar); }
+.d-gtab[data-selected][data-tone="done"],
+.d-gtab[data-selected][data-tone="ok"] { background: var(--rd-emerald-soft); }
+.d-gtab[data-selected][data-tone="done"]::before,
+.d-gtab[data-selected][data-tone="ok"]::before { background: var(--rd-emerald-bar); }
+.d-gtab-hd { display: flex; align-items: center; gap: var(--rd-space-2); min-height: var(--rd-lh-aux); color: var(--rd-ink-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-medium); }
+.d-gtab[data-selected] .d-gtab-hd { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); }
+.d-gtab-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-gtab-tip { margin-left: auto; flex: none; display: inline-flex; }
+.d-gdot { width: 7px; height: 7px; border-radius: var(--rd-r-pill); flex: none; background: var(--rd-ink-3); }
+.d-gdot[data-tone="warn"] { background: var(--rd-amber-bar); }
+.d-gdot[data-tone="danger"] { background: var(--rd-rose-bar); }
+.d-gdot[data-tone="progress"] { background: var(--rd-ink-3); }
+.d-gdot[data-tone="done"], .d-gdot[data-tone="ok"] { background: var(--rd-emerald-bar); }
+.d-gdot[data-tone="all"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rd-ink-3); }
+.d-gtab-v { display: flex; align-items: baseline; gap: var(--rd-space-1); white-space: nowrap; min-width: 0; margin-top: var(--rd-space-1); }
+.d-gtab-v b { font-size: var(--rd-text-subhero); line-height: var(--rd-lh-subhero); font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--rd-ink); }
+.d-gtab-v[data-zero] b { color: var(--rd-ink-zero); }
+.d-gtab-v[data-words] b { font-size: var(--rd-text-section); line-height: var(--rd-lh-subhero); }
+.d-gtab-v[data-tone="warn"] b { color: var(--rd-amber); }
+.d-gtab-v[data-tone="danger"] b { color: var(--rd-rose); }
+.d-gtab-v span { color: var(--rd-ink-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.d-gtab-s { color: var(--rd-ink-3); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-gtab[data-selected][data-tone="warn"] .d-gtab-s { color: var(--rd-amber-deep); }
+.d-gtab[data-selected][data-tone="danger"] .d-gtab-s { color: var(--rd-rose); }
+.d-gtab[data-selected][data-tone="done"] .d-gtab-s,
+.d-gtab[data-selected][data-tone="ok"] .d-gtab-s { color: var(--rd-emerald); }
+/* 窄抽屉里的分段统计带（D2 提现地址关联用户）：四格自动 2×2 */
+.rd-drawer .d-band { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.rd-drawer .d-band .d-gtab:nth-child(odd) { border-left: none; }
+.rd-drawer .d-band .d-gtab:nth-child(n+3) { border-top: 1px solid var(--rd-border); }
+.rd-drawer .d-band-panel { box-shadow: inset 0 0 0 1px var(--rd-border); background: var(--rd-surface-subtle); }
+.rd-drawer .d-gtab-v b { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); }
+
+/* 筛选条收进列表面板内部：与表头同 20px 左右内边距，条件胶囊和提示行不重复套色阶舱 */
+.d-panel-filter { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: 0 var(--rd-panel-pad-x) var(--rd-space-3); }
+.d-panel-filter .rd-filter > .rd-filter-row + .rd-filter-row { padding: 0; border-radius: 0; background: transparent; }
+/* 独立筛选外卡（D4 按用户查账单顶部） */
+.d-filter-panel { padding: var(--rd-space-3) var(--rd-panel-pad-x); }
+.d-filter-panel .rd-filter > .rd-filter-row + .rd-filter-row { padding: 0; border-radius: 0; background: transparent; }
+
+/* D2 面板头本页统计条（archetype-list.html .pagestat） */
+.d2-pagestat { display: inline-flex; align-items: center; gap: var(--rd-space-3); margin-right: var(--rd-space-1); color: var(--rd-ink-3); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); white-space: nowrap; }
+.d2-pagestat b { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.d2-pagestat-hi { display: inline-flex; align-items: center; gap: var(--rd-space-1); }
+.d2-pagestat-hi > svg { color: var(--rd-amber); flex: none; }
+.d2-pagestat-sep { width: 1px; height: 14px; background: var(--rd-border-strong); flex: none; }
+.d2-batch-sum { color: var(--rd-ink-2); font-size: var(--rd-text-note); white-space: nowrap; }
+.d2-batch-sum b { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+
+/* 分组表头与审核判断底色带（archetype-list.html .judge） */
+.rd-panel[data-flush] > .rd-table-scroll .rd-table thead tr:not(:last-child) th:first-child[colspan]:not(:empty)::after { left: var(--rd-panel-pad-x); }
+.rd-table thead tr:not(:last-child) th.d-judge::after { background: var(--rd-border-strong); }
+.rd-table th.d-judge,
+.rd-table td.d-judge { background: var(--rd-judge-bg); }
+.rd-table tbody tr[data-selected] td.d-judge { background: var(--rd-selected); }
+@media (hover: hover) and (pointer: fine) { .rd-table tbody tr[data-clickable]:hover td.d-judge { background: var(--rd-hover); } }
+
+/* D2 金额与资产/链单元格样式 */
+.d2-amt { font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.d2-chain { display: inline-flex; align-items: center; gap: var(--rd-space-2); }
+.d2-chain-dot { width: 6px; height: 6px; border-radius: var(--rd-r-pill); background: var(--rd-ink-3); flex: none; }
+.d2-chain-dot[data-vnd] { background: var(--rd-amber-bar); }
+
 /* 列宽写在列上，有行、筛空、加载占位时各列边界一样（DT-16）：状态列吃掉剩下的宽度，操作列写死宽度。
-   默认列用百分比（1440 时约 216、136、120、200），窄时跟着收到内容宽，不抬高表格的最小宽度；加出来的列是用户选的，放不下就横向滚动（ST-03）。 */
-.d2-col-select { width: 44px; }  /* 有行时勾选格右边有 8 的内边距，表头没有；写死才不会筛空后整表左移 8 */
-.d2-col-no { width: 18.5%; }
-.d2-col-user { width: 11.7%; }
-.d2-col-amount { width: 10.3%; }
-.d2-col-risk { width: 17.2%; }
-.d2-col-asset { width: 168px; }
-.d2-col-fee { width: 144px; }
-.d2-col-account { width: 200px; }
-.d2-col-lifecycle { width: 220px; }
-.d2-col-action { width: 114px; }  /* 写死：有行时按钮撑开、筛空时收回，状态列会跟着变宽变窄。114 放得下最宽的一种（只有「拒绝并退款」），「放行」加「更多」是 104 */
+   1554 下 9 列（含资产/链）刚好不出现横向滚动；加出来的可选列按固定宽展开，放不下时横向滚动（ST-03）。 */
+.d2-col-select { width: 42px; }
+.d2-col-no { width: 172px; }
+.d2-col-user { width: 132px; }
+.d2-col-advisor { width: 102px; }
+.d2-col-amount { width: 124px; }
+.d2-col-asset { width: 162px; }
+.d2-col-fee { width: 136px; }
+.d2-col-risk { width: 118px; }
+.d2-col-account { width: 140px; }
+.d2-col-lifecycle { width: 200px; }
+.d2-col-action { width: 118px; }
 /* 状态格第二行（退款结果、拒绝原因等）一行省略，悬停和聚焦看全文（ST-04）；按字可断再只显示一行，长原因不撑宽状态列，宽度先给专属客服的名字（ST-75）。 */
 .rd-table td.d2-status-cell .rd-cell-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
 

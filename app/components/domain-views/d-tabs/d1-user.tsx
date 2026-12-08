@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { User } from "lucide-react";
 import { useRef } from "react";
-import { Cell, Explain, Th } from "@/app/components/rd";
+import { Cell, Th } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
@@ -55,8 +55,7 @@ export function D1UserCell({ row, href }: { row: D1UserRow | null; href?: string
 }
 
 export function D1AdvisorTh({ account }: { account?: boolean }) {
-  return <Th className="d1-col-advisor">专属客服<Explain label="专属客服的说明"
-    content={account ? "现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" : "现在负责这位用户的专属客服；没有写「无」。"} /></Th>;
+  return <Th className="d1-col-advisor"><span title={account ? "现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" : "现在负责这位用户的专属客服；没有写「无」。"}>专属客服</span></Th>;
 }
 
 /** 「名字 · 账号」（同 C1、D2，B181；旧后端只给名字时只写名字）。有空余宽度时写全文；放不下先中间省略名字，留最后一个词，

@@ -7,13 +7,15 @@ import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import Link from "next/link";
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeftRight, CheckCircle2, Clock3, Coins, Copy, Download, Info, Layers, Receipt, RefreshCw, Scale, Users, Wallet } from "lucide-react";
+import { CheckCircle2, Clock3, Copy, Download, Info, Layers, Receipt, RefreshCw } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
   BlockState, Button, Cell, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, InlineRetry, Input,
-  JudgmentPoints, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr,
+  JudgmentPoints, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr,
   useTabIds, useTableColumns, type JudgmentRow, type StateTone, ListTime,
 } from "@/app/components/rd";
+import { DListBand, type DListBandItem } from "./d-list-band";
+import { formatFixedAmount } from "./d-amount";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 import { captureFinanceExportSession, isUnmaskedFinanceExportForbidden } from "@/lib/admin/finance-export-masking";
 import { businessClock, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
@@ -108,6 +110,40 @@ function advisorName(name: string) {
 
 const amountText = (value: string) => amountDisplay(value);
 const zeroAmount = (value: string) => /^-?0+(?:\.0+)?(?:[eE][+-]?\d+)?$/.test(value);
+
+/** 原始带符号十进制字符串（不丢精度），供统一小数位与全精度悬停用（M-04）。 */
+function signedBillRaw(row: D4Bill) {
+  const trimmed = row.amount.trim().replace(/^[+-]/, "");
+  return zeroAmount(trimmed) ? "0" : `${credit(row) ? "" : "-"}${trimmed}`;
+}
+
+/** 表格金额格：统一 2 位小数，极小非零写「小于 0.01」，完整未舍入原值放 title 和 aria-label（M-04）。 */
+function fixedMoneyCell(
+  raw: string,
+  asset: string,
+  options: { strong?: boolean; cat?: "rd-cat-flow" | "rd-cat-hold"; signed?: boolean } = {},
+) {
+  const { strong = false, cat, signed: isSigned = false } = options;
+  const assetUnit = unit(asset);
+  const res = formatFixedAmount(raw, { decimals: 2, currency: assetUnit, signed: isSigned });
+  const className = [strong ? "d4-strong" : "", cat ?? "", cat && res.isZero ? "rd-cat-zero" : ""].filter(Boolean).join(" ");
+  return (
+    <span title={res.full} aria-label={res.full}>
+      <span className={className || undefined}>{res.display}</span> <span className="d4-unit">{assetUnit}</span>
+    </span>
+  );
+}
+
+function fixedAmountSpan(
+  raw: string,
+  asset: string,
+  options: { cat?: "rd-cat-flow" | "rd-cat-hold"; signed?: boolean; mutedZero?: boolean } = {},
+) {
+  const { cat, signed: isSigned = false, mutedZero = false } = options;
+  const res = formatFixedAmount(raw, { decimals: 2, currency: unit(asset), signed: isSigned });
+  const className = [cat ?? "", cat && res.isZero ? "rd-cat-zero" : "", mutedZero && res.isZero ? "rd-weak" : ""].filter(Boolean).join(" ");
+  return <span className={className || undefined} title={res.full} aria-label={res.full}>{res.display}</span>;
+}
 
 /** 入账 +，出账 -，0 不带符号。 */
 function signed(row: D4Bill) {
@@ -624,7 +660,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       guideExtra={canGlobalRead ? undefined : <p>你的账号只能按用户查账单，「全平台账单」相关的步骤不适用。</p>}
       meta={canUserRead ? (
         <span className="rd-toolbar">
-          {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          {readAt && <span title="打开和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={tab === "all" ? loading : userLoading} onClick={refresh}>刷新</Button>
         </span>
       ) : undefined}
@@ -719,43 +755,45 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       </div>
     )}
     {showGlobalConclusion && globalConclusion}
-    <FilterBar
-      scope={<div className="rd-filter-scope-row"><Segments label="账单类型" value={type} onChange={(next) => { setType(next); setPage(1); }}
-        items={BILL_TYPES.map(([value, label]) => ({ value, label }))} /></div>}
-      onSubmit={applyFilters}
-      querying={loading}
-      onClear={clearFilters}
-      canClear={hasConditions || draftChanged}
-      moreCount={appliedChips.length}
-      more={<>
-        <FilterField label="用户编码或系统编号"><Input aria-label="用户编码或系统编号" aria-invalid={filterProblem?.kind === "user" || undefined} placeholder="比如 U00000005 或 5" value={draft.userId} onChange={(event) => setDraft((value) => ({ ...value, userId: event.target.value }))} /></FilterField>
-        <FilterField label={<span>开始时间（北京时间）<Explain label="时间范围的说明" content={TIME_EXPLAIN} /></span>}>
-          <Input aria-label="开始时间" aria-invalid={filterProblem?.kind === "time" || undefined} type="datetime-local" step="1" value={timeDraft.from} onChange={(event) => setFrom(event.target.value)} />
-        </FilterField>
-        <FilterField label="结束时间（北京时间，不含）">
-          <Input aria-label="结束时间" aria-invalid={filterProblem?.kind === "time" || undefined} type="datetime-local" step="1" value={timeDraft.to} onChange={(event) => setTo(event.target.value)} />
-        </FilterField>
-      </>}
-      applied={appliedChips}
-      result={draftChanged ? ((rest) => rest ? `条件未应用 · 已应用：${rest}` : "条件未应用")(appliedConditions(applied, type, bizNo, false)) : undefined}
-      notice={filterProblem && (
-        <span data-proof="d4-filter-refused">
-          {PROBLEM_TEXT[filterProblem.kind]}没有查询{error ? "。" : "，下面仍是上次的结果。"}
-        </span>
-      )}
-    >
-      <FilterField><Select aria-label="账单状态" value={draft.status} onChange={(status) => setDraft((value) => ({ ...value, status }))} options={statusOptions} /></FilterField>
-      <FilterField grow><Input aria-label="账单关键词" placeholder="账单号 / 用户编码 / 昵称 / 备注" value={draft.keyword} onChange={(event) => setDraft((value) => ({ ...value, keyword: event.target.value }))} /></FilterField>
-    </FilterBar>
-    <Panel flush icon={Receipt} tone="role-2" title="全平台账单" sub={`时间为${businessZone().label}`} actions={<ColumnPicker columns={columns} />}>
+    <Panel flush title="全平台账单" sub={`时间为${businessZone().label}`} actions={<ColumnPicker columns={columns} />}>
+      <div className="d-panel-filter">
+        <FilterBar
+          scope={<div className="rd-filter-scope-row"><Segments label="账单类型" value={type} onChange={(next) => { setType(next); setPage(1); }}
+            items={BILL_TYPES.map(([value, label]) => ({ value, label }))} /></div>}
+          onSubmit={applyFilters}
+          querying={loading}
+          onClear={clearFilters}
+          canClear={hasConditions || draftChanged}
+          moreCount={appliedChips.length}
+          more={<>
+            <FilterField label="用户编码或系统编号"><Input aria-label="用户编码或系统编号" aria-invalid={filterProblem?.kind === "user" || undefined} placeholder="比如 U00000005 或 5" value={draft.userId} onChange={(event) => setDraft((value) => ({ ...value, userId: event.target.value }))} /></FilterField>
+            <FilterField label={<span>开始时间（北京时间）<Explain label="时间范围的说明" content={TIME_EXPLAIN} /></span>}>
+              <Input aria-label="开始时间" aria-invalid={filterProblem?.kind === "time" || undefined} type="datetime-local" step="1" value={timeDraft.from} onChange={(event) => setFrom(event.target.value)} />
+            </FilterField>
+            <FilterField label="结束时间（北京时间，不含）">
+              <Input aria-label="结束时间" aria-invalid={filterProblem?.kind === "time" || undefined} type="datetime-local" step="1" value={timeDraft.to} onChange={(event) => setTo(event.target.value)} />
+            </FilterField>
+          </>}
+          applied={appliedChips}
+          result={draftChanged ? ((rest) => rest ? `条件未应用 · 已应用：${rest}` : "条件未应用")(appliedConditions(applied, type, bizNo, false)) : undefined}
+          notice={filterProblem && (
+            <span data-proof="d4-filter-refused">
+              {PROBLEM_TEXT[filterProblem.kind]}没有查询{error ? "。" : "，下面仍是上次的结果。"}
+            </span>
+          )}
+        >
+          <FilterField><Select aria-label="账单状态" value={draft.status} onChange={(status) => setDraft((value) => ({ ...value, status }))} options={statusOptions} /></FilterField>
+          <FilterField grow><Input aria-label="账单关键词" placeholder="账单号 / 用户编码 / 昵称 / 备注" value={draft.keyword} onChange={(event) => setDraft((value) => ({ ...value, keyword: event.target.value }))} /></FilterField>
+        </FilterBar>
+      </div>
       <Table label="全平台账单" aria-busy={loading} data-tight="" className="d4-bills d4-gapped">
         <thead><tr>{gapped("th", [
           <Th key="bill" sticky="start">账单</Th>,
-          <Th key="user" className="d4-col-user" icon={Users} tone="users">用户</Th>,
-          showAdvisor && <Th key="advisor" className="d4-col-advisor">专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服；没有写「无」。" /></Th>,
+          <Th key="user" className="d4-col-user">用户</Th>,
+          showAdvisor && <Th key="advisor" className="d4-col-advisor"><span title="现在负责这位用户的专属客服；没有写「无」。">专属客服</span></Th>,
           <Th key="status">状态</Th>,
           <Th key="type" className="d4-col-type">类型</Th>,
-          <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
+          <Th key="amount" align="right">金额</Th>,
           <Th key="time">时间</Th>,
           columns.isVisible("remark") && <Th key="remark" className="d4-col-remark">备注</Th>,
           <Th key="action" sticky="end">操作</Th>,
@@ -787,10 +825,10 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       showAdvisor && <Td key="advisor" className="d4-col-advisor">{row.supportAdvisorName
                         ? <Cell title={row.supportAdvisorName} main={advisorName(row.supportAdvisorName)} />
                         : <Cell main={<span className="d4-aux">无</span>} />}</Td>,
-                      // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500（ST-76，hierarchy 修订 5）。
-                      <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag tone={status.tone}>{status.label}</StatusTag></span></Td>,
+                      // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500 并带胶囊（ST-76，hierarchy 修订 5）。
+                      <Td key="status"><span className="d4-tag" data-quiet={single || status.tone === "ok" ? "" : undefined} data-gray={single ? "" : undefined}><StatusTag filled={!single && status.tone !== "ok"} tone={status.tone}>{status.label}</StatusTag></span></Td>,
                       <Td key="type" className="d4-col-type"><Cell title={[BILL_TYPE_LABELS[row.billType], billDetail(row)].filter(Boolean).join(" · ")} main={BILL_TYPE_LABELS[row.billType]} sub={billDetail(row) ? <span title={d4SubtypeCode(row.subtype) ? `业务类型原值 ${d4SubtypeCode(row.subtype)}` : undefined}>{billDetail(row)}</span> : undefined} /></Td>,
-                      <Td key="amount" align="right"><Cell num main={money(signed(row), row.asset, true, "rd-cat-flow")} sub={<>余 <span className={zeroAmount(row.balanceAfter) ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{amountText(row.balanceAfter)}</span> {unit(row.asset)}</>} /></Td>,
+                      <Td key="amount" align="right"><Cell num main={fixedMoneyCell(signedBillRaw(row), row.asset, { strong: true, cat: "rd-cat-flow", signed: true })} sub={<>余 {fixedAmountSpan(row.balanceAfter, row.asset, { cat: "rd-cat-hold" })} {unit(row.asset)}</>} /></Td>,
                       <Td key="time"><Cell num main={<ListTime value={row.createdAt} />} /></Td>,
                       columns.isVisible("remark") && <Td key="remark" className="d4-col-remark"><Cell title={remark.label} main={remark.label} /></Td>,
                       <Td key="action" sticky="end"><Button size="sm" onClick={() => viewAccount(row)}>查这个用户</Button></Td>,
@@ -852,19 +890,21 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     return [pending && `含处理中 ${pending} 条`, other && `含失败或取消 ${other} 条`].filter(Boolean).join("，") || undefined;
   };
   const userPane = <>
-    <FilterBar onSubmit={openUser} action={<Button type="submit" disabled={userLoading}>查询</Button>}
-      result={userDraftChanged ? "条件未应用" : undefined} notice={userRefused}>
-      <FilterField grow><Input ref={userInputRef} autoFocus={!selectedUserId} aria-label="按用户查账单的用户编码或系统编号" aria-invalid={userProblem?.kind === "user" || undefined} placeholder="用户编码或系统编号" value={userInput} onChange={(event) => setUserInput(event.target.value)} /></FilterField>
-      <span className="rd-filter-group">
-        <label className="rd-note" htmlFor="d4-user-from">开始时间（北京时间）</label>
-        <Input id="d4-user-from" aria-label="开始时间" aria-invalid={userProblem?.kind === "time" || undefined} type="datetime-local" step="1" value={timeDraft.from} onChange={(event) => setFrom(event.target.value)} />
-      </span>
-      <span className="rd-filter-group">
-        <label className="rd-note" htmlFor="d4-user-to">结束时间（北京时间，不含）</label>
-        <Input id="d4-user-to" aria-label="结束时间" aria-invalid={userProblem?.kind === "time" || undefined} type="datetime-local" step="1" value={timeDraft.to} onChange={(event) => setTo(event.target.value)} />
-        <Explain label="时间范围的说明" content={TIME_EXPLAIN} />
-      </span>
-    </FilterBar>
+    <Panel className="d-filter-panel">
+      <FilterBar onSubmit={openUser} action={<Button type="submit" disabled={userLoading}>查询</Button>}
+        result={userDraftChanged ? "条件未应用" : undefined} notice={userRefused}>
+        <FilterField grow><Input ref={userInputRef} autoFocus={!selectedUserId} aria-label="按用户查账单的用户编码或系统编号" aria-invalid={userProblem?.kind === "user" || undefined} placeholder="用户编码或系统编号" value={userInput} onChange={(event) => setUserInput(event.target.value)} /></FilterField>
+        <span className="rd-filter-group">
+          <label className="rd-note" htmlFor="d4-user-from">开始时间（北京时间）</label>
+          <Input id="d4-user-from" aria-label="开始时间" aria-invalid={userProblem?.kind === "time" || undefined} type="datetime-local" step="1" value={timeDraft.from} onChange={(event) => setFrom(event.target.value)} />
+        </span>
+        <span className="rd-filter-group">
+          <label className="rd-note" htmlFor="d4-user-to">结束时间（北京时间，不含）</label>
+          <Input id="d4-user-to" aria-label="结束时间" aria-invalid={userProblem?.kind === "time" || undefined} type="datetime-local" step="1" value={timeDraft.to} onChange={(event) => setTo(event.target.value)} />
+          <Explain label="时间范围的说明" content={TIME_EXPLAIN} />
+        </span>
+      </FilterBar>
+    </Panel>
     {/* 用户账单结果区：加载、失败、读到三种状态都在这一层里，重试时焦点落在这里，不落到整页或带筛选栏的整个页签（BUG-710 F03）。 */}
     <div className="rd-tab-stack" data-d4-user-result="">
     {!selectedUserId ? <BlockState state="empty" title="还没选用户" detail="输入用户编码或系统编号，点「查询」。" />
@@ -876,32 +916,107 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       )
         : !userData || !running ? <>
           <Conclusion state="unknown">正在加载…</Conclusion>
-          <Panel flush icon={Scale} tone="role-1" title="余额核对">
+          <Panel flush title="余额核对">
             <Table label="余额核对" aria-busy><tbody><TableLoading columns={5} rows={5} /></tbody></Table>
           </Panel>
         </> : <>
-          {/* 结论和余额带要是相邻的兄弟才能合成一块（CP-90）；外层 display: contents 只留页面指纹的锚点。 */}
+          {/* 外层 display: contents 保留页面指纹的锚点。 */}
           <div className="rd-contents" data-proof="d4-running-balance">{userConclusion}
-          <StatBand label="用户余额">
-            <Stat tone="role-1" icon={Wallet} label="USDT 当前余额" value={amountText(userData.ledger.balance.USDT)} unit={unit("USDT")} explain="当前余额取自用户钱包，不随时间范围变。" />
-            <Stat tone="role-1" icon={Coins} label="UVT 当前余额" value={amountText(userData.ledger.balance.UVT)} unit={unit("UVT")} explain="当前余额取自用户钱包，不随时间范围变。" />
-            {walletChecked && running.reconciliation ? <>
-              <Stat tone={zeroAmount(running.reconciliation.USDT) ? undefined : "danger"} icon={Scale} label="USDT 钱包差额" value={signedDiff(running.reconciliation.USDT)} unit={unit("USDT")} explain="用户钱包余额减区间期末已结算余额，0 表示一致。" />
-              <Stat tone={zeroAmount(running.reconciliation.UVT) ? undefined : "danger"} icon={Scale} label="UVT 钱包差额" value={signedDiff(running.reconciliation.UVT)} unit={unit("UVT")} explain="用户钱包余额减区间期末已结算余额，0 表示一致。" />
-            </> : <>
-              {/* 不和钱包比时没有差额（决定 09、D4-V13），换成这段时间的净变动：带符号的合计用正文色、灰图标（VS-11），不写 0 差额。 */}
-              <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 USDT 净变动" value={signedDiff(userData.ledger.totals.USDT ?? "0")} unit={unit("USDT")} sub={notSettledNote("USDT")} explain={PERIOD_EXPLAIN} />
-              <Stat iconTone="role-other" icon={ArrowLeftRight} label="这段时间 UVT 净变动" value={signedDiff(userData.ledger.totals.UVT ?? "0")} unit={unit("UVT")} sub={notSettledNote("UVT")} explain={PERIOD_EXPLAIN} />
-            </>}
-          </StatBand></div>
-          {balanceAssets.length > 0 && <Panel icon={Scale} tone="role-1" title="区间期初与期末"
-            explain="期初取开始时间前最后一笔已结算余额；期末取区间最后一笔已结算余额，没有新流水时沿用期初。未提供的币种余额不按 0 推算。">
+          {(() => {
+            const usdtBal = formatFixedAmount(userData.ledger.balance.USDT, { decimals: 2, currency: unit("USDT") });
+            const uvtBal = formatFixedAmount(userData.ledger.balance.UVT, { decimals: 2, currency: unit("UVT") });
+            const items: DListBandItem[] = [
+              {
+                key: "usdt-balance",
+                label: "USDT 当前余额",
+                dot: "neutral",
+                value: usdtBal.display,
+                unit: unit("USDT"),
+                valueTitle: usdtBal.full,
+                valueAriaLabel: usdtBal.full,
+                zero: usdtBal.isZero,
+                sub: "取自用户当前钱包，不随时间范围变",
+              },
+              {
+                key: "uvt-balance",
+                label: "UVT 当前余额",
+                dot: "neutral",
+                value: uvtBal.display,
+                unit: unit("UVT"),
+                valueTitle: uvtBal.full,
+                valueAriaLabel: uvtBal.full,
+                zero: uvtBal.isZero,
+                sub: "取自用户当前钱包，不随时间范围变",
+              },
+            ];
+            if (walletChecked && running.reconciliation) {
+              const usdtDiff = formatFixedAmount(running.reconciliation.USDT, { decimals: 2, currency: unit("USDT"), signed: true });
+              const uvtDiff = formatFixedAmount(running.reconciliation.UVT, { decimals: 2, currency: unit("UVT"), signed: true });
+              items.push(
+                {
+                  key: "usdt-diff",
+                  label: "USDT 钱包差额",
+                  dot: usdtDiff.isZero ? "ok" : "danger",
+                  tone: usdtDiff.isZero ? "neutral" : "danger",
+                  value: usdtDiff.display,
+                  unit: unit("USDT"),
+                  valueTitle: usdtDiff.full,
+                  valueAriaLabel: usdtDiff.full,
+                  zero: usdtDiff.isZero,
+                  sub: "钱包减区间期末已结算余额",
+                },
+                {
+                  key: "uvt-diff",
+                  label: "UVT 钱包差额",
+                  dot: uvtDiff.isZero ? "ok" : "danger",
+                  tone: uvtDiff.isZero ? "neutral" : "danger",
+                  value: uvtDiff.display,
+                  unit: unit("UVT"),
+                  valueTitle: uvtDiff.full,
+                  valueAriaLabel: uvtDiff.full,
+                  zero: uvtDiff.isZero,
+                  sub: "钱包减区间期末已结算余额",
+                },
+              );
+            } else {
+              const usdtNet = formatFixedAmount(userData.ledger.totals.USDT ?? "0", { decimals: 2, currency: unit("USDT"), signed: true });
+              const uvtNet = formatFixedAmount(userData.ledger.totals.UVT ?? "0", { decimals: 2, currency: unit("UVT"), signed: true });
+              items.push(
+                {
+                  key: "usdt-net",
+                  label: "这段时间 USDT 净变动",
+                  dot: "neutral",
+                  value: usdtNet.display,
+                  unit: unit("USDT"),
+                  valueTitle: usdtNet.full,
+                  valueAriaLabel: usdtNet.full,
+                  zero: usdtNet.isZero,
+                  sub: notSettledNote("USDT") ?? "区间内全部账单净合计",
+                  explain: { label: "这段时间净变动的口径", content: PERIOD_EXPLAIN },
+                },
+                {
+                  key: "uvt-net",
+                  label: "这段时间 UVT 净变动",
+                  dot: "neutral",
+                  value: uvtNet.display,
+                  unit: unit("UVT"),
+                  valueTitle: uvtNet.full,
+                  valueAriaLabel: uvtNet.full,
+                  zero: uvtNet.isZero,
+                  sub: notSettledNote("UVT") ?? "区间内全部账单净合计",
+                },
+              );
+            }
+            return <DListBand label="用户余额" mode="summary" items={items} />;
+          })()}</div>
+          {balanceAssets.length > 0 && <Panel title="区间期初与期末"
+            sub="期初取开始时间前最后一笔已结算余额，区间无新流水时期末沿用期初">
             <Facts>{balanceAssets.map((asset) => <Fragment key={asset}>
               <Fact k={`${unit(asset)} 期初余额`}>{running.openingBalances[asset] === undefined ? <span className="rd-weak">—</span> : `${amountText(running.openingBalances[asset])} ${unit(asset)}`}</Fact>
               <Fact k={`${unit(asset)} 期末余额`}>{running.closingBalances[asset] === undefined ? <span className="rd-weak">—</span> : `${amountText(running.closingBalances[asset])} ${unit(asset)}`}</Fact>
             </Fragment>)}</Facts>
           </Panel>}
-          <Panel flush icon={Scale} tone="role-1" title="余额核对" sub={[
+          <Panel flush title="余额核对" sub={[
             userLabel(userData.ledger),
             // B165：有键才写这一段，只写一次；null 写「无专属客服」，旧后端无键不写。
             userData.ledger.supportAdvisorName === undefined ? "" : userData.ledger.supportAdvisorName ? `专属客服 ${userData.ledger.supportAdvisorName}` : "无专属客服",
@@ -913,8 +1028,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             <Table label="余额核对" data-tight="" className="d4-checks d4-gapped">
               <thead><tr>{gapped("th", [
                 <Th key="bill">账单</Th>,
-                <Th key="result">核对结果<Explain label="核对结果的说明" content="未结算的账单不参与钱包核对。" /></Th>,
-                <Th key="amount" align="right" icon={Coins} tone="money">金额</Th>,
+                <Th key="result"><span title="未结算的账单不参与钱包核对。">核对结果</span></Th>,
+                <Th key="amount" align="right">金额</Th>,
                 <Th key="balance" align="right">变动后余额</Th>,
                 <Th key="time">时间</Th>,
               ])}</tr></thead>
@@ -927,13 +1042,13 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                       // 账单格两行对调（hierarchy 3b）：第 1 行类型 · 明细（普通，同名只写类型），第 2 行单号（次要、等宽、中间省略）。核对结果是状态，排在金额前（ST-01）。
                       <Td key="bill"><Cell title={row.bill.bizNo} main={<span title={d4SubtypeCode(row.bill.subtype) ? `业务类型原值 ${d4SubtypeCode(row.bill.subtype)}` : undefined}>{[BILL_TYPE_LABELS[row.bill.billType], billDetail(row.bill)].filter(Boolean).join(" · ")}</span>} sub={<span data-mono>{shortBillNo(row.bill.bizNo)}</span>} /></Td>,
                       <Td key="result">{row.breakDetected
-                        ? <Cell main={<StatusTag tone="danger">对不上</StatusTag>} sub={<span data-tone="danger">差 {signedDiff(row.difference)} {unit(row.bill.asset)}</span>} />
+                        ? <Cell main={<StatusTag filled tone="danger">对不上</StatusTag>} sub={<span data-tone="danger">差 {fixedAmountSpan(row.difference, row.bill.asset, { signed: true })} {unit(row.bill.asset)}</span>} />
                         : row.settlementBucket === "UNSETTLED"
-                          ? <StatusTag tone="done">未结算</StatusTag>
+                          ? <StatusTag filled tone="done">未结算</StatusTag>
                           : <span className="d4-tag" data-quiet="" data-weak=""><StatusTag tone="neutral" icon={CheckCircle2}>对得上</StatusTag></span>}</Td>,
-                      <Td key="amount" align="right"><Cell num main={money(signed(row.bill), row.bill.asset, false, "rd-cat-flow")} /></Td>,
-                      <Td key="balance" align="right"><Cell num main={money(amountText(row.bill.balanceAfter), row.bill.asset, true, "rd-cat-hold")}
-                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? <>期望 <span className={zeroAmount(row.expectedBalanceAfter) ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{amountText(row.expectedBalanceAfter)}</span> {unit(row.bill.asset)}</> : undefined} /></Td>,
+                      <Td key="amount" align="right"><Cell num main={fixedMoneyCell(signedBillRaw(row.bill), row.bill.asset, { strong: false, cat: "rd-cat-flow", signed: true })} /></Td>,
+                      <Td key="balance" align="right"><Cell num main={fixedMoneyCell(row.bill.balanceAfter, row.bill.asset, { strong: true, cat: "rd-cat-hold" })}
+                        sub={row.breakDetected && row.expectedBalanceAfter !== null ? <>期望 {fixedAmountSpan(row.expectedBalanceAfter, row.bill.asset, { cat: "rd-cat-hold" })} {unit(row.bill.asset)}</> : undefined} /></Td>,
                       <Td key="time"><Cell num main={<ListTime value={row.bill.createdAt} />} /></Td>,
                       ])}
                     </Tr>
@@ -954,9 +1069,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   {categories.map((row) => (
                     <Tr key={row.key}>
                       <Td>{row.label}</Td>
-                      {/* 分类合计是入账加、出账减的净差，带正负号，用正文色，0 弱色（VS-11）；每笔账单的金额仍是青色。 */}
-                      <Td align="right"><Cell num main={zeroAmount(row.usdt) ? <span className="rd-weak">{signedDiff(row.usdt)}</span> : signedDiff(row.usdt)} /></Td>
-                      <Td align="right"><Cell num main={zeroAmount(row.uvt) ? <span className="rd-weak">{signedDiff(row.uvt)}</span> : signedDiff(row.uvt)} /></Td>
+                      {/* 分类合计是入账加、出账减的净差，带正负号，用正文色，0 弱色（VS-11）；统一两位小数，悬停看完整原值（M-04）。 */}
+                      <Td align="right"><Cell num main={fixedAmountSpan(row.usdt, "USDT", { signed: true, mutedZero: true })} /></Td>
+                      <Td align="right"><Cell num main={fixedAmountSpan(row.uvt, "UVT", { signed: true, mutedZero: true })} /></Td>
                     </Tr>
                   ))}
                 </tbody>
@@ -995,7 +1110,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       </nav>
     )}
 
-    <Drawer open={Boolean(shown)} onClose={() => setDetail(null)} title="账单详情" icon={Receipt} tone="role-2"
+    <Drawer open={Boolean(shown)} onClose={() => setDetail(null)} title="账单详情" icon={Receipt} tone="role-other"
       sub={shown && <>
         <span className="rd-drawer-ref">
           <span data-mono>{billNoWithBreaks(shown.bill.bizNo)}</span>

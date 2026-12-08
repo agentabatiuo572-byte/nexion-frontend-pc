@@ -1,10 +1,10 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { AlertTriangle, BellRing, Clock, Coins, FileSearch, Inbox, MapPin, Power, RefreshCw, ShieldAlert, ShieldCheck, ToggleRight, User, Wallet, XCircle } from "lucide-react";
+import { AlertTriangle, BellRing, Clock, Coins, FileSearch, Inbox, Power, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import {
   BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
-  PageTabs, Panel, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
+  PageTabs, Panel, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
 } from "@/app/components/rd";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 import type { StateTone } from "@/app/components/rd";
@@ -29,7 +29,9 @@ import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-pre
 import { CregisAutoForward } from "./cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
-import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, catAmount, countText, d1MakerLabel, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, fixedCatAmount, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { DListBand } from "./d-list-band";
+import { formatFixedAmount } from "./d-amount";
 import { amountDisplay } from "@/lib/format";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
@@ -380,7 +382,7 @@ const depositNetSub = (row: DepositRow) => {
 };
 /** 收款记录列表第二行：毛额数字按往来的钱上青色，0 淡一档，说明文字仍是弱色（VS-17、ST-76）；悬停和详情仍用 depositNetSub 的整句。 */
 const depositNetSubCell = (row: DepositRow) => {
-  const gross = <>毛额 {catAmount(usdt(row.grossAmount), "flow")}</>;
+  const gross = <>毛额 {fixedCatAmount(row.grossAmount, "flow")}</>;
   if (row.status === "REFUNDED") return <>{gross} · 原路退回</>;
   if (frozenAfterCredit(row)) return <>{FROZEN_AFTER_CREDIT} · {gross}</>;
   return row.creditedAt ? gross : <>{gross} · 入账时扣手续费</>;
@@ -470,38 +472,49 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const readError = error && <TableMessage columns={columns} role="alert">入金记录读取失败。{error.detail} <Button size="sm" onClick={() => void load(error.beforeId)}>重试</Button></TableMessage>;
   return <>
     {/* 这张表的筛选是「手机号 / 用户编码」、发现日期和专属客服，不超过 3 个，全放主条（ST-15）。 */}
-    {(customerFilterOn || advisors.delivered || advisors.showAdvisor) && <FilterBar
-      onSubmit={() => {
-        const next = customerFilter.validate();
-        if (!next || !depositScope.submit()) return;
-        customerFilter.apply(next);
-        if (!depositScope.changed && !customerFilter.changed) void load();
-      }}
-      querying={loading}
-      onClear={clearDepositFilters}
-      canClear={depositScope.narrows || depositScope.changed || !!customerFilter.value || customerFilter.changed}
-      applied={[...scopeChips(depositScope, "发现日期", advisorOptions), ...customerFilterChip(customerFilter)]}
-      result={depositScope.changed || customerFilter.changed ? "条件未应用" : undefined}
-      end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
-      notice={withCustomerNotice(depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice, customerFilter.notice)}
-    >
-      <CustomerFilterField list="D1_USDT_DEPOSITS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
-      {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
-      {advisors.showAdvisor && <ScopeAdvisorField inline filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-    </FilterBar>}
-    <Panel flush icon={Inbox} tone="role-2" title="USDT 入金记录 / 充值单" explain="链上转账经收款服务和链上核实后生成入金记录；入账时扣手续费、生成充值单。"
+    <Panel flush title="USDT 入金记录 / 充值单" explain="链上转账经收款服务和链上核实后生成入金记录；入账时扣手续费、生成充值单。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void load()}>刷新</Button>}>
+      {(customerFilterOn || advisors.delivered || advisors.showAdvisor) && <div className="d-panel-filter"><FilterBar
+        onSubmit={() => {
+          const next = customerFilter.validate();
+          if (!next || !depositScope.submit()) return;
+          customerFilter.apply(next);
+          if (!depositScope.changed && !customerFilter.changed) void load();
+        }}
+        querying={loading}
+        onClear={clearDepositFilters}
+        canClear={depositScope.narrows || depositScope.changed || !!customerFilter.value || customerFilter.changed}
+        moreCount={(depositScope.applied.from || depositScope.applied.to ? 1 : 0) + (depositScope.applied.advisor ? 1 : 0)}
+        more={(advisors.delivered || advisors.showAdvisor) ? <>
+          {advisors.delivered && <ScopeDateField filter={depositScope} dateLabel="发现日期" />}
+          {advisors.showAdvisor && <ScopeAdvisorField filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        </> : undefined}
+        applied={[...scopeChips(depositScope, "发现日期", advisorOptions), ...customerFilterChip(customerFilter)]}
+        result={depositScope.changed || customerFilter.changed ? "条件未应用" : undefined}
+        end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
+        notice={withCustomerNotice(depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice, customerFilter.notice)}
+      >
+        <CustomerFilterField list="D1_USDT_DEPOSITS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
+      </FilterBar></div>}
       <Table label="USDT 入金记录" aria-busy={loading}>
-        <thead><tr>
-          <Th sticky="start">入金 · 充值单</Th>
-          <Th icon={User} tone="users">用户</Th>
-          {advisor && <D1AdvisorTh account={advisor === "account"} />}
-          <Th>网络</Th>
-          <Th align="right" icon={Coins} tone="money">净额（USDT）</Th>
-          <Th>状态</Th>
-          <Th>发现 · 入账（{zone}）</Th>
-          <Th sticky="end" align="right">操作</Th>
-        </tr></thead>
+        <thead>
+          <tr>
+            <th colSpan={advisor ? 3 : 2}>单据与用户</th>
+            <th colSpan={2}>网络与金额</th>
+            <th colSpan={2} className="d-judge">状态与时间</th>
+            <th aria-hidden />
+          </tr>
+          <tr>
+            <Th sticky="start">入金 · 充值单</Th>
+            <Th>用户</Th>
+            {advisor && <D1AdvisorTh account={advisor === "account"} />}
+            <Th>网络</Th>
+            <Th align="right">净额（USDT）</Th>
+            <Th className="d-judge">状态</Th>
+            <Th className="d-judge">发现 · 入账（{zone}）</Th>
+            <Th sticky="end" align="right">操作</Th>
+          </tr>
+        </thead>
         <tbody>
           {loading && !page ? <TableLoading columns={columns} rows={4} />
             : error?.beforeId === "0" ? readError
@@ -513,9 +526,9 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
                     <Td><Cell main={rowNetwork(item) ?? "待核实"} /></Td>
                     {/* 未入账的净额和手续费是后端占位的 0：按入账时间判断，未入账写「—」，入账后真实的 0 照写（ST-45）。 */}
-                    <Td align="right"><Cell num main={item.creditedAt ? catAmount(usdt(item.netAmount), "flow") : "—"} sub={depositNetSubCell(item)} title={depositNetSub(item)} /></Td>
-                    <Td><Cell main={<StatusTag tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} sub={holdSub(item)} title={holdInfo(item)?.short} /></Td>
-                    <Td><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <ListTime value={item.creditedAt} /> : "—"} /></Td>
+                    <Td align="right"><Cell num main={item.creditedAt ? fixedCatAmount(item.netAmount, "flow") : "—"} sub={depositNetSubCell(item)} title={depositNetSub(item)} /></Td>
+                    <Td className="d-judge"><Cell main={<StatusTag filled tone={depositTone(item)}>{depositLabel(item)}</StatusTag>} sub={holdSub(item)} title={holdInfo(item)?.short} /></Td>
+                    <Td className="d-judge"><Cell num main={<ListTime value={item.createdAt} />} sub={item.creditedAt ? <ListTime value={item.creditedAt} /> : "—"} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(item.id)}>查看详情</Button></Td>
                   </Tr>)}
           {error && error.beforeId !== "0" && readError}
@@ -523,7 +536,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
       </Table>
       {page?.available && page.hasMore && <div className="rd-panel-foot"><Button size="sm" loading={loading} onClick={() => void load(page.nextBeforeId)}>加载更早记录</Button></div>}
     </Panel>
-    <Drawer open={!!row} onClose={() => setSelected(null)} title="收款记录" sub={row ? `CID ${row.cid}` : undefined} icon={Inbox} tone="role-2"
+    <Drawer open={!!row} onClose={() => setSelected(null)} title="收款记录" sub={row ? `CID ${row.cid}` : undefined} icon={Inbox} tone="role-other"
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.id ?? selected), onNext: () => setSelected(items[index + 1]?.id ?? selected) }}>
       {row && (() => { const judgment = depositJudgment(row); return <>
         <JudgmentPoints rows={[
@@ -1447,35 +1460,65 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       ? "收款服务的地址额度不足，请扩容后恢复补充。" : data.addressPool.lastError === "CREGIS_ADDRESS_RATE_LIMITED"
         ? "收款服务限制了请求频率，稍后会自动继续补充。" : "收款服务暂时不接受创建地址，请检查地址额度和服务状态后再恢复。"}</Notice>}
 
-    <StatBand label="USDT 收款">
-      {/* 自动停站已删，这个数又含进行中的提现，几乎总大于 0，不是状态：按角色二（往来的钱）上色，读不到时写「—」自动弱化（VS-11、VS-12、DP-05）。 */}
-      <Stat tone={data && data.unresolvedExposureUsdt != null ? "role-2" : undefined} icon={Wallet} label="待处理资金"
-        value={data && data.unresolvedExposureUsdt != null ? usdt(data.unresolvedExposureUsdt) : "—"} unit={data && data.unresolvedExposureUsdt != null ? "USDT" : undefined}
-        sub={data ? `待处理回调 ${data.pendingAcceptedDeliveries ?? "—"} 笔` : undefined}
-        explain="还没入账的链上收款、还没核对完的回调金额，加上还没完成的提现，各网络合计。" />
-      <Stat tone={alertCount > 0 ? "danger" : undefined} icon={BellRing} label="未解除告警" value={data?.openRiskAlertCount != null ? String(data.openRiskAlertCount) : "—"} unit={data?.openRiskAlertCount != null ? "条" : undefined}
-        explain="紧急和严重两级、还没解除的告警。告警不算进页头要处理的数，它可能和异常是同一件事。"
-        onOpen={data ? () => setAlertsOpen(true) : undefined} openLabel={alertCount > 0 ? "查看告警" : "查看最近对账与告警"} />
-      <Stat tone={data && connected ? switchState(gate?.assignEnabled) : undefined} icon={MapPin} label="地址分配" value={!data ? "—" : !connected ? "未开放" : gate?.assignEnabled ? "已开启" : "已关闭"}
-        sub={data && connected ? cregisStateText(gate?.state) : undefined} explain="给用户分配 USDT 收款地址。关掉后用户拿不到收款地址。" />
-      <Stat tone={data && connected ? switchState(gate?.creditEnabled) : undefined} icon={ToggleRight} label="自动入账" value={!data ? "—" : !connected ? "未开放" : gate?.creditEnabled ? "已开启" : "已关闭"}
-        explain="到账后自动进用户钱包。关掉后到账的进人工复核，App 写「该方式暂不自动入账。转账前请先联系客服。」" />
-    </StatBand>
+    {(() => {
+      const exposure = data && data.unresolvedExposureUsdt != null ? formatFixedAmount(data.unresolvedExposureUsdt, { decimals: 2, currency: "USDT" }) : null;
+      return <DListBand label="USDT 收款" mode="summary" items={[
+        {
+          key: "exposure",
+          label: "待处理资金",
+          dot: "neutral",
+          value: exposure ? exposure.display : "—",
+          unit: exposure ? "USDT" : undefined,
+          valueTitle: exposure?.full,
+          valueAriaLabel: exposure?.full,
+          zero: exposure?.isZero,
+          sub: data ? `待处理回调 ${data.pendingAcceptedDeliveries ?? "—"} 笔` : undefined,
+          explain: { label: "待处理资金的口径", content: "还没入账的链上收款、还没核对完的回调金额，加上还没完成的提现，各网络合计。" },
+        },
+        {
+          key: "alerts",
+          label: "未解除告警",
+          dot: alertCount > 0 ? "danger" : "ok",
+          tone: alertCount > 0 ? "danger" : "neutral",
+          value: data?.openRiskAlertCount != null ? String(data.openRiskAlertCount) : "—",
+          unit: data?.openRiskAlertCount != null ? "条" : undefined,
+          sub: alertCount > 0 ? "点此查看紧急和严重告警" : "点此查看最近对账与告警",
+          onSelect: data ? () => setAlertsOpen(true) : undefined,
+          openLabel: alertCount > 0 ? "查看告警" : "查看最近对账与告警",
+        },
+        {
+          key: "assign",
+          label: "地址分配",
+          dot: data && connected ? (gate?.assignEnabled ? "ok" : "warn") : "neutral",
+          tone: data && connected ? (gate?.assignEnabled ? "ok" : "warn") : "neutral",
+          value: !data ? "—" : !connected ? "未开放" : gate?.assignEnabled ? "已开启" : "已关闭",
+          sub: data && connected ? cregisStateText(gate?.state) : "关闭后用户拿不到收款地址",
+        },
+        {
+          key: "credit",
+          label: "自动入账",
+          dot: data && connected ? (gate?.creditEnabled ? "ok" : "warn") : "neutral",
+          tone: data && connected ? (gate?.creditEnabled ? "ok" : "warn") : "neutral",
+          value: !data ? "—" : !connected ? "未开放" : gate?.creditEnabled ? "已开启" : "已关闭",
+          sub: gate?.creditEnabled ? "到账后自动进用户钱包" : "关闭后到账转人工复核",
+        },
+      ]} />;
+    })()}
 
-    {(data || loading) && <Fold title="收款状态" icon={ShieldCheck} tone="role-2" summary={statusSummary}>
+    {(data || loading) && <Fold title="收款状态" icon={ShieldCheck} tone="role-other" summary={statusSummary}>
       {!data ? <BlockState state="loading" title="正在加载收款状态…" />
         : <div className="rd-stack">
           <ConfigList label="收款状态">
             <ConfigRow name="接入模式" value={MODE_TEXT[data.mode] ?? "未知"} />
             <ConfigRow name="App 收款入口" value={<SwitchTag on={data.depositEnabled}>{data.depositEnabled ? "已启用" : "已关闭"}</SwitchTag>} />
             <ConfigRow name="自动入账能力" value={!connected ? "未接入" : data.depositCreditEnabled ? "已配置" : "未配置"} />
-            <ConfigRow name="链上出款总闸" value={payoutCapabilityState(data).value} note={payoutCapabilityState(data).note} />
+            <ConfigRow name="链上出款总闸" value={payoutCapabilityState(data).value} sub={payoutCapabilityState(data).note} />
             {FUNDS_NETWORKS.map(network => {
               const capability = data.networkCapabilities?.find(item => item.network === network);
               const state = !capability ? ["待核实", "尚未配置，出款能力待核实"] : capability.enabled ? ["已启用", "是否放行仍看「通道管理」里「USDT · 提现」的网络开关"] : !capability.configured ? ["未就绪", "出款接入尚未就绪"]
                 : ["SWITCH_OFF", "NETWORK_SWITCH_OFF"].includes(capability.disabledReason ?? "") ? ["已关闭", "出款开关已关闭"]
                   : capability.disabledReason === "CHAIN_PROOF_UNAVAILABLE" ? ["暂停", "TRON 节点读不到，链上确认核不了"] : ["暂停", "出款暂停，须核对配置与风险状态"];
-              return <ConfigRow key={network} name={`${network} 出款`} value={state[0]} note={state[1]} />;
+              return <ConfigRow key={network} name={`${network} 出款`} value={state[0]} sub={state[1]} />;
             })}
           </ConfigList>
           <Table label="专属收款地址池">
@@ -1518,18 +1561,18 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
 
     <div {...subIds.panel("exceptions")} hidden={sub !== "exceptions"} className="rd-tab-pane">
       {/* D8-40d：异常退款的链上打款也受全局链上出款总闸管，这里只读，在通道管理修改。读不到时由下面的异常表说读取失败，不另报一次（DT-12）。 */}
-      {data && <Panel icon={Power} tone="role-4" title="异常退款的链上打款" sub="已搬到通道管理，这里只读">
+      {data && <Panel title="异常退款的链上打款" sub="已搬到通道管理，这里只读">
         <ConfigList label="异常退款的链上打款">
           <ConfigRow name="全局链上出款总闸" what="三条网共用的链上出款总开关，也管异常退款的链上打款。" sub="关着时异常退款的链上打款也停"
             value={<SwitchTag on={Boolean(gate?.payoutEnabled)} stopped={gate?.state === "BLOCKED"}>{onOff(gate?.payoutEnabled, connected ? "未知" : "未开放")}</SwitchTag>}
             action={toD8("cregis-payout")} />
         </ConfigList>
       </Panel>}
-      <Panel flush icon={AlertTriangle} tone="warn" title="异常" sub={data ? `共 ${countText({ n: entries.length, capped: entriesCapped })} 条，其中 ${entries.length - counted} 条系统处理中` : undefined}
+      <Panel flush title="异常" sub={data ? `共 ${countText({ n: entries.length, capped: entriesCapped })} 条，其中 ${entries.length - counted} 条系统处理中` : undefined}
         explain="各类异常合在一张表。等待中或自动重试的回调、核对中的链上记录和新地址由系统继续处理，标「系统处理中」，不算进要处理的数。每类先读 50 条，挂起的回调可在表格下方继续加载。"
         actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => { void refresh(); setChildKey(value => value + 1); }}>刷新</Button>}>
         <Table label="USDT 异常" className="d-num-gap" aria-busy={loading}>
-          <thead><tr><Th sticky="start">类型 · 时间（{zone}）</Th><Th>对象</Th><Th icon={User} tone="users">用户</Th><Th align="right" icon={Coins} tone="money">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
+          <thead><tr><Th sticky="start">类型 · 时间（{zone}）</Th><Th>对象</Th><Th>用户</Th><Th align="right">金额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
           <tbody>
             {loading && !data ? <TableLoading columns={6} rows={3} />
               : !data ? <TableMessage columns={6} role="alert">异常读取失败。{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
@@ -1551,7 +1594,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                       <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
                       <Td><Cell mono main={object.cell} sub={object.sub} title={object.full} /></Td>
                       <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
-                      <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : catAmount(usdt(String(entryAmount(item.row))), "flow")} /></Td>
+                      <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : fixedCatAmount(String(entryAmount(item.row)), "flow")} /></Td>
                       <Td><Cell main={entryTag(item, entryState(item))} sub={conclusion}
                         title={rowBlock ?? (typeof conclusion === "string" ? `${entryState(item)}：${conclusion}` : entryState(item))} /></Td>
                       <Td sticky="end" align="right">{action?.error
@@ -1567,7 +1610,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           {heldMoreError && <span className="d1-load-more-error" role="alert">更早的挂起回调加载失败：{heldMoreError}</span>}
         </div></div>}
       </Panel>
-      {data && <Fold title="入金复核工单" icon={ShieldCheck} tone="role-2" summary={`待复核 ${openCases.length}${data.openReviewCaseCount != null && data.openReviewCaseCount > openCases.length ? ` / 共 ${data.openReviewCaseCount}` : ""}`}
+      {data && <Fold title="入金复核工单" icon={ShieldCheck} tone="role-other" summary={`待复核 ${openCases.length}${data.openReviewCaseCount != null && data.openReviewCaseCount > openCases.length ? ` / 共 ${data.openReviewCaseCount}` : ""}`}
         alert={openCases.some(row => !isMaker(row, session?.adminId))} defaultOpen={openCases.some(row => !isMaker(row, session?.adminId))}
         explain="需要人工复核的入金先不入账：一位管理员核验证据后发起，另一位管理员复核后入账。未归属的入金和链上重组的入金不在这里处理。">
         <div className="rd-stack">
@@ -1580,12 +1623,12 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           </div>}
           {canManage && manualCase && <p className="rd-note" role="status">CID {manualCid} 已有待复核工单 #{text(manualCase.id)}，不能再发起，点「打开工单」在工单里复核或拒绝。</p>}
           {openCases.length === 0 ? <p className="rd-note">现在没有待复核的入金工单。</p> : <Table label="入金复核工单" className="d-num-gap">
-            <thead><tr><Th>工单 · CID</Th><Th icon={User} tone="users">用户</Th>{reviewAdvisor && <D1AdvisorTh account={reviewAdvisor === "account"} />}<Th align="right">净入账（USDT）</Th><Th>发起人</Th><Th sticky="end" align="right">操作</Th></tr></thead>
+            <thead><tr><Th>工单 · CID</Th><Th>用户</Th>{reviewAdvisor && <D1AdvisorTh account={reviewAdvisor === "account"} />}<Th align="right">净入账（USDT）</Th><Th>发起人</Th><Th sticky="end" align="right">操作</Th></tr></thead>
             <tbody>{openCases.map(row => { const user = getCregisUser(row); const own = isMaker(row, session?.adminId); return <Tr key={String(row.id)} onOpen={() => openReviewCase(row)}>
               <Td><Cell mono main={`#${text(row.id)}`} sub={`CID ${text(row.cid)}${row.action === "CREDIT_DUST_HOLD" ? ` · ${LOW_AMOUNT_REVIEW_LABEL}` : ""}`} /></Td>
               <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
               {reviewAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
-              <Td align="right"><Cell num main={catAmount(usdt(text(row.proposedNetAmount)), "flow")} sub={<>毛额 {catAmount(usdt(text(row.grossAmount)), "flow")}</>} /></Td>
+              <Td align="right"><Cell num main={fixedCatAmount(text(row.proposedNetAmount), "flow")} sub={<>毛额 {fixedCatAmount(text(row.grossAmount), "flow")}</>} /></Td>
               <Td><Cell main={d1MakerLabel(row.makerName, `管理员 ${text(row.makerId)}`)} sub={own ? "你发起的" : undefined} title={d1MakerLabel(row.makerName, `管理员 ${text(row.makerId)}`, own)} /></Td>
               <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => openReviewCase(row)}>打开工单</Button></Td>
             </Tr>; })}</tbody>
