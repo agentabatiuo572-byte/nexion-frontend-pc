@@ -96,8 +96,10 @@ function ChartXAxis({
   // 横轴窄时按 data-tier 隐藏刻度（样式里按横轴宽度和刻度长短：短日期、年月、带年份的日期）：c 四分位、b 正中、s 首个；末个总显示
   const midPos = indices.length === 5 ? 2 : indices.length === 3 ? 1 : -1;
   const axisClass = granularity === "month" ? "l7-xl l7-xl-ym" : showYear ? "l7-xl l7-xl-ymd" : "l7-xl";
+  // 末个带「今天 / 本周 / 本月」时更长，首个要更早让位；样式按 data-cur 分开算
+  const endIsCurrent = indices.length > 0 && isCurrentPeriod(rows[indices[indices.length - 1]], today);
   return (
-    <div className={axisClass} aria-hidden>
+    <div className={axisClass} data-cur={endIsCurrent || undefined} aria-hidden>
       {indices.map((idx, pos) => {
         const row = rows[idx];
         const left = ((idx + 0.5) / count) * 100;
@@ -307,7 +309,7 @@ export function L7LineChart({
               </svg>
               <span className="l7-zone-l">未统计</span>
               {sinceDate && (
-                <span className="l7-since" style={{ left: `${naWidthPct}%` }}>
+                <span className={naWidthPct > 50 ? "l7-since l7-since-r" : "l7-since"} style={{ left: `${naWidthPct}%` }}>
                   <b>{shortMd(sinceDate, false)} 起</b>
                 </span>
               )}

@@ -553,6 +553,12 @@
   box-shadow: var(--rd-seg-shadow);
 }
 
+/* 起算线在右半边时，日期标记放到线的左侧，不越出图舱 */
+.l7-since-r b {
+  left: auto;
+  right: 5px;
+}
+
 .l7-dot {
   position: absolute;
   width: var(--rd-space-2);
@@ -586,7 +592,7 @@
 }
 
 /* 刻度按横轴实际宽度减：先去掉四分位，再去掉中间；长刻度（带年份、按月）在很窄时只留末尾 */
-/* 门槛按首末贴边、末个带「今天 / 本周 / 本月」时相邻刻度留 8px 算：短日期约 30px（末个 62），年月约 49px（末个 81），带年份的日期约 78px（末个 105） */
+/* 门槛按首末贴边、相邻刻度留 8px 算：短日期约 30px，年月约 49px，带年份的日期约 78px；末个带「今天 / 本周 / 本月」（data-cur）时再长约 32px，首个更早让位 */
 @container (max-width: 343px) {
   .l7-xl > [data-tier="c"] {
     display: none;
@@ -612,6 +618,12 @@
 }
 
 @container (max-width: 139px) {
+  .l7-xl-ym[data-cur] > [data-tier="s"] {
+    display: none;
+  }
+}
+
+@container (max-width: 105px) {
   .l7-xl-ym > [data-tier="s"] {
     display: none;
   }
@@ -630,6 +642,12 @@
 }
 
 @container (max-width: 191px) {
+  .l7-xl-ymd[data-cur] > [data-tier="s"] {
+    display: none;
+  }
+}
+
+@container (max-width: 163px) {
   .l7-xl-ymd > [data-tier="s"] {
     display: none;
   }
