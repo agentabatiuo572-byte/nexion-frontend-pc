@@ -19,7 +19,7 @@ import { flushSync } from "react-dom";
 import { isValidElement, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { CircleAlert, CircleDot, Coins, Disc3, Gift, ListChecks, Lock, LockOpen, Plus, Power, Ticket, Trash2, Wallet } from "lucide-react";
 import {
-  BlockState, Button, Change, Drawer, Conclusion, Explain, Fact, Facts, Fold, IrreversibleTag, Notice, Panel, RatioBar, Stat, StatBand, StatusTag,
+  BlockState, Button, Change, Drawer, Conclusion, Explain, Fact, Facts, Fold, IrreversibleTag, ListBand, Notice, Panel, RatioBar, Stat, StatBand, StatusTag,
   ListTime,
   Table, Td, Th, Tr, type MoreMenuItem,
 } from "@/app/components/rd";
@@ -1722,17 +1722,33 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     {overviewReady || retainedOverview ? <>
     {retainedOverview && <Notice tone="warn" title={<>以下是 <time dateTime={new Date(retainedOverview.readAt).toISOString()}>{businessStamp(retainedOverview.readAt)}（{businessZone().label}）</time> 读取的数据，刷新失败</>} />}
     {conclusion}
-    <StatBand label="既有活动与转盘的关键数">
-      <Stat label="进行中的既有活动" value={h4Stats.ongoing == null ? "—" : numericValue(h4Stats.ongoing)} unit="个" icon={CircleDot} tone="role-3" sub={`主推：${text(h4Stats.featuredEv, "--") === "--" ? "—" : text(h4Stats.featuredEv)} · 限地区 ${regionRestricted == null ? "未知" : `${numericValue(regionRestricted)} 个`}`} explain={<><p>按活动存的状态数「进行中」的个数（不看删除状态）。</p><p>限地区：正在生效的玩法活动里，限了国家，或关联的促销只卖给部分市场的，一个活动只算一次。{regionRestricted == null ? "系统这次没算出来，不是 0。" : ""}紧急处理去「紧急停用开关」。</p></>} />
-      <Stat label="可追踪活动参与" value={h4Stats.trackJoin == null ? "—" : numericValue(h4Stats.trackJoin)} unit="人次" icon={ListChecks} tone="role-3" sub={`达标 ${h4Stats.trackDone == null ? "—" : numericValue(h4Stats.trackDone)} · 已领 ${h4Stats.trackClaim == null ? "—" : numericValue(h4Stats.trackClaim)}`} explain="开了「统计效果」的活动的参与、达标、领取次数合计，不是转化率。" />
-      <Stat label="每次抽奖估计发出" value={wheelEvUsdt == null ? "—" : amountText(wheelEvUsdt)} unit="USDT" icon={Coins} tone="role-1"
-        sub={wheelEvOthers.length ? `另有 ${wheelEvOthers.map(([asset, value]) => `${amountText(value)} ${asset === "NEX" ? "UVT" : asset}`).join("、")}` : model?.wheelEvByAsset && Object.keys(model.wheelEvByAsset).length === 0 ? "没有发真钱的档" : "按概率估算，不是实发"}
-        explain={<><p>只算发真钱的档：每档「每次发放 × 概率」算到 6 位小数再相加，币种分开算。</p><p>这是按概率的估算，不计库存用完和改发安慰奖；实际发了多少看「今天已发真钱」。</p></>} />
-      <Stat label="今天已发真钱" value={usedPayout === null ? "—" : amountText(usedPayout)} unit={usedPayout === null ? undefined : "USDT"} icon={Disc3} tone="role-2"
-        sub={wheelDailyUsageError ? "今天的用量没读到" : !wheelDailyUsage ? "正在加载…" : <>抽奖 <span className="h4-num">{wheelDailyUsage.spinCount}</span> 次 · UTC <span className="h4-num">{wheelDailyUsage.serverDate.slice(5)}</span></>}
-        explain={<><p>转盘今天发出的 USDT 真钱奖合计，和每日预算比的就是这个数。抽奖次数含每日免费抽奖和签到加抽，也含今天已移出奖池的奖项被抽到的次数。</p><p>{USAGE_DAY}</p></>}
-        onOpen={() => go("wheel", "h4l-guards")} openLabel="看预算和各档今天的用量" />
-    </StatBand>
+    <ListBand label="既有活动与转盘的关键数" items={[
+      {
+        key: "ongoing", dot: "neutral", label: "进行中的既有活动",
+        value: h4Stats.ongoing == null ? "—" : numericValue(h4Stats.ongoing), unit: "个",
+        sub: `主推：${text(h4Stats.featuredEv, "--") === "--" ? "—" : text(h4Stats.featuredEv)} · 限地区 ${regionRestricted == null ? "未知" : `${numericValue(regionRestricted)} 个`}`,
+        explain: { label: "进行中的既有活动说明", content: <><p>按活动存的状态数「进行中」的个数（不看删除状态）。</p><p>限地区：正在生效的玩法活动里，限了国家，或关联的促销只卖给部分市场的，一个活动只算一次。{regionRestricted == null ? "系统这次没算出来，不是 0。" : ""}紧急处理去「紧急停用开关」。</p></> },
+      },
+      {
+        key: "trackJoin", dot: "neutral", label: "可追踪活动参与",
+        value: h4Stats.trackJoin == null ? "—" : numericValue(h4Stats.trackJoin), unit: "人次",
+        sub: `达标 ${h4Stats.trackDone == null ? "—" : numericValue(h4Stats.trackDone)} · 已领 ${h4Stats.trackClaim == null ? "—" : numericValue(h4Stats.trackClaim)}`,
+        explain: { label: "可追踪活动参与说明", content: "开了「统计效果」的活动的参与、达标、领取次数合计，不是转化率。" },
+      },
+      {
+        key: "wheelEv", dot: "neutral", label: "每次抽奖估计发出",
+        value: wheelEvUsdt == null ? "—" : amountText(wheelEvUsdt), unit: "USDT",
+        sub: wheelEvOthers.length ? `另有 ${wheelEvOthers.map(([asset, value]) => `${amountText(value)} ${asset === "NEX" ? "UVT" : asset}`).join("、")}` : model?.wheelEvByAsset && Object.keys(model.wheelEvByAsset).length === 0 ? "没有发真钱的档" : "按概率估算，不是实发",
+        explain: { label: "每次抽奖估计发出说明", content: <><p>只算发真钱的档：每档「每次发放 × 概率」算到 6 位小数再相加，币种分开算。</p><p>这是按概率的估算，不计库存用完和改发安慰奖；实际发了多少看「今天已发真钱」。</p></> },
+      },
+      {
+        key: "usedPayout", dot: budgetSpent ? "warn" : "neutral", label: "今天已发真钱",
+        value: usedPayout === null ? "—" : amountText(usedPayout), unit: usedPayout === null ? undefined : "USDT",
+        sub: wheelDailyUsageError ? "今天的用量没读到" : !wheelDailyUsage ? "正在加载…" : <>抽奖 <span className="h4-num">{wheelDailyUsage.spinCount}</span> 次 · UTC <span className="h4-num">{wheelDailyUsage.serverDate.slice(5)}</span></>,
+        explain: { label: "今天已发真钱说明", content: <><p>转盘今天发出的 USDT 真钱奖合计，和每日预算比的就是这个数。抽奖次数含每日免费抽奖和签到加抽，也含今天已移出奖池的奖项被抽到的次数。</p><p>{USAGE_DAY}</p></> },
+        onSelect: () => go("wheel", "h4l-guards"), openLabel: "看预算和各档今天的用量",
+      },
+    ]} />
     {todos.length > 0 && <Panel title="等你处理" icon={ListChecks} tone="role-3" sub={`${todos.length} 件`}>
       <ul className="h4-todo">{todos.map((todo) => <li key={todo.key}><button type="button" onClick={todo.onOpen}>{todo.tag}<span className="h4-todo-title">{todo.title}</span><span className="h4-todo-sub">{todo.sub}</span></button></li>)}</ul>
     </Panel>}

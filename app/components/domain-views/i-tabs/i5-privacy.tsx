@@ -112,7 +112,7 @@ export function PrivacyTab({ ctx, writes, canWrite, canPublish, nonce, onHead }:
   return <div data-testid="published-content-privacyPolicy" className="rd-tab-stack">
     {!doc || error ? <BlockState state="error" title="隐私政策没读到" detail={error ?? undefined} onRetry={() => void refresh()} /> : <>
       {conclusion}
-      <Panel title="各语言内容" icon={Languages} tone="role-2" flush actions={canWrite ? <Button variant="primary" size="sm" disabledReason={writeBlocked} onClick={() => { setViewing(null); setEditing(true); }}>编辑隐私政策</Button> : undefined}>
+      <Panel title="各语言内容" flush actions={canWrite ? <Button variant="primary" size="sm" disabledReason={writeBlocked} onClick={() => { setViewing(null); setEditing(true); }}>编辑隐私政策</Button> : undefined}>
         <Table label="各语言内容">
           <thead><tr><Th>语言</Th><Th>开头说明</Th><Th align="right">段落</Th></tr></thead>
           <tbody>

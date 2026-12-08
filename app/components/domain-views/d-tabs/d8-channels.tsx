@@ -7,7 +7,7 @@ import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownToLine, ArrowUpFromLine, CircleHelp, PowerOff, Coins, CreditCard, Grid2x2, Landmark, Link2, Power, RefreshCw, ShieldAlert, ShoppingCart } from "lucide-react";
 import {
-  BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, IconTile, MoreMenu, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
+  BlockState, Button, Change, ConfigList, DiffList, ConfigRow, Explain, Fact, Facts, Fold, MoreMenu, Notice, PageHeader, PageTabs, Panel, SectionNav, StatusTag,
   Table, Td, Th, useSectionNav, useTabIds, type SectionNavItem, type StateTone,
 } from "@/app/components/rd";
 import {
@@ -1070,7 +1070,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   // ---------- 各组 ----------
   const groupBody: Record<GroupId, () => ReactNode> = {
     "bank-topup": () => (
-      <Panel title="银行卡 · 充值" icon={Landmark} tone="role-2" sub="立即生效" explain="App 充值页的银行卡支付。关闭和调整单笔上限都立即生效。">
+      <Panel title="银行卡 · 充值" sub="立即生效" explain="App 充值页的银行卡支付。关闭和调整单笔上限都立即生效。">
         <PendingNotices items={topupItems} disabled={busy} />
         <ConfigList label="银行卡 · 充值">
           <ConfigRow id="d8-row-topup-switch" name="银行卡充值" effect="App 充值页不再显示银行卡支付。已在付款的不受影响，订单付款也不受影响。"
@@ -1106,7 +1106,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
                 onClick={() => openBankSwitch(true, bankWithdraw)} /> : undefined} />
       );
       return (
-        <Panel title="银行卡 · 提现" icon={CreditCard} tone="role-2" sub={manageAny ? "关闭和收紧立即生效 · 开启和放宽要审批" : undefined}
+        <Panel title="银行卡 · 提现" sub={manageAny ? "关闭和收紧立即生效 · 开启和放宽要审批" : undefined}
           explain="8 项一起修改，只要有一项放宽，整组走审批。每项是什么、显示在哪，看名称旁的提示。"
           actions={canEdit && d7Data ? <RowAction label="修改参数" disabledReason={d7Controls?.editBlock} onClick={d7Controls?.openEditor} /> : undefined}>
           <PendingNotices items={[...operatorItems.filter(item => item.record?.commandOrigin?.bankOperator === "withdrawal"), ...bankProposalItems]}
@@ -1169,7 +1169,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     },
     "bank-order": () => {
       return (
-        <Panel title="银行卡 · 订单付款" icon={ShoppingCart} tone="role-2" sub="立即生效" explain="买设备时用银行卡付款。关闭和改费用都立即生效。">
+        <Panel title="银行卡 · 订单付款" sub="立即生效" explain="买设备时用银行卡付款。关闭和改费用都立即生效。">
           <PendingNotices items={[...operatorItems.filter(item => item.record?.commandOrigin?.bankOperator === "order"), ...feeItems]} disabled={busy} />
           <ConfigList label="银行卡 · 订单付款">
             <ConfigRow id="d8-row-order-switch" name="订单银行卡付款" effect={bankOrder ? "关闭和开启都立即生效。关掉后四类购买不显示银行卡，不能新报价、新建付款单；已建的付款单在期限内照常付款。" : undefined}
@@ -1186,7 +1186,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       );
     },
     "usdt-switches": () => (
-      <Panel title="USDT · 收款与出款开关" icon={Power} tone="role-4" sub="另一位管理员复核后生效"
+      <Panel title="USDT · 收款与出款开关" sub="另一位管理员复核后生效"
         explain={<><p>BEP20、ERC20 各有一个充值开关，选目标状态后提交审批，另一位管理员复核后生效。关闭一条网络会停止这条网的地址分配、链上直付新下单和自动入账，原交易继续核验，其他网络不受影响。TRC20 通道暂未开放，开关开着时只能关闭。</p><p>全局链上出款总闸是三条网共用的出款上限。BEP20、ERC20 分别是否允许提现，在「USDT · 提现」设置。</p></>}>
         <PendingNotices items={cregisItems} disabled={busy} />
         {cregisSrc.state === "failed" && <BlockState state="error" title="USDT 资金状态加载失败" detail={cregisSrc.error} onRetry={retryCregis} />}
@@ -1245,7 +1245,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       </Panel>
     ),
     "usdt-deposit": () => (
-      <Panel title="USDT · 充值规则" icon={Coins} tone="role-4" sub="超级管理员批准后生效"
+      <Panel title="USDT · 充值规则" sub="超级管理员批准后生效"
         explain={<><p>三个网络共用这三项，三项一起提交审批。TRC20 客户端未开放。</p><p>超级管理员批准后生效，超级管理员发起的由另一位超级管理员批准。批准前当前规则不变。已发现的交易保留原规则。未入账交易仍须满足环境安全确认数下限，TRC20 还须通过固化区块核验。</p>{policy && <p>{"现在生效的是第 " + policy.version + " 版。"}</p>}</>}
         actions={depositControls?.canSubmit ? <RowAction label="调整" disabledReason={depositControls.pending ? "已有提案待核实，请先查询原提案。" : policySrc.state === "ready" ? busyReason : "规则没读到，刷新后再试"} onClick={depositControls.openEditor} /> : undefined}>
         {depositControls?.recovery}
@@ -1259,7 +1259,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       </Panel>
     ),
     "usdt-withdraw": () => (
-      <Panel title="USDT · 提现" icon={ArrowUpFromLine} tone="role-4" sub={manageAny ? "收紧立即生效 · 放宽要审批" : undefined}
+      <Panel title="USDT · 提现" sub={manageAny ? "收紧立即生效 · 放宽要审批" : undefined}
         explain="放宽在提交和批准时各查一次兑付覆盖率，低于红线或读不到可靠结果都会被拒。收紧不查，提交后立即生效。">
         {d5Controls?.recovery}
         {d5Src.state === "failed" ? <BlockState state="error" title="提现参数加载失败" detail={d5Src.error} onRetry={d5Controls?.refresh} />
@@ -1291,7 +1291,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     ),
     // 面板问号「跟随 USDT 充值」只在读到两类订单都走充值时写，读取失败不断言（TX-09，同总览列头）。
     "usdt-order": () => (
-      <Panel title="USDT · 订单付款" icon={Link2} tone="role-4" explain={followsTopup ? FOLLOW_TIP : undefined}>
+      <Panel title="USDT · 订单付款" explain={followsTopup ? FOLLOW_TIP : undefined}>
         <PendingNotices items={feeItems} disabled={busy} />
         <ConfigList label="付款路线">
           <ConfigRow name="普通订单" note="付款路线是部署设置，这里只读。" value={routeValue(deployment?.orderUsdtTopupEnabled)} />
@@ -1319,7 +1319,6 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
   const killBar = d1 && current === "usdt" ? (
     <section className="rd-panel d8-kill" id="section-usdt-kill" aria-label="USDT 紧急停用">
       <div className="d8-kill-head">
-        <IconTile tone="role-other" icon={ShieldAlert} />
         <span className="d8-kill-title">USDT 紧急停用</span>
         <Explain label="USDT 紧急停用的说明" content={killImpact} side="bottom" align="start" />
         <span className="d8-kill-spacer" />
@@ -1379,7 +1378,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
         items={tabs.map((value) => ({ value, label: TAB_NAME[value], count: value === "overview" || tabCount(value) === 0 ? undefined : tabCount(value), countTone: "warn" as const }))} />
       <div {...tabIds.panel(current)} className="d8-tabpanel">
         {current === "overview" ? <>
-          <Panel title="通道总览" icon={Grid2x2} tone="role-other" flush explain="每格第一行是用户现在能不能用，第二行是开关值和原因；点格子打开对应页签和分组。">
+          <Panel title="通道总览" flush explain="每格第一行是用户现在能不能用，第二行是开关值和原因；点格子打开对应页签和分组。">
             {overviewSrc.state === "failed" && <BlockState state="error" title="通道总览加载失败" detail={overviewSrc.error} onRetry={retryOverview} />}
             <Table label="通道总览" className="d8-overview">
               <colgroup><col style={{ width: "16%" }} /><col style={{ width: "22%" }} /><col style={{ width: "36%" }} /><col style={{ width: "26%" }} /></colgroup>

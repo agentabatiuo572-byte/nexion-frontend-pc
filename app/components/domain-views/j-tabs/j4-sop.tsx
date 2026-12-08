@@ -13,7 +13,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { BookOpen, Clock3, FlaskConical, History, ListChecks, Megaphone, MinusCircle, Pencil, Plus, RefreshCw, RotateCcw, ScanSearch, ShieldCheck, Siren, Square, TriangleAlert, Undo2, Workflow } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, Fold, KeyValues, Notice, PageHeader, Panel, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, Explain, Fact, Facts, Fold, KeyValues, ListBand, Notice, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminError, formatAdminApiError } from "@/lib/admin/error-messages";
@@ -432,7 +432,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
   };
 
   const header = (actionsSlot?: ReactNode) => (
-    <PageHeader pageId="J4" title="监管要求应急处理"
+    <PageHeader pageId="J4" align="summary" title="监管要求应急处理"
       summary={<AutoGloss>出事时按预案一步步止损；平时维护预案和演练。</AutoGloss>}
       actions={actionsSlot}
       meta={<span className="rd-toolbar">
@@ -987,7 +987,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
     「操作记录与审批」暂时读不到，这里先不显示等批准的申请，不代表没有。{reach("/platform/audit", "platform_a2_read") && <> <Link className="rd-link" href="/platform/audit?domain=J" prefetch={false}>去操作记录与审批查看 →</Link></>}
   </Notice>;
   const activePanel = (visibleActive.length > 0 || pendingProposals.length > 0) && (
-    <Panel title={overviewUnavailable ? "等批准的执行申请" : "正在执行"} icon={Workflow} tone="role-3"
+    <Panel title={overviewUnavailable ? "等批准的执行申请" : "正在执行"}
       sub={overviewUnavailable ? `${count(pendingProposals.length)} 张 · 执行进度暂时读不到` : `${count(visibleActive.length)} 次${pendingProposals.length ? ` · ${count(pendingProposals.length)} 张申请等批准` : ""}`}
       explain={<>
         <p>批准后系统按顺序自动执行；每一步的状态在这里看。</p>
@@ -1084,7 +1084,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
     return <StatusTag tone="warn" explain={p.readinessReason || undefined}>{p.readinessReason ? (p.readinessReason.length > 12 ? "待演练" : p.readinessReason) : "草稿 · 待演练"}</StatusTag>;
   };
   const libraryPanel = (
-    <Panel title="预案库" icon={BookOpen} tone="role-3" flush sub={`${count(PLAYBOOKS.length)} 个`}
+    <Panel title="预案库" flush sub={`${count(PLAYBOOKS.length)} 个`}
       explain="按场景挑预案，点一行在右边看它会依次做什么。演练通过、90 天内有效的才能正式执行。">
       <div className="j4-lib-filter">
         <Segments label="按触发场景筛预案" value={scene} onChange={setScene}
@@ -1116,7 +1116,7 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
     const gate = executionGate(p);
     const supported = p.seq.filter(isSupportedStep);
     return (
-      <Panel id="j4-detail" title={p.name} icon={ListChecks} tone="role-3" sub={<span data-mono="">{p.code}</span>}
+      <Panel id="j4-detail" title={p.name} sub={<span data-mono="">{p.code}</span>}
         explain={`批准后系统按下面的顺序自动执行；每一步写着做什么、对象、影响和收不收得回。${p.seq.some((step) => step.impact) ? "影响人数系统算不出，不代表没有影响。" : ""}`}
         actions={<>{p.emer ? <StatusTag tone="danger" icon={Siren} explain="执行记为「应急执行」。审批人、批准要求和执行顺序都和常规一样，不会加急。">应急通道</StatusTag> : <StatusTag tone="neutral" icon={Workflow}>常规</StatusTag>}{statusTag(p)}</>}
         data-testid={`j4-playbook-detail-${p.code}`}>
@@ -1151,14 +1151,14 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
       </Panel>
     );
   })() : (
-    <Panel id="j4-detail" title="预案详情" icon={ListChecks} tone="role-3">
+    <Panel id="j4-detail" title="预案详情">
       <BlockState state="empty" compact title={PLAYBOOKS.length === 0 ? "还没有预案" : "这个场景没有预案"} detail={PLAYBOOKS.length === 0 ? "新增预案并演练通过后，在这里看它会依次做什么。" : "切到「全部」看其他预案。"} />
     </Panel>
   );
 
   // ---------- 执行记录 ----------
   const historyPanel = (
-    <Panel title="执行记录" icon={History} tone="role-other" flush sub={EXECS.length >= 20 ? "最近 20 次" : `${count(EXECS.length)} 次`}
+    <Panel title="执行记录" flush sub={EXECS.length >= 20 ? "最近 20 次" : `${count(EXECS.length)} 次`}
       explain="正式执行和演练都在这里，最近的在上，最多列 20 次；点一行看逐步追溯。更早的到「操作记录与审批」查。等批准的申请批准前不在这里。失败前已完成的步骤保持生效。"
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=J" prefetch={false}>查看操作记录与审批</Link> : undefined}>
       <Table label="执行记录" className="j4-exec-table" rowFocus>
@@ -1257,17 +1257,12 @@ export function J4Sop({ ctx }: { ctx: JCtx }) {
       {recovery}
       {conclusion}
       {missingDrillLedger > 0 && <Notice tone="warn">{count(missingDrillLedger)} 个预案有演练时间，但找不到演练成功的记录，已暂停执行，请重新演练。</Notice>}
-      <StatBand label="应急预案摘要">
-        <Stat icon={ShieldCheck} tone="role-3" label="可执行预案" value={count(ready)} unit="个" sub={`共 ${count(PLAYBOOKS.length)} 个`}
-          explain="演练通过（90 天内、有演练记录）、绑定的通知活动可用、步骤都能执行的预案。" />
-        <Stat icon={FlaskConical} tone="role-3" label="待演练" value={count(todo)} unit="个"
-          explain="演练过期或缺记录、编辑后没重新演练、通知活动不可用或有历史动作的预案，暂不能执行。" />
-        <Stat icon={Siren} tone="role-3" label="应急通道预案" value={count(emerCount)} unit="个"
-          explain="标了应急通道的预案数，不管能不能执行；也不是执行次数。应急通道只影响记录，审批和执行速度和常规一样。" />
-        <Stat icon={History} tone="role-other" label="近 90 天正式执行" value={liveExecs == null ? "—" : count(liveExecs)} unit={liveExecs == null ? undefined : "次"}
-          sub={liveExecs == null ? "—" : `演练记录 ${drillExecRows == null ? "—" : `${count(drillExecRows)} 条`} · 演练就绪 ${!contractReady ? "暂无法统计" : drillExecs == null ? "—" : `${count(drillExecs)} 个`}`}
-          explain="正式执行按开始时间算，部分失败、已取消和还在执行的都算；演练记录是近 90 天演练的条数，同一个预案可以有多条；演练就绪是现在能执行的预案数。不受场景筛选影响。" />
-      </StatBand>
+      <ListBand label="应急预案摘要" items={[
+        { key: "ready", label: "可执行预案", dot: "ok", value: count(ready), unit: "个", sub: `共 ${count(PLAYBOOKS.length)} 个`, explain: { label: "可执行预案的口径", content: "演练通过（90 天内、有演练记录）、绑定的通知活动可用、步骤都能执行的预案。" } },
+        { key: "todo", label: "待演练", dot: todo > 0 ? "warn" : "neutral", value: count(todo), unit: "个", explain: { label: "待演练的口径", content: "演练过期或缺记录、编辑后没重新演练、通知活动不可用或有历史动作的预案，暂不能执行。" } },
+        { key: "emer", label: "应急通道预案", dot: "progress", value: count(emerCount), unit: "个", explain: { label: "应急通道预案的口径", content: "标了应急通道的预案数，不管能不能执行；也不是执行次数。应急通道只影响记录，审批和执行速度和常规一样。" } },
+        { key: "execs", label: "近 90 天正式执行", dot: "neutral", value: liveExecs == null ? "—" : count(liveExecs), unit: liveExecs == null ? undefined : "次", sub: liveExecs == null ? "—" : `演练记录 ${drillExecRows == null ? "—" : `${count(drillExecRows)} 条`} · 演练就绪 ${!contractReady ? "暂无法统计" : drillExecs == null ? "—" : `${count(drillExecs)} 个`}`, explain: { label: "近 90 天正式执行的口径", content: "正式执行按开始时间算，部分失败、已取消和还在执行的都算；演练记录是近 90 天演练的条数，同一个预案可以有多条；演练就绪是现在能执行的预案数。不受场景筛选影响。" } },
+      ]} />
       {queueNotice}
       {activePanel}
       <div className="rd-split j4-lib" data-detail="">

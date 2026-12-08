@@ -14,7 +14,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowLeftRight, Ban, CalendarClock, Clock3, Coins, Gem, Landmark, Layers, ListChecks, Power, RefreshCw, ScrollText, ShieldAlert, ShieldCheck, SlidersHorizontal, Siren, Ticket, type LucideIcon } from "lucide-react";
-import { BatchBar, BlockState, Button, Cell, Change, Checkbox, Conclusion, ConfigList, ConfigRow, ControlCard, ControlGrid, Explain, Fact, Facts, KeepText, Figure, Fold, ListTime, Notice, PageHeader, Panel, RecordList, Stat, StatBand, StatusTag, Table, Td, Th, ThresholdMeter, Tr } from "@/app/components/rd";
+import { BatchBar, BlockState, Button, Cell, Change, Checkbox, Conclusion, ConfigList, ConfigRow, ControlCard, ControlGrid, Explain, Fact, Facts, KeepText, Figure, Fold, ListBand, ListTime, Notice, PageHeader, Panel, RecordList, StatusTag, Table, Td, Th, ThresholdMeter, Tr } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError, displayAdminError } from "@/lib/admin/error-messages";
@@ -23,7 +23,7 @@ import { checkFundCommand, fundCommandOrigin, fundCommandResult, fundCommandSett
 import { fProposalEndText } from "../f-tabs/f-release";
 import { compareEditDecimals } from "../design-kit";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
-import { EmergencyOutcomeUncertainError, UNAVAILABLE_GATES, createJEmergencyCommandKey, isEmergencyOutcomeUncertain } from "@/lib/admin/j-client";
+import { EmergencyOutcomeUncertainError, UNAVAILABLE_GATES, canRequestJ1Restore, createJEmergencyCommandKey, isEmergencyOutcomeUncertain } from "@/lib/admin/j-client";
 import type { AutoConfirmationRow, AutoRuleRow, EmergencySlaRow, JGate, KillSwitchOverview } from "@/lib/admin/j-client";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { createPendingMutationStore, isPendingCommandOwnedBy, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -161,11 +161,11 @@ function RuleCondition({ text }: { text: string }) {
 export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
   const { toast, openActionConfirm, actions, emergency, contentLoading, contentError } = ctx;
   const session = useAdminAuth((state) => state.session);
-  const authorities = new Set(session?.authorities ?? []);
+  const grants = session?.authorities ?? [];
+  const authorities = new Set(grants);
   const canReadApprovals = authorities.has("platform_a2_read");
   const canKill = authorities.has("emergency_j1_gate_kill");
-  const canResume = authorities.has("emergency_j1_gate_resume")
-    && (authorities.has("platform_a2_proposal_create") || authorities.has("platform_a2_write"));
+  const canResume = canRequestJ1Restore(grants);
   const canBatchKill = authorities.has("emergency_j1_batch_kill");
   const canWrite = authorities.has("emergency_j1_write");
   const reach = useReach();
@@ -465,7 +465,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
     onClose={() => setClosing(null)} onSubmit={async evidence => { await checkInvestigation(closing, evidence); setClosing(null); }} />;
 
   const header = (
-    <PageHeader pageId="J1" title="紧急停用开关"
+    <PageHeader pageId="J1" align="summary" title="紧急停用开关"
       summary={<AutoGloss>关停立即生效，恢复要另一位超级管理员批准。</AutoGloss>}
       meta={<span className="rd-toolbar">
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。自动关停发生时顶栏告警先提醒，这页要刷新才看到。" /></span>}
@@ -770,12 +770,12 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
   const resumeBlocked = !covPass && killedGates.some((gate) => gate.coveragePrecheckRequired);
 
   const statBand = (
-    <StatBand label="业务开关摘要">
-      <Stat lead tone={liveCount < availableGates.length ? "warn" : "role-2"} icon={Power} label="在线 / 可用业务" value={`${liveCount} / ${availableGates.length}`} explain="只算可用的业务，暂不可用的不算在内。" />
-      <Stat tone={data.stats.emergencyGateCount > 0 ? "warn" : "role-other"} icon={Siren} label="自动或批量关停" value={String(data.stats.emergencyGateCount)} unit="项" explain="由自动规则、批量应急或应急预案联动关停的业务。" />
-      <Stat tone="role-other" icon={ShieldAlert} label="未能恢复" value={String(data.stats.coverageBlockedCount)} unit="次" explain="因覆盖率或估值检查没通过、没能恢复的累计次数，不是现在受限的业务数。" />
-      <Stat tone={covPass ? "role-1" : "danger"} icon={Coins} label="兑付覆盖率" value={coverageReady ? pct(COV) : "暂时无法判断"} sub={`红线 ${RED}%`} explain={`储备除以应付款，${coverageGapText}。恢复提现、兑换或创世节点批准时，系统重查覆盖率；试用免查。`} />
-    </StatBand>
+    <ListBand label="业务开关摘要" items={[
+      { key: "live", label: "在线 / 可用业务", dot: liveCount < availableGates.length ? "warn" : "ok", tone: liveCount < availableGates.length ? "warn" : "ok", value: `${liveCount} / ${availableGates.length}`, explain: { label: "在线 / 可用业务的口径", content: "只算可用的业务，暂不可用的不算在内。" } },
+      { key: "emergency", label: "自动或批量关停", dot: data.stats.emergencyGateCount > 0 ? "warn" : "neutral", tone: data.stats.emergencyGateCount > 0 ? "warn" : "neutral", value: String(data.stats.emergencyGateCount), unit: "项", explain: { label: "自动或批量关停的口径", content: "由自动规则、批量应急或应急预案联动关停的业务。" } },
+      { key: "blocked", label: "未能恢复", dot: "neutral", value: String(data.stats.coverageBlockedCount), unit: "次", explain: { label: "未能恢复的口径", content: "因覆盖率或估值检查没通过、没能恢复的累计次数，不是现在受限的业务数。" } },
+      { key: "coverage", label: "兑付覆盖率", dot: covPass ? "ok" : "danger", tone: covPass ? "ok" : "danger", value: coverageReady ? pct(COV) : "暂时无法判断", sub: `红线 ${RED}%`, explain: { label: "兑付覆盖率的口径", content: `储备除以应付款，${coverageGapText}。恢复提现、兑换或创世节点批准时，系统重查覆盖率；试用免查。` } },
+    ]} />
   );
 
   return (
@@ -840,7 +840,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       )}
 
       {backfills.length > 0 && (
-        <Panel title="自动关停待补录" sub={`时间为${businessZone().label}`} explain="核对触发值，写下处理结论。补录不会恢复业务，补完从这里移除。" icon={ListChecks} tone={overdue.length > 0 ? "danger" : "warn"} flush>
+        <Panel title="自动关停待补录" sub={`时间为${businessZone().label}`} explain="核对触发值，写下处理结论。补录不会恢复业务，补完从这里移除。" flush>
           <Table label="自动关停待补录">
             <thead><tr><Th>业务 · 规则</Th><Th align="right">触发值 / 阈值</Th><Th>截止时间 · 触发时间</Th><Th>状态</Th>{canKill && <Th align="right">操作</Th>}</tr></thead>
             <tbody>

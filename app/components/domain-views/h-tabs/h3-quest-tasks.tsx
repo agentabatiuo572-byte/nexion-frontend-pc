@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag,
-  JudgmentPoints, MoreMenu, Notice, PageHeader, PageTabs, Panel, Stat, StatBand, StatusTag, Table, Td, Th, Tr, useTabIds, type MoreMenuItem,
+  JudgmentPoints, ListBand, MoreMenu, Notice, PageHeader, PageTabs, Panel, Stat, StatBand, StatusTag, Table, Td, Th, Tr, useTabIds, type MoreMenuItem,
 } from "@/app/components/rd";
 import { OperationConfirmModal, PaginationExemptionList, type BusinessFormSpec } from "../design-kit";
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
@@ -52,7 +52,7 @@ import {
   type FormulaRow, type H3Model, type H3RecoveryRow, type PreviewTask, type QuestTask,
 } from "./h3-quest-parts";
 import { H3RegionPanel, REGION_APPROVER, useH3RegionPolicy } from "./h3-region-policy";
-import { H3OperatingFold, H3OperatingStat, hasH3OperatingStats } from "./h3-operating-stats";
+import { H3OperatingFold, h3OperatingBandItem, hasH3OperatingStats } from "./h3-operating-stats";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
 import { H3MissionFormDrawer, type H3MissionForm } from "./h3-mission-form";
 import { amountDisplay } from "@/lib/format";
@@ -1107,7 +1107,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   // ===== 渲染 =====
   const zone = businessZone().label;
   const header = (
-    <PageHeader pageId="H3" title="用户任务管理" summary="管 App 的新手任务、每周任务和它们的奖励。"
+    <PageHeader pageId="H3" align="summary" title="用户任务管理" summary="管 App 的新手任务、每周任务和它们的奖励。"
       meta={<span className="rd-toolbar">
         {readAt && <span>{businessClock(readAt)} 加载（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" loading={loading || refreshing} icon={<RefreshCw size={14} aria-hidden />} onClick={() => void refresh().catch(cause => toast(displayAdminError(cause)))}>刷新</Button>
@@ -1383,26 +1383,42 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   );
 
   const stats = (
-    <StatBand label="任务概况">
-      <Stat tone="role-2" icon={ListChecks} label="已启用的任务" value={String(active.length)} unit="个"
-        sub={`共 ${all.length} 个：新手任务 ${dayOne.length} · 每周 ${t1.length + t2.length}`}
-        explain="新手任务和每周任务里状态是已启用的。已启用的才会发给之后注册的用户和之后发布的每周任务。" />
-      <Stat tone={stuck.length ? "warn" : "role-other"} icon={CircleAlert} label="用户做不完的任务" value={String(stuck.length)} unit="个"
-        sub={`另有 ${all.filter((task) => taskStatusOf(task) === "paused" && taskUnbound(task)).length} 个停用的还没绑定`}
-        explain="已启用、但没有启用的完成条件的任务。停用的任务启用前要先绑定，没绑定时启用会被拒绝。" />
-      <Stat tone="role-4" icon={Sparkles} label="任务加成（运营阶段设置）" value={h1Value ?? "—"} unit={h1Value ? "倍" : undefined}
-        sub={currentPhase ? `现在是 ${currentPhase} · 只读` : "当前阶段没读到"} href={canPhase ? "/growth/phase" : undefined} openLabel="去运营阶段设置 →"
-        explain="新手任务和每周任务的奖励都乘它，在「运营阶段设置」改。新手任务在用户注册时、每周任务在发布时定下倍数，之后改不影响已发出的。" />
-      {hasH3OperatingStats(model.h3Stats) ? <H3OperatingStat stats={model.h3Stats} onOpen={() => {
-        setStatsOpen(true);
-        requestAnimationFrame(() => document.getElementById("h3-operating-stats")?.scrollIntoView({ block: "nearest" }));
-      }} /> : <Stat tone="role-other" icon={History} label="经营统计" value="—"
-        sub="领取率 · 本周完成和发放 · 月度人数"
-        explain={<>
-          <p>新手任务奖励领取率（全额、宽限）、本周完成（一档、二档）、本周发放 UVT、正在做月度挑战的人数：这几项数据现在没有。</p>
-          <p>显示「—」，不是 0，也不代表没有人。</p>
-        </>} />}
-    </StatBand>
+    <ListBand label="任务概况" items={[
+      {
+        key: "active", dot: "neutral", label: "已启用的任务", value: String(active.length), unit: "个",
+        sub: `共 ${all.length} 个：新手任务 ${dayOne.length} · 每周 ${t1.length + t2.length}`,
+        explain: { label: "已启用的任务说明", content: "新手任务和每周任务里状态是已启用的。已启用的才会发给之后注册的用户和之后发布的每周任务。" },
+      },
+      {
+        key: "stuck", dot: stuck.length ? "warn" : "neutral", tone: stuck.length ? "warn" : "neutral",
+        label: "用户做不完的任务", value: String(stuck.length), unit: "个",
+        sub: `另有 ${all.filter((task) => taskStatusOf(task) === "paused" && taskUnbound(task)).length} 个停用的还没绑定`,
+        explain: { label: "用户做不完的任务说明", content: "已启用、但没有启用的完成条件的任务。停用的任务启用前要先绑定，没绑定时启用会被拒绝。" },
+      },
+      {
+        key: "multiplier", dot: "neutral", label: "任务加成（运营阶段设置）",
+        value: h1Value ?? "—", unit: h1Value ? "倍" : undefined,
+        sub: currentPhase ? `现在是 ${currentPhase} · 只读` : "当前阶段没读到",
+        href: canPhase ? "/growth/phase" : undefined, openLabel: "去运营阶段设置 →",
+        explain: { label: "任务加成（运营阶段设置）说明", content: "新手任务和每周任务的奖励都乘它，在「运营阶段设置」改。新手任务在用户注册时、每周任务在发布时定下倍数，之后改不影响已发出的。" },
+      },
+      hasH3OperatingStats(model.h3Stats)
+        ? h3OperatingBandItem(model.h3Stats, () => {
+          setStatsOpen(true);
+          requestAnimationFrame(() => document.getElementById("h3-operating-stats")?.scrollIntoView({ block: "nearest" }));
+        })
+        : {
+          key: "operatingStats", dot: "neutral", label: "经营统计", value: "—",
+          sub: "领取率 · 本周完成和发放 · 月度人数",
+          explain: {
+            label: "经营统计说明",
+            content: <>
+              <p>新手任务奖励领取率（全额、宽限）、本周完成（一档、二档）、本周发放 UVT、正在做月度挑战的人数：这几项数据现在没有。</p>
+              <p>显示「—」，不是 0，也不代表没有人。</p>
+            </>,
+          },
+        },
+    ]} />
   );
   const operatingStats = hasH3OperatingStats(model.h3Stats) && <H3OperatingFold stats={model.h3Stats} open={statsOpen} onOpenChange={setStatsOpen} />;
 
