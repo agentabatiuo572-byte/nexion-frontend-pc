@@ -25,7 +25,7 @@ import {
 } from "./operations";
 import { incompleteReport, networkFailure, useReportReads } from "./read-report";
 import { DeleteRemarkModal, PendingBar, RemarksDrawer, remarkSaveBlock, unsavedDraft } from "./remarks";
-import { DailyReportView, exportBlockedReason, writeBlockedReason } from "./view";
+import { blockedFor, DailyReportView, exportBlockedReason, writeBlockedReason } from "./view";
 
 const exportPendingText = "上次导出的结果尚未确认，请先在待确认条里处理";
 
@@ -378,7 +378,7 @@ function ReportPage({ session }: { session: AdminSession }) {
   const deletion = edits.deletion;
   const zone = reads.calendar?.currentZoneLabel ?? null;
   const submitting = Boolean(busy);
-  const writeBlockForm = remarks?.view === "form" ? edits.formBlocked : writeBlocked;
+  const writeBlockForm = remarks?.view === "form" ? edits.formBlocked : blockedFor(writeBlocked, "添加、编辑或删除");
   const dateProblem = remarks?.view === "form" && edits.latestDate
     ? remarkDateProblem(remarks.draft, edits.listStart, edits.latestDate) : undefined;
   const formBlock = remarks?.view === "form" ? remarkSaveBlock(remarks, writeBlockForm, dateProblem) : undefined;
@@ -400,7 +400,7 @@ function ReportPage({ session }: { session: AdminSession }) {
       notices={<>{refreshNotice}{showPending}{!edits.feedback?.fromList || remarks?.view !== "list" ? feedback : null}{deliveryNotice}</>}
       band={{
         openRemarkId: openBand, onOpenRemark: setOpenBand,
-        lockedRemarkIds: lockedIds, writeBlocked,
+        lockedRemarkIds: lockedIds, writeBlocked: blockedFor(writeBlocked, "编辑或删除"),
         onEditRemark: writeAllowed ? (remark) => { setOpenBand(null); leaveTo(() => edits.openEdit(remark, false)); } : undefined,
         onDeleteRemark: writeAllowed ? (remark) => { setOpenBand(null); leaveTo(() => edits.openDelete(remark, false)); } : undefined,
       }}
@@ -421,7 +421,7 @@ function ReportPage({ session }: { session: AdminSession }) {
           saveBlocked={formBlock?.draft ? "先改正表单里的错误" : formBlock?.reason} onSave={saveAndLeave} />
         {deletion && writeAllowed && <DeleteRemarkModal
           {...deletion} zoneLabel={zone} submitting={submitting}
-          blocked={writeBlocked?.replace("保存", "删除")} onCancel={edits.cancelDelete}
+          blocked={blockedFor(writeBlocked?.replace("保存", "删除"), "删除")} onCancel={edits.cancelDelete}
           onConfirm={() => {
             if (!writeBlocked && !lockedByReportAttempt(pending, deletion.remark, deletion.remark.id)) void submit(remarkIntent("delete", deletion.fromList, deletion.remark));
           }}

@@ -12,15 +12,15 @@ import { Button, Notice } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV, resolveVisibleDomains, type NavAccessSnapshot } from "@/lib/nav/console-nav";
-import { DailyReportView, writeBlockedReason, type DailyReportViewProps, type Preset, type ReportBody } from "@/app/_console/overview/daily-report/view";
+import { blockedFor, DailyReportView, writeBlockedReason, type DailyReportViewProps, type Preset, type ReportBody } from "@/app/_console/overview/daily-report/view";
 import { DeleteRemarkModal, OperatorName, PendingBar, RemarksDrawer, type RemarkDraft, type RemarksDrawerState } from "@/app/_console/overview/daily-report/remarks";
 import { ExportModal } from "@/app/_console/overview/daily-report/export";
 import { LeaveDialog } from "@/app/components/domain-views/i-tabs/i5-writes";
 import type { Remark } from "@/app/_console/overview/daily-report/model";
-import { REMARK_DOUBLE12, REMARK_DOUBLE12_LATEST, REMARKS_ALL, REPORT_MIDNIGHT, REPORT_TODAY, REPORT_TWO_REMARKS } from "./fixtures";
+import { REMARK_DOUBLE12, REMARK_DOUBLE12_LATEST, REMARKS_ALL, REPORT_BAND_SINGLE, REPORT_MIDNIGHT, REPORT_OPEN_BOTTOM, REPORT_TODAY, REPORT_TWO_REMARKS } from "./fixtures";
 
 export const STATES = [
-  "data", "loading", "switching", "error", "not-ready", "empty", "refresh-failed", "calendar-error", "midnight", "custom-open", "no-export", "audit", "two-remarks",
+  "data", "loading", "switching", "error", "not-ready", "empty", "refresh-failed", "calendar-error", "midnight", "custom-open", "no-export", "audit", "two-remarks", "band-single", "band-open-bottom",
   "band-open", "remarks-list", "remark-add", "remark-overlap", "remark-edit-conflict", "remark-leave", "remark-deleted", "remark-delete", "remark-delete-conflict", "remark-unknown", "remark-saved-readfail",
   "export", "export-unknown", "export-redownload",
 ] as const;
@@ -46,6 +46,8 @@ function initial(state: StateName) {
     : state === "calendar-error" ? { kind: "calendar-error", reason: NET_FAIL }
     : { kind: "ready", report: state === "midnight" ? REPORT_MIDNIGHT
       : state === "two-remarks" ? REPORT_TWO_REMARKS
+        : state === "band-single" ? REPORT_BAND_SINGLE
+        : state === "band-open-bottom" ? REPORT_OPEN_BOTTOM
         : state === "remark-deleted" ? { ...REPORT_TODAY, remarks: [] } : REPORT_TODAY, refreshFailed: state === "refresh-failed" };
   let drawer: RemarksDrawerState | null = null;
   if (state === "remarks-list") drawer = { view: "list", status: "ready", remarks: REMARKS_ALL };
@@ -143,7 +145,7 @@ function PreviewSample({ name }: { name: StateName }) {
       <style>{".rd-drawer[data-state=open], .rd-modal[data-state=open] { animation: none !important; }"}</style>
       {s.drawer && (
         <RemarksDrawer state={s.drawer} zoneLabel={calendarFailed ? null : ZONE} today={calendarFailed ? null : "2026-12-07"} statisticsStart="2026-07-01"
-          canWrite={canWrite} writeBlocked={writeBlocked} lockedIds={locked}
+          canWrite={canWrite} writeBlocked={blockedFor(writeBlocked, "添加、编辑或删除")} lockedIds={locked}
           onClose={() => set({ drawer: null })}
           onAdd={() => set({ drawer: { view: "form", mode: "add", fromList: true, draft: { name: "", startDate: "", endDate: "", description: "" } } })}
           onEdit={openEdit} onDelete={openDelete}
@@ -190,7 +192,7 @@ function PreviewSample({ name }: { name: StateName }) {
             band={{
               openRemarkId: s.openRemarkId, onOpenRemark: (id) => set({ openRemarkId: id }),
               onEditRemark: canWrite ? openEdit : undefined, onDeleteRemark: canWrite ? openDelete : undefined,
-              writeBlocked: s.body.kind === "ready" && s.body.refreshFailed ? "刷新失败，数据可能不是最新的，暂时不能保存" : undefined,
+              writeBlocked: blockedFor(writeBlocked, "编辑或删除"),
               lockedRemarkIds: locked,
             }}
             onPreset={(preset) => {

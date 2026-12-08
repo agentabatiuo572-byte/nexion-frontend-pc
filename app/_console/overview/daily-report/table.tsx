@@ -7,11 +7,11 @@
  */
 import type { ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { ArrowDown, ArrowUp, Clock3 } from "lucide-react";
+import { ArrowDown, ArrowUp, Clock3, Pencil, Trash2 } from "lucide-react";
 import { Button, Cell, Explain, useRdSurface } from "@/app/components/rd";
 import { amountText, averageText, countText, daysBetween, netScale, shortDate, weekday, type Metrics, type Remark, type Report, type ReportDay } from "./model";
 
-const COLS = [36, 80, 72, 116, 110, 104, 96, 70, 108, 70, 124, 154, 70];
+const COLS = [38, 82, 74, 118, 112, 106, 98, 72, 110, 72, 128, 158, 80];
 const METRIC_COLS = 10;
 
 function Amount({ raw, signed }: { raw: string; signed?: boolean }) {
@@ -147,6 +147,22 @@ function coverageNote(days: readonly ReportDay[], report: Report, scope: "合计
   return `${[head, tail].filter(Boolean).join("；")}。`;
 }
 
+/** 合计、小计标签的第二行：天数和「已汇总」写成一句，只在逗号处折（copy 第 17 节，ST-04）。 */
+function DaysText({ days, summarized }: { days: string; summarized?: number }) {
+  return (
+    <span className="dr-lbl-days">
+      {summarized === undefined ? <span>{days}</span> : <><span>{days}，</span><span>已汇总 {summarized} 天</span></>}
+    </span>
+  );
+}
+
+/** 带子底部的日期：同月一行写 12-01–03；跨月写 11-28–12-03，带子只有 58 宽，在连接号后折成两行；只有一天时不写（日期列已有）。 */
+function bandRange(remark: Remark, today: string) {
+  const start = shortDate(remark.startDate, today);
+  if (remark.startDate.slice(0, 7) === remark.endDate.slice(0, 7)) return `${start}–${remark.endDate.slice(8)}`;
+  return <>{start}–<br />{shortDate(remark.endDate, today)}</>;
+}
+
 export type BandActions = {
   openRemarkId: number | null;
   onOpenRemark: (id: number | null) => void;
@@ -175,10 +191,13 @@ function Band({ remark, report, rows, open, actions }: { remark: Remark; report:
         <button type="button" className="dr-band" data-open-bottom={openBottom ? "" : undefined} data-rows={rows}
           title={`${remark.name}（${start} 至 ${end}）`} aria-label={`${remark.name}（${start} 至 ${end}），展开详情`}>
           <span className="dr-band-name">{remark.name}</span>
-          <span className="dr-band-date">
-            {openBottom && <ArrowDown size={11} strokeWidth={2.6} aria-hidden />}
-            {openTop || openBottom ? `${start} 起` : <>{start}<br />至 {end}</>}
-          </span>
+          {openBottom && <i className="dr-band-dash" aria-hidden />}
+          {(openBottom || openTop || rows > 1) && (
+            <span className="dr-band-date">
+              {openBottom && <ArrowDown size={11} strokeWidth={2.6} aria-hidden />}
+              {openTop || openBottom ? `${start} 起` : bandRange(remark, report.today)}
+            </span>
+          )}
         </button>
       </Popover.Trigger>
       <Popover.Portal container={surface?.container ?? undefined}>
@@ -187,14 +206,14 @@ function Band({ remark, report, rows, open, actions }: { remark: Remark; report:
           <dl className="dr-pop-facts">
             <div><dt>起止日期</dt><dd>{fullRange} · 共 {remark.totalDays} 天</dd></div>
             <div><dt>说明</dt><dd data-empty={remark.description ? undefined : ""}>{remark.description || "无"}</dd></div>
-            <div><dt>最后修改</dt><dd>{remark.updatedBy.name} <span className="dr-acct">{remark.updatedBy.account}</span> · {remark.updatedAtText.full}（{actions.zoneLabel}）</dd></div>
+            <div><dt>最后修改</dt><dd>{remark.updatedBy.name} <span className="dr-acct">{remark.updatedBy.account}</span> · <span className="dr-pop-at">{remark.updatedAtText.full}（{actions.zoneLabel}）</span></dd></div>
           </dl>
           {/* 同一段还有结果未知的操作：原因常显，编辑、删除照样在、不可点（copy ③，⑲ d） */}
           {locked && <p className="dr-pop-note">{lockedText}</p>}
           {actions.onEditRemark && actions.onDeleteRemark && (
             <div className="dr-pop-actions">
-              <Button size="sm" variant="ghost" disabledReason={locked ? lockedText : actions.writeBlocked} onClick={() => actions.onDeleteRemark?.(remark)}>删除</Button>
-              <Button size="sm" disabledReason={locked ? lockedText : actions.writeBlocked} onClick={() => actions.onEditRemark?.(remark)}>编辑</Button>
+              <Button size="sm" variant="ghost" icon={<Trash2 size={13} aria-hidden />} disabledReason={locked ? lockedText : actions.writeBlocked} onClick={() => actions.onDeleteRemark?.(remark)}>删除</Button>
+              <Button size="sm" icon={<Pencil size={13} aria-hidden />} disabledReason={locked ? lockedText : actions.writeBlocked} onClick={() => actions.onEditRemark?.(remark)}>编辑</Button>
             </div>
           )}
         </Popover.Content>
@@ -220,6 +239,8 @@ export function DailyTable({ report, actions }: { report: Report; actions: BandA
 
   for (const day of report.days) {
     const span = spans.find((s) => s.newest === day.date);
+    // 每段小计上面都空 8px；第一段已经有合计下面那条
+    if (span && rows.length) rows.push(<tr key={`gap-${span.remark.id}`} className="dr-spacer" aria-hidden><td colSpan={COLS.length} /></tr>);
     if (span) {
       const { remark } = span;
       const inRange = report.days.filter((d) => span.oldest <= d.date && d.date <= span.newest);
@@ -229,19 +250,23 @@ export function DailyTable({ report, actions }: { report: Report; actions: BandA
       const label = note
         ? <Explain label="活动小计包含哪几天" content={`活动时间 ${shortDate(remark.startDate, report.today)} 至 ${shortDate(remark.endDate, report.today)}（共 ${remark.totalDays} 天），当前区间含 ${remark.daysInRange} 天：${note}`}>活动小计</Explain>
         : "活动小计";
+      // 区间外还有（上端开口）时活动列放「至 MM-DD」和虚线；没有时标签格占上活动列，第二行放得下活动名和天数
+      const openTop = remark.endDate > report.to;
       rows.push(
         <tr key={`sub-${remark.id}`} className="dr-sub">
-          <td colSpan={2} className="dr-lbl">{label}
-            {nameSubtotals && <span className="dr-lbl-sub dr-lbl-name"><Cell main={remark.name} title={`${remark.name}（${shortDate(remark.startDate, report.today)} 至 ${shortDate(remark.endDate, report.today)}）`} /></span>}
-            <span className="dr-lbl-sub">{days}</span>{summarized < inRange.length && <span className="dr-lbl-sub">已汇总 {summarized} 天</span>}</td>
-          <td className="dr-act">
-            {remark.endDate > report.to && (
+          <td colSpan={openTop ? 2 : 3} className="dr-lbl">{label}
+            <span className="dr-lbl-sub dr-lbl-line">
+              {nameSubtotals && <span className="dr-lbl-name"><Cell main={remark.name} title={`${remark.name}（${shortDate(remark.startDate, report.today)} 至 ${shortDate(remark.endDate, report.today)}）`} /></span>}
+              <DaysText days={days} summarized={summarized < inRange.length ? summarized : undefined} />
+            </span></td>
+          {openTop && (
+            <td className="dr-act">
               <span className="dr-open" title={`${remark.name}（${shortDate(remark.startDate, report.today)} 至 ${shortDate(remark.endDate, report.today)}）`}>
                 <span className="dr-open-t"><ArrowUp size={11} strokeWidth={2.6} aria-hidden />至 {shortDate(remark.endDate, report.today)}</span>
                 <i aria-hidden />
               </span>
-            )}
-          </td>
+            </td>
+          )}
           <MetricCells m={remark.subtotal!} />
         </tr>,
       );
@@ -279,11 +304,10 @@ export function DailyTable({ report, actions }: { report: Report; actions: BandA
       <TableHead />
       <tbody>
         <tr className="dr-total">
-          <td colSpan={2} className="dr-lbl">
+          <td colSpan={3} className="dr-lbl">
             {totalNote ? <Explain label="区间合计包含哪几天" content={totalNote}>区间合计</Explain> : "区间合计"}
-            <span className="dr-lbl-sub">{waitingCount ? `区间 ${report.days.length} 天` : `${report.days.length} 天`}</span>{waitingCount > 0 && <span className="dr-lbl-sub">已汇总 {report.days.length - waitingCount} 天</span>}
+            <span className="dr-lbl-sub"><DaysText days={waitingCount ? `区间 ${report.days.length} 天` : `${report.days.length} 天`} summarized={waitingCount > 0 ? report.days.length - waitingCount : undefined} /></span>
           </td>
-          <td className="dr-act" />
           <MetricCells m={report.total} />
         </tr>
         <tr className="dr-spacer" aria-hidden><td colSpan={COLS.length} /></tr>

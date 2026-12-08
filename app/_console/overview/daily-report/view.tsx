@@ -7,8 +7,8 @@
  */
 import type { ReactNode } from "react";
 import { CalendarDays, CalendarRange, Download, RefreshCw } from "lucide-react";
-import { BlockState, Button, Explain, Input, PageHeader, RdPage, Segments } from "@/app/components/rd";
-import { getB6PageGuide } from "@/lib/admin/page-guides";
+import { BlockState, Button, Explain, Fold, Input, Notice, PageHeader, RdPage, Segments } from "@/app/components/rd";
+import { B6_GUIDE_NOTES, getB6PageGuide } from "@/lib/admin/page-guides";
 import "@/app/_console/command-center/home.css";
 import "./daily-report.css";
 import type { Report } from "./model";
@@ -87,6 +87,11 @@ export function writeBlockedReason(body: ReportBody): string | undefined {
   }
 }
 
+/** 同一个不可点原因按按钮的动作写：气泡卡「编辑或删除」，备注列表「添加、编辑或删除」，删除确认框「删除」；原因和判断不变。 */
+export function blockedFor(reason: string | undefined, action: "编辑或删除" | "添加、编辑或删除" | "删除") {
+  return reason?.replace("暂时不能添加活动备注", `暂时不能${action}活动备注`);
+}
+
 function RangeText({ props }: { props: DailyReportViewProps }) {
   const { body, zoneLabel, preset, chosen, customDraft } = props;
   const tz = `（${zoneLabel ?? "—"} · 含结束日）`;
@@ -118,11 +123,17 @@ function Body({ props }: { props: DailyReportViewProps }) {
   const { body } = props;
   switch (body.kind) {
     case "calendar-error":
-      return <BlockState state="error" title="业务日历加载失败" detail={`${body.reason}日历加载前无法确定今天日期，日报暂未加载。`} onRetry={props.onRetry} />;
+      return <Notice tone="danger" title="业务日历加载失败" action={<Button size="sm" onClick={props.onRetry}>重试</Button>}>{`${body.reason}日历加载前无法确定今天日期，日报暂未加载。`}</Notice>;
     case "loading":
       return <TableSkeleton />;
     case "error":
-      return <BlockState state="error" title="经营日报加载失败" detail={body.reason} onRetry={body.goMonth ? props.onGoMonth : props.onRetry} retryLabel={body.goMonth ? "看本月" : undefined} retrying={props.refreshing} />;
+      // 失败和「没有数据」「正在准备」一眼分开：危险色提示条 + 重试（同活动备注列表加载失败，ST-34）
+      return (
+        <Notice tone="danger" title="经营日报加载失败"
+          action={<Button size="sm" loading={props.refreshing} loadingText="重试中…" onClick={body.goMonth ? props.onGoMonth : props.onRetry}>{body.goMonth ? "看本月" : "重试"}</Button>}>
+          {body.reason}
+        </Notice>
+      );
     case "not-ready":
       return <BlockState state="empty" title="日报数据正在准备，稍后再看" detail="历史日报数据正在汇总，完成后即可查看，未完成前不显示 0。" onRetry={props.onRefresh} retryLabel="刷新" retrying={props.refreshing} />;
     case "empty":
@@ -154,6 +165,16 @@ export function DailyReportView(props: DailyReportViewProps) {
         summary="按天看入金、提现、购机和首充，给活动时段做备注。"
         readOnly={props.readOnly}
         guideContent={getB6PageGuide(!props.readOnly, props.canExport)}
+        guideExtra={(
+          <>
+            <Fold inset title="口径说明" summary={`${B6_GUIDE_NOTES.length} 项`}>
+              <dl className="dr-guide-notes">{B6_GUIDE_NOTES.map((note) => <div key={note.title}><dt>{note.title}</dt><dd>{note.text}</dd></div>)}</dl>
+            </Fold>
+            <Fold inset title="技术信息" summary="页面编号、路径">
+              <dl className="dr-guide-tech"><div><dt>页面编号</dt><dd>B6</dd></div><div><dt>路径</dt><dd>/overview/daily-report</dd></div></dl>
+            </Fold>
+          </>
+        )}
         meta={(
           <span className="hm-meta">
             {loadedClock

@@ -104,4 +104,31 @@ export const REPORT_TWO_REMARKS: Report = {
   ...REPORT_TODAY,
   remarks: [...REPORT_TODAY.remarks, { ...REMARK_FIRST_WEEK, daysInRange: 3, subtotal: total(RAW.filter((r) => r.date <= REMARK_FIRST_WEEK.endDate)) }],
 };
+/** 单日闭合带（预览 band-single）：12-01 只有一天的活动，带子只有一行；再加一段两天的 12-02 至 12-03，看紧凑日期。 */
+const REMARK_ONE_DAY: Remark = {
+  id: 31, version: 1, startDate: "2026-12-01", endDate: "2026-12-01", name: "月初签到日", description: "12-01 当天签到送 1 USDT 体验金。",
+  updatedBy: { name: "王蕾", account: "wanglei" }, updatedAtText: { full: "2026-11-30 18:02", short: "11-30 18:02" }, totalDays: 1,
+};
+const REMARK_TWO_DAYS: Remark = {
+  id: 32, version: 1, startDate: "2026-12-02", endDate: "2026-12-03", name: "周中充值返利", description: null,
+  updatedBy: { name: "陈思", account: "chensi" }, updatedAtText: { full: "2026-12-01 09:40", short: "12-01 09:40" }, totalDays: 2,
+};
+export const REPORT_BAND_SINGLE: Report = {
+  ...REPORT_TODAY,
+  remarks: [
+    ...REPORT_TODAY.remarks,
+    { ...REMARK_TWO_DAYS, daysInRange: 2, subtotal: total(RAW.filter((r) => r.date >= "2026-12-02" && r.date <= "2026-12-03")) },
+    { ...REMARK_ONE_DAY, daysInRange: 1, subtotal: total(RAW.filter((r) => r.date === "2026-12-01")) },
+  ],
+};
+
+/** 下端延续带（预览 band-open-bottom）：11-28 开始的活动跨进区间，带子下端开口写起始日（copy 19 f 下端）。 */
+const REMARK_FROM_NOV: Remark = {
+  id: 33, version: 1, startDate: "2026-11-28", endDate: "2026-12-02", name: "黑五返场·老用户充值返利", description: "老用户充值满 300 USDT 返 2%。",
+  updatedBy: { name: "陈思", account: "chensi" }, updatedAtText: { full: "2026-11-27 17:30", short: "11-27 17:30" }, totalDays: 5,
+};
+export const REPORT_OPEN_BOTTOM: Report = {
+  ...REPORT_TODAY,
+  remarks: [...REPORT_TODAY.remarks, { ...REMARK_FROM_NOV, daysInRange: 2, subtotal: total(RAW.filter((r) => r.date <= "2026-12-02")) }],
+};
 export const REPORT_MIDNIGHT = report([MIDNIGHT_1206, ...RAW.slice(2)], { asOfClock: "23:58", asOfDay: "yesterday", waiting: "2026-12-07" });

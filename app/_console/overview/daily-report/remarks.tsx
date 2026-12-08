@@ -6,7 +6,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, CalendarRange, Pencil, Plus, Trash2 } from "lucide-react";
-import { Button, Decision, Drawer, Explain, Fact, Facts, Field, Input, IrreversibleTag, Modal, Notice, StatusTag, Textarea } from "@/app/components/rd";
+import { Button, Decision, Drawer, Fact, Facts, Field, Input, IrreversibleTag, Modal, Notice, StatusTag, Textarea } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { daysBetween, type Operator, type Remark } from "./model";
 
@@ -189,7 +189,7 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
           <Input disabled={state.submitting} value={draft.name} placeholder="例如：国庆买 1 送 1" onBlur={() => setLeft((cur) => ({ ...cur, name: true }))} onChange={(e) => onDraft({ ...draft, name: e.target.value.replace(/[\r\n]/g, "") })} />
         </Field>
         <Field label="起止日期" required
-          hint={<Explain label="起止日期能填多远" content={<><p>开始日期不早于统计起点（{statisticsStart}），结束日期最晚到今天起一年内。</p><p>一段最长 366 天，不能和已有活动重叠。</p></>}>{zone} · 含结束日</Explain>}
+          hint={`${zone} · 含结束日`}
           help={overlap ? undefined : note}
           error={overlap ? (
             <span className="dr-overlap">
