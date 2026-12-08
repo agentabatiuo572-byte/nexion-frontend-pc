@@ -9,7 +9,7 @@
 .m6-page .m6-board-line { display: inline-flex; align-items: center; gap: var(--rd-space-2); color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 
 /* 时间段（B260）：快捷项和「自定义」一组分段，旁边一句弱字（不分时间段、数据起点）；自定义的起止日期另起一行，「应用」紧跟日期，未应用的提示紧跟「应用」（ST-18、ST-20）。 */
-.m6-page .m6-range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2) var(--rd-space-3); min-width: 0; }
+.m6-page .m6-range { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2) var(--rd-space-3); min-width: 0; margin-right: var(--rd-space-4); }  /* 「北京时间」和后面的「范围」隔开，不连成一个词 */
 .m6-page .m6-range-note { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); white-space: nowrap; }
 /* 「当前绑定客户」：整组置灰，看得出不能点，「不分时间段」说明为什么。 */
 .m6-page .m6-range[data-off] .rd-segs { opacity: .55; }
