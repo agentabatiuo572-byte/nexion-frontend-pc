@@ -9,6 +9,7 @@ import { resetAdminSession } from "@/lib/admin/auth-session";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { createA2OperationProposal, fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
+import { canCreateRecoveryProposal } from "./abe-recovery-access";
 import { checkFundCommand, fundCommandOrigin, fundCommandSettled, type FundCommandOrigin, type FundCommandEvidence } from "./fund-command-investigation";
 import { discoverECommand, investigateECommand, type ECommandInvestigation } from "./e-command-investigation";
 
@@ -26,6 +27,10 @@ function idempotencyKey() {
 
 export function createJEmergencyCommandKey() {
   return idempotencyKey();
+}
+
+export function canRequestJ1Restore(authorities: readonly string[]) {
+  return authorities.includes("emergency_j1_gate_resume") && canCreateRecoveryProposal(authorities);
 }
 
 export type J2CommandContext = { overview: GeoBlockOverview; label: string };

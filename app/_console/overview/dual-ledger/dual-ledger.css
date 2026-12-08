@@ -1,30 +1,153 @@
-/* B1 资金与应付款总览。只放这页自己的排法，颜色和字号都取 --rd-* 令牌。 */
+/* B1 资金与应付款总览（v3.1 概览看板版式，照首页 v3.1 / 经营日报）。颜色、字号、间距、圆角全取 --rd-* 令牌。 */
 
+/* 2560 宽屏页头按钮右端与内容列齐平，不向右溢出 */
+.b1-page .rd-head-actions > .rd-head-time:last-child .rd-btn[data-variant="ghost"]:last-child,
+.b1-page .rd-head-actions > .rd-btn[data-variant="ghost"]:last-child,
+.b1-page .rd-head-actions > :last-child > .rd-explain:last-child:not([data-term]) { margin-right: 0; }
+
+/* 通用卡头：中性 24px 线性图标底 + 粗标题，去彩色方块贴片 */
+.b1-page .b1-c-t { display: inline-flex; align-items: center; gap: var(--rd-space-2); }
+.b1-page .b1-c-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--rd-radius-tag); background: var(--rd-surface-subtle); color: var(--rd-ink-2); flex: none; }
+.b1-page .b1-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--rd-space-2); border-radius: var(--rd-r-pill); background: var(--rd-surface-subtle); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: var(--rd-weight-medium); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.b1-page .b1-chev { color: var(--rd-ink-3); flex: none; }
 .b1-page .b1-actions { display: inline-flex; flex-wrap: wrap; gap: var(--rd-space-2); }
 
-/* 覆盖率：阈值尺、离线距离、近几个时段走势，一列排下来 */
+/* 数字工艺：整数领头 + 小数弱灰退后 + 单位弱灰 */
+.b1-page .b1-num { display: inline-flex; align-items: baseline; font-family: var(--rd-font); font-variant-numeric: tabular-nums; letter-spacing: -.028em; white-space: nowrap; color: var(--rd-ink); font-size: var(--rd-text-subhero); line-height: var(--rd-lh-subhero); }
+.b1-page .b1-num[data-size="md"] { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); }
+.b1-page .b1-num[data-size="sm"] { font-size: var(--rd-text-kpi); line-height: var(--rd-lh-kpi); }
+.b1-page .b1-num[data-words] { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); letter-spacing: 0; }
+.b1-page .b1-num-i { font-weight: 700; color: inherit; }
+.b1-page .b1-num-d { font-size: .58em; font-weight: var(--rd-weight-semibold); color: var(--rd-ink-3); letter-spacing: -.01em; }
+.b1-page .b1-num-u { margin-left: 5px; font-size: var(--rd-text-aux); font-weight: var(--rd-weight-medium); color: var(--rd-ink-3); letter-spacing: 0; }
+.b1-page .b1-num[data-tone="pos"] { color: var(--rd-emerald); }
+.b1-page .b1-num[data-tone="neg"] { color: var(--rd-rose); }
+.b1-page .b1-num[data-zero] { color: var(--rd-ink-zero); }
+.b1-page .b1-num[data-zero] .b1-num-i { font-weight: var(--rd-weight-semibold); }
+
+/* ───── 顶部资金等式主卡（状态条 + 可用储备 − 应付款 = 差额焦点舱） ───── */
+.b1-page .b1-hero { padding: 0; overflow: hidden; }
+.b1-page .b1-status { position: relative; display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-3); padding: var(--rd-space-3) var(--rd-panel-pad-x); border-bottom: 1px solid var(--rd-border); background: var(--rd-surface); }
+.b1-page .b1-status[data-state="warn"] { background: var(--rd-amber-soft); box-shadow: inset 4px 0 0 var(--rd-amber-bar); }
+.b1-page .b1-status[data-state="danger"] { background: var(--rd-rose-soft); box-shadow: inset 4px 0 0 var(--rd-rose-bar); }
+.b1-page .b1-status[data-state="unknown"] { background: var(--rd-surface-subtle); }
+.b1-page .b1-status-ic { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; flex: none; background: var(--rd-emerald-soft); color: var(--rd-emerald); }
+.b1-page .b1-status[data-state="warn"] .b1-status-ic { background: var(--rd-surface); color: var(--rd-amber); }
+.b1-page .b1-status[data-state="danger"] .b1-status-ic { background: var(--rd-surface); color: var(--rd-rose); }
+.b1-page .b1-status[data-state="unknown"] .b1-status-ic { background: var(--rd-surface); color: var(--rd-ink-3); }
+.b1-page .b1-status-main { flex: 1; min-width: 0; display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-1) var(--rd-space-3); }
+.b1-page .b1-status-title { display: inline-flex; align-items: center; gap: var(--rd-space-1); font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 700; color: var(--rd-ink); font-variant-numeric: tabular-nums; }
+.b1-page .b1-status[data-state="warn"] .b1-status-title { color: var(--rd-amber-deep); }
+.b1-page .b1-status[data-state="danger"] .b1-status-title { color: var(--rd-rose); }
+.b1-page .b1-status-hint { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
+.b1-page .b1-status[data-state="warn"] .b1-status-hint { color: var(--rd-ink-2); }
+.b1-page .b1-status[data-state="danger"] .b1-status-hint { color: var(--rd-ink-2); }
+.b1-page .b1-status-actions { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
+.b1-page .b1-status-actions .rd-btn { text-decoration: none; }
+
+.b1-page .b1-eq-wrap { display: grid; grid-template-columns: minmax(0, 1.72fr) minmax(280px, 1fr); align-items: stretch; }
+.b1-page .b1-eq-legs { display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-3); padding: var(--rd-space-4) var(--rd-panel-pad-x); min-width: 0; }
+.b1-page .b1-eq-row { display: grid; grid-template-columns: minmax(0, 1fr) 28px minmax(0, 1fr); gap: var(--rd-space-3); align-items: stretch; }
+.b1-page .b1-eq-op { align-self: center; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--rd-surface); border: 1px solid var(--rd-border-strong); color: var(--rd-ink-2); font-size: var(--rd-text-aux); font-weight: 700; line-height: 1; }
+.b1-page .b1-leg { display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-2); min-width: 0; padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); color: inherit; text-decoration: none; transition: background .14s; }
+.b1-page a.b1-leg:hover { background: var(--rd-surface-hover); }
+.b1-page a.b1-leg:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+.b1-page .b1-leg-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); white-space: nowrap; }
+.b1-page .b1-leg-k { display: inline-flex; align-items: center; gap: var(--rd-space-2); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
+.b1-page .b1-dot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
+.b1-page .b1-dot[data-c="reserve"] { background: var(--rd-emerald-bar); }
+.b1-page .b1-dot[data-c="liab"] { background: var(--rd-rose-bar); }
+.b1-page .b1-leg-ft { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); padding-top: var(--rd-space-2); border-top: 1px dashed var(--rd-border); font-size: var(--rd-text-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+
+.b1-page .b1-rail { display: flex; gap: 2px; height: 7px; border-radius: var(--rd-r-pill); background: var(--rd-rail-bg); overflow: hidden; }
+.b1-page .b1-rail > i { display: block; height: 100%; min-width: 4px; }
+.b1-page .b1-rail > i[data-c="reserve"] { background: var(--rd-emerald-bar); }
+.b1-page .b1-rail > i[data-c="liab"] { background: var(--rd-rose-bar); }
+
+.b1-page .b1-net-focal { display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-3); min-width: 0; padding: var(--rd-space-4) var(--rd-panel-pad-x); border: 0; border-left: 1px solid var(--rd-border); background-color: var(--rd-focal-pos-base); background-image: var(--rd-focal-pos-bg); }
+.b1-page .b1-net-focal[data-tone="neg"] { background-color: var(--rd-focal-neg-base); background-image: var(--rd-focal-neg-bg); }
+.b1-page .b1-net-focal[data-tone="flat"] { background-color: var(--rd-focal-flat-base); background-image: var(--rd-focal-flat-bg); }
+.b1-page .b1-net-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); flex-wrap: wrap; }
+.b1-page .b1-net-k { display: inline-flex; align-items: center; gap: var(--rd-space-2); font-size: var(--rd-text-body); font-weight: 700; color: var(--rd-ink); }
+.b1-page .b1-eqb { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 7px; border-radius: var(--rd-radius-tag); background: var(--rd-focal-eq-bg); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: 700; }
+.b1-page .b1-net-ft { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-focal-line); font-size: var(--rd-text-axis); color: var(--rd-ink-2); }
+
+/* ───── 中部两栏：兑付覆盖率 + 预测口径差额 | 资金进出和提现 ───── */
+.b1-page .b1-mid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: var(--rd-section-gap); align-items: start; }
+.b1-page .b1-mid-left { display: flex; flex-direction: column; gap: var(--rd-section-gap); min-width: 0; }
+
+/* 覆盖率面板内部：大数字内舱（超刻度）/ 无底色刻度尺（刻度内）+ 走势图内舱 */
 .b1-page .b1-coverage { display: flex; flex-direction: column; gap: var(--rd-space-3); --rd-track-w: 100%; }
 .b1-page .b1-coverage .rd-meter { max-width: none; }
-.b1-page .b1-distance { margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
-.b1-page .b1-distance[data-tone="danger"] { color: var(--rd-danger); }
-.b1-page .b1-distance[data-tone="warn"] { color: var(--rd-warn); }
-.b1-page .b1-trend-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--rd-space-1) var(--rd-space-4); margin-top: var(--rd-space-2); }
-.b1-page .b1-sub { display: inline-flex; align-items: center; gap: var(--rd-space-1); margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); color: var(--rd-text); }
-.b1-page .b1-trend-msg { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
-.b1-page .b1-trend-msg[data-tone="warn"] { color: var(--rd-warn); }
-
-/* 资金进出：值紧跟名称（KeyValues），第二行小字是对比的原值，两行左边一条线 */
-.b1-page .b1-kv-value { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 2px; font-variant-numeric: tabular-nums; }
-.b1-page .b1-kv-value small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); }
-
-/* 九类表：类型列吃剩下的宽，金额和占比贴右 */
-.b1-page .b1-liabilities { width: 100%; }
-
-/* 差额走势：分段在左，截至日期和天数在右，不让工具条空出一大截 */
-.b1-page .b1-window-note { margin-left: auto; }
-
-/* 走势图标题下的口径：历史点用现在的应付款，常显一行，不藏进问号（决定 B1-走势） */
-.b1-page .b1-caliber { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
-/* 覆盖率走势：红线贴着图底时，红线的字改写到线上方（见 page.tsx CoverageTrend，VS-49）。 */
+.b1-page .b1-meter-bay { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.b1-page .b1-meter-plain { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: var(--rd-space-1) 0; }
+.b1-page .b1-cov-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--rd-space-2) var(--rd-space-4); }
+.b1-page .b1-cov-lines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-4); padding-top: var(--rd-space-2); border-top: 1px dashed var(--rd-border); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+.b1-page .b1-cov-lines b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
+.b1-page .b1-num[data-tone="warn"] { color: var(--rd-amber); }
+.b1-page .b1-distance { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-2); font-variant-numeric: tabular-nums; }
+.b1-page .b1-distance[data-tone="danger"] { color: var(--rd-rose); font-weight: var(--rd-weight-semibold); }
+.b1-page .b1-distance[data-tone="warn"] { color: var(--rd-amber); font-weight: var(--rd-weight-semibold); }
+.b1-page .b1-chart-bay { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-chart-bg); }
+.b1-page .b1-chart-bay .rd-chart-ref span { background: var(--rd-chart-bg); }
+.b1-page .b1-chart-bay .rd-chart-dot { box-shadow: 0 0 0 2px var(--rd-chart-bg); }
+.b1-page .b1-chart-bay .rd-chart { max-width: none; }
+.b1-page .b1-trend-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--rd-space-1) var(--rd-space-4); }
+.b1-page .b1-sub { display: inline-flex; align-items: center; gap: var(--rd-space-1); margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.b1-page .b1-trend-msg { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-2); }
+.b1-page .b1-trend-msg[data-tone="warn"] { color: var(--rd-amber); font-weight: var(--rd-weight-semibold); }
+.b1-page .b1-caliber { margin: 0; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); }
+/* 覆盖率走势：红线贴着图底时，红线的字改写到线上方（VS-49）。 */
 .b1-trend-chart[data-refs-low] .rd-chart-ref[data-below] span { top: auto; bottom: var(--b1-red-lift); }
 .b1-trend-chart[data-refs-low] .rd-chart-ref:not([data-below]) span { bottom: var(--b1-healthy-lift); }
+
+/* 资金进出和提现：满宽内舱 + 2 列账本条 + 快捷入口（消除右侧空白） */
+.b1-page .b1-flow-panel { display: flex; flex-direction: column; }
+.b1-page .b1-flow-body { flex: 1; display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-3); }
+.b1-page .b1-flow-hero { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); color: inherit; text-decoration: none; transition: background .14s; }
+.b1-page a.b1-flow-hero:hover { background: var(--rd-surface-hover); }
+.b1-page a.b1-flow-hero:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+.b1-page .b1-flow-hero-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
+.b1-page .b1-flow-hero-ft { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); padding-top: var(--rd-space-2); border-top: 1px dashed var(--rd-border); font-size: var(--rd-text-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+
+.b1-page .b1-flow-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); overflow: hidden; }
+.b1-page .b1-flow-cell { position: relative; display: flex; flex-direction: column; gap: var(--rd-space-1); min-width: 0; padding: var(--rd-space-3) var(--rd-space-4); color: inherit; text-decoration: none; transition: background .14s; }
+.b1-page a.b1-flow-cell:hover { background: var(--rd-surface-hover); }
+.b1-page a.b1-flow-cell:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
+.b1-page .b1-flow-cell + .b1-flow-cell::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--rd-border); }
+.b1-page .b1-flow-cell-hd { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); font-size: var(--rd-text-axis); font-weight: var(--rd-weight-medium); color: var(--rd-ink-3); }
+.b1-page .b1-flow-cell-sub { font-size: var(--rd-text-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+
+.b1-page .b1-quick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-2); }
+.b1-page .b1-quick-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
+.b1-page .b1-quick-item { display: flex; flex-direction: column; gap: 2px; padding: var(--rd-space-2) var(--rd-space-3); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); font-size: var(--rd-text-axis); }
+.b1-page .b1-quick-k { color: var(--rd-ink-3); font-size: var(--rd-text-axis); }
+.b1-page .b1-quick-item .rd-link { font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); text-decoration: none; color: var(--rd-ink); }
+.b1-page .b1-quick-item .rd-link:hover { text-decoration: underline; text-underline-offset: 3px; }
+
+/* ───── 九类应付款表 ───── */
+.b1-page .b1-liabilities { width: 100%; }
+.b1-page .b1-single-liab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--rd-space-2) var(--rd-space-4); }
+.b1-page .b1-single-liab .rd-note { margin: 0; }
+
+/* ───── 差额走势：满宽图舱 + 纵轴留宽避免 -100,000 贴线 ───── */
+.b1-page .b1-window-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--rd-space-2) var(--rd-space-4); }
+.b1-page .b1-window-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2) var(--rd-space-3); font-size: var(--rd-text-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+.b1-page .b1-exposure-chart { padding: var(--rd-space-4) var(--rd-space-4) var(--rd-space-3); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-chart-bg); }
+.b1-page .b1-exposure-chart .rd-chart { max-width: none; }
+.b1-page .b1-exposure-chart .rd-chart-frame { padding-left: 92px; }
+.b1-page .b1-exposure-chart .rd-chart-grid span { margin-right: 12px; }
+.b1-page .b1-exposure-chart .rd-chart-dot { box-shadow: 0 0 0 2px var(--rd-chart-bg); }
+
+@media (max-width: 1120px) {
+  .b1-page .b1-eq-wrap,
+  .b1-page .b1-mid { grid-template-columns: minmax(0, 1fr); }
+  .b1-page .b1-net-focal { border-left: 0; border-top: 1px solid var(--rd-border); }
+}
+@media (max-width: 720px) {
+  .b1-page .b1-eq-row,
+  .b1-page .b1-flow-strip,
+  .b1-page .b1-quick-grid { grid-template-columns: minmax(0, 1fr); }
+  .b1-page .b1-eq-op { display: none; }
+  .b1-page .b1-flow-cell + .b1-flow-cell::before { display: none; }
+}
