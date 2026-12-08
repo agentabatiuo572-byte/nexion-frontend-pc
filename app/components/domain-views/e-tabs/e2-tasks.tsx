@@ -602,7 +602,7 @@ export function E2Tasks({ ctx }: { ctx: EViewCtx }) {
 
   if (!ctx.canReadE2 || denied) return <><BlockState state="denied" title="无权限访问" detail="这个账号没有任务池的读取权限，需要时请超级管理员开通；现在可以从侧栏去有权查看的页面。" /><Button onClick={() => window.history.back()}>返回</Button></>;
   return <>
-    <PageHeader pageId="E2" title={menuTitle ?? "任务池"} summary="补充和修改商城任务，查看等级和停用影响。"
+    <PageHeader pageId="E2" align="summary" title={menuTitle ?? "任务池"} summary="补充和修改商城任务，查看等级和停用影响。"
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={pools.state === "loading" || tasks.state === "loading"} data-e2-editor-leave
