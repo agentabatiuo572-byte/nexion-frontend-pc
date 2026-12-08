@@ -287,6 +287,8 @@ function assetText(value: unknown) {
 
 function amountText(value: unknown, asset: unknown = "USDT") {
   const amount = amountValue(value);
+  // 越南盾写整数加 ₫（TX-19、TX-20），和「最近一笔」卡片一致。
+  if (amount !== "—" && asText(asset, "").toUpperCase() === "VND") return `${formatUniformAmount(String(value).trim(), 0).text} ₫`;
   const unit = assetText(asset);
   return amount === "—" || !unit ? amount : `${amount} ${unit}`;
 }
