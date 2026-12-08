@@ -1,8 +1,8 @@
 /* 页面标签栏（设计说明「每个状态的规则」，画板 01、02）。取值只用 tokens.css 的变量和 06 的档位，深浅两套主题同一份。 */
-.rd-tabbar { position: relative; display: flex; align-items: flex-end; gap: 8px; height: 40px; min-width: 0; padding: 0 12px 0 calc(var(--admin-gutter) - 12px); background: var(--rd-bg-sidebar); box-shadow: inset 0 -1px 0 var(--rd-line); color: var(--rd-text-2); font-family: var(--rd-font); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.rd-tabbar { position: relative; display: flex; align-items: flex-end; gap: 8px; height: 40px; min-width: 0; padding: 0 12px 0 calc(var(--admin-gutter) - 12px); background: var(--rd-bg); color: var(--rd-text-2); font-family: var(--rd-font); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .rd-tabbar-pin { flex: none; display: flex; align-items: flex-end; height: 40px; }
 /* 固定标签和其余标签之间一条短竖线；只剩固定标签时没有竖线，也没有「已打开」。 */
-.rd-tabbar-pin::after { content: ""; flex: none; align-self: flex-end; width: 1px; height: 16px; margin: 0 0 8px 8px; background: var(--rd-line-strong); }
+.rd-tabbar-pin::after { content: ""; flex: none; align-self: flex-end; width: 1px; height: 16px; margin: 0 0 12px 8px; background: var(--rd-line-strong); }
 .rd-tabbar-pin:empty, .rd-tabbar[data-solo] .rd-tabbar-pin::after { display: none; }
 /* 放不下时横向滚动，两端 32px 渐隐表示还有。 */
 .rd-tabbar-scroll { position: relative; flex: 1 1 auto; min-width: 0; height: 40px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; overscroll-behavior-x: contain; }
@@ -12,9 +12,9 @@
 .rd-tabbar-scroll[data-fade="both"] { -webkit-mask-image: linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent); mask-image: linear-gradient(90deg, transparent 0, #000 32px, #000 calc(100% - 32px), transparent); }
 .rd-tabbar-list { display: flex; align-items: flex-end; gap: 4px; width: max-content; height: 40px; }
 
-/* 一个标签：和按钮同高 32（VS-63），上圆角 6（VS-70），图标和名字间 8、名字和 × 间 4（VS-65）。 */
-.rd-ptab { position: relative; flex: none; display: flex; align-items: center; height: 32px; border-radius: var(--rd-radius-control) var(--rd-radius-control) 0 0; color: var(--rd-text-2); white-space: nowrap; }
-.rd-ptab-main { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 4px 0 12px; border-radius: inherit; color: inherit; text-decoration: none; cursor: pointer; outline: none; }
+/* 一个标签：v3.1 落在页面底上的一枚胶囊，高 30、圆角 9，底边留 5；图标和名字间 8、名字和 × 间 4（VS-65）。 */
+.rd-ptab { position: relative; flex: none; display: flex; align-items: center; height: 30px; margin-bottom: 5px; border-radius: var(--rd-radius-control); color: var(--rd-text-2); white-space: nowrap; }
+.rd-ptab-main { display: flex; align-items: center; gap: 8px; height: 30px; padding: 0 4px 0 12px; border-radius: inherit; color: inherit; text-decoration: none; cursor: pointer; outline: none; }
 .rd-ptab[data-pinned] .rd-ptab-main { padding-right: 12px; }
 /* 域色线性图标，没有图标底（VS-15 增补）。 */
 .rd-ptab-icon { flex: none; display: inline-flex; color: var(--tone); }
@@ -27,28 +27,28 @@
 .rd-ptab-text { display: flex; align-items: baseline; min-width: 0; }
 .rd-ptab-label { display: grid; min-width: 0; max-width: 168px; }
 .rd-ptab-label > span { grid-area: 1 / 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.rd-ptab-label::after { content: attr(data-text); grid-area: 1 / 1; height: 0; overflow: hidden; visibility: hidden; font-weight: 500; }
+.rd-ptab-label::after { content: attr(data-text); grid-area: 1 / 1; height: 0; overflow: hidden; visibility: hidden; font-weight: 600; }
 .rd-ptab-sep { flex: none; width: 14px; text-align: center; }
 .rd-ptab-code { flex: none; font-family: var(--font-jet-mono), ui-monospace, "SFMono-Regular", Menlo, monospace; }
 /* ×：24 的小按钮（VS-63），不进 Tab 顺序；当前、悬停、聚焦时显示，位置一直留着，名字不跳。 */
-.rd-ptab-x { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-right: 4px; padding: 0; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-3); cursor: pointer; opacity: 0; }
-/* 悬停加一档底色（--rd-control，和次要按钮悬停同档），字仍是次要色；和当前标签的页面底色不是一档。右键菜单开着时，被右键的标签保持悬停。 */
-.rd-ptab[data-hover] { background: var(--rd-control); }
+.rd-ptab-x { flex: none; display: grid; place-items: center; width: 24px; height: 24px; margin-right: 3px; padding: 0; border: 0; border-radius: 7px; background: transparent; color: var(--rd-text-3); cursor: pointer; opacity: 0; }
+/* 悬停加一档底色（--rd-surface-hover），字仍是次要色；右键菜单开着时，被右键的标签保持悬停。 */
+.rd-ptab[data-hover] { background: var(--rd-surface-hover); }
 .rd-ptab[data-hover] .rd-ptab-x, .rd-ptab:focus-within .rd-ptab-x, .rd-ptab[data-current] .rd-ptab-x { opacity: 1; }
 @media (hover: hover) and (pointer: fine) {
-  .rd-ptab:hover { background: var(--rd-control); }
+  .rd-ptab:hover { background: var(--rd-surface-hover); }
   .rd-ptab:hover .rd-ptab-x { opacity: 1; }
-  .rd-ptab-x:hover { background: var(--rd-line-strong); color: var(--rd-text); }
+  .rd-ptab-x:hover { background: var(--rd-surface-hover); color: var(--rd-text); }
 }
-/* 当前：页面底色，和下面的内容连成一块；顶上 2px 品牌深柠檬线；字重 500、主文字色。 */
-.rd-ptab[data-current], .rd-ptab[data-current]:hover { background: var(--rd-bg); color: var(--rd-text); font-weight: 500; box-shadow: inset 0 2px 0 var(--rd-brand-ink); }
+/* 当前：抬起的一块（外卡同一个面、1px 细边、轻投影），字重 600、主文字色；不靠颜色线（v3.1 不用柠檬绿）。 */
+.rd-ptab[data-current], .rd-ptab[data-current]:hover { background: var(--rd-surface); color: var(--rd-text); font-weight: 600; box-shadow: inset 0 0 0 1px var(--rd-border), var(--rd-seg-shadow); }
 /* 键盘焦点：2px 焦点环画在标签里面，不会被横向滚动区切掉（VS-75）。 */
 .rd-ptab:has(.rd-ptab-main:focus-visible) { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
 
 /* 「已打开 N」：标题栏里的小按钮 24（VS-63），和标签的字在一条中线上，不跟着滚。 */
-.rd-tabbar-all { flex: none; align-self: flex-end; display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-bottom: 4px; padding: 0 8px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; white-space: nowrap; cursor: pointer; }
-.rd-tabbar-all[aria-expanded="true"] { background: var(--rd-panel-inner); color: var(--rd-text); }
-@media (hover: hover) and (pointer: fine) { .rd-tabbar-all:hover { background: var(--rd-panel-inner); color: var(--rd-text); } }
+.rd-tabbar-all { flex: none; align-self: flex-end; display: inline-flex; align-items: center; gap: 4px; height: 24px; margin-bottom: 8px; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--rd-text-2); font: inherit; white-space: nowrap; cursor: pointer; }
+.rd-tabbar-all[aria-expanded="true"] { background: var(--rd-surface-hover); color: var(--rd-text); }
+@media (hover: hover) and (pointer: fine) { .rd-tabbar-all:hover { background: var(--rd-surface-hover); color: var(--rd-text); } }
 .rd-tabbar-all:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
 
 /* 菜单和下拉用 rd 的浮层（.rd-pop、.rd-menu，CP-31），挂在 body 上；在顶栏层，低于抽屉、弹窗、确认框（CP-12）。 */
@@ -61,8 +61,8 @@
 .rd-tabbar-foot { margin-top: 4px; }
 .rd-tabbar-rows { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
 .rd-tabbar-row { display: flex; align-items: center; gap: 4px; min-height: 32px; border-radius: var(--rd-radius-tag); }
-@media (hover: hover) and (pointer: fine) { .rd-tabbar-row:not([data-current]):hover { background: var(--rd-control); } }
-/* 当前行：浅品牌底加品牌色点，和侧栏当前项一样。 */
+@media (hover: hover) and (pointer: fine) { .rd-tabbar-row:not([data-current]):hover { background: var(--rd-surface-hover); } }
+/* 当前行：选中底加墨色点。 */
 .rd-tabbar-row[data-current] { background: var(--rd-selected); }
 .rd-tabbar-row-main { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; min-height: 32px; padding: 0 4px 0 8px; border: 0; border-radius: var(--rd-radius-tag); background: transparent; color: var(--rd-text); font: inherit; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); text-align: left; cursor: pointer; }
 .rd-tabbar-row-main:focus-visible, .rd-tabbar-row .rd-ptab-x:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }

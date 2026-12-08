@@ -90,29 +90,29 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 }
 
 /* ── 按钮 ── */
-.rd-btn { --rd-btn-pad: 12px; position: relative; display: inline-grid; place-items: center; height: var(--rd-control-h); padding: 0 var(--rd-btn-pad); border: 0; border-radius: var(--rd-radius-control); background: var(--rd-control); color: var(--rd-text); font: inherit; font-size: 14px; font-weight: 500; white-space: nowrap; cursor: pointer; transition: background-color .12s, opacity .12s; }
-.rd-btn[data-size="sm"] { --rd-btn-pad: 8px; height: var(--rd-control-h-sm); }
-.rd-btn[data-variant="primary"] { background: var(--rd-brand); color: var(--rd-text-on-brand); }
-.rd-btn[data-variant="ghost"] { background: transparent; color: var(--rd-text-2); }
-.rd-btn[data-variant="danger"] { background: var(--rd-danger-button); color: var(--rd-text-on-danger); }
-.rd-btn[data-variant="danger-outline"] { box-sizing: border-box; border: 1px solid var(--rd-danger); background: transparent; color: var(--rd-danger); }
+/* v3.1：次按钮白底（深色是抬起一档的面）加 1px 细边、600；主按钮同一个面，边深一档、700，浅色不用黑底也不用柠檬绿；弱按钮无底。边用内阴影，不改尺寸。 */
+.rd-btn { --rd-btn-pad: 12px; position: relative; display: inline-grid; place-items: center; height: var(--rd-control-h); padding: 0 var(--rd-btn-pad); border: 0; border-radius: var(--rd-radius-control); background: var(--rd-cta-bg); box-shadow: inset 0 0 0 1px var(--rd-cta-border); color: var(--rd-cta-fg); font: inherit; font-size: 13px; font-weight: 600; white-space: nowrap; cursor: pointer; transition: background-color .12s, opacity .12s; }
+.rd-btn[data-size="sm"] { --rd-btn-pad: 10px; height: 28px; border-radius: 8px; font-size: 12.5px; }
+.rd-btn[data-variant="primary"] { box-shadow: inset 0 0 0 1px var(--rd-border-strong), 0 1px 2px rgba(18, 20, 23, .06); font-weight: 700; }
+.rd-btn[data-variant="ghost"] { background: transparent; box-shadow: none; color: var(--rd-text-2); font-weight: 500; }
+.rd-btn[data-variant="danger"] { background: var(--rd-danger-button); box-shadow: none; color: var(--rd-text-on-danger); font-weight: 700; }
+.rd-btn[data-variant="danger-outline"] { background: var(--rd-surface); box-shadow: inset 0 0 0 1px var(--rd-rose-border); color: var(--rd-danger); }
 .rd-btn-face { grid-area: 1 / 1; display: inline-flex; align-items: center; gap: 8px; }
 .rd-btn-face[data-hidden] { visibility: hidden; }
-/* 禁用不靠透明度：主色降透明后在深色底上仍然饱满，看着能点（DT-20）。取 Ant Design 的 colorBgContainerDisabled、colorTextDisabled，所有样式一个灰；提交中不算禁用。 */
-.rd-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { border-color: transparent; background: var(--rd-disabled-bg); color: var(--rd-text-disabled); cursor: not-allowed; }
+/* 禁用不靠透明度：主色降透明后在深色底上仍然饱满，看着能点（DT-20）。所有样式一个样子：内舱底、无边、弱文字（弱文字色仍够 4.5:1，字读得出）；提交中不算禁用。 */
+.rd-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { border-color: transparent; background: var(--rd-surface-subtle); box-shadow: none; color: var(--rd-ink-3); font-weight: 500; cursor: not-allowed; }
 .rd-btn[data-variant="ghost"]:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { background: transparent; }
 .rd-btn[aria-busy="true"] { opacity: .75; cursor: progress; }
 @media (hover: hover) and (pointer: fine) {
-  .rd-btn:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-line-strong); }
-  .rd-btn[data-variant="primary"]:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-brand-hover); }
-  .rd-btn[data-variant="ghost"]:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-panel-inner); color: var(--rd-text); }
+  .rd-btn:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-cta-hover); }
+  .rd-btn[data-variant="ghost"]:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-surface-hover); color: var(--rd-text); }
   .rd-btn[data-variant="danger"]:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-danger-button-hover); }
-  .rd-btn[data-variant="danger-outline"]:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-danger-pill); }
+  .rd-btn[data-variant="danger-outline"]:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-rose-soft); }
 }
-.rd-iconbtn { display: inline-grid; place-items: center; width: var(--rd-control-h); height: var(--rd-control-h); border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); cursor: pointer; }
+.rd-iconbtn { display: inline-grid; place-items: center; width: var(--rd-control-h); height: var(--rd-control-h); border: 0; border-radius: 8px; background: transparent; color: var(--rd-text-2); cursor: pointer; }
 .rd-iconbtn:disabled, .rd-iconbtn[aria-disabled="true"] { opacity: .4; cursor: not-allowed; }
 .rd-iconbtn[data-size="sm"] { width: var(--rd-control-h-sm); height: var(--rd-control-h-sm); vertical-align: middle; }
-@media (hover: hover) and (pointer: fine) { .rd-iconbtn:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-panel-inner); color: var(--rd-text); } }
+@media (hover: hover) and (pointer: fine) { .rd-iconbtn:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-surface-hover); color: var(--rd-text); } }
 :is(.rd-panel-actions, .rd-filter-row, .rd-filter-end, .rd-head-actions, .rd-fold-tools, .rd-fold-actions, .rd-pager-tools, .rd-batch-actions) > .rd-btn[data-variant="ghost"]:last-child { margin-right: calc(-1 * var(--rd-btn-pad)); }
 .rd-spin { animation: rd-spin .9s linear infinite; }
 @keyframes rd-spin { to { transform: rotate(360deg); } }
@@ -128,14 +128,14 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-tile[data-size="40"] { width: var(--rd-tile-hero); height: var(--rd-tile-hero); }
 
 /* ── 面板 ── */
-.rd-panel { background: var(--rd-panel); border-radius: var(--rd-radius-panel); padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x); min-width: 0; }
+.rd-panel { background: var(--rd-panel); border-radius: var(--rd-radius-panel); padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x); min-width: 0; }  /* 第 1 层外卡：16 圆角，1px 细边和轻投影见文件末「外卡描边」 */
 .rd-panel[data-flush] { padding: 0; overflow: hidden; }
 .rd-panel[data-plain] { padding: 0; background: none; border-radius: 0; }
 .rd-panel > .rd-notice + .rd-config { margin-top: 12px; }  /* 面板顶上的提示条和下面的配置行，和标题到内容一样隔 12（VS-65） */
 .rd-panel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-bottom: 12px; min-width: 0; }  /* 放不下时动作换到下一行，标题不拆字 */
 .rd-panel[data-flush] > .rd-panel-head { margin: 0; padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x) 12px; }
-.rd-panel-title { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-text); }
-.rd-panel-sub { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }  /* 只放数据；解释进标题旁的提示图标 */
+.rd-panel-title { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 700; letter-spacing: -.01em; color: var(--rd-text); }
+.rd-panel-sub { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-text-3); }  /* 只放数据；解释进标题旁的提示图标 */
 .rd-panel-title + .rd-explain { margin-left: -8px; }
 .rd-panel-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 
@@ -147,9 +147,9 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-stat[data-lead] > .rd-tile { margin-top: 26px; }
 .rd-stat-label { display: flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .rd-stat-label > .rd-explain { height: var(--rd-lh-aux); }
-.rd-stat-value { margin-top: 4px; font-variant-numeric: tabular-nums; font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 600; color: var(--tone, var(--rd-text)); white-space: nowrap; }
+.rd-stat-value { margin-top: 4px; font-variant-numeric: tabular-nums; letter-spacing: -.028em; font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 700; color: var(--tone, var(--rd-text)); white-space: nowrap; }
 /* 浅色主题数字用正文色，身份靠实色图标底（VS-14）；状态色数字照旧。 */
-:root[data-theme="light"] .rd-stat-value[data-tone^="role-"]:not([data-zero]) { color: var(--rd-text); }  /* 0 和「—」两套主题都弱化，和经营卡一样 */
+.rd-stat-value[data-tone^="role-"]:not([data-zero]) { color: var(--rd-text); }  /* v3.1 红线 3：普通数量用中性墨色，两套主题一样，身份靠图标底；0 和「—」弱化，和经营卡一样 */
 /* 0 和「—」弱文字色：全 0 时不显得重要，图标底和大字号也一起让掉（组件按值判断）。 */
 .rd-stat-value[data-zero] { color: var(--rd-text-3); }
 /* 不带数字的文字不是答案，不给大字；行高不变，和邻格同一行。 */
@@ -244,8 +244,8 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-metric-label { display: flex; align-items: center; gap: 8px; min-height: var(--rd-tile); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .rd-metric-label > .rd-explain { margin-left: -4px; }
 .rd-metric-go { flex: none; margin-left: auto; color: var(--rd-text-3); }
-.rd-metric-value { display: flex; align-items: baseline; margin-top: 8px; min-height: var(--rd-lh-title); font-variant-numeric: tabular-nums; font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 600; color: var(--tone, var(--rd-text)); white-space: nowrap; }
-:root[data-theme="light"] .rd-metric-value[data-tone^="role-"]:not([data-zero]) { color: var(--rd-text); }
+.rd-metric-value { display: flex; align-items: baseline; margin-top: 8px; min-height: var(--rd-lh-title); font-variant-numeric: tabular-nums; letter-spacing: -.028em; font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 700; color: var(--tone, var(--rd-text)); white-space: nowrap; }
+.rd-metric-value[data-tone^="role-"]:not([data-zero]) { color: var(--rd-text); }
 .rd-metric-value[data-zero] { color: var(--rd-text-3); }
 .rd-metric-unit { margin-left: 4px; font-size: var(--rd-text-body); line-height: 1; font-weight: 400; color: var(--rd-text-3); }
 .rd-metric-compare { min-height: var(--rd-lh-aux); margin-top: 4px; font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
@@ -272,13 +272,13 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 
 /* ── 状态标签 ── */
 .rd-tag { display: inline-flex; align-items: center; gap: 4px; color: var(--tone); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; white-space: nowrap; }
-.rd-tag[data-filled] { padding: 0 8px; border-radius: var(--rd-radius-tag); background: var(--tone-pill); }
+.rd-tag[data-filled] { height: 22px; padding: 0 8px; border-radius: var(--rd-radius-tag); background: var(--tone-pill); font-size: 12px; line-height: 22px; font-weight: 600; }
 /* ── 提示图标和气泡（DP-06）：解释性文字都收在这里，图标紧挨着被解释的东西，全站一个样子 ── */
 .rd-explain { display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: 20px; height: 20px; margin: 0; padding: 0; border: 0; border-radius: 10px; background: none; color: inherit; font: inherit; vertical-align: middle; cursor: pointer; }
 .rd-explain[data-term] { min-width: 0; height: auto; border-radius: 0; border-bottom: 1px dashed var(--rd-text-3); vertical-align: baseline; cursor: help; }
 .rd-explain-mark { flex: none; color: var(--rd-text-3); opacity: .8; }
 .rd-explain:hover .rd-explain-mark, .rd-explain:focus-visible .rd-explain-mark, .rd-explain[data-state="open"] .rd-explain-mark { color: var(--rd-text-2); opacity: 1; }
-.rd-pop { z-index: var(--rd-z-pop); max-width: 340px; padding: 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }  /* 正文写满行宽再换行，不拉平行长（VS-105、08 DT-09）；末行孤字靠缩短文字或 .rd-keep 解决 */
+.rd-pop { z-index: var(--rd-z-pop); max-width: 340px; padding: 12px 14px; border-radius: var(--rd-r-tile); background: var(--rd-surface); border: 1px solid var(--rd-border-strong); color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }  /* 正文写满行宽再换行，不拉平行长（VS-105、08 DT-09）；末行孤字靠缩短文字或 .rd-keep 解决 */
 .rd-pop p { margin: 0; }
 .rd-pop p + p { margin-top: 8px; }
 .rd-pop-rows { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; margin: 0; }
@@ -286,7 +286,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-pop-rows dt { color: var(--rd-text-3); white-space: nowrap; }
 .rd-pop-rows dd { margin: 0; color: var(--rd-text-2); overflow-wrap: anywhere; }
 .rd-pop-rows dd b { font-weight: 500; color: var(--rd-text); }
-.rd-tip { z-index: var(--rd-z-pop); max-width: 280px; padding: 4px 8px; border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }  /* 提示里的完整哈希、地址是一整串，不断开会伸出提示框和窗口（TX-29） */
+.rd-tip { z-index: var(--rd-z-pop); max-width: 300px; padding: 6px 10px; border-radius: var(--rd-radius-control); background: var(--rd-surface); border: 1px solid var(--rd-border-strong); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); overflow-wrap: anywhere; }  /* 提示里的完整哈希、地址是一整串，不断开会伸出提示框和窗口（TX-29） */
 /* 按钮提示由键盘 Tab 打开时不接指针，连同 Radix 的定位外壳：盖住旁边的按钮也不挡鼠标那一下（BUG-885）。悬停打开的照常能移上去（WCAG 1.4.13）。 */
 /* 弹窗开着时 Radix 会在提示上写行内 pointer-events: auto，这里要压过它。 */
 .rd-tip[data-keyboard], [data-radix-popper-content-wrapper]:has(> .rd-tip[data-keyboard]) { pointer-events: none !important; }
@@ -295,43 +295,38 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 /* ── 页内页签 ── */
 .rd-tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 /* 第一层页签：凹下去的槽里一排按钮，选中的是凸起的按钮（上亮下暗的面、细边、轻投影、上沿高光，VS-74）。按钮和输入框同高 32（VS-63），槽四周留 3px。只认 PageTabs 的 tablist，F4 拿 .rd-tabs 包卡片的不算 */
-.rd-tabs[role="tablist"]:not(.rd-tabs-sub) { gap: 4px; width: fit-content; max-width: 100%; padding: 3px; border-radius: calc(var(--rd-radius-control) + 3px); background: var(--rd-tab-track); box-shadow: var(--rd-tab-track-shadow); }
-.rd-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: var(--rd-control-h); padding: 0 16px 0 22px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; cursor: pointer; }
-.rd-tab[aria-selected="true"] { background: var(--rd-tab-raised); box-shadow: var(--rd-tab-raised-shadow); color: var(--rd-text); font-weight: 500; }
-.rd-tab[aria-selected="true"]::before { content: ""; position: absolute; top: 50%; left: 9px; width: 6px; height: 6px; margin-top: -3px; border-radius: 50%; background: var(--rd-brand-ink); }  /* 点放在留白里，不占宽度，切页签时后面的字不跳 */
+.rd-tabs[role="tablist"]:not(.rd-tabs-sub) { gap: 2px; width: fit-content; max-width: 100%; padding: 3px; border-radius: 10px; background: var(--rd-tab-track); box-shadow: var(--rd-tab-track-shadow); }  /* v3.1：浅底槽，选中项抬起一块（同首页时段切换） */
+.rd-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: calc(var(--rd-control-h) - 2px); padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background-color .14s, color .14s; }
+.rd-tab[aria-selected="true"] { background: var(--rd-tab-raised); box-shadow: var(--rd-tab-raised-shadow); color: var(--rd-seg-active-fg); font-weight: 600; }  /* 选中靠抬起的面、加粗和深字三样，不只靠颜色 */
 .rd-tab:disabled { opacity: .45; cursor: not-allowed; }
-.rd-tab-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); color: var(--rd-warn); }
+.rd-tab-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); font-weight: 600; color: var(--rd-amber-deep); }  /* 待办数落在浅底槽上：橙黄不到 4.5:1，用深一档的琥珀 */
 .rd-tab-count[data-tone="neutral"] { color: var(--rd-text-2); }
-.rd-tab-count[data-zero] { color: var(--rd-text-3); }
+.rd-tab-count[data-zero] { color: var(--rd-text-2); }  /* 底槽上弱文字够不到 4.5:1，0 用次文字 */
 @media (hover: hover) and (pointer: fine) { .rd-tab:not(:disabled):not([aria-selected="true"]):hover { background: var(--rd-tab-hover); color: var(--rd-text); } }
 /* 第二层页签：下划线式（Ant Design Tabs 默认 line），页签间距 32，整排下面一条细线，选中项 2px 品牌色下划线。 */
 .rd-tabs-sub { gap: 0 32px; box-shadow: inset 0 -1px 0 var(--rd-line); }
-.rd-tabs-sub .rd-tab { height: 40px; padding: 0; border-radius: 0; }
-.rd-tabs-sub .rd-tab[aria-selected="true"] { background: none; box-shadow: inset 0 -2px 0 var(--rd-brand-ink); }
-.rd-tabs-sub .rd-tab[aria-selected="true"]::before { content: none; }
+.rd-tabs-sub .rd-tab { height: 40px; padding: 0; border-radius: 0; font-size: 14px; }
+.rd-tabs-sub .rd-tab[aria-selected="true"] { background: none; box-shadow: inset 0 -2px 0 var(--rd-brand-ink); color: var(--rd-text); }
 .rd-tabs-sub .rd-tab:focus-visible { outline-offset: -2px; }
 @media (hover: hover) and (pointer: fine) { .rd-tabs-sub .rd-tab:not(:disabled):not([aria-selected="true"]):hover { background: none; color: var(--rd-text); } }
 
 /* ── 状态分段 ── */
 /* 状态分段和时间窗也放在同样的底槽里，和旁边带左标签的筛选分得开；选中项是控件灰底，和页签的选中底加品牌色点分得开 */
-.rd-segs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: fit-content; max-width: 100%; padding: 2px; border-radius: var(--rd-radius-control); background: var(--rd-panel); box-shadow: inset 0 0 0 1px var(--rd-line); }
-.rd-seg { display: inline-flex; align-items: center; gap: 8px; height: calc(var(--rd-control-h) - 4px); padding: 0 12px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; cursor: pointer; }
-.rd-seg[aria-checked="true"] { background: var(--rd-control); color: var(--rd-text); font-weight: 500; }
+.rd-segs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; border-radius: 10px; background: var(--rd-seg-track); }  /* v3.1：浅底槽无边，选中项抬起（首页时段切换同一写法） */
+.rd-seg { display: inline-flex; align-items: center; gap: 7px; height: calc(var(--rd-control-h) - 6px); padding: 0 11px; border: 0; border-radius: 7px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: var(--rd-text-note); font-weight: 500; cursor: pointer; transition: background-color .14s, color .14s; }
+.rd-seg[aria-checked="true"] { background: var(--rd-seg-active-bg); box-shadow: var(--rd-seg-shadow); color: var(--rd-seg-active-fg); font-weight: 600; }
 .rd-seg:disabled { opacity: .45; cursor: not-allowed; }
 .rd-seg-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
-.rd-seg-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); font-weight: 400; color: var(--rd-text-3); }
-@media (hover: hover) and (pointer: fine) { .rd-seg:not(:disabled):not([aria-checked="true"]):hover { background: var(--rd-hover); color: var(--rd-text); } }
+.rd-seg-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-note); font-weight: 500; color: var(--rd-text-2); }  /* 底槽上弱文字够不到 4.5:1 */
+@media (hover: hover) and (pointer: fine) { .rd-seg:not(:disabled):not([aria-checked="true"]):hover { background: transparent; color: var(--rd-text); } }
 /* 表单字段里的分段是一组二选一的控件：有底槽、浅色下一圈描边、选中项抬起，和指标头的分段同一写法（Ant Design Segmented）。比列表上方的底槽深一档 */
-.rd-form-field .rd-segs { justify-self: start; width: fit-content; max-width: 100%; gap: 2px; padding: 2px; border-radius: var(--rd-radius-control); background: var(--rd-bg); }
-.rd-form-field .rd-seg { height: calc(var(--rd-control-h) - 4px); }
-.rd-form-field .rd-seg[aria-checked="true"] { background: var(--rd-control); }
-:root[data-theme="light"] .rd-form-field .rd-segs { background: var(--rd-panel-inner); box-shadow: inset 0 0 0 1px var(--rd-line); }
-:root[data-theme="light"] .rd-form-field .rd-seg[aria-checked="true"] { background: var(--rd-panel); box-shadow: 0 1px 2px rgba(0, 0, 0, .08), 0 0 0 1px var(--rd-line); }
+.rd-form-field .rd-segs { justify-self: start; width: fit-content; max-width: 100%; }
+.rd-form-field .rd-seg { height: calc(var(--rd-control-h) - 6px); font-size: 14px; }
 @media (hover: hover) and (pointer: fine) { .rd-form-field .rd-seg:not(:disabled):not([aria-checked="true"]):hover { background: transparent; } }
 
 /* ── 折叠组 ── */
 .rd-fold { background: var(--rd-panel); border-radius: var(--rd-radius-panel); }
-.rd-fold:not([data-inset]) { box-shadow: inset 0 0 0 1px var(--rd-line); }
+.rd-fold:not([data-inset]) { box-shadow: inset 0 0 0 1px var(--rd-line), var(--rd-shadow-card); }
 /* 表单中的折叠和字段共用左边线；边界常显，深浅主题相同。 */
 .rd-modal-body .rd-stack > .rd-fold:not([data-inset]) > summary { padding-left: 12px; padding-right: 12px; }
 /* 面板和抽屉里的折叠不再套底，用一条线分开（VS-72）。 */
@@ -394,14 +389,17 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
   linear-gradient(to right, var(--rd-table-edge), transparent) left / 10px calc(100% - 2px) no-repeat scroll,  /* 比遮盖层矮 2px：行高带小数时影子会在表底漏一截细线 */
   linear-gradient(to left, var(--rd-table-edge), transparent) right / 10px calc(100% - 2px) no-repeat scroll; }
 .rd-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-variant-numeric: tabular-nums; }
-.rd-table th { padding: var(--rd-cell-pad-y) var(--rd-cell-pad); background: var(--rd-panel); color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; text-align: left; white-space: nowrap; }
+.rd-table th { padding: 8px 10px; background: var(--rd-panel); color: var(--rd-text-3); font-size: 12px; line-height: var(--rd-lh-aux); font-weight: 500; text-align: left; white-space: nowrap; }  /* v3.1：表头 34 高、12px 500；行 10px 上下，两行格子约 56 */
+/* 分组表头（页面自己写两行 thead 时）：上一行是组名，11px 600，带一道 2px 的组底线；组名之间留缝。 */
+.rd-table thead tr:not(:last-child) th { position: relative; padding-top: 6px; padding-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
+.rd-table thead tr:not(:last-child) th[colspan]:not(:empty)::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--rd-border); }
 .rd-table :is(th, td):first-child { padding-left: 0; }
 .rd-table :is(th, td):last-child { padding-right: 0; }
 .rd-panel[data-flush] > .rd-table-scroll .rd-table :is(th, td):first-child { padding-left: var(--rd-panel-pad-x); }
 .rd-panel[data-flush] > .rd-table-scroll .rd-table :is(th, td):last-child { padding-right: var(--rd-panel-pad-x); }
 .rd-th-inner { display: inline-flex; align-items: center; gap: 4px; }
 .rd-th-icon { color: var(--tone); }
-.rd-table td { padding: var(--rd-cell-pad-y) var(--rd-cell-pad); border-top: 1px solid var(--rd-line); color: var(--rd-text); vertical-align: middle; }  /* 格子不填底，滚动区两侧的影子才透得出来；固定列另填 */
+.rd-table td { padding: 10px; border-top: 1px solid var(--rd-line); color: var(--rd-text); vertical-align: middle; }  /* 格子不填底，滚动区两侧的影子才透得出来；固定列另填 */
 .rd-table :is(th, td)[data-align="right"] { text-align: right; }
 .rd-table th[data-align="right"] { font-feature-settings: "halt"; }  /* 「金额（USDT）」的全角括号自带半格留白，不收掉字和下面的数字差 8px */
 .rd-table :is(th, td)[data-sticky="start"] { position: sticky; left: 0; z-index: 1; }
@@ -435,11 +433,11 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-table th[data-control] { width: 1px; padding-right: 0; }
 /* 勾选框（CP-59）：原生 input 管键盘和读屏，外观取 Ant Design Checkbox：16px、圆角 4、1px 边，选中实底加勾，半选是方块。
    列表里的 .rd-check、列选择、确认框里的原生勾选同一个样子；选择器写全，才压得过 .dkpage .field 的旧规则。 */
-:is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]) { appearance: none; position: relative; flex: none; box-sizing: border-box; width: 16px; height: 16px; padding: 0; border: 1px solid var(--rd-control-line); border-radius: var(--rd-radius-tag); background: transparent; vertical-align: middle; cursor: pointer; }
+:is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]) { appearance: none; position: relative; flex: none; box-sizing: border-box; width: 16px; height: 16px; padding: 0; border: 1.5px solid var(--rd-control-line); border-radius: 5px; background: var(--rd-surface); vertical-align: middle; cursor: pointer; }
 .rd-check { margin: 0; }
 :is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]):is(:checked, :indeterminate) { border-color: var(--rd-brand-ink); background: var(--rd-brand-ink); }
-:is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]):checked::after { content: ""; position: absolute; top: 1px; left: 4.5px; box-sizing: border-box; width: 5px; height: 9px; border: solid var(--rd-panel); border-width: 0 2px 2px 0; transform: rotate(45deg); }
-:is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]):indeterminate::after { content: ""; position: absolute; inset: 3px; background: var(--rd-panel); }
+:is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]):checked::after { content: ""; position: absolute; top: .5px; left: 4px; box-sizing: border-box; width: 5px; height: 9px; border: solid var(--rd-panel); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+:is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]):indeterminate::after { content: ""; position: absolute; top: 5.25px; left: 2.5px; right: 2.5px; height: 2px; border-radius: 1px; background: var(--rd-panel); }
 :is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]):disabled { border-color: var(--rd-line-strong); background: var(--rd-disabled-bg); cursor: not-allowed; }
 :is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]):disabled:checked::after { border-color: var(--rd-text-disabled); }
 @media (hover: hover) and (pointer: fine) { :is(.rd-check, .rd-col-option input, .rd-modal.rd-confirm .field input[type="checkbox"]):not(:disabled):hover { border-color: var(--rd-brand-ink); } }
@@ -484,7 +482,10 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-filter { display: flex; flex-direction: column; gap: 12px; }
 .rd-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rd-filter-grow { flex: 1 1 240px; min-width: 200px; }
-.rd-filter-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; padding: 16px; border-radius: var(--rd-radius-panel); background: var(--rd-panel); }
+.rd-filter-more { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; padding: 16px; border-radius: var(--rd-r-tile); background: var(--rd-panel); box-shadow: inset 0 0 0 1px var(--rd-line); }
+/* 筛选条在外卡里时是第 2 层色阶舱：浅底、无框、12 圆角（v3.1 列表样板 .fbar）；在页面底上时不加底，控件直接排。 */
+.rd-panel .rd-filter-row:not(.rd-filter-more *) { padding: 8px; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.rd-panel .rd-filter-more { background: var(--rd-surface-subtle); box-shadow: none; }
 .rd-filter-more[hidden] { display: none; }
 .rd-filter-more > [data-wide] { grid-column: span 2; }  /* 日期一对放不进 200 宽的一列 */
 .rd-filter-more-clear { align-self: end; display: flex; }  /* 「清除更多筛选」贴格子底部，和同一行输入框同一底线；按钮和输入框都是 32 高（00 对齐、VS-63） */
@@ -502,40 +503,38 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-filter-end { margin-left: auto; display: flex; align-items: center; gap: 8px; }
 .rd-filter-sort { margin-left: auto; }  /* 没有搜索框占满这一行时，排序靠右，这一行才铺得开 */
 .rd-filter-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.rd-chip { display: inline-flex; align-items: center; gap: 4px; height: var(--rd-control-h-sm); padding: 0 4px 0 8px; border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); color: var(--rd-text-2); font-size: var(--rd-text-aux); }
+.rd-chip { display: inline-flex; align-items: center; gap: 4px; height: var(--rd-control-h-sm); padding: 0 4px 0 9px; border-radius: var(--rd-r-pill); background: var(--rd-surface); color: var(--rd-text-2); font-size: var(--rd-text-note); box-shadow: inset 0 0 0 1px var(--rd-border); }  /* 条件胶囊：白底细边（v3.1 .win），在页面底和色阶舱上都分得开 */
 .rd-chip-x { display: inline-grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: var(--rd-text-3); cursor: pointer; }
-/* 浅色下条件条底 #F3F4F7 落在 #F2F3F6 的页面上看不出边，加一道和面板一样的 1px 边，一枚一枚分得开（VS-94 第 3 条）。 */
-:root[data-theme="light"] .rd-chip { box-shadow: inset 0 0 0 1px var(--rd-line); }
 .rd-filter-notice { margin: 0; color: var(--rd-warn); }
 .rd-filter-result { margin-left: auto; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .rd-filter-unapplied { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }  /* 紧跟「查询」，和按钮同一行（ST-18） */
 .rd-filter-count { margin-left: auto; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }  /* 筛选行右端的结果数（FilterBar end）；L1 的 .rd-filter-end 是另一样东西 */
 .rd-filter-sort + .rd-filter-count { margin-left: var(--rd-space-2); }
 .rd-field { display: grid; gap: 8px; font-size: var(--rd-text-body); color: var(--rd-text-3); }
-.rd-input { width: 100%; height: var(--rd-control-h); padding: 0 12px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-control); color: var(--rd-text); font: inherit; font-size: 14px; }
+.rd-input { width: 100%; height: var(--rd-control-h); padding: 0 12px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-control); color: var(--rd-text); font: inherit; font-size: 13.5px; }
 .rd-textarea { display: block; height: auto; min-height: 76px; padding: 8px 12px; line-height: var(--rd-lh-body); resize: vertical; field-sizing: content; }  /* 随内容长高，长正文不在外层滚动里再套一层滚动 */
 .rd-input::placeholder { color: var(--rd-text-3); opacity: 1; }
 .rd-input:disabled { background: var(--rd-disabled-bg); color: var(--rd-text-disabled); cursor: not-allowed; }
 .rd-input[readonly] { background: var(--rd-disabled-bg); color: var(--rd-text-2); }  /* 只读写得出值，但看得出不能改（VS-104） */
-.rd-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--rd-control-h); min-width: 120px; padding: 0 8px 0 12px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-control); color: var(--rd-text); font: inherit; font-size: 14px; cursor: pointer; }
+.rd-select { display: inline-flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--rd-control-h); min-width: 120px; padding: 0 10px 0 12px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-control); color: var(--rd-text); font: inherit; font-size: 13.5px; cursor: pointer; }
 .rd-select:disabled { background: var(--rd-disabled-bg); color: var(--rd-text-disabled); cursor: not-allowed; }
 .rd-select[data-placeholder] { color: var(--rd-text-3); }
-.rd-select-content { z-index: var(--rd-z-pop); min-width: var(--radix-select-trigger-width); max-height: var(--radix-select-content-available-height); overflow: hidden; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); }
+.rd-select-content { z-index: var(--rd-z-pop); min-width: var(--radix-select-trigger-width); max-height: var(--radix-select-content-available-height); overflow: hidden; border-radius: var(--rd-r-tile); background: var(--rd-surface); border: 1px solid var(--rd-border-strong); }
 .rd-select-viewport { padding: 4px; }
 .rd-select-label { padding: 8px 12px 4px; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
-.rd-select-item { position: relative; display: flex; align-items: center; min-height: var(--rd-control-h); padding: 0 32px 0 12px; border-radius: var(--rd-radius-tag); color: var(--rd-text); font-size: 14px; cursor: pointer; outline: none; user-select: none; }
-.rd-select-item[data-highlighted] { background: var(--rd-control); }
+.rd-select-item { position: relative; display: flex; align-items: center; min-height: var(--rd-control-h); padding: 0 32px 0 12px; border-radius: 8px; color: var(--rd-text); font-size: 13.5px; cursor: pointer; outline: none; user-select: none; }
+.rd-select-item[data-highlighted] { background: var(--rd-surface-hover); }
 .rd-select-item[data-disabled] { opacity: .45; cursor: not-allowed; }
 .rd-select-check { position: absolute; right: 8px; display: inline-flex; color: var(--rd-brand-ink); }
 /* 可输可选的下拉（SearchSelect）：框和 Input 一个样子，弹层和 Select 一个样子，宽度跟输入框。 */
 .rd-search-select { position: relative; min-width: 0; }
 .rd-search-select .rd-input { padding-right: 32px; }
 .rd-search-select-icon { position: absolute; top: 50%; right: 10px; display: inline-flex; color: var(--rd-text-3); transform: translateY(-50%); pointer-events: none; }
-.rd-search-pop { z-index: var(--rd-z-pop); width: var(--radix-popover-trigger-width); max-height: min(320px, var(--radix-popover-content-available-height)); overflow-y: auto; padding: 4px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); }
+.rd-search-pop { z-index: var(--rd-z-pop); width: var(--radix-popover-trigger-width); max-height: min(320px, var(--radix-popover-content-available-height)); overflow-y: auto; padding: 4px; border-radius: var(--rd-r-tile); background: var(--rd-surface); border: 1px solid var(--rd-border-strong); }
 /* 候选行按内容换行撑高、不截断（CP-58 M3-H08）；一行时 22 + 上下 4 不到 32，仍由 min-height 定成 32，和原来一样高。
    名称和右侧弱字放在同一组里：一行放得下时弱字贴右，放不下时弱字换到名称下面，名称不被挤成一字一行；打勾留在右边。 */
-.rd-search-option { display: flex; align-items: center; gap: 12px; min-height: var(--rd-control-h); padding: 4px 12px; border-radius: var(--rd-radius-tag); color: var(--rd-text); font-size: 14px; line-height: var(--rd-lh-body); cursor: pointer; user-select: none; }
-.rd-search-option[data-active] { background: var(--rd-control); }
+.rd-search-option { display: flex; align-items: center; gap: 12px; min-height: var(--rd-control-h); padding: 4px 12px; border-radius: 8px; color: var(--rd-text); font-size: 14px; line-height: var(--rd-lh-body); cursor: pointer; user-select: none; }
+.rd-search-option[data-active] { background: var(--rd-surface-hover); }
 .rd-search-option[aria-disabled="true"] { color: var(--rd-text-disabled); cursor: not-allowed; }
 .rd-search-option-text { display: flex; flex: 1 1 auto; flex-wrap: wrap; align-items: baseline; gap: 0 12px; min-width: 0; }
 .rd-search-option-label { flex: 1 1 auto; min-width: 0; overflow-wrap: anywhere; }
@@ -558,14 +557,14 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-drawer-head { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 16px 16px 12px 20px; border-bottom: 1px solid var(--rd-line); }  /* 内容滚到头下面时有条线，不切成半行（Ant Design Drawer 默认） */
 .rd-drawer-heading { flex: 1; min-width: 0; }
 .rd-drawer-title-row { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.rd-drawer-title { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-text); }
+.rd-drawer-title { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 700; letter-spacing: -.01em; color: var(--rd-text); }
 .rd-drawer-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .rd-drawer-sub [data-mono] { font-family: var(--rd-font-mono); overflow-wrap: anywhere; }  /* 长单号等宽；页面在「:」后放 <wbr>，先在段落之间换行，一段太长才从中间断 */
 .rd-drawer-ref { flex: 1 1 100%; min-width: 0; }  /* 单号和复制按钮一行，状态标签另起一行 */
 .rd-drawer-ref > .rd-iconbtn { margin-left: 4px; vertical-align: middle; }
 .rd-drawer-tools { flex: none; display: inline-flex; align-items: center; gap: 2px; }
 .rd-drawer-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px 20px 20px; display: flex; flex-direction: column; gap: 12px; }
-.rd-drawer-foot { flex: none; padding: 12px 20px; background: var(--rd-panel-inner); }
+.rd-drawer-foot { flex: none; padding: 12px 20px; border-top: 1px solid var(--rd-line); background: var(--rd-panel); }
 .rd-decision { display: flex; align-items: center; gap: 8px; }
 .rd-decision-note { margin: 0 0 8px; color: var(--rd-text); }  /* 现在不能做的原因是给人看的结论，不是辅助文字（DP-03、VS-108） */
 .rd-decision-note .rd-explain { margin-left: 4px; }
@@ -583,7 +582,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-modal-head { flex: none; display: flex; align-items: flex-start; gap: 12px; padding: 16px 16px 12px 20px; }
 .rd-modal-head > .rd-iconbtn { flex: none; margin-top: -2px; }
 .rd-modal-heading { flex: 1; min-width: 0; padding-top: 2px; }
-.rd-modal-title { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-text); }
+.rd-modal-title { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 700; letter-spacing: -.01em; color: var(--rd-text); }
 .rd-modal-title .rd-explain { margin-left: 4px; }
 .rd-modal-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-top: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .rd-modal-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 16px; }
@@ -597,7 +596,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 [aria-labelledby^="cnf-"] > .rd-dialog-feedback { margin: 12px 0; }
 /* 框里的句子是给人读的，次文字；关键信息区的底框里自动带，确认框和折叠里的不再套（VS-100、VS-105）。 */
 :where(.rd-modal-body) p { margin: 0; color: var(--rd-text-2); }
-.rd-modal-body .rd-facts:not(.rd-confirm-facts *, .rd-fold *) { padding: 12px 16px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
+.rd-modal-body .rd-facts:not(.rd-confirm-facts *, .rd-fold *) { padding: 12px 16px; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); }
 .rd-modal-foot { flex: none; display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; background: var(--rd-panel-inner); border-radius: 0 0 var(--rd-radius-panel) var(--rd-radius-panel); }
 .rd-modal-esc { flex: 1 1 auto; align-self: center; min-width: 0; margin: 0 auto 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }  /* 打过字后第一次按 Esc 的轻提示，排在按钮左边，不挤动内容 */
 
@@ -745,8 +744,8 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-head-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 .rd-head-titles { min-width: 0; }
 .rd-head-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-.rd-head-title { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 600; color: var(--rd-text); }
-.rd-head-summary { margin: 4px 0 0; max-width: 760px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text-2); }
+.rd-head-title { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 700; letter-spacing: -.02em; color: var(--rd-text); }
+.rd-head-summary { margin: 4px 0 0; max-width: 760px; font-size: var(--rd-text-aux); line-height: 20px; color: var(--rd-text-2); }
 .rd-head-actions { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; flex-wrap: wrap; max-width: 100%; min-width: 0; }  /* 右上一行：数据时间、刷新、操作，同组元素之间 8（VS-65），和面板动作、筛选行、弹窗底栏一样；放不下时在这一列里折行，仍贴右 */
 .rd-head-readonly { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); white-space: nowrap; }
 .rd-head-back a { display: inline-flex; align-items: center; gap: 4px; color: inherit; text-decoration: none; }
@@ -771,8 +770,8 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-head-facts [data-mono] { font-family: var(--rd-font-mono); }
 
 /* ── 这页怎么用 ── */
-.rd-guide-entry { --rd-guide-ring: var(--rd-bg); position: relative; display: inline-flex; align-items: center; gap: 4px; height: var(--rd-control-h-sm); padding: 0 8px; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-2); font: inherit; font-size: 13px; cursor: pointer; }
-@media (hover: hover) and (pointer: fine) { .rd-guide-entry:hover { --rd-guide-ring: var(--rd-panel-inner); background: var(--rd-panel-inner); color: var(--rd-text); } }
+.rd-guide-entry { --rd-guide-ring: var(--rd-bg); position: relative; display: inline-flex; align-items: center; gap: 5px; height: var(--rd-control-h-sm); padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: 13px; cursor: pointer; }
+@media (hover: hover) and (pointer: fine) { .rd-guide-entry:hover { --rd-guide-ring: var(--rd-surface-hover); background: var(--rd-surface-hover); color: var(--rd-text); } }
 /* 第一次来：问号右上角一个进行中蓝的小圆点（CP-89）。它不是要处理的事，不用橙黄（VS-22、VS-26）；绝对定位，不挤动标题行；一圈底色把点和问号隔开。 */
 .rd-guide-dot { position: absolute; top: 2px; left: 19px; width: 6px; height: 6px; border-radius: 50%; background: var(--rd-progress); box-shadow: 0 0 0 1.5px var(--rd-guide-ring); pointer-events: none; }
 .rd-guide-section { display: grid; gap: 8px; }
@@ -788,7 +787,7 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-guide-more { display: grid; gap: 8px; margin: 0; padding: 0; color: var(--rd-text-3); list-style: none; }  /* 技术信息是第三层，一句一行，弱文字，字号不小于正文（VS-51） */
 
 /* ── 区块状态 CP-72 ── */
-.rd-block { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); color: var(--rd-text-2); }
+.rd-block { display: flex; flex-direction: column; gap: 4px; padding: 16px; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); color: var(--rd-text-2); }
 .rd-block-title { font-weight: 500; color: var(--rd-text); }
 .rd-block-reason { color: var(--rd-text-2); }
 .rd-block-actions { margin-top: 8px; }
@@ -873,7 +872,7 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-notice-text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .rd-notice-title { font-weight: 500; }
 /* 提示条和告警横幅两套主题一个样子：浅底加同色 1px 边，取 Ant Design Alert 默认。用内阴影，不改尺寸。 */
-:is(.rd-conclusion[data-alarm], .rd-notice) { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tone) 30%, transparent); }
+:is(.rd-conclusion[data-alarm], .rd-notice) { box-shadow: inset 4px 0 0 var(--tone); }  /* v3.1 待办便签：浅色舱、无框，只留左侧 4px 状态色条（DESIGN-CORE 铁律 1） */
 .rd-notice-action { flex: none; display: inline-flex; align-items: center; gap: 8px; }
 /* 正文长、动作多的提示：动作排在正文下面，正文占满整条宽（DT-09）。段落之间 8px。 */
 .rd-notice-action[data-below] { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
@@ -1068,25 +1067,27 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-check-group + .rd-check-group { margin-top: 8px; }
 
 /* ── 分页 ── */
-.rd-pager { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-.rd-panel[data-flush] > .rd-pager { padding: 12px var(--rd-panel-pad-x); }
+.rd-pager { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 0; font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-text-3); }
+.rd-panel[data-flush] > .rd-pager { padding: 12px var(--rd-panel-pad-x) 14px; border-top: 1px solid var(--rd-line); }
 .rd-pager-range { font-variant-numeric: tabular-nums; }
 .rd-pager-tools { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 .rd-pager-size { display: inline-flex; }
-.rd-pager .rd-select { height: var(--rd-control-h-sm); }
+.rd-pager .rd-select { height: 28px; border-radius: 8px; }
 
 /* ── 批量操作条 ── */
-.rd-batch { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; min-height: var(--rd-control-h-lg); padding: 8px var(--rd-panel-pad-x); background: var(--rd-panel-inner); }
-.rd-batch-count { font-weight: 500; color: var(--rd-text); font-variant-numeric: tabular-nums; }
+/* v3.1：勾选后出现的第 2 层浅色舱（选中底、12 圆角、无框），不用黑条；在贴边外卡里左右让出面板边距。 */
+.rd-batch { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; min-height: var(--rd-control-h-lg); padding: 8px 8px 8px 14px; border-radius: var(--rd-r-tile); background: var(--rd-sel-bg); font-size: var(--rd-text-note); color: var(--rd-text-2); }
+.rd-panel[data-flush] > .rd-batch { margin: 0 var(--rd-panel-pad-x) 8px; }
+.rd-batch-count { font-size: var(--rd-text-aux); font-weight: 600; color: var(--rd-text); font-variant-numeric: tabular-nums; }
 .rd-batch-actions { margin-left: auto; display: inline-flex; align-items: center; gap: 8px; }
 
 /* ── 更多操作菜单 ── */
 .rd-menu { display: grid; gap: 2px; min-width: 160px; padding: 4px; }
-.rd-menu-item { display: block; width: 100%; padding: 4px 12px; border: 0; border-radius: var(--rd-radius-tag); background: transparent; color: var(--rd-text); font: inherit; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); text-align: left; cursor: pointer; }
+.rd-menu-item { display: block; width: 100%; padding: 5px 12px; border: 0; border-radius: 8px; background: transparent; color: var(--rd-text); font: inherit; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); text-align: left; cursor: pointer; }
 .rd-menu-item[data-danger] { color: var(--rd-danger); }
 .rd-menu-item[aria-disabled="true"] { color: var(--rd-text-disabled); cursor: not-allowed; }
 .rd-menu-reason { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-@media (hover: hover) and (pointer: fine) { .rd-menu-item:not([aria-disabled="true"]):hover { background: var(--rd-control); } }
+@media (hover: hover) and (pointer: fine) { .rd-menu-item:not([aria-disabled="true"]):hover { background: var(--rd-surface-hover); } }
 
 /* ── 内联提示 ── */
 
@@ -1418,41 +1419,38 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 /* 主题选择（顶栏、登录页）：只有图标的左右两侧选择，滑槽有底色，左太阳浅色、右月亮深色，滑块停在已选的一侧，那一侧的图标亮、另一侧弱一档。
    滑块位置和图标明暗按 <html data-theme> 定，不跟 React 状态：首屏脚本先设好属性，加载时滑块就在对的一侧，不会滑一下。
    高 32（--rd-control-h），圆角和顶栏其它控件一样 8，滑块 6；焦点环画在整条滑槽外 2px（焦点总在已选项上，滑块标出是哪一侧）。减少动效时 globals.css 的全局规则把过渡压到 0.01ms，看起来直接到位。 */
-.rd-theme { position: relative; display: inline-grid; flex: none; grid-template-columns: 1fr 1fr; width: 60px; height: var(--rd-control-h); padding: 2px; border-radius: var(--rd-radius-panel); background: var(--rd-panel-inner); }
+.rd-theme { position: relative; display: inline-grid; flex: none; grid-template-columns: 1fr 1fr; width: 64px; height: var(--rd-control-h); padding: 3px; border-radius: 10px; background: var(--rd-seg-track); }
 .rd-theme button { position: relative; display: grid; place-items: center; padding: 0; border: 0; border-radius: var(--rd-radius-control); background: transparent; color: var(--rd-text-3); cursor: pointer; }
 .rd-theme button[aria-checked="true"] { cursor: default; }
-.rd-theme-thumb { position: absolute; top: 2px; left: 2px; width: calc(50% - 2px); height: calc(100% - 4px); border-radius: var(--rd-radius-control); background: var(--rd-panel); box-shadow: 0 0 0 1px var(--rd-line-strong); transform: translateX(100%); transition: transform .16s ease-out; }
+.rd-theme-thumb { position: absolute; top: 3px; left: 3px; width: calc(50% - 3px); height: calc(100% - 6px); border-radius: 7px; background: var(--rd-seg-active-bg); box-shadow: var(--rd-seg-shadow); transform: translateX(100%); transition: transform .16s ease-out; }
 .rd-theme svg { transition: color .16s; }
 :root:not([data-theme="light"]) .rd-theme-moon, :root[data-theme="light"] .rd-theme-sun { color: var(--rd-text); }
 :root[data-theme="light"] .rd-theme-thumb { transform: none; }
-:root[data-theme="light"] .rd-theme { box-shadow: inset 0 0 0 1px var(--rd-line); }  /* 浅色的滑槽底和页面几乎一样，加 1px 边才看得出（VS-94） */
 .rd-theme:has(> button:focus-visible) { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
 .rd-theme > button[role="radio"]:focus-visible { outline: none; }  /* 环画在整条上；压过顶栏按钮的内缩焦点环 */
 @media (hover: hover) and (pointer: fine) { .rd-theme button:hover { color: var(--rd-text-2); } }
 .rd-theme[data-floating] { position: fixed; top: 16px; right: 16px; z-index: 1; }
 
-/* 浅色主题（VS-94）：白面板在浅灰页面上加 1px 边，用内阴影，不改尺寸。 */
-:root[data-theme="light"] :is(.rd-panel:not([data-plain]), .rd-stats, .rd-metric, .rd-fold:not([data-inset]), .rd-conclusion:not([data-alarm]), .rd-control-card, .rd-control-batch) { box-shadow: inset 0 0 0 1px var(--rd-line); }
-:root[data-theme="light"] .rd-panel > .rd-conclusion:not([data-alarm]) { box-shadow: none; }
+/* 外卡描边（DESIGN-CORE v3.1 铁律 1）：两套主题第 1 层外卡都是 1px 细边加轻投影，用内阴影画边，不改尺寸；卡里的第 2 层一律无边。 */
+:is(.rd-panel:not([data-plain]), .rd-stats, .rd-metric, .rd-fold:not([data-inset]), .rd-conclusion:not([data-alarm]), .rd-control-card, .rd-control-batch) { box-shadow: inset 0 0 0 1px var(--rd-line), var(--rd-shadow-card); }
+:is(.rd-panel, .rd-drawer, .rd-modal) :is(.rd-stats, .rd-metric, .rd-conclusion:not([data-alarm]), .rd-control-card, .rd-control-batch) { box-shadow: none; }
+.rd-panel > .rd-conclusion:not([data-alarm]) { box-shadow: none; }
 /* 结论和汇总带合成的卡：边线画在整张卡外圈，对接处不画；注意、危险的上半部分自带语气描边，它的底边就是两部分的分界。 */
-:root[data-theme="light"] .rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 1px 0 var(--rd-line); }
-:root[data-theme="light"] .rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 -1px 0 var(--rd-line); }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *):not([data-alarm]):has(+ .rd-stats:not([data-cards])) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 1px 0 var(--rd-line); }
+.rd-conclusion:not(.rd-panel:not([data-plain]) *, .rd-drawer *, .rd-modal *) + .rd-stats:not([data-cards]) { box-shadow: inset 1px 0 0 var(--rd-line), inset -1px 0 0 var(--rd-line), inset 0 -1px 0 var(--rd-line), var(--rd-shadow-card); }
 /* 一格一张卡时边线画在每张卡上，不画在整条上；用 outline，选中底和悬停底盖不住它。 */
-:root[data-theme="light"] .rd-stats[data-cards] { box-shadow: none; }
-:root[data-theme="light"] .rd-stats[data-cards] > .rd-stat { outline: 1px solid var(--rd-line); outline-offset: -1px; }
+.rd-stats[data-cards] { box-shadow: none; }
+.rd-stats[data-cards] > .rd-stat { outline: 1px solid var(--rd-line); outline-offset: -1px; }
 /* 贴边表格的面板：表头底会盖住内阴影，边线改画在最上层。 */
-:root[data-theme="light"] .rd-panel[data-flush] { position: relative; }
-:root[data-theme="light"] .rd-panel[data-flush]::after { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--rd-line); pointer-events: none; }  /* 压过固定列（z-index 1），边线才不断 */
-/* 浅色次按钮浅底描边：十几个「调整」和分页按钮排在一起不压过红色紧急按钮（novice-2）；主按钮、危险按钮、弱按钮不变。 */
-:root[data-theme="light"] .rd-btn[data-variant="secondary"]:not(:disabled):not([aria-disabled="true"]) { background: var(--rd-panel-inner); box-shadow: inset 0 0 0 1px var(--rd-line-strong); }
-@media (hover: hover) and (pointer: fine) { :root[data-theme="light"] .rd-btn[data-variant="secondary"]:not(:disabled):not([aria-disabled="true"]):hover { background: var(--rd-control); } }
-/* 浅色输入框白底加 1px 描边，悬停描边深一档（Ant Design Input 默认）。只靠 #E8EAEF 填充时，放在浅灰块上几乎看不出框（D6 复查约 1.1:1）。
+.rd-panel[data-flush] { position: relative; }
+.rd-panel[data-flush]::after { content: ""; position: absolute; inset: 0; z-index: 2; border-radius: inherit; box-shadow: inset 0 0 0 1px var(--rd-line); pointer-events: none; }  /* 压过固定列（z-index 1），边线才不断 */
+/* 输入框白底（深色是外卡同一个面）加 1px 描边，悬停描边深一档（v3.1 样板 .inp/.sel，两套主题同一写法）。
    禁用和只读保留各自的灰底，描边照样有；填错时只留橙黄或红的外框，不叠两道线。主题选择器包在 :where 里，和 .rd-input 本身同一档，
    页面自己改过底色的控件（比如透明底的下拉）照旧。 */
-:where(:root[data-theme="light"]) :is(.rd-input, .rd-select) { box-shadow: inset 0 0 0 1px var(--rd-line-strong); }
-:where(:root[data-theme="light"]) :is(.rd-input, .rd-select):where(:not(:disabled):not([readonly])) { background: var(--rd-panel); }
-@media (hover: hover) and (pointer: fine) { :where(:root[data-theme="light"]) :is(.rd-input, .rd-select):where(:not(:disabled):not([readonly]):not([aria-invalid="true"])):hover { box-shadow: inset 0 0 0 1px var(--rd-control-line); } }
-:where(:root[data-theme="light"]) :is(.rd-input, .rd-select)[aria-invalid="true"] { box-shadow: none; }
+:where(:root) :is(.rd-input, .rd-select) { box-shadow: inset 0 0 0 1px var(--rd-line-strong); }
+:where(:root) :is(.rd-input, .rd-select):where(:not(:disabled):not([readonly])) { background: var(--rd-panel); }
+@media (hover: hover) and (pointer: fine) { :where(:root) :is(.rd-input, .rd-select):where(:not(:disabled):not([readonly]):not([aria-invalid="true"])):hover { box-shadow: inset 0 0 0 1px var(--rd-control-line); } }
+:where(:root) :is(.rd-input, .rd-select)[aria-invalid="true"] { box-shadow: none; }
 /* 确认框里旧写法的字段（理由框、业务表单）同样。 */
 :root[data-theme="light"] .rd-modal.rd-confirm :is(.field textarea, .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .fld) { box-shadow: inset 0 0 0 1px var(--rd-line-strong); }
 :root[data-theme="light"] .rd-modal.rd-confirm :is(.field textarea, .field input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), .fld):not(:disabled):not([readonly]) { background: var(--rd-panel); }
@@ -1596,9 +1594,6 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 
 /* 列表按信息类别分色（06 VS-17）：只加在格子里的数字或短词上，单位、笔数、「—」「无」不加。值是 0 时再加 rd-cat-zero，用同色淡一档，整列是 0 也认得出类别。
    放在文件末尾，盖过同优先级的 .rd-weak、.rd-cell-sub。 */
-.rd-cat-hold { color: var(--rd-role-1); }
-.rd-cat-flow { color: var(--rd-role-2); }
-.rd-cat-level { color: var(--rd-role-3); }
-.rd-cat-hold.rd-cat-zero { color: color-mix(in oklab, var(--rd-role-1) 55%, var(--rd-text-3)); }
-.rd-cat-flow.rd-cat-zero { color: color-mix(in oklab, var(--rd-role-2) 55%, var(--rd-text-3)); }
-.rd-cat-level.rd-cat-zero { color: color-mix(in oklab, var(--rd-role-3) 55%, var(--rd-text-3)); }
+/* DESIGN-CORE v3.1 红线 3 取代按类别上色：格子里的普通数量一律中性墨色，0 用弱一档的零值色；类名保留，页面不用改。 */
+:is(.rd-cat-hold, .rd-cat-flow, .rd-cat-level) { color: var(--rd-text); }
+:is(.rd-cat-hold, .rd-cat-flow, .rd-cat-level).rd-cat-zero { color: var(--rd-ink-zero); }
