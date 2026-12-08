@@ -81,7 +81,11 @@ export function ListBand({
           const href = isTabs ? undefined : item.href;
           const interactive = Boolean(href || item.onSelect);
           const openLabel = item.openLabel ?? (typeof item.label === "string" ? item.label : undefined);
-          const tone = item.tone ?? item.dot ?? "neutral";
+          const isDash = typeof item.value === "string" && item.value.trim() === "—";
+          // 值读不到（「—」）时不显示状态色
+          const muted = (t?: BandTone) => isDash && (t === "ok" || t === "done" || t === "warn" || t === "danger") ? "neutral" : t;
+          const dot = muted(item.dot);
+          const tone = muted(item.tone ?? item.dot) ?? "neutral";
           return (
             <div
               key={item.key}
@@ -107,7 +111,7 @@ export function ListBand({
                 />
               )}
               <div className="d-gtab-hd">
-                {item.dot && <i className="d-gdot" data-tone={item.dot} aria-hidden="true" />}
+                {dot && <i className="d-gdot" data-tone={dot} aria-hidden="true" />}
                 <span className="d-gtab-name">{item.label}</span>
                 {item.explain && (
                   <span className="d-gtab-tip">
