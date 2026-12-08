@@ -986,7 +986,7 @@ function dailyReportAuditDelta(action: string, detail: Record<string, unknown>) 
       const { from, to, rowCount } = detail;
       const range = dailyReportDateRange(from, to);
       if (typeof rowCount !== "number" || !Number.isSafeInteger(rowCount) || rowCount < 0) return "—";
-      return `${range ?? "—"} · ${rowCount.toLocaleString("zh-CN")} 个日行`;
+      return `${range ?? "—"} · ${rowCount.toLocaleString("zh-CN")} 天`;
     }
   }
 }
