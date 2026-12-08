@@ -30,7 +30,7 @@
   color-scheme: dark;
 
   /* 表面 */
-  --rd-bg: #0E0F11;            /* 页面底 */
+  --rd-bg: #0D0E10;            /* 页面底：曜石（DESIGN-CORE v3.1） */
   --rd-bg-sidebar: #131417;    /* 侧栏 */
   --rd-panel: #1A1B1F;         /* 面板 */
   --rd-panel-focal: #1E2026;   /* 唯一焦点面板（深色微亮黑曜石面，绝不复用 --rd-bg 呈抠空洞） */
@@ -185,7 +185,7 @@
   --rd-shadow-focal: 0 1px 2px rgba(16, 24, 40, 0.04), 0 4px 16px rgba(16, 24, 40, 0.06);
 
   /* 表面：面板和侧栏是白，页面底浅灰 */
-  --rd-bg: #F2F3F6;
+  --rd-bg: #F2F3EF;            /* 页面底：暖纸（DESIGN-CORE v3.1） */
   --rd-bg-sidebar: #FFFFFF;
   --rd-panel: #FFFFFF;
   --rd-panel-focal: #FFFFFF;
