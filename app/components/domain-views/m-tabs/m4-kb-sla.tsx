@@ -863,7 +863,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
           </tr></thead>
           <tbody>
             {loading ? <TableLoading columns={tableColumns} rows={FAQ_PAGE_SIZE} />
-              : failed ? <TableMessage columns={tableColumns} role="alert">列表先不显示，读到后再列出。</TableMessage>
+              : failed ? <TableMessage columns={tableColumns} role="status">列表先不显示，读到后再列出。</TableMessage>
                 : visibleFaqs.length === 0 ? <TableMessage columns={tableColumns} role="status">知识库里还没有问答</TableMessage>
                   : pagedFaqs.length === 0 ? <TableMessage columns={tableColumns} role="status">{narrowMessage()} <Button size="sm" onClick={clearFilters}>清除筛选</Button></TableMessage>
                     : pagedFaqs.map((f) => (

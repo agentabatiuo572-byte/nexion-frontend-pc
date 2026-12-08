@@ -414,9 +414,10 @@ function FunnelBody({ onSummary }: { onSummary: (text: string) => void }) {
     if (stage.cvrFromPrev == null || previous.distinctUsers == null || stage.distinctUsers == null || previous.distinctUsers < SMALL_SAMPLE || stage.distinctUsers < SMALL_SAMPLE) return found;
     return !found || stage.cvrFromPrev < found.cvr ? { from: previous.stage, to: stage.stage, cvr: stage.cvrFromPrev } : found;
   }, null);
+  const noRegistrations = data?.reason === "EMPTY_REGISTRATION_DENOMINATOR";
   const conclusion = error ? "读取失败"
     : !data ? "正在加载…"
-      : !data.available || !stages.length ? (data.message ?? "暂无转化数据")
+      : !data.available ? (noRegistrations ? "暂无转化数据" : "当前条件下暂时无法计算")
         : tooFew ? "注册不足 5 人，样本过小"
           : allSmall ? "每一步人数都太少，样本过小"
             : protectedSample ? "部分阶段样本过小，暂不比较流失"
@@ -424,7 +425,13 @@ function FunnelBody({ onSummary }: { onSummary: (text: string) => void }) {
   useEffect(() => { onSummary(conclusion); }, [conclusion, onSummary]);
   if (error) return <BlockState compact state="error" title="用户转化加载失败" detail={error} onRetry={() => void reload()} retrying={loading} />;
   if (!data) return <BlockState compact state="loading" title="正在加载…" />;
-  if (!data.available || !stages.length) return <BlockState compact state="error" title="用户转化暂无数据" detail={data.message ?? "暂无转化数据"} onRetry={() => void reload()} retrying={loading} />;
+  if (!data.available) {
+    if (noRegistrations) return <BlockState compact state="empty" title="当前筛选下没有注册用户" detail={data.message || "有符合条件的注册用户后会显示转化数据。"} />;
+    const title = data.reason === "ACTOR_COVERAGE_INCOMPLETE"
+      ? "部分事件缺少用户或时间，已停止计算"
+      : "当前条件下暂时无法计算";
+    return <BlockState compact state="empty" title={title} detail={data.message || "用户行为数据不完整。"} />;
+  }
   // 结论已经写在折叠标题行，这里不再写一遍（VS-105），只说什么时候会有图。
   if (tooFew || allSmall) return <p className="cc-line" data-muted="">满 5 人的步骤显示人数，不满 5 人的步骤先不显示。</p>;
   return (
