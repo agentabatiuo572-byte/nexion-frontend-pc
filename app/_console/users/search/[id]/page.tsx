@@ -8,10 +8,10 @@
 import { permName } from "@/lib/admin/rbac-labels";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { tabPath } from "@/lib/nav/page-tab-record";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
-import { ArrowDownToLine, ArrowLeft, ArrowUpFromLine, Cpu, FileClock, Lock, Network, RefreshCcw, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, UserCog, UsersRound, Wallet, type LucideIcon } from "lucide-react";
+import { ArrowLeft, ChevronRight, Cpu, FileClock, Lock, Network, RefreshCcw, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, User, UserCog, Wallet, type LucideIcon } from "lucide-react";
 import {
   fetchUser360,
   fetchSupportCustomerFullProfile,
@@ -33,9 +33,11 @@ import {
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
 import { OperationConfirmModal, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
 import { CustomerPhone } from "@/app/components/domain-views/customer-cell";
+import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
+import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { ListTime, KeepText,
-  BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, Notice, PageHeader, Pager, Panel,
-  RdPage, ReleaseModal, SectionNav, Segments, Stat, StatBand, StatusTag, Table, Td, Th, Timeline, Tr, useSectionNav, type SectionNavItem, type StateTone, type TimelineEntry,
+  BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IconTile, IrreversibleTag, Notice, PageHeader, Pager,
+  RdPage, ReleaseModal, Segments, StatusTag, Table, Td, Th, Timeline, Tr, type StateTone, type TimelineEntry,
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
 import { formatD4Subtype } from "@/lib/admin/d4-ledger-display";
@@ -289,12 +291,56 @@ function amountText(value: unknown, asset: unknown = "USDT") {
   return amount === "—" || !unit ? amount : `${amount} ${unit}`;
 }
 
-/** 列表格子里的钱按类别上色（06 VS-17）：hold 持有的钱（金）、flow 往来的钱（青），0 淡一档；「—」和币种弱色。详情字段里的钱仍用正文色（VS-14）。 */
+/** 列表格子里的金额统一 2 位小数，完整未舍入原值放 title 和 aria-label；中性墨色、0 用零值色（DESIGN-CORE 红线 3 / M-04）。 */
 function catAmount(kind: "hold" | "flow", value: unknown, asset: unknown = "USDT") {
-  const amount = amountValue(value);
+  const raw = typeof value === "number" && Number.isFinite(value) ? String(value) : typeof value === "string" ? value.trim() : "";
   const unit = assetText(asset);
-  if (amount === "—") return <span className="rd-weak">—</span>;
-  return <><span className={`rd-cat-${kind}${/^-?0(\.0+)?$/.test(amount) ? " rd-cat-zero" : ""}`}>{amount}</span>{unit && <span className="rd-weak"> {unit}</span>}</>;
+  if (!raw) return <span className="rd-weak">—</span>;
+  const fmt = formatUniformAmount(raw, 2);
+  const fullLabel = unit ? `${fmt.full} ${unit}` : fmt.full;
+  return (
+    <span title={fullLabel} aria-label={fullLabel}>
+      <span className={`rd-cat-${kind}${fmt.zero ? " rd-cat-zero" : ""}`}>{fmt.text}</span>
+      {unit && <span className="rd-weak"> {unit}</span>}
+    </span>
+  );
+}
+
+/** 详情卡与键值条里的大/中数字（照 archetype-detail.html）：整/小数分档、统一 2 位小数、完整未舍入原值放 title 与 aria-label。 */
+function SplitAmount({ value, unit, size = "26", placeholder }: {
+  value: unknown;
+  unit?: string;
+  size?: "44" | "26" | "22" | "18";
+  placeholder?: string;
+}) {
+  if (placeholder === "无权限" || placeholder === "—") {
+    return <span className={`ud-num ud-n${size} ud-num-zero`}><span className={placeholder === "无权限" ? "ud-words" : "i"}>{placeholder}</span></span>;
+  }
+  const raw = typeof value === "number" && Number.isFinite(value) ? String(value) : typeof value === "string" ? value.trim() : "";
+  if (!raw || raw === "—" || raw === "无权限") {
+    const text = raw || "—";
+    return <span className={`ud-num ud-n${size} ud-num-zero`}><span className={text === "无权限" ? "ud-words" : "i"}>{text}</span></span>;
+  }
+  const fmt = formatUniformAmount(raw, 2);
+  const fullLabel = unit ? `${fmt.full} ${unit}` : fmt.full;
+  if (fmt.tiny) {
+    return (
+      <span className={`ud-num ud-n${size}`} title={fullLabel} aria-label={fullLabel}>
+        <span className="lt">{fmt.text}</span>
+        {unit && <span className="u">{unit}</span>}
+      </span>
+    );
+  }
+  const dot = fmt.text.indexOf(".");
+  const intStr = dot >= 0 ? fmt.text.slice(0, dot) : fmt.text;
+  const decStr = dot >= 0 ? fmt.text.slice(dot) : "";
+  return (
+    <span className={`ud-num ud-n${size}${fmt.zero ? " ud-num-zero" : ""}`} title={fullLabel} aria-label={fullLabel}>
+      <span className="i">{intStr}</span>
+      {decStr && <span className="d">{decStr}</span>}
+      {unit && <span className="u">{unit}</span>}
+    </span>
+  );
 }
 
 /** 「状态」列和字段里写「未知」，不写「状态未知」「未知状态」（05 TX-40）；前面没有「状态」二字的地方照旧写全。 */
@@ -326,7 +372,7 @@ function sectionFailed(section: User360Section | null | undefined) {
 }
 
 function referralHeading() {
-  return document.getElementById("hub-referral")?.querySelector<HTMLElement>(":scope > details > summary");
+  return document.getElementById("hub-referral");
 }
 
 const ACCOUNT_STATUS_AUDIT_EVENTS = new Set(["C2_USER_STATUS_CHANGED", "C2_USER_STATUS_CHANGED_BY_K1", "C2_USER_STATUS_RESTORED_BY_K1"]);
@@ -420,7 +466,7 @@ function toAuditEntries(rowsValue: unknown): TimelineEntry[] {
       // 后端只给登录名；系统写的记录写「系统」（TX-32）。
       actor: /^system$/i.test(asText(row.actorUsername, "")) ? "系统" : asText(row.actorUsername, "系统"),
       role: role ? roleLabel(role) : undefined,
-      action: <>{auditEvent(row)}{failed ? " · 失败" : ""} <Explain label="操作说明" content={<><p className="rd-pre">{explanation.event}</p><p className="rd-pre">{explanation.details}</p><p>结果：{explanation.result}</p></>} /></>,
+      action: <Explain label="操作说明" content={<><p className="rd-pre">{explanation.event}</p><p className="rd-pre">{explanation.details}</p><p>结果：{explanation.result}</p></>}>{auditEvent(row)}{failed ? " · 失败" : ""}</Explain>,
       // 成功是常态不写，只留理由和前后状态，一条两行（VS-109）。
       detail: /^success$/i.test(note) ? undefined : note || undefined,
       at: asText(row.createdAt, ""),
@@ -431,13 +477,13 @@ function toAuditEntries(rowsValue: unknown): TimelineEntry[] {
 }
 
 /** 风险标记后端给的是码。账户状态在身份行、案件数在风险案件，这里不重复，有别的标记才写。 */
-function riskFlags(flags: unknown, showsCases: boolean) {
+function riskFlagList(flags: unknown, showsCases: boolean) {
   return (Array.isArray(flags) ? flags : []).map((flag) => {
     const text = asText(flag, "");
     const cases = /^OPEN_RISK_CASES:(\d+)$/.exec(text);
     if (cases) return showsCases ? "" : `${cases[1]} 个风险案件未关闭`;
     return text in STATUS_LABEL ? "" : text;
-  }).filter(Boolean).join(" · ") || "无";
+  }).filter(Boolean);
 }
 
 /** 支付商撤销状态的显示名（BUG-762，02 OP-85、05 TX-32）。后端只写 PENDING、CONFIRMED、FAILED；没见过的值不猜，「支付商撤销状态」字段里写「未知」（03 ST-45、05 TX-40）。 */
@@ -648,29 +694,23 @@ function RecordTable({ label, rows, columns, empty = "暂无记录", selected, o
   );
 }
 
-/** 折叠组里的一小块：缺的不显示，读取失败只替换这一块（C1-V02、C1-S04）。同组块头一个样子，都是收起的一行（重复）；里面有事时摘要写清是哪件事（DP-04）。 */
-function Block({ id, title, sub, explain, section, actions, failure, failureRetry, sectionRetry, issue, issueTone = "warn", summary, disclosure, reloading, live, children }: {
+/** 分区页签内的一块：缺的不显示，读取失败只替换这一块（C1-V02、C1-S04）；照详情样板平铺排，不再套一层折叠壳。 */
+function Block({ id, title, sub, note, section, actions, failure, failureRetry, sectionRetry, issue, issueTone = "warn", reloading, live, span2, side, children }: {
   id?: string;
   title: string;
   sub?: ReactNode;
-  explain?: ReactNode;
+  note?: ReactNode;
   section: User360Section | null | undefined;
   actions?: ReactNode;
-  /** 这块单独读取、读失败有自己的原因时传，不走整页刷新：失败卡标题写「{title}加载失败」，这里写原因。 */
   failure?: ReactNode;
-  /** failure 的「重试」：这块有自己的读取就接上，只重读这一块；和整页同一次读取的写「刷新整页」（ST-35、BUG-710 N05）。 */
   failureRetry?: { onRetry: () => void; retrying?: boolean; label?: string };
   sectionRetry?: { detail: string; onRetry: () => void; retrying: boolean };
-  /** 这块里有要处理的事：写进摘要并上色，不用点开才知道（DP-04）。 */
   issue?: string;
   issueTone?: StateTone;
-  /** 不是列表的小块：摘要写结论，自己管开合。 */
-  summary?: ReactNode;
-  disclosure?: { open: boolean; onOpenChange: (open: boolean) => void; summary: ReactNode };
-  /** 这一块正在重读：在途只有「重试中…」一种状态（ST-30、ST-31）。整块失败时失败标题、原因先收起，标题行也不写「加载失败」「正在加载…」；这一块标 aria-busy。 */
   reloading?: boolean;
-  /** 一直挂着的读屏状态（rd-sr-only），放在这一块里，不打断相邻块的间距规则。 */
   live?: ReactNode;
+  span2?: boolean;
+  side?: boolean;
   children: ReactNode;
 }) {
   if (!section) return null;
@@ -679,58 +719,72 @@ function Block({ id, title, sub, explain, section, actions, failure, failureRetr
     ? <BlockState state="error" compact title={`${title}加载失败`} detail={failure} onRetry={failureRetry?.onRetry} retrying={failureRetry?.retrying} retryLabel={failureRetry?.label} />
     : sectionFailed(section)
       ? sectionRetry
-        // 这块能自己重读：在途时只有一种状态，失败标题和原因先收起，新回包仍失败才放回来（ST-30、ST-31）。
-        // 样子同 rd BlockState 的单行失败卡；按钮一直是同一个 InlineRetry、不用原生 disabled，按下后焦点不掉（BUG-677）。
         ? <div className="rd-block-state" data-state={reloading ? "loading" : "error"} data-compact="" data-module-health-state={reloading ? undefined : "error"} role={reloading ? "status" : "alert"}>
             {!reloading && <><div className="rd-block-state-title">{`${title}加载失败`}</div><div className="rd-block-state-detail">{sectionRetry.detail}</div></>}
             <CountsRetryButton onRetry={sectionRetry.onRetry} retrying={sectionRetry.retrying} rereading={reloading} />
           </div>
-        // 这几块和整页同一次读取，没有单独重读这一块的入口：按钮写实「刷新整页」，不叫「重试」（ST-35、OP-09、BUG-710）。
         : <BlockState state="error" compact title={`${title}加载失败`} onRetry={WHOLE_PAGE_RETRY.onRetry} retryLabel={WHOLE_PAGE_RETRY.label} />
-      : <div className="rd-detail-block">{children}</div>;
+      : <>{children}{note && <p className="ud-note">{note}</p>}</>;
+  const cls = ["ud-blk", span2 && "ud-span2", side && "ud-side"].filter(Boolean).join(" ");
   return (
-    <div id={id} className="rd-detail-block" aria-busy={reloading || undefined}>
-      <Fold inset title={title} explain={explain} actions={actions} alert={!reloading && (failed || !!issue)} alertTone={failed ? "danger" : issueTone} {...disclosure} summary={reloading ? (failed ? "" : sub ?? disclosure?.summary ?? summary) : failed ? "加载失败" : issue ?? sub ?? disclosure?.summary ?? summary}>{body}</Fold>
+    <section id={id} className={cls} aria-busy={reloading || undefined}>
+      <div className="ud-blk-hd">
+        <h3>{title}</h3>
+        {!reloading && failed && <StatusTag tone="danger">加载失败</StatusTag>}
+        {!reloading && !failed && issue && <StatusTag tone={issueTone}>{issue}</StatusTag>}
+        {sub && <span className="ud-blk-sub">{sub}</span>}
+        {actions && <span className="ud-blk-end">{actions}</span>}
+      </div>
+      {body}
       {live}
-    </div>
+    </section>
   );
 }
 
-/**
- * 统计格第二行的最近一笔（成熟规范 StatisticCard 的 footer 额外指标）：名称和金额一行，时间和状态一行。
- * 金额点开这一笔的抽屉；没有记录写弱字，读不到写「—」，都不能点。状态都用标签：要人注意的上色，已结束的灰，不像警告。
- * 状态放不下时整个换到时间下面一行，不撑宽统计带（「打款异常，需人工核对」在 1024 会把第四格挤到下一行）。
- */
-function Recent({ label, amount, time, status, tone, openLabel, onOpen, note, keep }: {
+/** 资产流向舱底部的「最近一笔」行（照 archetype-detail.html .recent）。 */
+function RecentRow({ label, rawAmount, asset, time, status, tone, openLabel, onOpen, note }: {
   label: string;
-  amount?: string;
+  rawAmount?: unknown;
+  asset?: unknown;
   time?: ReactNode;
   status?: ReactNode;
   tone?: StateTone;
   openLabel?: string;
   onOpen?: () => void;
-  /** 没有这一笔时整行写什么：「无」或「—」。 */
   note?: string;
-  /** 客服范围：金额、状态、时间是一组，放不下整组换行，不在分隔号后断开（boards/06 N5）。 */
-  keep?: boolean;
 }) {
-  if (note !== undefined) return <span className="rd-detail-recent"><span>{label} {note}</span></span>;
-  if (keep) return (
-    <span className="rd-detail-recent c1-recent-keep">
-      <span>{label} <span className="rd-keep"><button type="button" className="rd-link" aria-label={openLabel} onClick={onOpen}>{amount}</button> · <StatusTag tone={tone && tone !== "ok" ? tone : "done"}>{status}</StatusTag> · <span data-num>{time}</span></span></span>
-    </span>
-  );
+  if (note !== undefined) {
+    return (
+      <div className="ud-recent">
+        <span className="ud-rk">{label}</span>
+        <span className="rd-weak">{note}</span>
+      </div>
+    );
+  }
+  const unit = assetText(asset ?? "USDT");
+  const rawStr = typeof rawAmount === "number" && Number.isFinite(rawAmount) ? String(rawAmount) : typeof rawAmount === "string" ? rawAmount.trim() : "";
+  const fmt = rawStr ? formatUniformAmount(rawStr, 2) : null;
+  const fullLabel = fmt ? (unit ? `${fmt.full} ${unit}` : fmt.full) : "—";
   return (
-    <span className="rd-detail-recent">
-      <span>{label} <button type="button" className="rd-link" aria-label={openLabel} onClick={onOpen}>{amount}</button></span>
-      <span><span data-num>{time}</span><StatusTag tone={tone && tone !== "ok" ? tone : "done"}>{status}</StatusTag></span>
-    </span>
+    <button type="button" className="ud-recent ud-recent-btn" aria-label={openLabel} onClick={onOpen}>
+      <span className="ud-rk">{label}</span>
+      <span className="ud-tn" title={fullLabel} aria-label={fullLabel}>{fmt ? fmt.text : "—"}{fmt && unit && <> <span className="ud-tu">{unit}</span></>}</span>
+      <span className="ud-rt">{time}</span>
+      {status && <StatusTag tone={tone ?? "done"}>{status}</StatusTag>}
+      <span className="ud-chev" aria-hidden><ChevronRight size={14} /></span>
+    </button>
   );
 }
 
-/** 一块里成对的小汇总：同一页共用一组列线，列数取这一页项数最多的那一行，项少的从左按列线排（PRD §5A 两端对齐，rd.css data-grid）。 */
+/** 页签内成对的小汇总（照 archetype-detail.html .vals）：第 2 层浅色无框条 + 内部竖向细分隔线。 */
 function Values({ rows }: { rows: readonly (readonly [ReactNode, ReactNode])[] }) {
-  return <dl className="rd-detail-values" data-grid="">{rows.map(([label, value], index) => <div key={index}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+  return <dl className="ud-vals">{rows.map(([label, value], index) => <div key={index}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+}
+
+type DetailTabId = "security" | "funds" | "devices" | "team" | "records";
+const DETAIL_TABS: readonly DetailTabId[] = ["security", "funds", "devices", "team", "records"];
+function parseDetailTab(value: string | null | undefined): DetailTabId | null {
+  return value && (DETAIL_TABS as readonly string[]).includes(value) ? value as DetailTabId : null;
 }
 
 function supportReturnPath(value: string) {
@@ -826,8 +880,8 @@ export default function UserDetailPage() {
   // 表里现在画的是哪个条件读到的行：换了条件、新的还在读时，表格先占位，不显示旧条件的行（03 ST-32）。
   const [paymentShownKey, setPaymentShownKey] = useState("");
   const [paymentSecurity, setPaymentSecurity] = useState<{ state: PaymentSecurityState; pending: boolean }>({ state: "loading", pending: false });
-  const [openFolds, setOpenFolds] = useState<Record<string, boolean>>({});
-  const [openRecordList, setOpenRecordList] = useState<RecordKind | "audit" | null>();
+  const [selectedTab, setSelectedTab] = useState<DetailTabId | null>(() => parseDetailTab(searchParams?.get("tab")));
+  const tabListRef = useRef<HTMLDivElement>(null);
   /** 后台操作记录展开全部时记下是哪个用户、哪个账号的，换人后回到前 5 条。 */
   const [auditAllKey, setAuditAllKey] = useState("");
   const [record, setRecord] = useState<{ kind: RecordKind; index: number; latest?: boolean } | null>(null);
@@ -875,7 +929,6 @@ export default function UserDetailPage() {
     setPaymentMethods(null); setPaymentError(null); setRevokeScan(null); setRevokeScanFailed(false);
     setActionConfirm(null); setNotificationEvidence(null); setRecord(null);
     setClosingCommand(null); setReleasing(null); setWriteResult(null);
-    setOpenFolds({}); setOpenRecordList(undefined);
     readDenied.current = true;
     setDenied(true);
     setError(message);
@@ -903,7 +956,7 @@ export default function UserDetailPage() {
     setActionConfirm(null); setNotificationEvidence(null); setRecord(null);
     // 换用户、换账号时先清旧资料（C1-H02）。同一个用户刷新时旧资料留在屏幕上，写入口禁用，读失败再清。
     // 已标为旧的资料在重读期间继续禁写，直到替换或清空这份资料（ST-36）。
-    if (loadedKey.current !== readKey) { setReferralError(null); setDetail(null); setPaymentMethods(null); setRevokeScan(null); setRevokeScanFailed(false); setOpenFolds({}); setOpenRecordList(undefined); }
+    if (loadedKey.current !== readKey) { setReferralError(null); setDetail(null); setPaymentMethods(null); setRevokeScan(null); setRevokeScanFailed(false); setSelectedTab(parseDetailTab(new URLSearchParams(window.location.search).get("tab"))); }
     setDetailKey(readKey);
     if (!userKey) {
       setDetail(null);
@@ -945,17 +998,6 @@ export default function UserDetailPage() {
     referralRequest.current = controller;
     const generation = requestGeneration.current;
     const active = () => generation === requestGeneration.current && currentReadKey.current === readKey && !controller.signal.aborted;
-    // Keep folds that were open or closed by default before replacing the data.
-    setOpenFolds(current => ({
-      // 支付安全正在重读时「安全」组也按开着存，不存成收起（BUG-746 I05）。
-      security: securityKeepOpen,
-      funds: fundsFailed || fundsAlert,
-      devices: devicesFailed || devicesAlert,
-      team: teamFailed || countsAlert,
-      records: recordsAlert || recordsFailed,
-      ...current,
-    }));
-    setOpenRecordList(current => current === undefined ? visibleRecordList : current);
     setReferralRetrying(true);
     try {
       const next = await readProfile(controller.signal);
@@ -1376,18 +1418,18 @@ export default function UserDetailPage() {
     });
   };
 
-  const showFold = (group: string) => setOpenFolds((current) => ({ ...current, [group]: true }));
-  /** 点统计数字定位时分区导航直接亮这一组，用户再滚之前不被滚动判定改掉（BUG-636）。nav 在下面才建，这里先留位置。 */
-  const markSection = useRef<(group: string) => void>(() => undefined);
-  const locate = useCallback((group: string, anchor?: string) => {
-    setOpenFolds((current) => ({ ...current, [group]: true }));
-    markSection.current(group);
-    const list = ({ "hub-payment-methods": "payment", "hub-deposit": "deposit", "hub-withdrawal": "withdrawal", "hub-devices": "device", "hub-referral": "member", "hub-engagement": "engagement", "hub-orders": "order" } as Partial<Record<string, RecordKind>>)[anchor ?? ""];
-    if (list) setOpenRecordList(list);
-    window.requestAnimationFrame(() => document.getElementById(anchor ?? `section-${group}`)?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  const selectTab = useCallback((next: DetailTabId) => {
+    setSelectedTab(next);
+    const url = new URL(window.location.href);
+    url.searchParams.set("tab", next);
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
   }, []);
+  const locate = useCallback((group: DetailTabId, anchor?: string) => {
+    selectTab(group);
+    window.requestAnimationFrame(() => document.getElementById(anchor ?? "ud-sec-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+  }, [selectTab]);
 
-  // 从客服和工单带锚点进来时先展开所在的组，再定位（C1-L07）。等支付方式读完，不然上面的内容撑开会把目标顶走。
+  // 从客服和工单带锚点进来时先切到对应页签，再定位（C1-L07）。等支付方式读完，不然上面的内容撑开会把目标顶走。
   const layoutReady = detailKey === readKey && !!detail && (supportScope || !!paymentMethods || !!paymentError);
   const ledgerUnread = !!detail?.financial && !Array.isArray((detail.ledger as JsonRecord | null | undefined)?.rows);
   const withdrawalExceptions = withdrawals.filter((row) => withdrawalTone(row) === "danger").length;
@@ -1398,7 +1440,7 @@ export default function UserDetailPage() {
   useEffect(() => {
     if (!detail) return;
     const hash = window.location.hash.slice(1);
-    const group = ({ "hub-payment-methods": "security", "hub-deposit": "funds", "hub-withdrawal": "funds", "hub-devices": "devices", "hub-referral": "team", "hub-engagement": "team" } as Record<string, string>)[hash];
+    const group = ({ "hub-payment-methods": "security", "hub-deposit": "funds", "hub-withdrawal": "funds", "hub-devices": "devices", "hub-referral": "team", "hub-engagement": "team" } as Record<string, DetailTabId>)[hash];
     if (!group || !layoutReady || hashDone.current === `${readKey}#${hash}`) return;
     hashDone.current = `${readKey}#${hash}`;
     locate(group, hash);
@@ -1419,8 +1461,6 @@ export default function UserDetailPage() {
   // 失败后的重读在途：旧失败退场，页面按「正在核对」写，不拿旧列表下「正常」的结论。
   const paymentRereading = paymentLoading && (!!paymentError || revokeScanFailed);
   const securityFailed = paymentSecurity.state === "failed" || paymentFailed || revokeFailed || securityUnread;
-  // 支付安全重读在途时「安全」组不收起：页头「刷新」、更新事件触发的重读不经过「重试」，没手动展开过的组不先收起再展开（BUG-746）。颜色仍只按异常和失败。
-  const securityKeepOpen = securityAlert || securityFailed || paymentRereading || paymentSecurity.state === "reloading";
   const latestFundsFailed = detail?.latestDepositStatus === "ERROR" || detail?.latestWithdrawalStatus === "ERROR";
   const fundsFailed = failedSection(detail?.deposits, detail?.withdrawals, detail?.financial, detail?.account) || ledgerUnread || latestFundsFailed;
   const fundsAlert = withdrawalExceptions + withdrawalsWaiting > 0;
@@ -1438,21 +1478,6 @@ export default function UserDetailPage() {
   const recordsFailed = failedSection(detail?.notifications, detail?.commerce);
   const failedPushCount = asNumber(detail?.notifications?.failedPushCount);
   const recordsAlert = failedPushCount > 0 || orderExceptions > 0 || corrections.length > 0;
-  // 「有异常」只给真出事的：待审核写数量，加载失败写加载失败，都不是异常（DP-04）。异常的数量写在名字后面，读成「资金 2 笔 有异常」。
-  const securityIssues = [summary.locked === true, paymentSecurity.state === "exception", unfinishedRevokes.length > 0].filter(Boolean).length;
-  const navItem = (id: string, name: string, failed: boolean, count: string, waiting = ""): SectionNavItem => failed
-    ? { id, label: `${name} · 加载失败` }
-    : count ? { id, label: `${name} ${count}`, alert: true } : { id, label: waiting ? `${name} · ${waiting}` : name };
-  const sections: SectionNavItem[] = [
-    securityPresent && navItem("security", "安全", securityFailed, securityIssues > 0 ? `${securityIssues} 项` : "", paymentSecurity.pending ? "解除结果未知" : paymentSecurity.state === "reloading" ? "正在重新加载" : ""),
-    fundsPresent && navItem("funds", "资金", fundsFailed, withdrawalExceptions > 0 ? `${withdrawalExceptions} 笔` : "", withdrawalsWaiting > 0 ? `${withdrawalsWaiting} 笔待处理` : ""),
-    devicesPresent && navItem("devices", "设备与收益", devicesFailed, deviceExceptions > 0 ? `${deviceExceptions} 台` : ""),
-    // 推荐团队整块重读在途时页签不写「加载失败」，和块里只留「重试中…」一致（ST-30，R26）。
-    teamPresent && navItem("team", "团队与互动", referralSourceFailed && !referralRetrying || failedSection(detail?.engagement, detail?.vrank), ""),
-    recordsPresent && navItem("records", "记录", recordsFailed, failedPushCount + orderExceptions > 0 ? `${failedPushCount + orderExceptions} 条` : "", corrections.length > 0 ? "校正结果未知" : ""),
-  ].filter((item) => item !== false);
-  const nav = useSectionNav(sections, { ready: layoutReady, onReveal: showFold, restoreKey: readKey });
-  useEffect(() => { markSection.current = nav.mark; }, [nav.mark]);
   useLayoutEffect(() => {
     const previousTop = referralTopBeforeRetry.current;
     referralTopBeforeRetry.current = null;
@@ -1461,22 +1486,6 @@ export default function UserDetailPage() {
     const scroller = heading?.closest("main");
     if (heading && scroller) scroller.scrollTop += heading.getBoundingClientRect().top - previousTop;
   }, [detail]);
-  // 在一组里点过「重试」：读到后这组不因为异常消失就自动收起，焦点不跟着藏起来（BUG-710）。
-  const keepFoldOpen = (group: string) => setOpenFolds((current) => current[group] === undefined ? { ...current, [group]: true } : current);
-  const foldProps = (group: string, alert: boolean) => ({
-    alert,
-    open: openFolds[group] ?? alert,
-    onOpenChange: (next: boolean) => setOpenFolds((current) => ({ ...current, [group]: next })),
-  });
-  // 多个分区可以同时露出异常摘要，记录表只展开一张（DP-67）。
-  const visibleRecordList = openRecordList === undefined
-    ? unfinishedRevokes.length > 0 ? "payment" : fundsAlert ? "withdrawal" : devicesAlert ? "device" : orderExceptions > 0 ? "order" : failedPushCount > 0 ? "notification" : countsAlert || referralSourceFailed ? "member" : null
-    : openRecordList;
-  const listProps = (kind: RecordKind) => ({ disclosure: {
-    open: visibleRecordList === kind,
-    onOpenChange: (next: boolean) => setOpenRecordList((current) => next ? kind : current === kind || current === undefined ? null : current),
-    summary: `${recordRows[kind].length} 条记录`,
-  } });
 
   const writeResultNotice = writeResult?.key === readKey && <div ref={writeResultRef}><Notice tone={writeResult.tone}>{writeResult.text}</Notice></div>;
   if (detailKey !== readKey || loading && !detail) {
@@ -1531,6 +1540,9 @@ export default function UserDetailPage() {
   const fundKnown = (...keys: string[]) => Boolean(fundUsdt) && keys.every((key) => fundUsdt!.fieldStatuses[key] === "READY" || fundUsdt!.fieldStatuses[key] === "PARTIAL");
   /** 单项无权限写「无权限」（ST-39，VS-11 不带数字的文字档），不写「—」、不另说原因。 */
   const fundMoney = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? amountDisplay(value) : fundRead?.denied || keys.some((key) => fundUsdt?.fieldStatuses[key] === "FORBIDDEN") ? "无权限" : "—";
+  /** 单项原值（用于统一 2 位小数展示与完整精度 title）；无权限或读不到时走 placeholder。 */
+  const fundRaw = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? value : null;
+  const fundPlaceholder = (value: string | null | undefined, ...keys: string[]) => fundKnown(...keys) && value != null ? undefined : fundRead?.denied || keys.some((key) => fundUsdt?.fieldStatuses[key] === "FORBIDDEN") ? "无权限" : "—";
   const fundWhy = (...keys: string[]) => !fundRead ? "正在加载资金…" : fundRead.absent ? "这里暂时看不到资金。" : fundRead.error ? `资金没有加载出来：${fundRead.error}` : !fundUsdt ? "暂时无法确认。" : fundReasonText(keys.map((key) => fundUsdt.reasons[key]).find(Boolean));
   const supportDeposit = fundMoney(fundUsdt?.deposit.total, "deposit.total", "deposit.count");
   const hasDepositSplit = newFunds && fundUsdt?.deposit.walletTotal !== undefined && fundUsdt?.deposit.directPurchaseTotal !== undefined;
@@ -1543,47 +1555,37 @@ export default function UserDetailPage() {
   const unfinishedLine = !fundUsdt || supportUnfinished === "无权限" ? undefined : supportUnfinished !== "—"
     ? fundUsdt.unfinished.count === 0 && unknownWithdrawals === 0 ? undefined : `${fmtNum(fundUsdt.unfinished.count ?? 0)} 笔${unknownWithdrawals > 0 ? ` · 另 ${fmtNum(unknownWithdrawals)} 笔状态未知` : ""}`
     : unknownWithdrawals > 0 ? `${fmtNum(unknownWithdrawals)} 笔状态未知` : undefined;
-  const subtotal = (field: string) => usdtTotals?.[field] === "PARTIAL" && <p>这次只核对到一部分，这是已核对的小计。</p>;
   /** 这一项的状态是 UNKNOWN：值写「—」，问号里先说这一项暂时无法核对，不猜原因（R12）；整份读取失败照旧用页面上方的提示。 */
   const unknownNote = (field: string) => usdtTotals?.[field] === "UNKNOWN" && <p>这一项暂时无法核对。</p>;
-  // 最近一笔写在累计数第二行，一眼对上是哪个数的（产品 2026-11-07）。
-  const depositSplitLine = hasDepositSplit && supportDeposit !== "—" && supportDeposit !== "无权限"
-    ? <span className="c1-deposit-split">钱包充值 {supportWalletDeposit} · 直付购机 {supportDirectPurchase} USDT</span>
-    : undefined;
-  const depositRecent = <Recent label="最近一笔" openLabel="查看最近一笔入金" keep={supportScope}
+  const latestDepositTone: StateTone | undefined = !latestDeposit ? undefined
+    : depositTone(latestDeposit) ?? (["CREDITED", "CONFIRMED", "SUCCESS", "DELIVERED"].includes(asText(latestDeposit.status, "").toUpperCase()) ? "ok" : "done");
+  const depositRecent = <RecentRow label="最近一笔" openLabel="查看最近一笔入金"
     note={detail.latestDepositStatus === "ERROR" ? "暂时读不到" : detail.latestDepositStatus !== "READY" ? "—" : latestDeposit ? undefined : "无"}
-    amount={amountText(latestDeposit?.amount, latestDeposit?.asset)} time={<ListTime value={latestDeposit?.createdAt} />}
-    status={asText(latestDeposit?.statusLabel)} tone={latestDeposit ? depositTone(latestDeposit) : undefined}
+    rawAmount={latestDeposit?.amount} asset={latestDeposit?.asset} time={<ListTime value={latestDeposit?.createdAt} />}
+    status={asText(latestDeposit?.statusLabel)} tone={latestDepositTone}
     onOpen={() => setRecord({ kind: "topup", index: 0 })} />;
-  const depositSub = depositSplitLine || detail.deposits
-    ? <>{depositSplitLine}{detail.deposits && depositRecent}</>
-    : undefined;
   const withdrawalRow = latestWithdrawal;
-  const withdrawalRecent = <Recent label="最近一笔" openLabel="查看最近一笔提现" keep={supportScope} note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "无"}
-    amount={amountText(withdrawalRow?.amount, withdrawalRow?.asset)} time={<ListTime value={withdrawalRow?.createdAt} />} status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
+  const withdrawalRecent = <RecentRow label="最近一笔" openLabel="查看最近一笔提现"
+    note={detail.latestWithdrawalStatus === "ERROR" ? "暂时读不到" : detail.latestWithdrawalStatus !== "READY" ? "—" : withdrawalRow ? undefined : "无"}
+    rawAmount={withdrawalRow?.amount} asset={withdrawalRow?.asset} time={<ListTime value={withdrawalRow?.createdAt} />}
+    status={withdrawalRow && withdrawalLabel(withdrawalRow)} tone={withdrawalRow ? withdrawalTone(withdrawalRow) : undefined}
     onOpen={() => setRecord({ kind: "withdrawal", index: 0, latest: true })} />;
-  const kpis = [
-    (detail.financial || showFundSummary) && { label: "钱包可用余额", value: newFunds && !fundRead?.absent ? fundMoney(fundUsdt?.available, "available") : amountValue(summary.walletUsdt ?? profile.walletUsdt), unit: "USDT", tone: "role-1" as const, icon: Wallet, group: "funds", anchor: detail.deposits ? "hub-deposit" : undefined,
-      explain: "钱包里现在能用的 USDT。实际能提多少、能不能提，以用户提现页的实时检查为准。" },
-    (detail.deposits || showFundSummary) && { label: "累计入金", value: newFunds ? supportDeposit : fundTotalValue("creditedDepositTotal", summary.depositedUsd), unit: "USDT", tone: "role-2" as const, icon: ArrowDownToLine, group: "funds", anchor: detail.deposits ? "hub-deposit" : undefined, sub: depositSub, explain: newFunds ? <>
-      <p>{supportDeposit === "—" ? fundWhy("deposit.total", "deposit.count") : "已入账的累计入金合计，包含钱包充值和外部直付购机（直付购机按用户折后实付本金计算，不含折扣与支付手续费）。"}</p>
-      {detail.deposits && <p>最近一笔：按发起时间取最新的一笔充值或直付购机，链上、银行卡支付、银行转账、直付购机和国际卡都算，待付款和失败的也算。</p>}
-    </> : <>
-      {unknownNote("creditedDepositTotal")}<p>能核对到的已确认充值与直付购机小计（直付购机按用户折后实付本金计算，不含折扣与支付手续费），不保证覆盖这个用户的全部历史，也不是下面列出的那些相加。读不到时写「—」，不算 0。</p>{subtotal("creditedDepositTotal")}
-      <p>最近一笔：按发起时间取最新的一笔充值或直付购机，链上、银行卡支付、银行转账、直付购机和国际卡都算，待付款和失败的也算。</p>
-    </> },
-    (detail.withdrawals || showFundSummary) && { label: "累计提现", value: newFunds ? supportWithdrawal : fundTotalValue("successfulWithdrawalPrincipalTotal", summary.withdrawnUsd), unit: "USDT", tone: "role-4" as const, icon: ArrowUpFromLine, group: "funds", anchor: detail.withdrawals ? "hub-withdrawal" : undefined, sub: detail.withdrawals ? withdrawalRecent : undefined, explain: newFunds ? <>
-      <p>{supportWithdrawal !== "—" ? "已到账的提现本金合计。" : fundUsdt?.reasons["withdrawal.principal"] === "WITHDRAWAL_STAGE_UNKNOWN" || fundUsdt?.reasons["withdrawal.count"] === "WITHDRAWAL_STAGE_UNKNOWN" ? "有提现单的状态暂时无法确认，确认后显示累计提现和笔数。" : fundWhy("withdrawal.principal", "withdrawal.count")}</p>
-      {detail.withdrawals && <p>最近一笔：按创建时间取最新的一笔提现，各种状态都算，不受下面列表条数限制。</p>}
-    </> : <>
-      {unknownNote("successfulWithdrawalPrincipalTotal")}<p>能核对到的成功提现本金小计，不保证覆盖这个用户的全部历史，也不是下面列出的那些相加。读不到时写「—」，不算 0。</p>{subtotal("successfulWithdrawalPrincipalTotal")}
-      <p>最近一笔：按创建时间取最新的一笔提现，各种状态都算，不受下面列表条数限制。</p>
-    </> },
-    detail.devices && { label: "设备数", value: numberLabel(summary.deviceCount), unit: "台", tone: "role-2" as const, icon: Cpu, group: "devices", anchor: "hub-devices", explain: "这个用户的全部设备记录，含已回收和已停用的，最多读 200 台。现在还能运行的看下面的活跃数。" },
-    detail.referral && { label: COUNT_LABELS.total, value: numberLabel(counts.kind === "ready" ? counts.total : null), unit: "人", tone: "role-3" as const, icon: UsersRound, group: "team", anchor: "hub-referral", explain: COUNTS_RULE },
-  ].filter((value) => !!value).slice(0, 4) as { label: string; value: string; unit: string; tone: "role-1" | "role-2" | "role-3" | "role-4"; icon: typeof Wallet; group: string; anchor?: string; explain?: ReactNode; sub?: ReactNode }[];
-
-  const inKpi = (label: string) => kpis.some((kpi) => kpi.label === label);
+  const walletUsdtRaw = newFunds && !fundRead?.absent ? fundRaw(fundUsdt?.available, "available") : (summary.walletUsdt ?? profile.walletUsdt);
+  const walletUsdtPlaceholder = newFunds && !fundRead?.absent ? fundPlaceholder(fundUsdt?.available, "available") : (amountValue(summary.walletUsdt ?? profile.walletUsdt) === "—" ? "—" : undefined);
+  const uvtAvailableForbidden = newFunds && !fundRead?.absent && (fundRead?.denied || fundUvt?.fieldStatuses.available === "FORBIDDEN");
+  const walletUvtRaw = newFunds && !fundRead?.absent
+    ? (uvtAvailableForbidden ? null : fundUvt?.available)
+    : (summary.walletNex ?? profile.walletNex);
+  const walletUvtPlaceholder = uvtAvailableForbidden ? "无权限" : (amountValue(walletUvtRaw) === "—" ? "—" : undefined);
+  const depositTotalRaw = newFunds ? fundRaw(fundUsdt?.deposit.total, "deposit.total", "deposit.count") : (fundTotalValue("creditedDepositTotal", summary.depositedUsd) === "—" ? null : summary.depositedUsd);
+  const depositTotalPlaceholder = newFunds ? fundPlaceholder(fundUsdt?.deposit.total, "deposit.total", "deposit.count") : (fundTotalValue("creditedDepositTotal", summary.depositedUsd) === "—" ? "—" : undefined);
+  const withdrawalTotalRaw = newFunds ? fundRaw(fundUsdt?.withdrawal.principal, "withdrawal.principal", "withdrawal.count") : (fundTotalValue("successfulWithdrawalPrincipalTotal", summary.withdrawnUsd) === "—" ? null : summary.withdrawnUsd);
+  const withdrawalTotalPlaceholder = newFunds ? fundPlaceholder(fundUsdt?.withdrawal.principal, "withdrawal.principal", "withdrawal.count") : (fundTotalValue("successfulWithdrawalPrincipalTotal", summary.withdrawnUsd) === "—" ? "—" : undefined);
+  const walletDepositNum = hasDepositSplit && supportDeposit !== "—" && supportDeposit !== "无权限" ? Math.max(0, Number(fundUsdt?.deposit.walletTotal ?? 0)) : 0;
+  const directPurchaseNum = hasDepositSplit && supportDeposit !== "—" && supportDeposit !== "无权限" ? Math.max(0, Number(fundUsdt?.deposit.directPurchaseTotal ?? 0)) : 0;
+  const depositSplitReady = hasDepositSplit && supportDeposit !== "—" && supportDeposit !== "无权限";
+  const walletDepositFmt = depositSplitReady && fundUsdt?.deposit.walletTotal != null ? formatUniformAmount(fundUsdt.deposit.walletTotal, 2) : null;
+  const directPurchaseFmt = depositSplitReady && fundUsdt?.deposit.directPurchaseTotal != null ? formatUniformAmount(fundUsdt.deposit.directPurchaseTotal, 2) : null;
   const casesSource = shownRisk?.casesSourceStatus;
   const showRiskCases = casesSource === "READY" || casesSource === "UNAVAILABLE"
     || (casesSource === undefined && shownRisk?.cases !== undefined);
@@ -1641,10 +1643,10 @@ export default function UserDetailPage() {
   const firstGo = firstIssue?.go;
   // 去 C2 的入口对机器人不可用（PRD §6.5）。
   const c2Link = canReadC2 && !supportScope && !isRobot
-    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去账户操作 →</span></Link>
+    ? <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去账户操作 →</span></Link>
     : undefined;
   const k4Link = canReadK4 && !supportScope
-    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={{ pathname: "/risk/scoring", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去风险评分规则 →</span></Link>
+    ? <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/risk/scoring", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去风险评分规则 →</span></Link>
     : undefined;
   const unreadText = unreadable.length > 0 ? `${unreadable.join("、")}暂时无法确认` : "";
   const unreadCount = unreadable.length > 0 ? `${unreadable.length} 组资料加载失败` : "";
@@ -1652,24 +1654,28 @@ export default function UserDetailPage() {
   const issueText = [issues.slice(0, 2).map((issue) => issue.text).join("，") + (issues.length > 2 ? `，还有 ${issues.length - 2} 件` : ""), unreadText, paymentScopeNote].filter(Boolean).join("；");
   const scopeNote = "这个账号看不到的区块不在内";
   const checkedExplain = <p>核对了：{checked.join("、")}。{scopeNote}。</p>;
+  const okCheckedExplain = <><p>核对了：{checked.join("、")}。</p><p>这只说明这些项目没发现问题，不代表全部没事：{scopeNote}。</p></>;
+  const scopeTrigger = (content: ReactNode) => <Explain label="核对范围" content={content}><span className="ud-concl-scope">核对范围</span></Explain>;
   const pendingCount = pendingCommands.length + corrections.length;
   const conclusion = nonActive
-    ? <Conclusion state={status === "BANNED" ? "danger" : "warn"} lead icon={ShieldAlert} hint={issueText || undefined} explain={checkedExplain} action={c2Link}>账户状态：{inStatusField(statusLabel(status))}，提现和交易可能受限。</Conclusion>
+    ? <Conclusion state={status === "BANNED" ? "danger" : "warn"} icon={ShieldAlert} hint={issueText || undefined} action={<>{scopeTrigger(checkedExplain)}{c2Link}</>}>账户状态：{inStatusField(statusLabel(status))}，提现和交易可能受限。</Conclusion>
     : issues.length > 0
-      ? <Conclusion state={issues.some((issue) => issue.danger) ? "danger" : "warn"} hint={issueText} explain={checkedExplain} action={firstGo ? <Button onClick={firstGo}>{firstIssue?.goLabel}</Button> : (riskHigh || riskCasesOpen) ? k4Link : undefined}>有 <b>{issues.length}</b> 件事要处理{unreadCount && `，${unreadCount}`}</Conclusion>
+      ? <Conclusion state={issues.some((issue) => issue.danger) ? "danger" : "warn"} hint={issueText} action={<>{scopeTrigger(checkedExplain)}{firstGo ? <Button size="sm" onClick={firstGo}>{firstIssue?.goLabel}</Button> : (riskHigh || riskCasesOpen) ? k4Link : undefined}</>}>有 <b>{issues.length}</b> 件事要处理{unreadCount && `，${unreadCount}`}</Conclusion>
       : status === "UNKNOWN"
-        ? <Conclusion state="unknown" hint={[unreadText, paymentScopeNote].filter(Boolean).join("；") || undefined} explain={checkedExplain}>账户状态未确认，暂时无法判断</Conclusion>
+        ? <Conclusion state="unknown" hint={[unreadText, paymentScopeNote].filter(Boolean).join("；") || undefined} action={scopeTrigger(checkedExplain)}>账户状态未确认，暂时无法判断</Conclusion>
         : unreadable.length > 0
-          ? <Conclusion state="unknown" hint={`${unreadText}，这部分没有判断。${paymentScopeNote}`} explain={checkedExplain}>账户正常，{unreadCount}</Conclusion>
+          ? <Conclusion state="unknown" hint={`${unreadText}，这部分没有判断。${paymentScopeNote}`} action={scopeTrigger(checkedExplain)}>账户正常，{unreadCount}</Conclusion>
           : checking
             ? <Conclusion state="unknown" hint={paymentScopeNote || undefined}>{paymentSecurity.state === "reloading" ? "已读到的项目没发现问题，正在重新加载支付安全…" : "已读到的项目没发现问题，正在核对其余项目…"}</Conclusion>
             // 结果未确认在下面的提示里写一次，这里不写「没发现问题」，也不再说一遍（VS-105）。
             : pendingCount > 0
-              ? paymentScopeNote ? <Conclusion state="unknown" explain={checkedExplain}>{paymentScopeNote}</Conclusion> : null
-              : <Conclusion state="ok" icon={ShieldCheck} hint={paymentScopeNote || undefined} explain={<><p>核对了：{checked.join("、")}。</p><p>这只说明这些项目没发现问题，不代表全部没事：{scopeNote}。</p></>}>账户正常，已核对的项目没发现问题</Conclusion>;
+              ? paymentScopeNote ? <Conclusion state="unknown" action={scopeTrigger(checkedExplain)}>{paymentScopeNote}</Conclusion> : null
+              : <Conclusion state="ok" icon={ShieldCheck} hint={paymentScopeNote || undefined} action={scopeTrigger(okCheckedExplain)}>账户正常，已核对的项目没发现问题</Conclusion>;
 
   const hasEntries = !supportScope;
-  const inPageWrites = [canWriteC1 && "重置昵称、处理支付方式", canWriteC2 && "回收设备", canReleasePayment && "解除支付密码异常"].filter(Boolean).join("，");
+  const c2EntryLabel = status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作";
+  const inPageWrites = [canWriteC1 && "重置昵称、解绑支付方式", canWriteC2 && "设备回收、回收并记录置换", canReleasePayment && "解除支付密码异常"].filter(Boolean).join("、");
+  const otherPageWrites = [canReadC3 && /^[1-9]\d*$/.test(c3UserId) && "调整余额", canReadC5 && "安全与登录设备", canReadC2 && c2EntryLabel].filter(Boolean).join("、");
   const crossLinks = [
     canReadC6 && ["注册与登录风险", "/users/reg-risk"],
     canReadD2 && ["提现审核", "/finance/withdrawals"],
@@ -1812,7 +1818,7 @@ export default function UserDetailPage() {
         sub={instance ? <>{asText(row.sourceChannel, "").toUpperCase() === "TRIAL" ? "试用转正 · " : ""}<span data-mono>{instance.slice(-6)}</span></> : "—"} title={instance || undefined} />;
     } },
     { label: "状态", cell: (row) => <Cell main={deviceTag(row)} sub={formatC1RuntimeStatus(row.runtimeStatus)} /> },
-    { label: "设定日收益", align: "right", cell: (row) => <Cell num main={amountText(row.dailyUsdt)} sub={amountText(row.dailyNex, "UVT")} /> },
+    { label: "设定日收益", align: "right", cell: (row) => <Cell num main={catAmount("hold", row.dailyUsdt, "USDT")} sub={catAmount("hold", row.dailyNex, "UVT")} /> },
     ...(canWriteC2 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const deviceId = asNumber(row.id);
       if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>撤销回收</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
@@ -1853,8 +1859,6 @@ export default function UserDetailPage() {
 
   const paymentCount = paymentError ? null : paymentMethods?.total ?? null;
   const joined = (items: unknown[]) => items.filter(Boolean).join(" · ");
-  // 摘要只给收起时看，展开后下面有同样的数（DP-61）。有异常时只写异常。
-  const foldSummary = (group: string, alert: boolean, text: string) => (openFolds[group] ?? alert) ? "" : text;
   const securityText = securityFailed
     ? joined([securityUnread && "账号锁定和两步验证暂时无法确认", paymentSecurity.state === "failed" && "支付安全暂时无法确认", paymentFailed && "支付方式加载失败", !paymentError && revokeFailed && "撤销状态加载失败"])
     : securityAlert
@@ -1885,22 +1889,20 @@ export default function UserDetailPage() {
         detail.devices && `在线 ${numberLabel(detail.devices.onlineCount)} / 活跃 ${numberLabel(detail.devices.activeCount)}`,
         detail.earnings && `收益合计 ${amountText(detail.earnings.totalUsdt)}`,
       ]);
-  // 收起时的摘要按本人的数写；人数读不全时开头换成对应的话，不写旧的数（DESIGN.md 团队与互动折叠摘要）。
+  // 未选中页签的摘要按本人的数写；人数读不全时开头换成对应的话，不写旧的数（DESIGN.md 团队与互动摘要）。
   const countsHead = counts.kind === "anomaly" ? "人数暂不显示" : counts.kind === "partial" ? "人数没有读全" : counts.kind === "failed" ? "人数加载失败" : null;
   const countsPhrase = (key: "total" | "direct") => `${COUNT_LABELS[key]} ${counts.kind === "ready" ? `${counts[key]} 人` : "—"}`;
   const teamText = referralSourceFailed ? "推荐团队加载失败" : teamFailed ? "有区块加载失败" : joined([
-    detail.referral && (countsHead ?? (!inKpi(COUNT_LABELS.total) && countsPhrase("total"))),
+    detail.referral && (countsHead ?? countsPhrase("total")),
     detail.referral && !countsHead && countsPhrase("direct"),
     detail.vrank && `团队等级 ${asText(detail.vrank.currentRank)}`,
   ]);
-  // 推荐团队收起时写人数结论；展开后下面有同样的数，只写成员表的说明（DP-04、DP-61）。
-  const referralSummary = visibleRecordList === "member" ? "成员最多 20 位" : countsHead ?? joined([countsPhrase("direct"), !inKpi(COUNT_LABELS.total) && countsPhrase("total")]);
   const recordsText = recordsFailed
     ? "有区块加载失败"
     : recordsAlert
       ? joined([failedPushCount > 0 && `${failedPushCount} 条通知推送失败`, orderExceptions > 0 && `${orderExceptions} 单订单异常`, corrections.length > 0 && "通知校正结果未知"])
       : joined([
-        detail.notifications && `未读 ${numberLabel(detail.notifications.unreadCount)} 条`,
+        detail.notifications && `未读通知 ${numberLabel(detail.notifications.unreadCount)} 条`,
         detail.commerce && `订单 ${numberLabel(detail.commerce.total)} 单`,
         detail.audit && `操作记录 ${auditEntries.length} 条`,
       ]);
@@ -1912,31 +1914,38 @@ export default function UserDetailPage() {
     !recordsPresent && "记录",
     !detail.risk && !isRobot && "风险",
   ].filter(Boolean).join("、");
-  const wallet = detail.financial?.wallet as JsonRecord | undefined;
   const securityValue = (value: unknown, on = "是", off = "否") => securityUnread ? "暂时无法确认" : yesNo(value, on, off);
+  const flags = shownRisk?.flags !== undefined ? riskFlagList(shownRisk.flags, showRiskCases || casesSource === "HIDDEN") : null;
+  const showAssetsCard = Boolean(detail.financial || showFundSummary || detail.deposits || detail.withdrawals);
+  const hasRightCol = Boolean(shownRisk || hasEntries);
+  const hasLeftEntryButtons = Boolean((canReadC3 && /^[1-9]\d*$/.test(c3UserId)) || canReadC5 || canWriteC1);
+  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean }[] = [
+    ...(securityPresent ? [{ id: "security" as const, label: "安全", desc: "登录、支付安全和支付方式", sum: securityText || "登录、支付安全和支付方式", icon: ShieldCheck, tone: "users" as const, failed: securityFailed, alert: securityAlert }] : []),
+    ...(fundsPresent ? [{ id: "funds" as const, label: "资金", desc: "充值、提现、兑换和账户状态", sum: fundsText || "充值、提现、兑换和账户状态", icon: Wallet, tone: "money" as const, failed: fundsFailed, alert: fundsAlert }] : []),
+    ...(devicesPresent ? [{ id: "devices" as const, label: "设备与收益", desc: "设备、回收和置换、收益", sum: devicesText || "设备、回收和置换、收益", icon: Cpu, tone: "devices" as const, failed: devicesFailed, alert: devicesAlert }] : []),
+    ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamText || "推荐团队和互动参与", icon: Network, tone: "users" as const, failed: referralSourceFailed && !referralRetrying || failedSection(detail?.engagement, detail?.vrank), alert: countsAlert }] : []),
+    ...(recordsPresent ? [{ id: "records" as const, label: "记录", desc: "通知、订单和后台操作", sum: recordsText || "通知、订单和后台操作", icon: FileClock, tone: "system" as const, failed: recordsFailed, alert: recordsAlert }] : []),
+  ];
+  const activeTab: DetailTabId | null = detailTabs.length === 0 ? null
+    : selectedTab && detailTabs.some((tab) => tab.id === selectedTab) ? selectedTab : detailTabs[0].id;
+  const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (!activeTab) return;
+    const ids = detailTabs.map((tab) => tab.id);
+    const next = nextTabValue(ids, activeTab, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    selectTab(next);
+    tabListRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[ids.indexOf(next)]?.focus();
+  };
 
   return (
-    <RdPage>
-      <PageHeader pageId={supportScope ? "C1S" : "C1D"} title={displayNickname}
-        summary={supportScope ? "这个客户的资料、资金、设备和记录。" : "这个用户的资料、资金、设备和记录。"}
+    <RdPage className="ud-page">
+      <PageHeader pageId={supportScope ? "C1S" : "C1D"} useMenuName={false} title={displayNickname}
         back={<Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> {returnLabel}</Link>}
         status={<><StatusTag tone={statusTone(status)} icon={STATUS_ICON[status]} filled>{statusLabel(status)}</StatusTag>{isRobot && <RobotBadge />}</>}
-        level={`用户分层 ${asText(profile.userLevel)} · 团队等级 ${asText(profile.vRank)}`}
-        facts={[
-          { label: "用户编码", value: <span data-mono>{userNo}</span> },
-          // 邀请人只在页头写一次，推荐团队里不再写（PRD §4.2）。旧后端没有这个字段时整项不显示，不当成「无邀请人」。
-          ...(inviter ? [{ label: "邀请人", value: <InviterValue view={inviter} /> }] : []),
-          // 专属客服只发给超管和客服主管（B158）；没有这个字段时整项不显示，和「无」分开。
-          ...(profile.supportAdvisor ? [{ label: "专属客服", value: <SupportAdvisorValue advisor={profile.supportAdvisor} /> }] : []),
-          { label: "手机号", value: <CustomerPhone row={profile} /> },
-          { label: "注册时间", value: shortTime(profile.registeredAt) },
-          // 最近登录后面跟 IP（只给超级管理员、风控、审计，B164 §4）；回包没有这个键（旧后端或别的角色）时不出 IP。
-          { label: "最近登录", value: canReadC1LoginIp(session?.role) && Object.hasOwn(profile, "lastLoginIp") ? <>{shortTime(profile.lastLoginAt)} · {profile.lastLoginIp
-            ? <span data-mono>{profile.lastLoginIp}</span>
-            : <Explain label="IP —，这次登录没有记下能确认的 IP。" content="这次登录没有记下能确认的 IP。"><span className="rd-weak">IP —</span></Explain>}</> : shortTime(profile.lastLoginAt) },
-        ]}
+        level={<span className="ud-lvl">用户分层 <b>{asText(profile.userLevel)}</b><i aria-hidden />团队等级 <b>{asText(profile.vRank)}</b></span>}
         meta={<span className="rd-toolbar">
-          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          {readAt !== null && <span title="打开和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void load()}>刷新</Button>
         </span>}
         readOnly={!supportScope && !canWriteC1 && !canWriteC2 && !canReleasePayment ? `你只能查看；修改需要「${permName("user_c1hub_write")}」等权限` : undefined}
@@ -1954,209 +1963,424 @@ export default function UserDetailPage() {
         action={fundRead.denied ? undefined : <Button size="sm" onClick={() => setFundReload(value => value + 1)}>重试</Button>}>
         {fundRead.denied ? "你的账号看不到用户的资金，需要时联系超级管理员。" : fundRead.error}
       </Notice>}
-      {kpis.length > 0 && <StatBand label="关键数字">
-        {kpis.map((kpi, index) => (
-          <Stat key={kpi.label} lead={index === 0} icon={kpi.icon} tone={kpi.tone} label={kpi.label} value={kpi.value} unit={kpi.value === "—" || kpi.value === "无权限" ? undefined : kpi.unit}
-            sub={kpi.sub} explain={kpi.explain} openLabel={`查看${kpi.label}明细`} onOpen={kpi.anchor ? () => locate(kpi.group, kpi.anchor) : undefined} />
-        ))}
-      </StatBand>}
 
-      {/* 机器人的处理入口和资产各只剩几项，两块对等并排（画板 15b、DT-27）；真实用户这层不占盒子，排版不变。 */}
-      <div className={isRobot ? "rd-split" : "c1-pair-contents"} data-even={isRobot ? "" : undefined}>
-      {hasEntries && <Panel title="处理入口" icon={UserCog} tone="role-3" explain={isRobot ? <p>机器人在这页只能查看，修改请到机器人管理。</p> : <><p>账户和资金操作到对应页面办，办完回到这页点「刷新」。</p><p>{inPageWrites ? `这个账号在这页能${inPageWrites}。` : "这个账号在这页不能改任何内容。"}</p></>} actions={<>
-            {/* 写去那里能办的事（PRD §6.6-6）：正常账户、当前账号有冻结权时写「冻结账户」，其余写页面名；条件和账户操作页的「冻结」按钮同一个。 */}
-            {canReadC2 && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</span></Link>)}
-            {canReadC3 && /^[1-9]\d*$/.test(c3UserId) && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>调整余额</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/assets", query: { userCode: userNo, userId: c3UserId, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">调整余额</span></Link>)}
-            {canReadC5 && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>安全与登录设备</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/security", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">安全与登录设备</span></Link>)}
-            {canWriteC1 && <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : !c3UserId ? "读不到用户号，刷新后再试" : nicknameBlock} onClick={openNicknameReset}>重置昵称</Button>}
-      </>}>
-        <div className="rd-detail-entries">
-          {canWriteC1 && nicknameBlock && <p className="rd-toolbar-note">{nicknameBlock}</p>}
-          {crossLinks.length > 0 && <div className="rd-links">
-            <span>去查</span>
-            {crossLinks.map(([label, target]) => <Link key={target} className="rd-link" href={{ pathname: target, query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}>{label}</Link>)}
-          </div>}
+      {/* 详情样板上方两栏（M-02）：左栏「资产与余额」+「资料」，右栏「风险」+「处理入口」，各自按内容高度堆叠。 */}
+      <div className={hasRightCol ? "ud-grid" : "ud-grid ud-grid-single"}>
+        <div className="ud-col">
+          {showAssetsCard && (
+            <section className="rd-panel ud-card" aria-label="资产与余额">
+              <header className="ud-c-hd">
+                <IconTile tone="money" icon={Wallet} size={22} />
+                <h2>资产与余额</h2>
+              </header>
+              {(detail.financial || showFundSummary) && (
+                <div className="ud-focal">
+                  <div className="ud-f-main">
+                    <div className="ud-f-k">
+                      钱包可用余额<span className="ud-now">当前</span>
+                      <Explain label="钱包可用余额的口径" content="钱包里现在能用的 USDT。实际能提多少、能不能提，以用户提现页的检查为准。" side="top" align="start" />
+                    </div>
+                    <SplitAmount value={walletUsdtRaw} placeholder={walletUsdtPlaceholder} unit="USDT" size="44" />
+                  </div>
+                  <div className="ud-f-side">
+                    <span className="ud-lk">UVT 余额<span className="ud-now">当前</span></span>
+                    <SplitAmount value={walletUvtRaw} placeholder={walletUvtPlaceholder} unit="UVT" size="22" />
+                  </div>
+                </div>
+              )}
+              {(detail.deposits || detail.withdrawals || showFundSummary) && (
+                <div className="ud-flows">
+                  {(detail.deposits || showFundSummary) && (
+                    <div className="ud-flow">
+                      <div className="ud-fl-top">
+                        <span className="ud-fl-k" title={newFunds && supportDeposit === "—" ? fundWhy("deposit.total", "deposit.count") : "已入账的累计入金合计，包含钱包充值和外部直付购机。"}>
+                          <i className="ud-sw ud-sw-in" aria-hidden />累计入金
+                        </span>
+                        <SplitAmount value={depositTotalRaw} placeholder={depositTotalPlaceholder} unit="USDT" size="26" />
+                      </div>
+                      {depositSplitReady && (
+                        <>
+                          {walletDepositNum > 0 || directPurchaseNum > 0 ? (
+                            <div className="ud-split" role="img" aria-label={`钱包充值 ${walletDepositFmt?.full ?? supportWalletDeposit} USDT，直付购机 ${directPurchaseFmt?.full ?? supportDirectPurchase} USDT`}>
+                              {walletDepositNum > 0 && <span className="ud-split-a" style={{ flex: walletDepositNum }} />}
+                              {directPurchaseNum > 0 && <span className="ud-split-b" style={{ flex: directPurchaseNum }} />}
+                            </div>
+                          ) : (
+                            <div className="ud-split ud-split-idle" aria-hidden />
+                          )}
+                          <div className="ud-fl-leg">
+                            <span>
+                              <i className="ud-sw ud-sw-in" aria-hidden />钱包充值{" "}
+                              <span className="ud-tn" title={`${walletDepositFmt?.full ?? supportWalletDeposit} USDT`} aria-label={`${walletDepositFmt?.full ?? supportWalletDeposit} USDT`}>
+                                {walletDepositFmt?.text ?? supportWalletDeposit} <span className="ud-tu">USDT</span>
+                              </span>
+                            </span>
+                            <span>
+                              <i className="ud-sw ud-sw-in-soft" aria-hidden />直付购机{" "}
+                              <span className="ud-tn" title={`${directPurchaseFmt?.full ?? supportDirectPurchase} USDT`} aria-label={`${directPurchaseFmt?.full ?? supportDirectPurchase} USDT`}>
+                                {directPurchaseFmt?.text ?? supportDirectPurchase} <span className="ud-tu">USDT</span>
+                              </span>
+                            </span>
+                          </div>
+                        </>
+                      )}
+                      {detail.deposits && depositRecent}
+                    </div>
+                  )}
+                  {(detail.withdrawals || showFundSummary) && (
+                    <div className="ud-flow">
+                      <div className="ud-fl-top">
+                        <span className="ud-fl-k" title={newFunds && supportWithdrawal === "—" ? fundWhy("withdrawal.principal", "withdrawal.count") : "已到账的提现本金合计。"}>
+                          <i className="ud-sw ud-sw-out" aria-hidden />累计提现
+                        </span>
+                        <SplitAmount value={withdrawalTotalRaw} placeholder={withdrawalTotalPlaceholder} unit="USDT" size="26" />
+                      </div>
+                      {(detail.financial || showFundSummary) && (
+                        <div className="ud-pend">
+                          {newFunds ? (
+                            <>
+                              <span className="ud-lk2">
+                                <Explain label="提现中金额的口径" content={<>{supportUnfinished === "—" && <p>{fundWhy("unfinished.count", "unfinished.principal")}</p>}<p>钱已从余额扣出、还没到账也没退回的提现本金合计。状态暂时无法确认的单不算在里面。</p></>}>提现中金额</Explain>
+                                <span className="ud-now ud-now-subtle">当前</span>
+                              </span>
+                              <span className="ud-lv">
+                                <SplitAmount value={fundRaw(fundUsdt?.unfinished.principal, "unfinished.count", "unfinished.principal")} placeholder={fundPlaceholder(fundUsdt?.unfinished.principal, "unfinished.count", "unfinished.principal")} unit="USDT" size="18" />
+                                {unfinishedLine && <small>{unfinishedLine}</small>}
+                              </span>
+                            </>
+                          ) : (
+                            <>
+                              <span className="ud-lk2">
+                                <Explain label="提现申请额的口径" content={<>{unknownNote("processingWithdrawalPrincipalTotal")}<p>能核对到的处理中提现本金小计，不是已到账的钱，也不保证覆盖全部历史。</p></>}>提现申请额</Explain>
+                              </span>
+                              <span className="ud-lv">
+                                <SplitAmount value={requestedWithdrawal === "—" ? null : summary.withdrawRequestedUsd} placeholder={requestedWithdrawal === "—" ? "—" : undefined} unit="USDT" size="18" />
+                              </span>
+                            </>
+                          )}
+                        </div>
+                      )}
+                      {detail.withdrawals && withdrawalRecent}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
+          )}
+
+          <section className="rd-panel ud-card" aria-label="资料">
+            <header className="ud-c-hd">
+              <IconTile tone="users" icon={User} size={22} />
+              <h2>资料</h2>
+            </header>
+            <dl className="ud-ledger">
+              <div><dt>用户编码</dt><dd className="ud-mono">{userNo}</dd></div>
+              {inviter && <div><dt>邀请人</dt><dd><InviterValue view={inviter} /></dd></div>}
+              {profile.supportAdvisor && <div><dt>专属客服</dt><dd><SupportAdvisorValue advisor={profile.supportAdvisor} /></dd></div>}
+              <div><dt>手机号</dt><dd><CustomerPhone row={profile} /></dd></div>
+              <div><dt>注册时间</dt><dd className="ud-tn">{shortTime(profile.registeredAt)}</dd></div>
+              <div>
+                <dt>最近登录</dt>
+                <dd className="ud-tn">
+                  {canReadC1LoginIp(session?.role) && Object.hasOwn(profile, "lastLoginIp") ? (
+                    <>{shortTime(profile.lastLoginAt)} · {profile.lastLoginIp
+                      ? <span className="ud-mono">{profile.lastLoginIp}</span>
+                      : <Explain label="IP —，这次登录没有记下能确认的 IP。" content="这次登录没有记下能确认的 IP。"><span className="rd-weak">IP —</span></Explain>}</>
+                  ) : shortTime(profile.lastLoginAt)}
+                </dd>
+              </div>
+            </dl>
+          </section>
         </div>
-      </Panel>}
 
-      {(shownRisk || detail.financial || showFundSummary) && <Panel title={shownRisk && (detail.financial || showFundSummary) ? "风险与资产" : shownRisk ? "风险" : "资产"} icon={shownRisk ? ShieldAlert : Wallet} tone={shownRisk ? (hasRiskScore ? riskTone : "role-other") : "role-1"}
-        explain={shownRisk && !supportScope ? "风险分来自风险评分规则，这页只显示，不重算。" : undefined}>
-        <Values rows={[
-          ...(shownRisk ? [[hasRiskScore || !riskAuthorityReady ? "风险分" : "风险档", hasRiskScore ? riskTone === "ok"
-            // 低风险和 C1 列表同色：绿字加图标、不加粗，中、高风险更醒目（VS-17、层级表修订第 5 条）。
-            ? <span key="score" className="c1-risk-calm"><StatusTag tone="ok" icon={ShieldCheck}>{riskScore} · {riskBand}</StatusTag></span>
-            : <StatusTag key="score" tone={riskTone}>{riskScore} · {riskBand}</StatusTag>
-            // 没有分数时字段名是「风险档」，值只写「低」「中」「高」，仍用状态色（TX-40、VS-17）。
-            : riskBand === "—" ? riskBand : <StatusTag key="score" tone={riskTone}>{riskBand.replace(/风险$/, "")}</StatusTag>] as const] : []),
-          ...(shownRisk?.flags !== undefined ? [["风险标记", riskFlags(shownRisk.flags, showRiskCases || casesSource === "HIDDEN")] as const] : []),
-          ...(showRiskCases ? [[<>风险案件<Explain label="风险案件的口径" content={openCases === null ? "最近 20 条风险案件暂时无法确认。" : "未关闭的案件数按最近 20 条案件计算。"} /></>, openCases === null ? "—" : `${numberLabel(openCases)} 个未关闭`] as const] : []),
-          ...(detail.financial || showFundSummary ? [
-            ["UVT 余额", newFunds && !fundRead?.absent
-              ? fundRead?.denied || fundUvt?.fieldStatuses.available === "FORBIDDEN" ? "无权限" : amountValue(fundUvt?.available)
-              : amountValue(summary.walletNex ?? profile.walletNex)] as const,
-            newFunds
-              ? [<>提现中金额<Explain label="提现中金额的口径" content={<>{supportUnfinished === "—" && <p>{fundWhy("unfinished.count", "unfinished.principal")}</p>}<p>钱已从余额扣出、还没到账也没退回的提现本金合计。状态暂时无法确认的单不算在里面。</p></>} /></>,
-                <>{supportUnfinished === "—" || supportUnfinished === "无权限" ? supportUnfinished : `${supportUnfinished} USDT`}{unfinishedLine && <span className="rd-note c1-value-sub">{unfinishedLine}</span>}</>] as const
-              : [<>提现申请额<Explain label="提现申请额的口径" content={<>{unknownNote("processingWithdrawalPrincipalTotal")}<p>能核对到的处理中提现本金小计，不是已到账的钱，也不保证覆盖全部历史。</p></>} /></>, requestedWithdrawal === "—" ? requestedWithdrawal : `${requestedWithdrawal} USDT`] as const,
-          ] : []),
-        ]} />
-      </Panel>}
+        {hasRightCol && (
+          <div className="ud-col">
+            {shownRisk && (
+              <section className="rd-panel ud-card" aria-label="风险">
+                <header className="ud-c-hd">
+                  <IconTile tone="risk" icon={ShieldAlert} size={22} />
+                  <h2>风险</h2>
+                  {!supportScope && <span className="ud-c-sub">来自风险评分规则，这页只显示、不重算</span>}
+                </header>
+                <div className="ud-rk-body">
+                  <div className="ud-rk-score" data-tone={hasRiskScore || riskBand !== "—" ? riskTone : "neutral"}>
+                    <span className="ud-rk-k">{hasRiskScore || !riskAuthorityReady ? "风险分" : "风险档"}</span>
+                    <div className="ud-rk-fig">
+                      {hasRiskScore ? (
+                        <>
+                          <span className="ud-num ud-n44"><span className="i">{riskScore}</span></span>
+                          <span className="ud-band" data-tone={riskTone}>{riskBand}</span>
+                        </>
+                      ) : riskBand === "—" ? (
+                        <span className="ud-num ud-n44 ud-num-zero"><span className="i">—</span></span>
+                      ) : (
+                        <span className="ud-band" data-tone={riskTone}>{riskBand.replace(/风险$/, "")}</span>
+                      )}
+                    </div>
+                  </div>
+                  {(flags !== null || showRiskCases) && (
+                    <dl className="ud-rk-rows">
+                      {flags !== null && (
+                        <div>
+                          <dt>风险标记</dt>
+                          <dd>
+                            {flags.length > 0
+                              ? flags.map((flag) => <span key={flag} className="ud-flag">{flag}</span>)
+                              : <span className="rd-weak">无</span>}
+                          </dd>
+                        </div>
+                      )}
+                      {showRiskCases && (
+                        <div>
+                          <dt>
+                            风险案件
+                            <Explain label="风险案件的口径" content={openCases === null ? "最近 20 条风险案件暂时无法确认。" : "未关闭的案件数按最近 20 条案件计算。"} side="top" align="end" />
+                          </dt>
+                          <dd>{openCases === null ? <span className="rd-weak">—</span> : <><b className="ud-tn">{numberLabel(openCases)}</b> 个未关闭</>}</dd>
+                        </div>
+                      )}
+                    </dl>
+                  )}
+                </div>
+              </section>
+            )}
+
+            {hasEntries && (
+              <section className="rd-panel ud-card" aria-label="处理入口">
+                <header className="ud-c-hd">
+                  <IconTile tone="system" icon={UserCog} size={22} />
+                  <h2>处理入口</h2>
+                  <span className="ud-c-sub">{isRobot ? "机器人在这页只能查看，修改请到机器人管理" : "到对应页面办，办完回来点「刷新」"}</span>
+                </header>
+                <div className="ud-act-row">
+                  {canReadC3 && /^[1-9]\d*$/.test(c3UserId) && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>调整余额</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/assets", query: { userCode: userNo, userId: c3UserId, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">调整余额</span></Link>)}
+                  {canReadC5 && (isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>安全与登录设备</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/security", query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">安全与登录设备</span></Link>)}
+                  {canWriteC1 && <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : !c3UserId ? "读不到用户号，刷新后再试" : nicknameBlock} onClick={openNicknameReset}>重置昵称</Button>}
+                  {hasLeftEntryButtons && canReadC2 && <span className="ud-act-gap" aria-hidden />}
+                  {/* 照详情样板（archetype-detail.html:5,487）与 rollout F05：去 C2 的跳转入口放右侧单独隔开，用次按钮样式，真正冻结在 C2 执行。 */}
+                  {canReadC2 && (isRobot
+                    ? <Button size="sm" icon={status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? <Snowflake size={13} aria-hidden /> : undefined} disabledReason={ROBOT_WRITE_BLOCKED}>{status === "ACTIVE" && session?.authorities.includes("user_c2_account_freeze") ? "冻结账户" : "账户操作"}</Button>
+                    : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}>
+                        <span className="rd-btn-face">{c2EntryLabel === "冻结账户" && <Snowflake size={13} aria-hidden />}{c2EntryLabel} →</span>
+                      </Link>)}
+                </div>
+                {canWriteC1 && nicknameBlock && <p className="rd-toolbar-note">{nicknameBlock}</p>}
+                {!isRobot && (
+                  <dl className="ud-inpage">
+                    <div><dt>这页能直接改</dt><dd>{inPageWrites || "这个账号在这页不能改任何内容"}</dd></div>
+                    <div><dt>到对应页面办</dt><dd>{otherPageWrites || "无"}</dd></div>
+                  </dl>
+                )}
+                {crossLinks.length > 0 && (
+                  <div className="ud-xlinks">
+                    <span>去查</span>
+                    {crossLinks.map(([label, target]) => <Link key={target} href={{ pathname: target, query: { userCode: userNo, returnTo: selfHref } }} prefetch={false}>{label}</Link>)}
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        )}
       </div>
 
-      {sections.length > 0 && <div className="rd-detail-nav"><SectionNav row label="本页分区" items={sections} nav={nav} /></div>}
+      {/* 单卡大页签（M-02）：去掉重复的浮动 SectionNav，五分区收进一条大页签。 */}
+      {detailTabs.length > 0 && activeTab && (
+        <section id="ud-sec-panel" className="rd-panel ud-sec" aria-label="本页分区">
+          <div ref={tabListRef} className="ud-tabs" data-cols={detailTabs.length} role="tablist" aria-label="本页分区" onKeyDown={onTabKeyDown}>
+            {detailTabs.map((tab) => {
+              const selected = tab.id === activeTab;
+              return (
+                <button key={tab.id} type="button" role="tab" id={`ud-tab-${tab.id}`} aria-controls={`ud-tp-${tab.id}`}
+                  aria-selected={selected} tabIndex={selected ? 0 : -1} data-alert={tab.failed ? "danger" : tab.alert ? "warn" : undefined}
+                  onClick={() => selectTab(tab.id)}>
+                  <IconTile tone={tab.tone} icon={tab.icon} size={22} />
+                  <span className="ud-tb-tx">
+                    <b>{tab.label}</b>
+                    {selected ? <small className="ud-tb-desc">{tab.desc}</small> : <small className="ud-tb-sum">{tab.sum}</small>}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-      <div className="rd-detail-groups">
-        {securityPresent && <div id={nav.anchor("security")}>
-          <Fold title="安全" icon={ShieldCheck} tone="role-3" summary={foldSummary("security", securityKeepOpen, securityText)} alertTone={securityFailed ? "danger" : "warn"} {...foldProps("security", securityKeepOpen)} alert={securityAlert || securityFailed}>
-            {detail.sessions && <Block title="登录安全" {...listProps("session")} section={{ sourceStatus: "READY" }} issue={summary.locked === true ? "账号已锁定" : undefined} sub={filteredSessions.length > C1_SESSION_PAGE_SIZE ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`} explain="这是最近最多 50 条样本，不是全部历史。登录记录读取失败时也显示为空，0 条或没有记录不能证明没登录过。">
-              <Values rows={[
-                ["在线登录设备", numberLabel(summary.activeSessionCount)],
-                ["两步验证", securityValue(summary.twoFactorEnabled, "开启", "关闭")],
-                ["锁定", summary.locked ? <StatusTag tone="warn">是</StatusTag> : securityValue(summary.locked)],
-              ]} />
-              {securityUnread && <Notice tone="warn">账号锁定、两步验证和需重置密码这次没读到，不是没有问题。点页面右上角「刷新」重读。</Notice>}
-              <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
-              <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
-              {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
-            </Block>}
-            {paymentSecurityPort && <div className="rd-detail-block">
-              <PaymentSecurityBlock key={`${readKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={`${displayNickname} · ${userNo}`} reloadKey={reloadTick} canRelease={canReleasePayment} writeBlockedReason={isRobot ? ROBOT_WRITE_BLOCKED : profileWriteBlockedReason} onWriteBusy={setPaymentWriteBusy}
-                onState={onPaymentSecurity} onRetry={() => keepFoldOpen("security")} />
-            </div>}
-            {!supportScope && <Block id="hub-payment-methods" title="支付方式" {...listProps("payment")} section={{ sourceStatus: "READY" }} failure={paymentError} failureRetry={{ onRetry: () => { keepFoldOpen("security"); void loadPaymentMethods(); }, retrying: paymentLoading }} reloading={paymentLoading && !!paymentError}
-              sub={paymentMethods && paymentMethods.total > 0 ? `${paymentMethods.total} 条` : undefined}
-              issue={unfinishedRevokes.length > 0 ? `${unfinishedRevokes.length} 张卡仍可能被扣款` : undefined} issueTone="danger"
-              actions={<Button size="sm" aria-label="刷新支付方式" icon={<RefreshCcw size={13} aria-hidden />} loading={paymentLoading} onClick={() => { keepFoldOpen("security"); void loadPaymentMethods(); }}>刷新</Button>}>
-              <Check label="显示已解绑" checked={includeUnbound} onChange={(event) => { setIncludeUnbound(event.target.checked); setPaymentPage(1); setRecord(null); }} />
-              {revokeScanFailed && (paymentLoading ? <p className="rd-note" role="status">正在刷新撤销状态…</p> : <Notice tone="warn">撤销状态读取失败：已解绑的卡有没有撤销完暂时无法确认，点这一行的「刷新」重读。</Notice>)}
-              {unfinishedRevokes.map((method) => (
-                <Notice key={method.id} tone={method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? "danger" : "warn"} title={`${method.brand} ···· ${method.last4}`}>
-                  我们这边已解绑，但支付商那边{method.pspRevokeStatus === "FAILED" ? "撤销失败" : method.pspRevokeStatus === "PENDING" ? "还在处理" : "的撤销状态未知"}，这张卡仍可能被扣款，还不算彻底解绑。
-                  {method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? " 已超时，请立即联系主管。" : ""}
-                  <Explain label="撤销详情" content={[method.revokeCommandNo && `命令 ${method.revokeCommandNo}`, method.revokeAttempts && `已重试 ${method.revokeAttempts} 次`, method.revokeLastError && displayAdminError(method.revokeLastError)].filter(Boolean).join(" · ") || "暂无更多信息"} />
-                </Notice>
-              ))}
-              <RecordTable label="支付方式" rows={methods} columns={paymentColumns} empty={paymentLoading || paymentConditionStale ? "正在加载支付方式…" : "该用户暂无支付方式"} {...recordProps("payment")} />
-              {!!paymentMethods && paymentMethods.total > paymentMethods.pageSize && <Pager label="支付方式" total={paymentMethods.total} page={paymentMethods.page} pageSize={paymentMethods.pageSize} sizes={[paymentMethods.pageSize]} loading={paymentLoading} onPage={(page) => { setRecord(null); setPaymentPage(page); }} onPageSize={() => undefined} />}
-            </Block>}
-          </Fold>
-        </div>}
+          {securityPresent && (
+            <div className="ud-tp" role="tabpanel" id="ud-tp-security" aria-labelledby="ud-tab-security" hidden={activeTab !== "security"}>
+              <div className="ud-tp-grid">
+                {detail.sessions && (
+                  <Block span2 title="登录安全" section={{ sourceStatus: "READY" }} issue={summary.locked === true ? "账号已锁定" : undefined}
+                    sub={filteredSessions.length > C1_SESSION_PAGE_SIZE ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`}
+                    note="这是最近最多 50 条样本，不是全部历史。登录记录读取失败时也显示为空，0 条或没有记录不能证明没登录过。">
+                    <Values rows={[
+                      ["在线登录设备", <span key="active" className="ud-num ud-n18"><span className="i">{numberLabel(summary.activeSessionCount)}</span></span>],
+                      ["两步验证", securityValue(summary.twoFactorEnabled, "开启", "关闭")],
+                      ["锁定", summary.locked ? <StatusTag tone="warn">是</StatusTag> : securityValue(summary.locked)],
+                    ]} />
+                    {securityUnread && <Notice tone="warn">账号锁定、两步验证和需重置密码这次没读到，不是没有问题。点页面右上角「刷新」重读。</Notice>}
+                    <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
+                    <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
+                    {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
+                  </Block>
+                )}
+                {paymentSecurityPort && (
+                  <PaymentSecurityBlock flat key={`${readKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={`${displayNickname} · ${userNo}`} reloadKey={reloadTick} canRelease={canReleasePayment} writeBlockedReason={isRobot ? ROBOT_WRITE_BLOCKED : profileWriteBlockedReason} onWriteBusy={setPaymentWriteBusy}
+                    onState={onPaymentSecurity} />
+                )}
+                {!supportScope && (
+                  <Block id="hub-payment-methods" title="支付方式" section={{ sourceStatus: "READY" }} failure={paymentError} failureRetry={{ onRetry: () => { void loadPaymentMethods(); }, retrying: paymentLoading }} reloading={paymentLoading && !!paymentError}
+                    sub={paymentMethods && paymentMethods.total > 0 ? `${paymentMethods.total} 条` : undefined}
+                    issue={unfinishedRevokes.length > 0 ? `${unfinishedRevokes.length} 张卡仍可能被扣款` : undefined} issueTone="danger"
+                    actions={<>
+                      <Check label="显示已解绑" checked={includeUnbound} onChange={(event) => { setIncludeUnbound(event.target.checked); setPaymentPage(1); setRecord(null); }} />
+                      <Button variant="ghost" size="sm" aria-label="刷新支付方式" icon={<RefreshCcw size={13} aria-hidden />} loading={paymentLoading} onClick={() => { void loadPaymentMethods(); }}>刷新</Button>
+                    </>}>
+                    {revokeScanFailed && (paymentLoading ? <p className="rd-note" role="status">正在刷新撤销状态…</p> : <Notice tone="warn">撤销状态读取失败：已解绑的卡有没有撤销完暂时无法确认，点这一行的「刷新」重读。</Notice>)}
+                    {unfinishedRevokes.map((method) => (
+                      <Notice key={method.id} tone={method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? "danger" : "warn"} title={`${method.brand} ···· ${method.last4}`}>
+                        我们这边已解绑，但支付商那边{method.pspRevokeStatus === "FAILED" ? "撤销失败" : method.pspRevokeStatus === "PENDING" ? "还在处理" : "的撤销状态未知"}，这张卡仍可能被扣款，还不算彻底解绑。
+                        {method.revokeDeadlineAt && new Date(method.revokeDeadlineAt).getTime() < Date.now() ? " 已超时，请立即联系主管。" : ""}
+                        <Explain label="撤销详情" content={[method.revokeCommandNo && `命令 ${method.revokeCommandNo}`, method.revokeAttempts && `已重试 ${method.revokeAttempts} 次`, method.revokeLastError && displayAdminError(method.revokeLastError)].filter(Boolean).join(" · ") || "暂无更多信息"}>撤销详情</Explain>
+                      </Notice>
+                    ))}
+                    <RecordTable label="支付方式" rows={methods} columns={paymentColumns} empty={paymentLoading || paymentConditionStale ? "正在加载支付方式…" : "该用户暂无支付方式"} {...recordProps("payment")} />
+                    {!!paymentMethods && paymentMethods.total > paymentMethods.pageSize && <Pager label="支付方式" total={paymentMethods.total} page={paymentMethods.page} pageSize={paymentMethods.pageSize} sizes={[paymentMethods.pageSize]} loading={paymentLoading} onPage={(page) => { setRecord(null); setPaymentPage(page); }} onPageSize={() => undefined} />}
+                  </Block>
+                )}
+              </div>
+            </div>
+          )}
 
-        {fundsPresent && <div id={nav.anchor("funds")}>
-          <Fold title="资金" icon={Wallet} tone="role-1" summary={foldSummary("funds", fundsFailed || fundsAlert, fundsText)} alertTone={fundsFailed || withdrawalExceptions > 0 ? "danger" : "warn"} {...foldProps("funds", fundsFailed || fundsAlert)}>
-            <Block id="hub-deposit" title="充值与直付入金" {...listProps("deposit")} section={detail.deposits} sub={`充值流水最多 30 条 · 共 ${numberLabel(detail.deposits?.total)} 笔`}
-              explain={newFunds ? "累计入金包含钱包充值和外部直付购机（直付购机按用户折后实付本金计算，不含折扣与支付手续费）。下表只列已确认的链上充值和停用前的国际卡充值，最多 30 条，银行卡充值和直付购机明细在「充值与收款对账」核对。" : `下表只列已确认的链上充值和停用前的国际卡充值，最多 30 条，银行卡充值和直付购机不在这里。确认总额 ${amountText(detail.deposits?.confirmedUsd)} 是能核对到的小计，含银行卡充值和直付购机（按折后实付本金），不保证覆盖全部历史，也不是这些行相加。`}>
-              {hasDepositSplit && <Values rows={[
-                ["累计入金", supportDeposit === "—" || supportDeposit === "无权限" ? supportDeposit : `${supportDeposit} USDT · ${numberLabel(fundUsdt?.deposit.count)} 笔`],
-                ["钱包充值", supportWalletDeposit === "—" || supportWalletDeposit === "无权限" ? supportWalletDeposit : `${supportWalletDeposit} USDT · ${numberLabel(fundUsdt?.deposit.walletCount)} 笔`],
-                ["直付购机", supportDirectPurchase === "—" || supportDirectPurchase === "无权限" ? supportDirectPurchase : `${supportDirectPurchase} USDT · ${numberLabel(fundUsdt?.deposit.directPurchaseCount)} 笔`],
-              ]} />}
-              <RecordTable label="充值记录" rows={deposits} columns={DEPOSIT_COLUMNS} {...recordProps("deposit")} />
-            </Block>
-            <Block id="hub-withdrawal" title="提现记录" {...listProps("withdrawal")} section={detail.withdrawals} sub={`最多 30 条 · 共 ${numberLabel(detail.withdrawals?.total)} 笔`}
-              issue={fundsAlert ? fundsIssue : undefined} issueTone={withdrawalExceptions > 0 ? "danger" : "warn"}
-              explain={newFunds ? <><p>这里最多列 30 条，不是近 30 天。</p><p>累计提现、提现中金额以上方为准。</p></> : <><p>这里最多列 30 条，不是近 30 天。</p><p>完成总额 {amountText(detail.withdrawals?.completedUsd)}：能核对到的成功提现本金小计。申请总额 {amountText(detail.withdrawals?.requestedUsd)}：能核对到的处理中提现本金小计。都不保证覆盖全部历史。</p></>}>
-              <RecordTable label="提现记录" rows={withdrawals} columns={WITHDRAWAL_COLUMNS} {...recordProps("withdrawal")} />
-            </Block>
-            <Block title="账户状态" section={detail.account} summary={supportScope ? `两步验证 ${securityValue(summary.twoFactorEnabled, "开启", "关闭")} · 需重置密码 ${securityValue(summary.passwordResetRequired)}` : `两步验证${securityValue(summary.twoFactorEnabled, "开启", "关闭")} · 需重置密码：${securityValue(summary.passwordResetRequired)}`}>
-              <Values rows={[
-                ["两步验证", securityValue(summary.twoFactorEnabled, "开启", "关闭")],
-                ["需重置密码", securityValue(summary.passwordResetRequired)],
-              ]} />
-            </Block>
-            <Block title="兑换记录" {...listProps("exchange")} section={detail.financial} failure={ledgerUnread && "账单流水读不到，兑换记录暂时无法确认，不是没有记录。"} failureRetry={WHOLE_PAGE_RETRY} sub={Array.isArray(detail.financial?.stakingLedgerRows) ? `质押记录 ${numberLabel(detail.financial.stakingLedgerRows.length)} 条` : undefined}
-              explain={`钱包 USDT ${amountText(wallet?.usdt)}，钱包 UVT ${amountText(wallet?.nex, "UVT")}。`}>
-              <RecordTable label="兑换记录" rows={exchanges} columns={EXCHANGE_COLUMNS} empty="暂无兑换记录" {...recordProps("exchange")} />
-            </Block>
-          </Fold>
-        </div>}
+          {fundsPresent && (
+            <div className="ud-tp" role="tabpanel" id="ud-tp-funds" aria-labelledby="ud-tab-funds" hidden={activeTab !== "funds"}>
+              <div className="ud-tp-grid">
+                <Block id="hub-deposit" title="充值与直付入金" section={detail.deposits}
+                  sub={`充值流水最多 30 条 · 共 ${numberLabel(detail.deposits?.total)} 笔${depositSplitReady && fundUsdt ? `（钱包充值 ${numberLabel(fundUsdt.deposit.walletCount)} 笔 · 直付购机 ${numberLabel(fundUsdt.deposit.directPurchaseCount)} 笔）` : ""}`}
+                  note={newFunds ? "下表只列已确认的链上充值和停用前的国际卡充值，最多 30 条；银行卡充值和直付购机明细在「充值与收款对账」核对。" : `下表只列已确认的链上充值和停用前的国际卡充值，最多 30 条；确认总额 ${amountText(detail.deposits?.confirmedUsd)} 含银行卡充值与直付购机小计。`}>
+                  <RecordTable label="充值记录" rows={deposits} columns={DEPOSIT_COLUMNS} {...recordProps("deposit")} />
+                </Block>
+                <Block id="hub-withdrawal" title="提现记录" section={detail.withdrawals} sub={`最多 30 条 · 共 ${numberLabel(detail.withdrawals?.total)} 笔`}
+                  issue={fundsAlert ? fundsIssue : undefined} issueTone={withdrawalExceptions > 0 ? "danger" : "warn"}
+                  note={newFunds ? "这里最多列 30 条，不是近 30 天；累计提现与提现中金额以上方为准。" : `这里最多列 30 条，不是近 30 天；完成总额 ${amountText(detail.withdrawals?.completedUsd)}，申请总额 ${amountText(detail.withdrawals?.requestedUsd)}。`}>
+                  <RecordTable label="提现记录" rows={withdrawals} columns={WITHDRAWAL_COLUMNS} {...recordProps("withdrawal")} />
+                </Block>
+                <Block title="兑换记录" section={detail.financial} failure={ledgerUnread && "账单流水读不到，兑换记录暂时无法确认，不是没有记录。"} failureRetry={WHOLE_PAGE_RETRY}
+                  sub={Array.isArray(detail.financial?.stakingLedgerRows) ? `质押记录 ${numberLabel(detail.financial.stakingLedgerRows.length)} 条` : undefined}>
+                  <RecordTable label="兑换记录" rows={exchanges} columns={EXCHANGE_COLUMNS} empty="暂无兑换记录" {...recordProps("exchange")} />
+                </Block>
+                <Block title="账户状态" section={detail.account} note={detail.sessions ? "两步验证在「安全」里看。" : undefined}>
+                  <Values rows={[
+                    ...(!detail.sessions ? [["两步验证", securityValue(summary.twoFactorEnabled, "开启", "关闭")] as const] : []),
+                    ["需重置密码", securityValue(summary.passwordResetRequired)],
+                  ]} />
+                </Block>
+              </div>
+            </div>
+          )}
 
-        {devicesPresent && <div id={nav.anchor("devices")}>
-          <Fold title="设备与收益" icon={Cpu} tone="role-2" summary={foldSummary("devices", devicesFailed || devicesAlert, devicesText)} alertTone="danger" {...foldProps("devices", devicesFailed || devicesAlert)}>
-            <Block id="hub-devices" title="设备明细" {...listProps("device")} section={detail.devices} sub={inKpi("设备数") ? "最多 200 台" : `最多 200 台 · 共 ${numberLabel(detail.devices?.total)} 台`}
-              issue={deviceExceptions > 0 ? `${deviceExceptions} 台设备异常` : undefined} issueTone="danger"
-              explain={<><p>这是设定值，不是今天实际到账的收益。合计含已停用设备。</p><p>在线、活跃和合计都按这里列出的设备算。</p></>}>
-              <Values rows={[
-                ["在线 / 活跃", `${numberLabel(detail.devices?.onlineCount)} / ${numberLabel(detail.devices?.activeCount)}`],
-                ["设定日收益合计（含已停用设备）", `${amountText(detail.devices?.dailyUsdt)} · ${amountText(detail.devices?.dailyNex, "UVT")}`],
-              ]} />
-              <RecordTable label="设备明细" rows={devices} columns={deviceColumns} {...recordProps("device")} />
-            </Block>
-            <Block title="收益明细" {...listProps("earning")} section={detail.earnings ? { sourceStatus: asText(detail.earnings.sourceStatus, "READY") } : undefined} failure={ledgerUnread && "账单流水读不到，收益暂时无法确认，不是没有收益。"} failureRetry={WHOLE_PAGE_RETRY} sub={`共 ${numberLabel(detail.earnings?.total)} 条`}
-              explain="收益合计按这次读到的账单流水算，不承诺是全部历史。">
-              <Values rows={[
-                ["收益合计", `${amountText(detail.earnings?.totalUsdt)} · ${amountText(detail.earnings?.totalNex, "UVT")}`],
-                ...(detail.devices ? [] : [["设定日收益合计（含已停用设备）", `${amountText(detail.earnings?.deviceDailyUsdt)} · ${amountText(detail.earnings?.deviceDailyNex, "UVT")}`] as const]),
-              ]} />
-              <RecordTable label="收益明细" rows={visibleEarnings} columns={EARNING_COLUMNS} {...recordProps("earning")} />
-              {earningsRecords.length > 10 && <Pager label="收益明细" total={earningsRecords.length} page={earningsPage} pageSize={earningsPageSize} sizes={[10, 20, 50]} onPage={(page) => { setRecord(null); setEarningsPage(page); }} onPageSize={(size) => { setRecord(null); setEarningsPageSize(size); setEarningsPage(1); }} />}
-            </Block>
-          </Fold>
-        </div>}
+          {devicesPresent && (
+            <div className="ud-tp" role="tabpanel" id="ud-tp-devices" aria-labelledby="ud-tab-devices" hidden={activeTab !== "devices"}>
+              <div className="ud-tp-grid ud-g-dev">
+                <Block span2 id="hub-devices" title="设备明细" section={detail.devices} sub="最多 200 台"
+                  issue={deviceExceptions > 0 ? `${deviceExceptions} 台设备异常` : undefined} issueTone="danger"
+                  note="日收益是设定值，不是今天实际到账的收益。回收和置换都让设备离线、不退钱；置换会多记一张不能撤销的置换单。">
+                  <Values rows={[
+                    ["设备数", <span key="devcnt" className="ud-num ud-n18"><span className="i">{numberLabel(summary.deviceCount)}</span><span className="u">台</span></span>],
+                    ["在线 / 活跃", <span key="devact" className="ud-num ud-n18"><span className="i">{numberLabel(detail.devices?.onlineCount)}</span><span className="u">/</span><span className="i" style={{ marginLeft: 5 }}>{numberLabel(detail.devices?.activeCount)}</span></span>],
+                    ["设定日收益合计（含已停用设备）", <span key="devrev" className="ud-val-pair"><SplitAmount value={detail.devices?.dailyUsdt} unit="USDT" size="18" /><span className="ud-sep">·</span><SplitAmount value={detail.devices?.dailyNex} unit="UVT" size="18" /></span>],
+                  ]} />
+                  <RecordTable label="设备明细" rows={devices} columns={deviceColumns} {...recordProps("device")} />
+                </Block>
+                <Block side title="收益明细" section={detail.earnings ? { sourceStatus: asText(detail.earnings.sourceStatus, "READY") } : undefined} failure={ledgerUnread && "账单流水读不到，收益暂时无法确认，不是没有收益。"} failureRetry={WHOLE_PAGE_RETRY}
+                  sub={`共 ${numberLabel(detail.earnings?.total)} 条`}
+                  note="收益合计按这次读到的账单流水算，不承诺是全部历史。">
+                  <Values rows={[
+                    ["收益合计", <span key="earntot" className="ud-val-pair"><SplitAmount value={detail.earnings?.totalUsdt} unit="USDT" size="18" /><span className="ud-sep">·</span><SplitAmount value={detail.earnings?.totalNex} unit="UVT" size="18" /></span>],
+                    ...(detail.devices ? [] : [["设定日收益合计（含已停用设备）", <span key="earndaily" className="ud-val-pair"><SplitAmount value={detail.earnings?.deviceDailyUsdt} unit="USDT" size="18" /><span className="ud-sep">·</span><SplitAmount value={detail.earnings?.deviceDailyNex} unit="UVT" size="18" /></span>] as const]),
+                  ]} />
+                  <RecordTable label="收益明细" rows={visibleEarnings} columns={EARNING_COLUMNS} {...recordProps("earning")} />
+                  {earningsRecords.length > 10 && <Pager label="收益明细" total={earningsRecords.length} page={earningsPage} pageSize={earningsPageSize} sizes={[10, 20, 50]} onPage={(page) => { setRecord(null); setEarningsPage(page); }} onPageSize={(size) => { setRecord(null); setEarningsPageSize(size); setEarningsPage(1); }} />}
+                </Block>
+              </div>
+            </div>
+          )}
 
-        {teamPresent && <div id={nav.anchor("team")}>
-          <Fold title="团队与互动" icon={Network} tone="role-3" summary={foldSummary("team", teamFailed || countsAlert, teamText)} alertTone={teamFailed ? "danger" : "warn"} {...foldProps("team", teamFailed || countsAlert)}>
-            <Block id="hub-referral" title="推荐团队" {...listProps("member")} section={detail.referral} sub={referralSummary}
-              issue={counts.kind === "failed" ? countsHead ?? undefined : undefined}
-              reloading={referralRetrying} live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
-              sectionRetry={{ detail: referralError ?? displayAdminReadError(undefined), ...referralRetry }}
-              explain="下面最多列 20 位成员，是注册时记下的样本，不是完整名单；上面的人数另算，对不上是正常的。">
-              {/* 局部重读失败、上次读到的成员和订单额还在：写明是哪次读到的（ST-36）；时间就是页头那次读取，下一次重读在途时不写（只留「重试中…」）。 */}
-              {referralError && !referralSourceFailed && !referralRetrying && <p className="rd-toolbar-note" data-tone="warn">以下是 {readAt !== null && businessStamp(readAt)}（{businessZone().label}）的数据，刷新失败</p>}
-              {/* 四个人数加团队订单额，按同页列线铺开（PRD §4.2）；全部团队成员已是关键数字时不重复（DP-61）。口径只在「团队奖励范围内」旁的问号里。 */}
-              <Values rows={[
-                [COUNT_LABELS.direct, countText(counts, "direct")],
-                [<>{COUNT_LABELS.within}<CountsExplain /></>, countText(counts, "within")],
-                [COUNT_LABELS.beyond, countText(counts, "beyond")],
-                ...(inKpi(COUNT_LABELS.total) ? [] : [[COUNT_LABELS.total, countText(counts, "total")] as const]),
-                ["团队订单额", amountText(detail.referral?.teamVolumeUsd)],
-              ]} />
-              {counts.kind === "failed" ? <CountsFacts view={counts} /> : <CountsNotice view={counts} />}
-              <RecordTable label="推荐团队" rows={members} columns={MEMBER_COLUMNS} {...recordProps("member")} />
-            </Block>
-            <Block id="hub-engagement" title="互动与参与" {...listProps("engagement")} section={detail.engagement ? { sourceStatus: asText(detail.engagement.sourceStatus, "READY") } : undefined}>
-              <RecordTable label="互动与参与" rows={engagement} columns={ENGAGEMENT_COLUMNS} {...recordProps("engagement")} />
-            </Block>
-            <Block title="团队等级" section={detail.vrank} summary={`用户分层 ${asText(detail.vrank?.userLevel)} · 团队等级 ${asText(detail.vrank?.currentRank)}`}>
-              <Values rows={[
-                ["用户分层", asText(detail.vrank?.userLevel)],
-                ["团队等级", asText(detail.vrank?.currentRank)],
-                ...(detail.referral ? [] : [
-                  [COUNT_LABELS.total, countText(counts, "total")] as const,
-                  [COUNT_LABELS.direct, countText(counts, "direct")] as const,
-                  ["团队订单额", amountText(detail.vrank?.teamVolumeUsd)] as const,
-                ]),
-              ]} />
-            </Block>
-          </Fold>
-        </div>}
+          {teamPresent && (
+            <div className="ud-tp" role="tabpanel" id="ud-tp-team" aria-labelledby="ud-tab-team" hidden={activeTab !== "team"}>
+              <div className="ud-tp-grid">
+                <Block span2 id="hub-referral" title="推荐团队" section={detail.referral} sub="成员最多 20 位"
+                  issue={counts.kind === "failed" ? countsHead ?? undefined : undefined}
+                  reloading={referralRetrying} live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
+                  sectionRetry={{ detail: referralError ?? displayAdminReadError(undefined), ...referralRetry }}
+                  note="下面最多列 20 位成员，是注册时记下的样本，不是完整名单；上面的人数另算，对不上是正常的。">
+                  {referralError && !referralSourceFailed && !referralRetrying && <p className="rd-toolbar-note" data-tone="warn">以下是 {readAt !== null && businessStamp(readAt)}（{businessZone().label}）的数据，刷新失败</p>}
+                  <Values rows={[
+                    [COUNT_LABELS.direct, countText(counts, "direct")],
+                    [<>{COUNT_LABELS.within}<CountsExplain /></>, countText(counts, "within")],
+                    [COUNT_LABELS.beyond, countText(counts, "beyond")],
+                    [COUNT_LABELS.total, countText(counts, "total")],
+                    ["团队订单额", <SplitAmount key="teamvol" value={detail.referral?.teamVolumeUsd} unit="USDT" size="18" />],
+                  ]} />
+                  {counts.kind === "failed" ? <CountsFacts view={counts} /> : <CountsNotice view={counts} />}
+                  <RecordTable label="推荐团队" rows={members} columns={MEMBER_COLUMNS} {...recordProps("member")} />
+                </Block>
+                <Block id="hub-engagement" title="互动与参与" section={detail.engagement ? { sourceStatus: asText(detail.engagement.sourceStatus, "READY") } : undefined}>
+                  <RecordTable label="互动与参与" rows={engagement} columns={ENGAGEMENT_COLUMNS} {...recordProps("engagement")} />
+                </Block>
+                <Block title="团队等级" section={detail.vrank}>
+                  <Values rows={[
+                    ["用户分层", asText(detail.vrank?.userLevel)],
+                    ["团队等级", asText(detail.vrank?.currentRank)],
+                    ...(detail.referral ? [] : [
+                      [COUNT_LABELS.total, countText(counts, "total")] as const,
+                      [COUNT_LABELS.direct, countText(counts, "direct")] as const,
+                      ["团队订单额", <SplitAmount key="vrankvol" value={detail.vrank?.teamVolumeUsd} unit="USDT" size="18" />] as const,
+                    ]),
+                  ]} />
+                </Block>
+              </div>
+            </div>
+          )}
 
-        {recordsPresent && <div id={nav.anchor("records")}>
-          <Fold title="记录" icon={FileClock} tone="role-other" summary={foldSummary("records", recordsAlert || recordsFailed, recordsText)} alertTone={recordsFailed || failedPushCount + orderExceptions > 0 ? "danger" : "warn"} {...foldProps("records", recordsAlert || recordsFailed)}>
-            <Block title="参与与通知" {...listProps("notification")} section={detail.notifications} sub="最多 20 条" issue={failedPushCount > 0 ? `${failedPushCount} 条推送失败` : undefined} issueTone="danger" explain="未读、待发送和失败是另外算的总数，不是这些行相加。点通知编号看时间证据。">
-              <Values rows={[
-                ["未读", `${numberLabel(detail.notifications?.unreadCount)} 条`],
-                ["待发送", `${numberLabel(detail.notifications?.pendingPushCount)} 条`],
-                ["失败", failedPushCount > 0 ? <StatusTag key="failed" tone="danger">{numberLabel(failedPushCount)} 条</StatusTag> : `${numberLabel(detail.notifications?.failedPushCount)} 条`],
-              ]} />
-              <RecordTable label="参与与通知" rows={notifications} columns={notificationColumns} {...recordProps("notification")} />
-            </Block>
-            <Block id="hub-orders" title="商城订单" {...listProps("order")} section={detail.commerce ? { sourceStatus: asText(detail.commerce.sourceStatus, "READY") } : undefined} sub="最多 50 单" issue={orderExceptions > 0 ? `${orderExceptions} 单异常` : undefined} issueTone="danger" explain="订单总数和活跃订单按这里列出的订单算。">
-              <Values rows={[
-                ["订单总数", `${numberLabel(detail.commerce?.total)} 单`],
-                ["活跃订单", `${numberLabel(detail.commerce?.activeOrderCount)} 单`],
-              ]} />
-              <RecordTable label="商城订单" rows={orders} columns={ORDER_COLUMNS} {...recordProps("order")} />
-            </Block>
-            {detail.audit && <div className="rd-detail-block">
-              <Fold inset title="后台操作记录" open={visibleRecordList === "audit"} onOpenChange={next => setOpenRecordList(next ? "audit" : null)} summary={`最多 20 条 · 这里有 ${auditEntries.length} 条`}>
-                <Timeline entries={auditAllKey === readKey ? auditEntries : auditRecent} label="后台操作记录" />
-                {auditEntries.length > 5 && <div className="rd-timeline-more"><Button size="sm" variant="ghost" onClick={() => setAuditAllKey(auditAllKey === readKey ? "" : readKey)}>{auditAllKey === readKey ? "收起" : `查看全部 ${auditEntries.length} 条`}</Button></div>}
-              </Fold>
-            </div>}
-          </Fold>
-        </div>}
-      </div>
+          {recordsPresent && (
+            <div className="ud-tp" role="tabpanel" id="ud-tp-records" aria-labelledby="ud-tab-records" hidden={activeTab !== "records"}>
+              <div className="ud-tp-grid">
+                <Block span2 title="参与与通知" section={detail.notifications} sub="最多 20 条" issue={failedPushCount > 0 ? `${failedPushCount} 条推送失败` : undefined} issueTone="danger"
+                  note="未读、待发送和失败是另外算的总数，不是这些行相加。点通知编号看时间证据。">
+                  <Values rows={[
+                    ["未读", <span key="nu" className={`ud-num ud-n18${asNumber(detail.notifications?.unreadCount) === 0 ? " ud-num-zero" : ""}`}><span className="i">{numberLabel(detail.notifications?.unreadCount)}</span><span className="u">条</span></span>],
+                    ["待发送", <span key="np" className={`ud-num ud-n18${asNumber(detail.notifications?.pendingPushCount) === 0 ? " ud-num-zero" : ""}`}><span className="i">{numberLabel(detail.notifications?.pendingPushCount)}</span><span className="u">条</span></span>],
+                    ["失败", failedPushCount > 0 ? <StatusTag key="failed" tone="danger">{numberLabel(failedPushCount)} 条</StatusTag> : <span key="nf" className="ud-num ud-n18 ud-num-zero"><span className="i">{numberLabel(detail.notifications?.failedPushCount)}</span><span className="u">条</span></span>],
+                  ]} />
+                  <RecordTable label="参与与通知" rows={notifications} columns={notificationColumns} {...recordProps("notification")} />
+                </Block>
+                <Block span2 id="hub-orders" title="商城订单" section={detail.commerce ? { sourceStatus: asText(detail.commerce.sourceStatus, "READY") } : undefined} sub="最多 50 单" issue={orderExceptions > 0 ? `${orderExceptions} 单异常` : undefined} issueTone="danger"
+                  note="订单总数和活跃订单按这里列出的订单算。">
+                  <Values rows={[
+                    ["订单总数", <span key="ot" className={`ud-num ud-n18${asNumber(detail.commerce?.total) === 0 ? " ud-num-zero" : ""}`}><span className="i">{numberLabel(detail.commerce?.total)}</span><span className="u">单</span></span>],
+                    ["活跃订单", <span key="oa" className={`ud-num ud-n18${asNumber(detail.commerce?.activeOrderCount) === 0 ? " ud-num-zero" : ""}`}><span className="i">{numberLabel(detail.commerce?.activeOrderCount)}</span><span className="u">单</span></span>],
+                  ]} />
+                  <RecordTable label="商城订单" rows={orders} columns={ORDER_COLUMNS} {...recordProps("order")} />
+                </Block>
+                {detail.audit && (
+                  <section className="ud-blk ud-span2" aria-label="后台操作记录">
+                    <div className="ud-blk-hd">
+                      <h3>后台操作记录</h3>
+                      <span className="ud-blk-sub">最多 20 条 · 这里有 {auditEntries.length} 条</span>
+                      {auditEntries.length > 5 && (
+                        <span className="ud-blk-end">
+                          <Button size="sm" variant="ghost" onClick={() => setAuditAllKey(auditAllKey === readKey ? "" : readKey)}>
+                            {auditAllKey === readKey ? "收起" : `查看全部 ${auditEntries.length} 条`}
+                          </Button>
+                        </span>
+                      )}
+                    </div>
+                    <Timeline entries={auditAllKey === readKey ? auditEntries : auditRecent} label="后台操作记录" />
+                  </section>
+                )}
+              </div>
+            </div>
+          )}
+        </section>
+      )}
 
       <Drawer open={!!current && !!record} onClose={() => setRecord(null)} title={record ? RECORD[record.kind].title : ""} sub={record && current ? RECORD[record.kind].sub(current) : undefined}
         nav={record ? {
