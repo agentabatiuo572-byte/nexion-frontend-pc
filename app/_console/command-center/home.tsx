@@ -561,12 +561,6 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
   );
 }
 
-/** 书脊上的年份：日报只给月-日，按截止时刻的年份推，昨天的月-日排在截止日之后就是跨年回到上一年。 */
-const reportYear = (date: string, asOf: string) => {
-  const year = Number(asOf.slice(0, 4));
-  return date > asOf.slice(5, 10) ? year - 1 : year;
-};
-
 export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
   report: HomeYesterday | null;
   /** 经营日报本月；目标不可达时不传，卡不可点、不写「打开经营日报」（X03）。 */
@@ -600,7 +594,7 @@ export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
         <span className="hm-date">
           <span className="hm-date-day">{day}</span>
           <span className="hm-date-meta">
-            <span className="hm-date-ym">{reportYear(report.date, report.asOf)} · {Number(month)} 月</span>
+            <span className="hm-date-ym">{report.year} · {Number(month)} 月</span>
             <span className="hm-date-wd">{report.weekday}{partial ? "·汇总中" : report.status === "full" ? "·全天" : ""}</span>
           </span>
         </span>
@@ -628,7 +622,7 @@ export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
           {href && <span className="hm-b-cta">打开经营日报<ChevronRight size={13} aria-hidden /></span>}
         </span>
       </div>
-      <YesterdayChart trend={report.trend} trendRange={report.trendRange} asOfClock={report.asOfClock} />
+      <YesterdayChart trend={report.trend} trendRange={report.trendRange} asOfClock={report.asOfClock ?? report.asOf.slice(11, 16)} />
     </>
   );
   return href
