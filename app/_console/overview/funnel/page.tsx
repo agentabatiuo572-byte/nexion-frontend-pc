@@ -465,7 +465,7 @@ export default function FunnelPage() {
   ) : undefined;
 
   const header = (
-    <PageHeader pageId="B3" title="用户转化概览" summary="看同一批用户从注册走到提现，每一步剩多少人。"
+    <PageHeader pageId="B3" align="summary" title="用户转化概览" summary="看同一批用户从注册走到提现，每一步剩多少人。"
       actions={headerActions}
       meta={<span className="rd-toolbar">
         {data && <span title="打开、改筛选、切换「看哪一步的走势」和点「刷新」时加载，不自动刷新。">数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）</span>}

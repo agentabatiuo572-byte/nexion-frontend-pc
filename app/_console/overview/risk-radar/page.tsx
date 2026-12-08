@@ -577,7 +577,7 @@ export default function RiskRadarPage() {
 
   const canJ1 = canCross("/emergency/kill-switch");
   const header = (meta?: ReactNode, actions?: ReactNode, readOnly?: ReactNode) => (
-    <PageHeader pageId="B5" title="风险提醒" summary="看五项风险有没有报警，报警的去哪页处理。" meta={meta} actions={actions} readOnly={readOnly}
+    <PageHeader pageId="B5" align="summary" title="风险提醒" summary="看五项风险有没有报警，报警的去哪页处理。" meta={meta} actions={actions} readOnly={readOnly}
       back={fromHome ? <Link href="/" prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} />
   );
   // 页头直达紧急停用开关：只是导航，不记分诊（B5-L02）。

@@ -247,7 +247,7 @@ export default function DualLedgerPage() {
   }, [exposureRevision]);
 
   const header = (meta?: ReactNode, actions?: ReactNode) => (
-    <PageHeader pageId="B1" title="资金与应付款总览" summary="看平台付不付得起欠用户的钱，差多少、往哪走。" actions={actions} readOnly={readOnly}
+    <PageHeader pageId="B1" align="summary" title="资金与应付款总览" summary="看平台付不付得起欠用户的钱，差多少、往哪走。" actions={actions} readOnly={readOnly}
       guideExtra={!canConfigureThresholds && (canAcknowledge || canExport) ? <p>{`调整阈值需要「${permName("overview_b1_redline_write")}」权限。`}</p> : undefined}
       meta={<span className="rd-toolbar">{meta}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={bDomain.loading} onClick={() => void refreshB1()}>刷新</Button></span>} />
   );

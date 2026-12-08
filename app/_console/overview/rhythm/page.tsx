@@ -120,6 +120,7 @@ export default function RhythmPage() {
   const header = (
     <PageHeader
       pageId="B4"
+      align="summary"
       title="运营阶段状态"
       summary={<>看当前运营阶段、用户分布<span className="b4-nowrap">和本月参数，只能查看。</span></>}
       meta={<span className="rd-toolbar">
