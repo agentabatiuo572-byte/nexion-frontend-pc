@@ -201,7 +201,7 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
             <span className="dr-dates" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setLeft((cur) => ({ ...cur, dates: true })); }}>
               <Input {...control} type="date" aria-label="开始日期" value={draft.startDate} min={statisticsStart} max={latestDate} disabled={state.submitting} onChange={(e) => onDraft({ ...draft, startDate: e.target.value })} />
               <span aria-hidden>至</span>
-              <Input type="date" aria-label="结束日期" aria-invalid={control["aria-invalid"]} value={draft.endDate} min={statisticsStart} max={latestDate} disabled={state.submitting} onChange={(e) => onDraft({ ...draft, endDate: e.target.value })} />
+              <Input type="date" aria-label="结束日期" aria-invalid={control["aria-invalid"]} aria-describedby={control["aria-describedby"]} value={draft.endDate} min={statisticsStart} max={latestDate} disabled={state.submitting} onChange={(e) => onDraft({ ...draft, endDate: e.target.value })} />
             </span>
           )}
         </Field>

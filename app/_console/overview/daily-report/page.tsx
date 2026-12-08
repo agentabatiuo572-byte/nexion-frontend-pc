@@ -60,7 +60,8 @@ function PendingCommandNotice({ record, session, zone, allowed, submitting, onRe
       : "保存结果尚未确认，可能已经保存。点「按原操作重试」会原样重发，不会存两份。";
   const title = isExport ? `导出经营日报${snapshot ? `（${snapshot.from} 至 ${snapshot.to}）` : ""}尚未确认`
     : `${action}活动备注「${name}」尚未确认`;
-  const canReadAudit = canAccessResolvedPath(resolveVisibleDomains(session), "/platform/audit");
+  // 操作记录按角色收窄到各自的域（A2AccessPolicy），B6 的记录在 B 域：只有超管一定查得到，其他账号走超管协助的说法。
+  const canReadAudit = (session.role === "super" || session.role === "superadmin") && canAccessResolvedPath(resolveVisibleDomains(session), "/platform/audit");
   const expiry = canReadAudit ? RETRY_EXPIRED_TEXT
     : "已超过 24 小时，不能再重试，请刷新核对或联系超级管理员到「操作记录与审批」查证。";
   const denied = isExport ? exportDenied : writeDenied;
