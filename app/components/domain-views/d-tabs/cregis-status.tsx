@@ -1437,6 +1437,8 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     ? <Link className="rd-link" href={financeChannelHref("usdt-switches", row)} prefetch={false}>去通道管理 →</Link> : undefined;
   const pendingPayoutReason = pendingPayout ? `已有待复核的出款总闸申请 #${text(pendingPayout.id)}，复核或拒绝后才能再改` : undefined;
   const exceptionsCountText = countText(count);
+  const alertTotal = data?.openRiskAlertCount;
+  const openAlerts = data ? () => setAlertsOpen(true) : undefined;
   const zone = zoneLabel();
 
   return <>
@@ -1449,7 +1451,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       来源{recoveredChallenge.request.sourceType === "OBSERVATION" ? "未归属入金" : "入金"} #{String(recoveredChallenge.request.sourceId)} 不在当前异常列表里，每类最多显示 50 条。
       请刷新后到「异常处理」按来源编号查找；仍找不到时，带上来源编号 {String(recoveredChallenge.request.sourceId)} 和签名原文编号 {String(recoveredChallenge.challenge.challengeId)} 联系值班人员核查。
     </Notice>}
-    {error && <Notice tone="danger" title="USDT 收款状态读取失败" action={<Button size="sm" loading={loading} onClick={() => void refresh()}>重试</Button>}>{error}读不到时，依赖收款状态的操作都先禁用。</Notice>}
+    {error && <Notice tone="danger" title="USDT 收款状态加载失败" action={<Button size="sm" loading={loading} onClick={() => void refresh()}>重试</Button>}>{error}读不到时，依赖收款状态的操作都先禁用。</Notice>}
     {/* 告警只在页头结论和下面的「未解除告警」一格说，不再另起一条提示（DT-12、DP-61）。 */}
     {/* 根因只写这一处；下面的汇总带、折叠摘要和键值用同一个词（DT-12、DT-14）。 */}
     {data && (!data.depositEnabled || !data.depositCreditEnabled || !gate?.assignEnabled) && <Notice tone="warn">{connected
@@ -1478,13 +1480,13 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         {
           key: "alerts",
           label: "未解除告警",
-          dot: alertCount > 0 ? "danger" : "ok",
+          dot: alertTotal == null ? "neutral" : alertCount > 0 ? "danger" : "ok",
           tone: alertCount > 0 ? "danger" : "neutral",
-          value: data?.openRiskAlertCount != null ? String(data.openRiskAlertCount) : "—",
-          unit: data?.openRiskAlertCount != null ? "条" : undefined,
-          sub: alertCount > 0 ? "点此查看紧急和严重告警" : "点此查看最近对账与告警",
-          onSelect: data ? () => setAlertsOpen(true) : undefined,
-          openLabel: alertCount > 0 ? "查看告警" : "查看最近对账与告警",
+          value: alertTotal == null ? "—" : String(alertTotal),
+          unit: alertTotal == null ? undefined : "条",
+          sub: openAlerts ? (alertCount > 0 ? "点此查看紧急和严重告警" : "点此查看最近对账与告警") : undefined,
+          onSelect: openAlerts,
+          openLabel: openAlerts ? (alertCount > 0 ? "查看告警" : "查看最近对账与告警") : undefined,
         },
         {
           key: "assign",

@@ -16,6 +16,8 @@ import {
 import type { StateTone } from "@/app/components/rd";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
+import { amountDisplay } from "@/lib/format";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { CregisDepositHistory, CregisStatus } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
@@ -26,6 +28,7 @@ import { formatFixedAmount } from "./d-amount";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
   D1_COMMAND_EXPIRED_TEXT,
+  DRequestError,
   d1PendingObjectReason,
   fetchD1BankOrders,
   fetchD1TopupFlows,
@@ -200,7 +203,7 @@ const mismatched = (row: D1ReconciliationRow) => row.providerCount !== row.ledge
 
 /** 差异怎么写：后端的差异文字带 $，这些数其实是 USDT，按字段重写（D1-V12）。 */
 function gapText(row: D1ReconciliationRow) {
-  const amount = `${usdt(Math.abs(row.diffAmount))} USDT`;
+  const amount = `${amountDisplay(row.diffAmountDecimal.replace(/^[-+]/, ""))} USDT`;
   if (row.providerCount !== row.ledgerCount) return `单边 ${amount}`;
   return row.diffAmount > 0 ? `支付商侧多 ${amount}` : `平台侧多 ${amount}`;
 }
@@ -399,6 +402,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
     if (nextVietQr.status === "fulfilled") setVietQr(nextVietQr.value);
     else { setVietQr(null); setVietQrError(displayAdminReadError(nextVietQr.reason)); }
     setOverviewLoading(false);
+    return nextOverview.status === "fulfilled" ? nextOverview.value : undefined;
   }, [platformData, syncPending]);
 
   const loadFlows = useCallback(async () => {
@@ -447,18 +451,6 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const refreshAfterWrite = async () => {
     syncPending();
     await Promise.all([loadOverview(), loadFlows()]);
-  };
-
-  /** 写操作共用：提交中锁住，成功重读；失败留在框里，结果未知时转成页面上方的待确认（OP-92、OP-93）。 */
-  const write = async (task: () => Promise<unknown>, ok: string) => {
-    setBusy(true);
-    try {
-      await task();
-      toast(ok, "success");
-    } finally {
-      setBusy(false);
-      await refreshAfterWrite();
-    }
   };
 
   const openBankManualCredit = (order: D1BankOrder, onSettled: () => void | Promise<void>) => {
@@ -518,9 +510,12 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   };
 
 
-  const writeoff = (row: D1ReconciliationRow) => {
+  const writeoff = (row: D1ReconciliationRow, formKey = 0, prior?: { diffAmount: string; evidenceRef: string }) => {
     const name = depositChannelText(row.channel);
+    const expectedValue = row.diffAmountDecimal;
+    const amount = prior ? amountDisplay(expectedValue) : amountDisplay(expectedValue.replace(/^[-+]/, ""));
     openActionConfirm({ briefKind: "record",
+      formKey,
       action: `对账差异挂账 · ${name}`,
       title: "对账差异挂账",
       confirmLabel: "确认挂账",
@@ -529,18 +524,43 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
       // 不动钱的框第一行写对象，金额是普通的值（VS-102）。
       facts: <Facts>
         <Fact k="对象">{name} · {gapText(row)}</Fact>
-        <Fact k="差异金额">{usdt(Math.abs(row.diffAmount))} USDT</Fact>
+        <Fact k="差异金额">{amount} USDT{prior ? `（原 ${amountDisplay(prior.diffAmount)} USDT）` : ""}</Fact>
         <Fact k="支付商">{row.providerCount} 笔 · {usdt(row.providerAmount)} USDT</Fact>
         <Fact k="平台">{row.ledgerCount} 笔 · {usdt(row.ledgerAmount)} USDT</Fact>
       </Facts>,
       detail: "把这个差异登记为例外并挂账，须填写支付商账单或工单号。挂账后差异仍在，只是不再算待处理。",
       completionCopy: "只登记差异，不改用户余额，金额和笔数仍然对不上。今天这个通道不能再挂账一次。",
       businessForm: { kind: "multi-field", fields: [
-        { key: "evidenceRef", label: "支付商账单号或工单号", inputKind: "text", placeholder: "如 PSP-STMT-20260720-001", required: true },
+        { key: "evidenceRef", label: "支付商账单号或工单号", inputKind: "text", current: prior?.evidenceRef, placeholder: "如 PSP-STMT-20260720-001", required: true },
       ] },
-      run: (reason, _value, business) => {
+      run: async (reason, _value, business) => {
         const evidenceRef = business?.evidenceRef?.trim() ?? "";
-        return write(() => writeoffD1Reconciliation(row.channel, "CONFIRM_EXCEPTION", evidenceRef, reason, operator), `${name} 差异已挂账，差异仍在`);
+        let conflict = false;
+        setBusy(true);
+        try {
+          await writeoffD1Reconciliation(row.channel, "CONFIRM_EXCEPTION", expectedValue, evidenceRef, reason, operator);
+          toast(`${name} 差异已挂账，差异仍在`, "success");
+        } catch (error) {
+          if (!(error instanceof DRequestError) || error.status !== 409 && error.code !== 409) throw error;
+          conflict = true;
+          throw new ConfirmReadConflict({
+            renderNotice: readLatest => <Notice tone="warn" action={<Button size="sm" onClick={readLatest}>加载最新</Button>}>
+              对账数据已有变化，本次未挂账。请加载最新差额后重新确认。
+            </Notice>,
+            readLatest: async () => {
+              const current = await loadOverview();
+              if (!current) throw new Error("对账差异加载失败，请重试。");
+              const latest = current.reconciliation.find(item => item.channel === row.channel);
+              if (!latest || latest.reconciled || !mismatched(latest)) {
+                throw new ConfirmReadConflict(undefined, "这条通道已没有需要挂账的差异。", true);
+              }
+              writeoff(latest, formKey + 1, { diffAmount: expectedValue, evidenceRef });
+            },
+          });
+        } finally {
+          setBusy(false);
+          if (!conflict) await refreshAfterWrite();
+        }
       },
     });
   };
@@ -630,7 +650,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
       {!scoped && <PendingNotices items={bankItems} disabled={busy} />}
       <D1BankOrders advisors={advisors} canManage={canBankReconcile} busyReason={busy ? "正在提交" : undefined} onCount={onBankCount}
         allManualReviewCount={scoped ? undefined : overviewLoading ? undefined : overview ? overview.bankManualReviewCount : "failed"}
-        onRefreshOverview={loadOverview}
+        onRefreshOverview={async () => { await loadOverview(); }}
         refreshKey={`${vietQr?.asOf ?? ""}:${bankKey}`}
         blocked={(order) => bankPending.some(command => command.path === `/vietqr/orders/${order.intentNo}/manual-credit`)}
         onManualCredit={(order, onSettled) => openBankManualCredit(order, async () => { await Promise.all([onSettled(), loadOverview()]); })} />
@@ -667,7 +687,9 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
       {/* 今日入账、对账差异是平台数据，客服视图不显示（B215 第 4 条）。 */}
       {!scoped && overview && !overview.historicalBackfillComplete && (
         <Notice tone="warn" title="历史充值累计数不完整">
-          部分历史账目尚未核清，共 {overview.historicalBackfillAnomalyCount} 条（手续费 {overview.feeEvidenceAnomalyCount} 条，储备 {overview.treasuryReserveAnomalyCount} 条）。
+          {overview.historicalBackfillAnomalyCount > 0
+            ? <>部分历史账目尚未核清，共 {overview.historicalBackfillAnomalyCount} 条（手续费 {overview.feeEvidenceAnomalyCount} 条，储备 {overview.treasuryReserveAnomalyCount} 条）。</>
+            : "尚未确认历史充值累计回填完成。"}
         </Notice>
       )}
       {scoped ? null : overviewError && !overview

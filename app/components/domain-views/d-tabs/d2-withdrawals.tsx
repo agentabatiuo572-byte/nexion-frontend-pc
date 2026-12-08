@@ -21,7 +21,7 @@ import {
   TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type StateTone, type TableColumn, type TimelineEntry, ListTime,
 } from "@/app/components/rd";
 import { DListBand, type DListBandItem } from "./d-list-band";
-import { fullAmountTitle } from "./d-amount";
+import { fullAmountTitle, sumDecimalAmounts } from "./d-amount";
 import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { fmtConfigPct, fmtPct, amountDisplay } from "@/lib/format";
 import { fetchWithdrawalGateOpen } from "@/lib/admin/ops-dashboard-client";
@@ -703,6 +703,21 @@ function batchTargets(visible: D2Withdrawal[], selectedIds: Set<string>, action:
   return visible.filter((row) => selectedIds.has(row.withdrawalNo) && batchSelectable(row, action, allowedActions, approveBlock));
 }
 
+function batchAmounts(action: D2BatchAction, targets: D2Withdrawal[], canPreviewApproval: boolean) {
+  const approve = action === "APPROVE";
+  const manual = approve ? targets.filter((row) => row.addressVerificationRequired === true) : [];
+  const executable = approve ? targets.filter((row) => row.addressVerificationRequired === false) : targets;
+  const threshold = targets[0]?.strongReviewThresholdUsdt;
+  const thresholdKnown = threshold != null && targets.every((row) =>
+    row.strongReviewThresholdUsdt === threshold && row.addressVerificationRequired !== null);
+  const executableCount = !approve || canPreviewApproval && thresholdKnown ? executable.length : undefined;
+  const amount = executableCount === undefined ? undefined : sumDecimalAmounts(executable.map((row) => row.amountDecimal));
+  const manualAmount = manual.length ? sumDecimalAmounts(manual.map((row) => row.amountDecimal)) : undefined;
+  const manualText = !approve ? undefined : !thresholdKnown ? "大额会转单笔人工审核，不会批量放行"
+    : manualAmount === undefined ? undefined : `${manual.length} 笔共 ${amountDisplay(manualAmount)} USDT 达到 ${amountText(threshold)} USDT，转单笔人工审核，不会批量放行`;
+  return { executableCount, amount: amount === undefined ? undefined : amountDisplay(amount), manual, manualText };
+}
+
 /** 确认框短标题：动作加对象，按钮名不能直接拼（VS-101）。 */
 const REVIEW_TITLE: Record<D2ReviewAction, string> = { APPROVE: "放行提现", DELAY: "延迟提现", FREEZE: "冻结提现", UNFREEZE: "解冻提现", REJECT: "拒绝提现并退款", REFUND: "手动退款" };
 
@@ -1347,6 +1362,10 @@ function approveGateText(gate: "open" | "closed" | "unknown" | null, d5: D5Param
   if (gate === "closed") return "提现已关停，现在放行不会生效。到「紧急停用开关」恢复提现后再放行。";
   if (d5 && d5.coverageRatio < d5.redlinePct) return `兑付覆盖率 ${fmtPct(d5.coverageRatio)}，低于红线 ${fmtConfigPct(d5.redlinePct)}，现在不能放行。到「资金储备与应付款」补足储备后再放行。`;
   return undefined;
+}
+
+function batchApprovalPreviewAvailable(gate: "open" | "closed" | "unknown" | null, d5: D5Params | null) {
+  return gate === "open" && d5?.coverageReliable === true && !approveGateText(gate, d5);
 }
 
 /** 列表里看不出全部原因时写在这里：批量勾选框的提示要说真话，要人处理的不能写成不用处理。 */
@@ -2444,12 +2463,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const fingerprint = batchScope(action, ids);
     const draft = failedReviewDrafts.current.get(fingerprint);
     const approve = action === "APPROVE";
-    // 门槛读不到时不写数字，后端照样把大额转人工。
-    const threshold = targets[0].strongReviewThresholdUsdt;
-    // 大额不会批量放行，关键数字只算这次真正动的钱（VS-102）。
-    const manual = approve ? targets.filter((row) => row.addressVerificationRequired === true) : [];
-    const sum = (rows: D2Withdrawal[]) => rows.reduce((total, row) => total + row.amount, 0);
-    const manualText = !approve ? undefined : threshold === null ? "大额会转单笔人工审核，不会批量放行" : manual.length ? `${manual.length} 笔共 ${money(sum(manual))} 达到 ${amountText(threshold)} USDT，转单笔人工审核，不会批量放行` : undefined;
+    const { amount, manual, manualText } = batchAmounts(action, targets,
+      writesRef.current && batchApprovalPreviewAvailable(gateRef.current, d5Ref.current));
     const batchImpact = REVIEW_BRIEF[action].impact.replace("这笔提现", "这些提现").replace("这笔", "这些单");
     const batchBrief = { impact: batchImpact, check: REVIEW_BRIEF[action].check };
     const allowIndefiniteFreeze = action === "FREEZE" && targets.every(supportsIndefiniteFreeze);
@@ -2462,7 +2477,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       getPendingBusinessValue: draft?.form ? () => draft.form : undefined,
       facts: <>
         <Facts>
-          <Fact k={manual.length ? "这次放行金额" : "合计金额"} lead tone="role-1" unit="USDT">{amountText(sum(targets) - sum(manual))}</Fact>
+          <Fact k={approve ? "这次放行金额" : "合计金额"} lead tone="role-1" unit={amount === undefined ? undefined : "USDT"}>{amount ?? "—"}</Fact>
           <Fact k="笔数">{ids.length} 笔{excluded > 0 ? `，另有 ${excluded} 笔不适用，不会提交` : ""}</Fact>
           {manualText && <Fact k="转人工">{manualText}</Fact>}
           {approve && coverageFacts()}
@@ -2781,10 +2796,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     },
   ];
   const highPriorityCount = resultsUnavailable ? undefined : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length;
-  const pageAmountRaw = resultsUnavailable ? undefined : visibleRows.reduce((sum, row) => sum + row.amount, 0);
-  const pageAmountText = pageAmountRaw === undefined ? "—" : amountText(pageAmountRaw);
-  const pageAmountFull = pageAmountRaw === undefined ? undefined : fullAmountTitle(pageAmountRaw, "USDT");
-  const batchSubmittableAmount = submittableRows.reduce((sum, row) => sum + row.amount, 0);
+  const pageAmountRaw = resultsUnavailable ? undefined : sumDecimalAmounts(visibleRows.map((row) => row.amountDecimal));
+  const pageAmountText = pageAmountRaw === undefined ? "—" : amountDisplay(pageAmountRaw);
+  const pageAmountFull = pageAmountRaw === undefined ? undefined : `${pageAmountText} USDT`;
+  const batchSummary = batchAction && submittableRows.length > 0 ? batchAmounts(batchAction, submittableRows,
+    !resultsUnavailable && batchApprovalPreviewAvailable(withdrawGate, d5)) : undefined;
+  const batchAmountFull = batchSummary?.amount === undefined ? undefined : `${batchSummary.amount} USDT`;
   const statusOption = (status: string) => ({ value: status, label: `${STATUS_CN[status]}${statusCounts ? ` · ${statusCounts[status] ?? 0}` : ""}` });
   const currentGroup = STATUS_GROUPS.find((group) => group.value === query.group);
 
@@ -3238,8 +3255,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         {frozenNote && <p className="d2-filter-note">{frozenNote}</p>}
       </div>
       {showSelection && (batchAction || selected.size > 0) && (
-        <BatchBar summary={`已勾选 ${selectedRows.length} 笔${batchAction ? ` · 可执行 ${submittableRows.length} 笔` : ""}`} hint={!batchAction ? "先选操作，再勾选提现单" : "不符合这个操作的提现单不会被提交"}>
-          {batchAction && submittableRows.length > 0 && <span className="d2-batch-sum" title={fullAmountTitle(batchSubmittableAmount, "USDT")}>{actionLabel(batchAction)}合计 <b>{amountText(batchSubmittableAmount)}</b> USDT</span>}
+        <BatchBar summary={`已勾选 ${selectedRows.length} 笔${batchAction ? ` · 可执行 ${batchSummary ? batchSummary.executableCount ?? "—" : 0} 笔` : ""}`} hint={!batchAction ? "先选操作，再勾选提现单" : "不符合这个操作的提现单不会被提交"}>
+          {batchAction && batchSummary && <span className="d2-batch-sum" title={batchAmountFull} aria-label={batchAmountFull ? `${actionLabel(batchAction)}合计 ${batchAmountFull}${batchSummary.manualText ? ` · ${batchSummary.manualText}` : ""}` : undefined}>
+            {actionLabel(batchAction)}合计 <b>{batchSummary.amount ?? "—"}</b>{batchAmountFull ? " USDT" : ""}
+            {batchSummary.manualText ? ` · ${batchSummary.manualText}` : ""}
+          </span>}
           {selectedRows.length > 0 && <Button variant="ghost" size="sm" disabled={!!submitting} onClick={() => setSelected(new Set())}>取消勾选</Button>}
           <Button variant="primary" disabled={!writesEnabled || !batchAction || submittableRows.length === 0 || !!submitting} disabledReason={batchAction === "APPROVE" ? approveGateReason : undefined} onClick={confirmBatch}>批量执行</Button>
         </BatchBar>

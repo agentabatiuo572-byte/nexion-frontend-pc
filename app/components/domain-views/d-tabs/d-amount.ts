@@ -38,6 +38,25 @@ function addCommas(digits: string): string {
   return digits.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
+export function sumDecimalAmounts(amounts: readonly string[]): string | undefined {
+  let total = BigInt(0);
+  let scale = 0;
+  for (const amount of amounts) {
+    const expanded = expandDecimal(amount);
+    if (expanded === null) return undefined;
+    const [whole, fraction = ""] = expanded.split(".");
+    if (fraction.length > scale) {
+      total *= BigInt(10) ** BigInt(fraction.length - scale);
+      scale = fraction.length;
+    }
+    total += BigInt(whole + fraction.padEnd(scale, "0"));
+  }
+  const negative = total < BigInt(0);
+  const digits = (negative ? -total : total).toString().padStart(scale + 1, "0");
+  const decimal = scale === 0 ? digits : `${digits.slice(0, -scale)}.${digits.slice(-scale)}`;
+  return negative ? `-${decimal}` : decimal;
+}
+
 export function formatFixedAmount(
   raw: string | number | null | undefined,
   options: {
