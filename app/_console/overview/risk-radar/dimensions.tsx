@@ -7,7 +7,7 @@
  */
 import type { ReactNode } from "react";
 import { AlertTriangle, ArrowLeftRight, Ban, CircleHelp, Gauge, Gem, Hourglass, Landmark, Layers, Power, Scale, ShieldAlert, Ticket, UserX, type LucideIcon } from "lucide-react";
-import { BarList, Explain, Fact, Facts, Figure, IconTile, StatusTag, ThresholdMeter } from "@/app/components/rd";
+import { BarList, Fact, Facts, Figure, StatusTag, ThresholdMeter } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { B5Radar } from "@/lib/admin/b5-client";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
@@ -43,7 +43,7 @@ interface Dimension {
   zero?: boolean;
   /** 有事时卡片里的图和明细。 */
   body: ReactNode;
-  explain: ReactNode;
+  explainText: string;
 }
 
 function bankrunDimension(data: B5Radar): Dimension {
@@ -89,12 +89,7 @@ function bankrunDimension(data: B5Radar): Dimension {
           marks={[{ key: "yellow", text: `黄线 ${yellow}`, value: b.yellowPct, tone: "warn" }, { key: "red", text: `红线 ${red}`, value: b.redPct, tone: "danger" }]} />
       }>{facts}</Figure>
     ),
-    explain: <>
-      <p>提现压力 = 近 24 小时提现申请 ÷ 可用储备，只算 USDT。提现申请含后来被拒、失败、取消的单。</p>
-      <p>可用储备是 0 时，没有提现记 0%，有提现记 100%。可用储备和兑付覆盖率用的是同一个数。</p>
-      <p>黄线、红线和「紧急停用开关」共用（那边叫挤兑红线），改这里那边跟着变。两边看同一个提现压力，到红线那边自动暂停提现，可能晚于这页。</p>
-      <p>出金压力 =（提现出金 + 佣金）÷ 近 24 小时全部流入，70% 是固定提醒线，只提醒。</p>
-    </>,
+    explainText: "提现压力 = 近 24 小时提现申请 ÷ 可用储备（只算 USDT，含已拒/失败/取消）。可用储备为 0 时无提现记 0%，有提现记 100%。黄线、红线和「紧急停用开关」共用。出金压力 =（提现出金 + 佣金）÷ 近 24 小时全部流入，70% 为固定提醒线。",
   };
 }
 
@@ -111,10 +106,7 @@ function abnormalDimension(data: B5Radar): Dimension {
     zero: a.count === 0,
     quiet: a.count > 0 ? `${fmtNum(a.count)} 个` : "0 个",
     body: <BarList label="异常账户按类别" slot={3} rows={rows.map((row) => ({ key: row.category, label: operatorCopyText(row.label), value: row.count, text: `${fmtNum(row.count)} 个` }))} />,
-    explain: <>
-      <p>近 7 天被风险信号标记的账户，加上有冻结中提现的账户，按人去重。</p>
-      <p>一个账户可能同时在几类里，所以各类相加可能比总数多。</p>
-    </>,
+    explainText: "近 7 天被风险信号标记的账户，加上有冻结中提现的账户，按人去重。一个账户可能同时在几类里，所以各类相加可能比总数多。",
   };
 }
 
@@ -153,10 +145,7 @@ function backlogDimension(data: B5Radar): Dimension {
         </div>
       </div>
     ),
-    explain: <>
-      <p>还没结束的提现分三段：待放行（已提交、待审核、冷却中、延迟复查、冻结）、已放行（等打款）、处理中。从提交起超过 {w.slaHours} 小时算超时，有超时的就标注意。</p>
-      <p>单数和超时含全部币种；金额只加 USDT 的单，按原金额不取整，别的币种不换算、不计入。所以金额和单数不是同一批单。</p>
-    </>,
+    explainText: `还没结束的提现分三段：待放行、已放行、处理中。从提交起超过 ${w.slaHours} 小时算超时，有超时的标注意。单数和超时含全部币种；金额只加 USDT 原金额不取整。`,
   };
 }
 
@@ -180,20 +169,19 @@ function switchesDimension(data: B5Radar): Dimension {
           const Icon = GATE_ICON[gate.key] ?? Power;
           const off = UNAVAILABLE_GATES[gate.key];
           return (
-            <li key={gate.key}>
-              <IconTile icon={Icon} tone={off ? "role-other" : gate.enabled ? "ok" : "warn"} size={22} />
+            <li key={gate.key} data-state={off ? "off" : gate.enabled ? "ok" : "warn"}>
+              <span className="b5-gate-ic" aria-hidden><Icon size={15} strokeWidth={1.85} /></span>
               <span className="b5-gate-name">{GATE_NAMES[gate.key] ?? gate.key}</span>
-              {off ? <StatusTag tone="neutral" icon={Ban} explain={off.detail}>暂不可用</StatusTag>
-                : gate.enabled ? <StatusTag tone="ok">在线</StatusTag> : <StatusTag tone="warn" icon={Power}>已关停</StatusTag>}
+              <span className="b5-gate-status">
+                {off ? <StatusTag tone="neutral" icon={Ban} explain={off.detail}>暂不可用</StatusTag>
+                  : gate.enabled ? <StatusTag tone="ok">在线</StatusTag> : <StatusTag tone="warn" icon={Power}>已关停</StatusTag>}
+              </span>
             </li>
           );
         })}
       </ul>
     ),
-    explain: <>
-      <p>和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到紧急停用开关页办。</p>
-      <p>开关还没设置过时系统按关闭处理，也写已关停；设置有误时这页会读不出来。地区限制不在这里，到「地区访问限制」看。</p>
-    </>,
+    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到紧急停用开关页办。开关还没设置过时系统按关闭处理，也写已关停。地区限制到「地区访问限制」看。",
   };
 }
 
@@ -226,10 +214,7 @@ function coverageDimension(data: B5Radar): Dimension {
           marks={[{ key: "red", text: `红线 ${red}`, value: c.redlinePct, tone: "danger" }, { key: "healthy", text: `健康线 ${healthy}`, value: c.healthyPct, tone: "ok" }]} />
       }>{facts}</Figure>
     ),
-    explain: <>
-      <p>和「资金与应付款总览」同一组数：储备 ÷ 应付款。低于红线标告警，低于健康线标注意。</p>
-      <p>这里的储备和提现压力里的可用储备是同一个数，那边取到两位小数。</p>
-    </>,
+    explainText: "和「资金与应付款总览」同一组数：储备 ÷ 应付款。低于红线标告警，低于健康线标注意。这里的储备和提现压力里的可用储备是同一个数。",
   };
 }
 
@@ -249,28 +234,31 @@ const TAG_ICON: Partial<Record<Level, LucideIcon>> = { danger: ShieldAlert, warn
 
 /** 有事的项：一张卡说清多严重、为什么、去哪。 */
 export function IssueCard({ item, actions, extra }: { item: BuiltDimension; actions: ReactNode; extra?: ReactNode }) {
+  const Icon = item.icon;
   return (
     <section className="b5-issue" data-tone={item.level} aria-labelledby={`b5-dim-${item.key}`}>
       <div className="b5-issue-head">
-        <IconTile icon={item.icon} tone={TAG_TONE[item.level]} size={28} />
-        <h2 id={`b5-dim-${item.key}`} className="b5-issue-name">{item.name}</h2>
-        <Explain label={`${item.name}怎么算`} content={item.explain} />
+        <span className="b5-c-ic b5-c-ic-tone" aria-hidden><Icon size={14} strokeWidth={1.9} /></span>
+        <h2 id={`b5-dim-${item.key}`} className="b5-issue-name" title={item.explainText}>{item.name}</h2>
         <StatusTag tone={TAG_TONE[item.level]} icon={TAG_ICON[item.level]}>{LEVEL_TAG[item.level]}</StatusTag>
         {extra}
       </div>
-      <p className="b5-issue-headline">{item.headline}</p>
-      <div className="b5-issue-body">{item.body}</div>
-      {actions && <div className="b5-issue-actions">{actions}</div>}
+      <div className="b5-issue-lead">
+        <p className="b5-issue-headline">{item.headline}</p>
+        {actions && <div className="b5-issue-actions">{actions}</div>}
+      </div>
+      <div className="b5-issue-body" data-kind={item.key}>{item.body}</div>
     </section>
   );
 }
 
 /** 正常和不用算的项：一项一行，名称、值、状态、入口。 */
 export function QuietRow({ item, actions, extra }: { item: BuiltDimension; actions: ReactNode; extra?: ReactNode }) {
+  const Icon = item.icon;
   return (
     <li className="b5-quiet-row" id={`b5-dim-${item.key}`}>
-      <IconTile icon={item.icon} tone="role-other" size={22} />
-      <span className="b5-quiet-name">{item.name}<Explain label={`${item.name}怎么算`} content={item.explain} /></span>
+      <span className="b5-quiet-ic" aria-hidden><Icon size={15} strokeWidth={1.85} /></span>
+      <span className="b5-quiet-name" title={item.explainText}>{item.name}</span>
       <span className="b5-quiet-value" data-zero={item.zero ? "" : undefined}>{item.quiet}</span>
       <span className="b5-quiet-state">
         <StatusTag tone={TAG_TONE[item.level]} icon={TAG_ICON[item.level]}>{item.level === "neutral" && item.key === "coverage" ? "不用算" : LEVEL_TAG[item.level]}</StatusTag>

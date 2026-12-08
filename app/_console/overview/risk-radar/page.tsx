@@ -14,7 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, BellRing, Eye, FileText, LockOpen, Lock, Power, RefreshCw, ShieldCheck, ShieldQuestion, SlidersHorizontal } from "lucide-react";
 import {
   ListTime,
-  BlockState, Button, Change, Check, CheckGroup, Conclusion, ConflictBar, DiffField, Explain, Fact, Facts, Field, Input, Modal, Notice, NumberInput,
+  BlockState, Button, Change, Check, CheckGroup, Conclusion, ConflictBar, DiffField, Fact, Facts, Field, Input, Modal, Notice, NumberInput,
   PageHeader, PageTabs, Panel, RdPage, ReleaseModal, StatusTag, Textarea, useTabIds,
 } from "@/app/components/rd";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
@@ -918,8 +918,7 @@ export default function RiskRadarPage() {
   };
   const meta = (
     <span className="b5-meta rd-toolbar">
-      {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）{canReadSubscription && " · 每 30 秒更新"}
-        <Explain label="数据时间说明" content="打开时加载，之后每 30 秒自动加载；站内告警和告警订阅不自动加载。" /></span>}
+      {data && <span title="打开时加载，之后每 30 秒自动加载；站内告警和告警订阅不自动加载。">数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）{canReadSubscription && " · 每 30 秒更新"}</span>}
       {radar.streamWarning && <span className="b5-muted">{data && " · "}{radar.streamWarning.replace(/。$/, "")}</span>}
       {radar.reconnect && <Button size="sm" variant="ghost" onClick={radar.reconnect}>重新连接</Button>}
       <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={refreshAll}>刷新</Button>
@@ -1050,7 +1049,12 @@ export default function RiskRadarPage() {
           </div>
         )}
         {quiet.length > 0 && (
-          <Panel title={issues.length ? "其余各项" : "五项风险"} sub={`${quiet.length} 项没有报警`} explain="点「去…」会先记一条分诊记录（谁、什么时候、从哪一项进去），再打开对应页面；不改任何业务数据。" className="b5-quiet">
+          <Panel
+            title={<span className="b5-c-t"><span className="b5-c-ic" aria-hidden><ShieldCheck size={14} strokeWidth={1.9} /></span>{issues.length ? "其余各项" : "五项风险"}</span>}
+            sub={<span className="b5-sub-chip">{quiet.length} 项没有报警</span>}
+            explainLabel="分诊记录说明"
+            explain="点「去…」会先记一条分诊记录（谁、什么时候、从哪一项进去），再打开对应页面；不改任何业务数据。"
+            className="b5-quiet">
             <ul className="b5-quiet-list">
               {quiet.map((item) => <QuietRow key={item.key} item={item} actions={actionsFor(item, false)} extra={item.key === "bankrun" ? approvalTag : undefined} />)}
             </ul>

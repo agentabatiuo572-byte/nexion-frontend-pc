@@ -6,7 +6,7 @@
  * 原来的 data-testid（b4-distribution-row、b4-dial-row）照旧挂在每一行上。
  */
 import type { ReactNode } from "react";
-import { Ban, CalendarRange, CircleSlash, SlidersHorizontal, Users } from "lucide-react";
+import { Ban, CircleSlash, SlidersHorizontal, Users } from "lucide-react";
 import {
   Change, Explain, Panel, RatioBar, ScaleBar, StageLine, StatusTag, Table, Td, Th, Tr,
 } from "@/app/components/rd";
@@ -36,9 +36,9 @@ const span = (range: Range) => (range.from === range.to ? `第 ${range.from} 月
 
 // ---------- 阶段线 ----------
 
-export function StagePanel({ data, ranges, nextPhase, phaseNames }: { data: B4PhaseOverview; ranges: Map<string, Range>; nextPhase: string | null; phaseNames: Record<string, string> }) {
+export function StagePanel({ data, ranges, nextPhase, phaseNames, hint }: { data: B4PhaseOverview; ranges: Map<string, Range>; nextPhase: string | null; phaseNames: Record<string, string>; hint: string }) {
   const named = (phase: string) => phaseNames[phase] ? `${phase} ${phaseNames[phase]}` : phase;
-  const { currentPhase, currentMonth, phaseProgressPct } = data.rhythm;
+  const { currentPhase, currentMonth, totalMonths, phaseProgressPct } = data.rhythm;
   const phases = data.filters.phaseOptions;
   const mapped = data.monthDistribution.find((row) => row.month === currentMonth)?.phase;
   const after = phases.slice(phases.indexOf(currentPhase) + 1).find((phase) => ranges.has(phase));
@@ -50,31 +50,57 @@ export function StagePanel({ data, ranges, nextPhase, phaseNames }: { data: B4Ph
         ? { value: named(after), sub: `第 ${ranges.get(after)!.from} 个月起；下个月还在 ${currentPhase}` }
         : { value: "没有了", sub: `已是最后一个阶段，下个月还在 ${currentPhase}` };
   return (
-    <Panel title="阶段时间线" icon={CalendarRange} tone="role-3" className="b4-stage"
-      explain="阶段线只表示先后，不代表时长。每个阶段管哪几个月，按运营阶段设置的总月数推算；当前阶段按运营阶段设置里记录的值。">
-      <StageLine label="阶段时间线" currentId={currentPhase}
-        stages={phases.map((phase) => ({ id: phase, label: named(phase), sub: ranges.has(phase) ? span(ranges.get(phase)!) : "不占月份" }))} />
-      {mapped && mapped !== currentPhase && (
-        <p className="b4-stage-note">运营阶段设置里记的当前阶段是 {currentPhase}；按月份推算，第 {currentMonth} 个月属于 {mapped}。这页以记的为准。</p>
-      )}
-      <dl className="b4-stage-facts">
-        <div>
-          <dt>阶段进度<Explain label="阶段进度是什么" content="运营阶段设置里人工填的 0–100% 进度，不按日期或人数算，也不会自动推进阶段。" /></dt>
-          <dd>
-            <strong data-empty={phaseProgressPct === 0 ? "" : undefined}>{phaseProgressPct}<small>%</small></strong>
-            <ScaleBar quiet label="阶段进度" valueText={`阶段进度 ${phaseProgressPct}%`} max={100} value={phaseProgressPct} fill tone="role-3"
-              ticks={[{ value: 0, text: "0%" }, { value: 100, text: "100%" }]} />
-          </dd>
+    <section className="rd-panel b4-hero" aria-label="运营阶段与时间线">
+      <div className="b4-spine" role="status">
+        <div className="b4-sp-top">
+          <span className="b4-sp-tag">
+            <i className="b4-sp-dot" aria-hidden />
+            运营阶段
+            <Explain label="这句话从哪来" content={<>
+              <p>当前阶段、月份和进度都按运营阶段设置里的记录，和下面选的查看方式、阶段无关。月份不会自动往后切，到运营阶段设置里切换。</p>
+              <p>阶段线只表示先后，不代表时长。每个阶段管哪几个月，按运营阶段设置的总月数推算；当前阶段按运营阶段设置里记录的值。</p>
+              <p>阶段进度是运营阶段设置里人工填的 0–100% 进度，不按日期或人数算，也不会自动推进阶段。</p>
+            </>} />
+          </span>
+          <span className="b4-sp-total">共 {totalMonths} 个月</span>
         </div>
-        <div>
-          <dt>下一个阶段</dt>
-          <dd>
-            {next.value === "没有了" ? <span className="b4-line">无</span> : <strong>{next.value}</strong>}
-            <span className="b4-muted">{next.sub}</span>
-          </dd>
+        <div className="b4-sp-lockup">
+          <span className="b4-sp-code">{currentPhase}</span>
+          <div className="b4-sp-meta">
+            {phaseNames[currentPhase] && <span className="b4-sp-name">{phaseNames[currentPhase]}</span>}
+            <span className="b4-sp-month">第 {currentMonth} 个月</span>
+          </div>
         </div>
-      </dl>
-    </Panel>
+        <p className="b4-sp-hint">{hint}</p>
+      </div>
+      <div className="b4-stage-main">
+        <div className="b4-timeline-bay">
+          <span className="b4-bay-title">阶段时间线</span>
+          <StageLine label="阶段时间线" currentId={currentPhase}
+            stages={phases.map((phase) => ({ id: phase, label: named(phase), sub: ranges.has(phase) ? span(ranges.get(phase)!) : "不占月份" }))} />
+          {mapped && mapped !== currentPhase && (
+            <p className="b4-stage-note">运营阶段设置里记的当前阶段是 {currentPhase}；按月份推算，第 {currentMonth} 个月属于 {mapped}。这页以记的为准。</p>
+          )}
+        </div>
+        <dl className="b4-stage-strip">
+          <div>
+            <dt>阶段进度</dt>
+            <dd>
+              <strong className="b4-prog-val" data-empty={phaseProgressPct === 0 ? "" : undefined}>{phaseProgressPct}<small>%</small></strong>
+              <ScaleBar quiet label="阶段进度" valueText={`阶段进度 ${phaseProgressPct}%`} max={100} value={phaseProgressPct} fill tone="role-3"
+                ticks={[{ value: 0, text: "0%" }, { value: 100, text: "100%" }]} />
+            </dd>
+          </div>
+          <div>
+            <dt>下一个阶段</dt>
+            <dd>
+              {next.value === "没有了" ? <span className="b4-line">无</span> : <strong className="b4-next-val">{next.value}</strong>}
+              <span className="b4-muted">{next.sub}</span>
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </section>
   );
 }
 
@@ -97,7 +123,7 @@ function BarRow({ row, label, total }: { row: B4DistributionRow; label: ReactNod
   );
 }
 
-export function Distribution({ data, ranges, phase, phaseNames }: { data: B4PhaseOverview; ranges: Map<string, Range>; phase: string; phaseNames: Record<string, string> }) {
+export function Distribution({ data, ranges, phase, phaseNames, toolbar }: { data: B4PhaseOverview; ranges: Map<string, Range>; phase: string; phaseNames: Record<string, string>; toolbar?: ReactNode }) {
   const named = (phase: string) => phaseNames[phase] ? `${phase} ${phaseNames[phase]}` : phase;
   const byMonth = data.filters.granularity === "MONTH";
   const total = data.phaseDistribution.reduce((sum, row) => sum + row.userCount, 0);
@@ -110,49 +136,57 @@ export function Distribution({ data, ranges, phase, phaseNames }: { data: B4Phas
     ? `${lead}第 ${range.from} 个月及以后`
     : range.from === range.to ? `${lead}第 ${range.from} 个月` : `${lead}第 ${range.from}–${range.to} 个月`;
   return (
-    <Panel title="用户按注册时长落在哪些阶段" icon={Users} tone="role-3" className="b4-dist"
-      sub={`${byMonth ? "按月" : "按运营阶段"}${filtered ? ` · 已筛选 ${phase}` : ""}`}
+    <Panel
+      title={<span className="b4-c-t"><span className="b4-c-ic" aria-hidden><Users size={14} strokeWidth={1.9} /></span>用户按注册时长落在哪些阶段</span>}
+      explainLabel="用户按注册时长落在哪些阶段"
+      className="b4-dist"
+      sub={<span className="b4-chip">{byMonth ? "按月" : "按运营阶段"}{filtered ? ` · 已筛选 ${phase}` : ""}</span>}
       explain={<>
         <p>把每个账户的注册时长（满几个月）对应到运营阶段设置的月份和阶段，算全部未删除的账户。注册超过最后一个月的都算在最后一个月。</p>
         <p>这是用户结构，不是各人用哪套参数：八项参数按平台当前月份统一取值，不按每个人的注册时长分别取。人数和用户转化概览按行为统计的不同。</p>
       </>}>
-      {total === 0 ? (
-        <p className="b4-line">还没有注册用户，各阶段都是 0 人，暂时不能导出。</p>
-      ) : (
-        <div className="b4-dist-body">
-          <p className="b4-line">
-            共 <b className="b4-strong">{total.toLocaleString()}</b> 人；{top && <>{top.phase} 最多（{ageText(ranges.get(top.phase), "注册")}），{top.userCount.toLocaleString()} 人，占 {share(top.userCount, total)}</>}
-            {picked && picked !== top && <>；你选的 {picked.phase} 有 {picked.userCount.toLocaleString()} 人，占 {share(picked.userCount, total)}</>}
-          </p>
-          {byMonth ? (
-            <ul className="b4-groups" aria-label="各月份用户数，按阶段分组">
-              {data.filters.phaseOptions.map((group) => {
-                const rows = data.distribution.filter((row) => row.phase === group);
-                return (
-                  <li key={group} className="b4-group" data-out={filtered && group !== phase ? "" : undefined}>
-                    <span className="b4-group-name">{named(group)}<span className="b4-muted">{rows.length ? ` · ${rows.reduce((sum, row) => sum + row.userCount, 0).toLocaleString()} 人` : " · 不占月份"}</span></span>
-                    {rows.length > 0 && (
-                      <ul className="rd-barlist b4-bars">
-                        {rows.map((row) => (
-                          <BarRow key={`${row.phase}-${row.month}`} row={row} total={total}
-                            label={row.month === totalMonths ? `第 ${row.month} 个月及以后` : `第 ${row.month} 个月`} />
-                        ))}
-                      </ul>
-                    )}
-                  </li>
-                );
-              })}
-            </ul>
-          ) : (
-            <ul className="rd-barlist b4-bars" aria-label="各运营阶段用户数">
-              {data.distribution.map((row) => (
-                <BarRow key={row.phase} row={row} total={total}
-                  label={<span className="b4-bar-name"><b>{named(row.phase)}</b><span>{ageText(ranges.get(row.phase))}</span></span>} />
-              ))}
-            </ul>
-          )}
-        </div>
-      )}
+      <div className="b4-dist-body">
+        {toolbar}
+        {total === 0 ? (
+          <div className="b4-dist-bay"><p className="b4-line">还没有注册用户，各阶段都是 0 人，暂时不能导出。</p></div>
+        ) : (
+          <>
+            <p className="b4-line">
+              共 <b className="b4-strong">{total.toLocaleString()}</b> 人；{top && <>{top.phase} 最多（{ageText(ranges.get(top.phase), "注册")}），{top.userCount.toLocaleString()} 人，占 {share(top.userCount, total)}</>}
+              {picked && picked !== top && <>；你选的 {picked.phase} 有 {picked.userCount.toLocaleString()} 人，占 {share(picked.userCount, total)}</>}
+            </p>
+            <div className="b4-dist-bay">
+              {byMonth ? (
+                <ul className="b4-groups" aria-label="各月份用户数，按阶段分组">
+                  {data.filters.phaseOptions.map((group) => {
+                    const rows = data.distribution.filter((row) => row.phase === group);
+                    return (
+                      <li key={group} className="b4-group" data-out={filtered && group !== phase ? "" : undefined}>
+                        <span className="b4-group-name">{named(group)}<span className="b4-muted">{rows.length ? ` · ${rows.reduce((sum, row) => sum + row.userCount, 0).toLocaleString()} 人` : " · 不占月份"}</span></span>
+                        {rows.length > 0 && (
+                          <ul className="rd-barlist b4-bars">
+                            {rows.map((row) => (
+                              <BarRow key={`${row.phase}-${row.month}`} row={row} total={total}
+                                label={row.month === totalMonths ? `第 ${row.month} 个月及以后` : `第 ${row.month} 个月`} />
+                            ))}
+                          </ul>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              ) : (
+                <ul className="rd-barlist b4-bars" aria-label="各运营阶段用户数">
+                  {data.distribution.map((row) => (
+                    <BarRow key={row.phase} row={row} total={total}
+                      label={<span className="b4-bar-name"><b>{named(row.phase)}</b><span>{ageText(ranges.get(row.phase))}</span></span>} />
+                  ))}
+                </ul>
+              )}
+            </div>
+          </>
+        )}
+      </div>
     </Panel>
   );
 }
@@ -211,10 +245,14 @@ export function DialsPanel({ data, canJump, busy, jumping, filteredPhase, onJump
   const changed = pivot.changes.length;
   const source = data.dials[0]?.source;
   return (
-    <Panel title="现在的八项参数" icon={SlidersHorizontal} tone="role-4" flush className="b4-dials-panel"
-      sub={`${named(currentPhase)} · ${source ? operatorCopyText(source) : `第 ${data.rhythm.currentMonth} 个月`}`}
+    <Panel
+      title={<span className="b4-c-t"><span className="b4-c-ic" aria-hidden><SlidersHorizontal size={14} strokeWidth={1.9} /></span>现在的八项参数</span>}
+      explainLabel="现在的八项参数"
+      flush className="b4-dials-panel"
+      sub={<span className="b4-chip">{named(currentPhase)} · {source ? operatorCopyText(source) : `第 ${data.rhythm.currentMonth} 个月`}</span>}
       explain={<>
         <p>按运营阶段设置当前月份的值，和上面选的查看方式、阶段、月份无关。要改到运营阶段设置去改，这页只能看。</p>
+        {!last && <p>运营阶段设置里第 {pivot.atMonth} 个月配好的值，和现在不一样的标成「现在 → 下个月」。{pivot.basis ? `${operatorCopyText(pivot.basis)}；` : ""}月份不会自动往后切，到运营阶段设置里切换。</p>}
         <p>标「已停用」的那项系统不再执行；其余各项按「现在」的值执行，开关看开没开。</p>
       </>}>
       <p className="b4-panel-note">
@@ -229,14 +267,7 @@ export function DialsPanel({ data, canJump, busy, jumping, filteredPhase, onJump
             <Th>参数</Th>
             <Th className="b4-col-what">管什么</Th>
             <Th align="right">现在</Th>
-            {!last && (
-              <Th align="right">
-                <span className="b4-th">第 {pivot.atMonth} 个月<Explain label="下个月的值" content={<>
-                  <p>运营阶段设置里第 {pivot.atMonth} 个月配好的值，和现在不一样的标成「现在 → 下个月」。</p>
-                  <p>{pivot.basis ? `${operatorCopyText(pivot.basis)}；` : ""}月份不会自动往后切，到运营阶段设置里切换。</p>
-                </>} /></span>
-              </Th>
-            )}
+            {!last && <Th align="right">第 {pivot.atMonth} 个月</Th>}
             {canJump && <Th align="right">操作</Th>}
           </Tr>
         </thead>
@@ -248,9 +279,8 @@ export function DialsPanel({ data, canJump, busy, jumping, filteredPhase, onJump
             return (
               <Tr key={dial.key} data-testid="b4-dial-row" data-retired={retired ? "" : undefined}>
                 <Td>
-                  <span className="b4-dial-name">
+                  <span className="b4-dial-name" title={meta.detail || undefined}>
                     <b>{meta.name}</b>
-                    {meta.detail && <Explain label={`${meta.name}管什么`} content={meta.detail} />}
                   </span>
                   {retired && <span className="b4-retired-inline"><StatusTag tone="neutral" icon={Ban}>已停用，现在不收</StatusTag></span>}
                 </Td>
