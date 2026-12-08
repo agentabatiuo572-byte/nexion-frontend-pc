@@ -52,6 +52,12 @@ function rangeDays(from: string, to: string) { return from === to ? from.slice(5
 function scopeValue(scope: string, groupId?: string) { return groupId ? `${scope}:${groupId}` : scope; }
 const INVALID_ADDRESS = "网址中的榜单查询条件无效，已恢复默认值。";
 const UNSUPPORTED_ADDRESS = "当前系统暂时无法查看链接中的时间段，已返回本月榜单。";
+const SELECTOR_RECOVERING = "原来那一版榜单读不到了，正在从第一页加载最新一版…";
+const SELECTOR_RECOVERED = "原来那一版榜单读不到了，已从第一页加载最新一版。";
+
+function unboundFirstPage(query: LeaderboardQuery): LeaderboardQuery {
+  return { ...query, pageNum: 1, expectedVersion: undefined, metricVersion: undefined };
+}
 
 /** Public aggregates have their own lifecycle; entering M6 never mounts the private M1/M3 hooks. */
 export function M6Leaderboard() {
@@ -92,8 +98,18 @@ export function M6Leaderboard() {
   const requestKey = keyForQuery(query);
   const liveKey = useRef(requestKey); liveKey.current = enabled ? requestKey : "";
   const [result, setResult] = useState<{ key: string; data: LeaderboardPage }>();
-  const data = enabled && result?.key === requestKey ? result.data : undefined;
-  const error = failure?.key === requestKey ? failure.text : undefined, conflict = !!error && !!failure?.conflict;
+  const [reread, setReread] = useState<{ identity: string; query: LeaderboardQuery; range: BoardRange; previousKey: string }>();
+  const currentResult = result?.key === requestKey ? result : undefined;
+  const currentFailure = failure?.key === requestKey ? failure : undefined;
+  const reading = enabled && !currentResult && !currentFailure;
+  // The reread belongs to the applied conditions that started it, even while the calendar is being read.
+  const followup = reading && reread?.identity === identity && reread.query === query && reread.range === range;
+  const retained = followup && result?.key === reread.previousKey ? result : undefined;
+  const rereading = !!retained;
+  const displayed = enabled ? currentResult ?? retained : undefined;
+  const data = displayed?.data, displayKey = displayed?.key;
+  const error = currentFailure?.text, conflict = !!currentFailure?.conflict;
+  const retrying = followup && failure?.key === reread.previousKey && !failure.upgrading;
   const upgrading = failure?.key === requestKey && failure.upgrading;
   /** 这个账号和权限下最近一次读成的榜单：这次读取失败或还在读时，月份、币种、范围和榜单页签照它的选项继续可用（ST-15，复审 F02）；换账号、权限或被拒时清掉。 */
   const options = data ?? previous;
@@ -106,11 +122,12 @@ export function M6Leaderboard() {
   const containerRef = useRef<HTMLDivElement>(null);
   const pendingLocate = useRef<{ identity: string; query: string; clearedSearch: boolean } | undefined>(undefined);
   const locateToast = useRef<string | undefined>(undefined);
+  const settledBlock = useRef<{ identity: string; reason?: string } | undefined>(undefined);
   const [photos, setPhotos] = useState<{ key: string; urls: Record<string, string> }>();
-  const [detail, setDetail] = useState<{ key: string; agentId: string; data?: LeaderboardDetail; error?: string }>();
+  const [detail, setDetail] = useState<{ version: string; agentId: string; data?: LeaderboardDetail; error?: string; retryBlocked?: boolean }>();
   const detailAbort = useRef<AbortController | null>(null), detailSequence = useRef(0);
   const closeDetail = () => { detailSequence.current++; detailAbort.current?.abort(); detailAbort.current = null; setDetail(undefined); };
-  const resetFirstPage = (text: string) => { setResult(undefined); setPhotos(undefined); closeDetail(); setNotice(text); setQuery(current => ({ ...current, pageNum: 1, expectedVersion: undefined, metricVersion: undefined })); setRefresh(value => value + 1); };
+  const resetFirstPage = (text: string) => { setResult(undefined); setPhotos(undefined); closeDetail(); setNotice(text); setQuery(unboundFirstPage); setRefresh(value => value + 1); };
   const rejectedVersion = useRef<string | undefined>(undefined);
   const selectorLost = (bound: LeaderboardQuery) => {
     liveKey.current = "";
@@ -118,11 +135,11 @@ export function M6Leaderboard() {
     pendingLocate.current = undefined;
     if (rejectedVersion.current === bound.expectedVersion) {
       setResult(undefined); setPhotos(undefined); closeDetail(); setNotice(undefined);
-      setFailure({ key: requestKey, text: "榜单读取返回 422，请从第一页重试。", conflict: true });
+      setFailure({ key: requestKey, text: "原来那一版榜单读不到了，请从第一页重新加载。", conflict: true });
       return;
     }
     rejectedVersion.current = bound.expectedVersion;
-    resetFirstPage("原版本读取返回 422，已从第一页重新加载。");
+    resetFirstPage(SELECTOR_RECOVERING);
   };
   /** 后端明确说范围变了（409 SCOPE_CHANGED，复审 F02）：旧组目录立刻收起，范围回到全员榜，月份、币种、榜单、搜索和每页条数照旧，按新授权重读；版本更新照旧走「榜单已更新」。 */
   const scopeLost = (cause: unknown) => {
@@ -205,7 +222,13 @@ export function M6Leaderboard() {
   useEffect(() => {
     if (!enabled || addressIdentity !== identity || waitingCalendar || result?.key === requestKey) return;
     const controller = new AbortController(); let active = true;
-    setResult(undefined); setFailure(undefined); closeDetail();
+    if (!rereading) { setResult(undefined); closeDetail(); }
+    if (!retrying) setFailure(undefined);
+    const commitPage = (page: LeaderboardPage, key: string) => {
+      if (rereading && data?.viewVersion !== page.viewVersion) closeDetail();
+      setResult({ key, data: page });
+      if (notice === SELECTOR_RECOVERING) setNotice(SELECTOR_RECOVERED);
+    };
     const resetRange = (text: string) => {
       setRange(DEFAULT_RANGE); setRangeDraft({ open: false, from: "", to: "" });
       selectedMonth.current = undefined;
@@ -294,13 +317,14 @@ export function M6Leaderboard() {
         if (pageNum !== wantedPage && notice !== "正在重新加载…") setNotice("网址中的页码超出榜单范围，已显示最后一页。");
         setLastGood({ identity, data: page });
         setQuery(boundQuery);
-        setResult({ key: keyForQuery(boundQuery), data: page });
+        commitPage(page, keyForQuery(boundQuery));
         return;
       }
-      setResult({ key: requestKey, data: next });
+      commitPage(next, requestKey);
     };
     void read().catch(cause => {
       if (!active || controller.signal.aborted || liveKey.current !== requestKey || isSupportSessionExpired(cause)) return;
+      if (notice === SELECTOR_RECOVERING) setNotice(undefined);
       if (status(cause) === 403 && query.scope !== "all" && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_DENIED") {
         resetFirstPage("当前账号不能查看所选范围，已返回全员榜。");
         setQuery(current => ({ ...current, scope: "all", groupId: undefined }));
@@ -316,7 +340,7 @@ export function M6Leaderboard() {
       else if (boundLeaderboardSelectorError(cause, boundQuery)) selectorLost(boundQuery);
       else if (scopeChanged(cause)) scopeLost(cause);
       // 读失败时「正在重新加载…」不再留在错误卡旁边。
-      else { setResult(undefined); setNotice(current => current === "正在重新加载…" ? undefined : current); setFailure({ key: requestKey, text: message(cause), conflict: versionChanged(cause),
+      else { setResult(undefined); closeDetail(); setNotice(current => current === "正在重新加载…" ? undefined : current); setFailure({ key: requestKey, text: message(cause), conflict: versionChanged(cause),
         upgrading: cause instanceof LeaderboardUpgrading }); }
     });
     return () => { active = false; controller.abort(); };
@@ -325,12 +349,12 @@ export function M6Leaderboard() {
   useEffect(() => {
     const controller = new AbortController(), urls: Record<string, string> = {}; let active = true;
     setPhotos(undefined);
-    if (data) {
+    if (data && displayKey) {
       const rows = new Map([...data.rows, ...(data.podium?.rows ?? []), ...(data.self.row ? [data.self.row] : [])].map(row => [row.id, row]));
       const q = bindLeaderboardQuery(data, query);
       for (const row of rows.values()) if (row.avatarUrl) void fetchLeaderboardAvatar(row.avatarUrl, row.id, q, data.viewVersion, controller.signal).then(blob => {
-        if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
-        urls[row.id] = URL.createObjectURL(blob); setPhotos({ key: requestKey, urls: { ...urls } });
+        if (!active || controller.signal.aborted) return;
+        urls[row.id] = URL.createObjectURL(blob); setPhotos({ key: displayKey, urls: { ...urls } });
       }).catch(cause => {
         if (!active || controller.signal.aborted || liveKey.current !== requestKey) return;
         if (status(cause) === 403) { controller.abort(); deny(); }
@@ -340,7 +364,7 @@ export function M6Leaderboard() {
       });
     }
     return () => { active = false; controller.abort(); for (const url of Object.values(urls)) URL.revokeObjectURL(url); };
-  }, [data, requestKey]);
+  }, [data, displayKey]);
 
   const changeQuery = (next: SupportBoardQuery) => {
     // 第一次就没读成、没有选项可核对时，只剩页签能换（ST-15）；读取中不换。
@@ -357,7 +381,8 @@ export function M6Leaderboard() {
     const sourceRow = [...data.rows, ...(data.podium?.rows ?? []), ...(data.self.row ? [data.self.row] : [])].find(row => row.id === agentId);
     if (!sourceRow) return;
     detailAbort.current?.abort(); const controller = new AbortController(); detailAbort.current = controller;
-    const sequence = ++detailSequence.current; setDetail({ key: requestKey, agentId });
+    const sequence = ++detailSequence.current, version = data.viewVersion;
+    setDetail({ version, agentId });
     const bound = bindLeaderboardQuery(data, query);
     void supportLeaderboardClient.detail(agentId, bound, controller.signal).then(next => {
       if (next.sourceVersion !== data.sourceVersion || next.definitionVersion !== data.definitionVersion || next.asOf !== data.asOf || next.referenceMonth !== data.referenceMonth || next.state !== data.state || next.candidateCoverage !== data.candidateCoverage
@@ -365,20 +390,23 @@ export function M6Leaderboard() {
       if (JSON.stringify(next.row.extra) !== JSON.stringify(sourceRow.extra)) supportContractMalformed("leaderboard.detailExtraMismatch");
       // B259：同一版同一位客服，列表和详情的登录账号必须一致（都没有也算一致）。
       if (next.row.account !== sourceRow.account) supportContractMalformed("leaderboard.detailAccountMismatch");
-      if (!controller.signal.aborted && sequence === detailSequence.current && liveKey.current === requestKey) setDetail({ key: requestKey, agentId, data: next });
+      if (!controller.signal.aborted && sequence === detailSequence.current) setDetail({ version, agentId, data: next });
     }).catch(cause => {
-      if (controller.signal.aborted || sequence !== detailSequence.current || liveKey.current !== requestKey) return;
+      if (controller.signal.aborted || sequence !== detailSequence.current) return;
       if (isSupportSessionExpired(cause)) return;
       if (status(cause) === 403) deny();
-      else if (boundLeaderboardSelectorError(cause, bound)) selectorLost(bound);
-      else if (scopeChanged(cause)) scopeLost(cause);
-      else if (versionChanged(cause)) { closeDetail(); setResult(undefined); setPhotos(undefined); setFailure({ key: requestKey, text: message(cause), conflict: true }); }
-      else setDetail({ key: requestKey, agentId, error: message(cause) });
+      // The old snapshot's drawer can fail while the latest board is still being read.
+      else if (!rereading && liveKey.current === requestKey && boundLeaderboardSelectorError(cause, bound)) selectorLost(bound);
+      else if (liveKey.current === requestKey && scopeChanged(cause)) scopeLost(cause);
+      else if (!rereading && liveKey.current === requestKey && versionChanged(cause)) {
+        closeDetail(); setResult(undefined); setPhotos(undefined); setFailure({ key: requestKey, text: message(cause), conflict: true });
+      }
+      else setDetail({ version, agentId, error: message(cause), retryBlocked: rereading && status(cause) === 409 });
     });
   };
   const customers = (row: SupportBoardRow) => { if (enabled && privateRead && row.canViewCustomers) router.push(`/service/overview?agentId=${encodeURIComponent(row.id)}`); };
-  const withPhoto = (row: SupportBoardRow): SupportBoardRow => ({ ...row, avatarUrl: photos?.key === requestKey ? photos.urls[row.id] : undefined, canViewCustomers: row.canViewCustomers && privateRead });
-  const visibleDetail = enabled && detail?.key === requestKey ? detail : undefined;
+  const withPhoto = (row: SupportBoardRow): SupportBoardRow => ({ ...row, avatarUrl: photos && photos.key === displayKey ? photos.urls[row.id] : undefined, canViewCustomers: row.canViewCustomers && privateRead });
+  const visibleDetail = data && detail?.version === data.viewVersion ? detail : undefined;
   const currentQuery: SupportBoardQuery = { board: query.board, currency: data?.currency ?? query.currency, month: data?.rankMonth ?? query.month ?? selectedMonth.current ?? options?.rankMonth ?? "", scope: scopeValue(query.scope, query.groupId) };
   const scopeLabels = { all: "全员榜", ownGroup: "本组榜", managedGroups: "负责组榜" };
   const detailRow = visibleDetail?.data?.row;
@@ -387,16 +415,15 @@ export function M6Leaderboard() {
   /** 看不到榜单时给一个去处（ST-38「返回有权限的页面」，和外壳的无权限页同一个落点）。 */
   const landing = session ? defaultConsolePath(session.role, domains, session.authorities, undefined, session.supportScopedReader) : null;
   const reload = () => {
-    if (!allowed) return;
+    if (!allowed || reading) return;
     rejectedVersion.current = undefined;
     setDeniedIdentity(undefined);
     if (!oldest) setCalendar(undefined);
-    if (conflict) {
-      resetFirstPage("正在重新加载…");
-      return;
-    }
+    const nextQuery = conflict ? unboundFirstPage(query) : { ...query, expectedVersion: undefined };
+    closeDetail();
+    setReread({ identity, query: nextQuery, range, previousKey: requestKey });
     setNotice("正在重新加载…");
-    setQuery(current => ({ ...current, expectedVersion: undefined }));
+    setQuery(nextQuery);
     setRefresh(value => value + 1);
   };
   const readFailed = !data && !denied && !!error;
@@ -414,7 +441,7 @@ export function M6Leaderboard() {
   const tabs = useTabIds();
   const rankingRef = useRef<HTMLDivElement>(null);
   const locate = () => {
-    if (!data) return;
+    if (!data || rereading) return;
     const target = locateLeaderboardSelf(data, bindLeaderboardQuery(data, query));
     if (!target) return;
     // 上一次定位的成功提示先收起，免得这次读取失败时和错误卡同屏，被当成这次的结果。
@@ -426,16 +453,26 @@ export function M6Leaderboard() {
     setQuery(target);
     setRefresh(value => value + 1);
   };
-  const viewAll = () => { if (data) { setKeyword(""); closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), keyword: undefined, pageNum: 1 }); setRefresh(value => value + 1); } rankingRef.current?.scrollIntoView({ block: "start", behavior: "auto" }); rankingRef.current?.focus({ preventScroll: true }); };
+  const viewAll = () => {
+    if (rereading) return;
+    if (data) { setKeyword(""); closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), keyword: undefined, pageNum: 1 }); setRefresh(value => value + 1); }
+    rankingRef.current?.scrollIntoView({ block: "start", behavior: "auto" }); rankingRef.current?.focus({ preventScroll: true });
+  };
   const applySearch = (value?: string) => {
     closeDetail(); setNotice(undefined);
-    setQuery(current => ({ ...(data ? bindLeaderboardQuery(data, current) : current), keyword: value, pageNum: 1 }));
+    setQuery(current => ({ ...(data ? bindLeaderboardQuery(data, current) : unboundFirstPage(current)), keyword: value, pageNum: 1 }));
   };
-  const search = (event: React.FormEvent) => { event.preventDefault(); if (!enabled || keyword.length > 200 || /[\x00-\x1f\x7f-\x9f]/.test(keyword)) return; applySearch(keyword.trim() || undefined); };
-  const clearSearch = () => { setKeyword(""); applySearch(); };
+  const search = (event: React.FormEvent) => { event.preventDefault(); if (!enabled || rereading || keyword.length > 200 || /[\x00-\x1f\x7f-\x9f]/.test(keyword)) return; applySearch(keyword.trim() || undefined); };
+  const clearSearch = () => { if (rereading) return; setKeyword(""); applySearch(); };
   // 新版数据的 self.gap 是本人和榜首（含并列第一）的差；旧版数据仍是和紧挨着的更高一档的差。
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
-  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON : undefined);
+  const boardBlock = upgrading ? UPGRADING_EXPORT_REASON
+    : readFailed ? "榜单没读到，重试成功后才能导出"
+    : data?.refreshFailed ? "最新一版没有发布成功，发布成功后才能导出"
+    : data?.stale ? "榜单数据已过期，最新一版发布后才能导出" : undefined;
+  // 导出被挡后要等读到健康的一版才恢复（OP-128、PRD B258）：读取中沿用上一次读完时的原因，换榜单也一样。
+  if (!reading) settledBlock.current = { identity, reason: boardBlock };
+  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (reading ? settledBlock.current?.identity === identity ? settledBlock.current.reason : undefined : boardBlock);
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
   const rankRule = "名次按发布时的精确成绩从高到低排；成绩相同名次并列，下一名跳过（1、2、2、4）。"
@@ -498,7 +535,7 @@ export function M6Leaderboard() {
   const superAdmin = session?.role === "superadmin" || session?.role === "super";
   const exportMonth = rangeAvailable ? period.to.slice(0, 7) : currentQuery.month;
   const rangeHintId = `${tabs.panelId(board)}-range`;
-  const locateAction = data && data.self.pageNum !== null ? <Button icon={<MapPin size={14} aria-hidden />} onClick={locate}>定位到我</Button> : undefined;
+  const locateAction = data && data.self.pageNum !== null ? <Button icon={<MapPin size={14} aria-hidden />} disabled={rereading} onClick={locate}>定位到我</Button> : undefined;
   const conclusion = !data
     ? denied ? <Conclusion state="unknown">业绩榜：这个账号看不到榜单</Conclusion>
       : upgrading ? <Conclusion state="unknown">{BOARD_LABEL[board]}：{error}，暂不排名次</Conclusion>
@@ -523,7 +560,7 @@ export function M6Leaderboard() {
   const pagerData = data ?? (shownPager.current?.identity === identity ? shownPager.current.data : undefined);
   const pages = pagerData ? Math.max(1, Math.ceil(pagerData.matched / pagerData.pageSize)) : 1;
   const emptyText = !data ? undefined : query.keyword
-    ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" onClick={clearSearch}>清除搜索</button></span>
+    ? <span className="m6-empty">{provisional ? "参榜名单待核，" : ""}没有匹配「{query.keyword}」的客服。{data?.generation === "LEGACY" ? "按显示名或完整的客服账号编号查找。" : "按客服显示名查找。"}<button type="button" className="rd-link" disabled={rereading} onClick={clearSearch}>清除搜索</button></span>
     : provisional ? "这一版参榜名单待核。" : "当前范围暂无参榜客服。";
   const detailIndex = visibleDetail ? rows.findIndex(row => row.id === visibleDetail.agentId) : -1;
   // 抽屉副标题写「名字 · 账号」：账号在这个抽屉里只写这一处（DT-12），读取中和读取失败时也看得到。
@@ -539,8 +576,8 @@ export function M6Leaderboard() {
           </>}
         </>}
         meta={<span className="rd-toolbar">
-          {data && <span>数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）<Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
-          {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={reload}>刷新</Button>}
+          {data && <span><span role="status">数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）</span><Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
+          {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reading} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
@@ -587,35 +624,35 @@ export function M6Leaderboard() {
               ...(managedOption ? [{ label: "负责的单个组", options: managedOption.groups.map(group => ({ value: scopeValue("managedGroups", group.id), label: group.name })) }] : [])]} /></FilterField>
         </FilterBar>}
         {board === "netContribution" && groupScope && <Notice tone="done">组榜按业绩发生时所在的组算：调组后以前的业绩仍算在原来的组，所以榜上可能有已经不在这个组的客服。</Notice>}
-        {conflict ? <Notice tone="warn">榜单已更新，请刷新后重试。</Notice>
-          : notice && notice !== "正在重新加载…" && <Notice tone={notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
+        {/* 榜单已更新（409）只在错误卡里说一次（ST-34、DT-12）。 */}
+        {!conflict && notice && notice !== "正在重新加载…" && <Notice tone={notice === SELECTOR_RECOVERED || notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
         {/* 最新一版没发布成功、上一版还没过时限时也提示（R12）：数据截至在页头。 */}
-        {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" onClick={reload}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
-        {conclusion}
+        {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" loading={reading} onClick={reload}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
+        {!retrying && conclusion}
         {!data && denied ? <BlockState state="denied" title="这个账号不能查看业绩榜"
             detail={<>看榜要有客服工作台或专属会话的查看权限，并且是专属客服、客服主管或超级管理员；需要时联系超级管理员。{landing && landing !== "/service/leaderboard" && <> <Link className="rd-link" href={landing} prefetch={false}>返回有权限的页面</Link></>}</>}
             onRetry={allowed ? reload : undefined} retryLabel="重新核验" />
           : <>
             {/* 这一版不排名次（有数据没核完、或业绩额暂不可用）时不画前三名。 */}
-            {data && !provisional && !perfMissing && <Podium rows={podiumRows} total={data?.podium?.total ?? 0} onOpen={openDetail} onViewAll={viewAll} positiveOnly={rangeAvailable} board={board} participants={data.total}
+            {data && !provisional && !perfMissing && <Podium rows={podiumRows} total={data?.podium?.total ?? 0} onOpen={openDetail} onViewAll={viewAll} viewAllDisabled={rereading} positiveOnly={rangeAvailable} board={board} participants={data.total}
               status={!data ? { kind: "loading" } : { kind: "ready" }} />}
             <div ref={rankingRef} tabIndex={-1} className="m6-ranking-anchor">
               <RankingPanel sub={rangeAvailable && board === "firstPayment" && query.scope === "all" && superAdmin && !!excludedFirstPayments ? `另有 ${excludedFirstPayments} 位客户历史不全，未计入` : undefined} search={<form className="m6-search" role="search" onSubmit={search}>
                   <Input aria-label="查找客服" data-search="" placeholder={options?.generation === "LEGACY" ? "显示名或完整客服账号编号" : "客服显示名，如 Lin Ruoxi"} value={keyword} maxLength={200} disabled={!enabled} onChange={event => setKeyword(event.target.value)} />
-                  <Button type="submit" disabled={!enabled}>查询</Button>
-                  {!!query.keyword && <Button variant="ghost" onClick={clearSearch}>清除搜索</Button>}
+                  <Button type="submit" disabled={!enabled || rereading}>查询</Button>
+                  {!!query.keyword && <Button variant="ghost" disabled={rereading} onClick={clearSearch}>清除搜索</Button>}
                 </form>}>
                 {/* 读取失败时查询控件（月份、币种、范围、搜索）照常留着，失败只在榜单这一块写（ST-15、ST-34）。 */}
                 {/* 数据升级中是单独一个状态，不写成「加载失败」；结论已写「数据正在升级」，这里只写下一步。 */}
                 {upgrading ? <BlockState state="empty" title="名次和金额暂不显示" detail="升级完后点「刷新」查看新的一版。" onRetry={allowed ? reload : undefined} retryLabel="刷新" />
-                  : readFailed ? <BlockState state="error" title="榜单加载失败" detail={error} onRetry={allowed ? reload : undefined} retryLabel="重试" />
+                  : readFailed || retrying ? <BlockState state="error" title="榜单加载失败" detail={error} onRetry={allowed ? reload : undefined} retrying={retrying} retryLabel="重试" />
                   : perfMissing ? <BlockState state="empty" title={PERF_UNAVAILABLE} detail="名次和金额暂不显示；首充人数、当前绑定客户两个榜照常看。" />
                   : <RankingTable board={board} movement={showMovement} perf={perfOf} extra={extraOf} delivered={delivered} mine={mineRow} openId={visibleDetail?.agentId} mergedId={visibleDetail?.data ? visibleDetail.agentId : undefined} privateRead={privateRead} onOpen={openDetail}
                   onCustomers={customers}
                   state={data ? { kind: "ready", rows, selfId: selfRow?.id, empty: emptyText } : { kind: "loading" }} />}
-                {pagerData && !perfMissing && pagerData.matched > 0 && <BoardPager page={pagerData.pageNum} pages={pages} total={pagerData.candidateCoverage === "COMPLETE" ? pagerData.matched : undefined} pageSize={pagerData.pageSize} loading={!data}
-                  onPageSize={pageSize => { if (data && [5, 10, 20].includes(pageSize)) { closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), pageNum: 1, pageSize }); } }}
-                  onPage={pageNum => { if (data && pageNum >= 1 && pageNum <= Math.ceil(data.matched / data.pageSize)) { closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), pageNum }); } }} />}
+                {pagerData && !perfMissing && pagerData.matched > 0 && <BoardPager page={pagerData.pageNum} pages={pages} total={pagerData.candidateCoverage === "COMPLETE" ? pagerData.matched : undefined} pageSize={pagerData.pageSize} loading={!data || rereading}
+                  onPageSize={pageSize => { if (data && !rereading && [5, 10, 20].includes(pageSize)) { closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), pageNum: 1, pageSize }); } }}
+                  onPage={pageNum => { if (data && !rereading && pageNum >= 1 && pageNum <= Math.ceil(data.matched / data.pageSize)) { closeDetail(); setQuery({ ...bindLeaderboardQuery(data, query), pageNum }); } }} />}
               </RankingPanel>
             </div>
           </>}
@@ -623,7 +660,7 @@ export function M6Leaderboard() {
       {visibleDetail && <Drawer open title="公开成绩" explain={`公开成绩只有合计，不含分渠道和客户明细。${board === "customers" && visibleDetail.data?.referenceMonth ? referenceMonthNote(visibleDetail.data.referenceMonth) : ""}`} sub={detailAgent && detailAccount ? <span>{detailAgent.name} · <span className="m6-sub-account">{detailAccount}</span> · {BOARD_LABEL[board]}榜</span> : `${detailAgent?.name ?? "客服"} · ${BOARD_LABEL[board]}榜`} icon={UserRound} onClose={closeDetail}
         nav={{ hasPrev: detailIndex > 0, hasNext: detailIndex >= 0 && detailIndex < rows.length - 1, onPrev: () => { if (detailIndex > 0) openDetail(rows[detailIndex - 1].id); }, onNext: () => { if (detailIndex >= 0 && detailIndex < rows.length - 1) openDetail(rows[detailIndex + 1].id); } }}
         footer={<Decision note={detailRow && !(privateRead && detailRow.canViewCustomers) ? "暂无这位客服的客户明细查看权限。" : undefined}
-          others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
+          others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && !(visibleDetail.retryBlocked && rereading) && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
           primary={detailRow && privateRead && detailRow.canViewCustomers ? <Button variant="primary" onClick={() => customers(detailRow)}>查看当前绑定客户</Button> : undefined} />}>
         {!visibleDetail.data ? <Notice tone={visibleDetail.error ? "danger" : "progress"} title={visibleDetail.error ? "公开成绩加载失败" : undefined}>{visibleDetail.error ?? "正在加载成绩…"}</Notice>
           : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} movement={showMovement} month={rangeAvailable && board !== "customers" ? rangeLabel : visibleDetail.data.referenceMonth ?? ""} perf={detailRow.performance ? leaderboardTotals(detailRow.performance) : perfOf(detailRow.id)}
