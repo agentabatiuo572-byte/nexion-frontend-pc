@@ -3485,7 +3485,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <Fact k="收款方式">{bankDetail.accountRouted ? "按银行账号打款（银行未提前核验账号）" : "按开户银行和账号打款（银行未提前核验账号）"}</Fact>
             {!bankDetail.accountRouted && <Fact k="开户银行">{d2BankDisplayName(bankDetail)}</Fact>}
             <Fact k="收款账号"><span data-mono>{bankDetail.maskedAccount}</span></Fact>
-            <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
+            <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US", { maximumFractionDigits: 20 })} ₫/USDT`}</Fact>
             <Fact k="银行到账金额">{(() => { const a = formatFixedAmount(bankDetail.amountVnd, { decimals: 0, currency: "₫" }); return <span title={a.full} aria-label={a.full}>{a.display} ₫</span>; })()}</Fact>
             <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || <span className="rd-weak">—</span>}</Fact>
             {bankDetail.beneficiaryEligibility?.canWithdraw === true && <Fact k="收款账户">与订单收款账户一致</Fact>}

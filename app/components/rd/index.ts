@@ -22,6 +22,7 @@ export { KeyValues, type KeyValueRow } from "./key-values";
 export { KeepText } from "./keep-text";
 export { LevelList } from "./level-list";
 export { LevelStrip, type Level } from "./level-strip";
+export { ListBand, type ListBandItem, type BandTone } from "./list-band";
 export { LocaleTabs } from "./locale-tabs";
 export { MoreMenu, type MoreMenuItem } from "./menu";
 export { NumberInput } from "./number-input";
