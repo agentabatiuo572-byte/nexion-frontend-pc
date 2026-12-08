@@ -399,7 +399,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-table th { padding: min(8px, var(--rd-cell-pad-y)) var(--rd-cell-pad); background: var(--rd-panel); color: var(--rd-text-3); font-size: 12px; line-height: var(--rd-lh-aux); font-weight: 500; text-align: left; white-space: nowrap; }  /* v3.1：表头 34 高、12px 500；行上下 12、左右 8（VS-62 middle 档），两行格子约 60 */
 /* 分组表头（页面自己写两行 thead 时）：上一行是组名，11px 600，带一道 2px 的组底线；组名之间留缝。 */
 .rd-table thead tr:not(:last-child) th { position: relative; padding-top: 6px; padding-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
-.rd-table thead tr:not(:last-child) th[colspan]:not(:empty)::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--rd-border); }
+.rd-table thead tr:not(:last-child) th[colspan]:not(:empty)::after { content: ""; position: absolute; left: var(--rd-cell-pad); right: var(--rd-cell-pad); bottom: 0; height: 2px; border-radius: 2px; background: var(--rd-border); }
 .rd-table :is(th, td):first-child { padding-left: 0; }
 .rd-table :is(th, td):last-child { padding-right: 0; }
 .rd-panel[data-flush] > .rd-table-scroll .rd-table :is(th, td):first-child { padding-left: var(--rd-panel-pad-x); }
