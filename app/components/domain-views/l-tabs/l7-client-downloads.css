@@ -592,14 +592,14 @@
 }
 
 /* 刻度按横轴实际宽度减：先去掉四分位，再去掉中间；长刻度（带年份、按月）在很窄时只留末尾 */
-/* 门槛按首末贴边、相邻刻度留 8px 算：短日期约 30px，年月约 49px，带年份的日期约 78px；末个带「今天 / 本周 / 本月」（data-cur）时再长约 32px，首个更早让位 */
-@container (max-width: 343px) {
+/* 门槛按 12px 实测字宽、首末贴边、相邻刻度留 8px 算：短日期约 39px（末个带后缀 66），年月约 49px，带年份的日期约 78px；末个带「今天 / 本周 / 本月」（data-cur）时再长约 30px，首个更早让位 */
+@container (max-width: 374px) {
   .l7-xl > [data-tier="c"] {
     display: none;
   }
 }
 
-@container (max-width: 171px) {
+@container (max-width: 187px) {
   .l7-xl > [data-tier="b"] {
     display: none;
   }

@@ -129,10 +129,10 @@ function ChartXAxis({
   );
 }
 
-/** 纵轴最长的数（maxY）排在图舱右内边距里：11px 等宽数字约 6.6px、逗号约 3.3px，左右各留 8px，至少 32px。 */
+/** 纵轴最长的数（maxY）排在图舱右内边距里：12px 等宽数字约 7.8px、逗号约 3.3px，左右各留 8px，至少 32px。 */
 function yAxisRoom(maxY: number): number {
   let width = 0;
-  for (const ch of fmtNum(maxY)) width += ch === "," ? 3.3 : 6.6;
+  for (const ch of fmtNum(maxY)) width += ch === "," ? 3.3 : 7.8;
   return Math.max(32, Math.ceil(width) + 16);
 }
 
