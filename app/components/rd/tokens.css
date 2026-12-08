@@ -51,6 +51,8 @@
   --rd-rail-bg: #262A33; --rd-seg-track: #1C1F26; --rd-seg-active-bg: #2C313C; --rd-seg-active-fg: #FFFFFF; --rd-seg-shadow: 0 1px 3px rgba(0, 0, 0, .3);
   --rd-cta-bg: #232730; --rd-cta-fg: #F3F4F6; --rd-cta-border: rgba(255, 255, 255, .14); --rd-cta-hover: #2E3440;
   --rd-shadow-card: 0 4px 16px rgba(0, 0, 0, .30); --rd-shadow-hover: 0 8px 22px rgba(0, 0, 0, .40);
+  /* 经营日报活动带（daily-report.html）：活动行底、带子底、带子文字、虚线 */
+  --rd-act-row: #18212C; --rd-act-band: #1E2B3A; --rd-act-ink: #A9CBEE; --rd-act-dash: #5D84AB;
   --rd-r-panel: 16px; --rd-r-tile: 12px; --rd-r-pill: 999px;
 
   /* 表面 */
@@ -72,11 +74,14 @@
   /* 浮层高度：boxShadowSecondary。外卡用 --rd-shadow-card 轻投影。 */
   --rd-shadow-float: 0 6px 16px 0 rgba(0, 0, 0, 0.32), 0 3px 6px -4px rgba(0, 0, 0, 0.48), 0 9px 28px 8px rgba(0, 0, 0, 0.2);
   --rd-shadow-focal: var(--rd-shadow-card);
+  --rd-shadow-drawer: var(--rd-shadow-float); /* 抽屉：遮罩透明（PG-63），靠左侧投影和下面的面板分开 */
 
   /* 文字 */
   --rd-text: var(--rd-ink);    /* 主文字、数值 */
   --rd-text-2: var(--rd-ink-2); /* 次文字、字段名 */
   --rd-text-3: var(--rd-ink-3); /* 弱文字、时间、单位；最低 4.5:1 */
+  --rd-text-1: var(--rd-ink);  /* 旧名：H8、M1 页面在用 */
+  --rd-muted: var(--rd-ink-3); /* 旧名：M1 邀请码在用 */
   --rd-text-disabled: #6B7280; /* 禁用、占位，不承载信息 */
   --rd-text-on-brand: #0A0A0A;
   --rd-text-on-danger: #FFFFFF;
@@ -184,8 +189,8 @@
   --rd-section-gap: 20px;      /* 区块之间 */
   --rd-panel-pad-y: 16px;      /* 面板上下内边距 */
   --rd-panel-pad-x: 20px;      /* 面板左右内边距 */
-  --rd-cell-pad-y: 12px;       /* 表格单元格：middle 档 */
-  --rd-cell-pad: 8px;
+  --rd-cell-pad-y: 10px;       /* 表格单元格上下（v3.1 行 10，表头取它和 8 的小者）；紧凑表在 .rd-table 上改这两个 */
+  --rd-cell-pad: 10px;         /* 表格单元格左右 */
 
   /* 控件和尺寸 */
   --rd-control-h: 32px;        /* 输入框、按钮、页签：controlHeight */
@@ -227,8 +232,10 @@
   --rd-rail-bg: #E8EAE4; --rd-seg-track: #E6E8E2; --rd-seg-active-bg: #FFFFFF; --rd-seg-active-fg: #121417; --rd-seg-shadow: 0 1px 3px rgba(18, 20, 23, .10);
   --rd-cta-bg: #FFFFFF; --rd-cta-fg: #121417; --rd-cta-border: #CFD3C9; --rd-cta-hover: #EAECE6;
   --rd-shadow-card: 0 2px 10px rgba(18, 20, 23, .04); --rd-shadow-hover: 0 6px 18px rgba(18, 20, 23, .07);
+  --rd-act-row: #EAF1F8; --rd-act-band: #DCE8F4; --rd-act-ink: #1F4466; --rd-act-dash: #7FA3C6;
 
   --rd-shadow-float: 0 6px 16px 0 rgba(0, 0, 0, 0.08), 0 3px 6px -4px rgba(0, 0, 0, 0.12), 0 9px 28px 8px rgba(0, 0, 0, 0.05);
+  --rd-shadow-drawer: -14px 0 36px rgba(18, 20, 23, .13), -2px 0 8px rgba(18, 20, 23, .07); /* 白抽屉压在白面板上：左边投影加深，分得开 */
 
   /* 表面：面板和侧栏是白，页面底暖纸；面板、侧栏、内舱、悬停、选中、文字和线跟深色一样接到上面这组，不重复声明 */
   --rd-bg: #F2F3EF;            /* 页面底：暖纸（DESIGN-CORE v3.1） */

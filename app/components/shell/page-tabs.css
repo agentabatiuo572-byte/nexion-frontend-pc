@@ -1,5 +1,10 @@
 /* 页面标签栏（设计说明「每个状态的规则」，画板 01、02）。取值只用 tokens.css 的变量和 06 的档位，深浅两套主题同一份。 */
-.rd-tabbar { position: relative; display: flex; align-items: flex-end; gap: 8px; height: 40px; min-width: 0; padding: 0 12px 0 calc(var(--admin-gutter) - 12px); background: var(--rd-bg); color: var(--rd-text-2); font-family: var(--rd-font); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+/* 左右留白跟内容列走：1554 贴着页边距；≥1860 内容列居中限宽 1840，标签的图标和那一列左边对齐（S-10）。
+   内容区留了滚动条的位置（scrollbar-gutter: stable），标签栏也留同样的一条，两边按同一个宽度居中；留白画成首尾两个空格子，百分比才按留过滚动条的宽度算。 */
+.rd-tabbar { position: relative; display: flex; align-items: flex-end; gap: 8px; height: 40px; min-width: 0; padding: 0; overflow: hidden; scrollbar-gutter: stable; background: var(--rd-bg); color: var(--rd-text-2); font-family: var(--rd-font); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.rd-tabbar::before, .rd-tabbar::after { content: ""; flex: none; height: 1px; }
+.rd-tabbar::before { width: max(calc(var(--admin-gutter) - 12px), calc((100% - 1840px) / 2 - 12px)); margin-right: -8px; }
+.rd-tabbar::after { width: max(12px, calc((100% - 1840px) / 2 - 12px)); margin-left: -8px; }
 .rd-tabbar-pin { flex: none; display: flex; align-items: flex-end; height: 40px; }
 /* 固定标签和其余标签之间一条短竖线；只剩固定标签时没有竖线，也没有「已打开」。 */
 .rd-tabbar-pin::after { content: ""; flex: none; align-self: flex-end; width: 1px; height: 16px; margin: 0 0 12px 8px; background: var(--rd-line-strong); }

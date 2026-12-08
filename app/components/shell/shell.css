@@ -20,7 +20,7 @@
 
 /* 浅色 Logo：横版 on-light；侧栏折叠放不下，用透明符号图。主题选定后删掉落选的一套。 */
 .rd-logo-symbol, .rd-logo-lockup { display: none; }
-[data-theme="light"] .rd-logo-dark, [data-theme="light"] .rd-side-name { display: none; }
+[data-theme="light"] .rd-logo-dark, [data-theme="light"] .rd-side-name, [data-theme="light"] .rd-side-role { display: none; }  /* 浅色只留横版 Logo，同 home-v3.1 浅色 */
 [data-theme="light"] .rd-logo-symbol { display: inline-flex; align-items: center; }
 [data-theme="light"] .rd-logo-symbol img { height: auto; }
 [data-theme="light"] .rd-logo-lockup { display: block; }
@@ -46,14 +46,13 @@
 /* 页面编号和域图标同一列（22px 宽，放得下 A10），页名和域名左边对齐。 */
 .rd-nav-sub { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 8px 4px 10px; border-radius: 8px; color: var(--rd-text-2); font-size: 14px; line-height: 22px; }
 .rd-nav-sub[data-active] { background: var(--rd-nav-active); color: var(--rd-text); font-weight: 600; }
-.rd-nav-code { flex: none; width: 22px; color: var(--rd-ink-dim); font-size: 11px; font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; }
-.rd-nav-sub[data-active] .rd-nav-code { color: var(--rd-text-2); }
-.rd-nav-letter { flex: none; color: var(--rd-ink-dim); font-size: 11px; font-weight: 400; }
-/* 名字和当前小点：小点紧跟名字，名字太长时先省略名字，小点留在省略号后。 */
+/* 编号和域字母是定位文字：弱文字色，对白和悬停底都 ≥4.5:1；当前、悬停时提一档到次文字（PG-04、VS-05）。 */
+.rd-nav-code { flex: none; width: 22px; color: var(--rd-text-3); font-size: 11px; font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rd-nav-sub[data-active] .rd-nav-code, .rd-nav-item[data-active] .rd-nav-letter { color: var(--rd-text-2); }
+.rd-nav-letter { flex: none; color: var(--rd-text-3); font-size: 11px; font-weight: 400; }
+/* 当前项只靠底色和字重，不加小点（四张样板都没有）；名字太长时省略。 */
 .rd-nav-name { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rd-nav-name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rd-nav-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone, transparent); }
-.rd-nav-dot[data-current] { background: var(--rd-brand-ink); }
 .rd-nav-badge { flex: none; color: var(--rd-warn); font-size: 13px; font-weight: 600; }
 .rd-nav-rail { position: relative; display: grid; place-items: center; width: 40px; height: 40px; margin-inline: auto; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
 .rd-nav-rail[data-active] { background: var(--rd-nav-active); }
@@ -63,7 +62,11 @@
 .rd-nav-rail-unknown { position: absolute; top: 1px; right: 0; color: var(--rd-text-3); font-size: 13px; line-height: 13px; }
 @media (hover: hover) and (pointer: fine) {
   .rd-nav-item:not([data-active]):hover, .rd-nav-sub:not([data-active]):hover, .rd-nav-rail:not([data-active]):hover { background: var(--rd-surface-hover); color: var(--rd-text); }
+  .rd-nav-sub:not([data-active]):hover .rd-nav-code, .rd-nav-item:not([data-active]):hover .rd-nav-letter { color: var(--rd-text-2); }
 }
+/* 浅色橙黄字 #B45309 在悬停底、选中底上只有 4.3:1：这几块底上的待办数换深一档琥珀（同页签待办数，VS-05）。 */
+:root[data-theme="light"] :is(.rd-nav-item, .rd-nav-sub, .rd-nav-rail)[data-active] { --rd-warn: var(--rd-amber-deep); }
+@media (hover: hover) and (pointer: fine) { :root[data-theme="light"] :is(.rd-nav-item, .rd-nav-sub, .rd-nav-rail, .rd-top-item, .rd-account-action):hover { --rd-warn: var(--rd-amber-deep); } }
 .rd-side a:focus-visible, .rd-side button:focus-visible, .rd-top a:focus-visible, .rd-top button:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
 
 /* 顶栏 */
@@ -109,9 +112,11 @@
 @media (hover: hover) and (pointer: fine) { a.rd-alert:hover { background: var(--rd-surface-hover); } }
 .rd-alert-cta { display: grid; width: 100%; }
 
-/* 宽度三档（DESIGN-CORE v3.1 铁律 3）：1554 主布局铺满内容区；≥1860（1997、2560）居中限宽 1840，不留右侧死白。页面自己选了 data-width（配置 / 表单页 narrow 1120 等）的照旧。 */
+/* 宽度三档（DESIGN-CORE v3.1 铁律 3）：1554 主布局铺满内容区；≥1860（1997、2560）居中限宽 1840，不留右侧死白。
+   配置页（外壳按 01 页面类型表挂 data-width="narrow"）封顶 1120 左对齐，左边和 1840 那一列、页面标签对齐（VS-65）。 */
 .content-shell:not([data-width]) { max-width: none; }
 @media (min-width: 1860px) { .content-shell:not([data-width]) { max-width: 1840px; } }
+.content-shell[data-width="narrow"] { margin-left: max(0px, calc((100% - 1840px) / 2)); margin-right: auto; }
 
 /* 未迁移页面的内容区保持旧的深色（06 VS-95）；侧栏和顶栏跟主题走。 */
 main.rd-legacy { background: var(--v5-bg); color: var(--v5-ink); }

@@ -73,7 +73,6 @@ export function SidebarGroup({
         <IconTile tone={tone} icon={domain.icon} size={22} />
         <span className="rd-nav-name text-left">
           <span>{domain.name}</span>
-          {!isOpen && groupActive && <span className="rd-nav-dot" data-current="" aria-hidden />}
         </span>
         {!isOpen && groupBadge ? navBadge(groupBadge) : null}
         <span className="rd-nav-letter font-mono-tabular">{domain.code}</span>
@@ -109,7 +108,6 @@ export function SidebarGroup({
                     <span className="rd-nav-code font-mono-tabular">{l2.id}</span>
                     <span className="rd-nav-name">
                       <span title={l2.name}>{l2.name}</span>
-                      {active && <span className="rd-nav-dot" data-current="" aria-hidden />}
                     </span>
                     {badges?.[l2.path] ? navBadge(badges[l2.path]) : null}
                   </Link>
