@@ -871,9 +871,7 @@ export async function fetchUserPresenceSummary(signal?: AbortSignal): Promise<Us
     const value = await usersRequest<unknown>("/presence-summary", { signal });
     return { kind: "ready", summary: parseUserPresenceSummary(value) };
   } catch (error) {
-    if (isUsersRouteAbsent(error) || (error instanceof UsersRequestError && error.status === 404 && error.code === undefined)) {
-      return { kind: "unsupported" };
-    }
+    if (isUsersRouteAbsent(error)) return { kind: "unsupported" };
     throw error;
   }
 }
@@ -885,7 +883,8 @@ export interface UserLoginDeviceQuery {
 
 export type UserLoginDevicesRead =
   | { kind: "ready"; page: UserPage<UserLoginDevice> }
-  | { kind: "forbidden" };
+  | { kind: "forbidden" }
+  | { kind: "unsupported" };
 
 export async function fetchUserLoginDevices(
   userKey: string, { pageNum = 1, pageSize = 10 }: UserLoginDeviceQuery = {}, signal?: AbortSignal,
@@ -900,6 +899,7 @@ export async function fetchUserLoginDevices(
     return { kind: "ready", page: { ...page, records: page.records.map(parseUserLoginDevice) } };
   } catch (error) {
     if (error instanceof UsersRequestError && usersErrorStatus(error) === 403) return { kind: "forbidden" };
+    if (isUsersRouteAbsent(error)) return { kind: "unsupported" };
     throw error;
   }
 }

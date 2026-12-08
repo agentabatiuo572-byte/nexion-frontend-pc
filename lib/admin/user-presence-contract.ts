@@ -152,8 +152,7 @@ export function parseUserOnlineSessionCount(summary: Record<string, unknown>): U
 export function parseUser360Session(value: unknown): Record<string, unknown> & UserSessionPresence {
   if (!record(value)) throw new Error("C1_PRESENCE_RESPONSE_INVALID");
   const { client, model, online, ...session } = value;
-  if (client === undefined && model === undefined && online === undefined) return session;
-  if (!sessionClient(client) || !nullableText(model) || typeof online !== "boolean") throw new Error("C1_PRESENCE_RESPONSE_INVALID");
+  if (!sessionClient(client) || !nullableText(model) || typeof online !== "boolean") return session;
   return { ...session, client, model, online };
 }
 
