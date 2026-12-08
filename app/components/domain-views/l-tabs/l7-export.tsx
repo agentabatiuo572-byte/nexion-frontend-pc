@@ -29,7 +29,7 @@ export const L7_EXPORT_PAGE_PATH = "/analytics/export";
 export const L7_EXPORT_RECIPIENT = "数据分析管理员";
 
 export const L7_EXPORT_COLUMNS_TEXT =
-  "日期、H5 下载点击（iOS / Android / 去官网）、官网下载点击（iOS / Android / Web App）、App 首次打开（iOS / Android）、注册（iOS / Android / H5 / App（系统未知）/ 来源未知 / 合计）、备注";
+  "开始日期、结束日期、H5 下载点击（iOS / Android / 去官网）、官网下载点击（iOS / Android / Web App）、App 首次打开（iOS / Android）、注册（iOS / Android / H5 / App（系统未知）/ 来源未知 / 合计）、数据截至、备注";
 
 export function buildL7ExportConfirmReq({
   granularity,
