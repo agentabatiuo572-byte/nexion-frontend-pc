@@ -85,7 +85,7 @@
 .b3-page .b3-funnel-gap[data-tone="warn"] .b3-funnel-gap-text b { color: var(--rd-amber); }
 
 /* ───── 每日首购 & 首购渠道两栏 ───── */
-.b3-page .b3-mid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-section-gap); align-items: stretch; }
+.b3-page .b3-mid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-section-gap); align-items: start; }
 .b3-page .b3-bay { padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
 .b3-page .b3-chart-bay { padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-chart-bg); }
 .b3-page .b3-chart-bay .rd-chart { max-width: none; }
@@ -113,6 +113,12 @@
 .b3-page .b3-channel-val { color: var(--rd-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .b3-page .b3-channel-val[data-muted] { color: var(--rd-ink-zero); }
 
+/* 每日首购全为小样本：保留业务日期、数字位标「样本过小」，不画图（B3-03） */
+.b3-page .b3-daily-suppressed { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--rd-space-2); }
+.b3-page .b3-daily-suppressed li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--rd-space-2); min-width: 0; padding: var(--rd-space-2) var(--rd-space-3); border: 0; border-radius: var(--rd-radius-control); background: var(--rd-surface-subtle); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-variant-numeric: tabular-nums; }
+.b3-page .b3-daily-date { color: var(--rd-ink-2); font-weight: var(--rd-weight-medium); white-space: nowrap; }
+.b3-page .b3-daily-small { color: var(--rd-ink-zero); white-space: nowrap; }
+
 /* 每日首购连不成线时：有数的那几天一行一个 */
 .b3-page .b3-daily-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content max-content 1fr; gap: var(--rd-space-2) var(--rd-space-4); align-items: baseline; }
 .b3-page .b3-daily-list li { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; }
@@ -126,6 +132,10 @@
 
 .b3-page .b3-stage-table,
 .b3-page .b3-week-table { width: 100%; }
+
+@media (max-width: 1360px) {
+  .b3-page .b3-daily-suppressed { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 
 @media (max-width: 1020px) {
   .b3-page .b3-aux-strip { grid-template-columns: repeat(2, minmax(0, 1fr)); }

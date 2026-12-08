@@ -198,8 +198,11 @@ export function PressureTrend({ data }: { data: B5Radar }) {
   const singleRow = validRows.length === 1 ? validRows[0] : null;
   const direction = latest === null || previous === null ? null : latest > previous ? "在涨" : latest < previous ? "在落" : "持平";
   const pct = (value: number) => fmtConfigPct(Number(value.toFixed(2)));
+  const foldSummary = allZero
+    ? `${history.length} 天明细${missingDays ? `（${missingDays} 个业务日没测到）` : ""}`
+    : `${validRows.length} 个业务日可计算${gapSummary}`;
   const dailyDetails = (
-    <Fold inset title="每日出金压力" summary={`${validRows.length} 个业务日${allZero ? "均为 0%" : "可计算"}${gapSummary}`}>
+    <Fold inset title="每日出金压力" summary={foldSummary}>
       <ul className="b5-pressure-days" aria-label="近 8 个业务日出金压力">
         {history.map((row) => (
           <li key={row.label}>
@@ -260,7 +263,7 @@ export function AlertDistribution({ data }: { data: B5Radar }) {
   return (
     <Panel data-testid="b4-alert-severity-distribution"
       title={<span className="b5-c-t" title="近 7 个业务日产生的全部风险信号，按级别和日期统计，已处理、已解决的也算在内。"><span className="b5-c-ic" aria-hidden><CalendarRange size={14} strokeWidth={1.9} /></span>告警分布</span>}
-      sub={<span className="b5-sub-chip">近 7 个业务日 · 共 {fmtNum(total)} 条</span>}>
+      sub={<span className="b5-sub-chip">{total === 0 ? "近 7 个业务日" : `近 7 个业务日 · 共 ${fmtNum(total)} 条`}</span>}>
       {total === 0 ? (
         <p className="b5-line">近 7 个业务日没有风险信号。</p>
       ) : (

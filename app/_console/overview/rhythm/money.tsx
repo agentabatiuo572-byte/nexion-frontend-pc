@@ -116,9 +116,16 @@ function BudgetPanel({ data }: { data: B4GrowthFlowHistory }) {
   const incomplete = missingState !== undefined;
   const reason = budget.reason === "B4_OPERATION_BUDGET_TOTAL_ZERO"
     ? "四类预算都是 0"
-    : incomplete ? "本月预算没配齐，暂不显示" : "本月预算暂时不可用";
-  const detail = budget.reason === "B4_OPERATION_BUDGET_TOTAL_ZERO" ? "没有可分的预算。"
-    : incomplete && missing.length ? `缺${missing.join("、")}。` : undefined;
+    : missingState === "all-missing"
+      ? "本月四类预算都还没配置，暂不显示分配。"
+      : missingState === "partly-missing"
+        ? missing.length ? `本月预算缺${missing.join("、")}，配齐前暂不显示分配。` : "本月预算未配齐，配齐前暂不显示分配。"
+        : "本月预算暂时不可用";
+  const detail = budget.reason === "B4_OPERATION_BUDGET_TOTAL_ZERO"
+    ? "没有可分的预算。"
+    : missingState === "all-missing"
+      ? "后台还没有预算配置页。"
+      : undefined;
   const positiveRows = budget.rows.filter((row) => row.amountUsdt > 0);
   const singleBudget = budget.available && positiveRows.length === 1 ? positiveRows[0] : null;
   return (

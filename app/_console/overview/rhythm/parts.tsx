@@ -5,7 +5,7 @@
  * 人数是按注册时长归到阶段的账户数，八项参数是运营阶段设置当前月的值，下个月的值取自后端给的「下个月变化」。
  * 原来的 data-testid（b4-distribution-row、b4-dial-row）照旧挂在每一行上。
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Ban, CircleSlash, SlidersHorizontal, Users } from "lucide-react";
 import {
   Change, Explain, Fold, Panel, RatioBar, ScaleBar, StageLine, StatusTag, Table, Td, Th, Tr,
@@ -123,7 +123,20 @@ function BarRow({ row, label, total }: { row: B4DistributionRow; label: ReactNod
   );
 }
 
+function PlainRow({ row, label, total }: { row: B4DistributionRow; label: ReactNode; total: number }) {
+  return (
+    <li data-testid="b4-distribution-row" data-out={row.inScope ? undefined : ""}>
+      <span className="b4-plain-label">{label}</span>
+      <span className="b4-plain-text">
+        <span data-zero={row.userCount === 0 ? "" : undefined}>{row.userCount.toLocaleString()} 人</span>
+        {total > 0 && <span className="b4-share">{share(row.userCount, total)}</span>}
+      </span>
+    </li>
+  );
+}
+
 export function Distribution({ data, ranges, phase, phaseNames, toolbar }: { data: B4PhaseOverview; ranges: Map<string, Range>; phase: string; phaseNames: Record<string, string>; toolbar?: ReactNode }) {
+  const [detailOpen, setDetailOpen] = useState(false);
   const named = (phase: string) => phaseNames[phase] ? `${phase} ${phaseNames[phase]}` : phase;
   const byMonth = data.filters.granularity === "MONTH";
   const total = data.phaseDistribution.reduce((sum, row) => sum + row.userCount, 0);
@@ -131,18 +144,50 @@ export function Distribution({ data, ranges, phase, phaseNames, toolbar }: { dat
   const filtered = phase !== "ALL";
   const top = data.phaseDistribution.reduce<B4DistributionRow | null>((best, row) => (!best || row.userCount > best.userCount ? row : best), null);
   const picked = filtered ? data.phaseDistribution.find((row) => row.phase === phase) : undefined;
-  const nonZeroPhases = data.phaseDistribution.filter((row) => row.userCount > 0);
-  const singleStageOnly = !byMonth && nonZeroPhases.length === 1;
+  const nonZeroRows = data.distribution.filter((row) => row.userCount > 0);
+  const singleCategoryOnly = total > 0 && nonZeroRows.length === 1;
   // 面板标题已写「注册时长」：条目里只写「第 N 个月」，句子里传「注册」（TX-40）。
   const ageText = (range?: Range, lead = "") => !range ? "不占月份" : range.to === totalMonths
     ? `${lead}第 ${range.from} 个月及以后`
     : range.from === range.to ? `${lead}第 ${range.from} 个月` : `${lead}第 ${range.from}–${range.to} 个月`;
+  const monthLabel = (month?: number) => (month === totalMonths ? `第 ${month} 个月及以后` : `第 ${month} 个月`);
   const stageList = (
     <ul className="rd-barlist b4-bars" aria-label="各运营阶段用户数">
       {data.distribution.map((row) => (
         <BarRow key={row.phase} row={row} total={total}
           label={<span className="b4-bar-name"><b>{named(row.phase)}</b><span>{ageText(ranges.get(row.phase))}</span></span>} />
       ))}
+    </ul>
+  );
+  const plainStageList = (
+    <ul className="b4-plain-list" aria-label="各运营阶段用户数">
+      {data.distribution.map((row) => (
+        <PlainRow key={row.phase} row={row} total={total}
+          label={<span className="b4-bar-name"><b>{named(row.phase)}</b><span>{ageText(ranges.get(row.phase))}</span></span>} />
+      ))}
+    </ul>
+  );
+  const plainMonthGroups = (
+    <ul className="b4-groups b4-groups-plain" aria-label="各月份用户数，按阶段分组">
+      {data.filters.phaseOptions.map((group) => {
+        const rows = data.distribution.filter((row) => row.phase === group);
+        return (
+          <li key={group} className="b4-group" data-out={filtered && group !== phase ? "" : undefined}>
+            <span className="b4-group-name">
+              {named(group)}
+              {rows.length === 0 && <span className="b4-muted"> · 不占月份</span>}
+            </span>
+            {rows.length > 0 && (
+              <ul className="b4-plain-list">
+                {rows.map((row) => (
+                  <PlainRow key={`${row.phase}-${row.month}`} row={row} total={total}
+                    label={monthLabel(row.month)} />
+                ))}
+              </ul>
+            )}
+          </li>
+        );
+      })}
     </ul>
   );
   return (
@@ -159,20 +204,31 @@ export function Distribution({ data, ranges, phase, phaseNames, toolbar }: { dat
         {toolbar}
         {total === 0 ? (
           <div className="b4-dist-bay"><p className="b4-line">还没有注册用户，各阶段都是 0 人，暂时不能导出。</p></div>
-        ) : singleStageOnly ? (() => {
-          const only = nonZeroPhases[0];
-          const zeroStages = Math.max(0, data.distribution.length - 1);
+        ) : singleCategoryOnly ? (() => {
+          const only = nonZeroRows[0];
+          const zeroOthers = Math.max(0, data.distribution.length - 1);
+          const onlyPlace = byMonth
+            ? <>注册<b>{monthLabel(only.month)}</b>（{named(only.phase)}）</>
+            : <> <b>{named(only.phase)}</b>（{ageText(ranges.get(only.phase), "注册")}）</>;
           return (
             <>
               <div className="b4-dist-bay">
                 <p className="b4-line">
-                  全部 <b className="b4-strong">{total.toLocaleString()}</b> 人都在 <b>{named(only.phase)}</b>（{ageText(ranges.get(only.phase), "注册")}）
-                  {zeroStages > 0 && <>，其余 {zeroStages} 个阶段均为 0 人</>}
-                  {picked && picked.phase !== only.phase && <>；你选的 {named(picked.phase)} 当前为 0 人</>}。
+                  {detailOpen ? (
+                    <>当前仅{onlyPlace}有用户，{byMonth ? "各月" : "各阶段"}人数见下方明细</>
+                  ) : (
+                    <>
+                      全部 <b className="b4-strong">{total.toLocaleString()}</b> 人都在{onlyPlace}
+                      {zeroOthers > 0 && <>，其余 {zeroOthers} {byMonth ? "个月" : "个阶段"}均为 0 人</>}
+                    </>
+                  )}
+                  {picked && picked.phase !== only.phase && <>；你选的 {named(picked.phase)} 当前{detailOpen ? "没有用户" : "为 0 人"}</>}。
                 </p>
               </div>
-              <Fold inset title="各阶段明细" summary={`共 ${data.distribution.length} 个阶段 · ${zeroStages} 个阶段为 0`}>
-                {stageList}
+              <Fold inset open={detailOpen} onOpenChange={setDetailOpen}
+                title={byMonth ? "各月份明细" : "各阶段明细"}
+                summary={byMonth ? `${data.distribution.length} 个月明细` : `${data.distribution.length} 个阶段明细`}>
+                {byMonth ? plainMonthGroups : plainStageList}
               </Fold>
             </>
           );

@@ -238,8 +238,22 @@ function DailyPanel({ data }: { data: B3Dashboard }) {
     <Panel data-testid="b5-daily-first-purchase-conversion"
       title={<span className="b3-c-t" title="当天注册的人里，当天就完成首购的比例，按平台业务日算。注册批次、阶段、渠道三个筛选都生效。看它能判断：最近几天新注册的人是不是当天就买。连续低于目标线，先查注册当天的引导和活动。"><span className="b3-c-ic" aria-hidden><CalendarDays size={14} strokeWidth={1.9} /></span>每日首购转化</span>}
       sub={<span className="b3-chip">近 8 天 · 目标 {target}%</span>}>
-      {hiddenDays.length === daily.length ? (
-        <div className="b3-bay"><BlockState compact state="empty" title="近 8 天每天注册或首购都少于 5 人，不显示" /></div>
+      {daily.length === 0 ? (
+        <div className="b3-bay"><BlockState compact state="empty" title="近 8 天没有可显示的数据" /></div>
+      ) : shown.length === 0 ? (
+        <div className="rd-stack">
+          <p className="b3-single-note">
+            {hiddenDays.length === daily.length ? "每天注册或首购都少于 5 人，暂不画图。" : "近 8 天暂无可计算的每日首购转化，暂不画图。"}
+          </p>
+          <ul className="b3-daily-suppressed">
+            {daily.map((row) => (
+              <li key={row.date}>
+                <span className="b3-daily-date">{row.date.slice(5)}</span>
+                <span className="b3-daily-small">{row.suppressed ? SMALL_SAMPLE_LABEL : "—"}</span>
+              </li>
+            ))}
+          </ul>
+        </div>
       ) : (
         <div className="rd-stack">
           <div className={linked ? "b3-chart-bay" : "b3-bay"}>
@@ -277,9 +291,8 @@ function ChannelPanel({ data }: { data: B3Dashboard }) {
         <div className="b3-bay"><BlockState compact state="empty" title="当前条件下没有首购用户" /></div>
       ) : singleVisible ? (
         <div className="b3-bay">
-          <p className="b3-single-note" title={`${formatB3RefOption(channels[0].channel)}：${channels[0].sharePct == null ? "—" : `${channels[0].sharePct.toFixed(1)}%`} · ${people(channels[0].firstPurchaseUsers ?? 0)} 人`}>
-            首购用户全部来自 <b>{formatB3RefOption(channels[0].channel)}</b>
-            {channels[0].firstPurchaseUsers != null && <>（<b>{people(channels[0].firstPurchaseUsers)}</b> 人{channels[0].sharePct != null && channels[0].sharePct < 99.95 ? `，占 ${channels[0].sharePct.toFixed(1)}%` : ""}）</>}。
+          <p className="b3-single-note">
+            首购用户全部来自<b>{formatB3RefOption(channels[0].channel)}</b>。
           </p>
         </div>
       ) : partial ? (

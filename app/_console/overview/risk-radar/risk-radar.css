@@ -7,6 +7,7 @@
 }
 
 .radarpage .b5-muted { color: var(--rd-ink-3); font-weight: 400; }
+.radarpage .b5-nowrap { white-space: nowrap; }
 .radarpage .b5-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .radarpage .b5-row-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
 

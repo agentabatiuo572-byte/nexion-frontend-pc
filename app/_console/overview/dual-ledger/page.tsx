@@ -701,11 +701,11 @@ export default function DualLedgerPage() {
   const StatusIcon = statusState === "ok" ? ShieldCheck : statusState === "unknown" ? ShieldQuestion : ShieldAlert;
   const statusTitle: ReactNode = noLiabilities ? "目前没有应付款" : !valuationReliable
     ? "资金状态：UVT 暂时无法估值，覆盖率不下结论"
-    : zone === "danger" ? <>资金告警：覆盖率 {pctText(coverageRatio)}，跌破红线</>
-      : zone === "warning" ? <>资金需要注意：覆盖率 {pctText(coverageRatio)}，{onRedline ? "正好压在红线上" : "低于健康线"}</>
-        : onHealthy ? <>资金需要注意：覆盖率 {pctText(coverageRatio)}，正好压在健康线上</>
+    : zone === "danger" ? "资金告警：覆盖率跌破红线"
+      : zone === "warning" ? (onRedline ? "资金需要注意：覆盖率正好压在红线上" : "资金需要注意：覆盖率低于健康线")
+        : onHealthy ? "资金需要注意：覆盖率正好压在健康线上"
           : coverageOverScale ? "资金安全：储备充足，覆盖率高于健康线"
-            : `资金安全：覆盖率 ${pctText(coverageRatio)}，高于健康线`;
+            : "资金安全：覆盖率高于健康线";
   const statusHint: ReactNode = noLiabilities ? undefined : !valuationReliable
     ? "储备、其余 8 类应付款和资金进出照常显示。"
     : zone === "danger" ? (alertAcked ? ackHint : <>请立即暂停会多付钱的操作和收益发放。{ackHint}</>)
@@ -714,7 +714,18 @@ export default function DualLedgerPage() {
           : "储备够付全部应付款，这页不用处理。";
 
   // ---------- 页头 ----------
-  const headerActions = canExport ? <Button icon={<Download size={14} aria-hidden />} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button> : undefined;
+  const mainLoading = bDomain.loading && !bDomain.hasData && !bDomain.error;
+  const mainUnavailable = !bDomain.hasData || !!bDomain.error;
+  const exportDisabledReason = mainLoading
+    ? "正在加载资金数据，读完再导出"
+    : mainUnavailable
+      ? "资金数据加载失败，重试后再导出"
+      : b1DataError
+        ? "应付款明细为空，重读后再导出"
+        : undefined;
+  const headerActions = canExport
+    ? <Button icon={<Download size={14} aria-hidden />} disabledReason={exportDisabledReason} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button>
+    : undefined;
   const readOnly = !canConfigureThresholds && !canAcknowledge && !canExport ? `你只能查看；修改需要「${permName("overview_b1_redline_write")}」等权限` : undefined;
 
   // ---------- 顶部资金等式主卡（可用储备 − 应付款 = 差额焦点舱） ----------
@@ -803,7 +814,7 @@ export default function DualLedgerPage() {
     <Panel
       title={<span className="b1-c-t"><span className="b1-c-ic" aria-hidden><Gauge size={14} strokeWidth={1.9} /></span>兑付覆盖率</span>}
       explainLabel="兑付覆盖率"
-      sub={!coverageOverScale ? <span className="b1-chip">红线 {fmtConfigPct(effRedline)} · 健康线 {fmtConfigPct(healthyPct)}</span> : undefined}
+      sub={!coverageAvailable ? <span className="b1-chip">红线 {fmtConfigPct(effRedline)} · 健康线 {fmtConfigPct(healthyPct)}</span> : undefined}
       explain={<>
         <p>覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒，这是各业务自己的检查。覆盖率低于健康线算警戒。红线可设 80%–150%，健康线 100%–200%。</p>
         {coverageAvailable && coverageTrend && <p>覆盖率走势使用实际记录的覆盖率。</p>}
@@ -1142,7 +1153,11 @@ export default function DualLedgerPage() {
                 <Fact k="内容">三行：可用储备、应付款、差额</Fact>
                 <Fact k="列">项目、金额（USDT）、读取时间、估值状态</Fact>
                 <Fact k="范围">导出时的读数</Fact>
-                {!valuationReliable && <Fact k="估值" tone="warn">暂时无法估值，应付款和差额两行金额留空</Fact>}
+                <Fact k="估值" tone={valuationReliable ? undefined : "warn"}>
+                  {valuationReliable
+                    ? "当前页面可估值；导出时如果缺价，应付款和差额这两行留空"
+                    : "当前页面缺价；导出时如果仍缺价，应付款和差额这两行留空"}
+                </Fact>
                 <Fact k="去向">浏览器直接下载 d3-reconciliation.csv</Fact>
               </Facts>
             ) : (
@@ -1234,14 +1249,16 @@ export default function DualLedgerPage() {
 
   if ((bDomain.loading && !bDomain.hasData) || bDomain.error || !bDomain.hasData) {
     const loading = bDomain.loading && !bDomain.error;
+    const errorMsg = bDomain.error ? displayAdminReadError(bDomain.error) : "";
+    const errorDetail = canExport ? (errorMsg ? `${errorMsg} 数据恢复前暂不能导出。` : "数据恢复前暂不能导出。") : (errorMsg || undefined);
     return (
       <RdPage className="b1-page">
-        {header()}
+        {header(undefined, headerActions)}
         {savedWhileUnread && !loading && <Notice tone="ok" title={savedWhileUnread}>现在的数据没读到，读到后才能再改。</Notice>}
         <Conclusion state="unknown" icon={ShieldQuestion}>{loading ? "资金状态：正在加载" : "资金状态：暂时无法判断"}</Conclusion>
         {loading
           ? <BlockState state="loading" title="正在加载储备、应付款和覆盖率…" />
-          : <BlockState state="error" title="资金数据加载失败，不显示旧数据" detail={bDomain.error ? displayAdminReadError(bDomain.error) : undefined} onRetry={refreshB1} />}
+          : <BlockState state="error" title="资金数据加载失败，不显示旧数据" detail={errorDetail} onRetry={refreshB1} />}
         {discardRecovery.dialog}
         <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}
         {dialog}
@@ -1254,7 +1271,7 @@ export default function DualLedgerPage() {
   if (b1DataError) {
     return (
       <RdPage className="b1-page">
-        {header(<span title={B1_TIME_EXPLAIN}>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）</span>)}
+        {header(<span title={B1_TIME_EXPLAIN}>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）</span>, headerActions)}
         {warningNotice}
         <Conclusion state="unknown" icon={ShieldQuestion}>资金状态：暂时无法判断</Conclusion>
         <BlockState state="error"

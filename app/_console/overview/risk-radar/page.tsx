@@ -577,7 +577,7 @@ export default function RiskRadarPage() {
 
   const canJ1 = canCross("/emergency/kill-switch");
   const header = (meta?: ReactNode, actions?: ReactNode, readOnly?: ReactNode) => (
-    <PageHeader pageId="B5" align="summary" title="风险提醒" summary="看五项风险有没有报警，报警的去哪页处理。" meta={meta} actions={actions} readOnly={readOnly}
+    <PageHeader pageId="B5" align="summary" title="风险提醒" summary={<>看五项风险有没有报警，<span className="b5-nowrap">报警的去哪页处理。</span></>} meta={meta} actions={actions} readOnly={readOnly}
       back={fromHome ? <Link href="/" prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} />
   );
   // 页头直达紧急停用开关：只是导航，不记分诊（B5-L02）。
@@ -885,6 +885,10 @@ export default function RiskRadarPage() {
 
   // ---------- 结论 ----------
   const issueHint = (item: BuiltDimension) => {
+    if (item.key === "kill-switches") {
+      if (canTriageDimension(item.key)) return radar.error ? "刷新成功后可以处理。" : "";
+      return canCross(TRIAGE[item.key]) ? "" : "处理权限受限。";
+    }
     const card = `下方「${item.name}」卡片`;
     if (canTriageDimension(item.key)) return radar.error
       ? `详情见${card}。刷新成功后可以处理。`
@@ -894,7 +898,7 @@ export default function RiskRadarPage() {
   const first = issues[0];
   const others = issues.slice(1);
   const unacked = inboxReadAt ? inbox.filter((item) => !item.acknowledgedAt).length : null;
-  const inboxHint = unacked && !inboxError ? `你有 ${unacked} 条站内告警没确认。` : "";
+  const inboxHint = unacked && !inboxError ? "有未确认告警。" : "";
   const unknownItems = quiet.filter((item) => item.level === "neutral");
   const conclusionExplain = "每一项的颜色都按系统现有的线判断：提现压力看黄线、红线，覆盖率看红线、健康线，积压看有没有超过 48 小时，业务开关看有没有关停，异常账户看有没有。";
   const conclusion = !first ? (unknownItems.length ? (
@@ -910,7 +914,7 @@ export default function RiskRadarPage() {
       风险告警：{first.nature}
     </Conclusion>
   ) : issues.length === 1 ? (
-    <Conclusion state="warn" hint={`${issueHint(first)}${inboxHint}`}>风险提醒：{first.nature}</Conclusion>
+    <Conclusion state="warn" hint={`${issueHint(first)}${inboxHint}` || undefined}>风险提醒：{first.nature}</Conclusion>
   ) : (
     <Conclusion state="warn" hint={`先看${first.name}。${inboxHint}`}>风险提醒：多项风险需要注意（{issues.map((item) => item.name).join("、")}）</Conclusion>
   );
@@ -1018,7 +1022,10 @@ export default function RiskRadarPage() {
       target?.scrollIntoView({ block: "start" });
     }
   };
-  const bothSignalsEmpty = categories.state === "ready" && categories.rows.length === 0 && !categories.stale
+  const distributionEmpty = !!data && !radar.error && !radar.stale
+    && data.alertSeverity.reduce((sum, row) => sum + row.count, 0) === 0;
+  const allSignalsEmpty = distributionEmpty
+    && categories.state === "ready" && categories.rows.length === 0 && !categories.stale
     && listState.state === "ready" && listState.rows.length === 0 && !listState.stale && !listFilters.canClear;
   const returnTo = signalReturnTo(query, fromHome);
   const detailUser = detail.data?.userNo;
@@ -1085,9 +1092,9 @@ export default function RiskRadarPage() {
           <div {...tabIds.panel(tab)} className="rd-tab-pane">
             {tab === "signals" ? (
               <div className="b5-signals-pane">
-                {!bothSignalsEmpty && <RiskCategoryPanel data={categories} selectedKey={selectedCategory} onSelect={selectCategory} onRetry={() => void loadCategories()} />}
+                {!allSignalsEmpty && <RiskCategoryPanel data={categories} selectedKey={selectedCategory} onSelect={selectCategory} onRetry={() => void loadCategories()} />}
                 <SignalList data={listState} filters={listFilters} page={listPage} onRetry={() => void list.reload()}
-                  emptyDefault={bothSignalsEmpty ? "当前没有待处理风险，近 7×24 小时也没有风险信号。新的风险信号记下后会出现在这里。" : undefined}
+                  emptyDefault={allSignalsEmpty ? "当前没有待处理风险。新的风险信号记下后会出现在这里。" : undefined}
                   table={{ canTriage, handlingHint: listHandlingHint, actionBlocked: listActionBlock, triageBlocked: listTriageBlock, pendingSignalNos, updating: updatingSignal, reach: canCross, canTriageTarget, selected: openSignal, onOpen: list.loading ? undefined : openDetail,
                     onTriage: queueTriage, triageState, onStatus: openSignalStatus }} />
               </div>

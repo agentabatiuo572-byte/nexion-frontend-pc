@@ -44,7 +44,7 @@
 
 /* 阶段进度 | 下一个阶段：2 列无框账本条 */
 .rhythmpage .b4-stage-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); --rd-gfx-surface: var(--rd-surface-subtle); overflow: hidden; margin: 0; }
-.rhythmpage .b4-stage-strip > div { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-2); min-width: 0; padding: var(--rd-space-3) var(--rd-space-4); }
+.rhythmpage .b4-stage-strip > div { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-2); min-width: 0; overflow: hidden; padding: var(--rd-space-3) var(--rd-space-4); }
 .rhythmpage .b4-stage-strip > div + div::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--rd-border); }
 .rhythmpage .b4-stage-strip dt { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-medium); color: var(--rd-ink-3); }
 .rhythmpage .b4-stage-strip dd { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--rd-space-2); min-width: 0; }
@@ -53,6 +53,8 @@
 .rhythmpage .b4-prog-val small { margin-left: 2px; font-size: var(--rd-text-aux); font-weight: var(--rd-weight-medium); color: var(--rd-ink-3); }
 .rhythmpage .b4-next-val { font-size: var(--rd-text-kpi); line-height: var(--rd-lh-kpi); font-weight: 700; color: var(--rd-ink); }
 .rhythmpage .b4-stage-strip .rd-scale { width: 100%; max-width: none; }
+.rhythmpage .b4-stage-strip .rd-scale-ticks > span:first-of-type { left: 0 !important; }
+.rhythmpage .b4-stage-strip .rd-scale-ticks > span:last-of-type { left: auto !important; right: 0; }
 .rhythmpage .b4-stage-strip .rd-scale [data-fill="role-3"] { --fill: var(--rd-emerald-bar); }
 .rhythmpage .b4-stage-strip .rd-scale-fill,
 .rhythmpage .b4-stage-strip .rd-scale-dot { --fill: var(--rd-emerald-bar); }
@@ -81,6 +83,21 @@
 .rhythmpage .b4-bars li[data-out] .rd-barlist-label,
 .rhythmpage .b4-bars li[data-out] .b4-bar-name b,
 .rhythmpage .b4-bars li[data-out] .rd-barlist-text { color: var(--rd-ink-3); }
+
+/* 单一非零类别：文字明细，不画占满的比例条（B4-01） */
+.rhythmpage .b4-plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rhythmpage .b4-plain-list li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--rd-space-3); min-width: 0; padding: var(--rd-space-2) 0; border-bottom: 1px solid var(--rd-border); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.rhythmpage .b4-plain-list li:last-child { border-bottom: 0; }
+.rhythmpage .b4-plain-label { min-width: 0; color: var(--rd-ink-2); font-weight: var(--rd-weight-medium); }
+.rhythmpage .b4-plain-text { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: var(--rd-space-3); flex: none; font-weight: var(--rd-weight-semibold); color: var(--rd-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rhythmpage .b4-plain-text [data-zero] { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); }
+.rhythmpage .b4-plain-list li[data-out] .b4-plain-label,
+.rhythmpage .b4-plain-list li[data-out] .b4-bar-name b,
+.rhythmpage .b4-plain-list li[data-out] .b4-plain-text { color: var(--rd-ink-3); }
+@container (min-width: 980px) {
+  .rhythmpage .b4-dist .rd-fold > .rd-fold-body > .b4-plain-list { display: grid; grid-template-columns: repeat(2, minmax(0, 560px)); column-gap: var(--rd-space-6); }
+  .rhythmpage .b4-dist .rd-fold > .rd-fold-body > .b4-plain-list li:last-child { border-bottom: 1px solid var(--rd-border); }
+}
 
 /* 按月：按阶段分组，宽时两列且限制最大宽度（避免宽屏长条拉断视觉，DT-05） */
 .rhythmpage .b4-groups { list-style: none; margin: 0; padding: 0; column-gap: var(--rd-space-7); max-width: 1200px; }
