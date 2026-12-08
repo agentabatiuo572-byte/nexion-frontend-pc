@@ -36,7 +36,7 @@ import { CustomerPhone } from "@/app/components/domain-views/customer-cell";
 import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { ListTime, KeepText,
-  BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IconTile, IrreversibleTag, Notice, PageHeader, Pager,
+  BlockState, Button, Cell, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IconTile, InlineRetry, IrreversibleTag, Notice, PageHeader, Pager,
   RdPage, ReleaseModal, Segments, StatusTag, Table, Td, Th, Timeline, Tr, type StateTone, type TimelineEntry,
 } from "@/app/components/rd";
 import { useReach } from "@/lib/nav/use-reach";
@@ -76,6 +76,15 @@ import {
   riskBandTone,
 } from "@/lib/admin/c1-detail-display";
 import { NotificationTimeEvidenceDrawer, pendingCorrections, type PendingCorrection } from "./notification-time-evidence";
+import {
+  AcquisitionBlock,
+  LoginDevicesBlock,
+  OnlineSessionCountValue,
+  SessionStatusCell,
+  formatSessionClient,
+  resolveOnlineSessionSummary,
+} from "./login-security-sections";
+import { changeLoginDevicesPage, loginDevicesPagination, setLoginDevicesPagination, useLoginDevices } from "./use-login-devices";
 import { RecoveryPanel, SETTLED_REJECTED, receiptExplain, receiptFact, receiptRejected, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { COUNT_LABELS, CountsExplain, CountsFacts, CountsNotice, countText, useCountsRetryFocus, type CountsView, type InviterView } from "@/app/components/invitation/invitation-view";
@@ -590,10 +599,13 @@ const pushText = (row: JsonRecord) => {
 };
 const readText = (row: JsonRecord) => (formatC1ReadFlag(row.readFlag) === "已读状态未知" ? "未知" : formatC1ReadFlag(row.readFlag));
 
+const sessionStatusCell = (row: JsonRecord) => <SessionStatusCell tag={sessionTag(row)} online={row.online} />;
+
 const SESSION_COLUMNS: Column[] = [
   { label: "设备", cell: (row) => <Cell main={platformSessionDeviceText(asText(row.deviceName))} /> },
+  { label: "客户端", cell: (row) => <Cell main={formatSessionClient(row.client, row.model)} /> },
   { label: "IP", cell: (row) => <Cell mono main={asText(row.clientIpMasked)} /> },
-  { label: "状态", cell: sessionTag },
+  { label: "状态", cell: sessionStatusCell },
   { label: "登录时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.issuedAt} />} /> },
   { label: "过期时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.expiresAt} />} /> },
 ];
@@ -667,7 +679,7 @@ const LATEST_DEPOSIT_RECORD = { title: "最近一笔入金", sub: (row: JsonReco
 ] as const };
 const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => ReactNode; facts: (row: JsonRecord) => readonly (readonly [string, ReactNode])[] }> = {
   session: { title: "登录记录", sub: (row) => platformSessionDeviceText(asText(row.deviceName)), facts: (row) => [
-    ["状态", sessionTag(row)], ["IP", asText(row.clientIpMasked)], ["登录时间", detailTime(row.issuedAt)], ["过期时间", detailTime(row.expiresAt)],
+    ["客户端", formatSessionClient(row.client, row.model)], ["状态", sessionStatusCell(row)], ["IP", asText(row.clientIpMasked)], ["登录时间", detailTime(row.issuedAt)], ["过期时间", detailTime(row.expiresAt)],
   ] },
   payment: { title: "支付方式", sub: (row) => `${asText(row.brand)} ···· ${asText(row.last4)}`, facts: (row) => [
     ["状态", paymentTag(row)], ["提供商", asText(row.provider)], ["有效期", asText(row.expiryLabel, "无")],
@@ -940,6 +952,8 @@ export default function UserDetailPage() {
   /** 最近一次读用户资料是否被拒（403 等）：写成功后回读失败时，提示要按页面实际给的入口写。 */
   const readDenied = useRef(false);
   const referralRequest = useRef<AbortController | null>(null);
+  const loginSecurityRequest = useRef<AbortController | null>(null);
+  const [loginSecurityRetrying, setLoginSecurityRetrying] = useState(false);
   const referralTopBeforeRetry = useRef<number | null>(null);
   const [referralRetrying, setReferralRetrying] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
@@ -955,6 +969,7 @@ export default function UserDetailPage() {
   const [paymentPage, setPaymentPage] = useState(1);
   const [sessionPage, setSessionPage] = useState(1);
   const [sessionStatusFilter, setSessionStatusFilter] = useState<SessionStatusFilter>("ALL");
+  const { pageNum: loginDevicesPage, pageSize: loginDevicesPageSize } = loginDevicesPagination(searchParams);
   const [earningsPage, setEarningsPage] = useState(1);
   const [earningsPageSize, setEarningsPageSize] = useState(20);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -1002,10 +1017,16 @@ export default function UserDetailPage() {
     referralRequest.current = null;
     setReferralRetrying(false);
   }, []);
+  const stopLoginSecurityRetry = useCallback(() => {
+    loginSecurityRequest.current?.abort();
+    loginSecurityRequest.current = null;
+    setLoginSecurityRetrying(false);
+  }, []);
   const denyRead = useCallback((message: string) => {
     requestGeneration.current++;
     loadedKey.current = "";
     stopReferralRetry();
+    stopLoginSecurityRetry();
     setReferralError(null);
     setDetailKey(readKey);
     setDetail(null);
@@ -1017,7 +1038,8 @@ export default function UserDetailPage() {
     setDenied(true);
     setError(message);
     setLoading(false);
-  }, [readKey, stopReferralRetry]);
+  }, [readKey, stopReferralRetry, stopLoginSecurityRetry]);
+  const denyLoginDevicesRead = useCallback(() => denyRead(USER_READ_DENIED), [denyRead]);
   const readProfile = useCallback((signal?: AbortSignal) => supportScope
     ? fetchSupportCustomerFullProfile(userKey, signal)
     : fetchUser360(userKey, signal), [supportScope, userKey]);
@@ -1033,6 +1055,7 @@ export default function UserDetailPage() {
     const generation = ++requestGeneration.current;
     const active = () => generation === requestGeneration.current && currentReadKey.current === readKey && !signal?.aborted;
     stopReferralRetry();
+    stopLoginSecurityRetry();
     setLoading(true);
     setError(null);
     setDenied(false);
@@ -1081,10 +1104,33 @@ export default function UserDetailPage() {
       if (active()) setLoading(false);
     }
     return false;
-  }, [userKey, readKey, readProfile, denialMessage, denyRead, stopReferralRetry]);
+  }, [userKey, readKey, readProfile, denialMessage, denyRead, stopReferralRetry, stopLoginSecurityRetry]);
+
+  const retryLoginSecurity = async () => {
+    if (loading || referralRequest.current || loginSecurityRequest.current || loadedKey.current !== readKey) return;
+    const controller = new AbortController();
+    loginSecurityRequest.current = controller;
+    const active = () => loginSecurityRequest.current === controller && currentReadKey.current === readKey && !controller.signal.aborted;
+    setLoginSecurityRetrying(true);
+    try {
+      const next = await readProfile(controller.signal);
+      if (!active()) return;
+      setRecord(null);
+      setDetail(next);
+      setReadAt(Date.now());
+      setReferralError(null);
+    } catch (error) {
+      if (!active()) return;
+      const message = denialMessage(error);
+      if (message) denyRead(message);
+    } finally {
+      if (active()) stopLoginSecurityRetry();
+    }
+  };
 
   const retryReferral = async () => {
     if (loading || writeBusy || referralRequest.current || loadedKey.current !== readKey) return;
+    stopLoginSecurityRetry();
     const controller = new AbortController();
     referralRequest.current = controller;
     const generation = requestGeneration.current;
@@ -1116,7 +1162,7 @@ export default function UserDetailPage() {
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
-    return () => { controller.abort(); referralRequest.current?.abort(); requestGeneration.current++; };
+    return () => { controller.abort(); referralRequest.current?.abort(); loginSecurityRequest.current?.abort(); requestGeneration.current++; };
   }, [load]);
 
   useEffect(() => {
@@ -1243,7 +1289,15 @@ export default function UserDetailPage() {
   useEffect(() => { void loadPaymentMethods(); }, [loadPaymentMethods, reloadTick]);
   useEffect(() => { setPaymentPage(1); }, [userId]);
 
+  const canReadSessions = detailKey === readKey && Array.isArray(detail?.sessions);
   const sessions = useMemo(() => asArray(detail?.sessions), [detail?.sessions]);
+  const loginDevices = useLoginDevices({
+    scope: canReadSessions && !supportScope ? readKey : null,
+    userKey,
+    pageNum: loginDevicesPage,
+    pageSize: loginDevicesPageSize,
+    onOutOfScope: denyLoginDevicesRead,
+  });
   // 后端下发最近最多 50 条会话样本（含 REVOKED）。默认只渲染最近一页，筛选或换用户回第 1 页。
   const filteredSessions = useMemo(() => {
     if (sessionStatusFilter === "ALL") return sessions;
@@ -1553,7 +1607,16 @@ export default function UserDetailPage() {
   const revokeFailed = revokeScanFailed && !paymentLoading;
   // 失败后的重读在途：旧失败退场，页面按「正在核对」写，不拿旧列表下「正常」的结论。
   const paymentRereading = paymentLoading || !paymentError && paymentConditionStale;
-  const securityFailed = !!paymentSecurityPort && paymentSecurity.state === "failed" || paymentFailed || revokeFailed || securityUnread || sessionsFailed;
+  const onlineCountStatus = canReadSessions ? summary.onlineSessionCountStatus : undefined;
+  const onlineCount = canReadSessions ? summary.onlineSessionCount : undefined;
+  const onlineSummary = resolveOnlineSessionSummary({
+    status: onlineCountStatus,
+    count: onlineCount,
+    // 旧版后端没给全量在线数时，登录记录又没读到（B271）就不写样本数。
+    legacyCountText: sessionsFailed ? "—" : numberLabel(summary.activeSessionCount),
+  });
+  const onlineCountFailed = Boolean(detail?.sessions && onlineSummary.failed);
+  const securityFailed = !!paymentSecurityPort && paymentSecurity.state === "failed" || paymentFailed || revokeFailed || securityUnread || sessionsFailed || onlineCountFailed;
   const latestFundsFailed = detail?.latestDepositStatus === "ERROR" || detail?.latestWithdrawalStatus === "ERROR";
   const fundsFailed = failedSection(detail?.deposits, detail?.withdrawals, detail?.financial, detail?.account) || ledgerUnread || latestFundsFailed;
   const fundsAlert = withdrawalExceptions + withdrawalsWaiting > 0;
@@ -1795,6 +1858,7 @@ export default function UserDetailPage() {
   // 去处理的页面从这里来，要回到同一个页签，本页的返回地址跟着（SPM-03）。
   const selfQuery = new URLSearchParams({ returnTo });
   if (activeTab) selfQuery.set("tab", activeTab);
+  if (canReadSessions && !supportScope) setLoginDevicesPagination(selfQuery, loginDevicesPage, loginDevicesPageSize);
   const selfHref = `${pathname ?? ""}?${selfQuery}`;
   // 去 C2 的入口对机器人不可用（PRD §6.5）。
   const c2Link = canReadC2 && !supportScope && !isRobot
@@ -2015,11 +2079,11 @@ export default function UserDetailPage() {
   const paymentCount = paymentError || paymentRereading ? null : paymentMethods?.total ?? null;
   const joined = (items: unknown[]) => items.filter(Boolean).join(" · ");
   const securityText = securityFailed
-    ? joined([securityUnread && "账号锁定和两步验证暂时无法确认", sessionsFailed && "登录记录加载失败", paymentSecurity.state === "failed" && "支付安全暂时无法确认", paymentFailed && "支付方式加载失败", !paymentError && revokeFailed && "撤销状态加载失败"])
+    ? joined([onlineCountFailed && onlineSummary.text, securityUnread && "账号锁定和两步验证暂时无法确认", sessionsFailed && "登录记录加载失败", paymentSecurity.state === "failed" && "支付安全暂时无法确认", paymentFailed && "支付方式加载失败", !paymentError && revokeFailed && "撤销状态加载失败"])
     : securityAlert
       ? joined([summary.locked === true && "账号已锁定", paymentSecurity.state === "exception" && "支付密码有异常", paymentSecurity.pending && "支付密码解除结果未知", unfinishedRevokes.length > 0 && `${unfinishedRevokes.length} 张卡仍可能被扣款`])
       : joined([
-        detail.sessions && `在线登录设备 ${numberLabel(summary.activeSessionCount)}`,
+        detail.sessions && onlineSummary.text,
         // 客服范围看不到两步验证时不写成「关闭」（F04）。
         detail.sessions && (supportScope ? `两步验证 ${yesNo(summary.twoFactorEnabled, "开启", "关闭")}` : `两步验证${summary.twoFactorEnabled ? "开启" : "关闭"}`),
         paymentSecurityPort && (paymentSecurity.state === "clear" ? "支付密码无异常" : (paymentSecurity.state === "loading" || paymentSecurity.state === "reloading") && "正在加载…"),
@@ -2095,8 +2159,27 @@ export default function UserDetailPage() {
     </section>
   );
   const hasLeftEntryButtons = Boolean((canReadC3 && /^[1-9]\d*$/.test(c3UserId)) || canReadC5 || canWriteC1);
-  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean }[] = [
-    ...(securityPresent ? [{ id: "security" as const, label: "安全", desc: "登录、支付安全和支付方式", sum: securityText || "登录、支付安全和支付方式", icon: ShieldCheck, tone: "users" as const, failed: securityFailed, alert: securityAlert }] : []),
+  const acquisitionStatus = canReadSessions && !isRobot ? detail.acquisitionStatus : undefined;
+  const acquisitionData = acquisitionStatus ? detail.acquisition : undefined;
+  const showAcquisitionBlock = acquisitionStatus !== undefined;
+  const showLoginDevicesBlock = loginDevices.state.status !== "hidden";
+  const hasNewLoginSecurityBlocks = showAcquisitionBlock || showLoginDevicesBlock;
+  // 登录记录没读到（后端 sessionsStatus=FAILED，B271）：写读取失败，不画「暂无登录记录」（ST-34）。
+  const sessionListContent = sessionsFailed ? (
+    <BlockState state="error" compact retryKey="c1-login-sessions" title="登录记录加载失败"
+      detail="最近的登录记录这次没读到，不是没有登录记录。"
+      onRetry={() => void load()} retrying={loading} retryLabel="重试" />
+  ) : (
+    <>
+      <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
+      <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
+      {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
+    </>
+  );
+  const sessionSub = sessionsFailed || filteredSessions.length > C1_SESSION_PAGE_SIZE ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`;
+  const sessionNote = "这是最近最多 50 条样本，不是全部历史，没有记录不能证明没登录过。";
+  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean; retryOnline?: boolean }[] = [
+    ...(securityPresent ? [{ id: "security" as const, label: "安全", desc: "登录、支付安全和支付方式", sum: securityText || "登录、支付安全和支付方式", icon: ShieldCheck, tone: "users" as const, failed: securityFailed, alert: securityAlert, retryOnline: onlineCountFailed }] : []),
     ...(fundsPresent ? [{ id: "funds" as const, label: "资金", desc: "充值、提现、兑换和账户状态", sum: fundsText || "充值、提现、兑换和账户状态", icon: Wallet, tone: "money" as const, failed: fundsFailed, alert: fundsAlert }] : []),
     ...(devicesPresent ? [{ id: "devices" as const, label: "设备与收益", desc: "设备、回收和置换、收益", sum: devicesText || "设备、回收和置换、收益", icon: Cpu, tone: "devices" as const, failed: devicesFailed, alert: devicesAlert }] : []),
     ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamText || "推荐团队和互动参与", icon: Network, tone: "users" as const, failed: referralSourceFailed && !referralRetrying || failedSection(detail?.engagement, detail?.vrank), alert: countsAlert }] : []),
@@ -2417,16 +2500,24 @@ export default function UserDetailPage() {
             <div ref={tabListRef} className="ud-tabs" data-cols={detailTabs.length} role="tablist" aria-label="本页分区" onKeyDown={onTabKeyDown}>
               {detailTabs.map((tab) => {
                 const selected = tab.id === activeTab;
+                const showTabRetry = !selected && tab.retryOnline;
                 return (
-                  <button key={tab.id} type="button" role="tab" id={`ud-tab-${tab.id}`} aria-controls={`ud-tp-${tab.id}`}
-                    aria-selected={selected} tabIndex={selected ? 0 : -1} data-alert={tab.failed ? "danger" : tab.alert ? "warn" : undefined}
-                    onClick={() => selectTab(tab.id)}>
-                    <IconTile tone={tab.tone} icon={tab.icon} size={22} />
-                    <span className="ud-tb-tx">
-                      <b>{tab.label}</b>
-                      {selected ? <small className="ud-tb-desc">{tab.desc}</small> : <small className="ud-tb-sum">{tab.sum}</small>}
-                    </span>
-                  </button>
+                  <div key={tab.id} className="ud-tab-slot">
+                    <button type="button" role="tab" id={`ud-tab-${tab.id}`} aria-controls={`ud-tp-${tab.id}`}
+                      aria-selected={selected} tabIndex={selected ? 0 : -1} data-alert={tab.failed ? "danger" : tab.alert ? "warn" : undefined}
+                      onClick={() => selectTab(tab.id)}>
+                      <IconTile tone={tab.tone} icon={tab.icon} size={22} />
+                      <span className="ud-tb-tx">
+                        <b>{tab.label}</b>
+                        {selected ? <small className="ud-tb-desc">{tab.desc}</small> : <small className="ud-tb-sum">{tab.sum}</small>}
+                      </span>
+                    </button>
+                    {showTabRetry && (
+                      <span className="ud-tab-retry">
+                        <InlineRetry onRetry={() => void retryLoginSecurity()} retrying={loading || loginSecurityRetrying} aria-label="重试读取在线登录设备数" />
+                      </span>
+                    )}
+                  </div>
                 );
               })}
             </div>
@@ -2442,29 +2533,37 @@ export default function UserDetailPage() {
             <div className="ud-tp" role="tabpanel" id="ud-tp-security" aria-labelledby="ud-tab-security" hidden={activeTab !== "security"}>
               <div className="ud-tp-grid">
                 {detail.sessions && (
-                  <Block span2 title="登录安全" section={{ sourceStatus: "READY" }} issue={summary.locked === true ? "账号已锁定" : undefined}
-                    sub={sessionsFailed || filteredSessions.length > C1_SESSION_PAGE_SIZE ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`}
-                    note="这是最近最多 50 条样本，不是全部历史，没有记录不能证明没登录过。">
-                    <Values rows={[
-                      ["在线登录设备", <span key="active" className="ud-num ud-n18"><span className="i">{sessionsFailed ? "—" : numberLabel(summary.activeSessionCount)}</span></span>],
-                      ["两步验证", securityValue(summary.twoFactorEnabled, "开启", "关闭")],
-                      ["锁定", summary.locked ? <StatusTag tone="warn">是</StatusTag> : securityValue(summary.locked)],
-                    ]} />
-                    {securityUnread && (
-                      <BlockState state="error" compact retryKey="c1-login-security" title="登录安全状态加载失败"
-                        detail="账号锁定、两步验证和需重置密码这次没读到，不是没有问题。"
-                        onRetry={() => void load()} retrying={loading} retryLabel="刷新整页" />
+                  <>
+                    <Block span2 title="登录安全" section={{ sourceStatus: "READY" }} issue={summary.locked === true ? "账号已锁定" : undefined}
+                      sub={!hasNewLoginSecurityBlocks ? sessionSub : undefined}
+                      note={!hasNewLoginSecurityBlocks ? sessionNote : undefined}>
+                      <Values rows={[
+                        ["在线登录设备", <OnlineSessionCountValue key="active" status={onlineCountStatus} count={onlineCount} legacyCountText={sessionsFailed ? "—" : numberLabel(summary.activeSessionCount)} onRetry={() => void retryLoginSecurity()} retrying={loading || loginSecurityRetrying} />],
+                        ["两步验证", securityValue(summary.twoFactorEnabled, "开启", "关闭")],
+                        ["锁定", summary.locked ? <StatusTag tone="warn">是</StatusTag> : securityValue(summary.locked)],
+                      ]} />
+                      {securityUnread && (
+                        <BlockState state="error" compact retryKey="c1-login-security" title="登录安全状态加载失败"
+                          detail="账号锁定、两步验证和需重置密码这次没读到，不是没有问题。"
+                          onRetry={() => void load()} retrying={loading} retryLabel="刷新整页" />
+                      )}
+                      {!hasNewLoginSecurityBlocks && sessionListContent}
+                    </Block>
+                    <AcquisitionBlock status={acquisitionStatus} acquisition={acquisitionData} onRetry={() => void retryLoginSecurity()} retrying={loading || loginSecurityRetrying} />
+                    <LoginDevicesBlock
+                      state={loginDevices.state}
+                      onPage={(page) => changeLoginDevicesPage(page, loginDevicesPageSize)}
+                      onPageSize={(size) => changeLoginDevicesPage(1, size)}
+                      onRetry={loginDevices.retry}
+                      retrying={loginDevices.retrying}
+                      loadingPage={loginDevices.loadingPage}
+                    />
+                    {hasNewLoginSecurityBlocks && (
+                      <Block span2 title="登录记录" section={{ sourceStatus: "READY" }} sub={sessionSub} note={sessionNote}>
+                        {sessionListContent}
+                      </Block>
                     )}
-                    {sessionsFailed ? (
-                      <BlockState state="error" compact retryKey="c1-login-sessions" title="登录记录加载失败"
-                        detail="最近的登录记录这次没读到，不是没有登录记录。"
-                        onRetry={() => void load()} retrying={loading} retryLabel="重试" />
-                    ) : <>
-                      <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
-                      <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
-                      {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
-                    </>}
-                  </Block>
+                  </>
                 )}
                 {paymentSecurityPort && (
                   <PaymentSecurityBlock flat key={`${readKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={`${displayNickname} · ${userNo}`} reloadKey={reloadTick} canRelease={canReleasePayment} writeBlockedReason={isRobot ? ROBOT_WRITE_BLOCKED : profileWriteBlockedReason} onWriteBusy={setPaymentWriteBusy}

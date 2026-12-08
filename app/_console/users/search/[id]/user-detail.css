@@ -185,10 +185,12 @@
 .ud-tabs[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ud-tabs[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1080px) { .ud-tabs, .ud-tabs[data-cols] { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } }
-.ud-tabs button { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border: 0; border-radius: var(--rd-radius-control); background: transparent; text-align: left; font: inherit; cursor: pointer; transition: background-color .14s; }
-@media (hover: hover) and (pointer: fine) { .ud-tabs button:not([aria-selected="true"]):hover { background: var(--rd-surface-hover); } }
-.ud-tabs button[aria-selected="true"] { background: var(--rd-seg-active-bg); box-shadow: var(--rd-seg-shadow); }
-.ud-tabs button:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
+.ud-tab-slot { display: flex; flex-direction: column; min-width: 0; }
+.ud-tabs button[role="tab"] { display: flex; align-items: flex-start; gap: 10px; width: 100%; flex: 1; min-width: 0; padding: 10px 12px; border: 0; border-radius: var(--rd-radius-control); background: transparent; text-align: left; font: inherit; cursor: pointer; transition: background-color .14s; }
+@media (hover: hover) and (pointer: fine) { .ud-tabs button[role="tab"]:not([aria-selected="true"]):hover { background: var(--rd-surface-hover); } }
+.ud-tabs button[role="tab"][aria-selected="true"] { background: var(--rd-seg-active-bg); box-shadow: var(--rd-seg-shadow); }
+.ud-tabs button[role="tab"]:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
+.ud-tab-retry { padding: 0 12px 8px 44px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); }
 .ud-tabs .rd-tile { margin-top: 1px; }
 .ud-tb-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ud-tb-tx b { font-size: var(--rd-text-body); line-height: 20px; font-weight: 600; color: var(--rd-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -222,8 +224,47 @@
 
 /* 区块弱说明 + 表格内细微对齐 */
 .ud-note { margin: 0; font-size: var(--rd-text-axis); line-height: 18px; color: var(--rd-ink-3); }
+.ud-blk > .rd-table-scroll { max-width: 100%; }
 .ud-tp .rd-table :is(th, td)[data-align="right"] + :is(th, td):not([data-align="right"]) { padding-left: 24px; }
 .ud-tp .rd-segs { width: fit-content; max-width: 100%; }
+
+/* 登录安全：在线登录设备读取失败 / 旧版后端样本说明 */
+.ud-inline-fail { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 500; }
+.ud-inline-fail-text { color: var(--rd-danger); font-weight: 600; }
+.ud-legacy-count { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--rd-space-2); }
+.ud-legacy-note { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: 400; color: var(--rd-ink-3); }
+
+/* 在线绿点与会话/历史设备状态 */
+.ud-session-status { display: inline-flex; align-items: center; gap: var(--rd-space-2); white-space: nowrap; }
+.ud-online-badge { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 600; color: var(--rd-emerald); white-space: nowrap; }
+.ud-online-dot { width: 7px; height: 7px; border-radius: var(--rd-r-pill); background: var(--rd-emerald-bar); flex: none; }
+.ud-dev-st-in { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 500; color: var(--rd-ink-2); white-space: nowrap; }
+.ud-dev-st-out { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 400; color: var(--rd-ink-3); white-space: nowrap; }
+
+/* 下载与注册：3 舱无框浅底（第 2 层 border: 0），1280+ 横排、窄屏单列 */
+.ud-acq-grid { display: grid; grid-template-columns: minmax(190px, 0.78fr) minmax(330px, 1.44fr) minmax(210px, 0.92fr); gap: var(--rd-space-3); min-width: 0; }
+@media (max-width: 1120px) { .ud-acq-grid { grid-template-columns: minmax(0, 1fr); } }
+.ud-acq-tile { background: var(--rd-surface-subtle); border: 0; border-radius: var(--rd-r-tile); padding: var(--rd-space-3) var(--rd-space-4); display: flex; flex-direction: column; gap: var(--rd-space-2); min-width: 0; }
+.ud-acq-hd { display: flex; align-items: center; gap: 6px; min-height: 22px; min-width: 0; }
+.ud-acq-badge { margin-left: auto; flex: none; }
+.ud-acq-k { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 600; color: var(--rd-ink-2); }
+.ud-acq-main { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-ink); min-width: 0; overflow-wrap: anywhere; }
+.ud-acq-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-2); margin-top: auto; }
+.ud-acq-em { font-style: normal; color: var(--rd-ink-3); font-weight: 400; }
+.ud-acq-empty { margin: 0; font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-3); }
+.ud-acq-clicks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ud-acq-click-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: baseline; gap: var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); min-width: 0; }
+.ud-acq-click-target { font-weight: 600; color: var(--rd-ink); white-space: nowrap; }
+.ud-acq-click-detail { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; color: var(--rd-ink); min-width: 0; white-space: normal; }
+.ud-acq-sep { color: var(--rd-ink-3); }
+.ud-acq-days { font-weight: 600; color: var(--rd-ink); white-space: nowrap; }
+.ud-acq-click-none { color: var(--rd-ink-3); }
+
+/* 历史登录设备：设备名与「按设备名合并」「含早期记录」弱色标注 */
+.ud-dev-cell { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--rd-space-2); min-width: 0; }
+.ud-dev-name { color: var(--rd-ink); font-weight: 500; white-space: nowrap; }
+.ud-dev-meta { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: 400; color: var(--rd-ink-3); white-space: nowrap; }
+.ud-login-cnt { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 6px; white-space: nowrap; }
 
 /* 辅助工具类 */
 .ud-val-pair { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px; }
