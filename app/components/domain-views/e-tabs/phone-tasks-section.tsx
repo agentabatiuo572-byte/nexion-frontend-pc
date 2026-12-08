@@ -167,16 +167,16 @@ export function PhoneTasksSection({ ctx }: { ctx: EViewCtx }) {
     <Conclusion state={ctx.e2TaskLoading || poolLoading || !ready || poolError ? "neutral" : enabledCount === 0 ? "warn" : "ok"} icon={Smartphone}>{ctx.e2TaskLoading || poolLoading ? "正在加载手机任务" : !ready ? "手机任务读取失败，暂不能修改" : poolError ? "任务节奏暂不可读" : enabledCount === 0 ? "还没有启用的手机任务" : enabledCount + " 个手机任务启用中"}</Conclusion>
     <Panel className="e6-rhythm" title="任务节奏" icon={Activity} tone="role-2" actions={<><E6ReadTime at={readAt}/><E6RefreshButton loading={poolLoading} onClick={() => void refreshRhythm()}/></>}>
       {poolError ? <BlockState state="error" title="任务节奏暂不可读" detail={poolError} onRetry={() => void refreshRhythm()} /> : <StatBand fit>
-        <Stat label="启用任务" icon={ListTodo} tone="role-2" lead value={pool?.enabledCount ?? "—"} unit="个" sub={pool ? "共 " + pool.taskCount + " 个" : undefined} />
-        <Stat label="平均时长" icon={Clock3} tone="role-3" value={!pool?.enabledCount ? "—" : pool.avgDurationMinutes ?? "—"} unit="分钟" explain={!pool?.enabledCount?"没有启用任务，无法估算。":"已启用任务的平均时长，原样显示。"}/>
-        <Stat label="约每天单数" icon={Activity} tone="role-2" value={!pool?.enabledCount ? "—" : pool.estTasksPerDevicePerDay ?? "—"} unit="单/台/天" explain={!pool?.enabledCount?"没有启用任务，无法估算。":"1440 分钟除以启用任务的平均时长，不保证实际完成量。"}/>
+        <Stat label="启用任务" tone="role-2" lead value={pool?.enabledCount ?? "—"} unit="个" sub={pool ? "共 " + pool.taskCount + " 个" : undefined} />
+        <Stat label="平均时长" tone="role-3" value={!pool?.enabledCount ? "—" : pool.avgDurationMinutes ?? "—"} unit="分钟" explain={!pool?.enabledCount?"没有启用任务，无法估算。":"已启用任务的平均时长，原样显示。"}/>
+        <Stat label="约每天单数" tone="role-2" value={!pool?.enabledCount ? "—" : pool.estTasksPerDevicePerDay ?? "—"} unit="单/台/天" explain={!pool?.enabledCount?"没有启用任务，无法估算。":"1440 分钟除以启用任务的平均时长，不保证实际完成量。"}/>
       </StatBand>}
     </Panel>
     <Panel title="手机任务池" icon={ListTodo} tone="role-2" sub={pool?.name && pool.name !== "手机任务池" ? pool.name : undefined} flush explain="仅手机可接。每单按档位和任务时长分别结算 USDT 与 UVT，在线有效期为 1 小时。新增、编辑和启停提交审批，批准后对新派任务生效。"
       actions={<><E6ReadTime at={ctx.e2TasksReadAt}/><E6RefreshButton loading={ctx.e2TaskLoading} onClick={() => void ctx.refreshE2Tasks()}/>{canWrite && <Button size="sm" variant="primary" disabledReason={!ready ? "任务目录未就绪，请刷新" : m.locked("task:create") ? "有新增任务结果未知，请先核对原操作" : undefined} onClick={()=>open(null)}>+ 新增手机任务</Button>}</>}>
       <Table label="手机任务" className="e6-tasks-table" data-tight><thead><tr><Th>任务名称</Th><Th>类型</Th><Th align="right">时长</Th>
         <Th align="right">每任务奖励 <Explain label="每任务奖励的说明" content={rewardHint}/></Th><Th>状态</Th>{canWrite && <Th align="right" sticky="end">操作</Th>}</tr></thead><tbody>
-        {ctx.e2TaskLoading && !ctx.e2TaskCatalogReady ? <TableLoading columns={canWrite?6:5}/> : !ctx.e2TaskCatalogReady ? <TableMessage columns={canWrite?6:5} role="alert">手机任务加载失败 <Button size="sm" onClick={() => void ctx.refreshE2Tasks()}>重试</Button></TableMessage> : !ctx.tasks.length ? <TableMessage columns={canWrite?6:5}>暂无手机任务</TableMessage> : ctx.tasks.slice((currentPage-1)*size,currentPage*size).map(t => {
+        {ctx.e2TaskLoading && !ctx.e2TaskCatalogReady ? <TableLoading columns={canWrite?6:5}/> : !ctx.e2TaskCatalogReady ? <TableMessage columns={canWrite?6:5} role="alert" title="手机任务加载失败"><Button size="sm" onClick={() => void ctx.refreshE2Tasks()}>重试</Button></TableMessage> : !ctx.tasks.length ? <TableMessage columns={canWrite?6:5}>暂无手机任务</TableMessage> : ctx.tasks.slice((currentPage-1)*size,currentPage*size).map(t => {
           const { durationSeconds, version, enabled } = t.simulation!;
           const blocked = !ready ? "任务目录未就绪，请刷新" : m.locked("task:" + t.id) ? "这个任务有结果未知的原提案，请先核对" : undefined;
           const statusAction = enabled ? "停用" : "启用";

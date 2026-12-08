@@ -896,24 +896,6 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
 
   const recordsPanel = (
     <div className="f5-records" id="f5-records">
-      <FilterBar onSubmit={submitFilters} querying={loading} onClear={clearFilters} canClear={hasDraft || appliedChips.length > 0}
-        result={draftChanged ? "条件未应用" : undefined}
-        applied={appliedChips.length ? appliedChips : undefined}
-        notice={userQueryError ? "查询条件有误：请填用户编码或正整数系统编号。这次没有查询。" : undefined}
-        // 主条露出含机器人、状态和用户三个（ST-15）：批量补发只认已冲正、「看待追回」也落在状态上，所以状态留在外面；类型在上面的奖种卡也能点选，收进「更多筛选」。
-        scope={<>
-          {/* 「含机器人」是范围控件：勾上立即重查（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
-          <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => toggleIncludeRobots(event.target.checked)} /></FilterField>
-        </>}
-        more={<>
-          <FilterField label="奖励类型"><Select aria-label="奖励类型" value={kind} onChange={setKind} options={kindOptions} /></FilterField>
-          <FilterField label="币种"><Select aria-label="全部币种" value={currency} onChange={setCurrency} options={currencyOptions} /></FilterField>
-          <FilterField label="注册月份"><Input aria-label="用户群" type="month" title="按收款用户的注册月份筛选" value={cohort} onChange={(event) => setCohort(event.target.value)} /></FilterField>
-        </>}
-        moreCount={moreCount}>
-        <FilterField><Select aria-label="奖励状态" value={status} onChange={setStatus} options={statusOptions} /></FilterField>
-        <FilterField grow><Input aria-label="用户编码或系统编号" placeholder="用户编码或系统编号" value={userId} onChange={(event) => { setUserId(event.target.value); setUserQueryError(false); }} /></FilterField>
-      </FilterBar>
       <Panel flush icon={ListChecks} tone="role-1" title="奖励流水" className="f5-records-panel"
         sub={[recordCounts, canExport && !exportCount ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
         explain={<>
@@ -923,6 +905,26 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
           {canReissue && <p>行首勾选已冲正的记录，可以一起补发；好友奖励、来源已经退款的不能勾。</p>}
         </>}
         actions={canExport ? <>{applied.includeRobots && <span className="rd-toolbar-note">{ROBOT_EXPORT_NOTE}</span>}{exportCount && <span className="rd-toolbar-note">{exportOpenBlock} <InlineRetry retrying={exportCount.retrying} onRetry={exportCount.onRetry} /></span>}<Button size="sm" icon={<Download size={14} aria-hidden />} disabledReason={originalExport ? "导出有一次结果未知，先到页面上方处理" : exportOpenBlock} onClick={() => exportAllFiltered()}>导出筛选结果</Button></> : undefined}>
+        <div className="f-panel-filter">
+          <FilterBar onSubmit={submitFilters} querying={loading} onClear={clearFilters} canClear={hasDraft || appliedChips.length > 0}
+            result={draftChanged ? "条件未应用" : undefined}
+            applied={appliedChips.length ? appliedChips : undefined}
+            notice={userQueryError ? "查询条件有误：请填用户编码或正整数系统编号。这次没有查询。" : undefined}
+            // 主条露出含机器人、状态和用户三个（ST-15）：批量补发只认已冲正、「看待追回」也落在状态上，所以状态留在外面；类型在上面的奖种卡也能点选，收进「更多筛选」。
+            scope={<>
+              {/* 「含机器人」是范围控件：勾上立即重查（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
+              <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => toggleIncludeRobots(event.target.checked)} /></FilterField>
+            </>}
+            more={<>
+              <FilterField label="奖励类型"><Select aria-label="奖励类型" value={kind} onChange={setKind} options={kindOptions} /></FilterField>
+              <FilterField label="币种"><Select aria-label="全部币种" value={currency} onChange={setCurrency} options={currencyOptions} /></FilterField>
+              <FilterField label="注册月份"><Input aria-label="用户群" type="month" title="按收款用户的注册月份筛选" value={cohort} onChange={(event) => setCohort(event.target.value)} /></FilterField>
+            </>}
+            moreCount={moreCount}>
+            <FilterField><Select aria-label="奖励状态" value={status} onChange={setStatus} options={statusOptions} /></FilterField>
+            <FilterField grow><Input aria-label="用户编码或系统编号" placeholder="用户编码或系统编号" value={userId} onChange={(event) => { setUserId(event.target.value); setUserQueryError(false); }} /></FilterField>
+          </FilterBar>
+        </div>
         {reissueAvailable && selectedRows.length > 0 && (
           <BatchBar summary={`已勾选 ${selectedRows.length} 笔已冲正的记录`} hint={events.some(isRobotEvent) ? ROBOT_REISSUE_BLOCKED : "只能勾选这一批里已冲正、不是好友奖励、来源没有退款的记录；改筛选会清掉勾选。"}>
             <Button size="sm" onClick={() => setSelected([])}>取消勾选</Button>
@@ -941,7 +943,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
             </tr></thead>
             <tbody>
               {(!data && loading) || (data && !recordsMatch && !error) ? <TableLoading columns={columns} rows={8} />
-                : !data && error ? <TableMessage columns={columns} role="alert">奖励记录读取失败：{error.replace(/[。.\s]+$/, "")}。数据不完整，批量补发已暂停。 <Button size="sm" onClick={() => void ctx.refreshF5()}>重试</Button></TableMessage>
+                : !data && error ? <TableMessage columns={columns} role="alert" title="奖励记录加载失败">奖励记录读取失败：{error.replace(/[。.\s]+$/, "")}。数据不完整，批量补发已暂停。 <Button size="sm" onClick={() => void ctx.refreshF5()}>重试</Button></TableMessage>
                   : events.length === 0 ? <TableMessage columns={columns} role="status">
                     {appliedChips.length ? <>没有符合条件的奖励记录 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "还没有奖励记录"}
                   </TableMessage>
@@ -995,7 +997,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
 
   return (
     <div className="f5-page">
-      <PageHeader pageId="F5" title="奖励记录核对" summary={`核对${data ? kindCountLabel(data.commissionKinds.length) : ""}奖励的每一笔，处置有问题的记录。`}
+      <PageHeader pageId="F5" align="summary" title="奖励记录核对" summary={`核对${data ? kindCountLabel(data.commissionKinds.length) : ""}奖励的每一笔，处置有问题的记录。`}
         meta={<span className="rd-toolbar">
           {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void ctx.refreshF5(applied)}>刷新</Button>
