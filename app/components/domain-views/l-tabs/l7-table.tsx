@@ -165,6 +165,27 @@ export function L7DetailTable({
   const zeroLegendText = granularity === "day" ? "当天没有" : "当期没有";
   // 首列按最长的合法内容定宽（ST-75）：不满整月的起止、跨年的周止日换到第二行；跨年的按日带年份和星期放一行
   const dateColWidth = granularity === "week" ? 148 : granularity === "day" && showYear ? 140 : 112;
+  // 14 个数字列按最长的合法内容定宽（ST-75）：表头，和本次读到的整段数据里最长的数（13px 等宽数字约 8.4px、逗号约 3.6px），
+  // 含左右各 8px 内边距；表比这宽时，多出的宽度平均分给这 14 列，首列不分
+  const numColWidths = useMemo(() => {
+    const widths = [52, 74, 66, 52, 74, 82, 52, 74, 52, 74, 46, 90, 76, 46];
+    const fit = (value: number | null | undefined, col: number) => {
+      if (value == null) return;
+      let text = 0;
+      for (const ch of fmtNum(value)) text += ch === "," ? 3.6 : 8.4;
+      widths[col] = Math.max(widths[col], Math.ceil(text) + 18);
+    };
+    for (const row of rows) {
+      [row.h5Clicks?.ios, row.h5Clicks?.android, row.h5Clicks?.official,
+        row.websiteClicks?.ios, row.websiteClicks?.android, row.websiteClicks?.webApp,
+        row.firstOpens?.ios, row.firstOpens?.android,
+        row.registrations.ios, row.registrations.android, row.registrations.h5,
+        row.registrations.appUnknown, row.registrations.unknown, row.registrations.total,
+      ].forEach(fit);
+    }
+    return widths;
+  }, [rows]);
+  const tableMinWidth = numColWidths.reduce((sum, w) => sum + w, dateColWidth);
 
   return (
     <section className="rd-panel l7-table-panel" aria-labelledby="l7-rows-title">
@@ -186,24 +207,12 @@ export function L7DetailTable({
 
       <div className="l7-tw">
         <div className="l7-table-scroll" tabIndex={0} role="region" aria-label={tableTitle}>
-          <table className="l7-table" aria-label={tableTitle} style={{ minWidth: `${982 + dateColWidth}px` }}>
+          <table className="l7-table" aria-label={tableTitle} style={{ minWidth: `${tableMinWidth}px` }}>
             <colgroup>
               <col style={{ width: `${dateColWidth}px` }} />
-              {/* 每列按表头和五位数定宽（含左右内边距），合计 982；表比这宽时余量按列宽分给各列 */}
-              <col style={{ width: "60px" }} />
-              <col style={{ width: "74px" }} />
-              <col style={{ width: "68px" }} />
-              <col style={{ width: "60px" }} />
-              <col style={{ width: "74px" }} />
-              <col style={{ width: "84px" }} />
-              <col style={{ width: "60px" }} />
-              <col style={{ width: "74px" }} />
-              <col style={{ width: "60px" }} />
-              <col style={{ width: "74px" }} />
-              <col style={{ width: "60px" }} />
-              <col style={{ width: "90px" }} />
-              <col style={{ width: "78px" }} />
-              <col style={{ width: "66px" }} />
+              {numColWidths.map((w, i) => (
+                <col key={i} style={{ width: `calc(${w}px + max(0px, (100cqw - ${tableMinWidth}px) / 14))` }} />
+              ))}
             </colgroup>
             <thead>
               <tr className="l7-h1">

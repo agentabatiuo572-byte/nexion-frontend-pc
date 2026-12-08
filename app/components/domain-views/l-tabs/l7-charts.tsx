@@ -61,12 +61,12 @@ export function L7DistBar({
   );
 }
 
-function buildXAxisIndices(count: number, maxTicks: number): number[] {
+function buildXAxisIndices(count: number): number[] {
   if (count <= 0) return [];
-  if (count <= maxTicks) return Array.from({ length: count }, (_, i) => i);
+  if (count <= 5) return Array.from({ length: count }, (_, i) => i);
   const picks = [0];
-  const step = (count - 1) / (maxTicks - 1);
-  for (let k = 1; k <= maxTicks - 2; k++) {
+  const step = (count - 1) / 4;
+  for (let k = 1; k <= 3; k++) {
     picks.push(Math.floor(k * step));
   }
   picks.push(count - 1);
@@ -84,22 +84,20 @@ function ChartXAxis({
   rows,
   granularity,
   today,
-  narrow = false,
 }: {
   rows: readonly Pick<L7Row, "from" | "to">[];
   granularity: L7Granularity;
   today: string;
-  /** 三列小卡里的图：最多标 4 个刻度，带年份或按月的长刻度只标首、中、尾，免得叠字 */
-  narrow?: boolean;
 }) {
   const showYear = spansMultipleYears(rows);
-  const maxTicks = !narrow ? 5 : showYear || granularity === "month" ? 3 : 4;
-  const indices = buildXAxisIndices(rows.length, maxTicks);
+  const indices = buildXAxisIndices(rows.length);
   const count = rows.length;
   // 点多时首末点几乎贴着图舱两边，首末刻度直接贴边，不再按点居中，免得伸出图舱
-  const pinEdges = count > maxTicks;
+  const pinEdges = count > 5;
+  // 横轴窄时按 data-tier 隐藏刻度（样式里按横轴宽度）：c 四分位、b 正中、s 首个；末个总显示
+  const midPos = indices.length === 5 ? 2 : indices.length === 3 ? 1 : -1;
   return (
-    <div className="l7-xl" aria-hidden>
+    <div className={showYear || granularity === "month" ? "l7-xl l7-xl-long" : "l7-xl"} aria-hidden>
       {indices.map((idx, pos) => {
         const row = rows[idx];
         const left = ((idx + 0.5) / count) * 100;
@@ -111,6 +109,7 @@ function ChartXAxis({
           <span
             key={row.from}
             className={isLast ? "l7-xl-end" : pos === 0 ? "l7-xl-start" : undefined}
+            data-tier={isLast ? "e" : pos === 0 ? "s" : pos === midPos ? "b" : "c"}
             style={
               pinEdges && isLast
                 ? { left: "auto", right: 0, transform: "none" }
@@ -387,7 +386,7 @@ export function L7LineChart({
             )}
           </div>
         </div>
-        <ChartXAxis rows={rows} granularity={granularity} today={today} narrow />
+        <ChartXAxis rows={rows} granularity={granularity} today={today} />
       </div>
     </div>
   );

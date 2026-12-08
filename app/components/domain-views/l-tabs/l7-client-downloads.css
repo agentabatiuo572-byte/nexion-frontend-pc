@@ -162,11 +162,6 @@
 }
 
 /* ───── 四组卡片网格 ───── */
-/* 按卡片区实际宽度排列：三张小卡每张至少约 370px（标题、单位、问号和「截至」一行放下，三个四位数并排），不够就一张一行 */
-.l7-g4-wrap {
-  container: l7cards / inline-size;
-}
-
 .l7-g4 {
   display: grid;
   /* 点击、官网、首次打开三组一排等高，注册独占一行（注册总有数，图最宽） */
@@ -178,7 +173,7 @@
   grid-column: 1 / -1;
 }
 
-@container l7cards (max-width: 1139px) {
+@media (max-width: 1080px) {
   .l7-g4 {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -198,6 +193,9 @@
   gap: var(--rd-space-3);
   padding: var(--rd-space-4) var(--rd-space-5) 0;
   white-space: nowrap;
+  /* 窄卡里标题右侧的「截至」放不下时换到下一行 */
+  flex-wrap: wrap;
+  row-gap: var(--rd-space-1);
 }
 
 .l7-gc-hd-l {
@@ -291,6 +289,17 @@
   grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: var(--rd-space-3);
   padding: var(--rd-space-3) var(--rd-space-5) 0;
+}
+
+/* 三张小卡的计数：每项占三分之一，数字放不下时这一项按自身宽度换到下一行，不压到旁边一项 */
+.l7-gc-kv:not(.l7-gc-kv-reg) {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.l7-gc-kv:not(.l7-gc-kv-reg) > .l7-kv {
+  flex: 0 0 calc((100% - 2 * var(--rd-space-3)) / 3);
+  min-width: max-content;
 }
 
 .l7-gc-kv-reg {
@@ -420,6 +429,23 @@
 }
 
 /* 同排有图时撑满到和图舱同高，卡底对齐；全排收起时只占一行 */
+/* 同排卡片计数换行的行数不同时，有图的图舱撑满卡片余下高度、图形跟着变高，卡底不留空 */
+.l7-gc > .l7-gc-ch:not(.l7-gc-ch-collapsed) {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.l7-gc > .l7-gc-ch:not(.l7-gc-ch-collapsed) > .l7-ch {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.l7-gc > .l7-gc-ch:not(.l7-gc-ch-collapsed) .l7-plot {
+  flex: 1 0 118px;
+}
+
 .l7-gc-ch-collapsed {
   flex: 1;
   padding: 10px var(--rd-space-4);
@@ -537,6 +563,7 @@
 }
 
 .l7-xl {
+  container-type: inline-size;
   position: relative;
   height: var(--rd-space-5);
   margin-top: 6px;
@@ -555,6 +582,37 @@
 
 .l7-xl .l7-xl-start {
   transform: translateX(-30%);
+}
+
+/* 刻度按横轴实际宽度减：先去掉四分位，再去掉中间；长刻度（带年份、按月）在很窄时只留末尾 */
+@container (max-width: 343px) {
+  .l7-xl > [data-tier="c"] {
+    display: none;
+  }
+}
+
+@container (max-width: 171px) {
+  .l7-xl > [data-tier="b"] {
+    display: none;
+  }
+}
+
+@container (max-width: 607px) {
+  .l7-xl-long > [data-tier="c"] {
+    display: none;
+  }
+}
+
+@container (max-width: 303px) {
+  .l7-xl-long > [data-tier="b"] {
+    display: none;
+  }
+}
+
+@container (max-width: 199px) {
+  .l7-xl-long > [data-tier="s"] {
+    display: none;
+  }
 }
 
 .l7-xl .l7-xl-end {
@@ -727,6 +785,8 @@
 
 .l7-table-scroll {
   overflow-x: auto;
+  /* 列宽用它的宽度（cqw）把表比内容宽出的部分平均分给各数字列 */
+  container-type: inline-size;
 }
 
 .l7-table-scroll:focus-visible {
@@ -840,7 +900,7 @@
 }
 
 .l7-table td {
-  padding: var(--rd-space-2) 10px;
+  padding: var(--rd-space-2);
   vertical-align: top;
   white-space: nowrap;
   font-size: var(--rd-text-aux);
