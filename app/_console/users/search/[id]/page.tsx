@@ -1545,13 +1545,15 @@ export default function UserDetailPage() {
   const failedSection = (...sections: (User360Section | null | undefined)[]) => sections.some(sectionFailed);
   // 能看登录安全的角色 sessions 总在，这时 security 是空就是这一项读失败了，后端把它写成 false，不能当没问题（DP-65）。
   const securityUnread = !!detail?.sessions && detail.security == null;
+  // 登录记录没读到（后端 sessionsStatus=FAILED，B271）：写读取失败，不画「暂无登录记录」，在线登录设备也不写 0（ST-34）。
+  const sessionsFailed = !!detail?.sessions && detail.sessionsStatus === "FAILED";
   const securityAlert = paymentSecurity.state === "exception" || paymentSecurity.pending || summary.locked === true || unfinishedRevokes.length > 0;
   // 支付方式重读在途时不算失败（03 ST-30）：读完仍失败才回到失败。
   const paymentFailed = !!paymentError && !paymentLoading;
   const revokeFailed = revokeScanFailed && !paymentLoading;
   // 失败后的重读在途：旧失败退场，页面按「正在核对」写，不拿旧列表下「正常」的结论。
   const paymentRereading = paymentLoading || !paymentError && paymentConditionStale;
-  const securityFailed = !!paymentSecurityPort && paymentSecurity.state === "failed" || paymentFailed || revokeFailed || securityUnread;
+  const securityFailed = !!paymentSecurityPort && paymentSecurity.state === "failed" || paymentFailed || revokeFailed || securityUnread || sessionsFailed;
   const latestFundsFailed = detail?.latestDepositStatus === "ERROR" || detail?.latestWithdrawalStatus === "ERROR";
   const fundsFailed = failedSection(detail?.deposits, detail?.withdrawals, detail?.financial, detail?.account) || ledgerUnread || latestFundsFailed;
   const fundsAlert = withdrawalExceptions + withdrawalsWaiting > 0;
@@ -2013,7 +2015,7 @@ export default function UserDetailPage() {
   const paymentCount = paymentError || paymentRereading ? null : paymentMethods?.total ?? null;
   const joined = (items: unknown[]) => items.filter(Boolean).join(" · ");
   const securityText = securityFailed
-    ? joined([securityUnread && "账号锁定和两步验证暂时无法确认", paymentSecurity.state === "failed" && "支付安全暂时无法确认", paymentFailed && "支付方式加载失败", !paymentError && revokeFailed && "撤销状态加载失败"])
+    ? joined([securityUnread && "账号锁定和两步验证暂时无法确认", sessionsFailed && "登录记录加载失败", paymentSecurity.state === "failed" && "支付安全暂时无法确认", paymentFailed && "支付方式加载失败", !paymentError && revokeFailed && "撤销状态加载失败"])
     : securityAlert
       ? joined([summary.locked === true && "账号已锁定", paymentSecurity.state === "exception" && "支付密码有异常", paymentSecurity.pending && "支付密码解除结果未知", unfinishedRevokes.length > 0 && `${unfinishedRevokes.length} 张卡仍可能被扣款`])
       : joined([
@@ -2441,10 +2443,10 @@ export default function UserDetailPage() {
               <div className="ud-tp-grid">
                 {detail.sessions && (
                   <Block span2 title="登录安全" section={{ sourceStatus: "READY" }} issue={summary.locked === true ? "账号已锁定" : undefined}
-                    sub={filteredSessions.length > C1_SESSION_PAGE_SIZE ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`}
-                    note="这是最近最多 50 条样本，不是全部历史。登录记录读取失败时也显示为空，0 条或没有记录不能证明没登录过。">
+                    sub={sessionsFailed || filteredSessions.length > C1_SESSION_PAGE_SIZE ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`}
+                    note="这是最近最多 50 条样本，不是全部历史，没有记录不能证明没登录过。">
                     <Values rows={[
-                      ["在线登录设备", <span key="active" className="ud-num ud-n18"><span className="i">{numberLabel(summary.activeSessionCount)}</span></span>],
+                      ["在线登录设备", <span key="active" className="ud-num ud-n18"><span className="i">{sessionsFailed ? "—" : numberLabel(summary.activeSessionCount)}</span></span>],
                       ["两步验证", securityValue(summary.twoFactorEnabled, "开启", "关闭")],
                       ["锁定", summary.locked ? <StatusTag tone="warn">是</StatusTag> : securityValue(summary.locked)],
                     ]} />
@@ -2453,9 +2455,15 @@ export default function UserDetailPage() {
                         detail="账号锁定、两步验证和需重置密码这次没读到，不是没有问题。"
                         onRetry={() => void load()} retrying={loading} retryLabel="刷新整页" />
                     )}
-                    <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
-                    <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
-                    {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
+                    {sessionsFailed ? (
+                      <BlockState state="error" compact retryKey="c1-login-sessions" title="登录记录加载失败"
+                        detail="最近的登录记录这次没读到，不是没有登录记录。"
+                        onRetry={() => void load()} retrying={loading} retryLabel="重试" />
+                    ) : <>
+                      <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
+                      <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
+                      {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
+                    </>}
                   </Block>
                 )}
                 {paymentSecurityPort && (

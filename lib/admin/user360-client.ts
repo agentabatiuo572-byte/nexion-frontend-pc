@@ -507,6 +507,8 @@ export interface User360Detail<Inviter extends InvitationInviterDetail = Invitat
   profile?: (User360Profile & { inviter?: Inviter }) | null;
   security?: JsonRecord | null;
   sessions?: JsonRecord[] | null;
+  /** 登录记录这次读到没有（B271）：FAILED 时 sessions 是空数组，不代表没有登录记录。旧后端不下发。 */
+  sessionsStatus?: "READY" | "FAILED";
   deposits?: User360Section | null;
   withdrawals?: User360Section | null;
   devices?: User360Section | null;
