@@ -23,6 +23,7 @@ export interface JudgmentRow {
   tone?: DomainTone;
   state?: StateTone;
   reason?: ReactNode;
+  reasonTone?: StateTone;
 }
 
 export function JudgmentPoints({ rows, loading = false, title = "判断要点" }: { rows: readonly JudgmentRow[]; loading?: boolean; title?: string }) {
@@ -31,10 +32,10 @@ export function JudgmentPoints({ rows, loading = false, title = "判断要点" }
       <h3 className="rd-points-title">{title}</h3>
       {loading
         ? Array.from({ length: 4 }, (_, index) => <span key={index} className="rd-skeleton" style={{ margin: "9px 0" }} />)
-        : rows.map(({ label, value, icon: Icon, tone, state, reason }, index) => (
+        : rows.map(({ label, value, icon: Icon, tone, state, reason, reasonTone }, index) => (
             <div key={index} className="rd-point" data-tone={state ?? tone} data-state-tone={state ? "" : undefined}>
               <span className="rd-point-label" data-tone={tone}>{Icon && <Icon size={13} strokeWidth={1.9} aria-hidden />}{label}</span>
-              <span className="rd-point-value">{value}{reason && <span className="rd-point-reason">{reason}</span>}</span>
+              <span className="rd-point-value">{value}{reason && <span className="rd-point-reason" data-tone={reasonTone}>{reason}</span>}</span>
             </div>
           ))}
     </section>

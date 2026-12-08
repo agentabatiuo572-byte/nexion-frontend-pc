@@ -24,6 +24,9 @@
 /* 地址、卡号的值和输入框用等宽字体（VS-52）。 */
 .c7-withdrawals-copy [data-mono], .c7-withdrawals-mono { font-family: var(--rd-font-mono); }
 
+/* 提现方式带开户银行名时只在「 · 」处换行、不在词中间断开。 */
+.c7-withdrawals-method { display: block; white-space: normal; }
+
 /* 「替换」停用的业务原因常显（OP-126）：窄的操作列放不下，挪到表格下面整行（VS-105）。 */
 .c7-withdrawals-why {
   margin: 0;
@@ -35,8 +38,24 @@
 .c7-withdrawals-why + .c7-withdrawals-why { padding-top: 0; }
 .rd-facts + .c7-withdrawals-why { padding: 12px 0 0; }
 
+/* 银行目录读取失败时保留已读卡资料，停用原因和「重试」与上下区块隔 12（DT-25、OP-126/128、ST-34/35）。 */
+.rd-facts + .c7-withdrawals-dir-notice { margin-top: 12px; }
+.c7-withdrawals-dir-notice + .c7-withdrawals-why { padding: 12px 0 0; }
+.c7-withdrawals-dir-notice + .rd-block-state { margin-top: 12px; }
+
 /* 「上一次操作的结果还没确认」：业务阻断原因常显在标题行右侧（OP-126）。 */
 .c7-withdrawals-locked { font-size: 13px; line-height: 18px; color: var(--rd-warn); white-space: nowrap; }
 
 /* 绑定银行卡抽屉：字段竖排，组间 16（画板 16 ④）。 */
 .c7-withdrawals-form { display: grid; gap: 16px; }
+
+/* 「只补开户银行」抽屉顶部当前卡摘要（第 2 层内舱，border: 0 靠底色分层）。 */
+.c7-withdrawals-current {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: var(--rd-radius-control);
+  background: var(--rd-surface-subtle);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-text-2);
+}

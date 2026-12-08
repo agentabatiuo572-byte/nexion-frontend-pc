@@ -720,6 +720,7 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-point[data-state-tone] .rd-point-value { color: var(--tone); }
 .rd-point-mark { display: inline-flex; margin-right: 4px; vertical-align: -2px; color: var(--tone); }  /* 值前的状态小图标：要人注意、但不是失败的结果（比如被系统拦下），值本身仍是主文字色 */
 .rd-point-reason { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-2); }
+.rd-point-reason[data-tone] { color: var(--tone); }
 
 /* ── 一句话结论 ── */
 .rd-conclusion { display: flex; align-items: center; gap: 12px; padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x); border-radius: var(--rd-radius-panel); background: var(--rd-panel); }
