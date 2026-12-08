@@ -96,7 +96,8 @@ function DateCell({
       <td className="l7-dt">
         <span className="l7-d">{ym}</span>
         {partialSpan && <span className="l7-w l7-w-line">{`${row.from.slice(5)}–${row.to.slice(5)}`}</span>}
-        {current && asOfClock && <span className="l7-asof">截至 {asOfClock}</span>}
+        {/* 第二行已写起止时不再加「截至」（每格最多两行，表标题已写本月截至几点） */}
+        {current && asOfClock && !partialSpan && <span className="l7-asof">截至 {asOfClock}</span>}
       </td>
     );
   }
@@ -110,7 +111,7 @@ function DateCell({
       ) : (
         <span className="l7-d">{`${shortMd(row.from, false)} 至 ${shortMd(row.to, false)}`}</span>
       )}
-      {current && asOfClock && <span className="l7-asof">截至 {asOfClock}</span>}
+      {current && asOfClock && !showYear && <span className="l7-asof">截至 {asOfClock}</span>}
     </td>
   );
 }
@@ -185,24 +186,24 @@ export function L7DetailTable({
 
       <div className="l7-tw">
         <div className="l7-table-scroll" tabIndex={0} role="region" aria-label={tableTitle}>
-          <table className="l7-table" aria-label={tableTitle} style={{ minWidth: `${988 + dateColWidth}px` }}>
+          <table className="l7-table" aria-label={tableTitle} style={{ minWidth: `${982 + dateColWidth}px` }}>
             <colgroup>
               <col style={{ width: `${dateColWidth}px` }} />
-              {/* 表头较宽的列定宽（Android 76、Web App 84、来源未知 78，含左右内边距），iOS、去官网、H5 均分余下宽度 */}
-              <col />
-              <col style={{ width: "76px" }} />
-              <col />
-              <col />
-              <col style={{ width: "76px" }} />
+              {/* 每列按表头和五位数定宽（含左右内边距），合计 982；表比这宽时余量按列宽分给各列 */}
+              <col style={{ width: "60px" }} />
+              <col style={{ width: "74px" }} />
+              <col style={{ width: "68px" }} />
+              <col style={{ width: "60px" }} />
+              <col style={{ width: "74px" }} />
               <col style={{ width: "84px" }} />
-              <col />
-              <col style={{ width: "76px" }} />
-              <col />
-              <col style={{ width: "76px" }} />
-              <col />
-              <col style={{ width: "104px" }} />
+              <col style={{ width: "60px" }} />
+              <col style={{ width: "74px" }} />
+              <col style={{ width: "60px" }} />
+              <col style={{ width: "74px" }} />
+              <col style={{ width: "60px" }} />
+              <col style={{ width: "90px" }} />
               <col style={{ width: "78px" }} />
-              <col style={{ width: "80px" }} />
+              <col style={{ width: "66px" }} />
             </colgroup>
             <thead>
               <tr className="l7-h1">

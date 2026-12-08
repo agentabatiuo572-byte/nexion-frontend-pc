@@ -196,246 +196,248 @@ function L7CardsGrid({
   const regOtherTotal = totals.registrations.appUnknown + totals.registrations.unknown;
 
   return (
-    <div className="l7-g4">
-      {/* 1. H5 下载点击 */}
-      <section className="rd-panel l7-gc" aria-labelledby="l7-g-h5">
-        <CardHead
-          id="l7-g-h5"
-          icon={<Smartphone size={15} strokeWidth={1.9} />}
-          title="H5 下载点击"
-          unitPill="按人数"
-          explain={
-            <Explain
-              label="H5 下载点击怎么数"
-              side="bottom"
-              align="start"
-              content={
-                <>
-                  <p>{since.h5Clicks ? `从 ${since.h5Clicks} 开始统计，之前显示「—」。` : "尚未开始统计，之前显示「—」。"}</p>
-                  <p>同一用户同一天点同一个按钮只算 1 人，不含机器人和沙盒用户。</p>
-                  <p>按周、按月看时，是每天的人数相加。</p>
-                </>
-              }
-            />
-          }
-        />
-        <div className="l7-gc-kv">
-          <KvItem label="iOS" color={L7_SLOT.ios} value={totals.h5Clicks?.ios ?? null} unit="人" />
-          <KvItem label="Android" color={L7_SLOT.android} value={totals.h5Clicks?.android ?? null} unit="人" />
-          <KvItem label="去官网" color={L7_SLOT.official} value={totals.h5Clicks?.official ?? null} unit="人" />
-        </div>
-        {totals.h5Clicks && (
-          <L7DistBar
-            label="H5 下载点击"
-            segments={[
-              { key: "ios", label: "iOS", value: totals.h5Clicks.ios, color: L7_SLOT.ios },
-              { key: "android", label: "Android", value: totals.h5Clicks.android, color: L7_SLOT.android },
-              { key: "official", label: "去官网", value: totals.h5Clicks.official, color: L7_SLOT.official },
-            ]}
-          />
-        )}
-        <L7LineChart
-          rows={rows}
-          series={H5_SERIES}
-          values={h5Values}
-          granularity={granularity}
-          today={today}
-          sinceDate={since.h5Clicks}
-          partialClock={asOfClock}
-          groupName="H5 下载点击"
-          ariaLabel="H5 下载点击趋势"
-        />
-      </section>
-
-      {/* 2. 官网下载点击 */}
-      <section className="rd-panel l7-gc" aria-labelledby="l7-g-web">
-        <CardHead
-          id="l7-g-web"
-          icon={<Globe size={15} strokeWidth={1.9} />}
-          title="官网下载点击"
-          unitPill="按次数"
-          explain={
-            <Explain
-              label="官网下载点击怎么数"
-              side="bottom"
-              align="start"
-              content={
-                <>
-                  <p>{since.websiteClicks ? `从 ${since.websiteClicks} 开始统计，之前显示「—」。` : "尚未开始统计，之前显示「—」。"}</p>
-                  <p>按点击次数，官网不记访客身份。</p>
-                  <p>只数官网首页、页尾和导航栏里的下载按钮；独立下载页里的按钮、扫码、复制链接不计。</p>
-                  <p>读官网后台的统计，当天的数最多晚 1 小时。</p>
-                </>
-              }
-            />
-          }
-          rightHint={websiteCoverage.totals === "counted" && webCoveredClock && webCoveredPartial ? `截至 ${webCoveredClock}` : undefined}
-        />
-        {websiteCoverage.totals === "unavailable" ? (
-          <div className="l7-gc-fail">
-            <BlockState
-              state="error"
-              title="官网数据读取失败"
-              detail="暂时无法获取官网后台的下载点击统计，其他三组照常显示。"
-              onRetry={onRetry}
-              retrying={refreshing}
-              retryKey="l7-website"
-            />
-          </div>
-        ) : websiteCoverage.totals === "not-yet-synced" ? (
-          <>
-            <div className="l7-gc-sync">
-              <span className="l7-gc-sync-main">尚未同步</span>
-              <span className="l7-gc-sync-sub">
-                {webCoveredClock ? `官网数据截至 ${webCoveredClock}` : "官网数据尚未同步到所选时段"}
-              </span>
-            </div>
-            <L7LineChart
-              rows={rows}
-              series={WEB_SERIES}
-              values={webValues}
-              nullReasons={webNullReasons}
-              granularity={granularity}
-              today={today}
-              sinceDate={since.websiteClicks}
-              partialClock={webCoveredClock}
-              syncGap={webCoveredPartial}
-              groupName="官网下载点击"
-              ariaLabel="官网下载点击趋势"
-            />
-          </>
-        ) : (
-          <>
-            <div className="l7-gc-kv">
-              <KvItem label="iOS" color={L7_SLOT.ios} value={totals.websiteClicks?.ios ?? null} unit="次" />
-              <KvItem label="Android" color={L7_SLOT.android} value={totals.websiteClicks?.android ?? null} unit="次" />
-              <KvItem label="Web App" color={L7_SLOT.webApp} value={totals.websiteClicks?.webApp ?? null} unit="次" />
-            </div>
-            {totals.websiteClicks && (
-              <L7DistBar
-                label="官网下载点击"
-                segments={[
-                  { key: "ios", label: "iOS", value: totals.websiteClicks.ios, color: L7_SLOT.ios },
-                  { key: "android", label: "Android", value: totals.websiteClicks.android, color: L7_SLOT.android },
-                  { key: "webApp", label: "Web App", value: totals.websiteClicks.webApp, color: L7_SLOT.webApp },
-                ]}
+    <div className="l7-g4-wrap">
+      <div className="l7-g4">
+        {/* 1. H5 下载点击 */}
+        <section className="rd-panel l7-gc" aria-labelledby="l7-g-h5">
+          <CardHead
+            id="l7-g-h5"
+            icon={<Smartphone size={15} strokeWidth={1.9} />}
+            title="H5 下载点击"
+            unitPill="按人数"
+            explain={
+              <Explain
+                label="H5 下载点击怎么数"
+                side="bottom"
+                align="start"
+                content={
+                  <>
+                    <p>{since.h5Clicks ? `从 ${since.h5Clicks} 开始统计，之前显示「—」。` : "尚未开始统计，之前显示「—」。"}</p>
+                    <p>同一用户同一天点同一个按钮只算 1 人，不含机器人和沙盒用户。</p>
+                    <p>按周、按月看时，是每天的人数相加。</p>
+                  </>
+                }
               />
-            )}
-            <L7LineChart
-              rows={rows}
-              series={WEB_SERIES}
-              values={webValues}
-              nullReasons={webNullReasons}
-              granularity={granularity}
-              today={today}
-              sinceDate={since.websiteClicks}
-              partialClock={webCoveredClock}
-              syncGap={webCoveredPartial}
-              groupName="官网下载点击"
-              ariaLabel="官网下载点击趋势"
-            />
-          </>
-        )}
-      </section>
-
-      {/* 3. App 首次打开 */}
-      <section className="rd-panel l7-gc l7-gc-two" aria-labelledby="l7-g-fo">
-        <CardHead
-          id="l7-g-fo"
-          icon={<AppWindow size={15} strokeWidth={1.9} />}
-          title="App 首次打开"
-          unitPill="按台数"
-          explain={
-            <Explain
-              label="App 首次打开怎么数"
-              side="bottom"
-              align="start"
-              content={
-                <>
-                  <p>
-                    {since.firstOpens
-                      ? `从 ${since.firstOpens} 开始统计（首次打开接口上线日）。上线前已装新版的，上线后第一次打开 App 时补报，计在补报那天。`
-                      : "尚未开始统计（首次打开接口上线后开始记录）。"}
-                  </p>
-                  <p>新安装的 App 第一次打开计 1 次，按后台收到的日子计；老用户升级不计；删除 App 或清除数据后再打开会再计 1 次。</p>
-                  <p>已包含从官网下载的人。</p>
-                </>
-              }
-            />
-          }
-        />
-        <div className="l7-gc-kv">
-          <KvItem label="iOS" color={L7_SLOT.ios} value={totals.firstOpens?.ios ?? null} unit="台" />
-          <KvItem label="Android" color={L7_SLOT.android} value={totals.firstOpens?.android ?? null} unit="台" />
-        </div>
-        {totals.firstOpens && (
-          <L7DistBar
-            label="App 首次打开"
-            segments={[
-              { key: "ios", label: "iOS", value: totals.firstOpens.ios, color: L7_SLOT.ios },
-              { key: "android", label: "Android", value: totals.firstOpens.android, color: L7_SLOT.android },
-            ]}
+            }
           />
-        )}
-        <L7LineChart
-          rows={rows}
-          series={FO_SERIES}
-          values={foValues}
-          granularity={granularity}
-          today={today}
-          sinceDate={since.firstOpens}
-          partialClock={asOfClock}
-          groupName="App 首次打开"
-          ariaLabel="App 首次打开趋势"
-        />
-      </section>
+          <div className="l7-gc-kv">
+            <KvItem label="iOS" color={L7_SLOT.ios} value={totals.h5Clicks?.ios ?? null} unit="人" />
+            <KvItem label="Android" color={L7_SLOT.android} value={totals.h5Clicks?.android ?? null} unit="人" />
+            <KvItem label="去官网" color={L7_SLOT.official} value={totals.h5Clicks?.official ?? null} unit="人" />
+          </div>
+          {totals.h5Clicks && (
+            <L7DistBar
+              label="H5 下载点击"
+              segments={[
+                { key: "ios", label: "iOS", value: totals.h5Clicks.ios, color: L7_SLOT.ios },
+                { key: "android", label: "Android", value: totals.h5Clicks.android, color: L7_SLOT.android },
+                { key: "official", label: "去官网", value: totals.h5Clicks.official, color: L7_SLOT.official },
+              ]}
+            />
+          )}
+          <L7LineChart
+            rows={rows}
+            series={H5_SERIES}
+            values={h5Values}
+            granularity={granularity}
+            today={today}
+            sinceDate={since.h5Clicks}
+            partialClock={asOfClock}
+            groupName="H5 下载点击"
+            ariaLabel="H5 下载点击趋势"
+          />
+        </section>
 
-      {/* 4. 注册 */}
-      <section className="rd-panel l7-gc l7-gc-reg" aria-labelledby="l7-g-reg">
-        <CardHead
-          id="l7-g-reg"
-          icon={<UserPlus size={15} strokeWidth={1.9} />}
-          title="注册"
-          unitPill="按人数"
-          rightHint="合计与今日概览「新注册」一致"
-        />
-        <div className="l7-gc-kv l7-gc-kv-reg">
-          <KvItem label="合计" value={totals.registrations.total} unit="人" isTotal />
-          <KvItem label="iOS" color={L7_SLOT.ios} value={totals.registrations.ios} unit="人" />
-          <KvItem label="Android" color={L7_SLOT.android} value={totals.registrations.android} unit="人" />
-          <KvItem label="H5" color={L7_SLOT.h5} value={totals.registrations.h5} unit="人" />
-          <KvItem label="App（系统未知）" color={L7_SLOT.appUnknown} value={totals.registrations.appUnknown} unit="人" />
-          <KvItem label="来源未知" color={L7_SLOT.unknown} value={totals.registrations.unknown} unit="人" />
-        </div>
-        <L7DistBar
-          label="注册构成"
-          segments={[
-            { key: "ios", label: "iOS", value: totals.registrations.ios, color: L7_SLOT.ios },
-            { key: "android", label: "Android", value: totals.registrations.android, color: L7_SLOT.android },
-            { key: "h5", label: "H5", value: totals.registrations.h5, color: L7_SLOT.h5 },
-            { key: "other", label: "其他", value: regOtherTotal, color: L7_SLOT.appUnknown },
-          ]}
-          singleCategoryText={(seg) => {
-            const name =
-              seg.key === "other"
-                ? totals.registrations.appUnknown > 0 && totals.registrations.unknown === 0
-                  ? "App（系统未知）"
-                  : totals.registrations.unknown > 0 && totals.registrations.appUnknown === 0
-                    ? "来源未知"
-                    : "其他"
-                : seg.label;
-            return seg.key === "other" ? `本期新注册全部是${name === "来源未知" ? "「来源未知」" : name === "其他" ? " App（系统未知）和来源未知" : ` ${name}`}` : `本期新注册都来自 ${name}`;
-          }}
-        />
-        <L7StackedBarChart
-          rows={rows}
-          series={REG_STACK_SERIES}
-          granularity={granularity}
-          today={today}
-          partialClock={asOfClock}
-          ariaLabel="注册趋势"
-        />
-      </section>
+        {/* 2. 官网下载点击 */}
+        <section className="rd-panel l7-gc" aria-labelledby="l7-g-web">
+          <CardHead
+            id="l7-g-web"
+            icon={<Globe size={15} strokeWidth={1.9} />}
+            title="官网下载点击"
+            unitPill="按次数"
+            explain={
+              <Explain
+                label="官网下载点击怎么数"
+                side="bottom"
+                align="start"
+                content={
+                  <>
+                    <p>{since.websiteClicks ? `从 ${since.websiteClicks} 开始统计，之前显示「—」。` : "尚未开始统计，之前显示「—」。"}</p>
+                    <p>按点击次数，官网不记访客身份。</p>
+                    <p>只数官网首页、页尾和导航栏里的下载按钮；独立下载页里的按钮、扫码、复制链接不计。</p>
+                    <p>读官网后台的统计，当天的数最多晚 1 小时。</p>
+                  </>
+                }
+              />
+            }
+            rightHint={websiteCoverage.totals === "counted" && webCoveredClock && webCoveredPartial ? `截至 ${webCoveredClock}` : undefined}
+          />
+          {websiteCoverage.totals === "unavailable" ? (
+            <div className="l7-gc-fail">
+              <BlockState
+                state="error"
+                title="官网数据读取失败"
+                detail="暂时无法获取官网后台的下载点击统计，其他三组照常显示。"
+                onRetry={onRetry}
+                retrying={refreshing}
+                retryKey="l7-website"
+              />
+            </div>
+          ) : websiteCoverage.totals === "not-yet-synced" ? (
+            <>
+              <div className="l7-gc-sync">
+                <span className="l7-gc-sync-main">尚未同步</span>
+                <span className="l7-gc-sync-sub">
+                  {webCoveredClock ? `官网数据截至 ${webCoveredClock}` : "官网数据尚未同步到所选时段"}
+                </span>
+              </div>
+              <L7LineChart
+                rows={rows}
+                series={WEB_SERIES}
+                values={webValues}
+                nullReasons={webNullReasons}
+                granularity={granularity}
+                today={today}
+                sinceDate={since.websiteClicks}
+                partialClock={webCoveredClock}
+                syncGap={webCoveredPartial}
+                groupName="官网下载点击"
+                ariaLabel="官网下载点击趋势"
+              />
+            </>
+          ) : (
+            <>
+              <div className="l7-gc-kv">
+                <KvItem label="iOS" color={L7_SLOT.ios} value={totals.websiteClicks?.ios ?? null} unit="次" />
+                <KvItem label="Android" color={L7_SLOT.android} value={totals.websiteClicks?.android ?? null} unit="次" />
+                <KvItem label="Web App" color={L7_SLOT.webApp} value={totals.websiteClicks?.webApp ?? null} unit="次" />
+              </div>
+              {totals.websiteClicks && (
+                <L7DistBar
+                  label="官网下载点击"
+                  segments={[
+                    { key: "ios", label: "iOS", value: totals.websiteClicks.ios, color: L7_SLOT.ios },
+                    { key: "android", label: "Android", value: totals.websiteClicks.android, color: L7_SLOT.android },
+                    { key: "webApp", label: "Web App", value: totals.websiteClicks.webApp, color: L7_SLOT.webApp },
+                  ]}
+                />
+              )}
+              <L7LineChart
+                rows={rows}
+                series={WEB_SERIES}
+                values={webValues}
+                nullReasons={webNullReasons}
+                granularity={granularity}
+                today={today}
+                sinceDate={since.websiteClicks}
+                partialClock={webCoveredClock}
+                syncGap={webCoveredPartial}
+                groupName="官网下载点击"
+                ariaLabel="官网下载点击趋势"
+              />
+            </>
+          )}
+        </section>
+
+        {/* 3. App 首次打开 */}
+        <section className="rd-panel l7-gc l7-gc-two" aria-labelledby="l7-g-fo">
+          <CardHead
+            id="l7-g-fo"
+            icon={<AppWindow size={15} strokeWidth={1.9} />}
+            title="App 首次打开"
+            unitPill="按台数"
+            explain={
+              <Explain
+                label="App 首次打开怎么数"
+                side="bottom"
+                align="start"
+                content={
+                  <>
+                    <p>
+                      {since.firstOpens
+                        ? `从 ${since.firstOpens} 开始统计（首次打开接口上线日）。上线前已装新版的，上线后第一次打开 App 时补报，计在补报那天。`
+                        : "尚未开始统计（首次打开接口上线后开始记录）。"}
+                    </p>
+                    <p>新安装的 App 第一次打开计 1 次，按后台收到的日子计；老用户升级不计；删除 App 或清除数据后再打开会再计 1 次。</p>
+                    <p>已包含从官网下载的人。</p>
+                  </>
+                }
+              />
+            }
+          />
+          <div className="l7-gc-kv">
+            <KvItem label="iOS" color={L7_SLOT.ios} value={totals.firstOpens?.ios ?? null} unit="台" />
+            <KvItem label="Android" color={L7_SLOT.android} value={totals.firstOpens?.android ?? null} unit="台" />
+          </div>
+          {totals.firstOpens && (
+            <L7DistBar
+              label="App 首次打开"
+              segments={[
+                { key: "ios", label: "iOS", value: totals.firstOpens.ios, color: L7_SLOT.ios },
+                { key: "android", label: "Android", value: totals.firstOpens.android, color: L7_SLOT.android },
+              ]}
+            />
+          )}
+          <L7LineChart
+            rows={rows}
+            series={FO_SERIES}
+            values={foValues}
+            granularity={granularity}
+            today={today}
+            sinceDate={since.firstOpens}
+            partialClock={asOfClock}
+            groupName="App 首次打开"
+            ariaLabel="App 首次打开趋势"
+          />
+        </section>
+
+        {/* 4. 注册 */}
+        <section className="rd-panel l7-gc l7-gc-reg" aria-labelledby="l7-g-reg">
+          <CardHead
+            id="l7-g-reg"
+            icon={<UserPlus size={15} strokeWidth={1.9} />}
+            title="注册"
+            unitPill="按人数"
+            rightHint="合计与今日概览「新注册」一致"
+          />
+          <div className="l7-gc-kv l7-gc-kv-reg">
+            <KvItem label="合计" value={totals.registrations.total} unit="人" isTotal />
+            <KvItem label="iOS" color={L7_SLOT.ios} value={totals.registrations.ios} unit="人" />
+            <KvItem label="Android" color={L7_SLOT.android} value={totals.registrations.android} unit="人" />
+            <KvItem label="H5" color={L7_SLOT.h5} value={totals.registrations.h5} unit="人" />
+            <KvItem label="App（系统未知）" color={L7_SLOT.appUnknown} value={totals.registrations.appUnknown} unit="人" />
+            <KvItem label="来源未知" color={L7_SLOT.unknown} value={totals.registrations.unknown} unit="人" />
+          </div>
+          <L7DistBar
+            label="注册构成"
+            segments={[
+              { key: "ios", label: "iOS", value: totals.registrations.ios, color: L7_SLOT.ios },
+              { key: "android", label: "Android", value: totals.registrations.android, color: L7_SLOT.android },
+              { key: "h5", label: "H5", value: totals.registrations.h5, color: L7_SLOT.h5 },
+              { key: "other", label: "其他", value: regOtherTotal, color: L7_SLOT.appUnknown },
+            ]}
+            singleCategoryText={(seg) => {
+              const name =
+                seg.key === "other"
+                  ? totals.registrations.appUnknown > 0 && totals.registrations.unknown === 0
+                    ? "App（系统未知）"
+                    : totals.registrations.unknown > 0 && totals.registrations.appUnknown === 0
+                      ? "来源未知"
+                      : "其他"
+                  : seg.label;
+              return seg.key === "other" ? `本期新注册全部是${name === "来源未知" ? "「来源未知」" : name === "其他" ? " App（系统未知）和来源未知" : ` ${name}`}` : `本期新注册都来自 ${name}`;
+            }}
+          />
+          <L7StackedBarChart
+            rows={rows}
+            series={REG_STACK_SERIES}
+            granularity={granularity}
+            today={today}
+            partialClock={asOfClock}
+            ariaLabel="注册趋势"
+          />
+        </section>
+      </div>
     </div>
   );
 }

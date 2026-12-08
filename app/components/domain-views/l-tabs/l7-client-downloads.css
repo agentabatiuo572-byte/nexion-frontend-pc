@@ -161,7 +161,12 @@
   line-height: var(--rd-lh-aux);
 }
 
-/* ───── 四组卡片 2×2 网格 ───── */
+/* ───── 四组卡片网格 ───── */
+/* 按卡片区实际宽度排列：三张小卡每张至少约 370px（标题、单位、问号和「截至」一行放下，三个四位数并排），不够就一张一行 */
+.l7-g4-wrap {
+  container: l7cards / inline-size;
+}
+
 .l7-g4 {
   display: grid;
   /* 点击、官网、首次打开三组一排等高，注册独占一行（注册总有数，图最宽） */
@@ -173,7 +178,7 @@
   grid-column: 1 / -1;
 }
 
-@media (max-width: 1080px) {
+@container l7cards (max-width: 1139px) {
   .l7-g4 {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -251,6 +256,11 @@
 
 .l7-gc-fail > * {
   flex: 1;
+}
+
+/* 同排有图时失败区被撑高：图标、说明和「重试」作为一组在区内垂直居中，不让「重试」单独落到中间 */
+.l7-gc-fail > .rd-block-state[data-state="error"] {
+  align-content: center;
 }
 
 .l7-gc-sync {

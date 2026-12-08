@@ -61,12 +61,12 @@ export function L7DistBar({
   );
 }
 
-function buildXAxisIndices(count: number): number[] {
+function buildXAxisIndices(count: number, maxTicks: number): number[] {
   if (count <= 0) return [];
-  if (count <= 5) return Array.from({ length: count }, (_, i) => i);
+  if (count <= maxTicks) return Array.from({ length: count }, (_, i) => i);
   const picks = [0];
-  const step = (count - 1) / 4;
-  for (let k = 1; k <= 3; k++) {
+  const step = (count - 1) / (maxTicks - 1);
+  for (let k = 1; k <= maxTicks - 2; k++) {
     picks.push(Math.floor(k * step));
   }
   picks.push(count - 1);
@@ -84,14 +84,20 @@ function ChartXAxis({
   rows,
   granularity,
   today,
+  narrow = false,
 }: {
   rows: readonly Pick<L7Row, "from" | "to">[];
   granularity: L7Granularity;
   today: string;
+  /** 三列小卡里的图：最多标 4 个刻度，带年份或按月的长刻度只标首、中、尾，免得叠字 */
+  narrow?: boolean;
 }) {
   const showYear = spansMultipleYears(rows);
-  const indices = buildXAxisIndices(rows.length);
+  const maxTicks = !narrow ? 5 : showYear || granularity === "month" ? 3 : 4;
+  const indices = buildXAxisIndices(rows.length, maxTicks);
   const count = rows.length;
+  // 点多时首末点几乎贴着图舱两边，首末刻度直接贴边，不再按点居中，免得伸出图舱
+  const pinEdges = count > maxTicks;
   return (
     <div className="l7-xl" aria-hidden>
       {indices.map((idx, pos) => {
@@ -105,7 +111,13 @@ function ChartXAxis({
           <span
             key={row.from}
             className={isLast ? "l7-xl-end" : pos === 0 ? "l7-xl-start" : undefined}
-            style={{ left: `${left}%` }}
+            style={
+              pinEdges && isLast
+                ? { left: "auto", right: 0, transform: "none" }
+                : pinEdges && pos === 0
+                  ? { left: 0, transform: "none" }
+                  : { left: `${left}%` }
+            }
           >
             {tickText}
             {suffix}
@@ -375,7 +387,7 @@ export function L7LineChart({
             )}
           </div>
         </div>
-        <ChartXAxis rows={rows} granularity={granularity} today={today} />
+        <ChartXAxis rows={rows} granularity={granularity} today={today} narrow />
       </div>
     </div>
   );
