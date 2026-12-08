@@ -404,8 +404,8 @@ export async function fetchRobotReceipt(scope: RobotReceiptScope, commandKey: st
   if (result.state !== "REJECTED") return { state: result.state };
   const { businessCode, businessMessage } = result;
   if (businessCode === undefined || businessMessage === undefined) throw new Error("INVESTIGATION_RECEIPT_UNREADABLE");
+  // An unreadable optional summary must not hide a settled rejection: drop it and fall back to the no-summary line.
   const backfillSummary = parseRobotBackfillSummary(result.rejectionData);
-  if (result.rejectionData != null && !backfillSummary) throw new Error("INVESTIGATION_RECEIPT_UNREADABLE");
   return { state: result.state, businessCode, businessMessage, ...(backfillSummary && { backfillSummary }) };
 }
 

@@ -84,7 +84,7 @@ export const C7_DEVICES_TEXT = {
     const line = `原因：${reason.replace(/[。！？]$/, "")}。`;
     if (creditedDays === 0) return `${line}这次没有入账。`;
     if (creditedDays === undefined) return `${line}已入账的部分以操作记录为准。`;
-    return `${line}被拒前已补的日期会保留，再确认只补剩下的日期。已保留你填的 ${days} 天。`;
+    return `${line}被拒前已补的日期会保留，不会重复补。再确认会按确认当天重新往前算 ${days} 天。`;
   },
   /** 补：直接被拒时框里错误的标题，按业务结果写（OP-90）；读到 creditedDays 为 0 时用「没有补历史收益」。 */
   backfillPartial: "只补了一部分",
@@ -103,8 +103,8 @@ export const C7_DEVICES_TEXT = {
   credited: "补了",
   skipped: "跳过",
   toBalance: "补到余额",
-  toSponsor: "发给上级",
-  referral: (usdt: string, uvt: string) => `好友设备收益奖励 ${usdt} USDT · ${uvt} UVT`,
+  toSponsor: "上级好友奖",
+  referral: (usdt: string, uvt: string) => `${usdt} USDT · ${uvt} UVT（按冷却规则到账）`,
   /** 补：上级奖励两项都是 0。 */
   referralNone: "没有",
   gotIt: "知道了",

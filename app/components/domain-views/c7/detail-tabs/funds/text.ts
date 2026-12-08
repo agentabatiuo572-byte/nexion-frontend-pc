@@ -134,7 +134,7 @@ const CATEGORY: Record<string, string> = {
   RANK_REWARD: "等级奖励",
   DEVICE_PURCHASE: "购买设备",
   WITHDRAWAL: "提现",
-  WITHDRAWAL_REFUND: "提现退款",
+  WITHDRAWAL_REFUND: "提现退回",
   ORDER_REFUND: "订单退款",
   OTHER: "其他",
 };
