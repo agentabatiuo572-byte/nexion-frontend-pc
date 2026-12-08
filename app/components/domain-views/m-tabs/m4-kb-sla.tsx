@@ -27,7 +27,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
   ListTime,
   Button, Cell, Conclusion, Explain, Fact, Facts, Field, FilterBar, FilterField, Input, IrreversibleTag, Modal, MoreMenu, Notice, NumberInput,
-  PageHeader, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
+  ListBand, PageHeader, Pager, Panel, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
 } from "@/app/components/rd";
 import {
   type SupportFaq,
@@ -737,8 +737,15 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
   const drafts = visibleFaqs.length - published.length;
   // Nova 智能问答已在 App 下线（决定表「全站-Nova」），放在那里的问答算用户看不到。
   const unreachable = published.filter((faq) => !reachesUsers(faq));
+  const canJudgePublished = knowledgeAvailable && !needsRead && !ctx.contentLoading && published.length > 0;
+  const publishedTone = canJudgePublished ? (unreachable.length > 0 ? "warn" : "ok") : "neutral";
   const byLanguage = M4_LANGUAGES.map((language) => ({ name: language.name, count: published.filter((faq) => faq.language === language.code).length })).filter((row) => row.count > 0);
   const otherLanguage = published.filter((faq) => !M4_LANGUAGES.some((language) => language.code === faq.language)).length;
+  const publishedLanguages = knowledgeAvailable && published.length > 0
+    ? [...byLanguage.map((row) => `${row.name} ${row.count}`), ...(otherLanguage ? [`其他 ${otherLanguage}`] : [])].join(" · ")
+    : undefined;
+  const publishedSelected = statusFilter === "published";
+  const draftSelected = statusFilter === "draft";
   const loading = !knowledgeAvailable && (knowledgeRead.kind === "reading" || ctx.contentLoading);
   const failed = !knowledgeAvailable && !loading;
   const toggleStatus = (status: SupportFaq["status"]) => setStatusFilter((current) => current === status ? "all" : status);
@@ -764,7 +771,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
 
   return edit.provide(
     <>
-      <PageHeader pageId="M4" title={title} summary={summary}
+      <PageHeader pageId="M4" align="summary" title={title} summary={summary}
         meta={<span className="rd-toolbar">
           {readAt && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button id="m4-header-refresh" variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || knowledgeRead.kind === "reading"} disabled={writePending} onClick={refresh}>刷新</Button>
@@ -806,51 +813,70 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
                 </Conclusion>
               : <Conclusion state="ok" hint={drafts > 0 ? `${drafts} 条草稿还没发布，用户看不到。` : undefined}>{published.length} 条问答在线上</Conclusion>}
 
-      <StatBand label="问答数量" fit>
-        <Stat icon={BookOpenText} tone="role-2" label="全部问答" value={knowledgeAvailable ? visibleFaqs.length : "—"} unit={knowledgeAvailable ? "条" : undefined}
-          sub={knowledgeAvailable && visibleFaqs.length > 0 ? `帮助中心 ${visibleFaqs.filter((faq) => faq.surface === "Help Center").length} · Nova（已下线）${visibleFaqs.filter((faq) => faq.surface === "Nova").length}` : undefined}
-          explain="知识库里全部问答，含草稿；不随下面的筛选变。" />
-        <Stat icon={CheckCircle2} tone="role-2" label="已发布" value={knowledgeAvailable ? published.length : "—"} unit={knowledgeAvailable ? "条" : undefined}
-          sub={knowledgeAvailable && published.length > 0 ? [...byLanguage.map((row) => `${row.name} ${row.count}`), ...(otherLanguage ? [`其他 ${otherLanguage}`] : [])].join(" · ") : undefined}
-          explain="在线上的问答，按语言分。点这一格，下面只列已发布的。"
-          onOpen={knowledgeAvailable && (published.length > 0 || statusFilter === "published") ? () => toggleStatus("published") : undefined} openLabel="只看已发布的问答"
-          selected={statusFilter === "published"} selectedText="已筛选" aria-pressed={statusFilter === "published"} />
-        <Stat icon={FilePen} tone="role-2" label="草稿" value={knowledgeAvailable ? drafts : "—"} unit={knowledgeAvailable ? "条" : undefined}
-          sub={knowledgeAvailable && drafts > 0 ? "用户看不到" : undefined}
-          explain="只在后台，用户和客服都读不到。点这一格，下面只列草稿。"
-          onOpen={knowledgeAvailable && (drafts > 0 || statusFilter === "draft") ? () => toggleStatus("draft") : undefined} openLabel="只看草稿"
-          selected={statusFilter === "draft"} selectedText="已筛选" aria-pressed={statusFilter === "draft"} />
-      </StatBand>
+      <ListBand label="问答数量" mode="summary" items={[
+        {
+          key: "all",
+          label: "全部问答",
+          dot: "all",
+          value: knowledgeAvailable ? visibleFaqs.length : "—",
+          unit: knowledgeAvailable ? "条" : undefined,
+          sub: knowledgeAvailable && visibleFaqs.length > 0 ? `帮助中心 ${visibleFaqs.filter((faq) => faq.surface === "Help Center").length} · Nova（已下线）${visibleFaqs.filter((faq) => faq.surface === "Nova").length}` : undefined,
+          explain: { label: "全部问答的说明", content: "知识库里全部问答，含草稿；不随下面的筛选变。" },
+        },
+        {
+          key: "published",
+          label: "已发布",
+          dot: publishedTone,
+          value: knowledgeAvailable ? published.length : "—",
+          unit: knowledgeAvailable ? "条" : undefined,
+          sub: [publishedSelected && "已筛选", publishedLanguages].filter(Boolean).join(" · "),
+          explain: { label: "已发布的说明", content: "在线上的问答，按语言分。点这一格，下面只列已发布的。" },
+          onSelect: knowledgeAvailable && (published.length > 0 || publishedSelected) ? () => toggleStatus("published") : undefined,
+          openLabel: "只看已发布的问答",
+          selected: publishedSelected,
+        },
+        {
+          key: "draft",
+          label: "草稿",
+          dot: "neutral",
+          value: knowledgeAvailable ? drafts : "—",
+          unit: knowledgeAvailable ? "条" : undefined,
+          sub: [draftSelected && "已筛选", knowledgeAvailable && drafts > 0 && "用户看不到"].filter(Boolean).join(" · "),
+          explain: { label: "草稿的说明", content: "只在后台，用户和客服都读不到。点这一格，下面只列草稿。" },
+          onSelect: knowledgeAvailable && (drafts > 0 || draftSelected) ? () => toggleStatus("draft") : undefined,
+          openLabel: "只看草稿",
+          selected: draftSelected,
+        },
+      ]} />
 
-      <FilterBar
-        more={<>
-          <FilterField label="分类">
-            <Select aria-label="常见问答 分类筛选" value={categoryFilter === "all" ? "" : categoryFilter} onChange={(value) => setCategoryFilter((value || "all") as typeof categoryFilter)}
-              options={[{ value: "", label: "全部分类" }, ...FAQ_CATEGORY_OPTIONS.map((category) => ({ value: category, label: catCN(category) }))]} />
+      <Panel flush title="问答" sub={`时间为${businessZone().label}`} explain="按排序值从小到大排，同值的后更新的在前。帮助中心也按排序值排，同值时顺序可能不同。点一行看全文和谁读得到。">
+        <FilterBar
+          more={<>
+            <FilterField label="分类">
+              <Select aria-label="常见问答 分类筛选" value={categoryFilter === "all" ? "" : categoryFilter} onChange={(value) => setCategoryFilter((value || "all") as typeof categoryFilter)}
+                options={[{ value: "", label: "全部分类" }, ...FAQ_CATEGORY_OPTIONS.map((category) => ({ value: category, label: catCN(category) }))]} />
+            </FilterField>
+            <FilterField label="状态">
+              <Select aria-label="常见问答 状态筛选" value={statusFilter === "all" ? "" : statusFilter} onChange={(value) => setStatusFilter((value || "all") as typeof statusFilter)}
+                options={[{ value: "", label: "全部状态" }, { value: "published", label: "已发布" }, { value: "draft", label: "草稿" }]} />
+            </FilterField>
+          </>}
+          moreCount={(categoryFilter !== "all" ? 1 : 0) + (statusFilter !== "all" ? 1 : 0)}
+          applied={conditions.filter((condition) => condition.key === "category" || condition.key === "status").map((condition) => ({ key: condition.key, label: condition.label, onRemove: condition.clear }))}
+          onClear={clearFilters}
+          canClear={conditions.length > 0}
+          result={knowledgeAvailable && conditions.length > 0 ? `筛出 ${filteredFaqs.length} 条，共 ${visibleFaqs.length} 条` : undefined}
+        >
+          <FilterField grow><Input aria-label="搜索常见问答" placeholder="搜索编号、问题或回答" value={query} onChange={(event) => setQuery(event.target.value)} /></FilterField>
+          <FilterField>
+            <Select aria-label="常见问答 位置筛选" value={surfaceFilter === "all" ? "" : surfaceFilter} onChange={(value) => setSurfaceFilter((value || "all") as typeof surfaceFilter)}
+              options={[{ value: "", label: "全部位置" }, ...SURFACES.map((surface) => ({ value: surface, label: surfaceName(surface) }))]} />
           </FilterField>
-          <FilterField label="状态">
-            <Select aria-label="常见问答 状态筛选" value={statusFilter === "all" ? "" : statusFilter} onChange={(value) => setStatusFilter((value || "all") as typeof statusFilter)}
-              options={[{ value: "", label: "全部状态" }, { value: "published", label: "已发布" }, { value: "draft", label: "草稿" }]} />
+          <FilterField>
+            <Select aria-label="常见问答 语言筛选" value={languageFilter === "all" ? "" : languageFilter} onChange={(value) => setLanguageFilter(value || "all")}
+              options={[{ value: "", label: "全部语言" }, ...languageOptions.map((code) => ({ value: code, label: languageName(code) }))]} />
           </FilterField>
-        </>}
-        moreCount={(categoryFilter !== "all" ? 1 : 0) + (statusFilter !== "all" ? 1 : 0)}
-        applied={conditions.filter((condition) => condition.key === "category" || condition.key === "status").map((condition) => ({ key: condition.key, label: condition.label, onRemove: condition.clear }))}
-        onClear={clearFilters}
-        canClear={conditions.length > 0}
-        result={knowledgeAvailable && conditions.length > 0 ? `筛出 ${filteredFaqs.length} 条，共 ${visibleFaqs.length} 条` : undefined}
-      >
-        <FilterField grow><Input aria-label="搜索常见问答" placeholder="搜索编号、问题或回答" value={query} onChange={(event) => setQuery(event.target.value)} /></FilterField>
-        <FilterField>
-          <Select aria-label="常见问答 位置筛选" value={surfaceFilter === "all" ? "" : surfaceFilter} onChange={(value) => setSurfaceFilter((value || "all") as typeof surfaceFilter)}
-            options={[{ value: "", label: "全部位置" }, ...SURFACES.map((surface) => ({ value: surface, label: surfaceName(surface) }))]} />
-        </FilterField>
-        <FilterField>
-          <Select aria-label="常见问答 语言筛选" value={languageFilter === "all" ? "" : languageFilter} onChange={(value) => setLanguageFilter(value || "all")}
-            options={[{ value: "", label: "全部语言" }, ...languageOptions.map((code) => ({ value: code, label: languageName(code) }))]} />
-        </FilterField>
-      </FilterBar>
-
-      <Panel flush icon={BookOpenText} tone="role-2" title="问答" sub={`时间为${businessZone().label}`} explain="按排序值从小到大排，同值的后更新的在前。帮助中心也按排序值排，同值时顺序可能不同。点一行看全文和谁读得到。">
+        </FilterBar>
         <Table label="问答列表" className="m4-table">
           <thead><tr>
             <Th>问题</Th>
@@ -863,7 +889,7 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
           </tr></thead>
           <tbody>
             {loading ? <TableLoading columns={tableColumns} rows={FAQ_PAGE_SIZE} />
-              : failed ? <TableMessage columns={tableColumns} role="status">列表先不显示，读到后再列出。</TableMessage>
+              : failed ? <TableMessage columns={tableColumns} role="status" title="问答列表加载失败">列表先不显示，读到后再列出。</TableMessage>
                 : visibleFaqs.length === 0 ? <TableMessage columns={tableColumns} role="status">知识库里还没有问答</TableMessage>
                   : pagedFaqs.length === 0 ? <TableMessage columns={tableColumns} role="status">{narrowMessage()} <Button size="sm" onClick={clearFilters}>清除筛选</Button></TableMessage>
                     : pagedFaqs.map((f) => (

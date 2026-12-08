@@ -614,6 +614,7 @@ export function L4Ops({ ctx, title, summary }: { ctx: LCtx; title: ReactNode; su
       pageId="L4"
       title={title}
       summary={summary}
+      align="summary"
       actions={actions}
       meta={<span className="rd-toolbar">
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -851,7 +852,7 @@ function L4Body({ data, tab, setTab, tabIds, reach, phaseNames }: {
   const max = rate === null ? 100 : acceptanceScale(rate);
   const cards = (
       <StatBand cards role="tablist" label="四类运营报表">
-        <Stat head="设备" icon={Cpu} tone="role-2" label="在用设备" value={count(data.liveFacts.activeUserDevices)} unit="台" sub="读取那一刻"
+        <Stat head="设备" tone="role-2" label="在用设备" value={count(data.liveFacts.activeUserDevices)} unit="台" sub="读取那一刻"
           openLabel={`设备报表：在用设备 ${count(data.liveFacts.activeUserDevices)} 台`} {...tabProps("device")}>
           <dl className="rd-stat-rows">
             <div className="rd-stat-row"><dt>这段时间购置</dt><dd data-empty={d.periodPurchasedDevices === 0 ? "" : undefined}>{count(d.periodPurchasedDevices)} 台</dd></div>
@@ -859,7 +860,7 @@ function L4Body({ data, tab, setTab, tabIds, reach, phaseNames }: {
             <div className="rd-stat-row"><dt>这段时间产出</dt><dd data-empty={d.dailyYieldUsdt === 0 ? "" : undefined}>{money(d.dailyYieldUsdt)} USDT</dd></div>
           </dl>
         </Stat>
-        <Stat head="任务" icon={ListChecks} tone={low ? "warn" : "role-2"} label="任务承接率" value={pct(rate)} surface={low ? "warn" : undefined}
+        <Stat head="任务" tone={low ? "warn" : "role-2"} label="任务承接率" value={pct(rate)} surface={low ? "warn" : undefined}
           openLabel={`任务报表：任务承接率 ${pct(rate)}`} {...tabProps("tasks")}>
           {rate === null
             ? <span className="rd-note">{t.dispatched === 0 ? "没有派发记录，算不出" : "缺少用户或任务编号，算不出"}</span>
@@ -871,7 +872,7 @@ function L4Body({ data, tab, setTab, tabIds, reach, phaseNames }: {
             <div className="rd-stat-row"><dt>完成</dt><dd data-empty={t.completed === 0 ? "" : undefined}>{count(t.completed)} 次</dd></div>
           </dl>
         </Stat>
-        <Stat head="团队" icon={Users} tone="role-3" label="新增直接邀请" value={count(n.directRefs)} unit="人"
+        <Stat head="团队" tone="role-3" label="新增直接邀请" value={count(n.directRefs)} unit="人"
           openLabel={`团队报表：新增直接邀请 ${count(n.directRefs)} 人`} {...tabProps("network")}>
           <dl className="rd-stat-rows">
             <div className="rd-stat-row"><dt>团队奖励发放</dt><dd data-empty={n.commissionPaidUsdt === 0 ? "" : undefined}>{money(n.commissionPaidUsdt)} USDT</dd></div>
@@ -879,7 +880,7 @@ function L4Body({ data, tab, setTab, tabIds, reach, phaseNames }: {
             <div className="rd-stat-row"><dt>团队关系（累计）</dt><dd data-empty={data.liveFacts.teamRelationships === 0 ? "" : undefined}>{count(data.liveFacts.teamRelationships)} 条</dd></div>
           </dl>
         </Stat>
-        <Stat head="运营阶段效果" icon={Flag} tone="role-4"
+        <Stat head="运营阶段效果" tone="role-4"
           label={singlePhase ? `${phaseText(singlePhase.phase as L4OperationsQuery["phase"], phaseNames)} 转化率` : best ? `转化率最高：${phaseText(best.phase as L4OperationsQuery["phase"], phaseNames)}` : "转化率最高的阶段"}
           value={pct(singlePhase ? singlePhase.conversionRate : best?.conversionRate)}
           openLabel={`运营阶段效果报表：${singlePhase ? `${phaseText(singlePhase.phase as L4OperationsQuery["phase"], phaseNames)} 转化率 ${pct(singlePhase.conversionRate)}` : best ? `转化率最高的是 ${phaseText(best.phase as L4OperationsQuery["phase"], phaseNames)}，${pct(best.conversionRate)}` : "各阶段转化率都算不出"}`} {...tabProps("phase")}>

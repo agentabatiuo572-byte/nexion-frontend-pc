@@ -94,7 +94,7 @@
 .sa-group-head h3{margin:0;font-size:var(--rd-text-body);line-height:var(--rd-lh-body);font-weight:600}
 .sa-group-head .rd-explain{margin-left:-4px}
 .sa-group-comparison>ul{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:12px;margin:0;padding:0;list-style:none}
-.sa-group-comparison>ul>li{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px;border:1px solid var(--rd-line);border-radius:var(--rd-radius-panel);background:var(--rd-panel)}
+.sa-group-comparison>ul>li{display:flex;flex-direction:column;gap:12px;min-width:0;padding:16px;border:0;border-radius:var(--rd-r-tile);background:var(--rd-surface-subtle)}
 .sa-group-name{align-self:flex-start;max-width:100%;padding:0;border:0;background:none;font:inherit;font-weight:600;color:var(--rd-text);text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;cursor:pointer}
 @media (hover:hover) and (pointer:fine){.sa-group-name:hover{text-decoration:underline;text-underline-offset:3px}}
 .sa-group-name:focus-visible{outline:2px solid var(--rd-focus,var(--rd-brand));outline-offset:2px;border-radius:2px}
@@ -176,6 +176,7 @@
 .m1-th-title, .m1-field-label { display: inline-flex; align-items: center; gap: var(--rd-space-1); }.m1-bucket-name { display: inline-flex; align-items: center; gap: var(--rd-space-1); font-weight: var(--rd-weight-medium); color: var(--rd-text); }
 /* 组卡和「不在负责组里的业绩」两类按卡数平分一行（canvas 3a）。 */
 .sa-group-comparison > ul { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+.m1-inset-band.d-band-panel { border: 0; box-shadow: none; background: var(--rd-surface-subtle); border-radius: var(--rd-r-tile); }
 /* 客服表 5 列：客服、当前绑定、活跃、当前客户累计业绩额（或持有设备）、操作。 */
 .m1-agent-table col:nth-child(1) { width: 26%; }
 .m1-agent-table col:nth-child(2), .m1-agent-table col:nth-child(3) { width: 14%; }

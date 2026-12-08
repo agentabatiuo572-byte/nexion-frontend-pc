@@ -656,7 +656,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
   };
 
   const header = (
-    <PageHeader pageId="K4" title="风险评分规则" summary="维护给用户打风险分的模型，查单个用户为什么是这个分。"
+    <PageHeader pageId="K4" title="风险评分规则" summary="维护给用户打风险分的模型，查单个用户为什么是这个分。" align="summary"
       back={listSource ? <button type="button" className="k4-back" onClick={backToList}><ArrowLeft size={14} aria-hidden />返回{K4_BAND_NAME[listSource.band]}名单 · 第 {listSource.page} 页</button> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && overview?.model && !ctx.contentError ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载；待重新计算时每 1.5 秒自动刷新，其余时候不自动刷新。" /></span> : null}
@@ -900,7 +900,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
   const versionWriteBlock = pollWriteBlock ?? (modelDirty ? "有未保存的修改，先保存草稿或放弃改动" : undefined);
   const versionCards = (
     <div className="rd-split k4-versions" data-even="">
-      <Panel title={`生效中 · v${overview.model.version}`} icon={ShieldCheck} tone="ok" sub={businessZone().label}
+      <Panel title={`生效中 · v${overview.model.version}`} sub={businessZone().label}
         explain="新的评分和提现时的风控判断按这一版算。发布后用户分批重算，还没算到的人暂时是旧分数；人工改的分保留；已发出的告警保留当时的分数和版本。">
         <VersionFacts rows={[
           { key: "pub", label: "发布", value: overview.model.publishedAt ? `${actorText(overview.model.publishedBy ?? "—")} · ${stamp(overview.model.publishedAt)}` : "—" },
@@ -908,7 +908,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
           { key: "why", label: "理由", value: overview.model.reason },
         ]} />
       </Panel>
-      <Panel title={overview.draft ? `草稿 · v${overview.draft.version}` : "草稿"} icon={FilePenLine} tone={overview.draft ? "warn" : "role-other"}
+      <Panel title={overview.draft ? `草稿 · v${overview.draft.version}` : "草稿"}
         explain={`草稿只存在后台，不影响线上评分。有评分规则修改权限的人可以起草；有这项权限的超级管理员才能发布。${canModelWrite ? "" : "你没有这项权限，要起草请联系管理员在「角色管理」里开通。"}`}
         actions={<span className="k4-actions">
           {canModelWrite && <Button icon={<SlidersHorizontal size={14} aria-hidden />} onClick={editModel}>{modelDirty ? "继续编辑" : overview.draft ? "编辑草稿" : "起草新版本"}</Button>}
@@ -940,11 +940,11 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
         </Notice>
       )}
       {versionCards}
-      <Panel title="五维权重" icon={Scale} tone="role-4" sub="合计 100%"
+      <Panel title="五维权重" sub="合计 100%"
         explain={<><p>系统评分 = 五个维度各自「子分 × 权重」之和，每一维单独四舍五入到整数，总分在 0–100 之间。</p><p>不参与评分的维度贡献记 0，但权重仍算在合计里，其余维度不会自动补上。</p></>}>
         <WeightTable dimensions={overview.dimensions} active={activeEdit} draft={draftEdit ?? undefined} activeLabel={`生效 v${overview.model.version}`} draftLabel={overview.draft ? `草稿 v${overview.draft.version}` : undefined} />
       </Panel>
-      <Panel title="分档线和各档人数" icon={Users} tone="role-3"
+      <Panel title="分档线和各档人数"
         explain={<><p>有效分低于中风险起始分是低风险，达到高风险起始分是高风险，中间是中风险。</p><p>新提现时用户的风险分达到自动升级线，会给有改分权限的管理员和超级管理员发提现升级告警；这笔提现没被「提现风险规则」冻结或延迟的，转人工审核（提现风险规则优先）。分数本身不冻结账户、不动钱包。</p><p>各档人数按每个人现在存的有效分统计，排队重算的人按旧分数计入；占比保留一位小数，相加不一定正好 100%。</p></>}>
         <div className="k4-bands">
           <div className="k4-axis-block">
@@ -958,12 +958,12 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
           </div>
         </div>
       </Panel>
-      <Fold title="20 项计分细则" icon={SlidersHorizontal} tone="role-4"
+      <Fold title="20 项计分细则"
         summary={draftEdit ? `5 个维度 · 草稿改了 ${K4_MAPPING_FIELDS.filter((item) => draftEdit.scoreMappings[item.key] !== activeEdit.scoreMappings[item.key]).length} 项` : "5 个维度 · 生效值"}
         explain="每一维先按这些细则算出 0–100 的子分，再乘权重。随评分规则版本一起保存，发布后才生效。">
         <MappingView dimensions={overview.dimensions} active={activeEdit} draft={draftEdit ?? undefined} />
       </Fold>
-      <Fold title="版本历史" icon={History} summary={`共 ${overview.modelHistory.length} 个版本 · ${overview.modelHistory.filter((model) => model.state === "archived").length} 个已归档`}
+      <Fold title="版本历史" summary={`共 ${overview.modelHistory.length} 个版本 · ${overview.modelHistory.filter((model) => model.state === "archived").length} 个已归档`}
         explain={<><p>所有没删除的版本，按版本号从新到旧，不分页。已归档的版本可以恢复成草稿，核对后再发布；恢复不会直接改线上评分。</p><p>时间为{businessZone().label}。</p></>}>
         <Table label="版本历史" className="k4-history">
           <thead><tr><Th>版本</Th><Th>起草</Th><Th>发布</Th><Th>理由</Th><Th align="right">操作</Th></tr></thead>
@@ -1058,7 +1058,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
     .filter((value, index, list) => list.indexOf(value) === index).map((value) => ({ value, text: String(value) }));
 
   const lookup = (
-    <Panel title="查用户的风险分" icon={UserRound} tone="role-3" explain="可以按用户编号、昵称、手机号或推荐码查；候选最多 8 个，按 Enter 选第一个，选中后看分数怎么来的。">
+    <Panel title="查用户的风险分" explain="可以按用户编号、昵称、手机号或推荐码查；候选最多 8 个，按 Enter 选第一个，选中后看分数怎么来的。">
       <div className="k4-lookup" onKeyDown={(event) => {
         // 没有可选的候选时，Enter 按输入的编号直接查（旧页面行为）；有候选时由下拉选第一项。
         if (event.key === "Enter" && !event.defaultPrevented && !event.nativeEvent.isComposing && (event.target as HTMLElement).tagName === "INPUT") {
@@ -1130,7 +1130,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
             </div>
             {canModelWrite && !canOverride && !canRecompute && <p className="k4-quiet">你没有修改用户风险分的权限。</p>}
             <ContributionTable rows={lookupUser.contributions} total={lookupUser.modelScore} label={`${lookupUser.userNo} 的五维贡献`} />
-            <Fold title="最近评分记录" icon={History} summary={lookupUser.history.length > 0 ? <>最近 {lookupUser.history.length} 次 · 最新 <ListStamp value={lookupUser.history[0].createdAt} /></> : "暂无记录"}
+            <Fold title="最近评分记录" summary={lookupUser.history.length > 0 ? <>最近 {lookupUser.history.length} 次 · 最新 <ListStamp value={lookupUser.history[0].createdAt} /></> : "暂无记录"}
               explain={<><p>最多显示最近 20 次，按时间从新到旧；点一行看那一次的五维明细和理由。</p><p>时间为{businessZone().label}。</p></>}>
               {lookupUser.history.length === 0 ? <p className="k4-quiet">暂无历史评分。</p> : (
                 <Table label="最近评分记录" className="k4-score-history">
@@ -1153,7 +1153,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
         );
 
   const overrideTable = (
-    <Panel title="手动改分记录" icon={FilePenLine} tone="role-other" sub={`生效中 ${fmt(overview.overrideActive)} 人 · ${businessZone().label}`}
+    <Panel title="手动改分记录" sub={`生效中 ${fmt(overview.overrideActive)} 人 · ${businessZone().label}`}
       explain={<><p>谁、改了谁的分、改成多少、为什么。生效中的排在前面。</p><p>「系统评分」是改分那一刻的系统评分，之后不随重算变化，不一定等于改分前的有效分。「已失效」表示这次改分已经不生效：可能被恢复了系统评分，也可能被之后的又一次改分替换。</p></>}
       actions={canRecompute ? <span className="k4-actions">
         {overview.totalUsers > 1000 && <span className="k4-blocked">评分用户超过 1,000 人，请逐条恢复</span>}
@@ -1212,7 +1212,7 @@ export function K4Scoring({ ctx, rereadPending, onRereadRequired, onCommandsChan
   // ── 提现升级告警 ──
   const alertsTab = canReadWithdrawalAlerts && (
     <div {...tabIds.panel("alerts")} className="k4-tab">
-      <Panel title="我的提现升级告警" icon={BellRing} tone="role-other" flush
+      <Panel title="我的提现升级告警" flush
         sub={alertsLoaded && !withdrawalAlertError ? `最近 ${withdrawalAlerts.length} 条 · 未读 ${unreadAlerts}` : undefined}
         explain={<><p>新提现时用户的风险分达到当时的自动升级线，就给当时有改分权限的管理员和超级管理员各发一条；这笔提现怎么走，「提现风险规则」的冻结和延迟优先，其余转人工审核。</p><p>这里只有发给你本人的最近 50 条；标为已读只改你自己的收件状态，不影响提现，也不影响别人的未读。</p><p>时间为{businessZone().label}。</p></>}
         actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={alertsReading} onClick={() => void readWithdrawalAlerts()}>刷新</Button>}>

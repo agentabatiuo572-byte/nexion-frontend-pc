@@ -333,7 +333,7 @@ export function M5ServiceRules({ permission, onSummary, readRef }: { readRef: Re
           setReleasing(false);
           toast(released ? M_RELEASED_TEXT : "这条记录刚有变化，没有解除，请看最新状态。", released ? "success" : "warn");
         }} />}
-      <Panel icon={Route} tone="role-3" title="分配与继承规则" sub={current && !readUnavailable ? `第 ${current.version} 版` : undefined}
+      <Panel title="分配与继承规则" sub={current && !readUnavailable ? `第 ${current.version} 版` : undefined}
         explain="保存后立即生效。已有的绑定不会重排；继承只看之后注册的用户；还在等分配的客户按新的方式和时长继续处理。">
         {permission === "supervisor" && <Notice tone="neutral">只有超级管理员能改服务规则，你现在只能查看。</Notice>}
         {loading && !current && <BlockState state="loading" title="正在加载服务规则…" />}

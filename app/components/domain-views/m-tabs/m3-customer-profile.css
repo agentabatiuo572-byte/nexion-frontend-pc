@@ -10,7 +10,7 @@
 .m3-profile-identity p{margin:3px 0 0;overflow-wrap:anywhere}
 .m3-profile-uid{font-size:12.5px;color:var(--v5-ink-3)}
 .m3-profile-owner{font-size:12.5px;color:var(--v5-ink-2)}
-.m3-profile-open{display:flex;justify-content:center;gap:8px;align-items:center;width:100%;min-height:38px;padding:9px 12px;margin-bottom:20px;border:1px solid var(--m-hd-border,var(--v5-border));border-radius:6px;background:var(--m-hd-soft,var(--v5-brand-soft));color:var(--m-hd-2,var(--v5-brand));font-size:12.5px;font-weight:550;cursor:pointer}
+.m3-profile-open{display:flex;justify-content:center;gap:8px;align-items:center;width:100%;min-height:38px;padding:9px 12px;margin-bottom:20px;border:1px solid var(--rd-cta-border);border-radius:var(--rd-radius-control);background:var(--rd-cta-bg);color:var(--rd-cta-fg);font-size:12.5px;font-weight:600;cursor:pointer}
 .m3-profile-section{margin-bottom:20px}
 .m3-profile-heading{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:9px}
 .m3-profile-heading h4{margin:0;font-size:12.5px;font-weight:550;color:var(--v5-ink-2)}

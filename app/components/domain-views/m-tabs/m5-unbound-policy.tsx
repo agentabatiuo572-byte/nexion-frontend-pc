@@ -216,7 +216,7 @@ export function M5UnboundPolicy({ permission, onSummary, readRef }: { permission
         <Button size="sm" variant={command.canReplay ? "primary" : "secondary"} disabled={saving || !command.canReplay} disabledReason={!saving && !command.canReplay ? "先查询原操作；查不到原结果、还在 24 小时内才能重试" : undefined} onClick={() => void command.run("replay")}>按原操作重试</Button>
       </>,
     }]} />}
-    <Panel icon={Timer} tone="role-3" title="没人接的客户" sub={policy ? `第 ${policy.version} 版` : undefined}
+    <Panel title="没人接的客户" sub={policy ? `第 ${policy.version} 版` : undefined}
       explain="客户发来消息后还没有专属客服时，按这里的时长提醒主管和自动兜底。保存后立即生效，正在等待的客户也按新时长算。">
       {!editable && <Notice tone="neutral">只有带客服管理修改权限的超级管理员能改。</Notice>}
       {pending && <Notice tone="warn" title="上次保存结果未知">

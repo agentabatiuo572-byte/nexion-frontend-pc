@@ -569,7 +569,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
     conditionText: dimension.conditionText, cond: dimension.conditionText, action: dimension.action, act: dimension.action,
     priority: dimension.priority!, version: dimension.version!, state: "active", builtIn: false });
   return <div className="k3-page">
-    <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。"
+    <PageHeader pageId="K3" title="提现风险规则" summary="维护提现检查条件和命中后的处置。" align="summary"
       meta={readDenied ? undefined : <span className="rd-toolbar">
         {readAt && healthy ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reload().catch(() => undefined)} loading={ctx.contentLoading}>刷新</Button>
@@ -612,7 +612,7 @@ export function K3Rules({ ctx }: { ctx: KCtx }) {
           const investigate = group.investigate.length > 0;
           const absent = !group.rules.length && !investigate;
           return <Stat key={group.name} label={group.name} value={investigate ? "待核查" : absent ? "待配置" : fmt(group.rules.length)} unit={!investigate && !absent ? "条生效规则" : undefined}
-            icon={investigate || absent ? ShieldAlert : DIM_ICON[group.name]} tone={investigate || absent ? "warn" : "neutral"} surface={investigate || absent ? "warn" : undefined}
+            tone={investigate || absent ? "warn" : "neutral"} surface={investigate || absent ? "warn" : undefined}
             explain={group.name === "金额" ? <><p>按单笔金额比较，阈值显示为 USD。</p><p>引擎按收到的数值判断，不换汇。</p></> : group.name === "速度" ? "滚动24小时次数或金额任一满足即命中；线上计入本次提交。" : group.name === "新账户" ? "按注册天数及边界判断；0天是合法值。" : "按内部标记、第三方评分或两者组合判断；第三方不可用不当作放行。"}>
             <p className="k3-cover-summary">{investigate ? "存在需要核查的生效规则，暂不计入正常检查" : absent ? "还没有生效规则，这类提现不会被检查" : `${invalidActive ? "规则已配置 · 当前评估待核查" : "已参与检查"} · 含${[...new Set(group.rules.map((rule) => ACTION_LABELS[rule.action]))].join("、")}`}</p>
             <div className="k3-cover-actions">{absent && canCreate && <Button size="sm" disabledReason={blocked("create")} onClick={() => openWrite("create", undefined, group.name)}><Plus size={14} />新建规则</Button>}

@@ -14,7 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { AlertTriangle, Clock3, Coins, Gift, ListChecks, Lock, LockOpen, Network, RefreshCw, ShieldAlert, ShieldCheck, SlidersHorizontal, Snowflake, Users, type LucideIcon } from "lucide-react";
 import { ListTime, KeepText,
   BlockState, Button, Cell, Change, ChartLegend, Conclusion, ConfigList, ConfigRow, Decision, DiffField, Explain, Fact, Facts, Field, Figure, FilterBar, FilterField, Fold, InlineMeter, Input, IrreversibleTag, JudgmentPoints, KeyValues,
-  ConflictBar, Modal, Notice, NumberInput, PageHeader, PageTabs, Pager, Panel, RecordList, SectionNav, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useSectionNav,
+  ConflictBar, ListBand, Modal, Notice, NumberInput, PageHeader, PageTabs, Pager, Panel, RecordList, SectionNav, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useSectionNav,
   type ExplainRow, type JudgmentRow, type SectionNavItem, useTabIds
 } from "@/app/components/rd";
 import { fetchK1MultiAccountOverview, K1OutcomeUncertainError, K1RequestError, K1_RELEASE_MODE_VALUES, K1_RELEASE_PARAM_LIMITS, newK1CommandKey, updateK1RegistrationParam } from "@/lib/admin/k-client";
@@ -1820,7 +1820,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
     if (issues.length) rows.push({ label: "账户状态", value: [restricted && `${restricted} 个已受限`, unknown && `${unknown} 个未知`].filter(Boolean).join("，"), state: restricted ? "danger" : "warn", reason: "逐个账户的状态见账户明细。" });
     if (c.reviewNote) rows.push({ label: "复审备注", value: c.reviewNote });
     return (
-      <Panel id={DETAIL_ID} title={`账户组 ${c.id}`} sub={`${c.layerLabel} · ${c.n} 个账户`} icon={Users} tone="role-3" actions={<StatusTag tone={statusTone} explain={statusExplain}>{statusLabel}</StatusTag>}>
+      <Panel id={DETAIL_ID} title={`账户组 ${c.id}`} sub={`${c.layerLabel} · ${c.n} 个账户`} actions={<StatusTag tone={statusTone} explain={statusExplain}>{statusLabel}</StatusTag>}>
         <div className="rd-stack">
           {c.pendingApproval && <Notice tone="warn" title="这组已有待审批操作"><PendingClusterApproval approval={c.pendingApproval} />审批结束后才能再次处置或修改备注。</Notice>}
           {legacyProposals.length > 0 && <Notice tone="warn" title="原提交结果未知" action={canQueryProposal && <Button size="sm" loading={checking === c.id} onClick={() => void recoverLegacyProposal()}>找回提交结果</Button>}>这组账户的原提交结果仍待核对。状态变化不代表原操作已结束。{!canQueryProposal && "请有操作记录读取权限的同事核对。"}</Notice>}
@@ -1837,10 +1837,10 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
           )}
           <JudgmentPoints rows={rows} />
           <div className="rd-stack">
-            <Fold inset icon={Network} tone="risk" title="关系图" explain={c.edges.length ? "线越粗、关联越强" : undefined} summary={c.edges.length ? `${shown} 个账户，${c.edges.length} 条关联${hidden ? `，${hidden} 个未画出` : ""}` : "暂无可展示关联边"}>
+            <Fold inset title="关系图" explain={c.edges.length ? "线越粗、关联越强" : undefined} summary={c.edges.length ? `${shown} 个账户，${c.edges.length} 条关联${hidden ? `，${hidden} 个未画出` : ""}` : "暂无可展示关联边"}>
               <ClusterGraph c={c} />
             </Fold>
-            <Fold inset icon={Users} tone="users" title="账户明细"
+            <Fold inset title="账户明细"
               alert={restricted > 0 || unknown > 0}
               alertTone={restricted ? "danger" : "warn"}
               summary={`${c.nodes.length} 个账户${restricted ? `，${restricted} 个已受限` : ""}${unknown ? `，${unknown} 个状态未知` : ""}${missing > 0 ? `，${missing} 个读不到` : ""}`}>
@@ -1850,7 +1850,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                 status: <StatusTag tone={isRestrictedStatus(n[5]) ? "danger" : isUnknownStatus(n[5]) ? "done" : "ok"}>{accountStatusLabel(n[5])}</StatusTag>,
               }))} />
             </Fold>
-            <Fold inset icon={Gift} tone="risk" title="新人礼重复发放检测"
+            <Fold inset title="新人礼重复发放检测"
               alert={!c.gifts.length || openGifts > 0}
               summary={c.gifts.length ? `${c.gifts.length} 条${openGifts ? `，${openGifts} 条要处理` : "，都已拦截或处置"}` : "读不到记录"}>
               {c.gifts.length
@@ -1868,7 +1868,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
 
   return (
     <>
-      <PageHeader pageId="K1" title="多账户风险排查" summary="找出可能是同一人的账户，判断后处置。" guideContent={getCustomerPhonePageGuide("K1", customerFilter.mode)}
+      <PageHeader pageId="K1" title="多账户风险排查" summary="找出可能是同一人的账户，判断后处置。" align="summary" guideContent={getCustomerPhonePageGuide("K1", customerFilter.mode)}
         meta={<span className="rd-toolbar">
           {shownReadAt && <span>{shownReadAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content={tab === "earnings" ? "打开和点「刷新」时加载，不自动刷新。" : <>打开和点「刷新」时加载，不自动刷新。<br />上次成功检查 {overview?.lastSuccessfulCheckAt ? formatBusinessTimeCompact(overview.lastSuccessfulCheckAt, "—") : "暂无成功检查记录"}</>} /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading || protectedEntriesLoading} onClick={() => { reloadOverview(); void refreshProtectedEntries(); if (hasEarningsFilter) void refreshPendingEntries(); }}>刷新</Button>
@@ -1956,17 +1956,47 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
         <>
           {overviewReady && conclusion}
           {overviewReady && (
-          <StatBand label="关联账户组概况">
-            <Stat tone="role-3" icon={Users} label="监控中的关联账户组" value={statText("activeClusters")} unit="组" sub={`涉及 ${statText("flaggedAccounts")} 个账户`}
-              explain="全部账户组里，还没判定为正常、也没解除的组。不随下面的筛选变。" />
-            <Stat icon={ShieldAlert} iconTone={Number(stats.highClusters) > 0 ? "warn" : "role-other"} label="高风险账户组" value={statText("highClusters")} unit="组" sub={`建议冻结的关联程度 ${formatThreshold(freezeSuggestThreshold)}（0–1 分）`}
-              explain="待判定或可疑、达到建议冻结的关联程度的组。这只是建议，不会自动冻结。" />
-            <Stat tone={Number(stats.frozenClusters) > 0 ? "warn" : undefined} icon={Snowflake} label="已冻结账户组" value={statText("frozenClusters")} unit="组" sub={`共 ${statText("frozenAccounts")} 个账户`} />
-            <Stat tone="role-1" icon={Gift} label="新人礼拦截" value={statKnown("giftBlockedUsd") ? `$${statText("giftBlockedUsd")}` : "—"} sub={statKnown("giftBlockedCnt") ? `${statText("giftBlockedCnt")} 笔重复领取被拦下` : "还没有这项数据，不是 0"}
-              explain={statKnown("giftBlockedUsd") ? undefined : "重复领取被拦下的新人礼金额和笔数，系统还没有这项统计；其他三个数是真实读到的。「异常套利与刷量排查」的「已拦截新人礼」数的是处置条数，不是同一个数。"} />
-          </StatBand>
+          <ListBand label="关联账户组概况" mode="summary" items={[
+            {
+              key: "activeClusters",
+              label: "监控中的关联账户组",
+              dot: "neutral",
+              value: statText("activeClusters"),
+              unit: "组",
+              sub: `涉及 ${statText("flaggedAccounts")} 个账户`,
+              explain: { label: "监控中的关联账户组的说明", content: "全部账户组里，还没判定为正常、也没解除的组。不随下面的筛选变。" },
+            },
+            {
+              key: "highClusters",
+              label: "高风险账户组",
+              dot: Number(stats.highClusters) > 0 ? "warn" : "neutral",
+              tone: Number(stats.highClusters) > 0 ? "warn" : "neutral",
+              value: statText("highClusters"),
+              unit: "组",
+              sub: `建议冻结的关联程度 ${formatThreshold(freezeSuggestThreshold)}（0–1 分）`,
+              explain: { label: "高风险账户组的说明", content: "待判定或可疑、达到建议冻结的关联程度的组。这只是建议，不会自动冻结。" },
+            },
+            {
+              key: "frozenClusters",
+              label: "已冻结账户组",
+              dot: Number(stats.frozenClusters) > 0 ? "warn" : "neutral",
+              tone: Number(stats.frozenClusters) > 0 ? "warn" : "neutral",
+              value: statText("frozenClusters"),
+              unit: "组",
+              sub: `共 ${statText("frozenAccounts")} 个账户`,
+            },
+            {
+              key: "giftBlockedUsd",
+              label: "新人礼拦截",
+              dot: "neutral",
+              value: statKnown("giftBlockedUsd") ? `$${statText("giftBlockedUsd")}` : "—",
+              sub: statKnown("giftBlockedCnt") ? `${statText("giftBlockedCnt")} 笔重复领取被拦下` : "还没有这项数据，不是 0",
+              explain: statKnown("giftBlockedUsd") ? undefined : { label: "新人礼拦截的说明", content: "重复领取被拦下的新人礼金额和笔数，系统还没有这项统计；其他三个数是真实读到的。「异常套利与刷量排查」的「已拦截新人礼」数的是处置条数，不是同一个数。" },
+            },
+          ]} />
           )}
 
+          {!overviewReady && (
           <FilterBar
             scope={<Segments label="关联依据筛选" value={layer} onChange={(value) => { setLayer(value); setClusterPage(1); }} items={[
               { value: "all", label: "全部" }, { value: "ip", label: "IP" }, { value: "device", label: "设备指纹" }, { value: "payment", label: "支付工具" },
@@ -1979,9 +2009,22 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
               { value: "all", label: "全部状态" }, { value: "detected", label: "待判定" }, { value: "flagged", label: "可疑" }, { value: "frozen", label: "已冻结" }, { value: "released", label: "已解除" }, { value: "cleared", label: "正常" },
             ]} /></FilterField>
           </FilterBar>
+          )}
 
           {overviewReady ? <div className={clusters.length ? "rd-split" : undefined} data-detail={clusters.length ? "" : undefined}>
-            <Panel title="可能属于同一人的账户" explain={clusters.length ? "点一行看证据和处置" : undefined} icon={Network} tone="role-3" flush>
+            <Panel title="可能属于同一人的账户" explain={clusters.length ? "点一行看证据和处置" : undefined} flush>
+              <FilterBar
+                scope={<Segments label="关联依据筛选" value={layer} onChange={(value) => { setLayer(value); setClusterPage(1); }} items={[
+                  { value: "all", label: "全部" }, { value: "ip", label: "IP" }, { value: "device", label: "设备指纹" }, { value: "payment", label: "支付工具" },
+                ]} />}
+                onClear={clearFilters} canClear={filtered}
+                sort={<FilterField><span className="rd-toolbar"><span className="rd-toolbar-note">排序</span><Select aria-label="关联账户组排序" value={clusterSort} onChange={(value) => { setClusterSort(value as K1ClusterSort); setClusterPage(1); }} options={[
+                  { value: "strength_desc", label: "关联程度" }, { value: "account_desc", label: "关联账户数" },
+                ]} /></span></FilterField>}>
+                <FilterField><Select aria-label="关联账户组状态" value={clusterStatus} onChange={(value) => { setClusterStatusFilter(value as K1ClusterStatusFilter); setClusterPage(1); }} options={[
+                  { value: "all", label: "全部状态" }, { value: "detected", label: "待判定" }, { value: "flagged", label: "可疑" }, { value: "frozen", label: "已冻结" }, { value: "released", label: "已解除" }, { value: "cleared", label: "正常" },
+                ]} /></FilterField>
+              </FilterBar>
               <Table label="关联账户组列表">
                 <thead>
                   <tr>
@@ -2015,22 +2058,22 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
         </>
       )}
 
-      {tab === "earnings" && (<>
-        {earningsCustomerOn && <FilterBar onSubmit={() => {
-          const next = customerFilter.validate();
-          if (!next) return;
-          customerFilter.apply(next);
-          if (!customerFilter.changed) void refreshProtectedEntries();
-        }} querying={protectedEntriesLoading}
-          onClear={customerFilter.clear} canClear={!!customerFilter.value || customerFilter.changed}
-          applied={customerFilterChip(customerFilter)}
-          result={customerFilter.changed ? "条件未应用" : undefined}
-          notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
-          <CustomerFilterField list="K1_PROTECTED_EARNINGS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
-        </FilterBar>}
-        <Panel data-proof="k1-protected-earnings" title="待审核或已锁定的收益" icon={Coins} tone="role-1" flush
+      {tab === "earnings" && (
+        <Panel data-proof="k1-protected-earnings" title="待审核或已锁定的收益" flush
           sub={!earningsStale && protectedEntries.length ? `待审核 ${pendingEntries.length} 笔 · 已锁定 ${lockedEntries} 笔${entriesAtLimit ? ` · 最多显示 ${PROTECTED_ENTRY_LIMIT} 条` : ""} · 时间均为${businessZone().label}` : undefined}
           explain="人工放行要写理由，另一位超级管理员批准后才放行。追回过的，金额下面写原金额和已追回。">
+          {earningsCustomerOn && <FilterBar onSubmit={() => {
+            const next = customerFilter.validate();
+            if (!next) return;
+            customerFilter.apply(next);
+            if (!customerFilter.changed) void refreshProtectedEntries();
+          }} querying={protectedEntriesLoading}
+            onClear={customerFilter.clear} canClear={!!customerFilter.value || customerFilter.changed}
+            applied={customerFilterChip(customerFilter)}
+            result={customerFilter.changed ? "条件未应用" : undefined}
+            notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
+            <CustomerFilterField list="K1_PROTECTED_EARNINGS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
+          </FilterBar>}
           {protectedEntriesError && !earningsStale ? (
             <BlockState state="error" title="收益记录加载失败" detail={`${protectedEntriesError}当前不提供人工放行入口。`} onRetry={() => void refreshProtectedEntries()} retrying={protectedEntriesLoading} />
           ) : (
@@ -2078,7 +2121,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
             </Table>
           )}
         </Panel>
-      </>)}
+      )}
 
       {tab === "rules" && (overviewReady ? (
         <>
@@ -2088,7 +2131,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
               <SectionNav label="本页分组" items={sections} nav={nav} />
             </div>
             <div className="rd-config-groups">
-              <Panel id={nav.anchor("risk")} title="风险判断标准" icon={ShieldAlert} tone="role-4"
+              <Panel id={nav.anchor("risk")} title="风险判断标准"
                 explain="决定哪些账户算同一组；成组后这组不能提现、新增收益锁定。这里的修改保存后立即生效，不走审批。">
                 <ConfigList>
                   {params.map((p) => (
@@ -2098,7 +2141,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                 </ConfigList>
               </Panel>
 
-              <Panel id={nav.anchor("registration")} title="注册防刷与新人礼" icon={Gift} tone="role-3">
+              <Panel id={nav.anchor("registration")} title="注册防刷与新人礼">
                 {overviewReady.registrationParams.length ? <ConfigList>
                   {overviewReady.registrationParams.map((param) => <ConfigRow key={param.key} name={param.name} what={h5ParamDesc(param.desc, param.unit)} value={h5ParamValue(param.value, param.unit)}
                     action={param.writable ? paramAction(param.name, blockedBy("param", param.key), () => ctx.openActionConfirm({
@@ -2118,7 +2161,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
               </Panel>
 
               {/* 收益审核规则与账户组处置分开。 */}
-              <Panel id={nav.anchor("earnings")} title="关联账户的收益审核规则" icon={Coins} tone="role-1" explain="决定新增收益怎么处理；人数达到锁定起点的组也不能提现。收紧保存后立即生效；放宽要另一位超级管理员批准后才生效。">
+              <Panel id={nav.anchor("earnings")} title="关联账户的收益审核规则" explain="决定新增收益怎么处理；人数达到锁定起点的组也不能提现。收紧保存后立即生效；放宽要另一位超级管理员批准后才生效。">
                 {overviewReady.releaseParams.length > 0 ? (
                   <div className="rd-stack" data-proof="k1-risk-release-params">
                     <ConfigList>
@@ -2149,7 +2192,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                 )}
               </Panel>
 
-              <Panel id={nav.anchor("whitelist")} title="IP 允许名单" explain="名单内的网段不再按 IP 检测，设备和支付工具照常；已有的组不会自动解除。新增、重新启用或延长有效期时检查兑付覆盖率，低于红线或读不到时不能保存；移除不查。" icon={ListChecks} tone="role-2" flush
+              <Panel id={nav.anchor("whitelist")} title="IP 允许名单" explain="名单内的网段不再按 IP 检测，设备和支付工具照常；已有的组不会自动解除。新增、重新启用或延长有效期时检查兑付覆盖率，低于红线或读不到时不能保存；移除不查。" flush
                 actions={canWrite && <Button size="sm" onClick={addWl}>+ 添加允许名单</Button>}>
                 <Table label="IP 允许名单">
                   <thead><tr><Th>IP / 网段</Th><Th>备注</Th><Th>添加人</Th><Th>失效时间</Th><Th align="right">操作</Th></tr></thead>

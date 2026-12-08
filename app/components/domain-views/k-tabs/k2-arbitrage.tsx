@@ -836,7 +836,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
   const reload = () => void ctx.reloadKRisk().catch(() => undefined);
   const canAnyWrite = canWrite || canFlag || canFreeze || canBlockGift || canBoardFlag;
   const header = (
-    <PageHeader pageId="K2" title="异常套利与刷量排查" summary="查四类薅羊毛命中，核对证据后处置。"
+    <PageHeader pageId="K2" title="异常套利与刷量排查" summary="查四类薅羊毛命中，核对证据后处置。" align="summary"
       meta={<span className="rd-toolbar">
         {readAt && overview && !ctx.contentError ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开这页时先按检测线重算一遍命中；打开和点「刷新」时加载，不自动刷新。" /></span> : null}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading && Boolean(overview)} onClick={reload}>刷新</Button>
@@ -1032,7 +1032,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
       </StatBand>
 
       {current && ui && (
-        <Panel {...tabIds.panel(current.view.key)} title={ui.name} icon={ui.icon} tone="role-3" sub={panelSub} flush
+        <Panel {...tabIds.panel(current.view.key)} title={ui.name} sub={panelSub} flush
           explain={<><p>{ui.what}</p><p>{ui.measure}</p><p>风险等级：{ui.levelRule}</p><p>全部命中一次读出，不分页；待处置的排前面，等级高的在上。</p></>}>
           <Table label={`${ui.name}命中`} className="k2-hits" data-view={current.view.key}>
             <thead>
@@ -1061,7 +1061,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
         </Panel>
       )}
 
-      <Fold title="检测参数" icon={SlidersHorizontal} tone="role-4" open={paramsOpen} onOpenChange={setParamsOpen}
+      <Fold title="检测参数" open={paramsOpen} onOpenChange={setParamsOpen}
         summary={`${detectionParams.length} 项检测线 · ${OTP_GATE_PARAMS.length} 项验证码与滑块`}
         explain="检测线决定哪些记录算异常，保存后下一次检测起按新值重算。验证码与滑块是注册、登录、找回密码共用的发码限制：已正式配置的保存后立即生效；还没正式配置的，首次配置要另一位超级管理员批准。">
         <div className="k2-param-groups">
