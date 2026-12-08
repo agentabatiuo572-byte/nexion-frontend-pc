@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 今日概览（首页 /）。「今天」面板：结论句是头，下面是要处理的事和资金安全；再下面是经营数据；其余收进 5 行带结论的折叠摘要。
+ * 今日概览（首页 /）。「今天」面板：结论句是头，下面是要处理的事和资金安全；再下面是经营数据；其余五块为常开卡片。
  * 一屏只有一条结论横幅（VS-23）：资金告警把可覆盖天数和建议并进这一句，不再另起一条。
  * 所有运营角色都能进，每块看自己的读权限，没有权限的块不出现、不发请求（重构说明 5.7）。
  * 每块各自加载、各自报错，一块失败不挡别的块（5.6）。业务处理跳业务页；资金快照导出先登记理由再下载。
@@ -17,7 +17,7 @@ import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
 import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
 import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks } from "@/lib/admin/b0-access";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
-import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0PromotionUnfulfilled, fetchB0ReferralPending } from "@/lib/admin/b0-client";
+import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0Kpis, fetchB0PromotionUnfulfilled, fetchB0Redemption, fetchB0ReferralPending } from "@/lib/admin/b0-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { fetchB2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import { fetchB2Reserve } from "@/lib/admin/b2-client";
@@ -42,7 +42,7 @@ import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatus
 import { homeBusinessData } from "./command-center/home-business-data";
 import { HomeHeaderMeta } from "./command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "./command-center/home-links";
-import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, useFoldChoices } from "./command-center/folds";
+import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold } from "./command-center/folds";
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
@@ -111,6 +111,8 @@ export default function CommandCenter() {
   const referralRewards = useBlock(fetchB0ReferralPending, blocks.referralRewards, refreshKey);
   const promotionRewards = useBlock(fetchB0PromotionUnfulfilled, blocks.promotionRewards, refreshKey);
   const topup = useBlock(fetchD1TopupOverview, blocks.topup, refreshKey);
+  const redemption = useBlock(fetchB0Redemption, blocks.redemption, refreshKey);
+  const kpis = useBlock(fetchB0Kpis, blocks.kpi, refreshKey);
   const approvals = useBlock(fetchA2Overview, canReadApprovals, refreshKey);
   // 待审核按提现读权读：提现审核页可达时写在待处理，不可达时写在提现卡上，都要有这个数。
   const reviewPending = useBlock(countReviewPending, blocks.withdrawals, refreshKey);
@@ -239,16 +241,14 @@ export default function CommandCenter() {
     }
   };
 
-  const folds = useFoldChoices(session?.adminId);
   const pressure = pressureLevel(fundReady ? ledger : null, fundReady ? riskRadar : null);
-  // 读取失败由结论句说一次，折叠不再上色展开（VS-107）；风险真的到线才默认展开。
+  // 读取失败由结论句和卡内各自说，异常边只在数据就绪且真的到线/有关停时上色（VS-107）。
   const riskAlert = (fundReady && availableGates(riskRadar).some((gate) => !gate.on)) || pressure.worst !== "ok";
   const fundAlert = level !== "ok";
 
   const foldsRef = useRef<HTMLDivElement>(null);
-  const openFold = (fold: string, anchor: string) => {
-    folds.setOpen(fold, true);
-    window.setTimeout(() => foldsRef.current?.querySelector(`[data-fold="${anchor}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 0);
+  const scrollToRisk = () => {
+    foldsRef.current?.querySelector('[data-fold="risk"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
   // 没有到期时后端给占位值 999，不能直接显示；有到期时天数可以比 999 大。
@@ -308,7 +308,7 @@ export default function CommandCenter() {
     : sentence.aboutFund && reach(RESERVE_PAGE)
       ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={RESERVE_PAGE} prefetch={false}><span className="rd-btn-face">查看资金与应付款总览 →</span></Link>
       : sentence.aboutRisk
-        ? <Button onClick={() => openFold("risk", "risk")}>查看风险与开关</Button>
+        ? <Button onClick={scrollToRisk}>查看风险与开关</Button>
         : sentence.aboutRiskFeed
           ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_FROM_HOME} prefetch={false}><span className="rd-btn-face">查看风险提醒 →</span></Link>
           : undefined;
@@ -325,7 +325,7 @@ export default function CommandCenter() {
   ) : reserve.error ? (
     <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserve.reload} /></>} />
   ) : fundReady ? (
-    <HomeFund text={fundText} explain={<>{fundExplain} 展开下面的「资金明细」看数。</>} />
+    <HomeFund text={fundText} explain={<>{fundExplain} 在下面「资金明细」看数。</>} />
   ) : (
     <HomeFund text="正在加载资金安全…" />
   );
@@ -363,7 +363,7 @@ export default function CommandCenter() {
       <PageHeader
         pageId="B0"
         title="今日概览"
-        guideContent={getB0PageGuide(blocks.netFlow, showBusiness, showCurrent)}
+        guideContent={getB0PageGuide(blocks.netFlow, showBusiness, showCurrent, blocks.fund, blocks.funnel)}
         actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
           <HomeHeaderMeta
@@ -434,43 +434,35 @@ export default function CommandCenter() {
         ) : undefined}
       />
 
-      <div className="cc-folds" ref={foldsRef}>
-        {blocks.fund && (
-          <div data-fold="fund">
+      {(blocks.fund || blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals || blocks.funnel || blocks.newUsers || blocks.kpi) && (
+        <div className="fz" ref={foldsRef}>
+          {blocks.fund && (
             <FundFold
               ledger={fundReady ? ledger : null}
               liquidity={fundReady ? liquidity : null}
               error={bDomain.error}
               retrying={bDomain.loading}
-              onRetry={sentence.fundFailed ? undefined : () => void bDomain.reload()}
+              onRetry={() => void bDomain.reload()}
               alert={fundAlert}
               level={level}
               clock={clock}
               reach={reach}
               linkInBrief={sentence.aboutFund}
-              open={folds.isOpen("fund", fundAlert)}
-              onOpenChange={(open) => folds.setOpen("fund", open)}
             />
-          </div>
-        )}
-        {blocks.fund && (
-          <div data-fold="risk">
+          )}
+          {blocks.fund && (
             <RiskFold
               ledger={fundReady ? ledger : null}
               risk={fundReady ? riskRadar : null}
               error={bDomain.error}
               retrying={bDomain.loading}
-              onRetry={sentence.fundFailed ? undefined : () => void bDomain.reload()}
+              onRetry={() => void bDomain.reload()}
               alert={riskAlert}
               reach={reach}
               linkInBrief={sentence.aboutSwitch}
-              open={folds.isOpen("risk", riskAlert)}
-              onOpenChange={(open) => folds.setOpen("risk", open)}
             />
-          </div>
-        )}
-        {(blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals) && (
-          <div data-fold="flow">
+          )}
+          {(blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals) && (
             <FlowFold
               blocks={blocks}
               history={flows.data}
@@ -482,28 +474,31 @@ export default function CommandCenter() {
               summaryError={business.error || null}
               summaryLoading={business.loading}
               onRetrySummary={business.reload}
+              inTransitSnapshot={business.data?.today.blocks.withdrawals?.inTransit ?? null}
               topup={topup}
               topupOnCard={blocks.deposits && !business.error}
+              redemption={redemption}
               netFlow24h={fundReady ? ledger.netFlow24hUsd : null}
-              clock={clock}
-              refreshKey={refreshKey}
               reach={reach}
-              open={folds.isOpen("flow")}
-              onOpenChange={(open) => folds.setOpen("flow", open)}
             />
-          </div>
-        )}
-        {(blocks.funnel || blocks.newUsers) && (
-          <div data-fold="funnel">
-            <FunnelFold funnel={blocks.funnel} period={shownPeriod} registrations={business.data?.[shownPeriod].blocks.registrations ?? null} refreshKey={refreshKey} reach={reach} open={folds.isOpen("funnel")} onOpenChange={(open) => folds.setOpen("funnel", open)} />
-          </div>
-        )}
-        {blocks.kpi && (
-          <div data-fold="kpi">
-            <KpiFold refreshKey={refreshKey} reach={reach} open={folds.isOpen("kpi")} onOpenChange={(open) => folds.setOpen("kpi", open)} />
-          </div>
-        )}
-      </div>
+          )}
+          {(blocks.funnel || blocks.newUsers) && (
+            <FunnelFold
+              funnel={blocks.funnel}
+              newUsers={blocks.newUsers}
+              period={shownPeriod}
+              registrations={business.data?.[shownPeriod].blocks.registrations ?? null}
+              monthRegistrations={business.data?.month.blocks.registrations ?? null}
+              asOfDate={business.data?.[shownPeriod].asOf ?? business.data?.month.asOf ?? null}
+              businessError={business.error || null}
+              businessLoading={business.loading}
+              onRetryBusiness={business.reload}
+              reach={reach}
+            />
+          )}
+          {blocks.kpi && <KpiFold kpis={kpis} reach={reach} />}
+        </div>
+      )}
       {canExport && exportConfirm && exportConfirm.adminId === session?.adminId && (
         <OperationConfirmModal
           briefKind="export"

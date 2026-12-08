@@ -201,7 +201,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
   onRetry: () => void;
   /** 账号能看哪几项（合同第 1 条）。只有入金或只有提现时只画那一条，不画净入金和比例条。 */
   show: { deposits: boolean; withdrawals: boolean; sales: boolean; newUsers: boolean; activeUsers: boolean };
-  /** 有 overview_b2_read：问号里指路「资金进出」里的储备账净流入。 */
+  /** 有 overview_b2_read：问号里指路「资金进出」里的储备账今日净变动。 */
   reserveFlowsBelow: boolean;
   /** 指标的去处（home-links）；目标不可达的不传，那一块不可点。 */
   hrefs?: Partial<Record<"deposits" | "withdrawals" | "net" | "sales" | "registrations" | "active", string>>;
@@ -223,7 +223,7 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
     <>
       <p>今日、本周、本月从这一期第一天 0 点算到现在，{data?.comparisonEndsAtMonthEnd ? "和上月比" : "和上一期同样长的一段比"}{data?.compareWindow ? `，这次比的是 ${data.compareWindow}` : ""}{data?.comparisonEndsAtMonthEnd ? "；上月没有这么多天，比到上月月末为止" : ""}。只写涨跌，不分好坏。上一期为 0 时写「为 0」，不算百分比；上一期算不出时写「无可比数据」，不当 0。</p>
       <p>「全部」从统计起点算到最近一次按天汇总，不对比。测试账号都不算。</p>
-      {both && <p>净入金是入金总额减提现总额，不算储备流入，也不等于银行现金净变化{reserveFlowsBelow ? "。储备账的净流入在下面「资金进出」里" : ""}。</p>}
+      {both && <p>净入金是入金总额减提现总额，不算储备流入，也不等于银行现金净变化{reserveFlowsBelow ? "。储备账今日净变动在下面「资金进出」里" : ""}。</p>}
     </>
   );
 

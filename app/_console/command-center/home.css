@@ -308,10 +308,3 @@ a.hm-stk:hover, .hm-stk[data-stretch]:hover { background: var(--rd-surface-hover
   .hm-stk > .hm-num { order: 3; margin-top: auto; }  /* 副行一行或两行，三张卡的数字都落在底边，底线对齐 */
   .hm-stk > .hm-chev { position: absolute; right: 10px; top: 12px; }
 }
-
-/* ───── 首屏以下的折叠区：和 v3.1 卡片同一套底色、细边和圆角（只在这一页） ───── */
-.hm-page .cc-folds .rd-fold { background: var(--rd-surface); border-radius: var(--rd-r-tile); box-shadow: inset 0 0 0 1px var(--rd-border); }
-.hm-page .cc-folds .rd-fold > summary { min-height: 52px; }
-.hm-page .cc-folds .rd-fold-chevron { order: 9; margin-left: auto; transform: rotate(90deg); }
-.hm-page .cc-folds .rd-fold[open] > summary .rd-fold-chevron { transform: rotate(-90deg); }
-.hm-page .cc-folds .rd-fold-summary { margin-left: 4px; text-align: left; }

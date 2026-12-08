@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
 import { Explain } from "@/app/components/rd";
 
 /** 资金安全一句的问号（待处理头部右侧）。 */
-export const FUND_EXPLAIN = "取两样里更差的：覆盖率（储备 ÷ 应付款）和可覆盖天数（储备 ÷ 未来 7 天日均到期金额）。展开下面的「资金明细」看数。";
+export const FUND_EXPLAIN = "取两样里更差的：覆盖率（储备 ÷ 应付款）和可覆盖天数（储备 ÷ 未来 7 天日均到期金额）。在下面「资金明细」看数。";
 
 export function HomeHeaderMeta({ phase, phaseHref, clock, zone, refresh }: { phase?: string | null; phaseHref?: string; clock: string | null; zone: string; refresh: ReactNode }) {
   return (

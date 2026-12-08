@@ -1,14 +1,14 @@
 "use client";
 
 /**
- * 今日概览首屏的开发预览：用设计稿样本（fixtures.ts）渲染首页四块，供和设计稿同宽截图对比。
+ * 今日概览的开发预览：用设计稿样本（fixtures.ts + folds-fixtures.ts）渲染首屏四块和下方五张常开卡片，供和设计稿同宽截图对比。
  * 只在开发环境出现（page.tsx 在生产 notFound，外壳在 shell-switch.tsx 只对开发环境放行这条路径）。
- * 网址参数：state 取 fixtures.ts 的样本名，period 分 today/week/month/all，theme 分 light/dark。
+ * 网址参数：state 取样本名，period 分 today/week/month/all，theme 分 light/dark。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "next/navigation";
-import { ArrowLeftRight, Download, RefreshCw, ShieldCheck, Target, Users, Wallet } from "lucide-react";
-import { Button, Fold, PageHeader, RdPage } from "@/app/components/rd";
+import { Download, RefreshCw } from "lucide-react";
+import { Button, PageHeader, RdPage } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, canReadHomeDailyReport, type B0Blocks } from "@/lib/admin/b0-access";
@@ -21,10 +21,13 @@ import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard, type HomeBusinessData, type HomeYesterday } from "@/app/_console/command-center/home";
 import { FUND_EXPLAIN, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "@/app/_console/command-center/home-links";
+import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold } from "@/app/_console/command-center/folds";
 import type { PendingFailure, PendingRow } from "@/app/_console/command-center/pending";
 import { usePeriodChoice } from "@/app/_console/command-center/period";
+import { fundLevel } from "@/app/_console/command-center/status";
 import type { Block } from "@/app/_console/command-center/use-block";
 import { HOME_FIXTURES } from "./fixtures";
+import { ALERT_FOLDS, LOW_FOLDS, PEAK_FOLDS, type FoldsFixture } from "./folds-fixtures";
 
 type Flow = { amt: string; prev: string | null; count: number };
 type Period = {
@@ -53,25 +56,67 @@ type Variant = {
   separateStockReads?: boolean;
   deviceError?: string;
   promotionError?: string;
+  foldsKind?: "peak" | "low" | "alert";
+  initialFunnelRead?: boolean;
+  fundError?: string;
+  redemptionError?: string;
+  kpiDenied?: boolean;
 };
 type Root = { shell: { operator: string; phase: string }; states: Record<string, State>; variants: Record<string, Variant> };
 const FX = HOME_FIXTURES as unknown as Root;
 
-const STATES = [...Object.keys(FX.states), ...Object.keys(FX.variants)];
 const PREVIEW_AUTHORITIES = [
-  "finance_d1_read", "finance_d2_read", "overview_b1_read", "overview_b2_read", "overview_b3_read", "overview_b0_export",
+  "finance_d1_read", "finance_d2_read", "finance_d3_read",
+  "overview_b1_read", "overview_b2_read", "overview_b3_read", "overview_b5_read", "overview_b0_export",
+  "emergency_j1_read", "risk_k4_read",
   "device_e4_read", "device_e5_read", "user_c1_read", "bi_l1_read", "bi_l2_read", "bi_l3_read",
   "finprod_g2_read", "growth_h8_read", "growth_promotion_read", "platform_a2_read", "service_m1_read",
 ];
 
+const EXTRA_VARIANTS: Record<string, Variant> = {
+  blocks3: {
+    base: "data",
+    authorities: PREVIEW_AUTHORITIES.filter((code) => code !== "overview_b1_read"),
+  },
+  blocks1: {
+    base: "data",
+    authorities: ["user_c1_read", "overview_b3_read"],
+    b6Menu: false,
+  },
+  funnel: {
+    base: "data",
+    initialFunnelRead: true,
+  },
+  alert: {
+    base: "data",
+    foldsKind: "alert",
+  },
+  "fold-errors": {
+    base: "data",
+    fundError: "服务暂时不可用，请稍后重试。",
+    redemptionError: "服务暂时不可用，请稍后重试。",
+    kpiDenied: true,
+  },
+};
+
+const ALL_VARIANTS: Record<string, Variant> = { ...FX.variants, ...EXTRA_VARIANTS };
+const STATES = [...Object.keys(FX.states), ...Object.keys(ALL_VARIANTS)];
+
 function dataset(name: string): State {
   if (FX.states[name]) return FX.states[name];
-  const variant = FX.variants[name];
+  const variant = ALL_VARIANTS[name];
   return { ...FX.states[variant.base], ...variant.state } as State;
 }
+
+function foldsDataset(name: string, variant?: Variant): FoldsFixture {
+  if (variant?.foldsKind === "alert") return ALERT_FOLDS;
+  if (variant?.foldsKind === "low" || name === "zero" || variant?.base === "zero") return LOW_FOLDS;
+  return PEAK_FOLDS;
+}
+
 const mmdd = (date: string) => (/^\d{4}-/.test(date) ? date.slice(5) : date);
-function fixtureRead<T>(data: T, readAt: number, error: string | null, reload: () => void): Block<T> {
-  return { data: error ? null : data, error, loading: false, readAt: error ? null : readAt, reload };
+function fixtureRead<T>(data: T, readAt: number, error: string | null, reload: () => void, denied?: boolean): Block<T> {
+  return { data: error ? null : data, error, denied, loading: false, readAt: error ? null : readAt, reload };
 }
 
 function businessData(state: State, period: B0SummaryPeriod, blocks: B0Blocks): HomeBusinessData {
@@ -118,7 +163,8 @@ export function HomePreview() {
 function PreviewSample({ stateName }: { stateName: string }) {
   const { period, setPeriod } = usePeriodChoice();
   const state = dataset(stateName);
-  const variant = FX.variants[stateName];
+  const variant = ALL_VARIANTS[stateName];
+  const foldsData = foldsDataset(stateName, variant);
   const authorities = variant?.authorities ?? PREVIEW_AUTHORITIES;
   const menuCodes = variant?.authorities ? menuCodesFromAuthorities(authorities) : CONSOLE_NAV.flatMap((domain) => domain.l2.map((item) => item.id));
   if (variant?.b6Menu !== false) menuCodes.push("B6");
@@ -139,14 +185,18 @@ function PreviewSample({ stateName }: { stateName: string }) {
   };
 
   const [readAt, setReadAt] = useState(() => Date.parse(`2026-12-07T${state.loaded.split(" ")[0]}:00+08:00`));
-  const [recovered, setRecovered] = useState({ bank: false, devices: false, reserve: false, promotion: false });
+  const [recovered, setRecovered] = useState({ bank: false, devices: false, reserve: false, promotion: false, fund: false, redemption: false });
   const recover = (source: keyof typeof recovered) => setRecovered((current) => ({ ...current, [source]: true }));
   const refresh = () => {
     setReadAt((time) => time + 60_000);
-    setRecovered({ bank: true, devices: true, reserve: true, promotion: true });
+    setRecovered({ bank: true, devices: true, reserve: true, promotion: true, fund: true, redemption: true });
   };
   const clock = businessClock(readAt);
   const deviceError = !recovered.devices ? variant?.deviceError : undefined;
+  const fundError = !recovered.fund ? (variant?.fundError ?? null) : null;
+  const redemptionError = !recovered.redemption ? (variant?.redemptionError ?? null) : null;
+  const kpiError = variant?.kpiDenied ? "没有查看权限" : null;
+
   const rows: (PendingRow | PendingFailure)[] = [];
   for (const [index, item] of state.pending.items.entries()) {
     const path = item.href.split(/[?#]/, 1)[0];
@@ -168,35 +218,79 @@ function PreviewSample({ stateName }: { stateName: string }) {
   const failures = rows.filter((row) => "onRetry" in row).length;
   const countUnknown = Boolean(deviceError);
   const reserveFailure = variant?.reserveError && !recovered.reserve ? { reason: variant.reserveError, onRetry: () => recover("reserve") } : undefined;
-  const fund = blocks.fund && !variant?.reserveError ? <HomeFund text={state.pending.fundSafety} explain={FUND_EXPLAIN} /> : undefined;
+
+  const fundReady = !fundError;
+  const coverage = fundReady ? {
+    ratio: foldsData.ledger.coverageRatio,
+    redline: foldsData.ledger.redlinePct,
+    healthy: foldsData.ledger.healthyPct,
+    breached: foldsData.ledger.redlineBreached,
+  } : null;
+  const level = variant?.reserveError ? "danger" : fundLevel(coverage, null);
+  const pressure = pressureLevel(fundReady ? foldsData.ledger : null, fundReady ? foldsData.riskRadar : null);
+  const riskAlert = (fundReady && availableGates(foldsData.riskRadar).some((gate) => !gate.on)) || pressure.worst !== "ok";
+  const fundAlert = level !== "ok";
+  const showFundLine = blocks.fund && !variant?.reserveError && !fundError && level === "ok";
+  const fund = showFundLine ? <HomeFund text={state.pending.fundSafety} explain={FUND_EXPLAIN} /> : undefined;
+
+  const foldsRef = useRef<HTMLDivElement>(null);
+  const scrollToRisk = () => {
+    foldsRef.current?.querySelector('[data-fold="risk"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+  };
+
   const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
   const showCurrent = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards;
   const otherStockReadAt = variant?.separateStockReads ? readAt - 60_000 : readAt;
   const servicePending = blocks.support ? 15 : 0;
   const c = state.current;
 
+  const topupBlock = fixtureRead(foldsData.topup, readAt, null, refresh);
+  const redemptionBlock = fixtureRead(foldsData.redemption, readAt, redemptionError, () => recover("redemption"));
+  const kpiBlock = fixtureRead(foldsData.kpis, readAt, kpiError, refresh, variant?.kpiDenied);
+  const showFolds = blocks.fund || blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals || blocks.funnel || blocks.newUsers || blocks.kpi;
+
   return (
-    <div className="grid h-screen w-screen overflow-clip" style={{ gridTemplateColumns: "var(--admin-sidebar-w) 1fr", gridTemplateRows: "var(--admin-topbar-h) minmax(0, 1fr)", background: "var(--rd-bg)" }}>
-      <div style={{ gridColumn: 1, gridRow: "1 / span 2", minWidth: 0 }}>
-        <Sidebar role={role} domains={domains} collapsed={false} expanded={["B"]} servicePending={servicePending} />
+    <div className="grid min-h-screen w-full" style={{ gridTemplateColumns: "var(--admin-sidebar-w) minmax(0, 1fr)", gridTemplateRows: "var(--admin-topbar-h) minmax(0, 1fr)", background: "var(--rd-bg)" }}>
+      <div style={{ gridColumn: 1, gridRow: "1 / span 2", minWidth: 0, background: "var(--rd-side-bg)", boxShadow: "inset -1px 0 0 var(--rd-line)" }}>
+        <div style={{ position: "sticky", top: 0, height: "100vh" }}>
+          <Sidebar role={role} domains={domains} collapsed={false} expanded={["B"]} servicePending={servicePending} />
+        </div>
       </div>
       <div style={{ gridColumn: 2, gridRow: 1, minWidth: 0 }}>
         <TopBar role={role} operator={FX.shell.operator} domains={domains} authorities={variant?.authorities ?? []} servicePending={servicePending} />
       </div>
-      <main style={{ gridColumn: 2, gridRow: 2, minWidth: 0, overflowY: "auto", padding: "var(--admin-gutter)" }}>
+      <main style={{ gridColumn: 2, gridRow: 2, minWidth: 0, padding: "var(--admin-gutter)" }}>
         <div className="content-shell">
           <RdPage className="cc hm-page">
             <PageHeader
               pageId="B0"
               title="今日概览"
-              guideContent={getB0PageGuide(blocks.netFlow, blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers,
-                blocks.devices || blocks.withdrawals || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards)}
+              guideContent={getB0PageGuide(
+                blocks.netFlow,
+                showBusiness,
+                showCurrent,
+                blocks.fund,
+                blocks.funnel,
+              )}
               actions={authorities.includes("overview_b0_export") && <Button icon={<Download size={15} aria-hidden />}>导出资金数据</Button>}
-              meta={<HomeHeaderMeta phase={blocks.fund ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>} />}
+              meta={<HomeHeaderMeta phase={blocks.fund && fundReady ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>} />}
             />
-            {variant?.reserveError && <HomeStatusBanner
-              sentence={{ state: "danger", strong: true, aboutFund: true, text: `资金告警：覆盖率跌破红线${recovered.reserve ? "，可覆盖 5 天" : ""}` }}
-              reserveFailure={reserveFailure} />}
+            {variant?.reserveError ? (
+              <HomeStatusBanner
+                sentence={{ state: "danger", strong: true, aboutFund: true, text: `资金告警：覆盖率跌破红线${recovered.reserve ? "，可覆盖 5 天" : ""}` }}
+                reserveFailure={reserveFailure}
+              />
+            ) : fundError ? (
+              <HomeStatusBanner
+                sentence={{ state: "warn", fundFailed: true, text: `资金数据读取失败，状态不确定${rows.length ? `。另有 ${rows.length} 件事要处理` : ""}` }}
+                action={<Button onClick={() => recover("fund")}>重试</Button>}
+              />
+            ) : pressure.worst === "danger" ? (
+              <HomeStatusBanner
+                sentence={{ state: "danger", aboutRisk: true, text: "提现压力到红线，先看风险与开关", explain: "近 24 小时提现申请或待提现总额占储备的比例到了红线。" }}
+                action={<Button onClick={scrollToRisk}>查看风险与开关</Button>}
+              />
+            ) : null}
             <HomeBento
               pendingMode={rows.length ? "busy" : hasPendingSource ? "calm" : "none"}
               business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={businessData(state, period, blocks)} loading={false} error={null} onRetry={refresh} show={show} reserveFlowsBelow={blocks.netFlow}
@@ -212,13 +306,73 @@ function PreviewSample({ stateName }: { stateName: string }) {
                 hrefs={{ devices: homeMetricHref("devices", reach), withdraw: homeSystemWithdrawalsHref(withdrawHref), exchange: homeMetricHref("exchange", reach), reward: homeMetricHref(blocks.referralRewards ? "referral" : "promotion", reach), promotion: homeMetricHref("promotion", reach) }}
               /> : undefined}
             />
-            <div className="cc-folds">
-              {blocks.fund && <Fold icon={Wallet} title="资金明细" summary={variant?.reserveError ? "资金告警，储备不够付应付款，未来 7 天有到期" : "储备多于应付款，未来 7 天有到期"}><span /></Fold>}
-              {blocks.fund && <Fold icon={ShieldCheck} title="风险与开关" summary="5 个业务都开着，没有异常账户"><span /></Fold>}
-              {(blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals) && <Fold icon={ArrowLeftRight} title="资金进出" summary={blocks.netFlow ? "近 8 天流入多于流出" : undefined}><span /></Fold>}
-              {(blocks.funnel || blocks.newUsers) && <Fold icon={Users} title="用户与转化" summary="点开看注册到提现各步人数"><span /></Fold>}
-              {blocks.kpi && <Fold icon={Target} title="关键指标" summary="点开看哪些目标没达到"><span /></Fold>}
-            </div>
+            {showFolds && (
+              <div className="fz" ref={foldsRef}>
+                {blocks.fund && (
+                  <FundFold
+                    ledger={fundReady ? foldsData.ledger : null}
+                    liquidity={fundReady ? foldsData.liquidity : null}
+                    error={fundError}
+                    retrying={false}
+                    onRetry={() => recover("fund")}
+                    alert={fundAlert}
+                    level={level}
+                    clock={clock}
+                    reach={reach}
+                    linkInBrief={Boolean(variant?.reserveError)}
+                  />
+                )}
+                {blocks.fund && (
+                  <RiskFold
+                    ledger={fundReady ? foldsData.ledger : null}
+                    risk={fundReady ? foldsData.riskRadar : null}
+                    error={fundError}
+                    retrying={false}
+                    onRetry={() => recover("fund")}
+                    alert={riskAlert}
+                    reach={reach}
+                  />
+                )}
+                {(blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals) && (
+                  <FlowFold
+                    blocks={blocks}
+                    history={foldsData.history}
+                    historyError={null}
+                    historyRetrying={false}
+                    onRetryHistory={refresh}
+                    period={period}
+                    summary={foldsData.summaries[period]}
+                    summaryError={null}
+                    summaryLoading={false}
+                    onRetrySummary={refresh}
+                    inTransitSnapshot={foldsData.summaries.today.blocks.withdrawals?.inTransit ?? null}
+                    topup={topupBlock}
+                    topupOnCard={blocks.deposits}
+                    redemption={redemptionBlock}
+                    netFlow24h={fundReady ? foldsData.ledger.netFlow24hUsd : null}
+                    reach={reach}
+                  />
+                )}
+                {(blocks.funnel || blocks.newUsers) && (
+                  <FunnelFold
+                    funnel={blocks.funnel}
+                    newUsers={blocks.newUsers}
+                    period={period}
+                    registrations={foldsData.summaries[period].blocks.registrations ?? null}
+                    monthRegistrations={foldsData.summaries.month.blocks.registrations ?? null}
+                    asOfDate={foldsData.summaries[period].asOf}
+                    reach={reach}
+                    previewFunnel={{
+                      initialRead: variant?.initialFunnelRead,
+                      data: foldsData.funnel,
+                      loading: false,
+                      error: null,
+                    }}
+                  />
+                )}
+                {blocks.kpi && <KpiFold kpis={kpiBlock} reach={reach} />}
+              </div>
+            )}
           </RdPage>
         </div>
       </main>
