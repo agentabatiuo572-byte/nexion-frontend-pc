@@ -123,7 +123,7 @@ export function M6Leaderboard() {
   const pendingLocate = useRef<{ identity: string; query: string; clearedSearch: boolean } | undefined>(undefined);
   const locateToast = useRef<string | undefined>(undefined);
   const [photos, setPhotos] = useState<{ key: string; urls: Record<string, string> }>();
-  const [detail, setDetail] = useState<{ version: string; agentId: string; data?: LeaderboardDetail; error?: string }>();
+  const [detail, setDetail] = useState<{ version: string; agentId: string; data?: LeaderboardDetail; error?: string; retryBlocked?: boolean }>();
   const detailAbort = useRef<AbortController | null>(null), detailSequence = useRef(0);
   const closeDetail = () => { detailSequence.current++; detailAbort.current?.abort(); detailAbort.current = null; setDetail(undefined); };
   const resetFirstPage = (text: string) => { setResult(undefined); setPhotos(undefined); closeDetail(); setNotice(text); setQuery(unboundFirstPage); setRefresh(value => value + 1); };
@@ -400,7 +400,7 @@ export function M6Leaderboard() {
       else if (!rereading && liveKey.current === requestKey && versionChanged(cause)) {
         closeDetail(); setResult(undefined); setPhotos(undefined); setFailure({ key: requestKey, text: message(cause), conflict: true });
       }
-      else setDetail({ version, agentId, error: message(cause) });
+      else setDetail({ version, agentId, error: message(cause), retryBlocked: rereading && status(cause) === 409 });
     });
   };
   const customers = (row: SupportBoardRow) => { if (enabled && privateRead && row.canViewCustomers) router.push(`/service/overview?agentId=${encodeURIComponent(row.id)}`); };
@@ -467,6 +467,7 @@ export function M6Leaderboard() {
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
   const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON
     : readFailed ? "榜单没读到，重试成功后才能导出"
+    : data?.refreshFailed ? "最新一版没有发布成功，发布成功后才能导出"
     : data?.stale ? "榜单数据已过期，最新一版发布后才能导出" : undefined);
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
@@ -623,13 +624,13 @@ export function M6Leaderboard() {
         {!conflict && notice && notice !== "正在重新加载…" && <Notice tone={notice === SELECTOR_RECOVERED || notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
         {/* 最新一版没发布成功、上一版还没过时限时也提示（R12）：数据截至在页头。 */}
         {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" loading={reading} onClick={reload}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
-        {conclusion}
+        {!retrying && conclusion}
         {!data && denied ? <BlockState state="denied" title="这个账号不能查看业绩榜"
             detail={<>看榜要有客服工作台或专属会话的查看权限，并且是专属客服、客服主管或超级管理员；需要时联系超级管理员。{landing && landing !== "/service/leaderboard" && <> <Link className="rd-link" href={landing} prefetch={false}>返回有权限的页面</Link></>}</>}
             onRetry={allowed ? reload : undefined} retryLabel="重新核验" />
           : <>
             {/* 这一版不排名次（有数据没核完、或业绩额暂不可用）时不画前三名。 */}
-            {data && !provisional && !perfMissing && <Podium rows={podiumRows} total={data?.podium?.total ?? 0} onOpen={openDetail} onViewAll={viewAll} positiveOnly={rangeAvailable} board={board} participants={data.total}
+            {data && !provisional && !perfMissing && <Podium rows={podiumRows} total={data?.podium?.total ?? 0} onOpen={openDetail} onViewAll={viewAll} viewAllDisabled={rereading} positiveOnly={rangeAvailable} board={board} participants={data.total}
               status={!data ? { kind: "loading" } : { kind: "ready" }} />}
             <div ref={rankingRef} tabIndex={-1} className="m6-ranking-anchor">
               <RankingPanel sub={rangeAvailable && board === "firstPayment" && query.scope === "all" && superAdmin && !!excludedFirstPayments ? `另有 ${excludedFirstPayments} 位客户历史不全，未计入` : undefined} search={<form className="m6-search" role="search" onSubmit={search}>
@@ -655,7 +656,7 @@ export function M6Leaderboard() {
       {visibleDetail && <Drawer open title="公开成绩" explain={`公开成绩只有合计，不含分渠道和客户明细。${board === "customers" && visibleDetail.data?.referenceMonth ? referenceMonthNote(visibleDetail.data.referenceMonth) : ""}`} sub={detailAgent && detailAccount ? <span>{detailAgent.name} · <span className="m6-sub-account">{detailAccount}</span> · {BOARD_LABEL[board]}榜</span> : `${detailAgent?.name ?? "客服"} · ${BOARD_LABEL[board]}榜`} icon={UserRound} onClose={closeDetail}
         nav={{ hasPrev: detailIndex > 0, hasNext: detailIndex >= 0 && detailIndex < rows.length - 1, onPrev: () => { if (detailIndex > 0) openDetail(rows[detailIndex - 1].id); }, onNext: () => { if (detailIndex >= 0 && detailIndex < rows.length - 1) openDetail(rows[detailIndex + 1].id); } }}
         footer={<Decision note={detailRow && !(privateRead && detailRow.canViewCustomers) ? "暂无这位客服的客户明细查看权限。" : undefined}
-          others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
+          others={<><Button onClick={closeDetail}>关闭</Button>{visibleDetail.error && !visibleDetail.retryBlocked && <Button onClick={() => openDetail(visibleDetail.agentId)}>重试</Button>}</>}
           primary={detailRow && privateRead && detailRow.canViewCustomers ? <Button variant="primary" onClick={() => customers(detailRow)}>查看当前绑定客户</Button> : undefined} />}>
         {!visibleDetail.data ? <Notice tone={visibleDetail.error ? "danger" : "progress"} title={visibleDetail.error ? "公开成绩加载失败" : undefined}>{visibleDetail.error ?? "正在加载成绩…"}</Notice>
           : detailRow && <PerformanceBody row={withPhoto(detailRow)} board={board} movement={showMovement} month={rangeAvailable && board !== "customers" ? rangeLabel : visibleDetail.data.referenceMonth ?? ""} perf={detailRow.performance ? leaderboardTotals(detailRow.performance) : perfOf(detailRow.id)}

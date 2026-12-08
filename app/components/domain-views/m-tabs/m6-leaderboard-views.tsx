@@ -145,7 +145,7 @@ export function QualificationTag({ row, always = false }: { row: SupportBoardRow
 /* ---------------- 前三名 ---------------- */
 
 /** 前三名卡只写名次、姓名和组，不写成绩：成绩只在全部排名里写一次（ST-74、DP-61）。 */
-export function Podium({ rows, total, status, onOpen, onViewAll, positiveOnly = false, board, participants = 0 }: {
+export function Podium({ rows, total, status, onOpen, onViewAll, viewAllDisabled, positiveOnly = false, board, participants = 0 }: {
   rows: SupportBoardRow[];
   total: number;
   /** 后端新版：前三名只放成绩大于 0 的人（B260 第 5 条）。旧版照旧。 */
@@ -156,6 +156,7 @@ export function Podium({ rows, total, status, onOpen, onViewAll, positiveOnly = 
   status: { kind: "ready" } | { kind: "loading" };
   onOpen: (id: string) => void;
   onViewAll: () => void;
+  viewAllDisabled: boolean;
 }) {
   const more = rows.length ? Math.max(0, total - rows.length) : 0;
   // 只有 1、2 位成绩大于 0 时，卡片照三张的宽度排，空出来的位置写一句为什么（版面不塌，也不造假卡）；参榜的只有这一两位时也一样（PRD「前三名」，12-08 补定）。
@@ -178,7 +179,7 @@ export function Podium({ rows, total, status, onOpen, onViewAll, positiveOnly = 
       </ol>;
   // 「查看…」放在标题行右侧，不加箭头（VS-06）。
   return <Panel title="前三名" icon={Trophy} tone="role-1" className="m6-podium-panel"
-    actions={more > 0 ? <button type="button" className="rd-link" onClick={onViewAll}>还有 {more} 位并列，查看全部排名</button> : undefined}
+    actions={more > 0 ? <button type="button" className="rd-link" disabled={viewAllDisabled} onClick={onViewAll}>还有 {more} 位并列，查看全部排名</button> : undefined}
     explain={positiveOnly ? "同一版榜单里成绩大于 0 的前三个名次；成绩相同的并列，最多列 4 位。" : "同一版榜单里成绩最好的前三个名次；成绩相同的并列，最多列 4 位。"}>
     {status.kind === "loading" ? <BlockState state="loading" title="正在加载前三名…" />
       // 空着时标题照 PRD 原文，下面一句写下一步（ST-33、DP-42）。
