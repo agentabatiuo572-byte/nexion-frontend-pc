@@ -204,12 +204,19 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
     return <span className="c1-two c1-num"><span className="c1-main">{open}</span>{unknown > 0 && <span className="c1-sub c1-warn">{fmtNum(unknown)} 笔状态未知</span>}</span>;
   }
   const fmt = formatUniformAmount(amount.text, 2);
+  const isEmptyZero = fmt.zero && (count ?? 0) === 0 && unknown === 0;
   // 列表格写已批的短句「另 n 笔未知」（copy.md 01A）：写全「状态未知」这一列要宽 26px，1440 满列会横滚；悬停看全句，资金明细和详情写全。
   const sub = <>{fmtNum(count ?? 0)} 笔{unknown > 0 && <> · <span className="c1-warn" title={`另 ${fmtNum(unknown)} 笔提现状态暂时无法确认，不算进金额`}>另 {fmtNum(unknown)} 笔未知</span></>}</>;
   return (
     <span className="c1-two c1-num c1-flow">
-      <span className="c1-main"><button type="button" className={fmt.zero ? "c1-fund-open rd-weak c1-zero" : "c1-fund-open"} title={`${fmt.full} USDT`} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
-        onClick={(event) => { event.stopPropagation(); onOpen(); }}>{fmt.text}</button></span>
+      <span className="c1-main">
+        {isEmptyZero ? (
+          <span className="rd-weak c1-zero" title={`${fmt.full} USDT`} aria-label={`${fmt.full} USDT`}>{fmt.text}</span>
+        ) : (
+          <button type="button" className={fmt.zero ? "c1-fund-open rd-weak c1-zero" : "c1-fund-open"} title={`${fmt.full} USDT`} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
+            onClick={(event) => { event.stopPropagation(); onOpen(); }}>{fmt.text}</button>
+        )}
+      </span>
       <span className="c1-sub">{sub}</span>
     </span>
   );
