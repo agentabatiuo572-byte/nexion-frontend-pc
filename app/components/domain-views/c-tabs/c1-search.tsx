@@ -444,6 +444,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 带在线条件进页时，先辨认旧后端。已知接口读取失败仍允许按在线条件查名单。
   const presenceWaiting = !!selectedPresence && presenceSummaryState.status === "loading";
   const activePresence = presenceSupported && !presenceWaiting ? selectedPresence : undefined;
+  const includeRobots = applied.includeRobots && !activePresence;
   const appliedQuery = exportQueryOf(applied, activePresence);
   const [exportCount, setExportCount] = useState<{ key: string; total: number } | null>(null);
   // 导出用的真人计数没读到时，只重读这个计数（ST-35）；重读中仍显示原因和转圈。
@@ -539,8 +540,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         ? { status: "ready", summary: result.summary }
         : { status: "unsupported" };
       setPresenceRead({ scope, state, reading: false });
-    }, () => {
-      if (!controller.signal.aborted) setPresenceRead({ scope, state: { status: "failed" }, reading: false });
+    }, (error) => {
+      if (controller.signal.aborted) return;
+      const detail = displayAdminReadError(error);
+      setPresenceRead(current => ({
+        scope,
+        state: current?.scope === scope && current.state.status === "unsupported"
+          ? current.state
+          : { status: "failed", detail },
+        reading: false,
+      }));
     });
     return () => controller.abort();
   }, [canRead, scope, queryKey, presenceReload]);
@@ -565,7 +574,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }
     setListLoading(true);
     setListError("");
-    void fetchUserProfilesPage({ ...appliedQuery, ...(applied.includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }).then((data) => {
+    void fetchUserProfilesPage({ ...appliedQuery, ...(includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }).then((data) => {
       if (requestId !== listRequest.current) return;
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
@@ -589,7 +598,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 含机器人时，导出范围仍永远不含机器人（PRD §6.5、OP-116、OP-119）：用同一已应用条件另取不含机器人的权威总数。
   useEffect(() => {
     const requestId = ++exportCountRequest.current;
-    if (!canRead || !canExport || !applied.includeRobots || lostAppliedPhone || requiresQuery || presenceWaiting) {
+    if (!canRead || !canExport || !includeRobots || lostAppliedPhone || requiresQuery || presenceWaiting) {
       setExportCount(null);
       setExportCountError("");
       setExportCountLoading(false);
@@ -613,7 +622,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     });
     // exportCountKey 已含 appliedQuery 全部字段。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, canExport, applied.includeRobots, exportCountKey, listReload, exportCountReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
+  }, [canRead, canExport, includeRobots, exportCountKey, listReload, exportCountReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
 
   useEffect(() => {
     const requestId = ++overviewRequest.current;
@@ -709,7 +718,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setPage(1);
   };
 
-  const includeRobots = applied.includeRobots;
   const setIncludeRobots = (next: boolean) => {
     setProblem(null);
     setApplied((current) => (current.includeRobots === next ? current : { ...current, includeRobots: next }));
@@ -981,7 +989,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
   const visibleFilterKeys = presenceSupported ? FILTER_KEYS : FILTER_KEYS.filter((key) => key !== "presence");
-  const hasConditions = applied.seg !== "all" || applied.keyword !== "" || applied.includeRobots || visibleFilterKeys.some((key) => applied.filters[key] !== "");
+  const hasConditions = applied.seg !== "all" || applied.keyword !== "" || includeRobots || visibleFilterKeys.some((key) => applied.filters[key] !== "");
   const filtersChanged = riskTouched || visibleFilterKeys.some((key) => draftFilters[key] !== applied.filters[key]);
   const draftChanged = filtersChanged || (problem?.keyword === true && draftKeyword.trim() !== applied.keyword);
   const invalid = (key: FilterKey) => problem?.fields.includes(key) || undefined;
@@ -1291,7 +1299,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       actions={<ColumnPicker columns={pickerColumns} />}>
       {/* 筛选条放进表格面板，作为第 2 层浅色色阶舱（M-01）。 */}
       <FilterBar
-        scope={<FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>}
+        scope={<FilterField><Check label="含机器人" checked={applied.includeRobots} disabled={!!activePresence}
+          title={activePresence ? "选了在线状态时，结果不含机器人" : undefined}
+          onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>}
         onSubmit={submitFilters}
         querying={listLoading}
         onClear={clearAll}

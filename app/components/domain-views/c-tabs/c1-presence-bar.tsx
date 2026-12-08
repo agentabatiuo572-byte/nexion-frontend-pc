@@ -14,7 +14,7 @@ export type PresenceSummaryState =
   | { status: "unsupported" }
   | { status: "loading"; summary?: UserPresenceSummary }
   | { status: "ready"; summary: UserPresenceSummary }
-  | { status: "failed" };
+  | { status: "failed"; detail: string };
 
 const countText = (value: number) => value.toLocaleString("en-US");
 
@@ -39,6 +39,7 @@ export function C1PresenceBar({
         <BlockState
           state="error"
           title="当前在线读取失败"
+          detail={state.detail}
           onRetry={onRetry}
           retrying={retrying}
           retryKey="c1-presence-summary"
