@@ -15,7 +15,6 @@
 .ud-grid.ud-grid-single { grid-template-columns: minmax(0, 1fr); }
 .ud-col { display: flex; flex-direction: column; gap: var(--rd-space-4); min-width: 0; }
 @media (max-width: 1120px) { .ud-grid { grid-template-columns: minmax(0, 1fr); } }
-@media (min-width: 1860px) { .ud-grid:not(.ud-grid-single) { grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr); } }
 
 /* 第 1 层外卡内布局 */
 .ud-card { padding: var(--rd-space-4); display: flex; flex-direction: column; gap: 14px; min-width: 0; }
@@ -206,11 +205,6 @@
 @media (max-width: 1120px) { .ud-tp-grid { grid-template-columns: minmax(0, 1fr); } }
 .ud-span2 { grid-column: 1 / -1; }
 .ud-g-dev .ud-side { grid-column: 1 / -1; }
-@media (min-width: 1860px) {
-  .ud-g-dev { grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); }
-  .ud-g-dev .ud-span2 { grid-column: 1; }
-  .ud-g-dev .ud-side { grid-column: 2; }
-}
 
 .ud-blk { min-width: 0; display: flex; flex-direction: column; gap: 10px; }
 .ud-blk [id], .ud-blk[id] { scroll-margin-top: 24px; }

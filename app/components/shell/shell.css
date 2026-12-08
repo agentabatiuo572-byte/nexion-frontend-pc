@@ -114,11 +114,5 @@
 @media (hover: hover) and (pointer: fine) { a.rd-alert:hover { background: var(--rd-surface-hover); } }
 .rd-alert-cta { display: grid; width: 100%; }
 
-/* 宽度三档（DESIGN-CORE v3.1 铁律 3）：1554 主布局铺满内容区；≥1860（1997、2560）居中限宽 1840，不留右侧死白。
-   配置页（外壳按 01 页面类型表挂 data-width="narrow"）封顶 1120 左对齐，左边和 1840 那一列、页面标签对齐（VS-65）。 */
-.content-shell:not([data-width]) { max-width: none; }
-@media (min-width: 1860px) { .content-shell:not([data-width]) { max-width: 1840px; } }
-.content-shell[data-width="narrow"] { margin-left: max(0px, calc((100% - 1840px) / 2)); margin-right: auto; }
-
 /* 未迁移页面的内容区保持旧的深色（06 VS-95）；侧栏和顶栏跟主题走。 */
 main.rd-legacy { background: var(--v5-bg); color: var(--v5-ink); }
