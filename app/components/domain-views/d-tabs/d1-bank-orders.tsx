@@ -11,7 +11,7 @@ import { adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { businessListTime, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/lib/admin/d-client";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
-import { fixedCatAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
+import { fixedCatAmount, MidId, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
@@ -217,10 +217,10 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
             <th colSpan={advisor ? 3 : 2}>单据与用户</th>
             <th colSpan={2}>应收与实收</th>
             <th className="d-judge">核对状态</th>
-            <th aria-hidden />
+            <th data-sticky="end" aria-hidden />
           </tr>
           <tr>
-            <Th sticky="start">付款单</Th>
+            <Th sticky="start" className="d1-col-id">付款单</Th>
             <Th>用户</Th>
             {advisor && <D1AdvisorTh account={advisor === "account"} />}
             <Th align="right">应付（₫）</Th>
@@ -237,7 +237,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
                   const done = credited(order);
                   const block = creditBlock(order, actions);
                   return <Tr key={order.intentNo} selected={order.intentNo === selected} onOpen={() => setSelected(order.intentNo)}>
-                    <Td sticky="start"><Cell mono full main={order.intentNo} /></Td>
+                    <Td sticky="start" className="d1-col-id"><Cell mono full title={order.intentNo} main={<MidId value={order.intentNo} />} /></Td>
                     <Td><D1UserCell row={order} href={userHref(order)} /></Td>
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={order.supportAdvisorName} account={order.supportAdvisorAccount} /></Td>}
                     <Td align="right"><Cell num main={fixedCatAmount(order.payableVnd, "flow", { decimals: 0, currency: "₫" })} sub={<>申请 {fixedCatAmount(order.requestedUsdt, "flow")} USDT</>} /></Td>

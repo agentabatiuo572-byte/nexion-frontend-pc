@@ -99,6 +99,17 @@ export function vnd(value: number | string | null | undefined): string {
 
 export const zoneLabel = () => businessZone().label;
 
+/** 单号中间省略（ST-03）：宽屏完整展示，1024 窄屏容器收紧首列时保留前段与末 6 位，悬停和聚焦看全文。 */
+export function MidId({ value, tail = 6 }: { value: string; tail?: number }) {
+  if (value.length <= tail + 6) return <>{value}</>;
+  return (
+    <span className="d-mid-id">
+      <span className="d-mid-head rd-cell-clip">{value.slice(0, -tail)}</span>
+      <span className="d-mid-tail">{value.slice(-tail)}</span>
+    </span>
+  );
+}
+
 /** 长值的种类（05 TX-29）：address 链上地址前 6 后 4；hash 交易哈希前 8 后 6，区块哈希、证据摘要也是哈希，同样写；
  * whole 不省略，只给复制：收款服务 CID 最长 19 位放得下（TX-29），凭证编号照单号完整写（TX-28）。 */
 export type LongValueKind = "address" | "hash" | "whole" | "wallet-summary";

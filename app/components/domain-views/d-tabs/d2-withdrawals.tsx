@@ -21,7 +21,7 @@ import {
   TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type StateTone, type TableColumn, type TimelineEntry, ListTime,
 } from "@/app/components/rd";
 import { DListBand, type DListBandItem } from "./d-list-band";
-import { fullAmountTitle, sumDecimalAmounts } from "./d-amount";
+import { formatFixedAmount, sumDecimalAmounts } from "./d-amount";
 import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { fmtConfigPct, fmtPct, amountDisplay } from "@/lib/format";
 import { fetchWithdrawalGateOpen } from "@/lib/admin/ops-dashboard-client";
@@ -134,6 +134,13 @@ function amountText(value: number) {
 
 function money(value: number) {
   return `${amountText(value)} USDT`;
+}
+
+/** 列表与抽屉金额统一两位小数展示，完整未舍入原值放 title / aria-label（look F2、TX-20、DESIGN-CORE 红线 3）。 */
+function fixedD2Span(raw: string | number | null | undefined, asset: string, withUnit = true) {
+  const res = formatFixedAmount(raw, { decimals: 2, currency: asset });
+  if (res.empty) return "—";
+  return <span title={res.full} aria-label={res.full}>{res.display}{withUnit ? ` ${asset}` : ""}</span>;
 }
 /** 后端给的是没有时区的存储时间，统一按业务时区显示（TX-25、TX-26）。 */
 function timeText(value?: string) {
@@ -715,7 +722,7 @@ function batchAmounts(action: D2BatchAction, targets: D2Withdrawal[], canPreview
   const manualAmount = manual.length ? sumDecimalAmounts(manual.map((row) => row.amountDecimal)) : undefined;
   const manualText = !approve ? undefined : !thresholdKnown ? "大额会转单笔人工审核，不会批量放行"
     : manualAmount === undefined ? undefined : `${manual.length} 笔共 ${amountDisplay(manualAmount)} USDT 达到 ${amountText(threshold)} USDT，转单笔人工审核，不会批量放行`;
-  return { executableCount, amount: amount === undefined ? undefined : amountDisplay(amount), manual, manualText };
+  return { executableCount, amount: amount === undefined ? undefined : amountDisplay(amount), amountRaw: amount, manual, manualText };
 }
 
 /** 确认框短标题：动作加对象，按钮名不能直接拼（VS-101）。 */
@@ -2797,11 +2804,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   ];
   const highPriorityCount = resultsUnavailable ? undefined : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length;
   const pageAmountRaw = resultsUnavailable ? undefined : sumDecimalAmounts(visibleRows.map((row) => row.amountDecimal));
-  const pageAmountText = pageAmountRaw === undefined ? "—" : amountDisplay(pageAmountRaw);
-  const pageAmountFull = pageAmountRaw === undefined ? undefined : `${pageAmountText} USDT`;
+  const pageAmountFixed = pageAmountRaw === undefined ? undefined : formatFixedAmount(pageAmountRaw, { decimals: 2, currency: "USDT" });
+  const pageAmountText = pageAmountFixed ? pageAmountFixed.display : "—";
+  const pageAmountFull = pageAmountFixed?.full;
   const batchSummary = batchAction && submittableRows.length > 0 ? batchAmounts(batchAction, submittableRows,
     !resultsUnavailable && batchApprovalPreviewAvailable(withdrawGate, d5)) : undefined;
-  const batchAmountFull = batchSummary?.amount === undefined ? undefined : `${batchSummary.amount} USDT`;
+  const batchAmountFixed = batchSummary?.amountRaw === undefined ? undefined : formatFixedAmount(batchSummary.amountRaw, { decimals: 2, currency: "USDT" });
+  const batchAmountFull = batchAmountFixed?.full;
   const statusOption = (status: string) => ({ value: status, label: `${STATUS_CN[status]}${statusCounts ? ` · ${statusCounts[status] ?? 0}` : ""}` });
   const currentGroup = STATUS_GROUPS.find((group) => group.value === query.group);
 
@@ -3040,7 +3049,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const plainPending = shown ? isReviewPending(shown.status) && (plainStatus || noteRepeatsRisk) : false;
   const delayedRepeat = shown ? !!noteRepeatsRisk && ["EXTENDED_HOLD", "DELAYED"].includes(shown.status.toUpperCase()) : false;
   const judgment: JudgmentRow[] = shown ? [
-    { label: "金额", icon: Coins, tone: "money", value: `${amountText(shown.amount)} ${shown.asset}`, reason: `${shown.chain === "BANK-VND" ? "兑换金额" : "到账"} ${amountText(shown.netReceive)} · 手续费 ${amountText(shown.actualFee)}` },
+    { label: "金额", icon: Coins, tone: "money", value: fixedD2Span(shown.amountDecimal ?? shown.amount, shown.asset), reason: <>{shown.chain === "BANK-VND" ? "兑换金额" : "到账"} {fixedD2Span(shown.netReceive, shown.asset, false)} · 手续费 {fixedD2Span(shown.actualFee, shown.asset, false)}</> },
     { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
     { label: "收款", value: (shown.payoutAttemptNo ?? 1) > 1 ? `${payoutChannel(shown)}，第 ${shown.payoutAttemptNo} 次打款` : payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)} · ${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits]), ...hitRuleIds(shown)].join(" · ") },
@@ -3257,7 +3266,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       {showSelection && (batchAction || selected.size > 0) && (
         <BatchBar summary={`已勾选 ${selectedRows.length} 笔${batchAction ? ` · 可执行 ${batchSummary ? batchSummary.executableCount ?? "—" : 0} 笔` : ""}`} hint={!batchAction ? "先选操作，再勾选提现单" : "不符合这个操作的提现单不会被提交"}>
           {batchAction && batchSummary && <span className="d2-batch-sum" title={batchAmountFull} aria-label={batchAmountFull ? `${actionLabel(batchAction)}合计 ${batchAmountFull}${batchSummary.manualText ? ` · ${batchSummary.manualText}` : ""}` : undefined}>
-            {actionLabel(batchAction)}合计 <b>{batchSummary.amount ?? "—"}</b>{batchAmountFull ? " USDT" : ""}
+            {actionLabel(batchAction)}合计 <b>{batchAmountFixed ? batchAmountFixed.display : "—"}</b>{batchAmountFixed ? " USDT" : ""}
             {batchSummary.manualText ? ` · ${batchSummary.manualText}` : ""}
           </span>}
           {selectedRows.length > 0 && <Button variant="ghost" size="sm" disabled={!!submitting} onClick={() => setSelected(new Set())}>取消勾选</Button>}
@@ -3286,7 +3295,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <th colSpan={docSpan}>单据与用户</th>
             {moneySpan > 0 && <th colSpan={moneySpan}>金额与渠道</th>}
             <th colSpan={judgeSpan} className="d-judge">审核判断</th>
-            <th aria-hidden />
+            <th data-sticky="end" aria-hidden />
           </tr>
           <tr>
             {showSelection && <Th control><Checkbox aria-label="全选本页可批量处理的提现单" disabled={selectableVisibleRows.length === 0} checked={allVisibleSelected} indeterminate={!allVisibleSelected && selectedRows.length > 0} onChange={(event) => toggleVisibleSelection(event.target.checked)} /></Th>}
@@ -3338,9 +3347,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     const lifecycleSub = lifecycle;
                     // D2: B239：已退款又收到「已打款」、要核对的单，在状态旁标出，任何分组都显示；迟到的失败不标（needsReview 恒为 false）。
                     const conflictMark = row.lateConflict?.needsReview === true;
-                    const amountFull = fullAmountTitle(row.amount, row.asset);
-                    const netFull = fullAmountTitle(row.netReceive, row.asset);
-                    const feeFull = fullAmountTitle(row.actualFee, row.asset);
+                    const amountFixed = formatFixedAmount(row.amountDecimal ?? row.amount, { decimals: 2, currency: row.asset });
+                    const netFixed = formatFixedAmount(row.netReceive, { decimals: 2, currency: row.asset });
+                    const feeFixed = formatFixedAmount(row.actualFee, { decimals: 2, currency: row.asset });
+                    const isLargeAmount = row.addressVerificationRequired === true;
+                    const largeTagTitle = row.strongReviewThresholdUsdt != null
+                      ? `达到提现强审门槛 ${amountText(row.strongReviewThresholdUsdt)} USDT`
+                      : "达到提现强审门槛";
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
                       {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
                       <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
@@ -3348,9 +3361,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                       {advisorVisible && <Td className="d2-advisor-cell">{row.supportAdvisorName || row.supportAdvisorAccount
                         ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
-                      {columns.isVisible("amount") && <Td align="right"><Cell num main={<span className={row.amount === 0 ? "d2-amt rd-cat-flow rd-cat-zero" : "d2-amt rd-cat-flow"} title={amountFull} aria-label={amountFull}>{amountText(row.amount)}</span>} sub={<>{row.chain === "BANK-VND" ? "兑换" : "到账"} <span className={row.netReceive === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"} title={netFull} aria-label={netFull}>{amountText(row.netReceive)}</span></>} /></Td>}
+                      {columns.isVisible("amount") && <Td align="right"><Cell num main={
+                        <span className="d2-amt-row">
+                          {isLargeAmount && <span className="d2-big-tag" title={largeTagTitle}>大额</span>}
+                          <span className={amountFixed.isZero ? "d2-amt rd-cat-flow rd-cat-zero" : "d2-amt rd-cat-flow"} title={amountFixed.full} aria-label={amountFixed.full}>{amountFixed.display}</span>
+                        </span>
+                      } sub={<>{row.chain === "BANK-VND" ? "兑换" : "到账"} <span className={netFixed.isZero ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"} title={netFixed.full} aria-label={netFixed.full}>{netFixed.display}</span></>} /></Td>}
                       {columns.isVisible("asset") && <Td><Cell main={<span className="d2-chain" title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}><i className="d2-chain-dot" data-vnd={row.chain === "BANK-VND" ? "" : undefined} aria-hidden />{row.chain === "BANK-VND" ? "越南银行卡" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
-                      {columns.isVisible("fee") && <Td align="right"><Cell num main={<span className={row.actualFee === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"} title={feeFull} aria-label={feeFull}>{amountText(row.actualFee)}</span>} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
+                      {columns.isVisible("fee") && <Td align="right"><Cell num main={<span className={feeFixed.isZero ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"} title={feeFixed.full} aria-label={feeFixed.full}>{feeFixed.display}</span>} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
                       <Td className="d-judge"><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag filled tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={k4RiskText(row)} /></Td>
                       <Td className="d2-status-cell d-judge"><Cell main={<><StatusTag filled tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag filled tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : conflictMark ? (row.lateConflict?.recheckedAt ? "已重查原单，待登记结论" : "待重查原单") : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSub} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycle} /></Td>
                       {columns.isVisible("account") && <Td className="d-judge"><Cell main={userStatusTag(row.userStatus)} sub={`近 24h ${row.withdrawalCount24h} 笔`} /></Td>}
@@ -3445,8 +3463,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
             <Facts>
             <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
-            <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
-            <Fact k="银行到账金额">{`${bankDetail.amountVnd.toLocaleString("en-US")} ₫`}</Fact>
+            <Fact k="锁定汇率">{(() => { const r = formatFixedAmount(bankDetail.rateVnd, { decimals: 0, currency: "₫" }); return <span title={r.full} aria-label={r.full}>{r.display} ₫/USDT</span>; })()}</Fact>
+            <Fact k="银行到账金额">{(() => { const a = formatFixedAmount(bankDetail.amountVnd, { decimals: 0, currency: "₫" }); return <span title={a.full} aria-label={a.full}>{a.display} ₫</span>; })()}</Fact>
             <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || <span className="rd-weak">—</span>}</Fact>
             <Fact k="收款账户">{bankDetail.beneficiaryEligibility?.canWithdraw === true ? "与订单收款账户一致" : "暂不能审核放行"}</Fact>
             {bankDetail.beneficiaryEligibility?.canWithdraw !== true && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
@@ -3466,11 +3484,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           </Facts>{(bankDetail.lastError || !refunded) && <p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按打款方返回的结果自动结算；银行接单不代表已到账"}</p>}</>
             : channelReadState}
         </Fold>}
-        <Fold inset title="费用明细" summary={`手续费 ${money(shown.actualFee)}`} icon={Receipt}>
+        <Fold inset title="费用明细" summary={`手续费 ${formatFixedAmount(shown.actualFee, { decimals: 2, currency: shown.asset }).display} ${shown.asset}`} icon={Receipt}>
           {/* 先写到账怎么来的，手续费的构成再点开（DT-02）。 */}
           <div className="rd-stack">
             <Facts>
-              <Fact k={shown.chain === "BANK-VND" ? "兑换金额（USDT）" : "实际到账"}>提现金额 {amountText(shown.amount)} − 手续费 {amountText(shown.actualFee)} = {money(shown.netReceive)}</Fact>
+              <Fact k={shown.chain === "BANK-VND" ? "兑换金额（USDT）" : "实际到账"}>提现金额 {fixedD2Span(shown.amountDecimal ?? shown.amount, shown.asset, false)} − 手续费 {fixedD2Span(shown.actualFee, shown.asset, false)} = {fixedD2Span(shown.netReceive, shown.asset)}</Fact>
             </Facts>
             <Fold inset title="手续费构成" summary={`UVT 抵扣 ${shown.nexBurned} UVT，减免 ${money(shown.feeWaived)}`}>
               <Facts>

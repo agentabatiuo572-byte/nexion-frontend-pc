@@ -158,11 +158,31 @@ function signedDiff(value: string) {
 
 /**
  * 长账单号中间省略（Carbon 的中间截断）：末尾全大写的英文业务段（「:USDT:NETWORK_FEE」「:PAYOUT:USDT:REFUND」）不上屏（TX-05），
- * 同一单的净额、网络费靠同一行的明细分开；剩下的单号长于 22 个字时留开头 10 个字和末 6 位。全文在悬停和抽屉里。
+ * 同一单的净额、网络费靠同一行的明细分开；宽屏留开头 10 个字和末 6 位，1024 窄屏先于昵称用 CSS 中间省略收缩（ST-03）。全文在悬停和抽屉里。
  */
 function shortBillNo(value: string) {
   const base = value.replace(/(?::[A-Z][A-Z_]*)+$/, "") || value;
   return base.length <= 22 ? base : `${base.slice(0, 10)}…${base.slice(-6)}`;
+}
+
+function billNoCell(value: string) {
+  const base = value.replace(/(?::[A-Z][A-Z_]*)+$/, "") || value;
+  if (base.length <= 12) return <span data-mono className="d4-aux">{base}</span>;
+  return (
+    <span data-mono className="d4-aux d-mid-id">
+      <span className="d-mid-head rd-cell-clip">{base.slice(0, -6)}</span>
+      <span className="d-mid-tail">{base.slice(-6)}</span>
+    </span>
+  );
+}
+
+/** 钱包差额：为 0 或未发生舍入时统一两位小数；存在超过两位小数的真实差额时保留完整精度，不在结论里重复显示（F08、DP-61）。 */
+function formatWalletDiff(raw: string, asset: string) {
+  const res = formatFixedAmount(raw, { decimals: 2, currency: unit(asset), signed: true });
+  return {
+    ...res,
+    display: !res.isZero && res.rounded ? signedDiff(raw) : res.display,
+  };
 }
 
 /** 类型和明细同名（充值 · 充值）时只写类型，明细有自己的信息才写。 */
@@ -308,11 +328,12 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const userInputRef = useRef<HTMLInputElement>(null);
   const focusUserInput = useRef(false);
   // 新后端（B165）带 advisorColumn 标记才出「专属客服」列，空页也出；旧后端不出，列选择里也不列。
+  // 1024 宽下优先保证单据、用户、金额与时间不挤压，次要列「专属客服」放进「显示更多列」（ST-03）。
   const showAdvisor = bills.advisorColumn === true;
-  const columns = useTableColumns("d4-bills", [
+  const columns = useTableColumns(showAdvisor ? "d4-bills-v2" : "d4-bills-base", [
     { key: "bill", label: "账单", locked: "第一列不能关" },
     { key: "user", label: "用户", locked: "用户不能关" },
-    ...(showAdvisor ? [{ key: "advisor", label: "专属客服", locked: "专属客服不能关" }] : []),
+    ...(showAdvisor ? [{ key: "advisor", label: "专属客服", extra: true }] : []),
     { key: "status", label: "状态", locked: "状态不能关" },
     { key: "type", label: "类型", locked: "类型不能关" },
     { key: "amount", label: "金额", locked: "金额不能关" },
@@ -320,6 +341,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     { key: "remark", label: "备注", extra: true },
     { key: "action", label: "操作", locked: "操作列不能关" },
   ]);
+  const advisorVisible = showAdvisor && columns.isVisible("advisor");
 
   const exactBizNo = bizNo && applied.keyword === bizNo ? bizNo : undefined;
 
@@ -712,8 +734,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   const TIME_EXPLAIN = "时间范围两个页签共用：在一边改了查询，另一边也按新时间重读。时间精确到秒，结束时间不含所填时刻。";
   const setFrom = (from: string) => setTimeDraft((value) => ({ ...value, from }));
   const setTo = (to: string) => setTimeDraft((value) => ({ ...value, to }));
-  const dataColumns = 7 + (showAdvisor ? 1 : 0) + (columns.isVisible("remark") ? 1 : 0);
-  // 伸展列（hierarchy.md「列宽和间隙」②）：用户、备注宽度够时显示全文，不够时只收这两列（用户编码不截），多出的宽度由列间空格子均分。
+  const dataColumns = 7 + (advisorVisible ? 1 : 0) + (columns.isVisible("remark") ? 1 : 0);
+  // 伸展列（hierarchy.md「列宽和间隙」②）：用户、备注宽度够时显示全文，不够时只收这两列（用户编码和常见昵称不先于账单号被截），多出的宽度由列间空格子均分。
   // 别的列都收到内容宽，所以按「容器宽 − 其余各列宽」算出伸展列能拿多少：内容短的那列先拿全文或平分的一份，剩下的给另一列。
   useLayoutEffect(() => {
     const table = document.querySelector<HTMLTableElement>("table.d4-bills");
@@ -727,8 +749,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
         const title = head.querySelector<HTMLElement>(".rd-th-inner")?.scrollWidth ?? 0;
         const lines = (part: string) => [...table.querySelectorAll<HTMLElement>(`tbody td.d4-col-${key} ${part}`)].map((el) => el.scrollWidth);
         const content = Math.max(title, ...lines(".rd-cell-main"), ...lines(".rd-cell-sub"));
-        // 用户编码永不截；备注至少放得下表头。
-        const floor = key === "user" ? Math.max(0, ...lines(".rd-cell-sub")) : title;
+        // 用户编码永不截，昵称至少保留到 160px（短于 160px 时完整显示），不先于账单号被压成 6 个字（ST-03）；备注至少放得下表头。
+        const floor = key === "user" ? Math.max(0, ...lines(".rd-cell-sub"), Math.min(content, 160)) : title;
         return [{ key, pad, content, floor }];
       });
       let room = box.clientWidth - [...table.querySelectorAll<HTMLElement>("thead th:not(.d4-gap):not(.d4-col-user):not(.d4-col-remark)")].reduce((sum, th) => sum + th.getBoundingClientRect().width, 0);
@@ -743,7 +765,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
     const observer = new ResizeObserver(fit);
     observer.observe(box);
     return () => observer.disconnect();
-  }, [bills.records, showAdvisor, columns, loading, error, tab]);
+  }, [bills.records, advisorVisible, columns, loading, error, tab]);
   const columnCount = dataColumns * 2 - 1;  // 列之间的空格子也算
 
   const globalPane = <>
@@ -788,9 +810,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       </div>
       <Table label="全平台账单" aria-busy={loading} data-tight="" className="d4-bills d4-gapped">
         <thead><tr>{gapped("th", [
-          <Th key="bill" sticky="start">账单</Th>,
+          <Th key="bill" sticky="start" className="d4-col-bill">账单</Th>,
           <Th key="user" className="d4-col-user">用户</Th>,
-          showAdvisor && <Th key="advisor" className="d4-col-advisor"><span title="现在负责这位用户的专属客服；没有写「无」。">专属客服</span></Th>,
+          advisorVisible && <Th key="advisor" className="d4-col-advisor"><span title="现在负责这位用户的专属客服；没有写「无」。">专属客服</span></Th>,
           <Th key="status">状态</Th>,
           <Th key="type" className="d4-col-type">类型</Th>,
           <Th key="amount" align="right">金额</Th>,
@@ -820,9 +842,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   return (
                     <Tr key={row.id} selected={detail?.tab === "all" && detail.id === row.id} mark={bizNo && row.bizNo === bizNo ? "hit" : undefined} onOpen={() => openDetail("all", row.id)}>
                       {gapped("td", [
-                      <Td key="bill" sticky="start"><Cell title={row.bizNo} main={<span data-mono className="d4-aux">{shortBillNo(row.bizNo)}</span>} /></Td>,
+                      <Td key="bill" sticky="start" className="d4-col-bill"><Cell title={row.bizNo} main={billNoCell(row.bizNo)} /></Td>,
                       <Td key="user" className="d4-col-user"><Cell title={userLabel(row)} main={<span className="rd-cell-clip">{operatorNicknameText(row.nickname ?? "") || "—"}</span>} sub={<span data-mono>{row.userNo}</span>} /></Td>,
-                      showAdvisor && <Td key="advisor" className="d4-col-advisor">{row.supportAdvisorName
+                      advisorVisible && <Td key="advisor" className="d4-col-advisor">{row.supportAdvisorName
                         ? <Cell title={row.supportAdvisorName} main={advisorName(row.supportAdvisorName)} />
                         : <Cell main={<span className="d4-aux">无</span>} />}</Td>,
                       // 已入账、成功这类正常状态不加粗，只有要处理、异常的保留 500 并带胶囊（ST-76，hierarchy 修订 5）。
@@ -852,16 +874,17 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
       {PROBLEM_TEXT[userProblem.kind]}没有查询{userData ? `，下面仍是 ${userLabel(userData.ledger)} 的结果。` : "。"}
     </span>
   );
-  // 对不上的拆开说：几条账单、哪个币种钱包差多少（都是接口现有字段，不新增算法）。
+  // 对不上的拆开说：几条账单、哪些币种钱包有差额（金额只在下方钱包差额一处显示、带完整精度，结论只写受影响币种和去哪核对，F08、DP-61）。
   const reconciliation = running?.reconciliation;
-  const walletGaps = walletChecked && reconciliation
-    ? (["USDT", "UVT"] as const).filter((asset) => !zeroAmount(reconciliation[asset])).map((asset) => `${unit(asset)} 钱包差 ${signedDiff(reconciliation[asset])} ${unit(asset)}`)
+  const walletGapAssets = walletChecked && reconciliation
+    ? (["USDT", "UVT"] as const).filter((asset) => !zeroAmount(reconciliation[asset])).map((asset) => unit(asset))
     : [];
+  const walletGapNote = walletGapAssets.length > 0 ? `${walletGapAssets.join("、")} 钱包与期末余额有差额（见下方当前钱包差额）` : "";
   const unsettledNote = running && running.unsettledCount > 0 ? `另有 ${running.unsettledCount} 条未结算的不参与核对` : "";
   const notComparedNote = !running || walletChecked ? ""
     : running.reconciliationScope === "HISTORICAL_RANGE" ? "结束时间早于现在，没有和当前钱包比。" : "没有和当前钱包比。";
   const conclusionHint = breakCount > 0
-    ? `${[rowBreaks > 0 ? `${rowBreaks} 条账单对不上` : "", ...walletGaps].filter(Boolean).join("，")}。到对应业务单核查${unsettledNote ? `；${unsettledNote}` : ""}。`
+    ? `${[rowBreaks > 0 ? `${rowBreaks} 条账单对不上` : "", walletGapNote].filter(Boolean).join("，")}。到对应业务单或「余额与资产调整」核查${unsettledNote ? `；${unsettledNote}` : ""}。`
     : [notComparedNote, unsettledNote && `${unsettledNote}。`].filter(Boolean).join("");
   const userConclusion = running && userData && (
       <Conclusion state={breakCount > 0 ? "danger" : nothingToCheck ? "neutral" : "ok"} lead={breakCount > 0} icon={breakCount > 0 ? undefined : nothingToCheck ? Info : CheckCircle2}
@@ -920,12 +943,12 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
             <Table label="余额核对" aria-busy><tbody><TableLoading columns={5} rows={5} /></tbody></Table>
           </Panel>
         </> : <>
-          {/* 外层 display: contents 保留页面指纹的锚点。 */}
+          {/* 外层 display: contents 保留页面指纹的锚点。存量区（当前钱包，不随时间范围变）与时段区（这段时间净变动及期初/期末，随时间范围变）物理分域（DESIGN-CORE 红线 2、F09）。 */}
           <div className="rd-contents" data-proof="d4-running-balance">{userConclusion}
           {(() => {
             const usdtBal = formatFixedAmount(userData.ledger.balance.USDT, { decimals: 2, currency: unit("USDT") });
             const uvtBal = formatFixedAmount(userData.ledger.balance.UVT, { decimals: 2, currency: unit("UVT") });
-            const items: DListBandItem[] = [
+            const stockItems: DListBandItem[] = [
               {
                 key: "usdt-balance",
                 label: "USDT 当前余额",
@@ -950,9 +973,9 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
               },
             ];
             if (walletChecked && running.reconciliation) {
-              const usdtDiff = formatFixedAmount(running.reconciliation.USDT, { decimals: 2, currency: unit("USDT"), signed: true });
-              const uvtDiff = formatFixedAmount(running.reconciliation.UVT, { decimals: 2, currency: unit("UVT"), signed: true });
-              items.push(
+              const usdtDiff = formatWalletDiff(running.reconciliation.USDT, "USDT");
+              const uvtDiff = formatWalletDiff(running.reconciliation.UVT, "UVT");
+              stockItems.push(
                 {
                   key: "usdt-diff",
                   label: "USDT 钱包差额",
@@ -978,10 +1001,16 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   sub: "钱包减区间期末已结算余额",
                 },
               );
-            } else {
+            }
+            return <DListBand label="当前余额" mode="summary" items={stockItems} />;
+          })()}</div>
+          {(() => {
+            const PERIOD_BALANCE_NOTE = "期初取开始时间前最后一笔已结算余额；期末取区间最后一笔已结算余额，没有新流水时沿用期初。未提供的币种余额不按 0 推算。";
+            const periodRangeText = appliedTimeRange({ from: userData.from, to: userData.to });
+            const periodNetItems: DListBandItem[] = !walletChecked ? (() => {
               const usdtNet = formatFixedAmount(userData.ledger.totals.USDT ?? "0", { decimals: 2, currency: unit("USDT"), signed: true });
               const uvtNet = formatFixedAmount(userData.ledger.totals.UVT ?? "0", { decimals: 2, currency: unit("UVT"), signed: true });
-              items.push(
+              return [
                 {
                   key: "usdt-net",
                   label: "这段时间 USDT 净变动",
@@ -1005,17 +1034,88 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   zero: uvtNet.isZero,
                   sub: notSettledNote("UVT") ?? "区间内全部账单净合计",
                 },
-              );
-            }
-            return <DListBand label="用户余额" mode="summary" items={items} />;
-          })()}</div>
-          {balanceAssets.length > 0 && <Panel title="区间期初与期末"
-            sub="期初取开始时间前最后一笔已结算余额，区间无新流水时期末沿用期初">
-            <Facts>{balanceAssets.map((asset) => <Fragment key={asset}>
-              <Fact k={`${unit(asset)} 期初余额`}>{running.openingBalances[asset] === undefined ? <span className="rd-weak">—</span> : fixedMoneyCell(running.openingBalances[asset], asset)}</Fact>
-              <Fact k={`${unit(asset)} 期末余额`}>{running.closingBalances[asset] === undefined ? <span className="rd-weak">—</span> : fixedMoneyCell(running.closingBalances[asset], asset)}</Fact>
-            </Fragment>)}</Facts>
-          </Panel>}
+              ];
+            })() : [];
+            const periodBalanceCells = balanceAssets.flatMap((asset) => {
+              const assetUnit = unit(asset);
+              const openRaw = running.openingBalances[asset];
+              const closeRaw = running.closingBalances[asset];
+              const openFixed = openRaw === undefined ? null : formatFixedAmount(openRaw, { decimals: 2, currency: assetUnit });
+              const closeFixed = closeRaw === undefined ? null : formatFixedAmount(closeRaw, { decimals: 2, currency: assetUnit });
+              return [
+                {
+                  key: `${asset}-open`,
+                  label: `${assetUnit} 期初余额`,
+                  fixed: openFixed,
+                  unit: assetUnit,
+                  emptyWords: openRaw === undefined && !userData.from ? "未选开始时间" : undefined,
+                  sub: openRaw !== undefined ? "开始时间前最后一笔已结算余额" : !userData.from ? "填开始时间后显示期初" : "开始时间前无已结算记录，不按 0 推算",
+                },
+                {
+                  key: `${asset}-close`,
+                  label: `${assetUnit} 期末余额`,
+                  fixed: closeFixed,
+                  unit: assetUnit,
+                  emptyWords: undefined,
+                  sub: closeRaw !== undefined ? (running.rows.length === 0 ? "区间无新流水，沿用期初" : "区间最后一笔已结算余额") : "未提供余额，不按 0 推算",
+                },
+              ];
+            });
+            if (!periodNetItems.length && !periodBalanceCells.length) return null;
+            return (
+              <Panel flush title={walletChecked ? "区间期初与期末" : "这段时间"}
+                sub={<span title={PERIOD_BALANCE_NOTE}>{walletChecked ? PERIOD_BALANCE_NOTE : `${periodRangeText} · 随时间范围变化`}</span>}
+                actions={walletChecked ? <span className="d4-scope-tag">{periodRangeText}</span> : undefined}>
+                {periodNetItems.length > 0 && (
+                  <div className="d-band d4-period-band" data-cols={periodNetItems.length} data-mode="summary" role="group" aria-label="这段时间账单净变动">
+                    {periodNetItems.map((item) => (
+                      <div key={item.key} className="d-gtab" data-cp="stat" data-tone={item.tone ?? "neutral"}>
+                        <div className="d-gtab-hd">
+                          <i className="d-gdot" data-tone={item.dot ?? "neutral"} aria-hidden="true" />
+                          <span className="d-gtab-name">{item.label}</span>
+                          {item.explain && (
+                            <span className="d-gtab-tip">
+                              <Explain label={item.explain.label} content={item.explain.content} side="bottom" align="end" />
+                            </span>
+                          )}
+                        </div>
+                        <div className="d-gtab-v" data-zero={item.zero ? "" : undefined} title={item.valueTitle} aria-label={item.valueAriaLabel}>
+                          <b>{item.value}</b>
+                          {item.unit && <>{" "}<span>{item.unit}</span></>}
+                        </div>
+                        {item.sub && <div className="d-gtab-s">{item.sub}</div>}
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {periodBalanceCells.length > 0 && (
+                  <>
+                    {!walletChecked && (
+                      <div className="d4-period-subhead">
+                        <span className="d4-period-subtitle">区间期初与期末</span>
+                        <span className="rd-panel-sub" title={PERIOD_BALANCE_NOTE}>{PERIOD_BALANCE_NOTE}</span>
+                      </div>
+                    )}
+                    <div className="d-band d4-period-band d4-period-balances" data-cols={periodBalanceCells.length} data-mode="summary" role="group" aria-label="区间期初与期末">
+                      {periodBalanceCells.map((cell) => (
+                        <div key={cell.key} className="d-gtab" data-cp="stat" data-tone="neutral">
+                          <div className="d-gtab-hd">
+                            <i className="d-gdot" data-tone="neutral" aria-hidden="true" />
+                            <span className="d-gtab-name">{cell.label}</span>
+                          </div>
+                          <div className="d-gtab-v" data-zero={!cell.fixed || cell.fixed.isZero ? "" : undefined} data-words={cell.emptyWords ? "" : undefined} title={cell.fixed?.full} aria-label={cell.fixed?.full}>
+                            <b>{cell.fixed ? cell.fixed.display : cell.emptyWords ?? "—"}</b>
+                            {cell.fixed && <>{" "}<span>{cell.unit}</span></>}
+                          </div>
+                          <div className="d-gtab-s">{cell.sub}</div>
+                        </div>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </Panel>
+            );
+          })()}
           <Panel flush title="余额核对" sub={[
             userLabel(userData.ledger),
             // B165：有键才写这一段，只写一次；null 写「无专属客服」，旧后端无键不写。

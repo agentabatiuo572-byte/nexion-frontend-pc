@@ -484,17 +484,14 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
         querying={loading}
         onClear={clearDepositFilters}
         canClear={depositScope.narrows || depositScope.changed || !!customerFilter.value || customerFilter.changed}
-        moreCount={(depositScope.applied.from || depositScope.applied.to ? 1 : 0) + (depositScope.applied.advisor ? 1 : 0)}
-        more={(advisors.delivered || advisors.showAdvisor) ? <>
-          {advisors.delivered && <ScopeDateField filter={depositScope} dateLabel="发现日期" />}
-          {advisors.showAdvisor && <ScopeAdvisorField filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-        </> : undefined}
         applied={[...scopeChips(depositScope, "发现日期", advisorOptions), ...customerFilterChip(customerFilter)]}
         result={depositScope.changed || customerFilter.changed ? "条件未应用" : undefined}
         end={page ? page.available ? `已读 ${items.length.toLocaleString("en-US")} 条` : "收款未接入" : undefined}
         notice={withCustomerNotice(depositScope.dateError ? `${scopeDateProblem(depositScope, "发现日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : depositScope.urlNotice, customerFilter.notice)}
       >
         <CustomerFilterField list="D1_USDT_DEPOSITS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
+        {advisors.delivered && <ScopeDateField inline filter={depositScope} dateLabel="发现日期" />}
+        {advisors.showAdvisor && <ScopeAdvisorField inline filter={depositScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
       </FilterBar></div>}
       <Table label="USDT 入金记录" aria-busy={loading}>
         <thead>
@@ -502,7 +499,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
             <th colSpan={advisor ? 3 : 2}>单据与用户</th>
             <th colSpan={2}>网络与金额</th>
             <th colSpan={2} className="d-judge">状态与时间</th>
-            <th aria-hidden />
+            <th data-sticky="end" aria-hidden />
           </tr>
           <tr>
             <Th sticky="start">入金 · 充值单</Th>

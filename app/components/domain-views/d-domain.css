@@ -257,12 +257,15 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 /* 分组表头与审核判断底色带（archetype-list.html .judge） */
 .rd-panel[data-flush] > .rd-table-scroll .rd-table thead tr:not(:last-child) th:first-child[colspan]:not(:empty)::after { left: var(--rd-panel-pad-x); }
 .rd-table thead tr:not(:last-child) th.d-judge::after { background: var(--rd-border-strong); }
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="end"] { position: sticky; right: 0; z-index: 2; background: var(--rd-panel); }
 .rd-table th.d-judge,
 .rd-table td.d-judge { background: var(--rd-judge-bg); }
 .rd-table tbody tr[data-selected] td.d-judge { background: var(--rd-selected); }
 @media (hover: hover) and (pointer: fine) { .rd-table tbody tr[data-clickable]:hover td.d-judge { background: var(--rd-hover); } }
 
 /* D2 金额与资产/链单元格样式 */
+.d2-amt-row { display: inline-flex; justify-content: flex-end; align-items: center; gap: var(--rd-space-1); max-width: 100%; }
+.d2-big-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--rd-amber-soft); color: var(--rd-amber-deep); font-size: var(--rd-text-axis); line-height: 1; font-weight: var(--rd-weight-semibold); white-space: nowrap; flex: none; }
 .d2-amt { font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
 .d2-chain { display: inline-flex; align-items: center; gap: var(--rd-space-2); }
 .d2-chain-dot { width: 6px; height: 6px; border-radius: var(--rd-r-pill); background: var(--rd-ink-3); flex: none; }
@@ -274,7 +277,7 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d2-col-no { width: 172px; }
 .d2-col-user { width: 132px; }
 .d2-col-advisor { width: 102px; }
-.d2-col-amount { width: 124px; }
+.d2-col-amount { width: 146px; }
 .d2-col-asset { width: 162px; }
 .d2-col-fee { width: 136px; }
 .d2-col-risk { width: 118px; }
@@ -396,3 +399,23 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d1-long-value > .rd-iconbtn { flex: none; width: var(--rd-control-h-sm); height: var(--rd-control-h-sm); margin-block: -3px; }
 /* 付款详情「链上到账」记录列表的第二行：交易号一行，区块一行，两行都在弱文字里，复制按钮不被切 */
 .d1-arrival-ids { display: grid; gap: var(--rd-space-1); }
+
+/* ── 长单号中间省略（ST-03：宽屏全文，1024 窄屏先于昵称与金额收缩，悬停和聚焦看全文） ── */
+.d-mid-id { display: inline-flex; max-width: 100%; min-width: 0; vertical-align: bottom; }
+.d-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-mid-tail { flex: none; white-space: nowrap; }
+.d4-bills .d4-col-bill .rd-cell { max-width: 168px; }
+@container ddom (max-width: 960px) {
+  .d4-bills .d4-col-bill .rd-cell { max-width: 112px; }
+  .ddom .d1-col-id .rd-cell[data-full],
+  .ddom .d1-col-id .rd-cell { max-width: 114px; }
+  .ddom .d1-col-advisor .rd-cell { min-width: 88px; max-width: 108px; }
+}
+
+/* ── D4 用户视图时段区（这段时间净变动 + 区间期初与期末）：照余额统计带横向铺开，无内框描边、无右侧空白（DESIGN-CORE 红线 2、look F1） ── */
+.d4-scope-tag { display: inline-flex; align-items: center; padding: var(--rd-space-1) var(--rd-space-3); border-radius: var(--rd-r-pill); background: var(--rd-surface-subtle); color: var(--rd-ink-2); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-medium); white-space: nowrap; }
+.d4-period-band { border-top: 1px solid var(--rd-border); }
+.d4-period-balances .d-gtab-v b { font-size: var(--rd-text-kpi); line-height: var(--rd-lh-kpi); }
+.d4-period-balances .d-gtab-v[data-words] b { font-size: var(--rd-text-body); line-height: var(--rd-lh-kpi); font-weight: var(--rd-weight-medium); }
+.d4-period-subhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-1) var(--rd-space-3); padding: var(--rd-space-3) var(--rd-panel-pad-x); border-top: 1px solid var(--rd-border); background: var(--rd-surface-subtle); }
+.d4-period-subtitle { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); white-space: nowrap; }

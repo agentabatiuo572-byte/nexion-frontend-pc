@@ -201,9 +201,17 @@ function d1StatusText(status: string) {
 /** 金额和笔数是不是真的一致：按原数比，挂账不等于对上（D1-A10）。 */
 const mismatched = (row: D1ReconciliationRow) => row.providerCount !== row.ledgerCount || row.providerAmount !== row.ledgerAmount;
 
-/** 差异怎么写：后端的差异文字带 $，这些数其实是 USDT，按字段重写（D1-V12）。 */
+/** 差异怎么写（完整精度，供确认框、重读和悬停 title 使用）：后端的差异文字带 $，这些数其实是 USDT，按字段重写（D1-V12）。 */
 function gapText(row: D1ReconciliationRow) {
   const amount = `${amountDisplay(row.diffAmountDecimal.replace(/^[-+]/, ""))} USDT`;
+  if (row.providerCount !== row.ledgerCount) return `单边 ${amount}`;
+  return row.diffAmount > 0 ? `支付商侧多 ${amount}` : `平台侧多 ${amount}`;
+}
+
+/** 通道行差异文案：与上方统计带「差异金额」保持同一两位小数精度，完整值放悬停 title（F07、M-04）。 */
+function gapFixedText(row: D1ReconciliationRow) {
+  const fixed = formatFixedAmount(row.diffAmountDecimal.replace(/^[-+]/, ""), { decimals: 2, currency: "USDT" });
+  const amount = `${fixed.display} USDT`;
   if (row.providerCount !== row.ledgerCount) return `单边 ${amount}`;
   return row.diffAmount > 0 ? `支付商侧多 ${amount}` : `平台侧多 ${amount}`;
 }
@@ -212,6 +220,11 @@ function gapText(row: D1ReconciliationRow) {
 function diffText(row: D1ReconciliationRow) {
   if (!mismatched(row)) return "金额与笔数一致";
   return row.reconciled ? `已挂账 · 差异仍在` : `待挂账：${gapText(row)}`;
+}
+
+function diffFixedText(row: D1ReconciliationRow) {
+  if (!mismatched(row)) return "金额与笔数一致";
+  return row.reconciled ? `已挂账 · 差异仍在` : `待挂账：${gapFixedText(row)}`;
 }
 
 /** 结果未知的写请求叫什么，按路径认，不露路径（D1-A09）。 */
@@ -278,24 +291,29 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const explain = "算了需人工处理的付款、银行卡待核对订单、USDT 异常和待挂账的对账差异。银行卡包括全渠道本地待人工核对及银行卡支付原有三种待核对，重叠订单只算一次；列表保留银行卡支付范围。系统还在处理的不算。没有数据不代表已经对上。";
   const feeGap = unconfiguredFees ? `手续费 ${unconfiguredFees} 种未配置` : "";
   const retryAll = <Button size="sm" onClick={() => setReloadTick(value => value + 1)}>重试</Button>;
-  const alertLead = usdtAlert ? "USDT 有未解除的紧急或严重告警" : "";
+  // 已在「USDT 充值」页签时，页签盾牌和统计带「未解除告警」已在当前视图，不再重复页面横幅「到 USDT 充值看告警」（look F6、DT-12）。
+  const showAlertInBanner = usdtAlert && section !== "usdt";
+  const alertLead = showAlertInBanner ? "USDT 有未解除的紧急或严重告警" : "";
   const openAreas = D1_SECTIONS.filter(key => activity[key].length > 0).map(key => `「${D1_SECTION_NAME[key]}」`).join("、");
-  const conclusion = failed.length === D1_SECTIONS.length
-    ? <Conclusion state="danger" explain={explain} action={retryAll}>读取失败，不知道有没有要处理的事</Conclusion>
-    : loadingCount && !usdtAlert
-      ? <Conclusion state="unknown" explain={explain}>正在加载要处理的事</Conclusion>
-      : total > 0
-        ? <Conclusion state={usdtAlert ? "danger" : "warn"} lead explain={explain} hint={failed.length ? undefined : "点页签上带数字的区处理"} action={failed.length ? retryAll : undefined}>
-          {alertLead && `${alertLead}；`}有 <b>{totalText}</b> 项要处理{failed.length ? `，${failedNames}读取失败，这个数不全` : ""}
-        </Conclusion>
-        : usdtAlert
-          ? <Conclusion state="danger" explain={explain} hint="到「USDT 充值」看告警。">{alertLead}{failed.length ? `；${failedNames}读取失败` : ""}</Conclusion>
-          : failed.length
-            ? <Conclusion state="warn" explain={explain} action={retryAll}>{failedNames}读取失败，不知道这部分有没有要处理的事</Conclusion>
-            : openAreas
-              // 结果未知等没做完的操作不加进订单的数；这句只说订单和对账，没做完的在哪一区另说（细节在下面的提示和那一区里）。
-              ? <Conclusion state="warn" explain={explain} hint={feeGap || undefined}>订单和对账没有待办；{openAreas}还有操作没做完</Conclusion>
-              : <Conclusion state="neutral" explain={explain} hint={feeGap || undefined}>订单和对账没有待办</Conclusion>;
+  const hideConclusionOnUsdt = section === "usdt" && usdtAlert && total === 0 && failed.length === 0 && !openAreas && !feeGap;
+  const conclusion = hideConclusionOnUsdt
+    ? null
+    : failed.length === D1_SECTIONS.length
+      ? <Conclusion state="danger" explain={explain} action={retryAll}>读取失败，不知道有没有要处理的事</Conclusion>
+      : loadingCount && !showAlertInBanner
+        ? <Conclusion state="unknown" explain={explain}>正在加载要处理的事</Conclusion>
+        : total > 0
+          ? <Conclusion state={showAlertInBanner ? "danger" : "warn"} lead explain={explain} hint={failed.length ? undefined : "点页签上带数字的区处理"} action={failed.length ? retryAll : undefined}>
+            {alertLead && `${alertLead}；`}有 <b>{totalText}</b> 项要处理{failed.length ? `，${failedNames}读取失败，这个数不全` : ""}
+          </Conclusion>
+          : showAlertInBanner
+            ? <Conclusion state="danger" explain={explain} hint="到「USDT 充值」看告警。">{alertLead}{failed.length ? `；${failedNames}读取失败` : ""}</Conclusion>
+            : failed.length
+              ? <Conclusion state="warn" explain={explain} action={retryAll}>{failedNames}读取失败，不知道这部分有没有要处理的事</Conclusion>
+              : openAreas
+                // 结果未知等没做完的操作不加进订单的数；这句只说订单和对账，没做完的在哪一区另说（细节在下面的提示和那一区里）。
+                ? <Conclusion state="warn" explain={explain} hint={feeGap || undefined}>订单和对账没有待办；{openAreas}还有操作没做完</Conclusion>
+                : <Conclusion state="neutral" explain={explain} hint={feeGap || undefined}>订单和对账没有待办</Conclusion>;
   const crossRows = D1_SECTIONS.filter(key => key !== section && activity[key].length > 0).map(key => ({ section: key, lines: activity[key] }));
 
   return <>
@@ -697,11 +715,23 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
         : (() => {
           const ledgerAmt = overview ? formatFixedAmount(overview.ledgerTotal, { decimals: 2, currency: "USDT" }) : null;
           const diffAmt = overview && reconRows.length ? formatFixedAmount(overview.diffAmount, { decimals: 2, currency: "USDT" }) : null;
+          const hasReconData = Boolean(overview && reconRows.length);
+          const diffStatusValue = !hasReconData ? "—"
+            : hasDiff ? "有待挂账"
+              : registered > 0 ? "均已挂账" : "全部一致";
+          const diffStatusDot = !hasReconData ? "neutral"
+            : hasDiff ? "warn"
+              : registered > 0 ? "neutral" : "ok";
+          const diffStatusSub = !overview ? undefined
+            : !reconRows.length ? "今天还没有流水"
+              : hasDiff ? "见下方「对账差异」明细"
+                : registered > 0 ? "差异仍在，见下方「对账差异」明细" : "今日通道金额与笔数一致";
+          const openReconDetail = hasReconData && (hasDiff || registered > 0) ? () => setReconOpen(true) : undefined;
           return <DListBand label="今日充值" mode="summary" items={[
             {
               key: "ledgerTotal",
               label: "今日入账",
-              dot: "ok",
+              dot: overview ? "ok" : "neutral",
               value: ledgerAmt ? ledgerAmt.display : "—",
               unit: ledgerAmt ? "USDT" : undefined,
               valueTitle: ledgerAmt?.full,
@@ -721,23 +751,24 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
             {
               key: "diffCount",
               label: "对账差异",
-              dot: hasDiff ? "warn" : "done",
+              dot: diffStatusDot,
               tone: hasDiff ? "warn" : "neutral",
-              value: overview && reconRows.length ? String(overview.diffCount) : "—",
-              unit: overview && reconRows.length ? "个通道" : undefined,
-              sub: overview && !reconRows.length ? "今天还没有流水" : "未挂账的差异通道",
+              value: diffStatusValue,
+              sub: diffStatusSub,
+              onSelect: openReconDetail,
+              openLabel: openReconDetail ? "展开对账差异明细" : undefined,
             },
             {
               key: "diffAmount",
               label: "差异金额",
-              dot: hasDiff ? "warn" : "done",
+              dot: !diffAmt ? "neutral" : hasDiff ? "warn" : registered > 0 ? "neutral" : "ok",
               tone: hasDiff ? "warn" : "neutral",
               value: diffAmt ? diffAmt.display : "—",
               unit: diffAmt ? "USDT" : undefined,
               valueTitle: diffAmt?.full,
               valueAriaLabel: diffAmt?.full,
               zero: diffAmt?.isZero,
-              sub: "未挂账通道支付商减平台合计",
+              sub: overview && !reconRows.length ? "今天还没有流水" : "未挂账通道支付商减平台合计",
             },
           ]} />;
         })()}
@@ -752,14 +783,14 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
                   <Td><Cell main={depositChannelText(row.channel)} /></Td>
                   <Td align="right"><Cell num main={fixedCatAmount(row.providerAmount, "flow")} sub={`${row.providerCount} 笔`} /></Td>
                   <Td align="right"><Cell num main={fixedCatAmount(row.ledgerAmount, "flow")} sub={`${row.ledgerCount} 笔`} /></Td>
-                  <Td><Cell main={<StatusTag filled tone={!mismatched(row) ? "ok" : row.reconciled ? "done" : "warn"}>{diffText(row)}</StatusTag>} sub={row.reconciled && mismatched(row) ? gapText(row) : undefined} /></Td>
+                  <Td><Cell title={mismatched(row) ? gapText(row) : undefined} main={<StatusTag filled tone={!mismatched(row) ? "ok" : row.reconciled ? "done" : "warn"}>{diffFixedText(row)}</StatusTag>} sub={row.reconciled && mismatched(row) ? gapFixedText(row) : undefined} /></Td>
                   {canReconcile && <Td sticky="end" align="right">{!row.reconciled && mismatched(row)
                     ? <Button size="sm" disabledReason={readingReason ?? d1PendingObjectReason(`/topup/reconciliation/${encodeURIComponent(row.channel)}/writeoff`)} onClick={() => writeoff(row)}>挂账</Button>
                     : <span className="rd-note">—</span>}</Td>}
                 </tr>)}</tbody>
               </Table>}
       </Fold>}
-      <Panel flush title="充值流水" sub="链上充值单、历史支付记录与国际卡记录 · 按原币种显示"
+      <Panel flush title="充值流水" sub="链上充值单、历史支付记录和国际卡记录。银行卡支付的订单不在这张表，在「银行卡充值」里看。金额按每一行自己的币种写，不折算。"
         actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={flowsLoading} onClick={() => { void loadFlows(); if (!scoped) void loadOverview(); }}>刷新</Button>}>
         <div className="d-panel-filter">
           <FilterBar
@@ -793,7 +824,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
               <th colSpan={flowAdvisor ? 3 : 2}>单据与用户</th>
               <th colSpan={2}>通道与金额</th>
               <th className="d-judge">入账状态</th>
-              <th aria-hidden />
+              <th data-sticky="end" aria-hidden />
             </tr>
             <tr>
               <Th sticky="start">充值单 · 提交时间（{zone}）</Th>
@@ -811,12 +842,14 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
                 : flowRecords.length === 0 ? <TableMessage columns={flowColumns} role="status">{status || query || customerFilter.value || flowScope.narrows ? <>没有符合条件的充值流水。 <Button size="sm" onClick={clearFlowFilters}>清除筛选</Button></> : "暂无充值流水。用户链上充值或国际卡充值后会出现在这里；银行卡支付的订单在「银行卡充值」里看。"}</TableMessage>
                   : flowRecords.map((item) => {
                     const assetUnit = nexGridBrandText(item.asset);
+                    // 链上充值金额与实收同源相等时只显示一次，历史卡单实收不同才分开写（F12、DP-61）。
+                    const receivedDiffers = item.providerReceived !== item.amount;
                     return <Tr key={item.depositNo} selected={item.depositNo === flowSelected} onOpen={() => setFlowSelected(item.depositNo)}>
                       <Td sticky="start"><Cell mono full main={item.depositNo} sub={<ListTime value={item.createdAt} />} /></Td>
                       <Td><D1UserCell row={item} href={userHref(item)} /></Td>
                       {flowAdvisor && <Td className="d1-col-advisor"><D1AdvisorCell name={item.supportAdvisorName} account={item.supportAdvisorAccount} /></Td>}
                       <Td><Cell main={depositChannelText(item.channel)} /></Td>
-                      <Td align="right"><Cell num main={<>{fixedCatAmount(item.amount, "flow", { currency: assetUnit })} <span className="rd-weak">{assetUnit}</span></>} sub={<>实收 {fixedCatAmount(item.providerReceived, "flow", { currency: assetUnit })}</>} /></Td>
+                      <Td align="right"><Cell num main={<>{fixedCatAmount(item.amount, "flow", { currency: assetUnit })} <span className="rd-weak">{assetUnit}</span></>} sub={receivedDiffers ? <>实收 {fixedCatAmount(item.providerReceived, "flow", { currency: assetUnit })}</> : "实收一致"} /></Td>
                       <Td className="d-judge"><Cell main={<StatusTag filled tone={flowTone(item.status)}>{d1StatusText(item.status)}</StatusTag>} sub={item.creditedAt ? <>入账 <ListTime value={item.creditedAt} /></> : "尚未入账"} /></Td>
                       <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setFlowSelected(item.depositNo)}>查看详情</Button></Td>
                     </Tr>;
@@ -828,10 +861,23 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
       </Panel>
       <Drawer open={!!flow} onClose={() => setFlowSelected(null)} title="充值流水" sub={flow?.depositNo} icon={FileText} tone="role-other"
         nav={{ hasPrev: flowIndex > 0, hasNext: flowIndex >= 0 && flowIndex < flowRecords.length - 1, onPrev: () => setFlowSelected(flowRecords[flowIndex - 1]?.depositNo ?? flowSelected), onNext: () => setFlowSelected(flowRecords[flowIndex + 1]?.depositNo ?? flowSelected) }}>
-        {flow && <>
+        {flow && (() => {
+          const flowUnit = nexGridBrandText(flow.asset);
+          const flowAmt = formatFixedAmount(flow.amount, { decimals: 2, currency: flowUnit });
+          const flowReceived = formatFixedAmount(flow.providerReceived, { decimals: 2, currency: flowUnit });
+          const receivedDiffers = flow.providerReceived !== flow.amount;
+          return <>
           <JudgmentPoints rows={[
-            { label: "金额", icon: Coins, tone: "money", value: `${usdt(flow.amount)} ${nexGridBrandText(flow.asset)}`, reason: `支付商实收 ${usdt(flow.providerReceived)} ${nexGridBrandText(flow.asset)}` },
-            { label: "通道", value: `${depositChannelText(flow.channel)} · ${nexGridBrandText(flow.asset)}` },
+            {
+              label: "金额",
+              icon: Coins,
+              tone: "money",
+              value: <span title={flowAmt.full} aria-label={flowAmt.full}>{flowAmt.display} {flowUnit}</span>,
+              reason: receivedDiffers
+                ? <>支付商实收 <span title={flowReceived.full} aria-label={flowReceived.full}>{flowReceived.display} {flowUnit}</span></>
+                : "支付商实收与充值金额一致",
+            },
+            { label: "通道", value: `${depositChannelText(flow.channel)} · ${flowUnit}` },
             { label: "状态", state: flowTone(flow.status) === "progress" ? undefined : flowTone(flow.status), value: d1StatusText(flow.status) },
           ]} />
           <D1UserBlock row={flow} href={userHref(flow)} />
@@ -843,7 +889,8 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
               { key: "credited", label: `入账（${zone}）`, value: flow.creditedAt ? time(flow.creditedAt) : "—" },
             ]} />
           </Fold>
-        </>}
+        </>;
+        })()}
       </Drawer>
     </div>
   </>;
