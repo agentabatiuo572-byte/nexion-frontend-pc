@@ -60,18 +60,26 @@ function seedBankPreview(session) {
   });
   if (!bankNew(session)) return;
 
-  // Already-submitted snapshots on the robot whose legacy card is in use.
-  const reviewing = {
-    userId: 80012345, rail: "BANK", accountName: "HO CHI MINH DEMO", accountNo: "9704361234566789",
-    amountUsdt: "150", feeUsdt: "1", feeUvt: "0", status: "REVIEWING",
-    submittedAt: "2026-12-06T15:31:00+08:00", finishedAt: null,
+  // Reuse the two bank orders in review, one per robot. Keep the other
+  // bank snapshots in history and leave the shared on-chain samples alone.
+  const hongLeong = { bankCode: "HLB", bankName: "Hong Leong Bank" };
+  const bankSnapshots = {
+    W20261206153020: { bankCode: "", bankName: null, feeUsdt: "1.5" },
+    W20261207091530: { ...hongLeong, feeUsdt: "1" },
+    W20261128093000: { bankCode: "ACCOUNT_ROUTED", bankName: null, feeUsdt: "1" },
   };
-  withdrawals.push(
-    { ...reviewing, withdrawalNo: "W20261206153100", bankCode: "VCB", bankName: "Vietcombank" },
-    { ...reviewing, withdrawalNo: "W20261206153101", bankCode: "HLB", bankName: "Hong Leong Bank" },
-    { ...reviewing, withdrawalNo: "W20261206153102", bankCode: "", bankName: null },
-    { ...reviewing, withdrawalNo: "W20261206153103", bankCode: "ACCOUNT_ROUTED", bankName: null },
-  );
+  for (const order of withdrawals) {
+    const snapshot = bankSnapshots[order.withdrawalNo];
+    if (snapshot) Object.assign(order, snapshot, { feeUvt: "0" });
+  }
+  Object.assign(payoutAccountsByUser.get(80012340).bankCard, hongLeong, { effectiveAt: "2026-12-07T08:00:00+08:00" });
+  withdrawals.push({
+    withdrawalNo: "W20261206153100", userId: 80012340, rail: "BANK",
+    accountName: "WITHDRAW TEST", accountNo: "9704150088426789",
+    bankCode: "VCB", bankName: "Vietcombank",
+    amountUsdt: "100", feeUsdt: "1", feeUvt: "0", status: "ARRIVED",
+    submittedAt: "2026-12-06T15:31:00+08:00", finishedAt: "2026-12-06T16:40:00+08:00",
+  });
 }
 
 function projectWithdrawalBank(data, withdrawals) {
@@ -120,6 +128,9 @@ const server = http.createServer(async (req, res) => {
   if (!session) return reject(401, "ADMIN_AUTH_REQUIRED");
   if (path === "/api/admin/auth/me") return ok(previewMe(session));
   if (path === "/api/admin/auth/logout") { deleteSession(session.token); return ok(null); }
+  if (req.method === "GET" && path === "/api/admin/platform/audit/reason-policy") {
+    return ok({ minChars: 8, maxChars: 200, sourceKey: "admin.a2.reason_min_chars" });
+  }
 
   const prefix = "/api/admin/users/robots";
   if (path === prefix || path.startsWith(`${prefix}/`)) {
