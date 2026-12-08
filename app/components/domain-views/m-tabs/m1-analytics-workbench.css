@@ -174,8 +174,8 @@
 .m1-th-stack { display: inline-flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
 .m1-th-stack small { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
 .m1-th-title, .m1-field-label { display: inline-flex; align-items: center; gap: var(--rd-space-1); }.m1-bucket-name { display: inline-flex; align-items: center; gap: var(--rd-space-1); font-weight: var(--rd-weight-medium); color: var(--rd-text); }
-/* 组卡不拉满一行：按列宽自然排布，少卡时不撑满整行。 */
-.sa-group-comparison > ul { grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); }
+/* 组卡和「不在负责组里的业绩」两类按卡数平分一行（canvas 3a）。 */
+.sa-group-comparison > ul { grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
 .m1-inset-band.d-band-panel { border: 0; box-shadow: none; background: var(--rd-surface-subtle); border-radius: var(--rd-r-tile); }
 /* 客服表 5 列：客服、当前绑定、活跃、当前客户累计业绩额（或持有设备）、操作。 */
 .m1-agent-table col:nth-child(1) { width: 26%; }
