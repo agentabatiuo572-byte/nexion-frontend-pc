@@ -167,9 +167,9 @@ export function PhoneTasksSection({ ctx }: { ctx: EViewCtx }) {
     <Conclusion state={ctx.e2TaskLoading || poolLoading || !ready || poolError ? "neutral" : enabledCount === 0 ? "warn" : "ok"} icon={Smartphone}>{ctx.e2TaskLoading || poolLoading ? "正在加载手机任务" : !ready ? "手机任务读取失败，暂不能修改" : poolError ? "任务节奏暂不可读" : enabledCount === 0 ? "还没有启用的手机任务" : enabledCount + " 个手机任务启用中"}</Conclusion>
     <Panel className="e6-rhythm" title="任务节奏" icon={Activity} tone="role-2" actions={<><E6ReadTime at={readAt}/><E6RefreshButton loading={poolLoading} onClick={() => void refreshRhythm()}/></>}>
       {poolError ? <BlockState state="error" title="任务节奏暂不可读" detail={poolError} onRetry={() => void refreshRhythm()} /> : <StatBand fit>
-        <Stat label="启用任务" icon={ListTodo} tone="role-2" lead value={pool?.enabledCount ?? "—"} unit="个" sub={pool ? "共 " + pool.taskCount + " 个" : undefined} />
-        <Stat label="平均时长" icon={Clock3} tone="role-3" value={!pool?.enabledCount ? "—" : pool.avgDurationMinutes ?? "—"} unit="分钟" explain={!pool?.enabledCount?"没有启用任务，无法估算。":"已启用任务的平均时长，原样显示。"}/>
-        <Stat label="约每天单数" icon={Activity} tone="role-2" value={!pool?.enabledCount ? "—" : pool.estTasksPerDevicePerDay ?? "—"} unit="单/台/天" explain={!pool?.enabledCount?"没有启用任务，无法估算。":"1440 分钟除以启用任务的平均时长，不保证实际完成量。"}/>
+        <Stat label="启用任务" tone="role-2" lead value={pool?.enabledCount ?? "—"} unit="个" sub={pool ? "共 " + pool.taskCount + " 个" : undefined} />
+        <Stat label="平均时长" tone="role-3" value={!pool?.enabledCount ? "—" : pool.avgDurationMinutes ?? "—"} unit="分钟" explain={!pool?.enabledCount?"没有启用任务，无法估算。":"已启用任务的平均时长，原样显示。"}/>
+        <Stat label="约每天单数" tone="role-2" value={!pool?.enabledCount ? "—" : pool.estTasksPerDevicePerDay ?? "—"} unit="单/台/天" explain={!pool?.enabledCount?"没有启用任务，无法估算。":"1440 分钟除以启用任务的平均时长，不保证实际完成量。"}/>
       </StatBand>}
     </Panel>
     <Panel title="手机任务池" icon={ListTodo} tone="role-2" sub={pool?.name && pool.name !== "手机任务池" ? pool.name : undefined} flush explain="仅手机可接。每单按档位和任务时长分别结算 USDT 与 UVT，在线有效期为 1 小时。新增、编辑和启停提交审批，批准后对新派任务生效。"

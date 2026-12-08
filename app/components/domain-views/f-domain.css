@@ -523,7 +523,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f3-page .f3-flow-steps, .rd-modal .f3-flow-steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 24px; margin: 0; padding: 0; list-style: none; }
 .f3-page .f3-flow-step, .rd-modal .f3-flow-step { position: relative; display: flex; flex-direction: column; gap: 4px; min-width: 0; padding: 12px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); }
 .f3-page .f3-flow-step[data-changed], .rd-modal .f3-flow-step[data-changed], .f3-page .f3-flow-residual[data-changed], .rd-modal .f3-flow-residual[data-changed] { box-shadow: inset 0 0 0 1px var(--rd-progress); }
-.f3-page .f3-flow-no, .rd-modal .f3-flow-no { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--rd-role-4-tile); color: var(--rd-role-4-tile-ink); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.f3-page .f3-flow-no, .rd-modal .f3-flow-no { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; border-radius: 50%; background: var(--rd-surface); color: var(--rd-ink); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .f3-page .f3-flow-title, .rd-modal .f3-flow-title { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .f3-page .f3-flow-value, .rd-modal .f3-flow-value { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); color: var(--rd-text); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .f3-page .f3-flow-sub, .rd-modal .f3-flow-sub { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
@@ -637,6 +637,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 /* 首屏三张卡：也是三块内容的页签。窄时仍三张一排，内容少，不折成 2+1。 */
 .f4-page .f4-section-cards { display: block; }
 .f4-page .rd-stats[data-cards] > .rd-stat { flex: 1 1 calc(33.333% - 8px); }
+.f4-page .rd-stats[data-cards] .rd-stat-main { flex-direction: column; flex-wrap: nowrap; }
 .f4-page .f4-card-head { font-weight: var(--rd-weight-semibold); color: var(--rd-text); }
 .f4-page .f4-card-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); min-width: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }
 .f4-page .f4-card-meter { display: flex; flex-direction: column; gap: var(--rd-space-2); --rd-track-w: 100%; }

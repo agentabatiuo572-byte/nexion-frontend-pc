@@ -614,6 +614,7 @@
 .e5-phone-search { flex: 1; min-width: 220px; }
 
 .e5-summary { display: grid; gap: 16px; --rd-stack-gap: 16px; }
+.e5-band-label { display: inline-flex; align-items: center; gap: 4px; }
 
 
 .e5-income-range, .e5-task-time { display: flex; align-items: center; gap: 8px; }
