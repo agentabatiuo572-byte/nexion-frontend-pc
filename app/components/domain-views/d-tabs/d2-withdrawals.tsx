@@ -3356,7 +3356,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                       ? `达到提现强审门槛 ${amountText(row.strongReviewThresholdUsdt)} USDT`
                       : "达到提现强审门槛";
                     const reviewBlock = mainAction === "APPROVE" ? approveBlock(row) : undefined;
-                    const reviewSub = reviewBlock ?? (lifecycle === FAILURE_REASON_LABELS.A3_STRONG_REVIEW_THRESHOLD ? lifecycle : undefined);
+                    const reviewSub = reviewBlock ?? (row.addressVerificationRequired === true && lifecycle === FAILURE_REASON_LABELS.A3_STRONG_REVIEW_THRESHOLD ? lifecycle : undefined);
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
                       {showSelection && <Td sticky="start" className="d2-sel-sticky"><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
                       <Td sticky="start" className={showSelection ? "d2-no-sticky" : undefined}><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>

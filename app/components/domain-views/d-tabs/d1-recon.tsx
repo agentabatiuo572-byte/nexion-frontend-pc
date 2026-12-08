@@ -284,13 +284,10 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const values = D1_SECTIONS.map(key => counts[key]);
   const loadingCount = values.some(value => value === undefined);
   const failed = D1_SECTIONS.filter(key => counts[key] === "failed");
-  // 当前正在「订单付款」页签时，页签角标「—」和表格错误卡已在当前视图说明读取失败，顶部提示不再重复列出「订单付款」（look F3、DT-12）。
-  const paymentsFailedHere = section === "payments" && counts.payments === "failed";
-  const bannerFailed = failed.filter(key => !(key === "payments" && section === "payments"));
   const total = values.reduce((sum, value) => sum + (value && value !== "failed" ? value.n : 0), 0);
   const capped = values.some(value => value && value !== "failed" && value.capped);
   const totalText = `${total}${capped ? "+" : ""}`;
-  const failedNames = bannerFailed.map(key => D1_SECTION_NAME[key]).join("、");
+  const failedNames = failed.map(key => D1_SECTION_NAME[key]).join("、");
   const explain = "算了需人工处理的付款、银行卡待核对订单、USDT 异常和待挂账的对账差异。银行卡包括全渠道本地待人工核对及银行卡支付原有三种待核对，重叠订单只算一次；列表保留银行卡支付范围。系统还在处理的不算。没有数据不代表已经对上。";
   const feeGap = unconfiguredFees ? `手续费 ${unconfiguredFees} 种未配置` : "";
   const retryAll = <Button size="sm" onClick={() => setReloadTick(value => value + 1)}>重试</Button>;
@@ -299,27 +296,24 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   const alertLead = showAlertInBanner ? "USDT 有未解除的紧急或严重告警" : "";
   const openAreas = D1_SECTIONS.filter(key => activity[key].length > 0).map(key => `「${D1_SECTION_NAME[key]}」`).join("、");
   const hideConclusionOnUsdt = section === "usdt" && usdtAlert && total === 0 && failed.length === 0 && !openAreas && !feeGap;
-  const hideConclusionOnPaymentsFail = paymentsFailedHere && !showAlertInBanner && total === 0 && bannerFailed.length === 0 && !openAreas && !feeGap;
-  const conclusion = hideConclusionOnUsdt || hideConclusionOnPaymentsFail
+  const conclusion = hideConclusionOnUsdt
     ? null
     : failed.length === D1_SECTIONS.length
       ? <Conclusion state="danger" explain={explain} action={retryAll}>读取失败，不知道有没有要处理的事</Conclusion>
       : loadingCount && !showAlertInBanner
         ? <Conclusion state="unknown" explain={explain}>正在加载要处理的事</Conclusion>
         : total > 0
-          ? <Conclusion state={showAlertInBanner ? "danger" : "warn"} lead explain={explain} hint={bannerFailed.length ? undefined : "点页签上带数字的区处理"} action={bannerFailed.length ? retryAll : undefined}>
-            {alertLead && `${alertLead}；`}有 <b>{totalText}</b> 项要处理{bannerFailed.length ? `，${failedNames}读取失败，这个数不全` : failed.length ? "，这个数不全" : ""}
+          ? <Conclusion state={showAlertInBanner ? "danger" : "warn"} lead explain={explain} hint={failed.length ? undefined : "点页签上带数字的区处理"} action={failed.length ? retryAll : undefined}>
+            {alertLead && `${alertLead}；`}有 <b>{totalText}</b> 项要处理{failed.length ? `，${failedNames}读取失败，这个数不全` : ""}
           </Conclusion>
           : showAlertInBanner
-            ? <Conclusion state="danger" explain={explain} hint="到「USDT 充值」看告警。">{alertLead}{bannerFailed.length ? `；${failedNames}读取失败` : ""}</Conclusion>
-            : bannerFailed.length
+            ? <Conclusion state="danger" explain={explain} hint="到「USDT 充值」看告警。">{alertLead}{failed.length ? `；${failedNames}读取失败` : ""}</Conclusion>
+            : failed.length
               ? <Conclusion state="warn" explain={explain} action={retryAll}>{failedNames}读取失败，不知道这部分有没有要处理的事</Conclusion>
               : openAreas
                 // 结果未知等没做完的操作不加进订单的数；这句只说订单和对账，没做完的在哪一区另说（细节在下面的提示和那一区里）。
-                ? <Conclusion state="warn" explain={explain} hint={feeGap || undefined}>{paymentsFailedHere ? `${openAreas}还有操作没做完` : `订单和对账没有待办；${openAreas}还有操作没做完`}</Conclusion>
-                : paymentsFailedHere
-                  ? <Conclusion state="neutral" explain={explain}>{feeGap}</Conclusion>
-                  : <Conclusion state="neutral" explain={explain} hint={feeGap || undefined}>订单和对账没有待办</Conclusion>;
+                ? <Conclusion state="warn" explain={explain} hint={feeGap || undefined}>订单和对账没有待办；{openAreas}还有操作没做完</Conclusion>
+                : <Conclusion state="neutral" explain={explain} hint={feeGap || undefined}>订单和对账没有待办</Conclusion>;
   const crossRows = D1_SECTIONS.filter(key => key !== section && activity[key].length > 0).map(key => ({ section: key, lines: activity[key] }));
 
   return <>
