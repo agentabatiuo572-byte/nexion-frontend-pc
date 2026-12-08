@@ -254,7 +254,21 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 /* 分组表头与审核判断底色带（archetype-list.html .judge） */
 .rd-panel[data-flush] > .rd-table-scroll .rd-table thead tr:not(:last-child) th:first-child[colspan]:not(:empty)::after { left: var(--rd-panel-pad-x); }
 .rd-table thead tr:not(:last-child) th.d-judge::after { background: var(--rd-border-strong); }
-.ddom .rd-table thead tr:not(:last-child) th[data-sticky="end"] { position: sticky; right: 0; z-index: 2; background: var(--rd-panel); }
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="start"],
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="end"] { position: sticky; z-index: 2; background: var(--rd-panel); }
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="start"] { left: 0; }
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="end"] { right: 0; }
+/* D2 窄屏横滚（look F2）：勾选框和提现单一起固定在左侧，上面的「单据与用户」分组表头格同步固定且保持组底线连续。 */
+.ddom .rd-table :is(th, td).d2-sel-sticky { width: 44px; min-width: 44px; max-width: 44px; box-sizing: border-box; padding-right: var(--rd-cell-pad); }
+.ddom .rd-table :is(th, td).d2-no-sticky[data-sticky="start"],
+.ddom .rd-table thead tr:not(:last-child) th.d2-no-sticky[data-sticky="start"] { left: 44px; }
+.ddom .rd-table-scroll[data-more-start] .rd-table :is(th, td).d2-sel-sticky[data-sticky="start"]::after { content: none; }
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-head::before,
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-cont::before { content: ""; position: absolute; bottom: 0; height: 2px; background: var(--rd-border); pointer-events: none; }
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-head::before { left: var(--rd-cell-pad); right: var(--rd-cell-pad); border-radius: 2px; }
+.ddom .rd-panel[data-flush] > .rd-table-scroll .rd-table thead tr:not(:last-child) th.d2-grp-head:first-child::before { left: var(--rd-panel-pad-x); }
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-head[data-grp-split]::before { right: 0; border-radius: 2px 0 0 2px; }
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-cont::before { left: 0; right: var(--rd-cell-pad); border-radius: 0 2px 2px 0; }
 .rd-table th.d-judge,
 .rd-table td.d-judge { background: var(--rd-judge-bg); }
 .rd-table tbody tr[data-selected] td.d-judge { background: var(--rd-selected); }
@@ -270,7 +284,7 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 
 /* 列宽写在列上，有行、筛空、加载占位时各列边界一样（DT-16）：状态列吃掉剩下的宽度，操作列写死宽度。
    1554 下 9 列（含资产/链）刚好不出现横向滚动；加出来的可选列按固定宽展开，放不下时横向滚动（ST-03）。 */
-.d2-col-select { width: 42px; }
+.d2-col-select { width: 44px; }
 .d2-col-no { width: 172px; }
 .d2-col-user { width: 132px; }
 .d2-col-advisor { width: 102px; }
@@ -281,8 +295,8 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d2-col-account { width: 140px; }
 .d2-col-lifecycle { width: 200px; }
 .d2-col-action { width: 118px; }
-/* 状态格第二行（退款结果、拒绝原因等）一行省略，悬停和聚焦看全文（ST-04）；按字可断再只显示一行，长原因不撑宽状态列，宽度先给专属客服的名字（ST-75）。 */
-.rd-table td.d2-status-cell .rd-cell-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+/* 状态格第二行（强审门槛原因、退款结果、拒绝原因等）最多两行（照列表样板 .c2.wrap），悬停和聚焦看全文（ST-04）；长原因不撑宽状态列，宽度先给专属客服的名字（ST-75）。 */
+.rd-table td.d2-status-cell .rd-cell-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; overflow: hidden; }
 
 /* 提现单抽屉 */
 .d2-history { display: flex; flex-direction: column; gap: var(--rd-space-4); }
@@ -358,8 +372,7 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d1-user .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 用户编码完整显示（TX-28） */
 .d1-aux { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .d1-none { font-weight: 400; color: var(--rd-text-3); }  /* 没有昵称的「—」：弱化但看得见 */
-/* 专属客服列（ST-75）：有空余宽度按内容展开到全文；放不下时名字前段按字折断、只露一行加省略号，最后一个词和账号留着
-   （support-advisor-view.css 的 .sa-name[data-clip]），所以这一列的最小宽度只有 120（不撑破 8 列的表），最大宽度是全文。 */
+/* 专属客服列（ST-75、look F1）：有空余宽度按内容展开到全文；窄宽一行连着写「名字 · 账号」，只在末尾省略一次，完整内容放 title。 */
 .d1-col-advisor .rd-cell { max-width: none; min-width: 120px; }
 /* 抽屉用户块：标题行和「判断要点」同一档（13 / 18 弱文字），「查看用户详情」贴标题行右侧，次文字色（VS-06）。 */
 .d1-user-block { display: grid; gap: 8px; }
@@ -406,7 +419,7 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
   .d4-bills .d4-col-bill .rd-cell { max-width: 112px; }
   .ddom .d1-col-id .rd-cell[data-full],
   .ddom .d1-col-id .rd-cell { max-width: 114px; }
-  .ddom .d1-col-advisor .rd-cell { min-width: 88px; max-width: 108px; }
+  .ddom .d1-col-advisor .rd-cell { min-width: 80px; max-width: 84px; }
 }
 
 /* ── D4 用户视图时段区（这段时间净变动 + 区间期初与期末）：照余额统计带横向铺开，无内框描边、无右侧空白（DESIGN-CORE 红线 2、look F1） ── */

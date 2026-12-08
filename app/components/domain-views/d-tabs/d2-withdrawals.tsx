@@ -3291,15 +3291,16 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
         </colgroup>
         <thead>
           <tr>
-            {showSelection && <th aria-hidden />}
-            <th colSpan={docSpan}>单据与用户</th>
+            {showSelection && <th data-sticky="start" className="d2-sel-sticky" aria-hidden />}
+            <th data-sticky="start" className={showSelection ? "d2-no-sticky d2-grp-head" : "d2-grp-head"} data-grp-split={docSpan > 1 ? "" : undefined}>单据与用户</th>
+            {docSpan > 1 && <th colSpan={docSpan - 1} className="d2-grp-cont" aria-hidden />}
             {moneySpan > 0 && <th colSpan={moneySpan}>金额与渠道</th>}
             <th colSpan={judgeSpan} className="d-judge">审核判断</th>
             <th data-sticky="end" aria-hidden />
           </tr>
           <tr>
-            {showSelection && <Th control><Checkbox aria-label="全选本页可批量处理的提现单" disabled={selectableVisibleRows.length === 0} checked={allVisibleSelected} indeterminate={!allVisibleSelected && selectedRows.length > 0} onChange={(event) => toggleVisibleSelection(event.target.checked)} /></Th>}
-            <Th sticky="start">提现单 · 时间（{businessZone().label}）</Th>
+            {showSelection && <Th control sticky="start" className="d2-sel-sticky"><Checkbox aria-label="全选本页可批量处理的提现单" disabled={selectableVisibleRows.length === 0} checked={allVisibleSelected} indeterminate={!allVisibleSelected && selectedRows.length > 0} onChange={(event) => toggleVisibleSelection(event.target.checked)} /></Th>}
+            <Th sticky="start" className={showSelection ? "d2-no-sticky" : undefined}>提现单 · 时间（{businessZone().label}）</Th>
             {columns.isVisible("user") && <Th>用户</Th>}
             {advisorVisible && <Th><span title="现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。">专属客服</span></Th>}
             {columns.isVisible("amount") && <Th align="right">金额（USDT）</Th>}
@@ -3354,9 +3355,11 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     const largeTagTitle = row.strongReviewThresholdUsdt != null
                       ? `达到提现强审门槛 ${amountText(row.strongReviewThresholdUsdt)} USDT`
                       : "达到提现强审门槛";
+                    const reviewBlock = mainAction === "APPROVE" ? approveBlock(row) : undefined;
+                    const reviewSub = reviewBlock ?? (lifecycle === FAILURE_REASON_LABELS.A3_STRONG_REVIEW_THRESHOLD ? lifecycle : undefined);
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
-                      {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
-                      <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
+                      {showSelection && <Td sticky="start" className="d2-sel-sticky"><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
+                      <Td sticky="start" className={showSelection ? "d2-no-sticky" : undefined}><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
                       {columns.isVisible("user") && <Td><CustomerCell row={row} href={canReadUserDetail ? `/users/search/${encodeURIComponent(row.userNo)}` : undefined} /></Td>}
                       {advisorVisible && <Td className="d2-advisor-cell">{row.supportAdvisorName || row.supportAdvisorAccount
                         ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
@@ -3370,7 +3373,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                       {columns.isVisible("asset") && <Td><Cell main={<span className="d2-chain" title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}><i className="d2-chain-dot" data-vnd={row.chain === "BANK-VND" ? "" : undefined} aria-hidden />{row.chain === "BANK-VND" ? "越南银行卡" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
                       {columns.isVisible("fee") && <Td align="right"><Cell num main={<span className={feeFixed.isZero ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"} title={feeFixed.full} aria-label={feeFixed.full}>{feeFixed.display}</span>} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
                       <Td className="d-judge"><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag filled tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={k4RiskText(row)} /></Td>
-                      <Td className="d2-status-cell d-judge"><Cell main={<><StatusTag filled tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag filled tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : conflictMark ? (row.lateConflict?.recheckedAt ? "已重查原单，待登记结论" : "待重查原单") : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSub} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycle} /></Td>
+                      <Td className="d2-status-cell d-judge"><Cell main={<><StatusTag filled tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag filled tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : conflictMark ? (row.lateConflict?.recheckedAt ? "已重查原单，待登记结论" : "待重查原单") : isReviewPending(row.status) ? reviewSub : lifecycleSub} title={reviewBlock || lifecycle} /></Td>
                       {columns.isVisible("account") && <Td className="d-judge"><Cell main={userStatusTag(row.userStatus)} sub={`近 24h ${row.withdrawalCount24h} 笔`} /></Td>}
                       {columns.isVisible("lifecycle") && <Td className="d-judge"><Cell main={lifecycleSummary(row)} sub={holdsForReview(row) ? <>复查时间：<ListTime value={row.holdUntil} /></> : undefined} title={lifecycleSummary(row)} /></Td>}
                       <Td sticky="end" align="right"><span className="rd-row-actions">

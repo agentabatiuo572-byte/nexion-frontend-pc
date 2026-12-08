@@ -58,12 +58,12 @@ export function D1AdvisorTh({ account }: { account?: boolean }) {
   return <Th className="d1-col-advisor"><span title={account ? "现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" : "现在负责这位用户的专属客服；没有写「无」。"}>专属客服</span></Th>;
 }
 
-/** 「名字 · 账号」（同 C1、D2，B181；旧后端只给名字时只写名字）。有空余宽度时写全文；放不下先中间省略名字，留最后一个词，
- *  悬停和聚焦看全文（ST-75、ST-04）。name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「无」（TX-31）。 */
+/** 「名字 · 账号」一行连着写，只在末尾省略一次，完整内容放 title（ST-04、look F1）。
+ *  name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「无」（TX-31）。 */
 export function D1AdvisorCell({ name, account }: { name?: string | null; account?: string | null }) {
   if (name === undefined) return <Cell main={<NoNick />} />;
   if (!name) return <Cell main={<AdvisorNone />} />;
-  return <Cell title={advisorFullText(name, account)} main={<AdvisorName clip name={name} account={account} />} />;
+  return <Cell title={advisorFullText(name, account)} main={<AdvisorName name={name} account={account} />} />;
 }
 
 /** 确认框和别处一行写用户：新后端「昵称 手机号 · 用户编码」（PRD 第 5 条，同 D2），旧后端用户号；编号一律等宽（TX-28）。
