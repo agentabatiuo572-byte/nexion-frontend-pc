@@ -265,7 +265,7 @@ function L7CardsGrid({
               }
             />
           }
-          rightHint={websiteCoverage.totals === "counted" && webCoveredClock ? `截至 ${webCoveredClock}` : undefined}
+          rightHint={websiteCoverage.totals === "counted" && webCoveredClock && website.coveredUntil && new Date(website.coveredUntil).getTime() < new Date(asOf).getTime() ? `截至 ${webCoveredClock}` : undefined}
         />
         {websiteCoverage.totals === "unavailable" ? (
           <div className="l7-gc-fail">
@@ -418,7 +418,7 @@ function L7CardsGrid({
                     ? "来源未知"
                     : "其他"
                 : seg.label;
-            return `本期新注册都来自 ${name}`;
+            return seg.key === "other" ? `本期新注册全部是${name === "来源未知" ? "「来源未知」" : name === "其他" ? " App（系统未知）和来源未知" : ` ${name}`}` : `本期新注册都来自 ${name}`;
           }}
         />
         <L7StackedBarChart
@@ -582,6 +582,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                 { value: "month", label: L7_GRANULARITY_LABEL.month },
               ]}
             />
+            <div className="l7-date-field">
             <div className="l7-date-group" role="group" aria-label="日期范围">
               <Input
                 type="date"
@@ -638,6 +639,13 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
               </Button>
               {draftChanged && !draftValidationError && !dateError && <span className="l7-unapplied">条件未应用</span>}
             </div>
+            {visibleDateError && (
+              <p className="l7-date-error" role="alert">
+                {`${visibleDateError}。这次没有查询。`}
+              </p>
+            )}
+            </div>
+            <span className="l7-tb-cell">
             <span className="l7-range">{rangeInfo.summary}</span>
             <Button
               size="sm"
@@ -650,18 +658,13 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
             >
               清除筛选
             </Button>
+            </span>
           </div>
           <span className="l7-sep-note">
             <LayoutGrid size={14} aria-hidden />
             四组计数方式不同，分开看，不相加
           </span>
         </div>
-
-        {visibleDateError && (
-          <p className="l7-date-error" role="alert">
-            {visibleDateError}
-          </p>
-        )}
       </div>
 
       {body.kind === "ready" && body.refreshFailed && (

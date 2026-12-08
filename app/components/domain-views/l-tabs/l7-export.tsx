@@ -37,7 +37,7 @@ export function buildL7ExportConfirmReq({
   to,
   timezone,
   includesToday = false,
-  websiteUnavailable,
+  websiteGaps,
   onSubmit,
 }: {
   granularity: L7Granularity;
@@ -45,7 +45,8 @@ export function buildL7ExportConfirmReq({
   to: string;
   timezone: string;
   includesToday?: boolean;
-  websiteUnavailable: boolean;
+  /** 明细里有官网读取失败或尚未同步的时段 */
+  websiteGaps: boolean;
   onSubmit: (reason: string) => void | Promise<void>;
 }): ActionConfirmReq {
   const granLabel = L7_GRANULARITY_LABEL[granularity];
@@ -66,10 +67,8 @@ export function buildL7ExportConfirmReq({
       <Facts>
         <Fact k="粒度">{granLabel}</Fact>
         <Fact k="日期范围">{`${from} 至 ${to}（${zoneLabel} · ${endLabel}，不受分页影响）`}</Fact>
-        <Fact k="导出列">
-          {L7_EXPORT_COLUMNS_TEXT}
-          {websiteUnavailable ? "（官网列按生成时的状态：那时仍读取失败或尚未同步的时段留空，并在备注里写明）" : ""}
-        </Fact>
+        <Fact k="导出列">{L7_EXPORT_COLUMNS_TEXT}</Fact>
+        {websiteGaps && <Fact k="官网数据">官网列按生成时的状态：那时仍读取失败或尚未同步的时段留空，并在备注里写明</Fact>}
         <Fact k="文件格式">CSV</Fact>
         <Fact k="接收人">{L7_EXPORT_RECIPIENT}</Fact>
         <Fact k="数据说明">按提交时的数据生成，当天的数可能比页面上新</Fact>

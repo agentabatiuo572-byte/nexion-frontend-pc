@@ -138,7 +138,7 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
 
   function openConfirm() {
     if (!ctx.canExport || !source || busy.current || commands.get(EXPORT_SCOPE)) return;
-    const { granularity, from, to, timezone, website } = source;
+    const { granularity, from, to, timezone } = source;
     const input: L7ReportInput = {
       exportType: "CLIENT_DOWNLOADS", from, to, granularity,
       timeRange: "当前时间范围", fields: L7_EXPORT_COLUMNS_TEXT,
@@ -149,7 +149,7 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
     setReceipt(null);
     setExportFailure(null);
     const confirm = buildL7ExportConfirmReq({
-      granularity, from, to, timezone, includesToday: to === today, websiteUnavailable: website.status === "UNAVAILABLE",
+      granularity, from, to, timezone, includesToday: to === today, websiteGaps: body.kind === "ready" && Object.values(body.websiteCoverage.rows).some((state) => state === "unavailable" || state === "not-yet-synced"),
       async onSubmit(reason) {
         if (!canWrite(commandOrigin.originalAdminId)) {
           announcePermissionDenied();

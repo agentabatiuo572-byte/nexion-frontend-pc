@@ -65,18 +65,19 @@
   gap: var(--rd-space-2);
 }
 
+/* 顶对齐：日期错误写在日期组下面时，同一行的其他控件不跟着下移；每格首行都是控件高 */
 .l7-tb {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   flex-wrap: wrap;
   gap: var(--rd-space-2) var(--rd-space-4);
-  min-height: var(--rd-control-h-lg);
+  padding-block: calc((var(--rd-control-h-lg) - var(--rd-control-h)) / 2);
 }
 
 .l7-tb-l {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   flex-wrap: wrap;
   gap: var(--rd-space-2) var(--rd-space-3);
   min-width: 0;
@@ -84,6 +85,20 @@
 
 .l7-tb .rd-segs {
   flex: none;
+}
+
+.l7-date-field {
+  display: inline-flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  min-width: 0;
+}
+
+.l7-tb-cell {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-3);
+  min-height: var(--rd-control-h);
 }
 
 .l7-date-group {
@@ -123,6 +138,7 @@
 .l7-sep-note {
   display: inline-flex;
   align-items: center;
+  min-height: var(--rd-control-h);
   gap: var(--rd-space-2);
   color: var(--rd-ink-2);
   font-size: var(--rd-text-note);
@@ -135,7 +151,10 @@
   color: var(--rd-ink-3);
 }
 
+/* 宽度跟日期组走，长句在组内折行，不撑宽查询条 */
 .l7-date-error {
+  width: 0;
+  min-width: 100%;
   margin: 0;
   color: var(--rd-warn);
   font-size: var(--rd-text-aux);
@@ -147,6 +166,8 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--rd-space-4);
+  /* 收成一行的卡按自身内容高，不被同行有图的卡撑出空白 */
+  align-items: start;
 }
 
 @media (max-width: 1080px) {
@@ -226,7 +247,6 @@
   margin: var(--rd-space-3);
   border-radius: var(--rd-r-tile);
   background: var(--rd-chart-bg);
-  min-height: 216px;
 }
 
 .l7-gc-sync {
@@ -236,12 +256,12 @@
   padding: var(--rd-space-3) var(--rd-space-5) 0;
 }
 
+/* 状态词不用大数字号（08 DT-21） */
 .l7-gc-sync-main {
-  font-size: var(--rd-text-subhero);
-  line-height: var(--rd-lh-subhero);
-  font-weight: 700;
-  letter-spacing: -0.02em;
-  color: var(--rd-ink-zero);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: 600;
+  color: var(--rd-ink-2);
 }
 
 .l7-gc-sync-sub {

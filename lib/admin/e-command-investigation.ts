@@ -369,7 +369,8 @@ function parseReceipt(value: unknown, locator: ECommandLocator, options: EComman
           : locator.originalPath === "/api/admin/emergency/geo-block/emergency-blocks" ? row.scope === "J2_EMERGENCY_BLOCK"
           : locator.originalPath.startsWith("/api/admin/emergency/kill-switches/") ? /^J1(?:[_:])/.test(String(row.scope))
             : locator.originalPath.startsWith("/api/admin/risk/multi-account/") ? /^K1(?:[_:])/.test(String(row.scope))
-              : locator.originalPath === "/api/admin/bi/reports" ? locator.originalMethod === "POST" && row.scope === "L_BI_REPORT_CREATE"
+              // L7 客户端与下载汇总建单的原操作 scope 是 L7_CLIENT_DOWNLOADS_EXPORT（B265 §6），其他报表是 L_BI_REPORT_CREATE
+              : locator.originalPath === "/api/admin/bi/reports" ? locator.originalMethod === "POST" && (row.scope === "L_BI_REPORT_CREATE" || row.scope === "L7_CLIENT_DOWNLOADS_EXPORT")
               : /^\/api\/admin\/bi\/reports\/[^/]+\/(?:approve|rerun|generate|download)$/.test(locator.originalPath) ? locator.originalMethod === "POST" && row.scope === `L_BI_REPORT_ACTION_${locator.originalPath.split("/").at(-1)!.toUpperCase()}`
                 : /^(E2_POOL_|E5_DEVICE_)/.test(String(row.scope)) || row.scope === "E6_PHONE_RISK_SETTINGS";
   if (!Number.isSafeInteger(row.originalRecordId) || Number(row.originalRecordId) < 1

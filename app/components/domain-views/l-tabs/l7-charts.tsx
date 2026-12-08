@@ -188,9 +188,14 @@ export function L7LineChart({
   }
   if (stats.maxVal === 0) {
     const leadSpace = /^[A-Za-z0-9]/.test(groupName) ? " " : "";
+    // 0 只说已统计到的时段；选段里还有开始统计前或官网尚未同步的时段时，分开写明
+    const unsynced = nullReasons?.some((r) => r === "not-yet-synced") ?? false;
+    const preStart = values.some((v, i) => v === null && nullReasons?.[i] !== "not-yet-synced");
+    const scope = unsynced ? (preStart ? "已统计的时段内" : "已同步的时段内") : preStart ? (sinceDate ? `${sinceDate} 开始统计以来` : "开始统计以来") : "所选时段内";
+    const rest = unsynced ? (preStart ? "，其余时段还没开始统计或尚未同步" : "，其余时段尚未同步") : "";
     return (
       <div className="l7-gc-ch l7-gc-ch-collapsed">
-        <p className="l7-ch-empty">{`所选时段内没有${leadSpace}${groupName}记录（全部为 0）。`}</p>
+        <p className="l7-ch-empty">{`${scope}没有${leadSpace}${groupName}记录（全部为 0）${rest}。`}</p>
       </div>
     );
   }
