@@ -15,7 +15,7 @@ import {
   ListTime,
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton,
   Field, InlineMeter, InlineRetry, Input, JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal,
-  Segments, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
+  ListBand, Segments, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
   type JudgmentRow, type MoreMenuItem,
 } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -1524,7 +1524,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
 
   /* ── 页头、待确认、带入、结论、统计带 ── */
   const header = (
-    <PageHeader pageId="C2" title="账户操作" guideContent={getCustomerPhonePageGuide("C2", customerFilterMode(customerFilter.access, "C2_ACCOUNTS"), customerFilterMode(customerFilter.access, "C1_ACCOUNT_DELETIONS"))} summary={<AutoGloss>冻结或恢复用户账户，管理名单和注销申请。</AutoGloss>}
+    <PageHeader pageId="C2" align="summary" title="账户操作" guideContent={getCustomerPhonePageGuide("C2", customerFilterMode(customerFilter.access, "C2_ACCOUNTS"), customerFilterMode(customerFilter.access, "C1_ACCOUNT_DELETIONS"))} summary={<AutoGloss>冻结或恢复用户账户，管理名单和注销申请。</AutoGloss>}
       back={back ? <Link href={back.href} prefetch={false}><ArrowLeft size={14} aria-hidden /> {back.label}</Link> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -1608,18 +1608,48 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
 
   const statValue = (value: number | null) => firstLoading ? "" : value === null ? "—" : value.toLocaleString("en-US");
   const statBand = canReadC2 && (
-    <StatBand label="账户操作概况">
-      {/* 读不到时四格都写「—」，重试在下面页签里的失败块上，不挂在第一格下（看着像只重试这一格）。 */}
-      <Stat tone="role-3" icon={Snowflake} label="冻结中账户" value={statValue(frozenUsers)} unit={frozenUsers === null ? undefined : "个"}
-        explain="现在冻结中的全部账户，含多账户风险排查冻结和充值异常冻结的。" />
-      <Stat tone="progress" icon={Eye} label="只读视图进行中" value={statValue(activeViews)} unit={activeViews === null ? undefined : "个"}
-        sub={longestLeft !== null && activeViews ? `最长剩 ${longestLeft} 分钟` : undefined}
-        explain={activeViews ? "「最长剩」按页面读取时算，不会自己倒数，点「刷新」更新。" : "现在打开着的用户数据只读视图。"} onOpen={() => changeTab("views")} openLabel="到用户数据只读视图" />
-      <Stat tone="role-2" icon={ShieldCheck} label="信任名单" value={statValue(trustCount)} unit={trustCount === null ? undefined : "人"}
-        explain="标为信任的用户。目前没有哪项检查按它放宽，只做记录。" onOpen={() => changeTab("lists")} openLabel="到账户名单" />
-      <Stat tone="role-4" icon={Ban} label="禁入名单" value={statValue(blockedCount)} unit={blockedCount === null ? undefined : "人"}
-        explain="名单里的用户登录不了 App。加入时已登录的设备全部下线。" onOpen={() => changeTab("lists")} openLabel="到账户名单" />
-    </StatBand>
+    <ListBand label="账户操作概况" mode="summary" items={[
+      // 读不到时四格都写「—」，重试在下面页签里的失败块上，不挂在第一格下（看着像只重试这一格）。
+      {
+        key: "frozen",
+        label: "冻结中账户",
+        dot: "neutral",
+        value: statValue(frozenUsers),
+        unit: frozenUsers === null ? undefined : "个",
+        explain: { label: "冻结中账户的说明", content: "现在冻结中的全部账户，含多账户风险排查冻结和充值异常冻结的。" },
+      },
+      {
+        key: "views",
+        label: "只读视图进行中",
+        dot: "progress",
+        value: statValue(activeViews),
+        unit: activeViews === null ? undefined : "个",
+        sub: longestLeft !== null && activeViews ? `最长剩 ${longestLeft} 分钟` : undefined,
+        explain: { label: "只读视图进行中的说明", content: activeViews ? "「最长剩」按页面读取时算，不会自己倒数，点「刷新」更新。" : "现在打开着的用户数据只读视图。" },
+        onSelect: () => changeTab("views"),
+        openLabel: "到用户数据只读视图",
+      },
+      {
+        key: "trust",
+        label: "信任名单",
+        dot: "neutral",
+        value: statValue(trustCount),
+        unit: trustCount === null ? undefined : "人",
+        explain: { label: "信任名单的说明", content: "标为信任的用户。目前没有哪项检查按它放宽，只做记录。" },
+        onSelect: () => changeTab("lists"),
+        openLabel: "到账户名单",
+      },
+      {
+        key: "blocked",
+        label: "禁入名单",
+        dot: "neutral",
+        value: statValue(blockedCount),
+        unit: blockedCount === null ? undefined : "人",
+        explain: { label: "禁入名单的说明", content: "名单里的用户登录不了 App。加入时已登录的设备全部下线。" },
+        onSelect: () => changeTab("lists"),
+        openLabel: "到账户名单",
+      },
+    ]} />
   );
 
   /* ── 账户处置 ── */
@@ -1661,27 +1691,27 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
   const accountsPane = (
     <div className="rd-stack">
       {staleNotice}
-      {/* 列表只有这一条筛选：账户状态立即生效，手机号 / 用户编码点「查询」才生效（ST-15、ST-16）；打开单个账户在面板右上的弹窗里，回车不和列表条件混用。 */}
-      <FilterBar
-        // 有客户条件框时分段单独占一行；没有时分段和「清除筛选」排在同一行，不让按钮孤零零掉到下一行。
-        scope={(() => { const segments = <Segments label="账户状态" value={accountStatus} items={ACCOUNT_FILTERS} onChange={(next) => { setAccountStatus(next); setAccountPage(1); }} />; return accountCustomerOn ? <div className="rd-filter-scope-row">{segments}</div> : segments; })()}
-        onSubmit={accountCustomerOn ? () => {
-          const next = customerFilter.validate();
-          if (!next) return;
-          customerFilter.apply(next);
-          if (accountPage === 1 && !customerFilter.changed) void loadAccountList();
-          else setAccountPage(1);
-        } : undefined} querying={accountList.loading}
-        onClear={clearAccountFilters} canClear={accountStatus !== "FROZEN" || !!customerFilter.value || customerFilter.changed}
-        applied={customerFilterChip(customerFilter, () => setAccountPage(1))}
-        result={customerFilter.changed ? "条件未应用" : undefined}
-        notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
-        {accountCustomerOn && <CustomerFilterField list="C2_ACCOUNTS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
-      </FilterBar>
-      <Panel title="账户" icon={UserRound} tone="role-3" flush
+      <Panel title="账户" flush
         sub={accountList.data && !accountList.error ? `共 ${accountList.data.total.toLocaleString("en-US")} 个${frozenView ? "冻结" : statusName}账户 · ${zoneNote}` : zoneNote}
         explain={frozenView ? "按冻结时间从新到旧排。多账户风险排查和充值异常冻结的不能在这里恢复，到对应页面处理。来源单号在账户详情里。" : "找具体用户点右上「打开单个账户」。"}
         actions={<Button onClick={() => setOneAccountOpen(true)}>打开单个账户</Button>}>
+        {/* 列表只有这一条筛选：账户状态立即生效，手机号 / 用户编码点「查询」才生效（ST-15、ST-16）；打开单个账户在面板右上的弹窗里，回车不和列表条件混用。 */}
+        <FilterBar
+          // 有客户条件框时分段单独占一行；没有时分段和「清除筛选」排在同一行，不让按钮孤零零掉到下一行。
+          scope={(() => { const segments = <Segments label="账户状态" value={accountStatus} items={ACCOUNT_FILTERS} onChange={(next) => { setAccountStatus(next); setAccountPage(1); }} />; return accountCustomerOn ? <div className="rd-filter-scope-row">{segments}</div> : segments; })()}
+          onSubmit={accountCustomerOn ? () => {
+            const next = customerFilter.validate();
+            if (!next) return;
+            customerFilter.apply(next);
+            if (accountPage === 1 && !customerFilter.changed) void loadAccountList();
+            else setAccountPage(1);
+          } : undefined} querying={accountList.loading}
+          onClear={clearAccountFilters} canClear={accountStatus !== "FROZEN" || !!customerFilter.value || customerFilter.changed}
+          applied={customerFilterChip(customerFilter, () => setAccountPage(1))}
+          result={customerFilter.changed ? "条件未应用" : undefined}
+          notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
+          {accountCustomerOn && <CustomerFilterField list="C2_ACCOUNTS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
+        </FilterBar>
         {accountList.error ? <BlockState state="error" title={`${statusName}账户读取失败，不显示旧数据`} detail={accountList.error} onRetry={() => void loadAccountList()} retrying={accountList.loading} /> : (
           <Table label="账户">
             <thead><tr>

@@ -33,7 +33,7 @@
 .m6-page .m6-podium-card {
   display: grid; grid-template-columns: auto minmax(0, 1fr); grid-template-areas: "avatar rank" "avatar name" "group group" "value value"; align-content: start; height: 100%;
   column-gap: var(--rd-space-3); row-gap: var(--rd-space-1); width: 100%; padding: var(--rd-space-4); text-align: left;
-  border: 1px solid var(--rd-line); border-radius: var(--rd-radius-panel); background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; cursor: pointer; overflow: hidden;
+  border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); color: var(--rd-text); font: inherit; cursor: pointer; overflow: hidden;
 }
 @media (hover: hover) and (pointer: fine) { .m6-page .m6-podium-card:hover { border-color: var(--rd-line-strong); background: var(--rd-hover); } }
 .m6-page .m6-podium-card:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }

@@ -570,7 +570,7 @@ export function M6Leaderboard() {
   const detailAccount = detailAgent && agentAccount(detailAgent);
   return <RdPage className="m6-page">
     <div ref={containerRef} className="m6-body">
-      <PageHeader pageId="M6" guideId={rangeAvailable ? "M6-range" : "M6"} title="业绩榜" summary={rangeAvailable ? "看客服团队这段时间谁做得好、我排第几。" : "看客服团队这个月谁做得好、我排第几。"}
+      <PageHeader pageId="M6" align="summary" guideId={rangeAvailable ? "M6-range" : "M6"} title="业绩榜" summary={rangeAvailable ? "看客服团队这段时间谁做得好、我排第几。" : "看客服团队这个月谁做得好、我排第几。"}
         actions={<>
           {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <>
             {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}

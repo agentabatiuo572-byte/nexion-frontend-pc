@@ -20,7 +20,7 @@ import { ServicePendingCount } from "@/app/components/shell/use-service-badges";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { businessZone, businessZoneText } from "@/lib/admin/business-time";
-import { ListTime, Button, BlockState, Cell, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, Modal, Notice, PageHeader, PageTabs, Panel, Select, Segments, Stat, StatBand, StatusTag, Table, Th, Tr, Td, useTabIds } from "@/app/components/rd";
+import { ListTime, Button, BlockState, Cell, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, Input, ListBand, Modal, Notice, PageHeader, PageTabs, Panel, Select, Segments, StatusTag, Table, Th, Tr, Td, useTabIds, type ListBandItem } from "@/app/components/rd";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { HDSelect, type HDOption } from "./hd-ui";
 import { M1PersonalWorkbench, SupportSeatRolesButton, maintenanceCommands, type PersonalWorkbenchView } from "./m1-personal-workbench";
@@ -886,7 +886,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     else if (noStatisticsMode) setExportScopeRevision(revision => revision + 1);
     else refreshScope();
   };
-  const header = <PageHeader pageId="M1" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
+  const header = <PageHeader pageId="M1" align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
     {(todoActive || exportsOnly || (!noScopedContent && !exportAccessPending)) && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={!!exportsOnly && !todoActive && exportRecordsRefreshing} onClick={refreshWorkbench}>刷新</Button>}
     {!statisticsUnavailable && exportDisabledReason && <span className="rd-toolbar-note">{exportDisabledReason}</span>}
     {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => setExportOpen(true)}>导出业绩</Button>}
@@ -1095,7 +1095,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       loading={events.pageNum !== eventPage.number}
       onPage={number => { if (events.version) setEventPage({ number, version: events.version }); }}
       onClose={closeEvents} />}
-    {showStatistics && <Panel className="sa-stats" icon={currentTab === "customers" ? Users : BarChart3} tone="role-1" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
+    {showStatistics && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
       sub={<>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</>}
       explain={isPersonal ? <><p>你现在名下的客户。累计业绩额是这位客户自 2026-11-20 22:57 起的入金减提现。</p><p>{caption}。统计约每分钟更新一次，刷新读最近算好的一版。</p></>
         : mode === "MANAGED" ? currentTab === "customers" ? <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。别的组、未分配和归属未知的业绩不在这里。</p><p>统计约每分钟更新一次，刷新读最近算好的一版。</p></>
@@ -1131,15 +1131,17 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         onRetry={reloadFirstPage} retryLabel={error.includes("第一页") ? "从第一页重新加载" : "重试"} /> : cancelled && <div className="sa-state" role="status">已取消加载，筛选条件不变。<Button type="button" size="sm" onClick={reloadFirstPage}>重试</Button></div>}
       {data && current && personnel && <>
         {(queryState.view === "OVERVIEW" || queryState.view === "FINANCE") && <Fold title="经营概况" summary={overviewSummary ?? fundsSummary[fundsCoverage(data.funds)]} explain={queryState.view === "OVERVIEW" && queryState.basis === "PERIOD_EVENT" && perf.attribution ? "业绩按所选月份发生时的归属算。当时还没分组的客服的业绩算给客服本人、不进组，所以组卡和下面两类加起来比总额少；在业绩榜里能看到。" : caption}>
-          {queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET" && <StatBand label="经营概况">
-            {queryState.basis === "PERIOD_EVENT" ? <>
-              <Stat label="期间业绩额" value={perfText(perf.scope.period.amount)} unit={perf.scope.period.amount.state === "complete" ? "USDT" : undefined} sub={perfNote(perf.scope.period.amount)} />
-              <Stat label="客户入金" tone="role-2" value={perfText(perf.scope.period.inflow)} unit={perf.scope.period.inflow.state === "complete" ? "USDT" : undefined} />
-              <Stat label="客户提现" tone="role-4" value={perfText(perf.scope.period.withdrawal)} unit={perf.scope.period.withdrawal.state === "complete" ? "USDT" : undefined} />
-            </> : <Stat label="当前客户累计业绩额" value={perfText(perf.scope.current)} unit={perf.scope.current.state === "complete" ? "USDT" : undefined} sub={perfNote(perf.scope.current)} />}
-            {/* 当前客户只在统计条主显示一处，点开看客户表；下面一行不再重复「已绑定客户」（DP-61）。 */}
-            <Stat label="当前客户" value={data.scopeSummary.bound ?? "—"} unit={data.scopeSummary.bound == null ? undefined : "位"} onOpen={() => change({ view: "CUSTOMERS", category: "BOUND", firstState: "ALL", filter: "ALL" })} openLabel="查看当前客户" />
-          </StatBand>}
+          {queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET" && <ListBand className="m1-inset-band" label="经营概况" mode="summary" items={[
+            ...(queryState.basis === "PERIOD_EVENT" ? [
+              { key: "amount", label: "期间业绩额", dot: "all", value: perfText(perf.scope.period.amount), unit: perf.scope.period.amount.state === "complete" ? "USDT" : undefined, sub: perfNote(perf.scope.period.amount) } as ListBandItem,
+              { key: "inflow", label: "客户入金", dot: "neutral", value: perfText(perf.scope.period.inflow), unit: perf.scope.period.inflow.state === "complete" ? "USDT" : undefined } as ListBandItem,
+              { key: "withdrawal", label: "客户提现", dot: "neutral", value: perfText(perf.scope.period.withdrawal), unit: perf.scope.period.withdrawal.state === "complete" ? "USDT" : undefined } as ListBandItem,
+            ] : [
+              { key: "current", label: "当前客户累计业绩额", dot: "all", value: perfText(perf.scope.current), unit: perf.scope.current.state === "complete" ? "USDT" : undefined, sub: perfNote(perf.scope.current) } as ListBandItem,
+            ]),
+            // 当前客户只在统计条主显示一处，点开看客户表；下面一行不再重复「已绑定客户」（DP-61）。
+            { key: "bound", label: "当前客户", dot: "neutral", value: data.scopeSummary.bound ?? "—", unit: data.scopeSummary.bound == null ? undefined : "位", onSelect: () => change({ view: "CUSTOMERS", category: "BOUND", firstState: "ALL", filter: "ALL" }), openLabel: "查看当前客户" } as ListBandItem,
+          ]} />}
           <div className={`sa-metrics ${queryState.view === "OVERVIEW" ? "sa-metrics-overview" : ""}`} aria-label="所选范围汇总">
           {!isPersonal && <div><span>专属客服</span><CountValue count={personnel.serviceAccounts} label="专属客服" onClick={() => change({ view: "AGENTS" })} /></div>}
           {mode === "ALL" && <><div><span>主管</span><CountValue count={personnel.supervisors} label="主管账号；客服列表保留兼任标识" onClick={() => change({ view: "AGENTS" })} /></div><div><span>负责组</span><CountValue count={personnel.groups} label="负责组" onClick={() => change({ view: "OVERVIEW" })} /></div></>}
