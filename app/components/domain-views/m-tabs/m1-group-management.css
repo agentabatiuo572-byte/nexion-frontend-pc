@@ -28,7 +28,7 @@
 .mdom .m1-group-management .m-invite-muted { font-size:13px; color:var(--v5-ink-3); }
 .mdom .m1-group-management tr.m-invite-selected { background:color-mix(in srgb, var(--v5-brand) 6%, transparent); }
 .m1-group-management .m-invite-ops { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:8px; }
-.m1-group-management .m-invite-revoke { margin-top:14px; border:1px solid var(--v5-border); background:var(--v5-surface-2); border-radius:10px; padding:14px; display:flex; flex-direction:column; gap:8px; }
+.m1-group-management .m-invite-revoke { margin-top:14px; border:0; background:var(--rd-surface-subtle); border-radius:var(--rd-r-tile); padding:14px; display:flex; flex-direction:column; gap:8px; }
 .m1-group-management .m-invite-revoke h3 { margin:0; font-size:15px; font-weight:600; }
 .m1-group-management .m-invite-revoke p { margin:0; font-size:12.5px; line-height:1.5; color:var(--v5-ink-3); }
 .m1-group-management .m-invite-revoke label { display:flex; flex-direction:column; gap:6px; margin-top:4px; font-size:12.5px; color:var(--v5-ink-2); }

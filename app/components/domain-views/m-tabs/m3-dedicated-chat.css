@@ -1,5 +1,5 @@
 .m3-assign-list { display: grid; gap: var(--rd-space-2); }
-.m3-assign-card { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 10px var(--rd-space-3); border: 1px solid var(--rd-line); border-radius: var(--rd-radius-control); cursor: pointer; }
+.m3-assign-card { display: grid; grid-template-columns: auto auto 1fr; grid-template-rows: auto auto; column-gap: 10px; align-items: center; padding: 10px var(--rd-space-3); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); cursor: pointer; }
 .m3-assign-card.on { border-color: var(--rd-brand-ink, var(--rd-focus)); background: var(--rd-selected); }
 .m3-assign-card input { grid-row: 1 / 3; accent-color: var(--rd-brand-ink, var(--rd-focus)); }
 .m3-assign-card > :nth-child(2) { grid-row: 1 / 3; }

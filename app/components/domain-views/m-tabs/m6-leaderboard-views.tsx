@@ -178,7 +178,7 @@ export function Podium({ rows, total, status, onOpen, onViewAll, viewAllDisabled
         })}
       </ol>;
   // 「查看…」放在标题行右侧，不加箭头（VS-06）。
-  return <Panel title="前三名" icon={Trophy} tone="role-1" className="m6-podium-panel"
+  return <Panel title="前三名" className="m6-podium-panel"
     actions={more > 0 ? <button type="button" className="rd-link" disabled={viewAllDisabled} onClick={onViewAll}>还有 {more} 位并列，查看全部排名</button> : undefined}
     explain={positiveOnly ? "同一版榜单里成绩大于 0 的前三个名次；成绩相同的并列，最多列 4 位。" : "同一版榜单里成绩最好的前三个名次；成绩相同的并列，最多列 4 位。"}>
     {status.kind === "loading" ? <BlockState state="loading" title="正在加载前三名…" />
@@ -343,7 +343,7 @@ export function BoardPager({ page, pages, total, pageSize, loading, onPage, onPa
 }
 
 export function RankingPanel({ children, search, sub }: { children: ReactNode; search: ReactNode; sub?: ReactNode }) {
-  return <Panel title="全部排名" icon={ListOrdered} tone="role-3" flush sub={sub} actions={search} className="m6-ranking-panel">{children}</Panel>;
+  return <Panel title="全部排名" flush sub={sub} actions={search} className="m6-ranking-panel">{children}</Panel>;
 }
 
 /* ---------------- 公开成绩 ---------------- */
