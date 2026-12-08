@@ -41,14 +41,16 @@
 .d-gdot[data-tone="progress"] { background: var(--rd-ink-3); }
 .d-gdot[data-tone="done"], .d-gdot[data-tone="ok"] { background: var(--rd-emerald-bar); }
 .d-gdot[data-tone="all"] { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rd-ink-3); }
-.d-gtab-v { display: flex; align-items: baseline; gap: var(--rd-space-1); white-space: nowrap; min-width: 0; margin-top: var(--rd-space-1); }
+/* 窄格放不下时换行，不裁掉数值和单位 */
+.d-gtab-v { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--rd-space-1); white-space: nowrap; min-width: 0; margin-top: var(--rd-space-1); }
+.d-gtab-v b { min-width: 0; overflow-wrap: anywhere; white-space: normal; }
 .d-gtab-v b { font-size: var(--rd-text-subhero); line-height: var(--rd-lh-subhero); font-weight: 700; letter-spacing: -.03em; font-variant-numeric: tabular-nums; color: var(--rd-ink); }
 .d-gtab-v[data-zero] b { color: var(--rd-ink-zero); }
 .d-gtab-v[data-words] b { font-size: var(--rd-text-section); line-height: var(--rd-lh-subhero); }
 .d-gtab-v[data-tone="warn"] b { color: var(--rd-amber); }
 .d-gtab-v[data-tone="danger"] b { color: var(--rd-rose); }
 .d-gtab-v span { color: var(--rd-ink-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.d-gtab-s { color: var(--rd-ink-3); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-gtab-s { color: var(--rd-ink-3); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); overflow-wrap: anywhere; }
 .d-gtab[data-selected][data-tone="warn"] .d-gtab-s { color: var(--rd-amber-deep); }
 .d-gtab[data-selected][data-tone="danger"] .d-gtab-s { color: var(--rd-rose); }
 .d-gtab[data-selected][data-tone="done"] .d-gtab-s,
