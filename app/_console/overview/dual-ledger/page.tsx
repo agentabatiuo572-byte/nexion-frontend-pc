@@ -8,7 +8,7 @@ import { usePendingReplayDeadline } from "@/app/components/domain-views/design-k
  * B1 资金与应付款总览。先答「付不付得起」：结论句、可用储备对应付款、覆盖率和红线健康线的距离；
  * 再答「欠的钱谁是大头」「趋势往哪走」「有没有告警要我处理」。
  * 保留既有界面和请求合同；业务写入保存原请求，审计导出按 B4-PD02 可直接重试。
- * 写入结论不替代当前读取，账本和独立差额走势均在写入后刷新。
+ * 写入结论不替代当前读取，账本和独立的预测口径差额均在写入后刷新。
  */
 import "./dual-ledger.css";
 import Link from "next/link";
@@ -18,7 +18,7 @@ import { RecoveryPanel, recoveryTitle, type RecoveryItem } from "@/app/component
 import {
   ListTime,
   BlockState, Button, Cell, Conclusion, Donut, Explain, Fact, Facts, Figure, IrreversibleTag, NumberInput, DiffField,
-  Notice, PageHeader, Panel, RdPage, ReleaseModal, Segments, StatusTag, Table, Td, Th, ThresholdMeter, Tr, TrendLine, TrendLines,
+  Notice, PageHeader, Panel, RdPage, ReleaseModal, StatusTag, Table, Td, Th, ThresholdMeter, Tr, TrendLines,
   type ChartSlot, type StateTone,
 } from "@/app/components/rd";
 import { useBDomainDashboard, type BLedger } from "@/lib/admin/b-client";
@@ -73,14 +73,9 @@ const pctText = (value: number) => `${value.toLocaleString("en-US", { maximumFra
 const pointsText = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const money = (value: number | null, digits?: number) => (value === null ? TREASURY_VALUATION_UNAVAILABLE : `${amountText(value, digits)} USDT`);
 const signedMoney = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${amountText(Math.abs(value))} USDT`;
-/** 纵轴刻度是取整的整齐数，写完整数字加千分位，不用 K、M（F04）。 */
-const axisMoney = (value: number) => `${value < 0 ? "−" : ""}${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-/** 一亿以上纵轴写不下完整数字：刻度改用「万」，单位写在图上方（提示框和右侧仍是完整金额）。 */
-const AXIS_WAN_FROM = 100_000_000;
 const UVT_NOTE = "UVT 锁仓到期应付按最新有效价格折算。没有有效价格时，这一类金额、应付款合计、覆盖率、差额和各类占比都写「暂时无法估值」；储备和其余 8 类照常显示。";
 /** 一类占到这个比例时，环几乎是单色，说明不了构成，写一句话（和资金储备与应付款一致）。 */
 const RING_DOMINANT_SHARE = 0.9;
-const WINDOWS = [{ value: "7d", label: "7 天" }, { value: "30d", label: "30 天" }, { value: "90d", label: "90 天" }] as const;
 
 /**
  * 业务写入及审批的本标签页恢复记录。原请求在发送前保存；导出不进入 R1。
@@ -229,18 +224,15 @@ export default function DualLedgerPage() {
     }
   }, [bDomain.data, bDomain.hasData, bDomain.loading, bDomain.error]);
   const [showZero, setShowZero] = useState(false);
-  const [exposureWindow, setExposureWindow] = useState<"7d" | "30d" | "90d">("30d");
   const [exposure, setExposure] = useState<D3NetExposure | null>(null);
   const [exposureError, setExposureError] = useState("");
-  const currentExposure = exposure?.window === exposureWindow ? exposure : null;
-  const exposureSeries = currentExposure?.series ?? [];
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       try {
         setExposureError("");
-        const next = await fetchD3NetExposure(exposureWindow, controller.signal);
+        const next = await fetchD3NetExposure("30d", controller.signal);
         if (!controller.signal.aborted) setExposure(next);
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -249,7 +241,7 @@ export default function DualLedgerPage() {
       }
     })();
     return () => controller.abort();
-  }, [exposureWindow, exposureRevision]);
+  }, [exposureRevision]);
 
   const header = (meta?: ReactNode, actions?: ReactNode) => (
     <PageHeader pageId="B1" title="资金与应付款总览" summary="看平台付不付得起欠用户的钱，差多少、往哪走。" actions={actions} readOnly={readOnly}
@@ -269,18 +261,12 @@ export default function DualLedgerPage() {
     queueBacklogCount,
     queueBacklogUsd,
     avgRiskScore,
-    coverageSeries,
     coverageSeriesPoints,
     coverageSeriesIntervalHours,
     prev,
   } = LEDGER;
   const generatedAt = bDomain.data?.generatedAt;
-  const b1DataError =
-    valuationReliable && coverageSeries.length < 2
-      ? "覆盖率走势数据不足，暂时无法显示"
-      : accounts.length === 0
-        ? "B1_LEDGER_ACCOUNTS_EMPTY"
-        : "";
+  const b1DataError = accounts.length === 0;
   const warnings = bDomain.warnings ?? [];
   const warningNotice = warnings.length > 0 && (
     <Notice tone="warn" title="部分设置未生效">
@@ -318,27 +304,41 @@ export default function DualLedgerPage() {
             ? `正好在健康线上，高于红线 ${pointsText(bufferPct)} 个百分点`
             : `高于健康线 ${pointsText(toHealthy)} 个百分点，离红线还有 ${pointsText(bufferPct)} 个百分点`;
 
-  // 触红线预测:由近 8 窗口斜率外推(真实趋势,非装饰)
-  const slope =
-    coverageSeries.length > 1
-      ? (coverageSeries[coverageSeries.length - 1] - coverageSeries[0]) / (coverageSeries.length - 1)
-      : 0;
+  // 旧序列缺少来源标记，不能当作真实历史。保留真实点之间的原始时段，缺测处断线。
+  const realCoveragePoints = (coverageSeriesPoints ?? [])
+    .map((point, index) => ({ ...point, index, value: Number(point.coverageRatio) }))
+    .filter((point) => point.backcast === false);
+  const firstCoverage = realCoveragePoints[0];
+  const latestCoverage = realCoveragePoints.at(-1);
+  const coverageTrend = firstCoverage && latestCoverage && realCoveragePoints.length >= 2
+    && realCoveragePoints.some((point) => point.value !== 0)
+    ? { first: firstCoverage, latest: latestCoverage, periods: latestCoverage.index - firstCoverage.index }
+    : null;
+  const coverageRange = coverageTrend
+    ? `${formatBusinessTimeCompact(coverageTrend.first.at)} 至 ${timeText(coverageTrend.latest.at)}`
+    : undefined;
+  const trendValues = coverageTrend && coverageSeriesPoints
+    ? coverageSeriesPoints.slice(coverageTrend.first.index, coverageTrend.latest.index + 1)
+      .map((point) => point.backcast === false ? Number(point.coverageRatio) : null)
+    : [];
+  const slope = coverageTrend
+    ? (coverageTrend.latest.value - coverageTrend.first.value) / coverageTrend.periods
+    : 0;
   const windowsToRedline =
-    slope < -0.01 && coverageRatio > effRedline
-      ? Math.max(1, Math.round((coverageRatio - effRedline) / -slope))
+    coverageTrend && slope < -0.01 && coverageTrend.latest.value > effRedline
+      ? Math.max(1, Math.round((coverageTrend.latest.value - effRedline) / -slope))
       : null;
-  // 历史点是当时的储备 ÷ 现在的应付款，线的起伏只说明储备在变（决定 B1-走势）。估算是旧页面就有的，只按储备变化的速度算。
-  const trendMsg = windowsToRedline != null ? `储备在减少，按这个速度约 ${windowsToRedline} 个时段后跌破红线` : slope < -0.01 ? "储备在减少" : slope > 0.01 ? "储备在增加" : "储备没有明显变化";
-  // 新后端给每个点标了是不是按现在的应付款倒推的；旧后端没有这个标记时沿用原来的说法。
-  const backcastCount = coverageSeriesPoints?.filter((point) => point.backcast).length;
-  const latestLive = coverageSeriesPoints?.at(-1)?.backcast === false;
-  const backcastText = backcastCount === undefined ? undefined
-    : `${backcastCount === coverageSeriesPoints!.length ? "每个点都" : `前 ${backcastCount} 个点`}按现在的应付款倒推${latestLive ? "，最后一个点取最近一次记录的值，不是当前值" : ""}`;
-  const seriesTicks = coverageSeries.map((_, index) => {
-    const back = coverageSeries.length - 1 - index;
+  const trendMsg = windowsToRedline != null ? `覆盖率在下降，按这个速度约 ${windowsToRedline} 个时段后跌破红线` : slope < -0.01 ? "覆盖率在下降" : slope > 0.01 ? "覆盖率在上升" : "覆盖率没有明显变化";
+  const seriesTicks = trendValues.map((_, index) => {
+    const back = trendValues.length - 1 - index;
     if (back === 0) return "最新";
     return coverageSeriesIntervalHours ? `${back * coverageSeriesIntervalHours}h 前` : `前 ${back} 段`;
   });
+  const coverageTrendNote = !firstCoverage
+    ? coverageSeriesPoints ? "这段时间暂无数据（0 个真实覆盖率点）。" : "这段时间暂无可确认的覆盖率历史数据。"
+    : realCoveragePoints.length === 1
+      ? `数据不足，暂时无法显示覆盖率走势（仅有 1 个真实数据点，记录于 ${timeText(firstCoverage.at)}）。`
+      : "这段时间的覆盖率记录均为 0%。";
 
   // 真实环比(对上一统计窗口),替代硬编码 delta
   const prevReserve = Math.abs(prev.reserveUsd) > 0 ? prev.reserveUsd : reserveUsd || 1;
@@ -787,7 +787,7 @@ export default function DualLedgerPage() {
       sub={<span className="b1-chip">红线 {fmtConfigPct(effRedline)} · 健康线 {fmtConfigPct(healthyPct)}</span>}
       explain={<>
         <p>覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒；低于健康线算警戒。红线可设 80%–150%，健康线 100%–200%。</p>
-        <p>走势每 {coverageSeriesIntervalHours ?? "—"} 小时一个点。{backcastCount === undefined ? "" : `${backcastCount === coverageSeriesPoints!.length ? "每个点都是" : `前 ${backcastCount} 个点是`}倒推的：`}储备按资金账本倒推当时的值，应付款一律用现在的值（应付款没有历史记录），起伏只来自储备进出{latestLive ? "；最后一个点取最近一次记录的值，不是当前值" : ""}。</p>
+        {valuationReliable && coverageTrend && <p>覆盖率走势使用实际记录的覆盖率。</p>}
       </>}
       actions={canConfigureThresholds ? <Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabledReason={pendingApproval && verifiedPendingKey === pendingApproval.commandKey ? displayAdminError("OBJECT_LOCKED_BY_A2") : newWriteBlocked || !!pendingApproval || pendingWrites.some(record => record.kind === "threshold") ? "请先刷新并核对原操作，再发起新修改。" : undefined} onClick={() => openThreshold()}>调整红线和健康线</Button> : undefined}>
       {valuationReliable ? (
@@ -802,19 +802,21 @@ export default function DualLedgerPage() {
             <p className="b1-distance" data-tone={coverTone}>{distanceText}</p>
           </div>
           <div className="b1-chart-bay">
-            <div className="b1-trend-head">
-              <h3 className="b1-sub">近 {coverageSeries.length} 个时段</h3>
-              <span className="b1-trend-msg" data-tone={windowsToRedline != null || (slope < -0.01 && zone !== "success") ? "warn" : undefined}>{trendMsg}</span>
-            </div>
-            <p className="b1-caliber">{backcastText ?? "历史点 = 当时的储备 ÷ 现在的应付款，只反映储备变化"}</p>
-            {windowsToRedline != null && <p className="b1-caliber">只按储备减少的速度估算，没算应付款的变化</p>}
-            <CoverageTrend label="近几个时段的覆盖率" ticks={seriesTicks} format={pctText} axisFormat={(v) => `${Number(v.toFixed(1))}%`} height={120}
-              series={[{ key: "coverage", label: "覆盖率", slot: 2, values: coverageSeries }]}
-              // 图上第一条线的字写在线上方、第二条写在线下方：健康线在上、红线在下，两行字不叠。
-              marks={[
-                { key: "healthy", text: `健康线 ${fmtConfigPct(healthyPct)}`, value: healthyPct, tone: "ok" },
-                { key: "redline", text: `红线 ${fmtConfigPct(effRedline)}`, value: effRedline, tone: "danger" },
-              ]} />
+            {coverageTrend ? <>
+              <div className="b1-trend-head">
+                <h3 className="b1-sub">覆盖率走势（%）</h3>
+                <span className="b1-trend-msg" data-tone={windowsToRedline != null || (slope < -0.01 && zone !== "success") ? "warn" : undefined}>{trendMsg}</span>
+              </div>
+              <p className="b1-caliber">{coverageRange}</p>
+              {windowsToRedline != null && <p className="b1-caliber">从最后一个数据点起，按这段时间的覆盖率变化估算。</p>}
+              <CoverageTrend label={`覆盖率走势（%），${coverageRange}`} ticks={seriesTicks} format={pctText} axisFormat={(v) => `${Number(v.toFixed(1))}%`} height={120}
+                series={[{ key: "coverage", label: "覆盖率", slot: 2, values: trendValues }]}
+                // 图上第一条线的字写在线上方、第二条写在线下方：健康线在上、红线在下，两行字不叠。
+                marks={[
+                  { key: "healthy", text: `健康线 ${fmtConfigPct(healthyPct)}`, value: healthyPct, tone: "ok" },
+                  { key: "redline", text: `红线 ${fmtConfigPct(effRedline)}`, value: effRedline, tone: "danger" },
+                ]} />
+            </> : <p className="b1-caliber">{coverageTrendNote}</p>}
           </div>
         </div>
       ) : (
@@ -950,59 +952,40 @@ export default function DualLedgerPage() {
   );
 
   // ---------- 差额走势 ----------
-  const latest = exposureSeries.at(-1);
-  const exposureDigits = amountDigits(exposureSeries.map((point) => point.netExposureUsdt));
-  const exposureLoading = !exposureError && !currentExposure;
-  const axisWan = exposureSeries.some((point) => Math.abs(point.netExposureUsdt) >= AXIS_WAN_FROM);
-  const expMax = Math.max(0, ...exposureSeries.map((point) => point.netExposureUsdt));
-  const expMin = Math.min(0, ...exposureSeries.map((point) => point.netExposureUsdt));
-  const expSpan = expMax - expMin || 1;
-  // 0 轴离上下限过近时（如 -100,000 对 10,000,000），隐藏 0 刻度字，避免与边界刻度字重叠。
-  const hideZeroAxisLabel = expMin < 0 && expMax > 0 && (Math.abs(expMin) / expSpan < 0.14 || expMax / expSpan < 0.14);
-  const exposureAxisFormat = (v: number) => (hideZeroAxisLabel && v === 0 ? "" : axisWan ? axisMoney(v / 10_000) : axisMoney(v));
+  // 该接口的最后一天使用当期储备和应付款，保留原预测口径的当前差额。
+  const lastExposure = exposure?.series.at(-1);
+  const latest = lastExposure?.backcast === true ? undefined : lastExposure;
+  const exposureLoading = !exposureError && !exposure;
   const latestDiffersFromHero = !!latest && (!valuationReliable || Math.abs(round2(latest.netExposureUsdt) - netShown) >= 0.01);
-  // 走势图隔几个点写一个日期，最后一个点总写；倒数第二个写出来的日期离它太近时让给最后一个，日期挪进悬停提示。
-  const tickStep = exposureSeries.length <= 8 ? 1 : exposureSeries.length <= 16 ? 2 : Math.ceil(exposureSeries.length / 8);
-  const lastTicked = Math.floor((exposureSeries.length - 1) / tickStep) * tickStep;
-  const crowded = exposureSeries.length - 1 - lastTicked > 0 && exposureSeries.length - 1 - lastTicked < tickStep / 2 ? lastTicked : -1;
   const exposurePanel = (
     <Panel
       title={<span className="b1-c-t"><span className="b1-c-ic" aria-hidden><TrendingUp size={14} strokeWidth={1.9} /></span>差额走势</span>}
       explainLabel="差额走势"
-      explain="每天的差额 = 当天的储备 − 现在的应付款。储备按资金进出倒推，应付款没有历史记录，一律用现在的值，所以这不是当时真实的差额，线的起伏只来自储备进出。科目按「资金储备与应付款」的预测设置计入，可能和上面的全口径差额不同。切换天数不影响对账 CSV。">
+      explain="预测口径的当前差额按「资金储备与应付款」的预测设置计入科目，可能和上面的全口径差额不同。">
       <div className="rd-stack">
-        <p className="b1-caliber">历史点 = 当时的储备 − 现在的应付款，只反映储备变化</p>
+        <p className="b1-caliber">目前没有真实的每日差额记录，可查看当前差额。</p>
         <div className="b1-window-bar">
-          <Segments label="储备与应付款差额趋势时间范围" value={exposureWindow} onChange={setExposureWindow} items={WINDOWS} />
           <div className="b1-window-meta">
-            {currentExposure && latest ? (
+            {exposure && latest ? (
               <>
                 {latestDiffersFromHero && (
-                  <span className="b1-chip">预测口径最新 {`${latest.netExposureUsdt < 0 ? "−" : ""}${amountText(Math.abs(latest.netExposureUsdt), exposureDigits)} USDT`}</span>
+                  <span className="b1-chip">预测口径最新 {latest.netExposureUsdt < 0 ? "−" : ""}{money(Math.abs(latest.netExposureUsdt))}</span>
                 )}
                 <GapTag net={latest.netExposureUsdt} />
-                <span>截至 {latest.date} · 共 {exposureSeries.length} 天{axisWan ? " · 纵轴单位 万 USDT" : ""}</span>
-                <span>数据时间 {timeText(currentExposure.asOf)}</span>
+                <span>数据时间 {timeText(exposure.asOf)}</span>
               </>
             ) : (
-              <span>{exposureError ? "没有读到" : currentExposure ? "这段时间没有点" : "正在加载…"}</span>
+              <span>{exposureError ? "没有读到" : exposure ? "暂无当前差额" : "正在加载…"}</span>
             )}
           </div>
         </div>
         {exposureError ? (
-          <BlockState state="error" title="差额走势加载失败，已暂停显示" detail={`${exposureError} 切换时间范围或刷新页面即可重试。`} />
+          <BlockState state="error" title="预测口径差额加载失败" detail={`${exposureError} 刷新页面即可重试。`} />
         ) : exposureLoading ? (
-          <BlockState state="loading" title="正在加载差额走势…" />
-        ) : currentExposure?.valuationReliable === false ? (
+          <BlockState state="loading" title="正在加载预测口径差额…" />
+        ) : exposure?.valuationReliable === false ? (
           <BlockState state="empty" title={`差额${TREASURY_VALUATION_UNAVAILABLE}`} detail="计入的 UVT 应付款缺少有效价格。" />
-        ) : exposureSeries.length === 0 || !latest ? (
-          <BlockState state="empty" title="这段时间暂无数据" />
-        ) : (
-          <div className="b1-exposure-chart">
-            <TrendLine label={`近 ${exposureSeries.length} 天储备与应付款差额`} format={(v) => money(v, exposureDigits)} axisFormat={exposureAxisFormat} slot={1} height={170}
-              data={exposureSeries.map((point, index) => (index === crowded ? { key: point.date, tick: "", value: point.netExposureUsdt, detail: <span>{point.date}</span> } : { key: point.date, tick: point.date.slice(5), value: point.netExposureUsdt }))} />
-          </div>
-        )}
+        ) : null}
       </div>
     </Panel>
   );
@@ -1214,8 +1197,8 @@ export default function DualLedgerPage() {
         {warningNotice}
         <Conclusion state="unknown" icon={ShieldQuestion}>资金状态：暂时无法判断</Conclusion>
         <BlockState state="error"
-          title={b1DataError === "B1_LEDGER_ACCOUNTS_EMPTY" ? "应付款明细是空的，暂时算不出构成" : b1DataError}
-          detail={b1DataError === "B1_LEDGER_ACCOUNTS_EMPTY" ? "九类应付款一项都没读到。重读一次；仍是空的请联系值班人员核对账本。" : "覆盖率走势少于 2 个点。重读一次；仍不足请联系值班人员。"}
+          title="应付款明细是空的，暂时算不出构成"
+          detail="九类应付款一项都没读到。重读一次；仍是空的请联系值班人员核对账本。"
           onRetry={refreshB1} />
         {discardRecovery.dialog}
         <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}
