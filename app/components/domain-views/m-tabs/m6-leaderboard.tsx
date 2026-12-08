@@ -52,6 +52,12 @@ function rangeDays(from: string, to: string) { return from === to ? from.slice(5
 function scopeValue(scope: string, groupId?: string) { return groupId ? `${scope}:${groupId}` : scope; }
 const INVALID_ADDRESS = "网址中的榜单查询条件无效，已恢复默认值。";
 const UNSUPPORTED_ADDRESS = "当前系统暂时无法查看链接中的时间段，已返回本月榜单。";
+const SELECTOR_RECOVERING = "原来那一版榜单读不到了，正在从第一页加载最新一版…";
+const SELECTOR_RECOVERED = "原来那一版榜单读不到了，已从第一页加载最新一版。";
+
+function unboundFirstPage(query: LeaderboardQuery): LeaderboardQuery {
+  return { ...query, pageNum: 1, expectedVersion: undefined, metricVersion: undefined };
+}
 
 /** Public aggregates have their own lifecycle; entering M6 never mounts the private M1/M3 hooks. */
 export function M6Leaderboard() {
@@ -95,12 +101,15 @@ export function M6Leaderboard() {
   const [reread, setReread] = useState<{ identity: string; query: LeaderboardQuery; range: BoardRange; previousKey: string }>();
   const currentResult = result?.key === requestKey ? result : undefined;
   const currentFailure = failure?.key === requestKey ? failure : undefined;
+  const reading = enabled && !currentResult && !currentFailure;
   // The reread belongs to the applied conditions that started it, even while the calendar is being read.
-  const rereading = enabled && reread?.identity === identity && reread.query === query && reread.range === range && !currentResult && !currentFailure;
-  const displayed = enabled ? currentResult ?? (rereading && result?.key === reread.previousKey ? result : undefined) : undefined;
+  const followup = reading && reread?.identity === identity && reread.query === query && reread.range === range;
+  const retained = followup && result?.key === reread.previousKey ? result : undefined;
+  const rereading = !!retained;
+  const displayed = enabled ? currentResult ?? retained : undefined;
   const data = displayed?.data, displayKey = displayed?.key;
   const error = currentFailure?.text, conflict = !!currentFailure?.conflict;
-  const retrying = rereading && failure?.key === reread.previousKey && !failure.upgrading;
+  const retrying = followup && failure?.key === reread.previousKey && !failure.upgrading;
   const upgrading = failure?.key === requestKey && failure.upgrading;
   /** 这个账号和权限下最近一次读成的榜单：这次读取失败或还在读时，月份、币种、范围和榜单页签照它的选项继续可用（ST-15，复审 F02）；换账号、权限或被拒时清掉。 */
   const options = data ?? previous;
@@ -117,7 +126,7 @@ export function M6Leaderboard() {
   const [detail, setDetail] = useState<{ version: string; agentId: string; data?: LeaderboardDetail; error?: string }>();
   const detailAbort = useRef<AbortController | null>(null), detailSequence = useRef(0);
   const closeDetail = () => { detailSequence.current++; detailAbort.current?.abort(); detailAbort.current = null; setDetail(undefined); };
-  const resetFirstPage = (text: string) => { setResult(undefined); setPhotos(undefined); closeDetail(); setNotice(text); setQuery(current => ({ ...current, pageNum: 1, expectedVersion: undefined, metricVersion: undefined })); setRefresh(value => value + 1); };
+  const resetFirstPage = (text: string) => { setResult(undefined); setPhotos(undefined); closeDetail(); setNotice(text); setQuery(unboundFirstPage); setRefresh(value => value + 1); };
   const rejectedVersion = useRef<string | undefined>(undefined);
   const selectorLost = (bound: LeaderboardQuery) => {
     liveKey.current = "";
@@ -129,7 +138,7 @@ export function M6Leaderboard() {
       return;
     }
     rejectedVersion.current = bound.expectedVersion;
-    resetFirstPage("原来那一版榜单读不到了，已从第一页加载最新一版。");
+    resetFirstPage(SELECTOR_RECOVERING);
   };
   /** 后端明确说范围变了（409 SCOPE_CHANGED，复审 F02）：旧组目录立刻收起，范围回到全员榜，月份、币种、榜单、搜索和每页条数照旧，按新授权重读；版本更新照旧走「榜单已更新」。 */
   const scopeLost = (cause: unknown) => {
@@ -212,10 +221,12 @@ export function M6Leaderboard() {
   useEffect(() => {
     if (!enabled || addressIdentity !== identity || waitingCalendar || result?.key === requestKey) return;
     const controller = new AbortController(); let active = true;
-    if (!rereading) { setResult(undefined); setFailure(undefined); closeDetail(); }
+    if (!rereading) { setResult(undefined); closeDetail(); }
+    if (!retrying) setFailure(undefined);
     const commitPage = (page: LeaderboardPage, key: string) => {
       if (rereading && data?.viewVersion !== page.viewVersion) closeDetail();
       setResult({ key, data: page });
+      if (notice === SELECTOR_RECOVERING) setNotice(SELECTOR_RECOVERED);
     };
     const resetRange = (text: string) => {
       setRange(DEFAULT_RANGE); setRangeDraft({ open: false, from: "", to: "" });
@@ -312,6 +323,7 @@ export function M6Leaderboard() {
     };
     void read().catch(cause => {
       if (!active || controller.signal.aborted || liveKey.current !== requestKey || isSupportSessionExpired(cause)) return;
+      if (notice === SELECTOR_RECOVERING) setNotice(undefined);
       if (status(cause) === 403 && query.scope !== "all" && cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_LEADERBOARD_SCOPE_DENIED") {
         resetFirstPage("当前账号不能查看所选范围，已返回全员榜。");
         setQuery(current => ({ ...current, scope: "all", groupId: undefined }));
@@ -402,15 +414,11 @@ export function M6Leaderboard() {
   /** 看不到榜单时给一个去处（ST-38「返回有权限的页面」，和外壳的无权限页同一个落点）。 */
   const landing = session ? defaultConsolePath(session.role, domains, session.authorities, undefined, session.supportScopedReader) : null;
   const reload = () => {
-    if (!allowed || rereading) return;
+    if (!allowed || reading) return;
     rejectedVersion.current = undefined;
     setDeniedIdentity(undefined);
     if (!oldest) setCalendar(undefined);
-    if (conflict) {
-      resetFirstPage("正在重新加载…");
-      return;
-    }
-    const nextQuery = { ...query, expectedVersion: undefined };
+    const nextQuery = conflict ? unboundFirstPage(query) : { ...query, expectedVersion: undefined };
     closeDetail();
     setReread({ identity, query: nextQuery, range, previousKey: requestKey });
     setNotice("正在重新加载…");
@@ -451,13 +459,15 @@ export function M6Leaderboard() {
   };
   const applySearch = (value?: string) => {
     closeDetail(); setNotice(undefined);
-    setQuery(current => ({ ...(data ? bindLeaderboardQuery(data, current) : current), keyword: value, pageNum: 1 }));
+    setQuery(current => ({ ...(data ? bindLeaderboardQuery(data, current) : unboundFirstPage(current)), keyword: value, pageNum: 1 }));
   };
   const search = (event: React.FormEvent) => { event.preventDefault(); if (!enabled || rereading || keyword.length > 200 || /[\x00-\x1f\x7f-\x9f]/.test(keyword)) return; applySearch(keyword.trim() || undefined); };
   const clearSearch = () => { if (rereading) return; setKeyword(""); applySearch(); };
   // 新版数据的 self.gap 是本人和榜首（含并列第一）的差；旧版数据仍是和紧挨着的更高一档的差。
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
-  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON : readFailed ? "榜单没读到，重试成功后才能导出" : undefined);
+  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON
+    : readFailed ? "榜单没读到，重试成功后才能导出"
+    : data?.stale ? "榜单数据已过期，最新一版发布后才能导出" : undefined);
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
   const rankRule = "名次按发布时的精确成绩从高到低排；成绩相同名次并列，下一名跳过（1、2、2、4）。"
@@ -557,12 +567,12 @@ export function M6Leaderboard() {
         actions={<>
           {exportsPorts && (exportsPorts.persona.canExport || exportsPorts.persona.exportBlocked) && <>
             {exportBlocked && <span className="rd-toolbar-note">{exportBlocked}</span>}
-            <Button disabled={rereading} disabledReason={exportBlocked} onClick={() => setExportOpen(true)}>导出业绩</Button>
+            <Button disabledReason={exportBlocked} onClick={() => setExportOpen(true)}>导出业绩</Button>
           </>}
         </>}
         meta={<span className="rd-toolbar">
           {data && <span>数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）<Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
-          {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={rereading} onClick={reload}>刷新</Button>}
+          {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reading} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
         items={(["netContribution", "firstPayment", "customers"] as const).map(key => ({ value: key, label: BOARD_LABEL[key], disabled: !options && !readFailed && key !== board }))} />
@@ -610,9 +620,9 @@ export function M6Leaderboard() {
         </FilterBar>}
         {board === "netContribution" && groupScope && <Notice tone="done">组榜按业绩发生时所在的组算：调组后以前的业绩仍算在原来的组，所以榜上可能有已经不在这个组的客服。</Notice>}
         {/* 榜单已更新（409）只在错误卡里说一次（ST-34、DT-12）。 */}
-        {!conflict && notice && notice !== "正在重新加载…" && <Notice tone={notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
+        {!conflict && notice && notice !== "正在重新加载…" && <Notice tone={notice === SELECTOR_RECOVERED || notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
         {/* 最新一版没发布成功、上一版还没过时限时也提示（R12）：数据截至在页头。 */}
-        {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" loading={rereading} onClick={reload}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
+        {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" loading={reading} onClick={reload}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
         {conclusion}
         {!data && denied ? <BlockState state="denied" title="这个账号不能查看业绩榜"
             detail={<>看榜要有客服工作台或专属会话的查看权限，并且是专属客服、客服主管或超级管理员；需要时联系超级管理员。{landing && landing !== "/service/leaderboard" && <> <Link className="rd-link" href={landing} prefetch={false}>返回有权限的页面</Link></>}</>}
