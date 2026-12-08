@@ -137,9 +137,10 @@ export function useC7PayoutDialog({ canWrite, card, banks, cardBlocked }: {
       ? card.bankName?.trim() || banks?.find((bank) => bank.code === card.bankCode)?.name || card.bankCode
       : T.bankMissing,
   } : null;
+  const bankOnlyAccountName = card ? normalizeAccountName(card.accountName) : null;
   return { dialog, open, closeDialog: () => setDialog(null), returnFocus: () => trigger.current,
     bankOnly: dialog?.kind === "card" && dialog.bankOnly === true,
-    bankOnlyAvailable, bankOnlyBlockedReason, openBankOnly, currentCardSummary };
+    bankOnlyAvailable, bankOnlyBlockedReason, openBankOnly, currentCardSummary, bankOnlyAccountName };
 }
 
 export function c7BankCardReadState(options: Read<RobotOptions>, accounts: Read<RobotPayoutAccounts>, onRetry: () => void) {
@@ -434,13 +435,14 @@ function C7BankCardDrawer({ detail, current, banks, bankOnly, initialDraft, writ
     || (current?.bankCode ? banks?.find((bank) => bank.code === current.bankCode)?.name : undefined)
     || T.bankMissing;
   const nextBankLabel = selectedBank?.name ?? "—";
-  const accountName = bankOnly ? current?.accountName ?? "" : bankRequired ? normalizeAccountName(name) : name.trim();
+  const rawAccountName = bankOnly ? current?.accountName ?? "" : name;
+  const accountName = bankRequired || bankOnly ? normalizeAccountName(rawAccountName) : rawAccountName.trim();
   const accountNo = bankOnly ? current?.accountNo ?? "" : digitsOf(number);
   const digits = digitsOf(accountNo);
-  const errors = bankOnly ? {} : {
+  const errors = {
     name: !accountName ? T.accountNameError
       : bankRequired && !/^[A-Z ]{2,100}$/.test(accountName) ? T.normalizedAccountNameError : undefined,
-    number: /^\d{8,24}$/.test(digits) ? undefined : T.accountNoError,
+    number: bankOnly || /^\d{8,24}$/.test(digits) ? undefined : T.accountNoError,
   };
   const same = replacing && accountName === current.accountName && digits === digitsOf(current.accountNo)
     && (!bankRequired || selectedBank?.code === current.bankCode);

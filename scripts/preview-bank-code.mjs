@@ -56,7 +56,7 @@ function seedBankPreview(session) {
   const { payoutAccountsByUser, withdrawals } = session.data;
   // A legacy card with no pending withdrawals, for the bank-only PUT and readback.
   payoutAccountsByUser.set(80012360, {
-    addresses: [], bankCard: { accountName: "NGUYEN VAN DUC", accountNo: "9704000000008866", effectiveAt: at },
+    addresses: [], bankCard: { accountName: "Nguyễn  Văn Đức", accountNo: "9704000000008866", effectiveAt: at },
   });
   if (!bankNew(session)) return;
 
