@@ -572,7 +572,7 @@ export function M6Leaderboard() {
           </>}
         </>}
         meta={<span className="rd-toolbar">
-          {data && <span>数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）<Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
+          {data && <span><span role="status">数据时间 <ListTime value={data.asOf} timeZone={rangeAvailable ? data.businessZone : undefined} />（{rangeAvailable ? zoneLabel : businessZone().label}）</span><Explain label="数据时间说明" content={rangeAvailable ? "系统定时发布新的一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。" : "系统每 10 分钟发布一版；打开和点「刷新」时加载最新发布的一版，不自动刷新。"} /></span>}
           {!denied && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reading} onClick={reload}>刷新</Button>}
         </span>} />
       <PageTabs label="榜单" ids={tabs} value={board} onChange={(next: SupportBoardKey) => changeQuery({ ...currentQuery, board: next })}
