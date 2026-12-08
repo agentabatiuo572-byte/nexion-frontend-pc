@@ -221,10 +221,10 @@ export function C7BackfillConfirm({ detail, running, returnFocus, writeBlocked, 
           ...deviceCommandMeta(detail), object: `${T.backfill} ${value} ${T.unitDay}`,
         }, {
           title, writeBlocked, onSuccess: onDone,
-          onRejected: async (code, message) => {
+          onRejected: async (code, message, summary) => {
             const refreshed = await onRefresh();
-            const line = T.backfillRejected(message ?? formatAdminApiError(code, "", "write"), value);
-            return c7CommandError(code, title, refreshed ? line : `${line}${C7_TEXT.staleContinue}`);
+            const line = T.backfillRejected(message ?? formatAdminApiError(code, "", "write"), value, summary?.creditedDays);
+            return c7CommandError(code, summary?.creditedDays === 0 ? title : T.backfill, refreshed ? line : `${line}${C7_TEXT.staleContinue}`);
           },
         });
       }}>

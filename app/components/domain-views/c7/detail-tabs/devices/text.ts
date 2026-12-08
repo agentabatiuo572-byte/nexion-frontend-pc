@@ -80,7 +80,12 @@ export const C7_DEVICES_TEXT = {
   backfillImpact: "从昨天往前补；已有收益的日期、购买前和停用期都跳过，也不推送；它上级的好友设备收益奖励一起补。",
   backfillDays: "补的业务日",
   backfillDaysValue: (days: string) => `${days} 天（越南时间，UTC+7）`,
-  backfillRejected: (reason: string, days: number) => `原因：${reason.replace(/[。！？]$/, "")}。被拒前已补的日期会保留，再确认只补剩下的日期。已保留你填的 ${days} 天。`,
+  backfillRejected: (reason: string, days: number, creditedDays?: number) => {
+    const line = `原因：${reason.replace(/[。！？]$/, "")}。`;
+    if (creditedDays === 0) return `${line}这次没有入账。`;
+    if (creditedDays === undefined) return `${line}已入账的日期以操作记录为准。`;
+    return `${line}被拒前已补的日期会保留，再确认只补剩下的日期。已保留你填的 ${days} 天。`;
+  },
   backfillDevices: (running: number) => `${running} 台运行中`,
   daysField: "补多少天",
   unitDay: "天",

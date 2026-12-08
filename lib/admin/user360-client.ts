@@ -634,6 +634,7 @@ export class UsersRequestError extends Error {
     public readonly code: string | undefined,
     message: string,
     public readonly businessStatus?: number,
+    public readonly rejectionData?: unknown,
   ) {
     super(message);
     this.name = "UsersRequestError";
@@ -714,7 +715,7 @@ export function isUsersRequestNotFound(error: unknown) {
   return error instanceof UsersRequestError && error.status === 404;
 }
 
-export async function usersRequest<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; idempotencyKey?: string; requireReadableOutcome?: boolean; readOnly?: boolean }) {
+export async function usersRequest<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; idempotencyKey?: string; requireReadableOutcome?: boolean; readOnly?: boolean; includeRejectionData?: boolean }) {
   const headers = new Headers(init?.headers);
   if (init?.body && !(init.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -787,6 +788,7 @@ export async function usersRequest<T>(path: string, init?: RequestInit & { idemp
       serverMessage,
       formatAdminApiError(serverMessage, `USERS_REQUEST_FAILED_${response.status}`, method === "GET" || init?.readOnly ? "read" : "write"),
       result?.code,
+      init?.includeRejectionData ? result?.data : undefined,
     ), { reasonCode: serverMessage });
   }
 

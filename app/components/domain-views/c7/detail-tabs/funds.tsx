@@ -163,7 +163,7 @@ export function C7FundsTab() {
                 {billsPage === null ? <TableLoading columns={5} /> : rows.map((row) => (
                   <tr key={row.billNo}>
                     <Td><ListTime value={row.at} /></Td>
-                    <Td>{billCategory(row.category)}</Td>
+                    <Td>{billCategory(row.category, row.amount)}</Td>
                     <Td>{row.asset}</Td>
                     <Td align="right"><span className={zero(row.amount) ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"} data-num="">{signed(row.amount)}</span></Td>
                     <Td align="right"><span className={zero(row.balanceAfter) ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"} data-num="">{amountDisplay(row.balanceAfter)}</span></Td>

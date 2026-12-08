@@ -196,7 +196,7 @@ export function handleC7AccessDenied(error: unknown) {
 
 type SendResult<T> =
   | { state: "succeeded"; value: T; commandKey: string }
-  | { state: "rejected"; code: string; text?: string }
+  | { state: "rejected"; code: string; text?: string; backfillSummary?: api.RobotBackfillResult }
   | { state: "unknown" | "blocked" | "denied" };
 
 function forget(original: C7Original) {
@@ -302,7 +302,8 @@ export async function submitC7Command<K extends C7CommandKind>(
     }
     if (retry) storeReview(original, "retry-rejected");
     else forget(original);
-    return { state: "rejected", code: rejection.code ?? "", text: rejection.message };
+    const backfillSummary = original.kind === "EARNINGS_BACKFILL" ? api.parseRobotBackfillSummary(rejection.rejectionData) : undefined;
+    return { state: "rejected", code: rejection.code ?? "", text: rejection.message, backfillSummary };
   } finally {
     sending.delete(key);
     publish();
@@ -416,7 +417,7 @@ export function useC7CommandDialog(onDenied: () => void) {
       passwords?: Passwords;
       retry?: C7Original;
       onSuccess: (value: CommandResult<K>, key: string) => void;
-      onRejected?: (code: string, text?: string) => C7ConfirmError | Promise<C7ConfirmError>;
+      onRejected?: (code: string, text?: string, backfillSummary?: api.RobotBackfillResult) => C7ConfirmError | Promise<C7ConfirmError>;
     },
   ) {
     if (busy.current) return;
@@ -430,7 +431,7 @@ export function useC7CommandDialog(onDenied: () => void) {
       else if (result.state === "denied") onDenied();
       else if (result.state === "rejected") {
         const text = c7ErrorText(result.code, result.text);
-        setError(await (options.onRejected?.(result.code, text) ?? c7CommandError(result.code, options.title, text)));
+        setError(await (options.onRejected?.(result.code, text, result.backfillSummary) ?? c7CommandError(result.code, options.title, text)));
       }
       setPhase(result.state === "unknown" ? "unknown" : "idle");
     } catch {
