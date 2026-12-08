@@ -92,12 +92,12 @@ function ChartXAxis({
   const showYear = spansMultipleYears(rows);
   const indices = buildXAxisIndices(rows.length);
   const count = rows.length;
-  // 点多时首末点几乎贴着图舱两边，首末刻度直接贴边，不再按点居中，免得伸出图舱
-  const pinEdges = count > 5;
-  // 横轴窄时按 data-tier 隐藏刻度（样式里按横轴宽度）：c 四分位、b 正中、s 首个；末个总显示
+  // 首末刻度贴图舱两边，不按点居中，免得和相邻刻度相撞或伸出图舱。
+  // 横轴窄时按 data-tier 隐藏刻度（样式里按横轴宽度和刻度长短：短日期、年月、带年份的日期）：c 四分位、b 正中、s 首个；末个总显示
   const midPos = indices.length === 5 ? 2 : indices.length === 3 ? 1 : -1;
+  const axisClass = granularity === "month" ? "l7-xl l7-xl-ym" : showYear ? "l7-xl l7-xl-ymd" : "l7-xl";
   return (
-    <div className={showYear || granularity === "month" ? "l7-xl l7-xl-long" : "l7-xl"} aria-hidden>
+    <div className={axisClass} aria-hidden>
       {indices.map((idx, pos) => {
         const row = rows[idx];
         const left = ((idx + 0.5) / count) * 100;
@@ -111,9 +111,9 @@ function ChartXAxis({
             className={isLast ? "l7-xl-end" : pos === 0 ? "l7-xl-start" : undefined}
             data-tier={isLast ? "e" : pos === 0 ? "s" : pos === midPos ? "b" : "c"}
             style={
-              pinEdges && isLast
+              isLast
                 ? { left: "auto", right: 0, transform: "none" }
-                : pinEdges && pos === 0
+                : pos === 0
                   ? { left: 0, transform: "none" }
                   : { left: `${left}%` }
             }
@@ -125,6 +125,13 @@ function ChartXAxis({
       })}
     </div>
   );
+}
+
+/** 纵轴最长的数（maxY）排在图舱右内边距里：11px 等宽数字约 6.6px、逗号约 3.3px，左右各留 8px，至少 32px。 */
+function yAxisRoom(maxY: number): number {
+  let width = 0;
+  for (const ch of fmtNum(maxY)) width += ch === "," ? 3.3 : 6.6;
+  return Math.max(32, Math.ceil(width) + 16);
 }
 
 /** 悬停读数浮层定位：自动贴边防溢出。 */
@@ -280,7 +287,7 @@ export function L7LineChart({
   const hoveredPartial = hoveredRow !== null && hoveredVal !== null && isCurrentPeriod(hoveredRow, today) && partialClock;
 
   return (
-    <div className="l7-gc-ch">
+    <div className="l7-gc-ch" style={{ paddingRight: yAxisRoom(maxY) }}>
       <div className="l7-ch" role="img" aria-label={ariaLabel}>
         <div
           ref={plotRef}
@@ -465,7 +472,7 @@ export function L7StackedBarChart({
   const barWidthStyle = `min(28px, max(3px, calc(100% / ${count} - ${count > 60 ? 2 : 6}px)))`;
 
   return (
-    <div className="l7-gc-ch">
+    <div className="l7-gc-ch" style={{ paddingRight: yAxisRoom(maxY) }}>
       <div className="l7-ch" role="img" aria-label={ariaLabel}>
         <div
           ref={plotRef}

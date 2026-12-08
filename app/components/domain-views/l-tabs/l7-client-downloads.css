@@ -291,15 +291,16 @@
   padding: var(--rd-space-3) var(--rd-space-5) 0;
 }
 
-/* 三张小卡的计数：每项占三分之一，数字放不下时这一项按自身宽度换到下一行，不压到旁边一项 */
+/* 三张小卡的计数：每项最多占三分之一，三张卡的列对齐；某项比三分之一宽就按自身宽度排、其余项让出宽度；三项确实放不下才换行，不压到旁边一项 */
 .l7-gc-kv:not(.l7-gc-kv-reg) {
   display: flex;
   flex-wrap: wrap;
 }
 
 .l7-gc-kv:not(.l7-gc-kv-reg) > .l7-kv {
-  flex: 0 0 calc((100% - 2 * var(--rd-space-3)) / 3);
+  flex: 1 1 0;
   min-width: max-content;
+  max-width: calc((100% - 2 * var(--rd-space-3)) / 3);
 }
 
 .l7-gc-kv-reg {
@@ -585,6 +586,7 @@
 }
 
 /* 刻度按横轴实际宽度减：先去掉四分位，再去掉中间；长刻度（带年份、按月）在很窄时只留末尾 */
+/* 门槛按首末贴边、末个带「今天 / 本周 / 本月」时相邻刻度留 8px 算：短日期约 30px（末个 62），年月约 49px（末个 81），带年份的日期约 78px（末个 105） */
 @container (max-width: 343px) {
   .l7-xl > [data-tier="c"] {
     display: none;
@@ -597,20 +599,38 @@
   }
 }
 
+@container (max-width: 453px) {
+  .l7-xl-ym > [data-tier="c"] {
+    display: none;
+  }
+}
+
+@container (max-width: 227px) {
+  .l7-xl-ym > [data-tier="b"] {
+    display: none;
+  }
+}
+
+@container (max-width: 139px) {
+  .l7-xl-ym > [data-tier="s"] {
+    display: none;
+  }
+}
+
 @container (max-width: 607px) {
-  .l7-xl-long > [data-tier="c"] {
+  .l7-xl-ymd > [data-tier="c"] {
     display: none;
   }
 }
 
 @container (max-width: 303px) {
-  .l7-xl-long > [data-tier="b"] {
+  .l7-xl-ymd > [data-tier="b"] {
     display: none;
   }
 }
 
-@container (max-width: 199px) {
-  .l7-xl-long > [data-tier="s"] {
+@container (max-width: 191px) {
+  .l7-xl-ymd > [data-tier="s"] {
     display: none;
   }
 }
