@@ -311,7 +311,8 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
             {reg.byClient && reg.count > 0 && (
               <span className="hm-kpi-split">
                 {([["ios", "iOS"], ["android", "Android"], ["h5", "H5"], ["appUnknown", "App（系统未知）"], ["unknown", "来源未知"]] as const)
-                  .filter(([key]) => reg.byClient![key] > 0).map(([key, label]) => `${label} ${fmtNum(reg.byClient![key])}`).join(" · ")}
+                  .filter(([key]) => reg.byClient![key] > 0)
+                  .map(([key, label]) => <span key={key}>{label}{label.endsWith("）") ? "" : " "}<b>{fmtNum(reg.byClient![key])}</b></span>)}
               </span>
             )}
             <span className="hm-kpi-ft"><span>{prevShort(prevLabel, reg.previous, "人")}</span><Delta cur={reg.count} prev={reg.previous} prevLabel={prevLabel} unit="人" prevShown /></span>
