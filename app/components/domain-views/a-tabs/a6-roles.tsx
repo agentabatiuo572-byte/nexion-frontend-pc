@@ -35,7 +35,7 @@ import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { useReach } from "@/lib/nav/use-reach";
 import {
   ListTime,
-  BarList, BlockState, Button, Change, Conclusion, Explain, Fact, Facts, Field, Fold, IconTile, Input, IrreversibleTag, Modal, Notice,
+  BarList, BlockState, Button, Change, Conclusion, Explain, Fact, Facts, Field, Fold, Input, IrreversibleTag, Modal, Notice,
   PageHeader, Panel, RdPage, StatusTag, Textarea,
 } from "@/app/components/rd";
 import {
@@ -901,7 +901,7 @@ export default function A6Roles() {
 
       <div className="a6-layout">
         <div className="rd-split a6-main" data-detail="">
-          <Panel title="角色目录" icon={Users} tone="role-3" sub={overview ? `${roles.length} 个` : undefined}
+          <Panel title="角色目录" sub={overview ? `${roles.length} 个` : undefined}
             explain={<><p>点一个角色，在右边看它能做什么、能看哪些菜单、有多少账号在用。</p><p>{CARD_COUNT_EXPLAIN}</p></>}>
             {loading ? <BlockState state="loading" title="正在加载角色…" />
               : loadError ? <BlockState state="error" title="角色列表加载失败" detail={loadError} onRetry={() => void refreshOverview()} />
@@ -920,7 +920,7 @@ export default function A6Roles() {
 
           <div id="a6-role-detail" className="a6-detail-col">
             {selectedId == null ? (
-              <Panel title="角色详情" icon={KeyRound} tone="role-4">
+              <Panel title="角色详情">
                 <p className="a6-muted">点左边一个角色，看它能做什么。</p>
                 {roles.length > 0 && (
                   <div className="a6-overview-bars">
@@ -932,11 +932,11 @@ export default function A6Roles() {
                 )}
               </Panel>
             ) : detailError ? (
-              <Panel title={summary?.roleName || "角色详情"} icon={KeyRound} tone="role-4">
+              <Panel title={summary?.roleName || "角色详情"}>
                 <BlockState state="error" title="角色详情加载失败" detail={detailError} onRetry={() => setDetailRetry((value) => value + 1)} />
               </Panel>
             ) : !detail ? (
-              <Panel title={summary?.roleName || "角色详情"} icon={KeyRound} tone="role-4">
+              <Panel title={summary?.roleName || "角色详情"}>
                 <BlockState state="loading" title="正在加载角色详情…" />
               </Panel>
             ) : (
@@ -1035,7 +1035,6 @@ function RoleGroup({ title, count, explain, roles, selectedId, onPick, empty }: 
               <li key={r.id}>
                 <button type="button" className="a6-role" aria-pressed={selected} data-selected={selected ? "" : undefined} data-stopped={r.status !== 1 ? "" : undefined}
                   aria-label={`查看角色 ${r.roleName || r.roleCode}`} onClick={() => onPick(r.id)}>
-                  <IconTile tone={r.status === 1 ? "role-3" : "neutral"} icon={r.builtin ? ShieldCheck : UserCog} size={28} />
                   <span className="a6-role-main">
                     <span className="a6-role-name">
                       <span className="a6-role-title">{r.roleName || r.roleCode}</span>
@@ -1108,7 +1107,7 @@ function RoleDetail({ detail, summary, canWrite, canGrant, writeReason, approval
   ].filter((link) => reach(link.href));
 
   return (
-    <Panel title={detail.roleName} icon={detail.builtin ? ShieldCheck : UserCog} tone="role-3"
+    <Panel title={detail.roleName}
       sub={<span data-mono>{detail.roleCode}</span>}
       actions={<span className="a6-tags">
         <StatusTag tone="neutral" icon={detail.builtin ? ShieldCheck : UserCog}>{detail.builtin ? "内置" : "自定义"}</StatusTag>

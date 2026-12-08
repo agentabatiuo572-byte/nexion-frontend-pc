@@ -55,7 +55,7 @@ export function A4OutboxDiagnostics({ state, describe, canOpenUser }: { state: A
     return desc ? { main: desc, code: value } : { main: value, code: undefined };
   };
   return (
-    <Panel data-proof="a4-outbox-diagnostics" title="没投递出去的事件" icon={Inbox} tone="role-2"
+    <Panel data-proof="a4-outbox-diagnostics" title="没投递出去的事件"
       sub={data ? `共 ${data.total} 条 · ${zoneNote()}` : undefined}
       explain={<><p>还在等发送或发送失败、等下次重试的事件，只能查询。上面的总数和按类型汇总不受筛选影响。</p><p>已终止（死信）的不在这里，见下方「周任务死信」。奖励池结算告警显示「已处理」，不代表结算已恢复。</p></>}
       actions={canRead ? <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={busy && !filtered} onClick={() => void load(applied)}>重新查询</Button> : undefined}>
@@ -157,7 +157,7 @@ export function A4DeadLetterSummary({ canRead }: { canRead: boolean }) {
   const total = data?.types.reduce((sum, row) => sum + row.outboxDeadCount, 0) ?? 0;
   const both = data?.types.reduce((sum, row) => sum + row.bothLayersDeadCount, 0) ?? 0;
   return (
-    <Panel title="周任务死信" icon={Ban} tone="role-2"
+    <Panel title="周任务死信"
       sub={data && total ? `原事件终止 ${total} 条 · 两层都终止 ${both} 条 · ${zoneNote()}` : undefined}
       explain={<><p>5 种周任务事件里，原事件已终止、不再自动重发的条数；「两层都终止」是其中任务处理也已终止的。</p><p>两层都终止不等于能重新排队：要在下面逐条查询，满足条件才能排。时间是最早一条变成终止的时间，不一定是第一次失败的时间。</p></>}
       actions={<Button size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={busy} onClick={() => void load()}>重新查询</Button>}>

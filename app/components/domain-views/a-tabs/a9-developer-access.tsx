@@ -439,7 +439,7 @@ export function A9DeveloperAccess() {
   };
 
   return <div className="a9-page">
-    <PageHeader pageId="A9" title="开发者访问审批" summary="审批外部开发者使用开发者接口的申请。"
+    <PageHeader pageId="A9" align="summary" title="开发者访问审批" summary="审批外部开发者使用开发者接口的申请。"
       meta={<span className="rd-toolbar">
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => setReloadKey((value) => value + 1)}>刷新</Button>
@@ -457,18 +457,19 @@ export function A9DeveloperAccess() {
       <p className="a9-rec-zone">提交时间为{zone}</p>
     </Notice>}
 
-    <FilterBar
-        scope={<Segments label="开发者访问申请状态筛选" value={status}
-          items={STATUS_ORDER.map((value) => ({ value, label: value ? developerStatusText(value) : "全部",
-            count: data?.statusCounts && !error
-              ? value ? data.statusCounts[value] : Object.values(data.statusCounts).reduce((sum, count) => sum + count, 0)
-              : value === status && data && !error ? data.total : undefined }))}
-          onChange={(value) => { setStatus(value); setPage(1); }} />}
-        onClear={keywordInput ? () => setKeywordInput("") : undefined} canClear clearLabel="清除搜索">
-        <FilterField grow><Input aria-label="开发者访问申请搜索" placeholder="申请编号 / 公司 / 邮箱 / 用途" value={keywordInput} onChange={(event) => setKeywordInput(event.target.value)} /></FilterField>
-      </FilterBar>
-
-    <Panel flush icon={KeyRound} tone="role-3" title={status ? `${statusLabel}的申请` : "全部申请"} sub={`时间为${zone}`}>
+    <Panel flush title={status ? `${statusLabel}的申请` : "全部申请"} sub={`时间为${zone}`}>
+      <div className="a-panel-filter">
+        <FilterBar
+          scope={<Segments label="开发者访问申请状态筛选" value={status}
+            items={STATUS_ORDER.map((value) => ({ value, label: value ? developerStatusText(value) : "全部",
+              count: data?.statusCounts && !error
+                ? value ? data.statusCounts[value] : Object.values(data.statusCounts).reduce((sum, count) => sum + count, 0)
+                : value === status && data && !error ? data.total : undefined }))}
+            onChange={(value) => { setStatus(value); setPage(1); }} />}
+          onClear={keywordInput ? () => setKeywordInput("") : undefined} canClear clearLabel="清除搜索">
+          <FilterField grow><Input aria-label="开发者访问申请搜索" placeholder="申请编号 / 公司 / 邮箱 / 用途" value={keywordInput} onChange={(event) => setKeywordInput(event.target.value)} /></FilterField>
+        </FilterBar>
+      </div>
       <Table label="开发者访问申请列表" className="a9-table" aria-busy={loading}>
         <thead><tr>
           <Th data-col="who" icon={Building2} tone="users">申请人</Th>
@@ -480,7 +481,7 @@ export function A9DeveloperAccess() {
         </tr></thead>
         <tbody>
           {loading ? <TableLoading columns={columnCount} rows={Math.min(pageSize, 8)} />
-            : error ? <TableMessage columns={columnCount} role="alert">读取失败：{error} <Button size="sm" onClick={() => setReloadKey((value) => value + 1)}>重试</Button></TableMessage>
+            : error ? <TableMessage columns={columnCount} role="alert" title="申请列表加载失败">读取失败：{error} <Button size="sm" onClick={() => setReloadKey((value) => value + 1)}>重试</Button></TableMessage>
               : records.length === 0 ? <TableMessage columns={columnCount} role="status">
                 {keyword ? <>没有匹配「{keyword}」的申请。 <Button size="sm" onClick={() => setKeywordInput("")}>清除搜索</Button></>
                   : status === "PENDING" ? <>现在没有等待审批的申请。开发者在 App 提交后会出现在这里。 <Button size="sm" onClick={() => { setStatus(""); setPage(1); }}>看全部申请</Button></>

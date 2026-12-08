@@ -19,9 +19,9 @@ import Link from "next/link";
 import { Activity, BookOpen, Boxes, CircleHelp, Clock3, FilePlus2, Hourglass, Inbox, Layers, ListTree, Puzzle, Lock, RefreshCw, RotateCcw, ServerCog, SlidersHorizontal, Trash2 } from "lucide-react";
 import { OperationConfirmModal, type BusinessFormValue } from "../design-kit";
 import {
-  ListTime,
+  ListBand, ListTime,
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold,
-  Input, IrreversibleTag, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Stat, StatBand, StatusDistributionBar, StatusTag, Steps,
+  Input, IrreversibleTag, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, StatusDistributionBar, StatusTag, Steps,
   Table, TableMessage, Td, Th, Tr, useTabIds, type StateTone,
 } from "@/app/components/rd";
 import {
@@ -1056,7 +1056,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
 
   const readOnly = canWrite ? undefined : `你只能查看；修改需要「${permName("platform_a4_write")}」权限`;
   const header = (
-    <PageHeader pageId="A4" title="用户行为事件" summary="看用户行为事件有没有卡住，调参数、登记新事件。"
+    <PageHeader pageId="A4" align="summary" title="用户行为事件" summary="看用户行为事件有没有卡住，调参数、登记新事件。"
       readOnly={readOnly}
       meta={<span className="rd-toolbar">
         {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -1406,22 +1406,49 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
             </Conclusion>;
 
   const stats = (
-    <StatBand label="事件概况">
-      <Stat lead icon={Inbox} tone={backlogTotal ? "warn" : undefined} iconTone={backlogTotal ? "warn" : "role-2"} label="没投递出去"
-        value={!canReadOutbox ? "无权限" : diag ? String(diag.total) : "—"} unit={diag ? "条" : undefined}
-        sub={!canReadOutbox ? undefined : diag ? (diag.total > 0 ? `最久已等 ${waited(diag.oldestSeconds)}` : undefined) : outbox.error ? "读取失败" : "正在查询"}
-        explain="还在等发送或发送失败、等下次重试的事件。不含已终止（死信）的。"
-        onOpen={() => setTab("delivery")} openLabel="查看没投递出去的事件" />
-      <Stat icon={Activity} tone="role-2" label="今日事件" value={A4_STATS.todayEvents} unit="条"
-        explain="今天（业务日）开始以来记下的事件条数，含没登记的类型，不管有没有投递成功；不是用户数。" />
-      <Stat icon={Puzzle} tone="role-3" label="已接入模块" value={String(A4_STATS.registeredDomains)} unit="个"
-        sub={pendingCount > 0 ? `另有 ${pendingCount} 个待接入` : "没有待接入"}
-        explain="按内置清单和登记的接入工单算出来，不是检测 App 是否真的接上。"
-        onOpen={() => setTab("modules")} openLabel="查看模块接入" />
-      <Stat icon={Layers} tone="role-3" label="接入批次完成" value={String(batchDone)} unit={`/ ${batchTotal} 批`}
-        explain="只算已完成的批次；进行中、待登记、排期中都不算。"
-        onOpen={() => setTab("modules")} openLabel="查看接入批次" />
-    </StatBand>
+    <ListBand label="事件概况" mode="summary" items={[
+      {
+        key: "backlog",
+        label: "没投递出去",
+        dot: !canReadOutbox ? "neutral" : backlogTotal ? "warn" : "ok",
+        tone: backlogTotal ? "warn" : "neutral",
+        value: !canReadOutbox ? "无权限" : diag ? String(diag.total) : "—",
+        unit: diag ? "条" : undefined,
+        sub: !canReadOutbox ? undefined : diag ? (diag.total > 0 ? `最久已等 ${waited(diag.oldestSeconds)}` : undefined) : outbox.error ? "读取失败" : "正在查询",
+        explain: { label: "没投递出去的说明", content: "还在等发送或发送失败、等下次重试的事件。不含已终止（死信）的。" },
+        onSelect: () => setTab("delivery"),
+        openLabel: "查看没投递出去的事件",
+      },
+      {
+        key: "today",
+        label: "今日事件",
+        dot: "progress",
+        value: A4_STATS.todayEvents,
+        unit: "条",
+        explain: { label: "今日事件的说明", content: "今天（业务日）开始以来记下的事件条数，含没登记的类型，不管有没有投递成功；不是用户数。" },
+      },
+      {
+        key: "domains",
+        label: "已接入模块",
+        dot: "all",
+        value: String(A4_STATS.registeredDomains),
+        unit: "个",
+        sub: pendingCount > 0 ? `另有 ${pendingCount} 个待接入` : "没有待接入",
+        explain: { label: "已接入模块的说明", content: "按内置清单和登记的接入工单算出来，不是检测 App 是否真的接上。" },
+        onSelect: () => setTab("modules"),
+        openLabel: "查看模块接入",
+      },
+      {
+        key: "batches",
+        label: "接入批次完成",
+        dot: "ok",
+        value: String(batchDone),
+        unit: `/ ${batchTotal} 批`,
+        explain: { label: "接入批次完成的说明", content: "只算已完成的批次；进行中、待登记、排期中都不算。" },
+        onSelect: () => setTab("modules"),
+        openLabel: "查看接入批次",
+      },
+    ]} />
   );
 
   /* ── 事件目录 ── */
@@ -1452,7 +1479,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
 
   const catalogTab = (
     <>
-      <Panel title="事件类别" icon={ListTree} tone="role-2" sub={`${EVENT_FAMILIES.length} 类 · 今日共 ${A4_STATS.todayEvents} 条`}
+      <Panel title="事件类别" sub={`${EVENT_FAMILIES.length} 类 · 今日共 ${A4_STATS.todayEvents} 条`}
         explain="每一类事件管一组统计用途。点一类看它包含哪些事件、每个事件记的是什么。类别和说明由系统固定给出。">
         <div className="a4-family-grid">
           {EVENT_FAMILIES.map((family, index) => {
@@ -1475,7 +1502,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         </div>
       </Panel>
 
-      <Panel data-restored-capability="a4-event-lifecycle" aria-labelledby="a4-lifecycle-title" icon={BookOpen} tone="role-2"
+      <Panel data-restored-capability="a4-event-lifecycle" aria-labelledby="a4-lifecycle-title"
         title={<span id="a4-lifecycle-title">最近登记的事件和上线进度</span>}
         sub={`最近 ${SCHEMA_REGISTRATIONS.length} 条 · 事件目录版本 ${liveSchemaVer}`}
         explain={<><p>只列最近登记或更新的 {SCHEMA_REGISTRATIONS.length} 个事件，不是全部；查其他事件在下面输入完整事件名。</p><p>上线进度按顺序推进：新建 → 待发布 → 分批开放 → 全面开放 → 已停用，每次只能走一步，直接生效。</p></>}
@@ -1535,7 +1562,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         </div>
       </Panel>
 
-      <Fold title="每条事件都带的字段" summary={`${COMMON_FIELDS.length} 项`} icon={Boxes}
+      <Fold title="每条事件都带的字段" summary={`${COMMON_FIELDS.length} 项`}
         explain="这些是事件外层的通用字段，说明由系统给出；不是某条事件的具体内容，也不显示用户隐私原文。">
         {COMMON_FIELDS.length ? (
           <Table label="通用字段" className="a4-common-table">
@@ -1553,7 +1580,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         ) : <BlockState state="empty" title="暂无通用字段" />}
       </Fold>
 
-      <Fold title="事件从产生到报表" summary={`产生 → 合并重复 → 保留 ${liveEventRetention || "—"} → 分析和对账`} icon={Activity}>
+      <Fold title="事件从产生到报表" summary={`产生 → 合并重复 → 保留 ${liveEventRetention || "—"} → 分析和对账`}>
         <ol className="a4-flow" aria-label="事件流向">
           <li><b>产生</b><span>资金和状态类由服务器在业务发生时记录；App 只发页面浏览、点击和商城浏览这几类行为，而且只在用户登录后记录。</span></li>
           <li><b>合并重复</b><span>同一条事件只记一次：服务器事件按系统生成的编号认，App 事件按 App 生成的编号认。</span></li>
@@ -1574,7 +1601,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
     <>
       <A4OutboxDiagnostics state={outbox} describe={(eventType) => eventDesc(overview, eventType)} canOpenUser={reach("/users/search", "user_c1hub_read")} />
       <A4DeadLetterSummary canRead={canReadOutbox} />
-      <Panel title="重新排队一条任务事件" icon={RotateCcw} tone="role-2" sub="每次一条 · 只限 5 种周任务事件"
+      <Panel title="重新排队一条任务事件" sub="每次一条 · 只限 5 种周任务事件"
         explain={<><p>用户完成了周任务却没拿到奖励时，可能是任务事件发送失败、已终止（死信）。在这里输入事件编号，查它卡在哪一步；原事件和任务处理都已终止时，有修改权限的人可以把它重新排队一次。</p><p>各类有多少条死信看上方「周任务死信」，这里按事件编号逐条查。只支持这 5 种：{H3_DEAD_REDRIVABLE_EVENT_TYPES.map((type) => H3_TYPE_TEXT[type]).join("；")}。</p></>}>
         <FilterBar onSubmit={() => void previewH3DeadEvent()} querying={redrivePreviewing}
           notice={redrivePreviewError ? `查询失败：${redrivePreviewError}` : undefined}
@@ -1641,7 +1668,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
   };
   const paramsTab = (
     <>
-      <Panel title="统计参数" icon={SlidersHorizontal} tone="role-4" sub={`${KPI_DIMENSION_PARAMS.filter((param) => !param.locked).length} 项可调整`}
+      <Panel title="统计参数" sub={`${KPI_DIMENSION_PARAMS.filter((param) => !param.locked).length} 项可调整`}
         explain="三项可以调整，确认后立即生效，不走审批；留存统计方式是系统固定的。">
         <ConfigList label="统计参数">
           {KPI_DIMENSION_PARAMS.map((param) => {
@@ -1671,7 +1698,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
         {retentionRun && <p className="a4-note">{zoneNote()}</p>}
       </Panel>
 
-      <Fold title="八项关键指标怎么算" summary="用上面的事件统计" icon={Activity}
+      <Fold title="八项关键指标怎么算" summary="用上面的事件统计"
         explain="这里只是计算方式的说明，不是指标的数值，也不能在这里修改。#1 跟着首笔收益到账时限变。"
         actions={reach("/analytics/kpi", "bi_l1_read") ? <Link className="rd-link" href="/analytics/kpi">查看关键指标</Link> : undefined}>
         <Table label="关键指标计算方式" className="a4-kpi-table">
@@ -1693,14 +1720,14 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
   const pageBatches = shownBatches.slice((batchPage - 1) * batchPageSize, batchPage * batchPageSize);
   const modulesTab = (
     <>
-      <Panel title="模块" icon={Puzzle} tone="role-3" sub={`已接入 ${REGISTERED_DOMAINS.length} 个 · 待接入 ${PENDING_DOMAINS.length} 个`}
+      <Panel title="模块" sub={`已接入 ${REGISTERED_DOMAINS.length} 个 · 待接入 ${PENDING_DOMAINS.length} 个`}
         explain="按内置清单和登记的接入工单算出来，不是检测 App 是否真的接上。待接入的模块还有没完成的接入工单。">
         <div className="a4-domains" aria-label="模块">
           {PENDING_DOMAINS.map((domain) => <span key={`p-${domain}`} className="a4-chip" data-pending="" title={`模块代码 ${domain}`}>{moduleText(domain) ?? <span data-mono>{domain}</span>}<small>待接入</small></span>)}
           {REGISTERED_DOMAINS.map((domain) => <span key={`r-${domain}`} className="a4-chip" title={`模块代码 ${domain}`}>{moduleText(domain) ?? <span data-mono>{domain}</span>}</span>)}
         </div>
       </Panel>
-      <Panel title="接入批次" icon={Layers} tone="role-3" sub={`完成 ${batchDone} / ${batchTotal} 批`}
+      <Panel title="接入批次" sub={`完成 ${batchDone} / ${batchTotal} 批`}
         explain="一个批次是一组要接入的模块或事件。登记新模块只建接入工单：接通要技术同事另做，也不会自动建事件。批次状态这里只能查看。"
         actions={<Button size="sm" variant="primary" icon={<FilePlus2 size={14} aria-hidden />} disabledReason={writeBlocked} onClick={() => registerBatch()}>登记新模块</Button>}>
         <StatusDistributionBar label="接入批次按状态" selectedKey={batchFilter === "all" ? undefined : batchFilter}

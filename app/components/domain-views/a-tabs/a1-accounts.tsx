@@ -4,8 +4,9 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { KeyRound, LogOut, PencilLine, RefreshCw, ShieldCheck, ShieldPlus, ShieldUser, UserCog, UserMinus, UserPlus, Users, MonitorSmartphone, ClipboardCheck, Headset, UsersRound, LockKeyhole, Clock3 } from "lucide-react";
-import { BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Change, Field, FieldWarning, Fold, Input, MoreMenu, Notice, PageHeader, Pager, Panel, Select, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
+import { useRouter } from "next/navigation";
+import { KeyRound, LogOut, PencilLine, RefreshCw, ShieldCheck, ShieldUser, UserCog, UserMinus, UserPlus, Headset, UsersRound, LockKeyhole, Clock3 } from "lucide-react";
+import { BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Change, Field, FieldWarning, Fold, Input, ListBand, MoreMenu, Notice, PageHeader, Pager, Panel, Select, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
 import { readAdminSessionBaseline } from "@/lib/admin/session-baseline";
 import { businessClock, businessStamp, businessZone } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -115,6 +116,7 @@ function forceLogoutRole(role: string | undefined | null) {
 }
 
 export function A1Accounts({ ctx }: { ctx: ACtx }) {
+  const router = useRouter();
   const { toast, openActionConfirm } = ctx;
   const operator = useAdminAuth((s) => s.operator || s.session?.operator || s.session?.username || "");
   const currentAdminId = useAdminAuth((s) => s.session?.adminId ?? null);
@@ -1291,7 +1293,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
 
   const canWriteSomething = canCreateAccount || canEditAccount || canChangeRole || canReset2fa || canResetPassword || canChangeStatus || canRegisterPermission || canManageQualifications;
   const header = (
-    <PageHeader pageId="A1" title="运营账号与权限" summary="管谁能登录后台、是什么角色、能做什么。"
+    <PageHeader pageId="A1" align="summary" title="运营账号与权限" summary="管谁能登录后台、是什么角色、能做什么。"
       readOnly={!canWriteSomething ? `你只能查看；修改需要「${permName("platform_a1_write")}」等权限` : undefined}
       meta={<span className="rd-toolbar">
         {overviewAt !== null && <span>{`${businessClock(overviewAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -1588,24 +1590,55 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
           ? <><p>只能新建或提升超级管理员、启用已绑定两步验证的超级管理员，都要另一位超级管理员批准。</p><p>资料、密码、两步验证、停用、资格和权限登记暂停；撤销登录不受影响。</p><p>没有第二位能批准的超级管理员时，请运维执行服务器恢复。</p></>
           : "启用、超级管理员角色、已绑定两步验证三样都满足，才算有效的超级管理员。"}>{conclusion.text}</Conclusion>
 
-      <StatBand label="账号安全">
-        <Stat lead icon={ShieldUser} tone={!stats ? undefined : effectiveSupers < 2 ? "danger" : "role-3"} label="有效的超级管理员" value={stats ? String(effectiveSupers) : "—"} unit={stats ? "人" : undefined}
-          sub={`底线 2 人 · 已启用 ${enabledSupers.length} 人`}
-          explain="启用、超级管理员角色、已绑定两步验证三样都满足才算。少于 2 人时进入恢复期，只能新建或恢复超级管理员。点这格只看超级管理员。"
-          onOpen={() => pickFilter("super")} openLabel="只看超级管理员" selected={filter === "super"} selectedText="已筛选" aria-pressed={filter === "super"} />
-        <Stat icon={ShieldCheck} tone={unboundOps.length ? "warn" : "role-3"} label="未绑定两步验证" value={String(unboundOps.length)} unit="个"
-          sub={`启用账号 ${enabledOps.length} 个`}
-          explain="启用中、还没绑定两步验证的账号，登录时要先绑定才能用后台，超级管理员也一样。点这格只看这些账号。"
-          onOpen={() => pickFilter("unbound")} openLabel="只看未绑定两步验证的账号" selected={filter === "unbound"} selectedText="已筛选" aria-pressed={filter === "unbound"} />
-        <Stat icon={ClipboardCheck} tone="role-3" label="待审批的账号变更" value={pending === undefined || pending === null ? "—" : String(pending)} unit={pending === undefined || pending === null ? undefined : "件"}
-          explain="资料、角色、两步验证、启停、撤销全部登录的申请都算在内。只有早期少数缺少申请内容的旧申请不计，所以可能比「操作记录与审批」里少几件。"
-          href="/platform/audit" openLabel="去操作记录与审批 →" />
-        <Stat icon={MonitorSmartphone} tone="role-3" label="在线登录" value={stats ? stats.activeSessions.toLocaleString("en-US") : "—"} unit={stats ? "个" : undefined}
-          sub={`${onlineAccounts} 个账号在线`}
-          explain="一个账号在几台设备上登录就算几个，不是在线人数。" />
-      </StatBand>
+      <ListBand label="账号安全" mode="summary" items={[
+        {
+          key: "super",
+          label: "有效的超级管理员",
+          dot: !stats ? "neutral" : effectiveSupers < 2 ? "danger" : "ok",
+          tone: !stats ? "neutral" : effectiveSupers < 2 ? "danger" : "ok",
+          value: stats ? String(effectiveSupers) : "—",
+          unit: stats ? "人" : undefined,
+          sub: filter === "super" ? `底线 2 人 · 已启用 ${enabledSupers.length} 人 · 已筛选` : `底线 2 人 · 已启用 ${enabledSupers.length} 人`,
+          explain: { label: "有效的超级管理员的说明", content: "启用、超级管理员角色、已绑定两步验证三样都满足才算。少于 2 人时进入恢复期，只能新建或恢复超级管理员。点这格只看超级管理员。" },
+          onSelect: () => pickFilter("super"),
+          openLabel: "只看超级管理员",
+          selected: filter === "super",
+        },
+        {
+          key: "unbound",
+          label: "未绑定两步验证",
+          dot: unboundOps.length ? "warn" : "ok",
+          tone: unboundOps.length ? "warn" : "neutral",
+          value: String(unboundOps.length),
+          unit: "个",
+          sub: filter === "unbound" ? `启用账号 ${enabledOps.length} 个 · 已筛选` : `启用账号 ${enabledOps.length} 个`,
+          explain: { label: "未绑定两步验证的说明", content: "启用中、还没绑定两步验证的账号，登录时要先绑定才能用后台，超级管理员也一样。点这格只看这些账号。" },
+          onSelect: () => pickFilter("unbound"),
+          openLabel: "只看未绑定两步验证的账号",
+          selected: filter === "unbound",
+        },
+        {
+          key: "pending",
+          label: "待审批的账号变更",
+          dot: pending ? "progress" : "neutral",
+          value: pending === undefined || pending === null ? "—" : String(pending),
+          unit: pending === undefined || pending === null ? undefined : "件",
+          explain: { label: "待审批的账号变更的说明", content: "资料、角色、两步验证、启停、撤销全部登录的申请都算在内。只有早期少数缺少申请内容的旧申请不计，所以可能比「操作记录与审批」里少几件。" },
+          onSelect: () => router.push("/platform/audit"),
+          openLabel: "去操作记录与审批 →",
+        },
+        {
+          key: "sessions",
+          label: "在线登录",
+          dot: "all",
+          value: stats ? stats.activeSessions.toLocaleString("en-US") : "—",
+          unit: stats ? "个" : undefined,
+          sub: `${onlineAccounts} 个账号在线`,
+          explain: { label: "在线登录的说明", content: "一个账号在几台设备上登录就算几个，不是在线人数。" },
+        },
+      ]} />
 
-      <Panel title="运营账号" icon={Users} tone="role-3" flush
+      <Panel title="运营账号" flush
         sub={`${operators.length} 个 · 已启用 ${stats ? stats.activeAccounts : enabledOps.length} · 已停用 ${stats ? stats.disabledAccounts : disabledOps.length} · 时间为${zoneNote()}`}
         actions={<Link className="rd-link" href="/platform/roles">角色管理</Link>}
         explain="角色能做什么在「角色管理」设置；这里只给账号分配角色。点一行看详情和全部操作。">
@@ -1648,7 +1681,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         {listed.length > 0 && <Pager label="运营账号" total={listed.length} page={safePage + 1} pageSize={perPage} sizes={[10, 20, 50]} onPage={(next) => setPage(next - 1)} onPageSize={(size) => { setPerPage(size); setPage(0); }} />}
       </Panel>
 
-      <Fold icon={LockKeyhole} title="后台登录规则" summary={securityBaselineRows.length ? `${sessionSummary} · ${lockSummary}` : "登录规则没有读到"}
+      <Fold title="后台登录规则" summary={securityBaselineRows.length ? `${sessionSummary} · ${lockSummary}` : "登录规则没有读到"}
         explain="只针对后台账号，App 用户的登录规则在「注册与登录风险」设置。这些规则由系统固定，这里只能看。">
         {securityBaselineRows.length ? (
           <ConfigList label="后台登录规则">
@@ -1661,7 +1694,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         <p className="a1-help">账号疑似被盗：先在详情里「让此设备下线」，再「重置密码」；要彻底收回，停用账号。<Explain label="锁定规则原文" content={`锁定规则原文：${operatorCopyText(lockBaseline)}`} /></p>
       </Fold>
 
-      <Fold icon={ShieldPlus} title="登记新权限" summary="登记后不会自动分给任何角色"
+      <Fold title="登记新权限" summary="登记后不会自动分给任何角色"
         explain="登记只是把新操作写进权限清单，不等于任何人有了这个权限；要在「角色管理」里分配给角色才生效。">
         <div className="a1-register" data-capability="a1-permission-registration">
           <div className="rd-form-grid" data-cols="3" data-dense="">

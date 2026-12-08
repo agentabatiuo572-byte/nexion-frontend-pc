@@ -13,7 +13,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { useCallback, useEffect, useState, useRef, type ReactNode } from "react";
 import Link from "next/link";
 import { Activity, Ban, CalendarClock, CircleHelp, CircleOff, Copy, Gauge, Hourglass, Megaphone, RefreshCw, ShieldAlert, ShieldCheck, Siren, SlidersHorizontal, ToggleLeft, TriangleAlert, type LucideIcon } from "lucide-react";
-import { ListTime, BlockState, Button, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, IconButton, Notice, PageHeader, PageTabs, Panel, Stat, StatBand, StatusTag, TodoItem, TodoList, useTabIds, type StateTone } from "@/app/components/rd";
+import { ListBand, ListTime, BlockState, Button, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, IconButton, Notice, PageHeader, PageTabs, Panel, StatusTag, TodoItem, TodoList, useTabIds, type StateTone } from "@/app/components/rd";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -648,7 +648,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
       : <BlockState state="error" title="开关和门槛加载失败" detail={loadError ?? undefined} onRetry={() => void refreshOverview()} />
   ) : (
     <div className="rd-tab-stack">
-      <Panel title="全平台开关" icon={ToggleLeft} tone="role-other" sub={`${featureFlags.length} 个 · 时间按${businessZone().label}`}
+      <Panel title="全平台开关" sub={`${featureFlags.length} 个 · 时间按${businessZone().label}`}
         explain="这里只放全平台通用的开关，各业务自己的设置在对应页面修改。只有超级管理员能切换，其他角色只能查看。">
         {featureFlags.length === 0 ? <p className="rd-note">还没有全平台开关</p> : <ConfigList label="全平台开关">
           {featureFlags.map((flag) => {
@@ -677,7 +677,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
           const isThreshold = param.key === THRESHOLD_KEY;
           const budget = isRate && value !== null ? rateBudget(value) : null;
           return (
-            <Panel key={param.key} className="a3-param" title={name} icon={isRate ? Gauge : ShieldCheck} tone={isRate ? "role-2" : "role-1"}
+            <Panel key={param.key} className="a3-param" title={name}
               explain={<>
                 <p>{isRate ? "App 和后台的普通接口每分钟合计能处理多少个请求。按接口分组计数，每分钟重新计；后台登录、支付回调、健康检查各有单独的额度。" : "单笔提现达到这个金额就进人工强审。和「提现参数」里的小额免审线是两回事。"}</p>
                 <p>只有超级管理员能改，不走审批。</p>
@@ -706,7 +706,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
             </Panel>
           );
         })}
-        {platformParams.length === 0 && <Panel title="全平台参数" icon={SlidersHorizontal}><p className="rd-note">全局限流和提现强审门槛没有读到，暂时不能查看和调整</p></Panel>}
+        {platformParams.length === 0 && <Panel title="全平台参数"><p className="rd-note">全局限流和提现强审门槛没有读到，暂时不能查看和调整</p></Panel>}
       </div>
     </div>
   );
@@ -718,7 +718,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
       : <BlockState state="error" title="应急状态和运行状况加载失败" detail={<>{loadError} 读不到时不能当作正常。</>} onRetry={() => void refreshOverview()} />
   ) : (
     <div className="rd-tab-stack">
-      <Panel title="紧急停用和地区限制" icon={Siren} tone="role-other" sub={`${gates.length} 项 · 只读`}
+      <Panel title="紧急停用和地区限制" sub={`${gates.length} 项 · 只读`}
         explain={<>
           <p>这里只显示「紧急停用开关」和「地区访问限制」的当前状态，要关停、恢复或改名单请到右上角的页面。</p>
           <p>地区限制：封锁和受限名单都空着才算「没有限制」。风险披露的重新确认不在这里，请到「风险披露」查看。</p>
@@ -739,7 +739,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
         </ul>}
       </Panel>
 
-      <Panel title="系统运行状况" icon={Activity} tone="role-other" sub={`${systemHealth.length} 项 · 时间按${businessZone().label}`}
+      <Panel title="系统运行状况" sub={`${systemHealth.length} 项 · 时间按${businessZone().label}`}
         explain="每次读取本页时现查。出现异常请联系技术值班；资金异常请到「资金储备与应付款」查看。这里不会自动通知或建工单。">
         {systemHealth.length === 0 ? <p className="rd-note">没有读到运行状况，不能当作正常</p> : <ul className="a3-health" aria-label="系统运行状况">
           {systemHealth.map((row) => {
@@ -821,20 +821,48 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
         {issues.map((issue) => <TodoItem key={issue.key} tone={issue.tone === "progress" ? undefined : issue.tone} href={issue.href} title={issue.title} sub={issue.sub} />)}
       </TodoList>}
 
-      <StatBand label="系统配置摘要">
-        <Stat icon={Activity} tone={healthAbnormal ? (badHealth.length ? "danger" : "warn") : "role-other"} label="运行状况"
-          value={!overview ? "—" : systemHealth.length === 0 ? "—" : healthAbnormal ? String(healthAbnormal) : "正常"} unit={overview && healthAbnormal ? "项异常" : undefined}
-          sub={overview ? `共 ${systemHealth.length} 项` : undefined} surface={badHealth.length ? "danger" : healthAbnormal ? "warn" : undefined}
-          onOpen={() => pickTab("status")} openLabel="看系统运行状况" />
-        <Stat icon={Megaphone} tone="role-other" label="维护公告横幅" value={!banner ? "—" : banner.status === "on" ? "开着" : "关着"}
-          sub={banner ? <>最近变更 {listTime(banner.lastChange)}</> : undefined} surface={banner?.status === "on" ? "warn" : undefined}
-          onOpen={() => pickTab("switches")} openLabel="看维护公告横幅" />
-        <Stat icon={Gauge} tone="role-2" label="全局限流" value={rateValue === null ? "—" : grouped(rateValue)} unit={rateValue === null ? undefined : "次/分钟"}
-          sub={rateValue === null ? undefined : `每账号每类接口 ${grouped(rateBudget(rateValue).perAccount)} 次/分钟`}
-          onOpen={() => pickTab("switches")} openLabel="看全局限流" />
-        <Stat icon={CalendarClock} tone="role-3" label="业务时区" value={calendarValue}
-          sub={calendar?.sub} onOpen={() => pickTab("calendar")} openLabel="看业务日历" />
-      </StatBand>
+      <ListBand label="系统配置摘要" mode="summary" items={[
+        {
+          key: "health",
+          label: "运行状况",
+          dot: !overview || systemHealth.length === 0 ? "neutral" : badHealth.length ? "danger" : healthAbnormal ? "warn" : "ok",
+          tone: badHealth.length ? "danger" : healthAbnormal ? "warn" : "ok",
+          value: !overview ? "—" : systemHealth.length === 0 ? "—" : healthAbnormal ? String(healthAbnormal) : "正常",
+          unit: overview && healthAbnormal ? "项异常" : undefined,
+          sub: overview ? `共 ${systemHealth.length} 项` : undefined,
+          onSelect: () => pickTab("status"),
+          openLabel: "看系统运行状况",
+        },
+        {
+          key: "banner",
+          label: "维护公告横幅",
+          dot: !banner ? "neutral" : banner.status === "on" ? "warn" : "done",
+          tone: banner?.status === "on" ? "warn" : "neutral",
+          value: !banner ? "—" : banner.status === "on" ? "开着" : "关着",
+          sub: banner ? <>最近变更 {listTime(banner.lastChange)}</> : undefined,
+          onSelect: () => pickTab("switches"),
+          openLabel: "看维护公告横幅",
+        },
+        {
+          key: "rate",
+          label: "全局限流",
+          dot: "progress",
+          value: rateValue === null ? "—" : grouped(rateValue),
+          unit: rateValue === null ? undefined : "次/分钟",
+          sub: rateValue === null ? undefined : `每账号每类接口 ${grouped(rateBudget(rateValue).perAccount)} 次/分钟`,
+          onSelect: () => pickTab("switches"),
+          openLabel: "看全局限流",
+        },
+        {
+          key: "calendar",
+          label: "业务时区",
+          dot: "all",
+          value: calendarValue,
+          sub: calendar?.sub,
+          onSelect: () => pickTab("calendar"),
+          openLabel: "看业务日历",
+        },
+      ]} />
 
       <PageTabs ids={ids} label="系统配置分区" value={tab} onChange={(value) => setTab(value)} items={[
         { value: "switches", label: tabLabel("switches") },
