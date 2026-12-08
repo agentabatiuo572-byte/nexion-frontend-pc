@@ -976,7 +976,10 @@ function dailyReportAuditDelta(action: string, detail: Record<string, unknown>) 
     case "B6_DAILY_REPORT_REMARK_UPDATED": {
       const before = dailyReportRemarkText(detail.before);
       const after = dailyReportRemarkText(detail.after);
-      return before && after ? `${before} → ${after}` : "—";
+      if (!before || !after) return "—";
+      // 名称和日期都没变时说明只改了说明（列表里不展开说明原文）
+      if (before === after && isSnapshotRecord(detail.before) && isSnapshotRecord(detail.after) && asText(detail.before.description, "") !== asText(detail.after.description, "")) return `${after}：改了说明`;
+      return `${before} → ${after}`;
     }
     case "B6_DAILY_REPORT_REMARK_DELETED": {
       const before = dailyReportRemarkText(detail.before);
