@@ -928,7 +928,8 @@ function logObject(l: A2AuditLogRow): { kind?: string; id?: string; raw?: string
   const id = rid.replace(/^[A-Z][A-Z0-9_]*:(?=\S)/, "");
   const named = h3ConfigName(id) ?? AUDIT_CONFIG_KEY_NAMES[id];
   const shownId = named ?? (!id || id === type || INTERNAL_OBJECT_ID.test(id) ? undefined : id);
-  const hidden = !AUDIT_RESOURCE_NAMES[type] || shownId !== id;
+  const keepDailyReportObjectRaw = type === "B6_DAILY_REPORT_REMARK" || type === "B6_DAILY_REPORT_EXPORT";
+  const hidden = keepDailyReportObjectRaw || !AUDIT_RESOURCE_NAMES[type] || shownId !== id;
   return { kind: shownId || kind ? kind : "未识别", id: shownId, raw: hidden ? l.obj : undefined };
 }
 
