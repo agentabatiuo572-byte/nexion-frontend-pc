@@ -14,8 +14,9 @@
  * - back 只在带来源进入时传（PG-17）。
  * - guideId 可按当前权限指定「这页怎么用」的内容，默认读 pageId。
  * - guideExtra 是「这页怎么用」里随数据变的内容，比如接口返回的检查项，写在技术信息前面。
- * - 左边只放标题行和一句说明；右上是 meta（数据时间、刷新）和 actions 同一行，readOnly 在它下面（PG-13），左边不堆字、右边不空着。
- *   刷新紧跟数据时间（写进 meta 用弱按钮，或放 actions 第一个）。右列第一行和标题行垂直居中；标题行旁放不下时整列折到下一行，仍贴右。
+ * - 左边放标题行和一句说明；右边是 meta（数据时间、刷新）和 actions 同一行，readOnly 在它下面（PG-13）。
+ *   默认右列和标题/姓名行垂直居中（详情、配置样板），放不下时整列折到下一行，仍贴右。
+ *   列表、日报这类「标题 + 说明」页传 align="summary"：有说明行时右列底对齐到说明行（列表、日报样板），带 readOnly 时提示落在按钮下一行、按钮不挪行。
  * - 详情页（PG-50，PRD §5A 方案一）传 status、level、facts：标题行是名字、状态标签、等级弱字和「这页怎么用」；
  *   facts 另起一行，标签在上、值在下，按项数等分占满一行，项多时列数跟着项数走（后加的事实自然排进去）。
  */
@@ -24,7 +25,7 @@ import type { PageGuideContent } from "@/lib/admin/page-guides";
 import { useConsoleMenuTitle } from "@/app/components/shell/console-menu";
 import { PageGuide } from "./page-guide";
 
-export function PageHeader({ title, summary, pageId, useMenuName = true, guideId = pageId, actions, meta, readOnly, back, guideExtra, guideContent, status, level, facts }: {
+export function PageHeader({ title, summary, pageId, useMenuName = true, guideId = pageId, actions, meta, readOnly, back, guideExtra, guideContent, status, level, facts, align }: {
   title: ReactNode;
   summary?: ReactNode;
   pageId?: string;
@@ -42,11 +43,13 @@ export function PageHeader({ title, summary, pageId, useMenuName = true, guideId
   level?: ReactNode;
   /** 详情页的身份事实。传了就用详情排法。 */
   facts?: readonly { label: ReactNode; value: ReactNode }[];
+  /** 列表、日报页：右列底对齐到说明行。 */
+  align?: "summary";
 }) {
   const detail = facts !== undefined;
   const menuTitle = useConsoleMenuTitle(useMenuName && !detail && typeof title === "string" ? pageId : undefined);
   return (
-    <header className="rd-head" data-layout={detail ? "detail" : undefined}>
+    <header className="rd-head" data-layout={detail ? "detail" : undefined} data-align={align}>
       {back && <div className="rd-head-back">{back}</div>}
       <div className="rd-head-main">
         <div className="rd-head-titles">

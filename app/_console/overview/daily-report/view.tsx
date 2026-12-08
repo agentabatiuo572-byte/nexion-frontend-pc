@@ -161,6 +161,7 @@ export function DailyReportView(props: DailyReportViewProps) {
       <PageHeader
         pageId="B6"
         useMenuName={false}
+        align="summary"
         title="经营日报"
         summary="按天看入金、提现、购机和首充，给活动时段做备注。"
         readOnly={props.readOnly}

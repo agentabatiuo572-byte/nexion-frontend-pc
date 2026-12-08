@@ -54,6 +54,7 @@
   /* 经营日报活动带（daily-report.html）：活动行底、带子底、带子文字、虚线 */
   --rd-act-row: #18212C; --rd-act-band: #1E2B3A; --rd-act-ink: #A9CBEE; --rd-act-dash: #5D84AB;
   --rd-r-panel: 16px; --rd-r-tile: 12px; --rd-r-pill: 999px;
+  --rd-r-note: 11px;  /* 提示条、告警条、读取失败卡（详情样板 .concl.rd-todo） */
 
   /* 表面 */
   --rd-bg: #0D0E10;            /* 页面底：曜石（DESIGN-CORE v3.1） */
