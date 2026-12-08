@@ -495,14 +495,16 @@ export function M6Leaderboard() {
   const rangeLabel = range.preset === "custom" ? rangeDays(range.from, range.to) : RANGE_PRESETS.find(item => item.value === range.preset)?.label ?? "本月";
   const draftProblem = rangeDraft.from && rangeDraft.to ? rangeProblem(rangeDraft.from, rangeDraft.to, today, dataStart) : undefined;
   const rangeBlocked = !rangeDraft.from || !rangeDraft.to ? "先选开始和结束日期" : draftProblem?.replace(/。$/, "");
-  const rangeUnapplied = rangeDraft.open && !(range.preset === "custom" && range.from === rangeDraft.from && range.to === rangeDraft.to);
+  /** 列表现在用的起止日（跨过数据起点时从起点算）：打开「自定义」时先填好它，只改一头就能应用；和它一样不算未应用。 */
+  const appliedFrom = dataStart && period.from < dataStart.day && dataStart.day <= period.to ? dataStart.day : period.from;
+  const rangeUnapplied = rangeDraft.open && !(rangeDraft.from === appliedFrom && rangeDraft.to === period.to);
   const changeRange = (next: BoardRange) => {
     selectedMonth.current = undefined;
     closeDetail(); setNotice(undefined); setRange(next);
     setQuery(current => ({ ...current, month: undefined, from: undefined, to: undefined, pageNum: 1, expectedVersion: undefined }));
   };
   const pickRange = (preset: RangePreset) => {
-    if (preset === "custom") { setRangeDraft({ open: true, from: range.preset === "custom" ? range.from : "", to: range.preset === "custom" ? range.to : "" }); return; }
+    if (preset === "custom") { setRangeDraft({ open: true, from: appliedFrom, to: period.to }); return; }
     setRangeDraft(current => ({ ...current, open: false }));
     changeRange(preset === "thisMonth" ? { preset, explicit: true } : { preset });
   };
@@ -605,15 +607,15 @@ export function M6Leaderboard() {
               <Input id={`${rangeHintId}-to`} type="date" value={rangeDraft.to} min={dataStart?.day} max={today} aria-invalid={!!draftProblem || undefined}
                 onChange={event => setRangeDraft({ ...rangeDraft, to: event.target.value })} />
             </span>
+            <span className="m6-range-rule">含起止两天 · 最长 {LEADERBOARD_RANGE_MAX_DAYS} 天</span>
             <Button type="submit" disabledReason={rangeBlocked}>应用</Button>
             {rangeUnapplied && <span className="rd-filter-unapplied m6-range-unapplied" role="status">条件未应用，列表仍是「{rangeLabel}」</span>}
-            <span className="m6-range-rule">含起止两天 · 最长 {LEADERBOARD_RANGE_MAX_DAYS} 天</span>
           </div>}
           {/* 跨过数据起点：单独一行写在选择器下面，出现、消失都不挪动同一行的其他控件。 */}
           {board !== "customers" && clippedStart && <p className="rd-filter-line m6-range-start">数据从 {clippedStart.text} 起</p>}
-          <FilterField label="范围"><Select aria-label="范围" disabled={!scopeSelect.length} value={options && !scopeStale ? currentQuery.scope : ""} onChange={value => changeQuery({ ...currentQuery, scope: value })} placeholder={scopeStale ? readFailed ? "范围没读到，先重试" : "正在重读范围" : "加载后可选"}
+          <FilterField><span className="rd-filter-group"><label className="rd-note" htmlFor={`${rangeHintId}-scope`}>范围</label><Select id={`${rangeHintId}-scope`} aria-label="范围" disabled={!scopeSelect.length} value={options && !scopeStale ? currentQuery.scope : ""} onChange={value => changeQuery({ ...currentQuery, scope: value })} placeholder={scopeStale ? readFailed ? "范围没读到，先重试" : "正在重读范围" : "加载后可选"}
             groups={[{ label: "榜单范围", options: scopeSelect.map(option => ({ value: option.scope, label: option.scope === "ownGroup" ? `${scopeLabels.ownGroup}（${option.groups[0]?.name ?? "本组"}）` : option.scope === "managedGroups" ? `${scopeLabels.managedGroups}（全部负责组）` : scopeLabels[option.scope] })) },
-              ...(managedOption ? [{ label: "负责的单个组", options: managedOption.groups.map(group => ({ value: scopeValue("managedGroups", group.id), label: group.name })) }] : [])]} /></FilterField>
+              ...(managedOption ? [{ label: "负责的单个组", options: managedOption.groups.map(group => ({ value: scopeValue("managedGroups", group.id), label: group.name })) }] : [])]} /></span></FilterField>
         </FilterBar>
         : <FilterBar sort={<span className="m6-board-line">{BOARD_DEFINITION[board].line}<Explain label={`${BOARD_LABEL[board]}怎么算`} rows={BOARD_DEFINITION[board].rows} /></span>}>
           <FilterField label="月份">{board === "customers"
