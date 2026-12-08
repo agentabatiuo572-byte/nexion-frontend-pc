@@ -287,6 +287,8 @@ function assetText(value: unknown) {
 
 function amountText(value: unknown, asset: unknown = "USDT") {
   const amount = amountValue(value);
+  // 越南盾写整数加 ₫（TX-19、TX-20），和「最近一笔」卡片一致。
+  if (amount !== "—" && asText(asset, "").toUpperCase() === "VND") return `${formatUniformAmount(String(value).trim(), 0).text} ₫`;
   const unit = assetText(asset);
   return amount === "—" || !unit ? amount : `${amount} ${unit}`;
 }
@@ -824,9 +826,10 @@ function RecentRow({ label, rawAmount, asset, time, status, tone, openLabel, sco
       </div>
     );
   }
-  const unit = assetText(asset ?? "USDT");
+  const vnd = String(asset ?? "USDT").toUpperCase() === "VND";
+  const unit = vnd ? "₫" : assetText(asset ?? "USDT");
   const raw = typeof rawAmount === "number" && Number.isFinite(rawAmount) ? String(rawAmount) : typeof rawAmount === "string" ? rawAmount.trim() : "";
-  const fmt = raw ? formatUniformAmount(raw, String(asset ?? "USDT").toUpperCase() === "VND" ? 0 : 2) : null;
+  const fmt = raw ? formatUniformAmount(raw, vnd ? 0 : 2) : null;
   const fullLabel = fmt ? (unit ? `${fmt.full} ${unit}` : fmt.full) : "—";
   return (
     <button type="button" className="ud-recent ud-recent-btn" aria-label={openLabel} onClick={onOpen}>
