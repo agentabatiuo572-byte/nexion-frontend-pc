@@ -1,41 +1,422 @@
 "use client";
 
-/**
- * 经营日报（B6）真实页。样子和状态都在 view.tsx、table.tsx、remarks.tsx、export.tsx，开发预览 /dev-preview/daily-report 能切每个状态。
- *
- * PLACEHOLDER(codex)：下面还没接数据和动作，页面一直停在加载中。要接的点（PRD 5、6、7）：
- * - 读业务日历（fetchBusinessCalendar）→ zoneLabel、今天；读不到时 body = calendar-error，不按默认时区算日期。
- * - 时间窗和网址参数（本月 / 上月 / 近 30 天 / 自定义，replace 历史）→ preset、chosen、customDraft；不合法的参数回本月。
- * - GET /api/admin/overview/daily-report?from&to（转发层已有 app/api/admin/overview/daily-report/route.ts）→ 校验后组装 model.ts 的 Report：
- *   asOf 换成 asOfClock、asOfDay，备注的 updatedAt 换成 updatedAtText；503 DAILY_REPORT_NOT_READY → not-ready；
- *   整段不在统计范围 → empty；同条件刷新失败 → ready + refreshFailed，换条件时 loading + switching，迟到的旧结果丢弃。
- * - 活动备注：GET/POST/PUT/DELETE /api/admin/overview/daily-report/remarks（转发层还没有）→ RemarksDrawer 的 state、onSave、onDelete；
- *   409 OVERLAP → overlap，409 VERSION_CONFLICT → conflict，404 → 「这段备注已被删除」；结果未知 → PendingBar 和 lockedIds（幂等键存本标签页）。
- * - 导出：POST /api/admin/overview/daily-report/exports（转发层还没有）→ ExportModal；冻结数据、Excel 生成、重新下载、结果未知的 PendingBar。
- * - 权限：canExport（超级管理员 + overview_b6_export）、审计只读（readOnly、band 不传 onEditRemark/onDeleteRemark）、403 三种结果。
- */
-import { DailyReportView } from "./view";
+import { useEffect, useRef, useState } from "react";
+import { Button, Notice } from "@/app/components/rd";
+import { fetchA2ReasonPolicy, visibleReasonLength } from "@/lib/admin/a2-client";
+import { businessStamp } from "@/lib/admin/business-time";
+import {
+  DAILY_REPORT_PATH, DailyReportError, parseExportReceipt, parseRemark, sendDailyReportMutation,
+} from "@/lib/admin/daily-report-client";
+import type { DailyReportSnapshot, ExportReceipt } from "@/lib/admin/daily-report-types";
+import { displayAdminError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
+import { toast } from "@/lib/store/ui";
+import { useReportEdits } from "./edit-remarks";
+import { ExportModal } from "./export";
+import {
+  canExportReport, canReadReport, canReplay, canWriteRemarks, captureAttempt, clearFrozenAttempts,
+  exportDenied, exportIntent, lockedByReportAttempt, mismatch, remarkDateProblem, remarkIntent, reportAttempts,
+  rereadReportSession, storeFailed, writeDenied, type Intent, type ReportAttempt,
+} from "./operations";
+import { incompleteReport, networkFailure, useReportReads } from "./read-report";
+import { DeleteRemarkModal, PendingBar, RemarksDrawer } from "./remarks";
+import { DailyReportView, exportBlockedReason, writeBlockedReason } from "./view";
 
-const noop = () => undefined;
+const exportPendingText = "上次导出的结果尚未确认，请先在待确认条里处理";
 
-export default function DailyReportPage() {
+type ExportDialog = {
+  snapshot: DailyReportSnapshot;
+  reason: string;
+  rule: "loading" | "failed" | { min: number; max: number };
+  reasonError?: string;
+  rejected?: string;
+  invalidSnapshot?: boolean;
+};
+
+type Delivery = {
+  snapshot: DailyReportSnapshot;
+  receipt: ExportReceipt;
+  file?: Blob;
+  state: "generating" | "generation-failed" | "download-failed" | "started";
+};
+
+function PendingCommandNotice({ record, session, zone, allowed, submitting, onRetry }: {
+  record: ReportAttempt; session: AdminSession; zone: string | undefined; allowed: boolean; submitting: boolean; onRetry: () => void;
+}) {
+  const isExport = record.action === "export";
+  const snapshot = isExport ? record.snapshot : undefined;
+  const name = isExport ? undefined : record.draft?.name ?? record.remark?.name;
+  const when = zone ? businessStamp(record.createdAt, zone).slice(5) : "—";
+  const action = record.action === "delete" ? "删除" : record.action === "add" ? "添加" : "编辑";
+  const description = isExport
+    ? "登记结果尚未确认，可能已经登记。点「按原操作重试」会按确认时冻结的内容原样重发，不会登记两次；确认登记成功后才生成文件。"
+    : record.action === "delete"
+      ? "删除结果尚未确认，可能已经删除。点「按原操作重试」会原样重发，不会重复执行。"
+      : "保存结果尚未确认，可能已经保存。点「按原操作重试」会原样重发，不会存两份。";
+  const title = isExport ? `导出经营日报${snapshot ? `（${snapshot.from} 至 ${snapshot.to}）` : ""}尚未确认`
+    : `${action}活动备注「${name}」尚未确认`;
+  const expiry = canAccessResolvedPath(resolveVisibleDomains(session), "/platform/audit") ? RETRY_EXPIRED_TEXT
+    : "已超过 24 小时，不能再重试，请刷新核对或联系超级管理员到「操作记录与审批」查证。";
+  const blocked = record.replayRejection === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH" ? mismatch
+    : record.replayRejection || !allowed ? (isExport ? exportDenied : writeDenied) : undefined;
+  return <PendingBar
+    title={title} text={blocked ?? description} opId={record.commandKey} retrying={submitting}
+    retryBlocked={blocked} expired={isRetryExpired(record) ? expiry : undefined}
+    meta={`${record.actor.name} ${record.actor.account} · ${when} 提交${snapshot
+      ? ` · ${snapshot.days.length} 天，截至 ${snapshot.asOfClock}，${snapshot.remarks.length ? "含活动备注" : "无活动备注"}` : ""} · 记在这个浏览器标签页，关掉${isExport ? "确认框" : "抽屉"}、刷新页面都还在`}
+    onRetry={onRetry}
+  />;
+}
+
+function ReportPage({ session }: { session: AdminSession }) {
+  const [writeDeniedHere, setWriteDeniedHere] = useState(false);
+  const [exportDeniedHere, setExportDeniedHere] = useState(false);
+  const [dialog, setDialog] = useState<ExportDialog | null>(null);
+  const [delivery, setDelivery] = useState<Delivery | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [pending, setPending] = useState(() => reportAttempts.list());
+  const [, renderExpires] = useState(0);
+  const inFlight = useRef<string | null>(null);
+  const alive = useRef(false);
+  const adminId = session.adminId;
+  const readAllowed = canReadReport(session);
+  const writeAllowed = !writeDeniedHere && canWriteRemarks(session);
+  const exportAllowed = !exportDeniedHere && canExportReport(session);
+  const reads = useReportReads(onForbidden);
+  const pendingExport = pending.some((entry) => entry.action === "export");
+  const lockedIds = reads.snapshot?.remarks.filter(remark => lockedByReportAttempt(pending, remark, remark.id)).map(remark => remark.id);
+  const writeBlocked = reads.refreshing ? "正在刷新，稍候即可保存" : writeBlockedReason(reads.body);
+  const edits = useReportEdits({
+    calendar: reads.calendar, today: reads.today, canWrite: writeAllowed, blocked: writeBlocked,
+    pending, reloadReport: reads.reload, onForbidden,
+  });
+  const [openBand, setOpenBand] = useState<number | null>(null);
+
+  useEffect(() => {
+    alive.current = true;
+    setPending(reportAttempts.list());
+    return () => {
+      alive.current = false;
+      const current = useAdminAuth.getState().session;
+      if (current?.adminId === adminId && !canReadReport(current)) clearFrozenAttempts();
+    };
+  }, [adminId]);
+
+  useEffect(() => {
+    const soonest = Math.min(...pending.filter(record => !isRetryExpired(record)).map(record => record.expiresAt));
+    if (!Number.isFinite(soonest)) return;
+    const timer = window.setTimeout(() => renderExpires((revision) => revision + 1), Math.max(0, soonest - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [pending]);
+
+  async function onForbidden(area: "read" | "write" | "export" | "calendar" | "policy") {
+    const fresh = await rereadReportSession(adminId).catch(() => undefined);
+    if (!alive.current || fresh === null) return;
+    if (area === "read" || (fresh && !canReadReport(fresh.session))) {
+      clearFrozenAttempts();
+      reads.clear();
+      edits.closeAll();
+      setOpenBand(null);
+      setDialog(null);
+      setDelivery(null);
+      if (fresh) useAdminAuth.getState().signIn(fresh);
+      if (!fresh || canReadReport(fresh.session)) announcePermissionDenied(DAILY_REPORT_PATH);
+      return;
+    }
+    if (area === "write" || (fresh && !canWriteRemarks(fresh.session) && writeAllowed)) {
+      edits.closeAll();
+      setWriteDeniedHere(true);
+      toast.warn(writeDenied);
+    }
+    if (area === "export" || (fresh && !canExportReport(fresh.session) && exportAllowed)) {
+      setDialog(null);
+      setDelivery(null);
+      setExportDeniedHere(true);
+      toast.warn(exportDenied);
+    }
+    if (fresh) useAdminAuth.getState().signIn(fresh);
+  }
+
+  function showExport() {
+    if (!exportAllowed || pendingExport || !reads.snapshot || reads.refreshing || exportBlockedReason(reads.body)) return;
+    const snapshot = reads.snapshot;
+    setDialog({ snapshot, reason: "", rule: "loading" });
+    void fetchA2ReasonPolicy().then((rule) => {
+      setDialog(current => current?.snapshot === snapshot
+        ? { ...current, rule: { min: Math.max(8, rule.minChars), max: Math.min(200, rule.maxChars) } } : current);
+    }, (error: { httpStatus?: number; status?: number }) => {
+      if (error?.httpStatus === 403 || error?.status === 403) void onForbidden("policy");
+      setDialog(current => current?.snapshot === snapshot ? { ...current, rule: "failed" } : current);
+    });
+  }
+
+  function onRejectedExport(attempt: ReportAttempt, error: DailyReportError) {
+    if (attempt.action !== "export" || !attempt.snapshot) return;
+    const snapshot = attempt.snapshot;
+    const reason = (JSON.parse(attempt.request.body ?? "{}") as { reason?: string }).reason ?? "";
+    const data = error.data as { minChars?: number; maxChars?: number } | null;
+    const message = error.reasonCode;
+    const invalidSnapshot = message === "DAILY_REPORT_EXPORT_SNAPSHOT_UNKNOWN";
+    const policy = message === "DAILY_REPORT_EXPORT_REASON_INVALID"
+      && typeof data?.minChars === "number" && typeof data?.maxChars === "number"
+      ? { min: data.minChars, max: data.maxChars } : undefined;
+    const rejected = invalidSnapshot ? "这份数据已过期，请关掉确认框、刷新日报后重新导出"
+      : message === "DAILY_REPORT_EXPORT_INVALID" ? "日期范围或数据时间有误，请刷新日报后重新导出"
+      : displayAdminError(error).replace(/[。]+$/, "");
+    setDialog(current => ({
+      snapshot, reason, invalidSnapshot,
+      rule: policy ?? current?.rule ?? "failed",
+      reasonError: policy ? `操作理由要 ${policy.min}–${policy.max} 字，请修改后再登记` : undefined,
+      rejected: policy ? undefined : rejected,
+    }));
+  }
+
+  async function deliver(current: Delivery, recheck: boolean, epoch: number) {
+    const active = () => alive.current && useAdminAuth.getState().authEpoch === epoch
+      && useAdminAuth.getState().session?.adminId === adminId
+      && !useAdminAuth.getState().logoutPending && !useAdminAuth.getState().logoutUnknown
+      && canExportReport(useAdminAuth.getState().session);
+    if (recheck) {
+      try {
+        const fresh = await rereadReportSession(adminId);
+        if (!fresh || !alive.current) return;
+        if (!canExportReport(fresh.session)) {
+          if (!canReadReport(fresh.session)) {
+            clearFrozenAttempts();
+            reads.clear();
+            edits.closeAll();
+            setOpenBand(null);
+          }
+          setDialog(null);
+          setDelivery(null);
+          setExportDeniedHere(true);
+          useAdminAuth.getState().signIn(fresh);
+          if (canReadReport(fresh.session)) toast.warn(exportDenied);
+          return;
+        }
+        useAdminAuth.getState().signIn(fresh);
+        epoch = useAdminAuth.getState().authEpoch;
+      } catch {
+        toast.error(networkFailure);
+        return;
+      }
+    }
+    if (!active()) return;
+    setDelivery({ ...current, state: "generating" });
+    let file = current.file;
+    try {
+      const workbook = await import("./workbook");
+      file ??= await workbook.generateDailyReportWorkbook(current.snapshot, current.receipt);
+      if (!active()) return;
+      try {
+        workbook.downloadDailyReportWorkbook(file, current.snapshot);
+        setDelivery({ ...current, file, state: "started" });
+      } catch {
+        setDelivery({ ...current, file, state: "download-failed" });
+      }
+    } catch {
+      if (active()) setDelivery({ ...current, state: "generation-failed" });
+    }
+  }
+
+  async function run(attempt: ReportAttempt, replay: boolean) {
+    const auth = useAdminAuth.getState();
+    const area = attempt.action === "export" ? "export" : "write";
+    const allowed = area === "export" ? exportAllowed : writeAllowed;
+    if (!allowed || inFlight.current || auth.session?.adminId !== adminId || auth.logoutPending || auth.logoutUnknown
+      || (replay && !canReplay(attempt))) return;
+    const command = attempt.commandKey;
+    const active = () => alive.current && useAdminAuth.getState().authEpoch === auth.authEpoch
+      && !useAdminAuth.getState().logoutPending && !useAdminAuth.getState().logoutUnknown;
+    const settle = () => {
+      reportAttempts.forget(attempt.fingerprint, command);
+      setPending(reportAttempts.list());
+    };
+    inFlight.current = command;
+    setBusy(command);
+    try {
+      let raw: unknown;
+      try {
+        raw = await sendDailyReportMutation(attempt.request, command);
+      } catch (error) {
+        if (!active()) return;
+        if (!(error instanceof DailyReportError)) {
+          if (area === "export") setDialog(null);
+          else edits.closeForUnknown();
+          setPending(reportAttempts.list());
+          return;
+        }
+        if (error.httpStatus === 403 || error.httpStatus === 401 || error.reasonCode === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH") {
+          if (replay || error.reasonCode === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH") {
+            reportAttempts.markReplayRejected(attempt.fingerprint, command, error.reasonCode);
+            setPending(reportAttempts.list());
+          } else settle();
+          if (error.httpStatus === 403) await onForbidden(area);
+          else if (error.reasonCode === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH") {
+            if (area === "export") setDialog(null);
+            else edits.closeForUnknown();
+          }
+          return;
+        }
+        settle();
+        if (attempt.action === "export") onRejectedExport(attempt, error);
+        else await edits.rejected(attempt, error);
+        return;
+      }
+      if (!active()) return;
+      if (attempt.action === "export") {
+        let receipt: ExportReceipt;
+        try {
+          receipt = parseExportReceipt(raw);
+        } catch {
+          setDialog(null);
+          setPending(reportAttempts.list());
+          return;
+        }
+        settle();
+        setDialog(null);
+        if (attempt.snapshot) await deliver({ snapshot: attempt.snapshot, receipt, state: "generating" }, false, auth.authEpoch);
+        else toast.info(`已登记导出（编号 ${receipt.exportNo}）。原数据已清除，请刷新日报后重新导出。`);
+      } else {
+        let remark;
+        try {
+          if (!reads.calendar || !reads.today) throw new Error(incompleteReport);
+          remark = parseRemark(raw, reads.calendar.currentZoneId, reads.today);
+          if (attempt.remark && (attempt.remark.id !== remark.id || (attempt.action === "edit"
+              ? remark.version <= attempt.remark.version : remark.version !== attempt.remark.version))) throw new Error(incompleteReport);
+        } catch {
+          edits.closeForUnknown();
+          setPending(reportAttempts.list());
+          return;
+        }
+        settle();
+        await edits.saved(attempt, remark);
+      }
+    } finally {
+      inFlight.current = null;
+      if (alive.current) setBusy(null);
+    }
+  }
+
+  function submit(intent: Intent | undefined) {
+    if (!intent || inFlight.current) return;
+    if (intent.action === "export" ? !exportAllowed : !writeAllowed) return;
+    if (useAdminAuth.getState().session?.adminId !== adminId || useAdminAuth.getState().logoutPending) return;
+    const original = captureAttempt(intent, session);
+    if (!original) {
+      if (intent.action === "export") setDialog(dialog && { ...dialog, rejected: storeFailed.replace(/[。]+$/, "") });
+      else edits.setError(storeFailed);
+      return;
+    }
+    void run(original, false);
+  }
+
+  function registerExport() {
+    if (!dialog || dialog.invalidSnapshot || typeof dialog.rule === "string" || dialog.reasonError
+      || reads.refreshing || exportBlockedReason(reads.body) || pendingExport) return;
+    const reason = dialog.reason.trim();
+    const count = visibleReasonLength(reason);
+    if (count < dialog.rule.min || count > dialog.rule.max) return;
+    submit(exportIntent(dialog.snapshot, reason));
+  }
+
+  const showPending = pending.map(record => (
+    <PendingCommandNotice key={record.commandKey} record={record} session={session} zone={reads.calendar?.currentZoneId}
+      allowed={record.action === "export" ? exportAllowed : writeAllowed} submitting={busy === record.commandKey} onRetry={() => void run(record, true)} />
+  ));
+  const feedback = edits.feedback && (
+    <Notice tone="warn" title={edits.feedback.title}
+      action={<Button size="sm" onClick={() => void edits.retryFeedback()}>{edits.feedback.kind === "deleted" ? "重试" : "刷新"}</Button>} />
+  );
+  const deliveryNotice = exportAllowed && delivery && delivery.state !== "generating" && (
+    <Notice tone={delivery.state === "started" ? "ok" : "warn"}
+      action={<Button size="sm" onClick={() => void deliver(delivery, true, useAdminAuth.getState().authEpoch)}>
+        {delivery.state === "generation-failed" ? "重新生成" : "重新下载"}
+      </Button>}>
+      {delivery.state === "generation-failed"
+        ? `已登记导出（编号 ${delivery.receipt.exportNo}），文件没有生成出来。点「重新生成」用同一份数据再生成，不会重新登记。`
+        : delivery.state === "download-failed" ? `已登记导出（编号 ${delivery.receipt.exportNo}），文件没有下载成功。点「重新下载」拿同一个文件，不会重新登记。`
+          : "已登记导出，文件开始下载"}
+    </Notice>
+  );
+  const refreshNotice = reads.refreshError && (
+    <Notice tone="warn" title={`以下是 ${reads.loadedClock} 的数据，刷新失败`}
+      action={<Button size="sm" onClick={() => void reads.reload()}>重试</Button>}>
+      {reads.refreshError.replace(/[。]+$/, "")}。刷新成功前，导出和添加、编辑、删除活动备注先停用。
+    </Notice>
+  );
+
+  const remarks = edits.state;
+  const deletion = edits.deletion;
+  const zone = reads.calendar?.currentZoneLabel ?? null;
+  const submitting = Boolean(busy);
+  const writeBlockForm = remarks?.view === "form" ? edits.formBlocked : writeBlocked;
+  const dateProblem = remarks?.view === "form" && edits.latestDate
+    ? remarkDateProblem(remarks.draft, edits.listStart, edits.latestDate) : undefined;
+  const readOnly = !writeAllowed ? (session.role === "auditor"
+    ? "你只能查看；审计账号不能添加、编辑或删除活动备注。" : writeDenied) : undefined;
+
+  if (!readAllowed) return null;
   return (
     <DailyReportView
-      zoneLabel={null}
-      loadedClock={null}
-      preset="month"
-      body={{ kind: "loading" }}
-      canExport={false}
-      band={{ openRemarkId: null, onOpenRemark: noop }}
-      onPreset={noop}
-      onCustomDraft={noop}
-      onApplyCustom={noop}
-      onClear={noop}
-      onRefresh={noop}
-      onRetry={noop}
-      onGoMonth={noop}
-      onOpenRemarks={noop}
-      onExport={noop}
+      zoneLabel={zone} loadedClock={reads.loadedClock} preset={reads.preset} chosen={reads.chosen}
+      customDraft={reads.customDraft} body={reads.body} refreshing={reads.refreshing} canExport={exportAllowed}
+      readOnly={readOnly}
+      exportBlocked={pendingExport ? exportPendingText : reads.refreshing && reads.snapshot ? "正在刷新，稍候即可登记" : undefined}
+      notices={<>{refreshNotice}{showPending}{!edits.feedback?.fromList || remarks?.view !== "list" ? feedback : null}{deliveryNotice}</>}
+      band={{
+        openRemarkId: openBand, onOpenRemark: setOpenBand,
+        lockedRemarkIds: lockedIds, writeBlocked,
+        onEditRemark: writeAllowed ? (remark) => { setOpenBand(null); edits.openEdit(remark, false); } : undefined,
+        onDeleteRemark: writeAllowed ? (remark) => { setOpenBand(null); edits.openDelete(remark, false); } : undefined,
+      }}
+      overlays={<>
+        {remarks && <RemarksDrawer
+          state={remarks.view === "form" ? { ...remarks, submitting } : remarks}
+          zoneLabel={zone} today={reads.today} statisticsStart={edits.listStart} latestDate={edits.latestDate}
+          canWrite={writeAllowed} writeBlocked={writeBlockForm}
+          dateProblem={dateProblem} overlapReading={edits.conflictReading} returningToDraft={edits.returningToDraft}
+          lockedIds={edits.lockedListIds} notices={edits.feedback?.fromList ? feedback : null}
+          onClose={() => { if (!submitting) edits.close(); }} onBack={() => { if (!submitting) edits.close(); }}
+          onAdd={edits.openAdd} onEdit={(remark) => edits.openEdit(remark, true)} onDelete={(remark) => edits.openDelete(remark, true)}
+          onDraft={edits.changeDraft} onSave={() => submit(edits.formIntent())}
+          onOpenOverlap={() => void edits.openOverlap()} onRetryList={() => void edits.loadList()}
+        />}
+        {deletion && writeAllowed && <DeleteRemarkModal
+          {...deletion} zoneLabel={zone} submitting={submitting}
+          blocked={writeBlocked?.replace("保存", "删除")} onCancel={edits.cancelDelete}
+          onConfirm={() => {
+            if (!writeBlocked && !lockedByReportAttempt(pending, deletion.remark, deletion.remark.id)) submit(remarkIntent("delete", deletion.fromList, deletion.remark));
+          }}
+        />}
+        {dialog && exportAllowed && <ExportModal
+          frozen={{ from: dialog.snapshot.from, to: dialog.snapshot.to, days: dialog.snapshot.days.length,
+            subtotals: dialog.snapshot.remarks.length, remarks: dialog.snapshot.remarks.length,
+            asOfText: dialog.snapshot.days.some((day) => day.coverage !== "full") ? dialog.snapshot.asOfText : undefined }}
+          zoneLabel={dialog.snapshot.zoneLabel} reason={dialog.reason}
+          rules={typeof dialog.rule === "string" ? dialog.rule : "ready"}
+          minChars={typeof dialog.rule === "string" ? 8 : dialog.rule.min}
+          maxChars={typeof dialog.rule === "string" ? 200 : dialog.rule.max}
+          submitting={submitting} rejected={dialog.rejected} reasonError={dialog.reasonError}
+          submitBlocked={dialog.invalidSnapshot ? "请关闭确认框并刷新日报"
+            : reads.refreshing ? "正在刷新，稍候即可登记"
+              : reads.refreshError ? "刷新失败，数据可能不是最新的，暂时不能登记" : exportBlockedReason(reads.body)}
+          onReason={(reason) => setDialog({ ...dialog, reason, reasonError: undefined })} onCancel={() => setDialog(null)}
+          onSubmit={registerExport}
+        />}
+      </>}
+      onPreset={reads.selectPreset} onCustomDraft={reads.setCustom} onApplyCustom={reads.applyCustom}
+      onClear={reads.goMonth} onRefresh={() => void reads.reload()} onRetry={() => void reads.reload()} onGoMonth={reads.goMonth}
+      onOpenRemarks={() => void edits.openRemarks()} onExport={showExport}
     />
   );
+}
+
+export default function DailyReportPage() {
+  const session = useAdminAuth((state) => state.session);
+  if (!session || !canReadReport(session)) return null;
+  return <ReportPage key={session.adminId} session={session} />;
 }

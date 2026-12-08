@@ -440,7 +440,8 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     menuNodes: session?.menuNodes,
     authorities: session?.authorities ?? [],
     supportReadModes: session?.supportReadModes,
-  }), [role, session?.authorities, session?.menuCodes, session?.menuNodes, session?.supportReadModes]);
+    supportScopedReader: session?.supportScopedReader,
+  }), [role, session?.authorities, session?.menuCodes, session?.menuNodes, session?.supportReadModes, session?.supportScopedReader]);
   const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes, session?.supportScopedReader);
   // 落地规则只在登录后用一次（Q-20）。刷新、书签直达、点侧栏都留在 /，一块都看不到的账号除外（PG-22）。
   const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);

@@ -36,13 +36,14 @@ export function parseBusinessCalendar(raw: unknown): BusinessCalendarView {
 async function request(path: string, init?: RequestInit): Promise<BusinessCalendarView> {
   const response = await guardedFetch(`${BASE}${path}`, { ...init, cache: "no-store" });
   const body = await response.json().catch(() => null) as ApiResult<BusinessCalendarView> | null;
-  if (!response.ok || !body || body.code !== 0 || !body.data) throw new Error(formatAdminApiError(body?.message, `BUSINESS_CALENDAR_REQUEST_FAILED_${response.status}`, init?.method && init.method !== "GET" ? "write" : "read"));
+  if (!response.ok || !body || body.code !== 0 || !body.data) throw Object.assign(new Error(formatAdminApiError(body?.message, `BUSINESS_CALENDAR_REQUEST_FAILED_${response.status}`, init?.method && init.method !== "GET" ? "write" : "read")), { httpStatus: response.status });
   return parseBusinessCalendar(body.data);
 }
 
 /** Reads the calendar and publishes the current zone to every time label in the console. */
-export async function fetchBusinessCalendar(): Promise<BusinessCalendarView> {
-  const view = await request("");
+export async function fetchBusinessCalendar(options: { signal?: AbortSignal } = {}): Promise<BusinessCalendarView> {
+  const view = await request("", options);
+  options.signal?.throwIfAborted();
   setBusinessZone({ zoneId: view.currentZoneId, label: view.currentZoneLabel, offset: view.currentOffset });
   return view;
 }

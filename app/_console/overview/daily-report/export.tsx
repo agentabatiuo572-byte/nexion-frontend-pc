@@ -19,7 +19,7 @@ export type ExportFrozen = {
 
 export const EXPORT_COLUMNS = "净入金、总入金（钱包充值、直付购机）、提现本金的金额和笔数，单均，购机支付额（直付、余额）和单数（全额抵扣只计单数），首充人数，各占一列；全平台汇总，不含用户个人信息；文件只下载到你这台电脑";
 
-export function ExportModal({ frozen, zoneLabel, reason, minChars, maxChars = 200, rules, submitting, rejected, onReason, onCancel, onSubmit }: {
+export function ExportModal({ frozen, zoneLabel, reason, minChars, maxChars = 200, rules, submitting, submitBlocked, rejected, reasonError, onReason, onCancel, onSubmit }: {
   frozen: ExportFrozen;
   zoneLabel: string;
   reason: string;
@@ -29,6 +29,8 @@ export function ExportModal({ frozen, zoneLabel, reason, minChars, maxChars = 20
   /** 理由规则：加载中不能登记，加载失败框里不给重试（CP-56）。 */
   rules: "ready" | "loading" | "failed";
   submitting?: boolean;
+  submitBlocked?: string;
+  reasonError?: string;
   /** 登记被拒的原因（已去句号）。 */
   rejected?: string;
   onReason: (reason: string) => void;
@@ -37,16 +39,16 @@ export function ExportModal({ frozen, zoneLabel, reason, minChars, maxChars = 20
 }) {
   const length = visibleLength(reason);
   const short = Math.max(0, minChars - length);
-  const blocked = rules === "loading" ? "正在加载理由规则，稍候即可登记"
+  const blocked = submitBlocked ?? reasonError ?? (rules === "loading" ? "正在加载理由规则，稍候即可登记"
     : rules === "failed" ? "理由规则加载失败，暂时无法提交。请关闭弹窗后重试。"
     : short ? `操作理由还差 ${short} 字`
-    : length > maxChars ? `操作理由不能超过 ${maxChars} 字` : undefined;
+    : length > maxChars ? `操作理由不能超过 ${maxChars} 字` : undefined);
   return (
     <Modal title="导出经营日报" icon={Download} busy={submitting} dirty={reason.length > 0} onClose={onCancel}
       footer={(
         <>
           {rules === "failed" && <p className="dr-rule-fail"><TriangleAlert size={14} aria-hidden />理由规则加载失败，暂时无法提交。请关闭弹窗后重试。</p>}
-          <Decision others={<Button variant="ghost" onClick={onCancel}>取消</Button>}
+          <Decision others={<Button variant="ghost" disabled={submitting} onClick={onCancel}>取消</Button>}
             primary={<Button variant="primary" loading={submitting} loadingText="登记中…" disabledReason={blocked} onClick={onSubmit}>登记并下载</Button>} />
         </>
       )}>
@@ -60,8 +62,8 @@ export function ExportModal({ frozen, zoneLabel, reason, minChars, maxChars = 20
         <Fact k="活动备注">{frozen.remarks ? `${frozen.remarks} 段，名称和说明合并在「活动备注」列` : "无"}</Fact>
         <Fact k="列">{EXPORT_COLUMNS}</Fact>
       </Facts>
-      <Field label="操作理由" required hint={`至少 ${minChars} 字`} error={length > maxChars ? `操作理由不能超过 ${maxChars} 字` : undefined}>
-        <Textarea rows={3} value={reason} placeholder="写清导出用途和接收人" count={`${length}/${maxChars}`} onChange={(e) => onReason(e.target.value)} />
+      <Field label="操作理由" required hint={rules === "ready" ? `至少 ${minChars} 字` : undefined} error={reasonError ?? (length > maxChars ? `操作理由不能超过 ${maxChars} 字` : undefined)}>
+        <Textarea rows={3} disabled={submitting} value={reason} placeholder="写清导出用途和接收人" count={`${length}/${maxChars}`} onChange={(e) => onReason(e.target.value)} />
       </Field>
     </Modal>
   );

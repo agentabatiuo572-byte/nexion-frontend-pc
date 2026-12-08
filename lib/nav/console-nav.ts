@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 
 import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, b0HasDailyWork } from "@/lib/admin/b0-access";
+import { isSupportScopedReader } from "@/lib/admin/session-role";
 import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY } from "@/lib/admin/support-performance-contract";
 
 export type BuiltinAdminRole =
@@ -100,6 +101,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "B1", name: "资金与应付款总览", path: "/overview/dual-ledger", prdAnchor: "B1", batch: "V1", status: "flagship" },
       { id: "B3", name: "用户转化概览", path: "/overview/funnel", prdAnchor: "B3", batch: "V1", status: "flagship" },
       { id: "B4", name: "运营阶段状态", path: "/overview/rhythm", prdAnchor: "B4", batch: "V1", status: "flagship" },
+      { id: "B6", name: "经营日报", path: "/overview/daily-report", prdAnchor: "B6", batch: "V1", status: "flagship" },
       { id: "B5", name: "风险提醒", path: "/overview/risk-radar", prdAnchor: "B5", batch: "V1", status: "flagship" },
     ],
   },
@@ -442,6 +444,7 @@ export interface NavAccessSnapshot {
   /** session 的数据库权限码；旧后端没有 menuCodes 时用于校准静态角色表。 */
   authorities?: string[];
   supportReadModes?: Array<"ALL" | "MANAGED" | "PERSONAL">;
+  supportScopedReader?: boolean;
 }
 
 export interface EffectiveMenuNode {
@@ -494,6 +497,8 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
   });
   const readOnlyConfig = new Set(snapshot.role === "support" && !supportScopeUnknown ? ["M4", "M5"].filter((code) => !supportWrites(code)) : []);
   const canReadB5 = snapshot.authorities?.includes("overview_b5_read");
+  const canReadB6 = explicit !== undefined && !isSupportScopedReader(snapshot.supportScopedReader)
+    && snapshot.authorities?.includes("finance_d1_read") && snapshot.authorities.includes("finance_d2_read");
   const canReadL5 = snapshot.authorities?.includes("bi_l5_read");
   const allowed = new Set(effectiveCodes
     .map((code) => code.trim().toUpperCase())
@@ -527,6 +532,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
         && (item.id !== "D7" || snapshot.authorities?.includes("finance_d7_read") && (explicit !== undefined || nodes.has("D7")))
         && (item.id !== "D8" || snapshot.authorities?.some(code => /^finance_d[157]_read$/.test(code)))
         && (item.id !== "B5" || canReadB5)
+        && (item.id !== "B6" || canReadB6)
         && (item.id !== "L5" || canReadL5)
         && (item.id !== "C7" || snapshot.authorities?.includes("user_c7_read"))
         && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReadOwnPerformanceExports))
@@ -630,6 +636,7 @@ export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals",
   "/overview/funnel",
   "/overview/risk-radar",
   "/overview/rhythm",
+  "/overview/daily-report",
 ];
 /** 不在菜单里的详情页，路径带对象编号，按前缀认。 */
 export const REDESIGNED_DETAIL_PREFIXES: readonly string[] = ["/users/search/", "/users/robots/", "/service/customers/"];

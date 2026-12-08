@@ -18,7 +18,7 @@ export type Preset = "month" | "last-month" | "30d" | "custom";
 export type ReportBody =
   | { kind: "calendar-error"; reason: string }
   | { kind: "loading"; switching?: boolean }
-  | { kind: "error"; reason: string }
+  | { kind: "error"; reason: string; goMonth?: boolean }
   | { kind: "not-ready" }
   /** 整段不在统计范围：早于统计起点，或都在今天以后（只会从网址来）。 */
   | { kind: "empty"; chosen: { from: string; to: string }; statisticsStart: string; future?: boolean }
@@ -99,10 +99,10 @@ function RangeText({ props }: { props: DailyReportViewProps }) {
   const draftNote = customDraft ? " · 日期还没应用" : "";
   if (body.kind === "ready" && body.report.from) {
     const { report } = body;
-    const clipped = chosen && (chosen.from !== report.from || chosen.to !== report.to);
+    const clipped = chosen && [chosen.from < report.from ? `统计从 ${report.statisticsStart} 开始` : null, chosen.to > report.to ? "今天以后还没有数据" : null].filter(Boolean).join("，");
     return (
       <span className="dr-range">现在看：<b>{report.from} 至 {report.to}</b><span className="dr-tz">{tz}</span>
-        {clipped && ` · 你选的 ${chosen.from} 至 ${chosen.to}，${chosen.from < report.from ? `统计从 ${report.statisticsStart} 开始` : "今天以后还没有数据"}`}
+        {clipped && ` · 你选的 ${chosen.from} 至 ${chosen.to}，${clipped}`}
         {draftNote}</span>
     );
   }
@@ -121,7 +121,7 @@ function Body({ props }: { props: DailyReportViewProps }) {
     case "loading":
       return <TableSkeleton />;
     case "error":
-      return <BlockState state="error" title="经营日报加载失败" detail={body.reason} onRetry={props.onRetry} retrying={props.refreshing} />;
+      return <BlockState state="error" title="经营日报加载失败" detail={body.reason} onRetry={body.goMonth ? props.onGoMonth : props.onRetry} retryLabel={body.goMonth ? "看本月" : undefined} retrying={props.refreshing} />;
     case "not-ready":
       return <BlockState state="empty" title="日报数据正在准备，稍后再看" detail="历史日报数据正在汇总，完成后即可查看，未完成前不显示 0。" onRetry={props.onRefresh} retryLabel="刷新" retrying={props.refreshing} />;
     case "empty":
