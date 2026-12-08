@@ -85,7 +85,7 @@ export function K4AccountList({ band, state, lines, version, highlight, pageSize
     : [range, ORDER_TEXT, autoFailed || shown.records.some((row) => row.asOf) ? businessZone().label : null].filter(Boolean).join(" · ");
   const empty = emptyText(band, now, version);
   return (
-    <Panel id="k4-accounts" className="k4-accounts" title={panelTitle(band)} icon={band === "STALE" ? Hourglass : List} tone={band === "STALE" ? "progress" : "role-3"}
+    <Panel id="k4-accounts" className="k4-accounts" title={panelTitle(band)}
       explain={bandExplain(band, now, version)} sub={sub} flush>
       <div className="k4-accounts-bands">
         <Segments label="风险档" value={band} onChange={onBand} items={K4_ACCOUNT_BANDS.map((value) => ({ value, label: K4_BAND_NAME[value] }))} />
