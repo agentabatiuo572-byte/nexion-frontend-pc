@@ -250,14 +250,16 @@ function DailyPanel({ data }: { data: B3Dashboard }) {
           <p className="b3-single-note">
             {hiddenDays.length === daily.length ? "每天注册或首购都少于 5 人，暂不画图。" : "近 8 天暂无可计算的每日首购转化，暂不画图。"}
           </p>
-          <ul className="b3-daily-suppressed">
-            {daily.map((row) => (
-              <li key={row.date}>
-                <span className="b3-daily-date">{row.date.slice(5)}</span>
-                <span className="b3-daily-small">{row.suppressed ? SMALL_SAMPLE_LABEL : "—"}</span>
-              </li>
-            ))}
-          </ul>
+          <Fold inset title="每日首购转化" summary={`${daily.length} 天明细`}>
+            <ul className="b3-daily-suppressed">
+              {daily.map((row) => (
+                <li key={row.date}>
+                  <span className="b3-daily-date">{row.date.slice(5)}</span>
+                  <span className="b3-daily-small">{row.suppressed ? SMALL_SAMPLE_LABEL : "—"}</span>
+                </li>
+              ))}
+            </ul>
+          </Fold>
         </div>
       ) : (
         <div className="rd-stack">
