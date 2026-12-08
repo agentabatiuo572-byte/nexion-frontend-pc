@@ -3371,7 +3371,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           summary={lateBankConflict || conflict?.channel === "BANK" ? lateSummary : bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
           {bankDetail ? <>
             {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
-            {bankDetail.beneficiaryEligibility?.canWithdraw !== true && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
+            {bankDetail.beneficiaryEligibility?.canWithdraw !== true && bankDetail.beneficiaryEligibility?.reasonCode !== "BANK_CODE_MISSING" && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
             <Facts>
             <Fact k="收款方式">{bankDetail.accountRouted ? "按银行账号打款（银行未提前核验账号）" : "按开户银行和账号打款（银行未提前核验账号）"}</Fact>
             {!bankDetail.accountRouted && <Fact k="开户银行">{d2BankDisplayName(bankDetail)}</Fact>}

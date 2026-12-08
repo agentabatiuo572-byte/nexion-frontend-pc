@@ -75,6 +75,7 @@ export const C7_PAYOUT_TEXT = {
   bankCardSame: "银行、户名和卡号都没改",
   bankRequired: "先选开户银行",
   normalizedAccountNameError: "户名须为 2–100 个英文字母或空格",
+  bankOnlyNameInvalid: "当前户名转不成银行登记格式（只能是英文字母和空格），不能只补开户银行。请关闭后用「替换银行卡」重新填写户名和卡号。",
   effectiveAt: "生效时间",
   bindCardDrawer: "绑定越南银行卡",
   replaceCardDrawer: "替换越南银行卡", // （加）
@@ -547,6 +548,7 @@ function C7BankCardDrawer({ detail, current, banks, bankOnly, currentCardSummary
             当前：{cardSummary.bankName} · {cardSummary.accountName} · <span className="c7-method-part" data-mono="">{`尾号 ${cardSummary.accountNoTail}`}</span>
           </p>
         )}
+        {bankOnly && errors.name && <Notice tone="warn">{T.bankOnlyNameInvalid}</Notice>}
         <div className="c7-withdrawals-form">
           {bankRequired && (
             <Field label={T.bank} required error={bankError}>
