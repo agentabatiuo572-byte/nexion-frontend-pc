@@ -83,7 +83,8 @@ export type B0BusinessSummary = {
     deposits?: MoneyBlock; withdrawals?: MoneyBlock; netDeposits?: MoneyBlock; sales?: MoneyBlock;
     registrations?: { count: number; previousCount: number | null; cumulativeCount: number;
       firstDepositCount: number; previousFirstDepositCount: number | null; firstPurchaseCount: number; previousFirstPurchaseCount: number | null;
-      trendGranularity: "day" | "week" | "month"; trend: { from: string; count: number }[] };
+      trendGranularity: "day" | "week" | "month"; trend: { from: string; count: number }[];
+      byClient?: { ios: number; android: number; h5: number; appUnknown: number; unknown: number } };
     activeUsers?: { available: boolean; count: number | null; previousCount: number | null; reason?: string;
       devices?: { online: number; abnormal: number; asOf: string } };
   };
@@ -133,6 +134,13 @@ export async function fetchB0BusinessSummary(period: B0SummaryPeriod, registrati
       firstDepositCount: count(r.firstDepositCount), previousFirstDepositCount: r.previousFirstDepositCount === null ? null : count(r.previousFirstDepositCount),
       firstPurchaseCount: count(r.firstPurchaseCount), previousFirstPurchaseCount: r.previousFirstPurchaseCount === null ? null : count(r.previousFirstPurchaseCount),
       trendGranularity: r.trendGranularity as "day" | "week" | "month", trend };
+    // B265 §8 的分端只是小字：缺省、形状不对、五项之和不等于显示的 count 时都只丢掉这一行（PRD B0），不拖垮整份汇总
+    const b = r.byClient && typeof r.byClient === "object" && !Array.isArray(r.byClient) ? r.byClient as Row : null;
+    const parts = b ? [b.ios, b.android, b.h5, b.appUnknown, b.unknown] : [];
+    if (b && parts.every(value => Number.isSafeInteger(value) && (value as number) >= 0)
+      && (parts as number[]).reduce((sum, value) => sum + value, 0) === blocks.registrations.count) {
+      blocks.registrations.byClient = { ios: b.ios as number, android: b.android as number, h5: b.h5 as number, appUnknown: b.appUnknown as number, unknown: b.unknown as number };
+    }
   }
   if (source.activeUsers !== undefined) {
     const r = row(source.activeUsers);
