@@ -256,7 +256,7 @@ export default function G4AdminOperations({ ctx, refreshVersion = 0, blocked = f
   const simulationAction = canWrite && <Button size="sm" variant="primary" disabledReason={blocked || readFailed ? "页面要先刷新成功，才能再改" : !!session && listG4DirectCommands(session.adminId).some(row => g4DirectObject(row) === "operations/simulations") ? "上次操作结果未知，先查询原操作" : !(Number(quantity) > 0) || !(Number(unitPrice) > 0) ? "数量和单价都要大于 0" : undefined} onClick={createSimulation}>创建模拟成交</Button>;
   return <>
     {error && <Notice tone="warn" title="刷新失败，下面是上次加载的数据" action={<Button size="sm" onClick={() => void load()}>重试</Button>}><p>{error}</p></Notice>}
-    <Fold title="认购、预售与持有人规则" icon={ShieldCheck} tone="role-3"
+    <Fold title="认购、预售与持有人规则"
       summary={`15 项 · 已配置 ${configuredCount} 项 · 修改后立即保存`}
       explain="每项自己保存，不走审批；App 下次读取时用新设置，已打开的 App 页面不会自动刷新。资格只看资格开关、每人上限和最少注册天数，以前的入金、旗舰设备、V 等级、邀请码条件已停用。">
       <div className="g4x-groups">{GROUPS.map((group) => (
@@ -279,7 +279,7 @@ export default function G4AdminOperations({ ctx, refreshVersion = 0, blocked = f
         </Panel>
       ))}</div>
     </Fold>
-    <Fold title="模拟成交演练" icon={FlaskConical} tone="role-other"
+    <Fold title="模拟成交演练"
       summary={`${data.simulations.length} 条模拟记录 · 只在后台可见`}
       explain="只用于后台演练：不进钱包和资金账本，不计入成交量、地板价、持有人等统计，用户看不到。列表显示最新的 50 条。">
       {canWrite && <div className="g4x-sim-form">

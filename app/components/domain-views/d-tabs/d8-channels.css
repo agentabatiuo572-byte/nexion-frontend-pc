@@ -1,5 +1,6 @@
 /* D8 通道管理：页面自己的样式，只用 --rd-* 令牌 */
 .d8-tabpanel{ display:grid; gap:20px; }
+.d8-tabpanel .rd-config-layout{ max-width:none; }
 .d8-groups{ display:grid; gap:20px; }
 .d8-weak{ color: var(--rd-text-3); }
 .d8-rowname{ font-weight: var(--rd-weight-medium); }

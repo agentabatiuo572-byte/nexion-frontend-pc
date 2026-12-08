@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, KeepText, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, Notice,
-  PageHeader, Pager, Panel, RdPage, ScaleBar, Stat, StatBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr,
+  PageHeader, Pager, Panel, RdPage, ScaleBar, ListBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr,
 } from "@/app/components/rd";
 import { OperationConfirmModal, PaginationExemption, useToast } from "../design-kit";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
@@ -1193,6 +1193,9 @@ function G4GenesisPage() {
   const airdropLockDaysParam = paramByKey(overview, "airdropLockDays");
   const showcaseEnabledParam = paramByKey(overview, "showcaseEnabled");
   const legacyPriceText = priceParam?.value ? g4ParamValueText("price", priceParam.value) : stats.unitPrice > 0 ? `${g4Amount(stats.unitPrice)} USDT` : "未配置";
+  const legacyPrice = Number(priceParam?.value || stats.unitPrice);
+  const hasSalePrice = overview.tierPrice.status === "active"
+    || (overview.tierPrice.status === "legacy" && Number.isFinite(legacyPrice) && legacyPrice > 0);
   // 档表明确是空的：还没建第一档，算未配置；档表读不懂或和已售对不上才是不可计算。
   const tiersEmpty = overview.tierPrice.status === "invalid" && tiers?.length === 0;
   const tierPriceText = overview.tierPrice.status === "active" ? `${g4Amount(overview.tierPrice.tier.priceUSDT)} USDT`
@@ -1261,6 +1264,7 @@ function G4GenesisPage() {
         : dividendUnset
           ? { text: "还没发", tone: "warn", sub: "每日收益比例未配置", icon: CircleHelp }
           : { text: "还没发", tone: "warn", sub: `批次 ${dividend.batchNo || "—"} · 要手动发放`, icon: CalendarClock };
+  const dividendTone = batchRecord?.ticket?.status === "pending" || dividendState.tone === "done" ? "neutral" : dividendState.tone;
 
   const conclusion = !overview.catalogAvailable
     ? <Conclusion state="warn" icon={Layers}
@@ -1373,23 +1377,46 @@ function G4GenesisPage() {
       )}
       {recoveryNotice(extraRecovery)}
 
-      <StatBand label="创世节点摘要">
-        <Stat label="已售出" icon={Layers} tone="role-2" value={fmtInt(stats.sold)} unit={`/ ${fmtInt(stats.totalSlots)} 张`}
-          sub={`售出 ${soldPctText} · 还剩 ${fmtInt(stats.unsold)} 张`}
-          explain="所有用户名下还在的创世节点数（不分状态、不分系列），不等于能分红的节点数。总量取当前系列总量和已售里较大的那个。" />
-        <Stat label="当前售价" icon={Banknote} tone="role-1"
-          value={overview.tierPrice.status === "active" ? fmtInt(overview.tierPrice.tier.priceUSDT) : tierPriceText}
-          unit={overview.tierPrice.status === "active" ? "USDT/张" : undefined} sub={tierPriceNote}
-          explain="下一张节点按哪个价卖：累计售出数落在哪一档就按哪一档的价格。已下单的订单按下单时的价格，不跟着改。" />
-        <Stat label="今日分红" icon={dividendState.icon} tone={dividendState.tone === "ok" ? "ok" : dividendState.tone === "warn" ? "warn" : "role-other"}
-          value={dividendState.text} sub={dividendState.sub}
-          explain="今天这一批（按业务日）真实发出去的节点数和金额，以批次实际入账为准。系统不保证每天会自动发；今天还没发时，在「每日分红」里手动发放。" />
-        <Stat label="没处理完的申请" icon={ListOrdered} tone={pendingCount > 0 ? "warn" : "role-3"} value={fmtInt(pendingCount)} unit="项"
-          sub={pendingCount > 0 ? "见上面的提醒" : "没有压着的申请"}
-          explain="你在这台电脑上提交、还没处理完的申请。待审批是在等另一位超级管理员批准；结果未知是可能已经生效：走审批的点「查询原操作」查原审批单，直接修改的点「读取当前配置」核对现在的值。别人发起的在「操作记录与审批」看。" />
-      </StatBand>
+      <ListBand label="创世节点摘要" mode="summary" items={[
+        {
+          key: "sold",
+          label: "已售出",
+          dot: "neutral",
+          value: fmtInt(stats.sold),
+          unit: `/ ${fmtInt(stats.totalSlots)} 张`,
+          sub: `售出 ${soldPctText} · 还剩 ${fmtInt(stats.unsold)} 张`,
+          explain: { label: "已售出的口径", content: "所有用户名下还在的创世节点数（不分状态、不分系列），不等于能分红的节点数。总量取当前系列总量和已售里较大的那个。" },
+        },
+        {
+          key: "price",
+          label: "当前售价",
+          dot: !loading && !readFailed && hasSalePrice ? "ok" : "neutral",
+          value: overview.tierPrice.status === "active" ? fmtInt(overview.tierPrice.tier.priceUSDT) : tierPriceText,
+          unit: overview.tierPrice.status === "active" ? "USDT/张" : undefined,
+          sub: tierPriceNote,
+          explain: { label: "当前售价的口径", content: "下一张节点按哪个价卖：累计售出数落在哪一档就按哪一档的价格。已下单的订单按下单时的价格，不跟着改。" },
+        },
+        {
+          key: "dividend",
+          label: "今日分红",
+          dot: dividendTone,
+          tone: dividendTone,
+          value: dividendState.text,
+          sub: dividendState.sub,
+          explain: { label: "今日分红的口径", content: "今天这一批（按业务日）真实发出去的节点数和金额，以批次实际入账为准。系统不保证每天会自动发；今天还没发时，在「每日分红」里手动发放。" },
+        },
+        {
+          key: "pending",
+          label: "没处理完的申请",
+          dot: "neutral",
+          value: fmtInt(pendingCount),
+          unit: "项",
+          sub: pendingCount > 0 ? "见上面的提醒" : "没有压着的申请",
+          explain: { label: "没处理完的申请的口径", content: "你在这台电脑上提交、还没处理完的申请。待审批是在等另一位超级管理员批准；结果未知是可能已经生效：走审批的点「查询原操作」查原审批单，直接修改的点「读取当前配置」核对现在的值。别人发起的在「操作记录与审批」看。" },
+        },
+      ]} />
 
-      <Panel title="销售进度与价格档位" icon={Layers} tone="role-2"
+      <Panel title="销售进度与价格档位"
         explain={<>
           <p>看条：卖到第几张、落在哪一档、离下一档还剩多少张。条下的刻度是每一档的截止。</p>
           <p>累计售出数落在 [起点, 截止) 时按这一档的价格卖：起点 0、截止 1,000 的档就是第 1 到第 1,000 张。改截止时下一档的起点跟着改；最后一档的截止就是节点总量。</p>
@@ -1447,7 +1474,7 @@ function G4GenesisPage() {
       </Panel>
 
       <div className="rd-split" data-even="">
-        <Panel title="每日分红" icon={Coins} tone="role-1"
+        <Panel title="每日分红"
           explain={<>
             <p>现有持仓每天的分红按「系列当前价 × 持仓数量 × 每日收益比例」算，逐个节点算到 6 位小数再合计。收益计算基数和发放曲线目前只是说明，不参与计算。</p>
             <p>发不发由「运营阶段设置」里的开始发放收益控制，这里只能查看。估算应发不等于已发，以批次实际入账为准。系统不保证每天会自动发；今天还没发时，点「重新发放今日收益」。</p>
@@ -1512,7 +1539,7 @@ function G4GenesisPage() {
           </div>
         </Panel>
 
-        <Panel title="市场与转让" icon={Store} tone="role-3"
+        <Panel title="市场与转让"
           explain={<>
             <p>三个开关各管各的：「创世市场」是运营节奏，两个方向都能在这页改；「紧急暂停」是止血，这页只能暂停，恢复要去「紧急停用开关」；「App 商城展示」只管 App 上的入口显不显示。</p>
             <p>两者并存时 App 显示「暂未开放」；市场开放和没有暂停都满足，用户才可能买卖。</p>
@@ -1561,7 +1588,7 @@ function G4GenesisPage() {
         </Panel>
       </div>
 
-      <Fold title="空投与释放说明" icon={Gift} tone="role-4"
+      <Fold title="空投与释放说明"
         summary={`${[airdropPctParam, emissionCurveParam, airdropLockDaysParam].filter(Boolean).length} 项 · 目前只保存说明，不执行发放或释放`}
         explain="这几项只保存说明，不会按它们发放 UVT、释放或锁仓。值有任何变化都要另一位超级管理员批准；空投占比和发放曲线还要填决策编号。">
         <ConfigList label="空投与释放说明">
@@ -1573,7 +1600,7 @@ function G4GenesisPage() {
 
       <G4AdminOperations ctx={ctx} refreshVersion={operationsRefresh} blocked={busy} />
 
-      <Panel title="节点持有记录" icon={Users} tone="role-3"
+      <Panel title="节点持有记录"
         sub={`共 ${fmtInt(nodePage.total)} 条`}
         explain={<>
           <p>所有用户名下的创世节点，按节点编号排序。持有人只显示邀请码或用户编号后四位，不含手机号和姓名。</p>
@@ -1598,7 +1625,7 @@ function G4GenesisPage() {
           loading={loading || busy} onPage={(page) => loadNodePage(page)} onPageSize={(size) => { if (!loading && !busy) changeNodePageSize(String(size)); }} />}
       </Panel>
 
-      <Fold title="技术信息（数据来源和状态）" icon={Database} tone="role-other" summary={`${fmtInt(overview.sources.length)} 个来源 · 节点状态 ${overview.stateMachine.length} 种`}>
+      <Fold title="技术信息（数据来源和状态）" summary={`${fmtInt(overview.sources.length)} 个来源 · 节点状态 ${overview.stateMachine.length} 种`}>
         <p className="g4x-sources" data-mono>{overview.sources.join(" / ") || "—"}</p>
         <p className="g4x-sources-note">节点状态（固定的状态顺序，不是各状态的数量）：{overview.stateMachine.map((state) => STATE_LABEL[state] ?? "未知").join(" → ")}。节点持有、收益和转让记录都由系统统一记账。</p>
       </Fold>
