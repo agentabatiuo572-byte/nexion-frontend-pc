@@ -9,7 +9,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Change, ChartLegend, ColumnChart, Conclusion, ConfigList, ConfigRow, Fact, Facts, Notice, PageHeader, PageTabs, Panel,
-  SegmentBar, Stat, StatBand, StatusTag, StepBar, useTabIds, Explain,
+  ListBand, SegmentBar, Stat, StatBand, StatusTag, StepBar, useTabIds, Explain,
 } from "@/app/components/rd";
 import { OperationConfirmModal, usePendingReplayDeadline, type BusinessFormValue } from "../design-kit";
 import { useVerifiedRelease, VerifiedReleaseButton, rejectedTag } from "../verified-release";
@@ -976,24 +976,39 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
       {staleNotice}
       {conclusion}
 
-      <StatBand label="签到概况">
-        <Stat lead tone="role-3" icon={Users} label="今日签到" value={stats.todaySign == null ? "—" : countText(stats.todaySign)} unit="人"
-          sub={`签到率 ${text(stats.signRate, "—")}`}
-          explain="今天（业务日期）签到的人数，同一个人一天只算一次。签到率的分母是有连签记录的人，不是注册总人数；读不到时也显示 0。" />
-        <Stat tone="role-4" icon={Dices} label="今天抽中加倍" value={text(stats.lucky15Actual, "—")}
-          sub={`其中 2 倍 ${text(stats.lucky2Actual, "—")} · 设置 ${text(stats.lucky15Config, "—")} + ${text(stats.lucky2Config, "—")}`}
-          explain={<>
-            <p>按今天的签到次数算，不是人数：抽中 1.5 倍及以上的签到占多少，包括抽中 2 倍的；「其中 2 倍」是抽中 2 倍及以上的占比。</p>
-            <p>设置里两档不重叠，落在 2 倍的只拿 2 倍。所以「抽中加倍」要和两档设置之和比，「其中 2 倍」和 2 倍那一档比。</p>
-          </>} />
-        <Stat tone="role-2" icon={Trophy} label="近 7 天收益里程碑" value={stats.weekMsTrigger == null ? "—" : countText(stats.weekMsTrigger)} unit="次"
-          sub={`奖励 ${weekMsNexAmount} UVT`}
-          explain="最近 7 天（往前滚 7 天，不是自然周）达成收益里程碑的记录数和奖励 UVT 合计；不是连签奖励。" />
-        <Stat tone={!coverageKnown ? undefined : coverageBad ? "danger" : "ok"} icon={ShieldCheck} label="兑付覆盖率"
-          value={coverageKnown ? String(coverageRatio) : "—"} unit={coverageKnown ? "%" : undefined}
-          sub={`红线 ${text(coverage.redlinePct, "—")}%${coverage.reliable === false ? " · 数据不可靠" : ""}`}
-          explain="平台能兑付的钱和要付的钱之比。系统检查会让平台多付的修改，例如加奖励、调高概率或倍率、降门槛和提前解锁签到倍率。徽章和入口类权益改解锁天数时直接保存。" />
-      </StatBand>
+      <ListBand label="签到概况" items={[
+        {
+          key: "todaySign", dot: "neutral", label: "今日签到",
+          value: stats.todaySign == null ? "—" : countText(stats.todaySign), unit: "人",
+          sub: `签到率 ${text(stats.signRate, "—")}`,
+          explain: { label: "今日签到说明", content: "今天（业务日期）签到的人数，同一个人一天只算一次。签到率的分母是有连签记录的人，不是注册总人数；读不到时也显示 0。" },
+        },
+        {
+          key: "lucky", dot: "neutral", label: "今天抽中加倍", value: text(stats.lucky15Actual, "—"),
+          sub: `其中 2 倍 ${text(stats.lucky2Actual, "—")} · 设置 ${text(stats.lucky15Config, "—")} + ${text(stats.lucky2Config, "—")}`,
+          explain: {
+            label: "今天抽中加倍说明",
+            content: <>
+              <p>按今天的签到次数算，不是人数：抽中 1.5 倍及以上的签到占多少，包括抽中 2 倍的；「其中 2 倍」是抽中 2 倍及以上的占比。</p>
+              <p>设置里两档不重叠，落在 2 倍的只拿 2 倍。所以「抽中加倍」要和两档设置之和比，「其中 2 倍」和 2 倍那一档比。</p>
+            </>,
+          },
+        },
+        {
+          key: "weekMs", dot: "neutral", label: "近 7 天收益里程碑",
+          value: stats.weekMsTrigger == null ? "—" : countText(stats.weekMsTrigger), unit: "次",
+          sub: `奖励 ${weekMsNexAmount} UVT`,
+          explain: { label: "近 7 天收益里程碑说明", content: "最近 7 天（往前滚 7 天，不是自然周）达成收益里程碑的记录数和奖励 UVT 合计；不是连签奖励。" },
+        },
+        {
+          key: "coverage", dot: !coverageKnown ? "neutral" : coverageBad ? "danger" : "ok",
+          tone: !coverageKnown ? "neutral" : coverageBad ? "danger" : "ok",
+          label: "兑付覆盖率",
+          value: coverageKnown ? String(coverageRatio) : "—", unit: coverageKnown ? "%" : undefined,
+          sub: `红线 ${text(coverage.redlinePct, "—")}%${coverage.reliable === false ? " · 数据不可靠" : ""}`,
+          explain: { label: "兑付覆盖率说明", content: "平台能兑付的钱和要付的钱之比。系统检查会让平台多付的修改，例如加奖励、调高概率或倍率、降门槛和提前解锁签到倍率。徽章和入口类权益改解锁天数时直接保存。" },
+        },
+      ]} />
 
       <div className="rd-split">
         <Panel title="签到 7 天拿多少" icon={CalendarCheck} tone="role-4"

@@ -1,97 +1,179 @@
-/* B4 运营阶段状态。只用 --rd-* 令牌，深浅两套由令牌切换。 */
+/* B4 运营阶段状态（v3.1 概览看板版式，照首页 v3.1 / 经营日报）。颜色、字号、间距、圆角全取 --rd-* 令牌。 */
 
-.rhythmpage .b4-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
-.rhythmpage .b4-muted { color: var(--rd-text-3); font-weight: 400; }
-.rhythmpage .b4-line { margin: 0; color: var(--rd-text-2); }
-.rhythmpage .b4-strong { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); color: var(--rd-text); font-variant-numeric: tabular-nums; }
+/* 2560 宽屏页头按钮右端与内容列齐平 */
+.rhythmpage .rd-head-actions > .rd-head-time:last-child .rd-btn[data-variant="ghost"]:last-child,
+.rhythmpage .rd-head-actions > .rd-btn[data-variant="ghost"]:last-child,
+.rhythmpage .rd-head-actions > :last-child > .rd-explain:last-child:not([data-term]) { margin-right: 0; }
+
+/* 通用卡头与胶囊 */
+.rhythmpage .b4-c-t { display: inline-flex; align-items: center; gap: var(--rd-space-2); }
+.rhythmpage .b4-c-ic { display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: var(--rd-radius-tag); background: var(--rd-surface-subtle); color: var(--rd-ink-2); flex: none; }
+.rhythmpage .b4-chip { display: inline-flex; align-items: center; height: 22px; padding: 0 var(--rd-space-2); border-radius: var(--rd-r-pill); background: var(--rd-surface-subtle); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: var(--rd-weight-medium); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rhythmpage .b4-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 var(--rd-space-1); }
+.rhythmpage .b4-muted { color: var(--rd-ink-3); font-weight: var(--rd-weight-regular); }
+.rhythmpage .b4-line { margin: 0; color: var(--rd-ink-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.rhythmpage .b4-strong { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 700; color: var(--rd-ink); font-variant-numeric: tabular-nums; }
 .rhythmpage .b4-stack { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
 .rhythmpage .b4-nowrap { white-space: nowrap; }
 
-/* ---------- 阶段线：阶段进度和下一个阶段排在线下面，照运营阶段设置的总体安排 ---------- */
-.rhythmpage .b4-stage-note { margin: var(--rd-space-3) 0 0; color: var(--rd-text-3); }
-.rhythmpage .b4-stage-facts {
-  display: grid; grid-template-columns: 1fr 1fr; gap: var(--rd-space-7); align-items: start;
-  margin: var(--rd-space-6) 0 0; padding-top: var(--rd-space-5); border-top: 1px solid var(--rd-line);
-}
-.rhythmpage .b4-stage-facts > div { display: flex; flex-direction: column; gap: var(--rd-space-2); min-width: 0; }
-.rhythmpage .b4-stage-facts > div + div { padding-left: var(--rd-space-7); border-left: 1px solid var(--rd-line); }
-.rhythmpage .b4-stage-facts dt { display: inline-flex; align-items: center; gap: 2px; color: var(--rd-text-3); }
-.rhythmpage .b4-stage-facts dd { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--rd-space-2); min-width: 0; }
-.rhythmpage .b4-stage-facts strong { font-size: var(--rd-text-key); line-height: var(--rd-lh-key); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-text); }
-.rhythmpage .b4-stage-facts strong[data-empty] { color: var(--rd-text-3); }
-.rhythmpage .b4-stage-facts small { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 400; color: var(--rd-text-3); }
-.rhythmpage .b4-stage-facts .rd-scale { width: 100%; max-width: 360px; }
+/* ───── 顶部阶段主卡（左侧书脊 + 右侧时间线与进度账本条） ───── */
+.rhythmpage .b4-hero { display: grid; grid-template-columns: 276px minmax(0, 1fr); gap: var(--rd-space-4); padding: var(--rd-space-4); align-items: stretch; }
+.rhythmpage .b4-spine { display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-3); min-width: 0; padding: var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background-color: var(--rd-spine-base); background-image: var(--rd-spine-bg); color: var(--rd-spine-fg); }
+.rhythmpage .b4-sp-top { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); }
+.rhythmpage .b4-sp-tag { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-note); font-weight: 700; color: var(--rd-spine-fg); }
+.rhythmpage .b4-sp-tag .rd-explain { color: var(--rd-spine-muted); }
+.rhythmpage .b4-sp-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--rd-emerald-bar); flex: none; }
+.rhythmpage .b4-sp-total { font-size: var(--rd-text-axis); color: var(--rd-spine-muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rhythmpage .b4-sp-lockup { display: flex; align-items: baseline; gap: var(--rd-space-3); flex-wrap: wrap; }
+.rhythmpage .b4-sp-code { font-size: var(--rd-text-key); line-height: 1; font-weight: 700; letter-spacing: -.04em; font-variant-numeric: tabular-nums; color: var(--rd-spine-fg); }
+.rhythmpage .b4-sp-meta { display: flex; flex-direction: column; gap: var(--rd-space-1); min-width: 0; }
+.rhythmpage .b4-sp-name { font-size: var(--rd-text-body); font-weight: var(--rd-weight-semibold); color: var(--rd-spine-fg); }
+.rhythmpage .b4-sp-month { display: inline-flex; align-items: center; width: fit-content; height: 22px; padding: 0 var(--rd-space-2); border-radius: var(--rd-radius-tag); background: var(--rd-spine-pill); color: var(--rd-spine-muted); font-size: var(--rd-text-axis); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.rhythmpage .b4-sp-hint { margin: 0; padding-top: var(--rd-space-3); border-top: 1px solid var(--rd-spine-line); font-size: var(--rd-text-axis); line-height: var(--rd-lh-aux); color: var(--rd-spine-muted); }
 
-/* ---------- 用户分布：一阶段一条，名字列定宽，条从同一条线起 ---------- */
-.rhythmpage .b4-dist-body { display: flex; flex-direction: column; gap: var(--rd-space-4); min-width: 0; }
-.rhythmpage .b4-bars { --rd-track-w: 440px; }
-.rhythmpage .b4-bars li { grid-template-columns: minmax(150px, 220px) minmax(120px, var(--rd-track-w)) minmax(132px, max-content); }
+.rhythmpage .b4-stage-main { display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-3); min-width: 0; }
+.rhythmpage .b4-timeline-bay { display: flex; flex-direction: column; gap: var(--rd-space-3); padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); --rd-gfx-surface: var(--rd-surface-subtle); }
+.rhythmpage .b4-timeline-bay .rd-stageline-scroll { overflow-x: visible; margin: 0; padding: 0; background: none; }
+.rhythmpage .b4-timeline-bay .rd-stageline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: var(--rd-space-3); row-gap: var(--rd-space-3); min-width: 0; }
+.rhythmpage .b4-timeline-bay .rd-stage { flex: initial; min-width: 0; padding-right: 0; }
+.rhythmpage .b4-timeline-bay .rd-stage:not(:last-child) > .rd-stage-node::after { margin: 0 calc(-1 * var(--rd-space-3)) 0 4px; }
+.rhythmpage .b4-timeline-bay .rd-stage-label { flex-wrap: wrap; gap: 4px 6px; white-space: normal; }
+.rhythmpage .b4-timeline-bay .rd-stage-sub { white-space: normal; }
+.rhythmpage .b4-bay-title { font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
+.rhythmpage .b4-stage-note { margin: 0; font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
+
+/* 阶段进度 | 下一个阶段：2 列无框账本条 */
+.rhythmpage .b4-stage-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); --rd-gfx-surface: var(--rd-surface-subtle); overflow: hidden; margin: 0; }
+.rhythmpage .b4-stage-strip > div { position: relative; display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-2); min-width: 0; overflow: hidden; padding: var(--rd-space-3) var(--rd-space-4); }
+.rhythmpage .b4-stage-strip > div + div::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--rd-border); }
+.rhythmpage .b4-stage-strip dt { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-medium); color: var(--rd-ink-3); }
+.rhythmpage .b4-stage-strip dd { margin: 0; display: flex; flex-direction: column; align-items: flex-start; gap: var(--rd-space-2); min-width: 0; }
+.rhythmpage .b4-prog-val { font-size: var(--rd-text-subhero); line-height: 1.05; font-weight: 700; letter-spacing: -.028em; font-variant-numeric: tabular-nums; color: var(--rd-ink); }
+.rhythmpage .b4-prog-val[data-empty] { color: var(--rd-ink-zero); }
+.rhythmpage .b4-prog-val small { margin-left: 2px; font-size: var(--rd-text-aux); font-weight: var(--rd-weight-medium); color: var(--rd-ink-3); }
+.rhythmpage .b4-next-val { font-size: var(--rd-text-kpi); line-height: var(--rd-lh-kpi); font-weight: 700; color: var(--rd-ink); }
+.rhythmpage .b4-stage-strip .rd-scale { width: 100%; max-width: none; }
+.rhythmpage .b4-stage-strip .rd-scale-ticks > span:first-of-type { left: 0 !important; }
+.rhythmpage .b4-stage-strip .rd-scale-ticks > span:last-of-type { left: auto !important; right: 0; }
+.rhythmpage .b4-stage-strip .rd-scale [data-fill="role-3"] { --fill: var(--rd-emerald-bar); }
+.rhythmpage .b4-stage-strip .rd-scale-fill,
+.rhythmpage .b4-stage-strip .rd-scale-dot { --fill: var(--rd-emerald-bar); }
+
+/* ───── 用户分布（内置查询控制条 + 满宽分布内舱） ───── */
+.rhythmpage .b4-dist { container-type: inline-size; }
+.rhythmpage .b4-dist-body { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
+.rhythmpage .b4-dist-bay { padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.rhythmpage .b4-bars { --rd-track-w: 1fr; max-width: 760px; }
+.rhythmpage .b4-bars li { grid-template-columns: minmax(168px, 224px) minmax(96px, 1fr) minmax(118px, max-content); }
+@container (min-width: 980px) {
+  .rhythmpage .b4-dist-bay > .b4-bars,
+  .rhythmpage .b4-dist .rd-fold .b4-bars { display: grid; grid-template-columns: repeat(2, minmax(0, 560px)); column-gap: var(--rd-space-6); row-gap: var(--rd-space-2); max-width: none; }
+}
 .rhythmpage .b4-bar-name { display: inline-flex; align-items: baseline; gap: var(--rd-space-2); min-width: 0; }
-.rhythmpage .b4-bar-name b { font-weight: var(--rd-weight-medium); color: var(--rd-text); }
-.rhythmpage .b4-bar-name span { color: var(--rd-text-3); font-size: var(--rd-text-aux); white-space: nowrap; }
+.rhythmpage .b4-bar-name b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.rhythmpage .b4-bar-name span { color: var(--rd-ink-3); font-size: var(--rd-text-axis); white-space: nowrap; }
 .rhythmpage .b4-track { display: block; min-width: 0; }
 .rhythmpage .b4-track .rd-ratio { max-width: none; }
-.rhythmpage .b4-bars .rd-barlist-text { display: inline-flex; justify-content: flex-end; gap: var(--rd-space-3); }
-.rhythmpage .b4-bars [data-zero] { color: var(--rd-text-3); }
-.rhythmpage .b4-share { min-width: 48px; color: var(--rd-text-3); }
+.rhythmpage .b4-track .rd-ratio-main { background: var(--rd-emerald-bar); min-width: 4px; }
+.rhythmpage .b4-track .rd-ratio-rest { background: var(--rd-rail-bg); }
+.rhythmpage .b4-bars li[data-out] .rd-ratio-main { background: var(--rd-dev-other); }
+.rhythmpage .b4-bars .rd-barlist-text { display: inline-flex; justify-content: flex-end; gap: var(--rd-space-3); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.rhythmpage .b4-bars [data-zero] { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); }
+.rhythmpage .b4-share { min-width: 48px; color: var(--rd-ink-3); font-weight: var(--rd-weight-regular); }
 .rhythmpage .b4-bars li[data-out] .rd-barlist-label,
 .rhythmpage .b4-bars li[data-out] .b4-bar-name b,
-.rhythmpage .b4-bars li[data-out] .rd-barlist-text { color: var(--rd-text-3); }
+.rhythmpage .b4-bars li[data-out] .rd-barlist-text { color: var(--rd-ink-3); }
 
-/* 按月：按阶段分组，每组一个小标题；宽时两列 */
-.rhythmpage .b4-dist { container-type: inline-size; }
-.rhythmpage .b4-groups { list-style: none; margin: 0; padding: 0; column-gap: var(--rd-space-8); }
+/* 单一非零类别：文字明细，不画占满的比例条（B4-01） */
+.rhythmpage .b4-plain-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rhythmpage .b4-plain-list li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--rd-space-3); min-width: 0; padding: var(--rd-space-2) 0; border-bottom: 1px solid var(--rd-border); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.rhythmpage .b4-plain-list li:last-child { border-bottom: 0; }
+.rhythmpage .b4-plain-label { min-width: 0; color: var(--rd-ink-2); font-weight: var(--rd-weight-medium); }
+.rhythmpage .b4-plain-text { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: var(--rd-space-3); flex: none; font-weight: var(--rd-weight-semibold); color: var(--rd-ink); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.rhythmpage .b4-plain-text [data-zero] { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); }
+.rhythmpage .b4-plain-list li[data-out] .b4-plain-label,
+.rhythmpage .b4-plain-list li[data-out] .b4-bar-name b,
+.rhythmpage .b4-plain-list li[data-out] .b4-plain-text { color: var(--rd-ink-3); }
+@container (min-width: 980px) {
+  .rhythmpage .b4-dist .rd-fold > .rd-fold-body > .b4-plain-list { display: grid; grid-template-columns: repeat(2, minmax(0, 560px)); column-gap: var(--rd-space-6); }
+  .rhythmpage .b4-dist .rd-fold > .rd-fold-body > .b4-plain-list li:last-child { border-bottom: 1px solid var(--rd-border); }
+}
+
+/* 按月：按阶段分组，宽时两列且限制最大宽度（避免宽屏长条拉断视觉，DT-05） */
+.rhythmpage .b4-groups { list-style: none; margin: 0; padding: 0; column-gap: var(--rd-space-7); max-width: 1200px; }
 .rhythmpage .b4-group { break-inside: avoid; display: flex; flex-direction: column; gap: var(--rd-space-2); padding-bottom: var(--rd-space-4); }
-.rhythmpage .b4-group-name { font-weight: var(--rd-weight-medium); color: var(--rd-text); }
-.rhythmpage .b4-group[data-out] .b4-group-name { color: var(--rd-text-3); }
-.rhythmpage .b4-groups .b4-bars { --rd-track-w: 280px; }
-.rhythmpage .b4-groups .b4-bars li { grid-template-columns: 136px minmax(96px, var(--rd-track-w)) minmax(132px, max-content); }
+.rhythmpage .b4-group-name { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.rhythmpage .b4-group[data-out] .b4-group-name { color: var(--rd-ink-3); }
+.rhythmpage .b4-groups .b4-bars li { grid-template-columns: 124px minmax(96px, 1fr) minmax(120px, max-content); }
 @container (min-width: 980px) {
   .rhythmpage .b4-groups { columns: 2; }
 }
+.rhythmpage .b4-filter-end { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--rd-space-2) var(--rd-space-3); }
 
-/* ---------- 八项参数 ---------- */
-.rhythmpage .b4-panel-note { margin: 0; padding: 0 var(--rd-panel-pad-x) var(--rd-space-3); color: var(--rd-text-2); }
+/* ───── 八项参数表 ───── */
+.rhythmpage .b4-panel-note { margin: 0; padding: 0 var(--rd-panel-pad-x) var(--rd-space-3); font-size: var(--rd-text-aux); color: var(--rd-ink-2); }
 .rhythmpage .b4-dials { table-layout: fixed; width: 100%; }
-.rhythmpage .b4-dials th:nth-child(1), .rhythmpage .b4-dials td:nth-child(1) { width: 26%; }
-.rhythmpage .b4-dials th:nth-child(2), .rhythmpage .b4-dials td:nth-child(2) { width: 22%; }
+.rhythmpage .b4-dials th:nth-child(1), .rhythmpage .b4-dials td:nth-child(1) { width: 24%; }
+.rhythmpage .b4-dials th:nth-child(2), .rhythmpage .b4-dials td:nth-child(2) { width: 26%; }
 .rhythmpage .b4-dials th:nth-child(3), .rhythmpage .b4-dials td:nth-child(3) { width: 16%; }
-.rhythmpage .b4-dials th:nth-child(4), .rhythmpage .b4-dials td:nth-child(4) { width: 26%; }
-.rhythmpage .b4-dial-name { display: inline-flex; align-items: center; gap: 2px; min-width: 0; }
-.rhythmpage .b4-dial-name b { font-weight: var(--rd-weight-medium); color: var(--rd-text); }
-.rhythmpage .b4-th { display: inline-flex; align-items: center; gap: 2px; }
-.rhythmpage .b4-value { font-variant-numeric: tabular-nums; color: var(--rd-text); white-space: nowrap; }
-.rhythmpage .b4-value[data-retired] { color: var(--rd-text-3); }
+.rhythmpage .b4-dials th:nth-child(4), .rhythmpage .b4-dials td:nth-child(4) { width: 22%; }
+.rhythmpage .b4-dial-name { display: inline-flex; align-items: center; gap: 4px; min-width: 0; }
+.rhythmpage .b4-dial-name b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.rhythmpage .b4-value { font-variant-numeric: tabular-nums; font-weight: var(--rd-weight-semibold); color: var(--rd-ink); white-space: nowrap; }
+.rhythmpage .b4-value[data-retired] { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); }
 .rhythmpage .b4-value .rd-tag { margin-right: 6px; }
 .rhythmpage .b4-dials .rd-fact-change { justify-content: flex-end; white-space: nowrap; }
 .rhythmpage .b4-retired-inline { display: none; }
 
-/* ---------- 钱的进出和预算 ---------- */
-.rhythmpage .b4-amounts { margin: 0; display: flex; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-5); color: var(--rd-text-3); }
-.rhythmpage .b4-amounts b { font-weight: var(--rd-weight-medium); color: var(--rd-text); font-variant-numeric: tabular-nums; }
-.rhythmpage .b4-amounts b[data-zero] { color: var(--rd-text-3); }
+/* ───── 钱的进出和预算两栏 ───── */
+.rhythmpage .b4-money-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-section-gap); align-items: start; }
+.rhythmpage .b4-budget-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
+.rhythmpage .b4-money-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); overflow: hidden; }
+.rhythmpage .b4-money-cell { position: relative; display: flex; flex-direction: column; gap: 2px; padding: var(--rd-space-3) var(--rd-space-4); min-width: 0; }
+.rhythmpage .b4-money-cell + .b4-money-cell::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 1px; background: var(--rd-border); }
+.rhythmpage .b4-money-k { font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
+.rhythmpage .b4-money-v { font-size: var(--rd-text-kpi); line-height: var(--rd-lh-kpi); font-weight: 700; letter-spacing: -.028em; font-variant-numeric: tabular-nums; color: var(--rd-ink); }
+.rhythmpage .b4-money-v[data-zero] { color: var(--rd-ink-zero); font-weight: var(--rd-weight-semibold); }
+.rhythmpage .b4-money-u { margin-left: 4px; font-size: var(--rd-text-axis); font-weight: var(--rd-weight-medium); color: var(--rd-ink-3); }
+.rhythmpage .b4-bay { padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.rhythmpage .b4-chart-bay { padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-chart-bg); }
+.rhythmpage .b4-chart-bay .rd-chart { max-width: none; }
+.rhythmpage .b4-chart-bay .rd-chart-ref span { background: var(--rd-chart-bg); }
+.rhythmpage .b4-chart-bay .rd-chart-dot { box-shadow: 0 0 0 2px var(--rd-chart-bg); }
 .rhythmpage .b4-advice { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); }
 .rhythmpage .b4-money-table { table-layout: fixed; width: 100%; }
 
-/* ---------- 每月重点参数 ---------- */
+/* ───── 每月重点参数折叠 ───── */
 .rhythmpage .b4-lever { display: flex; flex-direction: column; gap: var(--rd-space-4); }
-.rhythmpage .b4-lever-month { display: inline-flex; align-items: center; gap: var(--rd-space-3); color: var(--rd-text-2); }
-.rhythmpage .b4-lever-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.rhythmpage .b4-lever-month { display: inline-flex; align-items: center; gap: var(--rd-space-3); color: var(--rd-ink-2); font-size: var(--rd-text-aux); }
+.rhythmpage .b4-lever-list { list-style: none; margin: 0; padding: var(--rd-space-2) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); display: flex; flex-direction: column; }
 .rhythmpage .b4-lever-list li { display: grid; grid-template-columns: 72px minmax(160px, max-content) minmax(0, 1fr); align-items: center; gap: var(--rd-space-1) var(--rd-space-4); padding: var(--rd-space-2) 0; }
-.rhythmpage .b4-lever-list li + li { border-top: 1px solid var(--rd-line); }
+.rhythmpage .b4-lever-list li + li { border-top: 1px solid var(--rd-border); }
 .rhythmpage .b4-lever-list li > .rd-tag { grid-column: 2 / -1; justify-self: start; }
-.rhythmpage .b4-lever-key { justify-self: start; padding: 0 var(--rd-space-2); border-radius: var(--rd-radius-tag); background: var(--rd-panel-inner); color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.rhythmpage .b4-lever-list b { font-weight: var(--rd-weight-medium); color: var(--rd-text); font-variant-numeric: tabular-nums; }
+.rhythmpage .b4-lever-key { justify-self: start; padding: 2px var(--rd-space-2); border-radius: var(--rd-radius-tag); background: var(--rd-surface); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: var(--rd-weight-semibold); }
+.rhythmpage .b4-lever-list b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); font-variant-numeric: tabular-nums; }
 
-/* ---------- 窄屏 ---------- */
+@media (max-width: 1360px) {
+  .rhythmpage .b4-timeline-bay .rd-stageline { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rhythmpage .b4-timeline-bay .rd-stage:nth-child(3n) > .rd-stage-node::after { display: none; }
+}
 @media (max-width: 1180px) {
+  .rhythmpage .b4-hero,
+  .rhythmpage .b4-money-grid { grid-template-columns: minmax(0, 1fr); }
   .rhythmpage .b4-col-what { display: none; }
   .rhythmpage .b4-retired-inline { display: block; margin-top: var(--rd-space-1); }
   .rhythmpage .b4-dials th:nth-child(1), .rhythmpage .b4-dials td:nth-child(1) { width: 32%; }
   .rhythmpage .b4-dials th:nth-child(3), .rhythmpage .b4-dials td:nth-child(3) { width: 20%; }
   .rhythmpage .b4-dials th:nth-child(4), .rhythmpage .b4-dials td:nth-child(4) { width: 34%; }
-  .rhythmpage .b4-stage-facts { gap: var(--rd-space-5); }
-  .rhythmpage .b4-stage-facts > div + div { padding-left: var(--rd-space-5); }
-  .rhythmpage .b4-bars { --rd-track-w: 320px; }
 }
-.rhythmpage .b4-filter-end { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--rd-space-2) var(--rd-space-3); }
+@media (max-width: 720px) {
+  .rhythmpage .b4-timeline-bay .rd-stageline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rhythmpage .b4-timeline-bay .rd-stage:nth-child(3n) > .rd-stage-node::after { display: block; }
+  .rhythmpage .b4-timeline-bay .rd-stage:nth-child(2n) > .rd-stage-node::after { display: none; }
+  .rhythmpage .b4-stage-strip,
+  .rhythmpage .b4-money-strip { grid-template-columns: minmax(0, 1fr); }
+  .rhythmpage .b4-stage-strip > div + div::before,
+  .rhythmpage .b4-money-cell + .b4-money-cell::before { display: none; }
+  .rhythmpage .b4-stage-strip > div + div,
+  .rhythmpage .b4-money-cell + .b4-money-cell { border-top: 1px solid var(--rd-border); }
+}

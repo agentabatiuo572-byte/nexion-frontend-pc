@@ -26,7 +26,7 @@ import Link from "next/link";
 import { ArrowLeftRight, Check, CircleAlert, Clock3, Gift, Hourglass, ListChecks, Lock, LockOpen, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users, RefreshCw } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
-  IrreversibleTag, KeepText, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
+  IrreversibleTag, KeepText, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
   ListTime,
   type StateTone,
 } from "@/app/components/rd";
@@ -1109,6 +1109,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const allZero = AMOUNT_PARAMS.every((param) => Number(data.effectiveRewards[param.key]) === 0);
   const settleBlock = !data.enabled ? "奖励已停用，不能结算" : pending <= 0 ? "现在没有等待结算的注册" : undefined;
   const autoOn = data.params["autoSettle.enabled"];
+  const pendingTone = data.enabled && !autoOn && pending > 0 ? "warn" : "neutral";
   const autoRun = data.autoSettle.lastRun;
   // 最近一轮被覆盖率拦下才算暂停；奖励停用的那一轮看现在的奖励开关，不看历史。
   const coveragePause = data.enabled && autoOn && autoRun?.status === "BLOCKED" && autoRun.reason !== "REFERRAL_REWARD_DISABLED" ? autoRun.reason : undefined;
@@ -1222,23 +1223,39 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
       {queueError && <Notice tone="warn" title="审批队列读取失败"
         action={<Button size="sm" disabled={loading} onClick={() => void load()}>重试读取</Button>}>{queueError}</Notice>}
 
-      <StatBand fit label="结算情况">
-        <Stat lead icon={UserPlus} tone="role-3" label="等待结算" value={countText(pending)} unit="位" sub={waitingSub}
-          explain={<>
-            <p>已开钱包、还有奖励没结、没被风控拦下的新人，有没有邀请人都算，含之前生效区间里注册的。</p>
-            <p>三项都是 0 时注册的不算；奖励停用时照样统计，但不能结算。</p>
-          </>} />
-        <Stat icon={ShieldAlert} tone="role-3" label="被风控拦下" value={countText(data.blockedByK2)} unit="位"
-          explain={<>
-            <p><KeepText text="还没结算的新人里（含之前生效区间里注册的），被风控拦下、不会给他们结算的：账户或账户组被标记、冻结的，在「异常套利与刷量排查」被拦截新人礼的。" phrases={K2_NAME} /></p>
-            <p>按各人生效区间的发放方式：是「先过风险检查再发」的，命中待复核风险的也算在这里。改发放方式会把生效时间改成那一刻，这些人注册在前，不会因此转到等待结算。</p>
-          </>} />
-        <Stat icon={Check} tone="role-3" label="已结算" value={countText(data.settled)} unit="位"
-          explain={<>
-            <p>结过至少一笔奖励的新人，不分时间；和等待结算可能是同一个人，两个数不能相加。</p>
-            <p>结过不等于能提现：新人礼可能还冻结到首笔实付订单，进钱包后也按收益规则分到可提现、待审核或锁定。</p>
-          </>} />
-      </StatBand>
+      <ListBand label="结算情况" items={[
+        {
+          key: "pending", dot: pendingTone, tone: pendingTone,
+          label: "等待结算", value: countText(pending), unit: "位", sub: waitingSub,
+          explain: {
+            label: "等待结算说明",
+            content: <>
+              <p>已开钱包、还有奖励没结、没被风控拦下的新人，有没有邀请人都算，含之前生效区间里注册的。</p>
+              <p>三项都是 0 时注册的不算；奖励停用时照样统计，但不能结算。</p>
+            </>,
+          },
+        },
+        {
+          key: "blocked", dot: "neutral", label: "被风控拦下", value: countText(data.blockedByK2), unit: "位",
+          explain: {
+            label: "被风控拦下说明",
+            content: <>
+              <p><KeepText text="还没结算的新人里（含之前生效区间里注册的），被风控拦下、不会给他们结算的：账户或账户组被标记、冻结的，在「异常套利与刷量排查」被拦截新人礼的。" phrases={K2_NAME} /></p>
+              <p>按各人生效区间的发放方式：是「先过风险检查再发」的，命中待复核风险的也算在这里。改发放方式会把生效时间改成那一刻，这些人注册在前，不会因此转到等待结算。</p>
+            </>,
+          },
+        },
+        {
+          key: "settled", dot: "neutral", label: "已结算", value: countText(data.settled), unit: "位",
+          explain: {
+            label: "已结算说明",
+            content: <>
+              <p>结过至少一笔奖励的新人，不分时间；和等待结算可能是同一个人，两个数不能相加。</p>
+              <p>结过不等于能提现：新人礼可能还冻结到首笔实付订单，进钱包后也按收益规则分到可提现、待审核或锁定。</p>
+            </>,
+          },
+        },
+      ]} />
 
       <Panel title="每位发多少" icon={Gift} tone="role-4" sub={`第 ${data.rhythmMonth} 月加成`}
           explain="新人两项乘运营阶段设置里当月的新用户加成，邀请人一项乘当月的邀请加成。加成换月或在运营阶段设置被改后，实际发放跟着变。"
