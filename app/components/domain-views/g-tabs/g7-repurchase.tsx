@@ -841,7 +841,7 @@ function G7RepurchasePage() {
         {
           key: "principal",
           label: "未结束的锁定金额",
-          dot: "ok",
+          dot: "neutral",
           value: amount(stats.principalUsd),
           unit: "USDT",
           sub: `${fmtCount(openCount)} 单 · 含到期未领取`,

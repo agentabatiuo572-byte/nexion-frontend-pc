@@ -323,7 +323,7 @@ export function G1Staking() {
         {
           key: "locked",
           label: "锁定中的本金",
-          dot: "ok",
+          dot: "neutral",
           value: usdtText(stats.usdtPoolUsd),
           unit: "USDT",
           explain: { label: "锁定中的本金的口径", content: "待确认、计算奖励中、到期未领三种仓位的锁定金额合计，只算四档 USDT 历史质押。这页只查这四档，不含 UVT 质押。" },
@@ -331,8 +331,7 @@ export function G1Staking() {
         {
           key: "mature",
           label: "到期未领",
-          dot: mature > 0 ? "warn" : "neutral",
-          tone: mature > 0 ? "warn" : "neutral",
+          dot: "neutral",
           value: fmtCount(mature),
           unit: "笔",
           explain: { label: "到期未领的口径", content: "过了到期时间、等用户自己领取的仓位，都算在这里。系统不会自动发放，后台也不能代领。" },

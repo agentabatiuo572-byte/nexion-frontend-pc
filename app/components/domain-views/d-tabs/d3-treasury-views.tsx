@@ -212,7 +212,7 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
         {
           key: "reserve",
           label: "可用储备",
-          dot: "ok",
+          dot: "neutral",
           value: amountText(reserve.reserveTotalUsdt, statDigits),
           unit: "USDT",
           sub: `累计注入 ${amountText(reserve.injectedCumulativeUsdt)}`,
@@ -382,17 +382,21 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
   const composition = liabilityRing(breakdown, main ? main.liabilities.totalUsdt : 0);
   // 差额是这个页签的答案（够不够付），放第一个，最大。读不到时写原因，不写 0。
   const net = latest?.netExposureUsdt ?? null;
+  const valuationUnavailable = exposure.data?.valuationReliable === false;
+  const gapStatus = net === null || valuationUnavailable ? "neutral"
+    : net > 0 ? "ok" : net === 0 ? "warn" : "danger";
+  const gapTone = exposure.loading ? "neutral" : gapStatus;
   const statDigits = amountDigits([net, shown?.cumulativeUsdt ?? null]);
   const liabilityDigits = amountDigits(breakdown.map((row) => row.amountUsdt));
   const gapItem: ListBandItem | null = canReadExposure ? {
     key: "gap",
     label: "储备和应付款的差额",
-    dot: net !== null && net < 0 ? "danger" : "ok",
-    tone: net !== null && net < 0 ? "danger" : "neutral",
-    value: exposure.data?.valuationReliable === false ? TREASURY_VALUATION_UNAVAILABLE : net !== null ? amountText(net, statDigits) : exposure.loading ? "…" : "—",
-    unit: exposure.data?.valuationReliable !== false && net !== null ? "USDT" : undefined,
-    sub: exposure.data?.valuationReliable === false ? undefined
-      : net !== null ? (net > 0 ? <StatusTag tone="ok">有富余</StatusTag> : net === 0 ? <StatusTag tone="warn">刚好够</StatusTag> : <StatusTag tone="danger">不够付</StatusTag>)
+    dot: gapTone,
+    tone: gapTone,
+    value: valuationUnavailable ? TREASURY_VALUATION_UNAVAILABLE : net !== null ? amountText(net, statDigits) : exposure.loading ? "…" : "—",
+    unit: !valuationUnavailable && net !== null ? "USDT" : undefined,
+    sub: valuationUnavailable ? undefined
+      : net !== null ? <StatusTag tone={gapStatus}>{net > 0 ? "有富余" : net === 0 ? "刚好够" : "不够付"}</StatusTag>
         : exposure.loading ? undefined : <>读取失败 · <InlineRetry onRetry={onExposureRetry} /></>,
     explain: { label: "储备和应付款的差额的口径", content: "储备 − 应付款，只算预测设置里计入的项。过去每天的应付款没有记录，所以不画走势。计入的 UVT 应付款没有有效价格时，差额暂时无法估值。" },
   } : null;
@@ -442,8 +446,8 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
             {
               key: "cover-days",
               label: "能付多久",
-              dot: WATER_TONE[water.tier],
-              tone: WATER_TONE[water.tier],
+              dot: main.maturity7.cumulativeUsdt === 0 ? "neutral" : WATER_TONE[water.tier],
+              tone: main.maturity7.cumulativeUsdt === 0 ? "neutral" : WATER_TONE[water.tier],
               value: formatReserveCoverDays(main.maturity7.cumulativeUsdt, water.reserveCoverDays),
               explain: { label: "能付多久的口径", content: main.maturity7.cumulativeUsdt === 0 ? "未来 7 天没有到期，算不出能付多少天。" : `按未来 7 天每天平均到期额算，储备够付多少天。精确值 ${Number(water.reserveCoverDays).toLocaleString("en-US")} 天。` },
             },

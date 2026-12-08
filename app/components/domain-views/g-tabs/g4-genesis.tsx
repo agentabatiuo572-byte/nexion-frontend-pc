@@ -1193,6 +1193,9 @@ function G4GenesisPage() {
   const airdropLockDaysParam = paramByKey(overview, "airdropLockDays");
   const showcaseEnabledParam = paramByKey(overview, "showcaseEnabled");
   const legacyPriceText = priceParam?.value ? g4ParamValueText("price", priceParam.value) : stats.unitPrice > 0 ? `${g4Amount(stats.unitPrice)} USDT` : "未配置";
+  const legacyPrice = Number(priceParam?.value || stats.unitPrice);
+  const hasSalePrice = overview.tierPrice.status === "active"
+    || (overview.tierPrice.status === "legacy" && Number.isFinite(legacyPrice) && legacyPrice > 0);
   // 档表明确是空的：还没建第一档，算未配置；档表读不懂或和已售对不上才是不可计算。
   const tiersEmpty = overview.tierPrice.status === "invalid" && tiers?.length === 0;
   const tierPriceText = overview.tierPrice.status === "active" ? `${g4Amount(overview.tierPrice.tier.priceUSDT)} USDT`
@@ -1261,6 +1264,7 @@ function G4GenesisPage() {
         : dividendUnset
           ? { text: "还没发", tone: "warn", sub: "每日收益比例未配置", icon: CircleHelp }
           : { text: "还没发", tone: "warn", sub: `批次 ${dividend.batchNo || "—"} · 要手动发放`, icon: CalendarClock };
+  const dividendTone = batchRecord?.ticket?.status === "pending" || dividendState.tone === "done" ? "neutral" : dividendState.tone;
 
   const conclusion = !overview.catalogAvailable
     ? <Conclusion state="warn" icon={Layers}
@@ -1386,7 +1390,7 @@ function G4GenesisPage() {
         {
           key: "price",
           label: "当前售价",
-          dot: "ok",
+          dot: !loading && !readFailed && hasSalePrice ? "ok" : "neutral",
           value: overview.tierPrice.status === "active" ? fmtInt(overview.tierPrice.tier.priceUSDT) : tierPriceText,
           unit: overview.tierPrice.status === "active" ? "USDT/张" : undefined,
           sub: tierPriceNote,
@@ -1395,8 +1399,8 @@ function G4GenesisPage() {
         {
           key: "dividend",
           label: "今日分红",
-          dot: dividendState.tone === "ok" ? "ok" : dividendState.tone === "warn" ? "warn" : "neutral",
-          tone: dividendState.tone === "ok" ? "ok" : dividendState.tone === "warn" ? "warn" : "neutral",
+          dot: dividendTone,
+          tone: dividendTone,
           value: dividendState.text,
           sub: dividendState.sub,
           explain: { label: "今日分红的口径", content: "今天这一批（按业务日）真实发出去的节点数和金额，以批次实际入账为准。系统不保证每天会自动发；今天还没发时，在「每日分红」里手动发放。" },
@@ -1404,8 +1408,7 @@ function G4GenesisPage() {
         {
           key: "pending",
           label: "没处理完的申请",
-          dot: pendingCount > 0 ? "warn" : "neutral",
-          tone: pendingCount > 0 ? "warn" : "neutral",
+          dot: "neutral",
           value: fmtInt(pendingCount),
           unit: "项",
           sub: pendingCount > 0 ? "见上面的提醒" : "没有压着的申请",

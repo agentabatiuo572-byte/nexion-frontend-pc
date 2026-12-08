@@ -623,7 +623,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
         {
           key: "quote-rate",
           label: "买入价",
-          dot: "ok",
+          dot: "neutral",
           value: vnd(data.quoteRateVndPerUsdt),
           unit: "₫/USDT",
           explain: {

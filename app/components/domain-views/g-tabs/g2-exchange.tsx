@@ -1358,8 +1358,8 @@ function G2ExchangePage() {
         {
           key: "switch",
           label: "兑换开关",
-          dot: switchUnread === "absent" ? "neutral" : switchUnread || swap.emergencyPaused ? "warn" : "ok",
-          tone: switchUnread === "absent" ? "neutral" : switchUnread || swap.emergencyPaused ? "warn" : "ok",
+          dot: switchUnread ? "neutral" : swap.emergencyPaused ? "warn" : "ok",
+          tone: switchUnread ? "neutral" : swap.emergencyPaused ? "warn" : "ok",
           value: switchUnread === "absent" ? "—" : switchUnread === "missing" ? "未配置" : switchUnread === "invalid" ? "设置有误" : !swap.emergencyPaused ? "开着" : "已暂停",
           sub: switchUnread === "absent" ? "这页读不到" : switchUnread ? "按关闭处理" : swap.emergencyPaused ? "新发起的兑换会被拒绝" : disclosureBlocked ? "兑换被风险披露闸门挡住" : "用户可以发起兑换",
           explain: {
@@ -1382,7 +1382,7 @@ function G2ExchangePage() {
         {
           key: "gates",
           label: "今日拦截",
-          dot: totalGate > 0 ? "warn" : "neutral",
+          dot: "neutral",
           value: fmtCount(totalGate),
           unit: "次",
           sub: `个人 ${fmtCount(stats.gateUser)} · 平台 ${fmtCount(stats.gatePlatform)} · 地区 ${fmtCount(stats.gateGeo)}`,
@@ -1391,7 +1391,7 @@ function G2ExchangePage() {
         {
           key: "volume",
           label: "今日兑换成交",
-          dot: "ok",
+          dot: "neutral",
           value: amount(stats.todayUsd),
           unit: "USDT",
           sub: `占平台日额度 ${percent(stats.poolPct)}`,

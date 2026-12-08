@@ -1131,7 +1131,7 @@ function G3MarketEditor() {
         {
           key: "current-price",
           label: "UVT 现价",
-          dot: priceMissing ? "neutral" : "ok",
+          dot: "neutral",
           value: priceMissing ? "—" : price(overview.currentPrice),
           unit: priceMissing ? undefined : "USDT",
           sub: priceMissing ? "价格暂不可用" : offPlan
@@ -1150,7 +1150,7 @@ function G3MarketEditor() {
         {
           key: "runtime",
           label: "运行方式",
-          dot: paused || runtimeStatus.tone === "warn" ? "warn" : "ok",
+          dot: paused || runtimeStatus.tone === "warn" ? "warn" : "neutral",
           tone: paused || runtimeStatus.tone === "warn" ? "warn" : "neutral",
           value: runtimeStatus.label,
           sub: `今天 D${curDay} / 7${scheduleMissing && !paused && !pinned ? "" : ` · ${scheduleMissing ? "自动推进未配置" : displayScheduleZone(schedV)}`}`,
@@ -1169,8 +1169,7 @@ function G3MarketEditor() {
           ? {
               key: "coverage",
               label: "兑付覆盖率",
-              dot: "warn",
-              tone: "warn",
+              dot: "neutral",
               value: "读不准",
               sub: "不按低于红线算",
               explain: { label: "兑付覆盖率的口径", content: coverageExplain },
