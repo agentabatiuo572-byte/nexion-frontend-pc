@@ -225,7 +225,7 @@ function exportQueryOf(applied: Applied, presence: UserPresenceFilter | undefine
   };
 }
 
-const EXPORT_COUNT_FAILED = "导出条数加载失败，暂不能导出";
+const EXPORT_COUNT_FAILED = "导出人数加载失败，暂不能导出";
 
 /** 导出回执文案：后端返回实际人数（X-Export-Row-Count，含 0）时写人数；旧版后端没有这个头时只写文件名，不猜人数（PRD）。 */
 export function exportReceiptText(fileName: string, rowCount?: number | null): string {
