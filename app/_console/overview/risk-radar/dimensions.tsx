@@ -15,7 +15,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { amountText } from "@/lib/admin/treasury-amount";
 import { b5AmountDigits, b5AmountText } from "@/lib/admin/b5-money";
 import { amountDisplay, fmtConfigPct, fmtNum } from "@/lib/format";
-import { formatCoverageNumber } from "../dual-ledger/coverage-format";
+import { formatCoverageNumber, smallCoverageDistance } from "../dual-ledger/coverage-format";
 
 export type DimensionKey = "bankrun" | "abnormal-accounts" | "withdraw-backlog" | "kill-switches" | "coverage";
 type Level = "danger" | "warn" | "ok" | "neutral";
@@ -211,8 +211,26 @@ function coverageDimension(data: B5Radar): Dimension {
   const c = data.coverage;
   const red = fmtConfigPct(c.redlinePct);
   const healthy = fmtConfigPct(c.healthyPct);
-  const level: Level = c.light === "red" ? "danger" : c.light === "yellow" ? "warn" : c.light === "green" ? "ok" : "neutral";
+  const onHealthy = c.ratio === c.healthyPct;
+  const level: Level = c.light === "red" ? "danger"
+    : c.light === "yellow" || (c.light === "green" && onHealthy) ? "warn"
+      : c.light === "green" ? "ok" : "neutral";
   const ratio = c.ratio === null ? null : `${formatCoverageNumber(c.ratio)}%`;
+  const redlineGap = c.ratio === null ? 0 : c.ratio - c.redlinePct;
+  const smallRedlineGap = smallCoverageDistance(redlineGap);
+  const smallHealthyGap = c.ratio === null ? null : smallCoverageDistance(c.ratio - c.healthyPct);
+  const justAboveRedline = redlineGap > 0 && smallRedlineGap ? `高于红线 ${smallRedlineGap}（按精确值判断）` : null;
+  const closeToHealthy = smallHealthyGap
+    ? `${level === "warn" ? "低于" : "高于"}健康线 ${smallHealthyGap}（按精确值判断）`
+    : null;
+  // 红灯沿用后端红线判定，接口覆盖率可能已经舍入到红线。
+  const thresholdText = level === "danger"
+    ? redlineGap >= 0 ? `按精确值已低于红线 ${red}`
+      : smallRedlineGap ? `低于红线 ${smallRedlineGap}（按精确值判断）` : `低于红线 ${red}`
+    : onHealthy ? "正好在健康线上"
+      : closeToHealthy ?? (level === "warn"
+        ? `低于健康线 ${healthy}${justAboveRedline ? `，${justAboveRedline}` : ""}`
+        : `高于健康线 ${healthy}`);
   const facts = (
     <Facts>
       <Fact k="储备">{c.ratioReserveUsdtText === undefined ? usdt(c.ratioReserveUsdt) : `${b5AmountText(c.ratioReserveUsdtText, b5AmountDigits([c.ratioReserveUsdtText]))} ${c.unit ?? "USDT"}`}</Fact>
@@ -224,20 +242,18 @@ function coverageDimension(data: B5Radar): Dimension {
     name: "兑付覆盖率",
     icon: Scale,
     level,
-    nature: c.light === "red" ? "兑付覆盖率低于红线，请立即核对资金储备" : "兑付覆盖率低于健康线，需留意储备充足度",
+    nature: level === "danger" ? "兑付覆盖率低于红线，请立即核对资金储备"
+      : onHealthy ? "兑付覆盖率正好在健康线上，需留意储备充足度" : "兑付覆盖率低于健康线，需留意储备充足度",
     headline: c.ratio === null ? <>目前没有应付款，不用算覆盖率</>
-      // 红灯用的是后端的精确判断：显示的比率四舍五入后可能和红线一样，这时写明是按精确值。
-      : c.light === "red" ? c.ratio >= c.redlinePct ? <>兑付覆盖率 <b>{ratio}</b>，按精确值已低于红线 {red}</> : <>兑付覆盖率 <b>{ratio}</b>，低于红线 {red}</>
-        : c.light === "yellow" ? <>兑付覆盖率 <b>{ratio}</b>，低于健康线 {healthy}</>
-          : <>兑付覆盖率 <b>{ratio}</b>，不低于健康线 {healthy}</>,
-    quiet: c.ratio === null ? "没有应付款" : <>{ratio} <span className="b5-muted">· 红线 {red}</span></>,
+      : <>兑付覆盖率 <b>{ratio}</b>，{thresholdText}</>,
+    quiet: c.ratio === null ? "没有应付款" : <>{ratio} <span className="b5-muted">· {closeToHealthy ?? justAboveRedline ?? `红线 ${red}`}</span></>,
     body: c.ratio === null ? facts : (
       <Figure width={420} stack="wide" graphic={
         <ThresholdMeter label="兑付覆盖率和红线、健康线" rows={[{ key: "coverage", label: "覆盖率", value: c.ratio, text: ratio!, tone: level === "neutral" ? "ok" : level }]}
           marks={[{ key: "red", text: `红线 ${red}`, value: c.redlinePct, tone: "danger" }, { key: "healthy", text: `健康线 ${healthy}`, value: c.healthyPct, tone: "ok" }]} />
       }>{facts}</Figure>
     ),
-    explainText: "和「资金与应付款总览」同一组数：储备 ÷ 应付款。低于红线标告警，低于健康线标注意。这里的储备和提现压力里的可用储备是同一个数。",
+    explainText: "和「资金与应付款总览」同一组数：储备 ÷ 应付款。低于红线标告警，在健康线及以下且未跌破红线时标注意。这里的储备和提现压力里的可用储备是同一个数。",
   };
 }
 

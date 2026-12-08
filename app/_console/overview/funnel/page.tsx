@@ -228,6 +228,11 @@ function AuxStats({ aux, registerUsers }: { aux: FunnelAuxMetrics; registerUsers
 function DailyPanel({ data }: { data: B3Dashboard }) {
   const daily = data.dailyFirstPurchase;
   const target = data.dailyFirstPurchaseTargetPct;
+  const unavailableText = data.reason === "EMPTY_REGISTRATION_DENOMINATOR"
+    ? "当前筛选条件下没有注册用户，请调整筛选条件。"
+    : data.reason === "ACTOR_COVERAGE_INCOMPLETE"
+      ? "部分事件缺少用户或时间，暂时无法计算每日首购转化。"
+      : "近 8 天没有可显示的每日首购转化数据。";
   const hiddenDays = daily.filter((row) => row.suppressed).map((row) => row.date.slice(5));
   const latest = [...daily].reverse().find((row) => !row.suppressed && row.conversionPct != null);
   const values = daily.map((row) => row.conversionPct);
@@ -238,8 +243,8 @@ function DailyPanel({ data }: { data: B3Dashboard }) {
     <Panel data-testid="b5-daily-first-purchase-conversion"
       title={<span className="b3-c-t" title="当天注册的人里，当天就完成首购的比例，按平台业务日算。注册批次、阶段、渠道三个筛选都生效。看它能判断：最近几天新注册的人是不是当天就买。连续低于目标线，先查注册当天的引导和活动。"><span className="b3-c-ic" aria-hidden><CalendarDays size={14} strokeWidth={1.9} /></span>每日首购转化</span>}
       sub={<span className="b3-chip">近 8 天 · 目标 {target}%</span>}>
-      {daily.length === 0 ? (
-        <div className="b3-bay"><BlockState compact state="empty" title="近 8 天没有可显示的数据" /></div>
+      {!data.available || daily.length === 0 ? (
+        <div className="b3-bay"><BlockState compact state="empty" title={unavailableText} /></div>
       ) : shown.length === 0 ? (
         <div className="rd-stack">
           <p className="b3-single-note">

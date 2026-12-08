@@ -192,15 +192,12 @@ export function PressureTrend({ data }: { data: B5Radar }) {
   const { latestPct: latest, previousComparablePct: previous } = summarizePressureHistory(history, data.bankrun.pressureRatio);
   const validRows = history.filter((row) => row.ratio !== null);
   const missingDays = history.length - validRows.length;
-  const gapSummary = missingDays ? `，${missingDays} 个业务日没测到` : "";
   const allEmpty = validRows.length === 0;
   const allZero = validRows.length > 1 && validRows.every((row) => row.ratio === 0);
-  const singleRow = validRows.length === 1 ? validRows[0] : null;
+  const singleDay = validRows.length === 1;
   const direction = latest === null || previous === null ? null : latest > previous ? "在涨" : latest < previous ? "在落" : "持平";
   const pct = (value: number) => fmtConfigPct(Number(value.toFixed(2)));
-  const foldSummary = allZero
-    ? `${history.length} 天明细${missingDays ? `（${missingDays} 个业务日没测到）` : ""}`
-    : `${validRows.length} 个业务日可计算${gapSummary}`;
+  const foldSummary = `${history.length} 天明细${missingDays ? `（${missingDays} 个业务日没测到）` : ""}`;
   const dailyDetails = (
     <Fold inset title="每日出金压力" summary={foldSummary}>
       <ul className="b5-pressure-days" aria-label="近 8 个业务日出金压力">
@@ -224,14 +221,14 @@ export function PressureTrend({ data }: { data: B5Radar }) {
       </>}>
       {allEmpty ? (
         <p className="b5-line">近 8 个业务日都没有流入，出金压力算不出来。</p>
-      ) : singleRow ? (
+      ) : singleDay ? (
         <div className="b5-stack">
-          <p className="b5-line">{dayTick(singleRow.label)} 的出金压力为 <b>{pct(singleRow.ratio! * 100)}</b>{gapSummary}。不足两天，暂不画走势。</p>
+          <p className="b5-line">只有一天能计算出金压力，暂不画走势。</p>
           {dailyDetails}
         </div>
       ) : allZero ? (
         <div className="b5-stack">
-          <p className="b5-line">{validRows.length} 个可计算业务日的出金压力都是 <b>0%</b>（远低于 70% 提醒线）{gapSummary}。暂不画走势。</p>
+          <p className="b5-line">{validRows.length} 个可计算业务日的出金压力都是 <b>0%</b>（远低于 70% 提醒线）。暂不画走势。</p>
           {dailyDetails}
         </div>
       ) : (

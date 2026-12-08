@@ -81,12 +81,12 @@ const QUEUE_TRIAGE: Record<string, keyof typeof TRIAGE> = {
   "/emergency/tamper": "tamper",
 };
 
-/** 五项分诊的按钮名：写去哪一页。 */
+const KILL_SWITCH_LINK_LABEL = "去紧急停用开关";
 const TRIAGE_LABEL: Record<DimensionKey, string> = {
   bankrun: "去提现审核 →",
   "abnormal-accounts": "去多账户风险排查 →",
   "withdraw-backlog": "去提现审核 →",
-  "kill-switches": "记分诊并去紧急停用开关 →",
+  "kill-switches": "记下分诊再去处理 →",
   coverage: "去资金与应付款总览 →",
 };
 
@@ -582,7 +582,7 @@ export default function RiskRadarPage() {
   );
   // 页头直达紧急停用开关：只是导航，不记分诊（B5-L02）。
   const killSwitchLink = canJ1
-    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face"><Power size={14} aria-hidden />去紧急停用开关 →</span></Link>
+    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face"><Power size={14} aria-hidden />{KILL_SWITCH_LINK_LABEL} →</span></Link>
     : null;
 
   const data = radar.data!;
@@ -885,11 +885,11 @@ export default function RiskRadarPage() {
 
   // ---------- 结论 ----------
   const issueHint = (item: BuiltDimension) => {
+    const card = `下方「${item.name}」卡片`;
     if (item.key === "kill-switches") {
       if (canTriageDimension(item.key)) return radar.error ? "刷新成功后可以处理。" : "";
-      return canCross(TRIAGE[item.key]) ? "" : "处理权限受限。";
+      return canJ1 ? `详情见${card}，处理请用页头「${KILL_SWITCH_LINK_LABEL}」。` : "处理权限受限。";
     }
-    const card = `下方「${item.name}」卡片`;
     if (canTriageDimension(item.key)) return radar.error
       ? `详情见${card}。刷新成功后可以处理。`
       : `详情与处理入口见${card}。`;

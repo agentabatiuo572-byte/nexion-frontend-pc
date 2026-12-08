@@ -34,13 +34,13 @@ import { DOutcomeUnknownError } from "@/lib/admin/d-client";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
 import { HELD_LIABILITY_CATEGORIES, LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liability-labels";
-import { businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { OperationConfirmModal, useToast, type BusinessFormValue } from "@/app/components/domain-views/design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { formatCoverageNumber } from "./coverage-format";
+import { formatCoverageNumber, smallCoverageDistance } from "./coverage-format";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -298,16 +298,21 @@ export default function DualLedgerPage() {
 
   const bufferPct = coverageRatio - effRedline;
   const toHealthy = coverageRatio - healthyPct;
+  const smallRedlineGap = smallCoverageDistance(bufferPct);
+  const smallHealthyGap = smallCoverageDistance(toHealthy);
+  const redlineGap = smallRedlineGap ?? `${formatCoverageNumber(Math.abs(bufferPct))} 个百分点`;
+  const healthyGap = smallHealthyGap ?? `${formatCoverageNumber(Math.abs(toHealthy))} 个百分点`;
+  const exactComparison = "（按精确值判断）";
   const distanceText =
     zone === "danger"
-      ? coverageRatio < effRedline ? `低于红线 ${formatCoverageNumber(-bufferPct)} 个百分点` : "系统按精确值判断已低于红线"
+      ? coverageRatio < effRedline ? `低于红线 ${redlineGap}${smallRedlineGap ? exactComparison : ""}` : "系统按精确值判断已低于红线"
       : onRedline
         ? "正好在红线上"
         : zone === "warning"
-          ? `高于红线 ${formatCoverageNumber(bufferPct)} 个百分点，低于健康线 ${formatCoverageNumber(-toHealthy)} 个百分点`
+          ? `高于红线 ${redlineGap}，低于健康线 ${healthyGap}${smallRedlineGap || smallHealthyGap ? exactComparison : ""}`
           : onHealthy
-            ? `正好在健康线上，高于红线 ${formatCoverageNumber(bufferPct)} 个百分点`
-            : `高于健康线 ${formatCoverageNumber(toHealthy)} 个百分点，离红线还有 ${formatCoverageNumber(bufferPct)} 个百分点`;
+            ? `正好在健康线上，高于红线 ${redlineGap}${smallRedlineGap ? exactComparison : ""}`
+            : `高于健康线 ${healthyGap}，离红线还有 ${redlineGap}${smallRedlineGap || smallHealthyGap ? exactComparison : ""}`;
 
   // 旧序列缺少来源标记，不能当作真实历史。保留真实点之间的原始时段，缺测处断线。
   const realCoveragePoints = (coverageSeriesPoints ?? [])
@@ -1022,7 +1027,12 @@ export default function DualLedgerPage() {
   // 该接口的最后一天使用当期储备和应付款，保留原预测口径的当前差额。
   const latest = exposure?.series.at(-1);
   const latestMatchesHero = !!latest && valuationReliable && round2(latest.netExposureUsdt) === netShown;
-  const differentSampleTimes = exposure?.asOf !== generatedAt;
+  const forecastSampleTime = businessListTime(exposure?.asOf);
+  const ledgerSampleTime = businessListTime(generatedAt);
+  const differentSampleTimes = forecastSampleTime.full !== ledgerSampleTime.full;
+  const sampleTimeText = (precision: "short" | "full") => differentSampleTimes
+    ? `预测口径取数 ${forecastSampleTime[precision]} · 全口径取数 ${ledgerSampleTime[precision]}（${businessZone().label}）`
+    : `取数时间 ${forecastSampleTime[precision]}（${businessZone().label}）`;
   const exposureSummary = !valuationReliable ? "全口径差额暂时无法估值。"
     : latestMatchesHero ? "当前预测口径与全口径的差额显示值一致。" : "当前预测口径与全口径的差额显示值不同。";
   const exposurePanel = (
@@ -1039,21 +1049,19 @@ export default function DualLedgerPage() {
           <BlockState state="empty" title={`差额${TREASURY_VALUATION_UNAVAILABLE}`} detail="计入的 UVT 应付款缺少有效价格。" />
         ) : !latest || latest.backcast === true ? (
           <BlockState state="error" title="预测口径差额加载失败" detail="收到的数据不完整，已停止显示。" onRetry={refreshExposure} />
-        ) : !latestMatchesHero || differentSampleTimes ? (
+        ) : (
           <>
             <p className="b1-caliber">目前没有真实的每日差额记录。{exposureSummary}</p>
             <div className="b1-window-bar">
               <div className="b1-window-meta">
-                <span className="b1-chip">预测口径最新 {latest.netExposureUsdt < 0 ? "−" : ""}{money(Math.abs(latest.netExposureUsdt))}</span>
-                <GapTag net={latest.netExposureUsdt} />
-                <span>{differentSampleTimes
-                  ? `预测口径数据时间 ${formatBusinessTimeFull(exposure.asOf, "—")} · 全口径数据时间 ${formatBusinessTimeFull(generatedAt, "—")}（${businessZone().label}）`
-                  : `数据时间 ${timeText(exposure.asOf)}`}</span>
+                {!latestMatchesHero && <>
+                  <span className="b1-chip">预测口径最新 {latest.netExposureUsdt < 0 ? "−" : ""}{money(Math.abs(latest.netExposureUsdt))}</span>
+                  <GapTag net={latest.netExposureUsdt} />
+                </>}
+                <span title={sampleTimeText("full")}>{sampleTimeText("short")}</span>
               </div>
             </div>
           </>
-        ) : (
-          <p className="b1-caliber" title={`预测口径数据时间 ${timeText(exposure.asOf)}`}>目前没有真实的每日差额记录。{exposureSummary}</p>
         )}
       </div>
     </Panel>
@@ -1250,7 +1258,7 @@ export default function DualLedgerPage() {
   if ((bDomain.loading && !bDomain.hasData) || bDomain.error || !bDomain.hasData) {
     const loading = bDomain.loading && !bDomain.error;
     const errorMsg = bDomain.error ? displayAdminReadError(bDomain.error) : "";
-    const errorDetail = canExport ? (errorMsg ? `${errorMsg} 数据恢复前暂不能导出。` : "数据恢复前暂不能导出。") : (errorMsg || undefined);
+    const errorDetail = canExport ? `${errorMsg}数据恢复前暂不能导出。` : (errorMsg || undefined);
     return (
       <RdPage className="b1-page">
         {header(undefined, headerActions)}

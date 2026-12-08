@@ -83,7 +83,7 @@ function RatioPanel({ data }: { data: B4GrowthFlowHistory }) {
           <StatusTag tone={advice.tone} icon={Compass}>运营阶段建议：{data.suggestion}</StatusTag>
           {advice.text && <span className="b4-muted">{advice.text}</span>}
         </div>
-        <Fold inset title="每月金额" summary="近 8 个业务月的入金、流出和比值">
+        <Fold inset title="每月金额" summary="8 个月明细">
           <Table label="每月入金和流出" className="b4-money-table">
             <thead>
               <Tr><Th>月份</Th><Th align="right">入金（USDT）</Th><Th align="right">流出（USDT）</Th><Th align="right">入金 ÷ 流出</Th></Tr>

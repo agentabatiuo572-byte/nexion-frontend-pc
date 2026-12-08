@@ -244,12 +244,13 @@ export function Distribution({ data, ranges, phase, phaseNames, toolbar }: { dat
                   {data.filters.phaseOptions.map((group) => {
                     const rows = data.distribution.filter((row) => row.phase === group);
                     const nonZeroMonths = rows.filter((row) => row.userCount > 0).length;
+                    const subtotal = rows.reduce((sum, row) => sum + row.userCount, 0);
                     return (
                       <li key={group} className="b4-group" data-out={filtered && group !== phase ? "" : undefined}>
                         <span className="b4-group-name">
                           {named(group)}
                           <span className="b4-muted">
-                            {rows.length === 0 ? " · 不占月份" : nonZeroMonths > 1 ? ` · ${rows.reduce((sum, row) => sum + row.userCount, 0).toLocaleString()} 人` : ""}
+                            {rows.length === 0 ? " · 不占月份" : nonZeroMonths > 1 && subtotal !== total ? ` · ${subtotal.toLocaleString()} 人` : ""}
                           </span>
                         </span>
                         {rows.length > 0 && (
