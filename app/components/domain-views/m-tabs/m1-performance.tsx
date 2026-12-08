@@ -4,8 +4,8 @@
  * 只认 perf-view.tsx 的显示形状；数据投影见 perf-wiring.ts。
  */
 import type { ReactNode } from "react";
-import { ArrowDownToLine, ArrowUpFromLine, BarChart3, ListChecks, Scale, UserCheck } from "lucide-react";
-import { ListTime, BlockState, Button, Cell, Drawer, Explain, Fact, Facts, Fold, Panel, Stat, StatBand, Table, Td, Th, Tr } from "@/app/components/rd";
+import { BarChart3, ListChecks } from "lucide-react";
+import { ListTime, BlockState, Button, Cell, Drawer, Explain, Fact, Facts, Fold, ListBand, Panel, Table, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { amountDisplay } from "@/lib/format";
 import { perfCountText, perfNote, perfObservedText, perfText, type PerfCount, type PerfEvents, type PerfValue, type PeriodPerf } from "./perf-view";
@@ -34,7 +34,7 @@ export function PeriodPerfPanel({ perf, month, asOf, monthControl, onDetail, sta
   onDetail?: () => void;
 }) {
   const ready = "totals" in perf;
-  return <Panel title="期间业绩" icon={BarChart3} tone="role-1" className="m1-perf-panel"
+  return <Panel title="期间业绩" className="m1-perf-panel"
     explain="按所选月份里发生的入金和提现算。只算 USDT，越南盾只在导出文件里作参考。"
     sub={<>{[month, "USDT"].filter(Boolean).join(" · ")}{asOf && <> · 截至 <ListTime value={asOf} />（{businessZone().label}）</>}</>}
     actions={<div className="m1-perf-actions">{monthControl}{ready && onDetail && <Button icon={<ListChecks size={14} aria-hidden />} loading={detail?.loading} loadingText="正在加载…" onClick={onDetail}>业绩明细</Button>}</div>}>
@@ -43,17 +43,12 @@ export function PeriodPerfPanel({ perf, month, asOf, monthControl, onDetail, sta
       : status ? <BlockState state="error" title={status.title ?? "期间业绩加载失败"} detail={status.error} onRetry={status.onRetry} />
       : !ready ? <BlockState state="empty" title={perf.unavailable} detail="名下客户和其他统计照常看。" /> : <>
       {detail?.error && <BlockState state="error" compact title="业绩额明细加载失败" detail={detail.error} onRetry={onDetail} />}
-      <StatBand label="期间业绩">
-        <Stat lead label="业绩额 = 客户入金 − 客户提现" icon={Scale} tone="role-other" value={statValue(perf.totals.amount)} unit={statUnit(perf.totals.amount, "USDT")}
-          sub={perfObservedText(perf.totals.amount, " USDT") ?? (perf.totals.amount.state === "unavailable" ? perf.totals.amount.reason : undefined)} explain={AMOUNT_EXPLAIN} onOpen={onDetail} openLabel="查看业绩额明细" />
-        <Stat label="客户入金" icon={ArrowDownToLine} tone="role-2" value={statValue(perf.totals.inflow)} unit={statUnit(perf.totals.inflow, "USDT")}
-          sub={perf.totals.inflow.state === "partial" && perf.totals.inflow.observed !== null ? `已核 ${perfText({ state: "complete", value: perf.totals.inflow.observed })} USDT` : undefined} explain="链上和越南银行卡充值到账，加合格的购机直接付款（按商品价）。" />
-        <Stat label="客户提现" icon={ArrowUpFromLine} tone="role-4" value={statValue(perf.totals.withdrawal)} unit={statUnit(perf.totals.withdrawal, "USDT")}
-          sub={perf.totals.withdrawal.state === "partial" && perf.totals.withdrawal.observed !== null ? `已核 ${perfText({ state: "complete", value: perf.totals.withdrawal.observed })} USDT` : undefined} explain="提现成功时钱包实际扣掉的金额，含手续费；处理中、失败、被拒的不扣。" />
-        <Stat label="期间首充" icon={UserCheck} tone="role-3" value={perfCountText(perf.first)} unit={perf.first.state === "complete" ? "人" : undefined}
-          sub={perf.first.state === "complete" ? perf.firstSplit && `充值 ${perf.firstSplit.deposits} · 购机 ${perf.firstSplit.purchases}` : perf.first.state === "partial" ? perf.first.missing : perf.first.reason}
-          explain={<><p>成功充值或合格付费购机，含直付；每位客户只算第一次。</p><dl className="m1-perf-pop-rows"><div><dt>算</dt><dd>链上、越南银行卡充值到账；用余额或直接付款买设备，含试用转正</dd></div><div><dt>不算</dt><dd>赠送的设备、免费或零价设备、还在核对的付款</dd></div></dl></>} />
-      </StatBand>
+      <ListBand className="m1-inset-band" label="期间业绩" mode="summary" items={[
+        { key: "amount", label: "业绩额 = 客户入金 − 客户提现", dot: "all", value: statValue(perf.totals.amount), unit: statUnit(perf.totals.amount, "USDT"), sub: perfObservedText(perf.totals.amount, " USDT") ?? (perf.totals.amount.state === "unavailable" ? perf.totals.amount.reason : undefined), explain: { label: "业绩额的说明", content: AMOUNT_EXPLAIN }, onSelect: onDetail, openLabel: "查看业绩额明细" },
+        { key: "inflow", label: "客户入金", dot: "ok", value: statValue(perf.totals.inflow), unit: statUnit(perf.totals.inflow, "USDT"), sub: perf.totals.inflow.state === "partial" && perf.totals.inflow.observed !== null ? `已核 ${perfText({ state: "complete", value: perf.totals.inflow.observed })} USDT` : undefined, explain: { label: "客户入金的说明", content: "链上和越南银行卡充值到账，加合格的购机直接付款（按商品价）。" } },
+        { key: "withdrawal", label: "客户提现", dot: "danger", value: statValue(perf.totals.withdrawal), unit: statUnit(perf.totals.withdrawal, "USDT"), sub: perf.totals.withdrawal.state === "partial" && perf.totals.withdrawal.observed !== null ? `已核 ${perfText({ state: "complete", value: perf.totals.withdrawal.observed })} USDT` : undefined, explain: { label: "客户提现的说明", content: "提现成功时钱包实际扣掉的金额，含手续费；处理中、失败、被拒的不扣。" } },
+        { key: "first", label: "期间首充", dot: "neutral", value: perfCountText(perf.first), unit: perf.first.state === "complete" ? "人" : undefined, sub: perf.first.state === "complete" ? perf.firstSplit && `充值 ${perf.firstSplit.deposits} · 购机 ${perf.firstSplit.purchases}` : perf.first.state === "partial" ? perf.first.missing : perf.first.reason, explain: { label: "期间首充的说明", content: <><p>成功充值或合格付费购机，含直付；每位客户只算第一次。</p><dl className="m1-perf-pop-rows"><div><dt>算</dt><dd>链上、越南银行卡充值到账；用余额或直接付款买设备，含试用转正</dd></div><div><dt>不算</dt><dd>赠送的设备、免费或零价设备、还在核对的付款</dd></div></dl></> } },
+      ]} />
       {/* 一个视图只露一个主列表（DP-67）：入金、提现构成放进默认展开的折叠。 */}
       <Fold title="入金和提现构成" summary={breakSummary(perf)} defaultOpen={![perf.totals.inflow, perf.totals.withdrawal].every(value => value.state === "unavailable")}>
       <div className="m1-perf-break">

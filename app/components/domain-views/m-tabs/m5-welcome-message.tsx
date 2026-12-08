@@ -352,7 +352,7 @@ export function M5WelcomeMessage({ permission, onSummary, readRef }: { readRef: 
           setReleasing(false);
           toast(released ? M_RELEASED_TEXT : "这条记录刚有变化，没有解除，请看最新状态。", released ? "success" : "warn");
         }} />}
-      <Panel icon={MessageCircleHeart} tone="role-3" title="新用户欢迎语" sub={current && !readUnavailable ? `第 ${current.version} 版` : undefined}
+      <Panel title="新用户欢迎语" sub={current && !readUnavailable ? `第 ${current.version} 版` : undefined}
         explain="新用户注册后在客服对话里收到的第一条消息：已经有专属客服的以这位客服的名义发，还没有的显示「待分配」。用户语言是中文收中文、越南语收越南语，其他语言都收英语。">
         {permission !== "superadmin" && <Notice tone="neutral">只有超级管理员能改欢迎语，你现在只能查看。</Notice>}
         {loading && !current && <BlockState state="loading" title="正在加载欢迎语…" />}

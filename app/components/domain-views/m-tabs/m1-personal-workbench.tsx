@@ -35,7 +35,7 @@ import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotBadge, RobotNamed } from "../
 import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { PaymentSecurityDetail, type PaymentSecurityFrame } from "@/app/components/payment-security/payment-security-card";
-import { ListTime, BlockState, Button, Cell, Change, Check, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatBand, Stat, StatusTag, Table, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Change, Check, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, ListBand, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatusTag, Table, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
 import { COUNTS_FAILED_REASON, CountsFacts, InviterCell, InviterValue, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
@@ -635,9 +635,18 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       {/* 结果未知只在页面上方的恢复面板说（OP-93 第 1 项写原操作和时间），结论句照常说待办，不再写一遍（DT-12）。 */}
       <Conclusion state={todoTotal === null ? "unknown" : "neutral"} icon={todoTotal ? ListChecks : undefined} hint={overview?.counts.waitingReplyCustomers ? "先打开待回复客户，继续处理会话。" : "从下方客户卡开始联系。"} explain="待办客户数按人算，一位客户有几类待办也只算一次；三类待办会重叠，不能相加。">{todoTotal === null ? "待办客户暂未读到" : todoTotal ? `有 ${todoTotal} 位待办客户` : "当前没有待办客户"}</Conclusion>
       {overviewError && <BlockState state="error" compact title={overviewError} onRetry={() => setRowsRefresh(n => n + 1)} />}
-      <StatBand label="今日服务待办"><Stat label="待办客户" value={todoTotal ?? "—"} unit="位" lead icon={Users} onOpen={() => showCustomers("TODO")} explain="按客户算的待办总数，同一客户只算一次。" />
-        {([ ["waitingReplyCustomers", "待专属客服回复", "WAITING_REPLY", MessageSquare], ["firstContactCustomers", "首次待联系", "FIRST_CONTACT", UserRoundPlus], ["dueMaintenanceCustomers", "待维护", "DUE", Clock3] ] as const).map(([key, label, target, icon]) => <Stat key={key} label={label} value={overviewLoading ? "—" : overview?.counts[key] ?? "—"} unit="位" icon={icon} onOpen={() => showCustomers(target)} explain={key === "waitingReplyCustomers" ? "已读不会清除待回复，须由专属客服回复。" : key === "firstContactCustomers" ? "按当前绑定识别首次待联系。" : "需要主动联系的客户；暂停维护的客户不计入。"} />)}
-      </StatBand>
+      <ListBand label="今日服务待办" mode="summary" items={[
+        { key: "todo", label: "待办客户", dot: todoTotal ? "warn" : "neutral", value: todoTotal ?? "—", unit: "位", onSelect: () => showCustomers("TODO"), explain: { label: "待办客户的说明", content: "按客户算的待办总数，同一客户只算一次。" } },
+        ...([["waitingReplyCustomers", "待专属客服回复", "WAITING_REPLY", "warn"], ["firstContactCustomers", "首次待联系", "FIRST_CONTACT", "neutral"], ["dueMaintenanceCustomers", "待维护", "DUE", "neutral"]] as const).map(([key, label, target, dot]) => ({
+          key,
+          label,
+          dot,
+          value: overviewLoading ? "—" : overview?.counts[key] ?? "—",
+          unit: "位",
+          onSelect: () => showCustomers(target),
+          explain: { label: `${label}的说明`, content: key === "waitingReplyCustomers" ? "已读不会清除待回复，须由专属客服回复。" : key === "firstContactCustomers" ? "按当前绑定识别首次待联系。" : "需要主动联系的客户；暂停维护的客户不计入。" },
+        })),
+      ]} />
       {navigation}
       <Panel title="待办客户" sub={rows ? `展示 ${listRecords.length} / ${rows.total} 位 · ${businessZone().label}` : "尚未读取"} explain="按系统给的待办顺序排，待回复的客户在前。" actions={<Button size="sm" onClick={() => showCustomers("TODO")}>查看全部</Button>}>
         {listState ?? <ul className="m1-todo-cards">{listRecords.map(row => <li key={row.customerId}>

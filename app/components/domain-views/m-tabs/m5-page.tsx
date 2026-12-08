@@ -7,8 +7,8 @@
  */
 import { permName } from "@/lib/admin/rbac-labels";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Headset, MessageCircleHeart, MessageSquareText, RefreshCw, Route } from "lucide-react";
-import { BlockState, Button, Conclusion, Explain, Notice, PageHeader, PageTabs, Stat, StatBand, useTabIds } from "@/app/components/rd";
+import { RefreshCw } from "lucide-react";
+import { BlockState, Button, Conclusion, Explain, ListBand, Notice, PageHeader, PageTabs, useTabIds, type ListBandItem } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTime } from "@/lib/admin/business-time";
 import { M5Scripts, type M5ScriptsSummary } from "./m5-scripts";
 import { M5ServiceRules, type MSupportPermission } from "./m5-service-rules";
@@ -92,7 +92,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
 
   return edit.provide(
     <>
-      <PageHeader pageId="M5" title={title} summary={summary}
+      <PageHeader pageId="M5" align="summary" title={title} summary={summary}
         meta={<span className="rd-toolbar">
           {readAt && <span role="status">{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
           <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading || refreshing} onClick={refresh}>刷新</Button>
@@ -102,20 +102,52 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
       {permissionUnknown && <Notice tone="warn" action={<Button size="sm" onClick={() => void ctx.refreshContent()}>重试核对</Button>}>客服查看范围暂时没读到，对客操作和管理入口先不显示。</Notice>}
       {hasData && loadError && <Notice tone="danger" action={<Button size="sm" onClick={refresh}>重试</Button>}>客服中心有部分数据没同步成功，请稍后重试。</Notice>}
       {conclusion}
-      <StatBand label="服务规则与话术现状" fit={!manager}>
-        {manager && <Stat icon={Route} tone="role-3" label="新客户怎么分" value={rules.state !== "ready" ? "—" : auto ? "自动分配" : "主管分配"}
-          sub={policy.state === "ready" ? auto ? `等 ${policy.alert} 分钟没人接就提醒` : `提醒 ${policy.alert} 分钟 · 兜底 ${policy.fallback} 分钟` : undefined}
-          explain="首次咨询的分配方式、提醒和兜底时长。点这一格看完整流程。" onOpen={() => setTab("rules")} openLabel="看分配规则" />}
-        {manager && <Stat icon={Headset} tone="role-3" label="开放接待" value={agentsReady ? content.agentsOpen : "—"} unit={agentsReady ? "位" : undefined}
-          sub={agentsReady ? `暂停接新单 ${content.agentsBusy} · 共 ${content.agentsTotal} 位` : undefined}
-          explain="你能管的客服里开着接待的人数。暂停接新单的，自动分配、人工转接和主管随机分配都不会分给他；邀请来的新用户仍可能分给他。点这一格看客服名册。" onOpen={() => setTab("roster")} openLabel="看客服接待名册" />}
-        {manager && <Stat icon={MessageCircleHeart} tone="role-3" label="欢迎语最近修改" value={welcome.state !== "ready" ? "—" : welcomeDate ?? "无"}
-          sub={welcome.state === "ready" ? "只影响之后注册的用户" : undefined}
-          explain="新用户注册后收到的第一条消息，中文、英语、越南语各一份。点这一格看内容。" onOpen={() => setTab("welcome")} openLabel="看欢迎语" />}
-        <Stat icon={MessageSquareText} tone="role-2" label="客服能选的话术和模板" value={contentReady ? content.published : "—"} unit={contentReady ? "条" : undefined}
-          sub={contentReady ? `草稿 ${content.draft} · 已归档 ${content.archived}` : undefined}
-          explain="已发布的话术和即时回复模板，客服在专属会话里能选，草稿和归档的不能。点这一格看列表。" onOpen={() => setTab("content")} openLabel="看话术与模板" />
-      </StatBand>
+      <ListBand label="服务规则与话术现状" mode="summary" items={[
+        ...(manager ? [
+          {
+            key: "rules",
+            label: "新客户怎么分",
+            dot: "all",
+            value: rules.state !== "ready" ? "—" : auto ? "自动分配" : "主管分配",
+            sub: policy.state === "ready" ? auto ? `等 ${policy.alert} 分钟没人接就提醒` : `提醒 ${policy.alert} 分钟 · 兜底 ${policy.fallback} 分钟` : undefined,
+            explain: { label: "新客户怎么分的说明", content: "首次咨询的分配方式、提醒和兜底时长。点这一格看完整流程。" },
+            onSelect: () => setTab("rules"),
+            openLabel: "看分配规则",
+          } as ListBandItem,
+          {
+            key: "roster",
+            label: "开放接待",
+            dot: "ok",
+            value: agentsReady ? content.agentsOpen : "—",
+            unit: agentsReady ? "位" : undefined,
+            sub: agentsReady ? `暂停接新单 ${content.agentsBusy} · 共 ${content.agentsTotal} 位` : undefined,
+            explain: { label: "开放接待的说明", content: "你能管的客服里开着接待的人数。暂停接新单的，自动分配、人工转接和主管随机分配都不会分给他；邀请来的新用户仍可能分给他。点这一格看客服名册。" },
+            onSelect: () => setTab("roster"),
+            openLabel: "看客服接待名册",
+          } as ListBandItem,
+          {
+            key: "welcome",
+            label: "欢迎语最近修改",
+            dot: "neutral",
+            value: welcome.state !== "ready" ? "—" : welcomeDate ?? "无",
+            sub: welcome.state === "ready" ? "只影响之后注册的用户" : undefined,
+            explain: { label: "欢迎语最近修改的说明", content: "新用户注册后收到的第一条消息，中文、英语、越南语各一份。点这一格看内容。" },
+            onSelect: () => setTab("welcome"),
+            openLabel: "看欢迎语",
+          } as ListBandItem,
+        ] : []),
+        {
+          key: "content",
+          label: "客服能选的话术和模板",
+          dot: "ok",
+          value: contentReady ? content.published : "—",
+          unit: contentReady ? "条" : undefined,
+          sub: contentReady ? `草稿 ${content.draft} · 已归档 ${content.archived}` : undefined,
+          explain: { label: "客服能选的话术和模板的说明", content: "已发布的话术和即时回复模板，客服在专属会话里能选，草稿和归档的不能。点这一格看列表。" },
+          onSelect: () => setTab("content"),
+          openLabel: "看话术与模板",
+        } as ListBandItem,
+      ]} />
 
       <PageTabs label="服务规则与话术内容" ids={ids} value={shownTab} onChange={setTab} items={[
         ...(manager ? [

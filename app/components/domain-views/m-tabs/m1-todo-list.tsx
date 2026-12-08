@@ -11,7 +11,7 @@ import { businessZone, parseBusinessTime } from "@/lib/admin/business-time";
 import { durationText } from "./m1-live-service";
 import { SupportAvatar } from "./support-avatar";
 import { gapped, useEvenGaps } from "../even-gaps";
-import { AdvisorName, advisorFullText } from "@/app/components/support-advisor-view";
+import { AdvisorCell } from "@/app/components/support-advisor-view";
 import { InviterCell, type InviterView } from "@/app/components/invitation/invitation-view";
 
 /** 待办原因筛选：全部待办和三种原因，取值就是接口的 filter。 */
@@ -177,7 +177,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
   // 列宽和间隙（ST-75）：各列收到内容宽，余下的宽度平分到列间隙；表出现、换行数据时重新量。
   useEvenGaps("m1-todo-table", [list?.rows, list === null]);
   const sub = <>{scopeText(props.scope)}{ready && ready.rows.length > 0 && <>{filter === "WAITING_REPLY" ? "" : " · 待回复在前"} · {asOf(ready.evaluatedAt)}</>}</>;
-  return <Panel className="m1-todo" icon={Users} tone="role-3" title="待跟进客户" sub={sub} explainLabel="待跟进客户的说明"
+  return <Panel className="m1-todo" title="待跟进客户" sub={sub} explainLabel="待跟进客户的说明"
     explain="一位客户只算一次、占一行。不带筛选时和今日概览用同一范围，各自刷新。待回复的排在前面。">
     <FilterBar onSubmit={props.onSubmit} querying={props.querying} onClear={props.onClear} canClear={props.canClear} moreCount={props.moreCount} applied={props.applied}
       // 「条件未应用」由共用筛选条放在「查询」旁（ST-18）。
@@ -216,7 +216,7 @@ export function M1TodoPanel(props: TodoPanelProps) {
         ])}</Tr></thead>
         <tbody>{list.rows === null ? <TableLoading columns={11} rows={Math.min(props.pageSize, 10)} /> : list.rows.map(row => <Tr key={row.customerId} selected={row.customerId === props.selectedId} onOpen={() => props.onProfile(row)}>{gapped("td", [
           <Td key="customer"><span className="m1-todo-customer"><SupportAvatar name={row.name} path={row.avatarPath} size={28} /><Cell title={row.name + " · " + row.customerCode} main={row.name} sub={<span className="m-user-code">{row.customerCode}</span>} /></span></Td>,
-          <Td key="agent" className="m1-todo-col-agent">{row.agentName ? <Cell title={advisorFullText(row.agentName, row.agentAccount)} main={<AdvisorName clip name={row.agentName} account={row.agentAccount} />} /> : <span className="rd-weak">—</span>}</Td>,
+          <Td key="agent" className="m1-todo-col-agent">{row.agentName ? <AdvisorCell name={row.agentName} account={row.agentAccount} /> : <span className="rd-weak">—</span>}</Td>,
           <Td key="inviter" className="m1-todo-col-inviter"><InviterCell view={row.inviter} /></Td>,
           <Td key="reasons" className="m1-todo-col-reasons"><TodoReasons row={row} quietReply={filter === "WAITING_REPLY"} /></Td>,
           <Td key="login"><ListTime value={row.lastLoginAt} /></Td>,
