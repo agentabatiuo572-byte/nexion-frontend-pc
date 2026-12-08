@@ -153,7 +153,7 @@ export type HomeBusinessData = {
   withdrawals?: HomeMoneyFlow;
   net?: { amount: string | null; previous: string | null; previousUnavailable?: string };
   sales?: { available: boolean; amount: string | null; previous: string | null; reason?: string; previousUnavailable?: string; orders: number | null; average: string | null; refunds: string | null };
-  registrations?: { count: number; previous: number | null; firstDeposit: number; firstPurchase: number; cumulative: number };
+  registrations?: { count: number; previous: number | null; firstDeposit: number; firstPurchase: number; cumulative: number; byClient?: { ios: number; android: number; h5: number; appUnknown: number; unknown: number } };
   active?: { available: boolean; count: number | null; previous: number | null };
 };
 
@@ -308,6 +308,12 @@ export function HomeBusiness({ period, onPeriodChange, switchable, data, loading
         {!reg ? <span className="hm-cnote">{DENIED}</span> : (
           <>
             <Count n={reg.count} unit="人" size="n28" />
+            {reg.byClient && reg.count > 0 && (
+              <span className="hm-kpi-split">
+                {([["ios", "iOS"], ["android", "Android"], ["h5", "H5"], ["appUnknown", "App（系统未知）"], ["unknown", "来源未知"]] as const)
+                  .filter(([key]) => reg.byClient![key] > 0).map(([key, label]) => `${label} ${fmtNum(reg.byClient![key])}`).join(" · ")}
+              </span>
+            )}
             <span className="hm-kpi-ft"><span>{prevShort(prevLabel, reg.previous, "人")}</span><Delta cur={reg.count} prev={reg.previous} prevLabel={prevLabel} unit="人" prevShown /></span>
           </>
         )}

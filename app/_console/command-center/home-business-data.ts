@@ -53,6 +53,7 @@ export function homeBusinessData(summary: B0BusinessSummary, today: B0BusinessSu
       cumulative: registrations.cumulativeCount,
       firstDeposit: registrations.firstDepositCount,
       firstPurchase: registrations.firstPurchaseCount,
+      byClient: registrations.byClient,
     },
     active: activeUsers && { available: activeUsers.available, count: activeUsers.count, previous: activeUsers.previousCount },
   };

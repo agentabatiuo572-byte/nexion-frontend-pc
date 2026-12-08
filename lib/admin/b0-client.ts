@@ -83,7 +83,8 @@ export type B0BusinessSummary = {
     deposits?: MoneyBlock; withdrawals?: MoneyBlock; netDeposits?: MoneyBlock; sales?: MoneyBlock;
     registrations?: { count: number; previousCount: number | null; cumulativeCount: number;
       firstDepositCount: number; previousFirstDepositCount: number | null; firstPurchaseCount: number; previousFirstPurchaseCount: number | null;
-      trendGranularity: "day" | "week" | "month"; trend: { from: string; count: number }[] };
+      trendGranularity: "day" | "week" | "month"; trend: { from: string; count: number }[];
+      byClient?: { ios: number; android: number; h5: number; appUnknown: number; unknown: number } };
     activeUsers?: { available: boolean; count: number | null; previousCount: number | null; reason?: string;
       devices?: { online: number; abnormal: number; asOf: string } };
   };
@@ -133,6 +134,12 @@ export async function fetchB0BusinessSummary(period: B0SummaryPeriod, registrati
       firstDepositCount: count(r.firstDepositCount), previousFirstDepositCount: r.previousFirstDepositCount === null ? null : count(r.previousFirstDepositCount),
       firstPurchaseCount: count(r.firstPurchaseCount), previousFirstPurchaseCount: r.previousFirstPurchaseCount === null ? null : count(r.previousFirstPurchaseCount),
       trendGranularity: r.trendGranularity as "day" | "week" | "month", trend };
+    if (r.byClient !== undefined) {
+      const b = row(r.byClient);
+      const byClient = { ios: count(b.ios, "byClient.ios"), android: count(b.android, "byClient.android"), h5: count(b.h5, "byClient.h5"), appUnknown: count(b.appUnknown, "byClient.appUnknown"), unknown: count(b.unknown, "byClient.unknown") };
+      // B265 §8：五项之和等于显示的 count 才用；对不上时不显示拆分（PRD B0）
+      if (byClient.ios + byClient.android + byClient.h5 + byClient.appUnknown + byClient.unknown === blocks.registrations.count) blocks.registrations.byClient = byClient;
+    }
   }
   if (source.activeUsers !== undefined) {
     const r = row(source.activeUsers);
