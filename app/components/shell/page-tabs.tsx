@@ -161,13 +161,14 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
     const el = scrollRef.current;
     const tab = key ? el?.querySelector<HTMLElement>(`.rd-ptab[data-key="${CSS.escape(key)}"]`) : null;
     if (!el || !tab) return;
-    const list = el.firstElementChild as HTMLElement;
-    list.style.paddingRight = "";
     const left = tab.offsetLeft;
     const right = left + tab.offsetWidth;
     if (left < el.scrollLeft + FADE) el.scrollLeft = Math.max(0, left - FADE);
     else if (right > el.scrollLeft + el.clientWidth - FADE) {
-      // 往右滚时，左边停在两个标签的交界：渐隐里只落前一个标签的 × 那一列，不切到字（S-10）。滚到头还不够时列表尾部补一点空。
+      // 往右滚时，左边停在两个标签的交界：渐隐里只落前一个标签的 × 那一列，不切到字（S-10）。滚到头还不够时列表尾部补一点空；
+      // 只在这里重算，当前标签已经看得见时不动它，免得列表变短、条子跳一下。
+      const list = el.firstElementChild as HTMLElement;
+      list.style.paddingRight = "";
       const need = right - el.clientWidth + FADE;
       const to = [...list.children].map((item) => (item as HTMLElement).offsetLeft - FADE).find((start) => start >= need) ?? need;
       list.style.paddingRight = `${Math.max(0, to + el.clientWidth - el.scrollWidth)}px`;
