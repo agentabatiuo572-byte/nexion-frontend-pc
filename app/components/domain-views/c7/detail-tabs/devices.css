@@ -24,3 +24,8 @@
 .c7-devices-result-line { margin: 0; color: var(--rd-text-2); }
 /* 补历史收益完成是成定局的结果，标题前用成功的绿图标底（画板 07 ⑤）；Modal 的 tone 只有灰和红，这里就地换成 ok 的图标底令牌。 */
 .rd-modal.c7-devices-result .rd-modal-head .rd-tile { --tone-tile: var(--rd-ok-tile); --tone-tile-ink: var(--rd-ok-tile-ink); }
+/* 补历史收益被拒时「已入账部分」（R8C2-04）：小标题是分组辅助（VS-104），下面是结果面板同一组 Fact 行；确认框里和待确认条里同一个样子。 */
+.c7-backfill-credited { display: grid; gap: var(--rd-space-2); }
+.c7-backfill-credited-title { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
+/* 待确认条里和行下面的技术信息对齐（同 .fund-row-detail 的左缩进）。 */
+.fund-row > .c7-backfill-credited { margin: 0 0 var(--rd-space-2) 18px; }

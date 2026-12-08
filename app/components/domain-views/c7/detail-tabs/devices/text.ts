@@ -83,9 +83,14 @@ export const C7_DEVICES_TEXT = {
   backfillRejected: (reason: string, days: number, creditedDays?: number) => {
     const line = `原因：${reason.replace(/[。！？]$/, "")}。`;
     if (creditedDays === 0) return `${line}这次没有入账。`;
-    if (creditedDays === undefined) return `${line}已入账的日期以操作记录为准。`;
+    if (creditedDays === undefined) return `${line}已入账的部分以操作记录为准。`;
     return `${line}被拒前已补的日期会保留，再确认只补剩下的日期。已保留你填的 ${days} 天。`;
   },
+  /** 补：直接被拒时框里错误的标题，按业务结果写（OP-90）；读到 creditedDays 为 0 时用「没有补历史收益」。 */
+  backfillPartial: "只补了一部分",
+  backfillRefused: "补历史收益被拒绝了",
+  /** 补：被拒前已入账的部分（R8C2-04），下面是结果面板同一组 Fact 行。 */
+  creditedPart: "已入账部分",
   backfillDevices: (running: number) => `${running} 台运行中`,
   daysField: "补多少天",
   unitDay: "天",

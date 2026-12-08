@@ -6,7 +6,7 @@
  */
 import { useEffect, useRef, useState } from "react";
 import { CircleCheck, Server } from "lucide-react";
-import { Button, Check, CheckGroup, Drawer, Fact, Facts, Field, Input, Modal, Notice, NumberInput, Select } from "@/app/components/rd";
+import { Button, Check, CheckGroup, Drawer, Field, Input, Modal, Notice, NumberInput, Select } from "@/app/components/rd";
 import { LeaveDialog, useLeaveGuard } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { amountDisplay } from "@/lib/format";
 import {
@@ -19,6 +19,7 @@ import { C7Confirm, C7RobotName, type C7ConfirmError, type C7ConfirmPhase } from
 import { C7_TEXT } from "../../c7-text";
 import { toast } from "@/lib/store/ui";
 import { C7_DEVICES_TEXT as T } from "./text";
+import { C7BackfillCredited, C7BackfillFacts } from "./backfill-facts";
 
 interface DialogProps {
   detail: RobotDetail;
@@ -224,7 +225,8 @@ export function C7BackfillConfirm({ detail, running, returnFocus, writeBlocked, 
           onRejected: async (code, message, summary) => {
             const refreshed = await onRefresh();
             const line = T.backfillRejected(message ?? formatAdminApiError(code, "", "write"), value, summary?.creditedDays);
-            return c7CommandError(code, summary?.creditedDays === 0 ? title : T.backfill, refreshed ? line : `${line}${C7_TEXT.staleContinue}`);
+            const outcome = !summary ? T.backfillRefused : summary.creditedDays === 0 ? title : T.backfillPartial;
+            return { ...c7CommandError(code, outcome, refreshed ? line : `${line}${C7_TEXT.staleContinue}`), detail: <C7BackfillCredited result={summary} /> };
           },
         });
       }}>
@@ -238,18 +240,11 @@ export function C7BackfillConfirm({ detail, running, returnFocus, writeBlocked, 
 
 /** 补历史收益完成（画板 07 ⑤）：成定局的结果面板，写清补了几天、跳过几天、补了多少、上级拿了多少。 */
 export function C7BackfillResult({ result, onClose }: { result: RobotBackfillResult; onClose: () => void }) {
-  const referral = Number(result.referralUsdt) === 0 && Number(result.referralUvt) === 0
-    ? T.referralNone : T.referral(amountDisplay(result.referralUsdt), amountDisplay(result.referralUvt));
   return (
     <Modal className="c7-devices-result" title={T.resultTitle} icon={CircleCheck} onClose={onClose}
       footer={<Button variant="primary" onClick={onClose}>{T.gotIt}</Button>}>
       <p className="c7-devices-result-line">{T.resultNoPush}</p>
-      <Facts>
-        <Fact k={T.credited} lead unit={T.unitDay}>{String(result.creditedDays)}</Fact>
-        <Fact k={T.skipped}>{`${result.skippedDays} ${T.unitDay}`}</Fact>
-        <Fact k={T.toBalance}>{`${amountDisplay(result.usdt)} USDT · ${amountDisplay(result.uvt)} UVT`}</Fact>
-        <Fact k={T.toSponsor}>{referral}</Fact>
-      </Facts>
+      <C7BackfillFacts result={result} lead />
     </Modal>
   );
 }

@@ -110,6 +110,8 @@ type Observation = {
   reopenMissing?: true;
   detailHref?: string;
   createUnmatched?: true;
+  /** 补历史收益被拒时回执带回的汇总，只给待确认条显示「已入账部分」。 */
+  backfillSummary?: api.RobotBackfillResult;
 };
 const observations = new Map<string, Observation>();
 registerC7CreateUnmatched((key) => {
@@ -363,7 +365,8 @@ export async function queryC7Command(original: C7Original, readback?: Readback, 
           else await readback?.(original);
         } catch { /* The receipt still establishes the rejection if its readback fails. */ }
         forget(original);
-        observe("rejected", line ?? reason);
+        observations.set(key, { original, state: "rejected", line: line ?? reason, backfillSummary: receipt.backfillSummary });
+        publish();
         break;
       }
       case "FAILED":

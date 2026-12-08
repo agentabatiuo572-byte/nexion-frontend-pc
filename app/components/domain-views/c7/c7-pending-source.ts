@@ -85,7 +85,7 @@ export function useC7PendingItems(scope: C7PendingScope, {
         needsReadback: original.review === "succeeded",
       });
     } else if (observation?.state === "rejected") {
-      items.push({ ...base, state: "rejected", line: observation.line ?? "", reopenMissing: observation.reopenMissing });
+      items.push({ ...base, state: "rejected", line: observation.line ?? "", reopenMissing: observation.reopenMissing, backfillSummary: observation.backfillSummary });
       if (observation.detailHref && scope.page !== "detail") links[key] = observation.detailHref;
     } else if (observation?.state === "not-found") {
       if (isRetryExpired(original)) items.push({ ...base, state: "expired", ...(original.kind === "CREATE" ? { line: EXPIRED_CREATE } : {}) });
