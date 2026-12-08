@@ -250,7 +250,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
     {scopeReady && error && !busy && <BlockState state="error" title="这个范围的条款没读到" detail={error} onRetry={() => void refresh()} />}
 
     {scopeReady && !error && !busy && <>
-      <Panel title="当前生效版本" icon={Scale} tone="role-2" actions={published ? <>
+      <Panel title="当前生效版本" actions={published ? <>
         <Button size="sm" onClick={() => leaveEditor(() => setViewing(published.id))}>查看全文</Button>
         {canPublish && <MoreMenu items={[{ key: "revoke", label: "撤回", danger: true, disabledReason: writeBlocked, onSelect: () => leaveEditor(() => revoke(published)) }]} />}
       </> : undefined}>
@@ -261,7 +261,7 @@ export function LegalTab({ ctx, writes, canWrite, canPublish, nonce, focus, onHe
         </Facts> : <p className="rd-note">当前范围没有已发布版本</p>}
       </Panel>
 
-      <Panel title="草稿" icon={FilePen} tone="role-1" flush={drafts.length > 0} actions={canWrite ? <Button variant="primary" size="sm" disabledReason={writeBlocked} onClick={() => void newDraft()}>新建草稿</Button> : undefined}>
+      <Panel title="草稿" flush={drafts.length > 0} actions={canWrite ? <Button variant="primary" size="sm" disabledReason={writeBlocked} onClick={() => void newDraft()}>新建草稿</Button> : undefined}>
         {drafts.length ? (
           <Table label="法律条款草稿">
             <thead><tr><Th>版本</Th><Th>标题</Th><Th>生效时间（{businessZone().label}）</Th><Th align="right">操作</Th></tr></thead>

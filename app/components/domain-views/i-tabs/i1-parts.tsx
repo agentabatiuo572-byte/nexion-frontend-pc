@@ -140,7 +140,7 @@ export function PositionCard({ title, sub, statusTag, surface, copies, problem, 
   onOpenExperiment: (id: string) => void;
 }) {
   return (
-    <Panel className="i1-pos" title={title} sub={sub} icon={MapPin} tone="role-2" headingLevel={3}
+    <Panel className="i1-pos" title={title} sub={sub} headingLevel={3}
       actions={<>{statusTag}{menu && menu.length > 0 && <MoreMenu label="位置操作" items={menu} />}</>}>
       {problem}
       {copies.length === 0 && <div className="i1-pos-empty">{empty}</div>}
@@ -206,7 +206,7 @@ export function ExperimentCard({ id, title, sub, state, variants, impressions, c
   const axis = niceMax(maxCvr);
   const ticks = [{ value: 0, text: "0" }, { value: axis, text: `${axis}%` }];
   return (
-    <Panel id={`i1-exp-${id}`} className="i1-exp" data-selected={selected ? "" : undefined} title={title} sub={sub} icon={FlaskConical} tone="role-3" headingLevel={3}
+    <Panel id={`i1-exp-${id}`} className="i1-exp" data-selected={selected ? "" : undefined} title={title} sub={sub} headingLevel={3}
       actions={<StatusTag tone={st.tone}>{st.text}</StatusTag>}>
       <div className="i1-variants" data-count={Math.min(variants.length, 4)}>
         {variants.map((variant) => {

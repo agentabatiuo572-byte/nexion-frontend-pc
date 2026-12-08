@@ -15,8 +15,8 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Ban, Database, Eye, FileText, History, Pencil, Percent, Plus, Power, PowerOff, Radio, RefreshCw, RotateCcw, Send, Shuffle, Timer, Trash2 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, MoreMenu, Notice,
-  ListTime,
-  PageHeader, PageTabs, Pager, Panel, SegmentBar, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, DiffList, useTabIds,
+  ListBand, ListTime,
+  PageHeader, PageTabs, Pager, Panel, SegmentBar, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, DiffList, useTabIds,
 } from "@/app/components/rd";
 import { PaginationExemptionList, useDataListPager } from "../design-kit";
 import {
@@ -1042,7 +1042,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
   const ctrComparable = Number.isFinite(ctrValue) && Number.isFinite(ctrTargetValue);
 
   const header = (
-    <PageHeader pageId="I2" title="消息推送" summary="管发到 App 消息通知里的业务推送。"
+    <PageHeader pageId="I2" align="summary" title="消息推送" summary="管发到 App 消息通知里的业务推送。"
       readOnly={!canWriteI2 ? `你只能查看；修改需要「${permName("content_i2_write")}」权限` : undefined}
       meta={<span className="rd-toolbar">
         {readAt ? <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span> : null}
@@ -1173,17 +1173,12 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
     </Conclusion>;
 
   const stats = (
-    <StatBand label="推送概况">
-      <Stat tone="role-2" icon={Radio} label="已启用频道" value={String(onlineCount)} unit="个" sub={`共 ${novas.length} 个 · 已停用 ${novas.length - onlineCount} 个`}
-        explain="频道开关开着的个数，不代表一定发得出。" />
-      <Stat tone="role-2" icon={Send} label="今日真实动态" value={String(dailySocialRecords)} unit="条" sub="只数真实动态频道"
-        explain={`真实动态频道今天（业务日，${businessZone().label}）已发出的通知条数；不含其他频道，也不代表都到了用户手机的系统推送。`} />
-      <Stat tone="role-3" icon={History} label="投递批次（累计）" value={String(recentSocialDispatches)} unit="次" sub="近 7 天投递过的事件"
-        explain="最近 7 天投递过的真实事件，各自累计被投递的批次数之和，不只算这 7 天；一批可能发给很多人，不是人数。" />
-      <Stat tone="role-4" icon={Timer} label="频道点击率均值" value={ctrNumber} unit={ctrNumber === "—" ? undefined : "%"}
-        sub={ctrComparable ? `目标均值 ${ctrTargetValue}% · ${ctrValue > ctrTargetValue ? "已高于目标" : "未到目标"}` : "暂不能和目标比较"}
-        explain="各频道存下来的点击率取平均，不是按点击÷送达实时算的；目前没有查到点击后会更新这个值。" />
-    </StatBand>
+    <ListBand label="推送概况" items={[
+      { key: "online", label: "已启用频道", dot: "ok", value: String(onlineCount), unit: "个", sub: `共 ${novas.length} 个 · 已停用 ${novas.length - onlineCount} 个`, explain: { label: "已启用频道的口径", content: "频道开关开着的个数，不代表一定发得出。" } },
+      { key: "daily", label: "今日真实动态", dot: "progress", value: String(dailySocialRecords), unit: "条", sub: "只数真实动态频道", explain: { label: "今日真实动态的口径", content: `真实动态频道今天（业务日，${businessZone().label}）已发出的通知条数；不含其他频道，也不代表都到了用户手机的系统推送。` } },
+      { key: "dispatches", label: "投递批次（累计）", dot: "neutral", value: String(recentSocialDispatches), unit: "次", sub: "近 7 天投递过的事件", explain: { label: "投递批次（累计）的口径", content: "最近 7 天投递过的真实事件，各自累计被投递的批次数之和，不只算这 7 天；一批可能发给很多人，不是人数。" } },
+      { key: "ctr", label: "频道点击率均值", dot: "neutral", value: ctrNumber, unit: ctrNumber === "—" ? undefined : "%", sub: ctrComparable ? `目标均值 ${ctrTargetValue}% · ${ctrValue > ctrTargetValue ? "已高于目标" : "未到目标"}` : "暂不能和目标比较", explain: { label: "频道点击率均值的口径", content: "各频道存下来的点击率取平均，不是按点击÷送达实时算的；目前没有查到点击后会更新这个值。" } },
+    ]} />
   );
 
   // ── 频道卡 ──
@@ -1278,7 +1273,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
       {conclusion}
       {stats}
 
-      <Panel title="频道" icon={Radio} tone="role-2" sub={`${novas.length} 个 · 已启用 ${onlineCount} 个`}
+      <Panel title="频道" sub={`${novas.length} 个 · 已启用 ${onlineCount} 个`}
         explain={<>
           <p>每张卡是一个频道：什么事情触发、发给谁、多久找一次、同一个人隔多久才再收到一条。停用后不再生成新消息，已经发出的不撤回。</p>
           {PUSH && <p>{`近 7 天：${formatBusinessTimeCompact(PUSH.from, "—")} 到 ${formatBusinessTimeCompact(PUSH.to, "—")}（${businessZone().label}）这个频道发出的 App 内通知，发给一个人算 1 人次；不代表到了手机的系统推送。`}</p>}
@@ -1312,7 +1307,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
       <PageTabs ids={lowerIds} label="模板和真实动态素材" value={lower} onChange={setLower}
         items={[{ value: "templates", label: "消息模板" }, { value: "material", label: "真实动态素材" }]} />
       <div {...lowerIds.panel("templates")} hidden={lower !== "templates"} className="rd-tab-pane">
-      <Panel title="消息模板" icon={FileText} tone="role-4" sub={`${templatePager.total} 个 · 每个频道一个`}
+      <Panel title="消息模板" flush sub={`${templatePager.total} 个 · 每个频道一个`}
         explain="模板就是用户收到的标题和正文。英文和运营区域语言必填；草稿 → 发布 → 归档。点一行看三种语言并排和 App 里的样子。"
         actions={canWriteI2 ? <Button icon={<Plus size={14} aria-hidden />} disabledReason={editorOpening.blocked || newMutationReason || (templateChannelOptions.length === 0 ? "每个频道都有模板了；要换内容，先删掉旧模板" : undefined)} onClick={() => void newTpl()}>新建模板</Button> : undefined}>
         {retiredBrandChannels.length > 0 && <Notice tone="warn" title={`${retiredBrandChannels.length} 个频道的已发布模板里还有退役的品牌名，现在发不出去`}>
@@ -1351,7 +1346,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
 
       </div>
       <div {...lowerIds.panel("material")} hidden={lower !== "material"} className="rd-tab-pane">
-      <Panel title="事件概率" icon={Percent} tone="role-2" sub={`五类 · 合计 ${distTotal}%`}
+      <Panel title="事件概率" sub={`五类 · 合计 ${distTotal}%`}
         explain="只管「真实动态」频道：每次先按这组概率选一类，再从这一类有效的最近 100 条里随机取一条。某一类没有有效事件，就按其余几类的比例重新分。"
         actions={canWriteI2 ? <Button icon={<Percent size={14} aria-hidden />} disabledReason={editorOpening.blocked || lockReason("distribution") || (SOCIAL_DIST.length === 0 ? "没有读到五类概率" : undefined)} onClick={openDistDrawer}>调整概率</Button> : undefined}>
         {SOCIAL_DIST.length === 0
@@ -1362,7 +1357,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
           </div>}
       </Panel>
 
-      <Panel title="真实事件" icon={Database} tone="role-3" sub={eventReadable ? `${visibleEventTotal} 条${eventFiltered ? "（已筛选）" : ""} · 时间为${zone}` : `时间为${zone}`}
+      <Panel title="真实事件" flush sub={eventReadable ? `${visibleEventTotal} 条${eventFiltered ? "（已筛选）" : ""} · 时间为${zone}` : `时间为${zone}`}
         explain={<>
           <p>「真实动态」频道的素材，都从业务表同步来，不能手工添加人物、金额和时间；人物和地区只露第一个字，金额写成区间。</p>
           <p>同步事件：取提现、V 等级、创世节点成交、整点新增注册最近 24 小时的新事件，每条从发生起 12 小时后过期；不发消息、不改业务数据，重复的跳过，删过的不会再同步回来。后台大约每 10 分钟也会自动同步。</p>
@@ -1400,7 +1395,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
               <tr><Th>事件</Th><Th>状态</Th><Th>发生时间</Th><Th>过期时间</Th><Th align="right">投递（次）</Th>{canWriteI2 && <Th sticky="end">操作</Th>}</tr>
             </thead>
             <tbody>
-              {eventError ? <TableMessage columns={canWriteI2 ? 6 : 5} role="alert">
+              {eventError ? <TableMessage columns={canWriteI2 ? 6 : 5} role="alert" title="真实事件加载失败">
                 {eventError} <Button size="sm" onClick={() => setEventRefreshKey((key) => key + 1)}>重新加载事件</Button>
               </TableMessage>
                 : eventLoading || !eventReadable ? <TableLoading columns={canWriteI2 ? 6 : 5} />
