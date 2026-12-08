@@ -195,7 +195,7 @@
 .ud-tb-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ud-tb-tx b { font-size: var(--rd-text-body); line-height: 20px; font-weight: 600; color: var(--rd-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 滑槽底（#E6E8E2）上未选中页签的小字用 --rd-ink-2 保证 ≥4.5:1 对比度；告警摘要用深琥珀/绯红。 */
-.ud-tb-tx small { font-size: var(--rd-text-axis); line-height: 17px; color: var(--rd-ink-2); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ud-tb-tx small { font-size: var(--rd-text-axis); line-height: 17px; color: var(--rd-ink-2); font-feature-settings: "halt"; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .ud-tabs button[aria-selected="true"] .ud-tb-tx small { color: var(--rd-ink-3); }
 .ud-tabs button[data-alert="danger"] .ud-tb-sum { color: var(--rd-danger); font-weight: 500; }
 .ud-tabs button[data-alert="warn"] .ud-tb-sum { color: var(--rd-amber-deep); font-weight: 500; }
@@ -241,14 +241,27 @@
 .ud-dev-st-in { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 500; color: var(--rd-ink-2); white-space: nowrap; }
 .ud-dev-st-out { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 400; color: var(--rd-ink-3); white-space: nowrap; }
 
-/* 下载与注册：3 舱无框浅底（第 2 层 border: 0），1280+ 横排、窄屏单列 */
-.ud-acq-grid { display: grid; grid-template-columns: minmax(190px, 0.78fr) minmax(330px, 1.44fr) minmax(210px, 0.92fr); gap: var(--rd-space-3); min-width: 0; }
-@media (max-width: 1120px) { .ud-acq-grid { grid-template-columns: minmax(0, 1fr); } }
+/* 下载与注册：3 舱无框浅底（第 2 层 border: 0）；1120 以下改 2 列（注册渠道 + App 安装首行，H5 下载点击通栏），640 以下单列 */
+.ud-acq-grid { display: grid; grid-template-columns: minmax(160px, 0.72fr) minmax(330px, 1.52fr) minmax(210px, 0.96fr); gap: var(--rd-space-3); min-width: 0; }
+.ud-acq-reg { grid-area: auto; }
+.ud-acq-h5 { grid-area: auto; }
+.ud-acq-app { grid-area: auto; }
+@media (max-width: 1120px) {
+  .ud-acq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "reg app" "h5 h5"; }
+  .ud-acq-reg { grid-area: reg; }
+  .ud-acq-h5 { grid-area: h5; }
+  .ud-acq-app { grid-area: app; }
+}
+@media (max-width: 640px) {
+  .ud-acq-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reg" "h5" "app"; }
+}
 .ud-acq-tile { background: var(--rd-surface-subtle); border: 0; border-radius: var(--rd-r-tile); padding: var(--rd-space-3) var(--rd-space-4); display: flex; flex-direction: column; gap: var(--rd-space-2); min-width: 0; }
 .ud-acq-hd { display: flex; align-items: center; gap: 6px; min-height: 22px; min-width: 0; }
 .ud-acq-badge { margin-left: auto; flex: none; }
+/* 「新安装」是来源事实，不是状态（DT-13 / VS-84）：中性带底标签，在浅底舱里换控件底保证双主题清晰。 */
+.ud-acq-tile .rd-tag.ud-acq-tag[data-filled] { background: var(--rd-control); font-weight: 500; }
 .ud-acq-k { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 600; color: var(--rd-ink-2); }
-.ud-acq-main { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-ink); min-width: 0; overflow-wrap: anywhere; }
+.ud-acq-main { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 600; color: var(--rd-ink); min-width: 0; overflow-wrap: anywhere; }
 .ud-acq-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-2); margin-top: auto; }
 .ud-acq-em { font-style: normal; color: var(--rd-ink-3); font-weight: 400; }
 .ud-acq-empty { margin: 0; font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-3); }
@@ -260,11 +273,13 @@
 .ud-acq-days { font-weight: 600; color: var(--rd-ink); white-space: nowrap; }
 .ud-acq-click-none { color: var(--rd-ink-3); }
 
-/* 历史登录设备：设备名与「按设备名合并」「含早期记录」弱色标注 */
-.ud-dev-cell { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px var(--rd-space-2); min-width: 0; }
-.ud-dev-name { color: var(--rd-ink); font-weight: 500; white-space: nowrap; }
-.ud-dev-meta { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: 400; color: var(--rd-ink-3); white-space: nowrap; }
-.ud-login-cnt { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 6px; white-space: nowrap; }
+/* 登录设备与记录：分段切换栏 + 历史登录设备首列限宽省略（1440/1280 不横滚，更窄横滚时首列 sticky 固定） */
+.ud-login-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-4); min-width: 0; }
+.ud-login-filter { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--rd-space-2); min-width: 0; }
+.ud-dev-name { color: var(--rd-ink); font-weight: 500; }
+.ud-dev-table td[data-sticky="start"] > .rd-cell { max-width: 280px; }
+@media (max-width: 1320px) { .ud-dev-table td[data-sticky="start"] > .rd-cell { max-width: 240px; } }
+@media (max-width: 1120px) { .ud-dev-table td[data-sticky="start"] > .rd-cell { max-width: 200px; } }
 
 /* 辅助工具类 */
 .ud-val-pair { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px; }
