@@ -1500,7 +1500,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
 
           <div className="rd-config-groups">
             <div id={nav.anchor("limits")}>
-              <Panel title={<span tabIndex={-1} data-section-focus="">额度和时效</span>} explainLabel="额度和时效" icon={Gauge} tone="role-4"
+              <Panel title={<span tabIndex={-1} data-section-focus="">额度和时效</span>} explainLabel="额度和时效"
                 explain="这一组一起提交。只要有一项放宽，整组提交审批；全部收紧时提交后立即生效。">
                 <ConfigList label="额度和时效">
                   {numRow("dailyLimitCount")}
@@ -1518,7 +1518,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
             </div>
 
             <div id={nav.anchor("network")}>
-              <Panel title={<span tabIndex={-1} data-section-focus="">网络和费用</span>} explainLabel="网络和费用" icon={Network} tone="role-2"
+              <Panel title={<span tabIndex={-1} data-section-focus="">网络和费用</span>} explainLabel="网络和费用"
                 explain="这一组管用户能用哪些网络、每笔收多少费。三个网络一起改。" sub="已搬到通道管理，这里只读"
                 actions={networks.known && networks.blocked.length > 0 && !networks.outage ? reconLink : undefined}>
                 {/* 提现开关关着时用户能不能用已经确定（都用不了），网络都关着时也没有「开启」可说，这两种不再提示读不到。 */}
@@ -1535,7 +1535,7 @@ export function D5Params({ ctx, channelView, refreshTick }: {
             </div>
 
             <div id={nav.anchor("phase")}>
-              <Fold title="随运营阶段变化的设置" icon={CalendarRange} tone="role-other" summary={phaseSummary}
+              <Fold title="随运营阶段变化的设置" summary={phaseSummary}
                 explain="只能查看，修改请到「运营阶段设置」"
                 actions={reach("/growth/phase") ? <Link className="rd-link" href="/growth/phase" prefetch={false}>去运营阶段设置 →</Link> : undefined}
                 open={phaseOpen} onOpenChange={setPhaseOpen}>

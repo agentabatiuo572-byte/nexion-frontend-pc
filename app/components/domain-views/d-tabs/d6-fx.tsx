@@ -14,7 +14,7 @@ import { cancelPageDeparture, type LeaveIntent, type PageDeparture } from "@/lib
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { Coins, History, RefreshCw, SlidersHorizontal } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConflictBar, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, KeepText, Fold, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, ConfigList, ConflictBar, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, KeepText, Fold, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 import { createA2OperationProposal, fetchA2Overview, fetchA2ProposalByKey, type A2OperationRow } from "@/lib/admin/a2-client";
 import { roleLabel } from "@/lib/nav/console-nav";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
@@ -619,20 +619,34 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
           ? <Conclusion state="warn">有汇率调整等待批准，当前买入价不变</Conclusion>
           : <Conclusion state="ok" explain="这句话不和市场价比较。汇率不会自动更新，要人工调整。">当前买入价已读取</Conclusion>)}
 
-      {/* 只有两个数：每格从内容宽往外长，不拉成等宽的半格（DP-12）。 */}
-      <StatBand label="汇率摘要" fit>
-        <Stat lead tone="role-1" icon={Coins} label="买入价" value={vnd(data.quoteRateVndPerUsdt)} unit="₫/USDT"
-          explain={<>
-            <p>基准价 ×（1 + 买入点差），取整到十位。</p>
-            <p>{nbsp(`${vnd(data.baseRateVndPerUsdt)} ₫/USDT ×（1 + ${valueText("buySpreadPct", data.buySpreadPct)}）= ${vnd(data.quoteRateVndPerUsdt)} ₫/USDT`)}</p>
-            <p>用户在 App 和 H5 用银行卡支付时按这个价算。充值页新建付款单时取当时的买入价；买设备用银行卡付款时取报价那一刻的价，报价有效期内建单沿用这个价。</p>
-            <p>用户页面上的「牌价」可能还没刷新。</p>
-          </>} />
-        <Stat tone="role-other" icon={History} label="最近调整" value={latest ? minuteText(latest.createdAt) : "—"} unit={latest ? zone : undefined}
-          sub={latest ? `${maskAuditActor(latest.operator)} · ${latestChanges.map((change) => change.param.label).join("、") || "—"}` : undefined} />
-      </StatBand>
+      <ListBand label="汇率摘要" mode="summary" items={[
+        {
+          key: "quote-rate",
+          label: "买入价",
+          dot: "ok",
+          value: vnd(data.quoteRateVndPerUsdt),
+          unit: "₫/USDT",
+          explain: {
+            label: "买入价的口径",
+            content: <>
+              <p>基准价 ×（1 + 买入点差），取整到十位。</p>
+              <p>{nbsp(`${vnd(data.baseRateVndPerUsdt)} ₫/USDT ×（1 + ${valueText("buySpreadPct", data.buySpreadPct)}）= ${vnd(data.quoteRateVndPerUsdt)} ₫/USDT`)}</p>
+              <p>用户在 App 和 H5 用银行卡支付时按这个价算。充值页新建付款单时取当时的买入价；买设备用银行卡付款时取报价那一刻的价，报价有效期内建单沿用这个价。</p>
+              <p>用户页面上的「牌价」可能还没刷新。</p>
+            </>,
+          },
+        },
+        {
+          key: "latest-adjust",
+          label: "最近调整",
+          dot: "neutral",
+          value: latest ? minuteText(latest.createdAt) : "—",
+          unit: latest ? zone : undefined,
+          sub: latest ? `${maskAuditActor(latest.operator)} · ${latestChanges.map((change) => change.param.label).join("、") || "—"}` : undefined,
+        },
+      ]} />
 
-      {data.approval && <Panel title="最近审批" icon={History} tone="role-other">
+      {data.approval && <Panel title="最近审批">
         <Facts>
           <Fact k="审批单">{data.approval.operationId}{reach("/platform/audit", "platform_a2_read") && <> · <Link className="rd-link" href="/platform/audit?domain=D&object=current" prefetch={false}>操作记录与审批</Link></>}</Fact>
           <Fact k="审批状态"><StatusTag tone={data.approval.status === "pending" ? "warn" : "done"}>{({ pending: "等待另一位超级管理员批准", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", expired: "已过期" })[data.approval.status]}</StatusTag></Fact>
@@ -645,7 +659,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
         </Facts>
       </Panel>}
 
-      <Panel title="报价参数" icon={SlidersHorizontal} tone="role-4"
+      <Panel title="报价参数"
         explain="基准价和买入点差决定用户付多少越南盾，报价有效期决定充值付款单的买入价锁多久。改一项存一项。">
         <ConfigList label="报价参数">
           {PARAMS.map((param) => (
@@ -657,7 +671,7 @@ export function D6Fx({ ctx }: { ctx: DCtx }) {
         </ConfigList>
       </Panel>
 
-      <Fold title="调整历史" icon={History} tone="role-other" summary={history.length === 0 ? "暂无调价历史" : history.length >= 50 ? "最近 50 条" : `共 ${history.length} 条`}
+      <Fold title="调整历史" summary={history.length === 0 ? "暂无调价历史" : history.length >= 50 ? "最近 50 条" : `共 ${history.length} 条`}
         explain={history.length > 0 ? "点一行看这次三项改前改后的完整值和理由全文。" : undefined}>
         <Table label="调整历史">
           <thead>

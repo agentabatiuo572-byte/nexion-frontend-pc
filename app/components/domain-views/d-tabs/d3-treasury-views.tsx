@@ -3,8 +3,8 @@
 /** 资金储备与应付款四个页签的内容。这里只管显示，读取、权限和写操作都在 d3-treasury.tsx。 */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { AlarmClock, ArrowDownUp, CalendarClock, Coins, Gauge, Landmark, PieChart, ReceiptText, Scale, ShieldCheck, Wallet } from "lucide-react";
-import { BlockState, Button, Check, CheckGroup, Cell, ColumnChart, Conclusion, DiffList, Donut, Explain, Fact, Facts, Field, Figure, Fold, InlineRetry, KeyValues, LevelList, Notice, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, Td, Th, TierBand, Tr, TrendLine, Drawer, type ChartSlot, type StateTone, ListTime } from "@/app/components/rd";
+import { CalendarClock, ReceiptText, ShieldCheck } from "lucide-react";
+import { BlockState, Button, Check, CheckGroup, Cell, ColumnChart, Conclusion, DiffList, Donut, Explain, Fact, Facts, Field, Figure, Fold, InlineRetry, KeyValues, LevelList, ListBand, Notice, Panel, Segments, Select, StatusTag, Table, Td, Th, TierBand, Tr, TrendLine, Drawer, type ChartSlot, type ListBandItem, type StateTone, ListTime } from "@/app/components/rd";
 import { businessOffsetMinutes, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { D3ForecastConfig, D3Main, D3MaturityForecast, D3NetExposure, D3WaterLevel } from "@/lib/admin/d-client";
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
@@ -171,7 +171,7 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
   // 储备组成收起（01 映射表）。两类都有钱才画环，中间写总额，图例写每类的数；只有一类时不画，结论写在摘要里（DP-62）。
   const locked = { key: "locked", label: "已扣除质押锁定金额", explain: "锁定中，不能动用", value: money(-reserve.lockedStakingPrincipalDeductedUsdt || 0), mono: true };
   const composition = (
-    <Fold title="储备组成" summary={liveParts.length > 1 ? `${liveParts.length} 类` : liveParts.length ? `全部是 ${liveParts[0].name}` : "目前没有可用储备"} icon={PieChart} tone="role-1"
+    <Fold title="储备组成" summary={liveParts.length > 1 ? `${liveParts.length} 类` : liveParts.length ? `全部是 ${liveParts[0].name}` : "目前没有可用储备"}
       explain="USDT 储备是基础可动用储备，其他高流动资产暂不参与储备计算。可用储备已扣除质押锁定金额。">
       <div className="d3-kv">
         {liveParts.length > 1
@@ -192,7 +192,7 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
     : null;
   const noDue = maturity7.cumulativeUsdt === 0;
   const levels = (
-    <Panel title="资金安全等级" icon={ShieldCheck} tone={quiet ? "role-other" : tone} explain="按未来 7 天到期的应付款判断，不随页签里选的窗口变。「关注」只是提醒，和今日概览的资金告警各按各的标准。">
+    <Panel title="资金安全等级" explain="按未来 7 天到期的应付款判断，不随页签里选的窗口变。「关注」只是提醒，和今日概览的资金告警各按各的标准。">
       <div className="d3-levels">
         <Figure width={560} stack="wide" graphic={tiers
           ? <TierBand label="资金安全等级" tiers={tiers} current={water.tier} value={noDue || water.reserveCoverDays >= COVER_CAP_DAYS ? null : water.reserveCoverDays} valueText={formatReserveCoverDays(maturity7.cumulativeUsdt, water.reserveCoverDays)} boundText={(value) => (value === COVER_CAP_DAYS ? "1 年" : value === 0 ? "0" : `${value} 天`)} />
@@ -205,13 +205,37 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
       </div>
     </Panel>
   );
+  const dueTone = water.tier === "DANGER" ? "danger" : water.tier === "WARNING" ? "warn" : "neutral";
   return (
     <>
-      <StatBand label="资金概况">
-        <Stat lead tone="role-1" icon={Wallet} label="可用储备" value={amountText(reserve.reserveTotalUsdt, statDigits)} unit="USDT" sub={`累计注入 ${amountText(reserve.injectedCumulativeUsdt)}`} explain={`USDT 储备已扣除质押锁定的钱，其他高流动资产暂不计入。累计注入是登记过的凭证合计，不是现在的余额。精确值 ${reserve.reserveTotalUsdt} USDT。`} />
-        <Stat tone="role-2" icon={ReceiptText} label="应付款" value={amountText(liabilities.totalUsdt, statDigits)} unit={liabilities.totalUsdt === null ? undefined : "USDT"} explain={`共 9 类，待核实的银行充值算在第 9 类。明细在「应付款与到期」。${UVT_VALUATION_NOTE}${liabilities.totalUsdt === null ? "" : `精确值 ${liabilities.totalUsdt} USDT。`}`} />
-        <Stat tone={water.tier === "DANGER" ? "danger" : water.tier === "WARNING" ? "warn" : "role-3"} icon={CalendarClock} label="7 天到期应付款" value={amountText(maturity7.cumulativeUsdt, statDigits)} unit="USDT" explain={`${dueParts(main.config, maturity7.trialStressIncluded)}。固定看未来 7 天。精确值 ${maturity7.cumulativeUsdt} USDT。`} />
-      </StatBand>
+      <ListBand label="资金概况" mode="summary" items={[
+        {
+          key: "reserve",
+          label: "可用储备",
+          dot: "ok",
+          value: amountText(reserve.reserveTotalUsdt, statDigits),
+          unit: "USDT",
+          sub: `累计注入 ${amountText(reserve.injectedCumulativeUsdt)}`,
+          explain: { label: "可用储备的口径", content: `USDT 储备已扣除质押锁定的钱，其他高流动资产暂不计入。累计注入是登记过的凭证合计，不是现在的余额。精确值 ${reserve.reserveTotalUsdt} USDT。` },
+        },
+        {
+          key: "liabilities",
+          label: "应付款",
+          dot: "neutral",
+          value: amountText(liabilities.totalUsdt, statDigits),
+          unit: liabilities.totalUsdt === null ? undefined : "USDT",
+          explain: { label: "应付款的口径", content: `共 9 类，待核实的银行充值算在第 9 类。明细在「应付款与到期」。${UVT_VALUATION_NOTE}${liabilities.totalUsdt === null ? "" : `精确值 ${liabilities.totalUsdt} USDT。`}` },
+        },
+        {
+          key: "maturity7",
+          label: "7 天到期应付款",
+          dot: dueTone,
+          tone: dueTone,
+          value: amountText(maturity7.cumulativeUsdt, statDigits),
+          unit: "USDT",
+          explain: { label: "7 天到期应付款的口径", content: `${dueParts(main.config, maturity7.trialStressIncluded)}。固定看未来 7 天。精确值 ${maturity7.cumulativeUsdt} USDT。` },
+        },
+      ]} />
       {/* 面板位置固定，危险态只换颜色和内容，眼睛靠位置找东西（06 审查 6）。 */}
       {levels}
       {composition}
@@ -227,7 +251,7 @@ function MaturityPanel({ maturity, loading, error, onRetry }: { maturity: D3Matu
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   if (!maturity) {
     return (
-      <Panel title="哪天要付的钱最多" icon={CalendarClock} tone="role-3" data-testid="b2-maturity-chart">
+      <Panel title="哪天要付的钱最多" data-testid="b2-maturity-chart">
         {loading ? <BlockState state="loading" title="正在加载到期预测…" /> : <BlockState state="error" title="到期预测加载失败，不显示旧数据" detail={error} onRetry={onRetry} />}
       </Panel>
     );
@@ -245,7 +269,7 @@ function MaturityPanel({ maturity, loading, error, onRetry }: { maturity: D3Matu
   const partText = (list: [string, number][]) => list.map(([name, value]) => `${name} ${amountText(value)}`).join(" · ");
   const parts = (row: D3MaturityForecast["daily"][number]) => partText(partList(row));
   return (
-    <Panel title="哪天要付的钱最多" sub={`未来 ${days} 天 · USDT${dueDays.length > 1 && peak ? ` · 峰值 ${peak.date.slice(5)} ${amountText(peak.totalDueUsdt)}` : ""}`} icon={CalendarClock} tone="role-3" data-testid="b2-maturity-chart"
+    <Panel title="哪天要付的钱最多" sub={`未来 ${days} 天 · USDT${dueDays.length > 1 && peak ? ` · 峰值 ${peak.date.slice(5)} ${amountText(peak.totalDueUsdt)}` : ""}`} data-testid="b2-maturity-chart"
       explain={maturity.farLiabilityExcluded ? "UVT 锁仓要 24 个月后才到期，不在这张图里，也不算眼下必须付的钱。" : operatorCopyText(maturity.farLiabilityNote)}>
       <div className="rd-stack d3-maturity">
         {trial && <Notice tone="warn">含试用业务压力测试，不是实际应付款。</Notice>}
@@ -360,15 +384,18 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
   const net = latest?.netExposureUsdt ?? null;
   const statDigits = amountDigits([net, shown?.cumulativeUsdt ?? null]);
   const liabilityDigits = amountDigits(breakdown.map((row) => row.amountUsdt));
-  const gapStat = canReadExposure && (
-    <Stat lead={net !== null} tone={net !== null && net < 0 ? "danger" : undefined} icon={Scale} iconTone="role-1" label="储备和应付款的差额"
-      value={exposure.data?.valuationReliable === false ? TREASURY_VALUATION_UNAVAILABLE : net !== null ? amountText(net, statDigits) : exposure.loading ? "…" : "—"}
-      unit={exposure.data?.valuationReliable !== false && net !== null ? "USDT" : undefined}
-      sub={exposure.data?.valuationReliable === false ? undefined
-        : net !== null ? (net > 0 ? <StatusTag tone="ok">有富余</StatusTag> : net === 0 ? <StatusTag tone="warn">刚好够</StatusTag> : <StatusTag tone="danger">不够付</StatusTag>)
-          : exposure.loading ? undefined : <>读取失败 · <InlineRetry onRetry={onExposureRetry} /></>}
-      explain="储备 − 应付款，只算预测设置里计入的项。过去每天的应付款没有记录，所以不画走势。计入的 UVT 应付款没有有效价格时，差额暂时无法估值。" />
-  );
+  const gapItem: ListBandItem | null = canReadExposure ? {
+    key: "gap",
+    label: "储备和应付款的差额",
+    dot: net !== null && net < 0 ? "danger" : "ok",
+    tone: net !== null && net < 0 ? "danger" : "neutral",
+    value: exposure.data?.valuationReliable === false ? TREASURY_VALUATION_UNAVAILABLE : net !== null ? amountText(net, statDigits) : exposure.loading ? "…" : "—",
+    unit: exposure.data?.valuationReliable !== false && net !== null ? "USDT" : undefined,
+    sub: exposure.data?.valuationReliable === false ? undefined
+      : net !== null ? (net > 0 ? <StatusTag tone="ok">有富余</StatusTag> : net === 0 ? <StatusTag tone="warn">刚好够</StatusTag> : <StatusTag tone="danger">不够付</StatusTag>)
+        : exposure.loading ? undefined : <>读取失败 · <InlineRetry onRetry={onExposureRetry} /></>,
+    explain: { label: "储备和应付款的差额的口径", content: "储备 − 应付款，只算预测设置里计入的项。过去每天的应付款没有记录，所以不画走势。计入的 UVT 应付款没有有效价格时，差额暂时无法估值。" },
+  } : null;
   const liabilityTable = (
     <Table label="九类应付款" className="d-num-gap d3-liabilities">
       <thead><tr><Th>类型</Th><Th align="right">金额（USDT）</Th><Th align="right">占比</Th><Th>数据来源</Th></tr></thead>
@@ -395,28 +422,45 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
   return (
     <>
       {mainState}
-      {!main && gapStat && <StatBand label="差额">{gapStat}</StatBand>}
+      {!main && gapItem && <ListBand label="差额" mode="summary" items={[gapItem]} />}
       {main && water && (
         <>
           <div className="rd-toolbar d3-window">
             <Segments label="到期预测窗口" value={windowValue} onChange={onWindow} items={[{ value: "7d", label: "7 天" }, { value: "30d", label: "30 天" }]} />
             <Explain label="到期预测窗口的说明" content="窗口只影响这一页签的到期数字。资金安全等级固定按未来 7 天算。" />
           </div>
-          <StatBand label="到期和覆盖">
-            {gapStat}
-            <Stat tone="role-3" icon={AlarmClock} label={`未来 ${windowDays(windowValue)}累计到期`} value={shown ? amountText(shown.cumulativeUsdt, statDigits) : "—"} unit="USDT" explain={`${dueParts(main.config, shown?.trialStressIncluded)}。提现按冷却到期日排，窗口之外的不算在这里，所以可能比待处理提现少。${shown ? `精确值 ${shown.cumulativeUsdt} USDT。` : ""}`} />
-            {/* 能付多久是状态，和资金概况那句话同一个颜色；覆盖率是和红线比的数，角色四（VS-12）。 */}
-            <Stat tone={WATER_TONE[water.tier]} icon={Gauge} label="能付多久" value={formatReserveCoverDays(main.maturity7.cumulativeUsdt, water.reserveCoverDays)} explain={main.maturity7.cumulativeUsdt === 0 ? "未来 7 天没有到期，算不出能付多少天。" : `按未来 7 天每天平均到期额算，储备够付多少天。精确值 ${Number(water.reserveCoverDays).toLocaleString("en-US")} 天。`} />
-            <Stat tone="role-4" icon={Landmark} label="兑付覆盖率" value={main.liabilities.totalUsdt === null ? TREASURY_VALUATION_UNAVAILABLE : coverage === null ? "无应付款" : `${coverage.toFixed(1)}%`} explain={`可用储备 ÷ 应付款总额，看全部应付款够不够付；和「能付多久」分开算。UVT 没有有效价格时显示「暂时无法估值」。${coverage === null ? "" : `精确值 ${coverage}%。`}`} />
-          </StatBand>
+          <ListBand label="到期和覆盖" mode="summary" items={[
+            ...(gapItem ? [gapItem] : []),
+            {
+              key: "window-due",
+              label: `未来 ${windowDays(windowValue)}累计到期`,
+              dot: "neutral",
+              value: shown ? amountText(shown.cumulativeUsdt, statDigits) : "—",
+              unit: "USDT",
+              explain: { label: `未来 ${windowDays(windowValue)}累计到期的口径`, content: `${dueParts(main.config, shown?.trialStressIncluded)}。提现按冷却到期日排，窗口之外的不算在这里，所以可能比待处理提现少。${shown ? `精确值 ${shown.cumulativeUsdt} USDT。` : ""}` },
+            },
+            {
+              key: "cover-days",
+              label: "能付多久",
+              dot: WATER_TONE[water.tier],
+              tone: WATER_TONE[water.tier],
+              value: formatReserveCoverDays(main.maturity7.cumulativeUsdt, water.reserveCoverDays),
+              explain: { label: "能付多久的口径", content: main.maturity7.cumulativeUsdt === 0 ? "未来 7 天没有到期，算不出能付多少天。" : `按未来 7 天每天平均到期额算，储备够付多少天。精确值 ${Number(water.reserveCoverDays).toLocaleString("en-US")} 天。` },
+            },
+            {
+              key: "coverage",
+              label: "兑付覆盖率",
+              dot: "neutral",
+              value: main.liabilities.totalUsdt === null ? TREASURY_VALUATION_UNAVAILABLE : coverage === null ? "无应付款" : `${coverage.toFixed(1)}%`,
+              explain: { label: "兑付覆盖率的口径", content: `可用储备 ÷ 应付款总额，看全部应付款够不够付；和「能付多久」分开算。UVT 没有有效价格时显示「暂时无法估值」。${coverage === null ? "" : `精确值 ${coverage}%。`}` },
+            },
+          ]} />
           <MaturityPanel maturity={shown} loading={maturity.loading} error={maturity.error} onRetry={onMaturityRetry} />
           <Panel
             flush
             title="应付款 · 9 类"
             sub={main.liabilities.totalUsdt === null ? "UVT 应付款缺少有效价格" : `${breakdown.filter((row) => row.amountUsdt !== null && row.amountUsdt > 0).length} 类有金额`}
             explain={`九类里统计了 ${main.liabilities.hardLiabilityCategoryCount} 类。试用业务只做压力测试：开启后算进到期预测和资金安全等级，不算进应付款和差额。UVT 没有有效价格时，含 UVT 的金额和占比显示「暂时无法估值」。`}
-            icon={ReceiptText}
-            tone="role-2"
             actions={canExport ? <Button size="sm" disabledReason={exportBlocked} onClick={onExport}>导出应付款 CSV</Button> : undefined}
           >
             <div className="rd-panel-inset" data-testid="b2-liability-distribution">
@@ -478,7 +522,7 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
   const activeFlows = flows.filter((row) => row.inflowWan !== 0 || row.outflowWan !== 0);
   const activeMonths = months.filter((row) => row.amountWan !== 0);
   const detail = history.data && (
-    <Panel title="明细" sub="万 USDT" icon={ReceiptText} tone="role-2">
+    <Panel title="明细" sub="万 USDT">
       <div className="rd-stack">
         <Fold inset title="资金流入和流出明细" summary={`近 ${flows.length} 天`} open={detailOpen === "flow"} onOpenChange={(open) => setDetailOpen(open ? "flow" : null)}>
         <Table label="近 8 天资金流入和流出明细">
@@ -516,7 +560,7 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
     {history.data && <p className="rd-note">历史统计时间：<ListTime value={history.data.generatedAt} />（{businessZone().label}） · 日期按业务日，金额单位万 USDT</p>}
     {history.error && !history.data && <BlockState state="error" title="资金流历史暂不可用" detail={history.error} onRetry={history.reload} />}
     <div className="rd-split" data-even="">
-      <Panel title="这几天钱是进多还是出多" sub={flowsEmpty ? `近 ${flows.length} 天` : `近 ${flows.length || 8} 天 · 万 USDT`} explain="按储备账已确认的流入、流出统计。流入包括充值、财务注资和储备返还／冲正；流出包括提现扣储备和拒付退回。非银行提现在放行时扣储备，银行提现在付款成功时结算，不代表全部已实际打款。用余额买设备不算。" icon={ArrowDownUp} tone="role-2" data-testid="b2-fund-flow-history">
+      <Panel title="这几天钱是进多还是出多" sub={flowsEmpty ? `近 ${flows.length} 天` : `近 ${flows.length || 8} 天 · 万 USDT`} explain="按储备账已确认的流入、流出统计。流入包括充值、财务注资和储备返还／冲正；流出包括提现扣储备和拒付退回。非银行提现在放行时扣储备，银行提现在付款成功时结算，不代表全部已实际打款。用余额买设备不算。" data-testid="b2-fund-flow-history">
         {pending ? <BlockState state="loading" title="正在加载资金流…" />
           : !history.data ? <p className="rd-note">资金流图暂不可用</p>
           : flowsEmpty ? <BlockState state="empty" title={`近 ${flows.length} 天没有资金进出`} />
@@ -525,7 +569,7 @@ export function FlowTab({ history }: { history: { data: B2LiquidityHistory | nul
               series={[{ label: "流入", slot: 2 }, { label: "流出", slot: 4 }]}
               data={flows.map((row) => ({ key: row.label, tick: row.label, values: [row.inflowWan, row.outflowWan] }))} />}
       </Panel>
-      <Panel title="每个月新增入金有多少" sub={monthsEmpty ? `近 ${months.length} 个月` : `近 ${months.length || 8} 个月 · 万 USDT`} explain="只算用户成功充值，财务注入的储备不算。" icon={Coins} tone="role-2" data-testid="b2-monthly-inflow-history">
+      <Panel title="每个月新增入金有多少" sub={monthsEmpty ? `近 ${months.length} 个月` : `近 ${months.length || 8} 个月 · 万 USDT`} explain="只算用户成功充值，财务注入的储备不算。" data-testid="b2-monthly-inflow-history">
         {pending ? <BlockState state="loading" title="正在加载新增入金…" />
           : !history.data ? <p className="rd-note">新增入金图暂不可用</p>
           : monthsEmpty ? <BlockState state="empty" title={`近 ${months.length} 个月没有新增入金`} detail="这里只算用户成功充值，财务注入的储备不算。" />
@@ -590,7 +634,7 @@ export function SettingsTab({ main, draft, mainState, canConfig, dirty, lockedNo
       <p className="rd-note">储备 {Number(draft.reserveCategories.usdt)} 开启 · 应付款 {enabledCount(draft.liabilityCategories)} 开启<Explain label="预测设置什么时候生效" content={`${effectiveText()}，不影响历史。`} /></p>
       {canConfig && !lockedNote ? (
         <>
-          <Panel title="预测窗口和算法" icon={CalendarClock} tone="role-3">
+          <Panel title="预测窗口和算法">
             <div className="rd-form-grid d3-form">
               <Field label="默认预测天数" explain="打开这页时先看几天的到期。差额不随这项变，资金安全等级固定按 7 天算。" error={draft.forecastWindow === "90d" ? FORECAST_90D_BLOCK : undefined}>
                 <Select aria-label="默认预测天数" value={draft.forecastWindow} options={windowOptions} onChange={(value) => onChange({ ...draft, forecastWindow: value as ForecastValues["forecastWindow"] })} />
@@ -600,7 +644,7 @@ export function SettingsTab({ main, draft, mainState, canConfig, dirty, lockedNo
               </Field>
             </div>
           </Panel>
-          <Panel title="计入哪些金额" icon={ReceiptText} tone="role-2" explain="用户看不到这些设置。它们影响这页的到期、差额和资金安全等级，也影响今日概览的可覆盖天数。">
+          <Panel title="计入哪些金额" explain="用户看不到这些设置。它们影响这页的到期、差额和资金安全等级，也影响今日概览的可覆盖天数。">
             <div className="rd-stack d3-checks">
               <CheckGroup legend="计入哪些储备" summary={`${Number(draft.reserveCategories.usdt)} 开启`} explain="不计入 USDT 储备时，资金安全等级和差额按储备 0 算。其他高流动资产暂不参与储备计算。">
                 {Object.entries(draft.reserveCategories).map(([key, enabled]) => <Check key={key} label={key === "otherLiquid" ? `${categoryText(key)}（暂不参与计算）` : categoryText(key)} disabled={key === "otherLiquid"} checked={enabled} onChange={(event) => onChange({ ...draft, reserveCategories: { ...draft.reserveCategories, [key]: event.target.checked } })} />)}
@@ -625,7 +669,7 @@ export function SettingsTab({ main, draft, mainState, canConfig, dirty, lockedNo
           </div>
         </>
       ) : (
-        <Panel title="当前预测设置" icon={CalendarClock} tone="role-3">
+        <Panel title="当前预测设置">
           <KeyValues rows={[
             { key: "window", label: "默认预测天数", value: windowDays(config.forecastWindow) },
             { key: "mode", label: "质押奖励预测", value: interestModeText(config.stakingInterestMode) },
