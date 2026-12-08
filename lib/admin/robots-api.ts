@@ -377,7 +377,7 @@ type RobotReceiptTarget =
   | [action: RobotReceiptObjectAction, objectId: number]
   | [action: RobotReceiptReferenceAction, objectId: string];
 export type RobotReceiptScope = `C7_ROBOT_${RobotReceiptTarget[0]}${"" | `:${string}`}`;
-export type RobotReceipt = { state: "REJECTED"; businessCode: number; businessMessage: string }
+export type RobotReceipt = { state: "REJECTED"; businessCode: number; businessMessage: string; backfillSummary?: RobotBackfillResult }
   | { state: Exclude<DirectCommandReceiptState, "REJECTED" | "NOT_EXECUTED"> };
 
 const PREFIX = "/robots";
@@ -398,12 +398,20 @@ export function newRobotCommandKey(): string {
 }
 
 export async function fetchRobotReceipt(scope: RobotReceiptScope, commandKey: string, actorId: number): Promise<RobotReceipt> {
-  const result = await fetchDirectCommandReceiptDetails(scope, commandKey, actorId);
+  const isBackfill = scope.startsWith("C7_ROBOT_EARNINGS_BACKFILL:");
+  const result = await fetchDirectCommandReceiptDetails(scope, commandKey, actorId, isBackfill);
   if (result.state === "NOT_EXECUTED") throw new Error("INVESTIGATION_RECEIPT_UNREADABLE");
   if (result.state !== "REJECTED") return { state: result.state };
   const { businessCode, businessMessage } = result;
   if (businessCode === undefined || businessMessage === undefined) throw new Error("INVESTIGATION_RECEIPT_UNREADABLE");
-  return { state: result.state, businessCode, businessMessage };
+  // An unreadable optional summary must not hide a settled rejection: drop it and fall back to the no-summary line.
+  const backfillSummary = parseRobotBackfillSummary(result.rejectionData);
+  return { state: result.state, businessCode, businessMessage, ...(backfillSummary && { backfillSummary }) };
+}
+
+export function parseRobotBackfillSummary(data: unknown): RobotBackfillResult | undefined {
+  const summary = backfillResult(data);
+  return summary === INVALID ? undefined : summary;
 }
 
 function segment(value: number | string) {
@@ -424,7 +432,7 @@ function invalidResponse(commandKey?: string): never {
   throw new UsersRequestError(200, INVALID_RESPONSE, formatAdminApiError(INVALID_RESPONSE, "", "read"));
 }
 
-async function request<T>(path: string, parse: Parser<T>, init?: RequestInit & { idempotencyKey?: string; readOnly?: boolean }) {
+async function request<T>(path: string, parse: Parser<T>, init?: RequestInit & { idempotencyKey?: string; readOnly?: boolean; includeRejectionData?: boolean }) {
   const timeout = AbortSignal.timeout(30_000);
   const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
   const raw = await usersRequest<unknown>(`${PREFIX}${path}`, {
@@ -443,9 +451,9 @@ function preview<T>(path: string, parse: Parser<T>, body: object, signal?: Abort
   return request(path, parse, { method: "POST", body: JSON.stringify(body), readOnly: true, signal });
 }
 
-function write<T>(method: "POST" | "PATCH" | "PUT", path: string, parse: Parser<T>, commandKey: string, body: object) {
+function write<T>(method: "POST" | "PATCH" | "PUT", path: string, parse: Parser<T>, commandKey: string, body: object, includeRejectionData = false) {
   if (!commandKey.trim() || commandKey.length > 128) throw new Error("IDEMPOTENCY_KEY_INVALID");
-  return request(path, parse, { method, body: body instanceof FormData ? body : JSON.stringify(body), idempotencyKey: commandKey });
+  return request(path, parse, { method, body: body instanceof FormData ? body : JSON.stringify(body), idempotencyKey: commandKey, includeRejectionData });
 }
 
 export function fetchRobots(params: RobotListQuery, signal?: AbortSignal) {
@@ -515,7 +523,7 @@ export function updateRobotDailyEarning(deviceId: number, input: RobotDailyEarni
   return write("PATCH", `/devices/${segment(deviceId)}/daily-earning`, device, key, input);
 }
 export function backfillRobotEarnings(userId: number, input: RobotBackfillRequest, key: string) {
-  return write("POST", `/${segment(userId)}/earnings/backfill`, backfillResult, key, input);
+  return write("POST", `/${segment(userId)}/earnings/backfill`, backfillResult, key, input, true);
 }
 export function fetchRobotTeam(userId: number, signal?: AbortSignal) {
   return read(`/${segment(userId)}/team`, team, signal);

@@ -20,7 +20,9 @@ import { Ban, ChevronRight, CircleCheck, CircleDot, Clock, TriangleAlert, type L
 import { Button, Fact, Facts, Fold, KeepText, ListTime, Notice, StatusTag, type StateTone } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
 import { fullTitle, recoveryTitle } from "@/app/components/domain-views/recovery-panel";
+import type { RobotBackfillResult } from "@/lib/admin/robots-api";
 import { c7IsStale, C7_TEXT } from "./c7-text";
+import { C7BackfillCredited } from "./detail-tabs/devices/backfill-facts";
 import "./c7.css";
 
 type GenericState = "unknown" | "querying" | "processing" | "expired" | "query-failed";
@@ -44,6 +46,8 @@ type Base = {
   reopenMissing?: boolean;
   /** 没有能去的「操作记录」（新建的机器人还没有详情页）：不给「去操作记录」。 */
   hideLogs?: boolean;
+  /** 补历史收益被拒时回执带回的汇总：入账天数大于 0 时，行下面常显「已入账部分」，不收进技术信息（DP-03）。 */
+  backfillSummary?: RobotBackfillResult;
 };
 export type C7PendingItem = Base & ({ state: GenericState; line?: string } | { state: SpecificState; line: string });
 
@@ -134,6 +138,7 @@ export function C7PendingBar({ items, canWrite, onAction, links }: {
                   )}
                 </span>
               </div>
+              <C7BackfillCredited result={item.backfillSummary} />
               {expanded && (
                 <div className="fund-row-detail" id={id}>
                   <Fold inset title="技术信息" summary="操作编号">

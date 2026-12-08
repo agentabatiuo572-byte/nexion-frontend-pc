@@ -80,7 +80,17 @@ export const C7_DEVICES_TEXT = {
   backfillImpact: "从昨天往前补；已有收益的日期、购买前和停用期都跳过，也不推送；它上级的好友设备收益奖励一起补。",
   backfillDays: "补的业务日",
   backfillDaysValue: (days: string) => `${days} 天（越南时间，UTC+7）`,
-  backfillRejected: (reason: string, days: number) => `原因：${reason.replace(/[。！？]$/, "")}。被拒前已补的日期会保留，再确认只补剩下的日期。已保留你填的 ${days} 天。`,
+  backfillRejected: (reason: string, days: number, creditedDays?: number) => {
+    const line = `原因：${reason.replace(/[。！？]$/, "")}。`;
+    if (creditedDays === 0) return `${line}这次没有入账。`;
+    if (creditedDays === undefined) return `${line}已入账的部分以操作记录为准。`;
+    return `${line}被拒前已补的日期会保留，不会重复补。再确认会按确认当天重新往前算 ${days} 天。`;
+  },
+  /** 补：直接被拒时框里错误的标题，按业务结果写（OP-90）；读到 creditedDays 为 0 时用「没有补历史收益」。 */
+  backfillPartial: "只补了一部分",
+  backfillRefused: "补历史收益被拒绝了",
+  /** 补：被拒前已入账的部分（R8C2-04），下面是结果面板同一组 Fact 行。 */
+  creditedPart: "已入账部分",
   backfillDevices: (running: number) => `${running} 台运行中`,
   daysField: "补多少天",
   unitDay: "天",
@@ -93,8 +103,8 @@ export const C7_DEVICES_TEXT = {
   credited: "补了",
   skipped: "跳过",
   toBalance: "补到余额",
-  toSponsor: "发给上级",
-  referral: (usdt: string, uvt: string) => `好友设备收益奖励 ${usdt} USDT · ${uvt} UVT`,
+  toSponsor: "上级好友奖",
+  referral: (usdt: string, uvt: string) => `${usdt} USDT · ${uvt} UVT（按冷却规则到账）`,
   /** 补：上级奖励两项都是 0。 */
   referralNone: "没有",
   gotIt: "知道了",

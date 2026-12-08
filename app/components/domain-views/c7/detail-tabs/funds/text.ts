@@ -112,13 +112,34 @@ const CATEGORY: Record<string, string> = {
   achievement: "成就",
   clawback: "奖励扣回",
   other: "其他",
+  earnings: "设备收益",
+  commission: "奖励",
+  promotion: "推广奖励",
+  rank: "等级奖励",
+  binary: "团队奖励",
+  leadership: "领导奖",
+  trial: "试用收益",
+  DAILY_CHECK_IN: "签到奖励",
+  DAILY_MILESTONE: "连签奖励",
+  EARNING_MILESTONE: "收益里程碑奖励",
+  QUEST_REWARD: "任务奖励",
+  REFERRAL_REWARD: "新人礼和邀新奖励",
+  WHEEL_REWARD: "转盘奖励",
+  EVENT_REWARD: "活动奖励",
+  LEARNING_REWARD: "学习奖励",
+  REGISTRATION_GIFT_HOLD: "新人礼（冻结中）",
+  EXCHANGE_SWAP: "兑换",
   DEVICE_EARNING: "设备收益",
   TEAM_PURCHASE_REWARD: "团队购买奖励",
   RANK_REWARD: "等级奖励",
   DEVICE_PURCHASE: "购买设备",
   WITHDRAWAL: "提现",
-  WITHDRAWAL_REFUND: "提现退款",
+  WITHDRAWAL_REFUND: "提现退回",
   ORDER_REFUND: "订单退款",
   OTHER: "其他",
 };
-export const billCategory = (code: string) => Object.hasOwn(CATEGORY, code) ? CATEGORY[code] : CATEGORY.other;
+export function billCategory(code: string, amount: string) {
+  // The API parser supplies a normalized signed decimal string.
+  if (code === "withdrawal") return amount === "0" || amount.startsWith("-") ? "提现" : "提现退回";
+  return Object.hasOwn(CATEGORY, code) ? CATEGORY[code] : CATEGORY.other;
+}

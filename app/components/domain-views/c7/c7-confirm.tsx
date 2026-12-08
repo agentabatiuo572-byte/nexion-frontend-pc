@@ -42,6 +42,8 @@ export interface C7ConfirmError {
   action?: ReactNode;
   /** 再提交只会得到同一个拒绝（如「刚被别人处理过」）：确认按钮停用，原因就是这条错误（OP-126）。 */
   final?: boolean;
+  /** 拒绝里已经生效的那部分（补历史收益被拒前已入账的天数和金额）：排在错误提示下面，自己一块，不进红色提示（VS-72、VS-107、DP-03）。 */
+  detail?: ReactNode;
 }
 
 export interface C7ConfirmFact {
@@ -110,7 +112,7 @@ export function C7Confirm({
       <fieldset className="rd-contents" style={{ display: "contents" }} disabled={frozen}>
         {unknown
           ? <div className="rd-confirm-alert"><Notice tone="warn" title={C7_TEXT.unknownTag}>{C7_TEXT.unknownLine}</Notice></div>
-          : error && <div className="rd-confirm-alert"><Notice tone={error.tone ?? "danger"} title={error.title} action={error.action}>{error.text}</Notice></div>}
+          : error && <><div className="rd-confirm-alert"><Notice tone={error.tone ?? "danger"} title={error.title} action={error.action}>{error.text}</Notice></div>{error.detail}</>}
         {impact && <div className="rd-operation-brief"><p className="rd-operation-impact">{impact}</p></div>}
         {(lead || facts.length > 0) && (
           <div className="rd-confirm-facts">

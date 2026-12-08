@@ -110,6 +110,8 @@ type Observation = {
   reopenMissing?: true;
   detailHref?: string;
   createUnmatched?: true;
+  /** 补历史收益被拒时回执带回的汇总，只给待确认条显示「已入账部分」。 */
+  backfillSummary?: api.RobotBackfillResult;
 };
 const observations = new Map<string, Observation>();
 registerC7CreateUnmatched((key) => {
@@ -196,7 +198,7 @@ export function handleC7AccessDenied(error: unknown) {
 
 type SendResult<T> =
   | { state: "succeeded"; value: T; commandKey: string }
-  | { state: "rejected"; code: string; text?: string }
+  | { state: "rejected"; code: string; text?: string; backfillSummary?: api.RobotBackfillResult }
   | { state: "unknown" | "blocked" | "denied" };
 
 function forget(original: C7Original) {
@@ -302,7 +304,8 @@ export async function submitC7Command<K extends C7CommandKind>(
     }
     if (retry) storeReview(original, "retry-rejected");
     else forget(original);
-    return { state: "rejected", code: rejection.code ?? "", text: rejection.message };
+    const backfillSummary = original.kind === "EARNINGS_BACKFILL" ? api.parseRobotBackfillSummary(rejection.rejectionData) : undefined;
+    return { state: "rejected", code: rejection.code ?? "", text: rejection.message, backfillSummary };
   } finally {
     sending.delete(key);
     publish();
@@ -341,8 +344,8 @@ export async function queryC7Command(original: C7Original, readback?: Readback, 
   const key = original.commandKey;
   if (!activeOriginal(key) || sending.has(key) || original.review || observations.get(key)?.state === "querying") return;
   const previous = observations.get(key);
-  const observe = (state: Observation["state"], line?: string) => {
-    observations.set(key, { original, state, line });
+  const observe = (state: Observation["state"], line?: string, backfillSummary?: api.RobotBackfillResult) => {
+    observations.set(key, { original, state, line, backfillSummary });
     publish();
   };
   observe("querying");
@@ -362,7 +365,7 @@ export async function queryC7Command(original: C7Original, readback?: Readback, 
           else await readback?.(original);
         } catch { /* The receipt still establishes the rejection if its readback fails. */ }
         forget(original);
-        observe("rejected", line ?? reason);
+        observe("rejected", line ?? reason, receipt.backfillSummary);
         break;
       }
       case "FAILED":
@@ -416,7 +419,7 @@ export function useC7CommandDialog(onDenied: () => void) {
       passwords?: Passwords;
       retry?: C7Original;
       onSuccess: (value: CommandResult<K>, key: string) => void;
-      onRejected?: (code: string, text?: string) => C7ConfirmError | Promise<C7ConfirmError>;
+      onRejected?: (code: string, text?: string, backfillSummary?: api.RobotBackfillResult) => C7ConfirmError | Promise<C7ConfirmError>;
     },
   ) {
     if (busy.current) return;
@@ -430,7 +433,7 @@ export function useC7CommandDialog(onDenied: () => void) {
       else if (result.state === "denied") onDenied();
       else if (result.state === "rejected") {
         const text = c7ErrorText(result.code, result.text);
-        setError(await (options.onRejected?.(result.code, text) ?? c7CommandError(result.code, options.title, text)));
+        setError(await (options.onRejected?.(result.code, text, result.backfillSummary) ?? c7CommandError(result.code, options.title, text)));
       }
       setPhase(result.state === "unknown" ? "unknown" : "idle");
     } catch {

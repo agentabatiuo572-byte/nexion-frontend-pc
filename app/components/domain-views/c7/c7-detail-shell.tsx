@@ -242,7 +242,7 @@ export function C7DetailShell({ userNo }: { userNo: string }) {
           return ok;
         });
         const checked = await readC7CommandData(original, "rejected", undefined, { detail: fresh }).catch(() => false);
-        const line = C7_DEVICES_TEXT.backfillRejected(reason, original.args.body.days);
+        const line = C7_DEVICES_TEXT.backfillRejected(reason, original.args.body.days, receipt.backfillSummary?.creditedDays);
         return checked ? line : `${line}${C7_TEXT.staleContinue}`;
       }
       await readDetail();
