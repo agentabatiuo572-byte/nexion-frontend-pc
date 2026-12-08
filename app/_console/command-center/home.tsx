@@ -14,7 +14,7 @@ import { BlockState, Conclusion, Explain, InlineRetry, Segments } from "@/app/co
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { absoluteUnitsText, decimalValues, moneyDisplayParts } from "@/lib/admin/b0-decimal";
 import { businessClock, businessStamp } from "@/lib/admin/business-time";
-import type { HomeYesterday } from "@/lib/admin/daily-report-client";
+import type { HomeYesterday, HomeYesterdayIssue } from "@/lib/admin/daily-report-client";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { HOME_METRIC_TARGETS } from "./home-links";
 import { PERIODS } from "./period";
@@ -576,8 +576,9 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
   );
 }
 
-export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
+export function HomeYesterdayCard({ report, issue, href, error, loading, onRetry }: {
   report: HomeYesterday | null;
+  issue?: HomeYesterdayIssue;
   /** 经营日报本月；目标不可达时不传，卡不可点、不写「打开经营日报」（X03）。 */
   href?: string;
   error?: string | null;
@@ -589,7 +590,11 @@ export function HomeYesterdayCard({ report, href, error, loading, onRetry }: {
       <section className="hm-pn hm-brief" data-state="" aria-label="昨日日报">
         <div className="hm-c-hd"><span className="hm-c-t"><i className="hm-sp-dot" aria-hidden /><h2>昨日日报</h2></span></div>
         <div className="hm-brief-state">
-          {error ? <BlockState retryKey="home-yesterday" compact state="error" title="昨日日报加载失败" detail={error} onRetry={onRetry} />
+          {issue?.kind === "not-ready" ? <BlockState retryKey="home-yesterday" compact state="empty"
+            title="日报数据正在准备，稍后再看" detail="准备好后这里显示昨天的数，不显示 0。" onRetry={onRetry} retryLabel="刷新" retrying={loading} />
+            : issue?.kind === "calendar-error" ? <BlockState retryKey="home-yesterday" compact state="error"
+              title="业务日历加载失败" detail={`${issue.reason}日历加载前无法确定昨天是哪天，昨日日报暂未加载。`} onRetry={onRetry} retrying={loading} />
+            : error ? <BlockState retryKey="home-yesterday" compact state="error" title="昨日日报加载失败" detail={error} onRetry={onRetry} />
             : loading ? <BlockState compact state="loading" title="正在加载…" /> : null}
         </div>
       </section>
