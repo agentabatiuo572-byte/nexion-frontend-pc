@@ -96,7 +96,7 @@ function businessData(state: State, period: B0SummaryPeriod, blocks: B0Blocks): 
 
 function yesterdayData(y: NonNullable<State["yesterday"]>): HomeYesterday {
   return {
-    date: mmdd(y.date), weekday: y.weekday, net: y.net, status: y.status === "partial" ? "partial" : "full", asOf: y.asOf,
+    date: mmdd(y.date), year: /^\d{4}-/.test(y.date) ? y.date.slice(0, 4) : y.asOf.slice(0, 4), weekday: y.weekday, net: y.net, status: y.status === "partial" ? "partial" : "full", asOf: y.asOf,
     // 样本的走势是连续的日子、最后一天是昨天：和首页一样按日子放进 7 格，并给实际起止。
     trend: y.trend.map((t, index) => ({ date: mmdd(t.date), weekday: t.weekday, net: t.net, status: t.status === "partial" ? "partial" : "full", dayIndex: 7 - y.trend.length + index })),
     trendRange: y.trend.length ? { from: mmdd(y.trend[0].date), to: mmdd(y.trend[y.trend.length - 1].date) } : undefined,

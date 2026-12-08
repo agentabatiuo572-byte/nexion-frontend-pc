@@ -20,6 +20,8 @@ type ReportDay = { dayDate: string } & (
 type TrendPoint = { date: string; weekday: string; net: string; status: "full" | "partial"; dayIndex?: number };
 export type HomeYesterday = {
   date: string;
+  /** 业务昨天的年份（书脊用）。 */
+  year: string;
   weekday: string;
   net: string | null;
   status: Coverage;
@@ -222,7 +224,7 @@ export async function fetchHomeYesterday(): Promise<HomeYesterday> {
   }
 
   return {
-    date: monthDay(yesterday), weekday: weekday(yesterday), net: latest?.metrics?.netDepositUsdt ?? null, status: latest?.status ?? "none", asOf,
+    date: monthDay(yesterday), year: yesterday.slice(0, 4), weekday: weekday(yesterday), net: latest?.metrics?.netDepositUsdt ?? null, status: latest?.status ?? "none", asOf,
     asOfClock,
     zoneLabel: raw.timezone === calendar.currentZoneId ? calendar.currentZoneLabel : raw.timezone,
     trendRange: trend.length ? { from: trend[0].date, to: trend[trend.length - 1].date } : undefined,
