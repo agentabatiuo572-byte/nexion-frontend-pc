@@ -1724,13 +1724,13 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     {conclusion}
     <ListBand label="既有活动与转盘的关键数" items={[
       {
-        key: "ongoing", dot: "ok", label: "进行中的既有活动",
+        key: "ongoing", dot: "neutral", label: "进行中的既有活动",
         value: h4Stats.ongoing == null ? "—" : numericValue(h4Stats.ongoing), unit: "个",
         sub: `主推：${text(h4Stats.featuredEv, "--") === "--" ? "—" : text(h4Stats.featuredEv)} · 限地区 ${regionRestricted == null ? "未知" : `${numericValue(regionRestricted)} 个`}`,
         explain: { label: "进行中的既有活动说明", content: <><p>按活动存的状态数「进行中」的个数（不看删除状态）。</p><p>限地区：正在生效的玩法活动里，限了国家，或关联的促销只卖给部分市场的，一个活动只算一次。{regionRestricted == null ? "系统这次没算出来，不是 0。" : ""}紧急处理去「紧急停用开关」。</p></> },
       },
       {
-        key: "trackJoin", dot: "progress", label: "可追踪活动参与",
+        key: "trackJoin", dot: "neutral", label: "可追踪活动参与",
         value: h4Stats.trackJoin == null ? "—" : numericValue(h4Stats.trackJoin), unit: "人次",
         sub: `达标 ${h4Stats.trackDone == null ? "—" : numericValue(h4Stats.trackDone)} · 已领 ${h4Stats.trackClaim == null ? "—" : numericValue(h4Stats.trackClaim)}`,
         explain: { label: "可追踪活动参与说明", content: "开了「统计效果」的活动的参与、达标、领取次数合计，不是转化率。" },
@@ -1742,7 +1742,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         explain: { label: "每次抽奖估计发出说明", content: <><p>只算发真钱的档：每档「每次发放 × 概率」算到 6 位小数再相加，币种分开算。</p><p>这是按概率的估算，不计库存用完和改发安慰奖；实际发了多少看「今天已发真钱」。</p></> },
       },
       {
-        key: "usedPayout", dot: "warn", label: "今天已发真钱",
+        key: "usedPayout", dot: budgetSpent ? "warn" : "neutral", label: "今天已发真钱",
         value: usedPayout === null ? "—" : amountText(usedPayout), unit: usedPayout === null ? undefined : "USDT",
         sub: wheelDailyUsageError ? "今天的用量没读到" : !wheelDailyUsage ? "正在加载…" : <>抽奖 <span className="h4-num">{wheelDailyUsage.spinCount}</span> 次 · UTC <span className="h4-num">{wheelDailyUsage.serverDate.slice(5)}</span></>,
         explain: { label: "今天已发真钱说明", content: <><p>转盘今天发出的 USDT 真钱奖合计，和每日预算比的就是这个数。抽奖次数含每日免费抽奖和签到加抽，也含今天已移出奖池的奖项被抽到的次数。</p><p>{USAGE_DAY}</p></> },

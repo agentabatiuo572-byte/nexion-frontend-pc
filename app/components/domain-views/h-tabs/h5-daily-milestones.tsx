@@ -978,7 +978,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
 
       <ListBand label="签到概况" items={[
         {
-          key: "todaySign", dot: "progress", label: "今日签到",
+          key: "todaySign", dot: "neutral", label: "今日签到",
           value: stats.todaySign == null ? "—" : countText(stats.todaySign), unit: "人",
           sub: `签到率 ${text(stats.signRate, "—")}`,
           explain: { label: "今日签到说明", content: "今天（业务日期）签到的人数，同一个人一天只算一次。签到率的分母是有连签记录的人，不是注册总人数；读不到时也显示 0。" },

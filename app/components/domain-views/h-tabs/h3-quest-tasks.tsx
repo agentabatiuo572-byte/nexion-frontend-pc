@@ -6,7 +6,6 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { recoveryTitle } from "../recovery-panel";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeftRight, Archive, CalendarClock, CircleAlert, CircleCheck, CircleHelp, CircleSlash, Gift, History, Link2, ListChecks, Pause, Pencil, Play, Plus, RefreshCw,
   Route, Sparkles, Trash2,
@@ -53,7 +52,7 @@ import {
   type FormulaRow, type H3Model, type H3RecoveryRow, type PreviewTask, type QuestTask,
 } from "./h3-quest-parts";
 import { H3RegionPanel, REGION_APPROVER, useH3RegionPolicy } from "./h3-region-policy";
-import { H3OperatingFold, H3OperatingStat, h3OperatingBandItem, hasH3OperatingStats } from "./h3-operating-stats";
+import { H3OperatingFold, h3OperatingBandItem, hasH3OperatingStats } from "./h3-operating-stats";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
 import { H3MissionFormDrawer, type H3MissionForm } from "./h3-mission-form";
 import { amountDisplay } from "@/lib/format";
@@ -232,7 +231,6 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
     shellCtx.openConfirm(request);
   };
   const ctx: HCtx = { ...shellCtx, openActionConfirm, openConfirm };
-  const router = useRouter();
   const reach = useReach();
   const canAudit = reach("/platform/audit");
   const canPhase = reach("/growth/phase");
@@ -1387,7 +1385,7 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
   const stats = (
     <ListBand label="任务概况" items={[
       {
-        key: "active", dot: "ok", label: "已启用的任务", value: String(active.length), unit: "个",
+        key: "active", dot: "neutral", label: "已启用的任务", value: String(active.length), unit: "个",
         sub: `共 ${all.length} 个：新手任务 ${dayOne.length} · 每周 ${t1.length + t2.length}`,
         explain: { label: "已启用的任务说明", content: "新手任务和每周任务里状态是已启用的。已启用的才会发给之后注册的用户和之后发布的每周任务。" },
       },
@@ -1398,10 +1396,10 @@ export function H3QuestTasks({ ctx: shellCtx }: { ctx: HCtx }) {
         explain: { label: "用户做不完的任务说明", content: "已启用、但没有启用的完成条件的任务。停用的任务启用前要先绑定，没绑定时启用会被拒绝。" },
       },
       {
-        key: "multiplier", dot: "progress", label: "任务加成（运营阶段设置）",
+        key: "multiplier", dot: "neutral", label: "任务加成（运营阶段设置）",
         value: h1Value ?? "—", unit: h1Value ? "倍" : undefined,
         sub: currentPhase ? `现在是 ${currentPhase} · 只读` : "当前阶段没读到",
-        onSelect: canPhase ? () => router.push("/growth/phase") : undefined, openLabel: "去运营阶段设置 →",
+        href: canPhase ? "/growth/phase" : undefined, openLabel: "去运营阶段设置 →",
         explain: { label: "任务加成（运营阶段设置）说明", content: "新手任务和每周任务的奖励都乘它，在「运营阶段设置」改。新手任务在用户注册时、每周任务在发布时定下倍数，之后改不影响已发出的。" },
       },
       hasH3OperatingStats(model.h3Stats)

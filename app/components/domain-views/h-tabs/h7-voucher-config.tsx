@@ -807,12 +807,12 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
 
       <ListBand label="代金券概况" items={[
         {
-          key: "active", dot: "ok", label: "投放中", value: countText(activeN), unit: "张",
+          key: "active", dot: "neutral", label: "投放中", value: countText(activeN), unit: "张",
           sub: `共 ${countText(total)} 张 · 已暂停 ${countText(pausedN)} 张`,
           explain: { label: "投放中说明", content: `只看券的状态。已过有效期但没暂停的也算在内；用户能不能领还要看有效期、发给谁、发行上限和领取入口。${data.vouchers.some(v => v.wheelOnly) ? "「仅转盘发放」的券只在幸运转盘中奖时发。" : ""}` },
         },
         {
-          key: "issued", dot: "progress", label: "已发出", value: countText(issuedSum), unit: "张",
+          key: "issued", dot: "neutral", label: "已发出", value: countText(issuedSum), unit: "张",
           sub: `未使用 ${countText(availableSum)} 张`,
           explain: { label: "已发出说明", content: "这页现有券的领取记录合计，不是人数；删掉的券不再计入。未使用包括已过有效期还没用的。" },
         },

@@ -4,9 +4,10 @@
  * 列表页分段统计带（照 archetype-list.html .band / .gtab）：
  * - 一张 16px 外卡内铺 2–4 格，去掉方形图标贴片（M-01），用 7px 状态圆点 + 28px 等宽大数 + 1 行说明；
  * - mode="tabs"：分组即统计即筛选入口（role="tablist"，方向键 / Home / End 可走，嵌套的 ? 提示独立可点，不嵌套 button）；
- * - mode="summary"：静态汇总格，也可给单项传 onSelect 做跳转/打开抽屉。
+ * - mode="summary"：静态汇总格，可传 href 跨页跳转，或传 onSelect 做页内操作。
  * 颜色、字号、圆角、间距全部走 --rd-* 变量（见 list-band.css）。
  */
+import Link from "next/link";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Explain } from "./explain";
 import "./list-band.css";
@@ -26,6 +27,7 @@ export interface ListBandItem {
   sub?: ReactNode;
   explain?: { label: string; content: ReactNode };
   selected?: boolean;
+  href?: string;
   onSelect?: () => void;
   openLabel?: string;
   id?: string;
@@ -76,7 +78,9 @@ export function ListBand({
           const isZero = item.zero ?? (typeof item.value === "number" ? item.value === 0 : typeof item.value === "string" && ZERO_TEXT.test(item.value.trim()));
           const isWords = !isZero && typeof item.value === "string" && !/\d/.test(item.value);
           const showUnit = item.unit !== undefined && item.unit !== null && !(typeof item.value === "string" && item.value.trim() === "—");
-          const interactive = Boolean(item.onSelect);
+          const href = isTabs ? undefined : item.href;
+          const interactive = Boolean(href || item.onSelect);
+          const openLabel = item.openLabel ?? (typeof item.label === "string" ? item.label : undefined);
           const tone = item.tone ?? item.dot ?? "neutral";
           return (
             <div
@@ -87,7 +91,7 @@ export function ListBand({
               data-selected={item.selected ? "" : undefined}
               data-interactive={interactive ? "" : undefined}
             >
-              {interactive && (
+              {href ? <Link href={href} prefetch={false} aria-label={openLabel} className="d-gtab-hit" /> : item.onSelect && (
                 <button
                   ref={(node) => { buttonRefs.current[index] = node; }}
                   type="button"
@@ -95,7 +99,7 @@ export function ListBand({
                   role={isTabs ? "tab" : undefined}
                   aria-selected={isTabs ? Boolean(item.selected) : undefined}
                   aria-controls={isTabs ? item.ariaControls : undefined}
-                  aria-label={item.openLabel ?? (typeof item.label === "string" ? item.label : undefined)}
+                  aria-label={openLabel}
                   tabIndex={isTabs ? (item.selected ? 0 : -1) : 0}
                   className="d-gtab-hit"
                   onClick={item.onSelect}

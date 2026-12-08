@@ -176,9 +176,9 @@ export function PromotionOverview({ page, pendingCount, catalog, onOpenRewards, 
             {sentence}
         </Conclusion>
         <ListBand label="促销活动概况" items={[
-            { key: 'active', dot: 'ok', label: '进行中活动', value: s.activeActivities, unit: '个', explain: { label: '进行中活动说明', content: '当前筛选下处于进行中的活动数。' } },
+            { key: 'active', dot: 'neutral', label: '进行中活动', value: s.activeActivities, unit: '个', explain: { label: '进行中活动说明', content: '当前筛选下处于进行中的活动数。' } },
             { key: 'unresolved', dot: s.unresolved > 0 ? 'warn' : 'neutral', tone: s.unresolved > 0 ? 'warn' : 'neutral', label: '待处理奖励', value: s.unresolved, unit: '项', explain: { label: '待处理奖励说明', content: '发放失败、结果未知、追回待处理和人工审阅的奖励合计。' } },
-            { key: 'reserved', dot: 'progress', label: '已预留奖励', value: s.reserved, unit: '项', explain: { label: '已预留奖励说明', content: '下单时锁定、等用户付款的奖励项数。' } },
+            { key: 'reserved', dot: 'neutral', label: '已预留奖励', value: s.reserved, unit: '项', explain: { label: '已预留奖励说明', content: '下单时锁定、等用户付款的奖励项数。' } },
             { key: 'unpaid', dot: 'neutral', label: '未付款订单', value: s.unpaidOrders, unit: '单', explain: { label: '未付款订单说明', content: '带活动预留、还没付款的订单；超过原付款截止后释放。' } },
         ]}/>
         {waiting > 0 && <Panel title="等你处理" icon={AlarmClock} tone="warn" sub={`${waiting} 件`} explain="点一行进入那个活动的详情或奖励台账。处理完回到列表会自动刷新。">

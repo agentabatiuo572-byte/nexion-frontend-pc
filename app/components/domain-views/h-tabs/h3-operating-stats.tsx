@@ -63,7 +63,7 @@ export function h3OperatingBandItem(stats: H3Stats, onOpen: () => void): ListBan
   const others = (stats.weeklyPaidByAsset ?? []).filter((row) => row.asset !== "UVT");
   return {
     key: "operatingStats",
-    dot: "ok",
+    dot: "neutral",
     label: "本周发放的任务奖励",
     value: uvt,
     unit: uvt === "—" ? undefined : "UVT",

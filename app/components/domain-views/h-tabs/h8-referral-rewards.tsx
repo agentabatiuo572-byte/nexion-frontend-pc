@@ -1109,6 +1109,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const allZero = AMOUNT_PARAMS.every((param) => Number(data.effectiveRewards[param.key]) === 0);
   const settleBlock = !data.enabled ? "奖励已停用，不能结算" : pending <= 0 ? "现在没有等待结算的注册" : undefined;
   const autoOn = data.params["autoSettle.enabled"];
+  const pendingTone = data.enabled && !autoOn && pending > 0 ? "warn" : "neutral";
   const autoRun = data.autoSettle.lastRun;
   // 最近一轮被覆盖率拦下才算暂停；奖励停用的那一轮看现在的奖励开关，不看历史。
   const coveragePause = data.enabled && autoOn && autoRun?.status === "BLOCKED" && autoRun.reason !== "REFERRAL_REWARD_DISABLED" ? autoRun.reason : undefined;
@@ -1224,7 +1225,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
 
       <ListBand label="结算情况" items={[
         {
-          key: "pending", dot: pending > 0 ? "warn" : "neutral", tone: pending > 0 ? "warn" : "neutral",
+          key: "pending", dot: pendingTone, tone: pendingTone,
           label: "等待结算", value: countText(pending), unit: "位", sub: waitingSub,
           explain: {
             label: "等待结算说明",
@@ -1245,7 +1246,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           },
         },
         {
-          key: "settled", dot: "ok", label: "已结算", value: countText(data.settled), unit: "位",
+          key: "settled", dot: "neutral", label: "已结算", value: countText(data.settled), unit: "位",
           explain: {
             label: "已结算说明",
             content: <>
