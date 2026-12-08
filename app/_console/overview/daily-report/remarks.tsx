@@ -53,9 +53,35 @@ function datesNote(draft: RemarkDraft, today: string | null) {
 
 const sameDraft = (a: RemarkDraft, b?: RemarkDraft) => !!b && a.name.trim() === b.name.trim() && a.startDate === b.startDate && a.endDate === b.endDate && a.description.trim() === b.description.trim();
 
+type FormView = Extract<RemarksDrawerState, { view: "form" }>;
+
+/** 表单里有没保存的东西（OP-29）：添加时填了任何一项；编辑时和打开时不一样，或别人刚改过、下面还对照着自己的草稿。 */
+export function unsavedDraft(state: RemarksDrawerState | null) {
+  if (state?.view !== "form") return false;
+  if (state.conflict) return true;
+  return state.original ? !sameDraft(state.draft, state.original) : Object.values(state.draft).some((value) => value.trim() !== "");
+}
+
+/** 「保存」不能点的原因（OP-126）。draft：原因在草稿本身（填错、重叠、日期不对），离开确认框里统一写「先改正表单里的错误」（copy ③）。 */
+export function remarkSaveBlock(state: FormView, writeBlocked?: string, dateProblem?: string) {
+  const { draft, overlap, conflict } = state;
+  const nameLength = visibleLength(draft.name);
+  const descLength = visibleLength(draft.description);
+  const unchanged = state.mode === "add" || !sameDraft(draft, state.original) ? undefined : conflict ? "还没有新的改动" : "还没有改动";
+  const reason = writeBlocked
+    ?? (overlap ? "先改起止日期，不能和已有活动重叠" : undefined)
+    ?? (state.fieldErrors?.name ?? state.fieldErrors?.dates ?? state.fieldErrors?.description)
+    ?? unchanged
+    ?? (nameLength === 0 ? "请填写名称" : nameLength > 20 ? `名称最多 20 字，现在 ${nameLength} 字` : undefined)
+    ?? (descLength > 200 ? `说明最多 200 字，现在 ${descLength} 字` : undefined)
+    ?? dateProblem
+    ?? (!draft.startDate || !draft.endDate ? "请选择开始和结束日期" : undefined);
+  return { reason, draft: reason !== undefined && reason !== writeBlocked && reason !== unchanged };
+}
+
 const Who = ({ op }: { op: Operator }) => <>{op.name} <span className="dr-acct">{op.account}</span></>;
 
-export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latestDate, canWrite, writeBlocked, dateProblem, overlapReading, returningToDraft, notices, lockedIds, onClose, onAdd, onEdit, onDelete, onBack, onDraft, onSave, onOpenOverlap, onRetryList }: {
+export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latestDate, canWrite, writeBlocked, dateProblem, overlapReading, returningToDraft, notices, lockedIds, keepOnControls, onPointerDownOutside, onClose, onAdd, onEdit, onDelete, onBack, onDraft, onSave, onOpenOverlap, onRetryList }: {
   state: RemarksDrawerState;
   zoneLabel: string | null;
   /** 业务时区的今天；日历没读到时是 null，只写「共 n 天」。 */
@@ -70,6 +96,9 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
   canWrite: boolean;
   writeBlocked?: string;
   lockedIds?: readonly number[];
+  /** 有没保存的草稿时由页面的离开保护管：点外面的控件先问再去，侧栏、面包屑链接在按下时就交给离开保护（OP-29）。 */
+  keepOnControls?: boolean;
+  onPointerDownOutside?: (event: CustomEvent<{ originalEvent: Event }>) => void;
   onClose: () => void;
   onAdd: () => void;
   onEdit: (remark: Remark) => void;
@@ -133,18 +162,11 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
   const { draft, mode, overlap, conflict } = state;
   const nameLength = visibleLength(draft.name);
   const descLength = visibleLength(draft.description);
-  const dirty = mode === "add" || !sameDraft(draft, state.original);
-  const saveBlocked = writeBlocked
-    ?? (overlap ? "先改起止日期，不能和已有活动重叠" : undefined)
-    ?? (state.fieldErrors?.name ?? state.fieldErrors?.dates ?? state.fieldErrors?.description)
-    ?? (!dirty ? (conflict ? "还没有新的改动" : "还没有改动") : undefined)
-    ?? (nameLength === 0 ? "请填写名称" : nameLength > 20 ? `名称最多 20 字，现在 ${nameLength} 字` : undefined)
-    ?? (descLength > 200 ? `说明最多 200 字，现在 ${descLength} 字` : undefined)
-    ?? dateProblem
-    ?? (!draft.startDate || !draft.endDate ? "请选择开始和结束日期" : undefined);
+  const saveBlocked = remarkSaveBlock(state, writeBlocked, dateProblem).reason;
   const note = datesNote(draft, today);
   return (
-    <Drawer open onClose={onClose} busy={state.submitting} title={mode === "add" ? "添加活动备注" : "编辑活动备注"} icon={CalendarRange} tone="role-2"
+    <Drawer open onClose={onClose} busy={state.submitting} keepOnControls={keepOnControls} onPointerDownOutside={onPointerDownOutside}
+      title={mode === "add" ? "添加活动备注" : "编辑活动备注"} icon={CalendarRange} tone="role-2"
       sub={<span className="dr-effect"><StatusTag tone="progress" filled>立即生效</StatusTag>所有能看经营日报的人都看得到</span>}
       footer={<Decision others={<Button variant="ghost" disabled={state.submitting} onClick={onClose}>取消</Button>}
         primary={<Button variant="primary" loading={state.submitting} loadingText="提交中…" disabledReason={saveBlocked} onClick={onSave}>保存</Button>} />}>

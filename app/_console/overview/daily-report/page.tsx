@@ -14,15 +14,16 @@ import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { toast } from "@/lib/store/ui";
+import { LeaveDialog, useLeaveGuard, type LeaveSaveContinuation } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { useReportEdits } from "./edit-remarks";
 import { ExportModal } from "./export";
 import {
   canExportReport, canReadReport, canReplay, canWriteRemarks, captureAttempt, clearFrozenAttempts,
   exportDenied, exportIntent, lockedByReportAttempt, mismatch, remarkDateProblem, remarkIntent, reportAttempts,
-  rereadReportSession, storeFailed, writeDenied, type Intent, type ReportAttempt,
+  rereadReportSession, storeFailed, storeFailedReason, writeDenied, type Intent, type ReportAttempt,
 } from "./operations";
 import { incompleteReport, networkFailure, useReportReads } from "./read-report";
-import { DeleteRemarkModal, PendingBar, RemarksDrawer } from "./remarks";
+import { DeleteRemarkModal, PendingBar, RemarksDrawer, remarkSaveBlock, unsavedDraft } from "./remarks";
 import { DailyReportView, exportBlockedReason, writeBlockedReason } from "./view";
 
 const exportPendingText = "上次导出的结果尚未确认，请先在待确认条里处理";
@@ -94,6 +95,10 @@ function ReportPage({ session }: { session: AdminSession }) {
     pending, reloadReport: reads.reload, onForbidden,
   });
   const [openBand, setOpenBand] = useState<number | null>(null);
+  // 草稿的离开保护（OP-29～31）：取消、×、返回列表、切页面标签、关标签、侧栏和面包屑跳转、刷新都先问；「去改那段」时原草稿也算没保存。
+  const formUnsaved = unsavedDraft(edits.state);
+  const leaveDirty = formUnsaved || edits.returningToDraft;
+  const leave = useLeaveGuard(leaveDirty, edits.close, undefined, undefined, Boolean(busy) && leaveDirty);
 
   useEffect(() => {
     alive.current = true;
@@ -164,7 +169,7 @@ function ReportPage({ session }: { session: AdminSession }) {
       && typeof data?.minChars === "number" && typeof data?.maxChars === "number"
       ? { min: data.minChars, max: data.maxChars } : undefined;
     const rejected = invalidSnapshot ? "这份数据已过期，请关掉确认框、刷新日报后重新导出"
-      : message === "DAILY_REPORT_EXPORT_INVALID" ? "日期范围或数据时间有误，请刷新日报后重新导出"
+      : message === "DAILY_REPORT_EXPORT_INVALID" ? "这份数据的日期范围或截至时间有误，请关掉确认框、刷新日报后重新导出"
       : displayAdminError(error).replace(/[。]+$/, "");
     setDialog(current => ({
       snapshot, reason, invalidSnapshot,
@@ -279,7 +284,7 @@ function ReportPage({ session }: { session: AdminSession }) {
         settle();
         setDialog(null);
         if (attempt.snapshot) await deliver({ snapshot: attempt.snapshot, receipt, state: "generating" }, false, auth.authEpoch);
-        else toast.info(`已登记导出（编号 ${receipt.exportNo}）。原数据已清除，请刷新日报后重新导出。`);
+        else toast.info(`已登记导出（编号 ${receipt.exportNo}），但这次的数据在权限收回时已清除，文件没有生成。要文件请刷新日报后重新导出。`);
       } else {
         let remark;
         try {
@@ -294,6 +299,7 @@ function ReportPage({ session }: { session: AdminSession }) {
         }
         settle();
         await edits.saved(attempt, remark);
+        return true;
       }
     } finally {
       inFlight.current = null;
@@ -307,11 +313,20 @@ function ReportPage({ session }: { session: AdminSession }) {
     if (useAdminAuth.getState().session?.adminId !== adminId || useAdminAuth.getState().logoutPending) return;
     const original = captureAttempt(intent, session);
     if (!original) {
-      if (intent.action === "export") setDialog(dialog && { ...dialog, rejected: storeFailed.replace(/[。]+$/, "") });
+      if (intent.action === "export") setDialog(dialog && { ...dialog, rejected: storeFailedReason });
       else edits.setError(storeFailed);
       return;
     }
-    void run(original, false);
+    return run(original, false);
+  }
+
+  /** 离开确认框里的「保存并立即生效」：保存成功才离开；被拒留在草稿、结果未知转成待确认条，都不离开（copy ③）。
+   * 「去改那段」时保存后回到原来的草稿，那份还没存，也不离开。 */
+  function saveAndLeave(after: LeaveSaveContinuation) {
+    const backToDraft = edits.returningToDraft;
+    const saving = submit(edits.formIntent());
+    if (!saving) { after.cancel?.(); return; }
+    void saving.then((saved) => (saved && !backToDraft ? after() : after.cancel?.()));
   }
 
   function registerExport() {
@@ -320,7 +335,7 @@ function ReportPage({ session }: { session: AdminSession }) {
     const reason = dialog.reason.trim();
     const count = visibleReasonLength(reason);
     if (count < dialog.rule.min || count > dialog.rule.max) return;
-    submit(exportIntent(dialog.snapshot, reason));
+    void submit(exportIntent(dialog.snapshot, reason));
   }
 
   const showPending = pending.map(record => (
@@ -356,6 +371,12 @@ function ReportPage({ session }: { session: AdminSession }) {
   const writeBlockForm = remarks?.view === "form" ? edits.formBlocked : writeBlocked;
   const dateProblem = remarks?.view === "form" && edits.latestDate
     ? remarkDateProblem(remarks.draft, edits.listStart, edits.latestDate) : undefined;
+  const formBlock = remarks?.view === "form" ? remarkSaveBlock(remarks, writeBlockForm, dateProblem) : undefined;
+  const closeRemarks = () => {
+    if (submitting) return;
+    if (formUnsaved) leave.askClose();
+    else edits.close();
+  };
   const readOnly = !writeAllowed ? (session.role === "auditor"
     ? "你只能查看；审计账号不能添加、编辑或删除活动备注。" : writeDenied) : undefined;
 
@@ -380,16 +401,19 @@ function ReportPage({ session }: { session: AdminSession }) {
           canWrite={writeAllowed} writeBlocked={writeBlockForm}
           dateProblem={dateProblem} overlapReading={edits.conflictReading} returningToDraft={edits.returningToDraft}
           lockedIds={edits.lockedListIds} notices={edits.feedback?.fromList ? feedback : null}
-          onClose={() => { if (!submitting) edits.close(); }} onBack={() => { if (!submitting) edits.close(); }}
+          keepOnControls={formUnsaved} onPointerDownOutside={leave.keepDraftForLeaveLink}
+          onClose={closeRemarks} onBack={closeRemarks}
           onAdd={edits.openAdd} onEdit={(remark) => edits.openEdit(remark, true)} onDelete={(remark) => edits.openDelete(remark, true)}
-          onDraft={edits.changeDraft} onSave={() => submit(edits.formIntent())}
+          onDraft={edits.changeDraft} onSave={() => void submit(edits.formIntent())}
           onOpenOverlap={() => void edits.openOverlap()} onRetryList={() => void edits.loadList()}
         />}
+        <LeaveDialog guard={leave} saveName="保存并立即生效"
+          saveBlocked={formBlock?.draft ? "先改正表单里的错误" : formBlock?.reason} onSave={saveAndLeave} />
         {deletion && writeAllowed && <DeleteRemarkModal
           {...deletion} zoneLabel={zone} submitting={submitting}
           blocked={writeBlocked?.replace("保存", "删除")} onCancel={edits.cancelDelete}
           onConfirm={() => {
-            if (!writeBlocked && !lockedByReportAttempt(pending, deletion.remark, deletion.remark.id)) submit(remarkIntent("delete", deletion.fromList, deletion.remark));
+            if (!writeBlocked && !lockedByReportAttempt(pending, deletion.remark, deletion.remark.id)) void submit(remarkIntent("delete", deletion.fromList, deletion.remark));
           }}
         />}
         {dialog && exportAllowed && <ExportModal

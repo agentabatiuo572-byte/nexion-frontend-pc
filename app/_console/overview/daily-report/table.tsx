@@ -204,6 +204,8 @@ function Band({ remark, report, rows, open, actions }: { remark: Remark; report:
 export function DailyTable({ report, actions }: { report: Report; actions: BandActions }) {
   const scale = netScale(report.days);
   const remarks = report.remarks.filter((r) => r.daysInRange && r.subtotal);
+  // 一张表有几段活动时，每行小计写明是哪一段（copy ③）；只有一段时不写，和原型一样。
+  const nameSubtotals = remarks.length > 1;
   const spans = remarks.map((remark) => {
     const newest = remark.endDate < report.to ? remark.endDate : report.to;
     const oldest = remark.startDate > report.from ? remark.startDate : report.from;
@@ -227,7 +229,9 @@ export function DailyTable({ report, actions }: { report: Report; actions: BandA
         : "活动小计";
       rows.push(
         <tr key={`sub-${remark.id}`} className="dr-sub">
-          <td colSpan={2} className="dr-lbl">{label}<span className="dr-lbl-sub">{days}</span>{summarized < inRange.length && <span className="dr-lbl-sub">已汇总 {summarized} 天</span>}</td>
+          <td colSpan={2} className="dr-lbl">{label}
+            {nameSubtotals && <span className="dr-lbl-sub dr-lbl-name" title={`${remark.name}（${shortDate(remark.startDate, report.today)} 至 ${shortDate(remark.endDate, report.today)}）`}>{remark.name}</span>}
+            <span className="dr-lbl-sub">{days}</span>{summarized < inRange.length && <span className="dr-lbl-sub">已汇总 {summarized} 天</span>}</td>
           <td className="dr-act">
             {remark.endDate > report.to && (
               <span className="dr-open" title={`${remark.name}（${shortDate(remark.startDate, report.today)} 至 ${shortDate(remark.endDate, report.today)}）`}>

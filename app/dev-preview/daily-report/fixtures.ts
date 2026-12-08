@@ -94,4 +94,14 @@ function report(rows: readonly Raw[], opts: { asOfClock: string; asOfDay: "today
 }
 
 export const REPORT_TODAY = report(RAW, { asOfClock: "13:05", asOfDay: "today" });
+
+/** 一张表两段活动（预览 two-remarks）：多一段 12-01 至 12-03 的样本活动，名称 20 字，看每行小计写明是哪一段。 */
+const REMARK_FIRST_WEEK: Remark = {
+  id: 21, version: 1, startDate: "2026-12-01", endDate: "2026-12-03", name: "十二月首周拉新·新用户首充再加赠一台设备", description: null,
+  updatedBy: { name: "王蕾", account: "wanglei" }, updatedAtText: { full: "2026-11-28 10:12", short: "11-28 10:12" }, totalDays: 3,
+};
+export const REPORT_TWO_REMARKS: Report = {
+  ...REPORT_TODAY,
+  remarks: [...REPORT_TODAY.remarks, { ...REMARK_FIRST_WEEK, daysInRange: 3, subtotal: total(RAW.filter((r) => r.date <= REMARK_FIRST_WEEK.endDate)) }],
+};
 export const REPORT_MIDNIGHT = report([MIDNIGHT_1206, ...RAW.slice(2)], { asOfClock: "23:58", asOfDay: "yesterday", waiting: "2026-12-07" });

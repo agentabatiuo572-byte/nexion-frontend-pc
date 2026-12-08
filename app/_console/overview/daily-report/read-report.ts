@@ -188,8 +188,8 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
   }, []);
 
   const customBlocked = custom
-    ? dateRangeProblem(custom) ?? (!today || !statisticsStart ? "经营日报没加载出来，请先重试"
-      : custom.from < statisticsStart || custom.to > today ? "请选择统计起点至今天的日期" : undefined)
+    ? dateRangeProblem(custom) ?? (!today || !statisticsStart ? "统计起点还没加载出来，暂时不能应用"
+      : custom.from < statisticsStart || custom.to > today ? `只能选 ${statisticsStart} 至今天的日期` : undefined)
     : undefined;
   return {
     body, snapshot, calendar, today, statisticsStart, chosen, loadedClock, refreshing, refreshError, preset: selection.preset,

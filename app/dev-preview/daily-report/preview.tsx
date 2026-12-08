@@ -4,6 +4,7 @@
  * 经营日报的开发预览：用原型的样本数渲染真实页面组件，切每个状态和浅深主题，供和原型同宽截图对比。
  * 只在开发环境出现（page.tsx 在生产 notFound，外壳在 shell-switch.tsx 只对开发环境放行这条路径）。
  * 网址参数：state 取下面 STATES 的名字，theme 分 light/dark。保存、删除、登记都不发请求，只切样子。
+ * remark-leave 是编辑草稿没保存时点了取消、返回列表或切页面标签后的离开确认框（真实页由 i5-writes 的离开保护弹出）。
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
@@ -14,12 +15,13 @@ import { CONSOLE_NAV } from "@/lib/nav/console-nav";
 import { DailyReportView, writeBlockedReason, type DailyReportViewProps, type Preset, type ReportBody } from "@/app/_console/overview/daily-report/view";
 import { DeleteRemarkModal, OperatorName, PendingBar, RemarksDrawer, type RemarkDraft, type RemarksDrawerState } from "@/app/_console/overview/daily-report/remarks";
 import { ExportModal } from "@/app/_console/overview/daily-report/export";
+import { LeaveDialog } from "@/app/components/domain-views/i-tabs/i5-writes";
 import type { Remark } from "@/app/_console/overview/daily-report/model";
-import { REMARK_DOUBLE12, REMARK_DOUBLE12_LATEST, REMARKS_ALL, REPORT_MIDNIGHT, REPORT_TODAY } from "./fixtures";
+import { REMARK_DOUBLE12, REMARK_DOUBLE12_LATEST, REMARKS_ALL, REPORT_MIDNIGHT, REPORT_TODAY, REPORT_TWO_REMARKS } from "./fixtures";
 
 export const STATES = [
-  "data", "loading", "switching", "error", "not-ready", "empty", "refresh-failed", "calendar-error", "midnight", "custom-open", "no-export", "audit",
-  "band-open", "remarks-list", "remark-add", "remark-overlap", "remark-edit-conflict", "remark-deleted", "remark-delete", "remark-delete-conflict", "remark-unknown", "remark-saved-readfail",
+  "data", "loading", "switching", "error", "not-ready", "empty", "refresh-failed", "calendar-error", "midnight", "custom-open", "no-export", "audit", "two-remarks",
+  "band-open", "remarks-list", "remark-add", "remark-overlap", "remark-edit-conflict", "remark-leave", "remark-deleted", "remark-delete", "remark-delete-conflict", "remark-unknown", "remark-saved-readfail",
   "export", "export-unknown", "export-redownload",
 ] as const;
 type StateName = (typeof STATES)[number];
@@ -37,12 +39,13 @@ function initial(state: StateName) {
     : state === "not-ready" ? { kind: "not-ready" }
     : state === "empty" ? { kind: "empty", chosen: { from: "2026-05-01", to: "2026-05-31" }, statisticsStart: "2026-07-01" }
     : state === "calendar-error" ? { kind: "calendar-error", reason: NET_FAIL }
-    : { kind: "ready", report: state === "midnight" ? REPORT_MIDNIGHT : REPORT_TODAY, refreshFailed: state === "refresh-failed" };
+    : { kind: "ready", report: state === "midnight" ? REPORT_MIDNIGHT : state === "two-remarks" ? REPORT_TWO_REMARKS : REPORT_TODAY, refreshFailed: state === "refresh-failed" };
   let drawer: RemarksDrawerState | null = null;
   if (state === "remarks-list") drawer = { view: "list", status: "ready", remarks: REMARKS_ALL };
   if (state === "remark-add") drawer = { view: "form", mode: "add", fromList: true, draft: { name: "双十二返场·老用户回流", startDate: "2026-12-15", endDate: "2026-12-21", description: "12-15 起老用户充值满 300 USDT 返 2%，返利次日到账。" } };
   if (state === "remark-overlap") drawer = { view: "form", mode: "add", fromList: true, draft: { name: "双十二返场·老用户回流", startDate: "2026-12-10", endDate: "2026-12-16", description: "12-15 起老用户充值满 300 USDT 返 2%，返利次日到账。" },
     overlap: { name: REMARK_DOUBLE12.name, startDate: REMARK_DOUBLE12.startDate, endDate: REMARK_DOUBLE12.endDate, canOpen: true } };
+  if (state === "remark-leave") drawer = { view: "form", mode: "edit", fromList: true, draft: { ...toDraft(REMARK_DOUBLE12), name: "双十二预热·首充加赠返利" }, original: toDraft(REMARK_DOUBLE12) };
   if (state === "remark-edit-conflict") drawer = { view: "form", mode: "edit", fromList: false, draft: toDraft(REMARK_DOUBLE12_LATEST), original: toDraft(REMARK_DOUBLE12_LATEST),
     conflict: { by: REMARK_DOUBLE12_LATEST.updatedBy, atText: "2026-12-07 13:09", what: "说明", mine: { ...toDraft(REMARK_DOUBLE12), name: "双十二预热·首充加赠返利" }, changed: ["name"] } };
   return {
@@ -54,6 +57,7 @@ function initial(state: StateName) {
     openRemarkId: state === "band-open" ? REMARK_DOUBLE12.id : null,
     deleting: state === "remark-delete" ? REMARK_DOUBLE12 : state === "remark-delete-conflict" ? REMARK_DOUBLE12_LATEST : null,
     exporting: state === "export",
+    leaving: state === "remark-leave",
     reason: state === "export" ? "周一例会要看 12 月第一周的经营数据" : "",
   };
 }
@@ -137,6 +141,8 @@ function PreviewSample({ name }: { name: StateName }) {
           onOpenOverlap={() => openEdit(REMARK_DOUBLE12)}
           onRetryList={() => set({ drawer: { view: "list", status: "ready", remarks: REMARKS_ALL } })} />
       )}
+      <LeaveDialog saveName="保存并立即生效" onSave={() => set({ leaving: false, drawer: null })}
+        guard={{ asking: s.leaving, stay: () => set({ leaving: false }), discard: () => set({ leaving: false, drawer: null }), startSave: () => () => {} }} />
       {s.deleting && (
         <DeleteRemarkModal remark={s.deleting} zoneLabel={ZONE} conflictBy={name === "remark-delete-conflict" ? REMARK_DOUBLE12_LATEST.updatedBy : undefined}
           onCancel={() => set({ deleting: null })} onConfirm={() => set({ deleting: null })} />

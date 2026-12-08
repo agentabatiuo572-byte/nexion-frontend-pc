@@ -3,11 +3,12 @@
 /**
  * 经营日报（B6，/overview/daily-report）的页面样子：页头、时间窗、按天明细和它的各种状态。
  * 只管样子，数据和动作由 page.tsx（真实页，Codex 接接口）或 /dev-preview/daily-report（样本）传进来。
- * 外卡、子舱、数字和首页 v3.1 同一套（home.css 的 .hm-page 色板），活动色是冷石青蓝（daily-report.css）。
+ * 外卡、子舱、数字和首页 v3.1 同一套（全站 --rd-* token），活动色是冷石青蓝（daily-report.css）。
  */
 import type { ReactNode } from "react";
 import { CalendarDays, CalendarRange, Download, RefreshCw } from "lucide-react";
 import { BlockState, Button, Explain, Input, PageHeader, RdPage, Segments } from "@/app/components/rd";
+import { getB6PageGuide } from "@/lib/admin/page-guides";
 import "@/app/_console/command-center/home.css";
 import "./daily-report.css";
 import type { Report } from "./model";
@@ -145,13 +146,14 @@ export function DailyReportView(props: DailyReportViewProps) {
   const selected: Preset = customDraft ? "custom" : props.preset;
   const cap = caption(body);
   return (
-    <RdPage className="hm-page dr-page">
+    <RdPage className="dr-page">
       <PageHeader
         pageId="B6"
         useMenuName={false}
         title="经营日报"
         summary="按天看入金、提现、购机和首充，给活动时段做备注。"
         readOnly={props.readOnly}
+        guideContent={getB6PageGuide(!props.readOnly, props.canExport)}
         meta={(
           <span className="hm-meta">
             {loadedClock

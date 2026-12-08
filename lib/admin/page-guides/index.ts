@@ -1485,6 +1485,15 @@ export function getPageGuide(pageId: string): PageGuideContent | undefined {
   return PAGE_GUIDES[pageId];
 }
 
+/** B6 只写这个账号能做的事（TX-37，同 B0）：不能写备注（审计）不写「给一段活动做备注」，没有导出权不写「导出 Excel」。 */
+export function getB6PageGuide(canWrite: boolean, canExport: boolean): PageGuideContent {
+  const guide = PAGE_GUIDES.B6;
+  return {
+    ...guide,
+    tasks: guide.tasks.filter((task) => (canWrite || task.title !== "给一段活动做备注") && (canExport || !task.title.startsWith("导出"))),
+  };
+}
+
 export function getB0PageGuide(canReadReserveFlows: boolean, showBusiness = true, showCurrent = true): PageGuideContent {
   const base = PAGE_GUIDES.B0;
   // 只写这个账号首页上真有的区：没有经营数据不写时段和净入金大字，没有当前存量不写存量（PG-39）。
