@@ -20,8 +20,7 @@ import {
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
-import { C1PresenceBar } from "./c1-presence-bar";
-import { PLACEHOLDER_PRESENCE_SUMMARY_STATE, placeholderRowPresence, type PresenceFilter, type PresenceSummaryState } from "./c1-presence-placeholder";
+import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
 import { C1FundsDrawer } from "./c1-funds-drawer";
 import { SponsorChangeModal, SponsorPendingBar, type SponsorBarPhase } from "./c1-sponsor-change";
 import {
@@ -35,13 +34,15 @@ import {
   exportUserProfilesCsv,
   canReadC1LoginIp,
   fetchC1Overview,
+  fetchUserPresenceSummary,
   fetchUserProfilesPage,
   UsersRequestError,
   type User360Profile,
   type UserPage,
   type UserProfileExportOptions,
-  type UserProfileQuery,
+  type UserProfilePresenceQuery,
 } from "@/lib/admin/user360-client";
+import { parseUserPresenceFilter, userPresenceLine, type UserPresenceFilter } from "@/lib/admin/user-presence-contract";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { businessClock, businessStamp, businessZone } from "@/lib/admin/business-time";
 import { userNicknameText } from "@/lib/admin/brand-copy";
@@ -70,25 +71,26 @@ type Filters = Record<FilterKey, string>;
 /** 已应用的条件：列表、导出、网址都用这一份（ST-24、BUG-203）。 */
 type Applied = { seg: Seg; keyword: string; keywordParams: ReturnType<typeof keywordQuery>; filters: Filters; includeRobots: boolean; usesFullPhoneSearch?: boolean };
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
-type ExportQuery = Omit<UserProfileQuery, "pageNum" | "pageSize" | "includeRobots">;
+type ExportQuery = Omit<UserProfilePresenceQuery, "pageNum" | "pageSize" | "includeRobots">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
-type PendingExport = PendingMutationRecord & { query: ExportQuery; presence?: PresenceFilter; reason: string; operator: string; masked: boolean; advisorColumns: boolean };
+type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean; advisorColumns: boolean };
 type StoredExport = Omit<PendingExport, "masked" | "advisorColumns"> & { masked?: boolean; advisorColumns?: boolean };
 type Problem = { text: string; fields: readonly FilterKey[]; keyword?: boolean };
 type DialogNotice = { tone: "danger" | "warn"; title: string; text: string };
 /** 导出框三种样子：新导出、原操作、解除待确认。解除在同一个框里换内容，不叠第二个框。 */
-type Dialog = { mode: "new"; query: ExportQuery; presence?: PresenceFilter; total: number } | { mode: "pending" } | { mode: "release" };
+type Dialog = { mode: "new"; query: ExportQuery; total: number } | { mode: "pending" } | { mode: "release" };
 
 const FILTER_KEYS: readonly FilterKey[] = ["presence", "tier", "vRank", "referralCode", "depositMin", "depositMax", "usdtMin", "usdtMax", "nexMin", "nexMax", "riskBand", "joinedFrom", "joinedTo"];
 const EMPTY_FILTERS = Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])) as Filters;
 const AMOUNT_PAIRS = [["depositMin", "depositMax", "累计充值"], ["usdtMin", "usdtMax", "USDT 余额"], ["nexMin", "nexMax", "UVT 余额"]] as const;
-const PRESENCE_FILTERS: Record<PresenceFilter, string> = {
+const PRESENCE_FILTERS: Record<UserPresenceFilter, string> = {
   ONLINE: "在线",
   ONLINE_IOS: "在线·iOS",
   ONLINE_ANDROID: "在线·Android",
   ONLINE_H5: "在线·H5",
   OFFLINE: "离线",
 };
+const INITIAL_PRESENCE_SUMMARY: PresenceSummaryState = { status: "loading" };
 const TIERS = ["L0", "L1", "L2", "L3", "L4", "L5"];
 const V_RANKS = Array.from({ length: 13 }, (_, value) => `V${value}`);
 const RISK_BANDS: Record<string, string> = { LOW: "低风险", MEDIUM: "中风险", HIGH: "高风险" };
@@ -106,7 +108,7 @@ const CHIP_PREFIX: Record<FilterKey, string> = {
   joinedFrom: "注册日期起", joinedTo: "注册日期止",
 };
 /** 导出框里的条件和条件条一个叫法（DT-14）。 */
-const EXPORT_PREFIX: Record<keyof ExportQuery, string> = {
+const EXPORT_PREFIX: Record<keyof Omit<ExportQuery, "presence">, string> = {
   tier: CHIP_PREFIX.tier, vRank: CHIP_PREFIX.vRank, referralCode: CHIP_PREFIX.referralCode, riskBand: CHIP_PREFIX.riskBand,
   depositMin: CHIP_PREFIX.depositMin, depositMax: CHIP_PREFIX.depositMax, usdtMin: CHIP_PREFIX.usdtMin, usdtMax: CHIP_PREFIX.usdtMax,
   nexMin: CHIP_PREFIX.nexMin, nexMax: CHIP_PREFIX.nexMax, joinedFrom: CHIP_PREFIX.joinedFrom, joinedTo: CHIP_PREFIX.joinedTo,
@@ -202,10 +204,11 @@ function keywordAccepted(value: string, access: CustomerPhoneAccess | null, scop
 const optionalNumber = (value: string) => value === "" ? undefined : Number(value);
 
 /** 分段和更多筛选合成一份接口条件；「高风险」分段就是 riskBand=HIGH（BUG-203）。 */
-function exportQueryOf(applied: Applied): ExportQuery {
+function exportQueryOf(applied: Applied, presence: UserPresenceFilter | undefined): ExportQuery {
   const { filters } = applied;
   return {
     ...applied.keywordParams,
+    ...(presence ? { presence } : {}),
     tier: filters.tier || undefined,
     vRank: filters.vRank || undefined,
     referralCode: filters.referralCode || undefined,
@@ -233,10 +236,10 @@ export function exportReceiptText(fileName: string, rowCount?: number | null): s
 }
 
 /** 导出框里一行一个条件，没有条件写「全部用户」。 */
-function exportScopeLines(query: ExportQuery, hidePhoneKeyword = false, presence?: PresenceFilter) {
+function exportScopeLines({ presence, ...filters }: ExportQuery, hidePhoneKeyword = false) {
   const lines = [
     ...(presence ? [`在线状态 ${PRESENCE_FILTERS[presence]}`] : []),
-    ...(Object.entries(query) as [keyof ExportQuery, unknown][])
+    ...(Object.entries(filters) as [keyof typeof filters, unknown][])
       .filter(([, value]) => present(value))
       // 不能按手机号导出时不显示号码，但这一行留着，不让「筛选」一项空白（TX-31）。
       .map(([key, value]) => `${EXPORT_PREFIX[key]} ${hidePhoneKeyword && key === "keyword" ? "手机号（已隐藏）" : key === "riskBand"
@@ -261,8 +264,7 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean) {
   const vRank = text(params.get("vRank"));
   const riskBand = text(params.get("riskBand"));
   const filters: Filters = {
-    // TODO(wire-c1): 接真实接口时从 params.get("presence") 读入合法 PresenceFilter（ST-23）。
-    presence: "",
+    presence: parseUserPresenceFilter(params.get("presence")) ?? "",
     tier: TIERS.includes(tier) ? tier : "",
     vRank: V_RANKS.includes(vRank) ? vRank : "",
     referralCode: text(params.get("referralCode")),
@@ -312,8 +314,6 @@ function writeQueryParams(params: URLSearchParams, applied: Applied, page: numbe
   if (page === 1) params.delete("page"); else params.set("page", String(page));
   if (pageSize === DEFAULT_PAGE_SIZE) params.delete("pageSize"); else params.set("pageSize", String(pageSize));
   for (const key of FILTER_KEYS) {
-    // TODO(wire-c1): 接真实接口时将 presence 写进 URL 参数（ST-23）。
-    if (key === "presence") continue;
     if (applied.filters[key]) params.set(key, applied.filters[key]);
     else params.delete(key);
   }
@@ -421,7 +421,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [requiresQuery, setRequiresQuery] = useState(false);
   const appliedPhone = !!applied.keywordParams.keyword && isPossibleCustomerPhone(applied.keywordParams.keyword);
   const lostAppliedPhone = (appliedPhone && phoneEpoch !== phoneQueryEpoch) || (!!applied.usesFullPhoneSearch && !phoneSearch);
-  const appliedQuery = exportQueryOf(applied);
   const [draftFilters, setDraftFilters] = useState<Filters>(initial.applied.filters);
   // 「高风险」分段时风险等级下拉显示高风险；在下拉里改过再点查询，分段回到「全部」，用下拉的值（BUG-203）。
   const [riskTouched, setRiskTouched] = useState(false);
@@ -436,6 +435,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [listError, setListError] = useState("");
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
+  const [presenceRead, setPresenceRead] = useState<{ scope: string; state: PresenceSummaryState; reading: boolean } | null>(null);
+  const [presenceReload, setPresenceReload] = useState(0);
+  const presenceSummaryState = presenceRead?.scope === scope ? presenceRead.state : INITIAL_PRESENCE_SUMMARY;
+  const presenceReading = presenceRead?.scope === scope && presenceRead.reading;
+  const presenceSupported = canRead && presenceSummaryState.status !== "unsupported";
+  const selectedPresence = parseUserPresenceFilter(applied.filters.presence);
+  // 带在线条件进页时，先辨认旧后端。已知接口读取失败仍允许按在线条件查名单。
+  const presenceWaiting = !!selectedPresence && presenceSummaryState.status === "loading";
+  const activePresence = presenceSupported && !presenceWaiting ? selectedPresence : undefined;
+  const appliedQuery = exportQueryOf(applied, activePresence);
   const [exportCount, setExportCount] = useState<{ key: string; total: number } | null>(null);
   // 导出用的真人计数没读到时，只重读这个计数（ST-35）；重读中仍显示原因和转圈。
   const [exportCountReload, setExportCountReload] = useState(0);
@@ -500,7 +509,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const exportingRef = useRef(false);
   const exportCooldownUntil = useRef(0);
 
-  const listKey = JSON.stringify([applied, page, pageSize]);
+  const queryKey = JSON.stringify([applied, page, pageSize]);
+  const listKey = JSON.stringify([scope, queryKey, activePresence]);
   const exportCountKey = JSON.stringify(appliedQuery);
   useEffect(() => {
     if (!lostAppliedPhone) return;
@@ -513,6 +523,29 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   }, [lostAppliedPhone, phoneAccess, phoneEpoch, phoneQueryEpoch]);
 
   useEffect(() => {
+    if (!canRead) {
+      setPresenceRead(null);
+      return;
+    }
+    const controller = new AbortController();
+    setPresenceRead(current => ({
+      scope,
+      state: current?.scope === scope ? current.state : INITIAL_PRESENCE_SUMMARY,
+      reading: true,
+    }));
+    void fetchUserPresenceSummary(controller.signal).then((result) => {
+      if (controller.signal.aborted) return;
+      const state: PresenceSummaryState = result.kind === "ready"
+        ? { status: "ready", summary: result.summary }
+        : { status: "unsupported" };
+      setPresenceRead({ scope, state, reading: false });
+    }, () => {
+      if (!controller.signal.aborted) setPresenceRead({ scope, state: { status: "failed" }, reading: false });
+    });
+    return () => controller.abort();
+  }, [canRead, scope, queryKey, presenceReload]);
+
+  useEffect(() => {
     const requestId = ++listRequest.current;
     if (!canRead) {
       setList(null); setListLoading(false); setReadAt(null);
@@ -523,6 +556,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }
     if (lostAppliedPhone || requiresQuery) {
       setList(null); setListLoading(false); setListError(""); setReadAt(null);
+      return;
+    }
+    if (presenceWaiting) {
+      setListLoading(true);
+      setListError("");
       return;
     }
     setListLoading(true);
@@ -543,14 +581,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }).finally(() => {
       if (requestId === listRequest.current) setListLoading(false);
     });
-    // listKey 已含 applied、page、pageSize。
+    return () => { listRequest.current += 1; };
+    // listKey 已含 applied、page、pageSize 和实际发给接口的 presence。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery]);
+  }, [canRead, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
 
   // 含机器人时，导出范围仍永远不含机器人（PRD §6.5、OP-116、OP-119）：用同一已应用条件另取不含机器人的权威总数。
   useEffect(() => {
     const requestId = ++exportCountRequest.current;
-    if (!canRead || !canExport || !applied.includeRobots || lostAppliedPhone || requiresQuery) {
+    if (!canRead || !canExport || !applied.includeRobots || lostAppliedPhone || requiresQuery || presenceWaiting) {
       setExportCount(null);
       setExportCountError("");
       setExportCountLoading(false);
@@ -574,7 +613,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     });
     // exportCountKey 已含 appliedQuery 全部字段。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, canExport, applied.includeRobots, exportCountKey, listReload, exportCountReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery]);
+  }, [canRead, canExport, applied.includeRobots, exportCountKey, listReload, exportCountReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
 
   useEffect(() => {
     const requestId = ++overviewRequest.current;
@@ -697,6 +736,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const refresh = () => {
     setListReload((value) => value + 1);
+    setPresenceReload((value) => value + 1);
     setOverviewReload((value) => value + 1);
     void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets);
   };
@@ -717,7 +757,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     router.push(profileHref(userNo, safeReturnTo(new URLSearchParams(window.location.search))));
   };
 
-  const shown = !lostAppliedPhone && !requiresQuery && list?.key === listKey ? list.data : null;
+  const shown = !lostAppliedPhone && !requiresQuery && !presenceWaiting && list?.key === listKey ? list.data : null;
   const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
   const total = shown?.total ?? 0;
   const exportTotal = includeRobots
@@ -762,13 +802,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setReasonRejected("");
   };
 
-  // 占位：wire-c1 接 GET /api/admin/users/presence-summary 真实请求后替换。
-  const presenceSummaryState: PresenceSummaryState = PLACEHOLDER_PRESENCE_SUMMARY_STATE;
-  const presenceSupported = presenceSummaryState.status !== "unsupported";
-  const activePresence: PresenceFilter | undefined = presenceSupported && Object.hasOwn(PRESENCE_FILTERS, applied.filters.presence)
-    ? applied.filters.presence as PresenceFilter
-    : undefined;
-
   /** 有原操作时只能打开原操作：结果没确认前不能换新编号另发一次（OP-94、OP-96）。 */
   const openExport = () => {
     returnFocusAfterDenial.current = false;
@@ -785,7 +818,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setMaskingFallback(false);
     setExportDenialReason("");
     setReason("");
-    setDialog({ mode: "new", query: appliedQuery, presence: activePresence, total: exportTotal });
+    setDialog({ mode: "new", query: appliedQuery, total: exportTotal });
   };
 
   const backToPending = () => {
@@ -813,9 +846,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setDialog(null);
     setDialogNotice(null);
     setReason("");
-    // TODO(wire-c1): 接真实接口后从响应头 X-Export-Row-Count 解析出的 file.rowCount 读取实际人数。
-    const rowCount = (file as { rowCount?: number | null }).rowCount;
-    ctx.toast(exportReceiptText(file.fileName, rowCount), "success");
+    ctx.toast(exportReceiptText(file.fileName, file.rowCount), "success");
   };
 
   const handleExportPermissionDenial = (error: unknown) => {
@@ -856,7 +887,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     const commandKey = `c1-user-profile-export-${crypto.randomUUID()}`;
     const masked = exportOptions?.maskingSelectable === true ? exportMasked : true;
     const advisorColumns = exportOptions?.advisorColumns === true;
-    const record = { query: dialog.query, ...(dialog.presence ? { presence: dialog.presence } : {}), reason: reason.trim(), operator: currentAdminOperator(), masked, advisorColumns };
+    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator(), masked, advisorColumns };
     exportStore.remember(scope, commandKey, record);
     if (!exportStore.isDurablyStored(scope, commandKey)) {
       exportStore.forget(scope, commandKey);
@@ -956,7 +987,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const invalid = (key: FilterKey) => problem?.fields.includes(key) || undefined;
   const chips = visibleFilterKeys.filter((key) => applied.filters[key] !== "").map((key) => ({
     key,
-    label: `${CHIP_PREFIX[key]} ${key === "riskBand" ? RISK_BANDS[applied.filters.riskBand] : key === "presence" ? PRESENCE_FILTERS[applied.filters.presence as PresenceFilter] ?? applied.filters.presence : applied.filters[key]}`,
+    label: `${CHIP_PREFIX[key]} ${key === "riskBand" ? RISK_BANDS[applied.filters.riskBand] : key === "presence" && selectedPresence ? PRESENCE_FILTERS[selectedPresence] : applied.filters[key]}`,
     onRemove: () => removeFilter(key),
   }));
 
@@ -1241,12 +1272,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
     {/* 全站当前在线存量条：物理分域于下方随筛选变化的列表（DESIGN-CORE 一.2）；后端未交付时不渲染。 */}
     <C1PresenceBar
-      state={presenceSummaryState}
-      refreshing={listLoading && !!shown}
+      state={canRead ? presenceSummaryState : { status: "unsupported" }}
+      refreshing={presenceReading || (listLoading && !!shown)}
+      retrying={presenceReading}
       onRefresh={refresh}
-      onRetry={() => {
-        // TODO(wire-c1): 单独重读 GET /api/admin/users/presence-summary（ST-35）。
-      }}
+      onRetry={() => setPresenceReload((value) => value + 1)}
     />
 
     {/* 整页资金都没加载出来（每行资金块都是 ERROR）：表格上方一条提示，格子里只写弱字（ST-34、ST-40，决定 11）。 */}
@@ -1438,10 +1468,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                       ip={row.lastLoginIp}
                       showIp={showIp}
                       presenceSupported={presenceSupported}
-                      robot={isRobotRow(row)}
-                      // TODO(wire-c1): 接真实接口后改读 row.presence。
-                      presence={presenceSupported && !isRobotRow(row) ? placeholderRowPresence(index) : null}
-                      now={readAt ?? undefined}
+                      presence={presenceSupported ? userPresenceLine(row, readAt ?? Date.now()) : undefined}
                     />
                   </Td>
                 ),
@@ -1544,15 +1571,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条</Fact>
             </>}
             {(() => {
-              const dialogPresence = presenceSupported ? (dialog.mode === "new" ? dialog.presence : pending?.presence) : undefined;
+              const query = dialog.mode === "new" ? dialog.query : pending?.query ?? {};
               return (
                 <>
                   <Fact k={dialog.mode === "new" ? "本次导出筛选" : "原操作筛选"}>
-                    {[...exportScopeLines(dialog.mode === "new" ? dialog.query : pending?.query ?? {}, !!(dialog.mode === "new" ? newExportPhoneBlock : retryPhoneBlock), dialogPresence),
+                    {[...exportScopeLines(query, !!(dialog.mode === "new" ? newExportPhoneBlock : retryPhoneBlock)),
                       // 列表勾了「含机器人」，文件仍只有真实用户（PRD §6.5、OP-116）。
                       ...(dialog.mode === "new" && includeRobots ? ["不含机器人"] : [])].map((line, index) => <Fragment key={line}>{index > 0 && <br />}{line}</Fragment>)}
                   </Fact>
-                  {dialogPresence && (
+                  {query.presence && (
                     <Fact k="生成时机" tone="warn">按提交时的在线状态生成，人数可能和这里不同</Fact>
                   )}
                 </>

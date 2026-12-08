@@ -11,8 +11,7 @@ import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert
 import { Cell, Explain, IconCell, IconTip, ListTime, StatusTag, type StateTone } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { amountDisplay, fmtNum } from "@/lib/format";
-import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
-import type { PresenceClient, UserPresence } from "./c1-presence-placeholder";
+import type { UserPresenceLine } from "@/lib/admin/user-presence-contract";
 import { fundReasonText, type FundReasonCode, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
 import type { SupportAdvisor } from "@/lib/admin/support-advisor-contract";
 import { ASSIGNMENT_SOURCE_LABELS } from "@/lib/admin/support-advisor-contract";
@@ -256,32 +255,6 @@ export function IpText({ ip }: { ip: string }) {
   );
 }
 
-const THIRTY_DAYS_MS = 30 * 86_400_000;
-
-function formatPresenceTime(value: string | null | undefined, nowMs: number): { text: string; full: string; iso: string } | null {
-  if (typeof value !== "string" || !value.trim()) return null;
-  const ts = parseBusinessTime(value.trim());
-  if (!Number.isFinite(ts)) return null;
-  const full = businessStamp(ts);
-  const iso = new Date(ts).toISOString();
-  const diff = nowMs - ts;
-  let text: string;
-  if (diff < 60_000) text = "刚刚";
-  else if (diff < 3_600_000) text = `${Math.floor(diff / 60_000)} 分钟前`;
-  else if (diff < 86_400_000) text = `${Math.floor(diff / 3_600_000)} 小时前`;
-  else if (diff <= THIRTY_DAYS_MS) text = `${Math.floor(diff / 86_400_000)} 天前`;
-  else text = full.slice(0, 10);
-  return { text, full, iso };
-}
-
-function presenceClientLabel(client: PresenceClient | null, h5Sessions: number, activeSession: boolean): string | null {
-  if (client === "IOS") return "iOS";
-  if (client === "ANDROID") return "Android";
-  if (client === "H5") return activeSession && h5Sessions > 1 ? `H5 ×${h5Sessions}` : "H5";
-  if (client === "APP_UNKNOWN") return "App（系统未知）";
-  return null;
-}
-
 /**
  * 「在线 · 最近登录」第一行：当前登录设备和在线情况（PRD）。
  * - 机器人：灰色「Bot」标签；
@@ -291,24 +264,23 @@ function presenceClientLabel(client: PresenceClient | null, h5Sessions: number, 
  * - 未登录：「未登录」+ 弱色最后一次时间、端和机型；
  * 超过 30 天写日期，悬停显示完整信息与完整时间；窄宽下省略末尾机型不撑破表格。
  */
-export function PresenceLine({ presence, robot, now }: { presence: UserPresence | null | undefined; robot?: boolean; now?: number }) {
-  if (robot) {
+export function PresenceLine({ presence }: { presence?: UserPresenceLine }) {
+  if (presence?.state === "BOT") {
     return (
       <span className="c1-presence-line">
         <span className="rd-tag c1-bot-tag" data-tone="neutral" data-filled="">Bot</span>
       </span>
     );
   }
-  if (!presence) {
+  if (!presence || presence.state === "EMPTY") {
     return <span className="c1-presence-line"><span className="rd-weak">—</span></span>;
   }
-  const active = presence.online || presence.loggedIn;
-  const clientText = presenceClientLabel(presence.client, presence.h5Sessions, active);
-  const modelText = presence.client !== null && presence.client !== "H5" && presence.model?.trim() ? presence.model.trim() : null;
-  const deviceText = clientText ? (modelText ? `${clientText} · ${modelText}` : clientText) : "—";
-  const seen = formatPresenceTime(presence.lastSeenAt, now ?? Date.now());
+  const { clientLabel, h5Sessions, lastSeen: seen } = presence;
+  const clientText = h5Sessions > 1 ? `${clientLabel} ×${h5Sessions}` : clientLabel;
+  const modelText = presence.model?.trim();
+  const deviceText = modelText ? `${clientText} · ${modelText}` : clientText;
 
-  if (presence.online) {
+  if (presence.state === "ONLINE") {
     const fullTip = seen ? `在线 · ${deviceText}（最后活跃 ${seen.full}）` : `在线 · ${deviceText}`;
     return (
       <span className="c1-presence-line" title={fullTip}>
@@ -319,7 +291,7 @@ export function PresenceLine({ presence, robot, now }: { presence: UserPresence 
     );
   }
 
-  if (presence.loggedIn) {
+  if (presence.state === "LOGGED_IN") {
     const fullTip = seen ? `已登录 · ${deviceText} · ${seen.full}` : `已登录 · ${deviceText}`;
     return (
       <span className="c1-presence-line" title={fullTip}>
@@ -358,17 +330,13 @@ export function LoginCell({
   ip,
   showIp,
   presence,
-  robot,
   presenceSupported = false,
-  now,
 }: {
   at: unknown;
   ip: string | null | undefined;
   showIp: boolean;
-  presence?: UserPresence | null;
-  robot?: boolean;
+  presence?: UserPresenceLine;
   presenceSupported?: boolean;
-  now?: number;
 }) {
   if (!presenceSupported) {
     return (
@@ -380,7 +348,7 @@ export function LoginCell({
   }
   return (
     <span className="c1-two c1-login-presence">
-      <PresenceLine presence={presence} robot={robot} now={now} />
+      <PresenceLine presence={presence} />
       <span className="c1-sub c1-login-sub">
         <span className="c1-login-at"><ListTime value={at} /></span>
         {showIp && (

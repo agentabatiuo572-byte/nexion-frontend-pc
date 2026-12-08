@@ -8,7 +8,13 @@
 import { RefreshCw } from "lucide-react";
 import { BlockState, Button, Explain } from "@/app/components/rd";
 import { businessReadClock, businessZone, formatBusinessTimeFull } from "@/lib/admin/business-time";
-import type { PresenceSummaryState } from "./c1-presence-placeholder";
+import type { UserPresenceSummary } from "@/lib/admin/user-presence-contract";
+
+export type PresenceSummaryState =
+  | { status: "unsupported" }
+  | { status: "loading"; summary?: UserPresenceSummary }
+  | { status: "ready"; summary: UserPresenceSummary }
+  | { status: "failed" };
 
 const countText = (value: number) => value.toLocaleString("en-US");
 

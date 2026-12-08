@@ -80,14 +80,15 @@ export interface UserLoginDevice {
 }
 
 export type UserPresenceLine =
-  | { state: "BOT" | "EMPTY"; label: "Bot" | "—" }
+  | { state: "BOT"; label: "Bot" }
+  | { state: "EMPTY"; label: "—" }
   | {
     state: "ONLINE" | "LOGGED_IN" | "SIGNED_OUT";
     label: "在线" | "已登录" | "未登录";
     clientLabel: string;
     model: string | null;
     h5Sessions: number;
-    lastSeen: { text: string; full: string } | null;
+    lastSeen: { text: string; full: string; iso: string } | null;
   };
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -210,12 +211,13 @@ export function userClientLabel(client: RegistrationClient | null | undefined): 
 function lastSeenLabel(lastSeenAt: string, now: number) {
   const timestamp = parseBusinessTime(lastSeenAt);
   const full = businessStamp(timestamp);
+  const iso = new Date(timestamp).toISOString();
   const elapsed = Math.max(0, now - timestamp);
-  if (elapsed > 30 * 86_400_000) return { text: full.slice(0, 10), full };
-  if (elapsed >= 86_400_000) return { text: `${Math.floor(elapsed / 86_400_000)} 天前`, full };
-  if (elapsed >= 3_600_000) return { text: `${Math.floor(elapsed / 3_600_000)} 小时前`, full };
-  if (elapsed >= 60_000) return { text: `${Math.floor(elapsed / 60_000)} 分钟前`, full };
-  return { text: "刚刚", full };
+  if (elapsed > 30 * 86_400_000) return { text: full.slice(0, 10), full, iso };
+  if (elapsed >= 86_400_000) return { text: `${Math.floor(elapsed / 86_400_000)} 天前`, full, iso };
+  if (elapsed >= 3_600_000) return { text: `${Math.floor(elapsed / 3_600_000)} 小时前`, full, iso };
+  if (elapsed >= 60_000) return { text: `${Math.floor(elapsed / 60_000)} 分钟前`, full, iso };
+  return { text: "刚刚", full, iso };
 }
 
 export function userPresenceLine(row: { robot?: boolean; presence?: UserPresence | null }, now: number): UserPresenceLine {
@@ -223,9 +225,8 @@ export function userPresenceLine(row: { robot?: boolean; presence?: UserPresence
   const { presence } = row;
   if (!presence) return { state: "EMPTY", label: "—" };
   const { client, model, h5Sessions, lastSeenAt } = presence;
-  const device = { clientLabel: userClientLabel(client), model: client === "H5" ? null : model, h5Sessions };
-  if (presence.online) return { state: "ONLINE", label: "在线", ...device, lastSeen: null };
-  const lastSeen = lastSeenLabel(lastSeenAt, now);
-  if (presence.loggedIn) return { state: "LOGGED_IN", label: "已登录", ...device, lastSeen };
-  return { state: "SIGNED_OUT", label: "未登录", ...device, lastSeen };
+  const device = { clientLabel: userClientLabel(client), model: client === null || client === "H5" ? null : model, h5Sessions, lastSeen: lastSeenLabel(lastSeenAt, now) };
+  if (presence.online) return { state: "ONLINE", label: "在线", ...device };
+  if (presence.loggedIn) return { state: "LOGGED_IN", label: "已登录", ...device };
+  return { state: "SIGNED_OUT", label: "未登录", ...device };
 }
