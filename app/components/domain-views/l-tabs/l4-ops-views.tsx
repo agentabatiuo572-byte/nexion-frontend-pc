@@ -141,7 +141,7 @@ export function DeviceReport({ data, scope, links, panel }: { data: L4Operations
   const digits = amountDigits([s.dailyYieldUsdt, s.degradationLossUsdt]);
   const by = bucketWord(data);
   return (
-    <Panel {...panel} title="设备" icon={Cpu} tone="role-2" sub={scope} actions={links}
+    <Panel {...panel} title="设备" sub={scope} actions={links}
       explain={<><p>「这段时间」的数按所选时间段和阶段里的设备事件算；「读取那一刻」的数是现在的累计数，不随时间段变。</p><p>这页只能看，不处置设备。</p></>}>
       <div className="l4-stack">
         <div className="l4-groups">
@@ -233,7 +233,7 @@ export function TaskReport({ data, scope, links, panel }: { data: L4OperationsDa
   const by = bucketWord(data);
   const max = rate === null ? 100 : acceptanceScale(rate);
   return (
-    <Panel {...panel} title="任务" icon={ListChecks} tone="role-2" sub={scope} actions={links}
+    <Panel {...panel} title="任务" sub={scope} actions={links}
       explain="按所选时间段和阶段里的任务事件算。这页只能看，不改任务规则。">
       <div className="l4-stack">
         {data.comparison && <Sub>这段时间<CompareNote data={data} /></Sub>}
@@ -278,7 +278,7 @@ export function TeamReport({ data, scope, links, panel }: { data: L4OperationsDa
   const digits = amountDigits([s.teamGmvUsdt, s.commissionPaidUsdt]);
   const by = bucketWord(data);
   return (
-    <Panel {...panel} title="团队" icon={Users} tone="role-3" sub={scope} actions={links}
+    <Panel {...panel} title="团队" sub={scope} actions={links}
       explain="按所选时间段和阶段里的邀请、下单和奖励事件算。这页只能看，不改团队关系。">
       <div className="l4-stack">
         <div className="l4-groups">
@@ -355,7 +355,7 @@ export function PhaseReport({ data, scope, links, panel, phaseNames }: { data: L
     </div>
   );
   return (
-    <Panel {...panel} title="运营阶段效果" icon={Flag} tone="role-4" sub={scope} actions={links}
+    <Panel {...panel} title="运营阶段效果" sub={scope} actions={links}
       explain={<><p>每个阶段只算发生在这个阶段的事件。能读到运营阶段设置时显示阶段名，读不到只显示代号。</p><p>这页只能看，阶段在「运营阶段设置」里改。</p></>}>
       {/* 阶段名只采用有权读取的 H1 目录；不可用时保留原代号。 */}
       <div className="l4-stack">
@@ -415,7 +415,7 @@ export function HistoryFold({ data, scope }: { data: L4OperationsData; scope: st
   const digits = amountDigits(rows.flatMap((row) => [row.yieldUsdt, row.commissionPaidUsdt]));
   const by = bucketWord(data);
   return (
-    <Fold icon={CalendarRange} tone="role-other" title="四类报表按同一组时间段对照"
+    <Fold title="四类报表按同一组时间段对照"
       summary={rows.length ? `${scope} · ${by}列出有事件的 ${rows.length} 段 · ${rows[0].bucket} 至 ${rows[rows.length - 1].bucket}` : `${scope} · 没有事件，没有时间段`}
       explain={<>
         <p>设备、任务、团队三块里的柱图都按这同一组时间段切，所以能一段一段对着看：比如哪一周买设备的多、那一周任务完成和新邀请是不是也多。</p>

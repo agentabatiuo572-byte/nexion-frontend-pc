@@ -7,7 +7,7 @@
 import type { ReactNode } from "react";
 import { ArrowDownWideNarrow, ArrowUpNarrowWide, Clock3, Eye, Flame, LayoutGrid, LogOut, MousePointerClick, Smartphone, TrendingUp, TriangleAlert } from "lucide-react";
 import {
-  BarList, BlockState, Button, Cell, ColumnChart, Explain, Fact, Facts, Fold, Notice, Panel, ScaleBar, Segments, Stat, StatBand, StatusTag,
+  BarList, BlockState, Button, Cell, ColumnChart, Explain, Fact, Facts, Fold, ListBand, Notice, Panel, ScaleBar, Segments, StatusTag,
   Table, TableMessage, Td, Th, Tr,
 } from "@/app/components/rd";
 import { behaviorPageTitle } from "@/lib/admin/l6-page-labels";
@@ -94,17 +94,42 @@ export function SummaryBand({ summary, scope, device }: { summary: HeatSummary; 
   const noView = summary.totalPv === 0;
   const scopeNote = `${scope}；含这段时间有事件的被排除和已退役页面。`;
   return (
-    <StatBand label="这段时间的合计">
-      <Stat label="浏览次数" icon={Eye} tone="role-2" value={n(summary.totalPv)} unit="次"
-        explain={`离开一页（换到下一页）时记一次浏览，同一页看两次算两次。${scopeNote}`} />
-      <Stat label="点击次数" icon={MousePointerClick} tone="role-2" value={n(summary.totalClicks)} unit="次"
-        sub={device === "APP" || device === "MP" ? "这一端还没记录点击" : noView ? "没有浏览，点击率算不出" : `点击率 ${pct(summary.totalClicks / summary.totalPv)}`}
-        explain={`App 记下的点击次数，不是人数。点击率是点击次数 ÷ 浏览次数，可能超过 100%。${scopeNote}`} />
-      <Stat label="平均停留" icon={Clock3} tone="role-3" value={noView ? "—" : dwell(summary.avgDwellMs)}
-        sub={noView ? "没有浏览，算不出" : undefined} explain={DWELL_EXPLAIN} />
-      <Stat label="平均跳出率" icon={LogOut} tone={!noView && summary.avgBounceRate > BOUNCE_WARN ? "warn" : "role-3"}
-        value={noView ? "—" : pct(summary.avgBounceRate)} sub={noView ? "没有浏览，算不出" : "按浏览次数加权"} explain={BOUNCE_EXPLAIN} />
-    </StatBand>
+    <ListBand label="这段时间的合计" mode="summary" items={[
+      {
+        key: "totalPv",
+        label: "浏览次数",
+        dot: "neutral",
+        value: n(summary.totalPv),
+        unit: "次",
+        explain: { label: "浏览次数的说明", content: `离开一页（换到下一页）时记一次浏览，同一页看两次算两次。${scopeNote}` },
+      },
+      {
+        key: "totalClicks",
+        label: "点击次数",
+        dot: "neutral",
+        value: n(summary.totalClicks),
+        unit: "次",
+        sub: device === "APP" || device === "MP" ? "这一端还没记录点击" : noView ? "没有浏览，点击率算不出" : `点击率 ${pct(summary.totalClicks / summary.totalPv)}`,
+        explain: { label: "点击次数的说明", content: `App 记下的点击次数，不是人数。点击率是点击次数 ÷ 浏览次数，可能超过 100%。${scopeNote}` },
+      },
+      {
+        key: "avgDwell",
+        label: "平均停留",
+        dot: "neutral",
+        value: noView ? "—" : dwell(summary.avgDwellMs),
+        sub: noView ? "没有浏览，算不出" : undefined,
+        explain: { label: "平均停留的说明", content: DWELL_EXPLAIN },
+      },
+      {
+        key: "avgBounce",
+        label: "平均跳出率",
+        dot: !noView && summary.avgBounceRate > BOUNCE_WARN ? "warn" : "neutral",
+        tone: !noView && summary.avgBounceRate > BOUNCE_WARN ? "warn" : "neutral",
+        value: noView ? "—" : pct(summary.avgBounceRate),
+        sub: noView ? "没有浏览，算不出" : "按浏览次数加权",
+        explain: { label: "平均跳出率的说明", content: BOUNCE_EXPLAIN },
+      },
+    ]} />
   );
 }
 
@@ -124,13 +149,13 @@ export function RankPanels({ rows, onPick, scope }: { rows: HeatRow[]; onPick: (
   const over = viewed.filter((r) => r.bounceRate > BOUNCE_WARN).length;
   return (
     <div className="rd-split l6-ranks" data-even="">
-      <Panel title="浏览最多的页面" icon={Flame} tone="role-2" sub={`${scope} · 前 ${topPv.length} 个`}
+      <Panel title="浏览最多的页面" sub={`${scope} · 前 ${topPv.length} 个`}
         explain="按浏览次数从多到少。点页面名，在下面看这一页的点击位置。">
         {topPv.length
           ? <BarList label="浏览最多的页面" slot={2} rows={topPv.map((r) => ({ key: r.key, label: <PageLink row={r} onPick={onPick} />, value: r.pv, text: <>{n(r.pv)} 次<small className="l6-bar-sub">{n(r.uv)} 人</small></> }))} />
           : <p className="rd-note">这段时间只有点击、没有浏览记录。</p>}
       </Panel>
-      <Panel title="跳出率最高的页面" icon={LogOut} tone={over ? "warn" : "role-3"} sub={over ? `${over} 个超过 50%` : "都不超过 50%"}
+      <Panel title="跳出率最高的页面" sub={over ? `${over} 个超过 50%` : "都不超过 50%"}
         explain={BOUNCE_EXPLAIN}>
         {topBounce.length ? (
           <ul className="l6-bounce-list" aria-label="跳出率最高的页面">
@@ -200,7 +225,7 @@ export function HeatTable({ rows, activeKey, onPick, sort, sortDir, onSort, onFl
   const maxDwell = Math.max(1, ...rows.map((r) => r.dwellMs));
   const levelName = (r: HeatRow) => (r.level === 1 ? "一级" : r.level === 2 ? "二级" : "三级");
   return (
-    <Panel title="页面热力表" icon={LayoutGrid} tone="role-2" sub={`${n(rows.length)} 行 · ${depthLabel}`}
+    <Panel title="页面热力表" sub={`${n(rows.length)} 行 · ${depthLabel}`}
       explain={<>
         <p>一行一个页面（按一级、二级汇总时一行一组页面），颜色越深表示这一列里越多；数字照写，不只看颜色。</p>
         <p>只列当前页面目录里的页面，不分页。跳出率超过 50% 的格子带警示图标。</p>
@@ -311,7 +336,7 @@ export function ClickPanel({ gradId, row, heat, aggregate, loaded, failed, scope
     </div>
   );
   return (
-    <Panel id="l6-drill" className="l6-drill-panel" title="点击位置" icon={Smartphone} tone="role-2"
+    <Panel id="l6-drill" className="l6-drill-panel" title="点击位置"
       sub={<span className="l6-drill-sub"><b>{name}</b> · {scope}{aggregate ? "" : ` · ${n(row.clicks)} 次点击`}</span>}
       explain={<>
         <p>位置是点击时手指在屏幕上的位置，按屏幕宽高的百分比合并，不是页面滚动后的位置。</p>
@@ -372,7 +397,7 @@ function TrendChart({ label, values, tick }: { label: string; values: TrendPoint
 
 export function TrendPanel({ daily, weekly, scope, zone }: { daily: TrendPoint[]; weekly: TrendPoint[]; scope: string; zone: string }) {
   return (
-    <Panel title="访问趋势" icon={TrendingUp} tone="role-2" sub={`${scope} · 最近 8 个有事件的日、周`}
+    <Panel title="访问趋势" sub={`${scope} · 最近 8 个有事件的日、周`}
       explain={<>
         <p>按日、按周都按业务日期（{zoneWord(zone)}）切，周从周一开始。时间范围是滚动的，第一段和最后一段可能不满一天或一周。</p>
         <p>只列有事件的日、周，没有事件的不补 0。跟时间范围、设备、语言走，不跟页面层级，所以和热力表加起来不一定相等。</p>
