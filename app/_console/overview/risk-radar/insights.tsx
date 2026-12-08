@@ -190,15 +190,16 @@ export function PressureTrend({ data }: { data: B5Radar }) {
   const history = data.pressureHistory;
   const values = history.map((row) => (row.ratio === null ? null : row.ratio * 100));
   const { latestPct: latest, previousComparablePct: previous } = summarizePressureHistory(history, data.bankrun.pressureRatio);
-  const gaps = values.some((value) => value === null);
   const validRows = history.filter((row) => row.ratio !== null);
+  const missingDays = history.length - validRows.length;
+  const gapSummary = missingDays ? `，${missingDays} 个业务日没测到` : "";
   const allEmpty = validRows.length === 0;
-  const allZero = validRows.length > 0 && validRows.every((row) => row.ratio === 0);
+  const allZero = validRows.length > 1 && validRows.every((row) => row.ratio === 0);
   const singleRow = validRows.length === 1 ? validRows[0] : null;
   const direction = latest === null || previous === null ? null : latest > previous ? "在涨" : latest < previous ? "在落" : "持平";
   const pct = (value: number) => fmtConfigPct(Number(value.toFixed(2)));
   const dailyDetails = (
-    <Fold inset title="每日出金压力" summary={allZero ? `近 ${history.length} 个业务日均为 0%` : `${validRows.length} 个业务日可计算`}>
+    <Fold inset title="每日出金压力" summary={`${validRows.length} 个业务日${allZero ? "均为 0%" : "可计算"}${gapSummary}`}>
       <ul className="b5-pressure-days" aria-label="近 8 个业务日出金压力">
         {history.map((row) => (
           <li key={row.label}>
@@ -220,14 +221,14 @@ export function PressureTrend({ data }: { data: B5Radar }) {
       </>}>
       {allEmpty ? (
         <p className="b5-line">近 8 个业务日都没有流入，出金压力算不出来。</p>
-      ) : allZero ? (
-        <div className="b5-stack">
-          <p className="b5-line">近 8 个业务日出金压力都是 <b>0%</b>（远低于 70% 提醒线），暂不画走势。</p>
-          {dailyDetails}
-        </div>
       ) : singleRow ? (
         <div className="b5-stack">
-          <p className="b5-line">近 8 个业务日只有 {dayTick(singleRow.label)} 有可计算数据（<b>{pct(singleRow.ratio! * 100)}</b>），不足两天，暂不画走势。</p>
+          <p className="b5-line">{dayTick(singleRow.label)} 的出金压力为 <b>{pct(singleRow.ratio! * 100)}</b>{gapSummary}。不足两天，暂不画走势。</p>
+          {dailyDetails}
+        </div>
+      ) : allZero ? (
+        <div className="b5-stack">
+          <p className="b5-line">{validRows.length} 个可计算业务日的出金压力都是 <b>0%</b>（远低于 70% 提醒线）{gapSummary}。暂不画走势。</p>
           {dailyDetails}
         </div>
       ) : (
@@ -235,7 +236,7 @@ export function PressureTrend({ data }: { data: B5Radar }) {
           <p className="b5-line b5-lead-line">
             今天 <b className="b5-strong">{latest === null ? "暂无法计算" : pct(latest)}</b>
             {direction && <span>，{direction}</span>}
-            <span className="b5-muted">{previous === null ? " · 没有可比的前一天" : ` · 前一个可比日 ${pct(previous)}`}</span>
+            <span className="b5-muted">{previous === null ? " · 没有可比的前一天" : ` · ${latest === null ? "最近一次可计算值" : "前一个可比日"} ${pct(previous)}`}</span>
           </p>
           <div className="b5-chart-bay b5-pressure-chart">
             <TrendLines label={`出金压力近 8 个业务日走势，提醒线 70%${latest === null ? "" : `，今天 ${pct(latest)}`}`}
@@ -244,7 +245,7 @@ export function PressureTrend({ data }: { data: B5Radar }) {
               format={pct} axisFormat={(value) => `${Math.round(value)}%`}
               marks={[{ key: "line", text: "提醒线 70%", value: data.bankrun.pressureRedLine * 100, tone: "warn" }]} />
           </div>
-          {gaps && <p className="b5-caption">没有流入的日子算不出来，线在那里断开。</p>}
+          {missingDays > 0 && <p className="b5-caption">{missingDays} 个业务日没有流入，出金压力算不出来，线在那里断开。</p>}
         </div>
       )}
     </Panel>

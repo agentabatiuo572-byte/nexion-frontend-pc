@@ -110,7 +110,10 @@ const BUDGET_EXPLAIN = "这里只有配好的本月预算，不是已经花掉�
 function BudgetPanel({ data }: { data: B4GrowthFlowHistory }) {
   const budget = data.budget;
   const missing = budget.missingKeys.map((key) => BUDGET_NAME[key.split(".").at(-1) ?? ""] ?? key);
-  const incomplete = budget.reason === "B4_OPERATION_BUDGET_SOURCE_INCOMPLETE";
+  const missingState = budget.reason === "B4_OPERATION_BUDGET_SOURCE_INCOMPLETE"
+    ? missing.length === Object.keys(BUDGET_NAME).length ? "all-missing" : "partly-missing"
+    : undefined;
+  const incomplete = missingState !== undefined;
   const reason = budget.reason === "B4_OPERATION_BUDGET_TOTAL_ZERO"
     ? "四类预算都是 0"
     : incomplete ? "本月预算没配齐，暂不显示" : "本月预算暂时不可用";
@@ -141,7 +144,7 @@ function BudgetPanel({ data }: { data: B4GrowthFlowHistory }) {
           <p className="b4-line b4-muted">{BUDGET_EXPLAIN}</p>
         </div>
       ) : (
-        <div className="b4-bay"><BlockState compact state="empty" title={reason} detail={detail} /></div>
+        <div className="b4-bay" data-budget-config={missingState}><BlockState compact state="empty" title={reason} detail={detail} /></div>
       )}
     </Panel>
   );

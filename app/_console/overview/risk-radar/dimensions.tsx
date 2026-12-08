@@ -15,6 +15,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { amountText } from "@/lib/admin/treasury-amount";
 import { b5AmountDigits, b5AmountText } from "@/lib/admin/b5-money";
 import { amountDisplay, fmtConfigPct, fmtNum } from "@/lib/format";
+import { formatCoverageNumber } from "../dual-ledger/coverage-format";
 
 export type DimensionKey = "bankrun" | "abnormal-accounts" | "withdraw-backlog" | "kill-switches" | "coverage";
 type Level = "danger" | "warn" | "ok" | "neutral";
@@ -53,21 +54,26 @@ function bankrunDimension(data: B5Radar): Dimension {
   const b = data.bankrun;
   const yellow = fmtConfigPct(b.yellowPct);
   const red = fmtConfigPct(b.redPct);
+  const pressureAlert = b.pressureLight === "red";
   const level: Level = b.light === "red" ? "danger" : b.light === "yellow" ? "warn"
     // 出金压力到 70% 只提醒，不触发自动暂停：最多标「注意」，和下面写的「提醒」一致（DT-13）。
-    : b.pressureLight === "red" ? "warn" : b.light === "green" ? "ok" : "neutral";
+    : pressureAlert ? "warn" : b.light === "green" ? "ok" : "neutral";
   const pressureText = b.pressureRatio === null ? "暂无法计算" : ratioPct(b.pressureRatio);
+  const pressureOnlyWarning = pressureAlert && b.light !== "yellow" && b.light !== "red";
+  // 出金压力不可计算但亮红灯，表示有出金且没有流入。
+  const pressureReason = "近 24 小时有出金、没有流入，算不出出金压力";
+  const pressureHeadline = b.pressureCalculable ? <>出金压力 <b>{pressureText}</b>，达到 70% 提醒线</> : pressureReason;
   // 可用储备是 0 时，J1 和这页同一个算法：没有提现记 0%，有提现记 100%（TreasuryEmergencySignalFacadeAdapter.bankRunRatio）。
   const noReserve = b.ratio24h !== null && b.ratioReserveUsdt === 0;
-  const headline = b.ratio24h === null
+  const headline = pressureOnlyWarning ? pressureHeadline
+    : b.ratio24h === null
     ? (b.light === "red" ? <>可用储备为 <b>0</b>，近 24 小时有提现，按告警处理</> : <>近 24 小时没有提现，可用储备也是 0</>)
     : noReserve && b.ratio24h === 0 ? <>提现压力 <b>0%</b>：近 24 小时没有提现，可用储备也是 0</>
     : noReserve && b.light === "red" ? <>提现压力按 <b>{ratioPct(b.ratio24h)}</b> 算（可用储备是 0），达到红线 {red}</>
     : b.light === "red" ? <>提现压力 <b>{ratioPct(b.ratio24h)}</b>，达到红线 {red}</>
       : b.light === "yellow" ? <>提现压力 <b>{ratioPct(b.ratio24h)}</b>，达到黄线 {yellow}</>
-        : b.pressureLight === "red" ? <>出金压力 <b>{pressureText}</b>，{b.pressureCalculable ? "达到 70% 提醒线" : "近 24 小时没有流入但有出金"}</>
-          : <>提现压力 <b>{ratioPct(b.ratio24h)}</b>，低于黄线 {yellow}</>;
-  const pressureTag = b.pressureLight === "red"
+        : <>提现压力 <b>{ratioPct(b.ratio24h)}</b>，低于黄线 {yellow}</>;
+  const pressureTag = pressureAlert
     ? <StatusTag tone="warn">{b.pressureCalculable ? "到提醒线" : "没有流入"}</StatusTag>
     : b.pressureCalculable ? null : <StatusTag tone="neutral">没有流入</StatusTag>;
   const facts = (
@@ -91,7 +97,7 @@ function bankrunDimension(data: B5Radar): Dimension {
       ? "提现压力已达红线，需立即排查提现与储备"
       : b.light === "yellow"
         ? "提现压力已达黄线，需留意提现节奏"
-        : "出金压力达到提醒线，需留意资金流入流出",
+        : pressureAlert ? (b.pressureCalculable ? "出金压力达到提醒线，需留意资金流入流出" : pressureReason) : "",
     headline,
     zero: b.ratio24h === 0,
     quiet: b.ratio24h === null ? "无法计算" : noReserve && b.ratio24h === 0 ? <>0% <span className="b5-muted">· 没有提现，可用储备也是 0</span></>
@@ -115,7 +121,7 @@ function abnormalDimension(data: B5Radar): Dimension {
     icon: UserX,
     // 和今日概览同一个比较：大于 0 就要注意（B0 风险与开关）。
     level: a.count > 0 ? "warn" : "ok",
-    nature: "发现异常账户，请到多账户风险排查核实",
+    nature: "发现异常账户，需排查核实",
     headline: a.count > 0 ? <>异常账户 <b>{fmtNum(a.count)}</b> 个，最多的是「{operatorCopyText(rows[0].label)}」</> : <>没有异常账户</>,
     zero: a.count === 0,
     quiet: a.count > 0 ? `${fmtNum(a.count)} 个` : "0 个",
@@ -134,7 +140,7 @@ function backlogDimension(data: B5Radar): Dimension {
     name: "提现积压",
     icon: Hourglass,
     level: w.light === "yellow" ? "warn" : "ok",
-    nature: "存在超时未处理完的提现，请到提现审核跟进",
+    nature: "存在超时未处理完的提现，需跟进",
     headline: w.overSlaCount > 0 ? <><b>{fmtNum(w.overSlaCount)}</b> 单提现超过 {w.slaHours} 小时还没处理完</>
       : w.totalCount > 0 ? <>积压 {fmtNum(w.totalCount)} 单，都没超过 {w.slaHours} 小时</> : <>没有积压的提现</>,
     zero: w.totalCount === 0,
@@ -206,7 +212,7 @@ function coverageDimension(data: B5Radar): Dimension {
   const red = fmtConfigPct(c.redlinePct);
   const healthy = fmtConfigPct(c.healthyPct);
   const level: Level = c.light === "red" ? "danger" : c.light === "yellow" ? "warn" : c.light === "green" ? "ok" : "neutral";
-  const ratio = c.ratio === null ? null : groupedPct(c.ratio);
+  const ratio = c.ratio === null ? null : `${formatCoverageNumber(c.ratio)}%`;
   const facts = (
     <Facts>
       <Fact k="储备">{c.ratioReserveUsdtText === undefined ? usdt(c.ratioReserveUsdt) : `${b5AmountText(c.ratioReserveUsdtText, b5AmountDigits([c.ratioReserveUsdtText]))} ${c.unit ?? "USDT"}`}</Fact>

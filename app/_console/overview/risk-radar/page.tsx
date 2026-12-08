@@ -86,7 +86,7 @@ const TRIAGE_LABEL: Record<DimensionKey, string> = {
   bankrun: "去提现审核 →",
   "abnormal-accounts": "去多账户风险排查 →",
   "withdraw-backlog": "去提现审核 →",
-  "kill-switches": "去紧急停用开关 →",
+  "kill-switches": "记分诊并去紧急停用开关 →",
   coverage: "去资金与应付款总览 →",
 };
 
@@ -884,6 +884,13 @@ export default function RiskRadarPage() {
   };
 
   // ---------- 结论 ----------
+  const issueHint = (item: BuiltDimension) => {
+    const card = `下方「${item.name}」卡片`;
+    if (canTriageDimension(item.key)) return radar.error
+      ? `详情见${card}。刷新成功后可以处理。`
+      : `详情与处理入口见${card}。`;
+    return canCross(TRIAGE[item.key]) ? `详情见${card}。` : `详情见${card}。处理权限受限。`;
+  };
   const first = issues[0];
   const others = issues.slice(1);
   const unacked = inboxReadAt ? inbox.filter((item) => !item.acknowledgedAt).length : null;
@@ -899,11 +906,11 @@ export default function RiskRadarPage() {
       风险提醒：五项都正常
     </Conclusion>
   )) : first.level === "danger" ? (
-    <Conclusion state="danger" lead hint={<>{others.length ? `另有 ${others.length} 项要注意：${others.map((item) => item.name).join("、")}。` : `详情与处理入口见下方「${first.name}」卡片。`}{inboxHint}</>}>
+    <Conclusion state="danger" lead hint={<>{others.length ? `另有 ${others.length} 项要注意：${others.map((item) => item.name).join("、")}。` : issueHint(first)}{inboxHint}</>}>
       风险告警：{first.nature}
     </Conclusion>
   ) : issues.length === 1 ? (
-    <Conclusion state="warn" hint={`详情与处理入口见下方「${first.name}」卡片。${inboxHint}`}>风险提醒：{first.nature}</Conclusion>
+    <Conclusion state="warn" hint={`${issueHint(first)}${inboxHint}`}>风险提醒：{first.nature}</Conclusion>
   ) : (
     <Conclusion state="warn" hint={`先看${first.name}。${inboxHint}`}>风险提醒：多项风险需要注意（{issues.map((item) => item.name).join("、")}）</Conclusion>
   );
@@ -924,12 +931,10 @@ export default function RiskRadarPage() {
       <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={refreshAll}>刷新</Button>
     </span>
   );
-  // 当「业务开关」卡片/条目已提供「去紧急停用开关 →」时，页头不再重复放置同一按钮（look F8）；未加载或无分诊权限时保留页头直达入口。
-  const showHeaderKillSwitch = !data || !canTriageDimension("kill-switches");
   const headerActions = (
     <>
       {canReadSubscription && <Button icon={<BellRing size={14} aria-hidden />} onClick={() => { const saved = pendingWrites.find(record => record.fingerprint === SUBSCRIPTION_SLOT); if (saved) { recoverWrite(saved); return; } setSubscriptionOriginal(null); setSubscriptionSaveError(""); setSubscriptionOpen(true); }}>告警订阅</Button>}
-      {showHeaderKillSwitch && killSwitchLink}
+      {killSwitchLink}
     </>
   );
   const readOnly = !canThreshold && !canSubscribe && !canTriage ? READ_ONLY : undefined;
@@ -1057,7 +1062,7 @@ export default function RiskRadarPage() {
             title={<span className="b5-c-t"><span className="b5-c-ic" aria-hidden><ShieldCheck size={14} strokeWidth={1.9} /></span>{issues.length ? "其余各项" : "五项风险"}</span>}
             sub={<span className="b5-sub-chip">{quiet.length} 项没有报警</span>}
             explainLabel="分诊记录说明"
-            explain="点「去…」会先记一条分诊记录（谁、什么时候、从哪一项进去），再打开对应页面；没记上就留在这页，重新点一次；不改任何业务数据。"
+            explain="点卡片里的分诊入口会先记一条分诊记录（谁、什么时候、从哪一项进去），再打开对应页面；没记上就留在这页，重新点一次；不改任何业务数据。"
             className="b5-quiet">
             <ul className="b5-quiet-list">
               {quiet.map((item) => <QuietRow key={item.key} item={item} actions={actionsFor(item, false)} extra={item.key === "bankrun" ? approvalTag : undefined} />)}

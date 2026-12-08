@@ -34,12 +34,13 @@ import { DOutcomeUnknownError } from "@/lib/admin/d-client";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
 import { HELD_LIABILITY_CATEGORIES, LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liability-labels";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { OperationConfirmModal, useToast, type BusinessFormValue } from "@/app/components/domain-views/design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { formatCoverageNumber } from "./coverage-format";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -65,12 +66,11 @@ function rebaseThreshold(before: { redlinePct: number; healthyPct: number },
   };
 }
 
-const B1_TIME_EXPLAIN = "打开、点「刷新」和改动后加载，不自动刷新。储备、应付款、覆盖率和告警是同一次加载；预测口径差额另外加载，口径不同时时间写在那一块里。";
+const B1_TIME_EXPLAIN = "打开、点「刷新」和改动后加载，不自动刷新。储备、应付款、覆盖率和告警是同一次加载；预测口径差额另外加载，时间写在那一块里。";
 /** 全页时间一种写法：2026-11-13 14:30（北京时间），和资金储备与应付款一致。 */
 const THRESHOLD_REFRESHED = "当前阈值已更新，请核对后再保存。";
 const timeText = (value: string | undefined) => `${formatBusinessTimeCompact(value, "—")}（${businessZone().label}）`;
-/** 接口给两位小数，原样写，不补也不舍（F04）。 */
-const pctText = (value: number) => `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
+const pctText = (value: number) => `${formatCoverageNumber(value)}%`;
 const pointsText = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const money = (value: number | null, digits?: number) => (value === null ? TREASURY_VALUATION_UNAVAILABLE : `${amountText(value, digits)} USDT`);
 const signedMoney = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${amountText(Math.abs(value))} USDT`;
@@ -296,18 +296,18 @@ export default function DualLedgerPage() {
   const onHealthy = coverageRatio === healthyPct;
   const coverTone = zone === "danger" ? "danger" : zone === "warning" || onHealthy ? "warn" : "ok";
 
-  const bufferPct = round2(coverageRatio - effRedline);
-  const toHealthy = round2(coverageRatio - healthyPct);
+  const bufferPct = coverageRatio - effRedline;
+  const toHealthy = coverageRatio - healthyPct;
   const distanceText =
     zone === "danger"
-      ? round2(effRedline - coverageRatio) > 0 ? `低于红线 ${pointsText(round2(effRedline - coverageRatio))} 个百分点` : "显示值等于红线，系统按精确值判断已低于红线"
-      : bufferPct === 0
+      ? coverageRatio < effRedline ? `低于红线 ${formatCoverageNumber(-bufferPct)} 个百分点` : "系统按精确值判断已低于红线"
+      : onRedline
         ? "正好在红线上"
         : zone === "warning"
-          ? `高于红线 ${pointsText(bufferPct)} 个百分点，低于健康线 ${pointsText(-toHealthy)} 个百分点`
-          : toHealthy === 0
-            ? `正好在健康线上，高于红线 ${pointsText(bufferPct)} 个百分点`
-            : `高于健康线 ${pointsText(toHealthy)} 个百分点，离红线还有 ${pointsText(bufferPct)} 个百分点`;
+          ? `高于红线 ${formatCoverageNumber(bufferPct)} 个百分点，低于健康线 ${formatCoverageNumber(-toHealthy)} 个百分点`
+          : onHealthy
+            ? `正好在健康线上，高于红线 ${formatCoverageNumber(bufferPct)} 个百分点`
+            : `高于健康线 ${formatCoverageNumber(toHealthy)} 个百分点，离红线还有 ${formatCoverageNumber(bufferPct)} 个百分点`;
 
   // 旧序列缺少来源标记，不能当作真实历史。保留真实点之间的原始时段，缺测处断线。
   const realCoveragePoints = (coverageSeriesPoints ?? [])
@@ -689,7 +689,7 @@ export default function DualLedgerPage() {
   const conclusionExplain = (
     <>
       <p>兑付覆盖率 = 可用储备 ÷ 应付款，只在后台显示。</p>
-      <p>是否低于红线按系统的精确判断，和提现放行等检查一致；健康线按显示的两位小数比，刚好相等时按警戒算。</p>
+      <p>是否低于红线按系统的精确判断，和提现放行等检查一致。健康线按接口原值比较，刚好相等时按警戒算。</p>
       <p>告警确认只记下有人跟进，不停业务。系统读到覆盖率回到健康线以上时会清掉确认，之后再跌会重新提醒；两次读取之间短暂回升读不到。</p>
     </>
   );
@@ -795,7 +795,7 @@ export default function DualLedgerPage() {
   );
 
   // ---------- 覆盖率 ----------
-  const covFormatted = coverageRatio.toLocaleString("en-US", { maximumFractionDigits: 2 });
+  const covFormatted = formatCoverageNumber(coverageRatio);
   const covDot = covFormatted.indexOf(".");
   const covWhole = covDot >= 0 ? covFormatted.slice(0, covDot) : covFormatted;
   const covFrac = covDot >= 0 ? covFormatted.slice(covDot + 1) : "";
@@ -1010,7 +1010,10 @@ export default function DualLedgerPage() {
   // ---------- 预测口径差额 ----------
   // 该接口的最后一天使用当期储备和应付款，保留原预测口径的当前差额。
   const latest = exposure?.series.at(-1);
-  const latestDiffersFromHero = !!latest && (!valuationReliable || Math.abs(round2(latest.netExposureUsdt) - netShown) >= 0.01);
+  const latestMatchesHero = !!latest && valuationReliable && round2(latest.netExposureUsdt) === netShown;
+  const differentSampleTimes = exposure?.asOf !== generatedAt;
+  const exposureSummary = !valuationReliable ? "全口径差额暂时无法估值。"
+    : latestMatchesHero ? "当前预测口径与全口径的差额显示值一致。" : "当前预测口径与全口径的差额显示值不同。";
   const exposurePanel = (
     <Panel
       title={<span className="b1-c-t"><span className="b1-c-ic" aria-hidden><TrendingUp size={14} strokeWidth={1.9} /></span>预测口径差额</span>}
@@ -1025,19 +1028,21 @@ export default function DualLedgerPage() {
           <BlockState state="empty" title={`差额${TREASURY_VALUATION_UNAVAILABLE}`} detail="计入的 UVT 应付款缺少有效价格。" />
         ) : !latest || latest.backcast === true ? (
           <BlockState state="error" title="预测口径差额加载失败" detail="收到的数据不完整，已停止显示。" onRetry={refreshExposure} />
-        ) : latestDiffersFromHero ? (
+        ) : !latestMatchesHero || differentSampleTimes ? (
           <>
-            <p className="b1-caliber">目前没有真实的每日差额记录；当前预测口径差额与上方全口径不同。</p>
+            <p className="b1-caliber">目前没有真实的每日差额记录。{exposureSummary}</p>
             <div className="b1-window-bar">
               <div className="b1-window-meta">
                 <span className="b1-chip">预测口径最新 {latest.netExposureUsdt < 0 ? "−" : ""}{money(Math.abs(latest.netExposureUsdt))}</span>
                 <GapTag net={latest.netExposureUsdt} />
-                <span>数据时间 {timeText(exposure.asOf)}</span>
+                <span>{differentSampleTimes
+                  ? `预测口径数据时间 ${formatBusinessTimeFull(exposure.asOf, "—")} · 全口径数据时间 ${formatBusinessTimeFull(generatedAt, "—")}（${businessZone().label}）`
+                  : `数据时间 ${timeText(exposure.asOf)}`}</span>
               </div>
             </div>
           </>
         ) : (
-          <p className="b1-caliber" title={`预测口径数据时间 ${timeText(exposure.asOf)}`}>目前没有真实的每日差额记录；当前预测口径差额与上方全口径一致。</p>
+          <p className="b1-caliber" title={`预测口径数据时间 ${timeText(exposure.asOf)}`}>目前没有真实的每日差额记录。{exposureSummary}</p>
         )}
       </div>
     </Panel>

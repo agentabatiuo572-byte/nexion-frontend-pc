@@ -152,7 +152,11 @@ function StageTable({ stages }: { stages: readonly B3Stage[] }) {
   );
 }
 
-function AuxStats({ aux, registerUsers }: { aux: B3Dashboard["auxMetrics"]; registerUsers: number | null }) {
+type FunnelAuxMetrics = B3Dashboard["auxMetrics"] & {
+  day7UnavailableReason?: "WINDOW_IMMATURE" | "DAU_NOT_COLLECTED";
+};
+
+function AuxStats({ aux, registerUsers }: { aux: FunnelAuxMetrics; registerUsers: number | null }) {
   const hidden = (key: string) => aux.suppressedMetrics?.includes(key) ?? false;
   const displayVal = (key: string, rate: number | null) => (hidden(key) || rate == null ? "—" : pct(rate));
   const fullFrac = (key: string, top: number | null, bottom: number | null) =>
@@ -160,6 +164,8 @@ function AuxStats({ aux, registerUsers }: { aux: B3Dashboard["auxMetrics"]; regi
   // 分式和目标各自不拆行，放不下时整段换到下一行，不留孤字。
   const withTarget = (text: string, target: number) => <><span className="b3-nowrap">{text}</span> · <span className="b3-nowrap">目标 {target}%</span></>;
   const day7SameDenom = registerUsers != null && aux.day7Denominator === registerUsers;
+  const day7Unavailable = aux.day7UnavailableReason === "WINDOW_IMMATURE" ? "未成熟 · 还没到第 7 天"
+    : aux.day7UnavailableReason === "DAU_NOT_COLLECTED" ? "当时没有采集活跃数据" : "暂无法计算";
   const cells = [
     {
       key: "storeViewRate",
@@ -190,12 +196,14 @@ function AuxStats({ aux, registerUsers }: { aux: B3Dashboard["auxMetrics"]; regi
     {
       key: "day7Retention",
       label: "第 7 天仍活跃",
-      tip: `只算注册满 7 天的人：注册后第 7 天当天打开过 App 的人 ÷ 注册满 7 天的人。不是第 7 天以后任意一天活跃。看它能判断：用户第一周之后还留不留下。当前公式：${fullFrac("day7Retention", aux.day7Numerator, aux.day7Denominator)}。`,
+      tip: "只算注册满 7 天的人：注册后第 7 天当天打开过 App 的人 ÷ 注册满 7 天的人。不是第 7 天以后任意一天活跃。看它能判断：用户第一周之后还留不留下。"
+        + (aux.day7Retention != null && !hidden("day7Retention")
+          ? `当前公式：${fullFrac("day7Retention", aux.day7Numerator, aux.day7Denominator)}。` : ""),
       val: displayVal("day7Retention", aux.day7Retention),
       zero: hidden("day7Retention") || aux.day7Retention == null,
       sub: hidden("day7Retention")
-        ? (aux.day7Mature ? `${SMALL_SAMPLE_LABEL} · 少于 5 人，不显示` : `${SMALL_SAMPLE_LABEL} · 还没有注册满 7 天的用户`)
-        : aux.day7Retention == null ? "暂无法计算"
+        ? `${SMALL_SAMPLE_LABEL} · 少于 5 人，不显示`
+        : aux.day7Retention == null ? day7Unavailable
           : withTarget(
             day7SameDenom
               ? `仍活跃 ${aux.day7Numerator == null ? "—" : people(aux.day7Numerator)} 人`
