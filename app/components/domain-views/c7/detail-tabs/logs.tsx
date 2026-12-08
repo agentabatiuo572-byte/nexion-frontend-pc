@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import { BlockState, Cell, Change, Explain, ListTime, Pager, Panel, Table, TableLoading, Td, Th, Tr, type ExplainRow } from "@/app/components/rd";
+import { isAccountRoutedBank } from "@/lib/admin/bank-routing";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchRobotLogs, fetchRobotOptions, INTERFACE_LANGUAGES, normalizeDecimalString, type RobotLog, type RobotLogValue, type RobotPage } from "@/lib/admin/robots-api";
 import { UsersRequestError } from "@/lib/admin/user360-client";
@@ -185,18 +186,14 @@ function content(
         const tail = rawTail ? rawTail.replace(/\s+/g, "").slice(-4) : "";
         const rawBankName = strField(obj, "bankName")?.trim() ?? "";
         const rawBankCode = strField(obj, "bankCode")?.trim() ?? "";
-        const hasBankKey = "bankName" in obj || "bankCode" in obj;
-        const bank = rawBankName && rawBankName !== "ACCOUNT_ROUTED"
-          ? rawBankName
-          : rawBankCode && rawBankCode !== "ACCOUNT_ROUTED"
-            ? (bankNames.get(rawBankCode) ?? rawBankCode)
-            : "";
+        const hasBank = ("bankName" in obj || "bankCode" in obj) && !isAccountRoutedBank(rawBankCode, rawBankName);
+        const bank = hasBank ? rawBankName || bankNames.get(rawBankCode) || rawBankCode : "";
+        const bankLabel = bank || (hasBank ? "未选银行" : "");
         const holder = name && tail ? `${name} 尾号 ${tail}` : tail ? `尾号 ${tail}` : name;
         if (!bank && !holder) {
           if (obj.accountName === null || obj.accountNoTail === null || obj.accountNo === null) return T.none;
-          return hasBankKey ? "未选银行" : "—";
+          return bankLabel || "—";
         }
-        const bankLabel = bank || (hasBankKey ? "未选银行" : "");
         if (bankLabel && holder) return `${bankLabel} · ${holder}`;
         return bankLabel || holder;
       }

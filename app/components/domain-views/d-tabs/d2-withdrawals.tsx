@@ -1231,13 +1231,17 @@ function RawRecord({ label, content }: { label: string; content: ReactNode }) {
 }
 
 /** 确认框常显的对象、金额、风险和能否撤销，执行摘要收起后不能只写在摘要里（OP-48）。放行再加收款信息和覆盖率（F01、OP-42）：要人逐字核对的收款地址紧跟金额。 */
+function d2BankDisplayName(bank: D2BankPayout) {
+  return bank.bankName ?? (bank.bankCode || "未选银行");
+}
+
 function reviewFacts(row: D2Withdrawal, action: D2ReviewAction, bank: D2BankPayout | null, coverage: ReactNode) {
   const bankRow = row.chain === "BANK-VND";
   return (
     <Facts>
       {/* 金额是这个框的关键数字，放第一行（VS-102）。 */}
       <Fact k="金额" lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
-      {action === "APPROVE" && bankRow && <Fact k="开户银行">{bank ? (bank.bankName ?? "未选银行") : "读取中，请在详情里核对"}</Fact>}
+      {action === "APPROVE" && bankRow && !bank?.accountRouted && <Fact k="开户银行">{bank ? d2BankDisplayName(bank) : "读取中，请在详情里核对"}</Fact>}
       {action === "APPROVE" && bankRow && <Fact k="收款账号">{bank ? <span data-mono>{bank.maskedAccount}</span> : "读取中，请在详情里核对"}</Fact>}
       {action === "APPROVE" && !bankRow && <Fact k="收款地址"><span data-mono>{row.targetAddress}</span></Fact>}
       {action === "APPROVE" && <Fact k="收款网络">{payoutChannel(row)}</Fact>}
@@ -2979,7 +2983,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       state: shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw === false ? "warn" : undefined,
       reason: shown.chain === "BANK-VND"
         ? bankDetail?.withdrawalNo === shown.withdrawalNo
-          ? `${bankDetail.bankName ?? "未选银行"} · ${bankDetail.maskedAccount}`
+          ? (bankDetail.accountRouted ? bankDetail.maskedAccount : `${d2BankDisplayName(bankDetail)} · ${bankDetail.maskedAccount}`)
           : "账户信息见下方"
         : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)} · ${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits]), ...hitRuleIds(shown)].join(" · ") },
@@ -3368,7 +3372,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             {bankDetail.beneficiaryEligibility?.canWithdraw !== true && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
             <Facts>
             <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact>
-            <Fact k="开户银行">{bankDetail.bankName ?? "未选银行"}</Fact>
+            {!bankDetail.accountRouted && <Fact k="开户银行">{d2BankDisplayName(bankDetail)}</Fact>}
             <Fact k="收款账号"><span data-mono>{bankDetail.maskedAccount}</span></Fact>
             <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
             <Fact k="银行到账金额">{`${bankDetail.amountVnd.toLocaleString("en-US")} ₫`}</Fact>
@@ -3422,7 +3426,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
             <Fact k="手机号"><CustomerPhone row={shown} /></Fact>
             <Fact k="资产 / 网络">{payoutChannel(shown)}</Fact>
-            {shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && <Fact k="开户银行">{bankDetail.bankName ?? "未选银行"}</Fact>}
+            {shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && !bankDetail.accountRouted && <Fact k="开户银行">{d2BankDisplayName(bankDetail)}</Fact>}
             <Fact k="目标地址"><span data-mono>{shown.targetAddress}</span></Fact>
             <Fact k="IP 段">{shown.ipSegment || "—"}</Fact>
             {deviceFacts(shown.deviceSummary)}

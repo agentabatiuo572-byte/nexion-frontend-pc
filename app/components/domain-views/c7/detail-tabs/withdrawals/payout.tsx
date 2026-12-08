@@ -110,6 +110,37 @@ function CopyValue({ label, value, children }: { label: string; value: string; c
 
 type Read<T> = T | "error" | null;
 type BankCardReadFailure = { title: string; detail: string; blockedReason: string };
+type PayoutDialog = { kind: "address"; network: RobotPayoutNetwork } | { kind: "card"; bankOnly?: true };
+type PayoutTrigger = { currentTarget: HTMLElement };
+
+export function useC7PayoutDialog({ canWrite, card, banks, cardBlocked }: {
+  canWrite: boolean;
+  card: RobotPayoutAccounts["bankCard"];
+  banks?: readonly RobotBank[] | null;
+  cardBlocked?: string;
+}) {
+  const [dialog, setDialog] = useState<PayoutDialog | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  const open = (next: PayoutDialog) => (event: PayoutTrigger) => {
+    trigger.current = event.currentTarget;
+    setDialog(next);
+  };
+  const bankOnlyAvailable = canWrite && !!card && !!banks?.length && !card.bankCode?.trim();
+  const bankOnlyBlockedReason = bankOnlyAvailable ? cardBlocked : undefined;
+  const openBankOnly = (event: PayoutTrigger) => {
+    if (bankOnlyAvailable && !bankOnlyBlockedReason) open({ kind: "card", bankOnly: true })(event);
+  };
+  const currentCardSummary = card ? {
+    accountName: card.accountName,
+    accountNoTail: digitsOf(card.accountNo).slice(-4),
+    bankName: card.bankCode?.trim()
+      ? card.bankName?.trim() || banks?.find((bank) => bank.code === card.bankCode)?.name || card.bankCode
+      : T.bankMissing,
+  } : null;
+  return { dialog, open, closeDialog: () => setDialog(null), returnFocus: () => trigger.current,
+    bankOnly: dialog?.kind === "card" && dialog.bankOnly === true,
+    bankOnlyAvailable, bankOnlyBlockedReason, openBankOnly, currentCardSummary };
+}
 
 export function c7BankCardReadState(options: Read<RobotOptions>, accounts: Read<RobotPayoutAccounts>, onRetry: () => void) {
   const bankDirectoryFailed = options === "error";
@@ -133,7 +164,6 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
   onReload: () => Promise<boolean>;
 }) {
   const { recovery, clearRecovery } = useC7Detail();
-  const [dialog, setDialog] = useState<{ kind: "address"; network: RobotPayoutNetwork } | { kind: "card" } | null>(null);
   const lastAccounts = useRef<{ userId: number; value: RobotPayoutAccounts } | null>(null);
   if (accounts && accounts !== "error") {
     lastAccounts.current = { userId: detail.userId, value: accounts };
@@ -143,10 +173,6 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
   const original = recovery?.original;
   const address = original?.kind === "PAYOUT_ADDRESS" ? original : undefined;
   const bank = original?.kind === "PAYOUT_BANK_CARD" ? original : undefined;
-  const active = address ? { kind: "address", network: address.args.network } as const : bank ? { kind: "card" } as const : dialog;
-  const trigger = useRef<HTMLElement | null>(null);
-  const open = (next: NonNullable<typeof dialog>) => (event: { currentTarget: HTMLElement }) => { trigger.current = event.currentTarget; setDialog(next); };
-  const close = () => { setDialog(null); if (address || bank) clearRecovery(); };
 
   const ready = options && options !== "error" && accounts && accounts !== "error" ? { options, accounts } : null;
   const { bankDirectoryFailed, bankAccountFailed, readFailure, retryBankCardRead } = c7BankCardReadState(options, accounts, onRetry);
@@ -156,6 +182,11 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
   const effectiveAccounts = accounts && accounts !== "error" ? accounts : lastAccounts.current?.value ?? null;
   const card = accounts && accounts !== "error" ? accounts.bankCard : null;
   const effectiveCard = effectiveAccounts?.bankCard ?? null;
+  const readBlocked = writeBlocked ?? (loading ? "正在加载…" : undefined);
+  const cardBlocked = readFailure?.blockedReason ?? (card?.inUse ? T.cardInUse : readBlocked);
+  const { dialog, open, closeDialog, returnFocus, bankOnly } = useC7PayoutDialog({ canWrite, card, banks, cardBlocked });
+  const active = address ? { kind: "address", network: address.args.network } as const : bank ? { kind: "card" } as const : dialog;
+  const close = () => { closeDialog(); if (address || bank) clearRecovery(); };
   const showCardBank = bankRequired || Boolean(card?.bankName?.trim());
   const directoryNotice = canWrite && bankDirectoryFailed && !bankAccountFailed && readFailure ? (
     <div className="c7-withdrawals-dir-notice">
@@ -170,8 +201,6 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
   const selectedBound = selectedNetwork
     ? effectiveAccounts?.addresses.find((item) => item.network === selectedNetwork) ?? null
     : null;
-  const readBlocked = writeBlocked ?? (loading ? "正在加载…" : undefined);
-  const cardBlocked = readFailure?.blockedReason ?? (card?.inUse ? T.cardInUse : readBlocked);
   const addressDialogBlocked = payoutReadFailed ? T.addressFailTitle : selectedBound?.inUse ? T.addressInUse(selectedNetwork!) : readBlocked;
   const cardDialogBlocked = readFailure?.blockedReason ?? (effectiveCard?.inUse ? T.cardInUse : readBlocked);
 
@@ -245,11 +274,12 @@ export function C7PayoutPanels({ detail, canWrite, writeBlocked, options, accoun
         <C7AddressConfirm key={address?.commandKey} detail={detail} network={selectedNetwork}
           current={selectedBound?.address ?? null} initialDraft={address?.args.body}
           writeBlocked={addressDialogBlocked} readFailed={payoutReadFailed} reloading={loading}
-          returnFocus={() => trigger.current} onClose={close} onDone={() => { close(); void onReload(); }} onRetry={onRetry} onReload={onReload} />
+          returnFocus={returnFocus} onClose={close} onDone={() => { close(); void onReload(); }} onRetry={onRetry} onReload={onReload} />
       )}
       {canWrite && active?.kind === "card" && (accounts !== null || effectiveAccounts !== null || bank) && (
         <C7BankCardDrawer key={bank?.commandKey} detail={detail} current={effectiveCard} banks={banks}
-          initialDraft={bank?.args.body} writeBlocked={cardDialogBlocked} readFailure={readFailure} reloading={loading}
+          bankOnly={bank ? bank.args.bankOnly === true : bankOnly} initialDraft={bank?.args.body}
+          writeBlocked={cardDialogBlocked} readFailure={readFailure} reloading={loading}
           onClose={close} onDone={() => { close(); void onReload(); }} onRetry={retryBankCardRead} onReload={onReload} />
       )}
     </div>
@@ -360,10 +390,11 @@ function C7AddressConfirm({ detail, network, current, initialDraft, writeBlocked
 }
 
 /** 绑定或替换越南银行卡（画板 16 ④⑤）：两个字段用抽屉，点「绑定银行卡」在抽屉上叠确认框，取消回到抽屉，填的还在（OP-12、OP-31）。 */
-function C7BankCardDrawer({ detail, current, banks, initialDraft, writeBlocked, readFailure, reloading, onClose, onDone, onRetry, onReload }: {
+function C7BankCardDrawer({ detail, current, banks, bankOnly, initialDraft, writeBlocked, readFailure, reloading, onClose, onDone, onRetry, onReload }: {
   detail: RobotDetail;
   current: RobotPayoutAccounts["bankCard"];
   banks?: readonly RobotBank[] | null;
+  bankOnly: boolean;
   initialDraft?: RobotBankCardRequest;
   writeBlocked?: string;
   readFailure?: BankCardReadFailure;
@@ -374,8 +405,8 @@ function C7BankCardDrawer({ detail, current, banks, initialDraft, writeBlocked, 
   onReload: () => Promise<boolean>;
 }) {
   const command = useC7CommandDialog(onClose);
-  const [name, setName] = useState(initialDraft?.accountName ?? "");
-  const [number, setNumber] = useState(initialDraft?.accountNo ?? "");
+  const [name, setName] = useState(bankOnly ? "" : initialDraft?.accountName ?? "");
+  const [number, setNumber] = useState(bankOnly ? "" : initialDraft?.accountNo ?? "");
   const [bankCode, setBankCode] = useState(initialDraft?.bankCode ?? "");
   const [bankQuery, setBankQuery] = useState<string | null>(null);
   const [touched, setTouched] = useState({ name: false, number: false });
@@ -399,13 +430,14 @@ function C7BankCardDrawer({ detail, current, banks, initialDraft, writeBlocked, 
       })
       .map((bank) => ({ value: bank.code, label: bank.name, extra: bank.code }))
     : [];
-  const currentBankLabel = current?.bankName?.trim()
+  const currentBankLabel = bankOnly ? T.bankMissing : current?.bankName?.trim()
     || (current?.bankCode ? banks?.find((bank) => bank.code === current.bankCode)?.name : undefined)
     || T.bankMissing;
   const nextBankLabel = selectedBank?.name ?? "—";
-  const accountName = bankRequired ? normalizeAccountName(name) : name.trim();
-  const digits = digitsOf(number);
-  const errors = {
+  const accountName = bankOnly ? current?.accountName ?? "" : bankRequired ? normalizeAccountName(name) : name.trim();
+  const accountNo = bankOnly ? current?.accountNo ?? "" : digitsOf(number);
+  const digits = digitsOf(accountNo);
+  const errors = bankOnly ? {} : {
     name: !accountName ? T.accountNameError
       : bankRequired && !/^[A-Z ]{2,100}$/.test(accountName) ? T.normalizedAccountNameError : undefined,
     number: /^\d{8,24}$/.test(digits) ? undefined : T.accountNoError,
@@ -414,20 +446,22 @@ function C7BankCardDrawer({ detail, current, banks, initialDraft, writeBlocked, 
     && (!bankRequired || selectedBank?.code === current.bankCode);
   const bankModeBlock = bankRequired ? (!selectedBank ? T.bankRequired : errors.name ?? errors.number) : undefined;
   const blockedReason = writeBlocked ?? bankModeBlock ?? (same ? (bankRequired ? T.bankCardSame : T.cardSame) : undefined);
-  const dirty = !!(name || number || (bankRequired && bankCode));
+  const dirty = !!((!bankOnly && (name || number)) || (bankRequired && bankCode));
   const leaveGuard = useLeaveGuard(dirty, onClose, undefined, undefined, command.phase === "submitting");
   const { userId, userNo, nickname } = detail;
   const title = replacing ? T.replaceCardTitle(nickname) : T.bindCardTitle(nickname);
+  const canKeepOriginalCard = !bankOnly || (bankRequired && current !== null && !current.bankCode?.trim());
   const save = () => {
-    if (blockedReason) return;
+    if (blockedReason || !canKeepOriginalCard) return;
     if (errors.name || errors.number) { setTouched({ name: true, number: true }); return; }
     setConfirming(true);
   };
   const submit = (note: string) => {
-    if (blockedReason || errors.name || errors.number) return;
+    if (blockedReason || !canKeepOriginalCard || errors.name || errors.number) return;
     void command.submit<"PAYOUT_BANK_CARD">({
       kind: "PAYOUT_BANK_CARD", scope: robotReceiptScope("PAYOUT_BANK_CARD", userId),
-      args: { userId, body: { accountName, accountNo: digits, operationNote: note, ...(selectedBank && { bankCode: selectedBank.code }) } },
+      args: { userId, ...(bankOnly && { bankOnly: true }),
+        body: { accountName, accountNo, operationNote: note, ...(selectedBank && { bankCode: selectedBank.code }) } },
       targets: [{ userId, userNo, nickname }],
       origin: { page: "detail", tab: "withdrawals" }, object: T.cardTitle,
     }, {

@@ -63,7 +63,8 @@ const commands = {
     api.returnRobotWithdrawal(args.withdrawalNo, key, args.body),
   PAYOUT_ADDRESS: (args: { userId: number; network: api.RobotPayoutNetwork; body: api.RobotPayoutAddressRequest }, key: string) =>
     api.putRobotPayoutAddress(args.userId, args.network, args.body, key),
-  PAYOUT_BANK_CARD: (args: { userId: number; body: api.RobotBankCardRequest }, key: string) => api.putRobotBankCard(args.userId, args.body, key),
+  PAYOUT_BANK_CARD: (args: { userId: number; body: api.RobotBankCardRequest; bankOnly?: true }, key: string) =>
+    api.putRobotBankCard(args.userId, args.body, key),
   AMBASSADOR_APPROVE: (args: { applicationId: number; body: api.RobotOperationNote }, key: string) =>
     api.approveRobotAmbassadorApplication(args.applicationId, key, args.body),
   AMBASSADOR_REJECT: (args: { applicationId: number; body: api.RobotOperationNote }, key: string) =>

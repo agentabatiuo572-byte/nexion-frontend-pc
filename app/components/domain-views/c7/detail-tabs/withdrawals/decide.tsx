@@ -5,6 +5,7 @@
  * 从 pending-tabs/withdrawals.tsx 原样抽出：样子、文字和前后值算法都不变。
  */
 import { Change } from "@/app/components/rd";
+import { isAccountRoutedBank } from "@/lib/admin/bank-routing";
 import { robotReceiptScope, type RobotRef, type Withdrawal } from "@/lib/admin/robots-api";
 import { amountDisplay } from "@/lib/format";
 import { c7CommandError, useC7CommandDialog } from "../../c7-command";
@@ -78,21 +79,20 @@ export function c7AddDecimal(a: string, b: string) {
 
 export const C7_BANK_MISSING = "未选银行";
 
-/** 后端响应是否包含银行字段（区分旧契约省略银行字段与新契约未选银行）。 */
+/** 旧契约省略银行字段，旧路由单也不列开户银行。 */
 export const c7HasBankField = (row: Pick<Withdrawal, "bankCode" | "bankName">) =>
-  row.bankName !== undefined || row.bankCode !== undefined;
+  (row.bankName !== undefined || row.bankCode !== undefined) && !isAccountRoutedBank(row.bankCode, row.bankName);
 
-export const c7BankDisplayName = (row: Pick<Withdrawal, "bankCode" | "bankName">) => {
-  const name = row.bankName?.trim();
-  return name && name !== "ACCOUNT_ROUTED" ? name : C7_BANK_MISSING;
-};
+export const c7BankDisplayName = (row: Pick<Withdrawal, "bankCode" | "bankName">) =>
+  c7HasBankField(row) ? row.bankName?.trim() || row.bankCode?.trim() || C7_BANK_MISSING : null;
 
 /** 提现方式：「USDT · BEP20」「越南银行卡 · Vietcombank · 尾号 6789」（旧响应省略银行字段时保持「越南银行卡 · 尾号 6789」）。 */
 export const c7WithdrawalMethod = (row: Withdrawal) => {
   if (row.rail !== "BANK") return `USDT · ${(row.network ?? "").replace(/^USDT-/, "")}`;
   const tail = `尾号 ${(row.accountNo ?? "").replace(/\s+/g, "").slice(-4)}`;
-  return c7HasBankField(row)
-    ? `越南银行卡 · ${c7BankDisplayName(row)} · ${tail}`
+  const bank = c7BankDisplayName(row);
+  return bank
+    ? `越南银行卡 · ${bank} · ${tail}`
     : `越南银行卡 · ${tail}`;
 };
 

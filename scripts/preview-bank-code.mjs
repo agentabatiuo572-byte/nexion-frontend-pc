@@ -31,6 +31,55 @@ const baseSession = {
   ],
 };
 const at = "2026-12-08T10:00:00+07:00";
+const bankPreviewAuthorities = ["finance_d2_withdrawal_approve", "finance_d5_read"];
+const bankNew = (session) => session.username === "bank-new";
+const previewMe = (session) => buildMeForSession({
+  ...baseSession, username: session.username,
+  authorities: bankNew(session) ? [...baseSession.authorities, ...bankPreviewAuthorities] : baseSession.authorities,
+}, session);
+
+const withdrawalLimits = {
+  version: 1, dailyLimitCount: 3, balanceMaxRatio: 1, minUsdt: 10,
+  networkConfirmFeeUsd: { trc20: 1, bep20: 1, erc20: 1 },
+  networkEnabled: { trc20: true, bep20: true, erc20: true },
+  nexFeeOffsetRate: 1, smallAmountThresholdUsd: 50, payoutSlaHours: 24,
+  cooldownDays: 0, complianceHoldEnabled: false, currentPhase: "phase1", currentMonth: 1,
+  coverageRatio: 1.2, redlinePct: 1, coverageReliable: true,
+  sourceByField: {
+    dailyLimitCount: "d5", balanceMaxRatio: "d5", minUsdt: "d5", networkConfirmFeeUsd: "d5", networkEnabled: "d5",
+    nexFeeOffsetRate: "d5", smallAmountThresholdUsd: "d5", payoutSlaHours: "d5",
+    cooldownDays: "phase-h1", complianceHoldEnabled: "phase-h1",
+  },
+};
+
+function seedBankPreview(session) {
+  const { payoutAccountsByUser, withdrawals } = session.data;
+  // A legacy card with no pending withdrawals, for the bank-only PUT and readback.
+  payoutAccountsByUser.set(80012360, {
+    addresses: [], bankCard: { accountName: "NGUYEN VAN DUC", accountNo: "9704000000008866", effectiveAt: at },
+  });
+  if (!bankNew(session)) return;
+
+  // Already-submitted snapshots on the robot whose legacy card is in use.
+  const reviewing = {
+    userId: 80012345, rail: "BANK", accountName: "HO CHI MINH DEMO", accountNo: "9704361234566789",
+    amountUsdt: "150", feeUsdt: "1", feeUvt: "0", status: "REVIEWING",
+    submittedAt: "2026-12-06T15:31:00+08:00", finishedAt: null,
+  };
+  withdrawals.push(
+    { ...reviewing, withdrawalNo: "W20261206153100", bankCode: "VCB", bankName: "Vietcombank" },
+    { ...reviewing, withdrawalNo: "W20261206153101", bankCode: "HLB", bankName: "Hong Leong Bank" },
+    { ...reviewing, withdrawalNo: "W20261206153102", bankCode: "", bankName: null },
+    { ...reviewing, withdrawalNo: "W20261206153103", bankCode: "ACCOUNT_ROUTED", bankName: null },
+  );
+}
+
+function projectWithdrawalBank(data, withdrawals) {
+  if (data?.rail !== "BANK") return;
+  const order = withdrawals.find((row) => row.withdrawalNo === data.withdrawalNo);
+  if (order?.bankCode !== undefined) Object.assign(data, { bankCode: order.bankCode, bankName: order.bankName });
+}
+
 const cases = [
   { no: "WD-BANK-SELECTED", bankCode: "VCB", bankName: "Vietcombank", reasonCode: null },
   { no: "WD-BANK-MISSING", bankCode: "", bankName: null, reasonCode: "BANK_CODE_MISSING" },
@@ -39,7 +88,7 @@ const cases = [
 const orders = cases.map(({ no }, index) => ({
   id: index + 1, userId: 76830001 + index, userNo: `U${76830001 + index}`, nickname: "本地样本",
   status: "REVIEW_PENDING", chain: "BANK-VND", asset: "USDT", targetAddress: "****4567", userStatus: "ACTIVE",
-  withdrawalNo: no, withdrawalCount24h: 1, createdAt: at, updatedAt: at, riskScore: 12, routingPriority: "LOW",
+  withdrawalNo: no, withdrawalCount24h: 1, createdAt: at, updatedAt: at, riskScore: 12, routingPriority: "LOW", addressVerificationRequired: false,
   amount: 100, fee: 1, networkFeeRate: 0.01, networkFeeMin: 1, networkFeeMax: 5, networkFee: 1,
   penaltyFeeRate: 0, grossFee: 1, nexBurned: 0, nexFeeOffsetRate: 0, feeWaived: 0, actualFee: 1, netReceive: 99,
 }));
@@ -64,17 +113,18 @@ const server = http.createServer(async (req, res) => {
     if (!["bank-new", "bank-legacy"].includes(body?.username)) return reject(401, "ADMIN_CREDENTIAL_INVALID");
     const session = createSession(body.username);
     session.adminId = baseSession.adminId;
-    return ok({ accessToken: session.token, tokenType: "Bearer", session: buildMeForSession({ ...baseSession, username: session.username }, session) });
+    seedBankPreview(session);
+    return ok({ accessToken: session.token, tokenType: "Bearer", session: previewMe(session) });
   }
   const session = getSession(req.headers.authorization?.slice("Bearer ".length));
   if (!session) return reject(401, "ADMIN_AUTH_REQUIRED");
-  if (path === "/api/admin/auth/me") return ok(buildMeForSession({ ...baseSession, username: session.username }, session));
+  if (path === "/api/admin/auth/me") return ok(previewMe(session));
   if (path === "/api/admin/auth/logout") { deleteSession(session.token); return ok(null); }
 
   const prefix = "/api/admin/users/robots";
   if (path === prefix || path.startsWith(`${prefix}/`)) {
     const subPath = path.slice(prefix.length);
-    const selectedBankMode = session.username === "bank-new";
+    const selectedBankMode = bankNew(session);
     const bankWrite = req.method === "PUT" && subPath.endsWith("/payout-accounts/bank-card");
     const userId = Number(subPath.split("/")[1]);
     const newBank = bankWrite && selectedBankMode ? banks.find(({ code }) => code === body?.bankCode) : undefined;
@@ -89,14 +139,20 @@ const server = http.createServer(async (req, res) => {
       Object.assign(session.data.payoutAccountsByUser.get(userId).bankCard, bank);
       Object.assign(data.bankCard, bank);
       const log = session.data.logsByUser.get(userId)[0];
-      if (log.before && previousBank?.bankCode) Object.assign(log.before, { bankCode: previousBank.bankCode, bankName: previousBank.bankName });
+      if (log.before) Object.assign(log.before, { bankCode: previousBank.bankCode ?? "", bankName: previousBank.bankName ?? null });
       Object.assign(log.after, bank);
     }
-    if (data?.bankCard && req.method === "GET" && previousBank?.bankCode) {
-      Object.assign(data.bankCard, { bankCode: previousBank.bankCode, bankName: previousBank.bankName });
+    if (data?.bankCard && req.method === "GET" && selectedBankMode) {
+      Object.assign(data.bankCard, { bankCode: previousBank.bankCode ?? "", bankName: previousBank.bankName ?? null });
+    }
+    if (selectedBankMode) {
+      const rows = data?.records ?? [data];
+      for (const row of rows) projectWithdrawalBank(row, session.data.withdrawals);
     }
     return reply(response.status, response.body);
   }
+
+  if (req.method === "GET" && path === "/api/admin/withdraw/limits" && bankNew(session)) return ok(withdrawalLimits);
 
   const withdrawals = "/api/admin/finance/withdrawals";
   if (req.method === "GET" && path === withdrawals) {
@@ -106,12 +162,19 @@ const server = http.createServer(async (req, res) => {
     const rows = orders.filter((row) => !status || row.status === status);
     return ok({ total: rows.length, pageNum, pageSize, records: rows.slice((pageNum - 1) * pageSize, pageNum * pageSize) });
   }
-  if (req.method === "GET" && path.startsWith(`${withdrawals}/`)) {
+  if (path.startsWith(`${withdrawals}/`)) {
     const [no, child] = path.slice(withdrawals.length + 1).split("/");
     const order = orders.find((row) => row.withdrawalNo === no);
-    if (order && !child) return ok(order);
-    if (order && child === "bank") {
-      const { bankCode, bankName, reasonCode } = cases.find((row) => row.no === no);
+    const bankCase = cases.find((row) => row.no === no);
+    if (order && req.method === "POST" && child === "review") {
+      if (!bankNew(session)) return reject(403, "ADMIN_PERMISSION_DENIED");
+      if (body?.action !== "APPROVE") return reject(422, "PREVIEW_ROUTE_NOT_FOUND");
+      // Let the confirmation open, but never dispatch a payment from this preview.
+      return reject(422, bankCase.reasonCode ?? "BANK_PAYOUT_APPROVAL_SNAPSHOT_UNAVAILABLE");
+    }
+    if (order && req.method === "GET" && !child) return ok(order);
+    if (order && req.method === "GET" && child === "bank") {
+      const { bankCode, bankName, reasonCode } = bankCase;
       return ok({
         withdrawalNo: no, provider: "HDPAY", state: "READY", version: 0, canRequery: false,
         quote: { bankCode, bankName, maskedAccount: order.targetAddress, amountVnd: 2475000, rateVnd: 25000, feeUsdt: 1, netUsdt: 99 },
