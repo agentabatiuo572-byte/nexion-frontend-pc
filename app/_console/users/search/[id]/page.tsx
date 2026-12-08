@@ -824,9 +824,10 @@ function RecentRow({ label, rawAmount, asset, time, status, tone, openLabel, sco
       </div>
     );
   }
-  const unit = assetText(asset ?? "USDT");
+  const vnd = String(asset ?? "USDT").toUpperCase() === "VND";
+  const unit = vnd ? "₫" : assetText(asset ?? "USDT");
   const raw = typeof rawAmount === "number" && Number.isFinite(rawAmount) ? String(rawAmount) : typeof rawAmount === "string" ? rawAmount.trim() : "";
-  const fmt = raw ? formatUniformAmount(raw, String(asset ?? "USDT").toUpperCase() === "VND" ? 0 : 2) : null;
+  const fmt = raw ? formatUniformAmount(raw, vnd ? 0 : 2) : null;
   const fullLabel = fmt ? (unit ? `${fmt.full} ${unit}` : fmt.full) : "—";
   return (
     <button type="button" className="ud-recent ud-recent-btn" aria-label={openLabel} onClick={onOpen}>

@@ -280,8 +280,8 @@ function writeKeywordToParams(params: URLSearchParams, keyword: string) {
 }
 
 /** 写已应用的条件，替换方式，默认值不写，别的参数不动（ST-23）。可能是手机号的已应用值只写标记。 */
-function writeQuery(applied: Applied, page: number, pageSize: number) {
-  const params = new URLSearchParams(window.location.search);
+// 列表条件写进地址参数；地址栏和「返回列表」链接共用，免得两处带的条件不一样（ST-60）。
+function writeQueryParams(params: URLSearchParams, applied: Applied, page: number, pageSize: number) {
   if (applied.seg === "all") params.delete("seg"); else params.set("seg", applied.seg);
   writeKeywordToParams(params, applied.keyword);
   if (page === 1) params.delete("page"); else params.set("page", String(page));
@@ -292,6 +292,11 @@ function writeQuery(applied: Applied, page: number, pageSize: number) {
   }
   if (applied.includeRobots) params.set("includeRobots", "true");
   else params.delete("includeRobots");
+}
+
+function writeQuery(applied: Applied, page: number, pageSize: number) {
+  const params = new URLSearchParams(window.location.search);
+  writeQueryParams(params, applied, page, pageSize);
   const search = params.toString();
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
 }
@@ -669,10 +674,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     void refreshKnownSponsorTickets(adminId).then(syncSponsorTickets);
   };
 
+  // writeQuery 用 replaceState 改地址，useSearchParams 读不到改后的值，返回地址按当前条件重写一遍。
   const safeReturnTo = (params: URLSearchParams) => {
-    writeKeywordToParams(params, lostAppliedPhone ? "" : applied.keyword);
-    if (applied.includeRobots) params.set("includeRobots", "true");
-    else params.delete("includeRobots");
+    writeQueryParams(params, lostAppliedPhone ? { ...applied, keyword: "", keywordParams: {} } : applied, page, pageSize);
     return `/users/search${params.size ? `?${params}` : ""}`;
   };
   const profileHref = (userNo: string, returnTo: string) =>
