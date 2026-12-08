@@ -4,7 +4,7 @@
  * 活动备注：抽屉（列表、添加、编辑、重叠被拒、别人刚改过的对照）、删除确认框、结果未知的待确认条。
  * 只管样子和状态切换；保存、删除、按原操作重试由页面传进来（真实页的占位见 page.tsx）。
  */
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { ArrowLeft, CalendarRange, Pencil, Plus, Trash2 } from "lucide-react";
 import { Button, Decision, Drawer, Explain, Fact, Facts, Field, Input, IrreversibleTag, Modal, Notice, StatusTag, Textarea } from "@/app/components/rd";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
@@ -81,6 +81,9 @@ export function remarkSaveBlock(state: FormView, writeBlocked?: string, dateProb
 
 const Who = ({ op }: { op: Operator }) => <>{op.name} <span className="dr-acct">{op.account}</span></>;
 
+/** 同一段还有结果未知的操作时，常显在列表这一条里，也是编辑、删除不可点的原因（copy ③）。 */
+const LOCKED_TEXT = "这段备注上次操作的结果尚未确认，请先在待确认条里处理。";
+
 export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latestDate, canWrite, writeBlocked, dateProblem, overlapReading, returningToDraft, notices, lockedIds, keepOnControls, onPointerDownOutside, onClose, onAdd, onEdit, onDelete, onBack, onDraft, onSave, onOpenOverlap, onRetryList }: {
   state: RemarksDrawerState;
   zoneLabel: string | null;
@@ -109,6 +112,10 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
   onOpenOverlap: () => void;
   onRetryList: () => void;
 }) {
+  // 名称、起止日期离开字段后（或点过不可点的「保存」后）才在字段下写原因（OP-15）。记的是哪张表单：回到列表、换一段编辑、载入最新内容都重新算。
+  const formKey = state.view === "form" ? `${state.mode}|${state.original ? Object.values(state.original).join("|") : ""}` : "list";
+  const [left, setLeft] = useState<{ form: string; name?: boolean; dates?: boolean }>({ form: formKey });
+  if (left.form !== formKey) setLeft({ form: formKey });
   const zone = zoneLabel ?? "—";
   if (state.view === "list") {
     const addBlocked = writeBlocked ?? (state.status === "error" ? "活动备注加载失败，请先重试" : state.status === "loading" ? "正在加载，稍候即可添加" : undefined);
@@ -142,14 +149,14 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
                   <p className="dr-item-desc" data-empty={remark.description ? undefined : ""}>{remark.description || "无说明"}</p>
                   <div className="dr-item-ft">
                     <span className="dr-item-by" title={`${remark.updatedAtText.full}（${zone}）`}>最后修改 <Who op={remark.updatedBy} /> · {remark.updatedAtText.short}</span>
-                    {canWrite && !locked && (
+                    {canWrite && (
                       <span className="dr-item-actions">
-                        <Button size="sm" variant="ghost" icon={<Trash2 size={13} aria-hidden />} disabledReason={writeBlocked} onClick={() => onDelete(remark)}>删除</Button>
-                        <Button size="sm" icon={<Pencil size={13} aria-hidden />} disabledReason={writeBlocked} onClick={() => onEdit(remark)}>编辑</Button>
+                        <Button size="sm" variant="ghost" icon={<Trash2 size={13} aria-hidden />} disabledReason={locked ? LOCKED_TEXT : writeBlocked} onClick={() => onDelete(remark)}>删除</Button>
+                        <Button size="sm" icon={<Pencil size={13} aria-hidden />} disabledReason={locked ? LOCKED_TEXT : writeBlocked} onClick={() => onEdit(remark)}>编辑</Button>
                       </span>
                     )}
                   </div>
-                  {locked && <p className="dr-item-lock">这段备注上次操作的结果尚未确认，请先在待确认条里处理。</p>}
+                  {locked && <p className="dr-item-lock">{LOCKED_TEXT}</p>}
                 </li>
               );
             })}
@@ -169,7 +176,7 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
       title={mode === "add" ? "添加活动备注" : "编辑活动备注"} icon={CalendarRange} tone="role-2"
       sub={<span className="dr-effect"><StatusTag tone="progress" filled>立即生效</StatusTag>所有能看经营日报的人都看得到</span>}
       footer={<Decision others={<Button variant="ghost" disabled={state.submitting} onClick={onClose}>取消</Button>}
-        primary={<Button variant="primary" loading={state.submitting} loadingText="提交中…" disabledReason={saveBlocked} onClick={onSave}>保存</Button>} />}>
+        primary={<Button variant="primary" loading={state.submitting} loadingText="提交中…" disabledReason={saveBlocked} onBlockedClick={() => setLeft({ form: formKey, name: true, dates: true })} onClick={onSave}>保存</Button>} />}>
       <div className="dr-form">
         {(state.fromList || returningToDraft) && <Button size="sm" variant="ghost" disabled={state.submitting} icon={<ArrowLeft size={14} aria-hidden />} onClick={onBack}>{returningToDraft ? "返回我的草稿" : "返回列表"}</Button>}
         {state.error && <Notice tone="danger">{state.error}</Notice>}
@@ -178,8 +185,8 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
             {conflict.by.name}在 {conflict.atText}（{zone}）改了{conflict.what}。表单已换成最新内容，你的草稿在下面对照；要保留的改动请重新填进表单再保存。
           </Notice>
         )}
-        <Field label="名称" required hint={`${nameLength}/20`} help="显示在表格的带子上" error={state.fieldErrors?.name ?? (nameLength > 20 ? `名称最多 20 字，现在 ${nameLength} 字` : undefined)}>
-          <Input disabled={state.submitting} value={draft.name} placeholder="例如：国庆买 1 送 1" onChange={(e) => onDraft({ ...draft, name: e.target.value.replace(/[\r\n]/g, "") })} />
+        <Field label="名称" required hint={`${nameLength}/20`} help="显示在表格的带子上" error={state.fieldErrors?.name ?? (nameLength > 20 ? `名称最多 20 字，现在 ${nameLength} 字` : left.name && nameLength === 0 ? "请填写名称" : undefined)}>
+          <Input disabled={state.submitting} value={draft.name} placeholder="例如：国庆买 1 送 1" onBlur={() => setLeft((cur) => ({ ...cur, name: true }))} onChange={(e) => onDraft({ ...draft, name: e.target.value.replace(/[\r\n]/g, "") })} />
         </Field>
         <Field label="起止日期" required
           hint={<Explain label="起止日期能填多远" content={<><p>开始日期不早于统计起点（{statisticsStart}），结束日期最晚到今天起一年内。</p><p>一段最长 366 天，不能和已有活动重叠。</p></>}>{zone} · 含结束日</Explain>}
@@ -189,9 +196,9 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
               和「{overlap.name}」（{overlap.startDate} 至 {overlap.endDate}）重叠了。活动时段不能重叠，请改起止日期{overlap.canOpen ? "，或先去改那段。" : "。"}
               {overlap.canOpen && <Button size="sm" loading={overlapReading} disabled={state.submitting} onClick={onOpenOverlap}>去改那段</Button>}
             </span>
-          ) : state.fieldErrors?.dates ?? (draft.startDate && draft.endDate ? dateProblem : undefined)}>
+          ) : state.fieldErrors?.dates ?? (draft.startDate && draft.endDate ? dateProblem : left.dates ? "请选择开始和结束日期" : undefined)}>
           {(control) => (
-            <span className="dr-dates">
+            <span className="dr-dates" onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setLeft((cur) => ({ ...cur, dates: true })); }}>
               <Input {...control} type="date" aria-label="开始日期" value={draft.startDate} min={statisticsStart} max={latestDate} disabled={state.submitting} onChange={(e) => onDraft({ ...draft, startDate: e.target.value })} />
               <span aria-hidden>至</span>
               <Input type="date" aria-label="结束日期" aria-invalid={control["aria-invalid"]} value={draft.endDate} min={statisticsStart} max={latestDate} disabled={state.submitting} onChange={(e) => onDraft({ ...draft, endDate: e.target.value })} />
@@ -235,7 +242,7 @@ export function DeleteRemarkModal({ remark, zoneLabel, conflictBy, submitting, b
         primary={<Button variant="danger" loading={submitting} loadingText="提交中…" disabledReason={blocked} onClick={onConfirm}>确认删除</Button>} />}>
       {error && <Notice tone="danger">{error}</Notice>}
       {conflictBy && <Notice tone="warn" title={<>这段备注刚被<Who op={conflictBy} /> 改过</>}>下面换成了最新内容。核对后再点「确认删除」，按最新版本删除。</Notice>}
-      <p className="dr-modal-lead">删除后，页面和之后的导出都不再显示这段活动标注、占比和小计，每天的数不变。已打开的导出确认框和已下载的文件不受影响。</p>
+      <p className="dr-modal-lead">删除后，页面和之后的导出都不再显示这段活动标注和小计，每天的数不变。已打开的导出确认框和已下载的文件不受影响。</p>
       <Facts>
         <Fact k="活动">{remark.name}</Fact>
         <Fact k="起止日期">{remark.startDate} 至 {remark.endDate} · 共 {remark.totalDays} 天</Fact>

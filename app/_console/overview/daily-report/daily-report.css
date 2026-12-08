@@ -104,7 +104,10 @@
 .dr-sub td:first-child { border-radius: var(--rd-r-tile) 0 0 0; }
 .dr-sub td:last-child { border-radius: 0 var(--rd-r-tile) 0 0; }
 .dr-sub .dr-lbl-sub { color: var(--rd-ink-2); }
-.dr-lbl-name { overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+.dr-lbl-name { font-weight: 600; }
+/* 名称放不下时由 rd Cell 省略：被切掉才能 Tab 聚焦，聚焦时气泡写全名，鼠标仍看 title（ST-04）；字色、宽度随小计这一格 */
+.dr-lbl-name .rd-cell { max-width: none; }
+.dr-lbl-name .rd-cell-main { color: inherit; }
 .dr-sub .dr-c, .dr-sub .dr-dp { color: var(--rd-ink-2); }
 .dr-sub + .dr-day td { padding-top: 11px; }
 .dr-act { position: relative; padding: 0 8px !important; }

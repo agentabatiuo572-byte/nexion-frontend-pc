@@ -8,7 +8,7 @@
 import type { ReactNode } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { ArrowDown, ArrowUp, Clock3 } from "lucide-react";
-import { Button, Explain, useRdSurface } from "@/app/components/rd";
+import { Button, Cell, Explain, useRdSurface } from "@/app/components/rd";
 import { amountText, averageText, countText, daysBetween, netScale, shortDate, weekday, type Metrics, type Remark, type Report, type ReportDay } from "./model";
 
 const COLS = [36, 80, 72, 116, 110, 104, 96, 70, 108, 70, 124, 154, 70];
@@ -167,6 +167,7 @@ function Band({ remark, report, rows, open, actions }: { remark: Remark; report:
   const openBottom = remark.startDate < report.from;
   const openTop = remark.endDate > report.to;
   const locked = actions.lockedRemarkIds?.includes(remark.id);
+  const lockedText = "这段备注上次操作的结果尚未确认，请先在待确认条里处理。";
   const fullRange = `${remark.startDate} 至 ${remark.endDate}`;
   return (
     <Popover.Root open={open} onOpenChange={(next) => actions.onOpenRemark(next ? remark.id : null)}>
@@ -188,11 +189,12 @@ function Band({ remark, report, rows, open, actions }: { remark: Remark; report:
             <div><dt>说明</dt><dd data-empty={remark.description ? undefined : ""}>{remark.description || "无"}</dd></div>
             <div><dt>最后修改</dt><dd>{remark.updatedBy.name} <span className="dr-acct">{remark.updatedBy.account}</span> · {remark.updatedAtText.full}（{actions.zoneLabel}）</dd></div>
           </dl>
-          {locked && <p className="dr-pop-note">这段备注上次操作的结果尚未确认，请先在待确认条里处理。</p>}
-          {!locked && actions.onEditRemark && actions.onDeleteRemark && (
+          {/* 同一段还有结果未知的操作：原因常显，编辑、删除照样在、不可点（copy ③，⑲ d） */}
+          {locked && <p className="dr-pop-note">{lockedText}</p>}
+          {actions.onEditRemark && actions.onDeleteRemark && (
             <div className="dr-pop-actions">
-              <Button size="sm" variant="ghost" disabledReason={actions.writeBlocked} onClick={() => actions.onDeleteRemark?.(remark)}>删除</Button>
-              <Button size="sm" disabledReason={actions.writeBlocked} onClick={() => actions.onEditRemark?.(remark)}>编辑</Button>
+              <Button size="sm" variant="ghost" disabledReason={locked ? lockedText : actions.writeBlocked} onClick={() => actions.onDeleteRemark?.(remark)}>删除</Button>
+              <Button size="sm" disabledReason={locked ? lockedText : actions.writeBlocked} onClick={() => actions.onEditRemark?.(remark)}>编辑</Button>
             </div>
           )}
         </Popover.Content>
@@ -230,7 +232,7 @@ export function DailyTable({ report, actions }: { report: Report; actions: BandA
       rows.push(
         <tr key={`sub-${remark.id}`} className="dr-sub">
           <td colSpan={2} className="dr-lbl">{label}
-            {nameSubtotals && <span className="dr-lbl-sub dr-lbl-name" title={`${remark.name}（${shortDate(remark.startDate, report.today)} 至 ${shortDate(remark.endDate, report.today)}）`}>{remark.name}</span>}
+            {nameSubtotals && <span className="dr-lbl-sub dr-lbl-name"><Cell main={remark.name} title={`${remark.name}（${shortDate(remark.startDate, report.today)} 至 ${shortDate(remark.endDate, report.today)}）`} /></span>}
             <span className="dr-lbl-sub">{days}</span>{summarized < inRange.length && <span className="dr-lbl-sub">已汇总 {summarized} 天</span>}</td>
           <td className="dr-act">
             {remark.endDate > report.to && (
