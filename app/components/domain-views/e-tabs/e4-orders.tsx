@@ -293,8 +293,8 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
       {
         key: "flow",
         label: "进行中订单",
-        dot: "progress",
-        tone: "progress",
+        dot: "neutral",
+        tone: "neutral",
         value: flowCount ?? "—",
         unit: flowCount === undefined ? undefined : "单",
         sub: countState ?? (includeRobots ? "不含机器人" : undefined),

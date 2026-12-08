@@ -351,13 +351,13 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
     {recovery}
 
     <ListBand label="设备和升级置换" mode="summary" items={[
-      { key: "avg-age", label: "在用设备平均月龄", dot: "progress", value: averageAgeMonths !== null ? String(Number(averageAgeMonths.toFixed(2))) : "—", unit: averageAgeMonths !== null ? "个月" : undefined,
+      { key: "avg-age", label: "在用设备平均月龄", dot: "neutral", value: averageAgeMonths !== null ? String(Number(averageAgeMonths.toFixed(2))) : "—", unit: averageAgeMonths !== null ? "个月" : undefined,
         sub: `第 ${lateFrom} 月起进入后期`, explain: { label: "在用设备平均月龄说明", content: "在用设备从购买时间（没有时依次用激活、创建时间）到现在的整月数取平均，已回收、已停用、未激活、已退役的不算。没有在用设备时显示「—」。" } },
-      { key: "cliff", label: "已进入后期的设备", dot: "warn", value: stats ? countText(stats.cliffDeviceCount) : "—", unit: "台",
+      { key: "cliff", label: "已进入后期的设备", dot: "neutral", value: stats ? countText(stats.cliffDeviceCount) : "—", unit: "台",
         sub: `月龄满 ${lateFrom} 个月`, explain: { label: "已进入后期的设备说明", content: "只按月龄数，不看设备的实际产能，也不看它的商品是否参与逐月下降，所以不一定都低于 100%。" } },
-      { key: "tradein-count", label: "本月升级置换申请", dot: "ok", value: stats ? countText(stats.tradeinMonthCount) : "—", unit: "笔",
+      { key: "tradein-count", label: "本月升级置换申请", dot: "neutral", value: stats ? countText(stats.tradeinMonthCount) : "—", unit: "笔",
         explain: { label: "本月升级置换申请说明", content: "本月（按业务日历的月初起）创建的升级置换申请，包括还没完成和被拒绝的。" } },
-      { key: "tradein-usdt", label: "本月折抵金额", dot: "all", value: stats ? usdtText(stats.tradeinDiscountUsdt).replace(/ USDT$/, "") : "—", unit: "USDT",
+      { key: "tradein-usdt", label: "本月折抵金额", dot: "neutral", value: stats ? usdtText(stats.tradeinDiscountUsdt).replace(/ USDT$/, "") : "—", unit: "USDT",
         explain: { label: "本月折抵金额说明", content: "本月申请里的折抵金额合计，包括还没完成的申请。折抵只抵新设备货款，不进用户余额。" } },
     ]} />
 

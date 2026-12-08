@@ -529,7 +529,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
         {
           key: "matched",
           label: "本月匹配订单额",
-          dot: "ok",
+          dot: "neutral",
           value: amountText(ctx.f3Amounts?.monthlyMatchedUsdRaw, ctx.f3MonthlyMatchedUsd),
           unit: "USDT",
           sub: `今天 ${amountText(ctx.f3Amounts?.dailyMatchUsdRaw, ctx.f3DailyMatchUsd)} USDT`,
@@ -538,7 +538,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
         {
           key: "residual",
           label: "没匹配上的订单额",
-          dot: "progress",
+          dot: "neutral",
           value: residualPool ? residualPool.replace(/ USDT$/, "") : "—",
           unit: residualPool ? "USDT" : undefined,
           sub: residualPool ? residualLabel(residualEff) : legacyAmounts || !RESIDUAL_TEXT[residualEff] ? "残额处理无效，没有算" : "现在没有可算的订单额",
@@ -547,7 +547,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
         {
           key: "participants",
           label: "出过结算的邀请人",
-          dot: "all",
+          dot: "neutral",
           value: fmtInt(ctx.f3ParticipantCount),
           unit: "人",
           sub: blockedAttemptsText(ctx.f3BlockedAttempts),
@@ -563,7 +563,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
         {
           key: "auto-placement",
           label: "近 7 天自动分组",
-          dot: spillOn ? "ok" : "done",
+          dot: !ctx.f3Loading && !ctx.f3Error && spillOn ? "ok" : "neutral",
           value: fmtInt(ctx.f3AutoPlacement7dCount),
           unit: "人",
           sub: spillOn ? "已启用" : "已关闭",

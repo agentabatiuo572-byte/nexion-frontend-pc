@@ -417,18 +417,21 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
       {!!legacy && <> · <Button variant="ghost" onClick={() => setScope("legacy")}>{legacy} 个商品未设系列</Button></>}
       {!!unknown && <> · <Button variant="ghost" onClick={() => setScope("unknown")}>{unknown} 个上架状态待核实</Button></>}
     </Conclusion>}
-    <ListBand label="商品目录汇总" mode="summary" items={stats.map(stat => ({
-      key: stat.key,
-      label: stat.label,
-      dot: stat.key === "on" ? "ok" : stat.key === "off" ? "done" : stat.key === "blocked" ? "warn" : "neutral",
-      tone: stat.key === "blocked" ? "warn" : stat.key === "on" ? "ok" : stat.key === "off" ? "done" : "neutral",
-      value: available ? stat.value : "—",
-      unit: available ? "个" : undefined,
-      selected: scope === stat.key,
-      onSelect: available ? () => setScope(scope === stat.key ? "all" : stat.key) : undefined,
-      openLabel: `筛选${stat.label}商品`,
-      explain: { label: `${stat.label}的说明`, content: "全量目录统计，不随关键词和档位筛选变化；发布门未声明和无效行另列。" },
-    }))} />
+    <ListBand label="商品目录汇总" mode="summary" items={stats.map(stat => {
+      const selected = scope === stat.key;
+      return {
+        key: stat.key,
+        label: stat.label,
+        dot: available && stat.key === "blocked" && stat.value > 0 ? "warn" : "neutral",
+        value: available ? stat.value : "—",
+        unit: available ? "个" : undefined,
+        sub: selected ? "已筛选" : undefined,
+        selected,
+        onSelect: available ? () => setScope(selected ? "all" : stat.key) : undefined,
+        openLabel: `筛选${stat.label}商品`,
+        explain: { label: `${stat.label}的说明`, content: "全量目录统计，不随关键词和档位筛选变化；发布门未声明和无效行另列。" },
+      };
+    })} />
     {available && !!ctx.e1InvalidSkus.length && <Notice tone="warn" title="资料有误的商品" action={<Button onClick={() => ctx.refreshE1("products")}>重试</Button>}><ul>{ctx.e1InvalidSkus.map(row => <li key={row.skuId}>{row.name} · {row.skuId} · 有误的资料：{[...new Set(row.invalidFields.map(field => E1_FIELD_LABELS[field] ?? "其他资料"))].join("、")}</li>)}</ul></Notice>}
     <section className="e1-stage-summary" aria-label="开放阶段">
       <div className="e1-stage-identity"><strong>开放阶段<Explain label="开放阶段的说明" content="节点等距只表示先后，不代表各阶段持续时间；这里不能推进当前阶段。" /></strong><span className="e1-muted">{ctx.e1Gates ? `运营第 ${e1Number(platformMonth)} 个月${phaseSummary ? ` · ${phaseSummary}` : ""}` : ctx.gatesLoading ? "正在加载…" : "— · 未读取"}</span>{ctx.e1Gates && !phaseCurrentKnown && <StatusTag tone="warn" explain="「运营阶段设置」的当前阶段在这里没有对应的开放阶段。核实前，依赖当前阶段的上架、强制开放和删除阶段不能提交。">{E1_CURRENT_PHASE_UNVERIFIED}</StatusTag>}{phaseMismatch && <StatusTag tone="warn" explain={`「运营阶段设置」现在是${phaseLabel(phaseMismatch.h1)}，这里是${phaseLabel(phaseMismatch.e1)}。商品什么时候开放只看这里的阶段。`}>和运营阶段设置不一致</StatusTag>}</div>

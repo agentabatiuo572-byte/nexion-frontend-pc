@@ -186,11 +186,11 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
       <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />
       {ratesReady && <ListBand label="近 7 天" mode="summary" items={[
-        { key: "usdt", label: "近 7 天记入的 USDT 奖励", dot: "ok", value: amount(usdt?.value), unit: usdt ? "USDT" : undefined, sub: statSub(usdt?.sub, "USDT"),
+        { key: "usdt", label: "近 7 天记入的 USDT 奖励", dot: "neutral", value: amount(usdt?.value), unit: usdt ? "USDT" : undefined, sub: statSub(usdt?.sub, "USDT"),
           explain: { label: "近 7 天 USDT 奖励说明", content: statExplain("USDT", !!usdt) } },
-        { key: "uvt", label: "近 7 天记入的 UVT 奖励", dot: "progress", value: amount(uvt?.value), unit: uvt ? "UVT" : undefined, sub: statSub(uvt?.sub, "UVT"),
+        { key: "uvt", label: "近 7 天记入的 UVT 奖励", dot: "neutral", value: amount(uvt?.value), unit: uvt ? "UVT" : undefined, sub: statSub(uvt?.sub, "UVT"),
           explain: { label: "近 7 天 UVT 奖励说明", content: statExplain("UVT", !!uvt) } },
-        { key: "l1", label: "L1 成员占比", dot: "all", value: l1?.value ?? "—", sub: l1?.sub,
+        { key: "l1", label: "L1 成员占比", dot: "neutral", value: l1?.value ?? "—", sub: l1?.sub,
           explain: { label: "L1 成员占比说明", content: <><p>团队成员记录里第 1 层成员占全部成员的比例，不是奖励触发率。</p>{!l1 && <p>{absent}</p>}</> } },
       ]} />}
       <F2SevenLayerActivation ctx={ctx} openConfirm={setConfirm} recovering={recovering} />

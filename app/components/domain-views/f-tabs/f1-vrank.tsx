@@ -361,7 +361,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       {
         key: "total",
         label: "总会员",
-        dot: "all",
+        dot: "neutral",
         value: fmt(total),
         unit: "人",
         sub: `含 V0 ${fmt(v0Pop)} 人`,
@@ -370,7 +370,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       {
         key: "v3plus",
         label: "V3 及以上",
-        dot: "progress",
+        dot: "neutral",
         value: fmt(v3plus),
         unit: "人",
         sub: total > 0 ? `占 ${pct(v3plus, total)}` : "总会员为 0",
@@ -379,7 +379,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       {
         key: "monthly",
         label: "本月晋升",
-        dot: "ok",
+        dot: "neutral",
         value: ctx.monthlyPromotionCount == null ? "—" : fmt(ctx.monthlyPromotionCount),
         unit: ctx.monthlyPromotionCount == null ? undefined : "人次",
         explain: { label: "本月晋升说明", content: "本月（业务时区的自然月）等级往上升的次数，含人工升级；同一个人升两次算两次。和下面晋升记录的筛选无关。读不到时写「—」。" },
@@ -387,7 +387,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
       {
         key: "configured",
         label: "配了晋级奖励",
-        dot: "done",
+        dot: "neutral",
         value: String(configured),
         unit: "级",
         sub: `共 ${rows.length} 级`,
