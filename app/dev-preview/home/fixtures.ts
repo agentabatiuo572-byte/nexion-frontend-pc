@@ -1291,6 +1291,25 @@ const midnightState = HOME_FIXTURES.variants.midnight.state;
 const midnightTrend = midnightState.yesterday.trend;
 // 设备只有运行中一类：其余沿用 zero（没有待办，不和设备待办矛盾）。
 Object.assign(HOME_FIXTURES.variants, {
+  // 测试服实况：待办只有两条、近 7 天全是 0、没有活动（看行数少和走势只写一句时的版式）。
+  "sparse": {
+    base: "zero",
+    state: {
+      pending: {
+        ...HOME_FIXTURES.states.zero.pending,
+        items: [
+          { title: "待审批操作 1 条", sub: "编辑商品 · UVELBox S100 · 日产 UVT 2.5（原 10）", owner: "其他", href: "/platform/audit" },
+          { title: "客服待跟进 4 位", owner: "客服", href: "/service/overview?view=todo&entry=overview" },
+        ],
+      },
+      yesterday: {
+        ...HOME_FIXTURES.states.zero.yesterday,
+        net: "0",
+        trend: HOME_FIXTURES.states.zero.yesterday.trend.map((point) => ({ ...point, net: "0" })),
+        activity: null,
+      },
+    },
+  },
   "midnight-outflow": {
     base: "data",
     state: {
