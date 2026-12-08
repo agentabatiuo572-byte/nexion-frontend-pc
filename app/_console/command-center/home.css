@@ -192,7 +192,7 @@ a.hm-brief:hover .hm-b-cta { background: var(--hm-cta-hover); }
 .hm-ch-bar { x: calc(var(--hm-cx) - var(--hm-bw) / 2); width: var(--hm-bw); }
 .hm-ch-col { x: calc(var(--hm-cx) - var(--hm-bw) / 2 - 6px); width: calc(var(--hm-bw) + 12px); }
 @container hmchart (max-width: 312px) { .hm-ch-mm { display: none; } }
-.hm-ch-zero { stroke: var(--hm-chart-axis); stroke-width: 1; stroke-dasharray: 3 3; }
+.hm-ch-zero { stroke: var(--hm-chart-axis); stroke-width: 1; }  /* 坐标轴用实线（VS-46） */
 .hm-ch-tick, .hm-ch-x { font-family: var(--rd-font); font-size: var(--hm-fs-axis); font-variant-numeric: tabular-nums; fill: var(--hm-ink-3); }
 .hm-ch-x[data-on] { fill: var(--hm-ink); font-weight: 700; }
 .hm-ch-bar[data-tone="pos"] { fill: var(--hm-bar-pos); }
