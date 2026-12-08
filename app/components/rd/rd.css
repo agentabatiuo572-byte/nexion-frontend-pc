@@ -1414,6 +1414,10 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > * { grid-column: 1 / -1; min-width: 0; }
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > .rd-config-group,
 :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) > .rd-config-group > .rd-config { grid-template-columns: subgrid; }
+/* 配置页（内容区封顶 1120，VS-65）里动作贴面板右边线：值和按钮的跨距由 1120 封顶管住，不再让按钮停在卡片中间、右边空一截。全宽页面里的配置行仍是按钮跟着值。 */
+:where(.content-shell[data-width="narrow"], .rd-config-layout) .rd-config,
+:where(.content-shell[data-width="narrow"], .rd-config-layout) .rd-config-row { grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, 1fr) minmax(88px, max-content); }
+:where(.content-shell[data-width="narrow"], .rd-config-layout) :is(.rd-panel, .rd-fold-body):has(> .rd-config-group > .rd-config):has(> .rd-config-group ~ .rd-config-group) { grid-template-columns: fit-content(var(--rd-config-name-max)) minmax(112px, 1fr) minmax(88px, max-content); }
 .rd-config-layout { container-type: inline-size; max-width: 1120px; } /* 窄档 1120px 根治 D5 配置页 800px 按钮鸿沟，同时保持 P1-right 与面板右边线齐平 */
 .rd-config-grid { display: grid; grid-template-columns: minmax(0, 1fr) 248px; gap: var(--rd-section-gap); align-items: start; }
 .rd-config-groups { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--rd-section-gap); min-width: 0; }

@@ -277,7 +277,6 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .ddom .d5-network-row .blocked { color: var(--warning); }
 
 .ddom .d5-address-protection {
-  max-width: 640px;
   margin-top: var(--rd-space-5);
   padding: var(--rd-space-3) var(--rd-space-4);
   gap: var(--rd-space-3);
