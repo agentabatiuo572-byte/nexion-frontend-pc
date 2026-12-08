@@ -14,7 +14,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, BellRing, Eye, FileText, LockOpen, Lock, Power, RefreshCw, ShieldCheck, ShieldQuestion, SlidersHorizontal } from "lucide-react";
 import {
   ListTime,
-  BlockState, Button, Change, Check, CheckGroup, Conclusion, ConflictBar, DiffField, Explain, Fact, Facts, Field, Input, Modal, Notice, NumberInput,
+  BlockState, Button, Change, Check, CheckGroup, Conclusion, ConflictBar, DiffField, Fact, Facts, Field, Input, Modal, Notice, NumberInput,
   PageHeader, PageTabs, Panel, RdPage, ReleaseModal, StatusTag, Textarea, useTabIds,
 } from "@/app/components/rd";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
@@ -39,6 +39,7 @@ import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { EXPIRED_PROPOSAL_NOT_FOUND_LINE, recoveryNext } from "@/lib/admin/recovery-next";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { useB5Read } from "@/lib/admin/use-b5-read";
+import { canRequestJ1Restore } from "@/lib/admin/j-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { SIGNAL_CATEGORIES, SIGNAL_LIST_ANCHOR, isSignalCategory } from "@/lib/admin/risk-feed";
 import { formatB5RiskLight } from "@/lib/admin/b5-display-labels";
@@ -81,12 +82,12 @@ const QUEUE_TRIAGE: Record<string, keyof typeof TRIAGE> = {
   "/emergency/tamper": "tamper",
 };
 
-/** 五项分诊的按钮名：写去哪一页。 */
+const KILL_SWITCH_LINK_LABEL = "去紧急停用开关";
 const TRIAGE_LABEL: Record<DimensionKey, string> = {
   bankrun: "去提现审核 →",
   "abnormal-accounts": "去多账户风险排查 →",
   "withdraw-backlog": "去提现审核 →",
-  "kill-switches": "去紧急停用开关 →",
+  "kill-switches": "记下分诊再去处理 →",
   coverage: "去资金与应付款总览 →",
 };
 
@@ -577,12 +578,12 @@ export default function RiskRadarPage() {
 
   const canJ1 = canCross("/emergency/kill-switch");
   const header = (meta?: ReactNode, actions?: ReactNode, readOnly?: ReactNode) => (
-    <PageHeader pageId="B5" title="风险提醒" summary="看五项风险有没有报警，报警的去哪页处理。" meta={meta} actions={actions} readOnly={readOnly}
+    <PageHeader pageId="B5" align="summary" title="风险提醒" summary={<>看五项风险有没有报警，<span className="b5-nowrap">报警的去哪页处理。</span></>} meta={meta} actions={actions} readOnly={readOnly}
       back={fromHome ? <Link href="/" prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} />
   );
   // 页头直达紧急停用开关：只是导航，不记分诊（B5-L02）。
   const killSwitchLink = canJ1
-    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face"><Power size={14} aria-hidden />去紧急停用开关 →</span></Link>
+    ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face"><Power size={14} aria-hidden />{KILL_SWITCH_LINK_LABEL} →</span></Link>
     : null;
 
   const data = radar.data!;
@@ -884,10 +885,26 @@ export default function RiskRadarPage() {
   };
 
   // ---------- 结论 ----------
+  const j1ReadOnlyHint = canJ1 && !canTriageDimension("kill-switches")
+    ? canRequestJ1Restore(authorities)
+      ? `详情见下方「业务开关」卡片，处理请用页头「${KILL_SWITCH_LINK_LABEL}」。`
+      : `详情见下方「业务开关」卡片，可在页头「${KILL_SWITCH_LINK_LABEL}」查看；恢复要由有权限的同事发起。`
+    : "";
+  const issueHint = (item: BuiltDimension) => {
+    const card = `下方「${item.name}」卡片`;
+    if (item.key === "kill-switches") {
+      if (canTriageDimension(item.key)) return radar.error ? "刷新成功后可以处理。" : "";
+      return j1ReadOnlyHint || "处理权限受限。";
+    }
+    if (canTriageDimension(item.key)) return radar.error
+      ? `详情见${card}。刷新成功后可以处理。`
+      : `详情与处理入口见${card}。`;
+    return canCross(TRIAGE[item.key]) ? `详情见${card}。` : `详情见${card}。处理权限受限。`;
+  };
   const first = issues[0];
   const others = issues.slice(1);
   const unacked = inboxReadAt ? inbox.filter((item) => !item.acknowledgedAt).length : null;
-  const inboxHint = unacked && !inboxError ? `你有 ${unacked} 条站内告警没确认。` : "";
+  const inboxHint = unacked && !inboxError ? "有未确认告警。" : "";
   const unknownItems = quiet.filter((item) => item.level === "neutral");
   const conclusionExplain = "每一项的颜色都按系统现有的线判断：提现压力看黄线、红线，覆盖率看红线、健康线，积压看有没有超过 48 小时，业务开关看有没有关停，异常账户看有没有。";
   const conclusion = !first ? (unknownItems.length ? (
@@ -899,13 +916,13 @@ export default function RiskRadarPage() {
       风险提醒：五项都正常
     </Conclusion>
   )) : first.level === "danger" ? (
-    <Conclusion state="danger" lead hint={<>{others.length ? `另有 ${others.length} 项要注意：${others.map((item) => item.name).join("、")}。` : "在下面卡片里点按钮去处理。"}{inboxHint}</>}>
-      风险告警：{first.headline}
+    <Conclusion state="danger" lead hint={<>{others.length ? `另有 ${others.length} 项要注意：${others.map((item) => item.name).join("、")}。` : issueHint(first)}{inboxHint}</>}>
+      风险告警：{first.nature}
     </Conclusion>
   ) : issues.length === 1 ? (
-    <Conclusion state="warn" hint={`在下面卡片里点按钮去处理。${inboxHint}`}>风险提醒：{first.headline}</Conclusion>
+    <Conclusion state="warn" hint={`${issueHint(first)}${inboxHint}` || undefined}>风险提醒：{first.nature}</Conclusion>
   ) : (
-    <Conclusion state="warn" hint={`先看${first.name}。${inboxHint}`}>风险提醒：<b>{issues.length}</b> 项要注意，{issues.map((item) => item.name).join("、")}</Conclusion>
+    <Conclusion state="warn" hint={`先看${first.name}。${first.key === "kill-switches" ? j1ReadOnlyHint : ""}${inboxHint}`}>风险提醒：多项风险需要注意（{issues.map((item) => item.name).join("、")}）</Conclusion>
   );
 
   const refreshAll = () => {
@@ -918,8 +935,7 @@ export default function RiskRadarPage() {
   };
   const meta = (
     <span className="b5-meta rd-toolbar">
-      {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）{canReadSubscription && " · 每 30 秒更新"}
-        <Explain label="数据时间说明" content="打开时加载，之后每 30 秒自动加载；站内告警和告警订阅不自动加载。" /></span>}
+      {data && <span title="打开时加载，之后每 30 秒自动加载；站内告警和告警订阅不自动加载。">数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）{canReadSubscription && " · 每 30 秒更新"}</span>}
       {radar.streamWarning && <span className="b5-muted">{data && " · "}{radar.streamWarning.replace(/。$/, "")}</span>}
       {radar.reconnect && <Button size="sm" variant="ghost" onClick={radar.reconnect}>重新连接</Button>}
       <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={refreshAll}>刷新</Button>
@@ -977,7 +993,7 @@ export default function RiskRadarPage() {
     status: query.handlingStatus ?? "",
     window: query.startAt ? "fixed" : "rolling",
     windowOptions: [
-      { value: "rolling", label: "近 7 天" },
+      { value: "rolling", label: "近 7×24 小时" },
       ...(query.startAt && query.endAt ? [{ value: "fixed", label: `${stamp(query.startAt)} — ${stamp(query.endAt)}（${businessZone().label}）` }] : []),
     ],
     onCategory: value => replaceSignalQuery({ category: isSignalCategory(value) ? value : null, signalType: null, page: 1 }),
@@ -1012,6 +1028,11 @@ export default function RiskRadarPage() {
       target?.scrollIntoView({ block: "start" });
     }
   };
+  const distributionEmpty = !!data && !radar.error && !radar.stale
+    && data.alertSeverity.reduce((sum, row) => sum + row.count, 0) === 0;
+  const allSignalsEmpty = distributionEmpty
+    && categories.state === "ready" && categories.rows.length === 0 && !categories.stale
+    && listState.state === "ready" && listState.rows.length === 0 && !listState.stale && !listFilters.canClear;
   const returnTo = signalReturnTo(query, fromHome);
   const detailUser = detail.data?.userNo;
   const userHref = detailUser && canCross("/users/search", "user_c1hub_read")
@@ -1050,14 +1071,19 @@ export default function RiskRadarPage() {
           </div>
         )}
         {quiet.length > 0 && (
-          <Panel title={issues.length ? "其余各项" : "五项风险"} sub={`${quiet.length} 项没有报警`} explain="点「去…」会先记一条分诊记录（谁、什么时候、从哪一项进去），再打开对应页面；不改任何业务数据。" className="b5-quiet">
+          <Panel
+            title={<span className="b5-c-t"><span className="b5-c-ic" aria-hidden><ShieldCheck size={14} strokeWidth={1.9} /></span>{issues.length ? "其余各项" : "五项风险"}</span>}
+            sub={<span className="b5-sub-chip">{quiet.length} 项没有报警</span>}
+            explainLabel="分诊记录说明"
+            explain="点卡片里的分诊入口会先记一条分诊记录（谁、什么时候、从哪一项进去），再打开对应页面；没记上就留在这页，重新点一次；不改任何业务数据。"
+            className="b5-quiet">
             <ul className="b5-quiet-list">
               {quiet.map((item) => <QuietRow key={item.key} item={item} actions={actionsFor(item, false)} extra={item.key === "bankrun" ? approvalTag : undefined} />)}
             </ul>
           </Panel>
         )}
 
-        <div className="rd-split" data-even="">
+        <div className="rd-split b5-trends-split" data-even="">
           <PressureTrend data={data} />
           <AlertDistribution data={data} />
         </div>
@@ -1072,16 +1098,17 @@ export default function RiskRadarPage() {
           <div {...tabIds.panel(tab)} className="rd-tab-pane">
             {tab === "signals" ? (
               <div className="b5-signals-pane">
-                <RiskCategoryPanel data={categories} selectedKey={selectedCategory} onSelect={selectCategory} onRetry={() => void loadCategories()} />
+                {!allSignalsEmpty && <RiskCategoryPanel data={categories} selectedKey={selectedCategory} onSelect={selectCategory} onRetry={() => void loadCategories()} />}
                 <SignalList data={listState} filters={listFilters} page={listPage} onRetry={() => void list.reload()}
+                  emptyDefault={allSignalsEmpty ? "当前没有待处理风险。新的风险信号记下后会出现在这里。" : undefined}
                   table={{ canTriage, handlingHint: listHandlingHint, actionBlocked: listActionBlock, triageBlocked: listTriageBlock, pendingSignalNos, updating: updatingSignal, reach: canCross, canTriageTarget, selected: openSignal, onOpen: list.loading ? undefined : openDetail,
                     onTriage: queueTriage, triageState, onStatus: openSignalStatus }} />
               </div>
             ) : (
               <Panel flush data-capability="b5-subscriber-inbox">
                 <TabNote label="站内告警的范围" explain="只列发给你的站内告警，最多 100 条，不分页。确认已读只记录你看过，不改信号的处理进度。">
-                  {/* 读取失败已由下面的失败卡写标题和原因，这里只写范围，不再写一遍「读取失败」（DT-12）。 */}
-                  {!inboxReadAt ? inboxError ? "发给你的站内告警" : "正在加载…" : `发给你的 ${inbox.length} 条 · ${unacked} 条没确认`}
+                  {/* 读取失败已由下面的失败卡写标题和原因，这里只写范围，不再写一遍「读取失败」（DT-12）；未确认数已在页签显示，不重复（B5-03）。 */}
+                  {!inboxReadAt ? inboxError ? "发给你的站内告警" : "正在加载…" : `共发给你 ${inbox.length} 条站内告警（最多 100 条，不分页）`}
                 </TabNote>
                 {inboxError && inboxReadAt && <StaleNotice stale={{ at: inboxReadAt, auto: false }} onRetry={() => setInboxReload(value => value + 1)} />}
                 <InboxTable state={inboxReadAt ? "ready" : inboxError ? "error" : "loading"} items={inbox} error={inboxError}

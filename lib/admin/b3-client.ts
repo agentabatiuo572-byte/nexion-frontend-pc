@@ -1,7 +1,7 @@
 "use client";
 
 import { outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertB3Dashboard } from "@/lib/admin/b34-overview-contract";
@@ -137,8 +137,8 @@ async function writeFetch(url: string, init: RequestInit, commandKey: string) {
   }
 }
 
-export async function fetchB3Dashboard(filters: B3Filters, stage = "purchase"): Promise<B3Dashboard> {
-  const data = await guardedFetch(`/api/admin/funnel${query(filters, { stage })}`, { cache: "no-store" })
+export async function fetchB3Dashboard(filters: B3Filters, stage = "purchase", signal?: AbortSignal): Promise<B3Dashboard> {
+  const data = await guardedFetch(`/api/admin/funnel${query(filters, { stage })}`, { cache: "no-store", signal })
     .then((response) => json<unknown>(response, "B3_FUNNEL_LOAD_FAILED"));
   assertB3Dashboard(data);
   return data as unknown as B3Dashboard;
@@ -177,27 +177,34 @@ export async function exportB3Cohort(filters: B3Filters) {
 }
 
 export function useB3Funnel(filters: B3Filters, stage: string, enabled = true) {
-  const [data, setData] = useState<B3Dashboard | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const key = query(filters, { stage });
+  const [read, setRead] = useState<{ key: string; data: B3Dashboard | null; loading: boolean; error: string | null }>();
+  const [filterOptions, setFilterOptions] = useState<B3Dashboard["filterOptions"]>();
+  const request = useRef<AbortController | null>(null);
 
   const reload = useCallback(async () => {
     if (!enabled) return;
-    setLoading(true);
-    setError(null);
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    setRead(previous => ({ key, data: previous?.key === key ? previous.data : null, loading: true, error: null }));
     try {
-      setData(await fetchB3Dashboard(filters, stage));
+      const data = await fetchB3Dashboard(filters, stage, controller.signal);
+      if (controller.signal.aborted) return;
+      setRead({ key, data, loading: false, error: null });
+      setFilterOptions(data.filterOptions);
     } catch (value) {
-      setData(null);
-      setError(displayAdminReadError(value));
-    } finally {
-      setLoading(false);
+      if (controller.signal.aborted) return;
+      setRead({ key, data: null, loading: false, error: displayAdminReadError(value) });
     }
-  }, [filters.cohort, filters.phase, filters.ref, stage, enabled]);
+  }, [filters.cohort, filters.phase, filters.ref, stage, enabled, key]);
 
   useEffect(() => {
     void reload();
+    return () => request.current?.abort();
   }, [reload]);
 
-  return { data, loading, error, reload };
+  // 筛选变化后的第一帧就停止使用旧结果，选项仍可用于继续切换。
+  const current = enabled && read?.key === key ? read : undefined;
+  return { data: current?.data ?? null, loading: current?.loading ?? true, error: current?.error ?? null, filterOptions, reload };
 }

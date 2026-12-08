@@ -94,18 +94,17 @@ export function RiskCategoryPanel({ data, selectedKey, onSelect, onRetry }: {
   const zone = businessZone().label;
   const sub = data.state === "noperm" ? "无权限" : data.state === "ready" && data.rows.length ? `${data.rows.length} 类 · 时间为${zone}` : undefined;
   return (
-    <Panel title="待处理风险 · 按类型" icon={ListChecks} tone="role-other" sub={sub} className="b5-cats-panel" aria-busy={data.state === "loading" || undefined}
-      explain={<>
-        <p>只数还没处理的事：风险信号按类型数近 7×24 小时待处理的条数，评分各档数账户，提现压力到黄线或红线时一行。</p>
-        <p>和今日概览「风控待处理」是同一份数据。</p>
-      </>}>
+    <Panel
+      title={<span className="b5-c-t" title="只数还没处理的事：风险信号按类型数近 7×24 小时待处理的条数，评分各档数账户，提现压力到黄线或红线时一行。和今日概览「风控待处理」是同一份数据。"><span className="b5-c-ic" aria-hidden><ListChecks size={14} strokeWidth={1.9} /></span>待处理风险 · 按类型</span>}
+      sub={sub ? <span className="b5-sub-chip">{sub}</span> : undefined}
+      className="b5-cats-panel" aria-busy={data.state === "loading" || undefined}>
       {data.state === "loading" && <BlockState state="loading" title="正在加载待处理风险…" />}
       {data.state === "error" && <BlockState state="error" title="待处理风险加载失败" detail={data.error} onRetry={onRetry} />}
-      {data.state === "noperm" && <p className="b5-line">要看这块，需要「资金与应付款总览」的查看权限。</p>}
+      {data.state === "noperm" && <p className="b5-quiet-note">要看这块，需要「资金与应付款总览」的查看权限。</p>}
       {data.state === "ready" && (
         <div className="b5-stack">
           {data.stale && <StaleNotice stale={data.stale} onRetry={onRetry} />}
-          {data.rows.length === 0 ? <p className="b5-line">现在没有待处理的风险。</p> : (
+          {data.rows.length === 0 ? <p className="b5-quiet-note">现在没有待处理的风险。</p> : (
             <ul className="rd-todo b5-cats" aria-label="待处理风险 · 按类型">
               {data.rows.map((row) => {
                 const level = SEVERITY[row.sev.toUpperCase() as keyof typeof SEVERITY];

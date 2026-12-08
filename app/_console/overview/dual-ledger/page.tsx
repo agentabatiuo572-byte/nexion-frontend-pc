@@ -8,17 +8,17 @@ import { usePendingReplayDeadline } from "@/app/components/domain-views/design-k
  * B1 资金与应付款总览。先答「付不付得起」：结论句、可用储备对应付款、覆盖率和红线健康线的距离；
  * 再答「欠的钱谁是大头」「趋势往哪走」「有没有告警要我处理」。
  * 保留既有界面和请求合同；业务写入保存原请求，审计导出按 B4-PD02 可直接重试。
- * 写入结论不替代当前读取，账本和独立差额走势均在写入后刷新。
+ * 写入结论不替代当前读取，账本和独立的预测口径差额均在写入后刷新。
  */
 import "./dual-ledger.css";
 import Link from "next/link";
 import { useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ComponentProps, type CSSProperties, type ReactNode } from "react";
-import { ArrowDownUp, Download, Gauge, RefreshCw, Landmark, ReceiptText, Scale, SearchCheck, ShieldAlert, ShieldCheck, ShieldQuestion, SlidersHorizontal, TrendingUp, Wallet } from "lucide-react";
+import { ArrowDownUp, ChevronRight, Download, Gauge, RefreshCw, ReceiptText, SearchCheck, ShieldAlert, ShieldCheck, ShieldQuestion, SlidersHorizontal, TrendingUp } from "lucide-react";
 import { RecoveryPanel, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import {
   ListTime,
-  BlockState, Button, Cell, Conclusion, Donut, Explain, Fact, Facts, Figure, IrreversibleTag, KeyValues, NumberInput, DiffField,
-  Notice, PageHeader, Panel, RdPage, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, Td, Th, ThresholdMeter, Tr, TrendLine, TrendLines,
+  BlockState, Button, Cell, Conclusion, Donut, Explain, Fact, Facts, Figure, IrreversibleTag, NumberInput, DiffField,
+  Notice, PageHeader, Panel, RdPage, ReleaseModal, StatusTag, Table, Td, Th, ThresholdMeter, Tr, TrendLines,
   type ChartSlot, type StateTone,
 } from "@/app/components/rd";
 import { useBDomainDashboard, type BLedger } from "@/lib/admin/b-client";
@@ -34,12 +34,13 @@ import { DOutcomeUnknownError } from "@/lib/admin/d-client";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
 import { HELD_LIABILITY_CATEGORIES, LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liability-labels";
-import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { OperationConfirmModal, useToast, type BusinessFormValue } from "@/app/components/domain-views/design-kit";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { formatCoverageNumber, smallCoverageDistance } from "./coverage-format";
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
@@ -65,22 +66,17 @@ function rebaseThreshold(before: { redlinePct: number; healthyPct: number },
   };
 }
 
+const B1_TIME_EXPLAIN = "打开、点「刷新」和改动后加载，不自动刷新。储备、应付款、覆盖率和告警是同一次加载；预测口径差额另外加载，时间写在那一块里。";
 /** 全页时间一种写法：2026-11-13 14:30（北京时间），和资金储备与应付款一致。 */
 const THRESHOLD_REFRESHED = "当前阈值已更新，请核对后再保存。";
 const timeText = (value: string | undefined) => `${formatBusinessTimeCompact(value, "—")}（${businessZone().label}）`;
-/** 接口给两位小数，原样写，不补也不舍（F04）。 */
-const pctText = (value: number) => `${value.toLocaleString("en-US", { maximumFractionDigits: 2 })}%`;
+const pctText = (value: number) => `${formatCoverageNumber(value)}%`;
 const pointsText = (value: number) => value.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const money = (value: number | null, digits?: number) => (value === null ? TREASURY_VALUATION_UNAVAILABLE : `${amountText(value, digits)} USDT`);
 const signedMoney = (value: number) => `${value > 0 ? "+" : value < 0 ? "−" : ""}${amountText(Math.abs(value))} USDT`;
-/** 纵轴刻度是取整的整齐数，写完整数字加千分位，不用 K、M（F04）。 */
-const axisMoney = (value: number) => `${value < 0 ? "−" : ""}${Math.abs(value).toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
-/** 一亿以上纵轴写不下完整数字：刻度改用「万」，单位写在图上方（提示框和右侧仍是完整金额）。 */
-const AXIS_WAN_FROM = 100_000_000;
 const UVT_NOTE = "UVT 锁仓到期应付按最新有效价格折算。没有有效价格时，这一类金额、应付款合计、覆盖率、差额和各类占比都写「暂时无法估值」；储备和其余 8 类照常显示。";
 /** 一类占到这个比例时，环几乎是单色，说明不了构成，写一句话（和资金储备与应付款一致）。 */
 const RING_DOMINANT_SHARE = 0.9;
-const WINDOWS = [{ value: "7d", label: "7 天" }, { value: "30d", label: "30 天" }, { value: "90d", label: "90 天" }] as const;
 
 /**
  * 业务写入及审批的本标签页恢复记录。原请求在发送前保存；导出不进入 R1。
@@ -110,6 +106,7 @@ interface B1PendingCommand {
 }
 
 const READ_CURRENT_VALUE = "读取当前值";
+const EXPORT_WAIT_FOR_FUNDS = "数据恢复前暂不能导出。";
 
 /** 和资金页同一个恢复面板：每条一行，按钮位置固定，「到操作记录与审批核对」整块只放一次。 */
 function PendingCommands({ items, auditReachable }: { items: readonly B1PendingCommand[]; auditReachable: boolean }) {
@@ -140,6 +137,32 @@ function PendingCommands({ items, auditReachable }: { items: readonly B1PendingC
 
 function GapTag({ net }: { net: number }) {
   return net > 0 ? <StatusTag tone="ok">有富余</StatusTag> : net === 0 ? <StatusTag tone="warn">刚好够</StatusTag> : <StatusTag tone="danger">不够付</StatusTag>;
+}
+
+function SplitMoney({ value, digits, raw, signed, size, tone }: {
+  value: number | null;
+  digits?: number;
+  raw?: number;
+  signed?: boolean;
+  size?: "md" | "sm";
+  tone?: "pos" | "neg";
+}) {
+  if (value === null) {
+    return <span className="b1-num" data-words="" data-zero=""><span className="b1-num-i">{TREASURY_VALUATION_UNAVAILABLE}</span></span>;
+  }
+  const zero = value === 0;
+  const sign = value < 0 ? "−" : signed && value > 0 ? "+" : "";
+  const formatted = amountText(Math.abs(value), digits);
+  const dot = formatted.indexOf(".");
+  const whole = dot >= 0 ? formatted.slice(0, dot) : formatted;
+  const frac = dot >= 0 ? formatted.slice(dot + 1) : "";
+  const full = `${sign}${raw === undefined ? formatted : Math.abs(raw).toLocaleString("en-US", { maximumFractionDigits: 8 })} USDT`;
+  return (
+    <span className="b1-num" data-size={size} data-tone={zero ? undefined : tone} data-zero={zero ? "" : undefined} title={full}>
+      <span className="b1-num-i">{sign}{whole}{frac && <span className="b1-num-d">.{frac}</span>}</span>
+      <span className="b1-num-u">USDT</span>
+    </span>
+  );
 }
 
 /**
@@ -203,18 +226,17 @@ export default function DualLedgerPage() {
     }
   }, [bDomain.data, bDomain.hasData, bDomain.loading, bDomain.error]);
   const [showZero, setShowZero] = useState(false);
-  const [exposureWindow, setExposureWindow] = useState<"7d" | "30d" | "90d">("30d");
   const [exposure, setExposure] = useState<D3NetExposure | null>(null);
   const [exposureError, setExposureError] = useState("");
-  const currentExposure = exposure?.window === exposureWindow ? exposure : null;
-  const exposureSeries = currentExposure?.series ?? [];
+  const refreshExposure = () => setExposureRevision(value => value + 1);
 
   useEffect(() => {
     const controller = new AbortController();
     void (async () => {
       try {
         setExposureError("");
-        const next = await fetchD3NetExposure(exposureWindow, controller.signal);
+        setExposure(null);
+        const next = await fetchD3NetExposure("30d", controller.signal);
         if (!controller.signal.aborted) setExposure(next);
       } catch (err) {
         if (controller.signal.aborted) return;
@@ -223,11 +245,10 @@ export default function DualLedgerPage() {
       }
     })();
     return () => controller.abort();
-  }, [exposureWindow, exposureRevision]);
+  }, [exposureRevision]);
 
-  const B1_TIME_EXPLAIN = "打开、点「刷新」和改动后加载，不自动刷新。储备、应付款、覆盖率和告警是同一次加载；差额走势另外加载，时间写在那一块里。";
   const header = (meta?: ReactNode, actions?: ReactNode) => (
-    <PageHeader pageId="B1" title="资金与应付款总览" summary="看平台付不付得起欠用户的钱，差多少、往哪走。" actions={actions} readOnly={readOnly}
+    <PageHeader pageId="B1" align="summary" title="资金与应付款总览" summary="看平台付不付得起欠用户的钱，差多少、往哪走。" actions={actions} readOnly={readOnly}
       guideExtra={!canConfigureThresholds && (canAcknowledge || canExport) ? <p>{`调整阈值需要「${permName("overview_b1_redline_write")}」权限。`}</p> : undefined}
       meta={<span className="rd-toolbar">{meta}<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={bDomain.loading} onClick={() => void refreshB1()}>刷新</Button></span>} />
   );
@@ -244,18 +265,14 @@ export default function DualLedgerPage() {
     queueBacklogCount,
     queueBacklogUsd,
     avgRiskScore,
-    coverageSeries,
     coverageSeriesPoints,
     coverageSeriesIntervalHours,
     prev,
   } = LEDGER;
   const generatedAt = bDomain.data?.generatedAt;
-  const b1DataError =
-    valuationReliable && coverageSeries.length < 2
-      ? "覆盖率走势数据不足，暂时无法显示"
-      : accounts.length === 0
-        ? "B1_LEDGER_ACCOUNTS_EMPTY"
-        : "";
+  const b1DataError = accounts.length === 0;
+  const noLiabilities = valuationReliable && !b1DataError && liabilitiesUsd === 0 && accounts.every(account => account.amount === 0);
+  const coverageAvailable = valuationReliable && !noLiabilities;
   const warnings = bDomain.warnings ?? [];
   const warningNotice = warnings.length > 0 && (
     <Notice tone="warn" title="部分设置未生效">
@@ -280,40 +297,59 @@ export default function DualLedgerPage() {
   const onHealthy = coverageRatio === healthyPct;
   const coverTone = zone === "danger" ? "danger" : zone === "warning" || onHealthy ? "warn" : "ok";
 
-  const bufferPct = round2(coverageRatio - effRedline);
-  const toHealthy = round2(coverageRatio - healthyPct);
+  const bufferPct = coverageRatio - effRedline;
+  const toHealthy = coverageRatio - healthyPct;
+  const smallRedlineGap = smallCoverageDistance(bufferPct);
+  const smallHealthyGap = smallCoverageDistance(toHealthy);
+  const redlineGap = smallRedlineGap ?? `${formatCoverageNumber(Math.abs(bufferPct))} 个百分点`;
+  const healthyGap = smallHealthyGap ?? `${formatCoverageNumber(Math.abs(toHealthy))} 个百分点`;
+  const exactComparison = "（按精确值判断）";
   const distanceText =
     zone === "danger"
-      ? round2(effRedline - coverageRatio) > 0 ? `低于红线 ${pointsText(round2(effRedline - coverageRatio))} 个百分点` : "显示值等于红线，系统按精确值判断已低于红线"
-      : bufferPct === 0
+      ? coverageRatio < effRedline ? `低于红线 ${redlineGap}${smallRedlineGap ? exactComparison : ""}` : "系统按精确值判断已低于红线"
+      : onRedline
         ? "正好在红线上"
         : zone === "warning"
-          ? `高于红线 ${pointsText(bufferPct)} 个百分点，低于健康线 ${pointsText(-toHealthy)} 个百分点`
-          : toHealthy === 0
-            ? `正好在健康线上，高于红线 ${pointsText(bufferPct)} 个百分点`
-            : `高于健康线 ${pointsText(toHealthy)} 个百分点，离红线还有 ${pointsText(bufferPct)} 个百分点`;
+          ? `高于红线 ${redlineGap}，低于健康线 ${healthyGap}${smallRedlineGap || smallHealthyGap ? exactComparison : ""}`
+          : onHealthy
+            ? `正好在健康线上，高于红线 ${redlineGap}${smallRedlineGap ? exactComparison : ""}`
+            : `高于健康线 ${healthyGap}，离红线还有 ${redlineGap}${smallRedlineGap || smallHealthyGap ? exactComparison : ""}`;
 
-  // 触红线预测:由近 8 窗口斜率外推(真实趋势,非装饰)
-  const slope =
-    coverageSeries.length > 1
-      ? (coverageSeries[coverageSeries.length - 1] - coverageSeries[0]) / (coverageSeries.length - 1)
-      : 0;
+  // 旧序列缺少来源标记，不能当作真实历史。保留真实点之间的原始时段，缺测处断线。
+  const realCoveragePoints = (coverageSeriesPoints ?? [])
+    .map((point, index) => ({ ...point, index, value: Number(point.coverageRatio) }))
+    .filter((point) => point.backcast === false);
+  const firstCoverage = realCoveragePoints[0];
+  const latestCoverage = realCoveragePoints.at(-1);
+  const coverageTrend = firstCoverage && latestCoverage && realCoveragePoints.length >= 2
+    && realCoveragePoints.some((point) => point.value !== 0)
+    ? { first: firstCoverage, latest: latestCoverage, periods: latestCoverage.index - firstCoverage.index }
+    : null;
+  const coverageRange = coverageTrend
+    ? `${formatBusinessTimeCompact(coverageTrend.first.at)} 至 ${timeText(coverageTrend.latest.at)}`
+    : undefined;
+  const trendValues = coverageTrend && coverageSeriesPoints
+    ? coverageSeriesPoints.slice(coverageTrend.first.index, coverageTrend.latest.index + 1)
+      .map((point) => point.backcast === false ? Number(point.coverageRatio) : null)
+    : [];
+  const slope = coverageTrend
+    ? (coverageTrend.latest.value - coverageTrend.first.value) / coverageTrend.periods
+    : 0;
   const windowsToRedline =
-    slope < -0.01 && coverageRatio > effRedline
-      ? Math.max(1, Math.round((coverageRatio - effRedline) / -slope))
+    coverageTrend && slope < -0.01 && coverageTrend.latest.value > effRedline
+      ? Math.max(1, Math.round((coverageTrend.latest.value - effRedline) / -slope))
       : null;
-  // 历史点是当时的储备 ÷ 现在的应付款，线的起伏只说明储备在变（决定 B1-走势）。估算是旧页面就有的，只按储备变化的速度算。
-  const trendMsg = windowsToRedline != null ? `储备在减少，按这个速度约 ${windowsToRedline} 个时段后跌破红线` : slope < -0.01 ? "储备在减少" : slope > 0.01 ? "储备在增加" : "储备没有明显变化";
-  // 新后端给每个点标了是不是按现在的应付款倒推的；旧后端没有这个标记时沿用原来的说法。
-  const backcastCount = coverageSeriesPoints?.filter((point) => point.backcast).length;
-  const latestLive = coverageSeriesPoints?.at(-1)?.backcast === false;
-  const backcastText = backcastCount === undefined ? undefined
-    : `${backcastCount === coverageSeriesPoints!.length ? "每个点都" : `前 ${backcastCount} 个点`}按现在的应付款倒推${latestLive ? "，最后一个点取最近一次记录的值，不是当前值" : ""}`;
-  const seriesTicks = coverageSeries.map((_, index) => {
-    const back = coverageSeries.length - 1 - index;
+  const trendMsg = windowsToRedline != null ? `覆盖率在下降，按这个速度约 ${windowsToRedline} 个时段后跌破红线` : slope < -0.01 ? "覆盖率在下降" : slope > 0.01 ? "覆盖率在上升" : "覆盖率没有明显变化";
+  const seriesTicks = trendValues.map((_, index) => {
+    const back = trendValues.length - 1 - index;
     if (back === 0) return "最新";
     return coverageSeriesIntervalHours ? `${back * coverageSeriesIntervalHours}h 前` : `前 ${back} 段`;
   });
+  const coverageTrendNote = !firstCoverage
+    ? coverageSeriesPoints ? "这段时间暂无数据（0 个真实覆盖率点）。" : "这段时间暂无可确认的覆盖率历史数据。"
+    : realCoveragePoints.length === 1
+      ? `数据不足，暂时无法显示覆盖率走势：仅有 1 个真实数据点，记录于 ${timeText(firstCoverage.at)}。`
+      : "这段时间的覆盖率记录均为 0%。";
 
   // 真实环比(对上一统计窗口),替代硬编码 delta
   const prevReserve = Math.abs(prev.reserveUsd) > 0 ? prev.reserveUsd : reserveUsd || 1;
@@ -334,7 +370,12 @@ export default function DualLedgerPage() {
   if (!valuationReliable) {
     ringNote = <p className="rd-note">UVT 锁仓到期应付缺少有效价格，合计和占比暂时无法估值，所以不画构成环。</p>;
   } else if (positive.length < 2) {
-    ringNote = <p className="rd-note">{positive.length ? `全部是${liabName(positive[0])}。` : "目前没有应付款。"}</p>;
+    const only = positive[0];
+    ringNote = (
+      <p className="rd-note">
+        {only ? <>全部是<span title={LIABILITY_EXPLANATIONS[only.key] ?? operatorCopyText(only.label)}>{liabName(only)}</span>。</> : "目前没有应付款。"}
+      </p>
+    );
   } else if (liabilitiesUsd > 0 && positive[0].amount / liabilitiesUsd >= RING_DOMINANT_SHARE) {
     ringNote = <p className="rd-note">几乎全是{liabName(positive[0])}，占 {fmtPct(positive[0].pct)}。</p>;
   } else {
@@ -355,12 +396,20 @@ export default function DualLedgerPage() {
 
   const thresholdBaseline = mc?.kind === "threshold" ? mc.baseline : null;
   const directPastDeadline = !!mc?.original && mc.original.expiresAt <= Date.now();
-  const dialogFacts: B1CommandFacts = mc?.original?.facts ?? mc?.facts ?? { reserveUsd, valuationReliable, redlineBreached: LEDGER.redlineBreached, coverageRatio, redlinePct, healthyPct, thresholdVersion: LEDGER.thresholdVersion, generatedAt };
+  const dialogFacts: B1CommandFacts = mc?.original?.facts ?? mc?.facts ?? { reserveUsd, valuationReliable, noLiabilities, redlineBreached: LEDGER.redlineBreached, coverageRatio, redlinePct, healthyPct, thresholdVersion: LEDGER.thresholdVersion, generatedAt };
   const newWriteBlocked = !bDomain.hasData || !!bDomain.error || bDomain.loading || needsRead || !!b1DataError;
+  const mainLoading = bDomain.loading && !bDomain.hasData && !bDomain.error;
+  const exportDisabledReason = mainLoading
+    ? "正在加载资金数据，读完再导出"
+    : !bDomain.hasData || bDomain.error || (bDomain.loading && needsRead)
+      ? EXPORT_WAIT_FOR_FUNDS
+      : b1DataError
+        ? "应付款明细为空，重读后再导出"
+        : undefined;
   const writePermission = (kind: B1PendingWrite["kind"]) => kind === "threshold" ? canConfigureThresholds : kind !== "injection" && canAcknowledge;
   const refreshB1 = async () => {
     setNeedsRead(true);
-    setExposureRevision(value => value + 1);
+    refreshExposure();
     const next = await bDomain.reload();
     if (next) setNeedsRead(false);
     return next;
@@ -424,6 +473,7 @@ export default function DualLedgerPage() {
     const current = mc;
     try {
       if (current.kind === "export") {
+        if (!canExport || exportDisabledReason) return;
         await downloadD3Csv("reconciliation", reason, operator, `b1-export-${crypto.randomUUID()}`);
         setToast("对账 CSV 已开始下载");
         setActionConfirm(null);
@@ -638,10 +688,11 @@ export default function DualLedgerPage() {
     onDiscard: () => discardRecovery.ask(() => { discardThresholdRecoveryDraft("B1", session.adminId, draft.commandKey); syncPending(); }),
   });
 
-  // ---------- 结论 ----------
-  const alertActive = valuationReliable && zone !== "success";
+  // ---------- 结论 + 资金等式主卡 ----------
+  const alertActive = coverageAvailable && zone !== "success";
+  // 「去提现审核」是跨页跳转，一律用次操作样式（F05）。
   const withdrawalsLink = reach("/finance/withdrawals") && !alertAcked && (
-    <Link href="/finance/withdrawals" prefetch={false} className="rd-btn" data-variant={zone === "danger" ? "danger-outline" : "secondary"} data-size="md"><span className="rd-btn-face">去提现审核 →</span></Link>
+    <Link href="/finance/withdrawals" prefetch={false} className="rd-btn" data-variant="secondary" data-size="md"><span className="rd-btn-face">去提现审核 →</span></Link>
   );
   const ackButton = alertActive && !alertAcked && canAcknowledge && (
     <Button disabledReason={newWriteBlocked || pendingWrites.some(record => record.kind === "ack") ? "请先刷新并核对原操作，再发起新修改。" : undefined} onClick={() => setActionConfirm(command("ack"))}>标记已处理</Button>
@@ -653,88 +704,178 @@ export default function DualLedgerPage() {
   const conclusionExplain = (
     <>
       <p>兑付覆盖率 = 可用储备 ÷ 应付款，只在后台显示。</p>
-      <p>是否低于红线按系统的精确判断，和提现放行等检查一致；健康线按显示的两位小数比，刚好相等时按警戒算。</p>
+      <p>是否低于红线按系统的精确判断，和提现放行等检查一致。健康线按接口原值比较，刚好相等时按警戒算。</p>
       <p>告警确认只记下有人跟进，不停业务。系统读到覆盖率回到健康线以上时会清掉确认，之后再跌会重新提醒；两次读取之间短暂回升读不到。</p>
     </>
   );
-  const conclusion = !valuationReliable ? (
-    <Conclusion state="unknown" icon={ShieldQuestion} hint="储备、其余 8 类应付款和资金进出照常显示。" explain={UVT_NOTE} explainTitle="为什么不下结论">
-      资金状态：UVT 暂时无法估值，覆盖率不下结论
-    </Conclusion>
-  ) : zone === "danger" ? (
-    <Conclusion state="danger" strong lead icon={ShieldAlert} explain={conclusionExplain} action={conclusionAction}
-      hint={alertAcked ? ackHint : <>请立即暂停会多付钱的操作和收益发放。{ackHint}</>}>
-      资金告警：覆盖率 <b>{pctText(coverageRatio)}</b>，跌破红线
-    </Conclusion>
-  ) : zone === "warning" ? (
-    <Conclusion state="warn" lead icon={ShieldAlert} explain={conclusionExplain} action={conclusionAction}
-      hint={alertAcked ? ackHint : onRedline ? <>系统精确判断还没跌破，再降一点提现审核就不能放行。{ackHint}</> : <>建议收紧大额提现，暂缓创世节点收益发放和调高参考年奖励率。{ackHint}</>}>
-      资金需要注意：覆盖率 <b>{pctText(coverageRatio)}</b>，{onRedline ? "正好压在红线上" : "低于健康线"}
-    </Conclusion>
-  ) : onHealthy ? (
-    <Conclusion state="warn" lead icon={ShieldAlert} explain={conclusionExplain} hint="以系统的精确判断为准，先别当作已经恢复。">
-      资金需要注意：覆盖率 <b>{pctText(coverageRatio)}</b>，正好压在健康线上
-    </Conclusion>
-  ) : (
-    <Conclusion state="ok" icon={ShieldCheck} explain={conclusionExplain} hint="储备够付全部应付款，这页不用处理。">
-      资金安全：覆盖率 {pctText(coverageRatio)}，高于健康线 {fmtConfigPct(healthyPct)}
-    </Conclusion>
-  );
+  const coverageScaleMax = Math.max(200, Math.ceil((healthyPct * 1.5) / 50) * 50);
+  const coverageOverScale = coverageAvailable && coverageRatio > coverageScaleMax;
+  const statusState: "ok" | "warn" | "danger" | "unknown" = !coverageAvailable ? "unknown"
+    : zone === "danger" ? "danger"
+      : zone === "warning" || onHealthy ? "warn" : "ok";
+  const StatusIcon = statusState === "ok" ? ShieldCheck : statusState === "unknown" ? ShieldQuestion : ShieldAlert;
+  const statusTitle: ReactNode = noLiabilities ? "目前没有应付款" : !valuationReliable
+    ? "资金状态：UVT 暂时无法估值，覆盖率不下结论"
+    : zone === "danger" ? "资金告警：覆盖率跌破红线"
+      : zone === "warning" ? (onRedline ? "资金需要注意：覆盖率正好压在红线上" : "资金需要注意：覆盖率低于健康线")
+        : onHealthy ? "资金需要注意：覆盖率正好压在健康线上"
+          : coverageOverScale ? "资金安全：储备充足，覆盖率高于健康线"
+            : "资金安全：覆盖率高于健康线";
+  const statusHint: ReactNode = noLiabilities ? undefined : !valuationReliable
+    ? "储备、其余 8 类应付款和资金进出照常显示。"
+    : zone === "danger" ? (alertAcked ? ackHint : <>请立即暂停会多付钱的操作和收益发放。{ackHint}</>)
+      : zone === "warning" ? (alertAcked ? ackHint : onRedline ? <>系统精确判断还没跌破，再降一点提现审核就不能放行。{ackHint}</> : <>建议收紧大额提现，暂缓创世节点收益发放和调高参考年奖励率。{ackHint}</>)
+        : onHealthy ? "以系统的精确判断为准，先别当作已经恢复。"
+          : "储备够付全部应付款，这页不用处理。";
 
   // ---------- 页头 ----------
-  const headerActions = canExport ? <Button icon={<Download size={14} aria-hidden />} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button> : undefined;
+  const headerActions = canExport
+    ? <Button icon={<Download size={14} aria-hidden />} disabledReason={exportDisabledReason} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button>
+    : undefined;
   const readOnly = !canConfigureThresholds && !canAcknowledge && !canExport ? `你只能查看；修改需要「${permName("overview_b1_redline_write")}」等权限` : undefined;
 
-  // ---------- 三个数 ----------
+  // ---------- 顶部资金等式主卡（可用储备 − 应付款 = 差额焦点舱） ----------
   const reserveLink = reach("/finance/pool");
-  const stats = (
-    <StatBand label="储备和应付款" fit>
-      <Stat tone="role-1" icon={Wallet} label="可用储备" value={amountText(reserveUsd, statDigits)} unit="USDT"
-        sub={prev.reserveUsd === 0 ? "24 小时前是 0，不算变化" : `较 24 小时前 ${reserveChg > 0 ? "+" : reserveChg < 0 ? "−" : ""}${fmtPct(Math.abs(reserveChg))}`}
-        href={reserveLink ? "/finance/pool" : undefined} openLabel="可用储备，去资金储备与应付款"
-        explain={`平台现在能动用的钱：已确认的储备账本、VietQR 已收款，减去还锁着的质押本金，不低于 0。不是用户钱包余额，也不是链上在线核对的余额。24 小时前的值 = 现在的储备 − 这 24 小时的净流入。原始数值 ${reserveUsd} USDT。`} />
-      <Stat tone="role-2" icon={ReceiptText} label="应付款" value={valuationReliable ? amountText(liabilitiesUsd, statDigits) : TREASURY_VALUATION_UNAVAILABLE} unit={valuationReliable ? "USDT" : undefined}
-        sub={`${accounts.length} 类`}
-        explain={`平台之后要付给用户的九类钱，全口径合计，不是都能马上提现。构成在下面「应付款构成」。${UVT_NOTE}${valuationReliable ? `原始数值 ${liabilitiesUsd} USDT。` : ""}`} />
-      <Stat icon={Scale} iconTone="role-other" label="差额（储备 − 应付款）"
-        value={valuationReliable ? `${netShown < 0 ? "−" : ""}${amountText(Math.abs(netShown), statDigits)}` : TREASURY_VALUATION_UNAVAILABLE}
-        unit={valuationReliable ? "USDT" : undefined}
-        sub={valuationReliable ? <GapTag net={netShown} /> : undefined}
-        explain="负数表示储备不够付全部应付款，不等于某一笔提现会马上失败。按上面两个数相减。" />
-    </StatBand>
+  const nonZeroCount = ranked.filter((a) => liabAmount(a) === null || (liabAmount(a) ?? 0) > 0).length;
+  const reserveFoot = prev.reserveUsd === 0
+    ? "24 小时前是 0，不算变化"
+    : `较 24 小时前 ${reserveChg > 0 ? "+" : reserveChg < 0 ? "−" : ""}${fmtPct(Math.abs(reserveChg))}`;
+  const reserveExplain = `平台现在能动用的钱：已确认的储备账本、VietQR 已收款，减去还锁着的质押本金，不低于 0。不是用户钱包余额，也不是链上在线核对的余额。24 小时前的值 = 现在的储备 − 这 24 小时的净流入。原始数值 ${reserveUsd} USDT。`;
+  const liabExplain = `平台之后要付给用户的九类钱，全口径合计，不是都能马上提现。构成在下面「应付款构成」。${UVT_NOTE}${valuationReliable ? `原始数值 ${liabilitiesUsd} USDT。` : ""}`;
+  const netExplain = "负数表示储备不够付全部应付款，不等于某一笔提现会马上失败。按上面两个数相减。";
+  const reserveLegBody = (
+    <>
+      <span className="b1-leg-hd">
+        <span className="b1-leg-k" title={reserveExplain}><i className="b1-dot" data-c="reserve" aria-hidden />可用储备</span>
+        {reserveLink && <ChevronRight size={15} className="b1-chev" aria-hidden />}
+      </span>
+      <SplitMoney value={reserveUsd} digits={statDigits} raw={reserveUsd} />
+      <span className="b1-leg-ft"><span>{reserveFoot}</span></span>
+    </>
+  );
+  const railTotal = valuationReliable ? Math.max(0, reserveUsd) + Math.max(0, liabilitiesUsd) : 0;
+  const netFocalTone = !valuationReliable || netShown === 0 ? "flat" : netShown > 0 ? "pos" : "neg";
+  const heroCard = (
+    <section className="rd-panel b1-hero" aria-label="储备和应付款">
+      <div className="b1-status" data-state={statusState} role={statusState === "danger" ? "alert" : "status"}>
+        <span className="b1-status-ic" aria-hidden><StatusIcon size={16} strokeWidth={2} /></span>
+        <div className="b1-status-main">
+          <span className="b1-status-title">
+            {statusTitle}
+            <Explain label={statusState === "unknown" ? "为什么不下结论" : "这句话怎么算"} content={noLiabilities ? "应付款合计为 0，覆盖率无需计算。" : !valuationReliable ? UVT_NOTE : conclusionExplain} />
+          </span>
+          {statusHint && <span className="b1-status-hint">{statusHint}</span>}
+        </div>
+        {conclusionAction && <div className="b1-status-actions">{conclusionAction}</div>}
+      </div>
+      <div className="b1-eq-wrap">
+        <div className="b1-eq-legs">
+          <div className="b1-eq-row">
+            {reserveLink
+              ? <Link className="b1-leg" href="/finance/pool" prefetch={false} aria-label="可用储备，去资金储备与应付款">{reserveLegBody}</Link>
+              : <div className="b1-leg">{reserveLegBody}</div>}
+            <span className="b1-eq-op" aria-hidden>−</span>
+            <div className="b1-leg">
+              <span className="b1-leg-hd">
+                <span className="b1-leg-k" title={liabExplain}><i className="b1-dot" data-c="liab" aria-hidden />应付款</span>
+              </span>
+              <SplitMoney value={valuationReliable ? liabilitiesUsd : null} digits={statDigits} raw={valuationReliable ? liabilitiesUsd : undefined} />
+              <span className="b1-leg-ft">
+                <span>{valuationReliable ? "全口径合计，不是都能马上提现" : "UVT 缺价，合计暂无法估值"}</span>
+              </span>
+            </div>
+          </div>
+          {railTotal > 0 && (
+            <div className="b1-rail" role="img" aria-label={`可用储备 ${amountText(reserveUsd, statDigits)} USDT，应付款 ${amountText(liabilitiesUsd, statDigits)} USDT`}>
+              {reserveUsd > 0 && <i data-c="reserve" data-seg-value={reserveUsd} style={{ flex: `${reserveUsd} 1 0` }} />}
+              {liabilitiesUsd > 0 && <i data-c="liab" data-seg-value={liabilitiesUsd} style={{ flex: `${liabilitiesUsd} 1 0` }} />}
+            </div>
+          )}
+        </div>
+        <div className="b1-net-focal" data-tone={netFocalTone}>
+          <div className="b1-net-hd">
+            <span className="b1-net-k" title={netExplain}><span className="b1-eqb" aria-hidden>=</span>差额（储备 − 应付款）</span>
+            {valuationReliable && <GapTag net={netShown} />}
+          </div>
+          <SplitMoney
+            value={valuationReliable ? netShown : null}
+            digits={statDigits}
+            raw={valuationReliable ? netExposure : undefined}
+            tone={netShown > 0 ? "pos" : netShown < 0 ? "neg" : undefined}
+          />
+          <div className="b1-net-ft">
+            <span>{valuationReliable ? "全口径应付款合计差额" : "UVT 缺价时差额暂无法计算"}</span>
+          </div>
+        </div>
+      </div>
+    </section>
   );
 
   // ---------- 覆盖率 ----------
+  const covFormatted = formatCoverageNumber(coverageRatio);
+  const covDot = covFormatted.indexOf(".");
+  const covWhole = covDot >= 0 ? covFormatted.slice(0, covDot) : covFormatted;
+  const covFrac = covDot >= 0 ? covFormatted.slice(covDot + 1) : "";
   const coveragePanel = (
-    <Panel title="兑付覆盖率" icon={Gauge} tone="role-other" sub={`红线 ${fmtConfigPct(effRedline)} · 健康线 ${fmtConfigPct(healthyPct)}`}
-      explain="覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒，这是各业务自己的检查。覆盖率低于健康线算警戒。红线可设 80%–150%，健康线 100%–200%。"
+    <Panel
+      title={<span className="b1-c-t"><span className="b1-c-ic" aria-hidden><Gauge size={14} strokeWidth={1.9} /></span>兑付覆盖率</span>}
+      explainLabel="兑付覆盖率"
+      sub={!coverageAvailable ? <span className="b1-chip">红线 {fmtConfigPct(effRedline)} · 健康线 {fmtConfigPct(healthyPct)}</span> : undefined}
+      explain={<>
+        <p>覆盖率低于红线时，提现审核不能放行，会让平台多付钱的调整也会被拒，这是各业务自己的检查。覆盖率低于健康线算警戒。红线可设 80%–150%，健康线 100%–200%。</p>
+        {coverageAvailable && coverageTrend && <p>覆盖率走势使用实际记录的覆盖率。</p>}
+      </>}
       actions={canConfigureThresholds ? <Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabledReason={pendingApproval && verifiedPendingKey === pendingApproval.commandKey ? displayAdminError("OBJECT_LOCKED_BY_A2") : newWriteBlocked || !!pendingApproval || pendingWrites.some(record => record.kind === "threshold") ? "请先刷新并核对原操作，再发起新修改。" : undefined} onClick={() => openThreshold()}>调整红线和健康线</Button> : undefined}>
-      {valuationReliable ? (
+      {coverageAvailable ? (
         <div className="b1-coverage">
-          <ThresholdMeter label="覆盖率和红线、健康线"
-            rows={[{ key: "coverage", label: "覆盖率", value: coverageRatio, text: pctText(coverageRatio), tone: coverTone }]}
-            marks={[
-              { key: "redline", text: `红线 ${fmtConfigPct(effRedline)}`, value: effRedline, tone: "danger" },
-              { key: "healthy", text: `健康线 ${fmtConfigPct(healthyPct)}`, value: healthyPct, tone: "ok" },
-            ]} />
-          <p className="b1-distance" data-tone={coverTone}>{distanceText}</p>
-          <div className="b1-trend-head">
-            <h3 className="b1-sub">近 {coverageSeries.length} 个时段<Explain label="覆盖率走势怎么算" content={`每 ${coverageSeriesIntervalHours ?? "—"} 小时一个点。${backcastCount === undefined ? "" : `${backcastCount === coverageSeriesPoints!.length ? "每个点都是" : `前 ${backcastCount} 个点是`}倒推的：`}储备按资金账本倒推当时的值，应付款一律用现在的值（应付款没有历史记录），所以${backcastCount === undefined ? "这条线" : "这些点"}不是当时真实的覆盖率，起伏只来自储备进出${latestLive ? "；最后一个点取最近一次记录的值，不是当前值" : ""}。「按这个速度」只用第一个点和最后一个点的储备变化估，没算应付款的变化，不是系统预测。`} /></h3>
-            <span className="b1-trend-msg" data-tone={windowsToRedline != null || (slope < -0.01 && zone !== "success") ? "warn" : undefined}>{trendMsg}</span>
+          {coverageOverScale ? (
+            <div className="b1-meter-bay">
+              <div className="b1-cov-top">
+                <span className="b1-num" data-tone={coverTone === "danger" ? "neg" : coverTone === "warn" ? "warn" : undefined} title={`${covFormatted}%`}>
+                  <span className="b1-num-i">{covWhole}{covFrac && <span className="b1-num-d">.{covFrac}</span>}</span>
+                  <span className="b1-num-u">%</span>
+                </span>
+              </div>
+              <p className="b1-distance" data-tone={coverTone}>{distanceText}</p>
+              <div className="b1-cov-lines">
+                <span>红线 <b>{fmtConfigPct(effRedline)}</b></span>
+                <span>健康线 <b>{fmtConfigPct(healthyPct)}</b></span>
+              </div>
+            </div>
+          ) : (
+            <div className="b1-meter-plain">
+              <ThresholdMeter label="覆盖率和红线、健康线"
+                rows={[{ key: "coverage", label: "覆盖率", value: coverageRatio, text: pctText(coverageRatio), tone: coverTone }]}
+                marks={[
+                  { key: "redline", text: `红线 ${fmtConfigPct(effRedline)}`, value: effRedline, tone: "danger" },
+                  { key: "healthy", text: `健康线 ${fmtConfigPct(healthyPct)}`, value: healthyPct, tone: "ok" },
+                ]} />
+              <p className="b1-distance" data-tone={coverTone}>{distanceText}</p>
+            </div>
+          )}
+          <div className="b1-chart-bay">
+            {coverageTrend ? <>
+              <div className="b1-trend-head">
+                <h3 className="b1-sub">覆盖率走势（%）</h3>
+                <span className="b1-trend-msg" data-tone={windowsToRedline != null || (slope < -0.01 && zone !== "success") ? "warn" : undefined}>{trendMsg}</span>
+              </div>
+              <p className="b1-caliber">{coverageRange}</p>
+              {windowsToRedline != null && <p className="b1-caliber">从最后一个数据点起，按这段时间的覆盖率变化估算。</p>}
+              <CoverageTrend label={`覆盖率走势（%），${coverageRange}`} ticks={seriesTicks} format={pctText} axisFormat={(v) => `${Number(v.toFixed(1))}%`} height={120}
+                series={[{ key: "coverage", label: "覆盖率", slot: 2, values: trendValues }]}
+                // 图上第一条线的字写在线上方、第二条写在线下方：健康线在上、红线在下，两行字不叠。
+                marks={[
+                  { key: "healthy", text: `健康线 ${fmtConfigPct(healthyPct)}`, value: healthyPct, tone: "ok" },
+                  { key: "redline", text: `红线 ${fmtConfigPct(effRedline)}`, value: effRedline, tone: "danger" },
+                ]} />
+            </> : <p className="b1-caliber">{coverageTrendNote}</p>}
           </div>
-          <p className="b1-caliber">{backcastText ?? "历史点 = 当时的储备 ÷ 现在的应付款，只反映储备变化"}</p>
-          {windowsToRedline != null && <p className="b1-caliber">只按储备减少的速度估算，没算应付款的变化</p>}
-          <CoverageTrend label="近几个时段的覆盖率" ticks={seriesTicks} format={pctText} axisFormat={(v) => `${Number(v.toFixed(1))}%`} height={120}
-            series={[{ key: "coverage", label: "覆盖率", slot: 2, values: coverageSeries }]}
-            // 图上第一条线的字写在线上方、第二条写在线下方：健康线在上、红线在下，两行字不叠。
-            marks={[
-              { key: "healthy", text: `健康线 ${fmtConfigPct(healthyPct)}`, value: healthyPct, tone: "ok" },
-              { key: "redline", text: `红线 ${fmtConfigPct(effRedline)}`, value: effRedline, tone: "danger" },
-            ]} />
         </div>
       ) : (
         <div className="rd-stack">
-          <BlockState state="empty" title={`覆盖率${TREASURY_VALUATION_UNAVAILABLE}`} detail="UVT 锁仓到期应付缺少有效价格，算不出应付款合计。红线和健康线照常生效。" />
+          {noLiabilities
+            ? <BlockState state="empty" title="目前没有应付款，覆盖率无需计算" />
+            : <BlockState state="empty" title={`覆盖率${TREASURY_VALUATION_UNAVAILABLE}`} detail="UVT 锁仓到期应付缺少有效价格，算不出应付款合计。红线和健康线照常生效。" />}
         </div>
       )}
     </Panel>
@@ -744,42 +885,91 @@ export default function DualLedgerPage() {
   const flowLink = reach("/finance/pool?tab=flow", "overview_b2_read");
   const queueLink = reach("/finance/withdrawals");
   const scoreLink = reach("/risk/scoring");
-  const linked = (href: string, ok: boolean, label: string, body: ReactNode) => ok
-    ? <Link className="rd-link" href={href} prefetch={false} aria-label={label}>{body}</Link>
-    : body;
+  const flowPanelExplain = `${netFlow24hUsd >= 0 ? "资金在净流入" : "资金在净流出"}，${valuationReliable ? "结合覆盖率走势，" : ""}建议持续关注大额提现和奖励发放节奏。这页只提醒和给建议，不会自己停业务。要停用某项业务去「紧急停用开关」。`;
+  const flowHeroInner = (
+    <>
+      <span className="b1-flow-hero-hd" title="储备账本里过去 24 小时已确认的进出合计，进为正、出为负。不是用户充值总额，也不是收入。">
+        <span>24 小时资金净流入</span>
+        {flowLink && <ChevronRight size={15} className="b1-chev" aria-hidden />}
+      </span>
+      <SplitMoney
+        value={netFlow24hUsd}
+        raw={netFlow24hUsd}
+        signed
+        size="md"
+        tone={netFlow24hUsd > 0 ? "pos" : netFlow24hUsd < 0 ? "neg" : undefined}
+      />
+      <span className="b1-flow-hero-ft">
+        <span>前一个 24 小时 {signedMoney(prev.netFlow24hUsd)}</span>
+        <span>{netFlow24hUsd > 0 ? "净流入" : netFlow24hUsd < 0 ? "净流出" : "暂无进出"}</span>
+      </span>
+    </>
+  );
+  const queueCellInner = (
+    <>
+      <span className="b1-flow-cell-hd" title="所有还没结束的 USDT 提现：待审核、延迟、已通过、处理中、已发送、冻结、失败待处理等，不只是待审核。">
+        <span>进行中的提现</span>
+        {queueLink && <ChevronRight size={14} className="b1-chev" aria-hidden />}
+      </span>
+      <span className="b1-num" data-size="sm" data-zero={queueBacklogCount === 0 ? "" : undefined}>
+        <span className="b1-num-i">{fmtNum(queueBacklogCount)}</span>
+        <span className="b1-num-u">单</span>
+      </span>
+      <span className="b1-flow-cell-sub">{money(queueBacklogUsd)}</span>
+    </>
+  );
+  const scoreCellInner = (
+    <>
+      <span className="b1-flow-cell-hd" title="只算进行中的 USDT 提现，没有风险评分的单按 0 算，不是全部用户的平均。系统没给上一时段的值，所以不写变化。">
+        <span>提现风险评分均值</span>
+        {scoreLink && <ChevronRight size={14} className="b1-chev" aria-hidden />}
+      </span>
+      <span className="b1-num" data-size="sm" data-zero={avgRiskScore === 0 || queueBacklogCount === 0 ? "" : undefined}>
+        <span className="b1-num-i">{queueBacklogCount === 0 ? "—" : avgRiskScore}</span>
+        {queueBacklogCount !== 0 && <span className="b1-num-u">/ 100</span>}
+      </span>
+      <span className="b1-flow-cell-sub">{queueBacklogCount === 0 ? "没有进行中的提现" : "进行中 USDT 提现均值"}</span>
+    </>
+  );
+  const killSwitchReach = reach("/emergency/kill-switch");
   const flowPanel = (
-    <Panel title="资金进出和提现" icon={ArrowDownUp} tone="role-2"
-      explain={<><p>{netFlow24hUsd >= 0 ? "资金在净流入" : "资金在净流出"}，{valuationReliable && "结合覆盖率走势，"}建议持续关注大额提现和奖励发放节奏。</p><p>这页只提醒和给建议，不会自己停业务。要停用某项业务去「紧急停用开关」。</p></>}>
-      <div className="rd-stack">
-        <KeyValues rows={[
-          {
-            key: "flow", label: "24 小时资金净流入",
-            explain: "储备账本里过去 24 小时已确认的进出合计，进为正、出为负。不是用户充值总额，也不是收入。",
-            value: <span className="b1-kv-value">{linked("/finance/pool?tab=flow", flowLink, "24 小时资金净流入，去资金流", signedMoney(netFlow24hUsd))}<small>前一个 24 小时 {signedMoney(prev.netFlow24hUsd)}</small></span>,
-          },
-          {
-            key: "queue", label: "进行中的提现",
-            explain: "所有还没结束的 USDT 提现：待审核、延迟、已通过、处理中、已发送、冻结、失败待处理等，不只是待审核。",
-            value: <span className="b1-kv-value">{linked("/finance/withdrawals", queueLink, "进行中的提现，去提现审核", `${fmtNum(queueBacklogCount)} 单`)}<small>{money(queueBacklogUsd)}</small></span>,
-          },
-          {
-            key: "risk", label: "提现风险评分均值",
-            explain: "只算进行中的 USDT 提现，没有风险评分的单按 0 算，不是全部用户的平均。系统没给上一时段的值，所以不写变化。",
-            value: <span className="b1-kv-value">{linked("/risk/scoring", scoreLink, "提现风险评分均值，去风险评分", `${avgRiskScore} / 100`)}</span>,
-          },
-        ]} />
-        {reserveLink && (
-          <nav className="rd-links" aria-label="储备注入"><span>储备注入</span><Link className="rd-link" href="/finance/pool" prefetch={false}>去资金储备与应付款 →</Link></nav>
+    <Panel className="b1-flow-panel"
+      title={<span className="b1-c-t" title={flowPanelExplain}><span className="b1-c-ic" aria-hidden><ArrowDownUp size={14} strokeWidth={1.9} /></span>资金进出和提现</span>}>
+      <div className="b1-flow-body">
+        {flowLink
+          ? <Link className="b1-flow-hero" href="/finance/pool?tab=flow" prefetch={false} aria-label="24 小时资金净流入，去资金流">{flowHeroInner}</Link>
+          : <div className="b1-flow-hero">{flowHeroInner}</div>}
+        <div className="b1-flow-strip">
+          {queueLink
+            ? <Link className="b1-flow-cell" href="/finance/withdrawals" prefetch={false} aria-label="进行中的提现，去提现审核">{queueCellInner}</Link>
+            : <div className="b1-flow-cell">{queueCellInner}</div>}
+          {scoreLink
+            ? <Link className="b1-flow-cell" href="/risk/scoring" prefetch={false} aria-label="提现风险评分均值，去风险评分">{scoreCellInner}</Link>
+            : <div className="b1-flow-cell">{scoreCellInner}</div>}
+        </div>
+        {(reserveLink || killSwitchReach) && (
+          <div className="b1-quick-grid">
+            {reserveLink && (
+              <nav className="b1-quick-item" aria-label="储备注入">
+                <span className="b1-quick-k">储备注入</span>
+                <Link className="rd-link" href="/finance/pool" prefetch={false}>去资金储备与应付款 →</Link>
+              </nav>
+            )}
+            {killSwitchReach && (
+              <nav className="b1-quick-item" aria-label="紧急处理">
+                <span className="b1-quick-k">紧急处理</span>
+                <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去紧急停用开关 →</Link>
+              </nav>
+            )}
+          </div>
         )}
-        {reach("/emergency/kill-switch") && (
-          <nav className="rd-links" aria-label="紧急处理"><span>紧急处理</span><Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>去紧急停用开关 →</Link></nav>
-        )}
+        <p className="b1-caliber">这页只提醒和给建议，不会自己停业务。要停用某项业务去「紧急停用开关」。</p>
       </div>
     </Panel>
   );
 
   // ---------- 应付款构成 ----------
-  const nonZeroCount = ranked.filter((a) => liabAmount(a) === null || (liabAmount(a) ?? 0) > 0).length;
+  const singleCategoryCollapsed = valuationReliable && positive.length <= 1 && !showZero;
   const liabilityTable = (
     <Table label="九类应付款" className="b1-liabilities">
       <thead><tr><Th>类型</Th><Th align="right">金额（USDT）</Th><Th align="right">占比</Th></tr></thead>
@@ -787,9 +977,10 @@ export default function DualLedgerPage() {
         {listed.map((a) => {
           const slot = slots.get(a.key);
           const amount = liabAmount(a);
+          const rowTip = LIABILITY_EXPLANATIONS[a.key] ?? operatorCopyText(a.label);
           return (
             <Tr key={a.key}>
-              <Td><Cell main={<>{slot && <span className="rd-chart-swatch" data-slot={slot} aria-hidden />}{liabName(a)}<Explain label={`${liabName(a)}是什么`} content={LIABILITY_EXPLANATIONS[a.key] ?? operatorCopyText(a.label)} /></>} /></Td>
+              <Td><Cell title={rowTip} main={<>{slot && <span className="rd-chart-swatch" data-slot={slot} aria-hidden />}{liabName(a)}</>} /></Td>
               <Td align="right"><Cell num full title={amount === null ? undefined : String(amount)} main={amount === null ? amountText(amount, liabDigits) : <span className={`${HELD_LIABILITY_CATEGORIES.has(a.key) ? "rd-cat-hold" : "rd-cat-flow"}${amount === 0 ? " rd-cat-zero" : ""}`}>{amountText(amount, liabDigits)}</span>} /></Td>
               <Td align="right"><Cell num full main={valuationReliable ? fmtPct(a.pct) : TREASURY_VALUATION_UNAVAILABLE} /></Td>
             </Tr>
@@ -800,60 +991,79 @@ export default function DualLedgerPage() {
             <Td colSpan={3}><Button variant="ghost" size="sm" className="rd-record-more" onClick={() => setShowZero(true)}>另有 {zeroRows.length} 类现在是 0，展开看</Button></Td>
           </Tr>
         )}
+        {zeroRows.length > 0 && showZero && (
+          <Tr>
+            <Td colSpan={3}><Button variant="ghost" size="sm" className="rd-record-more" onClick={() => setShowZero(false)}>收起 0 金额类型</Button></Td>
+          </Tr>
+        )}
       </tbody>
     </Table>
   );
   const duePage = reach("/finance/pool?tab=due", ["overview_b2_read", "finance_d3_read"]);
   const compositionPanel = (
-    <Panel flush title="应付款构成" icon={ReceiptText} tone="role-2"
-      sub={valuationReliable ? `${nonZeroCount} 类有金额，共 ${accounts.length} 类` : "UVT 应付款缺少有效价格"}
+    <Panel flush
+      title={<span className="b1-c-t"><span className="b1-c-ic" aria-hidden><ReceiptText size={14} strokeWidth={1.9} /></span>应付款构成</span>}
+      explainLabel="应付款构成"
+      sub={<span className="b1-chip">{valuationReliable ? `${nonZeroCount} 类有金额，共 ${accounts.length} 类` : "UVT 应付款缺少有效价格"}</span>}
       explain={`按金额从大到小排。占比 = 这一类 ÷ 应付款合计。每类单独保留两位小数，加起来可能和合计差最后一位。${UVT_NOTE}`}
       actions={duePage ? <Link className="rd-link" href="/finance/pool?tab=due" prefetch={false}>到期和每类详情</Link> : undefined}>
       <div className="rd-panel-inset">
-        {ring ? <Figure graphic={ring} width={200}>{liabilityTable}</Figure> : <div className="rd-stack">{ringNote}{liabilityTable}</div>}
+        {ring ? (
+          <Figure graphic={ring} width={200}>{liabilityTable}</Figure>
+        ) : singleCategoryCollapsed ? (
+          <div className="b1-single-liab">
+            {ringNote}
+            {zeroRows.length > 0 && (
+              <Button variant="ghost" size="sm" className="rd-record-more" onClick={() => setShowZero(true)}>另有 {zeroRows.length} 类现在是 0，展开看</Button>
+            )}
+          </div>
+        ) : (
+          <div className="rd-stack">{ringNote}{liabilityTable}</div>
+        )}
       </div>
     </Panel>
   );
 
-  // ---------- 差额走势 ----------
-  const latest = exposureSeries.at(-1);
-  const exposureDigits = amountDigits(exposureSeries.map((point) => point.netExposureUsdt));
-  const exposureLoading = !exposureError && !currentExposure;
-  const axisWan = exposureSeries.some((point) => Math.abs(point.netExposureUsdt) >= AXIS_WAN_FROM);
-  // 走势图隔几个点写一个日期，最后一个点总写；倒数第二个写出来的日期离它太近时让给最后一个，日期挪进悬停提示。
-  const tickStep = exposureSeries.length <= 8 ? 1 : exposureSeries.length <= 16 ? 2 : Math.ceil(exposureSeries.length / 8);
-  const lastTicked = Math.floor((exposureSeries.length - 1) / tickStep) * tickStep;
-  const crowded = exposureSeries.length - 1 - lastTicked > 0 && exposureSeries.length - 1 - lastTicked < tickStep / 2 ? lastTicked : -1;
+  // ---------- 预测口径差额 ----------
+  // 该接口的最后一天使用当期储备和应付款，保留原预测口径的当前差额。
+  const latest = exposure?.series.at(-1);
+  const latestMatchesHero = !!latest && valuationReliable && round2(latest.netExposureUsdt) === netShown;
+  const forecastSampleTime = businessListTime(exposure?.asOf);
+  const ledgerSampleTime = businessListTime(generatedAt);
+  const differentSampleTimes = forecastSampleTime.full !== ledgerSampleTime.full;
+  const sampleTimeText = (precision: "short" | "full") => differentSampleTimes
+    ? `预测口径取数 ${forecastSampleTime[precision]} · 全口径取数 ${ledgerSampleTime[precision]}（${businessZone().label}）`
+    : `取数时间 ${forecastSampleTime[precision]}（${businessZone().label}）`;
+  const exposureSummary = !valuationReliable ? "全口径差额暂时无法估值。"
+    : latestMatchesHero ? "当前预测口径与全口径的差额显示值一致。" : "当前预测口径与全口径的差额显示值不同。";
   const exposurePanel = (
-    <Panel title="差额走势" icon={TrendingUp} tone="role-1"
-      explain="每天的差额 = 当天的储备 − 现在的应付款。储备按资金进出倒推，应付款没有历史记录，一律用现在的值，所以这不是当时真实的差额，线的起伏只来自储备进出。科目按「资金储备与应付款」的预测设置计入，可能和上面的全口径差额不同。切换天数不影响对账 CSV。"
->
+    <Panel
+      title={<span className="b1-c-t"><span className="b1-c-ic" aria-hidden><TrendingUp size={14} strokeWidth={1.9} /></span>预测口径差额</span>}
+      explainLabel="预测口径差额"
+      explain="预测口径的当前差额按「资金储备与应付款」的预测设置计入科目，可能和上面的全口径差额不同。">
       <div className="rd-stack">
-      <p className="b1-caliber">历史点 = 当时的储备 − 现在的应付款，只反映储备变化</p>
-      <div className="rd-toolbar">
-        <Segments label="储备与应付款差额趋势时间范围" value={exposureWindow} onChange={setExposureWindow} items={WINDOWS} />
-        <span className="rd-toolbar-note b1-window-note">{currentExposure && latest ? `截至 ${latest.date} · 共 ${exposureSeries.length} 天${axisWan ? " · 纵轴单位 万 USDT" : ""}` : exposureError ? "没有读到" : currentExposure ? "这段时间没有点" : "正在加载…"}</span>
-      </div>
-      {exposureError ? (
-        <BlockState state="error" title="差额走势加载失败，已暂停显示" detail={`${exposureError} 切换时间范围或刷新页面即可重试。`} />
-      ) : exposureLoading ? (
-        <BlockState state="loading" title="正在加载差额走势…" />
-      ) : currentExposure?.valuationReliable === false ? (
-        <BlockState state="empty" title={`差额${TREASURY_VALUATION_UNAVAILABLE}`} detail="计入的 UVT 应付款缺少有效价格。" />
-      ) : exposureSeries.length === 0 || !latest ? (
-        <BlockState state="empty" title="这段时间暂无数据" />
-      ) : (
-        <Figure width={720} stack="wide" graphic={
-          <TrendLine label={`近 ${exposureSeries.length} 天储备与应付款差额`} format={(v) => money(v, exposureDigits)} axisFormat={axisWan ? (v) => axisMoney(v / 10_000) : axisMoney} slot={1} height={160}
-            data={exposureSeries.map((point, index) => (index === crowded ? { key: point.date, tick: "", value: point.netExposureUsdt, detail: <span>{point.date}</span> } : { key: point.date, tick: point.date.slice(5), value: point.netExposureUsdt }))} />
-        }>
-          <Facts>
-            <Fact k={`${latest.date} 差额`} lead tone={latest.netExposureUsdt < 0 ? "danger" : "role-1"} unit="USDT">{`${latest.netExposureUsdt < 0 ? "−" : ""}${amountText(Math.abs(latest.netExposureUsdt), exposureDigits)}`}</Fact>
-            <Fact k="结论"><GapTag net={latest.netExposureUsdt} /></Fact>
-            <Fact k="数据时间">{timeText(currentExposure?.asOf)}</Fact>
-          </Facts>
-        </Figure>
-      )}
+        {exposureError ? (
+          <BlockState state="error" title="预测口径差额加载失败" detail={exposureError} onRetry={refreshExposure} />
+        ) : !exposure ? (
+          <BlockState state="loading" title="正在加载预测口径差额…" />
+        ) : !exposure.valuationReliable ? (
+          <BlockState state="empty" title={`差额${TREASURY_VALUATION_UNAVAILABLE}`} detail="计入的 UVT 应付款缺少有效价格。" />
+        ) : !latest || latest.backcast === true ? (
+          <BlockState state="error" title="预测口径差额加载失败" detail="收到的数据不完整，已停止显示。" onRetry={refreshExposure} />
+        ) : (
+          <>
+            <p className="b1-caliber">目前没有真实的每日差额记录。{exposureSummary}</p>
+            <div className="b1-window-bar">
+              <div className="b1-window-meta">
+                {!latestMatchesHero && <>
+                  <span className="b1-chip">预测口径最新 {latest.netExposureUsdt < 0 ? "−" : ""}{money(Math.abs(latest.netExposureUsdt))}</span>
+                  <GapTag net={latest.netExposureUsdt} />
+                </>}
+                <span title={sampleTimeText("full")}>{sampleTimeText("short")}</span>
+              </div>
+            </div>
+          </>
+        )}
       </div>
     </Panel>
   );
@@ -861,7 +1071,7 @@ export default function DualLedgerPage() {
   // ---------- 弹窗 ----------
   const thresholdForm = (value: BusinessFormValue, onChange: (value: BusinessFormValue) => void, locked: boolean, approval: boolean) => {
     if (!thresholdBaseline) return null;
-    const { valuationReliable, coverageRatio } = dialogFacts;
+    const { valuationReliable, noLiabilities, coverageRatio } = dialogFacts;
     const red = value.redlinePct?.trim() ? Number(value.redlinePct) : Number.NaN;
     const healthy = value.healthyPct?.trim() ? Number(value.healthyPct) : Number.NaN;
     const redBad = value.redlinePct?.trim() && (!Number.isFinite(red) || red < 80 || red > 150) ? "红线要填 80–150，最多一位小数。" : undefined;
@@ -878,7 +1088,7 @@ export default function DualLedgerPage() {
             ? <StatusTag tone="warn">放宽 · 批准后生效</StatusTag>
             : <StatusTag tone="progress">{approval ? "收紧 · 批准后生效" : "收紧 · 立即生效"}</StatusTag>) : undefined}
           note={redChanged ? (lowering
-            ? `红线从 ${fmtConfigPct(thresholdBaseline.redlinePct)} 降到 ${fmtConfigPct(round2(red))}：覆盖率要跌到 ${fmtConfigPct(round2(red))} 以下才停止放行提现，比现在更晚触发。${valuationReliable && coverageRatio < round2(red) ? `现在覆盖率 ${pctText(coverageRatio)} 低于拟调整的红线，系统会拒绝这次提交。` : ""}`
+            ? `红线从 ${fmtConfigPct(thresholdBaseline.redlinePct)} 降到 ${fmtConfigPct(round2(red))}：覆盖率要跌到 ${fmtConfigPct(round2(red))} 以下才停止放行提现，比现在更晚触发。${valuationReliable && coverageRatio < round2(red) ? noLiabilities ? "按当前资金检查，系统会拒绝这次提交。" : `现在覆盖率 ${pctText(coverageRatio)} 低于拟调整的红线，系统会拒绝这次提交。` : ""}`
             : `红线从 ${fmtConfigPct(thresholdBaseline.redlinePct)} 提到 ${fmtConfigPct(round2(red))}：覆盖率低于 ${fmtConfigPct(round2(red))} 就停止放行提现，比现在更早触发。`) : undefined}>
           {(control) => <NumberInput {...control} aria-label="红线 (%)" unit="%" min={80} max={150} step={0.1} disabled={locked || !canConfigureThresholds} value={value.redlinePct ?? ""} onChange={(event) => onChange({ ...value, redlinePct: event.target.value })} />}
         </DiffField>
@@ -895,9 +1105,14 @@ export default function DualLedgerPage() {
   const dialogCoverTone = dialogFacts.redlineBreached ? "danger" : dialogFacts.coverageRatio <= dialogFacts.healthyPct ? "warn" : "ok";
   // 恢复原操作时事实来自提交那一刻的记录，不是现在的读数。
   const factWhen = mc?.original || mc?.facts ? "提交时" : "现在";
-  const coverageFact = dialogFacts.valuationReliable ? <Fact k={`${factWhen}的覆盖率`} tone={dialogCoverTone}>{pctText(dialogFacts.coverageRatio)}</Fact> : <Fact k={`${factWhen}的覆盖率`}>{TREASURY_VALUATION_UNAVAILABLE}</Fact>;
+  const shownCoverage = dialogFacts.valuationReliable && !dialogFacts.noLiabilities;
+  const coverageFact = <Fact k={`${factWhen}的覆盖率`} tone={shownCoverage ? dialogCoverTone : undefined}>
+    {shownCoverage ? pctText(dialogFacts.coverageRatio) : dialogFacts.noLiabilities ? "没有应付款，覆盖率无需计算" : TREASURY_VALUATION_UNAVAILABLE}
+  </Fact>;
   const dialog = mc && (
-    <OperationConfirmModal key={mc.idempotencyKey} businessFormRevision={mc.kind === "threshold" ? mc.baseline.thresholdVersion : undefined} blockedReason={mc.original ? !writePermission(mc.original.kind) ? "当前账号没有此操作权限，请刷新权限后核对原操作。" : undefined : mc.approvalRecovery ? undefined : mc.kind !== "export" && newWriteBlocked ? "请先刷新并核对原操作，再发起新修改。" : undefined} briefKind={mc.kind === "export" ? "export" : mc.kind === "threshold" ? "config" : mc.kind === "injection" ? "funds" : "record"}
+    <OperationConfirmModal key={mc.idempotencyKey} businessFormRevision={mc.kind === "threshold" ? mc.baseline.thresholdVersion : undefined}
+      blockedReason={mc.kind === "export" ? exportDisabledReason : mc.original ? !writePermission(mc.original.kind) ? "当前账号没有此操作权限，请刷新权限后核对原操作。" : undefined : mc.approvalRecovery ? undefined : newWriteBlocked ? "请先刷新并核对原操作，再发起新修改。" : undefined}
+      briefKind={mc.kind === "export" ? "export" : mc.kind === "threshold" ? "config" : mc.kind === "injection" ? "funds" : "record"}
       action={
         mc.kind === "threshold"
           ? "设置兑付覆盖率红线和健康线"
@@ -948,8 +1163,12 @@ export default function DualLedgerPage() {
               <Facts>
                 <Fact k="内容">三行：可用储备、应付款、差额</Fact>
                 <Fact k="列">项目、金额（USDT）、读取时间、估值状态</Fact>
-                <Fact k="范围">导出时的读数，不跟着差额走势的天数变</Fact>
-                {!valuationReliable && <Fact k="估值" tone="warn">暂时无法估值，应付款和差额两行金额留空</Fact>}
+                <Fact k="范围">导出时的读数</Fact>
+                <Fact k="估值" tone={valuationReliable ? undefined : "warn"}>
+                  {valuationReliable
+                    ? "当前页面可估值；导出时如果缺价，应付款和差额这两行留空"
+                    : "当前页面缺价；导出时如果仍缺价，应付款和差额这两行留空"}
+                </Fact>
                 <Fact k="去向">浏览器直接下载 d3-reconciliation.csv</Fact>
               </Facts>
             ) : (
@@ -1041,14 +1260,16 @@ export default function DualLedgerPage() {
 
   if ((bDomain.loading && !bDomain.hasData) || bDomain.error || !bDomain.hasData) {
     const loading = bDomain.loading && !bDomain.error;
+    const errorMsg = bDomain.error ? displayAdminReadError(bDomain.error) : "";
+    const errorDetail = canExport ? `${errorMsg}${EXPORT_WAIT_FOR_FUNDS}` : (errorMsg || undefined);
     return (
       <RdPage className="b1-page">
-        {header()}
+        {header(undefined, headerActions)}
         {savedWhileUnread && !loading && <Notice tone="ok" title={savedWhileUnread}>现在的数据没读到，读到后才能再改。</Notice>}
         <Conclusion state="unknown" icon={ShieldQuestion}>{loading ? "资金状态：正在加载" : "资金状态：暂时无法判断"}</Conclusion>
         {loading
           ? <BlockState state="loading" title="正在加载储备、应付款和覆盖率…" />
-          : <BlockState state="error" title="资金数据加载失败，不显示旧数据" detail={bDomain.error ? displayAdminReadError(bDomain.error) : undefined} onRetry={refreshB1} />}
+          : <BlockState state="error" title="资金数据加载失败，不显示旧数据" detail={errorDetail} onRetry={refreshB1} />}
         {discardRecovery.dialog}
         <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}
         {dialog}
@@ -1061,12 +1282,12 @@ export default function DualLedgerPage() {
   if (b1DataError) {
     return (
       <RdPage className="b1-page">
-        {header(<span>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content={B1_TIME_EXPLAIN} /></span>)}
+        {header(<span title={B1_TIME_EXPLAIN}>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）</span>, headerActions)}
         {warningNotice}
         <Conclusion state="unknown" icon={ShieldQuestion}>资金状态：暂时无法判断</Conclusion>
         <BlockState state="error"
-          title={b1DataError === "B1_LEDGER_ACCOUNTS_EMPTY" ? "应付款明细是空的，暂时算不出构成" : b1DataError}
-          detail={b1DataError === "B1_LEDGER_ACCOUNTS_EMPTY" ? "九类应付款一项都没读到。重读一次；仍是空的请联系值班人员核对账本。" : "覆盖率走势少于 2 个点。重读一次；仍不足请联系值班人员。"}
+          title="应付款明细是空的，暂时算不出构成"
+          detail="九类应付款一项都没读到。重读一次；仍是空的请联系值班人员核对账本。"
           onRetry={refreshB1} />
         {discardRecovery.dialog}
         <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}
@@ -1078,18 +1299,19 @@ export default function DualLedgerPage() {
   }
   return (
     <RdPage className="b1-page">
-      {header(<span>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）<Explain label="数据时间说明" content={B1_TIME_EXPLAIN} /></span>, headerActions)}
+      {header(<span title={B1_TIME_EXPLAIN}>数据时间 <ListTime value={generatedAt} />（{businessZone().label}）</span>, headerActions)}
       {warningNotice}
       {discardRecovery.dialog}
       <PendingCommands items={pendingItems} auditReachable={!!reach("/platform/audit")} />{unregisteredNotices}
-      {conclusion}
-      {stats}
-      <div className="rd-split" data-even="">
-        {coveragePanel}
+      {heroCard}
+      <div className="b1-mid">
+        <div className="b1-mid-left">
+          {coveragePanel}
+          {exposurePanel}
+        </div>
         {flowPanel}
       </div>
       {compositionPanel}
-      {exposurePanel}
       {dialog}
       {releaseDialog}
       {toastNode}
