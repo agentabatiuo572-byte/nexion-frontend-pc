@@ -7,13 +7,14 @@
  */
 import { permName } from "@/lib/admin/rbac-labels";
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CheckCircle2, CircleHelp, Coins, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, TriangleAlert, Users, type LucideIcon } from "lucide-react";
+import { CheckCircle2, CircleHelp, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
+import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import {
   BlockState, Button, Cell, Check, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
-  Fold, Pager, Panel, ReleaseBody, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
+  Fold, Pager, Panel, ReleaseBody, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
   useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
@@ -106,9 +107,9 @@ const STATUS: Record<string, { label: string; tone: StateTone; icon: LucideIcon 
   BANNED: { label: "封禁", tone: "danger", icon: ShieldAlert },
 };
 const UNKNOWN_STATUS = { label: "状态未知", tone: "warn" as StateTone, icon: CircleHelp };
-/** 搜索框问号按条件模式写（PRD 第 6、8、11 条）：能按手机号查时才说手机号；没交付、没读到能力时不提按手机号查。 */
+/** 搜索框说明按条件模式写（PRD 第 6、8、11 条）：能按手机号查时才说手机号；没交付、没读到能力时不提按手机号查。 */
 const SEARCH_EXPLAIN_CODE = "可搜用户编码（U 加数字或系统编号）、昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。";
-const SEARCH_EXPLAIN_NO_FULL = <>{SEARCH_EXPLAIN_CODE}<br />你没有查看客户完整手机号的权限，不能按手机号查。</>;
+const SEARCH_EXPLAIN_NO_FULL = `${SEARCH_EXPLAIN_CODE} 你没有查看客户完整手机号的权限，不能按手机号查。`;
 const SEARCH_EXPLAIN_PHONE = "可搜手机号（完整号或末尾至少 4 位）、用户编码、昵称、邀请码、脱敏手机号或手机号加密编号。纯数字同时按用户编码和手机号查。";
 /** 能看最近登录 IP 的角色（B164 §4）：超级管理员、风控、审计。 */
 /** 列偏好 v2（PLAN P11）：第一次用时继承同账号在 v1 里对专属客服、设备两列的选择，新列用新默认。 */
@@ -461,6 +462,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [dialogNotice, setDialogNotice] = useState<DialogNotice | null>(null);
   const [retryRejected, setRetryRejected] = useState(false);
   const exportButton = useRef<HTMLButtonElement>(null);
+  const segBandRef = useRef<HTMLDivElement>(null);
   const returnFocusAfterDenial = useRef(false);
   const releaseButton = useRef<HTMLButtonElement>(null);
   const exportingRef = useRef(false);
@@ -1026,13 +1028,41 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     : `${(fullExport ? 15 : 9) + (exportAdvisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
   const auditLink = auditHref ? <Link className="rd-link" href={auditHref}>操作记录与审批</Link> : "操作记录与审批";
   const readOnly = canExport || canChangeInviter ? undefined : `你只能查看；导出需要「${permName("user_c1_export")}」权限`;
+  const segTabs: readonly Seg[] = canReadRisk ? ["all", "frozen", "highrisk"] : ["all", "frozen"];
+  const onSegKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    const next = nextTabValue(segTabs, applied.seg, event.key);
+    if (next === null) return;
+    event.preventDefault();
+    changeSeg(next);
+    segBandRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[segTabs.indexOf(next)]?.focus();
+  };
+  const userGroupCols = 2 + Number(showInviter) + Number(advisorVisible);
+  const financeGroupCols = Number(canReadRisk) + Number(showBalance) + Number(showFunds) + Number(totalsVisible);
+  const activityGroupCols = Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible);
+  const tableGroups: { key: string; label: string; cols: number }[] = [
+    { key: "user", label: "用户与归属", cols: userGroupCols },
+    ...(financeGroupCols > 0 ? [{ key: "finance", label: canReadRisk && (showBalance || showFunds || totalsVisible) ? "风险与资金" : canReadRisk ? "风险" : "资金", cols: financeGroupCols }] : []),
+    ...(activityGroupCols > 0 ? [{ key: "activity", label: deviceVisible ? "活跃与设备" : registeredVisible ? "登录与注册" : "最近登录", cols: activityGroupCols }] : []),
+  ];
+  const tableExplain = (showFunds || hidden.length > 0) ? (
+    <>
+      {showFunds && (
+        <>
+          <p>提现中：钱已从余额扣出、还没到账也没退回的提现（状态未确认的单另写，不算进金额），点金额看资金明细。</p>
+          <p>累计充值 / 提现：上为已入账充值，下为已到账提现本金，各带笔数；与「更多筛选」的累计充值算法不同。</p>
+        </>
+      )}
+      {hidden.length > 0 && <p>{hidden.length > 1 ? "你的账号看不到这几列，已隐藏：" : "你的账号看不到这一列，已隐藏："}{hidden.join("、")}</p>}
+    </>
+  ) : undefined;
+  const searchHint = phoneSearch ? SEARCH_EXPLAIN_PHONE : phoneAccess?.status === "ready" && !phoneAccess.full ? SEARCH_EXPLAIN_NO_FULL : SEARCH_EXPLAIN_CODE;
 
   return <>
-    <PageHeader pageId="C1" title="查找用户与查看资料" summary={<AutoGloss>{phoneSearch ? "按手机号、用户编码、昵称或邀请码找用户，点一行看完整资料。" : "按用户编码、昵称或邀请码找用户，点一行看完整资料。"}</AutoGloss>}
+    <PageHeader pageId="C1" align="summary" title="查找用户与查看资料" summary={<AutoGloss>{phoneSearch ? "按手机号、用户编码、昵称或邀请码找用户，点一行看完整资料。" : "按用户编码、昵称或邀请码找用户，点一行看完整资料。"}</AutoGloss>}
       guideExtra={!canExport ? <p>「技术信息」里的导出步骤不适用。{canOpenDetail ? "" : "你的账号也不能打开用户详情。"}</p> : canOpenDetail ? undefined : <p>你的账号不能打开用户详情。</p>}
       guideContent={getC1PageGuide({ funds: showFunds, sponsor: canChangeInviter && !sponsorUnavailable, phone: phoneSearch })}
       meta={canRead && <span className="rd-toolbar">
-        {readAt && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        {readAt && <span title="打开和点「刷新」时加载，不自动刷新。">{`${businessClock(readAt)} 加载（${businessZone().label}）`}</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={listLoading && !!shown} onClick={refresh}>刷新</Button>
       </span>}
       readOnly={readOnly}
@@ -1113,108 +1143,60 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
     {/* 没有用户资料读权：整页写缺什么、找谁开，不发列表和汇总请求，也不显示成「没有找到用户」（N03）。 */}
     {!canRead ? <BlockState state="denied" title="你的账号不能查找用户" detail="需要「查看用户资料」的权限，请管理员在「运营账号与权限」里开通。" /> : <>
-    <StatBand label="用户汇总" fit>
-      <Stat icon={Users} tone="role-3" label="注册用户" value={overview ? countText(overview.totalUsers) : "—"} unit={overview ? "人" : undefined}
-        sub={statFailed ? <>统计读取失败 <InlineRetry retrying={overviewLoading} onRetry={() => setOverviewReload((value) => value + 1)} /></> : includeRobots ? "不含机器人" : undefined}
-        explain="全部注册账户，不随下面的筛选变。" />
-      {canReadRisk && (
-        <Stat icon={ShieldAlert} iconTone={riskValue === "暂无评分" ? undefined : "danger"} label="高风险用户" value={riskValue} unit={riskValue === "—" || riskValue === "暂无评分" ? undefined : "人"}
-          sub={overview?.riskAuthorityAvailable && overview.highRiskThreshold !== null ? `风险分 ≥ ${overview.highRiskThreshold}` : undefined}
-          explain={overview && !overview.riskAuthorityAvailable
-            ? "风险评分规则没有生效的版本，或最近 24 小时没有评分，这时不统计高风险用户。"
-            : "风险分取最近 24 小时内的评分，达到高风险分数线就算。分数线在「风险评分规则」里定。"} />
-      )}
-      {/* 三个数是一次请求，读取失败只在第一格写一次（DT-12）。 */}
-      <Stat icon={Snowflake} iconTone="warn" label="冻结账户" value={overview ? countText(overview.frozen) : "—"} unit={overview ? "人" : undefined}
-        explain="只算状态是冻结的账户，不含受限和封禁。" />
-    </StatBand>
+    {/* 列表样板分组统计带（M-01）：去掉方形图标贴片，统计格即状态快捷筛选入口。 */}
+    <section className="rd-panel c1-band-panel" aria-label="用户汇总">
+      <div ref={segBandRef} className="c1-band" data-cols={canReadRisk ? "3" : "2"} role="tablist" aria-label="用户状态快捷筛选" onKeyDown={onSegKeyDown}>
+        <div className="c1-gtab" data-tone="all" data-selected={applied.seg === "all" ? "" : undefined}>
+          <button type="button" role="tab" className="c1-gtab-hit" aria-selected={applied.seg === "all"} tabIndex={applied.seg === "all" ? 0 : -1}
+            aria-label="全部注册用户" onClick={() => changeSeg("all")} />
+          <span className="c1-gtab-hd"><i className="c1-gdot c1-gdot-all" aria-hidden />注册用户</span>
+          <span className="c1-gtab-v">
+            <b data-zero={!overview || overview.totalUsers === 0 ? "" : undefined}>{overview ? countText(overview.totalUsers) : "—"}</b>
+            {overview && <span>人</span>}
+          </span>
+          <span className="c1-gtab-s">
+            {statFailed
+              ? <>统计读取失败 <InlineRetry retrying={overviewLoading} onRetry={() => setOverviewReload((value) => value + 1)} /></>
+              : includeRobots ? "不含机器人 · 点此看全部" : "全部注册账户，不随下方筛选变"}
+          </span>
+        </div>
 
-    <FilterBar
-      // 含机器人和分段独占一行：1024 下和搜索框、三个按钮排一行放不下，「清除筛选」会单个掉到下一行。
-      scope={<div className="rd-filter-scope-row">
-        {/* 「含机器人」是范围控件：勾上立即重查（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
-        <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>
-        <Segments label="用户状态快捷筛选" value={applied.seg} onChange={changeSeg}
-        items={[
-          { value: "all" as Seg, label: "全部" },
-          { value: "frozen" as Seg, label: "冻结、受限、封禁" },
-          ...(canReadRisk ? [{ value: "highrisk" as Seg, label: "高风险" }] : []),
-        ]} /></div>}
-      onSubmit={submitFilters}
-      querying={listLoading}
-      onClear={clearAll}
-      canClear={hasConditions || draftChanged || draftKeyword !== ""}
-      moreCount={chips.length}
-      more={<>
-        <FilterField label={<span>用户分层<Explain label="用户分层的说明" content="L0–L5，只在后台用，用户在 App 里看不到。" /></span>}>
-          <Select aria-label="用户分层" value={draftFilters.tier} onChange={(value) => editFilter("tier", value)}
-            options={[{ value: "", label: "全部用户分层" }, ...TIERS.map((tier) => ({ value: tier, label: tier }))]} />
-        </FilterField>
-        <FilterField label={<span>团队等级<Explain label="团队等级的说明" content="现行团队等级是 V0–V8，V9–V12 只用来查历史用户。用户在 App 里能看到自己的团队等级。" /></span>}>
-          <Select aria-label="团队等级" value={draftFilters.vRank} onChange={(value) => editFilter("vRank", value)}
-            options={[{ value: "", label: "全部团队等级" }, ...V_RANKS.map((rank) => ({ value: rank, label: rank }))]} />
-        </FilterField>
+        <div className="c1-gtab" data-tone="warn" data-selected={applied.seg === "frozen" ? "" : undefined}>
+          <button type="button" role="tab" className="c1-gtab-hit" aria-selected={applied.seg === "frozen"} tabIndex={applied.seg === "frozen" ? 0 : -1}
+            aria-label="筛选冻结、受限、封禁账户" onClick={() => changeSeg("frozen")} />
+          <span className="c1-gtab-hd">
+            <i className="c1-gdot c1-gdot-warn" aria-hidden />冻结账户
+            <span className="c1-gtab-q">
+              <Explain label="冻结账户的口径" content="统计只算状态是冻结的账户，不含受限和封禁；点此卡片可筛选冻结、受限、封禁账户。" side="top" align="start" />
+            </span>
+          </span>
+          <span className="c1-gtab-v">
+            <b data-zero={!overview || overview.frozen === 0 ? "" : undefined}>{overview ? countText(overview.frozen) : "—"}</b>
+            {overview && <span>人</span>}
+          </span>
+          <span className="c1-gtab-s">仅计冻结 · 点此筛冻结、受限、封禁</span>
+        </div>
+
         {canReadRisk && (
-          <FilterField label={<span>风险等级<Explain label="风险等级的说明" content="按最近 24 小时内的风险分分档。在这里改了再点「查询」，「高风险」快捷分段会取消。" /></span>}>
-            <Select aria-label="风险等级" value={applied.seg === "highrisk" && !riskTouched ? "HIGH" : draftFilters.riskBand} onChange={(value) => editFilter("riskBand", value)}
-              options={[{ value: "", label: "全部风险等级" }, ...Object.entries(RISK_BANDS).map(([value, label]) => ({ value, label }))]} />
-          </FilterField>
+          <div className="c1-gtab" data-tone="danger" data-selected={applied.seg === "highrisk" ? "" : undefined}>
+            <button type="button" role="tab" className="c1-gtab-hit" aria-selected={applied.seg === "highrisk"} tabIndex={applied.seg === "highrisk" ? 0 : -1}
+              aria-label="筛选高风险用户" onClick={() => changeSeg("highrisk")} />
+            <span className="c1-gtab-hd"><i className="c1-gdot c1-gdot-danger" aria-hidden />高风险用户</span>
+            <span className="c1-gtab-v">
+              <b data-words={riskValue === "暂无评分" ? "" : undefined} data-zero={riskValue === "—" || riskValue === "0" ? "" : undefined}>{riskValue}</b>
+              {riskValue !== "—" && riskValue !== "暂无评分" && <span>人</span>}
+            </span>
+            <span className="c1-gtab-s">
+              {overview?.riskAuthorityAvailable && overview.highRiskThreshold !== null
+                ? `风险分 ≥ ${overview.highRiskThreshold} · 近 24 小时`
+                : overview && !overview.riskAuthorityAvailable
+                  ? "规则未生效或近 24 小时无评分"
+                  : "近 24 小时达到高风险分数线"}
+            </span>
+          </div>
         )}
-        <FilterField label="邀请码">
-          <Input aria-label="邀请码" value={draftFilters.referralCode} onChange={(event) => editFilter("referralCode", event.target.value)} />
-        </FilterField>
-        <FilterField label={<span>累计充值<Explain label="累计充值的口径" content="按确认、已入账、成功三种状态的充值单金额合计。" /></span>}>
-          <span className="rd-filter-range">
-            <Input aria-label="累计充值下限" aria-invalid={invalid("depositMin")} type="number" min="0" step="any" inputMode="decimal" placeholder="下限" value={draftFilters.depositMin}
-              onChange={(event) => editFilter("depositMin", event.target.value, event.target.validity.badInput)} />
-            <span aria-hidden>–</span>
-            <Input aria-label="累计充值上限" aria-invalid={invalid("depositMax")} type="number" min="0" step="any" inputMode="decimal" placeholder="上限" value={draftFilters.depositMax}
-              onChange={(event) => editFilter("depositMax", event.target.value, event.target.validity.badInput)} />
-          </span>
-        </FilterField>
-        <FilterField label={<span>USDT 余额<Explain label="USDT 余额的口径" content="钱包可用余额。" /></span>}>
-          <span className="rd-filter-range">
-            <Input aria-label="USDT 余额下限" aria-invalid={invalid("usdtMin")} type="number" min="0" step="any" inputMode="decimal" placeholder="下限" value={draftFilters.usdtMin}
-              onChange={(event) => editFilter("usdtMin", event.target.value, event.target.validity.badInput)} />
-            <span aria-hidden>–</span>
-            <Input aria-label="USDT 余额上限" aria-invalid={invalid("usdtMax")} type="number" min="0" step="any" inputMode="decimal" placeholder="上限" value={draftFilters.usdtMax}
-              onChange={(event) => editFilter("usdtMax", event.target.value, event.target.validity.badInput)} />
-          </span>
-        </FilterField>
-        <FilterField label={<span>UVT 余额<Explain label="UVT 余额的口径" content="钱包可用余额。" /></span>}>
-          <span className="rd-filter-range">
-            <Input aria-label="UVT 余额下限" aria-invalid={invalid("nexMin")} type="number" min="0" step="any" inputMode="decimal" placeholder="下限" value={draftFilters.nexMin}
-              onChange={(event) => editFilter("nexMin", event.target.value, event.target.validity.badInput)} />
-            <span aria-hidden>–</span>
-            <Input aria-label="UVT 余额上限" aria-invalid={invalid("nexMax")} type="number" min="0" step="any" inputMode="decimal" placeholder="上限" value={draftFilters.nexMax}
-              onChange={(event) => editFilter("nexMax", event.target.value, event.target.validity.badInput)} />
-          </span>
-        </FilterField>
-        <FilterField wide label={<span>注册日期（{businessZone().label}）<Explain label="注册日期的说明" content="开始日期从当天 0 点算起，结束日期含当天。" /></span>}>
-          <span className="rd-filter-range">
-            <Input aria-label="注册日期起" aria-invalid={invalid("joinedFrom")} type="date" value={draftFilters.joinedFrom}
-              onChange={(event) => editFilter("joinedFrom", event.target.value, event.target.validity.badInput)} />
-            <span aria-hidden>–</span>
-            <Input aria-label="注册日期止" aria-invalid={invalid("joinedTo")} type="date" value={draftFilters.joinedTo}
-              onChange={(event) => editFilter("joinedTo", event.target.value, event.target.validity.badInput)} />
-          </span>
-        </FilterField>
-      </>}
-      applied={includeRobots ? [...chips, { key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : chips}
-      result={draftChanged ? "条件未应用" : undefined}
-      notice={(() => {
-        const reason = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
-        const refused = problem && <span data-proof="c1-filter-refused">{problem.text}这次没有查询。{!listError && shown ? "下面仍是上次的结果。" : ""}</span>;
-        // 被拒的原因就是能力没读到那句时只写一行，「重试」跟在这一行后面，同一句不出现两次。
-        return problem && reason && problem.text === `${reason}。` ? withCustomerNotice(null, refused) : withCustomerNotice(refused, reason);
-      })()}
-    >
-      <FilterField grow>
-        <Input data-search aria-label="检索用户" aria-invalid={problem?.keyword} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 邀请码" : "用户编码 / 昵称 / 邀请码 / 脱敏手机号"} value={draftKeyword}
-          onChange={(event) => setDraftKeyword(event.target.value)} />
-      </FilterField>
-      <Explain label="搜索支持什么" content={phoneSearch ? SEARCH_EXPLAIN_PHONE : phoneAccess?.status === "ready" && !phoneAccess.full ? SEARCH_EXPLAIN_NO_FULL : SEARCH_EXPLAIN_CODE} />
-    </FilterBar>
+      </div>
+    </section>
 
     {/* 整页资金都没加载出来（每行资金块都是 ERROR）：表格上方一条提示，格子里只写弱字（ST-34、ST-40，决定 11）。 */}
     {rows.length > 0 && fundErrorRows === rows.length && (
@@ -1223,32 +1205,116 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       </Notice>
     )}
 
-    <Panel flush icon={Users} tone="role-3" title="用户" sub={`新注册的在前 · 时间为${businessZone().label}`}
-      explain={hidden.length ? <><p>{hidden.length > 1 ? "你的账号看不到这几列，已隐藏：" : "你的账号看不到这一列，已隐藏："}</p><p>{hidden.join("、")}</p></> : undefined}
+    <Panel flush className="c1-list-panel" title="用户" sub={`新注册的在前 · 时间为${businessZone().label}`}
+      explain={tableExplain}
       actions={<ColumnPicker columns={pickerColumns} />}>
+      {/* 筛选条放进表格面板，作为第 2 层浅色色阶舱（M-01）。 */}
+      <FilterBar
+        scope={<FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>}
+        onSubmit={submitFilters}
+        querying={listLoading}
+        onClear={clearAll}
+        canClear={hasConditions || draftChanged || draftKeyword !== ""}
+        moreCount={chips.length}
+        more={<>
+          <FilterField label={<span title="L0–L5，只在后台用，用户在 App 里看不到。">用户分层</span>}>
+            <Select aria-label="用户分层" value={draftFilters.tier} onChange={(value) => editFilter("tier", value)}
+              options={[{ value: "", label: "全部用户分层" }, ...TIERS.map((tier) => ({ value: tier, label: tier }))]} />
+          </FilterField>
+          <FilterField label={<span title="现行团队等级是 V0–V8，V9–V12 只用来查历史用户。">团队等级</span>}>
+            <Select aria-label="团队等级" value={draftFilters.vRank} onChange={(value) => editFilter("vRank", value)}
+              options={[{ value: "", label: "全部团队等级" }, ...V_RANKS.map((rank) => ({ value: rank, label: rank }))]} />
+          </FilterField>
+          {canReadRisk && (
+            <FilterField label={<span title="按最近 24 小时内的风险分分档。在这里改了再点「查询」，「高风险」快捷分段会取消。">风险等级</span>}>
+              <Select aria-label="风险等级" value={applied.seg === "highrisk" && !riskTouched ? "HIGH" : draftFilters.riskBand} onChange={(value) => editFilter("riskBand", value)}
+                options={[{ value: "", label: "全部风险等级" }, ...Object.entries(RISK_BANDS).map(([value, label]) => ({ value, label }))]} />
+            </FilterField>
+          )}
+          <FilterField label="邀请码">
+            <Input aria-label="邀请码" value={draftFilters.referralCode} onChange={(event) => editFilter("referralCode", event.target.value)} />
+          </FilterField>
+          <FilterField label={<span title="按确认、已入账、成功三种状态的充值单金额合计。">累计充值</span>}>
+            <span className="rd-filter-range">
+              <Input aria-label="累计充值下限" aria-invalid={invalid("depositMin")} type="number" min="0" step="any" inputMode="decimal" placeholder="下限" value={draftFilters.depositMin}
+                onChange={(event) => editFilter("depositMin", event.target.value, event.target.validity.badInput)} />
+              <span aria-hidden>–</span>
+              <Input aria-label="累计充值上限" aria-invalid={invalid("depositMax")} type="number" min="0" step="any" inputMode="decimal" placeholder="上限" value={draftFilters.depositMax}
+                onChange={(event) => editFilter("depositMax", event.target.value, event.target.validity.badInput)} />
+            </span>
+          </FilterField>
+          <FilterField label={<span title="钱包可用余额。">USDT 余额</span>}>
+            <span className="rd-filter-range">
+              <Input aria-label="USDT 余额下限" aria-invalid={invalid("usdtMin")} type="number" min="0" step="any" inputMode="decimal" placeholder="下限" value={draftFilters.usdtMin}
+                onChange={(event) => editFilter("usdtMin", event.target.value, event.target.validity.badInput)} />
+              <span aria-hidden>–</span>
+              <Input aria-label="USDT 余额上限" aria-invalid={invalid("usdtMax")} type="number" min="0" step="any" inputMode="decimal" placeholder="上限" value={draftFilters.usdtMax}
+                onChange={(event) => editFilter("usdtMax", event.target.value, event.target.validity.badInput)} />
+            </span>
+          </FilterField>
+          <FilterField label={<span title="钱包可用余额。">UVT 余额</span>}>
+            <span className="rd-filter-range">
+              <Input aria-label="UVT 余额下限" aria-invalid={invalid("nexMin")} type="number" min="0" step="any" inputMode="decimal" placeholder="下限" value={draftFilters.nexMin}
+                onChange={(event) => editFilter("nexMin", event.target.value, event.target.validity.badInput)} />
+              <span aria-hidden>–</span>
+              <Input aria-label="UVT 余额上限" aria-invalid={invalid("nexMax")} type="number" min="0" step="any" inputMode="decimal" placeholder="上限" value={draftFilters.nexMax}
+                onChange={(event) => editFilter("nexMax", event.target.value, event.target.validity.badInput)} />
+            </span>
+          </FilterField>
+          <FilterField wide label={<span title="开始日期从当天 0 点算起，结束日期含当天。">注册日期（{businessZone().label}）</span>}>
+            <span className="rd-filter-range">
+              <Input aria-label="注册日期起" aria-invalid={invalid("joinedFrom")} type="date" value={draftFilters.joinedFrom}
+                onChange={(event) => editFilter("joinedFrom", event.target.value, event.target.validity.badInput)} />
+              <span aria-hidden>–</span>
+              <Input aria-label="注册日期止" aria-invalid={invalid("joinedTo")} type="date" value={draftFilters.joinedTo}
+                onChange={(event) => editFilter("joinedTo", event.target.value, event.target.validity.badInput)} />
+            </span>
+          </FilterField>
+        </>}
+        applied={includeRobots ? [...chips, { key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : chips}
+        result={draftChanged ? "条件未应用" : undefined}
+        notice={(() => {
+          const reason = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
+          const refused = problem && <span data-proof="c1-filter-refused">{problem.text}这次没有查询。{!listError && shown ? "下面仍是上次的结果。" : ""}</span>;
+          // 被拒的原因就是能力没读到那句时只写一行，「重试」跟在这一行后面，同一句不出现两次。
+          return problem && reason && problem.text === `${reason}。` ? withCustomerNotice(null, refused) : withCustomerNotice(refused, reason);
+        })()}
+      >
+        <FilterField grow>
+          <Input data-search aria-label="检索用户" title={searchHint} aria-invalid={problem?.keyword} placeholder={phoneSearch ? "手机号 / 用户编码 / 昵称 / 邀请码" : "用户编码 / 昵称 / 邀请码 / 脱敏手机号"} value={draftKeyword}
+            onChange={(event) => setDraftKeyword(event.target.value)} />
+        </FilterField>
+      </FilterBar>
+
       {/* C1 这张表列多：单元格用紧凑档（6/5），1440 不横滚（ST-03、ST-75）；字号按 ST-76 主次分档。 */}
       <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} data-page-module-loading={listLoading || overviewLoading ? "" : undefined} density="compact" className="c1-list">
-        <thead><tr>{gapped("th", [
-          <Th key="user" sticky="start" icon={Users} tone="users" className="c1-col-user">用户</Th>,
-          <Th key="status" className="c1-col-short">状态 · 等级</Th>,
-          showInviter && <Th key="inviter" className="c1-col-short">邀请人<Explain label="邀请人的说明" content="邀请这位用户注册的人。图标能点时打开邀请人的资料；人数在用户资料里看。" /></Th>,
-          advisorVisible && <Th key="advisor" className="c1-col-advisor">专属客服<Explain label="专属客服的说明"
-            content={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"} /></Th>,
-          canReadRisk && <Th key="risk" icon={ShieldAlert} tone="risk" className="c1-col-short">风险<Explain label="风险分怎么来" content="上面是风险档，下面是风险分，取最近 24 小时内的评分；没有评分写「—」。" /></Th>,
-          showBalance && <Th key="balance" align="right" icon={Coins} tone="money" className="c1-col-num">可用余额<Explain label="可用余额的口径"
-            content={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"} /></Th>,
-          showFunds && <Th key="unfinished" align="right" className="c1-col-num"><span className="c1-th-two">提现中<span>（USDT）</span></span><Explain label="提现中的口径" content={<><p>钱已从余额扣出、还没到账也没退回的提现，下面是笔数。</p><p>状态暂时无法确认的单另写，不算进金额。点金额看资金明细。</p></>} /></Th>,
-          totalsVisible && <Th key="totals" align="right" className="c1-col-num"><span className="c1-th-two">累计充值 / 提现<span>（USDT）</span></span><Explain label="累计充值和提现的口径" content={<><p>上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。</p><p>「更多筛选」的累计充值条件和这一列算法不同，结果可能不一样。</p></>} /></Th>,
-          loginVisible && <Th key="login" className="c1-col-login">{showIp ? "最近登录 / IP" : "最近登录"}<Explain label="最近登录的口径"
-            content={showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。"} /></Th>,
-          registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,
-          deviceVisible && <Th key="device" align="right">设备<Explain label="设备数的口径" content="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。" /></Th>,
-          showActionColumn && <Th key="action" sticky="end">操作</Th>,
-        ])}</tr></thead>
+        <thead>
+          <tr className="c1-grp-row">
+            {tableGroups.flatMap((group, index) => [
+              ...(index > 0 ? [<th key={`ggap-${group.key}`} className="c1-grp-gap" aria-hidden />] : []),
+              <th key={`grp-${group.key}`} colSpan={group.cols * 2 - 1} data-g={group.key} scope="colgroup">{group.label}</th>,
+            ])}
+            {showActionColumn && <><th className="c1-grp-gap" aria-hidden /><th className="c1-grp-empty" aria-hidden /></>}
+          </tr>
+          <tr>{gapped("th", [
+            <Th key="user" sticky="start" className="c1-col-user">用户</Th>,
+            <Th key="status" className="c1-col-short">状态 · 等级</Th>,
+            showInviter && <Th key="inviter" className="c1-col-inviter" title="邀请这位用户注册的人。能点时打开邀请人的资料；人数在用户资料里看。">邀请人</Th>,
+            advisorVisible && <Th key="advisor" className="c1-col-advisor" title={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"}>专属客服</Th>,
+            canReadRisk && <Th key="risk" className="c1-col-short" title="上面是风险档，下面是风险分，取最近 24 小时内的评分；没有评分写「—」。">风险</Th>,
+            showBalance && <Th key="balance" align="right" className="c1-col-num" title={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"}>可用余额</Th>,
+            showFunds && <Th key="unfinished" align="right" className="c1-col-num" title="钱已从余额扣出、还没到账也没退回的提现，下面是笔数。状态暂时无法确认的单另写，不算进金额。点金额看资金明细。"><span className="c1-th-two">提现中<span>（USDT）</span></span></Th>,
+            totalsVisible && <Th key="totals" align="right" className="c1-col-num" title="上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。"><span className="c1-th-two">累计充值 / 提现<span>（USDT）</span></span></Th>,
+            loginVisible && <Th key="login" className="c1-col-login" title={showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。"}>{showIp ? "最近登录 / IP" : "最近登录"}</Th>,
+            registeredVisible && <Th key="registered" className="c1-col-short">注册时间</Th>,
+            deviceVisible && <Th key="device" align="right" title="上面是设备总数，下面是活跃的台数。活跃算在线、忙碌、已激活、运行中的设备。">设备</Th>,
+            showActionColumn && <Th key="action" sticky="end">操作</Th>,
+          ])}</tr>
+        </thead>
         <tbody>
           {listError ? (
-            <TableMessage columns={columnCount * 2 - 1} role="alert">
-              <span data-proof="c1-list-failed">用户列表加载失败，不显示旧数据：{listError}</span> <Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>
+            <TableMessage columns={columnCount * 2 - 1} role="alert" title="用户列表加载失败">
+              <span data-proof="c1-list-failed">不显示旧数据：{listError}</span> <Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>
             </TableMessage>
           ) : !shown && listLoading ? (
             <TableLoading columns={columnCount * 2 - 1} rows={Math.min(pageSize, 10)} />
@@ -1283,7 +1349,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                   </RobotNamed>
                 </Td>,
                 <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
-                showInviter && <Td key="inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
+                showInviter && <Td key="inviter" className="c1-col-inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
                   unknownNote={inviter?.state === "UNKNOWN" && inviter.reason === "DANGLING_SPONSOR" ? "原记录里的邀请人已不存在。" : undefined} /></Td>,
                 advisorVisible && <Td key="advisor" className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>,
                 canReadRisk && (
