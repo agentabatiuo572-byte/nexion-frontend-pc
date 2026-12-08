@@ -3463,7 +3463,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
             <Facts>
             <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
-            <Fact k="锁定汇率">{(() => { const r = formatFixedAmount(bankDetail.rateVnd, { decimals: 0, currency: "₫" }); return <span title={r.full} aria-label={r.full}>{r.display} ₫/USDT</span>; })()}</Fact>
+            <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
             <Fact k="银行到账金额">{(() => { const a = formatFixedAmount(bankDetail.amountVnd, { decimals: 0, currency: "₫" }); return <span title={a.full} aria-label={a.full}>{a.display} ₫</span>; })()}</Fact>
             <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || <span className="rd-weak">—</span>}</Fact>
             <Fact k="收款账户">{bankDetail.beneficiaryEligibility?.canWithdraw === true ? "与订单收款账户一致" : "暂不能审核放行"}</Fact>
@@ -3488,7 +3488,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {/* 先写到账怎么来的，手续费的构成再点开（DT-02）。 */}
           <div className="rd-stack">
             <Facts>
-              <Fact k={shown.chain === "BANK-VND" ? "兑换金额（USDT）" : "实际到账"}>提现金额 {fixedD2Span(shown.amountDecimal ?? shown.amount, shown.asset, false)} − 手续费 {fixedD2Span(shown.actualFee, shown.asset, false)} = {fixedD2Span(shown.netReceive, shown.asset)}</Fact>
+              <Fact k={shown.chain === "BANK-VND" ? "兑换金额（USDT）" : "实际到账"}>提现金额 {amountText(shown.amount)} − 手续费 {amountText(shown.actualFee)} = {money(shown.netReceive)}</Fact>
             </Facts>
             <Fold inset title="手续费构成" summary={`UVT 抵扣 ${shown.nexBurned} UVT，减免 ${money(shown.feeWaived)}`}>
               <Facts>

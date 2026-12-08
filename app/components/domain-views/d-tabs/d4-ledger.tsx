@@ -330,7 +330,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
   // 新后端（B165）带 advisorColumn 标记才出「专属客服」列，空页也出；旧后端不出，列选择里也不列。
   // 1024 宽下优先保证单据、用户、金额与时间不挤压，次要列「专属客服」放进「显示更多列」（ST-03）。
   const showAdvisor = bills.advisorColumn === true;
-  const columns = useTableColumns(showAdvisor ? "d4-bills-v2" : "d4-bills-base", [
+  const columns = useTableColumns("d4-bills", [
     { key: "bill", label: "账单", locked: "第一列不能关" },
     { key: "user", label: "用户", locked: "用户不能关" },
     ...(showAdvisor ? [{ key: "advisor", label: "专属客服", extra: true }] : []),
@@ -1057,7 +1057,7 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
                   fixed: closeFixed,
                   unit: assetUnit,
                   emptyWords: undefined,
-                  sub: closeRaw !== undefined ? (running.rows.length === 0 ? "区间无新流水，沿用期初" : "区间最后一笔已结算余额") : "未提供余额，不按 0 推算",
+                  sub: closeRaw !== undefined ? (running.rows.length === 0 ? "区间无新流水，沿用期初" : "区间最后一笔已结算余额，该币种没有则沿用期初") : "未提供余额，不按 0 推算",
                 },
               ];
             });
