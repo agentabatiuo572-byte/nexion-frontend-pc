@@ -20,13 +20,14 @@ import { L4Ops } from "./l-tabs/l4-ops";
 import { readL4Operations } from "./l-tabs/l4-live-data";
 import { L5Export } from "./l-tabs/l5-export";
 import { L6BehaviorHeatmap } from "./l-tabs/l6-behavior-heatmap";
+import { L7ClientDownloads } from "./l-tabs/l7-client-downloads";
 import type { LCtx, ActionConfirmReq } from "./l-tabs/types";
 import { allowedAggregateExportOptions, canAccessBiReportType, canExportBiReports } from "./l-tabs/l1-l2-live-data";
 import { fetchLBiOverview, isLOutcomeUnknownError, lBiActions, type L2FunnelQuery, type L3FinanceQuery, type L4OperationsQuery, type LBiData, type LModuleCode } from "@/lib/admin/l-client";
 import { displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
-const FOLD: Record<string, string> = { L1: "L1", L2: "L2", L3: "L3", L4: "L4", L5: "L5", L6: "L6" };
+const FOLD: Record<string, string> = { L1: "L1", L2: "L2", L3: "L3", L4: "L4", L5: "L5", L6: "L6", L7: "L7" };
 
 export function LDomainView({ meta }: { meta: DomainViewMeta }) {
   const [toastNode, setToast] = useToast();
@@ -58,6 +59,11 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
     const generation = ++readGeneration.current;
     const isCurrent = () => generation === readGeneration.current && owner === currentOwner.current;
     setBiOwner(owner);
+    if (tab === "L7") {
+      setBiLoading(false);
+      setBiError(null);
+      return;
+    }
     if (tab === "L4" && l4Query.period === "custom" && (!l4Query.from || !l4Query.to)) {
       setBiLoading(false);
       setBiError(null);
@@ -135,6 +141,7 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
       {tab === "L4" && <L4Ops key={owner} ctx={ctx} title={meta.l2Name} summary={meta.summary} />}
       {tab === "L5" && <L5Export key={owner} ctx={ctx} title={meta.l2Name} summary={meta.summary} />}
       {tab === "L6" && <L6BehaviorHeatmap key={owner} ctx={ctx} title={meta.l2Name} summary={meta.summary} />}
+      {tab === "L7" && <L7ClientDownloads key={owner} ctx={ctx} title={meta.l2Name} summary={meta.summary} />}
 
       {mc && (
         <OperationConfirmModal briefKind={mc.briefKind}
@@ -176,5 +183,5 @@ export function LDomainView({ meta }: { meta: DomainViewMeta }) {
       {toastNode}
     </>
   );
-  return <RdPage className={tab === "L2" ? "l2-page" : tab === "L3" ? "l3-page" : tab === "L4" ? "l4-page" : tab === "L5" ? "l5-page" : tab === "L6" ? "l6-page" : undefined}>{page}</RdPage>;
+  return <RdPage className={tab === "L2" ? "l2-page" : tab === "L3" ? "l3-page" : tab === "L4" ? "l4-page" : tab === "L5" ? "l5-page" : tab === "L6" ? "l6-page" : tab === "L7" ? "l7-page" : undefined}>{page}</RdPage>;
 }

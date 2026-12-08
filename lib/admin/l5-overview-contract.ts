@@ -7,6 +7,7 @@ export const CURRENT_L5_REPORT_TYPES = [
   "OPERATIONS_AGG",
   "NETWORK_TREE",
   "REGULATORY",
+  "CLIENT_DOWNLOADS",
 ] as const;
 const REPORT_TYPES = new Set<string>(CURRENT_L5_REPORT_TYPES);
 

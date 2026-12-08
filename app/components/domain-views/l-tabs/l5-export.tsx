@@ -72,6 +72,7 @@ import {
   AuditTable, L5RecoveryNotice, MaskRuleTable, requestedPolicyText, taskMaskText, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskStatus, taskTitle,
   type L5RecoveryItem, type MaskRule,
 } from "./l5-export-views";
+import { L7_GRANULARITY_LABEL, parseL7Scope } from "@/lib/admin/l7-contract";
 
 const SCOPE_PERIOD: Record<string, string> = { day: "近 24 小时", week: "近 7 天", month: "近 30 天", custom: "自定义日期" };
 const SCOPE_WINDOW: Record<string, string> = { "1d": "近 24 小时", "7d": "近 7 天", "30d": "近 30 天" };
@@ -114,7 +115,12 @@ function funnelScope(value: string): ScopeParts | undefined {
   return { main: fixed && !Object.keys(filters).length ? fixed : who };
 }
 
-function reportScopeParts(value: string): ScopeParts {
+function reportScopeParts(value: string, reportType?: string): ScopeParts {
+  if (reportType?.trim().toUpperCase() === "CLIENT_DOWNLOADS") {
+    const range = parseL7Scope(value);
+    if (!range) return { main: "范围读不出", raw: value };
+    return { main: `${L7_GRANULARITY_LABEL[range.granularity]} · ${range.from} 至 ${range.to}` };
+  }
   if (value.startsWith("L1 granularity=")) return cohortScope(value);
   const funnel = funnelScope(value);
   if (funnel) return funnel;
@@ -127,14 +133,14 @@ function reportScopeParts(value: string): ScopeParts {
 }
 
 /** 任务表的范围格：读不出的写「范围读不出」，原文收进问号里的技术信息。 */
-function ScopeCell({ scope }: { scope: string }) {
-  const parts = reportScopeParts(scope);
+function ScopeCell({ scope, reportType }: { scope: string; reportType: string }) {
+  const parts = reportScopeParts(scope, reportType);
   if (parts.raw) return <span className="l5-scope-unread">范围读不出<Explain label="技术信息" content={<><p>技术信息：排查时把下面这段发给技术同事。</p><p data-mono="">{parts.raw}</p></>} /></span>;
-  return <Cell main={parts.main} sub={parts.sub} title={reportScopeText(scope)} />;
+  return <Cell main={parts.main} sub={parts.sub} title={reportScopeText(scope, reportType)} />;
 }
 
-function reportScopeText(value: string): string {
-  const parts = reportScopeParts(value);
+function reportScopeText(value: string, reportType?: string): string {
+  const parts = reportScopeParts(value, reportType);
   return parts.sub ? `${parts.main} · ${parts.sub}` : parts.main;
 }
 
@@ -428,7 +434,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     : ctx.biError || !data ? "没有读到导出概览。请重新加载后再新建导出。" : undefined;
   // 整页都不能写（不能新建，任务也都不能下载、重新发起）才在页头写只读（OP-125、PG-18）；只是缺某一种权限时，那个按钮不显示（OP-124）。
   const canUseSomeTask = authActive && !!session && (
-    ["KPI_SERIES", "FUNNEL_COHORT", "FINANCE_AGG", "OPERATIONS_AGG", "REGULATORY", "NETWORK_TREE"]
+    ["KPI_SERIES", "FUNNEL_COHORT", "FINANCE_AGG", "OPERATIONS_AGG", "REGULATORY", "NETWORK_TREE", "CLIENT_DOWNLOADS"]
       .some(type => canAccessBiReportType(undefined, session.authorities, type))
     || canAccessBiReportType(undefined, session.authorities, "FINANCE_AGG", true));
   const readOnly = !canCreateSomething && !canUseSomeTask
@@ -968,7 +974,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       <Facts>
         <Fact k="任务">{taskTitle(t, exportTypeText)}</Fact>
         <Fact k="任务号"><span data-mono="">{t.id}</span></Fact>
-        <Fact k="范围">{reportScopeText(t.scope)}</Fact>
+        <Fact k="范围">{reportScopeText(t.scope, t.reportType)}</Fact>
         <Fact k="现在">{taskStatus(t).label}</Fact>
         {/* 重新发起用原来那份快照，模式也跟原文件走，不在这里选；要换模式请新建导出（PRD 通则「原操作和原文件」）。 */}
         {t.pii && <Fact k="个人信息">含隐私 · {taskMaskText(t)}，沿用原文件的模式</Fact>}
@@ -1105,7 +1111,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
         dot: "neutral",
         value: String(L5_STATS.total),
         unit: "份",
-        explain: { label: "累计导出任务的说明", content: "六类导出任务的总数，不分谁创建的；不含 8 类账单直接下载（那个不进任务列表）。" },
+        explain: { label: "累计导出任务的说明", content: "七类导出任务的总数，不分谁创建的；不含 8 类账单直接下载（那个不进任务列表）。" },
       },
     ]} />
   );
@@ -1149,7 +1155,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const taskPanel = (
     <div ref={listRef} className="l5-anchor">
       <Panel title={<span tabIndex={-1} data-l5-focus="">导出任务</span>} explainLabel="导出任务"
-        sub={taskPage ? `共 ${taskTotal} 份 · 每页 8 份${visibleTasks.some((t) => reportScopeParts(t.scope).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
+        sub={taskPage ? `共 ${taskTotal} 份 · 每页 8 份${visibleTasks.some((t) => reportScopeParts(t.scope, t.reportType).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
         explain={<>
           <p>各报表页和这页创建的导出都在这里，提交后就能下载。</p>
           <p>资金明细在「{l3Name}」提交，在这里下载。团队关系明细在「{pageName(L4_PAGE, "设备、任务与团队报表")}」提交，当场下载，这里也能下载。</p>
@@ -1175,7 +1181,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
                   return (
                     <Tr key={t.id}>
                       <Td><Cell main={title} sub={<span data-mono="">{t.id}</span>} title={`${title} · ${t.id} · ${taskSource(t)}`} /></Td>
-                      <Td className="l5-scope"><ScopeCell scope={t.scope} /></Td>
+                      <Td className="l5-scope"><ScopeCell scope={t.scope} reportType={t.reportType} /></Td>
                       <Td grow><Cell main={fieldsText(t)} sub={`${t.pii ? "含隐私 · " : ""}${rerun ? requestedPolicyText(rerun.requestedPolicy) : held === "MASKING_UNCONFIRMED" ? "模式未确认" : taskMaskText(t)}`} title={fieldsText(t)} /></Td>
                       <Td align="right"><Cell num main={rowsText(t.rows)} /></Td>
                       <Td><TaskStatusTag task={t} unknown={recoveryIds.has(t.id)} rerun={rerun?.outcome} held={held} /></Td>

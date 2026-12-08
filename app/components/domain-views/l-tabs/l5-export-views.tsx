@@ -22,6 +22,7 @@ const SOURCE_PAGE: Record<string, string> = {
   OPERATIONS_AGG: "/analytics/operations",
   NETWORK_TREE: "/analytics/operations",
   REGULATORY: "/content/disclosures",
+  CLIENT_DOWNLOADS: "/analytics/client-downloads",
 };
 
 const TYPE_NAME: Record<string, string> = {
@@ -31,6 +32,7 @@ const TYPE_NAME: Record<string, string> = {
   OPERATIONS_AGG: "运营汇总",
   NETWORK_TREE: "团队关系明细",
   REGULATORY: "当前披露快照",
+  CLIENT_DOWNLOADS: "客户端与下载汇总",
 };
 
 export function pageName(path: string, fallback: string) {

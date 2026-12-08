@@ -36,4 +36,9 @@ export const DOMAIN_L: ModuleEntry[] = [
     summary: "看 App 哪些页面用得多、哪些留不住、大家点哪里。",
     content: PORTED_EMPTY_CONTENT,
   },
+  {
+    path: "/analytics/client-downloads",
+    summary: "看 H5 和官网的下载点击、App 首次打开，以及各端注册。",
+    content: PORTED_EMPTY_CONTENT,
+  },
 ];

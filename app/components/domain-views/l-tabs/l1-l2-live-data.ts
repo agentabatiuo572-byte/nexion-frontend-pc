@@ -82,6 +82,7 @@ export function canAccessBiReportType(
   containsPii = false,
 ): boolean {
   const normalized = reportType.trim().toUpperCase();
+  if (normalized === "CLIENT_DOWNLOADS") return authorities.includes("bi_l7_write");
   if (normalized === "FINANCE_AGG" && containsPii) {
     return role?.toLowerCase() === "superadmin" || authorities.includes("bi_l3_export_detail");
   }
@@ -98,6 +99,7 @@ export function canAccessBiReportType(
 }
 
 export function canExportBiReports(role: string | undefined, authorities: readonly string[], moduleCode = "L5"): boolean {
+  if (moduleCode === "L7") return authorities.includes("bi_l7_write");
   if (role?.toLowerCase() === "superadmin") return true;
   if (moduleCode === "L5") return allowedAggregateExportOptions(role, authorities).length > 0;
   const required = ({

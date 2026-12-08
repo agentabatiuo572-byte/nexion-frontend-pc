@@ -264,6 +264,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "L4", name: "设备、任务与团队报表", path: "/analytics/operations", prdAnchor: "L4", batch: "V4", status: "flagship" },
       { id: "L5", name: "数据导出与监管报告", path: "/analytics/export", prdAnchor: "L5", batch: "V4", status: "flagship" },
       { id: "L6", name: "用户行为热力图", path: "/analytics/behavior-heatmap", prdAnchor: "L6", batch: "V4", status: "flagship" },
+      { id: "L7", name: "客户端与下载统计", path: "/analytics/client-downloads", prdAnchor: "L7", batch: "V4", status: "flagship" },
     ],
   },
   {
@@ -534,6 +535,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
         && (item.id !== "B5" || canReadB5)
         && (item.id !== "B6" || canReadB6)
         && (item.id !== "L5" || canReadL5)
+        && (item.id !== "L7" || explicit !== undefined && snapshot.authorities?.includes("bi_l7_read"))
         && (item.id !== "C7" || snapshot.authorities?.includes("user_c7_read"))
         && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReadOwnPerformanceExports))
       .flatMap((item) => {
@@ -627,6 +629,7 @@ export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals",
   "/network/leadership-pool",
   "/analytics/funnel-cohort",
   "/analytics/export",
+  "/analytics/client-downloads",
   "/emergency/geo-block",
   "/emergency/sop",
   "/content/nova",

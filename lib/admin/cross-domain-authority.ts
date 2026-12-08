@@ -4,6 +4,7 @@ const READ_AUTHORITY_BY_PATH = {
   "/overview/dual-ledger": "overview_b1_read",
   "/overview/risk-radar": "overview_b5_read",
   "/analytics/funnel-cohort": "bi_l2_read",
+  "/analytics/client-downloads": "bi_l7_read",
   "/growth/phase": "growth_h1_read",
   "/platform/events": "platform_a4_read",
   "/overview/funnel": "overview_b3_read",
