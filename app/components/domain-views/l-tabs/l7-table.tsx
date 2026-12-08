@@ -3,12 +3,13 @@
 /**
  * L7「客户端与下载统计」明细表（分组表头 15 列 + 前端分页 10/20/50）。
  * - 新的日期在上，翻页不重读（ST-09、ST-13）。
- * - 开始统计前（null 且非官网失败）显示斜纹「—」；覆盖后无事件显示弱化 0。
- * - 官网组读取失败（websiteStatus === "UNAVAILABLE"）时，官网三列留空，不显示 0 也不显示「—」。
+ * - 开始统计前显示斜纹「—」（优先于读取失败）；覆盖后无事件显示弱化 0。
+ * - 官网组读取失败时，该行官网三列合成一格写「读取失败」（弱红），表头旁加「读取失败」标签；尚未同步时合成一格写「尚未同步」（弱灰）。
  * - 同条件刷新失败时由父级传 hidePager 隐藏分页控件（ST-13）。
  */
 import { useMemo } from "react";
 import { Pager } from "@/app/components/rd";
+import type { L7WebsiteCoverage } from "@/lib/admin/l7-contract";
 import { fmtNum } from "@/lib/format";
 import {
   formatInstantInZone,
@@ -52,8 +53,15 @@ function PreStartCell({ groupStart }: { groupStart?: boolean }) {
   );
 }
 
-function UnavailWebsiteCell({ groupStart }: { groupStart?: boolean }) {
-  return <td className={groupStart ? "l7-n l7-g l7-unavail" : "l7-n l7-unavail"} aria-label="官网数据读取失败" />;
+function WebsiteStatusCell({ kind }: { kind: "unavailable" | "not-yet-synced" }) {
+  return (
+    <td
+      colSpan={3}
+      className={kind === "unavailable" ? "l7-g l7-web-fail" : "l7-g l7-web-pending"}
+    >
+      {kind === "unavailable" ? "读取失败" : "尚未同步"}
+    </td>
+  );
 }
 
 function DateCell({
@@ -106,7 +114,7 @@ export function L7DetailTable({
   today,
   asOf,
   timezone,
-  websiteStatus,
+  websiteCoverage,
   page,
   pageSize,
   hidePager,
@@ -119,7 +127,7 @@ export function L7DetailTable({
   today: string;
   asOf: string;
   timezone: string;
-  websiteStatus: "OK" | "UNAVAILABLE";
+  websiteCoverage: L7WebsiteCoverage;
   page: number;
   pageSize: number;
   hidePager?: boolean;
@@ -130,6 +138,9 @@ export function L7DetailTable({
   const tableTitle = L7_TABLE_TITLE[granularity];
   const asOfInfo = formatInstantInZone(asOf, timezone);
   const asOfClock = asOfInfo?.clock ?? null;
+  const hasWebsiteUnavailable =
+    websiteCoverage.totals === "unavailable" ||
+    rows.some((row) => websiteCoverage.rows[row.from] === "unavailable");
 
   // 接口按时间正序，明细表新的日期在上（倒序切片）
   const ordered = useMemo(() => [...rows].reverse(), [rows]);
@@ -187,11 +198,12 @@ export function L7DetailTable({
             <thead>
               <tr className="l7-h1">
                 <th rowSpan={2} className="l7-l">{granularity === "day" ? "日期" : "周期"}</th>
-                <th colSpan={3} className="l7-grp l7-g">
+                <th colSpan={3} className="l7-grp">
                   H5 下载点击<span className="l7-u">人</span>
                 </th>
                 <th colSpan={3} className="l7-grp l7-g">
                   官网下载点击<span className="l7-u">次</span>
+                  {hasWebsiteUnavailable && <span className="l7-grp-fail">读取失败</span>}
                 </th>
                 <th colSpan={2} className="l7-grp l7-g">
                   App 首次打开<span className="l7-u">台</span>
@@ -201,7 +213,7 @@ export function L7DetailTable({
                 </th>
               </tr>
               <tr className="l7-h2">
-                <th className="l7-n l7-g"><i className="l7-sw" style={{ background: L7_SLOT.ios }} aria-hidden />iOS</th>
+                <th className="l7-n"><i className="l7-sw" style={{ background: L7_SLOT.ios }} aria-hidden />iOS</th>
                 <th className="l7-n"><i className="l7-sw" style={{ background: L7_SLOT.android }} aria-hidden />Android</th>
                 <th className="l7-n"><i className="l7-sw" style={{ background: L7_SLOT.official }} aria-hidden />去官网</th>
 
@@ -231,6 +243,7 @@ export function L7DetailTable({
                 const rowClass = weekEdge ? "l7-r-day l7-wk-edge" : "l7-r-day";
                 const h5 = row.h5Clicks;
                 const web = row.websiteClicks;
+                const webState = websiteCoverage.rows[row.from] ?? (web ? "counted" : "before-start");
                 const fo = row.firstOpens;
                 const reg = row.registrations;
 
@@ -246,30 +259,26 @@ export function L7DetailTable({
 
                     {h5 ? (
                       <>
-                        <NumCell value={h5.ios} groupStart />
+                        <NumCell value={h5.ios} />
                         <NumCell value={h5.android} />
                         <NumCell value={h5.official} />
                       </>
                     ) : (
                       <>
-                        <PreStartCell groupStart />
+                        <PreStartCell />
                         <PreStartCell />
                         <PreStartCell />
                       </>
                     )}
 
-                    {websiteStatus === "UNAVAILABLE" ? (
-                      <>
-                        <UnavailWebsiteCell groupStart />
-                        <UnavailWebsiteCell />
-                        <UnavailWebsiteCell />
-                      </>
-                    ) : web ? (
+                    {webState === "counted" && web ? (
                       <>
                         <NumCell value={web.ios} groupStart />
                         <NumCell value={web.android} />
                         <NumCell value={web.webApp} />
                       </>
+                    ) : webState === "unavailable" || webState === "not-yet-synced" ? (
+                      <WebsiteStatusCell kind={webState} />
                     ) : (
                       <>
                         <PreStartCell groupStart />

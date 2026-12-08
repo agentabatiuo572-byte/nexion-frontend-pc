@@ -1087,7 +1087,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       <Stat icon={LockKeyhole} tone="role-3" label="含隐私任务" value={String(L5_STATS.sensitive)} unit="份"
         explain="文件里有用户编码这类个人信息（资金明细、团队关系明细）。系统开放完整导出后，只有超级管理员能选完整，其他角色导出的都是脱敏的。" />
       <Stat icon={Files} tone="role-other" label="累计导出任务" value={String(L5_STATS.total)} unit="份"
-        explain="六类导出任务的总数，不分谁创建的；不含 8 类账单直接下载（那个不进任务列表）。" />
+        explain="七类导出任务的总数，不分谁创建的；不含 8 类账单直接下载（那个不进任务列表）。" />
     </StatBand>
   );
 

@@ -144,7 +144,7 @@ export function describeL7Range(from: string, to: string, today: string, timezon
   const includesToday = to === today;
   const isDefault30d = includesToday && days === 30;
   const spanLabel = isDefault30d ? "近 30 天" : days > 0 ? `共 ${days} 天` : `${from} 至 ${to}`;
-  const parts = [spanLabel, l7ZoneLabel(timezone), includesToday ? "含今天" : "含结束日"];
+  const parts = [spanLabel, l7ZoneLabel(timezone), includesToday ? "含今天" : "含结束日", "最长 366 天"];
   return {
     summary: parts.join(" · "),
     isDefault30d,

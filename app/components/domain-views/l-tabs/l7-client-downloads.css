@@ -30,6 +30,10 @@
   font-weight: var(--rd-weight-semibold);
 }
 
+.l7-head-note {
+  color: var(--rd-ink-3);
+}
+
 /* ───── 导出待确认条与回执 ───── */
 .l7-export-notices {
   display: flex;
@@ -41,6 +45,10 @@
   color: var(--rd-ink-3);
   font-size: var(--rd-text-note);
   line-height: var(--rd-lh-note);
+}
+
+.l7-pending-tech {
+  margin-top: var(--rd-space-2);
 }
 
 .l7-notice-link {
@@ -221,6 +229,28 @@
   min-height: 216px;
 }
 
+.l7-gc-sync {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  padding: var(--rd-space-3) var(--rd-space-5) 0;
+}
+
+.l7-gc-sync-main {
+  font-size: var(--rd-text-subhero);
+  line-height: var(--rd-lh-subhero);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--rd-ink-zero);
+}
+
+.l7-gc-sync-sub {
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+
 /* ───── 卡片数值行 ───── */
 .l7-gc-kv {
   display: grid;
@@ -306,9 +336,11 @@
 }
 
 .l7-kv-tot {
-  padding-right: var(--rd-space-3);
-  margin-right: var(--rd-space-1);
-  border-right: 1px solid var(--rd-border);
+  margin: -6px 0 -6px calc(-1 * var(--rd-space-2));
+  padding: 6px var(--rd-space-2);
+  border: 0;
+  border-radius: var(--rd-radius-control);
+  background: var(--rd-surface-subtle);
 }
 
 .l7-kv-tot .l7-kv-k {
@@ -336,6 +368,13 @@
   height: 100%;
 }
 
+.l7-dist-single {
+  margin: var(--rd-space-3) var(--rd-space-5) 0;
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
 /* ───── 趋势图舱（第 2 层无框） ───── */
 .l7-gc-ch {
   margin: var(--rd-space-3);
@@ -346,16 +385,19 @@
   border: 0;
 }
 
+.l7-gc-ch-collapsed {
+  padding: 10px var(--rd-space-4);
+  min-height: 38px;
+  display: flex;
+  align-items: center;
+}
+
 .l7-ch-empty {
   margin: 0;
-  min-height: 144px;
-  display: grid;
-  place-items: center;
-  padding-inline: var(--rd-space-4);
   color: var(--rd-ink-3);
-  font-size: var(--rd-text-aux);
-  line-height: var(--rd-lh-aux);
-  text-align: center;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  text-align: left;
 }
 
 .l7-ch {
@@ -678,6 +720,10 @@
 }
 
 .l7-table th.l7-l {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  background: var(--rd-surface);
   text-align: left;
   padding-left: var(--rd-space-3);
 }
@@ -689,6 +735,10 @@
 .l7-table thead tr.l7-h1 th[rowspan] {
   box-shadow: inset 0 -1px 0 var(--rd-border-strong);
   padding-bottom: 9px;
+}
+
+.l7-table thead tr.l7-h1 th.l7-l[rowspan] {
+  box-shadow: inset -1px 0 0 var(--rd-border), inset 0 -1px 0 var(--rd-border-strong);
 }
 
 .l7-table thead tr.l7-h2 th {
@@ -716,6 +766,17 @@
   border-radius: var(--rd-r-pill);
   background: var(--rd-surface-subtle);
   color: var(--rd-ink-2);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.l7-table th.l7-grp .l7-grp-fail {
+  margin-left: 6px;
+  padding: 0 6px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-rose-soft);
+  color: var(--rd-rose);
   font-size: var(--rd-text-axis);
   line-height: var(--rd-lh-axis);
   font-weight: var(--rd-weight-semibold);
@@ -770,11 +831,27 @@
   text-align: center;
 }
 
+.l7-table td.l7-web-fail {
+  color: var(--rd-rose);
+  font-weight: var(--rd-weight-regular);
+  text-align: center;
+}
+
+.l7-table td.l7-web-pending {
+  color: var(--rd-ink-3);
+  font-weight: var(--rd-weight-regular);
+  text-align: center;
+}
+
 .l7-table td.l7-tot {
   font-weight: 700;
 }
 
 .l7-table td.l7-dt {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  background: var(--rd-surface);
   white-space: nowrap;
   padding-left: var(--rd-space-3);
 }
@@ -813,6 +890,10 @@
   box-shadow: inset 0 -1px 0 var(--rd-border);
 }
 
+.l7-table tr.l7-r-day td.l7-dt {
+  box-shadow: inset -1px 0 0 var(--rd-border), inset 0 -1px 0 var(--rd-border);
+}
+
 .l7-table tr.l7-r-day td.l7-g {
   box-shadow: inset 1px 0 0 var(--rd-border), inset 0 -1px 0 var(--rd-border);
 }
@@ -821,12 +902,20 @@
   box-shadow: inset 0 -1px 0 var(--rd-border-strong);
 }
 
+.l7-table tr.l7-r-day.l7-wk-edge td.l7-dt {
+  box-shadow: inset -1px 0 0 var(--rd-border), inset 0 -1px 0 var(--rd-border-strong);
+}
+
 .l7-table tr.l7-r-day.l7-wk-edge td.l7-g {
   box-shadow: inset 1px 0 0 var(--rd-border), inset 0 -1px 0 var(--rd-border-strong);
 }
 
 .l7-table tbody tr.l7-r-day:last-child td {
   box-shadow: none;
+}
+
+.l7-table tbody tr.l7-r-day:last-child td.l7-dt {
+  box-shadow: inset -1px 0 0 var(--rd-border);
 }
 
 .l7-table tbody tr.l7-r-day:last-child td.l7-g {

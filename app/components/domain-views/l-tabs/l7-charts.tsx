@@ -6,6 +6,7 @@
  * 全是 0、尚未开始或只有 1 个有效点时不画图，用一句结论代替（DP-62 / ST-64）。
  */
 import { useId, useMemo, useRef, useState } from "react";
+import type { L7WebsiteCoverageState } from "@/lib/admin/l7-contract";
 import { fmtNum } from "@/lib/format";
 import {
   formatAxisTick,
@@ -32,10 +33,21 @@ export interface L7DistSegment {
   color: string;
 }
 
-/** 构成分布条：非零段最小宽 4px；总和为 0 时不画。 */
-export function L7DistBar({ segments, label }: { segments: readonly L7DistSegment[]; label: string }) {
+/** 构成分布条：非零段最小宽 4px；总和为 0 时不画；传 singleCategoryText 且仅一类非零时不画条改写一句结论（DP-62 / ST-64）。 */
+export function L7DistBar({
+  segments,
+  label,
+  singleCategoryText,
+}: {
+  segments: readonly L7DistSegment[];
+  label: string;
+  singleCategoryText?: (segment: L7DistSegment) => string;
+}) {
   const active = segments.filter((seg) => seg.value > 0);
   if (active.length === 0) return null;
+  if (active.length === 1 && singleCategoryText) {
+    return <p className="l7-dist-single">{singleCategoryText(active[0])}</p>;
+  }
   return (
     <div
       className="l7-dist"
@@ -114,6 +126,7 @@ export function L7LineChart({
   rows,
   series,
   values,
+  nullReasons,
   granularity,
   today,
   sinceDate,
@@ -123,8 +136,10 @@ export function L7LineChart({
 }: {
   rows: readonly L7Row[];
   series: readonly L7SeriesDef[];
-  /** 与 rows 等长；每项为各 series 的值数组，开始统计前为 null。 */
+  /** 与 rows 等长；每项为各 series 的值数组，开始统计前或尚未同步为 null。 */
   values: readonly (readonly number[] | null)[];
+  /** 与 rows 等长；values[i] 为 null 时的覆盖分类，用于区分开始统计前与尚未同步。 */
+  nullReasons?: readonly (L7WebsiteCoverageState | undefined)[];
   granularity: L7Granularity;
   today: string;
   sinceDate: string | null;
@@ -156,20 +171,26 @@ export function L7LineChart({
     return { validIndices, maxVal };
   }, [values]);
 
-  // DP-62 / ST-64：无有效点、全 0、或仅有 1 个有效点时不画图，用一句话代替
+  // DP-62 / ST-64：无有效点、全 0、或仅有 1 个有效点时不画图，收成一行安静的说明
   if (stats.validIndices.length === 0) {
+    const hasNotYetSynced = nullReasons?.some((r) => r === "not-yet-synced");
     return (
-      <div className="l7-gc-ch">
+      <div className="l7-gc-ch l7-gc-ch-collapsed">
         <p className="l7-ch-empty">
-          {sinceDate ? `从 ${sinceDate} 开始统计，所选日期范围内暂无统计数据。` : `${groupName}尚未开始统计，暂无趋势数据。`}
+          {hasNotYetSynced
+            ? "所选时段官网数据尚未同步，暂无趋势数据。"
+            : sinceDate
+              ? `从 ${sinceDate} 开始统计，所选日期范围内暂无统计数据。`
+              : `${groupName}尚未开始统计，暂无趋势数据。`}
         </p>
       </div>
     );
   }
   if (stats.maxVal === 0) {
+    const leadSpace = /^[A-Za-z0-9]/.test(groupName) ? " " : "";
     return (
-      <div className="l7-gc-ch">
-        <p className="l7-ch-empty">所选时段内没有{groupName}记录（全部为 0）。</p>
+      <div className="l7-gc-ch l7-gc-ch-collapsed">
+        <p className="l7-ch-empty">{`所选时段内没有${leadSpace}${groupName}记录（全部为 0）。`}</p>
       </div>
     );
   }
@@ -177,7 +198,7 @@ export function L7LineChart({
     const onlyIdx = stats.validIndices[0];
     const onlyLabel = formatRowPeriod(rows[onlyIdx], granularity, showYear);
     return (
-      <div className="l7-gc-ch">
+      <div className="l7-gc-ch l7-gc-ch-collapsed">
         <p className="l7-ch-empty">所选范围内仅有 1 个有效时段（{onlyLabel}），不足以绘制趋势图。</p>
       </div>
     );
@@ -185,8 +206,13 @@ export function L7LineChart({
 
   const maxY = niceAxisMax(stats.maxVal);
   const midY = Math.round(maxY / 2);
-  const firstValid = stats.validIndices[0];
-  const naWidthPct = firstValid > 0 ? (firstValid / count) * 100 : 0;
+  let leadingBeforeStart = 0;
+  for (let i = 0; i < count; i++) {
+    if (values[i] !== null) break;
+    if (nullReasons && nullReasons[i] && nullReasons[i] !== "before-start") break;
+    leadingBeforeStart = i + 1;
+  }
+  const naWidthPct = leadingBeforeStart > 0 ? (leadingBeforeStart / count) * 100 : 0;
 
   // 为每条线构造连续段（中间若出现 null 自动断线）
   const polylines = series.map((s, sIdx) => {
@@ -227,7 +253,8 @@ export function L7LineChart({
 
   const hoveredRow = hoverIdx !== null ? rows[hoverIdx] : null;
   const hoveredVal = hoverIdx !== null ? values[hoverIdx] : null;
-  const hoveredPartial = hoveredRow !== null && isCurrentPeriod(hoveredRow, today) && partialClock;
+  const hoveredNullReason = hoverIdx !== null ? nullReasons?.[hoverIdx] : undefined;
+  const hoveredPartial = hoveredRow !== null && hoveredVal !== null && isCurrentPeriod(hoveredRow, today) && partialClock;
 
   return (
     <div className="l7-gc-ch">
@@ -316,7 +343,13 @@ export function L7LineChart({
                   {hoveredPartial ? ` · 截至 ${partialClock}` : ""}
                 </div>
                 {!hoveredVal ? (
-                  <div className="l7-tt-na">开始统计前，没有数</div>
+                  <div className="l7-tt-na">
+                    {hoveredNullReason === "not-yet-synced"
+                      ? "尚未同步"
+                      : hoveredNullReason === "unavailable"
+                        ? "读取失败"
+                        : "开始统计前，没有数"}
+                  </div>
                 ) : (
                   series.map((s, sIdx) => (
                     <div key={s.key} className="l7-tt-r">
@@ -371,10 +404,10 @@ export function L7StackedBarChart({
     return max;
   }, [rows]);
 
-  // DP-62 / ST-64：全 0 或只有 1 个时段时不画图
+  // DP-62 / ST-64：全 0 或只有 1 个时段时不画图，收成一行安静的说明
   if (count === 0 || maxTotal === 0) {
     return (
-      <div className="l7-gc-ch">
+      <div className="l7-gc-ch l7-gc-ch-collapsed">
         <p className="l7-ch-empty">所选时段内没有注册记录（全部为 0）。</p>
       </div>
     );
@@ -382,7 +415,7 @@ export function L7StackedBarChart({
   if (count === 1) {
     const onlyLabel = formatRowPeriod(rows[0], granularity, showYear);
     return (
-      <div className="l7-gc-ch">
+      <div className="l7-gc-ch l7-gc-ch-collapsed">
         <p className="l7-ch-empty">所选范围内仅有 1 个时段（{onlyLabel}），不足以绘制趋势图。</p>
       </div>
     );

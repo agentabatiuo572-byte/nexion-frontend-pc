@@ -4,9 +4,10 @@
  * L7「客户端与下载统计」（/analytics/client-downloads）。
  * 视觉契约：proto/l7.html（用户 2026-12-08 首看通过）。
  */
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { AppWindow, Download, Globe, LayoutGrid, RefreshCw, Smartphone, UserPlus } from "lucide-react";
 import { BlockState, Button, Explain, Input, Notice, PageHeader, Panel, Segments } from "@/app/components/rd";
+import { validateL7DateRange, type L7WebsiteCoverage } from "@/lib/admin/l7-contract";
 import type { PageGuideContent } from "@/lib/admin/page-guides";
 import { fmtNum } from "@/lib/format";
 import { useReach } from "@/lib/nav/use-reach";
@@ -165,11 +166,13 @@ function exportDisabledReason(
 
 function L7CardsGrid({
   data,
+  websiteCoverage,
   today,
   refreshing,
   onRetry,
 }: {
   data: L7ClientDownloadsData;
+  websiteCoverage: L7WebsiteCoverage;
   today: string;
   refreshing?: boolean;
   onRetry: () => void;
@@ -183,6 +186,7 @@ function L7CardsGrid({
   const webValues = rows.map((r) =>
     r.websiteClicks ? [r.websiteClicks.ios, r.websiteClicks.android, r.websiteClicks.webApp] : null,
   );
+  const webNullReasons = rows.map((r) => websiteCoverage.rows[r.from]);
   const foValues = rows.map((r) => (r.firstOpens ? [r.firstOpens.ios, r.firstOpens.android] : null));
 
   const regOtherTotal = totals.registrations.appUnknown + totals.registrations.unknown;
@@ -261,9 +265,9 @@ function L7CardsGrid({
               }
             />
           }
-          rightHint={website.status === "OK" && webCoveredClock ? `截至 ${webCoveredClock}` : undefined}
+          rightHint={websiteCoverage.totals === "counted" && webCoveredClock ? `截至 ${webCoveredClock}` : undefined}
         />
-        {website.status === "UNAVAILABLE" ? (
+        {websiteCoverage.totals === "unavailable" ? (
           <div className="l7-gc-fail">
             <BlockState
               state="error"
@@ -274,6 +278,27 @@ function L7CardsGrid({
               retryKey="l7-website"
             />
           </div>
+        ) : websiteCoverage.totals === "not-yet-synced" ? (
+          <>
+            <div className="l7-gc-sync">
+              <span className="l7-gc-sync-main">尚未同步</span>
+              <span className="l7-gc-sync-sub">
+                {webCoveredClock ? `官网数据截至 ${webCoveredClock}` : "官网数据尚未同步到所选时段"}
+              </span>
+            </div>
+            <L7LineChart
+              rows={rows}
+              series={WEB_SERIES}
+              values={webValues}
+              nullReasons={webNullReasons}
+              granularity={granularity}
+              today={today}
+              sinceDate={since.websiteClicks}
+              partialClock={webCoveredClock}
+              groupName="官网下载点击"
+              ariaLabel="官网下载点击趋势"
+            />
+          </>
         ) : (
           <>
             <div className="l7-gc-kv">
@@ -295,6 +320,7 @@ function L7CardsGrid({
               rows={rows}
               series={WEB_SERIES}
               values={webValues}
+              nullReasons={webNullReasons}
               granularity={granularity}
               today={today}
               sinceDate={since.websiteClicks}
@@ -383,6 +409,17 @@ function L7CardsGrid({
             { key: "h5", label: "H5", value: totals.registrations.h5, color: L7_SLOT.h5 },
             { key: "other", label: "其他", value: regOtherTotal, color: L7_SLOT.appUnknown },
           ]}
+          singleCategoryText={(seg) => {
+            const name =
+              seg.key === "other"
+                ? totals.registrations.appUnknown > 0 && totals.registrations.unknown === 0
+                  ? "App（系统未知）"
+                  : totals.registrations.unknown > 0 && totals.registrations.appUnknown === 0
+                    ? "来源未知"
+                    : "其他"
+                : seg.label;
+            return `本期新注册都来自 ${name}`;
+          }}
         />
         <L7StackedBarChart
           rows={rows}
@@ -420,6 +457,8 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
     canReachL5,
     pendingExport,
     exportReceipt,
+    exportFailure,
+    canReleasePending,
     checkingPending,
     retryingPending,
     onGranularityChange,
@@ -434,7 +473,9 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
     onOpenExport,
     onCheckPending,
     onRetryPending,
+    onReleasePending,
     onDismissReceipt,
+    onDismissExportFailure,
     overlays,
   } = props;
 
@@ -443,7 +484,14 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
   const asOfClock = body.kind === "ready" ? formatInstantInZone(body.data.asOf, activeZone)?.clock ?? null : null;
   const rangeInfo = describeL7Range(appliedFrom, appliedTo, today, activeZone);
   const draftChanged = draftFrom !== appliedFrom || draftTo !== appliedTo;
-  const isDefaultFilters = granularity === "day" && rangeInfo.isDefault30d && !draftChanged && !dateError;
+  const draftValidationError = validateL7DateRange(draftFrom, draftTo, today);
+  const [dateTouched, setDateTouched] = useState(() => Boolean(draftValidationError));
+  useEffect(() => {
+    if (!draftValidationError) setDateTouched(false);
+  }, [draftValidationError]);
+  const visibleDateError = (dateTouched ? draftValidationError : null) ?? dateError ?? null;
+  const applyBusy = body.kind === "loading" || Boolean(refreshing);
+  const isDefaultFilters = granularity === "day" && rangeInfo.isDefault30d && !draftChanged && !draftValidationError && !dateError;
   const expDisabled = exportDisabledReason(body, refreshing, pendingExport);
 
   return (
@@ -454,10 +502,16 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
         title={title}
         summary={summary}
         guideContent={L7_PAGE_GUIDE}
-        readOnly={canExport ? undefined : "你只能查看；导出需要「客户端与下载统计-导出」权限"}
+        readOnly={
+          !canExport
+            ? "你只能查看；导出需要「客户端与下载统计-导出」权限"
+            : body.kind === "error" && !pendingExport
+              ? <span className="l7-head-note">数据加载成功后才能导出</span>
+              : undefined
+        }
         meta={
           <span className="l7-meta">
-            {asOfClock ? (
+            {asOfClock && (
               <span className="l7-asof-t">
                 数据截至 <b>{asOfClock}</b>
                 <Explain
@@ -472,8 +526,6 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                   }
                 />
               </span>
-            ) : (
-              <span className="l7-asof-t" aria-label="还没有加载到数据">—</span>
             )}
             <Button
               size="sm"
@@ -502,14 +554,18 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
 
       <L7ExportNotices
         pendingExport={pendingExport}
-        exportReceipt={exportReceipt?.source === "submit" ? exportReceipt : undefined}
+        exportReceipt={exportReceipt}
+        exportFailure={exportFailure}
         canExport={canExport}
         canReachL5={canReachL5}
+        canReleasePending={canReleasePending}
         checkingPending={checkingPending}
         retryingPending={retryingPending}
         onCheckPending={onCheckPending}
         onRetryPending={onRetryPending}
+        onReleasePending={onReleasePending}
         onDismissReceipt={onDismissReceipt}
+        onDismissExportFailure={onDismissExportFailure}
       />
 
       {/* 查询条：加载、失败、刷新失败时始终保留（ST-15） */}
@@ -532,10 +588,19 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                 aria-label="开始日期"
                 value={draftFrom}
                 max={today}
-                aria-invalid={dateError ? true : undefined}
+                aria-invalid={visibleDateError ? true : undefined}
                 onChange={(e) => onDraftFromChange(e.target.value)}
+                onBlur={() => {
+                  if (draftValidationError) setDateTouched(true);
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") onApplyDate();
+                  if (e.key === "Enter") {
+                    if (draftValidationError) {
+                      setDateTouched(true);
+                      return;
+                    }
+                    if (!applyBusy) onApplyDate();
+                  }
                 }}
               />
               <span className="l7-date-sep" aria-hidden>至</span>
@@ -544,23 +609,44 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                 aria-label="结束日期"
                 value={draftTo}
                 max={today}
-                aria-invalid={dateError ? true : undefined}
+                aria-invalid={visibleDateError ? true : undefined}
                 onChange={(e) => onDraftToChange(e.target.value)}
+                onBlur={() => {
+                  if (draftValidationError) setDateTouched(true);
+                }}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") onApplyDate();
+                  if (e.key === "Enter") {
+                    if (draftValidationError) {
+                      setDateTouched(true);
+                      return;
+                    }
+                    if (!applyBusy) onApplyDate();
+                  }
                 }}
               />
-              <Button size="sm" variant="primary" disabled={body.kind === "loading" || refreshing} onClick={onApplyDate}>
+              <Button
+                size="sm"
+                variant="primary"
+                disabled={applyBusy}
+                disabledReason={draftValidationError ?? undefined}
+                onBlockedClick={() => setDateTouched(true)}
+                onClick={() => {
+                  if (!draftValidationError) onApplyDate();
+                }}
+              >
                 应用
               </Button>
-              {draftChanged && !dateError && <span className="l7-unapplied">条件未应用</span>}
+              {draftChanged && !draftValidationError && !dateError && <span className="l7-unapplied">条件未应用</span>}
             </div>
             <span className="l7-range">{rangeInfo.summary}</span>
             <Button
               size="sm"
               variant="ghost"
               disabledReason={isDefaultFilters ? "已经是默认条件（按日、近 30 天）" : undefined}
-              onClick={onClearFilters}
+              onClick={() => {
+                setDateTouched(false);
+                onClearFilters();
+              }}
             >
               清除筛选
             </Button>
@@ -571,9 +657,9 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
           </span>
         </div>
 
-        {dateError && (
+        {visibleDateError && (
           <p className="l7-date-error" role="alert">
-            {`${dateError}。这次没有查询。`}
+            {visibleDateError}
           </p>
         )}
       </div>
@@ -615,6 +701,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
         <>
           <L7CardsGrid
             data={body.data}
+            websiteCoverage={body.websiteCoverage}
             today={today}
             refreshing={refreshing}
             onRetry={onRetry}
@@ -625,7 +712,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
             today={today}
             asOf={body.data.asOf}
             timezone={body.data.timezone}
-            websiteStatus={body.data.website.status}
+            websiteCoverage={body.websiteCoverage}
             page={page}
             pageSize={pageSize}
             hidePager={Boolean(body.refreshFailed)}
