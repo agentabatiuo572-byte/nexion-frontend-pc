@@ -178,7 +178,8 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d2-rule-pill i { width: 1px; height: 12px; background: var(--rd-border-strong); flex: none; }
 
 /* 分段统计带（archetype-list.html .band / .gtab）：16px 外卡内铺满 2–4 格，无方形图标贴片 */
-.d-band-panel { padding: 0; overflow: hidden; }
+.d-band-panel,
+.ddom .rd-panel.d-band-panel { padding: 0; overflow: hidden; }
 .d-band { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; min-width: 0; }
 .d-band[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .d-band[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }

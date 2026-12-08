@@ -9,6 +9,7 @@
  */
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
 import { Explain } from "@/app/components/rd";
+import "../d-domain.css";
 
 export type BandTone = "warn" | "danger" | "progress" | "done" | "ok" | "all" | "neutral";
 
@@ -119,7 +120,7 @@ export function DListBand({
                 aria-label={item.valueAriaLabel}
               >
                 <b>{item.value}</b>
-                {showUnit && <span>{item.unit}</span>}
+                {showUnit && <>{" "}<span>{item.unit}</span></>}
               </div>
               {item.sub && <div className="d-gtab-s">{item.sub}</div>}
             </div>

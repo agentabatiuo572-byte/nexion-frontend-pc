@@ -1012,8 +1012,8 @@ export function D4Ledger({ ctx }: { ctx: DCtx }) {
           {balanceAssets.length > 0 && <Panel title="区间期初与期末"
             sub="期初取开始时间前最后一笔已结算余额，区间无新流水时期末沿用期初">
             <Facts>{balanceAssets.map((asset) => <Fragment key={asset}>
-              <Fact k={`${unit(asset)} 期初余额`}>{running.openingBalances[asset] === undefined ? <span className="rd-weak">—</span> : `${amountText(running.openingBalances[asset])} ${unit(asset)}`}</Fact>
-              <Fact k={`${unit(asset)} 期末余额`}>{running.closingBalances[asset] === undefined ? <span className="rd-weak">—</span> : `${amountText(running.closingBalances[asset])} ${unit(asset)}`}</Fact>
+              <Fact k={`${unit(asset)} 期初余额`}>{running.openingBalances[asset] === undefined ? <span className="rd-weak">—</span> : fixedMoneyCell(running.openingBalances[asset], asset)}</Fact>
+              <Fact k={`${unit(asset)} 期末余额`}>{running.closingBalances[asset] === undefined ? <span className="rd-weak">—</span> : fixedMoneyCell(running.closingBalances[asset], asset)}</Fact>
             </Fragment>)}</Facts>
           </Panel>}
           <Panel flush title="余额核对" sub={[
