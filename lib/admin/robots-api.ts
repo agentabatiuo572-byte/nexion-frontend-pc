@@ -190,9 +190,10 @@ const device = shape({
   deviceId: id, instanceNo: text, skuId: text, productName: text, phoneDevice: boolean, purchasedAt: date, status: text,
   slotState: oneOf("ACTIVE", "INVENTORY", "STOPPED"), dailyUsdt: decimal, dailyUvt: decimal, totalUsdt: decimal, totalUvt: decimal,
 });
+const bankFields = { bankCode: optional(text), bankName: optional(text) };
 const withdrawalFields = {
   withdrawalNo: text, rail: oneOf("USDT", "BANK"), network: optional(text), address: optional(text),
-  accountName: optional(text), accountNo: optional(text), amountUsdt: decimal, feeUsdt: decimal, feeUvt: decimal,
+  accountName: optional(text), accountNo: optional(text), ...bankFields, amountUsdt: decimal, feeUsdt: decimal, feeUvt: decimal,
   status: oneOf("REVIEWING", "ARRIVED", "RETURNED"), submittedAt: instant, finishedAt: optional(instant),
 };
 const withdrawal = shape(withdrawalFields);
@@ -206,11 +207,14 @@ const ambassadorApplication = shape({
   bucket: oneOf("venue", "kol", "print", "dev"), materialState: oneOf("NOT_SUBMITTED", "PENDING", "NEEDS_MORE", "PASSED"),
   submittedAt: instant, status: oneOf("PENDING", "APPROVED", "REJECTED"), decidedAt: optional(instant), decidedBy: optional(decidedBy),
 });
+const nonEmptyText = guard((value): value is string => isText(value) && value.trim().length > 0);
+const robotBank = shape({ code: nonEmptyText, name: nonEmptyText });
 const robotOptions = shape({
   supportAgents: list(supportAgent),
   products: list(shape({ skuId: text, name: text, phoneDevice: boolean, priceUsdt: decimal, dailyUsdt: decimal, dailyUvt: decimal })),
   tags: list(tag),
   payoutNetworks: list(network),
+  banks: optional(list(robotBank)),
 });
 
 const robotPage = shape({ total: count, pageNum: positiveInt, pageSize, records: list(robotRow), phoneNoticeCount: count });
@@ -269,7 +273,7 @@ export function isRobotOrderRefundable(value: Pick<RobotOrder, "source" | "statu
 const order = refine(orderShape, (value) => !value.refundable || (value.source === "PURCHASE" && value.status === "PAID"));
 const payoutAccounts = shape({
   addresses: list(shape({ network, address: text, effectiveAt: instant, inUse: boolean })),
-  bankCard: nullable(shape({ accountName: text, accountNo: text, effectiveAt: instant, inUse: boolean })),
+  bankCard: nullable(shape({ accountName: text, accountNo: text, ...bankFields, effectiveAt: instant, inUse: boolean })),
 });
 const ambassadorApplications = shape({ records: list(ambassadorApplication) });
 
@@ -289,6 +293,7 @@ export type Device = Output<typeof device>;
 export type Withdrawal = Output<typeof withdrawal>;
 export type RobotPendingWithdrawal = Output<typeof pendingWithdrawal>;
 export type AmbassadorApplication = Output<typeof ambassadorApplication>;
+export type RobotBank = Output<typeof robotBank>;
 export type RobotOptions = Output<typeof robotOptions>;
 export type RobotPendingCounts = Output<typeof pendingCounts>;
 export type RobotListResult = Output<typeof robotPage>;
@@ -363,7 +368,7 @@ export type RobotBackfillRequest = RobotOperationNote & { days: number };
 export type RobotSponsorRequest = RobotOperationNote & { sponsorUserId: number | null };
 export type RobotTeamLegRequest = RobotOperationNote & { memberUserId: number; leg: RobotTeamLeg };
 export type RobotPayoutAddressRequest = RobotOperationNote & { address: string };
-export type RobotBankCardRequest = RobotOperationNote & { accountName: string; accountNo: string };
+export type RobotBankCardRequest = RobotOperationNote & { accountName: string; accountNo: string; bankCode?: string };
 export type RobotSupportAgentRequest = RobotOperationNote & { supportAgentId: number };
 
 type RobotReceiptObjectAction =

@@ -46,7 +46,7 @@
 
 /* 活动卡片 */
 .h4-page .h4-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(400px, 1fr)); gap: 16px; margin-top: 16px; }
-.h4-page .h4-card { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 1px solid var(--rd-line); min-width: 0; }
+.h4-page .h4-card { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 0; min-width: 0; }
 .h4-page .h4-card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
 .h4-page .h4-card-title { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .h4-page .h4-card-title h3 { margin: 0; font-size: var(--rd-text-section); font-weight: var(--rd-weight-semibold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -77,14 +77,14 @@
 
 /* 新建活动：选模板 */
 .h4-page .h4-templates, .h4-templates { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; margin-top: 12px; }
-.h4-template { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; text-align: left; border-radius: var(--rd-radius-tile-sm); border: 1px solid var(--rd-line); background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; cursor: pointer; }
-.h4-template:hover { border-color: var(--rd-line-strong); background: var(--rd-hover); }
+.h4-template { display: flex; flex-direction: column; gap: 4px; padding: 14px 16px; text-align: left; border-radius: var(--rd-radius-tile-sm); border: 0; background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; cursor: pointer; }
+.h4-template:hover { background: var(--rd-hover); }
 .h4-template span { color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 
 /* 奖励台账页签 */
 .h4-page .h4-reward-entries { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; }
-.h4-page .h4-reward-entry { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; text-align: left; border-radius: var(--rd-radius-tile-sm); border: 1px solid var(--rd-line); background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; cursor: pointer; min-width: 0; }
-.h4-page .h4-reward-entry:hover:enabled { border-color: var(--rd-line-strong); }
+.h4-page .h4-reward-entry { display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; text-align: left; border-radius: var(--rd-radius-tile-sm); border: 0; background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; cursor: pointer; min-width: 0; }
+.h4-page .h4-reward-entry:hover:enabled { background: var(--rd-hover); }
 .h4-page .h4-reward-entry:disabled { cursor: not-allowed; }
 .h4-page .h4-reward-entry-name { display: flex; justify-content: space-between; gap: 8px; align-items: center; min-width: 0; }
 .h4-page .h4-reward-entry-name b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -95,14 +95,14 @@
 
 /* 政策页签 */
 .h4-policy-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-.h4-policy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 14px 16px; text-align: left; border-radius: var(--rd-radius-tile-sm); border: 1px solid var(--rd-line); background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; cursor: pointer; min-width: 0; }
-.h4-policy:hover { border-color: var(--rd-line-strong); }
+.h4-policy { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; padding: 14px 16px; text-align: left; border-radius: var(--rd-radius-tile-sm); border: 0; background: var(--rd-panel-inner); color: var(--rd-text); font: inherit; cursor: pointer; min-width: 0; }
+.h4-policy:hover { background: var(--rd-hover); }
 .h4-policy-kind { font-weight: var(--rd-weight-medium); }
 .h4-policy-version { color: var(--rd-text-2); font-variant-numeric: tabular-nums; }
 .h4-policy-sub, .h4-policy-id { grid-column: 1 / -1; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 
 /* 活动详情 */
-.h4-page .h4-identity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px 24px; align-items: start; padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x); background: var(--rd-panel); border-radius: var(--rd-radius-panel); }
+.h4-page .h4-identity { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; gap: 16px 24px; align-items: start; padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x); background: var(--rd-panel); border: 1px solid var(--rd-border); border-radius: var(--rd-radius-panel); box-shadow: var(--rd-shadow-card); }
 .h4-page .h4-identity-main, .h4-page .h4-identity-time { display: flex; flex-direction: column; gap: 8px; min-width: 0; align-items: flex-start; }
 .h4-page .h4-identity-time { align-items: stretch; }
 .h4-page .h4-identity-actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
@@ -204,8 +204,8 @@
 .h4-time-select select { height: var(--rd-control-h); border: 0; border-radius: var(--rd-radius-control); background: var(--rd-control); color: var(--rd-text); font: inherit; padding: 0 8px; }
 .h4-datetime-preview { margin: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4-datetime-dialog .dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px 16px; }
-.h4-datetime-dialog .dialog-foot button, .h4-calendar-heading button { height: var(--rd-control-h); padding: 0 12px; border: 1px solid var(--rd-line-strong); border-radius: var(--rd-radius-control); background: var(--rd-panel); color: var(--rd-text); font: inherit; cursor: pointer; }
-.h4-datetime-dialog .dialog-foot button:last-child { background: var(--rd-brand); border-color: var(--rd-brand); color: var(--rd-text-on-brand); }
+.h4-datetime-dialog .dialog-foot button, .h4-calendar-heading button { height: var(--rd-control-h); padding: 0 12px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-cta-bg); box-shadow: inset 0 0 0 1px var(--rd-cta-border); color: var(--rd-cta-fg); font: inherit; font-weight: 600; cursor: pointer; }
+.h4-datetime-dialog .dialog-foot button:last-child { background: var(--rd-cta-bg); box-shadow: inset 0 0 0 1px var(--rd-border-strong), 0 1px 2px rgba(18, 20, 23, .06); color: var(--rd-cta-fg); font-weight: 700; }
 
 /* 1024 一类窄宽度 */
 @media (max-width: 1279px) {
@@ -236,7 +236,7 @@
 .h4-page .h4-zone[data-off] b { color: var(--rd-warn); font-weight: var(--rd-weight-medium); }
 .h4-page .h4-zone-switch { background: none; border: 0; padding: 0; font: inherit; cursor: pointer; }
 .h4-page .h4-identity-time .h4-zone { margin-top: 0; }
-.h4-page .h4-summary { margin: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 16px; padding: 14px 18px; border-radius: var(--rd-radius-panel); background: var(--rd-panel); }
+.h4-page .h4-summary { margin: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px 16px; padding: 14px 18px; border: 1px solid var(--rd-border); border-radius: var(--rd-radius-panel); background: var(--rd-panel); box-shadow: var(--rd-shadow-card); }
 .h4-page .h4-summary > div { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .h4-page .h4-summary dt { color: var(--rd-text-3); font-size: var(--rd-text-aux); }
 .h4-page .h4-summary dd { margin: 0; display: flex; flex-direction: column; gap: 2px; font-weight: var(--rd-weight-medium); min-width: 0; }
@@ -274,7 +274,7 @@
 .h4l-wheelbar { --rd-track-w: 100%; min-width: 0; }
 /* 转盘问号里的「App 检查的四项」：问号气泡渲染在页面外，类名不挂 .h4-page。 */
 .h4l-explain-list { margin: 4px 0 0; padding-left: 18px; list-style: disc; }
-.h4-page .h4l-wheel-figure { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 1px solid var(--rd-line); margin-bottom: 16px; }
+.h4-page .h4l-wheel-figure { display: flex; flex-direction: column; gap: 10px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 0; margin-bottom: 16px; }
 .h4-page .h4l-wheel-foot { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
 .h4-page .h4l-sum { color: var(--rd-text-2); font-size: var(--rd-text-body); }
 .h4-page .h4l-sum b { color: var(--rd-text); font-size: var(--rd-text-section); font-weight: var(--rd-weight-semibold); }
@@ -286,7 +286,7 @@
 .h4-page .h4l-awards { margin-top: 16px; }
 .h4-page .h4l-awards .rd-table-scroll { max-width: 640px; }
 .h4-page .h4l-guards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
-.h4-page .h4l-guard { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 1px solid var(--rd-line); min-width: 0; }
+.h4-page .h4l-guard { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 0; min-width: 0; }
 .h4-page .h4l-guard header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .h4-page .h4l-guard-value { display: flex; align-items: baseline; gap: 6px; font-size: var(--rd-text-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .h4-page .h4l-guard-value small { color: var(--rd-text-2); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); }
@@ -313,13 +313,13 @@
 .h4-page .h4l-draw[data-state="OPEN"] .h4l-draw-dot { border-color: var(--rd-ok); background: var(--rd-ok); }
 .h4-page .h4l-draw[data-state="PROCESSING"] .h4l-draw-dot { border-color: var(--rd-progress); background: var(--rd-progress); }
 .h4-page .h4l-draw[data-state="DRAWN"] .h4l-draw-dot { border-color: var(--rd-text-3); background: var(--rd-text-3); }
-.h4-page .h4l-draw-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 1px solid var(--rd-line); min-width: 0; }
+.h4-page .h4l-draw-body { display: flex; flex-direction: column; gap: 12px; padding: 14px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 0; min-width: 0; }
 .h4-page .h4l-draw-body .h4l-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 /* 抽屉和确认框里 */
 .h4-dialog-body .h4-field[data-wide] { grid-column: 1 / -1; }
 .h4-dialog-body .h4-row { display: flex; flex-wrap: wrap; gap: var(--rd-space-2) 16px; align-items: center; }
 .h4-dialog-body .h4l-prizes { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 12px; }
-.h4-dialog-body .h4l-prize { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--rd-radius-tile-sm); border: 1px solid var(--rd-line); background: var(--rd-panel-inner); }
+.h4-dialog-body .h4l-prize { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; border-radius: var(--rd-radius-tile-sm); border: 0; background: var(--rd-panel-inner); }
 .h4-dialog-body .h4l-prize header { display: flex; align-items: center; gap: 12px; }
 .h4-dialog-body .h4l-prize header .h4-dim { flex: 1 1 auto; font-size: var(--rd-text-aux); }
 .h4-dialog-body.h4l-content { display: flex; flex-direction: column; gap: 16px; }

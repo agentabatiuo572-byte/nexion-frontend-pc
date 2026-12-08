@@ -400,26 +400,26 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   );
 
   return (<div className="rd-stack">
-    {/* 筛选条一直在：状态是范围，选中立即查询，放最左；手机号 / 用户编码点「查询」才生效（ST-15、ST-16）。能力没读到时条件条只写原因和「重试」。 */}
-    <FilterBar
-      scope={<FilterField><Select aria-label="注销申请状态筛选" value={status} onChange={(value) => changeStatus(value as AccountDeletionStatus | "")}
-        options={[{ value: "", label: "全部状态" }, ...ACCOUNT_DELETION_STATUSES.map((value) => ({ value, label: DELETION_STATUS_LABELS[value] }))]} /></FilterField>}
-      onSubmit={customerOn ? () => {
-        const next = customerFilter.validate();
-        if (!next) return;
-        customerFilter.apply(next);
-        if (page === 1 && !customerFilter.changed) void refresh();
-        else setPage(1);
-      } : undefined} querying={loading}
-      onClear={clearFilters} canClear={status !== "" || !!customerFilter.value || customerFilter.changed}
-      applied={customerFilterChip(customerFilter, () => setPage(1))}
-      result={customerFilter.changed ? "条件未应用" : undefined}
-      notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
-      {customerOn && <CustomerFilterField list="C1_ACCOUNT_DELETIONS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
-    </FilterBar>
-    <Panel data-testid="account-deletion-queue" title={<span ref={titleRef} tabIndex={-1} data-section-focus="">注销申请</span>} explainLabel="注销申请" icon={FileText} tone="role-3" flush
+    <Panel data-testid="account-deletion-queue" title={<span ref={titleRef} tabIndex={-1} data-section-focus="">注销申请</span>} explainLabel="注销申请" flush
       sub={`时间为${zone}`}
       explain="用户在 App 里申请注销后，在这里审核处理。">
+      {/* 筛选条一直在：状态是范围，选中立即查询，放最左；手机号 / 用户编码点「查询」才生效（ST-15、ST-16）。能力没读到时条件条只写原因和「重试」。 */}
+      <FilterBar
+        scope={<FilterField><Select aria-label="注销申请状态筛选" value={status} onChange={(value) => changeStatus(value as AccountDeletionStatus | "")}
+          options={[{ value: "", label: "全部状态" }, ...ACCOUNT_DELETION_STATUSES.map((value) => ({ value, label: DELETION_STATUS_LABELS[value] }))]} /></FilterField>}
+        onSubmit={customerOn ? () => {
+          const next = customerFilter.validate();
+          if (!next) return;
+          customerFilter.apply(next);
+          if (page === 1 && !customerFilter.changed) void refresh();
+          else setPage(1);
+        } : undefined} querying={loading}
+        onClear={clearFilters} canClear={status !== "" || !!customerFilter.value || customerFilter.changed}
+        applied={customerFilterChip(customerFilter, () => setPage(1))}
+        result={customerFilter.changed ? "条件未应用" : undefined}
+        notice={customerFilter.notice ? <CustomerFilterNotice reason={customerFilter.notice} /> : undefined}>
+        {customerOn && <CustomerFilterField list="C1_ACCOUNT_DELETIONS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
+      </FilterBar>
       <Table label="注销申请">
         <thead><tr>
           <Th>申请 · 申请时间</Th>
@@ -429,7 +429,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
         </tr></thead>
         <tbody>
           {loading && rows.length === 0 && !error ? <TableLoading columns={4} rows={4} />
-            : error ? <TableMessage columns={4} role="alert">注销申请读取失败，不显示旧数据：{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
+            : error ? <TableMessage columns={4} role="alert" title="注销申请加载失败">注销申请读取失败，不显示旧数据：{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
               : rows.length === 0 ? <TableMessage columns={4}>{status !== "" || customerFilter.value
                 ? <>没有符合条件的注销申请。<Button size="sm" onClick={clearFilters}>清除筛选</Button></>
                 : <>暂无申请。<br /><span className="rd-weak">用户在 App 提交注销后出现在这里。</span></>}</TableMessage>

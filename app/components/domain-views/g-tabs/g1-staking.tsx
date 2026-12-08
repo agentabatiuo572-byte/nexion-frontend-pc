@@ -13,7 +13,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import Link from "next/link";
 import { Ban, CalendarClock, CheckCheck, CircleCheck, CircleDashed, CircleSlash, Clock3, Coins, Hourglass, Layers, LogOut, PauseCircle, RefreshCw, Undo2, Wallet, type LucideIcon } from "lucide-react";
 import {
-  BlockState, Button, Cell, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Input, JudgmentPoints, KeepText, Notice,
+  BlockState, Button, Cell, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Input, JudgmentPoints, KeepText, ListBand, Notice,
   PageHeader, Panel, RatioBar, RdPage, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, type StateTone, ListTime,
 } from "@/app/components/rd";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
@@ -310,19 +310,44 @@ export function G1Staking() {
       )}
       {conclusion}
 
-      {!quiet && <StatBand label="质押历史概况">
-        <Stat tone="role-2" icon={Layers} label="没结清的仓位" value={fmtCount(open)} unit="笔"
-          sub={`锁定中 ${fmtCount(pending + active)} · 到期未领 ${fmtCount(mature)}`}
-          explain={COUNT_EXPLAIN} />
-        <Stat tone="role-1" icon={Wallet} label="锁定中的本金" value={usdtText(stats.usdtPoolUsd)} unit="USDT"
-          explain="待确认、计算奖励中、到期未领三种仓位的锁定金额合计，只算四档 USDT 历史质押。这页只查这四档，不含 UVT 质押。" />
-        <Stat tone={mature > 0 ? "warn" : "role-3"} icon={CalendarClock} label="到期未领" value={fmtCount(mature)} unit="笔"
-          explain="过了到期时间、等用户自己领取的仓位，都算在这里。系统不会自动发放，后台也不能代领。" />
-        <Stat tone="role-1" icon={Coins} label="奖励估计" value={usdtText(stats.interestUsd)} unit="USDT" sub="整期估计 · 不是已发放"
-          explain="四档 USDT「计算奖励中」「到期未领」仓位开仓时算好的整期奖励之和，不按已锁天数折算。不是已产生或已发放的奖励，只作量级参考。" />
-      </StatBand>}
+      {!quiet && <ListBand label="质押历史概况" mode="summary" items={[
+        {
+          key: "open",
+          label: "没结清的仓位",
+          dot: "neutral",
+          value: fmtCount(open),
+          unit: "笔",
+          sub: `锁定中 ${fmtCount(pending + active)} · 到期未领 ${fmtCount(mature)}`,
+          explain: { label: "没结清的仓位的口径", content: COUNT_EXPLAIN },
+        },
+        {
+          key: "locked",
+          label: "锁定中的本金",
+          dot: "neutral",
+          value: usdtText(stats.usdtPoolUsd),
+          unit: "USDT",
+          explain: { label: "锁定中的本金的口径", content: "待确认、计算奖励中、到期未领三种仓位的锁定金额合计，只算四档 USDT 历史质押。这页只查这四档，不含 UVT 质押。" },
+        },
+        {
+          key: "mature",
+          label: "到期未领",
+          dot: "neutral",
+          value: fmtCount(mature),
+          unit: "笔",
+          explain: { label: "到期未领的口径", content: "过了到期时间、等用户自己领取的仓位，都算在这里。系统不会自动发放，后台也不能代领。" },
+        },
+        {
+          key: "interest",
+          label: "奖励估计",
+          dot: "neutral",
+          value: usdtText(stats.interestUsd),
+          unit: "USDT",
+          sub: "整期估计 · 不是已发放",
+          explain: { label: "奖励估计的口径", content: "四档 USDT「计算奖励中」「到期未领」仓位开仓时算好的整期奖励之和，不按已锁天数折算。不是已产生或已发放的奖励，只作量级参考。" },
+        },
+      ]} />}
 
-      <Panel plain={pools.length > 0} title="四档历史产品" icon={Coins} tone="role-1"
+      <Panel plain={pools.length > 0} title="四档历史产品"
         sub={`USDT · 质押总开关${gate.enabled ? "开启" : "已关闭"} · 紧急暂停 ${fmtCount(stats.killedCount)} 档`}
         explain={<><p>质押已退役，这里是四档的原配置，只能查看：不能改奖励率、扣款、最低额，也不能开售、停售、暂停或恢复，App 显示入口同样不在这里。</p><p>原档位状态只说明当时的配置，不代表现在可以买。质押总开关是「紧急停用开关」页里的当前值；紧急暂停数是被暂停的档位数，不是被罚没的仓位数。</p></>}>
         {pools.length === 0
@@ -352,7 +377,7 @@ export function G1Staking() {
         <PaginationExemption label="USDT 历史质押 4 档设置" maxRows={4} reason="四档历史配置一屏对照，只能查看。" />
       </Panel>
 
-      <Panel title="历史仓位" icon={Layers} tone="role-2" flush
+      <Panel title="历史仓位" flush
         sub={`没结清 ${fmtCount(open)} 笔`}
         explain={<><p>选一种状态看它的仓位，点一行看仓位详情。每种状态最多列出最近更新的 50 笔，状态上的数字是全部笔数。</p><p>每笔仓位的条件以开仓时的记录为准，这里不能手动改仓位。</p></>}>
         {noPositions ? <div className="g1-tools"><BlockState compact state="empty" title="没有历史仓位" detail="七种状态都是 0 笔。" /></div> : <>

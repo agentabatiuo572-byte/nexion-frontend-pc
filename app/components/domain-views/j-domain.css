@@ -515,7 +515,6 @@
 .j2-page .j2-cc { display: inline-flex; align-items: center; gap: 8px; height: var(--rd-control-h); padding: 0 10px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); color: var(--rd-text); white-space: nowrap; }
 .j2-page .j2-cc[data-small] { height: var(--rd-control-h-sm); padding: 0 8px; font-size: var(--rd-text-aux); }
 .j2-page .j2-cc-hits { padding-left: 8px; border-left: 1px solid var(--rd-line); font-size: var(--rd-text-aux); color: var(--rd-text-2); font-variant-numeric: tabular-nums; }
-:root[data-theme="light"] .j2-page .j2-cc { box-shadow: inset 0 0 0 1px var(--rd-line); }
 .j2-page .j2-wall .rd-link { display: inline-flex; align-items: center; height: var(--rd-control-h); }
 .j2-page .j2-impact { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--rd-line); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .j2-page .j2-impact b { color: var(--rd-text); font-weight: var(--rd-weight-medium); font-variant-numeric: tabular-nums; }
@@ -526,8 +525,7 @@
 /* 功能入口规则：判断顺序、看一个国家、对照表 */
 .j2-page .j2-endpoints-top { display: grid; gap: 12px; padding: 0 var(--rd-panel-pad-x) 16px; }
 .j2-page .j2-order { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; counter-reset: none; }
-.j2-page .j2-order li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 2px 8px; padding: 10px 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
-:root[data-theme="light"] .j2-page .j2-order li { box-shadow: inset 0 0 0 1px var(--rd-line); }
+.j2-page .j2-order li { display: grid; grid-template-columns: 20px minmax(0, 1fr); align-items: start; gap: 2px 8px; padding: 10px 12px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); }
 .j2-page .j2-order-n { grid-row: span 2; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--rd-control); color: var(--rd-text-2); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .j2-page .j2-order-if { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .j2-page .j2-order-then { display: inline-flex; align-items: center; gap: 4px; color: var(--rd-text); font-weight: var(--rd-weight-medium); }
@@ -563,8 +561,8 @@
 /* 地区识别：两个识别源并排 */
 .j2-page .j2-sources { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
 .j2-page .rd-notice + .j2-sources { margin-top: 12px; }
-.j2-page .j2-source { display: flex; flex-direction: column; gap: 12px; padding: 16px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); box-shadow: inset 0 0 0 1px var(--rd-line); }
-.j2-page .j2-source[data-current] { box-shadow: inset 0 0 0 1px var(--rd-line-strong); }
+.j2-page .j2-source { display: flex; flex-direction: column; gap: 12px; padding: 16px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); }
+.j2-page .j2-source[data-current] { box-shadow: inset 3px 0 0 var(--rd-brand); }
 .j2-page .j2-source-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .j2-page .j2-source-name { font-weight: var(--rd-weight-semibold); color: var(--rd-text); }
 .j2-page .j2-source-health { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: var(--rd-text-aux); }
@@ -733,13 +731,12 @@
 
 /* 正在执行 */
 .j4-page .j4-live { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
-.j4-page .j4-live-item { display: grid; gap: 12px; padding: 12px 16px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
-:root[data-theme="light"] .j4-page .j4-live-item { box-shadow: inset 0 0 0 1px var(--rd-line); }
+.j4-page .j4-live-item { display: grid; gap: 12px; padding: 12px 16px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); }
 .j4-page .j4-live-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
 .j4-page .j4-live-name { font-weight: var(--rd-weight-semibold); color: var(--rd-text); }
 .j4-page .j4-live-head .j4-row-acts { margin-left: auto; }
 .j4-page .j4-live-steps { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 8px; margin: 0; padding: 0; list-style: none; }
-.j4-page .j4-live-steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 8px; align-items: center; padding: 8px 10px; border-radius: var(--rd-radius-control); background: var(--rd-panel); box-shadow: inset 0 0 0 1px var(--rd-line); }
+.j4-page .j4-live-steps li { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 8px; align-items: center; padding: 8px 10px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-panel); }
 .j4-page .j4-live-n { grid-row: span 2; display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--rd-control); font-size: var(--rd-text-aux); color: var(--rd-text-2); font-variant-numeric: tabular-nums; }
 .j4-page .j4-live-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--rd-text); }
 .j4-page .j4-live-label .j4-step-target { margin-left: 6px; }
@@ -791,8 +788,7 @@
 :is(.j4-editor, .j4-execute) .j4-editor-hint { font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); }
 .j4-editor .j4-editor-empty { margin: 0; color: var(--rd-text-3); }
 .j4-editor .j4-added { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.j4-editor .j4-added li, .j4-editor .j4-pick-list li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 8px 12px; padding: 8px 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
-:root[data-theme="light"] :is(.j4-editor .j4-added li, .j4-editor .j4-pick-list li) { box-shadow: inset 0 0 0 1px var(--rd-line); }
+.j4-editor .j4-added li, .j4-editor .j4-pick-list li { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto auto; align-items: center; gap: 8px 12px; padding: 8px 12px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); }
 .j4-editor .j4-added-main, .j4-editor .j4-pick-main { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; min-width: 0; }
 :is(.j4-editor, .j4-trace) .j4-added-page { margin-left: 8px; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .j4-editor .j4-added-main .j4-added-page, .j4-editor .j4-pick-main .j4-added-page { margin-left: 0; }

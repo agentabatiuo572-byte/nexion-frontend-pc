@@ -49,30 +49,32 @@ export function F1PromotionHistory({ ctx, rows, canPromote, onOverride }: { ctx:
   const moreCount = [filters.cohort, filters.from || filters.to].filter(Boolean).length;
   return (
     <>
-      <FilterBar onSubmit={() => { setApplied(filters); void ctx.queryPromotions({ ...filters, userId: teamUserId(filters.userId) ?? filters.userId.trim() }); }} querying={ctx.f1PromotionLoading}
-        canClear={hasFilter(filters) || hasFilter(applied)} onClear={() => { setFilters(EMPTY_PROMOTION); setApplied(EMPTY_PROMOTION); void ctx.queryPromotions(EMPTY_PROMOTION); }}
-        more={<>
-          <FilterField label="用户批次"><Input aria-label="晋升批次" value={filters.cohort} onChange={(event) => set("cohort", event.target.value)} placeholder="设备批次，包含即可" /></FilterField>
-          <FilterField label="日期" wide><span className="rd-filter-range">
-            <Input aria-label="晋升开始日期" type="date" value={filters.from} onChange={(event) => set("from", event.target.value)} />
-            <span aria-hidden>–</span>
-            <Input aria-label="晋升结束日期" type="date" value={filters.to} onChange={(event) => set("to", event.target.value)} />
-          </span></FilterField>
-        </>} moreCount={moreCount}>
-        <FilterField grow><Input aria-label="晋升用户编码或系统编号" value={filters.userId} onChange={(event) => set("userId", event.target.value)} placeholder="用户编码或系统编号" /></FilterField>
-        <FilterField><Select aria-label="晋升涉及等级" value={filters.v} onChange={(value) => set("v", value)}
-          options={[{ value: "", label: "全部等级" }, ...rows.map((row) => ({ value: row.v, label: row.v }))]} /></FilterField>
-      </FilterBar>
     <Panel title="晋升记录" icon={History} tone="role-3" flush
       sub={`${hasFilter(applied) ? "当前筛选" : "共"} ${ctx.promotionTotal.toLocaleString("en-US")} 条`}
       explain="自动评估和人工调整都会留一条；按记录先后倒序，每次读 100 条。自动评估每次最多升一级、最高到 V7，V8 由运营审核后人工升级；人工调整可以一次跨几级。"
       actions={canPromote ? <Button size="sm" icon={<UserCog size={14} aria-hidden />}
         disabledReason={ctx.f1Loading || ctx.f1Error ? "请先成功刷新会员等级。" : undefined} onClick={onOverride}>人工调整等级</Button> : undefined}>
+      <div className="f-panel-filter">
+        <FilterBar onSubmit={() => { setApplied(filters); void ctx.queryPromotions({ ...filters, userId: teamUserId(filters.userId) ?? filters.userId.trim() }); }} querying={ctx.f1PromotionLoading}
+          canClear={hasFilter(filters) || hasFilter(applied)} onClear={() => { setFilters(EMPTY_PROMOTION); setApplied(EMPTY_PROMOTION); void ctx.queryPromotions(EMPTY_PROMOTION); }}
+          more={<>
+            <FilterField label="用户批次"><Input aria-label="晋升批次" value={filters.cohort} onChange={(event) => set("cohort", event.target.value)} placeholder="设备批次，包含即可" /></FilterField>
+            <FilterField label="日期" wide><span className="rd-filter-range">
+              <Input aria-label="晋升开始日期" type="date" value={filters.from} onChange={(event) => set("from", event.target.value)} />
+              <span aria-hidden>–</span>
+              <Input aria-label="晋升结束日期" type="date" value={filters.to} onChange={(event) => set("to", event.target.value)} />
+            </span></FilterField>
+          </>} moreCount={moreCount}>
+          <FilterField grow><Input aria-label="晋升用户编码或系统编号" value={filters.userId} onChange={(event) => set("userId", event.target.value)} placeholder="用户编码或系统编号" /></FilterField>
+          <FilterField><Select aria-label="晋升涉及等级" value={filters.v} onChange={(value) => set("v", value)}
+            options={[{ value: "", label: "全部等级" }, ...rows.map((row) => ({ value: row.v, label: row.v }))]} /></FilterField>
+        </FilterBar>
+      </div>
       <Table label="晋升记录" className="f1-table">
         <colgroup><col className="f1-col-user" /><col className="f1-col-change" /><col className="f1-col-way" /><col className="f1-col-reason" /><col className="f1-col-time" /></colgroup>
         <thead><tr><Th>用户</Th><Th>等级变化</Th><Th>方式</Th><Th>触发原因</Th><Th>时间（{businessZone().label}）</Th></tr></thead>
         <tbody>
-          {ctx.f1PromotionError ? <TableMessage columns={5} role="alert">晋升记录读取失败 · {ctx.f1PromotionError}</TableMessage>
+          {ctx.f1PromotionError ? <TableMessage columns={5} role="alert" title="晋升记录加载失败">晋升记录读取失败 · {ctx.f1PromotionError}</TableMessage>
             : records.length === 0 ? ctx.f1PromotionLoading ? <TableLoading columns={5} /> : hasFilter(applied) ? <TableMessage columns={5}>没有符合条件的晋升记录 <Button size="sm" onClick={() => { setFilters(EMPTY_PROMOTION); setApplied(EMPTY_PROMOTION); void ctx.queryPromotions(EMPTY_PROMOTION); }}>清除筛选</Button></TableMessage>
               : <TableMessage columns={5}>还没有晋升记录；自动评估和人工调整等级后会各记一条</TableMessage>
               : records.map((record) => (
@@ -229,20 +231,22 @@ export function F1PayoutHistory({ ctx, rows, canReissue, canReverse, openConfirm
 
   return (
     <>
-      <FilterBar onSubmit={() => { setApplied(filters); readPayouts(filters); }} querying={ctx.f1PayoutLoading}
-        canClear={hasFilter(filters) || hasFilter(applied)} onClear={clearPayouts}
-        more={<FilterField label="奖励类型"><Select aria-label="奖励类型" value={filters.type} onChange={(value) => set("type", value)}
-          options={[{ value: "", label: "全部奖励" }, ...PAYOUT_TYPES.map((item) => ({ value: item.value, label: item.label }))]} /></FilterField>}
-        moreCount={filters.type ? 1 : 0}>
-        <FilterField grow><Input aria-label="发放用户编码或系统编号" value={filters.userId} onChange={(event) => set("userId", event.target.value)} placeholder="用户编码或系统编号" /></FilterField>
-        <FilterField><Select aria-label="发放等级" value={filters.v} onChange={(value) => set("v", value)}
-          options={[{ value: "", label: "全部等级" }, ...rows.map((row) => ({ value: row.v, label: row.v }))]} /></FilterField>
-        <FilterField><Select aria-label="发放状态" value={filters.status} onChange={(value) => set("status", value)}
-          options={[{ value: "", label: "全部状态" }, ...Object.entries(PAYOUT_STATUS).map(([value, item]) => ({ value, label: item.label }))]} /></FilterField>
-      </FilterBar>
     <Panel title="奖励发放记录" icon={ReceiptText} tone="role-2" flush
       sub={`${hasFilter(applied) ? "当前筛选" : "共"} ${ctx.f1PayoutError && !ctx.payoutNextCursor ? "—" : ctx.payoutTotal.toLocaleString("en-US")} 条`}
       explain="每次有人升级、按模板发出的每一项奖励各一条。已冲正的可以重发，已发放、已重发、待发放的可以冲正，都要提交审批；发放失败的这页没有重试入口。">
+      <div className="f-panel-filter">
+        <FilterBar onSubmit={() => { setApplied(filters); readPayouts(filters); }} querying={ctx.f1PayoutLoading}
+          canClear={hasFilter(filters) || hasFilter(applied)} onClear={clearPayouts}
+          more={<FilterField label="奖励类型"><Select aria-label="奖励类型" value={filters.type} onChange={(value) => set("type", value)}
+            options={[{ value: "", label: "全部奖励" }, ...PAYOUT_TYPES.map((item) => ({ value: item.value, label: item.label }))]} /></FilterField>}
+          moreCount={filters.type ? 1 : 0}>
+          <FilterField grow><Input aria-label="发放用户编码或系统编号" value={filters.userId} onChange={(event) => set("userId", event.target.value)} placeholder="用户编码或系统编号" /></FilterField>
+          <FilterField><Select aria-label="发放等级" value={filters.v} onChange={(value) => set("v", value)}
+            options={[{ value: "", label: "全部等级" }, ...rows.map((row) => ({ value: row.v, label: row.v }))]} /></FilterField>
+          <FilterField><Select aria-label="发放状态" value={filters.status} onChange={(value) => set("status", value)}
+            options={[{ value: "", label: "全部状态" }, ...Object.entries(PAYOUT_STATUS).map(([value, item]) => ({ value, label: item.label }))]} /></FilterField>
+        </FilterBar>
+      </div>
       <Table label="奖励发放记录" className="f1-table">
         <colgroup><col className="f1-col-payout" /><col className="f1-col-reward" /><col className="f1-col-status" /><col className="f1-col-time" />{canAct && <col className="f1-col-act" />}</colgroup>
         <thead><tr><Th>发放单</Th><Th>等级 · 奖励</Th><Th>状态</Th><Th>时间（{businessZone().label}）</Th>{canAct && <Th align="right" sticky="end">操作</Th>}</tr></thead>

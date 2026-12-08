@@ -51,9 +51,9 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { Archive, ArrowLeft, ClipboardList, CloudOff, Coins, Copy, Download, FileText, Flame, History, Inbox, ListChecks, Lock, RefreshCw, SearchX, Siren, SlidersHorizontal, Users } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import {
-  ListTime,
+  ListBand, ListTime,
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, DiffList, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, InlineRetry,
-  IrreversibleTag, JudgmentPoints, KeepText, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading,
+  IrreversibleTag, JudgmentPoints, KeepText, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, ReleaseModal, Segments, Select, StatusTag, Table, TableLoading,
   TableMessage, Td, Th, Tr, useTabIds, type DiffRow, type JudgmentRow, type SegmentItem, type StateTone,
 } from "@/app/components/rd";
 import {
@@ -3247,19 +3247,41 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       {mainError && !main ? (
         <BlockState state="error" title="审批单加载失败，不显示旧数据" detail={mainError} onRetry={() => void loadMain().catch(() => undefined)} retrying={mainLoading} afterRetryFocus={pendingTitle} />
       ) : <>
-        {/* 待审批是数量不是状态，按角色色；应急、资金类只给图标底上色，数字正文色（必须改 4，同提现审核）。 */}
-        <StatBand label="待审批汇总" fit>
-          <Stat lead tone="role-2" icon={Inbox} label="待审批" value={pendingCount} unit={main ? "条" : undefined}
-            sub={mineCount > 0 ? `其中你发起的 ${mineCount} 条` : undefined} onOpen={linkedPendingObject || linkedTicketMiss ? clearQueueFilters : () => { setQType("all"); setQPage(1); }} openLabel="看全部待审批" />
-          <Stat iconTone="danger" icon={Siren} label="应急" value={main ? pendingQueue.filter(w => w.sos).length : "—"} unit={main ? "条" : undefined}
-            explain="紧急停用的恢复申请和应急预案执行，排在最前。" onOpen={() => { setQType("sos"); setQPage(1); }} openLabel="只看应急" />
-          <Stat iconTone="role-1" icon={Coins} label="资金类" value={main ? pendingQueue.filter(w => w.type === "fund").length : "—"} unit={main ? "条" : undefined}
-            explain="会改变用户资金、提现或平台账目的审批单。" onOpen={() => { setQType("fund"); setQPage(1); }} openLabel="只看资金类" />
-        </StatBand>
-
-        {/* 没有搜索框占满这一行，发起人下拉靠右，这一行才铺得开（P2-side）。 */}
-        <FilterBar scope={<Segments label="审批单类型" value={qType} items={TYPE_ITEMS} onChange={(value) => { setQType(value); setQPage(1); }} />}
-          sort={<FilterField><Select aria-label="发起人" value={qOperator} onChange={(value) => { setQOperator(value as QOperator); setQPage(1); }} options={OPERATOR_OPTIONS} /></FilterField>} />
+        <ListBand label="待审批汇总" mode="summary" items={[
+          {
+            key: "all",
+            label: "待审批",
+            dot: "neutral",
+            value: pendingCount,
+            unit: main ? "条" : undefined,
+            sub: mineCount > 0 ? `其中你发起的 ${mineCount} 条` : undefined,
+            selected: qType === "all",
+            onSelect: linkedPendingObject || linkedTicketMiss ? clearQueueFilters : () => { setQType("all"); setQPage(1); },
+            openLabel: "看全部待审批",
+          },
+          {
+            key: "sos",
+            label: "应急",
+            dot: "neutral",
+            value: main ? pendingQueue.filter(w => w.sos).length : "—",
+            unit: main ? "条" : undefined,
+            explain: { label: "应急的说明", content: "紧急停用的恢复申请和应急预案执行，排在最前。" },
+            selected: qType === "sos",
+            onSelect: () => { setQType("sos"); setQPage(1); },
+            openLabel: "只看应急",
+          },
+          {
+            key: "fund",
+            label: "资金类",
+            dot: "neutral",
+            value: main ? pendingQueue.filter(w => w.type === "fund").length : "—",
+            unit: main ? "条" : undefined,
+            explain: { label: "资金类的说明", content: "会改变用户资金、提现或平台账目的审批单。" },
+            selected: qType === "fund",
+            onSelect: () => { setQType("fund"); setQPage(1); },
+            openLabel: "只看资金类",
+          },
+        ]} />
 
         {h5CoverageBlock && qPageRows.some(w => canDecide(w, "approve") && h5ApproveBlock(w)) && <Notice tone="warn">签到倍率提前解锁或调高倍率的单：{h5CoverageBlock}</Notice>}
         {/* 从 C1 带单号进来、单子不在这里（已处理完或不在你能看的范围）：写明没找到，留着的对象条件写出来，能一键清掉（ST-61）。 */}
@@ -3267,7 +3289,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           action={<Button size="sm" onClick={clearQueueFilters}>{linkedPendingObject ? "清除对象条件" : "看全部待审批"}</Button>}>
           可能已经处理完，或不在你能看的范围；处理完的到「操作记录」查。{linkedPendingObject && <>下面只列对象 <span data-mono>{linkedPendingObject}</span> 的待审批单。</>}
         </Notice>}
-        <Panel flush icon={ClipboardList} tone="role-3" title="待审批的操作" explain="应急在前，资金类其次，其余按提交时间从新到旧。">
+        <Panel flush title="待审批的操作" explain="应急在前，资金类其次，其余按提交时间从新到旧。">
+          {/* 没有搜索框占满这一行，发起人下拉靠右，这一行才铺得开（P2-side）。 */}
+          <div className="a-panel-filter">
+            <FilterBar scope={<Segments label="审批单类型" value={qType} items={TYPE_ITEMS} onChange={(value) => { setQType(value); setQPage(1); }} />}
+              sort={<FilterField><Select aria-label="发起人" value={qOperator} onChange={(value) => { setQOperator(value as QOperator); setQPage(1); }} options={OPERATOR_OPTIONS} /></FilterField>} />
+          </div>
           {/* 对象不单列：写在「审批单」格第二行，弱化；动作名里已有的不重复，认不出、原样是系统键的不上列表，抽屉和确认框里常显（ST-04、DP-13、DP-30）。 */}
           <Table label="待审批的操作" className="a2-queue" data-tight="">
             <thead><tr>
@@ -3321,9 +3348,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const viewSwitch = <Segments label="操作记录视图" value={view} onChange={(next) => { setLogId(null); setHistoryId(null); setView(next); }}
     items={[{ value: "logs", label: "全部记录" }, { value: "history", label: "审批结果" }]} />;
   const VIEW_NOTE = "两个视图共用上面的筛选，导出只导操作记录。";
-  const recordsTab = (
-    <>
-      {locateNotice}
+  const recordsFilter = (
+    <div className="a-panel-filter">
       {/* 视图切换独占筛选条第一行：先选看哪张表，再筛。放在面板标题右边时分段的字离面板右边线太远（P1-right）。 */}
       <FilterBar
         scope={<div className="rd-filter-scope-row">{viewSwitch}</div>}
@@ -3351,17 +3377,23 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         <FilterField><Input aria-label="审计操作者" placeholder="操作者" size={10} value={filterDraft.operator ?? ""} onChange={(event) => setDraft("operator", event.target.value)} /></FilterField>
         <FilterField grow><Input aria-label="审计对象" placeholder="对象编号或类型" value={filterDraft.object ?? ""} onChange={(event) => setDraft("object", event.target.value)} /></FilterField>
       </FilterBar>
-
+    </div>
+  );
+  const recordsTab = (
+    <>
+      {locateNotice}
       {recordsError && !records ? (
-        <Panel flush icon={view === "logs" ? FileText : History} tone="role-3" title={view === "logs" ? "操作记录" : "审批结果"}>
+        <Panel flush title={view === "logs" ? "操作记录" : "审批结果"}>
+          {recordsFilter}
           <Table label={view === "logs" ? "操作记录" : "审批结果"}><tbody>
-            <TableMessage columns={logColumns} role="alert">操作记录读取失败，不显示旧数据：{recordsError} <Button size="sm" onClick={() => void (hasApplied ? loadFiltered(appliedFilter) : loadMain().catch(() => undefined))}>重试</Button></TableMessage>
+            <TableMessage columns={logColumns} role="alert" title="操作记录加载失败">操作记录读取失败，不显示旧数据：{recordsError} <Button size="sm" onClick={() => void (hasApplied ? loadFiltered(appliedFilter) : loadMain().catch(() => undefined))}>重试</Button></TableMessage>
           </tbody></Table>
         </Panel>
       ) : view === "logs" ? (
-        <Panel flush icon={FileText} tone="role-3" title="操作记录"
+        <Panel flush title="操作记录"
           sub={recordStats ? `今日 ${count(recordStats.todayAuditEvents)} 条 · ${(records?.recentLogs.length ?? 0) >= 200 ? "已显示最近 200 条，更早的缩小时间范围再查" : "最多显示最近 200 条"}` : undefined}
           explain={`「今日」按业务日历的今天，跟着上面的筛选变。${VIEW_NOTE}`}>
+          {recordsFilter}
           <Table label="操作记录" data-tight="">
             <thead><tr>
               <Th sticky="start">时间（{zone}）</Th>
@@ -3401,9 +3433,10 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             loading={recordsLoading} onPage={setLogPage} onPageSize={(size) => { setLogPageSize(size); setLogPage(1); }} />}
         </Panel>
       ) : (
-        <Panel flush icon={History} tone="role-3" title="审批结果"
+        <Panel flush title="审批结果"
           sub={recordStats ? `累计 已批准 ${count(recordStats.weeklyApproved)} · 已驳回 ${count(recordStats.weeklyRejected)} · 已撤回 ${count(recordStats.weeklyWithdrawn)} · 已过期 ${count(recordStats.weeklyExpired)}` : undefined}
           explain={`按上面的筛选数全部处理过的审批单，不分时间段。${VIEW_NOTE}`}>
+          {recordsFilter}
           <Table label="审批结果" data-tight="">
             <thead><tr>
               <Th sticky="start">审批单</Th>
@@ -3444,7 +3477,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     <BlockState state="loading" title="正在加载机制设置…" />
   ) : (
     <>
-      <Panel icon={SlidersHorizontal} tone="role-4" title="审批与记录规则">
+      <Panel title="审批与记录规则">
         <ConfigList label="审批与记录规则">
           {orderedParams.map((p) => {
             const help = A2_MECHANISM_HELP[p.key];
@@ -3468,7 +3501,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         </ConfigList>
       </Panel>
 
-      <Panel icon={Archive} tone="role-other" title="到期记录清理"
+      <Panel title="到期记录清理"
         explain="到期记录先长期归档，再从在线列表移除，不能撤销。后台默认每天定时清理一次；每次最多处理 2,000 条，可清理超过 2,000 条时要再清一次。"
         actions={canWrite ? <Button size="sm" variant="danger-outline" disabledReason={retentionBlock} onClick={confirmRetention}>立即清理</Button> : undefined}>
         {retentionPreviewError ? (
@@ -3678,7 +3711,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   return (
     <>
-      <PageHeader pageId="A2" title="操作记录与审批" summary={<AutoGloss>批准待执行的操作，查谁在什么时候改了什么。</AutoGloss>}
+      <PageHeader pageId="A2" align="summary" title="操作记录与审批" summary={<AutoGloss>批准待执行的操作，查谁在什么时候改了什么。</AutoGloss>}
         back={returnTo ? <Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回用户详情</Link> : undefined}
         guideExtra={canApprove ? undefined : <p>{cannotApprove}「处理一张审批单」的第二步不适用。</p>}
         actions={tab === "records" && canExport ? <Button icon={<Download size={14} aria-hidden />} disabledReason={submitting ? SUBMITTING : exportBlock} onClick={exportAudit}>导出记录</Button> : undefined}

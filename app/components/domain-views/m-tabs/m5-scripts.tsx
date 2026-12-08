@@ -813,7 +813,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       {scopeError && <Notice tone="warn" action={<Button size="sm" onClick={() => void readScope()}>重试核对</Button>}>客服查看范围暂时没读到，管理入口先不显示。{scopeError}</Notice>}
       {overviewFailure && <Notice tone="warn" action={<Button size="sm" loading={overviewReading} onClick={() => void readRosterOverview()}>重试</Button>}>客服名册概要加载失败，暂时不能修改接待设置。{overviewFailure}</Notice>}
       <Notice tone="neutral">暂停接新单的客服，自动分配、人工转接和主管随机分配都选不到；邀请来的新用户仍可能分给他。同时接待上限只管自动分配，「不限」就不看名下客户数。</Notice>
-      <Panel flush icon={Headset} tone="role-3" title="客服接待名册" sub={agentPageAvailable ? `${agentTotal} 位` : undefined}
+      <Panel flush title="客服接待名册" sub={agentPageAvailable ? `${agentTotal} 位` : undefined}
         explain="列出你能管的客服，每页 5 位。分组、在不在线到客服工作台的「客服与分组」看；接待资格和主管资格在账号管理里改，这里不改。">
         <Table label="客服接待名册" className="m5-roster">
           <thead><tr>
@@ -826,7 +826,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           </tr></thead>
           <tbody>
             {!agentPageData && !rosterFailure && (rosterBusy || hasData) ? <TableLoading columns={rosterColumns} rows={SUPPORT_AGENT_PAGE_SIZE} />
-              : rosterFailure ? <TableMessage columns={rosterColumns} role="alert">客服名册读不到：{rosterFailure} <Button size="sm" loading={rosterReading || agentPageLoading} onClick={() => void readAgentPage(agentPage)}>重新加载客服</Button></TableMessage>
+              : rosterFailure ? <TableMessage columns={rosterColumns} role="alert" title="客服名册加载失败">客服名册读不到：{rosterFailure} <Button size="sm" loading={rosterReading || agentPageLoading} onClick={() => void readAgentPage(agentPage)}>重新加载客服</Button></TableMessage>
                 : !agentPageAvailable ? <TableMessage columns={rosterColumns} role="status">客服名册暂时不可用，读到后再列出。</TableMessage>
                   : agentTotal === 0 ? <TableMessage columns={rosterColumns} role="status">还没有客服。先在平台管理员里给账号分配客服角色。</TableMessage>
                     : visibleSupportAgents.map((agent) => {
@@ -892,7 +892,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       { value: "templates", label: "即时回复模板" },
     ]} />
     <div {...contentIds.panel("scripts")} hidden={contentView !== "scripts"} className="rd-tab-pane">
-    <Panel flush icon={MessageSquareText} tone="role-2" title="专属客服话术" sub={templateSnapshot ? countSub(scriptCount) : undefined}
+    <Panel flush title="专属客服话术" sub={templateSnapshot ? countSub(scriptCount) : undefined}
       explain="客服在专属会话里主动发话时可选的话术。只有已发布的能选到，不会自动发给客户；归档后选不到，也不能再发布。新建的不一定在最后一页。"
       actions={canManageM5Content && <Button variant="primary" size="sm" data-proof="session-script-new" icon={<Plus size={14} aria-hidden />} disabled={!sessionTemplatesAvailable || writePending || audienceOptions.length === 0 || blocked("I.session.script.__create")}
         disabledReason={sessionTemplatesAvailable && audienceOptions.length === 0 ? "没有可选的受众，暂时不能新建" : undefined} onClick={newScript}>新建话术</Button>}>
@@ -923,7 +923,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     </Panel>
     </div>
     <div {...contentIds.panel("templates")} hidden={contentView !== "templates"} className="rd-tab-pane">
-    <Panel flush icon={Zap} tone="role-2" title="即时回复模板" sub={templateSnapshot ? `给专属客服用 · ${countSub(templateCount)}` : "给专属客服用"}
+    <Panel flush title="即时回复模板" sub={templateSnapshot ? `给专属客服用 · ${countSub(templateCount)}` : "给专属客服用"}
       explain="只有已发布的能选到；草稿只在后台；归档后选不到，也不能再发布。"
       actions={canManageM5Content && <Button variant="primary" size="sm" data-proof="session-tpl-new" icon={<Plus size={14} aria-hidden />} disabled={!sessionTemplatesAvailable || writePending || blocked(REPLY_TEMPLATE_LIST_KEY)} onClick={newReplyTemplate}>新建模板</Button>}>
       <Table label="即时回复模板" className="m5-content-table">
@@ -964,7 +964,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const channels = <>
     {!templateSnapshot && (templateBusy ? <BlockState state="loading" title="正在加载会话类别和推送设置…" />
       : <BlockState state="error" title="会话类别和推送设置加载失败" detail={templateError || "暂时不能修改。"} onRetry={() => void readTemplates()} />)}
-    <Panel icon={MessagesSquare} tone="role-3" title="会话类别"
+    <Panel title="会话类别"
       explain="用户在 App 客服入口能新建哪几类会话。这里只管专属客服会话；Nova 智能问答已在 App 下线。停用全部客服能力到全局运营开关。">
       {templateSnapshot && <ConfigList label="会话类别">
         {categories.length === 0 ? <BlockState state="empty" title="没有可管理的会话类别" /> : categories.map((c) => {
@@ -979,7 +979,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
         })}
       </ConfigList>}
     </Panel>
-    <Panel icon={Megaphone} tone="role-other" title={<span className="m5-title-tag">主动推送<StatusTag tone="neutral" icon={CircleOff}>目前不生效</StatusTag></span>}
+    <Panel title={<span className="m5-title-tag">主动推送<StatusTag tone="neutral" icon={CircleOff}>目前不生效</StatusTag></span>}
       explain="专属客服主动给用户发消息的参数。这项功能还没上线：参数能保存，但不会给任何用户推送，也不能启用。和客服的「同时接待上限」不是一回事。">
       {templateSnapshot && <ConfigList label="主动推送">
         <ConfigRow name="总开关" what="主动推送开不开" when="现在只能停用" value={<StatusTag tone="done" icon={CircleOff}>{masterOn ? "已启用（未推送）" : "已停用"}</StatusTag>}

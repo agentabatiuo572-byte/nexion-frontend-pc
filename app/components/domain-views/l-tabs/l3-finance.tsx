@@ -13,8 +13,8 @@ import Link from "next/link";
 import { ArrowDownToLine, ArrowUpFromLine, CalendarClock, CircleHelp, FileSpreadsheet, Gauge, LockKeyhole, ReceiptText, RefreshCw, ShieldAlert, ShieldCheck, ShieldQuestion } from "lucide-react";
 import {
   ListTime,
-  BlockState, Button, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Input, KeyValues, Notice, PageHeader, Panel,
-  Segments, Stat, StatBand, StatusTag, ThresholdMeter, TrendLines, type ChartSlot,
+  BlockState, Button, Conclusion, Explain, Fact, Facts, FilterBar, FilterField, Input, KeyValues, ListBand, Notice, PageHeader, Panel,
+  Segments, StatusTag, ThresholdMeter, TrendLines, type ChartSlot,
 } from "@/app/components/rd";
 import { fetchL3FinanceDetail, isLOutcomeUnknownError, LOutcomeUnknownError, mergeL3DetailMasking, submitL3FinanceDetail, type L3DetailReceipt } from "@/lib/admin/l-client";
 import { L3_FINANCE_DETAIL_FIELDS as FINANCE_DETAIL_FIELDS, l3DetailCommands, type L3DetailMasking, type L3DetailRequest, type PendingL3Detail } from "@/lib/admin/l3-detail-export";
@@ -491,6 +491,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       pageId="L3"
       title={title}
       summary={summary}
+      align="summary"
       actions={actions}
       meta={<span className="rd-toolbar">
         {readAt && <span>{readAt} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -819,29 +820,55 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
   /* ---------------- 四个数：进了多少、出了多少、付不付得起、接下来要付多少 ---------------- */
   const statDigits = amountDigits([revenueTotal, due7Total, due30Total]);
   const stats = (
-    <StatBand label="这一期的四个关键数">
-      <Stat tone="role-2" icon={ArrowDownToLine} label="本期四类收入" value={amountText(revenueTotal, statDigits)} unit="USDT" sub={periodLabel}
-        explain="设备销售成交额、团队奖励、代币经济、算力撮合服务费四类相加，是成交额和费用的合计，不是利润。按报表周期统计，构成在下面「本期收入构成」。" />
-      <Stat tone="role-2" icon={ArrowUpFromLine} label="本期提现确认" value={count(redemption.confirmed)} unit="笔" sub={`申请 ${count(redemption.submitted)} 笔`}
-        explain="提现只统计笔数，没有金额。按报表周期和注册业务月统计；本期确认的可能是上期申请的。" />
-      <Stat tone={zone === "danger" || zone === "warn" ? zone : "role-4"} icon={Gauge} label="兑付覆盖率"
-        value={coverageUnavailable ? coverageGone : noLiability ? "无应付款" : pctText(coverage)}
-        sub={`红线 ${pctText(redLine)} · 健康线 ${pctText(healthyLine)}`}
-        explain={<><p>可用储备 ÷ 应付款，读取那一刻的数，不随周期变。</p>{coverageUnavailable && <p>{coverageNote}</p>}</>} />
-      <Stat tone="role-3" icon={CalendarClock} label="未来 7 天到期" value={amountText(due7Total, statDigits)} unit="USDT" sub={`未来 30 天 ${usdt(due30Total, statDigits)}`}
-        explain="提现、质押奖励利息、创世节点收益三类相加，从今天（业务日）算起。质押只算利息，不含本金。" />
-    </StatBand>
+    <ListBand label="这一期的四个关键数" mode="summary" items={[
+      {
+        key: "revenueTotal",
+        label: "本期四类收入",
+        dot: "neutral",
+        value: amountText(revenueTotal, statDigits),
+        unit: "USDT",
+        sub: periodLabel,
+        explain: { label: "本期四类收入的说明", content: "设备销售成交额、团队奖励、代币经济、算力撮合服务费四类相加，是成交额和费用的合计，不是利润。按报表周期统计，构成在下面「本期收入构成」。" },
+      },
+      {
+        key: "redemptionConfirmed",
+        label: "本期提现确认",
+        dot: "neutral",
+        value: count(redemption.confirmed),
+        unit: "笔",
+        sub: `申请 ${count(redemption.submitted)} 笔`,
+        explain: { label: "本期提现确认的说明", content: "提现只统计笔数，没有金额。按报表周期和注册业务月统计；本期确认的可能是上期申请的。" },
+      },
+      {
+        key: "coverage",
+        label: "兑付覆盖率",
+        dot: coverageTone,
+        tone: zone === "danger" || zone === "warn" ? zone : "neutral",
+        value: coverageUnavailable ? coverageGone : noLiability ? "无应付款" : pctText(coverage),
+        sub: `红线 ${pctText(redLine)} · 健康线 ${pctText(healthyLine)}`,
+        explain: { label: "兑付覆盖率的说明", content: <><p>可用储备 ÷ 应付款，读取那一刻的数，不随周期变。</p>{coverageUnavailable && <p>{coverageNote}</p>}</> },
+      },
+      {
+        key: "due7Total",
+        label: "未来 7 天到期",
+        dot: "neutral",
+        value: amountText(due7Total, statDigits),
+        unit: "USDT",
+        sub: `未来 30 天 ${usdt(due30Total, statDigits)}`,
+        explain: { label: "未来 7 天到期的说明", content: "提现、质押奖励利息、创世节点收益三类相加，从今天（业务日）算起。质押只算利息，不含本金。" },
+      },
+    ]} />
   );
 
   /* ---------------- 本期收入构成 | 本期提现 ---------------- */
   const withdrawName = findByPath(WITHDRAW_PAGE)?.l2.name ?? "提现审核";
   const inPanels = (
     <div className="rd-split" data-even="">
-      <Panel title="本期收入构成" icon={ArrowDownToLine} tone="role-2" sub={`${periodLabel} · 共 ${usdt(revenueTotal, amountDigits([revenueTotal]))}`}
+      <Panel title="本期收入构成" sub={`${periodLabel} · 共 ${usdt(revenueTotal, amountDigits([revenueTotal]))}`}
         explain={<><p>四类各自从订单、账本或兑换单汇总，不是同一本账；都不算测试用户。是成交额和费用，不是利润。</p><p>较上期：日、周比前一日、前一周；月、季比上一个自然月、季，天数可能不同；自定义比紧挨着的同样天数。上期是 0 时写「—」，−100% 表示本期没有。</p></>}>
         <RevenueFigure streams={revenueStreams} total={revenueTotal} />
       </Panel>
-      <Panel title="本期提现" icon={ArrowUpFromLine} tone="role-2" sub={`${periodLabel} · ${cohort ? `${cohort} 注册的用户` : "全部用户"} · 只有笔数`}
+      <Panel title="本期提现" sub={`${periodLabel} · ${cohort ? `${cohort} 注册的用户` : "全部用户"} · 只有笔数`}
         explain={<><p>按提现事件发生的时间统计笔数，没有金额。一笔提现可能先被延迟或冻结、后来又确认了，所以几项加起来不等于申请数。</p><p>注册业务月只影响这一块。</p></>}>
         <div className="rd-stack">
           <RedemptionFigures data={redemption} />
@@ -858,7 +885,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     : "";
   const treasuryName = findByPath(TREASURY_PAGE)?.l2.name ?? "资金储备与应付款";
   const coveragePanel = (
-    <Panel title="兑付覆盖率" icon={Gauge} tone="role-4" sub={`读取那一刻 · 红线 ${pctText(redLine)} · 健康线 ${pctText(healthyLine)}`}
+    <Panel title="兑付覆盖率" sub={`读取那一刻 · 红线 ${pctText(redLine)} · 健康线 ${pctText(healthyLine)}`}
       explain={<><p>可用储备 ÷ 应付款，和「{overviewName}」同一个数，不随报表周期变。</p><p>红线和健康线在「{overviewName}」设置，这页只读。</p></>}>
       <div className="rd-stack">
         {coverageUnavailable
@@ -893,7 +920,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
     </Panel>
   );
   const liabilityPanel = (
-    <Panel title="九类应付款" icon={ReceiptText} tone="role-2" sub={`读取那一刻 · 合计 ${usdt(liabilityTotal, moneyDigits)}`}
+    <Panel title="九类应付款" sub={`读取那一刻 · 合计 ${usdt(liabilityTotal, moneyDigits)}`}
       explain={<><p>和「{treasuryName}」「{overviewName}」同一套九类、同一组数。条长按金额，百分比是占九类合计的比例。</p>{valuationUnavailable && <p>{VALUATION_NOTE}</p>}</>}>
       <LiabilityBars rows={liabilities} total={liabilityTotal} />
     </Panel>
@@ -901,7 +928,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
 
   /* ---------------- 接下来要付多少 ---------------- */
   const duePanel = (
-    <Panel title="接下来要付多少" icon={CalendarClock} tone="role-3" sub="从今天（业务日）起 · 读取那一刻的预测"
+    <Panel title="接下来要付多少" sub="从今天（业务日）起 · 读取那一刻的预测"
       explain={<><p>数字取自「{treasuryName}」的到期预测，只算提现、质押奖励利息、创世节点收益三类；其余应付款不在到期里。</p><p>UVT 锁仓要 24 个月后才到期，不在这里。哪几类计入、质押利息怎么摊，按「{treasuryName}」的预测设置。</p></>}>
       <div className="rd-split" data-even="">
         <div className="rd-stack">

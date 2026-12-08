@@ -2,7 +2,7 @@ import {
   fetchPendingRobotAmbassadorApplications, fetchPendingRobotWithdrawals, fetchRobotAmbassadorApplications,
   fetchRobotBills, fetchRobotDetail, fetchRobotDevices, fetchRobotLogs, fetchRobotOrders, fetchRobotPayoutAccounts,
   fetchRobotPendingCounts, fetchRobots, fetchRobotTeam, fetchRobotTeamTree, fetchRobotWithdrawals,
-  type RobotDetail, type RobotPage, type RobotPageQuery, type RobotRef, type RobotStatusResult,
+  type RobotBankCardRequest, type RobotDetail, type RobotPage, type RobotPageQuery, type RobotRef, type RobotStatusResult,
 } from "@/lib/admin/robots-api";
 import type { C7Original } from "./c7-command";
 
@@ -117,6 +117,12 @@ export async function readC7PendingLists(tab: "withdrawals" | "ambassadors", inc
   return true;
 }
 
+export async function verifyC7BankCardReadback(userId: number, body: RobotBankCardRequest) {
+  const { bankCard } = await fetchRobotPayoutAccounts(userId);
+  return !!bankCard && bankCard.bankCode === body.bankCode
+    && bankCard.accountName === body.accountName && bankCard.accountNo === body.accountNo;
+}
+
 async function readCommandResource(original: C7Original, userId: number, mode: Mode) {
   const { kind, args } = original;
   switch (kind) {
@@ -138,8 +144,11 @@ async function readCommandResource(original: C7Original, userId: number, mode: M
       break;
     case "DEVICE_DAILY_EARNING":
       return !!await findC7Record(async (query) => (await fetchRobotDevices(userId, query)).page, (row) => row.deviceId === args.deviceId);
-    case "PAYOUT_ADDRESS":
     case "PAYOUT_BANK_CARD":
+      if (mode === "succeeded" && args.body.bankCode) return verifyC7BankCardReadback(userId, args.body);
+      await fetchRobotPayoutAccounts(userId);
+      break;
+    case "PAYOUT_ADDRESS":
       await fetchRobotPayoutAccounts(userId);
       break;
     case "SPONSOR":

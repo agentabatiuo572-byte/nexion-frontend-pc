@@ -235,7 +235,7 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
     {error && !formOpen && !cancelOpen && <Notice tone="danger">{error}</Notice>}
     {success && <Notice tone="ok">{success}</Notice>}
 
-    <Panel title="业务时区" icon={CalendarClock} tone="role-3"
+    <Panel title="业务时区"
       sub={view.unified ? `${view.currentZoneLabel} · ${view.currentOffset}` : `两组模块的时区不一致 · 日期按各自时区`}
       explain={<>
         <p>按日、周、月统计、结算和榜单切分「一天」用的时区。改的是以后：从安排的那一天起按新时区切日，已经过去的日子不重算。</p>
@@ -264,7 +264,7 @@ export function A3Calendar({ commands, recovery, onRecovered, nonce, onSummary, 
       </div> : <p className="rd-note a3-cal-note">没有安排中的时区变更。同一时间只能有一个安排，最早可以安排 {view.earliestEffectiveDate} 生效。</p>}
     </Panel>
 
-    <Fold title="版本记录" icon={History} tone="role-other" summary={`${history.length} 条 · 最新在上 · 时间按${zoneText}`} explain="已撤销的安排不在这里显示。">
+    <Fold title="版本记录" summary={`${history.length} 条 · 最新在上 · 时间按${zoneText}`} explain="已撤销的安排不在这里显示。">
       <Table label="业务时区版本记录">
         <thead><tr><Th>适用模块</Th><Th>时区</Th><Th>生效日</Th><Th>状态</Th><Th>操作者</Th><Th>理由</Th></tr></thead>
         <tbody>

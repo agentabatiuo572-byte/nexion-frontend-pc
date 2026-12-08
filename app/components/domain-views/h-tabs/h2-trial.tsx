@@ -14,7 +14,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Ban, Coins, Copy, History, Lock, RefreshCw, Settings2, SlidersHorizontal, Ticket, TrendingUp, Users } from "lucide-react";
-import { KeepText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IconButton, IrreversibleTag, JudgmentPoints, Modal, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, SectionNav, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useSectionNav, type SectionNavItem, type StateTone } from "@/app/components/rd";
+import { KeepText, BlockState, Button, Cell, Change, Conclusion, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, IconButton, IrreversibleTag, JudgmentPoints, ListBand, Modal, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, SectionNav, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useSectionNav, type SectionNavItem, type StateTone } from "@/app/components/rd";
 import {
   createH2CommandKey,
   fetchH2TrialParamReceipt,
@@ -1269,19 +1269,29 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
 
       {issues.map((issue) => <Notice key={issue.key} tone={issue.tone} title={issue.title}>{issue.body}</Notice>)}
 
-      <StatBand label="试用经营摘要">
-        <Stat tone="role-3" icon={Users} label="进行中的试用" value={stats.activeSessions == null ? "—" : Number(stats.activeSessions).toLocaleString()} unit="人"
-          sub={`试用中 ${text(stats.inTrial)} · 宽限 ${text(stats.inGrace)} · 延长 ${text(stats.inExtended)}`}
-          explain="试用中、宽限中和已延长的人数，每人只算最近一次试用，算的是全部记录。" />
-        <Stat tone="role-4" icon={TrendingUp} label="试用转购买率" value={text(stats.trialBuyRate)}
-          sub={`提前购买率 ${text(stats.earlyBuyRate)}`}
-          explain={<><p>转购买率：开始过试用的人里买下设备的比例，每人只算最近一次。</p><p>{pricingOn ? "提前购买率：开始过试用的人里，按专享立减买下的比例；看每笔购买适用的立减，为 0 的不算。" : "提前购买率：开始过试用的人里，按提前购买立减买下的比例；立减设为 0 时的购买不算。"}</p><p>算不出时显示「—」，不是 0。绑卡环节已停用，不再算绑卡转化。</p></>} />
-        <Stat tone="role-2" icon={Ticket} label="今日实际剩余免费名额" value={seatsKnown ? text(seats?.cur) : "—"} unit={seatsKnown ? "人" : undefined}
-          sub={seats?.businessDate && seats.businessDate !== "UNKNOWN" ? `日期 ${seats.businessDate}` : undefined}
-          explain="今天最多还能开始试用的人数，和 App 一致。「每日免费名额上限」是设的上限，这里是减掉今天已领后的剩余。" />
-        <Stat tone="role-other" icon={Ban} label="拦截反复薅试用" value={text(stats.k2Blocked)} unit="人"
-          explain="被风控判定为反复试用的人数，这些用户不能再试用。" />
-      </StatBand>
+      <ListBand label="试用经营摘要" items={[
+        {
+          key: "active", dot: "neutral", label: "进行中的试用",
+          value: stats.activeSessions == null ? "—" : Number(stats.activeSessions).toLocaleString(), unit: "人",
+          sub: `试用中 ${text(stats.inTrial)} · 宽限 ${text(stats.inGrace)} · 延长 ${text(stats.inExtended)}`,
+          explain: { label: "进行中的试用说明", content: "试用中、宽限中和已延长的人数，每人只算最近一次试用，算的是全部记录。" },
+        },
+        {
+          key: "buyRate", dot: "neutral", label: "试用转购买率", value: text(stats.trialBuyRate),
+          sub: `提前购买率 ${text(stats.earlyBuyRate)}`,
+          explain: { label: "试用转购买率说明", content: <><p>转购买率：开始过试用的人里买下设备的比例，每人只算最近一次。</p><p>{pricingOn ? "提前购买率：开始过试用的人里，按专享立减买下的比例；看每笔购买适用的立减，为 0 的不算。" : "提前购买率：开始过试用的人里，按提前购买立减买下的比例；立减设为 0 时的购买不算。"}</p><p>算不出时显示「—」，不是 0。绑卡环节已停用，不再算绑卡转化。</p></> },
+        },
+        {
+          key: "seats", dot: "neutral", label: "今日实际剩余免费名额",
+          value: seatsKnown ? text(seats?.cur) : "—", unit: seatsKnown ? "人" : undefined,
+          sub: seats?.businessDate && seats.businessDate !== "UNKNOWN" ? `日期 ${seats.businessDate}` : undefined,
+          explain: { label: "今日实际剩余免费名额说明", content: "今天最多还能开始试用的人数，和 App 一致。「每日免费名额上限」是设的上限，这里是减掉今天已领后的剩余。" },
+        },
+        {
+          key: "blocked", dot: "neutral", label: "拦截反复薅试用", value: text(stats.k2Blocked), unit: "人",
+          explain: { label: "拦截反复薅试用说明", content: "被风控判定为反复试用的人数，这些用户不能再试用。" },
+        },
+      ]} />
 
       <div className="rd-config-layout">
         <div className="rd-config-grid">

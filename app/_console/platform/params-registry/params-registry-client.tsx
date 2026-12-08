@@ -166,7 +166,7 @@ export function PlatformParamsRegistry() {
   const zone = businessZone().label;
 
   const header = (
-    <PageHeader pageId="A5" title="平台参数目录" summary="查一个参数现在的值，再去它所在的页面修改。"
+    <PageHeader pageId="A5" align="summary" title="平台参数目录" summary="查一个参数现在的值，再去它所在的页面修改。"
       meta={<span className="rd-toolbar">
         {overview && <span>数据时间 {businessReadClock(overview.observedAt)}（{zone}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void load()}>刷新</Button>
@@ -389,7 +389,7 @@ export function PlatformParamsRegistry() {
           ) : (
             <div className="a5-groups">
               {emergencyShown && (
-                <Panel icon={Siren} tone="role-3" title="紧急开关"
+                <Panel title="紧急开关"
                   sub={`${gates.length} 个业务开关${geo ? " · 地区访问限制" : ""}`}
                   explain="紧急停用开关和地区访问限制的当前状态。这里只读，关停和恢复在各自的页面操作。">
                   {orderedEmergency.length > 0 && <ControlGrid label="紧急开关">{orderedEmergency.map(emergencyCard)}</ControlGrid>}
@@ -400,7 +400,7 @@ export function PlatformParamsRegistry() {
                 const owners = Array.from(new Set(groupRows.map(ownerName)));
                 const attention = groupRows.filter((row) => row.stale || !rowValueEffective(row)).length;
                 return (
-                  <Fold key={code} icon={Database} title={`${code} ${label}`}
+                  <Fold key={code} title={`${code} ${label}`}
                     summary={`${groupRows.length} 项${filtered ? "匹配" : ""} · 在${owners.length > 3 ? `${owners.slice(0, 3).join("、")}等 ${owners.length} 页` : owners.join("、")}修改${attention > 0 ? ` · ${attention} 项要核对` : ""}`}
                     alert={attention > 0}
                     open={filtered || openGroups.has(code)}
@@ -440,7 +440,7 @@ export function PlatformParamsRegistry() {
         </>
       )}
 
-      <Fold title="数据来源" icon={Database}
+      <Fold title="数据来源"
         summary={`${overview.sources.length} 个来源，${partialSources.length === 0 ? "全部就绪" : `${partialSources.length} 个不完整`} · ${stats.registeredCount} 项参数 · ${stats.domainCount} 个模块 · ${stats.highSensitivityCount} 项修改需确认`}
         alert={partialSources.length > 0}
         explain="「修改需确认」是系统的标记，不保证页面一定弹确认框，也不是审批或敏感信息的数量。">

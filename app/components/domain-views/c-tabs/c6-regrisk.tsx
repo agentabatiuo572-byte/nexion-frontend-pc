@@ -14,7 +14,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { CircleHelp, Fingerprint, KeyRound, LockKeyhole, MessageSquareText, Network, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, UserPlus, Users } from "lucide-react";
-import { ListTime, BlockState, Button, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeyValues, Notice, PageHeader, Panel, ScaleBar, Stat, StatBand, StatusTag } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeyValues, ListBand, Notice, PageHeader, Panel, ScaleBar, StatusTag } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { pendingC6Commands, prepareC6Command, submitC6Command, forgetC6Command, isCompleteC6Command, isC6ExplicitRejection, type C6Pending, type C6Original } from "@/lib/admin/c6-regrisk-commands";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -333,6 +333,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
   const header = (
     <PageHeader
       pageId="C6"
+      align="summary"
       title="注册与登录风险"
       summary={overview && overview.inviteCodeRequired === undefined ? "看今天的登录和验证码情况，调整 App 登录锁定和人机验证。" : "看今日登录和验证码情况，调整邀请码要求、登录锁定和人机验证。"}
       meta={<span className="rd-toolbar">
@@ -785,22 +786,48 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
         </Conclusion>
       )}
 
-      <StatBand label="今日计数">
-        <Stat label="今日登录锁定" value={toNumber(overview?.stats?.locked).toLocaleString("en-US")} unit="次" icon={LockKeyhole} tone="role-3"
-          sub={`短锁 ${lockedShort.toLocaleString("en-US")} · 长锁 ${lockedLong.toLocaleString("en-US")}`}
-          href={reach(C5_PATH) ? C5_PATH : undefined} openLabel="到安全与登录设备查看被锁的账户"
-          explain="今天新触发的锁定次数，同一个账户锁两次算两次；不是现在仍被锁的人数。要看或解除某个账户的锁定，到「安全与登录设备」。" />
-        <Stat label="今日验证码记录" value={toNumber(overview?.stats?.otpToday).toLocaleString("en-US")} unit="次" icon={MessageSquareText} tone="role-2"
-          explain={`今天登录、两步验证等申请验证码的次数，${stats?.otpIncludesRegistration === true ? "含" : "不含"}注册验证码，${stats?.otpCountsSuccessfulSends === true ? "只算发送成功的" : stats?.otpCountsSuccessfulSends === false ? "发送失败的也算在内" : "也不代表短信都送达了"}。${stats?.otpIncludesRegistration === true ? "" : "统计范围已提给技术补全。"}`} />
-        <Stat label="今日人机验证记录" value={toNumber(overview?.stats?.captchaTriggeredToday).toLocaleString("en-US")} unit="次" icon={Fingerprint} tone="role-2"
-          explain={stats?.captchaTriggeredProducerFound === true ? "统计要求拖滑块的次数。" : "统计要求拖滑块的次数。系统暂时还没开始记录这类情况，0 不代表今天没人拖过滑块，已提给技术补上。"} />
-        <Stat label="近 7 天多账户关联组" value={toNumber(overview?.stats?.stuffingClusters7d).toLocaleString("en-US")} unit="组" icon={Network} tone="role-3"
-          href={reach(k1Path) ? k1Path : undefined} openLabel="到多账户风险排查查看关联组"
-          explain={`近 7 天${stats?.stuffingClusters7dCountsFirstInsertedOnly === false ? "" : "新出现、"}达到多账户阈值的关联组数${stats?.stuffingClusters7dIsCredentialStuffing === true ? "" : "，按共用注册 IP、设备和支付方式关联，不是试密码的检测"}${stats?.stuffingClusters7dIncludesAllDispositions === false ? "" : "，已处理的也算"}。明细在「多账户风险排查」。`} />
-      </StatBand>
+      <ListBand label="今日计数" mode="summary" items={[
+        {
+          key: "locked",
+          label: "今日登录锁定",
+          dot: "neutral",
+          value: toNumber(overview?.stats?.locked).toLocaleString("en-US"),
+          unit: "次",
+          sub: `短锁 ${lockedShort.toLocaleString("en-US")} · 长锁 ${lockedLong.toLocaleString("en-US")}`,
+          href: reach(C5_PATH) ? C5_PATH : undefined,
+          openLabel: "到安全与登录设备查看被锁的账户",
+          explain: { label: "今日登录锁定的说明", content: "今天新触发的锁定次数，同一个账户锁两次算两次；不是现在仍被锁的人数。要看或解除某个账户的锁定，到「安全与登录设备」。" },
+        },
+        {
+          key: "otp",
+          label: "今日验证码记录",
+          dot: "neutral",
+          value: toNumber(overview?.stats?.otpToday).toLocaleString("en-US"),
+          unit: "次",
+          explain: { label: "今日验证码记录的说明", content: `今天登录、两步验证等申请验证码的次数，${stats?.otpIncludesRegistration === true ? "含" : "不含"}注册验证码，${stats?.otpCountsSuccessfulSends === true ? "只算发送成功的" : stats?.otpCountsSuccessfulSends === false ? "发送失败的也算在内" : "也不代表短信都送达了"}。${stats?.otpIncludesRegistration === true ? "" : "统计范围已提给技术补全。"}` },
+        },
+        {
+          key: "captcha",
+          label: "今日人机验证记录",
+          dot: "neutral",
+          value: toNumber(overview?.stats?.captchaTriggeredToday).toLocaleString("en-US"),
+          unit: "次",
+          explain: { label: "今日人机验证记录的说明", content: stats?.captchaTriggeredProducerFound === true ? "统计要求拖滑块的次数。" : "统计要求拖滑块的次数。系统暂时还没开始记录这类情况，0 不代表今天没人拖过滑块，已提给技术补上。" },
+        },
+        {
+          key: "clusters",
+          label: "近 7 天多账户关联组",
+          dot: "neutral",
+          value: toNumber(overview?.stats?.stuffingClusters7d).toLocaleString("en-US"),
+          unit: "组",
+          href: reach(k1Path) ? k1Path : undefined,
+          openLabel: "到多账户风险排查查看关联组",
+          explain: { label: "近 7 天多账户关联组的说明", content: `近 7 天${stats?.stuffingClusters7dCountsFirstInsertedOnly === false ? "" : "新出现、"}达到多账户阈值的关联组数${stats?.stuffingClusters7dIsCredentialStuffing === true ? "" : "，按共用注册 IP、设备和支付方式关联，不是试密码的检测"}${stats?.stuffingClusters7dIncludesAllDispositions === false ? "" : "，已处理的也算"}。明细在「多账户风险排查」。` },
+        },
+      ]} />
 
       {overview.inviteCodeRequired !== undefined && (
-        <Panel title="新用户注册" icon={UserPlus} tone={overview.inviteCodeRequired ? "ok" : "role-other"}>
+        <Panel title="新用户注册">
           <ConfigList label="新用户注册">
             <ConfigRow id="c6-inviteCodeRequired"
               name="注册必须填写邀请码"
@@ -818,7 +845,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
       )}
 
       <div className="rd-split c6-main" data-even="">
-        <Panel title="App 登录锁定" icon={LockKeyhole} tone="role-3"
+        <Panel title="App 登录锁定"
           explain={<><p>同一手机号登录、验证码登录、两步验证输错都计数，先到短锁。短锁期间密码和两步验证直接被拒、不再计数，只有验证码登录输错还会累计到长锁。</p><p>IP 每分钟的登录频率限制是另一条固定规则，不在这里设置。</p></>}>
           <div className="c6-ladder">
             {ladderReady ? (
@@ -842,7 +869,7 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
           )}
         </Panel>
 
-        <Panel title="人机验证" icon={captchaOff ? ShieldOff : ShieldCheck} tone={captchaOff ? "warn" : "ok"}
+        <Panel title="人机验证"
           explain={<><p>发短信验证码前要求拖滑块，挡住批量发码。只在滑块服务出故障、正常用户收不到验证码时临时关闭。</p><p>它会影响注册转化，但它是安全开关：修改需要本页修改权限，增长角色默认只能查看。</p></>}>
           <div className="c6-captcha" data-off={captchaOff ? "" : undefined}>
             <div className="c6-captcha-state">

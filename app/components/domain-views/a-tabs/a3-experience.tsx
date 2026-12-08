@@ -314,7 +314,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
     </Notice>
       : error && !confirmOpen && <Notice tone="danger" title={original ? undefined : "没有保存"}>{error}</Notice>}
 
-    <Panel title="分享链接和渠道" icon={Share2} tone="role-2" sub={`${config.channels.length} 个渠道 · 启用 ${config.channels.filter((channel) => channel.enabled).length} 个`}
+    <Panel title="分享链接和渠道" sub={`${config.channels.length} 个渠道 · 启用 ${config.channels.filter((channel) => channel.enabled).length} 个`}
       explain="App 团队页的「复制链接」「分享海报」都用这里的分享链接；分享海报里的外部渠道按这里的设置显示，能不能打开还要看用户手机上有没有装对应应用。" >
       <div className="a3-with-preview">
         <div className="rd-form-stack">
@@ -362,7 +362,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
       </div>
     </Panel>
 
-    <Panel title="官方应用下载" icon={Download} tone="role-2" sub={unavailable ? "暂不提供" : `官方渠道 · 版本 ${config.appDownload.version || "—"}`}
+    <Panel title="官方应用下载" sub={unavailable ? "暂不提供" : `官方渠道 · 版本 ${config.appDownload.version || "—"}`}
       actions={<a href="#app-versions" className="rd-btn" data-size="sm" data-variant="secondary">管理 App 版本</a>}
       explain="用户在注册成功页和下载入口看到的官方安装信息。这里只登记链接和说明，不上传安装包，也不强制用户更新。">
       <div className="a3-with-preview">
@@ -411,7 +411,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
       </div>
     </Panel>
 
-    <Fold title="界面语言" icon={Languages} tone="role-3" alert={unreadable.interface || unreadable.operating} summary={`${languages ? `开启 ${onLanguages.length} 种，共 ${INTERFACE_LANGUAGES.length} 种` : languages === null ? "App 里可选 读不出" : "开关只能查看"} · 发布必填 ${operating === null ? "读不出" : operatingNames(requiredNow)}`}
+    <Fold title="界面语言" alert={unreadable.interface || unreadable.operating} summary={`${languages ? `开启 ${onLanguages.length} 种，共 ${INTERFACE_LANGUAGES.length} 种` : languages === null ? "App 里可选 读不出" : "开关只能查看"} · 发布必填 ${operating === null ? "读不出" : operatingNames(requiredNow)}`}
       explain={<>
         <p>关闭后，用户在语言列表里看不到这种语言；正在用它的用户改用账号或手机系统的语言，都没开启时用英文。英文始终开启。</p>
         <p>App 下次读到配置后才变；重新开启后，用户原来选的语言会恢复。</p>
@@ -468,7 +468,7 @@ export function A3Experience({ commands, recovery, onRecovered, nonce, toast }: 
       </div>
     </Fold>
 
-    <Panel title="首页开关" icon={Home} tone="role-other" sub="只读 · 在用户任务管理里改"
+    <Panel title="首页开关" sub="只读 · 在用户任务管理里改"
       explain="App 首页的新手任务和周促销入口。这里只显示，开关在「用户任务管理」里；开着也要有进行中的任务才会显示。">
       <dl className="a3-readonly">
         <div><dt>首页新手任务</dt><dd><StatusTag tone={config.homeNewcomerTasksEnabled ? "ok" : "neutral"} icon={config.homeNewcomerTasksEnabled ? undefined : CircleOff}>{config.homeNewcomerTasksEnabled ? "已开启" : "已关闭"}</StatusTag></dd></div>

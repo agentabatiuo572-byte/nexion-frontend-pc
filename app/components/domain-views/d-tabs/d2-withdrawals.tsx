@@ -12,14 +12,16 @@ import { CUSTOMER_FILTER_NOT_RETAINED, customerFilterLostFromUrl, customerKeywor
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
 import { CustomerCell, CustomerFilterField, CustomerPhone, CustomerText, withCustomerNotice } from "../customer-cell";
 import { useSearchParams } from "next/navigation";
-import { AlertTriangle, Ban, CheckCircle2, CircleHelp, ClipboardList, Coins, Copy, FileText, Flag, Gauge, History, Inbox, Landmark, Link2, Lock, OctagonX, Receipt, RefreshCw, Route, Search, SearchCheck, Shield, ShieldAlert, Snowflake, User, Wallet, type LucideIcon } from "lucide-react";
+import { AlertTriangle, Ban, CheckCircle2, ChevronRight, CircleHelp, ClipboardList, Coins, Copy, Flag, History, Landmark, Link2, Lock, OctagonX, Receipt, RefreshCw, Route, Search, SearchCheck, Shield, ShieldAlert, Snowflake, User, Wallet, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
-import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
+import { AdvisorCell, AdvisorName, AdvisorNone } from "@/app/components/support-advisor-view";
 import {
   BatchBar, BlockState, Button, Cell, Checkbox, ColumnPicker, Decision, Drawer, Explain, Change, Fact, Facts, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
-  JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, Stat, StatBand, StatusTag, Table, Timeline,
-  TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type SegmentItem, type StateTone, type TableColumn, type TimelineEntry, ListTime,
+  JudgmentPoints, Modal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Select, StatusTag, Table, Timeline,
+  TableLoading, TableMessage, Td, Th, Tr, useTableColumns, type JudgmentRow, type RecordListEntry, type StateTone, type TableColumn, type TimelineEntry, ListTime,
 } from "@/app/components/rd";
+import { DListBand, type DListBandItem } from "./d-list-band";
+import { formatFixedAmount, sumDecimalAmounts } from "./d-amount";
 import { businessClock, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { fmtConfigPct, fmtPct, amountDisplay } from "@/lib/format";
 import { fetchWithdrawalGateOpen } from "@/lib/admin/ops-dashboard-client";
@@ -132,6 +134,13 @@ function amountText(value: number) {
 
 function money(value: number) {
   return `${amountText(value)} USDT`;
+}
+
+/** 列表与抽屉金额统一两位小数展示，完整未舍入原值放 title / aria-label（look F2、TX-20、DESIGN-CORE 红线 3）。 */
+function fixedD2Span(raw: string | number | null | undefined, asset: string, withUnit = true) {
+  const res = formatFixedAmount(raw, { decimals: 2, currency: asset });
+  if (res.empty) return "—";
+  return <span title={res.full} aria-label={res.full}>{res.display}{withUnit ? ` ${asset}` : ""}</span>;
 }
 /** 后端给的是没有时区的存储时间，统一按业务时区显示（TX-25、TX-26）。 */
 function timeText(value?: string) {
@@ -701,6 +710,21 @@ function batchTargets(visible: D2Withdrawal[], selectedIds: Set<string>, action:
   return visible.filter((row) => selectedIds.has(row.withdrawalNo) && batchSelectable(row, action, allowedActions, approveBlock));
 }
 
+function batchAmounts(action: D2BatchAction, targets: D2Withdrawal[], canPreviewApproval: boolean) {
+  const approve = action === "APPROVE";
+  const manual = approve ? targets.filter((row) => row.addressVerificationRequired === true) : [];
+  const executable = approve ? targets.filter((row) => row.addressVerificationRequired === false) : targets;
+  const threshold = targets[0]?.strongReviewThresholdUsdt;
+  const thresholdKnown = threshold != null && targets.every((row) =>
+    row.strongReviewThresholdUsdt === threshold && row.addressVerificationRequired !== null);
+  const executableCount = !approve || canPreviewApproval && thresholdKnown ? executable.length : undefined;
+  const amount = executableCount === undefined ? undefined : sumDecimalAmounts(executable.map((row) => row.amountDecimal));
+  const manualAmount = manual.length ? sumDecimalAmounts(manual.map((row) => row.amountDecimal)) : undefined;
+  const manualText = !approve ? undefined : !thresholdKnown ? "大额会转单笔人工审核，不会批量放行"
+    : manualAmount === undefined ? undefined : `${manual.length} 笔共 ${amountDisplay(manualAmount)} USDT 达到 ${amountText(threshold)} USDT，转单笔人工审核，不会批量放行`;
+  return { executableCount, amount: amount === undefined ? undefined : amountDisplay(amount), amountRaw: amount, manual, manualText };
+}
+
 /** 确认框短标题：动作加对象，按钮名不能直接拼（VS-101）。 */
 const REVIEW_TITLE: Record<D2ReviewAction, string> = { APPROVE: "放行提现", DELAY: "延迟提现", FREEZE: "冻结提现", UNFREEZE: "解冻提现", REJECT: "拒绝提现并退款", REFUND: "手动退款" };
 
@@ -1175,10 +1199,10 @@ const QUEUE_COLUMNS: readonly TableColumn[] = [
   // 专属客服（B181）：回包带这两个键才出列和列选项；键一直留在这里，免得读到数据前把用户关掉这列的选择当成坏记录清掉（同 C1）。
   { key: "advisor", label: "专属客服" },
   { key: "amount", label: "金额" },
+  { key: "asset", label: "资产 / 链" },
+  { key: "fee", label: "手续费", extra: true },
   { key: "risk", label: "风险", locked: "风险要一直看得到" },
   { key: "status", label: "状态", locked: "状态要一直看得到" },
-  { key: "asset", label: "资产 / 链", extra: true },
-  { key: "fee", label: "手续费", extra: true },
   { key: "account", label: "账户状态", extra: true },
   { key: "lifecycle", label: "生命周期 / 异常", extra: true },
   { key: "action", label: "操作", locked: "操作列不能关" },
@@ -1231,13 +1255,18 @@ function RawRecord({ label, content }: { label: string; content: ReactNode }) {
 }
 
 /** 确认框常显的对象、金额、风险和能否撤销，执行摘要收起后不能只写在摘要里（OP-48）。放行再加收款信息和覆盖率（F01、OP-42）：要人逐字核对的收款地址紧跟金额。 */
+function d2BankDisplayName(bank: D2BankPayout) {
+  return bank.bankName ?? (bank.bankCode || "未选银行");
+}
+
 function reviewFacts(row: D2Withdrawal, action: D2ReviewAction, bank: D2BankPayout | null, coverage: ReactNode) {
   const bankRow = row.chain === "BANK-VND";
   return (
     <Facts>
       {/* 金额是这个框的关键数字，放第一行（VS-102）。 */}
       <Fact k="金额" lead tone="role-1" unit={row.asset}>{amountText(row.amount)}</Fact>
-      {action === "APPROVE" && bankRow && <Fact k="收款账号"><span data-mono>{bank ? `${bank.bankName} ${bank.maskedAccount}` : "读取中，请在详情里核对"}</span></Fact>}
+      {action === "APPROVE" && bankRow && !bank?.accountRouted && <Fact k="开户银行">{bank ? d2BankDisplayName(bank) : "读取中，请在详情里核对"}</Fact>}
+      {action === "APPROVE" && bankRow && <Fact k="收款账号">{bank ? <span data-mono>{bank.maskedAccount}</span> : "读取中，请在详情里核对"}</Fact>}
       {action === "APPROVE" && !bankRow && <Fact k="收款地址"><span data-mono>{row.targetAddress}</span></Fact>}
       {action === "APPROVE" && <Fact k="收款网络">{payoutChannel(row)}</Fact>}
       <Fact k="用户"><CustomerText row={row} /></Fact>
@@ -1345,6 +1374,10 @@ function approveGateText(gate: "open" | "closed" | "unknown" | null, d5: D5Param
   if (gate === "closed") return "提现已关停，现在放行不会生效。到「紧急停用开关」恢复提现后再放行。";
   if (d5 && d5.coverageRatio < d5.redlinePct) return `兑付覆盖率 ${fmtPct(d5.coverageRatio)}，低于红线 ${fmtConfigPct(d5.redlinePct)}，现在不能放行。到「资金储备与应付款」补足储备后再放行。`;
   return undefined;
+}
+
+function batchApprovalPreviewAvailable(gate: "open" | "closed" | "unknown" | null, d5: D5Params | null) {
+  return gate === "open" && d5?.coverageReliable === true && !approveGateText(gate, d5);
 }
 
 /** 列表里看不出全部原因时写在这里：批量勾选框的提示要说真话，要人处理的不能写成不用处理。 */
@@ -2442,12 +2475,8 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     const fingerprint = batchScope(action, ids);
     const draft = failedReviewDrafts.current.get(fingerprint);
     const approve = action === "APPROVE";
-    // 门槛读不到时不写数字，后端照样把大额转人工。
-    const threshold = targets[0].strongReviewThresholdUsdt;
-    // 大额不会批量放行，关键数字只算这次真正动的钱（VS-102）。
-    const manual = approve ? targets.filter((row) => row.addressVerificationRequired === true) : [];
-    const sum = (rows: D2Withdrawal[]) => rows.reduce((total, row) => total + row.amount, 0);
-    const manualText = !approve ? undefined : threshold === null ? "大额会转单笔人工审核，不会批量放行" : manual.length ? `${manual.length} 笔共 ${money(sum(manual))} 达到 ${amountText(threshold)} USDT，转单笔人工审核，不会批量放行` : undefined;
+    const { amount, manual, manualText } = batchAmounts(action, targets,
+      writesRef.current && batchApprovalPreviewAvailable(gateRef.current, d5Ref.current));
     const batchImpact = REVIEW_BRIEF[action].impact.replace("这笔提现", "这些提现").replace("这笔", "这些单");
     const batchBrief = { impact: batchImpact, check: REVIEW_BRIEF[action].check };
     const allowIndefiniteFreeze = action === "FREEZE" && targets.every(supportsIndefiniteFreeze);
@@ -2460,7 +2489,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       getPendingBusinessValue: draft?.form ? () => draft.form : undefined,
       facts: <>
         <Facts>
-          <Fact k={manual.length ? "这次放行金额" : "合计金额"} lead tone="role-1" unit="USDT">{amountText(sum(targets) - sum(manual))}</Fact>
+          <Fact k={approve ? "这次放行金额" : "合计金额"} lead tone="role-1" unit={amount === undefined ? undefined : "USDT"}>{amount ?? "—"}</Fact>
           <Fact k="笔数">{ids.length} 笔{excluded > 0 ? `，另有 ${excluded} 笔不适用，不会提交` : ""}</Fact>
           {manualText && <Fact k="转人工">{manualText}</Fact>}
           {approve && coverageFacts()}
@@ -2700,7 +2729,10 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     if (action === "APPROVE" && !canReadD5) return "你没有「提现规则」的查看权限，读不到额度和覆盖率，不能放行";
     if (action === "APPROVE" && approveBlock(row)) return approveBlock(row);
     if (action === "APPROVE" && approveGateReason) return approveGateReason;
-    if (action === "APPROVE" && bankDetail?.withdrawalNo === row.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw !== true) return BANK_BLOCK;
+    if (action === "APPROVE" && bankDetail?.withdrawalNo === row.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw !== true) {
+      const reason = bankDetail.beneficiaryEligibility?.reasonCode;
+      return reason === "BANK_CODE_MISSING" ? displayAdminError(new Error(reason)) : BANK_BLOCK;
+    }
     return undefined;
   }
 
@@ -2726,11 +2758,67 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     ? groupStatuses(group).reduce((sum, status) => sum + (statusCounts[status] ?? 0), group === "todo" ? lateConflictCount : 0)
     : undefined;
   // D2: B239 汇总与列表共用 D2-S01 的失败关闭状态。
-  const todoCount = resultsUnavailable ? undefined : groupCount("todo");
-  const segments: SegmentItem<D2Group>[] = [
-    ...STATUS_GROUPS.map((group) => ({ value: group.value, label: group.label, tone: group.tone, count: groupCount(group.value) })),
-    { value: "all", label: "全部", count: groupCount("all") },
+  const shownGroupCount = (group: D2Group) => resultsUnavailable ? undefined : groupCount(group);
+  const scopeCountPrefix = scope === "personal" ? "你名下客户的" : scope === "managed" ? "你负责分组的客户和你名下客户的" : "";
+  const groupBandItems: DListBandItem[] = [
+    {
+      key: "todo",
+      label: "要处理",
+      dot: "warn",
+      tone: "warn",
+      value: shownGroupCount("todo")?.toLocaleString("en-US") ?? "—",
+      unit: shownGroupCount("todo") === undefined ? undefined : "笔",
+      sub: countsFailed ? "数量暂时读不到" : "待审核、冻结和打款出问题的单",
+      explain: {
+        label: "要处理的说明",
+        content: `待审核、冻结、审核拒绝、地址无效、打款失败、打款异常，以及已退款但有冲突要核对的全部笔数；数量算${scopeCountPrefix}全部提现单，不随下方筛选变。${countsReadAt ? `${countsReadAt} 加载（${businessZone().label}）。` : ""}`,
+      },
+      selected: query.group === "todo",
+      onSelect: () => setGroup("todo"),
+    },
+    {
+      key: "system",
+      label: "系统处理中",
+      dot: "progress",
+      tone: "progress",
+      value: shownGroupCount("system")?.toLocaleString("en-US") ?? "—",
+      unit: shownGroupCount("system") === undefined ? undefined : "笔",
+      sub: "刚提交、冷却中和放行后还没到账",
+      selected: query.group === "system",
+      onSelect: () => setGroup("system"),
+    },
+    {
+      key: "done",
+      label: "已结束",
+      dot: "done",
+      tone: "done",
+      value: shownGroupCount("done")?.toLocaleString("en-US") ?? "—",
+      unit: shownGroupCount("done") === undefined ? undefined : "笔",
+      sub: "已到账或已退款",
+      selected: query.group === "done",
+      onSelect: () => setGroup("done"),
+    },
+    {
+      key: "all",
+      label: "全部",
+      dot: "all",
+      tone: "neutral",
+      value: shownGroupCount("all")?.toLocaleString("en-US") ?? "—",
+      unit: shownGroupCount("all") === undefined ? undefined : "笔",
+      sub: "所有分组的提现单",
+      selected: query.group === "all",
+      onSelect: () => setGroup("all"),
+    },
   ];
+  const highPriorityCount = resultsUnavailable ? undefined : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length;
+  const pageAmountRaw = resultsUnavailable ? undefined : sumDecimalAmounts(visibleRows.map((row) => row.amountDecimal));
+  const pageAmountFixed = pageAmountRaw === undefined ? undefined : formatFixedAmount(pageAmountRaw, { decimals: 2, currency: "USDT" });
+  const pageAmountText = pageAmountFixed ? pageAmountFixed.display : "—";
+  const pageAmountFull = pageAmountFixed?.full;
+  const batchSummary = batchAction && submittableRows.length > 0 ? batchAmounts(batchAction, submittableRows,
+    !resultsUnavailable && batchApprovalPreviewAvailable(withdrawGate, d5)) : undefined;
+  const batchAmountFixed = batchSummary?.amountRaw === undefined ? undefined : formatFixedAmount(batchSummary.amountRaw, { decimals: 2, currency: "USDT" });
+  const batchAmountFull = batchAmountFixed?.full;
   const statusOption = (status: string) => ({ value: status, label: `${STATUS_CN[status]}${statusCounts ? ` · ${statusCounts[status] ?? 0}` : ""}` });
   const currentGroup = STATUS_GROUPS.find((group) => group.value === query.group);
 
@@ -2969,9 +3057,17 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const plainPending = shown ? isReviewPending(shown.status) && (plainStatus || noteRepeatsRisk) : false;
   const delayedRepeat = shown ? !!noteRepeatsRisk && ["EXTENDED_HOLD", "DELAYED"].includes(shown.status.toUpperCase()) : false;
   const judgment: JudgmentRow[] = shown ? [
-    { label: "金额", icon: Coins, tone: "money", value: `${amountText(shown.amount)} ${shown.asset}`, reason: `${shown.chain === "BANK-VND" ? "兑换金额" : "到账"} ${amountText(shown.netReceive)} · 手续费 ${amountText(shown.actualFee)}` },
+    { label: "金额", icon: Coins, tone: "money", value: fixedD2Span(shown.amountDecimal ?? shown.amount, shown.asset), reason: <>{shown.chain === "BANK-VND" ? "兑换金额" : "到账"} {fixedD2Span(shown.netReceive, shown.asset, false)} · 手续费 {fixedD2Span(shown.actualFee, shown.asset, false)}</> },
     { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
-    { label: "收款", value: (shown.payoutAttemptNo ?? 1) > 1 ? `${payoutChannel(shown)}，第 ${shown.payoutAttemptNo} 次打款` : payoutChannel(shown), reason: shown.chain === "BANK-VND" ? bankDetail?.maskedAccount ?? "账户信息见下方" : <span data-mono>{shown.targetAddress}</span> },
+    { label: "收款", value: (shown.payoutAttemptNo ?? 1) > 1 ? `${payoutChannel(shown)}，第 ${shown.payoutAttemptNo} 次打款` : payoutChannel(shown),
+      reasonTone: shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw === false ? "warn" : undefined,
+      reason: shown.chain === "BANK-VND"
+        ? bankDetail?.withdrawalNo === shown.withdrawalNo
+          ? bankDetail.accountRouted
+            ? (bankDetail.beneficiaryEligibility?.canWithdraw === false ? `暂不能放行 · ${bankDetail.maskedAccount}` : bankDetail.maskedAccount)
+            : `${d2BankDisplayName(bankDetail)}${bankDetail.beneficiaryEligibility?.canWithdraw === false ? "，暂不能放行" : ""} · ${bankDetail.maskedAccount}`
+          : "账户信息见下方"
+        : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)} · ${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits]), ...hitRuleIds(shown)].join(" · ") },
     ...(plainPending || delayedRepeat ? [] : [{ label: "说明", state: (orphaned || accountFrozen || lateOpen) && !blockText ? "warn" as const : undefined, value: stateNote,
       reason: lateConflict || conflict ? `钱已退回用户余额，这条结果没有再动钱 · ${lateOpen ? "核对" : "记录"}见下方「${lateArea}」` : accountFrozen ? `随账户冻结 · ${FROZEN_SOURCE_LABEL[shown.frozenSource ?? ""] ?? "来源没能确认"}` : holdsForReview(shown) ? `复查时间：${timeText(shown.holdUntil)}` : failed ? failedNote : orphaned && !plainStatus ? lifecycleNote : undefined }]),
@@ -2999,6 +3095,9 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   // 本人范围的客服，列表里都是自己的客户，不出专属客服列，列选择里也不列（F10）；主管照出。
   const advisorData = scope !== "personal" && rows.records.some((row) => row.supportAdvisorName !== undefined);
   const advisorVisible = advisorData && columns.isVisible("advisor");
+  const docSpan = 1 + (columns.isVisible("user") ? 1 : 0) + (advisorVisible ? 1 : 0);
+  const moneySpan = (columns.isVisible("amount") ? 1 : 0) + (columns.isVisible("asset") ? 1 : 0) + (columns.isVisible("fee") ? 1 : 0);
+  const judgeSpan = 2 + (columns.isVisible("account") ? 1 : 0) + (columns.isVisible("lifecycle") ? 1 : 0);
   const pickerColumns = { ...columns, all: columns.all.filter((column) => column.key !== "advisor" || advisorData) };
   const tableColumnCount = QUEUE_COLUMNS.filter((column) => columns.isVisible(column.key) && (column.key !== "advisor" || advisorData)).length + (showSelection ? 1 : 0);
   const copyNo = (value: string) => {
@@ -3064,15 +3163,22 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
   const auditLink = reach("/platform/audit", "platform_a2_read") && <Link className="rd-link"
     href={d2AuditHref(pendingCommands.length === 1 && pendingCommands[0].kind !== "batch" ? pendingCommands[0].nos[0] : undefined)}>到操作记录与审批核对</Link>;
 
+  const slaText = !canReadD5 ? "无权限" : resultsUnavailable || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`;
+  const limitText = !canReadD5 ? "无权限（不能放行）" : resultsUnavailable || !dailyLimit ? "—" : `${dailyLimit} 次`;
+  const rulePillContent = <>到账时限 <b>{slaText}</b><i aria-hidden />每日提现次数上限 <b>{limitText}</b></>;
+  const canOpenParams = canReadD5 && reach("/finance/params", "finance_d5_read");
+
   return <>
-    <PageHeader pageId="D2" title="提现审核" summary={scope ? "查看客户的提现单和到账进度。" : <AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
+    <PageHeader pageId="D2" align="summary" title="提现审核" summary={scope ? "查看客户的提现单和到账进度。" : <AutoGloss>审核用户提现，先看风险和兑付覆盖率。</AutoGloss>}
       guideContent={getCustomerFilterPageGuide("D2", customerFilter.mode === "phone-or-user-code", !!scope)}
       actions={d2.addressUsers && <Button icon={<Search size={14} aria-hidden />} onClick={() => setAddressOpen(true)}>按提现地址查用户</Button>}
       meta={<span className="rd-toolbar">
-        {readAt && <span>{`${readAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+        {/* 到账时限与每日次数上限是平台参数（额度和时效），合进页头规则胶囊，客服视图不显示（B215）。 */}
+        {!scoped && (canOpenParams
+          ? <Link className="d2-rule-pill" href="/finance/params" prefetch={false} title="按「提现规则」现在的设置；已提交的提现按提交时的时限。">{rulePillContent}<ChevronRight size={14} aria-hidden /></Link>
+          : <span className="d2-rule-pill" title={canReadD5 ? "按「提现规则」现在的设置；已提交的提现按提交时的时限。" : "你没有「提现规则」的查看权限，不能放行。"}>{rulePillContent}</span>)}
+        {readAt && <span title="打开和点「刷新」时加载，不自动刷新。">{`${readAt} 加载（${businessZone().label}）`}</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh()}>刷新</Button>
-        {/* 到账时限是平台参数（额度和时效），客服视图不显示（B215）；排在刷新后面，数据时间和刷新是一组（PG-13）。 */}
-        {!scoped && <Explain label="到账时限怎么算" content="按「提现规则」现在的设置；已提交的提现按提交时的时限。">到账时限 {canReadD5 ? (resultsUnavailable || d5?.payoutSlaHours == null ? "—" : `${d5.payoutSlaHours} 小时`) : "无权限"}</Explain>}
       </span>}
       readOnly={scope ? scopeReadOnlyText(scope) : canWriteAny ? undefined : `你只能查看；审核需要「${permName("finance_d2_withdrawal_approve")}」等权限`} />
 
@@ -3111,80 +3217,75 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       </Fragment>;
     })}
 
-    {!scoped && <StatBand label="提现汇总">
-      <Stat lead tone="role-2" icon={Inbox} label="要处理" value={todoCount ?? "—"} unit={todoCount === undefined ? undefined : "笔"} sub={countsFailed ? "数量暂时读不到" : undefined}
-        explain="待审核、冻结、审核拒绝、地址无效、打款失败、打款异常，以及已退款但有冲突要核对的全部笔数，不随下方筛选变。" />
-      <Stat icon={Flag} iconTone="warn" label="高优先队列" value={resultsUnavailable ? "—" : visibleRows.filter((row) => ["HIGH", "ESCALATED"].includes(routingPriority(row))).length} unit={resultsUnavailable ? undefined : "笔"}
-        explain="只算当前页里风险列是「高优先」或「加强审核」的笔数，按风险分自动分配，和金额大小无关。" />
-      <Stat tone="role-1" icon={Coins} label="本页金额" value={resultsUnavailable ? "—" : amountText(visibleRows.reduce((sum, row) => sum + row.amount, 0))} unit={resultsUnavailable ? undefined : "USDT"}
-        explain="只算当前页显示的提现单，不是全部；页里有已退款的单也算在内。" />
-      <Stat tone={canReadD5 ? "role-4" : undefined} icon={Gauge} label="每日提现次数上限" value={!canReadD5 ? "无权限" : resultsUnavailable ? "—" : dailyLimit || "—"} unit={canReadD5 && !resultsUnavailable ? "次" : undefined}
-        sub={!canReadD5 ? "不能放行" : undefined}
-        explain={!canReadD5 ? undefined : reach("/finance/params", "finance_d5_read") ? <>在<Link className="rd-link" href="/finance/params">「提现规则」</Link>设置。</> : "在「提现规则」设置。"} />
-    </StatBand>}
+    <DListBand label="提现汇总" ariaLabel="提现状态分组" mode="tabs" items={groupBandItems} />
 
-    <div className="d2-filter">
-    <FilterBar
-      scope={<>
-        <span className="d2-segs">
-          <Segments label="提现状态分组" value={query.group} items={segments} onChange={setGroup} />
-          <Explain label="分组数量的说明" content={`数量算${scope === "personal" ? "你名下客户的" : scope === "managed" ? "你负责分组的客户和你名下客户的" : ""}全部提现单，不随任何筛选变。${countsReadAt ? `${countsReadAt} 加载（${businessZone().label}）。` : ""}`} />
-        </span>
-        <FilterField>
-          {currentGroup
-            ? <Select aria-label="状态" value={query.status} onChange={setStatus} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.statuses.map(statusOption)]} />
-            : <Select aria-label="状态" value={query.status} onChange={setStatus} options={[{ value: "", label: "全部状态" }]} groups={STATUS_GROUPS.map((group) => ({ label: group.label, options: group.statuses.map(statusOption) }))} />}
-        </FilterField>
-      </>}
-      onSubmit={submitQuery}
-      querying={loading}
-      onClear={clearAllFilters}
-      canClear={hasConditions || query.group !== defaultGroup}
-      moreCount={moreCount}
-      onClearMore={resetAdvancedFilters}
-      more={<>
-        <CustomerFilterField inMore list="D2_WITHDRAWALS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
-        <FilterField wide label={<span>提交日期（越南时间，含起止当天）<Explain label="提交日期的说明"
-          content={`按越南时间（UTC+7）算日期。只填开始日期，查这天起的单；只填结束日期，查到这天为止。${listDayHint}`} /></span>}>
-          <span key={dateInputRevision} className="rd-filter-range">
-            <Input aria-label="提交日期起" aria-invalid={!!dateError || undefined} type="date" value={draft.createdFrom} onInvalid={handleInvalidDate}
-              onChange={(event) => { setDraft({ ...draft, createdFrom: event.target.value }); setDateError(null); }} />
-            <span aria-hidden>–</span>
-            <Input aria-label="提交日期止" aria-invalid={!!dateError || undefined} type="date" value={draft.createdTo} onInvalid={handleInvalidDate}
-              onChange={(event) => { setDraft({ ...draft, createdTo: event.target.value }); setDateError(null); }} />
-          </span>
-        </FilterField>
-        {advisors.showAdvisor && <ScopeAdvisorField filter={advisorFilter} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-        <FilterField label="金额（USDT）">
-          <span className="rd-filter-range">
-            <Input aria-label="最低金额（USDT）" aria-invalid={amountRangeInvalid || amountBad.min || undefined} type="number" min="0" step="any" placeholder="下限" value={draft.minAmount} onInvalid={handleInvalidAmount("min")} onChange={(event) => { setDraft({ ...draft, minAmount: event.target.value }); setAmountRangeInvalid(false); setAmountBad((current) => ({ ...current, min: false })); }} />
-            <span aria-hidden>–</span>
-            <Input aria-label="最高金额（USDT）" aria-invalid={amountRangeInvalid || amountBad.max || undefined} type="number" min="0" step="any" placeholder="上限" value={draft.maxAmount} onInvalid={handleInvalidAmount("max")} onChange={(event) => { setDraft({ ...draft, maxAmount: event.target.value }); setAmountRangeInvalid(false); setAmountBad((current) => ({ ...current, max: false })); }} />
-          </span>
-        </FilterField>
-        <FilterField label="最低风险分"><Input inputMode="numeric" placeholder="0–100" aria-invalid={!riskScoreIsValid(draft.minRiskScore)} value={draft.minRiskScore} onChange={(event) => { setDraft({ ...draft, minRiskScore: event.target.value }); setRiskDropped(""); }} /></FilterField>
-        <FilterField label="触发规则（只筛选当前页）"><Input value={ruleFilter} onChange={(event) => setRuleFilter(event.target.value)} /></FilterField>
-        <FilterField label="IP 段"><Input placeholder="例如 192.168.1" value={draft.ipSegment} onChange={(event) => setDraft({ ...draft, ipSegment: event.target.value })} /></FilterField>
-        <FilterField label="排序依据"><Select aria-label="排序依据" value={draft.sortBy} onChange={(sortBy) => setDraft({ ...draft, sortBy })} options={[{ value: "createdAt", label: "提交时间" }, { value: "amount", label: "金额" }, { value: "riskScore", label: "风险分" }, { value: "status", label: "状态" }]} /></FilterField>
-        <FilterField label="排序方向"><Select aria-label="排序方向" value={draft.sortDirection} onChange={(sortDirection) => setDraft({ ...draft, sortDirection })} options={[{ value: "desc", label: "降序" }, { value: "asc", label: "升序" }]} /></FilterField>
-      </>}
-      applied={appliedChips}
-      result={draftChanged ? "条件未应用" : hasConditions && !resultsUnavailable ? `当前筛选 ${rows.total} 笔` : undefined}
-      notice={withCustomerNotice(filterNotice, customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
-    >
-      <FilterField grow><Input aria-label="提现单 / 用户" placeholder="提现单号、用户编码或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
-    </FilterBar>
-    {frozenNote && <p className="d2-filter-note">{frozenNote}</p>}
-    </div>
-
-    <Panel flush icon={FileText} tone="role-1" title={currentGroup ? `${currentGroup.label}的提现` : "全部提现"} explain={canWriteAny && (query.group === "todo" || query.group === "all") ? "可单笔或批量处理" : undefined}
+    <Panel flush title={currentGroup ? `${currentGroup.label}的提现` : "全部提现"}
+      sub={canWriteAny && (query.group === "todo" || query.group === "all") ? "可单笔或批量处理" : undefined}
       actions={<>
+        {!scoped && <div className="d2-pagestat">
+          <span className="d2-pagestat-hi"><Flag size={12} aria-hidden />本页高优先队列 <b>{highPriorityCount ?? "—"}</b>{highPriorityCount !== undefined ? " 笔" : ""}</span>
+          <span className="d2-pagestat-sep" aria-hidden />
+          <span title={pageAmountFull} aria-label={pageAmountFull ? `本页金额 ${pageAmountFull}` : undefined}>本页金额 <b>{pageAmountText}</b>{pageAmountRaw !== undefined ? " USDT" : ""}</span>
+          <Explain label="本页统计的说明" content="只算当前页显示的提现单，不是全部；页里有已退款的单也算在内。高优先队列是风险列为「高优先」或「加强审核」的笔数，按风险分自动分配，和金额大小无关。" side="bottom" align="end" />
+        </div>}
         {showSelection && <Select aria-label="批量操作" value={batchAction} onChange={(value) => setBatchAction(value as D2BatchAction | "")} placeholder="选择批量操作"
           options={[{ value: "", label: "选择批量操作" }, ...BATCH_ACTIONS.filter((action) => hasAuthority(ACTION_AUTHORITY[action])).map((action) => ({ value: action, label: roleBlock(action) ? `${actionLabel(action)}（需${ACTION_ROLE[action]}）` : action === "APPROVE" && !canReadD5 ? `${actionLabel(action)}（无额度权限）` : actionLabel(action), disabled: !availableBatchActions.includes(action) }))]} />}
         <ColumnPicker columns={pickerColumns} />
       </>}>
+      <div className="d-panel-filter">
+        <FilterBar
+          scope={<FilterField>
+            {currentGroup
+              ? <Select aria-label="状态" value={query.status} onChange={setStatus} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.statuses.map(statusOption)]} />
+              : <Select aria-label="状态" value={query.status} onChange={setStatus} options={[{ value: "", label: "全部状态" }]} groups={STATUS_GROUPS.map((group) => ({ label: group.label, options: group.statuses.map(statusOption) }))} />}
+          </FilterField>}
+          onSubmit={submitQuery}
+          querying={loading}
+          onClear={clearAllFilters}
+          canClear={hasConditions || query.group !== defaultGroup}
+          moreCount={moreCount}
+          onClearMore={resetAdvancedFilters}
+          more={<>
+            <CustomerFilterField inMore list="D2_WITHDRAWALS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
+            <FilterField wide label={<span>提交日期（越南时间，含起止当天）<Explain label="提交日期的说明"
+              content={`按越南时间（UTC+7）算日期。只填开始日期，查这天起的单；只填结束日期，查到这天为止。${listDayHint}`} /></span>}>
+              <span key={dateInputRevision} className="rd-filter-range">
+                <Input aria-label="提交日期起" aria-invalid={!!dateError || undefined} type="date" value={draft.createdFrom} onInvalid={handleInvalidDate}
+                  onChange={(event) => { setDraft({ ...draft, createdFrom: event.target.value }); setDateError(null); }} />
+                <span aria-hidden>–</span>
+                <Input aria-label="提交日期止" aria-invalid={!!dateError || undefined} type="date" value={draft.createdTo} onInvalid={handleInvalidDate}
+                  onChange={(event) => { setDraft({ ...draft, createdTo: event.target.value }); setDateError(null); }} />
+              </span>
+            </FilterField>
+            {advisors.showAdvisor && <ScopeAdvisorField filter={advisorFilter} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+            <FilterField label="金额（USDT）">
+              <span className="rd-filter-range">
+                <Input aria-label="最低金额（USDT）" aria-invalid={amountRangeInvalid || amountBad.min || undefined} type="number" min="0" step="any" placeholder="下限" value={draft.minAmount} onInvalid={handleInvalidAmount("min")} onChange={(event) => { setDraft({ ...draft, minAmount: event.target.value }); setAmountRangeInvalid(false); setAmountBad((current) => ({ ...current, min: false })); }} />
+                <span aria-hidden>–</span>
+                <Input aria-label="最高金额（USDT）" aria-invalid={amountRangeInvalid || amountBad.max || undefined} type="number" min="0" step="any" placeholder="上限" value={draft.maxAmount} onInvalid={handleInvalidAmount("max")} onChange={(event) => { setDraft({ ...draft, maxAmount: event.target.value }); setAmountRangeInvalid(false); setAmountBad((current) => ({ ...current, max: false })); }} />
+              </span>
+            </FilterField>
+            <FilterField label="最低风险分"><Input inputMode="numeric" placeholder="0–100" aria-invalid={!riskScoreIsValid(draft.minRiskScore)} value={draft.minRiskScore} onChange={(event) => { setDraft({ ...draft, minRiskScore: event.target.value }); setRiskDropped(""); }} /></FilterField>
+            <FilterField label="触发规则（只筛选当前页）"><Input value={ruleFilter} onChange={(event) => setRuleFilter(event.target.value)} /></FilterField>
+            <FilterField label="IP 段"><Input placeholder="例如 192.168.1" value={draft.ipSegment} onChange={(event) => setDraft({ ...draft, ipSegment: event.target.value })} /></FilterField>
+            <FilterField label="排序依据"><Select aria-label="排序依据" value={draft.sortBy} onChange={(sortBy) => setDraft({ ...draft, sortBy })} options={[{ value: "createdAt", label: "提交时间" }, { value: "amount", label: "金额" }, { value: "riskScore", label: "风险分" }, { value: "status", label: "状态" }]} /></FilterField>
+            <FilterField label="排序方向"><Select aria-label="排序方向" value={draft.sortDirection} onChange={(sortDirection) => setDraft({ ...draft, sortDirection })} options={[{ value: "desc", label: "降序" }, { value: "asc", label: "升序" }]} /></FilterField>
+          </>}
+          applied={appliedChips}
+          result={draftChanged ? "条件未应用" : hasConditions && !resultsUnavailable ? `当前筛选 ${rows.total} 笔` : undefined}
+          notice={withCustomerNotice(filterNotice, customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
+        >
+          <FilterField grow><Input aria-label="提现单 / 用户" placeholder="提现单号、用户编码或昵称" value={draft.keyword} onChange={(event) => setDraft({ ...draft, keyword: event.target.value })} /></FilterField>
+        </FilterBar>
+        {frozenNote && <p className="d2-filter-note">{frozenNote}</p>}
+      </div>
       {showSelection && (batchAction || selected.size > 0) && (
-        <BatchBar summary={`已勾选 ${selectedRows.length} 笔${batchAction ? ` · 可执行 ${submittableRows.length} 笔` : ""}`} hint={!batchAction ? "先选操作，再勾选提现单" : "不符合这个操作的提现单不会被提交"}>
+        <BatchBar summary={`已勾选 ${selectedRows.length} 笔${batchAction ? ` · 可执行 ${batchSummary ? batchSummary.executableCount ?? "—" : 0} 笔` : ""}`} hint={!batchAction ? "先选操作，再勾选提现单" : "不符合这个操作的提现单不会被提交"}>
+          {batchAction && batchSummary && <span className="d2-batch-sum" title={batchAmountFull} aria-label={batchAmountFull ? `${actionLabel(batchAction)}合计 ${batchAmountFull}${batchSummary.manualText ? ` · ${batchSummary.manualText}` : ""}` : undefined}>
+            {actionLabel(batchAction)}合计 <b>{batchAmountFixed ? batchAmountFixed.display : "—"}</b>{batchAmountFixed ? " USDT" : ""}
+            {batchSummary.manualText ? ` · ${batchSummary.manualText}` : ""}
+          </span>}
+          {selectedRows.length > 0 && <Button variant="ghost" size="sm" disabled={!!submitting} onClick={() => setSelected(new Set())}>取消勾选</Button>}
           <Button variant="primary" disabled={!writesEnabled || !batchAction || submittableRows.length === 0 || !!submitting} disabledReason={batchAction === "APPROVE" ? approveGateReason : undefined} onClick={confirmBatch}>批量执行</Button>
         </BatchBar>
       )}
@@ -3196,31 +3297,41 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           {columns.isVisible("user") && <col className="d2-col-user" />}
           {advisorVisible && <col className="d2-col-advisor" />}
           {columns.isVisible("amount") && <col className="d2-col-amount" />}
-          <col className="d2-col-risk" />
-          <col />
           {columns.isVisible("asset") && <col className="d2-col-asset" />}
           {columns.isVisible("fee") && <col className="d2-col-fee" />}
+          <col className="d2-col-risk" />
+          <col />
           {columns.isVisible("account") && <col className="d2-col-account" />}
           {columns.isVisible("lifecycle") && <col className="d2-col-lifecycle" />}
           <col className="d2-col-action" />
         </colgroup>
-        <thead><tr>
-          {showSelection && <Th control><Checkbox aria-label="全选本页可批量处理的提现单" disabled={selectableVisibleRows.length === 0} checked={allVisibleSelected} indeterminate={!allVisibleSelected && selectedRows.length > 0} onChange={(event) => toggleVisibleSelection(event.target.checked)} /></Th>}
-          <Th sticky="start">提现单 · 时间（{businessZone().label}）</Th>
-          {columns.isVisible("user") && <Th icon={User} tone="users">用户</Th>}
-          {advisorVisible && <Th>专属客服<Explain label="专属客服的说明" content="现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" /></Th>}
-          {columns.isVisible("amount") && <Th align="right" icon={Coins} tone="money">金额（USDT）</Th>}
-          <Th icon={Shield} tone="risk">风险</Th>
-          <Th>状态</Th>
-          {columns.isVisible("asset") && <Th>资产 / 链</Th>}
-          {columns.isVisible("fee") && <Th align="right">手续费</Th>}
-          {columns.isVisible("account") && <Th>账户状态</Th>}
-          {columns.isVisible("lifecycle") && <Th>生命周期 / 异常</Th>}
-          <Th sticky="end" align="right">操作</Th>
-        </tr></thead>
+        <thead>
+          <tr>
+            {showSelection && <th data-sticky="start" className="d2-sel-sticky" aria-hidden />}
+            <th data-sticky="start" className={showSelection ? "d2-no-sticky d2-grp-head" : "d2-grp-head"} data-grp-split={docSpan > 1 ? "" : undefined}>单据与用户</th>
+            {docSpan > 1 && <th colSpan={docSpan - 1} className="d2-grp-cont" aria-hidden />}
+            {moneySpan > 0 && <th colSpan={moneySpan}>金额与渠道</th>}
+            <th colSpan={judgeSpan} className="d-judge">审核判断</th>
+            <th data-sticky="end" aria-hidden />
+          </tr>
+          <tr>
+            {showSelection && <Th control sticky="start" className="d2-sel-sticky"><Checkbox aria-label="全选本页可批量处理的提现单" disabled={selectableVisibleRows.length === 0} checked={allVisibleSelected} indeterminate={!allVisibleSelected && selectedRows.length > 0} onChange={(event) => toggleVisibleSelection(event.target.checked)} /></Th>}
+            <Th sticky="start" className={showSelection ? "d2-no-sticky" : undefined}>提现单 · 时间（{businessZone().label}）</Th>
+            {columns.isVisible("user") && <Th>用户</Th>}
+            {advisorVisible && <Th><span title="现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。">专属客服</span></Th>}
+            {columns.isVisible("amount") && <Th align="right">金额（USDT）</Th>}
+            {columns.isVisible("asset") && <Th>资产 / 链</Th>}
+            {columns.isVisible("fee") && <Th align="right">手续费</Th>}
+            <Th className="d-judge">风险</Th>
+            <Th className="d-judge">状态</Th>
+            {columns.isVisible("account") && <Th className="d-judge">账户状态</Th>}
+            {columns.isVisible("lifecycle") && <Th className="d-judge">生命周期 / 异常</Th>}
+            <Th sticky="end" align="right">操作</Th>
+          </tr>
+        </thead>
         <tbody>
           {loading ? <TableLoading columns={tableColumnCount} rows={Math.min(query.pageSize, 10)} />
-            : error ? <TableMessage columns={tableColumnCount} role="alert">加载失败，已暂停操作。{error} <Button size="sm" onClick={() => { setPage(1); void loadCounts(); void loadGate(); }}>重试</Button></TableMessage>
+            : error ? <TableMessage columns={tableColumnCount} role="alert" title="提现列表加载失败">已暂停操作。{error} <Button size="sm" onClick={() => { setPage(1); void loadCounts(); void loadGate(); }}>重试</Button></TableMessage>
               : !writesEnabled ? <TableMessage columns={tableColumnCount} role="alert">提现数据暂不可用。 <Button size="sm" onClick={() => { setPage(1); void loadCounts(); void loadGate(); }}>重试</Button></TableMessage>
                 : visibleRows.length === 0 ? <TableMessage columns={tableColumnCount} role="status">
                   {rows.records.length > 0 ? <>当前页没有匹配，其他页可能有。 <Button size="sm" onClick={() => setRuleFilter("")}>清除触发规则</Button></>
@@ -3253,20 +3364,34 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
                     const lifecycleSub = lifecycle;
                     // D2: B239：已退款又收到「已打款」、要核对的单，在状态旁标出，任何分组都显示；迟到的失败不标（needsReview 恒为 false）。
                     const conflictMark = row.lateConflict?.needsReview === true;
+                    const amountFixed = formatFixedAmount(row.amountDecimal ?? row.amount, { decimals: 2, currency: row.asset });
+                    const netFixed = formatFixedAmount(row.netReceive, { decimals: 2, currency: row.asset });
+                    const feeFixed = formatFixedAmount(row.actualFee, { decimals: 2, currency: row.asset });
+                    const isLargeAmount = row.addressVerificationRequired === true;
+                    const largeTagTitle = row.strongReviewThresholdUsdt != null
+                      ? `达到提现强审门槛 ${amountText(row.strongReviewThresholdUsdt)} USDT`
+                      : "达到提现强审门槛";
+                    const reviewBlock = mainAction === "APPROVE" ? approveBlock(row) : undefined;
+                    const reviewSub = reviewBlock ?? (row.addressVerificationRequired === true && lifecycle === FAILURE_REASON_LABELS.A3_STRONG_REVIEW_THRESHOLD ? lifecycle : undefined);
                     return <Tr key={row.withdrawalNo} selected={row.withdrawalNo === detail?.withdrawalNo} onOpen={() => { if (!submitting) void openDetail(row); }}>
-                      {showSelection && <Td><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
-                      <Td sticky="start"><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
+                      {showSelection && <Td sticky="start" className="d2-sel-sticky"><Checkbox aria-label={`${selectionHint}：${row.withdrawalNo}`} title={`${selectionNote}${selectionHint}`} disabled={!selectable && !selectedNow} checked={selectedNow} onChange={(event) => setSelected((current) => { const next = new Set(current); event.target.checked ? next.add(row.withdrawalNo) : next.delete(row.withdrawalNo); return next; })} /></Td>}
+                      <Td sticky="start" className={showSelection ? "d2-no-sticky" : undefined}><Cell mono full main={<button type="button" className="rd-cell-link" title={row.withdrawalNo} aria-label={`打开提现单 ${row.withdrawalNo} 的详情`} onClick={() => { if (!submitting) void openDetail(row); }}>{shortNo(row.withdrawalNo)}</button>} sub={<ListTime value={row.createdAt} />} /></Td>
                       {columns.isVisible("user") && <Td><CustomerCell row={row} href={canReadUserDetail ? `/users/search/${encodeURIComponent(row.userNo)}` : undefined} /></Td>}
                       {advisorVisible && <Td className="d2-advisor-cell">{row.supportAdvisorName || row.supportAdvisorAccount
-                        ? <Cell title={advisorFullText(row.supportAdvisorName ?? "", row.supportAdvisorAccount)} main={<AdvisorName clip name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />} />
+                        ? <AdvisorCell name={row.supportAdvisorName ?? ""} account={row.supportAdvisorAccount} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
-                      {columns.isVisible("amount") && <Td align="right"><Cell num main={<span className={row.amount === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(row.amount)}</span>} sub={<>{row.chain === "BANK-VND" ? "兑换" : "到账"} <span className={row.netReceive === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(row.netReceive)}</span></>} /></Td>}
-                      <Td><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={k4RiskText(row)} /></Td>
-                      <Td className="d2-status-cell"><Cell main={<><StatusTag tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : conflictMark ? (row.lateConflict?.recheckedAt ? "已重查原单，待登记结论" : "待重查原单") : isReviewPending(row.status) ? (mainAction === "APPROVE" ? approveBlock(row) : undefined) : lifecycleSub} title={(mainAction === "APPROVE" && approveBlock(row)) || lifecycle} /></Td>
-                      {columns.isVisible("asset") && <Td><Cell main={<span title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}>{row.chain === "BANK-VND" ? "越南银行卡" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
-                      {columns.isVisible("fee") && <Td align="right"><Cell num main={<span className={row.actualFee === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{amountText(row.actualFee)}</span>} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
-                      {columns.isVisible("account") && <Td><Cell main={userStatusTag(row.userStatus)} sub={`近 24h ${row.withdrawalCount24h} 笔`} /></Td>}
-                      {columns.isVisible("lifecycle") && <Td><Cell main={lifecycleSummary(row)} sub={holdsForReview(row) ? <>复查时间：<ListTime value={row.holdUntil} /></> : undefined} title={lifecycleSummary(row)} /></Td>}
+                      {columns.isVisible("amount") && <Td align="right"><Cell num main={
+                        <span className="d2-amt-row">
+                          {isLargeAmount && <span className="d2-big-tag" title={largeTagTitle}>大额</span>}
+                          <span className={amountFixed.isZero ? "d2-amt rd-cat-flow rd-cat-zero" : "d2-amt rd-cat-flow"} title={amountFixed.full} aria-label={amountFixed.full}>{amountFixed.display}</span>
+                        </span>
+                      } sub={<>{row.chain === "BANK-VND" ? "兑换" : "到账"} <span className={netFixed.isZero ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"} title={netFixed.full} aria-label={netFixed.full}>{netFixed.display}</span></>} /></Td>}
+                      {columns.isVisible("asset") && <Td><Cell main={<span className="d2-chain" title={`${row.asset} / ${row.chain}`} aria-label={`资产与渠道：${row.asset} / ${row.chain}`}><i className="d2-chain-dot" data-vnd={row.chain === "BANK-VND" ? "" : undefined} aria-hidden />{row.chain === "BANK-VND" ? "越南银行卡" : chainText(row)}</span>} sub={<span title={row.targetAddress}>{row.chain === "BANK-VND" ? "账户信息见详情" : shortAddress(row.targetAddress)}</span>} /></Td>}
+                      {columns.isVisible("fee") && <Td align="right"><Cell num main={<span className={feeFixed.isZero ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"} title={feeFixed.full} aria-label={feeFixed.full}>{feeFixed.display}</span>} sub={<button type="button" className="rd-link" onClick={() => void openDetail(row)}>详情中查看完整费用</button>} /></Td>}
+                      <Td className="d-judge"><Cell title={`低风险 ≤ ${row.k4BandLowMax ?? "—"}，高风险 ≥ ${row.k4BandHighMin ?? "—"}，加强审核 ≥ ${row.k4AutoEscalateScore ?? "—"}`} main={tone ? <StatusTag filled tone={tone} icon={tone === "danger" ? ShieldAlert : Flag}>{riskLabel}</StatusTag> : riskLabel} sub={k4RiskText(row)} /></Td>
+                      <Td className="d2-status-cell d-judge"><Cell main={<><StatusTag filled tone={statusTone(row.status)} icon={STATUS_ICON[row.status.toUpperCase()]}>{withdrawalLabel(row)}</StatusTag>{conflictMark && <> <StatusTag filled tone="warn" icon={AlertTriangle}>有冲突要核对</StatusTag></>}</>} sub={pendingRow ? "有操作结果未知" : conflictMark ? (row.lateConflict?.recheckedAt ? "已重查原单，待登记结论" : "待重查原单") : isReviewPending(row.status) ? reviewSub : lifecycleSub} title={reviewBlock || lifecycle} /></Td>
+                      {columns.isVisible("account") && <Td className="d-judge"><Cell main={userStatusTag(row.userStatus)} sub={`近 24h ${row.withdrawalCount24h} 笔`} /></Td>}
+                      {columns.isVisible("lifecycle") && <Td className="d-judge"><Cell main={lifecycleSummary(row)} sub={holdsForReview(row) ? <>复查时间：<ListTime value={row.holdUntil} /></> : undefined} title={lifecycleSummary(row)} /></Td>}
                       <Td sticky="end" align="right"><span className="rd-row-actions">
                         {mainAction
                           ? <Button size="sm" disabled={!!submitting} disabledReason={blockedReason(row, mainAction)} onClick={() => void confirmReview(row, mainAction)}>{actionLabel(mainAction)}</Button>
@@ -3286,7 +3411,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     <D2AddressUsers open={d2.addressUsers && addressOpen} onClose={() => setAddressOpen(false)} scope={scope} canReadUserDetail={canReadUserDetail}
       onFilterUser={(user) => { setAddressOpen(false); setFilteredUser(user); resetFilters("all", user.userId); }} />
 
-    <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-1" busy={!!submitting}
+    <Drawer open={Boolean(detail)} onClose={closeDetail} title="单笔详情" icon={Wallet} tone="role-other" busy={!!submitting}
       sub={shown && <>{shown.withdrawalNo} <IconButton aria-label="复制提现单号" data-size="sm" onClick={() => copyNo(shown.withdrawalNo)}><Copy size={13} aria-hidden /></IconButton><StatusTag tone={statusTone(shown.status)} icon={STATUS_ICON[shown.status.toUpperCase()]} explain={accountFrozen ? ACCOUNT_FROZEN_EXPLAIN : isIndefinitelyFrozen(shown) ? INDEFINITE_FREEZE_BRIEF.impact : failedNote ? `打款失败。${failedNote}` : refundHold ? `打款失败。${refundHold}` : statusExplainOf(shown)}>{detailProvider && !refunded && !erc20Blocked && !accountFrozen ? cregisStatusLabel(cregisDetail?.state ?? shown.status) : withdrawalLabel(shown)}</StatusTag></>}
       nav={{ hasPrev: Boolean(prevRow), hasNext: Boolean(nextRow), onPrev: () => { if (prevRow) void openDetail(prevRow); }, onNext: () => { if (nextRow) void openDetail(nextRow); } }}
       footer={shown && !scoped && <Decision note={drawerResult.length > 0 ? <>{decisionNote}{drawerResult}</> : decisionNote} explain={decisionExplain}
@@ -3355,13 +3480,15 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           summary={lateBankConflict || conflict?.channel === "BANK" ? lateSummary : bankDetail ? (bankDetail.state === "MANUAL_REVIEW" ? "待人工核查" : bankDetail.beneficiaryEligibility?.canWithdraw === true ? "收款账户一致" : "暂不能审核放行") : detailError ? "还没读取" : "暂时无法获取"}>
           {bankDetail ? <>
             {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
+            {bankDetail.beneficiaryEligibility?.canWithdraw !== true && bankDetail.beneficiaryEligibility?.reasonCode !== "BANK_CODE_MISSING" && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
             <Facts>
-            <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
-            <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
-            <Fact k="银行到账金额">{`${bankDetail.amountVnd.toLocaleString("en-US")} ₫`}</Fact>
+            <Fact k="收款方式">{bankDetail.accountRouted ? "按银行账号打款（银行未提前核验账号）" : "按开户银行和账号打款（银行未提前核验账号）"}</Fact>
+            {!bankDetail.accountRouted && <Fact k="开户银行">{d2BankDisplayName(bankDetail)}</Fact>}
+            <Fact k="收款账号"><span data-mono>{bankDetail.maskedAccount}</span></Fact>
+            <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US", { maximumFractionDigits: 20 })} ₫/USDT`}</Fact>
+            <Fact k="银行到账金额">{(() => { const a = formatFixedAmount(bankDetail.amountVnd, { decimals: 0, currency: "₫" }); return <span title={a.full} aria-label={a.full}>{a.display} ₫</span>; })()}</Fact>
             <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || <span className="rd-weak">—</span>}</Fact>
-            <Fact k="收款账户">{bankDetail.beneficiaryEligibility?.canWithdraw === true ? "与订单收款账户一致" : "暂不能审核放行"}</Fact>
-            {bankDetail.beneficiaryEligibility?.canWithdraw !== true && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
+            {bankDetail.beneficiaryEligibility?.canWithdraw === true && <Fact k="收款账户">与订单收款账户一致</Fact>}
             <Fact k="结算凭证">{bankDetail.settlementEvidence ? bankEvidenceLabels[bankDetail.settlementEvidence.status] : <span className="rd-weak">无</span>}</Fact>
             {bankDetail.settlementEvidence?.evidenceRef && <>
               <Fact k="凭证编号">{bankDetail.settlementEvidence.evidenceRef}</Fact>
@@ -3378,7 +3505,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
           </Facts>{(bankDetail.lastError || !refunded) && <p className="rd-note">核对提示：{bankDetail.lastError ? operationalText(bankDetail.lastError) : "按打款方返回的结果自动结算；银行接单不代表已到账"}</p>}</>
             : channelReadState}
         </Fold>}
-        <Fold inset title="费用明细" summary={`手续费 ${money(shown.actualFee)}`} icon={Receipt}>
+        <Fold inset title="费用明细" summary={`手续费 ${formatFixedAmount(shown.actualFee, { decimals: 2, currency: shown.asset }).display} ${shown.asset}`} icon={Receipt}>
           {/* 先写到账怎么来的，手续费的构成再点开（DT-02）。 */}
           <div className="rd-stack">
             <Facts>

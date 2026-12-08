@@ -68,7 +68,7 @@ function Preview({ state, language }: { state: PlatformUpdates; language: Langua
   const decision = packageUpdate && build < pkg.minBuild ? "required"
     : packageUpdate || (compatible && resourceBuild < resource.latestBuild) ? "optional" : "current";
   const text = phoneCopy[language];
-  return <Panel title="App 上的样子" icon={Smartphone} tone="role-2" sub={`${platforms[state.platform]} · ${languages[language]}`}>
+  return <Panel title="App 上的样子" sub={`${platforms[state.platform]} · ${languages[language]}`}>
     <div className="rd-form-stack">
       <Field label="预览策略">{control => <Select {...control} aria-label="预览策略" value={chosen} onChange={setSource} options={[
         ...(hasCandidate ? [{ value: "candidate", label: "待发布策略" }] : []), { value: "live", label: "当前线上策略" },
@@ -134,7 +134,7 @@ function VersionDetails({ state, pending, blockedReason, replayReadBlock, isPlat
   const closeAction = () => { setSelectedArtifact(undefined); setAction(null); };
   return <>
     <div className="av-grid"><div className="rd-tab-stack">
-      <Panel title={`${platforms[state.platform]} · ${title}`} icon={PackageCheck} tone="role-3"
+      <Panel title={`${platforms[state.platform]} · ${title}`}
         actions={<StatusTag tone={state.status === "pending" ? "warn" : state.status === "approved" ? "progress" : "neutral"}>{stage(state)}</StatusTag>}>
         <div className="rd-form-stack">
           {shown ? <>
@@ -169,7 +169,7 @@ function VersionDetails({ state, pending, blockedReason, replayReadBlock, isPlat
                   : key === "publish" && state.restoring ? "发布恢复策略" : actionNames[key]}</Button>)}</div>}
         </div>
       </Panel>
-      <Panel title="发布记录" icon={History} sub={`${state.history.length} 条`}
+      <Panel title="发布记录" sub={`${state.history.length} 条`}
         actions={state.canRestore && allowed.includes("restore") && <Button size="sm" disabledReason={blockedReason} onClick={() => setAction("restore")}>恢复上一策略</Button>}>
         <Timeline entries={history.map((item, index) => {
           const autoPublished = item.action === "approve" && item.before.candidate != null
@@ -283,7 +283,7 @@ export function AppVersionManager() {
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={refresh}>刷新</Button>
       </span>} />
     {!canRead ? <BlockState state="denied" title="没有查看 App 版本策略的权限" /> : <>
-      <Panel title="平台版本" icon={Layers3} tone="role-2" sub="2 个平台" flush>
+      <Panel title="平台版本" sub="2 个平台" flush>
         <Table label="平台版本"><thead><tr><Th>平台</Th><Th>线上版本</Th><Th align="right">线上构建号</Th><Th align="right">最低支持构建号</Th><Th>发布进度</Th><Th sticky="end">操作</Th></tr></thead>
           <tbody>{platformKeys.map(key => { const row = records[key], Icon = key === "android" ? Bot : Smartphone; return <Tr key={key} selected={key === platform}>
             <Td><span className="av-name"><Icon size={16} />{platforms[key]}</span></Td>

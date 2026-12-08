@@ -1320,7 +1320,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       </tr></thead>
       <tbody>
         {queue.loading && !queue.data ? <TableLoading columns={queueColumns} rows={3} />
-          : queue.error ? <TableMessage columns={queueColumns} role="alert">待审批的调整读取失败，不显示旧数据：{queue.error} <InlineRetry onRetry={() => void loadQueue()} /></TableMessage>
+          : queue.error ? <TableMessage columns={queueColumns} role="alert" title="待审批调整加载失败">待审批的调整读取失败，不显示旧数据：{queue.error} <InlineRetry onRetry={() => void loadQueue()} /></TableMessage>
             : queueRows.length === 0 ? <TableMessage columns={queueColumns}>暂无待审批的调整</TableMessage>
               : queueRows.map((row) => {
                 const no = text(row.adjustmentNo, "");
@@ -1380,7 +1380,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
       </tr></thead>
       <tbody>
         {history.loading && !history.data ? <TableLoading columns={historyColumnCount} rows={3} />
-          : history.error ? <TableMessage columns={historyColumnCount} role="alert">调整历史读取失败，不显示旧数据：{history.error} <InlineRetry onRetry={() => void loadHistory()} /></TableMessage>
+          : history.error ? <TableMessage columns={historyColumnCount} role="alert" title="调整历史加载失败">调整历史读取失败，不显示旧数据：{history.error} <InlineRetry onRetry={() => void loadHistory()} /></TableMessage>
             : historyRows.length === 0 ? <TableMessage columns={historyColumnCount}>暂无调整历史</TableMessage>
               : historyRows.map((row) => {
                 const no = text(row.adjustmentNo, "");
@@ -1509,7 +1509,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
     })} />;
 
   return <>
-    <PageHeader pageId="C3" title="余额与资产调整" guideContent={getCustomerPhonePageGuide("C3", customerFilterMode(phoneAccess, "C3_ACCOUNTS"))} summary={<AutoGloss>补偿或纠错时增减用户余额，另一位管理员批准后才入账。</AutoGloss>}
+    <PageHeader pageId="C3" align="summary" title="余额与资产调整" guideContent={getCustomerPhonePageGuide("C3", customerFilterMode(phoneAccess, "C3_ACCOUNTS"))} summary={<AutoGloss>补偿或纠错时增减用户余额，另一位管理员批准后才入账。</AutoGloss>}
       back={back ? <Link className="rd-link" href={back.href} prefetch={false}>{back.label}</Link> : undefined}
       meta={<span className="rd-toolbar">
         {readAt && <span>{`${businessClock(readAt)} 加载（${zone}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
@@ -1539,7 +1539,7 @@ export function C3Adjust({ ctx }: { ctx: CCtx }) {
 
     {canCreate ? initiation : <Fold title="试算一笔调整" summary="你只能试算，不能提交" icon={Calculator} tone="role-1">{initiation}</Fold>}
 
-    <Panel id="c3-queue" title={<span tabIndex={-1} data-section-focus="">待审批的调整</span>} explainLabel="待审批的调整" icon={Inbox} tone="role-3" flush
+    <Panel id="c3-queue" title={<span tabIndex={-1} data-section-focus="">待审批的调整</span>} explainLabel="待审批的调整" flush
       sub="最新提交的在前" data-restored-capability="c3-pending-request-withdrawal">
       {queueTable}
       {queue.data && !queue.error && queue.data.total > 0 && <Pager label="待审批的调整" total={queue.data.total} page={queuePage} pageSize={queueSize} sizes={PAGE_SIZES} loading={queue.loading}

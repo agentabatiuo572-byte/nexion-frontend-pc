@@ -19,3 +19,6 @@
 /* 待处理页：数量没读到的说明和「重试」跟在页签后面（ST-34）。 */
 .c7-tabs-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2) var(--rd-space-4); }
 .c7-count-note { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-warn); }
+
+/* 提现方式和当前卡摘要的分段：每段不拆字，只在「 · 」处换行（look F3）。 */
+.c7-method-part { white-space: nowrap; }

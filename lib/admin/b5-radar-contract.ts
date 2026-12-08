@@ -420,7 +420,9 @@ export function normalizeB5Radar(value: unknown): B5Radar {
   } else {
     if (coverageRatio === null || coverageLight === "unavailable") invalid("coverage.ratio");
     // Red is B1's exact redlineBreached decision, independent of display rounding.
-    if (coverageLight !== "red" && coverageLight !== (coverageRatio < coverageHealthyPct ? "yellow" : "green")) invalid("coverage.light");
+    // 正好等于健康线：ST-67 按严格比较算「注意」，后端改成黄灯前后两种回包都接受。
+    const atHealthy = coverageRatio === coverageHealthyPct;
+    if (coverageLight !== "red" && coverageLight !== (coverageRatio < coverageHealthyPct ? "yellow" : "green") && !(atHealthy && coverageLight === "yellow")) invalid("coverage.light");
     close(
       coverageRatio,
       authoritativePercentage(coverageRatioReserveUsdt, coverageRatioLiabilitiesUsdt),

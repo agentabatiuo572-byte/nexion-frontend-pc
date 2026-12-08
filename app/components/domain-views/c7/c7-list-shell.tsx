@@ -63,7 +63,7 @@ export function C7ListShell() {
   if (denied) return <C7NoAccess />;
   return (
     <RdPage className="c7-page">
-      <PageHeader pageId="C7" title={C7_TEXT.listTitle} summary={C7_TEXT.listSummary}
+      <PageHeader pageId="C7" align="summary" title={C7_TEXT.listTitle} summary={C7_TEXT.listSummary}
         meta={<C7LoadedMeta loadedAt={loaded.at} loading={loaded.loading} onRefresh={() => requestPageRefresh(() => {
           setReloadKey((key) => key + 1);
           void pending.refreshRetries();

@@ -316,7 +316,7 @@ function DeveloperDocs({ commands, recovery, onRecovered, incoming, toast, onDir
       <Button variant="primary" disabledReason={saveBlocked("PUBLISHED")} onClick={() => beginSave("PUBLISHED")}>发布…</Button>
     </div>}
     <ContentNotices editor={editor} onRefresh={draftRefresh.request} />
-    <Panel title="开发者接口文档" icon={Code2} tone="role-2" sub={`${publicLine(savedContent)} · 正文版本 ${versionName(savedContent.version)}`}
+    <Panel title="开发者接口文档" sub={`${publicLine(savedContent)} · 正文版本 ${versionName(savedContent.version)}`}
       explain={<>
         <p>App 开发者页读取的接口示例、接口列表和事件。保存草稿不改 App 读到的内容，发布后才替换。</p>
         <p>还没发布过自己的版本时，App 读的是系统自带的默认文档。</p>
@@ -550,7 +550,7 @@ function HowContent({ commands, recovery, onRecovered, incoming, toast, onDirty,
       {spotsMore > 0 && <span className="a3-check-line">还有 {spotsMore} 处</span>}
       <span className="a3-check-line">把占位符（如 {"{value}"}）换成实际文字，或删掉那一块，再发布；保存草稿不受影响。</span>
     </Notice>}
-    <Panel title="业务说明内容" icon={BookOpenText} tone="role-4" sub={`6 页 · ${publicLine(savedContent)} · 文档版本 ${versionName(savedContent.version)}`}
+    <Panel title="业务说明内容" sub={`6 页 · ${publicLine(savedContent)} · 文档版本 ${versionName(savedContent.version)}`}
       explain={<>
         <p>App 的「怎么玩」「规则说明」读这六页内容；锁定计划说明的入口已退役，内容仍一起维护。六页一起保存、一起发布，发布时六页都要有内容。</p>
         <p>还没发布过自己的版本时，App 读的是系统自带的默认说明。</p>

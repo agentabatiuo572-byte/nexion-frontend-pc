@@ -226,7 +226,7 @@ export default function H4Promotions({ ctx, legacy }: {
         </div>
     </> : <BlockState state="denied" title="没有这个页面的查看权限"/>;
     return edit.provide(<div className="h4-page" data-promotion-screen={screen}>
-    <PageHeader pageId="H4" useMenuName={screen === "list"} title={heading[0]} summary={heading[1]} readOnly={pageReadOnly ? `你只能查看；修改需要「${permName("growth_promotion_edit")}」权限` : undefined} back={screen !== 'list' && (screen !== 'edit' || !pageReady) ? <button type="button" className="rd-link h4-back" onClick={() => navigate('list')}><ArrowLeft size={14} aria-hidden/>返回活动列表</button> : undefined}
+    <PageHeader pageId="H4" align={screen === "list" ? "summary" : undefined} useMenuName={screen === "list"} title={heading[0]} summary={heading[1]} readOnly={pageReadOnly ? `你只能查看；修改需要「${permName("growth_promotion_edit")}」权限` : undefined} back={screen !== 'list' && (screen !== 'edit' || !pageReady) ? <button type="button" className="rd-link h4-back" onClick={() => navigate('list')}><ArrowLeft size={14} aria-hidden/>返回活动列表</button> : undefined}
         actions={<>{screen !== 'list' && can('growth_promotion_policy_read') && catalog.data && <Button onClick={() => setPoliciesOpen(true)}>政策与原业务协议</Button>}{screen === 'list' && listTab === 'promotions' && canCreateActivity && <Button variant="primary" icon={<Plus size={14} aria-hidden/>} disabledReason={createDisabledReason} onClick={() => setCreating(true)}>新建活动</Button>}</>}/>
     {screen !== 'list' && currentActivity?.deleted && <Notice tone="warn" title="活动已删除">活动配置仅供历史查阅，不能编辑、复制、试算或重新发布。历史订单和奖励继续履行，仍可查看奖励台账与活动效果。</Notice>}
     <PendingList items={pendingItems} onOpen={setPending}/>

@@ -2,7 +2,7 @@
 
 import { parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Coins, FileCheck2, HandCoins, Receipt, RotateCcw, Undo2, User } from "lucide-react";
+import { Coins, FileCheck2, HandCoins, Receipt, RotateCcw, Undo2 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, Notice, Select, StatusTag, Steps,
   Table, Td, Textarea, Th, Tr,
@@ -18,7 +18,7 @@ import { EXCEPTION_STATE as STATE, ExceptionPageInvalidError, feeApprovalStateLa
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
-import { LongValue, catAmount, d1MakerLabel, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
+import { LongValue, d1MakerLabel, fixedCatAmount, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -494,15 +494,15 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
     const rereading = loading || retrying.has(kind);
-    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-2" alert={waiting > 0 || held > 0 || !!failure} defaultOpen={held > 0} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "0 条" : caseSummary(page, waiting, held, inProgress)}>
+    return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-other" alert={waiting > 0 || held > 0 || !!failure} defaultOpen={held > 0} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "0 条" : caseSummary(page, waiting, held, inProgress)}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
-        <thead><tr><Th>编号</Th><Th icon={User} tone="users">用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
+        <thead><tr><Th>编号</Th><Th>用户</Th>{advisorColumn[kind] && <D1AdvisorTh account={advisorColumn[kind] === "account"} />}<Th align="right">净额（USDT）</Th><Th>状态</Th><Th sticky="end" align="right">操作</Th></tr></thead>
         <tbody>{page.records.map(row => { const user = getCregisUser(row); return <Tr key={String(row.id)} selected={opened?.kind === kind && opened.id === String(row.id)} onOpen={() => setOpened({ kind, id: String(row.id) })}>
           <Td><Cell mono main={`#${label(row.id)}`} sub={kind === "incident" || kind === "reorg" ? (ACTION[String(row.action)] ?? undefined) : undefined} /></Td>
           <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
           {advisorColumn[kind] && <Td className="d1-col-advisor"><D1AdvisorCell name={user?.supportAdvisorName} account={user?.supportAdvisorAccount} /></Td>}
-          <Td align="right"><Cell num main={row.netAmount == null ? "—" : catAmount(usdt(String(row.netAmount)), "flow")} /></Td>
+          <Td align="right"><Cell num main={row.netAmount == null ? "—" : fixedCatAmount(String(row.netAmount), "flow")} /></Td>
           <Td><Cell main={<StatusTag tone={stateTone(row)}>{STATE[stateOf(row)] ?? "未知"}</StatusTag>} sub={waitsReview(row) && isMaker(row, session?.adminId) ? "你发起的" : kind === "refund" && riskHeld(row) ? "发送被挡住"
             : kind === "refund" && stateOf(row) === "APPROVED" && row.lastError === "CREGIS_REFUND_PAYOUT_GATE_CLOSED" ? "出款总闸已关闭" : undefined} /></Td>
           <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setOpened({ kind, id: String(row.id) })}>打开</Button></Td>
@@ -546,10 +546,10 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       {caseFold("refund", Undo2)}
       {caseFold("incident", RotateCcw)}
       {caseFold("reorg", FileCheck2)}
-      {!policy ? <Fold title="退款手续费" icon={Receipt} tone="role-4" alert alertTone={loading || retrying.has("fee") ? "neutral" : "danger"} summary={loading || retrying.has("fee") ? "正在加载…" : "读取失败"} defaultOpen
+      {!policy ? <Fold title="退款手续费" icon={Receipt} tone="role-other" alert alertTone={loading || retrying.has("fee") ? "neutral" : "danger"} summary={loading || retrying.has("fee") ? "正在加载…" : "读取失败"} defaultOpen
         explain="异常入金原路退款时扣多少费用。读不到时原路退款先不能提交，认领照常。">
         <BlockState state="error" compact title="退款手续费加载失败" detail={errors.fee} retrying={loading || retrying.has("fee")} onRetry={() => void retrySection("fee")} />
-      </Fold> : <Fold title="退款手续费" icon={Receipt} tone="role-4" alert={policy.mode === "UNCONFIGURED" || policyWaiting.length > 0 || !!errors.feeCases || feeUnknown} defaultOpen={policyWaiting.length > 0 || feeUnknown}
+      </Fold> : <Fold title="退款手续费" icon={Receipt} tone="role-other" alert={policy.mode === "UNCONFIGURED" || policyWaiting.length > 0 || !!errors.feeCases || feeUnknown} defaultOpen={policyWaiting.length > 0 || feeUnknown}
         summary={`${MODE[String(policy.mode)]}${policy.mode === "FIXED_USDT" ? ` ${amount(policy.feeUsdt)} USDT` : ""}${policyWaiting.length ? `，${policyWaiting.length} 个提案待复核` : ""}${feeUnknown ? "，上次操作结果未知" : ""}`}
         explain="异常入金原路退款时扣多少费用。另一位管理员复核后生效，只对新工单；待配置时不能退款。">
         <div className="rd-stack">
@@ -594,7 +594,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       </Fold>}
     </>}
 
-    <Drawer open={!!openedRow} onClose={() => setOpened(null)} title={opened ? CASE_TITLE[opened.kind] : ""} sub={openedRow ? `#${label(openedRow.id)}` : undefined} icon={FileCheck2} tone="role-2" busy={busy}
+    <Drawer open={!!openedRow} onClose={() => setOpened(null)} title={opened ? CASE_TITLE[opened.kind] : ""} sub={openedRow ? `#${label(openedRow.id)}` : undefined} icon={FileCheck2} tone="role-other" busy={busy}
       nav={{ hasPrev: openedIndex > 0, hasNext: openedIndex >= 0 && openedIndex < openedRows.length - 1, onPrev: () => opened && setOpened({ kind: opened.kind, id: String(openedRows[openedIndex - 1]?.id ?? opened.id) }), onNext: () => opened && setOpened({ kind: opened.kind, id: String(openedRows[openedIndex + 1]?.id ?? opened.id) }) }}
       footer={openedActions && <Decision note={openedActions.note} explain={openedActions.explain}
         danger={openedActions.actions.filter(item => item.danger).map(item => <Button key={item.key} variant="danger-outline" disabledReason={actionBlock} onClick={item.run}>{item.label}</Button>)}

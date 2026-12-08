@@ -14,7 +14,7 @@ import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
 import { BookOpen, CheckCircle2, CircleSlash, Eye, FileText, FlaskConical, History, Layers, ListChecks, MapPin, Plus, Settings2, ShieldAlert, TriangleAlert, RefreshCw } from "lucide-react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
-import { BlockState, Button, Cell, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, ListTime, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds, type MoreMenuItem, type JudgmentRow } from "@/app/components/rd";
+import { BlockState, Button, Cell, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, ListBand, ListTime, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, Segments, Select, StatusTag, Table, TableMessage, Td, Th, Tr, useTabIds, type MoreMenuItem, type JudgmentRow } from "@/app/components/rd";
 import { PaginationExemptionList, type BusinessFormSpec, type BusinessFormValue } from "../design-kit";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
@@ -1256,7 +1256,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
   };
 
   const header = (
-    <PageHeader pageId="I1" title="页面文案对比测试" summary="管 App 各位置的文案版本和对比实验。"
+    <PageHeader pageId="I1" align="summary" title="页面文案对比测试" summary="管 App 各位置的文案版本和对比实验。"
       meta={<span className="rd-toolbar">
         {readAt > 0 && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reloading} onClick={() => void reload()}>刷新</Button>
@@ -1459,14 +1459,14 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
 
   const historyPane = (
     <div {...tabIds.panel("history")} className="rd-tab-pane i1-pane">
-      <FilterBar scope={<Segments label="版本状态" value={versionStatusFlt} onChange={(next) => { setVersionStatusFlt(next); setVersionPage(1); }} items={VERSION_STATUS_FLT.map(([value, label]) => ({ value, label }))} />}
-        onClear={() => { setVersionCopyFlt("all"); setVersionStatusFlt("all"); setVersionPage(1); }} canClear={versionCopyFlt !== "all" || versionStatusFlt !== "all"}>
-        <FilterField grow>
-          <Select aria-label="按文案筛选" value={versionCopyFlt} onChange={(next) => { setVersionCopyFlt(next); setVersionPage(1); }}
-            options={[{ value: "all", label: "全部文案" }, ...COPY_POOL.map((copy) => ({ value: copy.key, label: `${copy.desc} · ${copy.key}` }))]} />
-        </FilterField>
-      </FilterBar>
-      <Panel title="内容历史" icon={History} tone="role-3" flush sub={`${filteredVersions.length} 条 · ${ZONE}`} explain="每条文案各个版本的内容、状态和最近一次操作。「最后变动」是这条记录最后一次变化的时间，被新版本换下也算，不一定是上面那次操作的时间。" data-proof="copy-version-list">
+      <Panel title="内容历史" flush sub={`${filteredVersions.length} 条 · ${ZONE}`} explain="每条文案各个版本的内容、状态和最近一次操作。「最后变动」是这条记录最后一次变化的时间，被新版本换下也算，不一定是上面那次操作的时间。" data-proof="copy-version-list">
+        <FilterBar scope={<Segments label="版本状态" value={versionStatusFlt} onChange={(next) => { setVersionStatusFlt(next); setVersionPage(1); }} items={VERSION_STATUS_FLT.map(([value, label]) => ({ value, label }))} />}
+          onClear={() => { setVersionCopyFlt("all"); setVersionStatusFlt("all"); setVersionPage(1); }} canClear={versionCopyFlt !== "all" || versionStatusFlt !== "all"}>
+          <FilterField grow>
+            <Select aria-label="按文案筛选" value={versionCopyFlt} onChange={(next) => { setVersionCopyFlt(next); setVersionPage(1); }}
+              options={[{ value: "all", label: "全部文案" }, ...COPY_POOL.map((copy) => ({ value: copy.key, label: `${copy.desc} · ${copy.key}` }))]} />
+          </FilterField>
+        </FilterBar>
         <Table label="内容历史" className="i1-history">
           <thead><tr><Th>文案</Th><Th>版本</Th><Th>中文内容</Th><Th>位置</Th><Th>最近操作 · 最后变动</Th><Th align="right">操作</Th></tr></thead>
           <tbody>
@@ -1499,7 +1499,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
 
   const catalogPane = (
     <div {...tabIds.panel("catalog")} className="rd-tab-pane i1-pane">
-      <Panel title="版本目录" icon={Layers} tone="role-4" flush sub={`${VERSION_OPTIONS.length} 个 · 启用 ${ACTIVE_VERSION_OPTIONS.length} 个`}
+      <Panel title="版本目录" flush sub={`${VERSION_OPTIONS.length} 个 · 启用 ${ACTIVE_VERSION_OPTIONS.length} 个`}
         explain="新增文案和新增版本时从启用的版本里选；一条文案每个版本只能用一次。用过的版本不能删除，可以停用。"
         actions={canWrite ? <Button size="sm" icon={<Plus size={14} aria-hidden />} disabledReason={newMutationReason} onClick={createCopyVersionOption}>新增版本</Button> : undefined} data-proof="copy-version-catalog">
         <Table label="版本目录" className="i1-catalog">
@@ -1648,15 +1648,14 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
       {pendingNotice}
       {conflictUi}
       {conclusion}
-      <StatBand label="文案对比测试关键数字">
-        <Stat icon={MapPin} tone="role-2" label="文案位置" value={String(COPY_POSITION_ROWS.length)} unit="个" sub={`启用 ${activePositions}`} />
-        <Stat icon={BookOpen} tone="role-2" label="文案" value={String(I1_STATS.managedCopies)} unit="条" sub={`已发布 ${publishedCount}`} explain="所有没删除的文案，不是位置数。" />
-        <Stat icon={FlaskConical} tone="role-3" label="进行中实验" value={String(I1_STATS.runningExps)} unit="个" sub={scheduled.length ? `待启动 ${scheduled.length}` : undefined} />
-        {exactImpressions === undefined
-          ? <Stat icon={Eye} tone="role-3" label="累计看到" value={String(I1_STATS.weeklyExposures)} unit="人" explain="所有实验累计看到的人数之和，不限本周；这是约数。" />
-          : <Stat icon={Eye} tone="role-3" label="累计看到" value={exactImpressions.toLocaleString()} unit="人次" sub="各实验相加"
-            explain="各实验看到的人数相加，同一人参加几个实验就算几次。看到是用户被分进某一组、并记下已给他展示，不是点击或打开次数。" />}
-      </StatBand>
+      <ListBand label="文案对比测试关键数字" items={[
+        { key: "positions", label: "文案位置", dot: "progress", value: String(COPY_POSITION_ROWS.length), unit: "个", sub: `启用 ${activePositions}` },
+        { key: "copies", label: "文案", dot: "progress", value: String(I1_STATS.managedCopies), unit: "条", sub: `已发布 ${publishedCount}`, explain: { label: "文案的口径", content: "所有没删除的文案，不是位置数。" } },
+        { key: "running", label: "进行中实验", dot: "ok", value: String(I1_STATS.runningExps), unit: "个", sub: scheduled.length ? `待启动 ${scheduled.length}` : undefined },
+        exactImpressions === undefined
+          ? { key: "exposures", label: "累计看到", dot: "neutral", value: String(I1_STATS.weeklyExposures), unit: "人", explain: { label: "累计看到的口径", content: "所有实验累计看到的人数之和，不限本周；这是约数。" } }
+          : { key: "exposures", label: "累计看到", dot: "neutral", value: exactImpressions.toLocaleString(), unit: "人次", sub: "各实验相加", explain: { label: "累计看到的口径", content: "各实验看到的人数相加，同一人参加几个实验就算几次。看到是用户被分进某一组、并记下已给他展示，不是点击或打开次数。" } },
+      ]} />
       <PageTabs ids={tabIds} label="页面文案对比测试内容" value={tab} onChange={setTab} items={[
         { value: "positions", label: "文案位置" },
         { value: "experiments", label: "对比实验", count: expNeed },

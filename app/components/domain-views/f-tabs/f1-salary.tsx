@@ -85,26 +85,28 @@ export function F1SalaryClaims({ ctx, rows }: { ctx: FViewCtx; rows: F1VRankRow[
   const current = items.find((item) => item.claimNo === openNo) ?? null;
   const at = current ? items.indexOf(current) : -1;
   return <>
-    <FilterBar onSubmit={() => run(draft)} querying={state.loading} onClear={() => run(EMPTY)} canClear={hasFilter} applied={chips} notice={queryError ? "查询条件有误：请填用户编码或正整数系统编号。这次没有查询。" : undefined}
-      result={draft.user.trim() !== applied.user || draft.month !== applied.month || draft.rank !== applied.rank ? "条件未应用" : undefined}>
-      <FilterField grow><Input aria-label="领取用户编码或系统编号" placeholder="用户编码或系统编号" value={draft.user}
-        onChange={(event) => { setDraft({ ...draft, user: event.target.value }); setQueryError(false); }} /></FilterField>
-      <FilterField><Select aria-label="月薪月份" value={draft.month} onChange={(value) => setDraft({ ...draft, month: value })}
-        options={[{ value: "", label: "全部月份" }, ...months.map((month) => ({ value: month, label: month }))]} /></FilterField>
-      <FilterField><Select aria-label="月薪等级" value={draft.rank} onChange={(value) => setDraft({ ...draft, rank: value })}
-        options={[{ value: "", label: "全部等级" }, ...salaryRanks.map(rank => ({ value: rank, label: rank }))]} /></FilterField>
-    </FilterBar>
     <Panel title="月薪领取记录" icon={Banknote} tone="role-1" flush sub={`${items.length ? `已加载 ${items.length} 条 · ` : ""}领到直接进可用余额，不冷却`}
       explain={<><p>用户每领一次记一条，一个月最多一条；等级和金额是这次实际领取用的等级和锁定的金额，领取后再升级不补差。</p>
         <p>只能当月领，没领的下月作废；月底最后一天升到当月新的最高等级的，下月 1 号当天还能领上个月的，行里写「1 号领上月」。</p>
         <p>按领取时间倒序，每次加载 100 条；账单号可以在「账本与账单核对」查。</p></>}>
+      <div className="f-panel-filter">
+        <FilterBar onSubmit={() => run(draft)} querying={state.loading} onClear={() => run(EMPTY)} canClear={hasFilter} applied={chips} notice={queryError ? "查询条件有误：请填用户编码或正整数系统编号。这次没有查询。" : undefined}
+          result={draft.user.trim() !== applied.user || draft.month !== applied.month || draft.rank !== applied.rank ? "条件未应用" : undefined}>
+          <FilterField grow><Input aria-label="领取用户编码或系统编号" placeholder="用户编码或系统编号" value={draft.user}
+            onChange={(event) => { setDraft({ ...draft, user: event.target.value }); setQueryError(false); }} /></FilterField>
+          <FilterField><Select aria-label="月薪月份" value={draft.month} onChange={(value) => setDraft({ ...draft, month: value })}
+            options={[{ value: "", label: "全部月份" }, ...months.map((month) => ({ value: month, label: month }))]} /></FilterField>
+          <FilterField><Select aria-label="月薪等级" value={draft.rank} onChange={(value) => setDraft({ ...draft, rank: value })}
+            options={[{ value: "", label: "全部等级" }, ...salaryRanks.map(rank => ({ value: rank, label: rank }))]} /></FilterField>
+        </FilterBar>
+      </div>
       <Table label="月薪领取记录" className="f1-table f1-salary-table">
         <thead><tr>
           <Th>领取号</Th><Th>用户</Th><Th>月份 / 等级</Th><Th align="right" className="f1-col-amt">金额（USDT）</Th>
           <Th className="f1-col-time">领取时间（{zone}）</Th><Th align="right" sticky="end">操作</Th>
         </tr></thead>
         <tbody>
-          {state.error && items.length === 0 ? <TableMessage columns={6} role="alert">月薪领取记录读取失败 · {state.error} <Button size="sm" onClick={() => void read(applied)}>重试</Button></TableMessage>
+          {state.error && items.length === 0 ? <TableMessage columns={6} role="alert" title="月薪领取记录加载失败">月薪领取记录读取失败 · {state.error} <Button size="sm" onClick={() => void read(applied)}>重试</Button></TableMessage>
             : items.length === 0 ? state.loading ? <TableLoading columns={6} />
               : hasFilter ? <TableMessage columns={6}>没有符合条件的月薪领取记录 <Button size="sm" onClick={() => run(EMPTY)}>清除筛选</Button></TableMessage>
                 : <TableMessage columns={6}>还没有人领过月薪；V2 及以上的用户在 App 领取后会出现在这里</TableMessage>

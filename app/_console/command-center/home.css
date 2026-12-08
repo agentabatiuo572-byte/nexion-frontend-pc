@@ -101,6 +101,13 @@ a.hm-pn { text-decoration: none; }
 .hm-brief:not([data-state]) { display: grid; grid-template-columns: 166px minmax(256px, 1fr) minmax(256px, 1.06fr); gap: 14px; padding: 12px; align-items: stretch; transition: border-color .15s, box-shadow .15s; }
 /* ≥1860 的分栏要写在通用声明之后，否则同特异性被上面一行盖住 */
 @media (min-width: 1860px) { .hm-brief:not([data-state]) { grid-template-columns: 180px minmax(286px, 1fr) minmax(350px, 1.14fr); gap: 16px; } }
+/* 窗口窄（1280 带侧栏）时不溢出：一行放不下日报三栏，柱图换到第二行；再窄，待处理和日报上下排 */
+.hm-home { container: hmhome / inline-size; }
+@container hmhome (max-width: 1180px) {
+  .hm-brief:not([data-state]) { grid-template-columns: 166px minmax(0, 1fr); }
+  .hm-brief:not([data-state]) > .hm-chart { grid-column: 1 / -1; }
+}
+@container hmhome (max-width: 900px) { .hm-top { grid-template-columns: minmax(0, 1fr); } }
 a.hm-brief:hover { border-color: var(--rd-border-strong); box-shadow: var(--rd-shadow-hover); }
 .hm-brief[data-state] { padding: 15px 16px; gap: 10px; }
 .hm-brief h2 { margin: 0; font: inherit; }

@@ -3942,6 +3942,8 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   WITHDRAWAL_WALLET_UNAVAILABLE: "用户钱包暂时读不到，请稍后重试。",
   D7_PROVIDER_NOT_READY: "真实出款供应商未就绪或状态不可用，通道开启未生效；关闭止损仍可执行。",
   BANK_PAYOUT_EVIDENCE_INVALID: "银行核验或结算证据不完整，请刷新后重试，暂不能据此放行。",
+  BANK_CODE_MISSING: "用户还没选开户银行，暂不能放行",
+  BANK_CODE_INVALID: "这家银行暂不支持，换一家",
   BANK_VERIFICATION_PROVIDER_UNAVAILABLE: "账户核验服务尚未就绪，暂不能确认收款资格。",
   BANK_BENEFICIARY_UNVERIFIED: "收款账户尚未通过核验，不能放行出款。",
   BANK_BENEFICIARY_INELIGIBLE: "收款账户不支持本次提现，请更换支持的本人账户。",
