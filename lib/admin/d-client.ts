@@ -1,5 +1,6 @@
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { parseBankEligibility, parseBankSettlement, readBankEvidence, type BankBeneficiaryEligibility, type BankSettlementEvidence } from "@/lib/admin/bank-payout-evidence";
+import { isAccountRoutedBank } from "@/lib/admin/bank-routing";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError, fetchAdminReadWithLocalAuth } from "@/lib/admin/auth-lifecycle";
 import { normalizeD1NullableString } from "@/lib/admin/d1-nullable-string";
@@ -112,6 +113,7 @@ export interface D1ReconciliationRow {
   ledgerCount: number;
   ledgerAmount: number;
   diffAmount: number;
+  diffAmountDecimal: string;
   diff: string;
   reconciled: boolean;
 }
@@ -359,6 +361,7 @@ export interface D2Withdrawal extends CustomerPhoneFields {
   asset: string;
   chain: string;
   amount: number;
+  amountDecimal: string;
   addressVerificationRequired: boolean | null;
   /** 大额门槛（后端配置），列表和详情都带；读不到时是 null。 */
   strongReviewThresholdUsdt: number | null;
@@ -1227,7 +1230,9 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
   const payload = base === "bills" && method === "GET"
     ? response.text().then(parseD4AmountJson)
-    : response.json();
+    : base === "finance" && method === "GET" && (path === "/topup/overview" || path.split("?", 1)[0] === "/withdrawals")
+      ? response.text().then(parseFinanceAmountJson)
+      : response.json();
   const result = (await payload.catch(() => null)) as ApiResult<T> | null;
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
   if (!response.ok || !result || result.code !== 0) {
@@ -1636,6 +1641,7 @@ function requireD1Overview(raw: Record<string, unknown> | null | undefined): D1O
       ledgerCount: d1Number(row.ledgerCount, `reconciliation[${index}].ledgerCount`),
       ledgerAmount: d1Number(row.ledgerAmount, `reconciliation[${index}].ledgerAmount`),
       diffAmount: d1Number(row.diffAmount, `reconciliation[${index}].diffAmount`),
+      diffAmountDecimal: String(row.diffAmount).trim(),
       // A fully matched row is represented by the backend with diff=null.
       // Normalize that explicit absence to an empty display value while still
       // rejecting every other malformed type.
@@ -2034,6 +2040,14 @@ function normalizeD6FxQuote(raw: unknown): D6FxQuote {
   return result;
 }
 
+/** Preserve D1 reconciliation and D2 list amounts before JSON numbers are converted to floating point (TX-20). */
+function parseFinanceAmountJson(text: string) {
+  return JSON.parse(text.replace(
+    /("(?:amount|diffAmount)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+    (token, key: string | undefined, amount: string | undefined) => key ? `${key}"${amount}"` : token,
+  ));
+}
+
 function normalizeWithdrawal(value: unknown): D2Withdrawal {
   const row = d2Object(value, "withdrawal");
   const id = d2Integer(row.id, "withdrawal.id", 1);
@@ -2054,6 +2068,7 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
     id,
     userId,
     amount,
+    amountDecimal: String(row.amount).trim(),
     addressVerificationRequired: typeof row.addressVerificationRequired === "boolean" ? row.addressVerificationRequired : null,
     strongReviewThresholdUsdt: Number(row.strongReviewThresholdUsdt) > 0 ? Number(row.strongReviewThresholdUsdt) : null,
     fee,
@@ -2969,10 +2984,10 @@ export async function updateD1TopupChannelFee(channelCode: string, numericValue:
   }));
 }
 
-export async function writeoffD1Reconciliation(channelCode: string, method: "CONFIRM_EXCEPTION", evidenceRef: string, reason: string, operator: string) {
+export async function writeoffD1Reconciliation(channelCode: string, method: "CONFIRM_EXCEPTION", expectedValue: string, evidenceRef: string, reason: string, operator: string) {
   return requireD1Overview(await apiRequest<Record<string, unknown>>("finance", `/topup/reconciliation/${encodeURIComponent(channelCode)}/writeoff`, {
     method: "POST",
-    body: JSON.stringify({ method, evidenceRef, reason, operator }),
+    body: JSON.stringify({ method, expectedValue, evidenceRef, reason, operator }),
     idempotencyPrefix: "d1-reconcile",
   }));
 }
@@ -3148,7 +3163,7 @@ export async function recoverD2CregisPayout(withdrawalNo: string, providerCid: s
 
 export interface D2BankPayout {
   withdrawalNo: string; state: string; version: number; providerOrderId: string | null; providerStatus: number | null; lastError: string | null;
-  bankName: string; maskedAccount: string; amountVnd: number; rateVnd: number; feeUsdt: number; netUsdt: number;
+  bankCode: string; bankName: string | null; accountRouted: boolean; maskedAccount: string; amountVnd: number; rateVnd: number; feeUsdt: number; netUsdt: number;
   beneficiaryEligibility: BankBeneficiaryEligibility | null;
   settlementEvidence: BankSettlementEvidence | null;
   canRequery: boolean;
@@ -3158,6 +3173,9 @@ export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPay
   const row = d2Object(await apiRequest<unknown>("finance", `/withdrawals/${encodeURIComponent(withdrawalNo)}/bank`), "bankPayout");
   const quote = d2Object(row.quote, "bankQuote");
   if (row.withdrawalNo !== withdrawalNo || row.provider !== "HDPAY") d2Invalid("bankIdentity");
+  const bankCode = quote.bankCode == null ? "" : d2String(quote.bankCode, "bankCode", true);
+  const bankName = quote.bankName == null ? "" : d2String(quote.bankName, "bankName", true);
+  const accountRouted = isAccountRoutedBank(bankCode, bankName);
   const amountVnd = d2Number(quote.amountVnd, "amountVnd");
   const rateVnd = d2Number(quote.rateVnd, "rateVnd");
   const feeUsdt = d2Number(quote.feeUsdt, "feeUsdt"), netUsdt = d2Number(quote.netUsdt, "netUsdt");
@@ -3183,7 +3201,9 @@ export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPay
   return { withdrawalNo, state, version,
     providerOrderId, canRequery: row.canRequery === true, latePayoutConflict,
     providerStatus: d2NullableNumber(row.providerStatus), lastError: row.lastError == null ? null : d2String(row.lastError, "bankError"),
-    bankName: d2String(quote.bankName, "bankName"), maskedAccount: d2String(quote.maskedAccount, "maskedAccount"),
+    accountRouted, bankCode: accountRouted ? "" : bankCode,
+    bankName: accountRouted ? null : bankName || null,
+    maskedAccount: d2String(quote.maskedAccount, "maskedAccount"),
     amountVnd, rateVnd, feeUsdt, netUsdt,
     beneficiaryEligibility: readBankEvidence(parseBankEligibility, row.beneficiaryEligibility), settlementEvidence: readBankEvidence(parseBankSettlement, row.settlementEvidence) };
 }

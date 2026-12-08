@@ -160,22 +160,82 @@
 
 /* 提现审核筛选条：下面那句去向说明和筛选条是一组，离筛选条 12，和筛选条里的行距一样；它不是填错，正文次文字（ST-19、VS-51）。 */
 .d2-filter { display: flex; flex-direction: column; gap: var(--rd-space-3); }
-.d2-filter-note { margin: 0; color: var(--rd-text-2); }
+.d2-filter-note { margin: 0; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .d2-segs { display: inline-flex; align-items: center; gap: var(--rd-space-1); }  /* 问号紧跟分段（VS-85） */
+
+/* ── v3.1 列表母版布局（照 archetype-list.html，颜色/字号/间距全部走 --rd-* 变量） ── */
+/* D1 配置行操作链接不折成两行 */
+.ddom .rd-config-action { white-space: nowrap; }
+
+/* D2 页头规则胶囊：到账时限 | 每日提现次数上限 */
+.d2-rule-pill { display: inline-flex; align-items: center; gap: var(--rd-space-2); height: 28px; padding: 0 var(--rd-space-3); border-radius: var(--rd-r-pill); background: var(--rd-surface); box-shadow: inset 0 0 0 1px var(--rd-border); color: var(--rd-ink-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); text-decoration: none; white-space: nowrap; }
+a.d2-rule-pill:hover { background: var(--rd-surface-hover); color: var(--rd-ink); }
+a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+.d2-rule-pill b { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.d2-rule-pill i { width: 1px; height: 12px; background: var(--rd-border-strong); flex: none; }
+
+/* 筛选条收进列表面板内部：与表头同 20px 左右内边距，条件胶囊和提示行不重复套色阶舱 */
+.d-panel-filter { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: 0 var(--rd-panel-pad-x) var(--rd-space-3); }
+.d-panel-filter .rd-filter > .rd-filter-row + .rd-filter-row { padding: 0; border-radius: 0; background: transparent; }
+/* 独立筛选外卡（D4 按用户查账单顶部） */
+.d-filter-panel { padding: var(--rd-space-3) var(--rd-panel-pad-x); }
+.d-filter-panel .rd-filter > .rd-filter-row + .rd-filter-row { padding: 0; border-radius: 0; background: transparent; }
+
+/* D2 面板头本页统计条（archetype-list.html .pagestat） */
+.d2-pagestat { display: inline-flex; align-items: center; gap: var(--rd-space-3); margin-right: var(--rd-space-1); color: var(--rd-ink-3); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); white-space: nowrap; }
+.d2-pagestat b { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.d2-pagestat-hi { display: inline-flex; align-items: center; gap: var(--rd-space-1); }
+.d2-pagestat-hi > svg { color: var(--rd-amber); flex: none; }
+.d2-pagestat-sep { width: 1px; height: 14px; background: var(--rd-border-strong); flex: none; }
+.d2-batch-sum { color: var(--rd-ink-2); font-size: var(--rd-text-note); white-space: nowrap; }
+.d2-batch-sum b { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+
+/* 分组表头与审核判断底色带（archetype-list.html .judge） */
+.rd-panel[data-flush] > .rd-table-scroll .rd-table thead tr:not(:last-child) th:first-child[colspan]:not(:empty)::after { left: var(--rd-panel-pad-x); }
+.rd-table thead tr:not(:last-child) th.d-judge::after { background: var(--rd-border-strong); }
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="start"],
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="end"] { position: sticky; z-index: 2; background: var(--rd-panel); }
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="start"] { left: 0; }
+.ddom .rd-table thead tr:not(:last-child) th[data-sticky="end"] { right: 0; }
+/* D2 窄屏横滚（look F2）：勾选框和提现单一起固定在左侧，上面的「单据与用户」分组表头格同步固定且保持组底线连续。 */
+.ddom .rd-table :is(th, td).d2-sel-sticky { width: 44px; min-width: 44px; max-width: 44px; box-sizing: border-box; padding-right: var(--rd-cell-pad); }
+.ddom .rd-table :is(th, td).d2-no-sticky[data-sticky="start"],
+.ddom .rd-table thead tr:not(:last-child) th.d2-no-sticky[data-sticky="start"] { left: 44px; }
+.ddom .rd-table-scroll[data-more-start] .rd-table :is(th, td).d2-sel-sticky[data-sticky="start"]::after { content: none; }
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-head::before,
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-cont::before { content: ""; position: absolute; bottom: 0; height: 2px; background: var(--rd-border); pointer-events: none; }
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-head::before { left: var(--rd-cell-pad); right: var(--rd-cell-pad); border-radius: 2px; }
+.ddom .rd-panel[data-flush] > .rd-table-scroll .rd-table thead tr:not(:last-child) th.d2-grp-head:first-child::before { left: var(--rd-panel-pad-x); }
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-head[data-grp-split]::before { right: 0; border-radius: 2px 0 0 2px; }
+.ddom .rd-table thead tr:not(:last-child) th.d2-grp-cont::before { left: 0; right: var(--rd-cell-pad); border-radius: 0 2px 2px 0; }
+.rd-table th.d-judge,
+.rd-table td.d-judge { background: var(--rd-judge-bg); }
+.rd-table tbody tr[data-selected] td.d-judge { background: var(--rd-selected); }
+@media (hover: hover) and (pointer: fine) { .rd-table tbody tr[data-clickable]:hover td.d-judge { background: var(--rd-hover); } }
+
+/* D2 金额与资产/链单元格样式 */
+.d2-amt-row { display: inline-flex; justify-content: flex-end; align-items: center; gap: var(--rd-space-1); max-width: 100%; }
+.d2-big-tag { display: inline-flex; align-items: center; height: 20px; padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--rd-amber-soft); color: var(--rd-amber-deep); font-size: var(--rd-text-axis); line-height: 1; font-weight: var(--rd-weight-semibold); white-space: nowrap; flex: none; }
+.d2-amt { font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.d2-chain { display: inline-flex; align-items: center; gap: var(--rd-space-2); }
+.d2-chain-dot { width: 6px; height: 6px; border-radius: var(--rd-r-pill); background: var(--rd-ink-3); flex: none; }
+.d2-chain-dot[data-vnd] { background: var(--rd-amber-bar); }
+
 /* 列宽写在列上，有行、筛空、加载占位时各列边界一样（DT-16）：状态列吃掉剩下的宽度，操作列写死宽度。
-   默认列用百分比（1440 时约 216、136、120、200），窄时跟着收到内容宽，不抬高表格的最小宽度；加出来的列是用户选的，放不下就横向滚动（ST-03）。 */
-.d2-col-select { width: 44px; }  /* 有行时勾选格右边有 8 的内边距，表头没有；写死才不会筛空后整表左移 8 */
-.d2-col-no { width: 18.5%; }
-.d2-col-user { width: 11.7%; }
-.d2-col-amount { width: 10.3%; }
-.d2-col-risk { width: 17.2%; }
-.d2-col-asset { width: 168px; }
-.d2-col-fee { width: 144px; }
-.d2-col-account { width: 200px; }
-.d2-col-lifecycle { width: 220px; }
-.d2-col-action { width: 114px; }  /* 写死：有行时按钮撑开、筛空时收回，状态列会跟着变宽变窄。114 放得下最宽的一种（只有「拒绝并退款」），「放行」加「更多」是 104 */
-/* 状态格第二行（退款结果、拒绝原因等）一行省略，悬停和聚焦看全文（ST-04）；按字可断再只显示一行，长原因不撑宽状态列，宽度先给专属客服的名字（ST-75）。 */
-.rd-table td.d2-status-cell .rd-cell-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; white-space: normal; word-break: break-all; overflow: hidden; }
+   1554 下 9 列（含资产/链）刚好不出现横向滚动；加出来的可选列按固定宽展开，放不下时横向滚动（ST-03）。 */
+.d2-col-select { width: 44px; }
+.d2-col-no { width: 172px; }
+.d2-col-user { width: 132px; }
+.d2-col-advisor { width: 102px; }
+.d2-col-amount { width: 146px; }
+.d2-col-asset { width: 162px; }
+.d2-col-fee { width: 136px; }
+.d2-col-risk { width: 118px; }
+.d2-col-account { width: 140px; }
+.d2-col-lifecycle { width: 200px; }
+.d2-col-action { width: 118px; }
+/* 状态格第二行（强审门槛原因、退款结果、拒绝原因等）最多两行（照列表样板 .c2.wrap），悬停和聚焦看全文（ST-04）；长原因不撑宽状态列，宽度先给专属客服的名字（ST-75）。 */
+.rd-table td.d2-status-cell .rd-cell-sub { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; overflow-wrap: anywhere; overflow: hidden; }
 
 /* 提现单抽屉 */
 .d2-history { display: flex; flex-direction: column; gap: var(--rd-space-4); }
@@ -251,9 +311,8 @@
 .d1-user .rd-cell-sub { overflow: visible; text-overflow: clip; }  /* 用户编码完整显示（TX-28） */
 .d1-aux { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .d1-none { font-weight: 400; color: var(--rd-text-3); }  /* 没有昵称的「—」：弱化但看得见 */
-/* 专属客服列（ST-75）：有空余宽度按内容展开到全文；放不下时名字前段按字折断、只露一行加省略号，最后一个词和账号留着
-   （support-advisor-view.css 的 .sa-name[data-clip]），所以这一列的最小宽度只有 120（不撑破 8 列的表），最大宽度是全文。 */
-.d1-col-advisor .rd-cell { max-width: none; min-width: 120px; }
+/* 专属客服列（ST-75、look-d1c）：名字一行、账号下面一行（照列表样板），放不下只在末尾省略，悬停看全文。 */
+.d1-col-advisor .rd-cell { min-width: 96px; max-width: 140px; }
 /* 抽屉用户块：标题行和「判断要点」同一档（13 / 18 弱文字），「查看用户详情」贴标题行右侧，次文字色（VS-06）。 */
 .d1-user-block { display: grid; gap: 8px; }
 .d1-user-block-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
@@ -289,3 +348,23 @@
 .d1-long-value > .rd-iconbtn { flex: none; width: var(--rd-control-h-sm); height: var(--rd-control-h-sm); margin-block: -3px; }
 /* 付款详情「链上到账」记录列表的第二行：交易号一行，区块一行，两行都在弱文字里，复制按钮不被切 */
 .d1-arrival-ids { display: grid; gap: var(--rd-space-1); }
+
+/* ── 长单号中间省略（ST-03：宽屏全文，1024 窄屏先于昵称与金额收缩，悬停和聚焦看全文） ── */
+.d-mid-id { display: inline-flex; max-width: 100%; min-width: 0; vertical-align: bottom; }
+.d-mid-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-mid-tail { flex: none; white-space: nowrap; }
+.d4-bills .d4-col-bill .rd-cell { max-width: 168px; }
+@container ddom (max-width: 960px) {
+  .d4-bills .d4-col-bill .rd-cell { max-width: 112px; }
+  .ddom .d1-col-id .rd-cell[data-full],
+  .ddom .d1-col-id .rd-cell { max-width: 114px; }
+  .ddom .d1-col-advisor .rd-cell { min-width: 80px; max-width: 84px; }
+}
+
+/* ── D4 用户视图时段区（这段时间净变动 + 区间期初与期末）：照余额统计带横向铺开，无内框描边、无右侧空白（DESIGN-CORE 红线 2、look F1） ── */
+.d4-scope-tag { display: inline-flex; align-items: center; padding: var(--rd-space-1) var(--rd-space-3); border-radius: var(--rd-r-pill); background: var(--rd-surface-subtle); color: var(--rd-ink-2); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-medium); white-space: nowrap; }
+.d4-period-band { border-top: 1px solid var(--rd-border); }
+.d4-period-balances .d-gtab-v b { font-size: var(--rd-text-kpi); line-height: var(--rd-lh-kpi); }
+.d4-period-balances .d-gtab-v[data-words] b { font-size: var(--rd-text-body); line-height: var(--rd-lh-kpi); font-weight: var(--rd-weight-medium); }
+.d4-period-subhead { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-1) var(--rd-space-3); padding: var(--rd-space-3) var(--rd-panel-pad-x); border-top: 1px solid var(--rd-border); background: var(--rd-surface-subtle); }
+.d4-period-subtitle { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); white-space: nowrap; }
