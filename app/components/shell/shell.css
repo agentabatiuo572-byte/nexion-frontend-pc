@@ -41,7 +41,7 @@
 .rd-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; line-height: 22px; cursor: pointer; }
 .rd-nav-item[data-group-open] { color: var(--rd-text); font-weight: 500; }
 .rd-nav-item[data-active] { background: var(--rd-nav-active); color: var(--rd-text); font-weight: 600; }
-.rd-nav-chevron { flex: none; color: var(--rd-text-3); transition: transform 180ms ease; }
+.rd-nav-chevron { flex: none; margin-left: -6px; color: var(--rd-text-3); transition: transform 180ms ease; }  /* 域字母紧挨箭头（间距 4），给域名和当前域的点留位置 */
 .rd-nav-children { list-style: none; margin: 0; padding: 2px 0 6px; }
 /* 页面编号和域图标同一列（22px 宽，放得下 A10），页名和域名左边对齐。 */
 .rd-nav-sub { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 8px 4px 10px; border-radius: 8px; color: var(--rd-text-2); font-size: 14px; line-height: 22px; }
@@ -50,9 +50,11 @@
 .rd-nav-code { flex: none; width: 22px; color: var(--rd-text-3); font-size: 11px; font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rd-nav-sub[data-active] .rd-nav-code, .rd-nav-item[data-active] .rd-nav-letter { color: var(--rd-text-2); }
 .rd-nav-letter { flex: none; color: var(--rd-text-3); font-size: 11px; font-weight: 400; }
-/* 当前项只靠底色和字重，不加小点（四张样板都没有）；名字太长时省略。 */
+/* 当前项只靠底色和字重，不加小点（样板没有）；名字太长时省略。 */
 .rd-nav-name { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rd-nav-name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 当前页所在的域收起时，域头右端一个品牌色点（CP-16、VS-74），在域名之后、域字母之前（离域名 8、离字母 6），「紧急与合规控制」加粗也不省略。 */
+.rd-nav-dot { flex: none; width: 6px; height: 6px; margin: 0 -4px 0 -2px; border-radius: 50%; background: var(--rd-brand-ink); }
 .rd-nav-badge { flex: none; color: var(--rd-warn); font-size: 13px; font-weight: 600; }
 .rd-nav-rail { position: relative; display: grid; place-items: center; width: 40px; height: 40px; margin-inline: auto; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
 .rd-nav-rail[data-active] { background: var(--rd-nav-active); }

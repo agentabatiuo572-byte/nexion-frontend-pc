@@ -3,8 +3,8 @@
 /**
  * 侧栏单域分组 — 折叠态=图标按钮(点击展开侧栏并打开该组);展开态=域头 + L2 链接列表。
  * 图标按业务类别上色(DOMAIN_TONE)。侧栏显示域字母和页面编号,帮运营认页面:页面编号在页名前、和域图标同一列,等宽弱色;域字母在域头箭头前;折叠态的悬停提示写「字母 域名」。面包屑和页头仍不显示编号。
- * 当前页用浅底和紧跟页名的品牌色小点标出。
- * 当前页所在的域收起时,域头也用浅底、加粗和紧跟域名的品牌色小点标出,不自动展开(SH-H01)。名字省略时小点跟在省略号后。域字母紧挨箭头,徽标在字母前。
+ * 当前页用浅底和加粗标出（样板没有点）。
+ * 当前页所在的域收起时,域头也用浅底、加粗和右端的品牌色点标出(CP-16、VS-74),不自动展开(SH-H01)。点在域名之后、徽标和域字母之前,不占域名的位置。域字母紧挨箭头,徽标在字母前。
  */
 import Link from "next/link";
 import { useRememberedMenuHref } from "./console-menu";
@@ -74,6 +74,7 @@ export function SidebarGroup({
         <span className="rd-nav-name text-left">
           <span>{domain.name}</span>
         </span>
+        {!isOpen && groupActive && <span className="rd-nav-dot" aria-hidden />}
         {!isOpen && groupBadge ? navBadge(groupBadge) : null}
         <span className="rd-nav-letter font-mono-tabular">{domain.code}</span>
         <ChevronRight

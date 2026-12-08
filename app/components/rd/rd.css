@@ -302,6 +302,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-tab { position: relative; display: inline-flex; align-items: center; gap: 8px; height: calc(var(--rd-control-h) - 2px); padding: 0 14px; border: 0; border-radius: 7px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: 13.5px; font-weight: 500; cursor: pointer; transition: background-color .14s, color .14s; }
 .rd-tab[aria-selected="true"] { background: var(--rd-tab-raised); box-shadow: var(--rd-tab-raised-shadow); color: var(--rd-seg-active-fg); font-weight: 600; }  /* 选中靠抬起的面、加粗和深字三样，不只靠颜色 */
 .rd-tab:disabled:not([aria-selected="true"]) { background: var(--rd-surface-subtle); box-shadow: none; color: var(--rd-ink-3); font-weight: 500; cursor: not-allowed; }  /* 禁用不靠透明度，同 .rd-btn:disabled（DT-20） */
+.rd-tab:disabled[aria-selected="true"] { box-shadow: none; color: var(--rd-ink-3); cursor: not-allowed; }  /* 选中又禁用（整组忙碌时）：留着抬起的面和字重标出当前位置，去掉投影、字弱一档、禁用光标标出不能点；不靠透明度（DT-20、CP-23） */
 .rd-tab-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-aux); font-weight: 600; color: var(--rd-amber-deep); }  /* 待办数落在浅底槽上：橙黄不到 4.5:1，用深一档的琥珀 */
 .rd-tab-count[data-tone="neutral"] { color: var(--rd-text-2); }
 .rd-tab-count[data-zero] { color: var(--rd-text-2); }  /* 底槽上弱文字够不到 4.5:1，0 用次文字 */
@@ -312,6 +313,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-tabs-sub .rd-tab[aria-selected="true"] { background: none; box-shadow: inset 0 -2px 0 var(--rd-brand-ink); color: var(--rd-text); }
 .rd-tabs-sub .rd-tab:focus-visible { outline-offset: -2px; }
 .rd-tabs-sub .rd-tab:disabled:not([aria-selected="true"]) { background: none; }  /* 下划线页签没有底槽，禁用同弱按钮：无底、弱文字 */
+.rd-tabs-sub .rd-tab:disabled[aria-selected="true"] { box-shadow: inset 0 -2px 0 var(--rd-ink-3); color: var(--rd-ink-3); }  /* 选中又禁用：下划线和字都弱一档 */
 @media (hover: hover) and (pointer: fine) { .rd-tabs-sub .rd-tab:not(:disabled):not([aria-selected="true"]):hover { background: none; color: var(--rd-text); } }
 
 /* ── 状态分段 ── */
@@ -320,6 +322,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-seg { display: inline-flex; align-items: center; gap: 7px; height: calc(var(--rd-control-h) - 6px); padding: 0 11px; border: 0; border-radius: 7px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: var(--rd-text-note); font-weight: 500; cursor: pointer; transition: background-color .14s, color .14s; }
 .rd-seg[aria-checked="true"] { background: var(--rd-seg-active-bg); box-shadow: var(--rd-seg-shadow); color: var(--rd-seg-active-fg); font-weight: 600; }
 .rd-seg:disabled:not([aria-checked="true"]) { background: var(--rd-surface-subtle); box-shadow: none; color: var(--rd-ink-3); font-weight: 500; cursor: not-allowed; }  /* 同 .rd-btn:disabled */
+.rd-seg:disabled[aria-checked="true"] { box-shadow: none; color: var(--rd-ink-3); cursor: not-allowed; }  /* 选中又禁用：同页签，留选中的面和字重，去投影、字弱一档、禁用光标 */
 .rd-seg-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--tone); }
 .rd-seg-count { font-variant-numeric: tabular-nums; font-size: var(--rd-text-note); font-weight: 500; color: var(--rd-text-2); }  /* 底槽上弱文字够不到 4.5:1 */
 @media (hover: hover) and (pointer: fine) { .rd-seg:not(:disabled):not([aria-checked="true"]):hover { background: transparent; color: var(--rd-text); } }
@@ -393,7 +396,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
   linear-gradient(to right, var(--rd-table-edge), transparent) left / 10px calc(100% - 2px) no-repeat scroll,  /* 比遮盖层矮 2px：行高带小数时影子会在表底漏一截细线 */
   linear-gradient(to left, var(--rd-table-edge), transparent) right / 10px calc(100% - 2px) no-repeat scroll; }
 .rd-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-variant-numeric: tabular-nums; }
-.rd-table th { padding: min(8px, var(--rd-cell-pad-y)) var(--rd-cell-pad); background: var(--rd-panel); color: var(--rd-text-3); font-size: 12px; line-height: var(--rd-lh-aux); font-weight: 500; text-align: left; white-space: nowrap; }  /* v3.1：表头 34 高、12px 500；行 10px 上下，两行格子约 56 */
+.rd-table th { padding: min(8px, var(--rd-cell-pad-y)) var(--rd-cell-pad); background: var(--rd-panel); color: var(--rd-text-3); font-size: 12px; line-height: var(--rd-lh-aux); font-weight: 500; text-align: left; white-space: nowrap; }  /* v3.1：表头 34 高、12px 500；行上下 12、左右 8（VS-62 middle 档），两行格子约 60 */
 /* 分组表头（页面自己写两行 thead 时）：上一行是组名，11px 600，带一道 2px 的组底线；组名之间留缝。 */
 .rd-table thead tr:not(:last-child) th { position: relative; padding-top: 6px; padding-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: .02em; }
 .rd-table thead tr:not(:last-child) th[colspan]:not(:empty)::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: 0; height: 2px; border-radius: 2px; background: var(--rd-border); }
@@ -664,6 +667,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-toast { position: fixed; top: calc(var(--admin-topbar-h) + 32px); left: 50%; z-index: var(--admin-z-toast); width: min(420px, calc(100vw - 40px)); padding: 12px 20px; border: 1px solid var(--rd-line-strong); border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); color: var(--rd-text); font-family: var(--rd-font); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); text-align: center; transform: translateX(-50%); }
 /* 提示条最宽到视口左右各留 20。抽屉开着时在抽屉左边那块居中，最宽也只到那块里，长页面名折行，不伸到抽屉下面或视口外（CP-70）；宽抽屉几乎占满内容区，照旧居中。 */
 .rd-toast-host { --rd-toast-room: calc(100vw - 40px); }
+body:has(.rd-tabbar) .rd-toast-host { --rd-toast-tabbar: var(--admin-tabbar-h); }  /* 页面标签栏显示着才往下让它的高（窄屏它高 0），提示不盖标签（DT-11、PG-64） */
 body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: calc((100vw - min(var(--rd-drawer-w), 100vw)) / 2); --rd-toast-room: calc(100vw - min(var(--rd-drawer-w), 100vw) - 40px); }
 /* 理由框排在内容里，不吸底：吸底会盖住要填的字段和后果，点开查看详情后尤其明显（DT-17）。 */
 .rd-modal.rd-confirm .rd-reason-field { margin-bottom: 0; }

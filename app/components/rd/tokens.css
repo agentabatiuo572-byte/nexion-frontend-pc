@@ -189,8 +189,8 @@
   --rd-section-gap: 20px;      /* 区块之间 */
   --rd-panel-pad-y: 16px;      /* 面板上下内边距 */
   --rd-panel-pad-x: 20px;      /* 面板左右内边距 */
-  --rd-cell-pad-y: 10px;       /* 表格单元格上下（v3.1 行 10，表头取它和 8 的小者）；紧凑表在 .rd-table 上改这两个 */
-  --rd-cell-pad: 10px;         /* 表格单元格左右 */
+  --rd-cell-pad-y: 12px;       /* 表格单元格上下：middle 档 12（VS-62），表头取它和 8 的小者；紧凑表在 .rd-table 上改这两个 */
+  --rd-cell-pad: 8px;          /* 表格单元格左右：middle 档 8（VS-62） */
 
   /* 控件和尺寸 */
   --rd-control-h: 32px;        /* 输入框、按钮、页签：controlHeight */

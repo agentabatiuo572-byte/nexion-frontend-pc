@@ -2,7 +2,8 @@
 
 /**
  * ToastHost — 顶部居中 toast 堆栈,在 root layout 挂载一次。用 toast.* 触发。
- * 位置：顶栏下面 12px（顶栏高 + 12），不盖顶栏的搜索、覆盖率、时钟和面包屑（S-08）。
+ * 位置：顶栏和页面标签栏下面 12px（顶栏高 + 标签栏高 + 12；没有标签栏时顶栏高 + 12，标签栏高在 rd.css 按实际显示给），
+ * 不盖顶栏的搜索、覆盖率、时钟、面包屑，也不盖页面标签（S-08、DT-11）。
  * 抽屉开着时在抽屉左边那块居中（rd.css），不盖抽屉头。
  */
 import { AnimatePresence, motion } from "framer-motion";
@@ -32,7 +33,7 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
       className={dialogId ? "rd-dialog-feedback flex flex-col gap-2" : "rd-toast-host pointer-events-none fixed left-1/2 flex -translate-x-1/2 flex-col items-center gap-2"}
       style={dialogId ? undefined : {
         zIndex: "var(--admin-z-toast)",
-        top: "calc(var(--admin-topbar-h) + 12px)",
+        top: "calc(var(--admin-topbar-h) + var(--rd-toast-tabbar, 0px) + 12px)",
         width: "max-content",
         maxWidth: "var(--rd-toast-room, calc(100vw - 40px))",
       }}

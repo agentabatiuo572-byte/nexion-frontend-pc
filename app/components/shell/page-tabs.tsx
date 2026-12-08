@@ -91,6 +91,30 @@ const hoverText = (tab: PageTabItem) => (tab.nickname ? `${fullName(tab)} · ${t
 const FADE = 32;
 const EDGE = 8;
 
+/** 标签条能停的位置：最左、滚到底，和每个标签左边再让出渐隐的 32。停在这里时渐隐里只落前一个标签的 × 那一列，首个看得见的标签不切到字（S-10）。 */
+const stopsOf = (el: HTMLElement) => {
+  const max = el.scrollWidth - el.clientWidth;
+  const starts = [...(el.firstElementChild as HTMLElement).children].map((item) => (item as HTMLElement).offsetLeft - FADE).filter((start) => start > 0 && start < max);
+  return max > 0 ? [0, ...starts, max] : [0];
+};
+/** 尾部补白：让滚到底的位置也落在标签边界上。只按现在的标签和栏宽算（宽度取最后一个标签的右边，不含补白），标签增删、改宽、栏宽变了，旧补白跟着收回；放得下时没有补白。 */
+const fitEnd = (el: HTMLElement) => {
+  const list = el.firstElementChild as HTMLElement;
+  const last = list.lastElementChild as HTMLElement | null;
+  const max = last ? last.offsetLeft + last.offsetWidth - el.clientWidth : 0;
+  const to = max > 0 ? [...list.children].map((item) => (item as HTMLElement).offsetLeft - FADE).find((start) => start >= max) ?? max : max;
+  list.style.paddingRight = to > max ? `${to - max}px` : "";
+};
+/** 停回边界：dir > 0 往右找下一个，否则往左找上一个；已经在边界上（差不到 1px）不动。 */
+const restOn = (el: HTMLElement, dir: number, smooth: boolean) => {
+  const pos = el.scrollLeft;
+  const stops = stopsOf(el);
+  if (stops.some((stop) => Math.abs(stop - pos) < 1)) return;
+  const to = dir > 0 ? stops.find((stop) => stop > pos) : stops.filter((stop) => stop < pos).at(-1);
+  if (to === undefined) return;
+  el.scrollTo({ left: to, behavior: smooth && !window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "smooth" : "auto" });
+};
+
 type MenuState = { key: string; x: number; y: number; keyboard: boolean };
 type FocusTarget = { key: string } | { current: true } | { pinned: true } | { row: string } | null;
 /** 关闭以后要挪去的焦点。放在模块里：跨路由组时外壳会重挂，新挂的标签栏接着落焦点。 */
@@ -106,6 +130,8 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
   const [allOpen, setAllOpen] = useState<{ keyboard: boolean } | null>(null);
   const [tip, setTip] = useState<{ key: string; x: number; y: number } | null>(null);
   const [fade, setFade] = useState<"start" | "end" | "both" | undefined>();
+  /** 手动横滚：最后一次滚动的方向和位置，停下 150ms 后按这个方向停回边界。 */
+  const scrolling = useRef({ at: 0, dir: 0, timer: 0 });
   const tipId = useId();
   const openTitleId = useId();
   const openId = useId();
@@ -149,7 +175,7 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
     settle(await onClose(key), target);
   };
 
-  // ---------- 横向滚动、竖向滚轮也横移、两端渐隐、当前标签滚进来 ----------
+  // ---------- 横向滚动、竖向滚轮也横移、两端渐隐、当前标签滚进来、停在标签边界 ----------
   const measureFade = useCallback(() => {
     const el = scrollRef.current;
     if (!el) return;
@@ -164,16 +190,8 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
     const left = tab.offsetLeft;
     const right = left + tab.offsetWidth;
     if (left < el.scrollLeft + FADE) el.scrollLeft = Math.max(0, left - FADE);
-    else if (right > el.scrollLeft + el.clientWidth - FADE) {
-      // 往右滚时，左边停在两个标签的交界：渐隐里只落前一个标签的 × 那一列，不切到字（S-10）。滚到头还不够时列表尾部补一点空；
-      // 只在这里重算，当前标签已经看得见时不动它，免得列表变短、条子跳一下。
-      const list = el.firstElementChild as HTMLElement;
-      list.style.paddingRight = "";
-      const need = right - el.clientWidth + FADE;
-      const to = [...list.children].map((item) => (item as HTMLElement).offsetLeft - FADE).find((start) => start >= need) ?? need;
-      list.style.paddingRight = `${Math.max(0, to + el.clientWidth - el.scrollWidth)}px`;
-      el.scrollLeft = to;
-    }
+    // 往右滚时停在第一个能把它整个让出右侧渐隐的边界；都不够时滚到底（到底没有右侧渐隐，尾部补白保证那里也是边界）。
+    else if (right > el.scrollLeft + el.clientWidth - FADE) el.scrollLeft = stopsOf(el).find((stop) => stop >= right - el.clientWidth + FADE) ?? el.scrollWidth - el.clientWidth;
   }, []);
   useEffect(() => {
     const el = scrollRef.current;
@@ -185,7 +203,10 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
       el.scrollLeft += event.deltaY;
     };
     let width = el.clientWidth;
+    // 栏宽变了（窗口、「已打开 N」变宽）或标签变宽变窄（详情标签读回编码）：重算尾部补白、停回边界；栏宽变了再把当前标签滚进来。
     const observer = new ResizeObserver(() => {
+      fitEnd(el);
+      restOn(el, -1, false);
       if (el.clientWidth !== width) {
         width = el.clientWidth;
         revealTab(currentKey);
@@ -200,7 +221,13 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
       el.removeEventListener("wheel", onWheel);
     };
   }, [currentKey, measureFade, revealTab]);
+  // 增删标签、换当前标签：先按新的标签重算尾部补白、停回边界（往左找，左边的标签不被推出去），再把当前标签滚进来。
   useLayoutEffect(() => {
+    const el = scrollRef.current;
+    if (el) {
+      fitEnd(el);
+      restOn(el, -1, false);
+    }
     revealTab(currentKey);
     measureFade();
   }, [currentKey, tabs.length, revealTab, measureFade]);
@@ -432,7 +459,22 @@ export function PageTabs({ tabs, currentKey, onOpen, onClose, onCloseOthers, onC
   return (
     <nav ref={rootRef} className="rd-tabbar" aria-label={PAGE_TABS_TEXT.region} data-solo={rest.length ? undefined : ""}>
       <div className="rd-tabbar-pin">{pinned.map(renderTab)}</div>
-      <div ref={scrollRef} className="rd-tabbar-scroll" data-fade={fade} onScroll={() => { measureFade(); setTip(null); }}>
+      <div
+        ref={scrollRef}
+        className="rd-tabbar-scroll"
+        data-fade={fade}
+        onScroll={(event) => {
+          measureFade();
+          setTip(null);
+          // 手动横滚（滚轮、触控板、拖动）停下后停回标签边界，按最后滚动的方向找，首个看得见的标签不切到字（S-10）。
+          const el = event.currentTarget;
+          const memo = scrolling.current;
+          if (el.scrollLeft !== memo.at) memo.dir = el.scrollLeft - memo.at;
+          memo.at = el.scrollLeft;
+          window.clearTimeout(memo.timer);
+          memo.timer = window.setTimeout(() => restOn(el, memo.dir, true), 150);
+        }}
+      >
         <div className="rd-tabbar-list">{rest.map(renderTab)}</div>
       </div>
       {rest.length > 0 && (
