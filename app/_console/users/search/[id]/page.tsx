@@ -826,7 +826,7 @@ function RecentRow({ label, rawAmount, asset, time, status, tone, openLabel, sco
   }
   const unit = assetText(asset ?? "USDT");
   const raw = typeof rawAmount === "number" && Number.isFinite(rawAmount) ? String(rawAmount) : typeof rawAmount === "string" ? rawAmount.trim() : "";
-  const fmt = raw ? formatUniformAmount(raw, 2) : null;
+  const fmt = raw ? formatUniformAmount(raw, String(asset ?? "USDT").toUpperCase() === "VND" ? 0 : 2) : null;
   const fullLabel = fmt ? (unit ? `${fmt.full} ${unit}` : fmt.full) : "—";
   return (
     <button type="button" className="ud-recent ud-recent-btn" aria-label={openLabel} onClick={onOpen}>
@@ -1727,7 +1727,7 @@ export default function UserDetailPage() {
   const walletDepositFmt = depositSplitReady && fundUsdt?.deposit.walletTotal != null ? formatUniformAmount(fundUsdt.deposit.walletTotal, 2) : null;
   const directPurchaseFmt = depositSplitReady && fundUsdt?.deposit.directPurchaseTotal != null ? formatUniformAmount(fundUsdt.deposit.directPurchaseTotal, 2) : null;
   const depositFullCountReady = newFunds && Boolean(fundUsdt) && fundKnown("deposit.total", "deposit.count");
-  const fundReadFailed = Boolean(!supportScope && fundRead?.error);
+  const fundReadFailed = Boolean(fundRead?.error || fundRead?.summary?.evaluatedAt === null);
   const casesSource = shownRisk?.casesSourceStatus;
   const showRiskCases = casesSource === "READY" || casesSource === "UNAVAILABLE"
     || (casesSource === undefined && shownRisk?.cases !== undefined);
@@ -2138,8 +2138,8 @@ export default function UserDetailPage() {
                 <IconTile tone="money" icon={Wallet} size={22} />
                 <h2>资产与余额</h2>
               </header>
-              {fundReadFailed && fundRead?.error && (
-                <BlockState state="error" compact retryKey="c1-fund-summary" title="资金加载失败" detail={fundRead.error}
+              {fundReadFailed && (
+                <BlockState state="error" compact retryKey="c1-fund-summary" title="资金加载失败" detail={fundRead?.error ?? "资金汇总这次没有算出来，已读到的明细照常显示。"}
                   onRetry={() => setFundReload((value) => value + 1)} />
               )}
               {(detail.financial || showFundSummary) && (
