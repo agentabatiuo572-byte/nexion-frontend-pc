@@ -905,7 +905,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           <Th sticky="end">操作</Th>
         </tr></thead>
         <tbody>
-          {!templateSnapshot ? templateBusy ? <TableLoading columns={5} rows={3} /> : <TableMessage columns={5} role="alert">读到后再列出。</TableMessage>
+          {!templateSnapshot ? templateBusy ? <TableLoading columns={5} rows={3} /> : <TableMessage columns={5} role="status">读到后再列出。</TableMessage>
             : scriptTotal === 0 ? <TableMessage columns={5} role="status">{canManageM5Content ? "还没有话术。点「新建话术」写第一条，发布后客服才能选到。" : "还没有话术。"}</TableMessage>
               : visibleScripts.map((row) => {
                 const status = scriptStatus(row.id, row.status);
@@ -934,7 +934,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           <Th sticky="end">操作</Th>
         </tr></thead>
         <tbody>
-          {!templateSnapshot ? templateBusy ? <TableLoading columns={4} rows={3} /> : <TableMessage columns={4} role="alert">读到后再列出。</TableMessage>
+          {!templateSnapshot ? templateBusy ? <TableLoading columns={4} rows={3} /> : <TableMessage columns={4} role="status">读到后再列出。</TableMessage>
             : replyTemplateTotal === 0 ? <TableMessage columns={4} role="status">{canManageM5Content ? "还没有即时回复模板。点「新建模板」写第一条，发布后客服才能选到。" : "还没有即时回复模板。"}</TableMessage>
               : visibleReplyTemplates.map((row) => {
                 const status = tplStatus(row.id, row.status);
