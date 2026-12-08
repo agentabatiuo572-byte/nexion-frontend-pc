@@ -34,7 +34,7 @@
 .dr-ti { display: flex; align-items: baseline; gap: 12px; padding: 18px 20px 8px; white-space: nowrap; }
 .dr-ti h2 { margin: 0; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 700; letter-spacing: -.01em; color: var(--rd-ink); }
 .dr-cap-t { color: var(--rd-ink-3); font-size: var(--rd-text-note); font-variant-numeric: tabular-nums; }
-.dr-tw { padding: 0 16px 16px; }
+.dr-tw { padding: 0 16px 16px; overflow-x: auto; }  /* 窗口窄（1280 带侧栏）放不下 13 列时表在卡内横滚，不撑出主区；备注气泡走 Portal，不受裁切 */
 .dr-tw > :is(.rd-block-state, .rd-notice) { margin: 8px 4px 4px; }
 
 /* ───── 表 ───── */
