@@ -149,7 +149,7 @@ export function useL7Export(ctx: LCtx, body: L7BodyState, refreshing: boolean, t
     setReceipt(null);
     setExportFailure(null);
     const confirm = buildL7ExportConfirmReq({
-      granularity, from, to, timezone, includesToday: to === today, websiteGaps: body.kind === "ready" && Object.values(body.websiteCoverage.rows).some((state) => state === "unavailable" || state === "not-yet-synced"),
+      granularity, from, to, timezone, includesToday: to === today, rowCount: source.rows.length, websiteGaps: body.kind === "ready" && Object.values(body.websiteCoverage.rows).some((state) => state === "unavailable" || state === "not-yet-synced"),
       async onSubmit(reason) {
         if (!canWrite(commandOrigin.originalAdminId)) {
           announcePermissionDenied();

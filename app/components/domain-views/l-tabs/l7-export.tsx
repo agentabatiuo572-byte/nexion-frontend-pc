@@ -38,6 +38,7 @@ export function buildL7ExportConfirmReq({
   timezone,
   includesToday = false,
   websiteGaps,
+  rowCount,
   onSubmit,
 }: {
   granularity: L7Granularity;
@@ -45,6 +46,8 @@ export function buildL7ExportConfirmReq({
   to: string;
   timezone: string;
   includesToday?: boolean;
+  /** 文件行数：每个时段一行，和页面明细的总条数相同 */
+  rowCount: number;
   /** 明细里有官网读取失败或尚未同步的时段 */
   websiteGaps: boolean;
   onSubmit: (reason: string) => void | Promise<void>;
@@ -69,6 +72,7 @@ export function buildL7ExportConfirmReq({
         <Fact k="日期范围">{`${from} 至 ${to}（${zoneLabel} · ${endLabel}，不受分页影响）`}</Fact>
         <Fact k="导出列">{L7_EXPORT_COLUMNS_TEXT}</Fact>
         {websiteGaps && <Fact k="官网数据">官网列按生成时的状态：那时仍读取失败或尚未同步的时段留空，并在备注里写明</Fact>}
+        <Fact k="行数">{`共 ${rowCount} 行，每个时段一行（最多 366 天）`}</Fact>
         <Fact k="文件格式">CSV</Fact>
         <Fact k="接收人">{L7_EXPORT_RECIPIENT}</Fact>
         <Fact k="数据说明">按提交时的数据生成，当天的数可能比页面上新</Fact>
