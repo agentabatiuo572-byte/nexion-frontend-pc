@@ -85,9 +85,9 @@ const EMPTY_FILTERS = Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])) as
 const AMOUNT_PAIRS = [["depositMin", "depositMax", "累计充值"], ["usdtMin", "usdtMax", "USDT 余额"], ["nexMin", "nexMax", "UVT 余额"]] as const;
 const PRESENCE_FILTERS: Record<UserPresenceFilter, string> = {
   ONLINE: "在线",
-  ONLINE_IOS: "在线·iOS",
-  ONLINE_ANDROID: "在线·Android",
-  ONLINE_H5: "在线·H5",
+  ONLINE_IOS: "在线 · iOS",
+  ONLINE_ANDROID: "在线 · Android",
+  ONLINE_H5: "在线 · H5",
   OFFLINE: "离线",
 };
 const INITIAL_PRESENCE_SUMMARY: PresenceSummaryState = { status: "loading" };
@@ -1283,7 +1283,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       state={canRead ? presenceSummaryState : { status: "unsupported" }}
       refreshing={presenceReading || (listLoading && !!shown)}
       retrying={presenceReading}
-      onRefresh={refresh}
       onRetry={() => setPresenceReload((value) => value + 1)}
     />
 
@@ -1299,7 +1298,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       actions={<ColumnPicker columns={pickerColumns} />}>
       {/* 筛选条放进表格面板，作为第 2 层浅色色阶舱（M-01）。 */}
       <FilterBar
-        scope={<FilterField><Check label="含机器人" checked={applied.includeRobots} disabled={!!activePresence}
+        scope={<FilterField><Check label={activePresence ? <span title="选了在线状态时，结果不含机器人">含机器人</span> : "含机器人"} checked={applied.includeRobots} disabled={!!activePresence}
           title={activePresence ? "选了在线状态时，结果不含机器人" : undefined}
           onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>}
         onSubmit={submitFilters}
@@ -1406,6 +1405,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Th
                 key="login"
                 className="c1-col-login"
+                data-presence={presenceSupported ? "" : undefined}
                 title={presenceSupported
                   ? (showIp ? "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间和 IP。" : "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间。")
                   : (showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。")}
@@ -1472,7 +1472,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                   onOpen={() => setFundsUser({ userKey: userNo, name: nickname, userNo })} /></Td>,
                 totalsVisible && <Td key="totals" align="right"><TotalsCell funds={funds} /></Td>,
                 loginVisible && (
-                  <Td key="login" className="c1-col-login">
+                  <Td key="login" className="c1-col-login" data-presence={presenceSupported ? "" : undefined}>
                     <LoginCell
                       at={row.lastLoginAt}
                       ip={row.lastLoginIp}
@@ -1569,16 +1569,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           <Facts>
             {dialog.mode === "new" && dialog.total > EXPORT_MAX_ROWS ? <>
               {/* 最大的数写这次实际导出多少（VS-102），符合条件的人数放下一行。 */}
-              <Fact k="导出条数" lead unit="条">{countText(EXPORT_MAX_ROWS)}</Fact>
-              <Fact k="符合条件">{countText(dialog.total)} 条</Fact>
+              <Fact k="导出人数" lead unit="人">{countText(EXPORT_MAX_ROWS)}</Fact>
+              <Fact k="符合条件">{countText(dialog.total)} 人</Fact>
               <Fact k="导出上限" tone="warn">超过上限，只导出最新注册的，其余请缩小范围</Fact>
             </> : dialog.mode === "new" ? <>
-              <Fact k="名单条数" lead unit="条">{countText(dialog.total)}</Fact>
-              {/* 每次导出都写行数上限（TX-18），不只在超出时写。 */}
-              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条，超过只导出最新注册的</Fact>
+              <Fact k="名单人数" lead unit="人">{countText(dialog.total)}</Fact>
+              {/* 每次导出都写人数上限（TX-18），不只在超出时写。 */}
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 人，超过只导出最新注册的</Fact>
             </> : pending && <>
               <Fact k="发起时间">{businessStamp(pending.createdAt)}（{businessZone().label}）</Fact>
-              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条</Fact>
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 人</Fact>
             </>}
             {(() => {
               const query = dialog.mode === "new" ? dialog.query : pending?.query ?? {};

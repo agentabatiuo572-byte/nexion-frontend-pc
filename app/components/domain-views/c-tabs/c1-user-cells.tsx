@@ -282,21 +282,24 @@ export function PresenceLine({ presence }: { presence?: UserPresenceLine }) {
 
   if (presence.state === "ONLINE") {
     const fullTip = seen ? `在线 · ${deviceText}（最后活跃 ${seen.full}）` : `在线 · ${deviceText}`;
-    return (
-      <span className="c1-presence-line" title={fullTip}>
+    const line = (
+      <span className="c1-presence-line">
         <span className="c1-presence-cell-dot" aria-hidden />
         <span className="c1-presence-online">在线</span>
-        <span className="c1-presence-tail c1-presence-device">· {deviceText}</span>
+        <span className="c1-presence-client c1-presence-device">· {clientText}</span>
+        {modelText && <span className="c1-presence-model c1-presence-device rd-cell-clip">· {modelText}</span>}
       </span>
     );
+    return <Cell full main={line} title={fullTip} />;
   }
 
   if (presence.state === "LOGGED_IN") {
     const fullTip = seen ? `已登录 · ${deviceText} · ${seen.full}` : `已登录 · ${deviceText}`;
-    return (
-      <span className="c1-presence-line" title={fullTip}>
+    const line = (
+      <span className="c1-presence-line">
         <span className="c1-presence-state">已登录</span>
-        <span className="c1-presence-tail c1-presence-device">· {deviceText}</span>
+        <span className="c1-presence-client c1-presence-device">· {clientText}</span>
+        {modelText && <span className="c1-presence-model c1-presence-device rd-cell-clip">· {modelText}</span>}
         {seen && (
           <span className="c1-presence-weak c1-presence-ago">
             · <time dateTime={seen.iso} title={seen.full}>{seen.text}</time>
@@ -304,20 +307,23 @@ export function PresenceLine({ presence }: { presence?: UserPresenceLine }) {
         )}
       </span>
     );
+    return <Cell full main={line} title={fullTip} />;
   }
 
   const fullTip = `未登录${seen ? ` · ${seen.full}` : ""} · ${deviceText}`;
-  return (
-    <span className="c1-presence-line" title={fullTip}>
+  const line = (
+    <span className="c1-presence-line">
       <span className="c1-presence-offline">未登录</span>
       {seen && (
         <span className="c1-presence-weak c1-presence-ago">
           · <time dateTime={seen.iso} title={seen.full}>{seen.text}</time>
         </span>
       )}
-      <span className="c1-presence-tail c1-presence-weak">· {deviceText}</span>
+      <span className="c1-presence-client c1-presence-weak">· {clientText}</span>
+      {modelText && <span className="c1-presence-model c1-presence-weak rd-cell-clip">· {modelText}</span>}
     </span>
   );
+  return <Cell full main={line} title={fullTip} />;
 }
 
 /**

@@ -3,10 +3,9 @@
 /**
  * C1 列表顶部「当前在线」全站存量条（docs/PRD/L7-B0-C1-客户端与下载统计-20261208.md）。
  * 与随筛选变化的列表物理分域（DESIGN-CORE 一.2）：标「当前」，不写「实时」，不计算派生比率。
- * 全部状态由 props 控制：unsupported（后端未交付，不渲染）、loading、ready（含 0 人）、failed（「当前在线读取失败」+「重试」）。
+ * 全部状态由 props 控制：unsupported（后端未交付，不渲染）、loading、ready（含 0 人）、failed（「当前在线加载失败」+ 原因 +「重试」）。
  */
-import { RefreshCw } from "lucide-react";
-import { BlockState, Button, Explain } from "@/app/components/rd";
+import { BlockState, Explain } from "@/app/components/rd";
 import { businessReadClock, businessZone, formatBusinessTimeFull } from "@/lib/admin/business-time";
 import type { UserPresenceSummary } from "@/lib/admin/user-presence-contract";
 
@@ -20,13 +19,11 @@ const countText = (value: number) => value.toLocaleString("en-US");
 
 export function C1PresenceBar({
   state,
-  onRefresh,
   onRetry,
   refreshing = false,
   retrying = false,
 }: {
   state: PresenceSummaryState;
-  onRefresh: () => void;
   onRetry: () => void;
   refreshing?: boolean;
   retrying?: boolean;
@@ -38,7 +35,7 @@ export function C1PresenceBar({
       <div className="c1-presence-error" data-proof="c1-presence-failed">
         <BlockState
           state="error"
-          title="当前在线读取失败"
+          title="当前在线加载失败"
           detail={state.detail}
           onRetry={onRetry}
           retrying={retrying}
@@ -108,9 +105,6 @@ export function C1PresenceBar({
         >
           更新于 {updatedClock}
         </span>
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={busy} onClick={onRefresh}>
-          刷新
-        </Button>
       </div>
     </section>
   );
