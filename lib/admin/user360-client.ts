@@ -14,6 +14,12 @@ import type { SupportListFunds } from "./support-funds";
 import { parseUserLatestFunds, preserveUserFundAmounts, type UserLatestFundActivity } from "./user-latest-funds-contract";
 import { parseSupportAdvisor, type SupportAdvisor } from "./support-advisor-contract";
 import {
+  parseUser360Session, parseUserAcquisition, parseUserExportRowCount, parseUserLoginDevice,
+  parseUserOnlineSessionCount, parseUserPresence, parseUserPresenceSummary,
+  type UserAcquisitionRead, type UserLoginDevice, type UserOnlineSessionCount, type UserPresence,
+  type UserPresenceFilter, type UserPresenceSummary, type UserSessionPresence,
+} from "./user-presence-contract";
+import {
   parseInvitationCountReason, parseInvitationInviter, parseInvitationInviterDetail, parseSupportInvitationInviterDetail,
   type InvitationCountReason, type InvitationInviter, type InvitationInviterDetail, type SupportInvitationInviterDetail,
 } from "./invitation-read-contract.ts";
@@ -75,12 +81,17 @@ export interface UserProfileQuery {
   pageSize?: number;
 }
 
+export interface UserProfilePresenceQuery extends UserProfileQuery {
+  presence?: UserPresenceFilter;
+}
+
 export interface User360Profile extends JsonRecord, CustomerPhoneFields {
   id?: number | string | null;
   userId?: number | string | null;
   userNo?: string | null;
   nickname?: string | null;
   robot?: boolean;
+  presence?: UserPresence | null;
   inviter?: InvitationInviter & { navigable?: boolean };
   supportAdvisor?: SupportAdvisor;
   funds?: SupportListFunds;
@@ -414,7 +425,7 @@ export interface UserAssetAdjustmentQuery {
   historyOnly?: boolean;
 }
 
-export interface User360Summary extends JsonRecord {
+export type User360Summary = JsonRecord & UserOnlineSessionCount & {
   userId?: number | string | null;
   userNo?: string | null;
   status?: string | null;
@@ -434,7 +445,7 @@ export interface User360Summary extends JsonRecord {
   teamSize?: number | string | null;
   riskScore?: number | string | null;
   riskBand?: string | null;
-}
+};
 
 /**
  * 360 页各分区的统一形状。
@@ -498,7 +509,9 @@ interface User360TeamSection extends User360Section {
   countReasons?: InvitationCountReason[];
 }
 
-export interface User360Detail<Inviter extends InvitationInviterDetail = InvitationInviterDetail> extends JsonRecord {
+export type User360Session = JsonRecord & UserSessionPresence;
+
+export type User360Detail<Inviter extends InvitationInviterDetail = InvitationInviterDetail> = JsonRecord & UserAcquisitionRead & {
   robot?: boolean;
   latestDeposit?: UserLatestFundActivity | null;
   latestWithdrawal?: UserLatestFundActivity | null;
@@ -506,7 +519,7 @@ export interface User360Detail<Inviter extends InvitationInviterDetail = Invitat
   latestWithdrawalStatus?: "READY" | "ERROR";
   profile?: (User360Profile & { inviter?: Inviter }) | null;
   security?: JsonRecord | null;
-  sessions?: JsonRecord[] | null;
+  sessions?: User360Session[] | null;
   deposits?: User360Section | null;
   withdrawals?: User360Section | null;
   devices?: User360Section | null;
@@ -525,7 +538,7 @@ export interface User360Detail<Inviter extends InvitationInviterDetail = Invitat
   summary?: User360Summary | null;
   sources?: string[] | null;
   redlines?: string[] | null;
-}
+};
 
 let requestSeq = 0;
 /** 命令号跨刷新存活:账户状态、全设备登出、两种 impersonate 与两种账户清单动作共用本表,
@@ -798,7 +811,7 @@ export async function usersRequest<T>(path: string, init?: RequestInit & { idemp
 
 function normalizeUser360Detail<Inviter extends InvitationInviterDetail>(
   detail: User360Detail<Inviter>, parseInviter: (row: JsonRecord) => Inviter,
-) {
+): User360Detail<Inviter> {
   const isRobot = detail.robot === true || detail.profile?.robot === true;
   const profile = detail.profile;
   if (profile) {
@@ -820,7 +833,12 @@ function normalizeUser360Detail<Inviter extends InvitationInviterDetail>(
       detail[key] = { ...section, countReasons: section.countReasons.map(parseInvitationCountReason) };
     }
   }
-  return { ...detail, robot: isRobot, ...parseUserLatestFunds(detail) };
+  if (detail.sessions != null) {
+    if (!Array.isArray(detail.sessions)) throw new Error("C1_PRESENCE_RESPONSE_INVALID");
+    detail.sessions = detail.sessions.map(parseUser360Session);
+  }
+  if (detail.summary) Object.assign(detail.summary, parseUserOnlineSessionCount(detail.summary));
+  return Object.assign(detail, { robot: isRobot, ...parseUserLatestFunds(detail) }, parseUserAcquisition(detail));
 }
 
 export async function fetchUser360(userKey: string, signal?: AbortSignal) {
@@ -843,6 +861,48 @@ export async function fetchC1FundFlows(userKey: string, filters: FundFlowsAsk, s
 
 export const isUsersRouteAbsent = (error: unknown) => error instanceof UsersRequestError
   && usersErrorStatus(error) === 404 && error.code === "RESOURCE_NOT_FOUND";
+
+export type UserPresenceSummaryRead =
+  | { kind: "ready"; summary: UserPresenceSummary }
+  | { kind: "unsupported" };
+
+export async function fetchUserPresenceSummary(signal?: AbortSignal): Promise<UserPresenceSummaryRead> {
+  try {
+    const value = await usersRequest<unknown>("/presence-summary", { signal });
+    return { kind: "ready", summary: parseUserPresenceSummary(value) };
+  } catch (error) {
+    if (isUsersRouteAbsent(error)) return { kind: "unsupported" };
+    throw error;
+  }
+}
+
+export interface UserLoginDeviceQuery {
+  pageNum?: number;
+  pageSize?: number;
+}
+
+export type UserLoginDevicesRead =
+  | { kind: "ready"; page: UserPage<UserLoginDevice> }
+  | { kind: "forbidden" }
+  | { kind: "unsupported" };
+
+export async function fetchUserLoginDevices(
+  userKey: string, { pageNum = 1, pageSize = 10 }: UserLoginDeviceQuery = {}, signal?: AbortSignal,
+): Promise<UserLoginDevicesRead> {
+  if (!Number.isSafeInteger(pageNum) || pageNum < 1 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 50) {
+    throw new Error("C1_LOGIN_DEVICES_PAGE_INVALID");
+  }
+  try {
+    const path = `/profiles/${encodeURIComponent(userKey)}/login-devices${queryString({ pageNum, pageSize })}`;
+    const value = await usersRequest<PageResult<unknown>>(path, { signal });
+    const page = normalizePage(value, pageNum, pageSize);
+    return { kind: "ready", page: { ...page, records: page.records.map(parseUserLoginDevice) } };
+  } catch (error) {
+    if (error instanceof UsersRequestError && usersErrorStatus(error) === 403) return { kind: "forbidden" };
+    if (isUsersRouteAbsent(error)) return { kind: "unsupported" };
+    throw error;
+  }
+}
 
 export async function fetchSupportCustomerFullProfile(customerId: string, signal?: AbortSignal): Promise<User360Detail<SupportInvitationInviterDetail>> {
   const id = parseSupportId(customerId, "customerId");
@@ -1084,7 +1144,7 @@ export async function fetchUserAccountActionContext(userKey: string) {
   return context;
 }
 
-export async function fetchUserProfilesPage(query: UserProfileQuery = {}): Promise<UserProfilesPage> {
+export async function fetchUserProfilesPage(query: UserProfilePresenceQuery = {}): Promise<UserProfilesPage> {
   const pageNum = query.pageNum ?? 1;
   const pageSize = query.pageSize ?? 50;
   const { usdtMin, usdtMax, nexMin, nexMax, includeRobots, ...rest } = query;
@@ -1109,9 +1169,12 @@ export async function fetchUserProfilesPage(query: UserProfileQuery = {}): Promi
   }
   const records = normalized.records.map(profile => {
     const inviter = profile?.inviter === undefined ? undefined : supportObject(profile.inviter, "profile.inviter");
+    const { presence, ...fields } = profile;
+    const robot = profile.robot === true;
     return {
-      ...withCustomerPhoneFields(profile),
-      robot: profile?.robot === true,
+      ...withCustomerPhoneFields(fields),
+      robot,
+      ...(robot ? {} : { presence: parseUserPresence(presence) }),
       ...(inviter === undefined ? {} : { inviter: Object.hasOwn(inviter, "navigable")
         ? parseInvitationInviterDetail(inviter) : parseInvitationInviter(inviter) }),
       ...(profile?.supportAdvisor === undefined ? {} : { supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) }),
@@ -1136,7 +1199,7 @@ function filenameFromDisposition(disposition: string | null, fallback: string) {
 }
 
 export async function exportUserProfilesCsv(
-  query: UserProfileQuery = {},
+  query: UserProfilePresenceQuery = {},
   exportKey: string,
   reason: string,
   masked: boolean,
@@ -1179,6 +1242,7 @@ export async function exportUserProfilesCsv(
 
   const maskingHeader = response.headers.get("X-Export-Masking");
   const masking: UserProfileExportMasking | undefined = maskingHeader === "MASKED" || maskingHeader === "NONE" ? maskingHeader : undefined;
+  const rowCount = parseUserExportRowCount(response.headers.get("X-Export-Row-Count"));
   return {
     blob: await response.blob(),
     fileName: filenameFromDisposition(
@@ -1186,6 +1250,7 @@ export async function exportUserProfilesCsv(
       `c1-masked-users-${new Date().toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-")}.csv`,
     ),
     masking,
+    rowCount,
   };
 }
 
