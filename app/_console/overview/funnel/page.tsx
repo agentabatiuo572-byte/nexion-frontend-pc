@@ -339,7 +339,7 @@ export default function FunnelPage() {
   const [exportError, setExportError] = useState("");
   const [, setToast] = useToast();
   const auth = useAdminAuth((state) => state.session);
-  const { data, loading, error, reload } = useB3Funnel(filters, stage, urlReady);
+  const { data, loading, error, filterOptions, reload } = useB3Funnel(filters, stage, urlReady);
   const authorities = auth?.authorities ?? [];
   const superAdmin = auth?.role === "superadmin";
   const canExport = superAdmin || authorities.includes("overview_b3_export");
@@ -375,14 +375,15 @@ export default function FunnelPage() {
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url);
   }, [filters, stage, urlReady]);
 
-  const options = data?.filterOptions ?? { cohorts: [], phases: [], refs: [] };
+  const options = filterOptions ?? { cohorts: [], phases: [], refs: [] };
   const lowest = useMemo(() => (data ? lowestStep(data.stages) : null), [data]);
 
   async function exportCohort() {
+    if (!data?.available || !data.stages.length) return;
     setExporting(true);
     setExportError("");
     try {
-      const file = await exportB3Cohort(filters);
+      const file = await exportB3Cohort(data.filters);
       const url = URL.createObjectURL(file.blob);
       const anchor = document.createElement("a");
       anchor.href = url;
@@ -443,7 +444,7 @@ export default function FunnelPage() {
     </section>
   );
 
-  const exportNotice = exportError && (
+  const exportNotice = exportError && !exportBlocked && (
     <Notice tone="danger" title="导出没有成功" action={<Button size="sm" loading={exporting} onClick={() => void exportCohort()}>重新导出</Button>}>
       {/[。！？.!?]$/.test(exportError) ? exportError : `${exportError}。`}没有生成文件，可以直接重新导出。
     </Notice>

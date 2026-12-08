@@ -11,7 +11,7 @@ import { explicitRejectionCode } from "./explicit-rejection";
 import { currentRecoveryActor } from "./abe-recovery-access";
 import { fetchDirectCommandReceiptDetails } from "./direct-command-receipt";
 
-export type B1CommandFacts = Pick<BLedger, "reserveUsd" | "valuationReliable" | "redlineBreached" | "coverageRatio" | "redlinePct" | "healthyPct" | "thresholdVersion"> & { generatedAt?: string };
+export type B1CommandFacts = Pick<BLedger, "reserveUsd" | "valuationReliable" | "redlineBreached" | "coverageRatio" | "redlinePct" | "healthyPct" | "thresholdVersion"> & { generatedAt?: string; noLiabilities?: boolean };
 export interface B1PendingWrite extends PendingMutationRecord {
   adminId: string;
   kind: "threshold" | "injection" | "ack";
