@@ -2980,10 +2980,12 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
     { label: "金额", icon: Coins, tone: "money", value: `${amountText(shown.amount)} ${shown.asset}`, reason: `${shown.chain === "BANK-VND" ? "兑换金额" : "到账"} ${amountText(shown.netReceive)} · 手续费 ${amountText(shown.actualFee)}` },
     { label: "对象", icon: User, tone: "users", value: `${operatorNicknameText(shown.nickname)} ${shown.userNo}`, state: ["active", "enabled"].includes(shown.userStatus.toLowerCase()) ? undefined : "warn", reason: `账户${userStatusLabel(shown.userStatus)} · 近 24h ${shown.withdrawalCount24h} 笔${scoped ? "" : ` · 每日上限 ${canReadD5 ? `${dailyLimit || "—"} 笔` : "无权限"}`}` },
     { label: "收款", value: (shown.payoutAttemptNo ?? 1) > 1 ? `${payoutChannel(shown)}，第 ${shown.payoutAttemptNo} 次打款` : payoutChannel(shown),
-      state: shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw === false ? "warn" : undefined,
+      reasonTone: shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && bankDetail.beneficiaryEligibility?.canWithdraw === false ? "warn" : undefined,
       reason: shown.chain === "BANK-VND"
         ? bankDetail?.withdrawalNo === shown.withdrawalNo
-          ? (bankDetail.accountRouted ? bankDetail.maskedAccount : `${d2BankDisplayName(bankDetail)} · ${bankDetail.maskedAccount}`)
+          ? bankDetail.accountRouted
+            ? (bankDetail.beneficiaryEligibility?.canWithdraw === false ? `暂不能放行 · ${bankDetail.maskedAccount}` : bankDetail.maskedAccount)
+            : `${d2BankDisplayName(bankDetail)}${bankDetail.beneficiaryEligibility?.canWithdraw === false ? "，暂不能放行" : ""} · ${bankDetail.maskedAccount}`
           : "账户信息见下方"
         : <span data-mono>{shown.targetAddress}</span> },
     { label: "风险", icon: Shield, tone: "risk", state: riskTone, value: `${routingPriorityLabel(shown)} · ${k4RiskText(shown)}`, reason: [riskRoute, ...(routeHits === "无" ? [] : [routeHits]), ...hitRuleIds(shown)].join(" · ") },
@@ -3371,13 +3373,13 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
             {bankDetail.beneficiaryEligibility?.canWithdraw !== true && <Notice tone="warn">{bankDetail.beneficiaryEligibility?.reasonCode ? displayAdminError(new Error(bankDetail.beneficiaryEligibility.reasonCode)) : "收款账户状态加载失败，请刷新后重试。"}</Notice>}
             <Facts>
-            <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact>
+            <Fact k="收款方式">{bankDetail.accountRouted ? "按银行账号打款（银行未提前核验账号）" : "按开户银行和账号打款（银行未提前核验账号）"}</Fact>
             {!bankDetail.accountRouted && <Fact k="开户银行">{d2BankDisplayName(bankDetail)}</Fact>}
             <Fact k="收款账号"><span data-mono>{bankDetail.maskedAccount}</span></Fact>
             <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
             <Fact k="银行到账金额">{`${bankDetail.amountVnd.toLocaleString("en-US")} ₫`}</Fact>
             <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || <span className="rd-weak">—</span>}</Fact>
-            <Fact k="收款账户">{bankDetail.beneficiaryEligibility?.canWithdraw === true ? "与订单收款账户一致" : "暂不能审核放行"}</Fact>
+            {bankDetail.beneficiaryEligibility?.canWithdraw === true && <Fact k="收款账户">与订单收款账户一致</Fact>}
             <Fact k="结算凭证">{bankDetail.settlementEvidence ? bankEvidenceLabels[bankDetail.settlementEvidence.status] : <span className="rd-weak">无</span>}</Fact>
             {bankDetail.settlementEvidence?.evidenceRef && <>
               <Fact k="凭证编号">{bankDetail.settlementEvidence.evidenceRef}</Fact>
@@ -3426,7 +3428,6 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             <Fact k="用户等级">{shown.userLevel || "—"}</Fact>
             <Fact k="手机号"><CustomerPhone row={shown} /></Fact>
             <Fact k="资产 / 网络">{payoutChannel(shown)}</Fact>
-            {shown.chain === "BANK-VND" && bankDetail?.withdrawalNo === shown.withdrawalNo && !bankDetail.accountRouted && <Fact k="开户银行">{d2BankDisplayName(bankDetail)}</Fact>}
             <Fact k="目标地址"><span data-mono>{shown.targetAddress}</span></Fact>
             <Fact k="IP 段">{shown.ipSegment || "—"}</Fact>
             {deviceFacts(shown.deviceSummary)}
