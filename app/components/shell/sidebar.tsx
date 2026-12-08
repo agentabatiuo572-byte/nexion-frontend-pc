@@ -171,7 +171,6 @@ export function Sidebar({
               <IconTile tone="system" icon={LayoutGrid} size={22} />
               <span className="rd-nav-name">
                 <span>今日概览</span>
-                {homeActive && <span className="rd-nav-dot" data-current="" aria-hidden />}
               </span>
             </Link>
           );

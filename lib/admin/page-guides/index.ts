@@ -611,7 +611,7 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
     purpose: "每天第一眼看这里，判断今天要不要动手。",
     tasks: [
       { title: "处理待办", steps: ["看「待处理」有几件；资金告警、读取失败时页头下面另有一句提醒", "点「待处理」里最上面一行", "到业务页处理，这页不审批"] },
-      { title: "看经营数据", steps: ["在「经营数据」右上选今日、本周、本月或全部，时段写在地址里，分享链接打开就是这个时段", "上面是入金 − 提现 = 净入金，横条按金额分成入金和提现两段；下面是销售额和用户活跃与拉新，百分比和上一期同时段比", "「当前存量」里的设备、系统处理中的提现、兑换排队、奖励待结算是加载时的数，不随时段变", "点名称旁的问号看怎么算，点待处理和当前存量的行进对应的业务页"] },
+      { title: "看经营数据", steps: ["在「经营数据」右上选今日、本周、本月或全部，时段写在地址里，分享链接打开就是这个时段", "上面是入金 − 提现 = 净入金，横条按金额分成入金和提现两段；下面是销售额和用户活跃与拉新，百分比和上一期同时段比；点名称旁的问号看怎么算", "「当前存量」里的设备、系统处理中的提现、兑换排队、奖励待结算是加载时的数，不随时段变；点一行进对应的业务页"] },
       { title: "查资金和导出", steps: ["展开下面的「资金明细」看储备、应付款和到期", "需对账 CSV 时，点「查看资金与应付款总览」，再按权限导出", "要资金数据文件时，有导出权限的超级管理员点页头「导出资金数据」，填理由后登记并下载"] },
     ],
     terms: [
@@ -1476,7 +1476,7 @@ export function getB0PageGuide(canReadReserveFlows: boolean, showBusiness = true
     ...base,
     tasks: base.tasks.flatMap((task) => {
       if (task.title !== "看经营数据") return [task];
-      if (showBusiness) return [{ ...task, steps: task.steps.filter((step) => !step.startsWith("「当前存量」")).map((step) => step.replace("点待处理和当前存量的行", "点待处理的行")) }];
+      if (showBusiness) return [{ ...task, steps: task.steps.filter((step) => !step.startsWith("「当前存量」")) }];
       if (!showCurrent) return [];
       return [{ ...task, title: "看当前存量", steps: ["「当前存量」是加载时的数，不随时段变，只列你有权限看的几项", "点名称旁的问号看怎么算，点当前存量的行进对应的业务页"] }];
     }),

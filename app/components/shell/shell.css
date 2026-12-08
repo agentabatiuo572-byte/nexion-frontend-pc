@@ -20,14 +20,14 @@
 
 /* 浅色 Logo：横版 on-light；侧栏折叠放不下，用透明符号图。主题选定后删掉落选的一套。 */
 .rd-logo-symbol, .rd-logo-lockup { display: none; }
-[data-theme="light"] .rd-logo-dark, [data-theme="light"] .rd-side-name { display: none; }
+[data-theme="light"] .rd-logo-dark, [data-theme="light"] .rd-side-name, [data-theme="light"] .rd-side-role { display: none; }  /* 浅色只留横版 Logo，同 home-v3.1 浅色 */
 [data-theme="light"] .rd-logo-symbol { display: inline-flex; align-items: center; }
 [data-theme="light"] .rd-logo-symbol img { height: auto; }
 [data-theme="light"] .rd-logo-lockup { display: block; }
 [data-theme="light"] .rd-side-brand:has(.rd-logo-lockup) .rd-logo-symbol { display: none; }
 
 /* 侧栏 */
-/* 顶栏、标签栏和侧栏同一底色，侧栏右边一条分隔线，三块合成一个连着的框（设计说明「设计方向」）。 */
+/* v3.1：侧栏白（深色曜石面）右边一条细线；顶栏和页面标签行落在页面底（暖纸 / 曜石）上，和内容连成一片（列表、详情样板的外壳）。 */
 .rd-side { background: var(--rd-bg-sidebar); box-shadow: inset -1px 0 0 var(--rd-line); }
 .rd-side-brand { flex: none; display: flex; align-items: center; gap: 10px; height: var(--admin-topbar-h); padding: 0 16px; }
 .rd-side-name { color: var(--rd-text); font-size: 15px; letter-spacing: .08em; }
@@ -39,58 +39,63 @@
 .rd-side-count { color: var(--rd-text-3); font-size: 11px; }
 
 .rd-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; height: 36px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: 14px; line-height: 22px; cursor: pointer; }
-.rd-nav-item[data-group-open], .rd-nav-item[data-active] { color: var(--rd-text); font-weight: 500; }
-.rd-nav-item[data-active] { background: var(--rd-panel-inner); }
-.rd-nav-chevron { flex: none; color: var(--rd-text-3); transition: transform 180ms ease; }
+.rd-nav-item[data-group-open] { color: var(--rd-text); font-weight: 500; }
+.rd-nav-item[data-active] { background: var(--rd-nav-active); color: var(--rd-text); font-weight: 600; }
+.rd-nav-chevron { flex: none; margin-left: -6px; color: var(--rd-text-3); transition: transform 180ms ease; }  /* 域字母紧挨箭头（间距 4），给域名和当前域的点留位置 */
 .rd-nav-children { list-style: none; margin: 0; padding: 2px 0 6px; }
 /* 页面编号和域图标同一列（22px 宽，放得下 A10），页名和域名左边对齐。 */
 .rd-nav-sub { display: flex; align-items: center; gap: 10px; min-height: 34px; padding: 4px 8px 4px 10px; border-radius: 8px; color: var(--rd-text-2); font-size: 14px; line-height: 22px; }
-.rd-nav-sub[data-active] { background: var(--rd-panel-inner); color: var(--rd-text); font-weight: 500; }
-.rd-nav-code { flex: none; width: 22px; color: var(--rd-text-disabled); font-size: 11px; font-weight: 400; white-space: nowrap; }
-.rd-nav-sub[data-active] .rd-nav-code { color: var(--rd-text-3); }
-.rd-nav-letter { flex: none; color: var(--rd-text-disabled); font-size: 11px; font-weight: 400; }
-/* 名字和当前小点：小点紧跟名字，名字太长时先省略名字，小点留在省略号后。 */
+.rd-nav-sub[data-active] { background: var(--rd-nav-active); color: var(--rd-text); font-weight: 600; }
+/* 编号和域字母是定位文字：弱文字色，对白和悬停底都 ≥4.5:1；当前、悬停时提一档到次文字（PG-04、VS-05）。 */
+.rd-nav-code { flex: none; width: 22px; color: var(--rd-text-3); font-size: 11px; font-weight: 400; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.rd-nav-sub[data-active] .rd-nav-code, .rd-nav-item[data-active] .rd-nav-letter { color: var(--rd-text-2); }
+.rd-nav-letter { flex: none; color: var(--rd-text-3); font-size: 11px; font-weight: 400; }
+/* 当前项只靠底色和字重，不加小点（样板没有）；名字太长时省略。 */
 .rd-nav-name { flex: 1; display: flex; align-items: center; gap: 6px; min-width: 0; }
 .rd-nav-name > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rd-nav-dot { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--tone, transparent); }
-.rd-nav-dot[data-current] { background: var(--rd-brand-ink); }
-.rd-nav-badge { flex: none; color: var(--rd-warn); font-size: 13px; font-weight: 500; }
+/* 当前页所在的域收起时，域头右端一个品牌色点（CP-16、VS-74），在域名之后、域字母之前（离域名 8、离字母 6），「紧急与合规控制」加粗也不省略。 */
+.rd-nav-dot { flex: none; width: 6px; height: 6px; margin: 0 -4px 0 -2px; border-radius: 50%; background: var(--rd-brand-ink); }
+.rd-nav-badge { flex: none; color: var(--rd-warn); font-size: 13px; font-weight: 600; }
 .rd-nav-rail { position: relative; display: grid; place-items: center; width: 40px; height: 40px; margin-inline: auto; border: 0; border-radius: 8px; background: transparent; cursor: pointer; }
-.rd-nav-rail[data-active] { background: var(--rd-panel-inner); }
+.rd-nav-rail[data-active] { background: var(--rd-nav-active); }
 .rd-nav-dot-badge { position: absolute; top: 6px; right: 6px; width: 6px; height: 6px; border-radius: 50%; background: var(--rd-warn); }
 /* 待处理数读不到：「—」用弱文字，不用橙黄（VS-11）；折叠栏写在小点的位置，不压图标底。 */
 .rd-nav-badge[data-unknown] { color: var(--rd-text-3); }
 .rd-nav-rail-unknown { position: absolute; top: 1px; right: 0; color: var(--rd-text-3); font-size: 13px; line-height: 13px; }
 @media (hover: hover) and (pointer: fine) {
-  .rd-nav-item:not([data-active]):hover, .rd-nav-sub:not([data-active]):hover, .rd-nav-rail:not([data-active]):hover { background: var(--rd-panel); color: var(--rd-text); }
+  .rd-nav-item:not([data-active]):hover, .rd-nav-sub:not([data-active]):hover, .rd-nav-rail:not([data-active]):hover { background: var(--rd-surface-hover); color: var(--rd-text); }
+  .rd-nav-sub:not([data-active]):hover .rd-nav-code, .rd-nav-item:not([data-active]):hover .rd-nav-letter { color: var(--rd-text-2); }
 }
+/* 浅色橙黄字 #B45309 在悬停底、选中底上只有 4.3:1：这几块底上的待办数换深一档琥珀（同页签待办数，VS-05）。 */
+:root[data-theme="light"] :is(.rd-nav-item, .rd-nav-sub, .rd-nav-rail)[data-active] { --rd-warn: var(--rd-amber-deep); }
+@media (hover: hover) and (pointer: fine) { :root[data-theme="light"] :is(.rd-nav-item, .rd-nav-sub, .rd-nav-rail, .rd-top-item, .rd-account-action):hover { --rd-warn: var(--rd-amber-deep); } }
 .rd-side a:focus-visible, .rd-side button:focus-visible, .rd-top a:focus-visible, .rd-top button:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
 
 /* 顶栏 */
-.rd-top { background: var(--rd-bg-sidebar); color: var(--rd-text-2); font-size: 13px; }
+.rd-top { background: var(--rd-bg); color: var(--rd-text-2); font-size: 13px; }
 .rd-top-item { min-height: 44px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: 13px; cursor: pointer; }
 .rd-top-link { color: inherit; }
 .rd-top-count { color: var(--rd-warn); font-weight: 500; }
 .rd-top-count[data-unknown] { color: var(--rd-text-3); }
 .rd-crumb { color: var(--rd-text-3); }
-.rd-crumb[data-current] { color: var(--rd-text); font-weight: 500; }
+.rd-crumb[data-current] { color: var(--rd-text); font-weight: 600; }
 .admin-topbar-search.rd-top-item { width: auto; min-width: 44px; color: var(--rd-text-3); }
-.admin-topbar-search kbd { padding: 0 5px; border-radius: 5px; background: var(--rd-panel-inner); color: var(--rd-text-3); font-size: 11px; line-height: 18px; }
-.admin-topbar-coverage-value { color: var(--tone); font-weight: 500; }
+.admin-topbar-search kbd { padding: 0 5px; border-radius: 5px; background: var(--rd-kbd); color: var(--rd-text-3); font-size: 11px; line-height: 18px; }
+.admin-topbar-coverage-value { color: var(--tone); font-weight: 600; font-variant-numeric: tabular-nums; }
 .admin-topbar-coverage-icon { color: var(--tone); }
 .rd-top-item[data-zone="warn"], .rd-top-item[data-zone="danger"] { background: var(--tone-bg); }
 .rd-bell { display: inline-flex; align-items: center; justify-content: center; gap: 3px; padding: 0; }
 .admin-topbar-actions > .rd-bell { width: auto; min-width: 44px; padding-inline: 6px; }  /* 角标写真实合计（PG-09），位数多时按钮跟着变宽 */
-.rd-role { display: inline-block; padding: 0 6px; border-radius: 6px; background: var(--rd-panel-inner); color: var(--rd-text-2); font-size: 12px; line-height: 20px; white-space: nowrap; }
-@media (hover: hover) and (pointer: fine) { .rd-top-item:hover { background: var(--rd-panel-inner); color: var(--rd-text); } }
+.rd-role { display: inline-block; padding: 0 6px; border-radius: 6px; background: transparent; color: var(--rd-text-3); font-size: 13px; line-height: 20px; white-space: nowrap; }  /* v3.1 顶栏：角色是账号名后的弱字，不再套底块 */
+@media (hover: hover) and (pointer: fine) { .rd-top-item:hover { background: var(--rd-surface-hover); color: var(--rd-text); } }
 
 /* 账号菜单 */
-.rd-account-menu { padding: 4px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); border: 1px solid var(--rd-line-strong); }
+.rd-account-menu { padding: 4px; border-radius: var(--rd-r-tile); background: var(--rd-surface); border: 1px solid var(--rd-border-strong); }
 .rd-account-caption { margin: 0; padding: 6px 8px 2px; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .rd-account-who { display: grid; justify-items: start; gap: 4px; padding: 4px 8px 8px; color: var(--rd-text); font-size: 14px; font-weight: 500; }
-.rd-account-who .rd-role { background: var(--rd-control); }
-.rd-account-action { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: var(--rd-text-body); text-align: left; cursor: pointer; }
-.rd-account-action:hover { background: var(--rd-control); color: var(--rd-text); }
+.rd-account-who .rd-role { padding: 0; }
+.rd-account-action { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 32px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent; color: var(--rd-text-2); font: inherit; font-size: var(--rd-text-body); text-align: left; cursor: pointer; }
+.rd-account-action:hover { background: var(--rd-surface-hover); color: var(--rd-text); }
 .rd-account-action:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
 .rd-account-error { margin: 0; padding: 6px 8px; color: var(--rd-danger); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .rd-account-pending { margin-left: auto; color: var(--rd-warn); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }  /* 本人头像保存结果未知：菜单项后面一句，结果未知用橙黄（VS-107） */
@@ -98,16 +103,22 @@
 /* 告警抽屉 */
 .rd-alert-heading { margin: 8px 0 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; }
 .rd-alert-list { display: grid; gap: 6px; }
-.rd-alert { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); color: var(--rd-text); }
+.rd-alert { display: flex; align-items: flex-start; gap: 8px; padding: 12px; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); color: var(--rd-text); }
 .rd-alert-icon { flex: none; margin-top: 4px; color: var(--tone); }
 .rd-alert-go { flex: none; margin-top: 4px; color: var(--rd-text-3); }
 .rd-alert-text { display: block; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; }
 .rd-alert-level { display: block; color: var(--tone); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .rd-alert-note { display: block; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.rd-alert-empty { padding: 12px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); color: var(--rd-text-3); font-size: 13px; }
+.rd-alert-empty { padding: 12px; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); color: var(--rd-text-3); font-size: 13px; }
 .rd-alert:focus-visible, .rd-alert-cta:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { a.rd-alert:hover { background: var(--rd-control); } }
+@media (hover: hover) and (pointer: fine) { a.rd-alert:hover { background: var(--rd-surface-hover); } }
 .rd-alert-cta { display: grid; width: 100%; }
+
+/* 宽度三档（DESIGN-CORE v3.1 铁律 3）：1554 主布局铺满内容区；≥1860（1997、2560）居中限宽 1840，不留右侧死白。
+   配置页（外壳按 01 页面类型表挂 data-width="narrow"）封顶 1120 左对齐，左边和 1840 那一列、页面标签对齐（VS-65）。 */
+.content-shell:not([data-width]) { max-width: none; }
+@media (min-width: 1860px) { .content-shell:not([data-width]) { max-width: 1840px; } }
+.content-shell[data-width="narrow"] { margin-left: max(0px, calc((100% - 1840px) / 2)); margin-right: auto; }
 
 /* 未迁移页面的内容区保持旧的深色（06 VS-95）；侧栏和顶栏跟主题走。 */
 main.rd-legacy { background: var(--v5-bg); color: var(--v5-ink); }

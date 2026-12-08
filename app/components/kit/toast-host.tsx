@@ -2,8 +2,9 @@
 
 /**
  * ToastHost — 顶部居中 toast 堆栈,在 root layout 挂载一次。用 toast.* 触发。
- * 位置照 Ant Design Message：距视口顶 8px，落在顶栏那一条里，不盖页标题和页头的主按钮。
- * 一行高 40，放得进 56 的顶栏；折成两行也停在页标题上面的留白里。抽屉开着时在抽屉左边那块居中（rd.css），不盖抽屉头。
+ * 位置：顶栏和页面标签栏下面 12px（顶栏高 + 标签栏高 + 12；没有标签栏时顶栏高 + 12，标签栏高在 rd.css 按实际显示给），
+ * 不盖顶栏的搜索、覆盖率、时钟、面包屑，也不盖页面标签（S-08、DT-11）。
+ * 抽屉开着时在抽屉左边那块居中（rd.css），不盖抽屉头。
  */
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, AlertTriangle, XCircle, X } from "lucide-react";
@@ -32,7 +33,7 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
       className={dialogId ? "rd-dialog-feedback flex flex-col gap-2" : "rd-toast-host pointer-events-none fixed left-1/2 flex -translate-x-1/2 flex-col items-center gap-2"}
       style={dialogId ? undefined : {
         zIndex: "var(--admin-z-toast)",
-        top: 8,
+        top: "calc(var(--admin-topbar-h) + var(--rd-toast-tabbar, 0px) + 12px)",
         width: "max-content",
         maxWidth: "var(--rd-toast-room, calc(100vw - 40px))",
       }}

@@ -56,8 +56,17 @@ export function Breadcrumb({ domains }: { domains: NavDomain[] }) {
       .some((label) => label.scrollWidth > label.clientWidth + 1);
     const fit = () => {
       nav.removeAttribute("data-compact");
+      nav.removeAttribute("data-trim");
       bar?.removeAttribute("data-crumb-room");
       if (!cut()) return;
+      // 详情页四段：先收域名那一段（留「控制台 › 页面 › 详情」，同详情样板），搜索照常写全（S-07）；还放不下再整组收中间段。
+      if (nav.querySelector(":scope > :nth-child(4)")) {
+        nav.setAttribute("data-trim", "");
+        if (!cut()) return;
+        nav.removeAttribute("data-trim");
+        nav.setAttribute("data-compact", "");
+        return;
+      }
       bar?.setAttribute("data-crumb-room", "");
       if (!cut()) return;
       // 搜索收成图标也放不下：搜索照常写全，只收中间段。
@@ -67,13 +76,17 @@ export function Breadcrumb({ domains }: { domains: NavDomain[] }) {
     let active = true;
     let frame: number | null = null;
     let fittedWidth: number;
+    let fittedRoom: number | undefined;
+    // 面包屑按内容宽，收起后自己不会变宽：再看它所在那一块的宽度，变宽了重新量，能写全就写全。
+    const room = nav.parentElement;
     const measure = () => {
       fit();
       fittedWidth = nav.getBoundingClientRect().width;
+      fittedRoom = room?.getBoundingClientRect().width;
     };
     measure();
     const observer = new ResizeObserver(() => {
-      if (frame !== null || nav.getBoundingClientRect().width === fittedWidth) return;
+      if (frame !== null || (nav.getBoundingClientRect().width === fittedWidth && room?.getBoundingClientRect().width === fittedRoom)) return;
       // fit changes the observed width when it compacts the search. Apply it outside observer delivery.
       frame = window.requestAnimationFrame(() => {
         frame = null;
@@ -81,12 +94,14 @@ export function Breadcrumb({ domains }: { domains: NavDomain[] }) {
       });
     });
     observer.observe(nav);
+    if (room) observer.observe(room);
     void document.fonts?.ready.then(() => { if (active) measure(); });
     return () => {
       active = false;
       observer.disconnect();
       if (frame !== null) window.cancelAnimationFrame(frame);
       bar?.removeAttribute("data-crumb-room");
+      nav.removeAttribute("data-trim");
     };
   }, [labels]);
 
