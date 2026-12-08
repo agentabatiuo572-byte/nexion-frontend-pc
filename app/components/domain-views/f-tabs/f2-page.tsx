@@ -10,7 +10,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useState } from "react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { Archive, CircleHelp, Coins, PauseCircle, Power, PowerOff, RefreshCw, Users } from "lucide-react";
-import { Button, Conclusion, Explain, Fold, PageHeader, SectionNav, Stat, StatBand, useSectionNav, type SectionNavItem } from "@/app/components/rd";
+import { Button, Conclusion, Explain, Fold, ListBand, PageHeader, SectionNav, useSectionNav, type SectionNavItem } from "@/app/components/rd";
 import { parseF2DepthGateLayer, parseF2DepthGateRank } from "@/lib/admin/f2-depth-gate";
 import { f2ProposalAuthority, F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, type FDomainAttempt } from "@/lib/admin/f2-approval";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
@@ -185,14 +185,14 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
       <Conclusion state={conclusion.state} icon={conclusion.icon} hint={conclusion.hint}
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
       <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />
-      {ratesReady && <StatBand label="近 7 天" fit>
-        <Stat label="近 7 天记入的 USDT 奖励" icon={Coins} tone="role-1" value={amount(usdt?.value)} unit={usdt ? "USDT" : undefined} sub={statSub(usdt?.sub, "USDT")}
-          explain={statExplain("USDT", !!usdt)} />
-        <Stat label="近 7 天记入的 UVT 奖励" icon={Coins} tone="role-1" value={amount(uvt?.value)} unit={uvt ? "UVT" : undefined} sub={statSub(uvt?.sub, "UVT")}
-          explain={statExplain("UVT", !!uvt)} />
-        <Stat label="L1 成员占比" icon={Users} tone="role-3" value={l1?.value ?? "—"} sub={l1?.sub}
-          explain={<><p>团队成员记录里第 1 层成员占全部成员的比例，不是奖励触发率。</p>{!l1 && <p>{absent}</p>}</>} />
-      </StatBand>}
+      {ratesReady && <ListBand label="近 7 天" mode="summary" items={[
+        { key: "usdt", label: "近 7 天记入的 USDT 奖励", dot: "neutral", value: amount(usdt?.value), unit: usdt ? "USDT" : undefined, sub: statSub(usdt?.sub, "USDT"),
+          explain: { label: "近 7 天 USDT 奖励说明", content: statExplain("USDT", !!usdt) } },
+        { key: "uvt", label: "近 7 天记入的 UVT 奖励", dot: "neutral", value: amount(uvt?.value), unit: uvt ? "UVT" : undefined, sub: statSub(uvt?.sub, "UVT"),
+          explain: { label: "近 7 天 UVT 奖励说明", content: statExplain("UVT", !!uvt) } },
+        { key: "l1", label: "L1 成员占比", dot: "neutral", value: l1?.value ?? "—", sub: l1?.sub,
+          explain: { label: "L1 成员占比说明", content: <><p>团队成员记录里第 1 层成员占全部成员的比例，不是奖励触发率。</p>{!l1 && <p>{absent}</p>}</> } },
+      ]} />}
       <F2SevenLayerActivation ctx={ctx} openConfirm={setConfirm} recovering={recovering} />
       <div className="rd-config-layout"><div className="rd-config-grid">
         <div className="rd-config-rail"><SectionNav label="本页分组" items={sections} nav={nav} /></div>

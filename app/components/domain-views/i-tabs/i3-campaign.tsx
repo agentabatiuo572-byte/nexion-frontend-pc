@@ -15,7 +15,7 @@ import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLa
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Bell, CalendarClock, FilePen, Layers, Plus, RefreshCw, Route, Send, Trash2, Users } from "lucide-react";
-import { BlockState, Button, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, Fold, Input, IrreversibleTag, LocaleTabs, Modal, Notice, NumberInput, PageHeader, Panel, Segments, Select, Stat, StatBand, StatusTag, Table, Td, Textarea, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Change, Check, Conclusion, Decision, Drawer, Explain, Fact, Facts, Field, FilterBar, Fold, Input, IrreversibleTag, ListBand, LocaleTabs, Modal, Notice, NumberInput, PageHeader, Panel, Segments, Select, StatusTag, Table, Td, Textarea, Th, Tr } from "@/app/components/rd";
 import { PaginationExemptionList } from "../design-kit";
 import type { ActionConfirmReq, ConfirmReq, ICtx } from "./types";
 import { pendingI3Commands, queryI3Command, retryI3Command, i3Recovery, i3RetryBlockedReason, i3DraftRetryBlockedReason, isI3DraftCommand, parseI3Json, fetchI3CampaignOverview, I3_WALLET_CTA, I3_RETIRED_WALLET_CTA, type NotificationCampaignOverview, type I3Command, type NotificationAudienceTarget, type NotificationCampaignRow } from "@/lib/admin/i-client";
@@ -1086,6 +1086,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
   const header = (
     <PageHeader
       pageId="I3"
+      align="summary"
       title="通知活动"
       summary="给一批 App 用户发站内通知，排期或立即发送。"
       meta={<span className="rd-toolbar">
@@ -1172,40 +1173,100 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
       {!data ? contentLoading ? <BlockState state="loading" title="正在加载通知活动…" /> : <BlockState state="error" title="通知活动加载失败" detail={errorText ?? "暂时读不到，请稍后重试。"} onRetry={() => void actions.reloadIContent()} /> : <>
       {conclusion}
 
-      <StatBand label="通知活动概况">
-        {statsBasis ? <>
-          <Stat tone="role-3" icon={Layers} label="本月新建的活动" value={String(I3_STATS.monthCampaigns)} unit="个" sub={`${monthStart} 起，按创建时间`}
-            explain={<>
+      <ListBand label="通知活动概况" items={statsBasis ? [
+        {
+          key: "month-campaigns",
+          label: "本月新建的活动",
+          dot: "progress",
+          value: String(I3_STATS.monthCampaigns),
+          unit: "个",
+          sub: `${monthStart} 起，按创建时间`,
+          explain: {
+            label: "本月新建的活动的口径",
+            content: <>
               <p>{`${monthStart} 起（${zoneLabel}）新建、没删除的活动个数，到现在为止。是活动个数，不是发出去的通知条数。`}</p>
               <p>上个月建、这个月才发的活动不算在这里。</p>
-            </>} />
-          <Stat tone="role-2" icon={Send} label="其中已发送" value={String(I3_STATS.monthSent)} unit="个" sub={`${monthScheduledLabel} ${I3_STATS.monthScheduled} · 草稿 ${I3_STATS.monthDraft}`}
-            explain="本月新建的活动按当前状态统计：已发送、已排期或发送中、草稿。按钮链接已退役的活动在取消前仍是已排期。" />
-          <Stat tone="role-3" icon={CalendarClock} label="等着发的紧急活动" value={String(criticalWaitingN)} unit="个" sub="不限月份"
-            explain="所有可发送的已排期活动和发送中的活动里，紧急优先级的条数，不限月份。" />
-          <Stat tone="role-3" icon={Users} label="已读率" value={I3_STATS.avgReadRate ?? "—"}
-            sub={I3_STATS.avgReadRate == null ? statsBasis.deliveryFactsComplete ? "还没有送达记录" : "送达记录不全，算不出" : statsBasis.weeklyReadAvailable && statsBasis.weeklyReadCount != null ? `本周已读 ${statsBasis.weeklyReadCount.toLocaleString("en-US")} 条` : "本周已读算不出"}
-            explain={<>
+            </>,
+          },
+        },
+        {
+          key: "month-sent",
+          label: "其中已发送",
+          dot: "ok",
+          value: String(I3_STATS.monthSent),
+          unit: "个",
+          sub: `${monthScheduledLabel} ${I3_STATS.monthScheduled} · 草稿 ${I3_STATS.monthDraft}`,
+          explain: { label: "其中已发送的口径", content: "本月新建的活动按当前状态统计：已发送、已排期或发送中、草稿。按钮链接已退役的活动在取消前仍是已排期。" },
+        },
+        {
+          key: "critical-waiting",
+          label: "等着发的紧急活动",
+          dot: criticalWaitingN > 0 ? "warn" : "neutral",
+          value: String(criticalWaitingN),
+          unit: "个",
+          sub: "不限月份",
+          explain: { label: "等着发的紧急活动的口径", content: "所有可发送的已排期活动和发送中的活动里，紧急优先级的条数，不限月份。" },
+        },
+        {
+          key: "avg-read-rate",
+          label: "已读率",
+          dot: "neutral",
+          value: I3_STATS.avgReadRate ?? "—",
+          sub: I3_STATS.avgReadRate == null ? statsBasis.deliveryFactsComplete ? "还没有送达记录" : "送达记录不全，算不出" : statsBasis.weeklyReadAvailable && statsBasis.weeklyReadCount != null ? `本周已读 ${statsBasis.weeklyReadCount.toLocaleString("en-US")} 条` : "本周已读算不出",
+          explain: {
+            label: "已读率的口径",
+            content: <>
               <p>所有已发送活动：用户读了的通知 ÷ 送达的通知。用户在 App 里读了就算进来，刷新这页看最新。只算还留在用户通知里的。</p>
               <p>{`本周从 ${weekStart} 起（${zoneLabel}）。`}</p>
               {!statsBasis.deliveryFactsComplete && <p>{`有活动的送达记录不全，已读率先不算。能核对到的：送达 ${statsBasis.knownSentCount.toLocaleString("en-US")} 条，已读 ${statsBasis.knownReadCount.toLocaleString("en-US")} 条。`}</p>}
               {statsBasis.deliveryFactsComplete && !statsBasis.weeklyReadAvailable && <p>{`有 ${statsBasis.undatedReadCount.toLocaleString("en-US")} 条已读没记下读的时间，本周已读算不出。`}</p>}
-            </>} />
-        </> : <>
-          <Stat tone="role-3" icon={CalendarClock} label={monthScheduledLabel} value={String(I3_STATS.monthScheduled)} unit="条" sub={`其中紧急 ${I3_STATS.criticalInflight} 条`}
-            explain="已排期和发送中的活动。紧急指紧急优先级的活动条数。" />
-          <Stat tone="role-2" icon={FilePen} label="草稿" value={String(I3_STATS.monthDraft)} unit="条" explain="还没排期，不会发给任何人。" />
-          <Stat tone="role-2" icon={Send} label="已发送" value={String(I3_STATS.monthSent)} unit="条" sub={`活动共 ${I3_STATS.monthCampaigns} 条`}
-            explain="全部没删除的活动，不分月份。" />
-          <Stat tone="role-3" icon={Users} label="已读率（活动记录）" value={I3_STATS.avgReadRate ?? "—"} sub={`左滑推算 ${I3_STATS.weeklySwipe ?? "—"}`}
-            explain={<>
+            </>,
+          },
+        },
+      ] : [
+        {
+          key: "scheduled",
+          label: monthScheduledLabel,
+          dot: "progress",
+          value: String(I3_STATS.monthScheduled),
+          unit: "条",
+          sub: `其中紧急 ${I3_STATS.criticalInflight} 条`,
+          explain: { label: `${monthScheduledLabel}的口径`, content: "已排期和发送中的活动。紧急指紧急优先级的活动条数。" },
+        },
+        {
+          key: "draft",
+          label: "草稿",
+          dot: "neutral",
+          value: String(I3_STATS.monthDraft),
+          unit: "条",
+          explain: { label: "草稿的口径", content: "还没排期，不会发给任何人。" },
+        },
+        {
+          key: "sent",
+          label: "已发送",
+          dot: "ok",
+          value: String(I3_STATS.monthSent),
+          unit: "条",
+          sub: `活动共 ${I3_STATS.monthCampaigns} 条`,
+          explain: { label: "已发送的口径", content: "全部没删除的活动，不分月份。" },
+        },
+        {
+          key: "read-rate",
+          label: "已读率（活动记录）",
+          dot: "neutral",
+          value: I3_STATS.avgReadRate ?? "—",
+          sub: `左滑推算 ${I3_STATS.weeklySwipe ?? "—"}`,
+          explain: {
+            label: "已读率（活动记录）的口径",
+            content: <>
               <p>已读率：已发送活动的已读数 ÷ 送达数。</p>
               <p>左滑推算：已读数 × 3.1%，不是实际左滑次数，也不分本周。</p>
-            </>} />
-        </>}
-      </StatBand>
+            </>,
+          },
+        },
+      ]} />
 
-      <Panel title="通知活动" icon={Bell} tone="role-3" data-proof="i3-campaign-list" sub={`${filtered.length} 条 · 时间为${businessZone().label}`}
+      <Panel title="通知活动" data-proof="i3-campaign-list" sub={`${filtered.length} 条 · 时间为${businessZone().label}`}
         explain="按状态分组；除了等着发的，其余按建立时间，新的在前。点卡片看内容和详情。">
         <FilterBar scope={<Segments label="按状态筛选" value={stFlt} onChange={setStFlt} items={ST_FLT.map(([value, label]) => ({ value, label, count: countOf(value) }))} />}
           sort={<span className="rd-filter-result">等着发的按时间排，最近的在前</span>} />
@@ -1232,7 +1293,7 @@ export function I3Campaign({ ctx, errorText }: { ctx: ICtx; errorText: string | 
           </div>}
       </Panel>
 
-      <Panel title="每位用户最多保留几条" icon={Layers} tone="role-4" data-proof="i3-cap-rules"
+      <Panel title="每位用户最多保留几条" data-proof="i3-cap-rules"
         sub={`${CAP_TIERS.length} 档`}
         explain="按优先级分别算：每位用户每种优先级只留最新的几条，超出的删掉，未读的也删；清理在发送通知、执行调整或用户读通知时进行。调整要提交审批，批准执行时立刻对全体用户清理一次；调高不会恢复已删的。这是保留条数，不是发送数量。">
         {CAP_TIERS.length === 0

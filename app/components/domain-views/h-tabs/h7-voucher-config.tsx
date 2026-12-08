@@ -15,7 +15,7 @@ import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "
 import Link from "next/link";
 import { Ban, BellOff, CircleSlash, LayoutGrid, List, Pencil, Play, Pause, Plus, ReceiptText, RefreshCw, Send, Ticket, TicketCheck, Trash2 } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, FilterBar, Fold, IrreversibleTag, Notice,
+  BlockState, Button, Cell, Change, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, FilterBar, Fold, IrreversibleTag, ListBand, Notice,
   PageHeader, Panel, RatioBar, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
 } from "@/app/components/rd";
 import {
@@ -707,6 +707,7 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
   const header = (
     <PageHeader
       pageId="H7"
+      align="summary"
       title="代金券"
       summary="看券的投放和使用，新增、编辑、暂停或投放。"
       meta={<span className="rd-toolbar">
@@ -804,16 +805,28 @@ export function H7VoucherConfig({ ctx }: { ctx: HCtx }) {
       {release.dialog}
       {conclusion}
 
-      <StatBand label="代金券概况">
-        <Stat tone="role-4" icon={TicketCheck} label="投放中" value={countText(activeN)} unit="张" sub={`共 ${countText(total)} 张 · 已暂停 ${countText(pausedN)} 张`}
-          explain={`只看券的状态。已过有效期但没暂停的也算在内；用户能不能领还要看有效期、发给谁、发行上限和领取入口。${data.vouchers.some(v => v.wheelOnly) ? "「仅转盘发放」的券只在幸运转盘中奖时发。" : ""}`} />
-        <Stat tone="role-2" icon={Send} label="已发出" value={countText(issuedSum)} unit="张" sub={`未使用 ${countText(availableSum)} 张`}
-          explain="这页现有券的领取记录合计，不是人数；删掉的券不再计入。未使用包括已过有效期还没用的。" />
-        <Stat tone="role-2" icon={ReceiptText} label="已使用" value={countText(redeemedSum)} unit="张" sub={`已作废 ${countText(revokedSum)} 张`}
-          explain="下单时用掉的张数，一张只能用一次（目前整张核销）。作废的是批准作废时还没用的券。" />
-        <Stat tone="role-other" icon={BellOff} label="参与首页弹窗" value={countText(popupN)} unit="张" sub="App 目前不自动弹出"
-          explain="投放中、参与首页弹窗、节奏开关也开着的券。App 现在不会自动弹出代金券，这个数只说明设置，不代表用户看到了弹窗。" />
-      </StatBand>
+      <ListBand label="代金券概况" items={[
+        {
+          key: "active", dot: "neutral", label: "投放中", value: countText(activeN), unit: "张",
+          sub: `共 ${countText(total)} 张 · 已暂停 ${countText(pausedN)} 张`,
+          explain: { label: "投放中说明", content: `只看券的状态。已过有效期但没暂停的也算在内；用户能不能领还要看有效期、发给谁、发行上限和领取入口。${data.vouchers.some(v => v.wheelOnly) ? "「仅转盘发放」的券只在幸运转盘中奖时发。" : ""}` },
+        },
+        {
+          key: "issued", dot: "neutral", label: "已发出", value: countText(issuedSum), unit: "张",
+          sub: `未使用 ${countText(availableSum)} 张`,
+          explain: { label: "已发出说明", content: "这页现有券的领取记录合计，不是人数；删掉的券不再计入。未使用包括已过有效期还没用的。" },
+        },
+        {
+          key: "redeemed", dot: "neutral", label: "已使用", value: countText(redeemedSum), unit: "张",
+          sub: `已作废 ${countText(revokedSum)} 张`,
+          explain: { label: "已使用说明", content: "下单时用掉的张数，一张只能用一次（目前整张核销）。作废的是批准作废时还没用的券。" },
+        },
+        {
+          key: "popup", dot: "neutral", label: "参与首页弹窗", value: countText(popupN), unit: "张",
+          sub: "App 目前不自动弹出",
+          explain: { label: "参与首页弹窗说明", content: "投放中、参与首页弹窗、节奏开关也开着的券。App 现在不会自动弹出代金券，这个数只说明设置，不代表用户看到了弹窗。" },
+        },
+      ]} />
 
       <Panel title="代金券" icon={Ticket} tone="role-4" data-proof="h7-voucher-config"
         sub={`${shown.length} 张 · 时间为${H7_TIME_ZONE.label}`}

@@ -11,7 +11,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import { AlertTriangle, CalendarRange, CircleDashed, CircleDot, Clock3, Info, ShieldAlert, TrendingUp, type LucideIcon } from "lucide-react";
 import {
   ListTime,
-  BlockState, Button, Cell, ColumnChart, Decision, Drawer, Explain, Fact, Facts, Fold, JudgmentPoints, Panel, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, TrendLines,
+  BlockState, Button, Cell, ColumnChart, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, Panel, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, TrendLines,
   type DrawerNav, type JudgmentRow,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
@@ -190,29 +190,63 @@ export function PressureTrend({ data }: { data: B5Radar }) {
   const history = data.pressureHistory;
   const values = history.map((row) => (row.ratio === null ? null : row.ratio * 100));
   const { latestPct: latest, previousComparablePct: previous } = summarizePressureHistory(history, data.bankrun.pressureRatio);
-  const gaps = values.some((value) => value === null);
-  const allEmpty = values.every((value) => value === null);
+  const validRows = history.filter((row) => row.ratio !== null);
+  const missingDays = history.length - validRows.length;
+  const allEmpty = validRows.length === 0;
+  const allZero = validRows.length > 1 && validRows.every((row) => row.ratio === 0);
+  const singleDayRatio = validRows.length === 1 ? validRows[0].ratio : null;
+  const reminderLine = data.bankrun.pressureRedLine;
   const direction = latest === null || previous === null ? null : latest > previous ? "在涨" : latest < previous ? "在落" : "持平";
   const pct = (value: number) => fmtConfigPct(Number(value.toFixed(2)));
+  const foldSummary = `${history.length} 天明细${missingDays ? `（${missingDays} 个业务日没测到）` : ""}`;
+  const dailyDetails = (
+    <Fold inset title="每日出金压力" summary={foldSummary}>
+      <ul className="b5-pressure-days" aria-label="近 8 个业务日出金压力">
+        {history.map((row) => (
+          <li key={row.label}>
+            <span>{dayTick(row.label)}</span>
+            <b>{row.ratio === null ? "—" : pct(row.ratio * 100)}</b>
+          </li>
+        ))}
+      </ul>
+    </Fold>
+  );
   return (
-    <Panel data-testid="b1-withdraw-pressure-trend" title="出金压力走势" sub="近 8 个业务日" icon={TrendingUp} tone="role-2"
+    <Panel data-testid="b1-withdraw-pressure-trend"
+      title={<span className="b5-c-t"><span className="b5-c-ic" aria-hidden><TrendingUp size={14} strokeWidth={1.9} /></span>出金压力走势</span>}
+      sub={<span className="b5-sub-chip">近 8 个业务日</span>}
+      explainLabel="出金压力走势口径"
       explain={<>
         <p>每个业务日：（提现出金 + 佣金）÷ 当天全部流入。最后一个点是今天截至现在，和上面「近 24 小时」不是同一个范围。</p>
         <p>70% 是固定提醒线，只提醒，不自动处理。当天没有流入就算不出来，线在那里断开。</p>
       </>}>
-      {allEmpty ? <p className="b5-line">近 8 个业务日都没有流入，出金压力算不出来。</p> : (
+      {allEmpty ? (
+        <p className="b5-line">近 8 个业务日都没有流入，出金压力算不出来。</p>
+      ) : singleDayRatio !== null ? (
         <div className="b5-stack">
-          <p className="b5-line">
+          <p className="b5-line">只有一天能计算出金压力，{singleDayRatio > reminderLine ? `这一天超过 ${fmtConfigPct(reminderLine * 100)} 提醒线，` : ""}暂不画走势。</p>
+          {dailyDetails}
+        </div>
+      ) : allZero ? (
+        <div className="b5-stack">
+          <p className="b5-line">{validRows.length} 个可计算业务日的出金压力都是 <b>0%</b>（远低于 70% 提醒线）。暂不画走势。</p>
+          {dailyDetails}
+        </div>
+      ) : (
+        <div className="b5-stack">
+          <p className="b5-line b5-lead-line">
             今天 <b className="b5-strong">{latest === null ? "暂无法计算" : pct(latest)}</b>
             {direction && <span>，{direction}</span>}
-            <span className="b5-muted">{previous === null ? " · 没有可比的前一天" : ` · 前一个可比日 ${pct(previous)}`}</span>
+            <span className="b5-muted">{previous === null ? " · 没有可比的前一天" : ` · ${latest === null ? "最近一次可计算值" : "前一个可比日"} ${pct(previous)}`}</span>
           </p>
-          <TrendLines label={`出金压力近 8 个业务日走势，提醒线 70%${latest === null ? "" : `，今天 ${pct(latest)}`}`}
-            ticks={history.map((row) => dayTick(row.label))}
-            series={[{ key: "pressure", label: "出金压力", slot: 2, values }]}
-            format={pct} axisFormat={(value) => `${Math.round(value)}%`}
-            marks={[{ key: "line", text: "提醒线 70%", value: data.bankrun.pressureRedLine * 100, tone: "warn" }]} />
-          {gaps && <p className="b5-caption">没有流入的日子算不出来，线在那里断开。</p>}
+          <div className="b5-chart-bay b5-pressure-chart">
+            <TrendLines label={`出金压力近 8 个业务日走势，提醒线 70%${latest === null ? "" : `，今天 ${pct(latest)}`}`}
+              ticks={history.map((row) => dayTick(row.label))}
+              series={[{ key: "pressure", label: "出金压力", slot: 2, values }]}
+              format={pct} axisFormat={(value) => `${Math.round(value)}%`}
+              marks={[{ key: "line", text: "提醒线 70%", value: reminderLine * 100, tone: "warn" }]} />
+          </div>
+          {missingDays > 0 && <p className="b5-caption">{missingDays} 个业务日没有流入，出金压力算不出来，线在那里断开。</p>}
         </div>
       )}
     </Panel>
@@ -225,19 +259,24 @@ export function AlertDistribution({ data }: { data: B5Radar }) {
   const total = data.alertSeverity.reduce((sum, row) => sum + row.count, 0);
   const top = [...data.alertSeverity].sort((a, b) => b.count - a.count)[0];
   return (
-    <Panel data-testid="b4-alert-severity-distribution" title="告警分布" sub={`近 7 个业务日 · 共 ${fmtNum(total)} 条`} icon={CalendarRange} tone="role-3"
-      explain="近 7 个业务日产生的全部风险信号，按级别和日期统计，已处理、已解决的也算在内。">
-      {total === 0 ? <p className="b5-line">近 7 个业务日没有风险信号。</p> : (
+    <Panel data-testid="b4-alert-severity-distribution"
+      title={<span className="b5-c-t" title="近 7 个业务日产生的全部风险信号，按级别和日期统计，已处理、已解决的也算在内。"><span className="b5-c-ic" aria-hidden><CalendarRange size={14} strokeWidth={1.9} /></span>告警分布</span>}
+      sub={<span className="b5-sub-chip">{total === 0 ? "近 7 个业务日" : `近 7 个业务日 · 共 ${fmtNum(total)} 条`}</span>}>
+      {total === 0 ? (
+        <p className="b5-line">近 7 个业务日没有风险信号。</p>
+      ) : (
         <div className="b5-stack">
-          <p className="b5-line">最多的是「{SEVERITY[top.level].text}」，<b className="b5-strong">{fmtNum(top.count)}</b> 条</p>
-          <StatusDistributionBar label="告警按级别分布" segments={data.alertSeverity.map((row) => ({
-            key: row.level, label: SEVERITY[row.level].text, value: row.count, text: `${fmtNum(row.count)} 条`, tone: SEVERITY_SEGMENT_TONE[row.level],
-          }))} />
-          <div data-testid="b4-alert-volume-history" className="b5-volume">
-            <span className="b5-caption">每天的条数</span>
-            <ColumnChart label="近 7 个业务日每天的风险信号条数" height={120} series={[{ label: "风险信号", slot: 3 }]}
-              format={(value) => `${fmtNum(value)} 条`} axisFormat={(value) => (Number.isInteger(value) ? fmtNum(value) : "")}
-              data={data.alertVolume.map((row) => ({ key: row.label, tick: dayTick(row.label), values: [row.count] }))} />
+          <p className="b5-line b5-lead-line">最多的是「{SEVERITY[top.level].text}」级别告警</p>
+          <div className="b5-chart-bay b5-dist-bay">
+            <StatusDistributionBar label="告警按级别分布" segments={data.alertSeverity.map((row) => ({
+              key: row.level, label: SEVERITY[row.level].text, value: row.count, text: `${fmtNum(row.count)} 条`, tone: SEVERITY_SEGMENT_TONE[row.level],
+            }))} />
+            <div data-testid="b4-alert-volume-history" className="b5-volume">
+              <span className="b5-caption">每天的条数</span>
+              <ColumnChart label="近 7 个业务日每天的风险信号条数" height={120} series={[{ label: "风险信号", slot: 3 }]}
+                format={(value) => `${fmtNum(value)} 条`} axisFormat={(value) => (Number.isInteger(value) ? fmtNum(value) : "")}
+                data={data.alertVolume.map((row) => ({ key: row.label, tick: dayTick(row.label), values: [row.count] }))} />
+            </div>
           </div>
         </div>
       )}
@@ -317,16 +356,18 @@ export function SignalsTable({ alerts, showBlocked = false, singleStatus = false
         <thead>
           <tr>
             <Th>级别 · 风险信号</Th>
-            <Th>处理进度 · 发送 <Explain label="处理进度和发送状态" content={<>
-              <p>待处理 → 已处理 → 已解决，只能按顺序往前推。标记只记录进度，不会解除风控、不会放行提现。{handlingHint}</p>
-              <p>标过进度的写最近一次是谁标的。第二行是这条信号最近一次的发送状态，不一定是发给你的。</p>
-            </>} /></Th>
-            {showBlocked && <Th>被拦入口 <Explain label="被拦入口的说明" content="系统在哪一步拦下了这次篡改。没记下入口的写「未记录」，人工登记、没经过拦截的写「—」。" /></Th>}
+            <Th>
+              <span title={`待处理 → 已处理 → 已解决，只能按顺序往前推。标记只记录进度，不会解除风控、不会放行提现。${handlingHint} 标过进度的写最近一次是谁标的。第二行是这条信号最近一次的发送状态，不一定是发给你的。`}>
+                处理进度 · 发送
+              </span>
+            </Th>
+            {showBlocked && <Th><span title="系统在哪一步拦下了这次篡改。没记下入口的写「未记录」，人工登记、没经过拦截的写「—」。">被拦入口</span></Th>}
             <Th>记录时间（{businessZone().label}）</Th>
-            <Th>去处理 <Explain label="去处理的说明" content={<>
-              <p>能记分诊的链接，点一下先记一条分诊记录再打开；没记上就留在这页，重新点一次。按住 Ctrl／Cmd 或用中键点，在新标签打开，不记分诊。</p>
-              <p>账户冻结、拒付追回有差额、其他风险信号没有对应的排查页，这一格留空。</p>
-            </>} /></Th>
+            <Th>
+              <span title="能记分诊的链接，点一下先记一条分诊记录再打开；没记上就留在这页，重新点一次。按住 Ctrl／Cmd 或用中键点，在新标签打开，不记分诊。账户冻结、拒付追回有差额、其他风险信号没有对应的排查页，这一格留空。">
+                去处理
+              </span>
+            </Th>
             {canTriage && <Th align="right">操作</Th>}
           </tr>
         </thead>
@@ -515,7 +556,7 @@ export function InboxTable({ state, items, error, onRetry, canTriage, acknowledg
   );
 }
 
-/** 页签下面一行：数量和口径问号。页签已经写了名字，面板不再重复标题。 */
+/** 页签下面一行：数量和口径说明（悬停可见）。页签已经写了名字，面板不再重复标题。 */
 export function TabNote({ children, explain, label }: { children: ReactNode; explain: ReactNode; label: string }) {
-  return <p className="b5-tab-note">{children}<Explain label={label} content={explain} /></p>;
+  return <p className="b5-tab-note" title={typeof explain === "string" ? explain : label}>{children}</p>;
 }

@@ -51,16 +51,17 @@ const STATUS_OPTIONS: SelectOption[] = [
 ];
 const CATEGORY_OPTIONS: SelectOption[] = [{ value: "", label: "全部类型" }, ...SIGNAL_CATEGORIES];
 
-export function SignalList({ data, filters, page, onRetry, table }: {
+export function SignalList({ data, filters, page, onRetry, table, emptyDefault }: {
   data: SignalListState;
   filters: SignalListFilters;
   page?: SignalListPage;
   onRetry: () => void;
   table: TableProps;
+  emptyDefault?: string;
 }) {
   const empty = filters.canClear
     ? <span className="b5-empty">没有符合条件的风险信号<Button size="sm" variant="ghost" onClick={filters.onClear}>清除筛选</Button></span>
-    : "近 7×24 小时没有风险信号。新的风险信号记下后会出现在这里。";
+    : emptyDefault ?? "近 7×24 小时没有风险信号。新的风险信号记下后会出现在这里。";
   const showBlocked = filters.category === "TAMPER" || filters.category === TAMPER_SIGNAL_TYPE;
   return (
     <Panel flush data-testid="b5-recent-alert-feed" data-capability="b5-signal-disposition" className="b5-list-panel">

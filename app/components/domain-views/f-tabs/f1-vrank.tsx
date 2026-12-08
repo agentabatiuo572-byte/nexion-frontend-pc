@@ -17,8 +17,8 @@ import {
   ArrowUpCircle, CircleHelp, Clock3, Gift, Layers3, Lock, Pencil, Plus, RefreshCw, Settings2, ShieldCheck, ShieldOff, Sparkles, Trash2, TriangleAlert, Users,
 } from "lucide-react";
 import {
-  BlockState, Button, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Notice, PageHeader, PageTabs, Panel,
-  Segments, Stat, StatBand, StatusTag, useTabIds,
+  BlockState, Button, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, ListBand, Notice, PageHeader, PageTabs, Panel,
+  Segments, StatusTag, useTabIds,
 } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
@@ -357,17 +357,43 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
         九级里人最多的是 {busiest.v}，占 {pct(busiest.pop, total)}</Conclusion>;
 
   const stats = (
-    <StatBand label="会员等级摘要">
-      <Stat label="总会员" value={fmt(total)} unit="人" icon={Users} tone="role-3" sub={`含 V0 ${fmt(v0Pop)} 人`}
-        explain="全部未删除的用户；没有等级记录的算 V0。九级人数加起来就是这个数。" />
-      <Stat label="V3 及以上" value={fmt(v3plus)} unit="人" icon={Layers3} tone="role-3"
-        sub={total > 0 ? `占 ${pct(v3plus, total)}` : "总会员为 0"} explain="V3 到 V8 的人数合计。" />
-      <Stat label="本月晋升" value={ctx.monthlyPromotionCount == null ? "—" : fmt(ctx.monthlyPromotionCount)} unit={ctx.monthlyPromotionCount == null ? undefined : "人次"}
-        icon={ArrowUpCircle} tone="role-3"
-        explain="本月（业务时区的自然月）等级往上升的次数，含人工升级；同一个人升两次算两次。和下面晋升记录的筛选无关。读不到时写「—」。" />
-      <Stat label="配了晋级奖励" value={String(configured)} unit="级" icon={Gift} tone="role-2" sub={`共 ${rows.length} 级`}
-        explain="晋级奖励里至少有一项奖励的等级数。" />
-    </StatBand>
+    <ListBand label="会员等级摘要" mode="summary" items={[
+      {
+        key: "total",
+        label: "总会员",
+        dot: "neutral",
+        value: fmt(total),
+        unit: "人",
+        sub: `含 V0 ${fmt(v0Pop)} 人`,
+        explain: { label: "总会员说明", content: "全部未删除的用户；没有等级记录的算 V0。九级人数加起来就是这个数。" },
+      },
+      {
+        key: "v3plus",
+        label: "V3 及以上",
+        dot: "neutral",
+        value: fmt(v3plus),
+        unit: "人",
+        sub: total > 0 ? `占 ${pct(v3plus, total)}` : "总会员为 0",
+        explain: { label: "V3 及以上说明", content: "V3 到 V8 的人数合计。" },
+      },
+      {
+        key: "monthly",
+        label: "本月晋升",
+        dot: "neutral",
+        value: ctx.monthlyPromotionCount == null ? "—" : fmt(ctx.monthlyPromotionCount),
+        unit: ctx.monthlyPromotionCount == null ? undefined : "人次",
+        explain: { label: "本月晋升说明", content: "本月（业务时区的自然月）等级往上升的次数，含人工升级；同一个人升两次算两次。和下面晋升记录的筛选无关。读不到时写「—」。" },
+      },
+      {
+        key: "configured",
+        label: "配了晋级奖励",
+        dot: "neutral",
+        value: String(configured),
+        unit: "级",
+        sub: `共 ${rows.length} 级`,
+        explain: { label: "配了晋级奖励说明", content: "晋级奖励里至少有一项奖励的等级数。" },
+      },
+    ]} />
   );
 
   const lensInfo = lenses.find((item) => item.value === lens) ?? lenses[0];

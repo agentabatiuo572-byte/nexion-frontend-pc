@@ -10,10 +10,10 @@ import { permName } from "@/lib/admin/rbac-labels";
 import "./rhythm.css";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Ban, Download, Filter, Flag, RefreshCw, Target } from "lucide-react";
+import { Ban, Download, Filter, Flag, RefreshCw } from "lucide-react";
 import {
   ListTime,
-  BlockState, Button, Conclusion, Explain, FilterBar, Fold, Notice, PageHeader, RdPage, Segments, Select, StatusTag,
+  BlockState, Button, Conclusion, FilterBar, Fold, Notice, PageHeader, RdPage, Segments, Select, StatusTag,
 } from "@/app/components/rd";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -120,16 +120,12 @@ export default function RhythmPage() {
   const header = (
     <PageHeader
       pageId="B4"
+      align="summary"
       title="运营阶段状态"
-      summary="看当前运营阶段、用户分布和本月参数，只能查看。"
+      summary={<>看当前运营阶段、用户分布<span className="b4-nowrap">和本月参数，只能查看。</span></>}
       meta={<span className="rd-toolbar">
-        {data && <span className="b4-meta">
+        {data && <span className="b4-meta" title={`来源：${operatorCopyText(data.sourceStatement)}。更新：打开页面、换查看方式或阶段、点刷新时重读阶段和人数；钱的进出和预算只在打开页面时读一次，点刷新不重读。记录：读取阶段和人数、导出、点进运营阶段设置会记一条操作记录，不改数据；钱的进出和在新浏览器标签页打开不记。`}>
           <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）</span>
-          <Explain label="数据时间说明" rows={[
-            { k: "来源", v: operatorCopyText(data.sourceStatement) },
-            { k: "更新", v: "打开页面、换查看方式或阶段、点刷新时重读阶段和人数；钱的进出和预算只在打开页面时读一次，点刷新不重读。" },
-            { k: "记录", v: "读取阶段和人数、导出、点进运营阶段设置会记一条操作记录，不改数据；钱的进出和在新浏览器标签页打开不记。" },
-          ]} />
         </span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
       </span>}
@@ -181,47 +177,44 @@ export default function RhythmPage() {
   const changes = data.nextPivot.changes.length;
   const hint = last
     ? "已是最后一个月，后面没有要切换的参数。"
-    : `切到第 ${data.nextPivot.atMonth} 个月后${nextPhase && nextPhase !== current ? `进入 ${nextPhase}` : `还在 ${current}`}，${changes ? `有 ${changes} 项参数不同` : "参数不变"}。`;
+    : `切到第 ${data.nextPivot.atMonth} 个月后${nextPhase && nextPhase !== current ? `进入 ${nextPhase}` : `还在 ${current}`}，${changes ? "参数有变化" : "参数不变"}。`;
 
   const phaseOptions = [{ value: ALL, label: "全部阶段" }, ...data.filters.phaseOptions.map((phase) => ({ value: phase, label: phase === current ? `${phase}（当前阶段）` : phase }))];
   const monthValue = filters.month || String(data.filters.month);
+
+  const distFilterBar = (
+    <FilterBar
+      scope={<Segments label="查看方式" value={filters.granularity}
+        onChange={(granularity) => setFilters((value) => ({ ...value, granularity }))}
+        items={[{ value: "PHASE", label: "按运营阶段" }, { value: "MONTH", label: "按月" }]} />}
+      onClear={filtered ? () => setFilters((value) => ({ ...value, phase: ALL })) : undefined}
+      canClear
+      clearLabel="看全部阶段"
+      sort={<span className="b4-filter-end">
+        {filtered && <StatusTag tone="progress" icon={Filter}>{filters.phase === current ? `正在看 ${filters.phase}，就是当前阶段` : `正在看 ${filters.phase}，当前阶段是 ${current}`}</StatusTag>}
+        <Select aria-label="运营阶段" value={filters.phase} onChange={(phase) => setFilters((value) => ({ ...value, phase }))} options={phaseOptions} />
+      </span>}
+    />
+  );
 
   return (
     <RdPage className="rhythmpage">
       {header}
       {failureNotice}
 
-      <Conclusion state="neutral" icon={Flag} hint={hint} explainTitle="这句话从哪来"
-        explain="当前阶段、月份和进度都按运营阶段设置里的记录，和下面选的查看方式、阶段无关。月份不会自动往后切，到运营阶段设置里切换。">
-        运营阶段：<b>{current}</b>，第 {currentMonth} 个月（共 {totalMonths} 个月）
-      </Conclusion>
+      <StagePanel data={data} ranges={ranges} nextPhase={nextPhase} phaseNames={phaseNames} hint={hint} />
 
-      <StagePanel data={data} ranges={ranges} nextPhase={nextPhase} phaseNames={phaseNames} />
-
-      <FilterBar
-        scope={<Segments label="查看方式" value={filters.granularity}
-          onChange={(granularity) => setFilters((value) => ({ ...value, granularity }))}
-          items={[{ value: "PHASE", label: "按运营阶段" }, { value: "MONTH", label: "按月" }]} />}
-        onClear={filtered ? () => setFilters((value) => ({ ...value, phase: ALL })) : undefined}
-        canClear
-        clearLabel="看全部阶段"
-        sort={<span className="b4-filter-end">
-          {filtered && <StatusTag tone="progress" icon={Filter}>{filters.phase === current ? `正在看 ${filters.phase}，就是当前阶段` : `正在看 ${filters.phase}，当前阶段是 ${current}`}</StatusTag>}
-          <Select aria-label="运营阶段" value={filters.phase} onChange={(phase) => setFilters((value) => ({ ...value, phase }))} options={phaseOptions} />
-        </span>}
-      />
-
-      <Distribution data={data} ranges={ranges} phase={filters.phase} phaseNames={phaseNames} />
+      <Distribution data={data} ranges={ranges} phase={filters.phase} phaseNames={phaseNames} toolbar={distFilterBar} />
 
       <DialsPanel data={data} canJump={canJump} busy={busy} jumping={jumping} filteredPhase={filtered ? filters.phase : null}
         onJump={(dial) => { if (!busy) void openH1(dial); }} phaseNames={phaseNames} />
 
       <PhaseMoney />
 
-      <Fold title={`第 ${data.filters.month} 个月的重点参数`} icon={Target} tone="role-4" open={leverOpen} onOpenChange={setLeverOpen}
-        summary={`${data.monthLeverCombo.length} 项：${data.monthLeverCombo.map((lever) => lever.key).join("、")}`}
-        explain="从这个月倍率大于 1 的加成、加强合规审查，以及提现、结算两项里，按顺序取前 3 项来提示。不是效果统计，也不代表这个月改过它们。">
+      <Fold title={`第 ${data.filters.month} 个月的重点参数`} open={leverOpen} onOpenChange={setLeverOpen}
+        summary={`${data.monthLeverCombo.length} 项：${data.monthLeverCombo.map((lever) => lever.key).join("、")}`}>
         <div className="b4-lever">
+          <p className="b4-line">从这个月倍率大于 1 的加成、加强合规审查，以及提现、结算两项里，按顺序取前 3 项来提示。不是效果统计，也不代表这个月改过它们。</p>
           <label className="b4-lever-month">
             <span>看第几个月</span>
             <Select aria-label="查看月份" value={monthValue} onChange={(month) => setFilters((value) => ({ ...value, month }))}
@@ -240,7 +233,7 @@ export default function RhythmPage() {
         </div>
       </Fold>
 
-      {data.attributionLinks.some((item) => item.key === "H1" ? canJump : canCross(item.href)) && <nav className="rd-links" aria-label="相关页面">
+      {data.attributionLinks.some((item) => item.key === "H1" ? canJump : canCross(item.href)) && <nav className="rd-links" aria-label="相关页面" title="这几页只给链接，这页不算效果。打开运营阶段设置会记一条操作记录；其余直接打开，最多带上选的阶段，不带这页的其他条件。">
         <span>相关页面</span>
         {data.attributionLinks.map((item) => (
           item.key === "H1" ? (
@@ -259,7 +252,6 @@ export default function RhythmPage() {
             </Link>
           )
         ))}
-        <Explain label="相关页面是什么" content="这几页只给链接，这页不算效果。打开运营阶段设置会记一条操作记录；其余直接打开，最多带上选的阶段，不带这页的其他条件。" />
       </nav>}
     </RdPage>
   );

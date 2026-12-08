@@ -2,7 +2,7 @@
 .f2-page .f2-policy-notes { display: grid; gap: 8px; }
 .f2-page .f2-policy-notes:empty { display: none; }
 .f2-page .f2-policy-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 16px; align-items: start; margin-top: 16px; }
-.f2-page .f2-policy-card { display: grid; align-content: start; gap: 16px; min-width: 0; margin: 0; padding: 16px; border: 1px solid var(--rd-line); border-radius: var(--rd-radius-panel); background: var(--rd-panel-inner); }
+.f2-page .f2-policy-card { display: grid; align-content: start; gap: 16px; min-width: 0; margin: 0; padding: 16px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-panel-inner); }
 .f2-page .f2-policy-card legend { display: inline-flex; align-items: center; gap: 8px; float: left; width: 100%; padding: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); color: var(--rd-text); }
 .f2-page .f2-policy-card legend + * { clear: both; }
 .f2-page .f2-policy-card legend svg { color: var(--rd-text-3); }

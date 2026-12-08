@@ -14,7 +14,7 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import Link from "next/link";
 import { Archive, BadgeCheck, BookOpen, CircleSlash, Clock3, CodeXml, Eye, EyeOff, FilePen, GraduationCap, History, Languages, ListChecks, Pencil, Plus, RefreshCw, RotateCcw, Search, Send, Star, Trash2, TriangleAlert } from "lucide-react";
-import { BlockState, Button, Cell, Change, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, IconTile, InlineRetry, Input, IrreversibleTag, JudgmentPoints, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Select, Stat, StatBand, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type DiffRow, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, Conclusion, Decision, DiffList, Drawer, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, InlineRetry, Input, IrreversibleTag, JudgmentPoints, ListBand, ListTime, LocaleTabs, MoreMenu, Notice, PageHeader, PageTabs, Pager, Panel, RatioBar, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr, useTabIds, type DiffRow, type JudgmentRow, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { fetchI6LearningOverview, i6Recovery, i6RetryBlockedReason, pendingI6Commands, queryI6Receipt, retryI6Command, type I6Command, type I6CommandSnapshot, type I18nMessagePairView, type LearningQuizQuestionView, type LearningCourseVersionView, type LearningCourseView } from "@/lib/admin/i-client";
 import type { ActionConfirmReq, ConfirmReq, ICtx } from "./types";
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
@@ -43,7 +43,7 @@ import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type T
 import { useEditorOpening } from "@/lib/admin/use-editor-opening";
 import { useReach } from "@/lib/nav/use-reach";
 import { I6_COURSE_REWARD_DECIMALS, i6Amount, i6DecimalCompare, i6RewardChange } from "@/lib/admin/i6-amount";
-import { RangeCourseNoticeBar, RewardRangeDrawer, RewardRangeStat, rangeDirection, rangePendingRows, rangeProblems, rangeReasonProblem, rangeRowNeedsAttention, rangeOutsideBlocked, rangeText, rewardRangeConfirmContent, rangeLockUnverifiedText, rangeRetryUnknownText, RANGE_RETRY_CONFLICT_TEXT, RANGE_CONFLICT_TEXT, RANGE_DIRECT_ACTION, RANGE_NAME, RANGE_PROPOSAL_ACTION, RANGE_RETRY_REASON_TEXT, RANGE_SUBMITTED_UNREAD_TEXT, RANGE_UNKNOWN_DIRECT_TEXT, RANGE_UNKNOWN_PROPOSAL_TEXT, type OutsideCourse, type RangeCardState, type RangeCourseNotice, type RangeDirection, type RangeDraft, type RangeDrawerNotice, type RangeRow, type RangeValue } from "./i6-reward-range";
+import { RangeCourseNoticeBar, RewardRangeDrawer, rewardRangeBandItem, rangeDirection, rangePendingRows, rangeProblems, rangeReasonProblem, rangeRowNeedsAttention, rangeOutsideBlocked, rangeText, rewardRangeConfirmContent, rangeLockUnverifiedText, rangeRetryUnknownText, RANGE_RETRY_CONFLICT_TEXT, RANGE_CONFLICT_TEXT, RANGE_DIRECT_ACTION, RANGE_NAME, RANGE_PROPOSAL_ACTION, RANGE_RETRY_REASON_TEXT, RANGE_SUBMITTED_UNREAD_TEXT, RANGE_UNKNOWN_DIRECT_TEXT, RANGE_UNKNOWN_PROPOSAL_TEXT, type OutsideCourse, type RangeCardState, type RangeCourseNotice, type RangeDirection, type RangeDraft, type RangeDrawerNotice, type RangeRow, type RangeValue } from "./i6-reward-range";
 import { clearRangeLock, knownRangeLock, rememberPendingRangeTicket, rememberRangeLock, canProposeRange, canReleaseExpiredRange, pendingRangeCommand, queryRangeProposal, rangeCommandPermission, rangeRecovery, rangeTerminalInOverview, RangeRejectedError, releaseExpiredRange, releaseRejectedRange, retryRangeDirect, retryRangeProposal, settleRangeCommand, submitRangeDirect, submitRangeProposal, RANGE_OP, type RangeCommand, type RangeTicketResult } from "@/lib/admin/i6-reward-range-commands";
 import { ConflictBar } from "@/app/components/rd/conflict-bar";
 import { AppCoursePreview, CATEGORY_LABEL, COMPLETION_LABEL, CompareRows, CourseEditor, courseDiffRows, FORMAT_LABEL, LANGS, LEVEL_LABEL, REWARD_EVENT_LABEL, RETIRED_OPTIONS_VIEW_NOTE, RetiredOption, blockedText, categoryIcon, categoryLabel, copyFormMissing, courseFormMissing, courseFormState, courseRetryLimit, mapCourseLanguages, durationText, NO_REWARD, nsLabel, presenceRow, rewardPerUser, uvtText, type CourseForm, type CourseSpec, type Lang } from "./i6-parts";
@@ -168,7 +168,7 @@ export function I6I18n({ ctx, errorText }: { ctx: ICtx; errorText: string | null
   };
   const issues = Math.max(0, data?.stats.integrityIssues ?? 0);
   const header = (
-    <PageHeader pageId="I6" title="多语言与课程" summary="管 App 文字的三语版本和学习课程。"
+    <PageHeader pageId="I6" align="summary" title="多语言与课程" summary="管 App 文字的三语版本和学习课程。"
       meta={<span className="rd-toolbar">
         {readAt && <span>{readAt.slice(11)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={reloading || (ctx.contentLoading && !!data)} onClick={reload}>刷新</Button>
@@ -2179,7 +2179,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const recoveryMore = (total: number) => total > 3
     ? <div className="i-recovery-more"><Button size="sm" variant="ghost" onClick={() => setRecoveryAll((open) => !open)}>{recoveryAll ? "只看前 3 条" : `显示全部 ${total} 条`}</Button></div> : null;
   const ordinaryRecovery = view === "i18n" && ordinaryItems.length > 0
-    ? <Panel title={ordinaryOpen === ordinaryItems.length ? "还没结案的文案操作" : "结果未知的文案操作"} icon={TriangleAlert} tone="warn" sub={`${ordinaryItems.length} 项 · 时间为${businessZone().label}`} explain={ordinaryExplain}>
+    ? <Panel title={ordinaryOpen === ordinaryItems.length ? "还没结案的文案操作" : "结果未知的文案操作"} sub={`${ordinaryItems.length} 项 · 时间为${businessZone().label}`} explain={ordinaryExplain}>
       <ul className="i6-pending" aria-label="结果未知的文案操作">{recoveryAll ? ordinaryItems : ordinaryItems.slice(0, 3)}</ul>
       {recoveryMore(ordinaryItems.length)}
     </Panel> : null;
@@ -2280,7 +2280,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
                   newCourseDrafts.consume(owner, key, draft);
                 })}>放弃这份草稿</Button></span>
             </li>)];
-        return <Panel title="待处理的课程操作" icon={attention ? TriangleAlert : Clock3} tone={attention ? "warn" : "neutral"} sub={`${courseApprovalsFailed ? "" : `${rows.length} 项 · `}时间为${businessZone().label}`}
+        return <Panel title="待处理的课程操作" sub={`${courseApprovalsFailed ? "" : `${rows.length} 项 · `}时间为${businessZone().label}`}
           explain={<><p>有奖励的课程发布、发布新版本、回滚和调奖，都要另一位超级管理员批准；批准前课程不变。</p><p>发布、回滚在等批准时，这门课不能再提交发布或回滚；调奖单独审批，不受它拦。两张都批准时，后执行的那张可能因课程已变而失败。</p><p>{ordinaryExplain}</p></>}
           actions={canReadA2 && <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reloadCourseApprovals()}>刷新审批进度</Button>}>
           <ul className="i6-pending" aria-label="待处理的课程操作">
@@ -2413,7 +2413,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       {ordinaryRecovery}
       {ordinaryClosure}{recoveryDialogs}
 
-      <Panel title="三种语言齐不齐" icon={Languages} tone="role-2" sub={`共 ${count(total)} 条 · ${count(NAMESPACES.length)} 个模块`}
+      <Panel title="三种语言齐不齐" sub={`共 ${count(total)} 条 · ${count(NAMESPACES.length)} 个模块`}
         explain="按每条文案现在的内容算（草稿也算）。「可上线」是系统算的：已发布、三语齐、变量一致且通过质量检查的才算。">
         <div className="i6-cov">
           <div className="i6-cov-langs">
@@ -2452,7 +2452,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
       </Panel>
 
       <div ref={listRef} className="i6-list-anchor">
-        <Panel title="找一句文案" icon={Search} tone="role-other" sub={filtered ? `${count(filteredMessages.length)} / ${count(total)} 条` : `${count(total)} 条`}
+        <Panel title="找一句文案" flush sub={filtered ? `${count(filteredMessages.length)} / ${count(total)} 条` : `${count(total)} 条`}
           explain="按键名或中文、越南语、英语的内容搜。只能维护已登记的文案键；新建课程会自动登记课程的键。">
           <FilterBar
             scope={<div className="rd-filter-scope-row"><Segments label="按状态看" value={msgScope} onChange={(value) => { setMsgScope(value); setMsgPage(1); }}
@@ -2511,7 +2511,6 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
           : <>{openIssues.filter((issue) => issue.cnt > 0).length > 0 && <ul className="i6-issues" aria-label="问题报告">
             {openIssues.filter((issue) => issue.cnt > 0).map((issue) => <li key={issue.code} className="i6-issue">
               <div className="i6-issue-head">
-                <IconTile icon={FilePen} tone="warn" />
                 <span className="i6-issue-name">{issueName(issue)}</span>
                 <span className="i6-issue-cnt">{count(issue.cnt)} 处</span>
                 {canWriteI6 && sm && <span className="i6-issue-fix"><span className="i6-muted" title={sm.messageKey}>所选 <span className="i6-mono">{sm.messageKey.length > 22 ? `…${sm.messageKey.slice(-21)}` : sm.messageKey}</span></span><span data-pair=""><Button size="sm" disabledReason={editorOpening.blocked} onClick={() => { setMessageDrawer(true); setCompareVersion(""); startEdit("fix", issue); }}>修复所选文案</Button><Explain label="修的是哪一条" content="修的是列表里最后点过的那条文案（没点过时是第一条）。要修别的，先点「例如」里的键或列表里的文案。" /></span></span>}
@@ -2745,17 +2744,14 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
     {conflictUi}
     {courseRecovery}
     {ordinaryClosure}{recoveryDialogs}
-    <StatBand label="课程概况">
-      <Stat tone="role-2" icon={GraduationCap} label="在线课程" value={count(I6_STATS.coursesOnline)} unit="门" sub={`共 ${count(allCourses.length)} 门 · 草稿 ${count(counts.draft)} · 已下架 ${count(counts.archived)}`} />
-      <Stat tone="role-1" icon={BookOpen} label="近 7 天学完发出" value={weeklyValue} unit="UVT"
-        explain="过去 7 天（滚动，不是自然周）已发到正式用户的课程奖励合计，按实际金额显示，不舍入。" />
-      <Stat tone="role-other" icon={Star} label="首页推荐" value={featuredCourse ? nexGridBrandText(featuredCourse.title) : "未配置"} />
-      <RewardRangeStat range={rewardRange} card={rangeView.card} canReadA2={rangeCanReadA2} onAdjust={openRangeDrawer}
-        // 写成功、读回失败（OP-87）和范围读不出来（ST-35）时「重试」只重读概览。
-        onRetry={retryRangeRead} />
-    </StatBand>
+    <ListBand label="课程概况" className="i6-course-band" items={[
+      { key: "online", label: "在线课程", dot: "ok", value: count(I6_STATS.coursesOnline), unit: "门", sub: `共 ${count(allCourses.length)} 门 · 草稿 ${count(counts.draft)} · 已下架 ${count(counts.archived)}` },
+      { key: "weekly", label: "近 7 天学完发出", dot: "progress", value: weeklyValue, unit: "UVT", explain: { label: "近 7 天学完发出的口径", content: "过去 7 天（滚动，不是自然周）已发到正式用户的课程奖励合计，按实际金额显示，不舍入。" } },
+      { key: "featured", label: "首页推荐", dot: "neutral", value: featuredCourse ? nexGridBrandText(featuredCourse.title) : "未配置" },
+      rewardRangeBandItem({ range: rewardRange, card: rangeView.card, canReadA2: rangeCanReadA2, onAdjust: openRangeDrawer, onRetry: retryRangeRead }),
+    ]} />
 
-    <Panel title="课程" icon={GraduationCap} tone="role-2" sub={`${count(filteredCrs.length)} 门`}
+    <Panel title="课程" sub={`${count(filteredCrs.length)} 门`}
       actions={canWriteI7 ? <Button size="sm" variant="primary" icon={<Plus size={14} aria-hidden />} disabledReason={editorOpening.blocked} onClick={() => void newCrs()}>新建课程</Button> : <StatusTag tone="neutral" icon={Eye}>只读</StatusTag>}>
       <div className="i6-course-filter">
         <Segments label="按分类看" value={catFlt} onChange={setCatFlt}
@@ -2774,7 +2770,6 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
               const unknown = unknownOf(c.id);
               return <article key={c.id} className="i6-course" data-dim={st === "archived" ? "" : undefined} data-selected={versionCourseId === c.id ? "" : undefined} aria-label={nexGridBrandText(c.title)}>
                 <header className="i6-course-head">
-                  <IconTile icon={Icon} tone="role-2" />
                   <div className="i6-course-title">
                     <h3>{nexGridBrandText(c.title)}</h3>
                     <span className="i6-course-tags">

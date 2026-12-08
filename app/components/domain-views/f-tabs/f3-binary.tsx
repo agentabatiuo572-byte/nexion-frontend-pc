@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Field, FilterBar, FilterField, Fold, Input,
-  KeyValues, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
+  KeyValues, ListBand, Notice, PageHeader, Pager, Panel, SearchSelect, Segments, Select, StatusTag, Table, TableMessage, Td, Th, Tr,
   type StateTone, ListTime,
 } from "@/app/components/rd";
 import type { LucideIcon } from "lucide-react";
@@ -525,24 +525,51 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
       {ctx.f3ApprovalReadError && <Notice tone="warn" title="审批队列读取失败"
         action={<Button size="sm" onClick={() => void ctx.retryF3Approvals()}>重试读取</Button>}>{ctx.f3ApprovalReadError}</Notice>}
 
-      <StatBand label="团队平衡奖励摘要">
-        <Stat label="本月匹配订单额" icon={ArrowLeftRight} tone="role-2" value={amountText(ctx.f3Amounts?.monthlyMatchedUsdRaw, ctx.f3MonthlyMatchedUsd)} unit="USDT"
-          sub={`今天 ${amountText(ctx.f3Amounts?.dailyMatchUsdRaw, ctx.f3DailyMatchUsd)} USDT`}
-          explain={`本月（按业务日历从 1 日起）各种状态的结算记录里匹配订单额的合计，今天按业务日算${legacyAmounts ? "，已取整成整数" : ""}。这是两组匹配上的订单额，不是发出的奖励；奖励 = 匹配订单额 × 当时的比例。`} />
-        <Stat label="没匹配上的订单额" icon={Layers3} tone="role-2" value={residualPool ? residualPool.replace(/ USDT$/, "") : "—"} unit={residualPool ? "USDT" : undefined}
-          sub={residualPool ? residualLabel(residualEff) : legacyAmounts || !RESIDUAL_TEXT[residualEff] ? "残额处理无效，没有算" : "现在没有可算的订单额"}
-          explain={`每位邀请人取 A、B 两组扣掉已匹配后剩得多的那一组，再加起来；按现在的残额处理算范围，不是两组差额。${legacyAmounts ? "先取整再缩写，不是精确值。" : "写「—」时不是 0：残额处理无效，或按现在的残额处理没有可算的订单额。"}`} />
-        <Stat label="出过结算的邀请人" icon={Users} tone="role-3" value={fmtInt(ctx.f3ParticipantCount)} unit="人"
-          sub={blockedAttemptsText(ctx.f3BlockedAttempts)}
-          explain={<>
-            <p>所有结算记录里出现过的邀请人人数，不限今天，也不是现在过门槛的人数。</p>
-            <p>被拦下的次数和下面「被拦下的结算」是同一份，最多算最近 100 次。</p>
-            {ctx.f3BlockedCount > 0 && <p>{`另有 ${fmtInt(ctx.f3BlockedCount)} 条旧结算记录是被拦下、被拒、失败或冻结，按结算日列在下面。`}</p>}
-          </>} />
-        <Stat label="近 7 天自动分组" icon={Shuffle} tone="role-3" value={fmtInt(ctx.f3AutoPlacement7dCount)} unit="人"
-          sub={spillOn ? "已启用" : "已关闭"}
-          explain="最近 7 天结算时自动补进 A 组或 B 组的成员数，按分组时间算；不含手动分组。" />
-      </StatBand>
+      <ListBand label="团队平衡奖励摘要" mode="summary" items={[
+        {
+          key: "matched",
+          label: "本月匹配订单额",
+          dot: "neutral",
+          value: amountText(ctx.f3Amounts?.monthlyMatchedUsdRaw, ctx.f3MonthlyMatchedUsd),
+          unit: "USDT",
+          sub: `今天 ${amountText(ctx.f3Amounts?.dailyMatchUsdRaw, ctx.f3DailyMatchUsd)} USDT`,
+          explain: { label: "本月匹配订单额说明", content: `本月（按业务日历从 1 日起）各种状态的结算记录里匹配订单额的合计，今天按业务日算${legacyAmounts ? "，已取整成整数" : ""}。这是两组匹配上的订单额，不是发出的奖励；奖励 = 匹配订单额 × 当时的比例。` },
+        },
+        {
+          key: "residual",
+          label: "没匹配上的订单额",
+          dot: "neutral",
+          value: residualPool ? residualPool.replace(/ USDT$/, "") : "—",
+          unit: residualPool ? "USDT" : undefined,
+          sub: residualPool ? residualLabel(residualEff) : legacyAmounts || !RESIDUAL_TEXT[residualEff] ? "残额处理无效，没有算" : "现在没有可算的订单额",
+          explain: { label: "没匹配上的订单额说明", content: `每位邀请人取 A、B 两组扣掉已匹配后剩得多的那一组，再加起来；按现在的残额处理算范围，不是两组差额。${legacyAmounts ? "先取整再缩写，不是精确值。" : "写「—」时不是 0：残额处理无效，或按现在的残额处理没有可算的订单额。"}` },
+        },
+        {
+          key: "participants",
+          label: "出过结算的邀请人",
+          dot: "neutral",
+          value: fmtInt(ctx.f3ParticipantCount),
+          unit: "人",
+          sub: blockedAttemptsText(ctx.f3BlockedAttempts),
+          explain: {
+            label: "出过结算的邀请人说明",
+            content: <>
+              <p>所有结算记录里出现过的邀请人人数，不限今天，也不是现在过门槛的人数。</p>
+              <p>被拦下的次数和下面「被拦下的结算」是同一份，最多算最近 100 次。</p>
+              {ctx.f3BlockedCount > 0 && <p>{`另有 ${fmtInt(ctx.f3BlockedCount)} 条旧结算记录是被拦下、被拒、失败或冻结，按结算日列在下面。`}</p>}
+            </>,
+          },
+        },
+        {
+          key: "auto-placement",
+          label: "近 7 天自动分组",
+          dot: !ctx.f3Loading && !ctx.f3Error && spillOn ? "ok" : "neutral",
+          value: fmtInt(ctx.f3AutoPlacement7dCount),
+          unit: "人",
+          sub: spillOn ? "已启用" : "已关闭",
+          explain: { label: "近 7 天自动分组说明", content: "最近 7 天结算时自动补进 A 组或 B 组的成员数，按分组时间算；不含手动分组。" },
+        },
+      ]} />
       </>}
 
       {/* 全平台封顶有自己的读取和失败状态：放在总览的加载和失败分支外面，总览读不到时不跟着卸载（ST-30、ST-40）。 */}
