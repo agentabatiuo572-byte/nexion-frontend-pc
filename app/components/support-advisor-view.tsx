@@ -45,7 +45,7 @@ const shortHead = (text: string) => [...text].reduce((width, char) => width + ((
 export function AdvisorCell({ name, account }: { name: string; account?: string | null }) {
   const label = advisorLabel(name, account);
   const shown = advisorAccountShown(label, account);
-  return <Cell title={advisorFullText(name, account)} main={label} sub={shown ? <span className="sa-account">{shown}</span> : undefined} />;
+  return <Cell title={advisorFullText(name, account)} main={label} sub={shown ? <span className="sa-account" data-mono>{shown}</span> : undefined} />;
 }
 
 /** 没有专属客服：次要档弱色（同 C1、D4）。列名或字段名已写「专属客服」时只写「无」，不重复列名（TX-31、TX-40）；前面没有这个名字时传 labeled，写「无专属客服」。 */
