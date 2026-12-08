@@ -18,6 +18,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
+import { formatFixedAmount } from "./d-amount";
 
 export type D1Section = "payments" | "bank" | "usdt" | "ledger";
 export const D1_SECTIONS: readonly D1Section[] = ["payments", "bank", "usdt", "ledger"];
@@ -73,6 +74,22 @@ export function catAmount(text: string, kind: "flow" | "hold"): ReactNode {
   return <span className={`rd-cat-${kind}${/^[+-]?0$/.test(text) ? " rd-cat-zero" : ""}`}>{text}</span>;
 }
 
+/** 表格金额列统一小数位（M-04、DESIGN-CORE 红线 3）：同一列统一小数位，极小非零写「小于 0.01」，完整未舍入原值放 title 和 aria-label。 */
+export function fixedCatAmount(
+  value: number | string | null | undefined,
+  kind: "flow" | "hold",
+  options: { decimals?: number; currency?: string; signed?: boolean } = {},
+): ReactNode {
+  const { decimals = 2, currency = "USDT", signed = false } = options;
+  const res = formatFixedAmount(value, { decimals, currency, signed });
+  if (res.empty) return "—";
+  return (
+    <span className={`rd-cat-${kind}${res.isZero ? " rd-cat-zero" : ""}`} title={res.full} aria-label={res.full}>
+      {res.display}
+    </span>
+  );
+}
+
 /** 越南盾整数金额。 */
 export function vnd(value: number | string | null | undefined): string {
   if (value === null || value === undefined || value === "") return "—";
@@ -81,6 +98,17 @@ export function vnd(value: number | string | null | undefined): string {
 }
 
 export const zoneLabel = () => businessZone().label;
+
+/** 单号中间省略（ST-03）：宽屏完整展示，1024 窄屏容器收紧首列时保留前段与末 6 位，悬停和聚焦看全文。 */
+export function MidId({ value, tail = 6 }: { value: string; tail?: number }) {
+  if (value.length <= tail + 6) return <>{value}</>;
+  return (
+    <span className="d-mid-id">
+      <span className="d-mid-head rd-cell-clip">{value.slice(0, -tail)}</span>
+      <span className="d-mid-tail">{value.slice(-tail)}</span>
+    </span>
+  );
+}
 
 /** 长值的种类（05 TX-29）：address 链上地址前 6 后 4；hash 交易哈希前 8 后 6，区块哈希、证据摘要也是哈希，同样写；
  * whole 不省略，只给复制：收款服务 CID 最长 19 位放得下（TX-29），凭证编号照单号完整写（TX-28）。 */

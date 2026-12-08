@@ -6,7 +6,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Coins, CreditCard, ReceiptText, RefreshCw, User } from "lucide-react";
+import { Coins, CreditCard, ReceiptText, RefreshCw } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, JudgmentPoints, KeyValues,
   Notice, Pager, Panel, RecordList, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, ListTime,
@@ -19,7 +19,8 @@ import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFunds, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState, type PurchasePaymentWalletBlock } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
-import { LongValue, PendingNotices, withD1Recovery, catAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, MidId, PendingNotices, withD1Recovery, fixedCatAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { formatFixedAmount } from "./d-amount";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
@@ -302,61 +303,71 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     )}
     {/* 状态和付款方式是范围，选了就生效；创建日期和专属客服是条件，点「查询」才生效（ST-16、ST-17）。
         这张表的筛选一共不超过 3 个时（本人范围的客服：两个下拉加日期）全放主条，不收进「更多筛选」（ST-15）。 */}
-    <FilterBar
-      scope={<>
-        <FilterField><Select aria-label="付款状态" value={status} onChange={value => { setStatus(value); setPage(1); }} options={[{ value: "", label: "全部状态" }]} groups={statusOptions} /></FilterField>
-        <FilterField><Select aria-label="付款方式" value={method} onChange={value => { setMethod(value); setPage(1); }} options={[{ value: "", label: "全部方式" }, ...purchasePaymentMethods.map(value => ({ value, label: methodText[value] }))]} /></FilterField>
-      </>}
-      more={!inlineScope && (advisors.delivered || advisors.showAdvisor) && <>
-        {advisors.delivered && <ScopeDateField filter={paymentScope} dateLabel="创建日期" />}
-        {advisors.showAdvisor && <ScopeAdvisorField filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-      </>}
-      moreCount={inlineScope ? undefined : paymentScope.count}
-      onSubmit={customerFilterOn || advisors.delivered ? () => {
-        const next = customerFilter.validate();
-        if (!next || !paymentScope.submit()) return;
-        customerFilter.apply(next);
-        if (page === 1 && !paymentScope.changed && !customerFilter.changed) void loadRecords();
-        else setPage(1);
-      } : undefined}
-      querying={recordsLoading}
-      onClear={clearFilters}
-      canClear={filtered || paymentScope.changed || customerFilter.changed}
-      applied={[...scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } })), ...customerFilterChip(customerFilter, () => setPage(1))]}
-      result={paymentScope.changed || customerFilter.changed ? "条件未应用" : undefined}
-      end={records ? (filtered ? "当前筛选 " : "共 ") + records.total.toLocaleString("en-US") + " 笔" : undefined}
-      notice={withCustomerNotice(paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice, customerFilter.notice)}
-    >
-      <CustomerFilterField list="D1_PAYMENTS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
-      {inlineScope && advisors.delivered && <ScopeDateField inline filter={paymentScope} dateLabel="创建日期" />}
-      {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-    </FilterBar>
-    <Panel flush icon={ReceiptText} tone="role-2" title="付款记录" explain="银行卡付款，和以前建的 USDT 付款单。USDT 购买现在都先充值再用余额付，不再新建。"
+    <Panel flush title="付款记录" explain="银行卡付款，和以前建的 USDT 付款单。USDT 购买现在都先充值再用余额付，不再新建。"
       actions={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={recordsLoading} onClick={() => { void loadRecords(); if (!scoped) void loadCount(); }}>刷新</Button>}>
+      <div className="d-panel-filter">
+        <FilterBar
+          scope={<>
+            <FilterField><Select aria-label="付款状态" value={status} onChange={value => { setStatus(value); setPage(1); }} options={[{ value: "", label: "全部状态" }]} groups={statusOptions} /></FilterField>
+            <FilterField><Select aria-label="付款方式" value={method} onChange={value => { setMethod(value); setPage(1); }} options={[{ value: "", label: "全部方式" }, ...purchasePaymentMethods.map(value => ({ value, label: methodText[value] }))]} /></FilterField>
+          </>}
+          more={!inlineScope && (advisors.delivered || advisors.showAdvisor) && <>
+            {advisors.delivered && <ScopeDateField filter={paymentScope} dateLabel="创建日期" />}
+            {advisors.showAdvisor && <ScopeAdvisorField filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+          </>}
+          moreCount={inlineScope ? undefined : paymentScope.count}
+          onSubmit={customerFilterOn || advisors.delivered ? () => {
+            const next = customerFilter.validate();
+            if (!next || !paymentScope.submit()) return;
+            customerFilter.apply(next);
+            if (page === 1 && !paymentScope.changed && !customerFilter.changed) void loadRecords();
+            else setPage(1);
+          } : undefined}
+          querying={recordsLoading}
+          onClear={clearFilters}
+          canClear={filtered || paymentScope.changed || customerFilter.changed}
+          applied={[...scopeChips(paymentScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } })), ...customerFilterChip(customerFilter, () => setPage(1))]}
+          result={paymentScope.changed || customerFilter.changed ? "条件未应用" : undefined}
+          end={records ? (filtered ? "当前筛选 " : "共 ") + records.total.toLocaleString("en-US") + " 笔" : undefined}
+          notice={withCustomerNotice(paymentScope.dateError ? `${scopeDateProblem(paymentScope, "创建日期")}这次没有查询${recordsError ? "。" : "，下面仍是上次的结果。"}` : paymentScope.urlNotice, customerFilter.notice)}
+        >
+          <CustomerFilterField list="D1_PAYMENTS" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
+          {inlineScope && advisors.delivered && <ScopeDateField inline filter={paymentScope} dateLabel="创建日期" />}
+          {inlineScope && advisors.showAdvisor && <ScopeAdvisorField inline filter={paymentScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+        </FilterBar>
+      </div>
       <Table label="付款记录" aria-busy={recordsLoading}>
-        <thead><tr>
-          <Th sticky="start">付款单 · 时间（{zoneLabel()}）</Th>
-          <Th icon={User} tone="users">用户</Th>
-          {advisor && <D1AdvisorTh account={advisor === "account"} />}
-          <Th>用途 · 付款方式</Th>
-          <Th align="right" icon={Coins} tone="money">用户实付（USDT）</Th>
-          <Th>状态</Th>
-          <Th sticky="end" align="right">操作</Th>
-        </tr></thead>
+        <thead>
+          <tr>
+            <th colSpan={advisor ? 3 : 2}>单据与用户</th>
+            <th colSpan={2}>付款与金额</th>
+            <th className="d-judge">核对状态</th>
+            <th data-sticky="end" aria-hidden />
+          </tr>
+          <tr>
+            <Th sticky="start" className="d1-col-id">付款单 · 时间（{zoneLabel()}）</Th>
+            <Th>用户</Th>
+            {advisor && <D1AdvisorTh account={advisor === "account"} />}
+            <Th>用途 · 付款方式</Th>
+            <Th align="right">用户实付（USDT）</Th>
+            <Th className="d-judge">状态</Th>
+            <Th sticky="end" align="right">操作</Th>
+          </tr>
+        </thead>
         <tbody>
           {recordsLoading ? <TableLoading columns={columns} rows={5} />
-            : recordsError ? <TableMessage columns={columns} role="alert">付款记录加载失败。{recordsError} <Button size="sm" onClick={() => void loadRecords()}>重试</Button></TableMessage>
+            : recordsError ? <TableMessage columns={columns} role="alert" title="付款记录加载失败">{recordsError} <Button size="sm" onClick={() => void loadRecords()}>重试</Button></TableMessage>
               : items.length === 0 ? <TableMessage columns={columns} role="status">{filtered ? <>没有符合条件的付款记录。 <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无付款记录。用户用银行卡付款时会出现在这里。"}</TableMessage>
                 : items.map(row => {
                   const rowPending = pending.some(item => item.scope === row.intentNo);
                   const reason = refundClosed(row) ? (row.refundReceipt?.channel === "WALLET" ? "已退到用户余额，付款已结案" : "退款已核对，付款已结案") : paymentReasonText(row.reason);
                   return <Tr key={row.intentNo} selected={row.intentNo === selected} onOpen={() => setSelected(row.intentNo)}>
-                    <Td sticky="start"><Cell mono full main={row.intentNo} sub={<ListTime value={row.createdAt} />} /></Td>
+                    <Td sticky="start" className="d1-col-id"><Cell mono full title={row.intentNo} main={<MidId value={row.intentNo} />} sub={<ListTime value={row.createdAt} />} /></Td>
                     <Td><D1UserCell row={row} href={userHref(row)} /></Td>
                     {advisor && <Td className="d1-col-advisor"><D1AdvisorCell name={row.supportAdvisorName} account={row.supportAdvisorAccount} /></Td>}
                     <Td><Cell main={kindText[row.kind] ?? "待确认"} sub={methodText[row.paymentMethod]} /></Td>
-                    <Td align="right"><Cell num main={catAmount(usdt(row.totalUsdt), "flow")} sub={<>订单 {catAmount(usdt(row.subtotalUsdt), "flow")}</>} /></Td>
-                    <Td><Cell main={<StatusTag tone={shownStateTone(row)}>{shownStateText(row)}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : reason} title={reason} /></Td>
+                    <Td align="right"><Cell num main={fixedCatAmount(row.totalUsdt, "flow")} sub={<>订单 {fixedCatAmount(row.subtotalUsdt, "flow")}</>} /></Td>
+                    <Td className="d-judge"><Cell main={<StatusTag filled tone={shownStateTone(row)}>{shownStateText(row)}</StatusTag>} sub={rowPending ? "有操作结果未知" : purchaseWasDelivered(row) && row.status !== "DELIVERED" ? "业务已完成" : reason} title={reason} /></Td>
                     <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setSelected(row.intentNo)}>查看详情</Button></Td>
                   </Tr>;
                 })}
@@ -365,7 +376,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
       {records && records.total > 0 && <Pager label="付款记录" total={records.total} page={records.pageNum} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} loading={recordsLoading} onPage={next => setPage(next)} onPageSize={() => setPage(1)} />}
     </Panel>
 
-    {!scoped && <Fold title="付款手续费" icon={CreditCard} tone="role-4" summary={feeSummary} alert={unconfigured > 0 || !!policyError} alertTone={policyError ? "danger" : "warn"}
+    {!scoped && <Fold title="付款手续费" icon={CreditCard} tone="role-other" summary={feeSummary} alert={unconfigured > 0 || !!policyError} alertTone={policyError ? "danger" : "warn"}
       open={feeFoldOpen} onOpenChange={setFeeOpen}
       explain={<><p>用户实付 = 订单金额 + 订单金额 × 手续费比例 + 每笔固定费 + 网络费（仅 USDT）。全部填 0 表示这种付款方式免费。</p><p>新手续费只用于之后发起的付款，已下单的按原费用。没配置的付款方式，付款弹窗里不显示。</p><p>USDT 购买现在都先充值再用余额付，只收充值手续费；USDT 手续费只对以前建的付款单有效。</p><p>银行卡和 USDT 付款不需要支付密码。钱包余额付款不收手续费，要输入支付密码。</p></>}
       actions={reach("/platform/audit", "platform_a2_read") ? <Link className="rd-link" href="/platform/audit?domain=D">修改历史</Link> : undefined}>
@@ -580,9 +591,15 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
   }
   // D1-E: B240：退到 App 余额的结案会动钱，说明跟着改。
   const closeoutExplain = walletCloseout ? "「退款结案」把用户实付退到用户余额，结案后不能撤销。" : "「退款结案」只登记财务已完成的退款，不动钱，结案后不能撤销。";
+  // 付款详情抽屉与列表统一使用 d-amount 两位小数格式，完整未舍入原值放 title / aria-label（look F4、TX-20）。
+  const fixedUsdt = (value: number | string | null | undefined, withUnit = true) => {
+    const res = formatFixedAmount(value, { decimals: 2, currency: "USDT" });
+    if (res.empty) return "—";
+    return <span title={res.full} aria-label={res.full}>{res.display}{withUnit ? " USDT" : ""}</span>;
+  };
   const r = record;
   const auditReachable = !scoped && reach("/platform/audit", "platform_a2_read") && !!intentNo;
-  return <Drawer open={!!intentNo} onClose={onClose} title="付款详情" sub={intentNo ?? undefined} icon={ReceiptText} tone="role-2" busy={busy} nav={nav}
+  return <Drawer open={!!intentNo} onClose={onClose} title="付款详情" sub={intentNo ?? undefined} icon={ReceiptText} tone="role-other" busy={busy} nav={nav}
     footer={<Decision
       note={canReconcile ? [block, closeoutShown && allPayCloseoutBlock].filter(Boolean).join("。") : undefined}
       explain={auditReachable ? `${closeoutShown ? "「重新核对到账」" : ""}再查一次支付商或链上记录。不会重新收款、强制完成、退款，也不会转进用户余额。${closeoutShown ? closeoutExplain : ""}` : undefined}
@@ -595,7 +612,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       primary={canReconcile ? <Button variant="primary" disabledReason={block} onClick={revalidate}>重新核对到账</Button> : undefined} />}>
     {error ? <BlockState state="error" title="付款详情加载失败" detail={error} onRetry={() => void load()} />
       : <JudgmentPoints loading={loading || !r} rows={r ? [
-        { label: "用户实付", icon: Coins, tone: "money", value: `${usdt(r.totalUsdt)} USDT`, reason: `订单 ${usdt(r.subtotalUsdt)} · 手续费 ${usdt(r.channelFeeUsdt)} · 网络费 ${usdt(r.networkConfirmFeeUsdt)}` },
+        { label: "用户实付", icon: Coins, tone: "money", value: fixedUsdt(r.totalUsdt), reason: <>订单 {fixedUsdt(r.subtotalUsdt, false)} · 手续费 {fixedUsdt(r.channelFeeUsdt, false)} · 网络费 {fixedUsdt(r.networkConfirmFeeUsdt, false)}</> },
         { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "待确认"} · ${methodText[r.paymentMethod]}` },
         { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? (r.refundReceipt?.channel === "WALLET" ? "已退到用户余额，付款已结案。" : "退款已核对，付款已结案。") : paymentReasonText(r.reason) },
         { label: "是否完成", state: r.refundStatus === "REFUNDED" || purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: r.refundStatus === "REFUNDED" ? "否，已退款" : purchaseWasDelivered(r) ? "是" : r.receipt ? "业务已确认，待核对" : "否", reason: deliveryNote(r) },
@@ -606,12 +623,12 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       <D1UserBlock row={r} href={userHref(r)} />
       <Fold inset title="金额明细" summary={r.paymentMethod === "HDPAY_BANK" ? (r.amountVnd ? `应付 ${vnd(r.amountVnd)} ₫` : "应付越南盾尚未提供") : r.paymentMethod === "CREGIS_USDT_TRC20" ? "外部链上费用由用户另付" : "矿工费由用户另付"}>
         <KeyValues rows={[
-          { key: "business", label: "订单金额", value: r.businessAmountUsdt == null ? "—" : `${usdt(r.businessAmountUsdt)} USDT` },
-          { key: "subtotal", label: "收款金额", value: `${usdt(r.subtotalUsdt)} USDT` },
-          { key: "round", label: "取整差额", value: r.roundingAdjustmentUsdt == null ? "—" : `${usdt(r.roundingAdjustmentUsdt)} USDT` },
-          { key: "fee", label: "手续费", value: `${usdt(r.channelFeeUsdt)} USDT` },
-          { key: "network", label: "网络费", value: `${usdt(r.networkConfirmFeeUsdt)} USDT` },
-          { key: "cost", label: "通道实际成本", value: r.providerActualFeeUsdt == null ? "—" : `${usdt(r.providerActualFeeUsdt)} USDT` },
+          { key: "business", label: "订单金额", value: r.businessAmountUsdt == null ? "—" : fixedUsdt(r.businessAmountUsdt) },
+          { key: "subtotal", label: "收款金额", value: fixedUsdt(r.subtotalUsdt) },
+          { key: "round", label: "取整差额", value: r.roundingAdjustmentUsdt == null ? "—" : fixedUsdt(r.roundingAdjustmentUsdt) },
+          { key: "fee", label: "手续费", value: fixedUsdt(r.channelFeeUsdt) },
+          { key: "network", label: "网络费", value: fixedUsdt(r.networkConfirmFeeUsdt) },
+          { key: "cost", label: "通道实际成本", value: r.providerActualFeeUsdt == null ? "—" : fixedUsdt(r.providerActualFeeUsdt) },
           ...(r.paymentMethod === "HDPAY_BANK" ? [
             { key: "fx", label: "锁定汇率", value: r.fxRateVndPerUsdt ? `1 USDT = ${vnd(r.fxRateVndPerUsdt)} ₫` : "—" },
             { key: "vnd", label: "应付越南盾", value: r.amountVnd ? `${vnd(r.amountVnd)} ₫` : "—" },
@@ -621,7 +638,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       </Fold>
       {r.arrivals && <Fold inset title="链上到账" summary={`${r.arrivals.length} 笔`}>
         {r.arrivals.length === 0 ? <p className="rd-note">还没有链上到账记录。</p> : <RecordList label="链上到账" records={r.arrivals.map(row => ({
-          id: `${row.txid}:${row.log_index}`, value: usdt(row.amount), unit: "USDT",
+          id: `${row.txid}:${row.log_index}`, value: fixedUsdt(row.amount, false), unit: "USDT",
           status: row.status === "CONFIRMED" ? <StatusTag tone="ok">已核对</StatusTag> : row.status === "MANUAL_REVIEW" ? <StatusTag tone="warn">需人工处理</StatusTag> : <StatusTag tone="progress">待确认</StatusTag>,
           // 抽屉里成组的到账用记录列表（CP-46 之二、VS-109）：交易号和日志序号一行，区块号、区块哈希和确认数一行，两个哈希都能悬停、Tab 到复制看全值、复制全值。
           object: <span className="d1-arrival-ids"><span>交易号 <LongValue value={row.txid} kind="hash" label="交易号" tip /> · 日志序号 {row.log_index}</span><span>区块号 {row.block_number} · 区块哈希 <LongValue value={row.block_hash} kind="hash" label="区块哈希" tip /> · 确认数 {row.confirmations}</span></span>,
@@ -629,7 +646,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       </Fold>}
       {r.refundReceipt && <Fold inset title="退款记录" summary={`${time(r.refundReceipt.closedAt)} 结案`}>
         <KeyValues rows={[
-          { key: "amount", label: "退款金额", value: r.refundReceipt.channel === "HDPAY" ? `${vnd(r.refundReceipt.amount.split(".")[0])} ₫` : `${usdt(r.refundReceipt.amount)} USDT` },
+          { key: "amount", label: "退款金额", value: r.refundReceipt.channel === "HDPAY" ? `${vnd(r.refundReceipt.amount.split(".")[0])} ₫` : fixedUsdt(r.refundReceipt.amount) },
           ...(r.refundReceipt.channel === "HDPAY" ? [
             { key: "provider", label: "支付商单号", value: r.refundReceipt.providerOrderId, mono: true },
           ] : r.refundReceipt.channel === "WALLET" ? [

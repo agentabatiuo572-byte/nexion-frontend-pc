@@ -113,6 +113,7 @@ export interface D1ReconciliationRow {
   ledgerCount: number;
   ledgerAmount: number;
   diffAmount: number;
+  diffAmountDecimal: string;
   diff: string;
   reconciled: boolean;
 }
@@ -360,6 +361,7 @@ export interface D2Withdrawal extends CustomerPhoneFields {
   asset: string;
   chain: string;
   amount: number;
+  amountDecimal: string;
   addressVerificationRequired: boolean | null;
   /** 大额门槛（后端配置），列表和详情都带；读不到时是 null。 */
   strongReviewThresholdUsdt: number | null;
@@ -1228,7 +1230,9 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
   const payload = base === "bills" && method === "GET"
     ? response.text().then(parseD4AmountJson)
-    : response.json();
+    : base === "finance" && method === "GET" && (path === "/topup/overview" || path.split("?", 1)[0] === "/withdrawals")
+      ? response.text().then(parseFinanceAmountJson)
+      : response.json();
   const result = (await payload.catch(() => null)) as ApiResult<T> | null;
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
   if (!response.ok || !result || result.code !== 0) {
@@ -1637,6 +1641,7 @@ function requireD1Overview(raw: Record<string, unknown> | null | undefined): D1O
       ledgerCount: d1Number(row.ledgerCount, `reconciliation[${index}].ledgerCount`),
       ledgerAmount: d1Number(row.ledgerAmount, `reconciliation[${index}].ledgerAmount`),
       diffAmount: d1Number(row.diffAmount, `reconciliation[${index}].diffAmount`),
+      diffAmountDecimal: String(row.diffAmount).trim(),
       // A fully matched row is represented by the backend with diff=null.
       // Normalize that explicit absence to an empty display value while still
       // rejecting every other malformed type.
@@ -2035,6 +2040,14 @@ function normalizeD6FxQuote(raw: unknown): D6FxQuote {
   return result;
 }
 
+/** Preserve D1 reconciliation and D2 list amounts before JSON numbers are converted to floating point (TX-20). */
+function parseFinanceAmountJson(text: string) {
+  return JSON.parse(text.replace(
+    /("(?:amount|diffAmount)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+    (token, key: string | undefined, amount: string | undefined) => key ? `${key}"${amount}"` : token,
+  ));
+}
+
 function normalizeWithdrawal(value: unknown): D2Withdrawal {
   const row = d2Object(value, "withdrawal");
   const id = d2Integer(row.id, "withdrawal.id", 1);
@@ -2055,6 +2068,7 @@ function normalizeWithdrawal(value: unknown): D2Withdrawal {
     id,
     userId,
     amount,
+    amountDecimal: String(row.amount).trim(),
     addressVerificationRequired: typeof row.addressVerificationRequired === "boolean" ? row.addressVerificationRequired : null,
     strongReviewThresholdUsdt: Number(row.strongReviewThresholdUsdt) > 0 ? Number(row.strongReviewThresholdUsdt) : null,
     fee,
@@ -2970,10 +2984,10 @@ export async function updateD1TopupChannelFee(channelCode: string, numericValue:
   }));
 }
 
-export async function writeoffD1Reconciliation(channelCode: string, method: "CONFIRM_EXCEPTION", evidenceRef: string, reason: string, operator: string) {
+export async function writeoffD1Reconciliation(channelCode: string, method: "CONFIRM_EXCEPTION", expectedValue: string, evidenceRef: string, reason: string, operator: string) {
   return requireD1Overview(await apiRequest<Record<string, unknown>>("finance", `/topup/reconciliation/${encodeURIComponent(channelCode)}/writeoff`, {
     method: "POST",
-    body: JSON.stringify({ method, evidenceRef, reason, operator }),
+    body: JSON.stringify({ method, expectedValue, evidenceRef, reason, operator }),
     idempotencyPrefix: "d1-reconcile",
   }));
 }

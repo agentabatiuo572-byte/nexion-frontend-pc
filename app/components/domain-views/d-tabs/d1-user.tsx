@@ -3,10 +3,10 @@
 import Link from "next/link";
 import { User } from "lucide-react";
 import { useRef } from "react";
-import { Cell, Explain, Th } from "@/app/components/rd";
+import { Cell, Th } from "@/app/components/rd";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import type { D1UserIdentity } from "@/lib/admin/d1-user-identity";
-import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
+import { AdvisorCell, AdvisorName, AdvisorNone } from "@/app/components/support-advisor-view";
 import { SupportAvatar } from "../m-tabs/support-avatar";
 import { useAdvisorScope } from "../advisor-scope";
 import { CustomerCell, useCustomerIdentity } from "../customer-cell";
@@ -55,16 +55,15 @@ export function D1UserCell({ row, href }: { row: D1UserRow | null; href?: string
 }
 
 export function D1AdvisorTh({ account }: { account?: boolean }) {
-  return <Th className="d1-col-advisor">专属客服<Explain label="专属客服的说明"
-    content={account ? "现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" : "现在负责这位用户的专属客服；没有写「无」。"} /></Th>;
+  return <Th className="d1-col-advisor"><span title={account ? "现在负责这位用户的专属客服，名字后面是客服账号；没有写「无」。" : "现在负责这位用户的专属客服；没有写「无」。"}>专属客服</span></Th>;
 }
 
-/** 「名字 · 账号」（同 C1、D2，B181；旧后端只给名字时只写名字）。有空余宽度时写全文；放不下先中间省略名字，留最后一个词，
- *  悬停和聚焦看全文（ST-75、ST-04）。name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「无」（TX-31）。 */
+/** 名字一行、账号下面一行弱色（照列表样板），只在末尾省略，悬停看全文（ST-04、look-d1c）。
+ *  name 是 undefined（这一行没有用户，或用户信息没读到）写「—」，不说成「无」（TX-31）。 */
 export function D1AdvisorCell({ name, account }: { name?: string | null; account?: string | null }) {
   if (name === undefined) return <Cell main={<NoNick />} />;
   if (!name) return <Cell main={<AdvisorNone />} />;
-  return <Cell title={advisorFullText(name, account)} main={<AdvisorName clip name={name} account={account} />} />;
+  return <AdvisorCell name={name} account={account} />;
 }
 
 /** 确认框和别处一行写用户：新后端「昵称 手机号 · 用户编码」（PRD 第 5 条，同 D2），旧后端用户号；编号一律等宽（TX-28）。
