@@ -119,8 +119,10 @@ function StageTable({ stages }: { stages: readonly B3Stage[] }) {
     <Table label="各步骤转化数据" className="b3-stage-table">
       <thead>
         <tr>
-          <Th>步骤</Th><Th>用户阶段</Th><Th align="right">用户数</Th><Th align="right">上一步人数</Th><Th align="right">转化率</Th>
-          <Th align="right">与上月比较</Th>
+          <Th>步骤</Th>
+          <Th><span title="系统给用户分的阶段（L1–L5），和运营阶段 P1–P6 不是一回事。">用户阶段</span></Th>
+          <Th align="right">用户数</Th><Th align="right">上一步人数</Th><Th align="right">转化率</Th>
+          <Th align="right"><span title="系统目前不计算月比较，这一列都是「—」。看变化请用下面「按注册周看转化走势」。">与上月比较</span></Th>
           <Th>对应事件</Th>
         </tr>
       </thead>
@@ -150,42 +152,56 @@ function StageTable({ stages }: { stages: readonly B3Stage[] }) {
   );
 }
 
-function AuxStats({ aux }: { aux: B3Dashboard["auxMetrics"] }) {
+function AuxStats({ aux, registerUsers }: { aux: B3Dashboard["auxMetrics"]; registerUsers: number | null }) {
   const hidden = (key: string) => aux.suppressedMetrics?.includes(key) ?? false;
-  const value = (key: string, rate: number | null) => (hidden(key) ? SMALL_SAMPLE_LABEL : pct(rate));
-  const isWords = (text: string) => !/\d/.test(text);
-  const frac = (key: string, top: number | null, bottom: number | null) =>
-    hidden(key) ? "少于 5 人，不显示" : `${top == null ? "—" : people(top)} ÷ ${bottom == null ? "—" : people(bottom)} 人`;
+  const displayVal = (key: string, rate: number | null) => (hidden(key) || rate == null ? "—" : pct(rate));
+  const fullFrac = (key: string, top: number | null, bottom: number | null) =>
+    hidden(key) ? `${SMALL_SAMPLE_LABEL}（少于 5 人，不显示）` : `${top == null ? "—" : people(top)} ÷ ${bottom == null ? "—" : people(bottom)} 人`;
   // 分式和目标各自不拆行，放不下时整段换到下一行，不留孤字。
   const withTarget = (text: string, target: number) => <><span className="b3-nowrap">{text}</span> · <span className="b3-nowrap">目标 {target}%</span></>;
+  const day7SameDenom = registerUsers != null && aux.day7Denominator === registerUsers;
   const cells = [
     {
       key: "storeViewRate",
       label: "注册后浏览商城",
-      tip: "注册之后看过商城的人 ÷ 注册人数，按人算，不是访问次数。",
-      val: value("storeViewRate", aux.storeViewRate),
-      sub: frac("storeViewRate", aux.storeViewNumerator, aux.storeViewDenominator),
+      tip: `注册之后看过商城的人 ÷ 注册人数，按人算，不是访问次数。看它能判断：新用户有没有找到商城入口。偏低先查注册后的引导。当前公式：${fullFrac("storeViewRate", aux.storeViewNumerator, aux.storeViewDenominator)}。`,
+      val: displayVal("storeViewRate", aux.storeViewRate),
+      zero: hidden("storeViewRate") || aux.storeViewRate == null,
+      sub: hidden("storeViewRate") ? `${SMALL_SAMPLE_LABEL} · 少于 5 人，不显示` : aux.storeViewRate == null ? "暂无法计算" : `已浏览 ${aux.storeViewNumerator == null ? "—" : people(aux.storeViewNumerator)} 人`,
     },
     {
       key: "purchaseFromStoreRate",
       label: "浏览商城后首购",
-      tip: "注册后看过商城、之后又购买的人 ÷ 注册后看过商城的人。",
-      val: value("purchaseFromStoreRate", aux.purchaseFromStoreRate),
-      sub: frac("purchaseFromStoreRate", aux.purchaseFromStoreNumerator, aux.purchaseFromStoreDenominator),
+      tip: `注册后看过商城、之后又购买的人 ÷ 注册后看过商城的人。这一单不一定是首购，先买过、再看商城又买的也算。看它能判断：进了商城的人买不买。偏低先看商品和价格。主漏斗的首购不要求先看商城，所以两个人数可能不同。当前公式：${fullFrac("purchaseFromStoreRate", aux.purchaseFromStoreNumerator, aux.purchaseFromStoreDenominator)}。`,
+      val: displayVal("purchaseFromStoreRate", aux.purchaseFromStoreRate),
+      zero: hidden("purchaseFromStoreRate") || aux.purchaseFromStoreRate == null,
+      sub: hidden("purchaseFromStoreRate") ? `${SMALL_SAMPLE_LABEL} · 少于 5 人，不显示` : aux.purchaseFromStoreRate == null ? "暂无法计算" : `浏览后购买 ${aux.purchaseFromStoreNumerator == null ? "—" : people(aux.purchaseFromStoreNumerator)} 人`,
     },
     {
       key: "day0AccessRate",
       label: `首笔收益到账（${aux.day0WindowSeconds} 秒内）`,
-      tip: `注册后首笔收益在 ${aux.day0WindowSeconds} 秒内到账的人 ÷ 注册人数，时限在「用户行为事件」里设置。`,
-      val: value("day0AccessRate", aux.day0AccessRate),
-      sub: hidden("day0AccessRate") ? "少于 5 人，不显示" : withTarget(frac("day0AccessRate", aux.day0Numerator, aux.day0Denominator), aux.day0Target),
+      tip: `注册后首笔收益在 ${aux.day0WindowSeconds} 秒内到账的人 ÷ 注册人数。用时看收益记录上记的数，不拿收益时间减注册时间，也不按「注册当天」算；时限在「用户行为事件」里设置。看它能判断：新用户是不是很快看到收益。目标只用来对照，不会拦截任何操作。当前公式：${fullFrac("day0AccessRate", aux.day0Numerator, aux.day0Denominator)}。`,
+      val: displayVal("day0AccessRate", aux.day0AccessRate),
+      zero: hidden("day0AccessRate") || aux.day0AccessRate == null,
+      sub: hidden("day0AccessRate")
+        ? `${SMALL_SAMPLE_LABEL} · 少于 5 人，不显示`
+        : aux.day0AccessRate == null ? "暂无法计算" : withTarget(`到账 ${aux.day0Numerator == null ? "—" : people(aux.day0Numerator)} 人`, aux.day0Target),
     },
     {
       key: "day7Retention",
       label: "第 7 天仍活跃",
-      tip: "只算注册满 7 天的人：注册后第 7 天当天打开过 App 的人 ÷ 注册满 7 天的人。",
-      val: value("day7Retention", aux.day7Retention),
-      sub: hidden("day7Retention") ? (aux.day7Mature ? "少于 5 人，不显示" : "还没有注册满 7 天的用户") : withTarget(frac("day7Retention", aux.day7Numerator, aux.day7Denominator), aux.day7Target),
+      tip: `只算注册满 7 天的人：注册后第 7 天当天打开过 App 的人 ÷ 注册满 7 天的人。不是第 7 天以后任意一天活跃。看它能判断：用户第一周之后还留不留下。当前公式：${fullFrac("day7Retention", aux.day7Numerator, aux.day7Denominator)}。`,
+      val: displayVal("day7Retention", aux.day7Retention),
+      zero: hidden("day7Retention") || aux.day7Retention == null,
+      sub: hidden("day7Retention")
+        ? (aux.day7Mature ? `${SMALL_SAMPLE_LABEL} · 少于 5 人，不显示` : `${SMALL_SAMPLE_LABEL} · 还没有注册满 7 天的用户`)
+        : aux.day7Retention == null ? "暂无法计算"
+          : withTarget(
+            day7SameDenom
+              ? `仍活跃 ${aux.day7Numerator == null ? "—" : people(aux.day7Numerator)} 人`
+              : `${aux.day7Numerator == null ? "—" : people(aux.day7Numerator)} ÷ ${aux.day7Denominator == null ? "—" : people(aux.day7Denominator)} 人`,
+            aux.day7Target,
+          ),
     },
   ];
   return (
@@ -193,7 +209,7 @@ function AuxStats({ aux }: { aux: B3Dashboard["auxMetrics"] }) {
       {cells.map((cell) => (
         <div key={cell.key} className="b3-aux-cell" data-cp="stat">
           <span className="b3-aux-k" title={cell.tip}>{cell.label}</span>
-          <span className="b3-aux-v" data-words={isWords(cell.val) ? "" : undefined}>{cell.val}</span>
+          <span className="b3-aux-v" data-zero={cell.zero ? "" : undefined}>{cell.val}</span>
           <span className="b3-aux-sub">{cell.sub}</span>
         </div>
       ))}
@@ -212,7 +228,7 @@ function DailyPanel({ data }: { data: B3Dashboard }) {
   const shown = daily.filter((row) => row.conversionPct != null);
   return (
     <Panel data-testid="b5-daily-first-purchase-conversion"
-      title={<span className="b3-c-t"><span className="b3-c-ic" aria-hidden><CalendarDays size={14} strokeWidth={1.9} /></span>每日首购转化</span>}
+      title={<span className="b3-c-t" title="当天注册的人里，当天就完成首购的比例，按平台业务日算。注册批次、阶段、渠道三个筛选都生效。看它能判断：最近几天新注册的人是不是当天就买。连续低于目标线，先查注册当天的引导和活动。"><span className="b3-c-ic" aria-hidden><CalendarDays size={14} strokeWidth={1.9} /></span>每日首购转化</span>}
       sub={<span className="b3-chip">近 8 天 · 目标 {target}%</span>}>
       {hiddenDays.length === daily.length ? (
         <div className="b3-bay"><BlockState compact state="empty" title="近 8 天每天注册或首购都少于 5 人，不显示" /></div>
@@ -243,21 +259,45 @@ function DailyPanel({ data }: { data: B3Dashboard }) {
 function ChannelPanel({ data }: { data: B3Dashboard }) {
   const channels = data.purchaseChannels;
   const partial = channels.some((row) => row.suppressed);
+  const allSuppressed = channels.length > 0 && channels.every((row) => row.suppressed);
+  const singleVisible = channels.length === 1 && !channels[0].suppressed;
   return (
     <Panel data-testid="b7-first-purchase-channel-share"
-      title={<span className="b3-c-t"><span className="b3-c-ic" aria-hidden><Megaphone size={14} strokeWidth={1.9} /></span>首购用户从哪来</span>}
+      title={<span className="b3-c-t" title="首购用户按注册时带的推荐码或渠道分组，占比 = 这个渠道的首购人数 ÷ 全部首购人数。不是付款方式。看它能判断：首购用户主要是哪几个渠道带来的。它不比较各渠道的转化率，要比转化请在上面筛一个渠道看漏斗。"><span className="b3-c-ic" aria-hidden><Megaphone size={14} strokeWidth={1.9} /></span>首购用户从哪来</span>}
       sub={<span className="b3-chip">{channels.length ? `${channels.length} 个渠道 · 按注册时的渠道` : "按注册时的渠道"}</span>}>
       {channels.length === 0 ? (
         <div className="b3-bay"><BlockState compact state="empty" title="当前条件下没有首购用户" /></div>
+      ) : singleVisible ? (
+        <div className="b3-bay">
+          <p className="b3-single-note" title={`${formatB3RefOption(channels[0].channel)}：${channels[0].sharePct == null ? "—" : `${channels[0].sharePct.toFixed(1)}%`} · ${people(channels[0].firstPurchaseUsers ?? 0)} 人`}>
+            首购用户全部来自 <b>{formatB3RefOption(channels[0].channel)}</b>
+            {channels[0].firstPurchaseUsers != null && <>（<b>{people(channels[0].firstPurchaseUsers)}</b> 人{channels[0].sharePct != null && channels[0].sharePct < 99.95 ? `，占 ${channels[0].sharePct.toFixed(1)}%` : ""}）</>}。
+          </p>
+        </div>
+      ) : partial ? (
+        <div className="rd-stack">
+          <div className="b3-bay">
+            <ul className="b3-channel-list" aria-label="首购渠道明细">
+              {channels.map((row) => (
+                <li key={row.channel}>
+                  <span className="b3-channel-name">{formatB3RefOption(row.channel)}</span>
+                  <span className="b3-channel-val" data-muted={row.suppressed || row.sharePct == null ? "" : undefined}>
+                    {row.suppressed || row.sharePct == null ? SMALL_SAMPLE_LABEL : `${row.sharePct.toFixed(1)}% · ${people(row.firstPurchaseUsers ?? 0)} 人`}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <p className="rd-note">{allSuppressed ? "每个渠道的首购都少于 5 人，不显示" : "少于 5 人的渠道不显示；其余占比仍按全部首购人数算，没有重新分配"}</p>
+        </div>
       ) : (
         <div className="rd-stack">
           <div className="b3-bay b3-channels"><BarList label="首购渠道占比" slot={2} max={100} rows={channels.map((row) => ({
             key: row.channel,
             label: <span title={formatB3RefOption(row.channel)}>{formatB3RefOption(row.channel)}</span>,
-            value: row.suppressed ? null : row.sharePct,
-            text: row.suppressed || row.sharePct == null ? SMALL_SAMPLE_LABEL : `${row.sharePct.toFixed(1)}% · ${people(row.firstPurchaseUsers ?? 0)} 人`,
+            value: row.sharePct,
+            text: row.sharePct == null ? SMALL_SAMPLE_LABEL : `${row.sharePct.toFixed(1)}% · ${people(row.firstPurchaseUsers ?? 0)} 人`,
           }))} /></div>
-          {partial && <p className="rd-note">{channels.every((row) => row.suppressed) ? "每个渠道的首购都少于 5 人，不显示" : "少于 5 人的渠道不显示；其余占比仍按全部首购人数算，没有重新分配"}</p>}
         </div>
       )}
     </Panel>
@@ -271,7 +311,10 @@ function TrendPanel({ data, stage, onStage }: { data: B3Dashboard; stage: string
   const cohort = isAll(data.filters.cohort) ? null : data.filters.cohort;
   const cohortIndex = cohort ? trend.findIndex((point) => point.cohort === cohort) : -1;
   const values = trend.map((point) => (counting ? point.distinctUsers : point.cvrFromPrev));
-  const drawable = values.filter((value) => value != null).length;
+  const validPoints = trend.filter((point) => (counting ? point.distinctUsers : point.cvrFromPrev) != null);
+  const drawable = validPoints.length;
+  const allZero = drawable >= 2 && validPoints.every((point) => (counting ? point.distinctUsers : point.cvrFromPrev) === 0);
+  const singlePoint = drawable === 1 ? validPoints[0] : null;
   const weeks = trend.map((point) => point.cohort.replace(/^\d{4}-/, ""));
   const caliber = (
     <span className="rd-toolbar-note b3-caliber" data-tone={cohort ? "warn" : undefined}>
@@ -297,6 +340,18 @@ function TrendPanel({ data, stage, onStage }: { data: B3Dashboard; stage: string
           <div className="b3-bay" data-testid="b3-cohort-trend-empty"><BlockState compact state="empty" title="当前筛选下没有可比较的数据，暂无法显示趋势" /></div>
         ) : drawable === 0 ? (
           <div className="b3-bay"><BlockState compact state="empty" title={counting ? "每周注册人数都少于 5，不显示" : `各周「${selected?.stage}」都少于 5 人，转化率不显示`} /></div>
+        ) : singlePoint ? (
+          <div className="b3-bay">
+            <p className="b3-single-note">
+              只有 <b>{singlePoint.cohort}</b> 一周达到 5 人（{counting ? `${people(singlePoint.distinctUsers!)} 人` : `${selected?.stage}转化 ${pct(singlePoint.cvrFromPrev)}`}）{singlePoint.cohort === cohort ? "（所选批次）" : ""}，不足两周，暂不画走势；各周明细见下方「逐周数字」。
+            </p>
+          </div>
+        ) : allZero ? (
+          <div className="b3-bay">
+            <p className="b3-single-note">
+              各有效周的「{selected?.stage}」{counting ? "注册人数均为 0" : "转化率均为 0.0%"}，暂不画走势；各周明细见下方「逐周数字」。
+            </p>
+          </div>
         ) : (
           <div className="b3-chart-bay">
             <TrendLines label={counting ? "按注册周的注册人数" : `按注册周的「${selected?.stage}」转化率`} ticks={weeks}
@@ -406,14 +461,14 @@ export default function FunnelPage() {
 
   const exportBlocked = !data ? (error ? "读取失败，重试后再导出" : "正在加载，读完再导出") : !data.available || !data.stages.length ? "当前条件下算不出转化，没有可导出的数据" : undefined;
   const headerActions = canExport ? (
-    <Button icon={<Download size={14} aria-hidden />} title="导出当前筛选下四步的汇总数，不含用户明细；少于 5 人的格子留空，并标「样本过小」。" loading={exporting} disabledReason={exporting ? undefined : exportBlocked} onClick={() => void exportCohort()}>导出 CSV</Button>
+    <Button icon={<Download size={14} aria-hidden />} title="导出当前注册批次、阶段、渠道下四步的人数、上一步人数和转化率，每步一行，不含用户明细。和下面「看哪一步的走势」选哪一步无关。少于 5 人的格子留空，并标「样本过小」。导出会记入操作记录。" loading={exporting} disabledReason={exporting ? undefined : exportBlocked} onClick={() => void exportCohort()}>导出 CSV</Button>
   ) : undefined;
 
   const header = (
     <PageHeader pageId="B3" title="用户转化概览" summary="看同一批用户从注册走到提现，每一步剩多少人。"
       actions={headerActions}
       meta={<span className="rd-toolbar">
-        {data && <span>数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）</span>}
+        {data && <span title="打开、改筛选、切换「看哪一步的走势」和点「刷新」时加载，不自动刷新。">数据时间 <ListTime value={data.generatedAt} />（{businessZone().label}）</span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading && !!data} disabled={loading} onClick={() => void reload()}>刷新</Button>
       </span>}
       readOnly={canExport ? undefined : `你只能查看；导出需要「${permName("overview_b3_export")}」权限`} />
@@ -542,7 +597,7 @@ export default function FunnelPage() {
             <p className="b3-status-hint">{statusHint}</p>
           </div>
         </div>
-        <AuxStats aux={data.auxMetrics} />
+        <AuxStats aux={data.auxMetrics} registerUsers={register?.distinctUsers ?? null} />
       </section>
       <Panel
         title={<span className="b3-c-t"><span className="b3-c-ic" aria-hidden><Filter size={14} strokeWidth={1.9} /></span>同一批用户的四步转化</span>}

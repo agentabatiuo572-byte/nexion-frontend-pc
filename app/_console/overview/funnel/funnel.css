@@ -32,7 +32,7 @@
 .b3-page .b3-aux-cell + .b3-aux-cell::before { content: ""; position: absolute; left: 0; top: 12px; bottom: 12px; width: 1px; background: var(--rd-border); }
 .b3-page .b3-aux-k { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-medium); color: var(--rd-ink-2); }
 .b3-page .b3-aux-v { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 700; letter-spacing: -.028em; font-variant-numeric: tabular-nums; color: var(--rd-ink); white-space: nowrap; }
-.b3-page .b3-aux-v[data-words] { font-size: var(--rd-text-section); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); letter-spacing: 0; color: var(--rd-ink-zero); }
+.b3-page .b3-aux-v[data-zero] { font-weight: var(--rd-weight-semibold); color: var(--rd-ink-zero); }
 .b3-page .b3-aux-sub { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
 
 /* ───── 四步漏斗内舱 ───── */
@@ -96,11 +96,22 @@
 .b3-page .b3-chart-bay .rd-chart-line path { stroke: var(--rd-emerald-bar); }
 .b3-page .b3-chart-bay .rd-chart-dot { background: var(--rd-emerald-bar); }
 
-/* 首购渠道：各行占满宽，条使用翠绿 */
-.b3-page .b3-channels .rd-barlist { grid-template-columns: minmax(0, max-content) minmax(120px, 1fr) max-content; column-gap: var(--rd-space-3); }
+/* 首购渠道：标签列按内容留宽（1024 宽零截断），条使用翠绿 */
+.b3-page .b3-channels .rd-barlist { grid-template-columns: max-content minmax(64px, 1fr) max-content; column-gap: var(--rd-space-3); }
 .b3-page .b3-channels .rd-barlist li { grid-column: 1 / -1; grid-template-columns: subgrid; }
+.b3-page .b3-channels .rd-barlist-label { overflow: visible; text-overflow: clip; white-space: nowrap; }
 .b3-page .b3-channels .rd-barlist-track { background: var(--rd-rail-bg); border-radius: var(--rd-r-pill); overflow: hidden; }
 .b3-page .b3-channels .rd-barlist-bar { background: var(--rd-emerald-bar); border-radius: var(--rd-r-pill); min-width: 4px; }
+
+/* 单结论与部分受保护文字列表（B3-03/04、B3-V07） */
+.b3-page .b3-single-note { margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink-2); }
+.b3-page .b3-single-note b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); font-variant-numeric: tabular-nums; }
+.b3-page .b3-channel-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.b3-page .b3-channel-list li { display: flex; align-items: baseline; justify-content: space-between; gap: var(--rd-space-3); padding: var(--rd-space-2) 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.b3-page .b3-channel-list li + li { border-top: 1px solid var(--rd-border); }
+.b3-page .b3-channel-name { color: var(--rd-ink); font-weight: var(--rd-weight-medium); white-space: nowrap; }
+.b3-page .b3-channel-val { color: var(--rd-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.b3-page .b3-channel-val[data-muted] { color: var(--rd-ink-zero); }
 
 /* 每日首购连不成线时：有数的那几天一行一个 */
 .b3-page .b3-daily-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: max-content max-content 1fr; gap: var(--rd-space-2) var(--rd-space-4); align-items: baseline; }

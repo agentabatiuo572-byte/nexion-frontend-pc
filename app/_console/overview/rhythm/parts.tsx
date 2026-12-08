@@ -8,7 +8,7 @@
 import type { ReactNode } from "react";
 import { Ban, CircleSlash, SlidersHorizontal, Users } from "lucide-react";
 import {
-  Change, Explain, Panel, RatioBar, ScaleBar, StageLine, StatusTag, Table, Td, Th, Tr,
+  Change, Explain, Fold, Panel, RatioBar, ScaleBar, StageLine, StatusTag, Table, Td, Th, Tr,
 } from "@/app/components/rd";
 import type { B4DistributionRow, B4PhaseOverview } from "@/lib/admin/b4-client";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -131,10 +131,20 @@ export function Distribution({ data, ranges, phase, phaseNames, toolbar }: { dat
   const filtered = phase !== "ALL";
   const top = data.phaseDistribution.reduce<B4DistributionRow | null>((best, row) => (!best || row.userCount > best.userCount ? row : best), null);
   const picked = filtered ? data.phaseDistribution.find((row) => row.phase === phase) : undefined;
+  const nonZeroPhases = data.phaseDistribution.filter((row) => row.userCount > 0);
+  const singleStageOnly = !byMonth && nonZeroPhases.length === 1;
   // 面板标题已写「注册时长」：条目里只写「第 N 个月」，句子里传「注册」（TX-40）。
   const ageText = (range?: Range, lead = "") => !range ? "不占月份" : range.to === totalMonths
     ? `${lead}第 ${range.from} 个月及以后`
     : range.from === range.to ? `${lead}第 ${range.from} 个月` : `${lead}第 ${range.from}–${range.to} 个月`;
+  const stageList = (
+    <ul className="rd-barlist b4-bars" aria-label="各运营阶段用户数">
+      {data.distribution.map((row) => (
+        <BarRow key={row.phase} row={row} total={total}
+          label={<span className="b4-bar-name"><b>{named(row.phase)}</b><span>{ageText(ranges.get(row.phase))}</span></span>} />
+      ))}
+    </ul>
+  );
   return (
     <Panel
       title={<span className="b4-c-t"><span className="b4-c-ic" aria-hidden><Users size={14} strokeWidth={1.9} /></span>用户按注册时长落在哪些阶段</span>}
@@ -149,20 +159,43 @@ export function Distribution({ data, ranges, phase, phaseNames, toolbar }: { dat
         {toolbar}
         {total === 0 ? (
           <div className="b4-dist-bay"><p className="b4-line">还没有注册用户，各阶段都是 0 人，暂时不能导出。</p></div>
-        ) : (
+        ) : singleStageOnly ? (() => {
+          const only = nonZeroPhases[0];
+          const zeroStages = Math.max(0, data.distribution.length - 1);
+          return (
+            <>
+              <div className="b4-dist-bay">
+                <p className="b4-line">
+                  全部 <b className="b4-strong">{total.toLocaleString()}</b> 人都在 <b>{named(only.phase)}</b>（{ageText(ranges.get(only.phase), "注册")}）
+                  {zeroStages > 0 && <>，其余 {zeroStages} 个阶段均为 0 人</>}
+                  {picked && picked.phase !== only.phase && <>；你选的 {named(picked.phase)} 当前为 0 人</>}。
+                </p>
+              </div>
+              <Fold inset title="各阶段明细" summary={`共 ${data.distribution.length} 个阶段 · ${zeroStages} 个阶段为 0`}>
+                {stageList}
+              </Fold>
+            </>
+          );
+        })() : (
           <>
             <p className="b4-line">
-              共 <b className="b4-strong">{total.toLocaleString()}</b> 人；{top && <>{top.phase} 最多（{ageText(ranges.get(top.phase), "注册")}），{top.userCount.toLocaleString()} 人，占 {share(top.userCount, total)}</>}
-              {picked && picked !== top && <>；你选的 {picked.phase} 有 {picked.userCount.toLocaleString()} 人，占 {share(picked.userCount, total)}</>}
+              共 <b className="b4-strong">{total.toLocaleString()}</b> 人；{top && <>{named(top.phase)} 人数最多（{ageText(ranges.get(top.phase), "注册")}）</>}
+              {picked && picked !== top && <>；当前聚焦查看 {named(picked.phase)}</>}。
             </p>
             <div className="b4-dist-bay">
               {byMonth ? (
                 <ul className="b4-groups" aria-label="各月份用户数，按阶段分组">
                   {data.filters.phaseOptions.map((group) => {
                     const rows = data.distribution.filter((row) => row.phase === group);
+                    const nonZeroMonths = rows.filter((row) => row.userCount > 0).length;
                     return (
                       <li key={group} className="b4-group" data-out={filtered && group !== phase ? "" : undefined}>
-                        <span className="b4-group-name">{named(group)}<span className="b4-muted">{rows.length ? ` · ${rows.reduce((sum, row) => sum + row.userCount, 0).toLocaleString()} 人` : " · 不占月份"}</span></span>
+                        <span className="b4-group-name">
+                          {named(group)}
+                          <span className="b4-muted">
+                            {rows.length === 0 ? " · 不占月份" : nonZeroMonths > 1 ? ` · ${rows.reduce((sum, row) => sum + row.userCount, 0).toLocaleString()} 人` : ""}
+                          </span>
+                        </span>
                         {rows.length > 0 && (
                           <ul className="rd-barlist b4-bars">
                             {rows.map((row) => (
@@ -175,14 +208,7 @@ export function Distribution({ data, ranges, phase, phaseNames, toolbar }: { dat
                     );
                   })}
                 </ul>
-              ) : (
-                <ul className="rd-barlist b4-bars" aria-label="各运营阶段用户数">
-                  {data.distribution.map((row) => (
-                    <BarRow key={row.phase} row={row} total={total}
-                      label={<span className="b4-bar-name"><b>{named(row.phase)}</b><span>{ageText(ranges.get(row.phase))}</span></span>} />
-                  ))}
-                </ul>
-              )}
+              ) : stageList}
             </div>
           </>
         )}

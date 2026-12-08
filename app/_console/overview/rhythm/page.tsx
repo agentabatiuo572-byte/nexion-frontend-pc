@@ -121,9 +121,9 @@ export default function RhythmPage() {
     <PageHeader
       pageId="B4"
       title="运营阶段状态"
-      summary="看当前运营阶段、用户分布和本月参数，只能查看。"
+      summary={<>看当前运营阶段、用户分布<span className="b4-nowrap">和本月参数，只能查看。</span></>}
       meta={<span className="rd-toolbar">
-        {data && <span className="b4-meta" title={`来源：${operatorCopyText(data.sourceStatement)}；打开页面、换查看方式或阶段、点刷新时重读阶段和人数，点进运营阶段设置会记一条操作记录。`}>
+        {data && <span className="b4-meta" title={`来源：${operatorCopyText(data.sourceStatement)}。更新：打开页面、换查看方式或阶段、点刷新时重读阶段和人数；钱的进出和预算只在打开页面时读一次，点刷新不重读。记录：读取阶段和人数、导出、点进运营阶段设置会记一条操作记录，不改数据；钱的进出和在新浏览器标签页打开不记。`}>
           <span>数据时间 <ListTime value={data.asOf} />（{businessZone().label}）</span>
         </span>}
         <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} loadingText="正在加载…" onClick={() => void reload()}>刷新</Button>
@@ -213,6 +213,7 @@ export default function RhythmPage() {
       <Fold title={`第 ${data.filters.month} 个月的重点参数`} open={leverOpen} onOpenChange={setLeverOpen}
         summary={`${data.monthLeverCombo.length} 项：${data.monthLeverCombo.map((lever) => lever.key).join("、")}`}>
         <div className="b4-lever">
+          <p className="b4-line">从这个月倍率大于 1 的加成、加强合规审查，以及提现、结算两项里，按顺序取前 3 项来提示。不是效果统计，也不代表这个月改过它们。</p>
           <label className="b4-lever-month">
             <span>看第几个月</span>
             <Select aria-label="查看月份" value={monthValue} onChange={(month) => setFilters((value) => ({ ...value, month }))}
@@ -231,7 +232,7 @@ export default function RhythmPage() {
         </div>
       </Fold>
 
-      {data.attributionLinks.some((item) => item.key === "H1" ? canJump : canCross(item.href)) && <nav className="rd-links" aria-label="相关页面" title="这几页只给链接，这页不算效果。打开运营阶段设置会记一条操作记录；其余直接打开。">
+      {data.attributionLinks.some((item) => item.key === "H1" ? canJump : canCross(item.href)) && <nav className="rd-links" aria-label="相关页面" title="这几页只给链接，这页不算效果。打开运营阶段设置会记一条操作记录；其余直接打开，最多带上选的阶段，不带这页的其他条件。">
         <span>相关页面</span>
         {data.attributionLinks.map((item) => (
           item.key === "H1" ? (

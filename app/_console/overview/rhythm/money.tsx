@@ -33,7 +33,10 @@ function RatioPanel({ data }: { data: B4GrowthFlowHistory }) {
   const latest = rows.at(-1)!;
   const ratio = data.currentRatio;
   const advice = ADVICE[data.suggestion] ?? { tone: "neutral" as StateTone, text: "" };
-  const drawable = rows.some((row) => row.ratio !== null);
+  const validRows = rows.filter((row) => row.ratio !== null);
+  const allZero = validRows.length > 0 && validRows.every((row) => row.ratio === 0);
+  const singleRow = validRows.length === 1 ? validRows[0] : null;
+  const drawable = validRows.length >= 2 && !allZero;
   return (
     <Panel data-testid="b3-growth-outflow-ratio"
       title={<span className="b4-c-t"><span className="b4-c-ic" aria-hidden><ArrowLeftRight size={14} strokeWidth={1.9} /></span>钱进得多还是出得多</span>}
@@ -41,14 +44,16 @@ function RatioPanel({ data }: { data: B4GrowthFlowHistory }) {
       sub={<span className="b4-chip">近 8 个业务月 · USDT</span>}
       explain={<>
         <p>比值 = 当月入金 ÷ 当月流出，用 USDT 原金额算。入金是充值、存入这类入账，流出是提现、出款和佣金；算全部用户，不只是新用户。</p>
-        <p>月份按业务日历分，和运营阶段的月份不是一回事。1.2 是固定的健康线。本月比值不低于健康线 1.2 时建议维持扩张，低于时建议切入收紧，算不出时保持现状。只是建议，不会自动改运营阶段设置。</p>
+        <p>月份按业务日历分，和运营阶段的月份不是一回事。1.2 是固定的健康线。当月没有流出时算不出比值，图上那个月断开。本月比值不低于健康线 1.2 时建议维持扩张，低于时建议切入收紧，算不出时保持现状。只是建议，不会自动改运营阶段设置。</p>
       </>}>
       <div className="b4-stack">
         <p className="b4-line">
-          {!drawable ? <>近 8 个业务月都没有流出，比值算不出来，不画图</> : ratio === null
-            ? <>{monthTick(latest.label)}还没有流出，算不出比值</>
-            : ratio === 1 ? <>{monthTick(latest.label)}进出持平：入金和流出一样多</>
-              : <>{monthTick(latest.label)}{ratio > 1 ? "进得多" : "出得多"}：入金是流出的 <b className="b4-strong">{ratio}</b> 倍</>}
+          {validRows.length === 0 ? <>近 8 个业务月都没有流出，比值算不出来，不画图</>
+            : allZero ? <>近 8 个业务月可计算的入金 ÷ 流出比值均为 0，暂不画走势；每月金额见下方</>
+              : singleRow ? <>近 8 个业务月只有 {monthTick(singleRow.label)} 有流出（比值 <b className="b4-strong">{singleRow.ratio}</b>），不足两个月，暂不画走势；每月金额见下方</>
+                : ratio === null ? <>{monthTick(latest.label)}还没有流出，算不出比值</>
+                  : ratio === 1 ? <>{monthTick(latest.label)}进出持平：入金和流出一样多</>
+                    : <>{monthTick(latest.label)}{ratio > 1 ? "进得多" : "出得多"}：入金是流出的 <b className="b4-strong">{ratio}</b> 倍</>}
         </p>
         <div className="b4-money-strip">
           <div className="b4-money-cell">
@@ -100,26 +105,40 @@ function RatioPanel({ data }: { data: B4GrowthFlowHistory }) {
   );
 }
 
+const BUDGET_EXPLAIN = "这里只有配好的本月预算，不是已经花掉的钱；已用金额暂时没有数据，算不出剩余。占比保留两位小数，加起来可能和 100% 差一点。";
+
 function BudgetPanel({ data }: { data: B4GrowthFlowHistory }) {
   const budget = data.budget;
   const missing = budget.missingKeys.map((key) => BUDGET_NAME[key.split(".").at(-1) ?? ""] ?? key);
+  const incomplete = budget.reason === "B4_OPERATION_BUDGET_SOURCE_INCOMPLETE";
   const reason = budget.reason === "B4_OPERATION_BUDGET_TOTAL_ZERO"
     ? "四类预算都是 0"
-    : budget.reason === "B4_OPERATION_BUDGET_SOURCE_INCOMPLETE" ? "本月预算没配齐，暂不显示" : "本月预算暂时不可用";
+    : incomplete ? "本月预算没配齐，暂不显示" : "本月预算暂时不可用";
   const detail = budget.reason === "B4_OPERATION_BUDGET_TOTAL_ZERO" ? "没有可分的预算。"
-    : budget.reason === "B4_OPERATION_BUDGET_SOURCE_INCOMPLETE" && missing.length ? `缺${missing.join("、")}。` : undefined;
+    : incomplete && missing.length ? `缺${missing.join("、")}。` : undefined;
+  const positiveRows = budget.rows.filter((row) => row.amountUsdt > 0);
+  const singleBudget = budget.available && positiveRows.length === 1 ? positiveRows[0] : null;
   return (
     <Panel data-testid="b6-monthly-budget-allocation"
-      title={<span className="b4-c-t"><span className="b4-c-ic" aria-hidden><PieChart size={14} strokeWidth={1.9} /></span>本月运营预算怎么分</span>}
-      sub={<span className="b4-chip">四类 · USDT</span>}>
+      title={<span className="b4-c-t" title={BUDGET_EXPLAIN}><span className="b4-c-ic" aria-hidden><PieChart size={14} strokeWidth={1.9} /></span>本月运营预算怎么分</span>}
+      sub={<span className="b4-budget-head">{incomplete && <StatusTag tone="warn">未配置</StatusTag>}<span className="b4-chip">四类 · USDT</span></span>}>
       {budget.available && budget.totalUsdt !== undefined ? (
         <div className="b4-bay b4-stack">
-          {usdt(budget.totalUsdt).length > 10 && <p className="b4-line">合计 <b className="b4-strong">{usdt(budget.totalUsdt)}</b> USDT</p>}
-          <Donut label="本月运营预算分配" center={usdt(budget.totalUsdt).length > 10 ? "4 类" : usdt(budget.totalUsdt)} centerLabel={usdt(budget.totalUsdt).length > 10 ? "合计见上" : "USDT"}
-          segments={budget.rows.map((row) => ({
-            key: row.key, label: BUDGET_NAME[row.key] ?? row.label, value: row.amountUsdt, slot: BUDGET_SLOT[row.key],
-            text: `${usdt(row.amountUsdt)} USDT`, share: `${row.sharePct}%`,
-          }))} />
+          {singleBudget ? (
+            <p className="b4-line">
+              本月运营预算全部配给 <b>{BUDGET_NAME[singleBudget.key] ?? singleBudget.label}</b>（<b className="b4-strong">{usdt(singleBudget.amountUsdt)}</b> USDT），其余 {budget.rows.length - 1} 类为 0。
+            </p>
+          ) : (
+            <>
+              {usdt(budget.totalUsdt).length > 10 && <p className="b4-line">合计 <b className="b4-strong">{usdt(budget.totalUsdt)}</b> USDT</p>}
+              <Donut label="本月运营预算分配" center={usdt(budget.totalUsdt).length > 10 ? "4 类" : usdt(budget.totalUsdt)} centerLabel={usdt(budget.totalUsdt).length > 10 ? "合计见上" : "USDT"}
+                segments={budget.rows.map((row) => ({
+                  key: row.key, label: BUDGET_NAME[row.key] ?? row.label, value: row.amountUsdt, slot: BUDGET_SLOT[row.key],
+                  text: `${usdt(row.amountUsdt)} USDT`, share: `${row.sharePct}%`,
+                }))} />
+            </>
+          )}
+          <p className="b4-line b4-muted">{BUDGET_EXPLAIN}</p>
         </div>
       ) : (
         <div className="b4-bay"><BlockState compact state="empty" title={reason} detail={detail} /></div>

@@ -72,13 +72,19 @@
 .b1-page .b1-eqb { display: inline-flex; align-items: center; justify-content: center; height: 20px; padding: 0 7px; border-radius: var(--rd-radius-tag); background: var(--rd-focal-eq-bg); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: 700; }
 .b1-page .b1-net-ft { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-2); padding-top: var(--rd-space-2); border-top: 1px solid var(--rd-focal-line); font-size: var(--rd-text-axis); color: var(--rd-ink-2); }
 
-/* ───── 中部两栏：兑付覆盖率 | 资金进出和提现 ───── */
-.b1-page .b1-mid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: var(--rd-section-gap); align-items: stretch; }
+/* ───── 中部两栏：兑付覆盖率 + 预测口径差额 | 资金进出和提现 ───── */
+.b1-page .b1-mid { display: grid; grid-template-columns: minmax(0, 1.32fr) minmax(0, 1fr); gap: var(--rd-section-gap); align-items: start; }
+.b1-page .b1-mid-left { display: flex; flex-direction: column; gap: var(--rd-section-gap); min-width: 0; }
 
-/* 覆盖率面板内部：阈值尺内舱 + 走势图内舱（均为 border: 0 浅底） */
+/* 覆盖率面板内部：大数字内舱（超刻度）/ 无底色刻度尺（刻度内）+ 走势图内舱 */
 .b1-page .b1-coverage { display: flex; flex-direction: column; gap: var(--rd-space-3); --rd-track-w: 100%; }
 .b1-page .b1-coverage .rd-meter { max-width: none; }
 .b1-page .b1-meter-bay { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.b1-page .b1-meter-plain { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: var(--rd-space-1) 0; }
+.b1-page .b1-cov-top { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: var(--rd-space-2) var(--rd-space-4); }
+.b1-page .b1-cov-lines { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-4); padding-top: var(--rd-space-2); border-top: 1px dashed var(--rd-border); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+.b1-page .b1-cov-lines b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
+.b1-page .b1-num[data-tone="warn"] { color: var(--rd-amber); }
 .b1-page .b1-distance { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-2); font-variant-numeric: tabular-nums; }
 .b1-page .b1-distance[data-tone="danger"] { color: var(--rd-rose); font-weight: var(--rd-weight-semibold); }
 .b1-page .b1-distance[data-tone="warn"] { color: var(--rd-amber); font-weight: var(--rd-weight-semibold); }
@@ -121,6 +127,8 @@
 
 /* ───── 九类应付款表 ───── */
 .b1-page .b1-liabilities { width: 100%; }
+.b1-page .b1-single-liab { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--rd-space-2) var(--rd-space-4); }
+.b1-page .b1-single-liab .rd-note { margin: 0; }
 
 /* ───── 差额走势：满宽图舱 + 纵轴留宽避免 -100,000 贴线 ───── */
 .b1-page .b1-window-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--rd-space-2) var(--rd-space-4); }

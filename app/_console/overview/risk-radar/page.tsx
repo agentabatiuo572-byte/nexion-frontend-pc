@@ -899,13 +899,13 @@ export default function RiskRadarPage() {
       风险提醒：五项都正常
     </Conclusion>
   )) : first.level === "danger" ? (
-    <Conclusion state="danger" lead hint={<>{others.length ? `另有 ${others.length} 项要注意：${others.map((item) => item.name).join("、")}。` : "在下面卡片里点按钮去处理。"}{inboxHint}</>}>
-      风险告警：{first.headline}
+    <Conclusion state="danger" lead hint={<>{others.length ? `另有 ${others.length} 项要注意：${others.map((item) => item.name).join("、")}。` : `详情与处理入口见下方「${first.name}」卡片。`}{inboxHint}</>}>
+      风险告警：{first.nature}
     </Conclusion>
   ) : issues.length === 1 ? (
-    <Conclusion state="warn" hint={`在下面卡片里点按钮去处理。${inboxHint}`}>风险提醒：{first.headline}</Conclusion>
+    <Conclusion state="warn" hint={`详情与处理入口见下方「${first.name}」卡片。${inboxHint}`}>风险提醒：{first.nature}</Conclusion>
   ) : (
-    <Conclusion state="warn" hint={`先看${first.name}。${inboxHint}`}>风险提醒：<b>{issues.length}</b> 项要注意，{issues.map((item) => item.name).join("、")}</Conclusion>
+    <Conclusion state="warn" hint={`先看${first.name}。${inboxHint}`}>风险提醒：多项风险需要注意（{issues.map((item) => item.name).join("、")}）</Conclusion>
   );
 
   const refreshAll = () => {
@@ -924,10 +924,12 @@ export default function RiskRadarPage() {
       <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={refreshAll}>刷新</Button>
     </span>
   );
+  // 当「业务开关」卡片/条目已提供「去紧急停用开关 →」时，页头不再重复放置同一按钮（look F8）；未加载或无分诊权限时保留页头直达入口。
+  const showHeaderKillSwitch = !data || !canTriageDimension("kill-switches");
   const headerActions = (
     <>
       {canReadSubscription && <Button icon={<BellRing size={14} aria-hidden />} onClick={() => { const saved = pendingWrites.find(record => record.fingerprint === SUBSCRIPTION_SLOT); if (saved) { recoverWrite(saved); return; } setSubscriptionOriginal(null); setSubscriptionSaveError(""); setSubscriptionOpen(true); }}>告警订阅</Button>}
-      {killSwitchLink}
+      {showHeaderKillSwitch && killSwitchLink}
     </>
   );
   const readOnly = !canThreshold && !canSubscribe && !canTriage ? READ_ONLY : undefined;
@@ -976,7 +978,7 @@ export default function RiskRadarPage() {
     status: query.handlingStatus ?? "",
     window: query.startAt ? "fixed" : "rolling",
     windowOptions: [
-      { value: "rolling", label: "近 7 天" },
+      { value: "rolling", label: "近 7×24 小时" },
       ...(query.startAt && query.endAt ? [{ value: "fixed", label: `${stamp(query.startAt)} — ${stamp(query.endAt)}（${businessZone().label}）` }] : []),
     ],
     onCategory: value => replaceSignalQuery({ category: isSignalCategory(value) ? value : null, signalType: null, page: 1 }),
@@ -1011,6 +1013,8 @@ export default function RiskRadarPage() {
       target?.scrollIntoView({ block: "start" });
     }
   };
+  const bothSignalsEmpty = categories.state === "ready" && categories.rows.length === 0 && !categories.stale
+    && listState.state === "ready" && listState.rows.length === 0 && !listState.stale && !listFilters.canClear;
   const returnTo = signalReturnTo(query, fromHome);
   const detailUser = detail.data?.userNo;
   const userHref = detailUser && canCross("/users/search", "user_c1hub_read")
@@ -1053,7 +1057,7 @@ export default function RiskRadarPage() {
             title={<span className="b5-c-t"><span className="b5-c-ic" aria-hidden><ShieldCheck size={14} strokeWidth={1.9} /></span>{issues.length ? "其余各项" : "五项风险"}</span>}
             sub={<span className="b5-sub-chip">{quiet.length} 项没有报警</span>}
             explainLabel="分诊记录说明"
-            explain="点「去…」会先记一条分诊记录（谁、什么时候、从哪一项进去），再打开对应页面；不改任何业务数据。"
+            explain="点「去…」会先记一条分诊记录（谁、什么时候、从哪一项进去），再打开对应页面；没记上就留在这页，重新点一次；不改任何业务数据。"
             className="b5-quiet">
             <ul className="b5-quiet-list">
               {quiet.map((item) => <QuietRow key={item.key} item={item} actions={actionsFor(item, false)} extra={item.key === "bankrun" ? approvalTag : undefined} />)}
@@ -1061,7 +1065,7 @@ export default function RiskRadarPage() {
           </Panel>
         )}
 
-        <div className="rd-split" data-even="">
+        <div className="rd-split b5-trends-split" data-even="">
           <PressureTrend data={data} />
           <AlertDistribution data={data} />
         </div>
@@ -1076,16 +1080,17 @@ export default function RiskRadarPage() {
           <div {...tabIds.panel(tab)} className="rd-tab-pane">
             {tab === "signals" ? (
               <div className="b5-signals-pane">
-                <RiskCategoryPanel data={categories} selectedKey={selectedCategory} onSelect={selectCategory} onRetry={() => void loadCategories()} />
+                {!bothSignalsEmpty && <RiskCategoryPanel data={categories} selectedKey={selectedCategory} onSelect={selectCategory} onRetry={() => void loadCategories()} />}
                 <SignalList data={listState} filters={listFilters} page={listPage} onRetry={() => void list.reload()}
+                  emptyDefault={bothSignalsEmpty ? "当前没有待处理风险，近 7×24 小时也没有风险信号。新的风险信号记下后会出现在这里。" : undefined}
                   table={{ canTriage, handlingHint: listHandlingHint, actionBlocked: listActionBlock, triageBlocked: listTriageBlock, pendingSignalNos, updating: updatingSignal, reach: canCross, canTriageTarget, selected: openSignal, onOpen: list.loading ? undefined : openDetail,
                     onTriage: queueTriage, triageState, onStatus: openSignalStatus }} />
               </div>
             ) : (
               <Panel flush data-capability="b5-subscriber-inbox">
                 <TabNote label="站内告警的范围" explain="只列发给你的站内告警，最多 100 条，不分页。确认已读只记录你看过，不改信号的处理进度。">
-                  {/* 读取失败已由下面的失败卡写标题和原因，这里只写范围，不再写一遍「读取失败」（DT-12）。 */}
-                  {!inboxReadAt ? inboxError ? "发给你的站内告警" : "正在加载…" : `发给你的 ${inbox.length} 条 · ${unacked} 条没确认`}
+                  {/* 读取失败已由下面的失败卡写标题和原因，这里只写范围，不再写一遍「读取失败」（DT-12）；未确认数已在页签显示，不重复（B5-03）。 */}
+                  {!inboxReadAt ? inboxError ? "发给你的站内告警" : "正在加载…" : `共发给你 ${inbox.length} 条站内告警（最多 100 条，不分页）`}
                 </TabNote>
                 {inboxError && inboxReadAt && <StaleNotice stale={{ at: inboxReadAt, auto: false }} onRetry={() => setInboxReload(value => value + 1)} />}
                 <InboxTable state={inboxReadAt ? "ready" : inboxError ? "error" : "loading"} items={inbox} error={inboxError}

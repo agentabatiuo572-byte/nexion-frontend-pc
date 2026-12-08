@@ -33,6 +33,12 @@
 
 .rhythmpage .b4-stage-main { display: flex; flex-direction: column; justify-content: space-between; gap: var(--rd-space-3); min-width: 0; }
 .rhythmpage .b4-timeline-bay { display: flex; flex-direction: column; gap: var(--rd-space-3); padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); --rd-gfx-surface: var(--rd-surface-subtle); }
+.rhythmpage .b4-timeline-bay .rd-stageline-scroll { overflow-x: visible; margin: 0; padding: 0; background: none; }
+.rhythmpage .b4-timeline-bay .rd-stageline { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); column-gap: var(--rd-space-3); row-gap: var(--rd-space-3); min-width: 0; }
+.rhythmpage .b4-timeline-bay .rd-stage { flex: initial; min-width: 0; padding-right: 0; }
+.rhythmpage .b4-timeline-bay .rd-stage:not(:last-child) > .rd-stage-node::after { margin: 0 calc(-1 * var(--rd-space-3)) 0 4px; }
+.rhythmpage .b4-timeline-bay .rd-stage-label { flex-wrap: wrap; gap: 4px 6px; white-space: normal; }
+.rhythmpage .b4-timeline-bay .rd-stage-sub { white-space: normal; }
 .rhythmpage .b4-bay-title { font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
 .rhythmpage .b4-stage-note { margin: 0; font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
 
@@ -55,8 +61,12 @@
 .rhythmpage .b4-dist { container-type: inline-size; }
 .rhythmpage .b4-dist-body { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
 .rhythmpage .b4-dist-bay { padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
-.rhythmpage .b4-bars { --rd-track-w: 1fr; }
-.rhythmpage .b4-bars li { grid-template-columns: minmax(170px, 230px) minmax(120px, 1fr) minmax(124px, max-content); }
+.rhythmpage .b4-bars { --rd-track-w: 1fr; max-width: 760px; }
+.rhythmpage .b4-bars li { grid-template-columns: minmax(168px, 224px) minmax(96px, 1fr) minmax(118px, max-content); }
+@container (min-width: 980px) {
+  .rhythmpage .b4-dist-bay > .b4-bars,
+  .rhythmpage .b4-dist .rd-fold .b4-bars { display: grid; grid-template-columns: repeat(2, minmax(0, 560px)); column-gap: var(--rd-space-6); row-gap: var(--rd-space-2); max-width: none; }
+}
 .rhythmpage .b4-bar-name { display: inline-flex; align-items: baseline; gap: var(--rd-space-2); min-width: 0; }
 .rhythmpage .b4-bar-name b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
 .rhythmpage .b4-bar-name span { color: var(--rd-ink-3); font-size: var(--rd-text-axis); white-space: nowrap; }
@@ -72,8 +82,8 @@
 .rhythmpage .b4-bars li[data-out] .b4-bar-name b,
 .rhythmpage .b4-bars li[data-out] .rd-barlist-text { color: var(--rd-ink-3); }
 
-/* 按月：按阶段分组，宽时两列 */
-.rhythmpage .b4-groups { list-style: none; margin: 0; padding: 0; column-gap: var(--rd-space-7); }
+/* 按月：按阶段分组，宽时两列且限制最大宽度（避免宽屏长条拉断视觉，DT-05） */
+.rhythmpage .b4-groups { list-style: none; margin: 0; padding: 0; column-gap: var(--rd-space-7); max-width: 1200px; }
 .rhythmpage .b4-group { break-inside: avoid; display: flex; flex-direction: column; gap: var(--rd-space-2); padding-bottom: var(--rd-space-4); }
 .rhythmpage .b4-group-name { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
 .rhythmpage .b4-group[data-out] .b4-group-name { color: var(--rd-ink-3); }
@@ -99,7 +109,8 @@
 .rhythmpage .b4-retired-inline { display: none; }
 
 /* ───── 钱的进出和预算两栏 ───── */
-.rhythmpage .b4-money-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-section-gap); align-items: stretch; }
+.rhythmpage .b4-money-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-section-gap); align-items: start; }
+.rhythmpage .b4-budget-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
 .rhythmpage .b4-money-strip { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); overflow: hidden; }
 .rhythmpage .b4-money-cell { position: relative; display: flex; flex-direction: column; gap: 2px; padding: var(--rd-space-3) var(--rd-space-4); min-width: 0; }
 .rhythmpage .b4-money-cell + .b4-money-cell::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 1px; background: var(--rd-border); }
@@ -125,6 +136,10 @@
 .rhythmpage .b4-lever-key { justify-self: start; padding: 2px var(--rd-space-2); border-radius: var(--rd-radius-tag); background: var(--rd-surface); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: var(--rd-weight-semibold); }
 .rhythmpage .b4-lever-list b { font-weight: var(--rd-weight-semibold); color: var(--rd-ink); font-variant-numeric: tabular-nums; }
 
+@media (max-width: 1360px) {
+  .rhythmpage .b4-timeline-bay .rd-stageline { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rhythmpage .b4-timeline-bay .rd-stage:nth-child(3n) > .rd-stage-node::after { display: none; }
+}
 @media (max-width: 1180px) {
   .rhythmpage .b4-hero,
   .rhythmpage .b4-money-grid { grid-template-columns: minmax(0, 1fr); }
@@ -135,6 +150,9 @@
   .rhythmpage .b4-dials th:nth-child(4), .rhythmpage .b4-dials td:nth-child(4) { width: 34%; }
 }
 @media (max-width: 720px) {
+  .rhythmpage .b4-timeline-bay .rd-stageline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rhythmpage .b4-timeline-bay .rd-stage:nth-child(3n) > .rd-stage-node::after { display: block; }
+  .rhythmpage .b4-timeline-bay .rd-stage:nth-child(2n) > .rd-stage-node::after { display: none; }
   .rhythmpage .b4-stage-strip,
   .rhythmpage .b4-money-strip { grid-template-columns: minmax(0, 1fr); }
   .rhythmpage .b4-stage-strip > div + div::before,

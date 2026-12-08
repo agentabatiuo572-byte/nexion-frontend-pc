@@ -14,7 +14,7 @@ import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { amountText } from "@/lib/admin/treasury-amount";
 import { b5AmountDigits, b5AmountText } from "@/lib/admin/b5-money";
-import { fmtConfigPct, fmtNum } from "@/lib/format";
+import { amountDisplay, fmtConfigPct, fmtNum } from "@/lib/format";
 
 export type DimensionKey = "bankrun" | "abnormal-accounts" | "withdraw-backlog" | "kill-switches" | "coverage";
 type Level = "danger" | "warn" | "ok" | "neutral";
@@ -26,8 +26,9 @@ const LEVEL_RANK: Record<Level, number> = { danger: 0, warn: 1, neutral: 2, ok: 
 export const GATE_NAMES: Record<string, string> = { withdraw: "提现开关", trial: "试用开关", exchange: "兑换开关", genesis: "创世节点开关", staking: "质押开关" };
 const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Layers, genesis: Gem, exchange: ArrowLeftRight, trial: Ticket };
 
-/** 接口给的比率不舍入：0.5234 写 52.34%。 */
-export const ratioPct = (ratio: number) => fmtConfigPct(ratio * 100);
+/** 接口给的比率不舍入，大数加千分位（DT-14）：0.5234 写 52.34%，10981.9 写 10,981.9%。 */
+const groupedPct = (pct: number) => `${amountDisplay(Number(pct.toFixed(6)))}%`;
+export const ratioPct = (ratio: number) => groupedPct(ratio * 100);
 const usdt = (value: number) => `${amountText(value)} USDT`;
 
 interface Dimension {
@@ -35,7 +36,9 @@ interface Dimension {
   name: string;
   icon: LucideIcon;
   level: Level;
-  /** 结论句和卡片标题下的一句话：数字和线的对照，数字包在 <b> 里。 */
+  /** 顶部结论句写性质或去向，不重复下方卡片里的数字（B5-03、look F8）。 */
+  nature: string;
+  /** 卡片标题下的一句话：数字和线的对照，数字包在 <b> 里。 */
   headline: ReactNode;
   /** 正常时收成一行写的值。 */
   quiet: ReactNode;
@@ -68,17 +71,27 @@ function bankrunDimension(data: B5Radar): Dimension {
     ? <StatusTag tone="warn">{b.pressureCalculable ? "到提醒线" : "没有流入"}</StatusTag>
     : b.pressureCalculable ? null : <StatusTag tone="neutral">没有流入</StatusTag>;
   const facts = (
-    <Facts>
-      <Fact k="近 24 小时提现">{usdt(b.ratioWithdraw24hUsdt)}</Fact>
-      <Fact k="可用储备">{usdt(b.ratioReserveUsdt)}</Fact>
-      <Fact k="出金压力">{pressureText} <span className="b5-muted">· 提醒线 70%</span> {pressureTag}</Fact>
-    </Facts>
+    <div className="b5-stack">
+      <Facts>
+        <Fact k="近 24 小时提现">{usdt(b.ratioWithdraw24hUsdt)}</Fact>
+        <Fact k="可用储备">{usdt(b.ratioReserveUsdt)}</Fact>
+        <Fact k="出金压力">{pressureText} <span className="b5-muted">· 提醒线 70%</span> {pressureTag}</Fact>
+      </Facts>
+      {(b.light === "red" || b.light === "yellow") && (
+        <p className="b5-caption">黄线、红线和「紧急停用开关」共用（那边叫挤兑红线）；到红线那边会自动暂停提现，可能晚于这页。</p>
+      )}
+    </div>
   );
   return {
     key: "bankrun",
     name: "提现压力",
     icon: Gauge,
     level,
+    nature: b.light === "red"
+      ? "提现压力已达红线，需立即排查提现与储备"
+      : b.light === "yellow"
+        ? "提现压力已达黄线，需留意提现节奏"
+        : "出金压力达到提醒线，需留意资金流入流出",
     headline,
     zero: b.ratio24h === 0,
     quiet: b.ratio24h === null ? "无法计算" : noReserve && b.ratio24h === 0 ? <>0% <span className="b5-muted">· 没有提现，可用储备也是 0</span></>
@@ -89,7 +102,7 @@ function bankrunDimension(data: B5Radar): Dimension {
           marks={[{ key: "yellow", text: `黄线 ${yellow}`, value: b.yellowPct, tone: "warn" }, { key: "red", text: `红线 ${red}`, value: b.redPct, tone: "danger" }]} />
       }>{facts}</Figure>
     ),
-    explainText: "提现压力 = 近 24 小时提现申请 ÷ 可用储备（只算 USDT，含已拒/失败/取消）。可用储备为 0 时无提现记 0%，有提现记 100%。黄线、红线和「紧急停用开关」共用。出金压力 =（提现出金 + 佣金）÷ 近 24 小时全部流入，70% 为固定提醒线。",
+    explainText: "提现压力 = 近 24 小时提现申请 ÷ 可用储备，只算 USDT。提现申请含后来被拒、失败、取消的单。可用储备是 0 时，没有提现记 0%，有提现记 100%。可用储备和兑付覆盖率用的是同一个数。黄线、红线和「紧急停用开关」共用（那边叫挤兑红线），改这里那边跟着变。两边看同一个提现压力，到红线那边自动暂停提现，可能晚于这页。出金压力 =（提现出金 + 佣金）÷ 近 24 小时全部流入，70% 是固定提醒线，只提醒。",
   };
 }
 
@@ -102,6 +115,7 @@ function abnormalDimension(data: B5Radar): Dimension {
     icon: UserX,
     // 和今日概览同一个比较：大于 0 就要注意（B0 风险与开关）。
     level: a.count > 0 ? "warn" : "ok",
+    nature: "发现异常账户，请到多账户风险排查核实",
     headline: a.count > 0 ? <>异常账户 <b>{fmtNum(a.count)}</b> 个，最多的是「{operatorCopyText(rows[0].label)}」</> : <>没有异常账户</>,
     zero: a.count === 0,
     quiet: a.count > 0 ? `${fmtNum(a.count)} 个` : "0 个",
@@ -120,6 +134,7 @@ function backlogDimension(data: B5Radar): Dimension {
     name: "提现积压",
     icon: Hourglass,
     level: w.light === "yellow" ? "warn" : "ok",
+    nature: "存在超时未处理完的提现，请到提现审核跟进",
     headline: w.overSlaCount > 0 ? <><b>{fmtNum(w.overSlaCount)}</b> 单提现超过 {w.slaHours} 小时还没处理完</>
       : w.totalCount > 0 ? <>积压 {fmtNum(w.totalCount)} 单，都没超过 {w.slaHours} 小时</> : <>没有积压的提现</>,
     zero: w.totalCount === 0,
@@ -145,7 +160,7 @@ function backlogDimension(data: B5Radar): Dimension {
         </div>
       </div>
     ),
-    explainText: `还没结束的提现分三段：待放行、已放行、处理中。从提交起超过 ${w.slaHours} 小时算超时，有超时的标注意。单数和超时含全部币种；金额只加 USDT 原金额不取整。`,
+    explainText: `还没结束的提现分三段：待放行（已提交、待审核、冷却中、延迟复查、冻结）、已放行（等打款）、处理中。从提交起超过 ${w.slaHours} 小时算超时，有超时的就标注意。单数和超时含全部币种；金额只加 USDT 的单，按原金额不取整，别的币种不换算、不计入。所以金额和单数不是同一批单。`,
   };
 }
 
@@ -159,6 +174,7 @@ function switchesDimension(data: B5Radar): Dimension {
     icon: Power,
     // 和紧急停用开关、今日概览同一个画法：已关停是橙色，暂不可用不计数。
     level: closed.length > 0 ? "warn" : "ok",
+    nature: "有业务开关处于关停状态，请核对是否需要恢复",
     headline: closed.length > 0
       ? <><b>{closed.length}</b> 个业务已关停：{closed.map((gate) => GATE_NAMES[gate.key]).join("、")}</>
       : <>{available.length} 个业务都在线</>,
@@ -181,7 +197,7 @@ function switchesDimension(data: B5Radar): Dimension {
         })}
       </ul>
     ),
-    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到紧急停用开关页办。开关还没设置过时系统按关闭处理，也写已关停。地区限制到「地区访问限制」看。",
+    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到紧急停用开关页办。开关还没设置过时系统按关闭处理，也写已关停；设置有误时这页会读不出来。地区限制不在这里，到「地区访问限制」看。",
   };
 }
 
@@ -190,7 +206,7 @@ function coverageDimension(data: B5Radar): Dimension {
   const red = fmtConfigPct(c.redlinePct);
   const healthy = fmtConfigPct(c.healthyPct);
   const level: Level = c.light === "red" ? "danger" : c.light === "yellow" ? "warn" : c.light === "green" ? "ok" : "neutral";
-  const ratio = c.ratio === null ? null : fmtConfigPct(c.ratio);
+  const ratio = c.ratio === null ? null : groupedPct(c.ratio);
   const facts = (
     <Facts>
       <Fact k="储备">{c.ratioReserveUsdtText === undefined ? usdt(c.ratioReserveUsdt) : `${b5AmountText(c.ratioReserveUsdtText, b5AmountDigits([c.ratioReserveUsdtText]))} ${c.unit ?? "USDT"}`}</Fact>
@@ -202,6 +218,7 @@ function coverageDimension(data: B5Radar): Dimension {
     name: "兑付覆盖率",
     icon: Scale,
     level,
+    nature: c.light === "red" ? "兑付覆盖率低于红线，请立即核对资金储备" : "兑付覆盖率低于健康线，需留意储备充足度",
     headline: c.ratio === null ? <>目前没有应付款，不用算覆盖率</>
       // 红灯用的是后端的精确判断：显示的比率四舍五入后可能和红线一样，这时写明是按精确值。
       : c.light === "red" ? c.ratio >= c.redlinePct ? <>兑付覆盖率 <b>{ratio}</b>，按精确值已低于红线 {red}</> : <>兑付覆盖率 <b>{ratio}</b>，低于红线 {red}</>
@@ -252,19 +269,23 @@ export function IssueCard({ item, actions, extra }: { item: BuiltDimension; acti
   );
 }
 
-/** 正常和不用算的项：一项一行，名称、值、状态、入口。 */
+/** 正常和不用算的项：一项一格，名称、状态、读数与入口紧凑排布（DT-05）。 */
 export function QuietRow({ item, actions, extra }: { item: BuiltDimension; actions: ReactNode; extra?: ReactNode }) {
   const Icon = item.icon;
   return (
     <li className="b5-quiet-row" id={`b5-dim-${item.key}`}>
-      <span className="b5-quiet-ic" aria-hidden><Icon size={15} strokeWidth={1.85} /></span>
-      <span className="b5-quiet-name" title={item.explainText}>{item.name}</span>
+      <div className="b5-quiet-top">
+        <span className="b5-quiet-title">
+          <span className="b5-quiet-ic" aria-hidden><Icon size={15} strokeWidth={1.85} /></span>
+          <span className="b5-quiet-name" title={item.explainText}>{item.name}</span>
+        </span>
+        <span className="b5-quiet-state">
+          <StatusTag tone={TAG_TONE[item.level]} icon={TAG_ICON[item.level]}>{item.level === "neutral" && item.key === "coverage" ? "不用算" : LEVEL_TAG[item.level]}</StatusTag>
+          {extra}
+        </span>
+      </div>
       <span className="b5-quiet-value" data-zero={item.zero ? "" : undefined}>{item.quiet}</span>
-      <span className="b5-quiet-state">
-        <StatusTag tone={TAG_TONE[item.level]} icon={TAG_ICON[item.level]}>{item.level === "neutral" && item.key === "coverage" ? "不用算" : LEVEL_TAG[item.level]}</StatusTag>
-        {extra}
-      </span>
-      <span className="b5-quiet-actions">{actions}</span>
+      {actions && <span className="b5-quiet-actions">{actions}</span>}
     </li>
   );
 }

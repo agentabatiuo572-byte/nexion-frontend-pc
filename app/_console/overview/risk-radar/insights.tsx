@@ -8,7 +8,7 @@
 import Link from "next/link";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { AlertTriangle, CalendarRange, CircleDashed, CircleDot, Clock3, Info, ShieldAlert, ShieldCheck, TrendingUp, type LucideIcon } from "lucide-react";
+import { AlertTriangle, CalendarRange, CircleDashed, CircleDot, Clock3, Info, ShieldAlert, TrendingUp, type LucideIcon } from "lucide-react";
 import {
   ListTime,
   BlockState, Button, Cell, ColumnChart, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, Panel, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, TrendLines,
@@ -191,9 +191,24 @@ export function PressureTrend({ data }: { data: B5Radar }) {
   const values = history.map((row) => (row.ratio === null ? null : row.ratio * 100));
   const { latestPct: latest, previousComparablePct: previous } = summarizePressureHistory(history, data.bankrun.pressureRatio);
   const gaps = values.some((value) => value === null);
-  const allEmpty = values.every((value) => value === null);
+  const validRows = history.filter((row) => row.ratio !== null);
+  const allEmpty = validRows.length === 0;
+  const allZero = validRows.length > 0 && validRows.every((row) => row.ratio === 0);
+  const singleRow = validRows.length === 1 ? validRows[0] : null;
   const direction = latest === null || previous === null ? null : latest > previous ? "在涨" : latest < previous ? "在落" : "持平";
   const pct = (value: number) => fmtConfigPct(Number(value.toFixed(2)));
+  const dailyDetails = (
+    <Fold inset title="每日出金压力" summary={allZero ? `近 ${history.length} 个业务日均为 0%` : `${validRows.length} 个业务日可计算`}>
+      <ul className="b5-pressure-days" aria-label="近 8 个业务日出金压力">
+        {history.map((row) => (
+          <li key={row.label}>
+            <span>{dayTick(row.label)}</span>
+            <b>{row.ratio === null ? "—" : pct(row.ratio * 100)}</b>
+          </li>
+        ))}
+      </ul>
+    </Fold>
+  );
   return (
     <Panel data-testid="b1-withdraw-pressure-trend"
       title={<span className="b5-c-t"><span className="b5-c-ic" aria-hidden><TrendingUp size={14} strokeWidth={1.9} /></span>出金压力走势</span>}
@@ -204,8 +219,16 @@ export function PressureTrend({ data }: { data: B5Radar }) {
         <p>70% 是固定提醒线，只提醒，不自动处理。当天没有流入就算不出来，线在那里断开。</p>
       </>}>
       {allEmpty ? (
-        <div className="b5-empty-bay">
-          <p className="b5-line">近 8 个业务日都没有流入，出金压力算不出来。</p>
+        <p className="b5-line">近 8 个业务日都没有流入，出金压力算不出来。</p>
+      ) : allZero ? (
+        <div className="b5-stack">
+          <p className="b5-line">近 8 个业务日出金压力都是 <b>0%</b>（远低于 70% 提醒线），暂不画走势。</p>
+          {dailyDetails}
+        </div>
+      ) : singleRow ? (
+        <div className="b5-stack">
+          <p className="b5-line">近 8 个业务日只有 {dayTick(singleRow.label)} 有可计算数据（<b>{pct(singleRow.ratio! * 100)}</b>），不足两天，暂不画走势。</p>
+          {dailyDetails}
         </div>
       ) : (
         <div className="b5-stack">
@@ -238,13 +261,10 @@ export function AlertDistribution({ data }: { data: B5Radar }) {
       title={<span className="b5-c-t" title="近 7 个业务日产生的全部风险信号，按级别和日期统计，已处理、已解决的也算在内。"><span className="b5-c-ic" aria-hidden><CalendarRange size={14} strokeWidth={1.9} /></span>告警分布</span>}
       sub={<span className="b5-sub-chip">近 7 个业务日 · 共 {fmtNum(total)} 条</span>}>
       {total === 0 ? (
-        <div className="b5-empty-bay">
-          <span className="b5-empty-ic" aria-hidden><ShieldCheck size={18} strokeWidth={1.8} /></span>
-          <p className="b5-line">近 7 个业务日没有风险信号。</p>
-        </div>
+        <p className="b5-line">近 7 个业务日没有风险信号。</p>
       ) : (
         <div className="b5-stack">
-          <p className="b5-line b5-lead-line">最多的是「{SEVERITY[top.level].text}」，<b className="b5-strong">{fmtNum(top.count)}</b> 条</p>
+          <p className="b5-line b5-lead-line">最多的是「{SEVERITY[top.level].text}」级别告警</p>
           <div className="b5-chart-bay b5-dist-bay">
             <StatusDistributionBar label="告警按级别分布" segments={data.alertSeverity.map((row) => ({
               key: row.level, label: SEVERITY[row.level].text, value: row.count, text: `${fmtNum(row.count)} 条`, tone: SEVERITY_SEGMENT_TONE[row.level],
@@ -342,7 +362,7 @@ export function SignalsTable({ alerts, showBlocked = false, singleStatus = false
             {showBlocked && <Th><span title="系统在哪一步拦下了这次篡改。没记下入口的写「未记录」，人工登记、没经过拦截的写「—」。">被拦入口</span></Th>}
             <Th>记录时间（{businessZone().label}）</Th>
             <Th>
-              <span title="能记分诊的链接，点一下先记一条分诊记录再打开；按住 Ctrl／Cmd 或中键点在新标签打开，不记分诊。账户冻结、拒付追回有差额、其他风险信号没有对应排查页。">
+              <span title="能记分诊的链接，点一下先记一条分诊记录再打开；没记上就留在这页，重新点一次。按住 Ctrl／Cmd 或用中键点，在新标签打开，不记分诊。账户冻结、拒付追回有差额、其他风险信号没有对应的排查页，这一格留空。">
                 去处理
               </span>
             </Th>
