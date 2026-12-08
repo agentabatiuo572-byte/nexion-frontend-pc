@@ -3251,7 +3251,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           {
             key: "all",
             label: "待审批",
-            dot: "progress",
+            dot: "neutral",
             value: pendingCount,
             unit: main ? "条" : undefined,
             sub: mineCount > 0 ? `其中你发起的 ${mineCount} 条` : undefined,
@@ -3262,8 +3262,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           {
             key: "sos",
             label: "应急",
-            dot: "danger",
-            tone: "danger",
+            dot: "neutral",
             value: main ? pendingQueue.filter(w => w.sos).length : "—",
             unit: main ? "条" : undefined,
             explain: { label: "应急的说明", content: "紧急停用的恢复申请和应急预案执行，排在最前。" },
@@ -3274,8 +3273,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           {
             key: "fund",
             label: "资金类",
-            dot: "warn",
-            tone: "warn",
+            dot: "neutral",
             value: main ? pendingQueue.filter(w => w.type === "fund").length : "—",
             unit: main ? "条" : undefined,
             explain: { label: "资金类的说明", content: "会改变用户资金、提现或平台账目的审批单。" },

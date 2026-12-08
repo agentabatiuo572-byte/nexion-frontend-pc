@@ -4,7 +4,6 @@ import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { KeyRound, LogOut, PencilLine, RefreshCw, ShieldCheck, ShieldUser, UserCog, UserMinus, UserPlus, Headset, UsersRound, LockKeyhole, Clock3 } from "lucide-react";
 import { BlockState, Button, Cell, Check, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Change, Field, FieldWarning, Fold, Input, ListBand, MoreMenu, Notice, PageHeader, Pager, Panel, Select, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, Tr, type MoreMenuItem } from "@/app/components/rd";
 import { readAdminSessionBaseline } from "@/lib/admin/session-baseline";
@@ -12,6 +11,7 @@ import { businessClock, businessStamp, businessZone } from "@/lib/admin/business
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { ProposeSpec } from "@/lib/admin/propose-or-execute";
 import { roleLabel, canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { useReach } from "@/lib/nav/use-reach";
 import { fetchA2ProposalByKey, isA2OutcomeUncertainError, type A2OperationRow } from "@/lib/admin/a2-client";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { a1PendingCommands, a1Recovery, a1IntentSlot, a1IntentAuthority, queryA1DirectReceipt, sendA1Pending, type A1Intent, type A1Pending, type A1Request, type A1Snapshot } from "@/lib/admin/a1-pending";
@@ -116,7 +116,7 @@ function forceLogoutRole(role: string | undefined | null) {
 }
 
 export function A1Accounts({ ctx }: { ctx: ACtx }) {
-  const router = useRouter();
+  const reach = useReach();
   const { toast, openActionConfirm } = ctx;
   const operator = useAdminAuth((s) => s.operator || s.session?.operator || s.session?.username || "");
   const currentAdminId = useAdminAuth((s) => s.session?.adminId ?? null);
@@ -1607,7 +1607,7 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         {
           key: "unbound",
           label: "未绑定两步验证",
-          dot: unboundOps.length ? "warn" : "ok",
+          dot: unboundOps.length ? "warn" : "neutral",
           tone: unboundOps.length ? "warn" : "neutral",
           value: String(unboundOps.length),
           unit: "个",
@@ -1620,11 +1620,11 @@ export function A1Accounts({ ctx }: { ctx: ACtx }) {
         {
           key: "pending",
           label: "待审批的账号变更",
-          dot: pending ? "progress" : "neutral",
+          dot: "neutral",
           value: pending === undefined || pending === null ? "—" : String(pending),
           unit: pending === undefined || pending === null ? undefined : "件",
           explain: { label: "待审批的账号变更的说明", content: "资料、角色、两步验证、启停、撤销全部登录的申请都算在内。只有早期少数缺少申请内容的旧申请不计，所以可能比「操作记录与审批」里少几件。" },
-          onSelect: () => router.push("/platform/audit"),
+          href: reach("/platform/audit", "platform_a2_read") ? "/platform/audit" : undefined,
           openLabel: "去操作记录与审批 →",
         },
         {

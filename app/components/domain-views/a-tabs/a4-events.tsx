@@ -1410,8 +1410,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
       {
         key: "backlog",
         label: "没投递出去",
-        dot: !canReadOutbox ? "neutral" : backlogTotal ? "warn" : "ok",
-        tone: backlogTotal ? "warn" : "neutral",
+        dot: !canReadOutbox || !diag ? "neutral" : diag.total > 0 ? "warn" : "ok",
         value: !canReadOutbox ? "无权限" : diag ? String(diag.total) : "—",
         unit: diag ? "条" : undefined,
         sub: !canReadOutbox ? undefined : diag ? (diag.total > 0 ? `最久已等 ${waited(diag.oldestSeconds)}` : undefined) : outbox.error ? "读取失败" : "正在查询",
@@ -1422,7 +1421,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
       {
         key: "today",
         label: "今日事件",
-        dot: "progress",
+        dot: "neutral",
         value: A4_STATS.todayEvents,
         unit: "条",
         explain: { label: "今日事件的说明", content: "今天（业务日）开始以来记下的事件条数，含没登记的类型，不管有没有投递成功；不是用户数。" },
@@ -1441,7 +1440,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
       {
         key: "batches",
         label: "接入批次完成",
-        dot: "ok",
+        dot: "neutral",
         value: String(batchDone),
         unit: `/ ${batchTotal} 批`,
         explain: { label: "接入批次完成的说明", content: "只算已完成的批次；进行中、待登记、排期中都不算。" },

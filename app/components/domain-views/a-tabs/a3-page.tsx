@@ -826,7 +826,6 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
           key: "health",
           label: "运行状况",
           dot: !overview || systemHealth.length === 0 ? "neutral" : badHealth.length ? "danger" : healthAbnormal ? "warn" : "ok",
-          tone: badHealth.length ? "danger" : healthAbnormal ? "warn" : "ok",
           value: !overview ? "—" : systemHealth.length === 0 ? "—" : healthAbnormal ? String(healthAbnormal) : "正常",
           unit: overview && healthAbnormal ? "项异常" : undefined,
           sub: overview ? `共 ${systemHealth.length} 项` : undefined,
@@ -836,7 +835,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
         {
           key: "banner",
           label: "维护公告横幅",
-          dot: !banner ? "neutral" : banner.status === "on" ? "warn" : "done",
+          dot: banner?.status === "on" ? "warn" : "neutral",
           tone: banner?.status === "on" ? "warn" : "neutral",
           value: !banner ? "—" : banner.status === "on" ? "开着" : "关着",
           sub: banner ? <>最近变更 {listTime(banner.lastChange)}</> : undefined,
@@ -846,7 +845,7 @@ export function A3Page({ ctx }: { ctx: ACtx }) {
         {
           key: "rate",
           label: "全局限流",
-          dot: "progress",
+          dot: "neutral",
           value: rateValue === null ? "—" : grouped(rateValue),
           unit: rateValue === null ? undefined : "次/分钟",
           sub: rateValue === null ? undefined : `每账号每类接口 ${grouped(rateBudget(rateValue).perAccount)} 次/分钟`,
