@@ -5,31 +5,16 @@ import { BlockState, Cell, Explain, InlineRetry, ListTime, Pager, StatusTag, Tab
 import { businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { platformSessionDeviceText } from "@/lib/admin/brand-copy";
 import { fmtNum } from "@/lib/format";
-import type {
-  AcquisitionStatus,
-  LoginDeviceStatus,
-  LoginDevicesLoadState,
-  OnlineSessionCountStatus,
-  RegistrationClient,
-  SessionClient,
-  UserAcquisition,
-  UserLoginDeviceRecord,
-} from "./login-security-placeholder";
-
-const REGISTRATION_CLIENT_LABEL: Record<RegistrationClient, string> = {
-  IOS: "iOS",
-  ANDROID: "Android",
-  H5: "H5",
-  APP_UNKNOWN: "App（系统未知）",
-  UNKNOWN: "来源未知",
-};
-
-const SESSION_CLIENT_LABEL: Record<SessionClient, string> = {
-  IOS: "iOS",
-  ANDROID: "Android",
-  H5: "H5",
-  APP_UNKNOWN: "App（系统未知）",
-};
+import {
+  userClientLabel,
+  type SessionClient,
+  type UserAcquisition,
+  type UserAcquisitionRead,
+  type UserLoginDevice,
+  type UserLoginDeviceStatus,
+  type UserOnlineSessionCount,
+} from "@/lib/admin/user-presence-contract";
+import { LOGIN_DEVICE_PAGE_SIZES, type LoginDevicesLoadState } from "./use-login-devices";
 
 const H5_CLICK_TARGETS: ReadonlyArray<readonly ["ios" | "android" | "official", string]> = [
   ["ios", "iOS"],
@@ -46,12 +31,6 @@ function asSessionClient(value: unknown): SessionClient | null {
   return code === "IOS" || code === "ANDROID" || code === "H5" || code === "APP_UNKNOWN" ? code : null;
 }
 
-function asRegistrationClient(value: unknown): RegistrationClient | null {
-  const code = cleanText(value).toUpperCase();
-  if (code === "UNKNOWN") return "UNKNOWN";
-  return asSessionClient(code);
-}
-
 /** 业务时区日期 YYYY-MM-DD（悬停保留完整时间）。 */
 function formatBusinessDate(value: unknown): string {
   const text = cleanText(value);
@@ -62,24 +41,18 @@ function formatBusinessDate(value: unknown): string {
   return formatBusinessTimeCompact(text, "—").slice(0, 10);
 }
 
-/** 注册渠道端显示名。 */
-export function formatRegistrationClient(value: unknown): string {
-  const client = asRegistrationClient(value);
-  return client ? REGISTRATION_CLIENT_LABEL[client] : "—";
-}
-
 /** 会话表「客户端」列与 App 安装端+机型显示名。H5、取不到机型的 App 不显示机型；老会话无 client 显示「—」。 */
 export function formatSessionClient(clientValue: unknown, modelValue: unknown): string {
   const client = asSessionClient(clientValue);
   if (!client) return "—";
-  const label = SESSION_CLIENT_LABEL[client];
+  const label = userClientLabel(client);
   if (client === "H5") return label;
   const model = cleanText(modelValue);
   return model ? `${label} · ${model}` : label;
 }
 
 /** 历史登录设备「设备」列：App 写「端 · 机型」，H5 写「H5 · 浏览器 · 系统」，无端老记录写设备名或「—」。 */
-export function formatLoginDeviceLabel(row: Pick<UserLoginDeviceRecord, "client" | "model" | "deviceName">): string {
+export function formatLoginDeviceLabel(row: Pick<UserLoginDevice, "client" | "model" | "deviceName">): string {
   const client = asSessionClient(row.client);
   const rawName = cleanText(row.deviceName);
   const deviceText = rawName ? platformSessionDeviceText(rawName) : "";
@@ -112,7 +85,7 @@ export function SessionStatusCell({ tag, online }: { tag: ReactNode; online: unk
 }
 
 /** 历史登录设备当前状态：在线（绿点）/ 已登录 / 已退出。 */
-function LoginDeviceStatusCell({ status }: { status: LoginDeviceStatus }) {
+function LoginDeviceStatusCell({ status }: { status: UserLoginDeviceStatus }) {
   if (status === "ONLINE") return <OnlineDotBadge />;
   if (status === "LOGGED_IN") return <span className="ud-dev-st-in">已登录</span>;
   return <span className="ud-dev-st-out">已退出</span>;
@@ -125,7 +98,7 @@ function LoginDeviceStatusCell({ status }: { status: LoginDeviceStatus }) {
  * - 旧版后端未返回：保留旧数并注明「最近 50 条中状态为 ACTIVE 的会话」
  */
 export function resolveOnlineSessionSummary(input: {
-  status?: OnlineSessionCountStatus;
+  status?: UserOnlineSessionCount["onlineSessionCountStatus"];
   count?: number | null;
   legacyCountText: string;
 }): { text: string; failed: boolean } {
@@ -154,7 +127,7 @@ export function OnlineSessionCountValue({
   onRetry,
   retrying,
 }: {
-  status?: OnlineSessionCountStatus;
+  status?: UserOnlineSessionCount["onlineSessionCountStatus"];
   count?: number | null;
   legacyCountText: string;
   onRetry?: () => void;
@@ -198,12 +171,12 @@ export function AcquisitionBlock({
   onRetry,
   retrying,
 }: {
-  status?: AcquisitionStatus;
+  status?: UserAcquisitionRead["acquisitionStatus"];
   acquisition?: UserAcquisition | null;
   onRetry?: () => void;
   retrying?: boolean;
 }) {
-  if (!status && !acquisition) return null;
+  if (!status) return null;
 
   const failed = status === "FAILED" || !acquisition;
   const h5 = acquisition?.h5DownloadClicks ?? null;
@@ -239,7 +212,7 @@ export function AcquisitionBlock({
             <div className="ud-acq-hd">
               <span className="ud-acq-k">注册渠道</span>
             </div>
-            <div className="ud-acq-main">{formatRegistrationClient(acquisition.registration?.client)}</div>
+            <div className="ud-acq-main">{userClientLabel(acquisition.registration?.client)}</div>
             <div className="ud-acq-sub ud-tn">
               <span className="ud-acq-em">注册时间</span>
               {acquisition.registration?.at ? (
@@ -361,7 +334,7 @@ export function LoginDevicesBlock({
         )}
       </div>
 
-      {state.status === "loading" && (
+      {(state.status === "loading" || loadingPage) && (
         <BlockState state="loading" compact title="正在加载历史登录设备…" />
       )}
 
@@ -383,7 +356,7 @@ export function LoginDevicesBlock({
 
       {ready && page && page.records.length > 0 && (
         <>
-          <Table label="历史登录设备">
+          {!loadingPage && <Table label="历史登录设备">
             <thead>
               <tr>
                 <Th>设备</Th>
@@ -420,13 +393,13 @@ export function LoginDevicesBlock({
                 );
               })}
             </tbody>
-          </Table>
+          </Table>}
           <Pager
             label="历史登录设备"
             total={page.total}
             page={page.pageNum}
             pageSize={page.pageSize}
-            sizes={[10, 20, 50]}
+            sizes={LOGIN_DEVICE_PAGE_SIZES}
             loading={Boolean(loadingPage)}
             onPage={onPage}
             onPageSize={onPageSize}

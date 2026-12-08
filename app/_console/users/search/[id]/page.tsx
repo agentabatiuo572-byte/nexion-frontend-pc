@@ -77,11 +77,6 @@ import {
 } from "@/lib/admin/c1-detail-display";
 import { NotificationTimeEvidenceDrawer, pendingCorrections, type PendingCorrection } from "./notification-time-evidence";
 import {
-  LOGIN_SECURITY_PLACEHOLDER,
-  applyPlaceholderSessionExtras,
-  buildPlaceholderLoginDevicesState,
-} from "./login-security-placeholder";
-import {
   AcquisitionBlock,
   LoginDevicesBlock,
   OnlineSessionCountValue,
@@ -89,6 +84,7 @@ import {
   formatSessionClient,
   resolveOnlineSessionSummary,
 } from "./login-security-sections";
+import { changeLoginDevicesPage, loginDevicesPagination, setLoginDevicesPagination, useLoginDevices } from "./use-login-devices";
 import { RecoveryPanel, SETTLED_REJECTED, receiptExplain, receiptFact, receiptRejected, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { COUNT_LABELS, CountsExplain, CountsFacts, CountsNotice, countText, useCountsRetryFocus, type CountsView, type InviterView } from "@/app/components/invitation/invitation-view";
@@ -956,6 +952,8 @@ export default function UserDetailPage() {
   /** 最近一次读用户资料是否被拒（403 等）：写成功后回读失败时，提示要按页面实际给的入口写。 */
   const readDenied = useRef(false);
   const referralRequest = useRef<AbortController | null>(null);
+  const loginSecurityRequest = useRef<AbortController | null>(null);
+  const [loginSecurityRetrying, setLoginSecurityRetrying] = useState(false);
   const referralTopBeforeRetry = useRef<number | null>(null);
   const [referralRetrying, setReferralRetrying] = useState(false);
   const [referralError, setReferralError] = useState<string | null>(null);
@@ -971,8 +969,7 @@ export default function UserDetailPage() {
   const [paymentPage, setPaymentPage] = useState(1);
   const [sessionPage, setSessionPage] = useState(1);
   const [sessionStatusFilter, setSessionStatusFilter] = useState<SessionStatusFilter>("ALL");
-  const [loginDevicesPage, setLoginDevicesPage] = useState(LOGIN_SECURITY_PLACEHOLDER.loginDevicesDefaultPage ?? 1);
-  const [loginDevicesPageSize, setLoginDevicesPageSize] = useState(10);
+  const { pageNum: loginDevicesPage, pageSize: loginDevicesPageSize } = loginDevicesPagination(searchParams);
   const [earningsPage, setEarningsPage] = useState(1);
   const [earningsPageSize, setEarningsPageSize] = useState(20);
   const [paymentError, setPaymentError] = useState<string | null>(null);
@@ -1020,10 +1017,16 @@ export default function UserDetailPage() {
     referralRequest.current = null;
     setReferralRetrying(false);
   }, []);
+  const stopLoginSecurityRetry = useCallback(() => {
+    loginSecurityRequest.current?.abort();
+    loginSecurityRequest.current = null;
+    setLoginSecurityRetrying(false);
+  }, []);
   const denyRead = useCallback((message: string) => {
     requestGeneration.current++;
     loadedKey.current = "";
     stopReferralRetry();
+    stopLoginSecurityRetry();
     setReferralError(null);
     setDetailKey(readKey);
     setDetail(null);
@@ -1035,7 +1038,8 @@ export default function UserDetailPage() {
     setDenied(true);
     setError(message);
     setLoading(false);
-  }, [readKey, stopReferralRetry]);
+  }, [readKey, stopReferralRetry, stopLoginSecurityRetry]);
+  const denyLoginDevicesRead = useCallback(() => denyRead(USER_READ_DENIED), [denyRead]);
   const readProfile = useCallback((signal?: AbortSignal) => supportScope
     ? fetchSupportCustomerFullProfile(userKey, signal)
     : fetchUser360(userKey, signal), [supportScope, userKey]);
@@ -1051,6 +1055,7 @@ export default function UserDetailPage() {
     const generation = ++requestGeneration.current;
     const active = () => generation === requestGeneration.current && currentReadKey.current === readKey && !signal?.aborted;
     stopReferralRetry();
+    stopLoginSecurityRetry();
     setLoading(true);
     setError(null);
     setDenied(false);
@@ -1099,10 +1104,33 @@ export default function UserDetailPage() {
       if (active()) setLoading(false);
     }
     return false;
-  }, [userKey, readKey, readProfile, denialMessage, denyRead, stopReferralRetry]);
+  }, [userKey, readKey, readProfile, denialMessage, denyRead, stopReferralRetry, stopLoginSecurityRetry]);
+
+  const retryLoginSecurity = async () => {
+    if (loading || referralRequest.current || loginSecurityRequest.current || loadedKey.current !== readKey) return;
+    const controller = new AbortController();
+    loginSecurityRequest.current = controller;
+    const active = () => loginSecurityRequest.current === controller && currentReadKey.current === readKey && !controller.signal.aborted;
+    setLoginSecurityRetrying(true);
+    try {
+      const next = await readProfile(controller.signal);
+      if (!active()) return;
+      setRecord(null);
+      setDetail(next);
+      setReadAt(Date.now());
+      setReferralError(null);
+    } catch (error) {
+      if (!active()) return;
+      const message = denialMessage(error);
+      if (message) denyRead(message);
+    } finally {
+      if (active()) stopLoginSecurityRetry();
+    }
+  };
 
   const retryReferral = async () => {
     if (loading || writeBusy || referralRequest.current || loadedKey.current !== readKey) return;
+    stopLoginSecurityRetry();
     const controller = new AbortController();
     referralRequest.current = controller;
     const generation = requestGeneration.current;
@@ -1134,7 +1162,7 @@ export default function UserDetailPage() {
   useEffect(() => {
     const controller = new AbortController();
     void load(controller.signal);
-    return () => { controller.abort(); referralRequest.current?.abort(); requestGeneration.current++; };
+    return () => { controller.abort(); referralRequest.current?.abort(); loginSecurityRequest.current?.abort(); requestGeneration.current++; };
   }, [load]);
 
   useEffect(() => {
@@ -1261,10 +1289,15 @@ export default function UserDetailPage() {
   useEffect(() => { void loadPaymentMethods(); }, [loadPaymentMethods, reloadTick]);
   useEffect(() => { setPaymentPage(1); }, [userId]);
 
-  const sessions = useMemo(
-    () => applyPlaceholderSessionExtras(asArray(detail?.sessions), LOGIN_SECURITY_PLACEHOLDER.sessionExtras),
-    [detail?.sessions],
-  );
+  const canReadSessions = detailKey === readKey && Array.isArray(detail?.sessions);
+  const sessions = useMemo(() => asArray(detail?.sessions), [detail?.sessions]);
+  const loginDevices = useLoginDevices({
+    scope: canReadSessions && !supportScope ? readKey : null,
+    userKey,
+    pageNum: loginDevicesPage,
+    pageSize: loginDevicesPageSize,
+    onOutOfScope: denyLoginDevicesRead,
+  });
   // 后端下发最近最多 50 条会话样本（含 REVOKED）。默认只渲染最近一页，筛选或换用户回第 1 页。
   const filteredSessions = useMemo(() => {
     if (sessionStatusFilter === "ALL") return sessions;
@@ -1276,7 +1309,6 @@ export default function UserDetailPage() {
     [filteredSessions, sessionPage],
   );
   useEffect(() => { setSessionPage(1); }, [sessionStatusFilter, userKey]);
-  useEffect(() => { setLoginDevicesPage(LOGIN_SECURITY_PLACEHOLDER.loginDevicesDefaultPage ?? 1); }, [userKey]);
   const earningsRecords = useMemo(() => asArray(detail?.earnings?.records), [detail?.earnings?.records]);
   const visibleEarnings = useMemo(() => earningsRecords.slice((earningsPage - 1) * earningsPageSize, earningsPage * earningsPageSize), [earningsRecords, earningsPage, earningsPageSize]);
   useEffect(() => { setEarningsPage(1); }, [userKey]);
@@ -1573,8 +1605,8 @@ export default function UserDetailPage() {
   const revokeFailed = revokeScanFailed && !paymentLoading;
   // 失败后的重读在途：旧失败退场，页面按「正在核对」写，不拿旧列表下「正常」的结论。
   const paymentRereading = paymentLoading || !paymentError && paymentConditionStale;
-  const onlineCountStatus = detail?.sessions ? LOGIN_SECURITY_PLACEHOLDER.onlineSessionCountStatus : undefined;
-  const onlineCount = detail?.sessions ? LOGIN_SECURITY_PLACEHOLDER.onlineSessionCount : undefined;
+  const onlineCountStatus = canReadSessions ? summary.onlineSessionCountStatus : undefined;
+  const onlineCount = canReadSessions ? summary.onlineSessionCount : undefined;
   const onlineSummary = resolveOnlineSessionSummary({
     status: onlineCountStatus,
     count: onlineCount,
@@ -1823,6 +1855,7 @@ export default function UserDetailPage() {
   // 去处理的页面从这里来，要回到同一个页签，本页的返回地址跟着（SPM-03）。
   const selfQuery = new URLSearchParams({ returnTo });
   if (activeTab) selfQuery.set("tab", activeTab);
+  if (canReadSessions && !supportScope) setLoginDevicesPagination(selfQuery, loginDevicesPage, loginDevicesPageSize);
   const selfHref = `${pathname ?? ""}?${selfQuery}`;
   // 去 C2 的入口对机器人不可用（PRD §6.5）。
   const c2Link = canReadC2 && !supportScope && !isRobot
@@ -2123,13 +2156,10 @@ export default function UserDetailPage() {
     </section>
   );
   const hasLeftEntryButtons = Boolean((canReadC3 && /^[1-9]\d*$/.test(c3UserId)) || canReadC5 || canWriteC1);
-  const acquisitionStatus = detail.sessions && !isRobot ? LOGIN_SECURITY_PLACEHOLDER.acquisitionStatus : undefined;
-  const acquisitionData = detail.sessions && !isRobot ? LOGIN_SECURITY_PLACEHOLDER.acquisition : undefined;
-  const loginDevicesState = detail.sessions
-    ? buildPlaceholderLoginDevicesState(LOGIN_SECURITY_PLACEHOLDER, loginDevicesPage, loginDevicesPageSize)
-    : ({ status: "hidden" } as const);
-  const showAcquisitionBlock = Boolean(acquisitionStatus || acquisitionData);
-  const showLoginDevicesBlock = loginDevicesState.status !== "hidden";
+  const acquisitionStatus = canReadSessions && !isRobot ? detail.acquisitionStatus : undefined;
+  const acquisitionData = acquisitionStatus ? detail.acquisition : undefined;
+  const showAcquisitionBlock = acquisitionStatus !== undefined;
+  const showLoginDevicesBlock = loginDevices.state.status !== "hidden";
   const hasNewLoginSecurityBlocks = showAcquisitionBlock || showLoginDevicesBlock;
   const sessionListContent = (
     <>
@@ -2476,7 +2506,7 @@ export default function UserDetailPage() {
                     </button>
                     {showTabRetry && (
                       <span className="ud-tab-retry">
-                        <InlineRetry onRetry={() => void load()} retrying={loading} aria-label="重试读取在线登录设备数" />
+                        <InlineRetry onRetry={() => void retryLoginSecurity()} retrying={loading || loginSecurityRetrying} aria-label="重试读取在线登录设备数" />
                       </span>
                     )}
                   </div>
@@ -2500,7 +2530,7 @@ export default function UserDetailPage() {
                       sub={!hasNewLoginSecurityBlocks ? sessionSub : undefined}
                       note={!hasNewLoginSecurityBlocks ? sessionNote : undefined}>
                       <Values rows={[
-                        ["在线登录设备", <OnlineSessionCountValue key="active" status={onlineCountStatus} count={onlineCount} legacyCountText={numberLabel(summary.activeSessionCount)} onRetry={() => void load()} retrying={loading} />],
+                        ["在线登录设备", <OnlineSessionCountValue key="active" status={onlineCountStatus} count={onlineCount} legacyCountText={numberLabel(summary.activeSessionCount)} onRetry={() => void retryLoginSecurity()} retrying={loading || loginSecurityRetrying} />],
                         ["两步验证", securityValue(summary.twoFactorEnabled, "开启", "关闭")],
                         ["锁定", summary.locked ? <StatusTag tone="warn">是</StatusTag> : securityValue(summary.locked)],
                       ]} />
@@ -2511,13 +2541,14 @@ export default function UserDetailPage() {
                       )}
                       {!hasNewLoginSecurityBlocks && sessionListContent}
                     </Block>
-                    <AcquisitionBlock status={acquisitionStatus} acquisition={acquisitionData} onRetry={() => void load()} retrying={loading} />
+                    <AcquisitionBlock status={acquisitionStatus} acquisition={acquisitionData} onRetry={() => void retryLoginSecurity()} retrying={loading || loginSecurityRetrying} />
                     <LoginDevicesBlock
-                      state={loginDevicesState}
-                      onPage={(page) => setLoginDevicesPage(page)}
-                      onPageSize={(size) => { setLoginDevicesPageSize(size); setLoginDevicesPage(1); }}
-                      onRetry={() => void load()}
-                      retrying={loading}
+                      state={loginDevices.state}
+                      onPage={(page) => changeLoginDevicesPage(page, loginDevicesPageSize)}
+                      onPageSize={(size) => changeLoginDevicesPage(1, size)}
+                      onRetry={loginDevices.retry}
+                      retrying={loginDevices.retrying}
+                      loadingPage={loginDevices.loadingPage}
                     />
                     {hasNewLoginSecurityBlocks && (
                       <Block span2 title="登录记录" section={{ sourceStatus: "READY" }} sub={sessionSub} note={sessionNote}>
