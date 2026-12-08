@@ -39,6 +39,7 @@ import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { EXPIRED_PROPOSAL_NOT_FOUND_LINE, recoveryNext } from "@/lib/admin/recovery-next";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { useB5Read } from "@/lib/admin/use-b5-read";
+import { canRequestJ1Restore } from "@/lib/admin/j-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { SIGNAL_CATEGORIES, SIGNAL_LIST_ANCHOR, isSignalCategory } from "@/lib/admin/risk-feed";
 import { formatB5RiskLight } from "@/lib/admin/b5-display-labels";
@@ -884,11 +885,16 @@ export default function RiskRadarPage() {
   };
 
   // ---------- 结论 ----------
+  const j1ReadOnlyHint = canJ1 && !canTriageDimension("kill-switches")
+    ? canRequestJ1Restore(authorities)
+      ? `详情见下方「业务开关」卡片，处理请用页头「${KILL_SWITCH_LINK_LABEL}」。`
+      : `详情见下方「业务开关」卡片，可在页头「${KILL_SWITCH_LINK_LABEL}」查看；恢复要由有权限的同事发起。`
+    : "";
   const issueHint = (item: BuiltDimension) => {
     const card = `下方「${item.name}」卡片`;
     if (item.key === "kill-switches") {
       if (canTriageDimension(item.key)) return radar.error ? "刷新成功后可以处理。" : "";
-      return canJ1 ? `详情见${card}，处理请用页头「${KILL_SWITCH_LINK_LABEL}」。` : "处理权限受限。";
+      return j1ReadOnlyHint || "处理权限受限。";
     }
     if (canTriageDimension(item.key)) return radar.error
       ? `详情见${card}。刷新成功后可以处理。`
@@ -916,7 +922,7 @@ export default function RiskRadarPage() {
   ) : issues.length === 1 ? (
     <Conclusion state="warn" hint={`${issueHint(first)}${inboxHint}` || undefined}>风险提醒：{first.nature}</Conclusion>
   ) : (
-    <Conclusion state="warn" hint={`先看${first.name}。${inboxHint}`}>风险提醒：多项风险需要注意（{issues.map((item) => item.name).join("、")}）</Conclusion>
+    <Conclusion state="warn" hint={`先看${first.name}。${first.key === "kill-switches" ? j1ReadOnlyHint : ""}${inboxHint}`}>风险提醒：多项风险需要注意（{issues.map((item) => item.name).join("、")}）</Conclusion>
   );
 
   const refreshAll = () => {

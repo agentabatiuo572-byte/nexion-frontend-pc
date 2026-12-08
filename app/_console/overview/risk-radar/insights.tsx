@@ -194,7 +194,8 @@ export function PressureTrend({ data }: { data: B5Radar }) {
   const missingDays = history.length - validRows.length;
   const allEmpty = validRows.length === 0;
   const allZero = validRows.length > 1 && validRows.every((row) => row.ratio === 0);
-  const singleDay = validRows.length === 1;
+  const singleDayRatio = validRows.length === 1 ? validRows[0].ratio : null;
+  const reminderLine = data.bankrun.pressureRedLine;
   const direction = latest === null || previous === null ? null : latest > previous ? "在涨" : latest < previous ? "在落" : "持平";
   const pct = (value: number) => fmtConfigPct(Number(value.toFixed(2)));
   const foldSummary = `${history.length} 天明细${missingDays ? `（${missingDays} 个业务日没测到）` : ""}`;
@@ -221,9 +222,9 @@ export function PressureTrend({ data }: { data: B5Radar }) {
       </>}>
       {allEmpty ? (
         <p className="b5-line">近 8 个业务日都没有流入，出金压力算不出来。</p>
-      ) : singleDay ? (
+      ) : singleDayRatio !== null ? (
         <div className="b5-stack">
-          <p className="b5-line">只有一天能计算出金压力，暂不画走势。</p>
+          <p className="b5-line">只有一天能计算出金压力，{singleDayRatio > reminderLine ? `这一天超过 ${fmtConfigPct(reminderLine * 100)} 提醒线，` : ""}暂不画走势。</p>
           {dailyDetails}
         </div>
       ) : allZero ? (
@@ -243,7 +244,7 @@ export function PressureTrend({ data }: { data: B5Radar }) {
               ticks={history.map((row) => dayTick(row.label))}
               series={[{ key: "pressure", label: "出金压力", slot: 2, values }]}
               format={pct} axisFormat={(value) => `${Math.round(value)}%`}
-              marks={[{ key: "line", text: "提醒线 70%", value: data.bankrun.pressureRedLine * 100, tone: "warn" }]} />
+              marks={[{ key: "line", text: "提醒线 70%", value: reminderLine * 100, tone: "warn" }]} />
           </div>
           {missingDays > 0 && <p className="b5-caption">{missingDays} 个业务日没有流入，出金压力算不出来，线在那里断开。</p>}
         </div>

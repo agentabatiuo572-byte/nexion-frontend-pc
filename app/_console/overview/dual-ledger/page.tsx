@@ -106,6 +106,7 @@ interface B1PendingCommand {
 }
 
 const READ_CURRENT_VALUE = "读取当前值";
+const EXPORT_WAIT_FOR_FUNDS = "数据恢复前暂不能导出。";
 
 /** 和资金页同一个恢复面板：每条一行，按钮位置固定，「到操作记录与审批核对」整块只放一次。 */
 function PendingCommands({ items, auditReachable }: { items: readonly B1PendingCommand[]; auditReachable: boolean }) {
@@ -397,6 +398,14 @@ export default function DualLedgerPage() {
   const directPastDeadline = !!mc?.original && mc.original.expiresAt <= Date.now();
   const dialogFacts: B1CommandFacts = mc?.original?.facts ?? mc?.facts ?? { reserveUsd, valuationReliable, noLiabilities, redlineBreached: LEDGER.redlineBreached, coverageRatio, redlinePct, healthyPct, thresholdVersion: LEDGER.thresholdVersion, generatedAt };
   const newWriteBlocked = !bDomain.hasData || !!bDomain.error || bDomain.loading || needsRead || !!b1DataError;
+  const mainLoading = bDomain.loading && !bDomain.hasData && !bDomain.error;
+  const exportDisabledReason = mainLoading
+    ? "正在加载资金数据，读完再导出"
+    : !bDomain.hasData || bDomain.error || (bDomain.loading && needsRead)
+      ? EXPORT_WAIT_FOR_FUNDS
+      : b1DataError
+        ? "应付款明细为空，重读后再导出"
+        : undefined;
   const writePermission = (kind: B1PendingWrite["kind"]) => kind === "threshold" ? canConfigureThresholds : kind !== "injection" && canAcknowledge;
   const refreshB1 = async () => {
     setNeedsRead(true);
@@ -464,6 +473,7 @@ export default function DualLedgerPage() {
     const current = mc;
     try {
       if (current.kind === "export") {
+        if (!canExport || exportDisabledReason) return;
         await downloadD3Csv("reconciliation", reason, operator, `b1-export-${crypto.randomUUID()}`);
         setToast("对账 CSV 已开始下载");
         setActionConfirm(null);
@@ -719,15 +729,6 @@ export default function DualLedgerPage() {
           : "储备够付全部应付款，这页不用处理。";
 
   // ---------- 页头 ----------
-  const mainLoading = bDomain.loading && !bDomain.hasData && !bDomain.error;
-  const mainUnavailable = !bDomain.hasData || !!bDomain.error;
-  const exportDisabledReason = mainLoading
-    ? "正在加载资金数据，读完再导出"
-    : mainUnavailable
-      ? "资金数据加载失败，重试后再导出"
-      : b1DataError
-        ? "应付款明细为空，重读后再导出"
-        : undefined;
   const headerActions = canExport
     ? <Button icon={<Download size={14} aria-hidden />} disabledReason={exportDisabledReason} onClick={() => setActionConfirm(command("export"))}>导出对账 CSV</Button>
     : undefined;
@@ -1109,7 +1110,9 @@ export default function DualLedgerPage() {
     {shownCoverage ? pctText(dialogFacts.coverageRatio) : dialogFacts.noLiabilities ? "没有应付款，覆盖率无需计算" : TREASURY_VALUATION_UNAVAILABLE}
   </Fact>;
   const dialog = mc && (
-    <OperationConfirmModal key={mc.idempotencyKey} businessFormRevision={mc.kind === "threshold" ? mc.baseline.thresholdVersion : undefined} blockedReason={mc.original ? !writePermission(mc.original.kind) ? "当前账号没有此操作权限，请刷新权限后核对原操作。" : undefined : mc.approvalRecovery ? undefined : mc.kind !== "export" && newWriteBlocked ? "请先刷新并核对原操作，再发起新修改。" : undefined} briefKind={mc.kind === "export" ? "export" : mc.kind === "threshold" ? "config" : mc.kind === "injection" ? "funds" : "record"}
+    <OperationConfirmModal key={mc.idempotencyKey} businessFormRevision={mc.kind === "threshold" ? mc.baseline.thresholdVersion : undefined}
+      blockedReason={mc.kind === "export" ? exportDisabledReason : mc.original ? !writePermission(mc.original.kind) ? "当前账号没有此操作权限，请刷新权限后核对原操作。" : undefined : mc.approvalRecovery ? undefined : newWriteBlocked ? "请先刷新并核对原操作，再发起新修改。" : undefined}
+      briefKind={mc.kind === "export" ? "export" : mc.kind === "threshold" ? "config" : mc.kind === "injection" ? "funds" : "record"}
       action={
         mc.kind === "threshold"
           ? "设置兑付覆盖率红线和健康线"
@@ -1258,7 +1261,7 @@ export default function DualLedgerPage() {
   if ((bDomain.loading && !bDomain.hasData) || bDomain.error || !bDomain.hasData) {
     const loading = bDomain.loading && !bDomain.error;
     const errorMsg = bDomain.error ? displayAdminReadError(bDomain.error) : "";
-    const errorDetail = canExport ? `${errorMsg}数据恢复前暂不能导出。` : (errorMsg || undefined);
+    const errorDetail = canExport ? `${errorMsg}${EXPORT_WAIT_FOR_FUNDS}` : (errorMsg || undefined);
     return (
       <RdPage className="b1-page">
         {header(undefined, headerActions)}
