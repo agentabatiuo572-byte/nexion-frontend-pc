@@ -56,12 +56,14 @@ export function releaseOnLeave(frame: HTMLElement, addedTabIndex: boolean) {
 let pendingRetry: { key?: string; at: number; region?: HTMLElement; landing?: HTMLElement } | null = null;
 const RETRY_FOCUS_MS = 30_000;
 
-export function BlockState({ state, title, detail, onRetry, retrying, retryLabel = "重试", compact, afterRetryFocus, retryKey }: {
+export function BlockState({ state, title, detail, onRetry, retrying, keepErrorWhileRetrying, retryLabel = "重试", compact, afterRetryFocus, retryKey }: {
   state: "loading" | "error" | "empty" | "denied";
   title: ReactNode;
   detail?: ReactNode;
   onRetry?: () => void;
   retrying?: boolean;
+  /** 同条件重读期间仍显示上次错误，重试按钮照常进入忙状态。 */
+  keepErrorWhileRetrying?: boolean;
   retryLabel?: string;
   /** 一行写完：折叠摘要里的读取失败用这个，不占一整块。 */
   compact?: boolean;
@@ -73,7 +75,7 @@ export function BlockState({ state, title, detail, onRetry, retrying, retryLabel
   const failed = state === "error";
   const busy = state === "loading" || !!retrying;
   /** 失败卡按过「重试」、还没有结果：只换样子，交接焦点仍按失败卡算（failed 不变）。 */
-  const rereading = failed && !!retrying;
+  const rereading = failed && !!retrying && !keepErrorWhileRetrying;
   const shown = rereading ? "loading" : state;
   const box = useRef<HTMLDivElement>(null);
   const retryButton = useRef<HTMLButtonElement>(null);

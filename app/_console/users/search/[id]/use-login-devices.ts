@@ -82,13 +82,12 @@ export function useLoginDevices({ scope, userKey, pageNum, pageSize, reloadTick,
 
   const previous = result?.scope === scope ? result : null;
   const samePage = previous?.pageNum === pageNum && previous.pageSize === pageSize;
-  const settled = samePage && previous.attempt === attempt && previous.reloadTick === reloadTick;
-  const retrying = samePage && !settled && previous.state.status === "error";
+  const refreshing = samePage && (previous.attempt !== attempt || previous.reloadTick !== reloadTick);
+  const retrying = refreshing && previous.state.status === "error";
   const priorPage = previous?.state.status === "ready" ? previous.state.page : null;
-  const refreshing = samePage && !settled && priorPage !== null;
   const loadingPage = !samePage && priorPage !== null && priorPage.total > 0;
   let state: LoginDevicesLoadState = { status: scope === null ? "hidden" : "loading" };
-  if (settled || retrying || refreshing) state = previous.state;
+  if (samePage) state = previous.state;
   else if (loadingPage) state = { status: "ready", page: { ...priorPage, pageNum, pageSize } };
   return { state, retrying, loadingPage, refreshing, retry: () => setAttempt((value) => value + 1) };
 }

@@ -279,6 +279,14 @@ function asArray<T extends JsonRecord = JsonRecord>(value: unknown): T[] {
     : [];
 }
 
+function replaceLoginSecurityFields<T extends JsonRecord>(current: T, fields: JsonRecord): T {
+  const updated = Object.assign({}, current, fields);
+  for (const field of Object.keys(fields)) {
+    if (fields[field] === undefined) delete updated[field];
+  }
+  return updated;
+}
+
 function numberLabel(value: unknown) {
   const number = asNumber(value, NaN);
   return Number.isFinite(number) ? fmtNum(number) : "—";
@@ -1123,10 +1131,14 @@ export default function UserDetailPage() {
     try {
       const next = await readProfile(controller.signal);
       if (!active()) return;
-      setDetail((current) => current && Object.assign({}, current, {
+      setRecord((current) => current?.kind === "session" ? null : current);
+      setDetail((current) => current && replaceLoginSecurityFields(current, {
+        sessions: next.sessions,
+        sessionsStatus: next.sessionsStatus,
         acquisitionStatus: next.acquisitionStatus,
         acquisition: next.acquisition,
-        summary: Object.assign({}, current.summary, {
+        summary: replaceLoginSecurityFields(current.summary ?? {}, {
+          activeSessionCount: next.summary?.activeSessionCount,
           onlineSessionCount: next.summary?.onlineSessionCount,
           onlineSessionCountStatus: next.summary?.onlineSessionCountStatus,
         }),
