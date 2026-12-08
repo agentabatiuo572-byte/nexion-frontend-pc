@@ -1613,7 +1613,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       {
         key: "frozen",
         label: "冻结中账户",
-        dot: frozenUsers ? "warn" : "neutral",
+        dot: "neutral",
         value: statValue(frozenUsers),
         unit: frozenUsers === null ? undefined : "个",
         explain: { label: "冻结中账户的说明", content: "现在冻结中的全部账户，含多账户风险排查冻结和充值异常冻结的。" },
@@ -1632,7 +1632,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       {
         key: "trust",
         label: "信任名单",
-        dot: "ok",
+        dot: "neutral",
         value: statValue(trustCount),
         unit: trustCount === null ? undefined : "人",
         explain: { label: "信任名单的说明", content: "标为信任的用户。目前没有哪项检查按它放宽，只做记录。" },
@@ -1642,7 +1642,7 @@ export function C2Actions({ ctx }: { ctx: CCtx }) {
       {
         key: "blocked",
         label: "禁入名单",
-        dot: "danger",
+        dot: "neutral",
         value: statValue(blockedCount),
         unit: blockedCount === null ? undefined : "人",
         explain: { label: "禁入名单的说明", content: "名单里的用户登录不了 App。加入时已登录的设备全部下线。" },

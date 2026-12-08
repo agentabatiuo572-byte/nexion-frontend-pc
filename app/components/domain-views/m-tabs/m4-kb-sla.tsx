@@ -737,8 +737,15 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
   const drafts = visibleFaqs.length - published.length;
   // Nova 智能问答已在 App 下线（决定表「全站-Nova」），放在那里的问答算用户看不到。
   const unreachable = published.filter((faq) => !reachesUsers(faq));
+  const canJudgePublished = knowledgeAvailable && !needsRead && !ctx.contentLoading && published.length > 0;
+  const publishedTone = canJudgePublished ? (unreachable.length > 0 ? "warn" : "ok") : "neutral";
   const byLanguage = M4_LANGUAGES.map((language) => ({ name: language.name, count: published.filter((faq) => faq.language === language.code).length })).filter((row) => row.count > 0);
   const otherLanguage = published.filter((faq) => !M4_LANGUAGES.some((language) => language.code === faq.language)).length;
+  const publishedLanguages = knowledgeAvailable && published.length > 0
+    ? [...byLanguage.map((row) => `${row.name} ${row.count}`), ...(otherLanguage ? [`其他 ${otherLanguage}`] : [])].join(" · ")
+    : undefined;
+  const publishedSelected = statusFilter === "published";
+  const draftSelected = statusFilter === "draft";
   const loading = !knowledgeAvailable && (knowledgeRead.kind === "reading" || ctx.contentLoading);
   const failed = !knowledgeAvailable && !loading;
   const toggleStatus = (status: SupportFaq["status"]) => setStatusFilter((current) => current === status ? "all" : status);
@@ -819,14 +826,14 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
         {
           key: "published",
           label: "已发布",
-          dot: "ok",
+          dot: publishedTone,
           value: knowledgeAvailable ? published.length : "—",
           unit: knowledgeAvailable ? "条" : undefined,
-          sub: knowledgeAvailable && published.length > 0 ? [...byLanguage.map((row) => `${row.name} ${row.count}`), ...(otherLanguage ? [`其他 ${otherLanguage}`] : [])].join(" · ") : undefined,
+          sub: [publishedSelected && "已筛选", publishedLanguages].filter(Boolean).join(" · "),
           explain: { label: "已发布的说明", content: "在线上的问答，按语言分。点这一格，下面只列已发布的。" },
-          onSelect: knowledgeAvailable && (published.length > 0 || statusFilter === "published") ? () => toggleStatus("published") : undefined,
+          onSelect: knowledgeAvailable && (published.length > 0 || publishedSelected) ? () => toggleStatus("published") : undefined,
           openLabel: "只看已发布的问答",
-          selected: statusFilter === "published",
+          selected: publishedSelected,
         },
         {
           key: "draft",
@@ -834,11 +841,11 @@ export function M4KbSla({ ctx, title, summary, loadError, readAt, onDeleteBlock 
           dot: "neutral",
           value: knowledgeAvailable ? drafts : "—",
           unit: knowledgeAvailable ? "条" : undefined,
-          sub: knowledgeAvailable && drafts > 0 ? "用户看不到" : undefined,
+          sub: [draftSelected && "已筛选", knowledgeAvailable && drafts > 0 && "用户看不到"].filter(Boolean).join(" · "),
           explain: { label: "草稿的说明", content: "只在后台，用户和客服都读不到。点这一格，下面只列草稿。" },
-          onSelect: knowledgeAvailable && (drafts > 0 || statusFilter === "draft") ? () => toggleStatus("draft") : undefined,
+          onSelect: knowledgeAvailable && (drafts > 0 || draftSelected) ? () => toggleStatus("draft") : undefined,
           openLabel: "只看草稿",
-          selected: statusFilter === "draft",
+          selected: draftSelected,
         },
       ]} />
 

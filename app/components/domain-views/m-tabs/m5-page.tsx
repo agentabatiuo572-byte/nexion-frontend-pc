@@ -117,7 +117,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
           {
             key: "roster",
             label: "开放接待",
-            dot: "ok",
+            dot: "neutral",
             value: agentsReady ? content.agentsOpen : "—",
             unit: agentsReady ? "位" : undefined,
             sub: agentsReady ? `暂停接新单 ${content.agentsBusy} · 共 ${content.agentsTotal} 位` : undefined,
@@ -139,7 +139,7 @@ export function M5Page({ ctx, permission, permissionUnknown, hasData, loading, l
         {
           key: "content",
           label: "客服能选的话术和模板",
-          dot: "ok",
+          dot: "neutral",
           value: contentReady ? content.published : "—",
           unit: contentReady ? "条" : undefined,
           sub: contentReady ? `草稿 ${content.draft} · 已归档 ${content.archived}` : undefined,

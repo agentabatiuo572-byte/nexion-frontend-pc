@@ -1134,8 +1134,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           {queryState.view === "OVERVIEW" && queryState.basis !== "CURRENT_ASSET" && <ListBand className="m1-inset-band" label="经营概况" mode="summary" items={[
             ...(queryState.basis === "PERIOD_EVENT" ? [
               { key: "amount", label: "期间业绩额", dot: "all", value: perfText(perf.scope.period.amount), unit: perf.scope.period.amount.state === "complete" ? "USDT" : undefined, sub: perfNote(perf.scope.period.amount) } as ListBandItem,
-              { key: "inflow", label: "客户入金", dot: "ok", value: perfText(perf.scope.period.inflow), unit: perf.scope.period.inflow.state === "complete" ? "USDT" : undefined } as ListBandItem,
-              { key: "withdrawal", label: "客户提现", dot: "danger", value: perfText(perf.scope.period.withdrawal), unit: perf.scope.period.withdrawal.state === "complete" ? "USDT" : undefined } as ListBandItem,
+              { key: "inflow", label: "客户入金", dot: "neutral", value: perfText(perf.scope.period.inflow), unit: perf.scope.period.inflow.state === "complete" ? "USDT" : undefined } as ListBandItem,
+              { key: "withdrawal", label: "客户提现", dot: "neutral", value: perfText(perf.scope.period.withdrawal), unit: perf.scope.period.withdrawal.state === "complete" ? "USDT" : undefined } as ListBandItem,
             ] : [
               { key: "current", label: "当前客户累计业绩额", dot: "all", value: perfText(perf.scope.current), unit: perf.scope.current.state === "complete" ? "USDT" : undefined, sub: perfNote(perf.scope.current) } as ListBandItem,
             ]),

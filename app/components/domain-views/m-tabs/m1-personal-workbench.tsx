@@ -636,11 +636,11 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       <Conclusion state={todoTotal === null ? "unknown" : "neutral"} icon={todoTotal ? ListChecks : undefined} hint={overview?.counts.waitingReplyCustomers ? "先打开待回复客户，继续处理会话。" : "从下方客户卡开始联系。"} explain="待办客户数按人算，一位客户有几类待办也只算一次；三类待办会重叠，不能相加。">{todoTotal === null ? "待办客户暂未读到" : todoTotal ? `有 ${todoTotal} 位待办客户` : "当前没有待办客户"}</Conclusion>
       {overviewError && <BlockState state="error" compact title={overviewError} onRetry={() => setRowsRefresh(n => n + 1)} />}
       <ListBand label="今日服务待办" mode="summary" items={[
-        { key: "todo", label: "待办客户", dot: todoTotal ? "warn" : "neutral", value: todoTotal ?? "—", unit: "位", onSelect: () => showCustomers("TODO"), explain: { label: "待办客户的说明", content: "按客户算的待办总数，同一客户只算一次。" } },
-        ...([["waitingReplyCustomers", "待专属客服回复", "WAITING_REPLY", "warn"], ["firstContactCustomers", "首次待联系", "FIRST_CONTACT", "neutral"], ["dueMaintenanceCustomers", "待维护", "DUE", "neutral"]] as const).map(([key, label, target, dot]) => ({
+        { key: "todo", label: "待办客户", dot: "neutral", value: todoTotal ?? "—", unit: "位", onSelect: () => showCustomers("TODO"), explain: { label: "待办客户的说明", content: "按客户算的待办总数，同一客户只算一次。" } },
+        ...([["waitingReplyCustomers", "待专属客服回复", "WAITING_REPLY"], ["firstContactCustomers", "首次待联系", "FIRST_CONTACT"], ["dueMaintenanceCustomers", "待维护", "DUE"]] as const).map(([key, label, target]) => ({
           key,
           label,
-          dot,
+          dot: "neutral" as const,
           value: overviewLoading ? "—" : overview?.counts[key] ?? "—",
           unit: "位",
           onSelect: () => showCustomers(target),

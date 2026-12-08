@@ -13,7 +13,6 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
  */
 import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { CircleHelp, Fingerprint, KeyRound, LockKeyhole, MessageSquareText, Network, RefreshCw, ShieldCheck, ShieldOff, SlidersHorizontal, UserPlus, Users } from "lucide-react";
 import { ListTime, BlockState, Button, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeyValues, ListBand, Notice, PageHeader, Panel, ScaleBar, StatusTag } from "@/app/components/rd";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -153,7 +152,6 @@ const READING_RULES = "正在读取规则，请稍候";
 const C6_EXPIRED_TEXT = "原请求已超过 24 小时或没有保存完整，不能再重试；只能读取当前规则，再到「操作记录与审批」核对原操作。";
 
 export function C6Regrisk({ ctx }: { ctx: CCtx }) {
-  const router = useRouter();
   const reach = useReach();
   const { toast, openActionConfirm, openConfirm } = ctx;
   const role = useAdminAuth((state) => state.session?.role ?? state.role);
@@ -792,11 +790,11 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
         {
           key: "locked",
           label: "今日登录锁定",
-          dot: "warn",
+          dot: "neutral",
           value: toNumber(overview?.stats?.locked).toLocaleString("en-US"),
           unit: "次",
           sub: `短锁 ${lockedShort.toLocaleString("en-US")} · 长锁 ${lockedLong.toLocaleString("en-US")}`,
-          onSelect: reach(C5_PATH) ? () => router.push(C5_PATH) : undefined,
+          href: reach(C5_PATH) ? C5_PATH : undefined,
           openLabel: "到安全与登录设备查看被锁的账户",
           explain: { label: "今日登录锁定的说明", content: "今天新触发的锁定次数，同一个账户锁两次算两次；不是现在仍被锁的人数。要看或解除某个账户的锁定，到「安全与登录设备」。" },
         },
@@ -819,10 +817,10 @@ export function C6Regrisk({ ctx }: { ctx: CCtx }) {
         {
           key: "clusters",
           label: "近 7 天多账户关联组",
-          dot: "warn",
+          dot: "neutral",
           value: toNumber(overview?.stats?.stuffingClusters7d).toLocaleString("en-US"),
           unit: "组",
-          onSelect: reach(k1Path) ? () => router.push(k1Path) : undefined,
+          href: reach(k1Path) ? k1Path : undefined,
           openLabel: "到多账户风险排查查看关联组",
           explain: { label: "近 7 天多账户关联组的说明", content: `近 7 天${stats?.stuffingClusters7dCountsFirstInsertedOnly === false ? "" : "新出现、"}达到多账户阈值的关联组数${stats?.stuffingClusters7dIsCredentialStuffing === true ? "" : "，按共用注册 IP、设备和支付方式关联，不是试密码的检测"}${stats?.stuffingClusters7dIncludesAllDispositions === false ? "" : "，已处理的也算"}。明细在「多账户风险排查」。` },
         },
