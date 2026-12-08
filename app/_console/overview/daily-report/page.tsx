@@ -14,7 +14,7 @@ import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { toast } from "@/lib/store/ui";
-import { LeaveDialog, useLeaveGuard, type LeaveSaveContinuation } from "@/app/components/domain-views/i-tabs/i5-writes";
+import { LeaveDialog, useLeaveGuard, type EditorSwitch, type LeaveSaveContinuation } from "@/app/components/domain-views/i-tabs/i5-writes";
 import { useReportEdits } from "./edit-remarks";
 import { ExportModal } from "./export";
 import {
@@ -98,7 +98,10 @@ function ReportPage({ session }: { session: AdminSession }) {
   // 草稿的离开保护（OP-29～31）：取消、×、返回列表、切页面标签、关标签、侧栏和面包屑跳转、刷新都先问；「去改那段」时原草稿也算没保存。
   const formUnsaved = unsavedDraft(edits.state);
   const leaveDirty = formUnsaved || edits.returningToDraft;
-  const leave = useLeaveGuard(leaveDirty, edits.close, undefined, undefined, Boolean(busy) && leaveDirty);
+  const leaveSwitch = useRef<EditorSwitch | null>(null);
+  const leave = useLeaveGuard(leaveDirty, edits.close, leaveSwitch, undefined, Boolean(busy) && leaveDirty);
+  // 抽屉开着时点页面上会顶掉草稿的控件（页头「查看活动备注」、带子上的编辑和删除）：有改动先问，没改直接去（同 H4 的 attempt）。
+  const leaveTo = (next: () => void) => { if (leaveDirty) leaveSwitch.current?.attempt(next); else next(); };
 
   useEffect(() => {
     alive.current = true;
@@ -391,8 +394,8 @@ function ReportPage({ session }: { session: AdminSession }) {
       band={{
         openRemarkId: openBand, onOpenRemark: setOpenBand,
         lockedRemarkIds: lockedIds, writeBlocked,
-        onEditRemark: writeAllowed ? (remark) => { setOpenBand(null); edits.openEdit(remark, false); } : undefined,
-        onDeleteRemark: writeAllowed ? (remark) => { setOpenBand(null); edits.openDelete(remark, false); } : undefined,
+        onEditRemark: writeAllowed ? (remark) => { setOpenBand(null); leaveTo(() => edits.openEdit(remark, false)); } : undefined,
+        onDeleteRemark: writeAllowed ? (remark) => { setOpenBand(null); leaveTo(() => edits.openDelete(remark, false)); } : undefined,
       }}
       overlays={<>
         {remarks && <RemarksDrawer
@@ -434,7 +437,7 @@ function ReportPage({ session }: { session: AdminSession }) {
       </>}
       onPreset={reads.selectPreset} onCustomDraft={reads.setCustom} onApplyCustom={reads.applyCustom}
       onClear={reads.goMonth} onRefresh={() => void reads.reload()} onRetry={() => void reads.reload()} onGoMonth={reads.goMonth}
-      onOpenRemarks={() => void edits.openRemarks()} onExport={showExport}
+      onOpenRemarks={() => leaveTo(() => void edits.openRemarks())} onExport={showExport}
     />
   );
 }
