@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Decision, Drawer, Explain, Fact, Facts, Fold, IrreversibleTag, JudgmentPoints, Modal, Notice,
-  PageHeader, Panel, RatioBar, RdPage, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime,
+  PageHeader, Panel, RatioBar, RdPage, ListBand, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime,
 } from "@/app/components/rd";
 import { OperationConfirmModal, useToast } from "../design-kit";
 import {
@@ -1354,28 +1354,53 @@ function G2ExchangePage() {
       {conclusion}
       {recoveryNotice()}
 
-      <StatBand label="兑换摘要">
-        <Stat label="兑换开关" icon={swap.emergencyPaused === null ? CircleHelp : !swap.emergencyPaused ? PlayCircle : PauseCircle}
-          tone={switchUnread === "absent" ? "neutral" : switchUnread || swap.emergencyPaused ? "warn" : "ok"}
-          value={switchUnread === "absent" ? "—" : switchUnread === "missing" ? "未配置" : switchUnread === "invalid" ? "设置有误" : !swap.emergencyPaused ? "开着" : "已暂停"}
-          sub={switchUnread === "absent" ? "这页读不到" : switchUnread ? "按关闭处理" : swap.emergencyPaused ? "新发起的兑换会被拒绝" : disclosureBlocked ? "兑换被风险披露闸门挡住" : "用户可以发起兑换"}
-          explain={switchUnread === "absent" ? "这次没读到兑换开关的状态，到「紧急停用开关」看。"
-            : switchUnread ? "「紧急停用开关」里的兑换开关读不出开或关，兑换按关闭处理。"
-            : "和「紧急停用开关」里的兑换开关是同一个。"} />
-        <Stat label="排队中" icon={ListOrdered} tone={stats.queueDepth > 0 ? "warn" : "role-3"}
-          value={fmtCount(stats.queueDepth)} unit="单"
-          sub={stats.queueDepth > queue.length ? `列表显示最近 ${fmtCount(queue.length)} 单` : stats.queueDepth > 0 ? `合计 ${fromMicros(queueTotalMicros)} USDT` : undefined}
-          explain="所有还在排队的单，不限哪天创建。排队的单不会自动成交，由运营在这页点「处理排队」，到账时间以实际处理为准。" />
-        <Stat label="今日拦截" icon={Ban} tone="role-4" value={fmtCount(totalGate)} unit="次"
-          sub={`个人 ${fmtCount(stats.gateUser)} · 平台 ${fmtCount(stats.gatePlatform)} · 地区 ${fmtCount(stats.gateGeo)}`}
-          explain="今天创建、现在是三种拦截状态的兑换单数之和；按系统业务日算，不按你电脑的时区。" />
-        <Stat label="今日兑换成交" icon={Coins} tone="role-1" value={amount(stats.todayUsd)} unit="USDT"
-          sub={`占平台日额度 ${percent(stats.poolPct)}`}
-          explain="今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。" />
-      </StatBand>
+      <ListBand label="兑换摘要" mode="summary" items={[
+        {
+          key: "switch",
+          label: "兑换开关",
+          dot: switchUnread === "absent" ? "neutral" : switchUnread || swap.emergencyPaused ? "warn" : "ok",
+          tone: switchUnread === "absent" ? "neutral" : switchUnread || swap.emergencyPaused ? "warn" : "ok",
+          value: switchUnread === "absent" ? "—" : switchUnread === "missing" ? "未配置" : switchUnread === "invalid" ? "设置有误" : !swap.emergencyPaused ? "开着" : "已暂停",
+          sub: switchUnread === "absent" ? "这页读不到" : switchUnread ? "按关闭处理" : swap.emergencyPaused ? "新发起的兑换会被拒绝" : disclosureBlocked ? "兑换被风险披露闸门挡住" : "用户可以发起兑换",
+          explain: {
+            label: "兑换开关的口径",
+            content: switchUnread === "absent" ? "这次没读到兑换开关的状态，到「紧急停用开关」看。"
+              : switchUnread ? "「紧急停用开关」里的兑换开关读不出开或关，兑换按关闭处理。"
+              : "和「紧急停用开关」里的兑换开关是同一个。",
+          },
+        },
+        {
+          key: "queue",
+          label: "排队中",
+          dot: stats.queueDepth > 0 ? "warn" : "neutral",
+          tone: stats.queueDepth > 0 ? "warn" : "neutral",
+          value: fmtCount(stats.queueDepth),
+          unit: "单",
+          sub: stats.queueDepth > queue.length ? `列表显示最近 ${fmtCount(queue.length)} 单` : stats.queueDepth > 0 ? `合计 ${fromMicros(queueTotalMicros)} USDT` : undefined,
+          explain: { label: "排队中的口径", content: "所有还在排队的单，不限哪天创建。排队的单不会自动成交，由运营在这页点「处理排队」，到账时间以实际处理为准。" },
+        },
+        {
+          key: "gates",
+          label: "今日拦截",
+          dot: totalGate > 0 ? "warn" : "neutral",
+          value: fmtCount(totalGate),
+          unit: "次",
+          sub: `个人 ${fmtCount(stats.gateUser)} · 平台 ${fmtCount(stats.gatePlatform)} · 地区 ${fmtCount(stats.gateGeo)}`,
+          explain: { label: "今日拦截的口径", content: "今天创建、现在是三种拦截状态的兑换单数之和；按系统业务日算，不按你电脑的时区。" },
+        },
+        {
+          key: "volume",
+          label: "今日兑换成交",
+          dot: "ok",
+          value: amount(stats.todayUsd),
+          unit: "USDT",
+          sub: `占平台日额度 ${percent(stats.poolPct)}`,
+          explain: { label: "今日兑换成交的口径", content: "今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。" },
+        },
+      ]} />
 
       <div className="rd-split" data-even="">
-        <Panel title="今天的额度" icon={Gauge} tone="role-1"
+        <Panel title="今天的额度"
           explain={<>
             <p>看条：平台今天的额度用了多少、还剩多少。用完后，超出的兑换按「超额度处置策略」排队等运营处理，或直接拒绝。</p>
             <p>用量是今天已完成兑换的 USDT 金额（UVT 换 USDT 按到手金额），占比由系统算；放行每一笔时按系统记的已用量判断。</p>
@@ -1415,7 +1440,7 @@ function G2ExchangePage() {
           </div>
         </Panel>
 
-        <Panel title="兑换参数" icon={SlidersHorizontal} tone="role-4"
+        <Panel title="兑换参数"
           explain={<>
             <p>每项自己保存。往「让平台多付」的方向改（调高额度、调低手续费、从拒绝改成排队）要另一位超级管理员批准，批准前什么都不变；反方向确认后立即生效。</p>
             <p>同一项有待批的申请时被审批锁住，调高调低都改不了，直到批准、驳回或撤回。</p>
@@ -1426,7 +1451,7 @@ function G2ExchangePage() {
         </Panel>
       </div>
 
-      <Panel title="排队中的兑换" icon={ListOrdered} tone="role-3" className="g2x-queue"
+      <Panel title="排队中的兑换" className="g2x-queue"
         sub={`${stats.queueDepth > queue.length ? `共 ${fmtCount(stats.queueDepth)} 单 · 列表显示最近 ${fmtCount(queue.length)} 单` : `共 ${fmtCount(stats.queueDepth)} 单`} · 时间为${businessZone().label}`}
         explain={<>
           <p>超过个人或平台日额度、用户选了「超额时排队」的兑换在这里等运营处理，不会自动成交，到账时间以实际处理为准。点「处理排队」时，系统从最早排队的开始逐单检查。</p>
@@ -1474,7 +1499,7 @@ function G2ExchangePage() {
         </Table>
       </Panel>
 
-      <Fold title="地区封锁" icon={Globe2} tone="role-other"
+      <Fold title="地区封锁"
         summary={geoBlocked.length ? `${fmtCount(geoBlocked.length)} 个地区 · ${geoBlocked.map((row) => row.cc).join(" / ")}` : "没有封锁的地区"}
         explain={<><p>在「地区访问限制」页修改，这里只能查看。用户发起兑换时按访问来源的国家拦截。</p><p>处理排队时，一单先过兑换开关、风险披露闸门、用户、钱包和额度检查，再看用户资料里的国家：被封锁的取消，有预占的退回；前面没过的留在队列。</p><p>改封锁地区本身不会马上取消已经在排队的单。</p></>}
         actions={reach("/emergency/geo-block", "emergency_j2_read") ? <Link className="rd-link" href="/emergency/geo-block" prefetch={false}>去「地区访问限制」 →</Link> : undefined}>
@@ -1488,7 +1513,7 @@ function G2ExchangePage() {
           </Table>}
       </Fold>
 
-      <Fold title="技术信息（数据来源）" icon={Database} tone="role-other" summary={`${fmtCount(overview.sources.length)} 个来源`}>
+      <Fold title="技术信息（数据来源）" summary={`${fmtCount(overview.sources.length)} 个来源`}>
         <p className="g2x-sources" data-mono>{overview.sources.join(" / ")} · exchange.swapped</p>
         <p className="g2x-sources-note">exchange.swapped 是用户兑换成交时发出的事件名；只改参数不会发。</p>
       </Fold>

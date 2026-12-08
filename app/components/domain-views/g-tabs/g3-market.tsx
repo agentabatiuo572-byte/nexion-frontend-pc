@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Figure, Fold, IconButton, Notice, PageHeader, Panel,
-  RdPage, Stat, StatBand, StatusTag, Table, Td, Th, TrendLines, ListTime,
+  RdPage, ListBand, StatusTag, Table, Td, Th, TrendLines, ListTime,
 } from "@/app/components/rd";
 import {
   fetchG3MarketHistory,
@@ -852,7 +852,7 @@ function G3MarketEditor() {
     const change = chartPrices.length >= 2 ? changePct(chartPrices) : null;
     const changeText = change == null ? "24 小时涨跌暂无" : `24 小时 ${change >= 0 ? "+" : ""}${change.toFixed(2)}%`;
     return (
-        <Panel title="最近 24 小时价格" icon={Activity} tone="role-1"
+        <Panel title="最近 24 小时价格"
           sub={chartPrices.length >= 2 ? <>{changeText} · 最近 <ListTime value={historyLatest} />（{businessZone().label}）</> : undefined}
           explain={<>
             <p>看图：价格这一天实际怎么走的，有没有到今天的计划价。</p>
@@ -900,7 +900,7 @@ function G3MarketEditor() {
         {toastNode}
         {/* 概览没读到只挡概览这一块：重试只重读概览，单独读到的 24 小时历史照常显示（ST-35、ST-40）。 */}
         <div className="rd-split" data-even="">
-          <Panel title="UVT 价格" icon={Coins} tone="role-1">
+          <Panel title="UVT 价格">
             <BlockState retryKey="g3-market-773" state="error" title="UVT 价格加载失败" detail={overviewError}
               retrying={overviewReading} afterRetryFocus={G3_SUMMARY} onRetry={() => void readOverview()} />
           </Panel>
@@ -940,8 +940,9 @@ function G3MarketEditor() {
   const scheduleControl = overview.controls.find((control) => control.key === "schedule");
   const scheduleMissing = scheduleControl?.value === "";
   const schedV = scheduleMissing ? "未配置" : controlValue(overview, "schedule");
+  const displayScheduleZone = (text: string) => text.replace(/Asia\/Ho_Chi_Minh/g, "越南时间");
   const scheduleMeta = scheduleControl?.cronExpression
-    ? `${scheduleControl.cronExpression} · ${scheduleControl.zone || "—"}`
+    ? `${scheduleControl.cronExpression} · ${scheduleControl.zone ? displayScheduleZone(scheduleControl.zone) : "—"}`
     : "—";
   const pinV = controlValue(overview, "pin");
   const loopV = controlValue(overview, "loop");
@@ -1103,7 +1104,7 @@ function G3MarketEditor() {
   const controls = [...overview.controls].sort((a, b) => (CONTROL_ORDER.indexOf(a.key) + 99) % 99 - (CONTROL_ORDER.indexOf(b.key) + 99) % 99);
   const controlCopy: Record<string, { name: string; what: string; when: string; effect: string; value: (value: string) => string }> = {
     pin: { name: "固定生效日", what: "把价格固定在七天里的某一天，自动推进停下", when: "固定到比现价高的一天要审批，其余直接生效", effect: "固定后按那天的目标价发布现价；选「不固定」现价不变，之后在排程已配置、没有暂停时按排程推进", value: (value) => value === "未钉住" ? "不固定" : value },
-    schedule: { name: "自动按日推进", what: "每天几点切换到下一天的目标价，时区写在时刻后面，不写按 UTC", when: "已有排程直接保存，从下一次排程时刻起按新时间；第一次配置要另一位超级管理员批准", effect: "只改切换时间，现价不当场变；同一个 UTC 日期最多推进一次", value: (value) => value === "" ? "未配置" : value },
+    schedule: { name: "自动按日推进", what: "每天几点切换到下一天的目标价，时区写在时刻后面，不写按 UTC", when: "已有排程直接保存，从下一次排程时刻起按新时间；第一次配置要另一位超级管理员批准", effect: "只改切换时间，现价不当场变；同一个 UTC 日期最多推进一次", value: (value) => value === "" ? "未配置" : displayScheduleZone(value) },
     loop: { name: "D7 之后", what: "七天走完后回到 D1 循环，还是一直用 D7", when: "确认后立即保存，到 D7 之后的那次推进才用上", effect: "只决定 D7 之后怎么走，现价不变；停在末值不是暂停", value: (value) => value },
   };
 
@@ -1126,35 +1127,74 @@ function G3MarketEditor() {
 
       {recoveryNotice}
 
-      <StatBand label="UVT 价格摘要">
-        <Stat lead tone="role-1" icon={Coins} label="UVT 现价" value={priceMissing ? "—" : price(overview.currentPrice)} unit={priceMissing ? undefined : "USDT"}
-          sub={priceMissing ? "价格暂不可用" : offPlan
+      <ListBand label="UVT 价格摘要" mode="summary" items={[
+        {
+          key: "current-price",
+          label: "UVT 现价",
+          dot: priceMissing ? "neutral" : "ok",
+          value: priceMissing ? "—" : price(overview.currentPrice),
+          unit: priceMissing ? undefined : "USDT",
+          sub: priceMissing ? "价格暂不可用" : offPlan
             ? <span className="g3-gap"><span>{gapText}</span><span>{gapReason}</span></span>
-            : `等于今天 D${curDay} 计划价`}
-          explain={<>
-            <p>1 UVT 折合多少 USDT，是用户兑换时用的价格，取最近一次发布的价格记录。</p>
-            <p>今天的计划价要等推进或固定到这一天才发布；应急改价也会让现价和计划价不同，下次推进时恢复计划价。</p>
-            <p>「今天」是系统算出的当前生效日：固定的那天 &gt; 上次推进记下的那天 &gt; 都没有时按 UTC 星期几。从没推进过时，它每天跟着星期变，现价不跟着变。</p>
-            <p>和计划价差多少：（现价 − 今天计划价）÷ 今天计划价。现价 {priceMissing ? "—" : `${price(overview.currentPrice)} USDT`}，今天 D{curDay} 计划价 {price(todayTarget)} USDT。</p>
-          </>} />
-        <Stat tone={paused || runtimeStatus.tone === "warn" ? "warn" : "role-3"} icon={paused ? PauseCircle : pinned ? PinIcon : Activity} label="运行方式" value={runtimeStatus.label}
-          sub={`今天 D${curDay} / 7${scheduleMissing && !paused && !pinned ? "" : ` · ${scheduleMissing ? "自动推进未配置" : schedV}`}`}
-          explain="暂停优先，其次固定，再次按排程推进。排程实际执行了没有，看「运行方式」里的排程执行情况。" />
-        <Stat tone="role-4" icon={Star} label="本周最高目标价" value={price(peak)} unit="USDT"
-          sub={peakDay >= 0 ? `D${peakDay + 1}` : undefined}
-          explain="七天计划里最高的目标价，不是历史最高成交价。提高目标价时，按改后的这个值复核兑付覆盖率。" />
-        {coverageUnknown
-          ? <Stat tone="warn" icon={ShieldCheck} label="兑付覆盖率" value="读不准" sub="不按低于红线算" explain={coverageExplain} />
-          : <Stat tone={overview.coverage.redlineBreached ? "danger" : "role-2"} icon={ShieldCheck} label="兑付覆盖率" value={cov} unit="%"
-          sub={`红线 ${redline}`}
-          explain={<>
-            <p>现在的储备能付多少应付款，来自「资金储备与应付款」的当前数据，不是这次修改后的值。</p>
-            <p>提高价格、固定到更高的一天时，按拟发布的价格重估；恢复自动变化时按现在的覆盖率检查。低于红线就拒绝。</p>
-            <p>读不到可靠数据时这里也可能显示 0，这时以「资金储备与应付款」为准。</p>
-          </>} />}
-      </StatBand>
+            : `等于今天 D${curDay} 计划价`,
+          explain: {
+            label: "UVT 现价的口径",
+            content: <>
+              <p>1 UVT 折合多少 USDT，是用户兑换时用的价格，取最近一次发布的价格记录。</p>
+              <p>今天的计划价要等推进或固定到这一天才发布；应急改价也会让现价和计划价不同，下次推进时恢复计划价。</p>
+              <p>「今天」是系统算出的当前生效日：固定的那天 &gt; 上次推进记下的那天 &gt; 都没有时按 UTC 星期几。从没推进过时，它每天跟着星期变，现价不跟着变。</p>
+              <p>和计划价差多少：（现价 − 今天计划价）÷ 今天计划价。现价 {priceMissing ? "—" : `${price(overview.currentPrice)} USDT`}，今天 D{curDay} 计划价 {price(todayTarget)} USDT。</p>
+            </>,
+          },
+        },
+        {
+          key: "runtime",
+          label: "运行方式",
+          dot: paused || runtimeStatus.tone === "warn" ? "warn" : "ok",
+          tone: paused || runtimeStatus.tone === "warn" ? "warn" : "neutral",
+          value: runtimeStatus.label,
+          sub: `今天 D${curDay} / 7${scheduleMissing && !paused && !pinned ? "" : ` · ${scheduleMissing ? "自动推进未配置" : displayScheduleZone(schedV)}`}`,
+          explain: { label: "运行方式的口径", content: "暂停优先，其次固定，再次按排程推进。排程实际执行了没有，看「运行方式」里的排程执行情况。" },
+        },
+        {
+          key: "peak",
+          label: "本周最高目标价",
+          dot: "neutral",
+          value: price(peak),
+          unit: "USDT",
+          sub: peakDay >= 0 ? `D${peakDay + 1}` : undefined,
+          explain: { label: "本周最高目标价的口径", content: "七天计划里最高的目标价，不是历史最高成交价。提高目标价时，按改后的这个值复核兑付覆盖率。" },
+        },
+        coverageUnknown
+          ? {
+              key: "coverage",
+              label: "兑付覆盖率",
+              dot: "warn",
+              tone: "warn",
+              value: "读不准",
+              sub: "不按低于红线算",
+              explain: { label: "兑付覆盖率的口径", content: coverageExplain },
+            }
+          : {
+              key: "coverage",
+              label: "兑付覆盖率",
+              dot: overview.coverage.redlineBreached ? "danger" : "ok",
+              tone: overview.coverage.redlineBreached ? "danger" : "neutral",
+              value: cov,
+              unit: "%",
+              sub: `红线 ${redline}`,
+              explain: {
+                label: "兑付覆盖率的口径",
+                content: <>
+                  <p>现在的储备能付多少应付款，来自「资金储备与应付款」的当前数据，不是这次修改后的值。</p>
+                  <p>提高价格、固定到更高的一天时，按拟发布的价格重估；恢复自动变化时按现在的覆盖率检查。低于红线就拒绝。</p>
+                  <p>读不到可靠数据时这里也可能显示 0，这时以「资金储备与应付款」为准。</p>
+                </>,
+              },
+            },
+      ]} />
 
-      <Panel title="七天价格计划" icon={CalendarRange} tone="role-1"
+      <Panel title="七天价格计划"
         sub={`今天 D${curDay} · 目标价 USDT`}
         explain={<>
           <p>看图：七天里目标价怎么走、今天在第几天、哪天最高。现价和今天计划价的对照在「最近 24 小时价格」。</p>
@@ -1170,7 +1210,7 @@ function G3MarketEditor() {
       <div className="rd-split" data-even="">
         {historyPanel({ target: todayTarget, paused })}
 
-        <Panel title="运行方式" icon={SlidersHorizontal} tone="role-3"
+        <Panel title="运行方式"
           explain="决定现价什么时候按计划切换。暂停、固定、排程、D7 之后各管一件事，每项自己保存。">
           <ConfigList label="运行方式">
             <ConfigRow name="价格自动变化"
@@ -1216,7 +1256,7 @@ function G3MarketEditor() {
         </Panel>
       </div>
 
-      <Fold title="应急改现价" icon={Zap} tone="role-1"
+      <Fold title="应急改现价"
         summary={priceMissing ? "现价暂不可用" : `现价 ${price(overview.currentPrice)} USDT · 降低立即发布，提高要批准`}
         explain="少用的应急入口：不改七天计划，直接发布一个现价，下次推进时恢复计划价。">
         <ConfigList label="应急改现价">
@@ -1234,7 +1274,7 @@ function G3MarketEditor() {
         </ConfigList>
       </Fold>
 
-      <Fold title="目前不生效的参数" icon={CircleHelp} tone="role-other"
+      <Fold title="目前不生效的参数"
         summary={`2 项目前不生效 · ${retiredRows.length + 1} 项已停用，不影响公布价和兑换`}
         explain="上涨概率和初始成本价能保存，但发布价格和兑换都不读它们，已提给技术同事接上或退役。已停用的不能再改。">
         <div className="g3-subhead">七天上涨概率<span className="g3-subnote">目前不生效</span><Explain label="七天上涨概率" content={<><p>0.35 表示 35%。推进到这一天时写进当天配置；公布价直接用目标价，上涨概率目前不影响公布价。</p><p>提高要另一位超级管理员批准，降低直接保存。</p><p>{PROBABILITY_TUNING_RULE}</p></>} />

@@ -19,7 +19,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeepText, Notice,
-  PageHeader, Panel, RatioBar, RdPage, SegmentBar, Stat, StatBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, ListTime,
+  PageHeader, Panel, RatioBar, RdPage, SegmentBar, ListBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, ListTime,
 } from "@/app/components/rd";
 import { compareEditDecimals, OperationConfirmModal, useToast } from "../design-kit";
 import {
@@ -837,22 +837,46 @@ function G7RepurchasePage() {
       {conclusion}
       {recoveryNotice()}
 
-      <StatBand label="锁定计划摘要">
-        <Stat label="未结束的锁定金额" icon={Lock} tone="role-1" value={amount(stats.principalUsd)} unit="USDT"
-          sub={`${fmtCount(openCount)} 单 · 含到期未领取`}
-          explain="待锁定、锁仓中、到期未领取三种状态的订单本金合计，不限哪天下单。" />
-        <Stat label="到期要付（本金和奖励）" icon={Coins} tone="role-1" value={amount(stats.matureUsd)} unit="USDT"
-          sub={`其中奖励 ${fromMicros(rewardMicros > BigInt(0) ? rewardMicros : BigInt(0))} USDT`}
-          explain="同一批未结束订单的本金加下单时算好的预计奖励。资金储备页的应付款按自己的口径算，两处不一定相等。" />
-        <Stat label="本月新订单" icon={CalendarDays} tone="role-3" value={fmtCount(stats.ordersMonth)} unit="单"
-          explain="按系统业务日历，本月 1 日起下单的锁定计划订单数，不限状态。上面两个金额不按月算。" />
-        <Stat label="本月发出抽奖券" icon={Ticket} tone="role-4" value={fmtCount(stats.ticketsMonth)} unit="张"
-          sub={`创世奖池月容量 ${fmtCount(capacity.monthlyCapacity)} 张`}
-          explain="本月 1 日起实际发给锁定计划订单的创世节点抽奖券张数；之后作废的券也算在里面。" />
-      </StatBand>
+      <ListBand label="锁定计划摘要" mode="summary" items={[
+        {
+          key: "principal",
+          label: "未结束的锁定金额",
+          dot: "ok",
+          value: amount(stats.principalUsd),
+          unit: "USDT",
+          sub: `${fmtCount(openCount)} 单 · 含到期未领取`,
+          explain: { label: "未结束的锁定金额的口径", content: "待锁定、锁仓中、到期未领取三种状态的订单本金合计，不限哪天下单。" },
+        },
+        {
+          key: "mature",
+          label: "到期要付（本金和奖励）",
+          dot: "neutral",
+          value: amount(stats.matureUsd),
+          unit: "USDT",
+          sub: `其中奖励 ${fromMicros(rewardMicros > BigInt(0) ? rewardMicros : BigInt(0))} USDT`,
+          explain: { label: "到期要付（本金和奖励）的口径", content: "同一批未结束订单的本金加下单时算好的预计奖励。资金储备页的应付款按自己的口径算，两处不一定相等。" },
+        },
+        {
+          key: "orders-month",
+          label: "本月新订单",
+          dot: "neutral",
+          value: fmtCount(stats.ordersMonth),
+          unit: "单",
+          explain: { label: "本月新订单的口径", content: "按系统业务日历，本月 1 日起下单的锁定计划订单数，不限状态。上面两个金额不按月算。" },
+        },
+        {
+          key: "tickets-month",
+          label: "本月发出抽奖券",
+          dot: "neutral",
+          value: fmtCount(stats.ticketsMonth),
+          unit: "张",
+          sub: `创世奖池月容量 ${fmtCount(capacity.monthlyCapacity)} 张`,
+          explain: { label: "本月发出抽奖券的口径", content: "本月 1 日起实际发给锁定计划订单的创世节点抽奖券张数；之后作废的券也算在里面。" },
+        },
+      ]} />
 
       <div className="rd-split">
-        <Panel title="一笔锁定会怎样" icon={Scale} tone="role-1" sub="按 1,000 USDT 举例"
+        <Panel title="一笔锁定会怎样" sub="按 1,000 USDT 举例"
           explain={<>
             <p>看两条：按现在的规则，一笔 1,000 USDT 的锁定到期领取和提前解锁各拿回多少，差多少。</p>
             <p>系统这样算：预计奖励 = 金额 × 年奖励率 × 天数 ÷ 365，保留 6 位小数；提前解锁扣金额 × 扣款比例，不发奖励。</p>
@@ -891,7 +915,7 @@ function G7RepurchasePage() {
           )}
         </Panel>
 
-        <Panel title="规则参数" icon={SlidersHorizontal} tone="role-4"
+        <Panel title="规则参数"
           explain={<>
             <p>每项自己保存，只影响之后新开的订单。调高年奖励率、调低提前解锁扣款会让平台多付钱，调高好友升级奖励倍率按规则也算放大方向（目前只记倍率、不发好友奖励）；这三种改动要另一位超级管理员批准，批准前不变；反方向确认后立即生效。</p>
             <p>一项有待批的申请时，这一项被审批锁住，调高调低都改不了，直到批准、驳回或撤回；其他参数不受影响。</p>
@@ -912,7 +936,7 @@ function G7RepurchasePage() {
         </Panel>
       </div>
 
-      <Fold title="抽奖券和快捷金额" icon={Ticket} tone="role-4" alert={moreAlert}
+      <Fold title="抽奖券和快捷金额" alert={moreAlert}
         summary={moreRows.length ? moreRows.map((param) => `${paramName(param)} ${paramValueText(param.key, param.value)}`).join(" · ") : "这两项现在没有"}
         explain="每单送几张创世节点抽奖券、用户加入时可点选的金额。都确认后立即生效，不走审批；有原申请或被锁时这组自动展开。">
         <div className="g7x-capacity">
@@ -934,7 +958,7 @@ function G7RepurchasePage() {
 
       {renderOrders()}
 
-      <Fold title="未结束订单的金额分布" icon={PieChart} tone="role-other"
+      <Fold title="未结束订单的金额分布"
         summary={distRows === null ? "见展开" : distRows.length ? `${fmtCount(distRows.length)} 个金额` : "无"}
         explain="待锁定、锁仓中、到期未领取的订单按锁定金额分组，每组占这些订单笔数的比例。金额和比例取整到整数，不按月算，也不是快捷选项的档位。">
         {distRows === null
@@ -946,7 +970,7 @@ function G7RepurchasePage() {
             </ul>}
       </Fold>
 
-      <Fold title="技术信息（状态代码和数据来源）" icon={Database} tone="role-other" summary={`${fmtCount(overview.sources.length)} 个来源 · 订单状态 ${fmtCount(techStates.length)} 种`}>
+      <Fold title="技术信息（状态代码和数据来源）" summary={`${fmtCount(overview.sources.length)} 个来源 · 订单状态 ${fmtCount(techStates.length)} 种`}>
         <p className="g7x-flow">订单状态 {fmtCount(techStates.length)} 种：{techStates.map((state) => STATE_NAME[state] ?? "未知").join("、")}</p>
         <p className="g7x-tech" data-mono>{techStates.map((state) => `${state} = ${STATE_NAME[state] ?? "未知"}`).join(" · ")}</p>
         <p className="g7x-tech" data-mono>{overview.sources.join(" / ")}</p>
@@ -957,7 +981,7 @@ function G7RepurchasePage() {
     const stats = overview?.stats;
     const reinvest = stats?.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
     return (
-      <Panel title="锁定计划订单" icon={ListOrdered} tone="role-3"
+      <Panel title="锁定计划订单"
         sub={ordersLoading || ordersError ? undefined : `已显示 ${fmtCount(orders.length)} 单${hasMore ? " · 还有更早的" : ""} · 时间为${businessZone().label}`}
         explain={<>
           <p>全部锁定计划订单，从新到旧，每次读 20 单，点「加载更多」接着读更早的。这页只能查看，不能领取、提前解锁或退款。</p>
