@@ -732,7 +732,7 @@ function Block({ id, title, sub, note, section, actions, failure, failureRetry, 
         <h3>{title}</h3>
         {!reloading && failed && <StatusTag tone="danger">加载失败</StatusTag>}
         {!reloading && !failed && issue && <StatusTag tone={issueTone}>{issue}</StatusTag>}
-        {sub && <span className="ud-blk-sub">{sub}</span>}
+        {!failed && !reloading && sub && <span className="ud-blk-sub">{sub}</span>}
         {actions && <span className="ud-blk-end">{actions}</span>}
       </div>
       {body}
@@ -783,6 +783,15 @@ function Values({ rows }: { rows: readonly (readonly [ReactNode, ReactNode])[] }
 
 type DetailTabId = "security" | "funds" | "devices" | "team" | "records";
 const DETAIL_TABS: readonly DetailTabId[] = ["security", "funds", "devices", "team", "records"];
+const DETAIL_ANCHOR_TABS = new Map<string, DetailTabId>([
+  ["hub-payment-methods", "security"],
+  ["hub-deposit", "funds"],
+  ["hub-withdrawal", "funds"],
+  ["hub-devices", "devices"],
+  ["hub-referral", "team"],
+  ["hub-engagement", "team"],
+  ["hub-orders", "records"],
+]);
 function parseDetailTab(value: string | null | undefined): DetailTabId | null {
   return value && (DETAIL_TABS as readonly string[]).includes(value) ? value as DetailTabId : null;
 }
@@ -834,8 +843,7 @@ export default function UserDetailPage() {
     : sourceReturnLabel || returnPath === "/users/search" || returnPath.startsWith("/users/search/") ? requestedReturnTo : "/users/search";
   const returnLabel = supportScope ? conversationNo ? "返回原会话" : "返回工作台" : sourceReturnLabel ?? "返回用户列表";
   const pageName = supportScope ? "完整客户档案" : "用户详情";
-  // 去处理的页面从这里来，要回到这一页（SPM-03）：带上本页地址，本页的返回地址跟着。
-  const selfHref = `${pathname ?? ""}?returnTo=${encodeURIComponent(returnTo)}`;
+  const selectedTab = parseDetailTab(searchParams?.get("tab") ?? searchParams?.get("section"));
   const readKey = `${adminShellSessionKey(session, authEpoch)}|${supportScope}|${userKey}`;
   const currentReadKey = useRef(readKey), requestGeneration = useRef(0), loadedKey = useRef("");
   currentReadKey.current = readKey;
@@ -880,7 +888,6 @@ export default function UserDetailPage() {
   // 表里现在画的是哪个条件读到的行：换了条件、新的还在读时，表格先占位，不显示旧条件的行（03 ST-32）。
   const [paymentShownKey, setPaymentShownKey] = useState("");
   const [paymentSecurity, setPaymentSecurity] = useState<{ state: PaymentSecurityState; pending: boolean }>({ state: "loading", pending: false });
-  const [selectedTab, setSelectedTab] = useState<DetailTabId | null>(() => parseDetailTab(searchParams?.get("tab")));
   const tabListRef = useRef<HTMLDivElement>(null);
   /** 后台操作记录展开全部时记下是哪个用户、哪个账号的，换人后回到前 5 条。 */
   const [auditAllKey, setAuditAllKey] = useState("");
@@ -956,7 +963,14 @@ export default function UserDetailPage() {
     setActionConfirm(null); setNotificationEvidence(null); setRecord(null);
     // 换用户、换账号时先清旧资料（C1-H02）。同一个用户刷新时旧资料留在屏幕上，写入口禁用，读失败再清。
     // 已标为旧的资料在重读期间继续禁写，直到替换或清空这份资料（ST-36）。
-    if (loadedKey.current !== readKey) { setReferralError(null); setDetail(null); setPaymentMethods(null); setRevokeScan(null); setRevokeScanFailed(false); setSelectedTab(parseDetailTab(new URLSearchParams(window.location.search).get("tab"))); }
+    if (loadedKey.current !== readKey) {
+      setReferralError(null);
+      setDetail(null);
+      paymentReadSeq.current++;
+      setPaymentMethods(null); setPaymentLoading(false); setPaymentError(null);
+      setRevokeScan(null); setRevokeScanFailed(false);
+      setPaymentSecurity({ state: "loading", pending: false });
+    }
     setDetailKey(readKey);
     if (!userKey) {
       setDetail(null);
@@ -1041,6 +1055,7 @@ export default function UserDetailPage() {
 
   const profile: User360Profile | null = detail?.profile ?? null;
   const isRobot = Boolean(detail?.robot || profile?.robot);
+  const paymentMethodsApplicable = !supportScope && !isRobot;
   const summary: User360Summary = detail?.summary ?? {};
   const userId = profile?.id ?? summary.userId;
   const c3UserId = typeof userId === "string" || (typeof userId === "number" && Number.isSafeInteger(userId)) ? String(userId) : "";
@@ -1063,12 +1078,12 @@ export default function UserDetailPage() {
   // 挡不挡写和原来一样（资料旧了或推荐团队在重读）；只有原因的说法按在途与否换（R30）。
   const profileWriteBlockedReason = staleWriteReason || referralRetrying ? loading || referralRetrying ? PROFILE_REREAD_BLOCK : staleWriteReason : undefined;
   const paymentSecurityPort = useMemo(() => {
-    if (detailKey !== readKey || !hasDetail || !c3UserId) return null;
-    return supportScope ? paymentSecurityPorts.support(c3UserId, isRobot) : paymentSecurityPorts.global(c3UserId, isRobot);
+    if (detailKey !== readKey || !hasDetail || !c3UserId || isRobot) return null;
+    return supportScope ? paymentSecurityPorts.support(c3UserId) : paymentSecurityPorts.global(c3UserId);
   }, [detailKey, readKey, hasDetail, c3UserId, supportScope, isRobot]);
   // P13：资金权限独立于 /360 的旧账单和资金记录权限。
   const [fundReadState, setFundRead] = useState<{ key: string; summary?: SupportFundSummary; absent?: true; denied?: true; error?: string } | null>(null);
-  const canReadFunds = detailKey === readKey && hasDetail && (supportScope
+  const canReadFunds = detailKey === readKey && hasDetail && !isRobot && (supportScope
     ? Boolean(c3UserId && detail?.financial)
     : userNo !== "—" && canReadC1Funds(session?.role ?? "", session?.authorities ?? []));
   const fundKey = `${readKey}|${c3UserId}|${userNo}`;
@@ -1128,7 +1143,7 @@ export default function UserDetailPage() {
   }, [pendingCommands, pendingFound]);
 
   const loadPaymentMethods = useCallback(async () => {
-    if (supportScope || !userId) return;
+    if (!paymentMethodsApplicable || detailKey !== readKey || !userId) return;
     // 连着切筛选会并发读：只认最后一次，旧回包不覆盖当前条件、不提前结束加载（03 ST-27、ST-32）。
     const seq = ++paymentReadSeq.current;
     setPaymentLoading(true);
@@ -1146,7 +1161,7 @@ export default function UserDetailPage() {
     setRevokeScan(scanned.status === "fulfilled" ? scanned.value : null);
     setRevokeScanFailed(scanned.status === "rejected");
     setPaymentLoading(false);
-  }, [includeUnbound, paymentPage, userId, supportScope]);
+  }, [includeUnbound, paymentPage, userId, paymentMethodsApplicable, detailKey, readKey]);
 
   useEffect(() => { void loadPaymentMethods(); }, [loadPaymentMethods, reloadTick]);
   useEffect(() => { setPaymentPage(1); }, [userId]);
@@ -1419,38 +1434,37 @@ export default function UserDetailPage() {
   };
 
   const selectTab = useCallback((next: DetailTabId) => {
-    setSelectedTab(next);
     const url = new URL(window.location.href);
     url.searchParams.set("tab", next);
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+    window.history.replaceState(null, "", url);
   }, []);
   const locate = useCallback((group: DetailTabId, anchor?: string) => {
     selectTab(group);
     window.requestAnimationFrame(() => document.getElementById(anchor ?? "ud-sec-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   }, [selectTab]);
 
-  // 从客服和工单带锚点进来时先切到对应页签，再定位（C1-L07）。等支付方式读完，不然上面的内容撑开会把目标顶走。
-  const layoutReady = detailKey === readKey && !!detail && (supportScope || !!paymentMethods || !!paymentError);
   const ledgerUnread = !!detail?.financial && !Array.isArray((detail.ledger as JsonRecord | null | undefined)?.rows);
   const withdrawalExceptions = withdrawals.filter((row) => withdrawalTone(row) === "danger").length;
   const withdrawalsWaiting = withdrawals.filter((row) => withdrawalTone(row) === "warn").length;
   const orderExceptions = orders.filter((row) => orderTone(row) === "danger").length;
   const deviceExceptions = devices.filter(deviceAbnormal).length;
-  const hashDone = useRef("");
-  useEffect(() => {
-    if (!detail) return;
-    const hash = window.location.hash.slice(1);
-    const group = ({ "hub-payment-methods": "security", "hub-deposit": "funds", "hub-withdrawal": "funds", "hub-devices": "devices", "hub-referral": "team", "hub-engagement": "team" } as Record<string, DetailTabId>)[hash];
-    if (!group || !layoutReady || hashDone.current === `${readKey}#${hash}`) return;
-    hashDone.current = `${readKey}#${hash}`;
-    locate(group, hash);
-  }, [detail, layoutReady, readKey, locate]);
-
   const securityPresent = !!detail?.sessions || !!paymentSecurityPort || !supportScope;
   const fundsPresent = !!(detail?.deposits || detail?.withdrawals || detail?.account || detail?.financial);
   const devicesPresent = !!(detail?.devices || detail?.earnings);
   const teamPresent = !!(detail?.referral || detail?.engagement || detail?.vrank);
   const recordsPresent = !!(detail?.notifications || detail?.commerce || detail?.audit);
+  const tabPresent = { security: securityPresent, funds: fundsPresent, devices: devicesPresent, team: teamPresent, records: recordsPresent };
+  const activeTab = selectedTab && tabPresent[selectedTab] ? selectedTab : DETAIL_TABS.find((id) => tabPresent[id]) ?? null;
+  // 有明确的页签或分区时用网址参数。工单锚点只在首次进入时使用，等支付方式读完再定位（C1-L07）。
+  const layoutReady = detailKey === readKey && !!detail && (!paymentMethodsApplicable || !!paymentMethods || !!paymentError);
+  useEffect(() => {
+    if (!layoutReady) return;
+    const { searchParams: params, hash } = new URL(window.location.href);
+    if (params.has("tab") || params.has("section")) return;
+    const anchor = hash.slice(1);
+    const group = DETAIL_ANCHOR_TABS.get(anchor);
+    if (group && document.getElementById(anchor)) locate(group, anchor);
+  }, [layoutReady, readKey, searchParams, locate]);
   const failedSection = (...sections: (User360Section | null | undefined)[]) => sections.some(sectionFailed);
   // 能看登录安全的角色 sessions 总在，这时 security 是空就是这一项读失败了，后端把它写成 false，不能当没问题（DP-65）。
   const securityUnread = !!detail?.sessions && detail.security == null;
@@ -1459,8 +1473,8 @@ export default function UserDetailPage() {
   const paymentFailed = !!paymentError && !paymentLoading;
   const revokeFailed = revokeScanFailed && !paymentLoading;
   // 失败后的重读在途：旧失败退场，页面按「正在核对」写，不拿旧列表下「正常」的结论。
-  const paymentRereading = paymentLoading && (!!paymentError || revokeScanFailed);
-  const securityFailed = paymentSecurity.state === "failed" || paymentFailed || revokeFailed || securityUnread;
+  const paymentRereading = paymentLoading || !paymentError && paymentConditionStale;
+  const securityFailed = !!paymentSecurityPort && paymentSecurity.state === "failed" || paymentFailed || revokeFailed || securityUnread;
   const latestFundsFailed = detail?.latestDepositStatus === "ERROR" || detail?.latestWithdrawalStatus === "ERROR";
   const fundsFailed = failedSection(detail?.deposits, detail?.withdrawals, detail?.financial, detail?.account) || ledgerUnread || latestFundsFailed;
   const fundsAlert = withdrawalExceptions + withdrawalsWaiting > 0;
@@ -1600,8 +1614,8 @@ export default function UserDetailPage() {
   // 按钮写会落到哪一块，不写「首项」：排在最前的风险档没有入口时，按钮去的是后面那件（DT-19）。
   const issues: { key: string; text: string; danger?: boolean; go?: () => void; goLabel?: string }[] = [
     summary.locked === true && { key: "locked", text: "账号已锁定", go: () => locate("security"), goLabel: "查看安全信息" },
-    paymentSecurity.state === "exception" && { key: "payment", text: "支付密码有异常", go: () => locate("security"), goLabel: "查看安全信息" },
-    paymentSecurity.pending && { key: "release", text: "有一笔解除结果未知", go: () => locate("security"), goLabel: "查看安全信息" },
+    paymentSecurityPort && paymentSecurity.state === "exception" && { key: "payment", text: "支付密码有异常", go: () => locate("security"), goLabel: "查看安全信息" },
+    paymentSecurityPort && paymentSecurity.pending && { key: "release", text: "有一笔解除结果未知", go: () => locate("security"), goLabel: "查看安全信息" },
     unfinishedRevokes.length > 0 && { key: "revoke", text: "有已解绑的卡仍可能被扣款", danger: true, go: () => locate("security", "hub-payment-methods"), goLabel: "查看支付方式" },
     riskHigh && { key: "risk", text: "风险档是高风险", danger: true },
     riskCasesOpen && { key: "cases", text: "有未关闭的风险案件" },
@@ -1613,13 +1627,15 @@ export default function UserDetailPage() {
   ].filter((value) => !!value).sort((a, b) => Number(!!b.danger) - Number(!!a.danger));
   const unreadable = [
     securityUnread && "账号锁定和两步验证",
-    paymentSecurity.state === "failed" && "支付安全",
+    paymentSecurityPort && paymentSecurity.state === "failed" && "支付安全",
     paymentFailed && "支付方式",
     !paymentError && revokeFailed && "支付方式的撤销状态",
     ledgerUnread && "账单流水",
     (failedSection(detail.deposits, detail.withdrawals, detail.financial, detail.account) || latestFundsFailed) && "资金",
+    (fundRead?.error || fundRead?.summary?.evaluatedAt === null
+      || fundRead?.summary?.currencies.some((row) => Object.values(row.fieldStatuses).includes("ERROR"))) && "资金汇总",
     failedSection(detail.devices, detail.earnings) && "设备与收益",
-    teamFailed && !referralRetrying && "团队与互动",
+    (teamFailed || counts.kind === "failed") && !referralRetrying && "团队与互动",
     recordsFailed && "记录",
     detail.financial?.totalsStatus === "ERROR" && "累计金额",
     shownRisk && !riskAuthorityReady && !supportScope && "风险分",
@@ -1632,15 +1648,21 @@ export default function UserDetailPage() {
     openCases !== null && "最近 20 条风险案件",
     detail.sessions && !securityUnread && "账号锁定",
     paymentSecurityPort && (paymentSecurity.state === "clear" || paymentSecurity.state === "exception") && "支付安全",
-    !supportScope && "全部支付方式的撤销状态",
+    paymentMethodsApplicable && !!revokeScan && "全部支付方式的撤销状态",
     detail.withdrawals && "提现记录列出的最多 30 条（风险档高的排在前，同档新的在前，所以不一定是最近 30 条）",
     detail.devices && "设备状态",
     detail.commerce && "最近 50 单订单",
     detail.notifications && "通知推送失败",
   ].filter((value): value is string => !!value);
-  const checking = paymentSecurityPort && (paymentSecurity.state === "loading" || paymentSecurity.state === "reloading") || !supportScope && (paymentRereading || !paymentMethods && !paymentFailed || !revokeScan && !revokeFailed) || referralRetrying;
+  const checking = paymentSecurityPort && (paymentSecurity.state === "loading" || paymentSecurity.state === "reloading")
+    || paymentMethodsApplicable && (paymentRereading || !paymentMethods && !paymentFailed || !revokeScan && !revokeFailed)
+    || canReadFunds && !fundRead || referralRetrying;
   const firstIssue = issues.find((issue) => issue.go);
   const firstGo = firstIssue?.go;
+  // 去处理的页面从这里来，要回到同一个页签，本页的返回地址跟着（SPM-03）。
+  const selfQuery = new URLSearchParams({ returnTo });
+  if (activeTab) selfQuery.set("tab", activeTab);
+  const selfHref = `${pathname ?? ""}?${selfQuery}`;
   // 去 C2 的入口对机器人不可用（PRD §6.5）。
   const c2Link = canReadC2 && !supportScope && !isRobot
     ? <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/users/actions", query: { userCode: userNo, source: "C1", returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">去账户操作 →</span></Link>
@@ -1664,7 +1686,7 @@ export default function UserDetailPage() {
       : status === "UNKNOWN"
         ? <Conclusion state="unknown" hint={[unreadText, paymentScopeNote].filter(Boolean).join("；") || undefined} action={scopeTrigger(checkedExplain)}>账户状态未确认，暂时无法判断</Conclusion>
         : unreadable.length > 0
-          ? <Conclusion state="unknown" hint={`${unreadText}，这部分没有判断。${paymentScopeNote}`} action={scopeTrigger(checkedExplain)}>账户正常，{unreadCount}</Conclusion>
+          ? <Conclusion state="unknown" hint={`${unreadText}，这部分没有判断。${paymentScopeNote}`} action={scopeTrigger(checkedExplain)}>{unreadCount}</Conclusion>
           : checking
             ? <Conclusion state="unknown" hint={paymentScopeNote || undefined}>{paymentSecurity.state === "reloading" ? "已读到的项目没发现问题，正在重新加载支付安全…" : "已读到的项目没发现问题，正在核对其余项目…"}</Conclusion>
             // 结果未确认在下面的提示里写一次，这里不写「没发现问题」，也不再说一遍（VS-105）。
@@ -1857,7 +1879,7 @@ export default function UserDetailPage() {
     } }] : []),
   ];
 
-  const paymentCount = paymentError ? null : paymentMethods?.total ?? null;
+  const paymentCount = paymentError || paymentRereading ? null : paymentMethods?.total ?? null;
   const joined = (items: unknown[]) => items.filter(Boolean).join(" · ");
   const securityText = securityFailed
     ? joined([securityUnread && "账号锁定和两步验证暂时无法确认", paymentSecurity.state === "failed" && "支付安全暂时无法确认", paymentFailed && "支付方式加载失败", !paymentError && revokeFailed && "撤销状态加载失败"])
@@ -1867,8 +1889,8 @@ export default function UserDetailPage() {
         detail.sessions && `在线登录设备 ${numberLabel(summary.activeSessionCount)}`,
         // 客服范围看不到两步验证时不写成「关闭」（F04）。
         detail.sessions && (supportScope ? `两步验证 ${yesNo(summary.twoFactorEnabled, "开启", "关闭")}` : `两步验证${summary.twoFactorEnabled ? "开启" : "关闭"}`),
-        paymentSecurity.state === "clear" ? "支付密码无异常" : (paymentSecurity.state === "loading" || paymentSecurity.state === "reloading") && "正在加载…",
-        !supportScope && paymentCount !== null && `支付方式 ${paymentCount} 张`,
+        paymentSecurityPort && (paymentSecurity.state === "clear" ? "支付密码无异常" : (paymentSecurity.state === "loading" || paymentSecurity.state === "reloading") && "正在加载…"),
+        paymentMethodsApplicable && paymentCount !== null && `支付方式 ${paymentCount} 张`,
       ]);
   const fundsIssue = joined([withdrawalExceptions > 0 && `${withdrawalExceptions} 笔提现异常`, withdrawalsWaiting > 0 && `${withdrawalsWaiting} 笔提现等待处理`]);
   const fundsText = fundsFailed
@@ -1926,8 +1948,6 @@ export default function UserDetailPage() {
     ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamText || "推荐团队和互动参与", icon: Network, tone: "users" as const, failed: referralSourceFailed && !referralRetrying || failedSection(detail?.engagement, detail?.vrank), alert: countsAlert }] : []),
     ...(recordsPresent ? [{ id: "records" as const, label: "记录", desc: "通知、订单和后台操作", sum: recordsText || "通知、订单和后台操作", icon: FileClock, tone: "system" as const, failed: recordsFailed, alert: recordsAlert }] : []),
   ];
-  const activeTab: DetailTabId | null = detailTabs.length === 0 ? null
-    : selectedTab && detailTabs.some((tab) => tab.id === selectedTab) ? selectedTab : detailTabs[0].id;
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (!activeTab) return;
     const ids = detailTabs.map((tab) => tab.id);
@@ -2225,8 +2245,8 @@ export default function UserDetailPage() {
                   <PaymentSecurityBlock flat key={`${readKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={`${displayNickname} · ${userNo}`} reloadKey={reloadTick} canRelease={canReleasePayment} writeBlockedReason={isRobot ? ROBOT_WRITE_BLOCKED : profileWriteBlockedReason} onWriteBusy={setPaymentWriteBusy}
                     onState={onPaymentSecurity} />
                 )}
-                {!supportScope && (
-                  <Block id="hub-payment-methods" title="支付方式" section={{ sourceStatus: "READY" }} failure={paymentError} failureRetry={{ onRetry: () => { void loadPaymentMethods(); }, retrying: paymentLoading }} reloading={paymentLoading && !!paymentError}
+                {paymentMethodsApplicable && (
+                  <Block id="hub-payment-methods" title="支付方式" section={{ sourceStatus: "READY" }} failure={paymentError} failureRetry={{ onRetry: () => { void loadPaymentMethods(); }, retrying: paymentLoading }} reloading={paymentRereading}
                     sub={paymentMethods && paymentMethods.total > 0 ? `${paymentMethods.total} 条` : undefined}
                     issue={unfinishedRevokes.length > 0 ? `${unfinishedRevokes.length} 张卡仍可能被扣款` : undefined} issueTone="danger"
                     actions={<>
