@@ -953,6 +953,47 @@ function rewardRangeTicketDelta(before: unknown, after: unknown) {
   return from && to ? `${from} → ${to} UVT` : undefined;
 }
 
+function dailyReportDateRange(from: unknown, to: unknown) {
+  const start = asText(from, "");
+  const end = asText(to, "");
+  const date = /^\d{4}-\d{2}-\d{2}$/;
+  return date.test(start) && date.test(end) ? `${start} 至 ${end}` : undefined;
+}
+
+function dailyReportRemarkText(value: unknown) {
+  if (!isSnapshotRecord(value)) return undefined;
+  const name = asText(value.name, "");
+  const range = dailyReportDateRange(value.startDate, value.endDate);
+  return name && range ? `${name} ${range}` : undefined;
+}
+
+function dailyReportAuditDelta(action: string, detail: Record<string, unknown>) {
+  switch (action) {
+    case "B6_DAILY_REPORT_REMARK_CREATED": {
+      const after = dailyReportRemarkText(detail.after);
+      return after ? `— → ${after}` : "—";
+    }
+    case "B6_DAILY_REPORT_REMARK_UPDATED": {
+      const before = dailyReportRemarkText(detail.before);
+      const after = dailyReportRemarkText(detail.after);
+      if (!before || !after) return "—";
+      // 名称和日期都没变时说明只改了说明（列表里不展开说明原文）
+      if (before === after && isSnapshotRecord(detail.before) && isSnapshotRecord(detail.after) && asText(detail.before.description, "") !== asText(detail.after.description, "")) return `${after}：改了说明`;
+      return `${before} → ${after}`;
+    }
+    case "B6_DAILY_REPORT_REMARK_DELETED": {
+      const before = dailyReportRemarkText(detail.before);
+      return before ? `${before} → 已删除` : "—";
+    }
+    case "B6_DAILY_REPORT_EXPORT_RECORDED": {
+      const { from, to, rowCount } = detail;
+      const range = dailyReportDateRange(from, to);
+      if (typeof rowCount !== "number" || !Number.isSafeInteger(rowCount) || rowCount < 0) return "—";
+      return `${range ?? "—"} · ${rowCount.toLocaleString("zh-CN")} 天`;
+    }
+  }
+}
+
 function fromLog(log: BackendAuditLog): A2AuditLogRow {
   const rangeChange = log.action === REWARD_RANGE_CHANGED;
   const detail = rangeChange ? parseDetail(log.detailJson ? log.detailJson.replace(/("(?:from|to)"\s*:\s*\{[^{}]*\})/g, quoteRangeBounds) : log.detailJson) : parseDetail(log.detailJson);
@@ -963,7 +1004,9 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
   const afterVal = detail.after ?? detail.newValue ?? detail.afterPrice ?? detail.toStatus ?? detail.to;
   const formatValue = action === H2_BUY_LIST_ACTION ? asTrialPurchaseAuditValue : asAuditValue;
   const rangeTicket = resourceType === "A2_OPERATION" && detail.action === REWARD_RANGE_TICKET;
-  const delta = (rangeChange ? rewardRangeDelta(detail) : rangeTicket ? rewardRangeTicketDelta(beforeVal, afterVal) : undefined) ?? asText(detail.delta, beforeVal != null || afterVal != null ? `${formatValue(beforeVal)} → ${formatValue(afterVal)}` : "—");
+  const delta = dailyReportAuditDelta(action, detail)
+    ?? (rangeChange ? rewardRangeDelta(detail) : rangeTicket ? rewardRangeTicketDelta(beforeVal, afterVal) : undefined)
+    ?? asText(detail.delta, beforeVal != null || afterVal != null ? `${formatValue(beforeVal)} → ${formatValue(afterVal)}` : "—");
   const actionLabel = action === "C6_REGISTRATION_RISK_PARAM_UPDATED"
     ? auditActionFieldLabel(action, detail.paramKey ?? detail.key ?? detail.field ?? log.resourceId)
     : auditActionFieldLabel(action, detail.field);
