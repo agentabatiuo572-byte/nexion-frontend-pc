@@ -190,7 +190,7 @@ export function RemarksDrawer({ state, zoneLabel, today, statisticsStart, latest
         </Field>
         <Field label="起止日期" required
           hint={`${zone} · 含结束日`}
-          help={overlap ? undefined : note}
+          help={overlap ? undefined : note ?? `开始日期不早于统计起点（${statisticsStart}），结束日期最晚到今天起一年内；一段最长 366 天，不能和已有活动重叠。`}
           error={overlap ? (
             <span className="dr-overlap">
               和「{overlap.name}」（{overlap.startDate} 至 {overlap.endDate}）重叠了。活动时段不能重叠，请改起止日期{overlap.canOpen ? "，或先去改那段。" : "。"}

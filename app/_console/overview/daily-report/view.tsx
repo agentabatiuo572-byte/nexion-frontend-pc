@@ -89,7 +89,7 @@ export function writeBlockedReason(body: ReportBody): string | undefined {
 
 /** 同一个不可点原因按按钮的动作写：气泡卡「编辑或删除」，备注列表「添加、编辑或删除」，删除确认框「删除」；原因和判断不变。 */
 export function blockedFor(reason: string | undefined, action: "编辑或删除" | "添加、编辑或删除" | "删除") {
-  return reason?.replace("暂时不能添加活动备注", `暂时不能${action}活动备注`);
+  return reason?.replace("暂时不能添加活动备注", `暂时不能${action}活动备注`).replace(/稍候即可(保存|添加)$/, `稍候即可${action}`);
 }
 
 function RangeText({ props }: { props: DailyReportViewProps }) {
