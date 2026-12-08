@@ -155,6 +155,8 @@ a.hm-phase:hover { color: var(--rd-text); }
 .hm-fund[data-tone="warn"] > svg { color: var(--rd-warn); }
 .hm-todos { flex: 1; display: flex; flex-direction: column; padding: 4px 0; }
 .hm-todo { flex: 1 0 auto; display: flex; align-items: center; gap: 12px; min-height: 50px; padding: 7px 16px 7px var(--hm-pad-x); border-bottom: 1px solid var(--rd-line); min-width: 0; color: inherit; text-decoration: none; }
+/* 行数少时每行最多长到两行内容的高度，多出的空白留在列表下面，不把一两条撑成大块（v3 多条时行高不变）。 */
+.hm-todo:not([data-failed]) { max-height: 76px; }
 .hm-todo:last-child { border-bottom: 0; }
 a.hm-todo:hover { background: var(--rd-hover); }
 .hm-todo-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -274,3 +276,6 @@ a.hm-stk:hover .hm-stk-t { text-decoration: underline; text-underline-offset: 3p
   .hm-stk-s { order: 3; max-width: 100%; }
   .hm-stk .hm-chev { position: absolute; right: 14px; top: 0; }
 }
+
+/* 走势全零或数据不足、只写一句时，净入金和这句顶端对齐，不再竖向居中。 */
+.hm-y-body:has(.hm-yc-none) .hm-y-hero { align-self: start; }

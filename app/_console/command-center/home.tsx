@@ -13,7 +13,7 @@ import { ChevronRight, CircleCheck, Headset, ListChecks, Server, ShieldAlert, Sh
 import { BlockState, Conclusion, Explain, InlineRetry, Segments } from "@/app/components/rd";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { absoluteUnitsText, decimalValues, moneyDisplayParts } from "@/lib/admin/b0-decimal";
-import { businessClock } from "@/lib/admin/business-time";
+import { businessClock, businessStamp } from "@/lib/admin/business-time";
 import type { HomeYesterday } from "@/lib/admin/daily-report-client";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { HOME_METRIC_TARGETS } from "./home-links";
@@ -595,6 +595,8 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
   const readClocks = [devices, withdrawProcessing, reviewPending, exchange, referral, promotion]
     .flatMap((block) => (block?.readAt != null ? [businessClock(block.readAt)] : []));
   const clock = readClocks.length > 0 && readClocks.every((time) => time === readClocks[0]) ? readClocks[0] : null;
+  // 标题只写时分（v3 稿）；悬停看到分钟的完整时间（TX-26）。
+  const clockAt = clock ? [devices, withdrawProcessing, reviewPending, exchange, referral, promotion].find((block) => block?.readAt != null)?.readAt ?? null : null;
   const readTimes = (...blocks: (Block<unknown> | null | undefined)[]) => clock ? []
     : [...new Set(blocks.flatMap((block) => (block?.readAt != null ? [businessClock(block.readAt)] : [])))];
   const timeTail = (...blocks: (Block<unknown> | null | undefined)[]) => {
@@ -624,7 +626,7 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
   const devTotal = dv && dv.total > 0 && !only ? <>共 <b>{fmtNum(dv.total)}</b> 台</> : null;
   return (
     <section className="hm-pn hm-cur" aria-label="当前存量">
-      <div className="hm-ph"><h2>当前存量</h2><span className="hm-ph-sub">{clock ? `${clock} 时的数量 · ` : ""}不随时段变</span></div>
+      <div className="hm-ph"><h2>当前存量</h2><span className="hm-ph-sub">{clock && clockAt != null ? <><time dateTime={new Date(clockAt).toISOString()} title={businessStamp(clockAt)}>{clock}</time> 时的数量 · </> : ""}不随时段变</span></div>
       <div className="hm-cur-body" data-nodev={devices ? undefined : ""}>
         {devices && (
           <div className="hm-dev">
