@@ -122,7 +122,7 @@ export function ListBand({
                 <b>{item.value}</b>
                 {showUnit && <>{" "}<span>{item.unit}</span></>}
               </div>
-              {item.sub && <div className="d-gtab-s">{item.sub}</div>}
+              {item.sub && <div className="d-gtab-s" title={typeof item.sub === "string" ? item.sub : undefined}>{item.sub}</div>}
             </div>
           );
         })}

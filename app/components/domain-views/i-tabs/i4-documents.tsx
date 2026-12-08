@@ -274,7 +274,7 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
 
   return (
     <section data-testid="trust-documents">
-      <Panel title="四份公司资料" icon={FileBadge2} tone="role-1"
+      <Panel title="四份公司资料"
         sub={documents.length ? `${uploaded} 份用上传的 · ${documents.length - uploaded} 份用默认文件` : undefined}
         explain={<><p>App 信任中心和白皮书页展示的 PDF。没有用上传的文件时，显示随系统发布的默认文件。</p><p>上传和恢复默认不走审批，成功后立即公开，App 下次读取时换上。白皮书要标准发布或信任中心管理权限，三份公司登记资料要信任中心管理权限。</p></>}
         actions={<Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={loading} onClick={() => void refresh()}>刷新</Button>}>
@@ -292,7 +292,6 @@ export function I4Documents({ onPendingChange, recovery, getDraft, queryOriginal
               return (
                 <article className="i4-doc" key={document.slot} aria-label={TRUST_DOCUMENT_NAMES[document.slot]}>
                   <header className="i4-doc-head">
-                    <IconTile tone="role-1" icon={FileText} size={28} />
                     <h3>{TRUST_DOCUMENT_NAMES[document.slot]}</h3>
                   </header>
                   <p className="i4-doc-file" title={document.fileName} data-user-content="">{document.fileName}</p>
