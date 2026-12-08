@@ -8,6 +8,7 @@ import { readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
 const BACKEND_BASE_URL = process.env.NEXION_BACKEND_URL || "http://127.0.0.1:8110";
 const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
 const ACTIVE_SUMMARY_PATH = "/api/admin/users/active-summary";
+const PRESENCE_SUMMARY_PATH = "/api/admin/users/presence-summary";
 
 type RouteContext = {
   params: Promise<{ path?: string[] }>;
@@ -22,10 +23,10 @@ function isNonEmpty(value: string | undefined) {
 }
 
 function isC1ReadPath(parts: string[]) {
-  return parts[0] === "profiles" && isNonEmpty(parts[1]) && (
-    parts.length === 3 && ["fund-summary", "flows"].includes(parts[2])
+  return (parts.length === 1 && parts[0] === "presence-summary") || (parts[0] === "profiles" && isNonEmpty(parts[1]) && (
+    parts.length === 3 && ["fund-summary", "flows", "login-devices"].includes(parts[2])
     || parts.length === 4 && parts[2] === "sponsor-change" && ["candidate", "preview"].includes(parts[3])
-  );
+  ));
 }
 
 function robotRouteMethods(parts: string[]): string[] | undefined {
@@ -85,6 +86,7 @@ function sanitizePhoneMasked(value: unknown): unknown {
 }
 
 function backendPath(parts: string[]) {
+  if (parts.length === 1 && parts[0] === "presence-summary") return PRESENCE_SUMMARY_PATH;
   if (isC1ReadPath(parts)) return `/api/admin/users/profiles/${encodeURIComponent(parts[1])}/${parts.slice(2).join("/")}`;
   const paymentPassword = paymentPasswordRoute(parts);
   if (paymentPassword) return paymentPassword.path;
@@ -291,8 +293,10 @@ async function proxy(request: Request, context: RouteContext) {
       responseHeaders.set("Content-Disposition", disposition);
     }
     if (upstream.ok && targetPath === "/api/admin/users/profiles/export") {
-      const exportMasking = upstream.headers.get("X-Export-Masking");
-      if (exportMasking !== null) responseHeaders.set("X-Export-Masking", exportMasking);
+      for (const header of ["X-Export-Masking", "X-Export-Row-Count"]) {
+        const value = upstream.headers.get(header);
+        if (value !== null) responseHeaders.set(header, value);
+      }
     }
     const outcome = upstream.headers.get("X-Nexion-Upstream-Outcome");
     if (outcome) responseHeaders.set("X-Nexion-Upstream-Outcome", outcome);
