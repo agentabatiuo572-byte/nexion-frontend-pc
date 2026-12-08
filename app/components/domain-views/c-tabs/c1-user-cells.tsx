@@ -8,7 +8,7 @@
 import type { ReactNode, SyntheticEvent } from "react";
 import Link from "next/link";
 import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert } from "lucide-react";
-import { Cell, Explain, IconCell, IconTip, ListTime } from "@/app/components/rd";
+import { Cell, Explain, IconCell, IconTip, ListTime, StatusTag, type StateTone } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { amountDisplay, fmtNum } from "@/lib/format";
 import { fundReasonText, type FundReasonCode, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
@@ -61,7 +61,7 @@ export function formatUniformAmount(raw: string, digits = 2): { text: string; fu
   return { text, full, zero: false, tiny: false, rounded: fracTrimmed.length > digits };
 }
 
-type StatusView = { label: string; tone: string; icon: typeof CheckCircle2; tip: string };
+type StatusView = { label: string; tone: StateTone; icon: typeof CheckCircle2; tip: string };
 /** 状态图标和悬停的两句话（TX-39：这个状态是什么意思；下一步去哪、谁来处理）。 */
 const STATUS_VIEW: Record<string, StatusView> = {
   ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2, tip: "正常：账户能正常使用。不用处理。" },
@@ -73,12 +73,25 @@ const STATUS_VIEW: Record<string, StatusView> = {
 const STATUS_UNKNOWN: StatusView = { label: "状态未知", tone: "warn", icon: CircleHelp, tip: "状态未知：暂时无法确认账户状态。到用户详情核对。" };
 export const statusView = (value: unknown) => STATUS_VIEW[String(value ?? "").toUpperCase()] ?? STATUS_UNKNOWN;
 
-/** 「状态 · 等级」一格：状态图标（悬停、点击或 Enter 看意思）+「L1 · V2」（普通档）。 */
+/** 「状态 · 等级」一格：正常保留安静图标 + 等级；冻结、受限、封禁、已注销、状态未知等异常状态写图标加文字标签（照列表样板，look F3 / DP-03）。 */
 export function StatusLevelCell({ status, level }: { status: unknown; level: string }) {
+  const key = String(status ?? "").toUpperCase();
   const view = statusView(status);
   const Icon = view.icon;
-  return <IconCell label={`状态：${view.label}`} tip={view.tip} tone={view.tone} icon={<Icon size={16} strokeWidth={1.9} aria-hidden />}
-    after={<span className="c1-level">{level}</span>} />;
+  if (key === "ACTIVE") {
+    return <IconCell label={`状态：${view.label}`} tip={view.tip} tone={view.tone} icon={<Icon size={16} strokeWidth={1.9} aria-hidden />}
+      after={<span className="c1-level">{level}</span>} />;
+  }
+  return (
+    <span className="c1-two c1-status-abnormal">
+      <span className="c1-status-tip" onClick={stopRow} onKeyDown={stopRow}>
+        <Explain label={`状态：${view.label}`} content={view.tip}>
+          <StatusTag tone={view.tone} icon={Icon} filled>{view.label}</StatusTag>
+        </Explain>
+      </span>
+      <span className="c1-level">{level}</span>
+    </span>
+  );
 }
 
 /**

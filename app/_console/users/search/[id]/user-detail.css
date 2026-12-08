@@ -56,6 +56,33 @@
 .ud-now { display: inline-flex; align-items: center; height: 20px; padding: 0 7px; border-radius: var(--rd-radius-tag); background: var(--rd-spine-pill); color: var(--rd-spine-muted); font-size: 11px; font-weight: 600; white-space: nowrap; }
 .ud-now.ud-now-subtle { background: var(--rd-surface); color: var(--rd-ink-2); }
 
+/* 可点数字入口（review F03）：钱包余额、累计入金 / 提现点一下直达对应页签明细 */
+.ud-kpi-btn { border: 0; padding: 0; margin: 0; background: transparent; font: inherit; color: inherit; text-align: left; cursor: pointer; min-width: 0; }
+.ud-kpi-btn-focal { display: inline-flex; align-items: baseline; gap: 8px; width: fit-content; max-width: 100%; border-radius: var(--rd-radius-tag); }
+.ud-kpi-btn.ud-fl-top { width: 100%; }
+.ud-fl-val { display: inline-flex; align-items: baseline; gap: 4px; min-width: 0; }
+.ud-kpi-chev { color: var(--rd-ink-3); flex: none; align-self: center; transition: color .14s, transform .14s; }
+.ud-focal .ud-kpi-chev { color: var(--rd-spine-muted); }
+.ud-kpi-btn:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: var(--rd-radius-tag); }
+@media (hover: hover) and (pointer: fine) {
+  .ud-kpi-btn:hover .ud-kpi-chev { color: var(--rd-ink); transform: translateX(2px); }
+  .ud-focal .ud-kpi-btn-focal:hover .ud-kpi-chev { color: var(--rd-spine-fg); transform: translateX(2px); }
+}
+
+/* 设备数 / 全部团队成员 快捷入口条（review F03，第 1 层外卡 + 第 2 层无框点击舱） */
+.ud-quick-strip { padding: var(--rd-space-2); min-width: 0; }
+.ud-quick-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-2); min-width: 0; }
+.ud-quick-grid[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
+.ud-quick-tile { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); font: inherit; text-align: left; cursor: pointer; min-width: 0; transition: background-color .14s; }
+.ud-quick-tile:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
+@media (hover: hover) and (pointer: fine) {
+  .ud-quick-tile:hover { background: var(--rd-surface-hover); }
+  .ud-quick-tile:hover .ud-kpi-chev { color: var(--rd-ink); transform: translateX(2px); }
+}
+.ud-qk-head { display: flex; align-items: center; gap: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 600; color: var(--rd-ink-2); white-space: nowrap; min-width: 0; }
+.ud-qk-head > span:not(.rd-tile) { overflow: hidden; text-overflow: ellipsis; }
+.ud-qk-head .ud-kpi-chev { margin-left: auto; }
+
 /* 累计入金 / 累计提现 双舱（第 2 层无边） */
 .ud-flows { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; gap: var(--rd-space-3); min-width: 0; }
 @media (max-width: 720px) { .ud-flows { grid-template-columns: minmax(0, 1fr); } }
@@ -67,12 +94,12 @@
 .ud-sw-in-soft { background: var(--rd-emerald-bar-soft); }
 .ud-sw-out { background: var(--rd-rose-bar); }
 
-/* 入金构成比例条（极小非零段保底 4px） */
+/* 入金构成比例条（极小非零段保底 4px；全 0 或单类时不画条，用一句弱说明收口，ST-64 / DP-62） */
 .ud-split { display: flex; gap: 2px; height: 8px; border-radius: var(--rd-r-pill); overflow: hidden; }
 .ud-split > span { min-width: 4px; }
 .ud-split-a { background: var(--rd-emerald-bar); }
 .ud-split-b { background: var(--rd-emerald-bar-soft); }
-.ud-split-idle { background: var(--rd-rail-bg); }
+.ud-split-note { margin: 0; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); }
 .ud-fl-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-2); }
 .ud-fl-leg > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
 
@@ -82,12 +109,16 @@
 .ud-lv { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px 8px; min-width: 0; }
 .ud-lv small { font-size: var(--rd-text-axis); color: var(--rd-ink-3); white-space: nowrap; }
 
-/* 最近一笔交互行 */
-.ud-recent { margin-top: auto; display: flex; align-items: center; flex-wrap: wrap; gap: 4px 8px; padding-top: 10px; border-top: 1px dashed var(--rd-border-strong); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink); min-width: 0; }
+/* 最近一笔交互行：单行不折，金额原精度优先完整显示，时间先让宽，箭头永不单独掉行（review F11 / look F7） */
+.ud-recent { margin-top: auto; display: flex; align-items: center; flex-wrap: nowrap; gap: 5px; padding-top: 10px; border-top: 1px dashed var(--rd-border-strong); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink); min-width: 0; }
 .ud-recent-btn { width: 100%; border-left: 0; border-right: 0; border-bottom: 0; padding-left: 0; padding-right: 0; padding-bottom: 0; background: transparent; font-family: inherit; text-align: left; cursor: pointer; }
 .ud-recent-btn:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 4px; }
-.ud-rk { color: var(--rd-ink-3); white-space: nowrap; }
-.ud-rt { color: var(--rd-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ud-rk { color: var(--rd-ink-3); white-space: nowrap; flex: none; }
+.ud-recent .ud-tn { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ud-rt { color: var(--rd-ink-2); font-variant-numeric: tabular-nums; white-space: nowrap; flex: 0 1000 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.ud-rt .rd-list-time { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: inherit; }
+.ud-recent .rd-tag { font-size: var(--rd-text-axis); line-height: 18px; flex: none; }
+.ud-recent-ref { color: var(--rd-ink-2); font-size: var(--rd-text-axis); white-space: nowrap; flex: none; }
 .ud-chev { margin-left: auto; display: inline-grid; place-items: center; color: var(--rd-ink-3); flex: none; }
 @media (hover: hover) and (pointer: fine) { .ud-recent-btn:hover .ud-chev { color: var(--rd-ink); } }
 
@@ -102,6 +133,16 @@
 }
 .ud-ledger dt { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); white-space: nowrap; }
 .ud-ledger dd, .ud-ledger dd.ud-tn { margin: 0; font-size: 13.5px; line-height: 20px; color: var(--rd-ink); min-width: 0; overflow-wrap: anywhere; white-space: normal; }
+.ud-ledger .rd-list-time[data-primary] { font-size: inherit; line-height: inherit; }
+.ud-login-line { display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; min-width: 0; white-space: nowrap; }
+.ud-ip { overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+.ud-inv { display: inline-flex; align-items: baseline; gap: 5px; max-width: 100%; min-width: 0; white-space: nowrap; }
+.ud-lnk { color: var(--rd-ink); font-weight: 600; text-decoration: underline; text-decoration-color: var(--rd-border-strong); text-underline-offset: 3px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .ud-lnk:hover { text-decoration-color: var(--rd-ink); } }
+.ud-lnk:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 3px; }
+.ud-inv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ud-inv-sep { color: var(--rd-ink-3); flex: none; }
+.ud-inv-code { flex: none; white-space: nowrap; }
 
 /* 风险卡：色阶分值舱 + 细线行 */
 .ud-rk-body { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
@@ -136,8 +177,9 @@
 @media (hover: hover) and (pointer: fine) { .ud-xlinks a:hover { color: var(--rd-ink); text-decoration: underline; text-underline-offset: 3px; } }
 .ud-xlinks a:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 3px; }
 
-/* 单卡大页签（5 分区收在一张外卡里） */
+/* 单卡大页签（5 分区收在一张外卡里；仅 1 个页签时画单卡标题不画页签条，look F6） */
 .ud-sec { padding: 6px 0 4px; min-width: 0; }
+.ud-sec-single-hd { padding: 12px 20px 2px; }
 .ud-tabs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 4px; margin: 6px 12px 4px; padding: 4px; border-radius: var(--rd-r-tile); background: var(--rd-seg-track); min-width: 0; }
 .ud-tabs[data-cols="4"] { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .ud-tabs[data-cols="3"] { grid-template-columns: repeat(3, minmax(0, 1fr)); }

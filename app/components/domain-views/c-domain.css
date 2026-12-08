@@ -236,8 +236,11 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-strong .rd-weak { font-weight: 400; }  /* 0 和「—」不加粗 */
 .c1-warn { color: var(--rd-warn); }
 .c1-main .c1-count { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
-/* 等级是次要信息（ST-76）：辅助字号；颜色按类别用角色三紫（人和等级，VS-17），状态靠图标。 */
+/* 等级是次要信息（ST-76）：辅助字号；颜色按类别用角色三紫（人和等级，VS-17），正常状态靠图标、异常状态图标加文字标签。 */
 .c1-level { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-role-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c1-status-abnormal { gap: 2px; }
+.c1-status-tip { display: inline-flex; }
+.c1-status-tip > .rd-explain[data-term] { border-bottom: 0; }
 .c1-none { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .c1-dash { color: var(--rd-text-3); cursor: help; }
 .c1-tip > .rd-explain[data-term]:has(> .c1-dash) { border-bottom: 0; }  /* 只有「—」的解释不画虚线：一列「—」下面各挂一条虚线像两道横线；点开、Enter、悬停照旧 */
@@ -272,7 +275,12 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-band-panel { padding: var(--rd-space-2); }
 .c1-band { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--rd-space-2); }
 .c1-band[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-@container cdom (max-width: 820px) { .c1-band, .c1-band[data-cols="2"] { grid-template-columns: 1fr; } }
+/* 1024 视口内容区约 760px：保持一行三列紧凑排版，避免三张卡叠成三行把表格挤到折屏下（look F2）。 */
+@container cdom (max-width: 860px) {
+  .c1-gtab { padding: 12px 14px 11px; gap: 4px; }
+  .c1-gtab[data-selected]::before { left: 14px; right: 14px; }
+}
+@container cdom (max-width: 560px) { .c1-band, .c1-band[data-cols="2"] { grid-template-columns: 1fr; } }
 .c1-gtab { position: relative; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px 13px; border: 0; border-radius: var(--rd-r-tile); background: transparent; min-width: 0; transition: background-color .14s; }
 @media (hover: hover) and (pointer: fine) { .c1-gtab:hover { background: var(--rd-surface-subtle); } }
 .c1-gtab[data-selected] { background: var(--rd-surface-subtle); }
