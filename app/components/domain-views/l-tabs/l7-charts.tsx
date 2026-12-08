@@ -1,0 +1,498 @@
+"use client";
+
+/**
+ * L7「客户端与下载统计」卡片内分布条与趋势图（折线图 + 注册叠柱图）。
+ * 颜色全部走全站 --rd-chart-* / --rd-* token；注册构成条和叠柱按 DP-64 / ST-73 只分 4 类（iOS、Android、H5、其他）。
+ * 全是 0、尚未开始或只有 1 个有效点时不画图，用一句结论代替（DP-62 / ST-64）。
+ */
+import { useId, useMemo, useRef, useState } from "react";
+import { fmtNum } from "@/lib/format";
+import {
+  formatAxisTick,
+  formatRowPeriod,
+  isCurrentPeriod,
+  niceAxisMax,
+  shortMd,
+  type L7Granularity,
+  type L7Row,
+} from "./l7-types";
+
+export interface L7SeriesDef {
+  key: string;
+  label: string;
+  /** --rd-chart-* CSS 变量值，例如 var(--rd-chart-3)。 */
+  color: string;
+  unit?: string;
+}
+
+export interface L7DistSegment {
+  key: string;
+  label: string;
+  value: number;
+  color: string;
+}
+
+/** 构成分布条：非零段最小宽 4px；总和为 0 时不画。 */
+export function L7DistBar({ segments, label }: { segments: readonly L7DistSegment[]; label: string }) {
+  const active = segments.filter((seg) => seg.value > 0);
+  if (active.length === 0) return null;
+  return (
+    <div
+      className="l7-dist"
+      role="img"
+      aria-label={`${label}分布：${active.map((seg) => `${seg.label} ${fmtNum(seg.value)}`).join("，")}`}
+    >
+      {active.map((seg) => (
+        <i key={seg.key} style={{ flex: `${seg.value} 1 0`, background: seg.color }} title={`${seg.label} ${fmtNum(seg.value)}`} />
+      ))}
+    </div>
+  );
+}
+
+function buildXAxisIndices(count: number): number[] {
+  if (count <= 0) return [];
+  if (count <= 5) return Array.from({ length: count }, (_, i) => i);
+  const picks = [0];
+  const step = (count - 1) / 4;
+  for (let k = 1; k <= 3; k++) {
+    picks.push(Math.floor(k * step));
+  }
+  picks.push(count - 1);
+  return [...new Set(picks)];
+}
+
+/** 根据日期范围是否跨年决定短标签是否带年份。 */
+function spansMultipleYears(rows: readonly Pick<L7Row, "from" | "to">[]): boolean {
+  if (rows.length < 2) return false;
+  return rows[0].from.slice(0, 4) !== rows[rows.length - 1].to.slice(0, 4);
+}
+
+/** 通用图舱 X 轴。 */
+function ChartXAxis({
+  rows,
+  granularity,
+  today,
+}: {
+  rows: readonly Pick<L7Row, "from" | "to">[];
+  granularity: L7Granularity;
+  today: string;
+}) {
+  const showYear = spansMultipleYears(rows);
+  const indices = buildXAxisIndices(rows.length);
+  const count = rows.length;
+  return (
+    <div className="l7-xl" aria-hidden>
+      {indices.map((idx, pos) => {
+        const row = rows[idx];
+        const left = ((idx + 0.5) / count) * 100;
+        const isLast = pos === indices.length - 1;
+        const isPartialLast = isLast && isCurrentPeriod(row, today);
+        const tickText = formatAxisTick(row, granularity, showYear);
+        const suffix = isPartialLast ? (granularity === "day" ? " 今天" : granularity === "week" ? " 本周" : " 本月") : "";
+        return (
+          <span
+            key={row.from}
+            className={isLast ? "l7-xl-end" : pos === 0 ? "l7-xl-start" : undefined}
+            style={{ left: `${left}%` }}
+          >
+            {tickText}
+            {suffix}
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 悬停读数浮层定位：自动贴边防溢出。 */
+function clampTooltipLeft(ratio: number, plotWidth: number, tipWidth: number): number {
+  const raw = ratio * plotWidth - tipWidth / 2;
+  return Math.max(-8, Math.min(Math.max(-8, plotWidth - tipWidth + 8), raw));
+}
+
+export function L7LineChart({
+  rows,
+  series,
+  values,
+  granularity,
+  today,
+  sinceDate,
+  partialClock,
+  groupName,
+  ariaLabel,
+}: {
+  rows: readonly L7Row[];
+  series: readonly L7SeriesDef[];
+  /** 与 rows 等长；每项为各 series 的值数组，开始统计前为 null。 */
+  values: readonly (readonly number[] | null)[];
+  granularity: L7Granularity;
+  today: string;
+  sinceDate: string | null;
+  /** 当天/当前时段的「截至」时刻（页头 asOf 或官网 coveredUntil）。 */
+  partialClock: string | null;
+  groupName: string;
+  ariaLabel: string;
+}) {
+  const patternId = useId();
+  const plotRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [tipLeft, setTipLeft] = useState<number>(0);
+
+  const count = rows.length;
+  const showYear = spansMultipleYears(rows);
+
+  const stats = useMemo(() => {
+    const validIndices: number[] = [];
+    let maxVal = 0;
+    for (let i = 0; i < values.length; i++) {
+      const point = values[i];
+      if (!point) continue;
+      validIndices.push(i);
+      for (const v of point) {
+        if (v > maxVal) maxVal = v;
+      }
+    }
+    return { validIndices, maxVal };
+  }, [values]);
+
+  // DP-62 / ST-64：无有效点、全 0、或仅有 1 个有效点时不画图，用一句话代替
+  if (stats.validIndices.length === 0) {
+    return (
+      <div className="l7-gc-ch">
+        <p className="l7-ch-empty">
+          {sinceDate ? `从 ${sinceDate} 开始统计，所选日期范围内暂无统计数据。` : `${groupName}尚未开始统计，暂无趋势数据。`}
+        </p>
+      </div>
+    );
+  }
+  if (stats.maxVal === 0) {
+    return (
+      <div className="l7-gc-ch">
+        <p className="l7-ch-empty">所选时段内没有{groupName}记录（全部为 0）。</p>
+      </div>
+    );
+  }
+  if (stats.validIndices.length === 1) {
+    const onlyIdx = stats.validIndices[0];
+    const onlyLabel = formatRowPeriod(rows[onlyIdx], granularity, showYear);
+    return (
+      <div className="l7-gc-ch">
+        <p className="l7-ch-empty">所选范围内仅有 1 个有效时段（{onlyLabel}），不足以绘制趋势图。</p>
+      </div>
+    );
+  }
+
+  const maxY = niceAxisMax(stats.maxVal);
+  const midY = Math.round(maxY / 2);
+  const firstValid = stats.validIndices[0];
+  const naWidthPct = firstValid > 0 ? (firstValid / count) * 100 : 0;
+
+  // 为每条线构造连续段（中间若出现 null 自动断线）
+  const polylines = series.map((s, sIdx) => {
+    const segments: string[] = [];
+    let current: string[] = [];
+    for (let i = 0; i < count; i++) {
+      const point = values[i];
+      if (!point) {
+        if (current.length > 0) {
+          segments.push(current.join(" "));
+          current = [];
+        }
+        continue;
+      }
+      const x = ((i + 0.5) / count) * 1000;
+      const y = (1 - point[sIdx] / maxY) * 100;
+      current.push(`${x.toFixed(1)},${y.toFixed(2)}`);
+    }
+    if (current.length > 0) segments.push(current.join(" "));
+    return { key: s.key, color: s.color, segments };
+  });
+
+  const lastIdx = count - 1;
+  const lastIsPartial = isCurrentPeriod(rows[lastIdx], today);
+  const lastValues = values[lastIdx];
+
+  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    const el = plotRef.current;
+    if (!el || count === 0) return;
+    const rect = el.getBoundingClientRect();
+    const rawIdx = Math.floor(((event.clientX - rect.left) / rect.width) * count);
+    const idx = Math.max(0, Math.min(count - 1, rawIdx));
+    setHoverIdx(idx);
+    const ratio = (idx + 0.5) / count;
+    const tipWidth = tipRef.current?.offsetWidth ?? 168;
+    setTipLeft(clampTooltipLeft(ratio, rect.width, tipWidth));
+  };
+
+  const hoveredRow = hoverIdx !== null ? rows[hoverIdx] : null;
+  const hoveredVal = hoverIdx !== null ? values[hoverIdx] : null;
+  const hoveredPartial = hoveredRow !== null && isCurrentPeriod(hoveredRow, today) && partialClock;
+
+  return (
+    <div className="l7-gc-ch">
+      <div className="l7-ch" role="img" aria-label={ariaLabel}>
+        <div
+          ref={plotRef}
+          className="l7-plot"
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          {naWidthPct > 0 && (
+            <>
+              <svg className="l7-zone" style={{ width: `${naWidthPct}%` }} aria-hidden>
+                <defs>
+                  <pattern id={patternId} width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                    <rect width="1" height="7" className="l7-hatch-l" />
+                  </pattern>
+                </defs>
+                <rect width="100%" height="100%" fill={`url(#${patternId})`} />
+              </svg>
+              <span className="l7-zone-l">未统计</span>
+              {sinceDate && (
+                <span className="l7-since" style={{ left: `${naWidthPct}%` }}>
+                  <b>{shortMd(sinceDate, false)} 起</b>
+                </span>
+              )}
+            </>
+          )}
+
+          <svg className="l7-svg" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden>
+            <line x1="0" x2="1000" y1="0" y2="0" className="l7-gl" />
+            <line x1="0" x2="1000" y1="50" y2="50" className="l7-gl" />
+            <line x1="0" x2="1000" y1="100" y2="100" className="l7-bl" />
+            {polylines.map((line) =>
+              line.segments.map((pts, segIdx) => (
+                <polyline
+                  key={`${line.key}-${segIdx}`}
+                  points={pts}
+                  fill="none"
+                  stroke={line.color}
+                  strokeWidth="2"
+                  strokeLinejoin="round"
+                  strokeLinecap="round"
+                  vectorEffect="non-scaling-stroke"
+                />
+              )),
+            )}
+          </svg>
+
+          {lastIsPartial && lastValues && (
+            series.map((s, sIdx) => (
+              <i
+                key={s.key}
+                className="l7-dot"
+                style={{
+                  left: `${((lastIdx + 0.5) / count) * 100}%`,
+                  bottom: `${(lastValues[sIdx] / maxY) * 100}%`,
+                  boxShadow: `inset 0 0 0 2px ${s.color}`,
+                }}
+                aria-hidden
+              />
+            ))
+          )}
+
+          <span className="l7-yl" style={{ bottom: "100%" }}>{fmtNum(maxY)}</span>
+          <span className="l7-yl" style={{ bottom: "50%" }}>{fmtNum(midY)}</span>
+
+          {hoverIdx !== null && (
+            <div
+              className="l7-hl"
+              style={{ left: `${((hoverIdx + 0.5) / count) * 100}%`, width: `${100 / count}%` }}
+              aria-hidden
+            />
+          )}
+
+          <div
+            ref={tipRef}
+            className="l7-tt"
+            style={{ display: hoverIdx !== null ? "block" : "none", left: `${tipLeft}px` }}
+            role="presentation"
+          >
+            {hoveredRow && (
+              <>
+                <div className="l7-tt-h">
+                  {formatRowPeriod(hoveredRow, granularity, showYear)}
+                  {hoveredPartial ? ` · 截至 ${partialClock}` : ""}
+                </div>
+                {!hoveredVal ? (
+                  <div className="l7-tt-na">开始统计前，没有数</div>
+                ) : (
+                  series.map((s, sIdx) => (
+                    <div key={s.key} className="l7-tt-r">
+                      <i className="l7-sw" style={{ background: s.color }} />
+                      <span>{s.label}</span>
+                      <b>{fmtNum(hoveredVal[sIdx])}</b>
+                    </div>
+                  ))
+                )}
+              </>
+            )}
+          </div>
+        </div>
+        <ChartXAxis rows={rows} granularity={granularity} today={today} />
+      </div>
+    </div>
+  );
+}
+
+/**
+ * 注册趋势叠柱图：按 DP-64 / ST-73 只分 4 槽位（iOS、Android、H5、其他 = App 系统未知 + 来源未知）。
+ */
+export function L7StackedBarChart({
+  rows,
+  series,
+  granularity,
+  today,
+  partialClock,
+  ariaLabel,
+}: {
+  rows: readonly L7Row[];
+  /** 固定 4 项：[iOS, Android, H5, 其他] */
+  series: readonly [L7SeriesDef, L7SeriesDef, L7SeriesDef, L7SeriesDef];
+  granularity: L7Granularity;
+  today: string;
+  partialClock: string | null;
+  ariaLabel: string;
+}) {
+  const plotRef = useRef<HTMLDivElement>(null);
+  const tipRef = useRef<HTMLDivElement>(null);
+  const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [tipLeft, setTipLeft] = useState<number>(0);
+
+  const count = rows.length;
+  const showYear = spansMultipleYears(rows);
+
+  const maxTotal = useMemo(() => {
+    let max = 0;
+    for (const row of rows) {
+      if (row.registrations.total > max) max = row.registrations.total;
+    }
+    return max;
+  }, [rows]);
+
+  // DP-62 / ST-64：全 0 或只有 1 个时段时不画图
+  if (count === 0 || maxTotal === 0) {
+    return (
+      <div className="l7-gc-ch">
+        <p className="l7-ch-empty">所选时段内没有注册记录（全部为 0）。</p>
+      </div>
+    );
+  }
+  if (count === 1) {
+    const onlyLabel = formatRowPeriod(rows[0], granularity, showYear);
+    return (
+      <div className="l7-gc-ch">
+        <p className="l7-ch-empty">所选范围内仅有 1 个时段（{onlyLabel}），不足以绘制趋势图。</p>
+      </div>
+    );
+  }
+
+  const maxY = niceAxisMax(maxTotal);
+  const midY = Math.round(maxY / 2);
+
+  const handleMouseMove = (event: React.MouseEvent<HTMLDivElement>) => {
+    const el = plotRef.current;
+    if (!el || count === 0) return;
+    const rect = el.getBoundingClientRect();
+    const rawIdx = Math.floor(((event.clientX - rect.left) / rect.width) * count);
+    const idx = Math.max(0, Math.min(count - 1, rawIdx));
+    setHoverIdx(idx);
+    const ratio = (idx + 0.5) / count;
+    const tipWidth = tipRef.current?.offsetWidth ?? 168;
+    setTipLeft(clampTooltipLeft(ratio, rect.width, tipWidth));
+  };
+
+  const hoveredRow = hoverIdx !== null ? rows[hoverIdx] : null;
+  const hoveredPartial = hoveredRow !== null && isCurrentPeriod(hoveredRow, today) && partialClock;
+  // 动态柱宽：最多 28px，最少 3px，留出合理柱间缝隙
+  const barWidthStyle = `min(28px, max(3px, calc(100% / ${count} - ${count > 60 ? 2 : 6}px)))`;
+
+  return (
+    <div className="l7-gc-ch">
+      <div className="l7-ch" role="img" aria-label={ariaLabel}>
+        <div
+          ref={plotRef}
+          className="l7-plot"
+          onMouseMove={handleMouseMove}
+          onMouseLeave={() => setHoverIdx(null)}
+        >
+          <svg className="l7-svg" viewBox="0 0 1000 100" preserveAspectRatio="none" aria-hidden>
+            <line x1="0" x2="1000" y1="0" y2="0" className="l7-gl" />
+            <line x1="0" x2="1000" y1="50" y2="50" className="l7-gl" />
+            <line x1="0" x2="1000" y1="100" y2="100" className="l7-bl" />
+          </svg>
+
+          <div className="l7-bars" aria-hidden>
+            {rows.map((row, idx) => {
+              const r = row.registrations;
+              const other = r.appUnknown + r.unknown;
+              const parts = [r.ios, r.android, r.h5, other];
+              const isPartial = isCurrentPeriod(row, today);
+              return (
+                <span
+                  key={row.from}
+                  className={isPartial ? "l7-bar l7-bar-today" : "l7-bar"}
+                  style={{ left: `${((idx + 0.5) / count) * 100}%`, width: barWidthStyle }}
+                >
+                  {parts.map((val, pIdx) =>
+                    val > 0 ? (
+                      <i
+                        key={series[pIdx].key}
+                        style={{ height: `${(val / maxY) * 100}%`, background: series[pIdx].color }}
+                      />
+                    ) : null,
+                  )}
+                </span>
+              );
+            })}
+          </div>
+
+          <span className="l7-yl" style={{ bottom: "100%" }}>{fmtNum(maxY)}</span>
+          <span className="l7-yl" style={{ bottom: "50%" }}>{fmtNum(midY)}</span>
+
+          {hoverIdx !== null && (
+            <div
+              className="l7-hl"
+              style={{ left: `${((hoverIdx + 0.5) / count) * 100}%`, width: `${100 / count}%` }}
+              aria-hidden
+            />
+          )}
+
+          <div
+            ref={tipRef}
+            className="l7-tt"
+            style={{ display: hoverIdx !== null ? "block" : "none", left: `${tipLeft}px` }}
+            role="presentation"
+          >
+            {hoveredRow && (
+              <>
+                <div className="l7-tt-h">
+                  {formatRowPeriod(hoveredRow, granularity, showYear)}
+                  {hoveredPartial ? ` · 截至 ${partialClock}` : ""}
+                </div>
+                {[
+                  hoveredRow.registrations.ios,
+                  hoveredRow.registrations.android,
+                  hoveredRow.registrations.h5,
+                  hoveredRow.registrations.appUnknown + hoveredRow.registrations.unknown,
+                ].map((val, pIdx) => (
+                  <div key={series[pIdx].key} className="l7-tt-r">
+                    <i className="l7-sw" style={{ background: series[pIdx].color }} />
+                    <span>{series[pIdx].label}</span>
+                    <b>{fmtNum(val)}</b>
+                  </div>
+                ))}
+                <div className="l7-tt-r l7-tt-tot">
+                  <span>合计</span>
+                  <b>{fmtNum(hoveredRow.registrations.total)}</b>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+        <ChartXAxis rows={rows} granularity={granularity} today={today} />
+      </div>
+    </div>
+  );
+}
