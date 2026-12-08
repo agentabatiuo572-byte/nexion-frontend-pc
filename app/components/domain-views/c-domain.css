@@ -254,6 +254,51 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 /* 右对齐的「累计充值 / 提现」后面紧跟左对齐的「最近登录」：两列之间至少 12px（层级表修订第 6 条），满列没有余宽时也一样。 */
 .rd-table.c1-list > * > tr > :is(th, td).c1-col-login { padding-left: 7px; }
 
+/* C1 顶部「当前在线」全站存量条：物理分域于下方筛选列表，纯用 --rd-* 令牌。 */
+.c1-presence-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-4); padding: 10px var(--rd-panel-pad-x); }
+.c1-presence-main { display: flex; align-items: center; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; }
+.c1-presence-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--rd-emerald-bar); }
+.c1-presence-dot:is([data-zero], [data-muted]) { background: var(--rd-ink-zero); }
+.c1-presence-lead { display: inline-flex; align-items: baseline; gap: 5px; white-space: nowrap; }
+.c1-presence-title { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 500; color: var(--rd-ink-2); }
+.c1-presence-total { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 700; font-variant-numeric: tabular-nums; letter-spacing: -.02em; color: var(--rd-ink); }
+.c1-presence-total[data-zero] { color: var(--rd-ink-zero); }
+.c1-presence-unit { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
+.c1-presence-split { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-2); }
+.c1-presence-item { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.c1-presence-item[data-tight] { gap: 0; }
+.c1-presence-sep { color: var(--rd-ink-3); margin-right: 4px; }
+.c1-presence-k { color: var(--rd-ink-3); }
+.c1-presence-v { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 600; font-variant-numeric: tabular-nums; color: var(--rd-ink); }
+.c1-presence-loading { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
+.c1-presence-meta { display: inline-flex; align-items: center; gap: var(--rd-space-2); margin-left: auto; flex: none; }
+.c1-presence-updated { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c1-presence-error { min-width: 0; }
+
+/* C1「在线 · 最近登录」格：第一行在线与设备（状态与相对时间固定不截、长机型末尾省略、悬停全文），第二行最近登录时间与 IP（ST-04 严格两行）。 */
+.c1-login-presence { max-width: 320px; }
+.rd-table.c1-list[data-tight] td.c1-col-login > .c1-login-presence { max-width: 204px; }
+@container cdom (max-width: 1120px) {
+  .c1-login-presence,
+  .rd-table.c1-list[data-tight] td.c1-col-login > .c1-login-presence { max-width: 132px; }
+  .rd-table.c1-list[data-tight] td.c1-col-inviter { max-width: 102px; }
+}
+.c1-presence-line { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.c1-presence-cell-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--rd-emerald-bar); }
+.c1-presence-online { flex: none; color: var(--rd-emerald); font-weight: 500; }
+.c1-presence-state { flex: none; color: var(--rd-ink); }
+.c1-presence-offline { flex: none; color: var(--rd-ink-2); }
+.c1-presence-ago { flex: none; white-space: nowrap; }
+.c1-presence-tail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c1-presence-device { color: var(--rd-ink); }
+.c1-presence-weak { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+.c1-login-sub { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; min-width: 0; }
+.c1-login-at { flex: none; }
+.c1-login-ip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c1-login-sep { color: var(--rd-ink-3); }
+.rd-tag.c1-bot-tag[data-filled] { height: 20px; line-height: 20px; padding-inline: 6px; font-size: var(--rd-text-axis); font-weight: 500; color: var(--rd-ink-2); }
+tr:hover .rd-tag.c1-bot-tag[data-filled] { background: var(--rd-control); }
+
 /* 「提现中」金额是这一行唯一的资金按钮：正文色、直下划线（VS-06）。 */
 .c1-fund-open.rd-weak { color: var(--rd-text-3); }
 .c1-fund-open { padding: 0; border: 0; background: none; color: var(--rd-text); font: inherit; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
