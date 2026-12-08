@@ -110,6 +110,7 @@ export function L7DetailTable({
   page,
   pageSize,
   hidePager,
+  refreshing,
   onPageChange,
   onPageSizeChange,
 }: {
@@ -122,6 +123,7 @@ export function L7DetailTable({
   page: number;
   pageSize: number;
   hidePager?: boolean;
+  refreshing?: boolean;
   onPageChange: (page: number) => void;
   onPageSizeChange: (size: number) => void;
 }) {
@@ -310,6 +312,7 @@ export function L7DetailTable({
               page={safePage}
               pageSize={pageSize}
               sizes={L7_PAGE_SIZES}
+              loading={refreshing}
               note="已读取所选日期范围的全部行，翻页不重新读取"
               onPage={onPageChange}
               onPageSize={(nextSize) => {

@@ -23,6 +23,8 @@ export const PERM_DISPLAY_NAMES = {
   bi_l5_write: "数据导出与监管报告-导出",
   bi_l6_export: "用户行为热力图-导出",
   bi_l6_read: "用户行为热力图-查看",
+  bi_l7_read: "L7 客户端与下载统计-查看",
+  bi_l7_write: "L7 客户端与下载统计-导出",
   content_i1_copy_create: "页面文案对比测试-新建文案位",
   content_i1_experiment_manage: "页面文案对比测试-管理对比测试",
   content_i1_read: "页面文案对比测试-查看",

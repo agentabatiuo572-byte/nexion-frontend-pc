@@ -2,7 +2,7 @@
 
 /**
  * L7「客户端与下载统计」导出确认框参数构造 + 框外待确认条 + 成功回执（两种取件说明）。
- * 照 L1（l-tabs/l1-kpi.tsx:294-323）走 design-kit 的 OperationConfirmModal，接口与持久化恢复由 wire-l7 接入。
+ * 复用 design-kit 的 OperationConfirmModal，接口和持久化恢复由容器接入。
  */
 import Link from "next/link";
 import { SearchCheck } from "lucide-react";

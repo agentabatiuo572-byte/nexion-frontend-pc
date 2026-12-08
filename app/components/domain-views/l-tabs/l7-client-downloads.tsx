@@ -3,10 +3,8 @@
 /**
  * L7「客户端与下载统计」（/analytics/client-downloads）。
  * 视觉契约：proto/l7.html（用户 2026-12-08 首看通过）。
- * 只搭界面与全部状态（加载、首次失败、刷新失败留旧数据、官网局部失败、只读、日期校验、全零/单点不画图、前端分页、导出确认框与待确认/回执）；
- * 当前用 l7-placeholder.ts 占位，真实 GET/POST/URL 状态和权限校验由 wire-l7 接入。
  */
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 import { AppWindow, Download, Globe, LayoutGrid, RefreshCw, Smartphone, UserPlus } from "lucide-react";
 import { BlockState, Button, Explain, Input, Notice, PageHeader, Panel, Segments } from "@/app/components/rd";
 import type { PageGuideContent } from "@/lib/admin/page-guides";
@@ -14,26 +12,18 @@ import { fmtNum } from "@/lib/format";
 import { useReach } from "@/lib/nav/use-reach";
 import type { LCtx } from "./types";
 import { L7DistBar, L7LineChart, L7StackedBarChart, type L7SeriesDef } from "./l7-charts";
-import { buildL7ExportConfirmReq, L7_EXPORT_PAGE_PATH, L7ExportNotices } from "./l7-export";
-import {
-  buildL7PlaceholderData,
-  L7_PLACEHOLDER_DEFAULT_FROM,
-  L7_PLACEHOLDER_DEFAULT_TO,
-  L7_PLACEHOLDER_TIMEZONE,
-  L7_PLACEHOLDER_TODAY,
-} from "./l7-placeholder";
+import { L7_EXPORT_PAGE_PATH, L7ExportNotices } from "./l7-export";
+import { useL7Reads } from "./l7-read";
+import { useL7Export } from "./use-l7-export";
 import { L7DetailTable, L7_SLOT } from "./l7-table";
 import {
   describeL7Range,
   formatInstantInZone,
   L7_GRANULARITY_LABEL,
   l7ZoneLabel,
-  validateL7DateRange,
   type L7BodyState,
   type L7ClientDownloadsData,
   type L7ClientDownloadsViewProps,
-  type L7ExportReceipt,
-  type L7Granularity,
   type L7PendingExport,
 } from "./l7-types";
 import "./l7-client-downloads.css";
@@ -408,7 +398,7 @@ function L7CardsGrid({
 }
 
 /**
- * 纯展示视图：全部状态由 props 决定，便于预览验收和 wire-l7 接入真实状态机。
+ * 纯展示视图：全部状态由 props 决定，读取与操作由容器接入。
  */
 export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
   const {
@@ -560,7 +550,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
                   if (e.key === "Enter") onApplyDate();
                 }}
               />
-              <Button size="sm" variant="primary" onClick={onApplyDate}>
+              <Button size="sm" variant="primary" disabled={body.kind === "loading" || refreshing} onClick={onApplyDate}>
                 应用
               </Button>
               {draftChanged && !dateError && <span className="l7-unapplied">条件未应用</span>}
@@ -639,6 +629,7 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
             page={page}
             pageSize={pageSize}
             hidePager={Boolean(body.refreshFailed)}
+            refreshing={refreshing}
             onPageChange={onPageChange}
             onPageSizeChange={onPageSizeChange}
           />
@@ -650,137 +641,46 @@ export function L7ClientDownloadsView(props: L7ClientDownloadsViewProps) {
   );
 }
 
-/**
- * 占位容器：使用 l7-placeholder.ts 数据驱动 UI；
- * wire-l7 接入 GET /api/admin/bi/client-downloads、URL 参数、POST /api/admin/bi/reports 和精确权限后替换内部状态逻辑。
- */
-export function L7ClientDownloads({
-  ctx,
-  title,
-  summary,
-}: {
-  ctx: LCtx;
-  title: string;
-  summary: string;
-}) {
+export function L7ClientDownloads({ ctx, title, summary }: { ctx: LCtx; title: string; summary: string }) {
   const reach = useReach();
-  const [granularity, setGranularity] = useState<L7Granularity>("day");
-  const [appliedFrom, setAppliedFrom] = useState(L7_PLACEHOLDER_DEFAULT_FROM);
-  const [appliedTo, setAppliedTo] = useState(L7_PLACEHOLDER_DEFAULT_TO);
-  const [draftFrom, setDraftFrom] = useState(L7_PLACEHOLDER_DEFAULT_FROM);
-  const [draftTo, setDraftTo] = useState(L7_PLACEHOLDER_DEFAULT_TO);
-  const [dateError, setDateError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
-  const [pageSize, setPageSize] = useState(10);
-  const [pendingExport, setPendingExport] = useState<L7PendingExport | null>(null);
-  const [exportReceipt, setExportReceipt] = useState<L7ExportReceipt | null>(null);
-
-  // 占位：wire-l7 替换为真实 GET /api/admin/bi/client-downloads 状态
-  const data = buildL7PlaceholderData(granularity, appliedFrom, appliedTo);
-  const body: L7BodyState = { kind: "ready", data };
-
-  // 占位：wire-l7 替换为精确 bi_l7_write 权限判断
-  const canExport = Boolean(ctx.canExport);
-  const canReachL5 = reach(L7_EXPORT_PAGE_PATH, "bi_l5_read");
-
-  const handleGranularityChange = (next: L7Granularity) => {
-    setGranularity(next);
-    setPage(1);
-  };
-
-  const handleApplyDate = () => {
-    const err = validateL7DateRange(draftFrom, draftTo, L7_PLACEHOLDER_TODAY);
-    if (err) {
-      setDateError(err);
-      return;
-    }
-    setDateError(null);
-    setAppliedFrom(draftFrom);
-    setAppliedTo(draftTo);
-    setPage(1);
-  };
-
-  const handleClearFilters = () => {
-    setGranularity("day");
-    setAppliedFrom(L7_PLACEHOLDER_DEFAULT_FROM);
-    setAppliedTo(L7_PLACEHOLDER_DEFAULT_TO);
-    setDraftFrom(L7_PLACEHOLDER_DEFAULT_FROM);
-    setDraftTo(L7_PLACEHOLDER_DEFAULT_TO);
-    setDateError(null);
-    setPage(1);
-  };
-
-  const handleOpenExport = () => {
-    setExportReceipt(null);
-    ctx.openActionConfirm(
-      buildL7ExportConfirmReq({
-        granularity,
-        from: appliedFrom,
-        to: appliedTo,
-        timezone: data.timezone,
-        includesToday: appliedTo === L7_PLACEHOLDER_TODAY,
-        websiteUnavailable: data.website.status === "UNAVAILABLE",
-        // 占位：wire-l7 接入 POST /api/admin/bi/reports 与结果未知恢复链路
-        onSubmit: async () => {
-          setExportReceipt({
-            id: `placeholder-${Date.now()}`,
-            granularity,
-            from: appliedFrom,
-            to: appliedTo,
-          });
-        },
-      }),
-    );
-  };
+  const read = useL7Reads();
+  const exp = useL7Export(ctx, read.body, read.refreshing, read.today);
 
   return (
     <L7ClientDownloadsView
       title={title || "客户端与下载统计"}
       summary={summary || "看 H5 和官网的下载点击、App 首次打开，以及各端注册。"}
-      body={body}
-      granularity={granularity}
-      appliedFrom={appliedFrom}
-      appliedTo={appliedTo}
-      draftFrom={draftFrom}
-      draftTo={draftTo}
-      today={L7_PLACEHOLDER_TODAY}
-      timezone={L7_PLACEHOLDER_TIMEZONE}
-      dateError={dateError}
-      page={page}
-      pageSize={pageSize}
-      canExport={canExport}
-      canReachL5={canReachL5}
-      pendingExport={pendingExport}
-      exportReceipt={exportReceipt}
-      onGranularityChange={handleGranularityChange}
-      onDraftFromChange={(v) => {
-        setDraftFrom(v);
-        setDateError(null);
-      }}
-      onDraftToChange={(v) => {
-        setDraftTo(v);
-        setDateError(null);
-      }}
-      onApplyDate={handleApplyDate}
-      onClearFilters={handleClearFilters}
-      onRefresh={() => {
-        // 占位：wire-l7 接真实刷新请求
-      }}
-      onRetry={() => {
-        // 占位：wire-l7 接真实重读整页 GET 接口
-      }}
-      onPageChange={setPage}
-      onPageSizeChange={setPageSize}
-      onOpenExport={handleOpenExport}
-      onCheckPending={() => {
-        // 占位：wire-l7 接原操作查询（bi_l7_read）
-        setPendingExport((cur) => (cur ? { ...cur, checkStatus: "not-found", checkMessage: "未查到原操作记录，可以按原操作重试。" } : null));
-      }}
-      onRetryPending={() => {
-        // 占位：wire-l7 接原操作幂等重试
-        setPendingExport(null);
-      }}
-      onDismissReceipt={() => setExportReceipt(null)}
+      body={read.body}
+      granularity={read.query.granularity}
+      appliedFrom={read.query.from}
+      appliedTo={read.query.to}
+      draftFrom={read.draft.from}
+      draftTo={read.draft.to}
+      today={read.today}
+      timezone={read.timezone}
+      dateError={read.dateError}
+      page={read.page}
+      pageSize={read.pageSize}
+      refreshing={read.refreshing}
+      canExport={Boolean(ctx.canExport)}
+      canReachL5={reach(L7_EXPORT_PAGE_PATH, "bi_l5_read")}
+      pendingExport={exp.pendingExport}
+      exportReceipt={exp.receipt}
+      checkingPending={exp.checking}
+      retryingPending={exp.retrying}
+      onGranularityChange={read.changeGranularity}
+      onDraftFromChange={value => read.changeDraft("from", value)}
+      onDraftToChange={value => read.changeDraft("to", value)}
+      onApplyDate={read.applyDate}
+      onClearFilters={read.clearFilters}
+      onRefresh={read.refresh}
+      onRetry={read.refresh}
+      onPageChange={read.changePage}
+      onPageSizeChange={read.changePageSize}
+      onOpenExport={exp.openConfirm}
+      onCheckPending={exp.checkOriginal}
+      onRetryPending={exp.retryOriginal}
+      onDismissReceipt={exp.dismissReceipt}
     />
   );
 }

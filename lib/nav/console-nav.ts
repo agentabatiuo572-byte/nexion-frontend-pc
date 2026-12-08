@@ -535,6 +535,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
         && (item.id !== "B5" || canReadB5)
         && (item.id !== "B6" || canReadB6)
         && (item.id !== "L5" || canReadL5)
+        && (item.id !== "L7" || explicit !== undefined && snapshot.authorities?.includes("bi_l7_read"))
         && (item.id !== "C7" || snapshot.authorities?.includes("user_c7_read"))
         && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReadOwnPerformanceExports))
       .flatMap((item) => {

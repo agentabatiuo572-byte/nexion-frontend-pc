@@ -27,7 +27,9 @@ function backendPath(parts: string[]) {
 
 async function proxy(request: Request, context: RouteContext) {
   const { path = [] } = await context.params;
-  const targetPath = backendPath(path);
+  const targetPath = path[0] === "client-downloads"
+    ? path.length === 1 && request.method === "GET" ? "/api/admin/bi/client-downloads" : null
+    : backendPath(path);
   if (!targetPath) return jsonError(404, "BI_ROUTE_NOT_FOUND");
 
   const passwordChangeBlocked = requirePasswordChangeCleared(await cookies());

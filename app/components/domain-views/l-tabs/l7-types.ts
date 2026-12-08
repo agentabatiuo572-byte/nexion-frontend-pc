@@ -1,76 +1,21 @@
 /**
  * L7「客户端与下载统计」类型与纯辅助函数。
- * 数据形状严格对齐 BE-B263 §5（GET /api/admin/bi/client-downloads）。
+ * 数据形状严格对齐 B265 §5（GET /api/admin/bi/client-downloads）。
  */
 import type { ReactNode } from "react";
 
-export type L7Granularity = "day" | "week" | "month";
-
-export interface L7H5Clicks {
-  ios: number;
-  android: number;
-  official: number;
-}
-
-export interface L7WebsiteClicks {
-  ios: number;
-  android: number;
-  webApp: number;
-}
-
-export interface L7FirstOpens {
-  ios: number;
-  android: number;
-}
-
-export interface L7Registrations {
-  ios: number;
-  android: number;
-  h5: number;
-  appUnknown: number;
-  unknown: number;
-  total: number;
-}
-
-export interface L7Bucket {
-  h5Clicks: L7H5Clicks | null;
-  websiteClicks: L7WebsiteClicks | null;
-  firstOpens: L7FirstOpens | null;
-  registrations: L7Registrations;
-}
-
-export interface L7Row extends L7Bucket {
-  from: string;
-  to: string;
-}
-
-export interface L7Since {
-  h5Clicks: string | null;
-  websiteClicks: string | null;
-  firstOpens: string | null;
-}
-
-export interface L7WebsiteState {
-  status: "OK" | "UNAVAILABLE";
-  coveredUntil: string | null;
-}
-
-export interface L7ClientDownloadsData {
-  granularity: L7Granularity;
-  from: string;
-  to: string;
-  timezone: string;
-  asOf: string;
-  since: L7Since;
-  website: L7WebsiteState;
-  totals: L7Bucket;
-  rows: L7Row[];
-}
+import { daysBetween, isIsoDate, type L7ClientDownloadsData, type L7Granularity, type L7Row, type L7WebsiteCoverage } from "@/lib/admin/l7-contract";
+export {
+  L7_GRANULARITY_LABEL,
+  type L7ClientDownloadsData,
+  type L7Granularity,
+  type L7Row,
+} from "@/lib/admin/l7-contract";
 
 export type L7BodyState =
   | { kind: "loading" }
   | { kind: "error"; reason: string }
-  | { kind: "ready"; data: L7ClientDownloadsData; refreshFailed?: { atClock: string; reason: string } };
+  | { kind: "ready"; data: L7ClientDownloadsData; websiteCoverage: L7WebsiteCoverage; refreshFailed?: { atClock: string; reason: string } };
 
 export interface L7PendingExport {
   commandKey: string;
@@ -85,27 +30,17 @@ export interface L7PendingExport {
 }
 
 export interface L7ExportReceipt {
-  id: string;
+  id?: string;
   granularity: L7Granularity;
   from: string;
   to: string;
 }
-
-export const L7_GRANULARITY_LABEL: Record<L7Granularity, string> = {
-  day: "按日",
-  week: "按周",
-  month: "按月",
-};
 
 export const L7_TABLE_TITLE: Record<L7Granularity, string> = {
   day: "按日明细",
   week: "按周明细",
   month: "按月明细",
 };
-
-export const L7_MAX_DAYS = 366;
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 const WEEKDAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"] as const;
 
@@ -123,29 +58,6 @@ export function l7ZoneLabel(timezone: string): string {
   return ZONE_LABELS[timezone] ?? timezone;
 }
 
-export function isIsoDate(value: string): boolean {
-  if (!DATE_RE.test(value)) return false;
-  const [y, m, d] = value.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d));
-  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
-}
-
-/** 两个 YYYY-MM-DD 之间相隔的天数（同一天返回 0）。 */
-export function daysBetween(from: string, to: string): number {
-  const [fy, fm, fd] = from.split("-").map(Number);
-  const [ty, tm, td] = to.split("-").map(Number);
-  return Math.round((Date.UTC(ty, tm - 1, td) - Date.UTC(fy, fm - 1, fd)) / 86_400_000);
-}
-
-export function shiftIsoDate(date: string, deltaDays: number): string {
-  const [y, m, d] = date.split("-").map(Number);
-  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays));
-  const yy = dt.getUTCFullYear();
-  const mm = String(dt.getUTCMonth() + 1).padStart(2, "0");
-  const dd = String(dt.getUTCDate()).padStart(2, "0");
-  return `${yy}-${mm}-${dd}`;
-}
-
 export function isoWeekday(date: string): string {
   const [y, m, d] = date.split("-").map(Number);
   return WEEKDAYS[new Date(Date.UTC(y, m - 1, d)).getUTCDay()];
@@ -154,18 +66,6 @@ export function isoWeekday(date: string): string {
 export function isMonday(date: string): boolean {
   const [y, m, d] = date.split("-").map(Number);
   return new Date(Date.UTC(y, m - 1, d)).getUTCDay() === 1;
-}
-
-/**
- * 校验起止日期（含首尾最多 366 天，最晚到业务今天）。
- * 返回原因文案（不含「这次没有查询」，由展示处统一拼上）。
- */
-export function validateL7DateRange(from: string, to: string, today: string): string | null {
-  if (!isIsoDate(from) || !isIsoDate(to)) return "请先选好开始和结束日期";
-  if (to < from) return "结束日期不能早于开始日期";
-  if (from > today || to > today) return "最晚选到今天";
-  if (daysBetween(from, to) + 1 > L7_MAX_DAYS) return "最长 366 天";
-  return null;
 }
 
 /** 从带时区偏移的 ISO 时刻提取指定业务时区的 HH:mm 和 YYYY-MM-DD。 */

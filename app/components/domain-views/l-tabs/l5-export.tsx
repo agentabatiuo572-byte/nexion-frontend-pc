@@ -72,6 +72,7 @@ import {
   AuditTable, L5RecoveryNotice, MaskRuleTable, requestedPolicyText, taskMaskText, RouteFacts, TaskStatusTag, pageName, rowsText, taskSource, taskStatus, taskTitle,
   type L5RecoveryItem, type MaskRule,
 } from "./l5-export-views";
+import { L7_GRANULARITY_LABEL, parseL7Scope } from "@/lib/admin/l7-contract";
 
 const SCOPE_PERIOD: Record<string, string> = { day: "近 24 小时", week: "近 7 天", month: "近 30 天", custom: "自定义日期" };
 const SCOPE_WINDOW: Record<string, string> = { "1d": "近 24 小时", "7d": "近 7 天", "30d": "近 30 天" };
@@ -116,6 +117,11 @@ function funnelScope(value: string): ScopeParts | undefined {
 
 function reportScopeParts(value: string): ScopeParts {
   if (value.startsWith("L1 granularity=")) return cohortScope(value);
+  if (value.startsWith("granularity=")) {
+    const range = parseL7Scope(value);
+    if (!range) return { main: "范围读不出", raw: value };
+    return { main: `${L7_GRANULARITY_LABEL[range.granularity]} · ${range.from} 至 ${range.to}` };
+  }
   const funnel = funnelScope(value);
   if (funnel) return funnel;
   // 资金明细的范围是「开始日期/结束日期」。
@@ -428,7 +434,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     : ctx.biError || !data ? "没有读到导出概览。请重新加载后再新建导出。" : undefined;
   // 整页都不能写（不能新建，任务也都不能下载、重新发起）才在页头写只读（OP-125、PG-18）；只是缺某一种权限时，那个按钮不显示（OP-124）。
   const canUseSomeTask = authActive && !!session && (
-    ["KPI_SERIES", "FUNNEL_COHORT", "FINANCE_AGG", "OPERATIONS_AGG", "REGULATORY", "NETWORK_TREE"]
+    ["KPI_SERIES", "FUNNEL_COHORT", "FINANCE_AGG", "OPERATIONS_AGG", "REGULATORY", "NETWORK_TREE", "CLIENT_DOWNLOADS"]
       .some(type => canAccessBiReportType(undefined, session.authorities, type))
     || canAccessBiReportType(undefined, session.authorities, "FINANCE_AGG", true));
   const readOnly = !canCreateSomething && !canUseSomeTask

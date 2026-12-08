@@ -1,6 +1,6 @@
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
-import { resetAdminSession } from "@/lib/admin/auth-session";
+import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { isIdempotencyOutcomeOpen, OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import {
@@ -9,6 +9,7 @@ import {
 } from "@/lib/admin/l6-runtime-state";
 import { assertL3FinanceContract, assertL3TreasurySnapshot } from "@/lib/admin/l3-finance-contract";
 import { assertL5OverviewContract, assertL5ReportContract, assertL5TaskPageContract, CURRENT_L5_REPORT_TYPES } from "@/lib/admin/l5-overview-contract";
+import { l7Scope, parseL7ClientDownloads, type L7Query } from "@/lib/admin/l7-contract";
 import { assertFinanceExportSession, captureFinanceExportSession, financeExportMaskingResult, FinanceExportModeError, isUnmaskedFinanceExportForbidden, normalizeFinanceMaskingPolicy, type FinanceMaskingStatus } from "./finance-export-masking";
 import type { ExportMasking } from "./export-masking";
 import type { L3DetailMasking, L3DetailRequest } from "./l3-detail-export";
@@ -208,7 +209,7 @@ function checkBiExportSession(response: Response, isCurrent: () => boolean) {
   throw new AdminAuthEpochChangedError();
 }
 
-async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
+async function apiRequest<T>(path: string, init?: RequestInit, options?: { strictReceipt: true }): Promise<T> {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
   if (init?.method && init.method !== "GET" && !headers.has("Idempotency-Key")) headers.set("Idempotency-Key", idempotencyKey());
@@ -242,6 +243,10 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     if (!needsWriteReceipt) throw cause;
     if (res.ok) throw new LOutcomeUnknownError();
   }
+  if (options?.strictReceipt && res.status !== 403 && !res.ok
+    && (res.status === 408 || typeof payload.code !== "number" || payload.code < 400 || payload.code >= 500)) {
+    throw new LOutcomeUnknownError();
+  }
   const status = needsWriteReceipt ? reportCreationStatus(res, payload) : res.status;
   if (!res.ok || (payload.code !== undefined && payload.code >= 400)) {
     const error = new Error(formatAdminApiError(payload.message, `BI_API_${status}`, operation)) as Error & { code?: string; status: number; reasonCode?: string };
@@ -251,6 +256,23 @@ async function apiRequest<T>(path: string, init?: RequestInit): Promise<T> {
     throw error;
   }
   return payload.data as T;
+}
+
+export async function fetchL7ClientDownloads(query: L7Query, signal: AbortSignal) {
+  const params = new URLSearchParams(query);
+  const response = await guardedFetch(`/api/admin/bi/client-downloads?${params}`, { cache: "no-store", signal });
+  const payload = await response.json().catch(() => null) as ApiResult<unknown> | null;
+  signal.throwIfAborted();
+  if (isAdminAuthFailure(response.status, payload?.message) || payload?.code === 401) {
+    resetAdminSession();
+    throw new AdminAuthEpochChangedError();
+  }
+  if (!response.ok || typeof payload?.code === "number" && payload.code >= 400) {
+    const status = response.ok ? payload?.code : response.status;
+    throw Object.assign(new Error(formatAdminApiError(payload?.message, `BI_API_${status}`, "read")), { status });
+  }
+  if (payload?.code !== 0) throw new Error("L7_RESPONSE_INVALID");
+  return parseL7ClientDownloads(payload.data, query);
 }
 
 function rec(value: unknown): Record<string, unknown> {
@@ -323,6 +345,7 @@ const REPORT_TYPE_LABELS: Record<string, string> = {
   OPERATIONS_AGG: "运营聚合",
   NETWORK_TREE: "团队关系明细",
   REGULATORY: "当前披露快照",
+  CLIENT_DOWNLOADS: "客户端与下载汇总",
 };
 
 function reportToTask(report: LReportView): LExportTask {
@@ -334,6 +357,7 @@ function reportToTask(report: LReportView): LExportTask {
   const supported = CURRENT_L5_REPORT_TYPES.includes(normalizedType as typeof CURRENT_L5_REPORT_TYPES[number])
     && status !== "PENDING_SPLIT_CONFIRM" && mask !== "DECRYPTED"
     && report.lastAction !== "B173_SNAPSHOT_RETIRED" && report.reason !== "BI_REPORT_LEGACY_SNAPSHOT_RETIRED"
+    && (normalizedType !== "CLIENT_DOWNLOADS" || !report.containsPii && mask === "NONE")
     && (mask !== "NONE" || !report.containsPii || normalizedType === "FINANCE_AGG" || normalizedType === "NETWORK_TREE");
   const acts: LExportTask["acts"] = !supported || (networkTree && !isL4NetworkMaskingPolicy(mask)) ? []
     : status === "READY" && report.snapshotAvailable ? ["download"]
@@ -1097,6 +1121,35 @@ export async function fetchL4NetworkReport(
 
 function withReason<T extends Record<string, unknown>>(body: T, reason: string, operator = currentAdminOperator()) {
   return { ...body, reason, operator };
+}
+
+export type L7ReportInput = L7Query & {
+  exportType: "CLIENT_DOWNLOADS";
+  timeRange: string;
+  fields: string;
+  piiLevel: "NONE";
+  maskPolicy: "NONE";
+  recipient: string;
+  ticket: "L7-CLIENT-DOWNLOADS";
+};
+
+export async function createL7Export(input: L7ReportInput, reason: string, operator: string, commandKey: string) {
+  const data = await apiRequest<{ created?: unknown }>("/reports", {
+    method: "POST",
+    headers: { "Idempotency-Key": commandKey },
+    body: JSON.stringify(withReason(input, reason, operator)),
+    signal: AbortSignal.timeout(15_000),
+  }, { strictReceipt: true });
+  try {
+    const created = assertL5ReportContract(data?.created);
+    if (typeof created.reportId !== "string" || !/^EXP-[A-Z0-9]{8}$/.test(created.reportId)
+      || created.type !== input.exportType || created.status !== "READY" || created.format !== "CSV"
+      || created.containsPii !== false || created.maskingPolicy !== "NONE" || created.snapshotAvailable !== true
+      || created.scope !== l7Scope(input) || Number(created.rowCount) === 0) throw new LOutcomeUnknownError();
+    return created.reportId;
+  } catch {
+    throw new LOutcomeUnknownError();
+  }
 }
 
 export const lBiActions: LBiActions = {
