@@ -431,7 +431,10 @@
 .e4-refund-rewards .rd-record-status { order: 2; }
 /* 1024 时六列放得下：组合商品最长，单行省略，全文在悬停里（ST-04）。 */
 @media (max-width: 1100px) { .e4-sku .rd-cell { max-width: 200px; } }
-/* 专属客服（名字 · 账号）是名字类列，按内容展开到全文可读，不受单元格默认的 280 上限（ST-75）；放不下时名字先中间省略，悬停和聚焦看全文。 */
+/* 订单进度：筛选条放进表格面板（同 D 域 .d-panel-filter）。 */
+.e4-panel-filter { display: flex; flex-direction: column; gap: var(--rd-space-2); padding: 0 var(--rd-panel-pad-x) var(--rd-space-3); }
+.e4-panel-filter .rd-filter > .rd-filter-row + .rd-filter-row { padding: 0; border-radius: 0; background: transparent; }
+/* 专属客服（名字 · 账号）是名字类列，按内容展开到全文可读，不受单元格默认的 280 上限（ST-75）；放不下时末尾省略，悬停和聚焦看全文。 */
 .rd-table td.e4-advisor-cell > .rd-cell { max-width: none; }
 /* 退款框常显四类任务和两币金额，紧凑行高给退款原因与操作理由留出首屏空间。 */
 /* 宽度沿用 rd Modal 的 wide 档；订单和任务影响并排，促销资金去向仍常显。 */
@@ -648,7 +651,7 @@
 .e5-table :is(th, td).e5-task-col { padding-left: 12px; }
 .e5-raw-amount { font-variant-numeric: tabular-nums; }
 .e5-raw-amount:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-.e5-list-panel .rd-filter-more { padding: 0; background: none; grid-template-columns: repeat(auto-fill, minmax(200px, 320px)); }
+.e5-list-panel .rd-filter-more { grid-template-columns: repeat(auto-fill, minmax(200px, 320px)); }
 .e5-group-choices > button { justify-content: space-between; }
 .rd-drawer[data-e5-detail] .rd-points-title { color: var(--rd-text); font-size: var(--rd-text-section); font-weight: 600; }
 .rd-drawer[data-e5-detail] .e5-income, .rd-drawer[data-e5-detail] .e5-income-range { align-items: flex-start; justify-content: flex-start; }
@@ -840,9 +843,7 @@
 }
 /* E1 catalogue: page-local composition of rd graphics and form primitives. */
 .e1-page { container-type: inline-size; gap: var(--rd-space-3); }
-.e1-page > .rd-stats { --rd-panel-pad-y: var(--rd-space-3); --rd-stack-gap: var(--rd-space-3); }
 .e1-page > .rd-filter .e1-search { flex: 1 1 240px; min-width: 160px; width: auto; }
-.e1-page .rd-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
 .e1-page .rd-filter-row { align-items: flex-end; }
 .e1-page .rd-toolbar { justify-content: space-between; }
 .e1-product-actions > .rd-iconbtn, .e1-table-actions > .rd-iconbtn { width: var(--rd-control-h-sm); height: var(--rd-control-h-sm); }

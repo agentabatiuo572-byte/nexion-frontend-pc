@@ -9,11 +9,11 @@ import { getCustomerFilterPageGuide } from "@/lib/admin/page-guides";
 import { AlertTriangle, CheckCircle2, CircleDashed, CircleDot, ClipboardList, Coins, Copy, History, Package, Receipt, RefreshCw, Route, SearchCheck, Server, User, Workflow, XCircle, type LucideIcon } from "lucide-react";
 import {
   Button, Cell, Change, Check, ColumnPicker, Conclusion, Decision, Drawer, Explain, Fact, Facts, KeepText, FilterBar, FilterField, Fold, IconButton, Input, IrreversibleTag,
-  JudgmentPoints, ListTime, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Steps, Table, TableLoading, TableMessage, Td, Th, Timeline, Tr,
+  JudgmentPoints, ListBand, ListTime, Notice, PageHeader, Pager, Panel, RecordList, ReleaseModal, Segments, Select, StatusTag, Steps, Table, TableLoading, TableMessage, Td, Th, Timeline, Tr,
   useTableColumns, type JudgmentRow, type SegmentItem, type StateTone, type TableColumn,
 } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
-import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
+import { AdvisorCell, AdvisorName, AdvisorNone } from "@/app/components/support-advisor-view";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import { businessListTime, businessZone, formatBusinessTimeCompact, formatBusinessTimeFull } from "@/lib/admin/business-time";
@@ -227,7 +227,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
   const countText = (state: string) => `${counts?.[state] ?? "—"} 单`;
 
   return <>
-    <PageHeader pageId="E4" title="订单进度" guideContent={getCustomerFilterPageGuide("E4", customerFilter.mode === "phone-or-user-code")} summary={<AutoGloss>查设备订单到哪一步，处理交付、失败和退款。</AutoGloss>}
+    <PageHeader pageId="E4" align="summary" title="订单进度" guideContent={getCustomerFilterPageGuide("E4", customerFilter.mode === "phone-or-user-code")} summary={<AutoGloss>查设备订单到哪一步，处理交付、失败和退款。</AutoGloss>}
       guideExtra={<section className="rd-guide-section"><h3>退款规则</h3><ol>{REFUND_RULES.map((group) => <li key={group.title}><b>{group.title}</b><ol>{group.rules.map((rule) => <li key={rule}>{rule}</li>)}</ol></li>)}</ol></section>}
       meta={<span className="rd-toolbar">
         {ctx.e4ReadAt && <span>{`${ctx.e4ReadAt} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开、切回这页和点「刷新」时加载，不自动刷新。" /></span>}
@@ -289,63 +289,80 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
           // 结果未知和待审批只在上方的恢复面板说（OP-93 第 1 项），结论句照常说订单（DT-12）。
           : <Conclusion state="ok" hint={counts?.placed ? `${counts.placed} 单在等用户付款，不用操作。` : undefined} explain={searchNote || undefined}>没有要处理的订单</Conclusion>}
 
-    <StatBand label="订单汇总">
-      <Stat tone="role-2" icon={Workflow} label="进行中订单" value={flowCount ?? "—"} unit={flowCount === undefined ? undefined : "单"}
-        sub={countState ?? (includeRobots ? "不含机器人" : undefined)} explain={`已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
-      <Stat icon={AlertTriangle} iconTone={failedCount ? "danger" : undefined} tone={failedCount ? "danger" : undefined} label="失败订单" value={failedCount ?? "—"} unit={failedCount === undefined ? undefined : "单"}
-        sub={countState} explain={`支付失败 / 开通失败 / 拒付三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。`} />
-    </StatBand>
-
-    <FilterBar
-      // 含机器人、分组和细分状态是范围，选了就生效（ST-16 第 1 行，同 D2 的状态下拉）；搜索词、下单日期和专属客服是条件，点「查询」或回车才生效。
-      // 主条露出含机器人、分组和搜索框三个（ST-15、01-附录 E4 第一层「搜索和状态分段」）；细分状态、日期和专属客服收进「更多筛选」，细分状态选了照样立即生效。
-      scope={<>
-        {/* 「含机器人」是范围控件：勾上立即重查、回第 1 页（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
-        <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>
-        <Segments label="订单状态分组" value={query.group} items={segments} onChange={(group) => ctx.updateE4Query({ group, state: "" })} />
-      </>}
-      more={<>
-        <FilterField label="订单状态">
-          {currentGroup
-            ? <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.states.map(statusOption)]} />
-            : <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: "全部状态" }]} groups={ORDER_STATE_GROUPS.map((group) => ({ label: group.label, options: group.states.map(statusOption) }))} />}
-        </FilterField>
-        {(customerFilterOn || delivered || showAdvisor) && <CustomerFilterField inMore list="E4_ORDERS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
-        {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期"
-          listHint="在「显示更多列」打开「下单时间」可以对照。" />}
-        {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
-      </>}
-      moreCount={orderScope.count + Number(!!customerFilter.value) + Number(query.state !== "")}
-      // 搜索框里可能是还没查的草稿，已生效的搜索词在条件条上写出来，可以单独移除（ST-15、ST-18，同 D2）。
-      applied={[
-        ...(query.keyword ? [{ key: "keyword", label: `订单号 / 商品：${query.keyword}`, onRemove: () => { ctx.setE4KeywordInput(""); ctx.updateE4Query({ keyword: "", page: 1 }); } }] : []),
-        // 细分状态收在「更多筛选」里，收起时靠条件条看得见、能单独移除（ST-15）。
-        ...(query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : []),
-        ...customerFilterChip(customerFilter, () => ctx.updateE4Query({ page: 1 })),
-        ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
-          ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
-        })),
-        ...(includeRobots ? [{ key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : []),
-      ]}
-      onSubmit={() => {
-        const next = customerFilter.validate();
-        if (!next || (delivered && !orderScope.submit())) return;
-        customerFilter.apply(next);
-        const keyword = ctx.e4KeywordInput.trim();
-        if (keywordLost || keyword !== query.keyword || orderScope.changed || customerFilter.changed || query.page !== 1) ctx.updateE4Query({ keyword, page: 1 });
-        else void ctx.refreshE4();
-      }}
-      querying={loading}
-      onClear={clearFilters}
-      canClear={hasConditions || orderScope.changed || keywordChanged || customerFilter.changed}
-      result={orderScope.changed || keywordChanged || customerFilter.changed ? "条件未应用" : undefined}
-      notice={withCustomerNotice(orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice,
-        customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
-    >
-      <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
-    </FilterBar>
+    <ListBand label="订单汇总" mode="summary" items={[
+      {
+        key: "flow",
+        label: "进行中订单",
+        dot: "progress",
+        tone: "progress",
+        value: flowCount ?? "—",
+        unit: flowCount === undefined ? undefined : "单",
+        sub: countState ?? (includeRobots ? "不含机器人" : undefined),
+        explain: { label: "进行中订单说明", content: `已下单 / 已支付 / 开通中三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。` },
+      },
+      {
+        key: "failed",
+        label: "失败订单",
+        dot: failedCount ? "danger" : "neutral",
+        tone: failedCount ? "danger" : "neutral",
+        value: failedCount ?? "—",
+        unit: failedCount === undefined ? undefined : "单",
+        sub: countState,
+        explain: { label: "失败订单说明", content: `支付失败 / 开通失败 / 拒付三个状态的单数，跟着搜索词、${customerTerm}、下单日期${scope === "personal" ? "" : "和专属客服"}变，不随下方状态筛选变。` },
+      },
+    ]} />
 
     <Panel flush icon={ClipboardList} tone="role-2" title={currentGroup ? `${currentGroup.label}的订单` : "全部订单"} explain="点一行看到哪一步、下一步做什么" actions={<ColumnPicker columns={pickerColumns} />}>
+      <div className="e4-panel-filter">
+        <FilterBar
+          // 含机器人、分组和细分状态是范围，选了就生效（ST-16 第 1 行，同 D2 的状态下拉）；搜索词、下单日期和专属客服是条件，点「查询」或回车才生效。
+          // 主条露出含机器人、分组和搜索框三个（ST-15、01-附录 E4 第一层「搜索和状态分段」）；细分状态、日期和专属客服收进「更多筛选」，细分状态选了照样立即生效。
+          scope={<>
+            {/* 「含机器人」是范围控件：勾上立即重查、回第 1 页（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
+            <FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>
+            <Segments label="订单状态分组" value={query.group} items={segments} onChange={(group) => ctx.updateE4Query({ group, state: "" })} />
+          </>}
+          more={<>
+            <FilterField label="订单状态">
+              {currentGroup
+                ? <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: currentGroup.allLabel }, ...currentGroup.states.map(statusOption)]} />
+                : <Select aria-label="订单状态筛选" value={query.state} onChange={(state) => ctx.updateE4Query({ state })} options={[{ value: "", label: "全部状态" }]} groups={ORDER_STATE_GROUPS.map((group) => ({ label: group.label, options: group.states.map(statusOption) }))} />}
+            </FilterField>
+            {(customerFilterOn || delivered || showAdvisor) && <CustomerFilterField inMore list="E4_ORDERS" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />}
+            {delivered && <ScopeDateField filter={orderScope} dateLabel="下单日期"
+              listHint="在「显示更多列」打开「下单时间」可以对照。" />}
+            {showAdvisor && <ScopeAdvisorField filter={orderScope} options={advisorOptions} onRetry={retryAdvisorOptions} />}
+          </>}
+          moreCount={orderScope.count + Number(!!customerFilter.value) + Number(query.state !== "")}
+          // 搜索框里可能是还没查的草稿，已生效的搜索词在条件条上写出来，可以单独移除（ST-15、ST-18，同 D2）。
+          applied={[
+            ...(query.keyword ? [{ key: "keyword", label: `订单号 / 商品：${query.keyword}`, onRemove: () => { ctx.setE4KeywordInput(""); ctx.updateE4Query({ keyword: "", page: 1 }); } }] : []),
+            // 细分状态收在「更多筛选」里，收起时靠条件条看得见、能单独移除（ST-15）。
+            ...(query.state ? [{ key: "state", label: stateLabel(query.state), onRemove: () => ctx.updateE4Query({ state: "" }) }] : []),
+            ...customerFilterChip(customerFilter, () => ctx.updateE4Query({ page: 1 })),
+            ...scopeChips(orderScope, "下单日期", advisorOptions).map((chip) => ({
+              ...chip, onRemove: () => { chip.onRemove(); ctx.updateE4Query({ page: 1 }); },
+            })),
+            ...(includeRobots ? [{ key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : []),
+          ]}
+          onSubmit={() => {
+            const next = customerFilter.validate();
+            if (!next || (delivered && !orderScope.submit())) return;
+            customerFilter.apply(next);
+            const keyword = ctx.e4KeywordInput.trim();
+            if (keywordLost || keyword !== query.keyword || orderScope.changed || customerFilter.changed || query.page !== 1) ctx.updateE4Query({ keyword, page: 1 });
+            else void ctx.refreshE4();
+          }}
+          querying={loading}
+          onClear={clearFilters}
+          canClear={hasConditions || orderScope.changed || keywordChanged || customerFilter.changed}
+          result={orderScope.changed || keywordChanged || customerFilter.changed ? "条件未应用" : undefined}
+          notice={withCustomerNotice(orderScope.dateError ? `${scopeDateProblem(orderScope, "下单日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : orderScope.urlNotice,
+            customerFilter.refused ? customerFilter.notice : keywordLost ? CUSTOMER_FILTER_NOT_RETAINED : customerFilter.notice)}
+        >
+          <FilterField grow><Input aria-label="搜索订单" placeholder="订单号 / 商品" value={ctx.e4KeywordInput} onChange={(event) => ctx.setE4KeywordInput(event.target.value)} /></FilterField>
+        </FilterBar>
+      </div>
       <Table label="订单列表" aria-busy={loading}>
         <thead><tr>
           <Th sticky="start"><Explain label="订单号开头是什么意思" content="ORD 是普通购买，BND 是组合购买，TRC 是试用转购买。其他开头看详情里的订单类型。">订单号</Explain></Th>
@@ -360,7 +377,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
         </tr></thead>
         <tbody>
           {loading ? <TableLoading columns={tableColumns} rows={Math.min(query.pageSize, 10)} />
-            : error ? <TableMessage columns={tableColumns} role="alert">订单加载失败：{error} <Button size="sm" onClick={() => void ctx.refreshE4()}>重试</Button></TableMessage>
+            : error ? <TableMessage columns={tableColumns} role="alert" title="订单加载失败">{error} <Button size="sm" onClick={() => void ctx.refreshE4()}>重试</Button></TableMessage>
               : orders.length === 0 ? <TableMessage columns={tableColumns} role="status">
                 {hasConditions ? <>{query.keyword || orderScope.narrows || customerFilter.value ? "没有符合条件的订单" : "这个状态下没有订单"} <Button size="sm" onClick={clearFilters}>清除筛选</Button></> : "暂无订单"}
               </TableMessage>
@@ -374,7 +391,7 @@ export function E4Orders({ ctx, keywordLost }: { ctx: EViewCtx; keywordLost: boo
                       {columns.isVisible("user") && <Td><RobotNamed robot={isRobotOrder(order)}>{order.nickname === undefined ? <Cell mono main={order.user} />
                         : <CustomerCell row={{ nickname: order.nickname, userNo: order.user, phoneFull: order.phoneFull, phoneMasked: order.phoneMasked }} />}</RobotNamed></Td>}
                       {advisorVisible && <Td className="e4-advisor-cell">{order.supportAdvisorName || order.supportAdvisorAccount
-                        ? <Cell title={advisorFullText(order.supportAdvisorName ?? "", order.supportAdvisorAccount)} main={<AdvisorName clip name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />} />
+                        ? <AdvisorCell name={order.supportAdvisorName ?? ""} account={order.supportAdvisorAccount} />
                         : <Cell main={<AdvisorNone />} />}</Td>}
                       {columns.isVisible("sku") && <Td className="e4-sku"><Cell main={order.sku} title={order.sku} /></Td>}
                       {columns.isVisible("amount") && <Td align="right"><Cell num main={e4Flow(order.amt)} sub={order.state === "refunded" && order.refundAmountUsdt !== null && Number(order.refundAmountUsdt) !== Number(order.amt) ? <>实退 {e4Flow(order.refundAmountUsdt)}</> : undefined} /></Td>}

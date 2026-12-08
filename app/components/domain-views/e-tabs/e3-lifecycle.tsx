@@ -17,8 +17,8 @@ import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { e3ConfigAmplifies } from "@/lib/admin/e3-outflow";
-import { BlockState, Button, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Fold, PageHeader, Panel,
-  Modal, ReleaseModal, ScaleBar, SegmentBar, Stat, StatBand, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr, TrendLines, ListTime } from "@/app/components/rd";
+import { BlockState, Button, Conclusion, ConfigList, ConfigRow, Explain, Fact, Facts, Fold, ListBand, PageHeader, Panel,
+  Modal, ReleaseModal, ScaleBar, SegmentBar, StatusTag, StepBar, Table, TableMessage, Td, Th, Tr, TrendLines, ListTime } from "@/app/components/rd";
 import type { EViewCtx, McSpec } from "./types";
 import { E3Manual } from "./e3-manual";
 import { PROPOSAL_END, RECOVERY_LINE, RecoveryPanel, eReadError, recoveryTitle, type RecoveryItem } from "./e-command-check";
@@ -350,16 +350,16 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
 
     {recovery}
 
-    <StatBand label="设备和升级置换">
-      <Stat label="在用设备平均月龄" icon={Hourglass} tone="role-3" value={averageAgeMonths !== null ? String(Number(averageAgeMonths.toFixed(2))) : "—"} unit={averageAgeMonths !== null ? "个月" : undefined}
-        sub={`第 ${lateFrom} 月起进入后期`} explain="在用设备从购买时间（没有时依次用激活、创建时间）到现在的整月数取平均，已回收、已停用、未激活、已退役的不算。没有在用设备时显示「—」。" />
-      <Stat label="已进入后期的设备" icon={Gauge} tone="role-3" value={stats ? countText(stats.cliffDeviceCount) : "—"} unit="台"
-        sub={`月龄满 ${lateFrom} 个月`} explain="只按月龄数，不看设备的实际产能，也不看它的商品是否参与逐月下降，所以不一定都低于 100%。" />
-      <Stat label="本月升级置换申请" icon={ArrowLeftRight} tone="role-2" value={stats ? countText(stats.tradeinMonthCount) : "—"} unit="笔"
-        explain="本月（按业务日历的月初起）创建的升级置换申请，包括还没完成和被拒绝的。" />
-      <Stat label="本月折抵金额" icon={Wallet} tone="role-1" value={stats ? usdtText(stats.tradeinDiscountUsdt).replace(/ USDT$/, "") : "—"} unit="USDT"
-        explain="本月申请里的折抵金额合计，包括还没完成的申请。折抵只抵新设备货款，不进用户余额。" />
-    </StatBand>
+    <ListBand label="设备和升级置换" mode="summary" items={[
+      { key: "avg-age", label: "在用设备平均月龄", dot: "progress", value: averageAgeMonths !== null ? String(Number(averageAgeMonths.toFixed(2))) : "—", unit: averageAgeMonths !== null ? "个月" : undefined,
+        sub: `第 ${lateFrom} 月起进入后期`, explain: { label: "在用设备平均月龄说明", content: "在用设备从购买时间（没有时依次用激活、创建时间）到现在的整月数取平均，已回收、已停用、未激活、已退役的不算。没有在用设备时显示「—」。" } },
+      { key: "cliff", label: "已进入后期的设备", dot: "warn", value: stats ? countText(stats.cliffDeviceCount) : "—", unit: "台",
+        sub: `月龄满 ${lateFrom} 个月`, explain: { label: "已进入后期的设备说明", content: "只按月龄数，不看设备的实际产能，也不看它的商品是否参与逐月下降，所以不一定都低于 100%。" } },
+      { key: "tradein-count", label: "本月升级置换申请", dot: "ok", value: stats ? countText(stats.tradeinMonthCount) : "—", unit: "笔",
+        explain: { label: "本月升级置换申请说明", content: "本月（按业务日历的月初起）创建的升级置换申请，包括还没完成和被拒绝的。" } },
+      { key: "tradein-usdt", label: "本月折抵金额", dot: "all", value: stats ? usdtText(stats.tradeinDiscountUsdt).replace(/ USDT$/, "") : "—", unit: "USDT",
+        explain: { label: "本月折抵金额说明", content: "本月申请里的折抵金额合计，包括还没完成的申请。折抵只抵新设备货款，不进用户余额。" } },
+    ]} />
 
     <div className="rd-split" data-detail="">
       <Panel title="产能随月龄变化" icon={Gauge} tone="role-4" sub={`画到第 ${cyc} 个月`} data-proof="e3-capacity-curve"
