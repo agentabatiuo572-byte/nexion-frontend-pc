@@ -11,7 +11,7 @@ import { useSearchParams } from "next/navigation";
 import { Button, Notice } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
-import { CONSOLE_NAV } from "@/lib/nav/console-nav";
+import { CONSOLE_NAV, resolveVisibleDomains, type NavAccessSnapshot } from "@/lib/nav/console-nav";
 import { DailyReportView, writeBlockedReason, type DailyReportViewProps, type Preset, type ReportBody } from "@/app/_console/overview/daily-report/view";
 import { DeleteRemarkModal, OperatorName, PendingBar, RemarksDrawer, type RemarkDraft, type RemarksDrawerState } from "@/app/_console/overview/daily-report/remarks";
 import { ExportModal } from "@/app/_console/overview/daily-report/export";
@@ -29,6 +29,11 @@ type StateName = (typeof STATES)[number];
 const ZONE = "北京时间";
 const NET_FAIL = "网络连接失败，请检查网络后重试。";
 const EXPORT_NO = "B6-EXP-3f9a2c7e5b1d4086a9e2c4f7d1b8e605";
+const AUDIT_AUTHORITIES = ["platform_a2_read", "finance_d1_read", "finance_d2_read"];
+const AUDIT_ACCOUNT = { role: "auditor", menuCodes: ["A2", "B6", "D1", "D2"], authorities: AUDIT_AUTHORITIES } satisfies NavAccessSnapshot;
+const AUDIT_NAV = resolveVisibleDomains(AUDIT_ACCOUNT);
+const REMARK_LIST_TWO_REMARKS = [...REMARKS_ALL, ...REPORT_TWO_REMARKS.remarks.filter(remark =>
+  !REMARKS_ALL.some(entry => entry.id === remark.id))].sort((a, b) => b.startDate.localeCompare(a.startDate));
 const toDraft = (r: Remark): RemarkDraft => ({ name: r.name, startDate: r.startDate, endDate: r.endDate, description: r.description ?? "" });
 
 function initial(state: StateName) {
@@ -39,7 +44,9 @@ function initial(state: StateName) {
     : state === "not-ready" ? { kind: "not-ready" }
     : state === "empty" ? { kind: "empty", chosen: { from: "2026-05-01", to: "2026-05-31" }, statisticsStart: "2026-07-01" }
     : state === "calendar-error" ? { kind: "calendar-error", reason: NET_FAIL }
-    : { kind: "ready", report: state === "midnight" ? REPORT_MIDNIGHT : state === "two-remarks" ? REPORT_TWO_REMARKS : REPORT_TODAY, refreshFailed: state === "refresh-failed" };
+    : { kind: "ready", report: state === "midnight" ? REPORT_MIDNIGHT
+      : state === "two-remarks" ? REPORT_TWO_REMARKS
+        : state === "remark-deleted" ? { ...REPORT_TODAY, remarks: [] } : REPORT_TODAY, refreshFailed: state === "refresh-failed" };
   let drawer: RemarksDrawerState | null = null;
   if (state === "remarks-list") drawer = { view: "list", status: "ready", remarks: REMARKS_ALL };
   if (state === "remark-add") drawer = { view: "form", mode: "add", fromList: true, draft: { name: "双十二返场·老用户回流", startDate: "2026-12-15", endDate: "2026-12-21", description: "12-15 起老用户充值满 300 USDT 返 2%，返利次日到账。" } };
@@ -78,6 +85,10 @@ function PreviewSample({ name }: { name: StateName }) {
   useEffect(() => { setMounted(true); }, []);
   const set = (patch: Partial<typeof s>) => setS((cur) => ({ ...cur, ...patch }));
   const audit = name === "audit";
+  const role = audit ? AUDIT_ACCOUNT.role : "superadmin";
+  const domains = audit ? AUDIT_NAV : CONSOLE_NAV;
+  const remarks = name === "two-remarks" ? REMARK_LIST_TWO_REMARKS
+    : name === "remark-deleted" ? REMARKS_ALL.filter(remark => remark.id !== REMARK_DOUBLE12.id) : REMARKS_ALL;
   const canWrite = !audit;
   const calendarFailed = s.body.kind === "calendar-error";
   const writeBlocked = writeBlockedReason(s.body);
@@ -85,6 +96,7 @@ function PreviewSample({ name }: { name: StateName }) {
   const exportUnknown = name === "export-unknown";
   const locked = remarkUnknown ? [REMARK_DOUBLE12.id] : [];
   const ready = s.body.kind === "ready" ? s.body.report : null;
+  const cutoffDay = ready?.days.find(day => day.coverage === "partial")?.date;
 
   const notices: ReactNode[] = [];
   if (s.body.kind === "ready" && s.body.refreshFailed) {
@@ -135,11 +147,11 @@ function PreviewSample({ name }: { name: StateName }) {
           onClose={() => set({ drawer: null })}
           onAdd={() => set({ drawer: { view: "form", mode: "add", fromList: true, draft: { name: "", startDate: "", endDate: "", description: "" } } })}
           onEdit={openEdit} onDelete={openDelete}
-          onBack={() => set({ drawer: { view: "list", status: "ready", remarks: REMARKS_ALL } })}
+          onBack={() => set({ drawer: { view: "list", status: "ready", remarks } })}
           onDraft={(draft) => s.drawer?.view === "form" && set({ drawer: { ...s.drawer, draft, overlap: undefined } })}
           onSave={() => set({ drawer: null })}
           onOpenOverlap={() => openEdit(REMARK_DOUBLE12)}
-          onRetryList={() => set({ drawer: { view: "list", status: "ready", remarks: REMARKS_ALL } })} />
+          onRetryList={() => set({ drawer: { view: "list", status: "ready", remarks } })} />
       )}
       <LeaveDialog saveName="保存并立即生效" onSave={() => set({ leaving: false, drawer: null })}
         guard={{ asking: s.leaving, stay: () => set({ leaving: false }), discard: () => set({ leaving: false, drawer: null }), startSave: () => () => {} }} />
@@ -149,7 +161,8 @@ function PreviewSample({ name }: { name: StateName }) {
       )}
       {s.exporting && ready && (
         <ExportModal zoneLabel={ZONE} reason={s.reason} minChars={8} rules="ready"
-          frozen={{ from: ready.from, to: ready.to, days: ready.days.length, subtotals: ready.remarks.length, remarks: ready.remarks.length, asOfText: `2026-12-07 ${ready.asOfClock}` }}
+          frozen={{ from: ready.from, to: ready.to, days: ready.days.length, subtotals: ready.remarks.length, remarks: ready.remarks.length,
+            asOfText: cutoffDay ? `${cutoffDay} ${ready.asOfClock}` : undefined }}
           onReason={(reason) => set({ reason })} onCancel={() => set({ exporting: false })} onSubmit={() => set({ exporting: false })} />
       )}
     </>
@@ -158,16 +171,16 @@ function PreviewSample({ name }: { name: StateName }) {
   return (
     <div className="grid h-screen w-screen overflow-clip" style={{ gridTemplateColumns: "var(--admin-sidebar-w) 1fr", gridTemplateRows: "var(--admin-topbar-h) minmax(0, 1fr)", background: "var(--rd-bg)" }}>
       <div style={{ gridColumn: 1, gridRow: "1 / span 2", minWidth: 0 }}>
-        <Sidebar role="superadmin" domains={CONSOLE_NAV} collapsed={false} expanded={["B"]} servicePending={15} />
+        <Sidebar role={role} domains={domains} collapsed={false} expanded={["B"]} servicePending={15} />
       </div>
       <div style={{ gridColumn: 2, gridRow: 1, minWidth: 0 }}>
-        <TopBar role="superadmin" operator="林晓" domains={CONSOLE_NAV} authorities={[]} servicePending={15} />
+        <TopBar role={role} operator="林晓" domains={domains} authorities={audit ? AUDIT_AUTHORITIES : []} servicePending={15} />
       </div>
       <main style={{ gridColumn: 2, gridRow: 2, minWidth: 0, overflowY: "auto", padding: "var(--admin-gutter)" }}>
         <div className="content-shell">
           <DailyReportView
             zoneLabel={calendarFailed ? null : ZONE}
-            loadedClock={calendarFailed ? null : name === "midnight" ? "00:03" : "13:05"}
+            loadedClock={s.body.kind === "ready" || s.body.kind === "empty" ? (ready === REPORT_MIDNIGHT ? "00:03" : "13:05") : null}
             preset={s.preset} chosen={s.chosen} customDraft={s.customDraft} body={s.body}
             canExport={name !== "no-export" && !audit}
             readOnly={audit ? "你只能查看；审计账号不能添加、编辑或删除活动备注。" : undefined}
@@ -192,7 +205,7 @@ function PreviewSample({ name }: { name: StateName }) {
             onRefresh={() => set({ body: { kind: "ready", report: REPORT_TODAY } })}
             onRetry={() => set({ body: { kind: "ready", report: REPORT_TODAY } })}
             onGoMonth={() => set({ preset: "month", chosen: undefined, body: { kind: "ready", report: REPORT_TODAY } })}
-            onOpenRemarks={() => set({ drawer: { view: "list", status: "ready", remarks: REMARKS_ALL } })}
+            onOpenRemarks={() => set({ drawer: { view: "list", status: "ready", remarks } })}
             onExport={() => set({ exporting: true })}
           />
         </div>

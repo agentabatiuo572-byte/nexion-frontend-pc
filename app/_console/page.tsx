@@ -410,7 +410,10 @@ export default function CommandCenter() {
         ) : undefined}
         pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={calmText} />}
         yesterday={canReadDailyReport && !yesterday.denied ? (
-          <HomeYesterdayCard report={yesterday.data} href={dailyReportHref} error={yesterday.error} loading={yesterday.loading} onRetry={yesterday.reload} />
+          <HomeYesterdayCard
+            report={yesterday.data && !("kind" in yesterday.data) ? yesterday.data : null}
+            issue={yesterday.data && "kind" in yesterday.data ? yesterday.data : undefined}
+            href={dailyReportHref} error={yesterday.error} loading={yesterday.loading} onRetry={yesterday.reload} />
         ) : undefined}
         current={showCurrent ? (
           <HomeCurrent

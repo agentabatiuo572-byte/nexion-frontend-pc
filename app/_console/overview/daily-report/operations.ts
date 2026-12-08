@@ -9,7 +9,6 @@ import type { RemarkDraft } from "./remarks";
 
 export const writeDenied = "你没有添加、编辑或删除活动备注的权限";
 export const exportDenied = "你没有导出经营日报的权限";
-export const mismatch = "这次重试的内容和原操作不一样，本次未执行。原操作的记录和锁都留着，请到「操作记录与审批」核对。";
 export const storeFailed = "浏览器存不下这次操作，没有提交。请允许浏览器保存网站数据后重试。";
 /** 拼进「导出没有登记成功：{原因}；文件没有下载。」的那半句：没登记、没下载框里已经写了，这里只写原因和怎么办。 */
 export const storeFailedReason = "浏览器存不下这次操作，请允许浏览器保存网站数据后重试";

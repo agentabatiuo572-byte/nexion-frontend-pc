@@ -16,7 +16,7 @@ type FormState = Extract<RemarksDrawerState, { view: "form" }> & {
 };
 type ListState = Extract<RemarksDrawerState, { view: "list" }>;
 type DeleteState = { remark: Remark; fromList: boolean; conflictBy?: Operator; error?: string };
-type Feedback = { kind: "deleted" | "readback"; title: string; fromList: boolean };
+type Feedback = { kind: "deleted" | "readback" | "rejected"; title: string; fromList: boolean; recheckOverlapId?: number };
 const fieldError = "活动备注没填对，请检查名称、起止日期和说明";
 const deleted = "这段备注已被删除";
 
@@ -126,7 +126,7 @@ export function useReportEdits(options: {
       }
       const remark = result.remarks.find((entry) => entry.id === id);
       if (!remark) {
-        setForm((current) => current && ({ ...current, overlap: undefined, error: deleted }));
+        setForm((current) => current && withListOverlap({ ...current, error: deleted }, result.remarks));
         return;
       }
       setParentDraft(form);
@@ -158,26 +158,42 @@ export function useReportEdits(options: {
     return { ok: !!report && !!remarks, remarks: typeof remarks === "object" ? remarks?.remarks : undefined };
   }
 
-  function restoreParent(remarks = list.remarks) {
-    if (!parentDraft) return false;
-    const { draft } = parentDraft;
-    const overlap = remarks.find(entry => entry.id !== parentDraft.remark?.id
+  function withListOverlap(current: FormState, remarks: readonly Remark[]): FormState {
+    const { draft } = current;
+    const overlap = remarks.find(entry => entry.id !== current.remark?.id
       && entry.startDate <= draft.endDate && entry.endDate >= draft.startDate);
-    setForm({ ...parentDraft, overlap: overlap ? { ...overlap, canOpen: !locked(overlap) } : undefined });
+    return { ...current, overlap: overlap ? { ...overlap, canOpen: true } : undefined };
+  }
+
+  function restoreParent(remarks?: readonly Remark[], error?: string) {
+    if (!parentDraft) return false;
+    const restored = error ? { ...parentDraft, error } : parentDraft;
+    setForm(remarks ? withListOverlap(restored, remarks) : restored);
     setParentDraft(null);
     return true;
   }
 
-  async function saved(attempt: ReportAttempt, savedRemark: Remark) {
+  function recheckOverlap(id: number | undefined, remarks?: readonly Remark[]) {
+    if (id === undefined || !remarks) return;
+    setForm(current => current?.overlap?.id === id ? withListOverlap(current, remarks) : current);
+  }
+
+  async function saved(attempt: ReportAttempt, savedRemark: Remark, replay: boolean) {
     if (attempt.action === "export") return;
     const fromList = attempt.fromList;
     const removed = attempt.action === "delete";
-    setForm(null);
-    setDeletion(null);
-    const result = await refreshAfterWrite(fromList);
-    if (parentDraft) restoreParent(result.remarks);
+    const returnsToParent = !replay && !!parentDraft;
+    const overlapId = (returnsToParent || (replay && form?.overlap?.id === savedRemark.id)) ? savedRemark.id : undefined;
+    if (!replay) {
+      if (!returnsToParent) setForm(null);
+      setDeletion(null);
+    }
+    const result = await refreshAfterWrite(fromList || overlapId !== undefined);
+    if (returnsToParent) restoreParent(result.remarks);
+    else recheckOverlap(overlapId, result.remarks);
     if (!result.ok) {
-      setFeedback({ kind: "readback", fromList, title: removed ? "已删除，最新内容暂时加载不到，请刷新核对。" : "已保存，最新内容暂时加载不到，请刷新核对。" });
+      setFeedback({ kind: "readback", fromList, recheckOverlapId: overlapId,
+        title: removed ? "已删除，最新内容暂时加载不到，请刷新核对。" : "已保存，最新内容暂时加载不到，请刷新核对。" });
     } else {
       const name = `「${savedRemark.name}」`;
       toast.success(removed ? `已删除活动备注${name}` : attempt.action === "edit" ? `已保存${name}的修改`
@@ -185,17 +201,28 @@ export function useReportEdits(options: {
     }
   }
 
-  async function rejected(attempt: ReportAttempt, error: DailyReportError) {
+  async function rejected(attempt: ReportAttempt, error: DailyReportError, replay: boolean) {
     if (attempt.action === "export") return;
     const { action, draft, remark, fromList } = attempt;
     const reason = error.reasonCode;
     if (reason === "DAILY_REPORT_REMARK_NOT_FOUND") {
-      if (fromList) setListOpen(true);
-      closeForm();
-      setDeletion(null);
-      setFeedback({ kind: "deleted", fromList, title: deleted });
-      const result = await refreshAfterWrite(fromList);
-      if (!result.ok) setFeedback({ kind: "deleted", fromList, title: deleted });
+      const returnsToParent = !replay && !!parentDraft;
+      const overlapId = returnsToParent || (replay && form?.overlap?.id === remark?.id) ? remark?.id : undefined;
+      if (!replay) {
+        if (fromList) setListOpen(true);
+        if (!returnsToParent) closeForm();
+        setDeletion(null);
+      }
+      const result = await refreshAfterWrite(fromList || overlapId !== undefined);
+      if (returnsToParent) restoreParent(result.remarks, deleted);
+      else recheckOverlap(overlapId, result.remarks);
+      if (!returnsToParent || !result.ok) setFeedback({ kind: "deleted", fromList, title: deleted, recheckOverlapId: overlapId });
+      return;
+    }
+    // A waiting command's editor was closed when its result became unknown.
+    // Another open editor belongs to a separate draft.
+    if (replay && (form || deletion)) {
+      setFeedback({ kind: "rejected", fromList, title: displayAdminError(error) });
       return;
     }
     const data = error.data as { latest?: unknown; conflict?: { id: number; name: string; startDate: string; endDate: string }; field?: string } | null;
@@ -248,20 +275,31 @@ export function useReportEdits(options: {
   }
 
   return {
-    state: form ?? (listOpen ? list : null), deletion, feedback, listStart, latestDate, conflictReading, formBlocked,
+    state: form?.overlap
+      ? { ...form, overlap: { ...form.overlap, canOpen: canWrite && !locked(form.overlap) } }
+      : form ?? (listOpen ? list : null),
+    deletion, feedback, listStart, latestDate, conflictReading, formBlocked,
     returningToDraft: !!parentDraft, formIntent,
     lockedListIds: list.remarks.filter(locked).map(remark => remark.id),
     openRemarks, openAdd, openEdit, openDelete, changeDraft, openOverlap, closeAll, loadList,
-    close() { if (form) { if (!restoreParent()) closeForm(); } else setListOpen(false); },
+    close() { if (form) { if (!restoreParent(list.status === "ready" ? list.remarks : undefined)) closeForm(); } else setListOpen(false); },
+    discardDraft: closeForm,
     cancelDelete() { setDeletion(null); },
-    closeForUnknown() { closeForm(); setDeletion(null); setListOpen(false); },
+    closeForUnknown() {
+      if (!restoreParent()) {
+        closeForm();
+        setListOpen(false);
+      }
+      setDeletion(null);
+    },
     setError(error: string) {
       if (deletion) setDeletion({ ...deletion, error });
       else if (form) setForm({ ...form, error });
     },
     async retryFeedback() {
       if (!feedback) return;
-      const outcome = await refreshAfterWrite(feedback.fromList);
+      const outcome = await refreshAfterWrite(feedback.fromList || feedback.recheckOverlapId !== undefined);
+      recheckOverlap(feedback.recheckOverlapId, outcome.remarks);
       if (outcome.ok) setFeedback(null);
     },
     saved, rejected,

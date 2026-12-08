@@ -30,6 +30,9 @@ export type HomeYesterday = {
   trend: readonly TrendPoint[];
   activity: { name: string; from: string; to: string; day: number; days: number } | null;
 };
+export type HomeYesterdayIssue =
+  | { kind: "not-ready" }
+  | { kind: "calendar-error"; reason: string };
 
 const DAY = 86_400_000;
 const dayStamp = (day: string) => Date.parse(`${day}T00:00:00Z`);
@@ -223,7 +226,7 @@ function checkRemarkOrder(remarks: readonly Remark[], statisticsStart: string) {
 export async function fetchReport(range: DateRange, calendar: BusinessCalendarView, signal?: AbortSignal) {
   const raw = row(await requestReport(`?${new URLSearchParams({ from: range.from, to: range.to })}`, { signal }));
   const { asOf, timezone } = raw;
-  if (typeof asOf !== "string" || typeof timezone !== "string" || !Array.isArray(raw.remarks)) return invalid();
+  if (typeof asOf !== "string" || timezone !== calendar.currentZoneId || !Array.isArray(raw.remarks)) return invalid();
   const instant = timestamp(asOf);
   const statisticsStart = date(raw.statisticsStart);
   const today = date(raw.today);
@@ -282,15 +285,31 @@ export function parseExportReceipt(raw: unknown): ExportReceipt {
   return { exportNo, recordedAt, operator: parseOperator(operator) };
 }
 
-export async function fetchHomeYesterday(): Promise<HomeYesterday> {
+export async function fetchHomeYesterday(): Promise<HomeYesterday | HomeYesterdayIssue> {
   const epoch = adminAuthLifecycleEpoch();
-  const calendar = await fetchBusinessCalendar();
+  let calendar: BusinessCalendarView;
+  try {
+    calendar = await fetchBusinessCalendar();
+  } catch (error) {
+    const status = (error as { httpStatus?: number } | null)?.httpStatus;
+    if (status === 401 || status === 403 || epoch !== adminAuthLifecycleEpoch()) throw error;
+    const message = error instanceof Error ? error.message : "";
+    const reason = message === "BUSINESS_CALENDAR_RESPONSE_INVALID" ? "收到的数据不完整，已停止显示。"
+      : message.includes("网络连接失败") ? "网络连接失败，请检查网络后重试。"
+        : "暂时没有加载到数据，请稍后重试。";
+    return { kind: "calendar-error", reason };
+  }
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
   const today = businessDay(0, calendar.currentZoneId);
   const yesterday = shiftDay(today, -1);
   const from = shiftDay(yesterday, -6);
-  const { report, asOf, asOfText } = await fetchReport({ from, to: yesterday }, calendar);
+  const result = await fetchReport({ from, to: yesterday }, calendar).catch((error: unknown) => {
+    if (error instanceof DailyReportError && error.reasonCode === "DAILY_REPORT_NOT_READY") return null;
+    throw error;
+  });
   if (epoch !== adminAuthLifecycleEpoch()) throw new AdminAuthEpochChangedError();
+  if (!result) return { kind: "not-ready" };
+  const { report, asOf, asOfText } = result;
   const days = report?.days ?? [];
   const latest = days.find((day) => day.date === yesterday);
   const trend = days.slice().reverse().flatMap((day): TrendPoint[] =>

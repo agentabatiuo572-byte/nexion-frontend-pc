@@ -92,7 +92,7 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
     setSnapshot(next);
   }
 
-  async function load(next: Selection, mode: "initial" | "switch" | "refresh") {
+  async function load(next: Selection, mode: "initial" | "switch" | "refresh", rereadCalendar = false) {
     active.current.abort();
     const request = new AbortController();
     active.current = request;
@@ -104,17 +104,26 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
       setBody({ kind: "loading", switching: mode === "switch" });
     }
     let config = calendarRef.current;
-    if (!config) {
+    if (!config || rereadCalendar) {
       try {
         config = await fetchBusinessCalendar({ signal: request.signal });
         if (request.signal.aborted) return false;
-        calendarRef.current = config;
-        setCalendar(config);
+        if (!calendarRef.current) {
+          calendarRef.current = config;
+          setCalendar(config);
+        }
       } catch (error) {
         if (!request.signal.aborted) {
           if ((error as { httpStatus?: number })?.httpStatus === 403) await forbiddenRef.current("calendar");
           if (!request.signal.aborted) {
-            setBody({ kind: "calendar-error", reason: readFailure(error) });
+            const previous = snapshotRef.current;
+            const reason = readFailure(error);
+            if (mode === "refresh" && previous) {
+              setBody({ kind: "ready", report: previous, refreshFailed: true });
+              setRefreshError(reason);
+            } else {
+              setBody({ kind: "calendar-error", reason });
+            }
             setRefreshing(false);
           }
         }
@@ -123,11 +132,16 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
     }
     try {
       const businessToday = businessDay(0, config.currentZoneId);
-      setToday(businessToday);
       const range = selectedRange(next, businessToday);
-      setChosen(range);
+      if (mode !== "refresh" || !snapshotRef.current) {
+        setToday(businessToday);
+        setChosen(range);
+      }
       const result = await fetchReport(range, config, request.signal);
       if (request.signal.aborted) return false;
+      calendarRef.current = config;
+      setCalendar(config);
+      setChosen(range);
       setStatisticsStart(result.statisticsStart);
       setToday(result.today);
       setLoadedClock(businessClock(Date.now(), config.currentZoneId));
@@ -207,6 +221,7 @@ export function useReportReads(onForbidden: (area: "read" | "calendar") => Promi
     applyCustom() { if (custom && !customBlocked) apply({ preset: "custom", range: custom }); },
     goMonth() { apply(month); },
     reload() { return load(applied.current, "refresh"); },
+    refresh() { return load(applied.current, "refresh", true); },
     clear() { active.current.abort(); publishSnapshot(null); setLoadedClock(null); setBody({ kind: "loading" }); },
   };
 }

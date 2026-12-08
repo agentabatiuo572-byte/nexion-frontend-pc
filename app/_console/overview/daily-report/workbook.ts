@@ -5,14 +5,17 @@ import { averageText, weekday } from "./model";
 
 const USDT = "（USDT）";
 const groups = [
-  { label: "星期", width: 1 }, { label: "日期", width: 1 }, { label: "活动备注", width: 1 }, { label: `净入金${USDT}`, width: 1 },
-  { label: "总入金", width: 3, columns: [`金额${USDT}`, "笔数", `单均${USDT}`] },
-  { label: "钱包充值", width: 2, columns: [`金额${USDT}`, "笔数"] },
-  { label: "直付购机", width: 2, columns: [`金额${USDT}`, "笔数"] },
-  { label: "提现", width: 3, columns: [`本金${USDT}`, "笔数", `单均${USDT}`] },
-  { label: "购机支付额", width: 3, columns: [`合计${USDT}`, `直付${USDT}`, `余额${USDT}`] },
-  { label: "购机单数", width: 4, columns: ["合计", "直付", "余额", "全额抵扣"] },
-  { label: "首充数（人）", width: 1 },
+  { label: "星期" }, { label: "日期" }, { label: "活动备注" }, { label: `净入金${USDT}` },
+  { label: "入金", columns: [
+    `总入金 · 金额${USDT}`, "总入金 · 笔数", `钱包充值 · 金额${USDT}`, "钱包充值 · 笔数",
+    `直付购机 · 金额${USDT}`, "直付购机 · 笔数", `单均充值${USDT}`,
+  ] },
+  { label: "提现", columns: [`提现本金${USDT}`, "提现 · 笔数", `单均提现${USDT}`] },
+  { label: "购机", columns: [
+    "购机单数 · 合计", "购机单数 · 直付", "购机单数 · 余额", "购机单数 · 全额抵扣",
+    `购机支付额 · 合计${USDT}`, `购机支付额 · 直付${USDT}`, `购机支付额 · 余额${USDT}`,
+  ] },
+  { label: "首充数（人）" },
 ];
 
 function excelNumber(value: string | number) {
@@ -31,13 +34,14 @@ function averageCell(value: string | null, amount: string) {
 function metricCells(m: Metrics) {
   return [
     excelNumber(m.netDepositUsdt),
-    excelNumber(m.depositUsdt), excelNumber(m.depositCount), averageCell(m.avgDepositUsdt, m.depositUsdt),
+    excelNumber(m.depositUsdt), excelNumber(m.depositCount),
     excelNumber(m.walletTopupUsdt), excelNumber(m.walletTopupCount),
-    excelNumber(m.directPurchaseUsdt), excelNumber(m.directPurchaseCount),
+    excelNumber(m.directPurchaseUsdt), excelNumber(m.directPurchaseCount), averageCell(m.avgDepositUsdt, m.depositUsdt),
     excelNumber(m.withdrawalUsdt), excelNumber(m.withdrawalCount), averageCell(m.avgWithdrawalUsdt, m.withdrawalUsdt),
-    excelNumber(m.purchaseUsdt), excelNumber(m.purchaseDirectUsdt), excelNumber(m.purchaseBalanceUsdt),
     excelNumber(m.purchaseCount), excelNumber(m.purchaseDirectCount), excelNumber(m.purchaseBalanceCount),
-    excelNumber(m.purchaseFullDeductCount), excelNumber(m.firstDepositCount),
+    excelNumber(m.purchaseFullDeductCount),
+    excelNumber(m.purchaseUsdt), excelNumber(m.purchaseDirectUsdt), excelNumber(m.purchaseBalanceUsdt),
+    excelNumber(m.firstDepositCount),
   ];
 }
 
@@ -45,7 +49,7 @@ export async function generateDailyReportWorkbook(snapshot: DailyReportSnapshot,
   const workbook = new Workbook();
   const sheet = workbook.addWorksheet("经营日报");
   const { from, to, days, remarks, asOfText, zoneLabel } = snapshot;
-  const width = groups.reduce((sum, group) => sum + group.width, 0);
+  const width = groups.reduce((sum, group) => sum + (group.columns?.length ?? 1), 0);
   const asOf = `截至 ${asOfText.slice(5)}`;
   sheet.addRow([`经营日报 · ${from} 至 ${to}（${zoneLabel} · 含结束日）`]);
   sheet.addRow([`截至 ${asOfText} · 导出人 ${receipt.operator.name} ${receipt.operator.account} · 导出编号 ${receipt.exportNo} · 登记时间 ${businessStamp(Date.parse(receipt.recordedAt), snapshot.timezone)}`]);
@@ -56,12 +60,12 @@ export async function generateDailyReportWorkbook(snapshot: DailyReportSnapshot,
   for (const group of groups) {
     sheet.getCell(3, column).value = group.label;
     if (group.columns) {
-      sheet.mergeCells(3, column, 3, column + group.width - 1);
+      sheet.mergeCells(3, column, 3, column + group.columns.length - 1);
       group.columns.forEach((label, index) => { sheet.getCell(4, column + index).value = label; });
     } else {
       sheet.mergeCells(3, column, 4, column);
     }
-    column += group.width;
+    column += group.columns?.length ?? 1;
   }
 
   const covered = days.filter(day => day.coverage !== "none").length;

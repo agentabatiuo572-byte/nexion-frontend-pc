@@ -12,6 +12,7 @@ import { displayAdminError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { requestPageRefresh } from "@/lib/nav/leave-navigation";
 import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { toast } from "@/lib/store/ui";
 import { LeaveDialog, useLeaveGuard, type EditorSwitch, type LeaveSaveContinuation } from "@/app/components/domain-views/i-tabs/i5-writes";
@@ -19,7 +20,7 @@ import { useReportEdits } from "./edit-remarks";
 import { ExportModal } from "./export";
 import {
   canExportReport, canReadReport, canReplay, canWriteRemarks, captureAttempt, clearFrozenAttempts,
-  exportDenied, exportIntent, lockedByReportAttempt, mismatch, remarkDateProblem, remarkIntent, reportAttempts,
+  exportDenied, exportIntent, lockedByReportAttempt, remarkDateProblem, remarkIntent, reportAttempts,
   rereadReportSession, storeFailed, storeFailedReason, writeDenied, type Intent, type ReportAttempt,
 } from "./operations";
 import { incompleteReport, networkFailure, useReportReads } from "./read-report";
@@ -59,10 +60,15 @@ function PendingCommandNotice({ record, session, zone, allowed, submitting, onRe
       : "保存结果尚未确认，可能已经保存。点「按原操作重试」会原样重发，不会存两份。";
   const title = isExport ? `导出经营日报${snapshot ? `（${snapshot.from} 至 ${snapshot.to}）` : ""}尚未确认`
     : `${action}活动备注「${name}」尚未确认`;
-  const expiry = canAccessResolvedPath(resolveVisibleDomains(session), "/platform/audit") ? RETRY_EXPIRED_TEXT
+  const canReadAudit = canAccessResolvedPath(resolveVisibleDomains(session), "/platform/audit");
+  const expiry = canReadAudit ? RETRY_EXPIRED_TEXT
     : "已超过 24 小时，不能再重试，请刷新核对或联系超级管理员到「操作记录与审批」查证。";
-  const blocked = record.replayRejection === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH" ? mismatch
-    : record.replayRejection || !allowed ? (isExport ? exportDenied : writeDenied) : undefined;
+  const denied = isExport ? exportDenied : writeDenied;
+  const auditInstruction = canReadAudit ? "请到「操作记录与审批」核对。" : "请刷新核对或联系超级管理员到「操作记录与审批」查证。";
+  const rejected = record.replayRejection === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH"
+    ? `这次重试的内容和原操作不一样，本次未执行。原操作的记录和锁都留着，${auditInstruction}`
+    : record.replayRejection ? `${denied}，本次未执行。原操作的记录和锁都留着，${auditInstruction}` : undefined;
+  const blocked = rejected ?? (!allowed ? denied : undefined);
   return <PendingBar
     title={title} text={blocked ?? description} opId={record.commandKey} retrying={submitting}
     retryBlocked={blocked} expired={isRetryExpired(record) ? expiry : undefined}
@@ -120,7 +126,7 @@ function ReportPage({ session }: { session: AdminSession }) {
     return () => window.clearTimeout(timer);
   }, [pending]);
 
-  async function onForbidden(area: "read" | "write" | "export" | "calendar" | "policy") {
+  async function onForbidden(area: "read" | "write" | "export" | "calendar" | "policy", recheckOnly = false) {
     const fresh = await rereadReportSession(adminId).catch(() => undefined);
     if (!alive.current || fresh === null) return;
     if (area === "read" || (fresh && !canReadReport(fresh.session))) {
@@ -134,12 +140,12 @@ function ReportPage({ session }: { session: AdminSession }) {
       if (!fresh || canReadReport(fresh.session)) announcePermissionDenied(DAILY_REPORT_PATH);
       return;
     }
-    if (area === "write" || (fresh && !canWriteRemarks(fresh.session) && writeAllowed)) {
+    if ((!recheckOnly && area === "write") || (fresh && !canWriteRemarks(fresh.session) && writeAllowed)) {
       edits.closeAll();
       setWriteDeniedHere(true);
       toast.warn(writeDenied);
     }
-    if (area === "export" || (fresh && !canExportReport(fresh.session) && exportAllowed)) {
+    if ((!recheckOnly && area === "export") || (fresh && !canExportReport(fresh.session) && exportAllowed)) {
       setDialog(null);
       setDelivery(null);
       setExportDeniedHere(true);
@@ -253,7 +259,7 @@ function ReportPage({ session }: { session: AdminSession }) {
         if (!active()) return;
         if (!(error instanceof DailyReportError)) {
           if (area === "export") setDialog(null);
-          else edits.closeForUnknown();
+          else if (!replay) edits.closeForUnknown();
           setPending(reportAttempts.list());
           return;
         }
@@ -262,16 +268,16 @@ function ReportPage({ session }: { session: AdminSession }) {
             reportAttempts.markReplayRejected(attempt.fingerprint, command, error.reasonCode);
             setPending(reportAttempts.list());
           } else settle();
-          if (error.httpStatus === 403) await onForbidden(area);
+          if (error.httpStatus === 403) await onForbidden(area, replay);
           else if (error.reasonCode === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH") {
             if (area === "export") setDialog(null);
-            else edits.closeForUnknown();
+            else if (!replay) edits.closeForUnknown();
           }
           return;
         }
         settle();
         if (attempt.action === "export") onRejectedExport(attempt, error);
-        else await edits.rejected(attempt, error);
+        else await edits.rejected(attempt, error, replay);
         return;
       }
       if (!active()) return;
@@ -296,12 +302,12 @@ function ReportPage({ session }: { session: AdminSession }) {
           if (attempt.remark && (attempt.remark.id !== remark.id || (attempt.action === "edit"
               ? remark.version <= attempt.remark.version : remark.version !== attempt.remark.version))) throw new Error(incompleteReport);
         } catch {
-          edits.closeForUnknown();
+          if (!replay) edits.closeForUnknown();
           setPending(reportAttempts.list());
           return;
         }
         settle();
-        await edits.saved(attempt, remark);
+        await edits.saved(attempt, remark, replay);
         return true;
       }
     } finally {
@@ -347,7 +353,7 @@ function ReportPage({ session }: { session: AdminSession }) {
   ));
   const feedback = edits.feedback && (
     <Notice tone="warn" title={edits.feedback.title}
-      action={<Button size="sm" onClick={() => void edits.retryFeedback()}>{edits.feedback.kind === "deleted" ? "重试" : "刷新"}</Button>} />
+      action={edits.feedback.kind !== "rejected" && <Button size="sm" onClick={() => void edits.retryFeedback()}>{edits.feedback.kind === "deleted" ? "重试" : "刷新"}</Button>} />
   );
   const deliveryNotice = exportAllowed && delivery && delivery.state !== "generating" && (
     <Notice tone={delivery.state === "started" ? "ok" : "warn"}
@@ -362,7 +368,7 @@ function ReportPage({ session }: { session: AdminSession }) {
   );
   const refreshNotice = reads.refreshError && (
     <Notice tone="warn" title={`以下是 ${reads.loadedClock} 的数据，刷新失败`}
-      action={<Button size="sm" onClick={() => void reads.reload()}>重试</Button>}>
+      action={<Button size="sm" onClick={() => void reads.refresh()}>重试</Button>}>
       {reads.refreshError.replace(/[。]+$/, "")}。刷新成功前，导出和添加、编辑、删除活动备注先停用。
     </Notice>
   );
@@ -436,7 +442,12 @@ function ReportPage({ session }: { session: AdminSession }) {
         />}
       </>}
       onPreset={reads.selectPreset} onCustomDraft={reads.setCustom} onApplyCustom={reads.applyCustom}
-      onClear={reads.goMonth} onRefresh={() => void reads.reload()} onRetry={() => void reads.reload()} onGoMonth={reads.goMonth}
+      onClear={reads.goMonth}
+      onRefresh={() => requestPageRefresh(() => {
+        if (leaveDirty) edits.discardDraft();
+        void reads.refresh();
+      })}
+      onRetry={() => void reads.refresh()} onGoMonth={reads.goMonth}
       onOpenRemarks={() => leaveTo(() => void edits.openRemarks())} onExport={showExport}
     />
   );
