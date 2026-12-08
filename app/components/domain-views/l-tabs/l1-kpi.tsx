@@ -870,8 +870,8 @@ export function L1Kpi({ ctx, onExportSource, source, title, summary }: { ctx: LC
           {
             key: "unavailable",
             label: "暂无法判断",
-            dot: unavailable > 0 ? "done" : "neutral",
-            tone: unavailable > 0 ? "done" : "neutral",
+            dot: "neutral",
+            tone: "neutral",
             value: unavailable,
             sub: blankKinds.length ? blankSummary : "每项都算得出",
             explain: { label: "暂无法判断的说明", content: "来源不全、观察期未满、未采集、没有数据的算不出；样本过小的数值受保护。都不按 0% 算，也不算未达标。" },

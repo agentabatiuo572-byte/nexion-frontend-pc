@@ -824,7 +824,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       {
         key: "revenueTotal",
         label: "本期四类收入",
-        dot: "ok",
+        dot: "neutral",
         value: amountText(revenueTotal, statDigits),
         unit: "USDT",
         sub: periodLabel,
@@ -842,7 +842,7 @@ export function L3Finance({ ctx, title, summary }: { ctx: LCtx; title: ReactNode
       {
         key: "coverage",
         label: "兑付覆盖率",
-        dot: zone === "danger" || zone === "warn" ? zone : "ok",
+        dot: coverageTone,
         tone: zone === "danger" || zone === "warn" ? zone : "neutral",
         value: coverageUnavailable ? coverageGone : noLiability ? "无应付款" : pctText(coverage),
         sub: `红线 ${pctText(redLine)} · 健康线 ${pctText(healthyLine)}`,

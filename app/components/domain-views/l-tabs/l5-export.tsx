@@ -1038,6 +1038,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   /* ---------------- 结论和四个数 ---------------- */
   const pending = L5_STATS.pending;
   const selectedFilter = L5_TASK_FILTERS.find(item => item.value === filterStatus)!;
+  const readyFilterSelected = filterStatus === "READY";
   const selectFilter = (next: L5TaskFilter) => {
     setFilterStatus(next);
     setTaskPageNum(1);
@@ -1078,14 +1079,17 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
       {
         key: "ready",
         label: "可下载",
-        dot: "ok",
+        dot: L5_STATS.ready > 0 ? "ok" : "neutral",
         value: String(L5_STATS.ready),
         unit: "份",
-        sub: L5_STATS.legacyReadyWithoutSnapshot > 0 ? `另有 ${L5_STATS.legacyReadyWithoutSnapshot} 份没有文件` : undefined,
+        sub: [
+          readyFilterSelected ? "已筛选" : undefined,
+          L5_STATS.legacyReadyWithoutSnapshot > 0 ? `另有 ${L5_STATS.legacyReadyWithoutSnapshot} 份没有文件` : undefined,
+        ].filter(Boolean).join(" · ") || undefined,
         explain: { label: "可下载的说明", content: "已生成、有文件的任务。链接只给你用，签发后 24 小时内有效。点这格只看已就绪的任务（含没有文件的）。" },
         onSelect: toggleReadyFilter,
         openLabel: `可下载 ${L5_STATS.ready} 份，点击只看已就绪`,
-        selected: filterStatus === "READY",
+        selected: readyFilterSelected,
       },
       {
         key: "sensitive",
