@@ -760,10 +760,10 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-head { display: flex; flex-direction: column; gap: 4px; }
 .rd-head-back { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .rd-head-main { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-/* 非详情页且带说明行（列表、日报样板）：右列底对齐到说明行；带只读提示时提示落在按钮下一行、按钮不挪行（look F5）。 */
-.rd-head:not([data-layout]) > .rd-head-main:has(.rd-head-summary) { align-items: flex-end; }
-.rd-head:not([data-layout]) > .rd-head-main:has(.rd-head-summary):has(.rd-head-actions):has(.rd-head-readonly) { padding-bottom: calc(var(--rd-lh-aux) + 4px); }
-.rd-head:not([data-layout]) > .rd-head-main:has(.rd-head-summary):has(.rd-head-actions):has(.rd-head-readonly) > .rd-head-side { margin-bottom: calc(-1 * (var(--rd-lh-aux) + 4px)); }
+/* 列表、日报页（align="summary"）带说明行：右列底对齐到说明行；带只读提示时提示落在按钮下一行、按钮不挪行。 */
+.rd-head[data-align="summary"] > .rd-head-main:has(.rd-head-summary) { align-items: flex-end; }
+.rd-head[data-align="summary"] > .rd-head-main:has(.rd-head-summary):has(.rd-head-actions):has(.rd-head-readonly) { padding-bottom: calc(var(--rd-lh-aux) + 4px); }
+.rd-head[data-align="summary"] > .rd-head-main:has(.rd-head-summary):has(.rd-head-actions):has(.rd-head-readonly) > .rd-head-side { margin-bottom: calc(-1 * (var(--rd-lh-aux) + 4px)); }
 .rd-head-titles { min-width: 0; }
 .rd-head-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .rd-head-title { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 700; letter-spacing: -.02em; color: var(--rd-text); }
@@ -782,7 +782,7 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-head:not([data-layout]) .rd-head-titles { flex: 1 1 auto; }
 .rd-head:not([data-layout]) .rd-head-summary { contain: inline-size; }
 .rd-head:not([data-layout]) .rd-head-side { flex: none; max-width: 100%; }
-:is(.rd-head[data-layout="detail"] > .rd-head-main, .rd-head-main:not(:has(.rd-head-summary))) > .rd-head-side > .rd-head-actions { min-height: var(--rd-lh-title); }
+:is(.rd-head:not([data-align="summary"]) > .rd-head-main, .rd-head-main:not(:has(.rd-head-summary))) > .rd-head-side > .rd-head-actions { min-height: var(--rd-lh-title); }
 .rd-head-facts { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 12px 0 0; }
 .rd-head-facts > div { flex: 1 1 0; min-width: max-content; display: flex; flex-direction: column; gap: 4px; }  /* 等分一行；某一项放不下时按它的内容宽，再放不下整项换行，不把字折开 */
 .rd-head-facts dt { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
@@ -894,8 +894,8 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-block-state:focus, [data-retry-landing]:focus { outline: none; }  /* 按「重试」后这一块换成加载中时，焦点暂放在这里（不是可操作的元素），读完交回「重试」或标题 */
 .rd-block-state[data-compact] { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding: 4px 0; text-align: left; }
 .rd-block-state[data-compact] > .rd-block-state-body { display: contents; }
-/* 读取失败错误卡（ST-34、DP-05）：绯红盾牌图标 + 柔和危险底 + 左侧 4px 状态色条 + 重试，和空态、准备态一眼分开；直接放页面上用面板圆角，面板/表格内和紧凑态用内舱圆角。 */
-.rd-block-state[data-state="error"] { position: relative; border-radius: var(--rd-radius-panel); background: var(--rd-danger-bg); color: var(--rd-text); text-align: left; }
+/* 读取失败错误卡（ST-34、DP-05）：绯红盾牌图标 + 柔和危险底 + 左侧 4px 状态色条 + 重试，和空态、准备态一眼分开；圆角和 Notice 一样用提示条圆角。 */
+.rd-block-state[data-state="error"] { position: relative; border-radius: var(--rd-r-note); background: var(--rd-danger-bg); color: var(--rd-text); text-align: left; }
 .rd-block-state[data-state="error"]::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, var(--rd-danger) 0 4px, transparent 4px); pointer-events: none; }
 .rd-block-state[data-state="error"]:not([data-compact]) { flex-direction: row; flex-wrap: wrap; align-items: flex-start; gap: 8px 12px; padding: 14px var(--rd-panel-pad-x); }
 .rd-block-state[data-state="error"]:not([data-compact]) > .rd-block-state-icon { margin-top: 3px; }
@@ -906,8 +906,7 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-block-state[data-state="error"] .rd-block-state-title { color: var(--rd-text); font-weight: 600; }
 .rd-block-state[data-state="error"] .rd-block-state-detail { max-width: none; color: var(--rd-text-2); }
 .rd-block-state[data-state="error"]:not(:has(.rd-block-state-title)) .rd-block-state-detail { color: var(--rd-text); }
-.rd-block-state[data-compact][data-state="error"] { gap: 4px 10px; padding: 10px 14px; border-radius: var(--rd-r-tile); }
-:is(.rd-panel:not([data-plain]), .rd-fold, .rd-table, .rd-drawer, .rd-modal) .rd-block-state[data-state="error"] { border-radius: var(--rd-r-tile); }
+.rd-block-state[data-compact][data-state="error"] { gap: 4px 10px; padding: 10px 14px; }
 .rd-panel[data-flush] > .rd-block-state[data-state="error"] { margin: 0 var(--rd-panel-pad-x) var(--rd-panel-pad-y); }
 .rd-panel[data-flush] > .rd-block-state[data-state="error"]:first-child { margin-top: var(--rd-panel-pad-y); }
 .rd-table-message:has(.rd-block-state[data-state="error"]) { padding: 4px 0; }
@@ -920,7 +919,7 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
    单独一条的圆角 11（详情样板 .concl.rd-todo），和统计条拼成一块的保留外卡圆角（S-01）。 */
 :is(.rd-conclusion[data-alarm], .rd-notice) { position: relative; }
 :is(.rd-conclusion[data-alarm], .rd-notice)::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: linear-gradient(90deg, var(--tone) 0 4px, transparent 4px); pointer-events: none; }
-.rd-notice, .rd-conclusion[data-alarm]:not(:has(+ .rd-stats:not([data-cards]))) { border-radius: 11px; }
+.rd-notice, .rd-conclusion[data-alarm]:not(:has(+ .rd-stats:not([data-cards]))) { border-radius: var(--rd-r-note); }
 .rd-notice-action { flex: none; display: inline-flex; align-items: center; gap: 8px; }
 /* 正文长、动作多的提示：动作排在正文下面，正文占满整条宽（DT-09）。段落之间 8px。 */
 .rd-notice-action[data-below] { display: flex; flex-wrap: wrap; gap: 8px 12px; margin-top: 8px; }
