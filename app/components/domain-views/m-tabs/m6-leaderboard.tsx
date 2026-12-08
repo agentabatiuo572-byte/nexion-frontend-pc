@@ -118,11 +118,11 @@ export function M6Leaderboard() {
     pendingLocate.current = undefined;
     if (rejectedVersion.current === bound.expectedVersion) {
       setResult(undefined); setPhotos(undefined); closeDetail(); setNotice(undefined);
-      setFailure({ key: requestKey, text: "榜单读取返回 422，请从第一页重试。", conflict: true });
+      setFailure({ key: requestKey, text: "原来那一版榜单读不到了，请从第一页重新加载。", conflict: true });
       return;
     }
     rejectedVersion.current = bound.expectedVersion;
-    resetFirstPage("原版本读取返回 422，已从第一页重新加载。");
+    resetFirstPage("原来那一版榜单读不到了，已从第一页加载最新一版。");
   };
   /** 后端明确说范围变了（409 SCOPE_CHANGED，复审 F02）：旧组目录立刻收起，范围回到全员榜，月份、币种、榜单、搜索和每页条数照旧，按新授权重读；版本更新照旧走「榜单已更新」。 */
   const scopeLost = (cause: unknown) => {
@@ -435,7 +435,7 @@ export function M6Leaderboard() {
   const clearSearch = () => { setKeyword(""); applySearch(); };
   // 新版数据的 self.gap 是本人和榜首（含并列第一）的差；旧版数据仍是和紧挨着的更高一档的差。
   const gap = data?.self.gap ?? null, legacyGap = data?.generation === "LEGACY";
-  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON : undefined);
+  const exportBlocked = exportsPorts?.persona.exportBlocked ?? (upgrading ? UPGRADING_EXPORT_REASON : readFailed ? "榜单没读到，重试成功后才能导出" : undefined);
   const gapText = gap === null ? "" : board === "netContribution" ? amountText(gap, places) : countText(gap) === "—" ? amountText(gap, 0) : countText(gap);
   const selfConfirmed = !!selfRow && selfRow.rankStatus === "confirmed" && selfRow.rank !== null;
   const rankRule = "名次按发布时的精确成绩从高到低排；成绩相同名次并列，下一名跳过（1、2、2、4）。"
@@ -587,8 +587,8 @@ export function M6Leaderboard() {
               ...(managedOption ? [{ label: "负责的单个组", options: managedOption.groups.map(group => ({ value: scopeValue("managedGroups", group.id), label: group.name })) }] : [])]} /></FilterField>
         </FilterBar>}
         {board === "netContribution" && groupScope && <Notice tone="done">组榜按业绩发生时所在的组算：调组后以前的业绩仍算在原来的组，所以榜上可能有已经不在这个组的客服。</Notice>}
-        {conflict ? <Notice tone="warn">榜单已更新，请刷新后重试。</Notice>
-          : notice && notice !== "正在重新加载…" && <Notice tone={notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
+        {/* 榜单已更新（409）只在错误卡里说一次（ST-34、DT-12）。 */}
+        {!conflict && notice && notice !== "正在重新加载…" && <Notice tone={notice.startsWith("已") ? "ok" : "progress"}>{notice}</Notice>}
         {/* 最新一版没发布成功、上一版还没过时限时也提示（R12）：数据截至在页头。 */}
         {(data?.stale || data?.refreshFailed) && <Notice tone="warn" title="当前显示上次发布的榜单" action={<Button size="sm" onClick={reload}>重新加载</Button>}>{data.refreshFailed ? "最新一版没有发布成功。" : "最新一版发布延迟。"}</Notice>}
         {conclusion}
