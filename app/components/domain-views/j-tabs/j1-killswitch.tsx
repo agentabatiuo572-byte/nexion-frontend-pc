@@ -23,7 +23,7 @@ import { checkFundCommand, fundCommandOrigin, fundCommandResult, fundCommandSett
 import { fProposalEndText } from "../f-tabs/f-release";
 import { compareEditDecimals } from "../design-kit";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
-import { EmergencyOutcomeUncertainError, UNAVAILABLE_GATES, createJEmergencyCommandKey, isEmergencyOutcomeUncertain } from "@/lib/admin/j-client";
+import { EmergencyOutcomeUncertainError, UNAVAILABLE_GATES, canRequestJ1Restore, createJEmergencyCommandKey, isEmergencyOutcomeUncertain } from "@/lib/admin/j-client";
 import type { AutoConfirmationRow, AutoRuleRow, EmergencySlaRow, JGate, KillSwitchOverview } from "@/lib/admin/j-client";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { createPendingMutationStore, isPendingCommandOwnedBy, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -161,11 +161,11 @@ function RuleCondition({ text }: { text: string }) {
 export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
   const { toast, openActionConfirm, actions, emergency, contentLoading, contentError } = ctx;
   const session = useAdminAuth((state) => state.session);
-  const authorities = new Set(session?.authorities ?? []);
+  const grants = session?.authorities ?? [];
+  const authorities = new Set(grants);
   const canReadApprovals = authorities.has("platform_a2_read");
   const canKill = authorities.has("emergency_j1_gate_kill");
-  const canResume = authorities.has("emergency_j1_gate_resume")
-    && (authorities.has("platform_a2_proposal_create") || authorities.has("platform_a2_write"));
+  const canResume = canRequestJ1Restore(grants);
   const canBatchKill = authorities.has("emergency_j1_batch_kill");
   const canWrite = authorities.has("emergency_j1_write");
   const reach = useReach();

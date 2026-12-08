@@ -290,10 +290,12 @@ export async function updateB5SignalStatus(
     });
 }
 
+type RadarStreamStatus = { state: "reconnecting" } | { state: "exhausted" } | { state: "read-error"; warning: string };
+
 export function useB5Radar(key: string, enabled: boolean) {
   const radar = useB5Read(key, fetchB5Radar, enabled);
   const { reload, setData } = radar;
-  const [streamStatus, setStreamStatus] = useState<{ warning: string; exhausted?: boolean } | null>(null);
+  const [streamStatus, setStreamStatus] = useState<RadarStreamStatus | null>(null);
   const [connection, setConnection] = useState(0);
   const canConnect = enabled;
 
@@ -310,7 +312,7 @@ export function useB5Radar(key: string, enabled: boolean) {
         setData(next);
         setStreamStatus(null);
       } catch (cause) {
-        setStreamStatus({ warning: displayAdminReadError(cause) });
+        setStreamStatus({ state: "read-error", warning: displayAdminReadError(cause) });
       }
     };
     const disconnect = () => {
@@ -337,10 +339,10 @@ export function useB5Radar(key: string, enabled: boolean) {
         // EventSource doesn't expose HTTP status. Check a closed stream through the guarded read.
         if (closed && attempts === 0) void reload("auto");
         if (attempts >= 6) {
-          setStreamStatus({ warning: "连接已断开，自动重连没有成功；每 30 秒自动刷新。", exhausted: true });
+          setStreamStatus({ state: "exhausted" });
           return;
         }
-        setStreamStatus({ warning: "连接已断开，正在重连；下面是最近一次的数据，每 30 秒自动刷新。" });
+        setStreamStatus({ state: "reconnecting" });
         retryTimer = window.setTimeout(connect, Math.min(30_000, 1000 * 2 ** attempts));
         attempts += 1;
       };
@@ -362,9 +364,13 @@ export function useB5Radar(key: string, enabled: boolean) {
     };
   }, [canConnect, connection, reload, setData]);
 
+  const streamWarning = streamStatus?.state === "reconnecting"
+    ? `连接已断开，正在重连；${radar.data ? "下面是最近一次的数据，" : ""}每 30 秒自动刷新。`
+    : streamStatus?.state === "exhausted" ? "连接已断开，自动重连没有成功；每 30 秒自动刷新。"
+      : streamStatus?.warning;
   return {
     ...radar,
-    streamWarning: canConnect ? streamStatus?.warning : undefined,
-    reconnect: canConnect && streamStatus?.exhausted ? () => setConnection(value => value + 1) : undefined,
+    streamWarning: canConnect ? streamWarning : undefined,
+    reconnect: canConnect && streamStatus?.state === "exhausted" ? () => setConnection(value => value + 1) : undefined,
   };
 }

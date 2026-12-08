@@ -1,66 +1,367 @@
-/* B5 风险提醒。只用 --rd-* 令牌，深浅两套由令牌切换。 */
+/* B5 风险提醒（DESIGN-CORE v3.1 Editorial Fintech）。只用 --rd-* 令牌，深浅两套由令牌切换。 */
 
-.radarpage .b5-muted { color: var(--rd-text-3); font-weight: 400; }
+/* ---------- 2560 宽屏页头右侧齐边（消除共用尾项负边距外凸） ---------- */
+.radarpage .rd-head-actions > .rd-head-time:last-child .rd-btn[data-variant="ghost"]:last-child,
+.radarpage .rd-head-actions > .rd-head-time:last-child .rd-explain:last-child {
+  margin-right: 0;
+}
+
+.radarpage .b5-muted { color: var(--rd-ink-3); font-weight: 400; }
+.radarpage .b5-nowrap { white-space: nowrap; }
 .radarpage .b5-meta { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 4px; }
 .radarpage .b5-row-actions { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px 12px; }
 
-/* ---------- 有事的项：卡片，排在最前 ---------- */
+/* ---------- 共用卡头中性 24px 图标片 + 副标胶囊 ---------- */
+.radarpage .b5-c-t {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.radarpage .b5-c-ic {
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--rd-surface-subtle);
+  color: var(--rd-ink-2);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+.radarpage .b5-sub-chip {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-surface-subtle);
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---------- 有事的项：第 1 层外卡（1px 边框，无左色条，铁律 1）+ 第 2 层无边内舱 ---------- */
 .radarpage .b5-issues { align-items: stretch; }
 .radarpage .b5-issue {
-  display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0;
-  padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x);
-  border-radius: var(--rd-radius-panel);
-  background: var(--rd-panel);
-  box-shadow: inset 3px 0 0 var(--tone);  /* 左边一条状态色，告警红、注意橙；不整卡涂色 */
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 20px;
+  border-radius: var(--rd-r-panel);
+  background: var(--rd-surface);
+  border: 1px solid var(--rd-border);
+  box-shadow: var(--rd-shadow-card);
 }
-.radarpage .b5-issue-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); min-width: 0; }
-.radarpage .b5-issue-name { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); color: var(--rd-text); }
-.radarpage .b5-issue-head .rd-explain { margin-left: -4px; }
-.radarpage .b5-issue-headline { margin: 0; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-medium); color: var(--rd-text); }
-.radarpage .b5-issue-headline b { font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); color: var(--tone); }
+.radarpage .b5-issue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+.radarpage .b5-c-ic-tone {
+  background: var(--rd-amber-soft);
+  color: var(--rd-amber);
+}
+.radarpage .b5-issue[data-tone="danger"] .b5-c-ic-tone {
+  background: var(--rd-rose-soft);
+  color: var(--rd-rose);
+}
+.radarpage .b5-issue-name {
+  margin: 0;
+  font-size: var(--rd-text-section);
+  line-height: var(--rd-lh-section);
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-ink);
+  letter-spacing: -0.01em;
+}
+.radarpage .b5-issue-lead {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px 16px;
+}
+.radarpage .b5-issue-headline {
+  margin: 0;
+  font-size: var(--rd-text-section);
+  line-height: var(--rd-lh-section);
+  font-weight: var(--rd-weight-medium);
+  color: var(--rd-ink);
+}
+.radarpage .b5-issue-headline b {
+  font-size: var(--rd-text-subhero);
+  line-height: var(--rd-lh-subhero);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  color: var(--rd-amber);
+  margin-right: 2px;
+}
+.radarpage .b5-issue[data-tone="danger"] .b5-issue-headline b {
+  color: var(--rd-rose);
+}
+.radarpage .b5-issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
 .radarpage .b5-issue-body { min-width: 0; }
-.radarpage .b5-issue-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); margin-top: auto; padding-top: var(--rd-space-1); }
-
-/* ---------- 正常的项：一项一行 ---------- */
-.radarpage .b5-quiet-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
-.radarpage .b5-quiet-row {
-  display: grid; align-items: center; gap: var(--rd-space-3);
-  grid-template-columns: 22px minmax(120px, 160px) minmax(0, 1fr) auto minmax(0, auto);
-  padding: var(--rd-space-2) 0; min-height: 44px;
+.radarpage .b5-issue-body:not([data-kind="kill-switches"]) {
+  padding: 14px 16px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
 }
-.radarpage .b5-quiet-row + .b5-quiet-row { border-top: 1px solid var(--rd-line); }
-.radarpage .b5-quiet-name { display: inline-flex; align-items: center; gap: 2px; color: var(--rd-text-2); white-space: nowrap; }
-.radarpage .b5-quiet-value { min-width: 0; color: var(--rd-text); font-variant-numeric: tabular-nums; }
-.radarpage .b5-quiet-value[data-zero] { color: var(--rd-text-3); }
-.radarpage .b5-quiet-state { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
-.radarpage .b5-quiet-actions { display: inline-flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--rd-space-2); }
 
-/* ---------- 卡片里的明细 ---------- */
+/* ---------- 业务开关：5 格铺满的无边色阶内舱 ---------- */
+.radarpage .b5-gates {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(196px, 1fr));
+  gap: 10px;
+}
+.radarpage .b5-gates li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: var(--rd-surface-subtle);
+}
+.radarpage .b5-gates li[data-state="warn"] {
+  background: var(--rd-amber-soft);
+  box-shadow: inset 3.5px 0 0 var(--rd-amber-bar);
+}
+.radarpage .b5-gate-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rd-ink-3);
+  flex-shrink: 0;
+}
+.radarpage .b5-gates li[data-state="warn"] .b5-gate-ic {
+  color: var(--rd-amber);
+}
+.radarpage .b5-gate-name {
+  min-width: 0;
+  white-space: nowrap;
+  font-weight: 500;
+  color: var(--rd-ink);
+}
+.radarpage .b5-gate-status {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+/* ---------- 正常的项：第 2 层无边网格内舱，图和数据与入口紧靠（DT-05、DT-27） ---------- */
+.radarpage .b5-quiet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rd-space-3);
+}
+@media (min-width: 1860px) {
+  .radarpage .b5-quiet-list {
+    grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  }
+}
+.radarpage .b5-quiet-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: var(--rd-space-2);
+  min-width: 0;
+  padding: var(--rd-space-3) var(--rd-space-4);
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+}
+.radarpage .b5-quiet-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rd-space-2);
+}
+.radarpage .b5-quiet-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+.radarpage .b5-quiet-ic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--rd-ink-3);
+  flex-shrink: 0;
+}
+.radarpage .b5-quiet-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-aux);
+  font-weight: var(--rd-weight-semibold);
+  white-space: nowrap;
+}
+.radarpage .b5-quiet-value {
+  min-width: 0;
+  color: var(--rd-ink);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.radarpage .b5-quiet-value[data-zero] {
+  color: var(--rd-ink-zero);
+  font-weight: var(--rd-weight-medium);
+}
+.radarpage .b5-quiet-state {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rd-space-2);
+}
+.radarpage .b5-quiet-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--rd-space-1) var(--rd-space-2);
+  padding-top: var(--rd-space-2);
+  border-top: 1px dashed var(--rd-border);
+}
+
+/* ---------- 卡片里的积压明细 ---------- */
 .radarpage .b5-backlog { display: flex; flex-direction: column; font-variant-numeric: tabular-nums; }
 .radarpage .b5-backlog-row {
-  display: grid; align-items: baseline; gap: var(--rd-space-3);
+  display: grid;
+  align-items: baseline;
+  gap: var(--rd-space-3);
   grid-template-columns: minmax(64px, 1fr) minmax(56px, auto) minmax(84px, auto) minmax(112px, 1.4fr);
   padding: 6px 0;
 }
 .radarpage .b5-backlog-row > :not(:first-child) { text-align: right; }
-.radarpage .b5-backlog-row[data-head] { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); padding-top: 0; }
-.radarpage .b5-backlog-row[data-total] { border-top: 1px solid var(--rd-line); font-weight: var(--rd-weight-medium); }
-.radarpage .b5-num[data-zero] { color: var(--rd-text-3); }
-.radarpage .b5-num[data-tone] { color: var(--tone); font-weight: var(--rd-weight-semibold); }
+.radarpage .b5-backlog-row[data-head] {
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-3);
+  padding-top: 0;
+}
+.radarpage .b5-backlog-row[data-total] {
+  border-top: 1px solid var(--rd-border);
+  font-weight: var(--rd-weight-medium);
+}
+.radarpage .b5-num[data-zero] { color: var(--rd-ink-zero); }
+.radarpage .b5-num[data-tone="warn"] { color: var(--rd-amber); font-weight: var(--rd-weight-semibold); }
+.radarpage .b5-num[data-tone="danger"] { color: var(--rd-rose); font-weight: var(--rd-weight-semibold); }
 
-.radarpage .b5-gates { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: var(--rd-space-2) var(--rd-space-4); }
-.radarpage .b5-gates li { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
-.radarpage .b5-gate-name { min-width: 0; white-space: nowrap; color: var(--rd-text); }
-
-/* ---------- 走势和分布 ---------- */
-.radarpage .b5-stack { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
-.radarpage .b5-line { margin: 0; color: var(--rd-text-2); }
-.radarpage .b5-strong { font-size: var(--rd-text-section); color: var(--rd-text); font-weight: var(--rd-weight-semibold); }
-.radarpage .b5-caption { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
+/* ---------- 走势与分布：第 2 层图舱 / 单行安静确认（铁律 3） ---------- */
+.radarpage .b5-trends-split { align-items: start; }
+.radarpage .b5-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.radarpage .b5-line { margin: 0; color: var(--rd-ink-2); }
+.radarpage .b5-line b { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.radarpage .b5-lead-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 4px;
+}
+.radarpage .b5-strong {
+  font-size: var(--rd-text-kpi);
+  line-height: var(--rd-lh-kpi);
+  color: var(--rd-ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.02em;
+}
+.radarpage .b5-caption {
+  margin: 0;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-3);
+}
+.radarpage .b5-chart-bay {
+  padding: 12px 14px 10px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-chart-bg);
+}
+.radarpage .b5-dist-bay {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.radarpage .b5-pressure-chart .rd-chart-line { stroke: var(--rd-emerald-bar); }
+.radarpage .b5-pressure-chart .rd-chart-dot { fill: var(--rd-emerald-bar); }
+.radarpage .b5-pressure-days {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(112px, 1fr));
+  gap: var(--rd-space-2);
+}
+.radarpage .b5-pressure-days li {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rd-space-2);
+  padding: var(--rd-space-1) var(--rd-space-2);
+  border-radius: var(--rd-radius-tag);
+  background: var(--rd-surface-subtle);
+  font-size: var(--rd-text-axis);
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-ink-3);
+}
+.radarpage .b5-pressure-days b { color: var(--rd-ink-2); font-weight: var(--rd-weight-semibold); }
+.radarpage .b5-quiet-note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: var(--rd-surface-subtle);
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+}
 .radarpage .b5-volume { display: flex; flex-direction: column; gap: var(--rd-space-2); }
 
-/* ---------- 两张表 ---------- */
-.radarpage .b5-lists { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
+/* ---------- 两张表与页签 ---------- */
+.radarpage .b5-lists { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.radarpage .b5-signals-pane { display: flex; flex-direction: column; gap: var(--rd-space-5); min-width: 0; }
+.radarpage .b5-cats-panel .rd-panel-head + * { margin-top: 0; }
+.radarpage .b5-cat-row { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
+.radarpage .b5-cat-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+@media (hover: hover) and (pointer: fine) { .radarpage .b5-cat-row:hover { background: var(--rd-surface-hover); } }
+.radarpage .b5-cat-row[aria-pressed="true"] { background: var(--rd-sel-bg); }
+.radarpage .b5-cat-dot {
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin-right: var(--rd-space-2);
+  border-radius: 50%;
+  background: var(--rd-emerald-bar);
+  vertical-align: middle;
+}
+.radarpage .b5-cats .rd-todo-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--rd-space-2); margin-top: 2px; }
+.radarpage .b5-cats .rd-todo-owner { color: var(--rd-ink-2); }
+
+.radarpage .b5-list-filter {
+  padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x) var(--rd-space-3);
+  border-bottom: 1px solid var(--rd-border);
+}
+.radarpage .b5-list-stale { padding: var(--rd-space-3) var(--rd-panel-pad-x) 0; }
+.radarpage .b5-empty { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
+
 /* 列：级别 · 风险信号（占满）、处理进度 · 发送、[被拦入口]、记录时间、去处理、操作 */
 .radarpage .b5-signals :is(th, td):nth-child(2) { width: 140px; }
 .radarpage .b5-signals:not([data-blocked]) :is(th, td):nth-child(3) { width: 175px; }
@@ -69,45 +370,48 @@
 .radarpage .b5-signals[data-blocked] :is(th, td):nth-child(4) { width: 175px; }
 .radarpage .b5-signals[data-blocked] :is(th, td):nth-child(5) { width: 174px; white-space: nowrap; }
 .radarpage .b5-signals .rd-cell-sub [data-mono] { font-size: inherit; }
-/* 一行：级别标签、类别、具体情况；放不下省略，悬停看全句，点行看详情 */
 .radarpage .b5-signals .rd-cell-main > .rd-tag { margin-right: var(--rd-space-2); vertical-align: middle; }
-.radarpage .b5-signal-fact { color: var(--rd-text-2); }
-.radarpage .b5-handler { margin-left: var(--rd-space-2); color: var(--rd-text-2); }
+.radarpage .b5-signal-fact { color: var(--rd-ink-2); }
+.radarpage .b5-handler { margin-left: var(--rd-space-2); color: var(--rd-ink-2); }
 .radarpage .b5-inbox th:nth-child(2), .radarpage .b5-inbox td:nth-child(2) { width: 200px; }
 .radarpage .b5-inbox th:nth-child(3), .radarpage .b5-inbox td:nth-child(3) { width: 160px; }
 .radarpage .b5-inbox th:nth-child(4), .radarpage .b5-inbox td:nth-child(4) { width: 200px; }
 
 /* ---------- 弹窗 ---------- */
 .b5-dialog { display: flex; flex-direction: column; gap: var(--rd-space-4); min-width: 0; }
-.b5-dialog .b5-line { margin: 0; color: var(--rd-text-2); }
-.b5-dialog .b5-preview { margin: 0; display: grid; gap: var(--rd-space-1); color: var(--rd-text-2); }
+.b5-dialog .b5-line { margin: 0; color: var(--rd-ink-2); }
+.b5-dialog .b5-preview { margin: 0; display: grid; gap: var(--rd-space-1); color: var(--rd-ink-2); }
 .b5-dialog .b5-preview p { margin: 0; }
-
-@media (max-width: 1280px) {
-  .radarpage .b5-signals:not([data-blocked]) :is(th, td):nth-child(4), .radarpage .b5-signals[data-blocked] :is(th, td):nth-child(5) { width: 132px; white-space: normal; }
-}
-
-/* ---------- 最近风险信号页签：类型列表在上，名单在下，区块之间 20 ---------- */
-.radarpage .b5-signals-pane { display: flex; flex-direction: column; gap: var(--rd-space-5); min-width: 0; }
-.radarpage .b5-cats-panel .rd-panel-head + * { margin-top: 0; }
-.radarpage .b5-cat-row { width: 100%; border: 0; font: inherit; text-align: left; cursor: pointer; }
-.radarpage .b5-cat-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { .radarpage .b5-cat-row:hover { background: var(--rd-control); } }
-.radarpage .b5-cat-row[aria-pressed="true"] { background: var(--rd-selected); }
-.radarpage .b5-cat-dot { display: inline-block; width: 6px; height: 6px; margin-right: var(--rd-space-2); border-radius: 50%; background: var(--rd-brand-ink); vertical-align: middle; }
-.radarpage .b5-cats .rd-todo-sub { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--rd-space-2); margin-top: 2px; }
-.radarpage .b5-cats .rd-todo-owner { color: var(--rd-text-2); }
-.radarpage .b5-list-filter { padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x) var(--rd-space-3); }
-.radarpage .b5-list-stale { padding: 0 var(--rd-panel-pad-x) var(--rd-space-3); }
-.radarpage .b5-empty { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
 .b5-dialog .b5-ref { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; border-radius: 2px; }
 .b5-dialog .b5-ref:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-@media (max-width: 1180px) {
-  .radarpage .b5-quiet-row { grid-template-columns: 22px minmax(104px, 140px) minmax(0, 1fr) auto; }
-  .radarpage .b5-quiet-actions { grid-column: 2 / -1; justify-content: flex-start; }
-}
-/* 抽屉判断要点里的用户编号等宽（TX-28）；抽屉在页面外层渲染，用自己的类，不改共用的判断要点样式。 */
+
+/* 抽屉判断要点里的用户编号等宽（TX-28） */
 .b5-mono { font-family: var(--rd-font-mono); overflow-wrap: anywhere; }
-.radarpage .b5-tab-note { margin: 0; padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x) var(--rd-space-1); display: flex; align-items: center; gap: 2px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-/* 分诊记录中：其余能记分诊的链接显示成禁用，指针显示进行中（点了不动，Ctrl／Cmd、中键照常开新标签）。 */
-.radarpage .rd-link[aria-disabled="true"] { color: var(--rd-text-disabled); text-decoration-color: var(--rd-line-strong); cursor: progress; }
+.radarpage .b5-tab-note {
+  margin: 0;
+  padding: var(--rd-panel-pad-y) var(--rd-panel-pad-x) var(--rd-space-2);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-ink-3);
+}
+/* 分诊记录中：其余能记分诊的链接显示成禁用，指针显示进行中 */
+.radarpage .rd-link[aria-disabled="true"] {
+  color: var(--rd-text-disabled);
+  text-decoration-color: var(--rd-border-strong);
+  cursor: progress;
+}
+
+@media (max-width: 1280px) {
+  .radarpage .b5-signals:not([data-blocked]) :is(th, td):nth-child(4),
+  .radarpage .b5-signals[data-blocked] :is(th, td):nth-child(5) {
+    width: 132px;
+    white-space: normal;
+  }
+}
+
+@media (max-width: 720px) {
+  .radarpage .b5-quiet-list { grid-template-columns: minmax(0, 1fr); }
+}
