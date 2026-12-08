@@ -342,17 +342,8 @@ export default function A8Permissions() {
     </Conclusion>
   );
 
-  return (
-    <RdPage className="a8-page">
-      <PageHeader pageId="A8" title="权限清单" summary="查一个权限管什么、风险多大、哪些角色有它。"
-        guideContent={getA8PageGuide(canReadRoles)}
-        meta={(result || loadError || loading) && <span className="rd-toolbar">
-          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
-          <Button ref={refreshButtonRef} variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />}
-            loading={loading || (matrixOpen && matrixLoading)} onClick={refreshPage}>刷新</Button>
-        </span>} />
-      {conclusion}
-
+  const filterBar = (
+    <div className="a-panel-filter">
       <FilterBar onClear={clearFilters} canClear={filtered}
         scope={<div className="rd-filter-scope-row a8-scope">
           <Segments label="权限类型" value={permType} onChange={(t) => { setPermType(t); setPageNum(1); }}
@@ -366,11 +357,25 @@ export default function A8Permissions() {
         <FilterField><Select aria-label="模块筛选" value={domain} onChange={(d) => { setDomain(d); setPageNum(1); }}
           options={DOMAINS.map((d) => ({ value: d.code, label: d.code === "ALL" ? "全部模块" : d.label }))} /></FilterField>
       </FilterBar>
+    </div>
+  );
+
+  return (
+    <RdPage className="a8-page">
+      <PageHeader pageId="A8" align="summary" title="权限清单" summary="查一个权限管什么、风险多大、哪些角色有它。"
+        guideContent={getA8PageGuide(canReadRoles)}
+        meta={(result || loadError || loading) && <span className="rd-toolbar">
+          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button ref={refreshButtonRef} variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />}
+            loading={loading || (matrixOpen && matrixLoading)} onClick={refreshPage}>刷新</Button>
+        </span>} />
+      {conclusion}
 
       {view === "matrix" && matrixOpen ? (
-        <Panel flush icon={Users} title="角色权限对照表"
+        <Panel flush title="角色权限对照表"
           sub={rolesReady && records.length > 0 && grants.length > 0 ? `本页 ${records.length} 项权限 × ${grants.length} 个角色` : countText}
           explain={`横向是角色，纵向是列表当前页的${!loading && !loadError ? ` ${records.length} 项` : ""}权限，打勾表示该角色有这项权限。包括已停用的角色。翻页只换行，角色的授权不刷新；点页头「刷新」重读权限和角色授权。`}>
+          {filterBar}
           {replacingRows ? <BlockState state="loading" title="正在加载…" /> : loadError ? <BlockState state="error" title="权限列表加载失败" detail={loadError} retryKey="a8-records" onRetry={reloadPermissions} /> : <>
           {matrixLoading && !grants ? (
               <BlockState state="loading" title="正在加载…" detail="要逐个读取每个角色的授权，角色多时要等几秒。" />
@@ -444,10 +449,11 @@ export default function A8Permissions() {
           onPage={setPageNum} onPageSize={(s) => { setPageSize(s); setPageNum(1); }} />}
         </Panel>
       ) : (
-        <Panel flush icon={KeyRound} title={domain === "ALL" ? "权限列表" : `${domainLabel}的权限`} sub={countText}
+        <Panel flush title={domain === "ALL" ? "权限列表" : `${domainLabel}的权限`} sub={countText}
           explain={canReadRoles
             ? "点一行看这项权限的详情。哪些角色有它：先显示绑定的角色数，点右上「展开对照表」读出每个角色后显示角色名。"
             : "点一行看这项权限的详情。哪些角色有它：显示绑定的角色数。"}>
+        {filterBar}
         {/* 读取失败用共用失败卡，不写在表格行里：重试中焦点留在这一块，仍失败回到「重试」，读到落在这块面板（ST-34、ST-35、BUG-710）。 */}
         {loadError && !loading ? <BlockState state="error" title="权限列表加载失败" detail={loadError} retryKey="a8-records" onRetry={reloadPermissions} /> : (
         <Table label="权限清单" aria-busy={loading} className="a8-table">

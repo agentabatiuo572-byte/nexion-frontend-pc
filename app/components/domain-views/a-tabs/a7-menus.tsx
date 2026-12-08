@@ -555,7 +555,7 @@ export default function A7Menus() {
 
       <div className="a7-layout">
         <div className="rd-split a7-main" data-detail="">
-          <Panel title="菜单树" icon={FolderTree} tone="role-other" sub={overview ? `${overview.domainCount + overview.pageCount} 个` : undefined}
+          <Panel title="菜单树" sub={overview ? `${overview.domainCount + overview.pageCount} 个` : undefined}
             explain="一级菜单下面是页面，最多两级。点一行在右边看详情和动作；排序数字小的排前面。"
             actions={parents.length > 0 ? <Button variant="ghost" onClick={() => setExpanded(allOpen ? new Set() : new Set(parents))}>{allOpen ? "全部收起" : "全部展开"}</Button> : undefined}>
             {loading ? <BlockState state="loading" title="正在加载…" />
@@ -580,7 +580,7 @@ export default function A7Menus() {
                   onEdit={() => setMode({ kind: "update", node: selected.node })}
                   onDelete={() => openDelete(selected.node, selected.parent)} />
               ) : (
-                <Panel title="菜单详情" icon={LayoutList} tone="role-other">
+                <Panel title="菜单详情">
                   <p className="a7-muted">{overview && tree.length ? "点左边一个菜单看详情。" : "菜单读到后在这里看详情。"}</p>
                 </Panel>
               )}
@@ -733,7 +733,7 @@ function NodeDetail({ node, parent, canWrite, isSuperAdmin, writeReason, nav, re
   const targetName = node.menuNameZh || node.menuName;
   const referenceProblem = menuReferenceProblem(node);
   return (
-    <Panel title={menuNameText(node)} icon={isDomain ? FolderTree : LayoutList} tone="role-other" sub={<span data-mono>{node.menuCode}</span>}
+    <Panel title={menuNameText(node)} sub={<span data-mono>{node.menuCode}</span>}
       actions={<span className="a7-tags">
         <StatusTag tone="neutral" icon={isDomain ? FolderTree : LayoutList}>{isDomain ? "一级菜单" : "页面"}</StatusTag>
         {node.status === 1 ? <StatusTag tone="ok" icon={CheckCircle2}>已启用</StatusTag> : <StatusTag tone="neutral" icon={Ban}>已停用</StatusTag>}
@@ -783,7 +783,7 @@ function NavPreviewPanel({ preview, hidden, selected }: {
 }) {
   const focusDomain = selected ? (selected.parent ?? selected.node).menuCode : null;
   return (
-    <Panel title="左侧导航预览" icon={PanelLeft} tone="role-other"
+    <Panel title="左侧导航预览"
       sub={`${preview.domains.length} 组 · ${preview.domains.reduce((sum, domain) => sum + domain.l2.length, 0)} 页`}
       explain="拥有全部菜单的账号（比如超级管理员）看到的左侧导航，按现在的菜单表算。菜单里还是旧名称的，导航按系统定的名称显示。其他账号只看到自己角色勾了的那部分；已经打开的页面要刷新登录信息后才更新。">
       <ul className="a7-preview" aria-label="左侧导航预览">
