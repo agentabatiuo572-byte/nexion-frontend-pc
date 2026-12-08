@@ -42,14 +42,15 @@
  * - 对齐按 ST-02：文字、状态左对齐，金额、数量、百分比 align="right"；操作列传 sticky="end"，默认右对齐，贴表格右边，窄屏也看得全。空值写「—」。
  * - 最后一列不是操作列、也要贴右边线时（详情页的记录表），这一列的 Th 和 Td 都传 fit：收到内容宽，空白交给前面的列，左边多留 24px（PRD §5A 两端对齐）。
  * - 加载用 <TableLoading columns={n} />；空和失败用 <TableMessage columns={n}>…</TableMessage> 放表体，
- *   失败不写「暂无数据」（T09）。
+ *   失败传 role="alert" 自动渲染成和 BlockState 一致的错误卡，可选传 title="…加载失败"；不写「暂无数据」（T09）。
  * - 列选择只影响显示，不影响导出列和读取请求（ST-03）。按账号和表格记在 localStorage。
  */
-import { useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from "react";
+import { Fragment, isValidElement, useCallback, useEffect, useMemo, useRef, useState, type HTMLAttributes, type KeyboardEvent, type MouseEvent, type ReactNode, type TdHTMLAttributes, type ThHTMLAttributes } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import * as Tooltip from "@radix-ui/react-tooltip";
-import { Columns3, type LucideIcon } from "lucide-react";
+import { Columns3, ShieldAlert, type LucideIcon } from "lucide-react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { BlockState, InlineRetry } from "./block-state";
 import { Button, IconTip } from "./button";
 import { Explain } from "./explain";
 import Link from "next/link";
@@ -219,7 +220,59 @@ export function TableLoading({ columns, rows = 6 }: { columns: number; rows?: nu
   );
 }
 
-export function TableMessage({ columns, role, children }: { columns: number; role?: "status" | "alert"; children: ReactNode }) {
+function containsBlockState(node: ReactNode): boolean {
+  if (node === null || node === undefined || typeof node === "boolean" || typeof node === "string" || typeof node === "number") return false;
+  if (Array.isArray(node)) return node.some(containsBlockState);
+  if (!isValidElement<{ children?: ReactNode }>(node)) return false;
+  if (node.type === BlockState) return true;
+  return containsBlockState(node.props.children);
+}
+
+function splitAlertChildren(children: ReactNode): { detail: ReactNode[]; actions: ReactNode[] } {
+  const flat: ReactNode[] = [];
+  const walk = (node: ReactNode) => {
+    if (node === null || node === undefined || typeof node === "boolean") return;
+    if (Array.isArray(node)) { node.forEach(walk); return; }
+    if (isValidElement<{ children?: ReactNode }>(node) && node.type === Fragment) { walk(node.props.children); return; }
+    flat.push(node);
+  };
+  walk(children);
+  const actions: ReactNode[] = [];
+  while (flat.length > 0) {
+    const last = flat[flat.length - 1];
+    if (typeof last === "string" && last.trim() === "") { flat.pop(); continue; }
+    if (isValidElement(last) && (last.type === Button || last.type === InlineRetry || last.type === "button")) {
+      actions.unshift(flat.pop());
+      continue;
+    }
+    break;
+  }
+  while (flat.length > 0 && typeof flat[flat.length - 1] === "string" && (flat[flat.length - 1] as string).trim() === "") {
+    flat.pop();
+  }
+  return { detail: flat, actions };
+}
+
+export function TableMessage({ columns, role, title, children }: { columns: number; role?: "status" | "alert"; title?: ReactNode; children: ReactNode }) {
+  if (role === "alert" && !containsBlockState(children)) {
+    const { detail, actions } = splitAlertChildren(children);
+    return (
+      <tr>
+        <td colSpan={columns}>
+          <div className="rd-table-message">
+            <div className="rd-block-state" data-state="error" data-module-health-state="error" role="alert">
+              <ShieldAlert className="rd-block-state-icon" size={16} strokeWidth={1.9} aria-hidden />
+              <div className="rd-block-state-body">
+                {title && <div className="rd-block-state-title">{title}</div>}
+                {detail.length > 0 && <div className="rd-block-state-detail">{detail.map((item, index) => <Fragment key={index}>{item}</Fragment>)}</div>}
+              </div>
+              {actions.length > 0 && <div className="rd-block-state-action">{actions.map((item, index) => <Fragment key={index}>{item}</Fragment>)}</div>}
+            </div>
+          </div>
+        </td>
+      </tr>
+    );
+  }
   return <tr><td colSpan={columns}><div className="rd-table-message" role={role}>{children}</div></td></tr>;
 }
 

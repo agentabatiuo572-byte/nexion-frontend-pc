@@ -139,9 +139,14 @@ export function BlockState({ state, title, detail, onRetry, retrying, retryLabel
   return (
     <div ref={box} tabIndex={-1} className="rd-block-state" data-state={shown} data-compact={compact ? "" : undefined} data-module-health-state={failed && !rereading ? "error" : undefined} role={failed && !rereading ? "alert" : "status"} aria-busy={busy || undefined}>
       {shown === "loading" && <Loader2 className="rd-spin" size={16} aria-hidden />}
-      <div className="rd-block-state-title">{rereading ? "正在加载…" : title}</div>
-      {detail && !rereading && <div className="rd-block-state-detail">{detail}</div>}
-      {retry && (compact ? <InlineRetry ref={retryButton} onRetry={retry} retrying={retrying} label={retryLabel} /> : <Button ref={retryButton} size="sm" loading={retrying} loadingText="重试中…" onClick={retry}>{retryLabel}</Button>)}
+      {shown === "error" && <ShieldAlert className="rd-block-state-icon" size={16} strokeWidth={1.9} aria-hidden />}
+      <div className="rd-block-state-body">
+        <div className="rd-block-state-title">{rereading ? "正在加载…" : title}</div>
+        {detail && !rereading && <div className="rd-block-state-detail">{detail}</div>}
+      </div>
+      {retry && (compact
+        ? <InlineRetry ref={retryButton} onRetry={retry} retrying={retrying} label={retryLabel} />
+        : <div className="rd-block-state-action"><Button ref={retryButton} size="sm" loading={retrying} loadingText="重试中…" onClick={retry}>{retryLabel}</Button></div>)}
     </div>
   );
 }
