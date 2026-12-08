@@ -11,7 +11,9 @@ import { ArrowDown, ArrowUp, Clock3, Pencil, Trash2 } from "lucide-react";
 import { Button, Cell, Explain, useRdSurface } from "@/app/components/rd";
 import { amountText, averageText, countText, daysBetween, netScale, shortDate, weekday, type Metrics, type Remark, type Report, type ReportDay } from "./model";
 
-const COLS = [38, 82, 74, 118, 112, 106, 98, 72, 110, 72, 128, 158, 80];
+// 原型列宽，日期列让出 3px（82→79）：本壳主区留了滚动条槽，1554 下表格内容宽 1245，原型合计 1248 会压进右侧 16px 留白
+// 原型列宽，提现本金让出 3px（110→107，1554 下它余量最多 16.8px）：本壳主区留了滚动条槽，1554 下表格内容宽 1245，原型合计 1248 会压进右侧 16px 留白
+const COLS = [38, 82, 74, 118, 112, 106, 98, 72, 107, 72, 128, 158, 80];
 const METRIC_COLS = 10;
 
 function Amount({ raw, signed }: { raw: string; signed?: boolean }) {
