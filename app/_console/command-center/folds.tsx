@@ -4,11 +4,11 @@
  * 今日概览首屏以下五块（常开卡片，视觉合同 home-folds.html）：
  * 资金明细、风险与开关、资金进出、用户与转化、关键指标。
  * 权限按账号裁剪，缺权不显示、不发请求；每卡右上角最多一个「查看…」（VS-06）；
- * 关键指标和今日提现有读权即随页面读取；漏斗只在点「读取各步人数」后挂载读取（每读一次记审计）。
+ * 关键指标和今日提现有读权即随页面读取；漏斗只在点「读取各步人数」或卡内「重试」时读取（每读一次记审计）。
  */
 import "./folds.css";
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeftRight, ChevronRight, ShieldAlert, Target, Users, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { BlockState, Button, Explain, Fact, Facts, Modal, StatusTag, TrendLines } from "@/app/components/rd";
@@ -16,10 +16,12 @@ import type { B0BusinessSummary, B0Kpi, B0SummaryPeriod, fetchB0Redemption } fro
 import type { B0Blocks } from "@/lib/admin/b0-access";
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import type { BLedger, BLiquidity, BRiskRadar } from "@/lib/admin/b-client";
-import { useB3Funnel, type B3Dashboard } from "@/lib/admin/b3-client";
+import { fetchB3Dashboard, type B3Dashboard } from "@/lib/admin/b3-client";
 import type { fetchD1TopupOverview } from "@/lib/admin/d-client";
 import { rollupKpiPassState } from "@/lib/admin/dashboard-number";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
@@ -31,15 +33,6 @@ import type { Block } from "./use-block";
 
 export type B0Redemption = Awaited<ReturnType<typeof fetchB0Redemption>>;
 export type B0Topup = Awaited<ReturnType<typeof fetchD1TopupOverview>>;
-
-/** 预览页注入漏斗样本用；真实页面不传，走 useB3Funnel。 */
-export type PreviewFunnel = {
-  initialRead?: boolean;
-  data: B3Dashboard | null;
-  loading?: boolean;
-  error?: string | null;
-  onReload?: () => void;
-};
 
 type Reach = (href: string, read?: string | readonly string[]) => boolean;
 type MeterTone = "ok" | "warn" | "danger";
@@ -409,6 +402,7 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
   const closed = gates.filter((gate) => !gate.on);
   const canSwitch = !linkInBrief && reach("/emergency/kill-switch");
   const pressure = pressureLevel(ledger, risk);
+  const bankRunPct = ledger?.reserveUsd === 0 ? null : risk?.bankRunRatio ?? null;
   const alertTone = pressure.worst === "danger" ? "danger" : "warn";
   const cardAlert = !error && ledger && risk && (alert || closed.length > 0 || pressure.worst !== "ok") ? alertTone : undefined;
 
@@ -424,7 +418,8 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
           {closed.length > 0 && (
             <span className="fc-pill" data-tone="warn">{closed.length} 个业务已关停</span>
           )}
-          <span>{risk.flaggedAccounts === 0 ? "没有异常账户" : `异常账户 ${fmtNum(risk.flaggedAccounts)} 个`}</span>
+          <span>{!risk.k4ScoringAvailable ? "异常账户暂未统计"
+            : risk.flaggedAccounts === 0 ? "没有异常账户" : `异常账户 ${fmtNum(risk.flaggedAccounts)} 个`}</span>
           {closed.length === 0 && (
             <span className="fc-gate-all">
               {gates.length} 个业务都开着
@@ -448,8 +443,8 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
             异常账户
           </Explain>
         </span>
-        <span className="fc-rv" data-tone={risk.flaggedAccounts > 0 ? "warn" : undefined}>
-          <Count n={risk.flaggedAccounts} unit="个" />
+        <span className="fc-rv" data-tone={risk.k4ScoringAvailable && risk.flaggedAccounts > 0 ? "warn" : undefined}>
+          {risk.k4ScoringAvailable ? <Count n={risk.flaggedAccounts} unit="个" /> : "暂未统计"}
         </span>
       </li>
       <li>
@@ -551,8 +546,8 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
                     {
                       key: "flow",
                       label: "近 24 小时提现申请占储备",
-                      value: risk.bankRunRatio,
-                      text: fmtPct(risk.bankRunRatio),
+                      value: bankRunPct,
+                      text: bankRunPct === null ? "储备为 0" : fmtPct(bankRunPct),
                       tone: pressure.flow,
                     },
                     {
@@ -567,7 +562,7 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
                     { key: "yellow", text: `黄线 ${fmtConfigPct(risk.bankRunYellowPct)}`, value: risk.bankRunYellowPct, tone: "warn" },
                     { key: "red", text: `红线 ${fmtConfigPct(risk.bankRunRedlinePct)}`, value: risk.bankRunRedlinePct, tone: "danger" },
                   ]}
-                  max={Math.max(risk.bankRunRedlinePct * 1.2, risk.bankRunRatio, (ledger.pressureRatio ?? 0) * 100, 1)}
+                  max={Math.max(risk.bankRunRedlinePct * 1.2, bankRunPct ?? 0, (ledger.pressureRatio ?? 0) * 100, 1)}
                 />
               </div>
               {list}
@@ -598,7 +593,7 @@ function flowSummary(history: B2LiquidityHistory) {
   return inflow > outflow ? "近 8 天流入多于流出" : inflow < outflow ? "近 8 天流出多于流入" : "近 8 天流入流出持平";
 }
 
-export function FlowFold({ blocks, period, summary, summaryError, summaryLoading, onRetrySummary, inTransitSnapshot, history, historyError, historyRetrying, onRetryHistory, topup, topupOnCard, redemption, netFlow24h, reach }: {
+export function FlowFold({ blocks, period, summary, summaryError, summaryLoading, onRetrySummary, inTransitSnapshot, history, historyError, historyRetrying, onRetryHistory, topup, redemption, netFlow24h, reach }: {
   blocks: B0Blocks;
   period: B0SummaryPeriod;
   summary: B0BusinessSummary | null;
@@ -612,8 +607,6 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
   historyRetrying: boolean;
   onRetryHistory: () => void;
   topup: Block<B0Topup>;
-  /** 入金卡上已经写了今日充值合计，这里只写各渠道。 */
-  topupOnCard: boolean;
   /** 今日提现申请（L3），有读权即随页面读取。 */
   redemption: Block<B0Redemption>;
   netFlow24h: number | null;
@@ -661,10 +654,10 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
     || (summary !== null && !summaryError
       && (!blocks.deposits || !depositsBreakdown || depositChannels.length === 0)
       && (!blocks.withdrawals || !wdBreakdown || !wdMoved));
-  const topupReadyZero = !blocks.topup
-    || (topup.data !== null && !topup.error && topup.data.reconciliation.length === 0 && (topupOnCard || topup.data.ledgerCount === 0));
+  const creditedChannels = topup.data?.reconciliation.filter((row) => row.ledgerAmount > 0 || row.ledgerCount > 0) ?? [];
+  const topupReadyZero = !blocks.topup || (topup.data !== null && !topup.error && creditedChannels.length === 0);
   const redemptionReadyZero = !blocks.redemption
-    || (redemption.data !== null && !redemption.error && redemption.data.submitted === 0 && redemption.data.confirmed === 0 && redemption.data.rejected === 0);
+    || (redemption.data !== null && !redemption.denied && !redemption.error && redemption.data.submitted === 0 && redemption.data.confirmed === 0 && redemption.data.rejected === 0);
   const allQuiet = flowReadyZero && summaryReadyZero && topupReadyZero && redemptionReadyZero;
 
   const reserveExplain = blocks.netFlow ? (
@@ -801,28 +794,23 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
         ) : !topup.data ? (
           <BlockState compact state="loading" title="正在加载…" />
         ) : (
-          <>
-            {!topupOnCard && (
-              <p className="fc-topup-total">{usdt(topup.data.ledgerTotal)}，{fmtNum(topup.data.ledgerCount)} 笔</p>
-            )}
-            {topup.data.reconciliation.length > 0 ? (
-              <ul className="fc-rl" data-tp="">
-                {topup.data.reconciliation.map((row) => (
-                  <li key={row.channel}>
-                    <span className="fc-tn">
-                      <b>{channelName(row.channel)}</b>
-                      <em>{fmtNum(row.ledgerCount)} 笔</em>
-                    </span>
-                    <span className="fc-rv">
-                      <Money raw={numRaw(row.ledgerAmount)} />
-                    </span>
-                  </li>
-                ))}
-              </ul>
-            ) : topupOnCard ? (
-              <div className="fc-calm"><i className="fc-z-dot" aria-hidden />今日没有充值到账</div>
-            ) : null}
-          </>
+          creditedChannels.length > 0 ? (
+            <ul className="fc-rl" data-tp="">
+              {creditedChannels.map((row) => (
+                <li key={row.channel}>
+                  <span className="fc-tn">
+                    <b>{channelName(row.channel)}</b>
+                    <em>{fmtNum(row.ledgerCount)} 笔</em>
+                  </span>
+                  <span className="fc-rv">
+                    <Money raw={numRaw(row.ledgerAmount)} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="fc-calm"><i className="fc-z-dot" aria-hidden />今日没有充值到账</div>
+          )
         )}
       </section>,
     );
@@ -935,7 +923,7 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
               {blocks.redemption && (
                 <section aria-label="今日提现申请">
                   <h3 className="fc-sub">今日提现申请</h3>
-                  {redemption.error ? (
+                  {redemption.denied || redemption.error ? (
                     <BlockState
                       retryKey="folds-370"
                       compact
@@ -979,10 +967,11 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
 
 type Registrations = NonNullable<B0BusinessSummary["blocks"]["registrations"]>;
 
-function FunnelResultView({ data, loading, error, onRetry, onSummary, onWideResult }: {
+function FunnelResultView({ data, loading, error, denied, onRetry, onSummary, onWideResult }: {
   data: B3Dashboard | null;
   loading: boolean;
   error: string | null;
+  denied: boolean;
   onRetry: () => void;
   onSummary: (text: string) => void;
   onWideResult: (wide: boolean) => void;
@@ -998,7 +987,7 @@ function FunnelResultView({ data, loading, error, onRetry, onSummary, onWideResu
     return !found || stage.cvrFromPrev < found.cvr ? { from: previous.stage, to: stage.stage, cvr: stage.cvrFromPrev } : found;
   }, null);
   const noRegistrations = data?.reason === "EMPTY_REGISTRATION_DENOMINATOR";
-  const conclusion = error ? "读取失败"
+  const conclusion = denied ? "没有查看权限" : error ? "读取失败"
     : !data ? "正在加载…"
       : !data.available ? (noRegistrations ? "暂无转化数据" : "当前条件下暂时无法计算")
         : tooFew ? "注册不足 5 人，样本过小"
@@ -1006,14 +995,22 @@ function FunnelResultView({ data, loading, error, onRetry, onSummary, onWideResu
             : protectedSample ? "部分阶段样本过小，暂不比较流失"
               : worst ? `流失最多的一步是${worst.from}到${worst.to}` : "每一步人数都太少，样本过小";
 
-  const hasBarResult = Boolean(!error && data && data.available && !tooFew && !allSmall);
+  const hasBarResult = Boolean(!denied && !error && data && data.available && !tooFew && !allSmall);
   useEffect(() => { onSummary(conclusion); }, [conclusion, onSummary]);
   useEffect(() => { onWideResult(hasBarResult); }, [hasBarResult, onWideResult]);
 
-  if (error) {
+  if (denied || error) {
     return (
       <div className="fu-read">
-        <BlockState retryKey="fold-funnel" compact state="error" title="用户转化加载失败" detail={error} onRetry={onRetry} retrying={loading} />
+        <BlockState
+          retryKey="fold-funnel"
+          compact
+          state={denied ? "denied" : "error"}
+          title={denied ? "没有查看权限" : "用户转化加载失败"}
+          detail={error ?? undefined}
+          onRetry={denied ? undefined : onRetry}
+          retrying={loading}
+        />
       </div>
     );
   }
@@ -1073,19 +1070,48 @@ function FunnelResultView({ data, loading, error, onRetry, onSummary, onWideResu
   );
 }
 
-/** 真实接口漏斗读取：仅在用户点击「读取各步人数」后才挂载，发一次带审计的 GET；刷新不自动重读由 Codex 进一步完善。 */
-function LiveFunnelBody({ onSummary, onWideResult }: { onSummary: (text: string) => void; onWideResult: (wide: boolean) => void }) {
-  const { data, loading, error, reload } = useB3Funnel(FUNNEL_FILTERS, "purchase");
-  return (
-    <FunnelResultView
-      data={data}
-      loading={loading}
-      error={error}
-      onRetry={() => void reload()}
-      onSummary={onSummary}
-      onWideResult={onWideResult}
-    />
-  );
+const loadHomeFunnel = (signal: AbortSignal) => fetchB3Dashboard(FUNNEL_FILTERS, "purchase", signal);
+
+type FunnelRead = {
+  refreshKey: number;
+  data: B3Dashboard | null;
+  loading: boolean;
+  error: string | null;
+  denied: boolean;
+};
+
+function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHomeFunnel) {
+  const [read, setRead] = useState<FunnelRead>();
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!enabled) setRead(undefined);
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [enabled, refreshKey]);
+
+  const current = enabled && read?.refreshKey === refreshKey ? read : undefined;
+  const reload = async () => {
+    if (!enabled || current?.denied || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const pending = { refreshKey, data: null, loading: true, error: null, denied: false };
+    setRead(pending);
+    try {
+      const data = await load(controller.signal);
+      if (!controller.signal.aborted) setRead({ ...pending, data, loading: false });
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      const denied = isPermissionDenied(cause);
+      setRead({ ...pending, denied, error: denied ? null : displayAdminReadError(cause), loading: false });
+      if (denied) announcePermissionDenied({ silent: true });
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  };
+  return { current, reload };
 }
 
 function RegistrationTrend({ period, registrations, asOfDate, error, loading, onRetry }: {
@@ -1094,7 +1120,7 @@ function RegistrationTrend({ period, registrations, asOfDate, error, loading, on
   asOfDate?: string | null;
   error: string | null;
   loading: boolean;
-  onRetry: () => void;
+  onRetry?: () => void;
 }) {
   const byMonth = period === "all";
   const periodInfo = PERIODS.find((item) => item.value === period)!;
@@ -1143,15 +1169,20 @@ function RegistrationTrend({ period, registrations, asOfDate, error, loading, on
         <BlockState retryKey="fold-reg" compact state="error" title="新注册走势加载失败" detail={error} onRetry={onRetry} retrying={loading} />
       ) : !registrations ? (
         <BlockState compact state="loading" title="正在加载…" />
-      ) : points.length < 2 ? (
+      ) : points.length === 0 ? (
         <div className="fc-calm" data-grow="">
           <i className="fc-z-dot" aria-hidden />
-          {byMonth ? "数据不足 2 个月，暂不画走势" : `${word}刚开始，还画不出走势`}
+          这段时间暂无数据。
         </div>
       ) : peak === 0 ? (
         <div className="fc-calm" data-grow="">
           <i className="fc-z-dot" aria-hidden />
-          {word}还没有新注册
+          这一期没有新注册
+        </div>
+      ) : points.length < 2 ? (
+        <div className="fc-calm" data-grow="">
+          <i className="fc-z-dot" aria-hidden />
+          {byMonth ? "数据不足 2 个月，暂不画走势" : `${word}刚开始，还画不出走势`}
         </div>
       ) : (
         <MiniBars
@@ -1169,7 +1200,7 @@ function RegistrationTrend({ period, registrations, asOfDate, error, loading, on
   );
 }
 
-export function FunnelFold({ funnel, newUsers = true, period, registrations, monthRegistrations, asOfDate, businessError = null, businessLoading = false, onRetryBusiness, reach, previewFunnel }: {
+export function FunnelFold({ funnel, newUsers = true, period, registrations, monthRegistrations, asOfDate, businessError = null, businessLoading = false, onRetryBusiness, reach, refreshKey, initialFunnel, loadFunnel = loadHomeFunnel }: {
   /** 有转化读权才显示「读取各步人数」按钮并允许读漏斗。 */
   funnel: boolean;
   /** 有注册读权才显示新注册走势。 */
@@ -1183,11 +1214,20 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
   businessLoading?: boolean;
   onRetryBusiness?: () => void;
   reach: Reach;
-  previewFunnel?: PreviewFunnel;
+  refreshKey: number;
+  initialFunnel?: B3Dashboard;
+  loadFunnel?: typeof loadHomeFunnel;
 }) {
-  const [requested, setRequested] = useState(Boolean(previewFunnel?.initialRead));
+  const { current, reload } = useFunnelRead(funnel, refreshKey, loadFunnel);
+  const initialResult = refreshKey === 0 ? initialFunnel : undefined;
+  const requested = Boolean(current || initialResult);
   const [funnelSummary, setFunnelSummary] = useState<string | null>(null);
   const [wideResult, setWideResult] = useState(false);
+  useEffect(() => {
+    if (requested) return;
+    setFunnelSummary(null);
+    setWideResult(false);
+  }, [requested]);
 
   const periodInfo = PERIODS.find((item) => item.value === period)!;
   const trendReg = period === "today" ? monthRegistrations : registrations;
@@ -1204,7 +1244,7 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
         : `${trendWord}新注册走势`;
 
   const solo = !newUsers || !funnel;
-  const unreadLayout = !wideResult;
+  const unreadLayout = !requested || !wideResult;
 
   return (
     <article className="hm-pn fc" data-k="funnel" data-fold="funnel" aria-label="用户与转化">
@@ -1224,7 +1264,7 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
             asOfDate={asOfDate}
             error={businessError}
             loading={businessLoading}
-            onRetry={onRetryBusiness ?? (() => {})}
+            onRetry={onRetryBusiness}
           />
         )}
         {funnel && (
@@ -1234,19 +1274,18 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
                 <b>注册到提现各步人数</b>
                 <p>每一步的人数和流失最多的一步。每读一次会记一条查看记录。</p>
               </div>
-              <Button icon={<Users size={14} aria-hidden />} onClick={() => setRequested(true)}>读取各步人数</Button>
+              <Button icon={<Users size={14} aria-hidden />} onClick={() => void reload()}>读取各步人数</Button>
             </div>
-          ) : previewFunnel ? (
+          ) : (
             <FunnelResultView
-              data={previewFunnel.data}
-              loading={Boolean(previewFunnel.loading)}
-              error={previewFunnel.error ?? null}
-              onRetry={previewFunnel.onReload ?? (() => {})}
+              data={current ? current.data : initialResult ?? null}
+              loading={Boolean(current?.loading)}
+              error={current?.error ?? null}
+              denied={Boolean(current?.denied)}
+              onRetry={() => void reload()}
               onSummary={setFunnelSummary}
               onWideResult={setWideResult}
             />
-          ) : (
-            <LiveFunnelBody onSummary={setFunnelSummary} onWideResult={setWideResult} />
           )
         )}
       </div>
@@ -1258,7 +1297,7 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
 
 function KpiDetail({ kpi, reach, onClose }: { kpi: B0Kpi; reach: Reach; onClose: () => void }) {
   const pass = kpi.smallSample ? null : kpi.pass;
-  const drawn = kpi.series.some((value) => value !== null);
+  const drawn = kpi.series.filter((value) => value !== null).length >= 2;
   const name = operatorCopyText(kpi.label);
   return (
     <Modal
@@ -1304,7 +1343,6 @@ function KpiDetail({ kpi, reach, onClose }: { kpi: B0Kpi; reach: Reach; onClose:
 
 export function KpiFold({ kpis, reach }: { kpis: Block<B0Kpi[]>; reach: Reach }) {
   const [selectedN, setSelectedN] = useState<number | null>(null);
-  useEffect(() => { if (kpis.denied || kpis.error) setSelectedN(null); }, [kpis.denied, kpis.error]);
 
   const rows = kpis.data ?? [];
   const effective = rows.map((kpi) => ({ ...kpi, pass: kpi.smallSample ? null : kpi.pass, suppressed: kpi.smallSample }));
@@ -1314,6 +1352,8 @@ export function KpiFold({ kpis, reach }: { kpis: Block<B0Kpi[]>; reach: Reach })
   const smallKpis = effective.filter((kpi) => kpi.smallSample);
   const passedKpis = effective.filter((kpi) => kpi.pass === true);
   const selected = selectedN !== null && !kpis.denied && !kpis.error ? rows.find((kpi) => kpi.n === selectedN) ?? null : null;
+
+  useEffect(() => { if (!selected) setSelectedN(null); }, [selected]);
 
   const summary: ReactNode = kpis.denied ? "没有查看权限"
     : kpis.error ? "读取失败"
@@ -1343,7 +1383,7 @@ export function KpiFold({ kpis, reach }: { kpis: Block<B0Kpi[]>; reach: Reach })
       className="hm-pn fc"
       data-k="kpi"
       data-fold="kpi"
-      data-alert={!kpis.error && kpis.data && failedKpis.length > 0 ? "warn" : undefined}
+      data-alert={!kpis.denied && !kpis.error && kpis.data && failedKpis.length > 0 ? "warn" : undefined}
       aria-label="关键指标"
     >
       <CardHead
@@ -1354,7 +1394,7 @@ export function KpiFold({ kpis, reach }: { kpis: Block<B0Kpi[]>; reach: Reach })
         href="/analytics/kpi"
         reach={reach}
       />
-      {kpis.error ? (
+      {kpis.denied || kpis.error ? (
         <BlockState
           retryKey="fold-kpi"
           compact

@@ -17,18 +17,20 @@ import { requiredReadAuthority } from "@/lib/admin/cross-domain-authority";
 import { DAILY_REPORT_PATH } from "@/lib/admin/daily-report-client";
 import { getB0PageGuide } from "@/lib/admin/page-guides";
 import { canAccessResolvedPath, CONSOLE_NAV, menuCodesFromAuthorities, resolveVisibleDomains } from "@/lib/nav/console-nav";
-import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
+import { B0ReadError, type B0BusinessSummary, type B0Kpi, type B0SummaryPeriod } from "@/lib/admin/b0-client";
+import { readB3Dashboard } from "@/lib/admin/b3-client";
 import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard, type HomeBusinessData, type HomeYesterday } from "@/app/_console/command-center/home";
 import { FUND_EXPLAIN, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "@/app/_console/command-center/home-links";
-import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold } from "@/app/_console/command-center/folds";
+import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, type B0Redemption } from "@/app/_console/command-center/folds";
 import type { PendingFailure, PendingRow } from "@/app/_console/command-center/pending";
 import { usePeriodChoice } from "@/app/_console/command-center/period";
 import { fundLevel } from "@/app/_console/command-center/status";
-import type { Block } from "@/app/_console/command-center/use-block";
+import { useBlock, type Block } from "@/app/_console/command-center/use-block";
 import { HOME_FIXTURES } from "./fixtures";
-import { ALERT_FOLDS, LOW_FOLDS, PEAK_FOLDS, type FoldsFixture } from "./folds-fixtures";
+import { foldsDataset } from "./folds-fixtures";
 
+type FoldsFixtureSummaries = Record<B0SummaryPeriod, B0BusinessSummary>;
 type Flow = { amt: string; prev: string | null; count: number };
 type Period = {
   meta: string; compWindow: string | null;
@@ -56,11 +58,8 @@ type Variant = {
   separateStockReads?: boolean;
   deviceError?: string;
   promotionError?: string;
-  foldsKind?: "peak" | "low" | "alert";
   initialFunnelRead?: boolean;
   fundError?: string;
-  redemptionError?: string;
-  kpiDenied?: boolean;
 };
 type Root = { shell: { operator: string; phase: string }; states: Record<string, State>; variants: Record<string, Variant> };
 const FX = HOME_FIXTURES as unknown as Root;
@@ -89,14 +88,18 @@ const EXTRA_VARIANTS: Record<string, Variant> = {
   },
   alert: {
     base: "data",
-    foldsKind: "alert",
   },
   "fold-errors": {
     base: "data",
     fundError: "服务暂时不可用，请稍后重试。",
-    redemptionError: "服务暂时不可用，请稍后重试。",
-    kpiDenied: true,
   },
+  "kpi-denied": { base: "data" },
+  "redemption-denied": { base: "data" },
+  "kpi-error": { base: "data" },
+  k4off: { base: "zero" },
+  reserve0: { base: "data" },
+  "reg-day1": { base: "zero", authorities: ["user_c1_read"], b6Menu: false },
+  "biz-error": { base: "data", authorities: ["user_c1_read"], b6Menu: false },
 };
 
 const ALL_VARIANTS: Record<string, Variant> = { ...FX.variants, ...EXTRA_VARIANTS };
@@ -108,24 +111,39 @@ function dataset(name: string): State {
   return { ...FX.states[variant.base], ...variant.state } as State;
 }
 
-function foldsDataset(name: string, variant?: Variant): FoldsFixture {
-  if (variant?.foldsKind === "alert") return ALERT_FOLDS;
-  if (variant?.foldsKind === "low" || name === "zero" || variant?.base === "zero") return LOW_FOLDS;
-  return PEAK_FOLDS;
+function fixtureUrl(source: string, state: string, base?: string) {
+  return `/dev-preview/home/reads/${source}?${new URLSearchParams({ state, base: base ?? "" })}`;
+}
+
+function fixtureLoader<T>(url: string) {
+  let attempt = 0;
+  let pending: Promise<T> | undefined;
+  return () => pending ??= fetch(`${url}&attempt=${++attempt}`, { cache: "no-store" })
+    .then(async (response) => {
+      const result = await response.json();
+      if (!response.ok) throw new B0ReadError(result.message, response.status, result.code, result.message);
+      return result.data;
+    })
+    .finally(() => { pending = undefined; });
 }
 
 const mmdd = (date: string) => (/^\d{4}-/.test(date) ? date.slice(5) : date);
-function fixtureRead<T>(data: T, readAt: number, error: string | null, reload: () => void, denied?: boolean): Block<T> {
-  return { data: error ? null : data, error, denied, loading: false, readAt: error ? null : readAt, reload };
+function fixtureRead<T>(data: T, readAt: number, error: string | null, reload: () => void): Block<T> {
+  return { data: error ? null : data, error, loading: false, readAt: error ? null : readAt, reload };
 }
 
-function businessData(state: State, period: B0SummaryPeriod, blocks: B0Blocks): HomeBusinessData {
+function businessData(state: State, period: B0SummaryPeriod, blocks: B0Blocks, sample?: B0BusinessSummary): HomeBusinessData {
   const b = state.business[period];
   const today = state.business.today;
-  const { sale, reg, act } = b;
+  const { sale, act } = b;
+  const registration = sample?.blocks.registrations;
+  const reg = registration ? {
+    count: registration.count, prev: registration.previousCount, cum: registration.cumulativeCount,
+    fd: registration.firstDepositCount, fp: registration.firstPurchaseCount,
+  } : b.reg;
   return {
-    meta: b.meta,
-    compareWindow: b.compWindow,
+    meta: sample ? `${mmdd(sample.range.from.slice(0, 10))} 00:00–${mmdd(sample.asOf.slice(0, 10))} ${sample.asOf.slice(11, 16)}` : b.meta,
+    compareWindow: sample ? null : b.compWindow,
     weekSameAsToday: period === "week" && b.dep.amt === today.dep.amt && b.dep.count === today.dep.count,
     deposits: blocks.deposits ? { amount: b.dep.amt, previous: b.dep.prev, count: b.dep.count } : undefined,
     withdrawals: blocks.withdrawals ? { amount: b.wd.amt, previous: b.wd.prev, count: b.wd.count } : undefined,
@@ -164,7 +182,7 @@ function PreviewSample({ stateName }: { stateName: string }) {
   const { period, setPeriod } = usePeriodChoice();
   const state = dataset(stateName);
   const variant = ALL_VARIANTS[stateName];
-  const foldsData = foldsDataset(stateName, variant);
+  const foldsData = foldsDataset(stateName, variant?.base);
   const authorities = variant?.authorities ?? PREVIEW_AUTHORITIES;
   const menuCodes = variant?.authorities ? menuCodesFromAuthorities(authorities) : CONSOLE_NAV.flatMap((domain) => domain.l2.map((item) => item.id));
   if (variant?.b6Menu !== false) menuCodes.push("B6");
@@ -184,18 +202,34 @@ function PreviewSample({ stateName }: { stateName: string }) {
     newUsers: blocks.newUsers, activeUsers: blocks.activeUsers,
   };
 
-  const [readAt, setReadAt] = useState(() => Date.parse(`2026-12-07T${state.loaded.split(" ")[0]}:00+08:00`));
-  const [recovered, setRecovered] = useState({ bank: false, devices: false, reserve: false, promotion: false, fund: false, redemption: false });
+  const previewTime = Date.parse(`${foldsData.summaries.today.asOf.slice(0, 10)}T${state.loaded.split(" ")[0]}:00+08:00`);
+  const [readAt, setReadAt] = useState<number | null>(null);
+  const [refreshKey, setRefreshKey] = useState(0);
+  const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
+  const [loaders] = useState(() => ({
+    business: fixtureLoader<FoldsFixtureSummaries>(fixtureUrl("business", stateName, variant?.base)),
+    kpi: fixtureLoader<B0Kpi[]>(fixtureUrl("kpi", stateName, variant?.base)),
+    redemption: fixtureLoader<B0Redemption>(fixtureUrl("redemption", stateName, variant?.base)),
+    funnel: (signal: AbortSignal) => fetch(fixtureUrl("funnel", stateName, variant?.base), { signal, cache: "no-store" }).then(readB3Dashboard),
+  }));
+  const business = useBlock(loaders.business, showBusiness, refreshKey);
+  const kpiBlock = useBlock(loaders.kpi, blocks.kpi, refreshKey, true);
+  const redemptionBlock = useBlock(loaders.redemption, blocks.redemption, refreshKey, true);
+  const pageLoading = business.loading || kpiBlock.loading || redemptionBlock.loading;
+  const anyRead = blocks.fund || blocks.netFlow || blocks.topup || business.data !== null || kpiBlock.data !== null || redemptionBlock.data !== null;
+  useEffect(() => {
+    if (!pageLoading) setReadAt((previous) => anyRead ? (previous === null ? previewTime : previous + 60_000) : null);
+  }, [pageLoading, anyRead, previewTime]);
+  const [recovered, setRecovered] = useState({ bank: false, devices: false, reserve: false, promotion: false, fund: false });
   const recover = (source: keyof typeof recovered) => setRecovered((current) => ({ ...current, [source]: true }));
   const refresh = () => {
-    setReadAt((time) => time + 60_000);
-    setRecovered({ bank: true, devices: true, reserve: true, promotion: true, fund: true, redemption: true });
+    setRefreshKey((key) => key + 1);
+    if (!showBusiness && !blocks.kpi && !blocks.redemption) setReadAt((time) => time === null ? null : time + 60_000);
+    setRecovered({ bank: true, devices: true, reserve: true, promotion: true, fund: true });
   };
-  const clock = businessClock(readAt);
+  const clock = readAt === null ? null : businessClock(readAt);
   const deviceError = !recovered.devices ? variant?.deviceError : undefined;
   const fundError = !recovered.fund ? (variant?.fundError ?? null) : null;
-  const redemptionError = !recovered.redemption ? (variant?.redemptionError ?? null) : null;
-  const kpiError = variant?.kpiDenied ? "没有查看权限" : null;
 
   const rows: (PendingRow | PendingFailure)[] = [];
   for (const [index, item] of state.pending.items.entries()) {
@@ -238,15 +272,13 @@ function PreviewSample({ stateName }: { stateName: string }) {
     foldsRef.current?.querySelector('[data-fold="risk"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
-  const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
   const showCurrent = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards;
-  const otherStockReadAt = variant?.separateStockReads ? readAt - 60_000 : readAt;
+  const stockReadAt = readAt ?? previewTime;
+  const otherStockReadAt = variant?.separateStockReads ? stockReadAt - 60_000 : stockReadAt;
   const servicePending = blocks.support ? 15 : 0;
   const c = state.current;
 
-  const topupBlock = fixtureRead(foldsData.topup, readAt, null, refresh);
-  const redemptionBlock = fixtureRead(foldsData.redemption, readAt, redemptionError, () => recover("redemption"));
-  const kpiBlock = fixtureRead(foldsData.kpis, readAt, kpiError, refresh, variant?.kpiDenied);
+  const topupBlock = fixtureRead(foldsData.topup, stockReadAt, null, refresh);
   const showFolds = blocks.fund || blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals || blocks.funnel || blocks.newUsers || blocks.kpi;
 
   return (
@@ -273,7 +305,7 @@ function PreviewSample({ stateName }: { stateName: string }) {
                 blocks.funnel,
               )}
               actions={authorities.includes("overview_b0_export") && <Button icon={<Download size={15} aria-hidden />}>导出资金数据</Button>}
-              meta={<HomeHeaderMeta phase={blocks.fund && fundReady ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} onClick={refresh}>刷新</Button>} />}
+              meta={<HomeHeaderMeta phase={blocks.fund && fundReady ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={pageLoading} onClick={refresh}>刷新</Button>} />}
             />
             {variant?.reserveError ? (
               <HomeStatusBanner
@@ -293,12 +325,12 @@ function PreviewSample({ stateName }: { stateName: string }) {
             ) : null}
             <HomeBento
               pendingMode={rows.length ? "busy" : hasPendingSource ? "calm" : "none"}
-              business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={businessData(state, period, blocks)} loading={false} error={null} onRetry={refresh} show={show} reserveFlowsBelow={blocks.netFlow}
+              business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={business.data ? businessData(state, period, blocks, stateName === "reg-day1" ? business.data[period] : undefined) : null} loading={business.loading} error={business.error} onRetry={business.reload} show={show} reserveFlowsBelow={blocks.netFlow}
                 hrefs={{ deposits: homeMetricHref("deposits", reach), withdrawals: withdrawHref, net: homeMetricHref("net", reach), sales: homeMetricHref("sales", reach), registrations: homeMetricHref("registrations", reach), active: homeMetricHref("active", reach) }} /> : undefined}
               pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={false} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} /> : undefined}
               yesterday={canReadDailyReport && state.yesterday ? <HomeYesterdayCard report={yesterdayData(state.yesterday)} href={reportHref} /> : undefined}
               current={showCurrent ? <HomeCurrent
-                devices={blocks.devices ? fixtureRead({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped }, readAt, deviceError ?? null, () => recover("devices")) : null}
+                devices={blocks.devices ? fixtureRead({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped }, stockReadAt, deviceError ?? null, () => recover("devices")) : null}
                 withdrawProcessing={blocks.withdrawals ? fixtureRead(c.withdrawProcessing, otherStockReadAt, null, refresh) : null}
                 exchange={blocks.exchangeQueue ? fixtureRead({ depth: c.exchangeQueue.depth, estimateHours: c.exchangeQueue.hours }, otherStockReadAt, null, refresh) : null}
                 referral={blocks.referralRewards ? fixtureRead(c.rewardPending.people, otherStockReadAt, null, refresh) : null}
@@ -341,13 +373,12 @@ function PreviewSample({ stateName }: { stateName: string }) {
                     historyRetrying={false}
                     onRetryHistory={refresh}
                     period={period}
-                    summary={foldsData.summaries[period]}
-                    summaryError={null}
-                    summaryLoading={false}
-                    onRetrySummary={refresh}
-                    inTransitSnapshot={foldsData.summaries.today.blocks.withdrawals?.inTransit ?? null}
+                    summary={business.data?.[period] ?? null}
+                    summaryError={business.error}
+                    summaryLoading={business.loading}
+                    onRetrySummary={business.reload}
+                    inTransitSnapshot={business.data?.today.blocks.withdrawals?.inTransit ?? null}
                     topup={topupBlock}
-                    topupOnCard={blocks.deposits}
                     redemption={redemptionBlock}
                     netFlow24h={fundReady ? foldsData.ledger.netFlow24hUsd : null}
                     reach={reach}
@@ -358,16 +389,16 @@ function PreviewSample({ stateName }: { stateName: string }) {
                     funnel={blocks.funnel}
                     newUsers={blocks.newUsers}
                     period={period}
-                    registrations={foldsData.summaries[period].blocks.registrations ?? null}
-                    monthRegistrations={foldsData.summaries.month.blocks.registrations ?? null}
-                    asOfDate={foldsData.summaries[period].asOf}
+                    registrations={business.data?.[period].blocks.registrations ?? null}
+                    monthRegistrations={business.data?.month.blocks.registrations ?? null}
+                    asOfDate={business.data?.[period === "today" ? "month" : period].asOf ?? null}
+                    businessError={business.error}
+                    businessLoading={business.loading}
+                    onRetryBusiness={business.reload}
                     reach={reach}
-                    previewFunnel={{
-                      initialRead: variant?.initialFunnelRead,
-                      data: foldsData.funnel,
-                      loading: false,
-                      error: null,
-                    }}
+                    refreshKey={refreshKey}
+                    initialFunnel={variant?.initialFunnelRead ? foldsData.funnel : undefined}
+                    loadFunnel={loaders.funnel}
                   />
                 )}
                 {blocks.kpi && <KpiFold kpis={kpiBlock} reach={reach} />}

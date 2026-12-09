@@ -105,6 +105,7 @@ export interface BRiskRadar {
   pressureTightPct: number;
   currentPressurePct: number;
   rules: Array<{ nm: string; ct: number; sev?: string; dom?: string }>;
+  k4ScoringAvailable: boolean;
   flaggedAccounts: number;
   severity: Array<{ nm: string; count: number; c: string }>;
   volume: Array<{ label: string; count: number }>;
@@ -199,6 +200,7 @@ export const EMPTY_B_DOMAIN: BDomainDashboard = {
     pressureTightPct: 0,
     currentPressurePct: 0,
     rules: [],
+    k4ScoringAvailable: false,
     flaggedAccounts: 0,
     severity: [],
     volume: [],
@@ -556,6 +558,7 @@ function normalizeRisk(raw: Record<string, unknown>) {
       sev: text(item.sev, ""),
       dom: text(item.dom, ""),
     })),
+    k4ScoringAvailable: requiredBool(raw.k4ScoringAvailable, "riskRadar.k4ScoringAvailable"),
     flaggedAccounts: requiredNum(raw.flaggedAccounts, "riskRadar.flaggedAccounts"),
     severity: requiredArr<Record<string, unknown>>(raw.severity, "riskRadar.severity").map((item, index) => ({
       nm: requiredText(item.nm, `riskRadar.severity.${index}.nm`),

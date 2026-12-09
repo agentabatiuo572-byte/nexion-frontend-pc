@@ -226,22 +226,23 @@ function kpiPass(row: Row): boolean | null {
   return row.dir === "lte" ? value < target : row.dir === "gte" ? value > target : null;
 }
 
-/** 关键指标。名称或目标不合法的行丢掉，数量不强凑 8 项（B0-V14）。 */
+/** 关键指标。实际返回多少项就显示多少项（B0-V14）。 */
 export async function fetchB0Kpis(): Promise<B0Kpi[]> {
   const data = await read("/api/admin/bi/kpi/overview");
   if (!Array.isArray(data.kpis)) invalid("kpis");
   const plain = (data.kpiPlain ?? {}) as Row;
   const ext = (data.kpiExt ?? {}) as Record<string, Row>;
-  return (data.kpis as Row[]).flatMap((row, index) => {
-    const n = finiteDashboardNumber(row.n) ?? index + 1;
+  return (data.kpis as Row[]).map((row) => {
+    if (!row || typeof row !== "object") invalid("kpis.row");
+    const n = count(row.n, "kpis.n");
     const label = typeof row.name === "string" ? row.name.trim() : "";
     const target = kpiTarget(row);
-    if (!label || target == null) return [];
+    if (!label || target == null) invalid("kpis.row");
     const value = finiteDashboardNumber(row.value);
     const denominator = finiteDashboardNumber(row.denominator);
     const smallSample = row.suppressed === true || (denominator != null && denominator < 5);
     const hint = plain[String(n)] ?? ext[String(n)]?.note ?? row.vis;
-    return [{
+    return {
       n,
       label,
       value: smallSample ? "样本过小" : value == null ? "—" : `${value}${typeof row.unit === "string" ? row.unit : ""}`,
@@ -252,6 +253,6 @@ export async function fetchB0Kpis(): Promise<B0Kpi[]> {
       trendLabels: Array.isArray(data.weeks) ? data.weeks.map(String) : [],
       trendSuppressed: Array.isArray(row.sparkSuppressed) && row.sparkSuppressed.includes(true),
       hint: typeof hint === "string" ? hint : "",
-    }];
+    };
   });
 }

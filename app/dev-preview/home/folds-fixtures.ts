@@ -27,27 +27,30 @@ function account(key: string, label: string, amount: number, total: number) {
   return { key, label, amount, source: "ledger", pc: total > 0 ? Math.round((amount / total) * 1000) / 10 : 0, cat: "liability" };
 }
 
-function makeTopup(rows: Array<[string, number, number]>): B0Topup {
-  const reconciliation = rows.map(([channel, ledgerAmount, ledgerCount]) => ({
+function makeTopup(rows: Array<[string, number, number, number?, number?]>): B0Topup {
+  const reconciliation = rows.map(([channel, ledgerAmount, ledgerCount, providerAmount = ledgerAmount, providerCount = ledgerCount]) => ({
     channel,
-    providerCount: ledgerCount,
-    providerAmount: ledgerAmount,
+    providerCount,
+    providerAmount,
     ledgerCount,
     ledgerAmount,
-    diffAmount: 0,
-    diffAmountDecimal: "0",
-    diff: "",
-    reconciled: true,
+    diffAmount: providerAmount - ledgerAmount,
+    diffAmountDecimal: String(providerAmount - ledgerAmount),
+    diff: providerCount === ledgerCount ? "" : `单边挂账 $${providerAmount - ledgerAmount}`,
+    reconciled: false,
   }));
   const ledgerTotal = Number(rows.reduce((sum, r) => sum + r[1], 0).toFixed(2));
   const ledgerCount = rows.reduce((sum, r) => sum + r[2], 0);
   return {
+    channels: [],
+    primaryPsp: "",
+    backupPsp: "",
     cardParams: [],
     reconciliation,
     ledgerTotal,
     ledgerCount,
-    diffCount: 0,
-    diffAmount: 0,
+    diffCount: reconciliation.filter((row) => row.diff !== "").length,
+    diffAmount: reconciliation.reduce((sum, row) => sum + row.diffAmount, 0),
     feeBufferUsd: 0,
     feeBufferComplete: true,
     treasuryReserveComplete: true,
@@ -57,11 +60,10 @@ function makeTopup(rows: Array<[string, number, number]>): B0Topup {
     historicalBackfillAnomalyCount: 0,
     bankManualReviewCount: 0,
     bins: [],
-    alerts: [],
-    rules: [],
+    binLockedCount: 0,
+    chargebacks: [],
     sources: ["D1"],
-    generatedAt: "2026-12-07T13:05:00+08:00",
-  } as unknown as B0Topup;
+  };
 }
 
 function makeSummary(
@@ -116,27 +118,50 @@ function makeSummary(
   };
 }
 
-function makeFunnel(stages: B3Dashboard["stages"]): B3Dashboard {
+const FUNNEL_STAGES = [
+  ["register", "注册", "auth.register_completed", "L1", "var(--brand)"],
+  ["purchase", "首购", "checkout.completed", "L3→L4", "var(--success)"],
+  ["repurchase", "锁定计划", "wallet.reinvest / 二次 checkout.completed", "L5", "var(--warning)"],
+  ["withdraw", "提现", "withdraw.submitted", "L5", "var(--danger)"],
+] as const;
+
+function makeFunnel(counts: [number, number, number, number], generatedAt: string): B3Dashboard {
+  const rate = (count: number, total: number) => Math.round((count * 1000) / total) / 10;
+  const stages = FUNNEL_STAGES.map(([key, stage, event, lifecycleLabel, color], index): B3Dashboard["stages"][number] => {
+    const count = counts[index];
+    const previous = counts[Math.max(0, index - 1)];
+    const row = { key, stage, event, lifecycleLabel, color, source: `nx_event_outbox:${event}`, kpiTarget: key === "purchase" ? "5%–10%（浏览商城→首购）" : null, momDelta: null };
+    if (count < 5 || previous < 5) return { ...row, suppressed: true, distinctUsers: null, previousUsers: null, cvrFromPrev: null };
+    return { ...row, distinctUsers: count, previousUsers: previous, cvrFromPrev: index === 0 ? null : rate(count, previous) };
+  });
+  const [registered, purchased] = counts;
   return {
     available: true,
-    generatedAt: "2026-12-07T13:05:00+08:00",
+    generatedAt,
     filters: { cohort: "ALL", phase: "ALL", ref: "ALL" },
-    filterOptions: { cohorts: ["ALL"], phases: ["ALL"], refs: ["ALL"] },
+    filterOptions: { cohorts: ["2026-W49"], phases: [], refs: ["direct"] },
     stages,
     auxMetrics: {
+      suppressed: true, suppressedMetrics: ["storeViewRate", "purchaseFromStoreRate", "day0AccessRate"],
       storeViewRate: null, storeViewNumerator: null, storeViewDenominator: null,
       purchaseFromStoreRate: null, purchaseFromStoreNumerator: null, purchaseFromStoreDenominator: null,
-      day0AccessRate: null, day0Numerator: null, day0Denominator: null, day0Target: 95, day0WindowSeconds: 86400,
-      day7Retention: null, day7Numerator: null, day7Denominator: null, day7Target: 60, day7Mature: true,
+      day0AccessRate: null, day0Numerator: null, day0Denominator: null, day0Target: 95, day0WindowSeconds: 90,
+      day7Retention: null, day7Numerator: 0, day7Denominator: 0, day7Target: 60, day7Mature: false,
     },
-    trend: [],
-    dailyFirstPurchaseTargetPct: 30,
-    dailyFirstPurchase: [],
-    purchaseChannels: [],
+    trend: [purchased < 5
+      ? { cohort: "2026-W49", suppressed: true, distinctUsers: null, cvrFromPrev: null }
+      : { cohort: "2026-W49", distinctUsers: purchased, cvrFromPrev: rate(purchased, registered) }],
+    dailyFirstPurchaseTargetPct: 18,
+    dailyFirstPurchase: ["11-30", "12-01", "12-02", "12-03", "12-04", "12-05", "12-06", "12-07"].map((day) => ({
+      date: `2026-${day}`, suppressed: true, registeredUsers: null, firstPurchaseUsers: null, conversionPct: null,
+    })),
+    purchaseChannels: purchased < 5
+      ? [{ channel: "direct", suppressed: true, firstPurchaseUsers: null, sharePct: null }]
+      : [{ channel: "direct", firstPurchaseUsers: purchased, sharePct: 100 }],
     savedViews: [],
     crossDomainLinks: [],
-    sources: ["B3"],
-    sourceStatement: "用户行为事件",
+    sources: ["nx_event_outbox", "nx_event_schema_registry"],
+    sourceStatement: "只统计已登记并通过校验的事件；同一用户必须按 注册→首购→锁定计划→提现 的顺序推进",
   };
 }
 
@@ -224,6 +249,7 @@ export const PEAK_FOLDS: FoldsFixture = {
     pressureTightPct: 20,
     currentPressurePct: 1.5,
     rules: [],
+    k4ScoringAvailable: true,
     flaggedAccounts: 3,
     severity: [],
     volume: [],
@@ -268,20 +294,15 @@ export const PEAK_FOLDS: FoldsFixture = {
     ["USDT-ERC20", 4960.00, 29],
   ]),
   redemption: { submitted: 312, confirmed: 290, rejected: 9, averageLatencyHours: 1.8 },
-  funnel: makeFunnel([
-    { key: "register", stage: "注册", event: "user.registered", distinctUsers: 48213, previousUsers: 45100, cvrFromPrev: null, momDelta: null, lifecycleLabel: "", kpiTarget: null, color: "", source: "B3" },
-    { key: "purchase", stage: "首购", event: "order.first_paid", distinctUsers: 21870, previousUsers: 20400, cvrFromPrev: 45.4, momDelta: null, lifecycleLabel: "", kpiTarget: null, color: "", source: "B3" },
-    { key: "repurchase", stage: "锁定计划", event: "lock.created", distinctUsers: 9412, previousUsers: 8900, cvrFromPrev: 43.0, momDelta: null, lifecycleLabel: "", kpiTarget: null, color: "", source: "B3" },
-    { key: "withdraw", stage: "提现", event: "withdraw.confirmed", distinctUsers: 6035, previousUsers: 5710, cvrFromPrev: 64.1, momDelta: null, lifecycleLabel: "", kpiTarget: null, color: "", source: "B3" },
-  ]),
+  funnel: makeFunnel([48213, 21870, 9412, 6035], "2026-12-07T13:05:00+08:00"),
   kpis: [
-    { n: 1, label: "Day0 接入", value: "97.4%", target: ">95%", pass: true, smallSample: false, series: [96.1, 96.8, 97.2, 97.4], trendLabels: ["W1", "W2", "W3", "W4"], trendSuppressed: false, hint: "新购设备在 24 小时内收到首笔收益的比例。" },
-    { n: 2, label: "Day7 留存", value: "48.2%", target: ">60%", pass: false, smallSample: false, series: [54.0, 52.1, 49.8, 48.2], trendLabels: ["W1", "W2", "W3", "W4"], trendSuppressed: false, hint: "注册满 7 天的用户中第 7 天仍活跃的比例。" },
-    { n: 3, label: "注册→进 store", value: "74.6%", target: ">70%", pass: true, smallSample: false, series: [71.2, 72.5, 73.8, 74.6], trendLabels: ["W1", "W2", "W3", "W4"], trendSuppressed: false, hint: "新注册用户浏览过商城的比例。" },
-    { n: 4, label: "购买转化", value: "3.6%", target: "5-10%", pass: false, smallSample: false, series: [4.8, 4.3, 3.9, 3.6], trendLabels: ["W1", "W2", "W3", "W4"], trendSuppressed: false, hint: "浏览商城后完成首笔购机的比例。" },
-    { n: 5, label: "L4→L5 推广", value: "样本过小", target: ">20%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "设备持有者成功邀请好友的比例。" },
-    { n: 7, label: "团队奖励触发率", value: "样本过小", target: ">15%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "直接邀请绑定后触发团队奖励的比例。" },
-    { n: 8, label: "Genesis 售罄速度", value: "—", target: "<14 天", pass: null, smallSample: false, series: [], trendLabels: [], trendSuppressed: false, hint: "创世节点尚未售罄，暂无法计算。" },
+    { n: 1, label: "Day0 接入", value: "97.4%", target: ">95%", pass: true, smallSample: false, series: [96.1, 96.8, 97.2, 97.4], trendLabels: ["W1", "W2", "W3", "W4"], trendSuppressed: false, hint: "90 秒内首笔收益人数 ÷ 注册完成人数" },
+    { n: 2, label: "Day7 留存", value: "48.2%", target: ">60%", pass: false, smallSample: false, series: [54.0, 52.1, 49.8, 48.2], trendLabels: ["W1", "W2", "W3", "W4"], trendSuppressed: false, hint: "第 7 天活跃人数 ÷ 已成熟注册 cohort" },
+    { n: 3, label: "注册→进 store", value: "74.6%", target: ">30%", pass: true, smallSample: false, series: [71.2, 72.5, 73.8, 74.6], trendLabels: ["W1", "W2", "W3", "W4"], trendSuppressed: false, hint: "看过商城的去重用户 ÷ 注册完成人数" },
+    { n: 4, label: "购买转化", value: "3.6%", target: "5-10%", pass: false, smallSample: false, series: [4.8, 4.3, 3.9, 3.6], trendLabels: ["W1", "W2", "W3", "W4"], trendSuppressed: false, hint: "支付完成去重用户 ÷ 看过商城去重用户" },
+    { n: 5, label: "L4→L5 推广", value: "样本过小", target: ">40%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "发出邀请的设备持有者 ÷ 设备持有者" },
+    { n: 7, label: "团队奖励触发率", value: "样本过小", target: ">80%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "直接邀请的好友中产生首笔奖励的人数 ÷ 直接邀请的好友人数" },
+    { n: 8, label: "Genesis 售罄速度", value: "—", target: "<14d", pass: null, smallSample: false, series: [], trendLabels: [], trendSuppressed: false, hint: "累计售出达到 1,000 的自然日数" },
   ],
 };
 
@@ -365,6 +386,7 @@ export const LOW_FOLDS: FoldsFixture = {
     pressureTightPct: 20,
     currentPressurePct: 0,
     rules: [],
+    k4ScoringAvailable: true,
     flaggedAccounts: 0,
     severity: [],
     volume: [],
@@ -402,22 +424,17 @@ export const LOW_FOLDS: FoldsFixture = {
       { usdt: "6120", vndPrincipalUsdt: "2800", feesUsdt: "178", count: 12 },
       LOW_IN_TRANSIT, 114, 114, LOW_REG_ALL),
   },
-  topup: makeTopup([]),
+  topup: makeTopup([["USDT-ERC20", 0, 0, 120, 1]]),
   redemption: { submitted: 0, confirmed: 0, rejected: 0, averageLatencyHours: null },
-  funnel: makeFunnel([
-    { key: "register", stage: "注册", event: "user.registered", suppressed: true, distinctUsers: null, previousUsers: null, cvrFromPrev: null, momDelta: null, lifecycleLabel: "", kpiTarget: null, color: "", source: "B3" },
-    { key: "purchase", stage: "首购", event: "order.first_paid", suppressed: true, distinctUsers: null, previousUsers: null, cvrFromPrev: null, momDelta: null, lifecycleLabel: "", kpiTarget: null, color: "", source: "B3" },
-    { key: "repurchase", stage: "锁定计划", event: "lock.created", suppressed: true, distinctUsers: null, previousUsers: null, cvrFromPrev: null, momDelta: null, lifecycleLabel: "", kpiTarget: null, color: "", source: "B3" },
-    { key: "withdraw", stage: "提现", event: "withdraw.confirmed", suppressed: true, distinctUsers: null, previousUsers: null, cvrFromPrev: null, momDelta: null, lifecycleLabel: "", kpiTarget: null, color: "", source: "B3" },
-  ]),
+  funnel: makeFunnel([4, 1, 0, 0], "2026-12-07T19:38:00+08:00"),
   kpis: [
-    { n: 1, label: "Day0 接入", value: "样本过小", target: ">95%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "新购设备在 24 小时内收到首笔收益的比例。" },
-    { n: 2, label: "Day7 留存", value: "样本过小", target: ">60%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "注册满 7 天的用户中第 7 天仍活跃的比例。" },
-    { n: 3, label: "注册→进 store", value: "样本过小", target: ">70%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "新注册用户浏览过商城的比例。" },
-    { n: 4, label: "购买转化", value: "样本过小", target: "5-10%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "浏览商城后完成首笔购机的比例。" },
-    { n: 5, label: "L4→L5 推广", value: "样本过小", target: ">20%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "设备持有者成功邀请好友的比例。" },
-    { n: 7, label: "团队奖励触发率", value: "样本过小", target: ">15%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "直接邀请绑定后触发团队奖励的比例。" },
-    { n: 8, label: "Genesis 售罄速度", value: "—", target: "<14 天", pass: null, smallSample: false, series: [], trendLabels: [], trendSuppressed: false, hint: "创世节点尚未售罄，暂无法计算。" },
+    { n: 1, label: "Day0 接入", value: "样本过小", target: ">95%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "90 秒内首笔收益人数 ÷ 注册完成人数" },
+    { n: 2, label: "Day7 留存", value: "样本过小", target: ">60%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "第 7 天活跃人数 ÷ 已成熟注册 cohort" },
+    { n: 3, label: "注册→进 store", value: "样本过小", target: ">30%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "看过商城的去重用户 ÷ 注册完成人数" },
+    { n: 4, label: "购买转化", value: "样本过小", target: "5-10%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "支付完成去重用户 ÷ 看过商城去重用户" },
+    { n: 5, label: "L4→L5 推广", value: "样本过小", target: ">40%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "发出邀请的设备持有者 ÷ 设备持有者" },
+    { n: 7, label: "团队奖励触发率", value: "样本过小", target: ">80%", pass: null, smallSample: true, series: [], trendLabels: [], trendSuppressed: true, hint: "直接邀请的好友中产生首笔奖励的人数 ÷ 直接邀请的好友人数" },
+    { n: 8, label: "Genesis 售罄速度", value: "—", target: "<14d", pass: null, smallSample: false, series: [], trendLabels: [], trendSuppressed: false, hint: "累计售出达到 1,000 的自然日数" },
   ],
 };
 
@@ -442,3 +459,36 @@ export const ALERT_FOLDS: FoldsFixture = {
     flaggedAccounts: 11,
   },
 };
+
+const K4_OFF: FoldsFixture = {
+  ...LOW_FOLDS,
+  riskRadar: { ...LOW_FOLDS.riskRadar, k4ScoringAvailable: false },
+};
+
+const RESERVE_ZERO: FoldsFixture = {
+  ...PEAK_FOLDS,
+  ledger: { ...PEAK_FOLDS.ledger, reserveUsd: 0, coverageRatio: 0, redlineBreached: true, pressureRatio: null, backlogSeverity: "p0" },
+  riskRadar: { ...PEAK_FOLDS.riskRadar, bankRunRatio: 100, bankRunSeverity: "p0" },
+};
+
+const FIRST_DAY = "2026-12-01T19:38:00+08:00";
+const FIRST_DAY_REG = { ...LOW_FOLDS.summaries.month.blocks.registrations!, count: 1, cumulativeCount: 107, trend: [{ from: "2026-12-01", count: 1 }] };
+const REG_DAY1: FoldsFixture = {
+  ...LOW_FOLDS,
+  summaries: {
+    today: makeSummary("today", FIRST_DAY, "2026-12-01T00:00:00+08:00", LOW_ZERO_DEPS, LOW_ZERO_WDS, LOW_IN_TRANSIT, 1, 107, FIRST_DAY_REG.trend),
+    week: makeSummary("week", FIRST_DAY, "2026-11-30T00:00:00+08:00", LOW_ZERO_DEPS, LOW_ZERO_WDS, LOW_IN_TRANSIT, 1, 107, [{ from: "2026-11-30", count: 0 }, ...FIRST_DAY_REG.trend]),
+    month: makeSummary("month", FIRST_DAY, "2026-12-01T00:00:00+08:00", LOW_ZERO_DEPS, LOW_ZERO_WDS, LOW_IN_TRANSIT, 1, 107, FIRST_DAY_REG.trend),
+    all: makeSummary("all", "2026-12-01T00:00:00+08:00", "2026-07-01T00:00:00+08:00", LOW_ZERO_DEPS, LOW_ZERO_WDS, LOW_IN_TRANSIT, 106, 106, LOW_REG_ALL.slice(0, 2)),
+  },
+};
+
+export function foldsDataset(state: string, base?: string): FoldsFixture {
+  switch (state) {
+    case "alert": return ALERT_FOLDS;
+    case "k4off": return K4_OFF;
+    case "reserve0": return RESERVE_ZERO;
+    case "reg-day1": return REG_DAY1;
+    default: return state === "zero" || base === "zero" ? LOW_FOLDS : PEAK_FOLDS;
+  }
+}

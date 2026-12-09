@@ -111,8 +111,8 @@ export default function CommandCenter() {
   const referralRewards = useBlock(fetchB0ReferralPending, blocks.referralRewards, refreshKey);
   const promotionRewards = useBlock(fetchB0PromotionUnfulfilled, blocks.promotionRewards, refreshKey);
   const topup = useBlock(fetchD1TopupOverview, blocks.topup, refreshKey);
-  const redemption = useBlock(fetchB0Redemption, blocks.redemption, refreshKey);
-  const kpis = useBlock(fetchB0Kpis, blocks.kpi, refreshKey);
+  const redemption = useBlock(fetchB0Redemption, blocks.redemption, refreshKey, true);
+  const kpis = useBlock(fetchB0Kpis, blocks.kpi, refreshKey, true);
   const approvals = useBlock(fetchA2Overview, canReadApprovals, refreshKey);
   // 待审核按提现读权读：提现审核页可达时写在待处理，不可达时写在提现卡上，都要有这个数。
   const reviewPending = useBlock(countReviewPending, blocks.withdrawals, refreshKey);
@@ -222,14 +222,15 @@ export default function CommandCenter() {
     || (canReadJ1 && (j1Refreshing || Boolean(j1.error))) || (canConfirmCoverage && (bDomain.loading || Boolean(bDomain.error)));
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
-  const firstScreenLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
-    || topup.loading || businessBlocks.some((block) => block.loading) || pendingLoading;
+  const pageLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
+    || topup.loading || businessBlocks.some((block) => block.loading) || pendingLoading
+    || yesterday.loading || kpis.loading || redemption.loading;
   const statusLoading = (bDomain.loading && !bDomain.hasData) || pendingLoading
     || [reserve, flows, topup, systemProcessing, ...businessBlocks].some(firstLoad);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 页头时间只在至少一块读到数据时写；全部没读到时只留「刷新」（ST-31）。
-  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday].some((block) => block.data !== null);
-  useEffect(() => { if (!firstScreenLoading) setReadAt(anyRead ? Date.now() : null); }, [firstScreenLoading, anyRead]);
+  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday, kpis, redemption].some((block) => block.data !== null);
+  useEffect(() => { if (!pageLoading) setReadAt(anyRead ? Date.now() : null); }, [pageLoading, anyRead]);
   const clock = readAt === null ? null : businessClock(readAt);
   const refresh = () => {
     setRefreshKey((key) => key + 1);
@@ -296,8 +297,11 @@ export default function CommandCenter() {
     ],
     loading: statusLoading,
   });
+  const retryBDomain = () => {
+    if (bDomain.error) void bDomain.reload(false);
+  };
   const retryFund = () => {
-    if (bDomain.error) void bDomain.reload();
+    retryBDomain();
     if (reserve.error) reserve.reload();
   };
   // 结论句只给一个对应的入口。
@@ -371,7 +375,7 @@ export default function CommandCenter() {
             phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined}
             clock={clock}
             zone={businessZone().label}
-            refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={firstScreenLoading || yesterday.loading} onClick={refresh}>刷新</Button>}
+            refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={pageLoading} onClick={refresh}>刷新</Button>}
           />
         )}
       />
@@ -442,7 +446,7 @@ export default function CommandCenter() {
               liquidity={fundReady ? liquidity : null}
               error={bDomain.error}
               retrying={bDomain.loading}
-              onRetry={() => void bDomain.reload()}
+              onRetry={retryBDomain}
               alert={fundAlert}
               level={level}
               clock={clock}
@@ -456,7 +460,7 @@ export default function CommandCenter() {
               risk={fundReady ? riskRadar : null}
               error={bDomain.error}
               retrying={bDomain.loading}
-              onRetry={() => void bDomain.reload()}
+              onRetry={retryBDomain}
               alert={riskAlert}
               reach={reach}
               linkInBrief={sentence.aboutSwitch}
@@ -476,7 +480,6 @@ export default function CommandCenter() {
               onRetrySummary={business.reload}
               inTransitSnapshot={business.data?.today.blocks.withdrawals?.inTransit ?? null}
               topup={topup}
-              topupOnCard={blocks.deposits && !business.error}
               redemption={redemption}
               netFlow24h={fundReady ? ledger.netFlow24hUsd : null}
               reach={reach}
@@ -489,11 +492,12 @@ export default function CommandCenter() {
               period={shownPeriod}
               registrations={business.data?.[shownPeriod].blocks.registrations ?? null}
               monthRegistrations={business.data?.month.blocks.registrations ?? null}
-              asOfDate={business.data?.[shownPeriod].asOf ?? business.data?.month.asOf ?? null}
+              asOfDate={business.data?.[shownPeriod === "today" ? "month" : shownPeriod].asOf ?? null}
               businessError={business.error || null}
               businessLoading={business.loading}
               onRetryBusiness={business.reload}
               reach={reach}
+              refreshKey={refreshKey}
             />
           )}
           {blocks.kpi && <KpiFold kpis={kpis} reach={reach} />}
