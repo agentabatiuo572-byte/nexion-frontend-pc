@@ -232,10 +232,10 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
   const canOpenF1 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/network/v-rank"));
   const readAt = ctx.f2RatesReadAt;
   const readError = ctx.f2Error && <BlockState state="error"
-    title={readAt === null ? "七层比例没读到，这部分没有判断" : `以下是 ${stamp(new Date(readAt).toISOString())} 的数据，刷新失败`}
+    title={readAt === null ? "七层比例加载失败" : `以下是 ${stamp(new Date(readAt).toISOString())} 的数据，刷新失败`}
     detail={ctx.f2Error} onRetry={() => void ctx.refreshF2Rates()} retrying={ctx.f2Loading} />;
   if (readAt === null) {
-    if (ctx.f2Loading) return <Panel title="每层分多少" icon={Layers} tone="role-4"><BlockState state="loading" title="七层比例读取中" /></Panel>;
+    if (ctx.f2Loading) return <Panel title="每层分多少" icon={Layers} tone="role-4"><BlockState state="loading" title="正在加载七层比例…" /></Panel>;
     if (readError) return <Panel title="每层分多少" icon={Layers} tone="role-4">{readError}</Panel>;
   }
   const gateLayer = m.gate?.legal ? LAYERS.indexOf(m.gate.normalized as Layer) : -1;

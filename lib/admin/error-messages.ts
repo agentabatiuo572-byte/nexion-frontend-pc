@@ -1914,7 +1914,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   SEVEN_LAYER_NEW_SOURCES_PAUSED: "整体结算已暂停，尚未计算的新订单奖励暂不处理；恢复后只重新处理因本次暂停滞留的订单。",
   F_TEAM_COOLDOWN_OUT_OF_RANGE: "购买与其他奖励冷却须为 0–90 天，请核对新值后提交。",
   F_TEAM_PROMO_MULT_OUT_OF_RANGE: "活动周倍率须在 1–3 倍之间，请核对新值后提交。",
-  F2_OVERVIEW_RESPONSE_INVALID: "读到的团队奖励概览不完整或有无效项，这部分没有判断。请刷新重试，仍不成功时联系技术值班。",
+  F2_OVERVIEW_RESPONSE_INVALID: "收到的数据不完整，已停止显示。请刷新重试，仍不成功时联系值班人员。",
   F2_APPROVAL_RESPONSE_INVALID: "读到的审批进度不完整，还不知道有没有待审批的申请。",
   F2_PROPOSAL_OUTCOME_UNKNOWN: "结果未知，原请求已保留。请查询原操作，或按原操作重试。",
   F2_PROPOSAL_RESPONSE_MISMATCH: "收到的审批单和这项修改对不上，原请求继续保留。请查询原操作；还对不上时联系值班人员。",
