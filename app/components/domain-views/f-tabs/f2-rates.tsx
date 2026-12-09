@@ -14,12 +14,11 @@ import {
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { F2_DEPTH_GATE_RANKS, f2EnumGateSpec, parseF2DepthGateLayer, parseF2DepthGateRank } from "@/lib/admin/f2-depth-gate";
 import {
-  Change, Fact, Facts, LAYERS, LAYER_WHO, LayerCompare, SAMPLE_ORDER, configuredValue, f2L1NexSplitReadonlyReason, f2Ranked, layerPauseState, layerRate, num, pctAdd, pctSample, rangeText, rankedRange, rateMeaning, sampleUsdt, stamp, totalFacts,
+  Change, Fact, Facts, F2DirectPolicyLink, LAYERS, LAYER_WHO, LayerCompare, SAMPLE_ORDER, configuredValue, f2DecimalTimes, f2L1NexSplitReadonlyReason, f2Ranked, fixedLayerUvtSample, layerPauseState, layerRate, num, pctAdd, pctSample, rangeText, rankedRange, rateMeaning, sampleUsdt, stamp, totalFacts,
   type F2Confirm, type Layer,
 } from "./f2-shared";
 import { F2Bootstrap, f2BootstrapFormShown, type F2BootstrapDraft } from "./f2-bootstrap";
-import { F2_APP_LIMIT_COPY, f2AppLimitIssue, f2DecimalTimes, f2SampleUsdt } from "./f2-bootstrap-ticket";
-import { normalizeEditDecimal } from "../design-kit";
+import { F2_APP_LIMIT_COPY, f2AppLimitIssue } from "./f2-bootstrap-ticket";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import type { FViewCtx } from "./types";
@@ -63,12 +62,6 @@ const PARTNER_TIERS = [
 ] as const;
 
 type Open = (spec: F2Confirm) => void;
-
-function fixedLayerUvtSample(pct: string | null, factor: string | null) {
-  const normalized = factor && normalizeEditDecimal(factor);
-  return pct !== null && normalized && !normalized.startsWith("-")
-    ? f2DecimalTimes(f2SampleUsdt(pct), normalized) : null;
-}
 
 function f2Model(ctx: FViewCtx) {
   const canRoyaltyRate = ctx.can("network_f2_royalty_rate");
@@ -130,7 +123,7 @@ function f2LayerEditors(ctx: FViewCtx) {
         preview: (next) => <>
           {layerPaused && <p className="f2-edit-note">{`要发放，到「按层暂停」恢复 ${level}。`}</p>}
           {limitIssue(next) && <Notice tone="warn" title={limitIssue(next)}>{F2_APP_LIMIT_COPY}</Notice>}
-          {rates.length ? <LayerCompare rates={sourcesUseFirstTwo ? rates.filter(row => !rankedLevel(row.l as Layer) && !noRateSource(row.l as Layer)) : rates} level={level} next={next || current ? Number(next || current) : null} field="usdt" ranked={ranked} /> : null}
+          {rates.length ? <LayerCompare rates={sourcesUseFirstTwo ? rates.filter(row => !rankedLevel(row.l as Layer) && !noRateSource(row.l as Layer)) : rates} level={level} next={next || current || null} field="usdt" ranked={ranked} /> : null}
         </> },
       facts: (next) => {
         const total = totalFacts(rates, level, next === undefined ? undefined : Number(next));
@@ -171,12 +164,12 @@ function f2LayerEditors(ctx: FViewCtx) {
         preview: (next) => {
           if (!rates.length) return null;
           const drawn = sourcesUseFirstTwo ? rates.filter(row => !rankedLevel(row.l as Layer) && !noRateSource(row.l as Layer)) : rates;
-          const value = next || current ? Number(next || current) : null;
+          const value = next || current || null;
           const othersZero = drawn.filter(row => row.l !== level).every(row => !row.nex);
           const named = drawn.filter(row => row.l !== level).map(row => row.l);
           const quiet = named.length ? <p className="f2-diff-note">{`${named[0]}–${named[named.length - 1]} 都不另发 UVT。`}</p> : null;
           if (!drawn.some(row => row.l === level)) return othersZero ? quiet : null;
-          if (othersZero && !value) return quiet;
+          if (othersZero && !Number(value)) return quiet;
           return <LayerCompare rates={drawn} level={level} next={value} field="nex" ranked={ranked} />;
         } },
       facts: (next) => <Facts>
@@ -520,7 +513,7 @@ export function F2Limits({ ctx, openConfirm }: { ctx: FViewCtx; openConfirm: Ope
           note="这里只读，和好友奖励政策一起改"
           value={deviceCooling ?? (ctx.f2DirectPolicy ? "未配置" : "—")}
           sub={<StatusTag tone="neutral" icon={Clock3}>只读</StatusTag>}
-          action={<a className="rd-link f2-nowrap" href="#f2-friend">去好友奖励政策 →</a>} />
+          action={<F2DirectPolicyLink />} />
       </ConfigList>
     </Panel>
   );

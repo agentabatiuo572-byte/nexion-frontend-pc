@@ -18,7 +18,7 @@ import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "
  * - 放大资金流出(amplify):OperationConfirmModal amplifies={true} → B1 兑付覆盖率护栏。
  */
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { compareEditDecimals, OperationConfirmModal, useToast, useDomainNav } from "./design-kit";
 import { fDirectSettledText, fProposalEndText } from "./f-tabs/f-release";
 import { isRetryExpired, ORIGINAL_UNKNOWN_TEXT, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
@@ -92,7 +92,7 @@ import { f4Confirmation, leaderboardState } from "./f-tabs/f4-confirmations";
 import { equalF4PolicyValue, f4PolicyValues } from "./f-tabs/f4-policy-confirm";
 import { F4Ops } from "./f-tabs/f4-ops";
 import { F5Audit } from "./f-tabs/f5-audit";
-import { isPermissionDenied, operationConfirmPlainMessage } from "@/lib/admin/operation-confirm-error";
+import { announcePermissionDenied, isPermissionDenied, operationConfirmPlainMessage } from "@/lib/admin/operation-confirm-error";
 import { directReferralAmplifies, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, validateDirectReferralUpdate, type DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 import { F1_EMPTY_SALARY_FILTERS } from "@/lib/admin/f-overview-contract";
 import { f2RankPurchaseRange } from "@/lib/admin/f1-rank-benefit";
@@ -143,6 +143,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const rawPropose = usePropose();
   const nav = useDomainNav();
   const router = useRouter();
+  const pathname = usePathname();
   const session = useAdminAuth((state) => state.session);
   const can = useCallback((authority: string) => {
     const role = session?.role;
@@ -213,7 +214,11 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const canExportF5 = can("network_f5_export");
   const [f2RatesLoading, setF2RatesLoading] = useState(tab === "F2");
   const f2Loading = f2RatesLoading || f2ActivationPendingLoading;
-  const [f2Error, setF2Error] = useState<string | null>(null);
+  const [f2RatesError, setF2RatesError] = useState<{ message: string; incomplete: boolean } | null>(null);
+  const f2Error = f2Rates && f2RatesError?.incomplete
+    ? "最新数据不完整，下面仍是上次读到的结果。请刷新重试，仍不成功时联系值班人员。"
+    : f2RatesError?.message ?? null;
+  const currentF2Overview = f2Loading || f2Error ? undefined : f2Overview;
   const [f3Proposals, setF3Proposals] = useState<FDomainAttempt[]>([]);
   const [f3ApprovalRows, setF3ApprovalRows] = useState<A2OperationRow[]>([]);
   const f3Queue = useRef<{ owner?: number; rows: A2OperationRow[]; error?: string }>({ rows: [] });
@@ -472,17 +477,24 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       const overview = await fetchF2RatesOverview();
       if (request !== f2RatesGeneration.current) return null;
       setF2Rates({ overview, readAt: Date.now() });
-      setF2Error(null);
+      setF2RatesError(null);
       return overview;
     } catch (error) {
       if (request !== f2RatesGeneration.current) return null;
-      if (isPermissionDenied(error) || (error as { status?: number })?.status === 401) setF2Rates(null);
-      setF2Error(displayAdminReadError(error));
+      const status = (error as { status?: number })?.status;
+      if (isPermissionDenied(error) || status === 403) {
+        setF2Rates(null);
+        announcePermissionDenied(pathname ?? "/network/royalty");
+      } else if (status === 401) setF2Rates(null);
+      setF2RatesError({
+        message: displayAdminReadError(error),
+        incomplete: error instanceof Error && error.message.startsWith("F2_OVERVIEW_RESPONSE_INVALID:"),
+      });
       return null;
     } finally {
       if (request === f2RatesGeneration.current) setF2RatesLoading(false);
     }
-  }, []);
+  }, [pathname]);
 
   const refreshF2 = useCallback(async (skipKey?: string) => {
     setF2Proposals(session ? listF2Proposals(session.adminId) : []);
@@ -1547,7 +1559,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f2RankRangeLoading,
     refreshF2RankRange,
     refreshF2DirectPolicy,
-    f2SevenLayerRevision: f2Overview?.sevenLayerRevision ?? null,
+    f2SevenLayerRevision: currentF2Overview?.sevenLayerRevision ?? null,
     f2DirectPolicyLoading,
     f2DirectPolicyError,
     f2ActivationPending: f2Pending(F2_ACTIVATION_SLOT) ?? null,
@@ -1922,7 +1934,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
 
 
       {tab === "F1" && <F1Vrank ctx={ctx} />}
-      {tab === "F2" && <F2Page ctx={ctx} coverage={f2Overview?.coverage} />}
+      {tab === "F2" && <F2Page ctx={ctx} coverage={currentF2Overview?.coverage} />}
       {tab === "F3" && <F3Binary ctx={ctx} />}
       {tab === "F4" && <F4Ops ctx={ctx} onOpenCommissions={CTA.F4.onClick} />}
       {tab === "F5" && <F5Audit ctx={ctx} exportCount={f5ExportCount && { retrying: f5ExportCount === "retrying", onRetry: retryF5ExportCount }} />}
@@ -1944,7 +1956,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
         // coverage 按当前 tab 选源(A1 批1b 修复):原硬编码 f1Overview?.coverage → 切到 F2-F5 时仍显示 F1 覆盖率(跨域误用)。
         // 现按 tab 路由到对应 overview 的 coverage,与后端 rates()/binary()/leadershipPool()/commissions() 注入的 B1 快照一致。
         coverage={(tab === "F1" ? f1Overview?.coverage
-          : tab === "F2" ? f2Overview?.coverage
+          : tab === "F2" ? currentF2Overview?.coverage
           : tab === "F3" ? mc.f3Snapshot?.coverage
           : tab === "F4" ? mc.f4Snapshot ? mc.f4Snapshot.overview.coverage : f4Overview?.coverage
           : tab === "F5" ? f5Page?.overview.coverage
