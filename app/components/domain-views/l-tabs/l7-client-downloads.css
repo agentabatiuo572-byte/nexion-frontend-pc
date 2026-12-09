@@ -411,6 +411,7 @@
   min-width: 4px;
   height: 100%;
   border-radius: 2px;
+  --rd-hue: var(--slot);
   --rd-soft-start: var(--rd-soft-seg-from);
   --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-surface));
   --rd-soft-b: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface));
@@ -439,6 +440,7 @@
 .l7-bar i[data-slot="other"] {
   --rd-hue: var(--rd-soft-other);
   --rd-soft-end: var(--rd-soft-to-other);
+  background-image: none;
 }
 
 .l7-dist-single {
@@ -709,6 +711,7 @@
   flex: none;
   min-height: 4px;
   border-radius: 1px;
+  --rd-hue: var(--slot);
   --rd-gfx-surface: var(--rd-chart-bg);
   --rd-soft-start: var(--rd-soft-seg-from);
   --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-gfx-surface));

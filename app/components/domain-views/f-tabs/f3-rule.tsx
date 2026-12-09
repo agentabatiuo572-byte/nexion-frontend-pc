@@ -114,7 +114,7 @@ export function F3PairBar({ a, b, max, threshold, label }: { a: number; b: numbe
           </linearGradient>
         </defs>
         <rect className="f3-pair-bg" x="0" y="5.5" width="100%" height="5" rx="2.5" />
-        {value > 0 && <rect className="f3-pair-fill" x={at(pct(value))} y="5.5" width={`${pct(value)}%`} height="5" rx="2.5" />}
+        {value > 0 && <rect className="f3-pair-fill" data-sole={matched === 0 ? "" : undefined} x={at(pct(value))} y="5.5" width={`${pct(value)}%`} height="5" rx="2.5" />}
         {matched > 0 && <rect className="f3-pair-match" x={at(pct(matched))} y="5.5" width={`${pct(matched)}%`} height="5" rx="2.5" fill={`url(#${matchGrad})`} />}
         {tick !== null && <rect className="f3-pair-tick" x={`${leg === "a" ? 100 - tick : tick}%`} y="1" width="2" height="14" />}
       </svg>

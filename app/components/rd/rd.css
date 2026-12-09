@@ -1327,9 +1327,9 @@ td .rd-flow { margin-bottom: 0; }
 .rd-scale-axis { left: 0; right: 0; top: 5px; height: 2px; border-radius: 1px; background: var(--rd-chart-axis); }
 .rd-scale-tickmark { top: 7px; bottom: 0; width: 1px; background: var(--rd-chart-axis); }
 .rd-scale-band { top: 3px; box-sizing: border-box; height: 6px; min-width: 4px; border-radius: 2px; background: color-mix(in srgb, var(--fill) var(--rd-soft-band), transparent); }
-.rd-scale-band::before, .rd-scale-band::after { content: ""; position: absolute; top: 0; bottom: 0; z-index: 1; width: 2px; background: var(--fill); pointer-events: none; }
-.rd-scale-band::before { left: 0; border-radius: 2px 0 0 2px; }
-.rd-scale-band::after { right: 0; border-radius: 0 2px 2px 0; }
+.rd-scale-band::before, .rd-scale-band::after { content: ""; position: absolute; top: -1px; height: 8px; z-index: 1; width: 2px; border-radius: 1px; background: var(--fill); pointer-events: none; }
+.rd-scale-band::before { left: 0; }
+.rd-scale-band::after { right: 0; }
 .rd-scale-cover { top: 3px; height: 6px; border-radius: 2px 0 0 2px; --rd-hue: var(--fill); --rd-soft-start: var(--rd-soft-seg-from); }  /* 值走进区间后，带里已经走过的那一段是柔和渐变 */
 .rd-scale-cover[data-full] { border-radius: 2px; }
 .rd-scale-fill { left: 0; top: 5px; height: 2px; border-radius: 1px; --rd-hue: var(--fill); }

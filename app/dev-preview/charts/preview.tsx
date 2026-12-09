@@ -198,11 +198,11 @@ function CoreSpecimens() {
       <Panel title="Bars · 按日柱图" sub="单系列 14px / 双系列 12px · 悬停非选中列降色">
         <div className="cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>未来 7 天到期（slot 1 金）</b><span>B0 折叠用法</span></div>
+            <div className="cp-cap"><b>单系列按日金额（slot 1 金）</b><span>单系列 14px · 悬停非选中列降色</span></div>
             <Bars
-              label="未来 7 天每天到期金额"
+              label="近 7 天按日金额"
               height={96}
-              series={[{ name: "到期应付", slot: 1 }]}
+              series={[{ name: "按日金额", slot: 1 }]}
               rows={[
                 { label: "12-08", values: [12400] },
                 { label: "12-09", values: [8600] },

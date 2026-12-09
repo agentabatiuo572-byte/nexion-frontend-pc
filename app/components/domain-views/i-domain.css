@@ -379,7 +379,7 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 .i2-dist-svg { position: relative; display: block; width: 100%; overflow: visible; touch-action: none; }
 .i2-dist-grad { --rd-hue: var(--slot); --rd-soft-start: var(--rd-soft-seg-from); }
 .i2-dist-grad[data-slot="3"] { --rd-soft-end: var(--rd-soft-to-chart-3); }
-.i2-dist-grad[data-slot="other"] { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
+.i2-dist-grad[data-slot="other"] { --rd-hue: var(--rd-soft-other); --rd-soft-start: var(--rd-soft-to-other); --rd-soft-end: var(--rd-soft-to-other); }
 .i2-dist-stop-a { stop-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-surface)); }
 .i2-dist-stop-b { stop-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface)); }
 .i2-dist-handle { fill: var(--rd-panel); stroke: var(--rd-text-2); stroke-width: 2; cursor: ew-resize; }

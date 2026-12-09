@@ -59,12 +59,13 @@
 .b3-page .b3-funnel-bar {
   display: block; height: 14px; min-width: 4px; border-radius: var(--rd-r-pill);
   --rd-hue: var(--rd-emerald-bar);
-  --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start, var(--rd-soft-from)), var(--rd-gfx-surface, var(--rd-surface)));
+  --rd-soft-start: var(--rd-soft-seg-from);
+  --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-gfx-surface, var(--rd-surface)));
   --rd-soft-b: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface));
   background-color: var(--rd-soft-b);
-  background-image: linear-gradient(90deg, var(--rd-soft-a), var(--rd-soft-b));
+  background-image: linear-gradient(90deg, var(--rd-soft-b), var(--rd-soft-a) 50%, var(--rd-soft-b));
 }
-.b3-page .b3-funnel-bar[data-lowest] { --rd-hue: var(--rd-amber-bar); --rd-soft-start: var(--rd-soft-seg-from); }
+.b3-page .b3-funnel-bar[data-lowest] { --rd-hue: var(--rd-amber-bar); }
 .b3-page .b3-funnel-protected {
   display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
   border: 1px dashed var(--rd-border-strong); border-radius: var(--rd-radius-control);

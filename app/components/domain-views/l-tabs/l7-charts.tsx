@@ -64,7 +64,7 @@ export function L7DistBar({
         <i
           key={seg.key}
           data-slot={slotFromColor(seg.color)}
-          style={{ flex: `${seg.value} 1 0`, "--rd-hue": seg.color } as CSSProperties}
+          style={{ flex: `${seg.value} 1 0`, "--slot": seg.color } as CSSProperties}
           title={`${seg.label} ${fmtNum(seg.value)}`}
         />
       ))}
@@ -516,7 +516,7 @@ export function L7StackedBarChart({
                       <i
                         key={series[pIdx].key}
                         data-slot={slotFromColor(series[pIdx].color)}
-                        style={{ height: `${(val / maxY) * 100}%`, "--rd-hue": series[pIdx].color } as CSSProperties}
+                        style={{ height: `${(val / maxY) * 100}%`, "--slot": series[pIdx].color } as CSSProperties}
                       />
                     ) : null,
                   )}
