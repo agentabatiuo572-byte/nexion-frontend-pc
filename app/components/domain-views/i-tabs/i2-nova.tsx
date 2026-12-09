@@ -16,7 +16,7 @@ import { Ban, Database, Eye, FileText, History, Pencil, Percent, Plus, Power, Po
 import {
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, MoreMenu, Notice,
   ListBand, ListTime,
-  PageHeader, PageTabs, Pager, Panel, SegmentBar, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, DiffList, useTabIds,
+  PageHeader, PageTabs, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, DiffList, useTabIds,
 } from "@/app/components/rd";
 import { PaginationExemptionList, useDataListPager } from "../design-kit";
 import {
@@ -43,7 +43,7 @@ import { useIConflictReview } from "@/lib/admin/i-conflict-review";
 import { conflictRow, IConflictModal, IConflictPending, useIConflictView } from "./i-conflict";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import {
-  AppNotice, ChannelCard, DIST_SLOT, NO_SOURCE, PHASE_CHANNELS, PhaseNote, SOCIAL_CHANNEL, TEMPLATE_STATE_TEXT, TemplateTag,
+  AppNotice, ChannelCard, I2DistReadout, NO_SOURCE, PHASE_CHANNELS, PhaseNote, SOCIAL_CHANNEL, TEMPLATE_STATE_TEXT, TemplateTag,
   RETIRED_PLACEHOLDER, catalogName, channelName, cooldownSentence, durationText, hasRetiredPlaceholder, noticeCategory, readable, orderDist, placeholdersOf, previewText, tickSentence, channelTrigger,
 } from "./i2-parts";
 import { ChannelDrawer, DistDrawer, TemplateDrawer, UNREACHABLE_CTA, UNREACHABLE_TEXT, ctaLabel, type ChannelFormValue, type TemplateFormValue } from "./i2-forms";
@@ -1213,37 +1213,8 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
     );
   });
 
-  // ── 事件概率（四类以上正值时只读条折成前三加其他，全量保留在第二层；ST-73 / DP-64 / VS-42） ──
-  const orderedDist = orderDist(SOCIAL_DIST);
-  const positiveDist = orderedDist.filter((item) => Number(item.pct) > 0);
-  const distFolded = positiveDist.length >= 4;
-  const rankedDist = distFolded ? [...positiveDist].sort((a, b) => Number(b.pct) - Number(a.pct)) : [];
-  const restDist = distFolded ? rankedDist.slice(3) : [];
-  const distSegments = distFolded
-    ? (() => {
-      const restPct = Number(restDist.reduce((sum, item) => sum + Number(item.pct), 0).toFixed(6));
-      const otherLabel = restDist.length > 1 ? `其他 ${restDist.length} 类` : "其他";
-      return [
-        ...rankedDist.slice(0, 3).map((item, index) => ({
-          key: item.key,
-          label: operatorCopyText(item.name),
-          value: Number(item.pct),
-          slot: (index + 1) as 1 | 2 | 3,
-          text: `${operatorCopyText(item.name)} ${Number(item.pct)}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
-        })),
-        {
-          key: "other",
-          label: otherLabel,
-          value: restPct,
-          slot: "other" as const,
-          text: `${otherLabel} ${restPct}%`,
-        },
-      ];
-    })()
-    : orderedDist.map((item) => ({
-      key: item.key, label: operatorCopyText(item.name), value: Number(item.pct), slot: DIST_SLOT[item.key] ?? "other" as const,
-      text: `${operatorCopyText(item.name)} ${Number(item.pct)}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
-    }));
+  // ── 事件概率（共用 I2DistReadout：按类别固定色位、无数据源单独留段、单正类不画条、折叠时第二层给全量表） ──
+  const distItems = SOCIAL_DIST.map((item) => ({ key: item.key, name: item.name, pct: Number(item.pct) }));
 
   // ── 模板 ──
   const sampleEvent = INITIAL_SOCIAL_EVENTS.find((event) => event.status === "ACTIVE") ?? INITIAL_SOCIAL_EVENTS[0] ?? null;
@@ -1377,28 +1348,10 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
         actions={canWriteI2 ? <Button icon={<Percent size={14} aria-hidden />} disabledReason={editorOpening.blocked || lockReason("distribution") || (SOCIAL_DIST.length === 0 ? "没有读到五类概率" : undefined)} onClick={openDistDrawer}>调整概率</Button> : undefined}>
         {SOCIAL_DIST.length === 0
           ? <BlockState state="empty" title="没有读到事件概率" compact />
-          : <div className="i2-dist">
-            <SegmentBar label="五类事件概率" segments={distSegments} />
-            {distBad && <Notice tone="warn">{`五类合计 ${distTotal}%，不是 100%，点「调整概率」改好。`}</Notice>}
-            {distFolded && (
-              <Fold inset title="全部事件概率明细" summary={`共 ${orderedDist.length} 类 · ${restDist.length} 类已折入「其他」`}>
-                <Table label="全部事件概率明细">
-                  <thead>
-                    <tr><Th>事件类别</Th><Th align="right">概率</Th><Th>说明</Th></tr>
-                  </thead>
-                  <tbody>
-                    {orderedDist.map((item) => (
-                      <Tr key={item.key}>
-                        <Td><Cell main={operatorCopyText(item.name)} /></Td>
-                        <Td align="right"><Cell num main={`${Number(item.pct)}%`} /></Td>
-                        <Td><Cell main={item.key === NO_SOURCE ? "没有数据源" : "—"} /></Td>
-                      </Tr>
-                    ))}
-                  </tbody>
-                </Table>
-              </Fold>
-            )}
-          </div>}
+          : <I2DistReadout
+              items={distItems}
+              notice={distBad ? <Notice tone="warn">{`五类合计 ${distTotal}%，不是 100%，点「调整概率」改好。`}</Notice> : undefined}
+            />}
       </Panel>
 
       <Panel title="真实事件" flush sub={eventReadable ? `${visibleEventTotal} 条${eventFiltered ? "（已筛选）" : ""} · 时间为${zone}` : `时间为${zone}`}

@@ -982,26 +982,64 @@ function G7RepurchasePage() {
   function renderOrders() {
     const stats = overview?.stats;
     const reinvest = stats?.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
+    type StatusDistTone = "role-other" | "progress" | "role-3" | "done";
     const statusRows = overview?.statusBreakdown ?? [];
     const positiveStatuses = statusRows.filter((row) => row.count > 0);
     const statusFolded = positiveStatuses.length >= 4;
-    const rankedStatuses = statusFolded ? [...positiveStatuses].sort((a, b) => b.count - a.count) : [];
-    const restStatuses = statusFolded ? rankedStatuses.slice(3) : [];
+    // 取前三先保留未结束状态（OPEN_STATES 中有值的），不够三类再按单数补已结束的；颜色始终按状态定，不按排名（VS-24 / DP-24）。
+    const openPositive = OPEN_STATES
+      .map((key) => positiveStatuses.find((row) => row.status.toLowerCase() === key))
+      .filter((row): row is (typeof statusRows)[number] => Boolean(row));
+    const closedPositive = positiveStatuses.filter((row) => !OPEN_STATES.includes(row.status.toLowerCase()));
+    const closedRanked = [...closedPositive].sort((a, b) => b.count - a.count);
+    const keptClosed = statusFolded ? closedRanked.slice(0, Math.max(0, 3 - openPositive.length)) : closedPositive;
+    const keptStatuses = statusFolded ? [...openPositive, ...keptClosed] : positiveStatuses;
+    const restStatuses = statusFolded ? closedRanked.slice(keptClosed.length) : [];
+    const restKeys = new Set(restStatuses.map((row) => row.status.toLowerCase()));
+    const lastOpenTone = openPositive.length > 0
+      ? DIST_TONE[openPositive[openPositive.length - 1].status.toLowerCase()] ?? "role-other"
+      : undefined;
+    // 已结束状态用 done / role-other 交替；折叠时「其他」占 role-other，补两类已结束且前一段不是 role-other 时用 role-other→done 避开相邻同灰（VS-46）。
+    const closedToneAt = (index: number): StatusDistTone => {
+      if (statusFolded && keptClosed.length === 2 && lastOpenTone !== "role-other") {
+        return index % 2 === 0 ? "role-other" : "done";
+      }
+      return index % 2 === 1 ? "role-other" : "done";
+    };
+    const toneByStatus = new Map<string, StatusDistTone>();
+    for (const row of openPositive) {
+      const key = row.status.toLowerCase();
+      toneByStatus.set(key, DIST_TONE[key] ?? "role-other");
+    }
+    keptClosed.forEach((row, index) => {
+      toneByStatus.set(row.status.toLowerCase(), closedToneAt(index));
+    });
+    const toneForStatus = (status: string): StatusDistTone => {
+      const key = status.toLowerCase();
+      if (restKeys.has(key)) return "role-other";
+      const mapped = toneByStatus.get(key);
+      if (mapped) return mapped;
+      return OPEN_STATES.includes(key) ? DIST_TONE[key] ?? "role-other" : "role-other";
+    };
+    const swatchAttrs = (tone: StatusDistTone) => (
+      tone === "role-3" ? { "data-slot": "3" as const }
+        : tone === "role-other" ? { "data-slot": "other" as const }
+          : { "data-tone": tone }
+    );
     const statusSegments = statusFolded
       ? (() => {
-        const topSlots = ["role-1", "role-2", "role-3"] as const;
         const restCount = restStatuses.reduce((sum, row) => sum + row.count, 0);
         const restMicros = restStatuses.map((row) => micros(row.principalUsd));
         const restPrincipal = restMicros.every((m): m is bigint => m !== undefined)
           ? fromMicros(restMicros.reduce((sum, m) => sum + m, BigInt(0)))
           : amount(restStatuses.reduce((sum, row) => sum + (Number(row.principalUsd) || 0), 0));
         return [
-          ...rankedStatuses.slice(0, 3).map((row, index) => ({
+          ...keptStatuses.map((row) => ({
             key: row.status,
             label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
             value: row.count,
             text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
-            tone: topSlots[index],
+            tone: toneForStatus(row.status),
           })),
           {
             key: "other",
@@ -1017,9 +1055,7 @@ function G7RepurchasePage() {
         label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
         value: row.count,
         text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
-        // 已结束的几种状态按条上实际画出的顺序交替两档灰，相邻的段不同色（VS-46）。
-        tone: OPEN_STATES.includes(row.status.toLowerCase()) ? DIST_TONE[row.status.toLowerCase()] ?? "role-other"
-          : statusRows.filter((item) => item.count > 0 && !OPEN_STATES.includes(item.status.toLowerCase())).indexOf(row) % 2 ? "role-other" : "done",
+        tone: toneForStatus(row.status),
       }));
     return (
       <Panel title="锁定计划订单"
@@ -1038,20 +1074,37 @@ function G7RepurchasePage() {
         {overview && statusFolded && (
           <div className="g7x-status-fold">
             <Fold inset title="全部状态分布" summary={`共 ${fmtCount(statusRows.length)} 种状态 · ${fmtCount(restStatuses.length)} 种已折入「其他」`}>
-              <Table label="全部订单状态分布（单数和本金）">
-                <thead>
-                  <tr><Th>状态</Th><Th align="right">订单数（单）</Th><Th align="right">本金（USDT）</Th></tr>
-                </thead>
-                <tbody>
-                  {statusRows.map((row) => (
-                    <tr key={row.status}>
-                      <Td><Cell main={STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label)} /></Td>
-                      <Td align="right"><Cell num main={fmtCount(row.count)} /></Td>
-                      <Td align="right"><Cell num main={<span className={Number(row.principalUsd) === 0 ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{amount(row.principalUsd)}</span>} /></Td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
+              <div className="rd-fold-flush">
+                <Table label="全部订单状态分布（单数和本金）">
+                  <thead>
+                    <tr><Th>状态</Th><Th align="right">订单数（单）</Th><Th align="right">本金（USDT）</Th></tr>
+                  </thead>
+                  <tbody>
+                    {statusRows.map((row) => {
+                      const key = row.status.toLowerCase();
+                      const inOther = restKeys.has(key);
+                      const tone = toneForStatus(row.status);
+                      return (
+                        <tr key={row.status}>
+                          <Td>
+                            <Cell main={
+                              <span className="g7x-status-name">
+                                <span className="rd-chart-swatch" {...swatchAttrs(tone)} aria-hidden />
+                                <span>{STATE_NAME[key] ?? operatorCopyText(row.label)}</span>
+                                {inOther && <span className="g7x-status-in-other">在「其他」里</span>}
+                              </span>
+                            } />
+                          </Td>
+                          <Td align="right">
+                            <Cell num main={row.count === 0 ? <span className="g7x-zero">{fmtCount(row.count)}</span> : fmtCount(row.count)} />
+                          </Td>
+                          <Td align="right"><Cell num main={<span className={Number(row.principalUsd) === 0 ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{amount(row.principalUsd)}</span>} /></Td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              </div>
             </Fold>
           </div>
         )}

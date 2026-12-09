@@ -373,6 +373,15 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 /* 事件概率：读的是图表组件的分段条，改的是可拖的分界。 */
 .i2-dist { display: grid; gap: var(--rd-space-3); --rd-track-w: 100%; }
 .i2-dist .rd-segbar-wrap { max-width: 720px; }
+.i2-dist-single { margin: 0; color: var(--rd-text-2); }
+.i2-dist-fold { max-width: 720px; }
+.i2-dist .rd-chart-swatch[data-slot="other"] { --slot: var(--rd-soft-other); }
+.i2-dist .rd-chart-swatch:is([data-tone="neutral"], [data-tone="done"]) { --tone: var(--rd-dev-other); }
+.i2-dist-cell { display: inline-flex; align-items: flex-start; gap: var(--rd-space-2); min-width: 0; }
+.i2-dist-cell > .rd-chart-swatch { margin-top: 6px; }
+.i2-dist-label { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-2); }
+.i2-dist-in-other { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); }
+.i2-dist-zero { color: var(--rd-ink-zero); }
 .i2-dist-edit { display: grid; gap: var(--rd-space-2); }
 .i2-dist-stage { position: relative; margin: 0 6px; }
 .i2-dist-stage::before { content: ""; position: absolute; left: 0; right: 0; top: 7px; height: 10px; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); pointer-events: none; }

@@ -350,8 +350,14 @@
 .g7x-capacity-name { display: inline-flex; align-items: center; gap: 4px; font-weight: var(--rd-weight-medium); color: var(--rd-text); }
 .g7x-capacity-num { font-variant-numeric: tabular-nums; color: var(--rd-text); white-space: nowrap; }
 .g7x-orders-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 16px 32px; margin-bottom: 16px; }
-.g7x-orders-head .rd-dist { max-width: none; }  /* 分布条和图例占满这一行，图例带本金后不挤成两行 */
-.g7x-status-fold { margin-bottom: var(--rd-space-4); }
+.g7x-orders-head .rd-dist { max-width: none; }  /* 图例带本金后占满一行不挤折，条与第二层表对齐 640px */
+.g7x-orders-head .rd-segbar { max-width: 640px; }
+.g7x-status-fold { max-width: 640px; margin-bottom: var(--rd-space-4); }
+.g7x-status-fold .rd-chart-swatch[data-slot="other"] { --slot: var(--rd-soft-other); }
+.g7x-status-fold .rd-chart-swatch:is([data-tone="neutral"], [data-tone="done"]) { --tone: var(--rd-dev-other); }
+.g7x-status-name { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-2); }
+.g7x-status-in-other { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); }
+.g7x-zero { color: var(--rd-ink-zero); }
 @media (max-width: 1279px) { .g7x-orders-head { grid-template-columns: minmax(0, 1fr); } }
 .g7x-no { display: flex; min-width: 0; max-width: 100%; }
 .g7x-no-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
