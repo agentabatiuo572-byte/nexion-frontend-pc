@@ -13,7 +13,7 @@ import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { missingPermissionText } from "@/lib/admin/operation-confirm-error";
 import type { FViewCtx } from "./types";
 import { ColumnChart, Explain, Fact, Facts, Change } from "@/app/components/rd";
-import { OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type EditSpec, type IconName, type OperatorBriefKind } from "../design-kit";
+import { compareEditDecimals, OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type EditSpec, type IconName, type OperatorBriefKind } from "../design-kit";
 import { F2_DEPTH_GATE_LAYERS } from "@/lib/admin/f2-depth-gate";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { F2UnilevelRate } from "@/lib/admin/f1-client";
@@ -98,8 +98,25 @@ export const rangeText = (low: string, high: string, unit: "%" | "USDT" = "%") =
 /** 示例订单里这一层按比例分到多少 USDT。 */
 export const sampleUsdt = (pct: number | null) => pct === null ? null : SAMPLE_ORDER * pct / 100;
 
-export function layerRate(rates: F2UnilevelRate[], level: Layer) {
+export function layerRate(rates: readonly F2UnilevelRate[], level: Layer) {
   return rates.find((row) => row.l === level) ?? null;
+}
+
+export function changedF2Rates(before: readonly F2UnilevelRate[], latest: readonly F2UnilevelRate[]) {
+  return LAYERS.flatMap(level => {
+    const opened = layerRate(before, level);
+    const current = layerRate(latest, level);
+    return (["usdtText", "nexText"] as const).flatMap(field => {
+      const from = opened?.[field] ?? "", to = current?.[field] ?? "";
+      if (from === to || compareEditDecimals(from, to) === 0) return [];
+      const usdt = field === "usdtText";
+      return [{
+        key: usdt ? `F.unilevel.${level}` : `F.unilevel.nex.${level}`,
+        label: `${level} ${usdt ? "USDT 比例" : "UVT 奖励系数"}`,
+        value: to ? `${to}${usdt ? "%" : ""}` : "未配置",
+      }];
+    });
+  });
 }
 
 /** 七层按比例的对比柱图：确认框里看「现在」和「改后」每层各占订单多少。 */
@@ -174,22 +191,35 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, toast }: { spec: 
   const command = useRef(original?.commandKey);
   const settled = useFReconfirmations("F2").some(row => row.commandKey === command.current);
   const recovering = !!original && !original.ticket;
+  const recoveringLayer = recovering && /^f-config:F\.unilevel\.(?:nex\.)?L[1-7]$/.test(spec.slot);
+  const originalBefore = recoveringLayer ? configuredValue(original.request?.beforeValue ?? original.spec.before) : "";
+  const originalAfter = recoveringLayer ? original.request?.afterValue ?? original.spec.after : "";
+  const hasOriginalBefore = !!originalBefore && originalBefore !== "—";
+  const originalAmplifies = recoveringLayer && hasOriginalBefore && (original.request?.amplifies ?? original.spec.amplifies);
+  const facts = recoveringLayer ? <Facts>
+    {hasOriginalBefore ? <ChangeFact k="原申请" from={originalBefore} to={originalAfter} /> : <Fact k="原申请新值">{originalAfter}</Fact>}
+    {hasOriginalBefore && <Fact k="方向">{originalAmplifies ? "调高" : "调低"}</Fact>}
+  </Facts> : spec.facts;
+  const statedBrief = recoveringLayer ? {
+    impact: "另一位超级管理员批准后，按原申请更新这一层的奖励设置，已经算好的订单不重算。",
+    check: originalAmplifies ? spec.coverageCheck : "核对原申请的内容和操作理由。",
+  } : spec.statedBrief;
   const saved = () => {
     const record = ctx.f2ProposalRecord(spec.slot);
     return record?.commandKey === command.current ? record : undefined;
   };
   useEffect(() => { if (settled) onClose(); }, [settled, onClose]);
   return (
-    <OperationConfirmModal briefKind={spec.briefKind} action={spec.action} title={spec.title} detail={spec.detail}
+    <OperationConfirmModal briefKind={spec.briefKind} action={spec.action} title={spec.title} detail={recoveringLayer ? undefined : spec.detail}
       permissionDeniedDetail={missingPermissionText(f2ProposalAuthority(spec.slot) === "network_f2_royalty_rate" ? "团队奖励比例" : "团队奖励规则", "发起审批")}
-      amplifies={spec.amplify} coverage={coverage} edit={spec.edit} businessForm={spec.businessForm}
-      facts={spec.facts} content={spec.content} statedBrief={spec.statedBrief} effect={spec.effect} icon={spec.icon} className={spec.dialogClassName}
-      completionCopy={spec.completionCopy} coverageCheck={spec.coverageCheck} coverageLead={spec.coverageLead}
+      amplifies={recoveringLayer ? originalAmplifies : spec.amplify} coverage={coverage} edit={recoveringLayer ? undefined : spec.edit} businessForm={spec.businessForm}
+      facts={facts} content={recoveringLayer ? undefined : spec.content} statedBrief={statedBrief} effect={spec.effect} icon={spec.icon ?? (recoveringLayer ? "sliders" : undefined)} className={spec.dialogClassName}
+      completionCopy={spec.completionCopy} coverageCheck={spec.coverageCheck} coverageLead={recoveringLayer ? undefined : spec.coverageLead}
       confirmTone={spec.confirmTone} confirmLabel={spec.confirmLabel ?? "提交审批"} reasonPlaceholder="例如：工单号、调整依据"
       getPendingBusinessValue={() => spec.initial}
       getPendingReason={() => {
         const original = saved();
-        return original && !original.ticket ? original.spec.reason : undefined;
+        return original && !original.ticket ? original.request?.reason ?? original.spec.reason : undefined;
       }}
       inputsFrozen={!!spec.conflictReview}
       blockedReason={spec.conflictReview ?? (recovering ? undefined : ctx.f2WriteBlocked(spec.slot))}

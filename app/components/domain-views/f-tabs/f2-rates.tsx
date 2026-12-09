@@ -147,7 +147,7 @@ function f2LayerEditors(ctx: FViewCtx) {
       statedBrief: { impact: `另一位超级管理员批准后，之后新算的订单这一层按新比例算；批准前仍按 ${current ? `${num(current)}%` : "现在的设置"}，已经算好的订单不重算。`, check: COVERAGE_CHECK },
       detail: `${level} USDT 奖励比例 · 现在 ${current ? `${current}%` : "未配置"}。只影响之后的结算。`,
       coverageCheck: COVERAGE_CHECK, coverageLead: layerPaused ? "恢复这一层后，平台每笔订单多付钱" : "调高这一层，平台每笔订单多付钱",
-      submit: async (reason, next) => { if (!next) throw new Error("请填写新值"); await ctx.updateF2Config(`F.unilevel.${level}`, next, reason, current); },
+      submit: async (reason, next) => { if (!next) throw new Error("请填写新值"); await ctx.updateF2Config(`F.unilevel.${level}`, next, reason, rates); },
       done: "已提交，等待审批后执行",
     };
   };
@@ -187,7 +187,7 @@ function f2LayerEditors(ctx: FViewCtx) {
       statedBrief: { impact: "批准后，之后新算的订单这一层按新系数另发 UVT；已经算好的不重算。", check: COVERAGE_CHECK },
       detail: `${level} 每发 1 USDT 奖励，另发多少 UVT · 现在 ${current || "未配置"}。只影响之后的结算。`,
       coverageCheck: COVERAGE_CHECK, coverageLead: "调高这一层，平台每笔订单多发 UVT",
-      submit: async (reason, next) => { if (!next) throw new Error("请填写新值"); await ctx.updateF2Config(`F.unilevel.nex.${level}`, next, reason, current); },
+      submit: async (reason, next) => { if (!next) throw new Error("请填写新值"); await ctx.updateF2Config(`F.unilevel.nex.${level}`, next, reason, rates); },
       done: "已提交，等待审批后执行",
     };
   };

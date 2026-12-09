@@ -203,7 +203,7 @@ export interface FViewCtx {
   f2Loading: boolean;
   f2Error: string | null;
   refreshF2: () => Promise<DirectReferralPolicy | null>;
-  updateF2Config: (key: string, value: string, reason: string, confirmedRate?: string) => Promise<void>;
+  updateF2Config: (key: string, value: string, reason: string, confirmedRates?: readonly F2UnilevelRate[]) => Promise<void>;
   updateFConfigBatch: (sourceDomain: "F2" | "F3" | "F4", changes: Array<{ key: string; value: string }>, reason: string, snapshot?: F3ConfirmationSnapshot) => Promise<void>;
   // -- 双轨结算引擎(F3)· 读 + 配置写入 --
   f3Proposals: FDomainAttempt[];
