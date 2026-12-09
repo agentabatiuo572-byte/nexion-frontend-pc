@@ -126,6 +126,32 @@ function wheelRewardNameFeedback(value: BusinessFormValue, label: string) {
 
 const killOn = (value: string) => ["1", "true", "on", "enabled", "open", "开"].includes(value.trim().toLowerCase());
 const budgetNumber = (value: string) => value.replace(/[$,\s]/g, "");
+function pendingGuardProposedText(key: typeof WHEEL_GUARD_TYPES[number], row?: { after?: string }): string | null {
+  const raw = row?.after?.trim();
+  if (!raw || raw === "—") return null;
+  let value: unknown = raw;
+  if (raw.startsWith("{")) {
+    try {
+      const parsed = JSON.parse(raw) as Record<string, unknown>;
+      value = parsed.guardValue ?? parsed.value;
+    } catch {
+      return null;
+    }
+  }
+  const clean = typeof value === "string" || typeof value === "number" ? String(value).trim() : "";
+  if (!clean) return null;
+  if (key === "budget") {
+    const num = budgetNumber(clean);
+    return /^\d+(?:\.\d{1,2})?$/.test(num) ? `${amountText(num)} USDT / 天` : null;
+  }
+  if (key === "kill") {
+    const lower = clean.toLowerCase();
+    if (["1", "true", "on", "enabled", "open", "开"].includes(lower)) return "开";
+    if (["0", "false", "off", "disabled", "close", "closed", "关"].includes(lower)) return "关";
+    return null;
+  }
+  return null;
+}
 /** 今天还剩多少预算：两个十进制串按位相减，不经浮点、不舍入。只用于显示。 */
 const decimalMinus = (left: string, right: string) => {
   if (!/^\d+(\.\d+)?$/.test(left) || !/^\d+(\.\d+)?$/.test(right)) return null;
@@ -1030,7 +1056,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const creatableGuardTypes = WHEEL_GUARD_TYPES.filter(key =>
     !model?.wheelGuards?.some(guard => guard.key === key) && !h4ApprovalLockedReason(wheelGuardScope(key)),
   );
-  const openCreateWheelGuard = (options: string[]) => {
+  const openCreateWheelGuard = (options: string[], initialKey?: typeof WHEEL_GUARD_TYPES[number]) => {
     // 后端 createWheelGuard：预算必须大于 0，新建预算护栏一律要批准，选了类型就能说；开关选「开」要批准、选「关」立即生效。
     const approval = (draft: BusinessFormValue) => draft.guardKey === "budget" ? true
       : draft.guardKey === "kill" && draft.killValue ? h4WheelGuardAmplifies("kill", draft.killValue) : undefined;
@@ -1054,7 +1080,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           return { invalid, field: "budgetValue", message: invalid ? "每日预算要写整数部分，最多两位小数，例如 200 或 0.01" : "" };
         },
         fields: [
-          { key: "guardKey", label: "护栏类型", current: "", inputKind: "select", mustChoose: true, options, optionLabels: GUARD_NAME, required: true, help: "每种只能有一条；各奖档每日库存由奖项自己的库存决定，不在这里建" },
+          { key: "guardKey", label: "护栏类型", current: initialKey ?? "", inputKind: "select", mustChoose: !initialKey, options, optionLabels: GUARD_NAME, required: true, help: "每种只能有一条；各奖档每日库存由奖项自己的库存决定，不在这里建" },
           { key: "guardLabel", label: "名称", current: "", placeholder: "如 奖池预算", required: true },
           // 值按护栏类型分开填：预算是数字，开关只能选开或关（后端对认不出的开关文字直接拒绝：WHEEL_KILL_VALUE_INVALID）。
           { key: "budgetValue", label: "每日预算", current: "", placeholder: "如 200", inputKind: "number", min: 0.01, max: 1_000_000_000, step: 0.01, required: true, help: "大于 0，最多两位小数，单位 USDT", visibleWhen: { key: "guardKey", equals: "budget" } },
@@ -1902,29 +1928,43 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       {(() => {
         const killApprovalLock = h4ApprovalLockedReason(wheelGuardScope("kill"));
         const budgetApprovalLock = h4ApprovalLockedReason(wheelGuardScope("budget"));
+        const pendingGuardRow = (key: typeof WHEEL_GUARD_TYPES[number]) =>
+          h4Pending.find((row) => row.status === "pending" && row.obj === key
+            && (row.operationCode === "h4_wheel_guard_create" || row.operationCode === "h4_wheel_guard_update"));
+        const killPendingRow = pendingGuardRow("kill");
+        const budgetPendingRow = pendingGuardRow("budget");
+        const killProposed = pendingGuardProposedText("kill", killPendingRow);
+        const budgetProposed = pendingGuardProposedText("budget", budgetPendingRow);
         const createWheelGuard = canWheelWrite && creatableGuardTypes.length > 0
           ? conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1"]), () => openCreateWheelGuard(creatableGuardTypes))
           : undefined;
         const createGuardFor = (key: typeof WHEEL_GUARD_TYPES[number]) => canWheelWrite && creatableGuardTypes.includes(key)
-          ? conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1", key]), () => openCreateWheelGuard([key]))
+          ? conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1", key]), () => openCreateWheelGuard([key], key))
           : undefined;
         const createKill = createGuardFor("kill");
         const createBudget = createGuardFor("budget");
+        const missingGuardCount = WHEEL_GUARD_TYPES.filter((key) => !guards.some((guard) => guard.key === key)).length;
+        const guardSub = missingGuardCount > 0 ? `已配置 ${guards.length} 条 · ${missingGuardCount} 项未配置` : `已配置 ${guards.length} 条`;
         const capExplain = cap
           ? "每天每档最多发几次由奖项表的「每日库存」决定，这一条只是历史记录，不能改。"
           : "每天每档最多发几次由奖项表的「每日库存」决定，不在护栏里单独配置。";
-        return <Panel id="h4l-guards" title="资金护栏" icon={Wallet} tone="role-1" sub={`${guards.length} 条`}
+        return <Panel id="h4l-guards" title="资金护栏" icon={Wallet} tone="role-1" sub={guardSub}
           explain="护栏保护平台的钱：真钱奖要同时过开关、覆盖率和每日预算才发出，不过就改发 UVT 安慰奖。调高预算、开启真钱奖要另一位超级管理员批准；调低、关闭立即生效。"
           actions={createWheelGuard ? <Button icon={<Plus size={14} aria-hidden />} disabledReason={overviewWriteBlock} onClick={createWheelGuard}>新建护栏</Button> : undefined}>
-          {guards.length === 0 ? <BlockState state="empty" title="还没有护栏" detail="没有预算或开关时真钱奖一律改发 UVT 安慰奖。" /> : <div className="h4l-guards">
+          {guards.length === 0 ? <BlockState state="empty" title="还没有护栏" detail="没有预算或开关时，真钱奖改发 UVT 安慰奖" /> : <div className="h4l-guards">
             {kill ? <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value={killState ? "开" : "关"} valueTone={killState ? "ok" : "danger"}
               sub={killState ? "抽中 USDT 按预算和覆盖率发真钱" : "抽中 USDT 改发 UVT 安慰奖"}
               explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
               action={canWheelWrite ? <Button size="sm" variant={killState ? "danger-outline" : undefined} disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${kill.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelKill:1"]), () => openWheelKill(kill))}>{killState ? "关闭" : "开启"}</Button> : undefined} />
               : <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value="未配置" valueTone="neutral"
-                sub={["没有开关时按关闭处理，真钱奖一律改发 UVT 安慰奖", killApprovalLock].filter(Boolean).join("。")}
+                sub="没有开关时按关闭处理，真钱奖改发 UVT 安慰奖"
                 explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
-                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? killApprovalLock} onClick={createKill}>去配置</Button> : undefined} />}
+                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? killApprovalLock} onClick={createKill}>配置开关</Button> : undefined}>
+                {(killPendingRow || killApprovalLock) && <div className="h4l-guard-pending">
+                  {pendingTag(GUARD_NAME.kill)}
+                  {killProposed && <span>拟设为 <b className="h4-num">{killProposed}</b></span>}
+                </div>}
+              </GuardCard>}
             {budget ? <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value={<><span className="h4-num">{amountText(budgetNumber(text(budget.value, "")))}</span><small>USDT / 天</small></>}
               explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
               action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${budget.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelBudget:1"]), () => openWheelBudget(budget))}>调整</Button> : undefined}>
@@ -1936,9 +1976,14 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               </div>
             </GuardCard>
               : <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value="未配置" valueTone="neutral"
-                sub={["没有预算时真钱奖一律改发 UVT 安慰奖", budgetApprovalLock].filter(Boolean).join("。")}
+                sub="没有预算时真钱奖改发 UVT 安慰奖"
                 explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
-                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? budgetApprovalLock} onClick={createBudget}>去配置</Button> : undefined} />}
+                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? budgetApprovalLock} onClick={createBudget}>配置预算</Button> : undefined}>
+                {(budgetPendingRow || budgetApprovalLock) && <div className="h4l-guard-pending">
+                  {pendingTag(GUARD_NAME.budget)}
+                  {budgetProposed && <span>拟设为 <b className="h4-num">{budgetProposed}</b></span>}
+                </div>}
+              </GuardCard>}
             <GuardCard title={GUARD_NAME.cap} icon={<Ticket size={14} aria-hidden />} value={<small>按各档的每日库存</small>}
               sub={`${tiers.filter((tier) => numericValue(tier.dailyStock) > 0).length} 档限量，其余不限`}
               explain={capExplain} action={cap ? <StatusTag tone="neutral">历史只读</StatusTag> : undefined} />

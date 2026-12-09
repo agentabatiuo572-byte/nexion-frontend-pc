@@ -289,13 +289,16 @@
 .h4-page .h4l-awards .rd-table-scroll { max-width: 640px; }
 .h4-page .h4l-guards { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 16px; }
 .h4-page .h4l-guard { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 0; min-width: 0; }
-.h4-page .h4l-guard header { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
-.h4-page .h4l-guard-value { display: flex; align-items: baseline; gap: 6px; font-size: var(--rd-text-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
-.h4-page .h4l-guard-value small { color: var(--rd-text-2); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); }
+.h4-page .h4l-guard header { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; }
+.h4-page .h4l-guard-value { display: flex; align-items: baseline; gap: 6px; min-height: var(--rd-lh-title); font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.h4-page .h4l-guard-value small { color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
+.h4-page .h4l-guard-value > small:only-child { align-self: center; }
 .h4-page .h4l-guard-value[data-tone="ok"] { color: var(--rd-ok); }
 .h4-page .h4l-guard-value[data-tone="danger"] { color: var(--rd-danger); }
-.h4-page .h4l-guard-value[data-tone="neutral"] { color: var(--rd-text-3); font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-medium); }
+.h4-page .h4l-guard-value[data-tone="neutral"] { color: var(--rd-text-3); font-size: var(--rd-text-section); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-medium); }
 .h4-page .h4l-guard-sub { color: var(--rd-text-2); font-size: var(--rd-text-aux); }
+.h4-page .h4l-guard-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.h4-page .h4l-guard-pending b { color: var(--rd-text); font-weight: var(--rd-weight-semibold); }
 .h4-page .h4l-usage { display: flex; flex-direction: column; gap: 8px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4-page .h4l-usage b { color: var(--rd-text); font-weight: var(--rd-weight-semibold); }
 .h4-page .h4l-usage [data-tone="warn"], .h4-page .h4l-stock b[data-tone="warn"] { color: var(--rd-warn); }
