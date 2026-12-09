@@ -6,7 +6,7 @@ import { supportClient, SupportClientError, isSupportSessionExpired, type Suppor
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { isOverviewTodoEntry, readTodoLocation, SUPPORT_TODO_PATH, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
-import { useOverviewEntry } from "@/lib/nav/use-overview-entry";
+import { overviewEntryState, useOverviewEntry } from "@/lib/nav/use-overview-entry";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { allAgents } from "./m1-customer-transfer";
 import { m1CustomerCode } from "./m1-customer-code";
@@ -102,12 +102,10 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   }, []);
 
   useEffect(() => {
-    // The home entry reads all todos without replacing the previous list's saved search.
     if (entry.fromOverview && query === entry.query) return;
-    window.history.replaceState(null, "", todoListHref(query));
-    try { sessionStorage.setItem(keywordKey, query.keyword); }
-    catch { /* Search remains usable without session storage. */ }
-  }, [entry, query, keywordKey]);
+    const source = query.keyword ? null : overviewEntryState(SUPPORT_TODO_PATH);
+    window.history.replaceState(source, "", todoListHref(query));
+  }, [entry, query]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -163,6 +161,10 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   function apply(next: Query) {
     onQueryChanged();
     setProfileId(null);
+    if (next.keyword !== query.keyword) {
+      try { sessionStorage.setItem(keywordKey, next.keyword); }
+      catch { /* Search remains usable without session storage. */ }
+    }
     if (entry.fromOverview && query === entry.query && next.keyword === query.keyword && todoListHref(next) === todoListHref(query)) {
       setRetry(value => value + 1);
       return;
