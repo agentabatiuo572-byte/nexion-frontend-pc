@@ -27,11 +27,13 @@ export type { HomeYesterday } from "@/lib/admin/daily-report-client";
 export function HomeStatusBanner({ sentence, action, reserveFailure }: {
   sentence: StatusSentence;
   action?: ReactNode;
-  /** 红线已确认、储备读取失败：可覆盖天数本该写在这句话里，读不到就在第二行写原因和只重读储备的重试（ST-34/35/40）。 */
-  reserveFailure?: { reason: string; onRetry: () => void };
+  /** 红线已确认、储备读取失败：可覆盖天数本该写在这句话里，读不到就在第二行写原因和只重读储备的重试（ST-34/35/40）；主句已是资金读取失败时重试在动作区，这里只写原因。 */
+  reserveFailure?: { reason: string; onRetry?: () => void };
 }) {
   const failure = reserveFailure && (
-    <span className="hm-brief-fail">可覆盖天数加载失败 · {restReason(reserveFailure.reason)}<InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserveFailure.onRetry} /></span>
+    <span className="hm-brief-fail">可覆盖天数加载失败{reserveFailure.onRetry
+      ? <> · {restReason(reserveFailure.reason)}<InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserveFailure.onRetry} /></>
+      : restReason(reserveFailure.reason) && ` · ${restReason(reserveFailure.reason).replace(/\s·\s$/, "")}`}</span>
   );
   return (
     <section className="rd-panel cc-brief" aria-label="今天的状况">
