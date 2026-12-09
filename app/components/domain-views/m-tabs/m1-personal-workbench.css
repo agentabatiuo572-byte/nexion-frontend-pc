@@ -60,7 +60,16 @@
 .m1-trend .m1-stat-bar i{display:block;width:12px;min-height:0;border-radius:var(--rd-radius-bar) var(--rd-radius-bar) 1px 1px;--rd-hue:var(--rd-chart-1,var(--rd-role-1));--rd-soft-a:color-mix(in srgb,var(--rd-hue) var(--rd-soft-from),var(--rd-surface));--rd-soft-b:color-mix(in srgb,var(--rd-hue) var(--rd-soft-end,var(--rd-soft-to)),var(--rd-surface));background-color:var(--rd-soft-b);background-image:linear-gradient(0deg,var(--rd-soft-a),var(--rd-soft-b))}
 .m1-trend .m1-stat-bar:nth-child(2) i{--rd-hue:var(--rd-chart-2,var(--rd-role-2))}
 .m1-trend-values{display:flex;gap:2px}
-@media(max-width:1100px){.m1-todo-cards{grid-template-columns:1fr}.m1-personal-table :is(th,td){padding-inline:8px}.m1-personal-table .support-avatar{display:none}.m1-recent-list>li{grid-template-columns:minmax(100px,1fr) minmax(100px,2fr)}.m1-recent-list>li>.rd-note{grid-column:1/-1}}
+.m1-trend-empty{display:grid;gap:var(--rd-space-3)}
+.m1-trend-empty-text{margin:0;font-size:var(--rd-text-body);line-height:var(--rd-lh-body);color:var(--rd-ink-2)}
+.m1-trend-zero-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:var(--rd-space-2);margin:0;padding:0;list-style:none}
+.m1-trend-zero-days>li{display:grid;gap:var(--rd-space-1);min-width:0;padding:var(--rd-space-2);border-radius:var(--rd-radius-tag);background:var(--rd-panel-inner);font-variant-numeric:tabular-nums}
+.m1-trend-zero-day{padding-inline:var(--rd-space-1);font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);font-weight:var(--rd-weight-medium);color:var(--rd-ink-3)}
+.m1-trend-zero-actions{display:grid;gap:2px}
+.m1-trend-zero-actions .rd-btn{width:100%;height:auto;padding:2px var(--rd-space-1);font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-ink-3)}
+.m1-trend-zero-actions .rd-btn .rd-btn-face{display:flex;align-items:baseline;justify-content:flex-start;gap:var(--rd-space-1);width:100%;white-space:nowrap}
+.m1-trend-zero-val{color:var(--rd-ink-zero);font-weight:var(--rd-weight-regular);font-variant-numeric:tabular-nums}
+@media(max-width:1100px){.m1-trend-zero-days{grid-template-columns:repeat(auto-fill,minmax(128px,1fr))}.m1-todo-cards{grid-template-columns:1fr}.m1-personal-table :is(th,td){padding-inline:8px}.m1-personal-table .support-avatar{display:none}.m1-recent-list>li{grid-template-columns:minmax(100px,1fr) minmax(100px,2fr)}.m1-recent-list>li>.rd-note{grid-column:1/-1}}
 
 /* 本人: avatar, name and qualification with the avatar action on one line; the invite code folds out of the same card. */
 .m1-identity{border-radius:var(--rd-radius-panel);background:var(--rd-panel)}

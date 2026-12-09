@@ -6,7 +6,7 @@
  */
 import { useId, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Bell, Clock, Cpu, FileText, Gift, Radio, Timer, UserRound, Users, Wallet } from "lucide-react";
-import { Explain, StatusTag } from "@/app/components/rd";
+import { Cell, Explain, Fold, SegmentBar, StatusTag, Table, Td, Th, Tr, type ChartSlot, type StateTone } from "@/app/components/rd";
 import { NOVA_TIME_UNITS, parseNovaDuration } from "@/lib/admin/nova-cadence";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import type { NovaChannelRuntimeSource, NovaOptionView, NovaSocialEventView, NovaTemplateView } from "@/lib/admin/i-client";
@@ -265,6 +265,216 @@ export const NO_SOURCE = "aiClient";
 export function orderDist<T extends { key: string }>(items: readonly T[]) {
   const rank = (key: string) => { const i = (DIST_ORDER as readonly string[]).indexOf(key); return i < 0 ? 99 : i; };
   return [...items].sort((a, b) => rank(a.key) - rank(b.key));
+}
+
+export interface I2DistItem {
+  key: string;
+  name: string;
+  pct: number;
+}
+
+export interface I2DistSegment {
+  key: string;
+  label: string;
+  value: number;
+  slot?: ChartSlot;
+  tone?: StateTone;
+  text: string;
+}
+
+export interface I2DistDetailRow {
+  key: string;
+  name: string;
+  pct: number;
+  noSource: boolean;
+  inOther: boolean;
+  slot?: ChartSlot;
+  tone?: StateTone;
+}
+
+/**
+ * 事件概率只读构成视图：
+ * - 只有一类为正时不画整条，只写一句结论加弱字次行，不再渲染图例；
+ * - 按全部正值类数决定是否折叠（≥ 4 类即归并，首层最多前 3 类加「其他」并给第二层全量明细，DP-64），正值的无数据源类（NO_SOURCE）先占一个具名位置；
+ * - 「其他」里只有一类时图例写「其他：{名字} {N}%」，多类写「其他 {N} 类 {N}%」；「其他」始终用 done 蓝灰（--rd-dev-other）与无数据源中性灰（--rd-soft-other）区分（VS-46）；
+ * - 0% 的类排到图例末尾（带 data-zero 弱字与灰点），不夹在有值的类中间，保留无数据源说明。
+ */
+export function buildI2DistView(items: readonly I2DistItem[]) {
+  const ordered = orderDist(items).map((item) => ({
+    key: item.key,
+    name: operatorCopyText(item.name),
+    pct: Number(item.pct),
+  }));
+  const positive = ordered.filter((item) => item.pct > 0);
+  const noSourceItem = ordered.find((item) => item.key === NO_SOURCE);
+  const sourcedPositive = ordered.filter((item) => item.key !== NO_SOURCE && item.pct > 0);
+  const noSourcePositive = (noSourceItem?.pct ?? 0) > 0;
+  const shouldTryFold = positive.length >= 4;
+  const keepSourcedCount = noSourcePositive ? 2 : 3;
+  const rankedSourced = [...sourcedPositive].sort((a, b) => b.pct - a.pct);
+  const keptSourced = shouldTryFold ? rankedSourced.slice(0, keepSourcedCount) : sourcedPositive;
+  const restSourced = shouldTryFold ? rankedSourced.slice(keepSourcedCount) : [];
+  const folded = shouldTryFold && restSourced.length >= 1;
+  const otherColor: { tone: StateTone } = { tone: "done" };
+  const zeroItems = ordered.filter((item) => item.pct <= 0);
+
+  if (positive.length === 1) {
+    const only = positive[0];
+    const sep = /^[A-Za-z0-9]/.test(only.name) ? " " : "";
+    const singleText = `事件概率全部是${sep}${only.name}`;
+    const zeroCount = Math.max(0, ordered.length - 1);
+    const singleSub = `其余 ${zeroCount} 类都是 0%${noSourceItem ? `，${noSourceItem.name}没有数据源` : ""}`;
+    return {
+      ordered,
+      folded: false,
+      keptCount: 1,
+      restCount: 0,
+      positiveCount: 1,
+      singleText,
+      singleSub,
+      segments: [] as I2DistSegment[],
+      rows: [] as I2DistDetailRow[],
+    };
+  }
+
+  if (folded) {
+    const restKeys = new Set(restSourced.map((item) => item.key));
+    const restPct = Number(restSourced.reduce((sum, item) => sum + item.pct, 0).toFixed(6));
+    const otherLabel = restSourced.length === 1 ? `其他：${restSourced[0].name}` : `其他 ${restSourced.length} 类`;
+    const segments: I2DistSegment[] = [
+      ...keptSourced.map((item) => ({
+        key: item.key,
+        label: item.name,
+        value: item.pct,
+        slot: DIST_SLOT[item.key] ?? ("other" as const),
+        text: `${item.name} ${item.pct}%`,
+      })),
+      {
+        key: "other",
+        label: otherLabel,
+        value: restPct,
+        ...otherColor,
+        text: `${otherLabel} ${restPct}%`,
+      },
+      ...(noSourceItem && noSourceItem.pct > 0
+        ? [{
+          key: noSourceItem.key,
+          label: noSourceItem.name,
+          value: noSourceItem.pct,
+          slot: DIST_SLOT[noSourceItem.key] ?? ("other" as const),
+          text: `${noSourceItem.name} ${noSourceItem.pct}%（没有数据源）`,
+        }]
+        : []),
+      ...zeroItems.map((item) => ({
+        key: item.key,
+        label: item.name,
+        value: item.pct,
+        slot: DIST_SLOT[item.key] ?? ("other" as const),
+        text: `${item.name} ${item.pct}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
+      })),
+    ];
+    const rows: I2DistDetailRow[] = ordered.map((item) => {
+      const inOther = restKeys.has(item.key);
+      return {
+        key: item.key,
+        name: item.name,
+        pct: item.pct,
+        noSource: item.key === NO_SOURCE,
+        inOther,
+        ...(inOther ? otherColor : { slot: DIST_SLOT[item.key] ?? ("other" as const) }),
+      };
+    });
+    return {
+      ordered,
+      folded: true,
+      keptCount: keptSourced.length,
+      restCount: restSourced.length,
+      positiveCount: positive.length,
+      singleText: null as string | null,
+      singleSub: null as string | null,
+      segments,
+      rows,
+    };
+  }
+
+  const orderedZeroLast = [...ordered.filter((item) => item.pct > 0), ...zeroItems];
+  const segments: I2DistSegment[] = orderedZeroLast.map((item) => ({
+    key: item.key,
+    label: item.name,
+    value: item.pct,
+    slot: DIST_SLOT[item.key] ?? ("other" as const),
+    text: `${item.name} ${item.pct}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
+  }));
+  return {
+    ordered,
+    folded: false,
+    keptCount: positive.length,
+    restCount: 0,
+    positiveCount: positive.length,
+    singleText: null as string | null,
+    singleSub: null as string | null,
+    segments,
+    rows: [] as I2DistDetailRow[],
+  };
+}
+
+/** 事件概率只读构成与第二层明细，真实页与开发样张共用。 */
+export function I2DistReadout({ items, label = "五类事件概率", notice, fold = true }: {
+  items: readonly I2DistItem[];
+  label?: string;
+  notice?: ReactNode;
+  fold?: boolean;
+}) {
+  const view = buildI2DistView(items);
+  return (
+    <div className="i2-dist">
+      {view.singleText
+        ? (
+          <div className="i2-dist-sole">
+            <p className="i2-dist-single">{view.singleText}</p>
+            {view.singleSub && <p className="i2-dist-single-sub">{view.singleSub}</p>}
+          </div>
+        )
+        : <SegmentBar label={label} segments={view.segments} />}
+      {notice}
+      {fold && view.folded && (
+        <div className="i2-dist-fold">
+          <Fold inset title="全部事件概率明细" summary={`共 ${view.rows.length} 类 · ${view.restCount} 类已折入「其他」`}>
+            <div className="rd-fold-flush">
+              <Table label="全部事件概率明细">
+                <thead>
+                  <tr><Th>事件类别</Th><Th align="right">概率</Th></tr>
+                </thead>
+                <tbody>
+                  {view.rows.map((row) => (
+                    <Tr key={row.key}>
+                      <Td>
+                        <span className="i2-dist-cell">
+                          <span className="rd-chart-swatch" data-slot={row.slot} data-tone={row.tone} data-zero={row.pct === 0 ? "" : undefined} aria-hidden />
+                          <Cell
+                            main={
+                              <span className="i2-dist-label">
+                                <span>{row.name}</span>
+                                {row.inOther && <span className="i2-dist-in-other">在「其他」里</span>}
+                              </span>
+                            }
+                            sub={row.noSource ? "没有数据源" : undefined}
+                          />
+                        </span>
+                      </Td>
+                      <Td align="right">
+                        <Cell num main={row.pct === 0 ? <span className="i2-dist-zero">0%</span> : `${row.pct}%`} />
+                      </Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            </div>
+          </Fold>
+        </div>
+      )}
+    </div>
+  );
 }
 
 /**

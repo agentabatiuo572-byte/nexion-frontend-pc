@@ -138,8 +138,9 @@ const STATE_NAME: Record<string, string> = {
   refunded: "已退款",
 };
 const OPEN_STATES = ["pending_lock", "active", "mature_unclaimed"];
-const DIST_TONE: Record<string, "role-other" | "progress" | "role-3" | "done"> = {
-  pending_lock: "role-other",
+const CLOSED_STATES = ["claimed", "early_withdrawn", "slashed", "refunded"];
+const DIST_TONE: Record<string, "role-2" | "progress" | "role-3"> = {
+  pending_lock: "role-2",
   active: "progress",
   mature_unclaimed: "role-3",
 };
@@ -982,6 +983,92 @@ function G7RepurchasePage() {
   function renderOrders() {
     const stats = overview?.stats;
     const reinvest = stats?.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
+    type StatusDistTone = "role-2" | "progress" | "role-3" | "done" | "role-other";
+    const statusRows = overview?.statusBreakdown ?? [];
+    const positiveStatuses = statusRows.filter((row) => row.count > 0);
+    const shouldTryFold = positiveStatuses.length >= 4;
+    // 取前三先保留未结束状态（OPEN_STATES 中有值的），不够三类再按单数补已结束的；
+    // 正值状态 ≥ 4 种时按 DP-64 始终归并「其他」并提供第二层全量明细；「其他」里只有一种时写「其他：{状态名}」，固定用 done 蓝灰（--rd-dev-other）。
+    const openPositive = OPEN_STATES
+      .map((key) => positiveStatuses.find((row) => row.status.toLowerCase() === key))
+      .filter((row): row is (typeof statusRows)[number] => Boolean(row));
+    const closedPositive = positiveStatuses.filter((row) => !OPEN_STATES.includes(row.status.toLowerCase()));
+    const closedRanked = [...closedPositive].sort((a, b) => b.count - a.count);
+    const keptClosedSelected = shouldTryFold ? closedRanked.slice(0, Math.max(0, 3 - openPositive.length)) : closedPositive;
+    const restStatuses = shouldTryFold ? closedRanked.slice(keptClosedSelected.length) : [];
+    const statusFolded = shouldTryFold && restStatuses.length >= 1;
+    const restKeys = new Set(statusFolded ? restStatuses.map((row) => row.status.toLowerCase()) : []);
+    // 单独成段的已结束状态按固定状态顺序排列并交替 done / role-other，不随单数排名换位或换色；
+    // 折叠时末尾紧邻「其他」（done），令最后一段已结束取 role-other 避免相邻同灰（VS-46）。
+    const rowOrder = new Map(statusRows.map((row, index) => [row.status.toLowerCase(), index]));
+    const closedOrder = (status: string) => {
+      const key = status.toLowerCase();
+      const idx = CLOSED_STATES.indexOf(key);
+      return idx >= 0 ? idx : 100 + (rowOrder.get(key) ?? 99);
+    };
+    const standaloneClosed = [...(statusFolded ? keptClosedSelected : closedPositive)]
+      .sort((a, b) => closedOrder(a.status) - closedOrder(b.status));
+    const keptStatuses = statusFolded ? [...openPositive, ...standaloneClosed] : positiveStatuses;
+    const closedToneAt = (index: number): StatusDistTone => (
+      statusFolded
+        ? ((standaloneClosed.length - 1 - index) % 2 === 0 ? "role-other" : "done")
+        : (index % 2 === 0 ? "done" : "role-other")
+    );
+    const toneByStatus = new Map<string, StatusDistTone>();
+    for (const row of openPositive) {
+      const key = row.status.toLowerCase();
+      toneByStatus.set(key, DIST_TONE[key] ?? "role-other");
+    }
+    standaloneClosed.forEach((row, index) => {
+      toneByStatus.set(row.status.toLowerCase(), closedToneAt(index));
+    });
+    const toneForStatus = (status: string): StatusDistTone => {
+      const key = status.toLowerCase();
+      if (restKeys.has(key)) return "done";
+      const mapped = toneByStatus.get(key);
+      if (mapped) return mapped;
+      return OPEN_STATES.includes(key) ? DIST_TONE[key] ?? "role-other" : "role-other";
+    };
+    const swatchAttrs = (tone: StatusDistTone) => (
+      tone === "role-2" ? { "data-slot": "2" as const }
+        : tone === "role-3" ? { "data-slot": "3" as const }
+          : tone === "role-other" ? { "data-slot": "other" as const }
+            : { "data-tone": tone }
+    );
+    const statusSegments = statusFolded
+      ? (() => {
+        const restCount = restStatuses.reduce((sum, row) => sum + row.count, 0);
+        const restMicros = restStatuses.map((row) => micros(row.principalUsd));
+        const restPrincipal = restMicros.every((m): m is bigint => m !== undefined)
+          ? fromMicros(restMicros.reduce((sum, m) => sum + m, BigInt(0)))
+          : amount(restStatuses.reduce((sum, row) => sum + (Number(row.principalUsd) || 0), 0));
+        const otherLabel = restStatuses.length === 1
+          ? `其他：${STATE_NAME[restStatuses[0].status.toLowerCase()] ?? operatorCopyText(restStatuses[0].label)}`
+          : `其他 ${restStatuses.length} 种`;
+        return [
+          ...keptStatuses.map((row) => ({
+            key: row.status,
+            label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
+            value: row.count,
+            text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
+            tone: toneForStatus(row.status),
+          })),
+          {
+            key: "other",
+            label: otherLabel,
+            value: restCount,
+            text: `${fmtCount(restCount)} 单 · ${restPrincipal} USDT`,
+            tone: "done" as const,
+          },
+        ];
+      })()
+      : statusRows.map((row) => ({
+        key: row.status,
+        label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
+        value: row.count,
+        text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
+        tone: toneForStatus(row.status),
+      }));
     return (
       <Panel title="锁定计划订单"
         sub={ordersLoading || ordersError ? undefined : `已显示 ${fmtCount(orders.length)} 单${hasMore ? " · 还有更早的" : ""} · 时间为${businessZone().label}`}
@@ -992,18 +1079,47 @@ function G7RepurchasePage() {
         </>}>
         {overview && <div className="g7x-orders-head">
           <StatusDistributionBar label="订单状态分布（全部历史，单数和本金）"
-            segments={overview.statusBreakdown.map((row) => ({
-              key: row.status,
-              label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
-              value: row.count,
-              text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
-              // 已结束的几种状态按条上实际画出的顺序交替两档灰，相邻的段不同色（VS-46）。
-              tone: OPEN_STATES.includes(row.status.toLowerCase()) ? DIST_TONE[row.status.toLowerCase()] ?? "role-other"
-                : overview.statusBreakdown.filter((item) => item.count > 0 && !OPEN_STATES.includes(item.status.toLowerCase())).indexOf(row) % 2 ? "role-other" : "done",
-            }))}
+            segments={statusSegments}
             emptyText="还没有锁定计划订单" />
           <span className="g7x-relock">再次锁定率<Explain label="再次锁定率怎么算" content={overview.stats.reinvestRateAvailable ? "到期后再次参与锁定计划的比例。" : "这项数据现在没有，不代表没人再次锁定。"} /><b data-empty={overview.stats.reinvestRateAvailable ? undefined : ""}>{reinvest}</b></span>
         </div>}
+        {overview && statusFolded && (
+          <div className="g7x-status-fold">
+            <Fold inset title="全部状态分布" summary={`共 ${fmtCount(statusRows.length)} 种状态 · ${fmtCount(restStatuses.length)} 种已折入「其他」`}>
+              <div className="rd-fold-flush">
+                <Table label="全部订单状态分布（单数和本金）">
+                  <thead>
+                    <tr><Th>状态</Th><Th align="right">订单数（单）</Th><Th align="right">本金（USDT）</Th></tr>
+                  </thead>
+                  <tbody>
+                    {statusRows.map((row) => {
+                      const key = row.status.toLowerCase();
+                      const inOther = restKeys.has(key);
+                      const tone = toneForStatus(row.status);
+                      return (
+                        <tr key={row.status}>
+                          <Td>
+                            <Cell main={
+                              <span className="g7x-status-name">
+                                <span className="rd-chart-swatch" {...swatchAttrs(tone)} data-zero={row.count === 0 ? "" : undefined} aria-hidden />
+                                <span>{STATE_NAME[key] ?? operatorCopyText(row.label)}</span>
+                                {inOther && <span className="g7x-status-in-other">在「其他」里</span>}
+                              </span>
+                            } />
+                          </Td>
+                          <Td align="right">
+                            <Cell num main={row.count === 0 ? <span className="g7x-zero">{fmtCount(row.count)}</span> : fmtCount(row.count)} />
+                          </Td>
+                          <Td align="right"><Cell num main={<span className={Number(row.principalUsd) === 0 ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{amount(row.principalUsd)}</span>} /></Td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              </div>
+            </Fold>
+          </div>
+        )}
         {ordersLoading ? <BlockState state="loading" compact title="正在加载锁定计划订单…" />
           : ordersError ? <BlockState state="error" compact title="锁定计划订单加载失败"
               detail={ordersError} onRetry={() => void reloadOrders()} />

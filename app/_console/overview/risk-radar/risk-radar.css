@@ -399,14 +399,6 @@
   cursor: progress;
 }
 
-@media (max-width: 1280px) {
-  .radarpage .b5-signals:not([data-blocked]) :is(th, td):nth-child(4),
-  .radarpage .b5-signals[data-blocked] :is(th, td):nth-child(5) {
-    width: 132px;
-    white-space: normal;
-  }
-}
-
 @media (max-width: 720px) {
   .radarpage .b5-quiet-list { grid-template-columns: minmax(0, 1fr); }
 }

@@ -591,6 +591,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f3-page .f3-pair-tick { fill: var(--rd-text-3); }
 .f3-page .f3-pair-axis { width: 2px; height: 16px; background: var(--rd-chart-axis); }
 .f3-page .f3-pair-missing { text-align: center; color: var(--rd-text-3); }
+.f3-page .f3-pair-zero { grid-column: 1 / -1; text-align: center; color: var(--rd-ink-zero); font-variant-numeric: tabular-nums; }
 .f3-page .f3-dates-note { margin: 8px 0 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .f3-page .f3-dates { table-layout: fixed; }
 .f3-page .f3-blocked { table-layout: fixed; }

@@ -232,6 +232,7 @@ function L7CardsGrid({
               { key: "android", label: "Android", value: totals.h5Clicks.android, color: L7_SLOT.android },
               { key: "official", label: "去官网", value: totals.h5Clicks.official, color: L7_SLOT.official },
             ]}
+            singleCategoryText={(seg) => (seg.key === "official" ? "本期 H5 下载点击全部是去官网" : `本期 H5 下载点击全部是 ${seg.label}`)}
           />
         )}
         <L7LineChart
@@ -319,6 +320,7 @@ function L7CardsGrid({
                   { key: "android", label: "Android", value: totals.websiteClicks.android, color: L7_SLOT.android },
                   { key: "webApp", label: "Web App", value: totals.websiteClicks.webApp, color: L7_SLOT.webApp },
                 ]}
+                singleCategoryText={(seg) => `本期官网下载点击全部是 ${seg.label}`}
               />
             )}
             <L7LineChart
@@ -375,6 +377,7 @@ function L7CardsGrid({
               { key: "ios", label: "iOS", value: totals.firstOpens.ios, color: L7_SLOT.ios },
               { key: "android", label: "Android", value: totals.firstOpens.android, color: L7_SLOT.android },
             ]}
+            singleCategoryText={(seg) => `本期 App 首次打开全部是 ${seg.label}`}
           />
         )}
         <L7LineChart

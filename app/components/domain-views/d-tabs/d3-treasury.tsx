@@ -682,7 +682,7 @@ export function D3Treasury() {
   const dataBlocked = !main ? "资金数据没读到，刷新后再试" : loading ? "正在刷新，稍等" : undefined;
   const exportBlocked = (kind: ExportKind) => (unknownCommands.exports.some((record) => record.exportKind === kind) ? "上次导出结果未知，先到页面上方查询原操作" : dataBlocked);
   const mainFailed = canReadMain && !main && !loading;
-  // 读取失败只在页签上方写一条，带重新加载（VS-107）。
+  // 读取失败只在页签上方写一条，带重试（ST-35）。
   const mainState = loading && !main ? <BlockState state="loading" title="正在加载资金数据…" /> : null;
   const tier = main?.reserve.waterLevel.tier;
   const fundAlarm = tier === "DANGER" || tier === "WARNING";
@@ -797,7 +797,7 @@ export function D3Treasury() {
       {main?.liabilities.totalUsdt === null && <Notice tone="warn">UVT 没有有效价格，应付款总额暂时无法估值；导出的 CSV 里这些金额和占比留空并标明无法估值，不能当完整总额用。</Notice>}
       {fundAlarm && fundConclusion}
       {mainFailed && (
-        <Notice tone="warn" title="资金状态：暂时无法判断" action={<Button size="sm" onClick={reloadAll}>重新加载</Button>}>
+        <Notice tone="warn" title="资金状态：暂时无法判断" action={<Button size="sm" onClick={reloadAll}>重试</Button>}>
           加载失败，已暂停显示旧数据。{mainError || "数据不完整。"}
         </Notice>
       )}

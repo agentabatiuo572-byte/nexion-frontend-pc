@@ -212,10 +212,10 @@
 .l3-page .l3-groups li { display: grid; grid-template-columns: 112px minmax(96px, 1fr) max-content; align-items: center; gap: var(--rd-space-3); }
 .l3-page .l3-groups-label { display: flex; flex-direction: column; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .l3-page .l3-groups-label small { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-.l3-page .l3-groups-track { display: block; height: 6px; min-width: 0; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); overflow: hidden; }
-.l3-page .l3-groups-bar { display: flex; gap: 2px; height: 100%; overflow: hidden; border-radius: var(--rd-r-pill); }
+.l3-page .l3-groups-track { display: block; height: 6px; min-width: 0; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); }
+.l3-page .l3-groups-bar { display: flex; gap: 2px; height: 100%; min-width: fit-content; max-width: 100%; border-radius: var(--rd-r-pill); }
 .l3-page .l3-groups-bar i {
-  display: block; min-width: 2px; border-radius: 2px;
+  display: block; flex: 1 1 0; min-width: 4px; border-radius: 2px;
   --rd-hue: var(--slot);
   --rd-soft-start: var(--rd-soft-seg-from);
   --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-surface));

@@ -95,8 +95,13 @@ export function F3RuleFlow({ rule, next, changed, capAction, compact }: {
  * A、B 两组对比条：A 从中线往左，B 往右，同一个刻度；较小一组实色，较大一组超出较小一组的部分是浅色，
  * 就是这一期没匹配上的；门槛画成两边的刻线。看它能判断：哪边小、差多少、两组过没过门槛。
  */
-export function F3PairBar({ a, b, max, threshold, label }: { a: number; b: number; max: number; threshold: number | null; label: string }) {
+export function F3PairBar({ a, b, max, threshold, label, exact = false }: { a: number; b: number; max: number; threshold: number | null; label: string; exact?: boolean }) {
   const uid = useId().replace(/:/g, "");
+  if (a <= 0 && b <= 0) {
+    return exact
+      ? <span className="f3-pair-zero">两组订单额都是 0</span>
+      : <span className="f3-pair-missing" title="这条记录只有取整后的整数，精确金额未知">—</span>;
+  }
   const scale = Math.max(max, a, b, threshold ?? 0, 1);
   const matched = Math.min(a, b);
   const pct = (value: number) => Math.min(100, (value / scale) * 100);
