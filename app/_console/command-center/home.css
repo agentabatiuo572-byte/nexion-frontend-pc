@@ -147,6 +147,7 @@ a.hm-brief:hover .hm-b-cta { background: var(--rd-cta-hover); }
 .hm-ro-pill { display: inline-flex; align-items: center; height: 18px; padding: 0 5px; border-radius: 4px; background: var(--rd-surface-subtle); color: var(--rd-ink-3); font-size: var(--rd-text-axis); font-weight: 600; }
 .hm-ro-r { flex: none; color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
 .hm-ro-r[data-tone] { font-size: var(--rd-text-axis); font-weight: 700; }
+.hm-ro-hint { font-size: var(--rd-text-aux); }  /* 操作说明按首页例外用 13px（VS-51），读数保持紧凑 */
 .hm-ro-r[data-tone="pos"] { color: var(--rd-emerald); }
 .hm-ro-r[data-tone="neg"] { color: var(--rd-rose); }
 .hm-ch-svg { display: block; overflow: visible; }

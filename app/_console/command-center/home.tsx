@@ -556,7 +556,7 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
         ) : (
           <>
             <span className="hm-ro-l">{range}<span className="hm-ro-pill">每天净入金</span></span>
-            <span className="hm-ro-r">悬停柱子看当天</span>
+            <span className="hm-ro-r hm-ro-hint">悬停柱子看当天</span>
           </>
         )}
       </span>
