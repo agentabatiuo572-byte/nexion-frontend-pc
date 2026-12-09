@@ -8,7 +8,7 @@
  */
 import "./overview/b-domain.css";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Button, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
@@ -42,7 +42,7 @@ import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatus
 import { homeBusinessData } from "./command-center/home-business-data";
 import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "./command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "./command-center/home-links";
-import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold } from "./command-center/folds";
+import { availableGates, FlowFold, FundFold, FunnelFold, HomeRiskLink, KpiFold, pressureLevel, RiskFold } from "./command-center/folds";
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
@@ -250,15 +250,6 @@ export default function CommandCenter() {
   const fundAlert = level !== "ok";
 
   const foldsRef = useRef<HTMLDivElement>(null);
-  const scrollToRisk = (event: MouseEvent<HTMLAnchorElement>) => {
-    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
-    const risk = foldsRef.current?.querySelector<HTMLElement>('[data-fold="risk"]');
-    if (!risk) return;
-    event.preventDefault();
-    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#b0-risk`);
-    risk.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    risk.querySelector<HTMLElement>("[data-section-focus]")?.focus({ preventScroll: true });
-  };
 
   // 没有到期时后端给占位值 999，不能直接显示；有到期时天数可以比 999 大。
   const noDue = water?.dailyAverageDueUsdt === 0;
@@ -305,9 +296,7 @@ export default function CommandCenter() {
     retryBDomain();
     if (reserve.error) reserve.reload();
   };
-  const riskAction = sentence.aboutRisk
-    ? <a className="rd-btn" data-variant="secondary" data-size="md" href="#b0-risk" onClick={scrollToRisk}><span className="rd-btn-face">查看风险与开关</span></a>
-    : undefined;
+  const riskAction = sentence.aboutRisk ? <HomeRiskLink foldsRef={foldsRef} /> : undefined;
   const briefAction = sentence.fundFailed
     ? <><Button loading={bDomain.loading || reserve.loading} onClick={retryFund}>重试</Button>{riskAction}</>
     : sentence.aboutSwitch && reach("/emergency/kill-switch")
