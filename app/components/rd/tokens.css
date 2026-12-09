@@ -45,6 +45,7 @@
   --rd-emerald: #34D399; --rd-emerald-bar: #10B981; --rd-emerald-bar-soft: #065F46; --rd-emerald-soft: rgba(52, 211, 153, .13); --rd-emerald-border: rgba(52, 211, 153, .28);
   --rd-rose: #FDA4AF; --rd-rose-bar: #F43F5E; --rd-rose-bar-soft: #9F1239; --rd-rose-soft: rgba(251, 113, 133, .11); --rd-rose-border: rgba(251, 113, 133, .30);
   --rd-amber: #FBBF24; --rd-amber-bar: #F59E0B; --rd-amber-deep: #FDE68A; --rd-amber-soft: rgba(251, 191, 36, .075); --rd-amber-border: rgba(251, 191, 36, .26);
+  --rd-amber-dot: var(--rd-amber-bar); /* 状态色点和段末：对子格底 ≥3:1（VS-05） */
   --rd-dev-other: #7985A0;
   --rd-bar-pos: #065F46; --rd-bar-pos-hi: #10B981; --rd-bar-neg: #9F1239; --rd-bar-neg-hi: #F43F5E;
   --rd-chart-col-hi: rgba(255, 255, 255, .035);
@@ -239,6 +240,7 @@
   --rd-emerald: #047857; --rd-emerald-bar: #059669; --rd-emerald-bar-soft: #6EE7B7; --rd-emerald-soft: #ECFDF5; --rd-emerald-border: #A7F3D0;
   --rd-rose: #BE123C; --rd-rose-bar: #E11D48; --rd-rose-bar-soft: #FDA4AF; --rd-rose-soft: #FFF1F2; --rd-rose-border: #FECDD3;
   --rd-amber: #B45309; --rd-amber-bar: #D97706; --rd-amber-deep: #78350F; --rd-amber-soft: #FFFBEB; --rd-amber-border: #FDE68A;
+  --rd-amber-dot: #D07005; /* 状态色点和段末：对子格底 #F5F6F2 3.22:1（VS-05），#D97706 只有 2.94:1 */
   --rd-dev-other: #607690;
   --rd-bar-pos: #6EE7B7; --rd-bar-pos-hi: #059669; --rd-bar-neg: #FDA4AF; --rd-bar-neg-hi: #E11D48;
   --rd-chart-col-hi: rgba(18, 20, 23, .025);

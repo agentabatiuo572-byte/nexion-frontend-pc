@@ -151,10 +151,10 @@ a.hm-brief:hover .hm-b-cta { background: var(--rd-cta-hover); }
 .hm-ro-r[data-tone="neg"] { color: var(--rd-rose); }
 .hm-ch-svg { display: block; overflow: visible; }
 .hm-ch-col { fill: var(--rd-chart-col-hi); }
-/* 柱宽按格宽的 34%，夹在 10–14px（VS-46 默认 14px）；高亮列 = 柱宽 + 18。x、width 属性是不支持 CSS 几何属性时的退路。 */
-.hm-ch-svg { --hm-bw: clamp(10px, 4.57%, 14px); }
+/* 柱宽按格宽的 34%，夹在 10–14px（VS-46 默认 14px）；高亮列 = 柱宽 + 18，至少 38px，盖得住横轴「MM-DD」。x、width 属性是不支持 CSS 几何属性时的退路。 */
+.hm-ch-svg { --hm-bw: clamp(10px, 4.57%, 14px); --hm-colw: max(calc(var(--hm-bw) + 18px), 38px); }
 .hm-ch-bar { x: calc(var(--hm-cx) - var(--hm-bw) / 2); width: var(--hm-bw); }
-.hm-ch-col { x: calc(var(--hm-cx) - var(--hm-bw) / 2 - 9px); width: calc(var(--hm-bw) + 18px); }
+.hm-ch-col { x: calc(var(--hm-cx) - var(--hm-colw) / 2); width: var(--hm-colw); }
 @container hmchart (max-width: 332px) { .hm-ch-mm { display: none; } }
 .hm-ch-zero { stroke: var(--rd-chart-axis); stroke-width: 1; }  /* 坐标轴用实线（VS-46） */
 .hm-ch-tick, .hm-ch-x { font-family: var(--rd-font); font-size: var(--hm-fs-axis); font-variant-numeric: tabular-nums; fill: var(--rd-ink-3); }
@@ -308,13 +308,11 @@ a.hm-dev-hero:hover .hm-lab { text-decoration: underline; text-underline-offset:
 .hm-segbar > i:last-child { border-radius: 3px 999px 999px 3px; }
 .hm-segbar > i:only-child { border-radius: 999px; }
 .hm-segbar > i[data-c="run"] { --rd-hue: var(--rd-emerald-bar); }
-.hm-page { --hm-wait: var(--rd-amber-bar); }
-[data-theme="light"] .hm-page { --hm-wait: #D07005; }  /* 浅色「等待启动」点对卡底 3.22:1（VS-05 ≥3:1），段末同色 */
-.hm-segbar > i[data-c="wait"] { --rd-hue: var(--hm-wait); }
+.hm-segbar > i[data-c="wait"] { --rd-hue: var(--rd-amber-dot); }
 .hm-segbar > i[data-c="stop"] { --rd-hue: var(--rd-dev-other); }
 .hm-segbar > i[data-c="other"] { --rd-hue: var(--rd-soft-other); }
 .hm-dot[data-c="run"] { background: var(--rd-emerald-bar); }
-.hm-dot[data-c="wait"] { background: var(--hm-wait); }
+.hm-dot[data-c="wait"] { background: var(--rd-amber-dot); }
 .hm-dot[data-c="stop"] { background: var(--rd-dev-other); }
 .hm-dot[data-c="other"] { background: var(--rd-soft-other); }
 .hm-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: auto; }

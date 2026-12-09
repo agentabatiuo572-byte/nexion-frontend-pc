@@ -499,7 +499,7 @@ const SLOT = PLOT_W / 7;
 
 /**
  * 近 7 天净入金：SVG 双向零轴柱图，正负同一刻度，柱高按原值比例（DP-63）。只画有数且不为 0 的日子（ST-64），日期标签只写有数据的日子。
- * 横向位置用百分比，随宽度伸缩、换主题不用重画；柱宽和高亮列在 CSS 里按格宽封顶（柱 ≤36px，高亮 = 柱宽 + 12，v3.1 稿）。
+ * 横向位置用百分比，随宽度伸缩、换主题不用重画；柱宽和高亮列在 CSS 里按格宽封顶（柱 ≤14px，高亮 = 柱宽 + 18、至少 38px）。
  * 悬停某一格，读数栏写那天的全值。
  */
 function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "trend" | "trendRange" | "asOfClock">) {
