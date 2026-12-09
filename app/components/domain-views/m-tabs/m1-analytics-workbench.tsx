@@ -886,7 +886,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const liveRefresh = Promise.allSettled([ctx.refreshLiveSource("conversations"), ctx.refreshLiveSource("roster")]);
     if (todoActive) {
       // Release the snapshot and advance the query revision in the same render.
-      void liveRefresh.then(() => {
+      // The conversation scope read has no deadline of its own: wait at most 8 s, like the conversation request.
+      void Promise.race([liveRefresh, new Promise(resolve => window.setTimeout(resolve, 8000))]).then(() => {
         setTodoRefreshSnapshot(undefined);
         setTodoRevision(revision => revision + 1);
         window.dispatchEvent(new Event("support-todo-changed"));
