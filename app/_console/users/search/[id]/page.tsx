@@ -984,7 +984,7 @@ export default function UserDetailPage() {
   const [sessionPage, setSessionPage] = useState(1);
   const [sessionStatusFilter, setSessionStatusFilter] = useState<SessionStatusFilter>("ALL");
   const [loginListChoice, setLoginListChoice] = useState<{ key: string; view: LoginListView }>({ key: "", view: "devices" });
-  const loginListView: LoginListView = loginListChoice.key === readKey ? loginListChoice.view : "devices";
+  const chosenLoginListView = loginListChoice.key === readKey ? loginListChoice.view : undefined;
   const { pageNum: loginDevicesPage, pageSize: loginDevicesPageSize } = loginDevicesPagination(searchParams);
   const [earningsPage, setEarningsPage] = useState(1);
   const [earningsPageSize, setEarningsPageSize] = useState(20);
@@ -2118,7 +2118,7 @@ export default function UserDetailPage() {
       paymentSecurity.state === "failed" && "支付安全暂时无法确认",
       paymentFailed && "支付方式加载失败",
       !paymentError && revokeFailed && "撤销状态加载失败",
-      onlineCountFailed && securityRisk,
+      securityRisk,
       onlineCountFailed && onlineSummary.text,
     ])
     : securityAlert
@@ -2607,7 +2607,8 @@ export default function UserDetailPage() {
                     <AcquisitionBlock status={acquisitionStatus} acquisition={acquisitionData} onRetry={() => void retryLoginSecurity()} retrying={loading || loginSecurityRetrying} />
                     {showLoginDevicesBlock ? (
                       <LoginDevicesBlock
-                        view={loginListView}
+                        // 登录记录没读到（B271）且没手动切过时，默认停在登录记录，让失败卡一打开就看得到。
+                        view={chosenLoginListView ?? (sessionsFailed ? "sessions" : "devices")}
                         onViewChange={selectLoginListView}
                         state={loginDevices.state}
                         onPage={(page) => changeLoginDevicesPage(page, loginDevicesPageSize)}
