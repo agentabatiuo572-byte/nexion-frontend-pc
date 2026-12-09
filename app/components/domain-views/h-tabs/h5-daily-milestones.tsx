@@ -1033,11 +1033,20 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
             <div className="h5-lucky">
               <span className="h5-lucky-title">每次签到抽倍率</span>
               {luckyValid && plainChance !== null
-                ? <SegmentBar label="每次签到抽中各倍率的机会" segments={[
-                  { key: "x1", label: "不加倍", value: plainChance, slot: "other", text: `不加倍 ${plainChance}%` },
-                  { key: "x15", label: "1.5 倍", value: p15Number, slot: 2, text: `1.5 倍 ${p15!.cur}%` },
-                  { key: "x2", label: "2 倍", value: p2Number, slot: 4, text: `2 倍 ${p2!.cur}%` },
-                ]} />
+                ? (() => {
+                  const luckySegments = [
+                    { key: "x1", label: "不加倍", value: plainChance, slot: "other" as const, text: `不加倍 ${plainChance}%` },
+                    { key: "x15", label: "1.5 倍", value: p15Number, slot: 2 as const, text: `1.5 倍 ${p15!.cur}%` },
+                    { key: "x2", label: "2 倍", value: p2Number, slot: 4 as const, text: `2 倍 ${p2!.cur}%` },
+                  ];
+                  const positiveLucky = luckySegments.filter((segment) => segment.value > 0);
+                  if (positiveLucky.length === 1) {
+                    const only = positiveLucky[0];
+                    const sep = /^[A-Za-z0-9]/.test(only.label) ? " " : "";
+                    return <p className="rd-dist-sole">{`幸运倍率全部是${sep}${only.label}`}</p>;
+                  }
+                  return <SegmentBar label="每次签到抽中各倍率的机会" segments={luckySegments} />;
+                })()
                 : <p className="h5-note">{p15 && p2 ? "两档概率读不出或合计超过 100%，不画；到「签到规则」核对。" : "没有读到幸运倍率的设置。"}</p>}
             </div>
             {legacyCount > 0 && <Notice tone="warn" actionBelow action={<Button size="sm" variant="ghost" onClick={() => openTab("streak")}>去连签奖励修改</Button>}>

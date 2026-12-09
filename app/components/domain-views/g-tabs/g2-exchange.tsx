@@ -1245,15 +1245,9 @@ function G2ExchangePage() {
         风险披露闸门已阻断兑换</Conclusion>
     : stats.queueDepth > 0
       ? <Conclusion state="warn" icon={ListOrdered}
-          hint={canProcessBatch ? "排队的单不会自动成交，在下面「排队中的兑换」点「处理排队」。" : "排队的单不会自动成交，请有处理权限的同事处理。"}
-          explain={<>
-            <p>排队数是所有还在排队的单，不限哪天创建。没有定时处理，由运营确认后成交，到账时间以实际处理为准。</p>
-          </>}>
+          hint={canProcessBatch ? "排队的单不会自动成交，在下面「排队中的兑换」点「处理排队」。" : "排队的单不会自动成交，请有处理权限的同事处理。"}>
           兑换开着，有 {fmtCount(stats.queueDepth)} 单在排队等处理</Conclusion>
-      : <Conclusion state="neutral" icon={ArrowLeftRight}
-          explain={<>
-            <p>只说开关和队列：兑换开着、没有排队的单。今天的额度用量和拦截在下面。</p>
-          </>}>
+      : <Conclusion state="neutral" icon={ArrowLeftRight}>
           兑换开着，队列是空的{totalGate > 0 ? `，今天拦下 ${fmtCount(totalGate)} 次` : ""}</Conclusion>;
 
   const capRows = PARAM_ORDER.map((key) => caps.find((cap) => cap.key === key)).filter((cap): cap is G2Cap => !!cap)
@@ -1363,12 +1357,6 @@ function G2ExchangePage() {
           tone: switchUnread ? "neutral" : swap.emergencyPaused ? "warn" : "ok",
           value: switchUnread === "absent" ? "—" : switchUnread === "missing" ? "未配置" : switchUnread === "invalid" ? "设置有误" : !swap.emergencyPaused ? "开着" : "已暂停",
           sub: switchUnread === "absent" ? "这页读不到" : switchUnread ? "按关闭处理" : swap.emergencyPaused ? "新发起的兑换会被拒绝" : disclosureBlocked ? "兑换被风险披露闸门挡住" : "用户可以发起兑换",
-          explain: {
-            label: "兑换开关的口径",
-            content: switchUnread === "absent" ? "这次没读到兑换开关的状态，到「紧急停用开关」看。"
-              : switchUnread ? "「紧急停用开关」里的兑换开关读不出开或关，兑换按关闭处理。"
-              : "和「紧急停用开关」里的兑换开关是同一个。",
-          },
         },
         {
           key: "queue",
@@ -1377,8 +1365,7 @@ function G2ExchangePage() {
           tone: stats.queueDepth > 0 ? "warn" : "neutral",
           value: fmtCount(stats.queueDepth),
           unit: "单",
-          sub: stats.queueDepth > queue.length ? `列表显示最近 ${fmtCount(queue.length)} 单` : stats.queueDepth > 0 ? `合计 ${fromMicros(queueTotalMicros)} USDT` : undefined,
-          explain: { label: "排队中的口径", content: "所有还在排队的单，不限哪天创建。排队的单不会自动成交，由运营在这页点「处理排队」，到账时间以实际处理为准。" },
+          sub: stats.queueDepth > queue.length ? `列表显示最近 ${fmtCount(queue.length)} 单 · 不限日期` : stats.queueDepth > 0 ? `合计 ${fromMicros(queueTotalMicros)} USDT · 不限日期` : "不限日期，需手动处理",
         },
         {
           key: "gates",
@@ -1387,7 +1374,6 @@ function G2ExchangePage() {
           value: fmtCount(totalGate),
           unit: "次",
           sub: `个人 ${fmtCount(stats.gateUser)} · 平台 ${fmtCount(stats.gatePlatform)} · 地区 ${fmtCount(stats.gateGeo)}`,
-          explain: { label: "今日拦截的口径", content: "今天创建、现在是三种拦截状态的兑换单数之和；按系统业务日算，不按你电脑的时区。" },
         },
         {
           key: "volume",
@@ -1395,14 +1381,20 @@ function G2ExchangePage() {
           dot: "neutral",
           value: amount(stats.todayUsd),
           unit: "USDT",
-          explain: { label: "今日兑换成交的口径", content: "今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。" },
+          explain: {
+            label: "摘要数据的口径",
+            content: <>
+              <p>今日拦截和今日兑换成交按系统业务日统计（不按电脑时区）；排队中不限创建日期，不会自动成交。</p>
+              <p>今日兑换成交是今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。</p>
+              <p>兑换开关和「紧急停用开关」里的兑换开关是同一个。</p>
+            </>,
+          },
         },
       ]} />
 
       <div className="rd-split" data-even="">
         <Panel title="今天的额度"
           explain={<>
-            <p>看条：平台今天的额度用了多少、还剩多少。用完后，超出的兑换按「超额度处置策略」排队等运营处理，或直接拒绝。</p>
             <p>用量是今天已完成兑换的 USDT 金额（UVT 换 USDT 按到手金额，USDT 换 UVT 按用户付出金额），占比由系统算；放行每一笔时按系统记的已用量判断。</p>
             <p>单用户日额度按人算，系统没给每个人用了多少，所以这里不画条；看今天有多少次因为个人额度被拦。</p>
           </>}>
@@ -1421,6 +1413,7 @@ function G2ExchangePage() {
             <dl className="g2x-quota-nums">
               <div><dt>日额度</dt><dd>{platformCap ? paramValueText("platformDailyCap", platformCap.value) : "—"}</dd></div>
               <div><dt>还剩</dt><dd>{leftMicros === undefined ? "—" : leftMicros < BigInt(0) ? "0 USDT" : `${fromMicros(leftMicros)} USDT`}</dd></div>
+              <div><dt>用完后</dt><dd>{queueModeNow === "QUEUE" ? "超额可排队，其余拒绝" : queueModeNow === "REJECT" ? "超额直接拒绝" : "按超额度处置策略"}</dd></div>
             </dl>
           </div>
           <div className="g2x-quota g2x-quota-user">
