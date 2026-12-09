@@ -443,7 +443,7 @@ export function pressureLevel(ledger: BLedger | null, risk: BRiskRadar | null) {
   return { flow, backlog, worst: flow === "danger" || backlog === "danger" ? "danger" : flow === "warn" || backlog === "warn" ? "warn" : "ok" } as const;
 }
 
-export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach, linkInBrief }: {
+export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach, linkInBrief, closedFallbackKeys }: {
   ledger: BLedger | null;
   risk: BRiskRadar | null;
   error: string | null;
@@ -453,17 +453,19 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
   reach: Reach;
   /** 结论横幅已经给了去开关页的入口。 */
   linkInBrief?: boolean;
+  closedFallbackKeys?: readonly string[];
 }) {
   const gates = risk ? availableGates(risk) : [];
-  const closed = gates.filter((gate) => !gate.on);
+  const closed = risk ? gates.filter((gate) => !gate.on)
+    : (closedFallbackKeys ?? []).map((dom) => ({ dom, nm: GATE_NAMES[dom] ?? dom, unset: undefined }));
   const canSwitch = !linkInBrief && reach("/emergency/kill-switch");
   const pressure = pressureLevel(ledger, risk);
   const bankRunPct = ledger?.reserveUsd === 0 ? null : risk?.bankRunRatio ?? null;
   const alertTone = pressure.worst === "danger" ? "danger" : "warn";
-  const cardAlert = !error && ledger && risk && (alert || closed.length > 0 || pressure.worst !== "ok") ? alertTone : undefined;
+  const cardAlert = closed.length > 0 || (!error && ledger && risk && (alert || pressure.worst !== "ok")) ? alertTone : undefined;
 
   const summary: ReactNode = error ? null
-    : !ledger || !risk ? "正在加载…"
+    : !ledger || !risk ? closed.length ? null : "正在加载…"
       : (
         <>
           {pressure.worst !== "ok" && (
@@ -556,38 +558,40 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
       {error ? (
         <div className="fc-stack">
           <BlockState retryKey="fold-risk" compact state="error" title="风险数据加载失败" detail={error} onRetry={onRetry} retrying={retrying} />
-          {canSwitch && <Link className="fc-weak-a" href="/emergency/kill-switch" prefetch={false}>查看或恢复业务开关<ChevronRight size={12} aria-hidden /></Link>}
+          {canSwitch && !closed.length && <Link className="fc-weak-a" href="/emergency/kill-switch" prefetch={false}>查看或恢复业务开关<ChevronRight size={12} aria-hidden /></Link>}
         </div>
-      ) : !ledger || !risk ? (
+      ) : (!ledger || !risk) && !closed.length ? (
         <div className="fc-stack">
           <BlockState compact state="loading" title="正在加载…" />
           {canSwitch && <Link className="fc-weak-a" href="/emergency/kill-switch" prefetch={false}>查看或恢复业务开关<ChevronRight size={12} aria-hidden /></Link>}
         </div>
-      ) : (
+      ) : null}
+      {closed.map((gate) => (
+        <div key={gate.dom} className="fc-gate">
+          <span className="fc-gate-l">
+            <b>{GATE_NAMES[gate.dom] ?? gate.nm}</b>
+            <StatusTag
+              tone="warn"
+              icon={XCircle}
+              explain={!risk
+                ? "这项业务没有开启。到「紧急停用开关」页查看原因。"
+                : gate.unset
+                  ? "这个开关当前没有有效配置，系统按关闭处理，用户现在用不了这项业务。要开放，到「紧急停用开关」页提交恢复审批。"
+                  : "有人关了这项业务，用户现在用不了。为什么关、怎么恢复，到「紧急停用开关」页看。"}
+            >
+              {risk ? "已关停" : "未开启"}
+            </StatusTag>
+            <span className="fc-gd">
+              {!risk ? "用户现在用不了" : gate.unset ? "未配置，按关闭处理，用户现在用不了" : "有人关了这项业务，用户现在用不了"}
+            </span>
+          </span>
+          {canSwitch && (
+            <Link className="fc-gate-a" href="/emergency/kill-switch" prefetch={false}>到紧急停用开关恢复</Link>
+          )}
+        </div>
+      ))}
+      {!error && ledger && risk && (
         <>
-          {closed.map((gate) => (
-            <div key={gate.dom} className="fc-gate">
-              <span className="fc-gate-l">
-                <b>{GATE_NAMES[gate.dom] ?? gate.nm}</b>
-                <StatusTag
-                  tone="warn"
-                  icon={XCircle}
-                  explain={gate.unset
-                    ? "这个开关当前没有有效配置，系统按关闭处理，用户现在用不了这项业务。要开放，到「紧急停用开关」页提交恢复审批。"
-                    : "有人关了这项业务，用户现在用不了。为什么关、怎么恢复，到「紧急停用开关」页看。"}
-                >
-                  已关停
-                </StatusTag>
-                <span className="fc-gd">
-                  {gate.unset ? "未配置，按关闭处理，用户现在用不了" : "有人关了这项业务，用户现在用不了"}
-                </span>
-              </span>
-              {canSwitch && (
-                <Link className="fc-gate-a" href="/emergency/kill-switch" prefetch={false}>到紧急停用开关恢复</Link>
-              )}
-            </div>
-          ))}
-
           {quiet ? (
             <>
               <div className="fc-calm">

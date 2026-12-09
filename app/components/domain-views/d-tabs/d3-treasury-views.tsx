@@ -225,7 +225,8 @@ export function OverviewTab({ main, links, waterFailure }: { main: D3Main; links
           : <LevelList label="资金安全等级" rows={water.thresholds.map((row) => ({ key: row.tier, label: WATER_LABEL[row.tier], note: thresholdText(row.condition), tone: WATER_TONE[row.tier], current: row.tier === currentTier }))} />}>
           <Facts>
             <Fact k="通知方式">{currentTier ? water.notification : "—"}</Fact>
-            <Fact k="平均每天到期">{money(water.dailyAverageDueUsdt)}</Fact>
+            <Fact k="平均每天到期">{water.coverDaysComputable === true && water.dailyAverageDueUsdt === 0
+              ? "小于 0.01 USDT" : money(water.dailyAverageDueUsdt)}</Fact>
           </Facts>
         </Figure>
       </div>

@@ -340,7 +340,8 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     dailyAverageDueUsdt,
     reserveCoverDays: dailyAverageDueUsdt > 0 ? Number((foldsData.ledger.reserveUsd / dailyAverageDueUsdt).toFixed(2)) : 999,
   } : null;
-  const fund = showFundLine ? <HomeFund text={state.pending.fundSafety} explain={
+  const fundText = reserveReady && dueUsdt === 0 ? "资金安全：正常，未来 7 天没有到期" : state.pending.fundSafety;
+  const fund = showFundLine ? <HomeFund text={fundText} explain={
     <HomeFundExplain water={water} fundClock={fundClock} reserveClock={reserveReady ? businessClock(reserveReadAt) : null} />
   } /> : undefined;
   const statusLoading = business.loading && business.data === null;

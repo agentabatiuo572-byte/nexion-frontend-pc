@@ -139,7 +139,9 @@ export default function CommandCenter() {
   const fundReady = bDomain.hasData && !bDomain.error;
   const coverage = fundReady ? { ratio: ledger.coverageRatio, redline: ledger.redlinePct, healthy: ledger.healthyPct, breached: ledger.redlineBreached } : null;
   const water = reserve.data?.waterLevel ?? null;
-  const waterTier = water?.coverDaysComputable === false ? null : water?.tier ?? null;
+  const waterMismatch = fundReady && water?.dueUsdt7d !== undefined && liquidity.runwayTotalUsdt !== undefined
+    && compareDecimal(water.dueUsdt7d, liquidity.runwayTotalUsdt) !== 0;
+  const waterTier = waterMismatch || water?.coverDaysComputable === false ? null : water?.tier ?? null;
   const level = fundLevel(coverage, waterTier);
   // 跌破红线用 B1 按原值判定的结果，不用舍入后的覆盖率比（和资金与应付款总览一致）。
   const belowRedline = Boolean(coverage?.breached);
@@ -158,7 +160,8 @@ export default function CommandCenter() {
   const backfill = canReadJ1 ? j1.alerts.find((alert) => alert.id === "J1-AUTO-CONFIRM") : undefined;
   if (canReadJ1 && j1.error) rows.push({ key: "j1", name: "紧急开关", reason: j1.error, onRetry: () => void refreshJ1DutyAlerts() });
   else if (backfill) rows.push({ key: "j1", title: `紧急开关待补录 ${backfill.count ?? 0} 项`, sub: backfill.hint, owner: "风控", href: opsAlertHref(backfill), tone: backfill.level === "high" ? "danger" : undefined });
-  if (closedBusinesses) rows.push({ key: "j1-closed", title: closedBusinesses.title, sub: closedBusinesses.hint, owner: "风控", href: opsAlertHref(closedBusinesses), tone: "warn" });
+  const closedBusinessTodo = backfill && !j1.error ? closedBusinesses : undefined;
+  if (closedBusinessTodo) rows.push({ key: "j1-closed", title: closedBusinessTodo.title, sub: closedBusinessTodo.hint, owner: "风控", href: opsAlertHref(closedBusinessTodo), tone: "warn" });
   // 风控条目合成一行，点进风险提醒页的「待处理风险 · 按类型」（design-plan 板 1）。
   const risks = riskCategoryRows(pendingRisk.riskRadar.feed, reach);
   // 信号类只写条数，涉及账户数留给类型列表；副行里「·」只分隔类别（VR-01）。
@@ -258,7 +261,7 @@ export default function CommandCenter() {
     : water?.dailyAverageDueUsdt === 0;
   // 旧后端只用显示用的日均金额判定；B279 标记有值时直接采用。
   const coverComputable = water ? water.coverDaysComputable ?? (water.dailyAverageDueUsdt !== 0) : false;
-  const days = !water ? null
+  const days = !water || waterMismatch ? null
     : coverComputable ? `可覆盖 ${coverDaysText(water.reserveCoverDays)}`
       : noDue ? "未来 7 天没有到期" : COVER_UNCOMPUTABLE_COPY;
   // 等级词和资金储备页一致：正常、预警、危险；跌破红线、警戒是覆盖率给的。
@@ -273,14 +276,15 @@ export default function CommandCenter() {
     advice: fundReady && level !== "ok" ? advice : null,
     urgentRows,
     fundFailed,
+    waterMismatch,
     pressure: pressure.worst,
     withdrawClosed,
     withdrawUnset: Boolean(withdrawGate?.unset),
-    withdrawRows: closedBusinesses ? 1 : 0,
+    withdrawRows: closedBusinessTodo ? 1 : 0,
     belowHealthy,
     pendingRows,
     riskFeedUnavailable: canReachRiskRadar && !canReadRiskFeed,
-    fundSafe: fundReady && level === "ok" && !reserve.error,
+    fundSafe: fundReady && level === "ok" && !reserve.error && !waterMismatch,
     failed: [
       ...(business.error ? ["经营数据"] : []),
       ...(yesterday.error ? ["昨日日报"] : []),
@@ -301,7 +305,7 @@ export default function CommandCenter() {
   // 资金读取失败时横幅只有这一个「重试」，重读失败的资金来源；资金明细、风险与开关的错误卡各有自己的重试（ST-35，PRD 4.1 第 4 条）。
   const retryFund = () => {
     retryBDomain();
-    if (reserve.error) reserve.reload();
+    if (reserve.error || waterMismatch) reserve.reload();
   };
   const riskAction = sentence.aboutRisk ? <HomeRiskLink foldsRef={foldsRef} /> : undefined;
   const briefAction = sentence.fundFailed
@@ -320,7 +324,7 @@ export default function CommandCenter() {
 
   const { period, setPeriod } = usePeriodChoice();
   const shownPeriod = shownBusinessPeriod(blocks, period);
-  const showFundLine = blocks.fund && !(fundReady && level !== "ok") && !sentence.fundFailed;
+  const showFundLine = blocks.fund && !(fundReady && level !== "ok") && !sentence.fundFailed && !waterMismatch;
 
   // 资金安全一句放在待处理头部右侧（v3）；资金告警和资金读取失败由结论横幅说，这里不放。
   const fund = !showFundLine ? undefined : bDomain.error ? (
@@ -337,7 +341,12 @@ export default function CommandCenter() {
   const pendingMode = hasPendingSource ? (rows.length > 0 || pendingLoading || countUnknown ? "busy" : "calm") : fund ? "calm" : "none";
   const calmText = !hasPendingSource ? null : sentence.state === "ok" ? "一切正常，没有要你处理的事" : "没有要你处理的事";
   // 资金短句不显示（资金告警、提现压力等结论优先）时，可覆盖天数的读取失败和重试放进横幅次行。
-  const reserveFailure = reserve.error && !showFundLine ? { reason: reserve.error, onRetry: sentence.fundFailed ? undefined : reserve.reload } : undefined;
+  const reserveFailure = waterMismatch ? {
+    title: sentence.fundFailed ? "可覆盖天数加载失败" : "资金安全：暂时无法判断",
+    reason: "到期和储备的读数对不上",
+    onRetry: sentence.fundFailed ? undefined : reserve.reload,
+    retrying: reserve.loading,
+  } : reserve.error && !showFundLine ? { reason: reserve.error, onRetry: sentence.fundFailed ? undefined : reserve.reload } : undefined;
 
   // 经营数据：接口这一期的读数换成首屏要的样子；后端没给的块是 undefined（没有查看权限），不当 0。
   const businessData = business.data ? homeBusinessData(
@@ -455,7 +464,7 @@ export default function CommandCenter() {
         ) : undefined}
       />
 
-      {(blocks.fund || showsB0Flow(blocks) || blocks.funnel || blocks.newUsers || blocks.kpi) && (
+      {(blocks.fund || closedBusinesses || showsB0Flow(blocks) || blocks.funnel || blocks.newUsers || blocks.kpi) && (
         <div className="fz" ref={foldsRef}>
           {blocks.fund && (
             <FundFold
@@ -471,10 +480,11 @@ export default function CommandCenter() {
               linkInBrief={sentence.aboutFund}
             />
           )}
-          {blocks.fund && (
+          {(blocks.fund || closedBusinesses) && (
             <RiskFold
               ledger={fundReady ? ledger : null}
               risk={fundReady ? riskRadar : null}
+              closedFallbackKeys={closedBusinesses?.closedKeys}
               error={bDomain.error}
               retrying={bDomain.loading}
               onRetry={retryBDomain}

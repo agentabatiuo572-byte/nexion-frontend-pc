@@ -56,7 +56,7 @@ export interface BLiquidity {
   liabilities: Array<{ nm: string; pc: number; amount: number; cat: string; source: string }>;
   runway: Array<{ day: string; valueWan: number; valueUsdt?: number }>;
   runwayTotalWan: number;
-  runwayTotalUsdt?: number;
+  runwayTotalUsdt?: string;
   flow: Array<{ label: string; valueWan: number }>;
 }
 
@@ -390,6 +390,7 @@ function normalizeLedger(raw: Record<string, unknown>, yellow: string, red: stri
 }
 
 function normalizeLiquidity(raw: Record<string, unknown>, _ledger: BLedger): BLiquidity {
+  const totalUsdt = optionalNonNegativeNum(raw.runwayTotalUsdt, "liquidity.runwayTotalUsdt");
   const liabilities = requiredArr<Record<string, unknown>>(raw.liabilities, "liquidity.liabilities").map((item, index) => ({
     nm: requiredText(item.nm ?? item.label, `liquidity.liabilities.${index}.nm`),
     pc: requiredNum(item.pc, `liquidity.liabilities.${index}.pc`),
@@ -406,7 +407,7 @@ function normalizeLiquidity(raw: Record<string, unknown>, _ledger: BLedger): BLi
       valueUsdt: optionalNonNegativeNum(item.valueUsdt, `liquidity.runway.${index}.valueUsdt`),
     })),
     runwayTotalWan: requiredNum(raw.runwayTotalWan, "liquidity.runwayTotalWan"),
-    runwayTotalUsdt: optionalNonNegativeNum(raw.runwayTotalUsdt, "liquidity.runwayTotalUsdt"),
+    runwayTotalUsdt: totalUsdt === undefined ? undefined : f4Decimal(String(raw.runwayTotalUsdt)) ?? undefined,
     flow: requiredArr<Record<string, unknown>>(raw.flow, "liquidity.flow").map((item, index) => ({
       label: requiredText(item.label, `liquidity.flow.${index}.label`),
       valueWan: requiredNum(item.valueWan, `liquidity.flow.${index}.valueWan`),
@@ -665,7 +666,7 @@ function publishDashboard(sessionKey: string, dashboard: BDomainDashboard, mode:
 }
 
 function readBDomainResponse(response: Response) {
-  return response.text().then(raw => JSON.parse(raw.replace(/("(?:coverageRatio|reserveUsd|queueBacklogUsd|bankRunYellowPct|bankRunRedlinePct)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
+  return response.text().then(raw => JSON.parse(raw.replace(/("(?:coverageRatio|reserveUsd|queueBacklogUsd|bankRunYellowPct|bankRunRedlinePct|runwayTotalUsdt)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
     (_match, key: string, value: string) => `${key}${JSON.stringify(f4Decimal(value) ?? value)}`))).catch(() => null) as Promise<ApiResult<Record<string, unknown>> | null>;
 }
 
