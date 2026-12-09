@@ -832,8 +832,8 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
                   value={reward.data === null ? dash : <Count n={reward.data} unit={referral ? "人" : "项"} size="n22" />}
                   sub={<>
                     {reward.data === null ? <Unread name={referral ? "待结算新人" : "活动奖励"} block={reward} />
-                      : referral ? "新人奖励按人" : "活动奖励按项"}
-                    {activity && <> · {activity}</>}
+                      : <span className="hm-clause">{referral ? "新人奖励按人" : "活动奖励按项"}</span>}
+                    {activity && <> · <span className="hm-clause">{activity}</span></>}
                     {timeTail(reward, rewardDetail)}
                   </>} />
               )}
