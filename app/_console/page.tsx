@@ -289,6 +289,7 @@ export default function CommandCenter() {
     pendingRows,
     riskFeedUnavailable: canReachRiskRadar && !canReadRiskFeed,
     fundSafe: fundReady && level === "ok" && !reserve.error && !waterMismatch && !coverUncomputable,
+    fundUnknown: coverUncomputable,
     failed: [
       ...(business.error ? ["经营数据"] : []),
       ...(yesterday.error ? ["昨日日报"] : []),
