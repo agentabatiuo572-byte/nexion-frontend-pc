@@ -12,12 +12,12 @@ export const B0_EXPORT_READ_REQUIRED = "资金数据尚未读取成功，请刷�
 
 /** 资金安全一句的问号（待处理头部右侧）。 */
 export function HomeFundExplain({ water, fundClock, reserveClock }: {
-  water: Pick<B2WaterLevel, "dailyAverageDueUsdt" | "reserveCoverDays"> | null;
+  water: Pick<B2WaterLevel, "dailyAverageDueUsdt" | "reserveCoverDays" | "coverDaysComputable"> | null;
   fundClock: string | null;
   reserveClock: string | null;
 }) {
   // 首屏写「1 年以上」，这里给精确天数（treasury-cover-days）；天数确实大时才解释为什么大。两个时间相同只写一次。
-  const due = water && water.dailyAverageDueUsdt > 0 ? water : null;
+  const due = water && (water.coverDaysComputable ?? water.dailyAverageDueUsdt > 0) ? water : null;
   const times = fundClock && reserveClock && fundClock !== reserveClock
     ? `覆盖率数据时间 ${fundClock}，到期预测数据时间 ${reserveClock}。`
     : fundClock ?? reserveClock ? `数据时间 ${fundClock ?? reserveClock}。` : "";

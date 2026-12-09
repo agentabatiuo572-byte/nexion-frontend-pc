@@ -10,9 +10,11 @@ import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
 import { parseExportMaskingHeader } from "@/lib/admin/export-masking";
 import { assertFinanceExportSession, captureFinanceExportSession, financeExportMaskingResult } from "@/lib/admin/finance-export-masking";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner, isPendingCommandOwnedBy } from "@/lib/admin/pending-mutation-store";
 import { parseStrictFiniteNumber } from "@/lib/admin/strict-number";
 import { treasuryValuation } from "@/lib/admin/treasury-valuation";
+import { parseTreasuryWaterLevelContract, type TreasuryWaterLevelContract } from "@/lib/admin/treasury-cover-days";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { currentRecoveryActor } from "./abe-recovery-access";
 import { d1RetryQueryBlock, fundCommandOrigin, type FundCommandRecord } from "./fund-command-investigation";
@@ -477,7 +479,7 @@ export interface D2BatchResult {
   reason: string;
 }
 
-export interface D3WaterLevel {
+export interface D3WaterLevel extends TreasuryWaterLevelContract {
   tier: "NORMAL" | "WATCH" | "WARNING" | "DANGER";
   color: string;
   reserveCoverDays: number;
@@ -565,11 +567,15 @@ export interface D3ForecastConfig {
   effectiveVersion: number;
 }
 
-export interface D3Main {
+interface D3WaterReadings {
   reserve: D3Reserve;
-  liabilities: D3Liabilities;
   /** 固定未来 7 天：资金安全等级按这个窗口算，不随页面选的窗口变（B2-C03）。 */
   maturity7: D3MaturityForecast;
+  waterReadingsMismatch: boolean;
+}
+
+export interface D3Main extends D3WaterReadings {
+  liabilities: D3Liabilities;
   config: D3ForecastConfig;
 }
 
@@ -1232,6 +1238,8 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     ? response.text().then(parseD4AmountJson)
     : base === "finance" && method === "GET" && (path === "/topup/overview" || path.split("?", 1)[0] === "/withdrawals")
       ? response.text().then(parseFinanceAmountJson)
+      : base === "treasury" && method === "GET" && path === "/maturity-forecast?window=7d"
+        ? response.text().then(parseD3MaturityAmountJson)
       : response.json();
   const result = (await payload.catch(() => null)) as ApiResult<T> | null;
   assertD1BankManualAuthEpoch(init?.bankManualAuthEpoch);
@@ -2326,6 +2334,7 @@ function normalizeD3Reserve(raw: Record<string, unknown>): D3Reserve {
     asOf: d3String(raw.asOf, "reserve.asOf"),
     sources: d3StringArray(raw.sources, "reserve.sources"),
     waterLevel: {
+      ...parseTreasuryWaterLevelContract(water),
       tier: tier as D3WaterLevel["tier"],
       color: d3String(water.color, "reserve.waterLevel.color"),
       reserveCoverDays: d3Number(water.reserveCoverDays, "reserve.waterLevel.reserveCoverDays"),
@@ -2372,6 +2381,14 @@ function normalizeD3Liabilities(raw: Record<string, unknown>): D3Liabilities {
     breakdown,
     sources: d3StringArray(raw.sources, "liabilities.sources"),
   };
+}
+
+/** 旧接口的累计到期额可能是 JSON 数字，比较时保留原始十进制精度（TX-20）。 */
+function parseD3MaturityAmountJson(text: string) {
+  return JSON.parse(text.replace(
+    /("cumulativeUsdt"\s*:\s*)(-?\d+(?:\.\d+)?)(?=\s*[,}])|"(?:\\.|[^"\\])*"/g,
+    (token, key: string | undefined, amount: string | undefined) => key ? `${key}"${amount}"` : token,
+  ));
 }
 
 function normalizeD3Maturity(raw: Record<string, unknown>): D3MaturityForecast {
@@ -3322,18 +3339,31 @@ export async function reviewD2WithdrawalsBatch(
   });
 }
 
-/** 储备、应付款、到期预测、预测配置接受 B2 或 D3 读权限，任一失败整块失败，不留旧水位（D3-S01）。 */
-export async function fetchD3Main(): Promise<D3Main> {
-  const [config, reserve, liabilities, maturity7] = await Promise.all([
-    apiRequest<Record<string, unknown>>("treasury", "/forecast-config"),
+export async function fetchD3WaterReadings(): Promise<D3WaterReadings> {
+  const [reserveRaw, maturityRaw] = await Promise.all([
     apiRequest<Record<string, unknown>>("treasury", "/reserve"),
-    apiRequest<Record<string, unknown>>("treasury", "/liabilities?breakdown=true"),
     apiRequest<Record<string, unknown>>("treasury", "/maturity-forecast?window=7d"),
   ]);
+  const reserve = normalizeD3Reserve(reserveRaw);
+  const maturity7 = normalizeD3Maturity(maturityRaw);
+  const due = reserve.waterLevel.dueUsdt7d;
   return {
-    reserve: normalizeD3Reserve(reserve),
+    reserve,
+    maturity7,
+    waterReadingsMismatch: due !== undefined && compareDecimal(due, String(maturityRaw.cumulativeUsdt)) !== 0,
+  };
+}
+
+/** 储备、应付款、到期预测、预测配置接受 B2 或 D3 读权限，任一读取失败不留旧水位（D3-S01）。 */
+export async function fetchD3Main(): Promise<D3Main> {
+  const [waterReadings, config, liabilities] = await Promise.all([
+    fetchD3WaterReadings(),
+    apiRequest<Record<string, unknown>>("treasury", "/forecast-config"),
+    apiRequest<Record<string, unknown>>("treasury", "/liabilities?breakdown=true"),
+  ]);
+  return {
+    ...waterReadings,
     liabilities: normalizeD3Liabilities(liabilities),
-    maturity7: normalizeD3Maturity(maturity7),
     config: normalizeD3ForecastConfig(config),
   };
 }

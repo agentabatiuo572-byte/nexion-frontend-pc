@@ -29,6 +29,7 @@ import {
   fetchD3Main,
   fetchD3Maturity,
   fetchD3NetExposure,
+  fetchD3WaterReadings,
   isDOutcomeUnknownError,
   updateD3ForecastConfig,
   type D3ForecastConfig,
@@ -197,6 +198,7 @@ export function D3Treasury() {
   const [draft, setDraft] = useState<ForecastValues | null>(null);
   const [loading, setLoading] = useState(canReadMain);
   const [mainError, setMainError] = useState("");
+  const [waterReadError, setWaterReadError] = useState("");
   const loadGeneration = useRef(0);
 
   const [maturityChoice, setMaturityChoice] = useState<MaturityWindow | null>(() => queryValue(searchParams.get("maturity"), ["7d", "30d"] as const));
@@ -206,8 +208,9 @@ export function D3Treasury() {
   const [exposure, setExposure] = useState<Loadable<D3NetExposure>>({ data: null, loading: false, error: "" });
   const maturityGeneration = useRef(0);
   const exposureGeneration = useRef(0);
-  const maturityLoadedFor = useRef<D3Main | null>(null);
-  const exposureLoadedFor = useRef<D3Main | null | undefined>(undefined);
+  const config = main?.config ?? null;
+  const maturityLoadedFor = useRef<D3ForecastConfig | null>(null);
+  const exposureLoadedFor = useRef<D3ForecastConfig | null | undefined>(undefined);
 
   const [flowVisited, setFlowVisited] = useState(tab === "flow");
   const history = useB2LiquidityHistory(canReadFlow && flowVisited);
@@ -236,20 +239,31 @@ export function D3Treasury() {
   const [settled, setSettled] = useState<FundSettled[]>([]);
   const [unknownTick, setUnknownTick] = useState(0);
 
-  const load = useCallback(async ({ keepDraft = false }: { keepDraft?: boolean } = {}) => {
+  const load = useCallback(async ({ keepDraft = false, waterOnly = false } = {}) => {
     const generation = ++loadGeneration.current;
     setLoading(true);
     setMainError("");
+    setWaterReadError("");
     try {
-      const next = await fetchD3Main();
-      if (generation !== loadGeneration.current) return;
-      setMain(next);
-      if (!keepDraft) setDraft(forecastValues(next.config));
+      if (waterOnly) {
+        const readings = await fetchD3WaterReadings();
+        if (generation !== loadGeneration.current) return;
+        setMain((current) => current && { ...current, ...readings });
+      } else {
+        const next = await fetchD3Main();
+        if (generation !== loadGeneration.current) return;
+        setMain(next);
+        if (!keepDraft) setDraft(forecastValues(next.config));
+      }
     } catch (err) {
       if (generation !== loadGeneration.current) return;
-      setMain(null);
-      setDraft(null);
-      setMainError(displayAdminReadError(err));
+      if (waterOnly) {
+        setWaterReadError(displayAdminReadError(err));
+      } else {
+        setMain(null);
+        setDraft(null);
+        setMainError(displayAdminReadError(err));
+      }
     } finally {
       if (generation === loadGeneration.current) setLoading(false);
     }
@@ -283,16 +297,16 @@ export function D3Treasury() {
   }, [canReadMain, load]);
 
   useEffect(() => {
-    if (tab !== "due" || !main || maturityWindow !== "30d" || maturityLoadedFor.current === main) return;
-    maturityLoadedFor.current = main;
+    if (tab !== "due" || !config || maturityWindow !== "30d" || maturityLoadedFor.current === config) return;
+    maturityLoadedFor.current = config;
     void loadMaturity30();
-  }, [tab, main, maturityWindow, loadMaturity30]);
+  }, [tab, config, maturityWindow, loadMaturity30]);
 
   useEffect(() => {
-    if (tab !== "due" || !canReadExposure || exposureLoadedFor.current === main) return;
-    exposureLoadedFor.current = main;
+    if (tab !== "due" || !canReadExposure || exposureLoadedFor.current === config) return;
+    exposureLoadedFor.current = config;
     void loadExposure();
-  }, [tab, main, canReadExposure, loadExposure]);
+  }, [tab, config, canReadExposure, loadExposure]);
 
   const selectTab = (next: TabValue) => {
     setRequestedTab(next);
@@ -684,9 +698,15 @@ export function D3Treasury() {
   const mainFailed = canReadMain && !main && !loading;
   // 读取失败只在页签上方写一条，带重试（ST-35）。
   const mainState = loading && !main ? <BlockState state="loading" title="正在加载资金数据…" /> : null;
-  const tier = main?.reserve.waterLevel.tier;
+  const water = main?.reserve.waterLevel;
+  const tier = main?.waterReadingsMismatch || water?.coverDaysComputable === false ? undefined : water?.tier;
   const fundAlarm = tier === "DANGER" || tier === "WARNING";
-  const fundConclusion = main ? <FundConclusion main={main} emergencyLink={crossLink("/emergency/kill-switch", "去紧急停用开关 →")} withdrawalsLink={crossLink("/finance/withdrawals", "去提现审核 →")} /> : null;
+  const fundConclusion = main && !main.waterReadingsMismatch ? <FundConclusion main={main} emergencyLink={crossLink("/emergency/kill-switch", "去紧急停用开关 →")} withdrawalsLink={crossLink("/finance/withdrawals", "去提现审核 →")} /> : null;
+  const waterFailure = main?.waterReadingsMismatch ? {
+    reason: waterReadError || "到期和储备的读数对不上。收到的数据不完整，已停止显示",
+    retrying: loading,
+    onRetry: () => void load({ waterOnly: true }),
+  } : undefined;
 
   const asOf = main?.reserve.asOf;
   const header = (
@@ -836,7 +856,7 @@ export function D3Treasury() {
         ? (
           <>
             {!fundAlarm && fundConclusion}
-            <OverviewTab main={main} links={[crossLink("/overview/dual-ledger", "资金与应付款总览（看覆盖率和告警）"), crossLink("/overview/risk-radar", "风险提醒")]} />
+            <OverviewTab main={main} waterFailure={waterFailure} links={[crossLink("/overview/dual-ledger", "资金与应付款总览（看覆盖率和告警）"), crossLink("/overview/risk-radar", "风险提醒")]} />
           </>
         )
         : (
@@ -849,6 +869,7 @@ export function D3Treasury() {
         <DueTab
           main={main}
           mainState={mainState}
+          waterFailure={waterFailure}
           windowValue={maturityWindow}
           onWindow={selectMaturity}
           maturity={maturityWindow === "7d" ? { data: main?.maturity7 ?? null, loading, error: mainError } : maturity30}

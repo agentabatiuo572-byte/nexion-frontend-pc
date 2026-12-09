@@ -1,5 +1,6 @@
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { parseTreasuryWaterLevelContract, type TreasuryWaterLevelContract } from "@/lib/admin/treasury-cover-days";
 
 interface ApiResult<T> {
   code: number;
@@ -9,7 +10,7 @@ interface ApiResult<T> {
 
 export type B2ForecastWindow = "7d" | "30d" | "90d";
 
-export interface B2WaterLevel {
+export interface B2WaterLevel extends TreasuryWaterLevelContract {
   tier: "NORMAL" | "WATCH" | "WARNING" | "DANGER";
   color: string;
   reserveCoverDays: number;
@@ -124,6 +125,7 @@ function normalizeReserve(value: unknown): B2Reserve {
     asOf: string(raw.asOf, "reserve.asOf"),
     sources: stringArray(raw.sources, "reserve.sources"),
     waterLevel: {
+      ...parseTreasuryWaterLevelContract(water),
       tier: tier as B2WaterLevel["tier"],
       color: string(water.color, "reserve.waterLevel.color"),
       reserveCoverDays: number(water.reserveCoverDays, "reserve.waterLevel.reserveCoverDays"),
