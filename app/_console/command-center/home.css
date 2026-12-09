@@ -124,7 +124,7 @@ a.hm-brief:hover { border-color: var(--rd-border-strong); box-shadow: var(--rd-s
 .hm-camp-row { display: flex; align-items: center; gap: 6px; }
 .hm-camp-track { flex: 1; height: 3px; border-radius: var(--rd-r-pill); background: var(--rd-spine-track); overflow: hidden; }
 .hm-camp-track > i { display: block; height: 100%; min-width: 4px; border-radius: var(--rd-r-pill); --rd-hue: var(--rd-emerald); }
-.hm-camp-day { font-size: var(--hm-fs-xs); font-weight: 600; color: var(--rd-spine-muted); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.hm-camp-day { font-size: var(--hm-fs-xs); line-height: 16px; font-weight: 600; color: var(--rd-spine-muted); font-variant-numeric: tabular-nums; }
 .hm-b-hero { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0; padding: 4px 2px 2px; }
 .hm-b-top { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .hm-b-k { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: var(--rd-text-aux); font-weight: 600; color: var(--rd-ink-2); }
@@ -134,6 +134,8 @@ a.hm-brief:hover { border-color: var(--rd-border-strong); box-shadow: var(--rd-s
 .hm-b-cta { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--rd-cta-border); background: var(--rd-cta-bg); color: var(--rd-ink); font-size: var(--rd-text-axis); font-weight: 600; white-space: nowrap; flex: none; transition: background .14s; }
 a.hm-brief:hover .hm-b-cta { background: var(--rd-cta-hover); }
 .hm-chart { container: hmchart / inline-size; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; padding: 10px 12px 8px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-chart-bg); }
+.hm-chart > .hm-ch-svg { margin-top: auto; }  /* 图舱被同排撑高时，标题和读数条贴在一起，多出的高度放在柱图上方 */
+.hm-camp-day > span { white-space: nowrap; }  /* 起止日期各自不拆开，放不下时在「到」后换行 */
 .hm-ch-top { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 6px; white-space: nowrap; }
 .hm-ch-t { display: inline-flex; align-items: center; gap: 5px; font-size: var(--rd-text-note); font-weight: 600; color: var(--rd-ink-2); }
 .hm-ch-t em { font-style: normal; font-size: var(--hm-fs-xs); font-weight: 500; color: var(--rd-ink-3); }

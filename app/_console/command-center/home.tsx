@@ -664,7 +664,7 @@ export function HomeYesterdayCard({ report, issue, href, error, loading, onRetry
               <span className="hm-camp-track" aria-hidden>{activity.day > 0 && <i data-seg-value={activity.day} style={{ width: `${(Math.min(activity.day, activity.days) / activity.days * 100).toFixed(2)}%` }} />}</span>
               <span className="hm-camp-day">第 {activity.day}/{activity.days} 天</span>
             </span>
-            <span className="hm-camp-day">{activity.from} 到 {activity.to}</span>
+            <span className="hm-camp-day"><span>{activity.from}</span> 到 <span>{activity.to}</span></span>
           </span>
         ) : <span className="hm-camp" data-none=""><span className="hm-camp-name"><i className="hm-camp-dot" aria-hidden /><span>昨天没有进行中的活动</span></span></span>}
       </div>
