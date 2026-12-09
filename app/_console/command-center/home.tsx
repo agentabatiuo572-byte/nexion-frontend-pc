@@ -465,7 +465,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
             <div className="hm-rest">
               {restCount > 0 && <span>其余 {restCount} 项待处理</span>}
               {rest.map((row) => isFailure(row)
-                ? <span key={row.key} className="hm-rest-fail">{row.name}加载失败 · {restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
+                ? <span key={row.key} className="hm-rest-fail" role="alert">{row.name}加载失败 · {restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
                 : <Fragment key={row.key}>
                   {row.href ? <Link href={row.href} prefetch={false}><span>{row.title}</span><ChevronRight size={13} aria-hidden /></Link> : <b>{row.title}</b>}
                   {row.sub && <span className="hm-rest-s">{row.sub}</span>}
