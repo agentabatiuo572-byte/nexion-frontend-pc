@@ -49,6 +49,7 @@ import {
   type F5CommissionAuditOverview,
   type F5CommissionQuery,
   type F2RatesOverview,
+  type F2UnilevelRate,
   type F1Page,
   type F1PayoutFilters,
   type F1PromotionFilters,
@@ -81,16 +82,17 @@ import type { Mc, McSpec, FViewCtx } from "./f-tabs/types";
 import { F1Vrank } from "./f-tabs/f1-vrank";
 import { rewardKind } from "./f-tabs/f1-shared";
 import { F1_VOUCHER_REISSUE, F1_VOUCHER_REISSUE_UNAVAILABLE, F1_VOUCHER_REVERSE_CLAWBACK, F1_VOUCHER_REVERSE_KEEP } from "@/lib/admin/config-help/f1-voucher";
-import { RdPage } from "@/app/components/rd";
+import { BlockState, RdPage } from "@/app/components/rd";
 import { F2Page } from "./f-tabs/f2-page";
-import { F2_RATE_UNCHANGED } from "./f-tabs/f2-shared";
+import { changedF2Rates, F2_RATE_UNCHANGED } from "./f-tabs/f2-shared";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 
 import { F3Binary } from "./f-tabs/f3-binary";
 import { f4Confirmation, leaderboardState } from "./f-tabs/f4-confirmations";
 import { equalF4PolicyValue, f4PolicyValues } from "./f-tabs/f4-policy-confirm";
 import { F4Ops } from "./f-tabs/f4-ops";
 import { F5Audit } from "./f-tabs/f5-audit";
-import { operationConfirmPlainMessage } from "@/lib/admin/operation-confirm-error";
+import { isPermissionDenied, operationConfirmPlainMessage } from "@/lib/admin/operation-confirm-error";
 import { directReferralAmplifies, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, validateDirectReferralUpdate, type DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 import { F1_EMPTY_SALARY_FILTERS } from "@/lib/admin/f-overview-contract";
 import { f2RankPurchaseRange } from "@/lib/admin/f1-rank-benefit";
@@ -1126,8 +1128,40 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     }
   };
 
+  const readF2RatesForConfirm = async (key: string, value: string, layer: string, usdt: boolean, confirmedRates: readonly F2UnilevelRate[]) => {
+    let latest: F2RatesOverview;
+    try {
+      latest = await fetchF2RatesOverview();
+    } catch (error) {
+      if (isPermissionDenied(error)) throw error;
+      const message = "费率没读到，暂不能提交";
+      throw new ConfirmReadConflict({
+        preserveReason: true,
+        hideComparison: true,
+        disabledReason: message,
+        readLatest: async () => { await readF2RatesForConfirm(key, value, layer, usdt, confirmedRates); return true; },
+        renderNotice: retry => <BlockState state="error" compact title="费率加载失败" detail={`${message}。${displayAdminReadError(error)}`} onRetry={retry} />,
+      }, message);
+    }
+    const latestLayer = latest.unilevel.find(row => row.l === layer);
+    const currentRate = usdt ? latestLayer?.usdtText : latestLayer?.nexText;
+    const rateChange = currentRate == null ? undefined : compareEditDecimals(value, currentRate);
+    const changes = changedF2Rates(confirmedRates, latest.unilevel);
+    if (changes.length || rateChange === 0) {
+      if (useAdminAuth.getState().session?.adminId === session?.adminId) setF2Overview(latest);
+      if (changes.length && rateChange !== 0) {
+        const text = changes.map(change => {
+          const name = change.key === key ? usdt ? "费率" : "UVT 奖励系数" : change.label;
+          return `${name}已被改成 ${change.value}`;
+        }).join("，");
+        throw new ConfirmReadConflict(undefined, `${text}，按最新值核对后再确认。`, false, true);
+      }
+    }
+    return { currentRate, rateChange };
+  };
+
   // F 域 5 写函数统一改 A2 propose:按 key 分发到 4 polymorphic op(commit afe51f2)。
-  const proposeFConfig = async (sourceDomain: string, key: string, value: string, reason: string, expectedVersion?: number, amplifies?: boolean, expectedMaterialRevision?: number, snapshot?: F3ConfirmationSnapshot) => {
+  const proposeFConfig = async (sourceDomain: string, key: string, value: string, reason: string, expectedVersion?: number, amplifies?: boolean, expectedMaterialRevision?: number, snapshot?: F3ConfirmationSnapshot, confirmedRates?: readonly F2UnilevelRate[]) => {
     if (key === "F.unilevel.nex.L1" || key === "F.unilevel.L2") {
       const current = await refreshF2DirectPolicy();
       if (!current) throw new Error("好友奖励政策没读到，暂不能改");
@@ -1142,14 +1176,9 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const usdtLevel = key.match(/^F\.unilevel\.(L[2-7])$/)?.[1];
     const nexLevel = key.match(/^F\.unilevel\.nex\.(L[1-7])$/)?.[1];
     const layer = usdtLevel ?? nexLevel;
-    const latestRates = layer ? await fetchF2RatesOverview() : undefined;
-    const latestLayer = latestRates?.unilevel.find(row => row.l === layer);
-    const currentRate = usdtLevel ? latestLayer?.usdtText : latestLayer?.nexText;
-    const rateChange = currentRate == null ? undefined : compareEditDecimals(value, currentRate);
-    if (rateChange === 0 && latestRates) {
-      if (useAdminAuth.getState().session?.adminId === session?.adminId) setF2Overview(latestRates);
-      throw new Error(F2_RATE_UNCHANGED);
-    }
+    const { currentRate, rateChange } = layer
+      ? await readF2RatesForConfirm(key, value, layer, !!usdtLevel, confirmedRates ?? f2Overview?.unilevel ?? []) : {};
+    if (rateChange === 0) throw new Error(F2_RATE_UNCHANGED);
     // F2 548c8078 always parses percentage points. Keep '%' for older percentRatio
     // backends too; both persist the same ratio without changing the entered text.
     const commandValue = usdtLevel ? `${value}%` : value;
@@ -1614,8 +1643,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f2Loading,
     f2Error,
     refreshF2,
-    updateF2Config: async (key, value, reason) => {
-      await proposeFConfig("F2", key, value, reason);
+    updateF2Config: async (key, value, reason, confirmedRates) => {
+      await proposeFConfig("F2", key, value, reason, undefined, undefined, undefined, undefined, confirmedRates);
     },
     updateFConfigBatch,
     f3Proposals, f3ApprovalRows, recoverF3,
