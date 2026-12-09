@@ -30,6 +30,7 @@ import type {
   F2PayoutStatistic,
   F2PolicyParam,
   F2RateTier,
+  F2RatesOverview,
   F2UnilevelRate,
   F3BinaryConfig,
   F3DailyCap,
@@ -202,6 +203,8 @@ export interface FViewCtx {
   f2ConfigValues: Record<string, string>;
   f2Loading: boolean;
   f2Error: string | null;
+  f2RatesReadAt: number | null;
+  refreshF2Rates: () => Promise<F2RatesOverview | null>;
   refreshF2: () => Promise<DirectReferralPolicy | null>;
   updateF2Config: (key: string, value: string, reason: string, confirmedRates?: readonly F2UnilevelRate[]) => Promise<void>;
   updateFConfigBatch: (sourceDomain: "F2" | "F3" | "F4", changes: Array<{ key: string; value: string }>, reason: string, snapshot?: F3ConfirmationSnapshot) => Promise<void>;

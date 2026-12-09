@@ -27,11 +27,13 @@ export type { HomeYesterday } from "@/lib/admin/daily-report-client";
 export function HomeStatusBanner({ sentence, action, reserveFailure }: {
   sentence: StatusSentence;
   action?: ReactNode;
-  /** 红线已确认、储备读取失败：可覆盖天数本该写在这句话里，读不到就在第二行写原因和只重读储备的重试（ST-34/35/40）。 */
-  reserveFailure?: { reason: string; onRetry: () => void };
+  /** 红线已确认、储备读取失败：可覆盖天数本该写在这句话里，读不到就在第二行写原因和只重读储备的重试（ST-34/35/40）；主句已是资金读取失败时重试在动作区，这里只写原因。 */
+  reserveFailure?: { reason: string; onRetry?: () => void };
 }) {
   const failure = reserveFailure && (
-    <span className="hm-brief-fail">可覆盖天数加载失败 · {restReason(reserveFailure.reason)}<InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserveFailure.onRetry} /></span>
+    <span className="hm-brief-fail">可覆盖天数加载失败{reserveFailure.onRetry
+      ? <> · {restReason(reserveFailure.reason)}<InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserveFailure.onRetry} /></>
+      : restReason(reserveFailure.reason) && ` · ${restReason(reserveFailure.reason).replace(/\s·\s$/, "")}`}</span>
   );
   return (
     <section className="rd-panel cc-brief" aria-label="今天的状况">
@@ -387,7 +389,7 @@ const LIMIT = 5;
 /** 余项一行里的失败原因：只留第一句，去掉「请重试」「请稍后再查」这类话（旁边就是重试按钮）；什么都不剩就不写原因。 */
 function restReason(reason?: string) {
   const first = reason?.split(/[。；;！!？?]/)[0].replace(/[，,][^，,]*(?:重试|再试|稍后)[^，,]*/g, "").trim();
-  return first && !/重试|再试|稍后/.test(first) ? `${first} · ` : "";
+  return first && !/重试|再试|稍后/.test(first) ? `${first}\u00A0· ` : "";  // 分隔号和前句连在一起，不落到行首
 }
 
 export function HomePending({ rows, failures, loading, countUnknown, fund, calmText = "一切正常，没有要你处理的事", besideBrief = false }: {
@@ -425,7 +427,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
     <section className="hm-pn hm-pend" data-few={few ? "" : undefined} aria-label="待处理" aria-busy={loading || undefined}>
       <div className="hm-pend-hd">
         <span className="hm-c-t"><i className="hm-adot" aria-hidden /><h2>待处理</h2>
-          {countUnknown ? <span className="hm-cnt" data-unknown="">件数未知</span>
+          {countUnknown ? <span className="hm-cnt" data-unknown="">— 件</span>
             : loading ? cellCount > 0 && <span className="hm-pend-loading" role="status">正在加载…</span>
               : !few && (failures > 0 ? <span className="hm-cnt" data-unknown="">— 件</span> : <span className="hm-cnt">{fmtNum(count)} 件</span>)}
         </span>
@@ -442,7 +444,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
           {shown.map((row) => {
             if (isFailure(row)) return (
               <div key={row.key} className="hm-todo" data-failed="" role="alert">
-                <span className="hm-todo-t" title={`${row.name}加载失败`}><span>{row.name}加载失败</span></span>
+                <span className="hm-todo-t"><span>{row.name}加载失败</span></span>
                 <span className="hm-todo-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
               </div>
             );
@@ -453,8 +455,8 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
                   <span className="hm-own">{OwnerIcon && <OwnerIcon size={11} strokeWidth={2} aria-hidden />}{row.owner}</span>
                   {row.href && <ChevronRight className="hm-chev" size={14} aria-hidden />}
                 </span>
-                <span className="hm-todo-t" title={row.title}>{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}<span>{row.title}</span></span>
-                {row.sub && <span className="hm-todo-s" title={typeof row.sub === "string" ? row.sub : undefined}>{row.sub}</span>}
+                <span className="hm-todo-t">{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}<span>{row.title}</span></span>
+                {row.sub && <span className="hm-todo-s">{row.sub}</span>}
               </>
             );
             return row.href
@@ -499,7 +501,7 @@ const SLOT = PLOT_W / 7;
 
 /**
  * 近 7 天净入金：SVG 双向零轴柱图，正负同一刻度，柱高按原值比例（DP-63）。只画有数且不为 0 的日子（ST-64），日期标签只写有数据的日子。
- * 横向位置用百分比，随宽度伸缩、换主题不用重画；柱宽和高亮列在 CSS 里按格宽封顶（柱 ≤36px，高亮 = 柱宽 + 12，v3.1 稿）。
+ * 横向位置用百分比，随宽度伸缩、换主题不用重画；柱宽和高亮列在 CSS 里按格宽封顶（柱 ≤14px，高亮 = 柱宽 + 18、至少 38px）。
  * 悬停某一格，读数栏写那天的全值。
  */
 function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "trend" | "trendRange" | "asOfClock">) {

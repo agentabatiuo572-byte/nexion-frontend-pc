@@ -6,23 +6,10 @@
 import { Cell, Notice, Table, Td, Th } from "@/app/components/rd";
 import { f2PctSum, type F2BootstrapRow } from "@/lib/admin/f2-bootstrap-summary";
 export { f2BootstrapUsesRank, f2PctSum, parseF2BootstrapAfter, type F2BootstrapRow } from "@/lib/admin/f2-bootstrap-summary";
-import { LAYERS, LAYER_WHO, SAMPLE_ORDER, num, pctAdd, pctSample, rangeText } from "./f2-shared";
+import { LAYERS, LAYER_WHO, SAMPLE_ORDER, f2DecimalTimes, f2SampleUsdt, num, pctAdd, pctSample, rangeText } from "./f2-shared";
 
 /** 第 1、2 层按受益人等级时传九级最低、最高（百分数字符串）；读不到传 null；不传就按单一比例显示（A2 审批页照旧）。 */
 export type F2RankedRange = { l1: { min: string; max: string }; l2: { min: string; max: string } } | null;
-
-/** 两个不带符号的小数相乘，按整数算，不经浮点；去掉末尾 0。 */
-export function f2DecimalTimes(a: string, b: string) {
-  const [aWhole, aFraction = ""] = a.split(".");
-  const [bWhole, bFraction = ""] = b.split(".");
-  const scale = aFraction.length + bFraction.length;
-  const digits = (BigInt(aWhole + aFraction) * BigInt(bWhole + bFraction)).toString().padStart(scale + 1, "0");
-  const fraction = digits.slice(digits.length - scale).replace(/0+$/, "");
-  return `${digits.slice(0, digits.length - scale)}${fraction ? `.${fraction}` : ""}`;
-}
-
-/** 示例订单里这一层分到的 USDT（订单 × 比例 ÷ 100）。 */
-export const f2SampleUsdt = (pct: string) => f2DecimalTimes(pct, String(SAMPLE_ORDER / 100));
 
 /** App 对七层原始配置的读取上限（commission-config-api.ts）。 */
 export const F2_APP_TOTAL_LIMIT = 25;

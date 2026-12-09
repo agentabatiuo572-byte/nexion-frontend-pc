@@ -28,6 +28,7 @@ import { B5_PATH } from "@/lib/admin/risk-feed";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { amountDisplay, fmtAmount, fmtAmountCompact, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { Money } from "./home";
 import { PERIODS, moneyText } from "./period";
 import type { FundLevel } from "./status";
@@ -1186,9 +1187,12 @@ type FunnelRead = {
   loading: boolean;
   error: string | null;
   denied: boolean;
+  deniedAtEpoch?: number;
 };
 
 function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHomeFunnel) {
+  const authEpoch = useAdminAuth((state) => state.authEpoch);
+  const hasFunnelGrant = useAdminAuth((state) => state.session?.authorities.includes("overview_b3_read") === true);
   const [read, setRead] = useState<FunnelRead>();
   const request = useRef<AbortController | null>(null);
 
@@ -1200,7 +1204,12 @@ function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHo
     };
   }, [enabled, refreshKey]);
 
-  const current = enabled && read?.refreshKey === refreshKey ? read : undefined;
+  // 同一授权代次的会话回包和页头刷新都不能解除拒读。
+  const current = enabled && read && (read.denied
+    ? read.deniedAtEpoch === authEpoch || !hasFunnelGrant
+    : read.refreshKey === refreshKey)
+    ? read
+    : undefined;
   const reload = async () => {
     if (!enabled || current?.denied || request.current) return;
     const controller = new AbortController();
@@ -1213,7 +1222,13 @@ function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHo
     } catch (cause) {
       if (controller.signal.aborted) return;
       const denied = isPermissionDenied(cause);
-      setRead({ ...pending, denied, error: denied ? null : displayAdminReadError(cause), loading: false });
+      setRead({
+        ...pending,
+        denied,
+        deniedAtEpoch: denied ? useAdminAuth.getState().authEpoch : undefined,
+        error: denied ? null : displayAdminReadError(cause),
+        loading: false,
+      });
       if (denied) announcePermissionDenied({ silent: true });
     } finally {
       if (request.current === controller) request.current = null;
@@ -1365,7 +1380,7 @@ export function FunnelFold({ funnel, newUsers = true, period, registrationSummar
         title="用户与转化"
         summary={summary}
         linkText="查看明细"
-        href="/overview/funnel"
+        href={current?.denied ? undefined : "/overview/funnel"}
         reach={reach}
       />
       <div className="fu" data-unread={unreadLayout ? "" : undefined} data-solo={solo ? "" : undefined}>

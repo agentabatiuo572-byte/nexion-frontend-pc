@@ -212,7 +212,8 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
           </div>
         </div>
       </div></div>
-      {activeConfirm && <F2ConfirmModal key={activeConfirm.draft?.commandKey ?? activeConfirm.slot} spec={activeConfirm} ctx={ctx} coverage={coverage} toast={ctx.toast} onClose={() => setConfirm(null)} />}
+      {activeConfirm && <F2ConfirmModal key={activeConfirm.draft?.commandKey ?? activeConfirm.slot} spec={activeConfirm} ctx={ctx} coverage={coverage} toast={ctx.toast}
+        onClose={() => setConfirm(null)} onGoToDirectPolicy={() => { setConfirm(null); nav.select("friend"); }} />}
     </div>
   );
 }

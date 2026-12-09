@@ -12,6 +12,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, ArrowUpRight, BellRing, Eye, FileText, LockOpen, Lock, Power, RefreshCw, ShieldCheck, ShieldQuestion, SlidersHorizontal } from "lucide-react";
+import { useCanSeeHome } from "@/app/components/shell/console-menu";
 import {
   ListTime,
   BlockState, Button, Change, Check, CheckGroup, Conclusion, ConflictBar, DiffField, Fact, Facts, Field, Input, Modal, Notice, NumberInput,
@@ -190,6 +191,7 @@ export default function RiskRadarPage() {
   const params = useSearchParams();
   const query = readSignalQuery(params);
   const fromHome = useOverviewEntry(B5_PATH, "from", params.get("from") === "home");
+  const canSeeHome = useCanSeeHome();
   const { tab } = query;
   const discardRecovery = useRecoveryDraftDiscard();
   const [thresholdDraftKey, setThresholdDraftKey] = useState<string>();
@@ -580,7 +582,7 @@ export default function RiskRadarPage() {
   const canJ1 = canCross("/emergency/kill-switch");
   const header = (meta?: ReactNode, actions?: ReactNode, readOnly?: ReactNode) => (
     <PageHeader pageId="B5" align="summary" title="风险提醒" summary={<>看五项风险有没有报警，<span className="b5-nowrap">报警的去哪页处理。</span></>} meta={meta} actions={actions} readOnly={readOnly}
-      back={fromHome ? <Link href="/" prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} />
+      back={fromHome && canSeeHome ? <Link href="/" prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回今日概览</Link> : undefined} />
   );
   // 页头直达紧急停用开关：只是导航，不记分诊（B5-L02）。
   const killSwitchLink = canJ1
