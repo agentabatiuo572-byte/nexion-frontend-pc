@@ -53,6 +53,7 @@
 .h4-page .h4-card-meta { display: flex; gap: 8px; align-items: baseline; color: var(--rd-text-2); font-size: var(--rd-text-aux); min-width: 0; }
 .h4-page .h4-versions { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: var(--rd-text-aux); }
 .h4-page .h4-card-block { display: flex; flex-direction: column; gap: 8px; }
+.h4-page .h4-card-block .rd-chart-swatch[data-slot="other"] { --slot: var(--rd-soft-other); }
 .h4-page .h4-window { display: flex; flex-direction: column; gap: 6px; --rd-track-w: 100%; }
 .h4-page .h4-window-dates { display: flex; gap: 8px; align-items: baseline; font-size: var(--rd-text-body); }
 .h4-page .h4-window-text { color: var(--rd-text-2); font-size: var(--rd-text-aux); }
@@ -282,6 +283,7 @@
 .h4l-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4l-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .h4l-legend span { width: 10px; height: 10px; border-radius: 2px; background: var(--slot); }
+.h4l-legend span[data-slot="other"] { --slot: var(--rd-soft-other); }
 /* 护栏卡 */
 .h4-page .h4l-awards { margin-top: 16px; }
 .h4-page .h4l-awards .rd-table-scroll { max-width: 640px; }

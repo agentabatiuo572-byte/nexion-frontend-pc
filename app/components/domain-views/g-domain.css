@@ -342,6 +342,7 @@
 .g7x-path-num { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-text); white-space: nowrap; }
 .g7x-path-num small { margin-left: 4px; font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); }
 .g7x-path-sub { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; }
+.g7x-path .rd-chart-swatch[data-slot="other"] { --slot: var(--rd-soft-other); }
 .g7x-path-diff { margin: 0; padding-top: 12px; border-top: 1px solid var(--rd-line); color: var(--rd-text-2); font-variant-numeric: tabular-nums; }
 .g7x-path-diff b { color: var(--rd-text); font-weight: var(--rd-weight-semibold); }
 .g7x-capacity { display: grid; gap: 8px; padding-bottom: 16px; margin-bottom: 8px; border-bottom: 1px solid var(--rd-line); --rd-track-w: 100%; }

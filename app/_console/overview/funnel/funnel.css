@@ -36,7 +36,7 @@
 .b3-page .b3-aux-sub { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
 
 /* ───── 四步漏斗内舱 ───── */
-.b3-page .b3-funnel-bay { padding: var(--rd-space-4) var(--rd-space-5); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.b3-page .b3-funnel-bay { --rd-gfx-surface: var(--rd-surface); --rd-track-soft: var(--rd-surface); padding: var(--rd-space-4) var(--rd-space-5); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
 .b3-page .b3-funnel { container-type: inline-size; list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
 .b3-page .b3-funnel-step,
 .b3-page .b3-funnel-gap {
@@ -54,10 +54,18 @@
   background: var(--rd-surface); border: 1px solid var(--rd-border-strong); font-size: var(--rd-text-axis); line-height: 1; font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2);
   font-variant-numeric: tabular-nums;
 }
-.b3-page .b3-funnel-track { display: flex; justify-content: center; align-items: center; height: 32px; min-width: 0; border-radius: var(--rd-radius-control); background: var(--rd-rail-bg); padding: 0 2px; }
-.b3-page .b3-funnel-track[data-protected] { background: transparent; padding: 0; }
-.b3-page .b3-funnel-bar { display: block; height: 28px; min-width: 4px; border-radius: var(--rd-radius-tag); background: var(--rd-emerald-bar); }
-.b3-page .b3-funnel-bar[data-lowest] { background: var(--rd-amber-bar); }
+.b3-page .b3-funnel-track { display: flex; justify-content: center; align-items: center; height: 18px; min-width: 0; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); padding: 0 2px; }
+.b3-page .b3-funnel-track[data-protected] { height: 28px; border-radius: var(--rd-radius-control); background: transparent; padding: 0; }
+.b3-page .b3-funnel-bar {
+  display: block; height: 14px; min-width: 4px; border-radius: var(--rd-r-pill);
+  --rd-hue: var(--rd-emerald-bar);
+  --rd-soft-start: var(--rd-soft-seg-from);
+  --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-gfx-surface, var(--rd-surface)));
+  --rd-soft-b: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface));
+  background-color: var(--rd-soft-b);
+  background-image: linear-gradient(90deg, var(--rd-soft-b), var(--rd-soft-a) 50%, var(--rd-soft-b));
+}
+.b3-page .b3-funnel-bar[data-lowest] { --rd-hue: var(--rd-amber-bar); }
 .b3-page .b3-funnel-protected {
   display: flex; align-items: center; justify-content: center; width: 100%; height: 100%;
   border: 1px dashed var(--rd-border-strong); border-radius: var(--rd-radius-control);
@@ -100,8 +108,8 @@
 .b3-page .b3-channels .rd-barlist { grid-template-columns: max-content minmax(64px, 1fr) max-content; column-gap: var(--rd-space-3); }
 .b3-page .b3-channels .rd-barlist li { grid-column: 1 / -1; grid-template-columns: subgrid; }
 .b3-page .b3-channels .rd-barlist-label { overflow: visible; text-overflow: clip; white-space: nowrap; }
-.b3-page .b3-channels .rd-barlist-track { background: var(--rd-rail-bg); border-radius: var(--rd-r-pill); overflow: hidden; }
-.b3-page .b3-channels .rd-barlist-bar { background: var(--rd-emerald-bar); border-radius: var(--rd-r-pill); min-width: 4px; }
+.b3-page .b3-channels .rd-barlist-track { background: var(--rd-surface); }
+.b3-page .b3-channels .rd-barlist-bar { --rd-hue: var(--rd-emerald-bar); --rd-soft-end: var(--rd-soft-to); }
 
 /* 单结论与部分受保护文字列表（B3-03/04、B3-V07） */
 .b3-page .b3-single-note { margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink-2); }

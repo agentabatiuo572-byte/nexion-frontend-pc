@@ -4,7 +4,7 @@
  * F3 团队平衡奖励的两张图：规则流程图和 A、B 两组对比条。
  * 只按页面给的数画，不发请求、不算业务口径；数字的写法由页面给。
  */
-import type { ReactNode } from "react";
+import { useId, type ReactNode } from "react";
 import { ArrowRight } from "lucide-react";
 import { Change } from "@/app/components/rd";
 
@@ -96,6 +96,7 @@ export function F3RuleFlow({ rule, next, changed, capAction, compact }: {
  * 就是这一期没匹配上的；门槛画成两边的刻线。看它能判断：哪边小、差多少、两组过没过门槛。
  */
 export function F3PairBar({ a, b, max, threshold, label }: { a: number; b: number; max: number; threshold: number | null; label: string }) {
+  const uid = useId().replace(/:/g, "");
   const scale = Math.max(max, a, b, threshold ?? 0, 1);
   const matched = Math.min(a, b);
   const pct = (value: number) => Math.min(100, (value / scale) * 100);
@@ -103,10 +104,18 @@ export function F3PairBar({ a, b, max, threshold, label }: { a: number; b: numbe
   const side = (value: number, leg: "a" | "b") => {
     const at = (width: number) => `${leg === "a" ? 100 - width : 0}%`;
     const tick = threshold !== null && threshold > 0 ? pct(threshold) : null;
+    const matchGrad = `f3-match-${uid}-${leg}`;
     return (
       <svg className="f3-pair-track" data-leg={leg} aria-hidden focusable="false">
-        {value > 0 && <rect className="f3-pair-fill" x={at(pct(value))} y="4" width={`${pct(value)}%`} height="8" rx="2" />}
-        {matched > 0 && <rect className="f3-pair-match" x={at(pct(matched))} y="4" width={`${pct(matched)}%`} height="8" rx="2" />}
+        <defs>
+          <linearGradient id={matchGrad} x1={leg === "a" ? "1" : "0"} y1="0" x2={leg === "a" ? "0" : "1"} y2="0">
+            <stop className="f3-pair-stop-a" offset="0%" />
+            <stop className="f3-pair-stop-b" offset="100%" />
+          </linearGradient>
+        </defs>
+        <rect className="f3-pair-bg" x="0" y="5.5" width="100%" height="5" rx="2.5" />
+        {value > 0 && <rect className="f3-pair-fill" data-sole={matched === 0 ? "" : undefined} x={at(pct(value))} y="5.5" width={`${pct(value)}%`} height="5" rx="2.5" />}
+        {matched > 0 && <rect className="f3-pair-match" x={at(pct(matched))} y="5.5" width={`${pct(matched)}%`} height="5" rx="2.5" fill={`url(#${matchGrad})`} />}
         {tick !== null && <rect className="f3-pair-tick" x={`${leg === "a" ? 100 - tick : tick}%`} y="1" width="2" height="14" />}
       </svg>
     );

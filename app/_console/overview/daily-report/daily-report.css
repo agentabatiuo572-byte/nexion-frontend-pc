@@ -79,14 +79,22 @@
 .dr-waitline { color: var(--rd-ink-3) !important; font-size: var(--rd-text-note) !important; vertical-align: middle !important; }
 .dr-day[data-coverage="none"]:hover td:not(.dr-act) { background: transparent; }
 
-/* 净入金同尺小条：零线 + 正翠负绯，今天还没过完画斜纹 */
-.dr-nb { position: relative; display: block; width: 100%; height: 6px; margin-top: 6px; }
-.dr-nb-axis { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--rd-chart-axis); }
-.dr-nb-bar { position: absolute; top: 0; height: 6px; border-radius: 3px; }
-.dr-nb-bar[data-sign="pos"] { background: var(--rd-emerald-bar); }
-.dr-nb-bar[data-sign="neg"] { background: var(--rd-rose-bar); }
-.dr-nb-bar[data-sign="pos"][data-partial] { background: repeating-linear-gradient(135deg, var(--rd-emerald-bar) 0 3px, color-mix(in srgb, var(--rd-emerald-bar) 45%, transparent) 3px 6px); }
-.dr-nb-bar[data-sign="neg"][data-partial] { background: repeating-linear-gradient(135deg, var(--rd-rose-bar) 0 3px, color-mix(in srgb, var(--rd-rose-bar) 45%, transparent) 3px 6px); }
+/* 净入金同尺小条：淡轨道 + 零线 + 正翠负绯由零轴向外淡渐变，今天还没过完保留斜纹 */
+.dr-nb { position: relative; display: block; width: 100%; height: 4px; margin-top: 6px; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); }
+.dr-nb-axis { position: absolute; top: -3px; bottom: -3px; z-index: 1; width: 1px; background: var(--rd-chart-axis); }
+.dr-nb-bar {
+  position: absolute; top: 0; height: 4px;
+  --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-from), var(--rd-surface));
+  --rd-soft-b: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface));
+  background-color: var(--rd-soft-b);
+  background-image: linear-gradient(var(--rd-soft-dir, 90deg), var(--rd-soft-a), var(--rd-soft-b));
+}
+.dr-nb-bar[data-sign="pos"] { --rd-hue: var(--rd-emerald-bar); --rd-soft-dir: 90deg; border-radius: 0 var(--rd-r-pill) var(--rd-r-pill) 0; }
+.dr-nb-bar[data-sign="neg"] { --rd-hue: var(--rd-rose-bar); --rd-soft-dir: 270deg; border-radius: var(--rd-r-pill) 0 0 var(--rd-r-pill); }
+.dr-nb-bar[data-partial] {
+  background-color: var(--rd-soft-a);
+  background-image: repeating-linear-gradient(135deg, var(--rd-soft-b) 0 3px, color-mix(in srgb, var(--rd-hue) 26%, transparent) 3px 6px);
+}
 
 /* 区间合计：暖纸色阶条 */
 .dr-total td { padding-top: 12px; padding-bottom: 12px; background: var(--rd-surface-subtle); box-shadow: none; }

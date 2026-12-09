@@ -45,10 +45,22 @@
   --rd-emerald: #34D399; --rd-emerald-bar: #10B981; --rd-emerald-bar-soft: #065F46; --rd-emerald-soft: rgba(52, 211, 153, .13); --rd-emerald-border: rgba(52, 211, 153, .28);
   --rd-rose: #FDA4AF; --rd-rose-bar: #F43F5E; --rd-rose-bar-soft: #9F1239; --rd-rose-soft: rgba(251, 113, 133, .11); --rd-rose-border: rgba(251, 113, 133, .30);
   --rd-amber: #FBBF24; --rd-amber-bar: #F59E0B; --rd-amber-deep: #FDE68A; --rd-amber-soft: rgba(251, 191, 36, .075); --rd-amber-border: rgba(251, 191, 36, .26);
-  --rd-dev-other: #8A94A3;
+  --rd-dev-other: #7985A0;
   --rd-bar-pos: #065F46; --rd-bar-pos-hi: #10B981; --rd-bar-neg: #9F1239; --rd-bar-neg-hi: #F43F5E;
-  --rd-chart-col-hi: rgba(255, 255, 255, .06);
+  --rd-chart-col-hi: rgba(255, 255, 255, .035);
   --rd-rail-bg: #262A33; --rd-seg-track: #1C1F26; --rd-seg-active-bg: #2C313C; --rd-seg-active-fg: #FFFFFF; --rd-seg-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+  /* 图表弱化（对齐首页原型 home-folds.html）：淡轨道 + 同色系由浅到深淡渐变；按色相微调末端比例，保住深色下 ≥3:1 对比度 */
+  --rd-track-soft: #1F2228;
+  --rd-soft-from: 22%;
+  --rd-soft-seg-from: 45%;
+  --rd-soft-to: 82%;
+  --rd-soft-to-danger: 100%;   /* 深色危险段末端用原色 --rd-rose-bar (#F43F5E, 4.89/4.60/4.50)，不混底色，高于图表灰（VS-46） */
+  --rd-soft-to-chart-3: 100%;  /* --rd-chart-3 (#8A55C4) 压到 82% 对轨道仅 2.49:1；100% 为 3.57/3.28/3.17 */
+  --rd-soft-to-other: 100%;    /* 图表灰保实色末端（对轨道 ≥3.12:1，对高亮列 ≥3.01:1） */
+  --rd-soft-to-level: 90%;     /* --rd-level-1 (#91772C) 在 82% 对内舱仅 2.95:1；全阶取 90% 保住递进且 ≥3.32 */
+  --rd-soft-other: #6E7073;    /* 第二档图表灰（other）：对面板/图舱/内舱/轨道/高亮列/图例悬停 3.61/3.40/3.32/3.21/3.10/3.05，与 --rd-dev-other (#7985A0, 4.85/4.57/4.46/4.31) OKLab ΔE 8.2；不动 --rd-chart-other */
+  --rd-soft-mute: 50%;         /* 多柱图非选中辅助柱末端（同图有 ≥3:1 主柱时 ≥1.69:1） */
+  --rd-soft-band: 24%;         /* ScaleBar 未覆盖区间底色（两端 2px 端点保持实色） */
   --rd-cta-bg: #232730; --rd-cta-fg: #F3F4F6; --rd-cta-border: rgba(255, 255, 255, .14); --rd-cta-hover: #2E3440;
   --rd-shadow-card: 0 4px 16px rgba(0, 0, 0, .30); --rd-shadow-hover: 0 8px 22px rgba(0, 0, 0, .40);
   /* 经营日报活动带（daily-report.html）：活动行底、带子底、带子文字、虚线 */
@@ -227,10 +239,22 @@
   --rd-emerald: #047857; --rd-emerald-bar: #059669; --rd-emerald-bar-soft: #6EE7B7; --rd-emerald-soft: #ECFDF5; --rd-emerald-border: #A7F3D0;
   --rd-rose: #BE123C; --rd-rose-bar: #E11D48; --rd-rose-bar-soft: #FDA4AF; --rd-rose-soft: #FFF1F2; --rd-rose-border: #FECDD3;
   --rd-amber: #B45309; --rd-amber-bar: #D97706; --rd-amber-deep: #78350F; --rd-amber-soft: #FFFBEB; --rd-amber-border: #FDE68A;
-  --rd-dev-other: #64748B;
+  --rd-dev-other: #607690;
   --rd-bar-pos: #6EE7B7; --rd-bar-pos-hi: #059669; --rd-bar-neg: #FDA4AF; --rd-bar-neg-hi: #E11D48;
-  --rd-chart-col-hi: rgba(18, 20, 23, .055);
+  --rd-chart-col-hi: rgba(18, 20, 23, .025);
   --rd-rail-bg: #E8EAE4; --rd-seg-track: #E6E8E2; --rd-seg-active-bg: #FFFFFF; --rd-seg-active-fg: #121417; --rd-seg-shadow: 0 1px 3px rgba(18, 20, 23, .10);
+  /* 图表弱化（对齐首页原型 home-folds.html）：淡轨道 + 同色系由浅到深淡渐变；--rd-soft-other 仅用于条柱末端，不动 --rd-chart-other 槽位色 */
+  --rd-track-soft: #EEF0EB;
+  --rd-soft-from: 16%;
+  --rd-soft-seg-from: 42%;
+  --rd-soft-to: 100%;
+  --rd-soft-to-danger: 100%;
+  --rd-soft-to-chart-3: 100%;
+  --rd-soft-to-other: 100%;
+  --rd-soft-to-level: 100%;
+  --rd-soft-other: #868889;    /* 第二档图表灰（other）：对白卡/图舱/轨道/高亮列/图例悬停 3.56/3.28/3.10/3.11/3.05，与 --rd-dev-other (#607690, 4.68/4.31/4.07，低于红段 4.70/4.33/4.09) OKLab ΔE 8.1 */
+  --rd-soft-mute: 50%;
+  --rd-soft-band: 22%;
   --rd-cta-bg: #FFFFFF; --rd-cta-fg: #121417; --rd-cta-border: #CFD3C9; --rd-cta-hover: #EAECE6;
   --rd-shadow-card: 0 2px 10px rgba(18, 20, 23, .04); --rd-shadow-hover: 0 6px 18px rgba(18, 20, 23, .07);
   --rd-act-row: #EAF1F8; --rd-act-band: #DCE8F4; --rd-act-ink: #1F4466; --rd-act-dash: #7FA3C6;

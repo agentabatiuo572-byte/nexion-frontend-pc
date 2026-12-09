@@ -22,19 +22,31 @@ export const Amount = ({ value, unit, flow }: { value: string | number | null | 
 export const budgetName = (budget: Pick<Budget, 'asset' | 'productNo'>, catalog: Catalog | null) => budget.asset === 'DEVICE' ? `赠品 · ${text(catalog?.skus.find(s => s.productNo === budget.productNo)?.name) === '未提供' ? budget.productNo || '设备' : text(catalog?.skus.find(s => s.productNo === budget.productNo)?.name)}` : budget.asset === 'DISCOUNT_USDT' ? '订单立减' : budget.asset;
 const budgetUnit = (asset: Budget['asset']) => asset === 'DEVICE' ? '台' : asset === 'DISCOUNT_USDT' ? 'USDT' : asset;
 
-/** 一项预算画成一条：已发出（扣除已冲正）、已预留（含已付款待发）、剩余，三段合起来就是总额。 */
-export function BudgetBar({ budget, catalog, compact = false }: { budget: Budget; catalog: Catalog | null; compact?: boolean }) {
-    const unit = budgetUnit(budget.asset);
+function budgetParts(budget: Budget) {
     const total = Number(budget.total), held = Number(budget.reserved) + Number(budget.committed), spent = Number(budget.issued) - Number(budget.reversed), left = Number(budget.available);
     const invalid = [total, held, spent, left].some(v => !Number.isFinite(v) || v < 0) || Math.abs(held + spent + left - total) > 1e-6 * Math.max(1, total);
+    return { total, held, spent, left, invalid };
+}
+
+function budgetHasBar(budget: Budget) {
+    const { total, held, spent, left, invalid } = budgetParts(budget);
+    return total > 0 && !invalid && [spent, held, left].filter(v => v > 0).length > 1;
+}
+
+/** 一项预算画成一条：已发出（扣除已冲正）、已预留（含已付款待发）、剩余，三段合起来就是总额；只有一个非零类时不画满条，改写文字结论（VS-49）。 */
+export function BudgetBar({ budget, catalog, compact = false }: { budget: Budget; catalog: Catalog | null; compact?: boolean }) {
+    const unit = budgetUnit(budget.asset);
+    const { total, held, spent, left, invalid } = budgetParts(budget);
     const name = budgetName(budget, catalog);
+    const segments = [
+        { key: 'spent', label: '已发出', value: spent, slot: 2 as const, text: `已发出 ${amountText(budget.issued, budget.asset === 'DEVICE')}（已冲正 ${amountText(budget.reversed, budget.asset === 'DEVICE')} 退回预算）` },
+        { key: 'held', label: '已预留', value: held, slot: 3 as const, text: `已预留 ${amountText(budget.reserved, budget.asset === 'DEVICE')}，已付款待发 ${amountText(budget.committed, budget.asset === 'DEVICE')}` },
+        { key: 'left', label: '剩余', value: left, slot: 'other' as const, text: `剩余 ${amountText(budget.available, budget.asset === 'DEVICE')} ${unit}` },
+    ];
+    const positive = segments.filter(s => s.value > 0);
     return <div className="h4-budget" data-compact={compact ? '' : undefined}>
         <div className="h4-budget-head"><span className="h4-budget-name">{name}</span><span className="h4-budget-left">剩余 <Amount value={budget.available} unit={unit === '台' ? '台' : undefined}/> <span className="h4-dim">/ 总额 <Amount value={budget.total} unit={unit}/></span></span></div>
-        {total === 0 ? <span className="h4-dim">总额为 0，不能再预留</span> : invalid ? <span className="rd-gfx-note" data-kind="problem">预算各项对不上总额，没有画图，请联系值班人员核对</span> : <SegmentBar label={`${name}预算`} legend={compact ? false : undefined} segments={[
-            { key: 'spent', label: '已发出', value: spent * 100 / total, slot: 2, text: `已发出 ${amountText(budget.issued, budget.asset === 'DEVICE')}（已冲正 ${amountText(budget.reversed, budget.asset === 'DEVICE')} 退回预算）` },
-            { key: 'held', label: '已预留', value: held * 100 / total, slot: 3, text: `已预留 ${amountText(budget.reserved, budget.asset === 'DEVICE')}，已付款待发 ${amountText(budget.committed, budget.asset === 'DEVICE')}` },
-            { key: 'left', label: '剩余', value: left * 100 / total, slot: 'other', text: `剩余 ${amountText(budget.available, budget.asset === 'DEVICE')} ${unit}` },
-        ]}/>}
+        {total === 0 ? <span className="h4-dim">总额为 0，不能再预留</span> : invalid ? <span className="rd-gfx-note" data-kind="problem">预算各项对不上总额，没有画图，请联系值班人员核对</span> : positive.length === 1 ? <div className="rd-segbar-wrap"><p className="rd-dist-sole">全部为{positive[0].label}{compact && positive[0].key !== 'left' ? <span className="h4-num"> · {positive[0].text}</span> : null}</p>{!compact && <ChartLegend items={segments.map(s => ({ key: s.key, slot: s.slot, label: s.text }))} />}</div> : <SegmentBar label={`${name}预算`} legend={compact ? false : undefined} segments={segments.map(s => ({ ...s, value: s.value * 100 / total }))}/>}
     </div>;
 }
 
@@ -126,7 +138,7 @@ export function PromotionCard({ item, catalog, onDetail, onEdit, onReview, onRew
         <section className="h4-card-block" aria-label="预算">
             <span className="h4-block-label"><Wallet size={14} aria-hidden/>预算{budgets.length > 2 ? <span className="h4-dim"> · 另有 {budgets.length - 2} 项在详情里</span> : null}</span>
             {shown.length ? shown.map(b => <BudgetBar key={`${b.asset}:${b.productNo ?? ''}`} budget={b} catalog={catalog} compact/>) : <span className="h4-dim">还没有配置预算</span>}
-            {shown.length > 0 && <ChartLegend items={[{ key: 'spent', label: '已发出', slot: 2 }, { key: 'held', label: '已预留', slot: 3 }, { key: 'left', label: '剩余', slot: 'other' }]}/>}
+            {shown.some(budgetHasBar) && <ChartLegend items={[{ key: 'spent', label: '已发出', slot: 2 }, { key: 'held', label: '已预留', slot: 3 }, { key: 'left', label: '剩余', slot: 'other' }]}/>}
         </section>
         <footer className="h4-card-foot">
             <button type="button" className="h4-unresolved" data-tone={item.unresolved > 0 ? 'warn' : undefined} disabled={!!rewardsDisabled} title={typeof rewardsDisabled === 'string' ? rewardsDisabled : undefined} onClick={onRewards}>

@@ -39,7 +39,7 @@ export const HOME_FIXTURES = {
             "href": "/service/overview?view=todo&entry=overview"
           },
           {
-            "title": "设备出错重试中 6 台",
+            "title": "出错重试中 6 台",
             "owner": "设备",
             "href": "/devices/ops?simState=ERROR",
             "sub": "系统每 30 秒自动重试，持续出错看设备详情"
@@ -51,7 +51,7 @@ export const HOME_FIXTURES = {
             "href": "/devices/ops?simState=LEGACY_PENDING"
           },
           {
-            "title": "设备等待配置 3 台",
+            "title": "等待配置 3 台",
             "owner": "设备",
             "href": "/devices/ops?simState=WAITING_CONFIG",
             "sub": "没有可用任务，去任务池核对"
@@ -566,7 +566,7 @@ export const HOME_FIXTURES = {
             "href": "/service/overview?view=todo&entry=overview"
           },
           {
-            "title": "设备出错重试中 6 台",
+            "title": "出错重试中 6 台",
             "owner": "设备",
             "href": "/devices/ops?simState=ERROR",
             "sub": "系统每 30 秒自动重试，持续出错看设备详情"
@@ -578,7 +578,7 @@ export const HOME_FIXTURES = {
             "href": "/devices/ops?simState=LEGACY_PENDING"
           },
           {
-            "title": "设备等待配置 3 台",
+            "title": "等待配置 3 台",
             "owner": "设备",
             "href": "/devices/ops?simState=WAITING_CONFIG",
             "sub": "没有可用任务，去任务池核对"
@@ -1107,7 +1107,7 @@ export const HOME_FIXTURES = {
               "href": "/service/overview?view=todo&entry=overview"
             },
             {
-              "title": "设备出错重试中 6 台",
+              "title": "出错重试中 6 台",
               "owner": "设备",
               "href": "/devices/ops?simState=ERROR",
               "sub": "系统每 30 秒自动重试，持续出错看设备详情"
@@ -1119,7 +1119,7 @@ export const HOME_FIXTURES = {
               "href": "/devices/ops?simState=LEGACY_PENDING"
             },
             {
-              "title": "设备等待配置 3 台",
+              "title": "等待配置 3 台",
               "owner": "设备",
               "href": "/devices/ops?simState=WAITING_CONFIG",
               "sub": "没有可用任务，去任务池核对"

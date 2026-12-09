@@ -90,10 +90,21 @@
 .ud-sw-out { background: var(--rd-rose-bar); }
 
 /* 入金构成比例条（极小非零段保底 4px；全 0 或单类时不画条，用一句弱说明收口，ST-64 / DP-62） */
-.ud-split { display: flex; gap: 2px; height: 8px; border-radius: var(--rd-r-pill); overflow: hidden; }
-.ud-split > span { min-width: 4px; }
-.ud-split-a { background: var(--rd-emerald-bar); }
-.ud-split-b { background: var(--rd-emerald-bar-soft); }
+.ud-split { display: flex; gap: 2px; height: 6px; border-radius: var(--rd-r-pill); overflow: hidden; }
+.ud-split > span {
+  min-width: 4px; border-radius: 2px;
+  --rd-gfx-surface: var(--rd-surface-subtle);
+  --rd-soft-start: var(--rd-soft-seg-from);
+  --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-gfx-surface));
+  --rd-soft-b: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface));
+  background-color: var(--rd-soft-b);
+  background-image: linear-gradient(90deg, var(--rd-soft-a), var(--rd-soft-b));
+}
+.ud-split > span:first-child { border-radius: var(--rd-r-pill) 2px 2px var(--rd-r-pill); }
+.ud-split > span:last-child { border-radius: 2px var(--rd-r-pill) var(--rd-r-pill) 2px; }
+.ud-split > span:only-child { border-radius: var(--rd-r-pill); }
+.ud-split-a { --rd-hue: var(--rd-emerald-bar); }
+.ud-split-b { --rd-hue: var(--rd-emerald-bar-soft); --rd-soft-end: 100%; }
 .ud-split-note { margin: 0; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); }
 .ud-fl-leg { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-2); }
 .ud-fl-leg > span { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }

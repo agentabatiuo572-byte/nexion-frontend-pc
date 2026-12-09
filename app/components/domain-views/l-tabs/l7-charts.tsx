@@ -5,7 +5,7 @@
  * 颜色全部走全站 --rd-chart-* / --rd-* token；注册构成条和叠柱按 DP-64 / ST-73 只分 4 类（iOS、Android、H5、其他）。
  * 全是 0、尚未开始或只有 1 个有效点时不画图，用一句结论代替（DP-62 / ST-64）。
  */
-import { useId, useMemo, useRef, useState } from "react";
+import { useId, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { L7WebsiteCoverageState } from "@/lib/admin/l7-contract";
 import { fmtNum } from "@/lib/format";
 import {
@@ -33,6 +33,12 @@ export interface L7DistSegment {
   color: string;
 }
 
+function slotFromColor(color: string): "3" | "other" | undefined {
+  if (color.includes("--rd-chart-3")) return "3";
+  if (color.includes("--rd-chart-other)") || color.includes("--rd-soft-other)")) return "other";
+  return undefined;
+}
+
 /** 构成分布条：非零段最小宽 4px；总和为 0 时不画；传 singleCategoryText 且仅一类非零时不画条改写一句结论（DP-62 / ST-64）。 */
 export function L7DistBar({
   segments,
@@ -55,7 +61,12 @@ export function L7DistBar({
       aria-label={`${label}分布：${active.map((seg) => `${seg.label} ${fmtNum(seg.value)}`).join("，")}`}
     >
       {active.map((seg) => (
-        <i key={seg.key} style={{ flex: `${seg.value} 1 0`, background: seg.color }} title={`${seg.label} ${fmtNum(seg.value)}`} />
+        <i
+          key={seg.key}
+          data-slot={slotFromColor(seg.color)}
+          style={{ flex: `${seg.value} 1 0`, "--slot": seg.color } as CSSProperties}
+          title={`${seg.label} ${fmtNum(seg.value)}`}
+        />
       ))}
     </div>
   );
@@ -470,8 +481,8 @@ export function L7StackedBarChart({
 
   const hoveredRow = hoverIdx !== null ? rows[hoverIdx] : null;
   const hoveredPartial = hoveredRow !== null && isCurrentPeriod(hoveredRow, today) && partialClock;
-  // 动态柱宽：最多 28px，最少 3px，留出合理柱间缝隙
-  const barWidthStyle = `min(28px, max(3px, calc(100% / ${count} - ${count > 60 ? 2 : 6}px)))`;
+  // 动态柱宽：最多 14px，最少 3px，留出合理柱间缝隙
+  const barWidthStyle = `min(14px, max(3px, calc(100% / ${count} - ${count > 60 ? 2 : 6}px)))`;
 
   return (
     <div className="l7-gc-ch" style={{ paddingRight: yAxisRoom(maxY) }}>
@@ -494,17 +505,21 @@ export function L7StackedBarChart({
               const other = r.appUnknown + r.unknown;
               const parts = [r.ios, r.android, r.h5, other];
               const isPartial = isCurrentPeriod(row, today);
+              const hasValue = parts.some((val) => val > 0);
               return (
                 <span
                   key={row.from}
                   className={isPartial ? "l7-bar l7-bar-today" : "l7-bar"}
+                  data-active={hoverIdx === idx ? "" : undefined}
+                  data-has-value={hasValue ? "" : undefined}
                   style={{ left: `${((idx + 0.5) / count) * 100}%`, width: barWidthStyle }}
                 >
                   {parts.map((val, pIdx) =>
                     val > 0 ? (
                       <i
                         key={series[pIdx].key}
-                        style={{ height: `${(val / maxY) * 100}%`, background: series[pIdx].color }}
+                        data-slot={slotFromColor(series[pIdx].color)}
+                        style={{ height: `${(val / maxY) * 100}%`, "--slot": series[pIdx].color } as CSSProperties}
                       />
                     ) : null,
                   )}
@@ -543,7 +558,7 @@ export function L7StackedBarChart({
                   hoveredRow.registrations.appUnknown + hoveredRow.registrations.unknown,
                 ].map((val, pIdx) => (
                   <div key={series[pIdx].key} className="l7-tt-r">
-                    <i className="l7-sw" style={{ background: series[pIdx].color }} />
+                    <i className="l7-sw" style={{ background: slotFromColor(series[pIdx].color) === "other" ? "var(--rd-soft-other)" : series[pIdx].color }} />
                     <span>{series[pIdx].label}</span>
                     <b>{fmtNum(val)}</b>
                   </div>
