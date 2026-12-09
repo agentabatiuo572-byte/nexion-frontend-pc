@@ -1779,6 +1779,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const conclusion = wheelBroken
     ? <Conclusion state="danger" lead icon={CircleAlert} hint="先处理「等你处理」第一行。">App 转盘现在抽不了{gapCount > 0 ? `，还有 ${gapsByEvent.length} 个活动缺翻译` : ""}</Conclusion>
     : todos.length > 0 ? <Conclusion state="warn" lead icon={ListChecks}>有 {todos.length} 件事等你处理</Conclusion>
+    // 审批进度没读到时不能断言没有待处理的事（ST-40），只写已核实的部分。
+    : canReadA2 && !h4ApprovalsDenied && h4ApprovalsError ? <Conclusion state="unknown" icon={ListChecks} explain="只按这页读到的既有活动、转盘奖池和护栏判断；用户能不能抽还看开始时间、资格和当天库存。玩法和抽奖在「玩法与抽奖」页签。">{h4Stats.ongoing == null ? "—" : numericValue(h4Stats.ongoing)} 个既有活动进行中，转盘奖池没有查出问题，审批进度没读到</Conclusion>
     : <Conclusion state="ok" icon={ListChecks} explain="只按这页读到的既有活动、转盘奖池和护栏判断；用户能不能抽还看开始时间、资格和当天库存。玩法和抽奖在「玩法与抽奖」页签。">{h4Stats.ongoing == null ? "—" : numericValue(h4Stats.ongoing)} 个既有活动进行中，转盘奖池没有查出问题，没有等你处理的事</Conclusion>;
 
   return <div className="h4l">
