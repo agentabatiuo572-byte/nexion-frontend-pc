@@ -1329,9 +1329,11 @@ export default function UserDetailPage() {
     return sessions.filter((row) => asText(row.status, "").toUpperCase() === sessionStatusFilter);
   }, [sessionStatusFilter, sessions]);
   const sessionPageCount = Math.max(1, Math.ceil(filteredSessions.length / C1_SESSION_PAGE_SIZE));
+  // 会话重读后条数变少时，页码收回到现有末页（ST-13），表体和分页用同一个页码。
+  const currentSessionPage = Math.min(sessionPage, sessionPageCount);
   const visibleSessions = useMemo(
-    () => filteredSessions.slice((sessionPage - 1) * C1_SESSION_PAGE_SIZE, sessionPage * C1_SESSION_PAGE_SIZE),
-    [filteredSessions, sessionPage],
+    () => filteredSessions.slice((currentSessionPage - 1) * C1_SESSION_PAGE_SIZE, currentSessionPage * C1_SESSION_PAGE_SIZE),
+    [filteredSessions, currentSessionPage],
   );
   useEffect(() => { setSessionPage(1); }, [sessionStatusFilter, userKey]);
   const earningsRecords = useMemo(() => asArray(detail?.earnings?.records), [detail?.earnings?.records]);
@@ -2209,7 +2211,7 @@ export default function UserDetailPage() {
   const sessionRecordsBody = (
     <>
       <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
-      {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
+      {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={currentSessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
     </>
   );
   const sessionListContent = (
