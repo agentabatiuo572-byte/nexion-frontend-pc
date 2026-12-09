@@ -977,7 +977,7 @@ function G4GenesisPage() {
       //   运营以为切了「维护中」,用户看到的却是「暂未开放」(2026-08-05 独立验收 P1-9)。
       //   选项集合与前端 GENESIS_CLOSED_NOTICE_KEYS 白名单一一对应;仓内 select 能力现成
       //   (c2-actions.tsx 同款),不必新造。
-      businessForm: next === "closed" ? { kind: "multi-field", title: "关闭提示", fields: [
+      businessForm: next === "closed" ? { kind: "multi-field", fields: [
         {
           key: "noticeKey",
           label: "关闭提示（App 上不显示）",
@@ -1542,8 +1542,8 @@ function G4GenesisPage() {
 
         <Panel title="市场与转让"
           explain={<>
-            <p>三个开关各管各的：「创世市场」是运营节奏，两个方向都能在这页改；「紧急暂停」是止血，这页只能暂停，恢复要去「紧急停用开关」；「App 展示创世节点」管 App 上的创世节点入口，市场暂未开放时商城和「我的」显示「即将上线」。</p>
-            <p>紧急暂停时 App 显示「认购已暂停」；市场暂未开放或「App 展示创世节点」隐藏时，App 上进不了创世节点页面。三个开关都放行，用户才可能买卖。</p>
+            <p>三个开关各管各的：「创世市场」是运营节奏，两个方向都能在这页改；「紧急暂停」是止血，这页只能暂停，恢复要去「紧急停用开关」；「App 展示创世节点」管 App 上的创世节点入口：隐藏时没有入口，持有人仍能在「我的」看持仓；展示且市场暂未开放时，商城和「我的」显示「即将上线」、不能进入。</p>
+            <p>只有紧急暂停时 App 显示「认购已暂停」；市场暂未开放或「App 展示创世节点」隐藏时，App 上进不了创世节点页面。三个开关都放行，用户才可能买卖。</p>
             <p>封锁地区在「地区访问限制」修改。节点转让后，之后新建的分红批次发给新持有人。</p>
           </>}
           actions={reach("/emergency/geo-block", "emergency_j2_read") ? <Link className="rd-link" href="/emergency/geo-block" prefetch={false}>去「地区访问限制」 →</Link> : undefined}>
