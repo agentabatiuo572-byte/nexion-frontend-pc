@@ -44,6 +44,8 @@ import {
 } from "@/lib/admin/user360-client";
 import { parseUserPresenceFilter, userPresenceLine, type UserPresenceFilter } from "@/lib/admin/user-presence-contract";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { visibleReasonLength } from "@/lib/admin/a2-client";
+import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { businessClock, businessStamp, businessZone } from "@/lib/admin/business-time";
 import { userNicknameText } from "@/lib/admin/brand-copy";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
@@ -98,7 +100,7 @@ const PAGE_SIZES = [20, 50, 100, 200] as const;
 const DEFAULT_PAGE_SIZE = 50;
 /** 后端最多读 25 页 × 200 条，按系统编号倒序（OpsUserService.buildProfileExport）。 */
 const EXPORT_MAX_ROWS = 5000;
-const REASON_RULE = "操作理由要 8–200 字";
+const REASON_TOO_LONG = "理由太长，请删减到 200 字以内（表情等符号按 2 个字算）";
 const REASON_FORMAT = "操作理由不能以 { 或 [ 开头，也不能带网址";
 /** 后端按角色给列：这三个角色 15 列，含风险分、设备数和余额，其他能导出的账号 9 列（OpsUserService.exportProfileExcel）。 */
 const FULL_EXPORT_ROLES = ["superadmin", "risk", "auditor"];
@@ -158,10 +160,17 @@ const countText = (value: number) => value.toLocaleString("en-US");
 const present = (value: unknown) => value !== null && value !== undefined && value !== "";
 const textOf = (value: unknown, fallback = "—") => present(value) ? String(value) : fallback;
 const amountOk = (value: string) => value === "" || (Number.isFinite(Number(value)) && Number(value) >= 0);
-/** 和后端同一条规则（OpsUserService.containsRawJsonOrUrl），发请求前先挡住。 */
-const reasonProblem = (value: string) => {
+/**
+ * 理由规则（OP-20～22）：下限取后台理由政策和本入口 8 字的较大者、按可见字符数（OP-21）；政策读取中或失败时不能提交。
+ * 另守后端的硬上限（OpsUserService：去首尾空白后 200 个 UTF-16 字符）和格式（containsRawJsonOrUrl），免得前端放行后端拒绝。
+ */
+const reasonProblem = (value: string, rule: { ready: boolean; error: string; hint: (reason: string) => string }) => {
   const reason = value.trim();
-  if (reason.length < 8 || reason.length > 200) return REASON_RULE;
+  if (rule.error) return rule.error;
+  if (!rule.ready) return "正在加载，稍候即可提交。";
+  const lengthHint = rule.hint(reason);
+  if (lengthHint) return lengthHint;
+  if (reason.length > 200) return REASON_TOO_LONG;
   return /^[{[]/.test(reason) || reason.includes("://") ? REASON_FORMAT : undefined;
 };
 const dateOk = (value: string) => {
@@ -492,6 +501,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [pending, setPending] = useState<StoredExport | null>(null);
   const pendingExportAdvisorColumns = typeof pending?.advisorColumns === "boolean" ? pending.advisorColumns : undefined;
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  const reasonRule = useReasonRule(dialog?.mode === "new", 8, 200);
   const releaseCheck = useReleaseCheck(dialog?.mode === "release");
   const [exportMasked, setExportMasked] = useState(true);
   const [maskingFallback, setMaskingFallback] = useState(false);
@@ -883,7 +893,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
    */
   const runNewExport = async () => {
     if (dialog?.mode !== "new" || newExportPhoneBlock || !canExport || exporting || throttled()) return;
-    if (reasonProblem(reason)) {
+    if (reasonProblem(reason, reasonRule)) {
       setReasonTouched(true);
       return;
     }
@@ -1096,7 +1106,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     reach("/users/assets", "user_c3_read") && <Link key="c3" className="rd-link" href="/users/assets">余额与资产调整</Link>,
     reach("/users/security", "user_c5_read") && <Link key="c5" className="rd-link" href="/users/security">安全与登录设备</Link>,
   ].filter(Boolean);
-  const reasonError = reasonProblem(reason);
+  const reasonError = reasonProblem(reason, reasonRule);
   // 导出内容（OP-116、B180）：新导出按这次的选择，原操作按当时存下的选择（旧记录没存，按脱敏重试）。
   const exportPhoneMasked = dialog?.mode === "pending" ? pending?.masked ?? true : exportOptions?.maskingSelectable === true ? exportMasked : true;
   // 列数和后端一致：权限范围的 15 / 9 列，带专属客服两列时再加 2（超管 17、客服主管 11）。旧后端（没有 exportOptions）照旧写「脱敏 CSV」。
@@ -1635,10 +1645,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             </fieldset>
           )}
           {dialog.mode === "new" && (
-            <Field label="操作理由" required hint="至少 8 字" error={reasonRejected || (reasonTouched ? reasonError : undefined)}>
+            <Field label="操作理由" required hint={reasonRule.ready || reasonRule.error ? `至少 ${reasonRule.min} 字` : "正在加载，稍候即可提交。"} error={reasonRejected || reasonRule.error || (reasonTouched ? reasonError : undefined)}>
               {(control) => (
                 <Textarea {...control} aria-label="导出用户名单理由" placeholder="写清导出用途和接收人" rows={3}
-                  value={reason} disabled={exporting} count={`${reason.trim().length}/200`} onBlur={() => setReasonTouched(true)}
+                  value={reason} disabled={exporting} count={`${visibleReasonLength(reason)}/${reasonRule.max}`} onBlur={() => setReasonTouched(true)}
                   onChange={(event) => { setReason(event.target.value); setReasonRejected(""); }} />
               )}
             </Field>
