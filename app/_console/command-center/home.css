@@ -6,22 +6,10 @@
  * 颜色、圆角、阴影取全站 v3.1 token（tokens.css 的 --rd-surface / --rd-ink / --rd-spine-* …）；稿里的字号档只在这一页定义（--hm-n*、--hm-fs-*）。
  */
 
-/* ───── 页面级字号档与本页图表弱化变量（不改 tokens.css / theme-kit） ───── */
+/* ───── 页面级字号档（图表弱化变量用 tokens.css 的共用值） ───── */
 .hm-page {
   --hm-n34: 34px; --hm-n30: 30px; --hm-n28: 28px; --hm-n26: 26px; --hm-n22: 22px; --hm-n20: 20px; --hm-n18: 18px;
   --hm-fs-day: 40px; --hm-fs-t: 13.5px; --hm-fs-s: 11.5px; --hm-fs-xs: 11px; --hm-fs-axis: 10.5px;
-  --rd-track-soft: #1F2228;
-  --rd-soft-from: 22%;
-  --rd-soft-seg-from: 45%;
-  --rd-soft-to: 82%;
-  --rd-soft-mute: 50%;
-}
-[data-theme="light"] .hm-page {
-  --rd-track-soft: #EEF0EB;
-  --rd-soft-from: 16%;
-  --rd-soft-seg-from: 42%;
-  --rd-soft-to: 100%;
-  --rd-soft-mute: 50%;
 }
 
 /* 页头右侧：阶段胶囊、加载时刻、刷新 */
