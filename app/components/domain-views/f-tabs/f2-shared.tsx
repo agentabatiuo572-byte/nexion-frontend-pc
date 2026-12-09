@@ -8,22 +8,46 @@ import { f2ProposalAuthority, f2Recovery } from "@/lib/admin/f2-approval";
 import { fConfirmRecovery } from "./f-recovery-state";
 import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { fProposalEndText } from "./f-release";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { missingPermissionText } from "@/lib/admin/operation-confirm-error";
 import type { FViewCtx } from "./types";
 import { ColumnChart, Explain, Fact, Facts, Change } from "@/app/components/rd";
-import { compareEditDecimals, OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type EditSpec, type IconName, type OperatorBriefKind } from "../design-kit";
+import { compareEditDecimals, normalizeEditDecimal, OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type EditSpec, type IconName, type OperatorBriefKind } from "../design-kit";
 import { F2_DEPTH_GATE_LAYERS } from "@/lib/admin/f2-depth-gate";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { F2UnilevelRate } from "@/lib/admin/f1-client";
+import type { DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 
 export const LAYERS = F2_DEPTH_GATE_LAYERS;
 export type Layer = (typeof LAYERS)[number];
 export const F2_RATE_UNCHANGED = "和当前值一样，没有改动";
 
+export function f2L1NexSplitReadonlyReason(policy: DirectReferralPolicy | null) {
+  return policy?.sevenLayerEnabled && policy.purchaseSplit.enabled ? "已停用：好友购买奖励改用币种拆分" : undefined;
+}
+
 /** 示例订单金额，只做演示，不是真实数据。 */
 export const SAMPLE_ORDER = 1000;
+
+/** 两个不带符号的小数相乘，按整数算，不经浮点；去掉末尾 0。 */
+export function f2DecimalTimes(a: string, b: string) {
+  const [aWhole, aFraction = ""] = a.split(".");
+  const [bWhole, bFraction = ""] = b.split(".");
+  const scale = aFraction.length + bFraction.length;
+  const digits = (BigInt(aWhole + aFraction) * BigInt(bWhole + bFraction)).toString().padStart(scale + 1, "0");
+  const fraction = digits.slice(digits.length - scale).replace(/0+$/, "");
+  return `${digits.slice(0, digits.length - scale)}${fraction ? `.${fraction}` : ""}`;
+}
+
+/** 示例订单里这一层分到的 USDT（订单 × 比例 ÷ 100）。 */
+export const f2SampleUsdt = (pct: string) => f2DecimalTimes(pct, String(SAMPLE_ORDER / 100));
+
+export function fixedLayerUvtSample(pct: string | null, factor: string | null) {
+  const normalized = factor && normalizeEditDecimal(factor);
+  return pct !== null && normalized && !normalized.startsWith("-")
+    ? f2DecimalTimes(f2SampleUsdt(pct.trim()), normalized) : null;
+}
 
 /** 每一层是谁：运营看得懂的叫法，全页和确认框一致。 */
 export const LAYER_WHO: Record<Layer, string> = {
@@ -120,12 +144,18 @@ export function changedF2Rates(before: readonly F2UnilevelRate[], latest: readon
 }
 
 /** 七层按比例的对比柱图：确认框里看「现在」和「改后」每层各占订单多少。 */
-export function LayerCompare({ rates, level, next, field, ranked }: { rates: F2UnilevelRate[]; level: Layer; next: number | null; field: "usdt" | "nex"; ranked?: boolean }) {
+export function LayerCompare({ rates, level, next, field, ranked }: { rates: F2UnilevelRate[]; level: Layer; next: string | null; field: "usdt" | "nex"; ranked?: boolean }) {
   const data = LAYERS.flatMap((layer) => {
     const row = layerRate(rates, layer);
-    const before = row ? (field === "usdt" ? row.usdt : row.usdt === null || row.nex === null ? null : sampleUsdt(row.usdt)! * row.nex) : null;
-    const after = layer === level && row ? (field === "usdt" ? next : row.usdt === null || next === null ? null : sampleUsdt(row.usdt)! * next) : before;
-    return before === null || after === null ? [] : [{ key: layer, tick: layer, values: [before, after] }];
+    if (!row) return [];
+    if (field === "usdt") {
+      const after = layer === level ? next === null ? null : Number(next) : row.usdt;
+      return row.usdt === null || after === null ? [] : [{ key: layer, tick: layer, values: [row.usdt, after] }];
+    }
+    const before = fixedLayerUvtSample(row.usdtText, row.nexText);
+    const after = layer === level ? fixedLayerUvtSample(row.usdtText, next) : before;
+    if (before === null || after === null) return [];
+    return [{ key: layer, tick: layer, values: [Number(before), Number(after)], valueLabels: [`${num(before)} UVT`, `${num(after)} UVT`] }];
   });
   const unit = field === "usdt" ? "%" : " UVT";
   return (
@@ -185,13 +215,30 @@ export type F2Confirm = {
   done?: string;
 };
 
+export function F2DirectPolicyLink({ onNavigate }: { onNavigate?: () => void }) {
+  const navigate = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (!onNavigate || event.metaKey || event.ctrlKey || event.shiftKey) return;
+    event.preventDefault();
+    onNavigate();
+  };
+  return <a className="rd-link f2-nowrap" href="#f2-friend" onClick={navigate}>去好友奖励政策 →</a>;
+}
+
 /** 本页确认框。提交走 submit，失败交还给框（框里留着输入、显示原因或结果未知）。 */
-export function F2ConfirmModal({ spec, ctx, coverage, onClose, toast }: { spec: F2Confirm; ctx: FViewCtx; coverage?: { coverageRatio: number; redlinePct: number }; onClose: () => void; toast: (message: string) => void }) {
+export function F2ConfirmModal({ spec, ctx, coverage, onClose, onGoToDirectPolicy, toast }: {
+  spec: F2Confirm;
+  ctx: FViewCtx;
+  coverage?: { coverageRatio: number; redlinePct: number };
+  onClose: () => void;
+  onGoToDirectPolicy: () => void;
+  toast: (message: string) => void;
+}) {
   const original = ctx.f2ProposalRecord(spec.slot);
   const command = useRef(original?.commandKey);
   const settled = useFReconfirmations("F2").some(row => row.commandKey === command.current);
   const recovering = !!original && !original.ticket;
   const recoveringLayer = recovering && /^f-config:F\.unilevel\.(?:nex\.)?L[1-7]$/.test(spec.slot);
+  const splitReadonly = !recovering && spec.slot === "f-config:F.unilevel.nex.L1" && !!f2L1NexSplitReadonlyReason(ctx.f2DirectPolicy);
   const originalBefore = recoveringLayer ? configuredValue(original.request?.beforeValue ?? original.spec.before) : "";
   const originalAfter = recoveringLayer ? original.request?.afterValue ?? original.spec.after : "";
   const originalUnit = spec.slot.startsWith("f-config:F.unilevel.nex.") && spec.edit?.unit;
@@ -215,7 +262,8 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, toast }: { spec: 
     <OperationConfirmModal briefKind={spec.briefKind} action={spec.action} title={spec.title} detail={recoveringLayer ? undefined : spec.detail}
       permissionDeniedDetail={missingPermissionText(f2ProposalAuthority(spec.slot) === "network_f2_royalty_rate" ? "团队奖励比例" : "团队奖励规则", "发起审批")}
       amplifies={recoveringLayer ? originalAmplifies : spec.amplify} coverage={coverage} edit={recoveringLayer ? undefined : spec.edit} businessForm={spec.businessForm}
-      facts={facts} content={recoveringLayer ? undefined : spec.content} statedBrief={statedBrief} effect={spec.effect} icon={spec.icon ?? (recoveringLayer ? "sliders" : undefined)} className={spec.dialogClassName}
+      facts={facts} content={recoveringLayer ? undefined : splitReadonly ? <F2DirectPolicyLink onNavigate={onGoToDirectPolicy} /> : spec.content} statedBrief={statedBrief} effect={spec.effect} icon={spec.icon ?? (recoveringLayer ? "sliders" : undefined)} className={spec.dialogClassName}
+      hideProposalPreview={splitReadonly}
       completionCopy={spec.completionCopy} coverageCheck={spec.coverageCheck} coverageLead={recoveringLayer ? undefined : spec.coverageLead}
       confirmTone={spec.confirmTone} confirmLabel={spec.confirmLabel ?? "提交审批"} reasonPlaceholder="例如：工单号、调整依据"
       getPendingBusinessValue={() => spec.initial}

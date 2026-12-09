@@ -125,7 +125,7 @@ function Ticks({ ticks, format }: { ticks: readonly { value: number; ratio: numb
 
 export function ColumnChart({ label, data, series, format, axisFormat = format, height = 180 }: {
   label: string;
-  data: readonly { key: string; tick: string; values: readonly number[]; detail?: ReactNode }[];
+  data: readonly { key: string; tick: string; values: readonly number[]; valueLabels?: readonly string[]; detail?: ReactNode }[];
   series: readonly { label: string; slot: ChartSlot }[];
   format: (value: number) => string;
   axisFormat?: (value: number) => string;
@@ -153,7 +153,7 @@ export function ColumnChart({ label, data, series, format, axisFormat = format, 
           {current && active !== null && (
             <Tip index={active} count={data.length}>
               <b>{current.tick}</b>
-              {current.values.map((value, index) => <span key={series[index].label}>{series[index].label} {format(value)}</span>)}
+              {current.values.map((value, index) => <span key={series[index].label}>{series[index].label} {current.valueLabels?.[index] ?? format(value)}</span>)}
               {current.detail}
             </Tip>
           )}

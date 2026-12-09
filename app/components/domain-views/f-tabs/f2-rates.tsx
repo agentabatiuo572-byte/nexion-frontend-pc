@@ -14,11 +14,11 @@ import {
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { F2_DEPTH_GATE_RANKS, f2EnumGateSpec, parseF2DepthGateLayer, parseF2DepthGateRank } from "@/lib/admin/f2-depth-gate";
 import {
-  Change, Fact, Facts, LAYERS, LAYER_WHO, LayerCompare, SAMPLE_ORDER, configuredValue, f2Ranked, layerPauseState, layerRate, num, pctAdd, pctSample, rangeText, rankedRange, rateMeaning, sampleUsdt, totalFacts,
+  Change, Fact, Facts, F2DirectPolicyLink, LAYERS, LAYER_WHO, LayerCompare, SAMPLE_ORDER, configuredValue, f2DecimalTimes, f2L1NexSplitReadonlyReason, f2Ranked, fixedLayerUvtSample, layerPauseState, layerRate, num, pctAdd, pctSample, rangeText, rankedRange, rateMeaning, sampleUsdt, stamp, totalFacts,
   type F2Confirm, type Layer,
 } from "./f2-shared";
 import { F2Bootstrap, f2BootstrapFormShown, type F2BootstrapDraft } from "./f2-bootstrap";
-import { F2_APP_LIMIT_COPY, f2AppLimitIssue, f2DecimalTimes } from "./f2-bootstrap-ticket";
+import { F2_APP_LIMIT_COPY, f2AppLimitIssue } from "./f2-bootstrap-ticket";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import type { FViewCtx } from "./types";
@@ -66,11 +66,12 @@ type Open = (spec: F2Confirm) => void;
 function f2Model(ctx: FViewCtx) {
   const canRoyaltyRate = ctx.can("network_f2_royalty_rate");
   const canPolicyAmplify = ctx.can("network_f2_policy_amplify");
-  const l1NexReadonly = !ctx.f2DirectPolicy || !!ctx.f2DirectPolicyError || ctx.f2DirectPolicyLoading || (ctx.f2DirectPolicy.sevenLayerEnabled && ctx.f2DirectPolicy.purchaseSplit.enabled);
+  const splitReadonly = f2L1NexSplitReadonlyReason(ctx.f2DirectPolicy);
   const l1NexStatus = ctx.f2DirectPolicyLoading ? "好友奖励政策读取中，暂不能改"
     : ctx.f2DirectPolicyError ? "好友奖励政策没读到，暂不能改"
       : !ctx.f2DirectPolicy ? "好友奖励政策还没确认，暂不能改"
-        : "已停用：好友购买奖励改用币种拆分";
+        : splitReadonly;
+  const l1NexReadonly = !!l1NexStatus;
   const value = (key: string) => {
     const raw = configuredValue(ctx.f2ConfigValues[key] ?? ctx.f2Params.find((row) => row.key === key)?.value);
     // This config is always percentage points; backend parseDecimal also accepts
@@ -122,7 +123,7 @@ function f2LayerEditors(ctx: FViewCtx) {
         preview: (next) => <>
           {layerPaused && <p className="f2-edit-note">{`要发放，到「按层暂停」恢复 ${level}。`}</p>}
           {limitIssue(next) && <Notice tone="warn" title={limitIssue(next)}>{F2_APP_LIMIT_COPY}</Notice>}
-          {rates.length ? <LayerCompare rates={sourcesUseFirstTwo ? rates.filter(row => !rankedLevel(row.l as Layer) && !noRateSource(row.l as Layer)) : rates} level={level} next={next || current ? Number(next || current) : null} field="usdt" ranked={ranked} /> : null}
+          {rates.length ? <LayerCompare rates={sourcesUseFirstTwo ? rates.filter(row => !rankedLevel(row.l as Layer) && !noRateSource(row.l as Layer)) : rates} level={level} next={next || current || null} field="usdt" ranked={ranked} /> : null}
         </> },
       facts: (next) => {
         const total = totalFacts(rates, level, next === undefined ? undefined : Number(next));
@@ -163,12 +164,12 @@ function f2LayerEditors(ctx: FViewCtx) {
         preview: (next) => {
           if (!rates.length) return null;
           const drawn = sourcesUseFirstTwo ? rates.filter(row => !rankedLevel(row.l as Layer) && !noRateSource(row.l as Layer)) : rates;
-          const value = next || current ? Number(next || current) : null;
+          const value = next || current || null;
           const othersZero = drawn.filter(row => row.l !== level).every(row => !row.nex);
           const named = drawn.filter(row => row.l !== level).map(row => row.l);
           const quiet = named.length ? <p className="f2-diff-note">{`${named[0]}–${named[named.length - 1]} 都不另发 UVT。`}</p> : null;
           if (!drawn.some(row => row.l === level)) return othersZero ? quiet : null;
-          if (othersZero && !value) return quiet;
+          if (othersZero && !Number(value)) return quiet;
           return <LayerCompare rates={drawn} level={level} next={value} field="nex" ranked={ranked} />;
         } },
       facts: (next) => <Facts>
@@ -181,7 +182,7 @@ function f2LayerEditors(ctx: FViewCtx) {
             <Fact k="这一层另发 UVT"><Change from={uvt(current)} to={uvt(next ?? current)} /></Fact>
             <Fact k="示例订单里这一层">{rng ? `${rangeText(pctSample(rng.min), pctSample(rng.max), "USDT")}，按受益人等级` : "—"}</Fact>
           </>;
-        })() : noRateSource(level) ? <Fact k="这一层另发 UVT">—</Fact> : <Fact k="这一层另发 UVT">{rate ? <Change from={`${num(rate.usdt === null || rate.nex === null ? null : sampleUsdt(rate.usdt)! * rate.nex)} UVT`} to={`${num(rate.usdt === null || !(next ?? current).trim() ? null : sampleUsdt(rate.usdt)! * Number(next ?? current))} UVT`} /> : "这一层还没有规则"}</Fact>}
+        })() : noRateSource(level) ? <Fact k="这一层另发 UVT">—</Fact> : <Fact k="这一层另发 UVT">{rate ? <Change from={`${num(fixedLayerUvtSample(rate.usdtText, rate.nexText))} UVT`} to={`${num(fixedLayerUvtSample(rate.usdtText, next ?? current))} UVT`} /> : "这一层还没有规则"}</Fact>}
       </Facts>,
       content: rate ? undefined : <Notice tone="warn" title="这一层还没有规则"><KeepText text={missingRuleCopy} /></Notice>,
       statedBrief: { impact: "批准后，之后新算的订单这一层按新系数另发 UVT；已经算好的不重算。", check: COVERAGE_CHECK },
@@ -222,8 +223,14 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
   const m = f2Model(ctx);
   const rates = ctx.f2Unilevel;
   const canOpenF1 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/network/v-rank"));
-  if (ctx.f2Loading) return <Panel title="每层分多少" icon={Layers} tone="role-4"><BlockState state="loading" title="七层比例读取中" /></Panel>;
-  if (ctx.f2Error) return <Panel title="每层分多少" icon={Layers} tone="role-4"><BlockState state="error" title="七层比例没读到，这部分没有判断" detail={ctx.f2Error} onRetry={() => void ctx.refreshF2()} /></Panel>;
+  const readAt = ctx.f2RatesReadAt;
+  const readError = ctx.f2Error && <BlockState state="error"
+    title={readAt === null ? "七层比例加载失败" : `以下是 ${stamp(new Date(readAt).toISOString())} 的数据，刷新失败`}
+    detail={ctx.f2Error} onRetry={() => void ctx.refreshF2Rates()} retrying={ctx.f2Loading} />;
+  if (readAt === null) {
+    if (ctx.f2Loading) return <Panel title="每层分多少" icon={Layers} tone="role-4"><BlockState state="loading" title="正在加载七层比例…" /></Panel>;
+    if (readError) return <Panel title="每层分多少" icon={Layers} tone="role-4">{readError}</Panel>;
+  }
   const gateLayer = m.gate?.legal ? LAYERS.indexOf(m.gate.normalized as Layer) : -1;
   const pausedLayers = LAYERS.filter((level) => m.paused(level) === "on");
   const unsetPause = rates.length ? LAYERS.filter((level) => m.paused(level) === "unset") : [];
@@ -260,6 +267,7 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
     <Panel title="每层分多少" icon={Layers} tone="role-4" sub={`示例订单 ${num(SAMPLE_ORDER)} USDT`}
       explain={ranked ? "第 1 到 7 层的人买设备时，按层给上面的人发 USDT 奖励，另按系数加发 UVT。第 1、2 层的比例按受益人等级，在团队等级晋升设置。示例只按比例和系数算，不是真实订单。"
         : "好友（第 1 层）和好友的好友（第 2 层）……一直到第 7 层买设备时，按层给上面的人发 USDT 奖励，另按系数加发 UVT。示例金额只按比例和系数算，没算影响分、活动倍率、等级门槛和奖励总额上限，不是真实订单。"}>
+      {readError}
       {unsetPause.length > 0 && <Notice tone="neutral" title={unsetPause.length === LAYERS.length ? `按层暂停还没配置${sendingNow ? "，七层都照常发放" : ""}` : `${unsetPause.join("、")} 的暂停开关没配${sendingNow ? "，照常发放" : ""}`}
         action={m.canPolicyAmplify && !pendingFor(ctx, "f-config-batch:F2") && !ctx.f2WriteBlocked("f-config-batch:F2") ? <Button size="sm" onClick={openPause}>去设置</Button> : undefined} />}
       {ctx.f2DirectPolicyError && <Notice tone="warn" title="购买奖励比例来源没读到"
@@ -322,7 +330,7 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
                   : rate?.usdt != null ? <Cell num main={`${num(sampleUsdt(rate.usdt))} USDT`} sub={direct && ctx.f2DirectPolicy?.sevenLayerEnabled && ctx.f2DirectPolicy.purchaseSplit.enabled ? "拆分前等值，实际按好友政策拆分" : undefined} /> : <span className="f2-muted">—</span>}</Td>
                 <Td align="right">{rate?.nex != null ? <Cell num main={nexLocked ? <span className="f2-muted">{num(rate.nexText)}</span> : num(rate.nexText)} sub={nexLocked ? (ctx.f2DirectPolicy && !ctx.f2DirectPolicyError && !ctx.f2DirectPolicyLoading ? "已停用，改用拆分" : "暂不能改")
                   : noRateSource(level) ? "另发 — UVT" : byRank ? rng && rate.nexText !== null ? `另发 ${rangeText(f2DecimalTimes(pctSample(rng.min), rate.nexText), f2DecimalTimes(pctSample(rng.max), rate.nexText), "USDT").replace(/ USDT$/, "")} UVT` : "另发 — UVT"
-                  : `另发 ${num(rate.usdt === null || rate.nex === null ? null : sampleUsdt(rate.usdt)! * rate.nex)} UVT`} /> : <span className="f2-muted">{rate ? "未配置" : "—"}</span>}</Td>
+                  : `另发 ${num(fixedLayerUvtSample(rate.usdtText, rate.nexText))} UVT`} /> : <span className="f2-muted">{rate ? "未配置" : "—"}</span>}</Td>
                 <Td><span className="f2-tags">
                   {rate && (settle === "off" || settle === "paused") && rate.nex !== null && pause !== "on" && pause !== "invalid" && (byRank || rate.usdt !== null) ? settle === "off" ? <StatusTag tone="neutral" icon={PowerOff} explain={byRank ? "整体结算启用后，这一层按受益人等级发放。" : "整体结算启用后，这一层按这里的比例发放。"}>未启用</StatusTag>
                     : <StatusTag tone="warn" icon={PauseCircle} explain="整体结算已暂停，这一层先不算；恢复后按这里的设置发。">整体已暂停</StatusTag>
@@ -505,7 +513,7 @@ export function F2Limits({ ctx, openConfirm }: { ctx: FViewCtx; openConfirm: Ope
           note="这里只读，和好友奖励政策一起改"
           value={deviceCooling ?? (ctx.f2DirectPolicy ? "未配置" : "—")}
           sub={<StatusTag tone="neutral" icon={Clock3}>只读</StatusTag>}
-          action={<a className="rd-link f2-nowrap" href="#f2-friend">去好友奖励政策 →</a>} />
+          action={<F2DirectPolicyLink />} />
       </ConfigList>
     </Panel>
   );
