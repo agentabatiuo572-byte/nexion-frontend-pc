@@ -232,6 +232,7 @@ export default function CommandCenter() {
   const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday, kpis, redemption].some((block) => block.data !== null);
   useEffect(() => { if (!pageLoading) setReadAt(anyRead ? Date.now() : null); }, [pageLoading, anyRead]);
   const clock = readAt === null ? null : businessClock(readAt);
+  const fundClock = bDomain.readAt === null ? null : businessClock(Date.parse(bDomain.readAt));
   const refresh = () => {
     setRefreshKey((key) => key + 1);
     if (blocks.fund) void bDomain.reload();
@@ -367,7 +368,19 @@ export default function CommandCenter() {
       <PageHeader
         pageId="B0"
         title="今日概览"
-        guideContent={getB0PageGuide(blocks.netFlow, showBusiness, showCurrent, blocks.fund, blocks.funnel)}
+        guideContent={getB0PageGuide(blocks, {
+          pending: pendingMode !== "none",
+          openPending: Boolean(rows[0] && !("onRetry" in rows[0]) && rows[0].href),
+          reserveCsv: reach(RESERVE_PAGE) && Boolean(session?.authorities.includes("finance_d3_export")),
+          exportFunds: Boolean(canExport),
+          switchPage: reach("/emergency/kill-switch"),
+          withdrawalPage: Boolean(withdrawHref),
+          allStockLinks: Boolean(devicesHref && withdrawHref
+            && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
+          j1Polling: canReadJ1,
+          supportPolling: canReadSupportTodo && !supportTodo.denied,
+          kpi: blocks.kpi && !kpis.denied,
+        })}
         actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
           <HomeHeaderMeta
@@ -449,7 +462,7 @@ export default function CommandCenter() {
               onRetry={retryBDomain}
               alert={fundAlert}
               level={level}
-              clock={clock}
+              clock={fundClock}
               reach={reach}
               linkInBrief={sentence.aboutFund}
             />

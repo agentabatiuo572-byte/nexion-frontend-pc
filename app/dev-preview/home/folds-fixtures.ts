@@ -8,6 +8,7 @@ import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import type { BLedger, BLiquidity, BRiskRadar } from "@/lib/admin/b-client";
 import type { B3Dashboard } from "@/lib/admin/b3-client";
 import type { B0Redemption, B0Topup } from "@/app/_console/command-center/folds";
+import { HOME_FIXTURES } from "./fixtures";
 
 export type FoldsFixture = {
   ledger: BLedger;
@@ -20,6 +21,20 @@ export type FoldsFixture = {
   funnel: B3Dashboard;
   kpis: B0Kpi[];
 };
+
+const BUSINESS_DAY = "2026-12-07";
+const ROLLUP_END = `${BUSINESS_DAY}T00:00:00+08:00`;
+
+function runwayFixture(amounts: readonly number[]) {
+  return {
+    runway: amounts.map((amount, index) => {
+      const day = new Date(`${BUSINESS_DAY}T00:00:00Z`);
+      day.setUTCDate(day.getUTCDate() + index);
+      return { day: day.toISOString().slice(0, 10), valueWan: amount / 10_000 };
+    }),
+    runwayTotalWan: amounts.reduce((sum, amount) => sum + amount, 0) / 10_000,
+  };
+}
 
 const EMPTY_PREV = { reserveUsd: 0, netFlow24hUsd: 0, queueBacklogCount: null, avgRiskScore: null };
 
@@ -180,8 +195,9 @@ const PEAK_REG_ALL: Array<{ from: string; count: number }> = [
   { from: "2026-09-15", count: 8120 },
   { from: "2026-10-15", count: 12904 },
   { from: "2026-11-15", count: 24373 },
-  ...PEAK_REG_MONTH,
+  ...PEAK_REG_MONTH.filter((point) => point.from < BUSINESS_DAY),
 ];
+const PEAK_REG_ROLLUP = PEAK_REG_ALL.reduce((total, point) => total + point.count, 0);
 const PEAK_TODAY_DEPS = {
   bep20Usdt: "38420.5", erc20Usdt: "4960", trc20Usdt: "61208.15",
   bankUsdt: "36128.249", externalDirectUsdt: "3100", legacyCardUsdt: "0", otherUsdt: "0", count: 834,
@@ -223,16 +239,7 @@ export const PEAK_FOLDS: FoldsFixture = {
   liquidity: {
     coverage: {},
     liabilities: [],
-    runway: [
-      { day: "2026-12-08", valueWan: 0.124 },
-      { day: "2026-12-09", valueWan: 0 },
-      { day: "2026-12-10", valueWan: 0.08605 },
-      { day: "2026-12-11", valueWan: 0.231 },
-      { day: "2026-12-12", valueWan: 0 },
-      { day: "2026-12-13", valueWan: 0.054 },
-      { day: "2026-12-14", valueWan: 0 },
-    ],
-    runwayTotalWan: 0.49505,
+    ...runwayFixture([1240, 0, 860.50, 2310, 0, 540, 0]),
     flow: [],
   },
   riskRadar: {
@@ -282,10 +289,10 @@ export const PEAK_FOLDS: FoldsFixture = {
       { bep20Usdt: "418210.4", erc20Usdt: "58400", trc20Usdt: "682410.1769", bankUsdt: "412844.8", externalDirectUsdt: "35800", legacyCardUsdt: "0", otherUsdt: "0", count: 9013 },
       { usdt: "782410.260077", vndPrincipalUsdt: "348865.2", feesUsdt: "21840.5", count: 4065 },
       PEAK_IN_TRANSIT, 2816, 48213, PEAK_REG_MONTH),
-    all: makeSummary("all", "2026-12-07T00:00:00+08:00", "2026-07-01T00:00:00+08:00",
+    all: makeSummary("all", ROLLUP_END, "2026-07-01T00:00:00+08:00",
       { bep20Usdt: "4812050.2", erc20Usdt: "692100", trc20Usdt: "7918410.52", bankUsdt: "4612950", externalDirectUsdt: "391000", legacyCardUsdt: "0", otherUsdt: "0", count: 102480 },
       { usdt: "7120410.25", vndPrincipalUsdt: "3063810.2", feesUsdt: "194820.1", count: 38912 },
-      PEAK_IN_TRANSIT, 48213, 48213, PEAK_REG_ALL),
+      PEAK_IN_TRANSIT, PEAK_REG_ROLLUP, PEAK_REG_ROLLUP, PEAK_REG_ALL),
   },
   topup: makeTopup([
     ["USDT-TRC20", 61208.15, 352],
@@ -322,7 +329,7 @@ const LOW_REG_MONTH: Array<{ from: string; count: number }> = [
 const LOW_REG_ALL: Array<{ from: string; count: number }> = [
   { from: "2026-10-15", count: 41 },
   { from: "2026-11-15", count: 65 },
-  ...LOW_REG_MONTH,
+  ...LOW_REG_MONTH.filter((point) => point.from < BUSINESS_DAY),
 ];
 
 export const LOW_FOLDS: FoldsFixture = {
@@ -360,16 +367,7 @@ export const LOW_FOLDS: FoldsFixture = {
   liquidity: {
     coverage: {},
     liabilities: [],
-    runway: [
-      { day: "2026-12-08", valueWan: 0 },
-      { day: "2026-12-09", valueWan: 0 },
-      { day: "2026-12-10", valueWan: 0 },
-      { day: "2026-12-11", valueWan: 0 },
-      { day: "2026-12-12", valueWan: 0 },
-      { day: "2026-12-13", valueWan: 0 },
-      { day: "2026-12-14", valueWan: 0 },
-    ],
-    runwayTotalWan: 0,
+    ...runwayFixture([0, 0, 0, 0, 0, 0, 0]),
     flow: [],
   },
   riskRadar: {
@@ -419,7 +417,7 @@ export const LOW_FOLDS: FoldsFixture = {
       { bep20Usdt: "1200", erc20Usdt: "0", trc20Usdt: "2100", bankUsdt: "900", externalDirectUsdt: "0", legacyCardUsdt: "0", otherUsdt: "0", count: 5 },
       { usdt: "800", vndPrincipalUsdt: "300", feesUsdt: "22", count: 2 },
       LOW_IN_TRANSIT, 8, 114, LOW_REG_MONTH),
-    all: makeSummary("all", "2026-12-07T00:00:00+08:00", "2026-10-15T00:00:00+08:00",
+    all: makeSummary("all", ROLLUP_END, "2026-10-15T00:00:00+08:00",
       { bep20Usdt: "9840", erc20Usdt: "1200", trc20Usdt: "12400", bankUsdt: "5200", externalDirectUsdt: "0", legacyCardUsdt: "0", otherUsdt: "0", count: 31 },
       { usdt: "6120", vndPrincipalUsdt: "2800", feesUsdt: "178", count: 12 },
       LOW_IN_TRANSIT, 114, 114, LOW_REG_ALL),
@@ -438,26 +436,101 @@ export const LOW_FOLDS: FoldsFixture = {
   ],
 };
 
-/** 告警态：覆盖率低于健康线（134.0% < 150%）、提现压力过红线（48.5% > 40%）、2 项指标未达标。 */
+function sampleCoverage(ledger: BLedger, reserveUsd: number) {
+  const exactRatio = reserveUsd * 100 / ledger.liabilitiesUsd;
+  const coverageRatio = Number(exactRatio.toFixed(1));
+  const pressureRatio = ledger.queueBacklogUsd / reserveUsd;
+  return {
+    reserveUsd, coverageRatio, pressureRatio,
+    redlineBreached: exactRatio < ledger.redlinePct,
+    coverageSeries: [...ledger.coverageSeries.slice(0, -1), coverageRatio],
+  };
+}
+
+const ALERT_QUEUE_USD = 162000;
+const ALERT_RESERVE_USD = 1090000;
+const alertAmounts = PEAK_FOLDS.ledger.accounts.map((entry) =>
+  entry.key === "withdrawal_queue" ? { ...entry, amount: ALERT_QUEUE_USD } : entry);
+const alertLiabilities = Number(alertAmounts.reduce((sum, entry) => sum + entry.amount, 0).toFixed(2));
+const alertLedger = {
+  ...PEAK_FOLDS.ledger,
+  liabilitiesUsd: alertLiabilities,
+  accounts: alertAmounts.map((entry) => ({ ...entry, pc: account(entry.key, entry.label, entry.amount, alertLiabilities).pc })),
+  queueBacklogCount: 18,
+  queueBacklogUsd: ALERT_QUEUE_USD,
+  avgRiskScore: 58,
+};
+
+/** 覆盖率在红线和健康线之间，近 24 小时提现压力到红线。 */
 export const ALERT_FOLDS: FoldsFixture = {
   ...PEAK_FOLDS,
-  ledger: {
-    ...PEAK_FOLDS.ledger,
-    reserveUsd: 897818.96,
-    coverageRatio: 134.0,
-    redlineBreached: false,
-    queueBacklogCount: 18,
-    queueBacklogUsd: 162000.00,
-    pressureRatio: 162000.00 / 897818.96,
-    backlogSeverity: "p2",
-    avgRiskScore: 58,
-  },
+  ledger: { ...alertLedger, ...sampleCoverage(alertLedger, ALERT_RESERVE_USD) },
   riskRadar: {
     ...PEAK_FOLDS.riskRadar,
     bankRunRatio: 48.5,
     bankRunSeverity: "p0",
     flaggedAccounts: 11,
   },
+};
+
+type LegacyPeriod = {
+  asOf?: string;
+  range?: B0BusinessSummary["range"];
+  comparison?: B0BusinessSummary["comparison"];
+  dep: { amt: string; prev: string | null; count: number };
+  wd: { amt: string; prev: string | null; count: number };
+  net: { amt: string; prev: string | null };
+  reg?: { count: number; prev: number | null; cum: number; fd: number; fp: number };
+};
+
+function legacySummaries(business: Record<B0SummaryPeriod, LegacyPeriod>, liveAsOf: string) {
+  const summaries = PEAK_FOLDS.summaries;
+  return Object.fromEntries((Object.keys(summaries) as B0SummaryPeriod[]).map((period) => {
+    const base = summaries[period];
+    const { dep, wd, net, reg, range, comparison, asOf: legacyAsOf } = business[period];
+    const asOf = legacyAsOf ?? (period === "all" ? ROLLUP_END : liveAsOf);
+    const midnight = liveAsOf < summaries.today.asOf;
+    const registration = base.blocks.registrations!;
+    const trend = registration.trend.map((point) =>
+      midnight && point.from === BUSINESS_DAY ? { ...point, count: 0 } : point);
+    const summary = makeSummary(period, asOf, range?.from ?? base.range.from,
+      { ...LOW_ZERO_DEPS, bankUsdt: dep.amt, count: dep.count },
+      { ...LOW_ZERO_WDS, usdt: wd.amt, count: wd.count },
+      { ...PEAK_IN_TRANSIT, asOf: liveAsOf },
+      period === "all" ? PEAK_REG_ROLLUP : reg?.count ?? registration.count,
+      period === "all" ? PEAK_REG_ROLLUP : reg?.cum ?? registration.cumulativeCount, trend);
+    if (comparison !== undefined) summary.comparison = comparison;
+    summary.blocks.deposits!.previousAmountUsdt = dep.prev;
+    summary.blocks.withdrawals!.previousAmountUsdt = wd.prev;
+    summary.blocks.netDeposits = { available: true, amountUsdt: net.amt, previousAmountUsdt: net.prev };
+    if (reg) Object.assign(summary.blocks.registrations!, {
+      previousCount: reg.prev, firstDepositCount: reg.fd, firstPurchaseCount: reg.fp,
+    });
+    return [period, summary];
+  })) as FoldsFixture["summaries"];
+}
+
+const MIDNIGHT_FOLDS: FoldsFixture = {
+  ...PEAK_FOLDS,
+  summaries: legacySummaries(HOME_FIXTURES.variants.midnight.state.business, "2026-12-07T00:03:00+08:00"),
+  history: {
+    ...PEAK_FOLDS.history,
+    generatedAt: "2026-12-07T00:03:00+08:00",
+    flowWindows: [...PEAK_FOLDS.history.flowWindows.slice(0, -1), { label: "12-07", inflowWan: 0, outflowWan: 0, netWan: 0 }],
+  },
+  topup: makeTopup([]),
+  redemption: LOW_FOLDS.redemption,
+};
+
+const OUTFLOW_FOLDS: FoldsFixture = {
+  ...PEAK_FOLDS,
+  summaries: legacySummaries(HOME_FIXTURES.states.outflow.business, PEAK_FOLDS.summaries.today.asOf),
+};
+
+const REDLINE_FOLDS: FoldsFixture = {
+  ...PEAK_FOLDS,
+  ledger: { ...PEAK_FOLDS.ledger, ...sampleCoverage(PEAK_FOLDS.ledger, 760000) },
+  summaries: legacySummaries(HOME_FIXTURES.states.data.business, PEAK_FOLDS.summaries.today.asOf),
 };
 
 const K4_OFF: FoldsFixture = {
@@ -489,6 +562,10 @@ export function foldsDataset(state: string, base?: string): FoldsFixture {
     case "k4off": return K4_OFF;
     case "reserve0": return RESERVE_ZERO;
     case "reg-day1": return REG_DAY1;
+    case "midnight":
+    case "midnight-outflow": return MIDNIGHT_FOLDS;
+    case "outflow": return OUTFLOW_FOLDS;
+    case "reserve-error-redline": return REDLINE_FOLDS;
     default: return state === "zero" || base === "zero" ? LOW_FOLDS : PEAK_FOLDS;
   }
 }

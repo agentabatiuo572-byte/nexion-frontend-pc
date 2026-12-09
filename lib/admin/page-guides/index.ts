@@ -1,6 +1,7 @@
 import { permName } from "@/lib/admin/rbac-labels";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY } from "../operator-copy";
 import type { CustomerFilterMode } from "../customer-phone";
+import type { B0Blocks } from "../b0-access";
 
 /**
  * 「这页怎么用」的内容，按页面编号取（CP-89，TX-37）。
@@ -27,6 +28,20 @@ const MY_EXPORTS_TASK = {
 };
 const B0_NET_DEPOSITS_GUIDE = "入金总额减提现总额。储备账今日净变动不一样";
 const B0_RESERVE_FLOW_GUIDE = "在「资金进出」里看。";
+
+const B0_MORE = {
+  readTime: "每块各自读取，页头是最后一次读完的时间。",
+  refresh: "客服待跟进和紧急开关告警每 30 秒更新，其余打开和点「刷新」时加载（含下方「资金明细」「风险与开关」「资金进出」和「关键指标」）。",
+  funnel: "「用户与转化」里的漏斗人数只在点「读取各步人数」后才读，每读一次会记一条查看记录。",
+  zone: "这页的时间按业务时区，页头写着是哪个时区；顶栏的钟固定是 UTC。",
+  devices: "设备只算用户设备，不含手机；等待启动包含待激活、等待初始化和旧任务未结清的设备，切时段不变。",
+  periods: "四个时段第一次打开就都读好，切换不再读取。",
+  exportRecord: "导出先登记理由，登记成功后浏览器才下载文件；后台只记下这次导出，不保存也不核对文件内容。",
+  retry: "登记结果未知时，这个浏览器标签页保留原数据和理由；重新打开导出可以按原操作重试，不会重新取数。",
+  expired: "超过 24 小时只保留记录，联系值班人员核对。",
+  exportFunds: "页头的资金数据导出只对有导出权限的超级管理员开放。",
+  exportCsv: "资金总览的对账 CSV 要另一项对账导出权限。",
+};
 
 const PAGE_GUIDES: Record<string, PageGuideContent> = {
   "A3-app-versions": {
@@ -621,7 +636,8 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
       { name: "红线", text: "覆盖率的告警线。跌破时这页变红；提现放行会重新核对覆盖率，低于红线不能放行。手动关停或恢复业务，到「紧急停用开关」按权限处理。" },
       { name: "可覆盖天数", text: "储备除以未来 7 天日均到期金额。不足 7 天算危险。" },
     ],
-    more: "每块各自读取，页头是最后一次读完的时间。客服待跟进和紧急开关告警每 30 秒更新，其余打开和点「刷新」时加载（含下方「资金明细」「风险与开关」「资金进出」和「关键指标」）。「用户与转化」里的漏斗人数只在点「读取各步人数」后才读，每读一次会记一条查看记录。这页的时间按业务时区，页头写着是哪个时区；顶栏的钟固定是 UTC。设备只算用户设备，不含手机；等待启动包含待激活、等待初始化和旧任务未结清的设备，切时段不变。四个时段第一次打开就都读好，切换不再读取。页头的资金数据导出只对有导出权限的超级管理员开放；资金总览的对账 CSV 要另一项对账导出权限。导出先登记理由，登记成功后浏览器才下载文件；后台只记下这次导出，不保存也不核对文件内容。登记结果未知时，这个浏览器标签页保留原数据和理由；重新打开导出可以按原操作重试，不会重新取数。超过 24 小时只保留记录，联系值班人员核对。",
+    more: [B0_MORE.readTime, B0_MORE.refresh, B0_MORE.funnel, B0_MORE.zone, B0_MORE.devices, B0_MORE.periods,
+      B0_MORE.exportFunds, B0_MORE.exportCsv, B0_MORE.exportRecord, B0_MORE.retry, B0_MORE.expired].join(""),
   },
   B6: {
     purpose: "按天看全平台资金进出和活动期间数据，不含测试号和机器人。",
@@ -1503,31 +1519,69 @@ export function getB6PageGuide(canWrite: boolean, canExport: boolean): PageGuide
   };
 }
 
-export function getB0PageGuide(canReadReserveFlows: boolean, showBusiness = true, showCurrent = true, canReadFund = true, canReadFunnel = true): PageGuideContent {
+export function getB0PageGuide(blocks: B0Blocks, access: {
+  pending: boolean;
+  openPending: boolean;
+  reserveCsv: boolean;
+  exportFunds: boolean;
+  switchPage: boolean;
+  withdrawalPage: boolean;
+  allStockLinks: boolean;
+  j1Polling: boolean;
+  supportPolling: boolean;
+  kpi: boolean;
+}): PageGuideContent {
   const base = PAGE_GUIDES.B0;
-  // 只写这个账号首页上真有的区：没有经营数据不写时段和净入金大字，没有当前存量不写存量，没有资金读权不写资金明细（PG-39）。
-  const tasks = base.tasks.flatMap((task) => {
-    if (task.title === "看经营数据") {
-      if (showBusiness && showCurrent) return [task];
-      if (showBusiness) return [{ ...task, steps: task.steps.filter((step) => !step.startsWith("「当前存量」")) }];
-      if (!showCurrent) return [];
-      return [{ ...task, title: "看当前存量", steps: ["「当前存量」是加载时的数，不随时段变，只列你有权限看的几项", "点名称旁的问号看怎么算，点当前存量的行进对应的业务页"] }];
-    }
-    if (task.title === "查资金和导出" && !canReadFund) {
-      const rest = task.steps.filter((step) => !step.includes("「资金明细」"));
-      return rest.length > 0 ? [{ ...task, steps: rest }] : [];
-    }
-    return [task];
-  });
-  const more = canReadFunnel
-    ? base.more
-    : base.more?.replace("「用户与转化」里的漏斗人数只在点「读取各步人数」后才读，每读一次会记一条查看记录。", "");
-  const guide: PageGuideContent = { ...base, tasks, more };
-  if (canReadReserveFlows) return guide;
+  const [pending, business, fund] = base.tasks;
+  const [net, processing, coverage, redline, coverDays] = base.terms;
+  const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
+  const showStock = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards;
+  const allStock = blocks.devices && blocks.withdrawals && blocks.exchangeQueue
+    && blocks.referralRewards && blocks.promotionRewards && access.allStockLinks;
+  const canMentionCsv = blocks.fund && access.reserveCsv;
+
+  const pendingSteps = pending.steps.filter((_, index) => index === 0 ? access.pending && blocks.fund : access.openPending);
+  const businessSteps = [
+    ...(showBusiness ? [business.steps[0]] : []),
+    ...(blocks.netDeposits && blocks.sales && blocks.newUsers && blocks.activeUsers ? [business.steps[1]] : []),
+    ...(allStock ? [business.steps[2]] : showStock ? ["「当前存量」是加载时的数，不随时段变，只列你有权限看的几项"] : []),
+  ];
+  const fundSteps = fund.steps.filter((_, index) => [blocks.fund, canMentionCsv, access.exportFunds][index]);
+  const tasks = [
+    ...(pendingSteps.length ? [{ ...pending, steps: pendingSteps }] : []),
+    ...(businessSteps.length ? [{ ...business, title: showBusiness ? business.title : "看当前存量", steps: businessSteps }] : []),
+    ...(fundSteps.length ? [{
+      ...fund,
+      title: blocks.fund ? (canMentionCsv || access.exportFunds ? fund.title : "查资金") : "导出",
+      steps: fundSteps,
+    }] : []),
+  ];
+
+  const redlineText = redline.text
+    .replace(access.withdrawalPage ? "" : "；提现放行会重新核对覆盖率，低于红线不能放行", "")
+    .replace(access.switchPage ? "" : "手动关停或恢复业务，到「紧急停用开关」按权限处理。", "");
+  const terms = [
+    ...(blocks.netDeposits ? [blocks.netFlow ? net : { ...net, text: net.text.split("。")[0] + "。" }] : []),
+    ...(blocks.withdrawals && access.withdrawalPage ? [processing] : []),
+    ...(blocks.fund ? [coverage, { ...redline, text: redlineText }] : []),
+    ...(blocks.fund && blocks.coverDays ? [coverDays] : []),
+  ];
+
+  const allRefreshSources = access.supportPolling && access.j1Polling && blocks.fund && blocks.netFlow && access.kpi;
+  const more = [
+    B0_MORE.readTime,
+    allRefreshSources ? B0_MORE.refresh : "打开和点「刷新」时加载。",
+    ...(blocks.funnel ? [B0_MORE.funnel] : []),
+    B0_MORE.zone,
+    ...(blocks.devices ? [B0_MORE.devices] : []),
+    ...(showBusiness ? [B0_MORE.periods] : []),
+    ...(canMentionCsv ? [B0_MORE.exportCsv] : []),
+    ...(access.exportFunds ? [B0_MORE.exportFunds, B0_MORE.exportRecord, B0_MORE.retry, B0_MORE.expired] : []),
+  ].join("");
+
   return {
-    ...guide,
-    keep: guide.keep?.filter((phrase) => phrase !== B0_RESERVE_FLOW_GUIDE),
-    terms: guide.terms.map((term) => term.name === "净入金" ? { ...term, text: `${B0_NET_DEPOSITS_GUIDE}。` } : term),
+    ...base, tasks, terms, more,
+    keep: base.keep?.filter((phrase) => phrase === B0_RESERVE_FLOW_GUIDE ? blocks.netDeposits && blocks.netFlow : access.exportFunds),
   };
 }
 

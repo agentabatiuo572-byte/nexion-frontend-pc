@@ -1390,7 +1390,7 @@ export function KpiFold({ kpis, reach }: { kpis: Block<B0Kpi[]>; reach: Reach })
         icon={Target}
         title="关键指标"
         summary={summary}
-        linkText="查看关键指标"
+        linkText={kpis.denied ? undefined : "查看关键指标"}
         href="/analytics/kpi"
         reach={reach}
       />
