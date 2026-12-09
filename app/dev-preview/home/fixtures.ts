@@ -42,7 +42,7 @@ export const HOME_FIXTURES = {
             "title": "出错重试中 6 台",
             "owner": "设备",
             "href": "/devices/ops?simState=ERROR",
-            "sub": "系统每 30 秒自动重试，持续出错看设备详情"
+            "sub": "持续出错看设备详情"
           },
           {
             "title": "旧任务未结清 5 台",
@@ -569,7 +569,7 @@ export const HOME_FIXTURES = {
             "title": "出错重试中 6 台",
             "owner": "设备",
             "href": "/devices/ops?simState=ERROR",
-            "sub": "系统每 30 秒自动重试，持续出错看设备详情"
+            "sub": "持续出错看设备详情"
           },
           {
             "title": "旧任务未结清 5 台",
@@ -1110,7 +1110,7 @@ export const HOME_FIXTURES = {
               "title": "出错重试中 6 台",
               "owner": "设备",
               "href": "/devices/ops?simState=ERROR",
-              "sub": "系统每 30 秒自动重试，持续出错看设备详情"
+              "sub": "持续出错看设备详情"
             },
             {
               "title": "旧任务未结清 5 台",

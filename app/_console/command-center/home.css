@@ -124,7 +124,7 @@ a.hm-brief:hover { border-color: var(--rd-border-strong); box-shadow: var(--rd-s
 .hm-camp-row { display: flex; align-items: center; gap: 6px; }
 .hm-camp-track { flex: 1; height: 3px; border-radius: var(--rd-r-pill); background: var(--rd-spine-track); overflow: hidden; }
 .hm-camp-track > i { display: block; height: 100%; min-width: 4px; border-radius: var(--rd-r-pill); --rd-hue: var(--rd-emerald); }
-.hm-camp-day { font-size: var(--hm-fs-xs); font-weight: 600; color: var(--rd-spine-muted); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.hm-camp-day { font-size: var(--hm-fs-xs); font-weight: 600; color: var(--rd-spine-muted); overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .hm-b-hero { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0; padding: 4px 2px 2px; }
 .hm-b-top { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .hm-b-k { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: var(--rd-text-aux); font-weight: 600; color: var(--rd-ink-2); }
@@ -261,13 +261,13 @@ a.hm-kpi:hover { background: var(--rd-surface-hover); }
 .hm-pend-hero { display: flex; align-items: baseline; gap: 6px; flex: 1; padding: 2px 2px 0; }
 .hm-pend-hero .hm-num .hm-i { color: var(--rd-ink); }
 .hm-pend-hero .hm-num .hm-u { font-size: var(--rd-text-body); font-weight: 600; color: var(--rd-ink-3); }
-.hm-todos { flex: 1; display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr); align-content: stretch; }  /* 行不矮于内容：第二行换行时不被格子裁掉 */
+.hm-todos { flex: 1; display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: auto; align-content: stretch; }  /* 每排按自己的内容定高（不互相拉高），多余高度平分；换行后不被格子裁掉 */
 .hm-todos[data-n="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .hm-todos[data-n="5"] > .hm-todo:last-child { grid-column: span 2; }
 .hm-todos[data-one-row] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; }
 .hm-pend[data-few] .hm-todos { flex: none; }
 .hm-pend[data-few] .hm-todo { min-height: 78px; }
-.hm-todo { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; min-height: 60px; padding: 9px 11px 9px 14px; border: 0; border-radius: 10px; background: var(--rd-amber-soft); box-shadow: inset 3.5px 0 0 var(--rd-amber-bar); color: inherit; text-decoration: none; overflow: hidden; transition: filter .14s; }
+.hm-todo { position: relative; display: flex; flex-direction: column; justify-content: flex-start; gap: 4px; min-width: 0; min-height: 60px; padding: 9px 11px 9px 14px; border: 0; border-radius: 10px; background: var(--rd-amber-soft); box-shadow: inset 3.5px 0 0 var(--rd-amber-bar); color: inherit; text-decoration: none; overflow: hidden; transition: filter .14s; }
 a.hm-todo:hover { filter: brightness(.97); }
 [data-theme="dark"] a.hm-todo:hover, :root:not([data-theme="light"]) a.hm-todo:hover { filter: brightness(1.15); }
 .hm-todo[data-tone="danger"] { background: var(--rd-rose-soft); box-shadow: inset 3.5px 0 0 var(--rd-rose-bar); }
@@ -280,13 +280,14 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-todo-t > span { min-width: 0; overflow-wrap: anywhere; }
 /* 待办格里的字一律不截断（DESIGN-CORE 红线 4）：标题、第二行和「其余」链接放不下就换行，格子随内容变高 */
 .hm-todo-s { font-size: var(--hm-fs-s); line-height: 16px; color: var(--rd-ink-3); overflow-wrap: anywhere; }
-.hm-rest { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 60px; padding: 9px 12px; border: 1px dashed var(--rd-border-strong); border-radius: 10px; background: var(--rd-surface-subtle); color: var(--rd-ink-3); font-size: var(--hm-fs-s); overflow: hidden; }
-.hm-rest a { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--rd-ink); font-size: var(--rd-text-note); font-weight: 600; text-decoration: none; }
+.hm-rest { display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; line-height: 16px; min-width: 0; min-height: 60px; padding: 9px 12px; border: 1px dashed var(--rd-border-strong); border-radius: 10px; background: var(--rd-surface-subtle); color: var(--rd-ink-3); font-size: var(--hm-fs-s); overflow: hidden; }
+.hm-rest a { display: flex; align-items: flex-start; gap: 2px; min-width: 0; color: var(--rd-ink); font-size: var(--rd-text-note); font-weight: 600; text-decoration: none; }
 .hm-rest a > span, .hm-rest b { min-width: 0; overflow-wrap: anywhere; }
-.hm-rest a > svg { flex: none; }
+.hm-rest a > svg { flex: none; margin-top: 2px; }
 .hm-rest a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hm-rest b { color: var(--rd-ink); font-size: var(--rd-text-note); }
-.hm-rest-s { line-height: 16px; overflow-wrap: anywhere; }  /* 其余格里每项的提示照常显示（如「结清前不接新单」），放不下就换行 */
+.hm-rest-i { display: flex; flex-direction: column; gap: 2px; min-width: 0; }  /* 其余格里每项（标题或失败来源 + 提示）成一组，组间 8px */
+.hm-rest-s { overflow-wrap: anywhere; }  /* 其余格里每项的提示照常显示（如「结清前不接新单」），放不下就换行 */
 .hm-todo-note { margin: 0; color: var(--rd-ink-3); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); }
 /* 零待办：1 行安静确认条 */
 .hm-pend[data-calm] { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px 8px 18px; }

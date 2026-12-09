@@ -184,7 +184,7 @@ export default function CommandCenter() {
   if (devices.error) rows.push({ key: "device", name: "设备数据", reason: devices.error, onRetry: devices.reload });
   else if (devices.data) {
     const deviceRows = [
-      { state: "ERROR", count: devices.data.errorRetry, title: "出错重试中", sub: "系统每 30 秒自动重试，持续出错看设备详情" },
+      { state: "ERROR", count: devices.data.errorRetry, title: "出错重试中", sub: "持续出错看设备详情" },
       { state: "LEGACY_PENDING", count: devices.data.legacyPending, title: "旧任务未结清", sub: "结清前不接新单，先核对旧任务" },
       { state: "WAITING_CONFIG", count: devices.data.waitingConfig, title: "等待配置", sub: "没有可用任务，去任务池核对" },
     ];
