@@ -123,7 +123,11 @@ async function json<T>(response: Response, fallback: string, commandKey?: string
       || outcomeStaysUnknown(response.status, result?.code))) {
       throw new B3OutcomeUnknownError(commandKey);
     }
-    throw new Error(formatAdminApiError(result?.message, fallback));
+    throw Object.assign(new Error(formatAdminApiError(result?.message, fallback)), {
+      httpStatus: response.status,
+      apiCode: result?.code,
+      reasonCode: result?.message,
+    });
   }
   return result.data;
 }
@@ -137,11 +141,14 @@ async function writeFetch(url: string, init: RequestInit, commandKey: string) {
   }
 }
 
-export async function fetchB3Dashboard(filters: B3Filters, stage = "purchase", signal?: AbortSignal): Promise<B3Dashboard> {
-  const data = await guardedFetch(`/api/admin/funnel${query(filters, { stage })}`, { cache: "no-store", signal })
-    .then((response) => json<unknown>(response, "B3_FUNNEL_LOAD_FAILED"));
+export async function readB3Dashboard(response: Response): Promise<B3Dashboard> {
+  const data = await json<unknown>(response, "B3_FUNNEL_LOAD_FAILED");
   assertB3Dashboard(data);
   return data as unknown as B3Dashboard;
+}
+
+export async function fetchB3Dashboard(filters: B3Filters, stage = "purchase", signal?: AbortSignal): Promise<B3Dashboard> {
+  return readB3Dashboard(await guardedFetch(`/api/admin/funnel${query(filters, { stage })}`, { cache: "no-store", signal }));
 }
 
 export async function saveB3View(

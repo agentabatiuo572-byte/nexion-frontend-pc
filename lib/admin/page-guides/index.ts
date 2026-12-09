@@ -1,6 +1,7 @@
 import { permName } from "@/lib/admin/rbac-labels";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY } from "../operator-copy";
 import type { CustomerFilterMode } from "../customer-phone";
+import { showsB0Flow, type B0Blocks, type B0PollingSources } from "../b0-access";
 
 /**
  * 「这页怎么用」的内容，按页面编号取（CP-89，TX-37）。
@@ -25,8 +26,32 @@ const MY_EXPORTS_TASK = {
   title: "下载自己提交的",
   steps: ["在「导出记录」点一条看内容和进度", "提交后就能下载；没了原范围的只能看编号和状态"],
 };
-const B0_NET_DEPOSITS_GUIDE = "入金总额减提现总额。储备账的净流入不一样";
+const B0_NET_DEPOSITS_GUIDE = "入金总额减提现总额。储备账今日净变动不一样";
 const B0_RESERVE_FLOW_GUIDE = "在「资金进出」里看。";
+
+const B0_REFRESH_CARDS = { fund: "「资金明细」", risk: "「风险与开关」", flow: "「资金进出」", kpi: "「关键指标」" };
+
+const B0_MORE = {
+  readTime: "每块各自读取，页头是最后一次读完的时间。",
+  refresh(supportPolling: boolean, j1Polling: boolean, cards: readonly string[]) {
+    const pollingSources = [supportPolling ? "客服待跟进" : "", j1Polling ? "紧急开关告警" : ""].filter(Boolean).join("和");
+    const polling = pollingSources ? `${pollingSources}每 30 秒更新，其余` : "";
+    const lastCard = cards.at(-1);
+    const listedCards = cards.length > 1 ? `${cards.slice(0, -1).join("")}和${lastCard}` : lastCard;
+    const cardNote = listedCards ? `（含下方${listedCards}）` : "";
+    return `${polling}打开和点「刷新」时加载${cardNote}。`;
+  },
+  funnel: "「用户与转化」里的漏斗人数只在点「读取各步人数」后才读，每读一次会记一条查看记录，点刷新后回到未读、要再点一次读取。",
+  zone: "这页的时间按业务时区，页头写着是哪个时区；顶栏的钟固定是 UTC。",
+  devices: "设备只算用户设备，不含手机；等待启动包含待激活、等待初始化和旧任务未结清的设备，切时段不变。",
+  periods: "四个时段第一次打开就都读好，切换不再读取。",
+  registrationTrend: "「用户与转化」的新注册走势随时段切换，「今日」画本月每天，其他时段画各自的走势。",
+  exportRecord: "导出先登记理由，登记成功后浏览器才下载文件；后台只记下这次导出，不保存也不核对文件内容。",
+  retry: "登记结果未知时，这个浏览器标签页保留原数据和理由；重新打开导出可以按原操作重试，不会重新取数。",
+  expired: "超过 24 小时只保留记录，联系值班人员核对。",
+  exportFunds: "页头的资金数据导出只对有导出权限的超级管理员开放。",
+  exportCsv: "资金总览的对账 CSV 要另一项对账导出权限。",
+};
 
 const PAGE_GUIDES: Record<string, PageGuideContent> = {
   "A3-app-versions": {
@@ -612,7 +637,7 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
     tasks: [
       { title: "处理待办", steps: ["看「待处理」有几件；资金告警、读取失败时页头下面另有一句提醒", "点「待处理」里最上面一行", "到业务页处理，这页不审批"] },
       { title: "看经营数据", steps: ["在「经营数据」右上选今日、本周、本月或全部，时段写在地址里，分享链接打开就是这个时段", "上面是入金 − 提现 = 净入金，横条按金额分成入金和提现两段；下面是销售额和用户活跃与拉新，百分比和上一期同时段比；点名称旁的问号看怎么算", "「当前存量」里的设备、系统处理中的提现、兑换排队、奖励待结算是加载时的数，不随时段变；点一行进对应的业务页"] },
-      { title: "查资金和导出", steps: ["展开下面的「资金明细」看储备、应付款和到期", "需对账 CSV 时，点「查看资金与应付款总览」，再按权限导出", "要资金数据文件时，有导出权限的超级管理员点页头「导出资金数据」，填理由后登记并下载"] },
+      { title: "查资金和导出", steps: ["在下方「资金明细」看储备、应付款和到期", "需对账 CSV 时，点「查看资金与应付款总览」，再按权限导出", "要资金数据文件时，有导出权限的超级管理员点页头「导出资金数据」，填理由后登记并下载"] },
     ],
     terms: [
       { name: "净入金", text: `${B0_NET_DEPOSITS_GUIDE}，${B0_RESERVE_FLOW_GUIDE}` },
@@ -621,7 +646,8 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
       { name: "红线", text: "覆盖率的告警线。跌破时这页变红；提现放行会重新核对覆盖率，低于红线不能放行。手动关停或恢复业务，到「紧急停用开关」按权限处理。" },
       { name: "可覆盖天数", text: "储备除以未来 7 天日均到期金额。不足 7 天算危险。" },
     ],
-    more: "每块各自读取，页头是最后一次读完的时间。客服待跟进和紧急开关告警每 30 秒更新，其余打开和点「刷新」时加载。这页的时间按业务时区，页头写着是哪个时区；顶栏的钟固定是 UTC。设备只算用户设备，不含手机；等待启动包含待激活、等待初始化和旧任务未结清的设备，切时段不变。四个时段第一次打开就都读好，切换不再读取。页头的资金数据导出只对有导出权限的超级管理员开放；资金总览的对账 CSV 要另一项对账导出权限。导出先登记理由，登记成功后浏览器才下载文件；后台只记下这次导出，不保存也不核对文件内容。登记结果未知时，这个浏览器标签页保留原数据和理由；重新打开导出可以按原操作重试，不会重新取数。超过 24 小时只保留记录，联系值班人员核对。",
+    more: [B0_MORE.readTime, B0_MORE.refresh(true, true, Object.values(B0_REFRESH_CARDS)), B0_MORE.funnel, B0_MORE.zone, B0_MORE.devices, B0_MORE.periods,
+      B0_MORE.exportFunds, B0_MORE.exportCsv, B0_MORE.exportRecord, B0_MORE.retry, B0_MORE.expired].join(""),
   },
   B6: {
     purpose: "按天看全平台资金进出和活动期间数据，不含测试号和机器人。",
@@ -1503,23 +1529,73 @@ export function getB6PageGuide(canWrite: boolean, canExport: boolean): PageGuide
   };
 }
 
-export function getB0PageGuide(canReadReserveFlows: boolean, showBusiness = true, showCurrent = true): PageGuideContent {
+export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
+  pending: boolean;
+  openPending: boolean;
+  reserveCsv: boolean;
+  exportFunds: boolean;
+  switchPage: boolean;
+  withdrawalPage: boolean;
+  allStockLinks: boolean;
+  kpi: boolean;
+}): PageGuideContent {
   const base = PAGE_GUIDES.B0;
-  // 只写这个账号首页上真有的区：没有经营数据不写时段和净入金大字，没有当前存量不写存量（PG-39）。
-  const guide = showBusiness && showCurrent ? base : {
-    ...base,
-    tasks: base.tasks.flatMap((task) => {
-      if (task.title !== "看经营数据") return [task];
-      if (showBusiness) return [{ ...task, steps: task.steps.filter((step) => !step.startsWith("「当前存量」")) }];
-      if (!showCurrent) return [];
-      return [{ ...task, title: "看当前存量", steps: ["「当前存量」是加载时的数，不随时段变，只列你有权限看的几项", "点名称旁的问号看怎么算，点当前存量的行进对应的业务页"] }];
-    }),
-  };
-  if (canReadReserveFlows) return guide;
+  const [pending, business, fund] = base.tasks;
+  const [net, processing, coverage, redline, coverDays] = base.terms;
+  const hasOtherBusinessMetrics = blocks.moneyFlows || blocks.sales || blocks.activeUsers;
+  const showBusiness = hasOtherBusinessMetrics || blocks.newUsers;
+  const showStock = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards;
+  const allStock = blocks.devices && blocks.withdrawals && blocks.exchangeQueue
+    && blocks.referralRewards && blocks.promotionRewards && access.allStockLinks;
+  const canMentionCsv = blocks.fund && access.reserveCsv;
+
+  const pendingSteps = pending.steps.filter((_, index) => index === 0 ? access.pending && blocks.fund : access.openPending);
+  const businessSteps = [
+    ...(showBusiness ? [business.steps[0]] : []),
+    ...(blocks.netDeposits && blocks.sales && blocks.newUsers && blocks.activeUsers ? [business.steps[1]] : []),
+    ...(allStock ? [business.steps[2]] : showStock ? ["「当前存量」是加载时的数，不随时段变，只列你有权限看的几项"] : []),
+  ];
+  const fundSteps = fund.steps.filter((_, index) => [blocks.fund, canMentionCsv, access.exportFunds][index]);
+  const tasks = [
+    ...(pendingSteps.length ? [{ ...pending, steps: pendingSteps }] : []),
+    ...(businessSteps.length ? [{ ...business, title: showBusiness ? business.title : "看当前存量", steps: businessSteps }] : []),
+    ...(fundSteps.length ? [{
+      ...fund,
+      title: blocks.fund ? (canMentionCsv || access.exportFunds ? fund.title : "查资金") : "导出",
+      steps: fundSteps,
+    }] : []),
+  ];
+
+  const redlineText = redline.text
+    .replace(access.withdrawalPage ? "" : "；提现放行会重新核对覆盖率，低于红线不能放行", "")
+    .replace(access.switchPage ? "" : "手动关停或恢复业务，到「紧急停用开关」按权限处理。", "");
+  const terms = [
+    ...(blocks.netDeposits ? [blocks.netFlow ? net : { ...net, text: net.text.split("。")[0] + "。" }] : []),
+    ...(blocks.withdrawals && access.withdrawalPage ? [processing] : []),
+    ...(blocks.fund ? [coverage, { ...redline, text: redlineText }] : []),
+    ...(blocks.fund && blocks.coverDays ? [coverDays] : []),
+  ];
+
+  const refreshCards = [
+    ...(blocks.fund ? [B0_REFRESH_CARDS.fund, B0_REFRESH_CARDS.risk] : []),
+    ...(showsB0Flow(blocks) ? [B0_REFRESH_CARDS.flow] : []),
+    ...(access.kpi ? [B0_REFRESH_CARDS.kpi] : []),
+  ];
+  const more = [
+    B0_MORE.readTime,
+    B0_MORE.refresh(access.supportPolling, access.j1Polling, refreshCards),
+    ...(blocks.funnel ? [B0_MORE.funnel] : []),
+    B0_MORE.zone,
+    ...(blocks.devices ? [B0_MORE.devices] : []),
+    ...(showBusiness ? [B0_MORE.periods] : []),
+    ...(blocks.newUsers && !hasOtherBusinessMetrics ? [B0_MORE.registrationTrend] : []),
+    ...(canMentionCsv ? [B0_MORE.exportCsv] : []),
+    ...(access.exportFunds ? [B0_MORE.exportFunds, B0_MORE.exportRecord, B0_MORE.retry, B0_MORE.expired] : []),
+  ].join("");
+
   return {
-    ...guide,
-    keep: guide.keep?.filter((phrase) => phrase !== B0_RESERVE_FLOW_GUIDE),
-    terms: guide.terms.map((term) => term.name === "净入金" ? { ...term, text: `${B0_NET_DEPOSITS_GUIDE}。` } : term),
+    ...base, tasks, terms, more,
+    keep: base.keep?.filter((phrase) => phrase === B0_RESERVE_FLOW_GUIDE ? blocks.netDeposits && blocks.netFlow : access.exportFunds),
   };
 }
 
