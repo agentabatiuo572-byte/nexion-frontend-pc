@@ -27,6 +27,8 @@ import {
   parseM3ReplySnapshot,
   fetchMContentData,
   initialMContentData,
+  readMContentConversations,
+  readMContentRoster,
   readSupportRoster,
   readSupportKnowledge,
   readSupportTemplates,
@@ -53,7 +55,7 @@ import { useSupportInboxAlerts } from "@/lib/admin/support-alerts";
 import { supportUnboundPolicyClient } from "@/lib/admin/m-support-client";
 import { STANDBY_POOL_LABEL, type AdvisorScript, type SessionConvo, type SessionMsg, type SessionReplyTpl, type SessionType, type SupportTicket, type SupportTicketCategory, type SupportTicketPriority } from "./m-tabs/data";
 import { MAvatar, ownerLabel } from "./m-tabs/hd-ui";
-import type { ConfirmReq, MCtx, MActionConfirmReq, MWriteFailure, MWriteFailureHandler, SupportScopeNotice } from "./m-tabs/types";
+import type { ConfirmReq, MCtx, M1LiveSource, MActionConfirmReq, MWriteFailure, MWriteFailureHandler, SupportScopeNotice } from "./m-tabs/types";
 import { Button, Notice, PageHeader, RdPage } from "@/app/components/rd";
 import { shouldSendOnEnter } from "@/lib/keyboard-submit";
 import { supportClient, isSupportScopeDenial, supportAssignmentChanged, SupportClientError, agentSwitchText, type SupportMessageInput } from "@/lib/admin/m-support-client";
@@ -183,6 +185,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
   const mLoadCoordinator = useRef(new MDomainLoadCoordinator());
+  const m1LiveReads = useRef<Partial<Record<M1LiveSource, { pending: boolean; result?: Partial<MContentData> }>>>({});
+  const [liveSourceRefreshing, setLiveSourceRefreshing] = useState<MCtx["liveSourceRefreshing"]>({});
   const mDataAuthEpoch = useRef<number | null>(null);
   const currentAuthEpoch = useRef(authEpoch);
   currentAuthEpoch.current = authEpoch;
@@ -198,8 +202,18 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const reloadMContent = useCallback(async () => {
     if (currentAuthEpoch.current !== authEpoch) return;
     const generation = mLoadCoordinator.current.beginFullLoad();
+    const liveReads: typeof m1LiveReads.current = {};
+    m1LiveReads.current = liveReads;
+    if (tab === "M1") setLiveSourceRefreshing({});
     const isCurrent = () => currentAuthEpoch.current === authEpoch
       && mLoadCoordinator.current.isFullLoadCurrent(generation);
+    // A targeted re-read may finish before the remaining full-load tasks.
+    // Their progress must not replace a newer result for either M1 source.
+    const applySnapshot = (next: MContentData) => setMData(previous => ({
+      ...preserveVerifiedSupportAgentsDuringReload(previous, next),
+      ...liveReads.conversations?.result,
+      ...liveReads.roster?.result,
+    }));
     // A changed authenticated session must never inherit the previous
     // operator's seat authority.  Same-session refreshes retain only a
     // previously validated M1 roster while the next M1 read is still pending.
@@ -212,10 +226,10 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     try {
       const next = await fetchMContentData((partial) => {
         if (!isCurrent()) return;
-        setMData((previous) => preserveVerifiedSupportAgentsDuringReload(previous, partial));
+        applySnapshot(partial);
       }, tab);
       if (!isCurrent()) return;
-      setMData((previous) => preserveVerifiedSupportAgentsDuringReload(previous, next));
+      applySnapshot(next);
       setMError(null);
     } catch (error) {
       if (!isCurrent()) return;
@@ -223,6 +237,31 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       setMError(displayAdminError(error));
     } finally {
       if (isCurrent()) setMLoading(false);
+    }
+  }, [authEpoch, tab]);
+
+  const refreshLiveSource = useCallback(async (source: M1LiveSource) => {
+    const auth = useAdminAuth.getState();
+    const permission = source === "conversations" ? "service_m3_read" : "service_m1_read";
+    if (tab !== "M1" || auth.authEpoch !== authEpoch || !auth.session?.authorities.includes(permission)) return;
+    const reads = m1LiveReads.current;
+    const read = reads[source] ?? (reads[source] = { pending: false });
+    if (read.pending) return;
+    read.pending = true;
+    setLiveSourceRefreshing(previous => ({ ...previous, [source]: true }));
+    const conversationGeneration = source === "conversations" ? mLoadCoordinator.current.beginConversationSnapshot() : undefined;
+    try {
+      const result = source === "conversations" ? await readMContentConversations() : await readMContentRoster(true);
+      if (reads !== m1LiveReads.current || useAdminAuth.getState().authEpoch !== authEpoch) return;
+      if (conversationGeneration && !mLoadCoordinator.current.isConversationSnapshotCurrent(conversationGeneration)) return;
+      read.result = result;
+      setMData(previous => ({ ...(previous ?? initialMContentData()), ...result }));
+      if (conversationGeneration) setConversationSnapshotRevision(revision => revision + 1);
+    } finally {
+      read.pending = false;
+      if (reads === m1LiveReads.current && useAdminAuth.getState().authEpoch === authEpoch) {
+        setLiveSourceRefreshing(previous => ({ ...previous, [source]: false }));
+      }
     }
   }, [authEpoch, tab]);
 
@@ -713,6 +752,8 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     },
     refreshConversation: applyReplySnapshot,
     refreshContent: reloadMContent,
+    refreshLiveSource,
+    liveSourceRefreshing,
     refreshM5Roster,
     contentLoading: mLoading,
     refreshKnowledge,
