@@ -262,7 +262,7 @@
 .ud-acq-tile .rd-tag.ud-acq-tag[data-filled] { background: var(--rd-control); font-weight: 500; }
 .ud-acq-k { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 600; color: var(--rd-ink-2); }
 .ud-acq-main { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 600; color: var(--rd-ink); min-width: 0; overflow-wrap: anywhere; }
-.ud-acq-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-2); margin-top: auto; }
+.ud-acq-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-2); }
 .ud-acq-em { font-style: normal; color: var(--rd-ink-3); font-weight: 400; }
 .ud-acq-empty { margin: 0; font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-3); }
 .ud-acq-clicks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
@@ -273,13 +273,13 @@
 .ud-acq-days { font-weight: 600; color: var(--rd-ink); white-space: nowrap; }
 .ud-acq-click-none { color: var(--rd-ink-3); }
 
-/* 登录设备与记录：分段切换栏 + 历史登录设备首列限宽省略（1440/1280 不横滚，更窄横滚时首列 sticky 固定） */
+/* 登录设备与记录：分段切换栏 + 历史登录设备首列按列宽省略（ST-75：按表宽分到余量，放不下才在列边界省略；1024 保底表宽让首列放全常见机型并 sticky 横滚） */
 .ud-login-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-4); min-width: 0; }
 .ud-login-filter { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--rd-space-2); min-width: 0; }
 .ud-dev-name { color: var(--rd-ink); font-weight: 500; }
-.ud-dev-table td[data-sticky="start"] > .rd-cell { max-width: 280px; }
-@media (max-width: 1320px) { .ud-dev-table td[data-sticky="start"] > .rd-cell { max-width: 240px; } }
-@media (max-width: 1120px) { .ud-dev-table td[data-sticky="start"] > .rd-cell { max-width: 200px; } }
+.ud-dev-table { min-width: 760px; }
+.ud-dev-table td[data-sticky="start"] { width: 36%; max-width: 0; }
+.ud-dev-table td[data-sticky="start"] > .rd-cell { max-width: none; }
 
 /* 辅助工具类 */
 .ud-val-pair { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px; }
