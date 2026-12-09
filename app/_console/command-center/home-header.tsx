@@ -16,15 +16,17 @@ export function HomeFundExplain({ water, fundClock, reserveClock }: {
   fundClock: string | null;
   reserveClock: string | null;
 }) {
-  return (
-    <>
-      取两样里更差的：覆盖率（储备 ÷ 应付款）和可覆盖天数（储备 ÷ 未来 7 天日均到期金额）。
-      {fundClock && ` 覆盖率数据时间 ${fundClock}。`}
-      {water && water.dailyAverageDueUsdt > 0 && ` 现在日均到期 ${fmtAmount(water.dailyAverageDueUsdt)} USDT，可覆盖 ${fmtNum(Math.floor(water.reserveCoverDays))} 天。天数大是因为近期要付的钱少。`}
-      {reserveClock && ` 到期预测数据时间 ${reserveClock}。`}
-      {" 在下面「资金明细」看数。"}
-    </>
-  );
+  // 首屏写「1 年以上」，这里给精确天数（treasury-cover-days）；天数确实大时才解释为什么大。两个时间相同只写一次。
+  const due = water && water.dailyAverageDueUsdt > 0 ? water : null;
+  const times = fundClock && reserveClock && fundClock !== reserveClock
+    ? `覆盖率数据时间 ${fundClock}，到期预测数据时间 ${reserveClock}。`
+    : fundClock ?? reserveClock ? `数据时间 ${fundClock ?? reserveClock}。` : "";
+  return [
+    "取两样里更差的：覆盖率（储备 ÷ 应付款）和可覆盖天数（储备 ÷ 未来 7 天日均到期金额）。",
+    due ? `现在日均到期 ${fmtAmount(due.dailyAverageDueUsdt)}\u00A0USDT，可覆盖 ${fmtNum(Math.floor(due.reserveCoverDays))}\u00A0天${due.reserveCoverDays >= 365 ? "，天数大是因为近期要付的钱少" : ""}。` : "",
+    times,
+    "在下面「资金明细」看数。",
+  ].join("");
 }
 
 export function HomeHeaderMeta({ phase, phaseHref, clock, zone, refresh, polling }: {

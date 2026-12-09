@@ -418,14 +418,15 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
   const count = rows.length - failures;
   const cellCount = shown.length + (rest.length > 0 ? 1 : 0);
   const oneRow = cellCount >= 1 && cellCount <= 3;
-  const few = oneRow && besideBrief && !countUnknown && count > 0;
+  // 还在读时件数不全：不写件数、不放大，只按已到的格子排；一格都没到时卡体写加载中（ST-30/40）。
+  const few = oneRow && besideBrief && !countUnknown && !loading && count > 0;
   return (
     <section className="hm-pn hm-pend" data-few={few ? "" : undefined} aria-label="待处理" aria-busy={loading || undefined}>
       <div className="hm-pend-hd">
         <span className="hm-c-t"><i className="hm-adot" aria-hidden /><h2>待处理</h2>
           {countUnknown ? <span className="hm-cnt" data-unknown="">件数未知</span>
-            : !few && (!loading || count > 0) ? <span className="hm-cnt">{fmtNum(count)} 件</span> : null}
-          {loading && <span className="hm-pend-loading" role="status">正在加载…</span>}
+            : loading ? cellCount > 0 && <span className="hm-pend-loading" role="status">正在加载…</span>
+              : !few && <span className="hm-cnt">{fmtNum(count)} 件</span>}
         </span>
         {failures > 0 && !countUnknown && <span className="hm-pend-warn">部分来源加载失败，数量可能不全</span>}
         {fund}
@@ -469,6 +470,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
           )}
         </div>
       )}
+      {loading && cellCount === 0 && <p className="hm-todo-note" role="status">正在加载待处理…</p>}
       {countUnknown && !rows.length && <p className="hm-todo-note">待办没读到，暂无法判断有没有要你处理的事</p>}
     </section>
   );
