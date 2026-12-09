@@ -1092,7 +1092,8 @@ function G7RepurchasePage() {
                     <tr><Th>状态</Th><Th align="right">订单数（单）</Th><Th align="right">本金（USDT）</Th></tr>
                   </thead>
                   <tbody>
-                    {statusRows.map((row) => {
+                    {/* 0 单的状态排在最后，不夹在有值的中间（VS-49） */}
+                    {[...statusRows].sort((a, b) => Number(a.count === 0) - Number(b.count === 0)).map((row) => {
                       const key = row.status.toLowerCase();
                       const inOther = restKeys.has(key);
                       const tone = toneForStatus(row.status);
