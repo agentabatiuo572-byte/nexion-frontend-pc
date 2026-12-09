@@ -388,6 +388,7 @@ button.i2-channel-tpl-name { padding: 0; border: 0; background: none; font: inhe
 .i2-dist-help { margin: 0; font-size: var(--rd-text-aux); color: var(--rd-text-3); }
 .i2-dist-rows { display: grid; gap: var(--rd-space-3); }
 .i2-dist-name { display: inline-flex; align-items: center; gap: var(--rd-space-2); }
+.i2-dist-name .rd-chart-swatch[data-slot="other"] { --slot: var(--rd-soft-other); }
 
 .i2-duration { display: flex; align-items: center; gap: var(--rd-space-2); }
 .i2-duration > :last-child { width: 112px; flex: none; }

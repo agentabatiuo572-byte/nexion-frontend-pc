@@ -1014,7 +1014,7 @@ function PagesSpecimens() {
       </Panel>
 
       {/* 6. L7 构成条与注册叠柱 */}
-      <Panel title="L7 · L7DistBar & L7StackedBarChart（构成条与注册叠柱）" sub="构成条 6→5px · 叠柱 28→14px · 保留未完整当天 0.55 区分" className="cp-span-2">
+      <Panel title="L7 · L7DistBar & L7StackedBarChart（构成条与注册叠柱）" sub="构成条 6px · 叠柱 14px · 未完整当天用斜纹区分" className="cp-span-2">
         <div className="cp-grid">
           <div className="cp-case">
             <div className="cp-cap"><b>L7DistBar · H5 / 官网 / 注册构成（slot 3/2/1/other）</b><span>Rule 2 渐变</span></div>

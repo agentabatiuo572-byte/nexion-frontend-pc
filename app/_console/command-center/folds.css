@@ -519,7 +519,6 @@
 :root:not([data-theme="light"]) .fc-bl[data-tone="money"] .fc-bt i { --rd-hue: var(--rd-domain-money-tile-ink); }
 .fc-bl[data-tone="in"] .fc-bt i    { --rd-hue: var(--rd-emerald-bar); }
 .fc-bl[data-tone="out"] .fc-bt i   { --rd-hue: var(--rd-rose-bar); }
-.fc-bl[data-tone="users"] .fc-bt   { background: var(--rd-surface); }
 .fc-bl[data-tone="users"] .fc-bt i { --rd-hue: var(--rd-domain-users-tile); }
 [data-theme="dark"] .fc-bl[data-tone="users"] .fc-bt i,
 :root:not([data-theme="light"]) .fc-bl[data-tone="users"] .fc-bt i { --rd-hue: var(--rd-domain-users-tile-ink); }

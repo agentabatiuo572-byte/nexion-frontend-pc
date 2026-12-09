@@ -1066,8 +1066,9 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-chart-legend li { display: inline-flex; align-items: center; gap: 8px; }
 .rd-chart-swatch { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: var(--rd-radius-bar); background: var(--slot); }
 .rd-chart-swatch[data-tone] { background: var(--tone); }
-/* 与实色/弱化灰条柱配对的图例色点同步用 --rd-soft-other（浅色 #7B828D），折线、环图、关系图与节点线仍沿用 --rd-chart-other（VS-46） */
-:is(.rd-segbar-wrap, .rd-dist, .rd-chart:has(.rd-chart-cols)) .rd-chart-swatch[data-slot="other"] { --slot: var(--rd-soft-other); }
+/* 与实色/弱化灰条柱配对的图例色点及分段条默认同步用 --rd-soft-other（浅色 #7B828D），保持 0,1,0 特异性不压过页面自己的覆写（如 E5 .e5-distribution）；折线、环图、关系图与节点线仍沿用 --rd-chart-other（VS-46） */
+:where(.rd-segbar-wrap, .rd-dist, .rd-chart:has(.rd-chart-cols)) :where(.rd-chart-swatch)[data-slot="other"],
+:where(.rd-segbar > span)[data-slot="other"] { --slot: var(--rd-soft-other); }
 .rd-chart > .rd-chart-legend { margin-bottom: 12px; }
 .rd-segbar-wrap { display: grid; gap: 8px; }
 .rd-segbar { display: flex; gap: 2px; height: 6px; border-radius: var(--rd-r-pill); overflow: hidden; }
@@ -1413,7 +1414,7 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
    规则 3：横条 90deg 左淡右深；柱图 0deg 底淡顶深
    规则 4：多柱图悬停在有数值的列时，非选中列末端降为 --rd-soft-mute；悬停在全 0 列时不降 */
 :is(.rd-bars-bar, .rd-chart-bar, .rd-barlist-bar, .rd-segbar > span)[data-slot="3"] { --rd-soft-end: var(--rd-soft-to-chart-3); }
-:is(.rd-bars-bar, .rd-chart-bar, .rd-barlist-bar, .rd-segbar > span)[data-slot="other"] { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
+:is(.rd-bars-bar, .rd-chart-bar, .rd-barlist-bar)[data-slot="other"] { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
 .rd-ratio[data-fill="role-3"] > .rd-ratio-main,
 .rd-scale[data-fill="role-3"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-soft-end: var(--rd-soft-to-chart-3); }
 .rd-ratio[data-fill="role-other"] > .rd-ratio-main,
@@ -1452,7 +1453,7 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
   background-color: var(--rd-soft-b);
   background-image: linear-gradient(var(--rd-soft-dir, 90deg), var(--rd-soft-a), var(--rd-soft-b));
 }
-.rd-segbar > span:is([data-tone="neutral"], [data-tone="done"], [data-slot="other"]),
+.rd-segbar > span:is([data-tone="neutral"], [data-tone="done"], [data-slot="other"]) { background-color: var(--rd-hue); background-image: none; }
 .rd-scale-plot > i.rd-scale-fill { background-image: none; }
 
 /* 配置页（CP-87、CP-88、CP-91、CP-54）：配置项一行一项、一行高，名称和提示图标在左，当前值和动作在右；说明都在气泡里（DP-06）；分组导航和页级状态放在内容旁边。 */
