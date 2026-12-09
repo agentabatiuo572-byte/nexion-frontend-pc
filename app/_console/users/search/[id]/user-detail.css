@@ -185,15 +185,17 @@
 .ud-tabs[data-cols="2"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .ud-tabs[data-cols="1"] { grid-template-columns: minmax(0, 1fr); }
 @media (max-width: 1080px) { .ud-tabs, .ud-tabs[data-cols] { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); } }
-.ud-tabs button { display: flex; align-items: flex-start; gap: 10px; min-width: 0; padding: 10px 12px; border: 0; border-radius: var(--rd-radius-control); background: transparent; text-align: left; font: inherit; cursor: pointer; transition: background-color .14s; }
-@media (hover: hover) and (pointer: fine) { .ud-tabs button:not([aria-selected="true"]):hover { background: var(--rd-surface-hover); } }
-.ud-tabs button[aria-selected="true"] { background: var(--rd-seg-active-bg); box-shadow: var(--rd-seg-shadow); }
-.ud-tabs button:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
+.ud-tab-slot { display: flex; flex-direction: column; min-width: 0; }
+.ud-tabs button[role="tab"] { display: flex; align-items: flex-start; gap: 10px; width: 100%; flex: 1; min-width: 0; padding: 10px 12px; border: 0; border-radius: var(--rd-radius-control); background: transparent; text-align: left; font: inherit; cursor: pointer; transition: background-color .14s; }
+@media (hover: hover) and (pointer: fine) { .ud-tabs button[role="tab"]:not([aria-selected="true"]):hover { background: var(--rd-surface-hover); } }
+.ud-tabs button[role="tab"][aria-selected="true"] { background: var(--rd-seg-active-bg); box-shadow: var(--rd-seg-shadow); }
+.ud-tabs button[role="tab"]:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
+.ud-tab-retry { padding: 0 12px 8px 44px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); }
 .ud-tabs .rd-tile { margin-top: 1px; }
 .ud-tb-tx { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .ud-tb-tx b { font-size: var(--rd-text-body); line-height: 20px; font-weight: 600; color: var(--rd-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 滑槽底（#E6E8E2）上未选中页签的小字用 --rd-ink-2 保证 ≥4.5:1 对比度；告警摘要用深琥珀/绯红。 */
-.ud-tb-tx small { font-size: var(--rd-text-axis); line-height: 17px; color: var(--rd-ink-2); overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.ud-tb-tx small { font-size: var(--rd-text-axis); line-height: 17px; color: var(--rd-ink-2); font-feature-settings: "halt"; overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
 .ud-tabs button[aria-selected="true"] .ud-tb-tx small { color: var(--rd-ink-3); }
 .ud-tabs button[data-alert="danger"] .ud-tb-sum { color: var(--rd-danger); font-weight: 500; }
 .ud-tabs button[data-alert="warn"] .ud-tb-sum { color: var(--rd-amber-deep); font-weight: 500; }
@@ -222,8 +224,62 @@
 
 /* 区块弱说明 + 表格内细微对齐 */
 .ud-note { margin: 0; font-size: var(--rd-text-axis); line-height: 18px; color: var(--rd-ink-3); }
+.ud-blk > .rd-table-scroll { max-width: 100%; }
 .ud-tp .rd-table :is(th, td)[data-align="right"] + :is(th, td):not([data-align="right"]) { padding-left: 24px; }
 .ud-tp .rd-segs { width: fit-content; max-width: 100%; }
+
+/* 登录安全：在线登录设备读取失败 / 旧版后端样本说明 */
+.ud-inline-fail { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 500; }
+.ud-inline-fail-text { color: var(--rd-danger); font-weight: 600; }
+.ud-legacy-count { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--rd-space-2); }
+.ud-legacy-note { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: 400; color: var(--rd-ink-3); }
+
+/* 在线绿点与会话/历史设备状态 */
+.ud-session-status { display: inline-flex; align-items: center; gap: var(--rd-space-2); white-space: nowrap; }
+.ud-online-badge { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 600; color: var(--rd-emerald); white-space: nowrap; }
+.ud-online-dot { width: 7px; height: 7px; border-radius: var(--rd-r-pill); background: var(--rd-emerald-bar); flex: none; }
+.ud-dev-st-in { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 500; color: var(--rd-ink-2); white-space: nowrap; }
+.ud-dev-st-out { font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 400; color: var(--rd-ink-3); white-space: nowrap; }
+
+/* 下载与注册：3 舱无框浅底（第 2 层 border: 0）；1120 以下改 2 列（注册渠道 + App 安装首行，H5 下载点击通栏），640 以下单列 */
+.ud-acq-grid { display: grid; grid-template-columns: minmax(160px, 0.72fr) minmax(330px, 1.52fr) minmax(210px, 0.96fr); gap: var(--rd-space-3); min-width: 0; }
+.ud-acq-reg { grid-area: auto; }
+.ud-acq-h5 { grid-area: auto; }
+.ud-acq-app { grid-area: auto; }
+@media (max-width: 1120px) {
+  .ud-acq-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "reg app" "h5 h5"; }
+  .ud-acq-reg { grid-area: reg; }
+  .ud-acq-h5 { grid-area: h5; }
+  .ud-acq-app { grid-area: app; }
+}
+@media (max-width: 640px) {
+  .ud-acq-grid { grid-template-columns: minmax(0, 1fr); grid-template-areas: "reg" "h5" "app"; }
+}
+.ud-acq-tile { background: var(--rd-surface-subtle); border: 0; border-radius: var(--rd-r-tile); padding: var(--rd-space-3) var(--rd-space-4); display: flex; flex-direction: column; gap: var(--rd-space-2); min-width: 0; }
+.ud-acq-hd { display: flex; align-items: center; gap: 6px; min-height: 22px; min-width: 0; }
+.ud-acq-badge { margin-left: auto; flex: none; }
+/* 「新安装」是来源事实，不是状态（DT-13 / VS-84）：中性带底标签，在浅底舱里换控件底保证双主题清晰。 */
+.ud-acq-tile .rd-tag.ud-acq-tag[data-filled] { background: var(--rd-control); font-weight: 500; }
+.ud-acq-k { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 600; color: var(--rd-ink-2); }
+.ud-acq-main { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 600; color: var(--rd-ink); min-width: 0; overflow-wrap: anywhere; }
+.ud-acq-sub { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-2); }
+.ud-acq-em { font-style: normal; color: var(--rd-ink-3); font-weight: 400; }
+.ud-acq-empty { margin: 0; font-size: var(--rd-text-note); line-height: var(--rd-lh-note); color: var(--rd-ink-3); }
+.ud-acq-clicks { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ud-acq-click-row { display: grid; grid-template-columns: 56px minmax(0, 1fr); align-items: baseline; gap: var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); min-width: 0; }
+.ud-acq-click-target { font-weight: 600; color: var(--rd-ink); white-space: nowrap; }
+.ud-acq-click-detail { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px 6px; color: var(--rd-ink); min-width: 0; white-space: normal; }
+.ud-acq-sep { color: var(--rd-ink-3); }
+.ud-acq-days { font-weight: 600; color: var(--rd-ink); white-space: nowrap; }
+.ud-acq-click-none { color: var(--rd-ink-3); }
+
+/* 登录设备与记录：分段切换栏 + 历史登录设备首列按列宽省略（ST-75：按表宽分到余量，放不下才在列边界省略；1024 保底表宽让首列放全常见机型并 sticky 横滚） */
+.ud-login-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-4); min-width: 0; }
+.ud-login-filter { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--rd-space-2); min-width: 0; }
+.ud-dev-name { color: var(--rd-ink); font-weight: 500; }
+.ud-dev-table { min-width: 760px; }
+.ud-dev-table td[data-sticky="start"] { width: 36%; max-width: 0; }
+.ud-dev-table td[data-sticky="start"] > .rd-cell { max-width: none; }
 
 /* 辅助工具类 */
 .ud-val-pair { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: 2px; }
