@@ -290,8 +290,7 @@
 .h4-page .h4l-guards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
 .h4-page .h4l-guard { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 0; min-width: 0; }
 .h4-page .h4l-guard header { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; }
-.h4-page .h4l-guard .rd-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { background: var(--rd-surface); box-shadow: none; }
-:root[data-theme="light"] .h4-page .h4l-guard .rd-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { background: var(--rd-control); }
+.h4-page .h4l-guard .rd-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { background: var(--rd-tile-disabled-bg); box-shadow: none; }
 .h4-page .h4l-guard-value { display: flex; align-items: baseline; gap: 6px; min-height: var(--rd-lh-title); font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .h4-page .h4l-guard-value small { color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
 .h4-page .h4l-guard-value > small:only-child { align-self: center; }

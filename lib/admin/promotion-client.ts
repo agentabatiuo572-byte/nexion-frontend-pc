@@ -141,6 +141,13 @@ export async function promotionRead<T>(path: string, query?: Record<string,strin
   }
   if (init?.method && init.method !== 'GET') return body.data;
   const data: unknown = body.data;
+  // 推广统计的实付、净实收、已确认退款是后端必给的非负金额；缺失、非数或为负时整份统计不可信，按读取失败处理（ST-37、ST-45）。
+  if (/^\/promotions\/[^/]+\/metrics$/.test(path) && (!isRecord(data) || !(['grossPaidUsdt', 'netReceivedUsdt', 'refundUsdt'] as const).every((key) => {
+    const value = data[key];
+    return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)) && Number(value) >= 0;
+  }))) {
+    throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+  }
   // Older admin policy projections can omit the approver identity and refund execution facts.
   if (path === '/promotion-policies' || /^\/promotion-policies\/[^/]+\/versions\/[0-9]+$/.test(path)) {
     const rows = path === '/promotion-policies' && isRecord(data) && Array.isArray(data.items) ? data.items : [data];

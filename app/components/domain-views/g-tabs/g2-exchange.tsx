@@ -1365,7 +1365,7 @@ function G2ExchangePage() {
           tone: stats.queueDepth > 0 ? "warn" : "neutral",
           value: fmtCount(stats.queueDepth),
           unit: "单",
-          sub: stats.queueDepth > queue.length ? `列表显示最近 ${fmtCount(queue.length)} 单 · 不限日期` : stats.queueDepth > 0 ? `合计 ${fromMicros(queueTotalMicros)} USDT · 不限日期` : "不限日期，需手动处理",
+          sub: stats.queueDepth > queue.length ? `列表显示最近 ${fmtCount(queue.length)} 单 · 不限创建日期` : stats.queueDepth > 0 ? `合计 ${fromMicros(queueTotalMicros)} USDT · 不限创建日期` : undefined,
         },
         {
           key: "gates",
@@ -1385,6 +1385,7 @@ function G2ExchangePage() {
             label: "摘要数据的口径",
             content: <>
               <p>今日拦截和今日兑换成交按系统业务日统计（不按电脑时区）；排队中不限创建日期，不会自动成交。</p>
+              <p>今日拦截是今天创建、现在处于三种拦截状态的兑换单数之和。</p>
               <p>今日兑换成交是今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。</p>
               <p>兑换开关和「紧急停用开关」里的兑换开关是同一个。</p>
             </>,
@@ -1413,7 +1414,7 @@ function G2ExchangePage() {
             <dl className="g2x-quota-nums">
               <div><dt>日额度</dt><dd>{platformCap ? paramValueText("platformDailyCap", platformCap.value) : "—"}</dd></div>
               <div><dt>还剩</dt><dd>{leftMicros === undefined ? "—" : leftMicros < BigInt(0) ? "0 USDT" : `${fromMicros(leftMicros)} USDT`}</dd></div>
-              <div><dt>用完后</dt><dd>{queueModeNow === "QUEUE" ? "超额可排队，其余拒绝" : queueModeNow === "REJECT" ? "超额直接拒绝" : "按超额度处置策略"}</dd></div>
+              <div><dt>用完后</dt><dd>{queueModeNow === "QUEUE" ? "用户选了排队的超额单进队，其余拒绝" : queueModeNow === "REJECT" ? "超额直接拒绝" : "没读到"}</dd></div>
             </dl>
           </div>
           <div className="g2x-quota g2x-quota-user">

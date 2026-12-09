@@ -1043,7 +1043,7 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
                   if (positiveLucky.length === 1) {
                     const only = positiveLucky[0];
                     const sep = /^[A-Za-z0-9]/.test(only.label) ? " " : "";
-                    return <p className="rd-dist-sole">{`幸运倍率全部是${sep}${only.label}`}</p>;
+                    return <p className="rd-dist-sole">{only.key === "x1" ? "全部不加倍" : `全部是${sep}${only.label}`}</p>;
                   }
                   return <SegmentBar label="每次签到抽中各倍率的机会" segments={luckySegments} />;
                 })()
