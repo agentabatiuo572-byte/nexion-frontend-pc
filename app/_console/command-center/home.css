@@ -296,7 +296,7 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-dev-hero { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; white-space: nowrap; color: inherit; text-decoration: none; }
 .hm-dev-hero .hm-chev { align-self: center; }
 a.hm-dev-hero:hover .hm-lab { text-decoration: underline; text-underline-offset: 3px; }
-.hm-segbar { display: flex; gap: 3px; height: 6px; }
+.hm-segbar { display: flex; gap: 2px; height: 6px; }
 .hm-segbar > i { display: block; height: 100%; min-width: 4px; border-radius: 3px; }
 .hm-segbar > i:first-child { border-radius: 999px 3px 3px 999px; }
 .hm-segbar > i:last-child { border-radius: 3px 999px 999px 3px; }
@@ -347,4 +347,9 @@ a.hm-stk:hover, .hm-stk[data-stretch]:hover { background: var(--rd-surface-hover
 .hm-rail > i,
 .hm-segbar > i {
   --rd-soft-from: var(--rd-soft-seg-from);
+}
+/* 灰段（其他）实色、和图例色点一致（VS-46） */
+.hm-segbar > i[data-c="other"] {
+  background-color: var(--rd-dev-other);
+  background-image: none;
 }

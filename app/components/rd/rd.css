@@ -1066,6 +1066,8 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-chart-legend li { display: inline-flex; align-items: center; gap: 8px; }
 .rd-chart-swatch { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: var(--rd-radius-bar); background: var(--slot); }
 .rd-chart-swatch[data-tone] { background: var(--tone); }
+/* 与实色/弱化灰条柱配对的图例色点同步用 --rd-soft-other（浅色 #7B828D），折线、环图、关系图与节点线仍沿用 --rd-chart-other（VS-46） */
+:is(.rd-segbar-wrap, .rd-dist, .rd-chart:has(.rd-chart-cols)) .rd-chart-swatch[data-slot="other"] { --slot: var(--rd-soft-other); }
 .rd-chart > .rd-chart-legend { margin-bottom: 12px; }
 .rd-segbar-wrap { display: grid; gap: 8px; }
 .rd-segbar { display: flex; gap: 2px; height: 6px; border-radius: var(--rd-r-pill); overflow: hidden; }

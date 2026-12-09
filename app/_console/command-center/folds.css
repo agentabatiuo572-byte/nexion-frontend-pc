@@ -500,9 +500,9 @@
 
 .fc-bl .fc-bt {
   grid-column: 1 / -1;
-  height: 3px;
+  height: 4px;
   border-radius: var(--rd-r-pill);
-  background: var(--rd-track-soft);
+  background: transparent;
   overflow: hidden;
 }
 

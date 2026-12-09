@@ -35,7 +35,7 @@ export interface L7DistSegment {
 
 function slotFromColor(color: string): "3" | "other" | undefined {
   if (color.includes("--rd-chart-3")) return "3";
-  if (color.includes("--rd-chart-other)")) return "other";
+  if (color.includes("--rd-chart-other)") || color.includes("--rd-soft-other)")) return "other";
   return undefined;
 }
 
@@ -505,10 +505,13 @@ export function L7StackedBarChart({
               const other = r.appUnknown + r.unknown;
               const parts = [r.ios, r.android, r.h5, other];
               const isPartial = isCurrentPeriod(row, today);
+              const hasValue = parts.some((val) => val > 0);
               return (
                 <span
                   key={row.from}
                   className={isPartial ? "l7-bar l7-bar-today" : "l7-bar"}
+                  data-active={hoverIdx === idx ? "" : undefined}
+                  data-has-value={hasValue ? "" : undefined}
                   style={{ left: `${((idx + 0.5) / count) * 100}%`, width: barWidthStyle }}
                 >
                   {parts.map((val, pIdx) =>
@@ -555,7 +558,7 @@ export function L7StackedBarChart({
                   hoveredRow.registrations.appUnknown + hoveredRow.registrations.unknown,
                 ].map((val, pIdx) => (
                   <div key={series[pIdx].key} className="l7-tt-r">
-                    <i className="l7-sw" style={{ background: series[pIdx].color }} />
+                    <i className="l7-sw" style={{ background: slotFromColor(series[pIdx].color) === "other" ? "var(--rd-soft-other)" : series[pIdx].color }} />
                     <span>{series[pIdx].label}</span>
                     <b>{fmtNum(val)}</b>
                   </div>

@@ -228,6 +228,7 @@
 .l3-page .l3-groups-bar i:only-child { border-radius: var(--rd-r-pill); }
 .l3-page .l3-groups-bar i[data-slot="3"] { --rd-soft-end: var(--rd-soft-to-chart-3); }
 .l3-page .l3-groups-bar i[data-slot="other"] { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
+.l3-page .l3-groups + .rd-chart-legend .rd-chart-swatch[data-slot="other"] { --slot: var(--rd-soft-other); }
 .l3-page .l3-groups-total { text-align: right; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); color: var(--rd-text); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .l3-page .l3-groups-total[data-empty] { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }
 .l3-page .l3-groups-table { width: 100%; }

@@ -28,9 +28,9 @@ export const L7_SLOT = {
   ios: "var(--rd-chart-3)",
   android: "var(--rd-chart-2)",
   h5: "var(--rd-chart-1)",
-  official: "var(--rd-chart-other)",
-  webApp: "var(--rd-chart-other)",
-  appUnknown: "var(--rd-chart-other)",
+  official: "var(--rd-soft-other)",
+  webApp: "var(--rd-soft-other)",
+  appUnknown: "var(--rd-soft-other)",
   unknown: "var(--rd-chart-other-2)",
 } as const;
 
