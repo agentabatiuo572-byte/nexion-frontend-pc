@@ -755,6 +755,8 @@ export function D3Treasury() {
       readOnly={canInject || canConfig || canExportLiabilities || canExportReconciliation || !tab ? undefined : `你只能查看；修改需要「${permName("finance_d3_injection_create")}」等权限`}
       actions={(
         <>
+          {/* 依赖储备的操作被配对读取失败挡住时，原因常显在按钮旁（OP-126），不只放在按钮提示里。 */}
+          {waterReadError && !dataBlocked && (canExportReconciliation || canInject) && <span className="rd-toolbar-note">储备和到期刷新失败，重读成功后才能操作</span>}
           {canExportReconciliation && <Button icon={<Download size={14} aria-hidden />} disabledReason={exportBlocked("reconciliation")} onClick={() => exportCsv("reconciliation")}>导出对账 CSV</Button>}
           {canInject && <Button variant={tier && tier !== "NORMAL" ? "primary" : "secondary"} disabledReason={reserveBlocked} onClick={() => setInjectOpen(true)}>登记储备注入</Button>}
         </>
