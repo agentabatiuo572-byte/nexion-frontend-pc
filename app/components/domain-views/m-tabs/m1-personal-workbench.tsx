@@ -574,6 +574,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const accountTone = (row: SupportCustomer): StateTone => row.accountState === "ACTIVE" ? "ok" : "done";
   const maintenanceTone = (row: SupportCustomer): StateTone => row.maintenanceEnabled === false ? "done" : row.maintenanceStatus === "DUE" ? "neutral" : row.maintenanceStatus === "OPEN" ? "progress" : "done";
   const trend = overview?.performance.trend;
+  const hasTrendActivity = Boolean(trend?.some(point => point.executionCount > 0 || point.successfulCycleCount > 0));
   const trendMax = trend?.reduce((max, point) => Math.max(max, point.executionCount, point.successfulCycleCount), 1) ?? 1;
   const reasonOk = reasonRule.ok(reason);
   const reasonLoading = "正在加载，稍候即可提交。";
@@ -665,10 +666,26 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       <Fold title="维护进展" summary={overview?.performance ? `已执行 ${overview.performance.executionCount} · 成功周期 ${overview.performance.successfulCycleCount}` : "尚未同步"} explain="执行后仍须出现新的真实账户活动才计成功。暂停主动维护不会解除专属客服归属或屏蔽求助。">
         <PageTabs level={2} label="维护进展内容" value={maintenanceTab} onChange={setMaintenanceTab} items={[{ value: "summary", label: "概况" }, { value: "daily", label: "逐日" }]} />
         <p className="rd-note">{overview?.performance ? `${formatBusinessTimeCompact(overview.performance.from, "—")} 至 ${formatBusinessTimeCompact(overview.performance.to, "—")}（${businessZone().label}）` : "统计区间待同步"}</p>
-        {maintenanceTab === "summary" ? <ul className="m1-tiles" aria-label="维护概况">{([ ["EXECUTION", overview?.performance.executionCount], ["SUCCESSFUL_CYCLE", overview?.performance.successfulCycleCount], ["SUCCESSFUL_CUSTOMER", overview?.performance.successfulCustomerCount], ["STOPPED", overview?.counts.stoppedMaintenanceCustomers] ] as const).map(([metric, count]) => <li key={metric}><span>{maintenanceLabels[metric]}</span>{count == null ? <span className="m1-tile-value m1-quiet">—</span> : <button type="button" className={`rd-link m1-tile-value${count ? "" : " m1-quiet"}`} onClick={() => setMaintenanceChoice({ metric })}>{count}</button>}</li>)}</ul> : trend?.length ? <>
-          {!trend.some(point => point.executionCount || point.successfulCycleCount) && <p className="rd-note">这段时间暂无执行或成功周期。</p>}
+        {maintenanceTab === "summary" ? <ul className="m1-tiles" aria-label="维护概况">{([ ["EXECUTION", overview?.performance.executionCount], ["SUCCESSFUL_CYCLE", overview?.performance.successfulCycleCount], ["SUCCESSFUL_CUSTOMER", overview?.performance.successfulCustomerCount], ["STOPPED", overview?.counts.stoppedMaintenanceCustomers] ] as const).map(([metric, count]) => <li key={metric}><span>{maintenanceLabels[metric]}</span>{count == null ? <span className="m1-tile-value m1-quiet">—</span> : <button type="button" className={`rd-link m1-tile-value${count ? "" : " m1-quiet"}`} onClick={() => setMaintenanceChoice({ metric })}>{count}</button>}</li>)}</ul> : trend?.length ? (hasTrendActivity ? (
           <figure className="s5a-trend m1-trend" aria-label="逐日维护执行与成功周期"><div className="s5a-trend-bars">{trend.map(point => <div key={point.day} className="s5a-trend-day"><div className="s5a-trend-pair">{([ ["EXECUTION", point.executionCount], ["SUCCESSFUL_CYCLE", point.successfulCycleCount] ] as const).map(([metric, count]) => { const barStyle = { height: count / trendMax * 100 + "%" }; return <Button variant="ghost" key={metric} className="m1-stat-bar" aria-label={`${point.day} ${maintenanceLabels[metric]} ${count}，查看明细`} onClick={() => setMaintenanceChoice({ metric, day: point.day })}><i style={barStyle} /></Button>; })}</div><small>{point.day.slice(5)}</small><div className="m1-trend-values">{([ ["EXECUTION", point.executionCount], ["SUCCESSFUL_CYCLE", point.successfulCycleCount] ] as const).map(([metric, count]) => <Button key={metric} variant="ghost" size="sm" aria-label={`${point.day} ${maintenanceLabels[metric]} ${count}，查看明细`} onClick={() => setMaintenanceChoice({ metric, day: point.day })}>{count}</Button>)}</div></div>)}</div><figcaption className="m1-trend-legend"><span><i data-series="1" aria-hidden="true" />执行次数</span><span><i data-series="2" aria-hidden="true" />成功周期</span><Explain label="逐日图的说明" content="每个业务日两根柱：执行次数和成功周期，两者不是同一批周期；点柱或下面的数字核对当天明细，0 次也可以核对。" /></figcaption></figure>
-        </> : <BlockState state="empty" title="趋势数据尚未同步。" />}
+        ) : (
+          <div className="m1-trend-empty">
+            <p className="rd-note">这段时间暂无执行或成功周期</p>
+            <Fold inset title="按日核对明细" summary={`${trend.length} 天，全部为 0`}>
+              <ul className="m1-trend-zero-days" aria-label="逐日维护明细入口">
+                {trend.map(point => (
+                  <li key={point.day}>
+                    <span className="m1-trend-zero-day">{point.day.slice(5)}</span>
+                    <span className="m1-trend-zero-actions">
+                      <Button variant="ghost" size="sm" aria-label={`${point.day} ${maintenanceLabels.EXECUTION} 0，查看明细`} onClick={() => setMaintenanceChoice({ metric: "EXECUTION", day: point.day })}>执行 0</Button>
+                      <Button variant="ghost" size="sm" aria-label={`${point.day} ${maintenanceLabels.SUCCESSFUL_CYCLE} 0，查看明细`} onClick={() => setMaintenanceChoice({ metric: "SUCCESSFUL_CYCLE", day: point.day })}>成功 0</Button>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </Fold>
+          </div>
+        )) : <BlockState state="empty" title="趋势数据尚未同步。" />}
       </Fold>
       {statSource && <M1StatisticDetails key={overview?.snapshotId} source={statSource} onClose={() => setMaintenanceChoice(null)} onInvalid={invalidateStatistic} />}
     </>}

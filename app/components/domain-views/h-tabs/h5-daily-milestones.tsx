@@ -8,7 +8,7 @@ import {
   AlertTriangle, ArrowUpDown, BarChart3, CalendarCheck, CircleSlash, Dices, Gift, Lock, Pencil, Plus, RefreshCw, ShieldCheck, Sparkles, Trophy, Users,
 } from "lucide-react";
 import {
-  BlockState, Button, Change, ChartLegend, ColumnChart, Conclusion, ConfigList, ConfigRow, Fact, Facts, Notice, PageHeader, PageTabs, Panel,
+  BlockState, Button, Change, ChartLegend, ChartReadout, ColumnChart, Conclusion, ConfigList, ConfigRow, Fact, Facts, Notice, PageHeader, PageTabs, Panel,
   ListBand, SegmentBar, Stat, StatBand, StatusTag, StepBar, useTabIds, Explain,
 } from "@/app/components/rd";
 import { OperationConfirmModal, usePendingReplayDeadline, type BusinessFormValue } from "../design-kit";
@@ -1052,7 +1052,14 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
               <ColumnChart label="连签人数分布" height={160}
                 data={distribution.map((item) => ({ key: item.day, tick: item.day, values: [Number.isFinite(item.count) ? item.count : 0] }))}
                 series={[{ label: "人数", slot: 3 }]} format={(value) => `${countText(value)} 人`} axisFormat={(value) => countText(value)} />
-              <p className="h5-note">{topGroup ? `最多的是连签 ${topGroup.day}，${countText(topGroup.count)} 人` : ""}{` · 近 7 天补救记录 ${stats.weekRevive == null ? "—" : `${countText(stats.weekRevive)} 条`}`}</p>
+              <ChartReadout
+                label="各连签天数分组人数"
+                items={distribution.map((item) => {
+                  const count = Number.isFinite(item.count) ? item.count : 0;
+                  return { key: item.day, name: item.day, value: `${countText(count)} 人`, zero: count === 0 };
+                })}
+              />
+              <p className="h5-note">{topGroup ? `最多的是连签 ${topGroup.day}` : ""}{`${topGroup ? " · " : ""}近 7 天补救记录 ${stats.weekRevive == null ? "—" : `${countText(stats.weekRevive)} 条`}`}</p>
             </div>
             : <BlockState state="empty" title="还没有人在连签" />}
         </Panel>

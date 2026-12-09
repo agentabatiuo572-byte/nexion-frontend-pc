@@ -1151,6 +1151,7 @@ function G2ExchangePage() {
   const usedMicros = micros(stats.todayUsd);
   const capMicros = Number.isFinite(platformCapValue) ? micros(platformCapValue) : undefined;
   const leftMicros = capMicros === undefined ? undefined : capMicros - usedMicros;
+  const overCapText = leftMicros !== undefined && leftMicros < BigInt(0) ? `已超出 ${fromMicros(-leftMicros)} USDT` : null;
   const queueTotalMicros = queue.reduce((sum, row) => sum + micros(row.amountUsdtText ?? row.amountUsdt), BigInt(0));
   const queueAllVisible = queue.length >= stats.queueDepth;
 
@@ -1412,9 +1413,11 @@ function G2ExchangePage() {
             </div>
             <RatioBar label="平台日额度用量" value={stats.todayUsd} total={Number.isFinite(platformCapValue) ? platformCapValue : 0}
               valueText={`已兑换 ${amount(stats.todayUsd)} USDT，日额度 ${platformCap ? amount(platformCap.value) : "—"} USDT`} tone="role-1"
-              state={capMicros === BigInt(0) ? "empty" : undefined}
+              state={capMicros === BigInt(0) && usedMicros === BigInt(0) ? "empty" : undefined}
               emptyText="平台日额度是 0：之后的兑换都会被拦下"
-              invalidText="今天已兑换的金额超过现在的日额度，条画不出来；这里按到手金额算，放行时按系统记的已用量判断" />
+              invalidText={overCapText
+                ? `${overCapText}，条画不出来；这里按到手金额算，放行时按系统记的已用量判断`
+                : "今天已兑换的金额超过现在的日额度，条画不出来；这里按到手金额算，放行时按系统记的已用量判断"} />
             <dl className="g2x-quota-nums">
               <div><dt>已兑换</dt><dd>{amount(stats.todayUsd)} USDT</dd></div>
               <div><dt>日额度</dt><dd>{platformCap ? paramValueText("platformDailyCap", platformCap.value) : "—"}</dd></div>
