@@ -62,6 +62,12 @@ function decimalText(value: string) {
   return value.trim().replace(/^0+(?=\d)/, "").replace(/(\.\d*?)0+$/, "$1").replace(/\.$/, "");
 }
 
+function streakDayText(day: string) {
+  const trimmed = day.trim().replace(/^第\s*/, "");
+  const match = trimmed.match(/^(\d+\+?)\s*天$/);
+  return match ? `${match[1]} 天` : trimmed;
+}
+
 /** 谁来批：签到规则走旧规则审批，另一位有审批批准权限和签到规则修改权限的管理员就能批；成长、收益、连签的专用审批要另一位超级管理员。 */
 const RULE_APPROVER = "另一位超级管理员";
 const RULE_APPROVER_RIGHTS = "审批批准权限和签到规则修改权限";
@@ -1041,27 +1047,36 @@ export function H5DailyMilestones({ ctx }: { ctx: HCtx }) {
         </Panel>
 
         <Panel title="连签人数分布" icon={BarChart3} tone="role-3"
-          sub={distribution.length ? `${countText(distributionTotal)} 人 · 按连签天数${distribution.length >= 30 ? " · 只列前 30 组" : ""}` : `近 7 天补救记录 ${stats.weekRevive == null ? "—" : `${countText(stats.weekRevive)} 条`}`}
+          sub={distribution.length === 0
+            ? `近 7 天补救记录 ${stats.weekRevive == null ? "—" : `${countText(stats.weekRevive)} 条`}`
+            : distribution.length === 1
+              ? "按连签天数"
+              : `${countText(distributionTotal)} 人 · 按连签天数${distribution.length >= 30 ? " · 只列前 30 组" : ""}`}
           explain={<>
             <p>每个有连签记录的人按现在记下的连签天数分组，是此刻的分布，不是流失统计。</p>
             <p>断签的人下次签到才从第 1 天重新算，在那之前还算在原来的天数里；用补救卡也会改天数。最多列 30 组，天数更长的不列。</p>
             <p>近 7 天补救记录是这 7 天里和补救卡有关的权益记录条数，不去重、不等于真的接上连签的人数。</p>
           </>}>
-          {distribution.length
-            ? <div className="h5-dist">
-              <ColumnChart label="连签人数分布" height={160}
-                data={distribution.map((item) => ({ key: item.day, tick: item.day, values: [Number.isFinite(item.count) ? item.count : 0] }))}
-                series={[{ label: "人数", slot: 3 }]} format={(value) => `${countText(value)} 人`} axisFormat={(value) => countText(value)} />
-              <ChartReadout
-                label="各连签天数分组人数"
-                items={distribution.map((item) => {
-                  const count = Number.isFinite(item.count) ? item.count : 0;
-                  return { key: item.day, name: item.day, value: `${countText(count)} 人`, zero: count === 0 };
-                })}
-              />
-              <p className="h5-note">{topGroup ? `最多的是连签 ${topGroup.day}` : ""}{`${topGroup ? " · " : ""}近 7 天补救记录 ${stats.weekRevive == null ? "—" : `${countText(stats.weekRevive)} 条`}`}</p>
-            </div>
-            : <BlockState state="empty" title="还没有人在连签" />}
+          {distribution.length === 0
+            ? <BlockState state="empty" title="还没有人在连签" />
+            : distribution.length === 1
+              ? <div className="h5-dist">
+                <p className="h5-dist-single">{`全部是连签 ${streakDayText(distribution[0].day)}，${countText(Number.isFinite(distribution[0].count) ? distribution[0].count : 0)} 人`}</p>
+                <p className="h5-note">{`近 7 天补救记录 ${stats.weekRevive == null ? "—" : `${countText(stats.weekRevive)} 条`}`}</p>
+              </div>
+              : <div className="h5-dist">
+                <ColumnChart label="连签人数分布" height={160} quietTip
+                  data={distribution.map((item) => ({ key: item.day, tick: item.day, values: [Number.isFinite(item.count) ? item.count : 0] }))}
+                  series={[{ label: "人数", slot: 3 }]} format={(value) => `${countText(value)} 人`} axisFormat={(value) => countText(value)} />
+                <ChartReadout
+                  label="各连签天数分组人数"
+                  items={distribution.map((item) => {
+                    const count = Number.isFinite(item.count) ? item.count : 0;
+                    return { key: item.day, name: item.day, value: `${countText(count)} 人`, zero: count === 0 };
+                  })}
+                />
+                <p className="h5-note">{topGroup ? `最多的是连签 ${topGroup.day}` : ""}{`${topGroup ? " · " : ""}近 7 天补救记录 ${stats.weekRevive == null ? "—" : `${countText(stats.weekRevive)} 条`}`}</p>
+              </div>}
         </Panel>
       </div>
 
