@@ -22,6 +22,8 @@ export type OpsDashboardAlert = {
   count?: number;
   /** 没有开启的业务键，只有 J1-KILL-STATE 带。 */
   closedKeys?: string[];
+  /** 关闭且待补录的可用业务，只有 J1-AUTO-CONFIRM 带。 */
+  closedPending?: { key: string; name: string }[];
 };
 
 const J1_ALERT_GATE_KEYS = ["withdraw", "staking", "genesis", "exchange", "trial"] as const;
@@ -293,6 +295,7 @@ export async function fetchOpsDashboardAlerts(): Promise<OpsDashboardAlert[]> {
           : "请在截止时间前去「紧急停用开关」补录处理结论",
       }, alerts.length),
       count: pending.length,
+      closedPending: disabled.filter((gate) => pending.some((row) => row.key === gate.key)),
     });
   }
   return alerts;

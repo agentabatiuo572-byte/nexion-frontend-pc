@@ -43,7 +43,7 @@ import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatus
 import { homeBusinessData } from "./command-center/home-business-data";
 import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "./command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "./command-center/home-links";
-import { availableGates, FlowFold, FundFold, FunnelFold, HomeRiskLink, KpiFold, pressureLevel, RiskFold, runwayForecast } from "./command-center/folds";
+import { availableGates, FlowFold, FundFold, FunnelFold, HomeRiskLink, KpiFold, pressureLevel, RiskFold, runwayDueTotal } from "./command-center/folds";
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
@@ -143,13 +143,15 @@ export default function CommandCenter() {
     && compareDecimal(water.dueUsdt7d, liquidity.dueUsdt7d) !== 0;
   // 旧储备回包的日均是展示值，读到了 B 域的到期合计就用合计判断是否真为零。
   const dashboardDue = fundReady && water?.coverDaysComputable === undefined
-    ? liquidity.dueUsdt7d ?? liquidity.runwayTotalUsdt ?? (liquidity.runway.length === 7 ? runwayForecast(liquidity.runway).total : undefined)
+    ? runwayDueTotal(liquidity)
     : undefined;
-  const due = water?.coverDaysComputable === false ? water.dueUsdt7d : dashboardDue;
-  const noDue = due === undefined ? water?.dailyAverageDueUsdt === 0 : compareDecimal(due, "0") === 0;
-  const coverComputable = water ? water.coverDaysComputable ?? (water.dailyAverageDueUsdt !== 0) : false;
+  const due = water?.dueUsdt7d ?? dashboardDue;
+  const noDue = due === undefined
+    ? water?.coverDaysComputable !== true && water?.dailyAverageDueUsdt === 0
+    : compareDecimal(due, "0") === 0;
+  const coverComputable = water && !noDue && (water.coverDaysComputable ?? water.dailyAverageDueUsdt !== 0);
   const coverUncomputable = Boolean(water) && !waterMismatch && !coverComputable && !noDue;
-  const waterTier = waterMismatch || coverUncomputable || water?.coverDaysComputable === false ? null : water?.tier ?? null;
+  const waterTier = !waterMismatch && coverComputable ? water.tier : null;
   const level = fundLevel(coverage, waterTier);
   // 跌破红线用 B1 按原值判定的结果，不用舍入后的覆盖率比（和资金与应付款总览一致）。
   const belowRedline = Boolean(coverage?.breached);
@@ -169,8 +171,8 @@ export default function CommandCenter() {
   const backfill = canReadJ1 ? j1.alerts.find((alert) => alert.id === "J1-AUTO-CONFIRM") : undefined;
   if (canReadJ1 && j1.error) rows.push({ key: "j1", name: "紧急开关", reason: j1.error, onRetry: () => void refreshJ1DutyAlerts() });
   else if (backfill) rows.push({ key: "j1", title: `紧急开关待补录 ${backfill.count ?? 0} 项`, sub: backfill.hint, owner: "风控", href: opsAlertHref(backfill), tone: backfill.level === "high" ? "danger" : undefined });
-  const closedBusinessTodo = backfill && !j1.error ? closedBusinesses : undefined;
-  if (closedBusinessTodo) rows.push({ key: "j1-closed", title: closedBusinessTodo.title, sub: closedBusinessTodo.hint, owner: "风控", href: opsAlertHref(closedBusinessTodo), tone: "warn" });
+  const closedBusinessTodo = !j1.error ? backfill?.closedPending ?? [] : [];
+  if (backfill && closedBusinessTodo.length) rows.push({ key: "j1-closed", title: `没有开启的业务 ${closedBusinessTodo.length} 个`, sub: closedBusinessTodo.map((gate) => gate.name).join("、"), owner: "风控", href: opsAlertHref(backfill), tone: "warn" });
   // 风控条目合成一行，点进风险提醒页的「待处理风险 · 按类型」（design-plan 板 1）。
   const risks = riskCategoryRows(pendingRisk.riskRadar.feed, reach);
   // 信号类只写条数，涉及账户数留给类型列表；副行里「·」只分隔类别（VR-01）。
@@ -266,11 +268,12 @@ export default function CommandCenter() {
   const foldsRef = useRef<HTMLDivElement>(null);
 
   const days = !water || waterMismatch ? null
-    : coverComputable ? `可覆盖 ${coverDaysText(water.reserveCoverDays)}`
-      : noDue ? "未来 7 天没有到期" : COVER_UNCOMPUTABLE_COPY;
+    : noDue ? "未来 7 天没有到期"
+      : coverComputable ? `可覆盖 ${coverDaysText(water.reserveCoverDays)}` : COVER_UNCOMPUTABLE_COPY;
+  const neutralNoDue = days !== null && noDue && level === "ok";
   // 等级词和资金储备页一致：正常、预警、危险；跌破红线、警戒是覆盖率给的。
   const fundWord = belowRedline ? "跌破红线" : waterTier === "DANGER" ? "危险" : waterTier === "WARNING" ? "预警" : belowHealthy ? "警戒" : coverUncomputable ? "暂时无法判断" : "正常";
-  const fundText = `资金安全：${fundWord}${days ? `，${days}` : ""}`;
+  const fundText = neutralNoDue ? days : `资金安全：${fundWord}${days ? `，${days}` : ""}`;
   const advice = water && (waterTier === "WARNING" || waterTier === "DANGER") ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
   const sentence = statusSentence({
     belowRedline,
@@ -284,7 +287,7 @@ export default function CommandCenter() {
     pressure: pressure.worst,
     withdrawClosed,
     withdrawUnset: Boolean(withdrawGate?.unset),
-    withdrawRows: closedBusinessTodo?.closedKeys?.includes("withdraw") ? 1 : 0,
+    withdrawRows: closedBusinessTodo.some((gate) => gate.key === "withdraw") ? 1 : 0,
     belowHealthy,
     pendingRows,
     riskFeedUnavailable: canReachRiskRadar && !canReadRiskFeed,
@@ -337,7 +340,7 @@ export default function CommandCenter() {
   ) : reserve.error ? (
     <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserve.reload} /></>} />
   ) : fundReady ? (
-    <HomeFund text={fundText} unknown={coverUncomputable && level === "ok"} explain={<HomeFundExplain water={water} fundClock={fundClock} reserveClock={reserve.data ? businessReadClock(reserve.data.asOf) : null} />} />
+    <HomeFund text={fundText} unknown={neutralNoDue || (coverUncomputable && level === "ok")} explain={<HomeFundExplain water={coverComputable ? water : null} fundClock={fundClock} reserveClock={reserve.data ? businessReadClock(reserve.data.asOf) : null} />} />
   ) : (
     <HomeFund text="正在加载资金安全…" />
   );

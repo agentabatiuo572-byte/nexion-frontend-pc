@@ -23,9 +23,11 @@ function freshQuery(query: Record<string, string | number>) {
     delete next.cursor;
     return next;
 }
-function reportSnapshotExpired(error: unknown) {
+function reportSnapshotExpired(error: unknown, snapshot: string | number | undefined) {
     return error instanceof PromotionApiError
-        && (error.reasonCode === 'PROMOTION_REPORT_SNAPSHOT_EXPIRED' || error.reasonCode === 'PROMOTION_REPORT_SNAPSHOT_VERSION_UNSUPPORTED');
+        && (error.reasonCode === 'PROMOTION_REPORT_SNAPSHOT_EXPIRED'
+            || error.reasonCode === 'PROMOTION_REPORT_SNAPSHOT_VERSION_UNSUPPORTED'
+            || (Boolean(snapshot) && error.status === 404 && error.reasonCode === 'PROMOTION_RESOURCE_NOT_FOUND'));
 }
 export default function PromotionMetrics({ activity, catalog, can, onBack, recoveredExportId, onRecoveredExportRead }: {
     activity: Promotion;
@@ -37,7 +39,7 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
 }) {
     const [optionsOpen,setOptionsOpen]=useState(false),[rewardsOpen,setRewardsOpen]=useState(false);
     const failedRead = useRef<{target: string; retry: () => void} | null>(null);
-    const failedQuery = useRef<{error: unknown; retry: () => void} | null>(null);
+    const failedQuery = useRef<{error: unknown; retry: () => void; snapshotExpired: boolean} | null>(null);
     const versions=useRead(()=>promotionVersions(activity.activityId),[activity.activityId]);
     const [filter, setFilter] = useState({ from: activity.startsAt || '', to: activity.endsAt || '', timezone: activity.displayTimezone || 'UTC', version: '', groupBy: 'SKU' }), [query, setQuery] = useState<Record<string, string | number> | null>(null), [data, setData] = useState<Metrics | null>(null), [error, setError] = useState<unknown>(null), [loading, setLoading] = useState(false), [exporting, setExporting] = useState(false), [job, setJob] = useState<ExportJob | null>(null), [jobBusy, setJobBusy] = useState(false), [previous, setPrevious] = useState<Array<Record<string, string | number>>>([]);
     const read = async (q: Record<string, string | number>) => { setLoading(true); setError(null); failedQuery.current=null; try {
@@ -46,10 +48,11 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
         setQuery({ ...q, querySnapshot: next.querySnapshot });
     }
     catch (e) {
-        const retry = reportSnapshotExpired(e)
+        const snapshotExpired = reportSnapshotExpired(e, q.querySnapshot);
+        const retry = snapshotExpired
             ? () => { setPrevious([]); setJob(null); void read(freshQuery(q)); }
             : () => { void read(q); };
-        failedQuery.current = {error: e, retry};
+        failedQuery.current = {error: e, retry, snapshotExpired};
         failedRead.current = {target: '活动效果查询', retry};
         // 读失败时不留上一份报表：那是别的查询或已经不可信的数据，留着会被当成这次的结论（ST-36、ST-37）。
         setData(null);
@@ -97,7 +100,7 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
     const readError=error??failedQuery.current?.error;
     const recovery=error?failedRead.current:failedQuery.current?{target:'活动效果查询',retry:failedQuery.current.retry}:null;
     const reportFailed = recovery?.target === '活动效果查询';
-    const snapshotExpired = reportFailed && reportSnapshotExpired(readError);
+    const snapshotExpired = reportFailed && failedQuery.current?.snapshotExpired;
     const failure = !!readError&&<ReadError target={recovery?.target || "统计时段"} title={reportFailed ? "活动效果查询加载失败" : undefined}
         describeError={snapshotExpired ? () => "数据已更新，请重新查询" : reportFailed ? displayAdminReadError : undefined} error={readError} retryLabel={snapshotExpired ? "重新查询" : recovery?.target === '原导出任务' ? "重查原任务" : recovery ? "重试" : "继续修改"} retry={()=>{if(recovery)recovery.retry();else setError(null);}}/>;
     const sales=data?.salesBySku;
