@@ -1949,15 +1949,15 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           ? "每天每档最多发几次由奖项表的「每日库存」决定，这一条只是历史记录，不能改。"
           : "每天每档最多发几次由奖项表的「每日库存」决定，不在护栏里单独配置。";
         return <Panel id="h4l-guards" title="资金护栏" icon={Wallet} tone="role-1" sub={guardSub}
-          explain="护栏保护平台的钱：真钱奖要同时过开关、覆盖率和每日预算才发出，不过就改发 UVT 安慰奖。调高预算、开启真钱奖要另一位超级管理员批准；调低、关闭立即生效。"
+          explain="护栏保护平台的钱：真钱奖要同时过开关、覆盖率和每日预算才发出，不过就改发 UVT 安慰奖，安慰奖发完则抽不了。调高预算、开启真钱奖要另一位超级管理员批准；调低、关闭立即生效。"
           actions={createWheelGuard ? <Button icon={<Plus size={14} aria-hidden />} disabledReason={overviewWriteBlock} onClick={createWheelGuard}>新建护栏</Button> : undefined}>
-          {guards.length === 0 ? <BlockState state="empty" title="还没有护栏" detail="没有预算或开关时，真钱奖改发 UVT 安慰奖" /> : <div className="h4l-guards">
+          {guards.length === 0 ? <BlockState state="empty" title="还没有护栏" detail="没有预算或开关时，真钱奖改发 UVT 安慰奖，安慰奖发完则抽不了" /> : <div className="h4l-guards">
             {kill ? <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value={killState ? "开" : "关"} valueTone={killState ? "ok" : "danger"}
               sub={killState ? "抽中 USDT 按预算和覆盖率发真钱" : "抽中 USDT 改发 UVT 安慰奖"}
               explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
               action={canWheelWrite ? <Button size="sm" variant={killState ? "danger-outline" : undefined} disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${kill.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelKill:1"]), () => openWheelKill(kill))}>{killState ? "关闭" : "开启"}</Button> : undefined} />
               : <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value="未配置" valueTone="neutral"
-                sub="没有开关时按关闭处理，真钱奖改发 UVT 安慰奖"
+                sub="没有开关时按关闭处理，真钱奖改发 UVT 安慰奖，安慰奖发完则抽不了"
                 explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
                 action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? killApprovalLock} onClick={createKill}>配置开关</Button> : undefined}>
                 {(killPendingRow || killApprovalLock) && <div className="h4l-guard-pending">
@@ -1976,7 +1976,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               </div>
             </GuardCard>
               : <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value="未配置" valueTone="neutral"
-                sub="没有预算时真钱奖改发 UVT 安慰奖"
+                sub="没有预算时真钱奖改发 UVT 安慰奖，安慰奖发完则抽不了"
                 explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
                 action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? budgetApprovalLock} onClick={createBudget}>配置预算</Button> : undefined}>
                 {(budgetPendingRow || budgetApprovalLock) && <div className="h4l-guard-pending">

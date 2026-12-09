@@ -296,7 +296,7 @@
 .h4-page .h4l-guard-value[data-tone="ok"] { color: var(--rd-ok); }
 .h4-page .h4l-guard-value[data-tone="danger"] { color: var(--rd-danger); }
 .h4-page .h4l-guard-value[data-tone="neutral"] { color: var(--rd-text-3); font-size: var(--rd-text-section); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-medium); }
-.h4-page .h4l-guard-sub { color: var(--rd-text-2); font-size: var(--rd-text-aux); }
+.h4-page .h4l-guard-sub { color: var(--rd-text-2); font-size: var(--rd-text-aux); word-break: keep-all; }
 .h4-page .h4l-guard-pending { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .h4-page .h4l-guard-pending b { color: var(--rd-text); font-weight: var(--rd-weight-semibold); }
 .h4-page .h4l-usage { display: flex; flex-direction: column; gap: 8px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
