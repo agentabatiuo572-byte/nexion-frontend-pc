@@ -169,8 +169,9 @@ export default function CommandCenter() {
   if (approvals.error) rows.push({ key: "a2", name: "待审批操作", reason: approvals.error, onRetry: approvals.reload });
   else if (approvals.data) {
     const queue = approvals.data.operationQueue.filter(isActivePendingApproval).sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts));
-    // 第二行只写动作名：改动摘要长短不定，放不下会被截断（BUG-970），细节在审批详情里看。
-    if (queue.length) rows.push({ key: "a2", title: `待审批操作 ${queue.length} 条`, sub: queue.length > 1 ? `最早一条：${approvalActionName(queue[0])}` : approvalActionName(queue[0]), owner: approvalOwner(queue[0]), href: "/platform/audit" });
+    // 第二行只写动作，不带对象和改动（如「编辑商品 · 商品名」只写「编辑商品」）；细节在审批详情里看（BUG-970）。
+    const firstAction = queue.length ? approvalActionName(queue[0]).split(/\s*·\s*/)[0] : "";
+    if (queue.length) rows.push({ key: "a2", title: `待审批操作 ${queue.length} 条`, sub: queue.length > 1 ? `最早一条：${firstAction}` : firstAction, owner: approvalOwner(queue[0]), href: "/platform/audit" });
   }
   if (withdrawHref) {
     if (reviewPending.error) rows.push({ key: "review", name: "待审核提现", reason: reviewPending.error, onRetry: reviewPending.reload });

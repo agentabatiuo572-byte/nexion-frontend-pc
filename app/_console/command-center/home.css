@@ -261,13 +261,13 @@ a.hm-kpi:hover { background: var(--rd-surface-hover); }
 .hm-pend-hero { display: flex; align-items: baseline; gap: 6px; flex: 1; padding: 2px 2px 0; }
 .hm-pend-hero .hm-num .hm-i { color: var(--rd-ink); }
 .hm-pend-hero .hm-num .hm-u { font-size: var(--rd-text-body); font-weight: 600; color: var(--rd-ink-3); }
-.hm-todos { flex: 1; display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); align-content: stretch; }
+.hm-todos { flex: 1; display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(min-content, 1fr); align-content: stretch; }  /* 行不矮于内容：第二行换行时不被格子裁掉 */
 .hm-todos[data-n="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .hm-todos[data-n="5"] > .hm-todo:last-child { grid-column: span 2; }
 .hm-todos[data-one-row] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; }
 .hm-pend[data-few] .hm-todos { flex: none; }
 .hm-pend[data-few] .hm-todo { min-height: 78px; }
-.hm-todo { position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; min-height: 60px; padding: 9px 11px 9px 14px; border: 0; border-radius: 10px; background: var(--rd-amber-soft); box-shadow: inset 3.5px 0 0 var(--rd-amber-bar); color: inherit; text-decoration: none; overflow: hidden; transition: filter .14s; }
+.hm-todo { container: hmtodo / inline-size; position: relative; display: flex; flex-direction: column; justify-content: center; gap: 4px; min-width: 0; min-height: 60px; padding: 9px 11px 9px 14px; border: 0; border-radius: 10px; background: var(--rd-amber-soft); box-shadow: inset 3.5px 0 0 var(--rd-amber-bar); color: inherit; text-decoration: none; overflow: hidden; transition: filter .14s; }
 a.hm-todo:hover { filter: brightness(.97); }
 [data-theme="dark"] a.hm-todo:hover, :root:not([data-theme="light"]) a.hm-todo:hover { filter: brightness(1.15); }
 .hm-todo[data-tone="danger"] { background: var(--rd-rose-soft); box-shadow: inset 3.5px 0 0 var(--rd-rose-bar); }
@@ -278,8 +278,9 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-todo-t { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--hm-fs-t); line-height: 19px; font-weight: 700; color: var(--rd-ink); font-variant-numeric: tabular-nums; }
 .hm-todo-t > svg { flex: none; }
 .hm-todo-t > span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hm-todo-s { font-size: var(--hm-fs-s); line-height: 16px; color: var(--rd-ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.hm-todo[data-failed] .hm-todo-s { white-space: normal; overflow: visible; }
+/* 第二行是提示，不截断（DESIGN-CORE 红线 4）：放得下时换行，格子窄（三列）时不显示；读取失败的原因和重试始终显示 */
+.hm-todo-s { font-size: var(--hm-fs-s); line-height: 16px; color: var(--rd-ink-3); }
+@container hmtodo (max-width: 160px) { .hm-todo:not([data-failed]) > .hm-todo-s { display: none; } }
 .hm-rest { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-width: 0; min-height: 60px; padding: 9px 12px; border: 1px dashed var(--rd-border-strong); border-radius: 10px; background: var(--rd-surface-subtle); color: var(--rd-ink-3); font-size: var(--hm-fs-s); overflow: hidden; }
 .hm-rest a { display: flex; align-items: center; gap: 2px; min-width: 0; color: var(--rd-ink); font-size: var(--rd-text-note); font-weight: 600; text-decoration: none; }
 .hm-rest a > span, .hm-rest b { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
