@@ -1645,7 +1645,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             </fieldset>
           )}
           {dialog.mode === "new" && (
-            <Field label="操作理由" required hint={`至少 ${reasonRule.min} 字`} error={reasonRejected || reasonRule.error || (reasonTouched ? reasonError : undefined)}>
+            <Field label="操作理由" required hint={reasonRule.ready || reasonRule.error ? `至少 ${reasonRule.min} 字` : "正在加载，稍候即可提交。"} error={reasonRejected || reasonRule.error || (reasonTouched ? reasonError : undefined)}>
               {(control) => (
                 <Textarea {...control} aria-label="导出用户名单理由" placeholder="写清导出用途和接收人" rows={3}
                   value={reason} disabled={exporting} count={`${visibleReasonLength(reason)}/${reasonRule.max}`} onBlur={() => setReasonTouched(true)}
