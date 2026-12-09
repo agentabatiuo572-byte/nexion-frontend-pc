@@ -1,7 +1,7 @@
 /*
  * 今日概览首屏以下五块（资金明细、风险与开关、资金进出、用户与转化、关键指标）。
  * 视觉合同：home-folds.html（v3.1 常开卡片 · flex-wrap 流式排布 + 卡内容器查询）。
- * 颜色、圆角、阴影、字号全部复用 tokens.css 的 --rd-* 和 home.css 的 --hm-*，不写裸色值或裸字号。
+ * 颜色、圆角、阴影、字号全部复用 tokens.css 的 --rd-* 和 home.css 的 --hm-n*，不写裸色值或裸字号。
  * 外卡由 .hm-pn 承接（1px 细边 + 16px 圆角）；卡内第 2 层舱一律 border: 0 靠底色阶分层（DESIGN-CORE 铁律 1）。
  */
 
@@ -134,8 +134,8 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   font-weight: 600;
   color: var(--rd-ink-2);
   white-space: nowrap;
@@ -156,7 +156,7 @@
   display: inline-flex;
   align-items: center;
   gap: 2px;
-  font-size: var(--rd-text-note);
+  font-size: var(--rd-text-aux);
   font-weight: 500;
   color: var(--rd-ink-2);
   text-decoration: none;
@@ -178,7 +178,7 @@
   display: inline-flex;
   align-items: center;
   gap: 1px;
-  font-size: var(--rd-text-note);
+  font-size: var(--rd-text-aux);
   color: var(--rd-ink-3);
   text-decoration: none;
   white-space: nowrap;
@@ -236,8 +236,8 @@
 
 .fc-muted {
   color: var(--rd-ink-3);
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
 }
 
 .fc-stack {
@@ -256,18 +256,18 @@
   background: var(--rd-surface-subtle);
 }
 
-/* 卡片内的数字微调：列表行 14px，今日流入/流出 13.5px 600 */
+/* 卡片内的数字微调：列表行与今日流入/流出统一 14px，单位 12px */
 .fc .hm-num:not([data-size]) {
   font-size: var(--rd-text-body);
   line-height: 20px;
 }
 
 .fc .hm-num:not([data-size]) .hm-u {
-  font-size: var(--hm-fs-s);
+  font-size: var(--rd-text-axis);
 }
 
 .fc-num-s .hm-num {
-  font-size: var(--hm-fs-t);
+  font-size: var(--rd-text-body);
   line-height: 20px;
 }
 
@@ -276,7 +276,7 @@
 }
 
 .fc-num-s .hm-num .hm-u {
-  font-size: var(--hm-fs-s);
+  font-size: var(--rd-text-axis);
 }
 
 .fc-modal-stack {
@@ -341,7 +341,7 @@
   border-radius: var(--rd-r-pill);
   background: var(--rd-surface);
   color: var(--rd-ink-2);
-  font-size: var(--hm-fs-xs);
+  font-size: var(--rd-text-axis);
   font-weight: 600;
 }
 
@@ -379,8 +379,8 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 10px;
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   color: var(--rd-ink-2);
 }
 
@@ -433,7 +433,7 @@
 .fc-mt-scale {
   position: relative;
   height: 18px;
-  font-size: var(--hm-fs-s);
+  font-size: var(--rd-text-axis);
   line-height: 18px;
   color: var(--rd-ink-3);
   font-variant-numeric: tabular-nums;
@@ -491,8 +491,8 @@
 }
 
 .fc-bl .fc-bn {
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   color: var(--rd-ink-2);
   min-width: 0;
 }
@@ -568,7 +568,7 @@
 
 .fc-cnt-w {
   color: var(--rd-ink-3);
-  font-size: var(--rd-text-axis);
+  font-size: var(--rd-text-aux);
   font-weight: 500;
 }
 
@@ -595,8 +595,8 @@
 
 .fc-tn em {
   font-style: normal;
-  font-size: var(--hm-fs-s);
-  line-height: 16px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
   color: var(--rd-ink-3);
 }
 
@@ -657,8 +657,8 @@
 }
 
 .fc-mc .fc-mv {
-  font-size: var(--hm-fs-xs);
-  line-height: 14px;
+  font-size: var(--rd-text-axis);
+  line-height: 15px;
   font-weight: 600;
   color: var(--rd-ink-2);
   font-variant-numeric: tabular-nums;
@@ -671,8 +671,8 @@
 
 .fc-mc span {
   min-height: 20px;
-  font-size: var(--hm-fs-xs);
-  line-height: 16px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
   color: var(--rd-ink-3);
   font-variant-numeric: tabular-nums;
   padding-bottom: 4px;
@@ -760,24 +760,27 @@
 }
 
 .fc-gate-l b {
-  font-size: var(--hm-fs-t);
+  font-size: var(--rd-text-body);
+  line-height: 20px;
   font-weight: 700;
   color: var(--rd-ink);
 }
 
 .fc-gate-l .rd-tag {
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   font-weight: 600;
 }
 
 .fc-gd {
-  font-size: var(--rd-text-axis);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   color: var(--rd-ink-2);
 }
 
 .fc-gate-a {
-  font-size: var(--rd-text-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   font-weight: 600;
   color: var(--rd-amber-deep);
   text-decoration: none;
@@ -841,7 +844,7 @@
 
 @container (min-width: 1120px) {
   .fw:not([data-full]) {
-    grid-template-columns: minmax(280px, .72fr) minmax(0, 2fr);
+    grid-template-columns: minmax(332px, .84fr) minmax(0, 2fr);
     gap: 24px;
   }
 }
@@ -918,7 +921,7 @@
 .fl-chart {
   display: grid;
   grid-template-columns: repeat(8, minmax(0, 1fr));
-  gap: 4px;
+  gap: 2px;
   flex: 1;
   min-height: 150px;
   padding: 8px 6px 0;
@@ -977,8 +980,8 @@
 }
 
 .fl-lb {
-  font-size: var(--hm-fs-xs);
-  line-height: 16px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
   padding: 4px 0 5px;
   text-align: center;
   color: var(--rd-ink-3);
@@ -1011,7 +1014,7 @@
   flex-wrap: wrap;
   align-items: baseline;
   gap: 4px 16px;
-  font-size: var(--rd-text-note);
+  font-size: var(--rd-text-aux);
   line-height: 20px;
   color: var(--rd-ink-3);
 }
@@ -1028,7 +1031,8 @@
   padding: 10px 12px;
   border-radius: 10px;
   background: var(--rd-surface-subtle);
-  font-size: var(--rd-text-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   color: var(--rd-ink-2);
 }
 
@@ -1036,28 +1040,30 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .fc-intransit-hd em {
   font-style: normal;
-  font-size: var(--hm-fs-s);
+  font-size: var(--rd-text-axis);
   font-weight: 500;
   color: var(--rd-ink-3);
+  white-space: nowrap;
 }
 
 .fc-intransit-val {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 8px;
-  white-space: nowrap;
+  flex-wrap: wrap;
+  gap: 4px 8px;
 }
 
 .fc-intransit-note {
-  font-size: var(--hm-fs-s);
+  font-size: var(--rd-text-axis);
   color: var(--rd-ink-3);
+  white-space: nowrap;
 }
 
 .fx-strip {
@@ -1104,7 +1110,7 @@
   border-radius: var(--rd-r-pill);
   background: var(--rd-surface);
   color: var(--rd-ink-2);
-  font-size: var(--hm-fs-xs);
+  font-size: var(--rd-text-axis);
   font-weight: 600;
   line-height: 18px;
   white-space: nowrap;
@@ -1114,7 +1120,7 @@
   display: inline-flex;
   align-items: baseline;
   gap: 6px;
-  font-size: var(--hm-fs-t);
+  font-size: var(--rd-text-body);
   line-height: var(--rd-lh-body);
   font-weight: 600;
   color: var(--rd-ink-2);
@@ -1134,7 +1140,7 @@
 
 .fx-strip-note {
   font-style: normal;
-  font-size: var(--hm-fs-s);
+  font-size: var(--rd-text-axis);
   font-weight: 400;
   color: var(--rd-ink-3);
 }
@@ -1209,15 +1215,16 @@
 }
 
 .fu-read b {
-  font-size: var(--hm-fs-t);
+  font-size: var(--rd-text-body);
+  line-height: 20px;
   font-weight: 700;
   color: var(--rd-ink);
 }
 
 .fu-read p {
   margin: 0;
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   color: var(--rd-ink-3);
 }
 
@@ -1291,8 +1298,8 @@
   justify-content: space-between;
   gap: 12px;
   min-height: 30px;
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   color: var(--rd-ink-2);
 }
 
@@ -1302,8 +1309,8 @@
 
 .fu-worst {
   margin: 0;
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   color: var(--rd-ink-2);
 }
 
@@ -1356,8 +1363,8 @@
 }
 
 .kp-m .kn {
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
   font-weight: 600;
   color: var(--rd-ink);
 }
@@ -1456,7 +1463,7 @@
   border-radius: 7px;
   background: var(--rd-surface-subtle);
   font: inherit;
-  font-size: var(--rd-text-note);
+  font-size: var(--rd-text-aux);
   line-height: 20px;
   color: var(--rd-ink);
   cursor: pointer;
