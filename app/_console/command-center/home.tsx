@@ -387,7 +387,7 @@ const LIMIT = 5;
 /** 余项一行里的失败原因：只留第一句，去掉「请重试」「请稍后再查」这类话（旁边就是重试按钮）；什么都不剩就不写原因。 */
 function restReason(reason?: string) {
   const first = reason?.split(/[。；;！!？?]/)[0].replace(/[，,][^，,]*(?:重试|再试|稍后)[^，,]*/g, "").trim();
-  return first && !/重试|再试|稍后/.test(first) ? `${first} · ` : "";
+  return first && !/重试|再试|稍后/.test(first) ? `${first}\u00A0· ` : "";  // 分隔号和前句连在一起，不落到行首
 }
 
 export function HomePending({ rows, failures, loading, countUnknown, fund, calmText = "一切正常，没有要你处理的事", besideBrief = false }: {
@@ -425,7 +425,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
     <section className="hm-pn hm-pend" data-few={few ? "" : undefined} aria-label="待处理" aria-busy={loading || undefined}>
       <div className="hm-pend-hd">
         <span className="hm-c-t"><i className="hm-adot" aria-hidden /><h2>待处理</h2>
-          {countUnknown ? <span className="hm-cnt" data-unknown="">件数未知</span>
+          {countUnknown ? <span className="hm-cnt" data-unknown="">— 件</span>
             : loading ? cellCount > 0 && <span className="hm-pend-loading" role="status">正在加载…</span>
               : !few && (failures > 0 ? <span className="hm-cnt" data-unknown="">— 件</span> : <span className="hm-cnt">{fmtNum(count)} 件</span>)}
         </span>
@@ -442,7 +442,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
           {shown.map((row) => {
             if (isFailure(row)) return (
               <div key={row.key} className="hm-todo" data-failed="" role="alert">
-                <span className="hm-todo-t" title={`${row.name}加载失败`}><span>{row.name}加载失败</span></span>
+                <span className="hm-todo-t"><span>{row.name}加载失败</span></span>
                 <span className="hm-todo-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
               </div>
             );
@@ -453,8 +453,8 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
                   <span className="hm-own">{OwnerIcon && <OwnerIcon size={11} strokeWidth={2} aria-hidden />}{row.owner}</span>
                   {row.href && <ChevronRight className="hm-chev" size={14} aria-hidden />}
                 </span>
-                <span className="hm-todo-t" title={row.title}>{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}<span>{row.title}</span></span>
-                {row.sub && <span className="hm-todo-s" title={typeof row.sub === "string" ? row.sub : undefined}>{row.sub}</span>}
+                <span className="hm-todo-t">{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}<span>{row.title}</span></span>
+                {row.sub && <span className="hm-todo-s">{row.sub}</span>}
               </>
             );
             return row.href
