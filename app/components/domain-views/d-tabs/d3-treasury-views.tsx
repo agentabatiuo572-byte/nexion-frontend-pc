@@ -3,7 +3,7 @@
 /** 资金储备与应付款四个页签的内容。这里只管显示，读取、权限和写操作都在 d3-treasury.tsx。 */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarClock, ReceiptText, ShieldCheck } from "lucide-react";
+import { CircleHelp, CalendarClock, ReceiptText, ShieldCheck } from "lucide-react";
 import { BlockState, Button, Check, CheckGroup, Cell, ColumnChart, Conclusion, DiffList, Donut, Explain, Fact, Facts, Field, Figure, Fold, InlineRetry, KeyValues, LevelList, ListBand, Notice, Panel, Segments, Select, StatusTag, Table, Td, Th, TierBand, Tr, TrendLine, Drawer, type ChartSlot, type ListBandItem, type StateTone, ListTime } from "@/app/components/rd";
 import { businessOffsetMinutes, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { D3ForecastConfig, D3Main, D3MaturityForecast, D3NetExposure, D3WaterLevel } from "@/lib/admin/d-client";
@@ -148,8 +148,9 @@ function RelatedLinks({ links }: { links: readonly CrossLink[] }) {
 export function FundConclusion({ main, emergencyLink, withdrawalsLink }: { main: D3Main; emergencyLink: CrossLink; withdrawalsLink: CrossLink }) {
   const water = main.reserve.waterLevel;
   const noDue = main.maturity7.cumulativeUsdt === 0;
-  if (water.coverDaysComputable === false) {
-    return <Conclusion state="unknown" icon={ShieldCheck} lead>
+  // 不可算（B279 标记为 false，或旧回包有到期却算不出天数）时不下等级结论（TX-38）。
+  if (water.coverDaysComputable === false || (!noDue && !isCoverDaysComputable(main.maturity7.cumulativeUsdt, water))) {
+    return <Conclusion state="unknown" icon={CircleHelp} lead>
       {noDue ? "未来 7 天没有到期" : `资金安全：暂时无法判断，${COVER_UNCOMPUTABLE_COPY}`}
     </Conclusion>;
   }
@@ -475,8 +476,10 @@ export function DueTab({ main, mainState, waterFailure, windowValue, onWindow, m
             waterFailure ? {
               key: "cover-days",
               label: "能付多久",
+              dot: "neutral",
               value: "—",
               sub: <>{waterFailure.reason} · <InlineRetry onRetry={waterFailure.onRetry} retrying={waterFailure.retrying} /></>,
+              explain: { label: "能付多久的口径", content: "按未来 7 天每天平均到期额算，储备够付多少天。" },
             } : {
               key: "cover-days",
               label: "能付多久",

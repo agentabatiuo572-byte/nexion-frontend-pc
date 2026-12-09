@@ -732,7 +732,7 @@ export function D3Treasury() {
   const mainState = loading && !main ? <BlockState state="loading" title="正在加载资金数据…" /> : null;
   const water = main?.reserve.waterLevel;
   const waterFailure = main && (main.waterReadingsMismatch || waterReadError) ? {
-    reason: waterReadError || "到期和储备的读数对不上。收到的数据不完整，已停止显示",
+    reason: waterReadError || "到期和储备的读数对不上",
     retrying: loading,
     onRetry: () => void load({ waterOnly: true }),
   } : undefined;

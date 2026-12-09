@@ -261,6 +261,7 @@ a.hm-kpi:hover { background: var(--rd-surface-hover); }
 .hm-fund > svg { flex: none; }
 .hm-fund .rd-explain { color: inherit; }
 .hm-fund[data-tone="warn"] { background: var(--rd-amber-soft); border-color: var(--rd-amber-border); color: var(--rd-amber); }
+.hm-fund[data-tone="neutral"] { background: var(--rd-surface-subtle); border-color: var(--rd-border); color: var(--rd-ink-2); }
 .hm-pend-hero { display: flex; align-items: baseline; gap: 6px; flex: 1; padding: 2px 2px 0; }
 .hm-pend-hero .hm-num .hm-i { color: var(--rd-ink); }
 .hm-pend-hero .hm-num .hm-u { font-size: var(--rd-text-body); font-weight: 600; color: var(--rd-ink-3); }

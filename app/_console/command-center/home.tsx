@@ -9,7 +9,7 @@
 import "./home.css";
 import Link from "next/link";
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
-import { Check, ChevronRight, Headset, ListChecks, Server, ShieldAlert, ShieldCheck, ShoppingBag, Stamp, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CircleHelp, Headset, ListChecks, Server, ShieldAlert, ShieldCheck, ShoppingBag, Stamp, Users, Wallet, type LucideIcon } from "lucide-react";
 import { BlockState, Conclusion, Explain, InlineRetry, Segments } from "@/app/components/rd";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { absoluteUnitsText, decimalValues, moneyDisplayParts } from "@/lib/admin/b0-decimal";
@@ -490,10 +490,10 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
 }
 
 /** 待处理头部右侧的资金安全胶囊。读不到写原因和重试；告警时不用它，由结论横幅说。 */
-export function HomeFund({ text, explain, failed }: { text: ReactNode; explain?: ReactNode; failed?: boolean }) {
+export function HomeFund({ text, explain, failed, unknown }: { text: ReactNode; explain?: ReactNode; failed?: boolean; unknown?: boolean }) {
   return (
-    <span className="hm-fund" data-tone={failed ? "warn" : undefined} role={failed ? "alert" : undefined}>
-      {failed ? <ShieldAlert size={14} strokeWidth={1.9} aria-hidden /> : <ShieldCheck size={14} strokeWidth={1.9} aria-hidden />}
+    <span className="hm-fund" data-tone={failed ? "warn" : unknown ? "neutral" : undefined} role={failed ? "alert" : undefined}>
+      {failed ? <ShieldAlert size={14} strokeWidth={1.9} aria-hidden /> : unknown ? <CircleHelp size={14} strokeWidth={1.9} aria-hidden /> : <ShieldCheck size={14} strokeWidth={1.9} aria-hidden />}
       <span>{text}</span>
       {explain && <Explain label="资金安全怎么看" content={explain} align="end" />}
     </span>

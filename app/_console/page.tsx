@@ -264,8 +264,10 @@ export default function CommandCenter() {
   const days = !water || waterMismatch ? null
     : coverComputable ? `可覆盖 ${coverDaysText(water.reserveCoverDays)}`
       : noDue ? "未来 7 天没有到期" : COVER_UNCOMPUTABLE_COPY;
+  // 有到期却算不出可覆盖天数：不能说正常（TX-38），覆盖率告警照常优先。
+  const coverUncomputable = Boolean(water) && !waterMismatch && !coverComputable && !noDue;
   // 等级词和资金储备页一致：正常、预警、危险；跌破红线、警戒是覆盖率给的。
-  const fundWord = belowRedline ? "跌破红线" : waterTier === "DANGER" ? "危险" : waterTier === "WARNING" ? "预警" : belowHealthy ? "警戒" : "正常";
+  const fundWord = belowRedline ? "跌破红线" : waterTier === "DANGER" ? "危险" : waterTier === "WARNING" ? "预警" : belowHealthy ? "警戒" : coverUncomputable ? "暂时无法判断" : "正常";
   const fundText = `资金安全：${fundWord}${days ? `，${days}` : ""}`;
   const advice = water && (waterTier === "WARNING" || waterTier === "DANGER") ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
   const sentence = statusSentence({
@@ -284,7 +286,7 @@ export default function CommandCenter() {
     belowHealthy,
     pendingRows,
     riskFeedUnavailable: canReachRiskRadar && !canReadRiskFeed,
-    fundSafe: fundReady && level === "ok" && !reserve.error && !waterMismatch,
+    fundSafe: fundReady && level === "ok" && !reserve.error && !waterMismatch && !coverUncomputable,
     failed: [
       ...(business.error ? ["经营数据"] : []),
       ...(yesterday.error ? ["昨日日报"] : []),
@@ -332,7 +334,7 @@ export default function CommandCenter() {
   ) : reserve.error ? (
     <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserve.reload} /></>} />
   ) : fundReady ? (
-    <HomeFund text={fundText} explain={<HomeFundExplain water={water} fundClock={fundClock} reserveClock={reserve.data ? businessReadClock(reserve.data.asOf) : null} />} />
+    <HomeFund text={fundText} unknown={coverUncomputable && level === "ok"} explain={<HomeFundExplain water={water} fundClock={fundClock} reserveClock={reserve.data ? businessReadClock(reserve.data.asOf) : null} />} />
   ) : (
     <HomeFund text="正在加载资金安全…" />
   );
