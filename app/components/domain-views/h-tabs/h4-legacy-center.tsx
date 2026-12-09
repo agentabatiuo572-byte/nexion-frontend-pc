@@ -402,7 +402,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   });
   const canReadA2 = ctx.can("platform_a2_read");
   // 已建成、等别人批的 H4 审批单只在审批中心里；这里读一次，好让运营在本页看到哪项在等批。
-  const [h4Approvals, setH4Approvals] = useState<A2OperationRow[] | "error" | null>(null);
+  const [h4ApprovalsError, setH4ApprovalsError] = useState<string | null>(null);
   const [lookupKey, setLookupKey] = useState("");
   /** 原操作已被拒绝或未执行、却接不回编辑的（多是没有修改权限）：这一行留着终态和原因，点「知道了」才收起（OP-81、ST-57）。 */
   const [heldRejections, setHeldRejections] = useState<ReadonlySet<string>>(() => new Set());
@@ -428,7 +428,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const localizedDraft = useRef<{ code: string; field: string; locale: LocaleCode; value: string; reason: string } | null>(null);
   const reloadH4Approvals = async (checkOriginals = false) => {
     const owner = useAdminAuth.getState().session?.adminId;
-    setH4Approvals(null);
+    setH4ApprovalsError(null);
     if (checkOriginals) {
       const originals = pendingH4Commands().filter(r => "proposal" in r.request);
       await Promise.allSettled(originals.map(async record => {
@@ -438,14 +438,15 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         }
       }));
     }
-    if (!canReadA2) { setH4Approvals([]); return; }  // 没有审批读权：不读、不报「没有读到」（ST-39）
+    if (!canReadA2) return;  // 没有审批读权：不读、不报「没有读到」（ST-39）
     try {
       const overview = await fetchA2Overview({ domain: "H" });
       if (owner !== useAdminAuth.getState().session?.adminId) return;
       const rows = overview.operationQueue.filter(row => row.status === "pending" && H4_APPROVAL_OPS.has(row.operationCode ?? ""));
       replaceH4TicketObservations(rows);
-      setH4Approvals(rows);
-    } catch { setH4Approvals("error"); }
+    } catch (cause) {
+      if (owner === useAdminAuth.getState().session?.adminId) setH4ApprovalsError(displayAdminReadError(cause));
+    }
   };
   const overviewRequest = useRef(0);
   /** 保存原始读取错误供发起重读的确认框或恢复行使用。 */
@@ -1609,8 +1610,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}刷新这一期后才能确认是否保存，之前不能再改。`}
       {savedUnread.length > 0 && `${savedUnread.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}已保存，不用重新提交。刷新成功后才能再改。`}
     </Notice>}
-    {((canReadA2 && h4Pending.length > 0) || h4Approvals === "error") && <Notice tone="warn" title={h4Approvals === "error" ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow
-      action={h4Approvals === "error" ? <Button size="sm" onClick={() => void reloadH4Approvals(true)}>重试</Button> : <ul className="h4-pending">
+    {canReadA2 && (h4Pending.length > 0 || h4ApprovalsError) && <Notice tone="warn" title={h4ApprovalsError ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow
+      action={h4ApprovalsError ? <Button size="sm" onClick={() => void reloadH4Approvals(true)}>重试</Button> : <ul className="h4-pending">
         {h4Pending.map((row) => {
           const eventOp = ["h4_legacy_event_reward_update", "h4_legacy_event_open", "h4_event_rule_enable"].includes(row.operationCode ?? "");
           const subject = eventOp ? eventName(row.obj) : row.operationCode === "h4_genesis_raffle_open" ? raffleReadback.rows.find(draw => draw.id === row.obj)?.titleZh || row.obj
@@ -1623,7 +1624,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           </li>;
         })}
       </ul>}>
-      {h4Approvals === "error" ? "看不到哪些修改在等批。" : "批准、驳回或撤回之前，这些对象不能再改，调低和关闭也不行。"}
+      {h4ApprovalsError ?? "批准、驳回或撤回之前，这些对象不能再改，调低和关闭也不行。"}
     </Notice>}
   </>;
 

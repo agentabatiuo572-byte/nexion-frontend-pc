@@ -14,7 +14,7 @@ import {
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { F2_DEPTH_GATE_RANKS, f2EnumGateSpec, parseF2DepthGateLayer, parseF2DepthGateRank } from "@/lib/admin/f2-depth-gate";
 import {
-  Change, Fact, Facts, F2DirectPolicyLink, LAYERS, LAYER_WHO, LayerCompare, SAMPLE_ORDER, configuredValue, f2DecimalTimes, f2L1NexSplitReadonlyReason, f2Ranked, fixedLayerUvtSample, layerPauseState, layerRate, num, pctAdd, pctSample, rangeText, rankedRange, rateMeaning, sampleUsdt, stamp, totalFacts,
+  Change, Fact, Facts, F2DirectPolicyLink, LAYERS, LAYER_WHO, LayerCompare, SAMPLE_ORDER, configuredValue, f2DecimalTimes, f2L1NexSplitReadonlyReason, f2Ranked, f2StaleTitle, fixedLayerUvtSample, layerPauseState, layerRate, num, pctAdd, pctSample, rangeText, rankedRange, rateMeaning, sampleUsdt, totalFacts,
   type F2Confirm, type Layer,
 } from "./f2-shared";
 import { F2Bootstrap, f2BootstrapFormShown, type F2BootstrapDraft } from "./f2-bootstrap";
@@ -223,13 +223,11 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
   const m = f2Model(ctx);
   const rates = ctx.f2Unilevel;
   const canOpenF1 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/network/v-rank"));
-  const readAt = ctx.f2RatesReadAt;
-  const readError = ctx.f2Error && <BlockState state="error"
-    title={readAt === null ? "七层比例加载失败" : `以下是 ${stamp(new Date(readAt).toISOString())} 的数据，刷新失败`}
-    detail={ctx.f2Error} onRetry={() => void ctx.refreshF2Rates()} retrying={ctx.f2Loading} />;
-  if (readAt === null) {
+  if (ctx.f2RatesReadAt === null) {
     if (ctx.f2Loading) return <Panel title="每层分多少" icon={Layers} tone="role-4"><BlockState state="loading" title="正在加载七层比例…" /></Panel>;
-    if (readError) return <Panel title="每层分多少" icon={Layers} tone="role-4">{readError}</Panel>;
+    if (ctx.f2Error) return <Panel title="每层分多少" icon={Layers} tone="role-4">
+      <BlockState state="error" title="七层比例加载失败" detail={ctx.f2Error} onRetry={() => void ctx.refreshF2Rates()} />
+    </Panel>;
   }
   const gateLayer = m.gate?.legal ? LAYERS.indexOf(m.gate.normalized as Layer) : -1;
   const pausedLayers = LAYERS.filter((level) => m.paused(level) === "on");
@@ -258,7 +256,7 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
   const openNex = (level: Layer) => openConfirm(nexEditor(level));
   const openPause = () => openConfirm(pauseEditor());
   // 逐层设置只有整体结算启用且没暂停时才在发放；状态没读到时只说逐层设置，不说发放事实。
-  const policyNow = ctx.f2DirectPolicyError ? undefined : ctx.f2DirectPolicy;
+  const policyNow = ctx.f2DirectPolicy;
   const settle = !policyNow ? "unknown" : !policyNow.sevenLayerEnabled ? "off" : policyNow.sevenLayerPaused ? "paused" : "on";
   const sendingNow = settle === "on";
   const sumName = settle === "on" ? "发放中的层合计" : settle === "off" ? "启用后的层合计" : settle === "paused" ? "恢复后的层合计" : "逐层合计";
@@ -267,12 +265,11 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
     <Panel title="每层分多少" icon={Layers} tone="role-4" sub={`示例订单 ${num(SAMPLE_ORDER)} USDT`}
       explain={ranked ? "第 1 到 7 层的人买设备时，按层给上面的人发 USDT 奖励，另按系数加发 UVT。第 1、2 层的比例按受益人等级，在团队等级晋升设置。示例只按比例和系数算，不是真实订单。"
         : "好友（第 1 层）和好友的好友（第 2 层）……一直到第 7 层买设备时，按层给上面的人发 USDT 奖励，另按系数加发 UVT。示例金额只按比例和系数算，没算影响分、活动倍率、等级门槛和奖励总额上限，不是真实订单。"}>
-      {readError}
       {unsetPause.length > 0 && <Notice tone="neutral" title={unsetPause.length === LAYERS.length ? `按层暂停还没配置${sendingNow ? "，七层都照常发放" : ""}` : `${unsetPause.join("、")} 的暂停开关没配${sendingNow ? "，照常发放" : ""}`}
         action={m.canPolicyAmplify && !pendingFor(ctx, "f-config-batch:F2") && !ctx.f2WriteBlocked("f-config-batch:F2") ? <Button size="sm" onClick={openPause}>去设置</Button> : undefined} />}
-      {ctx.f2DirectPolicyError && <Notice tone="warn" title="购买奖励比例来源没读到"
+      {ctx.f2DirectPolicyError && <Notice tone="warn" title={ctx.f2DirectPolicyReadAt === null ? "购买奖励比例来源没读到" : f2StaleTitle(ctx.f2DirectPolicyReadAt)}
         action={<Button size="sm" onClick={() => void ctx.refreshF2DirectPolicy()}>重试</Button>}>{ctx.f2DirectPolicyError}</Notice>}
-      {ctx.f2RankRangeError && <Notice tone="warn" title="九级购买奖励比例没读到"
+      {ctx.f2RankRangeError && <Notice tone="warn" title={ctx.f2RankRangeReadAt === null ? "九级购买奖励比例没读到" : f2StaleTitle(ctx.f2RankRangeReadAt)}
         action={<Button size="sm" loading={ctx.f2RankRangeLoading} onClick={() => void ctx.refreshF2RankRange()}>重试</Button>}>{ctx.f2RankRangeError}</Notice>}
       {rates.length === 0 ? <F2Bootstrap ctx={ctx} openConfirm={openConfirm} draft={bootDraft} setDraft={setBootDraft} cap={m.cap} />
         : !complete ? <Notice tone="warn" title="七层规则不完整">{missing.length > 0 && `缺 ${missing.join("、")} 的整层规则，后台补不了，需要技术同事处理。`}{partValues && "已有的层缺比例或系数，在下表点这一层的按钮补上。"}配齐前不能启用整体结算。</Notice> : sourceUnknown ? null : (
@@ -433,9 +430,16 @@ function ParamRow({ ctx, m, paramKey, openConfirm, shown }: { ctx: FViewCtx; m: 
 
 /* ───────────── 谁能拿到 ───────────── */
 
+function f2RatesUnavailable(ctx: FViewCtx) {
+  if (ctx.f2Loading && (!ctx.f2KeepReadData || ctx.f2RatesReadAt === null)) return <BlockState state="loading" title="读取中" />;
+  if (ctx.f2RatesReadAt === null && ctx.f2Error) return <BlockState state="error" title="没读到，这部分没有判断" onRetry={() => void ctx.refreshF2()} />;
+  return null;
+}
+
 export function F2Who({ ctx, openConfirm }: { ctx: FViewCtx; openConfirm: Open }) {
   const m = f2Model(ctx);
-  if (ctx.f2Loading || ctx.f2Error) return <Panel title="谁能拿到" icon={Users} tone="role-3">{ctx.f2Loading ? <BlockState state="loading" title="读取中" /> : <BlockState state="error" title="没读到，这部分没有判断" onRetry={() => void ctx.refreshF2()} />}</Panel>;
+  const unavailable = f2RatesUnavailable(ctx);
+  if (unavailable) return <Panel title="谁能拿到" icon={Users} tone="role-3">{unavailable}</Panel>;
   const gateIndex = m.gate?.legal ? LAYERS.indexOf(m.gate.normalized as Layer) : -1;
   const gatedLayers = gateIndex >= 0 ? LAYERS.slice(gateIndex) : [];
   return (
@@ -494,7 +498,8 @@ function f2CoolingEditor(ctx: FViewCtx): F2Confirm {
 
 export function F2Limits({ ctx, openConfirm }: { ctx: FViewCtx; openConfirm: Open }) {
   const m = f2Model(ctx);
-  if (ctx.f2Loading || ctx.f2Error) return <Panel title="总量和冷却" icon={Gauge} tone="role-1">{ctx.f2Loading ? <BlockState state="loading" title="读取中" /> : <BlockState state="error" title="没读到，这部分没有判断" onRetry={() => void ctx.refreshF2()} />}</Panel>;
+  const unavailable = f2RatesUnavailable(ctx);
+  if (unavailable) return <Panel title="总量和冷却" icon={Gauge} tone="role-1">{unavailable}</Panel>;
   const { coolingRaw, coolingDays } = f2CoolingValues(ctx);
   const pending = pendingFor(ctx, "F.cooldown");
   const deviceCooling = ctx.f2DirectPolicy?.configured ? `${ctx.f2DirectPolicy.deviceEarning.coolingDays} 天` : null;
@@ -581,7 +586,8 @@ function f2PartnerEditor(ctx: FViewCtx): F2Confirm {
 export function F2Partner({ ctx, openConfirm }: { ctx: FViewCtx; openConfirm: Open }) {
   const m = f2Model(ctx);
   const [showTierDetails, setShowTierDetails] = useState(false);
-  if (ctx.f2Loading || ctx.f2Error) return <Panel title="合作伙伴权益" icon={ShieldCheck} tone="role-3">{ctx.f2Loading ? <BlockState state="loading" title="读取中" /> : <BlockState state="error" title="没读到，这部分没有判断" onRetry={() => void ctx.refreshF2()} />}</Panel>;
+  const unavailable = f2RatesUnavailable(ctx);
+  if (unavailable) return <Panel title="合作伙伴权益" icon={ShieldCheck} tone="role-3">{unavailable}</Panel>;
   const { thresholds, partnerTiersRaw, partnerConfigured } = f2PartnerValues(ctx.f2ConfigValues["F.partner.tiers"]);
   const pending = pendingFor(ctx, "F.partner.tiers");
   const open = () => openConfirm(f2PartnerEditor(ctx));

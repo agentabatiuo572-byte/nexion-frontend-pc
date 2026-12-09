@@ -99,7 +99,7 @@ export default function CommandCenter() {
   const canReachRiskRadar = reach(B5_PATH, "overview_b5_read");
   const canReadRiskFeed = blocks.fund && canReachRiskRadar;
   const pendingRisk = useBDomainDashboard(canReadRiskFeed, "OPEN_BY_CATEGORY");
-  const reserve = useBlock(fetchB2Reserve, blocks.fund && blocks.coverDays, refreshKey);
+  const reserve = useBlock(fetchB2Reserve, blocks.fund && blocks.coverDays, refreshKey, true);
   const flows = useBlock(fetchB2LiquidityHistory, blocks.netFlow, refreshKey);
   const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
   const business = useBlock(fetchB0Business, showBusiness, refreshKey);

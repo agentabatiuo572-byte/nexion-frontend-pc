@@ -14,7 +14,7 @@ import { Button, Explain, Notice, Panel, StatusTag, ListTime } from "@/app/compo
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { a2ActionText } from "@/lib/admin/operator-copy";
-import { Change, Fact, Facts, LAYERS, f2Ranked, layerRate, num, type F2Confirm } from "./f2-shared";
+import { Change, Fact, Facts, LAYERS, f2Ranked, f2StaleTitle, layerRate, num, type F2Confirm } from "./f2-shared";
 import { stamp } from "./f2-shared";
 import { F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, f2ProposalAuthority, type F2Proposal, type F2Recovery } from "@/lib/admin/f2-approval";
 import { f4Decimal } from "@/lib/admin/f4-money";
@@ -104,6 +104,7 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
                 : recovering ? "正在按原操作重试" : checkedReason);
   const state = !policy ? null : !policy.sevenLayerEnabled ? "off" : policy.sevenLayerPaused ? "paused" : "running";
   const stateName = { off: "未启用", paused: "已暂停", running: "运行中" } as const;
+  const showLoading = busy && (!policy || !ctx.f2KeepReadData);
 
   function submit() {
     if (!allowed || blocked) return;
@@ -120,11 +121,11 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
       actions={allowed ? <Button variant={action === "PAUSE" ? "secondary" : "primary"} disabledReason={blockedReason} onClick={submit}>{label}</Button> : undefined}>
       <div className="f2-settle-body">
         <div className="f2-settle-state" role="status" aria-live="polite">
-          {busy ? <span className="f2-settle-name" data-state="loading">正在加载…</span>
+          {showLoading ? <span className="f2-settle-name" data-state="loading">正在加载…</span>
             : !state ? <span className="f2-settle-name" data-state="failed">读不到</span>
               : <span className="f2-settle-name" data-state={state}>{stateName[state]}{state === "running" && policy?.cutoverAt && <span className="f2-settle-since"> · 启用于 <time dateTime={policy.cutoverAt}>{stamp(policy.cutoverAt)}</time></span>}</span>}
           {state !== "running" && <p className="f2-settle-what">
-            {busy ? "结算状态读取中" : !state ? "结算状态读取失败，这部分没有判断。刷新后再看。"
+            {showLoading ? "结算状态读取中" : !state ? "结算状态读取失败，这部分没有判断。刷新后再看。"
               : state === "off" ? "七层结算还没启用：新订单按原来的规则结算，下表的比例启用后才生效。"
                 : "新订单的奖励先不算；冷却、退款、解锁照常。"}
           </p>}
@@ -141,7 +142,8 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
           action={canAudit ? <Link className="rd-link" href="/platform/audit">去操作记录与审批查看 →</Link> : undefined}>
           <p>批准前结算状态不变。批准后点页头「刷新」看最新状态。</p>
         </Notice></li>}
-        {ctx.f2ActivationPendingError && <li><Notice tone="warn" title="审批进度没读到">{ctx.f2ActivationPendingError === "审批进度没读到" ? canAudit ? "点页头「刷新」重读；读到之前不能提交整体结算的申请。" : "这个账号没有查看审批的权限。" : <>{ctx.f2ActivationPendingError}{canAudit && "点页头「刷新」重读。"}</>}</Notice></li>}
+        {ctx.f2ActivationPendingError && <li><Notice tone="warn" title={ctx.f2ApprovalStaleAt === null
+          ? "审批进度没读到" : f2StaleTitle(ctx.f2ApprovalStaleAt)}>{ctx.f2ActivationPendingError === "审批进度没读到" ? canAudit ? "点页头「刷新」重读；读到之前不能提交整体结算的申请。" : "这个账号没有查看审批的权限。" : <>{ctx.f2ActivationPendingError}{canAudit && "点页头「刷新」重读。"}</>}</Notice></li>}
         {policy && !supported && <li><Notice tone="warn" title="暂时只能查看">后台页面和系统版本对不上，刷新后再试；仍不行请联系值班人员。</Notice></li>}
       </ul>}
     </Panel>
@@ -277,7 +279,9 @@ function activationCheckRows(ctx: FViewCtx) {
   const l1 = layerRate(rates, "L1");
   const allUsdt = LAYERS.every(level => rates.some(row => row.l === level && row.usdt !== null && row.usdt >= 0 && row.usdt <= 100));
   const allNex = LAYERS.every(level => rates.some(row => row.l === level && row.nex !== null && row.nex >= 0));
-  const unread = ctx.f2Loading ? "七层规则读取中" : ctx.f2Error ? "七层规则没读到" : ctx.f2PurchaseBaseRateSource === null ? "购买奖励比例来源没读到" : null;
+  const unread = ctx.f2RatesReadAt === null && (ctx.f2Loading || ctx.f2Error)
+    ? ctx.f2Loading ? "七层规则读取中" : "七层规则没读到"
+    : ctx.f2PurchaseBaseRateSource === null ? "购买奖励比例来源没读到" : null;
   const ranked = f2Ranked(ctx);
   return unread ? [
     { key: "usdt", ok: null, label: "七层 USDT 比例都已配置", seen: unread },

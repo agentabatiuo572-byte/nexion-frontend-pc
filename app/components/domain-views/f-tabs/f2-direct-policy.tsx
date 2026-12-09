@@ -13,7 +13,7 @@ import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { directReferralAmplifies, directReferralDraftOf, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, rebaseDirectReferralDraft, validateDirectReferralUpdate, type DirectReferralPolicy, type DirectReferralUpdate } from "@/lib/admin/direct-referral-policy";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { f4Decimal } from "@/lib/admin/f4-money";
-import { Fact, Facts, f2Ranked, num, rangeText, type F2Confirm } from "./f2-shared";
+import { Fact, Facts, f2Ranked, f2StaleTitle, num, rangeText, type F2Confirm } from "./f2-shared";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
@@ -189,7 +189,7 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
         : ctx.f2DirectPolicyError && !draft ? <BlockState state="error" title="好友奖励政策没读到，这部分没有判断" detail={ctx.f2DirectPolicyError} onRetry={() => void ctx.refreshF2DirectPolicy()} />
           : <>
             <div className="f2-policy-notes">
-              {ctx.f2DirectPolicyError && <Notice tone="danger" title="好友奖励政策没读到"
+              {ctx.f2DirectPolicyError && <Notice tone="danger" title={ctx.f2DirectPolicyReadAt === null ? "好友奖励政策没读到" : f2StaleTitle(ctx.f2DirectPolicyReadAt)}
                 action={<Button size="sm" loading={busy} onClick={() => void ctx.refreshF2DirectPolicy()}>重试</Button>}>{ctx.f2DirectPolicyError} 已填的内容还在，可以刷新重试。</Notice>}
               {!allowed && <Notice tone="neutral" title="只能查看">{`修改好友奖励政策需要「${permName("network_f2_royalty_rate")}」权限，请联系超级管理员开通。`}</Notice>}
               {policy && !policy.sevenLayerEnabled && <Notice tone="neutral" title="整体结算启用后才能改">现在只能查看；启用后刷新页面即可修改。</Notice>}

@@ -66,6 +66,10 @@ export function stamp(value: string | null | undefined) {
   return text ? `${text}（${businessZone().label}）` : "—";
 }
 
+export function f2StaleTitle(readAt: number) {
+  return `以下是 ${stamp(new Date(readAt).toISOString())} 的数据，刷新失败`;
+}
+
 /** 后端的「未配置」占位和空串都按没配。 */
 export function configuredValue(raw: string | undefined) {
   const value = raw?.trim() ?? "";

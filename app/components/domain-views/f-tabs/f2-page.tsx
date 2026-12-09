@@ -10,7 +10,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useState } from "react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { Archive, CircleHelp, Coins, PauseCircle, Power, PowerOff, RefreshCw, Users } from "lucide-react";
-import { Button, Conclusion, Explain, Fold, ListBand, PageHeader, SectionNav, useSectionNav, type SectionNavItem } from "@/app/components/rd";
+import { BlockState, Button, Conclusion, Explain, Fold, ListBand, PageHeader, SectionNav, useSectionNav, type SectionNavItem } from "@/app/components/rd";
 import { parseF2DepthGateLayer, parseF2DepthGateRank } from "@/lib/admin/f2-depth-gate";
 import { f2ProposalAuthority, F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, type FDomainAttempt } from "@/lib/admin/f2-approval";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
@@ -20,7 +20,7 @@ import { emptyF2BootstrapDraft, type F2BootstrapDraft } from "./f2-bootstrap";
 import { F2DirectPolicy } from "./f2-direct-policy";
 import { f2ConfigDraftEditor, f2PartnerDraftValues, F2Layers, F2Legacy, F2Limits, F2Partner, F2Who } from "./f2-rates";
 import { f2ActivationDraftEditor, F2RecoveryNotice, F2SevenLayerActivation } from "./f2-seven-layer-activation";
-import { F2ConfirmModal, LAYERS, configuredValue, f2Ranked, layerPauseState, num, type F2Confirm, type Layer } from "./f2-shared";
+import { F2ConfirmModal, LAYERS, configuredValue, f2Ranked, f2StaleTitle, layerPauseState, num, type F2Confirm, type Layer } from "./f2-shared";
 import type { FViewCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
 
@@ -40,13 +40,12 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
 
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [recovering, setRecovering] = useState(false);
-  const [readAt, setReadAt] = useState<number | null>(null);
-  useEffect(() => { if (!ctx.f2Loading && !ctx.f2Error) setReadAt(Date.now()); }, [ctx.f2Loading, ctx.f2Error]);
+  const readAt = ctx.f2RatesReadAt;
   const policy = ctx.f2DirectPolicy;
   const rates = ctx.f2Unilevel;
   const cv = (key: string) => configuredValue(ctx.f2ConfigValues[key]);
   const paused = (level: string) => layerPauseState(ctx.f2ConfigValues[`F.unilevel.${level}.paused`]);
-  const ratesReady = !ctx.f2Loading && !ctx.f2Error;
+  const ratesReady = readAt !== null && (!ctx.f2Loading || ctx.f2KeepReadData);
   const gate = cv("F.unilevel.depthGate"), rank = cv("F.unilevel.depthGateRank");
   const gateBad = ratesReady && (!gate || !rank || !parseF2DepthGateLayer(gate).legal || !parseF2DepthGateRank(rank).legal);
   const coolingRaw = cv("F.cooldown");
@@ -178,10 +177,12 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
     <div className="f2-page">
       <PageHeader pageId="F2" title="团队奖励设置" summary="好友和好友的好友买设备时，奖励怎么一层层分上去。"
         meta={<span className="rd-toolbar">
-          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2()}>刷新</Button>
+          {ratesReady && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2Page()}>刷新</Button>
         </span>}
         readOnly={canWrite ? undefined : `你只能查看；修改需要「${permName("network_f2_royalty_rate")}」等权限`} />
+      {readAt !== null && ctx.f2Error && <BlockState state="error" title={f2StaleTitle(readAt)}
+        detail={ctx.f2Error} onRetry={() => void ctx.refreshF2Rates()} retrying={ctx.f2Loading} />}
       <Conclusion state={conclusion.state} icon={conclusion.icon} hint={conclusion.hint}
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
       <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />
@@ -204,7 +205,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
           <div id={nav.anchor("partner")}><F2Partner ctx={ctx} openConfirm={setConfirm} /></div>
           <div id={nav.anchor("legacy")}>
             <Fold title="旧档位和旧参数" icon={Archive} open={legacyOpen} onOpenChange={setLegacyOpen}
-              summary={ctx.f2Error ? "没读到旧档位，点页头「刷新」重试" : `${ctx.f2RateTiers.length} 个旧档位，只读、已不生效`}
+              summary={!ratesReady && ctx.f2Error ? "没读到旧档位，点页头「刷新」重试" : `${ctx.f2RateTiers.length} 个旧档位，只读、已不生效`}
               explain="这些是旧版团队奖励留下的档位和参数，现在的结算不再读它们；这页只读，不能改。">
               <span id="royalty-history" />
               <F2Legacy ctx={ctx} />
