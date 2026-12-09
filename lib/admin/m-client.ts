@@ -1821,11 +1821,13 @@ const INCOMPLETE_CONVERSATION_READ = new Set([
   "M3_CONVERSATION_SNAPSHOT_UNSTABLE",
 ]);
 
-export async function readMContentConversations(): Promise<Pick<MContentData,
+export async function readMContentConversations({ bounded = false } = {}): Promise<Pick<MContentData,
   "conversations" | "conversationsAvailable" | "conversationsError" | "conversationsDenied" | "conversationsFailure"
 >> {
+  // M1 retries include scope checks outside the individual content request timeout.
+  const deadline = bounded ? AbortSignal.timeout(CONTENT_API_TIMEOUT_MS) : undefined;
   try {
-    const conversations = await fetchMConversationSnapshot(undefined, false);
+    const conversations = await fetchMConversationSnapshot(deadline, false);
     return { conversations, conversationsAvailable: true, conversationsError: undefined, conversationsDenied: false, conversationsFailure: undefined };
   } catch (error) {
     const permission = (error instanceof MContentReadError || error instanceof SupportClientError)
@@ -1835,7 +1837,7 @@ export async function readMContentConversations(): Promise<Pick<MContentData,
     return {
       conversations: [],
       conversationsAvailable: false,
-      conversationsError: displayAdminReadError(error),
+      conversationsError: displayAdminReadError(deadline?.aborted ? new Error("CONTENT_API_TIMEOUT") : error),
       conversationsDenied: error instanceof MContentReadError && error.status === 403,
       conversationsFailure: permission ? "permission" : malformed ? "malformed" : "unavailable",
     };

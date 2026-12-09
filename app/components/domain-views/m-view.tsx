@@ -251,7 +251,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     const conversationGeneration = source === "conversations" ? mLoadCoordinator.current.beginConversationSnapshot() : undefined;
     const completeRead = async () => {
       try {
-        const result = source === "conversations" ? await readMContentConversations() : await readMContentRoster(true);
+        const result = source === "conversations" ? await readMContentConversations({ bounded: true }) : await readMContentRoster(true);
         if (reads !== m1LiveReads.current || useAdminAuth.getState().authEpoch !== authEpoch) return;
         if (conversationGeneration && !mLoadCoordinator.current.isConversationSnapshotCurrent(conversationGeneration)) return;
         read.result = result;
@@ -356,10 +356,20 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     });
   }, [reloadMContent, session?.adminId, authEpoch]);
   const reconcileConversationSnapshot = useCallback(async (signal: AbortSignal, verifySet = true) => {
+    if (signal.aborted) return;
     // Let an in-flight M1 retry publish its result before recovery advances the snapshot generation.
     const pendingLiveRead = tab === "M1" ? m1LiveReads.current.conversations?.pending : undefined;
-    if (pendingLiveRead) await pendingLiveRead;
-    if (signal.aborted) return;
+    if (pendingLiveRead) {
+      let stopWaiting = () => {};
+      const cancelled = new Promise<void>(resolve => { stopWaiting = () => resolve(); });
+      signal.addEventListener("abort", stopWaiting, { once: true });
+      try {
+        await Promise.race([pendingLiveRead, cancelled]);
+      } finally {
+        signal.removeEventListener("abort", stopWaiting);
+      }
+      if (signal.aborted) return;
+    }
     const generation = mLoadCoordinator.current.beginConversationSnapshot();
     const snapshotAuthEpoch = authEpoch;
     const conversations = await fetchMConversationSnapshot(signal, verifySet);
