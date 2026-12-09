@@ -190,12 +190,14 @@ export function HomePreview() {
   const query = useSearchParams();
   const requestedState = query.get("state") ?? "";
   const stateName = STATES.includes(requestedState) ? requestedState : "data";
+  const todosParam = query.get("todos");
+  const todosCount = todosParam !== null && /^[0-5]$/.test(todosParam) ? Number(todosParam) : null;
   const theme = query.get("theme") === "dark" ? "dark" : "light";
   useEffect(() => { document.documentElement.setAttribute("data-theme", theme); }, [theme]);
-  return <PreviewSample key={stateName} stateName={stateName} />;
+  return <PreviewSample key={`${stateName}:${todosCount ?? ""}`} stateName={stateName} todosCount={todosCount} />;
 }
 
-function PreviewSample({ stateName }: { stateName: string }) {
+function PreviewSample({ stateName, todosCount }: { stateName: string; todosCount: number | null }) {
   const { period, setPeriod } = usePeriodChoice();
   const state = dataset(stateName);
   const variant = ALL_VARIANTS[stateName];
@@ -255,8 +257,13 @@ function PreviewSample({ stateName }: { stateName: string }) {
   const deviceError = !recovered.devices ? variant?.deviceError : undefined;
   const fundError = blocks.fund && !recovered.fund ? (variant?.fundError ?? null) : null;
 
+  const pendingItems = todosCount === null
+    ? state.pending.items
+    : todosCount === 0
+      ? []
+      : FX.states.data.pending.items.slice(0, todosCount);
   const rows: (PendingRow | PendingFailure)[] = [];
-  for (const [index, item] of state.pending.items.entries()) {
+  for (const [index, item] of pendingItems.entries()) {
     const path = item.href.split(/[?#]/, 1)[0];
     const key = String(index);
     if (path === "/finance/withdrawals" && !withdrawHref
@@ -387,7 +394,7 @@ function PreviewSample({ stateName }: { stateName: string }) {
               pendingMode={rows.length ? "busy" : hasPendingSource ? "calm" : "none"}
               business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={business.data ? businessData(state, period, blocks, business.data[period], stateName) : null} loading={business.loading} error={business.error} onRetry={business.reload} show={show} reserveFlowsBelow={blocks.netFlow}
                 hrefs={{ deposits: homeMetricHref("deposits", reach), withdrawals: withdrawHref, net: homeMetricHref("net", reach), sales: homeMetricHref("sales", reach), registrations: homeMetricHref("registrations", reach), active: homeMetricHref("active", reach) }} /> : undefined}
-              pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={false} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} /> : undefined}
+              pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={false} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} besideBrief={Boolean(canReadDailyReport && state.yesterday)} /> : undefined}
               yesterday={canReadDailyReport && state.yesterday ? <HomeYesterdayCard report={yesterdayData(state.yesterday)} href={reportHref} /> : undefined}
               current={showCurrent ? <HomeCurrent
                 devices={blocks.devices ? fixtureRead({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped }, stockReadAt, deviceError ?? null, () => recover("devices")) : null}

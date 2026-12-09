@@ -425,7 +425,7 @@ export default function CommandCenter() {
             }}
           />
         ) : undefined}
-        pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={calmText} />}
+        pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={calmText} besideBrief={canReadDailyReport && !yesterday.denied} />}
         yesterday={canReadDailyReport && !yesterday.denied ? (
           <HomeYesterdayCard
             report={yesterday.data && !("kind" in yesterday.data) ? yesterday.data : null}

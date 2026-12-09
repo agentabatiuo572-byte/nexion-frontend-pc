@@ -390,7 +390,7 @@ function restReason(reason?: string) {
   return first && !/重试|再试|稍后/.test(first) ? `${first} · ` : "";
 }
 
-export function HomePending({ rows, failures, loading, countUnknown, fund, calmText = "一切正常，没有要你处理的事" }: {
+export function HomePending({ rows, failures, loading, countUnknown, fund, calmText = "一切正常，没有要你处理的事", besideBrief = false }: {
   rows: readonly (PendingRow | PendingFailure)[];
   failures: number;
   loading: boolean;
@@ -400,6 +400,8 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
   fund?: ReactNode;
   /** null：账号看不到任何待办来源，只放资金安全一句，不说「没有要你处理的事」。 */
   calmText?: string | null;
+  /** 右侧同排有昨日日报卡：1–3 件时标题下放大件数、一行卡片贴底（照 home-folds.html）。 */
+  besideBrief?: boolean;
 }) {
   const isFailure = (row: PendingRow | PendingFailure): row is PendingFailure => "onRetry" in row;
   if (!rows.length && !loading && !countUnknown) {
@@ -414,20 +416,29 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
   const rest = rows.slice(LIMIT);
   const restCount = rest.filter((row) => !isFailure(row)).length;
   const count = rows.length - failures;
+  const cellCount = shown.length + (rest.length > 0 ? 1 : 0);
+  const oneRow = cellCount >= 1 && cellCount <= 3 && !loading && !(countUnknown && !rows.length);
+  const few = oneRow && besideBrief && !countUnknown && (!loading || count > 0);
   return (
-    <section className="hm-pn hm-pend" aria-label="待处理" aria-busy={loading || undefined}>
+    <section className="hm-pn hm-pend" data-few={few ? "" : undefined} aria-label="待处理" aria-busy={loading || undefined}>
       <div className="hm-pend-hd">
         <span className="hm-c-t"><i className="hm-adot" aria-hidden /><h2>待处理</h2>
-          {countUnknown ? <span className="hm-cnt" data-unknown="">件数未知</span> : !loading || count > 0 ? <span className="hm-cnt">{fmtNum(count)} 件</span> : null}
+          {countUnknown ? <span className="hm-cnt" data-unknown="">件数未知</span>
+            : !few && (!loading || count > 0) ? <span className="hm-cnt">{fmtNum(count)} 件</span> : null}
         </span>
         {failures > 0 && !countUnknown && <span className="hm-pend-warn">部分来源加载失败，数量可能不全</span>}
         {fund}
       </div>
-      <div className="hm-todos" data-n={shown.length + (rest.length > 0 ? 1 : 0)}>
+      {few && (
+        <div className="hm-pend-hero">
+          <Count n={count} unit="件" size="n34" />
+        </div>
+      )}
+      <div className="hm-todos" data-one-row={oneRow ? "" : undefined} data-n={cellCount <= 5 ? cellCount : undefined}>
         {shown.map((row) => {
           if (isFailure(row)) return (
             <div key={row.key} className="hm-todo" data-failed="" role="alert">
-              <span className="hm-todo-t">{row.name}加载失败</span>
+              <span className="hm-todo-t" title={`${row.name}加载失败`}><span>{row.name}加载失败</span></span>
               <span className="hm-todo-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
             </div>
           );
@@ -438,8 +449,8 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
                 <span className="hm-own">{OwnerIcon && <OwnerIcon size={11} strokeWidth={2} aria-hidden />}{row.owner}</span>
                 {row.href && <ChevronRight className="hm-chev" size={14} aria-hidden />}
               </span>
-              <span className="hm-todo-t">{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}{row.title}</span>
-              {row.sub && <span className="hm-todo-s">{row.sub}</span>}
+              <span className="hm-todo-t" title={row.title}>{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}<span>{row.title}</span></span>
+              {row.sub && <span className="hm-todo-s" title={typeof row.sub === "string" ? row.sub : undefined}>{row.sub}</span>}
             </>
           );
           return row.href
@@ -451,7 +462,7 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
             {restCount > 0 && <span>其余 {restCount} 项待处理</span>}
             {rest.map((row) => isFailure(row)
               ? <span key={row.key} className="hm-rest-fail">{row.name}加载失败 · {restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
-              : row.href ? <Link key={row.key} href={row.href} prefetch={false}>{row.title}<ChevronRight size={13} aria-hidden /></Link> : <b key={row.key}>{row.title}</b>)}
+              : row.href ? <Link key={row.key} href={row.href} prefetch={false} title={row.title}><span>{row.title}</span><ChevronRight size={13} aria-hidden /></Link> : <b key={row.key} title={row.title}>{row.title}</b>)}
           </div>
         )}
         {loading && <div className="hm-todo-note" role="status">正在加载…</div>}
@@ -511,9 +522,9 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
   const zero = pmax / total * 100;
   // 绘图区高 66px：按比例不到 2px 的非零柱照原值画，另在零轴上加一个同色圆点，看得出那天有数，柱子不增高、不越出自己那一侧。
   const PLOT_H = 66;
-  // 当前格那天是 0（没画柱）或还没汇总完（斜纹）时，其余柱都用实色，不留一组全是浅色的柱（对比度 ≥3:1）。
+  // 当前格那天是 0（没画柱）或还没汇总完（斜纹）时，其余柱都用全色，不留一组全是浅色的柱（对比度 ≥3:1）。
   const allOn = values[active] === 0 || trend[active].status === "partial";
-  const bw = SLOT * 0.46;
+  const bw = SLOT * 0.34;
   const center = (slot: number) => slot * SLOT + SLOT / 2;
   const cx = (slot: number) => ({ "--hm-cx": `${center(slot).toFixed(2)}%` }) as CSSProperties;
   return (
@@ -542,6 +553,18 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
         }}
         onMouseLeave={() => setHover(null)}>
         <defs>
+          <linearGradient id="hm-ch-pos-on" x1="0" x2="0" y1="1" y2="0">
+            <stop offset="0" className="hm-sg-pos-from" />
+            <stop offset="1" className="hm-sg-pos-to" />
+          </linearGradient>
+          <linearGradient id="hm-ch-pos-off" x1="0" x2="0" y1="1" y2="0">
+            <stop offset="0" className="hm-sg-pos-from" />
+            <stop offset="1" className="hm-sg-pos-mute" />
+          </linearGradient>
+          <linearGradient id="hm-ch-neg" x1="0" x2="0" y1="0" y2="1">
+            <stop offset="0" className="hm-sg-neg-from" />
+            <stop offset="1" className="hm-sg-neg-to" />
+          </linearGradient>
           {(["pos", "neg"] as const).map((tone) => (
             <pattern key={tone} id={`hm-ch-hatch-${tone}`} className="hm-ch-hatch" data-tone={tone} width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
               <rect className="hm-ch-hatch-bg" width="6" height="6" /><rect className="hm-ch-hatch-fg" width="2.4" height="6" />
@@ -563,7 +586,7 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
               <Fragment key={p.date}>
                 <rect className="hm-ch-bar" data-tone={tone} data-on={index === active || allOn ? "" : undefined} data-partial={p.status === "partial" ? "" : undefined}
                   data-seg-value={Math.abs(v)} style={cx(slots[index])} x={`${(center(slots[index]) - bw / 2).toFixed(2)}%`} width={`${bw.toFixed(2)}%`}
-                  y={`${y.toFixed(3)}%`} height={`${h.toFixed(3)}%`} rx="5">{title}</rect>
+                  y={`${y.toFixed(3)}%`} height={`${h.toFixed(3)}%`} rx="4">{title}</rect>
                 {h / 100 * PLOT_H < 2 && <circle className="hm-ch-dot" data-tone={tone} cx={`${center(slots[index]).toFixed(2)}%`} cy={`${zero.toFixed(3)}%`} r="3">{title}</circle>}
               </Fragment>
             );

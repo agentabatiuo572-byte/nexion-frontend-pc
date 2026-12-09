@@ -8,7 +8,7 @@
  */
 import "./folds.css";
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowLeftRight, ChevronRight, ShieldAlert, Target, Users, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { BlockState, Button, Explain, Fact, Facts, Modal, StatusTag, TrendLines } from "@/app/components/rd";
@@ -182,17 +182,19 @@ function MiniBars({ ariaLabel, tone, floor = 0, hiLast, hiText, points, formatLa
   let peakAt = -1;
   points.forEach((p, i) => { if (peakAt < 0 || p.value > points[peakAt].value) peakAt = i; });
   const showAll = points.length <= 12;
+  const hasHi = Boolean(hiLast && points.length > 0 && points[points.length - 1].value > 0);
   return (
-    <div className="fc-mc" data-tone={tone} role="img" aria-label={ariaLabel}>
+    <div className="fc-mc" data-tone={tone} data-has-hi={hasHi ? "" : undefined} role="img" aria-label={ariaLabel}>
       {points.map((p, i) => {
         const hi = Boolean(hiLast && i === points.length - 1);
+        const muted = tone === "users" && hasHi && !hi;
         const showVal = p.value > 0 && (showAll || i === peakAt);
         const showAxis = showAll || i === 0 || hi || i === peakAt;
         return (
           <div key={p.key} data-hi={hi ? "" : undefined} title={formatTip(p)}>
             {showVal && <b className="fc-mv">{formatLabel(p.value)}</b>}
             {p.value > 0
-              ? <i data-seg-value={p.value} style={{ height: `${Math.max(4, (p.value / scale) * 62).toFixed(1)}%` }} />
+              ? <i data-seg-value={muted ? undefined : p.value} style={{ height: `${Math.max(4, (p.value / scale) * 62).toFixed(1)}%` }} />
               : <i className="fc-mc-zero" />}
             <span>{showAxis ? (hi && hiText ? hiText : p.label) : ""}</span>
           </div>
@@ -233,14 +235,18 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
     : (ledger.redlineBreached || ledger.coverageRatio < ledger.redlinePct) ? "danger"
       : ledger.coverageRatio < ledger.healthyPct ? "warn" : "ok";
 
-  const summary: ReactNode = error ? "读取失败"
+  const dueExplainContent = `每天到期要付的金额，按运营总览的可支撑天数设置计算，是预测，不是历史。${clock ? `数据时间 ${clock}。` : ""}`;
+  const summary: ReactNode = error ? null
     : !ledger || !liquidity ? "正在加载…"
       : (() => {
         const word = net > 0 ? "储备多于应付款" : net === 0 ? "储备与应付款持平" : "储备不够付应付款";
-        const dueText = dueDays.length > 0 ? `，未来 7 天有 ${dueDays.length} 天到期` : "，未来 7 天没有到期";
-        if (level === "danger") return <><span className="fc-pill" data-tone="danger">资金告警</span>{word}{dueText}</>;
-        if (level === "warn") return <><span className="fc-pill" data-tone="warn">资金需要注意</span>{word}{dueText}</>;
-        return `${word}${dueText}`;
+        const dueNode: ReactNode = dueDays.length > 0
+          ? `，未来 7 天有 ${dueDays.length} 天到期`
+          : <>，<Explain label="到期怎么算" content={dueExplainContent}>未来 7 天没有到期</Explain></>;
+        const sentence = <span>{word}{dueNode}</span>;
+        if (level === "danger") return <><span className="fc-pill" data-tone="danger">资金告警</span>{sentence}</>;
+        if (level === "warn") return <><span className="fc-pill" data-tone="warn">资金需要注意</span>{sentence}</>;
+        return sentence;
       })();
 
   const cardAlert = !error && ledger && liquidity && alert ? (level === "danger" ? "danger" : "warn") : undefined;
@@ -340,10 +346,7 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
             {dueDays.length > 0 && (
               <section aria-label="未来 7 天到期">
                 <h3 className="fc-sub">
-                  <Explain
-                    label="到期怎么算"
-                    content={`每天到期要付的金额，按运营总览的可支撑天数设置计算，是预测，不是历史。${clock ? `数据时间 ${clock}。` : ""}`}
-                  >
+                  <Explain label="到期怎么算" content={dueExplainContent}>
                     未来 7 天到期
                   </Explain>
                   <em>共 {fmtAmount(dueSum)} USDT · 预测</em>
@@ -406,7 +409,7 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
   const alertTone = pressure.worst === "danger" ? "danger" : "warn";
   const cardAlert = !error && ledger && risk && (alert || closed.length > 0 || pressure.worst !== "ok") ? alertTone : undefined;
 
-  const summary: ReactNode = error ? "读取失败"
+  const summary: ReactNode = error ? null
     : !ledger || !risk ? "正在加载…"
       : (
         <>
@@ -418,8 +421,8 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
           {closed.length > 0 && (
             <span className="fc-pill" data-tone="warn">{closed.length} 个业务已关停</span>
           )}
-          <span>{!risk.k4ScoringAvailable ? "异常账户暂未统计"
-            : risk.flaggedAccounts === 0 ? "没有异常账户" : `异常账户 ${fmtNum(risk.flaggedAccounts)} 个`}</span>
+          {!risk.k4ScoringAvailable ? <span>异常账户暂未统计</span>
+            : risk.flaggedAccounts === 0 ? <span>没有异常账户</span> : null}
           {closed.length === 0 && (
             <span className="fc-gate-all">
               {gates.length} 个业务都开着
@@ -473,7 +476,14 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
           </Explain>
         </span>
         <span className="fc-rv">
-          <Count n={ledger.avgRiskScore} />
+          {ledger.queueBacklogCount === 0 ? (
+            <>
+              <span className="fc-cnt-w">没有进行中的提现</span>
+              <span className="hm-num" data-zero=""><span className="hm-i">—</span></span>
+            </>
+          ) : (
+            <Count n={ledger.avgRiskScore} />
+          )}
         </span>
       </li>
     </ul>
@@ -562,7 +572,7 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
                     { key: "yellow", text: `黄线 ${fmtConfigPct(risk.bankRunYellowPct)}`, value: risk.bankRunYellowPct, tone: "warn" },
                     { key: "red", text: `红线 ${fmtConfigPct(risk.bankRunRedlinePct)}`, value: risk.bankRunRedlinePct, tone: "danger" },
                   ]}
-                  max={Math.max(risk.bankRunRedlinePct * 1.2, bankRunPct ?? 0, (ledger.pressureRatio ?? 0) * 100, 1)}
+                  max={Math.max(risk.bankRunRedlinePct * 1.2, (bankRunPct ?? 0) * 1.25, (ledger.pressureRatio ?? 0) * 100 * 1.25, 1)}
                 />
               </div>
               {list}
@@ -613,12 +623,18 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
   reach: Reach;
 }) {
   const periodInfo = PERIODS.find((item) => item.value === period)!;
-  const headerSummary = !blocks.netFlow ? "入金和提现明细"
-    : historyError ? "读取失败"
-      : history ? flowSummary(history) : "正在加载…";
+  const hasNonErrorContent = (blocks.netFlow && !historyError)
+    || ((blocks.deposits || blocks.withdrawals) && !summaryError)
+    || (blocks.topup && !topup.error)
+    || (blocks.redemption && !redemption.error);
+  const headerSummary: ReactNode = !hasNonErrorContent ? null
+    : !blocks.netFlow ? "入金和提现明细"
+      : historyError ? "入金和提现明细"
+        : history ? flowSummary(history) : "正在加载…";
 
   const todayFlow = history?.flowWindows.at(-1);
   const flowMoved = Boolean(history?.flowWindows.some((item) => item.inflowWan > 0 || item.outflowWan > 0));
+  const flowHasHi = Boolean(todayFlow && (todayFlow.inflowWan > 0 || todayFlow.outflowWan > 0));
   const flowMax = history ? Math.max(0, ...history.flowWindows.flatMap((item) => [item.inflowWan, item.outflowWan])) : 0;
 
   const depositsBreakdown = summary?.blocks.deposits?.breakdown;
@@ -701,7 +717,10 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
     quietLeftCells.push(
       <div key="redemption">
         <span>今日提现申请</span>
-        <b><Count n={0} unit="笔" /></b>
+        <b>
+          提交 0 · 完成 0 · 拒绝 0
+          {redemption.data.averageLatencyHours != null ? ` · 平均 ${redemption.data.averageLatencyHours} 小时` : ""}
+        </b>
       </div>,
     );
   }
@@ -765,19 +784,21 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
               </>
             )}
             {inTransit && (
-              <>
-                <h3 className={`fc-sub${wdBreakdown ? " fc-intransit-hd" : ""}`}>
-                  <span>此刻还在走的提现</span>
-                  <em>当前 · 不随时段变</em>
-                </h3>
+              <div className={wdBreakdown ? "fc-intransit-box" : undefined}>
                 <div className="fc-intransit">
-                  <span>{transitExplain}</span>
-                  <span className="fc-rv">
-                    <span className="fc-cnt-w">{fmtNum(inTransit.count)} 笔</span>
-                    <Money raw={inTransit.amountUsdt} />
-                  </span>
+                  <div className="fc-intransit-hd">
+                    <span>{transitExplain}</span>
+                    <em>当前 · 不随时段变</em>
+                  </div>
+                  <div className="fc-intransit-val">
+                    <span className="fc-intransit-note">不含待退回</span>
+                    <span className="fc-rv">
+                      <span className="fc-cnt-w">{fmtNum(inTransit.count)} 笔</span>
+                      <Money raw={inTransit.amountUsdt} />
+                    </span>
+                  </div>
                 </div>
-              </>
+              </div>
             )}
           </section>,
         );
@@ -837,9 +858,10 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
             {blocks.withdrawals && inTransit && (
               <div className="fx-strip">
                 <div>
-                  <span>{transitExplain}<i>当前</i></span>
+                  <span>{transitExplain}<i>当前 · 不随时段变</i></span>
                   <b data-weak={inTransit.count === 0 && ZERO_DECIMAL.test(inTransit.amountUsdt) ? "" : undefined}>
                     {fmtNum(inTransit.count)} 笔 · {moneyText(inTransit.amountUsdt)} USDT
+                    <em className="fx-strip-note">不含待退回</em>
                   </b>
                 </div>
               </div>
@@ -865,9 +887,10 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
                 <BlockState compact state="loading" title="正在加载…" />
               ) : (
                 <>
-                  <div className="fl-chart" role="img" aria-label="近 8 天每天流入和流出">
+                  <div className="fl-chart" data-has-hi={flowHasHi ? "" : undefined} role="img" aria-label="近 8 天每天流入和流出">
                     {history.flowWindows.map((item, index) => {
                       const hi = index === history.flowWindows.length - 1;
+                      const muted = flowHasHi && !hi;
                       const inAmt = Number((item.inflowWan * 10_000).toFixed(6));
                       const outAmt = Number((item.outflowWan * 10_000).toFixed(6));
                       return (
@@ -879,13 +902,13 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
                         >
                           <div className="fl-up">
                             {item.inflowWan > 0 && flowMax > 0 && (
-                              <i data-seg-value={item.inflowWan} style={{ height: `${((item.inflowWan / flowMax) * 100).toFixed(1)}%` }} />
+                              <i data-seg-value={muted ? undefined : item.inflowWan} style={{ height: `${((item.inflowWan / flowMax) * 100).toFixed(1)}%` }} />
                             )}
                           </div>
                           <div className="fl-ax" />
                           <div className="fl-dn">
                             {item.outflowWan > 0 && flowMax > 0 && (
-                              <i data-seg-value={item.outflowWan} style={{ height: `${((item.outflowWan / flowMax) * 100).toFixed(1)}%` }} />
+                              <i data-seg-value={muted ? undefined : item.outflowWan} style={{ height: `${((item.outflowWan / flowMax) * 100).toFixed(1)}%` }} />
                             )}
                           </div>
                           <span className="fl-lb">{hi ? "今日" : item.label}</span>
@@ -967,14 +990,15 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
 
 type Registrations = NonNullable<B0BusinessSummary["blocks"]["registrations"]>;
 
-function FunnelResultView({ data, loading, error, denied, onRetry, onSummary, onWideResult }: {
+function FunnelResultView({ data, loading, error, denied, onRetry, onSummary, onWideResult, reach }: {
   data: B3Dashboard | null;
   loading: boolean;
   error: string | null;
   denied: boolean;
   onRetry: () => void;
-  onSummary: (text: string) => void;
+  onSummary: (text: string | null) => void;
   onWideResult: (wide: boolean) => void;
+  reach: Reach;
 }) {
   const stages = useMemo(() => data?.stages ?? [], [data]);
   const first = stages[0]?.distinctUsers ?? 0;
@@ -987,15 +1011,15 @@ function FunnelResultView({ data, loading, error, denied, onRetry, onSummary, on
     return !found || stage.cvrFromPrev < found.cvr ? { from: previous.stage, to: stage.stage, cvr: stage.cvrFromPrev } : found;
   }, null);
   const noRegistrations = data?.reason === "EMPTY_REGISTRATION_DENOMINATOR";
-  const conclusion = denied ? "没有查看权限" : error ? "读取失败"
-    : !data ? "正在加载…"
-      : !data.available ? (noRegistrations ? "暂无转化数据" : "当前条件下暂时无法计算")
-        : tooFew ? "注册不足 5 人，样本过小"
-          : allSmall ? "每一步人数都太少，样本过小"
+  const conclusion: string | null = denied ? "没有查看权限"
+    : error ? null
+      : !data ? "正在加载…"
+        : !data.available ? (noRegistrations ? "暂无转化数据" : "暂时无法计算")
+          : tooFew || allSmall ? null
             : protectedSample ? "部分阶段样本过小，暂不比较流失"
-              : worst ? `流失最多的一步是${worst.from}到${worst.to}` : "每一步人数都太少，样本过小";
+              : worst ? `流失最多的一步是${worst.from}到${worst.to}` : null;
 
-  const hasBarResult = Boolean(!denied && !error && data && data.available && !tooFew && !allSmall);
+  const hasBarResult = Boolean(!denied && !error && data && data.available && stages.length > 0);
   useEffect(() => { onSummary(conclusion); }, [conclusion, onSummary]);
   useEffect(() => { onWideResult(hasBarResult); }, [hasBarResult, onWideResult]);
 
@@ -1022,12 +1046,25 @@ function FunnelResultView({ data, loading, error, denied, onRetry, onSummary, on
     );
   }
   if (!data.available) {
+    const canEvents = reach("/platform/events");
     const title = noRegistrations
-      ? "当前筛选下没有注册用户"
+      ? "还没有可计入的注册事件"
       : data.reason === "ACTOR_COVERAGE_INCOMPLETE"
         ? "部分事件缺少用户或时间，已停止计算"
-        : "当前条件下暂时无法计算";
-    const detail = data.message || (noRegistrations ? "有符合条件的注册用户后会显示转化数据。" : "用户行为数据不完整。");
+        : "当前暂时无法计算";
+    const detail: ReactNode = noRegistrations ? (
+      <>
+        有可计入的注册事件后会显示各步人数。
+        {canEvents && <> 可到<Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link>检查注册事件。</>}
+      </>
+    ) : data.reason === "ACTOR_COVERAGE_INCOMPLETE" ? (
+      <>
+        事件数据补齐前算不出。
+        {canEvents && <> 可到<Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link>查看。</>}
+      </>
+    ) : (
+      data.message || "用户行为数据不完整。"
+    );
     return (
       <div className="fu-read">
         <BlockState compact state="empty" title={title} detail={detail} />
@@ -1035,7 +1072,20 @@ function FunnelResultView({ data, loading, error, denied, onRetry, onSummary, on
     );
   }
   if (tooFew || allSmall) {
-    return (
+    return stages.length > 0 ? (
+      <div className="fu-res">
+        <h3 className="fc-sub">注册到提现各步人数 · 样本过小</h3>
+        <ul className="fu-stages" aria-label="注册到提现各步人数">
+          {stages.map((stage) => (
+            <li key={stage.key}>
+              <span>{stage.stage}</span>
+              <span className="fc-muted">样本过小</span>
+            </li>
+          ))}
+        </ul>
+        <p className="fc-muted">满 5 人的步骤显示人数，不满 5 人的步骤先不显示。</p>
+      </div>
+    ) : (
       <div className="fu-read">
         <div>
           <b>注册到提现各步人数 · 样本过小</b>
@@ -1233,13 +1283,13 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
   const trendReg = period === "today" ? monthRegistrations : registrations;
   const trendWord = period === "today" ? "本月" : periodInfo.word;
 
-  const summary = funnel
-    ? (requested && funnelSummary)
+  const summary: ReactNode = funnel
+    ? (requested && funnelSummary && !(newUsers && (current?.denied || current?.loading)))
       ? funnelSummary
       : newUsers
-        ? `${trendWord}新注册走势；漏斗人数点读取后显示`
-        : "漏斗人数点读取后显示"
-    : businessError ? "读取失败"
+        ? businessError ? null : `${trendWord}新注册走势`
+        : null
+    : businessError ? null
       : !trendReg ? "正在加载…"
         : `${trendWord}新注册走势`;
 
@@ -1285,6 +1335,7 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
               onRetry={() => void reload()}
               onSummary={setFunnelSummary}
               onWideResult={setWideResult}
+              reach={reach}
             />
           )
         )}
@@ -1356,33 +1407,29 @@ export function KpiFold({ kpis, reach }: { kpis: Block<B0Kpi[]>; reach: Reach })
   useEffect(() => { if (!selected) setSelectedN(null); }, [selected]);
 
   const summary: ReactNode = kpis.denied ? "没有查看权限"
-    : kpis.error ? "读取失败"
+    : kpis.error ? null
       : !kpis.data ? "正在加载…"
         : rows.length === 0 ? "关键指标暂无数据"
           : rollup.failed === 0 && rollup.unknown === 0 && rollup.suppressed === 0
             ? `${rollup.total} 项都达标`
-            : (() => {
-              const bits: ReactNode[] = [];
-              if (rollup.failed > 0) bits.push(<span key="f" className="fc-pill" data-tone="warn">未达标 {rollup.failed} 项</span>);
-              if (rollup.unknown > 0) bits.push(<span key="u">暂无法计算 {rollup.unknown} 项</span>);
-              if (rollup.suppressed > 0) bits.push(<span key="s">样本过小 {rollup.suppressed} 项</span>);
-              return bits.map((bit, index) => (
-                <Fragment key={index}>{index > 0 && <span aria-hidden>·</span>}{bit}</Fragment>
-              ));
-            })();
+            : rollup.failed > 0
+              ? <span className="fc-pill" data-tone="warn">未达标 {rollup.failed} 项</span>
+              : null;
 
   const groups = ([
     ["暂无法计算", unknownKpis, ""],
     ["样本过小", smallKpis, ""],
     ["已达标", passedKpis, "ok"],
   ] as const).filter(([, items]) => items.length > 0);
-  const onlyGroup = failedKpis.length === 0 && groups.length === 1;
+  const onlyGroup = failedKpis.length === 0 && groups.length === 1 && passedKpis.length === rows.length;
+  const fitHeight = Boolean(kpis.denied || kpis.error || !kpis.data || rows.length === 0);
 
   return (
     <article
       className="hm-pn fc"
       data-k="kpi"
       data-fold="kpi"
+      data-fit={fitHeight ? "" : undefined}
       data-alert={!kpis.denied && !kpis.error && kpis.data && failedKpis.length > 0 ? "warn" : undefined}
       aria-label="关键指标"
     >
@@ -1429,7 +1476,7 @@ export function KpiFold({ kpis, reach }: { kpis: Block<B0Kpi[]>; reach: Reach })
               {groups.map(([title, items, tone]) => (
                 <div key={title} className="kp-row" data-only={onlyGroup ? "" : undefined}>
                   {!onlyGroup && (
-                    <span><i data-tone={tone || undefined} aria-hidden />{title} {items.length}</span>
+                    <span><i data-tone={tone || undefined} aria-hidden />{title}</span>
                   )}
                   <ul aria-label={title}>
                     {items.map((kpi) => (
