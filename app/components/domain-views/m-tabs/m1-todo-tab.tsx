@@ -101,8 +101,9 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   }, []);
 
   useEffect(() => {
-    // Keep the home link intact until the list conditions change.
-    if (!entry.fromOverview || query !== entry.query) window.history.replaceState(null, "", todoListHref(query));
+    // The home entry reads all todos without replacing the previous list's saved search.
+    if (entry.fromOverview && query === entry.query) return;
+    window.history.replaceState(null, "", todoListHref(query));
     try { sessionStorage.setItem(keywordKey, query.keyword); }
     catch { /* Search remains usable without session storage. */ }
   }, [entry, query, keywordKey]);
@@ -159,6 +160,7 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   }, [query, retry, revision, conversationSnapshot]);
 
   function apply(next: Query) {
+    if (entry.fromOverview && query === entry.query && next.keyword === query.keyword && todoListHref(next) === todoListHref(query)) return;
     onQueryChanged();
     setProfileId(null);
     setQuery(next);

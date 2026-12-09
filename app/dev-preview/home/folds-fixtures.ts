@@ -542,6 +542,16 @@ const OUTFLOW_FOLDS: FoldsFixture = {
   summaries: legacySummaries(HOME_FIXTURES.states.outflow.business, PEAK_FOLDS.summaries.today.asOf),
 };
 
+const RESERVE_OUTFLOW = -64210.37;
+const RESERVE_OUTFLOW_FOLDS: FoldsFixture = {
+  ...PEAK_FOLDS,
+  ledger: {
+    ...PEAK_FOLDS.ledger,
+    netFlow24hUsd: RESERVE_OUTFLOW,
+    prev: { ...PEAK_FOLDS.ledger.prev, reserveUsd: PEAK_FOLDS.ledger.reserveUsd - RESERVE_OUTFLOW },
+  },
+};
+
 const REDLINE_FOLDS: FoldsFixture = {
   ...PEAK_FOLDS,
   ledger: { ...PEAK_FOLDS.ledger, ...sampleCoverage(PEAK_FOLDS.ledger, 760000) },
@@ -647,6 +657,7 @@ export function foldsDataset(state: string, base?: string): FoldsFixture {
     case "midnight":
     case "midnight-outflow": return MIDNIGHT_FOLDS;
     case "outflow": return OUTFLOW_FOLDS;
+    case "reserve-outflow": return RESERVE_OUTFLOW_FOLDS;
     case "report-short-history": return SHORT_HISTORY_FOLDS;
     case "reserve-error-redline": return REDLINE_FOLDS;
     default: return state === "zero" || base === "zero" ? LOW_FOLDS : PEAK_FOLDS;

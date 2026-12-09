@@ -14,7 +14,7 @@ import { AutoGloss } from "@/app/components/kit/gloss";
 import { BlockState, Button, Explain, Fact, Facts, Modal, StatusTag, TrendLines } from "@/app/components/rd";
 import type { B0BusinessSummary, B0Kpi, B0SummaryPeriod, fetchB0Redemption } from "@/lib/admin/b0-client";
 import type { B0Blocks } from "@/lib/admin/b0-access";
-import { decimalValues } from "@/lib/admin/b0-decimal";
+import { absoluteUnitsText, decimalValues } from "@/lib/admin/b0-decimal";
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import type { BLedger, BLiquidity, BRiskRadar } from "@/lib/admin/b-client";
 import { fetchB3Dashboard, type B3Dashboard } from "@/lib/admin/b3-client";
@@ -40,7 +40,7 @@ type Reach = (href: string, read?: string | readonly string[]) => boolean;
 type MeterTone = "ok" | "warn" | "danger";
 
 const usdt = (value: number) => `${fmtAmount(value)} USDT`;
-const exactUsdt = (value: number) => `${amountDisplay(value)} USDT`;
+const exactUsdt = (value: number | string) => `${amountDisplay(value)} USDT`;
 /** JS 数值转十进制字符串，去掉浮点加减噪点，供 Money 渲染及悬停全值。 */
 const numRaw = (value: number) => (Number.isFinite(value) ? String(Number(value.toFixed(6))) : "0");
 const wanToUsdt = (wan: number) => Number((wan * 10_000).toFixed(6));
@@ -227,6 +227,20 @@ function MiniBars({ ariaLabel, tone, floor = 0, hiLast, hiText, colHeader = "日
 
 /* ══════════ 1. 资金明细 ══════════ */
 
+export function runwayForecast(runway: BLiquidity["runway"]) {
+  const exactAmounts = runway.map((item) => item.valueUsdt);
+  const amounts = exactAmounts.length === 7 && exactAmounts.every((amount) => amount !== undefined)
+    ? exactAmounts
+    : runway.map((item) => wanToUsdt(item.valueWan));
+  const points = runway.map((item, index) => ({ key: item.day, label: item.day.slice(5), value: amounts[index] }));
+  const total = amounts.reduce((sum, amount) => {
+    const { currentUnits, previousUnits, scale } = decimalValues(sum, amount);
+    const units = currentUnits + previousUnits;
+    return (units < 0 ? "-" : "") + absoluteUnitsText(units, scale);
+  }, "0");
+  return { points, total };
+}
+
 export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, level, clock, reach, linkInBrief }: {
   ledger: BLedger | null;
   liquidity: BLiquidity | null;
@@ -245,13 +259,8 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
   const totalCategories = allAccounts.length || 9;
   const accounts = allAccounts.filter((item) => item.amount > 0).sort((a, b) => b.amount - a.amount);
   const others = Number(accounts.slice(3).reduce((sum, item) => sum + item.amount, 0).toFixed(6));
-  const dueRows = (liquidity?.runway ?? []).map((item) => ({
-    key: item.day,
-    label: item.day.slice(5),
-    value: item.valueUsdt ?? wanToUsdt(item.valueWan),
-  }));
+  const { points: dueRows, total: dueSum } = runwayForecast(liquidity?.runway ?? []);
   const dueDays = dueRows.filter((row) => row.value > 0);
-  const dueSum = liquidity?.runwayTotalUsdt ?? Number(dueRows.reduce((sum, row) => sum + row.value, 0).toFixed(6));
   const coverTone: MeterTone = !ledger ? "ok"
     : (ledger.redlineBreached || ledger.coverageRatio < ledger.redlinePct) ? "danger"
       : ledger.coverageRatio < ledger.healthyPct ? "warn" : "ok";
@@ -652,12 +661,17 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
     || ((blocks.deposits || blocks.withdrawals) && !summaryError)
     || (blocks.topup && !topup.error)
     || (blocks.redemption && !redemption.error);
-  const flowRows = (history?.flowWindows ?? []).map((item) => ({
-    label: item.label,
-    inflow: item.inflowUsdt ?? wanToUsdt(item.inflowWan),
-    outflow: item.outflowUsdt ?? wanToUsdt(item.outflowWan),
-    net: item.netUsdt ?? wanToUsdt(item.netWan),
-  }));
+  const flowWindows = history?.flowWindows ?? [];
+  const exactFlowRows = flowWindows.map(({ label, inflowUsdt, outflowUsdt, netUsdt }) =>
+    inflowUsdt === undefined || outflowUsdt === undefined || netUsdt === undefined ? null
+      : { label, inflow: inflowUsdt, outflow: outflowUsdt, net: netUsdt });
+  const flowRows = exactFlowRows.every((row) => row !== null) ? exactFlowRows
+    : flowWindows.map((item) => ({
+      label: item.label,
+      inflow: wanToUsdt(item.inflowWan),
+      outflow: wanToUsdt(item.outflowWan),
+      net: wanToUsdt(item.netWan),
+    }));
   const todayFlow = flowRows.at(-1);
   const flowMoved = flowRows.some((item) => item.inflow > 0 || item.outflow > 0);
   const flowHasHi = Boolean(todayFlow && (todayFlow.inflow > 0 || todayFlow.outflow > 0));

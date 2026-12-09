@@ -26,7 +26,7 @@ import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatus
 import { homeBusinessData } from "@/app/_console/command-center/home-business-data";
 import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "@/app/_console/command-center/home-links";
-import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, type B0Redemption } from "@/app/_console/command-center/folds";
+import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, runwayForecast, type B0Redemption } from "@/app/_console/command-center/folds";
 import type { PendingFailure, PendingRow } from "@/app/_console/command-center/pending";
 import { usePeriodChoice } from "@/app/_console/command-center/period";
 import { fundLevel, statusSentence } from "@/app/_console/command-center/status";
@@ -100,6 +100,7 @@ const EXTRA_VARIANTS: Record<string, Variant> = {
     base: "data",
     fundError: "服务暂时不可用，请稍后重试。",
   },
+  "reserve-outflow": { base: "data" },
   "kpi-denied": { base: "data" },
   "redemption-denied": { base: "data" },
   "kpi-error": { base: "data", reserveAsOf: "2026-12-07T13:04:00+08:00" },
@@ -332,7 +333,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
   const fundAlert = level !== "ok";
   const showFundLine = blocks.fund && !variant?.reserveError && !fundError && level === "ok";
   const fundClock = fundReady ? businessClock(fundReadAt) : null;
-  const dueUsdt = foldsData.liquidity.runwayTotalUsdt ?? foldsData.liquidity.runwayTotalWan * 10_000;
+  const dueUsdt = Number(runwayForecast(foldsData.liquidity.runway).total);
   const dailyAverageDueUsdt = Number((dueUsdt / 7).toFixed(6));
   const reserveReady = blocks.fund && blocks.coverDays && !reserveFailure;
   const water = reserveReady ? {

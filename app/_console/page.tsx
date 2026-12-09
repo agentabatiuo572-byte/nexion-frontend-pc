@@ -36,6 +36,7 @@ import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
 import { downloadB0Snapshot, pendingB0Export } from "@/lib/admin/b0-export-client";
+import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { toast } from "@/lib/store/ui";
 import { shownBusinessPeriod, usePeriodChoice } from "./command-center/period";
 import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard } from "./command-center/home";
@@ -50,6 +51,7 @@ import { useBlock, type Block } from "./command-center/use-block";
 const RESERVE_PAGE = "/overview/dual-ledger";
 const BANK_REVIEW_PAGE = `${B0_BANK_REVIEW_PATH}?tab=bank&bankSettlementStatus=MANUAL_REVIEW`;
 const BANK_REVIEW_LABEL = "越南盾充值待人工复核";
+const B0_EXPORT_EXPIRED = "已超过 24 小时，不能再重试。如需重新导出，请先联系值班人员到操作记录核对。";
 
 const REVIEW_PENDING = "REVIEW_PENDING";
 const TX_ORPHANED = "TX_ORPHANED";
@@ -398,7 +400,7 @@ export default function CommandCenter() {
       {/* 导出结果未知：原快照、理由和请求号在浏览器里，刷新后也要看得见，并能回到原确认框（入口同页头按钮）。放在今天的状况下面，不抢首屏结论。 */}
       {canExport && pendingExport && (
         <Notice tone="warn" title="上次导出资金数据结果未知" action={<Button size="sm" onClick={exportSnapshot}>查看原导出</Button>}>
-          {formatBusinessTimeCompact(new Date(pendingExport.createdAt).toISOString())}（{businessZone().label}）发起。原数据和理由已保留，{pendingExport.expiresAt > Date.now() ? "打开后可以按原操作重试。" : "已超过 24 小时不能再重试，请联系值班人员到操作记录核对。"}
+          {formatBusinessTimeCompact(new Date(pendingExport.createdAt).toISOString())}（{businessZone().label}）发起。原数据和理由已保留。{isRetryExpired(pendingExport) ? B0_EXPORT_EXPIRED : "打开后可以按原操作重试。"}
         </Notice>
       )}
 
@@ -525,6 +527,13 @@ export default function CommandCenter() {
           confirmLabel="登记并下载"
           reasonMax={200}
           getPendingReason={() => pendingB0Export(exportConfirm.adminId)?.reason}
+          getPendingRecovery={() => {
+            const original = pendingB0Export(exportConfirm.adminId);
+            if (!original) return;
+            return isRetryExpired(original)
+              ? { expiresAt: original.expiresAt, queryOnly: true, statusText: B0_EXPORT_EXPIRED }
+              : { expiresAt: original.expiresAt };
+          }}
           onClose={() => setExportConfirm(null)}
           onConfirm={async (reason) => {
             const receipt = await downloadB0Snapshot(exportConfirm.adminId, exportConfirm.snapshotJson, reason);
