@@ -216,6 +216,7 @@ const PEAK_TODAY_DEPS = {
   bankUsdt: "36128.249", externalDirectUsdt: "3100", legacyCardUsdt: "0", otherUsdt: "0", count: 834,
 };
 const PEAK_TODAY_WDS = { usdt: "53721.15", vndPrincipalUsdt: "23940.12", feesUsdt: "1540.75", count: 295 };
+const PEAK_TODAY_RESERVE_FLOW = flowWindowFixture("12-07", 146930.4, 79102.15, 67828.25);
 
 export const PEAK_FOLDS: FoldsFixture = {
   ledger: {
@@ -288,7 +289,7 @@ export const PEAK_FOLDS: FoldsFixture = {
       flowWindowFixture("12-04", 120480, 139900, -19420),
       flowWindowFixture("12-05", 176210, 104600, 71610),
       flowWindowFixture("12-06", 205330, 112480, 92850),
-      flowWindowFixture("12-07", 146930.4, 79102.15, 67828.25),
+      PEAK_TODAY_RESERVE_FLOW,
     ],
     monthlyNewDeposits: [],
     sources: ["B2"],
@@ -542,7 +543,9 @@ const OUTFLOW_FOLDS: FoldsFixture = {
   summaries: legacySummaries(HOME_FIXTURES.states.outflow.business, PEAK_FOLDS.summaries.today.asOf),
 };
 
-const RESERVE_OUTFLOW = -64210.37;
+// The rolling window includes all of today's activity and yesterday after 13:05.
+// Of yesterday's 205,330 inflow and 112,480 outflow, 20,000 and 100,000 fall after 13:05 in this sample.
+const RESERVE_OUTFLOW = PEAK_TODAY_RESERVE_FLOW.netUsdt + 20_000 - 100_000;
 const RESERVE_OUTFLOW_FOLDS: FoldsFixture = {
   ...PEAK_FOLDS,
   ledger: {

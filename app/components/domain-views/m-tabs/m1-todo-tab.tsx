@@ -5,7 +5,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { supportClient, SupportClientError, isSupportSessionExpired, type SupportCustomer } from "@/lib/admin/m-support-client";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
-import { readTodoLocation, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
+import { isOverviewTodoEntry, readTodoLocation, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { allAgents } from "./m1-customer-transfer";
 import { m1CustomerCode } from "./m1-customer-code";
@@ -70,7 +70,7 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   const [entry] = useState(() => {
     // Switching tabs in place starts with the default todo query.
     const params = new URLSearchParams(searchParams.get("view") === "todo" ? searchParams.toString() : "");
-    const fromOverview = params.get("entry") === "overview";
+    const fromOverview = isOverviewTodoEntry(params);
     return { fromOverview, query: initialQuery(keywordKey, params, fromOverview) };
   });
   const [query, setQuery] = useState(entry.query);
@@ -160,9 +160,12 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   }, [query, retry, revision, conversationSnapshot]);
 
   function apply(next: Query) {
-    if (entry.fromOverview && query === entry.query && next.keyword === query.keyword && todoListHref(next) === todoListHref(query)) return;
     onQueryChanged();
     setProfileId(null);
+    if (entry.fromOverview && query === entry.query && next.keyword === query.keyword && todoListHref(next) === todoListHref(query)) {
+      setRetry(value => value + 1);
+      return;
+    }
     setQuery(next);
   }
 

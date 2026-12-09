@@ -34,7 +34,7 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { getB0PageGuide } from "@/lib/admin/page-guides";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { OperationConfirmModal } from "@/app/components/domain-views/design-kit";
+import { OperationConfirmModal, usePendingReplayDeadline } from "@/app/components/domain-views/design-kit";
 import { downloadB0Snapshot, pendingB0Export } from "@/lib/admin/b0-export-client";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { toast } from "@/lib/store/ui";
@@ -85,6 +85,7 @@ export default function CommandCenter() {
   const [exportConfirm, setExportConfirm] = useState<{ adminId: number; snapshotJson: string } | null>(null);
   const canExport = session?.role === "superadmin" && session.authorities.includes("overview_b0_export");
   const pendingExport = session ? pendingB0Export(session.adminId) : undefined;
+  usePendingReplayDeadline(pendingExport?.expiresAt);
   const reach = useReach();
   const blocks = useMemo(() => b0Blocks(session?.authorities ?? [], session?.role ?? "",
     reach(B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader),
@@ -531,7 +532,7 @@ export default function CommandCenter() {
             const original = pendingB0Export(exportConfirm.adminId);
             if (!original) return;
             return isRetryExpired(original)
-              ? { expiresAt: original.expiresAt, queryOnly: true, statusText: B0_EXPORT_EXPIRED }
+              ? { expiresAt: original.expiresAt, evidenceOnly: true, statusText: B0_EXPORT_EXPIRED }
               : { expiresAt: original.expiresAt };
           }}
           onClose={() => setExportConfirm(null)}

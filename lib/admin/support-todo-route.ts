@@ -32,15 +32,22 @@ export function readTodoLocation(params: URLSearchParams): TodoListLocation {
   };
 }
 
-export function todoListHref(location = readTodoLocation(new URLSearchParams())): string {
+export function isOverviewTodoEntry(params: URLSearchParams): boolean {
+  const entries = params.getAll("entry");
+  return params.get("view") === "todo" && entries.length === 1 && entries[0] === "overview";
+}
+
+export function todoListHref(location = readTodoLocation(new URLSearchParams()), fromOverview = false): string {
   const params = new URLSearchParams({ view: "todo", filter: location.reason, page: String(location.page), pageSize: String(location.pageSize) });
   if (location.groupId) params.set("groupId", location.groupId);
   if (location.agentId) params.set("agentId", location.agentId);
+  if (fromOverview) params.set("entry", "overview");
   return SUPPORT_TODO_PATH + "?" + params;
 }
 
 export function todoSessionsHref(target: { customerId: string } | { conversationNo: string }): string {
-  const params = new URLSearchParams({ ...target, from: "todo", returnTo: todoListHref(readTodoLocation(new URLSearchParams(window.location.search))) });
+  const returnTo = todoSessionReturnHref(SUPPORT_TODO_PATH + window.location.search);
+  const params = new URLSearchParams({ ...target, from: "todo", returnTo });
   return "/service/sessions?" + params;
 }
 
@@ -48,5 +55,5 @@ export function todoSessionReturnHref(returnTo: string | null): string {
   const [path, query] = returnTo?.split("?") ?? [];
   if (path !== SUPPORT_TODO_PATH || !query) return todoListHref();
   const params = new URLSearchParams(query);
-  return params.get("view") === "todo" ? todoListHref(readTodoLocation(params)) : todoListHref();
+  return params.get("view") === "todo" ? todoListHref(readTodoLocation(params), isOverviewTodoEntry(params)) : todoListHref();
 }
