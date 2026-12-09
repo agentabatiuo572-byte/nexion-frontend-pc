@@ -16,6 +16,7 @@ export type SupportScopeNotice = string | { text: string; page: "M1" | "M3" };
 export type MWriteFailure = { kind: "failed" | "blocked" | "unknown"; message: string };
 export type MWriteFailureHandler = (message: string, failure: MWriteFailure) => void;
 export type MActionConfirmReq = import("../k-tabs/types").ActionConfirmReq & { m3DraftKey?: string };
+export type M1LiveSource = "conversations" | "roster";
 
 export type MCtx = {
   pget: (k: string) => string | undefined;
@@ -24,6 +25,8 @@ export type MCtx = {
   refreshConversations: (options?: { manualRetry?: true }) => Promise<void>;
   refreshConversation: (no: string, receipt?: unknown) => void;
   refreshContent: () => Promise<void>;
+  refreshLiveSource: (source: M1LiveSource) => Promise<void>;
+  liveSourceRefreshing: Partial<Record<M1LiveSource, boolean>>;
   refreshM5Roster: (fresh: boolean, isCurrent: () => boolean) => Promise<MSupportAgent[]>;
   /** A full content load is running; availability flags are not final yet. */
   contentLoading: boolean;

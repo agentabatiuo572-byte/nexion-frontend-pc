@@ -8,7 +8,7 @@ import { formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-
 import { compareM3Messages } from "./m3-message-order";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { supportWireId, supportRequest, supportObject, parseSupportCount, supportClient, parseSupportSessionHolder, parseSupportEffectiveLanguage, parseSupportApiEnvelope, readSupportResponseText } from "@/lib/admin/m-support-client";
+import { supportWireId, supportRequest, supportObject, parseSupportCount, supportClient, SupportClientError, parseSupportSessionHolder, parseSupportEffectiveLanguage, parseSupportApiEnvelope, readSupportResponseText } from "@/lib/admin/m-support-client";
 import type { OpsSku, PurchaseGate } from "@/lib/admin/platform-types";
 import { skuBaseRateText } from "@/lib/admin/operator-copy";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -536,6 +536,7 @@ export type MContentData = {
   conversationsAvailable: boolean;
   conversationsError?: string;
   conversationsDenied?: boolean;
+  conversationsFailure?: "permission" | "malformed" | "unavailable";
   knowledgeAvailable: boolean;
   knowledgeReadAt?: number;
   knowledgeError?: string;
@@ -1789,6 +1790,55 @@ export async function readSupportRoster(fresh = false) {
   return adaptSupportRoster(await fetchSharedM1SupportAgentOverview(fresh));
 }
 
+export async function readMContentRoster(fresh = false) {
+  try {
+    const overview = await fetchSharedM1SupportAgentOverview(fresh);
+    return {
+      ...adaptSupportRoster(overview),
+      supportAgentsAvailable: true,
+      supportAgentsError: "none" as const,
+      transferTargets: [...overview.transferTargets],
+    };
+  } catch (error) {
+    return {
+      supportAgents: [],
+      supportAgentsAvailable: false,
+      supportAgentsError: classifySupportAgentFailure(error),
+      advisorAssignments: [],
+      transferTargets: [],
+    };
+  }
+}
+
+const INCOMPLETE_CONVERSATION_READ = new Set([
+  "CONTENT_API_MALFORMED_RESPONSE",
+  "M3_CONVERSATION_DETAIL_INVALID",
+  "M3_CONVERSATION_PAGE_MALFORMED",
+  "M3_CONVERSATION_PAGE_INCOMPLETE",
+  "M3_CONVERSATION_SNAPSHOT_UNSTABLE",
+]);
+
+export async function readMContentConversations(): Promise<Pick<MContentData,
+  "conversations" | "conversationsAvailable" | "conversationsError" | "conversationsDenied" | "conversationsFailure"
+>> {
+  try {
+    const conversations = await fetchMConversationSnapshot(undefined, false);
+    return { conversations, conversationsAvailable: true, conversationsError: undefined, conversationsDenied: false, conversationsFailure: undefined };
+  } catch (error) {
+    const permission = (error instanceof MContentReadError || error instanceof SupportClientError)
+      && (error.status === 403 || error.apiCode === 403);
+    const malformed = error instanceof Error
+      && (INCOMPLETE_CONVERSATION_READ.has(error.message) || error.message.startsWith("SUPPORT_CONTRACT_MALFORMED:"));
+    return {
+      conversations: [],
+      conversationsAvailable: false,
+      conversationsError: displayAdminReadError(error),
+      conversationsDenied: error instanceof MContentReadError && error.status === 403,
+      conversationsFailure: permission ? "permission" : malformed ? "malformed" : "unavailable",
+    };
+  }
+}
+
 export async function readSupportTemplates() {
   const templates = requireSessionTemplateOverview(await apiRequest<unknown>("/session-templates/overview"));
   const scripts = templates.scripts!.map(adaptScript);
@@ -1831,16 +1881,11 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
 
   const conversationsTask = (async () => {
     if (!authorities.includes("service_m3_read")) {
-      publish({ conversations: [], conversationsAvailable: false, transferTargets: [] });
+      publish({ conversations: [], conversationsAvailable: false, conversationsFailure: "permission", transferTargets: [] });
       return;
     }
-    let warning = "会话数据";
-    try {
-      const page = await fetchAllSupportConversations();
-      publish({ conversations: page.records.map(adaptConversation), conversationsAvailable: true, conversationsError: undefined, conversationsDenied: false });
-    } catch (error) {
-      publish({ conversations: [], conversationsAvailable: false, conversationsError: displayAdminReadError(error), conversationsDenied: error instanceof MContentReadError && error.status === 403 }, warning);
-    }
+    const result = await readMContentConversations();
+    publish(result, result.conversationsAvailable ? undefined : "会话数据");
   })();
 
   const m1Task = (async () => {
@@ -1861,25 +1906,10 @@ export async function fetchMContentData(onProgress?: (data: MContentData) => voi
     const loadConfigTask: Promise<PromiseSettledResult<Record<string, unknown>>> | null = page === "M1" ? null : apiRequest<Record<string, unknown>>("/tickets/load-config")
       .then((value) => ({ status: "fulfilled", value }) as const)
       .catch((reason: unknown) => ({ status: "rejected", reason }) as const);
-    const agentResult: PromiseSettledResult<SupportAgentOverview> = await fetchSharedM1SupportAgentOverview()
-      .then((value) => ({ status: "fulfilled", value }) as const)
-      .catch((reason: unknown) => ({ status: "rejected", reason }) as const);
-    const overview = agentResult.status === "fulfilled" ? agentResult.value : null;
-    const { supportAgents, advisorAssignments } = overview ? adaptSupportRoster(overview) : { supportAgents: [], advisorAssignments: [] };
-    const transferTargets = overview ? [...overview.transferTargets!] : [];
-    const supportAgentsAvailable = overview !== null;
-    const supportAgentsError = agentResult.status === "rejected"
-      ? classifySupportAgentFailure(agentResult.reason)
-      : "none";
+    const roster = await readMContentRoster();
+    const { supportAgents, supportAgentsAvailable, supportAgentsError } = roster;
     // M_FINAL13_TRANSFER_CANDIDATES_PROGRESS: publish validated seats immediately.
-    publish({
-      supportAgents,
-      supportAgentsAvailable,
-      supportAgentsError,
-      advisorAssignments,
-      transferTargets,
-    });
-    if (!overview) publish({}, supportAgentsError === "permission" ? "坐席名单权限" : "坐席名单数据不可用");
+    publish(roster, supportAgentsAvailable ? undefined : supportAgentsError === "permission" ? "坐席名单权限" : "坐席名单数据不可用");
 
     // M_FINAL13_TRANSFER_CANDIDATES_PROGRESS: load-config is independent.
     if (!loadConfigTask) return;
@@ -2180,6 +2210,7 @@ export function buildMLegacyParams(data: MContentData): Record<string, string> {
     "I.session.conversationsAvailable": data.conversationsAvailable ? "1" : "0",
     "I.session.conversationsError": data.conversationsError ?? "",
     "I.session.conversationsDenied": data.conversationsDenied ? "1" : "0",
+    "I.session.conversationsFailure": data.conversationsFailure ?? "",
     "I.support.knowledgeAvailable": data.knowledgeAvailable ? "1" : "0",
     "I.support.knowledgeError": data.knowledgeError ?? "",
     "I.session.templatesAvailable": data.sessionTemplatesAvailable ? "1" : "0",

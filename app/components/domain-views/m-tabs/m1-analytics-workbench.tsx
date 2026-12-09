@@ -877,6 +877,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const guideId = exportsOnly ? "M1-export-mine"
     : noScopedContent && !exportAccessPending ? "M1-no-group" : undefined;
   const refreshWorkbench = () => {
+    void ctx.refreshLiveSource("conversations");
+    void ctx.refreshLiveSource("roster");
     if (todoActive) {
       clearSessionFeedback();
       setTodoRevision(revision => revision + 1);
@@ -887,7 +889,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     else refreshScope();
   };
   const header = <PageHeader pageId="M1" align="summary" guideId={todoActive && !noScopedContent ? undefined : guideId} readOnly={pageReadOnly} title="客服工作台" summary={exportsOnly && !todoActive ? "查看和下载你提交的业绩导出。" : noScopedContent ? "设置负责组后，这里显示组里的客服和客户。" : "先处理客户待办，再核对分配和维护进展。"} actions={<>
-    {(todoActive || exportsOnly || (!noScopedContent && !exportAccessPending)) && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={!!exportsOnly && !todoActive && exportRecordsRefreshing} onClick={refreshWorkbench}>刷新</Button>}
+    {(todoActive || exportsOnly || (!noScopedContent && !exportAccessPending)) && <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.liveSourceRefreshing.conversations || ctx.liveSourceRefreshing.roster || !!exportsOnly && !todoActive && exportRecordsRefreshing} onClick={refreshWorkbench}>刷新</Button>}
     {!statisticsUnavailable && exportDisabledReason && <span className="rd-toolbar-note">{exportDisabledReason}</span>}
     {!statisticsUnavailable && (canOpenExport || exportDisabledReason) && <Button disabledReason={exportDisabledReason} onClick={() => setExportOpen(true)}>导出业绩</Button>}
     {!noScopedContent && (todoActive || scope && !personalHeader) && sessionsReachable && <Button onClick={() => router.push("/service/sessions?tab=pending")}>会话审阅</Button>}
