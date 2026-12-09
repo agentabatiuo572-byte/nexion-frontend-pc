@@ -845,7 +845,8 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-bars-max { position: absolute; top: 2px; right: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-chart-label); font-variant-numeric: tabular-nums; }
 .rd-bars-group { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; gap: 2px; border-top-left-radius: var(--rd-radius-bar); border-top-right-radius: var(--rd-radius-bar); }
 @media (hover: hover) and (pointer: fine) { .rd-bars-group:hover { background: var(--rd-hover); } }
-.rd-bars-bar { flex: 0 1 24px; min-width: 0; border-top-left-radius: var(--rd-radius-bar); border-top-right-radius: var(--rd-radius-bar); background: var(--bar); }
+.rd-bars-bar { flex: 0 1 14px; min-width: 0; border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 1px 1px; --rd-hue: var(--slot); --rd-soft-dir: 0deg; }
+.rd-bars-plot[data-multi] .rd-bars-bar { flex-basis: 12px; }
 .rd-bars-axis { display: flex; gap: 4px; margin-top: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-chart-label); }
 .rd-bars-axis span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; }
 .rd-bars-tip { display: flex; flex-direction: column; gap: 4px; padding: 4px; font-variant-numeric: tabular-nums; }
@@ -1067,17 +1068,18 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-chart-swatch[data-tone] { background: var(--tone); }
 .rd-chart > .rd-chart-legend { margin-bottom: 12px; }
 .rd-segbar-wrap { display: grid; gap: 8px; }
-.rd-segbar { display: flex; gap: 2px; height: 8px; border-radius: var(--rd-radius-bar); overflow: hidden; }
-.rd-segbar span { flex: 1 1 0; min-width: 0; background: var(--slot); }
-.rd-segbar span[data-tone] { background: var(--tone); }
-/* 段能点时（StatusDistributionBar）：条留 12 高，段平时 8，指着、聚焦图例或选中的那段长到 12，不只靠颜色标出来。 */
-.rd-segbar[data-pick] { align-items: center; height: 12px; overflow: visible; border-radius: 0; }
-.rd-segbar[data-pick] span { height: 8px; border-radius: 2px; transition: height .12s; }
-.rd-segbar[data-pick] span:first-child { border-top-left-radius: var(--rd-radius-bar); border-bottom-left-radius: var(--rd-radius-bar); }
-.rd-segbar[data-pick] span:last-child { border-top-right-radius: var(--rd-radius-bar); border-bottom-right-radius: var(--rd-radius-bar); }
+.rd-segbar { display: flex; gap: 2px; height: 6px; border-radius: var(--rd-r-pill); overflow: hidden; }
+.rd-segbar span { flex: 1 1 0; min-width: 4px; border-radius: 2px; --rd-hue: var(--slot); --rd-soft-start: var(--rd-soft-seg-from); }
+.rd-segbar span:first-child { border-radius: var(--rd-r-pill) 2px 2px var(--rd-r-pill); }
+.rd-segbar span:last-child { border-radius: 2px var(--rd-r-pill) var(--rd-r-pill) 2px; }
+.rd-segbar span:only-child { border-radius: var(--rd-r-pill); }
+.rd-segbar span[data-tone] { --rd-hue: var(--tone); --rd-soft-end: var(--rd-soft-to); }
+/* 段能点时（StatusDistributionBar）：条留 10 高，段平时 6，指着、聚焦图例或选中的那段长到 10，不只靠颜色标出来。 */
+.rd-segbar[data-pick] { align-items: center; height: 10px; overflow: visible; border-radius: 0; }
+.rd-segbar[data-pick] span { height: 6px; transition: height .12s; }
 .rd-segbar[data-pick] span[data-clickable] { cursor: pointer; }
-.rd-segbar[data-pick] span:is([data-selected], [data-active]) { height: 12px; }
-@media (hover: hover) and (pointer: fine) { .rd-segbar[data-pick] span[data-clickable]:hover { height: 12px; } }
+.rd-segbar[data-pick] span:is([data-selected], [data-active]) { height: 10px; }
+@media (hover: hover) and (pointer: fine) { .rd-segbar[data-pick] span[data-clickable]:hover { height: 10px; } }
 .rd-chart-frame { padding-left: 72px; }
 .rd-chart-plot { position: relative; }
 .rd-chart-grid { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--rd-chart-grid); }
@@ -1086,7 +1088,8 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-chart-cols { position: absolute; inset: 0; display: flex; }
 .rd-chart-col { flex: 1 1 0; min-width: 0; display: flex; align-items: flex-end; justify-content: center; gap: 2px; padding: 0 1px; }
 .rd-chart-col[data-active] { background: var(--rd-hover); }
-.rd-chart-bar { flex: 0 1 24px; min-width: 0; border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 0 0; background: var(--slot); }
+.rd-chart-bar { flex: 0 1 14px; min-width: 0; border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 1px 1px; --rd-hue: var(--slot); --rd-soft-dir: 0deg; }
+.rd-chart-cols[data-multi] .rd-chart-bar { flex-basis: 12px; }
 .rd-chart-x { display: flex; margin-top: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-chart-label); }
 .rd-chart-x span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; }
 .rd-chart-x[data-spread] { position: relative; height: var(--rd-lh-aux); }
@@ -1237,21 +1240,21 @@ td .rd-flow { margin-bottom: 0; }
 .rd-barlist { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .rd-barlist li { display: grid; grid-template-columns: minmax(0, max-content) minmax(120px, var(--rd-track-w, 320px)) max-content; justify-content: start; align-items: center; gap: 12px; color: var(--rd-text-2); }
 .rd-barlist-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rd-barlist-track { display: block; height: 8px; min-width: 0; }
-.rd-barlist-bar { display: block; height: 8px; border-radius: 0 var(--rd-radius-bar) var(--rd-radius-bar) 0; background: var(--slot); }
+.rd-barlist-track { display: block; height: 4px; min-width: 0; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); overflow: hidden; }
+.rd-barlist-bar { display: block; height: 100%; min-width: 4px; border-radius: var(--rd-r-pill); --rd-hue: var(--slot); }
 .rd-barlist-text { color: var(--rd-text); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
 /* 所有行共用一套列：标题宽度不同时，尺和线的文字仍对齐同一把刻度。 */
 .rd-meter { display: grid; grid-template-columns: minmax(0, max-content) minmax(160px, var(--rd-track-w, 420px)) max-content; justify-content: start; gap: 8px 12px; min-width: 0; }
 .rd-meter-row { display: grid; grid-column: 1 / -1; grid-template-columns: subgrid; align-items: center; }
 .rd-meter-label { min-width: 0; color: var(--rd-text-2); }
-.rd-meter-track { position: relative; display: block; height: 8px; border-radius: var(--rd-radius-bar); background: var(--rd-panel-inner); }
-.rd-meter-bar { position: absolute; top: 0; bottom: 0; left: 0; border-radius: var(--rd-radius-bar); background: var(--tone); }
-.rd-meter-mark { position: absolute; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--tone); }
+.rd-meter-track { position: relative; display: block; height: 5px; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); }
+.rd-meter-bar { position: absolute; top: 0; bottom: 0; left: 0; min-width: 4px; border-radius: var(--rd-r-pill); --rd-hue: var(--tone); }
+.rd-meter-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--tone); }
 .rd-meter-text { color: var(--rd-text); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .rd-inline-meter { display: inline-flex; align-items: center; gap: 8px; }
-.rd-inline-meter-track { display: block; flex: none; width: 56px; height: 6px; overflow: hidden; border-radius: var(--rd-radius-bar); background: var(--rd-panel-inner); }
-.rd-inline-meter-track span { display: block; height: 100%; border-radius: var(--rd-radius-bar); background: var(--tone); }
+.rd-inline-meter-track { display: block; flex: none; width: 56px; height: 4px; overflow: hidden; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); }
+.rd-inline-meter-track span { display: block; height: 100%; border-radius: var(--rd-r-pill); --rd-hue: var(--tone); }
 .rd-inline-meter-text { color: var(--tone); font-variant-numeric: tabular-nums; white-space: nowrap; }  /* 读数是一个短值（0.82、剩 9 分钟），旁边有长文本列时不竖着折 */
 .rd-meter-marks { position: relative; display: block; height: var(--rd-lh-aux); }
 /* 小刻度对准尺上那条线，字跟在刻度右边；靠右端时字放到刻度左边。 */
@@ -1260,14 +1263,16 @@ td .rd-flow { margin-bottom: 0; }
 .rd-meter-marks span[data-edge="end"] { flex-direction: row-reverse; transform: translateX(calc(1px - 100%)); }
 
 .rd-tiers { position: relative; max-width: 560px; padding-top: 24px; min-width: 0; }
-.rd-tiers-marker { position: absolute; top: 0; z-index: 1; width: 2px; height: 38px; margin-left: -1px; border-radius: 1px; background: var(--rd-text); }
+.rd-tiers-marker { position: absolute; top: 0; z-index: 1; width: 2px; height: 34px; margin-left: -1px; }
+.rd-tiers-marker::before { content: ""; position: absolute; inset: 0; border-radius: 1px; background: var(--rd-text); }
 .rd-tiers-marker span { position: absolute; top: -2px; left: 8px; white-space: nowrap; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 500; color: var(--rd-text); }
 .rd-tiers-marker[data-edge="end"] span { left: auto; right: 8px; }
-.rd-tiers-track { display: flex; gap: 2px; height: 10px; }
-.rd-tiers-track span { flex: 1 1 0; background: var(--tone-pill); }
-.rd-tiers-track span:first-child { border-radius: var(--rd-radius-bar) 0 0 var(--rd-radius-bar); }
-.rd-tiers-track span:last-child { border-radius: 0 var(--rd-radius-bar) var(--rd-radius-bar) 0; }
-.rd-tiers-track span[data-current] { background: var(--tone); }
+.rd-tiers-track { display: flex; gap: 2px; height: 6px; }
+.rd-tiers-track span { flex: 1 1 0; border-radius: 2px; background: var(--tone-pill); }
+.rd-tiers-track span:first-child { border-radius: var(--rd-r-pill) 2px 2px var(--rd-r-pill); }
+.rd-tiers-track span:last-child { border-radius: 2px var(--rd-r-pill) var(--rd-r-pill) 2px; }
+.rd-tiers-track span:only-child { border-radius: var(--rd-r-pill); }
+.rd-tiers-track span[data-current] { --rd-hue: var(--tone); --rd-soft-start: var(--rd-soft-seg-from); }
 .rd-tiers-names { display: flex; margin-top: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
 .rd-tiers-names span { flex: 1 1 0; min-width: 0; text-align: center; }
 .rd-tiers-names span[data-current] { color: var(--tone); font-weight: 500; }
@@ -1285,8 +1290,8 @@ td .rd-flow { margin-bottom: 0; }
 /* 等级条：一格一级，选中实色加勾，没选描边。 */
 .rd-levelstrip { container-type: inline-size; display: flex; gap: 4px; width: 100%; max-width: 420px; min-width: 0; }
 .rd-levelstrip-cell { flex: 1 1 0; display: grid; gap: 4px; min-width: 0; }
-.rd-levelstrip-cell > i { display: block; height: 8px; border-radius: 4px; box-shadow: inset 0 0 0 1px var(--rd-control-line); }
-.rd-levelstrip-cell[data-on] > i { background: var(--fill); box-shadow: none; }
+.rd-levelstrip-cell > i { display: block; height: 5px; border-radius: var(--rd-r-pill); box-shadow: inset 0 0 0 1px var(--rd-control-line); }
+.rd-levelstrip-cell[data-on] > i { --rd-hue: var(--fill); --rd-soft-start: var(--rd-soft-seg-from); --rd-soft-end: var(--rd-soft-to-level); box-shadow: none; }
 .rd-levelstrip-text { display: flex; align-items: center; gap: 2px; min-width: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
 .rd-levelstrip-text > svg { flex: none; }
 .rd-levelstrip-cell[data-on] > .rd-levelstrip-text { color: var(--rd-text); font-weight: 500; }
@@ -1294,16 +1299,20 @@ td .rd-flow { margin-bottom: 0; }
 @container (min-width: 340px) { .rd-levelstrip-name { display: inline; } }
 .rd-levelstrip[data-variant="mini"] { container-type: normal; display: inline-flex; gap: 2px; width: auto; vertical-align: middle; }
 .rd-levelstrip[data-variant="mini"] > .rd-levelstrip-cell { flex: none; display: block; width: 12px; }
-.rd-levelstrip[data-variant="mini"] > .rd-levelstrip-cell > i { height: 6px; border-radius: 3px; }
+.rd-levelstrip[data-variant="mini"] > .rd-levelstrip-cell > i { height: 4px; border-radius: var(--rd-r-pill); }
 .rd-levelstrip-skeleton { width: 100%; max-width: 420px; height: 8px; margin-bottom: 22px; border-radius: 4px; }
 .rd-levelstrip-skeleton[data-variant="mini"] { display: inline-block; width: 54px; height: 6px; margin-bottom: 0; vertical-align: middle; }
 
-/* 比例条：主段上色，剩下的是轨道灰，中间 2px 缝；0 不画主段。点状的给「n/6」这种个数。 */
-.rd-ratio { display: flex; gap: 2px; width: 100%; max-width: var(--rd-track-w, 320px); height: 8px; overflow: hidden; border-radius: var(--rd-radius-bar); }
-.rd-ratio > i { flex: 1 1 0; min-width: 2px; }
-.rd-ratio-main { background: var(--fill); }
-.rd-ratio-rest { background: var(--rd-line-strong); }
-.rd-ratio[data-size="compact"] { display: inline-flex; flex: none; width: 64px; height: 6px; vertical-align: middle; }
+/* 比例条：主段弱化淡渐变，剩下的是淡轨道，中间 2px 缝；0 不画主段。点状的给「n/6」这种个数。 */
+.rd-ratio { display: flex; gap: 2px; width: 100%; max-width: var(--rd-track-w, 320px); height: 5px; overflow: hidden; border-radius: var(--rd-r-pill); }
+.rd-ratio > i { flex: 1 1 0; min-width: 2px; border-radius: 2px; }
+.rd-ratio > i:first-child { border-radius: var(--rd-r-pill) 2px 2px var(--rd-r-pill); }
+.rd-ratio > i:last-child { border-radius: 2px var(--rd-r-pill) var(--rd-r-pill) 2px; }
+.rd-ratio > i:only-child { border-radius: var(--rd-r-pill); }
+.rd-ratio-main { min-width: 4px; --rd-hue: var(--fill); }
+.rd-ratio-rest { background: var(--rd-track-soft); }
+.rd-ratio[data-size="compact"] { display: inline-flex; flex: none; width: 64px; height: 4px; vertical-align: middle; }
+.rd-ratio[data-size="compact"] > .rd-ratio-main { min-width: 2px; }
 .rd-ratio-dots { display: inline-flex; gap: 4px; vertical-align: middle; }
 .rd-ratio-dots > i { width: 8px; height: 8px; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--rd-control-line); }
 .rd-ratio-dots > i[data-on] { background: var(--fill); box-shadow: none; }
@@ -1317,10 +1326,10 @@ td .rd-flow { margin-bottom: 0; }
 .rd-scale-plot > i { position: absolute; }
 .rd-scale-axis { left: 0; right: 0; top: 5px; height: 2px; border-radius: 1px; background: var(--rd-chart-axis); }
 .rd-scale-tickmark { top: 7px; bottom: 0; width: 1px; background: var(--rd-chart-axis); }
-.rd-scale-band { top: 2px; box-sizing: border-box; height: 8px; min-width: 4px; border-inline: 2px solid var(--fill); border-radius: 2px; background: color-mix(in srgb, var(--fill) 45%, transparent); }
-.rd-scale-cover { top: 2px; height: 8px; border-radius: 2px 0 0 2px; background: var(--fill); }  /* 值走进区间后，带里已经走过的那一段是实色 */
+.rd-scale-band { top: 3px; box-sizing: border-box; height: 6px; min-width: 4px; border-inline: 2px solid var(--fill); border-radius: 2px; background: color-mix(in srgb, var(--fill) var(--rd-soft-band), transparent); }
+.rd-scale-cover { top: 3px; height: 6px; border-radius: 2px 0 0 2px; --rd-hue: var(--fill); --rd-soft-start: var(--rd-soft-seg-from); }  /* 值走进区间后，带里已经走过的那一段是柔和渐变 */
 .rd-scale-cover[data-full] { border-radius: 2px; }
-.rd-scale-fill { left: 0; top: 5px; height: 2px; border-radius: 1px; background: var(--fill); }
+.rd-scale-fill { left: 0; top: 5px; height: 2px; border-radius: 1px; --rd-hue: var(--fill); }
 .rd-scale-target { top: 0; bottom: 0; width: 2px; border-radius: 1px; background: var(--fill); }
 .rd-scale-dot { top: 1px; width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--fill); box-shadow: 0 0 0 2px var(--rd-gfx-surface, var(--rd-panel)); }
 /* 带细线（fill）的值是 0 时线没有长度：点画成空心，一眼看出还没有数。 */
@@ -1339,11 +1348,11 @@ td .rd-flow { margin-bottom: 0; }
 .rd-scale[data-bands] { max-width: var(--rd-track-w, 560px); }
 .rd-scale-names { position: relative; display: block; height: var(--rd-lh-aux); margin-bottom: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 500; color: var(--rd-text-2); }
 .rd-scale-names > span { position: absolute; transform: translateX(-50%); white-space: nowrap; }
-.rd-scale-segs { position: relative; display: block; height: 8px; }
-.rd-scale-segs > i { position: absolute; top: 0; bottom: 0; background: var(--fill); }
-.rd-scale-segs > i:first-child { border-radius: var(--rd-radius-bar) 0 0 var(--rd-radius-bar); }
-.rd-scale-segs > i:last-child:not([data-open]) { border-radius: 0 var(--rd-radius-bar) var(--rd-radius-bar) 0; }
-.rd-scale-segs > i[data-open] { clip-path: polygon(0 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 0 100%); }
+.rd-scale-segs { position: relative; display: block; height: 6px; }
+.rd-scale-segs > i { position: absolute; top: 0; bottom: 0; border-radius: 2px; --rd-hue: var(--fill); --rd-soft-start: var(--rd-soft-seg-from); --rd-soft-end: var(--rd-soft-to-level); }
+.rd-scale-segs > i:first-child { border-radius: var(--rd-r-pill) 2px 2px var(--rd-r-pill); }
+.rd-scale-segs > i:last-child:not([data-open]) { border-radius: 2px var(--rd-r-pill) var(--rd-r-pill) 2px; }
+.rd-scale-segs > i[data-open] { border-radius: 2px 0 0 2px; clip-path: polygon(0 0, calc(100% - 5px) 0, 100% 50%, calc(100% - 5px) 100%, 0 100%); }
 .rd-scale[data-bands] > .rd-scale-ticks { --rd-scale-lead: 6px; }
 .rd-scale[data-bands] > .rd-scale-ticks > i { height: 4px; }
 .rd-scale[data-bands] > .rd-scale-ticks > i[data-row="1"] { height: calc(4px + var(--rd-lh-aux)); }
@@ -1386,12 +1395,52 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-stepbar-value[data-zero] { color: var(--rd-text-3); }
 .rd-stepbar-unit { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 400; color: var(--rd-text-3); }
 .rd-stepbar-secondary { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); font-variant-numeric: tabular-nums; }
-.rd-stepbar-col { flex: none; display: flex; align-items: flex-end; width: 24px; height: 72px; }
-.rd-stepbar-col > i { display: block; width: 100%; border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 0 0; background: var(--fill); }
+.rd-stepbar-col { flex: none; display: flex; align-items: flex-end; width: 14px; height: 72px; }
+.rd-stepbar-col > i { display: block; width: 100%; border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 1px 1px; --rd-hue: var(--fill); --rd-soft-dir: 0deg; --rd-soft-end: var(--rd-soft-to-level); }
 .rd-stepbar-actions { display: flex; flex-wrap: wrap; gap: 8px; min-width: 0; }
 @container stepbar (max-width: 1099px) { .rd-stepbar[data-long] .rd-stepbar-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container stepbar (max-width: 879px) { .rd-stepbar-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 @container stepbar (max-width: 519px) { .rd-stepbar .rd-stepbar-list { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ── 共用条与柱统一弱化规则（对齐 home-folds.html 4 条规则；轴线、刻度、阈值线、读数点、图例色点均不进此规则） ──
+   规则 1：background-color 取末端色（色相 --rd-soft-end 叠 --rd-surface，满足 ≥3:1 并供 H6 读数），background-image 叠起点到末端线性渐变
+   规则 2：分段条、告警填充（warn/danger）、当前档、已覆盖区间、分界色带与离散等级格改用 --rd-soft-seg-from
+   规则 3：横条 90deg 左淡右深；柱图 0deg 底淡顶深
+   规则 4：多柱图悬停在有数值的列时，非选中列末端降为 --rd-soft-mute；悬停在全 0 列时不降 */
+:is(.rd-bars-bar, .rd-chart-bar, .rd-barlist-bar, .rd-segbar > span)[data-slot="3"] { --rd-soft-end: var(--rd-soft-to-chart-3); }
+:is(.rd-bars-bar, .rd-chart-bar, .rd-barlist-bar, .rd-segbar > span)[data-slot="other"] { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
+.rd-ratio[data-fill="role-3"] > .rd-ratio-main,
+.rd-scale[data-fill="role-3"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-soft-end: var(--rd-soft-to-chart-3); }
+.rd-ratio[data-fill="role-other"] > .rd-ratio-main,
+.rd-scale[data-fill="role-other"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-hue: var(--rd-soft-other); --rd-soft-end: var(--rd-soft-to-other); }
+.rd-ratio[data-fill^="level-"] > .rd-ratio-main,
+.rd-scale[data-fill^="level-"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-soft-end: var(--rd-soft-to-level); }
+.rd-meter-bar:is([data-tone="warn"], [data-tone="danger"]),
+.rd-inline-meter:is([data-tone="warn"], [data-tone="danger"]) .rd-inline-meter-track > span,
+.rd-ratio:is([data-fill="warn"], [data-fill="danger"]) > .rd-ratio-main,
+.rd-scale:is([data-fill="warn"], [data-fill="danger"]) .rd-scale-fill { --rd-soft-start: var(--rd-soft-seg-from); }
+.rd-bars-plot:has(> .rd-bars-group:hover > .rd-bars-bar) > .rd-bars-group:not(:hover) > .rd-bars-bar,
+.rd-chart-cols:has(> .rd-chart-col[data-active][data-has-value]) > .rd-chart-col:not([data-active]) > .rd-chart-bar { --rd-soft-end: var(--rd-soft-mute); }
+:is(
+  .rd-bars-bar,
+  .rd-chart-bar,
+  .rd-barlist-bar,
+  .rd-segbar > span,
+  .rd-meter-bar,
+  .rd-inline-meter-track > span,
+  .rd-tiers-track > span[data-current],
+  .rd-ratio-main,
+  .rd-scale-fill,
+  .rd-scale-cover,
+  .rd-scale-segs > i,
+  .rd-levelstrip-cell[data-on] > i,
+  .rd-stepbar-col > i
+) {
+  --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start, var(--rd-soft-from)), var(--rd-gfx-surface, var(--rd-surface)));
+  --rd-soft-b: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface));
+  background-color: var(--rd-soft-b);
+  background-image: linear-gradient(var(--rd-soft-dir, 90deg), var(--rd-soft-a), var(--rd-soft-b));
+}
 
 /* 配置页（CP-87、CP-88、CP-91、CP-54）：配置项一行一项、一行高，名称和提示图标在左，当前值和动作在右；说明都在气泡里（DP-06）；分组导航和页级状态放在内容旁边。 */
 /* 列由列表定，行用 subgrid 跟着：名称列取这一组最长的名称，最宽 280（再长在 280 里折行），值左对齐成一列紧跟名称，动作贴右边线（VS-65、亲密性：空白不是宽度分配剩下的） */

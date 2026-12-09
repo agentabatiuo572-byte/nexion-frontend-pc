@@ -141,9 +141,9 @@ export function ColumnChart({ label, data, series, format, axisFormat = format, 
       <div className="rd-chart-frame" role="img" aria-label={label}>
         <div className="rd-chart-plot" style={{ height }} onMouseLeave={() => setActive(null)}>
           <Ticks ticks={[{ value: 0, ratio: 0 }, { value: top / 2, ratio: 0.5 }, { value: top, ratio: 1 }]} format={axisFormat} />
-          <div className="rd-chart-cols">
+          <div className="rd-chart-cols" data-multi={series.length > 1 ? "" : undefined}>
             {data.map((row, index) => (
-              <div key={row.key} className="rd-chart-col" data-active={active === index ? "" : undefined} onMouseEnter={() => setActive(index)}>
+              <div key={row.key} className="rd-chart-col" data-active={active === index ? "" : undefined} data-has-value={row.values.some((v) => v > 0) ? "" : undefined} onMouseEnter={() => setActive(index)}>
                 {row.values.map((value, valueIndex) => (
                   <span key={series[valueIndex].label} className="rd-chart-bar" data-slot={series[valueIndex].slot} style={{ height: `${top > 0 ? value / top * 100 : 0}%` }} />
                 ))}

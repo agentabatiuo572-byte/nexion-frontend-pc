@@ -39,7 +39,7 @@ export function Bars({ label, series, rows, format, height = 120 }: {
         </div>
       )}
       <Tooltip.Provider delayDuration={0}>
-        <div className="rd-bars-plot" style={{ "--rd-bars-h": `${height}px` } as CSSProperties} aria-hidden>
+        <div className="rd-bars-plot" data-multi={series.length > 1 ? "" : undefined} style={{ "--rd-bars-h": `${height}px` } as CSSProperties} aria-hidden>
           <span className="rd-bars-top" />
           <span className="rd-bars-max">{format(max)}</span>
           {rows.map((row) => (
@@ -47,7 +47,7 @@ export function Bars({ label, series, rows, format, height = 120 }: {
               <Tooltip.Trigger asChild>
                 <div className="rd-bars-group">
                   {series.map((item, index) => row.values[index] > 0 && (
-                    <span key={item.name} className="rd-bars-bar" style={{ ...barColor(item.slot), height: `${(row.values[index] / max) * 100}%` }} />
+                    <span key={item.name} className="rd-bars-bar" data-slot={item.slot} style={{ ...barColor(item.slot), height: `${(row.values[index] / max) * 100}%` }} />
                   ))}
                 </div>
               </Tooltip.Trigger>

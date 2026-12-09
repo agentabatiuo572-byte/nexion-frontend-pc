@@ -100,8 +100,8 @@
 .b3-page .b3-channels .rd-barlist { grid-template-columns: max-content minmax(64px, 1fr) max-content; column-gap: var(--rd-space-3); }
 .b3-page .b3-channels .rd-barlist li { grid-column: 1 / -1; grid-template-columns: subgrid; }
 .b3-page .b3-channels .rd-barlist-label { overflow: visible; text-overflow: clip; white-space: nowrap; }
-.b3-page .b3-channels .rd-barlist-track { background: var(--rd-rail-bg); border-radius: var(--rd-r-pill); overflow: hidden; }
-.b3-page .b3-channels .rd-barlist-bar { background: var(--rd-emerald-bar); border-radius: var(--rd-r-pill); min-width: 4px; }
+.b3-page .b3-channels .rd-barlist-track { background: var(--rd-surface); }
+.b3-page .b3-channels .rd-barlist-bar { --rd-hue: var(--rd-emerald-bar); --rd-soft-end: var(--rd-soft-to); }
 
 /* 单结论与部分受保护文字列表（B3-03/04、B3-V07） */
 .b3-page .b3-single-note { margin: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink-2); }

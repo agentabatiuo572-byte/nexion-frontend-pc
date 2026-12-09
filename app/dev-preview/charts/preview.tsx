@@ -1,0 +1,815 @@
+"use client";
+
+/**
+ * 全站共用进度条与柱状图弱化样张页（/dev-preview/charts）。
+ * 只在开发环境出现（page.tsx 在生产 notFound，外壳在 shell-switch.tsx 只对开发环境放行）。
+ * 网址参数：state=core|edge，theme=light|dark。
+ */
+import { useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
+import {
+  BarList,
+  Bars,
+  ColumnChart,
+  InlineMeter,
+  LevelStrip,
+  PageHeader,
+  Panel,
+  RatioBar,
+  RdPage,
+  ScaleBar,
+  SegmentBar,
+  Segments,
+  StatusDistributionBar,
+  StepBar,
+  ThresholdMeter,
+  TierBand,
+  type Level,
+} from "@/app/components/rd";
+import { Sidebar } from "@/app/components/shell/sidebar";
+import { TopBar } from "@/app/components/shell/topbar";
+import { CONSOLE_NAV } from "@/lib/nav/console-nav";
+import "@/app/_console/overview/funnel/funnel.css";
+import "@/app/_console/overview/rhythm/rhythm.css";
+import "@/app/components/domain-views/c7/detail-tabs/rank.css";
+import "@/app/components/domain-views/e-domain.css";
+import "./preview.css";
+
+const STATES = ["core", "edge"] as const;
+type StateName = (typeof STATES)[number];
+
+const E1_LEVELS: readonly Level[] = [
+  { key: "L1", label: "L1", name: "初级" },
+  { key: "L2", label: "L2", name: "中级" },
+  { key: "L3", label: "L3", name: "高级" },
+  { key: "L4", label: "L4", name: "旗舰" },
+];
+
+const V_LEVELS: readonly Level[] = [
+  { key: "V1", label: "V1" },
+  { key: "V2", label: "V2" },
+  { key: "V3", label: "V3" },
+  { key: "V4", label: "V4" },
+  { key: "V5", label: "V5" },
+];
+
+const SAFETY_TIERS = [
+  { key: "DANGER", label: "危险", tone: "danger" as const, from: 0, to: 7 },
+  { key: "ALERT", label: "告警", tone: "warn" as const, from: 7, to: 15 },
+  { key: "WATCH", label: "警戒", tone: "warn" as const, from: 15, to: 30 },
+  { key: "NORMAL", label: "正常", tone: "ok" as const, from: 30, to: 365 },
+];
+
+const fmtUsdt = (n: number) => `${n.toLocaleString("en-US")} USDT`;
+const fmtCount = (n: number) => `${n.toLocaleString("en-US")} 次`;
+const fmtPeople = (n: number) => `${n.toLocaleString("en-US")} 人`;
+const fmtShortK = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}K` : String(n));
+
+export function ChartsPreview() {
+  const query = useSearchParams();
+  const requestedState = query.get("state") ?? "";
+  const urlState: StateName = (STATES as readonly string[]).includes(requestedState) ? (requestedState as StateName) : "core";
+  const urlTheme = query.get("theme");
+  const [state, setState] = useState<StateName>(urlState);
+
+  useEffect(() => { setState(urlState); }, [urlState]);
+  useEffect(() => {
+    if (urlTheme === "light" || urlTheme === "dark") {
+      document.documentElement.setAttribute("data-theme", urlTheme);
+    }
+  }, [urlTheme]);
+
+  const switchState = (next: StateName) => {
+    setState(next);
+    const params = new URLSearchParams(window.location.search);
+    params.set("state", next);
+    window.history.replaceState(null, "", `?${params.toString()}`);
+  };
+
+  return (
+    <div
+      className="grid min-h-screen w-full"
+      style={{ gridTemplateColumns: "var(--admin-sidebar-w) minmax(0, 1fr)", gridTemplateRows: "var(--admin-topbar-h) minmax(0, 1fr)", background: "var(--rd-bg)" }}
+    >
+      <div style={{ gridColumn: 1, gridRow: "1 / span 2", minWidth: 0 }}>
+        <Sidebar role="superadmin" domains={CONSOLE_NAV} collapsed={false} expanded={["B"]} servicePending={15} />
+      </div>
+      <div style={{ gridColumn: 2, gridRow: 1, minWidth: 0 }}>
+        <TopBar role="superadmin" operator="运营-林晓" domains={CONSOLE_NAV} authorities={[]} servicePending={15} />
+      </div>
+      <main style={{ gridColumn: 2, gridRow: 2, minWidth: 0, padding: "var(--admin-gutter)" }}>
+        <div className="content-shell">
+          <RdPage>
+            <PageHeader
+              title="共用图表与进度条样张"
+              summary={state === "core"
+                ? "常规主态：11 个共用组件与 4 处页面覆写（浅色/深色淡渐变、细轨道、多色相与选中态）"
+                : "边界与告警态：超红线、警戒危险、零值空心点、极小非零段、单类收口与非选中降色"}
+              actions={(
+                <Segments
+                  label="样张状态"
+                  value={state}
+                  onChange={switchState}
+                  items={[
+                    { value: "core", label: "常规与多色相" },
+                    { value: "edge", label: "告警与边界态" },
+                  ]}
+                />
+              )}
+            />
+            {state === "core" ? <CoreSpecimens /> : <EdgeSpecimens />}
+          </RdPage>
+        </div>
+      </main>
+    </div>
+  );
+}
+
+function CoreSpecimens() {
+  const [e5Selected, setE5Selected] = useState<string | null>("running");
+  const [b5Selected, setB5Selected] = useState<string | null>("p0");
+
+  return (
+    <div className="cp-grid">
+      {/* 1. Bars */}
+      <Panel title="Bars · 按日柱图" sub="单系列 14px / 双系列 12px · 悬停非选中列降色">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>未来 7 天到期（slot 1 金）</b><span>B0 折叠用法</span></div>
+            <Bars
+              label="未来 7 天每天到期金额"
+              height={96}
+              series={[{ name: "到期应付", slot: 1 }]}
+              rows={[
+                { label: "12-08", values: [12400] },
+                { label: "12-09", values: [8600] },
+                { label: "12-10", values: [19200] },
+                { label: "12-11", values: [23100] },
+                { label: "12-12", values: [6400] },
+                { label: "12-13", values: [15800] },
+                { label: "12-14", values: [9300] },
+              ]}
+              format={fmtUsdt}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>近 7 天流入与流出（slot 2 青 / slot 4 品红）</b><span>双系列 12px</span></div>
+            <Bars
+              label="近 7 天流入与流出"
+              height={96}
+              series={[{ name: "流入", slot: 2 }, { name: "流出", slot: 4 }]}
+              rows={[
+                { label: "12-01", values: [162050, 101870] },
+                { label: "12-02", values: [98640, 131200] },
+                { label: "12-03", values: [241300, 88150] },
+                { label: "12-04", values: [120480, 139900] },
+                { label: "12-05", values: [176210, 104600] },
+                { label: "12-06", values: [205330, 112480] },
+                { label: "12-07", values: [146930, 79102] },
+              ]}
+              format={fmtUsdt}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 2. ColumnChart */}
+      <Panel title="ColumnChart · 单组与并排柱" sub="覆盖 slot 1/2/3/4/other · 悬停看逐值">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>每日风险信号（slot 3 紫 · 14px）</b><span>B5 / H5 / L2 用法</span></div>
+            <ColumnChart
+              label="每日风险信号"
+              height={120}
+              series={[{ label: "风险信号", slot: 3 }]}
+              data={[
+                { key: "12-01", tick: "12-01", values: [18] },
+                { key: "12-02", tick: "12-02", values: [29] },
+                { key: "12-03", tick: "12-03", values: [14] },
+                { key: "12-04", tick: "12-04", values: [42] },
+                { key: "12-05", tick: "12-05", values: [26] },
+                { key: "12-06", tick: "12-06", values: [33] },
+                { key: "12-07", tick: "12-07", values: [21] },
+              ]}
+              format={fmtCount}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>修改前后对比（slot other 灰 / slot 4 品红 · 12px）</b><span>F2 / D3 / L6 用法</span></div>
+            <ColumnChart
+              label="各档比例现在与改后"
+              height={120}
+              series={[{ label: "现在", slot: "other" }, { label: "改后", slot: 4 }]}
+              data={[
+                { key: "L1", tick: "L1", values: [12, 10] },
+                { key: "L2", tick: "L2", values: [8, 9] },
+                { key: "L3", tick: "L3", values: [6, 7] },
+                { key: "L4", tick: "L4", values: [4, 5] },
+                { key: "L5", tick: "L5", values: [3, 4] },
+                { key: "L6", tick: "L6", values: [2, 2] },
+              ]}
+              format={(n) => `${n}%`}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 3. BarList */}
+      <Panel title="BarList · 排序横条" sub="8→4px · 淡轨道 + 左淡右深渐变 · 含 B3 覆写">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>应付款分项（slot 1 金）与角色分布（slot 3 紫）</b><span>L3 / A6 / J2 / K4 用法</span></div>
+            <BarList
+              label="应付款主要类别"
+              slot={1}
+              rows={[
+                { key: "avail", label: "可提现余额", value: 312480, text: "312,480 USDT" },
+                { key: "lock", label: "UVT 锁仓到期应付", value: 148210, text: "148,210 USDT" },
+                { key: "stake", label: "USDT 质押锁定", value: 96305, text: "96,305 USDT" },
+              ]}
+            />
+            <BarList
+              label="风控命中来源"
+              slot={3}
+              rows={[
+                { key: "dev", label: "同设备多账号", value: 84, text: "84 次" },
+                { key: "ip", label: "高频注册段", value: 52, text: "52 次" },
+                { key: "addr", label: "关联提现地址", value: 29, text: "29 次" },
+              ]}
+            />
+            <BarList
+              label="历史归档占比"
+              slot="other"
+              rows={[
+                { key: "arc1", label: "常规巡检归档", value: 140, text: "140 条" },
+                { key: "arc2", label: "人工备注归档", value: 64, text: "64 条" },
+              ]}
+            />
+          </div>
+          <div className="cp-case b3-page">
+            <div className="cp-cap"><b>B3 首购渠道覆写（.b3-bay.b3-channels · 翠绿）</b><span>funnel.css 跟随新规则</span></div>
+            <div className="b3-bay b3-channels">
+              <BarList
+                label="首购渠道占比"
+                slot={2}
+                max={100}
+                rows={[
+                  { key: "trc", label: "TRC20 链上充值", value: 54.6, text: "54.6% · 1,192 人" },
+                  { key: "bank", label: "银行卡支付", value: 31.2, text: "31.2% · 681 人" },
+                  { key: "bep", label: "BEP20 链上充值", value: 14.2, text: "14.2% · 310 人" },
+                ]}
+              />
+            </div>
+          </div>
+        </div>
+      </Panel>
+
+      {/* 4. SegmentBar & StatusDistributionBar */}
+      <Panel title="SegmentBar · StatusDistributionBar" sub="8→6px / 选中 12→10px · 规则 2 分段渐变">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>SegmentBar · 五类事件概率（slot 1/2/3/4/other）</b><span>I2 / H4 / E3 用法</span></div>
+            <SegmentBar
+              label="事件概率构成"
+              segments={[
+                { key: "a", label: "收益加成", value: 34, slot: 1, text: "收益加成 34%" },
+                { key: "b", label: "算力双倍", value: 26, slot: 2, text: "算力双倍 26%" },
+                { key: "c", label: "邀请翻倍", value: 18, slot: 3, text: "邀请翻倍 18%" },
+                { key: "d", label: "手续费券", value: 13, slot: 4, text: "手续费券 13%" },
+                { key: "e", label: "常规奖励", value: 9, slot: "other", text: "常规奖励 9%" },
+              ]}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>StatusDistributionBar · 商城设备状态（可点选中）</b><span>E5 用法 · ok/neutral/done/other</span></div>
+            <StatusDistributionBar
+              label="商城设备状态分布"
+              selectedKey={e5Selected}
+              segments={[
+                { key: "running", label: "运行中", value: 1842, text: "1,842 台", tone: "ok", onSelect: () => setE5Selected(e5Selected === "running" ? null : "running") },
+                { key: "waiting", label: "等待启动", value: 416, text: "416 台", tone: "neutral", onSelect: () => setE5Selected(e5Selected === "waiting" ? null : "waiting") },
+                { key: "stopped", label: "已停用", value: 228, text: "228 台", tone: "done", onSelect: () => setE5Selected(e5Selected === "stopped" ? null : "stopped") },
+                { key: "other", label: "其他", value: 134, text: "134 台", tone: "role-other", onSelect: () => setE5Selected(e5Selected === "other" ? null : "other") },
+              ]}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>StatusDistributionBar · 风险级别 P0–P3（状态色）</b><span>B5 / A4 / K3 用法</span></div>
+            <StatusDistributionBar
+              label="风险提醒级别分布"
+              selectedKey={b5Selected}
+              segments={[
+                { key: "p0", label: "P0 紧急", value: 6, text: "6 条", tone: "danger", onSelect: () => setB5Selected(b5Selected === "p0" ? null : "p0") },
+                { key: "p1", label: "P1 重要", value: 19, text: "19 条", tone: "warn", onSelect: () => setB5Selected(b5Selected === "p1" ? null : "p1") },
+                { key: "p2", label: "P2 跟踪", value: 42, text: "42 条", tone: "progress", onSelect: () => setB5Selected(b5Selected === "p2" ? null : "p2") },
+                { key: "p3", label: "P3 已阅", value: 68, text: "68 条", tone: "done", onSelect: () => setB5Selected(b5Selected === "p3" ? null : "p3") },
+              ]}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 5. ThresholdMeter & InlineMeter */}
+      <Panel title="ThresholdMeter · InlineMeter" sub="8→5px / 6→4px · 阈值线与状态文字保持实色">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>兑付覆盖率（正常达标 ok）</b><span>B1 / L3 / J1 用法</span></div>
+            <ThresholdMeter
+              label="兑付覆盖率与红线、健康线"
+              rows={[{ key: "cov", label: "当前覆盖率", value: 186.4, text: "186.4%", tone: "ok" }]}
+              marks={[
+                { key: "red", text: "红线 120%", value: 120, tone: "danger" },
+                { key: "ok", text: "健康线 150%", value: 150, tone: "ok" },
+              ]}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>提现压力（安全区间 ok）</b><span>B5 / L1 用法</span></div>
+            <ThresholdMeter
+              label="提现压力与提醒线、红线"
+              rows={[{ key: "br", label: "24h 提现压力", value: 14.2, text: "14.2%", tone: "ok" }]}
+              marks={[
+                { key: "warn", text: "提醒线 20%", value: 20, tone: "warn" },
+                { key: "red", text: "红线 40%", value: 40, tone: "danger" },
+              ]}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>InlineMeter · 表格内短尺（56×4px）</b><span>C2 / I5 / K1 用法</span></div>
+            <ul className="cp-inline-list">
+              <li><span>冷却剩余（C2）</span><InlineMeter value={0.65} text="剩 19 分钟" tone="progress" /></li>
+              <li><span>条款确认（I5）</span><InlineMeter value={0.88} text="88.0%" tone="ok" /></li>
+              <li><span>关联强度中（K1）</span><InlineMeter value={0.58} text="0.58" tone="warn" /></li>
+              <li><span>关联强度高（K1）</span><InlineMeter value={0.86} text="0.86" tone="danger" /></li>
+            </ul>
+          </div>
+        </div>
+      </Panel>
+
+      {/* 6. TierBand */}
+      <Panel title="TierBand · 资金安全档位带" sub="10→6px · 当前档规则 2 渐变 · 指针与标签不变">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>资金安全等级 · 当前在「正常」档</b><span>D3 用法 · 指针 2px 实色</span></div>
+            <TierBand
+              label="资金安全等级"
+              tiers={SAFETY_TIERS}
+              current="NORMAL"
+              value={267}
+              valueText="可覆盖 267 天"
+              boundText={(n) => (n === 365 ? "1 年" : `${n} 天`)}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>ColumnChart · 产出走势（slot 1 金 / slot 2 青 · 12px）</b><span>L4 / D3 用法</span></div>
+            <ColumnChart
+              label="每日产出与结算"
+              height={110}
+              series={[{ label: "产出 USDT", slot: 1 }, { label: "到账笔数", slot: 2 }]}
+              data={[
+                { key: "d1", tick: "周一", values: [3400, 2900] },
+                { key: "d2", tick: "周二", values: [4100, 3600] },
+                { key: "d3", tick: "周三", values: [3850, 3200] },
+                { key: "d4", tick: "周四", values: [4600, 4150] },
+                { key: "d5", tick: "周五", values: [4320, 3980] },
+              ]}
+              format={fmtUsdt}
+              axisFormat={fmtShortK}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 7. RatioBar */}
+      <Panel title="RatioBar · 比例条" sub="8→5px / compact 6→4px · 淡轨道 · 含 B4 覆写">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>全色相对照（role-1/2/3/4/other + 状态色）</b><span>E1 / F2 / G1 / H4 / I6 / K4 用法</span></div>
+            <ul className="cp-ratio-list">
+              <li><span>锁定本金（金）</span><RatioBar quiet label="锁定本金" value={72} total={100} valueText="72%" tone="role-1" /><span className="cp-ratio-val">72.0%</span></li>
+              <li><span>启用任务（青）</span><RatioBar quiet label="启用任务" value={14} total={20} valueText="14/20" tone="role-2" /><span className="cp-ratio-val">14 / 20</span></li>
+              <li><span>实验分流（紫）</span><RatioBar quiet label="实验分流" value={45} total={100} valueText="45%" tone="role-3" /><span className="cp-ratio-val">45.0%</span></li>
+              <li><span>规则权重（品红）</span><RatioBar quiet label="规则权重" value={38} total={100} valueText="38%" tone="role-4" /><span className="cp-ratio-val">38.0%</span></li>
+              <li><span>其他占比（灰）</span><RatioBar quiet label="其他占比" value={24} total={100} valueText="24%" tone="role-other" /><span className="cp-ratio-val">24.0%</span></li>
+              <li><span>语种可上线（绿）</span><RatioBar quiet label="语种可上线" value={8} total={9} valueText="8/9" tone="ok" /><span className="cp-ratio-val">8 / 9</span></li>
+              <li><span>任务计时（蓝）</span><RatioBar quiet compact label="任务耗时" value={28} total={45} valueText="28/45 分钟" tone="progress" /><span className="cp-ratio-val">28 / 45 分</span></li>
+            </ul>
+          </div>
+          <div className="cp-case rhythmpage cp-override-bay">
+            <div className="cp-cap"><b>B4 用户阶段分布覆写（.b4-dist-bay）</b><span>rhythm.css 翠绿 / 区间外灰</span></div>
+            <div className="b4-dist-bay">
+              <ul className="rd-barlist b4-bars">
+                <li>
+                  <span className="rd-barlist-label"><span className="b4-bar-name"><b>P1</b><span>第 1–3 月</span></span></span>
+                  <span className="b4-track"><RatioBar quiet label="P1 占比" value={6120} total={10000} valueText="6,120 人" tone="role-3" /></span>
+                  <span className="rd-barlist-text"><span>6,120 人</span><span className="b4-share">61.2%</span></span>
+                </li>
+                <li data-out="">
+                  <span className="rd-barlist-label"><span className="b4-bar-name"><b>P2</b><span>尚未进入</span></span></span>
+                  <span className="b4-track"><RatioBar quiet label="P2 占比" value={1480} total={10000} valueText="1,480 人" tone="role-other" /></span>
+                  <span className="rd-barlist-text"><span>1,480 人</span><span className="b4-share">14.8%</span></span>
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </Panel>
+
+      {/* 8. ScaleBar */}
+      <Panel title="ScaleBar · 刻度条与分界色带" sub="区间/色带 8→6px · 轴、刻度、目标线、值点不变">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>已到账对预估区间（2px 渐变填充 + 6px 区间带）</b><span>E5 用法 · role-2</span></div>
+            <div className="cp-scale-row">
+              <ScaleBar
+                quiet
+                label="本月已到账与预估区间"
+                valueText="已到账 442 USDT，预估 405 到 495 USDT"
+                max={495}
+                value={442}
+                fill
+                range={{ low: 405, high: 495 }}
+                tone="role-2"
+                ticks={[{ value: 0, text: "0" }, { value: 405, text: "405" }, { value: 495, text: "495" }]}
+              />
+              <span className="cp-scale-val">442 USDT</span>
+            </div>
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>月收益目标与波动范围（中性色带 + 2px 目标线）</b><span>E1 用法 · neutral</span></div>
+            <div className="cp-scale-row">
+              <ScaleBar
+                quiet
+                label="月收益目标范围"
+                valueText="目标 450 USDT，范围 405 到 495"
+                max={540}
+                target={450}
+                range={{ low: 405, high: 495 }}
+                tone="neutral"
+                ticks={[{ value: 0, text: "0" }, { value: 405, text: "405" }, { value: 495, text: "495" }, { value: 540, text: "540" }]}
+              />
+              <span className="cp-scale-val">目标 450</span>
+            </div>
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>五档算力分界（bands 6px · 金阶 5 档 + 开放箭头）</b><span>E6 / E3 用法</span></div>
+            <ScaleBar
+              quiet
+              label="算力五档分界"
+              valueText="T1 低于 1.2，T2 到 2.5，T3 到 4.8，T4 到 8，T5 及以上"
+              max={8}
+              bands={{
+                labels: ["T1", "T2", "T3", "T4", "T5"],
+                openEnd: true,
+                marks: [{ value: 1.2, text: "1.2" }, { value: 2.5, text: "2.5" }, { value: 4.8, text: "4.8" }, { value: 8, text: "8" }],
+              }}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>平均任务时长（2px 轴 + 10px 实心读数点）</b><span>E2 用法 · role-2</span></div>
+            <div className="cp-scale-row">
+              <ScaleBar quiet label="平均时长" valueText="75 分钟，上限 120 分钟" max={120} value={75} tone="role-2" ticks={[{ value: 0, text: "0" }, { value: 60, text: "60" }, { value: 120, text: "120" }]} />
+              <span className="cp-scale-val">75.0 分钟</span>
+            </div>
+          </div>
+          <div className="cp-case rhythmpage">
+            <div className="cp-cap"><b>B4 阶段进度覆写（.b4-stage-strip · 翠绿）</b><span>rhythm.css 跟随新规则</span></div>
+            <dl className="b4-stage-strip">
+              <div>
+                <dt>当前阶段进度</dt>
+                <dd>
+                  <ScaleBar quiet label="阶段进度" valueText="阶段进度 64%" max={100} value={64} fill tone="role-3" ticks={[{ value: 0, text: "0%" }, { value: 100, text: "100%" }]} />
+                </dd>
+              </div>
+              <div>
+                <dt>下一个阶段</dt>
+                <dd>
+                  <strong className="b4-next-val">P2 成长阶段</strong>
+                  <span className="b4-muted">第 4–6 月进入</span>
+                </dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </Panel>
+
+      {/* 9. LevelStrip */}
+      <Panel title="LevelStrip · 等级条" sub="8→5px / mini 6→4px · 选中格渐变 · 勾号与描边不变" className="cp-span-2">
+        <div className="cp-grid">
+          <div className="cp-case">
+            <div className="cp-cap"><b>默认样式（描边未选 + 4 档金阶选中）</b><span>共享默认</span></div>
+            <LevelStrip label="任务等级" levels={E1_LEVELS} selectedKeys={["L1", "L2", "L3"]} />
+            <div className="cp-mini-row">
+              <span className="cp-mini-item"><span>E2 迷你格（12×4px）：</span><LevelStrip variant="mini" quiet label="L3 档" levels={E1_LEVELS} selectedKeys={["L3"]} /></span>
+              <span className="cp-mini-item"><span>五档迷你格：</span><LevelStrip variant="mini" quiet label="V4 档" levels={V_LEVELS} selectedKeys={["V1", "V2", "V3", "V4"]} /></span>
+            </div>
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>E1 卡片覆写（.e1-product-levels · 淡轨道未选）</b><span>e-domain.css 替换 --rd-line-strong</span></div>
+            <div className="e1-product-levels">
+              <LevelStrip label="商品任务等级" levels={E1_LEVELS} selectedKeys={["L2", "L3"]} />
+            </div>
+          </div>
+          <div className="cp-case cp-span-2">
+            <div className="cp-cap"><b>C7 机器人团队等级覆写（.c7-rank-body · 角色三紫 chart-3）</b><span>rank.css 深色末端 100% 保对比</span></div>
+            <div className="c7-rank-body">
+              <LevelStrip quiet label="团队等级" levels={V_LEVELS} selectedKeys={["V1", "V2", "V3"]} />
+              <dl className="c7-rank-kv">
+                <div><dt>当前等级</dt><dd><strong className="c7-rank-now">V3</strong></dd></div>
+                <div><dt>评估来源</dt><dd>自动评估</dd></div>
+              </dl>
+            </div>
+          </div>
+        </div>
+      </Panel>
+
+      {/* 10. StepBar */}
+      <Panel title="StepBar · 五档阶梯柱" sub="柱宽 24→14px · 0deg 底淡顶深金阶渐变 · 零轴与标记框不变" className="cp-span-2">
+        <StepBar
+          label="手机五档日收益"
+          unit="USDT/天"
+          items={[
+            { key: "T1", label: "T1", name: "入门档", value: 0.12, valueText: "0.12", secondary: "4.0 UVT/天" },
+            { key: "T2", label: "T2", name: "基础档", value: 0.24, valueText: "0.24", secondary: "8.0 UVT/天" },
+            { key: "T3", label: "T3", name: "标准档", value: 0.36, valueText: "0.36", secondary: "12.5 UVT/天", mark: "当前引导档" },
+            { key: "T4", label: "T4", name: "进阶档", value: 0.58, valueText: "0.58", secondary: "19.0 UVT/天" },
+            { key: "T5", label: "T5", name: "旗舰档", value: 0.85, valueText: "0.85", secondary: "28.0 UVT/天" },
+          ]}
+        />
+      </Panel>
+    </div>
+  );
+}
+
+function EdgeSpecimens() {
+  const [alertSel, setAlertSel] = useState<string | null>("failed");
+
+  return (
+    <div className="cp-grid">
+      {/* 1. ThresholdMeter 超红线 / 警戒 / 零值 */}
+      <Panel title="ThresholdMeter · 超红线与零值" sub="warn / danger 走规则 2 起点更稳 · 0 不画条">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>覆盖率跌破红线（danger）与警戒（warn）</b><span>B1 / B5 / J1 异常态</span></div>
+            <ThresholdMeter
+              label="覆盖率跌破红线与警戒对比"
+              rows={[
+                { key: "low", label: "跌破红线", value: 92.4, text: "92.4%", tone: "danger" },
+                { key: "mid", label: "警戒区间", value: 132.0, text: "132.0%", tone: "warn" },
+              ]}
+              marks={[
+                { key: "red", text: "红线 120%", value: 120, tone: "danger" },
+                { key: "ok", text: "健康线 150%", value: 150, tone: "ok" },
+              ]}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>提现压力超红线（danger）与零值行</b><span>B5 告警 / 零值</span></div>
+            <ThresholdMeter
+              label="提现压力超红线与零值"
+              rows={[
+                { key: "over", label: "24h 压力超限", value: 46.8, text: "46.8%", tone: "danger" },
+                { key: "warn", label: "超过提醒线", value: 26.5, text: "26.5%", tone: "warn" },
+                { key: "zero", label: "昨日零提现", value: 0, text: "0.0%", tone: "ok" },
+              ]}
+              marks={[
+                { key: "w", text: "提醒线 20%", value: 20, tone: "warn" },
+                { key: "r", text: "红线 40%", value: 40, tone: "danger" },
+              ]}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 2. TierBand 危险 / 警戒 / 超封顶 */}
+      <Panel title="TierBand · 危险、警戒与超封顶" sub="当前档清晰区隔非当前标签底">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>危险档（可覆盖 5 天 · danger）</b><span>D3 告警态</span></div>
+            <TierBand
+              label="资金安全危险档"
+              tiers={SAFETY_TIERS}
+              current="DANGER"
+              value={5}
+              valueText="可覆盖 5 天"
+              boundText={(n) => (n === 365 ? "1 年" : `${n} 天`)}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>警戒档（可覆盖 18 天 · warn）</b><span>D3 警戒态</span></div>
+            <TierBand
+              label="资金安全警戒档"
+              tiers={SAFETY_TIERS}
+              current="WATCH"
+              value={18}
+              valueText="可覆盖 18 天"
+              boundText={(n) => (n === 365 ? "1 年" : `${n} 天`)}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>超过上限贴右端（1 年以上 · ok）</b><span>D3 封顶态</span></div>
+            <TierBand
+              label="资金安全超封顶"
+              tiers={SAFETY_TIERS}
+              current="NORMAL"
+              value={520}
+              valueText="1 年以上"
+              boundText={(n) => (n === 365 ? "1 年" : `${n} 天`)}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 3. Bars & ColumnChart 零值列与非选中降色 */}
+      <Panel title="Bars · ColumnChart · 零值与非选中降色" sub="0 不画柱 · 规则 4 非选中辅助柱 ≥1.69:1">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>Bars · 含零值日（12-09、12-12、12-14 为 0）</b><span>单系列 14px</span></div>
+            <Bars
+              label="含零值的未来到期金额"
+              height={88}
+              series={[{ name: "到期应付", slot: 2 }]}
+              rows={[
+                { label: "12-08", values: [6800] },
+                { label: "12-09", values: [0] },
+                { label: "12-10", values: [4200] },
+                { label: "12-11", values: [11500] },
+                { label: "12-12", values: [0] },
+                { label: "12-13", values: [3100] },
+                { label: "12-14", values: [0] },
+              ]}
+              format={fmtUsdt}
+            />
+          </div>
+          <div className="cp-case cp-mute-demo">
+            <div className="cp-cap"><b>ColumnChart · 非选中列降色静帧演示（周四选中）</b><span>规则 4 · 选中列 ≥3:1，其余 50%</span></div>
+            <div className="rd-chart">
+              <div className="rd-chart-frame" role="img" aria-label="规则 4 非选中降色静帧演示">
+                <div className="rd-chart-plot" style={{ height: 112 }}>
+                  <div className="rd-chart-grid" style={{ bottom: "100%" }}><span>500</span></div>
+                  <div className="rd-chart-grid" style={{ bottom: "50%" }}><span>250</span></div>
+                  <div className="rd-chart-grid" data-zero="" style={{ bottom: "0%" }}><span>0</span></div>
+                  <div className="rd-chart-cols" data-multi="">
+                    {[
+                      { k: "周一", a: 280, b: 190 },
+                      { k: "周二", a: 0, b: 0 },
+                      { k: "周三", a: 340, b: 220 },
+                      { k: "周四", a: 460, b: 310, hi: true },
+                      { k: "周五", a: 210, b: 165 },
+                      { k: "周六", a: 390, b: 240 },
+                    ].map((row) => (
+                      <div key={row.k} className="rd-chart-col" data-demo-hi={row.hi ? "" : undefined}>
+                        <span className="rd-chart-bar" data-slot={2} style={{ height: `${(row.a / 500) * 100}%` }} />
+                        <span className="rd-chart-bar" data-slot={4} style={{ height: `${(row.b / 500) * 100}%` }} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+                <div className="rd-chart-x">
+                  <span>周一</span><span>周二</span><span>周三</span><span>周四</span><span>周五</span><span>周六</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </Panel>
+
+      {/* 4. SegmentBar / StatusDistributionBar / BarList 边界 */}
+      <Panel title="构成条与排序条 · 极小段、零值与单类" sub="非零段 ≥4px · 0 与 null 不画条">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>StatusDistributionBar · 极小非零段 + 含 0 项 + 选中 danger</b><span>min-width: 4px</span></div>
+            <StatusDistributionBar
+              label="批次执行状态分布"
+              selectedKey={alertSel}
+              segments={[
+                { key: "done", label: "已完成", value: 980, text: "980 批", tone: "ok", onSelect: () => setAlertSel(alertSel === "done" ? null : "done") },
+                { key: "pending", label: "待复核", value: 18, text: "18 批", tone: "warn", onSelect: () => setAlertSel(alertSel === "pending" ? null : "pending") },
+                { key: "failed", label: "已失败", value: 2, text: "2 批", tone: "danger", onSelect: () => setAlertSel(alertSel === "failed" ? null : "failed") },
+                { key: "cancel", label: "已取消", value: 0, text: "0 批", tone: "done" },
+              ]}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>StatusDistributionBar · 单一非零类自然收口</b><span>DP-62 / VS-49</span></div>
+            <StatusDistributionBar
+              label="单一状态收口"
+              segments={[
+                { key: "run", label: "运行中", value: 320, text: "320 台", tone: "ok" },
+                { key: "stop", label: "已停用", value: 0, text: "0 台", tone: "danger" },
+              ]}
+            />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>BarList · 极小值 / 0 / 样本过小 null</b><span>slot 4 品红</span></div>
+            <BarList
+              label="地区封锁命中"
+              slot={4}
+              rows={[
+                { key: "r1", label: "高风险代理段", value: 640, text: "640 次" },
+                { key: "r2", label: "异常 ASN 命中", value: 3, text: "3 次" },
+                { key: "r3", label: "黑名单规则 B", value: 0, text: "0 次" },
+                { key: "r4", label: "新启用地区 C", value: null, text: "样本过小" },
+              ]}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 5. RatioBar & InlineMeter 告警与零值 */}
+      <Panel title="RatioBar · InlineMeter · 告警、零值与满段" sub="0 只画淡轨道 · warn/danger 规则 2">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>RatioBar 边界态（0% / 极小 / 警示 / 危险 / 满段 / 暂停）</b><span>F4 / G2 / H4 / K2 用法</span></div>
+            <ul className="cp-ratio-list">
+              <li><span>零使用（0/100）</span><RatioBar quiet label="零使用" value={0} total={100} valueText="0/100" tone="role-2" /><span className="cp-ratio-val">0 / 100</span></li>
+              <li><span>极小值（1/200）</span><RatioBar quiet label="极小占比" value={1} total={200} valueText="1/200" tone="role-2" /><span className="cp-ratio-val">1 / 200</span></li>
+              <li><span>临近上限（warn）</span><RatioBar quiet label="预算将尽" value={92} total={100} valueText="92%" tone="warn" /><span className="cp-ratio-val">92.0%</span></li>
+              <li><span>高风险待处（danger）</span><RatioBar quiet label="高风险占比" value={76} total={100} valueText="76%" tone="danger" /><span className="cp-ratio-val">76.0%</span></li>
+              <li><span>已满额（100%）</span><RatioBar quiet label="已用完" value={50} total={50} valueText="50/50" tone="ok" /><span className="cp-ratio-val">50 / 50</span></li>
+              <li><span>已暂停（done）</span><RatioBar quiet label="暂停比例" value={35} total={100} valueText="35%" tone="done" /><span className="cp-ratio-val">35.0%</span></li>
+            </ul>
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>InlineMeter · 0% / 100% / done / danger</b><span>表格行内状态</span></div>
+            <ul className="cp-inline-list">
+              <li><span>尚未开始</span><InlineMeter value={0} text="0%" tone="done" /></li>
+              <li><span>全部确认</span><InlineMeter value={1} text="100%" tone="ok" /></li>
+              <li><span>临期警示</span><InlineMeter value={0.94} text="0.94" tone="warn" /></li>
+              <li><span>超限阻断</span><InlineMeter value={1} text="1.00" tone="danger" /></li>
+            </ul>
+          </div>
+        </div>
+      </Panel>
+
+      {/* 6. ScaleBar 零值空心点 / 超区间 / 风险分三态 */}
+      <Panel title="ScaleBar · 空心零点、超区间与风险分" sub="0 空心点 · 超上限满覆盖 · 两级分界">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>到账为 0（空心点）与超出预估上限（整段覆盖）</b><span>E5 边界态</span></div>
+            <div className="cp-scale-row">
+              <ScaleBar quiet label="零到账" valueText="已到账 0 USDT，预估 405 到 495" max={495} value={0} fill range={{ low: 405, high: 495 }} tone="role-2" ticks={[{ value: 0, text: "0" }, { value: 405, text: "405" }, { value: 495, text: "495" }]} />
+              <span className="cp-scale-val">0 USDT</span>
+            </div>
+            <div className="cp-scale-row">
+              <ScaleBar quiet label="超预估上限" valueText="已到账 560 USDT，预估 405 到 495" max={560} value={560} fill range={{ low: 405, high: 495 }} tone="role-2" ticks={[{ value: 0, text: "0" }, { value: 405, text: "405" }, { value: 495, text: "495" }, { value: 560, text: "560" }]} />
+              <span className="cp-scale-val">560 USDT</span>
+            </div>
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>风险分三态（ok / warn / danger）与 C6 两级锁定分界</b><span>K4 / C6 用法</span></div>
+            <div className="cp-scale-row">
+              <ScaleBar quiet compact label="常规风险分" valueText="22 分" max={100} value={22} fill tone="ok" />
+              <span className="cp-scale-val">22 分 · 常规</span>
+            </div>
+            <div className="cp-scale-row">
+              <ScaleBar quiet compact label="中风险分" valueText="64 分" max={100} value={64} fill tone="warn" />
+              <span className="cp-scale-val">64 分 · 高优先</span>
+            </div>
+            <div className="cp-scale-row">
+              <ScaleBar quiet compact label="高风险分" valueText="91 分" max={100} value={91} fill tone="danger" />
+              <span className="cp-scale-val">91 分 · 加强审核</span>
+            </div>
+            <ScaleBar
+              quiet
+              label="注册锁定次数分界"
+              valueText="正常 0 到 3，警告 3 到 6，封锁 6 到 10"
+              max={10}
+              bands={{ labels: ["正常", "警告", "封锁"], marks: [{ value: 3, text: "3 次" }, { value: 6, text: "6 次" }] }}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 7. LevelStrip & StepBar 边界 */}
+      <Panel title="LevelStrip · StepBar · 未选、内舱覆写与含零档" sub="0 档不画柱、数字弱化 · 内舱淡面未选格" className="cp-span-2">
+        <div className="cp-grid">
+          <div className="cp-case">
+            <div className="cp-cap"><b>LevelStrip · 全未选（合法描边）与全选 5 档</b><span>E1 / E2 边界</span></div>
+            <LevelStrip label="未配置等级" levels={E1_LEVELS} selectedKeys={[]} />
+            <LevelStrip label="全选等级" levels={V_LEVELS} selectedKeys={["V1", "V2", "V3", "V4", "V5"]} />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>E1 草稿预览内舱（.e1-draft-preview）</b><span>e-domain.css 内舱淡面未选格</span></div>
+            <div className="e1-draft-preview">
+              <LevelStrip label="草稿任务等级" levels={E1_LEVELS} selectedKeys={["L1", "L4"]} />
+            </div>
+          </div>
+          <div className="cp-case cp-span-2">
+            <div className="cp-cap"><b>StepBar · 4 档含零值档（L4 为 0 不画柱）</b><span>F4 / H5 边界态</span></div>
+            <StepBar
+              label="四档大使票数"
+              unit="张"
+              items={[
+                { key: "A1", label: "L1", name: "初级", value: 120, valueText: "120", secondary: fmtPeople(48) },
+                { key: "A2", label: "L2", name: "中级", value: 260, valueText: "260", secondary: fmtPeople(94), mark: "当前主档" },
+                { key: "A3", label: "L3", name: "高级", value: 410, valueText: "410", secondary: fmtPeople(132) },
+                { key: "A4", label: "L4", name: "旗舰", value: 0, valueText: "0", secondary: fmtPeople(0) },
+              ]}
+            />
+          </div>
+        </div>
+      </Panel>
+    </div>
+  );
+}

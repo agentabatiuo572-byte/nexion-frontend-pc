@@ -55,14 +55,14 @@
 .rhythmpage .b4-stage-strip .rd-scale { width: 100%; max-width: none; }
 .rhythmpage .b4-stage-strip .rd-scale-ticks > span:first-of-type { left: 0 !important; }
 .rhythmpage .b4-stage-strip .rd-scale-ticks > span:last-of-type { left: auto !important; right: 0; }
-.rhythmpage .b4-stage-strip .rd-scale [data-fill="role-3"] { --fill: var(--rd-emerald-bar); }
-.rhythmpage .b4-stage-strip .rd-scale-fill,
+.rhythmpage .b4-stage-strip .rd-scale[data-fill="role-3"] { --fill: var(--rd-emerald-bar); }
+.rhythmpage .b4-stage-strip .rd-scale > .rd-scale-plot > .rd-scale-fill { --rd-hue: var(--rd-emerald-bar); --rd-soft-end: var(--rd-soft-to); }
 .rhythmpage .b4-stage-strip .rd-scale-dot { --fill: var(--rd-emerald-bar); }
 
 /* ───── 用户分布（内置查询控制条 + 满宽分布内舱） ───── */
 .rhythmpage .b4-dist { container-type: inline-size; }
 .rhythmpage .b4-dist-body { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
-.rhythmpage .b4-dist-bay { padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.rhythmpage .b4-dist-bay { padding: var(--rd-space-3) var(--rd-space-4); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); --rd-gfx-surface: var(--rd-surface-subtle); --rd-track-soft: var(--rd-surface); }
 .rhythmpage .b4-bars { --rd-track-w: 1fr; max-width: 760px; }
 .rhythmpage .b4-bars li { grid-template-columns: minmax(168px, 224px) minmax(96px, 1fr) minmax(118px, max-content); }
 @container (min-width: 980px) {
@@ -74,9 +74,8 @@
 .rhythmpage .b4-bar-name span { color: var(--rd-ink-3); font-size: var(--rd-text-axis); white-space: nowrap; }
 .rhythmpage .b4-track { display: block; min-width: 0; }
 .rhythmpage .b4-track .rd-ratio { max-width: none; }
-.rhythmpage .b4-track .rd-ratio-main { background: var(--rd-emerald-bar); min-width: 4px; }
-.rhythmpage .b4-track .rd-ratio-rest { background: var(--rd-rail-bg); }
-.rhythmpage .b4-bars li[data-out] .rd-ratio-main { background: var(--rd-dev-other); }
+.rhythmpage .b4-track .rd-ratio > .rd-ratio-main { --rd-hue: var(--rd-emerald-bar); --rd-soft-end: var(--rd-soft-to); }
+.rhythmpage .b4-bars li[data-out] .rd-ratio > .rd-ratio-main { --rd-hue: var(--rd-dev-other); --rd-soft-end: var(--rd-soft-to); }
 .rhythmpage .b4-bars .rd-barlist-text { display: inline-flex; justify-content: flex-end; gap: var(--rd-space-3); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
 .rhythmpage .b4-bars [data-zero] { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); }
 .rhythmpage .b4-share { min-width: 48px; color: var(--rd-ink-3); font-weight: var(--rd-weight-regular); }

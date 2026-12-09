@@ -49,6 +49,17 @@
   --rd-bar-pos: #065F46; --rd-bar-pos-hi: #10B981; --rd-bar-neg: #9F1239; --rd-bar-neg-hi: #F43F5E;
   --rd-chart-col-hi: rgba(255, 255, 255, .06);
   --rd-rail-bg: #262A33; --rd-seg-track: #1C1F26; --rd-seg-active-bg: #2C313C; --rd-seg-active-fg: #FFFFFF; --rd-seg-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+  /* 图表弱化（对齐首页原型 home-folds.html）：淡轨道 + 同色系由浅到深淡渐变；按色相微调末端比例，保住深色下 ≥3:1 对比度 */
+  --rd-track-soft: #1F2228;
+  --rd-soft-from: 22%;
+  --rd-soft-seg-from: 45%;
+  --rd-soft-to: 82%;
+  --rd-soft-to-chart-3: 100%;  /* --rd-chart-3 (#8A55C4) 压到 82% 对轨道仅 2.49:1；100% 为 3.57/3.28/3.17 */
+  --rd-soft-to-other: 100%;    /* --rd-chart-other (#6A707C) 压到 82% 对轨道仅 2.52:1；100% 为 3.61/3.32/3.20 */
+  --rd-soft-to-level: 90%;     /* --rd-level-1 (#91772C) 在 82% 对内舱仅 2.95:1；全阶取 90% 保住递进且 ≥3.32 */
+  --rd-soft-other: var(--rd-chart-other);
+  --rd-soft-mute: 50%;         /* 多柱图非选中辅助柱末端（同图有 ≥3:1 主柱时 ≥1.69:1） */
+  --rd-soft-band: 24%;         /* ScaleBar 未覆盖区间底色（两端 2px 端点保持实色） */
   --rd-cta-bg: #232730; --rd-cta-fg: #F3F4F6; --rd-cta-border: rgba(255, 255, 255, .14); --rd-cta-hover: #2E3440;
   --rd-shadow-card: 0 4px 16px rgba(0, 0, 0, .30); --rd-shadow-hover: 0 8px 22px rgba(0, 0, 0, .40);
   /* 经营日报活动带（daily-report.html）：活动行底、带子底、带子文字、虚线 */
@@ -231,6 +242,17 @@
   --rd-bar-pos: #6EE7B7; --rd-bar-pos-hi: #059669; --rd-bar-neg: #FDA4AF; --rd-bar-neg-hi: #E11D48;
   --rd-chart-col-hi: rgba(18, 20, 23, .055);
   --rd-rail-bg: #E8EAE4; --rd-seg-track: #E6E8E2; --rd-seg-active-bg: #FFFFFF; --rd-seg-active-fg: #121417; --rd-seg-shadow: 0 1px 3px rgba(18, 20, 23, .10);
+  /* 图表弱化（对齐首页原型 home-folds.html）：淡轨道 + 同色系由浅到深淡渐变；--rd-soft-other 仅用于条柱末端，不动 --rd-chart-other 槽位色 */
+  --rd-track-soft: #EEF0EB;
+  --rd-soft-from: 16%;
+  --rd-soft-seg-from: 42%;
+  --rd-soft-to: 100%;
+  --rd-soft-to-chart-3: 100%;
+  --rd-soft-to-other: 100%;
+  --rd-soft-to-level: 100%;
+  --rd-soft-other: #7B828D;    /* 原 --rd-chart-other (#8A919C) 对淡轨道 #EEF0EB 仅 2.77:1；条柱末端加深 12% 达 3.38:1，仍浅于 --rd-done (#5B636F) */
+  --rd-soft-mute: 50%;
+  --rd-soft-band: 22%;
   --rd-cta-bg: #FFFFFF; --rd-cta-fg: #121417; --rd-cta-border: #CFD3C9; --rd-cta-hover: #EAECE6;
   --rd-shadow-card: 0 2px 10px rgba(18, 20, 23, .04); --rd-shadow-hover: 0 6px 18px rgba(18, 20, 23, .07);
   --rd-act-row: #EAF1F8; --rd-act-band: #DCE8F4; --rd-act-ink: #1F4466; --rd-act-dash: #7FA3C6;

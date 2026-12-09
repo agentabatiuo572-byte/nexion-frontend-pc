@@ -4,7 +4,7 @@
 .c7-rank-body { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-4) var(--rd-space-7); }
 .c7-rank-body > .rd-levelstrip { flex: 0 1 560px; min-width: 320px; max-width: 560px; }
 /* 团队等级是「等级」类信息，用角色三紫（VS-17）；档位带只用槽位色（VS-49、VS-40），所以已到的格用图表三，不用组件默认的金色等级色阶。 */
-.c7-rank-body .rd-levelstrip-cell[data-on] { --fill: var(--rd-chart-3); }
+.c7-rank-body .rd-levelstrip-cell[data-on] > i { --rd-hue: var(--rd-chart-3); --rd-soft-end: var(--rd-soft-to-chart-3); }
 /* 画板 06 ① 的段条只有颜色和档名，没有「✓」（组件给选中格加的勾这里不要）。 */
 .c7-rank-body .rd-levelstrip-text > svg { display: none; }
 .c7-rank-kv { flex: 1 1 320px; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--rd-space-3) var(--rd-space-5); margin: 0; }

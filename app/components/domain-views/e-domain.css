@@ -969,8 +969,12 @@
 .e1-editor-media img { max-height: clamp(180px, 40vh, 360px); }
 .e1-editor-media video { max-height: 180px; }
 .e1-draft-preview { display: flex; flex-direction: column; gap: var(--rd-space-3); padding: var(--rd-space-4); background: var(--rd-panel-inner); border-radius: var(--rd-radius-control); min-width: 0; }
-:is(.e1-product-levels, .e1-draft-preview) .rd-levelstrip-cell:not([data-on]) > i {
-  background: var(--rd-line-strong);
+.e1-product-levels .rd-levelstrip-cell:not([data-on]) > i {
+  background: var(--rd-track-soft);
+  box-shadow: none;
+}
+.e1-draft-preview .rd-levelstrip-cell:not([data-on]) > i {
+  background: var(--rd-surface);
   box-shadow: none;
 }
 @container (max-width: 900px) {
