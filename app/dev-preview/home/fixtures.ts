@@ -1286,7 +1286,11 @@ export const HOME_FIXTURES = {
       "promotionError": "服务暂时不可用，请稍后重试。"
     },
     "report-unpublished": {
-      "base": "data"
+      "base": "data",
+      "state": {
+        "yesterday": null,
+        "yesterdayIssue": { "kind": "not-ready" }
+      }
     },
     "noreport": {
       "base": "data",

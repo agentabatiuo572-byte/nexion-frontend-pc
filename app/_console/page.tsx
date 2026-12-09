@@ -21,7 +21,7 @@ import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0Kpis, fet
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { fetchB2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import { fetchB2Reserve } from "@/lib/admin/b2-client";
-import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessReadClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { DAILY_REPORT_PATH, fetchHomeYesterday } from "@/lib/admin/daily-report-client";
 import { fetchD1TopupOverview, fetchD2Withdrawals } from "@/lib/admin/d-client";
 import { supportClient } from "@/lib/admin/m-support-client";
@@ -29,7 +29,7 @@ import { PERSONAL_TODO_HOME, SUPPORT_TODO_HOME } from "@/lib/admin/support-todo-
 import { opsAlertHref, refreshJ1DutyAlerts, useJ1DutyAlerts } from "@/lib/admin/ops-dashboard-client";
 import { B5_FROM_HOME, B5_PATH } from "@/lib/admin/risk-feed";
 import { riskCategoryRows, riskCategoryTitle } from "./overview/risk-radar/categories";
-import { fmtAmount, fmtNum } from "@/lib/format";
+import { fmtNum } from "@/lib/format";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { getB0PageGuide } from "@/lib/admin/page-guides";
 import { useReach } from "@/lib/nav/use-reach";
@@ -40,7 +40,7 @@ import { toast } from "@/lib/store/ui";
 import { shownBusinessPeriod, usePeriodChoice } from "./command-center/period";
 import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard } from "./command-center/home";
 import { homeBusinessData } from "./command-center/home-business-data";
-import { HomeHeaderMeta } from "./command-center/home-header";
+import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "./command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "./command-center/home-links";
 import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold } from "./command-center/folds";
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
@@ -122,6 +122,7 @@ export default function CommandCenter() {
   const canReadSupportTodo = blocks.support;
   const supportTodo = useBlock(countSupportTodo, canReadSupportTodo, refreshKey, true);
   const supportPolling = canReadSupportTodo && !supportTodo.denied;
+  const polling = { supportPolling, j1Polling: canReadJ1 };
   const j1 = useJ1DutyAlerts(canReadJ1);
   // 点「刷新」后紧急开关重读完之前，结论句不写待办件数（轮询时不算，免得每 30 秒闪一次）。
   const [j1Refreshing, setJ1Refreshing] = useState(false);
@@ -256,18 +257,10 @@ export default function CommandCenter() {
 
   // 没有到期时后端给占位值 999，不能直接显示；有到期时天数可以比 999 大。
   const noDue = water?.dailyAverageDueUsdt === 0;
-  const coverDays = water ? Math.floor(water.reserveCoverDays) : 0;
   const days = !water ? null : noDue ? "未来 7 天没有到期" : `可覆盖 ${coverDaysText(water.reserveCoverDays)}`;
   // 等级词和资金储备页一致：正常、预警、危险；跌破红线、警戒是覆盖率给的。
   const fundWord = belowRedline ? "跌破红线" : water?.tier === "DANGER" ? "危险" : water?.tier === "WARNING" ? "预警" : belowHealthy ? "警戒" : "正常";
   const fundText = `资金安全：${fundWord}${days ? `，${days}` : ""}`;
-  const fundExplain = (
-    <>
-      取两样里更差的：覆盖率（储备 ÷ 应付款）和可覆盖天数（储备 ÷ 未来 7 天日均到期金额）。
-      {water && !noDue && ` 现在日均到期 ${fmtAmount(water.dailyAverageDueUsdt)} USDT，可覆盖 ${fmtNum(coverDays)} 天；天数大是因为近期要付的钱少。`}
-      {clock && ` 数据时间 ${clock}。`}
-    </>
-  );
   const advice = water && water.tier !== "NORMAL" && water.tier !== "WATCH" ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
   const sentence = statusSentence({
     belowRedline,
@@ -331,7 +324,7 @@ export default function CommandCenter() {
   ) : reserve.error ? (
     <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserve.reload} /></>} />
   ) : fundReady ? (
-    <HomeFund text={fundText} explain={<>{fundExplain} 在下面「资金明细」看数。</>} />
+    <HomeFund text={fundText} explain={<HomeFundExplain water={water} fundClock={fundClock} reserveClock={reserve.data ? businessReadClock(reserve.data.asOf) : null} />} />
   ) : (
     <HomeFund text="正在加载资金安全…" />
   );
@@ -378,17 +371,17 @@ export default function CommandCenter() {
           withdrawalPage: Boolean(withdrawHref),
           allStockLinks: Boolean(devicesHref && withdrawHref
             && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
-          j1Polling: canReadJ1,
-          supportPolling,
+          ...polling,
           kpi: blocks.kpi && !kpis.denied,
         })}
-        actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
+        actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? B0_EXPORT_READ_REQUIRED : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
           <HomeHeaderMeta
             phase={fundReady ? phaseText : null}
             phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined}
             clock={clock}
             zone={businessZone().label}
+            polling={polling}
             refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={pageLoading} onClick={refresh}>刷新</Button>}
           />
         )}
@@ -504,9 +497,7 @@ export default function CommandCenter() {
               funnel={blocks.funnel}
               newUsers={blocks.newUsers}
               period={shownPeriod}
-              registrations={business.data?.[shownPeriod].blocks.registrations ?? null}
-              monthRegistrations={business.data?.month.blocks.registrations ?? null}
-              asOfDate={business.data?.[shownPeriod === "today" ? "month" : shownPeriod].asOf ?? null}
+              registrationSummary={business.data?.[shownPeriod === "today" ? "month" : shownPeriod] ?? null}
               businessError={business.error || null}
               businessLoading={business.loading}
               onRetryBusiness={business.reload}

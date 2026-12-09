@@ -49,6 +49,7 @@ export function b0Blocks(
 }
 
 export type B0Blocks = ReturnType<typeof b0Blocks>;
+export type B0PollingSources = { supportPolling: boolean; j1Polling: boolean };
 
 export function showsB0Flow(blocks: B0Blocks) {
   return blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals;

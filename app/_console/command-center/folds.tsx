@@ -19,7 +19,7 @@ import type { BLedger, BLiquidity, BRiskRadar } from "@/lib/admin/b-client";
 import { fetchB3Dashboard, type B3Dashboard } from "@/lib/admin/b3-client";
 import type { fetchD1TopupOverview } from "@/lib/admin/d-client";
 import { rollupKpiPassState } from "@/lib/admin/dashboard-number";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessStamp, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { liabilityDisplayName } from "@/lib/admin/liability-labels";
@@ -235,7 +235,7 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
     : (ledger.redlineBreached || ledger.coverageRatio < ledger.redlinePct) ? "danger"
       : ledger.coverageRatio < ledger.healthyPct ? "warn" : "ok";
 
-  const dueExplainContent = `每天到期要付的金额，按运营总览的可支撑天数设置计算，是预测，不是历史。${clock ? `数据时间 ${clock}。` : ""}`;
+  const dueExplainContent = `每天预计要付的金额，按「资金储备与应付款」的预测设置，把纳入的项目（提现、利息、创世节点收益等）逐日加总，是预测，不是历史。${clock ? `数据时间 ${clock}。` : ""}`;
   const summary: ReactNode = error ? null
     : !ledger || !liquidity ? "正在加载…"
       : (() => {
@@ -1204,7 +1204,7 @@ function RegistrationTrend({ period, registrations, asOfDate, error, loading, on
 
   const peak = Math.max(0, ...points.map((p) => p.value));
   const lastKey = points.at(-1)?.key;
-  const hiLast = Boolean(asOfDate && lastKey && (byMonth ? lastKey === asOfDate.slice(0, 7) : lastKey === asOfDate.slice(0, 10)));
+  const hiLast = Boolean(asOfDate && lastKey && (byMonth ? lastKey === asOfDate.slice(0, 7) : lastKey === asOfDate));
   const rightNote = points.length > 12
     ? `峰值 ${fmtNum(peak)} 人`
     : period === "today" ? "按本月逐日" : "";
@@ -1250,16 +1250,14 @@ function RegistrationTrend({ period, registrations, asOfDate, error, loading, on
   );
 }
 
-export function FunnelFold({ funnel, newUsers = true, period, registrations, monthRegistrations, asOfDate, businessError = null, businessLoading = false, onRetryBusiness, reach, refreshKey, initialFunnel, loadFunnel = loadHomeFunnel }: {
+export function FunnelFold({ funnel, newUsers = true, period, registrationSummary, businessError = null, businessLoading = false, onRetryBusiness, reach, refreshKey, initialFunnel, loadFunnel = loadHomeFunnel }: {
   /** 有转化读权才显示「读取各步人数」按钮并允许读漏斗。 */
   funnel: boolean;
   /** 有注册读权才显示新注册走势。 */
   newUsers?: boolean;
   period: B0SummaryPeriod;
-  registrations: Registrations | null;
-  /** 选「今日」时回退画本月的每天新注册。 */
-  monthRegistrations: Registrations | null;
-  asOfDate?: string | null;
+  /** 选「今日」时传本月汇总，走势和末点用同一窗口。 */
+  registrationSummary: Pick<B0BusinessSummary, "blocks" | "asOf" | "timezone"> | null;
   businessError?: string | null;
   businessLoading?: boolean;
   onRetryBusiness?: () => void;
@@ -1280,7 +1278,10 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
   }, [requested]);
 
   const periodInfo = PERIODS.find((item) => item.value === period)!;
-  const trendReg = period === "today" ? monthRegistrations : registrations;
+  const trendReg = registrationSummary?.blocks.registrations ?? null;
+  const trendDate = trendReg && registrationSummary
+    ? businessStamp(Date.parse(registrationSummary.asOf), registrationSummary.timezone).slice(0, 10)
+    : null;
   const trendWord = period === "today" ? "本月" : periodInfo.word;
 
   const summary: ReactNode = funnel
@@ -1311,7 +1312,7 @@ export function FunnelFold({ funnel, newUsers = true, period, registrations, mon
           <RegistrationTrend
             period={period}
             registrations={trendReg}
-            asOfDate={asOfDate}
+            asOfDate={trendDate}
             error={businessError}
             loading={businessLoading}
             onRetry={onRetryBusiness}

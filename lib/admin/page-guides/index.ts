@@ -1,7 +1,7 @@
 import { permName } from "@/lib/admin/rbac-labels";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY } from "../operator-copy";
 import type { CustomerFilterMode } from "../customer-phone";
-import { showsB0Flow, type B0Blocks } from "../b0-access";
+import { showsB0Flow, type B0Blocks, type B0PollingSources } from "../b0-access";
 
 /**
  * 「这页怎么用」的内容，按页面编号取（CP-89，TX-37）。
@@ -1529,7 +1529,7 @@ export function getB6PageGuide(canWrite: boolean, canExport: boolean): PageGuide
   };
 }
 
-export function getB0PageGuide(blocks: B0Blocks, access: {
+export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
   pending: boolean;
   openPending: boolean;
   reserveCsv: boolean;
@@ -1537,8 +1537,6 @@ export function getB0PageGuide(blocks: B0Blocks, access: {
   switchPage: boolean;
   withdrawalPage: boolean;
   allStockLinks: boolean;
-  j1Polling: boolean;
-  supportPolling: boolean;
   kpi: boolean;
 }): PageGuideContent {
   const base = PAGE_GUIDES.B0;

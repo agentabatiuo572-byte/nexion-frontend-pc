@@ -13,9 +13,9 @@ import { Button, PageHeader, RdPage } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, canReadHomeDailyReport, type B0Blocks } from "@/lib/admin/b0-access";
-import { businessClock } from "@/lib/admin/business-time";
+import { businessClock, businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import { requiredReadAuthority } from "@/lib/admin/cross-domain-authority";
-import { DAILY_REPORT_PATH } from "@/lib/admin/daily-report-client";
+import { DAILY_REPORT_PATH, type HomeYesterdayIssue } from "@/lib/admin/daily-report-client";
 import { getB0PageGuide } from "@/lib/admin/page-guides";
 import { B5_FROM_HOME, B5_PATH } from "@/lib/admin/risk-feed";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
@@ -23,7 +23,8 @@ import { canAccessResolvedPath, CONSOLE_NAV, menuCodesFromAuthorities, resolveVi
 import { B0ReadError, type B0BusinessSummary, type B0Kpi, type B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { readB3Dashboard } from "@/lib/admin/b3-client";
 import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard, type HomeBusinessData, type HomeYesterday } from "@/app/_console/command-center/home";
-import { FUND_EXPLAIN, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
+import { homeBusinessData } from "@/app/_console/command-center/home-business-data";
+import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "@/app/_console/command-center/home-links";
 import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, type B0Redemption } from "@/app/_console/command-center/folds";
 import type { PendingFailure, PendingRow } from "@/app/_console/command-center/pending";
@@ -49,6 +50,7 @@ type State = {
   /** failed 的一项是读取失败行：name 和 reason，按首页同样的写法和重试。 */
   pending: { items: PendingItem[]; fundSafety: string; emptyText: string };
   yesterday: { date: string; weekday: string; net: string; status: string; asOf: string; trend: Trend[]; activity: { name: string; from: string; to: string; day: number; days: number } | null } | null;
+  yesterdayIssue?: HomeYesterdayIssue;
   business: Record<B0SummaryPeriod, Period>;
   current: { dev: { running: number; waiting: number; stopped: number; other: number; total: number }; withdrawProcessing: number; exchangeQueue: { depth: number; hours: number | null }; rewardPending: { people: number; items: number } };
 };
@@ -58,6 +60,7 @@ type Variant = {
   authorities?: string[];
   b6Menu?: boolean;
   reserveError?: string;
+  reserveAsOf?: string;
   separateStockReads?: boolean;
   deviceError?: string;
   promotionError?: string;
@@ -98,11 +101,22 @@ const EXTRA_VARIANTS: Record<string, Variant> = {
   },
   "kpi-denied": { base: "data" },
   "redemption-denied": { base: "data" },
-  "kpi-error": { base: "data" },
+  "kpi-error": { base: "data", reserveAsOf: "2026-12-07T13:04:00+08:00" },
   "funnel-empty": { base: "zero" },
   "kpi-unavailable": { base: "zero" },
   "guide-support": { base: "data", authorities: ["service_m1_read", "finance_d1_read"], b6Menu: false },
-  "guide-j1": { base: "data", authorities: ["emergency_j1_read"], b6Menu: false },
+  "guide-j1": {
+    base: "data",
+    authorities: ["emergency_j1_read"],
+    b6Menu: false,
+    state: { pending: { ...FX.states.data.pending, items: [] } },
+  },
+  "reg-utc-day": {
+    base: "data",
+    authorities: ["user_c1_read", "emergency_j1_read"],
+    b6Menu: false,
+    state: { loaded: "01:00 加载（北京时间）" },
+  },
   k4off: { base: "zero" },
   reserve0: { base: "data" },
   "reg-day1": { base: "zero", authorities: ["user_c1_read"], b6Menu: false },
@@ -139,13 +153,15 @@ function fixtureRead<T>(data: T, readAt: number, error: string | null, reload: (
   return { data: error ? null : data, error, loading: false, readAt: error ? null : readAt, reload };
 }
 
-function businessData(state: State, period: B0SummaryPeriod, blocks: B0Blocks, sample: B0BusinessSummary, stateName: string): HomeBusinessData {
+function businessData(state: State, period: B0SummaryPeriod, blocks: B0Blocks, summaries: FoldsFixtureSummaries, stateName: string): HomeBusinessData {
+  const sample = summaries[period];
+  if (stateName === "reg-utc-day") return homeBusinessData(sample, summaries.today, false);
   const b = state.business[period];
   const today = state.business.today;
   const { sale, act } = b;
   const { deposits, withdrawals, netDeposits, registrations } = sample.blocks;
   const firstDay = stateName === "reg-day1";
-  const sharedMoney = ["midnight", "midnight-outflow", "outflow", "reserve-error-redline"].includes(stateName);
+  const sharedMoney = ["midnight", "midnight-outflow", "outflow", "reserve-error-redline", "report-short-history"].includes(stateName);
   const reg = registrations && (firstDay || period === "all" || sharedMoney) ? {
     count: registrations.count, prev: registrations.previousCount, cum: registrations.cumulativeCount,
     fd: firstDay || sharedMoney ? registrations.firstDepositCount : b.reg?.fd ?? registrations.firstDepositCount,
@@ -216,7 +232,9 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     return canAccessResolvedPath(domains, href.split(/[?#]/, 1)[0]) && (!codes || codes.some((code) => authorities.includes(code)));
   };
   const blocks = b0Blocks(authorities, role, reach(B0_SUPPORT_TODO_PATH), ["ALL"]);
+  const polling = { supportPolling: blocks.support, j1Polling: blocks.j1 && reach("/emergency/kill-switch") };
   const canReadDailyReport = canReadHomeDailyReport(blocks.netDeposits, menuCodes);
+  const showYesterday = canReadDailyReport && Boolean(state.yesterday || state.yesterdayIssue);
   const reportHref = canReadDailyReport && reach(DAILY_REPORT_PATH) ? DAILY_REPORT_PATH : undefined;
   const withdrawHref = blocks.withdrawals ? homeMetricHref("withdrawals", reach) : undefined;
   const reservePage = "/overview/dual-ledger";
@@ -227,9 +245,12 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     newUsers: blocks.newUsers, activeUsers: blocks.activeUsers,
   };
 
-  const previewTime = Date.parse(`${foldsData.summaries.today.asOf.slice(0, 10)}T${state.loaded.split(" ")[0]}:00+08:00`);
+  const todaySample = foldsData.summaries.today;
+  const sampleDay = businessStamp(Date.parse(todaySample.asOf), todaySample.timezone).slice(0, 10);
+  const previewTime = Date.parse(`${sampleDay}T${state.loaded.split(" ")[0]}:00+08:00`);
   const [readAt, setReadAt] = useState<number | null>(null);
   const [fundReadAt, setFundReadAt] = useState(previewTime);
+  const [reserveReadAt, setReserveReadAt] = useState(() => variant?.reserveAsOf ? parseBusinessTime(variant.reserveAsOf) : previewTime);
   const [refreshKey, setRefreshKey] = useState(0);
   const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
   const [loaders] = useState(() => ({
@@ -249,11 +270,13 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
   const [recovered, setRecovered] = useState({ bank: false, devices: false, reserve: false, promotion: false, fund: false });
   const recover = (source: keyof typeof recovered) => {
     if (source === "fund" && blocks.fund) setFundReadAt((time) => time + 60_000);
+    if (source === "reserve" && blocks.fund && blocks.coverDays) setReserveReadAt((time) => time + 60_000);
     setRecovered((current) => ({ ...current, [source]: true }));
   };
   const refresh = () => {
     setRefreshKey((key) => key + 1);
     if (blocks.fund) setFundReadAt((time) => time + 60_000);
+    if (blocks.fund && blocks.coverDays) setReserveReadAt((time) => time + 60_000);
     if (!showBusiness && !blocks.kpi && !blocks.redemption) setReadAt((time) => time === null ? null : time + 60_000);
     setRecovered({ bank: true, devices: true, reserve: true, promotion: true, fund: true });
   };
@@ -283,7 +306,8 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     }
   }
   if (blocks.devices && deviceError) rows.push({ key: "device", name: "设备数据", reason: deviceError, onRetry: () => recover("devices") });
-  const hasPendingSource = blocks.fund || blocks.devices || Boolean(withdrawHref) || blocks.approvals || blocks.support || canShowBankReview;
+  const hasPendingSource = blocks.fund || blocks.devices || Boolean(withdrawHref) || blocks.approvals
+    || polling.supportPolling || polling.j1Polling || canShowBankReview;
   const failures = rows.filter((row) => "onRetry" in row).length;
   const countUnknown = Boolean(deviceError);
   const reserveFailure = variant?.reserveError && !recovered.reserve ? { reason: variant.reserveError, onRetry: () => recover("reserve") } : undefined;
@@ -300,10 +324,19 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
   const riskAlert = (fundReady && availableGates(foldsData.riskRadar).some((gate) => !gate.on)) || pressure.worst !== "ok";
   const fundAlert = level !== "ok";
   const showFundLine = blocks.fund && !variant?.reserveError && !fundError && level === "ok";
-  const fund = showFundLine ? <HomeFund text={state.pending.fundSafety} explain={FUND_EXPLAIN} /> : undefined;
+  const fundClock = fundReady ? businessClock(fundReadAt) : null;
+  const dueUsdt = foldsData.liquidity.runwayTotalWan * 10_000;
+  const dailyAverageDueUsdt = Number((dueUsdt / 7).toFixed(6));
+  const reserveReady = blocks.fund && blocks.coverDays && !reserveFailure;
+  const water = reserveReady ? {
+    dailyAverageDueUsdt,
+    reserveCoverDays: dailyAverageDueUsdt > 0 ? Number((foldsData.ledger.reserveUsd / dailyAverageDueUsdt).toFixed(2)) : 999,
+  } : null;
+  const fund = showFundLine ? <HomeFund text={state.pending.fundSafety} explain={
+    <HomeFundExplain water={water} fundClock={fundClock} reserveClock={reserveReady ? businessClock(reserveReadAt) : null} />
+  } /> : undefined;
   const statusLoading = business.loading && business.data === null;
   const withdrawGate = fundReady ? foldsData.riskRadar.gates.find((gate) => gate.dom === "withdraw") : undefined;
-  const dueUsdt = foldsData.liquidity.runwayTotalWan * 10_000;
   const restoredReserve = fundReady && variant?.reserveError && recovered.reserve;
   const sentence = statusSentence({
     belowRedline: Boolean(coverage?.breached),
@@ -380,12 +413,11 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
                 withdrawalPage: Boolean(withdrawHref),
                 allStockLinks: Boolean(homeMetricHref("devices", reach) && withdrawHref
                   && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
-                j1Polling: blocks.j1 && reach("/emergency/kill-switch"),
-                supportPolling: blocks.support,
+                ...polling,
                 kpi: blocks.kpi && !kpiBlock.denied,
               })}
-              actions={canExport && <Button icon={<Download size={15} aria-hidden />}>导出资金数据</Button>}
-              meta={<HomeHeaderMeta phase={blocks.fund && fundReady ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={pageLoading} onClick={refresh}>刷新</Button>} />}
+              actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={fundReady ? undefined : B0_EXPORT_READ_REQUIRED}>导出资金数据</Button>}
+              meta={<HomeHeaderMeta phase={blocks.fund && fundReady ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" polling={polling} refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={pageLoading} onClick={refresh}>刷新</Button>} />}
             />
             {showBanner && (
               <HomeStatusBanner
@@ -396,10 +428,10 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
             )}
             <HomeBento
               pendingMode={rows.length ? "busy" : hasPendingSource ? "calm" : "none"}
-              business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={business.data ? businessData(state, period, blocks, business.data[period], stateName) : null} loading={business.loading} error={business.error} onRetry={business.reload} show={show} reserveFlowsBelow={blocks.netFlow}
+              business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={business.data ? businessData(state, period, blocks, business.data, stateName) : null} loading={business.loading} error={business.error} onRetry={business.reload} show={show} reserveFlowsBelow={blocks.netFlow}
                 hrefs={{ deposits: homeMetricHref("deposits", reach), withdrawals: withdrawHref, net: homeMetricHref("net", reach), sales: homeMetricHref("sales", reach), registrations: homeMetricHref("registrations", reach), active: homeMetricHref("active", reach) }} /> : undefined}
-              pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={false} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} besideBrief={Boolean(canReadDailyReport && state.yesterday)} /> : undefined}
-              yesterday={canReadDailyReport && state.yesterday ? <HomeYesterdayCard report={yesterdayData(state.yesterday)} href={reportHref} /> : undefined}
+              pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={false} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} besideBrief={showYesterday} /> : undefined}
+              yesterday={showYesterday ? <HomeYesterdayCard report={state.yesterday ? yesterdayData(state.yesterday) : null} issue={state.yesterdayIssue} href={reportHref} /> : undefined}
               current={showCurrent ? <HomeCurrent
                 devices={blocks.devices ? fixtureRead({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped }, stockReadAt, deviceError ?? null, () => recover("devices")) : null}
                 withdrawProcessing={blocks.withdrawals ? fixtureRead(c.withdrawProcessing, otherStockReadAt, null, refresh) : null}
@@ -420,7 +452,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
                     onRetry={() => recover("fund")}
                     alert={fundAlert}
                     level={level}
-                    clock={fundReady ? businessClock(fundReadAt) : null}
+                    clock={fundClock}
                     reach={reach}
                     linkInBrief={sentence.aboutFund}
                   />
@@ -461,9 +493,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
                     funnel={blocks.funnel}
                     newUsers={blocks.newUsers}
                     period={period}
-                    registrations={business.data?.[period].blocks.registrations ?? null}
-                    monthRegistrations={business.data?.month.blocks.registrations ?? null}
-                    asOfDate={business.data?.[period === "today" ? "month" : period].asOf ?? null}
+                    registrationSummary={business.data?.[period === "today" ? "month" : period] ?? null}
                     businessError={business.error}
                     businessLoading={business.loading}
                     onRetryBusiness={business.reload}

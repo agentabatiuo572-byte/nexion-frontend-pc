@@ -7,6 +7,7 @@ import type { B0BusinessSummary, B0Kpi, B0SummaryPeriod } from "@/lib/admin/b0-c
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import type { BLedger, BLiquidity, BRiskRadar } from "@/lib/admin/b-client";
 import type { B3Dashboard } from "@/lib/admin/b3-client";
+import { shiftDay } from "@/lib/admin/daily-report-client";
 import type { B0Redemption, B0Topup } from "@/app/_console/command-center/folds";
 import { HOME_FIXTURES } from "./fixtures";
 
@@ -23,6 +24,7 @@ export type FoldsFixture = {
 };
 
 const BUSINESS_DAY = "2026-12-07";
+const STATISTICS_START = "2026-07-01";
 const ROLLUP_END = `${BUSINESS_DAY}T00:00:00+08:00`;
 
 function runwayFixture(amounts: readonly number[]) {
@@ -98,7 +100,7 @@ function makeSummary(
   return {
     period,
     timezone: "Asia/Shanghai",
-    statisticsStart: "2026-07-01",
+    statisticsStart: STATISTICS_START,
     asOf,
     generatedAt: asOf,
     rollupAsOf: asOf,
@@ -191,12 +193,16 @@ const PEAK_REG_MONTH: Array<{ from: string; count: number }> = [
   { from: "2026-12-06", count: 385 },
   { from: "2026-12-07", count: 412 },
 ];
-const PEAK_REG_ALL: Array<{ from: string; count: number }> = [
-  { from: "2026-09-15", count: 8120 },
-  { from: "2026-10-15", count: 12904 },
-  { from: "2026-11-15", count: 24373 },
-  ...PEAK_REG_MONTH.filter((point) => point.from < BUSINESS_DAY),
-];
+const PEAK_ROLLED_REGISTRATIONS = new Map([
+  ["2026-09-15", 8120],
+  ["2026-10-15", 12904],
+  ["2026-11-15", 24373],
+  ...PEAK_REG_MONTH.filter((point) => point.from < BUSINESS_DAY).map(({ from, count }): [string, number] => [from, count]),
+]);
+const PEAK_REG_ALL: Array<{ from: string; count: number }> = [];
+for (let day = STATISTICS_START; day <= BUSINESS_DAY; day = shiftDay(day, 1)) {
+  PEAK_REG_ALL.push({ from: day, count: PEAK_ROLLED_REGISTRATIONS.get(day) ?? 0 });
+}
 const PEAK_REG_ROLLUP = PEAK_REG_ALL.reduce((total, point) => total + point.count, 0);
 const PEAK_TODAY_DEPS = {
   bep20Usdt: "38420.5", erc20Usdt: "4960", trc20Usdt: "61208.15",
@@ -289,7 +295,7 @@ export const PEAK_FOLDS: FoldsFixture = {
       { bep20Usdt: "418210.4", erc20Usdt: "58400", trc20Usdt: "682410.1769", bankUsdt: "412844.8", externalDirectUsdt: "35800", legacyCardUsdt: "0", otherUsdt: "0", count: 9013 },
       { usdt: "782410.260077", vndPrincipalUsdt: "348865.2", feesUsdt: "21840.5", count: 4065 },
       PEAK_IN_TRANSIT, 2816, 48213, PEAK_REG_MONTH),
-    all: makeSummary("all", ROLLUP_END, "2026-07-01T00:00:00+08:00",
+    all: makeSummary("all", ROLLUP_END, `${STATISTICS_START}T00:00:00+08:00`,
       { bep20Usdt: "4812050.2", erc20Usdt: "692100", trc20Usdt: "7918410.52", bankUsdt: "4612950", externalDirectUsdt: "391000", legacyCardUsdt: "0", otherUsdt: "0", count: 102480 },
       { usdt: "7120410.25", vndPrincipalUsdt: "3063810.2", feesUsdt: "194820.1", count: 38912 },
       PEAK_IN_TRANSIT, PEAK_REG_ROLLUP, PEAK_REG_ROLLUP, PEAK_REG_ALL),
@@ -483,7 +489,7 @@ type LegacyPeriod = {
   reg?: { count: number; prev: number | null; cum: number; fd: number; fp: number };
 };
 
-function legacySummaries(business: Record<B0SummaryPeriod, LegacyPeriod>, liveAsOf: string) {
+function legacySummaries(business: Record<B0SummaryPeriod, LegacyPeriod>, liveAsOf: string, statisticsStart = STATISTICS_START) {
   const summaries = PEAK_FOLDS.summaries;
   return Object.fromEntries((Object.keys(summaries) as B0SummaryPeriod[]).map((period) => {
     const base = summaries[period];
@@ -493,12 +499,14 @@ function legacySummaries(business: Record<B0SummaryPeriod, LegacyPeriod>, liveAs
     const registration = base.blocks.registrations!;
     const trend = registration.trend.map((point) =>
       midnight && point.from === BUSINESS_DAY ? { ...point, count: 0 } : point);
-    const summary = makeSummary(period, asOf, range?.from ?? base.range.from,
+    const from = range?.from ?? (period === "all" ? `${statisticsStart}T00:00:00+08:00` : base.range.from);
+    const summary = makeSummary(period, asOf, from,
       { ...LOW_ZERO_DEPS, bankUsdt: dep.amt, count: dep.count },
       { ...LOW_ZERO_WDS, usdt: wd.amt, count: wd.count },
       { ...PEAK_IN_TRANSIT, asOf: liveAsOf },
       period === "all" ? PEAK_REG_ROLLUP : reg?.count ?? registration.count,
       period === "all" ? PEAK_REG_ROLLUP : reg?.cum ?? registration.cumulativeCount, trend);
+    summary.statisticsStart = statisticsStart;
     if (comparison !== undefined) summary.comparison = comparison;
     summary.blocks.deposits!.previousAmountUsdt = dep.prev;
     summary.blocks.withdrawals!.previousAmountUsdt = wd.prev;
@@ -533,6 +541,16 @@ const REDLINE_FOLDS: FoldsFixture = {
   summaries: legacySummaries(HOME_FIXTURES.states.data.business, PEAK_FOLDS.summaries.today.asOf),
 };
 
+const SHORT_HISTORY = HOME_FIXTURES.variants["report-short-history"].state;
+const SHORT_HISTORY_FOLDS: FoldsFixture = {
+  ...PEAK_FOLDS,
+  summaries: legacySummaries(SHORT_HISTORY.business, PEAK_FOLDS.summaries.today.asOf, SHORT_HISTORY.yesterday.statisticsStart),
+  topup: makeTopup([["银行卡支付", Number(SHORT_HISTORY.business.today.dep.amt), SHORT_HISTORY.business.today.dep.count]]),
+};
+for (const summary of Object.values(SHORT_HISTORY_FOLDS.summaries)) {
+  delete summary.blocks.registrations;
+}
+
 const K4_OFF: FoldsFixture = {
   ...LOW_FOLDS,
   riskRadar: { ...LOW_FOLDS.riskRadar, k4ScoringAvailable: false },
@@ -554,6 +572,37 @@ const REG_DAY1: FoldsFixture = {
     month: makeSummary("month", FIRST_DAY, "2026-12-01T00:00:00+08:00", LOW_ZERO_DEPS, LOW_ZERO_WDS, LOW_IN_TRANSIT, 1, 107, FIRST_DAY_REG.trend),
     all: makeSummary("all", "2026-12-01T00:00:00+08:00", "2026-07-01T00:00:00+08:00", LOW_ZERO_DEPS, LOW_ZERO_WDS, LOW_IN_TRANSIT, 106, 106, LOW_REG_ALL.slice(0, 2)),
   },
+};
+
+const UTC_REG_LIVE_AS_OF = "2026-12-06T17:00:00Z"; // 北京时间 12 月 7 日 01:00
+const UTC_REG_ROLLUP_AS_OF = "2026-11-30T16:00:00Z"; // 北京时间 12 月 1 日 00:00
+const UTC_REG_COMPARISON_START = { today: "2026-12-06", week: "2026-11-30", month: "2026-11-01" };
+const UTC_REG_ROLLED_TREND = PEAK_REG_ALL.filter(({ from }) => from <= "2026-12-01")
+  .map((point) => point.from === "2026-12-01" ? { ...point, count: 0 } : point);
+const UTC_REG_ROLLED_COUNT = UTC_REG_ROLLED_TREND.reduce((sum, point) => sum + point.count, 0);
+const REG_UTC_DAY: FoldsFixture = {
+  ...PEAK_FOLDS,
+  summaries: Object.fromEntries((Object.keys(PEAK_FOLDS.summaries) as B0SummaryPeriod[]).map((period) => {
+    const summary = PEAK_FOLDS.summaries[period];
+    const registrations = summary.blocks.registrations!;
+    const asOf = period === "all" ? UTC_REG_ROLLUP_AS_OF : UTC_REG_LIVE_AS_OF;
+    const previousFrom = period === "all" ? null : `${UTC_REG_COMPARISON_START[period]}T00:00:00+08:00`;
+    const elapsed = Date.parse(asOf) - Date.parse(summary.range.from);
+    return [period, {
+      ...summary,
+      asOf,
+      generatedAt: UTC_REG_LIVE_AS_OF,
+      rollupAsOf: UTC_REG_ROLLUP_AS_OF,
+      range: { from: summary.range.from, toExclusive: asOf },
+      comparison: previousFrom ? {
+        from: previousFrom,
+        toExclusive: new Date(Date.parse(previousFrom) + elapsed).toISOString(),
+      } : null,
+      blocks: { registrations: period === "all" ? {
+        ...registrations, count: UTC_REG_ROLLED_COUNT, cumulativeCount: UTC_REG_ROLLED_COUNT, trend: UTC_REG_ROLLED_TREND,
+      } : registrations },
+    }];
+  })) as FoldsFixture["summaries"],
 };
 
 const FUNNEL_EMPTY: FoldsFixture = {
@@ -587,9 +636,11 @@ export function foldsDataset(state: string, base?: string): FoldsFixture {
     case "k4off": return K4_OFF;
     case "reserve0": return RESERVE_ZERO;
     case "reg-day1": return REG_DAY1;
+    case "reg-utc-day": return REG_UTC_DAY;
     case "midnight":
     case "midnight-outflow": return MIDNIGHT_FOLDS;
     case "outflow": return OUTFLOW_FOLDS;
+    case "report-short-history": return SHORT_HISTORY_FOLDS;
     case "reserve-error-redline": return REDLINE_FOLDS;
     default: return state === "zero" || base === "zero" ? LOW_FOLDS : PEAK_FOLDS;
   }
