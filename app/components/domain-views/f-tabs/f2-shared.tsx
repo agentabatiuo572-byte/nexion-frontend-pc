@@ -17,10 +17,15 @@ import { compareEditDecimals, OperationConfirmModal, type BusinessFormSpec, type
 import { F2_DEPTH_GATE_LAYERS } from "@/lib/admin/f2-depth-gate";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { F2UnilevelRate } from "@/lib/admin/f1-client";
+import type { DirectReferralPolicy } from "@/lib/admin/direct-referral-policy";
 
 export const LAYERS = F2_DEPTH_GATE_LAYERS;
 export type Layer = (typeof LAYERS)[number];
 export const F2_RATE_UNCHANGED = "和当前值一样，没有改动";
+
+export function f2L1NexSplitReadonlyReason(policy: DirectReferralPolicy | null) {
+  return policy?.sevenLayerEnabled && policy.purchaseSplit.enabled ? "已停用：好友购买奖励改用币种拆分" : undefined;
+}
 
 /** 示例订单金额，只做演示，不是真实数据。 */
 export const SAMPLE_ORDER = 1000;

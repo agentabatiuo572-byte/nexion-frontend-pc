@@ -84,7 +84,7 @@ import { rewardKind } from "./f-tabs/f1-shared";
 import { F1_VOUCHER_REISSUE, F1_VOUCHER_REISSUE_UNAVAILABLE, F1_VOUCHER_REVERSE_CLAWBACK, F1_VOUCHER_REVERSE_KEEP } from "@/lib/admin/config-help/f1-voucher";
 import { BlockState, RdPage } from "@/app/components/rd";
 import { F2Page } from "./f-tabs/f2-page";
-import { changedF2Rates, F2_RATE_UNCHANGED } from "./f-tabs/f2-shared";
+import { changedF2Rates, f2L1NexSplitReadonlyReason, F2_RATE_UNCHANGED } from "./f-tabs/f2-shared";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 
 import { F3Binary } from "./f-tabs/f3-binary";
@@ -198,7 +198,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const [f1PromotionError, setF1PromotionError] = useState<string | null>(null);
   const [f1PayoutLoading, setF1PayoutLoading] = useState(tab === "F1");
   const [f1PayoutError, setF1PayoutError] = useState<string | null>(null);
-  const [f2Overview, setF2Overview] = useState<F2RatesOverview | null>(null);
+  const [f2Rates, setF2Rates] = useState<{ overview: F2RatesOverview; readAt: number } | null>(null);
+  const f2Overview = f2Rates?.overview;
   const [f2DirectPolicy, setF2DirectPolicy] = useState<DirectReferralPolicy | null>(null);
   const [f2DirectPolicyLoading, setF2DirectPolicyLoading] = useState(tab === "F2");
   const [f2DirectPolicyError, setF2DirectPolicyError] = useState<string | null>(null);
@@ -210,7 +211,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const canReadA2 = can("platform_a2_read");
   const canReadF4 = can("network_f4_read");
   const canExportF5 = can("network_f5_export");
-  const [f2Loading, setF2Loading] = useState(tab === "F2");
+  const [f2RatesLoading, setF2RatesLoading] = useState(tab === "F2");
+  const f2Loading = f2RatesLoading || f2ActivationPendingLoading;
   const [f2Error, setF2Error] = useState<string | null>(null);
   const [f3Proposals, setF3Proposals] = useState<FDomainAttempt[]>([]);
   const [f3ApprovalRows, setF3ApprovalRows] = useState<A2OperationRow[]>([]);
@@ -274,6 +276,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const f1PromotionGeneration = useRef(0);
   const f1PayoutGeneration = useRef(0);
   const f2Generation = useRef(0);
+  const f2RatesGeneration = useRef(0);
   const f3Generation = useRef(0);
   const f3QueueGeneration = useRef(0);
   const f4Generation = useRef(0);
@@ -287,7 +290,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       f1PromotionGeneration.current += 1;
       f1PayoutGeneration.current += 1;
     }
-    if (tab !== "F2") { f2Generation.current += 1; f2PolicyGeneration.current += 1; f2RangeGeneration.current += 1; }
+    if (tab !== "F2") { f2Generation.current += 1; f2RatesGeneration.current += 1; f2PolicyGeneration.current += 1; f2RangeGeneration.current += 1; }
     if (tab !== "F3") { f3Generation.current += 1; f3QueueGeneration.current += 1; }
     if (tab !== "F4") f4Generation.current += 1;
     if (tab !== "F5") {
@@ -300,6 +303,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f1PromotionGeneration.current += 1;
     f1PayoutGeneration.current += 1;
     f2Generation.current += 1;
+    f2RatesGeneration.current += 1;
     f3Generation.current += 1;
     f3QueueGeneration.current += 1;
     f4Generation.current += 1;
@@ -461,22 +465,37 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     }
   }, [refreshF2RankRange]);
 
+  const refreshF2Rates = useCallback(async () => {
+    const request = ++f2RatesGeneration.current;
+    setF2RatesLoading(true);
+    try {
+      const overview = await fetchF2RatesOverview();
+      if (request !== f2RatesGeneration.current) return null;
+      setF2Rates({ overview, readAt: Date.now() });
+      setF2Error(null);
+      return overview;
+    } catch (error) {
+      if (request !== f2RatesGeneration.current) return null;
+      if (isPermissionDenied(error) || (error as { status?: number })?.status === 401) setF2Rates(null);
+      setF2Error(displayAdminReadError(error));
+      return null;
+    } finally {
+      if (request === f2RatesGeneration.current) setF2RatesLoading(false);
+    }
+  }, []);
+
   const refreshF2 = useCallback(async (skipKey?: string) => {
     setF2Proposals(session ? listF2Proposals(session.adminId) : []);
     if (!skipKey) setF2ReadEpoch(value => value + 1);
     const request = ++f2Generation.current;
-    setF2Loading(true);
-    setF2Error(null);
     setF2ActivationPendingLoading(true);
     setF2ActivationPendingError(null);
     try {
       const [overview, policy, audit] = await Promise.allSettled([
-        fetchF2RatesOverview(), refreshF2DirectPolicy(),
+        refreshF2Rates(), refreshF2DirectPolicy(),
         canReadA2 ? fetchA2Overview({ domain: "F" }, true) : Promise.resolve(null),
       ]);
       if (request !== f2Generation.current) return null;
-      if (overview.status === "fulfilled") setF2Overview(overview.value);
-      else { setF2Overview(null); setF2Error(displayAdminReadError(overview.reason)); }
       const observed = session ? listF2Proposals(session.adminId).filter(row => row.canQuery && row.commandKey !== skipKey) : [];
       const receipts = session ? await Promise.allSettled(observed.map(row => queryF2Proposal(session.adminId, row))) : [];
       if (request !== f2Generation.current) return null;
@@ -492,18 +511,17 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
         setF2Proposals(listF2Proposals(session.adminId));
       }
       const latest = policy.status === "fulfilled" ? policy.value : null;
-      return latest && overview.status === "fulfilled"
+      return latest && overview.status === "fulfilled" && overview.value
         && (overview.value.sevenLayerRevision === null || overview.value.sevenLayerRevision === latest.sevenLayerRevision)
         ? latest : null;
     } catch (error) {
       if (request !== f2Generation.current) return null;
-      setF2Overview(null);
-      setF2Error(displayAdminReadError(error));
+      setF2ActivationPendingError(displayAdminReadError(error));
       return null;
     } finally {
-      if (request === f2Generation.current) { setF2Loading(false); setF2ActivationPendingLoading(false); }
+      if (request === f2Generation.current) setF2ActivationPendingLoading(false);
     }
-  }, [canReadA2, session?.adminId, refreshF2DirectPolicy]);
+  }, [canReadA2, session?.adminId, refreshF2Rates, refreshF2DirectPolicy]);
 
   useEffect(() => {
     if (tab === "F2") void refreshF2();
@@ -1018,6 +1036,10 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const f2BaseRateSource = f2DirectPolicyLoading || f2DirectPolicyError || !f2DirectPolicy
     ? null : f2DirectPolicy.sevenLayerReference.purchaseBaseRateSource ?? "F2";
   const f2WriteBlocked = (slot: string): string | undefined => {
+    if (slot === "f-config:F.unilevel.nex.L1") {
+      const readonly = f2L1NexSplitReadonlyReason(f2DirectPolicy);
+      if (readonly) return readonly;
+    }
     if (slot !== F2_ACTIVATION_SLOT && (f2Loading || f2Error || !f2Overview)) return "七层比例没读到，这部分没有判断";
     // An empty active read is only a candidate: the server also checks hidden historical rows.
     if ([F2_ACTIVATION_SLOT, F2_POLICY_SLOT, F2_BOOTSTRAP_SLOT, "f-config:F.unilevel.nex.L1", "f-config:F.unilevel.L2"].includes(slot)
@@ -1035,7 +1057,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     return undefined;
   };
   const markF2Loading = () => {
-    setF2Loading(true); setF2DirectPolicyLoading(true); setF2ActivationPendingLoading(true);
+    setF2RatesLoading(true); setF2DirectPolicyLoading(true); setF2ActivationPendingLoading(true);
   };
   const sendF2 = async (slot: string, spec?: ProposeSpec, ranked = false, baseline?: FDomainAttempt["f2DirectBaseline"]) => {
     if (!session) throw new Error("ADMIN_PERMISSION_DENIED");
@@ -1045,7 +1067,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       if (blocked) throw new Error(blocked);
     } else {
       markF2Loading();
-      setF2Overview(null);
+      setF2Rates(null);
       setF2DirectPolicy(null);
       setF2ApprovalRows([]);
     }
@@ -1148,7 +1170,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const rateChange = currentRate == null ? undefined : compareEditDecimals(value, currentRate);
     const changes = changedF2Rates(confirmedRates, latest.unilevel);
     if (changes.length || rateChange === 0) {
-      if (useAdminAuth.getState().session?.adminId === session?.adminId) setF2Overview(latest);
+      if (useAdminAuth.getState().session?.adminId === session?.adminId) setF2Rates({ overview: latest, readAt: Date.now() });
       if (changes.length && rateChange !== 0) {
         const text = changes.map(change => {
           const name = change.key === key ? usdt ? "费率" : "UVT 奖励系数" : change.label;
@@ -1166,7 +1188,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       const current = await refreshF2DirectPolicy();
       if (!current) throw new Error("好友奖励政策没读到，暂不能改");
       if (key === "F.unilevel.L2" && current.sevenLayerReference.purchaseBaseRateSource === "BENEFICIARY_RANK") throw new Error("第 2 层比例按受益人等级，在团队等级晋升设置");
-      if (key === "F.unilevel.nex.L1" && current.sevenLayerEnabled && current.purchaseSplit.enabled) throw new Error("DIRECT_REFERRAL_L1_NEX_READONLY");
+      if (key === "F.unilevel.nex.L1" && f2L1NexSplitReadonlyReason(current)) throw new Error("DIRECT_REFERRAL_L1_NEX_READONLY");
     }
     const op = resolveFOp(key);
     const def = findHighOp(op);
@@ -1544,7 +1566,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       const original = f2Record(slot);
       if (!original) throw new Error("F2_PROPOSAL_ORIGINAL_MISSING");
       markF2Loading();
-      setF2Overview(null); setF2DirectPolicy(null); setF2ApprovalRows([]);
+      setF2Rates(null); setF2DirectPolicy(null); setF2ApprovalRows([]);
       try {
         // 查到什么由恢复区那一行原地写，这里不再另弹轻提示。
         return await queryF2Proposal(session.adminId, original);
@@ -1642,6 +1664,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f2ConfigValues: f2Overview?.configValues ?? {},
     f2Loading,
     f2Error,
+    f2RatesReadAt: f2Rates?.readAt ?? null,
+    refreshF2Rates,
     refreshF2,
     updateF2Config: async (key, value, reason, confirmedRates) => {
       await proposeFConfig("F2", key, value, reason, undefined, undefined, undefined, undefined, confirmedRates);
