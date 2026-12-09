@@ -340,8 +340,10 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     dailyAverageDueUsdt,
     reserveCoverDays: dailyAverageDueUsdt > 0 ? Number((foldsData.ledger.reserveUsd / dailyAverageDueUsdt).toFixed(2)) : 999,
   } : null;
-  const fundText = reserveReady && dueUsdt === 0 ? "资金安全：正常，未来 7 天没有到期" : state.pending.fundSafety;
-  const fund = showFundLine ? <HomeFund text={fundText} explain={
+  const noDue = reserveReady && dueUsdt === 0;
+  // 和产品一致：确认没有到期时不下水位等级，用中性胶囊（TX-38）。
+  const fundText = noDue ? "未来 7 天没有到期" : state.pending.fundSafety;
+  const fund = showFundLine ? <HomeFund text={fundText} unknown={noDue} explain={
     <HomeFundExplain water={water} fundClock={fundClock} reserveClock={reserveReady ? businessClock(reserveReadAt) : null} />
   } /> : undefined;
   const statusLoading = business.loading && business.data === null;
@@ -352,7 +354,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     tier: null,
     days: restoredReserve ? (dueUsdt === 0 ? "未来 7 天没有到期"
       : `可覆盖 ${coverDaysText(foldsData.ledger.reserveUsd / (dueUsdt / foldsData.liquidity.runway.length))}`) : null,
-    advice: null,
+    advice: fundReady && level !== "ok" ? "建议收紧提现和奖励等支出设置" : null,
     urgentRows: rows.filter((row) => !("onRetry" in row) && row.tone === "danger").length,
     fundFailed: Boolean(fundError || reserveFailure),
     pressure: pressure.worst,
