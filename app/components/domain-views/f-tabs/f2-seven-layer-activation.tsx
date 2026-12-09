@@ -169,7 +169,15 @@ function attemptLabel(attempt: F2Proposal): { name: string; change: string } {
     return { name: "首次配置七层规则", change };
   }
   const layer = /^f-config:F\.unilevel\.(nex\.)?(L[1-7])$/.exec(slot);
-  if (layer) return { name: `${layer[2]} ${layer[1] ? "UVT 系数" : "USDT 比例"}`, change: plain };
+  if (layer) {
+    const name = `${layer[2]} ${layer[1] ? "UVT 系数" : "USDT 比例"}`;
+    if (!known) return { name, change: plain };
+    // 重载后只剩这一行可核对：和确认框一样带单位，有原值时写调高还是调低。
+    const value = (text: string) => layer[1] || text.endsWith("%") ? text : `${text}%`;
+    const unit = layer[1] ? " UVT / 1 USDT" : "";
+    if (spec.before === "—") return { name, change: `新值 ${value(spec.after)}${unit}` };
+    return { name, change: `${value(spec.before)} → ${value(spec.after)}${unit}，${attempt.request?.amplifies ?? spec.amplifies ? "调高" : "调低"}` };
+  }
   if (slot.startsWith("f-config-batch:")) {
     const pauses = spec.after.split(" / ").flatMap((item) => { const m = /^F\.unilevel\.(L[1-7])\.paused=(\w+)$/.exec(item.trim()); return m ? [`${m[1]} ${m[2] === "on" ? "暂停" : "发放"}`] : []; });
     return { name: "七层逐层暂停", change: pauses.length ? `改为 ${pauses.join("、")}` : "原请求不完整，只能查询原操作" };

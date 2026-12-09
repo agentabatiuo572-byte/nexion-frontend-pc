@@ -5,7 +5,15 @@ type Row = Record<string, unknown>;
 
 export type B2LiquidityHistory = {
   generatedAt: string;
-  flowWindows: Array<{ label: string; inflowWan: number; outflowWan: number; netWan: number }>;
+  flowWindows: Array<{
+    label: string;
+    inflowWan: number;
+    outflowWan: number;
+    netWan: number;
+    inflowUsdt?: number;
+    outflowUsdt?: number;
+    netUsdt?: number;
+  }>;
   monthlyNewDeposits: Array<{ label: string; amountWan: number }>;
   sources: string[];
 };
@@ -90,12 +98,21 @@ function close(actual: number, expected: number, tolerance: number, field: strin
 export function normalizeB2LiquidityHistory(value: unknown): B2LiquidityHistory {
   const source = row(value, "B2.root");
   const flowWindows = array(source.flowWindows, "B2.flowWindows").map((value, index) => {
-    const item = row(value, `B2.flowWindows.${index}`);
-    const inflowWan = nonNegative(item.inflowWan, `B2.flowWindows.${index}.inflowWan`);
-    const outflowWan = nonNegative(item.outflowWan, `B2.flowWindows.${index}.outflowWan`);
-    const netWan = number(item.netWan, `B2.flowWindows.${index}.netWan`);
-    close(netWan, inflowWan - outflowWan, 0.011, `B2.flowWindows.${index}.netWan`);
-    return { label: text(item.label, `B2.flowWindows.${index}.label`), inflowWan, outflowWan, netWan };
+    const path = `B2.flowWindows.${index}`;
+    const item = row(value, path);
+    const inflowWan = nonNegative(item.inflowWan, `${path}.inflowWan`);
+    const outflowWan = nonNegative(item.outflowWan, `${path}.outflowWan`);
+    const netWan = number(item.netWan, `${path}.netWan`);
+    close(netWan, inflowWan - outflowWan, 0.011, `${path}.netWan`);
+    return {
+      label: text(item.label, `${path}.label`),
+      inflowWan,
+      outflowWan,
+      netWan,
+      inflowUsdt: item.inflowUsdt === undefined ? undefined : nonNegative(item.inflowUsdt, `${path}.inflowUsdt`),
+      outflowUsdt: item.outflowUsdt === undefined ? undefined : nonNegative(item.outflowUsdt, `${path}.outflowUsdt`),
+      netUsdt: item.netUsdt === undefined ? undefined : number(item.netUsdt, `${path}.netUsdt`),
+    };
   });
   const monthlyNewDeposits = array(source.monthlyNewDeposits, "B2.monthlyNewDeposits").map((value, index) => {
     const item = row(value, `B2.monthlyNewDeposits.${index}`);

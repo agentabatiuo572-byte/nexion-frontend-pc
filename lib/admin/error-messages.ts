@@ -278,7 +278,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   GENESIS_TIERS_BELOW_SOLD: "价格档位的总量少于已售数量，本次没有执行。请调高最后一档的截止。",
   GENESIS_ACTIVE_SERIES_AMBIGUOUS: "同时有多个启用中的节点系列，本次没有执行。请联系数据负责人核对系列。",
   GENESIS_MARKET_STATE_INVALID: "市场状态只能是开放或暂未开放，本次没有保存。请刷新页面后重试。",
-  GENESIS_NOTICE_KEY_INVALID: "给用户的提示不在可选范围里，本次没有保存。请从下拉里重新选一项。",
+  GENESIS_NOTICE_KEY_INVALID: "关闭提示不在可选范围里，本次没有保存。请从下拉里重新选一项。",
   GENESIS_MARKET_STATE_VERSION_CONFLICT: "创世市场状态刚被别人改过，本次没有保存。请刷新页面，按最新状态重新操作。",
   GENESIS_MARKET_STATE_CONFLICT: "保存创世市场状态时发生冲突，本次没有保存。请刷新页面后重试。",
   GENESIS_SERIES_CODE_INVALID: "系列编码要 3–64 位字母、数字、下划线或连字符，并以字母或数字开头，本次没有发布。",

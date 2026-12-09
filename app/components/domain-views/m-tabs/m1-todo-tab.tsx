@@ -1,10 +1,12 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { supportClient, SupportClientError, isSupportSessionExpired, type SupportCustomer } from "@/lib/admin/m-support-client";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
-import { readTodoLocation, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
+import { isOverviewTodoEntry, readTodoLocation, SUPPORT_TODO_PATH, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
+import { overviewEntryState, useOverviewEntry } from "@/lib/nav/use-overview-entry";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { allAgents } from "./m1-customer-transfer";
 import { m1CustomerCode } from "./m1-customer-code";
@@ -38,10 +40,9 @@ function todoRowOf(row: SupportCustomer): TodoRow {
 
 type Query = TodoListLocation & { keyword: string };
 
-function initialQuery(keywordKey: string): Query {
-  const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+function initialQuery(keywordKey: string, params: URLSearchParams, fromOverview: boolean): Query {
   let keyword = "";
-  if (typeof window !== "undefined" && params.get("entry") !== "overview") {
+  if (typeof window !== "undefined" && !fromOverview) {
     try { keyword = sessionStorage.getItem(keywordKey)?.slice(0, 200) ?? ""; }
     catch { /* The browser can deny session storage. */ }
   }
@@ -66,7 +67,14 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   renderProfile: (customerId: string) => ReactNode;
 }) {
   const keywordKey = "nexion-m1-todo-keyword:" + adminId;
-  const [query, setQuery] = useState(() => initialQuery(keywordKey));
+  const searchParams = useSearchParams();
+  const fromOverview = useOverviewEntry(SUPPORT_TODO_PATH, "entry", isOverviewTodoEntry(searchParams));
+  const [entry] = useState(() => {
+    // Switching tabs in place starts with the default todo query.
+    const params = new URLSearchParams(searchParams.get("view") === "todo" ? searchParams.toString() : "");
+    return { fromOverview, query: initialQuery(keywordKey, params, fromOverview) };
+  });
+  const [query, setQuery] = useState(entry.query);
   const [keyword, setKeyword] = useState(query.keyword);
   const [result, setResult] = useState<{ query: Query; read: TodoListRead }>();
   const [querying, setQuerying] = useState(true);
@@ -94,10 +102,10 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   }, []);
 
   useEffect(() => {
-    window.history.replaceState(null, "", todoListHref(query));
-    try { sessionStorage.setItem(keywordKey, query.keyword); }
-    catch { /* Search remains usable without session storage. */ }
-  }, [query, keywordKey]);
+    if (entry.fromOverview && query === entry.query) return;
+    const source = query.keyword ? null : overviewEntryState(SUPPORT_TODO_PATH);
+    window.history.replaceState(source, "", todoListHref(query));
+  }, [entry, query]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -153,6 +161,14 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   function apply(next: Query) {
     onQueryChanged();
     setProfileId(null);
+    if (next.keyword !== query.keyword) {
+      try { sessionStorage.setItem(keywordKey, next.keyword); }
+      catch { /* Search remains usable without session storage. */ }
+    }
+    if (entry.fromOverview && query === entry.query && next.keyword === query.keyword && todoListHref(next) === todoListHref(query)) {
+      setRetry(value => value + 1);
+      return;
+    }
     setQuery(next);
   }
 

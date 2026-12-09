@@ -2006,6 +2006,7 @@ async function f1Request<T>(
     headers.set("Idempotency-Key", stableKey);
   }
   const isWrite = !!init?.method && init.method !== "GET";
+  const isF2RatesRead = !isWrite && path === "/rates?schemaVersion=2";
   // 保底:删掉 idempotencyPrefix 现铸通道后,没有任何东西还强制写请求带幂等键。
   // 新增写函数忘了走 f1StableWrite 时,契约门的计数断言仍会全绿,只有这道运行时闸拦得住。
   if (isWrite && !stableKey) {
@@ -2042,11 +2043,6 @@ async function f1Request<T>(
       const raw = await response.text();
       // Preserve JSON decimal lexemes before parsing the rest of the overview.
       result = JSON.parse(raw.replace(/("(?:purchaseL1Rate|purchaseL2Rate|monthlySalaryUsdt)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
-        (_match, key: string, value: string) => `${key}${JSON.stringify(f4Decimal(value) ?? value)}`)) as ApiResult<T>;
-    } else if (path === "/rates?schemaVersion=2" && !isWrite) {
-      const raw = await response.text();
-      // Compare layer amounts using the stored decimals, including large UVT coefficients.
-      result = JSON.parse(raw.replace(/("(?:usdtPct|nexReward)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g,
         (_match, key: string, value: string) => `${key}${JSON.stringify(f4Decimal(value) ?? value)}`)) as ApiResult<T>;
     } else if (path === "/direct-referral-policy?schemaVersion=2" && !isWrite) {
       const raw = await response.text();
@@ -2143,7 +2139,7 @@ async function f1Request<T>(
       throw new F4MaterialReviewNotAppliedError(formatAdminApiError(reviewConflict, "F1_REQUEST_FAILED_409"), reviewConflict);
     }
     const error = new Error(formatAdminApiError(result?.message, `F1_REQUEST_FAILED_${response.status}`, isWrite ? "write" : "read"));
-    if (isF3ConfigWrite || /^\/commissions\/CM-\d+$/.test(path) || /^\/leadership-pool\/(?:payout-preview|disqualification-readiness)(?:\?|$)/.test(path) || path === "/leadership-pool/vote-projection" || path.startsWith("/ranks/") || path.startsWith("/v8-review-candidates") || path === "/ambassador-policy" || path === "/commissions/anomaly-config" || /^\/ambassador-applications\/\d+\/materials\/review$/.test(path)) throw Object.assign(error, {
+    if (isF2RatesRead || isF3ConfigWrite || /^\/commissions\/CM-\d+$/.test(path) || /^\/leadership-pool\/(?:payout-preview|disqualification-readiness)(?:\?|$)/.test(path) || path === "/leadership-pool/vote-projection" || path.startsWith("/ranks/") || path.startsWith("/v8-review-candidates") || path === "/ambassador-policy" || path === "/commissions/anomaly-config" || /^\/ambassador-applications\/\d+\/materials\/review$/.test(path)) throw Object.assign(error, {
       status: response.ok && typeof result?.code === "number" ? result.code : response.status, httpStatus: response.status, apiCode: result?.code,
       backendMessage: result?.message, reasonCode: result?.message,
     });
