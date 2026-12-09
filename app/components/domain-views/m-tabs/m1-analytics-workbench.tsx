@@ -495,6 +495,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const [sessionCheck, setSessionCheck] = useState<string | null>(null), [sessionBusy, setSessionBusy] = useState<{ row: TodoSessionTarget; hold: SupportSessionHold; onRead: () => void } | null>(null), [sessionError, setSessionError] = useState<TodoSessionTarget | null>(null);
   const [todoHoldError, setTodoHoldError] = useState<TodoHoldError | null>(null);
   const [todoRevision, setTodoRevision] = useState(0);
+  const [todoRefreshSnapshot, setTodoRefreshSnapshot] = useState<{ conversations: string | undefined }>();
   const sessionController = useRef<AbortController | null>(null);
   function clearSessionFeedback() {
     sessionController.current?.abort();
@@ -876,13 +877,20 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const exportAccessPending = (noScopedContent || statisticsUnavailable) && exportsPorts === undefined;
   const guideId = exportsOnly ? "M1-export-mine"
     : noScopedContent && !exportAccessPending ? "M1-no-group" : undefined;
+  const conversationSnapshot = ctx.pget("I.session.convos");
   const refreshWorkbench = () => {
-    void ctx.refreshLiveSource("conversations");
-    void ctx.refreshLiveSource("roster");
     if (todoActive) {
       clearSessionFeedback();
-      setTodoRevision(revision => revision + 1);
-      window.dispatchEvent(new Event("support-todo-changed"));
+      setTodoRefreshSnapshot({ conversations: conversationSnapshot });
+    }
+    const liveRefresh = Promise.allSettled([ctx.refreshLiveSource("conversations"), ctx.refreshLiveSource("roster")]);
+    if (todoActive) {
+      // Release the snapshot and advance the query revision in the same render.
+      void liveRefresh.then(() => {
+        setTodoRefreshSnapshot(undefined);
+        setTodoRevision(revision => revision + 1);
+        window.dispatchEvent(new Event("support-todo-changed"));
+      });
     } else if (exportsOnly) setExportRecordsRefresh(revision => revision + 1);
     else if (exportReadFailed) exportsPorts?.invalidateAccess();
     else if (noStatisticsMode) setExportScopeRevision(revision => revision + 1);
@@ -978,7 +986,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     {recoveryNotice}
     {navigation}
     {transferNotes}
-    <M1TodoTab adminId={adminId} mode={permission === "superadmin" ? "ALL" : "MANAGED"} groups={todoGroups} revision={todoRevision} conversationSnapshot={ctx.pget("I.session.convos")}
+    <M1TodoTab adminId={adminId} mode={permission === "superadmin" ? "ALL" : "MANAGED"} groups={todoGroups} revision={todoRevision}
+      conversationSnapshot={todoRefreshSnapshot ? todoRefreshSnapshot.conversations : conversationSnapshot}
       access={todoAccess} configLink={canAccessResolvedPath(visible, "/service/scripts") ? { href: "/service/scripts", verb: permission === "superadmin" && authSession?.authorities.includes("service_m1_write") ? "配置" : "查看" } : undefined}
       checkingId={sessionCheck} holdError={todoHoldError} scopeNotice={ctx.scopeNotice} onStart={startTodoSession} onOpenSessions={openTodoSessions} onDismissHold={() => setTodoHoldError(null)} onQueryChanged={clearSessionFeedback}
       renderProfile={customerId => <M3CustomerProfile key={customerId} ctx={ctx} customerId={customerId} source="M1"
