@@ -351,6 +351,7 @@
 .g7x-capacity-num { font-variant-numeric: tabular-nums; color: var(--rd-text); white-space: nowrap; }
 .g7x-orders-head { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 16px 32px; margin-bottom: 16px; }
 .g7x-orders-head .rd-dist { max-width: none; }  /* 分布条和图例占满这一行，图例带本金后不挤成两行 */
+.g7x-status-fold { margin-bottom: var(--rd-space-4); }
 @media (max-width: 1279px) { .g7x-orders-head { grid-template-columns: minmax(0, 1fr); } }
 .g7x-no { display: flex; min-width: 0; max-width: 100%; }
 .g7x-no-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
