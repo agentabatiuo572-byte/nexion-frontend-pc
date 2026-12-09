@@ -46,7 +46,7 @@ export function BudgetBar({ budget, catalog, compact = false }: { budget: Budget
     const positive = segments.filter(s => s.value > 0);
     return <div className="h4-budget" data-compact={compact ? '' : undefined}>
         <div className="h4-budget-head"><span className="h4-budget-name">{name}</span><span className="h4-budget-left">剩余 <Amount value={budget.available} unit={unit === '台' ? '台' : undefined}/> <span className="h4-dim">/ 总额 <Amount value={budget.total} unit={unit}/></span></span></div>
-        {total === 0 ? <span className="h4-dim">总额为 0，不能再预留</span> : invalid ? <span className="rd-gfx-note" data-kind="problem">预算各项对不上总额，没有画图，请联系值班人员核对</span> : positive.length === 1 ? <div className="rd-segbar-wrap"><p className="rd-dist-sole">全部为{positive[0].label}</p>{!compact && <ChartLegend items={segments.map(s => ({ key: s.key, slot: s.slot, label: s.text }))} />}</div> : <SegmentBar label={`${name}预算`} legend={compact ? false : undefined} segments={segments.map(s => ({ ...s, value: s.value * 100 / total }))}/>}
+        {total === 0 ? <span className="h4-dim">总额为 0，不能再预留</span> : invalid ? <span className="rd-gfx-note" data-kind="problem">预算各项对不上总额，没有画图，请联系值班人员核对</span> : positive.length === 1 ? <div className="rd-segbar-wrap"><p className="rd-dist-sole">全部为{positive[0].label}{compact && positive[0].key !== 'left' ? <span className="h4-num"> · {positive[0].text}</span> : null}</p>{!compact && <ChartLegend items={segments.map(s => ({ key: s.key, slot: s.slot, label: s.text }))} />}</div> : <SegmentBar label={`${name}预算`} legend={compact ? false : undefined} segments={segments.map(s => ({ ...s, value: s.value * 100 / total }))}/>}
     </div>;
 }
 

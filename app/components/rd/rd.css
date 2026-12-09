@@ -1066,7 +1066,7 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-chart-legend li { display: inline-flex; align-items: center; gap: 8px; }
 .rd-chart-swatch { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: var(--rd-radius-bar); background: var(--slot); }
 .rd-chart-swatch[data-tone] { background: var(--tone); }
-/* 与实色/弱化灰条柱配对的图例色点及分段条默认同步用图表灰（VS-46）：other 用 --rd-soft-other（浅 #7B828D / 深 #6A707C），neutral 与 done 用 --rd-dev-other（浅 #64748B / 深 #8A94A3）；保持 0,1,0 特异性，折线、环图、关系图与节点线仍沿用 --rd-chart-other，状态标签与文字的 neutral/done 不受影响 */
+/* 与实色/弱化灰条柱配对的图例色点及分段条默认同步用图表灰（VS-46）：other 用 --rd-soft-other（浅 #8E8E8F / 深 #686A6C），neutral 与 done 用 --rd-dev-other（浅 #607690 / 深 #7985A0）；保持 0,1,0 特异性，折线、环图、关系图与节点线仍沿用 --rd-chart-other，状态标签与文字的 neutral/done 不受影响 */
 :where(.rd-segbar-wrap, .rd-dist, .rd-chart:has(.rd-chart-cols)) :where(.rd-chart-swatch)[data-slot="other"],
 :where(.rd-segbar > span)[data-slot="other"] { --slot: var(--rd-soft-other); }
 :where(.rd-segbar-wrap, .rd-dist) :where(.rd-chart-swatch):is([data-tone="neutral"], [data-tone="done"]),
@@ -1432,7 +1432,7 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 .rd-segbar > span[data-tone="danger"],
 .rd-tiers-track > span[data-current][data-tone="danger"],
 .rd-ratio[data-fill="danger"] > .rd-ratio-main,
-.rd-scale[data-fill="danger"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-hue: var(--rd-rose-bar); }
+.rd-scale[data-fill="danger"] :is(.rd-scale-fill, .rd-scale-cover) { --rd-hue: var(--rd-rose-bar); --rd-soft-end: var(--rd-soft-to-danger); }
 .rd-bars-plot:has(> .rd-bars-group:hover > .rd-bars-bar) > .rd-bars-group:not(:hover) > .rd-bars-bar,
 .rd-chart-cols:has(> .rd-chart-col[data-active][data-has-value]) > .rd-chart-col:not([data-active]) > .rd-chart-bar { --rd-soft-end: var(--rd-soft-mute); }
 :is(

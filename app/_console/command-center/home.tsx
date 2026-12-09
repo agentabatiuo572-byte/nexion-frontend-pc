@@ -514,7 +514,7 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
   const head = (
     <span className="hm-ch-top">
       <span className="hm-ch-t"><span>{trend.length < 7 ? "每日净入金" : "近 7 天净入金"} <em>USDT</em></span>{drawn && <span className="hm-pill" data-tone={outflowDays ? "neg" : undefined}>{outflowDays ? `${outflowDays} 天为负` : "无净流出日"}</span>}</span>
-      {drawn && <span className="hm-ch-lg"><span><i className="hm-sw" data-c="in" aria-hidden />流入</span><span><i className="hm-sw" data-c="out" aria-hidden />流出</span></span>}
+      {drawn && <span className="hm-ch-lg"><span><i className="hm-sw" data-c="pos" aria-hidden />流入</span><span><i className="hm-sw" data-c="neg" aria-hidden />流出</span></span>}
     </span>
   );
   if (!drawn) {

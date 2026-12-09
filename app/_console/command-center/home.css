@@ -42,8 +42,10 @@ a.hm-pn { text-decoration: none; }
 
 .hm-chev { color: var(--rd-ink-3); flex: none; }
 .hm-sw { display: inline-block; width: 8px; height: 8px; border-radius: 3px; flex: none; }
-.hm-sw[data-c="in"] { background: var(--rd-emerald-bar); }
-.hm-sw[data-c="out"] { background: var(--rd-rose-bar); }
+.hm-sw[data-c="in"] { background: var(--rd-chart-2); }
+.hm-sw[data-c="out"] { background: var(--rd-chart-4); }
+.hm-sw[data-c="pos"] { background: var(--rd-bar-pos-hi); }
+.hm-sw[data-c="neg"] { background: var(--rd-bar-neg-hi); }
 .hm-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--rd-r-pill); border: 1px solid var(--rd-border); background: var(--rd-surface-subtle); color: var(--rd-ink-2); font-size: var(--hm-fs-s); font-weight: 600; white-space: nowrap; }
 .hm-pill[data-tone="pos"] { background: var(--rd-emerald-soft); border-color: var(--rd-emerald-border); color: var(--rd-emerald); }
 .hm-pill[data-tone="neg"] { background: var(--rd-rose-soft); border-color: var(--rd-rose-border); color: var(--rd-rose); }
@@ -195,8 +197,8 @@ a.hm-leg:hover { background: var(--rd-surface-hover); }
 .hm-rail > i:first-child { border-radius: 999px 0 0 999px; }
 .hm-rail > i:last-child { border-radius: 0 999px 999px 0; }
 .hm-rail > i:only-child { border-radius: 999px; }
-.hm-rail > i[data-c="in"] { --rd-hue: var(--rd-emerald-bar); }
-.hm-rail > i[data-c="out"] { --rd-hue: var(--rd-rose-bar); }
+.hm-rail > i[data-c="in"] { --rd-hue: var(--rd-chart-2); }
+.hm-rail > i[data-c="out"] { --rd-hue: var(--rd-chart-4); }
 .hm-rail[data-idle] { height: 3px; background: repeating-linear-gradient(90deg, var(--rd-border-strong) 0 6px, transparent 6px 11px); }
 .hm-rail-wrap { display: flex; align-items: center; gap: 12px; }
 .hm-rail-wrap > .hm-rail { flex: 1; }
@@ -303,7 +305,7 @@ a.hm-dev-hero:hover .hm-lab { text-decoration: underline; text-underline-offset:
 .hm-segbar > i:only-child { border-radius: 999px; }
 .hm-segbar > i[data-c="run"] { --rd-hue: var(--rd-emerald-bar); }
 .hm-segbar > i[data-c="wait"] { --rd-hue: var(--rd-amber-bar); }
-.hm-segbar > i[data-c="stop"] { --rd-hue: var(--rd-rose-bar); }
+.hm-segbar > i[data-c="stop"] { --rd-hue: var(--rd-rose-bar); --rd-soft-to: var(--rd-soft-to-danger); }
 .hm-segbar > i[data-c="other"] { --rd-hue: var(--rd-dev-other); }
 .hm-dot[data-c="run"] { background: var(--rd-emerald-bar); }
 .hm-dot[data-c="wait"] { background: var(--rd-amber-bar); }
