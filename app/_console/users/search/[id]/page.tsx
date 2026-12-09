@@ -2216,7 +2216,7 @@ export default function UserDetailPage() {
   const sessionRecordsBody = sessionsFailed ? (
     <BlockState state="error" compact retryKey="c1-login-sessions" title="登录记录加载失败"
       detail="最近的登录记录这次没读到，不是没有登录记录。"
-      onRetry={() => void load()} retrying={loading} retryLabel="重试" />
+      onRetry={() => { setLoginListChoice({ key: readKey, view: "sessions" }); void load(); }} retrying={loading} retryLabel="重试" />
   ) : (
     <>
       <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />

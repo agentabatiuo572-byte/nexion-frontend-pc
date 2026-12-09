@@ -44,6 +44,7 @@ import {
 } from "@/lib/admin/user360-client";
 import { parseUserPresenceFilter, userPresenceLine, type UserPresenceFilter } from "@/lib/admin/user-presence-contract";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { businessClock, businessStamp, businessZone } from "@/lib/admin/business-time";
 import { userNicknameText } from "@/lib/admin/brand-copy";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
@@ -161,7 +162,8 @@ const amountOk = (value: string) => value === "" || (Number.isFinite(Number(valu
 /** 和后端同一条规则（OpsUserService.containsRawJsonOrUrl），发请求前先挡住。 */
 const reasonProblem = (value: string) => {
   const reason = value.trim();
-  if (reason.length < 8 || reason.length > 200) return REASON_RULE;
+  // 下限按可见字符数（OP-21，不算空格）；上限仍按后端的去首尾空白长度，免得前端放行后端拒绝。
+  if (visibleReasonLength(reason) < 8 || reason.length > 200) return REASON_RULE;
   return /^[{[]/.test(reason) || reason.includes("://") ? REASON_FORMAT : undefined;
 };
 const dateOk = (value: string) => {
@@ -1638,7 +1640,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             <Field label="操作理由" required hint="至少 8 字" error={reasonRejected || (reasonTouched ? reasonError : undefined)}>
               {(control) => (
                 <Textarea {...control} aria-label="导出用户名单理由" placeholder="写清导出用途和接收人" rows={3}
-                  value={reason} disabled={exporting} count={`${reason.trim().length}/200`} onBlur={() => setReasonTouched(true)}
+                  value={reason} disabled={exporting} count={`${visibleReasonLength(reason)}/200`} onBlur={() => setReasonTouched(true)}
                   onChange={(event) => { setReason(event.target.value); setReasonRejected(""); }} />
               )}
             </Field>
