@@ -7,12 +7,16 @@
  */
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
+import { ArrowUpRight } from "lucide-react";
 import {
   BarList,
   Bars,
+  Button,
+  ChartLegend,
   ColumnChart,
   InlineMeter,
   LevelStrip,
+  Modal,
   PageHeader,
   Panel,
   RatioBar,
@@ -21,17 +25,24 @@ import {
   SegmentBar,
   Segments,
   StatusDistributionBar,
+  StatusTag,
   StepBar,
   ThresholdMeter,
   TierBand,
   type Level,
+  type StateTone,
 } from "@/app/components/rd";
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
+import { formatB3RefOption } from "@/lib/admin/b3-ref-display";
+import type { E5SimState } from "@/lib/admin/e5-client";
+import { operatorCopyText } from "@/lib/admin/operator-copy";
+import { formatReserveCoverDays } from "@/lib/admin/treasury-cover-days";
+import { E5_STATES } from "@/app/components/domain-views/e-tabs/e5-device-state";
 import { F3PairBar } from "@/app/components/domain-views/f-tabs/f3-rule";
 import { DayOneTimeline } from "@/app/components/domain-views/h-tabs/h3-quest-parts";
-import { DistEditor } from "@/app/components/domain-views/i-tabs/i2-parts";
+import { DIST_SLOT, DistEditor, NO_SOURCE } from "@/app/components/domain-views/i-tabs/i2-parts";
 import { StepFunnel, type FunnelRow } from "@/app/components/domain-views/l-tabs/l2-funnel-views";
 import { DueBars, MaturityGroups, type MaturityGroup, type MaturityPart } from "@/app/components/domain-views/l-tabs/l3-finance-views";
 import { L7DistBar, L7StackedBarChart, type L7SeriesDef } from "@/app/components/domain-views/l-tabs/l7-charts";
@@ -66,17 +77,51 @@ const V_LEVELS: readonly Level[] = [
   { key: "V5", label: "V5" },
 ];
 
-const SAFETY_TIERS = [
-  { key: "DANGER", label: "危险", tone: "danger" as const, from: 0, to: 7 },
-  { key: "ALERT", label: "告警", tone: "warn" as const, from: 7, to: 15 },
-  { key: "WATCH", label: "警戒", tone: "warn" as const, from: 15, to: 30 },
-  { key: "NORMAL", label: "正常", tone: "ok" as const, from: 30, to: 365 },
+const C7_RANKS = ["V0", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"] as const;
+const C7_CURRENT_RANK = "V3";
+const E5_GROUP_STATES: Record<"waiting" | "other", readonly E5SimState[]> = {
+  waiting: ["WAITING_ACTIVATION", "WAITING_INIT", "LEGACY_PENDING"],
+  other: ["WAITING_CONFIG", "PAUSED", "CLOSING", "UNBOUND", "ERROR", "SIM_OFF"],
+};
+
+const B3_FIRST_BUYERS = [
+  { channel: "REF-8W2M", count: 1192 },
+  { channel: "direct", count: 681 },
+  { channel: "system", count: 310 },
 ];
+const B3_FIRST_BUYER_TOTAL = B3_FIRST_BUYERS.reduce((sum, row) => sum + row.count, 0);
+
+const COVER_CAP_DAYS = 365;
+const SAFETY_TIERS = [
+  { key: "DANGER", label: "危险", tone: "danger", from: 0, to: 7 },
+  { key: "WARNING", label: "预警", tone: "warn", from: 7, to: 15 },
+  { key: "WATCH", label: "关注", tone: "warn", from: 15, to: 30 },
+  { key: "NORMAL", label: "正常", tone: "ok", from: 30, to: COVER_CAP_DAYS },
+] as const;
 
 const fmtUsdt = (n: number) => `${n.toLocaleString("en-US")} USDT`;
-const fmtCount = (n: number) => `${n.toLocaleString("en-US")} 次`;
+const fmtSignals = (n: number) => `${n.toLocaleString("en-US")} 条`;
 const fmtPeople = (n: number) => `${n.toLocaleString("en-US")} 人`;
-const fmtShortK = (n: number) => (n >= 1000 ? `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}K` : String(n));
+
+function D3SafetyBand({ current, coverDays, cumulativeDueUsdt }: {
+  current: (typeof SAFETY_TIERS)[number]["key"];
+  coverDays: number;
+  cumulativeDueUsdt: number;
+}) {
+  return (
+    <TierBand
+      label="资金安全等级"
+      tiers={SAFETY_TIERS.map((tier) => ({
+        ...tier,
+        tone: (tier.key === "WATCH" && current !== "WATCH" ? "done" : tier.tone) satisfies StateTone,
+      }))}
+      current={current}
+      value={cumulativeDueUsdt === 0 || coverDays >= COVER_CAP_DAYS ? null : coverDays}
+      valueText={formatReserveCoverDays(cumulativeDueUsdt, coverDays)}
+      boundText={(value) => value === COVER_CAP_DAYS ? "1 年" : value === 0 ? "0" : `${value} 天`}
+    />
+  );
+}
 
 export function ChartsPreview() {
   const query = useSearchParams();
@@ -142,8 +187,10 @@ export function ChartsPreview() {
 }
 
 function CoreSpecimens() {
-  const [e5Selected, setE5Selected] = useState<string | null>("running");
-  const [b5Selected, setB5Selected] = useState<string | null>("p0");
+  const [e5State, setE5State] = useState<E5SimState | "all">("all");
+  const [e5Group, setE5Group] = useState<keyof typeof E5_GROUP_STATES | null>(null);
+  const e5Selected = e5State === "all" ? undefined : e5State === "RUNNING" ? "running"
+    : e5State === "STOPPED" ? "stopped" : E5_GROUP_STATES.waiting.includes(e5State) ? "waiting" : "other";
 
   return (
     <div className="cp-grid">
@@ -193,9 +240,9 @@ function CoreSpecimens() {
       <Panel title="ColumnChart · 单组与并排柱" sub="覆盖 slot 1/2/3/4/other · 悬停看逐值">
         <div className="cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>每日风险信号（slot 3 紫 · 14px）</b><span>B5 / H5 / L2 用法</span></div>
+            <div className="cp-cap"><b>每日风险信号（slot 3 紫 · 14px）</b><span>B5 用法</span></div>
             <ColumnChart
-              label="每日风险信号"
+              label="近 7 个业务日每天的风险信号条数"
               height={120}
               series={[{ label: "风险信号", slot: 3 }]}
               data={[
@@ -207,22 +254,22 @@ function CoreSpecimens() {
                 { key: "12-06", tick: "12-06", values: [33] },
                 { key: "12-07", tick: "12-07", values: [21] },
               ]}
-              format={fmtCount}
+              format={fmtSignals}
+              axisFormat={(value) => Number.isInteger(value) ? value.toLocaleString("en-US") : ""}
             />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>修改前后对比（slot other 灰 / slot 4 品红 · 12px）</b><span>F2 / D3 / L6 用法</span></div>
+            <div className="cp-cap"><b>第 3–7 层占订单的比例</b><span>F2 · 第 1、2 层按受益人等级取比例</span></div>
             <ColumnChart
-              label="各档比例现在与改后"
+              label="第 3–7 层比例：现在和改后"
               height={120}
               series={[{ label: "现在", slot: "other" }, { label: "改后", slot: 4 }]}
               data={[
-                { key: "L1", tick: "L1", values: [12, 10] },
-                { key: "L2", tick: "L2", values: [8, 9] },
-                { key: "L3", tick: "L3", values: [6, 7] },
-                { key: "L4", tick: "L4", values: [4, 5] },
-                { key: "L5", tick: "L5", values: [3, 4] },
-                { key: "L6", tick: "L6", values: [2, 2] },
+                { key: "L3", tick: "L3", values: [3, 4] },
+                { key: "L4", tick: "L4", values: [2, 2] },
+                { key: "L5", tick: "L5", values: [2, 2] },
+                { key: "L6", tick: "L6", values: [1, 1] },
+                { key: "L7", tick: "L7", values: [1, 1] },
               ]}
               format={(n) => `${n}%`}
             />
@@ -263,17 +310,16 @@ function CoreSpecimens() {
             />
           </div>
           <div className="cp-case b3-page">
-            <div className="cp-cap"><b>B3 首购渠道覆写（.b3-bay.b3-channels · 翠绿）</b><span>funnel.css 跟随新规则</span></div>
+            <div className="cp-cap"><b>B3 首购用户从哪来（翠绿）</b><span>按注册时的渠道 · 共 {fmtPeople(B3_FIRST_BUYER_TOTAL)}</span></div>
             <div className="b3-bay b3-channels">
               <BarList
                 label="首购渠道占比"
                 slot={2}
                 max={100}
-                rows={[
-                  { key: "trc", label: "TRC20 链上充值", value: 54.6, text: "54.6% · 1,192 人" },
-                  { key: "bank", label: "银行卡支付", value: 31.2, text: "31.2% · 681 人" },
-                  { key: "bep", label: "BEP20 链上充值", value: 14.2, text: "14.2% · 310 人" },
-                ]}
+                rows={B3_FIRST_BUYERS.map(({ channel, count }) => {
+                  const share = count / B3_FIRST_BUYER_TOTAL * 100;
+                  return { key: channel, label: formatB3RefOption(channel), value: share, text: `${share.toFixed(1)}% · ${fmtPeople(count)}` };
+                })}
               />
             </div>
           </div>
@@ -284,41 +330,47 @@ function CoreSpecimens() {
       <Panel title="SegmentBar · StatusDistributionBar" sub="8→6px / 选中 12→10px · 规则 2 分段渐变">
         <div className="cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>SegmentBar · 五类事件概率（slot 1/2/3/4/other）</b><span>I2 / H4 / E3 用法</span></div>
+            <div className="cp-cap"><b>SegmentBar · 事件概率</b><span>I2 · 五类明细见「页面自画图」</span></div>
             <SegmentBar
               label="事件概率构成"
-              segments={[
-                { key: "a", label: "收益加成", value: 34, slot: 1, text: "收益加成 34%" },
-                { key: "b", label: "算力双倍", value: 26, slot: 2, text: "算力双倍 26%" },
-                { key: "c", label: "邀请翻倍", value: 18, slot: 3, text: "邀请翻倍 18%" },
-                { key: "d", label: "手续费券", value: 13, slot: 4, text: "手续费券 13%" },
-                { key: "e", label: "常规奖励", value: 9, slot: "other", text: "常规奖励 9%" },
-              ]}
+              segments={i2Summary(i2Details(I2_DIST_VALUES))}
             />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>StatusDistributionBar · 商城设备状态（可点选中）</b><span>E5 用法 · ok/neutral/done/other</span></div>
+            <div className="cp-cap"><b>StatusDistributionBar · 用户设备状态</b><span>E5 · {e5State === "all" ? "全部状态" : `已筛选：${E5_STATES[e5State].label}`}</span></div>
             <StatusDistributionBar
-              label="商城设备状态分布"
+              label="用户设备状态分布，共 2,620 台"
               selectedKey={e5Selected}
               segments={[
-                { key: "running", label: "运行中", value: 1842, text: "1,842 台", tone: "ok", onSelect: () => setE5Selected(e5Selected === "running" ? null : "running") },
-                { key: "waiting", label: "等待启动", value: 416, text: "416 台", tone: "neutral", onSelect: () => setE5Selected(e5Selected === "waiting" ? null : "waiting") },
-                { key: "stopped", label: "已停用", value: 228, text: "228 台", tone: "done", onSelect: () => setE5Selected(e5Selected === "stopped" ? null : "stopped") },
-                { key: "other", label: "其他", value: 134, text: "134 台", tone: "role-other", onSelect: () => setE5Selected(e5Selected === "other" ? null : "other") },
+                { key: "running", label: "运行中", value: 1842, text: "1,842 台", tone: "ok", onSelect: () => setE5State("RUNNING") },
+                { key: "waiting", label: "等待启动", value: 416, text: "416 台", tone: "progress", onSelect: () => setE5Group("waiting") },
+                { key: "stopped", label: "已停用", value: 228, text: "228 台", tone: "done", onSelect: () => setE5State("STOPPED") },
+                { key: "other", label: "其他", value: 134, text: "134 台", tone: "role-other", onSelect: () => setE5Group("other") },
               ]}
             />
+            {e5Group && (
+              <Modal title={`选择${e5Group === "waiting" ? "等待启动" : "其他"}状态`} onClose={() => setE5Group(null)}
+                footer={<Button onClick={() => setE5Group(null)}>取消</Button>}>
+                <div className="e5-group-choices">
+                  {E5_GROUP_STATES[e5Group].map((key) => (
+                    <Button key={key} onClick={() => { setE5State(key); setE5Group(null); }}>
+                      <StatusTag tone={E5_STATES[key].tone} icon={E5_STATES[key].icon}>{E5_STATES[key].label}</StatusTag>
+                      <ArrowUpRight size={14} aria-hidden />
+                    </Button>
+                  ))}
+                </div>
+              </Modal>
+            )}
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>StatusDistributionBar · 风险级别 P0–P3（状态色）</b><span>B5 / A4 / K3 用法</span></div>
+            <div className="cp-cap"><b>StatusDistributionBar · 风险级别 P0–P3（状态色）</b><span>B5 · 近 7 个业务日</span></div>
             <StatusDistributionBar
-              label="风险提醒级别分布"
-              selectedKey={b5Selected}
+              label="告警按级别分布"
               segments={[
-                { key: "p0", label: "P0 紧急", value: 6, text: "6 条", tone: "danger", onSelect: () => setB5Selected(b5Selected === "p0" ? null : "p0") },
-                { key: "p1", label: "P1 重要", value: 19, text: "19 条", tone: "warn", onSelect: () => setB5Selected(b5Selected === "p1" ? null : "p1") },
-                { key: "p2", label: "P2 跟踪", value: 42, text: "42 条", tone: "progress", onSelect: () => setB5Selected(b5Selected === "p2" ? null : "p2") },
-                { key: "p3", label: "P3 已阅", value: 68, text: "68 条", tone: "done", onSelect: () => setB5Selected(b5Selected === "p3" ? null : "p3") },
+                { key: "P0", label: "P0 紧急", value: 6, text: "6 条", tone: "danger" },
+                { key: "P1", label: "P1 严重", value: 19, text: "19 条", tone: "warn" },
+                { key: "P2", label: "P2 警告", value: 42, text: "42 条", tone: "neutral" },
+                { key: "P3", label: "P3 提示", value: 116, text: "116 条", tone: "role-other" },
               ]}
             />
           </div>
@@ -354,7 +406,7 @@ function CoreSpecimens() {
             <div className="cp-cap"><b>InlineMeter · 表格内短尺（56×4px）</b><span>C2 / I5 / K1 用法</span></div>
             <ul className="cp-inline-list">
               <li><span>冷却剩余（C2）</span><InlineMeter value={0.65} text="剩 19 分钟" tone="progress" /></li>
-              <li><span>条款确认（I5）</span><InlineMeter value={0.88} text="88.0%" tone="ok" /></li>
+              <li><span>条款确认（I5）<br />未确认 12 · 共 100 人</span><InlineMeter value={0.88} text="88.0%" tone="progress" /></li>
               <li><span>关联强度中（K1）</span><InlineMeter value={0.58} text="0.58" tone="warn" /></li>
               <li><span>关联强度高（K1）</span><InlineMeter value={0.86} text="0.86" tone="danger" /></li>
             </ul>
@@ -367,30 +419,23 @@ function CoreSpecimens() {
         <div className="cp-stack">
           <div className="cp-case">
             <div className="cp-cap"><b>资金安全等级 · 当前在「正常」档</b><span>D3 用法 · 指针 2px 实色</span></div>
-            <TierBand
-              label="资金安全等级"
-              tiers={SAFETY_TIERS}
-              current="NORMAL"
-              value={267}
-              valueText="可覆盖 267 天"
-              boundText={(n) => (n === 365 ? "1 年" : `${n} 天`)}
-            />
+            <D3SafetyBand current="NORMAL" coverDays={267} cumulativeDueUsdt={70000} />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>ColumnChart · 产出走势（slot 1 金 / slot 2 青 · 12px）</b><span>L4 / D3 用法</span></div>
+            <div className="cp-cap"><b>ColumnChart · 按天产出（USDT）</b><span>L4 · 入账收益，slot 1 金</span></div>
             <ColumnChart
-              label="每日产出与结算"
+              label="按天产出 USDT"
               height={110}
-              series={[{ label: "产出 USDT", slot: 1 }, { label: "到账笔数", slot: 2 }]}
+              series={[{ label: "产出", slot: 1 }]}
               data={[
-                { key: "d1", tick: "周一", values: [3400, 2900] },
-                { key: "d2", tick: "周二", values: [4100, 3600] },
-                { key: "d3", tick: "周三", values: [3850, 3200] },
-                { key: "d4", tick: "周四", values: [4600, 4150] },
-                { key: "d5", tick: "周五", values: [4320, 3980] },
+                { key: "12-01", tick: "12-01", values: [3400] },
+                { key: "12-02", tick: "12-02", values: [4100] },
+                { key: "12-03", tick: "12-03", values: [3850] },
+                { key: "12-04", tick: "12-04", values: [4600] },
+                { key: "12-05", tick: "12-05", values: [4320] },
               ]}
               format={fmtUsdt}
-              axisFormat={fmtShortK}
+              axisFormat={(n) => n.toLocaleString("en-US")}
             />
           </div>
         </div>
@@ -452,19 +497,19 @@ function CoreSpecimens() {
             </div>
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>月收益目标与波动范围（中性色带 + 2px 目标线）</b><span>E1 用法 · neutral</span></div>
+            <div className="cp-cap"><b>月收益目标与波动范围</b><span>E1 · slot 4 品红</span></div>
             <div className="cp-scale-row">
               <ScaleBar
                 quiet
                 label="月收益目标范围"
-                valueText="目标 450 USDT，范围 405 到 495"
-                max={540}
+                valueText="目标 450 USDT/月，范围 405 至 495 USDT/月，允许波动 ±10%"
+                min={225}
+                max={675}
                 target={450}
                 range={{ low: 405, high: 495 }}
-                tone="neutral"
-                ticks={[{ value: 0, text: "0" }, { value: 405, text: "405" }, { value: 495, text: "495" }, { value: 540, text: "540" }]}
+                tone="role-4"
               />
-              <span className="cp-scale-val">目标 450</span>
+              <span className="cp-scale-val">450 USDT/月 · ±10%</span>
             </div>
           </div>
           <div className="cp-case">
@@ -529,10 +574,11 @@ function CoreSpecimens() {
           <div className="cp-case cp-span-2">
             <div className="cp-cap"><b>C7 机器人团队等级覆写（.c7-rank-body · 角色三紫 chart-3）</b><span>rank.css 深色末端 100% 保对比</span></div>
             <div className="c7-rank-body">
-              <LevelStrip quiet label="团队等级" levels={V_LEVELS} selectedKeys={["V1", "V2", "V3"]} />
+              <LevelStrip quiet label="团队等级" levels={C7_RANKS.map((rank) => ({ key: rank, label: rank }))}
+                selectedKeys={C7_RANKS.slice(0, C7_RANKS.indexOf(C7_CURRENT_RANK) + 1)} />
               <dl className="c7-rank-kv">
-                <div><dt>当前等级</dt><dd><strong className="c7-rank-now">V3</strong></dd></div>
-                <div><dt>评估来源</dt><dd>自动评估</dd></div>
+                <div><dt>当前等级</dt><dd><strong className="c7-rank-now">{C7_CURRENT_RANK}</strong></dd></div>
+                <div><dt>等级来源</dt><dd>自动评估</dd></div>
               </dl>
             </div>
           </div>
@@ -597,41 +643,20 @@ function EdgeSpecimens() {
         </div>
       </Panel>
 
-      {/* 2. TierBand 危险 / 警戒 / 超封顶 */}
-      <Panel title="TierBand · 危险、警戒与超封顶" sub="当前档清晰区隔非当前标签底">
+      {/* 2. TierBand 危险 / 关注 / 一年以上 */}
+      <Panel title="TierBand · 危险、关注与一年以上" sub="当前档清晰区隔非当前标签底">
         <div className="cp-stack">
           <div className="cp-case">
             <div className="cp-cap"><b>危险档（可覆盖 5 天 · danger）</b><span>D3 告警态</span></div>
-            <TierBand
-              label="资金安全危险档"
-              tiers={SAFETY_TIERS}
-              current="DANGER"
-              value={5}
-              valueText="可覆盖 5 天"
-              boundText={(n) => (n === 365 ? "1 年" : `${n} 天`)}
-            />
+            <D3SafetyBand current="DANGER" coverDays={5} cumulativeDueUsdt={70000} />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>警戒档（可覆盖 18 天 · warn）</b><span>D3 警戒态</span></div>
-            <TierBand
-              label="资金安全警戒档"
-              tiers={SAFETY_TIERS}
-              current="WATCH"
-              value={18}
-              valueText="可覆盖 18 天"
-              boundText={(n) => (n === 365 ? "1 年" : `${n} 天`)}
-            />
+            <div className="cp-cap"><b>关注档（可覆盖 18 天 · warn）</b><span>D3 关注态</span></div>
+            <D3SafetyBand current="WATCH" coverDays={18} cumulativeDueUsdt={70000} />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>超过上限贴右端（1 年以上 · ok）</b><span>D3 封顶态</span></div>
-            <TierBand
-              label="资金安全超封顶"
-              tiers={SAFETY_TIERS}
-              current="NORMAL"
-              value={520}
-              valueText="1 年以上"
-              boundText={(n) => (n === 365 ? "1 年" : `${n} 天`)}
-            />
+            <div className="cp-cap"><b>正常档（可覆盖 1 年以上）</b><span>D3 封顶态</span></div>
+            <D3SafetyBand current="NORMAL" coverDays={520} cumulativeDueUsdt={70000} />
           </div>
         </div>
       </Panel>
@@ -657,35 +682,25 @@ function EdgeSpecimens() {
               format={fmtUsdt}
             />
           </div>
-          <div className="cp-case cp-mute-demo">
-            <div className="cp-cap"><b>ColumnChart · 非选中列降色静帧演示（周四选中）</b><span>规则 4 · 选中列 ≥3:1，其余 50%</span></div>
-            <div className="rd-chart">
-              <div className="rd-chart-frame" role="img" aria-label="规则 4 非选中降色静帧演示">
-                <div className="rd-chart-plot" style={{ height: 112 }}>
-                  <div className="rd-chart-grid" style={{ bottom: "100%" }}><span>500</span></div>
-                  <div className="rd-chart-grid" style={{ bottom: "50%" }}><span>250</span></div>
-                  <div className="rd-chart-grid" data-zero="" style={{ bottom: "0%" }}><span>0</span></div>
-                  <div className="rd-chart-cols" data-multi="">
-                    {[
-                      { k: "周一", a: 280, b: 190 },
-                      { k: "周二", a: 0, b: 0 },
-                      { k: "周三", a: 340, b: 220 },
-                      { k: "周四", a: 460, b: 310, hi: true },
-                      { k: "周五", a: 210, b: 165 },
-                      { k: "周六", a: 390, b: 240 },
-                    ].map((row) => (
-                      <div key={row.k} className="rd-chart-col" data-demo-hi={row.hi ? "" : undefined}>
-                        <span className="rd-chart-bar" data-slot={2} style={{ height: `${(row.a / 500) * 100}%` }} />
-                        <span className="rd-chart-bar" data-slot={4} style={{ height: `${(row.b / 500) * 100}%` }} />
-                      </div>
-                    ))}
-                  </div>
-                </div>
-                <div className="rd-chart-x">
-                  <span>周一</span><span>周二</span><span>周三</span><span>周四</span><span>周五</span><span>周六</span>
-                </div>
-              </div>
-            </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>ColumnChart · 每日资金流入与流出（万 USDT）</b><span>D3 · 12-02 无资金进出</span></div>
+            <ColumnChart
+              label="近 8 天资金流入和流出"
+              height={112}
+              series={[{ label: "流入", slot: 2 }, { label: "流出", slot: 4 }]}
+              data={[
+                { key: "12-01", tick: "12-01", values: [2.8, 1.9] },
+                { key: "12-02", tick: "12-02", values: [0, 0] },
+                { key: "12-03", tick: "12-03", values: [3.4, 2.2] },
+                { key: "12-04", tick: "12-04", values: [4.6, 3.1] },
+                { key: "12-05", tick: "12-05", values: [2.1, 1.65] },
+                { key: "12-06", tick: "12-06", values: [3.9, 2.4] },
+                { key: "12-07", tick: "12-07", values: [2.7, 1.8] },
+                { key: "12-08", tick: "12-08", values: [3.2, 2.5] },
+              ]}
+              format={(n) => `${n.toFixed(2)} 万 USDT`}
+              axisFormat={(n) => String(n)}
+            />
           </div>
         </div>
       </Panel>
@@ -750,7 +765,7 @@ function EdgeSpecimens() {
             <div className="cp-cap"><b>InlineMeter · 0% / 100% / done / danger</b><span>表格行内状态</span></div>
             <ul className="cp-inline-list">
               <li><span>尚未开始</span><InlineMeter value={0} text="0%" tone="done" /></li>
-              <li><span>全部确认</span><InlineMeter value={1} text="100%" tone="ok" /></li>
+              <li><span>条款确认（I5）<br />未确认 0 · 共 100 人</span><InlineMeter value={1} text="100.0%" tone="ok" /></li>
               <li><span>临期警示</span><InlineMeter value={0.94} text="0.94" tone="warn" /></li>
               <li><span>超限阻断</span><InlineMeter value={1} text="1.00" tone="danger" /></li>
             </ul>
@@ -830,13 +845,31 @@ function EdgeSpecimens() {
   );
 }
 
-const I2_DIST_ITEMS = [
+const I2_DIST_ITEMS = ([
   { key: "withdrawal", name: "提现到账" },
-  { key: "genesis", name: "创世节点成交" },
+  { key: "genesis", name: "Genesis 成交" },
   { key: "vrank", name: "V 等级晋升" },
-  { key: "newUsers", name: "新用户加入" },
-  { key: "aiClient", name: "智能客户端动态" },
-] as const;
+  { key: "newUsers", name: "每小时新增用户" },
+  { key: "aiClient", name: "AI 客户消费" },
+] as const).map(({ key, name }) => ({ key, name: operatorCopyText(name) }));
+
+const I2_DIST_VALUES = { withdrawal: "34", genesis: "26", vrank: "18", newUsers: "13", aiClient: "9" };
+
+function i2Details(values: Record<string, string>) {
+  return I2_DIST_ITEMS.map(({ key, name }) => ({
+    key,
+    label: name,
+    value: Number(values[key]),
+    slot: DIST_SLOT[key],
+    text: `${name} ${values[key]}%${key === NO_SOURCE ? "（没有数据源）" : ""}`,
+  }));
+}
+
+function i2Summary(details: ReturnType<typeof i2Details>) {
+  const sorted = [...details].sort((a, b) => b.value - a.value);
+  const other = sorted.slice(3).reduce((sum, item) => sum + item.value, 0);
+  return [...sorted.slice(0, 3), { key: "other", label: "其他", value: other, slot: "other" as const, text: `其他 ${other}%` }];
+}
 
 const L2_FUNNEL_ROWS: readonly FunnelRow[] = [
   { stage: "注册完成", users: 12480, cvr: null, lc: "L1", color: "var(--rd-chart-3)" },
@@ -884,14 +917,9 @@ const L7_ROWS: readonly L7Row[] = [
 ];
 
 function PagesSpecimens() {
-  const [i2Values, setI2Values] = useState<Record<string, string>>({
-    withdrawal: "34",
-    genesis: "26",
-    vrank: "18",
-    newUsers: "13",
-    aiClient: "9",
-  });
+  const [i2Values, setI2Values] = useState<Record<string, string>>(I2_DIST_VALUES);
   const [l2Selected, setL2Selected] = useState(2);
+  const i2Segments = i2Details(i2Values);
 
   return (
     <div className="cp-grid">
@@ -933,16 +961,11 @@ function PagesSpecimens() {
             <DistEditor items={I2_DIST_ITEMS} values={i2Values} onChange={setI2Values} />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>同页只读对照（SegmentBar）</b><span>与上方调节器色相和渐变节奏一致</span></div>
+            <div className="cp-cap"><b>五类事件概率明细（SegmentBar）</b><span>前 3 类与其他 · 图例列出全部类别</span></div>
             <SegmentBar
-              label="五类事件概率只读"
-              segments={[
-                { key: "withdrawal", label: "提现到账", value: Number(i2Values.withdrawal), slot: 1, text: `提现到账 ${i2Values.withdrawal}%` },
-                { key: "genesis", label: "创世节点成交", value: Number(i2Values.genesis), slot: 2, text: `创世节点成交 ${i2Values.genesis}%` },
-                { key: "vrank", label: "V 等级晋升", value: Number(i2Values.vrank), slot: 3, text: `V 等级晋升 ${i2Values.vrank}%` },
-                { key: "newUsers", label: "新用户加入", value: Number(i2Values.newUsers), slot: 4, text: `新用户加入 ${i2Values.newUsers}%` },
-                { key: "aiClient", label: "智能客户端动态", value: Number(i2Values.aiClient), slot: "other", text: `智能客户端动态 ${i2Values.aiClient}%` },
-              ]}
+              label="五类事件概率概览"
+              segments={i2Summary(i2Segments)}
+              legend={<ChartLegend items={i2Segments.map(({ key, text }) => ({ key, label: text }))} />}
             />
           </div>
         </div>
