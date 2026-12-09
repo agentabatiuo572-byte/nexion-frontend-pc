@@ -37,7 +37,7 @@ function runwayFixture(amounts: readonly number[]) {
       return { day: day.toISOString().slice(0, 10), valueWan: legacyWan(amount), valueUsdt: amount };
     }),
     runwayTotalWan: legacyWan(runwayTotalUsdt),
-    runwayTotalUsdt,
+    runwayTotalUsdt: String(runwayTotalUsdt),
   };
 }
 

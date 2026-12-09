@@ -81,6 +81,7 @@ export function promotionErrorMessage(code: string | undefined, status = 0, path
   if (key === 'AUTHORITATIVE_PAGE_INVALID') return '当前资料暂无法确认，相关操作已停用；请刷新后重试。';
   if (key === 'PROMOTION_DISCOUNT_EXCEEDS_LINE_AMOUNT') return '订单立减超过对应商品扣除已有优惠后的应付金额，请调低立减金额或调整购买规则。';
   if (key === 'PROMOTION_DISCOUNT_REQUIRES_PAYMENT') return '活动立减后整单仍需保留大于 0 的应付金额，请调整购买数量或活动配置。';
+  if (key === 'PROMOTION_REPORT_SNAPSHOT_REQUIRED') return formatAdminApiError(key, '', 'read');
   if (key?.includes('SNAPSHOT')) return '查询结果已失效，请重新查询。筛选条件已保留。';
   if (key?.includes('REVISION') || key?.includes('VERSION_CONFLICT')) return '内容已被其他操作修改，请读取最新版本并核对差异后再确认。';
   if (key === 'PROMOTION_RULE_IDENTITY_IMMUTABLE' || key === 'PROMOTION_REWARD_IDENTITY_IMMUTABLE') return '已有购买规则或奖励身份不能直接更换；请刷新草稿，移除原规则后添加新设备。历史累计仍保留。';
@@ -146,7 +147,8 @@ export async function promotionRead<T>(path: string, query?: Record<string,strin
     const value = data[key];
     return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)) && Number(value) >= 0;
   }))) {
-    throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+    const code = 'PROMOTION_METRICS_RESPONSE_INVALID';
+    throw new PromotionApiError(formatAdminApiError(code, code, 'read'));
   }
   // Older admin policy projections can omit the approver identity and refund execution facts.
   if (path === '/promotion-policies' || /^\/promotion-policies\/[^/]+\/versions\/[0-9]+$/.test(path)) {

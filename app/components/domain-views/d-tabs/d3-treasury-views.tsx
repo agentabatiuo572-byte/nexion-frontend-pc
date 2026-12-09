@@ -3,14 +3,14 @@
 /** 资金储备与应付款四个页签的内容。这里只管显示，读取、权限和写操作都在 d3-treasury.tsx。 */
 import { useState, type ReactNode } from "react";
 import Link from "next/link";
-import { CalendarClock, ReceiptText, ShieldCheck } from "lucide-react";
+import { CircleHelp, CalendarClock, ReceiptText, ShieldCheck } from "lucide-react";
 import { BlockState, Button, Check, CheckGroup, Cell, ColumnChart, Conclusion, DiffList, Donut, Explain, Fact, Facts, Field, Figure, Fold, InlineRetry, KeyValues, LevelList, ListBand, Notice, Panel, Segments, Select, StatusTag, Table, Td, Th, TierBand, Tr, TrendLine, Drawer, type ChartSlot, type ListBandItem, type StateTone, ListTime } from "@/app/components/rd";
 import { businessOffsetMinutes, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import type { D3ForecastConfig, D3Main, D3MaturityForecast, D3NetExposure, D3WaterLevel } from "@/lib/admin/d-client";
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import { HELD_LIABILITY_CATEGORIES, LIABILITY_EXPLANATIONS, liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
-import { coverDaysText, formatReserveCoverDays } from "@/lib/admin/treasury-cover-days";
+import { COVER_UNCOMPUTABLE_COPY, coverDaysText, formatReserveCoverDays } from "@/lib/admin/treasury-cover-days";
 import { amountDigits, amountText } from "@/lib/admin/treasury-amount";
 import { TREASURY_VALUATION_UNAVAILABLE } from "@/lib/admin/treasury-valuation";
 import { amountDisplay } from "@/lib/format";
@@ -22,6 +22,7 @@ const UVT_VALUATION_NOTE = "UVT 按最新有效价格折算；没有有效价格
 export type ForecastValues = Pick<D3ForecastConfig, "reserveCategories" | "liabilityCategories" | "forecastWindow" | "genesisIncluded" | "includeFarLiabilities" | "stakingInterestMode" | "trialStressEnabled">;
 export interface Loadable<T> { data: T | null; loading: boolean; error: string }
 export interface CrossLink { href: string; label: string; reachable: boolean }
+interface WaterFailure { reason: string; retrying: boolean; onRetry: () => void; readingsUnavailable: boolean }
 
 export const categoryText = (key: string) => liabilityDisplayName(key, ({ usdt: "USDT 储备", otherLiquid: "其他可用资产" } as Record<string, string>)[key] ?? "其他科目");
 export { amountText } from "@/lib/admin/treasury-amount";
@@ -46,13 +47,17 @@ const WATER_TONE = { NORMAL: "ok", WATCH: "warn", WARNING: "warn", DANGER: "dang
 const COVER_CAP_DAYS = 365;
 /** 后端日均到期为 0 且有储备时返回的占位覆盖天数（OpsTreasuryService.calculateReserveCoverDays），不能当真实可覆盖天数画指针。 */
 const COVER_PLACEHOLDER_DAYS = 999;
-const COVER_UNCOMPUTABLE_COPY = "覆盖天数不可计算";
 // 后端日均先按 6 位小数算天数、再按 2 位显示，显示为 0 的小额到期天数仍有效；只有日均为 0 且天数正好是占位值时才是占位。
-const isCoverDaysComputable = (cumulativeDueUsdt: number, dailyAverageDueUsdt: number, reserveCoverDays: number) =>
-  cumulativeDueUsdt > 0
-  && Number.isFinite(reserveCoverDays)
-  && reserveCoverDays >= 0
-  && !(dailyAverageDueUsdt === 0 && reserveCoverDays === COVER_PLACEHOLDER_DAYS);
+const isCoverDaysComputable = (cumulativeDueUsdt: number, water: D3WaterLevel) =>
+  cumulativeDueUsdt > 0 && (water.coverDaysComputable ?? (
+    Number.isFinite(water.reserveCoverDays)
+    && water.reserveCoverDays >= 0
+    && !(water.dailyAverageDueUsdt === 0 && water.reserveCoverDays === COVER_PLACEHOLDER_DAYS)
+  ));
+
+export function d3WaterTier({ reserve: { waterLevel: water }, maturity7 }: D3Main) {
+  return isCoverDaysComputable(maturity7.cumulativeUsdt, water) ? water.tier : undefined;
+}
 /** 一类占到这个比例时，环几乎是单色，说明不了构成，写一句话（DP-62）。 */
 const RING_DOMINANT_SHARE = 0.9;
 
@@ -145,12 +150,18 @@ function RelatedLinks({ links }: { links: readonly CrossLink[] }) {
 /** 一句话结论。预警和危险时页面把它放在页签外面，切到哪个页签都看得到；其他情况放在资金概况里。 */
 export function FundConclusion({ main, emergencyLink, withdrawalsLink }: { main: D3Main; emergencyLink: CrossLink; withdrawalsLink: CrossLink }) {
   const water = main.reserve.waterLevel;
-  const tone = WATER_TONE[water.tier];
+  const noDue = main.maturity7.cumulativeUsdt === 0;
+  const tier = d3WaterTier(main);
+  // 没有到期或覆盖天数不可算时不下等级结论（TX-38）。
+  if (!tier) {
+    return <Conclusion state="unknown" icon={CircleHelp} lead>
+      {noDue ? "未来 7 天没有到期" : `资金安全：暂时无法判断，${COVER_UNCOMPUTABLE_COPY}`}
+    </Conclusion>;
+  }
+  const tone = WATER_TONE[tier];
   const days = coverDaysText(water.reserveCoverDays);
   const next = water.tier === "DANGER" ? emergencyLink : water.tier === "WARNING" ? withdrawalsLink : null;
-  const coverComputable = isCoverDaysComputable(main.maturity7.cumulativeUsdt, water.dailyAverageDueUsdt, water.reserveCoverDays);
   // 这一屏最大的字是统计里的关键数字（VS-50 每屏一个），结论整句一个字号，异常时靠底色和整句放大。
-  const cover = main.maturity7.cumulativeUsdt === 0 ? "未来 7 天没有到期" : coverComputable ? `可覆盖 ${days}` : COVER_UNCOMPUTABLE_COPY;
   return (
     <Conclusion
       state={tone}
@@ -160,18 +171,17 @@ export function FundConclusion({ main, emergencyLink, withdrawalsLink }: { main:
       hint={`${adviceText(water)}。`}
       action={next?.reachable ? <Link className="rd-btn" data-variant={water.tier === "DANGER" ? "danger-outline" : "secondary"} data-size="md" href={next.href}><span className="rd-btn-face">{next.label}</span></Link> : undefined}
     >
-      资金安全：{WATER_LABEL[water.tier]}，{cover}
+      资金安全：{WATER_LABEL[tier]}，可覆盖 {days}
     </Conclusion>
   );
 }
 
-export function OverviewTab({ main, links }: { main: D3Main; links: readonly CrossLink[] }) {
+export function OverviewTab({ main, links, waterFailure }: { main: D3Main; links: readonly CrossLink[]; waterFailure?: WaterFailure }) {
   const { reserve, liabilities, maturity7 } = main;
   const water = reserve.waterLevel;
-  const tone = WATER_TONE[water.tier];
-  const quiet = water.tier === "NORMAL";
-  const statDigits = amountDigits([reserve.reserveTotalUsdt, liabilities.totalUsdt, maturity7.cumulativeUsdt]);
-  const sources = Array.from(new Set([...reserve.sources, ...liabilities.sources].map(treasurySourceLabel)));
+  const readingsUnavailable = waterFailure?.readingsUnavailable;
+  const statDigits = amountDigits([readingsUnavailable ? null : reserve.reserveTotalUsdt, liabilities.totalUsdt, readingsUnavailable ? null : maturity7.cumulativeUsdt]);
+  const sources = Array.from(new Set([...(readingsUnavailable ? [] : reserve.sources), ...liabilities.sources].map(treasurySourceLabel)));
   const reserveParts = [
     { key: "usdt", name: "USDT 储备", sub: "基础可动用储备", value: reserve.usdtReserveUsdt, slot: 1 as ChartSlot },
     { key: "other", name: "其他高流动资产", sub: "暂不计入储备", value: reserve.otherLiquidUsdt, slot: "other" as ChartSlot },
@@ -193,36 +203,40 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
       </div>
     </Fold>
   );
-  // 档位带：四档等宽、边界写在下面。阈值写法认不出时退回等级表。只有日均到期大于 0 且覆盖天数不是占位值时才画指针（够付一年以上贴右端封顶，VS-49）；不可算时不画指针。
+  // 档位带：四档等宽、边界写在下面。阈值写法认不出时退回等级表。不可算时不画指针。
   const bounds = water.thresholds.map((row) => ({ row, bound: thresholdBounds(row.condition) }));
+  const currentTier = d3WaterTier(main) ?? "";
   // 关注和预警都是橙，不是当前档时关注退成灰，相邻两档才分得开。
-  const bandTone = (tier: D3WaterLevel["tier"]): StateTone => (tier === "WATCH" && tier !== water.tier ? "done" : WATER_TONE[tier]);
+  const bandTone = (tier: D3WaterLevel["tier"]): StateTone => (tier === "WATCH" && tier !== currentTier ? "done" : WATER_TONE[tier]);
   const tiers = bounds.every((item) => item.bound)
     ? bounds.map(({ row, bound }) => ({ key: row.tier, label: WATER_LABEL[row.tier], tone: bandTone(row.tier), from: bound!.from, to: bound!.to })).sort((a, b) => a.from - b.from)
     : null;
   const noDue = maturity7.cumulativeUsdt === 0;
-  const coverComputable = isCoverDaysComputable(maturity7.cumulativeUsdt, water.dailyAverageDueUsdt, water.reserveCoverDays);
+  const coverComputable = isCoverDaysComputable(maturity7.cumulativeUsdt, water);
   const coverValue = coverComputable ? Math.min(water.reserveCoverDays, COVER_CAP_DAYS) : null;
   const coverText = noDue
     ? formatReserveCoverDays(0, water.reserveCoverDays)
     : coverComputable
       ? formatReserveCoverDays(maturity7.cumulativeUsdt, water.reserveCoverDays)
       : COVER_UNCOMPUTABLE_COPY;
-  const levels = (
+  const levels = waterFailure ? (
+    <BlockState state="error" title="资金安全等级加载失败" detail={waterFailure.reason} retrying={waterFailure.retrying} onRetry={waterFailure.onRetry} />
+  ) : (
     <Panel title="资金安全等级" explain="按未来 7 天到期的应付款判断，不随页签里选的窗口变。「关注」只是提醒，和今日概览的资金告警各按各的标准。">
       <div className="d3-levels">
         <Figure width={560} stack="wide" graphic={tiers
-          ? <TierBand label="资金安全等级" tiers={tiers} current={water.tier} value={coverValue} valueText={coverText} boundText={(value) => (value === COVER_CAP_DAYS ? "1 年" : value === 0 ? "0" : `${value} 天`)} />
-          : <LevelList label="资金安全等级" rows={water.thresholds.map((row) => ({ key: row.tier, label: WATER_LABEL[row.tier], note: thresholdText(row.condition), tone: WATER_TONE[row.tier], current: row.tier === water.tier }))} />}>
+          ? <TierBand label="资金安全等级" tiers={tiers} current={currentTier} value={coverValue} valueText={coverText} boundText={(value) => (value === COVER_CAP_DAYS ? "1 年" : value === 0 ? "0" : `${value} 天`)} />
+          : <LevelList label="资金安全等级" rows={water.thresholds.map((row) => ({ key: row.tier, label: WATER_LABEL[row.tier], note: thresholdText(row.condition), tone: WATER_TONE[row.tier], current: row.tier === currentTier }))} />}>
           <Facts>
-            <Fact k="通知方式">{water.notification}</Fact>
-            <Fact k="平均每天到期">{money(water.dailyAverageDueUsdt)}</Fact>
+            <Fact k="通知方式">{currentTier ? water.notification : "—"}</Fact>
+            <Fact k="平均每天到期">{water.coverDaysComputable === true && water.dailyAverageDueUsdt === 0
+              ? "小于 0.01 USDT" : money(water.dailyAverageDueUsdt)}</Fact>
           </Facts>
         </Figure>
       </div>
     </Panel>
   );
-  const dueTone = water.tier === "DANGER" ? "danger" : water.tier === "WARNING" ? "warn" : "neutral";
+  const dueTone = waterFailure ? "neutral" : currentTier === "DANGER" ? "danger" : currentTier === "WARNING" ? "warn" : "neutral";
   return (
     <>
       <ListBand label="资金概况" mode="summary" items={[
@@ -230,10 +244,10 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
           key: "reserve",
           label: "可用储备",
           dot: "neutral",
-          value: amountText(reserve.reserveTotalUsdt, statDigits),
-          unit: "USDT",
-          sub: `累计注入 ${amountText(reserve.injectedCumulativeUsdt)}`,
-          explain: { label: "可用储备的口径", content: `USDT 储备已扣除质押锁定的钱，其他高流动资产暂不计入。累计注入是登记过的凭证合计，不是现在的余额。精确值 ${reserve.reserveTotalUsdt} USDT。` },
+          value: readingsUnavailable ? "—" : amountText(reserve.reserveTotalUsdt, statDigits),
+          unit: readingsUnavailable ? undefined : "USDT",
+          sub: readingsUnavailable ? undefined : `累计注入 ${amountText(reserve.injectedCumulativeUsdt)}`,
+          explain: { label: "可用储备的口径", content: `USDT 储备已扣除质押锁定的钱，其他高流动资产暂不计入。累计注入是登记过的凭证合计，不是现在的余额。${readingsUnavailable ? "" : `精确值 ${reserve.reserveTotalUsdt} USDT。`}` },
         },
         {
           key: "liabilities",
@@ -248,14 +262,14 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
           label: "7 天到期应付款",
           dot: dueTone,
           tone: dueTone,
-          value: amountText(maturity7.cumulativeUsdt, statDigits),
-          unit: "USDT",
-          explain: { label: "7 天到期应付款的口径", content: `${dueParts(main.config, maturity7.trialStressIncluded)}。固定看未来 7 天。精确值 ${maturity7.cumulativeUsdt} USDT。` },
+          value: readingsUnavailable ? "—" : amountText(maturity7.cumulativeUsdt, statDigits),
+          unit: readingsUnavailable ? undefined : "USDT",
+          explain: { label: "7 天到期应付款的口径", content: `${dueParts(main.config, readingsUnavailable ? undefined : maturity7.trialStressIncluded)}。固定看未来 7 天。${readingsUnavailable ? "" : `精确值 ${maturity7.cumulativeUsdt} USDT。`}` },
         },
       ]} />
       {/* 面板位置固定，危险态只换颜色和内容，眼睛靠位置找东西（06 审查 6）。 */}
       {levels}
-      {composition}
+      {!readingsUnavailable && composition}
       <Fold title="数据来源" summary={`${sources.length} 项，都来自系统账目`}>
         <p className="rd-note">{sources.join("、")}</p>
       </Fold>
@@ -368,9 +382,10 @@ function liabilityRing(rows: D3Main["liabilities"]["breakdown"], total: number |
   return { ring, slots, note: null };
 }
 
-export function DueTab({ main, mainState, windowValue, onWindow, maturity, exposure, onExposureRetry, onMaturityRetry, canReadExposure, canExport, exportBlocked, onExport, selected, onSelect }: {
+export function DueTab({ main, mainState, waterFailure, windowValue, onWindow, maturity, exposure, onExposureRetry, onMaturityRetry, canReadExposure, canExport, exportBlocked, onExport, selected, onSelect }: {
   main: D3Main | null;
   mainState: ReactNode;
+  waterFailure?: WaterFailure;
   windowValue: "7d" | "30d";
   onWindow: (value: "7d" | "30d") => void;
   maturity: Loadable<D3MaturityForecast>;
@@ -392,8 +407,9 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
   const current = breakdown.find((row) => row.category === selected) ?? null;
   const currentIndex = current ? breakdown.indexOf(current) : -1;
   const water = main?.reserve.waterLevel;
+  const coverComputable = main && water && isCoverDaysComputable(main.maturity7.cumulativeUsdt, water);
   const shown = maturity.data;
-  const coverage = main && main.liabilities.totalUsdt !== null && main.liabilities.totalUsdt > 0 ? (main.reserve.reserveTotalUsdt / main.liabilities.totalUsdt) * 100 : null;
+  const coverage = main && !waterFailure?.readingsUnavailable && main.liabilities.totalUsdt !== null && main.liabilities.totalUsdt > 0 ? (main.reserve.reserveTotalUsdt / main.liabilities.totalUsdt) * 100 : null;
   const latest = exposure.data?.series.at(-1);
   const offReason = current && main ? liabilityOffReason(current.category, main.config) : undefined;
   const composition = liabilityRing(breakdown, main ? main.liabilities.totalUsdt : 0);
@@ -457,24 +473,31 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
               label: `未来 ${windowDays(windowValue)}累计到期`,
               dot: "neutral",
               value: shown ? amountText(shown.cumulativeUsdt, statDigits) : "—",
-              unit: "USDT",
+              unit: shown ? "USDT" : undefined,
               explain: { label: `未来 ${windowDays(windowValue)}累计到期的口径`, content: `${dueParts(main.config, shown?.trialStressIncluded)}。提现按冷却到期日排，窗口之外的不算在这里，所以可能比待处理提现少。${shown ? `精确值 ${shown.cumulativeUsdt} USDT。` : ""}` },
             },
-            {
+            waterFailure ? {
               key: "cover-days",
               label: "能付多久",
-              dot: !isCoverDaysComputable(main.maturity7.cumulativeUsdt, water.dailyAverageDueUsdt, water.reserveCoverDays) ? "neutral" : WATER_TONE[water.tier],
-              tone: !isCoverDaysComputable(main.maturity7.cumulativeUsdt, water.dailyAverageDueUsdt, water.reserveCoverDays) ? "neutral" : WATER_TONE[water.tier],
+              dot: "neutral",
+              value: "—",
+              sub: <>{waterFailure.reason} · <InlineRetry onRetry={waterFailure.onRetry} retrying={waterFailure.retrying} /></>,
+              explain: { label: "能付多久的口径", content: "按未来 7 天每天平均到期额算，储备够付多少天。" },
+            } : {
+              key: "cover-days",
+              label: "能付多久",
+              dot: coverComputable ? WATER_TONE[water.tier] : "neutral",
+              tone: coverComputable ? WATER_TONE[water.tier] : "neutral",
               value: main.maturity7.cumulativeUsdt === 0
                 ? formatReserveCoverDays(0, water.reserveCoverDays)
-                : isCoverDaysComputable(main.maturity7.cumulativeUsdt, water.dailyAverageDueUsdt, water.reserveCoverDays)
+                : coverComputable
                   ? formatReserveCoverDays(main.maturity7.cumulativeUsdt, water.reserveCoverDays)
                   : COVER_UNCOMPUTABLE_COPY,
               explain: {
                 label: "能付多久的口径",
                 content: main.maturity7.cumulativeUsdt === 0
                   ? "未来 7 天没有到期，算不出能付多少天。"
-                  : isCoverDaysComputable(main.maturity7.cumulativeUsdt, water.dailyAverageDueUsdt, water.reserveCoverDays)
+                  : coverComputable
                     ? `按未来 7 天每天平均到期额算，储备够付多少天。精确值 ${Number(water.reserveCoverDays).toLocaleString("en-US")} 天。`
                     : "这次没有算出能付多久，刷新后再看",
               },
@@ -483,7 +506,8 @@ export function DueTab({ main, mainState, windowValue, onWindow, maturity, expos
               key: "coverage",
               label: "兑付覆盖率",
               dot: "neutral",
-              value: main.liabilities.totalUsdt === null ? TREASURY_VALUATION_UNAVAILABLE : coverage === null ? "无应付款" : `${coverage.toFixed(1)}%`,
+              value: waterFailure?.readingsUnavailable ? "—"
+                : main.liabilities.totalUsdt === null ? TREASURY_VALUATION_UNAVAILABLE : coverage === null ? "无应付款" : `${coverage.toFixed(1)}%`,
               explain: { label: "兑付覆盖率的口径", content: `可用储备 ÷ 应付款总额，看全部应付款够不够付；和「能付多久」分开算。UVT 没有有效价格时显示「暂时无法估值」。${coverage === null ? "" : `精确值 ${coverage}%。`}` },
             },
           ]} />

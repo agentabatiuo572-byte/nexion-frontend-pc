@@ -9,7 +9,7 @@
 import "./home.css";
 import Link from "next/link";
 import { Fragment, useState, type CSSProperties, type ReactNode } from "react";
-import { Check, ChevronRight, Headset, ListChecks, Server, ShieldAlert, ShieldCheck, ShoppingBag, Stamp, Users, Wallet, type LucideIcon } from "lucide-react";
+import { Check, ChevronRight, CircleHelp, Headset, ListChecks, Server, ShieldAlert, ShieldCheck, ShoppingBag, Stamp, Users, Wallet, type LucideIcon } from "lucide-react";
 import { BlockState, Conclusion, Explain, InlineRetry, Segments } from "@/app/components/rd";
 import type { B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { absoluteUnitsText, decimalValues, moneyDisplayParts } from "@/lib/admin/b0-decimal";
@@ -28,7 +28,7 @@ export function HomeStatusBanner({ sentence, action, reserveFailure }: {
   sentence: StatusSentence;
   action?: ReactNode;
   /** 红线已确认、储备读取失败：可覆盖天数本该写在这句话里，读不到就在第二行写原因和只重读储备的重试（ST-34/35/40）；主句已是资金读取失败时重试在动作区，这里只写原因。 */
-  reserveFailure?: { reason: string; onRetry?: () => void };
+  reserveFailure?: { reason: string; onRetry?: () => void; title?: string; retrying?: boolean };
 }) {
   const explainOnHint = Boolean(sentence.fundFailed && sentence.aboutRisk && sentence.explain && sentence.hint);
   const hintLine = sentence.hint && (
@@ -38,8 +38,8 @@ export function HomeStatusBanner({ sentence, action, reserveFailure }: {
     </span>
   );
   const failure = reserveFailure && (
-    <span className="hm-brief-fail">可覆盖天数加载失败{reserveFailure.onRetry
-      ? <> · {restReason(reserveFailure.reason)}<InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserveFailure.onRetry} /></>
+    <span className="hm-brief-fail">{reserveFailure.title ?? "可覆盖天数加载失败"}{reserveFailure.onRetry
+      ? <> · {restReason(reserveFailure.reason)}<InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserveFailure.onRetry} retrying={reserveFailure.retrying} /></>
       : restReason(reserveFailure.reason) && ` · ${restReason(reserveFailure.reason).replace(/\s·\s$/, "")}`}</span>
   );
   return (
@@ -490,10 +490,10 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
 }
 
 /** 待处理头部右侧的资金安全胶囊。读不到写原因和重试；告警时不用它，由结论横幅说。 */
-export function HomeFund({ text, explain, failed }: { text: ReactNode; explain?: ReactNode; failed?: boolean }) {
+export function HomeFund({ text, explain, failed, unknown }: { text: ReactNode; explain?: ReactNode; failed?: boolean; unknown?: boolean }) {
   return (
-    <span className="hm-fund" data-tone={failed ? "warn" : undefined} role={failed ? "alert" : undefined}>
-      {failed ? <ShieldAlert size={14} strokeWidth={1.9} aria-hidden /> : <ShieldCheck size={14} strokeWidth={1.9} aria-hidden />}
+    <span className="hm-fund" data-tone={failed ? "warn" : unknown ? "neutral" : undefined} role={failed ? "alert" : undefined}>
+      {failed ? <ShieldAlert size={14} strokeWidth={1.9} aria-hidden /> : unknown ? <CircleHelp size={14} strokeWidth={1.9} aria-hidden /> : <ShieldCheck size={14} strokeWidth={1.9} aria-hidden />}
       <span>{text}</span>
       {explain && <Explain label="资金安全怎么看" content={explain} align="end" />}
     </span>
@@ -556,7 +556,7 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
         ) : (
           <>
             <span className="hm-ro-l">{range}<span className="hm-ro-pill">每天净入金</span></span>
-            <span className="hm-ro-r">悬停柱子看当天</span>
+            <span className="hm-ro-r hm-ro-hint">悬停柱子看当天</span>
           </>
         )}
       </span>
@@ -832,8 +832,8 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
                   value={reward.data === null ? dash : <Count n={reward.data} unit={referral ? "人" : "项"} size="n22" />}
                   sub={<>
                     {reward.data === null ? <Unread name={referral ? "待结算新人" : "活动奖励"} block={reward} />
-                      : referral ? "新人奖励按人" : "活动奖励按项"}
-                    {activity && <> · {activity}</>}
+                      : <span className="hm-clause">{referral ? "新人奖励按人" : "活动奖励按项"}</span>}
+                    {activity && <> · <span className="hm-clause">{activity}</span></>}
                     {timeTail(reward, rewardDetail)}
                   </>} />
               )}
