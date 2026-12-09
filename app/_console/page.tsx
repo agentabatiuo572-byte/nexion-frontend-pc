@@ -374,7 +374,13 @@ export default function CommandCenter() {
           ...polling,
           kpi: blocks.kpi && !kpis.denied,
         })}
-        actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? B0_EXPORT_READ_REQUIRED : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
+        actions={canExport && (
+          <>
+            {/* 不能导出的原因写在按钮旁，不只放悬停（OP-126）。 */}
+            {!pendingExport && !fundReady && <span className="rd-toolbar-note">{B0_EXPORT_READ_REQUIRED}</span>}
+            <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? B0_EXPORT_READ_REQUIRED : undefined} onClick={exportSnapshot}>导出资金数据</Button>
+          </>
+        )}
         meta={(
           <HomeHeaderMeta
             phase={fundReady ? phaseText : null}

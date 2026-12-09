@@ -23,6 +23,7 @@ import { businessStamp, formatBusinessTimeCompact } from "@/lib/admin/business-t
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { liabilityDisplayName } from "@/lib/admin/liability-labels";
+import { B5_PATH } from "@/lib/admin/risk-feed";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { fmtAmount, fmtAmountCompact, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
@@ -517,7 +518,7 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
         title="风险与开关"
         summary={summary}
         linkText="查看风险提醒"
-        href="/overview/risk-radar"
+        href={`${B5_PATH}?from=home`}
         reach={reach}
       />
       {error ? (
@@ -648,9 +649,10 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
     || ((blocks.deposits || blocks.withdrawals) && !summaryError)
     || (blocks.topup && !topup.error)
     || (blocks.redemption && !redemption.error);
+  // 只有入金或只有提现读权时，摘要只说看得到的那一半。
+  const summaryName = blocks.deposits && blocks.withdrawals ? "入金和提现明细" : blocks.deposits ? "入金明细" : "提现明细";
   const headerSummary: ReactNode = !hasNonErrorContent ? null
-    : !blocks.netFlow ? "入金和提现明细"
-      : historyError ? "入金和提现明细"
+    : !blocks.netFlow || historyError ? summaryName
         : history ? flowSummary(history) : "正在加载…";
 
   const todayFlow = history?.flowWindows.at(-1);
@@ -679,7 +681,7 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
   const transitExplain = inTransit ? (
     <Explain
       label="等着到账的提现怎么算"
-      content={`此刻还在走、用户还没收到钱的提现：等审核、冷却中、打款中、冻结和打款异常的单，不含测试账号，不随时段变。被拒、打款失败等着退回的单不算，所以不会多于「风险与开关」里进行中的提现。数据时间 ${formatBusinessTimeCompact(inTransit.asOf)}。`}
+      content={`此刻还在走、用户还没收到钱的提现：等审核、冷却中、打款中、冻结和打款异常的单，不含测试账号，不随时段变。被拒、打款失败等着退回的单不算。数据时间 ${formatBusinessTimeCompact(inTransit.asOf)}。`}
     >
       等着到账的提现
     </Explain>
@@ -703,7 +705,7 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
       content={(
         <>
           储备账每天已确认的进出：流入有充值、财务注资、储备返还／冲正，流出有提现、拒付退回；用余额买设备不算。链上提现放行就算流出，银行提现付款成功才算。
-          {netFlow24h != null && ` 滚动近 24 小时净流入 ${fmtAmount(netFlow24h)} USDT，时段不同，数可能不一样。`}
+          {netFlow24h != null && ` 滚动近 24 小时${netFlow24h > 0 ? `净流入 ${fmtAmount(netFlow24h)} USDT` : netFlow24h < 0 ? `净流出 ${fmtAmount(-netFlow24h)} USDT` : "流入流出持平"}，时段不同，数可能不一样。`}
         </>
       )}
     />
@@ -753,10 +755,10 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
   if (blocks.deposits || blocks.withdrawals) {
     if (!summary) {
       detailSections.push(
-        <section key="summary-state" aria-label="入金和提现明细">
-          <h3 className="fc-sub">入金和提现明细 · {periodInfo.label}</h3>
+        <section key="summary-state" aria-label={summaryName}>
+          <h3 className="fc-sub">{summaryName} · {periodInfo.label}</h3>
           {summaryError
-            ? <BlockState retryKey="folds-345" compact state="error" title="入金和提现明细加载失败" detail={summaryError} onRetry={onRetrySummary} retrying={summaryLoading} />
+            ? <BlockState retryKey="folds-345" compact state="error" title={`${summaryName}加载失败`} detail={summaryError} onRetry={onRetrySummary} retrying={summaryLoading} />
             : <BlockState compact state="loading" title="正在加载…" />}
         </section>,
       );
