@@ -78,20 +78,15 @@ export function M1LiveService({ ctx, sessionsReachable, alertMinutes = ctx.unbou
     : hasWaitingCustomers ? "打开待回复或无人接待的客户，继续处理会话。" : "可核对分配、客户和负责组资料。";
   const conversationReadError = ctx.pget("I.session.conversationsError");
   const rosterReadError = ctx.pget("I.support.agentsReadError");
-  const conversationStatus = conversationsDenied ? "没有查看会话的权限" : conversationsFailed ? <>
-    <InlineRetry
-      label={conversationsFailure === "malformed" ? "会话数据不完整，已停止显示，重试" : "会话加载失败，重试"}
-      retrying={conversationsRetrying} onRetry={() => void ctx.refreshLiveSource("conversations")}
-    />
-    {!conversationsRetrying && conversationReadError && <> {conversationReadError}</>}
-  </> : undefined;
-  const rosterStatus = agentsDenied ? "没有查看客服名单的权限" : agentsFailed ? <>
-    <InlineRetry
-      label={roster.failure === "malformed" ? "名单数据不完整，已停止显示，重试" : "名单加载失败，重试"}
-      retrying={rosterRetrying} onRetry={() => void ctx.refreshLiveSource("roster")}
-    />
-    {!rosterRetrying && rosterReadError && <> {rosterReadError}</>}
-  </> : undefined;
+  // 读失败：标题 + 一句原因 + 「重试」（ST-34）；数据不完整时标题已说明，不再接原因（ST-37）。
+  const failNote = (what: string, malformed: boolean, reason: string | undefined, retrying: boolean | undefined, onRetry: () => void) => <span role="alert">
+    {malformed ? `${what}数据不完整，已停止显示` : `${what}加载失败`}{!malformed && !retrying && reason ? `：${reason}` : ""}{" "}
+    <InlineRetry aria-label={`重试读取${what}`} retrying={retrying} onRetry={onRetry} />
+  </span>;
+  const conversationStatus = conversationsDenied ? "没有查看会话的权限" : conversationsFailed
+    ? failNote("会话", conversationsFailure === "malformed", conversationReadError, conversationsRetrying, () => void ctx.refreshLiveSource("conversations")) : undefined;
+  const rosterStatus = agentsDenied ? "没有查看客服名单的权限" : agentsFailed
+    ? failNote("名单", roster.failure === "malformed", rosterReadError, rosterRetrying, () => void ctx.refreshLiveSource("roster")) : undefined;
   return <section aria-label="接待概况" className="m1-live-service">
     <Conclusion state={unknown ? "unknown" : late ? "warn" : "neutral"} icon={!unknown && !late && hasWaitingCustomers ? ListChecks : undefined} hint={hint} explain="待回复和无人接待的客户按还没归档的会话算，同一客户只算一次。可接待人数是名单上能接待的人，不是空闲人数。会话和客服名单在打开页面和点页头「刷新」时重读，等待时长每 30 秒更新。">{conclusion}</Conclusion>
     <ListBand label="接待概况" mode="summary" items={[
