@@ -11,6 +11,7 @@ import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, TriangleAlert
 import { Cell, Explain, IconCell, IconTip, ListTime, StatusTag, type StateTone } from "@/app/components/rd";
 import type { InviterView } from "@/app/components/invitation/invitation-view";
 import { amountDisplay, fmtNum } from "@/lib/format";
+import type { UserPresenceLine } from "@/lib/admin/user-presence-contract";
 import { fundReasonText, type FundReasonCode, type ListFundPath, type SupportListFunds } from "@/lib/admin/support-funds";
 import type { SupportAdvisor } from "@/lib/admin/support-advisor-contract";
 import { ASSIGNMENT_SOURCE_LABELS } from "@/lib/admin/support-advisor-contract";
@@ -254,12 +255,115 @@ export function IpText({ ip }: { ip: string }) {
   );
 }
 
-/** 最近登录：时间（次要档、短格式），有 IP 读权时第二行 IP；IP 读不到写「—」并悬停原因。 */
-export function LoginCell({ at, ip, showIp }: { at: unknown; ip: string | null | undefined; showIp: boolean }) {
+/**
+ * 「在线 · 最近登录」第一行：当前登录设备和在线情况（PRD）。
+ * - 机器人：灰色「Bot」标签；
+ * - 无会话记录：「—」；
+ * - 在线：绿点 + 「在线 · 端 · 机型」（多 H5 写 H5 ×N，系统未知写 App（系统未知））；
+ * - 已登录不在线：「已登录 · 端 · 机型」+ 弱色相对时间；
+ * - 未登录：「未登录」+ 弱色最后一次时间、端和机型；
+ * 超过 30 天写日期，悬停显示完整信息与完整时间；窄宽下省略末尾机型不撑破表格。
+ */
+export function PresenceLine({ presence }: { presence?: UserPresenceLine }) {
+  if (presence?.state === "BOT") {
+    return (
+      <span className="c1-presence-line">
+        <span className="rd-tag c1-bot-tag" data-tone="neutral" data-filled="">Bot</span>
+      </span>
+    );
+  }
+  if (!presence || presence.state === "EMPTY") {
+    return <span className="c1-presence-line"><span className="rd-weak">—</span></span>;
+  }
+  const { clientLabel, h5Sessions, lastSeen: seen } = presence;
+  const clientText = h5Sessions > 1 ? `${clientLabel} ×${h5Sessions}` : clientLabel;
+  const modelText = presence.model?.trim();
+  const deviceText = modelText ? `${clientText} · ${modelText}` : clientText;
+
+  if (presence.state === "ONLINE") {
+    const fullTip = seen ? `在线 · ${deviceText}（最后活跃 ${seen.full}）` : `在线 · ${deviceText}`;
+    const line = (
+      <span className="c1-presence-line">
+        <span className="c1-presence-cell-dot" aria-hidden />
+        <span className="c1-presence-online">在线</span>
+        <span className="c1-presence-client c1-presence-device">· {clientText}</span>
+        {modelText && <span className="c1-presence-model c1-presence-device rd-cell-clip">· {modelText}</span>}
+      </span>
+    );
+    return <Cell full main={line} title={fullTip} />;
+  }
+
+  if (presence.state === "LOGGED_IN") {
+    const fullTip = seen ? `已登录 · ${deviceText} · ${seen.full}` : `已登录 · ${deviceText}`;
+    const line = (
+      <span className="c1-presence-line">
+        <span className="c1-presence-state">已登录</span>
+        <span className="c1-presence-client c1-presence-device">· {clientText}</span>
+        {modelText && <span className="c1-presence-model c1-presence-device rd-cell-clip">· {modelText}</span>}
+        {seen && (
+          <span className="c1-presence-weak c1-presence-ago">
+            · <time dateTime={seen.iso} title={seen.full}>{seen.text}</time>
+          </span>
+        )}
+      </span>
+    );
+    return <Cell full main={line} title={fullTip} />;
+  }
+
+  const fullTip = `未登录${seen ? ` · ${seen.full}` : ""} · ${deviceText}`;
+  const line = (
+    <span className="c1-presence-line">
+      <span className="c1-presence-offline">未登录</span>
+      {seen && (
+        <span className="c1-presence-weak c1-presence-ago">
+          · <time dateTime={seen.iso} title={seen.full}>{seen.text}</time>
+        </span>
+      )}
+      <span className="c1-presence-client c1-presence-weak">· {clientText}</span>
+      {modelText && <span className="c1-presence-model c1-presence-weak rd-cell-clip">· {modelText}</span>}
+    </span>
+  );
+  return <Cell full main={line} title={fullTip} />;
+}
+
+/**
+ * 在线 · 最近登录（或后端未交付在线功能时的「最近登录 / IP」）：
+ * - 后端交付在线功能：第一行当前登录设备和在线情况，第二行最近登录时间（有 IP 读权时同行显示 IP），严格两行（ST-04）；
+ * - 后端未交付在线功能：保持原有两行（时间 + IP）。
+ */
+export function LoginCell({
+  at,
+  ip,
+  showIp,
+  presence,
+  presenceSupported = false,
+}: {
+  at: unknown;
+  ip: string | null | undefined;
+  showIp: boolean;
+  presence?: UserPresenceLine;
+  presenceSupported?: boolean;
+}) {
+  if (!presenceSupported) {
+    return (
+      <span className="c1-two c1-aux">
+        <span><ListTime value={at} /></span>
+        {showIp && <span>{ip ? <IpText ip={ip} /> : <Dash why="这次登录没有记下能确认的 IP。" />}</span>}
+      </span>
+    );
+  }
   return (
-    <span className="c1-two c1-aux">
-      <span><ListTime value={at} /></span>
-      {showIp && <span>{ip ? <IpText ip={ip} /> : <Dash why="这次登录没有记下能确认的 IP。" />}</span>}
+    <span className="c1-two c1-login-presence">
+      <PresenceLine presence={presence} />
+      <span className="c1-sub c1-login-sub">
+        <span className="c1-login-at"><ListTime value={at} /></span>
+        {showIp && (
+          <span className="c1-login-ip">
+            <span className="c1-login-sep" aria-hidden>· </span>
+            {ip ? <IpText ip={ip} /> : <Dash why="这次登录没有记下能确认的 IP。" />}
+          </span>
+        )}
+      </span>
     </span>
   );
 }
