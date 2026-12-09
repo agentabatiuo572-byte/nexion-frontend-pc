@@ -438,7 +438,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         }
       }));
     }
-    if (!canReadA2) { setH4Approvals("error"); return; }
+    if (!canReadA2) { setH4Approvals([]); return; }  // 没有审批读权：不读、不报「没有读到」（ST-39）
     try {
       const overview = await fetchA2Overview({ domain: "H" });
       if (owner !== useAdminAuth.getState().session?.adminId) return;
@@ -1609,7 +1609,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}刷新这一期后才能确认是否保存，之前不能再改。`}
       {savedUnread.length > 0 && `${savedUnread.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}已保存，不用重新提交。刷新成功后才能再改。`}
     </Notice>}
-    {(h4Pending.length > 0 || h4Approvals === "error") && <Notice tone="warn" title={h4Approvals === "error" ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow
+    {((canReadA2 && h4Pending.length > 0) || h4Approvals === "error") && <Notice tone="warn" title={h4Approvals === "error" ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow
       action={h4Approvals === "error" ? <Button size="sm" onClick={() => void reloadH4Approvals(true)}>重试</Button> : <ul className="h4-pending">
         {h4Pending.map((row) => {
           const eventOp = ["h4_legacy_event_reward_update", "h4_legacy_event_open", "h4_event_rule_enable"].includes(row.operationCode ?? "");
@@ -1706,7 +1706,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   const usedPayout = wheelDailyUsage?.realPayoutUsdt == null ? null : String(wheelDailyUsage.realPayoutUsdt);
   const budgetText = budget ? budgetNumber(text(budget.value, "")) : "";
   const budgetLeft = usedPayout !== null && budgetText ? decimalMinus(budgetText, usedPayout) : null;
-  const budgetSpent = budgetLeft !== null && (budgetLeft.startsWith("-") || /^0(\.0+)?$/.test(budgetLeft));
+  const budgetOverage = budgetLeft?.startsWith("-") ? budgetLeft.slice(1) : null;
+  const budgetSpent = budgetLeft !== null && (budgetOverage !== null || /^0(\.0+)?$/.test(budgetLeft));
   // The editable overview contains active tiers only; null stock identifies historical usage.
   const tierUsage = new Map((wheelDailyUsage?.tiers ?? []).filter(row => row.dailyStock !== null).map((row) => [row.tierName, row.usedToday]));
   // 后端把今天还被抽到、已不在奖池（退役或删除）的奖项追加在后面，库存为空：只读列出，次数算在今天的抽奖次数里。
@@ -1783,7 +1784,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         actions={<>{wheelPending && pendingTag("转盘奖池")}{canWheelWrite && <><Button variant="primary" disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE) ?? (tiers.length === 0 ? "奖池里还没有奖项" : undefined)} onClick={conflictDraft.register(JSON.stringify(["openWheelProbabilities:1"]), openWheelProbabilities)}>调整概率</Button><Button icon={<Plus size={14} aria-hidden />} disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openCreateWheelTier:1"]), openCreateWheelTier)}>新建奖项</Button></>}</>}>
         {wheelBroken && <Notice tone="danger" title="抽不了的原因">
           {[pointsTiers.length ? `${pointsTiers.map((tier) => text(tier.tier)).join("、")} 是积分奖型，已停用：点「退役」后补足概率。` : "",
-            probabilityOk ? "" : tiers.length === 0 ? (!canWheelWrite ? "奖池里还没有奖项，要由有奖池编辑权限的人添加。" : `奖池里还没有奖项${(overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)) ? `。${overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)}` : "，点「新建奖项」添加。"}`) : `概率合计 ${percentText(probabilitySum)}%，要在「调整概率」里补到 100%。`].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
+            probabilityOk ? "" : tiers.length === 0 ? (!canWheelWrite ? "奖池里还没有奖项，要由有奖池编辑权限的人添加，至少 2 档才能抽。" : `奖池里还没有奖项，至少 2 档才能抽。${(overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)) ?? "点「新建奖项」添加。"}`) : `概率合计 ${percentText(probabilitySum)}%，要在「调整概率」里补到 100%。`].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
         </Notice>}
         {wheelDailyUsageError && <Notice tone="warn" title="今日用量加载失败" action={<Button size="sm" onClick={() => void reloadWheelUsage()}>重试</Button>}>{wheelDailyUsageError} 已用次数和今天已发先显示「—」，不是 0；奖池其他内容照常。</Notice>}
         {tiers.length > 0 && <div className="h4l-wheel-figure">
@@ -1791,7 +1792,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           <div className="h4l-wheel-foot"><WheelLegend /><span className="h4l-sum" data-tone={probabilityOk ? undefined : "danger"}>合计 <b className="h4-num">{percentText(probabilitySum)}%</b>{probabilityOk ? "" : " · 不等于 100%"}</span></div>
         </div>}
         <div id="h4l-tiers">
-          {tiers.length === 0 ? <BlockState state="empty" title="奖池里还没有奖项" detail={canWheelWrite && !(overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)) ? "点「新建奖项」添加；至少 2 档才能抽。" : "至少 2 档才能抽。"} /> : <Table label="转盘奖项">
+          {/* 空奖池的原因和下一步只在上面「抽不了的原因」里写一次（DP-61） */}
+          {tiers.length === 0 ? null : <Table label="转盘奖项">
             <thead><tr><Th>奖项</Th><Th>奖品</Th><Th className="h4l-kind-col">类型</Th><Th align="right">每次发放</Th><Th align="right">概率</Th><Th align="right" className="h4l-per1k">每 1000 次约中</Th><Th align="right">今天已用 / 库存<Explain label="今天已用怎么算" content={<><p>每档今天实际发出的次数，改发的安慰奖算在安慰奖那一档。库存用完的档改发 UVT 安慰奖。已移出奖池的奖项今天抽到的次数列在表下方。</p><p>{USAGE_DAY}</p></>} /></Th>{canWheelWrite && <Th sticky="end">操作</Th>}</tr></thead>
             <tbody>{tiers.map((tier, index) => {
               const name = legacyName(tier.reward);
@@ -1811,10 +1813,11 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
                 <Td align="right" className="h4l-per1k"><span className="h4l-nowrap"><span className="h4-num">{percentText(numericValue(tier.prob) * 10)}</span> 次</span></Td>
                 <Td align="right">{(() => {
                   const stock = numericValue(tier.dailyStock), used = tierUsage.get(text(tier.tier));
-                  if (used === undefined) return stock === 0 ? <span className="h4-dim">不限</span> : <span className="h4l-nowrap"><span className="h4-dim">—</span> / <span className="h4-num">{stock}</span> 次</span>;
-                  if (stock === 0) return <span className="h4l-nowrap"><b className="h4-num">{used}</b> 次 · <span className="h4-dim">不限</span></span>;
-                  return <span className="h4l-stock"><span className="h4l-nowrap"><b className="h4-num" data-tone={used >= stock ? "warn" : undefined}>{used}</b> / <span className="h4-num">{stock}</span> 次</span>
-                    <RatioBar compact quiet label={`${text(tier.tier)} 今天已用`} value={Math.min(used, stock)} total={stock} tone={used >= stock ? "warn" : "role-2"} valueText={`已用 ${used} 次，库存 ${stock} 次`} /></span>;
+                  if (used === undefined) return stock === 0 ? <span className="h4-dim">不限</span> : <span className="h4l-nowrap"><span className="h4-dim">—</span> / <span className="h4-num">{amountText(stock)}</span> 次</span>;
+                  if (stock === 0) return <span className="h4l-nowrap"><b className="h4-num">{amountText(used)}</b> 次 · <span className="h4-dim">不限</span></span>;
+                  return <span className="h4l-stock"><span className="h4l-nowrap"><b className="h4-num" data-tone={used >= stock ? "warn" : undefined}>{amountText(used)}</b> / <span className="h4-num">{amountText(stock)}</span> 次</span>
+                    {used > stock ? <span>已超出 {amountText(used - stock)} 次</span>
+                      : <RatioBar compact quiet label={`${text(tier.tier)} 今天已用`} value={used} total={stock} tone={used === stock ? "warn" : "role-2"} valueText={`已用 ${amountText(used)} 次，库存 ${amountText(stock)} 次`} />}</span>;
                 })()}</Td>
                 {canWheelWrite && <Td sticky="end" data-fit=""><span className="h4-row h4l-ops">{wheelPointsTier(tier)
                   ? <Button size="sm" variant="danger-outline" aria-label={`退役 ${text(tier.tier)}（${name.text}）`} disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openRetirePointsTier:1", tier.tier]), () => openRetirePointsTier(tier))}>退役</Button>
@@ -1873,9 +1876,10 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
             action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${budget.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelBudget:1"]), () => openWheelBudget(budget))}>调整</Button> : undefined}>
             <div className="h4l-usage">
-              {Number(budgetText) > 0 && <RatioBar label="今天已发占每日预算" quiet tone={budgetSpent ? "warn" : "role-1"} state={usedPayout === null ? wheelDailyUsageError ? "empty" : "loading" : "ready"}
-                value={usedPayout === null ? 0 : Math.min(Number(usedPayout), Number(budgetText))} total={Number(budgetText)} valueText={`今天已发 ${usedPayout ?? "—"} USDT，预算 ${budgetText} USDT`} />}
-              <span>今天已发 {usedPayout === null ? <span className="h4-dim">{wheelDailyUsageError ? "没读到" : "—"}</span> : <><b className="h4-num">{amountText(usedPayout)}</b> USDT{budgetLeft !== null && <> · {budgetSpent ? <span data-tone="warn">预算已用完，真钱奖改发 UVT</span> : <>还剩 <b className="h4-num">{amountText(budgetLeft)}</b> USDT</>}</>}</>}</span>
+              {budgetOverage === null && Number(budgetText) > 0 && <RatioBar label="今天已发占每日预算" quiet tone={budgetSpent ? "warn" : "role-1"} state={usedPayout === null ? wheelDailyUsageError ? "empty" : "loading" : "ready"}
+                value={usedPayout === null ? 0 : Number(usedPayout)} total={Number(budgetText)} valueText={`今天已发 ${usedPayout ?? "—"} USDT，预算 ${budgetText} USDT`} />}
+              {/* 今天已发的金额在页头「今天已发真钱」，这里只写剩余或超出（DP-61） */}
+              <span>{usedPayout === null ? <>今天已发 <span className="h4-dim">{wheelDailyUsageError ? "没读到" : "—"}</span></> : budgetLeft === null ? <>今天已发 <b className="h4-num">{amountText(usedPayout)}</b> USDT</> : <>{budgetSpent ? <span data-tone="warn">{budgetOverage !== null ? `已超出 ${amountText(budgetOverage)} USDT` : "预算已用完"}，真钱奖改发 UVT</span> : <>还剩 <b className="h4-num">{amountText(budgetLeft)}</b> USDT</>}</>}</span>
             </div>
           </GuardCard>}
           {cap && <GuardCard title={GUARD_NAME.cap} icon={<Ticket size={14} aria-hidden />} value={<small>按各档的每日库存</small>}
