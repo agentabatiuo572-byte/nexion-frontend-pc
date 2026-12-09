@@ -1,3 +1,5 @@
+import { overviewEntryState } from "@/lib/nav/use-overview-entry";
+
 export const SUPPORT_TODO_PATH = "/service/overview";
 export const SUPPORT_TODO_HOME = SUPPORT_TODO_PATH + "?view=todo&entry=overview";
 export const PERSONAL_TODO_HOME = SUPPORT_TODO_PATH + "?view=my-customers&filter=TODO&page=1&entry=overview";
@@ -32,7 +34,7 @@ export function readTodoLocation(params: URLSearchParams): TodoListLocation {
   };
 }
 
-export function isOverviewTodoEntry(params: URLSearchParams): boolean {
+export function isOverviewTodoEntry(params: Pick<URLSearchParams, "get" | "getAll">): boolean {
   const entries = params.getAll("entry");
   return params.get("view") === "todo" && entries.length === 1 && entries[0] === "overview";
 }
@@ -46,7 +48,9 @@ export function todoListHref(location = readTodoLocation(new URLSearchParams()),
 }
 
 export function todoSessionsHref(target: { customerId: string } | { conversationNo: string }): string {
-  const returnTo = todoSessionReturnHref(SUPPORT_TODO_PATH + window.location.search);
+  const list = new URLSearchParams(window.location.search);
+  if (overviewEntryState(SUPPORT_TODO_PATH)) list.set("entry", "overview");
+  const returnTo = todoSessionReturnHref(SUPPORT_TODO_PATH + "?" + list);
   const params = new URLSearchParams({ ...target, from: "todo", returnTo });
   return "/service/sessions?" + params;
 }

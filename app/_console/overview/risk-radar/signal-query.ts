@@ -1,3 +1,4 @@
+import { overviewEntryState } from "@/lib/nav/use-overview-entry";
 import { B5_HANDLING_STATUSES, type B5HandlingStatus } from "@/lib/admin/b5-radar-contract";
 import { B5_PATH, isOffsetDateTime, isSignalCategory, SIGNAL_LIST_ANCHOR, TAMPER_SIGNAL_TYPE, type SignalCategory } from "@/lib/admin/risk-feed";
 
@@ -65,5 +66,5 @@ export function replaceSignalQuery(update: QueryUpdate) {
     if (value == null || value === "") url.searchParams.delete(name);
     else url.searchParams.set(name, String(value));
   }
-  window.history.replaceState(null, "", url);
+  window.history.replaceState(overviewEntryState(B5_PATH), "", url);
 }

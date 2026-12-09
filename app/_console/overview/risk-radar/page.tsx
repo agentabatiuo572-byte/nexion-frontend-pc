@@ -41,7 +41,8 @@ import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { useB5Read } from "@/lib/admin/use-b5-read";
 import { canRequestJ1Restore } from "@/lib/admin/j-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { SIGNAL_CATEGORIES, SIGNAL_LIST_ANCHOR, isSignalCategory } from "@/lib/admin/risk-feed";
+import { B5_PATH, SIGNAL_CATEGORIES, SIGNAL_LIST_ANCHOR, isSignalCategory } from "@/lib/admin/risk-feed";
+import { useOverviewEntry } from "@/lib/nav/use-overview-entry";
 import { formatB5RiskLight } from "@/lib/admin/b5-display-labels";
 import { RETRY_REJECTED_NEXT, RETRY_REJECTED_STATUS } from "@/lib/admin/retry-rejected";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
@@ -188,7 +189,7 @@ export default function RiskRadarPage() {
   const router = useRouter();
   const params = useSearchParams();
   const query = readSignalQuery(params);
-  const fromHome = params.get("from") === "home";
+  const fromHome = useOverviewEntry(B5_PATH, "from", params.get("from") === "home");
   const { tab } = query;
   const discardRecovery = useRecoveryDraftDiscard();
   const [thresholdDraftKey, setThresholdDraftKey] = useState<string>();
