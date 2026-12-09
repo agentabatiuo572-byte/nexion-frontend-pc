@@ -1940,6 +1940,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           return <div className="h4l-guard-pending">
             {pendingTag(GUARD_NAME[key])}
             {proposed && <span>拟设为 <b className="h4-num">{proposed}</b></span>}
+            <span className="h4-dim">批准、驳回或撤回后才能改</span>
           </div>;
         };
         const killPending = guardPending("kill", killPendingRow);

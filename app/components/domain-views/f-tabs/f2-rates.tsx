@@ -352,7 +352,7 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft, onGoToDire
                   {rate && gated && m.rank?.legal && <StatusTag tone="neutral" icon={Lock} explain={`上级要到 ${m.rank.normalized} 及以上才拿得到这一层；等级不够这一层记 0。`}>需 {m.rank.normalized}+</StatusTag>}
                   {(usdtPending || nexPending) && <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员批准；批准前这一层不变，也不能再提交。">待审批</StatusTag>}
                 </span></Td>
-                <Td align="right"><span className="f2-row-actions" data-wrap={splitActive ? "" : undefined}>
+                <Td align="right"><span className="f2-row-actions" data-wrap={splitActive || byRank ? "" : undefined}>
                   {noRateSource(level) && direct ? <span className="f2-fixed">—</span> : byRank ? canOpenF1 ? <Link className="rd-link" href="/network/v-rank" prefetch={false}>去团队等级晋升 →</Link> : <span className="f2-fixed">在团队等级晋升设置</span>
                     : direct ? <span className="f2-fixed">比例固定<Explain label="第 1 层比例为什么改不了" content="第 1 层 USDT 比例固定 10%，后台不能改；启用整体结算时要求它是 10%。" /></span>
                     : m.canRoyaltyRate && <Button size="sm" aria-label={`调整 ${level} USDT 比例`} disabledReason={missingRuleReason ?? (usdtPending ? "等另一位超级管理员批准" : ctx.f2WriteBlocked(`f-config:F.unilevel.${level}`))} onClick={() => openRate(level)}>{rate ? "改比例" : "设置比例"}</Button>}
