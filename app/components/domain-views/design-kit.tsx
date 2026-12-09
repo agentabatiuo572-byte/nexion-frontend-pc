@@ -4045,13 +4045,14 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const [uploadStates, setUploadStates] = useState<Record<string, "uploading" | "failed" | undefined>>({});
   const [businessSelectionLoading, setBusinessSelectionLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [attemptError, setSubmitError] = useState<string | null>(() => initialRejection && !rejectedEdit
+  const [attemptError, setSubmitError] = useState<string | ConfirmReadConflict | null>(() => initialRejection && !rejectedEdit
     && !(initialRejection instanceof ConfirmReadConflict && initialRejection.review) ? displayAdminError(initialRejection) : null);
   const [readConflict, setReadConflict] = useState<ConfirmReadConflict | null>(() => initialRejection instanceof ConfirmReadConflict ? initialRejection : null);
   const [readingConflict, setReadingConflict] = useState(false);
   // 结果未知（原操作可能已生效）用警示色，红只给明确失败（VS-107）。
   const [submitUnknown, setSubmitUnknown] = useState(false);
-  const submitError = attemptError ?? (submitUnknown ? pendingRecovery?.outcomeMessage : null);
+  const latestValuesShown = attemptError instanceof ConfirmReadConflict;
+  const submitError = (latestValuesShown ? displayAdminReadError(attemptError) : attemptError) ?? (submitUnknown ? pendingRecovery?.outcomeMessage : null);
   // 刚打开不报错：字段错误等失焦或点过提交才显示（DP-06）。
   const [attempted, setAttempted] = useState(false);
   const [reasonLeft, setReasonLeft] = useState(false);
@@ -4250,6 +4251,10 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       // 没权限再填也没用：提示、关框、重读权限（OP-81、OP-132）。
       if (closeOnPermissionDenied(error)) return;
       if (error instanceof ConfirmReadConflict) {
+        if (error.latestShown) {
+          setSubmitError(error);
+          return;
+        }
         // 能「加载最新」的冲突先锁住原理由，读到最新后再清（OP-97 第 4 步、OP-99）；读失败时原文还在。
         if (!error.review) setReason("");
         setReadConflict(error);
@@ -4451,7 +4456,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       {readConflict?.review && <div className="rd-confirm-alert" ref={submitError ? undefined : submitAlertRef}>{readConflict.review.renderNotice(() => void readLatestConflict())}</div>}
       {surface ? (blockedReason && !readConflict?.review || submitError) && (
         // 红只给明确失败；被别人改了、结果还不知道是要人处理，用橙黄（VS-107）。框里已有「读取最新」提示时不再另说一遍（VS-107）。
-        <div className="rd-confirm-alert" ref={submitAlertRef}><RdNotice tone={blockedReason && !readConflict?.review || approvalRecovery || submitUnknown ? "warn" : "danger"}>{keepCommandKey(blockedReason && !readConflict?.review ? blockedReason : submitError)}</RdNotice></div>
+        <div className="rd-confirm-alert" ref={submitAlertRef}><RdNotice tone={blockedReason && !readConflict?.review || approvalRecovery || submitUnknown || latestValuesShown ? "warn" : "danger"}>{keepCommandKey(blockedReason && !readConflict?.review ? blockedReason : submitError)}</RdNotice></div>
       ) : blockedReason
         ? <div className="alertbar warn" role="alert" style={{ marginBottom: 16 }}>{blockedReason}</div>
         : submitError && <div className="alertbar warn" role="alert" ref={submitAlertRef} style={{ marginBottom: 16 }}>{submitError}</div>}

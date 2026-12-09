@@ -84,6 +84,7 @@ import { F1_VOUCHER_REISSUE, F1_VOUCHER_REISSUE_UNAVAILABLE, F1_VOUCHER_REVERSE_
 import { RdPage } from "@/app/components/rd";
 import { F2Page } from "./f-tabs/f2-page";
 import { F2_RATE_UNCHANGED } from "./f-tabs/f2-shared";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 
 import { F3Binary } from "./f-tabs/f3-binary";
 import { f4Confirmation, leaderboardState } from "./f-tabs/f4-confirmations";
@@ -1127,7 +1128,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   };
 
   // F 域 5 写函数统一改 A2 propose:按 key 分发到 4 polymorphic op(commit afe51f2)。
-  const proposeFConfig = async (sourceDomain: string, key: string, value: string, reason: string, expectedVersion?: number, amplifies?: boolean, expectedMaterialRevision?: number, snapshot?: F3ConfirmationSnapshot) => {
+  const proposeFConfig = async (sourceDomain: string, key: string, value: string, reason: string, expectedVersion?: number, amplifies?: boolean, expectedMaterialRevision?: number, snapshot?: F3ConfirmationSnapshot, confirmedRate?: string) => {
     if (key === "F.unilevel.nex.L1" || key === "F.unilevel.L2") {
       const current = await refreshF2DirectPolicy();
       if (!current) throw new Error("好友奖励政策没读到，暂不能改");
@@ -1146,9 +1147,14 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     const latestLayer = latestRates?.unilevel.find(row => row.l === layer);
     const currentRate = usdtLevel ? latestLayer?.usdtText : latestLayer?.nexText;
     const rateChange = currentRate == null ? undefined : compareEditDecimals(value, currentRate);
-    if (rateChange === 0 && latestRates) {
+    const rateWasChanged = confirmedRate !== undefined && (currentRate ?? "") !== confirmedRate
+      && (currentRate == null || compareEditDecimals(currentRate, confirmedRate) !== 0);
+    if (latestRates && (rateWasChanged || rateChange === 0)) {
       if (useAdminAuth.getState().session?.adminId === session?.adminId) setF2Overview(latestRates);
-      throw new Error(F2_RATE_UNCHANGED);
+      if (rateChange === 0) throw new Error(F2_RATE_UNCHANGED);
+      const shownRate = currentRate == null ? "未配置" : usdtLevel ? `${currentRate}%` : currentRate;
+      const field = usdtLevel ? "费率" : "UVT 奖励系数";
+      throw new ConfirmReadConflict(undefined, `${field}已被改成 ${shownRate}，按最新值核对后再确认。`, false, true);
     }
     // F2 548c8078 always parses percentage points. Keep '%' for older percentRatio
     // backends too; both persist the same ratio without changing the entered text.
@@ -1614,8 +1620,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f2Loading,
     f2Error,
     refreshF2,
-    updateF2Config: async (key, value, reason) => {
-      await proposeFConfig("F2", key, value, reason);
+    updateF2Config: async (key, value, reason, confirmedRate) => {
+      await proposeFConfig("F2", key, value, reason, undefined, undefined, undefined, undefined, confirmedRate);
     },
     updateFConfigBatch,
     f3Proposals, f3ApprovalRows, recoverF3,

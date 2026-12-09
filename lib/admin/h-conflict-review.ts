@@ -26,7 +26,7 @@ export function hConflictFields(opened: object, latest: object, mine: object,
   return fields;
 }
 
-/** Keep the confirmation locked until an explicit read can rebuild it from current data. */
+/** Require review of current data before another submission. */
 export class ConfirmReadConflict extends Error {
   constructor(public readonly review?: {
     readLatest: () => Promise<boolean | void>;
@@ -34,7 +34,8 @@ export class ConfirmReadConflict extends Error {
     preserveReason?: boolean;
     /** 确认按钮灰着时的原因；不传写「请先读取最新」。 */
     disabledReason?: string;
-  }, message = "H4_REFRESH_REQUIRED", /** 对象状态变了或已不在：框里只留提示和「取消」，不再显示过期的改动和理由框。 */ public readonly final = false) {
+  }, message = "H4_REFRESH_REQUIRED", /** 对象状态变了或已不在：框里只留提示和「取消」，不再显示过期的改动和理由框。 */ public readonly final = false,
+    /** 最新对照已显示，可以保留输入并直接重新确认。 */ public readonly latestShown = false) {
     super(message);
   }
 }
