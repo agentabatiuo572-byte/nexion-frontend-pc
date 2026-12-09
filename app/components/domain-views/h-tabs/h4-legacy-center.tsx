@@ -55,7 +55,7 @@ import { isDeletableQuestEvent } from "@/lib/admin/activity-delete";
 import { H4_EVENT_RULE_CODES, type EventRuleView } from "@/lib/admin/event-rules-client";
 import { EVENT_CONTENT_LOCALES, eventLocalizedContentGaps, eventRuleReadiness } from "@/lib/admin/event-rule-form";
 import type { HCtx, ActionConfirmReq, ConfirmReq } from "./types";
-import { H4_APPROVAL_OPS, markH4Read, h4ReleasedReads, h4ReleaseSnapshot, releaseH4RejectedReplay, h4TicketResult, h4Scope, assertH4Fresh, h4ReadVersion, h4PendingFor, h4Blocked, h4ApprovalPending, h4ApprovalLockedReason, h4TicketObservations, replaceH4TicketObservations, h4CommandHasPendingTicket, pendingH4Commands, submitH4Proposal, queryH4Command, h4CommandLookupState, h4CommandResource, retryH4Command, h4RetryBlockedReason, h4WheelGuardAmplifies, h4PendingConfirmRecovery, h4ReceiptRejection, settleH4RejectedCommand, isH4MediaCommand, h4CommandRequest, isH4ApprovalReceipt, confirmedH4Saves, h4RaffleSaveNeedsVerification, type H4Command, type H4ReopenRejected } from "@/lib/admin/h4-mutations";
+import { H4_APPROVAL_OPS, markH4Read, h4ReleasedReads, h4ReleaseSnapshot, releaseH4RejectedReplay, h4TicketResult, h4Scope, assertH4Fresh, h4ReadVersion, h4PendingFor, h4Blocked, h4ApprovalPending, h4ApprovalLockedReason, h4TicketObservations, clearH4AuditProjection, replaceH4TicketObservations, h4CommandHasPendingTicket, pendingH4Commands, submitH4Proposal, queryH4Command, h4CommandLookupState, h4CommandResource, retryH4Command, h4RetryBlockedReason, h4WheelGuardAmplifies, h4PendingConfirmRecovery, h4ReceiptRejection, settleH4RejectedCommand, isH4MediaCommand, h4CommandRequest, isH4ApprovalReceipt, confirmedH4Saves, h4RaffleSaveNeedsVerification, type H4Command, type H4ReopenRejected } from "@/lib/admin/h4-mutations";
 import { RAFFLE_SAVE_PENDING } from "@/lib/admin/genesis-raffle-client";
 import { hApprovalReconfirm } from "./h-approval-reconfirm";
 import H4EventRules from "./h4-event-rules";
@@ -104,6 +104,8 @@ function registeredObjectLabel(latest: Model, key?: string) {
 }
 
 const GUARD_NAME: Record<string, string> = { budget: "每日真钱奖预算", cap: "各奖档每日库存", kill: "真钱奖发放开关" };
+const WHEEL_GUARD_TYPES = ["budget", "kill"] as const;
+const wheelGuardScope = (key: string) => `H/h4_wheel_guard/${key}`;
 const REWARD_PREVIEW_VALUE_ERRORS = new Set([
   "EVENT_REWARD_ASSET_INVALID", "EVENT_REWARD_INVALID", "EVENT_CONFIG_NO_CHANGE", "VALUE_TOO_LONG", "MANUAL_JSON_NOT_ALLOWED",
 ]);
@@ -371,7 +373,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     else ctx.openConfirm(wrapped);
   };
   const canModuleWrite = ctx.can("growth_h4_write");
-  const canWheelWrite = ctx.can("growth_h4_wheel_pool_write");
+  const canWheelWrite = useAdminAuth(state => !!state.session?.authorities.includes("growth_h4_wheel_pool_write"));
   const [, pendingDeleteChanged] = useState(0);
   useEffect(() => { const changed = () => pendingDeleteChanged(v => v + 1); window.addEventListener("admin-h4-pending-changed", changed); return () => window.removeEventListener("admin-h4-pending-changed", changed); }, []);
   const [wheelDailyUsage, setWheelDailyUsage] = useState<H4WheelDailyUsage | null>(null);
@@ -400,9 +402,11 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       if (!found) throw unavailableOperation(registeredObjectLabel(latest, key));
     }),
   });
-  const canReadA2 = ctx.can("platform_a2_read");
+  const canReadA2 = useAdminAuth(state => !!state.session?.authorities.includes("platform_a2_read"));
   // 已建成、等别人批的 H4 审批单只在审批中心里；这里读一次，好让运营在本页看到哪项在等批。
   const [h4ApprovalsError, setH4ApprovalsError] = useState<string | null>(null);
+  const [h4ApprovalsDenied, setH4ApprovalsDenied] = useState(false);
+  const approvalsRequest = useRef(0);
   const [lookupKey, setLookupKey] = useState("");
   /** 原操作已被拒绝或未执行、却接不回编辑的（多是没有修改权限）：这一行留着终态和原因，点「知道了」才收起（OP-81、ST-57）。 */
   const [heldRejections, setHeldRejections] = useState<ReadonlySet<string>>(() => new Set());
@@ -427,7 +431,9 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   }, [sub, adminId, canModuleWrite, overviewReady, contentId]);
   const localizedDraft = useRef<{ code: string; field: string; locale: LocaleCode; value: string; reason: string } | null>(null);
   const reloadH4Approvals = async (checkOriginals = false) => {
+    const request = ++approvalsRequest.current;
     const owner = useAdminAuth.getState().session?.adminId;
+    const current = () => request === approvalsRequest.current && owner === useAdminAuth.getState().session?.adminId;
     setH4ApprovalsError(null);
     if (checkOriginals) {
       const originals = pendingH4Commands().filter(r => "proposal" in r.request);
@@ -438,14 +444,28 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         }
       }));
     }
-    if (!canReadA2) return;  // 没有审批读权：不读、不报「没有读到」（ST-39）
+    if (!current()) return;
+    if (!canReadA2) {
+      clearH4AuditProjection();
+      return;
+    }
     try {
       const overview = await fetchA2Overview({ domain: "H" });
-      if (owner !== useAdminAuth.getState().session?.adminId) return;
+      if (!current()) return;
       const rows = overview.operationQueue.filter(row => row.status === "pending" && H4_APPROVAL_OPS.has(row.operationCode ?? ""));
+      setH4ApprovalsDenied(false);
       replaceH4TicketObservations(rows);
     } catch (cause) {
-      if (owner === useAdminAuth.getState().session?.adminId) setH4ApprovalsError(displayAdminReadError(cause));
+      if (!current()) return;
+      const status = cause as { status?: number; httpStatus?: number; apiCode?: number } | null;
+      if (isPermissionDenied(cause) || status?.status === 403 || status?.httpStatus === 403 || status?.apiCode === 403) {
+        setH4ApprovalsDenied(true);
+        clearH4AuditProjection();
+        announcePermissionDenied({ silent: true });
+      } else {
+        setH4ApprovalsDenied(false);
+        setH4ApprovalsError(displayAdminReadError(cause));
+      }
     }
   };
   const overviewRequest = useRef(0);
@@ -454,7 +474,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
   useEffect(() => {
     void reload();
     void reloadH4Approvals(true);
-    return () => { overviewRequest.current++; };
+    return () => { overviewRequest.current++; approvalsRequest.current++; };
   }, [canReadA2, adminId]);
 
   const reload = async (withUsage = true, beforeRestore = false) => {
@@ -1007,7 +1027,10 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
     });
   };
 
-  const openCreateWheelGuard = () => {
+  const creatableGuardTypes = WHEEL_GUARD_TYPES.filter(key =>
+    !model?.wheelGuards?.some(guard => guard.key === key) && !h4ApprovalLockedReason(wheelGuardScope(key)),
+  );
+  const openCreateWheelGuard = (options: string[]) => {
     // 后端 createWheelGuard：预算必须大于 0，新建预算护栏一律要批准，选了类型就能说；开关选「开」要批准、选「关」立即生效。
     const approval = (draft: BusinessFormValue) => draft.guardKey === "budget" ? true
       : draft.guardKey === "kill" && draft.killValue ? h4WheelGuardAmplifies("kill", draft.killValue) : undefined;
@@ -1031,7 +1054,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           return { invalid, field: "budgetValue", message: invalid ? "每日预算要写整数部分，最多两位小数，例如 200 或 0.01" : "" };
         },
         fields: [
-          { key: "guardKey", label: "护栏类型", current: "", inputKind: "select", mustChoose: true, options: ["budget", "kill"], optionLabels: { budget: "每日真钱奖预算", kill: "真钱奖发放开关" }, required: true, help: "每种只能有一条；各奖档每日库存由奖项自己的库存决定，不在这里建" },
+          { key: "guardKey", label: "护栏类型", current: "", inputKind: "select", mustChoose: true, options, optionLabels: GUARD_NAME, required: true, help: "每种只能有一条；各奖档每日库存由奖项自己的库存决定，不在这里建" },
           { key: "guardLabel", label: "名称", current: "", placeholder: "如 奖池预算", required: true },
           // 值按护栏类型分开填：预算是数字，开关只能选开或关（后端对认不出的开关文字直接拒绝：WHEEL_KILL_VALUE_INVALID）。
           { key: "budgetValue", label: "每日预算", current: "", placeholder: "如 200", inputKind: "number", min: 0.01, max: 1_000_000_000, step: 0.01, required: true, help: "大于 0，最多两位小数，单位 USDT", visibleWhen: { key: "guardKey", equals: "budget" } },
@@ -1048,6 +1071,9 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           note: String(bv.note || "").trim(),
         };
         if (!payload.guardKey || !payload.guardLabel) return;
+        const locked = h4ApprovalLockedReason(wheelGuardScope(payload.guardKey));
+        if (locked) throw new Error(locked);
+        if (!options.includes(payload.guardKey)) throw unavailableOperation(GUARD_NAME[payload.guardKey]);
         if (await apply(await createH4WheelGuard(payload, reason))) toast(`安全限制「${payload.guardLabel}」已新建`);
       },
     });
@@ -1447,6 +1473,11 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       return true;
     };
     const [, area, group, target, field, contentField, language] = record.request.path.split("/").map(decodeURIComponent);
+    if ((group === "wheel-guards" || group === "wheel-tiers") && !canWheelWrite) {
+      closeRecovery(record);
+      setHeldRejections(keys => new Set(keys).add(record.commandKey));
+      return;
+    }
     const body = JSON.parse(record.request.body) as Record<string, unknown>;
     const method = record.request.method;
     if (area === "event-rules" || area === "genesis-raffle") {
@@ -1486,7 +1517,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         // 新建时的值按类型分在两个控件里：原请求的 guardValue 放回看得见的那一个（OP-93 保留输入）。
         const value = String(body.guardValue ?? "");
         const typed: BusinessFormValue = body.guardKey === "budget" ? { budgetValue: value } : body.guardKey === "kill" ? { killValue: killOn(value) ? "开" : "关" } : {};
-        opened = reopen(["openCreateWheelGuard:1"], { business: { ...savedFields(body), ...typed } });
+        opened = reopen(["openCreateWheelGuard:1", String(body.guardKey)], { business: { ...savedFields(body), ...typed } });
       } else if (target === "budget") opened = reopen(["openWheelBudget:1"], { value: String(body.value) });
       else if (target === "kill") opened = reopen(["openWheelKill:1"], { intent: killOn(String(body.value)) ? "开" : "关" });
     } else if (group === "wheel-tiers") {
@@ -1575,8 +1606,11 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         const pending = pendingTicket(record);
         const terminal = record.approvalTicket && record.approvalTicket.status !== "pending";
         const rejection = record.rejectedReceipt && h4ReceiptRejection(record.rejectedReceipt);
-        // 玩法和抽奖的拒绝要回到编辑才能接着改：没有修改权限的人点「继续处理」也接不上，只给「知道了」。
-        const held = !!rejection && !media && (heldRejections.has(record.commandKey) || h4CommandResource(record.scope) !== "overview" && !canModuleWrite);
+        const wheelCommand = record.scope.startsWith("H/h4_wheel_");
+        const canEdit = wheelCommand ? canWheelWrite : canModuleWrite;
+        // 没有修改权限时，保留原记录供核对。
+        const held = !!rejection && !media && (heldRejections.has(record.commandKey)
+          || (wheelCommand || h4CommandResource(record.scope) !== "overview") && !canEdit);
         const state = h4CommandLookupState(record);
         const lookup = state === "PROCESSING" || state === "NOT_FOUND" ? unsettledLookupStatus(state, expired)
           : state === "FAILED" ? { tone: "neutral" as const, label: "记为失败", line: "系统记录这次失败了，到操作记录与审批核对后再决定要不要重新发起。" }
@@ -1588,7 +1622,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
           <span className="h4-pending-actions">
             {held ? <Button size="sm" variant="ghost" onClick={() => { settleH4RejectedCommand(record); setHeldRejections(keys => { const next = new Set(keys); next.delete(record.commandKey); return next; }); }}>知道了</Button>
               : !media && <Button size="sm" disabledReason={lookupKey ? "正在查询" : undefined} loading={lookupKey === record.commandKey} onClick={() => terminal ? void refreshSavedCommands([record], record.approvalTicket?.status === "approved") : void lookupH4Command(record)}>{terminal ? "刷新" : rejection ? "继续处理" : "查询原操作"}</Button>}
-            {!expired && !record.acknowledged && !rejection && (media ? <>
+            {!expired && !record.acknowledged && !rejection && (!wheelCommand || canWheelWrite) && (media ? <>
               <Button size="sm" disabledReason={retryBlocked} loading={lookupKey === record.commandKey} onClick={() => void retryUpload(record)}>按原操作重试</Button>
               <span className="h4-pending-change">重新发送同一个文件，不会重复保存。</span>
             </> : <Button size="sm" disabledReason={retryBlocked} onClick={() => openResumeHICommand(record, subject)}>按原操作重试</Button>)}
@@ -1597,7 +1631,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               getSnapshot: () => h4ReleaseSnapshot(record), release: () => releaseH4RejectedReplay(record),
             })} />}
           </span>
-          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection, held && !canModuleWrite)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canModuleWrite ? "请按最新状态重新操作。" : "没有这项权限，请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
+          {!pending && (rejection || record.replayRejection || lookup) && <span className="h4-pending-note">{rejection ? `${rejectionText(rejection, held && !canEdit)}${media ? "" : !held ? "点「继续处理」按最新状态重新操作。" : canEdit ? "请按最新状态重新操作。" : "没有这项权限，请有权限的同事处理。"}` : record.replayRejection ? RETRY_REJECTED_NEXT : lookup?.line}</span>}
           {/* 这次重读的错误单独一行，和上面原操作的拒绝原因分开（OP-82、OP-84、ST-34）；重读成功后这一行就没了。 */}
           {rejection && rejectionReadErrors.get(record.commandKey) && <span className="h4-pending-note h4-pending-read-error"><CircleAlert size={14} aria-hidden />{`最新状态加载失败 · ${rejectionReadErrors.get(record.commandKey)}`}</span>}
           {expired && !pending && !terminal && !rejection && <span className="h4-pending-note">{RETRY_EXPIRED_TEXT}</span>}
@@ -1610,8 +1644,8 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}刷新这一期后才能确认是否保存，之前不能再改。`}
       {savedUnread.length > 0 && `${savedUnread.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}已保存，不用重新提交。刷新成功后才能再改。`}
     </Notice>}
-    {canReadA2 && (h4Pending.length > 0 || h4ApprovalsError) && <Notice tone={h4ApprovalsError ? "danger" : "warn"} title={h4ApprovalsError ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow={!h4ApprovalsError}
-      action={h4ApprovalsError ? <Button size="sm" onClick={() => void reloadH4Approvals(true)}>重试</Button> : <ul className="h4-pending">
+    {canReadA2 && !h4ApprovalsDenied && (h4Pending.length > 0 || h4ApprovalsError) && <Notice tone={h4ApprovalsError ? "danger" : "warn"} title={h4ApprovalsError ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow={!h4ApprovalsError}
+      action={h4ApprovalsError ? <Button size="sm" onClick={() => void reloadH4Approvals()}>重试</Button> : <ul className="h4-pending">
         {h4Pending.map((row) => {
           const eventOp = ["h4_legacy_event_reward_update", "h4_legacy_event_open", "h4_event_rule_enable"].includes(row.operationCode ?? "");
           const subject = eventOp ? eventName(row.obj) : row.operationCode === "h4_genesis_raffle_open" ? raffleReadback.rows.find(draw => draw.id === row.obj)?.titleZh || row.obj
@@ -1866,22 +1900,31 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         </Fold></div>}
       </Panel>
       {(() => {
-        const createWheelGuard = conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1"]), openCreateWheelGuard);
+        const killApprovalLock = h4ApprovalLockedReason(wheelGuardScope("kill"));
+        const budgetApprovalLock = h4ApprovalLockedReason(wheelGuardScope("budget"));
+        const createWheelGuard = canWheelWrite && creatableGuardTypes.length > 0
+          ? conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1"]), () => openCreateWheelGuard(creatableGuardTypes))
+          : undefined;
+        const createGuardFor = (key: typeof WHEEL_GUARD_TYPES[number]) => canWheelWrite && creatableGuardTypes.includes(key)
+          ? conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1", key]), () => openCreateWheelGuard([key]))
+          : undefined;
+        const createKill = createGuardFor("kill");
+        const createBudget = createGuardFor("budget");
         const capExplain = cap
           ? "每天每档最多发几次由奖项表的「每日库存」决定，这一条只是历史记录，不能改。"
           : "每天每档最多发几次由奖项表的「每日库存」决定，不在护栏里单独配置。";
         return <Panel id="h4l-guards" title="资金护栏" icon={Wallet} tone="role-1" sub={`${guards.length} 条`}
           explain="护栏保护平台的钱：真钱奖要同时过开关、覆盖率和每日预算才发出，不过就改发 UVT 安慰奖。调高预算、开启真钱奖要另一位超级管理员批准；调低、关闭立即生效。"
-          actions={canWheelWrite ? <Button icon={<Plus size={14} aria-hidden />} disabledReason={overviewWriteBlock} onClick={createWheelGuard}>新建护栏</Button> : undefined}>
+          actions={createWheelGuard ? <Button icon={<Plus size={14} aria-hidden />} disabledReason={overviewWriteBlock} onClick={createWheelGuard}>新建护栏</Button> : undefined}>
           {guards.length === 0 ? <BlockState state="empty" title="还没有护栏" detail="没有预算或开关时真钱奖一律改发 UVT 安慰奖。" /> : <div className="h4l-guards">
             {kill ? <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value={killState ? "开" : "关"} valueTone={killState ? "ok" : "danger"}
               sub={killState ? "抽中 USDT 按预算和覆盖率发真钱" : "抽中 USDT 改发 UVT 安慰奖"}
               explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
               action={canWheelWrite ? <Button size="sm" variant={killState ? "danger-outline" : undefined} disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${kill.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelKill:1"]), () => openWheelKill(kill))}>{killState ? "关闭" : "开启"}</Button> : undefined} />
               : <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value="未配置" valueTone="neutral"
-                sub="没有开关时按关闭处理，真钱奖一律改发 UVT 安慰奖"
+                sub={["没有开关时按关闭处理，真钱奖一律改发 UVT 安慰奖", killApprovalLock].filter(Boolean).join("。")}
                 explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
-                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock} onClick={createWheelGuard}>去配置</Button> : undefined} />}
+                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? killApprovalLock} onClick={createKill}>去配置</Button> : undefined} />}
             {budget ? <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value={<><span className="h4-num">{amountText(budgetNumber(text(budget.value, "")))}</span><small>USDT / 天</small></>}
               explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
               action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${budget.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelBudget:1"]), () => openWheelBudget(budget))}>调整</Button> : undefined}>
@@ -1893,9 +1936,9 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
               </div>
             </GuardCard>
               : <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value="未配置" valueTone="neutral"
-                sub="没有预算时真钱奖一律改发 UVT 安慰奖"
+                sub={["没有预算时真钱奖一律改发 UVT 安慰奖", budgetApprovalLock].filter(Boolean).join("。")}
                 explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
-                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock} onClick={createWheelGuard}>去配置</Button> : undefined} />}
+                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? budgetApprovalLock} onClick={createBudget}>去配置</Button> : undefined} />}
             <GuardCard title={GUARD_NAME.cap} icon={<Ticket size={14} aria-hidden />} value={<small>按各档的每日库存</small>}
               sub={`${tiers.filter((tier) => numericValue(tier.dailyStock) > 0).length} 档限量，其余不限`}
               explain={capExplain} action={cap ? <StatusTag tone="neutral">历史只读</StatusTag> : undefined} />

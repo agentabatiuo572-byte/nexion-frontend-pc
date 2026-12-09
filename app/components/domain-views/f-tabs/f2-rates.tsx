@@ -113,6 +113,25 @@ function f2LayerEditors(ctx: FViewCtx) {
     const layerPaused = m.paused(level) === "on";
     const limitIssue = (next: string) => next.trim() && Number.isFinite(Number(next)) && rates.length === 7
       ? f2AppLimitIssue(rates.map((row) => row.l === level ? next.trim() : row.usdtText ?? "0")) : undefined;
+    const facts = (range: FViewCtx["f2RankPurchaseRange"]) => (next?: string) => {
+      const total = totalFacts(rates, level, next === undefined ? undefined : Number(next));
+      // 按受益人等级时合计是一段（含暂停层）：第 1、2 层取九级最低、最高，第 3 层起照存的比例，这一层换成新值。
+      const othersAll = (value?: string) => rates.filter((row) => !rankedLevel(row.l as Layer)).reduce((sum, row) => pctAdd(sum, row.l === level && value !== undefined ? value : row.usdtText ?? "0"), "0");
+      const span = (base: string) => range ? { low: pctAdd(pctAdd(base, range.l1.min), range.l2.min), high: pctAdd(pctAdd(base, range.l1.max), range.l2.max) } : null;
+      const rankedBefore = ranked ? span(othersAll()) : null, rankedAfter = ranked && next !== undefined && next.trim() ? span(othersAll(next.trim())) : rankedBefore;
+      const anyPaused = LAYERS.some((item) => m.paused(item) === "on");
+      const lower = next !== undefined && !!current && Number(next) < Number(current);
+      return <Facts>
+        {approvalFacts(RATE_PERMISSION)}
+        {lower && <Fact k="这次">调低，平台每笔订单少付</Fact>}
+        {layerPaused ? <Fact k="批准后的比例">{next === undefined || !rateMeaning(next) ? (current ? `现在是 ${num(current)}%` : "未配置") : `${num(next)}%，恢复这一层后每 100 USDT 订单发 ${num(next)} USDT`}</Fact>
+          : <Fact k="批准后实际执行">{next === undefined ? (current ? `现在是 ${rateMeaning(current)}` : "未配置") : rateMeaning(next) ?? "—"}</Fact>}
+        {layerPaused ? <Fact k="示例订单里这一层">{`0 USDT（暂停中；恢复后 ${num(sampleUsdt(next !== undefined && next.trim() ? Number(next) : rate?.usdt ?? null))} USDT）`}</Fact>
+          : <Fact k="示例订单里这一层">{rate ? <Change from={`${num(sampleUsdt(rate.usdt))} USDT`} to={next === undefined ? `${num(sampleUsdt(rate.usdt))} USDT` : `${num(sampleUsdt(Number(next)))} USDT`} /> : "这一层还没有规则"}</Fact>}
+        {ranked ? rankedBefore && rankedAfter && <Fact k={anyPaused ? "合计含暂停层" : "七层合计占订单"}><Change from={rangeText(rankedBefore.low, rankedBefore.high)} to={rangeText(rankedAfter.low, rankedAfter.high)} /></Fact>
+          : !sourceUnknown && total.before !== null && <Fact k={anyPaused ? "合计含暂停层" : "七层合计占订单"}><Change from={`${num(total.before)}%`} to={`${num(total.after)}%`} /></Fact>}
+      </Facts>;
+    };
     return {
       slot: `f-config:F.unilevel.${level}`,
       action: `调整 ${level} USDT 奖励比例`, title: `调整 ${level}（${LAYER_WHO[level]}）的 USDT 比例`, briefKind: "config", amplify: true, dialogClassName: "f2-confirm",
@@ -125,25 +144,8 @@ function f2LayerEditors(ctx: FViewCtx) {
           {limitIssue(next) && <Notice tone="warn" title={limitIssue(next)}>{F2_APP_LIMIT_COPY}</Notice>}
           {rates.length ? <LayerCompare rates={sourcesUseFirstTwo ? rates.filter(row => !rankedLevel(row.l as Layer) && !noRateSource(row.l as Layer)) : rates} level={level} next={next || current || null} field="usdt" ranked={ranked} /> : null}
         </> },
-      facts: (next) => {
-        const total = totalFacts(rates, level, next === undefined ? undefined : Number(next));
-        // 按受益人等级时合计是一段（含暂停层）：第 1、2 层取九级最低、最高，第 3 层起照存的比例，这一层换成新值。
-        const othersAll = (value?: string) => rates.filter((row) => !rankedLevel(row.l as Layer)).reduce((sum, row) => pctAdd(sum, row.l === level && value !== undefined ? value : row.usdtText ?? "0"), "0");
-        const span = (base: string) => ctx.f2RankPurchaseRange ? { low: pctAdd(pctAdd(base, ctx.f2RankPurchaseRange.l1.min), ctx.f2RankPurchaseRange.l2.min), high: pctAdd(pctAdd(base, ctx.f2RankPurchaseRange.l1.max), ctx.f2RankPurchaseRange.l2.max) } : null;
-        const rankedBefore = ranked ? span(othersAll()) : null, rankedAfter = ranked && next !== undefined && next.trim() ? span(othersAll(next.trim())) : rankedBefore;
-        const anyPaused = LAYERS.some((item) => m.paused(item) === "on");
-        const lower = next !== undefined && !!current && Number(next) < Number(current);
-        return <Facts>
-          {approvalFacts(RATE_PERMISSION)}
-          {lower && <Fact k="这次">调低，平台每笔订单少付</Fact>}
-          {layerPaused ? <Fact k="批准后的比例">{next === undefined || !rateMeaning(next) ? (current ? `现在是 ${num(current)}%` : "未配置") : `${num(next)}%，恢复这一层后每 100 USDT 订单发 ${num(next)} USDT`}</Fact>
-            : <Fact k="批准后实际执行">{next === undefined ? (current ? `现在是 ${rateMeaning(current)}` : "未配置") : rateMeaning(next) ?? "—"}</Fact>}
-          {layerPaused ? <Fact k="示例订单里这一层">{`0 USDT（暂停中；恢复后 ${num(sampleUsdt(next !== undefined && next.trim() ? Number(next) : rate?.usdt ?? null))} USDT）`}</Fact>
-            : <Fact k="示例订单里这一层">{rate ? <Change from={`${num(sampleUsdt(rate.usdt))} USDT`} to={next === undefined ? `${num(sampleUsdt(rate.usdt))} USDT` : `${num(sampleUsdt(Number(next)))} USDT`} /> : "这一层还没有规则"}</Fact>}
-          {ranked ? rankedBefore && rankedAfter && <Fact k={anyPaused ? "合计含暂停层" : "七层合计占订单"}><Change from={rangeText(rankedBefore.low, rankedBefore.high)} to={rangeText(rankedAfter.low, rankedAfter.high)} /></Fact>
-            : !sourceUnknown && total.before !== null && <Fact k={anyPaused ? "合计含暂停层" : "七层合计占订单"}><Change from={`${num(total.before)}%`} to={`${num(total.after)}%`} /></Fact>}
-        </Facts>;
-      },
+      facts: facts(null),
+      rankReview: ranked ? range => ({ facts: facts(range) }) : undefined,
       content: rate ? undefined : <Notice tone="warn" title="这一层还没有规则"><KeepText text={missingRuleCopy} /></Notice>,
       statedBrief: { impact: `另一位超级管理员批准后，之后新算的订单这一层按新比例算；批准前仍按 ${current ? `${num(current)}%` : "现在的设置"}，已经算好的订单不重算。`, check: COVERAGE_CHECK },
       detail: `${level} USDT 奖励比例 · 现在 ${current ? `${current}%` : "未配置"}。只影响之后的结算。`,
@@ -155,6 +157,18 @@ function f2LayerEditors(ctx: FViewCtx) {
   const nexEditor = (level: Layer): F2Confirm => {
     const rate = layerRate(rates, level);
     const current = rate?.nexText ?? "";
+    const facts = (range: FViewCtx["f2RankPurchaseRange"]) => (next?: string) => <Facts>
+      {approvalFacts(RATE_PERMISSION)}
+      {next !== undefined && current && Number(next) < Number(current) && <Fact k="这次">调低，平台每笔订单少发 UVT</Fact>}
+      {rankedLevel(level) ? (() => {
+        const rng = level === "L1" ? range?.l1 : range?.l2;
+        const uvt = (factor: string) => rng && factor.trim() ? rangeText(f2DecimalTimes(pctSample(rng.min), factor.trim()), f2DecimalTimes(pctSample(rng.max), factor.trim()), "USDT").replace(/ USDT$/, " UVT") : "—";
+        return <>
+          <Fact k="这一层另发 UVT"><Change from={uvt(current)} to={uvt(next ?? current)} /></Fact>
+          <Fact k="示例订单里这一层">{rng ? `${rangeText(pctSample(rng.min), pctSample(rng.max), "USDT")}，按受益人等级` : "—"}</Fact>
+        </>;
+      })() : noRateSource(level) ? <Fact k="这一层另发 UVT">—</Fact> : <Fact k="这一层另发 UVT">{rate ? <Change from={`${num(fixedLayerUvtSample(rate.usdtText, rate.nexText))} UVT`} to={`${num(fixedLayerUvtSample(rate.usdtText, next ?? current))} UVT`} /> : "这一层还没有规则"}</Fact>}
+    </Facts>;
     return {
       slot: `f-config:F.unilevel.nex.${level}`,
       action: `调整 ${level} UVT 奖励系数`, title: `调整 ${level}（${LAYER_WHO[level]}）的 UVT 系数`, briefKind: "config", amplify: true, dialogClassName: "f2-confirm",
@@ -172,18 +186,8 @@ function f2LayerEditors(ctx: FViewCtx) {
           if (othersZero && !Number(value)) return quiet;
           return <LayerCompare rates={drawn} level={level} next={value} field="nex" ranked={ranked} />;
         } },
-      facts: (next) => <Facts>
-        {approvalFacts(RATE_PERMISSION)}
-        {next !== undefined && current && Number(next) < Number(current) && <Fact k="这次">调低，平台每笔订单少发 UVT</Fact>}
-        {rankedLevel(level) ? (() => {
-          const rng = rankedRange(ctx, level);
-          const uvt = (factor: string) => rng && factor.trim() ? rangeText(f2DecimalTimes(pctSample(rng.min), factor.trim()), f2DecimalTimes(pctSample(rng.max), factor.trim()), "USDT").replace(/ USDT$/, " UVT") : "—";
-          return <>
-            <Fact k="这一层另发 UVT"><Change from={uvt(current)} to={uvt(next ?? current)} /></Fact>
-            <Fact k="示例订单里这一层">{rng ? `${rangeText(pctSample(rng.min), pctSample(rng.max), "USDT")}，按受益人等级` : "—"}</Fact>
-          </>;
-        })() : noRateSource(level) ? <Fact k="这一层另发 UVT">—</Fact> : <Fact k="这一层另发 UVT">{rate ? <Change from={`${num(fixedLayerUvtSample(rate.usdtText, rate.nexText))} UVT`} to={`${num(fixedLayerUvtSample(rate.usdtText, next ?? current))} UVT`} /> : "这一层还没有规则"}</Fact>}
-      </Facts>,
+      facts: facts(null),
+      rankReview: rankedLevel(level) ? range => ({ facts: facts(range) }) : undefined,
       content: rate ? undefined : <Notice tone="warn" title="这一层还没有规则"><KeepText text={missingRuleCopy} /></Notice>,
       statedBrief: { impact: "批准后，之后新算的订单这一层按新系数另发 UVT；已经算好的不重算。", check: COVERAGE_CHECK },
       detail: `${level} 每发 1 USDT 奖励，另发多少 UVT · 现在 ${current || "未配置"}。只影响之后的结算。`,
@@ -317,7 +321,7 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft, onGoToDire
             const missingRuleReason = rate ? undefined : rates.length === 0
               ? "这一层还没有规则，请用「首次配置」" : "这一层还没有规则，请联系技术同事";
             const nexLocked = direct && m.l1NexReadonly;
-            const splitReason = direct && !ctx.f2DirectPolicyError && !ctx.f2DirectPolicyLoading ? f2L1NexSplitReadonlyReason(ctx.f2DirectPolicy) : undefined;
+            const splitReason = direct ? f2L1NexSplitReadonlyReason(ctx.f2DirectPolicy) : undefined;
             const splitActive = Boolean(splitReason);
             const byRank = rankedLevel(level);
             const rng = byRank ? rankedRange(ctx, level) : null;
@@ -441,7 +445,7 @@ function ParamRow({ ctx, m, paramKey, openConfirm, shown }: { ctx: FViewCtx; m: 
 
 function f2RatesUnavailable(ctx: FViewCtx) {
   if (ctx.f2Loading && (!ctx.f2KeepReadData || ctx.f2RatesReadAt === null)) return <BlockState state="loading" title="读取中" />;
-  if (ctx.f2RatesReadAt === null && ctx.f2Error) return <BlockState state="error" title="没读到，这部分没有判断" onRetry={() => void ctx.refreshF2()} />;
+  if (ctx.f2RatesReadAt === null && ctx.f2Error) return <BlockState state="error" title="没读到，这部分没有判断" detail={ctx.f2Error} onRetry={() => void ctx.refreshF2Rates()} />;
   return null;
 }
 

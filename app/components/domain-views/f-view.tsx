@@ -133,9 +133,9 @@ function errorMessage(error: unknown) {
   return displayAdminError(error);
 }
 
-function f2ReadAccessDenied(error: unknown) {
-  const status = (error as { status?: number } | null)?.status;
-  return status === 401 || status === 403 || isPermissionDenied(error);
+function f2ReadForbidden(error: unknown) {
+  const status = error as { status?: number; httpStatus?: number; apiCode?: number } | null;
+  return status?.status === 403 || status?.httpStatus === 403 || status?.apiCode === 403 || isPermissionDenied(error);
 }
 
 function f1ThresholdTarget(paramKey?: string) {
@@ -210,21 +210,23 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const f2DirectPolicy = f2PolicyRead?.policy ?? null;
   const [f2DirectPolicyLoading, setF2DirectPolicyLoading] = useState(tab === "F2");
   const [f2DirectPolicyError, setF2DirectPolicyError] = useState<string | null>(null);
-  const [f2ApprovalRead, setF2ApprovalRead] = useState<{ rows: A2OperationRow[]; readAt: number | null; stale: boolean } | null>(null);
+  const [f2DirectPolicyDenied, setF2DirectPolicyDenied] = useState(false);
+  const [f2ApprovalRead, setF2ApprovalRead] = useState<{ rows: A2OperationRow[]; readAt: number; stale: boolean } | null>(null);
   const [f2Proposals, setF2Proposals] = useState<F2Recovery[]>([]);
   const [f2Refresh, setF2Refresh] = useState({ epoch: 0, keepReadData: false });
   const [f2ActivationPendingLoading, setF2ActivationPendingLoading] = useState(tab === "F2");
   const [f2ActivationPendingError, setF2ActivationPendingError] = useState<string | null>(null);
+  const [f2ApprovalDenied, setF2ApprovalDenied] = useState(false);
   const canReadA2 = can("platform_a2_read");
+  const f2CanReadA2 = !!session?.authorities.includes("platform_a2_read");
   const canReadF4 = can("network_f4_read");
   const canExportF5 = can("network_f5_export");
   const [f2RatesLoading, setF2RatesLoading] = useState(tab === "F2");
-  const f2Loading = f2RatesLoading || f2ActivationPendingLoading;
   const [f2RatesError, setF2RatesError] = useState<{ message: string; incomplete: boolean } | null>(null);
   const f2Error = f2Rates && f2RatesError?.incomplete
     ? "最新数据不完整，下面仍是上次读到的结果。请刷新重试，仍不成功时联系值班人员。"
     : f2RatesError?.message ?? null;
-  const currentF2Overview = f2Loading || f2Error ? undefined : f2Overview;
+  const currentF2Overview = f2RatesLoading || f2Error ? undefined : f2Overview;
   const f2ApprovalStaleAt = f2ApprovalRead?.stale ? f2ApprovalRead.readAt : null;
   const [f3Proposals, setF3Proposals] = useState<FDomainAttempt[]>([]);
   const [f3ApprovalRows, setF3ApprovalRows] = useState<A2OperationRow[]>([]);
@@ -288,6 +290,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const f1PromotionGeneration = useRef(0);
   const f1PayoutGeneration = useRef(0);
   const f2Generation = useRef(0);
+  const f2ApprovalGeneration = useRef(0);
   const f2RatesGeneration = useRef(0);
   const f3Generation = useRef(0);
   const f3QueueGeneration = useRef(0);
@@ -302,7 +305,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       f1PromotionGeneration.current += 1;
       f1PayoutGeneration.current += 1;
     }
-    if (tab !== "F2") { f2Generation.current += 1; f2RatesGeneration.current += 1; f2PolicyGeneration.current += 1; f2RangeGeneration.current += 1; }
+    if (tab !== "F2") { f2Generation.current += 1; f2ApprovalGeneration.current += 1; f2RatesGeneration.current += 1; f2PolicyGeneration.current += 1; f2RangeGeneration.current += 1; }
     if (tab !== "F3") { f3Generation.current += 1; f3QueueGeneration.current += 1; }
     if (tab !== "F4") f4Generation.current += 1;
     if (tab !== "F5") {
@@ -315,7 +318,10 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f1PromotionGeneration.current += 1;
     f1PayoutGeneration.current += 1;
     f2Generation.current += 1;
+    f2ApprovalGeneration.current += 1;
     f2RatesGeneration.current += 1;
+    f2PolicyGeneration.current += 1;
+    f2RangeGeneration.current += 1;
     f3Generation.current += 1;
     f3QueueGeneration.current += 1;
     f4Generation.current += 1;
@@ -444,45 +450,70 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     try {
       const range = f2RankPurchaseRange(await fetchF2PublicRankRates());
       if (!range) throw new Error("九级比例未读完整");
-      if (request === f2RangeGeneration.current) setF2RankRead({ range, readAt: Date.now() });
+      if (request !== f2RangeGeneration.current) return null;
+      setF2RankRead({ range, readAt: Date.now() });
+      return { range, error: null };
     } catch (error) {
-      if (request === f2RangeGeneration.current) {
-        if (f2ReadAccessDenied(error)) setF2RankRead(null);
-        setF2RankRangeError(displayAdminReadError(error));
-      }
+      if (request !== f2RangeGeneration.current) return null;
+      if (f2ReadForbidden(error) || (error as { status?: number })?.status === 401) setF2RankRead(null);
+      const message = displayAdminReadError(error);
+      setF2RankRangeError(message);
+      return { range: null, error: message };
     } finally {
       if (request === f2RangeGeneration.current) setF2RankRangeLoading(false);
     }
   }, []);
 
-  const refreshF2DirectPolicy = useCallback(async (keepReadData = false) => {
-    const request = ++f2PolicyGeneration.current;
+  const denyF2DirectPolicy = useCallback(() => {
+    f2PolicyGeneration.current += 1;
     f2RangeGeneration.current += 1;
-    setF2DirectPolicyLoading(true);
+    setF2PolicyRead(null);
     setF2DirectPolicyError(null);
-    if (!keepReadData) setF2RankRead(null);
+    setF2DirectPolicyLoading(false);
+    setF2DirectPolicyDenied(true);
+    setF2RankRead(null);
     setF2RankRangeError(null);
     setF2RankRangeLoading(false);
+    announcePermissionDenied({ silent: true });
+  }, []);
+
+  const refreshF2DirectPolicy = useCallback(async (keepReadData = false, readRank = true) => {
+    const request = ++f2PolicyGeneration.current;
+    setF2DirectPolicyLoading(true);
+    setF2DirectPolicyError(null);
+    if (readRank) {
+      f2RangeGeneration.current += 1;
+      if (!keepReadData) setF2RankRead(null);
+      setF2RankRangeError(null);
+      setF2RankRangeLoading(false);
+    }
     try {
       const policy = await fetchF2DirectReferralPolicy();
       if (request !== f2PolicyGeneration.current) return null;
       setF2PolicyRead({ policy, readAt: Date.now() });
-      if (policy.sevenLayerReference.purchaseBaseRateSource === "BENEFICIARY_RANK") void refreshF2RankRange(keepReadData);
+      setF2DirectPolicyDenied(false);
+      if (policy.sevenLayerReference.purchaseBaseRateSource === "BENEFICIARY_RANK") {
+        if (readRank) void refreshF2RankRange(keepReadData);
+      }
       else setF2RankRead(null);
       return policy;
     } catch (error) {
       if (request === f2PolicyGeneration.current) {
-        if (!keepReadData || f2ReadAccessDenied(error)) {
-          setF2PolicyRead(null);
-          setF2RankRead(null);
+        if (f2ReadForbidden(error)) denyF2DirectPolicy();
+        else {
+          if (!keepReadData || (error as { status?: number })?.status === 401) {
+            setF2PolicyRead(null);
+            setF2RankRead(null);
+          }
+          setF2DirectPolicyDenied(false);
+          setF2DirectPolicyError(displayAdminReadError(error));
         }
-        setF2DirectPolicyError(displayAdminReadError(error));
       }
       return null;
     } finally {
       if (request === f2PolicyGeneration.current) setF2DirectPolicyLoading(false);
     }
-  }, [refreshF2RankRange]);
+  }, [denyF2DirectPolicy, refreshF2RankRange]);
 
   const refreshF2Rates = useCallback(async () => {
     const request = ++f2RatesGeneration.current;
@@ -510,52 +541,59 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     }
   }, [pathname]);
 
+  const refreshF2Approval = useCallback(async (keepReadData = true) => {
+    const request = ++f2ApprovalGeneration.current;
+    setF2ActivationPendingError(null);
+    if (!f2CanReadA2) {
+      setF2ApprovalRead(null);
+      setF2ApprovalDenied(true);
+      setF2ActivationPendingLoading(false);
+      return;
+    }
+    setF2ActivationPendingLoading(true);
+    try {
+      const { operationQueue, operationQueueInvalidCount } = await fetchA2Overview({ domain: "F" }, true);
+      if (request !== f2ApprovalGeneration.current) return;
+      if (operationQueueInvalidCount) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+      setF2ApprovalRead({ rows: operationQueue, readAt: Date.now(), stale: false });
+      setF2ApprovalDenied(false);
+    } catch (error) {
+      if (request !== f2ApprovalGeneration.current) return;
+      if (f2ReadForbidden(error)) {
+        setF2ApprovalRead(null);
+        setF2ApprovalDenied(true);
+        announcePermissionDenied({ silent: true });
+      } else {
+        setF2ApprovalRead(previous => keepReadData && (error as { status?: number })?.status !== 401 && previous
+          ? { ...previous, stale: true } : null);
+        setF2ApprovalDenied(false);
+        setF2ActivationPendingError(displayAdminReadError(error));
+      }
+    } finally {
+      if (request === f2ApprovalGeneration.current) setF2ActivationPendingLoading(false);
+    }
+  }, [f2CanReadA2]);
+
   const refreshF2 = useCallback(async (skipKey?: string, keepReadData = false) => {
     setF2Proposals(session ? listF2Proposals(session.adminId) : []);
     setF2Refresh(previous => ({ epoch: previous.epoch + (skipKey ? 0 : 1), keepReadData }));
     const request = ++f2Generation.current;
-    setF2ActivationPendingLoading(true);
-    setF2ActivationPendingError(null);
-    try {
-      const [overview, policy, audit] = await Promise.allSettled([
-        refreshF2Rates(), refreshF2DirectPolicy(keepReadData),
-        canReadA2 ? fetchA2Overview({ domain: "F" }, true) : Promise.resolve(null),
-      ]);
+    const [overview, policy] = await Promise.all([
+      refreshF2Rates(), refreshF2DirectPolicy(keepReadData), refreshF2Approval(keepReadData),
+    ]);
+    if (request !== f2Generation.current) return null;
+    if (session) {
+      const observed = listF2Proposals(session.adminId).filter(row => row.canQuery && row.commandKey !== skipKey);
+      const receipts = await Promise.allSettled(observed.map(row => queryF2Proposal(session.adminId, row)));
       if (request !== f2Generation.current) return null;
-      const observed = session ? listF2Proposals(session.adminId).filter(row => row.canQuery && row.commandKey !== skipKey) : [];
-      const receipts = session ? await Promise.allSettled(observed.map(row => queryF2Proposal(session.adminId, row))) : [];
-      if (request !== f2Generation.current) return null;
-      // Only successful lookups supersede the queue, including authoritative terminal states.
+      // Successful original-command reads supersede the queue's copy.
       const observedIds = new Set(observed.filter((_, index) => receipts[index].status === "fulfilled" && observed[index].ticket).map(row => row.ticket!.id));
-      if (audit.status === "fulfilled" && audit.value) {
-        const { operationQueue, operationQueueInvalidCount } = audit.value;
-        const rows = operationQueue.filter(row => !observedIds.has(row.id));
-        setF2ApprovalRead(previous => keepReadData && operationQueueInvalidCount && previous?.readAt != null
-          ? { ...previous, stale: true } : { rows, readAt: operationQueueInvalidCount ? null : Date.now(), stale: false });
-        if (operationQueueInvalidCount) setF2ActivationPendingError(errorMessage(new Error("F2_APPROVAL_RESPONSE_INVALID")));
-      } else {
-        if (!keepReadData || audit.status === "fulfilled" || f2ReadAccessDenied(audit.reason)) setF2ApprovalRead(null);
-        else setF2ApprovalRead(previous => previous && { ...previous, stale: true });
-        setF2ActivationPendingError(audit.status === "rejected" ? errorMessage(audit.reason) : "审批进度没读到");
-      }
-      if (session) {
-        if (receipts.some((row, index) => row.status === "rejected" && observed[index].ticket)) {
-          setF2ActivationPendingError(message => message ?? "审批进度没读到");
-        }
-        setF2Proposals(listF2Proposals(session.adminId));
-      }
-      const latest = policy.status === "fulfilled" ? policy.value : null;
-      return latest && overview.status === "fulfilled" && overview.value
-        && (overview.value.sevenLayerRevision === null || overview.value.sevenLayerRevision === latest.sevenLayerRevision)
-        ? latest : null;
-    } catch (error) {
-      if (request !== f2Generation.current) return null;
-      setF2ActivationPendingError(displayAdminReadError(error));
-      return null;
-    } finally {
-      if (request === f2Generation.current) setF2ActivationPendingLoading(false);
+      setF2ApprovalRead(previous => previous && { ...previous, rows: previous.rows.filter(row => !observedIds.has(row.id)) });
+      setF2Proposals(listF2Proposals(session.adminId));
     }
-  }, [canReadA2, session?.adminId, refreshF2Rates, refreshF2DirectPolicy]);
+    return policy && overview && (overview.sevenLayerRevision === null || overview.sevenLayerRevision === policy.sevenLayerRevision)
+      ? policy : null;
+  }, [refreshF2Approval, refreshF2Rates, refreshF2DirectPolicy, session?.adminId]);
 
   useEffect(() => {
     if (tab === "F2") void refreshF2();
@@ -1074,8 +1112,9 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       const readonly = f2L1NexSplitReadonlyReason(f2DirectPolicy);
       if (readonly) return readonly;
     }
-    if (slot !== F2_ACTIVATION_SLOT && (f2Loading || f2Error || !f2Overview)) return "七层比例没读到，这部分没有判断";
-    if (f2ApprovalStaleAt !== null) return "审批进度没读到，刷新后再试";
+    if (slot !== F2_ACTIVATION_SLOT && (f2RatesLoading || f2Error || !f2Overview)) return "七层比例没读到，这部分没有判断";
+    if (f2ApprovalDenied || !f2CanReadA2) return "这个账号没有查看审批的权限，暂不能改";
+    if (f2ActivationPendingLoading || !f2ApprovalRead || f2ApprovalRead.stale) return "审批进度没读到，刷新后再试";
     if (slot === F2_ACTIVATION_SLOT && f2DirectPolicy?.sevenLayerEnabled === false && !currentF2Overview) return "七层规则没读到，刷新后再试";
     // An empty active read is only a candidate: the server also checks hidden historical rows.
     if ([F2_ACTIVATION_SLOT, F2_POLICY_SLOT, F2_BOOTSTRAP_SLOT, "f-config:F.unilevel.nex.L1", "f-config:F.unilevel.L2"].includes(slot)
@@ -1221,7 +1260,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   // F 域 5 写函数统一改 A2 propose:按 key 分发到 4 polymorphic op(commit afe51f2)。
   const proposeFConfig = async (sourceDomain: string, key: string, value: string, reason: string, expectedVersion?: number, amplifies?: boolean, expectedMaterialRevision?: number, snapshot?: F3ConfirmationSnapshot, confirmedRates?: readonly F2UnilevelRate[]) => {
     if (key === "F.unilevel.nex.L1" || key === "F.unilevel.L2") {
-      const current = await refreshF2DirectPolicy();
+      const current = await refreshF2DirectPolicy(true, false);
       if (!current) throw new Error("好友奖励政策没读到，暂不能改");
       if (key === "F.unilevel.L2" && current.sevenLayerReference.purchaseBaseRateSource === "BENEFICIARY_RANK") throw new Error("第 2 层比例按受益人等级，在团队等级晋升设置");
       if (key === "F.unilevel.nex.L1" && f2L1NexSplitReadonlyReason(current)) throw new Error("DIRECT_REFERRAL_L1_NEX_READONLY");
@@ -1587,12 +1626,15 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f2SevenLayerRevision: currentF2Overview?.sevenLayerRevision ?? null,
     f2DirectPolicyLoading,
     f2DirectPolicyError,
+    f2DirectPolicyDenied,
     f2DirectPolicyReadAt: f2PolicyRead?.readAt ?? null,
     f2ActivationPending: f2Pending(F2_ACTIVATION_SLOT) ?? null,
     f2BootstrapPending: f2Pending(F2_BOOTSTRAP_SLOT) ?? null,
     f2ActivationPendingLoading,
     f2ActivationPendingError,
+    f2ApprovalDenied,
     f2ApprovalStaleAt,
+    refreshF2Approval: () => refreshF2Approval(),
     f2ActivationAttempt: f2Proposals.find(row => row.fingerprint === F2_ACTIVATION_SLOT && !row.ticket) ?? null,
     f2Proposals,
     f2ReadEpoch: f2Refresh.epoch,
@@ -1621,8 +1663,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     },
     recoverF2SevenLayerActivation: () => sendF2(F2_ACTIVATION_SLOT),
     bootstrapF2Unilevel: async (layers, reason) => {
-      const current = await fetchF2DirectReferralPolicy();
-      setF2PolicyRead({ policy: current, readAt: Date.now() });
+      const current = await refreshF2DirectPolicy(true, false);
+      if (!current) throw new Error("好友奖励政策没读到，暂不能改");
       if (current.sevenLayerEnabled && current.policySchemaVersion === 2 && current.purchaseSplit.enabled) {
         throw new Error("L1_LEGACY_NEX_READ_ONLY_DURING_SPLIT");
       }
@@ -1664,6 +1706,10 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       let current;
       try { current = await fetchF2DirectReferralPolicy(); }
       catch (error) {
+        if (f2ReadForbidden(error)) {
+          denyF2DirectPolicy();
+          throw error;
+        }
         throw new F2DirectPolicyReadRequired(null, displayAdminReadError(error));
       }
       requireWriter();
@@ -1702,7 +1748,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
     f2CommissionPolicy: f2Overview?.commissionPolicy ?? {},
     f2Guardrails: f2Overview?.guardrails ?? [],
     f2ConfigValues: f2Overview?.configValues ?? {},
-    f2Loading,
+    f2Loading: f2RatesLoading,
     f2Error,
     f2RatesReadAt: f2Rates?.readAt ?? null,
     refreshF2Rates,

@@ -12,7 +12,8 @@ import { useEffect, useRef, type MouseEvent, type ReactNode } from "react";
 import { isA2OutcomeUncertainError } from "@/lib/admin/a2-client";
 import { missingPermissionText } from "@/lib/admin/operation-confirm-error";
 import type { FViewCtx } from "./types";
-import { ColumnChart, Explain, Fact, Facts, Change } from "@/app/components/rd";
+import { BlockState, ColumnChart, Explain, Fact, Facts, Change } from "@/app/components/rd";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { compareEditDecimals, normalizeEditDecimal, OperationConfirmModal, type BusinessFormSpec, type BusinessFormValue, type EditSpec, type IconName, type OperatorBriefKind } from "../design-kit";
 import { F2_DEPTH_GATE_LAYERS } from "@/lib/admin/f2-depth-gate";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -204,6 +205,7 @@ export type F2Confirm = {
   businessForm?: BusinessFormSpec;
   facts?: ReactNode | ((value?: string) => ReactNode);
   content?: ReactNode;
+  rankReview?: (range: FViewCtx["f2RankPurchaseRange"]) => Pick<F2Confirm, "facts" | "content">;
   conflictReview?: ReactNode;
   statedBrief?: { impact: string; check: string };
   confirmTone?: "primary" | "danger";
@@ -249,10 +251,12 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, onGoToDirectPolic
   const unitSuffix = originalUnit ? " " + originalUnit : "";
   const hasOriginalBefore = !!originalBefore && originalBefore !== "—";
   const originalAmplifies = recoveringLayer && hasOriginalBefore && (original.request?.amplifies ?? original.spec.amplifies);
+  const rankRange = ctx.f2RankRangeLoading || ctx.f2RankRangeError ? null : ctx.f2RankPurchaseRange;
+  const reviewed = spec.rankReview?.(rankRange);
   const facts = recoveringLayer ? <Facts>
     {hasOriginalBefore ? <ChangeFact k="原申请" from={originalBefore + unitSuffix} to={originalAfter + unitSuffix} /> : <Fact k="原申请新值">{originalAfter + unitSuffix}</Fact>}
     {hasOriginalBefore && <Fact k="方向">{originalAmplifies ? "调高" : "调低"}</Fact>}
-  </Facts> : spec.facts;
+  </Facts> : reviewed?.facts ?? spec.facts;
   const statedBrief = recoveringLayer ? {
     impact: "另一位超级管理员批准后，按原申请更新这一层的奖励设置，已经算好的订单不重算。",
     check: originalAmplifies ? spec.coverageCheck : "核对原申请的内容和操作理由。",
@@ -261,12 +265,32 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, onGoToDirectPolic
     const record = ctx.f2ProposalRecord(spec.slot);
     return record?.commandKey === command.current ? record : undefined;
   };
+  const checkRankRange = async () => {
+    const latest = await ctx.refreshF2RankRange();
+    if (!latest?.range) {
+      const message = "九级比例没读到，暂不能提交";
+      throw new ConfirmReadConflict({
+        preserveReason: true,
+        readLatest: async () => {
+          const result = await ctx.refreshF2RankRange();
+          if (!result?.range) throw new Error(result?.error ?? message);
+          return true;
+        },
+        renderNotice: retry => <BlockState state="error" compact title="九级比例加载失败"
+          detail={latest?.error ?? message} onRetry={retry} />,
+      }, message);
+    }
+    // The rank reader returns canonical decimal strings with the same units on every read.
+    if (JSON.stringify(latest.range) !== JSON.stringify(rankRange)) {
+      throw new ConfirmReadConflict(undefined, "九级比例已更新，按最新值核对后再确认。", false, true);
+    }
+  };
   useEffect(() => { if (settled) onClose(); }, [settled, onClose]);
   return (
     <OperationConfirmModal briefKind={spec.briefKind} action={spec.action} title={spec.title} detail={recoveringLayer ? undefined : spec.detail}
       permissionDeniedDetail={missingPermissionText(f2ProposalAuthority(spec.slot) === "network_f2_royalty_rate" ? "团队奖励比例" : "团队奖励规则", "发起审批")}
       amplifies={recoveringLayer ? originalAmplifies : spec.amplify} coverage={coverage} edit={recoveringLayer ? undefined : spec.edit} businessForm={spec.businessForm}
-      facts={facts} content={recoveringLayer ? undefined : splitReadonly ? <F2DirectPolicyLink onNavigate={onGoToDirectPolicy} /> : spec.content} statedBrief={statedBrief} effect={spec.effect} icon={spec.icon ?? (recoveringLayer ? "sliders" : undefined)} className={spec.dialogClassName}
+      facts={facts} content={recoveringLayer ? undefined : splitReadonly ? <F2DirectPolicyLink onNavigate={onGoToDirectPolicy} /> : reviewed?.content ?? spec.content} statedBrief={statedBrief} effect={spec.effect} icon={spec.icon ?? (recoveringLayer ? "sliders" : undefined)} className={spec.dialogClassName}
       hideProposalPreview={splitReadonly}
       completionCopy={spec.completionCopy} coverageCheck={spec.coverageCheck} coverageLead={recoveringLayer ? undefined : spec.coverageLead}
       confirmTone={spec.confirmTone} confirmLabel={spec.confirmLabel ?? "提交审批"} reasonPlaceholder="例如：工单号、调整依据"
@@ -295,6 +319,7 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, onGoToDirectPolic
             onClose();
             return;
           }
+          if (spec.rankReview) await checkRankRange();
           try { await ctx.runFContinuation(spec.draft?.commandKey, () => spec.submit(reason, newValue, businessValue)); }
           finally { command.current = ctx.f2ProposalRecord(spec.slot)?.commandKey; }
         } catch (error) {

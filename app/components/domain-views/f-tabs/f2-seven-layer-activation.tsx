@@ -10,7 +10,7 @@ import { RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { useState } from "react";
 import Link from "next/link";
 import { CircleCheck, CircleHelp, Clock3, Hourglass, PauseCircle, Power, PowerOff, TriangleAlert } from "lucide-react";
-import { Button, Explain, Notice, Panel, StatusTag, ListTime } from "@/app/components/rd";
+import { BlockState, Button, Explain, Notice, Panel, StatusTag, ListTime } from "@/app/components/rd";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { a2ActionText } from "@/lib/admin/operator-copy";
@@ -93,11 +93,10 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
   const incomplete = action === "ACTIVATE" && checks.some(check => check.ok !== true);
   const checkedReason = incomplete ? ctx.f2Loading ? "七层规则读取中" : ctx.f2Error ? "七层规则没读到"
     : "配齐七层 USDT 比例和 UVT 系数并通过下方检查后才能启用" : undefined;
-  const blocked = !!writeBlocked || incomplete || busy || !policy || !!ctx.f2DirectPolicyError || !!ctx.f2ActivationPendingError && canAudit || !supported || !!ctx.f2ActivationPending || !!ctx.f2ActivationAttempt || submitted || recovering;
+  const blocked = !!writeBlocked || incomplete || busy || !policy || !!ctx.f2DirectPolicyError || !supported || !!ctx.f2ActivationPending || !!ctx.f2ActivationAttempt || submitted || recovering;
   const blockedReason = writeBlocked ?? (busy ? "正在加载结算状态"
     : ctx.f2DirectPolicyError || !policy ? "结算状态没读到，刷新后再试"
-      : ctx.f2ActivationPendingError && canAudit ? "审批进度没读到，刷新后再试"
-        : !supported ? "后台页面和系统版本对不上，暂时只能查看；请刷新后再试"
+      : !supported ? "后台页面和系统版本对不上，暂时只能查看；请刷新后再试"
           : ctx.f2ActivationPending ? "已有申请在等另一位超级管理员批准"
             : ctx.f2ActivationAttempt ? "上一次申请结果未知，先查询原操作"
               : submitted ? "刚提交的申请在等另一位超级管理员批准"
@@ -133,7 +132,7 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
         </div>
         {state === "off" && <ActivationChecks ctx={ctx} rows={checks} />}
       </div>
-      {(pending || submitted || ctx.f2ActivationPendingError || (policy && !supported)) && <ul className="f2-alerts" aria-label="整体结算的申请">
+      {(pending || submitted || ctx.f2ActivationPendingError || ctx.f2ApprovalDenied || (policy && !supported)) && <ul className="f2-alerts" aria-label="整体结算的申请">
         {pending && <li><Notice tone="warn" title={<>{a2ActionText(pending.action)}<StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员在「操作记录与审批」批准；批准前结算状态不变，也不能再提交新的申请。">待审批</StatusTag></>}
           action={canAudit ? <Link className="rd-link" href="/platform/audit">去操作记录与审批查看 →</Link> : undefined}>
           <p>审批单 <span data-mono>{pending.id}</span>，等另一位超级管理员批准。</p>
@@ -142,8 +141,10 @@ export function F2SevenLayerActivation({ ctx, openConfirm, recovering }: { ctx: 
           action={canAudit ? <Link className="rd-link" href="/platform/audit">去操作记录与审批查看 →</Link> : undefined}>
           <p>批准前结算状态不变。批准后点页头「刷新」看最新状态。</p>
         </Notice></li>}
-        {ctx.f2ActivationPendingError && <li><Notice tone="warn" title={ctx.f2ApprovalStaleAt === null
-          ? "审批进度没读到" : f2StaleTitle(ctx.f2ApprovalStaleAt)}>{ctx.f2ActivationPendingError === "审批进度没读到" ? canAudit ? "点页头「刷新」重读；读到之前不能提交整体结算的申请。" : "这个账号没有查看审批的权限。" : <>{ctx.f2ActivationPendingError}{canAudit && "点页头「刷新」重读。"}</>}</Notice></li>}
+        {ctx.f2ActivationPendingError && <li><BlockState state="error" title={ctx.f2ApprovalStaleAt === null
+          ? "审批进度加载失败" : f2StaleTitle(ctx.f2ApprovalStaleAt)}
+          detail={ctx.f2ActivationPendingError} onRetry={() => void ctx.refreshF2Approval()} /></li>}
+        {ctx.f2ApprovalDenied && <li><BlockState state="denied" title="· 无权限" detail={allowed ? writeBlocked : undefined} /></li>}
         {policy && !supported && <li><Notice tone="warn" title="暂时只能查看">后台页面和系统版本对不上，刷新后再试；仍不行请联系值班人员。</Notice></li>}
       </ul>}
     </Panel>

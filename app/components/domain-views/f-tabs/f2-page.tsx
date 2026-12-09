@@ -37,6 +37,11 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
       return original && !original.ticket ? current : null;
     });
   }, [ctx.f2ReadEpoch]);
+  useEffect(() => {
+    if (!ctx.f2DirectPolicyDenied) return;
+    setDirectDraft(undefined);
+    setConfirm(current => current?.slot === F2_POLICY_SLOT ? null : current);
+  }, [ctx.f2DirectPolicyDenied]);
 
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [recovering, setRecovering] = useState(false);
@@ -178,7 +183,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
       <PageHeader pageId="F2" title="团队奖励设置" summary="好友和好友的好友买设备时，奖励怎么一层层分上去。"
         meta={<span className="rd-toolbar">
           {ratesReady && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2Page()}>刷新</Button>
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading || ctx.f2ActivationPendingLoading} onClick={() => void ctx.refreshF2Page()}>刷新</Button>
         </span>}
         readOnly={canWrite ? undefined : `你只能查看；修改需要「${permName("network_f2_royalty_rate")}」等权限`} />
       {readAt !== null && ctx.f2Error && <BlockState state="error" title={f2StaleTitle(readAt)}
@@ -213,7 +218,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
           </div>
         </div>
       </div></div>
-      {activeConfirm && <F2ConfirmModal key={activeConfirm.draft?.commandKey ?? activeConfirm.slot} spec={activeConfirm} ctx={ctx} coverage={coverage} toast={ctx.toast}
+      {activeConfirm && !(ctx.f2DirectPolicyDenied && activeConfirm.slot === F2_POLICY_SLOT) && <F2ConfirmModal key={activeConfirm.draft?.commandKey ?? activeConfirm.slot} spec={activeConfirm} ctx={ctx} coverage={coverage} toast={ctx.toast}
         onClose={() => setConfirm(null)} onGoToDirectPolicy={() => { setConfirm(null); nav.select("friend"); }} />}
     </div>
   );

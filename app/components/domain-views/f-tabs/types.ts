@@ -168,7 +168,7 @@ export interface FViewCtx {
   f2RankRangeError: string | null;
   f2RankRangeReadAt: number | null;
   f2RankRangeLoading: boolean;
-  refreshF2RankRange: () => Promise<void>;
+  refreshF2RankRange: () => Promise<{ range: NonNullable<FViewCtx["f2RankPurchaseRange"]>; error: null } | { range: null; error: string } | null>;
   refreshF2DirectPolicy: () => Promise<DirectReferralPolicy | null>;
   // -- 网络版税费率(F2)· 读 + 配置写入 --
   f2Metrics: F2Metric[];
@@ -177,6 +177,7 @@ export interface FViewCtx {
   f2SevenLayerRevision: number | null;
   f2DirectPolicyLoading: boolean;
   f2DirectPolicyError: string | null;
+  f2DirectPolicyDenied: boolean;
   f2DirectPolicyReadAt: number | null;
   updateF2DirectPolicy: (policy: DirectReferralUpdate, reason: string) => Promise<void>;
   f2ActivationPending: A2OperationRow | null;
@@ -184,7 +185,9 @@ export interface FViewCtx {
   f2BootstrapPending: A2OperationRow | null;
   f2ActivationPendingLoading: boolean;
   f2ActivationPendingError: string | null;
+  f2ApprovalDenied: boolean;
   f2ApprovalStaleAt: number | null;
+  refreshF2Approval: () => Promise<void>;
   f2ActivationAttempt: F2Recovery | null;
   f2Proposals: F2Recovery[];
   f2ReadEpoch: number;
