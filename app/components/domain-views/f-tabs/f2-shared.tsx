@@ -194,10 +194,12 @@ export function F2ConfirmModal({ spec, ctx, coverage, onClose, toast }: { spec: 
   const recoveringLayer = recovering && /^f-config:F\.unilevel\.(?:nex\.)?L[1-7]$/.test(spec.slot);
   const originalBefore = recoveringLayer ? configuredValue(original.request?.beforeValue ?? original.spec.before) : "";
   const originalAfter = recoveringLayer ? original.request?.afterValue ?? original.spec.after : "";
+  const originalUnit = spec.slot.startsWith("f-config:F.unilevel.nex.") && spec.edit?.unit;
+  const unitSuffix = originalUnit ? " " + originalUnit : "";
   const hasOriginalBefore = !!originalBefore && originalBefore !== "—";
   const originalAmplifies = recoveringLayer && hasOriginalBefore && (original.request?.amplifies ?? original.spec.amplifies);
   const facts = recoveringLayer ? <Facts>
-    {hasOriginalBefore ? <ChangeFact k="原申请" from={originalBefore} to={originalAfter} /> : <Fact k="原申请新值">{originalAfter}</Fact>}
+    {hasOriginalBefore ? <ChangeFact k="原申请" from={originalBefore + unitSuffix} to={originalAfter + unitSuffix} /> : <Fact k="原申请新值">{originalAfter + unitSuffix}</Fact>}
     {hasOriginalBefore && <Fact k="方向">{originalAmplifies ? "调高" : "调低"}</Fact>}
   </Facts> : spec.facts;
   const statedBrief = recoveringLayer ? {
