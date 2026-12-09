@@ -47,12 +47,12 @@ const COVER_CAP_DAYS = 365;
 /** 后端日均到期为 0 且有储备时返回的占位覆盖天数（OpsTreasuryService.calculateReserveCoverDays），不能当真实可覆盖天数画指针。 */
 const COVER_PLACEHOLDER_DAYS = 999;
 const COVER_UNCOMPUTABLE_COPY = "覆盖天数不可计算";
+// 后端日均先按 6 位小数算天数、再按 2 位显示，显示为 0 的小额到期天数仍有效；只有日均为 0 且天数正好是占位值时才是占位。
 const isCoverDaysComputable = (cumulativeDueUsdt: number, dailyAverageDueUsdt: number, reserveCoverDays: number) =>
   cumulativeDueUsdt > 0
-  && dailyAverageDueUsdt > 0
   && Number.isFinite(reserveCoverDays)
   && reserveCoverDays >= 0
-  && reserveCoverDays !== COVER_PLACEHOLDER_DAYS;
+  && !(dailyAverageDueUsdt === 0 && reserveCoverDays === COVER_PLACEHOLDER_DAYS);
 /** 一类占到这个比例时，环几乎是单色，说明不了构成，写一句话（DP-62）。 */
 const RING_DOMINANT_SHARE = 0.9;
 
