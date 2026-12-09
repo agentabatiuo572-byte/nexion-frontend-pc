@@ -24,7 +24,7 @@ export const HOME_FIXTURES = {
         "items": [
           {
             "title": "待审批操作 3 条",
-            "sub": "最早一条：停用账号",
+            "sub": "最早一条：停用账号 · ops_wang",
             "owner": "其他",
             "href": "/platform/audit"
           },
@@ -300,7 +300,7 @@ export const HOME_FIXTURES = {
         "items": [
           {
             "title": "待审批操作 1 条",
-            "sub": "编辑商品",
+            "sub": "编辑商品 · UVELBox S100",
             "owner": "其他",
             "href": "/platform/audit"
           },
@@ -551,7 +551,7 @@ export const HOME_FIXTURES = {
         "items": [
           {
             "title": "待审批操作 3 条",
-            "sub": "最早一条：停用账号",
+            "sub": "最早一条：停用账号 · ops_wang",
             "owner": "其他",
             "href": "/platform/audit"
           },
@@ -1092,7 +1092,7 @@ export const HOME_FIXTURES = {
           "items": [
             {
               "title": "待审批操作 3 条",
-              "sub": "最早一条：停用账号",
+              "sub": "最早一条：停用账号 · ops_wang",
               "owner": "其他",
               "href": "/platform/audit"
             },
@@ -1314,7 +1314,7 @@ Object.assign(HOME_FIXTURES.variants, {
       pending: {
         ...HOME_FIXTURES.states.zero.pending,
         items: [
-          { title: "待审批操作 1 条", sub: "编辑商品", owner: "其他", href: "/platform/audit" },
+          { title: "待审批操作 1 条", sub: "编辑商品 · UVELBox S100", owner: "其他", href: "/platform/audit" },
           { title: "客服待跟进 4 位", owner: "客服", href: "/service/overview?view=todo&entry=overview" },
         ],
       },

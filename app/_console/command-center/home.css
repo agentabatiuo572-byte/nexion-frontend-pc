@@ -286,6 +286,7 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-rest a > svg { flex: none; }
 .hm-rest a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hm-rest b { color: var(--rd-ink); font-size: var(--rd-text-note); }
+.hm-rest-s { line-height: 16px; overflow-wrap: anywhere; }  /* 其余格里每项的提示照常显示（如「结清前不接新单」），放不下就换行 */
 .hm-todo-note { margin: 0; color: var(--rd-ink-3); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); }
 /* 零待办：1 行安静确认条 */
 .hm-pend[data-calm] { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px 8px 18px; }
