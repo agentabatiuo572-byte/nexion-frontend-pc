@@ -12,6 +12,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
  * 预测保存认 B2 或 D3 写权限，储备注入只认注入权限。
  */
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Download, Landmark, RefreshCw, ShieldCheck } from "lucide-react";
 import { OperationConfirmModal, useToast, type OperatorBriefKind } from "../design-kit";
@@ -129,9 +130,7 @@ interface PendingItem {
   forget: () => void;
 }
 
-function queryValue<T extends string>(name: string, allowed: readonly T[]): T | null {
-  if (typeof window === "undefined") return null;
-  const value = new URLSearchParams(window.location.search).get(name);
+function queryValue<T extends string>(value: string | null, allowed: readonly T[]): T | null {
   return allowed.find((item) => item === value) ?? null;
 }
 
@@ -175,6 +174,7 @@ function mergeForecast(base: ForecastValues, mine: ForecastValues, latest: Forec
 const errorText = (error: unknown, fallback: string) => (error instanceof Error ? displayAdminError(error) : fallback);
 
 export function D3Treasury() {
+  const searchParams = useSearchParams();
   const [toastNode, toast] = useToast();
   const reach = useReach();
   const session = useAdminAuth((state) => state.session);
@@ -190,7 +190,7 @@ export function D3Treasury() {
 
   const visibleTabs = TABS.filter((item) => (item.value === "flow" ? canReadFlow : item.value === "due" ? canReadMain || canReadExposure : canReadMain));
   const tabIds = useTabIds();
-  const [requestedTab, setRequestedTab] = useState<TabValue | null>(() => queryValue("tab", TABS.map((item) => item.value)));
+  const [requestedTab, setRequestedTab] = useState<TabValue | null>(() => queryValue(searchParams.get("tab"), TABS.map((item) => item.value)));
   const tab = visibleTabs.find((item) => item.value === requestedTab)?.value ?? visibleTabs[0]?.value ?? null;
 
   const [main, setMain] = useState<D3Main | null>(null);
@@ -199,7 +199,7 @@ export function D3Treasury() {
   const [mainError, setMainError] = useState("");
   const loadGeneration = useRef(0);
 
-  const [maturityChoice, setMaturityChoice] = useState<MaturityWindow | null>(() => queryValue("maturity", ["7d", "30d"] as const));
+  const [maturityChoice, setMaturityChoice] = useState<MaturityWindow | null>(() => queryValue(searchParams.get("maturity"), ["7d", "30d"] as const));
   const maturityWindow: MaturityWindow = maturityChoice ?? (main?.config.forecastWindow === "30d" ? "30d" : "7d");
 
   const [maturity30, setMaturity30] = useState<Loadable<D3MaturityForecast>>({ data: null, loading: false, error: "" });

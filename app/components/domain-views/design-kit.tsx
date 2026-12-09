@@ -659,6 +659,8 @@ export type PendingConfirmRecovery = {
   query?: () => Promise<void>;
   queryErrorMessage?: (error: unknown) => string;
   queryOnly?: boolean;
+  /** 保留原操作和理由供核对，隐藏用于发起或重试的说明。 */
+  evidenceOnly?: boolean;
   queryLabel?: string;
   statusText?: string;
   /** 当前原操作的反馈；同一编号的后续回执可以更新它。 */
@@ -1050,10 +1052,10 @@ function buildOperatorBrief(action: ReactNode, amplifies: boolean, hasEdit: bool
 }
 
 /** detail 是执行摘要里的「说明」：只写影响句和框里事实区、提示都没写的内容（VS-105），都写过了就传空串，不显示这一行。 */
-export function OperatorBriefBlock({ action, detail, amplifies, hasEdit, completionCopy, auditSink, kind, stated }: { action: ReactNode; detail: ReactNode; amplifies?: boolean; hasEdit?: boolean; completionCopy?: string; auditSink?: "a2" | "local-history"; kind: OperatorBriefKind; stated?: { impact: string; check: string } }) {
+export function OperatorBriefBlock({ action, detail, amplifies, hasEdit, completionCopy, auditSink, kind, stated, evidenceOnly }: { action: ReactNode; detail: ReactNode; amplifies?: boolean; hasEdit?: boolean; completionCopy?: string; auditSink?: "a2" | "local-history"; kind: OperatorBriefKind; stated?: { impact: string; check: string }; evidenceOnly?: boolean }) {
   const surface = useRdSurface();
-  const businessBrief = stated ?? STATED_BRIEF[kind];
-  const brief = buildOperatorBrief(action, !!amplifies, !!hasEdit, auditSink === "local-history", kind, stated)
+  const businessBrief = evidenceOnly ? undefined : stated ?? STATED_BRIEF[kind];
+  const brief = evidenceOnly ? [] : buildOperatorBrief(action, !!amplifies, !!hasEdit, auditSink === "local-history", kind, stated)
     .map((row) => row.label === "影响" && completionCopy && !businessBrief ? { ...row, text: completionCopy } : row);
   if (!surface && businessBrief && completionCopy && completionCopy !== businessBrief.impact) brief.push({ label: "生效与复核", text: completionCopy });
   const detailText = compactText(plainText(detail));
@@ -4007,6 +4009,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const surface = useRdSurface();
   const [pendingReason, setPendingReason] = useState(() => getPendingReason?.());
   const pendingRecovery = usePendingConfirmRecovery(pendingReason, getPendingRecovery);
+  const evidenceOnly = pendingRecovery?.evidenceOnly === true;
+  const recoveryQueryOnly = pendingRecovery?.queryOnly || evidenceOnly;
   const [draftReason, setReason] = useState(pendingReason ?? initialReason ?? "");
   const reason = pendingReason ?? draftReason;
   const [newVal, setNewVal] = useState(() => initEditValue(edit));
@@ -4029,6 +4033,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reviewedAmounts = reviewedPair?.[0] && reviewedPair[1] ? [reviewedPair[0], reviewedPair[1]] as const : undefined;
   const needsEditPreview = !!review && (!review.conflictOnly || !!reviewBaseline);
   const requireReason = reasonRequested && (!needsEditPreview || !!readyReview || editConflict || pendingReason !== undefined);
+  const checkReasonPolicy = requireReason && !evidenceOnly;
   // 原生数字框填坏时 value 是空串，只有 validity 分得清；有意清空是另一个状态（CP-54）。
   const [numberBad, setNumberBad] = useState(false);
   const [emptyChosen, setEmptyChosen] = useState(() => !!edit?.emptyOption && edit.initialValue === "");
@@ -4053,7 +4058,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const [editLeft, setEditLeft] = useState(false);
   const [openedForm] = useState(() => JSON.stringify([newVal, businessValue]));
   const [approvalRecovery, setApprovalRecovery] = useState<"lookup" | "retry" | null>(inlineApproval?.pending ? inlineApproval.initialRecovery ?? "lookup" : null);
-  const { policy: reasonPolicy, error: reasonPolicyError } = useOperationReasonPolicy(requireReason, reasonPolicyOptional);
+  const { policy: reasonPolicy, error: reasonPolicyError } = useOperationReasonPolicy(checkReasonPolicy, reasonPolicyOptional);
   const authoritativeReasonMin = reasonPolicy?.minChars ?? null;
   const authoritativeReasonMax = reasonPolicy?.maxChars ?? null;
   const reasonFieldId = useId();
@@ -4070,7 +4075,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const approval = approvalSpec ?? inlineApproval?.resolve(businessValue, newVal);
   const compareEdit = approval ? inlineApproval?.compareEdit : undefined;
   const compactFields = !!approval && inlineApproval?.fieldLayout === "compact";
-  const completionCopy = approval?.completionCopy ?? directCompletionCopy;
+  const completionCopy = evidenceOnly ? undefined : approval?.completionCopy ?? directCompletionCopy;
   const recoverApproval = inlineApproval ? (reason: string) => inlineApproval.recover(reason, businessValue, newVal) : approval?.recover;
   const retryApproval = approvalRecovery === "retry" ? inlineApproval?.retry : undefined;
   const approvalOnlyLookup = approvalRecovery === "lookup" || !!(approvalRecovery && (inlineApproval?.expired || inlineApproval?.queryOnly));
@@ -4112,7 +4117,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const requestedMinimum = Number.isFinite(requestedReasonMin)
     ? Math.max(1, Math.min(200, Math.floor(requestedReasonMin!)))
     : 8;
-  const reasonPolicyReady = !requireReason || authoritativeReasonMin !== null;
+  const reasonPolicyReady = !checkReasonPolicy || authoritativeReasonMin !== null;
   const reasonMin = Math.max(requestedMinimum, authoritativeReasonMin ?? requestedMinimum);
   const requestedMaximum = requestedReasonMax ?? (isJ4Command
     ? 200
@@ -4130,7 +4135,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const visibleLength = visibleReasonLength(reason);
   const reasonLength = measureReason ? measureReason(reason) : visibleLength;
   const reasonExtra = requireReason && pendingReason === undefined ? validateReason?.(reason) : undefined;
-  const reasonOk = !requireReason || (visibleLength >= reasonMin && (reasonMax === undefined || reasonLength <= reasonMax) && !reasonExtra);
+  const reasonOk = !checkReasonPolicy || (visibleLength >= reasonMin && (reasonMax === undefined || reasonLength <= reasonMax) && !reasonExtra);
   const businessMissing = missingBusinessFields(activeBusinessForm, businessValue);
   // 表单自己写了校验提示的，理由下面的清单不再写一遍（VS-105）。
   const formFeedback = surface && activeBusinessForm?.kind === "multi-field" ? activeBusinessForm.feedback?.(businessValue) : undefined;
@@ -4148,7 +4153,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const uploadBlocked = Object.values(uploadStates).some(Boolean);
   // 对象状态变了或已不在：框里只留橙黄提示和「取消」（VS-107），不再画过期的改动和理由框。
   const finalConflict = !!readConflict && !readConflict.review && readConflict.final;
-  const canConfirm = !blockedReason && !buttonDisabledReason && !readConflict && !readingConflict && !pendingRecovery?.queryOnly && (retryApproval || pendingReason !== undefined ? !submitting && !approvalOnlyLookup && !inlineApproval?.disabledReason && !pendingRecovery?.blockedReason && !pendingRecovery?.state?.replayBlock
+  const canConfirm = !blockedReason && !buttonDisabledReason && !readConflict && !readingConflict && !recoveryQueryOnly && (retryApproval || pendingReason !== undefined ? !submitting && !approvalOnlyLookup && !inlineApproval?.disabledReason && !pendingRecovery?.blockedReason && !pendingRecovery?.state?.replayBlock
     : reasonPolicyReady && !covBlocked && !approval?.disabledReason && !inlineApproval?.disabledReason && !businessSelectionLoading && (!editReview || !!readyReview) && !submitting && reasonOk && editValueOk && businessMissing.length === 0 && !uploadBlocked
       && (!inlineApproval || !approvalRecovery || !!approval));
   // 读冲突待「加载最新」时理由框冻结（OP-99），不对锁着的框报「还差 N 字」。
@@ -4418,7 +4423,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     </div>
   );
   return (
-    <Modal title={title ?? action} icon={confirmTone === "danger" ? "alert" : titleIcon ?? (spec ? "sliders" : "shield")} tone={confirmTone === "danger" ? "danger" : "neutral"} sub={finalConflict ? undefined : readyReview?.effect ?? (rdApproval ? effectiveEffect ?? <RdStatusTag tone="progress" filled explain={completionCopy}>批准后生效</RdStatusTag> : effectiveEffect)} onClose={handleClose} returnFocus={returnFocus} className={["rd-confirm", inlineApproval?.dialogClassName, dialogClass].filter(Boolean).join(" ")} busy={submitting || readingConflict} dirty={JSON.stringify([newVal, businessValue]) !== openedForm}
+    <Modal title={title ?? action} icon={confirmTone === "danger" ? "alert" : titleIcon ?? (spec ? "sliders" : "shield")} tone={confirmTone === "danger" ? "danger" : "neutral"} sub={finalConflict || evidenceOnly ? undefined : readyReview?.effect ?? (rdApproval ? effectiveEffect ?? <RdStatusTag tone="progress" filled explain={completionCopy}>批准后生效</RdStatusTag> : effectiveEffect)} onClose={handleClose} returnFocus={returnFocus} className={["rd-confirm", inlineApproval?.dialogClassName, dialogClass].filter(Boolean).join(" ")} busy={submitting || readingConflict} dirty={JSON.stringify([newVal, businessValue]) !== openedForm}
       footer={<>
         <Btn disabled={submitting || readingConflict} onClick={handleClose}>{cancelLabel}</Btn>
         {pendingRecovery?.query && <Btn disabled={submitting || readingConflict} onClick={() => void queryPending()}>{pendingRecovery.queryLabel ?? "查询原操作"}</Btn>}
@@ -4427,7 +4432,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             {submitting ? inlineApproval?.recoverLabel ? "正在加载…" : "查询中…" : inlineApproval?.recoverLabel ?? "查询原操作"}
           </Btn>
         )}
-        {!approvalOnlyLookup && !pendingRecovery?.queryOnly && pendingRecovery?.state?.capability !== "readback" && !finalConflict && (surface ? (
+        {!approvalOnlyLookup && !recoveryQueryOnly && pendingRecovery?.state?.capability !== "readback" && !finalConflict && (surface ? (
           <RdButton variant={confirmTone} loading={submitting || readingConflict} loadingText={readingConflict ? "正在加载…" : "提交中…"}
             disabledReason={canConfirm || submitting || readingConflict ? undefined : missing.length ? missing.map((item, index) => <Fragment key={index}>{index > 0 && "；"}{item}</Fragment>) : "暂时无法提交"}
             onBlockedClick={() => setAttempted(true)} onClick={() => void handleConfirm()}>
@@ -4441,7 +4446,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       </>}>
       {/* 提交中锁住框里全部输入和选项，失败后恢复（OP-33）。display: contents 不影响排版。 */}
       {finalConflict ? <div className="rd-confirm-alert" role="alert"><RdNotice tone="warn">{submitError}</RdNotice></div> : <fieldset disabled={submitting || readingConflict} className="rd-contents" style={{ display: "contents" }}>
-      {(!approval || rdApproval) && <OperatorBriefBlock action={action} detail={detail} amplifies={effectiveAmplifies} hasEdit={!!spec || !!businessForm} completionCopy={completionCopy} auditSink={auditSink} kind={effectiveBriefKind} stated={effectiveStatedBrief} />}
+      {(!approval || rdApproval) && <OperatorBriefBlock action={action} detail={detail} amplifies={effectiveAmplifies} hasEdit={!!spec || !!businessForm} completionCopy={completionCopy} auditSink={auditSink} kind={effectiveBriefKind} stated={effectiveStatedBrief} evidenceOnly={evidenceOnly} />}
       {!surface && content}
       {readConflict?.review && <div className="rd-confirm-alert" ref={submitError ? undefined : submitAlertRef}>{readConflict.review.renderNotice(() => void readLatestConflict())}</div>}
       {surface ? (blockedReason && !readConflict?.review || submitError) && (
@@ -4602,12 +4607,12 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       )}
       {surface && !approval && !coverageFirst && coverageNotice}
       {requireReason && <div className={surface ? "field rd-reason-field" : "field"}>
-        {surface
+        {evidenceOnly ? <label htmlFor={reasonFieldId}>操作理由</label> : surface
           ? <label htmlFor={reasonFieldId}>操作理由<span className="rd-form-required" aria-hidden="true">*</span>{!reasonPolicyError && <span id={`${reasonFieldId}-range`} className="rd-form-hint">{reasonPolicyReady ? `至少 ${reasonMin} 字` : "正在加载，稍候即可提交。"}</span>}</label>
           : <label htmlFor={reasonFieldId}>{approval && !compactFields ? "变更理由" : "操作理由"}{(compareEdit || approval?.heading) && <span aria-hidden="true" style={{ color: "var(--danger)" }}> *</span>}{compactFields ? <span className="muted"> 至少 {reasonMin} 字</span> : `（必填，${reasonMax ? `${reasonMin}–${reasonMax} 字` : `至少 ${reasonMin} 字`}）`}</label>}
         {/* 字数写在框内角落，够不够看按钮的提示，失焦或点过提交才用警告色（DP-06）。 */}
         <div className={surface ? "rd-reason-box" : compactFields ? "g3-reason-box" : undefined}>
-          <textarea id={reasonFieldId} className={surface ? "rd-input rd-textarea" : undefined} rows={3} maxLength={measureReason || validateReason ? undefined : reasonMax} value={reason} aria-invalid={surface && showReasonError ? true : undefined} aria-required aria-describedby={surface ? `${reasonFieldId}-count${showReasonError ? ` ${reasonFieldId}-length` : ""}` : inlineApproval?.dialogClassName && (compactFields || showReasonError || (reasonOk && reasonMax)) ? `${reasonFieldId}-length` : undefined} disabled={reasonReadOnly || inputsFrozen || !!readConflict || editConflict || (inlineApproval ? formLocked : !!approval ? submitting || !!approvalRecovery : submitting || (!!getPendingReason && pendingReason !== undefined))} onChange={(e) => setReason(e.target.value)} onBlur={() => setReasonLeft(true)} placeholder={compactFields ? "写清调整原因和依据" : reasonPlaceholder} />
+          <textarea id={reasonFieldId} className={surface ? "rd-input rd-textarea" : undefined} rows={3} maxLength={measureReason || validateReason ? undefined : reasonMax} value={reason} aria-invalid={surface && showReasonError ? true : undefined} aria-required={!evidenceOnly} aria-describedby={surface ? `${reasonFieldId}-count${showReasonError ? ` ${reasonFieldId}-length` : ""}` : inlineApproval?.dialogClassName && (compactFields || showReasonError || (reasonOk && reasonMax)) ? `${reasonFieldId}-length` : undefined} disabled={evidenceOnly || reasonReadOnly || inputsFrozen || !!readConflict || editConflict || (inlineApproval ? formLocked : !!approval ? submitting || !!approvalRecovery : submitting || (!!getPendingReason && pendingReason !== undefined))} onChange={(e) => setReason(e.target.value)} onBlur={() => setReasonLeft(true)} placeholder={compactFields ? "写清调整原因和依据" : reasonPlaceholder} />
           {surface && <span id={`${reasonFieldId}-count`} className="rd-reason-count">{reasonMax ? `${reasonLength}/${reasonMax}` : `${reasonLength} 字`}</span>}
         </div>
         {pendingReason !== undefined && <div className={surface ? "rd-form-help" : "tiny"} style={surface ? undefined : { marginTop: 7 }}>
