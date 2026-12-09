@@ -48,7 +48,7 @@ import { LeaveDialog, useLeaveGuard, type EditorSwitch } from "../i-tabs/i5-writ
 import { cancelPageDeparture, departureAfterSave, requestPageRefresh, type PageDeparture } from "@/lib/nav/leave-navigation";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useReach } from "@/lib/nav/use-reach";
-import { DueTab, FORECAST_90D_BLOCK, FlowTab, FundConclusion, OverviewTab, SettingsTab, amountText, categoryText, effectiveText, forecastDiffRows, money, timeText, type CrossLink, type ForecastValues, type Loadable } from "./d3-treasury-views";
+import { DueTab, FORECAST_90D_BLOCK, FlowTab, FundConclusion, OverviewTab, SettingsTab, amountText, categoryText, d3WaterTier, effectiveText, forecastDiffRows, money, type CrossLink, type ForecastValues, type Loadable } from "./d3-treasury-views";
 
 const OPERATOR = currentAdminOperator;
 
@@ -730,17 +730,17 @@ export function D3Treasury() {
   const mainFailed = canReadMain && !main && !loading;
   // 读取失败只在页签上方写一条，带重试（ST-35）。
   const mainState = loading && !main ? <BlockState state="loading" title="正在加载资金数据…" /> : null;
-  const water = main?.reserve.waterLevel;
   const waterFailure = main && (main.waterReadingsMismatch || waterReadError) ? {
     reason: waterReadError || "到期和储备的读数对不上",
     retrying: loading,
     onRetry: () => void load({ waterOnly: true }),
+    readingsUnavailable: Boolean(waterReadError),
   } : undefined;
-  const tier = waterFailure || water?.coverDaysComputable === false ? undefined : water?.tier;
+  const tier = main && !waterFailure ? d3WaterTier(main) : undefined;
   const fundAlarm = tier === "DANGER" || tier === "WARNING";
   const fundConclusion = main && !waterFailure ? <FundConclusion main={main} emergencyLink={crossLink("/emergency/kill-switch", "去紧急停用开关 →")} withdrawalsLink={crossLink("/finance/withdrawals", "去提现审核 →")} /> : null;
 
-  const asOf = main?.reserve.asOf;
+  const asOf = waterReadError ? undefined : main?.reserve.asOf;
   const header = (
     <PageHeader
       pageId="D3"
@@ -856,11 +856,6 @@ export function D3Treasury() {
           加载失败，已暂停显示旧数据。{mainError || "数据不完整。"}
         </Notice>
       )}
-      {main && waterReadError && (tab === "overview" || tab === "due") && (
-        <Notice tone="warn">
-          以下是 {timeText(main.reserve.asOf)} 的储备数据，刷新失败。以下是 {timeText(main.maturity7.asOf)} 的 7 天到期数据，刷新失败。
-        </Notice>
-      )}
       <FundRecoveryPanel settled={settled} onDismissSettled={key => setSettled(current => current.filter(entry => entry.key !== key))}
         link={reach("/platform/audit", "platform_a2_read") && <Link className="rd-link" href="/platform/audit?domain=D">到操作记录与审批核对</Link>}
         rows={pendingItems.map((item) => {
@@ -912,10 +907,10 @@ export function D3Treasury() {
           waterFailure={waterFailure}
           windowValue={maturityWindow}
           onWindow={selectMaturity}
-          maturity={maturityWindow === "7d" ? { data: main?.maturity7 ?? null, loading, error: mainError } : maturity30}
+          maturity={maturityWindow === "7d" ? { data: waterReadError ? null : main?.maturity7 ?? null, loading, error: waterReadError || mainError } : maturity30}
           exposure={exposure}
           onExposureRetry={() => void loadExposure()}
-          onMaturityRetry={() => void loadMaturity30()}
+          onMaturityRetry={maturityWindow === "7d" && waterFailure ? waterFailure.onRetry : () => void loadMaturity30()}
           canReadExposure={canReadExposure}
           canExport={canExportLiabilities}
           exportBlocked={exportBlocked("liabilities")}
@@ -957,8 +952,8 @@ export function D3Treasury() {
         {/* 可用储备归零时看不出锁定本金缺口，不从归零的余额预估（DT-10）。 */}
         {main && (
           <Facts>
-            <Fact k="现在可用储备">{money(main.reserve.reserveTotalUsdt)}</Fact>
-            {!amountIssue && <Fact k="登记后可用储备">{main.reserve.reserveTotalUsdt > 0 ? money(main.reserve.reserveTotalUsdt + Number(injectAmount)) : "以刷新结果为准"}</Fact>}
+            <Fact k="现在可用储备">{waterReadError ? "—" : money(main.reserve.reserveTotalUsdt)}</Fact>
+            {!amountIssue && <Fact k="登记后可用储备">{waterReadError ? "—" : main.reserve.reserveTotalUsdt > 0 ? money(main.reserve.reserveTotalUsdt + Number(injectAmount)) : "以刷新结果为准"}</Fact>}
           </Facts>
         )}
         <Field label="注入金额" required explain="最多两位小数。" error={injectShown.amount ? amountIssue : undefined}>

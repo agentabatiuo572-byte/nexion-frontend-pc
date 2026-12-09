@@ -3,7 +3,7 @@ import { H4DateTimeField } from './h4-date-time-field';
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useEffect, useRef, useState } from 'react';
 import type { Catalog, ExportJob, Metrics, Promotion } from '@/lib/admin/promotion-types';
-import { promotionRead, promotionVersions } from '@/lib/admin/promotion-client';
+import { PromotionApiError, promotionRead, promotionVersions } from '@/lib/admin/promotion-client';
 import { displayAdminReadError } from '@/lib/admin/error-messages';
 import { dateInput, utcInput } from '@/lib/admin/promotion-form';
 import { Button, Card, ConfirmCommand, Dialog, Empty, Field, Loading, Notice, ReadError, Stats, Summary, Table, TEMPLATE_LABELS, formatTime, labelState, text, useRead, zoneLabel } from './h4-promotion-ui';
@@ -22,6 +22,10 @@ function freshQuery(query: Record<string, string | number>) {
     delete next.querySnapshot;
     delete next.cursor;
     return next;
+}
+function reportSnapshotExpired(error: unknown) {
+    return error instanceof PromotionApiError
+        && (error.reasonCode === 'PROMOTION_REPORT_SNAPSHOT_EXPIRED' || error.reasonCode === 'PROMOTION_REPORT_SNAPSHOT_VERSION_UNSUPPORTED');
 }
 export default function PromotionMetrics({ activity, catalog, can, onBack, recoveredExportId, onRecoveredExportRead }: {
     activity: Promotion;
@@ -42,9 +46,9 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
         setQuery({ ...q, querySnapshot: next.querySnapshot });
     }
     catch (e) {
-        const retry = () => {
-            setPrevious([]); setJob(null); void read(freshQuery(q));
-        };
+        const retry = reportSnapshotExpired(e)
+            ? () => { setPrevious([]); setJob(null); void read(freshQuery(q)); }
+            : () => { void read(q); };
         failedQuery.current = {error: e, retry};
         failedRead.current = {target: '活动效果查询', retry};
         // 读失败时不留上一份报表：那是别的查询或已经不可信的数据，留着会被当成这次的结论（ST-36、ST-37）。
@@ -55,6 +59,14 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
     finally {
         setLoading(false);
     } };
+    const changeGroup = (groupBy: string) => {
+        if (!query) return;
+        const next = { ...query };
+        delete next.cursor;
+        setFilter({ ...filter, groupBy });
+        setPrevious([]);
+        void read({ ...next, groupBy });
+    };
     const exportRead = async (id: string, download = false) => { setJobBusy(true); setError(null); try {
         const next = await promotionRead<ExportJob>(`/promotion-exports/${encodeURIComponent(id)}${download ? '/download' : ''}`);
         setJob(next);
@@ -85,8 +97,9 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
     const readError=error??failedQuery.current?.error;
     const recovery=error?failedRead.current:failedQuery.current?{target:'活动效果查询',retry:failedQuery.current.retry}:null;
     const reportFailed = recovery?.target === '活动效果查询';
+    const snapshotExpired = reportFailed && reportSnapshotExpired(readError);
     const failure = !!readError&&<ReadError target={recovery?.target || "统计时段"} title={reportFailed ? "活动效果查询加载失败" : undefined}
-        describeError={reportFailed ? displayAdminReadError : undefined} error={readError} retryLabel={recovery?.target === '原导出任务' ? "重查原任务" : recovery ? "重试" : "继续修改"} retry={()=>{if(recovery)recovery.retry();else setError(null);}}/>;
+        describeError={snapshotExpired ? () => "数据已更新，请重新查询" : reportFailed ? displayAdminReadError : undefined} error={readError} retryLabel={snapshotExpired ? "重新查询" : recovery?.target === '原导出任务' ? "重查原任务" : recovery ? "重试" : "继续修改"} retry={()=>{if(recovery)recovery.retry();else setError(null);}}/>;
     const sales=data?.salesBySku;
     return <><section className="card"><form className="filter metrics-filter" onSubmit={e=>{e.preventDefault();setPrevious([]);setJob(null);void read({...filter,limit:20});}}><Field label="活动"><select value={activity.activityId} onChange={()=>undefined}><option value={activity.activityId}>{activity.name||'未命名活动'}</option></select></Field><Field label="活动版本"><select value={filter.version} onChange={e=>setFilter({...filter,version:e.target.value})}><option value="">合并所有版本</option>{(versions.data?.items||[]).map(v=><option value={v.version} key={v.version}>v{v.version}</option>)}</select></Field><H4DateTimeField label="开始时间" required timeZone={filter.timezone} value={dateInput(filter.from,filter.timezone)} onChange={value=>{try{setFilter({...filter,from:utcInput(value,filter.timezone)||''});}catch(f){failedRead.current=null;setError(f);}}}/><H4DateTimeField label="结束时间" required timeZone={filter.timezone} value={dateInput(filter.to,filter.timezone)} onChange={value=>{try{setFilter({...filter,to:utcInput(value,filter.timezone)||''});}catch(f){failedRead.current=null;setError(f);}}}/><Button kind="primary" type="submit" disabled={loading||!can('growth_promotion_metrics_read')}>查询</Button></form></section>
     {!rewardsOpen&&failure}{loading?<Loading/>:!data?(failedQuery.current ? null : <Empty title="选择统计范围后查询">请选择统计范围后查询。</Empty>):<><Stats items={[[ '净实收（USDT）',<Amount value={data.netReceivedUsdt}/>,'实付减已确认退款'],['实付订单',data.paidOrders,'当前统计范围内的实付订单'],['已确认退款（USDT）',<Amount value={data.refundUsdt}/>,'整单钱包退款事实'],['转化率',data.conversionRate??'未提供','当前统计范围；缺来源时写未提供']]}/><Notice title={'统计截止 '+formatTime(data.asOf,data.timezone)+'（'+zoneLabel(data.timezone)+'）'} kind={data.completeness==='COMPLETE'?'':'warn'}>{data.completeness==='COMPLETE'?'统计资料已汇总':data.completeness==='DELAYED'?'部分统计资料延迟':'部分统计资料暂不可用'}。建单按创建时间，成交按付款时间，退款截至这次统计。</Notice>
@@ -99,7 +112,7 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
     <Panel title="分设备销量" icon={Boxes} tone="role-2" sub={sales ? `${sales.length} 种设备` : undefined} explain="和上面同一次统计，按设备去重订单；跨设备的订单在每种设备下各算一次，不能直接相加。" actions={<Button onClick={()=>setOptionsOpen(true)}>统计规则</Button>}>{!sales?<Notice title="设备成交明细暂不可用" kind="warn">请重新查询。</Notice>:!sales.length?<Empty title="该时段暂无成交事实"/>:<><BarList label="分设备实付订单" rows={sales.map(r=>({ key: r.purchaseProductNo, label: r.productName||r.purchaseProductNo, value: r.paidOrders, text: `${r.paidOrders} 单` }))}/><Table label="分设备成交" right={[1,2,3,4]} headers={['购买设备','实付订单','实付（USDT）','确认退款（USDT）','净实收（USDT）']} rows={sales.map(r=>[(r.productName||r.purchaseProductNo),r.paidOrders,<Amount flow value={r.grossPaidUsdt}/>,<Amount flow value={r.refundUsdt}/>,<Amount flow value={r.netReceivedUsdt}/>])}/></>}<div className="pagination"><span>共 {sales?.length??'—'} 条 · 按设备去重订单</span><span>跨设备订单数不直接相加</span></div></Panel>
     <div className="footerbar"><small>统计截止 {formatTime(data.asOf,data.timezone)} · {data.timezone}</small><div className="actions"><Button onClick={()=>setRewardsOpen(true)}>奖励分组明细</Button><Button onClick={onBack}>返回活动</Button>{can('growth_promotion_metrics_export') && <Button kind="primary" disabled={loading || !!readError} onClick={() => setExporting(true)}>导出当前报表</Button>}</div></div></>}
     {optionsOpen&&<Dialog title="统计规则与分组" icon={BookOpen} wide onClose={()=>setOptionsOpen(false)} footer={<Button onClick={()=>setOptionsOpen(false)}>返回报表</Button>}><div className="grid2"><Field label="显示时区"><select value={filter.timezone} onChange={e=>setFilter({...filter,timezone:e.target.value})}><option value="Asia/Tokyo">日本时间 · UTC+9</option><option value="UTC">协调世界时 · UTC</option><option value="Asia/Ho_Chi_Minh">越南时间 · UTC+7</option></select></Field><Field label="分组方式"><select value={filter.groupBy} onChange={e=>setFilter({...filter,groupBy:e.target.value})}><option value="SKU">购买设备</option><option value="TEMPLATE">活动模板</option><option value="BENEFICIARY">受益人</option></select></Field></div><p className="help">修改条件后点击“查询”；导出包含当前查询结果。</p>{data&&<Summary rows={[[ '有效首购人数',data.effectiveFirstPurchasePeople.value??'—'],['直接邀请合格购买人数',data.directInvitedQualifiedPurchasers.value??'—'],['奖励异常',data.rewardFailureMetrics.value??'—'],['平均恢复耗时',data.recoveryDuration.value==null?'—':data.recoveryDuration.value+' 秒'],['外部流入（USDT）',amountText(data.externalInflowUsdt)],['外部流出（USDT）',amountText(data.externalOutflowUsdt)]]}/>}<Notice title="成交与奖励采用不同时间统计规则">成交按付款时间窗口，确认退款统计截至快照；奖励按义务创建窗口。截至当前快照的奖励结果不会被当作成交金额。历史订单使用当时锁定的分项金额。</Notice></Dialog>}
-    {rewardsOpen&&data&&<Dialog title="奖励分组明细" icon={ListChecks} wide onClose={()=>setRewardsOpen(false)}>{failure}<div className="grid2"><Field label="分组方式"><select value={filter.groupBy} disabled={loading} onChange={e=>{if(!query)return;setFilter({...filter,groupBy:e.target.value});setPrevious([]);void read({...freshQuery(query),groupBy:e.target.value});}}><option value="SKU">购买设备</option><option value="TEMPLATE">活动模板</option><option value="BENEFICIARY">受益人</option></select></Field></div>
+    {rewardsOpen&&data&&<Dialog title="奖励分组明细" icon={ListChecks} wide onClose={()=>setRewardsOpen(false)}>{failure}<div className="grid2"><Field label="分组方式"><select value={filter.groupBy} disabled={loading} onChange={e=>changeGroup(e.target.value)}><option value="SKU">购买设备</option><option value="TEMPLATE">活动模板</option><option value="BENEFICIARY">受益人</option></select></Field></div>
       {loading?<Loading/>:!readError&&<>
         <Table right={[2,3,4,5,6]} headers={['分组','资产 / 赠品','订单 / 受益人','义务','已发','待发','已冲正 / 未追回损失']} rows={data.breakdown.rows.map(r=>[data.breakdown.groupBy==='SKU'?(text(catalog.skus.find(s => s.productNo === r.purchaseProductNo)?.name)):data.breakdown.groupBy==='TEMPLATE'?r.template?TEMPLATE_LABELS[r.template]:'未提供':r.beneficiaryId+' · '+(r.beneficiaryRole?labelState(r.beneficiaryRole):''),r.asset==='DEVICE'?(text(catalog.skus.find(s => s.productNo === r.giftProductNo)?.name)):nexGridBrandText(r.asset),r.orders+' / '+r.beneficiaries,r.obligations,flowCell(r.issued, r.asset==='DEVICE', true),flowCell(r.pending, r.asset==='DEVICE', true),<>{flowCell(r.reversed, r.asset==='DEVICE', true)} / {flowCell(r.unrecoverable, r.asset==='DEVICE', true)}</>])}/>
         {!data.breakdown.rows.length&&<Empty title="这个时段没有记录"/>}

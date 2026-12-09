@@ -5,6 +5,7 @@ import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session"
 import { displayAdminError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { f4Decimal } from "@/lib/admin/f4-money";
+import { isOptionalTreasuryDueUsdt7d } from "@/lib/admin/treasury-cover-days";
 import { isOffsetDateTime, isSignalCategory, RISK_SEVERITIES, SCORE_BANDS, TAMPER_SIGNAL_TYPE, type RiskFeedItem, type RiskSev, type ScoreBand } from "./risk-feed";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
@@ -57,6 +58,7 @@ export interface BLiquidity {
   runway: Array<{ day: string; valueWan: number; valueUsdt?: number }>;
   runwayTotalWan: number;
   runwayTotalUsdt?: string;
+  dueUsdt7d?: string;
   flow: Array<{ label: string; valueWan: number }>;
 }
 
@@ -391,6 +393,8 @@ function normalizeLedger(raw: Record<string, unknown>, yellow: string, red: stri
 
 function normalizeLiquidity(raw: Record<string, unknown>, _ledger: BLedger): BLiquidity {
   const totalUsdt = optionalNonNegativeNum(raw.runwayTotalUsdt, "liquidity.runwayTotalUsdt");
+  const { dueUsdt7d } = raw;
+  if (!isOptionalTreasuryDueUsdt7d(dueUsdt7d)) throw new Error("TREASURY_WATER_LEVEL_RESPONSE_INVALID");
   const liabilities = requiredArr<Record<string, unknown>>(raw.liabilities, "liquidity.liabilities").map((item, index) => ({
     nm: requiredText(item.nm ?? item.label, `liquidity.liabilities.${index}.nm`),
     pc: requiredNum(item.pc, `liquidity.liabilities.${index}.pc`),
@@ -408,6 +412,7 @@ function normalizeLiquidity(raw: Record<string, unknown>, _ledger: BLedger): BLi
     })),
     runwayTotalWan: requiredNum(raw.runwayTotalWan, "liquidity.runwayTotalWan"),
     runwayTotalUsdt: totalUsdt === undefined ? undefined : f4Decimal(String(raw.runwayTotalUsdt)) ?? undefined,
+    dueUsdt7d,
     flow: requiredArr<Record<string, unknown>>(raw.flow, "liquidity.flow").map((item, index) => ({
       label: requiredText(item.label, `liquidity.flow.${index}.label`),
       valueWan: requiredNum(item.valueWan, `liquidity.flow.${index}.valueWan`),

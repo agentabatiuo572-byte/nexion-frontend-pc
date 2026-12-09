@@ -2416,13 +2416,17 @@ function normalizeD3Maturity(raw: Record<string, unknown>): D3MaturityForecast {
   const expectedLength = window === "7d" ? 7 : 30;
   d3AssertDateSeries(daily, expectedLength, "maturity.daily");
   d3AssertDateSeries(cumulative, expectedLength, "maturity.cumulative");
+  // 每天的展示金额各自舍入到分，累计金额由未舍入的金额相加得出。
+  const dailyRoundingTolerance = (days: number) => 0.005 * days + 1e-9;
   let running = 0;
   daily.forEach((row, index) => {
     running += row.totalDueUsdt;
-    if (cumulative[index].date !== row.date || !d3Near(cumulative[index].amountUsdt, running)) d3Invalid(`maturity.cumulative[${index}].arithmetic`);
+    const point = cumulative[index];
+    if (point.date !== row.date || !d3Near(point.amountUsdt, running, dailyRoundingTolerance(index + 1))) d3Invalid(`maturity.cumulative[${index}].arithmetic`);
   });
   const cumulativeUsdt = d3Number(raw.cumulativeUsdt, "maturity.cumulativeUsdt");
-  if (!d3Near(cumulativeUsdt, running)) d3Invalid("maturity.cumulativeUsdt");
+  if (!d3Near(cumulativeUsdt, running, dailyRoundingTolerance(expectedLength))
+    || !d3Near(cumulativeUsdt, cumulative[expectedLength - 1].amountUsdt)) d3Invalid("maturity.cumulativeUsdt");
   return {
     window: window as D3MaturityForecast["window"],
     daily,
