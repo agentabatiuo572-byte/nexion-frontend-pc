@@ -13,7 +13,6 @@ import { Download, RefreshCw } from "lucide-react";
 import { Button, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
-import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
 import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
 import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, showsB0Flow } from "@/lib/admin/b0-access";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
@@ -74,10 +73,6 @@ function approvalOwner(row: A2OperationRow): PendingRow["owner"] {
   if (row.type === "fund") return "财务";
   if (row.type === "sos") return "风控";
   return "其他";
-}
-
-function approvalDetail(row: A2OperationRow) {
-  return `${approvalActionName(row)} · ${approvalChangeSummary(row)}`;
 }
 
 export default function CommandCenter() {
@@ -174,7 +169,8 @@ export default function CommandCenter() {
   if (approvals.error) rows.push({ key: "a2", name: "待审批操作", reason: approvals.error, onRetry: approvals.reload });
   else if (approvals.data) {
     const queue = approvals.data.operationQueue.filter(isActivePendingApproval).sort((a, b) => Date.parse(a.rawTs ?? "") - Date.parse(b.rawTs ?? "") || a.ts.localeCompare(b.ts));
-    if (queue.length) rows.push({ key: "a2", title: `待审批操作 ${queue.length} 条`, sub: approvalDetail(queue[0]), owner: approvalOwner(queue[0]), href: "/platform/audit" });
+    // 第二行只写动作名：改动摘要长短不定，放不下会被截断（BUG-970），细节在审批详情里看。
+    if (queue.length) rows.push({ key: "a2", title: `待审批操作 ${queue.length} 条`, sub: queue.length > 1 ? `最早一条：${approvalActionName(queue[0])}` : approvalActionName(queue[0]), owner: approvalOwner(queue[0]), href: "/platform/audit" });
   }
   if (withdrawHref) {
     if (reviewPending.error) rows.push({ key: "review", name: "待审核提现", reason: reviewPending.error, onRetry: reviewPending.reload });
