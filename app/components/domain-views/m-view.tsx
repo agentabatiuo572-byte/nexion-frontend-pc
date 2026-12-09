@@ -185,7 +185,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const [mError, setMError] = useState<string | null>(null);
   const [uiParams, setUiParams] = useState<Record<string, string>>({});
   const mLoadCoordinator = useRef(new MDomainLoadCoordinator());
-  const m1LiveReads = useRef<Partial<Record<M1LiveSource, { pending: boolean; result?: Partial<MContentData> }>>>({});
+  const m1LiveReads = useRef<Partial<Record<M1LiveSource, { pending?: Promise<void>; result?: Partial<MContentData> }>>>({});
   const [liveSourceRefreshing, setLiveSourceRefreshing] = useState<MCtx["liveSourceRefreshing"]>({});
   const mDataAuthEpoch = useRef<number | null>(null);
   const currentAuthEpoch = useRef(authEpoch);
@@ -245,24 +245,27 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     const permission = source === "conversations" ? "service_m3_read" : "service_m1_read";
     if (tab !== "M1" || auth.authEpoch !== authEpoch || !auth.session?.authorities.includes(permission)) return;
     const reads = m1LiveReads.current;
-    const read = reads[source] ?? (reads[source] = { pending: false });
-    if (read.pending) return;
-    read.pending = true;
+    const read = reads[source] ?? (reads[source] = {});
+    if (read.pending) return read.pending;
     setLiveSourceRefreshing(previous => ({ ...previous, [source]: true }));
     const conversationGeneration = source === "conversations" ? mLoadCoordinator.current.beginConversationSnapshot() : undefined;
-    try {
-      const result = source === "conversations" ? await readMContentConversations() : await readMContentRoster(true);
-      if (reads !== m1LiveReads.current || useAdminAuth.getState().authEpoch !== authEpoch) return;
-      if (conversationGeneration && !mLoadCoordinator.current.isConversationSnapshotCurrent(conversationGeneration)) return;
-      read.result = result;
-      setMData(previous => ({ ...(previous ?? initialMContentData()), ...result }));
-      if (conversationGeneration) setConversationSnapshotRevision(revision => revision + 1);
-    } finally {
-      read.pending = false;
-      if (reads === m1LiveReads.current && useAdminAuth.getState().authEpoch === authEpoch) {
-        setLiveSourceRefreshing(previous => ({ ...previous, [source]: false }));
+    const completeRead = async () => {
+      try {
+        const result = source === "conversations" ? await readMContentConversations({ bounded: true }) : await readMContentRoster(true);
+        if (reads !== m1LiveReads.current || useAdminAuth.getState().authEpoch !== authEpoch) return;
+        if (conversationGeneration && !mLoadCoordinator.current.isConversationSnapshotCurrent(conversationGeneration)) return;
+        read.result = result;
+        setMData(previous => ({ ...(previous ?? initialMContentData()), ...result }));
+        if (conversationGeneration) setConversationSnapshotRevision(revision => revision + 1);
+      } finally {
+        read.pending = undefined;
+        if (reads === m1LiveReads.current && useAdminAuth.getState().authEpoch === authEpoch) {
+          setLiveSourceRefreshing(previous => ({ ...previous, [source]: false }));
+        }
       }
-    }
+    };
+    read.pending = completeRead();
+    return read.pending;
   }, [authEpoch, tab]);
 
   const refreshM5Roster = useCallback(async (fresh: boolean, isCurrent: () => boolean) => {
@@ -353,6 +356,20 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
     });
   }, [reloadMContent, session?.adminId, authEpoch]);
   const reconcileConversationSnapshot = useCallback(async (signal: AbortSignal, verifySet = true) => {
+    if (signal.aborted) return;
+    // Let an in-flight M1 retry publish its result before recovery advances the snapshot generation.
+    const pendingLiveRead = tab === "M1" ? m1LiveReads.current.conversations?.pending : undefined;
+    if (pendingLiveRead) {
+      let stopWaiting = () => {};
+      const cancelled = new Promise<void>(resolve => { stopWaiting = () => resolve(); });
+      signal.addEventListener("abort", stopWaiting, { once: true });
+      try {
+        await Promise.race([pendingLiveRead, cancelled]);
+      } finally {
+        signal.removeEventListener("abort", stopWaiting);
+      }
+      if (signal.aborted) return;
+    }
     const generation = mLoadCoordinator.current.beginConversationSnapshot();
     const snapshotAuthEpoch = authEpoch;
     const conversations = await fetchMConversationSnapshot(signal, verifySet);
@@ -380,7 +397,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
       invalidateScope(conversationId, customerId, undefined, undefined, knownThreads, assignmentId);
       clearedCustomers.add(key);
     }
-  }, [authEpoch, session?.adminId, invalidateScope]);
+  }, [authEpoch, session?.adminId, invalidateScope, tab]);
   const loadConversationDetail = useCallback(async (no: string, signal?: AbortSignal, includeCustomerProfile = true) => {
     const detailEpoch = authEpoch;
     for (let attempt = 0; attempt < 3; attempt += 1) {
