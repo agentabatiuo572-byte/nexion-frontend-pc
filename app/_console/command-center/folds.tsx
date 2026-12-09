@@ -28,7 +28,7 @@ import { B5_PATH } from "@/lib/admin/risk-feed";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { amountDisplay, fmtAmount, fmtAmountCompact, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
-import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { Money } from "./home";
 import { PERIODS, moneyText } from "./period";
 import type { FundLevel } from "./status";
@@ -1187,11 +1187,12 @@ type FunnelRead = {
   loading: boolean;
   error: string | null;
   denied: boolean;
-  deniedSession?: AdminSession | null;
+  deniedAtEpoch?: number;
 };
 
 function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHomeFunnel) {
-  const session = useAdminAuth((state) => state.session);
+  const authEpoch = useAdminAuth((state) => state.authEpoch);
+  const hasFunnelGrant = useAdminAuth((state) => state.session?.authorities.includes("overview_b3_read") === true);
   const [read, setRead] = useState<FunnelRead>();
   const request = useRef<AbortController | null>(null);
 
@@ -1203,8 +1204,10 @@ function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHo
     };
   }, [enabled, refreshKey]);
 
-  // 页头刷新使旧数据失效；只有更新后的会话授权能解除拒读。
-  const current = enabled && read && (read.denied ? read.deniedSession === session : read.refreshKey === refreshKey)
+  // 同一授权代次的会话回包和页头刷新都不能解除拒读。
+  const current = enabled && read && (read.denied
+    ? read.deniedAtEpoch === authEpoch || !hasFunnelGrant
+    : read.refreshKey === refreshKey)
     ? read
     : undefined;
   const reload = async () => {
@@ -1222,7 +1225,7 @@ function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHo
       setRead({
         ...pending,
         denied,
-        deniedSession: denied ? useAdminAuth.getState().session : undefined,
+        deniedAtEpoch: denied ? useAdminAuth.getState().authEpoch : undefined,
         error: denied ? null : displayAdminReadError(cause),
         loading: false,
       });
