@@ -13,6 +13,7 @@ import {
   Bars,
   Button,
   ChartLegend,
+  ChartReadout,
   ColumnChart,
   InlineMeter,
   LevelStrip,
@@ -102,6 +103,15 @@ const SAFETY_TIERS = [
 const fmtUsdt = (n: number) => `${n.toLocaleString("en-US")} USDT`;
 const fmtSignals = (n: number) => `${n.toLocaleString("en-US")} 条`;
 const fmtPeople = (n: number) => `${n.toLocaleString("en-US")} 人`;
+const B5_DAILY_SIGNALS: readonly { day: string; count: number }[] = [
+  { day: "12-01", count: 18 },
+  { day: "12-02", count: 29 },
+  { day: "12-03", count: 14 },
+  { day: "12-04", count: 42 },
+  { day: "12-05", count: 26 },
+  { day: "12-06", count: 33 },
+  { day: "12-07", count: 21 },
+];
 
 function D3SafetyBand({ current, coverDays, cumulativeDueUsdt }: {
   current: (typeof SAFETY_TIERS)[number]["key"];
@@ -244,18 +254,20 @@ function CoreSpecimens() {
             <ColumnChart
               label="近 7 个业务日每天的风险信号条数"
               height={120}
+              quietTip
               series={[{ label: "风险信号", slot: 3 }]}
-              data={[
-                { key: "12-01", tick: "12-01", values: [18] },
-                { key: "12-02", tick: "12-02", values: [29] },
-                { key: "12-03", tick: "12-03", values: [14] },
-                { key: "12-04", tick: "12-04", values: [42] },
-                { key: "12-05", tick: "12-05", values: [26] },
-                { key: "12-06", tick: "12-06", values: [33] },
-                { key: "12-07", tick: "12-07", values: [21] },
-              ]}
+              data={B5_DAILY_SIGNALS.map((row) => ({ key: row.day, tick: row.day, values: [row.count] }))}
               format={fmtSignals}
               axisFormat={(value) => Number.isInteger(value) ? value.toLocaleString("en-US") : ""}
+            />
+            <ChartReadout
+              label="近 7 个业务日每天的风险信号条数"
+              items={B5_DAILY_SIGNALS.map((row) => ({
+                key: row.day,
+                name: row.day,
+                value: fmtSignals(row.count),
+                zero: row.count === 0,
+              }))}
             />
           </div>
           <div className="cp-case">

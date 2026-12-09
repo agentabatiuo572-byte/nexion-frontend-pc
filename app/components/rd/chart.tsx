@@ -62,17 +62,20 @@ function tickEvery(count: number) {
   return count <= 8 ? 1 : count <= 16 ? 2 : Math.ceil(count / 8);
 }
 
-/** 图外逐项读数（ST-63、CP-49）：与柱图/分桶同一序列紧凑排列，不靠悬停也能读齐每项数值；无多余嵌套框（VS-72）。 */
+/** 图外逐项读数（ST-63、CP-49）：与柱图/分桶同一序列按列对齐展示，不靠悬停也能读齐每项数值；无多余嵌套框（VS-72）。 */
 export function ChartReadout({
   label,
   items,
+  wide,
 }: {
   label: string;
   items: readonly { key: string; name: string; value: string; zero?: boolean; title?: string }[];
+  /** 标签较长（如带日期和小时）时传 true，加宽列最小宽度避免挤叠。 */
+  wide?: boolean;
 }) {
   if (!items.length) return null;
   return (
-    <ul className="rd-chart-readout" aria-label={label}>
+    <ul className="rd-chart-readout" data-wide={wide ? "" : undefined} aria-label={label}>
       {items.map((item) => (
         <li key={item.key} data-zero={item.zero ? "" : undefined} title={item.title}>
           <span className="rd-chart-readout-k">{item.name}</span>
@@ -127,9 +130,9 @@ export function SegmentBar({ label, segments, legend, selectedKey, activeKey, qu
   );
 }
 
-function Tip({ index, count, children }: { index: number; count: number; children: ReactNode }) {
+function Tip({ index, count, hidden, children }: { index: number; count: number; hidden?: boolean; children: ReactNode }) {
   const ratio = (index + 0.5) / count;
-  return <div className="rd-chart-tip" data-edge={ratio < 0.2 ? "start" : ratio > 0.8 ? "end" : undefined} style={{ left: `${ratio * 100}%` }}>{children}</div>;
+  return <div className="rd-chart-tip" data-edge={ratio < 0.2 ? "start" : ratio > 0.8 ? "end" : undefined} aria-hidden={hidden || undefined} style={{ left: `${ratio * 100}%` }}>{children}</div>;
 }
 
 function Ticks({ ticks, format }: { ticks: readonly { value: number; ratio: number }[]; format: (value: number) => string }) {
@@ -144,13 +147,15 @@ function Ticks({ ticks, format }: { ticks: readonly { value: number; ratio: numb
   );
 }
 
-export function ColumnChart({ label, data, series, format, axisFormat = format, height = 180 }: {
+export function ColumnChart({ label, data, series, format, axisFormat = format, height = 180, quietTip }: {
   label: string;
   data: readonly { key: string; tick: string; values: readonly number[]; valueLabels?: readonly string[]; detail?: ReactNode }[];
   series: readonly { label: string; slot: ChartSlot }[];
   format: (value: number) => string;
   axisFormat?: (value: number) => string;
   height?: number;
+  /** 旁边已有 ChartReadout 把每项读出来时传 true，悬停提示从可访问树里移除，鼠标悬停照常（CP-49、DP-61）。 */
+  quietTip?: boolean;
 }) {
   const [active, setActive] = useState<number | null>(null);
   const top = niceCeil(Math.max(...data.flatMap((row) => row.values)));
@@ -172,7 +177,7 @@ export function ColumnChart({ label, data, series, format, axisFormat = format, 
             ))}
           </div>
           {current && active !== null && (
-            <Tip index={active} count={data.length}>
+            <Tip index={active} count={data.length} hidden={quietTip}>
               <b>{current.tick}</b>
               {current.values.map((value, index) => <span key={series[index].label}>{series[index].label} {current.valueLabels?.[index] ?? format(value)}</span>)}
               {current.detail}

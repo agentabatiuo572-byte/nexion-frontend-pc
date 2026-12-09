@@ -60,6 +60,7 @@ const fmtDecimal = (raw: string) => amountDisplay(raw.trim());
 /** 逐笔金额按全站写法（amountDisplay）：去掉后端补的末尾 0，整数不写小数点，不舍入。 */
 const fmtMoney = (raw: string) => amountDisplay(raw.trim());
 const amountText = (raw: string | null | undefined, legacy: number) => raw === undefined ? fmtInt(legacy) : raw === null ? "—" : fmtMoney(raw);
+const isExactZero = (raw: string | null | undefined) => typeof raw === "string" && /^[+-]?0+(?:\.0+)?$/.test(raw.trim());
 /**
  * 后端把金额先取整、再压成「$1.2k」这样的短写（OpsTeamService.moneyCompact）。不反算精确值：
  * 整数原样写，压缩过的按缩写换成整数写「约 48,200」，都带币种。
@@ -773,7 +774,9 @@ function RecordRow({ row, threshold, selected, onOpen }: { row: F3Settlement; th
     diff = row.aRaw === undefined ? fmtDecimal(exact) : fmtMoney(exact);
   }
   const a = aText === null ? null : Number(aText), b = bText === null ? null : Number(bText);
-  const bothZero = a === 0 && b === 0;
+  const hasExact = typeof row.aRaw === "string" && typeof row.bRaw === "string";
+  const bothExactZero = isExactZero(row.aRaw) && isExactZero(row.bRaw);
+  const legacyBothZero = !hasExact && a === 0 && b === 0;
   const passA = threshold !== null && a !== null && a >= threshold, passB = threshold !== null && b !== null && b >= threshold;
   const pass = a === null || b === null ? "—" : threshold === null ? "门槛没读到" : passA && passB ? "都过门槛" : !passA && !passB ? "都没过门槛" : `${passA ? "B" : "A"} 组没过门槛`;
   return (
@@ -785,7 +788,7 @@ function RecordRow({ row, threshold, selected, onOpen }: { row: F3Settlement; th
       <Td className="f3-col-date"><Cell main={row.settlementDate || "—"} num /></Td>
       <Td>
         <span className="f3-pair-cell">
-          {bothZero ? (
+          {bothExactZero ? (
             <>
               <span className="f3-pair-zero">两组订单额都是 0</span>
               <span className="f3-pair-note">{pass}</span>
@@ -795,9 +798,11 @@ function RecordRow({ row, threshold, selected, onOpen }: { row: F3Settlement; th
               <span className="f3-pair-num" data-small={smaller === "A" ? "" : undefined}><Cat kind="flow" value={amountText(row.aRaw, row.a)} /></span>
               {a === null || b === null
                 ? <span className="f3-pair-missing" title="这条记录没有两组的订单额">—</span>
-                : <F3PairBar a={a} b={b} max={Math.max(a, b)} threshold={threshold} label={`A 组 ${amountText(row.aRaw, row.a)} USDT，B 组 ${amountText(row.bRaw, row.b)} USDT`} />}
+                : legacyBothZero
+                  ? <span className="f3-pair-missing" title="这条记录只有取整后的整数，精确金额未知">—</span>
+                  : <F3PairBar a={a} b={b} max={Math.max(a, b)} threshold={threshold} exact={hasExact} label={`A 组 ${amountText(row.aRaw, row.a)} USDT，B 组 ${amountText(row.bRaw, row.b)} USDT`} />}
               <span className="f3-pair-num" data-small={smaller === "B" ? "" : undefined}><Cat kind="flow" value={amountText(row.bRaw, row.b)} /></span>
-              <span className="f3-pair-note">{a === null || b === null ? "—" : `${smaller ? `${smaller} 组少 ${diff}` : "两组一样"} · ${pass}`}</span>
+              <span className="f3-pair-note">{a === null || b === null || legacyBothZero ? "—" : `${smaller ? `${smaller} 组少 ${diff}` : "两组一样"} · ${pass}`}</span>
             </>
           )}
         </span>

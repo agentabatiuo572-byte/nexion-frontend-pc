@@ -1096,10 +1096,11 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-chart-bar { flex: 0 1 14px; min-width: 0; border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 1px 1px; --rd-hue: var(--slot); --rd-soft-dir: 0deg; }
 .rd-chart-cols[data-multi] .rd-chart-bar { flex-basis: 12px; }
 .rd-chart-x { display: flex; margin-top: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-chart-label); }
-.rd-chart-readout { display: flex; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-3); margin: var(--rd-space-2) 0 0; padding: var(--rd-space-2) 0 0; border-top: 1px solid var(--rd-border); list-style: none; font-size: var(--rd-text-axis); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }
-.rd-chart-readout li { display: inline-flex; align-items: baseline; gap: var(--rd-space-1); white-space: nowrap; color: var(--rd-ink-3); }
+.rd-chart-readout { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: var(--rd-space-1) var(--rd-space-3); margin: var(--rd-space-2) 0 0; padding: var(--rd-space-2) 0 0; border-top: 1px solid var(--rd-border); list-style: none; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }
+.rd-chart-readout[data-wide] { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); }
+.rd-chart-readout li { display: flex; align-items: baseline; justify-content: flex-start; gap: var(--rd-space-1); min-width: 0; white-space: nowrap; color: var(--rd-ink-3); }
 .rd-chart-readout-k { color: var(--rd-ink-3); }
-.rd-chart-readout-v { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); }
+.rd-chart-readout-v { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .rd-chart-readout li[data-zero] .rd-chart-readout-v { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); }
 .rd-chart-x span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; }
 .rd-chart-x[data-spread] { position: relative; height: var(--rd-lh-aux); }

@@ -1395,7 +1395,7 @@ function G2ExchangePage() {
           dot: "neutral",
           value: amount(stats.todayUsd),
           unit: "USDT",
-          sub: `占平台日额度 ${percent(stats.poolPct)}`,
+          sub: capMicros !== undefined && capMicros > BigInt(0) ? `占平台日额度 ${percent(stats.poolPct)}` : "—",
           explain: { label: "今日兑换成交的口径", content: "今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。" },
         },
       ]} />
@@ -1408,16 +1408,14 @@ function G2ExchangePage() {
           </>}>
           <div className="g2x-quota">
             <div className="g2x-quota-head">
-              <span className="g2x-quota-name">平台日额度</span>
+              <span className="g2x-quota-name">平台日额度<Explain label="平台日额度的口径" content="按今天已完成兑换的到手 USDT 金额算；放行每一笔时按系统记的已用量判断。" /></span>
               <span className="g2x-quota-pct">{capMicros !== undefined && capMicros > BigInt(0) ? percent(stats.poolPct) : "—"}</span>
             </div>
             <RatioBar label="平台日额度用量" value={stats.todayUsd} total={Number.isFinite(platformCapValue) ? platformCapValue : 0}
               valueText={`已兑换 ${amount(stats.todayUsd)} USDT，日额度 ${platformCap ? amount(platformCap.value) : "—"} USDT`} tone="role-1"
               state={capMicros === BigInt(0) && usedMicros === BigInt(0) ? "empty" : undefined}
               emptyText="平台日额度是 0：之后的兑换都会被拦下"
-              invalidText={overCapText
-                ? `${overCapText}，条画不出来；这里按到手金额算，放行时按系统记的已用量判断`
-                : "今天已兑换的金额超过现在的日额度，条画不出来；这里按到手金额算，放行时按系统记的已用量判断"} />
+              invalidText={overCapText ?? "今天已兑换的金额超过现在的日额度"} />
             <dl className="g2x-quota-nums">
               <div><dt>已兑换</dt><dd>{amount(stats.todayUsd)} USDT</dd></div>
               <div><dt>日额度</dt><dd>{platformCap ? paramValueText("platformDailyCap", platformCap.value) : "—"}</dd></div>
