@@ -1,7 +1,7 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { BlockState, Cell, Explain, InlineRetry, ListTime, Pager, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Cell, Explain, InlineRetry, ListTime, Pager, Segments, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact, formatBusinessTimeFull, parseBusinessTime } from "@/lib/admin/business-time";
 import { platformSessionDeviceText } from "@/lib/admin/brand-copy";
 import { fmtNum } from "@/lib/format";
@@ -94,22 +94,23 @@ function LoginDeviceStatusCell({ status }: { status: UserLoginDeviceStatus }) {
 /**
  * 「在线登录设备 N」摘要文本（用于未选中「安全」页签时的页签摘要）。
  * - 新版后端 READY：在线登录设备 N（0 就是 0）
- * - 新版后端 FAILED：在线登录设备读取失败（不显示旧数）
- * - 旧版后端未返回：保留旧数并注明「最近 50 条中状态为 ACTIVE 的会话」
+ * - 新版后端 FAILED：在线登录设备加载失败（不显示旧数）
+ * - 旧版后端未返回：保留旧数写「在线登录设备 N（样本）」，完整说明放悬停
  */
 export function resolveOnlineSessionSummary(input: {
   status?: UserOnlineSessionCount["onlineSessionCountStatus"];
   count?: number | null;
   legacyCountText: string;
-}): { text: string; failed: boolean } {
+}): { text: string; title?: string; failed: boolean } {
   if (input.status === "FAILED") {
-    return { text: "在线登录设备读取失败", failed: true };
+    return { text: "在线登录设备加载失败", failed: true };
   }
   if (input.status === "READY" && typeof input.count === "number" && Number.isFinite(input.count)) {
     return { text: `在线登录设备 ${fmtNum(input.count)}`, failed: false };
   }
   return {
-    text: `在线登录设备 ${input.legacyCountText}（最近 50 条中状态为 ACTIVE 的会话）`,
+    text: `在线登录设备 ${input.legacyCountText}（样本）`,
+    title: `在线登录设备 ${input.legacyCountText}：最近 50 条中活跃的会话`,
     failed: false,
   };
 }
@@ -117,8 +118,8 @@ export function resolveOnlineSessionSummary(input: {
 /**
  * 「登录安全」页签顶部「在线登录设备」值。
  * - 新版后端 READY：全量在线会话数（0 就是 0）
- * - 新版后端 FAILED：读取失败 + 「重试」，不显示旧数
- * - 旧版后端未返回：保留旧数并注明「最近 50 条中状态为 ACTIVE 的会话」
+ * - 新版后端 FAILED：加载失败 + 「重试」，不显示旧数
+ * - 旧版后端未返回：保留旧数并注明「最近 50 条中活跃的会话」
  */
 export function OnlineSessionCountValue({
   status,
@@ -136,7 +137,7 @@ export function OnlineSessionCountValue({
   if (status === "FAILED") {
     return (
       <span className="ud-inline-fail" role="alert">
-        <span className="ud-inline-fail-text">读取失败</span>
+        <span className="ud-inline-fail-text">加载失败</span>
         {onRetry && <InlineRetry onRetry={onRetry} retrying={retrying} aria-label="重试读取在线登录设备数" />}
       </span>
     );
@@ -154,7 +155,7 @@ export function OnlineSessionCountValue({
       <span className={`ud-num ud-n18${legacyZero ? " ud-num-zero" : ""}`}>
         <span className="i">{legacyCountText}</span>
       </span>
-      <span className="ud-legacy-note">最近 50 条中状态为 ACTIVE 的会话</span>
+      <span className="ud-legacy-note">最近 50 条中活跃的会话</span>
     </span>
   );
 }
@@ -208,24 +209,14 @@ export function AcquisitionBlock({
         />
       ) : (
         <div className="ud-acq-grid">
-          <div className="ud-acq-tile">
+          <div className="ud-acq-tile ud-acq-reg">
             <div className="ud-acq-hd">
               <span className="ud-acq-k">注册渠道</span>
             </div>
             <div className="ud-acq-main">{userClientLabel(acquisition.registration?.client)}</div>
-            <div className="ud-acq-sub ud-tn">
-              <span className="ud-acq-em">注册时间</span>
-              {acquisition.registration?.at ? (
-                <span title={formatBusinessTimeFull(acquisition.registration.at, "") || undefined}>
-                  {formatBusinessTimeCompact(acquisition.registration.at, "—")}
-                </span>
-              ) : (
-                <span>—</span>
-              )}
-            </div>
           </div>
 
-          <div className="ud-acq-tile">
+          <div className="ud-acq-tile ud-acq-h5">
             <div className="ud-acq-hd">
               <span className="ud-acq-k">H5 下载点击</span>
               <Explain label="H5 下载点击统计说明" content={h5Explain} side="top" align="start" />
@@ -236,6 +227,8 @@ export function AcquisitionBlock({
               <p className="ud-acq-empty">沙盒账号的点击不计入</p>
             ) : !h5.since ? (
               <p className="ud-acq-empty">尚未开始统计</p>
+            ) : !H5_CLICK_TARGETS.some(([key]) => Boolean(h5[key])) ? (
+              <p className="ud-acq-empty">自 {h5.since} 起 iOS、Android、去官网都没有点击记录</p>
             ) : (
               <div className="ud-acq-clicks">
                 {H5_CLICK_TARGETS.map(([key, label]) => {
@@ -261,11 +254,11 @@ export function AcquisitionBlock({
             )}
           </div>
 
-          <div className="ud-acq-tile">
+          <div className="ud-acq-tile ud-acq-app">
             <div className="ud-acq-hd">
               <span className="ud-acq-k">{appHeading}</span>
               {firstApp?.newInstall === true && (
-                <span className="ud-acq-badge"><StatusTag tone="ok" filled>新安装</StatusTag></span>
+                <span className="rd-tag ud-acq-badge ud-acq-tag" data-tone="neutral" data-filled="">新安装</span>
               )}
             </div>
             {firstApp ? (
@@ -290,120 +283,189 @@ export function AcquisitionBlock({
   );
 }
 
+export type LoginListView = "devices" | "sessions";
+
+const LOGIN_LIST_VIEW_ITEMS: ReadonlyArray<{ value: LoginListView; label: string }> = [
+  { value: "devices", label: "历史登录设备" },
+  { value: "sessions", label: "登录记录" },
+];
+
 /**
- * 「历史登录设备」块：
- * - hidden（接口 403 或后端没有该接口）：整块不显示
- * - loading / error（含「重试」，页签其他部分照常）/ empty（「没有登录设备记录」）
- * - ready：6 列 + 后端分页（默认每页 10 行）
+ * 「登录设备与记录」统一块（DP-67：历史登录设备 / 登录记录二选一切换，一次只露一个列表）：
+ * - 历史登录设备 hidden（接口 403 或后端没有该接口）时不渲染此块，由调用方照原样只渲染登录记录
+ * - 默认显示「历史登录设备」，切到「登录记录」后显示原有的状态筛选、列表、分页、抽屉及读取失败卡（B271 留位）
+ * - 两个列表各自的说明、问号、分页只在自己那一页出现
  */
 export function LoginDevicesBlock({
+  view,
+  onViewChange,
   state,
   onPage,
   onPageSize,
   onRetry,
   retrying,
   loadingPage,
+  refreshing,
+  sessionSub,
+  sessionNote,
+  sessionFilter,
+  sessionBody,
+  sessionFailed,
 }: {
+  view: LoginListView;
+  onViewChange: (view: LoginListView) => void;
   state: LoginDevicesLoadState;
   onPage: (page: number) => void;
   onPageSize: (size: number) => void;
   onRetry: () => void;
   retrying?: boolean;
   loadingPage?: boolean;
+  refreshing?: boolean;
+  sessionSub?: ReactNode;
+  sessionNote?: ReactNode;
+  sessionFilter?: ReactNode;
+  sessionBody: ReactNode;
+  sessionFailed?: boolean;
 }) {
   if (state.status === "hidden") return null;
 
+  const isDevices = view === "devices";
   const failed = state.status === "error";
   const ready = state.status === "ready";
   const page = ready ? state.page : null;
   const zoneLabel = businessZone().label;
 
   return (
-    <section id="hub-login-devices" className="ud-blk ud-span2" aria-busy={state.status === "loading" || loadingPage || undefined}>
+    <section
+      id="hub-login-devices"
+      className="ud-blk ud-span2"
+      aria-busy={isDevices && (state.status === "loading" || loadingPage || refreshing) || undefined}
+    >
       <div className="ud-blk-hd">
-        <h3>历史登录设备</h3>
-        <Explain
-          label="怎样算同一台设备"
-          content="同一个安装标识算一台设备（H5 按浏览器里的标识）；删除 App 重装、清除数据、换浏览器或清除浏览器数据后，会算成新的一台。没有安装标识的老记录按设备名合并。"
-          side="top"
-          align="start"
-        />
-        {!retrying && failed && <StatusTag tone="danger">加载失败</StatusTag>}
-        {ready && page && page.total > 0 && (
-          <span className="ud-blk-sub">共 {fmtNum(page.total)} 台 · 按最近活跃排序</span>
+        <h3>登录设备与记录</h3>
+        {isDevices ? (
+          <>
+            <Explain
+              label="怎样算同一台设备"
+              content="同一个安装标识算一台设备（H5 按浏览器里的标识）；删除 App 重装、清除数据、换浏览器或清除浏览器数据后，会算成新的一台。没有安装标识的老记录按设备名合并。"
+              side="top"
+              align="start"
+            />
+            {!retrying && failed && <StatusTag tone="danger">加载失败</StatusTag>}
+            {ready && page && page.total > 0 && (
+              <span className="ud-blk-sub">按最近活跃排序</span>
+            )}
+          </>
+        ) : (
+          <>
+            {sessionFailed && <StatusTag tone="danger">加载失败</StatusTag>}
+            {!sessionFailed && sessionSub && <span className="ud-blk-sub">{sessionSub}</span>}
+          </>
         )}
       </div>
 
-      {(state.status === "loading" || loadingPage) && (
-        <BlockState state="loading" compact title="正在加载历史登录设备…" />
-      )}
-
-      {failed && (
-        <BlockState
-          state="error"
-          compact
-          retryKey="c1-login-devices"
-          title="历史登录设备加载失败"
-          detail={state.detail ?? "历史登录设备这次没读到，请重试。"}
-          onRetry={onRetry}
-          retrying={retrying}
+      <div className="ud-login-bar">
+        <Segments<LoginListView>
+          label="登录列表切换"
+          value={view}
+          onChange={onViewChange}
+          items={LOGIN_LIST_VIEW_ITEMS}
         />
-      )}
+        {!isDevices && !sessionFailed && sessionFilter && (
+          <div className="ud-login-filter">
+            <span className="ud-blk-sub">状态</span>
+            {sessionFilter}
+          </div>
+        )}
+      </div>
 
-      {ready && page && page.records.length === 0 && (
-        <p className="rd-detail-empty">没有登录设备记录</p>
-      )}
-
-      {ready && page && page.records.length > 0 && (
+      {isDevices ? (
         <>
-          {!loadingPage && <Table label="历史登录设备">
-            <thead>
-              <tr>
-                <Th>设备</Th>
-                <Th>首次登录（{zoneLabel}）</Th>
-                <Th>最近活跃</Th>
-                <Th align="right">登录次数</Th>
-                <Th>最近登录 IP</Th>
-                <Th fit>当前状态</Th>
-              </tr>
-            </thead>
-            <tbody>
-              {page.records.map((row, index) => {
-                const deviceLabel = formatLoginDeviceLabel(row);
-                const fullDeviceTitle = row.mergedByName ? `${deviceLabel} · 按设备名合并` : deviceLabel;
-                return (
-                  <Tr key={`${row.deviceKey || "dev"}-${index}`}>
-                    <Td>
-                      <span className="ud-dev-cell" title={fullDeviceTitle}>
-                        <span className="ud-dev-name">{deviceLabel}</span>
-                        {row.mergedByName && <span className="ud-dev-meta">按设备名合并</span>}
-                      </span>
-                    </Td>
-                    <Td><Cell num main={<ListTime value={row.firstLoginAt} />} /></Td>
-                    <Td><Cell num main={<ListTime value={row.lastActiveAt} />} /></Td>
-                    <Td align="right">
-                      <span className="ud-login-cnt ud-tn">
-                        <span>{fmtNum(row.loginCount)}</span>
-                        {row.loginCountIncludesLegacy && <span className="ud-dev-meta">含早期记录</span>}
-                      </span>
-                    </Td>
-                    <Td><Cell mono main={cleanText(row.lastIpMasked) || "—"} /></Td>
-                    <Td fit><LoginDeviceStatusCell status={row.status} /></Td>
-                  </Tr>
-                );
-              })}
-            </tbody>
-          </Table>}
-          <Pager
-            label="历史登录设备"
-            total={page.total}
-            page={page.pageNum}
-            pageSize={page.pageSize}
-            sizes={LOGIN_DEVICE_PAGE_SIZES}
-            loading={Boolean(loadingPage)}
-            onPage={onPage}
-            onPageSize={onPageSize}
-          />
+          {(state.status === "loading" || loadingPage) && (
+            <BlockState state="loading" compact title="正在加载历史登录设备…" />
+          )}
+
+          {failed && (
+            <BlockState
+              state="error"
+              compact
+              retryKey="c1-login-devices"
+              title="历史登录设备加载失败"
+              detail={state.detail ?? "历史登录设备这次没读到，请重试。"}
+              onRetry={onRetry}
+              retrying={retrying}
+            />
+          )}
+
+          {ready && page && page.records.length === 0 && (
+            <BlockState
+              state="empty"
+              compact
+              title="暂无登录设备记录"
+              detail="用户在 App 或 H5 登录后会出现在这里"
+            />
+          )}
+
+          {ready && page && page.records.length > 0 && (
+            <>
+              {!loadingPage && (
+                <Table label="历史登录设备" className="ud-dev-table">
+                  <thead>
+                    <tr>
+                      <Th sticky="start">设备</Th>
+                      <Th>首次登录（{zoneLabel}）</Th>
+                      <Th>最近活跃</Th>
+                      <Th align="right">登录次数</Th>
+                      <Th>最近登录 IP</Th>
+                      <Th fit>当前状态</Th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {page.records.map((row, index) => {
+                      const deviceLabel = formatLoginDeviceLabel(row);
+                      return (
+                        <Tr key={`${row.deviceKey || "dev"}-${index}`}>
+                          <Td sticky="start">
+                            <Cell
+                              main={<span className="ud-dev-name" aria-label={deviceLabel}>{deviceLabel}</span>}
+                              sub={row.mergedByName ? "按设备名合并" : undefined}
+                              title={deviceLabel}
+                            />
+                          </Td>
+                          <Td><Cell num main={<ListTime value={row.firstLoginAt} />} /></Td>
+                          <Td><Cell num main={<ListTime value={row.lastActiveAt} />} /></Td>
+                          <Td align="right">
+                            <Cell
+                              num
+                              main={fmtNum(row.loginCount)}
+                              sub={row.loginCountIncludesLegacy ? "含早期记录" : undefined}
+                            />
+                          </Td>
+                          <Td><Cell mono main={cleanText(row.lastIpMasked) || "—"} /></Td>
+                          <Td fit><LoginDeviceStatusCell status={row.status} /></Td>
+                        </Tr>
+                      );
+                    })}
+                  </tbody>
+                </Table>
+              )}
+              <Pager
+                label="历史登录设备"
+                total={page.total}
+                page={page.pageNum}
+                pageSize={page.pageSize}
+                sizes={LOGIN_DEVICE_PAGE_SIZES}
+                loading={loadingPage || refreshing}
+                onPage={onPage}
+                onPageSize={onPageSize}
+              />
+            </>
+          )}
+        </>
+      ) : (
+        <>
+          {sessionBody}
+          {!sessionFailed && sessionNote && <p className="ud-note">{sessionNote}</p>}
         </>
       )}
     </section>

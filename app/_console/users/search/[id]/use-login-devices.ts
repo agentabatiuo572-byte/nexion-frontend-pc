@@ -37,11 +37,12 @@ export function changeLoginDevicesPage(pageNum: number, pageSize: number) {
   window.history.replaceState(null, "", url);
 }
 
-export function useLoginDevices({ scope, userKey, pageNum, pageSize, onOutOfScope }: {
+export function useLoginDevices({ scope, userKey, pageNum, pageSize, reloadTick, onOutOfScope }: {
   scope: string | null;
   userKey: string;
   pageNum: number;
   pageSize: number;
+  reloadTick: number;
   onOutOfScope: () => void;
 }) {
   const [attempt, setAttempt] = useState(0);
@@ -50,9 +51,10 @@ export function useLoginDevices({ scope, userKey, pageNum, pageSize, onOutOfScop
     pageNum: number;
     pageSize: number;
     attempt: number;
+    reloadTick: number;
     state: LoginDevicesLoadState;
   } | null>(null);
-  const requestKey = scope === null ? null : `${scope}|${pageNum}|${pageSize}|${attempt}`;
+  const requestKey = scope === null ? null : `${scope}|${pageNum}|${pageSize}|${attempt}|${reloadTick}`;
   const currentRequest = useRef(requestKey);
   currentRequest.current = requestKey;
 
@@ -60,7 +62,7 @@ export function useLoginDevices({ scope, userKey, pageNum, pageSize, onOutOfScop
     if (scope === null) return;
     const controller = new AbortController();
     const active = () => currentRequest.current === requestKey && !controller.signal.aborted;
-    const finish = (state: LoginDevicesLoadState) => setResult({ scope, pageNum, pageSize, attempt, state });
+    const finish = (state: LoginDevicesLoadState) => setResult({ scope, pageNum, pageSize, attempt, reloadTick, state });
     void fetchUserLoginDevices(userKey, { pageNum, pageSize }, controller.signal).then((read) => {
       if (!active()) return;
       if (read.kind !== "ready") {
@@ -76,16 +78,16 @@ export function useLoginDevices({ scope, userKey, pageNum, pageSize, onOutOfScop
       else finish({ status: "error", detail: displayAdminReadError(error) });
     });
     return () => controller.abort();
-  }, [scope, userKey, pageNum, pageSize, attempt, requestKey, onOutOfScope]);
+  }, [scope, userKey, pageNum, pageSize, attempt, reloadTick, requestKey, onOutOfScope]);
 
   const previous = result?.scope === scope ? result : null;
   const samePage = previous?.pageNum === pageNum && previous.pageSize === pageSize;
-  const settled = samePage && previous.attempt === attempt;
-  const retrying = samePage && !settled && previous.state.status === "error";
+  const refreshing = samePage && (previous.attempt !== attempt || previous.reloadTick !== reloadTick);
+  const retrying = refreshing && previous.state.status === "error";
   const priorPage = previous?.state.status === "ready" ? previous.state.page : null;
-  const loadingPage = !settled && priorPage !== null && priorPage.total > 0;
+  const loadingPage = !samePage && priorPage !== null && priorPage.total > 0;
   let state: LoginDevicesLoadState = { status: scope === null ? "hidden" : "loading" };
-  if (settled || retrying) state = previous.state;
+  if (samePage) state = previous.state;
   else if (loadingPage) state = { status: "ready", page: { ...priorPage, pageNum, pageSize } };
-  return { state, retrying, loadingPage, retry: () => setAttempt((value) => value + 1) };
+  return { state, retrying, loadingPage, refreshing, retry: () => setAttempt((value) => value + 1) };
 }

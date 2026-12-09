@@ -83,6 +83,7 @@ import {
   SessionStatusCell,
   formatSessionClient,
   resolveOnlineSessionSummary,
+  type LoginListView,
 } from "./login-security-sections";
 import { changeLoginDevicesPage, loginDevicesPagination, setLoginDevicesPagination, useLoginDevices } from "./use-login-devices";
 import { RecoveryPanel, SETTLED_REJECTED, receiptExplain, receiptFact, receiptRejected, recoveryTitle, type RecoveryItem } from "@/app/components/domain-views/recovery-panel";
@@ -276,6 +277,14 @@ function asArray<T extends JsonRecord = JsonRecord>(value: unknown): T[] {
   return Array.isArray(value)
     ? value.filter((row): row is T => !!row && typeof row === "object" && !Array.isArray(row))
     : [];
+}
+
+function replaceLoginSecurityFields<T extends JsonRecord>(current: T, fields: JsonRecord): T {
+  const updated = Object.assign({}, current, fields);
+  for (const field of Object.keys(fields)) {
+    if (fields[field] === undefined) delete updated[field];
+  }
+  return updated;
 }
 
 function numberLabel(value: unknown) {
@@ -566,7 +575,7 @@ const pspRevokeText = (value: unknown) => { const code = asText(value, "").trim(
 const revokeUnfinished = (method: UserPaymentMethod) => method.status !== "BOUND" && !!method.pspRevokeStatus && !/^(revoked|confirmed|success|succeeded|done|completed)$/i.test(method.pspRevokeStatus);
 
 /** width 是这一列占表格的比例，列多、内容短的表给，空白不挤到一列后面（rubric 31）。time 是时间列：一张表的第一个时间列列头写时区，每块只写一次，跟业务时区（TX-25）。 */
-interface Column { label: string; align?: "right"; end?: boolean; width?: string; time?: boolean; cell: (row: JsonRecord) => ReactNode }
+interface Column { label: string; align?: "right"; end?: boolean; width?: string; time?: boolean; explain?: string; cell: (row: JsonRecord) => ReactNode }
 
 const statusCell = (table: Record<string, readonly [string, "ok" | "warn" | "danger" | "progress" | "done"]>, value: string, unknown: string) => {
   const hit = table[value];
@@ -606,7 +615,7 @@ const SESSION_COLUMNS: Column[] = [
   { label: "客户端", cell: (row) => <Cell main={formatSessionClient(row.client, row.model)} /> },
   { label: "IP", cell: (row) => <Cell mono main={asText(row.clientIpMasked)} /> },
   { label: "状态", cell: sessionStatusCell },
-  { label: "登录时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.issuedAt} />} /> },
+  { label: "签发时间", time: true, explain: "令牌续期也会新增一条记录；用户最近一次登录见资料卡「最近登录」", cell: (row) => <Cell num main={<ListTime value={row.issuedAt} />} /> },
   { label: "过期时间", time: true, cell: (row) => <Cell num main={<ListTime value={row.expiresAt} />} /> },
 ];
 const DEPOSIT_COLUMNS: Column[] = [
@@ -679,7 +688,7 @@ const LATEST_DEPOSIT_RECORD = { title: "最近一笔入金", sub: (row: JsonReco
 ] as const };
 const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => ReactNode; facts: (row: JsonRecord) => readonly (readonly [string, ReactNode])[] }> = {
   session: { title: "登录记录", sub: (row) => platformSessionDeviceText(asText(row.deviceName)), facts: (row) => [
-    ["客户端", formatSessionClient(row.client, row.model)], ["状态", sessionStatusCell(row)], ["IP", asText(row.clientIpMasked)], ["登录时间", detailTime(row.issuedAt)], ["过期时间", detailTime(row.expiresAt)],
+    ["客户端", formatSessionClient(row.client, row.model)], ["状态", sessionStatusCell(row)], ["IP", asText(row.clientIpMasked)], ["签发时间", detailTime(row.issuedAt)], ["过期时间", detailTime(row.expiresAt)],
   ] },
   payment: { title: "支付方式", sub: (row) => `${asText(row.brand)} ···· ${asText(row.last4)}`, facts: (row) => [
     ["状态", paymentTag(row)], ["提供商", asText(row.provider)], ["有效期", asText(row.expiryLabel, "无")],
@@ -758,7 +767,12 @@ function RecordTable({ label, rows, columns, empty = "暂无记录", selected, o
   return (
     <Table label={label}>
       {columns.some((column) => column.width) && <colgroup>{columns.map((column) => <col key={column.label} style={column.width ? { width: column.width } : undefined} />)}</colgroup>}
-      <thead><tr>{columns.map((column, index) => <Th key={column.label} align={column.align} sticky={column.end ? "end" : undefined} fit={index === last}>{index === timeColumn ? `${column.label}（${businessZone().label}）` : column.label}</Th>)}</tr></thead>
+      <thead><tr>{columns.map((column, index) => (
+        <Th key={column.label} align={column.align} sticky={column.end ? "end" : undefined} fit={index === last}>
+          {index === timeColumn ? `${column.label}（${businessZone().label}）` : column.label}
+          {column.explain && <Explain label={`${column.label}说明`} content={column.explain} side="top" align="start" />}
+        </Th>
+      ))}</tr></thead>
       <tbody>
         {rows.map((row, index) => (
           <Tr key={`${asText(row.id ?? row.bizNo ?? row.orderNo ?? row.depositNo ?? row.withdrawalNo ?? row.instanceNo, "row")}-${index}`} selected={selected === index} onOpen={() => onOpen(index)}>
@@ -969,6 +983,8 @@ export default function UserDetailPage() {
   const [paymentPage, setPaymentPage] = useState(1);
   const [sessionPage, setSessionPage] = useState(1);
   const [sessionStatusFilter, setSessionStatusFilter] = useState<SessionStatusFilter>("ALL");
+  const [loginListChoice, setLoginListChoice] = useState<{ key: string; view: LoginListView }>({ key: "", view: "devices" });
+  const loginListView: LoginListView = loginListChoice.key === readKey ? loginListChoice.view : "devices";
   const { pageNum: loginDevicesPage, pageSize: loginDevicesPageSize } = loginDevicesPagination(searchParams);
   const [earningsPage, setEarningsPage] = useState(1);
   const [earningsPageSize, setEarningsPageSize] = useState(20);
@@ -1039,7 +1055,7 @@ export default function UserDetailPage() {
     setError(message);
     setLoading(false);
   }, [readKey, stopReferralRetry, stopLoginSecurityRetry]);
-  const denyLoginDevicesRead = useCallback(() => denyRead(USER_READ_DENIED), [denyRead]);
+  const denyLoginDevicesRead = useCallback(() => denyRead(supportScope ? CUSTOMER_READ_DENIED : USER_READ_DENIED), [denyRead, supportScope]);
   const readProfile = useCallback((signal?: AbortSignal) => supportScope
     ? fetchSupportCustomerFullProfile(userKey, signal)
     : fetchUser360(userKey, signal), [supportScope, userKey]);
@@ -1115,10 +1131,18 @@ export default function UserDetailPage() {
     try {
       const next = await readProfile(controller.signal);
       if (!active()) return;
-      setRecord(null);
-      setDetail(next);
-      setReadAt(Date.now());
-      setReferralError(null);
+      setRecord((current) => current?.kind === "session" ? null : current);
+      setDetail((current) => current && replaceLoginSecurityFields(current, {
+        sessions: next.sessions,
+        sessionsStatus: next.sessionsStatus,
+        acquisitionStatus: next.acquisitionStatus,
+        acquisition: next.acquisition,
+        summary: replaceLoginSecurityFields(current.summary ?? {}, {
+          activeSessionCount: next.summary?.activeSessionCount,
+          onlineSessionCount: next.summary?.onlineSessionCount,
+          onlineSessionCountStatus: next.summary?.onlineSessionCountStatus,
+        }),
+      }));
     } catch (error) {
       if (!active()) return;
       const message = denialMessage(error);
@@ -1292,10 +1316,11 @@ export default function UserDetailPage() {
   const canReadSessions = detailKey === readKey && Array.isArray(detail?.sessions);
   const sessions = useMemo(() => asArray(detail?.sessions), [detail?.sessions]);
   const loginDevices = useLoginDevices({
-    scope: canReadSessions && !supportScope ? readKey : null,
+    scope: canReadSessions ? readKey : null,
     userKey,
     pageNum: loginDevicesPage,
     pageSize: loginDevicesPageSize,
+    reloadTick,
     onOutOfScope: denyLoginDevicesRead,
   });
   // 后端下发最近最多 50 条会话样本（含 REVOKED）。默认只渲染最近一页，筛选或换用户回第 1 页。
@@ -1304,9 +1329,11 @@ export default function UserDetailPage() {
     return sessions.filter((row) => asText(row.status, "").toUpperCase() === sessionStatusFilter);
   }, [sessionStatusFilter, sessions]);
   const sessionPageCount = Math.max(1, Math.ceil(filteredSessions.length / C1_SESSION_PAGE_SIZE));
+  // 会话重读后条数变少时，页码收回到现有末页（ST-13），表体和分页用同一个页码。
+  const currentSessionPage = Math.min(sessionPage, sessionPageCount);
   const visibleSessions = useMemo(
-    () => filteredSessions.slice((sessionPage - 1) * C1_SESSION_PAGE_SIZE, sessionPage * C1_SESSION_PAGE_SIZE),
-    [filteredSessions, sessionPage],
+    () => filteredSessions.slice((currentSessionPage - 1) * C1_SESSION_PAGE_SIZE, currentSessionPage * C1_SESSION_PAGE_SIZE),
+    [filteredSessions, currentSessionPage],
   );
   useEffect(() => { setSessionPage(1); }, [sessionStatusFilter, userKey]);
   const earningsRecords = useMemo(() => asArray(detail?.earnings?.records), [detail?.earnings?.records]);
@@ -1858,7 +1885,7 @@ export default function UserDetailPage() {
   // 去处理的页面从这里来，要回到同一个页签，本页的返回地址跟着（SPM-03）。
   const selfQuery = new URLSearchParams({ returnTo });
   if (activeTab) selfQuery.set("tab", activeTab);
-  if (canReadSessions && !supportScope) setLoginDevicesPagination(selfQuery, loginDevicesPage, loginDevicesPageSize);
+  if (canReadSessions) setLoginDevicesPagination(selfQuery, loginDevicesPage, loginDevicesPageSize);
   const selfHref = `${pathname ?? ""}?${selfQuery}`;
   // 去 C2 的入口对机器人不可用（PRD §6.5）。
   const c2Link = canReadC2 && !supportScope && !isRobot
@@ -2078,10 +2105,24 @@ export default function UserDetailPage() {
 
   const paymentCount = paymentError || paymentRereading ? null : paymentMethods?.total ?? null;
   const joined = (items: unknown[]) => items.filter(Boolean).join(" · ");
+  const securityRisk = joined([
+    summary.locked === true && "账号已锁定",
+    paymentSecurity.state === "exception" && "支付密码有异常",
+    paymentSecurity.pending && "支付密码解除结果未知",
+    unfinishedRevokes.length > 0 && `${unfinishedRevokes.length} 张卡仍可能被扣款`,
+  ]);
   const securityText = securityFailed
-    ? joined([onlineCountFailed && onlineSummary.text, securityUnread && "账号锁定和两步验证暂时无法确认", sessionsFailed && "登录记录加载失败", paymentSecurity.state === "failed" && "支付安全暂时无法确认", paymentFailed && "支付方式加载失败", !paymentError && revokeFailed && "撤销状态加载失败"])
+    ? joined([
+      securityUnread && "账号锁定和两步验证暂时无法确认",
+      sessionsFailed && "登录记录加载失败",
+      paymentSecurity.state === "failed" && "支付安全暂时无法确认",
+      paymentFailed && "支付方式加载失败",
+      !paymentError && revokeFailed && "撤销状态加载失败",
+      onlineCountFailed && securityRisk,
+      onlineCountFailed && onlineSummary.text,
+    ])
     : securityAlert
-      ? joined([summary.locked === true && "账号已锁定", paymentSecurity.state === "exception" && "支付密码有异常", paymentSecurity.pending && "支付密码解除结果未知", unfinishedRevokes.length > 0 && `${unfinishedRevokes.length} 张卡仍可能被扣款`])
+      ? securityRisk
       : joined([
         detail.sessions && onlineSummary.text,
         // 客服范围看不到两步验证时不写成「关闭」（F04）。
@@ -2164,22 +2205,35 @@ export default function UserDetailPage() {
   const showAcquisitionBlock = acquisitionStatus !== undefined;
   const showLoginDevicesBlock = loginDevices.state.status !== "hidden";
   const hasNewLoginSecurityBlocks = showAcquisitionBlock || showLoginDevicesBlock;
+  const selectLoginListView = (view: LoginListView) => {
+    setLoginListChoice({ key: readKey, view });
+    if (view !== "sessions" && record?.kind === "session") setRecord(null);
+  };
+  const sessionFilterControl = (
+    <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
+  );
   // 登录记录没读到（后端 sessionsStatus=FAILED，B271）：写读取失败，不画「暂无登录记录」（ST-34）。
-  const sessionListContent = sessionsFailed ? (
+  const sessionRecordsBody = sessionsFailed ? (
     <BlockState state="error" compact retryKey="c1-login-sessions" title="登录记录加载失败"
       detail="最近的登录记录这次没读到，不是没有登录记录。"
       onRetry={() => void load()} retrying={loading} retryLabel="重试" />
   ) : (
     <>
-      <Segments<SessionStatusFilter> label="登录状态筛选" value={sessionStatusFilter} onChange={setSessionStatusFilter} items={C1_SESSION_STATUS_FILTERS.map(([value, label]) => ({ value, label }))} />
       <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
-      {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={sessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
+      {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={currentSessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
+    </>
+  );
+  const sessionListContent = (
+    <>
+      {!sessionsFailed && sessionFilterControl}
+      {sessionRecordsBody}
     </>
   );
   const sessionSub = sessionsFailed || filteredSessions.length > C1_SESSION_PAGE_SIZE ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`;
   const sessionNote = "这是最近最多 50 条样本，不是全部历史，没有记录不能证明没登录过。";
-  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean; retryOnline?: boolean }[] = [
-    ...(securityPresent ? [{ id: "security" as const, label: "安全", desc: "登录、支付安全和支付方式", sum: securityText || "登录、支付安全和支付方式", icon: ShieldCheck, tone: "users" as const, failed: securityFailed, alert: securityAlert, retryOnline: onlineCountFailed }] : []),
+  const securitySumTitle = !securityFailed && !securityAlert && detail.sessions ? onlineSummary.title : undefined;
+  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: string; sumTitle?: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean; retryOnline?: boolean }[] = [
+    ...(securityPresent ? [{ id: "security" as const, label: "安全", desc: "登录、支付安全和支付方式", sum: securityText || "登录、支付安全和支付方式", sumTitle: securitySumTitle, icon: ShieldCheck, tone: "users" as const, failed: securityFailed, alert: securityAlert, retryOnline: onlineCountFailed }] : []),
     ...(fundsPresent ? [{ id: "funds" as const, label: "资金", desc: "充值、提现、兑换和账户状态", sum: fundsText || "充值、提现、兑换和账户状态", icon: Wallet, tone: "money" as const, failed: fundsFailed, alert: fundsAlert }] : []),
     ...(devicesPresent ? [{ id: "devices" as const, label: "设备与收益", desc: "设备、回收和置换、收益", sum: devicesText || "设备、回收和置换、收益", icon: Cpu, tone: "devices" as const, failed: devicesFailed, alert: devicesAlert }] : []),
     ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamText || "推荐团队和互动参与", icon: Network, tone: "users" as const, failed: referralSourceFailed && !referralRetrying || failedSection(detail?.engagement, detail?.vrank), alert: countsAlert }] : []),
@@ -2505,11 +2559,12 @@ export default function UserDetailPage() {
                   <div key={tab.id} className="ud-tab-slot">
                     <button type="button" role="tab" id={`ud-tab-${tab.id}`} aria-controls={`ud-tp-${tab.id}`}
                       aria-selected={selected} tabIndex={selected ? 0 : -1} data-alert={tab.failed ? "danger" : tab.alert ? "warn" : undefined}
+                      title={!selected ? tab.sumTitle : undefined}
                       onClick={() => selectTab(tab.id)}>
                       <IconTile tone={tab.tone} icon={tab.icon} size={22} />
                       <span className="ud-tb-tx">
                         <b>{tab.label}</b>
-                        {selected ? <small className="ud-tb-desc">{tab.desc}</small> : <small className="ud-tb-sum">{tab.sum}</small>}
+                        {selected ? <small className="ud-tb-desc">{tab.desc}</small> : <small className="ud-tb-sum" title={tab.sumTitle}>{tab.sum}</small>}
                       </span>
                     </button>
                     {showTabRetry && (
@@ -2550,15 +2605,24 @@ export default function UserDetailPage() {
                       {!hasNewLoginSecurityBlocks && sessionListContent}
                     </Block>
                     <AcquisitionBlock status={acquisitionStatus} acquisition={acquisitionData} onRetry={() => void retryLoginSecurity()} retrying={loading || loginSecurityRetrying} />
-                    <LoginDevicesBlock
-                      state={loginDevices.state}
-                      onPage={(page) => changeLoginDevicesPage(page, loginDevicesPageSize)}
-                      onPageSize={(size) => changeLoginDevicesPage(1, size)}
-                      onRetry={loginDevices.retry}
-                      retrying={loginDevices.retrying}
-                      loadingPage={loginDevices.loadingPage}
-                    />
-                    {hasNewLoginSecurityBlocks && (
+                    {showLoginDevicesBlock ? (
+                      <LoginDevicesBlock
+                        view={loginListView}
+                        onViewChange={selectLoginListView}
+                        state={loginDevices.state}
+                        onPage={(page) => changeLoginDevicesPage(page, loginDevicesPageSize)}
+                        onPageSize={(size) => changeLoginDevicesPage(1, size)}
+                        onRetry={loginDevices.retry}
+                        retrying={loginDevices.retrying}
+                        loadingPage={loginDevices.loadingPage}
+                        refreshing={loginDevices.refreshing}
+                        sessionSub={sessionSub}
+                        sessionNote={sessionNote}
+                        sessionFilter={sessionFilterControl}
+                        sessionBody={sessionRecordsBody}
+                        sessionFailed={sessionsFailed}
+                      />
+                    ) : showAcquisitionBlock && (
                       <Block span2 title="登录记录" section={{ sourceStatus: "READY" }} sub={sessionSub} note={sessionNote}>
                         {sessionListContent}
                       </Block>
