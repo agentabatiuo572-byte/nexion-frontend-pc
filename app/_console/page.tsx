@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * 今日概览（首页 /）。「今天」面板：结论句是头，下面是要处理的事和资金安全；再下面是经营数据；其余收进 5 行带结论的折叠摘要。
+ * 今日概览（首页 /）。「今天」面板：结论句是头，下面是要处理的事和资金安全；再下面是经营数据；其余五块为常开卡片。
  * 一屏只有一条结论横幅（VS-23）：资金告警把可覆盖天数和建议并进这一句，不再另起一条。
  * 所有运营角色都能进，每块看自己的读权限，没有权限的块不出现、不发请求（重构说明 5.7）。
  * 每块各自加载、各自报错，一块失败不挡别的块（5.6）。业务处理跳业务页；资金快照导出先登记理由再下载。
@@ -15,13 +15,13 @@ import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
 import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
-import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks } from "@/lib/admin/b0-access";
+import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, showsB0Flow } from "@/lib/admin/b0-access";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
-import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0PromotionUnfulfilled, fetchB0ReferralPending } from "@/lib/admin/b0-client";
+import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0Kpis, fetchB0PromotionUnfulfilled, fetchB0Redemption, fetchB0ReferralPending } from "@/lib/admin/b0-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { fetchB2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import { fetchB2Reserve } from "@/lib/admin/b2-client";
-import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessClock, businessReadClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { DAILY_REPORT_PATH, fetchHomeYesterday } from "@/lib/admin/daily-report-client";
 import { fetchD1TopupOverview, fetchD2Withdrawals } from "@/lib/admin/d-client";
 import { supportClient } from "@/lib/admin/m-support-client";
@@ -29,7 +29,7 @@ import { PERSONAL_TODO_HOME, SUPPORT_TODO_HOME } from "@/lib/admin/support-todo-
 import { opsAlertHref, refreshJ1DutyAlerts, useJ1DutyAlerts } from "@/lib/admin/ops-dashboard-client";
 import { B5_FROM_HOME, B5_PATH } from "@/lib/admin/risk-feed";
 import { riskCategoryRows, riskCategoryTitle } from "./overview/risk-radar/categories";
-import { fmtAmount, fmtNum } from "@/lib/format";
+import { fmtNum } from "@/lib/format";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { getB0PageGuide } from "@/lib/admin/page-guides";
 import { useReach } from "@/lib/nav/use-reach";
@@ -40,9 +40,9 @@ import { toast } from "@/lib/store/ui";
 import { shownBusinessPeriod, usePeriodChoice } from "./command-center/period";
 import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard } from "./command-center/home";
 import { homeBusinessData } from "./command-center/home-business-data";
-import { HomeHeaderMeta } from "./command-center/home-header";
+import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "./command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "./command-center/home-links";
-import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, useFoldChoices } from "./command-center/folds";
+import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold } from "./command-center/folds";
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
@@ -111,6 +111,8 @@ export default function CommandCenter() {
   const referralRewards = useBlock(fetchB0ReferralPending, blocks.referralRewards, refreshKey);
   const promotionRewards = useBlock(fetchB0PromotionUnfulfilled, blocks.promotionRewards, refreshKey);
   const topup = useBlock(fetchD1TopupOverview, blocks.topup, refreshKey);
+  const redemption = useBlock(fetchB0Redemption, blocks.redemption, refreshKey, true);
+  const kpis = useBlock(fetchB0Kpis, blocks.kpi, refreshKey, true);
   const approvals = useBlock(fetchA2Overview, canReadApprovals, refreshKey);
   // 待审核按提现读权读：提现审核页可达时写在待处理，不可达时写在提现卡上，都要有这个数。
   const reviewPending = useBlock(countReviewPending, blocks.withdrawals, refreshKey);
@@ -119,6 +121,8 @@ export default function CommandCenter() {
   // 有 M 读权限但没有客服读取范围的账号，接口回 403，这一行不出现，不算读取失败。
   const canReadSupportTodo = blocks.support;
   const supportTodo = useBlock(countSupportTodo, canReadSupportTodo, refreshKey, true);
+  const supportPolling = canReadSupportTodo && !supportTodo.denied;
+  const polling = { supportPolling, j1Polling: canReadJ1 };
   const j1 = useJ1DutyAlerts(canReadJ1);
   // 点「刷新」后紧急开关重读完之前，结论句不写待办件数（轮询时不算，免得每 30 秒闪一次）。
   const [j1Refreshing, setJ1Refreshing] = useState(false);
@@ -126,10 +130,10 @@ export default function CommandCenter() {
   // 客服待办和紧急开关告警每 30 秒更新（5.3）；紧急开关的轮询在 useJ1DutyAlerts 里。
   const reloadSupport = supportTodo.reload;
   useEffect(() => {
-    if (!canReadSupportTodo || supportTodo.denied) return undefined;
+    if (!supportPolling) return undefined;
     const timer = window.setInterval(reloadSupport, 30_000);
     return () => window.clearInterval(timer);
-  }, [canReadSupportTodo, reloadSupport, supportTodo.denied]);
+  }, [supportPolling, reloadSupport]);
 
   const { ledger, liquidity, rhythm, riskRadar, warnings, alerts } = bDomain;
   // 刷新失败时不用旧的资金数据下结论（T05 第 4 条）。
@@ -204,7 +208,7 @@ export default function CommandCenter() {
   const pendingReads = [
     ...(canReadApprovals ? [approvals] : []),
     ...(withdrawHref ? [orphaned, reviewPending] : []),
-    ...(canReadSupportTodo && !supportTodo.denied ? [supportTodo] : []),
+    ...(supportPolling ? [supportTodo] : []),
     ...(blocks.devices ? [devices] : []),
     ...(canReadRiskFeed ? [pendingRisk] : []),
     ...(canShowBankReview ? [topup] : []),
@@ -220,15 +224,17 @@ export default function CommandCenter() {
     || (canReadJ1 && (j1Refreshing || Boolean(j1.error))) || (canConfirmCoverage && (bDomain.loading || Boolean(bDomain.error)));
 
   const businessBlocks = [business, devices, exchangeQueue, referralRewards, promotionRewards];
-  const firstScreenLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
-    || topup.loading || businessBlocks.some((block) => block.loading) || pendingLoading;
+  const pageLoading = bDomain.loading || reserve.loading || flows.loading || systemProcessing.loading
+    || topup.loading || businessBlocks.some((block) => block.loading) || pendingLoading
+    || yesterday.loading || kpis.loading || redemption.loading;
   const statusLoading = (bDomain.loading && !bDomain.hasData) || pendingLoading
     || [reserve, flows, topup, systemProcessing, ...businessBlocks].some(firstLoad);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 页头时间只在至少一块读到数据时写；全部没读到时只留「刷新」（ST-31）。
-  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday].some((block) => block.data !== null);
-  useEffect(() => { if (!firstScreenLoading) setReadAt(anyRead ? Date.now() : null); }, [firstScreenLoading, anyRead]);
+  const anyRead = bDomain.hasData || [reserve, flows, topup, systemProcessing, ...businessBlocks, approvals, reviewPending, orphaned, supportTodo, pendingRisk, yesterday, kpis, redemption].some((block) => block.data !== null);
+  useEffect(() => { if (!pageLoading) setReadAt(anyRead ? Date.now() : null); }, [pageLoading, anyRead]);
   const clock = readAt === null ? null : businessClock(readAt);
+  const fundClock = bDomain.readAt === null ? null : businessClock(Date.parse(bDomain.readAt));
   const refresh = () => {
     setRefreshKey((key) => key + 1);
     if (blocks.fund) void bDomain.reload();
@@ -239,32 +245,22 @@ export default function CommandCenter() {
     }
   };
 
-  const folds = useFoldChoices(session?.adminId);
   const pressure = pressureLevel(fundReady ? ledger : null, fundReady ? riskRadar : null);
-  // 读取失败由结论句说一次，折叠不再上色展开（VS-107）；风险真的到线才默认展开。
+  // 读取失败由结论句和卡内各自说，异常边只在数据就绪且真的到线/有关停时上色（VS-107）。
   const riskAlert = (fundReady && availableGates(riskRadar).some((gate) => !gate.on)) || pressure.worst !== "ok";
   const fundAlert = level !== "ok";
 
   const foldsRef = useRef<HTMLDivElement>(null);
-  const openFold = (fold: string, anchor: string) => {
-    folds.setOpen(fold, true);
-    window.setTimeout(() => foldsRef.current?.querySelector(`[data-fold="${anchor}"]`)?.scrollIntoView({ block: "nearest", behavior: "smooth" }), 0);
+  const scrollToRisk = () => {
+    foldsRef.current?.querySelector('[data-fold="risk"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
   };
 
   // 没有到期时后端给占位值 999，不能直接显示；有到期时天数可以比 999 大。
   const noDue = water?.dailyAverageDueUsdt === 0;
-  const coverDays = water ? Math.floor(water.reserveCoverDays) : 0;
   const days = !water ? null : noDue ? "未来 7 天没有到期" : `可覆盖 ${coverDaysText(water.reserveCoverDays)}`;
   // 等级词和资金储备页一致：正常、预警、危险；跌破红线、警戒是覆盖率给的。
   const fundWord = belowRedline ? "跌破红线" : water?.tier === "DANGER" ? "危险" : water?.tier === "WARNING" ? "预警" : belowHealthy ? "警戒" : "正常";
   const fundText = `资金安全：${fundWord}${days ? `，${days}` : ""}`;
-  const fundExplain = (
-    <>
-      取两样里更差的：覆盖率（储备 ÷ 应付款）和可覆盖天数（储备 ÷ 未来 7 天日均到期金额）。
-      {water && !noDue && ` 现在日均到期 ${fmtAmount(water.dailyAverageDueUsdt)} USDT，可覆盖 ${fmtNum(coverDays)} 天；天数大是因为近期要付的钱少。`}
-      {clock && ` 数据时间 ${clock}。`}
-    </>
-  );
   const advice = water && water.tier !== "NORMAL" && water.tier !== "WATCH" ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
   const sentence = statusSentence({
     belowRedline,
@@ -296,8 +292,11 @@ export default function CommandCenter() {
     ],
     loading: statusLoading,
   });
+  const retryBDomain = () => {
+    if (bDomain.error) void bDomain.reload(false);
+  };
   const retryFund = () => {
-    if (bDomain.error) void bDomain.reload();
+    retryBDomain();
     if (reserve.error) reserve.reload();
   };
   // 结论句只给一个对应的入口。
@@ -308,7 +307,7 @@ export default function CommandCenter() {
     : sentence.aboutFund && reach(RESERVE_PAGE)
       ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={RESERVE_PAGE} prefetch={false}><span className="rd-btn-face">查看资金与应付款总览 →</span></Link>
       : sentence.aboutRisk
-        ? <Button onClick={() => openFold("risk", "risk")}>查看风险与开关</Button>
+        ? <Button onClick={scrollToRisk}>查看风险与开关</Button>
         : sentence.aboutRiskFeed
           ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_FROM_HOME} prefetch={false}><span className="rd-btn-face">查看风险提醒 →</span></Link>
           : undefined;
@@ -325,7 +324,7 @@ export default function CommandCenter() {
   ) : reserve.error ? (
     <HomeFund failed text={<>{fundText} · 可覆盖天数读取失败 · <InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserve.reload} /></>} />
   ) : fundReady ? (
-    <HomeFund text={fundText} explain={<>{fundExplain} 展开下面的「资金明细」看数。</>} />
+    <HomeFund text={fundText} explain={<HomeFundExplain water={water} fundClock={fundClock} reserveClock={reserve.data ? businessReadClock(reserve.data.asOf) : null} />} />
   ) : (
     <HomeFund text="正在加载资金安全…" />
   );
@@ -363,15 +362,27 @@ export default function CommandCenter() {
       <PageHeader
         pageId="B0"
         title="今日概览"
-        guideContent={getB0PageGuide(blocks.netFlow, showBusiness, showCurrent)}
-        actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
+        guideContent={getB0PageGuide(blocks, {
+          pending: pendingMode !== "none",
+          openPending: Boolean(rows[0] && !("onRetry" in rows[0]) && rows[0].href),
+          reserveCsv: reach(RESERVE_PAGE) && Boolean(session?.authorities.includes("finance_d3_export")),
+          exportFunds: Boolean(canExport),
+          switchPage: reach("/emergency/kill-switch"),
+          withdrawalPage: Boolean(withdrawHref),
+          allStockLinks: Boolean(devicesHref && withdrawHref
+            && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
+          ...polling,
+          kpi: blocks.kpi && !kpis.denied,
+        })}
+        actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? B0_EXPORT_READ_REQUIRED : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
         meta={(
           <HomeHeaderMeta
             phase={fundReady ? phaseText : null}
             phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined}
             clock={clock}
             zone={businessZone().label}
-            refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={firstScreenLoading || yesterday.loading} onClick={refresh}>刷新</Button>}
+            polling={polling}
+            refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={pageLoading} onClick={refresh}>刷新</Button>}
           />
         )}
       />
@@ -408,7 +419,7 @@ export default function CommandCenter() {
             }}
           />
         ) : undefined}
-        pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={calmText} />}
+        pending={pendingMode === "none" ? undefined : <HomePending rows={rows} failures={pendingFailed.length} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={calmText} besideBrief={canReadDailyReport && !yesterday.denied} />}
         yesterday={canReadDailyReport && !yesterday.denied ? (
           <HomeYesterdayCard
             report={yesterday.data && !("kind" in yesterday.data) ? yesterday.data : null}
@@ -434,43 +445,35 @@ export default function CommandCenter() {
         ) : undefined}
       />
 
-      <div className="cc-folds" ref={foldsRef}>
-        {blocks.fund && (
-          <div data-fold="fund">
+      {(blocks.fund || showsB0Flow(blocks) || blocks.funnel || blocks.newUsers || blocks.kpi) && (
+        <div className="fz" ref={foldsRef}>
+          {blocks.fund && (
             <FundFold
               ledger={fundReady ? ledger : null}
               liquidity={fundReady ? liquidity : null}
               error={bDomain.error}
               retrying={bDomain.loading}
-              onRetry={sentence.fundFailed ? undefined : () => void bDomain.reload()}
+              onRetry={retryBDomain}
               alert={fundAlert}
               level={level}
-              clock={clock}
+              clock={fundClock}
               reach={reach}
               linkInBrief={sentence.aboutFund}
-              open={folds.isOpen("fund", fundAlert)}
-              onOpenChange={(open) => folds.setOpen("fund", open)}
             />
-          </div>
-        )}
-        {blocks.fund && (
-          <div data-fold="risk">
+          )}
+          {blocks.fund && (
             <RiskFold
               ledger={fundReady ? ledger : null}
               risk={fundReady ? riskRadar : null}
               error={bDomain.error}
               retrying={bDomain.loading}
-              onRetry={sentence.fundFailed ? undefined : () => void bDomain.reload()}
+              onRetry={retryBDomain}
               alert={riskAlert}
               reach={reach}
               linkInBrief={sentence.aboutSwitch}
-              open={folds.isOpen("risk", riskAlert)}
-              onOpenChange={(open) => folds.setOpen("risk", open)}
             />
-          </div>
-        )}
-        {(blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals) && (
-          <div data-fold="flow">
+          )}
+          {showsB0Flow(blocks) && (
             <FlowFold
               blocks={blocks}
               history={flows.data}
@@ -482,28 +485,29 @@ export default function CommandCenter() {
               summaryError={business.error || null}
               summaryLoading={business.loading}
               onRetrySummary={business.reload}
+              inTransitSnapshot={business.data?.today.blocks.withdrawals?.inTransit ?? null}
               topup={topup}
-              topupOnCard={blocks.deposits && !business.error}
+              redemption={redemption}
               netFlow24h={fundReady ? ledger.netFlow24hUsd : null}
-              clock={clock}
-              refreshKey={refreshKey}
               reach={reach}
-              open={folds.isOpen("flow")}
-              onOpenChange={(open) => folds.setOpen("flow", open)}
             />
-          </div>
-        )}
-        {(blocks.funnel || blocks.newUsers) && (
-          <div data-fold="funnel">
-            <FunnelFold funnel={blocks.funnel} period={shownPeriod} registrations={business.data?.[shownPeriod].blocks.registrations ?? null} refreshKey={refreshKey} reach={reach} open={folds.isOpen("funnel")} onOpenChange={(open) => folds.setOpen("funnel", open)} />
-          </div>
-        )}
-        {blocks.kpi && (
-          <div data-fold="kpi">
-            <KpiFold refreshKey={refreshKey} reach={reach} open={folds.isOpen("kpi")} onOpenChange={(open) => folds.setOpen("kpi", open)} />
-          </div>
-        )}
-      </div>
+          )}
+          {(blocks.funnel || blocks.newUsers) && (
+            <FunnelFold
+              funnel={blocks.funnel}
+              newUsers={blocks.newUsers}
+              period={shownPeriod}
+              registrationSummary={business.data?.[shownPeriod === "today" ? "month" : shownPeriod] ?? null}
+              businessError={business.error || null}
+              businessLoading={business.loading}
+              onRetryBusiness={business.reload}
+              reach={reach}
+              refreshKey={refreshKey}
+            />
+          )}
+          {blocks.kpi && <KpiFold kpis={kpis} reach={reach} />}
+        </div>
+      )}
       {canExport && exportConfirm && exportConfirm.adminId === session?.adminId && (
         <OperationConfirmModal
           briefKind="export"

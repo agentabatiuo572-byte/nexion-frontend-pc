@@ -26,10 +26,10 @@ export type StatusSentence = {
   aboutSwitch?: boolean;
   /** 这句话说的是资金，页面给去资金总览的入口。 */
   aboutFund?: boolean;
-  /** 这句话说的是提现压力，页面给展开「风险与开关」的入口。 */
+  /** 这句话说的是提现压力，页面给滚到「风险与开关」卡片的入口。 */
   aboutRisk?: boolean;
   aboutRiskFeed?: boolean;
-  /** 这句话说的是资金数据读取失败：页面只在这里写一次，给重试，别处不再写（VS-107）。 */
+  /** 这句话说的是资金数据读取失败，横幅和受影响的卡片各自显示失败和重试。 */
   fundFailed?: boolean;
 };
 

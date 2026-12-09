@@ -1,147 +1,401 @@
 "use client";
 
 /**
- * 第二层：5 行带结论的折叠摘要，点一下原地展开。标题写结论，不重复首屏数字（DP-04、DP-61）。
- * 每块最多一个「查看…」入口，放在标题行右侧，正文色不加箭头（VS-06）；结论句已给的入口这里不再给一个。读取失败一行写完，不占整块。
- * 资金和风险用首屏已读的数据；资金进出的充值数据复用待处理读取，提现明细、用户与转化、关键指标展开时才读，
- * 转化每读一次写一条审计，所以第一次展开后才挂载，收起也不卸载。
+ * 今日概览首屏以下五块（常开卡片，视觉合同 home-folds.html）：
+ * 资金明细、风险与开关、资金进出、用户与转化、关键指标。
+ * 权限按账号裁剪，缺权不显示、不发请求；每卡右上角最多一个「查看…」（VS-06）；
+ * 关键指标和今日提现有读权即随页面读取；漏斗只在点「读取各步人数」或卡内「重试」时读取（每读一次记审计）。
  */
+import "./folds.css";
 import Link from "next/link";
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { ArrowLeftRight, ShieldAlert, Target, Users, Wallet, XCircle } from "lucide-react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { ArrowLeftRight, ChevronRight, ShieldAlert, Target, Users, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
-import { BarList, Bars, BlockState, Button, Explain, Fact, Facts, Figure, Fold, Modal, StatusTag, ThresholdMeter, TrendLines } from "@/app/components/rd";
-import { fetchB0Kpis, fetchB0Redemption, type B0BusinessSummary, type B0Kpi, type B0SummaryPeriod } from "@/lib/admin/b0-client";
+import { BlockState, Button, Explain, Fact, Facts, Modal, StatusTag, TrendLines } from "@/app/components/rd";
+import type { B0BusinessSummary, B0Kpi, B0SummaryPeriod, fetchB0Redemption } from "@/lib/admin/b0-client";
 import type { B0Blocks } from "@/lib/admin/b0-access";
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import type { BLedger, BLiquidity, BRiskRadar } from "@/lib/admin/b-client";
-import { useB3Funnel } from "@/lib/admin/b3-client";
+import { fetchB3Dashboard, type B3Dashboard } from "@/lib/admin/b3-client";
 import type { fetchD1TopupOverview } from "@/lib/admin/d-client";
 import { rollupKpiPassState } from "@/lib/admin/dashboard-number";
-import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { businessStamp, formatBusinessTimeCompact } from "@/lib/admin/business-time";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
-import { fmtAmount, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
+import { fmtAmount, fmtAmountCompact, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
+import { Money } from "./home";
 import { PERIODS, moneyText } from "./period";
 import type { FundLevel } from "./status";
-import { useBlock, type Block } from "./use-block";
+import type { Block } from "./use-block";
+
+export type B0Redemption = Awaited<ReturnType<typeof fetchB0Redemption>>;
+export type B0Topup = Awaited<ReturnType<typeof fetchD1TopupOverview>>;
+
+type Reach = (href: string, read?: string | readonly string[]) => boolean;
+type MeterTone = "ok" | "warn" | "danger";
 
 const usdt = (value: number) => `${fmtAmount(value)} USDT`;
-/** 列表里往来的钱（入金、提现、在途）按类别上青色，0 淡一档；单位用弱文字色（06 VS-17）。 */
-const flowUsdt = (value: number | string | null | undefined) => value == null ? "—"
-  : <><span className={Number(value) === 0 ? "rd-cat-flow rd-cat-zero" : "rd-cat-flow"}>{typeof value === "number" ? fmtAmount(value) : moneyText(value)}</span> <span className="rd-weak">USDT</span></>;
-/** 充值渠道显示名：接口叫「银行卡支付」，页面和入金卡问号统一叫「银行卡」（DT-14），接口名不动。 */
+/** JS 数值转十进制字符串，去掉浮点加减噪点，供 Money 渲染及悬停全值。 */
+const numRaw = (value: number) => (Number.isFinite(value) ? String(Number(value.toFixed(6))) : "0");
+/** 万 USDT 数值转 USDT 十进制字符串。 */
+const wanRaw = (wan: number) => numRaw(wan * 10_000);
+/** 充值渠道显示名：接口叫「银行卡支付」，页面统一叫「银行卡」（DT-14），接口名不动。 */
 const channelName = (channel: string) => (channel === "银行卡支付" ? "银行卡" : channel);
 const FUNNEL_FILTERS = { cohort: "ALL", phase: "ALL", ref: "ALL" };
 /** T10：少于 5 人不算比例。 */
 const SMALL_SAMPLE = 5;
-
-export type FoldProps = { open: boolean; onOpenChange: (open: boolean) => void };
-type Reach = (href: string, read?: string | readonly string[]) => boolean;
-
-/** 第一次展开后一直算打开过，展开才读的数据收起也不重读。 */
-function useOpenedOnce(open: boolean) {
-  const [opened, setOpened] = useState(open);
-  useEffect(() => { if (open) setOpened(true); }, [open]);
-  return opened;
-}
-
-/** 目标页可达才显示（X03）。 */
-function FoldLink({ href, read, reach, children }: { href: string; read?: string | readonly string[]; reach: Reach; children: ReactNode }) {
-  return reach(href, read) ? <Link href={href} prefetch={false}>{children}</Link> : null;
-}
+const ZERO_DECIMAL = /^0(?:\.0*)?$/;
 
 /** 目标写成 >95%，页面上写 > 95%。 */
 function targetText(value: string) {
   return operatorCopyText(value).replace(/^([<>])\s*/, "$1 ");
 }
 
-function Amount({ label, value, tone, note, href, reach }: { label: string; value: number; tone?: "role-1" | "role-2"; note?: string; href: string; reach: Reach }) {
-  const body = (
+function Count({ n, unit }: { n: number; unit?: string }) {
+  return (
+    <span className="hm-num" data-zero={n === 0 ? "" : undefined}>
+      <span className="hm-i">{fmtNum(n)}</span>
+      {unit && <span className="hm-u">{unit}</span>}
+    </span>
+  );
+}
+
+/** 卡片头：图标 + 标题（可选问号）+ 摘要 + 右上唯一入口（可达才显示）。 */
+function CardHead({ icon: Icon, title, titleExtra, summary, linkText, href, read, reach }: {
+  icon: LucideIcon;
+  title: string;
+  titleExtra?: ReactNode;
+  summary: ReactNode;
+  linkText?: string;
+  href?: string;
+  read?: string | readonly string[];
+  reach: Reach;
+}) {
+  return (
+    <div className="fc-hd">
+      <div className="fc-tl">
+        <span className="fc-t">
+          <span className="fc-ic" aria-hidden><Icon size={14} strokeWidth={1.9} /></span>
+          <h2>{title}</h2>
+          {titleExtra}
+        </span>
+        {summary && <span className="fc-sum">{summary}</span>}
+      </div>
+      {linkText && href && reach(href, read) && (
+        <Link className="fc-link" href={href} prefetch={false}>{linkText}</Link>
+      )}
+    </div>
+  );
+}
+
+/**
+ * 阈值尺（视觉合同 home-folds.html .mt）：
+ * 几条线挨得近（< 尺长 22%）或紧贴左右边界时，线名自动切为尺下右对齐图例，轨道上保留 2px 刻度，保证 743.5% 等高值绝不重叠。
+ */
+function FoldMeter({ ariaLabel, rows, marks, max }: {
+  ariaLabel: string;
+  rows: readonly { key: string; label: string; value: number | null; text: string; tone: MeterTone }[];
+  marks: readonly { key: string; text: string; value: number; tone: MeterTone }[];
+  max: number;
+}) {
+  const safeMax = Math.max(max, 1);
+  const pos = (v: number) => Math.min(100, Math.max(0, (v / safeMax) * 100));
+  const crowded = marks.some((m, i) => {
+    const p = pos(m.value);
+    if (p < 12 || p > 88) return true;
+    return i > 0 && Math.abs(p - pos(marks[i - 1].value)) < 22;
+  });
+  const marksSentence = marks.map((m) => m.text).join("，");
+  return (
+    <div className="fc-mt" aria-label={ariaLabel}>
+      {rows.map((r) => (
+        <div key={r.key} className="fc-mt-row">
+          <div className="fc-mt-hd">
+            <span>{r.label}</span>
+            <b data-tone={r.tone === "ok" ? undefined : r.tone}>{r.text}</b>
+          </div>
+          <div className="fc-mt-track" role="img" aria-label={`${r.label} ${r.text}，${marksSentence}`}>
+            {r.value !== null && r.value > 0 && (
+              <i data-tone={r.tone} data-seg-value={r.value} style={{ width: `${pos(r.value).toFixed(2)}%` }} />
+            )}
+            {marks.map((m) => (
+              <s key={m.key} data-tone={m.tone} style={{ left: `${pos(m.value).toFixed(2)}%` }} />
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="fc-mt-scale" data-legend={crowded ? "" : undefined} aria-hidden>
+        {marks.map((m) => (
+          <span key={m.key} data-tone={m.tone} style={crowded ? undefined : { left: `${pos(m.value).toFixed(2)}%` }}>
+            {m.text}
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** 横向条列表（视觉合同 home-folds.html .bl）。 */
+function FoldBarList({ ariaLabel, tone, two, max: explicitMax, rows }: {
+  ariaLabel: string;
+  tone: "money" | "in" | "out" | "users";
+  two?: boolean;
+  max?: number;
+  rows: readonly { key: string; label: ReactNode; value: number | null; text: ReactNode }[];
+}) {
+  const max = explicitMax ?? Math.max(0, ...rows.map((r) => r.value ?? 0));
+  return (
+    <ul className="fc-bl" data-tone={tone} data-two={two ? "" : undefined} aria-label={ariaLabel}>
+      {rows.map((r) => {
+        const v = r.value ?? 0;
+        const w = max > 0 && v > 0 ? Math.min(100, Math.max((v / max) * 100, 1.5)) : 0;
+        return (
+          <li key={r.key}>
+            <span className="fc-bn">{r.label}</span>
+            <span className="fc-bv">{r.text}</span>
+            <span className="fc-bt" aria-hidden>
+              {v > 0 && <i data-seg-value={v} style={{ width: `${w.toFixed(2)}%` }} />}
+            </span>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** 迷你竖柱图（未来 7 天到期 / 每天或每月新注册）。非零柱顶印读数；超过 12 根只印峰值；隐藏数值表供读屏读取（CP-49）。 */
+function MiniBars({ ariaLabel, tone, floor = 0, hiLast, hiText, colHeader = "日期", seriesName, points, formatLabel, formatTip, formatCell }: {
+  ariaLabel: string;
+  tone: "money" | "users";
+  floor?: number;
+  hiLast?: boolean;
+  hiText?: string;
+  colHeader?: string;
+  seriesName: string;
+  points: readonly { key: string; label: string; fullLabel?: string; value: number }[];
+  formatLabel: (value: number) => string;
+  formatTip: (point: { key: string; label: string; value: number }) => string;
+  formatCell: (value: number) => string;
+}) {
+  const max = Math.max(0, ...points.map((p) => p.value));
+  const scale = Math.max(max, floor, 1);
+  let peakAt = -1;
+  points.forEach((p, i) => { if (peakAt < 0 || p.value > points[peakAt].value) peakAt = i; });
+  const showAll = points.length <= 12;
+  const hasHi = Boolean(hiLast && points.length > 0 && points[points.length - 1].value > 0);
+  return (
     <>
-      <span className="cc-amount-label"><AutoGloss>{label}</AutoGloss></span>
-      <span className="cc-amount-value" data-tone={tone}>{usdt(value)}{note && <span className="cc-amount-note">{note}</span>}</span>
+      <div className="fc-mc" data-tone={tone} data-has-hi={hasHi ? "" : undefined} aria-hidden>
+        {points.map((p, i) => {
+          const hi = Boolean(hiLast && i === points.length - 1);
+          const muted = tone === "users" && hasHi && !hi;
+          const showVal = p.value > 0 && (showAll || i === peakAt);
+          const showAxis = showAll || i === 0 || hi || i === peakAt;
+          return (
+            <div key={p.key} data-hi={hi ? "" : undefined} title={formatTip(p)}>
+              {showVal && <b className="fc-mv">{formatLabel(p.value)}</b>}
+              {p.value > 0
+                ? <i data-seg-value={muted ? undefined : p.value} style={{ height: `${Math.max(4, (p.value / scale) * 62).toFixed(1)}%` }} />
+                : <i className="fc-mc-zero" />}
+              <span>{showAxis ? (hi && hiText ? hiText : p.label) : ""}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="rd-sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <thead><tr><th>{colHeader}</th><th>{seriesName}</th></tr></thead>
+          <tbody>
+            {points.map((p) => (
+              <tr key={p.key}>
+                <td>{p.fullLabel ?? p.label}</td>
+                <td>{formatCell(p.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
     </>
   );
-  return reach(href) ? <Link className="cc-amount" href={href} prefetch={false}>{body}</Link> : <div className="cc-amount">{body}</div>;
 }
 
-function fundFoldSummary(ledger: BLedger | null, liquidity: BLiquidity | null, error: string | null, level: FundLevel) {
-  if (error) return "读取失败";
-  if (!ledger || !liquidity) return "正在加载…";
-  const net = ledger.reserveUsd - ledger.liabilitiesUsd;
-  const word = net > 0 ? "储备多于应付款" : net === 0 ? "储备刚好够付应付款" : "储备不够付应付款";
-  // 摘要上色时文字也要说出状态（VS-21）。
-  const prefix = level === "danger" ? "资金告警，" : level === "warn" ? "资金需要注意，" : "";
-  return `${prefix}${word}，未来 7 天${liquidity.runwayTotalWan > 0 ? "有到期" : "没有到期"}`;
-}
+/* ══════════ 1. 资金明细 ══════════ */
 
-export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, level, clock, reach, linkInBrief, open, onOpenChange }: FoldProps & {
+export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, level, clock, reach, linkInBrief }: {
   ledger: BLedger | null;
   liquidity: BLiquidity | null;
   error: string | null;
   retrying: boolean;
-  /** 结论句已经给了重试时不传。 */
   onRetry?: () => void;
   alert: boolean;
   level: FundLevel;
   clock: string | null;
   reach: Reach;
-  /** 结论句已经给了去资金总览的入口。 */
+  /** 结论横幅已经给了去资金总览的入口。 */
   linkInBrief?: boolean;
 }) {
-  const net = ledger ? ledger.reserveUsd - ledger.liabilitiesUsd : 0;
-  const accounts = (ledger?.accounts ?? []).filter((item) => item.amount > 0).sort((a, b) => b.amount - a.amount);
-  const others = accounts.slice(3).reduce((sum, item) => sum + item.amount, 0);
-  const dueRows = (liquidity?.runway ?? []).map((item) => ({ label: item.day.slice(5), values: [item.valueWan * 10_000] }));
-  const dueDays = dueRows.filter((row) => row.values[0] > 0);
-  // 覆盖率条的颜色只看覆盖率和两条线，和首屏的「跌破红线」「警戒」同一个比较（严格小于）。
-  const coverTone = !ledger ? "ok" : ledger.coverageRatio < ledger.redlinePct ? "danger" : ledger.coverageRatio < ledger.healthyPct ? "warn" : "ok";
+  const net = ledger ? Number((ledger.reserveUsd - ledger.liabilitiesUsd).toFixed(6)) : 0;
+  const allAccounts = ledger?.accounts ?? [];
+  const totalCategories = allAccounts.length || 9;
+  const accounts = allAccounts.filter((item) => item.amount > 0).sort((a, b) => b.amount - a.amount);
+  const others = Number(accounts.slice(3).reduce((sum, item) => sum + item.amount, 0).toFixed(6));
+  const dueRows = (liquidity?.runway ?? []).map((item) => ({
+    key: item.day,
+    label: item.day.slice(5),
+    value: Number((item.valueWan * 10_000).toFixed(6)),
+  }));
+  const dueDays = dueRows.filter((row) => row.value > 0);
+  const dueSum = Number(dueRows.reduce((sum, row) => sum + row.value, 0).toFixed(6));
+  const coverTone: MeterTone = !ledger ? "ok"
+    : (ledger.redlineBreached || ledger.coverageRatio < ledger.redlinePct) ? "danger"
+      : ledger.coverageRatio < ledger.healthyPct ? "warn" : "ok";
+
+  const dueExplainContent = `每天预计要付的金额，按「资金储备与应付款」的预测设置，把纳入的项目（提现、利息、创世节点收益等）逐日加总，是预测，不是历史。${clock ? `数据时间 ${clock}。` : ""}`;
+  const summary: ReactNode = error ? null
+    : !ledger || !liquidity ? "正在加载…"
+      : (() => {
+        const word = net > 0 ? "储备多于应付款" : net === 0 ? "储备与应付款持平" : "储备不够付应付款";
+        const dueNode: ReactNode = dueDays.length > 0
+          ? `，未来 7 天有 ${dueDays.length} 天到期`
+          : <>，<Explain label="到期怎么算" content={dueExplainContent}>未来 7 天没有到期</Explain></>;
+        const sentence = <span>{word}{dueNode}</span>;
+        if (level === "danger") return <><span className="fc-pill" data-tone="danger">资金告警</span>{sentence}</>;
+        if (level === "warn") return <><span className="fc-pill" data-tone="warn">资金需要注意</span>{sentence}</>;
+        return sentence;
+      })();
+
+  const cardAlert = !error && ledger && liquidity && alert ? (level === "danger" ? "danger" : "warn") : undefined;
+  const canPoolDue = reach("/finance/pool?tab=due&maturity=7d", ["overview_b2_read", "finance_d3_read"]);
+
   return (
-    <Fold title="资金明细" summary={fundFoldSummary(ledger, liquidity, error, level)} icon={Wallet} tone="role-1" alert={alert} alertTone={level === "danger" ? "danger" : "warn"} open={open} onOpenChange={onOpenChange}
-      actions={linkInBrief ? undefined : <FoldLink reach={reach} href="/overview/dual-ledger">查看资金与应付款总览</FoldLink>}>
-      {error ? <BlockState compact state="error" title="资金数据加载失败" detail={error} onRetry={onRetry} retrying={retrying} />
-        : !ledger || !liquidity ? <BlockState compact state="loading" title="正在加载…" />
-          : (
-            <div className="cc-fold-stack">
-              <div className="cc-amounts">
-                <Amount label="可用储备" value={ledger.reserveUsd} tone="role-1" href="/overview/dual-ledger" reach={reach} />
-                <Amount label="应付款" value={ledger.liabilitiesUsd} tone="role-2" href="/overview/dual-ledger" reach={reach} />
-                <Amount label="差额（储备 − 应付款）" value={net} note={net > 0 ? "有富余" : net === 0 ? "刚好够" : "不够付"} href="/overview/dual-ledger" reach={reach} />
+    <article className="hm-pn fc" data-k="fund" data-fold="fund" data-alert={cardAlert} aria-label="资金明细">
+      <CardHead
+        icon={Wallet}
+        title="资金明细"
+        summary={summary}
+        linkText={linkInBrief ? undefined : "查看资金与应付款总览"}
+        href="/overview/dual-ledger"
+        reach={reach}
+      />
+      {error ? (
+        <BlockState retryKey="fold-fund" compact state="error" title="资金数据加载失败" detail={error} onRetry={onRetry} retrying={retrying} />
+      ) : !ledger || !liquidity ? (
+        <BlockState compact state="loading" title="正在加载…" />
+      ) : (
+        <>
+          <div className="fd-top">
+            <div className="fz-ledger">
+              <div className="fc-lc">
+                <span className="fc-lk"><AutoGloss>可用储备</AutoGloss></span>
+                <Money raw={numRaw(ledger.reserveUsd)} size="n20" />
               </div>
-              <ThresholdMeter
-                label="覆盖率和红线、健康线"
-                rows={[{ key: "coverage", label: "覆盖率（储备 ÷ 应付款）", value: ledger.coverageRatio, text: fmtPct(ledger.coverageRatio), tone: coverTone }]}
-                marks={[
-                  { key: "redline", text: `红线 ${fmtConfigPct(ledger.redlinePct)}`, value: ledger.redlinePct, tone: "danger" },
-                  { key: "healthy", text: `健康线 ${fmtConfigPct(ledger.healthyPct)}`, value: ledger.healthyPct, tone: "ok" },
-                ]}
-              />
-              <div className="cc-cols">
-              <section className="cc-bars" aria-label="应付款">
-                <h3 className="cc-sub">应付款最多的几类<FoldLink reach={reach} href="/finance/pool?tab=due&maturity=7d" read={["overview_b2_read", "finance_d3_read"]}>查看全部 9 类</FoldLink></h3>
-                {accounts.length === 0 ? <p className="cc-line">目前没有应付款</p> : accounts.length === 1 ? <p className="cc-line">全部是{liabilityDisplayName(accounts[0].key, operatorCopyText(accounts[0].label))}，{usdt(accounts[0].amount)}</p> : (
-                  <BarList label="应付款最多的几类" slot={2} rows={[
-                    ...accounts.slice(0, 3).map((item) => ({ key: item.key, label: liabilityDisplayName(item.key, operatorCopyText(item.label)), value: item.amount, text: usdt(item.amount) })),
-                    ...(others > 0 ? [{ key: "others", label: `其他 ${accounts.length - 3} 类`, value: others, text: usdt(others) }] : []),
-                  ]} />
-                )}
-              </section>
-              <section aria-label="未来 7 天到期">
-                <h3 className="cc-sub">
-                  <Explain label="到期怎么算" content={`每天到期要付的金额，按运营总览的可支撑天数设置计算，是预测，不是历史。${clock ? `数据时间 ${clock}。` : ""}`}>未来 7 天到期</Explain>
-                </h3>
-                {dueDays.length > 1
-                  ? <Bars label="未来 7 天哪天付款压力大" series={[{ name: "到期", slot: 3 }]} rows={dueRows} format={usdt} height={96} />
-                  : <p className="cc-line">{dueDays.length ? `只有 ${dueDays[0].label} 到期，${usdt(dueDays[0].values[0])}` : "未来 7 天没有到期"}</p>}
-              </section>
+              <div className="fc-lc">
+                <span className="fc-lk"><AutoGloss>应付款</AutoGloss></span>
+                <Money raw={numRaw(ledger.liabilitiesUsd)} size="n20" />
+              </div>
+              <div className="fc-lc">
+                <span className="fc-lk">
+                  <AutoGloss>差额（储备 − 应付款）</AutoGloss>
+                  <span className="fc-tag" data-tone={net > 0 ? "ok" : net < 0 ? "danger" : undefined}>
+                    {net > 0 ? "有富余" : net === 0 ? "持平" : "不够付"}
+                  </span>
+                </span>
+                <Money raw={numRaw(net)} size="n20" />
               </div>
             </div>
-          )}
-    </Fold>
+            <FoldMeter
+              ariaLabel="覆盖率和红线、健康线"
+              rows={[{
+                key: "coverage",
+                label: "覆盖率（储备 ÷ 应付款）",
+                value: ledger.coverageRatio,
+                text: fmtPct(ledger.coverageRatio),
+                tone: coverTone,
+              }]}
+              marks={[
+                { key: "redline", text: `红线 ${fmtConfigPct(ledger.redlinePct)}`, value: ledger.redlinePct, tone: "danger" },
+                { key: "healthy", text: `健康线 ${fmtConfigPct(ledger.healthyPct)}`, value: ledger.healthyPct, tone: "ok" },
+              ]}
+              max={Math.max(ledger.coverageRatio, ledger.healthyPct, ledger.redlinePct, 1) * 1.25}
+            />
+          </div>
+
+          <div className="fd-cols" data-solo={dueDays.length === 0 ? "" : undefined}>
+            <section aria-label="应付款最多的几类">
+              <h3 className="fc-sub">
+                <span>应付款最多的几类</span>
+                {canPoolDue
+                  ? <Link className="fc-sub-a" href="/finance/pool?tab=due&maturity=7d" prefetch={false}>全部 {totalCategories} 类<ChevronRight size={12} aria-hidden /></Link>
+                  : <em>共 {totalCategories} 类</em>}
+              </h3>
+              {accounts.length === 0 ? (
+                <div className="fc-calm"><i className="fc-z-dot" aria-hidden />目前没有应付款</div>
+              ) : accounts.length === 1 ? (
+                <div className="fc-calm">
+                  <i className="fc-z-dot" aria-hidden />
+                  全部是{liabilityDisplayName(accounts[0].key, operatorCopyText(accounts[0].label))}，{usdt(accounts[0].amount)}
+                </div>
+              ) : (
+                <FoldBarList
+                  ariaLabel="应付款最多的几类"
+                  tone="money"
+                  two={dueDays.length === 0}
+                  rows={[
+                    ...accounts.slice(0, 3).map((item) => ({
+                      key: item.key,
+                      label: liabilityDisplayName(item.key, operatorCopyText(item.label)),
+                      value: item.amount,
+                      text: <Money raw={numRaw(item.amount)} />,
+                    })),
+                    ...(others > 0 ? [{
+                      key: "others",
+                      label: `其他 ${accounts.length - 3} 类`,
+                      value: others,
+                      text: <Money raw={numRaw(others)} />,
+                    }] : []),
+                  ]}
+                />
+              )}
+            </section>
+
+            {dueDays.length > 0 && (
+              <section aria-label="未来 7 天到期">
+                <h3 className="fc-sub">
+                  <Explain label="到期怎么算" content={dueExplainContent}>
+                    未来 7 天到期
+                  </Explain>
+                  <em>共 {fmtAmount(dueSum)} USDT · 预测</em>
+                </h3>
+                {dueDays.length > 1 ? (
+                  <MiniBars
+                    ariaLabel="未来 7 天每天到期金额"
+                    tone="money"
+                    seriesName="到期"
+                    points={dueRows}
+                    formatLabel={(value) => fmtAmountCompact(value)}
+                    formatTip={(point) => `${point.label} 到期 ${usdt(point.value)}`}
+                    formatCell={usdt}
+                  />
+                ) : (
+                  <div className="fc-calm" data-grow="">
+                    <i className="fc-z-dot" aria-hidden />
+                    只有 {dueDays[0].label} 到期，{usdt(dueDays[0].value)}
+                  </div>
+                )}
+              </section>
+            )}
+          </div>
+        </>
+      )}
+    </article>
   );
 }
+
+/* ══════════ 2. 风险与开关 ══════════ */
 
 const GATE_NAMES: Record<string, string> = { withdraw: "提现", exchange: "兑换", staking: "质押", genesis: "创世节点", trial: "免费试用" };
 
@@ -157,345 +411,1000 @@ export function pressureLevel(ledger: BLedger | null, risk: BRiskRadar | null) {
   return { flow, backlog, worst: flow === "danger" || backlog === "danger" ? "danger" : flow === "warn" || backlog === "warn" ? "warn" : "ok" } as const;
 }
 
-function riskFoldSummary(ledger: BLedger | null, risk: BRiskRadar | null, error: string | null) {
-  if (error) return "读取失败";
-  if (!ledger || !risk) return "正在加载…";
-  const gates = availableGates(risk);
-  const closed = gates.filter((gate) => !gate.on);
-  const parts = [
-    closed.length === 0 ? `${gates.length} 个业务都开着` : `${closed.length} 个业务没有开启`,
-    risk.flaggedAccounts === 0 ? "没有异常账户" : `异常账户 ${fmtNum(risk.flaggedAccounts)} 个`,
-  ];
-  const { worst } = pressureLevel(ledger, risk);
-  if (worst !== "ok") parts.push(worst === "danger" ? "提现压力达到红线" : "提现压力达到黄线");
-  return parts.join("，");
-}
-
-export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach, linkInBrief, open, onOpenChange }: FoldProps & {
+export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach, linkInBrief }: {
   ledger: BLedger | null;
   risk: BRiskRadar | null;
   error: string | null;
   retrying: boolean;
-  /** 结论句已经给了重试时不传。 */
   onRetry?: () => void;
   alert: boolean;
   reach: Reach;
-  /** 结论句已经给了去开关页的入口。 */
+  /** 结论横幅已经给了去开关页的入口。 */
   linkInBrief?: boolean;
 }) {
-  const closed = (risk ? availableGates(risk) : []).filter((gate) => !gate.on);
-  const switchLink = !linkInBrief && reach("/emergency/kill-switch") && <Link className="rd-link" href="/emergency/kill-switch" prefetch={false}>查看或恢复业务开关</Link>;
+  const gates = risk ? availableGates(risk) : [];
+  const closed = gates.filter((gate) => !gate.on);
+  const canSwitch = !linkInBrief && reach("/emergency/kill-switch");
   const pressure = pressureLevel(ledger, risk);
-  // 同一件事同一个颜色：业务没开用橙，和状态句一样。红只给压力到红线。
+  const bankRunPct = ledger?.reserveUsd === 0 ? null : risk?.bankRunRatio ?? null;
   const alertTone = pressure.worst === "danger" ? "danger" : "warn";
-  return (
-    <Fold title="风险与开关" summary={riskFoldSummary(ledger, risk, error)} icon={ShieldAlert} tone="role-4" alert={alert} alertTone={alertTone} open={open} onOpenChange={onOpenChange}
-      actions={<FoldLink reach={reach} href="/overview/risk-radar">查看风险提醒</FoldLink>}>
-      <div className="cc-fold-stack">
-      {error ? <BlockState compact state="error" title="风险数据加载失败" detail={error} onRetry={onRetry} retrying={retrying} />
-        : !ledger || !risk ? <BlockState compact state="loading" title="正在加载…" />
-          : (
-            <>
-              {(closed.length > 0 || switchLink) && (
-              <section className="cc-gates-row" aria-label="业务开关">
-                {closed.length > 0 && (
-                  <ul className="cc-gates">
-                    {closed.map((gate) => (
-                      <li key={gate.dom}>
-                        <span>{GATE_NAMES[gate.dom] ?? gate.nm}</span>
-                        {/* 和「紧急停用开关」页同一个词：当前没有有效配置也写已关停，原因放问号。 */}
-                        <StatusTag tone="warn" icon={XCircle} explain={gate.unset
-                          ? "这个开关当前没有有效配置，系统按关闭处理，用户现在用不了这项业务。要开放，到「紧急停用开关」页提交恢复审批。"
-                          : "有人关了这项业务，用户现在用不了。为什么关、怎么恢复，到「紧急停用开关」页看。"}>已关停</StatusTag>
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {switchLink}
-              </section>
-              )}
-              {/* 尺在左、其余数字在右（VS-49）；两条都没有值时不画尺，一句话写完（DP-62）。储备为 0 时近 24 小时比率为 0 就是没有申请（后端零分母规则）。 */}
-              <Figure width={560} stack="wide" graphic={risk.bankRunRatio === 0 && (ledger.pressureRatio === 0 || ledger.pressureRatio === null && ledger.queueBacklogUsd === 0)
-                ? <p className="cc-line">{ledger.pressureRatio === null
-                  ? "储备为 0，近 24 小时没有提现申请，也没有待提现"
-                  : `近 24 小时提现申请占储备 ${fmtPct(risk.bankRunRatio)}，待提现总额占储备 ${fmtPct(0)}`}；黄线 {fmtConfigPct(risk.bankRunYellowPct)}、红线 {fmtConfigPct(risk.bankRunRedlinePct)}</p>
-                : <ThresholdMeter
-                    label="提现压力和黄线、红线"
-                    rows={[
-                      { key: "flow", label: "近 24 小时提现申请占储备", value: risk.bankRunRatio, text: fmtPct(risk.bankRunRatio), tone: pressure.flow },
-                      { key: "backlog", label: "待提现总额占储备", value: (ledger.pressureRatio ?? 0) * 100, text: ledger.pressureRatio === null ? "储备为 0" : fmtPct(ledger.pressureRatio * 100), tone: pressure.backlog },
-                    ]}
-                    marks={[
-                      { key: "yellow", text: `黄线 ${fmtConfigPct(risk.bankRunYellowPct)}`, value: risk.bankRunYellowPct, tone: "warn" },
-                      { key: "red", text: `红线 ${fmtConfigPct(risk.bankRunRedlinePct)}`, value: risk.bankRunRedlinePct, tone: "danger" },
-                    ]}
-                  />}>
-              <ul className="cc-list">
-                <li>
-                  <span>
-                    <Explain label="异常账户怎么算" content="风控按当前评分规则标记的账户数。等待重新评分的账户不算在内，它们在待处理里。">异常账户</Explain>
-                  </span>
-                  <span className="cc-num" data-tone={risk.flaggedAccounts > 0 ? "warn" : "done"}>{fmtNum(risk.flaggedAccounts)} 个</span>
-                </li>
-                <li>
-                  <span>
-                    <Explain label="进行中的提现怎么算" content="所有还没结束的提现单：等审核、打款中，也包括被拒或打款失败、钱还没退回的单，测试账号也算。所以比待处理里的待审核提现多。">进行中的提现（含待退回）</Explain>
-                  </span>
-                  <span className="cc-num"><span className="rd-weak">{fmtNum(ledger.queueBacklogCount)} 笔，</span>{flowUsdt(ledger.queueBacklogUsd)}</span>
-                </li>
-                <li>
-                  <span>
-                    <Explain label="风险评分均值怎么算" content={<>进行中的提现单的风险分平均，满分 100，70 分以上算高危。没有风险分的单按 0 算，所以可能比提现审核页低，单笔看提现审核页。 <FoldLink reach={reach} href="/risk/scoring">风险评分规则</FoldLink></>}>提现风险评分均值</Explain>
-                  </span>
-                  <span className="cc-num" data-tone={ledger.avgRiskScore === 0 ? "done" : undefined}>{ledger.avgRiskScore}</span>
-                </li>
-              </ul>
-              </Figure>
-            </>
+  const cardAlert = !error && ledger && risk && (alert || closed.length > 0 || pressure.worst !== "ok") ? alertTone : undefined;
+
+  const summary: ReactNode = error ? null
+    : !ledger || !risk ? "正在加载…"
+      : (
+        <>
+          {pressure.worst !== "ok" && (
+            <span className="fc-pill" data-tone={pressure.worst}>
+              提现压力达到{pressure.worst === "danger" ? "红线" : "黄线"}
+            </span>
           )}
-        {(error || !ledger || !risk) && switchLink}
-      </div>
-    </Fold>
+          {closed.length > 0 && (
+            <span className="fc-pill" data-tone="warn">{closed.length} 个业务已关停</span>
+          )}
+          {!risk.k4ScoringAvailable ? <span>异常账户暂未统计</span>
+            : risk.flaggedAccounts === 0 ? <span>没有异常账户</span> : null}
+          {closed.length === 0 && (
+            <span className="fc-gate-all">
+              {gates.length} 个业务都开着
+              {canSwitch && (
+                <Link className="fc-weak-a" href="/emergency/kill-switch" prefetch={false}>
+                  业务开关<ChevronRight size={12} aria-hidden />
+                </Link>
+              )}
+            </span>
+          )}
+        </>
+      );
+
+  const quiet = Boolean(ledger && risk && risk.bankRunRatio === 0 && (ledger.pressureRatio === 0 || (ledger.pressureRatio === null && ledger.queueBacklogUsd === 0)));
+
+  const list = ledger && risk ? (
+    <ul className="fc-rl">
+      <li>
+        <span>
+          <Explain label="异常账户怎么算" content="风控按当前评分规则标记的账户数。等待重新评分的账户不算在内，它们在待处理里。">
+            异常账户
+          </Explain>
+        </span>
+        <span className="fc-rv" data-tone={risk.k4ScoringAvailable && risk.flaggedAccounts > 0 ? "warn" : undefined}>
+          {risk.k4ScoringAvailable ? <Count n={risk.flaggedAccounts} unit="个" /> : "暂未统计"}
+        </span>
+      </li>
+      <li>
+        <span>
+          <Explain label="进行中的提现怎么算" content="所有还没结束的提现单：等审核、打款中，也包括被拒或打款失败、钱还没退回的单，测试账号也算。所以比待处理里的待审核提现多。">
+            进行中的提现（含待退回）
+          </Explain>
+        </span>
+        <span className="fc-rv">
+          <span className="fc-cnt-w">{fmtNum(ledger.queueBacklogCount)} 笔</span>
+          <Money raw={numRaw(ledger.queueBacklogUsd)} />
+        </span>
+      </li>
+      <li>
+        <span>
+          <Explain
+            label="风险评分均值怎么算"
+            content={(
+              <>
+                进行中的提现单的风险分平均，满分 100，70 分以上算高危。没有风险分的单按 0 算，所以可能比提现审核页低，单笔看提现审核页。
+                {reach("/risk/scoring") && <> <Link className="rd-link" href="/risk/scoring" prefetch={false}>风险评分规则</Link></>}
+              </>
+            )}
+          >
+            提现风险评分均值
+          </Explain>
+        </span>
+        <span className="fc-rv">
+          {ledger.queueBacklogCount === 0 ? (
+            <>
+              <span className="fc-cnt-w">没有进行中的提现</span>
+              <span className="hm-num" data-zero=""><span className="hm-i">—</span></span>
+            </>
+          ) : (
+            <Count n={ledger.avgRiskScore} />
+          )}
+        </span>
+      </li>
+    </ul>
+  ) : null;
+
+  return (
+    <article className="hm-pn fc" data-k="risk" data-fold="risk" data-alert={cardAlert} aria-label="风险与开关">
+      <CardHead
+        icon={ShieldAlert}
+        title="风险与开关"
+        summary={summary}
+        linkText="查看风险提醒"
+        href="/overview/risk-radar"
+        reach={reach}
+      />
+      {error ? (
+        <div className="fc-stack">
+          <BlockState retryKey="fold-risk" compact state="error" title="风险数据加载失败" detail={error} onRetry={onRetry} retrying={retrying} />
+          {canSwitch && <Link className="fc-weak-a" href="/emergency/kill-switch" prefetch={false}>查看或恢复业务开关<ChevronRight size={12} aria-hidden /></Link>}
+        </div>
+      ) : !ledger || !risk ? (
+        <div className="fc-stack">
+          <BlockState compact state="loading" title="正在加载…" />
+          {canSwitch && <Link className="fc-weak-a" href="/emergency/kill-switch" prefetch={false}>查看或恢复业务开关<ChevronRight size={12} aria-hidden /></Link>}
+        </div>
+      ) : (
+        <>
+          {closed.map((gate) => (
+            <div key={gate.dom} className="fc-gate">
+              <span className="fc-gate-l">
+                <b>{GATE_NAMES[gate.dom] ?? gate.nm}</b>
+                <StatusTag
+                  tone="warn"
+                  icon={XCircle}
+                  explain={gate.unset
+                    ? "这个开关当前没有有效配置，系统按关闭处理，用户现在用不了这项业务。要开放，到「紧急停用开关」页提交恢复审批。"
+                    : "有人关了这项业务，用户现在用不了。为什么关、怎么恢复，到「紧急停用开关」页看。"}
+                >
+                  已关停
+                </StatusTag>
+                <span className="fc-gd">
+                  {gate.unset ? "未配置，按关闭处理，用户现在用不了" : "有人关了这项业务，用户现在用不了"}
+                </span>
+              </span>
+              {canSwitch && (
+                <Link className="fc-gate-a" href="/emergency/kill-switch" prefetch={false}>到紧急停用开关恢复</Link>
+              )}
+            </div>
+          ))}
+
+          {quiet ? (
+            <>
+              <div className="fc-calm">
+                <i className="fc-ok-dot" aria-hidden />
+                <span>
+                  {ledger.pressureRatio === null
+                    ? "储备为 0，近 24 小时没有提现申请，也没有待提现"
+                    : `近 24 小时申请、待提现总额都占储备 ${fmtPct(0)}`}
+                  ；黄线 {fmtConfigPct(risk.bankRunYellowPct)}、红线 {fmtConfigPct(risk.bankRunRedlinePct)}
+                </span>
+              </div>
+              <div className="rk-body" data-solo="">{list}</div>
+            </>
+          ) : (
+            <div className="rk-body">
+              <div>
+                <FoldMeter
+                  ariaLabel="提现压力和黄线、红线"
+                  rows={[
+                    {
+                      key: "flow",
+                      label: "近 24 小时提现申请占储备",
+                      value: bankRunPct,
+                      text: bankRunPct === null ? "储备为 0" : fmtPct(bankRunPct),
+                      tone: pressure.flow,
+                    },
+                    {
+                      key: "backlog",
+                      label: "待提现总额占储备",
+                      value: ledger.pressureRatio === null ? null : ledger.pressureRatio * 100,
+                      text: ledger.pressureRatio === null ? "储备为 0" : fmtPct(ledger.pressureRatio * 100),
+                      tone: pressure.backlog,
+                    },
+                  ]}
+                  marks={[
+                    { key: "yellow", text: `黄线 ${fmtConfigPct(risk.bankRunYellowPct)}`, value: risk.bankRunYellowPct, tone: "warn" },
+                    { key: "red", text: `红线 ${fmtConfigPct(risk.bankRunRedlinePct)}`, value: risk.bankRunRedlinePct, tone: "danger" },
+                  ]}
+                  max={Math.max(risk.bankRunRedlinePct * 1.2, (bankRunPct ?? 0) * 1.25, (ledger.pressureRatio ?? 0) * 100 * 1.25, 1)}
+                />
+              </div>
+              {list}
+            </div>
+          )}
+        </>
+      )}
+    </article>
   );
 }
 
-/** 储备净流入不在首屏，标题行写今天的数，没权限看财务报表的账号靠它看资金（B0 5.3）。 */
-function flowConclusion(history: B2LiquidityHistory) {
+/* ══════════ 3. 资金进出 ══════════ */
+
+const DEPOSIT_CHANNELS = [
+  ["bep20Usdt", "BEP20 链上"],
+  ["erc20Usdt", "ERC20 链上"],
+  ["trc20Usdt", "TRC20 链上"],
+  ["bankUsdt", "银行卡支付、银行转账"],
+  ["externalDirectUsdt", "外部直付购机"],
+  ["legacyCardUsdt", "国际卡刷卡（已停用）"],
+  ["otherUsdt", "其他"],
+] as const;
+
+function flowSummary(history: B2LiquidityHistory) {
   const inflow = history.flowWindows.reduce((sum, item) => sum + item.inflowWan, 0);
   const outflow = history.flowWindows.reduce((sum, item) => sum + item.outflowWan, 0);
   if (inflow === 0 && outflow === 0) return "近 8 天储备账没有进出";
-  const net = (history.flowWindows.at(-1)?.netWan ?? 0) * 10_000;
-  const trend = inflow > outflow ? "近 8 天流入多于流出" : inflow < outflow ? "近 8 天流出多于流入" : "近 8 天流入流出持平";
-  return `今日储备净流入 ${net > 0 ? "+" : ""}${usdt(net)}，${trend}`;
+  return inflow > outflow ? "近 8 天流入多于流出" : inflow < outflow ? "近 8 天流出多于流入" : "近 8 天流入流出持平";
 }
 
-/** 经营数据卡的分项：B36 这一期的入金渠道、提现构成和此刻没完成的提现。读不到时卡上已经写了重试，这里不再写。 */
-const DEPOSIT_CHANNELS = [
-  ["bep20Usdt", "BEP20 链上"], ["erc20Usdt", "ERC20 链上"], ["trc20Usdt", "TRC20 链上"], ["bankUsdt", "银行卡支付、银行转账"],
-  ["externalDirectUsdt", "外部直付购机"], ["legacyCardUsdt", "国际卡刷卡（已停用）"], ["otherUsdt", "其他"],
-] as const;
-
-function PeriodDetail({ period, summary }: { period: B0SummaryPeriod; summary: B0BusinessSummary }) {
-  const label = PERIODS.find((item) => item.value === period)!.label;
-  const deposits = summary.blocks.deposits?.breakdown;
-  const withdrawals = summary.blocks.withdrawals;
-  const channels = deposits ? DEPOSIT_CHANNELS.filter(([key]) => !/^0(?:\.0*)?$/.test(String(deposits[key]))) : [];
-  return (
-    <>
-      {deposits && (
-        <section aria-label={`${label}入金渠道`}>
-          <h3 className="cc-sub">入金渠道 · {label}</h3>
-          {channels.length === 0 ? <p className="cc-line" data-muted="">这一期没有入金</p> : (
-            <ul className="cc-list">
-              {channels.map(([key, name]) => <li key={key}><span>{name}</span><span className="cc-num">{flowUsdt(String(deposits[key]))}</span></li>)}
-            </ul>
-          )}
-        </section>
-      )}
-      {withdrawals && (
-        <section aria-label={`${label}提现构成`}>
-          <h3 className="cc-sub">提现构成 · {label}</h3>
-          <ul className="cc-list">
-            {withdrawals.breakdown && <>
-              <li><span>链上 USDT 本金</span><span className="cc-num">{flowUsdt(String(withdrawals.breakdown.usdt))}</span></li>
-              <li><span>越南盾银行提现本金</span><span className="cc-num">{flowUsdt(String(withdrawals.breakdown.vndPrincipalUsdt))}</span></li>
-              <li><span>手续费</span><span className="cc-num">{flowUsdt(String(withdrawals.breakdown.feesUsdt))}</span></li>
-            </>}
-            {withdrawals.inTransit && (
-              <li>
-                <span><Explain label="等着到账的提现怎么算" content={`此刻还在走、用户还没收到钱的提现：等审核、冷却中、打款中、冻结和打款异常的单，不含测试账号，不随时段变。被拒、打款失败等着退回的单不算，所以不会多于「风险与开关」里进行中的提现。数据时间 ${formatBusinessTimeCompact(withdrawals.inTransit.asOf)}。`}>等着到账的提现</Explain></span>
-                <span className="cc-num"><span className="rd-weak">{fmtNum(withdrawals.inTransit.count)} 笔，</span>{flowUsdt(withdrawals.inTransit.amountUsdt)}</span>
-              </li>
-            )}
-          </ul>
-        </section>
-      )}
-    </>
-  );
-}
-
-export function FlowFold({ blocks, period, summary, summaryError, summaryLoading, onRetrySummary, history, historyError, historyRetrying, onRetryHistory, topup, topupOnCard, netFlow24h, clock, refreshKey, reach, open, onOpenChange }: FoldProps & {
+export function FlowFold({ blocks, period, summary, summaryError, summaryLoading, onRetrySummary, inTransitSnapshot, history, historyError, historyRetrying, onRetryHistory, topup, redemption, netFlow24h, reach }: {
   blocks: B0Blocks;
-  /** 经营数据选中的时段和它读到的数，读不到时为 null。 */
   period: B0SummaryPeriod;
   summary: B0BusinessSummary | null;
-  /** 经营摘要还没读到或读失败：本期入金渠道和提现构成的位置写加载中或读取失败，不留空折叠。 */
   summaryError: string | null;
   summaryLoading: boolean;
   onRetrySummary: () => void;
+  /** 固定一份当前在途快照，切时段不变。 */
+  inTransitSnapshot?: NonNullable<B0BusinessSummary["blocks"]["withdrawals"]>["inTransit"] | null;
   history: B2LiquidityHistory | null;
   historyError: string | null;
   historyRetrying: boolean;
   onRetryHistory: () => void;
-  topup: Block<Awaited<ReturnType<typeof fetchD1TopupOverview>>>;
-  /** 入金卡上已经写了今日充值合计（有 L3 而且读到了），这里只写各渠道。 */
-  topupOnCard: boolean;
+  topup: Block<B0Topup>;
+  /** 今日提现申请（L3），有读权即随页面读取。 */
+  redemption: Block<B0Redemption>;
   netFlow24h: number | null;
-  clock: string | null;
-  refreshKey: number;
   reach: Reach;
 }) {
-  const opened = useOpenedOnce(open);
-  const redemption = useBlock(fetchB0Redemption, opened && blocks.redemption, refreshKey);
-  const title = !blocks.netFlow ? "入金和提现明细" : historyError ? "读取失败" : history ? flowConclusion(history) : "正在加载…";
+  const periodInfo = PERIODS.find((item) => item.value === period)!;
+  const hasNonErrorContent = (blocks.netFlow && !historyError)
+    || ((blocks.deposits || blocks.withdrawals) && !summaryError)
+    || (blocks.topup && !topup.error)
+    || (blocks.redemption && !redemption.error);
+  const headerSummary: ReactNode = !hasNonErrorContent ? null
+    : !blocks.netFlow ? "入金和提现明细"
+      : historyError ? "入金和提现明细"
+        : history ? flowSummary(history) : "正在加载…";
+
   const todayFlow = history?.flowWindows.at(-1);
-  const moved = history?.flowWindows.some((item) => item.inflowWan > 0 || item.outflowWan > 0);
-  // 近 8 天全是 0 时结论在标题行写过，这里不再写，今日明细左右排。
-  const quiet = blocks.netFlow && history !== null && !moved && !historyError;
-  const today = (
-    <>
-      {summary ? <PeriodDetail period={period} summary={summary} />
-        : (blocks.deposits || blocks.withdrawals) && (summaryError
-          ? <BlockState retryKey="folds-345" compact state="error" title="入金和提现明细加载失败" detail={summaryError} onRetry={onRetrySummary} retrying={summaryLoading} />
-          : <BlockState compact state="loading" title="正在加载…" />)}
-      {blocks.topup && (
-        <section aria-label="今日充值">
-          <h3 className="cc-sub">今日充值</h3>
-          {topup.error ? <BlockState retryKey="folds-350" compact state="error" title="今日充值加载失败" detail={topup.error} onRetry={topup.reload} retrying={topup.loading} />
-            : !topup.data ? <BlockState compact state="loading" title="正在加载…" />
-              : (
+  const flowMoved = Boolean(history?.flowWindows.some((item) => item.inflowWan > 0 || item.outflowWan > 0));
+  const flowHasHi = Boolean(todayFlow && (todayFlow.inflowWan > 0 || todayFlow.outflowWan > 0));
+  const flowMax = history ? Math.max(0, ...history.flowWindows.flatMap((item) => [item.inflowWan, item.outflowWan])) : 0;
+
+  const depositsBreakdown = summary?.blocks.deposits?.breakdown;
+  const depositChannels = depositsBreakdown
+    ? DEPOSIT_CHANNELS
+      .filter(([key]) => !ZERO_DECIMAL.test(String(depositsBreakdown[key])))
+      .map(([key, label]) => ({ key, label, raw: String(depositsBreakdown[key]), value: Number(depositsBreakdown[key]) }))
+      .sort((a, b) => b.value - a.value)
+    : [];
+
+  const withdrawalsBlock = summary?.blocks.withdrawals;
+  const wdBreakdown = withdrawalsBlock?.breakdown;
+  const wdRows = wdBreakdown ? [
+    { key: "usdt", label: "链上 USDT 本金", raw: String(wdBreakdown.usdt), value: Number(wdBreakdown.usdt) },
+    { key: "vnd", label: "越南盾银行提现本金", raw: String(wdBreakdown.vndPrincipalUsdt), value: Number(wdBreakdown.vndPrincipalUsdt) },
+    { key: "fees", label: "手续费", raw: String(wdBreakdown.feesUsdt), value: Number(wdBreakdown.feesUsdt) },
+  ] : [];
+  const wdMoved = wdRows.some((row) => !ZERO_DECIMAL.test(row.raw));
+  const inTransit = inTransitSnapshot ?? withdrawalsBlock?.inTransit ?? null;
+
+  const transitExplain = inTransit ? (
+    <Explain
+      label="等着到账的提现怎么算"
+      content={`此刻还在走、用户还没收到钱的提现：等审核、冷却中、打款中、冻结和打款异常的单，不含测试账号，不随时段变。被拒、打款失败等着退回的单不算，所以不会多于「风险与开关」里进行中的提现。数据时间 ${formatBusinessTimeCompact(inTransit.asOf)}。`}
+    >
+      等着到账的提现
+    </Explain>
+  ) : null;
+
+  // 所有已授权来源均成功返回且全为 0 时，才进入安静事实条（任何读取失败/加载中/无权限都不进安静态）。
+  const flowReadyZero = !blocks.netFlow || (history !== null && !historyError && !flowMoved);
+  const summaryReadyZero = !(blocks.deposits || blocks.withdrawals)
+    || (summary !== null && !summaryError
+      && (!blocks.deposits || !depositsBreakdown || depositChannels.length === 0)
+      && (!blocks.withdrawals || !wdBreakdown || !wdMoved));
+  const creditedChannels = topup.data?.reconciliation.filter((row) => row.ledgerAmount > 0 || row.ledgerCount > 0) ?? [];
+  const topupReadyZero = !blocks.topup || (topup.data !== null && !topup.error && creditedChannels.length === 0);
+  const redemptionReadyZero = !blocks.redemption
+    || (redemption.data !== null && !redemption.denied && !redemption.error && redemption.data.submitted === 0 && redemption.data.confirmed === 0 && redemption.data.rejected === 0);
+  const allQuiet = flowReadyZero && summaryReadyZero && topupReadyZero && redemptionReadyZero;
+
+  const reserveExplain = blocks.netFlow ? (
+    <Explain
+      label="资金进出的说明"
+      content={(
+        <>
+          储备账每天已确认的进出：流入有充值、财务注资、储备返还／冲正，流出有提现、拒付退回；用余额买设备不算。链上提现放行就算流出，银行提现付款成功才算。
+          {netFlow24h != null && ` 滚动近 24 小时净流入 ${fmtAmount(netFlow24h)} USDT，时段不同，数可能不一样。`}
+        </>
+      )}
+    />
+  ) : undefined;
+
+  const quietLeftCells: ReactNode[] = [];
+  if (blocks.deposits && depositsBreakdown) {
+    quietLeftCells.push(
+      <div key="dep">
+        <span>入金渠道 · {periodInfo.label}</span>
+        <b>{periodInfo.word}没有入金</b>
+      </div>,
+    );
+  }
+  if (blocks.withdrawals && wdBreakdown) {
+    quietLeftCells.push(
+      <div key="wd">
+        <span>提现构成 · {periodInfo.label}</span>
+        <b>{periodInfo.word}没有提现</b>
+      </div>,
+    );
+  }
+  if (blocks.topup && topup.data) {
+    quietLeftCells.push(
+      <div key="topup">
+        <span>今日充值到账</span>
+        <b>今日没有充值到账</b>
+      </div>,
+    );
+  }
+  if (blocks.redemption && redemption.data) {
+    quietLeftCells.push(
+      <div key="redemption">
+        <span>今日提现申请</span>
+        <b>
+          提交 0 · 完成 0 · 拒绝 0
+          {redemption.data.averageLatencyHours != null ? ` · 平均 ${redemption.data.averageLatencyHours} 小时` : ""}
+        </b>
+      </div>,
+    );
+  }
+
+  const showChartCol = blocks.netFlow && (Boolean(historyError) || !history || flowMoved);
+
+  // 右侧上排细节栏：只在对应来源有权时出现，按实际列数分配，不留空列。
+  const detailSections: ReactNode[] = [];
+  if (blocks.deposits || blocks.withdrawals) {
+    if (!summary) {
+      detailSections.push(
+        <section key="summary-state" aria-label="入金和提现明细">
+          <h3 className="fc-sub">入金和提现明细 · {periodInfo.label}</h3>
+          {summaryError
+            ? <BlockState retryKey="folds-345" compact state="error" title="入金和提现明细加载失败" detail={summaryError} onRetry={onRetrySummary} retrying={summaryLoading} />
+            : <BlockState compact state="loading" title="正在加载…" />}
+        </section>,
+      );
+    } else {
+      if (blocks.deposits && depositsBreakdown) {
+        detailSections.push(
+          <section key="dep" aria-label={`${periodInfo.label}入金渠道`}>
+            <h3 className="fc-sub">入金渠道 · {periodInfo.label}</h3>
+            {depositChannels.length === 0 ? (
+              <div className="fc-calm"><i className="fc-z-dot" aria-hidden />{periodInfo.word}没有入金</div>
+            ) : (
+              <FoldBarList
+                ariaLabel={`${periodInfo.label}入金渠道`}
+                tone="in"
+                rows={depositChannels.map((ch) => ({
+                  key: ch.key,
+                  label: ch.label,
+                  value: ch.value,
+                  text: <Money raw={ch.raw} />,
+                }))}
+              />
+            )}
+          </section>,
+        );
+      }
+      if (blocks.withdrawals && withdrawalsBlock) {
+        detailSections.push(
+          <section key="wd" aria-label={`${periodInfo.label}提现构成`}>
+            {wdBreakdown && (
+              <>
+                <h3 className="fc-sub">提现构成 · {periodInfo.label}</h3>
+                {wdMoved ? (
+                  <FoldBarList
+                    ariaLabel={`${periodInfo.label}提现构成`}
+                    tone="out"
+                    rows={wdRows.map((row) => ({
+                      key: row.key,
+                      label: row.label,
+                      value: row.value,
+                      text: <Money raw={row.raw} />,
+                    }))}
+                  />
+                ) : (
+                  <div className="fc-calm"><i className="fc-z-dot" aria-hidden />{periodInfo.word}没有提现</div>
+                )}
+              </>
+            )}
+            {inTransit && (
+              <div className={wdBreakdown ? "fc-intransit-box" : undefined}>
+                <div className="fc-intransit">
+                  <div className="fc-intransit-hd">
+                    <span>{transitExplain}</span>
+                    <em>当前 · 不随时段变</em>
+                  </div>
+                  <div className="fc-intransit-val">
+                    <span className="fc-intransit-note">不含待退回</span>
+                    <span className="fc-rv">
+                      <span className="fc-cnt-w">{fmtNum(inTransit.count)} 笔</span>
+                      <Money raw={inTransit.amountUsdt} />
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+          </section>,
+        );
+      }
+    }
+  }
+
+  if (blocks.topup) {
+    detailSections.push(
+      <section key="topup" aria-label="今日充值到账">
+        <h3 className="fc-sub">今日充值到账</h3>
+        {topup.error ? (
+          <BlockState retryKey="folds-350" compact state="error" title="今日充值加载失败" detail={topup.error} onRetry={topup.reload} retrying={topup.loading} />
+        ) : !topup.data ? (
+          <BlockState compact state="loading" title="正在加载…" />
+        ) : (
+          creditedChannels.length > 0 ? (
+            <ul className="fc-rl" data-tp="">
+              {creditedChannels.map((row) => (
+                <li key={row.channel}>
+                  <span className="fc-tn">
+                    <b>{channelName(row.channel)}</b>
+                    <em>{fmtNum(row.ledgerCount)} 笔</em>
+                  </span>
+                  <span className="fc-rv">
+                    <Money raw={numRaw(row.ledgerAmount)} />
+                  </span>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className="fc-calm"><i className="fc-z-dot" aria-hidden />今日没有充值到账</div>
+          )
+        )}
+      </section>,
+    );
+  }
+
+  return (
+    <article className="hm-pn fc" data-k="flow" data-fold="flow" aria-label="资金进出">
+      <CardHead
+        icon={ArrowLeftRight}
+        title="资金进出"
+        titleExtra={reserveExplain}
+        summary={headerSummary}
+        linkText={blocks.netFlow ? "查看资金流" : undefined}
+        href="/finance/pool?tab=flow"
+        read="overview_b2_read"
+        reach={reach}
+      />
+      {allQuiet ? (
+        quietLeftCells.length === 0 && !inTransit ? (
+          <div className="fc-calm"><i className="fc-z-dot" aria-hidden />近 8 天储备账没有进出</div>
+        ) : (
+          <div className="fx-q" data-single={quietLeftCells.length === 0 || !inTransit ? "" : undefined}>
+            {quietLeftCells.length > 0 && <div className="fx-strip">{quietLeftCells}</div>}
+            {blocks.withdrawals && inTransit && (
+              <div className="fx-strip">
+                <div>
+                  <span>{transitExplain}<i>当前 · 不随时段变</i></span>
+                  <b data-weak={inTransit.count === 0 && ZERO_DECIMAL.test(inTransit.amountUsdt) ? "" : undefined}>
+                    {fmtNum(inTransit.count)} 笔 · {moneyText(inTransit.amountUsdt)} USDT
+                    <em className="fx-strip-note">不含待退回</em>
+                  </b>
+                </div>
+              </div>
+            )}
+          </div>
+        )
+      ) : (
+        <div className="fw" data-full={showChartCol ? undefined : ""}>
+          {showChartCol && (
+            <section className="fl" aria-label="近 8 天储备账进出">
+              <h3 className="fc-sub">
+                <span>近 8 天储备账每天进出</span>
+                {history && !historyError && (
+                  <span className="fl-legend">
+                    <span><i className="hm-sw" data-c="in" aria-hidden />流入</span>
+                    <span><i className="hm-sw" data-c="out" aria-hidden />流出</span>
+                  </span>
+                )}
+              </h3>
+              {historyError ? (
+                <BlockState retryKey="folds-387" compact state="error" title="资金进出加载失败" detail={historyError} onRetry={onRetryHistory} retrying={historyRetrying} />
+              ) : !history ? (
+                <BlockState compact state="loading" title="正在加载…" />
+              ) : (
                 <>
-                  {/* 合计已在入金卡上时不再写，同一个数一页只出现一次（DP-61）；各渠道金额和笔数只在这里。 */}
-                  {!topupOnCard && <p className="cc-line">{usdt(topup.data.ledgerTotal)}，{fmtNum(topup.data.ledgerCount)} 笔</p>}
-                  {topup.data.reconciliation.length > 0
-                    ? (
-                      <ul className="cc-list">
-                        {topup.data.reconciliation.map((row) => <li key={row.channel}><span>{channelName(row.channel)}</span><span className="cc-num">{flowUsdt(row.ledgerAmount)}<span className="rd-weak">，{fmtNum(row.ledgerCount)} 笔</span></span></li>)}
-                      </ul>
-                    )
-                    : topupOnCard && <p className="cc-line" data-muted="">今天还没有充值到账</p>}
+                  <div className="fl-chart" data-has-hi={flowHasHi ? "" : undefined} aria-hidden>
+                    {history.flowWindows.map((item, index) => {
+                      const hi = index === history.flowWindows.length - 1;
+                      const muted = flowHasHi && !hi;
+                      const inAmt = Number((item.inflowWan * 10_000).toFixed(6));
+                      const outAmt = Number((item.outflowWan * 10_000).toFixed(6));
+                      return (
+                        <div
+                          key={item.label}
+                          className="fl-col"
+                          data-hi={hi ? "" : undefined}
+                          title={`${item.label}${hi ? "（今日）" : ""} 流入 ${usdt(inAmt)} · 流出 ${usdt(outAmt)}`}
+                        >
+                          <div className="fl-up">
+                            {item.inflowWan > 0 && flowMax > 0 && (
+                              <i data-seg-value={muted ? undefined : item.inflowWan} style={{ height: `${((item.inflowWan / flowMax) * 100).toFixed(1)}%` }} />
+                            )}
+                          </div>
+                          <div className="fl-ax" />
+                          <div className="fl-dn">
+                            {item.outflowWan > 0 && flowMax > 0 && (
+                              <i data-seg-value={muted ? undefined : item.outflowWan} style={{ height: `${((item.outflowWan / flowMax) * 100).toFixed(1)}%` }} />
+                            )}
+                          </div>
+                          <span className="fl-lb">{hi ? "今日" : item.label}</span>
+                        </div>
+                      );
+                    })}
+                  </div>
+                  <div className="rd-sr-only">
+                    <table>
+                      <caption>近 8 天每天流入和流出</caption>
+                      <thead><tr><th>日期</th><th>流入</th><th>流出</th></tr></thead>
+                      <tbody>
+                        {history.flowWindows.map((item) => {
+                          const inAmt = Number((item.inflowWan * 10_000).toFixed(6));
+                          const outAmt = Number((item.outflowWan * 10_000).toFixed(6));
+                          return (
+                            <tr key={item.label}>
+                              <td>{item.label}</td>
+                              <td>{usdt(inAmt)}</td>
+                              <td>{usdt(outAmt)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                  {todayFlow && (
+                    <div className="fl-today fc-num-s">
+                      <span>今日流入 <Money raw={wanRaw(todayFlow.inflowWan)} /></span>
+                      <span>流出 <Money raw={wanRaw(todayFlow.outflowWan)} /></span>
+                      <span>
+                        <Explain
+                          label="储备账今日净变动怎么算"
+                          content="今日储备账流入减流出，不是经营数据里的净入金：储备账还算财务注资、储备返还和拒付退回。"
+                        >
+                          储备账今日净变动
+                        </Explain>{" "}
+                        <Money raw={wanRaw(todayFlow.netWan)} signed />
+                      </span>
+                    </div>
+                  )}
                 </>
               )}
-        </section>
+            </section>
+          )}
+
+          {(detailSections.length > 0 || blocks.redemption) && (
+            <div className="fw-r">
+              {detailSections.length > 0 && (
+                <div className="fw-d" data-cols={Math.min(3, detailSections.length)}>
+                  {detailSections}
+                </div>
+              )}
+              {blocks.redemption && (
+                <section aria-label="今日提现申请">
+                  <h3 className="fc-sub">今日提现申请</h3>
+                  {redemption.denied || redemption.error ? (
+                    <BlockState
+                      retryKey="folds-370"
+                      compact
+                      state={redemption.denied ? "denied" : "error"}
+                      title={redemption.denied ? "没有查看权限" : "今日提现加载失败"}
+                      detail={redemption.denied ? "看今日提现要有「财务报表」的查看权限，请超级管理员在「运营账号与权限」里开通。" : redemption.error}
+                      onRetry={redemption.denied ? undefined : redemption.reload}
+                      retrying={redemption.loading}
+                    />
+                  ) : !redemption.data ? (
+                    <BlockState compact state="loading" title="正在加载…" />
+                  ) : (
+                    <div className="fx-strip">
+                      <div><span>提交</span><b><Count n={redemption.data.submitted} unit="笔" /></b></div>
+                      <div><span>完成</span><b><Count n={redemption.data.confirmed} unit="笔" /></b></div>
+                      <div><span>拒绝</span><b><Count n={redemption.data.rejected} unit="笔" /></b></div>
+                      {redemption.data.averageLatencyHours != null && (
+                        <div>
+                          <span>平均到账</span>
+                          <b>
+                            <span className="hm-num">
+                              <span className="hm-i">{redemption.data.averageLatencyHours}</span>
+                              <span className="hm-u">小时</span>
+                            </span>
+                          </b>
+                        </div>
+                      )}
+                    </div>
+                  )}
+                </section>
+              )}
+            </div>
+          )}
+        </div>
       )}
-      {blocks.redemption && (
-        <section aria-label="今日提现">
-          <h3 className="cc-sub">今日提现申请</h3>
-          {redemption.error ? <BlockState retryKey="folds-370" compact state={redemption.denied ? "denied" : "error"}
-            title={redemption.denied ? "没有查看权限" : "今日提现加载失败"} detail={redemption.denied ? "看今日提现要有「财务报表」的查看权限，请超级管理员在「运营账号与权限」里开通。" : redemption.error}
-            onRetry={redemption.denied ? undefined : redemption.reload} retrying={redemption.loading} />
-            : !redemption.data ? <BlockState compact state="loading" title="正在加载…" />
-              : <p className="cc-line">提交 {fmtNum(redemption.data.submitted)} 笔，完成 {fmtNum(redemption.data.confirmed)} 笔，拒绝 {fmtNum(redemption.data.rejected)} 笔{redemption.data.averageLatencyHours == null ? "" : `，平均到账 ${redemption.data.averageLatencyHours} 小时`}</p>}
-        </section>
-      )}
-    </>
-  );
-  return (
-    <Fold title="资金进出" summary={title} icon={ArrowLeftRight} tone="role-2" open={open} onOpenChange={onOpenChange}
-      explain={blocks.netFlow ? <>
-        储备账每天已确认的进出：流入有充值、财务注资、储备返还／冲正，流出有提现、拒付退回；用余额买设备不算。链上提现放行就算流出，银行提现付款成功才算。
-        {netFlow24h != null && ` 滚动近 24 小时净流入 ${fmtAmount(netFlow24h)} USDT，时段不同，数可能不一样。`}
-      </> : undefined}
-      actions={blocks.netFlow ? <FoldLink reach={reach} href="/finance/pool?tab=flow" read="overview_b2_read">查看资金流</FoldLink> : undefined}>
-      <div className="cc-cols">
-        {blocks.netFlow && !quiet && (
-          <section aria-label="近 8 天资金进出">
-            {historyError ? <BlockState retryKey="folds-387" compact state="error" title="资金进出加载失败" detail={historyError} onRetry={onRetryHistory} retrying={historyRetrying} />
-              : !history ? <BlockState compact state="loading" title="正在加载…" />
-                : <Bars label="近 8 天每天流入和流出" series={[{ name: "流入", slot: 2 }, { name: "流出", slot: 4 }]} rows={history.flowWindows.map((item) => ({ label: item.label, values: [item.inflowWan * 10_000, item.outflowWan * 10_000] }))} format={usdt} height={96} />}
-            {todayFlow && <p className="cc-line">今日流入 {usdt(todayFlow.inflowWan * 10_000)}，流出 {usdt(todayFlow.outflowWan * 10_000)}</p>}
-          </section>
-        )}
-        {quiet ? today : <div className="cc-fold-stack">{today}</div>}
-      </div>
-    </Fold>
+    </article>
   );
 }
 
-function FunnelBody({ onSummary }: { onSummary: (text: string) => void }) {
-  const { data, loading, error, reload } = useB3Funnel(FUNNEL_FILTERS, "purchase");
+/* ══════════ 4. 用户与转化 ══════════ */
+
+type Registrations = NonNullable<B0BusinessSummary["blocks"]["registrations"]>;
+
+function FunnelResultView({ data, loading, error, denied, onRetry, onSummary, onWideResult, reach }: {
+  data: B3Dashboard | null;
+  loading: boolean;
+  error: string | null;
+  denied: boolean;
+  onRetry: () => void;
+  onSummary: (text: string | null) => void;
+  onWideResult: (wide: boolean) => void;
+  reach: Reach;
+}) {
   const stages = useMemo(() => data?.stages ?? [], [data]);
   const first = stages[0]?.distinctUsers ?? 0;
   const protectedSample = stages.some((stage) => stage.suppressed);
   const tooFew = !protectedSample && first < SMALL_SAMPLE;
-  const allSmall = stages.every((stage) => stage.suppressed || stage.distinctUsers === null || stage.distinctUsers < SMALL_SAMPLE);
+  const allSmall = stages.length > 0 && stages.every((stage) => stage.suppressed || stage.distinctUsers === null || stage.distinctUsers < SMALL_SAMPLE);
   const worst = stages.slice(1).reduce<{ from: string; to: string; cvr: number } | null>((found, stage, index) => {
     const previous = stages[index];
     if (stage.cvrFromPrev == null || previous.distinctUsers == null || stage.distinctUsers == null || previous.distinctUsers < SMALL_SAMPLE || stage.distinctUsers < SMALL_SAMPLE) return found;
     return !found || stage.cvrFromPrev < found.cvr ? { from: previous.stage, to: stage.stage, cvr: stage.cvrFromPrev } : found;
   }, null);
   const noRegistrations = data?.reason === "EMPTY_REGISTRATION_DENOMINATOR";
-  const conclusion = error ? "读取失败"
-    : !data ? "正在加载…"
-      : !data.available ? (noRegistrations ? "暂无转化数据" : "当前条件下暂时无法计算")
-        : tooFew ? "注册不足 5 人，样本过小"
-          : allSmall ? "每一步人数都太少，样本过小"
+  const conclusion: string | null = denied ? "没有查看权限"
+    : error ? null
+      : !data ? "正在加载…"
+        : !data.available ? (noRegistrations ? "暂无转化数据" : "暂时无法计算")
+          : tooFew || allSmall ? null
             : protectedSample ? "部分阶段样本过小，暂不比较流失"
-              : worst ? `流失最多的一步是${worst.from}到${worst.to}` : "每一步人数都太少，样本过小";
+              : worst ? `流失最多的一步是${worst.from}到${worst.to}` : null;
+
+  const hasBarResult = Boolean(!denied && !error && data && data.available && stages.length > 0);
   useEffect(() => { onSummary(conclusion); }, [conclusion, onSummary]);
-  if (error) return <BlockState compact state="error" title="用户转化加载失败" detail={error} onRetry={() => void reload()} retrying={loading} />;
-  if (!data) return <BlockState compact state="loading" title="正在加载…" />;
-  if (!data.available) {
-    if (noRegistrations) return <BlockState compact state="empty" title="当前筛选下没有注册用户" detail={data.message || "有符合条件的注册用户后会显示转化数据。"} />;
-    const title = data.reason === "ACTOR_COVERAGE_INCOMPLETE"
-      ? "部分事件缺少用户或时间，已停止计算"
-      : "当前条件下暂时无法计算";
-    return <BlockState compact state="empty" title={title} detail={data.message || "用户行为数据不完整。"} />;
+  useEffect(() => { onWideResult(hasBarResult); }, [hasBarResult, onWideResult]);
+
+  if (denied || error) {
+    return (
+      <div className="fu-read">
+        <BlockState
+          retryKey="fold-funnel"
+          compact
+          state={denied ? "denied" : "error"}
+          title={denied ? "没有查看权限" : "用户转化加载失败"}
+          detail={error ?? undefined}
+          onRetry={denied ? undefined : onRetry}
+          retrying={loading}
+        />
+      </div>
+    );
   }
-  // 结论已经写在折叠标题行，这里不再写一遍（VS-105），只说什么时候会有图。
-  if (tooFew || allSmall) return <p className="cc-line" data-muted="">满 5 人的步骤显示人数，不满 5 人的步骤先不显示。</p>;
+  if (!data) {
+    return (
+      <div className="fu-read">
+        <BlockState compact state="loading" title="正在加载…" />
+      </div>
+    );
+  }
+  if (!data.available) {
+    const canEvents = reach("/platform/events");
+    const title = noRegistrations
+      ? "还没有可计入的注册事件"
+      : data.reason === "ACTOR_COVERAGE_INCOMPLETE"
+        ? "部分事件缺少用户或时间，已停止计算"
+        : "当前暂时无法计算";
+    const detail: ReactNode = noRegistrations ? (
+      <>
+        有可计入的注册事件后会显示各步人数。
+        {canEvents && <> 可到<Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link>检查注册事件。</>}
+      </>
+    ) : data.reason === "ACTOR_COVERAGE_INCOMPLETE" ? (
+      <>
+        事件数据补齐前算不出。
+        {canEvents && <> 可到<Link className="rd-link" href="/platform/events" prefetch={false}>用户行为事件</Link>查看。</>}
+      </>
+    ) : (
+      data.message || "用户行为数据不完整。"
+    );
+    return (
+      <div className="fu-read">
+        <BlockState compact state="empty" title={title} detail={detail} />
+      </div>
+    );
+  }
+  if (tooFew || allSmall) {
+    return stages.length > 0 ? (
+      <div className="fu-res">
+        <h3 className="fc-sub">注册到提现各步人数 · 样本过小</h3>
+        <ul className="fu-stages" aria-label="注册到提现各步人数">
+          {stages.map((stage) => (
+            <li key={stage.key}>
+              <span>{stage.stage}</span>
+              <span className="fc-muted">样本过小</span>
+            </li>
+          ))}
+        </ul>
+        <p className="fc-muted">不满 5 人的步骤不显示人数。</p>
+      </div>
+    ) : (
+      <div className="fu-read">
+        <div>
+          <b>注册到提现各步人数 · 样本过小</b>
+          <p>每一步都不满 5 人，先不显示人数。</p>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="cc-fold-stack cc-bars">
-      <BarList label="注册到提现各步人数" slot={3} max={first} rows={stages.map((stage) => {
-        const shown = !stage.suppressed && stage.distinctUsers !== null && stage.distinctUsers >= SMALL_SAMPLE;
-        return { key: stage.key, label: stage.stage, value: shown ? stage.distinctUsers : null, text: shown ? `${fmtNum(stage.distinctUsers!)} 人` : "样本过小" };
-      })} />
-      {!protectedSample && worst && <p className="cc-line">{worst.from}到{worst.to}只有 {worst.cvr}% 走到下一步</p>}
+    <div className="fu-res">
+      <h3 className="fc-sub">注册到提现各步人数</h3>
+      <FoldBarList
+        ariaLabel="注册到提现各步人数"
+        tone="users"
+        max={first}
+        rows={stages.map((stage) => {
+          const shown = !stage.suppressed && stage.distinctUsers !== null && stage.distinctUsers >= SMALL_SAMPLE;
+          return {
+            key: stage.key,
+            label: stage.stage,
+            value: shown ? stage.distinctUsers : null,
+            text: shown ? <Count n={stage.distinctUsers!} unit="人" /> : <span className="fc-muted">样本过小</span>,
+          };
+        })}
+      />
+      {!protectedSample && worst && (
+        <p className="fu-worst">
+          {worst.from}到{worst.to}只有 <b>{fmtPct(worst.cvr)}</b> 走到下一步
+        </p>
+      )}
     </div>
   );
 }
 
-type Registrations = NonNullable<B0BusinessSummary["blocks"]["registrations"]>;
+const loadHomeFunnel = (signal: AbortSignal) => fetchB3Dashboard(FUNNEL_FILTERS, "purchase", signal);
 
-/** 经营数据选中时段每天（「全部」按月）的新注册。今日只有一天，不画。 */
-function RegistrationTrend({ period, registrations }: { period: B0SummaryPeriod; registrations: Registrations }) {
-  const label = PERIODS.find((item) => item.value === period)!.label;
+type FunnelRead = {
+  refreshKey: number;
+  data: B3Dashboard | null;
+  loading: boolean;
+  error: string | null;
+  denied: boolean;
+};
+
+function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHomeFunnel) {
+  const [read, setRead] = useState<FunnelRead>();
+  const request = useRef<AbortController | null>(null);
+
+  useEffect(() => {
+    if (!enabled) setRead(undefined);
+    return () => {
+      request.current?.abort();
+      request.current = null;
+    };
+  }, [enabled, refreshKey]);
+
+  const current = enabled && read?.refreshKey === refreshKey ? read : undefined;
+  const reload = async () => {
+    if (!enabled || current?.denied || request.current) return;
+    const controller = new AbortController();
+    request.current = controller;
+    const pending = { refreshKey, data: null, loading: true, error: null, denied: false };
+    setRead(pending);
+    try {
+      const data = await load(controller.signal);
+      if (!controller.signal.aborted) setRead({ ...pending, data, loading: false });
+    } catch (cause) {
+      if (controller.signal.aborted) return;
+      const denied = isPermissionDenied(cause);
+      setRead({ ...pending, denied, error: denied ? null : displayAdminReadError(cause), loading: false });
+      if (denied) announcePermissionDenied({ silent: true });
+    } finally {
+      if (request.current === controller) request.current = null;
+    }
+  };
+  return { current, reload };
+}
+
+function RegistrationTrend({ period, registrations, asOfDate, error, loading, onRetry }: {
+  period: B0SummaryPeriod;
+  registrations: Registrations | null;
+  asOfDate?: string | null;
+  error: string | null;
+  loading: boolean;
+  onRetry?: () => void;
+}) {
   const byMonth = period === "all";
-  const rows = byMonth
-    ? Object.entries(registrations.trend.reduce<Record<string, number>>((months, point) => ({ ...months, [point.from.slice(0, 7)]: (months[point.from.slice(0, 7)] ?? 0) + point.count }), {}))
-      .map(([month, count]) => ({ label: month, values: [count] }))
-    : registrations.trend.map((point) => ({ label: point.from.slice(5), values: [point.count] }));
+  const periodInfo = PERIODS.find((item) => item.value === period)!;
+  const title = byMonth ? "每月新注册 · 全部" : period === "today" ? "每天新注册 · 本月" : `每天新注册 · ${periodInfo.label}`;
+  const word = period === "today" ? "本月" : periodInfo.word;
+
+  const points = useMemo(() => {
+    if (!registrations) return [];
+    if (byMonth) {
+      const grouped = new Map<string, number>();
+      for (const point of registrations.trend) {
+        const ym = point.from.slice(0, 7);
+        grouped.set(ym, (grouped.get(ym) ?? 0) + point.count);
+      }
+      const entries = [...grouped.entries()];
+      const years = new Set(entries.map(([ym]) => ym.slice(0, 4)));
+      return entries.map(([ym, count]) => ({
+        key: ym,
+        label: years.size > 1 ? ym : `${ym.slice(5)} 月`,
+        fullLabel: ym,
+        value: count,
+      }));
+    }
+    return registrations.trend.map((point) => ({
+      key: point.from,
+      label: point.from.slice(5),
+      fullLabel: point.from.slice(5),
+      value: point.count,
+    }));
+  }, [byMonth, registrations]);
+
+  const peak = Math.max(0, ...points.map((p) => p.value));
+  const lastKey = points.at(-1)?.key;
+  const hiLast = Boolean(asOfDate && lastKey && (byMonth ? lastKey === asOfDate.slice(0, 7) : lastKey === asOfDate));
+  const rightNote = points.length > 12
+    ? `峰值 ${fmtNum(peak)} 人`
+    : period === "today" ? "按本月逐日" : "";
+
   return (
-    <section aria-label={`${label}新注册走势`}>
-      <h3 className="cc-sub">{byMonth ? "每月新注册 · 全部" : `每天新注册 · ${label}`}</h3>
-      {rows.every((row) => row.values[0] === 0)
-        ? <p className="cc-line" data-muted="">这一期没有新注册</p>
-        : <Bars label={`${label}${byMonth ? "每月" : "每天"}新注册人数`} series={[{ name: "新注册", slot: 3 }]} rows={rows} format={(value) => `${fmtNum(value)} 人`} height={96} />}
+    <section aria-label={title}>
+      <h3 className="fc-sub">
+        <span>{title}</span>
+        {rightNote && <em>{rightNote}</em>}
+      </h3>
+      {error ? (
+        <BlockState retryKey="fold-reg" compact state="error" title="新注册走势加载失败" detail={error} onRetry={onRetry} retrying={loading} />
+      ) : !registrations ? (
+        <BlockState compact state="loading" title="正在加载…" />
+      ) : points.length === 0 ? (
+        <div className="fc-calm" data-grow="">
+          <i className="fc-z-dot" aria-hidden />
+          这段时间暂无数据。
+        </div>
+      ) : peak === 0 ? (
+        <div className="fc-calm" data-grow="">
+          <i className="fc-z-dot" aria-hidden />
+          这一期没有新注册
+        </div>
+      ) : points.length < 2 ? (
+        <div className="fc-calm" data-grow="">
+          <i className="fc-z-dot" aria-hidden />
+          {byMonth ? "数据不足 2 个月，暂不画走势" : `${word}刚开始，还画不出走势`}
+        </div>
+      ) : (
+        <MiniBars
+          ariaLabel={title.replace(" · ", "，")}
+          tone="users"
+          floor={10}
+          hiLast={hiLast}
+          hiText={byMonth ? "本月" : "今日"}
+          colHeader={byMonth ? "月份" : "日期"}
+          seriesName="新注册"
+          points={points}
+          formatLabel={(value) => fmtNum(value)}
+          formatTip={(point) => `${point.label} 新注册 ${fmtNum(point.value)} 人`}
+          formatCell={(value) => `${fmtNum(value)} 人`}
+        />
+      )}
     </section>
   );
 }
 
-export function FunnelFold({ funnel, period, registrations, refreshKey, reach, open, onOpenChange }: FoldProps & {
-  /** 有转化读权才读漏斗；只有注册读权时这里只放新注册走势。 */
+export function FunnelFold({ funnel, newUsers = true, period, registrationSummary, businessError = null, businessLoading = false, onRetryBusiness, reach, refreshKey, initialFunnel, loadFunnel = loadHomeFunnel }: {
+  /** 有转化读权才显示「读取各步人数」按钮并允许读漏斗。 */
   funnel: boolean;
+  /** 有注册读权才显示新注册走势。 */
+  newUsers?: boolean;
   period: B0SummaryPeriod;
-  registrations: Registrations | null;
-  refreshKey: number;
+  /** 选「今日」时传本月汇总，走势和末点用同一窗口。 */
+  registrationSummary: Pick<B0BusinessSummary, "blocks" | "asOf" | "timezone"> | null;
+  businessError?: string | null;
+  businessLoading?: boolean;
+  onRetryBusiness?: () => void;
   reach: Reach;
+  refreshKey: number;
+  initialFunnel?: B3Dashboard;
+  loadFunnel?: typeof loadHomeFunnel;
 }) {
-  const opened = useOpenedOnce(open);
-  const [summary, setSummary] = useState<string | null>(null);
-  const trend = registrations && period !== "today" ? <RegistrationTrend period={period} registrations={registrations} /> : null;
-  const title = funnel ? summary ?? (opened ? "正在加载…" : "点开看注册到提现各步人数")
-    : registrations ? (period === "today" ? "选本周、本月或全部看新注册走势" : `${PERIODS.find((item) => item.value === period)!.label}每${period === "all" ? "月" : "天"}新注册的走势`)
-      : "正在加载…";
+  const { current, reload } = useFunnelRead(funnel, refreshKey, loadFunnel);
+  const initialResult = refreshKey === 0 ? initialFunnel : undefined;
+  const requested = Boolean(current || initialResult);
+  const [funnelSummary, setFunnelSummary] = useState<string | null>(null);
+  const [wideResult, setWideResult] = useState(false);
+  useEffect(() => {
+    if (requested) return;
+    setFunnelSummary(null);
+    setWideResult(false);
+  }, [requested]);
+
+  const periodInfo = PERIODS.find((item) => item.value === period)!;
+  const trendReg = registrationSummary?.blocks.registrations ?? null;
+  const trendDate = trendReg && registrationSummary
+    ? businessStamp(Date.parse(registrationSummary.asOf), registrationSummary.timezone).slice(0, 10)
+    : null;
+  const trendWord = period === "today" ? "本月" : periodInfo.word;
+
+  const summary: ReactNode = funnel
+    ? (requested && funnelSummary && !(newUsers && (current?.denied || current?.loading)))
+      ? funnelSummary
+      : newUsers
+        ? businessError ? null : `${trendWord}新注册走势`
+        : null
+    : businessError ? null
+      : !trendReg ? "正在加载…"
+        : `${trendWord}新注册走势`;
+
+  const solo = !newUsers || !funnel;
+  const unreadLayout = !requested || !wideResult;
+
   return (
-    <Fold title="用户与转化" summary={title} icon={Users} tone="role-3" open={open} onOpenChange={onOpenChange}
-      actions={<FoldLink reach={reach} href="/overview/funnel">查看明细</FoldLink>}>
-      {trend && funnel ? <div className="cc-fold-stack">{trend}{opened && <FunnelBody key={refreshKey} onSummary={setSummary} />}</div>
-        : trend ?? (funnel && opened && <FunnelBody key={refreshKey} onSummary={setSummary} />)}
-    </Fold>
+    <article className="hm-pn fc" data-k="funnel" data-fold="funnel" aria-label="用户与转化">
+      <CardHead
+        icon={Users}
+        title="用户与转化"
+        summary={summary}
+        linkText="查看明细"
+        href="/overview/funnel"
+        reach={reach}
+      />
+      <div className="fu" data-unread={unreadLayout ? "" : undefined} data-solo={solo ? "" : undefined}>
+        {newUsers && (
+          <RegistrationTrend
+            period={period}
+            registrations={trendReg}
+            asOfDate={trendDate}
+            error={businessError}
+            loading={businessLoading}
+            onRetry={onRetryBusiness}
+          />
+        )}
+        {funnel && (
+          !requested ? (
+            <div className="fu-read">
+              <div>
+                <b>注册到提现各步人数</b>
+                <p>每一步的人数和流失最多的一步。每读一次会记一条查看记录。</p>
+              </div>
+              <Button icon={<Users size={14} aria-hidden />} onClick={() => void reload()}>读取各步人数</Button>
+            </div>
+          ) : (
+            <FunnelResultView
+              data={current ? current.data : initialResult ?? null}
+              loading={Boolean(current?.loading)}
+              error={current?.error ?? null}
+              denied={Boolean(current?.denied)}
+              onRetry={() => void reload()}
+              onSummary={setFunnelSummary}
+              onWideResult={setWideResult}
+              reach={reach}
+            />
+          )
+        )}
+      </div>
+    </article>
   );
 }
 
+/* ══════════ 5. 关键指标 ══════════ */
+
 function KpiDetail({ kpi, reach, onClose }: { kpi: B0Kpi; reach: Reach; onClose: () => void }) {
   const pass = kpi.smallSample ? null : kpi.pass;
-  const drawn = kpi.series.some((value) => value !== null);
+  const drawn = kpi.series.filter((value) => value !== null).length >= 2;
+  const name = operatorCopyText(kpi.label);
   return (
-    <Modal title={operatorCopyText(kpi.label)} icon={Target} onClose={onClose} footer={<Button onClick={onClose}>关闭</Button>}
-      sub={pass === null ? <StatusTag tone="done">{kpi.smallSample ? "样本过小" : "暂无法计算"}</StatusTag>
-        : pass ? <StatusTag tone="ok">达标</StatusTag> : <StatusTag tone="warn">未达标</StatusTag>}>
-      <div className="cc-fold-stack">
+    <Modal
+      title={name}
+      icon={Target}
+      onClose={onClose}
+      footer={<Button onClick={onClose}>关闭</Button>}
+      sub={pass === null
+        ? <StatusTag tone="done">{kpi.smallSample ? "样本过小" : "暂无法计算"}</StatusTag>
+        : pass ? <StatusTag tone="ok">达标</StatusTag> : <StatusTag tone="warn">未达标</StatusTag>}
+    >
+      <div className="fc-modal-stack">
         {/* 样本过小只在标题下写一处；大字只给真的数字（VS-102）。 */}
         <Facts>
           {!kpi.smallSample && <Fact k="当前值" lead>{kpi.value}</Fact>}
@@ -503,20 +1412,33 @@ function KpiDetail({ kpi, reach, onClose }: { kpi: B0Kpi; reach: Reach; onClose:
           <Fact k="数据来源">用户行为事件</Fact>
         </Facts>
         <p className="rd-note">怎么算：{operatorCopyText(kpi.hint).replace(/去重用户数?/g, "人数") || "—"}</p>
-        {drawn ? <TrendLines label={`${kpi.label}的走势`} ticks={kpi.trendLabels} format={String} height={96} series={[{ key: "kpi", label: kpi.label, slot: 2, values: kpi.series }]} />
-          : !kpi.smallSample && <p className="cc-line" data-muted="">{kpi.trendSuppressed ? "样本过小，暂时不画趋势" : "趋势数据不足，暂时不画"}</p>}
-        {drawn && kpi.trendSuppressed && !kpi.smallSample && <p className="cc-line" data-muted="">部分时段样本过小，曲线在这些时段断开。</p>}
-        {reach("/analytics/kpi") && <p className="cc-line"><Link className="rd-link" href="/analytics/kpi" prefetch={false}>查看关键指标</Link></p>}
+        {drawn ? (
+          <TrendLines
+            label={`${name}的走势`}
+            ticks={kpi.trendLabels}
+            format={String}
+            height={96}
+            series={[{ key: "kpi", label: name, slot: 2, values: kpi.series }]}
+          />
+        ) : !kpi.smallSample && (
+          <p className="fc-modal-line" data-muted="">{kpi.trendSuppressed ? "样本过小，暂时不画趋势" : "趋势数据不足，暂时不画"}</p>
+        )}
+        {drawn && kpi.trendSuppressed && !kpi.smallSample && (
+          <p className="fc-modal-line" data-muted="">部分时段样本过小，曲线在这些时段断开。</p>
+        )}
+        {reach("/analytics/kpi") && (
+          <p className="fc-modal-line">
+            <Link className="rd-link" href="/analytics/kpi" prefetch={false}>查看关键指标</Link>
+          </p>
+        )}
       </div>
     </Modal>
   );
 }
 
-export function KpiFold({ refreshKey, reach, open, onOpenChange }: FoldProps & { refreshKey: number; reach: Reach }) {
-  const opened = useOpenedOnce(open);
-  const kpis = useBlock(fetchB0Kpis, opened, refreshKey);
-  const [selected, setSelected] = useState<B0Kpi | null>(null);
-  useEffect(() => { if (kpis.denied) setSelected(null); }, [kpis.denied]);
+export function KpiFold({ kpis, reach }: { kpis: Block<B0Kpi[]>; reach: Reach }) {
+  const [selectedN, setSelectedN] = useState<number | null>(null);
+
   const rows = kpis.data ?? [];
   const effective = rows.map((kpi) => ({ ...kpi, pass: kpi.smallSample ? null : kpi.pass, suppressed: kpi.smallSample }));
   const rollup = rollupKpiPassState(effective);
@@ -524,74 +1446,98 @@ export function KpiFold({ refreshKey, reach, open, onOpenChange }: FoldProps & {
   const unknownKpis = effective.filter((kpi) => !kpi.smallSample && kpi.pass === null);
   const smallKpis = effective.filter((kpi) => kpi.smallSample);
   const passedKpis = effective.filter((kpi) => kpi.pass === true);
-  const summary = kpis.denied ? "没有查看权限" : kpis.error ? "读取失败"
-    : !opened ? "点开看哪些目标没达到"
+  const selected = selectedN !== null && !kpis.denied && !kpis.error ? rows.find((kpi) => kpi.n === selectedN) ?? null : null;
+
+  useEffect(() => { if (!selected) setSelectedN(null); }, [selected]);
+
+  const summary: ReactNode = kpis.denied ? "没有查看权限"
+    : kpis.error ? null
       : !kpis.data ? "正在加载…"
         : rows.length === 0 ? "关键指标暂无数据"
-          : rollup.failed === 0 && rollup.unknown === 0 && rollup.suppressed === 0 ? (rollup.total === 8 ? "八项都达标" : `${rollup.total} 项都达标`)
-            : [rollup.failed > 0 ? `未达标 ${rollup.failed} 项` : "", rollup.unknown > 0 ? `暂无法计算 ${rollup.unknown} 项` : "", rollup.suppressed > 0 ? `样本过小 ${rollup.suppressed} 项` : ""].filter(Boolean).join("，");
-  // 只剩一组时标题行的摘要已经说了这组是什么，不再写一遍（VS-105）。
-  const groups = ([["暂无法计算", unknownKpis], ["样本过小", smallKpis], ["已达标", passedKpis]] as const).filter(([, items]) => items.length > 0);
-  const onlyGroup = failedKpis.length === 0 && groups.length === 1;
-  const names = (title: string, items: readonly B0Kpi[]) => (
-    <div key={title} className="cc-names">
-      {!onlyGroup && <span>{title}</span>}
-      <ul aria-label={title}>{items.map((kpi) => <li key={kpi.n}><button type="button" className="cc-link-button" onClick={() => setSelected(kpi)}>{operatorCopyText(kpi.label)}</button></li>)}</ul>
-    </div>
-  );
+          : rollup.failed === 0 && rollup.unknown === 0 && rollup.suppressed === 0
+            ? `${rollup.total} 项都达标`
+            : rollup.failed > 0
+              ? <span className="fc-pill" data-tone="warn">未达标 {rollup.failed} 项</span>
+              : null;
+
+  const groups = ([
+    ["暂无法计算", unknownKpis, ""],
+    ["样本过小", smallKpis, ""],
+    ["已达标", passedKpis, "ok"],
+  ] as const).filter(([, items]) => items.length > 0);
+  const onlyGroup = failedKpis.length === 0 && groups.length === 1 && passedKpis.length === rows.length;
+  const fitHeight = Boolean(kpis.denied || kpis.error || !kpis.data || rows.length === 0);
+
   return (
-    <Fold title="关键指标" summary={summary} icon={Target} tone="role-3" open={open} onOpenChange={onOpenChange}
-      actions={<FoldLink reach={reach} href="/analytics/kpi">查看关键指标</FoldLink>}>
-      {opened && (kpis.error ? <BlockState compact state={kpis.denied ? "denied" : "error"}
-        title={kpis.denied ? "看关键指标要有「关键指标」的查看权限" : "关键指标加载失败"} detail={kpis.denied ? "请超级管理员在「运营账号与权限」里开通。" : kpis.error}
-        onRetry={kpis.denied ? undefined : kpis.reload} retrying={kpis.loading} />
-        : !kpis.data ? <BlockState compact state="loading" title="正在加载…" />
-          : rows.length === 0 ? <BlockState state="empty" title="关键指标暂无数据" />
-            : (
-              <div className="cc-fold-stack">
-                {failedKpis.length > 0 && (
-                  <ul className="cc-kpis" aria-label="没有达到目标的指标">
-                    {failedKpis.map((kpi) => (
+    <article
+      className="hm-pn fc"
+      data-k="kpi"
+      data-fold="kpi"
+      data-fit={fitHeight ? "" : undefined}
+      data-alert={!kpis.denied && !kpis.error && kpis.data && failedKpis.length > 0 ? "warn" : undefined}
+      aria-label="关键指标"
+    >
+      <CardHead
+        icon={Target}
+        title="关键指标"
+        summary={summary}
+        linkText={kpis.denied ? undefined : "查看关键指标"}
+        href="/analytics/kpi"
+        reach={reach}
+      />
+      {kpis.denied || kpis.error ? (
+        <BlockState
+          retryKey="fold-kpi"
+          compact
+          state={kpis.denied ? "denied" : "error"}
+          title={kpis.denied ? "看关键指标要有「关键指标」的查看权限" : "关键指标加载失败"}
+          detail={kpis.denied ? "请超级管理员在「运营账号与权限」里开通。" : kpis.error}
+          onRetry={kpis.denied ? undefined : kpis.reload}
+          retrying={kpis.loading}
+        />
+      ) : !kpis.data ? (
+        <BlockState compact state="loading" title="正在加载…" />
+      ) : rows.length === 0 ? (
+        <BlockState compact state="empty" title="关键指标暂无数据" />
+      ) : (
+        <div className="kp-body" data-has-miss={failedKpis.length > 0 ? "" : undefined}>
+          {failedKpis.length > 0 && (
+            <div className="kp-miss" aria-label="没有达到目标的指标">
+              {failedKpis.map((kpi) => (
+                <button key={kpi.n} type="button" className="kp-m" onClick={() => setSelectedN(kpi.n)}>
+                  <span className="kn">{operatorCopyText(kpi.label)}</span>
+                  <ChevronRight className="kc" size={14} aria-hidden />
+                  <span className="kv">
+                    <span className="hm-num"><span className="hm-i">{kpi.value}</span></span>
+                    <span className="kt">目标 {targetText(kpi.target)}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          )}
+          {groups.length > 0 && (
+            <div className="kp-g" data-stack={failedKpis.length === 0 ? "" : undefined}>
+              {groups.map(([title, items, tone]) => (
+                <div key={title} className="kp-row" data-only={onlyGroup ? "" : undefined}>
+                  {!onlyGroup && (
+                    <span><i data-tone={tone || undefined} aria-hidden />{title}</span>
+                  )}
+                  <ul aria-label={title}>
+                    {items.map((kpi) => (
                       <li key={kpi.n}>
-                        <button type="button" className="cc-kpi" onClick={() => setSelected(kpi)}>
-                          <span className="cc-kpi-name">{operatorCopyText(kpi.label)}</span>
-                          <span className="cc-num">{kpi.value}</span>
-                          <span className="cc-kpi-target">目标 {targetText(kpi.target)}</span>
+                        <button type="button" className="kp-b" onClick={() => setSelectedN(kpi.n)}>
+                          {operatorCopyText(kpi.label)}
                         </button>
                       </li>
                     ))}
                   </ul>
-                )}
-                {groups.map(([title, items]) => names(title, items))}
-              </div>
-            ))}
-      {selected && !kpis.denied && <KpiDetail kpi={selected} reach={reach} onClose={() => setSelected(null)} />}
-    </Fold>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {selected && <KpiDetail kpi={selected} reach={reach} onClose={() => setSelectedN(null)} />}
+    </article>
   );
-}
-
-/** 展开选择按账号记住（DP-50）。有异常的默认展开，这次手动收起后才收着（DP-04）。 */
-export function useFoldChoices(adminId: number | undefined) {
-  const key = `nexion-admin-b0-folds-v1:${adminId ?? "anonymous"}`;
-  const [remembered, setRemembered] = useState<Record<string, boolean>>(() => {
-    try {
-      return JSON.parse(window.localStorage.getItem(key) ?? "{}") as Record<string, boolean>;
-    } catch {
-      return {};
-    }
-  });
-  const [thisVisit, setThisVisit] = useState<Record<string, boolean>>({});
-  return {
-    isOpen: (fold: string, alert = false) => thisVisit[fold] ?? (alert || remembered[fold] === true),
-    setOpen: (fold: string, open: boolean) => {
-      const next = { ...remembered, [fold]: open };
-      setThisVisit((current) => ({ ...current, [fold]: open }));
-      setRemembered(next);
-      try {
-        window.localStorage.setItem(key, JSON.stringify(next));
-      } catch {
-        // 存不下时只影响下次打开的默认状态。
-      }
-    },
-  };
 }
