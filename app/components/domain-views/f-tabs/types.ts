@@ -179,7 +179,7 @@ export interface FViewCtx {
   f2DirectPolicyError: string | null;
   f2DirectPolicyDenied: boolean;
   f2DirectPolicyReadAt: number | null;
-  updateF2DirectPolicy: (policy: DirectReferralUpdate, reason: string) => Promise<void>;
+  updateF2DirectPolicy: (policy: DirectReferralUpdate, reason: string, confirmedAmplifies: boolean) => Promise<DirectReferralPolicy | void>;
   f2ActivationPending: A2OperationRow | null;
   /** 首次配置的待审批单（自己的或队列里别人的），F2 首次配置区域显示谁提的、什么时候、七层各是多少。 */
   f2BootstrapPending: A2OperationRow | null;

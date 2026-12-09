@@ -76,7 +76,8 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
   const attempt = ctx.f2ActivationAttempt;
   const followUp = attempt ? "上一次整体结算申请结果未知，先在下面的原申请列表里处理。"
     : pending ? "整体结算有申请在等另一位超级管理员批准，批准前状态不变。" : undefined;
-  const conclusion = ctx.f2DirectPolicyLoading && !policy ? { state: "unknown" as const, icon: CircleHelp, text: "团队奖励：读取中" }
+  const conclusion = ctx.f2DirectPolicyDenied ? { state: "unknown" as const, icon: CircleHelp, text: "团队奖励：结算状态 · 无权限" }
+    : ctx.f2DirectPolicyLoading && !policy ? { state: "unknown" as const, icon: CircleHelp, text: "团队奖励：读取中" }
     : !policy ? { state: "unknown" as const, icon: CircleHelp, text: "团队奖励：结算状态没读到，暂时无法判断", hint: "点页头「刷新」重试。" }
       : !policy.sevenLayerEnabled ? { state: "warn" as const, icon: PowerOff, text: ratesReady && rates.length === 0 ? "团队奖励：还没有配置团队购买奖励" : "团队奖励：七层结算还没启用",
         hint: followUp ?? (ratesReady && rates.length === 0 ? ctx.f2BootstrapPending ? "首次配置在等另一位超级管理员批准；批准后还要单独申请启用。" : "先在「每层分多少」做首次配置，之后单独申请启用才开始结算。" : ranked ? undefined : "启用前先看「整体结算」里要检查的三条。") }

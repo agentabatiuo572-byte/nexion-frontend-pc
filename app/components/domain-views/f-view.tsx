@@ -1113,8 +1113,10 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       if (readonly) return readonly;
     }
     if (slot !== F2_ACTIVATION_SLOT && (f2RatesLoading || f2Error || !f2Overview)) return "七层比例没读到，这部分没有判断";
-    if (f2ApprovalDenied || !f2CanReadA2) return "这个账号没有查看审批的权限，暂不能改";
-    if (f2ActivationPendingLoading || !f2ApprovalRead || f2ApprovalRead.stale) return "审批进度没读到，刷新后再试";
+    if (f2CanReadA2) {
+      if (f2ApprovalDenied) return "这个账号没有查看审批的权限，暂不能改";
+      if (f2ActivationPendingLoading || !f2ApprovalRead || f2ApprovalRead.stale) return "审批进度没读到，刷新后再试";
+    }
     if (slot === F2_ACTIVATION_SLOT && f2DirectPolicy?.sevenLayerEnabled === false && !currentF2Overview) return "七层规则没读到，刷新后再试";
     // An empty active read is only a candidate: the server also checks hidden historical rows.
     if ([F2_ACTIVATION_SLOT, F2_POLICY_SLOT, F2_BOOTSTRAP_SLOT, "f-config:F.unilevel.nex.L1", "f-config:F.unilevel.L2"].includes(slot)
@@ -1691,7 +1693,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       });
       await refreshF2();
     },
-    updateF2DirectPolicy: async (policy, reason) => {
+    updateF2DirectPolicy: async (policy, reason, confirmedAmplifies) => {
       const requireWriter = () => {
         const auth = useAdminAuth.getState();
         if (!auth.isAuthenticated || auth.logoutPending || !auth.session || auth.session.adminId !== session?.adminId
@@ -1721,6 +1723,8 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       if (!directReferralHasChanges(current, policy)) throw new Error(F2_RATE_UNCHANGED);
       const splitIssue = directReferralSplitIssue(current, policy);
       if (splitIssue) throw new Error(splitIssue);
+      const amplifies = directReferralAmplifies(current, policy);
+      if (amplifies !== confirmedAmplifies) return current;
       const def = findHighOp("f_direct_referral_policy");
       if (!def) throw new Error("F_OP_NOT_FOUND:f_direct_referral_policy");
       try {
@@ -1728,7 +1732,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
           action: def.action, obj: "current",
           before: `当前政策版本 ${current.policyVersion}，团队购买奖励规则版本 ${current.sevenLayerRevision}；${directReferralSummary(current)}；原 L1 UVT 系数 ${current.sevenLayerReference.legacyNexPerUsd ?? "未配置"}`,
           after: `${directReferralSummary(policy)}；审批通过后立即对新来源生效`,
-          type: "fund", amplifies: directReferralAmplifies(current, policy),
+          type: "fund", amplifies,
           gate: { roles: [] }, gateLabel: def.gateLabel, reason, sourceDomain: "F2",
           command: def.buildCommand({ ...policy }), target: def.buildTarget({}),
         }, false, { purchaseSplit: current.purchaseSplit, deviceEarning: current.deviceEarning });

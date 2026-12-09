@@ -15,6 +15,7 @@ import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { f4Decimal } from "@/lib/admin/f4-money";
 import { Fact, Facts, f2Ranked, f2StaleTitle, num, rangeText, type F2Confirm } from "./f2-shared";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { stamp } from "./f2-shared";
@@ -51,7 +52,6 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
   const level2Now = policy?.deviceEarning.level2RatePct;
   const hasLevel2 = level2Now !== undefined;
   const level2 = draft?.deviceEarning.level2RatePct;
-  const level2Changed = hasLevel2 && level2 !== undefined && compareDecimal(f4Decimal(level2) ?? "", level2Now) !== 0;
   const ranked = f2Ranked(ctx);
   const range = ranked ? ctx.f2RankPurchaseRange : undefined;
   const canOpenF1 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/network/v-rank"));
@@ -122,9 +122,10 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
     { key: "policyVersion", label: "好友奖励政策版本", before: String(previous.policyVersion), after: String(baseline.policyVersion) },
     { key: "sevenLayerRevision", label: "团队购买奖励规则版本", before: String(previous.sevenLayerRevision), after: String(baseline.sevenLayerRevision) },
   ].filter(row => row.before !== row.after) : [];
-  const submit = () => {
-    if (disabled || !draft || !policy || !baseline || invalid || !changed) return;
-    const value = structuredClone(draft), reference = policy.sevenLayerReference, l2After = value.deviceEarning.level2RatePct;
+  const buildConfirm = (policy: DirectReferralPolicy, value: DirectReferralUpdate, baseline: DirectReferralPolicy): F2Confirm => {
+    const reference = policy.sevenLayerReference, l2After = value.deviceEarning.level2RatePct;
+    const l2Before = policy.deviceEarning.level2RatePct;
+    const level2Changed = l2Before !== undefined && l2After !== undefined && compareDecimal(f4Decimal(l2After) ?? "", l2Before) !== 0;
     const splitChanged = JSON.stringify(value.purchaseSplit) !== JSON.stringify(policy.purchaseSplit);
     const amplify = directReferralAmplifies(policy, value);
     const facts = (range: FViewCtx["f2RankPurchaseRange"]) => <Facts>
@@ -150,7 +151,13 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
       detail: `修改前：${directReferralSummary(policy)}。修改后：${directReferralSummary(value)}。（政策版本 ${policy.policyVersion}）`,
       coverageCheck: "提交时和批准时各查一次兑付覆盖率，低于红线不能提交、批准时也不会执行。", coverageLead: "这次修改会让平台多付好友奖励",
       submit: async (reason) => {
-        try { await ctx.updateF2DirectPolicy(value, reason); }
+        try {
+          const latest = await ctx.updateF2DirectPolicy(value, reason, amplify);
+          if (latest) {
+            openConfirm(buildConfirm(latest, value, baseline));
+            throw new ConfirmReadConflict(undefined, "资金流出方向已变化，按最新情况核对后再确认。", false, true);
+          }
+        }
         catch (error) {
           if (!(error instanceof F2DirectPolicyReadRequired)) throw error;
           setConflict(error);
@@ -162,7 +169,11 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
         }
       },
     };
-    openConfirm(spec);
+    return spec;
+  };
+  const submit = () => {
+    if (disabled || !draft || !policy || !baseline || invalid || !changed) return;
+    openConfirm(buildConfirm(policy, structuredClone(draft), baseline));
   };
   const setRule = <K extends "purchaseSplit" | "deviceEarning">(key: K, patch: Partial<DirectReferralUpdate[K]>) => draft && setDraft({ ...draft, [key]: { ...draft[key], ...patch } });
   const numberOf = (raw: string) => raw === "" ? NaN : Number(raw);
