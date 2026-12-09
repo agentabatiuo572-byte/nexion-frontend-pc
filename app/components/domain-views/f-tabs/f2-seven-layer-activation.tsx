@@ -173,7 +173,7 @@ function attemptLabel(attempt: F2Proposal): { name: string; change: string } {
     const name = `${layer[2]} ${layer[1] ? "UVT 系数" : "USDT 比例"}`;
     if (!known) return { name, change: plain };
     // 重载后只剩这一行可核对：和确认框一样带单位，有原值时写调高还是调低。
-    const value = (text: string) => layer[1] ? text : `${text}%`;
+    const value = (text: string) => layer[1] || text.endsWith("%") ? text : `${text}%`;
     const unit = layer[1] ? " UVT / 1 USDT" : "";
     if (spec.before === "—") return { name, change: `新值 ${value(spec.after)}${unit}` };
     return { name, change: `${value(spec.before)} → ${value(spec.after)}${unit}，${attempt.request?.amplifies ?? spec.amplifies ? "调高" : "调低"}` };
