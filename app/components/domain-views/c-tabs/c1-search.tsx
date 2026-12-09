@@ -1386,11 +1386,20 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} data-page-module-loading={listLoading || overviewLoading ? "" : undefined} density="compact" className="c1-list">
         <thead>
           <tr className="c1-grp-row">
-            {tableGroups.flatMap((group, index) => [
-              ...(index > 0 ? [<th key={`ggap-${group.key}`} className="c1-grp-gap" aria-hidden />] : []),
-              <th key={`grp-${group.key}`} colSpan={group.cols * 2 - 1} data-g={group.key} scope="colgroup">{group.label}</th>,
-            ])}
-            {showActionColumn && <><th className="c1-grp-gap" aria-hidden /><th className="c1-grp-empty" aria-hidden /></>}
+            {tableGroups.flatMap((group, index) => {
+              if (index === 0) {
+                const restSpan = (group.cols - 1) * 2;
+                return [
+                  <th key={`grp-${group.key}-pin`} data-g={group.key} data-sticky="start" scope="colgroup">{group.label}</th>,
+                  ...(restSpan > 0 ? [<th key={`grp-${group.key}-rest`} colSpan={restSpan} data-g={group.key} data-g-cont="" aria-hidden />] : []),
+                ];
+              }
+              return [
+                <th key={`ggap-${group.key}`} className="c1-grp-gap" aria-hidden />,
+                <th key={`grp-${group.key}`} colSpan={group.cols * 2 - 1} data-g={group.key} scope="colgroup">{group.label}</th>,
+              ];
+            })}
+            {showActionColumn && <><th className="c1-grp-gap" aria-hidden /><th className="c1-grp-empty" data-sticky="end" aria-hidden /></>}
           </tr>
           <tr>{gapped("th", [
             <Th key="user" sticky="start" className="c1-col-user">用户</Th>,
