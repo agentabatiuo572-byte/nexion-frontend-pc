@@ -6,7 +6,7 @@
  */
 import { useId, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Bell, Clock, Cpu, FileText, Gift, Radio, Timer, UserRound, Users, Wallet } from "lucide-react";
-import { Cell, ChartLegend, Explain, Fold, SegmentBar, StatusTag, Table, Td, Th, Tr, type ChartSlot, type StateTone } from "@/app/components/rd";
+import { Cell, Explain, Fold, SegmentBar, StatusTag, Table, Td, Th, Tr, type ChartSlot, type StateTone } from "@/app/components/rd";
 import { NOVA_TIME_UNITS, parseNovaDuration } from "@/lib/admin/nova-cadence";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import type { NovaChannelRuntimeSource, NovaOptionView, NovaSocialEventView, NovaTemplateView } from "@/lib/admin/i-client";
@@ -294,9 +294,9 @@ export interface I2DistDetailRow {
 
 /**
  * 事件概率只读构成视图：
- * - 只有一类为正时不画整条，写一句结论（DP-62 / BUG-979 写法），图例照常留首层；
- * - 没有数据源的类别（NO_SOURCE）不折进「其他」，单独留段并带「（没有数据源）」；
- * - 颜色按类别固定（DIST_SLOT），不按排名；同时存在无数据源项与「其他」时，「其他」取 done 蓝灰（--rd-dev-other）与中性灰（--rd-soft-other）区分（VS-46）。
+ * - 只有一类为正时不画整条，只写一句结论加弱字次行，不再渲染图例；
+ * - 先按全部正值类数决定要不要折叠（≥ 4 类才进入归并），正值的无数据源类（NO_SOURCE）先占一个具名位置，其余正值类再取前几名；
+ * - 折叠后「其他」里只剩一类时不叫「其他」，直接写它自己的名字和槽位色；「其他」始终用 done 蓝灰（--rd-dev-other）与无数据源中性灰（--rd-soft-other）区分（VS-46）。
  */
 export function buildI2DistView(items: readonly I2DistItem[]) {
   const ordered = orderDist(items).map((item) => ({
@@ -308,31 +308,37 @@ export function buildI2DistView(items: readonly I2DistItem[]) {
   const noSourceItem = ordered.find((item) => item.key === NO_SOURCE);
   const sourcedPositive = ordered.filter((item) => item.key !== NO_SOURCE && item.pct > 0);
   const noSourcePositive = (noSourceItem?.pct ?? 0) > 0;
-  const folded = sourcedPositive.length >= 4;
-  const otherColor: { slot?: ChartSlot; tone?: StateTone } = noSourceItem ? { tone: "done" } : { slot: "other" };
+  const shouldTryFold = positive.length >= 4;
+  const keepSourcedCount = noSourcePositive ? 2 : 3;
+  const rankedSourced = [...sourcedPositive].sort((a, b) => b.pct - a.pct);
+  const keptSourced = shouldTryFold ? rankedSourced.slice(0, keepSourcedCount) : sourcedPositive;
+  const restSourced = shouldTryFold ? rankedSourced.slice(keepSourcedCount) : [];
+  const folded = shouldTryFold && restSourced.length >= 2;
+  const otherColor: { tone: StateTone } = { tone: "done" };
 
   if (positive.length === 1) {
     const only = positive[0];
     const sep = /^[A-Za-z0-9]/.test(only.name) ? " " : "";
-    const singleText = `事件概率全部是${sep}${only.name}${only.key === NO_SOURCE ? "（没有数据源）" : ""}`;
-    const segments: I2DistSegment[] = ordered.map((item) => ({
-      key: item.key,
-      label: item.name,
-      value: item.pct,
-      slot: DIST_SLOT[item.key] ?? "other",
-      text: `${item.name} ${item.pct}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
-    }));
-    return { ordered, folded: false, restCount: 0, singleText, segments, rows: [] as I2DistDetailRow[] };
+    const singleText = `事件概率全部是${sep}${only.name}`;
+    const zeroCount = Math.max(0, ordered.length - 1);
+    const singleSub = `其余 ${zeroCount} 类都是 0%${noSourceItem ? `，${noSourceItem.name}没有数据源` : ""}`;
+    return {
+      ordered,
+      folded: false,
+      keptCount: 1,
+      restCount: 0,
+      positiveCount: 1,
+      singleText,
+      singleSub,
+      segments: [] as I2DistSegment[],
+      rows: [] as I2DistDetailRow[],
+    };
   }
 
   if (folded) {
-    const keepCount = noSourcePositive ? 2 : 3;
-    const rankedSourced = [...sourcedPositive].sort((a, b) => b.pct - a.pct);
-    const keptSourced = rankedSourced.slice(0, keepCount);
-    const restSourced = rankedSourced.slice(keepCount);
     const restKeys = new Set(restSourced.map((item) => item.key));
     const restPct = Number(restSourced.reduce((sum, item) => sum + item.pct, 0).toFixed(6));
-    const otherLabel = restSourced.length > 1 ? `其他 ${restSourced.length} 类` : "其他";
+    const otherLabel = `其他 ${restSourced.length} 类`;
     const segments: I2DistSegment[] = [
       ...keptSourced.map((item) => ({
         key: item.key,
@@ -369,7 +375,17 @@ export function buildI2DistView(items: readonly I2DistItem[]) {
         ...(inOther ? otherColor : { slot: DIST_SLOT[item.key] ?? ("other" as const) }),
       };
     });
-    return { ordered, folded: true, restCount: restSourced.length, singleText: null as string | null, segments, rows };
+    return {
+      ordered,
+      folded: true,
+      keptCount: keptSourced.length,
+      restCount: restSourced.length,
+      positiveCount: positive.length,
+      singleText: null as string | null,
+      singleSub: null as string | null,
+      segments,
+      rows,
+    };
   }
 
   const segments: I2DistSegment[] = ordered.map((item) => ({
@@ -379,7 +395,17 @@ export function buildI2DistView(items: readonly I2DistItem[]) {
     slot: DIST_SLOT[item.key] ?? ("other" as const),
     text: `${item.name} ${item.pct}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
   }));
-  return { ordered, folded: false, restCount: 0, singleText: null as string | null, segments, rows: [] as I2DistDetailRow[] };
+  return {
+    ordered,
+    folded: false,
+    keptCount: positive.length,
+    restCount: 0,
+    positiveCount: positive.length,
+    singleText: null as string | null,
+    singleSub: null as string | null,
+    segments,
+    rows: [] as I2DistDetailRow[],
+  };
 }
 
 /** 事件概率只读构成与第二层明细，真实页与开发样张共用。 */
@@ -394,9 +420,9 @@ export function I2DistReadout({ items, label = "五类事件概率", notice, fol
     <div className="i2-dist">
       {view.singleText
         ? (
-          <div className="rd-segbar-wrap">
+          <div className="i2-dist-sole">
             <p className="i2-dist-single">{view.singleText}</p>
-            <ChartLegend items={view.segments.map((segment) => ({ key: segment.key, slot: segment.slot, tone: segment.tone, label: segment.text }))} />
+            {view.singleSub && <p className="i2-dist-single-sub">{view.singleSub}</p>}
           </div>
         )
         : <SegmentBar label={label} segments={view.segments} />}

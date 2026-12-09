@@ -41,7 +41,7 @@ import { formatReserveCoverDays } from "@/lib/admin/treasury-cover-days";
 import { E5_STATES } from "@/app/components/domain-views/e-tabs/e5-device-state";
 import { F3PairBar } from "@/app/components/domain-views/f-tabs/f3-rule";
 import { DayOneTimeline } from "@/app/components/domain-views/h-tabs/h3-quest-parts";
-import { DistEditor, I2DistReadout } from "@/app/components/domain-views/i-tabs/i2-parts";
+import { buildI2DistView, DistEditor, I2DistReadout, NO_SOURCE } from "@/app/components/domain-views/i-tabs/i2-parts";
 import { StepFunnel, type FunnelRow } from "@/app/components/domain-views/l-tabs/l2-funnel-views";
 import { DueBars, MaturityGroups, type MaturityGroup, type MaturityPart } from "@/app/components/domain-views/l-tabs/l3-finance-views";
 import { L7DistBar, L7StackedBarChart, type L7SeriesDef } from "@/app/components/domain-views/l-tabs/l7-charts";
@@ -354,8 +354,8 @@ function CoreSpecimens() {
       <Panel title="SegmentBar · StatusDistributionBar" sub="8→6px / 选中 12→10px · 规则 2 分段渐变">
         <div className="cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>SegmentBar · 事件概率</b><span>I2 · 五类明细见「页面自画图」</span></div>
-            <I2DistReadout label="事件概率构成" items={i2Items(I2_DIST_VALUES)} fold={false} />
+            <div className="cp-cap"><b>SegmentBar · 事件概率</b><span>I2 · 第二层展开五类明细</span></div>
+            <I2DistReadout label="事件概率构成" items={i2Items(I2_DIST_VALUES)} />
           </div>
           <div className="cp-case">
             <div className="cp-cap"><b>StatusDistributionBar · 用户设备状态</b><span>E5 · {e5State === "all" ? "全部状态" : `已筛选：${E5_STATES[e5State].label}`}</span></div>
@@ -933,6 +933,17 @@ function PagesSpecimens() {
   const [i2Values, setI2Values] = useState<Record<string, string>>(I2_DIST_VALUES);
   const [l2Selected, setL2Selected] = useState(2);
   const i2ReadoutItems = i2Items(i2Values);
+  const i2View = buildI2DistView(i2ReadoutItems);
+  const i2HasNoSourcePositive = i2ReadoutItems.some((item) => item.key === NO_SOURCE && item.pct > 0);
+  const i2Caption = i2View.singleText
+    ? "只有 1 类为正 · 不画构成条"
+    : i2View.folded
+      ? i2HasNoSourcePositive
+        ? `前 ${i2View.keptCount} 类、其他 ${i2View.restCount} 类与无数据源 · 可展开明细`
+        : `前 ${i2View.keptCount} 类与其他 ${i2View.restCount} 类 · 可展开明细`
+      : i2View.positiveCount === 0
+        ? "当前全部为 0%"
+        : `${i2View.positiveCount} 类为正 · 直接具名，无「其他」`;
 
   return (
     <div className="cp-grid">
@@ -974,7 +985,7 @@ function PagesSpecimens() {
             <DistEditor items={I2_DIST_ITEMS} values={i2Values} onChange={setI2Values} />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>五类事件概率构成（SegmentBar）</b><span>前 2 类、其他与无数据源分段 · 第二层展开五类明细</span></div>
+            <div className="cp-cap"><b>五类事件概率构成（SegmentBar）</b><span>{i2Caption}</span></div>
             <I2DistReadout label="五类事件概率概览" items={i2ReadoutItems} />
           </div>
         </div>

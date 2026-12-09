@@ -681,8 +681,11 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
   // 并列峰值取最后一个（和旧页面一致）。
   const peakIndex = d.pts.reduce((best, value, index) => (value >= (d.pts[best] ?? -1) ? index : best), 0);
   const peakLabel = d.labels[peakIndex];
+  const peakCount = d.pts[peakIndex] ?? 0;
+  const peakShort = peakLabel ? readoutOf(peakLabel) : "—";
   const trendBuckets = d.labels.map((label, index) => ({ label, count: d.pts[index] ?? 0 }));
   const activeBuckets = trendBuckets.filter((bucket) => bucket.count > 0);
+  const foldReadout = d.labels.length > 12;
   const scrollToAccounts = () => accountsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const deltaText = deltaPrevPct === null ? `${PREVIOUS_SPAN[win]}为 0，无法比较`
@@ -742,21 +745,43 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
         {!data.hasData || d.pts.length === 0 || activeBuckets.length === 0
           ? <BlockState state="empty" title={`${W}没有拦截记录`} detail={coverageComplete ? undefined : "没接入的入口不在统计里。"} />
           : activeBuckets.length === 1
-            ? <p className="j3-single">{`只有 ${activeBuckets[0].label} 有拦截，${num(activeBuckets[0].count)} 次`}</p>
-            : <>
-              <ColumnChart label={`${W}每${win === "24h" ? "小时" : "天"}的拦截次数`} height={220} format={(value) => `${num(value)} 次`} axisFormat={num} quietTip
-                series={[{ label: "拦截次数", slot: 2 }]}
-                data={d.labels.map((label, index) => ({ key: label, tick: tickOf(label), values: [d.pts[index] ?? 0], detail: label }))} />
-              <ChartReadout
-                label={`${W}各时段拦截次数`}
-                wide={win === "24h"}
-                items={d.labels.map((label, index) => {
-                  const count = d.pts[index] ?? 0;
-                  return { key: label, name: readoutOf(label), value: `${num(count)} 次`, zero: count === 0, title: label };
-                })}
-              />
-              <p className="j3-peak">最多的一段：{peakLabel ?? "—"}</p>
-            </>}
+            ? <p className="j3-single">{`${W}的拦截都在 ${readoutOf(activeBuckets[0].label)} ${win === "24h" ? "这一小时" : "这一天"}`}</p>
+            : (() => {
+              const readout = (
+                <ChartReadout
+                  label={`${W}各时段拦截次数`}
+                  wide={win === "24h"}
+                  items={d.labels.map((label, index) => {
+                    const count = d.pts[index] ?? 0;
+                    return { key: label, name: readoutOf(label), value: `${num(count)} 次`, zero: count === 0, title: label };
+                  })}
+                />
+              );
+              return (
+                <>
+                  <ColumnChart label={`${W}每${win === "24h" ? "小时" : "天"}的拦截次数`} height={220} format={(value) => `${num(value)} 次`} axisFormat={num} quietTip
+                    series={[{ label: "拦截次数", slot: 2 }]}
+                    data={d.labels.map((label, index) => ({ key: label, tick: tickOf(label), values: [d.pts[index] ?? 0], detail: label }))} />
+                  {foldReadout ? (
+                    <div className="j3-readout-fold">
+                      <Fold
+                        key={win}
+                        inset
+                        title={`${win === "24h" ? "逐小时读数" : "逐日读数"} · ${d.labels.length} 项`}
+                        summary={peakLabel ? `最多 ${peakShort} ${num(peakCount)} 次` : "—"}
+                      >
+                        <div className="rd-fold-flush">{readout}</div>
+                      </Fold>
+                    </div>
+                  ) : (
+                    <>
+                      {readout}
+                      <p className="j3-peak">最多的一段：{peakLabel ?? "—"}</p>
+                    </>
+                  )}
+                </>
+              );
+            })()}
       </Panel>
 
       <Panel title="被拦最多的入口" sub={`${W} · 共 ${num(totalPath)} 次`}

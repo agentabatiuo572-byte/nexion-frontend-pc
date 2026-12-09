@@ -137,6 +137,7 @@
 .g2x-quota-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .g2x-quota-name { display: inline-flex; align-items: center; gap: 4px; font-weight: var(--rd-weight-medium); color: var(--rd-text); }
 .g2x-quota-pct { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-text); white-space: nowrap; }
+.g2x-quota-pct[data-empty] { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); color: var(--rd-text-3); }
 .g2x-quota-user .g2x-quota-pct { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-medium); }
 .g2x-quota-user { padding-top: 16px; border-top: 1px solid var(--rd-line); }
 .g2x-quota-user .g2x-quota-head { justify-content: flex-start; }  /* 没有条，额度紧跟名称，不推到面板右边（VS-49、VS-65） */

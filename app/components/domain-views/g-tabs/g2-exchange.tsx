@@ -1395,7 +1395,7 @@ function G2ExchangePage() {
           dot: "neutral",
           value: amount(stats.todayUsd),
           unit: "USDT",
-          sub: capMicros !== undefined && capMicros > BigInt(0) ? `占平台日额度 ${percent(stats.poolPct)}` : "—",
+          sub: capMicros === undefined ? "—" : capMicros > BigInt(0) ? `占平台日额度 ${percent(stats.poolPct)}` : "额度为 0，算不出占比",
           explain: { label: "今日兑换成交的口径", content: "今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。" },
         },
       ]} />
@@ -1404,12 +1404,14 @@ function G2ExchangePage() {
         <Panel title="今天的额度"
           explain={<>
             <p>看条：平台今天的额度用了多少、还剩多少。用完后，超出的兑换按「超额度处置策略」排队等运营处理，或直接拒绝。</p>
-            <p>用量是今天已完成兑换的 USDT 金额（UVT 换 USDT 按到手金额），占比由系统算；放行每一笔时按系统记的已用量判断。</p>
+            <p>用量是今天已完成兑换的 USDT 金额（UVT 换 USDT 按到手金额，USDT 换 UVT 按用户付出金额），占比由系统算；放行每一笔时按系统记的已用量判断。</p>
           </>}>
           <div className="g2x-quota">
             <div className="g2x-quota-head">
-              <span className="g2x-quota-name">平台日额度<Explain label="平台日额度的口径" content="按今天已完成兑换的到手 USDT 金额算；放行每一笔时按系统记的已用量判断。" /></span>
-              <span className="g2x-quota-pct">{capMicros !== undefined && capMicros > BigInt(0) ? percent(stats.poolPct) : "—"}</span>
+              <span className="g2x-quota-name">平台日额度</span>
+              <span className="g2x-quota-pct" data-empty={capMicros === undefined || capMicros <= BigInt(0) ? "" : undefined}>
+                {capMicros === undefined ? "—" : capMicros > BigInt(0) ? percent(stats.poolPct) : "额度为 0，算不出占比"}
+              </span>
             </div>
             <RatioBar label="平台日额度用量" value={stats.todayUsd} total={Number.isFinite(platformCapValue) ? platformCapValue : 0}
               valueText={`已兑换 ${amount(stats.todayUsd)} USDT，日额度 ${platformCap ? amount(platformCap.value) : "—"} USDT`} tone="role-1"

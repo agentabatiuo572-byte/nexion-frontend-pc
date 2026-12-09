@@ -138,8 +138,9 @@ const STATE_NAME: Record<string, string> = {
   refunded: "已退款",
 };
 const OPEN_STATES = ["pending_lock", "active", "mature_unclaimed"];
-const DIST_TONE: Record<string, "role-other" | "progress" | "role-3" | "done"> = {
-  pending_lock: "role-other",
+const CLOSED_STATES = ["claimed", "early_withdrawn", "slashed", "refunded"];
+const DIST_TONE: Record<string, "role-2" | "progress" | "role-3"> = {
+  pending_lock: "role-2",
   active: "progress",
   mature_unclaimed: "role-3",
 };
@@ -982,49 +983,57 @@ function G7RepurchasePage() {
   function renderOrders() {
     const stats = overview?.stats;
     const reinvest = stats?.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
-    type StatusDistTone = "role-other" | "progress" | "role-3" | "done";
+    type StatusDistTone = "role-2" | "progress" | "role-3" | "done" | "role-other";
     const statusRows = overview?.statusBreakdown ?? [];
     const positiveStatuses = statusRows.filter((row) => row.count > 0);
-    const statusFolded = positiveStatuses.length >= 4;
-    // 取前三先保留未结束状态（OPEN_STATES 中有值的），不够三类再按单数补已结束的；颜色始终按状态定，不按排名（VS-24 / DP-24）。
+    const shouldTryFold = positiveStatuses.length >= 4;
+    // 取前三先保留未结束状态（OPEN_STATES 中有值的），不够三类再按单数补已结束的；
+    // 折叠后「其他」只剩一种时不叫「其他」，直接具名展示；「其他」固定用 done 蓝灰（--rd-dev-other）。
     const openPositive = OPEN_STATES
       .map((key) => positiveStatuses.find((row) => row.status.toLowerCase() === key))
       .filter((row): row is (typeof statusRows)[number] => Boolean(row));
     const closedPositive = positiveStatuses.filter((row) => !OPEN_STATES.includes(row.status.toLowerCase()));
     const closedRanked = [...closedPositive].sort((a, b) => b.count - a.count);
-    const keptClosed = statusFolded ? closedRanked.slice(0, Math.max(0, 3 - openPositive.length)) : closedPositive;
-    const keptStatuses = statusFolded ? [...openPositive, ...keptClosed] : positiveStatuses;
-    const restStatuses = statusFolded ? closedRanked.slice(keptClosed.length) : [];
-    const restKeys = new Set(restStatuses.map((row) => row.status.toLowerCase()));
-    const lastOpenTone = openPositive.length > 0
-      ? DIST_TONE[openPositive[openPositive.length - 1].status.toLowerCase()] ?? "role-other"
-      : undefined;
-    // 已结束状态用 done / role-other 交替；折叠时「其他」占 role-other，补两类已结束且前一段不是 role-other 时用 role-other→done 避开相邻同灰（VS-46）。
-    const closedToneAt = (index: number): StatusDistTone => {
-      if (statusFolded && keptClosed.length === 2 && lastOpenTone !== "role-other") {
-        return index % 2 === 0 ? "role-other" : "done";
-      }
-      return index % 2 === 1 ? "role-other" : "done";
+    const keptClosedSelected = shouldTryFold ? closedRanked.slice(0, Math.max(0, 3 - openPositive.length)) : closedPositive;
+    const restStatuses = shouldTryFold ? closedRanked.slice(keptClosedSelected.length) : [];
+    const statusFolded = shouldTryFold && restStatuses.length >= 2;
+    const restKeys = new Set(statusFolded ? restStatuses.map((row) => row.status.toLowerCase()) : []);
+    // 单独成段的已结束状态按固定状态顺序排列并交替 done / role-other，不随单数排名换位或换色；
+    // 折叠时末尾紧邻「其他」（done），令最后一段已结束取 role-other 避免相邻同灰（VS-46）。
+    const rowOrder = new Map(statusRows.map((row, index) => [row.status.toLowerCase(), index]));
+    const closedOrder = (status: string) => {
+      const key = status.toLowerCase();
+      const idx = CLOSED_STATES.indexOf(key);
+      return idx >= 0 ? idx : 100 + (rowOrder.get(key) ?? 99);
     };
+    const standaloneClosed = [...(statusFolded ? keptClosedSelected : closedPositive)]
+      .sort((a, b) => closedOrder(a.status) - closedOrder(b.status));
+    const keptStatuses = statusFolded ? [...openPositive, ...standaloneClosed] : positiveStatuses;
+    const closedToneAt = (index: number): StatusDistTone => (
+      statusFolded
+        ? ((standaloneClosed.length - 1 - index) % 2 === 0 ? "role-other" : "done")
+        : (index % 2 === 0 ? "done" : "role-other")
+    );
     const toneByStatus = new Map<string, StatusDistTone>();
     for (const row of openPositive) {
       const key = row.status.toLowerCase();
       toneByStatus.set(key, DIST_TONE[key] ?? "role-other");
     }
-    keptClosed.forEach((row, index) => {
+    standaloneClosed.forEach((row, index) => {
       toneByStatus.set(row.status.toLowerCase(), closedToneAt(index));
     });
     const toneForStatus = (status: string): StatusDistTone => {
       const key = status.toLowerCase();
-      if (restKeys.has(key)) return "role-other";
+      if (restKeys.has(key)) return "done";
       const mapped = toneByStatus.get(key);
       if (mapped) return mapped;
       return OPEN_STATES.includes(key) ? DIST_TONE[key] ?? "role-other" : "role-other";
     };
     const swatchAttrs = (tone: StatusDistTone) => (
-      tone === "role-3" ? { "data-slot": "3" as const }
-        : tone === "role-other" ? { "data-slot": "other" as const }
-          : { "data-tone": tone }
+      tone === "role-2" ? { "data-slot": "2" as const }
+        : tone === "role-3" ? { "data-slot": "3" as const }
+          : tone === "role-other" ? { "data-slot": "other" as const }
+            : { "data-tone": tone }
     );
     const statusSegments = statusFolded
       ? (() => {
@@ -1043,10 +1052,10 @@ function G7RepurchasePage() {
           })),
           {
             key: "other",
-            label: restStatuses.length > 1 ? `其他 ${restStatuses.length} 种` : "其他",
+            label: `其他 ${restStatuses.length} 种`,
             value: restCount,
             text: `${fmtCount(restCount)} 单 · ${restPrincipal} USDT`,
-            tone: "role-other" as const,
+            tone: "done" as const,
           },
         ];
       })()
