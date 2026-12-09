@@ -962,7 +962,7 @@ function G4GenesisPage() {
       </Facts> : <Facts>
         <Fact k="提交时检查">节点系列和价格档位设置完整；兑付覆盖率不低于红线（算不准也拒绝）</Fact>
         <Fact k="恢复以后">只是市场状态改回开放；紧急暂停、预售时间、购买资格、地区和余额仍各自限制，不保证用户马上能买</Fact>
-        <Fact k="App 入口">「App 展示创世节点」隐藏时，开放后 App 上仍看不到创世节点</Fact>
+        <Fact k="App 入口">「App 展示创世节点」隐藏时，开放后 App 上仍没有创世节点入口，已持有的用户照常看持仓</Fact>
         {!marketOn && <Fact k="现在" tone="warn">还在紧急暂停中，恢复开放后用户仍不能买卖，要在「紧急停用开关」解除暂停</Fact>}
         <Fact k="兑付覆盖率（现在）" tone={overview.coverage.redlineBreached ? "danger" : undefined}>{g4Plain(cov)}%，红线 {g4Plain(String(overview.coverage.redlinePct))}%</Fact>
       </Facts>,
@@ -1215,7 +1215,7 @@ function G4GenesisPage() {
     openActionConfirm({ briefKind: "record", directObject: "params/showcaseEnabled",
       action: next ? "显示 App 创世节点入口" : "隐藏 App 创世节点入口",
       title: next ? "App 展示创世节点：改为展示" : "App 展示创世节点：改为隐藏",
-      detail: <>只控制 App 商城里是否显示入口，不影响持仓、收益、市场状态、紧急暂停和购买资格。</>,
+      detail: <>只控制 App 商城和「我的」里的创世节点入口；隐藏时创世节点页面也进不去，已持有的用户仍能看自己的持仓。不影响持仓、收益、市场状态、紧急暂停和购买资格。</>,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: next ? "确认展示" : "确认隐藏",
       facts: <Facts>
@@ -1543,7 +1543,7 @@ function G4GenesisPage() {
         <Panel title="市场与转让"
           explain={<>
             <p>三个开关各管各的：「创世市场」是运营节奏，两个方向都能在这页改；「紧急暂停」是止血，这页只能暂停，恢复要去「紧急停用开关」；「App 展示创世节点」只管 App 上的入口显不显示，市场暂未开放时入口显示「即将上线」。</p>
-            <p>两者并存时 App 显示「暂未开放」；市场开放和没有暂停都满足，用户才可能买卖。</p>
+            <p>紧急暂停时 App 显示「暂未开放」；市场暂未开放时 App 上进不了创世节点页面。市场开放和没有暂停都满足，用户才可能买卖。</p>
             <p>封锁地区在「地区访问限制」修改。节点转让后，之后新建的分红批次发给新持有人。</p>
           </>}
           actions={reach("/emergency/geo-block", "emergency_j2_read") ? <Link className="rd-link" href="/emergency/geo-block" prefetch={false}>去「地区访问限制」 →</Link> : undefined}>
@@ -1566,7 +1566,7 @@ function G4GenesisPage() {
               action={!marketOn && reach("/emergency/kill-switch") ? <Link className="rd-link g4x-nowrap" href="/emergency/kill-switch" prefetch={false}>去「紧急停用开关」恢复 →</Link> : undefined} />
             {showcaseEnabledParam && (
               <ConfigRow key="showcase" name="App 展示创世节点"
-                what="App 首页、商城和「我的」显示不显示创世节点入口；隐藏时 App 上看不到创世节点"
+                what="App 商城和「我的」显示不显示创世节点入口；隐藏时只有已持有的用户能看到自己的持仓"
                 when="确认后立即保存，App 下次读取时生效"
                 effect="市场暂未开放时入口显示「即将上线」、不能进入；市场开放后正常进入。不影响已有持仓和收益、市场状态、紧急暂停和购买资格"
                 value={<span className="g4x-param"><span className="g4x-value"><span className="g4x-value-num">{g4ParamValueText("showcaseEnabled", showcaseEnabledParam.value)}</span></span><span className="g4x-dir">立即生效</span></span>}
