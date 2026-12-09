@@ -219,7 +219,7 @@ function f2LayerEditors(ctx: FViewCtx) {
 
 /* ───────────── 每层分多少 ───────────── */
 
-export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: FViewCtx; openConfirm: Open; bootDraft: F2BootstrapDraft | null; setBootDraft: (value: F2BootstrapDraft | null) => void }) {
+export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft, onGoToDirectPolicy }: { ctx: FViewCtx; openConfirm: Open; bootDraft: F2BootstrapDraft | null; setBootDraft: (value: F2BootstrapDraft | null) => void; onGoToDirectPolicy?: () => void }) {
   const m = f2Model(ctx);
   const rates = ctx.f2Unilevel;
   const canOpenF1 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/network/v-rank"));
@@ -251,6 +251,11 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
   const sumHigh = sourceUnknown ? null : ranked ? (sumRange ? Number(sumRange.high) : null) : activeSum;
   const rankedExplain = "第 1、2 层按受益人自己的等级取比例，九级比例在团队等级晋升设置；这里显示九级里最低到最高。";
   const axisMax = Math.max(30, Math.ceil(Math.max(ranked ? Number(sumRange?.high ?? 0) : activeSum, m.cap ?? 0) / 10) * 10);
+  const scaleTicks = [
+    { value: 0, text: m.cap === 0 ? "上限 0%" : "0%" },
+    ...(m.cap !== null && m.cap > 0 && m.cap < axisMax ? [{ value: m.cap, text: `上限 ${num(m.cap)}%` }] : []),
+    { value: axisMax, text: m.cap === axisMax ? `上限 ${num(m.cap)}%` : `${axisMax}%` },
+  ];
   const { rateEditor, nexEditor, pauseEditor } = f2LayerEditors(ctx);
   const openRate = (level: Layer) => openConfirm(rateEditor(level));
   const openNex = (level: Layer) => openConfirm(nexEditor(level));
@@ -276,10 +281,10 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
         <Figure width={420} stack="wide" graphic={
           <div className="f2-sum-graphic">
             {ranked ? <ScaleBar label="七层合计占订单" max={axisMax} range={sumRange ? { low: Number(sumRange.low), high: Number(sumRange.high) } : undefined} target={m.cap ?? undefined} tone="role-4"
-              ticks={[{ value: 0, text: "0%" }, ...(m.cap !== null && m.cap <= axisMax ? [{ value: m.cap, text: `上限 ${num(m.cap)}%` }] : []), { value: axisMax, text: `${axisMax}%` }]}
+              ticks={scaleTicks}
               valueText={sumRange ? `${sumName}按受益人等级 ${rangeText(sumRange.low, sumRange.high)}${m.cap !== null ? `，总额上限 ${num(m.cap)}%` : "，总额上限未配置"}` : "第 1、2 层的九级比例没读到，合计这次没有算"} />
               : <ScaleBar label="七层合计占订单" max={axisMax} value={activeSum} fill target={m.cap ?? undefined} tone="role-4"
-                ticks={[{ value: 0, text: "0%" }, ...(m.cap !== null && m.cap <= axisMax ? [{ value: m.cap, text: `上限 ${num(m.cap)}%` }] : []), { value: axisMax, text: `${axisMax}%` }]}
+                ticks={scaleTicks}
                 valueText={`${sumName} ${num(activeSum)}%${m.cap !== null ? `，总额上限 ${num(m.cap)}%` : "，总额上限未配置"}`} />}
             <p className="f2-sum-cap">{m.cap === null ? "总额上限未配置" : `上限 ${num(m.cap)}%：${num(SAMPLE_ORDER)} USDT 订单最多分 ${num(sampleUsdt(m.cap))} USDT`}<Explain label="总额上限怎么用" content="一笔订单七层 USDT 奖励最多占订单金额的这个比例。超出时从 L1 往下分，分完为止，后面的层少发或不发；旧 UVT 系数另发的 UVT 不算在内。" /></p>
           </div>}>
@@ -312,6 +317,8 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
             const missingRuleReason = rate ? undefined : rates.length === 0
               ? "这一层还没有规则，请用「首次配置」" : "这一层还没有规则，请联系技术同事";
             const nexLocked = direct && m.l1NexReadonly;
+            const splitReason = direct && !ctx.f2DirectPolicyError && !ctx.f2DirectPolicyLoading ? f2L1NexSplitReadonlyReason(ctx.f2DirectPolicy) : undefined;
+            const splitActive = Boolean(splitReason);
             const byRank = rankedLevel(level);
             const rng = byRank ? rankedRange(ctx, level) : null;
             return (
@@ -325,7 +332,8 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
                 </span> : <span className="f2-muted">未配置</span>}</Td>
                 <Td align="right">{noRateSource(level) ? <span className="f2-muted">—</span> : byRank ? rng ? <Cell num main={rangeText(pctSample(rng.min), pctSample(rng.max), "USDT")} sub={direct && ctx.f2DirectPolicy?.sevenLayerEnabled && ctx.f2DirectPolicy.purchaseSplit.enabled ? "拆分前等值，实际按好友政策拆分" : undefined} /> : <span className="f2-muted">—</span>
                   : rate?.usdt != null ? <Cell num main={`${num(sampleUsdt(rate.usdt))} USDT`} sub={direct && ctx.f2DirectPolicy?.sevenLayerEnabled && ctx.f2DirectPolicy.purchaseSplit.enabled ? "拆分前等值，实际按好友政策拆分" : undefined} /> : <span className="f2-muted">—</span>}</Td>
-                <Td align="right">{rate?.nex != null ? <Cell num main={nexLocked ? <span className="f2-muted">{num(rate.nexText)}</span> : num(rate.nexText)} sub={nexLocked ? (ctx.f2DirectPolicy && !ctx.f2DirectPolicyError && !ctx.f2DirectPolicyLoading ? "已停用，改用拆分" : "暂不能改")
+                <Td align="right">{splitActive ? <span className="f2-nex-split"><span className="f2-muted">{rate?.nex != null ? num(rate.nexText) : rate ? "未配置" : "—"}</span><span className="f2-nex-split-reason">{splitReason}</span></span>
+                  : rate?.nex != null ? <Cell num main={nexLocked ? <span className="f2-muted">{num(rate.nexText)}</span> : num(rate.nexText)} sub={nexLocked ? "暂不能改"
                   : noRateSource(level) ? "另发 — UVT" : byRank ? rng && rate.nexText !== null ? `另发 ${rangeText(f2DecimalTimes(pctSample(rng.min), rate.nexText), f2DecimalTimes(pctSample(rng.max), rate.nexText), "USDT").replace(/ USDT$/, "")} UVT` : "另发 — UVT"
                   : `另发 ${num(fixedLayerUvtSample(rate.usdtText, rate.nexText))} UVT`} /> : <span className="f2-muted">{rate ? "未配置" : "—"}</span>}</Td>
                 <Td><span className="f2-tags">
@@ -340,10 +348,11 @@ export function F2Layers({ ctx, openConfirm, bootDraft, setBootDraft }: { ctx: F
                   {rate && gated && m.rank?.legal && <StatusTag tone="neutral" icon={Lock} explain={`上级要到 ${m.rank.normalized} 及以上才拿得到这一层；等级不够这一层记 0。`}>需 {m.rank.normalized}+</StatusTag>}
                   {(usdtPending || nexPending) && <StatusTag tone="warn" icon={Clock3} explain="等另一位超级管理员批准；批准前这一层不变，也不能再提交。">待审批</StatusTag>}
                 </span></Td>
-                <Td align="right"><span className="f2-row-actions">
+                <Td align="right"><span className="f2-row-actions" data-wrap={splitActive ? "" : undefined}>
                   {noRateSource(level) && direct ? <span className="f2-fixed">—</span> : byRank ? canOpenF1 ? <Link className="rd-link" href="/network/v-rank" prefetch={false}>去团队等级晋升 →</Link> : <span className="f2-fixed">在团队等级晋升设置</span>
                     : direct ? <span className="f2-fixed">比例固定<Explain label="第 1 层比例为什么改不了" content="第 1 层 USDT 比例固定 10%，后台不能改；启用整体结算时要求它是 10%。" /></span>
                     : m.canRoyaltyRate && <Button size="sm" aria-label={`调整 ${level} USDT 比例`} disabledReason={missingRuleReason ?? (usdtPending ? "等另一位超级管理员批准" : ctx.f2WriteBlocked(`f-config:F.unilevel.${level}`))} onClick={() => openRate(level)}>{rate ? "改比例" : "设置比例"}</Button>}
+                  {splitActive && <F2DirectPolicyLink onNavigate={onGoToDirectPolicy} />}
                   {m.canRoyaltyRate && (!nexLocked ? <Button size="sm" aria-label={`调整 ${level} UVT 系数`} disabledReason={missingRuleReason ?? (nexPending ? "等另一位超级管理员批准" : ctx.f2WriteBlocked(`f-config:F.unilevel.nex.${level}`))} onClick={() => openNex(level)}>改系数</Button>
                     : <Button size="sm" aria-label={`调整 ${level} UVT 系数`} disabledReason={missingRuleReason ?? m.l1NexStatus}>改系数</Button>)}
                   {!m.canRoyaltyRate && !direct && <span className="f2-fixed">只能查看</span>}
@@ -496,7 +505,7 @@ function f2CoolingEditor(ctx: FViewCtx): F2Confirm {
   };
 }
 
-export function F2Limits({ ctx, openConfirm }: { ctx: FViewCtx; openConfirm: Open }) {
+export function F2Limits({ ctx, openConfirm, onGoToDirectPolicy }: { ctx: FViewCtx; openConfirm: Open; onGoToDirectPolicy?: () => void }) {
   const m = f2Model(ctx);
   const unavailable = f2RatesUnavailable(ctx);
   if (unavailable) return <Panel title="总量和冷却" icon={Gauge} tone="role-1">{unavailable}</Panel>;
@@ -518,7 +527,7 @@ export function F2Limits({ ctx, openConfirm }: { ctx: FViewCtx; openConfirm: Ope
           note="这里只读，和好友奖励政策一起改"
           value={deviceCooling ?? (ctx.f2DirectPolicy ? "未配置" : "—")}
           sub={<StatusTag tone="neutral" icon={Clock3}>只读</StatusTag>}
-          action={<F2DirectPolicyLink />} />
+          action={<F2DirectPolicyLink onNavigate={onGoToDirectPolicy} />} />
       </ConfigList>
     </Panel>
   );

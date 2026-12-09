@@ -1610,7 +1610,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
       {raffleChecks.length > 0 && `${raffleChecks.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}刷新这一期后才能确认是否保存，之前不能再改。`}
       {savedUnread.length > 0 && `${savedUnread.map(record => `「${hiCommandSubject(record, eventName)}」`).join("、")}已保存，不用重新提交。刷新成功后才能再改。`}
     </Notice>}
-    {canReadA2 && (h4Pending.length > 0 || h4ApprovalsError) && <Notice tone="warn" title={h4ApprovalsError ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow
+    {canReadA2 && (h4Pending.length > 0 || h4ApprovalsError) && <Notice tone={h4ApprovalsError ? "danger" : "warn"} title={h4ApprovalsError ? "审批进度没有读到" : `${h4Pending.length} 项修改在等审批`} actionBelow={!h4ApprovalsError}
       action={h4ApprovalsError ? <Button size="sm" onClick={() => void reloadH4Approvals(true)}>重试</Button> : <ul className="h4-pending">
         {h4Pending.map((row) => {
           const eventOp = ["h4_legacy_event_reward_update", "h4_legacy_event_open", "h4_event_rule_enable"].includes(row.operationCode ?? "");
@@ -1865,30 +1865,44 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             </>}
         </Fold></div>}
       </Panel>
-      <Panel id="h4l-guards" title="资金护栏" icon={Wallet} tone="role-1" sub={`${guards.length} 条`}
-        explain="护栏保护平台的钱：真钱奖要同时过开关、覆盖率和每日预算才发出，不过就改发 UVT 安慰奖。调高预算、开启真钱奖要另一位超级管理员批准；调低、关闭立即生效。"
-        actions={canWheelWrite ? <Button icon={<Plus size={14} aria-hidden />} disabledReason={overviewWriteBlock} onClick={conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1"]), openCreateWheelGuard)}>新建护栏</Button> : undefined}>
-        {guards.length === 0 ? <BlockState state="empty" title="还没有护栏" detail="没有预算或开关时真钱奖一律改发 UVT 安慰奖。" /> : <div className="h4l-guards">
-          {kill && <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value={killState ? "开" : "关"} valueTone={killState ? "ok" : "danger"}
-            sub={killState ? "抽中 USDT 按预算和覆盖率发真钱" : "抽中 USDT 改发 UVT 安慰奖"}
-            explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
-            action={canWheelWrite ? <Button size="sm" variant={killState ? "danger-outline" : undefined} disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${kill.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelKill:1"]), () => openWheelKill(kill))}>{killState ? "关闭" : "开启"}</Button> : undefined} />}
-          {budget && <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value={<><span className="h4-num">{amountText(budgetNumber(text(budget.value, "")))}</span><small>USDT / 天</small></>}
-            explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
-            action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${budget.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelBudget:1"]), () => openWheelBudget(budget))}>调整</Button> : undefined}>
-            <div className="h4l-usage">
-              {budgetOverage === null && Number(budgetText) > 0 && <RatioBar label="今天已发占每日预算" quiet tone={budgetSpent ? "warn" : "role-1"} state={usedPayout === null ? wheelDailyUsageError ? "empty" : "loading" : "ready"}
-                value={usedPayout === null ? 0 : Number(usedPayout)} total={Number(budgetText)} valueText={`今天已发 ${usedPayout ?? "—"} USDT，预算 ${budgetText} USDT`} />}
-              {/* 今天已发的金额在页头「今天已发真钱」，这里只写剩余或超出（DP-61） */}
-              <span>{usedPayout === null ? <>今天已发 <span className="h4-dim">{wheelDailyUsageError ? "没读到" : "—"}</span></> : budgetLeft === null ? <>今天已发 <b className="h4-num">{amountText(usedPayout)}</b> USDT</> : <>{budgetSpent ? <span data-tone="warn">{budgetOverage !== null ? `已超出 ${amountText(budgetOverage)} USDT` : "预算已用完"}，真钱奖改发 UVT</span> : <>还剩 <b className="h4-num">{amountText(budgetLeft)}</b> USDT</>}</>}</span>
-            </div>
-          </GuardCard>}
-          {cap && <GuardCard title={GUARD_NAME.cap} icon={<Ticket size={14} aria-hidden />} value={<small>按各档的每日库存</small>}
-            sub={`${tiers.filter((tier) => numericValue(tier.dailyStock) > 0).length} 档限量，其余不限`}
-            explain="每天每档最多发几次由奖项表的「每日库存」决定，这一条只是历史记录，不能改。" action={<StatusTag tone="neutral">历史只读</StatusTag>} />}
-          {guards.filter((guard) => !["budget", "kill", "cap"].includes(guard.key)).map((guard) => <GuardCard key={guard.key} title={text(guard.label)} icon={<Gift size={14} aria-hidden />} value={text(guard.value)} explain="这页不认识这项护栏，只显示，不提供修改。" />)}
-        </div>}
-      </Panel>
+      {(() => {
+        const createWheelGuard = conflictDraft.register(JSON.stringify(["openCreateWheelGuard:1"]), openCreateWheelGuard);
+        const capExplain = cap
+          ? "每天每档最多发几次由奖项表的「每日库存」决定，这一条只是历史记录，不能改。"
+          : "每天每档最多发几次由奖项表的「每日库存」决定，不在护栏里单独配置。";
+        return <Panel id="h4l-guards" title="资金护栏" icon={Wallet} tone="role-1" sub={`${guards.length} 条`}
+          explain="护栏保护平台的钱：真钱奖要同时过开关、覆盖率和每日预算才发出，不过就改发 UVT 安慰奖。调高预算、开启真钱奖要另一位超级管理员批准；调低、关闭立即生效。"
+          actions={canWheelWrite ? <Button icon={<Plus size={14} aria-hidden />} disabledReason={overviewWriteBlock} onClick={createWheelGuard}>新建护栏</Button> : undefined}>
+          {guards.length === 0 ? <BlockState state="empty" title="还没有护栏" detail="没有预算或开关时真钱奖一律改发 UVT 安慰奖。" /> : <div className="h4l-guards">
+            {kill ? <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value={killState ? "开" : "关"} valueTone={killState ? "ok" : "danger"}
+              sub={killState ? "抽中 USDT 按预算和覆盖率发真钱" : "抽中 USDT 改发 UVT 安慰奖"}
+              explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
+              action={canWheelWrite ? <Button size="sm" variant={killState ? "danger-outline" : undefined} disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${kill.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelKill:1"]), () => openWheelKill(kill))}>{killState ? "关闭" : "开启"}</Button> : undefined} />
+              : <GuardCard title={GUARD_NAME.kill} icon={<Power size={14} aria-hidden />} value="未配置" valueTone="neutral"
+                sub="没有开关时按关闭处理，真钱奖一律改发 UVT 安慰奖"
+                explain="关掉后不再发真钱奖，抽中 USDT 改发 UVT 安慰奖。从关到开要另一位超级管理员批准。"
+                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock} onClick={createWheelGuard}>去配置</Button> : undefined} />}
+            {budget ? <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value={<><span className="h4-num">{amountText(budgetNumber(text(budget.value, "")))}</span><small>USDT / 天</small></>}
+              explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
+              action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(`H/h4_wheel_guard/${budget.key}`)} onClick={conflictDraft.register(JSON.stringify(["openWheelBudget:1"]), () => openWheelBudget(budget))}>调整</Button> : undefined}>
+              <div className="h4l-usage">
+                {budgetOverage === null && Number(budgetText) > 0 && <RatioBar label="今天已发占每日预算" quiet tone={budgetSpent ? "warn" : "role-1"} state={usedPayout === null ? wheelDailyUsageError ? "empty" : "loading" : "ready"}
+                  value={usedPayout === null ? 0 : Number(usedPayout)} total={Number(budgetText)} valueText={`今天已发 ${usedPayout ?? "—"} USDT，预算 ${budgetText} USDT`} />}
+                {/* 今天已发的金额在页头「今天已发真钱」，这里只写剩余或超出（DP-61） */}
+                <span>{usedPayout === null ? <>今天已发 <span className="h4-dim">{wheelDailyUsageError ? "没读到" : "—"}</span></> : budgetLeft === null ? <>今天已发 <b className="h4-num">{amountText(usedPayout)}</b> USDT</> : <>{budgetSpent ? <span data-tone="warn">{budgetOverage !== null ? `已超出 ${amountText(budgetOverage)} USDT` : "预算已用完"}，真钱奖改发 UVT</span> : <>还剩 <b className="h4-num">{amountText(budgetLeft)}</b> USDT</>}</>}</span>
+              </div>
+            </GuardCard>
+              : <GuardCard title={GUARD_NAME.budget} icon={<Wallet size={14} aria-hidden />} value="未配置" valueTone="neutral"
+                sub="没有预算时真钱奖一律改发 UVT 安慰奖"
+                explain={<><p>每次抽中真钱奖前，今天已发的真钱加上这一次超过预算，就改发 UVT 安慰奖。调高预算，平台每天最多多付；调低，更多真钱奖改发 UVT。预算按美元记，真钱奖只有 USDT。</p><p>今天已发{USAGE_DAY}</p></>}
+                action={canWheelWrite ? <Button size="sm" disabledReason={overviewWriteBlock} onClick={createWheelGuard}>去配置</Button> : undefined} />}
+            <GuardCard title={GUARD_NAME.cap} icon={<Ticket size={14} aria-hidden />} value={<small>按各档的每日库存</small>}
+              sub={`${tiers.filter((tier) => numericValue(tier.dailyStock) > 0).length} 档限量，其余不限`}
+              explain={capExplain} action={cap ? <StatusTag tone="neutral">历史只读</StatusTag> : undefined} />
+            {guards.filter((guard) => !["budget", "kill", "cap"].includes(guard.key)).map((guard) => <GuardCard key={guard.key} title={text(guard.label)} icon={<Gift size={14} aria-hidden />} value={text(guard.value)} explain="这页不认识这项护栏，只显示，不提供修改。" />)}
+          </div>}
+        </Panel>;
+      })()}
     </div>
 
     <Drawer open={!!contentEvent} onClose={() => setContentId(null)} title="App 上的文字" sub={contentEvent?.id}

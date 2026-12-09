@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { ListChecks } from "lucide-react";
 import { ListBand, Conclusion, InlineRetry, Drawer, Decision, Button, Table, Th, Tr, Td } from "@/app/components/rd";
+import { focusFrame } from "@/app/components/rd/block-state";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import type { SessionConvo } from "./data";
 import type { MCtx } from "./types";
@@ -60,6 +61,54 @@ export function M1LiveService({ ctx, sessionsReachable, alertMinutes = ctx.unbou
       agents: agents.length,
     };
   }, [ctx, now]);
+  const sectionRef = useRef<HTMLElement>(null);
+  const focusedRetryRef = useRef<"conversations" | "roster" | null>(null);
+  const armedRetryRef = useRef<{ source: "conversations" | "roster"; at: number } | null>(null);
+  const prevStateRef = useRef({ conversationsFailed, conversationsRetrying, agentsFailed, rosterRetrying });
+
+  useLayoutEffect(() => {
+    const prev = prevStateRef.current;
+    prevStateRef.current = { conversationsFailed, conversationsRetrying, agentsFailed, rosterRetrying };
+
+    const active = document.activeElement;
+    const lost = !active || active === document.body || !active.isConnected;
+    const nowMs = Date.now();
+    const isTracked = (source: "conversations" | "roster") =>
+      focusedRetryRef.current === source
+      || (armedRetryRef.current?.source === source && nowMs - armedRetryRef.current.at <= 30_000);
+    const clearTracking = (source: "conversations" | "roster") => {
+      if (focusedRetryRef.current === source) focusedRetryRef.current = null;
+      if (armedRetryRef.current?.source === source) armedRetryRef.current = null;
+    };
+    const handoff = (source: "conversations" | "roster", itemKey: "waiting" | "agents") => {
+      if (!isTracked(source)) return;
+      clearTracking(source);
+      if (!lost) return;
+      const cell = sectionRef.current?.querySelector<HTMLElement>(`[data-item-key="${itemKey}"]`);
+      if (!cell) return;
+      const hit = cell.querySelector<HTMLElement>(".d-gtab-hit");
+      if (hit && hit.getClientRects().length > 0) {
+        hit.focus({ preventScroll: true });
+        if (document.activeElement === hit) return;
+      }
+      const reading = cell.querySelector<HTMLElement>(".d-gtab-v");
+      if (reading && focusFrame(reading)) return;
+      focusFrame(cell);
+    };
+
+    if (prev.agentsFailed && !agentsFailed) {
+      handoff("roster", "agents");
+    } else if (prev.rosterRetrying && !rosterRetrying && agentsFailed) {
+      if (armedRetryRef.current?.source === "roster") armedRetryRef.current = null;
+    }
+
+    if (prev.conversationsFailed && !conversationsFailed) {
+      handoff("conversations", "waiting");
+    } else if (prev.conversationsRetrying && !conversationsRetrying && conversationsFailed) {
+      if (armedRetryRef.current?.source === "conversations") armedRetryRef.current = null;
+    }
+  }, [agentsFailed, conversationsFailed, conversationsRetrying, rosterRetrying]);
+
   if (conversationsDenied && agentsDenied) return null;
 
   const late = facts.oldest !== null && facts.oldest >= alertMinutes * 60000;
@@ -78,22 +127,34 @@ export function M1LiveService({ ctx, sessionsReachable, alertMinutes = ctx.unbou
     : hasWaitingCustomers ? "打开待回复或无人接待的客户，继续处理会话。" : "可核对分配、客户和负责组资料。";
   const conversationReadError = ctx.pget("I.session.conversationsError");
   const rosterReadError = ctx.pget("I.support.agentsReadError");
-  // 读失败：「{对象}加载失败 · 原因」+「重试」（ST-34/37，TX-15 拼接用「 · 」、去句末句号）。重读进行中只留忙碌的「重试中…」，定局后再报。
-  const failNote = (what: string, malformed: boolean, reason: string | undefined, retrying: boolean | undefined, onRetry: () => void) => {
+  // 读失败：「{对象}加载失败 · 原因」+「重试」（ST-34/37，TX-15 拼接用「 · 」、去句末句号）。重读进行中挂 status + aria-busy，让读屏播报「重试中…」，定局后再报。
+  const failNote = (source: "conversations" | "roster", what: string, malformed: boolean, reason: string | undefined, retrying: boolean | undefined, onRetry: () => void) => {
     const why = malformed ? "收到的数据不完整，已停止显示" : reason?.replace(/[。.]$/, "");
-    return <span role={retrying ? undefined : "alert"}>
-      {!retrying && `${what}加载失败${why ? ` · ${why}` : ""}`}{" "}
-      <InlineRetry aria-label={`重试读取${what}`} retrying={retrying} onRetry={onRetry} />
+    return <span
+      role={retrying ? "status" : "alert"}
+      aria-busy={retrying || undefined}
+      onFocusCapture={() => { focusedRetryRef.current = source; }}
+      onBlurCapture={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null) && focusedRetryRef.current === source) {
+          focusedRetryRef.current = null;
+        }
+      }}
+    >
+      {!retrying && `${what}加载失败${why ? ` · ${why}` : ""} `}
+      <InlineRetry aria-label={`重试读取${what}`} retrying={retrying} onRetry={() => {
+        armedRetryRef.current = { source, at: Date.now() };
+        onRetry();
+      }} />
     </span>;
   };
   const conversationStatus = conversationsDenied ? "没有查看会话的权限" : conversationsFailed
-    ? failNote("会话", conversationsFailure === "malformed", conversationReadError, conversationsRetrying, () => void ctx.refreshLiveSource("conversations")) : undefined;
+    ? failNote("conversations", "会话", conversationsFailure === "malformed", conversationReadError, conversationsRetrying, () => void ctx.refreshLiveSource("conversations")) : undefined;
   const rosterStatus = agentsDenied ? "没有查看客服名单的权限" : agentsFailed
-    ? failNote("名单", roster.failure === "malformed", rosterReadError, rosterRetrying, () => void ctx.refreshLiveSource("roster")) : undefined;
-  return <section aria-label="接待概况" className="m1-live-service">
+    ? failNote("roster", "名单", roster.failure === "malformed", rosterReadError, rosterRetrying, () => void ctx.refreshLiveSource("roster")) : undefined;
+  return <section ref={sectionRef} aria-label="接待概况" className="m1-live-service">
     <Conclusion state={unknown ? "unknown" : late ? "warn" : "neutral"} icon={!unknown && !late && hasWaitingCustomers ? ListChecks : undefined} hint={hint} explain="待回复和无人接待的客户按还没归档的会话算，同一客户只算一次。可接待人数是名单上能接待的人，不是空闲人数。会话和客服名单在打开页面和点页头「刷新」时重读，等待时长每 30 秒更新。">{conclusion}</Conclusion>
     <ListBand label="接待概况" mode="summary" items={[
-      { key: "waiting", label: "待回复客户", dot: "neutral", value: dash(conversationsReady, facts.waiting), unit: conversationsReady ? "位" : undefined, href: pendingHref, explain: { label: "待回复客户的说明", content: "已绑定、有留言等回复的客户，同一客户只算一次。" }, sub: conversationStatus },
+      { key: "waiting", label: "待回复客户", dot: "neutral", value: dash(conversationsReady, facts.waiting), unit: conversationsReady ? "位" : undefined, valueAriaLabel: !pendingHref && conversationsReady ? `待回复客户 ${facts.waiting} 位` : undefined, href: pendingHref, explain: { label: "待回复客户的说明", content: "已绑定、有留言等回复的客户，同一客户只算一次。" }, sub: conversationStatus },
       { key: "oldest", label: "最长等待", dot: waitTone, tone: waitTone, value: !conversationsReady ? "—" : facts.oldest === null ? "无" : durationText(facts.oldest), href: pendingHref, explain: { label: "最长等待的说明", content: "从最早一条待回复留言算起；页面每 30 秒更新一次等待时长。" } },
       { key: "unassigned", label: "无人接待", dot: "neutral", value: dash(conversationsReady, facts.unassigned), unit: conversationsReady ? "位" : undefined, href: unassignedHref, explain: { label: "无人接待的说明", content: "发了消息、还没有专属客服的客户。全部还没分配的客户在「待分配」页签。" } },
       { key: "agents", label: "可接待专属客服", dot: "neutral", value: dash(agentsReady, facts.agents), unit: agentsReady ? "位" : undefined, explain: { label: "可接待专属客服的说明", content: "名册中已启用且未停用的专属客服人数，不是空闲席位。" }, onSelect: agentsReady ? () => setRosterOpen(true) : undefined, openLabel: "查看可接待专属客服名单", sub: rosterStatus },

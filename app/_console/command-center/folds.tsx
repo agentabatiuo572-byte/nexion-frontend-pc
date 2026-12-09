@@ -67,9 +67,10 @@ function Count({ n, unit }: { n: number; unit?: string }) {
 }
 
 /** 卡片头：图标 + 标题（可选问号）+ 摘要 + 右上唯一入口（可达才显示）。 */
-function CardHead({ icon: Icon, title, titleExtra, summary, linkText, href, read, reach }: {
+function CardHead({ icon: Icon, title, titleFocus, titleExtra, summary, linkText, href, read, reach }: {
   icon: LucideIcon;
   title: string;
+  titleFocus?: boolean;
   titleExtra?: ReactNode;
   summary: ReactNode;
   linkText?: string;
@@ -82,7 +83,7 @@ function CardHead({ icon: Icon, title, titleExtra, summary, linkText, href, read
       <div className="fc-tl">
         <span className="fc-t">
           <span className="fc-ic" aria-hidden><Icon size={14} strokeWidth={1.9} /></span>
-          <h2>{title}</h2>
+          <h2 tabIndex={titleFocus ? -1 : undefined} data-section-focus={titleFocus ? "" : undefined}>{title}</h2>
           {titleExtra}
         </span>
         {summary && <span className="fc-sum">{summary}</span>}
@@ -523,10 +524,11 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
   ) : null;
 
   return (
-    <article className="hm-pn fc" data-k="risk" data-fold="risk" data-alert={cardAlert} aria-label="风险与开关">
+    <article id="b0-risk" className="hm-pn fc" data-k="risk" data-fold="risk" data-alert={cardAlert} aria-label="风险与开关">
       <CardHead
         icon={ShieldAlert}
         title="风险与开关"
+        titleFocus
         summary={summary}
         linkText="查看风险提醒"
         href={`${B5_PATH}?from=home`}

@@ -19,6 +19,7 @@
 a.hm-phase:hover { color: var(--rd-ink); }
 /* 结论横幅第二行：建议一句，储备读取失败时另起一句写原因和重试 */
 .hm-brief-hint, .hm-brief-fail { display: block; }
+.hm-brief-hint .rd-explain { margin-left: 4px; vertical-align: -2px; }
 .cc-brief .rd-conclusion[data-strong] .rd-conclusion-hint { color: var(--rd-text-2); }
 
 /* ───── 通用：外卡、域标题、数字、胶囊 ───── */

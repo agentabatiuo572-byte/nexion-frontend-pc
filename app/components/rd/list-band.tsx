@@ -90,6 +90,7 @@ export function ListBand({
             <div
               key={item.key}
               className="d-gtab"
+              data-item-key={item.key}
               data-cp="stat"
               data-tone={tone}
               data-selected={item.selected ? "" : undefined}

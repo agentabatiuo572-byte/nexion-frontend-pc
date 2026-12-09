@@ -198,9 +198,9 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
       <div className="rd-config-layout"><div className="rd-config-grid">
         <div className="rd-config-rail"><SectionNav label="本页分组" items={sections} nav={nav} /></div>
         <div className="rd-config-groups">
-          <div id={nav.anchor("layers")}><F2Layers ctx={ctx} openConfirm={setConfirm} bootDraft={bootDraft} setBootDraft={setBootDraft} /></div>
+          <div id={nav.anchor("layers")}><F2Layers ctx={ctx} openConfirm={setConfirm} bootDraft={bootDraft} setBootDraft={setBootDraft} onGoToDirectPolicy={() => nav.select("friend")} /></div>
           <div id={nav.anchor("who")}><F2Who ctx={ctx} openConfirm={setConfirm} /></div>
-          <div id={nav.anchor("limits")}><F2Limits ctx={ctx} openConfirm={setConfirm} /></div>
+          <div id={nav.anchor("limits")}><F2Limits ctx={ctx} openConfirm={setConfirm} onGoToDirectPolicy={() => nav.select("friend")} /></div>
           <div id={nav.anchor("friend")}><F2DirectPolicy key={directDraft?.original.commandKey ?? "direct-policy"} continuation={directDraft} ctx={ctx} openConfirm={setConfirm} /></div>
           <div id={nav.anchor("partner")}><F2Partner ctx={ctx} openConfirm={setConfirm} /></div>
           <div id={nav.anchor("legacy")}>

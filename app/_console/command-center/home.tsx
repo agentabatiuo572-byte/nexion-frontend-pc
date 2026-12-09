@@ -30,6 +30,13 @@ export function HomeStatusBanner({ sentence, action, reserveFailure }: {
   /** 红线已确认、储备读取失败：可覆盖天数本该写在这句话里，读不到就在第二行写原因和只重读储备的重试（ST-34/35/40）；主句已是资金读取失败时重试在动作区，这里只写原因。 */
   reserveFailure?: { reason: string; onRetry?: () => void };
 }) {
+  const explainOnHint = Boolean(sentence.fundFailed && sentence.aboutRisk && sentence.explain && sentence.hint);
+  const hintLine = sentence.hint && (
+    <span className="hm-brief-hint">
+      {sentence.hint}
+      {explainOnHint && <Explain label="这句话怎么算" content={sentence.explain!} />}
+    </span>
+  );
   const failure = reserveFailure && (
     <span className="hm-brief-fail">可覆盖天数加载失败{reserveFailure.onRetry
       ? <> · {restReason(reserveFailure.reason)}<InlineRetry aria-label="重试读取可覆盖天数" onRetry={reserveFailure.onRetry} /></>
@@ -42,8 +49,8 @@ export function HomeStatusBanner({ sentence, action, reserveFailure }: {
         strong={sentence.strong}
         lead
         icon={sentence.state === "neutral" ? ListChecks : sentence.aboutFund ? ShieldAlert : undefined}
-        hint={failure ? <>{sentence.hint && <span className="hm-brief-hint">{sentence.hint}</span>}{failure}</> : sentence.hint}
-        explain={sentence.explain}
+        hint={failure ? <>{hintLine}{failure}</> : explainOnHint ? hintLine : sentence.hint}
+        explain={explainOnHint ? undefined : sentence.explain}
         action={action}
       >
         {sentence.text}

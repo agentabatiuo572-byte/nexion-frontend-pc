@@ -294,6 +294,7 @@
 .h4-page .h4l-guard-value small { color: var(--rd-text-2); font-size: var(--rd-text-aux); font-weight: var(--rd-weight-regular); }
 .h4-page .h4l-guard-value[data-tone="ok"] { color: var(--rd-ok); }
 .h4-page .h4l-guard-value[data-tone="danger"] { color: var(--rd-danger); }
+.h4-page .h4l-guard-value[data-tone="neutral"] { color: var(--rd-text-3); font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: var(--rd-weight-medium); }
 .h4-page .h4l-guard-sub { color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4-page .h4l-usage { display: flex; flex-direction: column; gap: 8px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4-page .h4l-usage b { color: var(--rd-text); font-weight: var(--rd-weight-semibold); }

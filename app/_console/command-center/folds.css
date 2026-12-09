@@ -24,7 +24,7 @@
 }
 
 .fc[data-k="fund"]   { flex: 7 1 600px; }
-.fc[data-k="risk"]   { flex: 5 1 440px; }
+.fc[data-k="risk"]   { flex: 5 1 440px; scroll-margin-top: 16px; }
 .fc[data-k="flow"]   { flex: 1 1 100%; }
 .fc[data-k="funnel"] { flex: 6 1 520px; }
 .fc[data-k="kpi"]    { flex: 6 1 520px; }
@@ -64,6 +64,12 @@
 .fc-t h2 {
   margin: 0;
   font: inherit;
+}
+
+.fc-t h2[data-section-focus]:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+  border-radius: var(--rd-radius-tag);
 }
 
 .fc-ic {
