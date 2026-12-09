@@ -58,7 +58,7 @@
   --rd-soft-to-chart-3: 100%;  /* --rd-chart-3 (#8A55C4) 压到 82% 对轨道仅 2.49:1；100% 为 3.57/3.28/3.17 */
   --rd-soft-to-other: 100%;    /* 图表灰保实色末端（对轨道 ≥3.12:1，对高亮列 ≥3.01:1） */
   --rd-soft-to-level: 90%;     /* --rd-level-1 (#91772C) 在 82% 对内舱仅 2.95:1；全阶取 90% 保住递进且 ≥3.32 */
-  --rd-soft-other: #6C6E71;    /* 第二档图表灰（other）：对面板/图舱/内舱/轨道 3.51/3.30/3.23/3.12，与 --rd-dev-other (#7985A0, 4.85/4.57/4.46/4.31) OKLab ΔE 8.8；不动 --rd-chart-other */
+  --rd-soft-other: #6E7073;    /* 第二档图表灰（other）：对面板/图舱/内舱/轨道/高亮列/图例悬停 3.61/3.40/3.32/3.21/3.10/3.05，与 --rd-dev-other (#7985A0, 4.85/4.57/4.46/4.31) OKLab ΔE 8.2；不动 --rd-chart-other */
   --rd-soft-mute: 50%;         /* 多柱图非选中辅助柱末端（同图有 ≥3:1 主柱时 ≥1.69:1） */
   --rd-soft-band: 24%;         /* ScaleBar 未覆盖区间底色（两端 2px 端点保持实色） */
   --rd-cta-bg: #232730; --rd-cta-fg: #F3F4F6; --rd-cta-border: rgba(255, 255, 255, .14); --rd-cta-hover: #2E3440;
@@ -252,7 +252,7 @@
   --rd-soft-to-chart-3: 100%;
   --rd-soft-to-other: 100%;
   --rd-soft-to-level: 100%;
-  --rd-soft-other: #888A8C;    /* 第二档图表灰（other）：对白卡/图舱/轨道 3.46/3.19/3.02，与 --rd-dev-other (#607690, 4.68/4.31/4.07，低于红段 4.70/4.33/4.09) OKLab ΔE 8.6 */
+  --rd-soft-other: #868889;    /* 第二档图表灰（other）：对白卡/图舱/轨道/高亮列/图例悬停 3.56/3.28/3.10/3.11/3.05，与 --rd-dev-other (#607690, 4.68/4.31/4.07，低于红段 4.70/4.33/4.09) OKLab ΔE 8.1 */
   --rd-soft-mute: 50%;
   --rd-soft-band: 22%;
   --rd-cta-bg: #FFFFFF; --rd-cta-fg: #121417; --rd-cta-border: #CFD3C9; --rd-cta-hover: #EAECE6;

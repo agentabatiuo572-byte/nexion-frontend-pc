@@ -142,10 +142,6 @@ const DIST_TONE: Record<string, "role-other" | "progress" | "role-3" | "done"> =
   pending_lock: "role-other",
   active: "progress",
   mature_unclaimed: "role-3",
-  claimed: "done",
-  early_withdrawn: "role-other",
-  slashed: "done",
-  refunded: "role-other",
 };
 
 function messageOf(error: unknown) {
@@ -1001,7 +997,9 @@ function G7RepurchasePage() {
               label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
               value: row.count,
               text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
-              tone: DIST_TONE[row.status.toLowerCase()] ?? "role-other",
+              // 已结束的几种状态按条上实际画出的顺序交替两档灰，相邻的段不同色（VS-46）。
+              tone: OPEN_STATES.includes(row.status.toLowerCase()) ? DIST_TONE[row.status.toLowerCase()] ?? "role-other"
+                : overview.statusBreakdown.filter((item) => item.count > 0 && !OPEN_STATES.includes(item.status.toLowerCase())).indexOf(row) % 2 ? "role-other" : "done",
             }))}
             emptyText="还没有锁定计划订单" />
           <span className="g7x-relock">再次锁定率<Explain label="再次锁定率怎么算" content={overview.stats.reinvestRateAvailable ? "到期后再次参与锁定计划的比例。" : "这项数据现在没有，不代表没人再次锁定。"} /><b data-empty={overview.stats.reinvestRateAvailable ? undefined : ""}>{reinvest}</b></span>
