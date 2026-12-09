@@ -1395,7 +1395,6 @@ function G2ExchangePage() {
           dot: "neutral",
           value: amount(stats.todayUsd),
           unit: "USDT",
-          sub: capMicros === undefined ? "—" : capMicros > BigInt(0) ? `占平台日额度 ${percent(stats.poolPct)}` : undefined,
           explain: { label: "今日兑换成交的口径", content: "今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。" },
         },
       ]} />
@@ -1420,7 +1419,6 @@ function G2ExchangePage() {
               emptyText="平台日额度是 0：之后的兑换都会被拦下"
               invalidText={overCapText ?? "今天已兑换的金额超过现在的日额度"} />
             <dl className="g2x-quota-nums">
-              <div><dt>已兑换</dt><dd>{amount(stats.todayUsd)} USDT</dd></div>
               <div><dt>日额度</dt><dd>{platformCap ? paramValueText("platformDailyCap", platformCap.value) : "—"}</dd></div>
               <div><dt>还剩</dt><dd>{leftMicros === undefined ? "—" : leftMicros < BigInt(0) ? "0 USDT" : `${fromMicros(leftMicros)} USDT`}</dd></div>
             </dl>

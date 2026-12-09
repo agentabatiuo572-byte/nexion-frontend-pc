@@ -450,7 +450,7 @@ export function I2DistReadout({ items, label = "五类事件概率", notice, fol
                     <Tr key={row.key}>
                       <Td>
                         <span className="i2-dist-cell">
-                          <span className="rd-chart-swatch" data-slot={row.slot} data-tone={row.tone} aria-hidden />
+                          <span className="rd-chart-swatch" data-slot={row.slot} data-tone={row.tone} data-zero={row.pct === 0 ? "" : undefined} aria-hidden />
                           <Cell
                             main={
                               <span className="i2-dist-label">

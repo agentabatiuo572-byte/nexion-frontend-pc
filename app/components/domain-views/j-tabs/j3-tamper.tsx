@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import {
   BarList, BlockState, Button, Cell, ChartReadout, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListBand, ListTime, Modal,
-  Notice, NumberInput, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr,
+  Notice, NumberInput, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type ListBandItem,
 } from "@/app/components/rd";
 import type { JCtx } from "./types";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
@@ -729,15 +729,15 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
         onChange={loadWindow} />}
       sort={<span className="rd-filter-result">时间范围管拦截次数、走势、入口、告警账户和导出</span>} />
 
-    <ListBand label="篡改拦截统计" items={[
-      { key: "window", label: `${W}拦截`, dot: "progress", value: num(totalPath), unit: "次", sub: deltaText, explain: { label: `${W}拦截的口径`, content: `和紧挨着的${PREVIOUS_SPAN[win]}比。前一段为 0 而这段有拦截时没法算百分比。` } },
+    <ListBand label="篡改拦截统计" items={([
+      { key: "window", label: `${W}拦截`, dot: "progress", value: num(totalPath), unit: "次", sub: win === "7d" ? `${deltaText} · 日均约 ${num(Math.round(total7d / 7))} 次` : deltaText, explain: { label: `${W}拦截的口径`, content: `和紧挨着的${PREVIOUS_SPAN[win]}比。前一段为 0 而这段有拦截时没法算百分比。` } },
       { key: "7d", label: "近 7 天拦截", dot: "neutral", value: num(total7d), unit: "次", sub: `日均约 ${num(Math.round(total7d / 7))} 次`, explain: { label: "近 7 天拦截的口径", content: "固定看近 7 天，不随时间范围变。日均是 7 天合计除以 7 后四舍五入。" } },
       { key: "threshold", label: "告警阈值", dot: "neutral", value: data.alertConfig.threshold?.toString() ?? "读不出", unit: data.alertConfig.threshold === null ? undefined : "次 / 24 小时", sub: `风险评分：${feedText(data.alertConfig.feedK4)}`, explain: { label: "告警阈值的口径", content: <>
         <p>一个账户 24 小时内被拦到这个次数就进告警名单；看 7 天、30 天时门槛按 7 倍、30 倍算。</p>
         <p>「风险评分：计入」表示新的篡改事件会给账户加风险分；不计入时风险提醒照常收到。</p>
         <p>「紧急停用开关」页的篡改告警激增规则读的也是这个阈值，那条规则只在这页统计账户，不发通知、不自动关停。</p>
       </> } },
-    ]} />
+    ] satisfies ListBandItem[]).filter((item) => !(win === "7d" && item.key === "7d"))} />
 
     <div className="rd-split" data-even="">
       <Panel title="拦截走势" sub={`${W} · ${win === "24h" ? "按小时" : "按天"} · ${zone}`}
@@ -776,7 +776,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
                   ) : (
                     <>
                       {readout}
-                      <p className="j3-peak">最多的一段：{peakLabel ?? "—"}</p>
+                      <p className="j3-peak">最多 {peakShort}</p>
                     </>
                   )}
                 </>
@@ -789,7 +789,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
         {TAMPER_PATHS.length === 0 || activePaths.length === 0
           ? <BlockState state="empty" title={`${W}没有篡改记录`} />
           : activePaths.length === 1
-            ? <p className="j3-single">{`${W}的拦截都来自${activePaths[0].nm || PATH_NAMES[activePaths[0].id] || activePaths[0].id}`}</p>
+            ? <p className="j3-single">{`${W}的拦截都来自${activePaths[0].nm || PATH_NAMES[activePaths[0].id] || activePaths[0].id}`}（<span data-mono>{activePaths[0].id}</span>），{num(activePaths[0].acct)} 个账户</p>
             : <BarList label={`${W}各入口的拦截次数`} slot={2}
                 rows={TAMPER_PATHS.map((path) => ({
                   key: path.id,

@@ -1101,7 +1101,7 @@ function G7RepurchasePage() {
                           <Td>
                             <Cell main={
                               <span className="g7x-status-name">
-                                <span className="rd-chart-swatch" {...swatchAttrs(tone)} aria-hidden />
+                                <span className="rd-chart-swatch" {...swatchAttrs(tone)} data-zero={row.count === 0 ? "" : undefined} aria-hidden />
                                 <span>{STATE_NAME[key] ?? operatorCopyText(row.label)}</span>
                                 {inOther && <span className="g7x-status-in-other">在「其他」里</span>}
                               </span>
