@@ -950,23 +950,24 @@ function G4GenesisPage() {
       action: next === "closed" ? "创世市场设为「暂未开放」" : "恢复创世市场开放",
       title: next === "closed" ? "把创世市场设为暂未开放" : "恢复创世市场开放",
       detail: next === "closed"
-        ? <KeepText text="App 照常显示介绍、档位和权益，只是不能购买和转让。" />
+        ? <KeepText text="App 上进不了创世节点页面，不能购买和转让；已持有的用户照常查看自己的持仓。" />
         : <>只把市场状态改回开放。用户能不能认购还要看紧急暂停、预售时间、购买资格和余额。</>,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: next === "closed" ? "确认设为暂未开放" : "确认恢复开放",
       facts: next === "closed" ? <Facts>
-        <Fact k="用户能做的">照常浏览介绍、档位和权益，查看自己的持仓；不能购买，也不能转让</Fact>
+        <Fact k="用户能做的">进不了创世节点页面，不能购买和转让；已持有的用户照常查看自己的持仓</Fact>
         <Fact k="已有持仓和收益">不受影响；分红发不发和市场开不开无关</Fact>
-        <Fact k="商城入口">不变，是另一个开关（「App 商城展示」）</Fact>
-        <Fact k="App 上">不显示倒计时和剩余名额，显示下面选的提示</Fact>
+        <Fact k="App 入口">看另一个开关「App 展示创世节点」：展示时商城和「我的」显示「即将上线」、不能点；隐藏时看不到</Fact>
+        <Fact k="App 上">持有人的持仓页显示下面选的提示</Fact>
       </Facts> : <Facts>
         <Fact k="提交时检查">节点系列和价格档位设置完整；兑付覆盖率不低于红线（算不准也拒绝）</Fact>
         <Fact k="恢复以后">只是市场状态改回开放；紧急暂停、预售时间、购买资格、地区和余额仍各自限制，不保证用户马上能买</Fact>
+        <Fact k="App 入口">「App 展示创世节点」隐藏时，开放后 App 上仍看不到创世节点</Fact>
         {!marketOn && <Fact k="现在" tone="warn">还在紧急暂停中，恢复开放后用户仍不能买卖，要在「紧急停用开关」解除暂停</Fact>}
         <Fact k="兑付覆盖率（现在）" tone={overview.coverage.redlineBreached ? "danger" : undefined}>{g4Plain(cov)}%，红线 {g4Plain(String(overview.coverage.redlinePct))}%</Fact>
       </Facts>,
       statedBrief: next === "closed"
-        ? { impact: "用户马上不能购买和转让，浏览和持仓照常。", check: "选给用户看的提示，理由写清依据或工单号。" }
+        ? { impact: "用户马上不能进入创世节点页面、购买和转让，持仓照常。", check: "选给用户看的提示，理由写清依据或工单号。" }
         : { impact: "市场状态改回开放；创世节点目前仅内部使用，恢复开放不等于正式开售授权。", check: "核对目录、紧急暂停和覆盖率，理由写清依据或工单号。" },
       amplifies: next === "open", // 恢复销售 = 放大流出方向,不豁免
       coverageLead: "恢复开放后用户可能继续认购",
@@ -1212,8 +1213,8 @@ function G4GenesisPage() {
     if (!showcaseEnabledParam || !allowed(paramAuthority(showcaseEnabledParam.key))) return;
     const next = showcaseEnabledParam.value !== "true";
     openActionConfirm({ briefKind: "record", directObject: "params/showcaseEnabled",
-      action: next ? "显示创世节点商城入口" : "隐藏创世节点商城入口",
-      title: next ? "App 商城展示：改为展示" : "App 商城展示：改为隐藏",
+      action: next ? "显示 App 创世节点入口" : "隐藏 App 创世节点入口",
+      title: next ? "App 展示创世节点：改为展示" : "App 展示创世节点：改为隐藏",
       detail: <>只控制 App 商城里是否显示入口，不影响持仓、收益、市场状态、紧急暂停和购买资格。</>,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
       confirmLabel: next ? "确认展示" : "确认隐藏",
@@ -1222,11 +1223,11 @@ function G4GenesisPage() {
         <Fact k="什么时候生效">确认后立即保存；App 下次读取时{next ? "显示" : "不再显示"}入口</Fact>
         <Fact k="不影响">已有持仓和收益、市场开放状态、紧急暂停、购买资格；{next ? "展示了也不保证用户能买" : "隐藏后已持有的用户仍能看到自己的持仓"}</Fact>
       </Facts>,
-      statedBrief: { impact: "只改 App 上创世节点商城入口显不显示，不改任何资产和规则。", check: "理由写清依据或工单号。" },
+      statedBrief: { impact: "只改 App 上创世节点入口显不显示：市场暂未开放时入口显示「即将上线」、不能进入；市场开放后正常进入。不改任何资产和规则。", check: "理由写清依据或工单号。" },
       run: async (reason) => {
         await mutate("param:showcaseEnabled", () => updateG4GenesisParam(
           "showcaseEnabled", String(next), reason, OPERATOR(), undefined, showcaseEnabledParam.value,
-        ), next ? "创世节点商城入口已显示" : "创世节点商城入口已隐藏");
+        ), next ? "App 创世节点入口已显示" : "App 创世节点入口已隐藏");
       },
     });
   };
@@ -1278,7 +1279,7 @@ function G4GenesisPage() {
           创世节点买卖已紧急暂停{marketClosed ? "，市场也设为暂未开放" : ""}</Conclusion>
       : marketClosed
         ? <Conclusion state="neutral" icon={Store}
-            explain="暂未开放时 App 照常显示介绍、档位和权益，用户不能购买和转让；已持有的节点和收益不受影响。">
+            explain="暂未开放时 App 上进不了创世节点页面，不能购买和转让，入口按「App 展示创世节点」显示「即将上线」或隐藏；已持有的节点和收益不受影响。">
             创世市场暂未开放，已售 {fmtInt(stats.sold)} / {fmtInt(stats.totalSlots)} 张</Conclusion>
         : <Conclusion state="neutral" icon={Store}
             explain="创世节点目前仅内部使用。市场开放只说明这一个开关；用户能不能认购还要看预售时间、购买资格、地区和余额。">
@@ -1541,7 +1542,7 @@ function G4GenesisPage() {
 
         <Panel title="市场与转让"
           explain={<>
-            <p>三个开关各管各的：「创世市场」是运营节奏，两个方向都能在这页改；「紧急暂停」是止血，这页只能暂停，恢复要去「紧急停用开关」；「App 商城展示」只管 App 上的入口显不显示。</p>
+            <p>三个开关各管各的：「创世市场」是运营节奏，两个方向都能在这页改；「紧急暂停」是止血，这页只能暂停，恢复要去「紧急停用开关」；「App 展示创世节点」只管 App 上的入口显不显示，市场暂未开放时入口显示「即将上线」。</p>
             <p>两者并存时 App 显示「暂未开放」；市场开放和没有暂停都满足，用户才可能买卖。</p>
             <p>封锁地区在「地区访问限制」修改。节点转让后，之后新建的分红批次发给新持有人。</p>
           </>}
@@ -1564,13 +1565,13 @@ function G4GenesisPage() {
                 <span className="g4x-dir">{marketOn ? "暂停在页面右上角" : "这页只能暂停"}</span></span>}
               action={!marketOn && reach("/emergency/kill-switch") ? <Link className="rd-link g4x-nowrap" href="/emergency/kill-switch" prefetch={false}>去「紧急停用开关」恢复 →</Link> : undefined} />
             {showcaseEnabledParam && (
-              <ConfigRow key="showcase" name="App 商城展示"
-                what="App 商城里显示不显示创世节点入口"
+              <ConfigRow key="showcase" name="App 展示创世节点"
+                what="App 首页、商城和「我的」显示不显示创世节点入口；隐藏时 App 上看不到创世节点"
                 when="确认后立即保存，App 下次读取时生效"
-                effect="只管入口显示；不影响已有持仓和收益、市场状态、紧急暂停和购买资格"
+                effect="市场暂未开放时入口显示「即将上线」、不能进入；市场开放后正常进入。不影响已有持仓和收益、市场状态、紧急暂停和购买资格"
                 value={<span className="g4x-param"><span className="g4x-value"><span className="g4x-value-num">{g4ParamValueText("showcaseEnabled", showcaseEnabledParam.value)}</span></span><span className="g4x-dir">立即生效</span></span>}
                 action={allowed(paramAuthority(showcaseEnabledParam.key)) ? (
-                  <Button size="sm" disabledReason={busy ? busyReason : directRecord("params/showcaseEnabled") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : undefined} aria-label={showcaseEnabledParam.value === "true" ? "App 商城展示：改为隐藏" : "App 商城展示：改为展示"} onClick={toggleShowcase}>{showcaseEnabledParam.value === "true" ? "隐藏" : "展示"}</Button>
+                  <Button size="sm" disabledReason={busy ? busyReason : directRecord("params/showcaseEnabled") ? "上次修改结果未知，先在页面上方读取当前配置核对，或按原操作重试" : undefined} aria-label={showcaseEnabledParam.value === "true" ? "App 展示创世节点：改为隐藏" : "App 展示创世节点：改为展示"} onClick={toggleShowcase}>{showcaseEnabledParam.value === "true" ? "隐藏" : "展示"}</Button>
                 ) : undefined} />
             )}
             {paramRow(royaltyParam)}

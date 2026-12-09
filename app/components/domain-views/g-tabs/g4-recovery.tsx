@@ -26,7 +26,7 @@ export const G4_PARAM_NAME: Record<string, string> = {
   emissionCurve: "收益发放曲线",
   airdropLockDays: "早期持有人奖励锁仓期",
   divBase: "收益计算基数",
-  showcaseEnabled: "App 商城展示",
+  showcaseEnabled: "App 展示创世节点",
 };
 
 /** 金额按全站写法（amountDisplay）：去掉末尾 0、整数不写小数点，带千分位；不舍入。数字保留原来的上限 6 位。 */
