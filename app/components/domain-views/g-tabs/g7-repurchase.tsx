@@ -982,6 +982,45 @@ function G7RepurchasePage() {
   function renderOrders() {
     const stats = overview?.stats;
     const reinvest = stats?.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
+    const statusRows = overview?.statusBreakdown ?? [];
+    const positiveStatuses = statusRows.filter((row) => row.count > 0);
+    const statusFolded = positiveStatuses.length >= 4;
+    const rankedStatuses = statusFolded ? [...positiveStatuses].sort((a, b) => b.count - a.count) : [];
+    const restStatuses = statusFolded ? rankedStatuses.slice(3) : [];
+    const statusSegments = statusFolded
+      ? (() => {
+        const topSlots = ["role-1", "role-2", "role-3"] as const;
+        const restCount = restStatuses.reduce((sum, row) => sum + row.count, 0);
+        const restMicros = restStatuses.map((row) => micros(row.principalUsd));
+        const restPrincipal = restMicros.every((m): m is bigint => m !== undefined)
+          ? fromMicros(restMicros.reduce((sum, m) => sum + m, BigInt(0)))
+          : amount(restStatuses.reduce((sum, row) => sum + (Number(row.principalUsd) || 0), 0));
+        return [
+          ...rankedStatuses.slice(0, 3).map((row, index) => ({
+            key: row.status,
+            label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
+            value: row.count,
+            text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
+            tone: topSlots[index],
+          })),
+          {
+            key: "other",
+            label: restStatuses.length > 1 ? `其他 ${restStatuses.length} 种` : "其他",
+            value: restCount,
+            text: `${fmtCount(restCount)} 单 · ${restPrincipal} USDT`,
+            tone: "role-other" as const,
+          },
+        ];
+      })()
+      : statusRows.map((row) => ({
+        key: row.status,
+        label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
+        value: row.count,
+        text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
+        // 已结束的几种状态按条上实际画出的顺序交替两档灰，相邻的段不同色（VS-46）。
+        tone: OPEN_STATES.includes(row.status.toLowerCase()) ? DIST_TONE[row.status.toLowerCase()] ?? "role-other"
+          : statusRows.filter((item) => item.count > 0 && !OPEN_STATES.includes(item.status.toLowerCase())).indexOf(row) % 2 ? "role-other" : "done",
+      }));
     return (
       <Panel title="锁定计划订单"
         sub={ordersLoading || ordersError ? undefined : `已显示 ${fmtCount(orders.length)} 单${hasMore ? " · 还有更早的" : ""} · 时间为${businessZone().label}`}
@@ -992,18 +1031,30 @@ function G7RepurchasePage() {
         </>}>
         {overview && <div className="g7x-orders-head">
           <StatusDistributionBar label="订单状态分布（全部历史，单数和本金）"
-            segments={overview.statusBreakdown.map((row) => ({
-              key: row.status,
-              label: STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label),
-              value: row.count,
-              text: `${fmtCount(row.count)} 单 · ${amount(row.principalUsd)} USDT`,
-              // 已结束的几种状态按条上实际画出的顺序交替两档灰，相邻的段不同色（VS-46）。
-              tone: OPEN_STATES.includes(row.status.toLowerCase()) ? DIST_TONE[row.status.toLowerCase()] ?? "role-other"
-                : overview.statusBreakdown.filter((item) => item.count > 0 && !OPEN_STATES.includes(item.status.toLowerCase())).indexOf(row) % 2 ? "role-other" : "done",
-            }))}
+            segments={statusSegments}
             emptyText="还没有锁定计划订单" />
           <span className="g7x-relock">再次锁定率<Explain label="再次锁定率怎么算" content={overview.stats.reinvestRateAvailable ? "到期后再次参与锁定计划的比例。" : "这项数据现在没有，不代表没人再次锁定。"} /><b data-empty={overview.stats.reinvestRateAvailable ? undefined : ""}>{reinvest}</b></span>
         </div>}
+        {overview && statusFolded && (
+          <div className="g7x-status-fold">
+            <Fold inset title="全部状态分布" summary={`共 ${fmtCount(statusRows.length)} 种状态 · ${fmtCount(restStatuses.length)} 种已折入「其他」`}>
+              <Table label="全部订单状态分布（单数和本金）">
+                <thead>
+                  <tr><Th>状态</Th><Th align="right">订单数（单）</Th><Th align="right">本金（USDT）</Th></tr>
+                </thead>
+                <tbody>
+                  {statusRows.map((row) => (
+                    <tr key={row.status}>
+                      <Td><Cell main={STATE_NAME[row.status.toLowerCase()] ?? operatorCopyText(row.label)} /></Td>
+                      <Td align="right"><Cell num main={fmtCount(row.count)} /></Td>
+                      <Td align="right"><Cell num main={<span className={Number(row.principalUsd) === 0 ? "rd-cat-hold rd-cat-zero" : "rd-cat-hold"}>{amount(row.principalUsd)}</span>} /></Td>
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </Fold>
+          </div>
+        )}
         {ordersLoading ? <BlockState state="loading" compact title="正在加载锁定计划订单…" />
           : ordersError ? <BlockState state="error" compact title="锁定计划订单加载失败"
               detail={ordersError} onRetry={() => void reloadOrders()} />

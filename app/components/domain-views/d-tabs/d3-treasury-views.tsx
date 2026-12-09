@@ -183,7 +183,7 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
       </div>
     </Fold>
   );
-  // 档位带：四档等宽、边界写在下面。阈值写法认不出时退回等级表。标记只在刻度包得住时画（DP-63）：没有到期时天数是占位值，够付一年以上已经到头，都只标当前档。
+  // 档位带：四档等宽、边界写在下面。阈值写法认不出时退回等级表。没有到期时天数是占位值，只标当前档；有到期且够付一年以上时贴右端标封顶指针（VS-49）。
   const bounds = water.thresholds.map((row) => ({ row, bound: thresholdBounds(row.condition) }));
   // 关注和预警都是橙，不是当前档时关注退成灰，相邻两档才分得开。
   const bandTone = (tier: D3WaterLevel["tier"]): StateTone => (tier === "WATCH" && tier !== water.tier ? "done" : WATER_TONE[tier]);
@@ -191,11 +191,12 @@ export function OverviewTab({ main, links }: { main: D3Main; links: readonly Cro
     ? bounds.map(({ row, bound }) => ({ key: row.tier, label: WATER_LABEL[row.tier], tone: bandTone(row.tier), from: bound!.from, to: bound!.to })).sort((a, b) => a.from - b.from)
     : null;
   const noDue = maturity7.cumulativeUsdt === 0;
+  const coverValue = noDue ? null : Math.min(water.reserveCoverDays, COVER_CAP_DAYS);
   const levels = (
     <Panel title="资金安全等级" explain="按未来 7 天到期的应付款判断，不随页签里选的窗口变。「关注」只是提醒，和今日概览的资金告警各按各的标准。">
       <div className="d3-levels">
         <Figure width={560} stack="wide" graphic={tiers
-          ? <TierBand label="资金安全等级" tiers={tiers} current={water.tier} value={noDue || water.reserveCoverDays >= COVER_CAP_DAYS ? null : water.reserveCoverDays} valueText={formatReserveCoverDays(maturity7.cumulativeUsdt, water.reserveCoverDays)} boundText={(value) => (value === COVER_CAP_DAYS ? "1 年" : value === 0 ? "0" : `${value} 天`)} />
+          ? <TierBand label="资金安全等级" tiers={tiers} current={water.tier} value={coverValue} valueText={formatReserveCoverDays(maturity7.cumulativeUsdt, water.reserveCoverDays)} boundText={(value) => (value === COVER_CAP_DAYS ? "1 年" : value === 0 ? "0" : `${value} 天`)} />
           : <LevelList label="资金安全等级" rows={water.thresholds.map((row) => ({ key: row.tier, label: WATER_LABEL[row.tier], note: thresholdText(row.condition), tone: WATER_TONE[row.tier], current: row.tier === water.tier }))} />}>
           <Facts>
             <Fact k="通知方式">{water.notification}</Fact>

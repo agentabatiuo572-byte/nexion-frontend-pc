@@ -1213,11 +1213,37 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
     );
   });
 
-  // ── 事件概率 ──
-  const distSegments = orderDist(SOCIAL_DIST).map((item) => ({
-    key: item.key, label: operatorCopyText(item.name), value: Number(item.pct), slot: DIST_SLOT[item.key] ?? "other" as const,
-    text: `${operatorCopyText(item.name)} ${Number(item.pct)}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
-  }));
+  // ── 事件概率（四类以上正值时只读条折成前三加其他，全量保留在第二层；ST-73 / DP-64 / VS-42） ──
+  const orderedDist = orderDist(SOCIAL_DIST);
+  const positiveDist = orderedDist.filter((item) => Number(item.pct) > 0);
+  const distFolded = positiveDist.length >= 4;
+  const rankedDist = distFolded ? [...positiveDist].sort((a, b) => Number(b.pct) - Number(a.pct)) : [];
+  const restDist = distFolded ? rankedDist.slice(3) : [];
+  const distSegments = distFolded
+    ? (() => {
+      const restPct = Number(restDist.reduce((sum, item) => sum + Number(item.pct), 0).toFixed(6));
+      const otherLabel = restDist.length > 1 ? `其他 ${restDist.length} 类` : "其他";
+      return [
+        ...rankedDist.slice(0, 3).map((item, index) => ({
+          key: item.key,
+          label: operatorCopyText(item.name),
+          value: Number(item.pct),
+          slot: (index + 1) as 1 | 2 | 3,
+          text: `${operatorCopyText(item.name)} ${Number(item.pct)}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
+        })),
+        {
+          key: "other",
+          label: otherLabel,
+          value: restPct,
+          slot: "other" as const,
+          text: `${otherLabel} ${restPct}%`,
+        },
+      ];
+    })()
+    : orderedDist.map((item) => ({
+      key: item.key, label: operatorCopyText(item.name), value: Number(item.pct), slot: DIST_SLOT[item.key] ?? "other" as const,
+      text: `${operatorCopyText(item.name)} ${Number(item.pct)}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
+    }));
 
   // ── 模板 ──
   const sampleEvent = INITIAL_SOCIAL_EVENTS.find((event) => event.status === "ACTIVE") ?? INITIAL_SOCIAL_EVENTS[0] ?? null;
@@ -1354,6 +1380,24 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
           : <div className="i2-dist">
             <SegmentBar label="五类事件概率" segments={distSegments} />
             {distBad && <Notice tone="warn">{`五类合计 ${distTotal}%，不是 100%，点「调整概率」改好。`}</Notice>}
+            {distFolded && (
+              <Fold inset title="全部事件概率明细" summary={`共 ${orderedDist.length} 类 · ${restDist.length} 类已折入「其他」`}>
+                <Table label="全部事件概率明细">
+                  <thead>
+                    <tr><Th>事件类别</Th><Th align="right">概率</Th><Th>说明</Th></tr>
+                  </thead>
+                  <tbody>
+                    {orderedDist.map((item) => (
+                      <Tr key={item.key}>
+                        <Td><Cell main={operatorCopyText(item.name)} /></Td>
+                        <Td align="right"><Cell num main={`${Number(item.pct)}%`} /></Td>
+                        <Td><Cell main={item.key === NO_SOURCE ? "没有数据源" : "—"} /></Td>
+                      </Tr>
+                    ))}
+                  </tbody>
+                </Table>
+              </Fold>
+            )}
           </div>}
       </Panel>
 

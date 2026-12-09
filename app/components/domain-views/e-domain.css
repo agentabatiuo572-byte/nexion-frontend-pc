@@ -966,11 +966,15 @@
 .e1-editor-media video { max-height: 180px; }
 .e1-draft-preview { display: flex; flex-direction: column; gap: var(--rd-space-3); padding: var(--rd-space-4); background: var(--rd-panel-inner); border-radius: var(--rd-radius-control); min-width: 0; }
 .e1-product-levels .rd-levelstrip-cell:not([data-on]) > i {
+  box-sizing: border-box;
   background: var(--rd-track-soft);
+  border: 1px solid var(--rd-soft-other);
   box-shadow: none;
 }
 .e1-draft-preview .rd-levelstrip-cell:not([data-on]) > i {
+  box-sizing: border-box;
   background: var(--rd-surface);
+  border: 1px solid var(--rd-soft-other);
   box-shadow: none;
 }
 @container (max-width: 900px) {
