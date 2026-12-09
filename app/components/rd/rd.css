@@ -817,7 +817,8 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-block-loading { display: flex; flex-direction: column; gap: 12px; padding: 8px 0; }
 .rd-inline-retry { padding: 0; border: 0; background: none; color: var(--rd-text); font: inherit; text-decoration: underline; text-decoration-color: var(--rd-text-3); text-underline-offset: 3px; cursor: pointer; }
 .rd-inline-retry:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-.rd-inline-retry:is(:disabled, [aria-disabled="true"]) { color: var(--rd-text-disabled); cursor: progress; }
+.rd-inline-retry:is(:disabled, [aria-disabled="true"]) { color: var(--rd-text-2); text-decoration: none; cursor: progress; }
+.rd-inline-retry[aria-disabled="true"]:not([aria-busy="true"]) { cursor: not-allowed; }
 
 /* ── 要处理的事 ── */
 .rd-todo { margin: 0; padding: 0; list-style: none; }
@@ -1064,8 +1065,11 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-chart { min-width: 0; }
 .rd-chart-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin: 0; padding: 0; list-style: none; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-2); }
 .rd-chart-legend li { display: inline-flex; align-items: center; gap: 8px; }
+.rd-chart-legend:not([data-list]) li[data-zero] { color: var(--rd-ink-zero); }
 .rd-chart-swatch { display: inline-block; flex: none; width: 9px; height: 9px; border-radius: var(--rd-radius-bar); background: var(--slot); }
 .rd-chart-swatch[data-tone] { background: var(--tone); }
+/* 0 值的类用空心圈：不和「其他」「没有数据源」那几档实心灰混在一起（VS-11、VS-49） */
+.rd-chart-swatch[data-zero], .rd-chart-legend:not([data-list]) li[data-zero] .rd-chart-swatch { background: transparent; box-shadow: inset 0 0 0 1.5px var(--rd-ink-zero); }
 /* 与实色/弱化灰条柱配对的图例色点及分段条默认同步用图表灰（VS-46）：other 用 --rd-soft-other（浅 #868889 / 深 #6E7073），neutral 与 done 用 --rd-dev-other（浅 #607690 / 深 #7985A0）；保持 0,1,0 特异性，折线、环图、关系图与节点线仍沿用 --rd-chart-other，状态标签与文字的 neutral/done 不受影响 */
 :where(.rd-segbar-wrap, .rd-dist, .rd-chart:has(.rd-chart-cols)) :where(.rd-chart-swatch)[data-slot="other"],
 :where(.rd-segbar > span)[data-slot="other"] { --slot: var(--rd-soft-other); }
@@ -1096,6 +1100,12 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-chart-bar { flex: 0 1 14px; min-width: 0; border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 1px 1px; --rd-hue: var(--slot); --rd-soft-dir: 0deg; }
 .rd-chart-cols[data-multi] .rd-chart-bar { flex-basis: 12px; }
 .rd-chart-x { display: flex; margin-top: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-chart-label); }
+.rd-chart-readout { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: var(--rd-space-1) var(--rd-space-3); margin: var(--rd-space-2) 0 0; padding: var(--rd-space-2) 0 0; border-top: 1px solid var(--rd-border); list-style: none; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-variant-numeric: tabular-nums; }
+.rd-chart-readout[data-wide] { grid-template-columns: repeat(auto-fill, minmax(142px, 1fr)); }
+.rd-chart-readout li { display: flex; align-items: baseline; justify-content: flex-start; gap: var(--rd-space-1); min-width: 0; white-space: nowrap; color: var(--rd-ink-3); }
+.rd-chart-readout-k { color: var(--rd-ink-3); }
+.rd-chart-readout-v { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.rd-chart-readout li[data-zero] .rd-chart-readout-v { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); }
 .rd-chart-x span { flex: 1 1 0; min-width: 0; text-align: center; white-space: nowrap; }
 .rd-chart-x[data-spread] { position: relative; height: var(--rd-lh-aux); }
 .rd-chart-x[data-spread] span { position: absolute; flex: none; transform: translateX(-50%); }
@@ -1292,11 +1302,11 @@ td .rd-flow { margin-bottom: 0; }
 .rd-gfx-note[data-kind="problem"] { color: var(--rd-text-2); }
 .rd-gfx-note[data-kind="problem"] > svg { flex: none; margin-top: 2.5px; color: var(--rd-warn); }
 
-/* 等级条：一格一级，选中实色加勾，没选描边。 */
+/* 等级条：一格一级，选中实色加勾，没选淡轨道加 ≥3:1 描边。 */
 .rd-levelstrip { container-type: inline-size; display: flex; gap: 4px; width: 100%; max-width: 420px; min-width: 0; }
 .rd-levelstrip-cell { flex: 1 1 0; display: grid; gap: 4px; min-width: 0; }
-.rd-levelstrip-cell > i { display: block; height: 5px; border-radius: var(--rd-r-pill); box-shadow: inset 0 0 0 1px var(--rd-control-line); }
-.rd-levelstrip-cell[data-on] > i { --rd-hue: var(--fill); --rd-soft-start: var(--rd-soft-seg-from); --rd-soft-end: var(--rd-soft-to-level); box-shadow: none; }
+.rd-levelstrip-cell > i { display: block; box-sizing: border-box; height: 5px; border: 1px solid var(--rd-soft-other); border-radius: var(--rd-r-pill); background: var(--rd-track-soft); }
+.rd-levelstrip-cell[data-on] > i { border: 0; --rd-hue: var(--fill); --rd-soft-start: var(--rd-soft-seg-from); --rd-soft-end: var(--rd-soft-to-level); }
 .rd-levelstrip-text { display: flex; align-items: center; gap: 2px; min-width: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
 .rd-levelstrip-text > svg { flex: none; }
 .rd-levelstrip-cell[data-on] > .rd-levelstrip-text { color: var(--rd-text); font-weight: 500; }

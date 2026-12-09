@@ -160,6 +160,7 @@ export function MaturityGroups({ parts, groups, footer }: { parts: readonly Matu
       <ul className="l3-groups" aria-label="未来 30 天分四段的到期金额">
         {groups.map((group, index) => {
           const barStyle = { width: `${max > 0 ? totals[index] / max * 100 : 0}%` };
+          const partSum = group.values.reduce((sum, value) => sum + (value > 0 ? value : 0), 0);
           return (
             <li key={group.key}>
               <span className="l3-groups-label">{group.label}<small>{group.days} 天</small></span>
@@ -167,7 +168,7 @@ export function MaturityGroups({ parts, groups, footer }: { parts: readonly Matu
                 {totals[index] > 0 && (
                   <span className="l3-groups-bar" style={barStyle}>
                     {group.values.map((value, part) => {
-                      const partStyle = { flexGrow: value };
+                      const partStyle = { flexGrow: partSum > 0 ? (value / partSum) * 100 : value };
                       return value > 0 && <i key={parts[part].key} data-slot={parts[part].slot} style={partStyle} title={`${parts[part].name} ${usdt(value, digits)}`} />;
                     })}
                   </span>

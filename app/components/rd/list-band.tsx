@@ -25,6 +25,8 @@ export interface ListBandItem {
   valueAriaLabel?: string;
   zero?: boolean;
   sub?: ReactNode;
+  /** 常驻格内的状态播报文本（始终挂载 role="status"，只换文字，不挂 aria-busy）。 */
+  liveStatus?: string;
   explain?: { label: string; content: ReactNode };
   selected?: boolean;
   href?: string;
@@ -90,6 +92,7 @@ export function ListBand({
             <div
               key={item.key}
               className="d-gtab"
+              data-item-key={item.key}
               data-cp="stat"
               data-tone={tone}
               data-selected={item.selected ? "" : undefined}
@@ -131,6 +134,7 @@ export function ListBand({
                 {showUnit && <>{" "}<span>{item.unit}</span></>}
               </div>
               {item.sub && <div className="d-gtab-s" title={typeof item.sub === "string" ? item.sub : undefined}>{item.sub}</div>}
+              {item.liveStatus !== undefined && <span className="rd-sr-only" role="status">{item.liveStatus}</span>}
             </div>
           );
         })}

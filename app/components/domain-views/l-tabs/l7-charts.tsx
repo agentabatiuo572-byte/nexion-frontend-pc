@@ -39,7 +39,7 @@ function slotFromColor(color: string): "3" | "other" | undefined {
   return undefined;
 }
 
-/** 构成分布条：非零段最小宽 4px；总和为 0 时不画；传 singleCategoryText 且仅一类非零时不画条改写一句结论（DP-62 / ST-64）。 */
+/** 构成分布条：非零段最小宽 4px；总和为 0 时不画；仅一类为正时不画单色条，改写一句结论（DP-62 / ST-64）。 */
 export function L7DistBar({
   segments,
   label,
@@ -51,8 +51,12 @@ export function L7DistBar({
 }) {
   const active = segments.filter((seg) => seg.value > 0);
   if (active.length === 0) return null;
-  if (active.length === 1 && singleCategoryText) {
-    return <p className="l7-dist-single">{singleCategoryText(active[0])}</p>;
+  if (active.length === 1) {
+    const only = active[0];
+    const leadSpace = /^[A-Za-z0-9]/.test(label) ? " " : "";
+    const valSpace = /^[A-Za-z0-9]/.test(only.label) ? " " : "";
+    const text = singleCategoryText ? singleCategoryText(only) : `本期${leadSpace}${label}全部是${valSpace}${only.label}`;
+    return <p className="l7-dist-single">{text}</p>;
   }
   return (
     <div

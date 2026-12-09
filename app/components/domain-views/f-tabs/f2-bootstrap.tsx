@@ -139,6 +139,9 @@ function BootstrapForm({ ctx, openConfirm, draft, setDraft, cap }: {
     if (blocked) return;
     const layers = LAYERS.map((level, index) => ({ layerNo: index + 1, usdtPct: submittedRates[index], nexPerUsd: draft.cells[level].nex.trim() }));
     const rows = LAYERS.map((level, index) => ({ layer: level, usdtPct: plain(layers[index].usdtPct)!, nexPerUsd: plain(layers[index].nexPerUsd)! }));
+    const reviewTable = (range?: FViewCtx["f2RankPurchaseRange"]) => <div className="rd-stack">
+      <F2BootstrapReview rows={rows} label="要建立的七层规则" ranked={range} />
+    </div>;
     openConfirm({
       draft: draft.original,
       slot: F2_BOOTSTRAP_SLOT,
@@ -150,9 +153,8 @@ function BootstrapForm({ ctx, openConfirm, draft, setDraft, cap }: {
         <Fact k="谁来批">另一位超级管理员</Fact>
         <Fact k="需有权限">{fApprovalPermissionText(F_APPROVAL_PERMISSION_NAMES.network_f2_royalty_rate)}</Fact>
       </Facts>,
-      content: <div className="rd-stack">
-        <F2BootstrapReview rows={rows} label="要建立的七层规则" ranked={ranked ? ctx.f2RankPurchaseRange ?? null : undefined} />
-      </div>,
+      content: reviewTable(),
+      rankReview: ranked ? range => ({ content: reviewTable(range) }) : undefined,
       statedBrief: { impact: "批准后七层规则一次建好；整体结算不会自动启用，要另外申请。", check: ranked ? "逐层核对下表；第 1、2 层按受益人等级。" : "逐层核对下表；第 1 层固定 10%。" },
       detail: "七层都没有规则时才能首次配置，以前配置过的会被拒。",
       coverageCheck: COVERAGE_CHECK, coverageLead: "启用结算后，平台按这些比例付团队奖励",

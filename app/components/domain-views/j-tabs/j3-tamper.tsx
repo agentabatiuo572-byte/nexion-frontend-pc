@@ -15,8 +15,8 @@ import {
   RefreshCw, Route, ShieldAlert, ShieldCheck, SlidersHorizontal, TriangleAlert, UsersRound,
 } from "lucide-react";
 import {
-  BarList, BlockState, Button, Cell, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListBand, ListTime, Modal,
-  Notice, NumberInput, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr,
+  BarList, BlockState, Button, Cell, ChartReadout, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListBand, ListTime, Modal,
+  Notice, NumberInput, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type ListBandItem,
 } from "@/app/components/rd";
 import type { JCtx } from "./types";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
@@ -142,6 +142,8 @@ function outcomeText(outcome: FundInvestigationOutcome) {
 
 /** 后端小时桶「2026-11-13 14:00」、日桶「2026-11-13」，横轴只写时分或月日。 */
 const tickOf = (label: string) => (/^\d{4}-\d{2}-\d{2} /.test(label) ? label.slice(11) : /^\d{4}-/.test(label) ? label.slice(5) : label);
+/** 图外读数：近 24 小时保留月日和小时（12-09 16:00），同钟点跨两日分得开；按天保留月日（12-09）。 */
+const readoutOf = (label: string) => (/^\d{4}-/.test(label) ? label.slice(5) : label);
 
 export function J3Tamper({ ctx }: { ctx: JCtx }) {
   const { toast, actions, emergency } = ctx;
@@ -679,6 +681,11 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
   // 并列峰值取最后一个（和旧页面一致）。
   const peakIndex = d.pts.reduce((best, value, index) => (value >= (d.pts[best] ?? -1) ? index : best), 0);
   const peakLabel = d.labels[peakIndex];
+  const peakShort = peakLabel ? readoutOf(peakLabel) : "—";
+  const trendBuckets = d.labels.map((label, index) => ({ label, count: d.pts[index] ?? 0 }));
+  const activeBuckets = trendBuckets.filter((bucket) => bucket.count > 0);
+  const activePaths = TAMPER_PATHS.filter((path) => path.ct > 0);
+  const foldReadout = d.labels.length > 12;
   const scrollToAccounts = () => accountsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
   const deltaText = deltaPrevPct === null ? `${PREVIOUS_SPAN[win]}为 0，无法比较`
@@ -722,43 +729,77 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
         onChange={loadWindow} />}
       sort={<span className="rd-filter-result">时间范围管拦截次数、走势、入口、告警账户和导出</span>} />
 
-    <ListBand label="篡改拦截统计" items={[
-      { key: "window", label: `${W}拦截`, dot: "progress", value: num(totalPath), unit: "次", sub: deltaText, explain: { label: `${W}拦截的口径`, content: `和紧挨着的${PREVIOUS_SPAN[win]}比。前一段为 0 而这段有拦截时没法算百分比。` } },
+    <ListBand label="篡改拦截统计" items={([
+      { key: "window", label: `${W}拦截`, dot: "progress", value: num(totalPath), unit: "次", sub: win === "7d" ? `${deltaText} · 日均约 ${num(Math.round(total7d / 7))} 次` : deltaText, explain: { label: `${W}拦截的口径`, content: `和紧挨着的${PREVIOUS_SPAN[win]}比。前一段为 0 而这段有拦截时没法算百分比。` } },
       { key: "7d", label: "近 7 天拦截", dot: "neutral", value: num(total7d), unit: "次", sub: `日均约 ${num(Math.round(total7d / 7))} 次`, explain: { label: "近 7 天拦截的口径", content: "固定看近 7 天，不随时间范围变。日均是 7 天合计除以 7 后四舍五入。" } },
       { key: "threshold", label: "告警阈值", dot: "neutral", value: data.alertConfig.threshold?.toString() ?? "读不出", unit: data.alertConfig.threshold === null ? undefined : "次 / 24 小时", sub: `风险评分：${feedText(data.alertConfig.feedK4)}`, explain: { label: "告警阈值的口径", content: <>
         <p>一个账户 24 小时内被拦到这个次数就进告警名单；看 7 天、30 天时门槛按 7 倍、30 倍算。</p>
         <p>「风险评分：计入」表示新的篡改事件会给账户加风险分；不计入时风险提醒照常收到。</p>
         <p>「紧急停用开关」页的篡改告警激增规则读的也是这个阈值，那条规则只在这页统计账户，不发通知、不自动关停。</p>
       </> } },
-    ]} />
+    ] satisfies ListBandItem[]).filter((item) => !(win === "7d" && item.key === "7d"))} />
 
     <div className="rd-split" data-even="">
       <Panel title="拦截走势" sub={`${W} · ${win === "24h" ? "按小时" : "按天"} · ${zone}`}
         explain="只画有拦截的时段，没有拦截的时段不占位，所以柱子之间的间隔不代表时间长短。都是已被拦下的请求。">
-        {!data.hasData || d.pts.length === 0
+        {!data.hasData || d.pts.length === 0 || activeBuckets.length === 0
           ? <BlockState state="empty" title={`${W}没有拦截记录`} detail={coverageComplete ? undefined : "没接入的入口不在统计里。"} />
-          : <>
-            <ColumnChart label={`${W}每${win === "24h" ? "小时" : "天"}的拦截次数`} height={220} format={(value) => `${num(value)} 次`} axisFormat={num}
-              series={[{ label: "拦截次数", slot: 2 }]}
-              data={d.labels.map((label, index) => ({ key: label, tick: tickOf(label), values: [d.pts[index] ?? 0], detail: label }))} />
-            <p className="j3-peak">最多的一段：{peakLabel ?? "—"} · {num(d.pts[peakIndex] ?? 0)} 次</p>
-          </>}
+          : activeBuckets.length === 1
+            ? <p className="j3-single">{`${W}的拦截都在 ${readoutOf(activeBuckets[0].label)} ${win === "24h" ? "这一小时" : "这一天"}`}</p>
+            : (() => {
+              const readout = (
+                <ChartReadout
+                  label={`${W}各时段拦截次数`}
+                  wide={win === "24h"}
+                  items={d.labels.map((label, index) => {
+                    const count = d.pts[index] ?? 0;
+                    return { key: label, name: readoutOf(label), value: `${num(count)} 次`, zero: count === 0, title: label };
+                  })}
+                />
+              );
+              return (
+                <>
+                  <ColumnChart label={`${W}每${win === "24h" ? "小时" : "天"}的拦截次数`} height={220} format={(value) => `${num(value)} 次`} axisFormat={num} quietTip
+                    series={[{ label: "拦截次数", slot: 2 }]}
+                    data={d.labels.map((label, index) => ({ key: label, tick: tickOf(label), values: [d.pts[index] ?? 0], detail: label }))} />
+                  {foldReadout ? (
+                    <div className="j3-readout-fold">
+                      <Fold
+                        key={win}
+                        inset
+                        title={`${win === "24h" ? "逐小时读数" : "逐日读数"} · ${d.labels.length} 项`}
+                        summary={peakLabel ? `最多 ${peakShort}` : "—"}
+                      >
+                        <div className="rd-fold-flush">{readout}</div>
+                      </Fold>
+                    </div>
+                  ) : (
+                    <>
+                      {readout}
+                      <p className="j3-peak">最多 {peakShort}</p>
+                    </>
+                  )}
+                </>
+              );
+            })()}
       </Panel>
 
-      <Panel title="被拦最多的入口" sub={`${W} · 共 ${num(totalPath)} 次`}
+      <Panel title="被拦最多的入口" sub={W}
         explain="按入口统计被拦下的篡改请求，从多到少排。中文名后面是入口的编号；账户数是被拦过的不同账户。">
-        {TAMPER_PATHS.length === 0
+        {TAMPER_PATHS.length === 0 || activePaths.length === 0
           ? <BlockState state="empty" title={`${W}没有篡改记录`} />
-          : <BarList label={`${W}各入口的拦截次数`} slot={2}
-              rows={TAMPER_PATHS.map((path) => ({
-                key: path.id,
-                label: <span className="j3-path" title={path.desc || undefined}>
-                  <span className="j3-path-name">{path.nm || PATH_NAMES[path.id] || path.id}</span>
-                  <span className="j3-path-sub"><span data-mono>{path.id}</span> · {num(path.acct)} 个账户</span>
-                </span>,
-                value: path.ct,
-                text: <>{num(path.ct)} 次<span className="j3-path-share">{totalPath > 0 ? `${Math.round((path.ct / totalPath) * 1000) / 10}%` : "—"}</span></>,
-              }))} />}
+          : activePaths.length === 1
+            ? <p className="j3-single">{`${W}的拦截都来自${activePaths[0].nm || PATH_NAMES[activePaths[0].id] || activePaths[0].id}`}（<span data-mono>{activePaths[0].id}</span>），{num(activePaths[0].acct)} 个账户</p>
+            : <BarList label={`${W}各入口的拦截次数`} slot={2}
+                rows={TAMPER_PATHS.map((path) => ({
+                  key: path.id,
+                  label: <span className="j3-path" title={path.desc || undefined}>
+                    <span className="j3-path-name">{path.nm || PATH_NAMES[path.id] || path.id}</span>
+                    <span className="j3-path-sub"><span data-mono>{path.id}</span> · {num(path.acct)} 个账户</span>
+                  </span>,
+                  value: path.ct,
+                  text: <>{num(path.ct)} 次<span className="j3-path-share">{totalPath > 0 ? `${Math.round((path.ct / totalPath) * 1000) / 10}%` : "—"}</span></>,
+                }))} />}
       </Panel>
     </div>
 

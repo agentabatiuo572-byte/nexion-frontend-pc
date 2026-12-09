@@ -1151,6 +1151,7 @@ function G2ExchangePage() {
   const usedMicros = micros(stats.todayUsd);
   const capMicros = Number.isFinite(platformCapValue) ? micros(platformCapValue) : undefined;
   const leftMicros = capMicros === undefined ? undefined : capMicros - usedMicros;
+  const overCapText = leftMicros !== undefined && leftMicros < BigInt(0) ? `已超出 ${fromMicros(-leftMicros)} USDT` : null;
   const queueTotalMicros = queue.reduce((sum, row) => sum + micros(row.amountUsdtText ?? row.amountUsdt), BigInt(0));
   const queueAllVisible = queue.length >= stats.queueDepth;
 
@@ -1394,7 +1395,6 @@ function G2ExchangePage() {
           dot: "neutral",
           value: amount(stats.todayUsd),
           unit: "USDT",
-          sub: `占平台日额度 ${percent(stats.poolPct)}`,
           explain: { label: "今日兑换成交的口径", content: "今天创建、已完成的兑换里 USDT 那一边的金额：UVT 换 USDT 是用户到手的金额（扣了手续费），USDT 换 UVT 是用户付出的金额。" },
         },
       ]} />
@@ -1403,27 +1403,29 @@ function G2ExchangePage() {
         <Panel title="今天的额度"
           explain={<>
             <p>看条：平台今天的额度用了多少、还剩多少。用完后，超出的兑换按「超额度处置策略」排队等运营处理，或直接拒绝。</p>
-            <p>用量是今天已完成兑换的 USDT 金额（UVT 换 USDT 按到手金额），占比由系统算；放行每一笔时按系统记的已用量判断。</p>
+            <p>用量是今天已完成兑换的 USDT 金额（UVT 换 USDT 按到手金额，USDT 换 UVT 按用户付出金额），占比由系统算；放行每一笔时按系统记的已用量判断。</p>
+            <p>单用户日额度按人算，系统没给每个人用了多少，所以这里不画条；看今天有多少次因为个人额度被拦。</p>
           </>}>
           <div className="g2x-quota">
             <div className="g2x-quota-head">
               <span className="g2x-quota-name">平台日额度</span>
-              <span className="g2x-quota-pct">{capMicros !== undefined && capMicros > BigInt(0) ? percent(stats.poolPct) : "—"}</span>
+              <span className="g2x-quota-pct" data-empty={capMicros === undefined || capMicros <= BigInt(0) ? "" : undefined}>
+                {capMicros === undefined ? "—" : capMicros > BigInt(0) ? percent(stats.poolPct) : "额度为 0，算不出占比"}
+              </span>
             </div>
             <RatioBar label="平台日额度用量" value={stats.todayUsd} total={Number.isFinite(platformCapValue) ? platformCapValue : 0}
               valueText={`已兑换 ${amount(stats.todayUsd)} USDT，日额度 ${platformCap ? amount(platformCap.value) : "—"} USDT`} tone="role-1"
-              state={capMicros === BigInt(0) ? "empty" : undefined}
+              state={capMicros === BigInt(0) && usedMicros === BigInt(0) ? "empty" : undefined}
               emptyText="平台日额度是 0：之后的兑换都会被拦下"
-              invalidText="今天已兑换的金额超过现在的日额度，条画不出来；这里按到手金额算，放行时按系统记的已用量判断" />
+              invalidText={overCapText ?? "今天已兑换的金额超过现在的日额度"} />
             <dl className="g2x-quota-nums">
-              <div><dt>已兑换</dt><dd>{amount(stats.todayUsd)} USDT</dd></div>
               <div><dt>日额度</dt><dd>{platformCap ? paramValueText("platformDailyCap", platformCap.value) : "—"}</dd></div>
               <div><dt>还剩</dt><dd>{leftMicros === undefined ? "—" : leftMicros < BigInt(0) ? "0 USDT" : `${fromMicros(leftMicros)} USDT`}</dd></div>
             </dl>
           </div>
           <div className="g2x-quota g2x-quota-user">
             <div className="g2x-quota-head">
-              <span className="g2x-quota-name">单用户日额度<Explain label="单用户日额度怎么看" content="按人算，系统没给每个人用了多少，所以这里不画条；看今天有多少次因为个人额度被拦。" /></span>
+              <span className="g2x-quota-name">单用户日额度</span>
               <span className="g2x-quota-pct">{userCap ? `每人 ${paramValueText("userDailyCap", userCap.value)}` : "—"}</span>
             </div>
           </div>

@@ -12,7 +12,7 @@ import {
   BarList,
   Bars,
   Button,
-  ChartLegend,
+  ChartReadout,
   ColumnChart,
   InlineMeter,
   LevelStrip,
@@ -22,7 +22,6 @@ import {
   RatioBar,
   RdPage,
   ScaleBar,
-  SegmentBar,
   Segments,
   StatusDistributionBar,
   StatusTag,
@@ -42,7 +41,7 @@ import { formatReserveCoverDays } from "@/lib/admin/treasury-cover-days";
 import { E5_STATES } from "@/app/components/domain-views/e-tabs/e5-device-state";
 import { F3PairBar } from "@/app/components/domain-views/f-tabs/f3-rule";
 import { DayOneTimeline } from "@/app/components/domain-views/h-tabs/h3-quest-parts";
-import { DIST_SLOT, DistEditor, NO_SOURCE } from "@/app/components/domain-views/i-tabs/i2-parts";
+import { buildI2DistView, DistEditor, I2DistReadout, NO_SOURCE } from "@/app/components/domain-views/i-tabs/i2-parts";
 import { StepFunnel, type FunnelRow } from "@/app/components/domain-views/l-tabs/l2-funnel-views";
 import { DueBars, MaturityGroups, type MaturityGroup, type MaturityPart } from "@/app/components/domain-views/l-tabs/l3-finance-views";
 import { L7DistBar, L7StackedBarChart, type L7SeriesDef } from "@/app/components/domain-views/l-tabs/l7-charts";
@@ -92,6 +91,7 @@ const B3_FIRST_BUYERS = [
 const B3_FIRST_BUYER_TOTAL = B3_FIRST_BUYERS.reduce((sum, row) => sum + row.count, 0);
 
 const COVER_CAP_DAYS = 365;
+const COVER_PLACEHOLDER_DAYS = 999;
 const SAFETY_TIERS = [
   { key: "DANGER", label: "危险", tone: "danger", from: 0, to: 7 },
   { key: "WARNING", label: "预警", tone: "warn", from: 7, to: 15 },
@@ -102,12 +102,34 @@ const SAFETY_TIERS = [
 const fmtUsdt = (n: number) => `${n.toLocaleString("en-US")} USDT`;
 const fmtSignals = (n: number) => `${n.toLocaleString("en-US")} 条`;
 const fmtPeople = (n: number) => `${n.toLocaleString("en-US")} 人`;
+const B5_DAILY_SIGNALS: readonly { day: string; count: number }[] = [
+  { day: "12-01", count: 18 },
+  { day: "12-02", count: 29 },
+  { day: "12-03", count: 14 },
+  { day: "12-04", count: 42 },
+  { day: "12-05", count: 26 },
+  { day: "12-06", count: 33 },
+  { day: "12-07", count: 21 },
+];
 
-function D3SafetyBand({ current, coverDays, cumulativeDueUsdt }: {
+function D3SafetyBand({ current, coverDays, cumulativeDueUsdt, dailyAverageDueUsdt = cumulativeDueUsdt / 7 }: {
   current: (typeof SAFETY_TIERS)[number]["key"];
   coverDays: number;
   cumulativeDueUsdt: number;
+  dailyAverageDueUsdt?: number;
 }) {
+  const noDue = cumulativeDueUsdt === 0;
+  const coverComputable = cumulativeDueUsdt > 0
+    && dailyAverageDueUsdt > 0
+    && Number.isFinite(coverDays)
+    && coverDays >= 0
+    && coverDays !== COVER_PLACEHOLDER_DAYS;
+  const coverValue = coverComputable ? Math.min(coverDays, COVER_CAP_DAYS) : null;
+  const valueText = noDue
+    ? formatReserveCoverDays(0, coverDays)
+    : coverComputable
+      ? formatReserveCoverDays(cumulativeDueUsdt, coverDays)
+      : "覆盖天数不可计算";
   return (
     <TierBand
       label="资金安全等级"
@@ -116,8 +138,8 @@ function D3SafetyBand({ current, coverDays, cumulativeDueUsdt }: {
         tone: (tier.key === "WATCH" && current !== "WATCH" ? "done" : tier.tone) satisfies StateTone,
       }))}
       current={current}
-      value={cumulativeDueUsdt === 0 || coverDays >= COVER_CAP_DAYS ? null : coverDays}
-      valueText={formatReserveCoverDays(cumulativeDueUsdt, coverDays)}
+      value={coverValue}
+      valueText={valueText}
       boundText={(value) => value === COVER_CAP_DAYS ? "1 年" : value === 0 ? "0" : `${value} 天`}
     />
   );
@@ -244,18 +266,20 @@ function CoreSpecimens() {
             <ColumnChart
               label="近 7 个业务日每天的风险信号条数"
               height={120}
+              quietTip
               series={[{ label: "风险信号", slot: 3 }]}
-              data={[
-                { key: "12-01", tick: "12-01", values: [18] },
-                { key: "12-02", tick: "12-02", values: [29] },
-                { key: "12-03", tick: "12-03", values: [14] },
-                { key: "12-04", tick: "12-04", values: [42] },
-                { key: "12-05", tick: "12-05", values: [26] },
-                { key: "12-06", tick: "12-06", values: [33] },
-                { key: "12-07", tick: "12-07", values: [21] },
-              ]}
+              data={B5_DAILY_SIGNALS.map((row) => ({ key: row.day, tick: row.day, values: [row.count] }))}
               format={fmtSignals}
               axisFormat={(value) => Number.isInteger(value) ? value.toLocaleString("en-US") : ""}
+            />
+            <ChartReadout
+              label="近 7 个业务日每天的风险信号条数"
+              items={B5_DAILY_SIGNALS.map((row) => ({
+                key: row.day,
+                name: row.day,
+                value: fmtSignals(row.count),
+                zero: row.count === 0,
+              }))}
             />
           </div>
           <div className="cp-case">
@@ -330,11 +354,8 @@ function CoreSpecimens() {
       <Panel title="SegmentBar · StatusDistributionBar" sub="8→6px / 选中 12→10px · 规则 2 分段渐变">
         <div className="cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>SegmentBar · 事件概率</b><span>I2 · 五类明细见「页面自画图」</span></div>
-            <SegmentBar
-              label="事件概率构成"
-              segments={i2Summary(i2Details(I2_DIST_VALUES))}
-            />
+            <div className="cp-cap"><b>SegmentBar · 事件概率</b><span>I2 · 第二层展开五类明细</span></div>
+            <I2DistReadout label="事件概率构成" items={i2Items(I2_DIST_VALUES)} />
           </div>
           <div className="cp-case">
             <div className="cp-cap"><b>StatusDistributionBar · 用户设备状态</b><span>E5 · {e5State === "all" ? "全部状态" : `已筛选：${E5_STATES[e5State].label}`}</span></div>
@@ -566,7 +587,7 @@ function CoreSpecimens() {
             </div>
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>E1 卡片覆写（.e1-product-levels · 淡轨道未选）</b><span>e-domain.css 替换 --rd-line-strong</span></div>
+            <div className="cp-cap"><b>E1 卡片等级格（.e1-product-levels）</b><span>共用 LevelStrip · --rd-soft-other 描边</span></div>
             <div className="e1-product-levels">
               <LevelStrip label="商品任务等级" levels={E1_LEVELS} selectedKeys={["L2", "L3"]} />
             </div>
@@ -821,7 +842,7 @@ function EdgeSpecimens() {
             <LevelStrip label="全选等级" levels={V_LEVELS} selectedKeys={["V1", "V2", "V3", "V4", "V5"]} />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>E1 草稿预览内舱（.e1-draft-preview）</b><span>e-domain.css 内舱淡面未选格</span></div>
+            <div className="cp-cap"><b>E1 草稿预览内舱（.e1-draft-preview）</b><span>共用 LevelStrip · 内舱 ≥3:1 描边</span></div>
             <div className="e1-draft-preview">
               <LevelStrip label="草稿任务等级" levels={E1_LEVELS} selectedKeys={["L1", "L4"]} />
             </div>
@@ -855,20 +876,12 @@ const I2_DIST_ITEMS = ([
 
 const I2_DIST_VALUES = { withdrawal: "34", genesis: "26", vrank: "18", newUsers: "13", aiClient: "9" };
 
-function i2Details(values: Record<string, string>) {
+function i2Items(values: Record<string, string>) {
   return I2_DIST_ITEMS.map(({ key, name }) => ({
     key,
-    label: name,
-    value: Number(values[key]),
-    slot: DIST_SLOT[key],
-    text: `${name} ${values[key]}%${key === NO_SOURCE ? "（没有数据源）" : ""}`,
+    name,
+    pct: Number(values[key] || 0),
   }));
-}
-
-function i2Summary(details: ReturnType<typeof i2Details>) {
-  const sorted = [...details].sort((a, b) => b.value - a.value);
-  const other = sorted.slice(3).reduce((sum, item) => sum + item.value, 0);
-  return [...sorted.slice(0, 3), { key: "other", label: "其他", value: other, slot: "other" as const, text: `其他 ${other}%` }];
 }
 
 const L2_FUNNEL_ROWS: readonly FunnelRow[] = [
@@ -919,7 +932,18 @@ const L7_ROWS: readonly L7Row[] = [
 function PagesSpecimens() {
   const [i2Values, setI2Values] = useState<Record<string, string>>(I2_DIST_VALUES);
   const [l2Selected, setL2Selected] = useState(2);
-  const i2Segments = i2Details(i2Values);
+  const i2ReadoutItems = i2Items(i2Values);
+  const i2View = buildI2DistView(i2ReadoutItems);
+  const i2HasNoSourcePositive = i2ReadoutItems.some((item) => item.key === NO_SOURCE && item.pct > 0);
+  const i2Caption = i2View.singleText
+    ? "只有 1 类为正 · 不画构成条"
+    : i2View.folded
+      ? i2HasNoSourcePositive
+        ? `前 ${i2View.keptCount} 类、其他 ${i2View.restCount} 类与无数据源 · 可展开明细`
+        : `前 ${i2View.keptCount} 类与其他 ${i2View.restCount} 类 · 可展开明细`
+      : i2View.positiveCount === 0
+        ? "当前全部为 0%"
+        : `${i2View.positiveCount} 类为正 · 直接具名，无「其他」`;
 
   return (
     <div className="cp-grid">
@@ -961,18 +985,14 @@ function PagesSpecimens() {
             <DistEditor items={I2_DIST_ITEMS} values={i2Values} onChange={setI2Values} />
           </div>
           <div className="cp-case">
-            <div className="cp-cap"><b>五类事件概率明细（SegmentBar）</b><span>前 3 类与其他 · 图例列出全部类别</span></div>
-            <SegmentBar
-              label="五类事件概率概览"
-              segments={i2Summary(i2Segments)}
-              legend={<ChartLegend items={i2Segments.map(({ key, text }) => ({ key, label: text }))} />}
-            />
+            <div className="cp-cap"><b>五类事件概率构成（SegmentBar）</b><span>{i2Caption}</span></div>
+            <I2DistReadout label="五类事件概率概览" items={i2ReadoutItems} />
           </div>
         </div>
       </Panel>
 
       {/* 3. H3 首日奖励时长带 */}
-      <Panel title="H3 · DayOneTimeline（首日奖励时长带）" sub="10→6px · 全额深品红渐变 / 宽限淡品红渐变 / 过期 6px 虚线" className="cp-span-2">
+      <Panel title="H3 · DayOneTimeline（首日奖励时长带）" sub="10→6px · 全额实色品红渐变 / 宽限 135° 品红斜纹 / 过期 6px 虚线" className="cp-span-2">
         <div className="h3-page cp-grid">
           <div className="cp-case">
             <div className="cp-cap"><b>三段：24h 全额 + 48h 宽限（共 72h）+ 过期</b><span>三段区分清晰</span></div>

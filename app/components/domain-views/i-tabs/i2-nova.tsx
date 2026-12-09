@@ -16,7 +16,7 @@ import { Ban, Database, Eye, FileText, History, Pencil, Percent, Plus, Power, Po
 import {
   BlockState, Button, Cell, Change, Conclusion, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, Fold, IrreversibleTag, MoreMenu, Notice,
   ListBand, ListTime,
-  PageHeader, PageTabs, Pager, Panel, SegmentBar, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, DiffList, useTabIds,
+  PageHeader, PageTabs, Pager, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, DiffList, useTabIds,
 } from "@/app/components/rd";
 import { PaginationExemptionList, useDataListPager } from "../design-kit";
 import {
@@ -43,7 +43,7 @@ import { useIConflictReview } from "@/lib/admin/i-conflict-review";
 import { conflictRow, IConflictModal, IConflictPending, useIConflictView } from "./i-conflict";
 import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import {
-  AppNotice, ChannelCard, DIST_SLOT, NO_SOURCE, PHASE_CHANNELS, PhaseNote, SOCIAL_CHANNEL, TEMPLATE_STATE_TEXT, TemplateTag,
+  AppNotice, ChannelCard, I2DistReadout, NO_SOURCE, PHASE_CHANNELS, PhaseNote, SOCIAL_CHANNEL, TEMPLATE_STATE_TEXT, TemplateTag,
   RETIRED_PLACEHOLDER, catalogName, channelName, cooldownSentence, durationText, hasRetiredPlaceholder, noticeCategory, readable, orderDist, placeholdersOf, previewText, tickSentence, channelTrigger,
 } from "./i2-parts";
 import { ChannelDrawer, DistDrawer, TemplateDrawer, UNREACHABLE_CTA, UNREACHABLE_TEXT, ctaLabel, type ChannelFormValue, type TemplateFormValue } from "./i2-forms";
@@ -1213,11 +1213,8 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
     );
   });
 
-  // ── 事件概率 ──
-  const distSegments = orderDist(SOCIAL_DIST).map((item) => ({
-    key: item.key, label: operatorCopyText(item.name), value: Number(item.pct), slot: DIST_SLOT[item.key] ?? "other" as const,
-    text: `${operatorCopyText(item.name)} ${Number(item.pct)}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
-  }));
+  // ── 事件概率（共用 I2DistReadout：按类别固定色位、无数据源单独留段、单正类不画条、折叠时第二层给全量表） ──
+  const distItems = SOCIAL_DIST.map((item) => ({ key: item.key, name: item.name, pct: Number(item.pct) }));
 
   // ── 模板 ──
   const sampleEvent = INITIAL_SOCIAL_EVENTS.find((event) => event.status === "ACTIVE") ?? INITIAL_SOCIAL_EVENTS[0] ?? null;
@@ -1351,10 +1348,10 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
         actions={canWriteI2 ? <Button icon={<Percent size={14} aria-hidden />} disabledReason={editorOpening.blocked || lockReason("distribution") || (SOCIAL_DIST.length === 0 ? "没有读到五类概率" : undefined)} onClick={openDistDrawer}>调整概率</Button> : undefined}>
         {SOCIAL_DIST.length === 0
           ? <BlockState state="empty" title="没有读到事件概率" compact />
-          : <div className="i2-dist">
-            <SegmentBar label="五类事件概率" segments={distSegments} />
-            {distBad && <Notice tone="warn">{`五类合计 ${distTotal}%，不是 100%，点「调整概率」改好。`}</Notice>}
-          </div>}
+          : <I2DistReadout
+              items={distItems}
+              notice={distBad ? <Notice tone="warn">{`五类合计 ${distTotal}%，不是 100%，点「调整概率」改好。`}</Notice> : undefined}
+            />}
       </Panel>
 
       <Panel title="真实事件" flush sub={eventReadable ? `${visibleEventTotal} 条${eventFiltered ? "（已筛选）" : ""} · 时间为${zone}` : `时间为${zone}`}

@@ -13,8 +13,9 @@ import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { directReferralAmplifies, directReferralDraftOf, directReferralHasChanges, directReferralSplitIssue, directReferralSummary, directReferralVersionMatches, F2DirectPolicyReadRequired, rebaseDirectReferralDraft, validateDirectReferralUpdate, type DirectReferralPolicy, type DirectReferralUpdate } from "@/lib/admin/direct-referral-policy";
 import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { f4Decimal } from "@/lib/admin/f4-money";
-import { Fact, Facts, f2Ranked, num, rangeText, type F2Confirm } from "./f2-shared";
+import { Fact, Facts, f2Ranked, f2StaleTitle, num, rangeText, type F2Confirm } from "./f2-shared";
 import { ADMIN_ERROR_MESSAGES } from "@/lib/admin/error-messages";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { stamp } from "./f2-shared";
@@ -51,17 +52,21 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
   const level2Now = policy?.deviceEarning.level2RatePct;
   const hasLevel2 = level2Now !== undefined;
   const level2 = draft?.deviceEarning.level2RatePct;
-  const level2Changed = hasLevel2 && level2 !== undefined && compareDecimal(f4Decimal(level2) ?? "", level2Now) !== 0;
   const ranked = f2Ranked(ctx);
   const range = ranked ? ctx.f2RankPurchaseRange : undefined;
   const canOpenF1 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/network/v-rank"));
   const submitted = !!ctx.f2PendingFor("f-direct-referral-policy");
   useEffect(() => {
-    if (!draft && policy) {
+    if (ctx.f2DirectPolicyDenied) {
+      setBaseline(null);
+      setDraft(null);
+      setPrevious(undefined);
+      setConflict(undefined);
+    } else if (!draft && policy) {
       setBaseline(policy);
       setDraft(directReferralDraftOf(policy));
     }
-  }, [draft, policy]);
+  }, [ctx.f2DirectPolicyDenied, draft, policy]);
   const allowed = ctx.can("network_f2_royalty_rate");
   const canPropose = ctx.can("platform_a2_proposal_create") || ctx.can("platform_a2_write");
   const busy = ctx.f2DirectPolicyLoading || ctx.f2Loading;
@@ -117,24 +122,27 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
     { key: "policyVersion", label: "好友奖励政策版本", before: String(previous.policyVersion), after: String(baseline.policyVersion) },
     { key: "sevenLayerRevision", label: "团队购买奖励规则版本", before: String(previous.sevenLayerRevision), after: String(baseline.sevenLayerRevision) },
   ].filter(row => row.before !== row.after) : [];
-  const submit = () => {
-    if (disabled || !draft || !policy || !baseline || invalid || !changed) return;
-    const value = structuredClone(draft), reference = policy.sevenLayerReference, l2After = value.deviceEarning.level2RatePct;
+  const buildConfirm = (policy: DirectReferralPolicy, value: DirectReferralUpdate, baseline: DirectReferralPolicy): F2Confirm => {
+    const reference = policy.sevenLayerReference, l2After = value.deviceEarning.level2RatePct;
+    const l2Before = policy.deviceEarning.level2RatePct;
+    const level2Changed = l2Before !== undefined && l2After !== undefined && compareDecimal(f4Decimal(l2After) ?? "", l2Before) !== 0;
     const splitChanged = JSON.stringify(value.purchaseSplit) !== JSON.stringify(policy.purchaseSplit);
     const amplify = directReferralAmplifies(policy, value);
+    const facts = (range: FViewCtx["f2RankPurchaseRange"]) => <Facts>
+      <Fact k="谁来批">另一位超级管理员</Fact>
+      <Fact k="需有权限">{fApprovalPermissionText(F_APPROVAL_PERMISSION_NAMES.network_f2_royalty_rate)}</Fact>
+      <Fact k="购买冷却">{reference.coolingDays === null ? "未配置" : `${reference.coolingDays} 天`}</Fact>
+      <Fact k="第 1 层另发 UVT">{reference.legacyNexPerUsd === null ? "未配置" : `${num(reference.legacyNexPerUsd)} UVT / 1 USDT`}</Fact>
+      {ranked ? <Fact k="好友购买奖励比例">{range ? `一级 ${rangeText(range.l1.min, range.l1.max)}、二级 ${rangeText(range.l2.min, range.l2.max)}，按受益人等级` : "按受益人等级"}</Fact>
+        : <Fact k="第 1 层比例">{reference.baseRatePct === null ? "未配置" : `${num(reference.baseRatePct)}%`}</Fact>}
+    </Facts>;
     const spec: F2Confirm = {
       draft: continuation?.original,
       slot: "f-direct-referral-policy",
       action: "好友奖励设置整组调整", title: "提交好友奖励政策", briefKind: "config", amplify, icon: "sliders", dialogClassName: "f2-confirm",
       effect: <StatusTag tone="progress" filled icon={Clock3} explain="另一位超级管理员在「操作记录与审批」批准后生效；好友购买奖励和设备收益奖励一起提交、一起生效，批准前按原政策执行。">批准后生效</StatusTag>,
-      facts: <Facts>
-        <Fact k="谁来批">另一位超级管理员</Fact>
-        <Fact k="需有权限">{fApprovalPermissionText(F_APPROVAL_PERMISSION_NAMES.network_f2_royalty_rate)}</Fact>
-        <Fact k="购买冷却">{reference.coolingDays === null ? "未配置" : `${reference.coolingDays} 天`}</Fact>
-        <Fact k="第 1 层另发 UVT">{reference.legacyNexPerUsd === null ? "未配置" : `${num(reference.legacyNexPerUsd)} UVT / 1 USDT`}</Fact>
-        {ranked ? <Fact k="好友购买奖励比例">{range ? `一级 ${rangeText(range.l1.min, range.l1.max)}、二级 ${rangeText(range.l2.min, range.l2.max)}，按受益人等级` : "按受益人等级"}</Fact>
-          : <Fact k="第 1 层比例">{reference.baseRatePct === null ? "未配置" : `${num(reference.baseRatePct)}%`}</Fact>}
-      </Facts>,
+      facts: facts(null),
+      rankReview: ranked ? range => ({ facts: facts(range) }) : undefined,
       content: <div className="rd-stack">
         <DiffList rows={rows(policy, value)} restTitle="其余设置" />
         {level2Changed && <p className="f2-diff-note">{!(Number(l2After) > 0) ? "改后二级为 0：好友的好友的设备收益不另发奖励。" : value.deviceEarning.enabled ? `改后：好友的好友的设备每产生 100 USDT 收益，平台另给 ${l2After} USDT 等值，拆法和一级一样。` : `好友设备收益奖励${policy.deviceEarning.enabled ? "改后停用" : "仍停用"}，停用期间二级不发；启用后按 ${l2After}% 发。`}</p>}
@@ -143,7 +151,13 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
       detail: `修改前：${directReferralSummary(policy)}。修改后：${directReferralSummary(value)}。（政策版本 ${policy.policyVersion}）`,
       coverageCheck: "提交时和批准时各查一次兑付覆盖率，低于红线不能提交、批准时也不会执行。", coverageLead: "这次修改会让平台多付好友奖励",
       submit: async (reason) => {
-        try { await ctx.updateF2DirectPolicy(value, reason); }
+        try {
+          const latest = await ctx.updateF2DirectPolicy(value, reason, amplify);
+          if (latest) {
+            openConfirm(buildConfirm(latest, value, baseline));
+            throw new ConfirmReadConflict(undefined, "资金流出方向已变化，按最新情况核对后再确认。", false, true);
+          }
+        }
         catch (error) {
           if (!(error instanceof F2DirectPolicyReadRequired)) throw error;
           setConflict(error);
@@ -155,7 +169,11 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
         }
       },
     };
-    openConfirm(spec);
+    return spec;
+  };
+  const submit = () => {
+    if (disabled || !draft || !policy || !baseline || invalid || !changed) return;
+    openConfirm(buildConfirm(policy, structuredClone(draft), baseline));
   };
   const setRule = <K extends "purchaseSplit" | "deviceEarning">(key: K, patch: Partial<DirectReferralUpdate[K]>) => draft && setDraft({ ...draft, [key]: { ...draft[key], ...patch } });
   const numberOf = (raw: string) => raw === "" ? NaN : Number(raw);
@@ -181,15 +199,16 @@ export function F2DirectPolicy({ ctx, openConfirm, continuation }: { ctx: FViewC
   const f1Link = canOpenF1 ? <Link className="rd-link" href="/network/v-rank" prefetch={false}>去团队等级晋升 →</Link> : null;
 
   return (
-    <Panel id="f2-friend" aria-label="好友奖励设置" title="好友奖励政策" icon={HandCoins} tone="role-2"
+    <Panel id="f2-friend" aria-label="好友奖励设置" title={<span tabIndex={-1} data-section-focus="">好友奖励政策</span>} explainLabel="好友奖励政策" icon={HandCoins} tone="role-2"
       sub={policy ? policy.configured ? <>第 {policy.policyVersion} 版 · 生效于 <time dateTime={policy.effectiveAt!}>{stamp(policy.effectiveAt!)}</time></> : "还没设置" : undefined}
       explain={ranked ? "购买拆分（只影响第 1 层）和设备收益奖励一起提交审批、一起生效。购买奖励的比例按受益人等级，在团队等级晋升设置。"
         : "好友购买奖励怎么拆成 USDT 和 UVT、好友有设备收益时平台另给邀请人多少，这两项是一组：一起提交审批、批准后一起生效。只影响直接邀请的好友（第 1 层），L2–L7 不变。"}>
-      {busy && !draft ? <BlockState state="loading" title="好友奖励政策读取中" />
+      {ctx.f2DirectPolicyDenied ? <BlockState state="denied" title="· 无权限" />
+        : busy && !draft ? <BlockState state="loading" title="好友奖励政策读取中" />
         : ctx.f2DirectPolicyError && !draft ? <BlockState state="error" title="好友奖励政策没读到，这部分没有判断" detail={ctx.f2DirectPolicyError} onRetry={() => void ctx.refreshF2DirectPolicy()} />
           : <>
             <div className="f2-policy-notes">
-              {ctx.f2DirectPolicyError && <Notice tone="danger" title="好友奖励政策没读到"
+              {ctx.f2DirectPolicyError && <Notice tone="danger" title={ctx.f2DirectPolicyReadAt === null ? "好友奖励政策没读到" : f2StaleTitle(ctx.f2DirectPolicyReadAt)}
                 action={<Button size="sm" loading={busy} onClick={() => void ctx.refreshF2DirectPolicy()}>重试</Button>}>{ctx.f2DirectPolicyError} 已填的内容还在，可以刷新重试。</Notice>}
               {!allowed && <Notice tone="neutral" title="只能查看">{`修改好友奖励政策需要「${permName("network_f2_royalty_rate")}」权限，请联系超级管理员开通。`}</Notice>}
               {policy && !policy.sevenLayerEnabled && <Notice tone="neutral" title="整体结算启用后才能改">现在只能查看；启用后刷新页面即可修改。</Notice>}

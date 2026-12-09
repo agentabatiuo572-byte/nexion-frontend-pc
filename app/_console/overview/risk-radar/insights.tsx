@@ -11,7 +11,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import { AlertTriangle, CalendarRange, CircleDashed, CircleDot, Clock3, Info, ShieldAlert, TrendingUp, type LucideIcon } from "lucide-react";
 import {
   ListTime,
-  BlockState, Button, Cell, ColumnChart, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, Panel, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, TrendLines,
+  BlockState, Button, Cell, ChartReadout, ColumnChart, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, Panel, StatusDistributionBar, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, TrendLines,
   type DrawerNav, type JudgmentRow,
 } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
@@ -273,9 +273,18 @@ export function AlertDistribution({ data }: { data: B5Radar }) {
             }))} />
             <div data-testid="b4-alert-volume-history" className="b5-volume">
               <span className="b5-caption">每天的条数</span>
-              <ColumnChart label="近 7 个业务日每天的风险信号条数" height={120} series={[{ label: "风险信号", slot: 3 }]}
+              <ColumnChart label="近 7 个业务日每天的风险信号条数" height={120} series={[{ label: "风险信号", slot: 3 }]} quietTip
                 format={(value) => `${fmtNum(value)} 条`} axisFormat={(value) => (Number.isInteger(value) ? fmtNum(value) : "")}
                 data={data.alertVolume.map((row) => ({ key: row.label, tick: dayTick(row.label), values: [row.count] }))} />
+              <ChartReadout
+                label="近 7 个业务日每天的风险信号条数"
+                items={data.alertVolume.map((row) => ({
+                  key: row.label,
+                  name: dayTick(row.label),
+                  value: `${fmtNum(row.count)} 条`,
+                  zero: row.count === 0,
+                }))}
+              />
             </div>
           </div>
         </div>
