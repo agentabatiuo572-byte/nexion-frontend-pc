@@ -8,7 +8,7 @@
  */
 import "./folds.css";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { ArrowLeftRight, ChevronRight, ShieldAlert, Target, Users, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { BlockState, Button, Explain, Fact, Facts, Modal, StatusTag, TrendLines } from "@/app/components/rd";
@@ -66,10 +66,30 @@ function Count({ n, unit }: { n: number; unit?: string }) {
   );
 }
 
+/** 横幅「查看风险与开关」同页锚点链接：写 #b0-risk，滚动到风险卡并将焦点交给标题 h2（CP-30、B0-01）。 */
+export function HomeRiskLink({ foldsRef }: { foldsRef: RefObject<HTMLDivElement | null> }) {
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    const risk = foldsRef.current?.querySelector<HTMLElement>('[data-fold="risk"]');
+    if (!risk) return;
+    event.preventDefault();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#b0-risk`);
+    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    risk.scrollIntoView({ block: "nearest", behavior });
+    risk.querySelector<HTMLElement>("[data-section-focus]")?.focus({ preventScroll: true });
+  };
+  return (
+    <a className="rd-btn" data-variant="secondary" data-size="md" href="#b0-risk" onClick={onClick}>
+      <span className="rd-btn-face">查看风险与开关</span>
+    </a>
+  );
+}
+
 /** 卡片头：图标 + 标题（可选问号）+ 摘要 + 右上唯一入口（可达才显示）。 */
-function CardHead({ icon: Icon, title, titleExtra, summary, linkText, href, read, reach }: {
+function CardHead({ icon: Icon, title, titleFocus, titleExtra, summary, linkText, href, read, reach }: {
   icon: LucideIcon;
   title: string;
+  titleFocus?: boolean;
   titleExtra?: ReactNode;
   summary: ReactNode;
   linkText?: string;
@@ -82,7 +102,7 @@ function CardHead({ icon: Icon, title, titleExtra, summary, linkText, href, read
       <div className="fc-tl">
         <span className="fc-t">
           <span className="fc-ic" aria-hidden><Icon size={14} strokeWidth={1.9} /></span>
-          <h2>{title}</h2>
+          <h2 tabIndex={titleFocus ? -1 : undefined} data-section-focus={titleFocus ? "" : undefined}>{title}</h2>
           {titleExtra}
         </span>
         {summary && <span className="fc-sum">{summary}</span>}
@@ -523,10 +543,11 @@ export function RiskFold({ ledger, risk, error, retrying, onRetry, alert, reach,
   ) : null;
 
   return (
-    <article className="hm-pn fc" data-k="risk" data-fold="risk" data-alert={cardAlert} aria-label="风险与开关">
+    <article id="b0-risk" className="hm-pn fc" data-k="risk" data-fold="risk" data-alert={cardAlert} aria-label="风险与开关">
       <CardHead
         icon={ShieldAlert}
         title="风险与开关"
+        titleFocus
         summary={summary}
         linkText="查看风险提醒"
         href={`${B5_PATH}?from=home`}

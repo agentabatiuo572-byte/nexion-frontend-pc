@@ -43,22 +43,42 @@
 .f2-page .f2-layer-table th:nth-child(1) { width: 14%; }
 .f2-page .f2-layer-table th:nth-child(2) { width: 15%; }
 .f2-page .f2-layer-table th:nth-child(3) { width: 14%; }
-.f2-page .f2-layer-table th:nth-child(4) { width: 13%; }
+.f2-page .f2-layer-table th:nth-child(4) { width: 17%; }
 .f2-page .f2-layer-table th:nth-child(5) { width: 18%; }
+.f2-page .f2-layer-table td:nth-child(3) .rd-cell-sub { white-space: normal; overflow: visible; text-overflow: clip; overflow-wrap: break-word; }
 .f2-page .f2-layer { display: inline-flex; align-items: center; gap: 8px; white-space: nowrap; }
 .f2-page .f2-layer-chip { display: inline-flex; align-items: center; justify-content: center; min-width: 28px; height: 20px; padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--rd-role-4-bg); color: var(--rd-text); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .f2-page .f2-layer-chip[data-direct] { background: var(--rd-role-4-tile); color: var(--rd-role-4-tile-ink); }
 .f2-page .f2-rate { display: inline-flex; align-items: center; justify-content: flex-end; gap: 8px; --rd-track-w: 56px; }
+.f2-page .f2-rate .rd-ratio-main { min-width: 4px; }
 .f2-page .f2-rate strong { min-width: 40px; text-align: right; font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .f2-page .f2-layer-table tr[data-paused] .f2-rate strong { color: var(--rd-text-3); text-decoration: line-through; }
 .f2-page .f2-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
+.f2-page .f2-nex-split { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 100%; font-variant-numeric: tabular-nums; }
+.f2-page .f2-nex-split-reason { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); text-align: right; white-space: nowrap; }
 .f2-page .f2-row-actions { display: inline-flex; flex-wrap: nowrap; justify-content: flex-end; align-items: center; gap: 8px; }
+.f2-page .f2-row-actions[data-wrap] { flex-wrap: wrap; row-gap: 4px; }
 .f2-page .f2-fixed { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
 .f2-page .f2-bad { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.f2-page [data-section-focus]:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: var(--rd-radius-tag); }
+@container (max-width: 1080px) {
+  .f2-page .f2-layer-table th:nth-child(1) { width: 15%; }
+  .f2-page .f2-layer-table th:nth-child(2) { width: 16.2%; }
+  .f2-page .f2-layer-table th:nth-child(3) { width: 16.5%; }
+  .f2-page .f2-layer-table th:nth-child(4) { width: 13.5%; }
+  .f2-page .f2-layer-table th:nth-child(5) { width: 20.9%; }
+  .f2-page .f2-layer { gap: 4px; }
+  .f2-page .f2-rate { gap: 6px; --rd-track-w: 46px; }
+  .f2-page .f2-rate strong { min-width: 32px; }
+  .f2-page .f2-row-actions { gap: 4px; }
+  .f2-page .f2-layer-table .f2-row-actions .rd-btn { --rd-btn-pad: 7px; }
+  .f2-page .f2-layer-table .f2-ranked strong { white-space: normal; text-align: right; text-wrap: wrap; max-width: 100%; }
+}
 @container (max-width: 820px) {
   .f2-page .f2-settle-body { grid-template-columns: minmax(0, 1fr); }
   .f2-page .f2-rate { --rd-track-w: 0px; }
   .f2-page .f2-rate .rd-ratio { display: none; }
+  .f2-page .f2-row-actions[data-wrap] .rd-link { white-space: normal; text-align: right; }
 }
 
 /* 谁能拿到 */
@@ -143,7 +163,7 @@
 .f2-page .f2-boot-grid th:first-child { width: 14%; }
 
 /* 第 1、2 层按受益人等级（F2-RANK-WIRE）：七层表和首次配置里这两层的比例是一段，下面一行弱字写来源。 */
-:is(.f2-page, .rd-modal.f2-confirm) .f2-ranked { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+:is(.f2-page, .rd-modal.f2-confirm) .f2-ranked { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; max-width: 100%; }
 :is(.f2-page, .rd-modal.f2-confirm) .f2-ranked strong { font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; white-space: nowrap; }
 :is(.f2-page, .rd-modal.f2-confirm) .f2-ranked-sub { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
 /* 操作列留够「去团队等级晋升 →」加「改系数」一行的宽（第 1、4 列各让 2%），链接不折出孤字，也不撑出横向滚动。 */

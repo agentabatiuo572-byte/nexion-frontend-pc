@@ -42,7 +42,7 @@ import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatus
 import { homeBusinessData } from "./command-center/home-business-data";
 import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "./command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "./command-center/home-links";
-import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold } from "./command-center/folds";
+import { availableGates, FlowFold, FundFold, FunnelFold, HomeRiskLink, KpiFold, pressureLevel, RiskFold } from "./command-center/folds";
 import { riskSummaryRow, type PendingFailure, type PendingRow } from "./command-center/pending";
 import { fundLevel, statusSentence } from "./command-center/status";
 import { useBlock, type Block } from "./command-center/use-block";
@@ -99,7 +99,7 @@ export default function CommandCenter() {
   const canReachRiskRadar = reach(B5_PATH, "overview_b5_read");
   const canReadRiskFeed = blocks.fund && canReachRiskRadar;
   const pendingRisk = useBDomainDashboard(canReadRiskFeed, "OPEN_BY_CATEGORY");
-  const reserve = useBlock(fetchB2Reserve, blocks.fund && blocks.coverDays, refreshKey);
+  const reserve = useBlock(fetchB2Reserve, blocks.fund && blocks.coverDays, refreshKey, true);
   const flows = useBlock(fetchB2LiquidityHistory, blocks.netFlow, refreshKey);
   const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
   const business = useBlock(fetchB0Business, showBusiness, refreshKey);
@@ -250,9 +250,6 @@ export default function CommandCenter() {
   const fundAlert = level !== "ok";
 
   const foldsRef = useRef<HTMLDivElement>(null);
-  const scrollToRisk = () => {
-    foldsRef.current?.querySelector('[data-fold="risk"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  };
 
   // 没有到期时后端给占位值 999，不能直接显示；有到期时天数可以比 999 大。
   const noDue = water?.dailyAverageDueUsdt === 0;
@@ -299,7 +296,7 @@ export default function CommandCenter() {
     retryBDomain();
     if (reserve.error) reserve.reload();
   };
-  const riskAction = sentence.aboutRisk ? <Button onClick={scrollToRisk}>查看风险与开关</Button> : undefined;
+  const riskAction = sentence.aboutRisk ? <HomeRiskLink foldsRef={foldsRef} /> : undefined;
   const briefAction = sentence.fundFailed
     ? <><Button loading={bDomain.loading || reserve.loading} onClick={retryFund}>重试</Button>{riskAction}</>
     : sentence.aboutSwitch && reach("/emergency/kill-switch")

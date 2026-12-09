@@ -10,7 +10,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useState } from "react";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
 import { Archive, CircleHelp, Coins, PauseCircle, Power, PowerOff, RefreshCw, Users } from "lucide-react";
-import { Button, Conclusion, Explain, Fold, ListBand, PageHeader, SectionNav, useSectionNav, type SectionNavItem } from "@/app/components/rd";
+import { BlockState, Button, Conclusion, Explain, Fold, ListBand, PageHeader, SectionNav, useSectionNav, type SectionNavItem } from "@/app/components/rd";
 import { parseF2DepthGateLayer, parseF2DepthGateRank } from "@/lib/admin/f2-depth-gate";
 import { f2ProposalAuthority, F2_ACTIVATION_SLOT, F2_BOOTSTRAP_SLOT, F2_POLICY_SLOT, type FDomainAttempt } from "@/lib/admin/f2-approval";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
@@ -20,7 +20,7 @@ import { emptyF2BootstrapDraft, type F2BootstrapDraft } from "./f2-bootstrap";
 import { F2DirectPolicy } from "./f2-direct-policy";
 import { f2ConfigDraftEditor, f2PartnerDraftValues, F2Layers, F2Legacy, F2Limits, F2Partner, F2Who } from "./f2-rates";
 import { f2ActivationDraftEditor, F2RecoveryNotice, F2SevenLayerActivation } from "./f2-seven-layer-activation";
-import { F2ConfirmModal, LAYERS, configuredValue, f2Ranked, layerPauseState, num, type F2Confirm, type Layer } from "./f2-shared";
+import { F2ConfirmModal, LAYERS, configuredValue, f2Ranked, f2StaleTitle, layerPauseState, num, type F2Confirm, type Layer } from "./f2-shared";
 import type { FViewCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
 
@@ -37,16 +37,20 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
       return original && !original.ticket ? current : null;
     });
   }, [ctx.f2ReadEpoch]);
+  useEffect(() => {
+    if (!ctx.f2DirectPolicyDenied) return;
+    setDirectDraft(undefined);
+    setConfirm(current => current?.slot === F2_POLICY_SLOT ? null : current);
+  }, [ctx.f2DirectPolicyDenied]);
 
   const [legacyOpen, setLegacyOpen] = useState(false);
   const [recovering, setRecovering] = useState(false);
-  const [readAt, setReadAt] = useState<number | null>(null);
-  useEffect(() => { if (!ctx.f2Loading && !ctx.f2Error) setReadAt(Date.now()); }, [ctx.f2Loading, ctx.f2Error]);
+  const readAt = ctx.f2RatesReadAt;
   const policy = ctx.f2DirectPolicy;
   const rates = ctx.f2Unilevel;
   const cv = (key: string) => configuredValue(ctx.f2ConfigValues[key]);
   const paused = (level: string) => layerPauseState(ctx.f2ConfigValues[`F.unilevel.${level}.paused`]);
-  const ratesReady = !ctx.f2Loading && !ctx.f2Error;
+  const ratesReady = readAt !== null && (!ctx.f2Loading || ctx.f2KeepReadData);
   const gate = cv("F.unilevel.depthGate"), rank = cv("F.unilevel.depthGateRank");
   const gateBad = ratesReady && (!gate || !rank || !parseF2DepthGateLayer(gate).legal || !parseF2DepthGateRank(rank).legal);
   const coolingRaw = cv("F.cooldown");
@@ -72,7 +76,8 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
   const attempt = ctx.f2ActivationAttempt;
   const followUp = attempt ? "上一次整体结算申请结果未知，先在下面的原申请列表里处理。"
     : pending ? "整体结算有申请在等另一位超级管理员批准，批准前状态不变。" : undefined;
-  const conclusion = ctx.f2DirectPolicyLoading && !policy ? { state: "unknown" as const, icon: CircleHelp, text: "团队奖励：读取中" }
+  const conclusion = ctx.f2DirectPolicyDenied ? { state: "unknown" as const, icon: CircleHelp, text: "团队奖励：结算状态 · 无权限" }
+    : ctx.f2DirectPolicyLoading && !policy ? { state: "unknown" as const, icon: CircleHelp, text: "团队奖励：读取中" }
     : !policy ? { state: "unknown" as const, icon: CircleHelp, text: "团队奖励：结算状态没读到，暂时无法判断", hint: "点页头「刷新」重试。" }
       : !policy.sevenLayerEnabled ? { state: "warn" as const, icon: PowerOff, text: ratesReady && rates.length === 0 ? "团队奖励：还没有配置团队购买奖励" : "团队奖励：七层结算还没启用",
         hint: followUp ?? (ratesReady && rates.length === 0 ? ctx.f2BootstrapPending ? "首次配置在等另一位超级管理员批准；批准后还要单独申请启用。" : "先在「每层分多少」做首次配置，之后单独申请启用才开始结算。" : ranked ? undefined : "启用前先看「整体结算」里要检查的三条。") }
@@ -178,10 +183,12 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
     <div className="f2-page">
       <PageHeader pageId="F2" title="团队奖励设置" summary="好友和好友的好友买设备时，奖励怎么一层层分上去。"
         meta={<span className="rd-toolbar">
-          {readAt !== null && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
-          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading} onClick={() => void ctx.refreshF2()}>刷新</Button>
+          {ratesReady && <span>{`${businessClock(readAt)} 加载（${businessZone().label}）`}<Explain label="数据时间说明" content="打开和点「刷新」时加载，不自动刷新。" /></span>}
+          <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.f2Loading || ctx.f2DirectPolicyLoading || ctx.f2ActivationPendingLoading} onClick={() => void ctx.refreshF2Page()}>刷新</Button>
         </span>}
         readOnly={canWrite ? undefined : `你只能查看；修改需要「${permName("network_f2_royalty_rate")}」等权限`} />
+      {readAt !== null && ctx.f2Error && <BlockState state="error" title={f2StaleTitle(readAt)}
+        detail={ctx.f2Error} onRetry={() => void ctx.refreshF2Rates()} retrying={ctx.f2Loading} />}
       <Conclusion state={conclusion.state} icon={conclusion.icon} hint={conclusion.hint}
         explain={ranked ? "第 1、2 层按受益人等级取比例，发放中的层合计看下面「每层分多少」。" : "整体结算的状态读自好友奖励设置；七层合计只算发放中的层，按比例算，不含影响分、活动倍率、等级门槛和总额上限。"}>{conclusion.text}</Conclusion>
       <F2RecoveryNotice ctx={ctx} recovering={recovering} setRecovering={setRecovering} drafts={draftRows} />
@@ -197,14 +204,14 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
       <div className="rd-config-layout"><div className="rd-config-grid">
         <div className="rd-config-rail"><SectionNav label="本页分组" items={sections} nav={nav} /></div>
         <div className="rd-config-groups">
-          <div id={nav.anchor("layers")}><F2Layers ctx={ctx} openConfirm={setConfirm} bootDraft={bootDraft} setBootDraft={setBootDraft} /></div>
+          <div id={nav.anchor("layers")}><F2Layers ctx={ctx} openConfirm={setConfirm} bootDraft={bootDraft} setBootDraft={setBootDraft} onGoToDirectPolicy={() => nav.select("friend")} /></div>
           <div id={nav.anchor("who")}><F2Who ctx={ctx} openConfirm={setConfirm} /></div>
-          <div id={nav.anchor("limits")}><F2Limits ctx={ctx} openConfirm={setConfirm} /></div>
+          <div id={nav.anchor("limits")}><F2Limits ctx={ctx} openConfirm={setConfirm} onGoToDirectPolicy={() => nav.select("friend")} /></div>
           <div id={nav.anchor("friend")}><F2DirectPolicy key={directDraft?.original.commandKey ?? "direct-policy"} continuation={directDraft} ctx={ctx} openConfirm={setConfirm} /></div>
           <div id={nav.anchor("partner")}><F2Partner ctx={ctx} openConfirm={setConfirm} /></div>
           <div id={nav.anchor("legacy")}>
             <Fold title="旧档位和旧参数" icon={Archive} open={legacyOpen} onOpenChange={setLegacyOpen}
-              summary={ctx.f2Error ? "没读到旧档位，点页头「刷新」重试" : `${ctx.f2RateTiers.length} 个旧档位，只读、已不生效`}
+              summary={!ratesReady && ctx.f2Error ? "没读到旧档位，点页头「刷新」重试" : `${ctx.f2RateTiers.length} 个旧档位，只读、已不生效`}
               explain="这些是旧版团队奖励留下的档位和参数，现在的结算不再读它们；这页只读，不能改。">
               <span id="royalty-history" />
               <F2Legacy ctx={ctx} />
@@ -212,7 +219,7 @@ export function F2Page({ ctx, coverage }: { ctx: FViewCtx; coverage?: { coverage
           </div>
         </div>
       </div></div>
-      {activeConfirm && <F2ConfirmModal key={activeConfirm.draft?.commandKey ?? activeConfirm.slot} spec={activeConfirm} ctx={ctx} coverage={coverage} toast={ctx.toast}
+      {activeConfirm && !(ctx.f2DirectPolicyDenied && activeConfirm.slot === F2_POLICY_SLOT) && <F2ConfirmModal key={activeConfirm.draft?.commandKey ?? activeConfirm.slot} spec={activeConfirm} ctx={ctx} coverage={coverage} toast={ctx.toast}
         onClose={() => setConfirm(null)} onGoToDirectPolicy={() => { setConfirm(null); nav.select("friend"); }} />}
     </div>
   );

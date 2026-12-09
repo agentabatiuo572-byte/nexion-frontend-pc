@@ -166,8 +166,9 @@ export interface FViewCtx {
   /** 九级好友购买奖励一级、二级比例里的最低和最高，百分数字符串（"4"、"5.5"）；读 F1 等级总览或 v-ranks。按等级但读不到时传 null，页面写「—」。 */
   f2RankPurchaseRange: { l1: { min: string; max: string }; l2: { min: string; max: string } } | null;
   f2RankRangeError: string | null;
+  f2RankRangeReadAt: number | null;
   f2RankRangeLoading: boolean;
-  refreshF2RankRange: () => Promise<void>;
+  refreshF2RankRange: () => Promise<{ range: NonNullable<FViewCtx["f2RankPurchaseRange"]>; error: null } | { range: null; error: string } | null>;
   refreshF2DirectPolicy: () => Promise<DirectReferralPolicy | null>;
   // -- 网络版税费率(F2)· 读 + 配置写入 --
   f2Metrics: F2Metric[];
@@ -176,15 +177,21 @@ export interface FViewCtx {
   f2SevenLayerRevision: number | null;
   f2DirectPolicyLoading: boolean;
   f2DirectPolicyError: string | null;
-  updateF2DirectPolicy: (policy: DirectReferralUpdate, reason: string) => Promise<void>;
+  f2DirectPolicyDenied: boolean;
+  f2DirectPolicyReadAt: number | null;
+  updateF2DirectPolicy: (policy: DirectReferralUpdate, reason: string, confirmedAmplifies: boolean) => Promise<DirectReferralPolicy | void>;
   f2ActivationPending: A2OperationRow | null;
   /** 首次配置的待审批单（自己的或队列里别人的），F2 首次配置区域显示谁提的、什么时候、七层各是多少。 */
   f2BootstrapPending: A2OperationRow | null;
   f2ActivationPendingLoading: boolean;
   f2ActivationPendingError: string | null;
+  f2ApprovalDenied: boolean;
+  f2ApprovalStaleAt: number | null;
+  refreshF2Approval: () => Promise<void>;
   f2ActivationAttempt: F2Recovery | null;
   f2Proposals: F2Recovery[];
   f2ReadEpoch: number;
+  f2KeepReadData: boolean;
   f2PendingFor: (key: string) => string | null;
   f2WriteBlocked: (slot: string) => string | undefined;
   f2ProposalRecord: (slot: string) => F2Recovery | undefined;
@@ -206,6 +213,7 @@ export interface FViewCtx {
   f2RatesReadAt: number | null;
   refreshF2Rates: () => Promise<F2RatesOverview | null>;
   refreshF2: () => Promise<DirectReferralPolicy | null>;
+  refreshF2Page: () => Promise<DirectReferralPolicy | null>;
   updateF2Config: (key: string, value: string, reason: string, confirmedRates?: readonly F2UnilevelRate[]) => Promise<void>;
   updateFConfigBatch: (sourceDomain: "F2" | "F3" | "F4", changes: Array<{ key: string; value: string }>, reason: string, snapshot?: F3ConfirmationSnapshot) => Promise<void>;
   // -- 双轨结算引擎(F3)· 读 + 配置写入 --

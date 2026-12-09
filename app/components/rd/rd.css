@@ -817,7 +817,8 @@ body:has(.rd-drawer[data-state="open"]:not([data-wide])) .rd-toast-host { left: 
 .rd-block-loading { display: flex; flex-direction: column; gap: 12px; padding: 8px 0; }
 .rd-inline-retry { padding: 0; border: 0; background: none; color: var(--rd-text); font: inherit; text-decoration: underline; text-decoration-color: var(--rd-text-3); text-underline-offset: 3px; cursor: pointer; }
 .rd-inline-retry:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-.rd-inline-retry:is(:disabled, [aria-disabled="true"]) { color: var(--rd-text-disabled); cursor: progress; }
+.rd-inline-retry:is(:disabled, [aria-disabled="true"]) { color: var(--rd-text-2); text-decoration: none; cursor: progress; }
+.rd-inline-retry[aria-disabled="true"]:not([aria-busy="true"]) { cursor: not-allowed; }
 
 /* ── 要处理的事 ── */
 .rd-todo { margin: 0; padding: 0; list-style: none; }

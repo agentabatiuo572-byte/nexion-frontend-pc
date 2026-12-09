@@ -18,7 +18,8 @@
 }
 .d-gtab-hit { position: absolute; inset: 0; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: pointer; }
 .d-gtab-hit:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
-.d-gtab:has(> .d-gtab-hit) > :not(.d-gtab-hit) { position: relative; pointer-events: none; }
+.d-gtab-v[data-retry-landing]:focus-visible, .d-gtab[data-retry-landing]:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: -2px; }
+.d-gtab:has(> .d-gtab-hit) > :not(.d-gtab-hit):not(.rd-sr-only) { position: relative; pointer-events: none; }
 .d-gtab:has(> .d-gtab-hit) :is(.rd-explain, a, button:not(.d-gtab-hit)) { pointer-events: auto; }
 @media (hover: hover) and (pointer: fine) { .d-gtab[data-interactive]:not([data-selected]):hover { background: var(--rd-surface-subtle); } }
 .d-gtab[data-selected] { background: var(--rd-sel-bg); }
