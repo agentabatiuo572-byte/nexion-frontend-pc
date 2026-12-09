@@ -257,8 +257,8 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 /* 右对齐的「累计充值 / 提现」后面紧跟左对齐的「最近登录」：两列之间至少 12px（层级表修订第 6 条），满列没有余宽时也一样。 */
 .rd-table.c1-list > * > tr > :is(th, td).c1-col-login { padding-left: 7px; }
 
-/* C1 顶部「当前在线」全站存量条：物理分域于下方筛选列表，纯用 --rd-* 令牌。 */
-.c1-presence-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-4); padding: 10px var(--rd-panel-pad-x); }
+/* C1 顶部「当前在线」全站存量条：物理分域于下方筛选列表，纯用 --rd-* 令牌；加载、正常、失败三态同高不跳版。 */
+.c1-presence-bar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--rd-space-2) var(--rd-space-4); min-height: 44px; padding: 10px var(--rd-panel-pad-x); }
 .c1-presence-main { display: flex; align-items: center; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; }
 .c1-presence-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; background: var(--rd-emerald-bar); }
 .c1-presence-dot:is([data-zero], [data-muted]) { background: var(--rd-ink-zero); }
@@ -277,27 +277,40 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 .c1-presence-meta { display: inline-flex; align-items: center; gap: var(--rd-space-2); margin-left: auto; flex: none; }
 .c1-presence-updated { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .c1-presence-error { min-width: 0; }
+.c1-presence-error .rd-block-state,
+.c1-presence-error .rd-block-state[data-state="error"]:not([data-compact]) { flex-direction: row; align-items: center; min-height: 44px; padding: 8px var(--rd-panel-pad-x); gap: 8px 12px; text-align: left; }
+.c1-presence-error .rd-block-state[data-state="loading"] { border-radius: var(--rd-r-panel); background: var(--rd-surface); box-shadow: inset 0 0 0 1px var(--rd-line), var(--rd-shadow-card); }
+.c1-presence-error .rd-block-state[data-state="error"]:not([data-compact]) > .rd-block-state-icon { margin-top: 0; }
+.c1-presence-error .rd-block-state > .rd-block-state-body,
+.c1-presence-error .rd-block-state[data-state="error"]:not([data-compact]) > .rd-block-state-body { flex: 1 1 0; flex-direction: row; flex-wrap: wrap; align-items: baseline; gap: 2px var(--rd-space-2); min-width: 0; }
+.c1-presence-error .rd-block-state-title { flex: none; white-space: nowrap; }
+.c1-presence-error .rd-block-state[data-state="error"] .rd-block-state-detail { max-width: none; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
 
-/* C1「在线 · 最近登录」格：第一行在线与设备（状态与相对时间固定不截、长机型末尾省略、悬停全文），第二行最近登录时间与 IP（ST-04 严格两行）。 */
-.c1-login-presence { max-width: 320px; }
-.rd-table.c1-list[data-tight] td.c1-col-login > .c1-login-presence { max-width: 204px; }
+/* C1「在线 · 最近登录」格：端、状态、时间与第二行最近登录时间/IP 永不截断；仅长机型末尾省略，悬停和键盘聚焦看全文（ST-03、ST-04、ST-75）。 */
+.rd-table.c1-list :is(th, td).c1-col-login[data-presence] { min-width: 276px; }
+.c1-login-presence { display: flex; width: 100%; min-width: 264px; }
+@container cdom (min-width: 1121px) and (max-width: 1359px) {
+  .rd-table.c1-list[data-tight] td.c1-col-login[data-presence] > .c1-login-presence { max-width: 368px; }
+}
 @container cdom (max-width: 1120px) {
-  .c1-login-presence,
-  .rd-table.c1-list[data-tight] td.c1-col-login > .c1-login-presence { max-width: 132px; }
+  .rd-table.c1-list[data-tight] td.c1-col-login[data-presence] > .c1-login-presence { max-width: 420px; }
   .rd-table.c1-list[data-tight] td.c1-col-inviter { max-width: 102px; }
 }
-.c1-presence-line { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.rd-table.c1-list td.c1-col-login .rd-cell,
+.rd-table.c1-list[data-tight] td.c1-col-login .rd-cell { max-width: none; width: 100%; }
+.c1-presence-line { display: flex; align-items: center; gap: 4px; width: 100%; max-width: 100%; min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .c1-presence-cell-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--rd-emerald-bar); }
 .c1-presence-online { flex: none; color: var(--rd-emerald); font-weight: 500; }
 .c1-presence-state { flex: none; color: var(--rd-ink); }
 .c1-presence-offline { flex: none; color: var(--rd-ink-2); }
+.c1-presence-client { flex: none; white-space: nowrap; }
 .c1-presence-ago { flex: none; white-space: nowrap; }
-.c1-presence-tail { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c1-presence-model { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .c1-presence-device { color: var(--rd-ink); }
 .c1-presence-weak { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
-.c1-login-sub { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; min-width: 0; }
+.c1-login-sub { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; min-width: 0; white-space: nowrap; }
 .c1-login-at { flex: none; }
-.c1-login-ip { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c1-login-ip { flex: none; white-space: nowrap; }
 .c1-login-sep { color: var(--rd-ink-3); }
 .rd-tag.c1-bot-tag[data-filled] { height: 20px; line-height: 20px; padding-inline: 6px; font-size: var(--rd-text-axis); font-weight: 500; color: var(--rd-ink-2); }
 tr:hover .rd-tag.c1-bot-tag[data-filled] { background: var(--rd-control); }
@@ -357,14 +370,20 @@ tr:hover .rd-tag.c1-bot-tag[data-filled] { background: var(--rd-control); }
 /* 筛选条收进表格面板（M-01）：左右与表格边线对齐，第二行条件标签和提示不套色阶底。 */
 .c1-list-panel > .rd-filter { margin: 0 var(--rd-panel-pad-x) 10px; gap: 8px; }
 .c1-list-panel > .rd-filter > .rd-filter-row + .rd-filter-row { padding: 0; background: transparent; border-radius: 0; }
+.c1-list-panel .rd-check-item:has(.rd-check:disabled) > label { color: var(--rd-ink-3); cursor: not-allowed; }
+/* C1 表格横滚时键盘焦点避开两侧固定列（首列用户 190px + 8px、操作列 131px + 8px；ST-03、DT-11）。 */
+.c1-list-panel > .rd-table-scroll { scroll-padding-inline: 198px 139px; }
 
-/* 分组表头（M-01）：组间空列跟 --tbl-gap 同步，不参与 useEvenGaps 计数。 */
+/* 分组表头（M-01）：组间空列跟 --tbl-gap 同步，不参与 useEvenGaps 计数；首列与操作列上方同步固定，避免横滚时分组标签压到固定列上。 */
 .rd-table.c1-list thead tr.c1-grp-row th { padding-top: 6px; padding-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--rd-ink-3); border-bottom: 0; }
 .rd-table.c1-list thead tr.c1-grp-row th.c1-grp-gap { width: var(--tbl-gap, 0px); min-width: var(--tbl-gap, 0px); padding: 0 !important; }
 .rd-table.c1-list thead tr.c1-grp-row th.c1-grp-empty { padding: 0; }
 .rd-table.c1-list thead tr.c1-grp-row th[data-g] { position: relative; }
-.rd-table.c1-list thead tr.c1-grp-row th[data-g]::after { content: ""; position: absolute; left: 5px; right: 5px; bottom: 0; height: 2px; border-radius: 2px; background: var(--rd-border); }
-.rd-table.c1-list thead tr.c1-grp-row th[data-g]:first-child::after { left: var(--rd-panel-pad-x); }
+.rd-table.c1-list thead tr.c1-grp-row th[data-sticky="start"] { position: sticky; left: 0; z-index: 2; background: var(--rd-panel); }
+.rd-table.c1-list thead tr.c1-grp-row th[data-sticky="end"] { position: sticky; right: 0; z-index: 2; background: var(--rd-panel); }
+.rd-table.c1-list thead tr.c1-grp-row th[data-g][data-sticky="start"]::before { content: ""; position: absolute; left: var(--rd-panel-pad-x); right: 0; bottom: 0; height: 2px; border-radius: 2px 0 0 2px; background: var(--rd-border); }
+.rd-table.c1-list thead tr.c1-grp-row th[data-g]:not([data-sticky])::after { content: ""; position: absolute; left: 5px; right: 5px; bottom: 0; height: 2px; border-radius: 2px; background: var(--rd-border); }
+.rd-table.c1-list thead tr.c1-grp-row th[data-g][data-g-cont]::after { left: 0; border-radius: 0 2px 2px 0; }
 .rd-table.c1-list thead tr.c1-grp-row th[data-g="finance"]::after { background: var(--rd-border-strong); }
 
 /* 邀请人文字格（M-04）：两行显示昵称和编码，长昵称省略、编码不截。 */

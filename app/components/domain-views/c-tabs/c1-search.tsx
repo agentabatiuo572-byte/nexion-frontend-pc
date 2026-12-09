@@ -85,9 +85,9 @@ const EMPTY_FILTERS = Object.fromEntries(FILTER_KEYS.map((key) => [key, ""])) as
 const AMOUNT_PAIRS = [["depositMin", "depositMax", "累计充值"], ["usdtMin", "usdtMax", "USDT 余额"], ["nexMin", "nexMax", "UVT 余额"]] as const;
 const PRESENCE_FILTERS: Record<UserPresenceFilter, string> = {
   ONLINE: "在线",
-  ONLINE_IOS: "在线·iOS",
-  ONLINE_ANDROID: "在线·Android",
-  ONLINE_H5: "在线·H5",
+  ONLINE_IOS: "在线 · iOS",
+  ONLINE_ANDROID: "在线 · Android",
+  ONLINE_H5: "在线 · H5",
   OFFLINE: "离线",
 };
 const INITIAL_PRESENCE_SUMMARY: PresenceSummaryState = { status: "loading" };
@@ -225,7 +225,7 @@ function exportQueryOf(applied: Applied, presence: UserPresenceFilter | undefine
   };
 }
 
-const EXPORT_COUNT_FAILED = "导出条数加载失败，暂不能导出";
+const EXPORT_COUNT_FAILED = "导出人数加载失败，暂不能导出";
 
 /** 导出回执文案：后端返回实际人数（X-Export-Row-Count，含 0）时写人数；旧版后端没有这个头时只写文件名，不猜人数（PRD）。 */
 export function exportReceiptText(fileName: string, rowCount?: number | null): string {
@@ -444,6 +444,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 带在线条件进页时，先辨认旧后端。已知接口读取失败仍允许按在线条件查名单。
   const presenceWaiting = !!selectedPresence && presenceSummaryState.status === "loading";
   const activePresence = presenceSupported && !presenceWaiting ? selectedPresence : undefined;
+  const includeRobots = applied.includeRobots && !activePresence;
   const appliedQuery = exportQueryOf(applied, activePresence);
   const [exportCount, setExportCount] = useState<{ key: string; total: number } | null>(null);
   // 导出用的真人计数没读到时，只重读这个计数（ST-35）；重读中仍显示原因和转圈。
@@ -539,8 +540,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         ? { status: "ready", summary: result.summary }
         : { status: "unsupported" };
       setPresenceRead({ scope, state, reading: false });
-    }, () => {
-      if (!controller.signal.aborted) setPresenceRead({ scope, state: { status: "failed" }, reading: false });
+    }, (error) => {
+      if (controller.signal.aborted) return;
+      const detail = displayAdminReadError(error);
+      setPresenceRead(current => ({
+        scope,
+        state: current?.scope === scope && current.state.status === "unsupported"
+          ? current.state
+          : { status: "failed", detail },
+        reading: false,
+      }));
     });
     return () => controller.abort();
   }, [canRead, scope, queryKey, presenceReload]);
@@ -565,7 +574,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }
     setListLoading(true);
     setListError("");
-    void fetchUserProfilesPage({ ...appliedQuery, ...(applied.includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }).then((data) => {
+    void fetchUserProfilesPage({ ...appliedQuery, ...(includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }).then((data) => {
       if (requestId !== listRequest.current) return;
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
@@ -589,7 +598,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 含机器人时，导出范围仍永远不含机器人（PRD §6.5、OP-116、OP-119）：用同一已应用条件另取不含机器人的权威总数。
   useEffect(() => {
     const requestId = ++exportCountRequest.current;
-    if (!canRead || !canExport || !applied.includeRobots || lostAppliedPhone || requiresQuery || presenceWaiting) {
+    if (!canRead || !canExport || !includeRobots || lostAppliedPhone || requiresQuery || presenceWaiting) {
       setExportCount(null);
       setExportCountError("");
       setExportCountLoading(false);
@@ -613,7 +622,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     });
     // exportCountKey 已含 appliedQuery 全部字段。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, canExport, applied.includeRobots, exportCountKey, listReload, exportCountReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
+  }, [canRead, canExport, includeRobots, exportCountKey, listReload, exportCountReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
 
   useEffect(() => {
     const requestId = ++overviewRequest.current;
@@ -709,7 +718,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setPage(1);
   };
 
-  const includeRobots = applied.includeRobots;
   const setIncludeRobots = (next: boolean) => {
     setProblem(null);
     setApplied((current) => (current.includeRobots === next ? current : { ...current, includeRobots: next }));
@@ -981,7 +989,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
   const visibleFilterKeys = presenceSupported ? FILTER_KEYS : FILTER_KEYS.filter((key) => key !== "presence");
-  const hasConditions = applied.seg !== "all" || applied.keyword !== "" || applied.includeRobots || visibleFilterKeys.some((key) => applied.filters[key] !== "");
+  const hasConditions = applied.seg !== "all" || applied.keyword !== "" || includeRobots || visibleFilterKeys.some((key) => applied.filters[key] !== "");
   const filtersChanged = riskTouched || visibleFilterKeys.some((key) => draftFilters[key] !== applied.filters[key]);
   const draftChanged = filtersChanged || (problem?.keyword === true && draftKeyword.trim() !== applied.keyword);
   const invalid = (key: FilterKey) => problem?.fields.includes(key) || undefined;
@@ -1275,7 +1283,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       state={canRead ? presenceSummaryState : { status: "unsupported" }}
       refreshing={presenceReading || (listLoading && !!shown)}
       retrying={presenceReading}
-      onRefresh={refresh}
       onRetry={() => setPresenceReload((value) => value + 1)}
     />
 
@@ -1291,7 +1298,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       actions={<ColumnPicker columns={pickerColumns} />}>
       {/* 筛选条放进表格面板，作为第 2 层浅色色阶舱（M-01）。 */}
       <FilterBar
-        scope={<FilterField><Check label="含机器人" checked={includeRobots} onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>}
+        scope={<FilterField><Check label={activePresence ? <span title="选了在线状态时，结果不含机器人">含机器人</span> : "含机器人"} checked={applied.includeRobots} disabled={!!activePresence}
+          title={activePresence ? "选了在线状态时，结果不含机器人" : undefined}
+          onChange={(event) => setIncludeRobots(event.target.checked)} /></FilterField>}
         onSubmit={submitFilters}
         querying={listLoading}
         onClear={clearAll}
@@ -1377,11 +1386,20 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} data-page-module-loading={listLoading || overviewLoading ? "" : undefined} density="compact" className="c1-list">
         <thead>
           <tr className="c1-grp-row">
-            {tableGroups.flatMap((group, index) => [
-              ...(index > 0 ? [<th key={`ggap-${group.key}`} className="c1-grp-gap" aria-hidden />] : []),
-              <th key={`grp-${group.key}`} colSpan={group.cols * 2 - 1} data-g={group.key} scope="colgroup">{group.label}</th>,
-            ])}
-            {showActionColumn && <><th className="c1-grp-gap" aria-hidden /><th className="c1-grp-empty" aria-hidden /></>}
+            {tableGroups.flatMap((group, index) => {
+              if (index === 0) {
+                const restSpan = (group.cols - 1) * 2;
+                return [
+                  <th key={`grp-${group.key}-pin`} data-g={group.key} data-sticky="start" scope="colgroup">{group.label}</th>,
+                  ...(restSpan > 0 ? [<th key={`grp-${group.key}-rest`} colSpan={restSpan} data-g={group.key} data-g-cont="" aria-hidden />] : []),
+                ];
+              }
+              return [
+                <th key={`ggap-${group.key}`} className="c1-grp-gap" aria-hidden />,
+                <th key={`grp-${group.key}`} colSpan={group.cols * 2 - 1} data-g={group.key} scope="colgroup">{group.label}</th>,
+              ];
+            })}
+            {showActionColumn && <><th className="c1-grp-gap" aria-hidden /><th className="c1-grp-empty" data-sticky="end" aria-hidden /></>}
           </tr>
           <tr>{gapped("th", [
             <Th key="user" sticky="start" className="c1-col-user">用户</Th>,
@@ -1396,6 +1414,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               <Th
                 key="login"
                 className="c1-col-login"
+                data-presence={presenceSupported ? "" : undefined}
                 title={presenceSupported
                   ? (showIp ? "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间和 IP。" : "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间。")
                   : (showIp ? "最近一次登录的时间和 IP。" : "最近一次登录的时间。")}
@@ -1462,7 +1481,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                   onOpen={() => setFundsUser({ userKey: userNo, name: nickname, userNo })} /></Td>,
                 totalsVisible && <Td key="totals" align="right"><TotalsCell funds={funds} /></Td>,
                 loginVisible && (
-                  <Td key="login" className="c1-col-login">
+                  <Td key="login" className="c1-col-login" data-presence={presenceSupported ? "" : undefined}>
                     <LoginCell
                       at={row.lastLoginAt}
                       ip={row.lastLoginIp}
@@ -1559,16 +1578,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           <Facts>
             {dialog.mode === "new" && dialog.total > EXPORT_MAX_ROWS ? <>
               {/* 最大的数写这次实际导出多少（VS-102），符合条件的人数放下一行。 */}
-              <Fact k="导出条数" lead unit="条">{countText(EXPORT_MAX_ROWS)}</Fact>
-              <Fact k="符合条件">{countText(dialog.total)} 条</Fact>
+              <Fact k="导出人数" lead unit="人">{countText(EXPORT_MAX_ROWS)}</Fact>
+              <Fact k="符合条件">{countText(dialog.total)} 人</Fact>
               <Fact k="导出上限" tone="warn">超过上限，只导出最新注册的，其余请缩小范围</Fact>
             </> : dialog.mode === "new" ? <>
-              <Fact k="名单条数" lead unit="条">{countText(dialog.total)}</Fact>
-              {/* 每次导出都写行数上限（TX-18），不只在超出时写。 */}
-              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条，超过只导出最新注册的</Fact>
+              <Fact k="名单人数" lead unit="人">{countText(dialog.total)}</Fact>
+              {/* 每次导出都写人数上限（TX-18），不只在超出时写。 */}
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 人，超过只导出最新注册的</Fact>
             </> : pending && <>
               <Fact k="发起时间">{businessStamp(pending.createdAt)}（{businessZone().label}）</Fact>
-              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 条</Fact>
+              <Fact k="导出上限">最多 {countText(EXPORT_MAX_ROWS)} 人</Fact>
             </>}
             {(() => {
               const query = dialog.mode === "new" ? dialog.query : pending?.query ?? {};
