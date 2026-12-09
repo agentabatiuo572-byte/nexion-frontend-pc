@@ -419,14 +419,15 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
   const cellCount = shown.length + (rest.length > 0 ? 1 : 0);
   const oneRow = cellCount >= 1 && cellCount <= 3;
   // 还在读时件数不全：不写件数、不放大，只按已到的格子排；一格都没到时卡体写加载中（ST-30/40）。
-  const few = oneRow && besideBrief && !countUnknown && !loading && count > 0;
+  // 有来源读失败时总件数依赖缺失来源，写「—」（ST-40）。
+  const few = oneRow && besideBrief && !countUnknown && !loading && failures === 0 && count > 0;
   return (
     <section className="hm-pn hm-pend" data-few={few ? "" : undefined} aria-label="待处理" aria-busy={loading || undefined}>
       <div className="hm-pend-hd">
         <span className="hm-c-t"><i className="hm-adot" aria-hidden /><h2>待处理</h2>
           {countUnknown ? <span className="hm-cnt" data-unknown="">件数未知</span>
             : loading ? cellCount > 0 && <span className="hm-pend-loading" role="status">正在加载…</span>
-              : !few && <span className="hm-cnt">{fmtNum(count)} 件</span>}
+              : !few && (failures > 0 ? <span className="hm-cnt" data-unknown="">— 件</span> : <span className="hm-cnt">{fmtNum(count)} 件</span>)}
         </span>
         {failures > 0 && !countUnknown && <span className="hm-pend-warn">部分来源加载失败，数量可能不全</span>}
         {fund}
@@ -464,8 +465,11 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
             <div className="hm-rest">
               {restCount > 0 && <span>其余 {restCount} 项待处理</span>}
               {rest.map((row) => isFailure(row)
-                ? <span key={row.key} className="hm-rest-fail">{row.name}加载失败 · {restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
-                : row.href ? <Link key={row.key} href={row.href} prefetch={false} title={row.title}><span>{row.title}</span><ChevronRight size={13} aria-hidden /></Link> : <b key={row.key} title={row.title}>{row.title}</b>)}
+                ? <span key={row.key} className="hm-rest-i" role="alert"><b>{row.name}加载失败</b><span className="hm-rest-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span></span>
+                : <span key={row.key} className="hm-rest-i">
+                  {row.href ? <Link href={row.href} prefetch={false}><span>{row.title}</span><ChevronRight size={13} aria-hidden /></Link> : <b>{row.title}</b>}
+                  {row.sub && <span className="hm-rest-s">{row.sub}</span>}
+                </span>)}
             </div>
           )}
         </div>
@@ -660,7 +664,7 @@ export function HomeYesterdayCard({ report, issue, href, error, loading, onRetry
               <span className="hm-camp-track" aria-hidden>{activity.day > 0 && <i data-seg-value={activity.day} style={{ width: `${(Math.min(activity.day, activity.days) / activity.days * 100).toFixed(2)}%` }} />}</span>
               <span className="hm-camp-day">第 {activity.day}/{activity.days} 天</span>
             </span>
-            <span className="hm-camp-day">{activity.from} 到 {activity.to}</span>
+            <span className="hm-camp-day"><span>{activity.from}</span> 到 <span>{activity.to}</span></span>
           </span>
         ) : <span className="hm-camp" data-none=""><span className="hm-camp-name"><i className="hm-camp-dot" aria-hidden /><span>昨天没有进行中的活动</span></span></span>}
       </div>

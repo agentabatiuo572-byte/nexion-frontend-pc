@@ -24,7 +24,7 @@ export const HOME_FIXTURES = {
         "items": [
           {
             "title": "待审批操作 3 条",
-            "sub": "最早一条：停用账号 · 请在审批详情核对",
+            "sub": "最早一条：停用账号 · ops_wang",
             "owner": "其他",
             "href": "/platform/audit"
           },
@@ -42,7 +42,7 @@ export const HOME_FIXTURES = {
             "title": "出错重试中 6 台",
             "owner": "设备",
             "href": "/devices/ops?simState=ERROR",
-            "sub": "系统每 30 秒自动重试，持续出错看设备详情"
+            "sub": "持续出错看设备详情"
           },
           {
             "title": "旧任务未结清 5 台",
@@ -300,7 +300,7 @@ export const HOME_FIXTURES = {
         "items": [
           {
             "title": "待审批操作 1 条",
-            "sub": "编辑商品 · UVELBox S100 · 日产 UVT 2.5（原 10）",
+            "sub": "编辑商品 · UVELBox S100",
             "owner": "其他",
             "href": "/platform/audit"
           },
@@ -551,7 +551,7 @@ export const HOME_FIXTURES = {
         "items": [
           {
             "title": "待审批操作 3 条",
-            "sub": "最早一条：停用账号 · 请在审批详情核对",
+            "sub": "最早一条：停用账号 · ops_wang",
             "owner": "其他",
             "href": "/platform/audit"
           },
@@ -569,7 +569,7 @@ export const HOME_FIXTURES = {
             "title": "出错重试中 6 台",
             "owner": "设备",
             "href": "/devices/ops?simState=ERROR",
-            "sub": "系统每 30 秒自动重试，持续出错看设备详情"
+            "sub": "持续出错看设备详情"
           },
           {
             "title": "旧任务未结清 5 台",
@@ -1092,7 +1092,7 @@ export const HOME_FIXTURES = {
           "items": [
             {
               "title": "待审批操作 3 条",
-              "sub": "最早一条：停用账号 · 请在审批详情核对",
+              "sub": "最早一条：停用账号 · ops_wang",
               "owner": "其他",
               "href": "/platform/audit"
             },
@@ -1110,7 +1110,7 @@ export const HOME_FIXTURES = {
               "title": "出错重试中 6 台",
               "owner": "设备",
               "href": "/devices/ops?simState=ERROR",
-              "sub": "系统每 30 秒自动重试，持续出错看设备详情"
+              "sub": "持续出错看设备详情"
             },
             {
               "title": "旧任务未结清 5 台",
@@ -1314,7 +1314,7 @@ Object.assign(HOME_FIXTURES.variants, {
       pending: {
         ...HOME_FIXTURES.states.zero.pending,
         items: [
-          { title: "待审批操作 1 条", sub: "编辑商品 · UVELBox S100 · 日产 UVT 2.5（原 10）", owner: "其他", href: "/platform/audit" },
+          { title: "待审批操作 1 条", sub: "编辑商品 · UVELBox S100", owner: "其他", href: "/platform/audit" },
           { title: "客服待跟进 4 位", owner: "客服", href: "/service/overview?view=todo&entry=overview" },
         ],
       },
