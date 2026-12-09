@@ -443,7 +443,7 @@ function ClusterGraph({ c }: { c: K1Cluster }) {
           const from = positions.get(edge[0]);
           const to = positions.get(edge[1]);
           if (!from || !to) return null;
-          return <line key={`${gid}-edge-${index}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={edgeColor(edge[2])} strokeWidth={1.2 + edge[3] * 3} opacity={0.8} />;
+          return <line key={`${gid}-edge-${index}`} x1={from.x} y1={from.y} x2={to.x} y2={to.y} stroke={edgeColor(edge[2])} strokeWidth={1.2 + edge[3] * 3} />;
         })}
         {Array.from({ length: total }, (_, i) => {
           const a = -Math.PI / 2 + (i * 2 * Math.PI) / total;

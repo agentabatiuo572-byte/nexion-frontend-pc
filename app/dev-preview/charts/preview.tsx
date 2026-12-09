@@ -714,7 +714,7 @@ function EdgeSpecimens() {
               label="批次执行状态分布"
               selectedKey={alertSel}
               segments={[
-                { key: "done", label: "已完成", value: 980, text: "980 批", tone: "ok", onSelect: () => setAlertSel(alertSel === "done" ? null : "done") },
+                { key: "done", label: "已完成", value: 980, text: "980 批", tone: "done", onSelect: () => setAlertSel(alertSel === "done" ? null : "done") },
                 { key: "pending", label: "待复核", value: 18, text: "18 批", tone: "warn", onSelect: () => setAlertSel(alertSel === "pending" ? null : "pending") },
                 { key: "failed", label: "已失败", value: 2, text: "2 批", tone: "danger", onSelect: () => setAlertSel(alertSel === "failed" ? null : "failed") },
                 { key: "cancel", label: "已取消", value: 0, text: "0 批", tone: "done" },
@@ -727,7 +727,7 @@ function EdgeSpecimens() {
               label="单一状态收口"
               segments={[
                 { key: "run", label: "运行中", value: 320, text: "320 台", tone: "ok" },
-                { key: "stop", label: "已停用", value: 0, text: "0 台", tone: "danger" },
+                { key: "stop", label: "已停用", value: 0, text: "0 台", tone: "done" },
               ]}
             />
           </div>

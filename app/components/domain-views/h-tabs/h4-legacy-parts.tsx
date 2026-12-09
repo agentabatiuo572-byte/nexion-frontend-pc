@@ -420,7 +420,7 @@ export function EventPreview({ names, original, onEdit, canEdit, requiresAll, op
 export type WheelTier = Record<string, any>;
 const tierSlot = (tier: WheelTier) => boolValue(tier.real) ? 1 as const : text(tier.kind, "").toLowerCase() === "coupon" ? 2 as const : wheelPointsTier(tier) || wheelLegacyNexTier(tier) ? "other" as const : 3 as const;
 
-/** 每一档的概率画成一条分段的比例条：看它能判断奖池是不是正好 100%、真钱奖占多少。 */
+/** 每一档的概率画成一条分段的比例条：看它能判断奖池是不是正好 100%、真钱奖占多少；只有一个非零项时不画满条，改写文字结论（VS-49）。 */
 export function WheelBar({ tiers, label = "每一档的中奖概率", values, quiet }: { tiers: WheelTier[]; label?: string; values?: Record<string, number>; quiet?: boolean }) {
   const prob = (tier: WheelTier) => values?.[text(tier.tier)] ?? numericValue(tier.prob);
   const total = tiers.reduce((sum, tier) => sum + prob(tier), 0);
@@ -429,8 +429,10 @@ export function WheelBar({ tiers, label = "每一档的中奖概率", values, qu
     ...tiers.map((tier) => ({ key: text(tier.tier), label: text(tier.tier), value: prob(tier), slot: tierSlot(tier), text: `${text(tier.tier)} ${percentText(prob(tier))}%` })),
     ...(gap > 0 ? [{ key: "__gap", label: "空缺", value: gap, tone: "warn" as const, text: `还差 ${percentText(gap)}%` }] : []),
   ];
+  const positive = segments.filter((segment) => segment.value > 0);
   return <div className="h4l-wheelbar">
     {total > 100.0001 ? <p className="rd-gfx-note" data-kind="problem">超过 100%，没有画图</p>
+      : positive.length === 1 ? <p className="rd-dist-sole">全部为{positive[0].label}</p>
       : <SegmentBar label={label} quiet={quiet} segments={segments} legend={false} />}
   </div>;
 }

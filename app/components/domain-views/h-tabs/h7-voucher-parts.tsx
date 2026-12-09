@@ -6,7 +6,7 @@
  */
 import { useState, type ReactNode } from "react";
 import { CalendarClock, CheckCircle2, CircleHelp, Clock3, Dices, Hourglass, PauseCircle, TriangleAlert } from "lucide-react";
-import { Button, Explain, Fact, Facts, Fold, ListTime, Notice, SegmentBar, StatusTag } from "@/app/components/rd";
+import { Button, ChartLegend, Explain, Fact, Facts, Fold, ListTime, Notice, SegmentBar, StatusTag } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 
 import type { H7PendingApproval, H7Voucher } from "@/lib/admin/h-client";
@@ -125,9 +125,15 @@ export function VoucherFace({ v, size = "card" }: { v: Pick<H7Voucher, "type" | 
   );
 }
 
-/** 使用情况：已发出的张数按已使用、未使用、已作废分成三段，分母是已发出。 */
+/** 使用情况：已发出的张数按已使用、未使用、已作废分成三段，分母是已发出；只有一个非零类时不画满条，改写文字结论（VS-49）。 */
 export function UsageBar({ v }: { v: H7Voucher }) {
   const sum = v.availableCount + v.redeemedCount + v.revokedCount;
+  const segments = [
+    { key: "used", label: "已使用", value: v.redeemedCount, slot: 2 as const, text: `已使用 ${countText(v.redeemedCount)}` },
+    { key: "available", label: "未使用", value: v.availableCount, slot: 1 as const, text: `未使用 ${countText(v.availableCount)}` },
+    { key: "revoked", label: "已作废", value: v.revokedCount, slot: "other" as const, text: `已作废 ${countText(v.revokedCount)}` },
+  ];
+  const positive = segments.filter((segment) => segment.value > 0);
   return (
     <div className="h7-usage">
       <div className="h7-usage-head">
@@ -138,11 +144,14 @@ export function UsageBar({ v }: { v: H7Voucher }) {
         ? <p className="h7-usage-empty">还没有发出</p>
         : sum !== v.issuedCount
           ? <p className="h7-usage-empty">三项合计和已发出对不上，不画比例；请刷新后再看</p>
-          : <SegmentBar label="已发出的券" quiet segments={[
-            { key: "used", label: "已使用", value: v.redeemedCount, slot: 2, text: `已使用 ${countText(v.redeemedCount)}` },
-            { key: "available", label: "未使用", value: v.availableCount, slot: 1, text: `未使用 ${countText(v.availableCount)}` },
-            { key: "revoked", label: "已作废", value: v.revokedCount, slot: "other", text: `已作废 ${countText(v.revokedCount)}` },
-          ]} />}
+          : positive.length === 1
+            ? (
+              <div className="rd-segbar-wrap">
+                <p className="rd-dist-sole">全部为{positive[0].label}</p>
+                <ChartLegend items={segments.map((segment) => ({ key: segment.key, slot: segment.slot, label: segment.text }))} />
+              </div>
+            )
+            : <SegmentBar label="已发出的券" quiet segments={segments} />}
     </div>
   );
 }

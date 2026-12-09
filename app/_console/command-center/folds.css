@@ -514,14 +514,11 @@
   --rd-hue: var(--rd-ink-3);
 }
 
-.fc-bl[data-tone="money"] .fc-bt i { --rd-hue: var(--rd-domain-money-tile); }
-[data-theme="dark"] .fc-bl[data-tone="money"] .fc-bt i,
-:root:not([data-theme="light"]) .fc-bl[data-tone="money"] .fc-bt i { --rd-hue: var(--rd-domain-money-tile-ink); }
+/* 排序条按 VS-12/41/42/49 用角色图表槽位或状态色，不用导航域色：应付款角色二青，人数角色三紫（深色末端保 100% 守 ≥3:1），入金绿/提现红保留状态色 */
+.fc-bl[data-tone="money"] .fc-bt i { --rd-hue: var(--rd-chart-2); }
 .fc-bl[data-tone="in"] .fc-bt i    { --rd-hue: var(--rd-emerald-bar); }
 .fc-bl[data-tone="out"] .fc-bt i   { --rd-hue: var(--rd-rose-bar); }
-.fc-bl[data-tone="users"] .fc-bt i { --rd-hue: var(--rd-domain-users-tile); }
-[data-theme="dark"] .fc-bl[data-tone="users"] .fc-bt i,
-:root:not([data-theme="light"]) .fc-bl[data-tone="users"] .fc-bt i { --rd-hue: var(--rd-domain-users-tile-ink); }
+.fc-bl[data-tone="users"] .fc-bt i { --rd-hue: var(--rd-chart-3); --rd-soft-to: var(--rd-soft-to-chart-3); }
 
 @container (min-width: 560px) {
   .fc-bl[data-two] {

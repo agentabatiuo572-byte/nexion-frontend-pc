@@ -1786,10 +1786,10 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
             probabilityOk ? "" : `概率合计 ${percentText(probabilitySum)}%，要在「调整概率」里补到 100%。`].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
         </Notice>}
         {wheelDailyUsageError && <Notice tone="warn" title="今日用量加载失败" action={<Button size="sm" onClick={() => void reloadWheelUsage()}>重试</Button>}>{wheelDailyUsageError} 已用次数和今天已发先显示「—」，不是 0；奖池其他内容照常。</Notice>}
-        <div className="h4l-wheel-figure">
+        {tiers.length > 0 && <div className="h4l-wheel-figure">
           <WheelBar tiers={tiers} />
           <div className="h4l-wheel-foot"><WheelLegend /><span className="h4l-sum" data-tone={probabilityOk ? undefined : "danger"}>合计 <b className="h4-num">{percentText(probabilitySum)}%</b>{probabilityOk ? "" : " · 不等于 100%"}</span></div>
-        </div>
+        </div>}
         <div id="h4l-tiers">
           {tiers.length === 0 ? <BlockState state="empty" title="奖池里还没有奖项" detail="点「新建奖项」添加；至少 2 档才能抽。" /> : <Table label="转盘奖项">
             <thead><tr><Th>奖项</Th><Th>奖品</Th><Th className="h4l-kind-col">类型</Th><Th align="right">每次发放</Th><Th align="right">概率</Th><Th align="right" className="h4l-per1k">每 1000 次约中</Th><Th align="right">今天已用 / 库存<Explain label="今天已用怎么算" content={<><p>每档今天实际发出的次数，改发的安慰奖算在安慰奖那一档。库存用完的档改发 UVT 安慰奖。已移出奖池的奖项今天抽到的次数列在表下方。</p><p>{USAGE_DAY}</p></>} /></Th>{canWheelWrite && <Th sticky="end">操作</Th>}</tr></thead>

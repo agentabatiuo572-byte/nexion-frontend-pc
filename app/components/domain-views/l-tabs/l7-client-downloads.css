@@ -512,11 +512,9 @@
 }
 
 .l7-gl {
-  stroke: var(--rd-border-strong);
+  stroke: var(--rd-chart-grid);
   stroke-width: 1;
-  stroke-dasharray: 2 4;
   vector-effect: non-scaling-stroke;
-  opacity: 0.9;
 }
 
 .l7-bl {

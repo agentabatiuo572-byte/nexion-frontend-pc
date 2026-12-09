@@ -138,8 +138,8 @@ const STATE_NAME: Record<string, string> = {
   refunded: "已退款",
 };
 const OPEN_STATES = ["pending_lock", "active", "mature_unclaimed"];
-const DIST_TONE: Record<string, "role-other" | "progress" | "role-3" | "done" | "role-2"> = {
-  pending_lock: "role-other", active: "progress", mature_unclaimed: "role-3", claimed: "done", early_withdrawn: "role-2",
+const DIST_TONE: Record<string, "role-other" | "progress" | "role-3" | "done"> = {
+  pending_lock: "role-other", active: "progress", mature_unclaimed: "role-3", claimed: "done", early_withdrawn: "done",
 };
 
 function messageOf(error: unknown) {
