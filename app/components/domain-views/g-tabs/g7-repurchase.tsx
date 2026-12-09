@@ -988,7 +988,7 @@ function G7RepurchasePage() {
     const positiveStatuses = statusRows.filter((row) => row.count > 0);
     const shouldTryFold = positiveStatuses.length >= 4;
     // 取前三先保留未结束状态（OPEN_STATES 中有值的），不够三类再按单数补已结束的；
-    // 折叠后「其他」只剩一种时不叫「其他」，直接具名展示；「其他」固定用 done 蓝灰（--rd-dev-other）。
+    // 正值状态 ≥ 4 种时按 DP-64 始终归并「其他」并提供第二层全量明细；「其他」里只有一种时写「其他：{状态名}」，固定用 done 蓝灰（--rd-dev-other）。
     const openPositive = OPEN_STATES
       .map((key) => positiveStatuses.find((row) => row.status.toLowerCase() === key))
       .filter((row): row is (typeof statusRows)[number] => Boolean(row));
@@ -996,7 +996,7 @@ function G7RepurchasePage() {
     const closedRanked = [...closedPositive].sort((a, b) => b.count - a.count);
     const keptClosedSelected = shouldTryFold ? closedRanked.slice(0, Math.max(0, 3 - openPositive.length)) : closedPositive;
     const restStatuses = shouldTryFold ? closedRanked.slice(keptClosedSelected.length) : [];
-    const statusFolded = shouldTryFold && restStatuses.length >= 2;
+    const statusFolded = shouldTryFold && restStatuses.length >= 1;
     const restKeys = new Set(statusFolded ? restStatuses.map((row) => row.status.toLowerCase()) : []);
     // 单独成段的已结束状态按固定状态顺序排列并交替 done / role-other，不随单数排名换位或换色；
     // 折叠时末尾紧邻「其他」（done），令最后一段已结束取 role-other 避免相邻同灰（VS-46）。
@@ -1042,6 +1042,9 @@ function G7RepurchasePage() {
         const restPrincipal = restMicros.every((m): m is bigint => m !== undefined)
           ? fromMicros(restMicros.reduce((sum, m) => sum + m, BigInt(0)))
           : amount(restStatuses.reduce((sum, row) => sum + (Number(row.principalUsd) || 0), 0));
+        const otherLabel = restStatuses.length === 1
+          ? `其他：${STATE_NAME[restStatuses[0].status.toLowerCase()] ?? operatorCopyText(restStatuses[0].label)}`
+          : `其他 ${restStatuses.length} 种`;
         return [
           ...keptStatuses.map((row) => ({
             key: row.status,
@@ -1052,7 +1055,7 @@ function G7RepurchasePage() {
           })),
           {
             key: "other",
-            label: `其他 ${restStatuses.length} 种`,
+            label: otherLabel,
             value: restCount,
             text: `${fmtCount(restCount)} 单 · ${restPrincipal} USDT`,
             tone: "done" as const,

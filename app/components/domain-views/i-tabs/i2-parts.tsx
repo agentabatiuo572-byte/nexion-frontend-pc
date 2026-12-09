@@ -295,8 +295,9 @@ export interface I2DistDetailRow {
 /**
  * 事件概率只读构成视图：
  * - 只有一类为正时不画整条，只写一句结论加弱字次行，不再渲染图例；
- * - 先按全部正值类数决定要不要折叠（≥ 4 类才进入归并），正值的无数据源类（NO_SOURCE）先占一个具名位置，其余正值类再取前几名；
- * - 折叠后「其他」里只剩一类时不叫「其他」，直接写它自己的名字和槽位色；「其他」始终用 done 蓝灰（--rd-dev-other）与无数据源中性灰（--rd-soft-other）区分（VS-46）。
+ * - 按全部正值类数决定是否折叠（≥ 4 类即归并，首层最多前 3 类加「其他」并给第二层全量明细，DP-64），正值的无数据源类（NO_SOURCE）先占一个具名位置；
+ * - 「其他」里只有一类时图例写「其他：{名字} {N}%」，多类写「其他 {N} 类 {N}%」；「其他」始终用 done 蓝灰（--rd-dev-other）与无数据源中性灰（--rd-soft-other）区分（VS-46）；
+ * - 0% 的类排到图例末尾（带 data-zero 弱字与灰点），不夹在有值的类中间，保留无数据源说明。
  */
 export function buildI2DistView(items: readonly I2DistItem[]) {
   const ordered = orderDist(items).map((item) => ({
@@ -313,8 +314,9 @@ export function buildI2DistView(items: readonly I2DistItem[]) {
   const rankedSourced = [...sourcedPositive].sort((a, b) => b.pct - a.pct);
   const keptSourced = shouldTryFold ? rankedSourced.slice(0, keepSourcedCount) : sourcedPositive;
   const restSourced = shouldTryFold ? rankedSourced.slice(keepSourcedCount) : [];
-  const folded = shouldTryFold && restSourced.length >= 2;
+  const folded = shouldTryFold && restSourced.length >= 1;
   const otherColor: { tone: StateTone } = { tone: "done" };
+  const zeroItems = ordered.filter((item) => item.pct <= 0);
 
   if (positive.length === 1) {
     const only = positive[0];
@@ -338,7 +340,7 @@ export function buildI2DistView(items: readonly I2DistItem[]) {
   if (folded) {
     const restKeys = new Set(restSourced.map((item) => item.key));
     const restPct = Number(restSourced.reduce((sum, item) => sum + item.pct, 0).toFixed(6));
-    const otherLabel = `其他 ${restSourced.length} 类`;
+    const otherLabel = restSourced.length === 1 ? `其他：${restSourced[0].name}` : `其他 ${restSourced.length} 类`;
     const segments: I2DistSegment[] = [
       ...keptSourced.map((item) => ({
         key: item.key,
@@ -354,7 +356,7 @@ export function buildI2DistView(items: readonly I2DistItem[]) {
         ...otherColor,
         text: `${otherLabel} ${restPct}%`,
       },
-      ...(noSourceItem
+      ...(noSourceItem && noSourceItem.pct > 0
         ? [{
           key: noSourceItem.key,
           label: noSourceItem.name,
@@ -363,6 +365,13 @@ export function buildI2DistView(items: readonly I2DistItem[]) {
           text: `${noSourceItem.name} ${noSourceItem.pct}%（没有数据源）`,
         }]
         : []),
+      ...zeroItems.map((item) => ({
+        key: item.key,
+        label: item.name,
+        value: item.pct,
+        slot: DIST_SLOT[item.key] ?? ("other" as const),
+        text: `${item.name} ${item.pct}%${item.key === NO_SOURCE ? "（没有数据源）" : ""}`,
+      })),
     ];
     const rows: I2DistDetailRow[] = ordered.map((item) => {
       const inOther = restKeys.has(item.key);
@@ -388,7 +397,8 @@ export function buildI2DistView(items: readonly I2DistItem[]) {
     };
   }
 
-  const segments: I2DistSegment[] = ordered.map((item) => ({
+  const orderedZeroLast = [...ordered.filter((item) => item.pct > 0), ...zeroItems];
+  const segments: I2DistSegment[] = orderedZeroLast.map((item) => ({
     key: item.key,
     label: item.name,
     value: item.pct,

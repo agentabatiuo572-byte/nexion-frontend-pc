@@ -681,10 +681,10 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
   // 并列峰值取最后一个（和旧页面一致）。
   const peakIndex = d.pts.reduce((best, value, index) => (value >= (d.pts[best] ?? -1) ? index : best), 0);
   const peakLabel = d.labels[peakIndex];
-  const peakCount = d.pts[peakIndex] ?? 0;
   const peakShort = peakLabel ? readoutOf(peakLabel) : "—";
   const trendBuckets = d.labels.map((label, index) => ({ label, count: d.pts[index] ?? 0 }));
   const activeBuckets = trendBuckets.filter((bucket) => bucket.count > 0);
+  const activePaths = TAMPER_PATHS.filter((path) => path.ct > 0);
   const foldReadout = d.labels.length > 12;
   const scrollToAccounts = () => accountsRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
 
@@ -768,7 +768,7 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
                         key={win}
                         inset
                         title={`${win === "24h" ? "逐小时读数" : "逐日读数"} · ${d.labels.length} 项`}
-                        summary={peakLabel ? `最多 ${peakShort} ${num(peakCount)} 次` : "—"}
+                        summary={peakLabel ? `最多 ${peakShort}` : "—"}
                       >
                         <div className="rd-fold-flush">{readout}</div>
                       </Fold>
@@ -784,20 +784,22 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
             })()}
       </Panel>
 
-      <Panel title="被拦最多的入口" sub={`${W} · 共 ${num(totalPath)} 次`}
+      <Panel title="被拦最多的入口" sub={W}
         explain="按入口统计被拦下的篡改请求，从多到少排。中文名后面是入口的编号；账户数是被拦过的不同账户。">
-        {TAMPER_PATHS.length === 0
+        {TAMPER_PATHS.length === 0 || activePaths.length === 0
           ? <BlockState state="empty" title={`${W}没有篡改记录`} />
-          : <BarList label={`${W}各入口的拦截次数`} slot={2}
-              rows={TAMPER_PATHS.map((path) => ({
-                key: path.id,
-                label: <span className="j3-path" title={path.desc || undefined}>
-                  <span className="j3-path-name">{path.nm || PATH_NAMES[path.id] || path.id}</span>
-                  <span className="j3-path-sub"><span data-mono>{path.id}</span> · {num(path.acct)} 个账户</span>
-                </span>,
-                value: path.ct,
-                text: <>{num(path.ct)} 次<span className="j3-path-share">{totalPath > 0 ? `${Math.round((path.ct / totalPath) * 1000) / 10}%` : "—"}</span></>,
-              }))} />}
+          : activePaths.length === 1
+            ? <p className="j3-single">{`${W}的拦截都来自${activePaths[0].nm || PATH_NAMES[activePaths[0].id] || activePaths[0].id}`}</p>
+            : <BarList label={`${W}各入口的拦截次数`} slot={2}
+                rows={TAMPER_PATHS.map((path) => ({
+                  key: path.id,
+                  label: <span className="j3-path" title={path.desc || undefined}>
+                    <span className="j3-path-name">{path.nm || PATH_NAMES[path.id] || path.id}</span>
+                    <span className="j3-path-sub"><span data-mono>{path.id}</span> · {num(path.acct)} 个账户</span>
+                  </span>,
+                  value: path.ct,
+                  text: <>{num(path.ct)} 次<span className="j3-path-share">{totalPath > 0 ? `${Math.round((path.ct / totalPath) * 1000) / 10}%` : "—"}</span></>,
+                }))} />}
       </Panel>
     </div>
 

@@ -87,10 +87,10 @@ export function ChartReadout({
 }
 
 /** slot 是系列色；tone 是表示好坏的图例（VS-43），比如账户状态；两个都不传时只写字。 */
-export function ChartLegend({ items }: { items: readonly { key: string; label: ReactNode; slot?: ChartSlot; tone?: StateTone }[] }) {
+export function ChartLegend({ items }: { items: readonly { key: string; label: ReactNode; slot?: ChartSlot; tone?: StateTone; zero?: boolean }[] }) {
   return (
     <ul className="rd-chart-legend">
-      {items.map((item) => <li key={item.key}>{(item.slot !== undefined || item.tone) && <span className="rd-chart-swatch" data-slot={item.slot} data-tone={item.tone} aria-hidden />}{item.label}</li>)}
+      {items.map((item) => <li key={item.key} data-zero={item.zero ? "" : undefined}>{(item.slot !== undefined || item.tone) && <span className="rd-chart-swatch" data-slot={item.slot} data-tone={item.tone} aria-hidden />}{item.label}</li>)}
     </ul>
   );
 }
@@ -125,7 +125,7 @@ export function SegmentBar({ label, segments, legend, selectedKey, activeKey, qu
           />
         ))}
       </div>
-      {legend === undefined ? <ChartLegend items={segments.map((segment) => ({ key: segment.key, slot: segment.slot, tone: segment.tone, label: segment.text }))} /> : legend}
+      {legend === undefined ? <ChartLegend items={segments.map((segment) => ({ key: segment.key, slot: segment.slot, tone: segment.tone, label: segment.text, zero: segment.value <= 0 }))} /> : legend}
     </div>
   );
 }
