@@ -62,6 +62,27 @@ function tickEvery(count: number) {
   return count <= 8 ? 1 : count <= 16 ? 2 : Math.ceil(count / 8);
 }
 
+/** 图外逐项读数（ST-63、CP-49）：与柱图/分桶同一序列紧凑排列，不靠悬停也能读齐每项数值；无多余嵌套框（VS-72）。 */
+export function ChartReadout({
+  label,
+  items,
+}: {
+  label: string;
+  items: readonly { key: string; name: string; value: string; zero?: boolean; title?: string }[];
+}) {
+  if (!items.length) return null;
+  return (
+    <ul className="rd-chart-readout" aria-label={label}>
+      {items.map((item) => (
+        <li key={item.key} data-zero={item.zero ? "" : undefined} title={item.title}>
+          <span className="rd-chart-readout-k">{item.name}</span>
+          <b className="rd-chart-readout-v">{item.value}</b>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** slot 是系列色；tone 是表示好坏的图例（VS-43），比如账户状态；两个都不传时只写字。 */
 export function ChartLegend({ items }: { items: readonly { key: string; label: ReactNode; slot?: ChartSlot; tone?: StateTone }[] }) {
   return (

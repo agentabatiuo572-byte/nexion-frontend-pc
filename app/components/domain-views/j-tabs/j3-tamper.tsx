@@ -15,7 +15,7 @@ import {
   RefreshCw, Route, ShieldAlert, ShieldCheck, SlidersHorizontal, TriangleAlert, UsersRound,
 } from "lucide-react";
 import {
-  BarList, BlockState, Button, Cell, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListBand, ListTime, Modal,
+  BarList, BlockState, Button, Cell, ChartReadout, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListBand, ListTime, Modal,
   Notice, NumberInput, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr,
 } from "@/app/components/rd";
 import type { JCtx } from "./types";
@@ -741,7 +741,14 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
             <ColumnChart label={`${W}每${win === "24h" ? "小时" : "天"}的拦截次数`} height={220} format={(value) => `${num(value)} 次`} axisFormat={num}
               series={[{ label: "拦截次数", slot: 2 }]}
               data={d.labels.map((label, index) => ({ key: label, tick: tickOf(label), values: [d.pts[index] ?? 0], detail: label }))} />
-            <p className="j3-peak">最多的一段：{peakLabel ?? "—"} · {num(d.pts[peakIndex] ?? 0)} 次</p>
+            <ChartReadout
+              label={`${W}各时段拦截次数`}
+              items={d.labels.map((label, index) => {
+                const count = d.pts[index] ?? 0;
+                return { key: label, name: tickOf(label), value: `${num(count)} 次`, zero: count === 0, title: label };
+              })}
+            />
+            <p className="j3-peak">最多的一段：{peakLabel ?? "—"}</p>
           </>}
       </Panel>
 

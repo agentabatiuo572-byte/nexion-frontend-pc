@@ -773,6 +773,7 @@ function RecordRow({ row, threshold, selected, onOpen }: { row: F3Settlement; th
     diff = row.aRaw === undefined ? fmtDecimal(exact) : fmtMoney(exact);
   }
   const a = aText === null ? null : Number(aText), b = bText === null ? null : Number(bText);
+  const bothZero = a === 0 && b === 0;
   const passA = threshold !== null && a !== null && a >= threshold, passB = threshold !== null && b !== null && b >= threshold;
   const pass = a === null || b === null ? "—" : threshold === null ? "门槛没读到" : passA && passB ? "都过门槛" : !passA && !passB ? "都没过门槛" : `${passA ? "B" : "A"} 组没过门槛`;
   return (
@@ -784,12 +785,21 @@ function RecordRow({ row, threshold, selected, onOpen }: { row: F3Settlement; th
       <Td className="f3-col-date"><Cell main={row.settlementDate || "—"} num /></Td>
       <Td>
         <span className="f3-pair-cell">
-          <span className="f3-pair-num" data-small={smaller === "A" ? "" : undefined}><Cat kind="flow" value={amountText(row.aRaw, row.a)} /></span>
-          {a === null || b === null
-            ? <span className="f3-pair-missing" title="这条记录没有两组的订单额">—</span>
-            : <F3PairBar a={a} b={b} max={Math.max(a, b)} threshold={threshold} label={`A 组 ${amountText(row.aRaw, row.a)} USDT，B 组 ${amountText(row.bRaw, row.b)} USDT`} />}
-          <span className="f3-pair-num" data-small={smaller === "B" ? "" : undefined}><Cat kind="flow" value={amountText(row.bRaw, row.b)} /></span>
-          <span className="f3-pair-note">{a === null || b === null ? "—" : `${smaller ? `${smaller} 组少 ${diff}` : "两组一样"} · ${pass}`}</span>
+          {bothZero ? (
+            <>
+              <span className="f3-pair-zero">两组订单额都是 0</span>
+              <span className="f3-pair-note">{pass}</span>
+            </>
+          ) : (
+            <>
+              <span className="f3-pair-num" data-small={smaller === "A" ? "" : undefined}><Cat kind="flow" value={amountText(row.aRaw, row.a)} /></span>
+              {a === null || b === null
+                ? <span className="f3-pair-missing" title="这条记录没有两组的订单额">—</span>
+                : <F3PairBar a={a} b={b} max={Math.max(a, b)} threshold={threshold} label={`A 组 ${amountText(row.aRaw, row.a)} USDT，B 组 ${amountText(row.bRaw, row.b)} USDT`} />}
+              <span className="f3-pair-num" data-small={smaller === "B" ? "" : undefined}><Cat kind="flow" value={amountText(row.bRaw, row.b)} /></span>
+              <span className="f3-pair-note">{a === null || b === null ? "—" : `${smaller ? `${smaller} 组少 ${diff}` : "两组一样"} · ${pass}`}</span>
+            </>
+          )}
         </span>
       </Td>
       <Td align="right"><Cell num main={<Cat kind="flow" value={amountText(row.todayRaw, row.today)} />} sub={<Cat kind="flow" value={amountText(row.matchRaw, row.match)} />} /></Td>
