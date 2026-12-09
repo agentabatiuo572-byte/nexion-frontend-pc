@@ -400,9 +400,9 @@
 .l7-dist {
   display: flex;
   gap: 2px;
-  height: 6px;
+  height: 5px;
   margin: var(--rd-space-3) var(--rd-space-5) 0;
-  border-radius: var(--rd-radius-tile-sm);
+  border-radius: var(--rd-r-pill);
   overflow: hidden;
 }
 
@@ -410,6 +410,35 @@
   display: block;
   min-width: 4px;
   height: 100%;
+  border-radius: 2px;
+  --rd-soft-start: var(--rd-soft-seg-from);
+  --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-surface));
+  --rd-soft-b: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface));
+  background-color: var(--rd-soft-b);
+  background-image: linear-gradient(90deg, var(--rd-soft-a), var(--rd-soft-b));
+}
+
+.l7-dist i:first-child {
+  border-radius: var(--rd-r-pill) 2px 2px var(--rd-r-pill);
+}
+
+.l7-dist i:last-child {
+  border-radius: 2px var(--rd-r-pill) var(--rd-r-pill) 2px;
+}
+
+.l7-dist i:only-child {
+  border-radius: var(--rd-r-pill);
+}
+
+.l7-dist i[data-slot="3"],
+.l7-bar i[data-slot="3"] {
+  --rd-soft-end: var(--rd-soft-to-chart-3);
+}
+
+.l7-dist i[data-slot="other"],
+.l7-bar i[data-slot="other"] {
+  --rd-hue: var(--rd-soft-other);
+  --rd-soft-end: var(--rd-soft-to-other);
 }
 
 .l7-dist-single {
@@ -679,10 +708,17 @@
   width: 100%;
   flex: none;
   min-height: 4px;
+  border-radius: 1px;
+  --rd-gfx-surface: var(--rd-chart-bg);
+  --rd-soft-start: var(--rd-soft-seg-from);
+  --rd-soft-a: color-mix(in srgb, var(--rd-hue) var(--rd-soft-start), var(--rd-gfx-surface));
+  --rd-soft-b: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface));
+  background-color: var(--rd-soft-b);
+  background-image: linear-gradient(0deg, var(--rd-soft-a), var(--rd-soft-b));
 }
 
 .l7-bar i:last-child {
-  border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 0 0;
+  border-radius: var(--rd-radius-bar) var(--rd-radius-bar) 1px 1px;
 }
 
 .l7-bar-today i {

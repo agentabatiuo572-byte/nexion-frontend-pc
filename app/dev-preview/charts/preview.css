@@ -162,6 +162,21 @@
   background: var(--rd-hover);
 }
 
+/* pages 态里的 L7 构成条与叠柱去掉原卡片外边距，平齐放进样张舱 */
+.cp-l7-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+}
+
+.cp-l7-bars .l7-dist {
+  margin: 0;
+}
+
+.cp-l7-chart .l7-gc-ch {
+  margin: 0;
+}
+
 @media (max-width: 1120px) {
   .cp-grid {
     grid-template-columns: minmax(0, 1fr);

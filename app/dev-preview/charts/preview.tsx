@@ -3,7 +3,7 @@
 /**
  * 全站共用进度条与柱状图弱化样张页（/dev-preview/charts）。
  * 只在开发环境出现（page.tsx 在生产 notFound，外壳在 shell-switch.tsx 只对开发环境放行）。
- * 网址参数：state=core|edge，theme=light|dark。
+ * 网址参数：state=core|edge|pages，theme=light|dark。
  */
 import { useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
@@ -29,13 +29,26 @@ import {
 import { Sidebar } from "@/app/components/shell/sidebar";
 import { TopBar } from "@/app/components/shell/topbar";
 import { CONSOLE_NAV } from "@/lib/nav/console-nav";
+import { F3PairBar } from "@/app/components/domain-views/f-tabs/f3-rule";
+import { DayOneTimeline } from "@/app/components/domain-views/h-tabs/h3-quest-parts";
+import { DistEditor } from "@/app/components/domain-views/i-tabs/i2-parts";
+import { StepFunnel, type FunnelRow } from "@/app/components/domain-views/l-tabs/l2-funnel-views";
+import { DueBars, MaturityGroups, type MaturityGroup, type MaturityPart } from "@/app/components/domain-views/l-tabs/l3-finance-views";
+import { L7DistBar, L7StackedBarChart, type L7SeriesDef } from "@/app/components/domain-views/l-tabs/l7-charts";
+import { L7_SLOT } from "@/app/components/domain-views/l-tabs/l7-table";
+import type { L7Row } from "@/app/components/domain-views/l-tabs/l7-types";
 import "@/app/_console/overview/funnel/funnel.css";
 import "@/app/_console/overview/rhythm/rhythm.css";
 import "@/app/components/domain-views/c7/detail-tabs/rank.css";
 import "@/app/components/domain-views/e-domain.css";
+import "@/app/components/domain-views/f-domain.css";
+import "@/app/components/domain-views/h-domain.css";
+import "@/app/components/domain-views/i-domain.css";
+import "@/app/components/domain-views/l-domain.css";
+import "@/app/components/domain-views/l-tabs/l7-client-downloads.css";
 import "./preview.css";
 
-const STATES = ["core", "edge"] as const;
+const STATES = ["core", "edge", "pages"] as const;
 type StateName = (typeof STATES)[number];
 
 const E1_LEVELS: readonly Level[] = [
@@ -104,7 +117,9 @@ export function ChartsPreview() {
               title="共用图表与进度条样张"
               summary={state === "core"
                 ? "常规主态：11 个共用组件与 4 处页面覆写（浅色/深色淡渐变、细轨道、多色相与选中态）"
-                : "边界与告警态：超红线、警戒危险、零值空心点、极小非零段、单类收口与非选中降色"}
+                : state === "edge"
+                  ? "边界与告警态：超红线、警戒危险、零值空心点、极小非零段、单类收口与非选中降色"
+                  : "页面自画图：按现有导出引入 F3、H3、I2、L2、L3、L7 六页组件（B6 见 /dev-preview/daily-report）"}
               actions={(
                 <Segments
                   label="样张状态"
@@ -113,11 +128,12 @@ export function ChartsPreview() {
                   items={[
                     { value: "core", label: "常规与多色相" },
                     { value: "edge", label: "告警与边界态" },
+                    { value: "pages", label: "页面自画图" },
                   ]}
                 />
               )}
             />
-            {state === "core" ? <CoreSpecimens /> : <EdgeSpecimens />}
+            {state === "core" ? <CoreSpecimens /> : state === "edge" ? <EdgeSpecimens /> : <PagesSpecimens />}
           </RdPage>
         </div>
       </main>
@@ -215,7 +231,7 @@ function CoreSpecimens() {
       </Panel>
 
       {/* 3. BarList */}
-      <Panel title="BarList · 排序横条" sub="8→4px · 淡轨道 + 左淡右深渐变 · 含 B3 覆写">
+      <Panel title="BarList · 排序横条" sub="8→4px · 透明轨道 + 左淡右深渐变（B3 保留轨道）">
         <div className="cp-stack">
           <div className="cp-case">
             <div className="cp-cap"><b>应付款分项（slot 1 金）与角色分布（slot 3 紫）</b><span>L3 / A6 / J2 / K4 用法</span></div>
@@ -807,6 +823,210 @@ function EdgeSpecimens() {
                 { key: "A4", label: "L4", name: "旗舰", value: 0, valueText: "0", secondary: fmtPeople(0) },
               ]}
             />
+          </div>
+        </div>
+      </Panel>
+    </div>
+  );
+}
+
+const I2_DIST_ITEMS = [
+  { key: "withdrawal", name: "提现到账" },
+  { key: "genesis", name: "创世节点成交" },
+  { key: "vrank", name: "V 等级晋升" },
+  { key: "newUsers", name: "新用户加入" },
+  { key: "aiClient", name: "智能客户端动态" },
+] as const;
+
+const L2_FUNNEL_ROWS: readonly FunnelRow[] = [
+  { stage: "注册完成", users: 12480, cvr: null, lc: "L1", color: "var(--rd-chart-3)" },
+  { stage: "首次购机", users: 4120, cvr: 33.0, lc: "L2", color: "var(--rd-chart-3)" },
+  { stage: "锁定计划", users: 988, cvr: 24.0, lc: "L3", color: "var(--rd-chart-3)" },
+  { stage: "发起提现", users: 612, cvr: 61.9, lc: "L4", color: "var(--rd-chart-3)" },
+];
+
+const L3_PARTS: readonly MaturityPart[] = [
+  { key: "withdraw", name: "待处理提现", slot: 2 },
+  { key: "interest", name: "到期质押本息", slot: 3 },
+  { key: "genesis", name: "创世节点收益", slot: 1 },
+];
+
+const L3_GROUPS: readonly MaturityGroup[] = [
+  { key: "w1", label: "未来 1–7 天", days: 7, values: [48200, 62400, 29500] },
+  { key: "w2", label: "未来 8–14 天", days: 7, values: [21500, 84100, 31200] },
+  { key: "w3", label: "未来 15–21 天", days: 7, values: [12000, 51800, 28400] },
+  { key: "w4", label: "未来 22–30 天", days: 9, values: [6800, 39200, 24100] },
+];
+
+const L3_EXPLAIN: Record<string, string> = {
+  withdraw: "当前已提交待放行或处理中的提现本金。",
+  interest: "未来 30 天内到期的质押本金与应付收益。",
+  genesis: "未来 30 天内预计结算的创世节点收益。",
+};
+
+const L7_REG_SERIES: readonly [L7SeriesDef, L7SeriesDef, L7SeriesDef, L7SeriesDef] = [
+  { key: "ios", label: "iOS", color: L7_SLOT.ios, unit: "人" },
+  { key: "android", label: "Android", color: L7_SLOT.android, unit: "人" },
+  { key: "h5", label: "H5", color: L7_SLOT.h5, unit: "人" },
+  { key: "other", label: "其他", color: L7_SLOT.appUnknown, unit: "人" },
+];
+
+const L7_ROWS: readonly L7Row[] = [
+  { from: "2026-12-01", to: "2026-12-01", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 142, android: 196, h5: 84, appUnknown: 16, unknown: 12, total: 450 } },
+  { from: "2026-12-02", to: "2026-12-02", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 118, android: 164, h5: 62, appUnknown: 11, unknown: 9, total: 364 } },
+  { from: "2026-12-03", to: "2026-12-03", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 185, android: 238, h5: 94, appUnknown: 18, unknown: 14, total: 549 } },
+  { from: "2026-12-04", to: "2026-12-04", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 164, android: 210, h5: 76, appUnknown: 12, unknown: 10, total: 472 } },
+  { from: "2026-12-05", to: "2026-12-05", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 132, android: 175, h5: 68, appUnknown: 10, unknown: 8, total: 393 } },
+  { from: "2026-12-06", to: "2026-12-06", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 198, android: 262, h5: 108, appUnknown: 22, unknown: 15, total: 605 } },
+  { from: "2026-12-07", to: "2026-12-07", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 176, android: 228, h5: 92, appUnknown: 14, unknown: 11, total: 521 } },
+  { from: "2026-12-08", to: "2026-12-08", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 154, android: 202, h5: 80, appUnknown: 13, unknown: 9, total: 458 } },
+  { from: "2026-12-09", to: "2026-12-09", h5Clicks: null, websiteClicks: null, firstOpens: null, registrations: { ios: 96, android: 134, h5: 48, appUnknown: 9, unknown: 6, total: 293 } },
+];
+
+function PagesSpecimens() {
+  const [i2Values, setI2Values] = useState<Record<string, string>>({
+    withdrawal: "34",
+    genesis: "26",
+    vrank: "18",
+    newUsers: "13",
+    aiClient: "9",
+  });
+  const [l2Selected, setL2Selected] = useState(2);
+
+  return (
+    <div className="cp-grid">
+      {/* 1. F3 A/B 镜像配对 SVG 条 */}
+      <Panel title="F3 · F3PairBar（A/B 镜像配对条）" sub="8→5px · 淡轨道 + 左右镜像青色渐变 · 保留匹配量、剩余与门槛线">
+        <div className="f3-page cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>A 组小于 B 组（双边均过门槛 5,000）</b><span>A 8,400 / B 14,200 USDT</span></div>
+            <div className="f3-pair-cell">
+              <span className="f3-pair-num" data-small="">8,400</span>
+              <F3PairBar a={8400} b={14200} max={14200} threshold={5000} label="A 组 8,400 USDT，B 组 14,200 USDT" />
+              <span className="f3-pair-num">14,200</span>
+            </div>
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>B 组未过门槛（门槛 5,000）</b><span>A 9,800 / B 3,200 USDT</span></div>
+            <div className="f3-pair-cell">
+              <span className="f3-pair-num">9,800</span>
+              <F3PairBar a={9800} b={3200} max={9800} threshold={5000} label="A 组 9,800 USDT，B 组 3,200 USDT" />
+              <span className="f3-pair-num" data-small="">3,200</span>
+            </div>
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>两组相等（完全匹配）</b><span>A 6,500 / B 6,500 USDT</span></div>
+            <div className="f3-pair-cell">
+              <span className="f3-pair-num">6,500</span>
+              <F3PairBar a={6500} b={6500} max={6500} threshold={5000} label="A 组 6,500 USDT，B 组 6,500 USDT" />
+              <span className="f3-pair-num">6,500</span>
+            </div>
+          </div>
+        </div>
+      </Panel>
+
+      {/* 2. I2 概率调节器 */}
+      <Panel title="I2 · DistEditor（可拖概率调节器）" sub="16→10px · 5 槽位 SVG 渐变对齐 SegmentBar · 拖柄/焦点/键盘不变">
+        <div className="cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>五类事件概率可拖条（slot 1/2/3/4/other）</b><span>合计 {I2_DIST_ITEMS.reduce((sum, item) => sum + Number(i2Values[item.key] || 0), 0)}% · 5 类可拖</span></div>
+            <DistEditor items={I2_DIST_ITEMS} values={i2Values} onChange={setI2Values} />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>同页只读对照（SegmentBar）</b><span>与上方调节器色相和渐变节奏一致</span></div>
+            <SegmentBar
+              label="五类事件概率只读"
+              segments={[
+                { key: "withdrawal", label: "提现到账", value: Number(i2Values.withdrawal), slot: 1, text: `提现到账 ${i2Values.withdrawal}%` },
+                { key: "genesis", label: "创世节点成交", value: Number(i2Values.genesis), slot: 2, text: `创世节点成交 ${i2Values.genesis}%` },
+                { key: "vrank", label: "V 等级晋升", value: Number(i2Values.vrank), slot: 3, text: `V 等级晋升 ${i2Values.vrank}%` },
+                { key: "newUsers", label: "新用户加入", value: Number(i2Values.newUsers), slot: 4, text: `新用户加入 ${i2Values.newUsers}%` },
+                { key: "aiClient", label: "智能客户端动态", value: Number(i2Values.aiClient), slot: "other", text: `智能客户端动态 ${i2Values.aiClient}%` },
+              ]}
+            />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 3. H3 首日奖励时长带 */}
+      <Panel title="H3 · DayOneTimeline（首日奖励时长带）" sub="10→6px · 全额深品红渐变 / 宽限淡品红渐变 / 过期 6px 虚线" className="cp-span-2">
+        <div className="h3-page cp-grid">
+          <div className="cp-case">
+            <div className="cp-cap"><b>三段：24h 全额 + 48h 宽限（共 72h）+ 过期</b><span>三段区分清晰</span></div>
+            <DayOneTimeline triReward="120/60/0" eligibilityHours="72" />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>两段：24h 全额 + 过期（无宽限）</b><span>边界态</span></div>
+            <DayOneTimeline triReward="120/60/0" eligibilityHours="24" />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 4. L2 四步转化漏斗 */}
+      <Panel title="L2 · StepFunnel（四步转化漏斗）" sub="32→14px 条 / 18px 淡轨道 · slot 3 紫色渐变 · 保留最低转化提示与选中态">
+        <div className="l2-page">
+          <StepFunnel
+            funnel={L2_FUNNEL_ROWS}
+            selected={l2Selected}
+            onSelect={setL2Selected}
+            disabled={false}
+            lowest={2}
+            panelId="cp-l2-panel"
+          />
+        </div>
+      </Panel>
+
+      {/* 5. L3 财务到期条 */}
+      <Panel title="L3 · DueBars & MaturityGroups（到期分项与四段堆叠）" sub="12→6px · 淡轨道 + 分段/单条渐变 · slot 2/3/1">
+        <div className="l3-page cp-stack">
+          <div className="cp-case">
+            <div className="cp-cap"><b>DueBars · 按类别到期金额</b><span>Rule 1 单条渐变</span></div>
+            <DueBars parts={L3_PARTS} values={[88500, 237500, 113200]} digits={0} explain={L3_EXPLAIN} />
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>MaturityGroups · 未来 30 天四段堆叠</b><span>Rule 2 分段渐变</span></div>
+            <MaturityGroups parts={L3_PARTS} groups={L3_GROUPS} />
+          </div>
+        </div>
+      </Panel>
+
+      {/* 6. L7 构成条与注册叠柱 */}
+      <Panel title="L7 · L7DistBar & L7StackedBarChart（构成条与注册叠柱）" sub="构成条 6→5px · 叠柱 28→14px · 保留未完整当天 0.55 区分" className="cp-span-2">
+        <div className="cp-grid">
+          <div className="cp-case">
+            <div className="cp-cap"><b>L7DistBar · H5 / 官网 / 注册构成（slot 3/2/1/other）</b><span>Rule 2 渐变</span></div>
+            <div className="cp-l7-bars">
+              <L7DistBar
+                label="H5 下载点击"
+                segments={[
+                  { key: "ios", label: "iOS", value: 1240, color: L7_SLOT.ios },
+                  { key: "android", label: "Android", value: 1860, color: L7_SLOT.android },
+                  { key: "official", label: "去官网", value: 420, color: L7_SLOT.official },
+                ]}
+              />
+              <L7DistBar
+                label="注册构成"
+                segments={[
+                  { key: "ios", label: "iOS", value: 1365, color: L7_SLOT.ios },
+                  { key: "android", label: "Android", value: 1809, color: L7_SLOT.android },
+                  { key: "h5", label: "H5", value: 702, color: L7_SLOT.h5 },
+                  { key: "other", label: "其他", value: 229, color: L7_SLOT.appUnknown },
+                ]}
+              />
+            </div>
+          </div>
+          <div className="cp-case">
+            <div className="cp-cap"><b>L7StackedBarChart · 近 9 天分端注册（12-09 为未完整当天）</b><span>末柱 .l7-bar-today</span></div>
+            <div className="cp-l7-chart">
+              <L7StackedBarChart
+                rows={L7_ROWS}
+                series={L7_REG_SERIES}
+                granularity="day"
+                today="2026-12-09"
+                partialClock="15:30"
+                ariaLabel="近 9 天各端注册叠柱"
+              />
+            </div>
           </div>
         </div>
       </Panel>

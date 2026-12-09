@@ -11,7 +11,7 @@ import { permName } from "@/lib/admin/rbac-labels";
 import { rebaseFValues, useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import type { FDomainAttempt } from "@/lib/admin/f2-approval";
 import { emptyVRankBootstrap, buildVRankBootstrap, type VRankBootstrapDraft, type VRankBootstrapRow } from "@/lib/admin/vrank-bootstrap";
-import { Fragment, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import {
   ArrowUpCircle, CircleHelp, Clock3, Gift, Layers3, Lock, Pencil, Plus, RefreshCw, Settings2, ShieldCheck, ShieldOff, Sparkles, Trash2, TriangleAlert, Users,
@@ -84,6 +84,7 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
   const canReverse = ctx.can("network_f1_reward_reverse");
   const ids = useTabIds();
   const ladderIds = useTabIds();
+  const barUid = useId().replace(/:/g, "");
   const [requestedView, setRequestedView] = useState<View>("ladder");
   const [lens, setLens] = useState<Lens>("pop");
   const [picked, setPicked] = useState<string | null>(null);
@@ -448,7 +449,17 @@ export function F1Vrank({ ctx }: { ctx: FViewCtx }) {
               <span className="f1-step-head"><b>{row.v}</b>{title && <span className="f1-step-title" title={title}>{title}</span>}</span>
               <span className="f1-step-col" aria-hidden>
                 <span className="f1-step-value" data-empty={!value ? "" : undefined}>{valueText}{ratio && <small className="f1-step-ratio">×{ratio}</small>}</span>
-                {height > 0 && <svg className="f1-step-bar" data-lens={lens} width="36" height={height} viewBox={`0 0 36 ${height}`} aria-hidden><rect width="36" height={height} rx="2" /></svg>}
+                {height > 0 && (
+                  <svg className="f1-step-bar" data-lens={lens} width="14" height={height} viewBox={`0 0 14 ${height}`} aria-hidden>
+                    <defs>
+                      <linearGradient id={`f1-bar-${barUid}-${row.v}`} x1="0" y1="1" x2="0" y2="0">
+                        <stop className="f1-bar-stop-a" offset="0%" />
+                        <stop className="f1-bar-stop-b" offset="100%" />
+                      </linearGradient>
+                    </defs>
+                    <rect width="14" height={height} rx="3" fill={`url(#f1-bar-${barUid}-${row.v})`} />
+                  </svg>
+                )}
               </span>
               <span className="f1-step-foot" aria-hidden>
                 {rewards.length
@@ -738,6 +749,7 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
   const top = row.v === "V8";
   // 「操作记录与审批」这个账号进得去才给链接（ST-58）。
   const canOpenA2 = useAdminAuth((state) => !!state.session && canAccessResolvedPath(resolveVisibleDomains(state.session), "/platform/audit"));
+  const miniUid = useId().replace(/:/g, "");
   const legCount = row.legCount ?? "0";
   const legBroken = Number(legCount) > 0 && (row.legRank ?? "NONE") === "NONE";
   const single = (field: "selfBuy" | "teamGv" | "directRefs", source: F1VRankRow | undefined) => {
@@ -752,15 +764,23 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
   };
   const near = (text: (source: F1VRankRow) => string | undefined) =>
     [prev && text(prev) !== undefined ? `${prev.v} ${text(prev)}` : undefined, next && text(next) !== undefined ? `${next.v} ${text(next)}` : undefined].filter(Boolean).join(" · ") || undefined;
-  const mini = (value: (source: F1VRankRow) => number) => {
+  const mini = (key: string, value: (source: F1VRankRow) => number) => {
     const values = rows.map(value);
     const max = Math.max(1, ...values);
+    const gradId = `f1-mini-${miniUid}-${key}`;
     return (
       <span className="f1-mini" aria-hidden>
         <svg width="61" height="20" viewBox="0 0 61 20">
+          <defs>
+            <linearGradient id={gradId} x1="0" y1="1" x2="0" y2="0">
+              <stop className="f1-mini-stop-a" offset="0%" />
+              <stop className="f1-mini-stop-b" offset="100%" />
+            </linearGradient>
+          </defs>
           {values.map((item, i) => {
             const h = item > 0 ? Math.max(3, (item / max) * 20) : 0;
-            return <rect key={rows[i].v} data-on={i === index ? "" : undefined} x={i * 7} y={20 - h} width="5" height={h} rx="1" />;
+            const on = i === index;
+            return <rect key={rows[i].v} data-on={on ? "" : undefined} x={i * 7 + 0.5} y={20 - h} width="4" height={h} rx="1.5" fill={on ? `url(#${gradId})` : undefined} />;
           })}
         </svg>
       </span>
@@ -789,12 +809,12 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
     const pending = pendingOf({ row, action: "threshold", field });
     const fixed = salary && (row.v === "V0" || row.v === "V1");
     if (fixed) return <ConfigRow key={field} name={name} what="V2 起才有月薪。"
-      value={<span className="f1-th"><span className="f1-weak">不发</span>{value !== undefined && mini((source) => numeric(benefitValue(source, field)))}</span>}
+      value={<span className="f1-th"><span className="f1-weak">不发</span>{value !== undefined && mini(`b-${field}`, (source) => numeric(benefitValue(source, field)))}</span>}
       sub={value === undefined ? undefined : near(text)} />;
     return <ConfigRow key={field} name={name} what={info.what} where={info.where} when={info.when} effect={info.effect} note={info.note}
       value={value === undefined
         ? <span className="f1-weak">—</span>
-        : <span className="f1-th"><span className={text(row) === "不发" ? "f1-weak" : "f1-strong"}>{text(row)}</span>{mini((source) => numeric(benefitValue(source, field)))}</span>}
+        : <span className="f1-th"><span className={text(row) === "不发" ? "f1-weak" : "f1-strong"}>{text(row)}</span>{mini(`b-${field}`, (source) => numeric(benefitValue(source, field)))}</span>}
       sub={value === undefined ? "暂时读不到" : near(text)}
       action={pending || value !== undefined && canWrite ? (describedBy) => <span className="f1-row-actions">
         {pending ? unknownTag : null}
@@ -837,7 +857,7 @@ function RankDetail({ row, rows, ctx, rewards, title, panel, canWrite, pendingOf
                   note={ordered ? "不能低于上一级、不能高于下一级（相等可以；为 0 的不比）。" : "有一笔有效付款订单就算，买任何商品都算，不看金额。这一项不和相邻等级比大小。"}
                   value={value === undefined ? <span className="f1-weak">—</span> : <span className="f1-th">
                     <span className={value === "不要求" ? "f1-weak" : "f1-strong"}>{value}</span>
-                    {mini((source) => numeric(source[field]))}
+                    {mini(`c-${field}`, (source) => numeric(source[field]))}
                     {pending ? unknownTag : null}
                   </span>}
                   sub={value === undefined ? "这项数据现在没有" : near((source) => single(field, source))}

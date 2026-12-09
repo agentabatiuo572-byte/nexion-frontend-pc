@@ -4,7 +4,7 @@
  * I2 消息推送的展示件：频道卡、App 通知的样子、概率条（可拖）、文字换算。
  * 这里只管怎么画，不发请求、不判权限；数字和状态都由 i2-nova.tsx 传进来。
  */
-import { useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
+import { useId, useRef, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { Bell, Clock, Cpu, FileText, Gift, Radio, Timer, UserRound, Users, Wallet } from "lucide-react";
 import { Explain, StatusTag } from "@/app/components/rd";
 import { NOVA_TIME_UNITS, parseNovaDuration } from "@/lib/admin/nova-cadence";
@@ -279,6 +279,9 @@ export function DistEditor({ items, values, onChange, disabled }: {
 }) {
   const bar = useRef<SVGSVGElement>(null);
   const drag = useRef<{ index: number; startX: number; a: number; b: number } | null>(null);
+  const uid = useId().replace(/:/g, "");
+  const clipId = `i2-dist-clip-${uid}`;
+  const slots = [1, 2, 3, 4, "other"] as const;
   const num = (key: string) => { const v = Number(values[key]); return Number.isFinite(v) && v > 0 ? v : 0; };
   const total = items.reduce((sum, item) => sum + num(item.key), 0);
   const scale = Math.max(total, 100);
@@ -314,21 +317,36 @@ export function DistEditor({ items, values, onChange, disabled }: {
   const segs = items.map((item) => { const v = num(item.key); const seg = { item, x: (start / scale) * 100, w: (v / scale) * 100, v }; start += v; return seg; });
   return (
     <div className="i2-dist-edit" data-disabled={disabled ? "" : undefined}>
-      <svg className="i2-dist-svg" ref={bar} width="100%" height="24" role="group" aria-label="五类事件概率">
-        <rect className="i2-dist-bg" x="0" y="4" width="100%" height="16" rx="4" />
-        {segs.map(({ item, x, w, v }) => <rect key={item.key} className="i2-dist-seg" data-slot={DIST_SLOT[item.key] ?? "other"} x={`${x}%`} y="4" width={`${w}%`} height="16"><title>{`${item.name} ${v}%`}</title></rect>)}
-        {segs.slice(0, -1).map(({ item, x, w }, index) => {
-          const next = items[index + 1];
-          return (
-            <svg key={`${item.key}-edge`} x={`${x + w}%`} y="0" overflow="visible">
-              <rect className="i2-dist-handle" x="-6" y="1" width="12" height="22" rx="3"
-                role="slider" tabIndex={disabled ? -1 : 0} aria-label={`${item.name}和${next.name}的分界`}
-                aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(((x + w) / 100) * scale)} aria-valuetext={`${item.name} ${num(item.key)}%，${next.name} ${num(next.key)}%`}
-                onPointerDown={down(index)} onPointerMove={moving} onPointerUp={up} onPointerCancel={up} onKeyDown={key(index)} />
-            </svg>
-          );
-        })}
-      </svg>
+      <div className="i2-dist-stage">
+        <svg className="i2-dist-svg" ref={bar} width="100%" height="24" role="group" aria-label="五类事件概率">
+          <defs>
+            <clipPath id={clipId}><rect x="0" y="7" width="100%" height="10" rx="5" /></clipPath>
+            {slots.map((slot) => (
+              <linearGradient key={String(slot)} id={`i2-dist-${uid}-${slot}`} className="i2-dist-grad" data-slot={slot} x1="0" y1="0" x2="1" y2="0">
+                <stop className="i2-dist-stop-a" offset="0%" />
+                <stop className="i2-dist-stop-b" offset="100%" />
+              </linearGradient>
+            ))}
+          </defs>
+          <g clipPath={`url(#${clipId})`}>
+            {segs.map(({ item, x, w, v }) => {
+              const slot = DIST_SLOT[item.key] ?? "other";
+              return <rect key={item.key} className="i2-dist-seg" data-slot={slot} x={`${x}%`} y="7" width={`${w}%`} height="10" fill={`url(#i2-dist-${uid}-${slot})`}><title>{`${item.name} ${v}%`}</title></rect>;
+            })}
+          </g>
+          {segs.slice(0, -1).map(({ item, x, w }, index) => {
+            const next = items[index + 1];
+            return (
+              <svg key={`${item.key}-edge`} x={`${x + w}%`} y="0" overflow="visible">
+                <rect className="i2-dist-handle" x="-6" y="1" width="12" height="22" rx="3"
+                  role="slider" tabIndex={disabled ? -1 : 0} aria-label={`${item.name}和${next.name}的分界`}
+                  aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(((x + w) / 100) * scale)} aria-valuetext={`${item.name} ${num(item.key)}%，${next.name} ${num(next.key)}%`}
+                  onPointerDown={down(index)} onPointerMove={moving} onPointerUp={up} onPointerCancel={up} onKeyDown={key(index)} />
+              </svg>
+            );
+          })}
+        </svg>
+      </div>
       <p className="i2-dist-help">拖分界线调整相邻两类，或在下面直接填数</p>
     </div>
   );

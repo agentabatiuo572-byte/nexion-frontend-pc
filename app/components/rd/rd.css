@@ -1240,7 +1240,7 @@ td .rd-flow { margin-bottom: 0; }
 .rd-barlist { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
 .rd-barlist li { display: grid; grid-template-columns: minmax(0, max-content) minmax(120px, var(--rd-track-w, 320px)) max-content; justify-content: start; align-items: center; gap: 12px; color: var(--rd-text-2); }
 .rd-barlist-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.rd-barlist-track { display: block; height: 4px; min-width: 0; border-radius: var(--rd-r-pill); background: var(--rd-track-soft); overflow: hidden; }
+.rd-barlist-track { display: block; height: 4px; min-width: 0; border-radius: var(--rd-r-pill); background: transparent; overflow: hidden; }
 .rd-barlist-bar { display: block; height: 100%; min-width: 4px; border-radius: var(--rd-r-pill); --rd-hue: var(--slot); }
 .rd-barlist-text { color: var(--rd-text); text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 
