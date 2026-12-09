@@ -371,7 +371,7 @@ export function LoginDevicesBlock({
           onChange={onViewChange}
           items={LOGIN_LIST_VIEW_ITEMS}
         />
-        {!isDevices && !sessionFailed && sessionFilter && (
+        {!isDevices && sessionFilter && (
           <div className="ud-login-filter">
             <span className="ud-blk-sub">状态</span>
             {sessionFilter}
