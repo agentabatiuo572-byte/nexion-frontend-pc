@@ -139,10 +139,10 @@ const STATE_NAME: Record<string, string> = {
 };
 const OPEN_STATES = ["pending_lock", "active", "mature_unclaimed"];
 const CLOSED_STATES = ["claimed", "early_withdrawn", "slashed", "refunded"];
-const DIST_TONE: Record<string, "role-2" | "progress" | "role-3"> = {
+const DIST_TONE: Record<string, "role-2" | "progress" | "warn"> = {
   pending_lock: "role-2",
   active: "progress",
-  mature_unclaimed: "role-3",
+  mature_unclaimed: "warn",
 };
 
 function messageOf(error: unknown) {
@@ -220,7 +220,8 @@ function orderStatus(status: string) {
   const name = STATE_NAME[key];
   if (!name) return <StatusTag tone="warn" icon={CircleHelp} explain={`系统给的状态是 ${status}，这页还不认识，没有换成别的状态。`}>未知</StatusTag>;
   if (key === "active") return <StatusTag tone="progress" icon={Lock}>{name}</StatusTag>;
-  if (key === "pending_lock" || key === "mature_unclaimed") return <StatusTag tone="neutral" icon={Clock3}>{name}</StatusTag>;
+  if (key === "mature_unclaimed") return <StatusTag tone="warn" icon={Hourglass}>{name}</StatusTag>;
+  if (key === "pending_lock") return <StatusTag tone="neutral" icon={Clock3}>{name}</StatusTag>;
   return <StatusTag tone="done">{name}</StatusTag>;
 }
 
@@ -983,7 +984,7 @@ function G7RepurchasePage() {
   function renderOrders() {
     const stats = overview?.stats;
     const reinvest = stats?.reinvestRateAvailable ? `${stats.reinvestRate.toFixed(1).replace(/\.0$/, "")}%` : "—";
-    type StatusDistTone = "role-2" | "progress" | "role-3" | "done" | "role-other";
+    type StatusDistTone = "role-2" | "progress" | "warn" | "done" | "role-other";
     const statusRows = overview?.statusBreakdown ?? [];
     const positiveStatuses = statusRows.filter((row) => row.count > 0);
     const shouldTryFold = positiveStatuses.length >= 4;
@@ -1031,9 +1032,8 @@ function G7RepurchasePage() {
     };
     const swatchAttrs = (tone: StatusDistTone) => (
       tone === "role-2" ? { "data-slot": "2" as const }
-        : tone === "role-3" ? { "data-slot": "3" as const }
-          : tone === "role-other" ? { "data-slot": "other" as const }
-            : { "data-tone": tone }
+        : tone === "role-other" ? { "data-slot": "other" as const }
+          : { "data-tone": tone }
     );
     const statusSegments = statusFolded
       ? (() => {

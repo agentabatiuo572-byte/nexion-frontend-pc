@@ -378,8 +378,14 @@ export function E3Lifecycle({ ctx }: { ctx: EViewCtx }) {
       <div className="e3p-side">
         <Panel title="在用设备在哪一段" icon={Hourglass} tone="role-3" sub={inUse ? `共 ${countText(inUse)} 台` : undefined} data-proof="e3-age-stages"
           explain={`按月龄分段：前期到第 ${s1} 月（含刚买的第 0 月），中期到第 ${s2} 月，后期从第 ${lateFrom} 月起。只算在用设备，口径同平均月龄。`}>
-          {stages && inUse ? <SegmentBar label="在用设备按月龄分段" segments={stages.map((stage) => ({ key: stage.key, slot: stage.slot, value: stage.value,
-              label: stage.name, text: `${stage.name} ${countText(stage.value)} 台` }))} />
+          {stages && inUse ? (() => {
+            const positiveStages = stages.filter((stage) => stage.value > 0);
+            if (positiveStages.length === 1) {
+              return <p className="rd-dist-sole">{`在用设备全部在${positiveStages[0].name}`}</p>;
+            }
+            return <SegmentBar label="在用设备按月龄分段" segments={stages.map((stage) => ({ key: stage.key, slot: stage.slot, value: stage.value,
+              label: stage.name, text: `${stage.name} ${countText(stage.value)} 台` }))} />;
+          })()
             : <p className="e3p-sub">{stages ? "没有在用设备" : "—"}</p>}
         </Panel>
 

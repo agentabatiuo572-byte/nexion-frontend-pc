@@ -76,6 +76,7 @@
   --rd-panel-focal: var(--rd-surface); /* 唯一焦点面板 */
   --rd-panel-inner: var(--rd-surface-subtle); /* 第 2 层内舱：面板内小块、已结束标签底，border: 0 靠底色分层 */
   --rd-control: var(--rd-cta-bg); /* 控件填充底（菜单高亮、中性图标底） */
+  --rd-tile-disabled-bg: var(--rd-surface); /* 内舱卡里禁用按钮的底：暗色比内舱深一档 */
   --rd-hover: var(--rd-surface-hover); /* 行悬停 */
   --rd-selected: var(--rd-sel-bg); /* 选中行 */
   --rd-tab-track: var(--rd-seg-track); /* 第一层页签的底槽 */
@@ -267,6 +268,7 @@
   /* 表面：面板和侧栏是白，页面底暖纸；面板、侧栏、内舱、悬停、选中、文字和线跟深色一样接到上面这组，不重复声明 */
   --rd-bg: #F2F3EF;            /* 页面底：暖纸（DESIGN-CORE v3.1） */
   --rd-control: #ECEEE8;
+  --rd-tile-disabled-bg: var(--rd-control); /* 内舱卡里禁用按钮的底：亮色用灰底，和白底可点按钮分开 */
   --rd-tab-hover: rgba(255, 255, 255, 0.55);
   --rd-scrim: rgba(22, 24, 29, 0.45);
   --rd-table-edge: rgba(22, 24, 29, 0.16);

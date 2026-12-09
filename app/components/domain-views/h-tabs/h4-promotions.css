@@ -223,7 +223,7 @@
 /* 旧子页面里没带类名的原生输入框，补上 rd 输入框的样子 */
 :is(.h4-page, .h4-dialog-body) :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not(.rd-input):not(.h4-datetime-validation), select:not(.rd-input), textarea:not(.rd-input)):not(.h4-legacy *):not(.h4-datetime-dialog *) { width: 100%; height: var(--rd-control-h); padding: 0 12px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-control); color: var(--rd-text); font: inherit; font-size: var(--rd-text-body); }
 :is(.h4-page, .h4-dialog-body) textarea:not(.rd-input):not(.h4-legacy *) { height: auto; min-height: 72px; padding: 8px 12px; }
-.h4-page .rd-panel .rd-segbar-wrap + .rd-facts { margin-top: 12px; }
+.h4-page .rd-panel :is(.rd-segbar-wrap, .rd-dist-sole) + .rd-facts { margin-top: 12px; }
 .h4-dialog-foot .h4-row { justify-content: flex-end; flex: 1 1 auto; }
 .h4-prose { margin: 0; display: flex; flex-direction: column; gap: 10px; }
 .h4-prose dt { color: var(--rd-text-2); font-size: var(--rd-text-aux); }
@@ -290,7 +290,7 @@
 .h4-page .h4l-guards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 16px; }
 .h4-page .h4l-guard { display: flex; flex-direction: column; gap: 8px; padding: 16px 18px; border-radius: var(--rd-radius-tile); background: var(--rd-panel-inner); border: 0; min-width: 0; }
 .h4-page .h4l-guard header { display: flex; justify-content: space-between; align-items: center; gap: 8px; min-height: 28px; }
-.h4-page .h4l-guard .rd-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { background: var(--rd-surface); box-shadow: inset 0 0 0 1px var(--rd-border); }
+.h4-page .h4l-guard .rd-btn:is(:disabled, [aria-disabled="true"]):not([aria-busy="true"]) { background: var(--rd-tile-disabled-bg); box-shadow: none; }
 .h4-page .h4l-guard-value { display: flex; align-items: baseline; gap: 6px; min-height: var(--rd-lh-title); font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
 .h4-page .h4l-guard-value small { color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); }
 .h4-page .h4l-guard-value > small:only-child { align-self: center; }
