@@ -104,62 +104,6 @@
 .cc-fundline-chevron { flex: none; color: var(--rd-text-3); transition: transform .15s; }
 .cc-fundline-chevron[data-open] { transform: rotate(180deg); }
 
-.cc-folds { display: flex; flex-direction: column; gap: 4px; }
-.cc-folds .rd-fold-summary { margin-left: 8px; text-align: left; }
-.cc-folds .rd-fold-actions { margin-left: auto; }
-.cc-folds .rd-fold-body { padding-left: 54px; }
-.cc-fold-stack { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.cc-sub { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
-.cc-sub a { color: var(--rd-text-2); }
-.cc-line { margin: 0; color: var(--rd-text-2); }
-.cc-line[data-muted] { color: var(--rd-text-3); }
-.cc-names { display: flex; align-items: baseline; gap: var(--rd-space-3); color: var(--rd-text-3); }
-.cc-names > span { flex: none; }
-.cc-names ul { display: flex; flex-wrap: wrap; gap: var(--rd-space-1) var(--rd-space-3); margin: 0; padding: 0; list-style: none; }
-.cc-num { font-variant-numeric: tabular-nums; color: var(--rd-text); }
-.cc-num[data-tone] { color: var(--tone); }
-.cc-cols { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px 40px; }
-@media (max-width: 1100px) { .cc-cols { grid-template-columns: minmax(0, 1fr); } }
-.cc-link-button { padding: 0; border: 0; background: none; color: var(--rd-text-2); font: inherit; text-decoration: underline; text-underline-offset: 2px; cursor: pointer; }
-.cc-link-button:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-
-/* 三个金额不再是卡片套卡片：直接放在面板上，用一条线分开（VS-72）。 */
-.cc-amounts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.cc-amounts[data-two] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.cc-amount { display: flex; flex-direction: column; gap: 4px; padding: 4px 16px 4px 0; border-radius: var(--rd-radius-control); color: inherit; }
-.cc-amount + .cc-amount { padding-left: 16px; border-left: 1px solid var(--rd-line); border-radius: 0; }
-a.cc-amount:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { a.cc-amount:hover { background: var(--rd-hover); } }
-.cc-amount-label { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-.cc-amount-note { margin-left: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; color: var(--rd-text-3); }
-.cc-amount-value { font-variant-numeric: tabular-nums; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 600; color: var(--rd-text); }
-.cc-amount-value[data-tone] { color: var(--tone); }
-/* 浅色主题数字用正文色，身份靠图标底和图表（VS-14）。 */
-:root[data-theme="light"] :is(.cc-amount-value, .cc-num)[data-tone^="role-"] { color: var(--rd-text); }
-
-.cc-list { display: flex; flex-direction: column; gap: 4px; margin: 0; padding: 0; list-style: none; }
-.cc-list li { display: grid; grid-template-columns: minmax(0, 240px) minmax(0, 1fr); gap: 16px; }
-.cc-list[data-cols] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px 40px; }
-@media (max-width: 1100px) { .cc-list[data-cols] { grid-template-columns: minmax(0, 1fr); } }
-.cc-list li > span:first-child { display: inline-flex; align-items: center; gap: 4px; color: var(--rd-text-2); }
-/* 放在图旁边时，名字列按最长的名字，数字紧跟（VS-49）。 */
-.rd-figure-data .cc-list { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 16px; }
-.rd-figure-data .cc-list li { grid-column: 1 / -1; grid-template-columns: subgrid; gap: 0 16px; }
-/* 没达标的指标：一行一条，线分隔，不做卡片。 */
-/* 条形列表一组行共用列：名字、条、金额各一列，金额右边线齐（ST-02）。 */
-.cc-bars .rd-barlist { grid-template-columns: max-content minmax(0, 1fr) max-content; column-gap: var(--rd-space-3); }
-.cc-bars .rd-barlist li { grid-column: 1 / -1; grid-template-columns: subgrid; }
-.cc-kpis { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; margin: 0; padding: 0; list-style: none; }
-@media (max-width: 1100px) { .cc-kpis { grid-template-columns: minmax(0, 1fr); } }
-.cc-kpi { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 40px; padding: 4px 0; border: 0; border-top: 1px solid var(--rd-line); background: none; color: var(--rd-text); font: inherit; text-align: left; cursor: pointer; }
-.cc-kpi:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
-@media (hover: hover) and (pointer: fine) { .cc-kpi:hover { background: var(--rd-hover); } }
-.cc-kpi-name { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.cc-kpi-target { flex: none; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); }
-.cc-gates-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; }
-.cc-gates { display: flex; flex-wrap: wrap; gap: 8px 24px; margin: 0; padding: 0; list-style: none; }
-.cc-gates li { display: inline-flex; align-items: center; gap: 8px; color: var(--rd-text); }
-
 /* ---- 经营数据（今日概览）---- */
 /* 经营数据卡的排法：卡数随账号权限变，最后一排不留空格。每排 3 张；宽时 4、7、8 张每排 4 张；
    排不满时最后一排的卡平分整排。放不下三列时每排 2 张，单出的一张占整排。按卡数定，切时段不变。 */

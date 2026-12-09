@@ -297,7 +297,19 @@ export const HOME_FIXTURES = {
       "loaded": "19:38 加载（北京时间）",
       "pending": {
         "limit": 5,
-        "items": [],
+        "items": [
+          {
+            "title": "待审批操作 1 条",
+            "sub": "编辑商品 · UVELBox S100 · 日产 UVT 2.5（原 10）",
+            "owner": "其他",
+            "href": "/platform/audit"
+          },
+          {
+            "title": "客服待跟进 4 位",
+            "owner": "客服",
+            "href": "/service/overview?view=todo&entry=overview"
+          }
+        ],
         "fundSafety": "资金安全：正常，可覆盖 1 年以上",
         "render": "最多 5 个完整行；超出的写一行「其余 N 项：<各项完整标题>」",
         "emptyText": "一切正常，没有要你处理的事"
@@ -1274,7 +1286,11 @@ export const HOME_FIXTURES = {
       "promotionError": "服务暂时不可用，请稍后重试。"
     },
     "report-unpublished": {
-      "base": "data"
+      "base": "data",
+      "state": {
+        "yesterday": null,
+        "yesterdayIssue": { "kind": "not-ready" }
+      }
     },
     "noreport": {
       "base": "data",
