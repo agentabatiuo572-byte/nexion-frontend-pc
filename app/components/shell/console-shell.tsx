@@ -478,7 +478,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   if (redirecting) return <AdminRouteRedirectGate />;
 
   return (
-    <ConsoleMenuContext.Provider value={{ current: menu, rememberedHrefs: pageTabs.rememberedHrefs }}>
+    <ConsoleMenuContext.Provider value={{ canSeeHome, current: menu, rememberedHrefs: pageTabs.rememberedHrefs }}>
     <div
       key={session?.adminId}
       className="grid h-screen w-screen overflow-clip"

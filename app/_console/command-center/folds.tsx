@@ -1365,7 +1365,7 @@ export function FunnelFold({ funnel, newUsers = true, period, registrationSummar
         title="用户与转化"
         summary={summary}
         linkText="查看明细"
-        href="/overview/funnel"
+        href={current?.denied ? undefined : "/overview/funnel"}
         reach={reach}
       />
       <div className="fu" data-unread={unreadLayout ? "" : undefined} data-solo={solo ? "" : undefined}>
