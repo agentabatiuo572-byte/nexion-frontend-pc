@@ -15,7 +15,8 @@ import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
 import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, showsB0Flow } from "@/lib/admin/b0-access";
-import { coverDaysText } from "@/lib/admin/treasury-cover-days";
+import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
+import { COVER_UNCOMPUTABLE_COPY, coverDaysText } from "@/lib/admin/treasury-cover-days";
 import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0Kpis, fetchB0PromotionUnfulfilled, fetchB0Redemption, fetchB0ReferralPending } from "@/lib/admin/b0-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
 import { fetchB2LiquidityHistory } from "@/lib/admin/b-restoration-client";
@@ -138,7 +139,8 @@ export default function CommandCenter() {
   const fundReady = bDomain.hasData && !bDomain.error;
   const coverage = fundReady ? { ratio: ledger.coverageRatio, redline: ledger.redlinePct, healthy: ledger.healthyPct, breached: ledger.redlineBreached } : null;
   const water = reserve.data?.waterLevel ?? null;
-  const level = fundLevel(coverage, water?.tier ?? null);
+  const waterTier = water?.coverDaysComputable === false ? null : water?.tier ?? null;
+  const level = fundLevel(coverage, waterTier);
   // 跌破红线用 B1 按原值判定的结果，不用舍入后的覆盖率比（和资金与应付款总览一致）。
   const belowRedline = Boolean(coverage?.breached);
   const belowHealthy = Boolean(coverage && coverage.ratio < coverage.healthy);
@@ -251,17 +253,22 @@ export default function CommandCenter() {
 
   const foldsRef = useRef<HTMLDivElement>(null);
 
-  // 没有到期时后端给占位值 999，不能直接显示；有到期时天数可以比 999 大。
-  const noDue = water?.dailyAverageDueUsdt === 0;
-  const days = !water ? null : noDue ? "未来 7 天没有到期" : `可覆盖 ${coverDaysText(water.reserveCoverDays)}`;
+  const noDue = water?.coverDaysComputable === false && water.dueUsdt7d !== undefined
+    ? compareDecimal(water.dueUsdt7d, "0") === 0
+    : water?.dailyAverageDueUsdt === 0;
+  // 旧后端只用显示用的日均金额判定；B279 标记有值时直接采用。
+  const coverComputable = water ? water.coverDaysComputable ?? (water.dailyAverageDueUsdt !== 0) : false;
+  const days = !water ? null
+    : coverComputable ? `可覆盖 ${coverDaysText(water.reserveCoverDays)}`
+      : noDue ? "未来 7 天没有到期" : COVER_UNCOMPUTABLE_COPY;
   // 等级词和资金储备页一致：正常、预警、危险；跌破红线、警戒是覆盖率给的。
-  const fundWord = belowRedline ? "跌破红线" : water?.tier === "DANGER" ? "危险" : water?.tier === "WARNING" ? "预警" : belowHealthy ? "警戒" : "正常";
+  const fundWord = belowRedline ? "跌破红线" : waterTier === "DANGER" ? "危险" : waterTier === "WARNING" ? "预警" : belowHealthy ? "警戒" : "正常";
   const fundText = `资金安全：${fundWord}${days ? `，${days}` : ""}`;
-  const advice = water && water.tier !== "NORMAL" && water.tier !== "WATCH" ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
+  const advice = water && (waterTier === "WARNING" || waterTier === "DANGER") ? water.suggestedAction : "建议收紧提现和奖励等支出设置";
   const sentence = statusSentence({
     belowRedline,
     pendingLoading: pendingCountPartial,
-    tier: water?.tier ?? null,
+    tier: waterTier,
     days,
     advice: fundReady && level !== "ok" ? advice : null,
     urgentRows,

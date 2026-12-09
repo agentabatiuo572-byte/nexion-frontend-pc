@@ -146,7 +146,8 @@ export async function promotionRead<T>(path: string, query?: Record<string,strin
     const value = data[key];
     return (typeof value === 'number' || (typeof value === 'string' && value.trim() !== '')) && Number.isFinite(Number(value)) && Number(value) >= 0;
   }))) {
-    throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+    const code = 'PROMOTION_METRICS_RESPONSE_INVALID';
+    throw new PromotionApiError(formatAdminApiError(code, code, 'read'));
   }
   // Older admin policy projections can omit the approver identity and refund execution facts.
   if (path === '/promotion-policies' || /^\/promotion-policies\/[^/]+\/versions\/[0-9]+$/.test(path)) {
