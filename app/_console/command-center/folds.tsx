@@ -662,8 +662,8 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
   const flowMoved = flowRows.some((item) => item.inflow > 0 || item.outflow > 0);
   const flowHasHi = Boolean(todayFlow && (todayFlow.inflow > 0 || todayFlow.outflow > 0));
   const flowMax = Math.max(0, ...flowRows.flatMap((item) => [item.inflow, item.outflow]));
-  // 只有入金或只有提现读权时，摘要只说看得到的那一半。
-  const summaryName = blocks.deposits && blocks.withdrawals ? "入金和提现明细" : blocks.deposits ? "入金明细" : "提现明细";
+  // 摘要只说看得到的部分：只有入金或提现读权时说那一半，只有提现申请（L3）时说申请。
+  const summaryName = blocks.deposits && blocks.withdrawals ? "入金和提现明细" : blocks.deposits ? "入金明细" : blocks.withdrawals ? "提现明细" : "今日提现申请";
   const headerSummary: ReactNode = !hasNonErrorContent ? null
     : !blocks.netFlow || historyError ? summaryName
         : history ? flowSummary(flowRows, flowMoved) : "正在加载…";
@@ -904,7 +904,7 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
           {showChartCol && (
             <section className="fl" aria-label="近 8 天储备账进出">
               <h3 className="fc-sub">
-                <span>近 8 天储备账每天进出</span>
+                <span>近 8 天储备账每天进出 · USDT</span>
                 {history && !historyError && (
                   <span className="fl-legend">
                     <span><i className="hm-sw" data-c="in" aria-hidden />流入</span>

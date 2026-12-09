@@ -423,7 +423,12 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
                 ...polling,
                 kpi: blocks.kpi && !kpiBlock.denied,
               })}
-              actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={fundReady ? undefined : B0_EXPORT_READ_REQUIRED}>导出资金数据</Button>}
+              actions={canExport && (
+                <>
+                  {!fundReady && <span className="rd-toolbar-note">{B0_EXPORT_READ_REQUIRED}</span>}
+                  <Button icon={<Download size={15} aria-hidden />} disabledReason={fundReady ? undefined : B0_EXPORT_READ_REQUIRED}>导出资金数据</Button>
+                </>
+              )}
               meta={<HomeHeaderMeta phase={blocks.fund && fundReady ? FX.shell.phase : undefined} phaseHref={reach("/overview/rhythm") ? "/overview/rhythm" : undefined} clock={clock} zone="北京时间" polling={polling} refresh={<Button size="sm" variant="ghost" icon={<RefreshCw size={14} aria-hidden />} loading={pageLoading} onClick={refresh}>刷新</Button>} />}
             />
             {showBanner && (
