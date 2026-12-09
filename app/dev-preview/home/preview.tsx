@@ -26,7 +26,7 @@ import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatus
 import { homeBusinessData } from "@/app/_console/command-center/home-business-data";
 import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "@/app/_console/command-center/home-links";
-import { availableGates, FlowFold, FundFold, FunnelFold, KpiFold, pressureLevel, RiskFold, runwayForecast, type B0Redemption } from "@/app/_console/command-center/folds";
+import { availableGates, FlowFold, FundFold, FunnelFold, HomeRiskLink, KpiFold, pressureLevel, RiskFold, runwayForecast, type B0Redemption } from "@/app/_console/command-center/folds";
 import type { PendingFailure, PendingRow } from "@/app/_console/command-center/pending";
 import { usePeriodChoice } from "@/app/_console/command-center/period";
 import { fundLevel, statusSentence } from "@/app/_console/command-center/status";
@@ -372,17 +372,15 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     || (!statusLoading && (sentence.state === "warn" || sentence.state === "unknown" || Boolean(sentence.aboutRiskFeed)));
 
   const foldsRef = useRef<HTMLDivElement>(null);
-  const scrollToRisk = () => {
-    foldsRef.current?.querySelector('[data-fold="risk"]')?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-  };
+  const riskAction = sentence.aboutRisk ? <HomeRiskLink foldsRef={foldsRef} /> : undefined;
   const briefAction = sentence.fundFailed
-    ? <Button onClick={fundError ? () => recover("fund") : reserveFailure?.onRetry}>重试</Button>
+    ? <><Button onClick={fundError ? () => recover("fund") : reserveFailure?.onRetry}>重试</Button>{riskAction}</>
     : sentence.aboutSwitch && reach("/emergency/kill-switch")
       ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">查看或恢复业务开关 →</span></Link>
       : sentence.aboutFund && reach(reservePage)
         ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={reservePage} prefetch={false}><span className="rd-btn-face">查看资金与应付款总览 →</span></Link>
         : sentence.aboutRisk
-          ? <Button onClick={scrollToRisk}>查看风险与开关</Button>
+          ? riskAction
           : sentence.aboutRiskFeed
             ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_FROM_HOME} prefetch={false}><span className="rd-btn-face">查看风险提醒 →</span></Link>
             : undefined;

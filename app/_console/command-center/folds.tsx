@@ -8,7 +8,7 @@
  */
 import "./folds.css";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode, type RefObject } from "react";
 import { ArrowLeftRight, ChevronRight, ShieldAlert, Target, Users, Wallet, XCircle, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { BlockState, Button, Explain, Fact, Facts, Modal, StatusTag, TrendLines } from "@/app/components/rd";
@@ -63,6 +63,25 @@ function Count({ n, unit }: { n: number; unit?: string }) {
       <span className="hm-i">{fmtNum(n)}</span>
       {unit && <span className="hm-u">{unit}</span>}
     </span>
+  );
+}
+
+/** 横幅「查看风险与开关」同页锚点链接：写 #b0-risk，滚动到风险卡并将焦点交给标题 h2（CP-30、B0-01）。 */
+export function HomeRiskLink({ foldsRef }: { foldsRef: RefObject<HTMLDivElement | null> }) {
+  const onClick = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    const risk = foldsRef.current?.querySelector<HTMLElement>('[data-fold="risk"]');
+    if (!risk) return;
+    event.preventDefault();
+    window.history.replaceState(window.history.state, "", `${window.location.pathname}${window.location.search}#b0-risk`);
+    const behavior = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+    risk.scrollIntoView({ block: "nearest", behavior });
+    risk.querySelector<HTMLElement>("[data-section-focus]")?.focus({ preventScroll: true });
+  };
+  return (
+    <a className="rd-btn" data-variant="secondary" data-size="md" href="#b0-risk" onClick={onClick}>
+      <span className="rd-btn-face">查看风险与开关</span>
+    </a>
   );
 }
 
