@@ -658,7 +658,7 @@
 
 .fc-mc .fc-mv {
   font-size: var(--rd-text-axis);
-  line-height: 15px;
+  line-height: var(--rd-lh-axis);
   font-weight: 600;
   color: var(--rd-ink-2);
   font-variant-numeric: tabular-nums;
@@ -761,7 +761,7 @@
 
 .fc-gate-l b {
   font-size: var(--rd-text-body);
-  line-height: 20px;
+  line-height: var(--rd-lh-body);
   font-weight: 700;
   color: var(--rd-ink);
 }
@@ -1216,7 +1216,7 @@
 
 .fu-read b {
   font-size: var(--rd-text-body);
-  line-height: 20px;
+  line-height: var(--rd-lh-body);
   font-weight: 700;
   color: var(--rd-ink);
 }

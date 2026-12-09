@@ -59,7 +59,7 @@ a.hm-pn { text-decoration: none; }
 /* 数字工艺：整数领头 + 小数 0.56em 退后 + 单位弱灰；悬停和读屏给原值 */
 .hm-num { display: inline-flex; align-items: baseline; font-family: var(--rd-font); font-variant-numeric: tabular-nums; white-space: nowrap; letter-spacing: -.028em; color: var(--rd-ink); }
 .hm-num .hm-i { font-weight: 700; color: var(--rd-ink); }
-.hm-num .hm-d { font-size: .56em; font-weight: 600; color: var(--rd-ink-3); letter-spacing: -.01em; }
+.hm-num .hm-d { font-size: max(.56em, var(--rd-text-axis)); font-weight: 600; color: var(--rd-ink-3); letter-spacing: -.01em; }
 .hm-num .hm-u, .hm-num .hm-lab { margin-left: 5px; font-size: var(--rd-text-aux); font-weight: 500; color: var(--rd-ink-3); letter-spacing: 0; }
 .hm-num .hm-lab { margin-left: 6px; font-size: var(--rd-text-body); font-weight: 600; }
 .hm-num[data-size="n34"] { font-size: var(--hm-n34); line-height: 40px; }
@@ -107,7 +107,7 @@ a.hm-brief:hover { border-color: var(--rd-border-strong); box-shadow: var(--rd-s
 .hm-brief h2 { margin: 0; font: inherit; }
 .hm-spine { display: flex; flex-direction: column; justify-content: space-between; gap: 10px; min-width: 0; padding: 13px 12px; border: 0; border-radius: var(--rd-r-tile); background-color: var(--rd-spine-base); background-image: var(--rd-spine-bg); color: var(--rd-spine-fg); }
 .hm-sp-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; white-space: nowrap; }
-.hm-sp-tag { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-body); line-height: 20px; font-weight: 700; }
+.hm-sp-tag { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 700; }
 .hm-sp-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--rd-emerald-bar); flex: none; }
 .hm-sp-tz { font-size: var(--rd-text-axis); color: var(--rd-spine-muted); }
 .hm-date { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -131,7 +131,7 @@ a.hm-brief:hover { border-color: var(--rd-border-strong); box-shadow: var(--rd-s
 .hm-b-sub { color: var(--rd-ink-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .hm-b-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 8px; min-width: 0; padding-top: 10px; border-top: 1px dashed var(--rd-border); }
 .hm-b-eq { color: var(--rd-ink-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
-.hm-b-cta { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--rd-cta-border); background: var(--rd-cta-bg); color: var(--rd-ink); font-size: var(--rd-text-axis); font-weight: 600; white-space: nowrap; flex: none; transition: background .14s; }
+.hm-b-cta { display: inline-flex; align-items: center; gap: 3px; height: 28px; padding: 0 9px; border-radius: 8px; border: 1px solid var(--rd-cta-border); background: var(--rd-cta-bg); color: var(--rd-ink); font-size: var(--rd-text-body); font-weight: 600; white-space: nowrap; flex: none; margin-left: auto; transition: background .14s; }
 a.hm-brief:hover .hm-b-cta { background: var(--rd-cta-hover); }
 .hm-chart { container: hmchart / inline-size; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; padding: 10px 12px 8px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-chart-bg); }
 .hm-chart > .hm-ch-svg { margin-top: auto; }  /* 图舱被同排撑高时，标题和读数条贴在一起，多出的高度放在柱图上方 */
@@ -239,6 +239,7 @@ a.hm-kpi:hover { background: var(--rd-surface-hover); }
 /* 分端小字：每项不拆行，项间只靠间距分开（折行后行首行尾不留间隔号） */
 .hm-kpi-split { display: flex; flex-wrap: wrap; gap: 2px 12px; margin-top: -2px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
 .hm-kpi-split > span { white-space: nowrap; }
+.hm-clause { white-space: nowrap; }
 .hm-kpi-split b { color: var(--rd-ink-2); font-weight: 600; }
 .hm-kpi-ft { margin-top: auto; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 6px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
 .hm-conv { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
@@ -277,17 +278,17 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-todo[data-failed] { background: var(--rd-surface-subtle); box-shadow: inset 3.5px 0 0 var(--rd-border-strong); }
 .hm-todo-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .hm-own { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 20px; padding: 0 7px; border-radius: var(--rd-r-pill); background: var(--rd-surface); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: 600; white-space: nowrap; }
-.hm-todo-t { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--rd-text-body); line-height: 20px; font-weight: 700; color: var(--rd-ink); font-variant-numeric: tabular-nums; }
+.hm-todo-t { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 700; color: var(--rd-ink); font-variant-numeric: tabular-nums; }
 .hm-todo-t > svg { flex: none; }
 .hm-todo-t > span { min-width: 0; overflow-wrap: anywhere; }
 /* 待办格里的字一律不截断（DESIGN-CORE 红线 4）：标题、第二行和「其余」链接放不下就换行，格子随内容变高 */
 .hm-todo-s { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); overflow-wrap: anywhere; }
 .hm-rest { display: flex; flex-direction: column; justify-content: flex-start; gap: 8px; line-height: var(--rd-lh-aux); min-width: 0; min-height: 60px; padding: 9px 12px; border: 1px dashed var(--rd-border-strong); border-radius: 10px; background: var(--rd-surface-subtle); color: var(--rd-ink-3); font-size: var(--rd-text-aux); overflow: hidden; }
-.hm-rest a { display: flex; align-items: flex-start; gap: 2px; min-width: 0; color: var(--rd-ink); font-size: var(--rd-text-body); line-height: 20px; font-weight: 600; text-decoration: none; }
+.hm-rest a { display: flex; align-items: flex-start; gap: 2px; min-width: 0; color: var(--rd-ink); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 600; text-decoration: none; }
 .hm-rest a > span, .hm-rest b { min-width: 0; overflow-wrap: anywhere; }
 .hm-rest a > svg { flex: none; margin-top: 3px; }
 .hm-rest a:hover { text-decoration: underline; text-underline-offset: 3px; }
-.hm-rest b { color: var(--rd-ink); font-size: var(--rd-text-body); line-height: 20px; }
+.hm-rest b { color: var(--rd-ink); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .hm-rest-i { display: flex; flex-direction: column; gap: 4px; min-width: 0; }  /* 其余格里每项（标题或失败来源 + 提示）成一组，标题和提示间 4px（VS-65），组间 8px */
 .hm-rest-s { overflow-wrap: anywhere; }  /* 其余格里每项的提示照常显示（如「结清前不接新单」），放不下就换行 */
 .hm-todo-note { margin: 0; color: var(--rd-ink-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
@@ -324,7 +325,7 @@ a.hm-dev-hero:hover .hm-lab { text-decoration: underline; text-underline-offset:
 .hm-stk { position: relative; flex: 1; display: flex; align-items: center; gap: 10px; min-width: 0; min-height: 50px; padding: 8px 12px 8px 14px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); color: inherit; text-decoration: none; transition: background .14s; }
 a.hm-stk:hover, .hm-stk[data-stretch]:hover { background: var(--rd-surface-hover); }
 .hm-stk-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
-.hm-stk-t { font-size: var(--rd-text-body); line-height: 20px; font-weight: 600; color: var(--rd-ink-2); white-space: nowrap; text-decoration: none; }
+.hm-stk-t { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 600; color: var(--rd-ink-2); white-space: nowrap; text-decoration: none; }
 .hm-stk-s { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
 /* 副行里另有链接的整行：标题链接铺满整行，副行的链接和重试浮在上面 */
 .hm-stk-a::after { content: ""; position: absolute; inset: 0; border-radius: inherit; }
