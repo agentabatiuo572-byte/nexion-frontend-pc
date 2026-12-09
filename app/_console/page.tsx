@@ -298,15 +298,15 @@ export default function CommandCenter() {
     retryBDomain();
     if (reserve.error) reserve.reload();
   };
-  // 结论句只给一个对应的入口。
+  const riskAction = sentence.aboutRisk ? <Button onClick={scrollToRisk}>查看风险与开关</Button> : undefined;
   const briefAction = sentence.fundFailed
-    ? <Button loading={bDomain.loading || reserve.loading} onClick={retryFund}>重试</Button>
+    ? <><Button loading={bDomain.loading || reserve.loading} onClick={retryFund}>重试</Button>{riskAction}</>
     : sentence.aboutSwitch && reach("/emergency/kill-switch")
     ? <Link className="rd-btn" data-variant="secondary" data-size="md" href="/emergency/kill-switch" prefetch={false}><span className="rd-btn-face">查看或恢复业务开关 →</span></Link>
     : sentence.aboutFund && reach(RESERVE_PAGE)
       ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={RESERVE_PAGE} prefetch={false}><span className="rd-btn-face">查看资金与应付款总览 →</span></Link>
       : sentence.aboutRisk
-        ? <Button onClick={scrollToRisk}>查看风险与开关</Button>
+        ? riskAction
         : sentence.aboutRiskFeed
           ? <Link className="rd-btn" data-variant="secondary" data-size="md" href={B5_FROM_HOME} prefetch={false}><span className="rd-btn-face">查看风险提醒 →</span></Link>
           : undefined;
@@ -332,7 +332,7 @@ export default function CommandCenter() {
   const pendingMode = hasPendingSource ? (rows.length > 0 || pendingLoading || countUnknown ? "busy" : "calm") : fund ? "calm" : "none";
   const calmText = !hasPendingSource ? null : sentence.state === "ok" ? "一切正常，没有要你处理的事" : "没有要你处理的事";
   // 资金短句不显示（资金告警、提现压力等结论优先）时，可覆盖天数的读取失败和重试放进横幅次行。
-  const reserveFailure = reserve.error && !showFundLine && !sentence.fundFailed ? { reason: reserve.error, onRetry: reserve.reload } : undefined;
+  const reserveFailure = reserve.error && !showFundLine ? { reason: reserve.error, onRetry: reserve.reload } : undefined;
 
   // 经营数据：接口这一期的读数换成首屏要的样子；后端没给的块是 undefined（没有查看权限），不当 0。
   const businessData = business.data ? homeBusinessData(

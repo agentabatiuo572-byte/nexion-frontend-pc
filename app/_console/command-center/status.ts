@@ -26,7 +26,7 @@ export type StatusSentence = {
   aboutSwitch?: boolean;
   /** 这句话说的是资金，页面给去资金总览的入口。 */
   aboutFund?: boolean;
-  /** 这句话说的是提现压力，页面给滚到「风险与开关」卡片的入口。 */
+  /** 主句或次行提到提现压力，页面给滚到「风险与开关」卡片的入口。 */
   aboutRisk?: boolean;
   aboutRiskFeed?: boolean;
   /** 这句话说的是资金数据读取失败，横幅和受影响的卡片各自显示失败和重试。 */
@@ -38,7 +38,11 @@ const riskFeedUnavailableDetails = {
   explain: "首页的风险汇总要有「资金与应付款总览」的查看权限，你的账号没有。待处理的风险到风险提醒看。",
 };
 
-const pressureRedlineText = "提现压力到红线，先看风险与开关";
+const pressureRedline = {
+  text: "提现压力到红线，先看风险与开关",
+  explain: "近 24 小时提现申请或待提现总额占储备的比例到了红线。",
+  aboutRisk: true,
+};
 
 export function statusSentence(input: {
   belowRedline: boolean;
@@ -80,10 +84,14 @@ export function statusSentence(input: {
       state: "warn",
       fundFailed: true,
       text: `资金数据读取失败，状态不确定${also(pendingRows)}`,
-      hint: input.pressure === "danger" ? pressureRedlineText : undefined,
+      ...(input.pressure === "danger" && {
+        hint: pressureRedline.text,
+        explain: pressureRedline.explain,
+        aboutRisk: pressureRedline.aboutRisk,
+      }),
     };
   }
-  if (input.pressure === "danger") return { state: "danger", aboutRisk: true, text: pressureRedlineText, explain: "近 24 小时提现申请或待提现总额占储备的比例到了红线。" };
+  if (input.pressure === "danger") return { state: "danger", ...pressureRedline };
   // 已确认的红线和紧急事项立即显示；需要其他读数的结论等待读取。
   if (input.loading) return { state: "unknown", text: "正在加载今天的状况…" };
   if (input.withdrawClosed) {

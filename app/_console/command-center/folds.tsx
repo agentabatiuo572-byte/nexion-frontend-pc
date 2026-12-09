@@ -28,6 +28,7 @@ import { B5_PATH } from "@/lib/admin/risk-feed";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { amountDisplay, fmtAmount, fmtAmountCompact, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
+import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { Money } from "./home";
 import { PERIODS, moneyText } from "./period";
 import type { FundLevel } from "./status";
@@ -1186,9 +1187,11 @@ type FunnelRead = {
   loading: boolean;
   error: string | null;
   denied: boolean;
+  deniedSession?: AdminSession | null;
 };
 
 function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHomeFunnel) {
+  const session = useAdminAuth((state) => state.session);
   const [read, setRead] = useState<FunnelRead>();
   const request = useRef<AbortController | null>(null);
 
@@ -1200,7 +1203,10 @@ function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHo
     };
   }, [enabled, refreshKey]);
 
-  const current = enabled && read?.refreshKey === refreshKey ? read : undefined;
+  // 页头刷新使旧数据失效；只有更新后的会话授权能解除拒读。
+  const current = enabled && read && (read.denied ? read.deniedSession === session : read.refreshKey === refreshKey)
+    ? read
+    : undefined;
   const reload = async () => {
     if (!enabled || current?.denied || request.current) return;
     const controller = new AbortController();
@@ -1213,7 +1219,13 @@ function useFunnelRead(enabled: boolean, refreshKey: number, load: typeof loadHo
     } catch (cause) {
       if (controller.signal.aborted) return;
       const denied = isPermissionDenied(cause);
-      setRead({ ...pending, denied, error: denied ? null : displayAdminReadError(cause), loading: false });
+      setRead({
+        ...pending,
+        denied,
+        deniedSession: denied ? useAdminAuth.getState().session : undefined,
+        error: denied ? null : displayAdminReadError(cause),
+        loading: false,
+      });
       if (denied) announcePermissionDenied({ silent: true });
     } finally {
       if (request.current === controller) request.current = null;
