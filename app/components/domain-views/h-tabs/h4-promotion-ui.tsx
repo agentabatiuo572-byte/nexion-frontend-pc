@@ -129,12 +129,14 @@ export function PromotionSteps({ step, onStep, disabled = false }: { step: numbe
     return <ol className="h4-steps" aria-label="活动配置四步">{PROMOTION_STEPS.map((name, i) => <li key={name} data-state={step === i ? 'current' : i < step ? 'done' : 'todo'}><button type="button" disabled={disabled} aria-current={step === i ? 'step' : undefined} onClick={() => onStep(i)}><i aria-hidden>{i < step ? <Check size={14} strokeWidth={2.4}/> : i + 1}</i><span>{name}<small>{STEP_SUBS[i]}</small></span></button></li>)}</ol>;
 }
 export function Loading() { return <BlockState state="loading" title="正在加载，请稍候。"/>; }
-export function ReadError({ error, retry, target, retryLabel = '重试' }: {
+export function ReadError({ error, retry, target, retryLabel = '重试', title, describeError = displayAdminError }: {
     error: unknown;
     retry: () => void;
     target: string;
     retryLabel?: string;
-}) { return <RdNotice tone="danger" title={`${target}没有读到`} action={<RdButton size="sm" onClick={retry}>{retryLabel}</RdButton>}>{displayAdminError(error)}</RdNotice>; }
+    title?: string;
+    describeError?: (error: unknown) => string;
+}) { return <RdNotice tone="danger" title={title ?? `${target}没有读到`} action={<RdButton size="sm" onClick={retry}>{retryLabel}</RdButton>}>{describeError(error)}</RdNotice>; }
 /** readOnly：整页只读的账号不提示做不了的事（ST-39），只说没读到和重试。 */
 export function PromotionReadPanel({ title, loading, errors = [], readOnly = false }: { title: string; loading: boolean; errors?: Array<{target: string; error: unknown; retry: () => void}>; readOnly?: boolean }) {
     return <Panel title={`${loading ? '正在加载' : '暂时无法加载'}${title}`}>{loading ? <><BlockState state="loading" title="正在加载，请稍候。" detail={readOnly ? undefined : "加载完成前不能提交。"}/>{!readOnly && <div className="h4-row"><RdButton disabled>处理进行中</RdButton></div>}</> : <><BlockState state="error" title={readOnly ? "加载失败" : "加载失败，已填写的内容还在"} detail={<>当前读取未成功，不代表没有记录。{readOnly ? null : '依赖最新数据的动作已停用；重试不会再次创建活动或奖励。'}{errors.map(item => <span className="h4-read-failure" key={item.target}>{item.target}：{displayAdminError(item.error)}</span>)}</>}/><div className="h4-row">{errors.map(item => <RdButton key={item.target} variant="primary" onClick={item.retry}>重试读取<span> · {item.target}</span></RdButton>)}</div>{!readOnly && <RdNotice tone="warn" title="写入结果未知时">保留填写内容与原操作记录。先核查原操作结果，再决定是否重试；不要重复提交。</RdNotice>}</>}</Panel>;

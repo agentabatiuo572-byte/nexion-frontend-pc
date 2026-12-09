@@ -54,6 +54,7 @@ export function statusSentence(input: {
   /** p0 风险条目和已逾期的紧急开关补录，这些行本身就在待处理里。 */
   urgentRows: number;
   fundFailed: boolean;
+  waterMismatch?: boolean;
   /** 近 24 小时提现申请和待提现总额占储备，到黄线或红线（现有阈值）。 */
   pressure: "ok" | "warn" | "danger";
   withdrawClosed: boolean;
@@ -79,11 +80,11 @@ export function statusSentence(input: {
   if (input.belowRedline) return { state: "danger", strong: true, aboutFund: true, text: withDays("资金告警：覆盖率跌破红线"), hint: advice ?? undefined };
   if (input.tier === "DANGER") return { state: "danger", strong: true, aboutFund: true, text: days ? `资金告警：储备只够付${days.replace("可覆盖 ", "")}` : "资金告警：储备只够付不到 7 天", hint: advice ?? undefined };
   if (input.urgentRows > 0) return { state: "danger", text: `有紧急风险，先看待处理${also(pendingRows - input.urgentRows)}` };
-  if (!input.loading && input.fundFailed) {
+  if (!input.loading && (input.fundFailed || input.waterMismatch)) {
     return {
       state: "warn",
       fundFailed: true,
-      text: `资金数据读取失败，状态不确定${also(pendingRows)}`,
+      text: `${input.waterMismatch ? "资金安全：暂时无法判断" : "资金数据读取失败，状态不确定"}${also(pendingRows)}`,
       ...(input.pressure === "danger" && {
         hint: pressureRedline.text,
         explain: pressureRedline.explain,
