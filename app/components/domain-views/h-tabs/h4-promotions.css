@@ -283,6 +283,7 @@
 .h4l-legend { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; color: var(--rd-text-2); font-size: var(--rd-text-aux); }
 .h4l-legend li { display: inline-flex; align-items: center; gap: 6px; }
 .h4l-legend span { width: 10px; height: 10px; border-radius: 2px; background: var(--slot); }
+.h4l-legend span[data-slot="other"] { --slot: var(--rd-soft-other); }
 /* 护栏卡 */
 .h4-page .h4l-awards { margin-top: 16px; }
 .h4-page .h4l-awards .rd-table-scroll { max-width: 640px; }
