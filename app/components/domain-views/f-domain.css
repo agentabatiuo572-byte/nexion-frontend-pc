@@ -585,8 +585,7 @@ html:not([data-theme="dark"]) .fdom .team-fund-confirm .alertbar.warn .ico {
 .f3-page .f3-pair { display: grid; grid-template-columns: minmax(0, 1fr) 2px minmax(0, 1fr); align-items: center; min-width: 0; height: 16px; }
 .f3-page .f3-pair-track { display: block; width: 100%; height: 16px; min-width: 0; overflow: visible; --rd-hue: var(--rd-chart-2); }
 .f3-page .f3-pair-bg { fill: var(--rd-track-soft); }
-.f3-page .f3-pair-fill { fill: color-mix(in srgb, var(--rd-soft-other) 55%, var(--rd-surface)); }
-.f3-page .f3-pair-fill[data-sole] { fill: var(--rd-soft-other); }
+.f3-page .f3-pair-fill { fill: var(--rd-soft-other); }
 .f3-page .f3-pair-stop-a { stop-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-seg-from), var(--rd-surface)); }
 .f3-page .f3-pair-stop-b { stop-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-end, var(--rd-soft-to)), var(--rd-surface)); }
 .f3-page .f3-pair-tick { fill: var(--rd-text-3); }

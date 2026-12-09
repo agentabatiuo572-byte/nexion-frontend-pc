@@ -281,10 +281,10 @@ function CoreSpecimens() {
       <Panel title="BarList · 排序横条" sub="8→4px · 透明轨道 + 左淡右深渐变（B3 保留轨道）">
         <div className="cp-stack">
           <div className="cp-case">
-            <div className="cp-cap"><b>应付款分项（slot 1 金）与角色分布（slot 3 紫）</b><span>L3 / A6 / J2 / K4 用法</span></div>
+            <div className="cp-cap"><b>应付款分项（slot 2 青）与角色分布（slot 3 紫）</b><span>L3 / A6 / J2 / K4 用法</span></div>
             <BarList
               label="应付款主要类别"
-              slot={1}
+              slot={2}
               rows={[
                 { key: "avail", label: "可提现余额", value: 312480, text: "312,480 USDT" },
                 { key: "lock", label: "UVT 锁仓到期应付", value: 148210, text: "148,210 USDT" },

@@ -514,7 +514,7 @@ function YesterdayChart({ trend, trendRange, asOfClock }: Pick<HomeYesterday, "t
   const head = (
     <span className="hm-ch-top">
       <span className="hm-ch-t"><span>{trend.length < 7 ? "每日净入金" : "近 7 天净入金"} <em>USDT</em></span>{drawn && <span className="hm-pill" data-tone={outflowDays ? "neg" : undefined}>{outflowDays ? `${outflowDays} 天为负` : "无净流出日"}</span>}</span>
-      {drawn && <span className="hm-ch-lg"><span><i className="hm-sw" data-c="pos" aria-hidden />流入</span><span><i className="hm-sw" data-c="neg" aria-hidden />流出</span></span>}
+      {drawn && <span className="hm-ch-lg"><span><i className="hm-sw" data-c="pos" aria-hidden />净流入</span><span><i className="hm-sw" data-c="neg" aria-hidden />净流出</span></span>}
     </span>
   );
   if (!drawn) {
@@ -782,7 +782,7 @@ export function HomeCurrent({ devices, withdrawProcessing, reviewPending, exchan
                 </div>
                 <div className="hm-tiles">
                   {segs.slice(1).map((s) => (
-                    <div key={s.label} className="hm-tile" data-alert={s.color === "stop" && s.value > 0 ? "" : undefined}>
+                    <div key={s.label} className="hm-tile">
                       <span className="hm-tk"><i className="hm-dot" data-c={s.color} aria-hidden />{s.label}</span>
                       <Count n={s.value} unit="台" size="n20" />
                     </div>

@@ -1783,7 +1783,7 @@ export default function H4LegacyCenter({ ctx, section: sub, onSection }: { ctx: 
         actions={<>{wheelPending && pendingTag("转盘奖池")}{canWheelWrite && <><Button variant="primary" disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE) ?? (tiers.length === 0 ? "奖池里还没有奖项" : undefined)} onClick={conflictDraft.register(JSON.stringify(["openWheelProbabilities:1"]), openWheelProbabilities)}>调整概率</Button><Button icon={<Plus size={14} aria-hidden />} disabledReason={overviewWriteBlock ?? h4ApprovalLockedReason(HI_WHEEL_SCOPE)} onClick={conflictDraft.register(JSON.stringify(["openCreateWheelTier:1"]), openCreateWheelTier)}>新建奖项</Button></>}</>}>
         {wheelBroken && <Notice tone="danger" title="抽不了的原因">
           {[pointsTiers.length ? `${pointsTiers.map((tier) => text(tier.tier)).join("、")} 是积分奖型，已停用：点「退役」后补足概率。` : "",
-            probabilityOk ? "" : `概率合计 ${percentText(probabilitySum)}%，要在「调整概率」里补到 100%。`].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
+            probabilityOk ? "" : tiers.length === 0 ? "奖池里还没有奖项，点「新建奖项」添加。" : `概率合计 ${percentText(probabilitySum)}%，要在「调整概率」里补到 100%。`].filter(Boolean).map((line) => <p key={line}>{line}</p>)}
         </Notice>}
         {wheelDailyUsageError && <Notice tone="warn" title="今日用量加载失败" action={<Button size="sm" onClick={() => void reloadWheelUsage()}>重试</Button>}>{wheelDailyUsageError} 已用次数和今天已发先显示「—」，不是 0；奖池其他内容照常。</Notice>}
         {tiers.length > 0 && <div className="h4l-wheel-figure">
