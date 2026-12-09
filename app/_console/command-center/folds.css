@@ -128,12 +128,16 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px;
-  margin: 0 0 12px;
   font-size: var(--rd-text-note);
   line-height: var(--rd-lh-note);
   font-weight: 600;
   color: var(--rd-ink-2);
   white-space: nowrap;
+}
+
+/* 提高特异度盖过 rd.css 的 .rd-page h3 { margin: 0 }，对齐原型 .sub-t（8px），不动 rd.css */
+.fc .fc-sub {
+  margin: 0 0 8px;
 }
 
 .fc-sub em {
@@ -917,7 +921,7 @@
   min-width: 0;
 }
 
-.fl > .fc-sub {
+.fc .fl > .fc-sub {
   margin-bottom: 4px;
 }
 
@@ -1279,7 +1283,7 @@
   min-width: 0;
 }
 
-.fu-res .fc-sub {
+.fc .fu-res .fc-sub {
   margin-bottom: 0;
 }
 

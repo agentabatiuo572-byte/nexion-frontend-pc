@@ -166,16 +166,19 @@ function FoldBarList({ ariaLabel, tone, two, max: explicitMax, rows }: {
   );
 }
 
-/** 迷你竖柱图（未来 7 天到期 / 每天或每月新注册）。非零柱顶印读数；超过 12 根只印峰值。 */
-function MiniBars({ ariaLabel, tone, floor = 0, hiLast, hiText, points, formatLabel, formatTip }: {
+/** 迷你竖柱图（未来 7 天到期 / 每天或每月新注册）。非零柱顶印读数；超过 12 根只印峰值；隐藏数值表供读屏读取（CP-49）。 */
+function MiniBars({ ariaLabel, tone, floor = 0, hiLast, hiText, colHeader = "日期", seriesName, points, formatLabel, formatTip, formatCell }: {
   ariaLabel: string;
   tone: "money" | "users";
   floor?: number;
   hiLast?: boolean;
   hiText?: string;
-  points: readonly { key: string; label: string; value: number }[];
+  colHeader?: string;
+  seriesName: string;
+  points: readonly { key: string; label: string; fullLabel?: string; value: number }[];
   formatLabel: (value: number) => string;
   formatTip: (point: { key: string; label: string; value: number }) => string;
+  formatCell: (value: number) => string;
 }) {
   const max = Math.max(0, ...points.map((p) => p.value));
   const scale = Math.max(max, floor, 1);
@@ -184,23 +187,39 @@ function MiniBars({ ariaLabel, tone, floor = 0, hiLast, hiText, points, formatLa
   const showAll = points.length <= 12;
   const hasHi = Boolean(hiLast && points.length > 0 && points[points.length - 1].value > 0);
   return (
-    <div className="fc-mc" data-tone={tone} data-has-hi={hasHi ? "" : undefined} role="img" aria-label={ariaLabel}>
-      {points.map((p, i) => {
-        const hi = Boolean(hiLast && i === points.length - 1);
-        const muted = tone === "users" && hasHi && !hi;
-        const showVal = p.value > 0 && (showAll || i === peakAt);
-        const showAxis = showAll || i === 0 || hi || i === peakAt;
-        return (
-          <div key={p.key} data-hi={hi ? "" : undefined} title={formatTip(p)}>
-            {showVal && <b className="fc-mv">{formatLabel(p.value)}</b>}
-            {p.value > 0
-              ? <i data-seg-value={muted ? undefined : p.value} style={{ height: `${Math.max(4, (p.value / scale) * 62).toFixed(1)}%` }} />
-              : <i className="fc-mc-zero" />}
-            <span>{showAxis ? (hi && hiText ? hiText : p.label) : ""}</span>
-          </div>
-        );
-      })}
-    </div>
+    <>
+      <div className="fc-mc" data-tone={tone} data-has-hi={hasHi ? "" : undefined} aria-hidden>
+        {points.map((p, i) => {
+          const hi = Boolean(hiLast && i === points.length - 1);
+          const muted = tone === "users" && hasHi && !hi;
+          const showVal = p.value > 0 && (showAll || i === peakAt);
+          const showAxis = showAll || i === 0 || hi || i === peakAt;
+          return (
+            <div key={p.key} data-hi={hi ? "" : undefined} title={formatTip(p)}>
+              {showVal && <b className="fc-mv">{formatLabel(p.value)}</b>}
+              {p.value > 0
+                ? <i data-seg-value={muted ? undefined : p.value} style={{ height: `${Math.max(4, (p.value / scale) * 62).toFixed(1)}%` }} />
+                : <i className="fc-mc-zero" />}
+              <span>{showAxis ? (hi && hiText ? hiText : p.label) : ""}</span>
+            </div>
+          );
+        })}
+      </div>
+      <div className="rd-sr-only">
+        <table>
+          <caption>{ariaLabel}</caption>
+          <thead><tr><th>{colHeader}</th><th>{seriesName}</th></tr></thead>
+          <tbody>
+            {points.map((p) => (
+              <tr key={p.key}>
+                <td>{p.fullLabel ?? p.label}</td>
+                <td>{formatCell(p.value)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
   );
 }
 
@@ -355,9 +374,11 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
                   <MiniBars
                     ariaLabel="未来 7 天每天到期金额"
                     tone="money"
+                    seriesName="到期"
                     points={dueRows}
                     formatLabel={(value) => fmtAmountCompact(value)}
                     formatTip={(point) => `${point.label} 到期 ${usdt(point.value)}`}
+                    formatCell={usdt}
                   />
                 ) : (
                   <div className="fc-calm" data-grow="">
@@ -887,7 +908,7 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
                 <BlockState compact state="loading" title="正在加载…" />
               ) : (
                 <>
-                  <div className="fl-chart" data-has-hi={flowHasHi ? "" : undefined} role="img" aria-label="近 8 天每天流入和流出">
+                  <div className="fl-chart" data-has-hi={flowHasHi ? "" : undefined} aria-hidden>
                     {history.flowWindows.map((item, index) => {
                       const hi = index === history.flowWindows.length - 1;
                       const muted = flowHasHi && !hi;
@@ -915,6 +936,25 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
                         </div>
                       );
                     })}
+                  </div>
+                  <div className="rd-sr-only">
+                    <table>
+                      <caption>近 8 天每天流入和流出</caption>
+                      <thead><tr><th>日期</th><th>流入</th><th>流出</th></tr></thead>
+                      <tbody>
+                        {history.flowWindows.map((item) => {
+                          const inAmt = Number((item.inflowWan * 10_000).toFixed(6));
+                          const outAmt = Number((item.outflowWan * 10_000).toFixed(6));
+                          return (
+                            <tr key={item.label}>
+                              <td>{item.label}</td>
+                              <td>{usdt(inAmt)}</td>
+                              <td>{usdt(outAmt)}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
                   </div>
                   {todayFlow && (
                     <div className="fl-today fc-num-s">
@@ -1083,13 +1123,13 @@ function FunnelResultView({ data, loading, error, denied, onRetry, onSummary, on
             </li>
           ))}
         </ul>
-        <p className="fc-muted">满 5 人的步骤显示人数，不满 5 人的步骤先不显示。</p>
+        <p className="fc-muted">不满 5 人的步骤不显示人数。</p>
       </div>
     ) : (
       <div className="fu-read">
         <div>
           <b>注册到提现各步人数 · 样本过小</b>
-          <p>满 5 人的步骤显示人数，不满 5 人的步骤先不显示。</p>
+          <p>每一步都不满 5 人，先不显示人数。</p>
         </div>
       </div>
     );
@@ -1241,9 +1281,12 @@ function RegistrationTrend({ period, registrations, asOfDate, error, loading, on
           floor={10}
           hiLast={hiLast}
           hiText={byMonth ? "本月" : "今日"}
+          colHeader={byMonth ? "月份" : "日期"}
+          seriesName="新注册"
           points={points}
           formatLabel={(value) => fmtNum(value)}
           formatTip={(point) => `${point.label} 新注册 ${fmtNum(point.value)} 人`}
+          formatCell={(value) => `${fmtNum(value)} 人`}
         />
       )}
     </section>

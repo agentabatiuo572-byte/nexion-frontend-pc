@@ -417,14 +417,15 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
   const restCount = rest.filter((row) => !isFailure(row)).length;
   const count = rows.length - failures;
   const cellCount = shown.length + (rest.length > 0 ? 1 : 0);
-  const oneRow = cellCount >= 1 && cellCount <= 3 && !loading && !(countUnknown && !rows.length);
-  const few = oneRow && besideBrief && !countUnknown && (!loading || count > 0);
+  const oneRow = cellCount >= 1 && cellCount <= 3;
+  const few = oneRow && besideBrief && !countUnknown && count > 0;
   return (
     <section className="hm-pn hm-pend" data-few={few ? "" : undefined} aria-label="待处理" aria-busy={loading || undefined}>
       <div className="hm-pend-hd">
         <span className="hm-c-t"><i className="hm-adot" aria-hidden /><h2>待处理</h2>
           {countUnknown ? <span className="hm-cnt" data-unknown="">件数未知</span>
             : !few && (!loading || count > 0) ? <span className="hm-cnt">{fmtNum(count)} 件</span> : null}
+          {loading && <span className="hm-pend-loading" role="status">正在加载…</span>}
         </span>
         {failures > 0 && !countUnknown && <span className="hm-pend-warn">部分来源加载失败，数量可能不全</span>}
         {fund}
@@ -434,40 +435,41 @@ export function HomePending({ rows, failures, loading, countUnknown, fund, calmT
           <Count n={count} unit="件" size="n34" />
         </div>
       )}
-      <div className="hm-todos" data-one-row={oneRow ? "" : undefined} data-n={cellCount <= 5 ? cellCount : undefined}>
-        {shown.map((row) => {
-          if (isFailure(row)) return (
-            <div key={row.key} className="hm-todo" data-failed="" role="alert">
-              <span className="hm-todo-t" title={`${row.name}加载失败`}><span>{row.name}加载失败</span></span>
-              <span className="hm-todo-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
+      {cellCount > 0 && (
+        <div className="hm-todos" data-one-row={oneRow ? "" : undefined} data-n={cellCount <= 5 ? cellCount : undefined}>
+          {shown.map((row) => {
+            if (isFailure(row)) return (
+              <div key={row.key} className="hm-todo" data-failed="" role="alert">
+                <span className="hm-todo-t" title={`${row.name}加载失败`}><span>{row.name}加载失败</span></span>
+                <span className="hm-todo-s">{restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
+              </div>
+            );
+            const OwnerIcon = OWNER_ICON[row.owner];
+            const inner = (
+              <>
+                <span className="hm-todo-top">
+                  <span className="hm-own">{OwnerIcon && <OwnerIcon size={11} strokeWidth={2} aria-hidden />}{row.owner}</span>
+                  {row.href && <ChevronRight className="hm-chev" size={14} aria-hidden />}
+                </span>
+                <span className="hm-todo-t" title={row.title}>{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}<span>{row.title}</span></span>
+                {row.sub && <span className="hm-todo-s" title={typeof row.sub === "string" ? row.sub : undefined}>{row.sub}</span>}
+              </>
+            );
+            return row.href
+              ? <Link key={row.key} className="hm-todo" data-tone={row.tone} href={row.href} prefetch={false}>{inner}</Link>
+              : <div key={row.key} className="hm-todo" data-tone={row.tone}>{inner}</div>;
+          })}
+          {rest.length > 0 && (
+            <div className="hm-rest">
+              {restCount > 0 && <span>其余 {restCount} 项待处理</span>}
+              {rest.map((row) => isFailure(row)
+                ? <span key={row.key} className="hm-rest-fail">{row.name}加载失败 · {restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
+                : row.href ? <Link key={row.key} href={row.href} prefetch={false} title={row.title}><span>{row.title}</span><ChevronRight size={13} aria-hidden /></Link> : <b key={row.key} title={row.title}>{row.title}</b>)}
             </div>
-          );
-          const OwnerIcon = OWNER_ICON[row.owner];
-          const inner = (
-            <>
-              <span className="hm-todo-top">
-                <span className="hm-own">{OwnerIcon && <OwnerIcon size={11} strokeWidth={2} aria-hidden />}{row.owner}</span>
-                {row.href && <ChevronRight className="hm-chev" size={14} aria-hidden />}
-              </span>
-              <span className="hm-todo-t" title={row.title}>{row.icon && <row.icon size={14} strokeWidth={1.9} aria-hidden />}<span>{row.title}</span></span>
-              {row.sub && <span className="hm-todo-s" title={typeof row.sub === "string" ? row.sub : undefined}>{row.sub}</span>}
-            </>
-          );
-          return row.href
-            ? <Link key={row.key} className="hm-todo" data-tone={row.tone} href={row.href} prefetch={false}>{inner}</Link>
-            : <div key={row.key} className="hm-todo" data-tone={row.tone}>{inner}</div>;
-        })}
-        {rest.length > 0 && (
-          <div className="hm-rest">
-            {restCount > 0 && <span>其余 {restCount} 项待处理</span>}
-            {rest.map((row) => isFailure(row)
-              ? <span key={row.key} className="hm-rest-fail">{row.name}加载失败 · {restReason(row.reason)}<InlineRetry aria-label={`重试读取${row.name}`} onRetry={row.onRetry} /></span>
-              : row.href ? <Link key={row.key} href={row.href} prefetch={false} title={row.title}><span>{row.title}</span><ChevronRight size={13} aria-hidden /></Link> : <b key={row.key} title={row.title}>{row.title}</b>)}
-          </div>
-        )}
-        {loading && <div className="hm-todo-note" role="status">正在加载…</div>}
-        {countUnknown && !rows.length && <p className="hm-todo-note">待办没读到，暂无法判断有没有要你处理的事</p>}
-      </div>
+          )}
+        </div>
+      )}
+      {countUnknown && !rows.length && <p className="hm-todo-note">待办没读到，暂无法判断有没有要你处理的事</p>}
     </section>
   );
 }

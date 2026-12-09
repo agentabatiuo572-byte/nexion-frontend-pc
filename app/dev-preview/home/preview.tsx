@@ -66,6 +66,7 @@ type Variant = {
   promotionError?: string;
   initialFunnelRead?: boolean;
   fundError?: string;
+  pendingLoading?: boolean;
 };
 type Root = { shell: { operator: string; phase: string }; states: Record<string, State>; variants: Record<string, Variant> };
 const FX = HOME_FIXTURES as unknown as Root;
@@ -121,6 +122,11 @@ const EXTRA_VARIANTS: Record<string, Variant> = {
   reserve0: { base: "data" },
   "reg-day1": { base: "zero", authorities: ["user_c1_read"], b6Menu: false },
   "biz-error": { base: "data", authorities: ["user_c1_read"], b6Menu: false },
+  "pending-loading": {
+    base: "data",
+    pendingLoading: true,
+    state: { pending: { ...FX.states.data.pending, items: FX.states.data.pending.items.slice(0, 4) } },
+  },
 };
 
 const ALL_VARIANTS: Record<string, Variant> = { ...FX.variants, ...EXTRA_VARIANTS };
@@ -308,6 +314,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
   if (blocks.devices && deviceError) rows.push({ key: "device", name: "设备数据", reason: deviceError, onRetry: () => recover("devices") });
   const hasPendingSource = blocks.fund || blocks.devices || Boolean(withdrawHref) || blocks.approvals
     || polling.supportPolling || polling.j1Polling || canShowBankReview;
+  const pendingLoading = Boolean(variant?.pendingLoading);
   const failures = rows.filter((row) => "onRetry" in row).length;
   const countUnknown = Boolean(deviceError);
   const reserveFailure = variant?.reserveError && !recovered.reserve ? { reason: variant.reserveError, onRetry: () => recover("reserve") } : undefined;
@@ -427,10 +434,10 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
               />
             )}
             <HomeBento
-              pendingMode={rows.length ? "busy" : hasPendingSource ? "calm" : "none"}
+              pendingMode={rows.length || pendingLoading ? "busy" : hasPendingSource ? "calm" : "none"}
               business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={business.data ? businessData(state, period, blocks, business.data, stateName) : null} loading={business.loading} error={business.error} onRetry={business.reload} show={show} reserveFlowsBelow={blocks.netFlow}
                 hrefs={{ deposits: homeMetricHref("deposits", reach), withdrawals: withdrawHref, net: homeMetricHref("net", reach), sales: homeMetricHref("sales", reach), registrations: homeMetricHref("registrations", reach), active: homeMetricHref("active", reach) }} /> : undefined}
-              pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={false} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} besideBrief={showYesterday} /> : undefined}
+              pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} besideBrief={showYesterday} /> : undefined}
               yesterday={showYesterday ? <HomeYesterdayCard report={state.yesterday ? yesterdayData(state.yesterday) : null} issue={state.yesterdayIssue} href={reportHref} /> : undefined}
               current={showCurrent ? <HomeCurrent
                 devices={blocks.devices ? fixtureRead({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped }, stockReadAt, deviceError ?? null, () => recover("devices")) : null}

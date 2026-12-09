@@ -262,6 +262,7 @@ a.hm-kpi:hover { background: var(--rd-surface-hover); }
 .hm-cnt { display: inline-flex; align-items: center; height: 22px; padding: 0 9px; border-radius: var(--rd-r-pill); background: var(--rd-amber-soft); border: 1px solid var(--rd-amber-border); color: var(--rd-amber); font-size: var(--rd-text-axis); font-weight: 700; font-variant-numeric: tabular-nums; }
 /* 待办来源都没读到：不写件数，写未知（ST-45） */
 .hm-cnt[data-unknown] { background: var(--rd-surface-subtle); border-color: var(--rd-border-strong); color: var(--rd-ink-2); font-weight: 500; }
+.hm-pend-loading { color: var(--rd-ink-3); font-size: var(--rd-text-axis); font-weight: 500; white-space: nowrap; }
 .hm-pend-warn { order: 9; flex-basis: 100%; padding-left: 16px; color: var(--rd-ink-2); font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); }
 .hm-fund { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 0 6px 0 10px; border-radius: var(--rd-r-pill); background: var(--rd-emerald-soft); border: 1px solid var(--rd-emerald-border); color: var(--rd-emerald); font-size: var(--rd-text-axis); font-weight: 600; }
 .hm-fund > svg { flex: none; }
@@ -272,7 +273,7 @@ a.hm-kpi:hover { background: var(--rd-surface-hover); }
 .hm-pend-hero .hm-num .hm-u { font-size: var(--rd-text-body); font-weight: 600; color: var(--rd-ink-3); }
 .hm-todos { flex: 1; display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-auto-rows: minmax(0, 1fr); align-content: stretch; }
 .hm-todos[data-n="4"] { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-.hm-todos[data-n="5"] > :last-child { grid-column: span 2; }
+.hm-todos[data-n="5"] > .hm-todo:last-child { grid-column: span 2; }
 .hm-todos[data-one-row] { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); grid-auto-rows: auto; }
 .hm-pend[data-few] .hm-todos { flex: none; }
 .hm-pend[data-few] .hm-todo { min-height: 78px; }
@@ -295,7 +296,7 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-rest a > svg { flex: none; }
 .hm-rest a:hover { text-decoration: underline; text-underline-offset: 3px; }
 .hm-rest b { color: var(--rd-ink); font-size: var(--rd-text-note); }
-.hm-todo-note { grid-column: 1 / -1; margin: 0; color: var(--rd-ink-3); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); }
+.hm-todo-note { margin: 0; color: var(--rd-ink-3); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); }
 /* 零待办：1 行安静确认条 */
 .hm-pend[data-calm] { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px 8px 18px; }
 .hm-ok { display: inline-grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--rd-emerald-soft); color: var(--rd-emerald); flex: none; }
