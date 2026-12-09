@@ -351,7 +351,7 @@ export function LoginDevicesBlock({
               side="top"
               align="start"
             />
-            {failed && <StatusTag tone="danger">加载失败</StatusTag>}
+            {!retrying && failed && <StatusTag tone="danger">加载失败</StatusTag>}
             {ready && page && page.total > 0 && (
               <span className="ud-blk-sub">按最近活跃排序</span>
             )}
@@ -394,7 +394,6 @@ export function LoginDevicesBlock({
               detail={state.detail ?? "历史登录设备这次没读到，请重试。"}
               onRetry={onRetry}
               retrying={retrying}
-              keepErrorWhileRetrying
             />
           )}
 
