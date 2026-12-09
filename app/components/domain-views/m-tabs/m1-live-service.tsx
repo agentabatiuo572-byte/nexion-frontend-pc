@@ -78,11 +78,14 @@ export function M1LiveService({ ctx, sessionsReachable, alertMinutes = ctx.unbou
     : hasWaitingCustomers ? "打开待回复或无人接待的客户，继续处理会话。" : "可核对分配、客户和负责组资料。";
   const conversationReadError = ctx.pget("I.session.conversationsError");
   const rosterReadError = ctx.pget("I.support.agentsReadError");
-  // 读失败：标题 + 一句原因 + 「重试」（ST-34）；数据不完整时标题已说明，不再接原因（ST-37）。
-  const failNote = (what: string, malformed: boolean, reason: string | undefined, retrying: boolean | undefined, onRetry: () => void) => <span role="alert">
-    {malformed ? `${what}数据不完整，已停止显示` : `${what}加载失败`}{!malformed && !retrying && reason ? `：${reason}` : ""}{" "}
-    <InlineRetry aria-label={`重试读取${what}`} retrying={retrying} onRetry={onRetry} />
-  </span>;
+  // 读失败：「{对象}加载失败 · 原因」+「重试」（ST-34/37，TX-15 拼接用「 · 」、去句末句号）。重读进行中只留忙碌的「重试中…」，定局后再报。
+  const failNote = (what: string, malformed: boolean, reason: string | undefined, retrying: boolean | undefined, onRetry: () => void) => {
+    const why = malformed ? "收到的数据不完整，已停止显示" : reason?.replace(/[。.]$/, "");
+    return <span role={retrying ? undefined : "alert"}>
+      {!retrying && `${what}加载失败${why ? ` · ${why}` : ""}`}{" "}
+      <InlineRetry aria-label={`重试读取${what}`} retrying={retrying} onRetry={onRetry} />
+    </span>;
+  };
   const conversationStatus = conversationsDenied ? "没有查看会话的权限" : conversationsFailed
     ? failNote("会话", conversationsFailure === "malformed", conversationReadError, conversationsRetrying, () => void ctx.refreshLiveSource("conversations")) : undefined;
   const rosterStatus = agentsDenied ? "没有查看客服名单的权限" : agentsFailed
