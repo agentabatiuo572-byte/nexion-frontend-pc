@@ -49,17 +49,14 @@ const COVER_CAP_DAYS = 365;
 const COVER_PLACEHOLDER_DAYS = 999;
 // 后端日均先按 6 位小数算天数、再按 2 位显示，显示为 0 的小额到期天数仍有效；只有日均为 0 且天数正好是占位值时才是占位。
 const isCoverDaysComputable = (cumulativeDueUsdt: number, water: D3WaterLevel) =>
-  water.coverDaysComputable ?? (
-    cumulativeDueUsdt > 0
-    && Number.isFinite(water.reserveCoverDays)
+  cumulativeDueUsdt > 0 && (water.coverDaysComputable ?? (
+    Number.isFinite(water.reserveCoverDays)
     && water.reserveCoverDays >= 0
     && !(water.dailyAverageDueUsdt === 0 && water.reserveCoverDays === COVER_PLACEHOLDER_DAYS)
-  );
+  ));
 
 export function d3WaterTier({ reserve: { waterLevel: water }, maturity7 }: D3Main) {
-  return water.coverDaysComputable === false
-    || (maturity7.cumulativeUsdt > 0 && !isCoverDaysComputable(maturity7.cumulativeUsdt, water))
-    ? undefined : water.tier;
+  return isCoverDaysComputable(maturity7.cumulativeUsdt, water) ? water.tier : undefined;
 }
 /** 一类占到这个比例时，环几乎是单色，说明不了构成，写一句话（DP-62）。 */
 const RING_DOMINANT_SHARE = 0.9;
@@ -155,7 +152,7 @@ export function FundConclusion({ main, emergencyLink, withdrawalsLink }: { main:
   const water = main.reserve.waterLevel;
   const noDue = main.maturity7.cumulativeUsdt === 0;
   const tier = d3WaterTier(main);
-  // 不可算（B279 标记为 false，或旧回包有到期却算不出天数）时不下等级结论（TX-38）。
+  // 没有到期或覆盖天数不可算时不下等级结论（TX-38）。
   if (!tier) {
     return <Conclusion state="unknown" icon={CircleHelp} lead>
       {noDue ? "未来 7 天没有到期" : `资金安全：暂时无法判断，${COVER_UNCOMPUTABLE_COPY}`}
@@ -164,9 +161,7 @@ export function FundConclusion({ main, emergencyLink, withdrawalsLink }: { main:
   const tone = WATER_TONE[tier];
   const days = coverDaysText(water.reserveCoverDays);
   const next = water.tier === "DANGER" ? emergencyLink : water.tier === "WARNING" ? withdrawalsLink : null;
-  const coverComputable = isCoverDaysComputable(main.maturity7.cumulativeUsdt, water);
   // 这一屏最大的字是统计里的关键数字（VS-50 每屏一个），结论整句一个字号，异常时靠底色和整句放大。
-  const cover = noDue ? "未来 7 天没有到期" : coverComputable ? `可覆盖 ${days}` : COVER_UNCOMPUTABLE_COPY;
   return (
     <Conclusion
       state={tone}
@@ -176,7 +171,7 @@ export function FundConclusion({ main, emergencyLink, withdrawalsLink }: { main:
       hint={`${adviceText(water)}。`}
       action={next?.reachable ? <Link className="rd-btn" data-variant={water.tier === "DANGER" ? "danger-outline" : "secondary"} data-size="md" href={next.href}><span className="rd-btn-face">{next.label}</span></Link> : undefined}
     >
-      资金安全：{WATER_LABEL[water.tier]}，{cover}
+      资金安全：{WATER_LABEL[tier]}，可覆盖 {days}
     </Conclusion>
   );
 }

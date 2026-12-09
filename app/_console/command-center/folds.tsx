@@ -23,6 +23,7 @@ import { rollupKpiPassState } from "@/lib/admin/dashboard-number";
 import { businessStamp, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { B5_PATH } from "@/lib/admin/risk-feed";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -262,6 +263,11 @@ export function runwayForecast(runway: BLiquidity["runway"]) {
   return { points, total };
 }
 
+export function runwayDueTotal(liquidity: BLiquidity, dailyTotal?: string) {
+  return liquidity.dueUsdt7d ?? liquidity.runwayTotalUsdt
+    ?? (liquidity.runway.length === 7 ? dailyTotal ?? runwayForecast(liquidity.runway).total : undefined);
+}
+
 export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, level, clock, reach, linkInBrief }: {
   ledger: BLedger | null;
   liquidity: BLiquidity | null;
@@ -280,7 +286,8 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
   const totalCategories = allAccounts.length || 9;
   const accounts = allAccounts.filter((item) => item.amount > 0).sort((a, b) => b.amount - a.amount);
   const others = Number(accounts.slice(3).reduce((sum, item) => sum + item.amount, 0).toFixed(6));
-  const { points: dueRows, total: dueSum } = runwayForecast(liquidity?.runway ?? []);
+  const { points: dueRows, total: dailyTotal } = runwayForecast(liquidity?.runway ?? []);
+  const dueSum = liquidity ? runwayDueTotal(liquidity, dailyTotal) : undefined;
   const dueDays = dueRows.filter((row) => row.value > 0);
   const coverTone: MeterTone = !ledger ? "ok"
     : (ledger.redlineBreached || ledger.coverageRatio < ledger.redlinePct) ? "danger"
@@ -291,9 +298,14 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
     : !ledger || !liquidity ? "正在加载…"
       : (() => {
         const word = net > 0 ? "储备多于应付款" : net === 0 ? "储备与应付款持平" : "储备不够付应付款";
-        const dueNode: ReactNode = dueDays.length > 0
-          ? `，未来 7 天有 ${dueDays.length} 天到期`
-          : <>，<Explain label="到期怎么算" content={dueExplainContent}>未来 7 天没有到期</Explain></>;
+        let dueNode: ReactNode;
+        if (dueSum !== undefined && compareDecimal(dueSum, "0") === 0) {
+          dueNode = <>，<Explain label="到期怎么算" content={dueExplainContent}>未来 7 天没有到期</Explain></>;
+        } else if (dueDays.length > 0) {
+          dueNode = `，未来 7 天有 ${dueDays.length} 天到期`;
+        } else if (dueSum !== undefined) {
+          dueNode = <>，<Explain label="到期怎么算" content={`${dueExplainContent}非零的逐日金额小于 0.01 USDT。`}>未来 7 天有到期，共 {exactUsdt(dueSum)}</Explain></>;
+        }
         const sentence = <span>{word}{dueNode}</span>;
         if (level === "danger") return <><span className="fc-pill" data-tone="danger">资金告警</span>{sentence}</>;
         if (level === "warn") return <><span className="fc-pill" data-tone="warn">资金需要注意</span>{sentence}</>;
@@ -400,7 +412,7 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
                   <Explain label="到期怎么算" content={dueExplainContent}>
                     未来 7 天到期
                   </Explain>
-                  <em>共 {exactUsdt(dueSum)} · 预测</em>
+                  <em>共 {exactUsdt(dueSum ?? dailyTotal)} · 预测</em>
                 </h3>
                 {dueDays.length > 1 ? (
                   <MiniBars
