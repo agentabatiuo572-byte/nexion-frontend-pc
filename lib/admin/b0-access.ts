@@ -50,6 +50,10 @@ export function b0Blocks(
 
 export type B0Blocks = ReturnType<typeof b0Blocks>;
 
+export function showsB0Flow(blocks: B0Blocks) {
+  return blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals;
+}
+
 /** 日报读权看后端授予的 B6 菜单码，可早于前端页面上线。 */
 export function canReadHomeDailyReport(netDeposits: boolean, menuCodes: readonly string[] | undefined) {
   return netDeposits && menuCodes?.includes("B6") === true;

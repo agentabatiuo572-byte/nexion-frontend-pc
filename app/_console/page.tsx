@@ -15,7 +15,7 @@ import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
 import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
 import { approvalChangeSummary } from "@/lib/admin/a2-approval-summary";
 import { approvalActionName, isActivePendingApproval } from "@/lib/admin/a2-approval-text";
-import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks } from "@/lib/admin/b0-access";
+import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, showsB0Flow } from "@/lib/admin/b0-access";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
 import { fetchB0Business, fetchB0Devices, fetchB0ExchangeQueue, fetchB0Kpis, fetchB0PromotionUnfulfilled, fetchB0Redemption, fetchB0ReferralPending } from "@/lib/admin/b0-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
@@ -121,6 +121,7 @@ export default function CommandCenter() {
   // 有 M 读权限但没有客服读取范围的账号，接口回 403，这一行不出现，不算读取失败。
   const canReadSupportTodo = blocks.support;
   const supportTodo = useBlock(countSupportTodo, canReadSupportTodo, refreshKey, true);
+  const supportPolling = canReadSupportTodo && !supportTodo.denied;
   const j1 = useJ1DutyAlerts(canReadJ1);
   // 点「刷新」后紧急开关重读完之前，结论句不写待办件数（轮询时不算，免得每 30 秒闪一次）。
   const [j1Refreshing, setJ1Refreshing] = useState(false);
@@ -128,10 +129,10 @@ export default function CommandCenter() {
   // 客服待办和紧急开关告警每 30 秒更新（5.3）；紧急开关的轮询在 useJ1DutyAlerts 里。
   const reloadSupport = supportTodo.reload;
   useEffect(() => {
-    if (!canReadSupportTodo || supportTodo.denied) return undefined;
+    if (!supportPolling) return undefined;
     const timer = window.setInterval(reloadSupport, 30_000);
     return () => window.clearInterval(timer);
-  }, [canReadSupportTodo, reloadSupport, supportTodo.denied]);
+  }, [supportPolling, reloadSupport]);
 
   const { ledger, liquidity, rhythm, riskRadar, warnings, alerts } = bDomain;
   // 刷新失败时不用旧的资金数据下结论（T05 第 4 条）。
@@ -206,7 +207,7 @@ export default function CommandCenter() {
   const pendingReads = [
     ...(canReadApprovals ? [approvals] : []),
     ...(withdrawHref ? [orphaned, reviewPending] : []),
-    ...(canReadSupportTodo && !supportTodo.denied ? [supportTodo] : []),
+    ...(supportPolling ? [supportTodo] : []),
     ...(blocks.devices ? [devices] : []),
     ...(canReadRiskFeed ? [pendingRisk] : []),
     ...(canShowBankReview ? [topup] : []),
@@ -378,7 +379,7 @@ export default function CommandCenter() {
           allStockLinks: Boolean(devicesHref && withdrawHref
             && homeMetricHref("exchange", reach) && homeMetricHref("referral", reach) && homeMetricHref("promotion", reach)),
           j1Polling: canReadJ1,
-          supportPolling: canReadSupportTodo && !supportTodo.denied,
+          supportPolling,
           kpi: blocks.kpi && !kpis.denied,
         })}
         actions={canExport && <Button icon={<Download size={15} aria-hidden />} disabledReason={!pendingExport && !fundReady ? "资金数据尚未读取成功，请刷新后再导出" : undefined} onClick={exportSnapshot}>导出资金数据</Button>}
@@ -451,7 +452,7 @@ export default function CommandCenter() {
         ) : undefined}
       />
 
-      {(blocks.fund || blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals || blocks.funnel || blocks.newUsers || blocks.kpi) && (
+      {(blocks.fund || showsB0Flow(blocks) || blocks.funnel || blocks.newUsers || blocks.kpi) && (
         <div className="fz" ref={foldsRef}>
           {blocks.fund && (
             <FundFold
@@ -479,7 +480,7 @@ export default function CommandCenter() {
               linkInBrief={sentence.aboutSwitch}
             />
           )}
-          {(blocks.netFlow || blocks.topup || blocks.redemption || blocks.withdrawals) && (
+          {showsB0Flow(blocks) && (
             <FlowFold
               blocks={blocks}
               history={flows.data}

@@ -1,7 +1,7 @@
 import { permName } from "@/lib/admin/rbac-labels";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY } from "../operator-copy";
 import type { CustomerFilterMode } from "../customer-phone";
-import type { B0Blocks } from "../b0-access";
+import { showsB0Flow, type B0Blocks } from "../b0-access";
 
 /**
  * 「这页怎么用」的内容，按页面编号取（CP-89，TX-37）。
@@ -29,13 +29,23 @@ const MY_EXPORTS_TASK = {
 const B0_NET_DEPOSITS_GUIDE = "入金总额减提现总额。储备账今日净变动不一样";
 const B0_RESERVE_FLOW_GUIDE = "在「资金进出」里看。";
 
+const B0_REFRESH_CARDS = { fund: "「资金明细」", risk: "「风险与开关」", flow: "「资金进出」", kpi: "「关键指标」" };
+
 const B0_MORE = {
   readTime: "每块各自读取，页头是最后一次读完的时间。",
-  refresh: "客服待跟进和紧急开关告警每 30 秒更新，其余打开和点「刷新」时加载（含下方「资金明细」「风险与开关」「资金进出」和「关键指标」）。",
+  refresh(supportPolling: boolean, j1Polling: boolean, cards: readonly string[]) {
+    const pollingSources = [supportPolling ? "客服待跟进" : "", j1Polling ? "紧急开关告警" : ""].filter(Boolean).join("和");
+    const polling = pollingSources ? `${pollingSources}每 30 秒更新，其余` : "";
+    const lastCard = cards.at(-1);
+    const listedCards = cards.length > 1 ? `${cards.slice(0, -1).join("")}和${lastCard}` : lastCard;
+    const cardNote = listedCards ? `（含下方${listedCards}）` : "";
+    return `${polling}打开和点「刷新」时加载${cardNote}。`;
+  },
   funnel: "「用户与转化」里的漏斗人数只在点「读取各步人数」后才读，每读一次会记一条查看记录，点刷新后回到未读、要再点一次读取。",
   zone: "这页的时间按业务时区，页头写着是哪个时区；顶栏的钟固定是 UTC。",
   devices: "设备只算用户设备，不含手机；等待启动包含待激活、等待初始化和旧任务未结清的设备，切时段不变。",
   periods: "四个时段第一次打开就都读好，切换不再读取。",
+  registrationTrend: "「用户与转化」的新注册走势随时段切换，「今日」画本月每天，其他时段画各自的走势。",
   exportRecord: "导出先登记理由，登记成功后浏览器才下载文件；后台只记下这次导出，不保存也不核对文件内容。",
   retry: "登记结果未知时，这个浏览器标签页保留原数据和理由；重新打开导出可以按原操作重试，不会重新取数。",
   expired: "超过 24 小时只保留记录，联系值班人员核对。",
@@ -636,7 +646,7 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
       { name: "红线", text: "覆盖率的告警线。跌破时这页变红；提现放行会重新核对覆盖率，低于红线不能放行。手动关停或恢复业务，到「紧急停用开关」按权限处理。" },
       { name: "可覆盖天数", text: "储备除以未来 7 天日均到期金额。不足 7 天算危险。" },
     ],
-    more: [B0_MORE.readTime, B0_MORE.refresh, B0_MORE.funnel, B0_MORE.zone, B0_MORE.devices, B0_MORE.periods,
+    more: [B0_MORE.readTime, B0_MORE.refresh(true, true, Object.values(B0_REFRESH_CARDS)), B0_MORE.funnel, B0_MORE.zone, B0_MORE.devices, B0_MORE.periods,
       B0_MORE.exportFunds, B0_MORE.exportCsv, B0_MORE.exportRecord, B0_MORE.retry, B0_MORE.expired].join(""),
   },
   B6: {
@@ -1534,7 +1544,8 @@ export function getB0PageGuide(blocks: B0Blocks, access: {
   const base = PAGE_GUIDES.B0;
   const [pending, business, fund] = base.tasks;
   const [net, processing, coverage, redline, coverDays] = base.terms;
-  const showBusiness = blocks.moneyFlows || blocks.sales || blocks.newUsers || blocks.activeUsers;
+  const hasOtherBusinessMetrics = blocks.moneyFlows || blocks.sales || blocks.activeUsers;
+  const showBusiness = hasOtherBusinessMetrics || blocks.newUsers;
   const showStock = blocks.devices || blocks.withdrawals || blocks.exchangeQueue || blocks.referralRewards || blocks.promotionRewards;
   const allStock = blocks.devices && blocks.withdrawals && blocks.exchangeQueue
     && blocks.referralRewards && blocks.promotionRewards && access.allStockLinks;
@@ -1567,14 +1578,19 @@ export function getB0PageGuide(blocks: B0Blocks, access: {
     ...(blocks.fund && blocks.coverDays ? [coverDays] : []),
   ];
 
-  const allRefreshSources = access.supportPolling && access.j1Polling && blocks.fund && blocks.netFlow && access.kpi;
+  const refreshCards = [
+    ...(blocks.fund ? [B0_REFRESH_CARDS.fund, B0_REFRESH_CARDS.risk] : []),
+    ...(showsB0Flow(blocks) ? [B0_REFRESH_CARDS.flow] : []),
+    ...(access.kpi ? [B0_REFRESH_CARDS.kpi] : []),
+  ];
   const more = [
     B0_MORE.readTime,
-    allRefreshSources ? B0_MORE.refresh : "打开和点「刷新」时加载。",
+    B0_MORE.refresh(access.supportPolling, access.j1Polling, refreshCards),
     ...(blocks.funnel ? [B0_MORE.funnel] : []),
     B0_MORE.zone,
     ...(blocks.devices ? [B0_MORE.devices] : []),
     ...(showBusiness ? [B0_MORE.periods] : []),
+    ...(blocks.newUsers && !hasOtherBusinessMetrics ? [B0_MORE.registrationTrend] : []),
     ...(canMentionCsv ? [B0_MORE.exportCsv] : []),
     ...(access.exportFunds ? [B0_MORE.exportFunds, B0_MORE.exportRecord, B0_MORE.retry, B0_MORE.expired] : []),
   ].join("");

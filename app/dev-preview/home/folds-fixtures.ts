@@ -556,9 +556,34 @@ const REG_DAY1: FoldsFixture = {
   },
 };
 
+const FUNNEL_EMPTY: FoldsFixture = {
+  ...LOW_FOLDS,
+  funnel: {
+    ...LOW_FOLDS.funnel,
+    available: false,
+    reason: "EMPTY_REGISTRATION_DENOMINATOR",
+    message: "当前筛选范围没有可确认的注册用户，转化率不可计算；请检查 A4 注册事件或调整筛选条件。",
+    filterOptions: { cohorts: [], phases: [], refs: [] },
+    stages: [],
+    auxMetrics: {
+      storeViewRate: null, storeViewNumerator: 0, storeViewDenominator: 0,
+      purchaseFromStoreRate: null, purchaseFromStoreNumerator: 0, purchaseFromStoreDenominator: 0,
+      day0AccessRate: null, day0Numerator: 0, day0Denominator: 0, day0Target: 95, day0WindowSeconds: 90,
+      day7Retention: null, day7Numerator: 0, day7Denominator: 0, day7Target: 60, day7Mature: false,
+    },
+    trend: [],
+    dailyFirstPurchase: LOW_FOLDS.funnel.dailyFirstPurchase.map(({ date }) => ({
+      date, registeredUsers: 0, firstPurchaseUsers: 0, conversionPct: null,
+    })),
+    purchaseChannels: [],
+    sourceStatement: "A4 权威事件事实不足，当前已停止计算",
+  },
+};
+
 export function foldsDataset(state: string, base?: string): FoldsFixture {
   switch (state) {
     case "alert": return ALERT_FOLDS;
+    case "funnel-empty": return FUNNEL_EMPTY;
     case "k4off": return K4_OFF;
     case "reserve0": return RESERVE_ZERO;
     case "reg-day1": return REG_DAY1;
