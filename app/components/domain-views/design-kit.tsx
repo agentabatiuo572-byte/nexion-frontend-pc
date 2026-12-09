@@ -4045,13 +4045,15 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const [uploadStates, setUploadStates] = useState<Record<string, "uploading" | "failed" | undefined>>({});
   const [businessSelectionLoading, setBusinessSelectionLoading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [attemptError, setSubmitError] = useState<string | null>(() => initialRejection && !rejectedEdit
+  const [attemptError, setSubmitError] = useState<string | ConfirmReadConflict | null>(() => initialRejection && !rejectedEdit
     && !(initialRejection instanceof ConfirmReadConflict && initialRejection.review) ? displayAdminError(initialRejection) : null);
   const [readConflict, setReadConflict] = useState<ConfirmReadConflict | null>(() => initialRejection instanceof ConfirmReadConflict ? initialRejection : null);
+  const hideComparison = readConflict?.review?.hideComparison;
   const [readingConflict, setReadingConflict] = useState(false);
   // 结果未知（原操作可能已生效）用警示色，红只给明确失败（VS-107）。
   const [submitUnknown, setSubmitUnknown] = useState(false);
-  const submitError = attemptError ?? (submitUnknown ? pendingRecovery?.outcomeMessage : null);
+  const latestValuesShown = attemptError instanceof ConfirmReadConflict;
+  const submitError = (latestValuesShown ? displayAdminReadError(attemptError) : attemptError) ?? (submitUnknown ? pendingRecovery?.outcomeMessage : null);
   // 刚打开不报错：字段错误等失焦或点过提交才显示（DP-06）。
   const [attempted, setAttempted] = useState(false);
   const [reasonLeft, setReasonLeft] = useState(false);
@@ -4250,6 +4252,10 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       // 没权限再填也没用：提示、关框、重读权限（OP-81、OP-132）。
       if (closeOnPermissionDenied(error)) return;
       if (error instanceof ConfirmReadConflict) {
+        if (error.latestShown) {
+          setSubmitError(error);
+          return;
+        }
         // 能「加载最新」的冲突先锁住原理由，读到最新后再清（OP-97 第 4 步、OP-99）；读失败时原文还在。
         if (!error.review) setReason("");
         setReadConflict(error);
@@ -4289,6 +4295,11 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     catch (error) {
       if (closeOnPermissionDenied(error)) return;
       if (error instanceof ConfirmReadConflict) {
+        if (error.latestShown) {
+          setReadConflict(null);
+          setSubmitError(error);
+          return;
+        }
         if (!error.review) setReason("");
         setReadConflict(error);
         if (error.review) return;
@@ -4373,7 +4384,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   // 放大提示固定在关键信息层，先于所有填写项。
   const coverageFirst = surface && (!approval || rdApproval);
   // 事实区随输入变（比如改基准价时买入价写「现在 → 改后」）：新值填好才交给页面。
-  const shownFacts = readyReview?.facts ?? reopened?.facts ?? reviewedFacts ?? (typeof facts === "function" ? facts(editValueOk ? newVal : undefined, businessValue) : facts);
+  const shownFacts = hideComparison ? undefined : readyReview?.facts ?? reopened?.facts ?? reviewedFacts ?? (typeof facts === "function" ? facts(editValueOk ? newVal : undefined, businessValue) : facts);
   // 改单值的框：填好了、和现在不一样时把新值交给 effect，生效标签按真实路径只写一种（VS-106）。
   const effectiveEffect = typeof effect === "function" ? effect(businessValue, spec && editValueOk && newVal.trim() && !sameAsCurrent ? newVal : undefined) : effect;
   const coverageInFacts = coverageFirst && !!shownFacts;
@@ -4387,7 +4398,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const coverageTitle = leadParts
     ? leadParts.map((part, index) => <span key={index} className="rd-keep">{part}{index === leadParts.length - 1 && whenExplain}</span>)
     : <>{coverageLead}{whenExplain}</>;
-  const coverageNotice = effectiveAmplifies && (
+  const coverageNotice = !hideComparison && effectiveAmplifies && (
     surface ? <div className="rd-confirm-funding">
       {coverageCalm ? <p className="rd-funding-calm">
         {/* 长的后果句按分句换行，不在句末折出两三个字的孤行（TL-01）。 */}
@@ -4446,12 +4457,12 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
       </>}>
       {/* 提交中锁住框里全部输入和选项，失败后恢复（OP-33）。display: contents 不影响排版。 */}
       {finalConflict ? <div className="rd-confirm-alert" role="alert"><RdNotice tone="warn">{submitError}</RdNotice></div> : <fieldset disabled={submitting || readingConflict} className="rd-contents" style={{ display: "contents" }}>
-      {(!approval || rdApproval) && <OperatorBriefBlock action={action} detail={detail} amplifies={effectiveAmplifies} hasEdit={!!spec || !!businessForm} completionCopy={completionCopy} auditSink={auditSink} kind={effectiveBriefKind} stated={effectiveStatedBrief} evidenceOnly={evidenceOnly} />}
+      {!hideComparison && (!approval || rdApproval) && <OperatorBriefBlock action={action} detail={detail} amplifies={effectiveAmplifies} hasEdit={!!spec || !!businessForm} completionCopy={completionCopy} auditSink={auditSink} kind={effectiveBriefKind} stated={effectiveStatedBrief} evidenceOnly={evidenceOnly} />}
       {!surface && content}
       {readConflict?.review && <div className="rd-confirm-alert" ref={submitError ? undefined : submitAlertRef}>{readConflict.review.renderNotice(() => void readLatestConflict())}</div>}
       {surface ? (blockedReason && !readConflict?.review || submitError) && (
         // 红只给明确失败；被别人改了、结果还不知道是要人处理，用橙黄（VS-107）。框里已有「读取最新」提示时不再另说一遍（VS-107）。
-        <div className="rd-confirm-alert" ref={submitAlertRef}><RdNotice tone={blockedReason && !readConflict?.review || approvalRecovery || submitUnknown ? "warn" : "danger"}>{keepCommandKey(blockedReason && !readConflict?.review ? blockedReason : submitError)}</RdNotice></div>
+        <div className="rd-confirm-alert" ref={submitAlertRef}><RdNotice tone={blockedReason && !readConflict?.review || approvalRecovery || submitUnknown || latestValuesShown ? "warn" : "danger"}>{keepCommandKey(blockedReason && !readConflict?.review ? blockedReason : submitError)}</RdNotice></div>
       ) : blockedReason
         ? <div className="alertbar warn" role="alert" style={{ marginBottom: 16 }}>{blockedReason}</div>
         : submitError && <div className="alertbar warn" role="alert" ref={submitAlertRef} style={{ marginBottom: 16 }}>{submitError}</div>}
@@ -4519,7 +4530,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             after={reviewedAmounts ? <>{reviewedAmounts[1][1]}<span className="rd-change-unit">{reviewedAmounts[1][2]}</span></> : readyReview.comparison.after}
             size={kind === "number" || reviewedAmounts ? "key" : "body"} stack={!reviewedAmounts && kind !== "number" && Math.max(readyReview.comparison.before.length, readyReview.comparison.after.length) > 14} />}
           <DiffField
-            before={readyReview ? undefined : reviewBaseline ? reopened?.before : spec.current ? editCurrent(spec, kind).text : undefined}
+            before={hideComparison || readyReview ? undefined : reviewBaseline ? reopened?.before : spec.current ? editCurrent(spec, kind).text : undefined}
             beforeLabel={staleOpenValues ? `${reopened ? "上次读到" : "打开时"}（已被改过）` : spec.currentLabel}
             unit={editCurrent(spec, kind).unit}
             label={editFieldLabel}
@@ -4527,7 +4538,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
             stack={kind === "text" ? (spec.current?.length ?? 0) > 14 : kind !== "number" && opts.some((o) => { const text = spec.optionLabels?.[o] ?? o; return typeof text !== "string" || text.length > 10; })}
             hint={spec.hint}
             state={!readyReview && spec.direction && editValueOk && newVal.trim() && !sameAsCurrent ? spec.direction(newVal) : undefined}
-            note={!readyReview && spec.preview && editValueOk ? spec.preview(newVal) : undefined}
+            note={!hideComparison && !readyReview && spec.preview && editValueOk ? spec.preview(newVal) : undefined}
             error={retryApproval ? undefined
               : editReview?.kind === "error" && editReview.rejected ? editReview.message
               : showEditError && sameAsCurrent ? "新值和当前值一样，改了才能保存。"
