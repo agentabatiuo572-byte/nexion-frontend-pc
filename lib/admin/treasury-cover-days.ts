@@ -8,10 +8,15 @@ export interface TreasuryWaterLevelContract {
   coverDaysComputable?: boolean;
 }
 
+/** B279 的七天原累计保留十进制原文，缺省表示旧回包。 */
+export function isOptionalTreasuryDueUsdt7d(value: unknown): value is string | undefined {
+  return value === undefined || (typeof value === "string" && /^\d+(?:\.\d+)?$/.test(value));
+}
+
 /** B279 新字段可缺省，旧后端仍用原来的水位判断。 */
 export function parseTreasuryWaterLevelContract(water: Record<string, unknown>): TreasuryWaterLevelContract {
   const { dueUsdt7d, coverDaysComputable } = water;
-  if ((dueUsdt7d !== undefined && (typeof dueUsdt7d !== "string" || !/^\d+(?:\.\d+)?$/.test(dueUsdt7d)))
+  if (!isOptionalTreasuryDueUsdt7d(dueUsdt7d)
     || (coverDaysComputable !== undefined && typeof coverDaysComputable !== "boolean")) {
     const code = "TREASURY_WATER_LEVEL_RESPONSE_INVALID";
     throw new Error(formatAdminApiError(code, code, "read"));

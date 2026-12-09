@@ -68,6 +68,8 @@ export function statusSentence(input: {
   riskFeedUnavailable: boolean;
   /** 资金结论读到了而且是正常，第 7 句才写「资金安全」，提现关着时才能说不是钱的问题。 */
   fundSafe: boolean;
+  /** 有到期却算不出可覆盖天数：不能说一切正常（TX-38）。 */
+  fundUnknown?: boolean;
   /** 其他块读取失败时的名字，不能再说「一切正常」。 */
   failed: readonly string[];
   loading: boolean;
@@ -111,5 +113,6 @@ export function statusSentence(input: {
   if (input.failed.length === 1) return { state: "unknown", text: `${input.failed[0]}读取失败，状态不确定` };
   if (input.failed.length > 1) return { state: "unknown", text: "部分数据读取失败，状态不确定" };
   if (input.riskFeedUnavailable) return { state: "unknown", text: "暂无法判断：这里看不到风险待处理", ...riskFeedUnavailableDetails };
+  if (input.fundUnknown) return { state: "neutral", text: "没有要你处理的事" };
   return { state: "ok", text: "一切正常，没有要你处理的事" };
 }
