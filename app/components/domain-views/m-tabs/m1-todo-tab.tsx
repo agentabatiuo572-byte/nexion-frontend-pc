@@ -1,5 +1,6 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { supportClient, SupportClientError, isSupportSessionExpired, type SupportCustomer } from "@/lib/admin/m-support-client";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
@@ -38,10 +39,9 @@ function todoRowOf(row: SupportCustomer): TodoRow {
 
 type Query = TodoListLocation & { keyword: string };
 
-function initialQuery(keywordKey: string): Query {
-  const params = new URLSearchParams(typeof window === "undefined" ? "" : window.location.search);
+function initialQuery(keywordKey: string, params: URLSearchParams, fromOverview: boolean): Query {
   let keyword = "";
-  if (typeof window !== "undefined" && params.get("entry") !== "overview") {
+  if (typeof window !== "undefined" && !fromOverview) {
     try { keyword = sessionStorage.getItem(keywordKey)?.slice(0, 200) ?? ""; }
     catch { /* The browser can deny session storage. */ }
   }
@@ -66,7 +66,14 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   renderProfile: (customerId: string) => ReactNode;
 }) {
   const keywordKey = "nexion-m1-todo-keyword:" + adminId;
-  const [query, setQuery] = useState(() => initialQuery(keywordKey));
+  const searchParams = useSearchParams();
+  const [entry] = useState(() => {
+    // Switching tabs in place starts with the default todo query.
+    const params = new URLSearchParams(searchParams.get("view") === "todo" ? searchParams.toString() : "");
+    const fromOverview = params.get("entry") === "overview";
+    return { fromOverview, query: initialQuery(keywordKey, params, fromOverview) };
+  });
+  const [query, setQuery] = useState(entry.query);
   const [keyword, setKeyword] = useState(query.keyword);
   const [result, setResult] = useState<{ query: Query; read: TodoListRead }>();
   const [querying, setQuerying] = useState(true);
@@ -94,10 +101,11 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   }, []);
 
   useEffect(() => {
-    window.history.replaceState(null, "", todoListHref(query));
+    // Keep the home link intact until the list conditions change.
+    if (!entry.fromOverview || query !== entry.query) window.history.replaceState(null, "", todoListHref(query));
     try { sessionStorage.setItem(keywordKey, query.keyword); }
     catch { /* Search remains usable without session storage. */ }
-  }, [query, keywordKey]);
+  }, [entry, query, keywordKey]);
 
   useEffect(() => {
     const controller = new AbortController();

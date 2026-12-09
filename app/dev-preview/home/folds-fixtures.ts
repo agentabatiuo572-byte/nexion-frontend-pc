@@ -26,16 +26,23 @@ export type FoldsFixture = {
 const BUSINESS_DAY = "2026-12-07";
 const STATISTICS_START = "2026-07-01";
 const ROLLUP_END = `${BUSINESS_DAY}T00:00:00+08:00`;
+const legacyWan = (amount: number) => Math.sign(amount) * Math.round(Math.abs(amount) / 100) / 100;
 
 function runwayFixture(amounts: readonly number[]) {
+  const runwayTotalUsdt = amounts.reduce((sum, amount) => sum + amount, 0);
   return {
     runway: amounts.map((amount, index) => {
       const day = new Date(`${BUSINESS_DAY}T00:00:00Z`);
       day.setUTCDate(day.getUTCDate() + index);
-      return { day: day.toISOString().slice(0, 10), valueWan: amount / 10_000 };
+      return { day: day.toISOString().slice(0, 10), valueWan: legacyWan(amount), valueUsdt: amount };
     }),
-    runwayTotalWan: amounts.reduce((sum, amount) => sum + amount, 0) / 10_000,
+    runwayTotalWan: legacyWan(runwayTotalUsdt),
+    runwayTotalUsdt,
   };
+}
+
+function flowWindowFixture(label: string, inflowUsdt: number, outflowUsdt: number, netUsdt: number) {
+  return { label, inflowUsdt, outflowUsdt, netUsdt, inflowWan: legacyWan(inflowUsdt), outflowWan: legacyWan(outflowUsdt), netWan: legacyWan(netUsdt) };
 }
 
 const EMPTY_PREV = { reserveUsd: 0, netFlow24hUsd: 0, queueBacklogCount: null, avgRiskScore: null };
@@ -245,7 +252,7 @@ export const PEAK_FOLDS: FoldsFixture = {
   liquidity: {
     coverage: {},
     liabilities: [],
-    ...runwayFixture([1240, 0, 860.50, 2310, 0, 540, 0]),
+    ...runwayFixture([1240, 3, 860.50, 2310, 0, 540, 0]),
     flow: [],
   },
   riskRadar: {
@@ -274,14 +281,14 @@ export const PEAK_FOLDS: FoldsFixture = {
   history: {
     generatedAt: "2026-12-07T13:05:00+08:00",
     flowWindows: [
-      { label: "11-30", inflowWan: 18.842, outflowWan: 9.231, netWan: 9.611 },
-      { label: "12-01", inflowWan: 16.205, outflowWan: 10.187, netWan: 6.018 },
-      { label: "12-02", inflowWan: 9.864, outflowWan: 13.120, netWan: -3.256 },
-      { label: "12-03", inflowWan: 24.130, outflowWan: 8.815, netWan: 15.315 },
-      { label: "12-04", inflowWan: 12.048, outflowWan: 13.990, netWan: -1.942 },
-      { label: "12-05", inflowWan: 17.621, outflowWan: 10.460, netWan: 7.161 },
-      { label: "12-06", inflowWan: 20.533, outflowWan: 11.248, netWan: 9.285 },
-      { label: "12-07", inflowWan: 14.69304, outflowWan: 7.910215, netWan: 6.782825 },
+      flowWindowFixture("11-30", 188420, 92310, 96110),
+      flowWindowFixture("12-01", 162050, 101870, 60180),
+      flowWindowFixture("12-02", 98640, 131200, -32560),
+      flowWindowFixture("12-03", 241300, 88150, 153150),
+      flowWindowFixture("12-04", 120480, 139900, -19420),
+      flowWindowFixture("12-05", 176210, 104600, 71610),
+      flowWindowFixture("12-06", 205330, 112480, 92850),
+      flowWindowFixture("12-07", 146930.4, 79102.15, 67828.25),
     ],
     monthlyNewDeposits: [],
     sources: ["B2"],
@@ -402,14 +409,14 @@ export const LOW_FOLDS: FoldsFixture = {
   history: {
     generatedAt: "2026-12-07T19:38:00+08:00",
     flowWindows: [
-      { label: "11-30", inflowWan: 0, outflowWan: 0, netWan: 0 },
-      { label: "12-01", inflowWan: 0, outflowWan: 0, netWan: 0 },
-      { label: "12-02", inflowWan: 0, outflowWan: 0, netWan: 0 },
-      { label: "12-03", inflowWan: 0, outflowWan: 0, netWan: 0 },
-      { label: "12-04", inflowWan: 0, outflowWan: 0, netWan: 0 },
-      { label: "12-05", inflowWan: 0, outflowWan: 0, netWan: 0 },
-      { label: "12-06", inflowWan: 0, outflowWan: 0, netWan: 0 },
-      { label: "12-07", inflowWan: 0, outflowWan: 0, netWan: 0 },
+      flowWindowFixture("11-30", 0, 0, 0),
+      flowWindowFixture("12-01", 0, 0, 0),
+      flowWindowFixture("12-02", 0, 0, 0),
+      flowWindowFixture("12-03", 0, 0, 0),
+      flowWindowFixture("12-04", 0, 0, 0),
+      flowWindowFixture("12-05", 0, 0, 0),
+      flowWindowFixture("12-06", 0, 0, 0),
+      flowWindowFixture("12-07", 0, 0, 0),
     ],
     monthlyNewDeposits: [],
     sources: ["B2"],
@@ -524,7 +531,7 @@ const MIDNIGHT_FOLDS: FoldsFixture = {
   history: {
     ...PEAK_FOLDS.history,
     generatedAt: "2026-12-07T00:03:00+08:00",
-    flowWindows: [...PEAK_FOLDS.history.flowWindows.slice(0, -1), { label: "12-07", inflowWan: 0, outflowWan: 0, netWan: 0 }],
+    flowWindows: [...PEAK_FOLDS.history.flowWindows.slice(0, -1), flowWindowFixture("12-07", 0, 0, 0)],
   },
   topup: makeTopup([]),
   redemption: LOW_FOLDS.redemption,

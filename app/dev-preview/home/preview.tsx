@@ -332,7 +332,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
   const fundAlert = level !== "ok";
   const showFundLine = blocks.fund && !variant?.reserveError && !fundError && level === "ok";
   const fundClock = fundReady ? businessClock(fundReadAt) : null;
-  const dueUsdt = foldsData.liquidity.runwayTotalWan * 10_000;
+  const dueUsdt = foldsData.liquidity.runwayTotalUsdt ?? foldsData.liquidity.runwayTotalWan * 10_000;
   const dailyAverageDueUsdt = Number((dueUsdt / 7).toFixed(6));
   const reserveReady = blocks.fund && blocks.coverDays && !reserveFailure;
   const water = reserveReady ? {

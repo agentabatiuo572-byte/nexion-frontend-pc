@@ -6,17 +6,12 @@ import { displayAdminError, displayAdminReadError, formatAdminApiError, guardedF
 import {
   normalizeB2LiquidityHistory as normalizeB2LiquidityHistoryContract,
   normalizeB4GrowthFlowHistory as normalizeB4GrowthFlowHistoryContract,
+  type B2LiquidityHistory,
 } from "@/lib/admin/b-restoration-contract";
+export type { B2LiquidityHistory } from "@/lib/admin/b-restoration-contract";
 
 type ApiResult<T> = { code: number; message?: string; data?: T };
 type Row = Record<string, unknown>;
-
-export type B2LiquidityHistory = {
-  generatedAt: string;
-  flowWindows: Array<{ label: string; inflowWan: number; outflowWan: number; netWan: number }>;
-  monthlyNewDeposits: Array<{ label: string; amountWan: number }>;
-  sources: string[];
-};
 
 export type B4GrowthFlowHistory = {
   generatedAt: string;

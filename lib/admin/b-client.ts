@@ -54,8 +54,9 @@ export interface BLedger {
 export interface BLiquidity {
   coverage: Record<string, unknown>;
   liabilities: Array<{ nm: string; pc: number; amount: number; cat: string; source: string }>;
-  runway: Array<{ day: string; valueWan: number }>;
+  runway: Array<{ day: string; valueWan: number; valueUsdt?: number }>;
   runwayTotalWan: number;
+  runwayTotalUsdt?: number;
   flow: Array<{ label: string; valueWan: number }>;
 }
 
@@ -228,6 +229,13 @@ function requiredNum(value: unknown, field: string) {
   return n;
 }
 
+function optionalNonNegativeNum(value: unknown, field: string) {
+  if (value === undefined) return undefined;
+  const parsed = requiredNum(value, field);
+  if (parsed < 0) throw new Error(`B_DOMAIN_FIELD_REQUIRED:${field}`);
+  return parsed;
+}
+
 function preciseNumber(value: unknown, field: string) {
   const number = requiredNum(value, field);
   return { number, decimal: typeof value === "string" ? value.trim() : f4Decimal(number)! };
@@ -395,8 +403,10 @@ function normalizeLiquidity(raw: Record<string, unknown>, _ledger: BLedger): BLi
     runway: requiredArr<Record<string, unknown>>(raw.runway, "liquidity.runway").map((item, index) => ({
       day: requiredText(item.day, `liquidity.runway.${index}.day`),
       valueWan: requiredNum(item.valueWan, `liquidity.runway.${index}.valueWan`),
+      valueUsdt: optionalNonNegativeNum(item.valueUsdt, `liquidity.runway.${index}.valueUsdt`),
     })),
     runwayTotalWan: requiredNum(raw.runwayTotalWan, "liquidity.runwayTotalWan"),
+    runwayTotalUsdt: optionalNonNegativeNum(raw.runwayTotalUsdt, "liquidity.runwayTotalUsdt"),
     flow: requiredArr<Record<string, unknown>>(raw.flow, "liquidity.flow").map((item, index) => ({
       label: requiredText(item.label, `liquidity.flow.${index}.label`),
       valueWan: requiredNum(item.valueWan, `liquidity.flow.${index}.valueWan`),

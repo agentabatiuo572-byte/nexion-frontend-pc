@@ -14,6 +14,7 @@ import { AutoGloss } from "@/app/components/kit/gloss";
 import { BlockState, Button, Explain, Fact, Facts, Modal, StatusTag, TrendLines } from "@/app/components/rd";
 import type { B0BusinessSummary, B0Kpi, B0SummaryPeriod, fetchB0Redemption } from "@/lib/admin/b0-client";
 import type { B0Blocks } from "@/lib/admin/b0-access";
+import { decimalValues } from "@/lib/admin/b0-decimal";
 import type { B2LiquidityHistory } from "@/lib/admin/b-restoration-client";
 import type { BLedger, BLiquidity, BRiskRadar } from "@/lib/admin/b-client";
 import { fetchB3Dashboard, type B3Dashboard } from "@/lib/admin/b3-client";
@@ -26,7 +27,7 @@ import { liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { B5_PATH } from "@/lib/admin/risk-feed";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
-import { fmtAmount, fmtAmountCompact, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
+import { amountDisplay, fmtAmount, fmtAmountCompact, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { Money } from "./home";
 import { PERIODS, moneyText } from "./period";
 import type { FundLevel } from "./status";
@@ -39,10 +40,10 @@ type Reach = (href: string, read?: string | readonly string[]) => boolean;
 type MeterTone = "ok" | "warn" | "danger";
 
 const usdt = (value: number) => `${fmtAmount(value)} USDT`;
+const exactUsdt = (value: number) => `${amountDisplay(value)} USDT`;
 /** JS 数值转十进制字符串，去掉浮点加减噪点，供 Money 渲染及悬停全值。 */
 const numRaw = (value: number) => (Number.isFinite(value) ? String(Number(value.toFixed(6))) : "0");
-/** 万 USDT 数值转 USDT 十进制字符串。 */
-const wanRaw = (wan: number) => numRaw(wan * 10_000);
+const wanToUsdt = (wan: number) => Number((wan * 10_000).toFixed(6));
 /** 充值渠道显示名：接口叫「银行卡支付」，页面统一叫「银行卡」（DT-14），接口名不动。 */
 const channelName = (channel: string) => (channel === "银行卡支付" ? "银行卡" : channel);
 const FUNNEL_FILTERS = { cohort: "ALL", phase: "ALL", ref: "ALL" };
@@ -247,10 +248,10 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
   const dueRows = (liquidity?.runway ?? []).map((item) => ({
     key: item.day,
     label: item.day.slice(5),
-    value: Number((item.valueWan * 10_000).toFixed(6)),
+    value: item.valueUsdt ?? wanToUsdt(item.valueWan),
   }));
   const dueDays = dueRows.filter((row) => row.value > 0);
-  const dueSum = Number(dueRows.reduce((sum, row) => sum + row.value, 0).toFixed(6));
+  const dueSum = liquidity?.runwayTotalUsdt ?? Number(dueRows.reduce((sum, row) => sum + row.value, 0).toFixed(6));
   const coverTone: MeterTone = !ledger ? "ok"
     : (ledger.redlineBreached || ledger.coverageRatio < ledger.redlinePct) ? "danger"
       : ledger.coverageRatio < ledger.healthyPct ? "warn" : "ok";
@@ -369,7 +370,7 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
                   <Explain label="到期怎么算" content={dueExplainContent}>
                     未来 7 天到期
                   </Explain>
-                  <em>共 {fmtAmount(dueSum)} USDT · 预测</em>
+                  <em>共 {exactUsdt(dueSum)} · 预测</em>
                 </h3>
                 {dueDays.length > 1 ? (
                   <MiniBars
@@ -378,13 +379,13 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
                     seriesName="到期"
                     points={dueRows}
                     formatLabel={(value) => fmtAmountCompact(value)}
-                    formatTip={(point) => `${point.label} 到期 ${usdt(point.value)}`}
-                    formatCell={usdt}
+                    formatTip={(point) => `${point.label} 到期 ${exactUsdt(point.value)}`}
+                    formatCell={exactUsdt}
                   />
                 ) : (
                   <div className="fc-calm" data-grow="">
                     <i className="fc-z-dot" aria-hidden />
-                    只有 {dueDays[0].label} 到期，{usdt(dueDays[0].value)}
+                    只有 {dueDays[0].label} 到期，{exactUsdt(dueDays[0].value)}
                   </div>
                 )}
               </section>
@@ -618,11 +619,13 @@ const DEPOSIT_CHANNELS = [
   ["otherUsdt", "其他"],
 ] as const;
 
-function flowSummary(history: B2LiquidityHistory) {
-  const inflow = history.flowWindows.reduce((sum, item) => sum + item.inflowWan, 0);
-  const outflow = history.flowWindows.reduce((sum, item) => sum + item.outflowWan, 0);
-  if (inflow === 0 && outflow === 0) return "近 8 天储备账没有进出";
-  return inflow > outflow ? "近 8 天流入多于流出" : inflow < outflow ? "近 8 天流出多于流入" : "近 8 天流入流出持平";
+function flowSummary(rows: ReadonlyArray<{ inflow: number; outflow: number }>, moved: boolean) {
+  if (!moved) return "近 8 天储备账没有进出";
+  const daily = rows.map(({ inflow, outflow }) => decimalValues(inflow, outflow));
+  const scale = Math.max(...daily.map((value) => value.scale));
+  const net = daily.reduce((total, { difference, scale: dailyScale }) =>
+    total + difference * BigInt(10) ** BigInt(scale - dailyScale), BigInt(0));
+  return net > 0 ? "近 8 天流入多于流出" : net < 0 ? "近 8 天流出多于流入" : "近 8 天流入流出持平";
 }
 
 export function FlowFold({ blocks, period, summary, summaryError, summaryLoading, onRetrySummary, inTransitSnapshot, history, historyError, historyRetrying, onRetryHistory, topup, redemption, netFlow24h, reach }: {
@@ -649,16 +652,21 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
     || ((blocks.deposits || blocks.withdrawals) && !summaryError)
     || (blocks.topup && !topup.error)
     || (blocks.redemption && !redemption.error);
+  const flowRows = (history?.flowWindows ?? []).map((item) => ({
+    label: item.label,
+    inflow: item.inflowUsdt ?? wanToUsdt(item.inflowWan),
+    outflow: item.outflowUsdt ?? wanToUsdt(item.outflowWan),
+    net: item.netUsdt ?? wanToUsdt(item.netWan),
+  }));
+  const todayFlow = flowRows.at(-1);
+  const flowMoved = flowRows.some((item) => item.inflow > 0 || item.outflow > 0);
+  const flowHasHi = Boolean(todayFlow && (todayFlow.inflow > 0 || todayFlow.outflow > 0));
+  const flowMax = Math.max(0, ...flowRows.flatMap((item) => [item.inflow, item.outflow]));
   // 只有入金或只有提现读权时，摘要只说看得到的那一半。
   const summaryName = blocks.deposits && blocks.withdrawals ? "入金和提现明细" : blocks.deposits ? "入金明细" : "提现明细";
   const headerSummary: ReactNode = !hasNonErrorContent ? null
     : !blocks.netFlow || historyError ? summaryName
-        : history ? flowSummary(history) : "正在加载…";
-
-  const todayFlow = history?.flowWindows.at(-1);
-  const flowMoved = Boolean(history?.flowWindows.some((item) => item.inflowWan > 0 || item.outflowWan > 0));
-  const flowHasHi = Boolean(todayFlow && (todayFlow.inflowWan > 0 || todayFlow.outflowWan > 0));
-  const flowMax = history ? Math.max(0, ...history.flowWindows.flatMap((item) => [item.inflowWan, item.outflowWan])) : 0;
+        : history ? flowSummary(flowRows, flowMoved) : "正在加载…";
 
   const depositsBreakdown = summary?.blocks.deposits?.breakdown;
   const depositChannels = depositsBreakdown
@@ -911,27 +919,25 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
               ) : (
                 <>
                   <div className="fl-chart" data-has-hi={flowHasHi ? "" : undefined} aria-hidden>
-                    {history.flowWindows.map((item, index) => {
-                      const hi = index === history.flowWindows.length - 1;
+                    {flowRows.map((item, index) => {
+                      const hi = index === flowRows.length - 1;
                       const muted = flowHasHi && !hi;
-                      const inAmt = Number((item.inflowWan * 10_000).toFixed(6));
-                      const outAmt = Number((item.outflowWan * 10_000).toFixed(6));
                       return (
                         <div
                           key={item.label}
                           className="fl-col"
                           data-hi={hi ? "" : undefined}
-                          title={`${item.label}${hi ? "（今日）" : ""} 流入 ${usdt(inAmt)} · 流出 ${usdt(outAmt)}`}
+                          title={`${item.label}${hi ? "（今日）" : ""} 流入 ${exactUsdt(item.inflow)} · 流出 ${exactUsdt(item.outflow)}`}
                         >
                           <div className="fl-up">
-                            {item.inflowWan > 0 && flowMax > 0 && (
-                              <i data-seg-value={muted ? undefined : item.inflowWan} style={{ height: `${((item.inflowWan / flowMax) * 100).toFixed(1)}%` }} />
+                            {item.inflow > 0 && flowMax > 0 && (
+                              <i data-seg-value={muted ? undefined : item.inflow} style={{ height: `${((item.inflow / flowMax) * 100).toFixed(1)}%` }} />
                             )}
                           </div>
                           <div className="fl-ax" />
                           <div className="fl-dn">
-                            {item.outflowWan > 0 && flowMax > 0 && (
-                              <i data-seg-value={muted ? undefined : item.outflowWan} style={{ height: `${((item.outflowWan / flowMax) * 100).toFixed(1)}%` }} />
+                            {item.outflow > 0 && flowMax > 0 && (
+                              <i data-seg-value={muted ? undefined : item.outflow} style={{ height: `${((item.outflow / flowMax) * 100).toFixed(1)}%` }} />
                             )}
                           </div>
                           <span className="fl-lb">{hi ? "今日" : item.label}</span>
@@ -944,24 +950,20 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
                       <caption>近 8 天每天流入和流出</caption>
                       <thead><tr><th>日期</th><th>流入</th><th>流出</th></tr></thead>
                       <tbody>
-                        {history.flowWindows.map((item) => {
-                          const inAmt = Number((item.inflowWan * 10_000).toFixed(6));
-                          const outAmt = Number((item.outflowWan * 10_000).toFixed(6));
-                          return (
-                            <tr key={item.label}>
-                              <td>{item.label}</td>
-                              <td>{usdt(inAmt)}</td>
-                              <td>{usdt(outAmt)}</td>
-                            </tr>
-                          );
-                        })}
+                        {flowRows.map((item) => (
+                          <tr key={item.label}>
+                            <td>{item.label}</td>
+                            <td>{exactUsdt(item.inflow)}</td>
+                            <td>{exactUsdt(item.outflow)}</td>
+                          </tr>
+                        ))}
                       </tbody>
                     </table>
                   </div>
                   {todayFlow && (
                     <div className="fl-today fc-num-s">
-                      <span>今日流入 <Money raw={wanRaw(todayFlow.inflowWan)} /></span>
-                      <span>流出 <Money raw={wanRaw(todayFlow.outflowWan)} /></span>
+                      <span>今日流入 <Money raw={String(todayFlow.inflow)} /></span>
+                      <span>流出 <Money raw={String(todayFlow.outflow)} /></span>
                       <span>
                         <Explain
                           label="储备账今日净变动怎么算"
@@ -969,7 +971,7 @@ export function FlowFold({ blocks, period, summary, summaryError, summaryLoading
                         >
                           储备账今日净变动
                         </Explain>{" "}
-                        <Money raw={wanRaw(todayFlow.netWan)} signed />
+                        <Money raw={String(todayFlow.net)} signed />
                       </span>
                     </div>
                   )}
