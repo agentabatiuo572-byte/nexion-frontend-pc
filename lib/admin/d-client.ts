@@ -3196,7 +3196,8 @@ export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPay
   if (row.withdrawalNo !== withdrawalNo || row.provider !== "HDPAY") d2Invalid("bankIdentity");
   const bankCode = quote.bankCode == null ? "" : d2String(quote.bankCode, "bankCode", true);
   const bankName = quote.bankName == null ? "" : d2String(quote.bankName, "bankName", true);
-  const accountRouted = isAccountRoutedBank(bankCode, bankName);
+  const missingLegacyBank = row.payoutProvider === "HDPAY" && !bankCode && bankName === "-";
+  const accountRouted = missingLegacyBank || isAccountRoutedBank(bankCode, bankName);
   const amountVnd = d2Number(quote.amountVnd, "amountVnd");
   const rateVnd = d2Number(quote.rateVnd, "rateVnd");
   const feeUsdt = d2Number(quote.feeUsdt, "feeUsdt"), netUsdt = d2Number(quote.netUsdt, "netUsdt");
@@ -3223,7 +3224,7 @@ export async function fetchD2BankPayout(withdrawalNo: string): Promise<D2BankPay
     providerOrderId, canRequery: row.canRequery === true, latePayoutConflict,
     providerStatus: d2NullableNumber(row.providerStatus), lastError: row.lastError == null ? null : d2String(row.lastError, "bankError"),
     accountRouted, bankCode: accountRouted ? "" : bankCode,
-    bankName: accountRouted ? null : bankName || null,
+    bankName: accountRouted && !missingLegacyBank ? null : bankName || null,
     maskedAccount: d2String(quote.maskedAccount, "maskedAccount"),
     amountVnd, rateVnd, feeUsdt, netUsdt,
     beneficiaryEligibility: readBankEvidence(parseBankEligibility, row.beneficiaryEligibility), settlementEvidence: readBankEvidence(parseBankSettlement, row.settlementEvidence) };
