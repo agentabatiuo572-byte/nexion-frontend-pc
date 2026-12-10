@@ -3316,6 +3316,7 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
             {(lateBankConflict || conflict?.channel === "BANK") && lateNotice}
             <Facts>
             <Fact k="收款方式">按银行账号打款（银行未提前核验账号）</Fact><Fact k="收款账号">{bankDetail.maskedAccount}</Fact>
+              {bankDetail.bankName === "-" && <Fact k="开户银行">{bankDetail.bankName}</Fact>}
             <Fact k="锁定汇率">{`${bankDetail.rateVnd.toLocaleString("en-US")} ₫/USDT`}</Fact>
             <Fact k="银行到账金额">{`${bankDetail.amountVnd.toLocaleString("en-US")} ₫`}</Fact>
             <Fact k="打款状态">{bankPayoutStateLabel(bankDetail.state)}</Fact><Fact k="打款方单号">{bankDetail.providerOrderId || "尚未取得"}</Fact>
