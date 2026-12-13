@@ -249,7 +249,8 @@ function otpValueText(definition: ExtraParamDef, value: string | undefined): str
 }
 
 // ── 四类命中：名字、列、等级怎么来（后端投影的真实口径） ──────────────────────────
-type Column = { label: string; main: number; sub?: number; num?: boolean; explain?: string; kind?: "amounts" | "settled" | "multiple"; /** 这一列币种固定时写进列头，格子只写数（05 TX-19）。 */ unit?: string };
+type Column = { label: string; main: number; sub?: number; num?: boolean; explain?: string; kind?: "amounts" | "settled" | "multiple"; /** 这一列币种固定时写进列头，格子只写数（05 TX-19）。 */ unit?: string;
+  /** 第二行另有取法时用它代替 sub；返回 undefined 不写第二行。 */ subOf?: (row: K2Row) => string | undefined };
 type ViewUi = { name: string; icon: LucideIcon; subject: string; objectSub?: { label: string; index: number }; what: string; levelRule: string; measure: string; columns: Column[] };
 
 const VIEW_UI: Record<string, ViewUi> = {
@@ -286,8 +287,10 @@ const VIEW_UI: Record<string, ViewUi> = {
     levelRule: "增长超过中位数 10 倍为 4 级，否则 3 级。",
     measure: "本周累计奖励取最近一次统计的值，不舍入；奖励增长倍数保留 2 位小数。",
     columns: [
-      { label: "本周累计奖励（USDT）", main: 1, num: true, kind: "amounts", unit: "USDT", explain: "本周有效奖励的累计，取最近一次统计（每 5 分钟一次）的值，不舍入。" },
-      { label: "奖励增长倍数", main: 2, sub: 3, num: true, kind: "multiple", explain: "最近两次统计之间这个账户的奖励增加额，是正增长中位数的多少倍，保留 2 位小数。" },
+      { label: "本周累计奖励（USDT）", main: 1, num: true, kind: "amounts", unit: "USDT", subOf: boardWeekInvites,
+        explain: "本周有效奖励的累计，取最近一次统计（每 5 分钟一次）的值，不舍入。" },
+      { label: "奖励增长倍数", main: 2, num: true, kind: "multiple", subOf: boardIntervalInvites,
+        explain: "命中时最近两次统计（每 5 分钟一档）之间这个账户的奖励增加额，是正增长中位数的多少倍，保留 2 位小数；同时写出这段时间新增的直接邀请人数，不是本周累计。已处置的记录停在最后一次命中时。" },
     ],
   },
 };
@@ -306,10 +309,21 @@ const groupDigits = (text: string) => text.replace(/(^|[\s(])(\d{4,})(?=(\.\d+)?
 const rawAmountText = (raw: string) => amountDisplay(raw);
 /** 后端原文换成这页的叫法：账户组、倍、已结算笔数。认不出的原样写。 */
 const plainText = (value: string) => value === "未关联 K1 簇" ? "未关联账户组" : value;
+/** 刷榜第 4 格「N 新增直接邀请」：命中时最近两次统计之间的增量（每 5 分钟一档，打开页面也会重算，实际间隔不固定），不是本周累计（05 人数带量词）。 */
+function boardIntervalInvites(row: K2Row) {
+  const raw = cell(row, 3);
+  const hit = raw.match(/^(\d+)\s*新增直接邀请$/);
+  return hit ? `两次统计间新增直接邀请 ${groupDigits(hit[1])} 人` : plainText(raw);
+}
+/** 刷榜本周新增直接邀请人数：后端 B285 在 structured 里和本周累计奖励取同一次统计；没给时不写第二行。 */
+function boardWeekInvites(row: K2Row) {
+  const count = row.structured?.weekDirectInviteCount;
+  return count === undefined ? undefined : `本周新增直接邀请 ${groupDigits(String(count))} 人`;
+}
 /** 一格的显示：金额分币种成行并加千分位，倍数写「倍」，已结算笔数只留数字部分。 */
 function columnValue(row: K2Row, column: Column): { main: string[]; sub?: string } {
   const raw = cell(row, column.main);
-  const sub = column.sub !== undefined ? plainText(cell(row, column.sub)) : undefined;
+  const sub = column.subOf ? column.subOf(row) : column.sub !== undefined ? plainText(cell(row, column.sub)) : undefined;
   if (column.kind === "amounts") return {
     main: row.structured !== undefined
       ? row.structured.amounts?.length ? row.structured.amounts.map((amount) => `${amount.amountRaw == null ? "—" : groupDigits(rawAmountText(amount.amountRaw))} ${amount.currency}`) : ["—"]
@@ -1049,7 +1063,7 @@ export function K2Arbitrage({ ctx, rereadPending, onRereadRequired, onCommandsCh
                   <Td><Cell mono main={objectRef(cell(r, 0))} sub={ui.objectSub ? objectSubText(r, ui.objectSub.index) : undefined} title={cell(r, 0)} /></Td>
                   {ui.columns.map((column) => {
                     const value = columnValue(r, column);
-                    return <Td key={column.label} align={column.num ? "right" : undefined}><Cell num={column.num} main={column.kind === "amounts" ? value.main.map((line) => <span key={line} className="k2-amount-line">{flowLine(line, column.unit)}</span>) : value.main.length > 1 ? value.main.map((line) => <span key={line} className="k2-amount-line">{line}</span>) : value.main[0]} sub={value.sub} /></Td>;
+                    return <Td key={column.label} align={column.num ? "right" : undefined}><Cell num={column.num} title={value.sub ? columnText(r, column) : undefined} main={column.kind === "amounts" ? value.main.map((line) => <span key={line} className="k2-amount-line">{flowLine(line, column.unit)}</span>) : value.main.length > 1 ? value.main.map((line) => <span key={line} className="k2-amount-line">{line}</span>) : value.main[0]} sub={value.sub} /></Td>;
                   })}
                   <Td><LevelTag level={r.level} settled={Boolean(r.disposition)} /></Td>
                   <Td align="right" sticky="end">{dispositionCell(r)}</Td>
