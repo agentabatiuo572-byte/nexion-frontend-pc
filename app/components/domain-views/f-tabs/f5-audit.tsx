@@ -37,7 +37,7 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { replayRejectedFact, RETRY_REJECTED_NEXT } from "@/lib/admin/retry-rejected";
 import {
-  APPROVER, KIND_LABELS, STATUS_BY_LABEL, STATUS_META, StatusBadge, amountText, approvalTag, approverText, deviceEarningSource, isFriend, isGrouped, kindCountLabel, knownRejection,
+  APPROVER, KIND_LABELS, STATUS_BY_LABEL, STATUS_META, StatusBadge, amountText, approvalTag, approverText, deviceEarningSource, isAccountPaused, isFriend, isGrouped, kindCountLabel, knownRejection,
   reissueOutcome, rawTime, statusName, timeText, userCode, zoneNote, F5ConfirmHost, Money, F5RecoveryNotice, type F5Confirm, type F5RecoveryRow,
 } from "./f5-shared";
 import { F5KindTiles, F5StatusFlow } from "./f5-overview";
@@ -331,13 +331,14 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       setConfirm({
         recovery, snapshot: recovery?.original.f5Snapshot ?? { action, row, coverage: data?.coverage },
         action: `解冻奖励 ${row.id}`, title: "解冻奖励", briefKind: "funds", effect: approvalTag(), completionCopy: completion,
+        blockedReason: knownRejection(row, "unfreeze"),
         statedBrief: { impact: "批准后这笔回到冷却中；有到期时间的到期后自动解锁，解冻本身不动用户余额", check: "核对冻结的原因是否已经解除，理由写清依据。" },
         detail: `解冻 ${row.id}：批准后从已冻结回到冷却中，不是直接解锁。`,
         facts: <Facts>
           {recordFacts(row)}
           <Fact k="状态"><Change from="已冻结" to="冷却中" /></Fact>
           {scopeFact(row, "解冻")}
-          {friend
+          {isAccountPaused(row) ? <Fact k="原到期时间" tone="warn">{timeText(row.unlockAt)}（{zoneNote()}）</Fact> : friend
             ? <Fact k="到期时间" tone="warn">沿用原来的，不重新计算；用户还有其他冻结条件（暂停、风险）时批准会被拒</Fact>
             : <>
               <Fact k="到期时间">接着冷却冻结时还剩的时间</Fact>
@@ -725,7 +726,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     const list: F5RowAction[] = [];
     if (canFreeze && row.status === "cooling") list.push({ key: "freeze", label: "冻结", onSelect: () => dispose("freeze", row) });
     if (canRelease && (row.canUnlock === true || row.status === "cooling" && (!isFriend(row) || row.canUnlock !== undefined))) list.push({ key: "unlock", label: "提前解锁", disabledReason: knownRejection(row, "release", data?.activeSuspensions), onSelect: () => dispose("unlock", row) });
-    if (canFreeze && row.status === "frozen") list.push({ key: "unfreeze", label: "解冻", onSelect: () => dispose("unfreeze", row) });
+    if (canFreeze && row.status === "frozen") list.push({ key: "unfreeze", label: "解冻", disabledReason: knownRejection(row, "unfreeze"), onSelect: () => dispose("unfreeze", row) });
     if (canSuspend && suspendableKinds.includes(row.kind)) list.push({ key: "suspend", label: "暂停此类奖励", onSelect: () => suspend(row) });
     if (canReverse && (row.canReverse === true || !SETTLED.includes(row.status))) list.push({ key: "reverse", label: "冲正", danger: true, disabledReason: knownRejection(row, "reverse"), onSelect: () => reverse(row) });
     return list.map(item => ({ ...item, disabledReason: blockedRecord(row, item.key !== "suspend") ?? item.disabledReason }));
@@ -969,7 +970,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
                             : <Cell mono main={row.user} sub={<span className="f5-sans">{source}</span>} />}</Td>
                           <Td align="right"><Cell num main={<Money value={row.amt} currency={row.cur} />} /></Td>
                           <Td className="f5-col-time"><Cell num main={<ListTime value={rawTime(row.settledAt)} />} /></Td>
-                          <Td><Cell main={<StatusBadge status={row.status} short robot={isRobotEvent(row)} />} sub={row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
+                          <Td><Cell main={<StatusBadge status={row.status} frozenFromStatus={row.frozenFromStatus} short robot={isRobotEvent(row)} />} sub={isAccountPaused(row) ? "因账户冻结暂停" : row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
                           {rowWrite && <Td sticky="end" data-fit="">{isRobotEvent(row) ? <IconButton aria-label={`处置 ${row.id}`} disabledReason={ROBOT_WRITE_BLOCKED}><MoreHorizontal size={16} aria-hidden /></IconButton> : items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
                         </Tr>
                       );

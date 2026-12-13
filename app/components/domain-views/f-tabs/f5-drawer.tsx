@@ -11,7 +11,7 @@ import { Button, Decision, Drawer, Explain, JudgmentPoints, type JudgmentRow, Li
 import type { F5CommissionEvent, F5OperationHistory } from "@/lib/admin/f1-client";
 import { maskAuditActor } from "@/lib/admin/audit-actor";
 import {
-  KIND_LABELS, Money, STATUS_META, StatusBadge, amountText, deviceEarningSource, isFriend, isGrouped, kindNames, operationLabel, rawTime, statusText, timeText, userCode, zoneNote,
+  KIND_LABELS, Money, STATUS_META, StatusBadge, amountText, deviceEarningSource, isAccountPaused, isFriend, isGrouped, kindNames, operationLabel, rawTime, statusText, timeText, userCode, zoneNote,
 } from "./f5-shared";
 import { F5RecoveryAmounts } from "../a-tabs/a2-f5-current";
 import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotNamed } from "../c7/robot-badge";
@@ -87,7 +87,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
 
   const nowText = row.status === "cooling"
     ? row.coolingDaysLeft > 0 ? `还要冷却 ${row.coolingDaysLeft} 天，到期后系统按条件解锁` : "到期日是今天或没有到期时间，以到期时间为准"
-    : statusText(row.status, isRobot) ?? "这个状态页面还不认识，请联系技术同事";
+    : statusText(row) ?? "这个状态页面还不认识，请联系技术同事";
   const points: JudgmentRow[] = [
     { label: "现在", value: <StatusBadge status={row.status} explain={false} />, reason: nowText, state: meta?.tone === "warn" || meta?.tone === "danger" ? meta.tone : undefined },
     { label: "金额", icon: Coins, tone: "money", value: <Money value={row.amt} currency={row.cur} plain />, reason: row.status === "recovery_pending" && row.kind === "vrank_salary"
@@ -116,7 +116,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
 
   return (
     <Drawer open onClose={onClose} title="奖励详情" icon={ScrollText} tone="role-1"
-      sub={<><span data-mono>{row.id}</span><StatusBadge status={row.status} robot={isRobot} /></>}
+      sub={<><span data-mono>{row.id}</span><StatusBadge status={row.status} frozenFromStatus={row.frozenFromStatus} robot={isRobot} /></>}
       nav={{ hasPrev: !!prev, hasNext: !!next, onPrev: () => { if (prev) onOpen(prev); }, onNext: () => { if (next) onOpen(next); } }}
       footer={<Decision note={note}
         explain={!isRobot && list.length ? "每个处置都先提交审批，另一位超级管理员批准后才执行。暂停此类奖励针对这位用户，不只这一笔。" : undefined}
@@ -143,7 +143,7 @@ export function F5Drawer({ row, rows, history, ledgerAllowed, coverageAllowed, l
             </>}
           </Step>
           <Step icon={History} title="现在到哪一步" tone={meta?.tone === "warn" || meta?.tone === "danger" ? meta.tone : undefined}>
-            <p><StatusBadge status={row.status} explain={false} />{row.status === "cooling" ? <> {nowText}</> : null}</p>
+            <p><StatusBadge status={row.status} explain={false} />{isAccountPaused(row) ? ` 原到期时间 ${timeText(row.unlockAt)}` : row.status === "cooling" ? <> {nowText}</> : null}</p>
             <p className="f5-weak">最后变动 {timeText(row.settledAt)}<Explain label="最后变动时间是什么" content="这笔记录最后一次变动的时间，没变过就是生成时间；不一定是发奖的时刻。" /></p>
           </Step>
           <Step icon={Receipt} title="入账记录">

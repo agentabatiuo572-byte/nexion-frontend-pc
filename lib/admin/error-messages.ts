@@ -102,7 +102,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   DIRECT_REFERRAL_GROUP_STATE_CONFLICT: "奖励结算组和事件状态对不上，请先核对原来源与两币记录。",
   DIRECT_REFERRAL_ENVIRONMENT_MISMATCH: "这笔结算组不属于当前运行环境，不能在这里处置。请联系值班人员核对环境。",
   DIRECT_REFERRAL_WRITE_CONFLICT: "奖励结算组或余额更新冲突，请保留原申请并查询原操作。",
-  DIRECT_REFERRAL_SPONSOR_FROZEN: "用户仍受奖励暂停或风险冻结限制，不能解冻或释放。请先核对暂停名单与风险记录。",
+  DIRECT_REFERRAL_SPONSOR_FROZEN: "收款用户的账户冻结中，或仍受奖励暂停、风险冻结限制，不能解冻或释放。请核对账户状态、暂停名单与风险记录；账户冻结造成的暂停会在账户恢复后自动解除。",
   DIRECT_REFERRAL_SPONSOR_UNAVAILABLE: "收款用户或钱包不可用，不能释放奖励。请核对账号和钱包状态。",
   DIRECT_REFERRAL_RELEASE_STATE_CONFLICT: "结算组当前不能释放，可能已经冲正或结束。请重新核对原组状态。",
   DIRECT_REFERRAL_COOLING_ACTIVE: "这笔结算组的冷却尚未真正到期，不能提前释放。请等待到期后核对自动解锁结果。",

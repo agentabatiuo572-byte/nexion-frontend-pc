@@ -52,18 +52,26 @@ export const STATUS_META: Record<string, { name: string; tone: StateTone; icon: 
 
 export const statusName = (status: string) => STATUS_META[status]?.name ?? "状态未知";
 
+type RewardStatus = Pick<F5CommissionEvent, "status" | "frozenFromStatus" | "robot">;
+
+// B286：团队购买和没有结算组的旧记录也按事件上的暂停来源判断。
+export const isAccountPaused = (row: RewardStatus) => row.status === "frozen" && row.frozenFromStatus?.startsWith("SPONSOR:") === true;
+
 /** 机器人的奖励在这页不能补发、解冻或冲正（PRD §6.5）：状态说明去掉这些后续动作，只写状态本身（TX-09）。 */
 const ROBOT_STATUS_TEXT: Record<string, string> = {
   reversed: "奖励已收回，记录到此结束。",
   frozen: "被按住了，到期也不会解锁。",
 };
-export const statusText = (status: string, robot?: boolean) => (robot ? ROBOT_STATUS_TEXT[status] : undefined) ?? STATUS_META[status]?.text;
+export function statusText(row: RewardStatus) {
+  if (isAccountPaused(row)) return "收款用户账户冻结时这笔转为暂停。账户恢复、且没有奖励暂停或风险冻结等其他限制后，自动回到冷却中，按原到期时间解锁，不用逐笔解冻。";
+  return (row.robot ? ROBOT_STATUS_TEXT[row.status] : undefined) ?? STATUS_META[row.status]?.text;
+}
 
 /** short：前面已有「状态」二字（状态列）时，认不出的状态写「未知」（05 TX-40）；没有这个名字的地方写全「状态未知」。 */
-export function StatusBadge({ status, explain = true, short, robot }: { status: string; explain?: boolean; short?: boolean; robot?: boolean }) {
-  const meta = STATUS_META[status];
+export function StatusBadge({ explain = true, short, ...row }: RewardStatus & { explain?: boolean; short?: boolean }) {
+  const meta = STATUS_META[row.status];
   if (!meta) return <StatusTag tone="warn" icon={CircleHelp}>{short ? "未知" : "状态未知"}</StatusTag>;
-  return <StatusTag tone={meta.tone} icon={meta.icon} explain={explain ? statusText(status, robot) : undefined}>{meta.name}</StatusTag>;
+  return <StatusTag tone={meta.tone} icon={meta.icon} explain={explain ? statusText(row) : undefined}>{meta.name}</StatusTag>;
 }
 
 
@@ -169,13 +177,19 @@ export function approvalTag(note = "批准前这笔奖励不变。") {
  * 只预判同源组门槛，不从日数重建 network 事件的新截止。其余拒绝由后端裁决。
  */
 export const REJECTION_TEXT = {
+  accountPaused: "这笔因收款用户账户冻结而暂停。账户恢复、且没有其他限制后会自动回到冷却中，不用逐笔解冻。",
   reverseFrozenLegacy: "没有结算组的旧奖励在已冻结时冲正，批准时会被拒。先解冻回冷却中，再冲正。",
   releaseGroupCooling: "这笔属于结算组，冷却还没真正到期，批准时会被拒。到期后系统按条件解锁。",
 } as const;
-export function knownRejection(row: F5CommissionEvent, action: "release" | "reverse", suspensions?: readonly { userId: string; kind: string }[]): string | undefined {
+export function knownRejection(row: F5CommissionEvent, action: "unfreeze" | "release" | "reverse", suspensions?: readonly { userId: string; kind: string }[]): string | undefined {
+  if (action === "unfreeze") return isAccountPaused(row) ? REJECTION_TEXT.accountPaused : undefined;
   const available = action === "release" ? row.canUnlock : row.canReverse;
+  if (action === "reverse" && row.status === "frozen" && !isGrouped(row)) {
+    // 旧记录的冲正提示不能引导运营去逐笔解冻。
+    if (isAccountPaused(row) && (available === undefined || (available === false && row.reverseBlockedReason === "COMMISSION_REVERSE_STATE_CONFLICT"))) return REJECTION_TEXT.accountPaused;
+    if (available === undefined) return REJECTION_TEXT.reverseFrozenLegacy;
+  }
   if (available !== undefined) return available ? undefined : displayAdminError(new Error((action === "release" ? row.unlockBlockedReason : row.reverseBlockedReason) ?? "F5_COMMISSION_STATE_UNAVAILABLE"));
-  if (action === "reverse" && row.status === "frozen" && !isGrouped(row)) return REJECTION_TEXT.reverseFrozenLegacy;
   if (action === "release" && isGrouped(row) && row.unlockAt !== undefined && row.unlockAt > Date.now()) return REJECTION_TEXT.releaseGroupCooling;
   // The capped list proves a matching suspension, never the absence of one.
   if (action === "release" && !isGrouped(row) && suspensions?.some(item => item.userId === String(row.userId) && item.kind === row.kind)) return displayAdminError(new Error("DIRECT_REFERRAL_SPONSOR_FROZEN"));
