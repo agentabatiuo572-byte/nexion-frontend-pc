@@ -915,6 +915,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       });
       // 入金复核的回执已在 financeAdminRequest 里校验过（坏回执按结果未知处理，到不了这里），成功提示按回执写（OP-60）。
       if (authEpoch === adminAuthLifecycleEpoch()) toast(success ? success(result as D1ReviewReceipt) : "已提交", "success");
+      if (path.startsWith("/cregis/dust-observations/")) setDustDrafts(current => current.filter(draft => draft.path !== path));
     } catch (failure) {
       if (path.startsWith("/cregis/dust-observations/") && failure instanceof DRequestError
         && (failure.reasonCode === "CREGIS_DUST_OBSERVATION_CHANGED" || failure.reasonCode === "CREGIS_DUST_OBSERVATION_MISSING")) {
