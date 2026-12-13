@@ -309,11 +309,11 @@ const groupDigits = (text: string) => text.replace(/(^|[\s(])(\d{4,})(?=(\.\d+)?
 const rawAmountText = (raw: string) => amountDisplay(raw);
 /** 后端原文换成这页的叫法：账户组、倍、已结算笔数。认不出的原样写。 */
 const plainText = (value: string) => value === "未关联 K1 簇" ? "未关联账户组" : value;
-/** 刷榜第 4 格「N 新增直接邀请」：命中时最近两次统计之间（不超过 5 分钟）的增量，不是本周累计，写明时段（05 人数带量词）。 */
+/** 刷榜第 4 格「N 新增直接邀请」：命中时最近两次统计之间的增量（每 5 分钟一档，打开页面也会重算，实际间隔不固定），不是本周累计（05 人数带量词）。 */
 function boardIntervalInvites(row: K2Row) {
   const raw = cell(row, 3);
   const hit = raw.match(/^(\d+)\s*新增直接邀请$/);
-  return hit ? `5 分钟内新增直接邀请 ${groupDigits(hit[1])} 人` : plainText(raw);
+  return hit ? `两次统计间新增直接邀请 ${groupDigits(hit[1])} 人` : plainText(raw);
 }
 /** 刷榜本周新增直接邀请人数：后端 B285 在 structured 里和本周累计奖励取同一次统计；没给时不写第二行。 */
 function boardWeekInvites(row: K2Row) {
