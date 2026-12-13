@@ -249,7 +249,8 @@ function otpValueText(definition: ExtraParamDef, value: string | undefined): str
 }
 
 // ── 四类命中：名字、列、等级怎么来（后端投影的真实口径） ──────────────────────────
-type Column = { label: string; main: number; sub?: number; num?: boolean; explain?: string; kind?: "amounts" | "settled" | "multiple"; /** 这一列币种固定时写进列头，格子只写数（05 TX-19）。 */ unit?: string };
+type Column = { label: string; main: number; sub?: number; num?: boolean; explain?: string; kind?: "amounts" | "settled" | "multiple"; /** 这一列币种固定时写进列头，格子只写数（05 TX-19）。 */ unit?: string;
+  /** 第二行的写法：后端原文换成这页的叫法；返回 undefined 不写第二行。没有时按 plainText 原样写。 */ subText?: (raw: string) => string | undefined };
 type ViewUi = { name: string; icon: LucideIcon; subject: string; objectSub?: { label: string; index: number }; what: string; levelRule: string; measure: string; columns: Column[] };
 
 const VIEW_UI: Record<string, ViewUi> = {
@@ -286,8 +287,10 @@ const VIEW_UI: Record<string, ViewUi> = {
     levelRule: "增长超过中位数 10 倍为 4 级，否则 3 级。",
     measure: "本周累计奖励取最近一次统计的值，不舍入；奖励增长倍数保留 2 位小数。",
     columns: [
-      { label: "本周累计奖励（USDT）", main: 1, num: true, kind: "amounts", unit: "USDT", explain: "本周有效奖励的累计，取最近一次统计（每 5 分钟一次）的值，不舍入。" },
-      { label: "奖励增长倍数", main: 2, sub: 3, num: true, kind: "multiple", explain: "最近两次统计之间这个账户的奖励增加额，是正增长中位数的多少倍，保留 2 位小数。" },
+      { label: "本周累计奖励（USDT）", main: 1, sub: 5, num: true, kind: "amounts", unit: "USDT", subText: boardWeekInvites,
+        explain: "本周有效奖励的累计，取最近一次统计（每 5 分钟一次）的值，不舍入。有本周新增直接邀请人数时写在第二行。" },
+      { label: "奖励增长倍数", main: 2, sub: 3, num: true, kind: "multiple", subText: boardIntervalInvites,
+        explain: "最近两次统计之间这个账户的奖励增加额，是正增长中位数的多少倍，保留 2 位小数。第二行是同一间隔（约 5 分钟）里新增的直接邀请人数，不是本周累计。" },
     ],
   },
 };
@@ -306,10 +309,22 @@ const groupDigits = (text: string) => text.replace(/(^|[\s(])(\d{4,})(?=(\.\d+)?
 const rawAmountText = (raw: string) => amountDisplay(raw);
 /** 后端原文换成这页的叫法：账户组、倍、已结算笔数。认不出的原样写。 */
 const plainText = (value: string) => value === "未关联 K1 簇" ? "未关联账户组" : value;
+/** 刷榜：后端写「N 新增直接邀请」，是命中时最近两次统计之间（约 5 分钟）的增量，不是本周累计，写明间隔（05 人数带量词）。 */
+function boardIntervalInvites(raw: string) {
+  const hit = raw.match(/^(\d+)\s*新增直接邀请$/);
+  return hit ? `5 分钟内新增直接邀请 ${groupDigits(hit[1])} 人` : plainText(raw);
+}
+/** 刷榜：本周新增直接邀请人数（后端 B285 写进第 6 格「N 本周新增直接邀请」）；后端没给时不写第二行。 */
+function boardWeekInvites(raw: string) {
+  if (raw === "—") return undefined;
+  const hit = raw.match(/^(\d+)\s*本周新增直接邀请$/);
+  return hit ? `本周新增直接邀请 ${groupDigits(hit[1])} 人` : plainText(raw);
+}
 /** 一格的显示：金额分币种成行并加千分位，倍数写「倍」，已结算笔数只留数字部分。 */
 function columnValue(row: K2Row, column: Column): { main: string[]; sub?: string } {
   const raw = cell(row, column.main);
-  const sub = column.sub !== undefined ? plainText(cell(row, column.sub)) : undefined;
+  const subRaw = column.sub !== undefined ? cell(row, column.sub) : undefined;
+  const sub = subRaw === undefined ? undefined : column.subText ? column.subText(subRaw) : plainText(subRaw);
   if (column.kind === "amounts") return {
     main: row.structured !== undefined
       ? row.structured.amounts?.length ? row.structured.amounts.map((amount) => `${amount.amountRaw == null ? "—" : groupDigits(rawAmountText(amount.amountRaw))} ${amount.currency}`) : ["—"]
