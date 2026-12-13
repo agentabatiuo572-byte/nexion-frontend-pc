@@ -284,6 +284,8 @@ export type K2StructuredFacts = {
   amountBasis?: string;
   cellMeaning?: string;
   trialStartEventCount?: number;
+  /** B285：刷榜行本周新增直接邀请人数，和 amounts 同一次统计。 */
+  weekDirectInviteCount?: number;
   trialCellMeaning?: string;
   trialEventBasis?: string;
 };
@@ -1201,6 +1203,7 @@ function normalizeK2(raw: unknown): ArbitrageOverview {
             if (facts[key] !== undefined) structured[key] = facts[key] === null ? null : requiredK2Integer(facts[key], `${factsPath}.${key}`);
           }
           if (facts.trialStartEventCount !== undefined) structured.trialStartEventCount = requiredK2Integer(facts.trialStartEventCount, `${factsPath}.trialStartEventCount`);
+          if (facts.weekDirectInviteCount !== undefined) structured.weekDirectInviteCount = requiredK2Integer(facts.weekDirectInviteCount, `${factsPath}.weekDirectInviteCount`);
           if (facts.blockedCountAvailable !== undefined) {
             if (typeof facts.blockedCountAvailable !== "boolean") invalidK2Response(`${factsPath}.blockedCountAvailable`);
             structured.blockedCountAvailable = facts.blockedCountAvailable as boolean;
