@@ -13,7 +13,8 @@ import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin
 import { useReach } from "@/lib/nav/use-reach";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
-import { ADMIN_ERROR_MESSAGES, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { exceptionId, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName } from "@/lib/admin/cregis-exceptions";
@@ -91,6 +92,7 @@ const DUST_CLOSE = "不入账结案";
 const DUST_EFFECT = "结案后这笔不进入用户钱包，不产生账本流水，只留审计记录。结案后不能撤回。";
 const DUST_SUCCESS = "已结案，这笔不入账";
 const DUST_NOT_EXECUTED = "原操作没有生效，原理由已保留，请核对后再提交。";
+const DUST_NOT_LISTED = "这次结案没有执行。这笔记录已不在待结案列表，刷新后核对；需要时查看操作记录。";
 const QUEUES: Array<[QueueKey, string]> = [
   ["uncertainAddresses", "新地址待核对"],
   ["heldDeposits", "入金待人工处理"],
@@ -795,7 +797,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const [reviewLookup, setReviewLookup] = useState<ReviewLookupState | null>(null);
   const [proposalActivity, setProposalActivity] = useState<DepositProposalActivity>({ unknown: 0, awaitingApproval: 0 });
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
-  const [dustDrafts, setDustDrafts] = useState<Record<string, { key: string; reason: string }>>({});
+  const [dustDrafts, setDustDrafts] = useState<{ key: string; path: string; reason: string }[]>([]);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [entryKey, setEntryKey] = useState<string | null>(null);
   const [resolutionReload, setResolutionReload] = useState(0);
@@ -913,6 +915,12 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       });
       // 入金复核的回执已在 financeAdminRequest 里校验过（坏回执按结果未知处理，到不了这里），成功提示按回执写（OP-60）。
       if (authEpoch === adminAuthLifecycleEpoch()) toast(success ? success(result as D1ReviewReceipt) : "已提交", "success");
+    } catch (failure) {
+      if (path.startsWith("/cregis/dust-observations/") && failure instanceof DRequestError
+        && (failure.reasonCode === "CREGIS_DUST_OBSERVATION_CHANGED" || failure.reasonCode === "CREGIS_DUST_OBSERVATION_MISSING")) {
+        throw new ConfirmReadConflict(undefined, displayAdminError(failure), true);
+      }
+      throw failure;
     } finally {
       if (authEpoch === adminAuthLifecycleEpoch()) {
         setBusy(false);
@@ -1140,8 +1148,10 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         }
         if (found?.conclusion === "not-executed") {
           const { reason } = exceptionObject(JSON.parse(record.body));
-          if (typeof reason === "string") setDustDrafts(current => ({ ...current, [record.path]: { key: record.commandKey, reason } }));
-          return { line: DUST_NOT_EXECUTED };
+          // 结论按命令保留，同一笔重新确认时取最近一次的理由。
+          const draft = { key: record.commandKey, path: record.path, reason: typeof reason === "string" ? reason : "" };
+          setDustDrafts(current => [draft, ...current.filter(item => item.key !== draft.key)]);
+          return { line: null }; // 待确认行随查询解除，结论由 failedDustRows 显示。
         }
         if (found?.status === "NOT_FOUND") {
           const next = recoveryNext(d1ReceiptCommandRecoveryState(record.commandKey) ?? receiptRecovery);
@@ -1262,7 +1272,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         confirmCommand({
           kind: "funds", title: DUST_CLOSE, action: cregisCommandLabel(path), confirmLabel: DUST_CLOSE, path,
           detail: DUST_EFFECT, completion: DUST_EFFECT, check: "核对链上记录后可以不入账结案。",
-          danger: true, effect: <>{now}<IrreversibleTag /></>, reasonMax: 200, initialReason: dustDrafts[path]?.reason,
+          danger: true, effect: <>{now}<IrreversibleTag /></>, reasonMax: 200, initialReason: dustDrafts.find(draft => draft.path === path)?.reason,
           facts: <Facts>
             <Fact k="金额" lead tone="role-1" unit="USDT">{text(row.rawAmount)}</Fact>
             <Fact k="链上记录">#{text(row.observationId)}</Fact>
@@ -1487,10 +1497,11 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const alertTotal = data?.openRiskAlertCount;
   const openAlerts = data ? () => setAlertsOpen(true) : undefined;
   const zone = zoneLabel();
-  const failedDustRows = Object.entries(dustDrafts)
-    .filter(([path]) => canCloseDust && !pending.some(item => item.path === path)
-      && data?.dustObservations.some(row => row.observationId === path.split("/")[3]))
-    .map(([path, draft]) => ({ key: draft.key, label: cregisCommandLabel(path), text: DUST_NOT_EXECUTED }));
+  const failedDustRows = dustDrafts.map(({ key, path }) => {
+    const closable = canCloseDust && !readBlock && data?.dustObservations.some(row => row.observationId === path.split("/")[3])
+      && !d1PendingObjectReason(path);
+    return { key, label: cregisCommandLabel(path), text: closable ? DUST_NOT_EXECUTED : DUST_NOT_LISTED };
+  });
 
   return <>
     <PendingNotices items={pendingItems} disabled={busy} concluded={[...rejectedRows, ...failedDustRows]} />
