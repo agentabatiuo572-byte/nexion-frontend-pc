@@ -1,4 +1,5 @@
 import { adminAuthLifecycleEpoch } from "./auth-lifecycle";
+import { parseBusinessTime } from "./business-time";
 import {
   financeAdminRequest, readCregisHeldDeliveries, readCregisHoldFields, readCregisObservationReason, readCregisRetryFields, readCregisWaitReason,
   type CregisHeldDelivery, type CregisHoldFields, type CregisRetryFields, type D1RelatedObject,
@@ -211,6 +212,10 @@ export const availabilityText = (reason: string | null) => ({ NETWORK_SWITCH_OFF
   PROVIDER_CAPABILITY_UNAVAILABLE: "暂时无法核实收款服务能力", ADDRESS_ASSET_UNAVAILABLE: "收款服务未开通该网络收款地址",
   CHAIN_PROOF_UNAVAILABLE: "TRON 节点或收款服务暂时读不到" } as Record<string,string>)[reason ?? ""] ?? (reason ? "状态待核实，请刷新或查看异常" : "可用");
 export type AddressPool = { available: boolean; total: number; unassigned: number; assigned: number; verifying: number; unknown: number; limit: number; reserveTarget?: number; automatic?: boolean; queued?: number; lastError?: string | null; retryAfter?: number | null };
+type DustObservation = ExceptionRow & {
+  observationId: string; chainId: string; network: FundsNetwork; txid: string; logIndex: number;
+  address: string; userId: string; rawAmount: string; status: "DUST_HOLD"; holdReason: string; observedAt: string;
+};
 export type CregisExceptions = {
   mode: string;
   depositEnabled: boolean;
@@ -233,6 +238,7 @@ export type CregisExceptions = {
   switchCases?: ExceptionRow[];
   uncertainAddresses: ExceptionRow[];
   heldDeposits: Array<ExceptionRow & CregisHoldFields>;
+  dustObservations: DustObservation[];
   failedDeliveries: Array<ExceptionRow & CregisRetryFields>;
   heldDeliveries?: CregisHeldDelivery[];
   heldDeliveriesHasMore?: boolean;
@@ -241,7 +247,7 @@ export type CregisExceptions = {
   providerMissing: Array<ExceptionRow & CregisRetryFields & { reason?: string | null }>;
 };
 
-const EXCEPTION_QUEUES = ["uncertainAddresses", "heldDeposits", "failedDeliveries", "pendingDeliveries", "unattributed", "providerMissing"] as const;
+const EXCEPTION_QUEUES = ["uncertainAddresses", "heldDeposits", "dustObservations", "failedDeliveries", "pendingDeliveries", "unattributed", "providerMissing"] as const;
 export const CREGIS_EXCEPTION_QUEUE_KEYS = [...EXCEPTION_QUEUES, "heldDeliveries"] as const;
 export type CregisExceptionQueueKey = (typeof CREGIS_EXCEPTION_QUEUE_KEYS)[number];
 export type CregisExceptionQueueEntry = { key: string; queue: CregisExceptionQueueKey; row: ExceptionRow; counted: boolean; handling: CregisExceptionHandling; pendingOnlyFailure?: true };
@@ -545,13 +551,32 @@ export function parseExceptionUserRows(value: unknown): ExceptionRow[] {
   });
 }
 
+/** B283 的链上观察没有 CID。用观察号作队列键，原始金额不能经过入账精度转换。 */
+function parseDustObservations(value: unknown): DustObservation[] {
+  const chain = { BEP20: "2510", ERC20: "60", TRC20: "195" };
+  return parseExceptionUserRows(value).map(row => {
+    const { observationId, chainId, network, txid, logIndex, address, userId, rawAmount, status, holdReason, observedAt } = row;
+    if (!isExceptionId(observationId) || !isExceptionId(userId) || status !== "DUST_HOLD"
+      || (network !== "BEP20" && network !== "ERC20" && network !== "TRC20") || chainId !== chain[network]
+      || typeof txid !== "string" || !txid.trim() || typeof address !== "string" || !address.trim()
+      || typeof logIndex !== "number" || !Number.isSafeInteger(logIndex) || logIndex < 0
+      || typeof rawAmount !== "string" || !/^\d+(?:\.\d+)?$/.test(rawAmount)
+      || typeof holdReason !== "string" || !holdReason.trim()
+      || typeof observedAt !== "string" || !Number.isFinite(parseBusinessTime(observedAt))) {
+      throw new Error("收到的数据不完整，已停止显示");
+    }
+    return { id: observationId, observationId, chainId, network, txid, logIndex, address, userId, d1User: row.d1User,
+      rawAmount, status, holdReason, observedAt, createdAt: observedAt };
+  });
+}
+
 export function parseExceptions(value: unknown): CregisExceptions {
   if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("USDT 资金状态加载不完整，请刷新后再试");
   const row = value as Record<string, unknown>;
   const gate = row.provisionGate as Record<string, unknown> | undefined;
   if (typeof row.mode !== "string" || typeof row.depositEnabled !== "boolean"
       || typeof row.depositCreditEnabled !== "boolean" || !gate || typeof gate.state !== "string"
-      || EXCEPTION_QUEUES.some((key) => !Array.isArray(row[key]))) throw new Error("USDT 资金状态加载不完整，请刷新后再试");
+      || EXCEPTION_QUEUES.some((key) => key !== "dustObservations" && !Array.isArray(row[key]))) throw new Error("USDT 资金状态加载不完整，请刷新后再试");
   const flags = [gate.assignEnabled, gate.creditEnabled, gate.payoutEnabled];
   const unavailableGate = ["DISABLED", "MISSING"].includes(gate.state as string)
     && flags.every((flag) => flag === undefined);
@@ -605,6 +630,7 @@ export function parseExceptions(value: unknown): CregisExceptions {
     networkSwitches: data.networkSwitches?.map(network => ({ ...network, emergencyReason: readCregisSwitchReason(network.emergencyReason) })),
     uncertainAddresses: parseExceptionUserRows(data.uncertainAddresses),
     heldDeposits: parseExceptionUserRows(data.heldDeposits).map(row => ({ ...row, ...readCregisHoldFields(row) })),
+    dustObservations: Object.hasOwn(row, "dustObservations") ? parseDustObservations(row.dustObservations) : [],
     failedDeliveries: data.failedDeliveries.map(value => {
       const row = exceptionObject(value);
       return { ...row, ...readCregisRetryFields(row) };

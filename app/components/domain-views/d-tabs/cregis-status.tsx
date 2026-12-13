@@ -8,12 +8,13 @@ import {
 } from "@/app/components/rd";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 import type { StateTone } from "@/app/components/rd";
-import { D1_COMMAND_EXPIRED_TEXT, DRequestError, d1CommandReplayable, d1PendingObjectReason, d1ReviewCommandRecoveryState, readD1ReviewCommandResult, listD1RejectedReviewCommands, fetchD1CregisDeposits, financeAdminRequest, isDepositAmount, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1CregisDepositPage as DepositPage, type D1CregisDepositRow as DepositRow, type D1PendingCommand, type D1RelatedObject, type D1ReviewReceipt } from "@/lib/admin/d-client";
+import { D1_COMMAND_EXPIRED_TEXT, DRequestError, canManageCregisExceptions, d1CommandReplayable, d1PendingObjectReason, d1ReceiptCommandRecoveryState, readD1CregisCommandResult, listD1RejectedReviewCommands, fetchD1CregisDeposits, financeAdminRequest, isDepositAmount, listD1PendingCommands, listD1PendingCregisSwitchCommands, releaseD1PendingCommand, retryD1PendingCommand, retryD1PendingCregisSwitchCommand, type D1CregisDepositPage as DepositPage, type D1CregisDepositRow as DepositRow, type D1PendingCommand, type D1RelatedObject, type D1ReviewReceipt } from "@/lib/admin/d-client";
 import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { useReach } from "@/lib/nav/use-reach";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
-import { ADMIN_ERROR_MESSAGES, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { exceptionId, exceptionObject, getCregisUser, isExceptionId, parseCregisUser, parseCregisMakerName } from "@/lib/admin/cregis-exceptions";
@@ -29,7 +30,7 @@ import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-pre
 import { CregisAutoForward } from "./cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
-import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, fixedCatAmount, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, catAmount, fixedCatAmount, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
 import { amountDisplay } from "@/lib/format";
@@ -85,9 +86,17 @@ type ReviewLookupSource =
 type ReviewLookupRequest = { target: ReviewTarget; source: ReviewLookupSource };
 type ReviewLookupState = ReviewLookupRequest & ({ status: "searching" } | { status: "failed"; message: string });
 type QueueKey = CregisExceptionQueueKey;
+export const DUST_LABEL = "链上粉尘待结案";
+export const DUST_EXPLANATION = "这笔 USDT 转入了用户的充值地址，但金额低于最低充值额或小数位超出对账精度，系统没有入账，也没有关闭充提。常见于地址投毒的粉尘转账。核对链上记录后可以不入账结案。";
+const DUST_CLOSE = "不入账结案";
+const DUST_EFFECT = "结案后这笔不进入用户钱包，不产生账本流水，只留审计记录。结案后不能撤回。";
+const DUST_SUCCESS = "已结案，这笔不入账";
+const DUST_NOT_EXECUTED = "原操作没有生效，原理由已保留，请核对后再提交。";
+const DUST_NOT_LISTED = "这次结案没有执行。这笔记录已不在待结案列表，刷新后核对；需要时查看操作记录。";
 const QUEUES: Array<[QueueKey, string]> = [
   ["uncertainAddresses", "新地址待核对"],
   ["heldDeposits", "入金待人工处理"],
+  ["dustObservations", DUST_LABEL],
   ["failedDeliveries", "回调处理失败"],
   ["heldDeliveries", "回调已挂起"],
   ["pendingDeliveries", "待处理的回调"],
@@ -576,7 +585,10 @@ function entryObject(entry: ExceptionEntry) {
   const row = entry.row;
   if (entry.queue === "uncertainAddresses") return { main: shortLong(row.address, "address"), cell: <LongValue value={text(row.address)} kind="address" label="地址" tip />, full: text(row.address), sub: `地址 #${text(row.id)}` };
   if (row.cid != null) return { main: `CID ${text(row.cid)}`, cell: `CID ${text(row.cid)}`, full: text(row.txid), sub: <LongValue value={text(row.txid)} kind="hash" label="交易哈希" tip /> };
-  return { main: shortLong(row.txid, "hash"), cell: <LongValue value={text(row.txid)} kind="hash" label="交易哈希" tip />, full: text(row.txid), sub: row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}` };
+  const sub = entry.queue === "dustObservations"
+    ? <>日志 {text(row.logIndex)} · <LongValue value={text(row.address)} kind="address" label="地址" tip /></>
+    : row.logIndex != null ? `日志 ${text(row.logIndex)}` : `#${text(row.id)}`;
+  return { main: shortLong(row.txid, "hash"), cell: <LongValue value={text(row.txid)} kind="hash" label="交易哈希" tip />, full: text(row.txid), sub };
 }
 const entryAmount = (row: ExceptionRow) => row.grossAmount ?? row.rawAmount;
 function observedReviewId(entry: ExceptionEntry): string | undefined {
@@ -591,7 +603,7 @@ function entryState(entry: ExceptionEntry) {
   const { row } = entry;
   if (!entry.counted) return "系统处理中";
   if (entry.queue === "failedDeliveries") return "要人处理";
-  if (entry.queue === "heldDeliveries") return "已挂起";
+  if (entry.queue === "heldDeliveries" || entry.queue === "dustObservations") return "已挂起";
   if (entry.queue === "pendingDeliveries") return "等待处理";
   if (entry.queue === "unattributed") return cregisStateText("UNATTRIBUTED_HOLD");
   const reason = row.status === "CHAIN_MISMATCH_HOLD" ? (row.reason != null ? String(row.reason) : getCregisTerminalObservationReason(row)) : undefined;
@@ -645,6 +657,9 @@ function entryConclusion(entry: ExceptionEntry): ReactNode {
   const { row } = entry;
   const age = row.ageSeconds != null ? ` · 已等 ${waited(Number(row.ageSeconds))}` : "";
   switch (entry.queue) {
+    case "dustObservations":
+      return row.holdReason === "BELOW_MINIMUM" ? HOLD_REASON.BELOW_MINIMUM.short
+        : row.holdReason === "AMOUNT_PRECISION_EXCEEDED" ? "小数位超出对账精度" : UNKNOWN_REASON.short;
     case "heldDeposits":
       if (row.status === "DUST_HOLD" || row.status === "REVIEW_HOLD") return holdSub(row);
       if (row.status === "MATCHED_PRECISION_HOLD") return "小数位超出可入账的位数";
@@ -662,6 +677,7 @@ function entryConclusion(entry: ExceptionEntry): ReactNode {
 /** 详情「状态」一行的原因：发生了什么。 */
 function entryWhat(entry: ExceptionEntry): ReactNode {
   const { row } = entry;
+  if (entry.queue === "dustObservations") return DUST_EXPLANATION;
   if (entry.queue === "heldDeposits" && (row.status === "DUST_HOLD" || row.status === "REVIEW_HOLD")) return depositJudgment(row as DepositRow).what;
   if (entry.queue === "failedDeliveries") return entryErrorMessage(entry);
   if (entry.queue === "heldDeliveries") return `${(lookup(HELD_DELIVERY, row.reason) ?? UNKNOWN_REASON).text}；${HELD_DELIVERY_EARLIER}`;
@@ -684,6 +700,7 @@ function entryWhat(entry: ExceptionEntry): ReactNode {
 /** 原因码和错误码给查证的人看，放在「状态」后的问号里（TX-05、TX-16）。 */
 function entryCodes(entry: ExceptionEntry) {
   const { row, queue } = entry;
+  if (queue === "dustObservations") return `原因码 ${text(row.holdReason)}`;
   const reason = row.reason != null && (queue === "heldDeliveries" || queue === "providerMissing" || queue === "unattributed") ? `原因码 ${text(row.reason)}` : undefined;
   const code = cregisExceptionErrorCode(row);
   return [reason, code && `${code === "AWAITING_CONFIRMATIONS" ? "状态码" : "错误码"} ${code}`].filter(Boolean).join(" · ") || undefined;
@@ -762,7 +779,8 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const isSuper = session?.role === "superadmin" || session?.role === "super";
   const canRead = isSuper || authorities.includes("finance_d1_read");
   const canManage = isSuper || authorities.includes("finance_d1_channel_manage");
-  const canResolveAddress = authorities.includes("finance_d1_read") && authorities.includes("finance_d1_channel_manage");
+  const canResolveAddress = canManageCregisExceptions(authorities);
+  const canCloseDust = canResolveAddress;
   const canRefund = canManage && authorities.includes("finance_d2_withdrawal_approve");
   const [firstPage, setData] = useState<CregisExceptions | null>(null);
   const [error, setError] = useState("");
@@ -779,6 +797,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const [reviewLookup, setReviewLookup] = useState<ReviewLookupState | null>(null);
   const [proposalActivity, setProposalActivity] = useState<DepositProposalActivity>({ unknown: 0, awaitingApproval: 0 });
   const [pending, setPending] = useState<D1PendingCommand[]>([]);
+  const [dustDrafts, setDustDrafts] = useState<{ key: string; path: string; reason: string }[]>([]);
   const [alertsOpen, setAlertsOpen] = useState(false);
   const [entryKey, setEntryKey] = useState<string | null>(null);
   const [resolutionReload, setResolutionReload] = useState(0);
@@ -896,6 +915,13 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       });
       // 入金复核的回执已在 financeAdminRequest 里校验过（坏回执按结果未知处理，到不了这里），成功提示按回执写（OP-60）。
       if (authEpoch === adminAuthLifecycleEpoch()) toast(success ? success(result as D1ReviewReceipt) : "已提交", "success");
+      if (path.startsWith("/cregis/dust-observations/")) setDustDrafts(current => current.filter(draft => draft.path !== path));
+    } catch (failure) {
+      if (path.startsWith("/cregis/dust-observations/") && failure instanceof DRequestError
+        && (failure.reasonCode === "CREGIS_DUST_OBSERVATION_CHANGED" || failure.reasonCode === "CREGIS_DUST_OBSERVATION_MISSING")) {
+        throw new ConfirmReadConflict(undefined, displayAdminError(failure), true);
+      }
+      throw failure;
     } finally {
       if (authEpoch === adminAuthLifecycleEpoch()) {
         setBusy(false);
@@ -908,7 +934,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   type ConfirmSpec = { kind: OperatorBriefKind; action: string; title: string; detail: string; path: string; body?: Record<string, unknown>;
     confirmLabel: string; danger?: boolean; effect: ReactNode; facts?: ReactNode; completion: string; businessForm?: Parameters<DCtx["openActionConfirm"]>[0]["businessForm"];
     toBody?: (form: Record<string, string> | undefined, value?: string) => Record<string, unknown>; optionalPolicy?: boolean;
-    edit?: Parameters<DCtx["openActionConfirm"]>[0]["edit"]; content?: ReactNode; initialReason?: string;
+    edit?: Parameters<DCtx["openActionConfirm"]>[0]["edit"]; content?: ReactNode; initialReason?: string; reasonMax?: number;
     /** 执行摘要「提交前」按这个动作写（OP-53）；影响已在 completion 常显，不再写一遍。 */
     check?: string; success?: (receipt: D1ReviewReceipt) => string; relatedObject?: D1RelatedObject; beforeWrite?: () => Promise<void> };
   const confirmCommand = (spec: ConfirmSpec) => {
@@ -916,7 +942,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     if (held) { toast(held, "warn"); return; }
     const authEpoch = adminAuthLifecycleEpoch();
     openActionConfirm({ briefKind: spec.kind,
-      action: spec.action, title: spec.title, detail: spec.detail, reasonMin: 10, reasonMax: 255,
+      action: spec.action, title: spec.title, detail: spec.detail, reasonMin: 10, reasonMax: spec.reasonMax ?? 255,
       confirmLabel: spec.confirmLabel, confirmTone: spec.danger ? "danger" : "primary",
       effect: spec.effect, facts: spec.facts, content: spec.content, completionCopy: spec.completion, businessForm: spec.businessForm, edit: spec.edit,
       reasonPolicyOptional: spec.optionalPolicy, initialReason: spec.initialReason,
@@ -1087,40 +1113,49 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       && exceptionObject(JSON.parse(record.body)).action === "REFUND_ORIGIN";
     const preparation = record.path.startsWith("/cregis/funds-preparation");
     const refund = refundChallenge || record.path.startsWith("/cregis/refunds") || record.path.startsWith("/cregis/auto-forward");
-    const canRetry = record.path.startsWith("/cregis/address-resolutions/") ? canResolveAddress
+    const dustClose = record.path.startsWith("/cregis/dust-observations/");
+    const canRetry = dustClose || record.path.startsWith("/cregis/address-resolutions/") ? canResolveAddress
       : preparation ? canRefund && authorities.includes("finance_d1_channel_manage")
       && authorities.includes("finance_d1_read") : refund ? canRefund : canManage;
     const restriction = cregisTrc20ReplayBlock(record, data?.switchCases, autoReplayPolicy);
     const replayable = d1CommandReplayable(record.path) && !restriction;
-    const reviewRecovery = d1ReviewCommandRecoveryState(record.commandKey);
+    const receiptRecovery = d1ReceiptCommandRecoveryState(record.commandKey);
     const readObject = cregisObjectReader(record);
     return {
       key: record.commandKey,
       label: preparation ? `${record.path.endsWith("/decision") ? exceptionObject(JSON.parse(record.body)).decision === "CANCEL" ? "取消" : "复核" : "新建"} ${record.preparationNetwork ?? "BEP20"} 资金准备单` : cregisCommandLabel(record.path),
       createdAt: record.createdAt,
       // 只能核对的原因写在行上（onlyCheck），展开后不再重复。
-      onlyCheck: restriction ? trc20ReplayReason(record, restriction) : undefined,
-      hint: restriction ? null : reviewRecovery ? "结论以查询原操作为准，现在的值只能参考；明确查不到才能按原操作重试，不会重复执行。"
+      onlyCheck: dustClose && !canRetry ? "这个账号没有这项权限" : restriction ? trc20ReplayReason(record, restriction) : undefined,
+      hint: restriction || dustClose && !canRetry ? null : receiptRecovery ? "结论以查询原操作为准，现在的值只能参考；明确查不到才能按原操作重试，不会重复执行。"
         : (replayable ? "现在的值只能参考；按原操作重试不会重复执行。"
         : "这项操作不能按原操作重试。「读取现在的值」只显示现在的状态，记录保留到关掉浏览器标签页。"),
       blocked: record.expiresAt <= Date.now() ? D1_COMMAND_EXPIRED_TEXT : !canRetry ? "这个账号没有这项权限"
-        : reviewRecovery ? recoveryNext(reviewRecovery).block : undefined,
+        : receiptRecovery ? recoveryNext(receiptRecovery).block : undefined,
       auditHref: "/platform/audit?domain=D",
       summaryOnly: !readObject,
-      verify: readObject ?? (async () => {
+      verify: dustClose ? undefined : readObject ?? (async () => {
         await readRecoverySummary();
         return record.path === "/cregis/exception-ownership/challenges"
           ? "生成签名原文不动钱；重新读到的现状不能证明原操作的结果，记录继续保留。请按原操作重试取回原文。"
           : "收款状态已刷新。状态可能是别人改的，记录继续保留。";
       }),
-      queryOriginal: reviewRecovery ? async () => {
-        const found = await readD1ReviewCommandResult(record.commandKey);
+      queryOriginal: receiptRecovery && (!dustClose || canRetry) ? async () => {
+        const found = await readD1CregisCommandResult(record.commandKey);
         if (found?.status === "SUCCEEDED") {
+          if (found.result.status === "DUST_CLOSED") return { settled: true, line: DUST_SUCCESS };
           const done = found.result.status === "MAKER_DONE" ? "入金复核已提交，等另一位管理员复核" : found.result.status === "RESOLVED" ? "复核已通过" : "复核已驳回";
           return { settled: true, line: `原操作已执行：工单 #${found.result.caseId} ${done}。记录已解除，不要再做一次。` };
         }
+        if (found?.conclusion === "not-executed") {
+          const { reason } = exceptionObject(JSON.parse(record.body));
+          // 结论按命令保留，同一笔重新确认时取最近一次的理由。
+          const draft = { key: record.commandKey, path: record.path, reason: typeof reason === "string" ? reason : "" };
+          setDustDrafts(current => [draft, ...current.filter(item => item.key !== draft.key)]);
+          return { line: null }; // 待确认行随查询解除，结论由 failedDustRows 显示。
+        }
         if (found?.status === "NOT_FOUND") {
-          const next = recoveryNext(d1ReviewCommandRecoveryState(record.commandKey) ?? reviewRecovery);
+          const next = recoveryNext(d1ReceiptCommandRecoveryState(record.commandKey) ?? receiptRecovery);
           return { line: `按原号没有查到这次操作。${next.canRetry ? "可以按原操作重试，不会重复执行。" : next.block}` };
         }
         if (found?.conclusion === "rejected") {
@@ -1136,11 +1171,12 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         if (found?.status === "MISMATCH") return { line: "按原号查到的操作和这条记录对不上，记录继续保留，到操作记录与审批核对。" };
         return { line: found ? "查询没有得到确定结果，记录继续保留，到操作记录与审批核对。" : "这次查询没有得出结论，记录继续保留，可以再查一次。" };
       } : undefined,
-      retry: replayable ? async () => {
+      retry: replayable && (!dustClose || canRetry) ? async () => {
         const authEpoch = adminAuthLifecycleEpoch();
         setBusy(true);
         try {
           const result = await retryD1PendingCommand(record.commandKey);
+          if (dustClose && authEpoch === adminAuthLifecycleEpoch()) toast(DUST_SUCCESS, "success");
           if (authEpoch === adminAuthLifecycleEpoch() && record.path === "/cregis/exception-ownership/challenges") {
             const request = exceptionObject(JSON.parse(record.body));
             request.sourceId = String(request.sourceId);
@@ -1226,6 +1262,31 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   };
   const entryAction = (item: ExceptionEntry, kind: "exception-row" | "exception-drawer"): { label: string; block?: string; short?: string; caseId?: string; note?: string; error?: { title: string; reason: string }; loading?: boolean; run: () => void } | null => {
     if (!canManage) return null;
+    if (item.queue === "dustObservations") {
+      if (!canCloseDust) return null;
+      const { row } = item;
+      const path = `/cregis/dust-observations/${exceptionId(row.observationId)}/close`;
+      const block = readBlock ?? d1PendingObjectReason(path);
+      const user = getCregisUser(row);
+      return { label: DUST_CLOSE, block, short: block && !readBlock ? PENDING_SHORT : undefined, run: () => {
+        if (block) return;
+        confirmCommand({
+          kind: "funds", title: DUST_CLOSE, action: cregisCommandLabel(path), confirmLabel: DUST_CLOSE, path,
+          detail: DUST_EFFECT, completion: DUST_EFFECT, check: "核对链上记录后可以不入账结案。",
+          danger: true, effect: <>{now}<IrreversibleTag /></>, reasonMax: 200, initialReason: dustDrafts.find(draft => draft.path === path)?.reason,
+          facts: <Facts>
+            <Fact k="金额" lead tone="role-1" unit="USDT">{text(row.rawAmount)}</Fact>
+            <Fact k="链上记录">#{text(row.observationId)}</Fact>
+            <Fact k="网络">{text(row.network)}</Fact>
+            <Fact k="用户">{user ? <D1UserText row={user} /> : "—"}</Fact>
+            <Fact k="交易哈希"><LongValue value={text(row.txid)} kind="hash" label="交易哈希" /></Fact>
+            <Fact k="日志序号">{text(row.logIndex)}</Fact>
+            <Fact k="地址"><LongValue value={text(row.address)} kind="address" label="地址" /></Fact>
+          </Facts>,
+          success: () => DUST_SUCCESS,
+        });
+      } };
+    }
     const observationId = kind === "exception-drawer" ? observedReviewId(item) : undefined;
     if (observationId) {
       const block = readBlock ?? d1PendingObjectReason(reviewProposalPath("BEP20", false, observationId));
@@ -1437,9 +1498,14 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const alertTotal = data?.openRiskAlertCount;
   const openAlerts = data ? () => setAlertsOpen(true) : undefined;
   const zone = zoneLabel();
+  const failedDustRows = dustDrafts.map(({ key, path }) => {
+    const closable = canCloseDust && !readBlock && data?.dustObservations.some(row => row.observationId === path.split("/")[3])
+      && !d1PendingObjectReason(path);
+    return { key, label: cregisCommandLabel(path), text: closable ? DUST_NOT_EXECUTED : DUST_NOT_LISTED };
+  });
 
   return <>
-    <PendingNotices items={pendingItems} disabled={busy} concluded={rejectedRows} />
+    <PendingNotices items={pendingItems} disabled={busy} concluded={[...rejectedRows, ...failedDustRows]} />
     {recoveredChallenge && !entries.some(item => {
       const source = claimSource(item);
       return source?.sourceType === recoveredChallenge.request.sourceType && source?.sourceId === recoveredChallenge.request.sourceId;
@@ -1593,7 +1659,8 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
                       <Td sticky="start"><Cell main={item.label} sub={<>{rowNetwork(item.row) ?? "网络待核实"} · <ListTime value={item.row.createdAt ?? item.row.checkedAt} /></>} /></Td>
                       <Td><Cell mono main={object.cell} sub={object.sub} title={object.full} /></Td>
                       <Td className="d1-col-user"><D1UserCell row={user} href={user ? userHref(user) : undefined} /></Td>
-                      <Td align="right"><Cell num main={entryAmount(item.row) == null ? "—" : fixedCatAmount(String(entryAmount(item.row)), "flow")} /></Td>
+                      <Td align="right"><Cell num main={item.queue === "dustObservations" ? catAmount(text(item.row.rawAmount), "flow")
+                        : entryAmount(item.row) == null ? "—" : fixedCatAmount(String(entryAmount(item.row)), "flow")} /></Td>
                       <Td><Cell main={entryTag(item, entryState(item))} sub={conclusion}
                         title={rowBlock ?? (typeof conclusion === "string" ? `${entryState(item)}：${conclusion}` : entryState(item))} /></Td>
                       <Td sticky="end" align="right">{action?.error
@@ -1789,7 +1856,8 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       {entry && <>
         <JudgmentPoints rows={[
           { label: "类型", value: entry.label },
-          { label: "金额", icon: Coins, tone: "money", value: entryAmount(entry.row) == null ? "—" : `${usdt(String(entryAmount(entry.row)))} USDT` },
+          { label: "金额", icon: Coins, tone: "money", value: entry.queue === "dustObservations" ? `${text(entry.row.rawAmount)} USDT`
+            : entryAmount(entry.row) == null ? "—" : `${usdt(String(entryAmount(entry.row)))} USDT` },
           // 颜色和列表标签一致（entryTag、look2 N3）；原因码、错误码收进问号（look2 N4、TX-05），查证时再看。
           { label: "状态", value: entryState(entry), state: !entry.counted ? "progress" : entry.queue === "failedDeliveries" ? "danger" : String(entry.row.state ?? entry.row.status) === "UNKNOWN" ? "warn" : undefined,
             reason: entryWhat(entry) || entryCodes(entry) ? <>{entryWhat(entry)}{entryCodes(entry) && <Explain label="技术信息" content={entryCodes(entry)} />}</> : undefined },
@@ -1837,6 +1905,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
 
 /** 写请求的名字，按路径认，不露路径（D1-A09）。 */
 function cregisCommandLabel(path: string) {
+  if (path.startsWith("/cregis/dust-observations/")) return `${DUST_CLOSE} · 链上记录 #${path.split("/")[3]}`;
   if (path.startsWith("/cregis/addresses/provision")) return "补充收款地址";
   if (path.startsWith("/cregis/address-resolutions/")) return path.endsWith("/decision") ? "复核地址结案" : "提交地址结案";
   if (path.startsWith("/cregis/reconciliation/run")) return "立即完整对账";

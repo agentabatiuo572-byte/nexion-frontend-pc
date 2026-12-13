@@ -19,7 +19,7 @@ import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { amountDisplay } from "@/lib/format";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { CregisDepositHistory, CregisStatus } from "./cregis-status";
+import { CregisDepositHistory, CregisStatus, DUST_EXPLANATION, DUST_LABEL } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
 import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, fixedCatAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
@@ -66,6 +66,7 @@ import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 /** 「这页怎么用」里 USDT 充值异常状态单独成组（F6），放进 PageGuide 的 extra 插槽，不混在术语里。下一步写执行角色，能不能原路退款按处置规则写。 */
 const USDT_HOLD_STATES: readonly (readonly [string, string])[] = [
   ["低额充值待处理", "金额低于这个网络的最低充值额，钱在平台收款地址、没入余额；由有权限的管理员在「异常处理」低额入账或原路退款。"],
+  [DUST_LABEL, DUST_EXPLANATION],
   ["待人工复核", "开关、风险、账户、钱包或地址分配等原因让系统没有自动入账，钱没入余额；由有权限的管理员在「异常处理」复核入账。账户不可用或钱包不存在的也可以原路退款，账户冻结的入账前先到「账户操作」解冻；地址分配记录对不上的，修好后才能入账或原路退款。"],
   ["已核对，待入账", "链上金额小数位超出系统上限，钱没入余额；BEP20 由有收款管理权限的管理员人工核对后入账，其他网络联系值班人员核对。"],
   ["链重组调查中", "已入账的这笔可能被链上回滚，已转入调查，冻结了多少以重组事件为准；由有权限的管理员在「异常处理」的重组事件里处理。"],

@@ -698,6 +698,7 @@ const bankOperatorAuthority = (path: string) => path === BANK_WITHDRAW_OPERATOR_
   ? "finance_d7_channel_toggle" : path === BANK_ORDER_OPERATOR_PATH ? "finance_d1_channel_manage" : undefined;
 const D1_CREGIS_SWITCH_PATH = /^\/cregis\/(?:switch-cases(?:\/[1-9]\d*\/decision)?|switches\/emergency-off)$/;
 const D1_PREPARATION_WRITE_PATH = /^\/cregis\/funds-preparation\/plans(?:\/[^/]+\/decision)?$/;
+const D1_DUST_CLOSE_PATH = /^\/cregis\/dust-observations\/([1-9]\d{0,18})\/close$/;
 
 const mutationJournal = createPendingMutationStore<PersistedPendingMutation>({
   storageKey: "nexgrid-admin-d1-uncertain-commands-v1",
@@ -723,12 +724,13 @@ const pendingMutations = {
 const isD1Write = (base: string, path: string) => base === "finance" && (/^\/(topup|cregis|vietqr)\//.test(path) || !!bankOperatorAuthority(path));
 
 /**
- * 只开放已逐项核对 origin/test@8e48596d、保留原结果的 Cregis 写接口。
+ * 只开放已逐项核对、保留原结果的 Cregis 写接口。
  * preview / preflight 不走命令去重，不能当成可原号重发的业务命令。
  */
 const D1_RETAINED_CREGIS_WRITES = [
   /^\/cregis\/(?:addresses\/(?:policy|provision)|reconciliation\/run|review-cases(?:\/[1-9]\d*\/decision)?|exception-ownership\/challenges)$/,
   D1_CREGIS_SWITCH_PATH,
+  D1_DUST_CLOSE_PATH,
   /^\/cregis\/exception-claims(?:\/[1-9]\d*\/decision)?$/,
   /^\/cregis\/address-resolutions\/[1-9]\d{0,18}(?:\/[1-9]\d{0,18}\/decision)?$/,
   /^\/cregis\/refunds\/(?:fee-policy\/cases(?:\/[1-9]\d*\/decision)?|cases(?:\/[1-9]\d*\/(?:decision|recover|retry))?)$/,
@@ -831,8 +833,17 @@ function d1ReviewOperation(path: string) {
   if (/^\/cregis\/review-cases\/[1-9]\d*\/decision$/.test(route)) return "review-decision";
 }
 
-function canRecoverD1Review(record: PersistedPendingMutation) {
-  return currentRecoveryActor(record.commandOwnerId)?.authorities.includes("finance_d1_channel_manage") === true;
+function d1ReceiptOperation(path: string) {
+  return D1_DUST_CLOSE_PATH.test(path) ? "dust-close" : d1ReviewOperation(path);
+}
+
+export function canManageCregisExceptions(authorities: readonly string[]) {
+  return authorities.includes("finance_d1_read") && authorities.includes("finance_d1_channel_manage");
+}
+
+function canRecoverD1Receipt(record: PersistedPendingMutation) {
+  const rights = currentRecoveryActor(record.commandOwnerId)?.authorities ?? [];
+  return D1_DUST_CLOSE_PATH.test(record.path) ? canManageCregisExceptions(rights) : rights.includes("finance_d1_channel_manage");
 }
 
 function isD1ReviewReceiptRejection(operation: NonNullable<ReturnType<typeof d1ReviewOperation>>, { code, message }: D1ReviewRejection) {
@@ -871,7 +882,7 @@ function hasD1ReviewRejection(record: PersistedPendingMutation): record is Persi
 function clearD1RejectedReviewDrafts(command: PersistedPendingMutation, authEpoch: number) {
   const operation = d1ReviewOperation(command.path);
   if (!operation || authEpoch !== adminAuthLifecycleEpoch()
-    || !isPendingCommandOwnedBy(command) || !canRecoverD1Review(command)) return;
+    || !isPendingCommandOwnedBy(command) || !canRecoverD1Receipt(command)) return;
   const object = d1CommandObject(command.path, command.body);
   for (const draft of mutationJournal.list()) {
     if (draft.commandKey !== command.commandKey && hasD1ReviewRejection(draft)
@@ -883,25 +894,25 @@ function clearD1RejectedReviewDrafts(command: PersistedPendingMutation, authEpoc
 
 /** The original path, body and key for reconfirmation and evidence. These rows cannot be replayed. */
 export function listD1RejectedReviewCommands(): Array<D1PendingCommand & { reviewRejection: D1ReviewRejection }> {
-  return mutationJournal.list().filter(hasD1ReviewRejection).filter(canRecoverD1Review)
+  return mutationJournal.list().filter(hasD1ReviewRejection).filter(canRecoverD1Receipt)
     .sort((left, right) => right.createdAt - left.createdAt);
 }
 
-const d1ReviewRecovery = createPendingRecovery(pendingMutations, {
+const d1ReceiptRecovery = createPendingRecovery(pendingMutations, {
   capability: () => "receipt",
-  canReplay: canRecoverD1Review,
+  canReplay: canRecoverD1Receipt,
   // D1 already offers manual release after an explicit replay refusal in PendingNotices.
   explicitRejectionCode: () => undefined,
 });
 
-function findD1PendingReviewCommand(commandKey: string) {
+function findD1PendingReceiptCommand(commandKey: string) {
   return pendingMutations.list().find(record => record.commandKey === commandKey && record.base === "finance"
-    && record.method === "POST" && d1ReviewOperation(record.path));
+    && record.method === "POST" && d1ReceiptOperation(record.path));
 }
 
-export function d1ReviewCommandRecoveryState(commandKey: string) {
-  const record = findD1PendingReviewCommand(commandKey);
-  return record ? d1ReviewRecovery.state(record) : undefined;
+export function d1ReceiptCommandRecoveryState(commandKey: string) {
+  const record = findD1PendingReceiptCommand(commandKey);
+  return record ? d1ReceiptRecovery.state(record) : undefined;
 }
 
 export type D1ReviewReceipt = { caseId: number; status: "MAKER_DONE" | "RESOLVED" | "REJECTED"; version: number };
@@ -922,8 +933,16 @@ function parseD1ReviewReceipt(value: unknown, operation: "review-propose" | "rev
   return { caseId, status: expectedStatus, version };
 }
 
-export type D1ReviewCommandResult =
-  | { status: "SUCCEEDED"; result: D1ReviewReceipt; conclusion: "succeeded" }
+function parseDustCloseReceipt(value: unknown, path: string) {
+  const { observationId, status, lastError } = d1Object(value, "dustCloseReceipt");
+  if (typeof observationId !== "string" || observationId !== D1_DUST_CLOSE_PATH.exec(path)?.[1]
+    || status !== "DUST_CLOSED" || lastError !== "DUST_NOT_CREDITED") d1Invalid("dustCloseReceipt");
+  return { observationId, status, lastError } as const;
+}
+
+export type D1CregisCommandResult =
+  | { status: "SUCCEEDED"; result: D1ReviewReceipt | ReturnType<typeof parseDustCloseReceipt>; conclusion: "succeeded" }
+  | { status: "FAILED" | "CONFIRMED_NOT_EXECUTED"; result: null; conclusion: "not-executed" }
   | { status: "NOT_FOUND"; result: null; conclusion: "not-found" }
   | { status: "FAILED"; result: null; error: D1ReviewRejection; conclusion: "rejected" }
   | { status: "FAILED"; result: null; error?: D1ReviewRejection; conclusion: "unknown" }
@@ -931,22 +950,28 @@ export type D1ReviewCommandResult =
       result: null; conclusion: "unknown" };
 
 /** Read the original using its authenticated owner, operation and key. Only a verified receipt settles it. */
-export async function readD1ReviewCommandResult(commandKey: string): Promise<D1ReviewCommandResult | undefined> {
-  const record = findD1PendingReviewCommand(commandKey);
-  const operation = record && d1ReviewOperation(record.path);
-  if (!record || !operation || !canRecoverD1Review(record)) {
+export async function readD1CregisCommandResult(commandKey: string): Promise<D1CregisCommandResult | undefined> {
+  const record = findD1PendingReceiptCommand(commandKey);
+  const operation = record && d1ReceiptOperation(record.path);
+  if (!record || !operation || !canRecoverD1Receipt(record)) {
     throw new Error(formatAdminApiError("ADMIN_PERMISSION_DENIED", "ADMIN_PERMISSION_DENIED"));
   }
   const authEpoch = adminAuthLifecycleEpoch();
-  const original = await d1ReviewRecovery.query(record, async (saved): Promise<D1ReviewCommandResult> => {
+  const original = await d1ReceiptRecovery.query(record, async (saved): Promise<D1CregisCommandResult> => {
     const raw = await apiRequest<unknown>("finance", `/cregis/commands/${operation}?commandKey=${encodeURIComponent(saved.commandKey)}`,
       { bankManualAuthEpoch: authEpoch });
-    const { status, result, error } = d1Object(raw, "reviewCommandResult");
+    const { status, result, error } = d1Object(raw, "cregisCommandResult");
     if (status === "SUCCEEDED" && error === undefined) {
-      return { status, result: parseD1ReviewReceipt(result, operation, saved.path, saved.body), conclusion: "succeeded" };
+      const receipt = operation === "dust-close" ? parseDustCloseReceipt(result, saved.path)
+        : parseD1ReviewReceipt(result, operation, saved.path, saved.body);
+      return { status, result: receipt, conclusion: "succeeded" };
     }
-    if (result !== null) d1Invalid("reviewCommandResult");
-    if (status === "FAILED" && error !== undefined) {
+    if (result !== null) d1Invalid("cregisCommandResult");
+    // 粉尘结案直接保存 Map 回执。事务失败时只有状态，没有复核接口的业务错误包。
+    if (operation === "dust-close" && error === undefined && (status === "FAILED" || status === "CONFIRMED_NOT_EXECUTED")) {
+      return { status, result, conclusion: "not-executed" };
+    }
+    if (operation !== "dust-close" && status === "FAILED" && error !== undefined) {
       const refusal = d1Object(error, "reviewCommandError");
       if (typeof refusal.code !== "number" || !Number.isInteger(refusal.code) || refusal.code < 400 || refusal.code > 599) {
         d1Invalid("reviewCommandError");
@@ -963,12 +988,15 @@ export async function readD1ReviewCommandResult(commandKey: string): Promise<D1R
     }
     return d1Invalid("reviewCommandStatus");
   });
-  if (original?.conclusion === "succeeded" && d1ReviewRecovery.settleFromQuery(record, original.conclusion)) {
+  if (original?.conclusion === "not-executed") {
+    return d1ReceiptRecovery.settleFromQuery(record, original.conclusion) ? original : undefined;
+  }
+  if (original?.conclusion === "succeeded" && d1ReceiptRecovery.settleFromQuery(record, original.conclusion)) {
     clearD1RejectedReviewDrafts(record, authEpoch);
   }
   if (original?.conclusion === "rejected") {
     assertD1BankManualAuthEpoch(authEpoch);
-    if (!canRecoverD1Review(record) || d1ReviewRecovery.state(record).conclusion !== "rejected") return;
+    if (!canRecoverD1Receipt(record) || d1ReceiptRecovery.state(record).conclusion !== "rejected") return;
     if (!mutationJournal.updateMetadata(record.fingerprint, record.commandKey, { reviewRejection: original.error })) {
       return { ...original, conclusion: "unknown" };
     }
@@ -992,11 +1020,11 @@ export async function retryD1PendingCommand(commandKey: string, missingCommandKe
     preparationNetwork: pending.preparationNetwork,
     bankManualAuthEpoch,
   });
-  if (pending.method === "POST" && d1ReviewOperation(pending.path)) {
-    const next = recoveryNext(d1ReviewRecovery.state(pending));
+  if (pending.method === "POST" && d1ReceiptOperation(pending.path)) {
+    const next = recoveryNext(d1ReceiptRecovery.state(pending));
     if (!next.canRetry) throw new Error(next.block);
     const authEpoch = adminAuthLifecycleEpoch();
-    return d1ReviewRecovery.replay(pending, () => replay(authEpoch));
+    return d1ReceiptRecovery.replay(pending, () => replay(authEpoch));
   }
   return replay();
 }
@@ -1121,6 +1149,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
   }
   const method = (init?.method ?? "GET").toUpperCase();
   const reviewOperation = base === "finance" && method === "POST" ? d1ReviewOperation(path) : undefined;
+  const dustClose = base === "finance" && method === "POST" && D1_DUST_CLOSE_PATH.test(path);
   let mutationFingerprint = init?.idempotencyPrefix && method !== "GET"
     ? `${method}|${base}|${path}|${typeof init.body === "string" ? init.body : ""}`
     : null;
@@ -1209,7 +1238,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
         if (!pendingKeyBeforeRequest && !init?.idempotencyKey) pendingMutations.forget(mutationFingerprint, commandKey);
         throw new Error("浏览器无法保存这次操作的记录，没有提交。请允许浏览器存储后重试。");
       }
-      if (reviewOperation) reviewCommand = findD1PendingReviewCommand(commandKey);
+      if (reviewOperation) reviewCommand = findD1PendingReceiptCommand(commandKey);
     }
   }
   let response: Response;
@@ -1265,7 +1294,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
       && response.status === 409 && result?.message === D2_ORIGINAL_OPERATION_REQUIRES_INVESTIGATION;
     if (commandKey && ((!d2TargetRefusal && isIdempotencyOutcomeOpen(result?.message))
       || response.headers.get("X-Nexion-Upstream-Outcome")?.toLowerCase() === "unknown"
-      || init?.requireWriteVerdict && (response.status === 408 || !Number.isInteger(result?.code) || typeof result?.message !== "string" || !result.message.trim())
+      || (init?.requireWriteVerdict || dustClose) && (response.status === 408 || !Number.isInteger(result?.code) || typeof result?.message !== "string" || !result.message.trim())
       || outcomeStaysUnknown(response.status, result?.code))) {
       throw new DOutcomeUnknownError(commandKey);
     }
@@ -1287,6 +1316,7 @@ async function apiRequest<T>(base: "finance" | "treasury" | "bills" | "withdraw"
     throw refusal;
   }
   const commandKey = headers.get("Idempotency-Key");
+  if (dustClose && commandKey) readWriteResult(commandKey, () => parseDustCloseReceipt(result.data, path));
   if (reviewOperation && commandKey) {
     readWriteResult(commandKey, () => parseD1ReviewReceipt(result.data, reviewOperation, path,
       typeof init?.body === "string" ? init.body : ""));
