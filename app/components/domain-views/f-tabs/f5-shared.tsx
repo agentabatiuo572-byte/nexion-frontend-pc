@@ -63,7 +63,7 @@ const ROBOT_STATUS_TEXT: Record<string, string> = {
   frozen: "被按住了，到期也不会解锁。",
 };
 export function statusText(row: RewardStatus) {
-  if (isAccountPaused(row)) return "收款用户的账户冻结中，这笔先暂停。账户恢复后自动回到冷却中，按原到期时间解锁，不用逐笔解冻。";
+  if (isAccountPaused(row)) return "收款用户账户冻结时这笔转为暂停。账户恢复、且没有奖励暂停或风险冻结等其他限制后，自动回到冷却中，按原到期时间解锁，不用逐笔解冻。";
   return (row.robot ? ROBOT_STATUS_TEXT[row.status] : undefined) ?? STATUS_META[row.status]?.text;
 }
 
@@ -177,7 +177,7 @@ export function approvalTag(note = "批准前这笔奖励不变。") {
  * 只预判同源组门槛，不从日数重建 network 事件的新截止。其余拒绝由后端裁决。
  */
 export const REJECTION_TEXT = {
-  accountPaused: "收款用户的账户冻结中。账户恢复后这笔自动回到冷却中，不用逐笔解冻。",
+  accountPaused: "这笔因收款用户账户冻结而暂停。账户恢复、且没有其他限制后会自动回到冷却中，不用逐笔解冻。",
   reverseFrozenLegacy: "没有结算组的旧奖励在已冻结时冲正，批准时会被拒。先解冻回冷却中，再冲正。",
   releaseGroupCooling: "这笔属于结算组，冷却还没真正到期，批准时会被拒。到期后系统按条件解锁。",
 } as const;

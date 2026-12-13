@@ -970,7 +970,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
                             : <Cell mono main={row.user} sub={<span className="f5-sans">{source}</span>} />}</Td>
                           <Td align="right"><Cell num main={<Money value={row.amt} currency={row.cur} />} /></Td>
                           <Td className="f5-col-time"><Cell num main={<ListTime value={rawTime(row.settledAt)} />} /></Td>
-                          <Td><Cell main={<StatusBadge status={row.status} frozenFromStatus={row.frozenFromStatus} short robot={isRobotEvent(row)} />} sub={isAccountPaused(row) ? "账户冻结中" : row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
+                          <Td><Cell main={<StatusBadge status={row.status} frozenFromStatus={row.frozenFromStatus} short robot={isRobotEvent(row)} />} sub={isAccountPaused(row) ? "因账户冻结暂停" : row.status === "cooling" ? row.coolingDaysLeft > 0 ? `剩 ${row.coolingDaysLeft} 天` : "当天到期或没有到期时间" : row.status === "unlocked" && salary ? "领取即可用" : undefined} /></Td>
                           {rowWrite && <Td sticky="end" data-fit="">{isRobotEvent(row) ? <IconButton aria-label={`处置 ${row.id}`} disabledReason={ROBOT_WRITE_BLOCKED}><MoreHorizontal size={16} aria-hidden /></IconButton> : items.length ? <MoreMenu label={`处置 ${row.id}`} items={items.map((item) => ({ key: item.key, label: item.label, danger: item.danger, disabledReason: item.disabledReason, onSelect: item.onSelect }))} /> : <span className="f5-weak">—</span>}</Td>}
                         </Tr>
                       );
