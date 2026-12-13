@@ -1641,7 +1641,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           <tbody>
             {loading && !data ? <TableLoading columns={6} rows={3} />
               : !data ? <TableMessage columns={6} role="alert" title="异常记录加载失败">{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
-                : entries.length === 0 ? <TableMessage columns={6} role="status">暂无异常。</TableMessage>
+                : entries.length === 0 ? <TableMessage columns={6} role="status">暂无异常；入金、回调、链上记录或新地址需要核对时会显示在这里。</TableMessage>
                   : entries.map(item => {
                     const object = entryObject(item);
                     const action = entryAction(item, "exception-row");
