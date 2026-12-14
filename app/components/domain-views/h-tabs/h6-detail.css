@@ -34,8 +34,20 @@
 .h6-detail-narrow {
   display: flex;
   flex-direction: column;
-  gap: var(--rd-space-4);
+  gap: var(--rd-space-3);
   min-width: 0;
+}
+
+.h6-detail-narrow .h6-detail-kv-row {
+  padding: 6px 0;
+}
+
+.h6-detail-narrow .h6-detail-kv-row:first-child {
+  padding-top: 0;
+}
+
+.h6-detail-narrow .h6-detail-kv-row:last-child {
+  padding-bottom: 0;
 }
 
 /* ── 区块小标题行 ── */
@@ -63,10 +75,20 @@
 }
 
 .h6-detail-sec-changed {
-  color: var(--rd-warn);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  color: var(--rd-text-3);
   font-size: var(--rd-text-aux);
   line-height: var(--rd-lh-aux);
-  font-weight: var(--rd-weight-medium);
+}
+
+.h6-val-changed-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-amber-dot);
+  flex: none;
 }
 
 /* ── 每张内容（顶部摘要，无外框） ── */
@@ -317,7 +339,7 @@
 
 .h6-val-table tbody td[data-changed="true"] {
   background: var(--rd-amber-soft);
-  color: var(--rd-amber-deep);
+  color: var(--rd-text);
   font-weight: var(--rd-weight-semibold);
 }
 
@@ -405,7 +427,7 @@
 }
 
 .h6-code-table tbody tr[data-highlighted="true"] > td {
-  background: var(--rd-amber-soft);
+  background: var(--rd-warn-bg);
 }
 
 .h6-code-serial {
@@ -416,6 +438,7 @@
 
 .h6-code-plain {
   display: inline-block;
+  margin-left: calc(-1 * var(--rd-space-2));
   padding: var(--rd-space-1) var(--rd-space-2);
   border-radius: var(--rd-radius-tag);
   background: var(--rd-amber-soft);
@@ -444,8 +467,8 @@
 
 .h6-code-more-gap {
   display: inline-block;
-  width: var(--rd-control-h-sm);
-  height: var(--rd-control-h-sm);
+  width: var(--rd-control-h);
+  height: var(--rd-control-h);
   flex: none;
 }
 
@@ -613,6 +636,13 @@
   font-variant-numeric: tabular-nums;
 }
 
+.h6-impact-note {
+  margin: 0;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
 /* 导出弹窗：分段单选列表 */
 .h6-export-group {
   display: flex;
@@ -622,17 +652,28 @@
 }
 
 .h6-export-label {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
   color: var(--rd-text);
   font-size: var(--rd-text-body);
   line-height: var(--rd-lh-body);
   font-weight: var(--rd-weight-medium);
 }
 
-.h6-export-hint {
-  margin: 0;
+.h6-export-label-hint {
   color: var(--rd-text-3);
   font-size: var(--rd-text-aux);
   line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-regular);
+}
+
+.h6-export-hint {
+  margin: 0;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
 }
 
 .h6-seg-list {
@@ -718,16 +759,22 @@
   }
 
   .h6-code-plain {
+    margin-left: calc(-1 * var(--rd-space-1));
+    padding: var(--rd-space-1);
     font-size: var(--rd-text-axis);
     line-height: var(--rd-lh-axis);
   }
 }
 
-@media (max-width: 960px) {
+/* 1024px 及以下视口（宽抽屉可用宽 ≤ 964px，放不下 332px 左栏 + 码表双栏）：改为单栏上下排（PG-20） */
+@media (max-width: 1220px) {
   .h6-detail-wide-grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--rd-space-5);
   }
+}
 
+@media (max-width: 960px) {
   .h6-impact-grid {
     grid-template-columns: minmax(0, 1fr);
   }

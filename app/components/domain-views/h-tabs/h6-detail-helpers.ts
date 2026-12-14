@@ -176,7 +176,7 @@ export function computeExportSegments(total: number, segmentSize = H6_SEGMENT_SI
 
 export function exportModeLabel(mode: H6ExportMode | string | null | undefined): string {
   if (mode === "FULL") return "完整";
-  if (mode === "MASKED") return "打码";
+  if (mode === "MASKED") return "脱敏";
   return mode ? String(mode) : "未知模式";
 }
 
@@ -296,14 +296,14 @@ export function describeRejectedReason(batch: Pick<H6Batch, "checkResult" | "pro
     case "GIFT_CODE_OUT_OF_STOCK":
       return {
         auto: true,
-        title: "批准时自动驳回：试用商品库存不足",
-        body: `批准时自动复检发现试用商品「${product}」库存为 0 或不足，系统自动驳回，没有生成码。`,
+        title: "批准时自动驳回：试用商品库存为 0",
+        body: `批准时自动复检发现试用商品 ${product} 库存 0 件，系统自动驳回，没有生成码。`,
       };
     default:
       return {
         auto: false,
-        title: "已驳回，没有生成码",
-        body: `审批未通过，没有生成码。驳回记录在「操作记录与审批」的审批单 ${batch.proposalId}。`,
+        title: "已驳回，这一批不生效，不会生成码。",
+        body: "",
       };
   }
 }
@@ -325,7 +325,7 @@ export function describeRetryBlocked(
   switch (blocked.reasonCode) {
     case "GIFT_CODE_OUT_OF_STOCK":
       return {
-        body: `试用商品「${product}」库存为 0 或不足，需要到「商品管理与上架条件」补库存，或整批作废。`,
+        body: `试用商品 ${product} 现在库存 0 件，这一批留在「生成失败」。请到「商品管理与上架条件」补库存后再试，或整批作废。`,
         footerNote: "补库存后重新打开再试",
       };
     case "GIFT_CODE_PRODUCT_UNAVAILABLE":

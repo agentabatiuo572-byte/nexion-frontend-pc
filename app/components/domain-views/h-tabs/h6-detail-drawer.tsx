@@ -167,7 +167,7 @@ function renderDrawerNotice(notice: H6DrawerNotice) {
     case "shown":
       return (
         <Notice variant="bordered" tone="progress">
-          {`序号 ${fmtNum(notice.serial)} 原码已显示在下方，切换批次或关闭抽屉后不再显示。${clock} 已记录。`}
+          {`这次查看已记录（${clock}，序号 ${fmtNum(notice.serial)}）。点「隐藏」或关上抽屉后不再显示；复制要另填理由。`}
         </Notice>
       );
     case "copied":
@@ -446,6 +446,14 @@ export function H6DetailDrawer({
     ));
   }, [completed, codes, ctx.access]);
 
+  const hasAnyCodeMenu = useMemo(() => {
+    if (!showCodeActionCol) return false;
+    return codes.some((code) => {
+      const voidAct = ctx.access.action("VOID", code.actions);
+      return voidAct.visible && voidAct.enabled;
+    });
+  }, [showCodeActionCol, codes, ctx.access]);
+
   const stateMeta = activeBatch ? H6_STATE_META[activeBatch.state] : null;
   const matchingPending = pendingDirectWrite && activeBatch && pendingDirectWrite.batchId === activeBatch.batchId
     ? pendingDirectWrite
@@ -461,7 +469,10 @@ export function H6DetailDrawer({
         <div className="h6-detail-sec-head">
           <h3 className="h6-detail-sec-title">估值</h3>
           {valuation.changed ? (
-            <span className="h6-detail-sec-changed">批准时重算过，以批准时为准</span>
+            <span className="h6-detail-sec-changed">
+              <span className="h6-val-changed-dot" aria-hidden="true" />
+              批准时重算过，以批准时为准
+            </span>
           ) : (
             <span className="h6-detail-sec-sub">按提交时和批准时各算一次</span>
           )}
@@ -588,12 +599,10 @@ export function H6DetailDrawer({
           </div>
           <p className="h6-progress-caption">
             {batch.state === "GENERATING"
-              ? batch.generated > 0
-                ? "正在逐批生成；整批生成完后才能查看原码、导出或按张作废。"
-                : "已进入生成队列，等待开始生成；整批生成完后才能领取。"
+              ? "整批生成完才能领取，有效期从那一刻起算"
               : batch.generated > 0
-                ? `生成失败，还缺 ${fmtNum(missing)} 张；重试只补缺的，不重码。`
-                : `生成失败，首张前中断，还缺 ${fmtNum(missing)} 张；重试只补缺的，不重码。`}
+                ? `生成失败，还缺 ${fmtNum(missing)} 张；重试只补缺的，不重码`
+                : `生成失败，首张前中断，还缺 ${fmtNum(missing)} 张；重试只补缺的，不重码`}
           </p>
         </div>
       );
@@ -624,9 +633,13 @@ export function H6DetailDrawer({
 
     if (batch.state === "REJECTED") {
       const info = describeRejectedReason(batch);
-      return (
-        <Notice variant="bordered" tone={info.auto ? "danger" : "done"} title={info.title}>
+      return info.auto ? (
+        <Notice variant="bordered" tone="done" title={info.title}>
           {info.body}
+        </Notice>
+      ) : (
+        <Notice variant="bordered" tone="done">
+          {info.title}
         </Notice>
       );
     }
@@ -739,7 +752,7 @@ export function H6DetailDrawer({
           </div>
           <p className="h6-drawer-footer-note">
             {canVoidBatch
-              ? "整批作废会停止剩余张数生成，并作废已生成的码。"
+              ? "整批作废要填操作理由，不可撤销"
               : "正在生成中；只有超级管理员可以整批作废。"}
           </p>
         </div>
@@ -761,7 +774,7 @@ export function H6DetailDrawer({
                 </Button>
               )}
             </div>
-            <p className="h6-drawer-footer-note">重试前会重新检查商品和覆盖率。</p>
+            <p className="h6-drawer-footer-note">重试和作废都要填操作理由</p>
             <div className="h6-drawer-footer-right">
               {canRetry && (
                 <Button
@@ -847,7 +860,7 @@ export function H6DetailDrawer({
     }
 
     if (batch.state === "REJECTED" || batch.state === "WITHDRAWN") {
-      const label = batch.state === "REJECTED" ? "驳回记录" : "撤回记录";
+      const label = batch.state === "REJECTED" ? "驳回原因" : "撤回记录";
       return (
         <div className="h6-drawer-footer">
           <p className="h6-drawer-footer-note">{`${label}在「操作记录与审批」的审批单 ${batch.proposalId}`}</p>
@@ -941,7 +954,7 @@ export function H6DetailDrawer({
                     <Th>码</Th>
                     <Th>状态</Th>
                     <Th>领取 · 用户编码</Th>
-                    {showCodeActionCol && <Th align="right">操作</Th>}
+                    {showCodeActionCol && <Th align="right" sticky="end">操作</Th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -996,7 +1009,7 @@ export function H6DetailDrawer({
                             )}
                           </Td>
                           {showCodeActionCol && (
-                            <Td align="right">
+                            <Td align="right" sticky="end">
                               <span className="h6-code-actions">
                                 {viewAct.visible && (
                                   revealed ? (
@@ -1037,9 +1050,9 @@ export function H6DetailDrawer({
                                     items={menuItems}
                                     separateDanger
                                   />
-                                ) : (
+                                ) : hasAnyCodeMenu ? (
                                   <span className="h6-code-more-gap" aria-hidden="true" />
-                                )}
+                                ) : null}
                               </span>
                             </Td>
                           )}
@@ -1255,7 +1268,10 @@ export function H6DetailDrawer({
               <div className="h6-detail-kv-row">
                 <dt>审批单</dt>
                 <dd>
-                  {canReachA2 ? (
+                  {canReachA2
+                    && activeBatch.state !== "PENDING"
+                    && activeBatch.state !== "REJECTED"
+                    && activeBatch.state !== "WITHDRAWN" ? (
                     <Link
                       href={h6A2Href(activeBatch, returnTo)}
                       prefetch={false}
@@ -1277,7 +1293,7 @@ export function H6DetailDrawer({
 
           {(activeBatch.state === "GENERATING" || activeBatch.state === "FAILED") && (
             <Notice variant="bordered" tone="neutral">
-              {`整批生成完之前，不能查看、复制、导出原码，也不能按张作废。${
+              {`整批生成完之前，不能查看、复制、导出原码，也不能按张作废${canVoidBatch ? "；只能整批作废" : ""}。${
                 activeBatch.generated > 0
                   ? `已生成的 ${fmtNum(activeBatch.generated)} 张都是未领。`
                   : "当前还没有生成可用码。"

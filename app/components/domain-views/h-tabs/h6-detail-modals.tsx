@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import { Ban, Copy, FileText, Layers, Lock, ShieldCheck } from "lucide-react";
+import { Ban, Copy, Download, FileText, Layers, Lock, ShieldCheck } from "lucide-react";
 import {
   Button,
   Fact,
@@ -89,20 +89,36 @@ export interface H6DetailModalsProps {
   onConfirmRelease: (pending: H6PendingDirectWrite) => void;
 }
 
-function formatExportRange(raw: string | null | undefined): string {
+function formatExportRangeWithRows(raw: string | null | undefined): string {
   if (!raw) return "—";
-  const m = /^\s*(\d+)\s*[-–—~]\s*(\d+)\s*$/.exec(raw);
-  if (m) return `${fmtNum(Number(m[1]))}–${fmtNum(Number(m[2]))}`;
-  return raw;
+  const m = /^\s*(\d[\d,]*)\s*[-–—~]\s*(\d[\d,]*)\s*$/.exec(raw);
+  if (m) {
+    const start = Number(m[1].replace(/,/g, ""));
+    const end = Number(m[2].replace(/,/g, ""));
+    if (Number.isFinite(start) && Number.isFinite(end) && end >= start) {
+      const rows = end - start + 1;
+      return `序号 ${fmtNum(start)}–${fmtNum(end)} · ${fmtNum(rows)} 行`;
+    }
+  }
+  return `序号 ${raw}`;
 }
 
-function renderExportMismatchNotice(mismatch: H6ExportMismatchState) {
-  const expectedText = `${exportModeLabel(mismatch.expectedMode)} · 序号 ${formatExportRange(mismatch.expectedRange)}`;
+function renderExportMismatchNotice(mismatch: H6ExportMismatchState, segmentNumber: number) {
+  const expectedRangePart = formatExportRangeWithRows(mismatch.expectedRange);
+  const actualRangePart = formatExportRangeWithRows(mismatch.actualRange);
+  const expectedText = `${exportModeLabel(mismatch.expectedMode)} · ${expectedRangePart}`;
+  const actualText = `${exportModeLabel(mismatch.actualMode)} · ${actualRangePart}`;
+  const mismatchKind =
+    mismatch.actualMode
+    && mismatch.actualMode !== mismatch.expectedMode
+    && expectedRangePart === actualRangePart
+      ? "模式不符"
+      : "范围不符";
   const detail = mismatch.missingHeader
-    ? `你选的是「${expectedText}」，但响应缺少实际模式或序号范围头，无法核对。文件没保存；已保留所选段，请重新填理由再试。`
-    : `你选的是「${expectedText}」，实际返回「${exportModeLabel(mismatch.actualMode)} · 序号 ${formatExportRange(mismatch.actualRange)}」。文件没保存；本次操作已留记录，已保留所选段，请重新填理由再试。`;
+    ? `选的是「${expectedText}」，无法核对实际下载到的模式和序号范围。请重新导出第 ${fmtNum(segmentNumber)} 段，理由要重新填。`
+    : `选的是「${expectedText}」，实际下载到的文件是「${actualText}」，${mismatchKind}。请重新导出第 ${fmtNum(segmentNumber)} 段，理由要重新填。`;
   return (
-    <Notice variant="bordered" tone="danger" title="没保存文件：后端实际返回的和选的不一致。">
+    <Notice variant="bordered" tone="danger" title="这次导出不算成功，文件没有保存。">
       {detail}
     </Notice>
   );
@@ -164,12 +180,12 @@ export function H6DetailModals({
     icon = "eye";
     briefKind = "record";
     statedBrief = {
-      impact: "仅在当前抽屉临时显示这张原码，切换批次或关闭抽屉后立即隐藏；每次查看单独留记录。",
+      impact: "仅在当前抽屉临时显示这张原码，点「隐藏」、切换批次或关闭抽屉后不再显示。",
       check: "核对批次号、码序号与客服工单，理由写清查看依据。",
     };
     effect = (
       <>
-        <StatusTag tone="neutral" icon={FileText} filled>每次都记录</StatusTag>
+        <StatusTag tone="neutral" icon={FileText} filled>每次都留记录</StatusTag>
         <StatusTag tone="neutral" icon={Lock} filled>只有超级管理员能看</StatusTag>
       </>
     );
@@ -202,12 +218,12 @@ export function H6DetailModals({
     icon = "doc";
     briefKind = "record";
     statedBrief = {
-      impact: "复制 24 位原码（不含空格）到剪贴板，和「查看原码」分开记录操作日志。",
+      impact: "将 24 位原码（不含空格）复制到剪贴板，供直接发给目标用户。",
       check: "核对批次号和码序号，复制后勿在非受控渠道转发。",
     };
     effect = (
       <>
-        <StatusTag tone="neutral" icon={FileText} filled>每次都记录</StatusTag>
+        <StatusTag tone="neutral" icon={FileText} filled>每次都留记录</StatusTag>
         <StatusTag tone="neutral" icon={Copy} filled>和查看分开记录</StatusTag>
       </>
     );
@@ -242,13 +258,14 @@ export function H6DetailModals({
     icon = "download";
     briefKind = "export";
     statedBrief = {
-      impact: "按所选模式与 100,000 行分段生成 CSV 文件并记录操作日志；保存前核对实际导出模式与序号范围。",
+      impact: "按所选模式与分段导出 CSV 文件；保存前核对实际模式与范围。",
       check: "确认导出模式、分段范围和接收人，理由写清用途。",
     };
     effect = (
       <>
         <StatusTag tone="neutral" icon={Layers} filled>每段最多 100,000 行</StatusTag>
-        <StatusTag tone="neutral" icon={FileText} filled>每次都记录</StatusTag>
+        <StatusTag tone="neutral" icon={Download} filled>直接下载 CSV</StatusTag>
+        <StatusTag tone="neutral" icon={FileText} filled>每次都留记录</StatusTag>
       </>
     );
     facts = (
@@ -259,13 +276,13 @@ export function H6DetailModals({
     );
     content = (
       <div className="h6-modal-stack">
-        {modal.mismatch && renderExportMismatchNotice(modal.mismatch)}
+        {modal.mismatch && renderExportMismatchNotice(modal.mismatch, selectedSeg?.segment ?? modal.segment)}
         {modal.error && <Notice variant="bordered" tone="danger">{modal.error}</Notice>}
 
         <div className="h6-export-group">
-          <span className="h6-export-label">导出模式</span>
+          <span className="h6-export-label">导出内容</span>
           <Segments
-            label="导出模式"
+            label="导出内容"
             value={modal.mode}
             onChange={onChangeExportMode}
             items={[
@@ -277,7 +294,8 @@ export function H6DetailModals({
 
         <div className="h6-export-group">
           <span className="h6-export-label">
-            {`选择导出段（每段最多 100,000 行 · 共 ${fmtNum(exportSegments.length)} 段）`}
+            选一段
+            <span className="h6-export-label-hint">按码序号每 10 万张一段</span>
           </span>
           <div className="h6-seg-list" role="radiogroup" aria-label="导出分段">
             {exportSegments.map((seg) => {
@@ -302,15 +320,19 @@ export function H6DetailModals({
             })}
           </div>
           <p className="h6-export-hint">
-            CSV 包含 3 列：序号、码、当前状态（导出后状态变化不会同步到文件）。
+            CSV 共 3 列：序号、礼品码（完整导出是原码，脱敏导出是打码）、当前状态（未领、已领、已过期、已作废）。
           </p>
         </div>
 
-        <Notice variant="bordered" tone="warn">
-          {modal.mode === "FULL"
-            ? "导出原码后请妥善保管，外泄可能导致奖励被冒领。可以随时回详情页按张作废或整批作废。"
-            : "脱敏导出仅包含前 4 位和后 4 位打码串，用于核对发放与领取状态；如需发放原码请切换到「完整 · 原码」。"}
-        </Notice>
+        {modal.mode === "FULL" ? (
+          <Notice variant="bordered" tone="warn" title="导出后在系统外的转发无法记录。">
+            文件里是能直接领取的原码，只发给目标用户，妥善保管。
+          </Notice>
+        ) : (
+          <Notice variant="bordered" tone="warn">
+            脱敏导出仅包含前 4 位和后 4 位打码串，用于核对发放与领取状态；如需发放原码请切换到「完整 · 原码」。
+          </Notice>
+        )}
       </div>
     );
     reasonPlaceholder = "写清导出用途和接收人";
@@ -325,6 +347,7 @@ export function H6DetailModals({
     inputScope = `export:${modal.batch.batchId}:${modal.attemptSeq}`;
   } else if (modal.kind === "void-batch") {
     const isActive = modal.batch.state === "ACTIVE";
+    const isGenerating = modal.batch.state === "GENERATING";
     const stopCount = Math.max(0, modal.batch.total - modal.batch.generated);
     const unaffected = modal.batch.claimed + modal.batch.voided;
 
@@ -335,18 +358,28 @@ export function H6DetailModals({
     briefKind = "emergency";
     statedBrief = isActive
       ? {
-          impact: "未领取的码立即全部作废，用户再输入会提示「已作废」；已领取的奖励不会收回。",
+          impact: "将作废这一批中尚未被领取的礼品码。",
           check: "核对批次号和将作废张数，理由写清作废依据。",
         }
-      : {
-          impact: "已生成的码立即全部作废，剩余未生成的张数停止生成，不再补生成。",
-          check: "核对批次号、已生成待作废张数与停止生成张数，理由写清作废依据。",
-        };
-    // VS-106：生效方式用进行中蓝「立即生效」，不可逆配红底「不能撤销」
+      : isGenerating
+        ? {
+            impact: "将作废这一批已生成的码，并立即停止剩余张数的生成。",
+            check: "核对批次号、已生成待作废张数与停止生成张数，理由写清作废依据。",
+          }
+        : {
+            impact: "将作废这一批已生成的码，放弃补生成剩余张数。",
+            check: "核对批次号、已生成待作废张数与停止生成张数，理由写清作废依据。",
+          };
+    const voidBatchNote = isActive
+      ? "只作废未领取的码；作废后用户再输入这些码会看到「已作废」。"
+      : isGenerating
+        ? "还没人领过，作废后这一批不再生成，也不能恢复。以确认时的实际数为准。"
+        : "作废后不再重试，剩余张数不再生成，也不能恢复。";
+    // VS-106：生效方式用进行中蓝「立即生效」，不可逆配红底「不可撤销」（定稿文案 h6-copy）
     effect = (
       <>
         <StatusTag tone="progress" filled>立即生效</StatusTag>
-        <IrreversibleTag>不能撤销</IrreversibleTag>
+        <IrreversibleTag>不可撤销</IrreversibleTag>
       </>
     );
     facts = (
@@ -384,12 +417,16 @@ export function H6DetailModals({
               <span className="h6-impact-unit">张</span>
             </div>
             {isActive && (
-              <span className="h6-impact-sub">
-                {`已领取 ${fmtNum(modal.batch.claimed)} · 已作废 ${fmtNum(modal.batch.voided)}`}
-              </span>
+              <>
+                <span className="h6-impact-sub">
+                  {`已领取 ${fmtNum(modal.batch.claimed)} · 已作废 ${fmtNum(modal.batch.voided)}`}
+                </span>
+                <span className="h6-impact-sub">已领取的奖励不收回</span>
+              </>
             )}
           </div>
         </div>
+        <p className="h6-impact-note">{voidBatchNote}</p>
       </div>
     );
     reasonPlaceholder = "写清作废原因，如码外泄或活动取消";
