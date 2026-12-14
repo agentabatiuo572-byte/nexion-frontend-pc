@@ -9,6 +9,7 @@
 import { businessZone } from "@/lib/admin/business-time";
 import { Fragment, isValidElement, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ReactNode, type CSSProperties, type FocusEvent, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { useRouter } from "next/navigation";
+import { BellRing } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import { announcePermissionDenied, isPermissionDenied, operationConfirmErrorMessage } from "@/lib/admin/operation-confirm-error";
@@ -611,7 +612,7 @@ export function MessageThread({ messages, relWhen, resetKey, agentName, agentAva
               {!m.cta && m.ctaHref && m.ctaHref !== "—" && (
                 <span className="msg-script" style={{ marginTop: 6 }}>点击后跳转 → {m.ctaHref}</span>
               )}
-              {(m.strongReminder || m.receipt) && <span className="msg-receipt">{m.strongReminder && <span className="msg-strong"><Icon name="bell" size={12} />强提醒</span>}{m.strongReminder && m.receipt && " · "}{m.receipt}</span>}
+              {(m.strongReminder || m.receipt) && <span className="msg-receipt">{m.strongReminder && <span className="msg-strong"><BellRing size={12} strokeWidth={1.9} aria-hidden />强提醒</span>}{m.strongReminder && m.receipt && " · "}{m.receipt}</span>}
             </div>
           </div>
         );

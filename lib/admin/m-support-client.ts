@@ -159,7 +159,7 @@ export const SUPPORT_SESSION_ROLE_LABEL: Record<SupportSessionRole, string> = { 
 export function agentSwitchText(name: string | undefined, role: SupportSessionRole | undefined): string {
   return name ? `客服已切换为 ${name}${role ? `（${SUPPORT_SESSION_ROLE_LABEL[role]}）` : ""}` : "客服已切换";
 }
-export type SupportCommandResult = { status: "PROCESSING" | "UNKNOWN" | "PENDING" | "SUCCEEDED" | "FAILED"; result?: unknown; messageOperation?: "M3_CONVERSATION_INITIATE" | "M3_CONVERSATION_REPLY"; businessCode?: number | null; businessReason?: "M3_TIMEOUT_POLICY_STALE" | "M3_TIMEOUT_POLICY_UNCHANGED" | null } | {
+export type SupportCommandResult = { status: "PROCESSING" | "UNKNOWN" | "PENDING" | "SUCCEEDED" | "FAILED"; result?: unknown; messageOperation?: "M3_CONVERSATION_INITIATE" | "M3_CONVERSATION_REPLY"; businessCode?: number | null; failureCode?: string; reason?: string; businessReason?: "M3_TIMEOUT_POLICY_STALE" | "M3_TIMEOUT_POLICY_UNCHANGED" | null } | {
   status: "REJECTED";
   sent: false;
   customerId: string;
@@ -830,7 +830,11 @@ export const supportClient = {
     if (businessCode != null && (!Number.isInteger(businessCode) || Number(businessCode) < -2147483648 || Number(businessCode) > 2147483647)) malformed("command.businessCode");
     const businessReason = row.businessReason == null ? row.businessReason as null | undefined
       : enumValue(row.businessReason, ["M3_TIMEOUT_POLICY_STALE", "M3_TIMEOUT_POLICY_UNCHANGED"] as const, "command.businessReason");
-    return { status, businessCode: businessCode as number | null | undefined, businessReason };
+    // 群发创建的拒绝随 FAILED 返回，不是单发的 REJECTED 回执。
+    return { status, businessCode: businessCode as number | null | undefined, businessReason,
+      ...(status === "FAILED" && row.failureCode != null && { failureCode: nonempty(row.failureCode, "command.failureCode") }),
+      ...(status === "FAILED" && row.reason != null && { reason: nonempty(row.reason, "command.reason") }),
+    };
   }, { signal }),
   attachmentPolicy: (signal?: AbortSignal) => request("/conversations/attachments/policy", (value): SupportAttachmentPolicy => {
     const row = object(value, "attachment.policy");

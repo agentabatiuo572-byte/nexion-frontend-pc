@@ -4,11 +4,12 @@ import { userNicknameText } from "@/lib/admin/brand-copy";
 
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { BellRing } from "lucide-react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { supportEnhancements, parseBulkJob, type BulkFilters, type BulkCandidatePage, type BulkPreview, type BulkContent, type BulkJob, type BulkRecipient, type SupportProfile } from "@/lib/admin/m-support-enhancements";
-import { supportClient, SupportClientError, isIndeterminateSupportError, isSupportScopeDenial, isSupportSessionExpired } from "@/lib/admin/m-support-client";
+import { supportClient, SupportClientError, supportStrongReminderRejection, isSupportScopeDenial, isSupportSessionExpired } from "@/lib/admin/m-support-client";
 import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isRetryExpired, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
-import { explicitRejectionCode, isExplicitRejection } from "@/lib/admin/explicit-rejection";
+import { explicitRejectionCode, isExplicitRejection, SUPPORT_STRONG_REMINDER_NOT_ALLOWED } from "@/lib/admin/explicit-rejection";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { isSupportAccessFailure, isSupportWriteBeforeAuthFailure, refreshSupportAccess } from "@/lib/admin/support-self-session";
 import { mConversationObject } from "@/lib/admin/m-shared-write-recovery";
@@ -31,10 +32,17 @@ type FrozenBulkPreview = BulkPreview & { localExclusions: ReadonlyMap<string, st
 type PreviewIntent = { input: Parameters<typeof supportEnhancements.bulkPreview>[0]; advance: boolean };
 type UploadPending = PendingMutationRecord & { actorId: number; clientUploadId: string; hash: string; fileName: string; fileMime: string; assetExpiresAt?: number };
 const uploads = createPendingMutationStore<UploadPending>({ storageKey: "nexion-support-bulk-attachment-v1", retainExpiredRecords: true, isValidRecord: r => Number.isSafeInteger(r.actorId) && typeof r.clientUploadId === "string" && typeof r.hash === "string" && typeof r.fileName === "string" && typeof r.fileMime === "string" });
-const commands=createPendingMutationStore<Stored>({storageKey:"nexion-support-bulk-pending",retainExpiredRecords:true,isValidRecord:r=>Number.isSafeInteger(r.actorId)&&Boolean(r.payload?.selectionId)});
+const commands=createPendingMutationStore<Stored>({storageKey:"nexion-support-bulk-pending",retainExpiredRecords:true,isValidRecord:r=>Number.isSafeInteger(r.actorId)&&Boolean(r.payload?.selectionId)&&(r.payload.strongReminder===undefined||r.payload.strongReminder===true)});
 const mutationLabel = (action: Stored["action"]) => action === "cancel" ? "取消未提交项" : "核对并重试失败项";
-const replayFailure = (record: Stored) => `「${record.action ? mutationLabel(record.action) : "提交群发"}」的同号重试被拒绝。${displayAdminError(record.replayRejection)}原操作结果仍需核实。`;
+const replayFailure = (record: Stored) => {
+  const why = record.replayRejection === SUPPORT_STRONG_REMINDER_NOT_ALLOWED ? "只有纯文字能设强提醒。" : displayAdminError(record.replayRejection);
+  return `「${record.action ? mutationLabel(record.action) : "提交群发"}」的同号重试被拒绝。${/[。！？]$/.test(why) ? why : `${why}。`}原操作结果仍需核实。`;
+};
 const isBulkAccessFailure = (error: unknown) => isSupportScopeDenial(error) || isSupportSessionExpired(error) || isSupportAccessFailure(error);
+const bulkUnknown="发送结果仍未知，请稍后再查询原操作。";
+const firstUnknown="发送结果未知，可能已经提交。先查询原操作，不要重新群发；确认没发出再按原操作重试。";
+/** 群发上的「强提醒」：带底中性标签，和 M3 单发、持续接待小窗同一形态（04 CP-38）。 */
+const StrongTag=()=><span className="m-bulk-strong"><BellRing size={12} strokeWidth={1.9} aria-hidden/>强提醒</span>;
 const conversationReasonText:Record<string,string>={
   // Kept for batches created before closed conversations were included (D-6); customer threads are now resumed.
   CONVERSATION_CLOSED:"原会话已结束，本次未发送（旧批次记录）。现在重新圈选会在该客户的会话中继续发送。",
@@ -66,6 +74,8 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const [historyOpen,setHistoryOpen]=useState(Boolean(createBlocked)),[previewList,setPreviewList]=useState("included");
   // 提交被明确拒绝（不是结果未知）时第 3 步画成没走成；换步或再次提交就清掉（CP-47 只用现有失败状态）。
   const [submitFailed,setSubmitFailed]=useState(false);
+  // 重进后查实未发出的原因独立于第 1 步的名单加载、筛选和重试。
+  const [restoredFailure,setRestoredFailure]=useState("");
   const [step,setStep]=useState(1),[filters,setFilters]=useState<BulkFilters>({}),[storedQuery,setQuery]=useState<(BulkCandidatePage & {requestKey:string})|null>(null),[selection,setSelection]=useState<FrozenBulkPreview|null>(null);
   useEffect(()=>setSubmitFailed(false),[step]);
   const [selected,setSelected]=useState<Set<string>>(new Set()),[page,setPage]=useState(1),[profiles,setProfiles]=useState<Record<string,SupportProfile>>({});
@@ -75,6 +85,9 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const [previewDenied,setPreviewDenied]=useState(false),[identities,setIdentities]=useState<Record<string,{nickname:string;userNo:string}>>({});
   const [text,setText]=useState(""),[intent,setIntent]=useState<"SERVICE"|"MAINTENANCE">("SERVICE"),[choice,setChoice]=useState<SelectedSupportContent|null>(null),[reason,setReason]=useState(""),[reasonLeft,setReasonLeft]=useState(false),[ack,setAck]=useState(false);
   const [draftOwner,setDraftOwner]=useState(0);
+  // 强提醒只对本次群发生效，不随文案草稿恢复。
+  const [strongReminder,setStrongReminder]=useState(false);
+  const [strongNotice,setStrongNotice]=useState("");
   const [image,setImage]=useState<{file:File;url:string;id:string;key:string;hash:string;assetId?:string;ttlSeconds:number|null;assetExpiresAt?:number}|null>(null),[uploading,setUploading]=useState(false),[uploadError,setUploadError]=useState("");
   const [job,setJob]=useState<ReadBulkJob|null>(null),[jobs,setJobs]=useState<ReadBulkJob[]|null>(null),[jobsTotal,setJobsTotal]=useState(0),[jobsPage,setJobsPage]=useState(1),[jobsError,setJobsError]=useState("");
   const [recoveryBatchId,setRecoveryBatchId]=useState<string|null>(null),[mutationFailure,setMutationFailure]=useState("");
@@ -98,16 +111,17 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   // 面板开着时，群发框的 ×、「取消」先收起面板回到编写内容（F01）。
   const closePicker=useRef<(()=>void)|null>(null);
   // 离开会丢的：名单、推荐、图片、理由。文案和用途存在本标签页（nexion-bulk-draft），关了还在；原操作待确认、已在看结果时没有要丢的。
-  const lost=pending||step===4?[]:[...(selected.size||selection?["已选客户"]:[]),...(choice?[choice.kind==="SKU"?"推荐商品":"页面链接"]:[]),...(image?["图片"]:[]),...(reason.trim()?["操作理由"]:[])];
+  const lost=pending||step===4?[]:[...(selected.size||selection?["已选客户"]:[]),...(choice?[choice.kind==="SKU"?"推荐商品":"页面链接"]:[]),...(image?["图片"]:[]),...(strongReminder?["强提醒勾选"]:[]),...(reason.trim()?["操作理由"]:[])];
   // 有要丢的内容时先在同一个框里问（OP-29；框上不再叠框，PG-38）：继续编辑、放弃改动，或走原来的提交路径「提交群发后继续」。
   const [leaving,setLeaving]=useState<{action:string;then:()=>void;cancel?:()=>void;returnTo:()=>HTMLElement|null}|null>(null);
   const asking=lost.length?leaving:null;
   const stayButton=useRef<HTMLButtonElement>(null),submitButton=useRef<HTMLButtonElement>(null),cancelButton=useRef<HTMLButtonElement>(null),reasonRef=useRef<HTMLTextAreaElement>(null),wasAsking=useRef<typeof asking>(null);
   // 内容不全时不能进第 3 步；「下一步：确认名单」和离开提示的「提交群发后继续」用同一个原因。
-  const contentBlocked=uploading?"图片正在上传，上传完再继续":uploads.list().some(r=>r.actorId===actorId)?"先核对原图片上传结果":(image?!image.assetId:!text.trim())?(image?"先上传图片":"先写发送内容"):undefined;
+  const content=text.trim();
+  const contentBlocked=content.length>2000?"发送文案最多 2,000 字，请删减后再继续":uploading?"图片正在上传，上传完再继续":uploads.list().some(r=>r.actorId===actorId)?"先核对原图片上传结果":(image?!image.assetId:!content)?(image?"先上传图片":"先写发送内容"):undefined;
   // 「提交群发后继续」不直接发送：第 2 步内容齐了先进第 3 步确认，第 3 步回到确认；名单还没确定或内容不全时不能点（OP-29）。
   const selectionExpired=Boolean(selection&&Date.parse(selection.expiresAt)<=Date.now());
-  const leaveSubmitBlocked=step===1?"名单还没确定":selectionExpired?"名单已过期，请返回选人重新核对":step===2?contentBlocked:undefined;
+  const leaveSubmitBlocked=step===1?"名单还没确定":selectionExpired?"名单已过期，请返回选人重新核对":contentBlocked;
   // 选了「提交群发后继续」时记下原来的离开动作，提交成功拿到批次才做；没做成就作废。
   const afterSubmit=useRef<{then:()=>void;cancel?:()=>void;returnTo:()=>HTMLElement|null;submitted?:boolean}|null>(null);
   useNavigationLeaveGuard(scopeOwner===scopeKey&&(lost.length>0||busy||uploading), ({resume,cancel,intent}) => {
@@ -123,9 +137,9 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   useLayoutEffect(()=>{const want=focusNext.current;if(!want)return;focusNext.current=null;mFocusTarget(...want())?.focus();});
   // 提交成功（拿到批次）才做原来的离开：关群发框或打开所选批次。第 3 步返回、取消、提交失败或结果未知时作废，留在群发框（OP-29）。
   useLayoutEffect(()=>{const next=afterSubmit.current;if(!next)return;
-    if(step===4&&job&&!pending&&next.submitted){afterSubmit.current=null;focusNext.current=()=>[next.returnTo(),cancelButton.current];ctx.toast("已提交群发，结果在「圈选群发 › 已提交批次」查看。","success");next.then();return;}
+    if(step===4&&job&&!pending&&next.submitted){afterSubmit.current=null;focusNext.current=()=>[next.returnTo(),cancelButton.current];ctx.toast(strongNotice||"已提交群发，结果在「圈选群发 › 已提交批次」查看。",strongNotice?"warn":"success");next.then();return;}
     if(step!==3||submitFailed||(pending&&!busy)){next.cancel?.();afterSubmit.current=null;}
-  },[step,job,pending,busy,submitFailed]);
+  },[step,job,pending,busy,submitFailed,strongNotice]);
   // 问的时候按 Esc 就是继续编辑（框填过内容时弹窗自己不接 Esc）；开着「提交群发后继续」的原因气泡时先交给气泡（CP-66）。
   const cancelLeave=()=>{asking?.cancel?.();setLeaving(null);};
   useEffect(()=>{if(!asking)return;const esc=(event:KeyboardEvent)=>{if(event.key!=="Escape"||event.isComposing||document.querySelector('[data-radix-popper-content-wrapper] > :not([data-state="closed"])'))return;event.preventDefault();event.stopPropagation();cancelLeave();};window.addEventListener("keydown",esc,true);return()=>window.removeEventListener("keydown",esc,true);},[asking]);
@@ -175,8 +189,9 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       window.removeEventListener("m3-assignment-invalidated", handle);
     };
   }, [actorId, scopeKey, selected, selection, pending, onClose]);
-  useEffect(()=>{if(scopeOwner===scopeKey)return;setScopeOwner(scopeKey);setPreviewIntent(null);setSelected(new Set());setIdentities({});setProfiles({});setSelection(null);setQuery(null);setJob(null);setRecoveryBatchId(null);setMutationFailure("");setBatchReadsRequired({});setRecipients(null);setJobs(null);setPending(null);setStep(1);setBusy(false);setUploading(false);setFilters({});setFilterDraft({});setPage(1);setChoice(null);setReason("");setAck(false);setUploadError("");imageSelection.current++;if(imageRef.current)URL.revokeObjectURL(imageRef.current.url);setImage(null);},[scopeKey]);
+  useEffect(()=>{if(scopeOwner===scopeKey)return;setScopeOwner(scopeKey);setStrongReminder(false);setStrongNotice("");setPreviewIntent(null);setSelected(new Set());setIdentities({});setProfiles({});setSelection(null);setQuery(null);setJob(null);setRecoveryBatchId(null);setMutationFailure("");setBatchReadsRequired({});setRecipients(null);setJobs(null);setPending(null);setStep(1);setBusy(false);setUploading(false);setFilters({});setFilterDraft({});setPage(1);setChoice(null);setReason("");setAck(false);setUploadError("");imageSelection.current++;if(imageRef.current)URL.revokeObjectURL(imageRef.current.url);setImage(null);},[scopeKey]);
   useEffect(()=>{
+    setRestoredFailure("");
     const old=commands.list().find(r=>r.actorId===actorId);
     if(!old)return;
     setPending(old);
@@ -325,7 +340,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   async function generatePreview(intent: PreviewIntent, previous?: BulkPreview) {
     if (busy || previewDenied || pending) return;
     const saved = stamp.current;
-    setBusy(true); setError(""); setSelection(null); setAck(false); setPreviewUnknown(false); setPreviewIntent(intent);
+    setBusy(true); setError(""); setRestoredFailure(""); setSelection(null); setAck(false); setPreviewUnknown(false); setPreviewIntent(intent);
     let previewRequested = false;
     try {
       const current = await supportEnhancements.bulkCandidates(intent.input.filters, 1);
@@ -387,6 +402,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       if (original && (original.hash !== hash || original.fileMime !== file.type)) throw new Error("原上传结果未知，请选择第一次上传的同一张图片，不能换图重发。");
       const exactFile = original ? new File([file], original.fileName, { type: original.fileMime }) : file;
       if (imageRef.current) URL.revokeObjectURL(imageRef.current.url); setChoice(null);
+      setStrongReminder(false);
       setImage({ file: exactFile, url: URL.createObjectURL(exactFile), id: original?.clientUploadId ?? crypto.randomUUID(), key: original?.commandKey ?? crypto.randomUUID(), hash, ttlSeconds: policy.ttlSeconds, assetExpiresAt: original?.assetExpiresAt });
     } catch (e) {
       if (saved !== stamp.current || chosen !== imageSelection.current) return;
@@ -416,8 +432,10 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     }
     finally { if (saved === stamp.current) setUploading(false); }
   }
-  const input:BulkContent|undefined=selection?{selectionId:selection.selectionId,intent,kind:image?"IMAGE":choice?.kind??"TEXT",content:text.trim(),skuId:choice?.kind==="SKU"?choice.skuId:undefined,linkTarget:choice?.kind==="LINK"?choice.linkTarget:undefined,assetId:image?.assetId,reason:reason.trim()}:undefined;
-  const ready=Boolean(!uploads.list().some(r=>r.actorId===actorId)&&input&&selection?.count&&Date.parse(selection.expiresAt)>Date.now()&&reasonRule.ok(reason)&&ack&&(image?image.assetId&&image.assetExpiresAt!==undefined&&Date.now()<image.assetExpiresAt:text.trim()));
+  const kind=image?"IMAGE":choice?.kind??"TEXT";
+  const strongBlocked=kind!=="TEXT", strongOn=strongReminder&&!strongBlocked;
+  const input:BulkContent|undefined=selection?{selectionId:selection.selectionId,intent,kind,content,skuId:choice?.kind==="SKU"?choice.skuId:undefined,linkTarget:choice?.kind==="LINK"?choice.linkTarget:undefined,assetId:image?.assetId,reason:reason.trim(),...(strongOn&&{strongReminder:true})}:undefined;
+  const ready=Boolean(!contentBlocked&&input&&selection?.count&&Date.parse(selection.expiresAt)>Date.now()&&reasonRule.ok(reason)&&ack&&(!image||image.assetExpiresAt!==undefined&&Date.now()<image.assetExpiresAt));
   function rejectSubmission(record:Stored, reason:string, replayRefusal?: string) {
     if(replayRefusal)commands.markReplayRejected(record.fingerprint,record.commandKey,replayRefusal);
     else commands.forget(record.fingerprint,record.commandKey);
@@ -430,6 +448,11 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
         setJob(null);setRecoveryBatchId(record.batchId);setRecipientPage(1);
       }
       setError("");setResultError("");setHistoryOpen(false);setStep(4);setResultRetry(n=>n+1);
+      return;
+    }
+    if(!record.action&&!replayRefusal&&!selection){
+      setRestoredFailure(reason);
+      setStep(1);
       return;
     }
     setSubmitFailed(true);setError(replayRefusal ? replayFailure({...record,replayRejection:replayRefusal}) : reason);
@@ -467,6 +490,8 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     }
     const record=original??pending??(input?{fingerprint:`${actorId}:create`,commandKey:crypto.randomUUID(),createdAt:Date.now(),expiresAt:Date.now()+86400000,actorId,payload:input,recipientIds:selection?.customers.map(c=>c.id),recipientAssignments:selection && Object.fromEntries(selection.customers.map(c=>[c.id,c.expectedAssignmentId])) || undefined}:null);if(!record)return;
     commands.remember(record.fingerprint,record.commandKey,{actorId:record.actorId,payload:record.payload,recipientIds:record.recipientIds,recipientAssignments:record.recipientAssignments,batchId:record.batchId,action:record.action,mutation:record.mutation,readOnlyRecovery:record.readOnlyRecovery});setPending(record);if(!commands.isDurablyStored(record.fingerprint,record.commandKey)){setError(recover ? "浏览器没能记下这次操作，这次没有发出；之前发出的原操作结果仍未知，请先查询原操作。" : "浏览器没能记下这次操作，这次没有发出；请关闭无痕模式或允许本站保存数据后再试。");return;}setBusy(true);setError("");setSubmitFailed(false);const saved=stamp.current;
+    const requestedStrong=!record.action&&record.payload.strongReminder===true;
+    setNotReceived(false);
     let submitted=false;
     try{
       const recovered=recover?await supportClient.command(record.commandKey).catch(e=>{if(e instanceof SupportClientError&&(e.status===200?e.apiCode:e.status)===404&&e.backendMessage==="SUPPORT_COMMAND_NOT_FOUND")return null;throw e;}):null;
@@ -475,10 +500,26 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
         (record.action ? setMutationFailure : setError)(replayFailure(record)+(recovered?"已查到原操作，仍未取得结论。":"暂时查不到原结果。"));
         return;
       }
-      if(recovered&&recovered.status!=="SUCCEEDED"&&recovered.status!=="FAILED"){setError("发送结果仍未知，请稍后再查询原操作。");return;}
+      if(recovered&&recovered.status!=="SUCCEEDED"&&recovered.status!=="FAILED"){setError(bulkUnknown);return;}
       if(record.readOnlyRecovery&&recovered?.status!=="SUCCEEDED"&&recovered?.status!=="FAILED"){setError("原操作结果未知；客户归属变了，只能查询原操作，不能重新创建或发送。");return;}
       if(recovered?.status==="FAILED"){
-        rejectSubmission(record,record.action?"请核对原批次的最新状态后再操作。":"原操作确认失败，输入已保留，请重新核对。");
+        // 创建失败由服务端按本人和原键核实后返回，取消和重试没有这组字段。
+        if(!record.action){
+          const {businessCode,failureCode,reason}=recovered;
+          if(!failureCode||businessCode==null||businessCode<400||businessCode>=500){
+            setError(bulkUnknown);
+            return;
+          }
+          if(failureCode===SUPPORT_STRONG_REMINDER_NOT_ALLOWED){
+            if(requestedStrong&&businessCode===422&&reason==="NOT_TEXT"){
+              rejectSubmission(record,"上次群发未发出。只有纯文字能设强提醒，请重新核对名单和内容。");
+            }else setError(bulkUnknown);
+            return;
+          }
+        }
+        rejectSubmission(record,record.action?"请核对原批次的最新状态后再操作。"
+          :selection?"原操作确认失败，输入已保留，请重新核对。"
+          :displayAdminError(recovered.failureCode));
         return;
       }
       const block = !recovered && recover && !record.action ? readRecipientLocks().forRecipients(record.recipientIds) : undefined;
@@ -489,6 +530,15 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       if(!recovered)submitted=true;
       const next=recovered?parseBulkJob(recovered.result):record.action&&record.batchId&&record.mutation?await supportEnhancements.bulkMutate(record.batchId,record.action,record.mutation,record.commandKey):await supportEnhancements.bulkCreate(record.payload,record.commandKey);
       if(saved!==stamp.current)return;
+      // 批次 key 是创建键，不是取消或重试的操作号。后续刷新也不能重新推断创建结果。
+      if(!record.action&&(next.actorId!==record.actorId||next.key!==record.commandKey||next.batchId!==record.payload.selectionId)){
+        setError(recover?bulkUnknown:firstUnknown);
+        return;
+      }
+      setStrongReminder(false);
+      setStrongNotice(!requestedStrong||next.strongReminder===true?"":next.strongReminder===false
+        ?"本批没有设成强提醒，已按普通消息提交，不会触发强提醒弹窗。"
+        :"系统暂不支持群发强提醒，本批已按普通消息提交，不会触发强提醒弹窗。");
       if(!recover&&!record.action&&afterSubmit.current)afterSubmit.current.submitted=true;
       commands.forget(record.fingerprint,record.commandKey);setPending(null);setJob({...next,readAt:new Date().toISOString()});setRecoveryBatchId(null);setMutationFailure("");setStep(4);setHistoryOpen(false);setRecipientPage(1);setMutationAction(null);setMutationReason("");setResultRetry(n=>n+1);window.dispatchEvent(new Event("support-todo-changed"));
     }catch(e){
@@ -509,13 +559,24 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       // SUPPORT_BULK_NOT_FOUND can also come from its post-write batch readback.
       const missingAttachment = submitted && !record.action && status === 404
         && e instanceof SupportClientError && e.backendMessage === "ATTACHMENT_NOT_FOUND";
+      if(submitted&&e instanceof SupportClientError&&e.backendMessage===SUPPORT_STRONG_REMINDER_NOT_ALLOWED){
+        if(!requestedStrong||supportStrongReminderRejection(e)!=="NOT_TEXT"){
+          setError(recover?bulkUnknown:firstUnknown);
+          return;
+        }
+        // 同号重试的拒绝仅作核实依据，不能代替原操作回执。
+        const retained=!recover&&input===record.payload;
+        rejectSubmission(record,"本次群发未发出。只有纯文字能设强提醒，请返回修改后再提交"+(retained?" · 内容已保留":"。"),recover?SUPPORT_STRONG_REMINDER_NOT_ALLOWED:undefined);
+        return;
+      }
       const refusal = missingAttachment ? "ATTACHMENT_NOT_FOUND" : submitted && status !== 404 ? explicitRejectionCode(e) : undefined;
       if(refusal&&(!recover||record.action&&record.batchId||missingAttachment))rejectSubmission(record,displayAdminError(e),recover?refusal:undefined);
       else if(record.replayRejection)(record.action ? setMutationFailure : setError)(replayFailure(record)+displayAdminReadError(e));
-      else setError(displayAdminError(e));
+      else if(!submitted)setError(displayAdminReadError(e));
+      else setError(requestedStrong?(recover?bulkUnknown:firstUnknown):displayAdminError(e));
     }finally{if(saved===stamp.current)setBusy(false);}
   }
-  async function mutate(){if(!job||!mutationAction||mutationBlocked||!reasonRule.ok(mutationReason)||busy||pending)return;const payload=input??{selectionId:"result",intent:"SERVICE" as const,kind:"TEXT" as const,content:"",reason:mutationReason.trim()};const record:Stored={fingerprint:`${actorId}:${job.batchId}:${mutationAction}`,commandKey:crypto.randomUUID(),createdAt:Date.now(),expiresAt:Date.now()+86400000,actorId,payload,batchId:job.batchId,action:mutationAction,mutation:{expectedVersion:job.version,reason:mutationReason.trim()}};commands.remember(record.fingerprint,record.commandKey,{actorId,payload,batchId:record.batchId,action:record.action,mutation:record.mutation});setPending(record);if(!commands.isDurablyStored(record.fingerprint,record.commandKey)){setError("浏览器存不下这次操作，没有提交；请允许浏览器保存网站数据后查询原操作。");return;}await submit(false,false,record);}
+  async function mutate(){if(!job||!mutationAction||mutationBlocked||!reasonRule.ok(mutationReason)||busy||pending)return;const payload={selectionId:"result",intent:"SERVICE" as const,kind:"TEXT" as const,content:"",reason:mutationReason.trim()};const record:Stored={fingerprint:`${actorId}:${job.batchId}:${mutationAction}`,commandKey:crypto.randomUUID(),createdAt:Date.now(),expiresAt:Date.now()+86400000,actorId,payload,batchId:job.batchId,action:mutationAction,mutation:{expectedVersion:job.version,reason:mutationReason.trim()}};commands.remember(record.fingerprint,record.commandKey,{actorId,payload,batchId:record.batchId,action:record.action,mutation:record.mutation});setPending(record);if(!commands.isDurablyStored(record.fingerprint,record.commandKey)){setError("浏览器存不下这次操作，没有提交；请允许浏览器保存网站数据后查询原操作。");return;}await submit(false,false,record);}
 
   const customerName=(id:string)=>identities[id]?`${userNicknameText(identities[id].nickname,undefined)} · ${identities[id].userNo}`:`系统编号 ${id}`;
   const userCode=(id:string)=>identities[id]?.userNo??`U${id.padStart(8,"0")}`;
@@ -536,13 +597,14 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const rejectedCommand = pending?.replayRejection ? pending : null;
   // 名单读取失败时名单区自己写错误卡和「重试」（ST-34、ST-35），框顶不再重复同一句（DT-12）；名单区看不见时仍写在框顶。
   const listFailed=step===1&&!createBlocked&&!historyOpen&&previewList!=="selected"&&!query&&Boolean(error)&&!previewDenied;
+  const notice=error&&!listFailed?error:step===1?restoredFailure:"";
   const leave=(action:string,then:()=>void,returnTo:()=>HTMLElement|null)=>{afterSubmit.current=null;if(!lost.length){then();return;}setLeaving({action,then,returnTo});};
   const requestClose=()=>{if(releaseView){releaseView.cancel();return;}if(asking){cancelLeave();return;}if(picking){closePicker.current?.();return;}const from=document.activeElement;leave("放弃改动并离开",onClose,()=>from instanceof HTMLElement&&from.isConnected?from:cancelButton.current);};
   // 提交群发后继续：收起提示和已提交批次，第 2 步进第 3 步（同「下一步：确认名单」），焦点落到操作理由。
   const submitThenLeave=()=>{if(!asking)return;afterSubmit.current={then:asking.then,cancel:asking.cancel,returnTo:asking.returnTo};focusNext.current=()=>[reasonRef.current];wasAsking.current=null;setLeaving(null);setHistoryOpen(false);if(step===2){setStep(3);setAck(false);setPreviewList("included");}};
   const leaveFooter=asking&&<><Button className="rd-leave-discard" variant="danger-outline" onClick={()=>{const then=asking.then;wasAsking.current=null;setLeaving(null);then();}}>{asking.action}</Button><Button ref={stayButton} onClick={cancelLeave}>继续编辑</Button><Button ref={submitButton} variant="primary" disabledReason={leaveSubmitBlocked} onClick={submitThenLeave}>提交群发后继续</Button></>;
-  return <><Modal title={releaseView?"解除原操作记录":asking?"有未保存的修改":"圈选客户群发"} icon={releaseView||asking?"shield":"users"} wide busy={busy||uploading} dirty={releaseView?releaseVerified:!asking&&!picking&&lost.length>0} inputScope={releaseView?"release":"compose"} onClose={requestClose} footer={releaseView?releaseView.footer:asking?leaveFooter:<div className="m-admin-toolbar"><Button ref={cancelButton} disabled={busy||uploading} disabledReason={uploading?"图片正在上传，上传完再关闭":undefined} onClick={requestClose}>{step===4?"知道了":"取消"}</Button>{!historyOpen&&<>{step>1&&step<4&&!pending&&!picking&&<Button disabled={busy} disabledReason={uploading?"图片正在上传，上传完再返回":undefined} onClick={()=>setStep(n=>n-1)}>上一步</Button>}{step===1&&!createBlocked&&<Button variant="primary" disabledReason={!selected.size?"先勾选客户":undefined} disabled={busy||previewDenied||Boolean(pending)} onClick={()=>void freeze()}>{busy?"核对名单…":"下一步：编写内容"}</Button>}{step===2&&!picking&&<Button variant="primary" disabledReason={contentBlocked} onClick={()=>{setStep(3);setAck(false);setPreviewList("included");}}>下一步：确认名单</Button>}{step===3&&!pending&&<Button variant="primary" disabled={busy} disabledReason={!ready&&!busy?(selectionExpired?"名单已过期，请返回选人重新核对":"先写操作理由并勾选核对"):undefined} onClick={()=>void submit()}>{busy?"提交中…":"确认提交群发"}</Button>}</>}{pending&&notReceived&&!isRetryExpired(pending)&&!pending.readOnlyRecovery&&!pending.replayRejection&&<Button disabled={busy} disabledReason={retryRecipientBlock} onClick={()=>void submit(true,true)}>按原操作重试</Button>}{pending&&<Button variant="primary" disabled={busy} onClick={()=>void submit(true)}>查询原操作</Button>}</div>}>
-    {releaseView&&<section ref={releaseBox} className="m-bulk-release" tabIndex={-1} aria-label="解除原操作记录" onInput={e=>e.stopPropagation()}>{releaseView.body}{releaseEscHint&&<p className="rd-note" role="status">已勾选核实，按 Esc 不会返回；要返回请点「取消」。</p>}</section>}{asking&&<p>{asking.action==="放弃改动并刷新"?"刷新":"离开"}后{lost.join("、")}不会保留{text.trim()?"；文案留在这个浏览器标签页，下次打开还在":""}。</p>}{asking&&leaveSubmitBlocked&&<Notice tone="warn">现在不能提交：{leaveSubmitBlocked}。</Notice>}<div hidden={Boolean(asking||releaseView)}><div className="ui-support-workflow ui-support-contact-picker rd-stack"><Steps label="群发步骤" items={["圈选客户","编写内容","确认提交","逐客结果"].map((title,index) => ({ label: title, state: step > index + 1 ? "done" as const : step === index + 1 ? submitFailed && step === 3 ? "failed" as const : "current" as const : "todo" as const }))}/><p className="rd-sr-only" role="status">第 {step} 步：{["","圈选客户","编写内容","确认提交","逐客结果"][step]}</p>{error&&!listFailed&&!(pending&&isRetryExpired(pending)&&error===RETRY_EXPIRED_TEXT)&&<Notice tone={pending?"warn":"danger"}>{error}</Notice>}{uploadPending && !uploading && <Notice tone="warn">原图片上传结果未知。请选择同一张图片后按原操作重试；超过图片有效期或 24 小时，请联系管理员核对。</Notice>}
+  return <><Modal title={releaseView?"解除原操作记录":asking?"有未保存的修改":"圈选客户群发"} icon={releaseView||asking?"shield":"users"} wide busy={busy||uploading} dirty={releaseView?releaseVerified:!asking&&!picking&&lost.length>0} inputScope={releaseView?"release":"compose"} onClose={requestClose} footer={releaseView?releaseView.footer:asking?leaveFooter:<div className="m-admin-toolbar"><Button ref={cancelButton} disabled={busy||uploading} disabledReason={uploading?"图片正在上传，上传完再关闭":undefined} onClick={requestClose}>{step===4?"知道了":"取消"}</Button>{!historyOpen&&<>{step>1&&step<4&&!pending&&!picking&&<Button disabled={busy} disabledReason={uploading?"图片正在上传，上传完再返回":undefined} onClick={()=>{if(step===3&&submitFailed)setError("");setStep(n=>n-1);}}>上一步</Button>}{step===1&&!createBlocked&&<Button variant="primary" disabledReason={!selected.size?"先勾选客户":undefined} disabled={busy||previewDenied||Boolean(pending)} onClick={()=>void freeze()}>{busy?"核对名单…":"下一步：编写内容"}</Button>}{step===2&&!picking&&<Button variant="primary" disabledReason={contentBlocked} onClick={()=>{setStep(3);setAck(false);setPreviewList("included");}}>下一步：确认名单</Button>}{step===3&&!pending&&<Button variant="primary" disabled={busy} disabledReason={!ready&&!busy?contentBlocked??(selectionExpired?"名单已过期，请返回选人重新核对":"先写操作理由并勾选核对"):undefined} onClick={()=>void submit()}>{busy?"提交中…":"确认提交群发"}</Button>}</>}{pending&&notReceived&&!isRetryExpired(pending)&&!pending.readOnlyRecovery&&!pending.replayRejection&&<Button disabled={busy} disabledReason={retryRecipientBlock} onClick={()=>void submit(true,true)}>按原操作重试</Button>}{pending&&<Button variant="primary" disabled={busy} onClick={()=>void submit(true)}>查询原操作</Button>}</div>}>
+    {releaseView&&<section ref={releaseBox} className="m-bulk-release" tabIndex={-1} aria-label="解除原操作记录" onInput={e=>e.stopPropagation()}>{releaseView.body}{releaseEscHint&&<p className="rd-note" role="status">已勾选核实，按 Esc 不会返回；要返回请点「取消」。</p>}</section>}{asking&&<p>{asking.action==="放弃改动并刷新"?"刷新":"离开"}后{lost.join("、")}不会保留{text.trim()?"；文案留在这个浏览器标签页，下次打开还在":""}。</p>}{asking&&leaveSubmitBlocked&&<Notice tone="warn">现在不能提交：{leaveSubmitBlocked}。</Notice>}<div hidden={Boolean(asking||releaseView)}><div className="ui-support-workflow ui-support-contact-picker rd-stack"><Steps label="群发步骤" items={["圈选客户","编写内容","确认提交","逐客结果"].map((title,index) => ({ label: title, state: step > index + 1 ? "done" as const : step === index + 1 ? submitFailed && step === 3 ? "failed" as const : "current" as const : "todo" as const }))}/><p className="rd-sr-only" role="status">第 {step} 步：{["","圈选客户","编写内容","确认提交","逐客结果"][step]}</p>{notice&&!(pending&&isRetryExpired(pending)&&notice===RETRY_EXPIRED_TEXT)&&<Notice tone={pending?"warn":"danger"}>{notice}</Notice>}{uploadPending && !uploading && <Notice tone="warn">原图片上传结果未知。请选择同一张图片后按原操作重试；超过图片有效期或 24 小时，请联系管理员核对。</Notice>}
     <div className="m-bulk-steps rd-stack" hidden={historyOpen}>
     {previewIntent&&!pending&&<Notice tone="warn" action={<Button disabled={busy} onClick={()=>void generatePreview(previewIntent)}>{previewUnknown?"重新生成预览":"刷新原名单"}</Button>}>按上次{previewIntent.input.selectionMode==="ALL_FILTERED"?"全部筛选结果":"明确选中名单"}刷新并生成新快照，旧预览的确认作废；这会生成新的预览。</Notice>}
     {step===1&&createBlocked&&<Notice tone="warn">{createBlocked}</Notice>}
@@ -564,14 +626,14 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       {query.total>0&&<Pager label="客户名单" total={query.total} page={page} pageSize={10} sizes={[10]} loading={busy} onPage={setPage} onPageSize={()=>undefined}/>}</>}
       {selection&&excluded(selection)}
     </>}</>}
-    {step===2&&selection&&<><p className="m-bulk-head">名单已确定，共 {selection.count} 位 <Explain label="返回修改" content="内容返回修改时保留。"/></p>{!picking&&<Field label="本条消息用途" explain="普通服务不计维护；联系维护仅在消息成功提交后计一次，后续新的有效活动才形成成功维护。群发不清待回复。">{control=><Select {...control} aria-label="本条消息用途" value={intent} onChange={value=>setIntent(value as "SERVICE"|"MAINTENANCE")} options={[{value:"SERVICE",label:"普通服务"},{value:"MAINTENANCE",label:"联系维护"}]}/>}</Field>}<SupportContentTools ctx={ctx} inline onPanelChange={setPicking} closeRef={closePicker} disabled={uploading || Boolean(uploadPending)} onInsert={insert} onSelect={v=>{if(image)URL.revokeObjectURL(image.url);setImage(null);setChoice(v);if(!text.trim())setText(v.kind==="SKU"?"推荐商品："+v.name:"查看："+v.name);}}/>{choice&&!picking&&<div className="m-bulk-row"><span>已选：{choice.name}</span><Button size="sm" onClick={()=>setChoice(null)}>取消推荐</Button></div>}<div hidden={picking}><Field label="发送文案">{control=><Textarea {...control} ref={composerRef} aria-label="群发文案" rows={4} maxLength={10000} value={text} onChange={e=>setText(e.target.value)}/>}</Field></div>{!picking&&<Field label="群发图片">{control=><><input {...control} ref={fileRef} type="file" hidden accept="image/jpeg,image/png" disabled={uploading} onChange={e=>{void chooseFile(e.target.files?.[0]);e.target.value="";}}/><div><Button size="sm" disabledReason={uploading?"图片正在上传，上传完再换图":undefined} onClick={()=>fileRef.current?.click()}>选择图片</Button></div></>}</Field>}{image&&!picking&&<div><img src={image.url} alt="群发图片预览" className="rd-thumb"/><p>{image.assetId?"已上传，尚未发送":uploading?"正在上传，上传完才能关闭或换图":"尚未上传"}</p><div className="m-bulk-row-tools"><Button size="sm" disabledReason={uploading?"图片正在上传":image.assetId?"这张图片已上传":undefined} onClick={()=>void upload()}>上传或重试图片</Button><Button size="sm" disabledReason={uploading?"图片正在上传，上传完再移除":uploadPending?"先核对原图片上传结果":undefined} onClick={()=>{URL.revokeObjectURL(image.url);setImage(null);}}>移除图片</Button></div></div>}{uploadError&&!picking&&<p role="alert">{uploadError}</p>}{!picking&&excluded(selection)}</>}
-    {step===3&&<>{pending?<div className="rd-stack"><Notice tone="warn" action={pending.replayRejection?<VerifiedReleaseButton disabled={busy} onClick={()=>askRelease(pending)} />:undefined}>{permissionRefused ? replayFailure(pending) : isRetryExpired(pending)?RETRY_EXPIRED_TEXT:"已保存原操作号，查询和重试使用完全相同的名单及内容。"}</Notice><Facts><Fact k="原操作">{pending.action ? mutationLabel(pending.action) : "提交群发"}</Fact><Fact k="发出时间">{beijing(new Date(pending.createdAt).toISOString())}（北京时间）</Fact><Fact k={pending.batchId ? "原批次" : "原名单快照"}><span data-mono>{pending.batchId ?? pending.payload.selectionId}</span></Fact><Fact k="原理由">{permissionRefused ? "—" : pending.mutation?.reason ?? pending.payload.reason}</Fact>{pending.mutation && <Fact k="原批次版本">{pending.mutation.expectedVersion}</Fact>}{!pending.action && !pending.readOnlyRecovery && !permissionRefused && <><Fact k="原用途">{pending.payload.intent === "MAINTENANCE" ? "联系维护" : "普通服务"}</Fact><Fact k="原发送内容"><span className="rd-pre">{pending.payload.content}</span></Fact></>}</Facts><Fold inset title="技术信息" summary="操作编号与内容编号"><Facts><Fact k="操作编号"><span data-mono>{pending.commandKey}</span></Fact>{pending.payload.assetId && <Fact k="原图片编号"><span data-mono>{pending.payload.assetId}</span></Fact>}</Facts></Fold></div>:selection&&<>{selectionExpired&&<Notice tone="warn">名单已过期，请返回选人重新核对。</Notice>}<Facts><Fact k="发送给" lead unit="位客户">{selection.count}</Fact><Fact k="发送身份">当前专属客服本人</Fact><Fact k="用途">{intent==="SERVICE"?"普通服务":"联系维护"}</Fact><Fact k="内容类型">{image?"图片":choice?.kind==="SKU"?"商品推荐":choice?.kind==="LINK"?"页面链接":"文字"}</Fact><Fact k="发送内容"><span className="rd-pre">{text}</span>{choice&&<div>{choice.name}</div>}{image&&<img src={image.url} alt="确认群发图片" className="rd-thumb"/>}</Fact><Fact k="预览有效期至">{formatBusinessTimeCompact(selection.expiresAt)}（{businessZone().label}）<Explain label="预览过期怎么办" content="过期请返回选人重新核对。"/></Fact></Facts><Fold inset title="发送名单" open={previewList === "included"} onOpenChange={open=>setPreviewList(open ? "included" : "")} summary={`${selection.count} 位 · 都是你本人的客户（已核对）`}><RecordList label="发送名单" records={recipientRecords(selection)}/></Fold>{excluded(selection)}<Field label="操作理由" required hint={`至少 ${reasonRule.min} 字`} error={reasonLeft?reasonRule.hint(reason)||undefined:undefined}>{control=><Textarea {...control} ref={reasonRef} rows={3} value={reason} maxLength={reasonRule.max} disabled={busy} count={`${visibleReasonLength(reason)}/${reasonRule.max}`} onChange={e=>setReason(e.target.value)} onBlur={()=>setReasonLeft(true)}/>}</Field><Check label="已核对名单、当前专属客服、用途和内容，确认逐客独立发送。" checked={ack} disabled={busy} onChange={e=>setAck(e.target.checked)}/></>}</>}
-    {step===4&&job&&<>{resultError&&batchReadBlock&&<Notice tone="warn">批次结果加载失败，下面是 {beijing(job.readAt)}（北京时间）核对的批次值：{resultError}</Notice>}<Facts><Fact k="批次状态">{stateText[job.state]??"未知"}<Explain label="执行结束是什么意思" content="执行结束不代表全部成功，逐客结果看下面。"/></Fact><Fact k="批次"><span data-mono="">{job.batchId}</span></Fact><Fact k="名单">共 {job.frozenCount} 位 · 当前可读 {job.visibleCount} 位</Fact><Fact k="发送内容">{job.contentRestricted?"客户归属已变化，部分内容、附件和明细受限；不显示旧缓存。":job.content}</Fact></Facts>
+    {step===2&&selection&&<><p className="m-bulk-head">名单已确定，共 {selection.count} 位 <Explain label="返回修改" content="内容返回修改时保留。"/></p>{!picking&&<Field label="本条消息用途" explain="普通服务不计维护；联系维护仅在消息成功提交后计一次，后续新的有效活动才形成成功维护。群发不清待回复。">{control=><Select {...control} aria-label="本条消息用途" value={intent} onChange={value=>setIntent(value as "SERVICE"|"MAINTENANCE")} options={[{value:"SERVICE",label:"普通服务"},{value:"MAINTENANCE",label:"联系维护"}]}/>}</Field>}{!picking&&<Check label="本条设为强提醒" explain="客户可能看到弹窗或顶部提醒条，只提醒最新一条。" explainSide="top" explainAlign="start" help={strongBlocked?"带图片、商品或页面链接时不能设为强提醒，移除图片或取消推荐后可勾选":undefined} checked={strongOn} disabled={strongBlocked} onChange={e=>setStrongReminder(e.target.checked)}/>}<SupportContentTools ctx={ctx} inline onPanelChange={setPicking} closeRef={closePicker} disabled={uploading || Boolean(uploadPending)} onInsert={insert} onSelect={v=>{if(image)URL.revokeObjectURL(image.url);setImage(null);setStrongReminder(false);setChoice(v);if(!text.trim())setText(v.kind==="SKU"?"推荐商品："+v.name:"查看："+v.name);}}/>{choice&&!picking&&<div className="m-bulk-row"><span>已选：{choice.name}</span><Button size="sm" onClick={()=>setChoice(null)}>取消推荐</Button></div>}<div hidden={picking}><Field label="发送文案" error={content.length>2000?"发送文案最多 2,000 字，请删减后再继续":undefined}>{control=><Textarea {...control} ref={composerRef} aria-label="群发文案" rows={4} value={text} count={`${content.length.toLocaleString("en-US")}/2,000`} onChange={e=>setText(e.target.value)}/>}</Field></div>{!picking&&<Field label="群发图片">{control=><><input {...control} ref={fileRef} type="file" hidden accept="image/jpeg,image/png" disabled={uploading} onChange={e=>{void chooseFile(e.target.files?.[0]);e.target.value="";}}/><div><Button size="sm" disabledReason={uploading?"图片正在上传，上传完再换图":undefined} onClick={()=>fileRef.current?.click()}>选择图片</Button></div></>}</Field>}{image&&!picking&&<div><img src={image.url} alt="群发图片预览" className="rd-thumb"/><p>{image.assetId?"已上传，尚未发送":uploading?"正在上传，上传完才能关闭或换图":"尚未上传"}</p><div className="m-bulk-row-tools"><Button size="sm" disabledReason={uploading?"图片正在上传":image.assetId?"这张图片已上传":undefined} onClick={()=>void upload()}>上传或重试图片</Button><Button size="sm" disabledReason={uploading?"图片正在上传，上传完再移除":uploadPending?"先核对原图片上传结果":undefined} onClick={()=>{URL.revokeObjectURL(image.url);setImage(null);}}>移除图片</Button></div></div>}{uploadError&&!picking&&<p role="alert">{uploadError}</p>}{!picking&&excluded(selection)}</>}
+    {step===3&&<>{pending?<div className="rd-stack"><Notice tone="warn" action={pending.replayRejection?<VerifiedReleaseButton disabled={busy} onClick={()=>askRelease(pending)} />:undefined}>{permissionRefused ? replayFailure(pending) : isRetryExpired(pending)?RETRY_EXPIRED_TEXT:"已保存原操作号，查询和重试使用完全相同的名单及内容。"}</Notice><Facts><Fact k="原操作">{pending.action ? mutationLabel(pending.action) : "提交群发"}</Fact><Fact k="发出时间">{beijing(new Date(pending.createdAt).toISOString())}（北京时间）</Fact><Fact k={pending.batchId ? "原批次" : "原名单快照"}><span data-mono>{pending.batchId ?? pending.payload.selectionId}</span></Fact><Fact k="原理由">{permissionRefused ? "—" : pending.mutation?.reason ?? pending.payload.reason}</Fact>{pending.mutation && <Fact k="原批次版本">{pending.mutation.expectedVersion}</Fact>}{!pending.action && !pending.readOnlyRecovery && !permissionRefused && <><Fact k="原用途">{pending.payload.intent === "MAINTENANCE" ? "联系维护" : "普通服务"}</Fact>{pending.payload.strongReminder && <Fact k="原强提醒">是</Fact>}<Fact k="原发送内容"><span className="rd-pre">{pending.payload.content}</span></Fact></>}</Facts><Fold inset title="技术信息" summary="操作编号与内容编号"><Facts><Fact k="操作编号"><span data-mono>{pending.commandKey}</span></Fact>{pending.payload.assetId && <Fact k="原图片编号"><span data-mono>{pending.payload.assetId}</span></Fact>}</Facts></Fold></div>:selection&&<>{selectionExpired&&<Notice tone="warn">名单已过期，请返回选人重新核对。</Notice>}<Facts><Fact k="发送给" lead unit="位客户">{selection.count}</Fact><Fact k="发送身份">当前专属客服本人</Fact><Fact k="用途">{intent==="SERVICE"?"普通服务":"联系维护"}</Fact><Fact k="内容类型">{image?"图片":choice?.kind==="SKU"?"商品推荐":choice?.kind==="LINK"?"页面链接":"文字"}</Fact><Fact k="发送内容"><span className="rd-pre">{text}</span>{choice&&<div>{choice.name}</div>}{image&&<img src={image.url} alt="确认群发图片" className="rd-thumb"/>}</Fact><Fact k="预览有效期至">{formatBusinessTimeCompact(selection.expiresAt)}（{businessZone().label}）<Explain label="预览过期怎么办" content="过期请返回选人重新核对。"/></Fact></Facts>{strongOn&&<p className="m-bulk-strong-note"><StrongTag/>将给这 {selection.count} 位客户发强提醒。发送成功且符合展示条件时，客户的 App 或 H5 Lite 会弹窗或显示顶部提醒条。发送结果以逐客结果为准。<Explain label="强提醒怎么显示" content="每位客户只提醒最新一条待查看的强提醒。客户在客服会话页里时不弹窗，也不显示提醒条；在充值、提现等资金页或有其他弹层时只显示提醒条；旧版 App 和 H5 Lite 按普通消息显示。"/></p>}<Fold inset title="发送名单" open={previewList === "included"} onOpenChange={open=>setPreviewList(open ? "included" : "")} summary={`${selection.count} 位 · 都是你本人的客户（已核对）`}><RecordList label="发送名单" records={recipientRecords(selection)}/></Fold>{excluded(selection)}<Field label="操作理由" required hint={`至少 ${reasonRule.min} 字`} error={reasonLeft?reasonRule.hint(reason)||undefined:undefined}>{control=><Textarea {...control} ref={reasonRef} rows={3} value={reason} maxLength={reasonRule.max} disabled={busy} count={`${visibleReasonLength(reason)}/${reasonRule.max}`} onChange={e=>setReason(e.target.value)} onBlur={()=>setReasonLeft(true)}/>}</Field><Check label="已核对名单、当前专属客服、用途和内容，确认逐客独立发送。" checked={ack} disabled={busy} onChange={e=>setAck(e.target.checked)}/></>}</>}
+    {step===4&&job&&<>{strongNotice&&<Notice tone="warn">{strongNotice}</Notice>}{resultError&&batchReadBlock&&<Notice tone="warn">批次结果加载失败，下面是 {beijing(job.readAt)}（北京时间）核对的批次值：{resultError}</Notice>}<Facts><Fact k="批次状态">{stateText[job.state]??"未知"}<Explain label="执行结束是什么意思" content="执行结束不代表全部成功，逐客结果看下面。"/></Fact><Fact k="批次"><span data-mono="">{job.batchId}</span>{job.strongReminder&&<StrongTag/>}</Fact><Fact k="名单">共 {job.frozenCount} 位 · 当前可读 {job.visibleCount} 位</Fact><Fact k="发送内容">{job.contentRestricted?"客户归属已变化，部分内容、附件和明细受限；不显示旧缓存。":job.content}</Fact></Facts>
       <div className="m-bulk-counts"><span>总数 <b>{job.counts.total}</b></span>{job.counts.failed>0&&<StatusTag tone="danger">失败 {job.counts.failed}</StatusTag>}{job.counts.unknown>0&&<StatusTag tone="warn">结果未知 {job.counts.unknown}</StatusTag>}<span>已提交 <b>{job.counts.sent}</b></span>{job.counts.failed===0&&<span>失败 <b>0</b></span>}<span>跳过 <b>{job.counts.skipped}</b></span><span>取消 <b>{job.counts.cancelled}</b></span><span>待处理（已知）<b>{job.counts.pending-job.counts.unknown}</b></span></div>
       <div className="m-bulk-row"><Button size="sm" onClick={()=>setResultRetry(n=>n+1)}>刷新原批次</Button><span className="m-bulk-row-tools"><Button size="sm" disabledReason={cancelBlocked||undefined} onClick={()=>setMutationAction("cancel")}>取消未提交项</Button><Button size="sm" disabledReason={retryBlocked||undefined} onClick={()=>setMutationAction("retry")}>核对并重试失败项</Button></span></div>
       {mutationAction&&<div className="rd-stack"><p>{mutationAction==="cancel"?"取消只影响未提交项，已经提交的消息保留。":"先核对原消息，已提交、客户分配已变化或不再维护项不重发。"}</p><Field label="操作理由" required hint="至少 8 字" explain="提交中或原结果未知时，不能重复操作。">{control=><Textarea {...control} rows={3} minLength={8} maxLength={200} value={mutationReason} count={`${visibleReasonLength(mutationReason)}/200`} onChange={e=>setMutationReason(e.target.value)}/>}</Field><div className="m-bulk-row-tools"><Button variant="primary" size="sm" disabled={busy||Boolean(pending)||!reasonRule.ok(mutationReason)||mutationReason.trim().length>200} disabledReason={mutationBlocked||undefined} onClick={()=>void mutate()}>确认{mutationAction==="cancel"?"取消剩余":"核对重试"}</Button><Button size="sm" disabled={busy} onClick={()=>setMutationAction(null)}>返回结果</Button></div></div>}
       {(mutationFailure||resultError&&!batchReadBlock)&&<Notice tone="danger">{mutationFailure}{resultError&&!batchReadBlock&&` 逐客明细加载失败：${resultError}`}</Notice>}
-      {!recipients?<p role="status">逐客明细暂未读取</p>:<Table label="逐客结果"><thead><tr><Th>客户</Th><Th>结果</Th><Th>原因</Th><Th>原会话</Th></tr></thead><tbody>{recipients.map((r,i)=><Tr key={r.customerId+":"+i}><Td>{customerName(r.customerId)}</Td><Td><StatusTag tone={recipientTone(r)}>{r.resultCertainty==="UNKNOWN"?"未知":stateText[r.state]??"未知"}</StatusTag></Td><Td>{r.failureCode?{...conversationReasonText,SUPPORT_ASSIGNMENT_CHANGED:"客户分配已变化，本次跳过",SUPPORT_CUSTOMER_NOT_FOUND:"发送时客户已不在发起人的可发送范围，本次跳过",SUPPORT_SESSION_BUSY:"客户正由其他客服接待，本次跳过",SUPPORT_MAINTENANCE_NOT_DUE:"联系维护未到期或未设置维护间隔，本次未发送",SUPPORT_WRITE_FORBIDDEN:"发送时没有发送权限，本次跳过",SUPPORT_PRODUCTION_PATH_FORBIDDEN:"当前环境不允许发送，本次跳过",SUPPORT_MAINTENANCE_STOPPED:"客户已停止维护",SUPPORT_AGENT_UNAVAILABLE:"专属客服当前不可发送",RESULT_UNKNOWN:"需核对原提交结果",SUPPORT_BULK_PAYLOAD_REVIEW_REQUIRED:"原内容需核对，暂不自动重发"}[r.failureCode]??"执行未通过，请核对客户与原消息":"—"}{r.retryable?" · 可核对重试":""}</Td><Td>{r.conversationNo?<a className="rd-link" href={`/service/sessions?conversationNo=${encodeURIComponent(r.conversationNo)}`}>打开原客户会话</a>:"—"}</Td></Tr>)}</tbody></Table>}
+      {!recipients?<p role="status">逐客明细暂未读取</p>:<Table label="逐客结果"><thead><tr><Th>客户</Th><Th>结果</Th><Th>原因</Th><Th>原会话</Th></tr></thead><tbody>{recipients.map((r,i)=><Tr key={r.customerId+":"+i}><Td>{customerName(r.customerId)}</Td><Td><span className="m-bulk-result"><StatusTag tone={recipientTone(r)}>{r.resultCertainty==="UNKNOWN"?"未知":stateText[r.state]??"未知"}</StatusTag>{job.strongReminder&&<StrongTag/>}</span></Td><Td>{r.failureCode?{...conversationReasonText,[SUPPORT_STRONG_REMINDER_NOT_ALLOWED]:"不满足强提醒条件，本次跳过",NOT_BOUND_ADVISOR:"发起人不是这位客户的专属客服，不能设强提醒，本次跳过",NOT_TEXT:"只有纯文字能设强提醒，本次跳过",SUPPORT_ASSIGNMENT_CHANGED:"客户分配已变化，本次跳过",SUPPORT_CUSTOMER_NOT_FOUND:"发送时客户已不在发起人的可发送范围，本次跳过",SUPPORT_SESSION_BUSY:"客户正由其他客服接待，本次跳过",SUPPORT_MAINTENANCE_NOT_DUE:"联系维护未到期或未设置维护间隔，本次未发送",SUPPORT_WRITE_FORBIDDEN:"发送时没有发送权限，本次跳过",SUPPORT_PRODUCTION_PATH_FORBIDDEN:"当前环境不允许发送，本次跳过",SUPPORT_MAINTENANCE_STOPPED:"客户已停止维护",SUPPORT_AGENT_UNAVAILABLE:"专属客服当前不可发送",RESULT_UNKNOWN:"需核对原提交结果",SUPPORT_BULK_PAYLOAD_REVIEW_REQUIRED:"原内容需核对，暂不自动重发"}[r.failureCode]??"执行未通过，请核对客户与原消息":"—"}{r.retryable?" · 可核对重试":""}</Td><Td>{r.conversationNo?<a className="rd-link" href={`/service/sessions?conversationNo=${encodeURIComponent(r.conversationNo)}`}>打开原客户会话</a>:"—"}</Td></Tr>)}</tbody></Table>}
       {recipientTotal>0&&<Pager label="逐客结果" total={recipientTotal} page={recipientPage} pageSize={10} sizes={[10]} onPage={setRecipientPage} onPageSize={()=>undefined}/>}</>}
     {step===4&&!job&&(mutationFailure||resultError)&&<Notice tone="danger" action={resultError ? <Button size="sm" onClick={()=>setResultRetry(n=>n+1)}>刷新原批次</Button> : undefined}>{mutationFailure}{resultError&&` ${resultError}`}</Notice>}
     {/* 「核实后解除」常显，不收进技术信息（OP-126）；操作编号仍在技术信息里（OP-154）。 */}
@@ -581,7 +643,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     </Fold>}
     </div>
     {!picking&&uploading&&<p className="rd-note" role="status">已提交批次：图片正在上传，上传完再查看。</p>}
-    {!picking&&!uploading&&<Fold inset title="已提交批次" explain="关闭后可以在这里恢复查看。" open={historyOpen} onOpenChange={setHistoryOpen} summary={jobsError?"加载失败":jobs?`${jobsTotal} 批`:"正在加载…"}>{jobsError?<div role="alert" className="m-bulk-row"><span>已提交批次加载失败。{jobsError}</span><Button size="sm" onClick={()=>setJobsRetry(n=>n+1)}>重试</Button></div>:!jobs?<p role="status">正在加载…</p>:<>{!jobs.length&&<p role="status">暂无已提交批次，提交群发后会显示在这里。</p>}{jobs.map(j=><div className="m-bulk-row" key={j.batchId}><span>{stateText[j.state]??"未知"} · {j.frozenCount} 位{j.counts.failed>0?` · 失败 ${j.counts.failed}`:""}</span><Button size="sm" data-batch={j.batchId} disabled={Boolean(pending)||busy} disabledReason={uploading?"图片正在上传，上传完再查看":undefined} onClick={()=>leave("放弃改动并查看结果",()=>{setJob(j);setRecoveryBatchId(null);setMutationFailure("");setStep(4);setRecipientPage(1);setHistoryOpen(false);},()=>[...document.querySelectorAll<HTMLElement>("[data-batch]")].find(el=>el.dataset.batch===j.batchId)??cancelButton.current)}>查看结果</Button></div>)}{jobsTotal>0&&<Pager label="已提交批次" total={jobsTotal} page={jobsPage} pageSize={10} sizes={[10]} onPage={setJobsPage} onPageSize={()=>undefined}/>}</>}</Fold>}
+    {!picking&&!uploading&&<Fold inset title="已提交批次" explain="关闭后可以在这里恢复查看。" open={historyOpen} onOpenChange={setHistoryOpen} summary={jobsError?"加载失败":jobs?`${jobsTotal} 批`:"正在加载…"}>{jobsError?<div role="alert" className="m-bulk-row"><span>已提交批次加载失败。{jobsError}</span><Button size="sm" onClick={()=>setJobsRetry(n=>n+1)}>重试</Button></div>:!jobs?<p role="status">正在加载…</p>:<>{!jobs.length&&<p role="status">暂无已提交批次，提交群发后会显示在这里。</p>}{jobs.map(j=><div className="m-bulk-row" key={j.batchId}><span>{stateText[j.state]??"未知"} · {j.frozenCount} 位{j.counts.failed>0?` · 失败 ${j.counts.failed}`:""}{j.strongReminder&&<StrongTag/>}</span><Button size="sm" data-batch={j.batchId} disabled={Boolean(pending)||busy} disabledReason={uploading?"图片正在上传，上传完再查看":undefined} onClick={()=>leave("放弃改动并查看结果",()=>{setStrongNotice("");setJob(j);setRecoveryBatchId(null);setMutationFailure("");setStep(4);setRecipientPage(1);setHistoryOpen(false);},()=>[...document.querySelectorAll<HTMLElement>("[data-batch]")].find(el=>el.dataset.batch===j.batchId)??cancelButton.current)}>查看结果</Button></div>)}{jobsTotal>0&&<Pager label="已提交批次" total={jobsTotal} page={jobsPage} pageSize={10} sizes={[10]} onPage={setJobsPage} onPageSize={()=>undefined}/>}</>}</Fold>}
     </div></div>
   </Modal></>;
 }
