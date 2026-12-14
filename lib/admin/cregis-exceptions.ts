@@ -551,6 +551,42 @@ export function parseExceptionUserRows(value: unknown): ExceptionRow[] {
   });
 }
 
+/** B295 已结案记录与待处理观察分开。金额只校验十进制文本和粉尘范围，不转换精度。 */
+export async function fetchD1CregisDustRecords(
+  { network, from, to }: { network: FundsNetwork | ""; from: string; to: string },
+  cursor: string | null = null,
+) {
+  const query = new URLSearchParams();
+  if (network) query.set("network", network);
+  if (from) query.set("from", from);
+  if (to) query.set("to", to);
+  if (cursor !== null) query.set("cursor", cursor);
+  const page = await financeAdminRequest<unknown>(`/cregis/dust-records${query.size ? `?${query}` : ""}`);
+  const invalid = (): never => { throw new Error("收到的数据不完整，已停止显示"); };
+  if (!page || typeof page !== "object" || Array.isArray(page)) return invalid();
+  const { items, nextCursor } = page as Record<string, unknown>;
+  if (!Array.isArray(items) || (nextCursor !== null && (typeof nextCursor !== "string"
+    || !nextCursor.trim() || nextCursor === cursor || !items.length))) return invalid();
+
+  const records = items.map((item: unknown) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return invalid();
+    const { observationId, network: chain, txid, logIndex, address, userId, fromAddress,
+      rawAmount, observedAt, result, closedAt } = item as Record<string, unknown>;
+    if (!isExceptionId(observationId) || (userId !== null && !isExceptionId(userId))
+      || (chain !== "BEP20" && chain !== "ERC20" && chain !== "TRC20") || (network && chain !== network)
+      || typeof txid !== "string" || !txid.trim() || typeof address !== "string" || !address.trim()
+      || typeof logIndex !== "number" || !Number.isSafeInteger(logIndex) || logIndex < 0
+      || (fromAddress !== null && (typeof fromAddress !== "string" || !fromAddress.trim()))
+      || typeof rawAmount !== "string" || !/^0+(?:\.0(?:0\d*)?)?$/.test(rawAmount)
+      || (result !== "AUTO_CLOSED" && result !== "MANUAL_CLOSED")
+      || typeof observedAt !== "string" || typeof closedAt !== "string"
+      || !(parseBusinessTime(observedAt) <= parseBusinessTime(closedAt))) return invalid();
+    return { observationId, network: chain, txid, logIndex, address, userId, fromAddress,
+      rawAmount, observedAt, result, closedAt } as const;
+  });
+  return { items: records, nextCursor };
+}
+
 /** B283 的链上观察没有 CID。用观察号作队列键，原始金额不能经过入账精度转换。 */
 function parseDustObservations(value: unknown): DustObservation[] {
   const chain = { BEP20: "2510", ERC20: "60", TRC20: "195" };

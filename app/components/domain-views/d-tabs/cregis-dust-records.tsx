@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { Coins, Inbox, RefreshCw } from "lucide-react";
 import {
@@ -27,11 +27,14 @@ import {
   type SelectOption,
 } from "@/app/components/rd";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import type { FundsNetwork } from "@/lib/admin/cregis-exceptions";
+import { fetchD1CregisDustRecords, FUNDS_NETWORKS, type FundsNetwork } from "@/lib/admin/cregis-exceptions";
+import { DRequestError } from "@/lib/admin/d-client";
+import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { isBusinessDay } from "../advisor-scope";
 import "../advisor-scope.css";
-import { catAmount, LongValue, zoneLabel } from "./d1-shared";
+import { catAmount, LongValue, readParam, writeParams, zoneLabel } from "./d1-shared";
 import { D1UserText, type D1UserRow } from "./d1-user";
 
 export type DustRecordNetwork = FundsNetwork;
@@ -500,23 +503,100 @@ export function CregisDustRecordsView({
   );
 }
 
-/**
- * D1「粉尘记录」页签容器。
- * 数据由下一项接入（GET /api/admin/finance/cregis/dust-records，见后端待办 §B295）；
- * 本阶段固定渲染「还没开通」占位状态，并保留筛选草稿交互与「异常处理」页签切换。
- */
+function readDustFilter(): DustRecordsFilter {
+  const savedNetwork = readParam("dustNetwork");
+  const network = FUNDS_NETWORKS.find(value => value === savedNetwork) ?? "";
+  const from = readParam("dustFrom") ?? "";
+  const to = readParam("dustTo") ?? "";
+  const filter: DustRecordsFilter = { network, from: isBusinessDay(from) ? from : "", to: isBusinessDay(to) ? to : "" };
+  return filter.from && filter.to && filter.from > filter.to ? { ...EMPTY_DUST_FILTER, network } : filter;
+}
+
+type DustReadState = {
+  status: CregisDustRecordsViewProps["status"] | "denied";
+  items: CregisDustRecord[];
+  nextCursor?: string | null;
+  refreshing?: boolean;
+  loadingMore?: boolean;
+  error?: string;
+  loadMoreError?: string;
+};
+
+const INITIAL_READ: DustReadState = { status: "loading", items: [] };
+
 export function CregisDustRecords({
-  reloadKey: _reloadKey,
+  reloadKey,
   onOpenExceptions,
 }: {
   reloadKey?: number;
   onOpenExceptions: () => void;
 }) {
   const userHref = useD1UserDetailHref();
-  const [draft, setDraft] = useState<DustRecordsFilter>(EMPTY_DUST_FILTER);
-  const [applied, setApplied] = useState<DustRecordsFilter>(EMPTY_DUST_FILTER);
-  const [filterNotice, setFilterNotice] = useState<string | undefined>(undefined);
+  const [applied, setApplied] = useState(readDustFilter);
+  const [draft, setDraft] = useState(applied);
+  const [filterNotice, setFilterNotice] = useState<string>();
   const [dateInvalid, setDateInvalid] = useState(false);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [read, setRead] = useState(INITIAL_READ);
+  const requestId = useRef(0);
+
+  const load = useCallback(async (cursor: string | null = null) => {
+    const current = ++requestId.current;
+    setRead(previous => {
+      if (previous.status !== "ready") return INITIAL_READ;
+      return { ...previous, refreshing: cursor === null, loadingMore: cursor !== null, loadMoreError: undefined };
+    });
+    try {
+      const page = await fetchD1CregisDustRecords(applied, cursor);
+      if (current !== requestId.current) return;
+      setRead(previous => {
+        const items = new Map((cursor === null ? [] : previous.items).map(row => [row.observationId, row]));
+        for (const row of page.items) {
+          if (!items.has(row.observationId)) items.set(row.observationId, row);
+        }
+        return { status: "ready", items: [...items.values()], nextCursor: page.nextCursor };
+      });
+      if (cursor === null) setSelectedId(id => page.items.some(row => row.observationId === id) ? id : null);
+    } catch (failure) {
+      if (current !== requestId.current) return;
+      if (failure instanceof DRequestError && (failure.status === 401 || failure.status === 403)) {
+        setSelectedId(null);
+        setRead({ status: "denied", items: [] });
+        if (failure.status === 403) announcePermissionDenied();
+        return;
+      }
+      const error = displayAdminReadError(failure);
+      if (cursor !== null) {
+        setRead(previous => ({ ...previous, loadingMore: false, loadMoreError: error }));
+        return;
+      }
+      setSelectedId(null);
+      const unavailable = failure instanceof DRequestError && failure.status === 404 && failure.code === 404
+        && (failure.reasonCode === "FINANCE_ROUTE_NOT_FOUND" || failure.reasonCode === "RESOURCE_NOT_FOUND");
+      setRead(unavailable ? { status: "unavailable", items: [] } : { status: "error", items: [], error });
+    }
+  }, [applied]);
+
+  useEffect(() => {
+    writeParams({ dustNetwork: applied.network, dustFrom: applied.from, dustTo: applied.to });
+  }, [applied]);
+
+  useEffect(() => {
+    void load();
+    return () => { requestId.current++; };
+  }, [load, reloadKey]);
+
+  function apply(next: DustRecordsFilter) {
+    if (next.network === applied.network && next.from === applied.from && next.to === applied.to) {
+      void load();
+      return;
+    }
+    // ST-32 换条件先清旧行，同条件刷新才保留。
+    requestId.current++;
+    setRead(INITIAL_READ);
+    setSelectedId(null);
+    setApplied(next);
+  }
 
   const handleDraftChange = useCallback((patch: Partial<DustRecordsFilter>) => {
     setDraft((current) => ({ ...current, ...patch }));
@@ -533,8 +613,8 @@ export function CregisDustRecords({
     setFilterNotice("到账日期没填完整。这次没有查询。");
   }, []);
 
-  const handleApply = useCallback(() => {
-    const problem = validateDustFilter(draft, false);
+  function handleApply() {
+    const problem = validateDustFilter(draft, read.items.length > 0);
     if (problem) {
       setDateInvalid(true);
       setFilterNotice(problem);
@@ -542,45 +622,57 @@ export function CregisDustRecords({
     }
     setDateInvalid(false);
     setFilterNotice(undefined);
-    setApplied(draft);
-  }, [draft]);
+    apply(draft);
+  }
 
-  const handleClear = useCallback(() => {
+  function handleClear() {
     setDateInvalid(false);
     setFilterNotice(undefined);
     setDraft(EMPTY_DUST_FILTER);
-    setApplied(EMPTY_DUST_FILTER);
-  }, []);
+    apply(EMPTY_DUST_FILTER);
+  }
 
-  const handleRemoveFilter = useCallback((key: "network" | "date") => {
+  function handleRemoveFilter(key: "network" | "date") {
     const patch: Partial<DustRecordsFilter> = key === "network" ? { network: "" } : { from: "", to: "" };
     setDraft((current) => ({ ...current, ...patch }));
-    setApplied((current) => ({ ...current, ...patch }));
+    apply({ ...applied, ...patch });
     if (key === "date") {
       setDateInvalid(false);
       setFilterNotice(undefined);
     }
-  }, []);
+  }
 
+  // ST-39 无权时收起整个区块，外壳负责权限重读和会话失效。
+  if (read.status === "denied") return null;
+  const refresh = () => void load();
+  const loadMore = () => {
+    if (read.nextCursor && !read.loadingMore && !read.refreshing) void load(read.nextCursor);
+  };
   return (
     <CregisDustRecordsView
-      status="unavailable"
-      items={[]}
+      status={read.status}
+      items={read.items}
+      error={read.error}
+      reloading={read.refreshing ? "refresh" : null}
+      hasMore={Boolean(read.nextCursor)}
+      loadingMore={read.loadingMore}
+      loadMoreError={read.loadMoreError}
       draft={draft}
       applied={applied}
       filterNotice={filterNotice}
       dateInvalid={dateInvalid}
-      selectedId={null}
+      selectedId={selectedId}
       resolveUserHref={userHref}
       onDraftChange={handleDraftChange}
       onInvalidDate={handleInvalidDate}
       onApply={handleApply}
       onClear={handleClear}
       onRemoveFilter={handleRemoveFilter}
-      onLoadMore={() => undefined}
-      onRetry={() => undefined}
-      onRefresh={() => undefined}
-      onSelect={() => undefined}
+      onLoadMore={loadMore}
+      onRetryMore={loadMore}
+      onRetry={refresh}
+      onRefresh={refresh}
+      onSelect={setSelectedId}
       onOpenExceptions={onOpenExceptions}
     />
   );
