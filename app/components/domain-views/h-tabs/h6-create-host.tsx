@@ -142,9 +142,10 @@ export function H6CreateHost({
     async (commandKey: string) => {
       const [record] = pending.list();
       if (record?.commandKey !== commandKey) return;
+      // 先清掉上次的没权限说明再取横幅底稿，这次查到、查无或别的错误都不带旧说明。
+      forbiddenQueries.delete(commandKey);
       const original = unknownBanner(record);
       const expired = isRetryExpired(record);
-      forbiddenQueries.delete(commandKey);
       setBanner(current => current?.kind === "unknown-miss"
         ? { ...current, querying: true, queryError: null }
         : { ...original, querying: true });
