@@ -611,7 +611,7 @@ export function MessageThread({ messages, relWhen, resetKey, agentName, agentAva
               {!m.cta && m.ctaHref && m.ctaHref !== "—" && (
                 <span className="msg-script" style={{ marginTop: 6 }}>点击后跳转 → {m.ctaHref}</span>
               )}
-              {(m.strongReminder || m.receipt) && <span className="msg-receipt">{m.strongReminder && <span className="msg-strong">强提醒</span>}{m.strongReminder && m.receipt && " · "}{m.receipt}</span>}
+              {(m.strongReminder || m.receipt) && <span className="msg-receipt">{m.strongReminder && <span className="msg-strong"><Icon name="bell" size={12} />强提醒</span>}{m.strongReminder && m.receipt && " · "}{m.receipt}</span>}
             </div>
           </div>
         );
