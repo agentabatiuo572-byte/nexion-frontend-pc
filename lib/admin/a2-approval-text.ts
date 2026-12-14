@@ -1,6 +1,7 @@
 import type { A2OperationRow, A2RoleGrantsReview } from "./a2-client";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 import { nexGridBrandText } from "./brand-copy";
+import { J1_GATE_NAMES } from "./j1-gates";
 import { k1EarningSourceName } from "./k1-earning-sources";
 import { parseK1ReleaseTicketBefore } from "./k1-release-ticket";
 import { operatorDeviceStatus } from "./e-operator-display";
@@ -51,8 +52,8 @@ const REVIEW_OPERATION_BY_ACTION: Record<string, string> = {
 };
 
 /** J1 恢复单后端存的对象是开关代号（「恢复业务开关 · withdraw」）；显示成紧急停用开关页卡片上的名字（OpsKillSwitchService 的 GATE_SEEDS）。 */
-const J1_GATE_NAMES: Record<string, string> = { withdraw: "提现开关", staking: "质押开关", genesis: "创世节点开关", exchange: "兑换开关", trial: "试用开关" };
-export const j1GateName = (key: string) => J1_GATE_NAMES[key] ?? key;
+const gateNames: Record<string, string> = J1_GATE_NAMES;
+export const j1GateName = (key: string) => gateNames[key] ?? key;
 
 /** F1 写入的动作后缀区分晋升和降级（可以选「降级」和 V8），只有晋升才免覆盖率、按发起权限撤回。 */
 export function isV8PromotionAction(operationCode: string | null | undefined, action: string) {
@@ -256,7 +257,7 @@ export const CHANGE_LABELS: Record<string, string> = {
   lifecycle: "生命周期", supersededBy: "后继商品", tradeinDiscount: "换新折扣", unlockPhase: "解锁阶段",
   purchaseGate: "购买限制", imageAssetId: "产品图编号", imageObjectKey: "产品图存储位置", imagePreviewUrl: "产品图预览",
   tag: "商品标签", status: "商城状态", inventoryMode: "库存模式", expectedUpdatedAt: "修改前的更新时间",
-  updatedAt: "更新时间", trialEligible: "允许试用", productType: "商品类型", reason: "操作理由", operator: "操作者",
+  updatedAt: "更新时间", trialEligible: "免费试用设置", productType: "商品类型", reason: "操作理由", operator: "操作者",
   rankMin: "最低 V 等级", directsMin: "最低有效直接邀请", teamUsdtMin: "最低团队订单额", mode: "条件组合",
   activeDirectMin: "最低有效直接邀请", teamComputePointsMin: "最低团队算力点",
   enforce: "启用限制", quotaCap: "总配额", quotaSold: "已用配额", quotaPeriod: "配额周期",
@@ -435,10 +436,12 @@ export function valueText(key: string | undefined, value: unknown, labels = CHAN
     return key === "datacenter" && value !== undefined ? "按托管机房清单分配" : "—";
   }
   if (value === null || value === undefined) {
-    if (key === "clearMonthlyTarget" || key === "trialEligible") return "否";
+    if (key === "clearMonthlyTarget") return "否";
+    if (key === "trialEligible") return "不可选";
     return "未设置";
   }
   if (key === "tagline" || key?.startsWith("taglineTranslations.")) return String(value);
+  if (key === "trialEligible" && typeof value === "boolean") return value ? "可选" : "不可选";
   // 「显示购买动态」和商品页确认框一样写开／关；其他布尔项照旧写是／否。
   if (key === "liveActivityVisible" && typeof value === "boolean") return value ? "开" : "关";
   if (typeof value === "boolean") return value ? "是" : "否";

@@ -155,3 +155,14 @@
 .ui-support-workflow > .m-bulk-steps[hidden] { display: none; }
 /* 外层不是折叠，rd.css 里相邻两个折叠收掉间距的规则跨不过去：编写区最后一块是技术信息折叠、紧跟着「已提交批次」时照样收掉。 */
 .rd-modal .ui-support-workflow > .m-bulk-steps:not([hidden]):has(> .rd-fold[data-inset]:last-child) + .rd-fold[data-inset] { margin-top: -12px; }
+/* 群发强提醒：标签带底，和 M3 单发、持续接待小窗同一形态；确认句是给人读的次文字，不放进加粗的事实值（VS-105）；勾选不可用时字变灰、原因常显在问号后同一行（OP-126，同 M3 .m3s-flags） */
+.ui-support-workflow .m-bulk-strong { display: inline-flex; align-items: center; gap: 4px; margin-left: var(--rd-space-2); padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--rd-control); color: var(--rd-text-2); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-regular); white-space: nowrap; vertical-align: 1px; }
+.ui-support-workflow .m-bulk-strong svg { flex: none; }
+.ui-support-workflow .m-bulk-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px var(--rd-space-2); }
+.ui-support-workflow .m-bulk-result .m-bulk-strong { margin-left: 0; }
+.ui-support-workflow .m-bulk-strong-note { margin: var(--rd-space-3) 0; color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.ui-support-workflow .m-bulk-strong-note .m-bulk-strong { margin: 0 var(--rd-space-2) 0 0; }
+.ui-support-workflow .rd-check-item:has(.rd-check:disabled) > label { color: var(--rd-text-disabled); cursor: not-allowed; }
+.ui-support-workflow .rd-check-item:has(> .rd-form-help) { grid-template-columns: 16px auto minmax(0, 1fr); }
+.ui-support-workflow .rd-check-item > .rd-form-help { grid-column: 3; grid-row: 1; align-self: center; }
+.rd-modal .ui-support-workflow textarea.rd-textarea { max-height: 240px; overflow-y: auto; }

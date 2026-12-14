@@ -7,6 +7,7 @@ const K1_EARNING_SOURCE_NAMES: Record<string, string> = {
   TRIAL: "试用收益", DEVICE: "设备收益", TASK: "任务奖励", COMMISSION: "团队奖励", REFERRAL: "邀请奖励", WELCOME: "新人奖励",
   QUEST_REWARD: "任务奖励",
   EVENT_REWARD: "活动奖励",
+  GIFT_CODE_REWARD: "礼品码奖励",
   PROMOTION_REWARD: "促销活动奖励",
   DAILY_CHECK_IN: "签到奖励",
   DAILY_MILESTONE: "连签里程碑奖励",

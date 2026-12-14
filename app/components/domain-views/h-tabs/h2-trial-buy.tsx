@@ -656,7 +656,7 @@ export function BuySection({ ctx, list, readError, trialTargetNo, blocked, block
         <div className="h2-buy-form">
           <div className="h2-buy-checks">
             <CheckGroup summary={`候选 ${candidates.length} 款`}
-              legend={<>其他可购买设备<Explain label="其他可购买设备的说明" side="bottom" align="start" content={<><p>能勾的：在售 · 通过上架条件 · 售价大于 0 · 实体设备或云份额</p><p>开没开「允许试用」都不影响。</p></>} /></>}>
+              legend={<>其他可购买设备<Explain label="其他可购买设备的说明" side="bottom" align="start" content={<><p>能勾的：在售 · 通过上架条件 · 售价大于 0 · 实体设备或云份额</p><p>勾没勾「免费试用设置可选」都不影响。</p></>} /></>}>
               {candidates.map((candidate) => {
                 const listed = inList.has(candidate.productNo);
                 const on = picked.includes(candidate.productNo);

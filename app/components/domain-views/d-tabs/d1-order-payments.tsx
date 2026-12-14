@@ -19,7 +19,7 @@ import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFunds, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState, type PurchasePaymentWalletBlock } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
-import { LongValue, MidId, PendingNotices, withD1Recovery, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { D1Reason, d1ReasonText, LongValue, MidId, PendingNotices, withD1Recovery, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { formatFixedAmount } from "./d-amount";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
@@ -79,7 +79,7 @@ function paymentReasonText(reason: PurchasePaymentRecord["reason"]): string | un
   const value = reason?.trim();
   if (!value) return;
   if (Object.hasOwn(paymentReasonNames, value)) return paymentReasonNames[value];
-  return /^[A-Z0-9_:]+$/.test(value) ? "付款原因待核实" : reason ?? undefined;
+  return d1ReasonText(value, "付款原因待核实");
 }
 
 /** 「已退款」按后端的退款结案状态筛，不在付款状态枚举里（BUG-549）。 */
@@ -600,6 +600,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
     return <span title={res.full} aria-label={res.full}>{res.display}{withUnit ? " USDT" : ""}</span>;
   };
   const r = record;
+  const reasonText = r && paymentReasonText(r.reason);
   const auditReachable = !scoped && reach("/platform/audit", "platform_a2_read") && !!intentNo;
   return <Drawer open={!!intentNo} onClose={onClose} title="付款详情" sub={intentNo ?? undefined} icon={ReceiptText} tone="role-other" busy={busy} nav={nav}
     footer={<Decision
@@ -616,7 +617,7 @@ function PaymentDetail({ intentNo, owner, owns, ctx, reloadTick, pending, nav, o
       : <JudgmentPoints loading={loading || !r} rows={r ? [
         { label: "用户实付", icon: Coins, tone: "money", value: fixedUsdt(r.totalUsdt), reason: <>订单 {fixedUsdt(r.subtotalUsdt, false)} · 手续费 {fixedUsdt(r.channelFeeUsdt, false)} · 网络费 {fixedUsdt(r.networkConfirmFeeUsdt, false)}</> },
         { label: "用途 · 付款方式", value: `${kindText[r.kind] ?? "待确认"} · ${methodText[r.paymentMethod]}` },
-        { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? (r.refundReceipt?.channel === "WALLET" ? "已退到用户余额，付款已结案。" : "退款已核对，付款已结案。") : paymentReasonText(r.reason) },
+        { label: "状态", state: shownStateTone(r) === "progress" ? undefined : shownStateTone(r), value: shownStateText(r), reason: refundClosed(r) ? (r.refundReceipt?.channel === "WALLET" ? "已退到用户余额，付款已结案。" : "退款已核对，付款已结案。") : r.reason && reasonText ? <D1Reason reason={r.reason} message={reasonText} /> : undefined },
         { label: "是否完成", state: r.refundStatus === "REFUNDED" || purchaseWasDelivered(r) && r.status === "DELIVERED" && r.receipt ? undefined : "warn", value: r.refundStatus === "REFUNDED" ? "否，已退款" : purchaseWasDelivered(r) ? "是" : r.receipt ? "业务已确认，待核对" : "否", reason: deliveryNote(r) },
         ...(canReconcile && r.refundCloseoutBlockedReason ? [{ label: "退款结案", state: "warn" as const, value: "不能退到余额", reason: walletBlockCause[r.refundCloseoutBlockedReason] }] : []),
         ...(pending ? [{ label: "结果未知", state: "warn" as const, value: "这笔付款有一次操作结果未知，请在页面上方的提醒里查看。" }] : []),

@@ -1,3 +1,4 @@
+import { type GIFT_CODE_TRIAL, isGiftCodeTrial } from "./device-source";
 import { parseE6DecimalJson } from "./e6-decimal";
 import { parseCustomerPhoneFields, type CustomerListQuery, type CustomerPhoneFields } from "./customer-phone";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
@@ -21,7 +22,7 @@ export type E5DeviceState = "active" | "busy" | "offline" | "inventory" | "pendi
 export type E5QueryErrorCode = "E5_SIM_STATE_INVALID" | "E5_SOURCE_INVALID";
 export type E5SimState = "WAITING_ACTIVATION" | "WAITING_INIT" | "LEGACY_PENDING" | "RUNNING" | "WAITING_CONFIG" | "PAUSED" | "CLOSING" | "STOPPED" | "UNBOUND" | "ERROR" | "SIM_OFF";
 export interface E5CurrentTask { taskNo: string; name: string; taskClass: string; startedAt: string; dueAt: string }
-export type E5SourceChannel = "ORDER" | "TRADE_IN" | "TRIAL" | "PROMOTION_GIFT";
+export type E5SourceChannel = "ORDER" | "TRADE_IN" | "TRIAL" | "PROMOTION_GIFT" | typeof GIFT_CODE_TRIAL;
 
 export interface E5MonthlyTarget {
   cycleIndex: number;
@@ -101,7 +102,8 @@ export function canResumeE5UserDevicesFrom(device: E5Device) {
 }
 
 /** Explicit ownership takes precedence over the merged UNBOUND projection; absent ownership keeps the legacy rule. */
-export function canActivateE5Device(device: Pick<E5Device, "simState" | "rawStatus" | "ownershipStatus">, force = false) {
+export function canActivateE5Device(device: Pick<E5Device, "simState" | "rawStatus" | "ownershipStatus" | "sourceChannel">, force = false) {
+  if (isGiftCodeTrial(device.sourceChannel)) return false;
   const raw = device.rawStatus.trim().toUpperCase();
   if (device.ownershipStatus === null) {
     if (device.simState === "UNBOUND" || raw === "UNBOUND") return false;

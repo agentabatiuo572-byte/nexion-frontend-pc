@@ -4,7 +4,7 @@ import { parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Coins, FileCheck2, HandCoins, Receipt, RotateCcw, Undo2 } from "lucide-react";
 import {
-  BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Field, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, Notice, Select, StatusTag, Steps,
+  BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, Field, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, Notice, Select, StatusTag, Steps,
   Table, Td, Textarea, Th, Tr,
 } from "@/app/components/rd";
 import type { KeyValueRow, StateTone } from "@/app/components/rd";
@@ -13,12 +13,12 @@ import { adminAuthLifecycleEpoch, adminAuthActivityAllowed } from "@/lib/admin/a
 import { d1PendingObjectReason, DOutcomeUnknownError, DRequestError, type D1RelatedObject } from "@/lib/admin/d-client";
 import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
-import { EXCEPTION_STATE as STATE, ExceptionPageInvalidError, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisRefundHoldReasons, getCregisUser, isCregisRefundInProgress, isExceptionId, parseCregisUser,
+import { EXCEPTION_STATE as STATE, ExceptionPageInvalidError, feeApprovalStateLabel, REFUND_FEE_MODE as MODE, readRefundFeePolicy, readRefundFeeCases, exceptionChallengeId, exceptionCommand, exceptionFee, exceptionId, exceptionList, exceptionObject, exceptionRead, exceptionVersion, getCregisExceptionErrorMessage, getCregisRefundHoldReasons, getCregisUser, isCregisRefundInProgress, isExceptionId, parseCregisUser,
   type CregisUser, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
 import { compareEditDecimals, type OperatorBriefKind } from "../design-kit";
 import type { DCtx } from "./types";
-import { LongValue, d1MakerLabel, fixedCatAmount, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
+import { D1ErrorInfo, LongValue, d1MakerLabel, fixedCatAmount, usdt, zoneLabel, type LongValueKind } from "./d1-shared";
 import { formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
@@ -152,7 +152,13 @@ function caseRows(row: ExceptionRecord): KeyValueRow[] {
   return facts.filter(([, , value], index) => index < 4 || value != null && value !== "").map(([key, name, value, kind]) => ({ key, label: name,
     // 毛额、费用、净额、待追偿四格按全站金额写法；ID、地址、证据、理由照原文（F06）。
     // 有用户信息时写「昵称 用户编码」（D1UserText），旧后端照旧写系统编号，没有用户写「—」。
-    value: key === "user" && row.d1User ? <D1UserText row={row.d1User} /> : key === "error" ? ADMIN_ERROR_MESSAGES[String(value)] ?? `原因待核对（${label(value)}）` : kind && value != null ? <LongValue value={label(value)} kind={kind} label={name} /> : CASE_AMOUNT_KEYS.has(key) ? amount(value) : label(value), mono: !!kind && value != null }));
+    value: key === "user" && row.d1User ? <D1UserText row={row.d1User} /> : key === "error" ? <CaseFailure code={label(value)} /> : kind && value != null ? <LongValue value={label(value)} kind={kind} label={name} /> : CASE_AMOUNT_KEYS.has(key) ? amount(value) : label(value), mono: !!kind && value != null }));
+}
+
+function CaseFailure({ code, unknownHold = [] }: { code: string; unknownHold?: string[] }) {
+  const message = getCregisExceptionErrorMessage(code) ?? "原因待核对，请联系值班人员。";
+  return <>{message}<D1ErrorInfo label="核查说明" explanation="请核对工单和对应的转账记录。"
+    raw={<><p>错误码 {code}</p>{unknownHold.length > 0 && <p>原因码 {unknownHold.join("、")}</p>}</>} /></>;
 }
 
 type OperationsProps = {
@@ -604,9 +610,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         <JudgmentPoints rows={[
           { label: "状态", state: stateTone(openedRow) === "progress" ? undefined : stateTone(openedRow), value: STATE[stateOf(openedRow)] ?? "未知", reason: openedRow.makerId != null ? `发起人 ${d1MakerLabel(openedRow.makerName, label(openedRow.makerId), isMaker(openedRow, session?.adminId))}` : undefined },
           { label: "净额", icon: Coins, tone: "money", value: openedRow.netAmount == null ? "—" : `${usdt(String(openedRow.netAmount))} USDT`, reason: openedRow.grossAmount != null ? `毛额 ${usdt(String(openedRow.grossAmount))} · 费用 ${openedRow.feeAmount == null ? "—" : usdt(String(openedRow.feeAmount))}` : undefined },
-          // 错误码给查证的人看，收进值后面的问号（TX-05、TX-16）；工单内容里不再写一遍（DT-12）。
-          ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: <>{ADMIN_ERROR_MESSAGES[String(openedRow.lastError)] ?? "原因待核对"}<Explain label="技术信息" content={unknownHold.length
-            ? <><p>错误码 {label(openedRow.lastError)}</p><p>原因码 {unknownHold.join("、")}</p></> : `错误码 ${label(openedRow.lastError)}`} /></> }] : []),
+          ...(openedRow.lastError ? [{ label: "待核查", state: "warn" as const, value: <CaseFailure code={label(openedRow.lastError)} unknownHold={unknownHold} /> }] : []),
           ...holdLines.map((line, index) => ({ label: index === 0 ? "挡住发送" : "", value: line })),
         ]} />
         {openedUser && <D1UserBlock row={openedUser} href={userHref(openedUser)} />}

@@ -20,7 +20,11 @@ import { IconTile } from "./icon-tile";
 import type { StateTone } from "./tone";
 
 export function ControlGrid({ label, children }: { label: string; children: ReactNode }) {
-  return <div className="rd-control-grid" role="group" aria-label={label}>{children}</div>;
+  return (
+    <div className="rd-control-grid-wrap">
+      <div className="rd-control-grid" role="group" aria-label={label}>{children}</div>
+    </div>
+  );
 }
 
 export function ControlCard({ title, icon, tone, attention, explain, status, select, action }: {

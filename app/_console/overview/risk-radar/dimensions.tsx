@@ -6,10 +6,11 @@
  * 有事的项排前面、展开成卡片，写清数字和线、为什么、去哪页；正常的项收成一行，安静（DP-05）。
  */
 import type { ReactNode } from "react";
-import { AlertTriangle, ArrowLeftRight, Ban, CircleHelp, Gauge, Gem, Hourglass, Landmark, Layers, Power, Scale, ShieldAlert, Ticket, UserX, type LucideIcon } from "lucide-react";
-import { BarList, Fact, Facts, Figure, StatusTag, ThresholdMeter } from "@/app/components/rd";
+import { AlertTriangle, ArrowLeftRight, Ban, CircleHelp, Gauge, Gem, Gift, Hourglass, Landmark, Layers, Power, Scale, ShieldAlert, Ticket, UserX, type LucideIcon } from "lucide-react";
+import { BarList, Explain, Fact, Facts, Figure, StatusTag, ThresholdMeter } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { B5Radar } from "@/lib/admin/b5-client";
+import { J1_GATE_NAMES } from "@/lib/admin/j1-gates";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { amountText } from "@/lib/admin/treasury-amount";
@@ -23,9 +24,9 @@ type Level = "danger" | "warn" | "ok" | "neutral";
 const LEVEL_TAG: Record<Level, string> = { danger: "告警", warn: "注意", ok: "正常", neutral: "无法计算" };
 const LEVEL_RANK: Record<Level, number> = { danger: 0, warn: 1, neutral: 2, ok: 3 };
 
-/** 和「紧急停用开关」同名同序（J1、B0 一致）：提现、试用、兑换、创世节点、质押。 */
-export const GATE_NAMES: Record<string, string> = { withdraw: "提现开关", trial: "试用开关", exchange: "兑换开关", genesis: "创世节点开关", staking: "质押开关" };
-const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Layers, genesis: Gem, exchange: ArrowLeftRight, trial: Ticket };
+/** 和「紧急停用开关」同名同序（J1、B0 一致）：提现、试用、兑换、创世节点、礼品码、质押。 */
+export const GATE_NAMES = J1_GATE_NAMES;
+const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Layers, genesis: Gem, exchange: ArrowLeftRight, trial: Ticket, gift_code: Gift };
 
 /** 接口给的比率不舍入，大数加千分位（DT-14）：0.5234 写 52.34%，10981.9 写 10,981.9%。 */
 const groupedPct = (pct: number) => `${amountDisplay(Number(pct.toFixed(6)))}%`;
@@ -203,7 +204,7 @@ function switchesDimension(data: B5Radar): Dimension {
         })}
       </ul>
     ),
-    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到紧急停用开关页办。开关还没设置过时系统按关闭处理，也写已关停；设置有误时这页会读不出来。地区限制不在这里，到「地区访问限制」看。",
+    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到「紧急停用开关」页办。关停礼品码开关只暂停领取，批次审批、生成照常，码的有效期照常计时，到期收回照常；开关还没设置过时系统按关闭处理，也写已关停；设置有误时这页会读不出来。地区限制不在这里，到「地区访问限制」看。",
   };
 }
 
@@ -278,7 +279,8 @@ export function IssueCard({ item, actions, extra }: { item: BuiltDimension; acti
     <section className="b5-issue" data-tone={item.level} aria-labelledby={`b5-dim-${item.key}`}>
       <div className="b5-issue-head">
         <span className="b5-c-ic b5-c-ic-tone" aria-hidden><Icon size={14} strokeWidth={1.9} /></span>
-        <h2 id={`b5-dim-${item.key}`} className="b5-issue-name" title={item.explainText}>{item.name}</h2>
+        <h2 id={`b5-dim-${item.key}`} className="b5-issue-name" title={item.key === "kill-switches" ? undefined : item.explainText}>{item.name}</h2>
+        {item.key === "kill-switches" && <Explain label={`${item.name}说明`} content={item.explainText} />}
         <StatusTag tone={TAG_TONE[item.level]} icon={TAG_ICON[item.level]}>{LEVEL_TAG[item.level]}</StatusTag>
         {extra}
       </div>
@@ -299,7 +301,7 @@ export function QuietRow({ item, actions, extra }: { item: BuiltDimension; actio
       <div className="b5-quiet-top">
         <span className="b5-quiet-title">
           <span className="b5-quiet-ic" aria-hidden><Icon size={15} strokeWidth={1.85} /></span>
-          <span className="b5-quiet-name" title={item.explainText}>{item.name}</span>
+          <span className="b5-quiet-name" title={item.key === "kill-switches" ? undefined : item.explainText}>{item.name}{item.key === "kill-switches" && <Explain label={`${item.name}说明`} content={item.explainText} />}</span>
         </span>
         <span className="b5-quiet-state">
           <StatusTag tone={TAG_TONE[item.level]} icon={TAG_ICON[item.level]}>{item.level === "neutral" && item.key === "coverage" ? "不用算" : LEVEL_TAG[item.level]}</StatusTag>

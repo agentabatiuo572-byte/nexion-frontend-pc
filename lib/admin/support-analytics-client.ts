@@ -1,9 +1,11 @@
+import { GIFT_CODE_TRIAL } from "./device-source.ts";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceDecimal, performanceEvents, performanceGeneration, performanceMeasured, performanceInteger, performanceObject, performancePeriod, performanceText, performanceWindow, privatePerformance, samePerformanceWindow, type PerformanceWindow } from "./support-performance-contract";
 import { SupportClientError, supportRequest } from "./m-support-client.ts";
 import { parseBusinessTime } from "./business-time.ts";
 import { parseInvitationCountReason, parseInvitationInviter } from "./invitation-read-contract.ts";
 import { supportContractMalformed } from "./m-support-read-contract.ts";
 
+const ACQUISITIONS = ["PAID_PURCHASE", GIFT_CODE_TRIAL, "UNKNOWN"] as const;
 const VIEWS = ["OVERVIEW", "AGENTS", "CUSTOMERS", "FINANCE", "DEVICES", "ACTIVITY"] as const;
 const DETAIL_VIEWS = ["NET_CONTRIBUTIONS", "FIRST_DEPOSITS", "FIRST_PURCHASES"] as const;
 export type SupportAnalyticsDetailView = typeof DETAIL_VIEWS[number];
@@ -105,7 +107,7 @@ function devices(value: unknown) {
   return { held: count(r.held), unknownHolding: count(r.unknownHolding), status: enumeration(r.status, STATUS), partitions: array(r.partitions, value => {
     const p = object(value, "dimension value devices");
     const dimension = enumeration(p.dimension, ["CONNECTION", "ACQUISITION", "ENVIRONMENT"]);
-    const v = dimension === "CONNECTION" ? enumeration(p.value, ["ONLINE", "OFFLINE", "UNKNOWN", "NOT_APPLICABLE"]) : dimension === "ACQUISITION" ? enumeration(p.value, ["PAID_PURCHASE", "UNKNOWN"]) : enumeration(p.value, ["UNKNOWN"]);
+    const v = dimension === "CONNECTION" ? enumeration(p.value, ["ONLINE", "OFFLINE", "UNKNOWN", "NOT_APPLICABLE"]) : dimension === "ACQUISITION" ? enumeration(p.value, ACQUISITIONS) : enumeration(p.value, ["UNKNOWN"]);
     return { dimension, value: v, devices: count(p.devices) };
   }) };
 }
@@ -302,7 +304,7 @@ function parseDetailResponse(value: unknown, expected: ReturnType<typeof query>,
 }
 function deviceRow(value: unknown) {
   const r = object(value, "deviceId customerId deviceType hashrate holdingStatus connectionStatus acquisition activatedAt deactivatedAt");
-  return { deviceId: id(r.deviceId), customerId: id(r.customerId), deviceType: nullableText(r.deviceType), hashrate: decimal(r.hashrate), holdingStatus: enumeration(r.holdingStatus, ["AVAILABLE", "UNKNOWN"]), connectionStatus: enumeration(r.connectionStatus, ["ONLINE", "OFFLINE", "UNKNOWN", "NOT_APPLICABLE"]), acquisition: enumeration(r.acquisition, ["PAID_PURCHASE", "UNKNOWN"]), activatedAt: nullableInstant(r.activatedAt), deactivatedAt: nullableInstant(r.deactivatedAt) };
+  return { deviceId: id(r.deviceId), customerId: id(r.customerId), deviceType: nullableText(r.deviceType), hashrate: decimal(r.hashrate), holdingStatus: enumeration(r.holdingStatus, ["AVAILABLE", "UNKNOWN"]), connectionStatus: enumeration(r.connectionStatus, ["ONLINE", "OFFLINE", "UNKNOWN", "NOT_APPLICABLE"]), acquisition: enumeration(r.acquisition, ACQUISITIONS), activatedAt: nullableInstant(r.activatedAt), deactivatedAt: nullableInstant(r.deactivatedAt) };
 }
 export type SupportAnalyticsCustomer = ReturnType<typeof customer>;
 export type SupportAnalyticsAgent = ReturnType<typeof agent>;

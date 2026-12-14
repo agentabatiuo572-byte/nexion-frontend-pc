@@ -1582,7 +1582,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   TRIAL_PRODUCT_PRICE_INVALID: "试用目标商品价格无效，请先到「商品管理与上架条件」配置正确售价。",
   TRIAL_PRODUCT_OUT_OF_STOCK: "试用目标商品当前库存为 0，请先到「商品管理与上架条件」补充真实库存。",
   TRIAL_PRODUCT_STOCK_INVALID: "试用目标商品库存数据无效，请先到「商品管理与上架条件」修正库存。",
-  "E1 商品未开启允许试用": "这个商品没开启「允许试用」，请先在「商品管理与上架条件」开启后再选择。",
+  "E1 商品未开启允许试用": "这个商品没勾选「免费试用设置可选」，请先在「商品管理与上架条件」勾选后再选择。",
   TRIAL_POLICY_BUSINESS_TABLE_UNAVAILABLE: "免费试用设置暂时不可用，本次没有保存；请稍后刷新页面再重试。",
   TRIAL_EXPLICIT_PURCHASE_REQUIRED: "强制扣款已停用。请用户到 App 或 H5 的试用页主动确认购买。",
   TRIAL_OPTIONS_ACTOR_MISMATCH: "确认账号与当前登录账号不符，这次没有保存。",
