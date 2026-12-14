@@ -53,9 +53,9 @@ export function H6CreateBanner({
   onDismiss,
 }: {
   banner: H6CreateBannerState;
-  /** 待接线：只读查询原建批操作（fetchA2ProposalByKey，不重发）。 */
+  /** 只读查询原建批操作，不重发。 */
   onQueryOriginal?: (commandKey: string) => void;
-  /** 待接线：超过 24 小时且明确查无后打开 OP-153「解除原操作记录」核实弹窗。 */
+  /** 超过 24 小时且明确查无后打开 OP-153「解除原操作记录」核实弹窗。 */
   onRequestRelease?: (banner: Extract<H6CreateBannerState, { kind: "unknown-miss" }>) => void;
   /** 关闭已确认结果横幅（仅 submitted / unknown-found 允许关闭；结果未知横幅不可手动关闭）。 */
   onDismiss?: () => void;

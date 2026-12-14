@@ -1,6 +1,25 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
+import {
+  A2ProposalReceiptIncompleteError,
+  a2H6Status,
+  createA2CommandKey,
+  fetchA2ProposalByKey,
+} from "@/lib/admin/a2-client";
+import { isH6ProposalId } from "@/lib/admin/a2-policy";
+import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
+import { createH6Batch } from "@/lib/admin/h-client";
+import { H6_OPERATION_CODE, H6InvalidResponseError, type H6CreateRequest } from "@/lib/admin/h6-contract";
+import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "@/lib/admin/outcome-classification";
+import {
+  createPendingMutationStore,
+  isRetryExpired,
+  type PendingMutationRecord,
+} from "@/lib/admin/pending-mutation-store";
+import { fmtNum } from "@/lib/format";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import { useVerifiedRelease } from "../verified-release";
 import H6GiftCodes, { type H6ListHooks } from "./h6-gift-codes";
 import {
@@ -11,23 +30,55 @@ import {
 import { H6CreateDrawer, type H6CreateSubmitPayload } from "./h6-create-drawer";
 import type { H6Ctx } from "./types";
 
-/**
- * H6「礼品码」建批宿主：将新建批次抽屉、提交审批确认框与顶部结果/未知横幅接到列表页的 H6ListHooks。
- * 写操作请求、本地待确认持久化（pending-mutation-store）、重放与查回结果判定均保留「待接线」占位，由后续 Codex 接线。
- */
+type PendingCreate = PendingMutationRecord & { body: H6CreateRequest; summary: string };
+
+// H6 PRD §14：同一发起人只锁新建。过期后仍可按原键查询，不重发建批。
+const pending = createPendingMutationStore<PendingCreate>({
+  storageKey: "nexion-admin-h6-pending-create",
+  retainExpiredRecords: true,
+  isValidRecord: row => row.fingerprint === H6_OPERATION_CODE && typeof row.summary === "string" && !!row.summary,
+});
+
+function unknownBanner(record: PendingCreate) {
+  return {
+    kind: "unknown" as const,
+    commandKey: record.commandKey,
+    summary: record.summary,
+    submittedAt: record.createdAt,
+  };
+}
+
+type GrowthError = Error & {
+  status?: number;
+  apiCode?: number;
+  apiMessage?: string;
+  bodyUnreadable?: boolean;
+  unknownOutcome?: boolean;
+};
+
+function isCreateRejection(error: unknown): error is GrowthError {
+  if (!(error instanceof Error)) return false;
+  const { status, apiCode, apiMessage, bodyUnreadable, unknownOutcome } = error as GrowthError;
+  return typeof status === "number" && isDeterministicRejection(status, apiCode)
+    && !bodyUnreadable && !unknownOutcome && typeof apiCode === "number" && apiCode < 500
+    && !isIdempotencyOutcomeOpen(apiMessage) && apiMessage !== "OPERATION_RESULT_UNKNOWN";
+}
+
+/** H6「礼品码」建批宿主：将新建批次抽屉、提交审批确认框与顶部结果/未知横幅接到列表页的 H6ListHooks。 */
 export function H6CreateHost({
   ctx,
   hooks,
-  initialBanner = null,
 }: {
   ctx: H6Ctx;
   /** 外部（如并行的批次详情模块）可透传其余 hooks，与建批槽位合并。 */
   hooks?: H6ListHooks;
-  /** 可选初始横幅状态（待接线：后续由 pending-mutation-store 初始化未确认建批记录）。 */
-  initialBanner?: H6CreateBannerState | null;
 }) {
   const [createOpen, setCreateOpen] = useState(false);
-  const [banner, setBanner] = useState<H6CreateBannerState | null>(initialBanner);
+  const [banner, setBanner] = useState<H6CreateBannerState | null>(() => {
+    const [record] = pending.list();
+    return record ? unknownBanner(record) : null;
+  });
+  const [refreshToken, setRefreshToken] = useState(0);
   const release = useVerifiedRelease(ctx.toast);
 
   const isCreateUnknown = banner?.kind === "unknown" || banner?.kind === "unknown-miss";
@@ -35,38 +86,101 @@ export function H6CreateHost({
     hooks?.createPendingReason ?? (isCreateUnknown ? H6_CREATE_PENDING_LOCK_REASON : null);
 
   const handleOpenCreate = useCallback(() => {
-    if (createPendingReason) return;
+    if (!ctx.access.create || createPendingReason) return;
     setCreateOpen(true);
-  }, [createPendingReason]);
+  }, [ctx.access.create, createPendingReason]);
 
-  // 待接线：提交建批审批（发前 remember pending-mutation-store，调 createH6Batch，成功置 banner=submitted 并递增 refreshToken，网络/5xx 置 banner=unknown）。
   const handleSubmitBatch = useCallback(
-    async (_payload: H6CreateSubmitPayload) => {
-      ctx.toast("建批提交审批接口待接线", "info");
+    async ({ values, reason, valuation }: H6CreateSubmitPayload) => {
+      if (pending.get(H6_OPERATION_CODE)) throw new Error(H6_CREATE_PENDING_LOCK_REASON);
+      const commandKey = createA2CommandKey("h6-create");
+      const body = { values, reason };
+      const summary = `${valuation.perCodeSummary} × ${fmtNum(values.total)} 张`;
+      pending.remember(H6_OPERATION_CODE, commandKey, { body, summary });
+      const [record] = pending.list();
+      if (record?.commandKey !== commandKey || !pending.isDurablyStored(H6_OPERATION_CODE, commandKey)) {
+        pending.forget(H6_OPERATION_CODE, commandKey);
+        throw new Error(ADMIN_ERROR_MESSAGES.H7_REQUEST_STORAGE_UNAVAILABLE);
+      }
+
+      try {
+        const receipt = await createH6Batch(body, commandKey);
+        if (!isH6ProposalId(receipt.proposalId)) throw new H6InvalidResponseError();
+        pending.forget(H6_OPERATION_CODE, commandKey);
+        setBanner({ kind: "submitted", ...receipt });
+        setRefreshToken(value => value + 1);
+      } catch (cause) {
+        if (isCreateRejection(cause)) {
+          const { status, apiCode, apiMessage } = cause;
+          pending.forget(H6_OPERATION_CODE, commandKey);
+          if (status === 401 || apiCode === 401) {
+            useAdminAuth.getState().signOut();
+          } else if (status === 403 || apiCode === 403 || isPermissionDenied(cause)) {
+            announcePermissionDenied("GIFT_CODE_FORBIDDEN");
+          } else if (apiMessage === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH") {
+            // 建批经 A2 提案，异参冲突的原始错误码与礼品码直接写不同。
+            throw new Error("GIFT_CODE_REQUEST_CONFLICT");
+          } else {
+            throw cause;
+          }
+        } else {
+          setBanner(unknownBanner(record));
+        }
+      }
+      setCreateOpen(false);
     },
-    [ctx],
+    [],
   );
 
-  // 待接线：只读查询原建批操作（调 fetchA2ProposalByKey(commandKey, true, "metadata")，核实 mine/operationCode/obj/batchId/status 后切 unknown-found 或 unknown-miss）。
   const handleQueryOriginal = useCallback(
-    (_commandKey: string) => {
-      ctx.toast("查询原建批操作待接线", "info");
+    async (commandKey: string) => {
+      const [record] = pending.list();
+      if (record?.commandKey !== commandKey) return;
+      const original = unknownBanner(record);
+      const expired = isRetryExpired(record);
+      setBanner(current => current?.kind === "unknown-miss"
+        ? { ...current, querying: true, queryError: null }
+        : { ...original, querying: true });
+      try {
+        const ticket = await fetchA2ProposalByKey(commandKey, true, "metadata");
+        if (!ticket) {
+          // 只有过期后发起的查询明确返回 A2_PROPOSAL_NOT_FOUND 才允许核实解除。
+          setBanner({ ...original, kind: "unknown-miss", checkedAt: Date.now(), expired });
+          return;
+        }
+        const batch = ticket.giftCodeBatch;
+        if (!ticket.mine || ticket.operationCode !== H6_OPERATION_CODE || !batch
+          || batch.makerId !== record.commandOwnerId || batch.batchId !== ticket.obj
+          || batch.proposalId !== ticket.id || a2H6Status(batch) !== ticket.status) {
+          throw new A2ProposalReceiptIncompleteError();
+        }
+        pending.forget(record.fingerprint, commandKey);
+        setBanner({
+          kind: "unknown-found", commandKey, submittedAt: record.createdAt,
+          batchId: batch.batchId, proposalId: ticket.id, batchState: batch.state,
+        });
+        setRefreshToken(value => value + 1);
+      } catch (error) {
+        setBanner({ ...original, queryError: displayAdminReadError(error) });
+      }
     },
-    [ctx],
+    [],
   );
 
   // OP-153：超过 24 小时且明确查无后打开核实弹窗，勾选「我已核实原操作的结果」才解除本标签页记录（不重发）。
   const handleRequestRelease = useCallback(
     (item: Extract<H6CreateBannerState, { kind: "unknown-miss" }>) => {
+      if (!item.expired || item.querying) return;
       release.ask({
         operation: "提交新批次审批",
         targetLabel: "批次内容",
         target: item.summary,
         expiredNotFound: true,
         createdAt: item.submittedAt,
-        getSnapshot: () => item.commandKey,
+        getSnapshot: () => pending.list().find(row => row.commandKey === item.commandKey && isRetryExpired(row))?.commandKey,
         release: () => {
-          // 待接线：从 pending-mutation-store 清除对应 commandKey 后清空 banner 解锁新建按钮。
+          pending.forget(H6_OPERATION_CODE, item.commandKey);
+          if (pending.get(H6_OPERATION_CODE)) return false;
           setBanner(null);
           return true;
         },
@@ -104,6 +218,7 @@ export function H6CreateHost({
     createPendingReason,
     topNotice,
     selectedBatchId: highlightedBatchId,
+    refreshToken: (hooks?.refreshToken ?? 0) + refreshToken,
   };
 
   return (
