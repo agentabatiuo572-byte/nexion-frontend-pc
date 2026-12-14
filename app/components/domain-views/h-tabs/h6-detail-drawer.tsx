@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   Ban,
   ChevronRight,
@@ -54,9 +54,9 @@ import {
   buildValuationRows,
   describeRejectedReason,
   exportModeLabel,
-  formatPlaintextGrouped,
   isCompletedH6Batch,
   isPendingDirectWriteRetryable,
+  splitPlaintextGroups,
   type H6ExportMode,
   type H6PendingDirectWrite,
 } from "./h6-detail-helpers";
@@ -498,6 +498,24 @@ export function H6DetailDrawer({
     : detailLoading || detail?.batchId !== batchId || closeAfterVoid ? "正在加载批次详情…" : undefined;
   const codeBlocked = blocked ?? (codesLoading ? "正在加载…" : undefined);
 
+  const renderValuationCell = (num: string | null, unit: string, fallbackText: string, full?: string) => {
+    if (!num) return fallbackText;
+    const content = (
+      <>
+        <span className="h6-val-num">{num}</span>
+        {" "}
+        <span className="h6-val-unit">{unit}</span>
+      </>
+    );
+    return full ? (
+      <span className="h6-val-cell" title={full} aria-label={full}>
+        {content}
+      </span>
+    ) : (
+      <span className="h6-val-cell">{content}</span>
+    );
+  };
+
   const renderValuationSection = (batch: H6Batch) => {
     if (!valuation) return null;
     return (
@@ -538,27 +556,13 @@ export function H6DetailDrawer({
                     )}
                   </td>
                   <td>
-                    {row.submittedFull ? (
-                      <span title={row.submittedFull} aria-label={row.submittedFull}>
-                        {row.submittedText}
-                      </span>
-                    ) : (
-                      row.submittedText
-                    )}
+                    {renderValuationCell(row.submittedNum, row.unit, row.submittedText, row.submittedFull)}
                   </td>
                   {valuation.approved ? (
                     <td data-changed={row.changed ? "true" : undefined}>
-                      {row.checkedText ? (
-                        row.checkedFull ? (
-                          <span title={row.checkedFull} aria-label={row.checkedFull}>
-                            {row.checkedText}
-                          </span>
-                        ) : (
-                          row.checkedText
-                        )
-                      ) : (
-                        "—"
-                      )}
+                      {row.checkedText
+                        ? renderValuationCell(row.checkedNum, row.unit, row.checkedText, row.checkedFull)
+                        : "—"}
                     </td>
                   ) : index === 0 ? (
                     <td rowSpan={valuation.rows.length} data-unapproved="true">
@@ -1045,7 +1049,12 @@ export function H6DetailDrawer({
                           <Td>
                             {revealed ? (
                               <span className="h6-code-plain" aria-label={`序号 ${code.serial} 原码`}>
-                                {formatPlaintextGrouped(revealed)}
+                                {splitPlaintextGroups(revealed).map((group, idx) => (
+                                  <Fragment key={idx}>
+                                    {idx > 0 && " "}
+                                    <span className="h6-code-plain-group">{group}</span>
+                                  </Fragment>
+                                ))}
                               </span>
                             ) : (
                               <MaskedGiftCode code={code.maskedCode} />
