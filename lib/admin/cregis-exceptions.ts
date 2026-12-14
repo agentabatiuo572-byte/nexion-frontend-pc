@@ -582,7 +582,8 @@ export async function fetchD1CregisDustRecords(
       || typeof observedAt !== "string" || !Number.isFinite(parseBusinessTime(observedAt))
       || typeof closedAt !== "string" || !Number.isFinite(parseBusinessTime(closedAt))) return invalid();
     return { observationId, network: chain, txid, logIndex, address, userId, fromAddress,
-      rawAmount, observedAt, result, closedAt } as const;
+      rawAmount, observedAt, result, closedAt,
+      d1User: parseCregisUser(item as Record<string, unknown>, userId, invalid, "mark-unreadable") } as const;
   });
   return { items: records, nextCursor };
 }

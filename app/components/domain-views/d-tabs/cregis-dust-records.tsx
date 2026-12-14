@@ -14,7 +14,6 @@ import {
   JudgmentPoints,
   KeyValues,
   ListTime,
-  Notice,
   Panel,
   Select,
   StatusTag,
@@ -121,7 +120,7 @@ export const DUST_RESULT_EXPLANATION: Record<DustRecordResult, string> = {
   MANUAL_CLOSED: "这笔粉尘由管理员人工结案，没有入账。",
 };
 
-/** 粉尘金额按返回原样保留完整精度（对 DESIGN-CORE 红线 3 的有意例外：每行都小于 0.01，需原值核对链上浏览器）；0 写「0」。 */
+/** 粉尘金额按返回原样保留完整精度（对 DESIGN-CORE 红线 3、03 ST-02 / 05 TX-20 同列同位数的有意例外，不补零对齐：每行都小于 0.01，需原值核对链上浏览器）；0 写「0」。 */
 export function formatDustAmount(rawAmount: string): string {
   const trimmed = rawAmount.trim();
   if (!trimmed) return "—";
@@ -211,7 +210,7 @@ export function CregisDustRecordsView({
       <Panel
         flush
         title="链上粉尘记录"
-        explain="低于 0.01 USDT 的转入，系统自动结案，不入账。"
+        explain="低于 0.01 USDT 的转入自动结案，不入账；也含人工结案。"
         actions={
           <Button
             size="sm"
@@ -233,7 +232,9 @@ export function CregisDustRecordsView({
             canClear={hasApplied || draftChanged}
             applied={appliedChips}
             result={draftChanged ? "条件未应用" : undefined}
-            end={status === "ready" ? `已读 ${items.length.toLocaleString("en-US")} 条` : undefined}
+            end={status !== "ready" ? undefined : reloading === "refresh"
+              ? `正在刷新，暂显示上次的 ${items.length.toLocaleString("en-US")} 条`
+              : `已读 ${items.length.toLocaleString("en-US")} 条`}
             notice={filterNotice}
           >
             <FilterField>
@@ -269,12 +270,6 @@ export function CregisDustRecordsView({
               </span>
             </FilterField>
           </FilterBar>
-          {status === "ready" && reloading === "refresh" && (
-            <Notice tone="progress">正在刷新，下面暂时显示上次读取的粉尘记录。</Notice>
-          )}
-          {status === "ready" && reloading === "filter" && (
-            <Notice tone="progress">正在按新条件查询，下面暂时显示上次读取的粉尘记录。</Notice>
-          )}
         </div>
 
         <Table label="链上粉尘记录" aria-busy={busy}>
@@ -435,7 +430,6 @@ export function CregisDustRecordsView({
 
             <Fold
               inset
-              defaultOpen
               title="归属与地址"
               summary={selectedRow.userId ? "已分配给用户" : "未分配给用户"}
             >
@@ -466,7 +460,6 @@ export function CregisDustRecordsView({
 
             <Fold
               inset
-              defaultOpen
               title="链上交易与时间"
               summary={`日志 ${selectedRow.logIndex}`}
             >
@@ -485,12 +478,12 @@ export function CregisDustRecordsView({
                   },
                   {
                     key: "observedAt",
-                    label: `到账时间（${zone}）`,
+                    label: `到账（${zone}）`,
                     value: formatBusinessTimeCompact(selectedRow.observedAt, "—"),
                   },
                   {
                     key: "closedAt",
-                    label: `结案时间（${zone}）`,
+                    label: `结案（${zone}）`,
                     value: formatBusinessTimeCompact(selectedRow.closedAt, "—"),
                   },
                 ]}
