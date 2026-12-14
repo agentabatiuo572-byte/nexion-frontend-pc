@@ -1,3 +1,5 @@
+import type { AdminSession } from "@/lib/store/admin-auth";
+
 export const A2_AUDIT_DOMAINS = [..."ABCDEFGHIJKLM"] as const;
 
 export type A2AuditDomain = typeof A2_AUDIT_DOMAINS[number];
@@ -116,6 +118,29 @@ export function canAccessA2Export(authorities: readonly string[]): boolean {
 
 export function canAccessA2Write(authorities: readonly string[]): boolean {
   return authorities.includes("platform_a2_write");
+}
+
+// A dedicated lookup, independent of the audit log filters and the maker-only key lookup.
+export function isH6ProposalId(value: unknown): value is string {
+  return typeof value === "string" && /^[A-Za-z0-9_-]+$/.test(value);
+}
+
+export type H6A2Entry = {
+  proposalId?: string | null;
+  makerId?: number | null;
+  state?: string | null;
+};
+
+export function h6A2Action(session: AdminSession | null, reachable: boolean, entry: H6A2Entry): "withdraw" | "approve" | null {
+  if (!session || session.passwordChangeRequired || !reachable || !session.authorities.includes("platform_a2_read")
+    || !isH6ProposalId(entry.proposalId) || entry.state !== "PENDING"
+    || !Number.isSafeInteger(session.adminId) || session.adminId <= 0
+    || typeof entry.makerId !== "number" || !Number.isSafeInteger(entry.makerId) || entry.makerId <= 0) return null;
+  if (entry.makerId === session.adminId) {
+    return (session.role === "growth" || session.role === "superadmin")
+      && session.authorities.includes("platform_a2_proposal_create") ? "withdraw" : null;
+  }
+  return session.role === "superadmin" && session.authorities.includes("platform_a2_operation_approve") ? "approve" : null;
 }
 
 export function parseA2ReasonMin(value: string | null | undefined): number {
