@@ -31,7 +31,7 @@ import { CregisAutoForward } from "./cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
 import { CregisDustRecords } from "./cregis-dust-records";
-import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, catAmount, fixedCatAmount, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, catAmount, fixedCatAmount, useD1Params, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
 import { amountDisplay } from "@/lib/format";
@@ -440,7 +440,8 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   const requestId = useRef(0);
   const { scope } = useAdvisorScope();
   // 发现日期和专属客服（B216）。游标列表：条件变了从头读（beforeId=0），不接着旧游标翻。
-  const depositScope = useScopeFilter({ from: "depositFrom", to: "depositTo", advisor: "depositAdvisor" }, advisors);
+  const url = useD1Params();
+  const depositScope = useScopeFilter({ from: "depositFrom", to: "depositTo", advisor: "depositAdvisor" }, advisors, true, url);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   const { params: depositFilters, waitingForDelivery: depositWaiting } = depositScope;
   const loading = reading || depositWaiting;
@@ -788,6 +789,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const [loading, setLoading] = useState(true);
   const { data, hasMore: heldHasMore, loadMore: loadMoreHeld, loadingMore: heldLoadingMore, loadMoreError: heldMoreError } = useCregisHeldDeliveryPagination(firstPage, loading);
   const [busy, setBusy] = useState(false);
+  const { readParam } = useD1Params();
   const [sub, setSub] = useState(() => readParam("sub", ["records", "exceptions", "dust", "settings", "funds"]) ?? "records");
   const subIds = useTabIds();
   const [extraAlerts, setExtraAlerts] = useState<ExceptionRow[]>([]);

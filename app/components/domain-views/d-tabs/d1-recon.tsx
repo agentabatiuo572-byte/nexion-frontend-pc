@@ -22,7 +22,7 @@ import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/ad
 import { CregisDepositHistory, CregisStatus, DUST_EXPLANATION, DUST_LABEL } from "./cregis-status";
 import { D1BankOrders, orderStatusText } from "./d1-bank-orders";
 import { D1OrderPayments } from "./d1-order-payments";
-import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, fixedCatAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
+import { CrossAreaNotice, D1_SECTIONS, D1_SECTION_NAME, PendingNotices, withD1Recovery, SwitchTag, countText, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem, type D1Section } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -255,6 +255,7 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
   // 「这页怎么用」：四个列表都能按手机号查时才写手机号（和各列表共用同一次能力读取）。
   const { access: phoneAccess } = useCustomerPhoneAccess(canRead);
   const phoneFilter = (["D1_PAYMENTS", "D1_BANK_ORDERS", "D1_USDT_DEPOSITS", "D1_TOPUP_FLOWS"] as const).every(list => customerFilterMode(phoneAccess, list) === "phone-or-user-code");
+  const { readParam } = useD1Params();
   const [section, setSection] = useState<D1Section>(() => (readParam("tab", D1_SECTIONS) as D1Section | null) ?? "payments");
   const tabIds = useTabIds();
   const [counts, setCounts] = useState<Record<D1Section, D1Count>>({ payments: undefined, bank: undefined, usdt: undefined, ledger: undefined });
@@ -269,11 +270,12 @@ function D1Workspace({ ctx }: { ctx: DCtx }) {
     activity: (lines: D1Activity) => setActivity(current => current[key].join("|") === lines.join("|") ? current : { ...current, [key]: lines }),
   }])) as Record<D1Section, { count: (count: D1Count) => void; activity: (lines: D1Activity) => void }>, []);
   const select = (next: D1Section) => { setSection(next); writeParams({ tab: next }); };
+  const invalidTab = readParam("tab") !== null && !readParam("tab", D1_SECTIONS);
   useEffect(() => {
     if (!canRead) return;
-    if (readParam("tab") !== null && !readParam("tab", D1_SECTIONS)) writeParams({ tab: section });
+    if (invalidTab) writeParams({ tab: section });
     if (scoped) writeParams({ sub: null });
-  }, [canRead, scoped, section]);
+  }, [canRead, scoped, section, invalidTab]);
 
   if (!canRead) {
     return <>
@@ -369,7 +371,9 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
   const canBankReconcile = !scoped && (isSuper || authorities.includes("finance_d1_bank_reconcile"));
   const canManageBankConfig = !scoped && (isSuper || authorities.includes("finance_d1_bank_config_manage"));
   // 充值流水的时间（提交日期）和专属客服（B216）。
-  const flowScope = useScopeFilter({ from: "flowFrom", to: "flowTo", advisor: "flowAdvisor" }, advisors);
+  const url = useD1Params();
+  const { readParam, readPage } = url;
+  const flowScope = useScopeFilter({ from: "flowFrom", to: "flowTo", advisor: "flowAdvisor" }, advisors, true, url);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   const { params: flowFilters, waitingForDelivery: flowWaiting } = flowScope;
   const [overview, setOverview] = useState<D1Overview | null>(null);
@@ -812,7 +816,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
             </>}
             moreCount={flowScope.count}
             applied={[...scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } })), ...customerFilterChip(customerFilter, () => setPage(1))]}
-            result={flowScope.changed || customerFilter.changed ? "条件未应用" : undefined}
+            result={flowScope.changed || customerFilter.changed || keyword.trim() !== query ? "条件未应用" : undefined}
             notice={withCustomerNotice(flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice, customerFilter.notice)}
           >
             <CustomerFilterField list="D1_TOPUP_FLOWS" id="d1-flow-user" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />

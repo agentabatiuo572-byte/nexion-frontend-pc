@@ -11,7 +11,7 @@ import { adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { businessListTime, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/lib/admin/d-client";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
-import { fixedCatAmount, MidId, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
+import { fixedCatAmount, MidId, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
@@ -90,6 +90,8 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   allManualReviewCount: number | "failed" | undefined;
   onRefreshOverview: () => Promise<void>;
 }) {
+  const url = useD1Params();
+  const { readParam, readPage } = url;
   const [status, setStatus] = useState(() => readParam("bankSettlementStatus", ["MANUAL_REVIEW"]) === "MANUAL_REVIEW" ? "MANUAL_REVIEW" : readParam("bankStatus", Object.keys(ORDER_STATUS)) ?? "");
   const [keyword, setKeyword] = useState(() => readParam("bankQ") ?? "");
   const [query, setQuery] = useState(() => readParam("bankQ") ?? "");
@@ -105,7 +107,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
   // 客服视图（B215）不读待核对数量，不提示待核对。
   const { d1d2ReadOnly: scoped } = useAdvisorScope();
   // 创建日期和专属客服（B216）。
-  const bankScope = useScopeFilter({ from: "bankFrom", to: "bankTo", advisor: "bankAdvisor" }, advisors);
+  const bankScope = useScopeFilter({ from: "bankFrom", to: "bankTo", advisor: "bankAdvisor" }, advisors, true, url);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   /** 状态、搜索框加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
   const customerFilter = useCustomerFilter("D1_BANK_ORDERS", "bankCustomer");
@@ -202,7 +204,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
           </>}
           moreCount={inlineScope ? undefined : bankScope.count}
           applied={[...scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } })), ...customerFilterChip(customerFilter, () => setPageNum(1))]}
-          result={bankScope.changed || customerFilter.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
+          result={bankScope.changed || customerFilter.changed || keyword.trim() !== query ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
           notice={withCustomerNotice(bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice, customerFilter.notice)}
         >
           <FilterField grow><Input data-search aria-label="银行订单查询：付款单或附言" placeholder="付款单 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>
