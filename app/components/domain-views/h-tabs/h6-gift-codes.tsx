@@ -205,160 +205,6 @@ function validateJumpPage(draft: string, pages: number): { target: number | null
   return { target, error: null };
 }
 
-/** 批次列表分页：列表抬头已写「共 N 批」，分页只写页码与本页范围（DP-61 同屏总数只出现一次），样式与行为对齐共用 Pager。 */
-function H6BatchPager({
-  total,
-  page,
-  pageSize,
-  sizes,
-  loading,
-  onPage,
-  onPageSize,
-}: {
-  total: number;
-  page: number;
-  pageSize: number;
-  sizes: readonly number[];
-  loading: boolean;
-  onPage: (page: number) => void;
-  onPageSize: (size: number) => void;
-}) {
-  const sizeBox = useRef<HTMLSpanElement>(null);
-  const sizeFocused = useRef(false);
-  const loadingNow = useRef(loading);
-  loadingNow.current = loading;
-  const [jumpDraft, setJumpDraft] = useState("");
-  const [jumpTouched, setJumpTouched] = useState(false);
-  const [jumpAttempted, setJumpAttempted] = useState(false);
-  const jumpId = useId();
-  const jumpErrorId = useId();
-  const jumpStatusId = useId();
-  const safeSize = Math.max(1, pageSize);
-  const pages = Math.max(1, Math.ceil(total / safeSize));
-
-  useEffect(() => {
-    if (loading || !sizeFocused.current) return;
-    const active = document.activeElement;
-    if (!active || active === document.body) sizeBox.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
-    sizeFocused.current = !!sizeBox.current?.contains(document.activeElement);
-  }, [loading]);
-
-  useEffect(() => {
-    setJumpDraft("");
-    setJumpTouched(false);
-    setJumpAttempted(false);
-  }, [page, pages]);
-
-  if (total <= 0) return null;
-
-  const from = Math.min(total, (Math.max(1, page) - 1) * safeSize + 1);
-  const to = Math.min(total, Math.max(1, page) * safeSize);
-  const jumpLocked = loading || pages <= 1;
-  const jumpLockReason = loading ? "正在加载，暂不能跳转" : pages <= 1 ? "当前只有 1 页" : null;
-  const trimmedJump = jumpDraft.trim();
-  const hasJumpDraft = trimmedJump.length > 0;
-  const jumpValidation = validateJumpPage(jumpDraft, pages);
-  const jumpInvalid = hasJumpDraft && jumpValidation.error !== null;
-  const emptyJumpError = `请输入 1–${fmtNum(pages)} 之间的整数页码`;
-  const shownJumpError = jumpLocked
-    ? null
-    : jumpInvalid && (jumpTouched || jumpAttempted)
-      ? jumpValidation.error
-      : !hasJumpDraft && jumpAttempted
-        ? emptyJumpError
-        : null;
-  const jumpButtonReason = jumpLockReason
-    ?? (jumpInvalid ? jumpValidation.error : !hasJumpDraft ? "请先输入页码" : undefined);
-
-  const submitJump = () => {
-    if (jumpLocked) return;
-    if (!hasJumpDraft || jumpValidation.error !== null || jumpValidation.target === null) {
-      setJumpAttempted(true);
-      return;
-    }
-    setJumpDraft("");
-    setJumpTouched(false);
-    setJumpAttempted(false);
-    if (jumpValidation.target !== page) onPage(jumpValidation.target);
-  };
-
-  return (
-    <div className="rd-pager" data-list-pager="" data-list-label="礼品码批次">
-      <span className="rd-pager-range">
-        第 {page} / {pages} 页
-        <span className="rd-pager-items">{` · 第 ${fmtNum(from)}–${fmtNum(to)} 批`}</span>
-      </span>
-      <div className="rd-pager-tools">
-        {sizes.length > 1 && (
-          <span
-            ref={sizeBox}
-            className="rd-pager-size"
-            onFocus={() => { sizeFocused.current = true; }}
-            onBlur={() => { if (!loadingNow.current) sizeFocused.current = false; }}
-          >
-            <Select
-              aria-label="礼品码批次每页批数"
-              value={String(pageSize)}
-              disabled={loading}
-              onChange={(value) => onPageSize(Number(value))}
-              options={sizes.map((size) => ({ value: String(size), label: `${size} 批/页` }))}
-            />
-          </span>
-        )}
-        <Button size="sm" aria-label="礼品码批次 上一页" aria-disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>
-          上一页
-        </Button>
-        <Button size="sm" aria-label="礼品码批次 下一页" aria-disabled={loading || page >= pages} onClick={() => onPage(page + 1)}>
-          下一页
-        </Button>
-        <span className="rd-pager-jump">
-          <label htmlFor={jumpId} className="rd-pager-jump-label">跳至</label>
-          <input
-            id={jumpId}
-            type="text"
-            inputMode="numeric"
-            className="rd-input rd-pager-jump-input"
-            aria-label={`礼品码批次 跳转页码，范围 1 到 ${pages}`}
-            aria-invalid={shownJumpError ? true : undefined}
-            aria-disabled={jumpLocked || undefined}
-            aria-describedby={shownJumpError ? jumpErrorId : jumpLockReason ? jumpStatusId : undefined}
-            readOnly={jumpLocked}
-            value={jumpDraft}
-            onChange={(event) => {
-              if (jumpLocked) return;
-              setJumpDraft(event.target.value);
-            }}
-            onBlur={() => {
-              if (!jumpLocked && jumpDraft.trim().length > 0) setJumpTouched(true);
-            }}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                submitJump();
-              }
-            }}
-          />
-          {jumpLockReason && <span id={jumpStatusId} hidden>{jumpLockReason}</span>}
-          <span className="rd-pager-jump-unit" aria-hidden>页</span>
-          <Button
-            size="sm"
-            stableReason
-            aria-label="礼品码批次 跳转"
-            disabledReason={jumpButtonReason}
-            onBlockedClick={() => { if (!jumpLocked) setJumpAttempted(true); }}
-            onClick={submitJump}
-          >
-            跳转
-          </Button>
-        </span>
-      </div>
-      {shownJumpError && (
-        <span id={jumpErrorId} className="rd-pager-jump-error" role="alert">{shownJumpError}</span>
-      )}
-    </div>
-  );
-}
-
 export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6ListHooks }) {
   const session = useAdminAuth((s) => s.session);
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
@@ -1332,7 +1178,12 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
 
                 {batchData && batchData.total > 0 && (
                   <div className="h6-pager-wrap">
-                    <H6BatchPager
+                    <Pager
+                      label="礼品码批次"
+                      unit="批"
+                      showRange
+                      hideTotal
+                      jump
                       total={batchData.total}
                       page={batchApplied.page}
                       pageSize={batchApplied.pageSize}
