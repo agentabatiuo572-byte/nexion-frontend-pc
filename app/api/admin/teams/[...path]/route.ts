@@ -59,6 +59,9 @@ function backendPath(parts: string[], method: string) {
   if (parts.length === 2 && parts[0] === "leadership-pool" && parts[1] === "settle") {
     return "/api/admin/teams/leadership-pool/settle";
   }
+  if (method === "GET" && parts.length === 2 && parts[0] === "commissions" && parts[1] === "price-pending-pauses") {
+    return "/api/admin/commissions/price-pending-pauses";
+  }
   if (method === "GET" && parts.length === 2 && parts[0] === "commissions" && /^CM-\d+$/i.test(parts[1])) {
     return `/api/admin/commissions/${encodeURIComponent(parts[1])}`;
   }
