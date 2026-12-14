@@ -574,7 +574,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       inputsFrozen: !c,
       reasonMin: 10, reasonMax: 200,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      detail: bank ? undefined : "只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。",
+      detail: bank ? undefined : "只对之后走直付的新报价有效：已建的付款单按当时的费用不变；已报价还没建单的，要重新报价；路由开着时新订单不走直付。",
       completionCopy: "新手续费只用于之后发起的付款，已下单的按原费用。只修改手续费，不会收款、退款或改动用户余额。",
       facts: (_value, business) => {
         const value = business ?? {};
@@ -1298,7 +1298,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
           <ConfigRow name="三类购买" note="付款路线是部署设置，这里只读。" value={routeValue(deployment?.purchaseUsdtTopupEnabled)} sub="试用转正、以旧换新、保留旧机购机" />
         </ConfigList>
         <div className="d8-block">
-          <h3 className="d8-subhead">付款手续费<Explain label="付款手续费的说明" content="只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。" side="bottom" align="start" />
+          <h3 className="d8-subhead">付款手续费<Explain label="付款手续费的说明" content="只对之后走直付的新报价有效：已建的付款单按当时的费用不变；已报价还没建单的，要重新报价；路由开着时新订单不走直付。" side="bottom" align="start" />
             {policy && <span className="d8-subnote">{"最低充值金额跟着「USDT · 充值规则」：" + amount(policy.minDepositUsdt)}</span>}</h3>
           <ConfigList label="付款手续费">
             {NETS.map((net) => {

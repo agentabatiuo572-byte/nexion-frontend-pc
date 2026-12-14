@@ -94,7 +94,7 @@ export function useCregisDepositPolicy({ owner, epoch, operator, canManage, onAc
     try {
       const ticket = await createA2OperationProposal(input, key, true);
       proposals.remember(fingerprint, key, { ...original, ticketId: ticket.id });
-      if (owns()) { syncPending(); setMessage("提案已提交，尚未生效。等超级管理员批准。"); }
+      if (owns()) { syncPending(); setMessage("已提交，等待审批后执行。"); }
     } catch (failure) {
       if (!isA2OutcomeUncertainError(failure)) proposals.forget(fingerprint, key);
       if (owns()) syncPending();
@@ -133,7 +133,7 @@ export function useCregisDepositPolicy({ owner, epoch, operator, canManage, onAc
       const ticket = await createA2OperationProposal(pending.input, pending.commandKey, true);
       if (owns()) {
         proposals.remember(pending.fingerprint, pending.commandKey, { owner, input: pending.input, beforePolicy: pending.beforePolicy, ticketId: ticket.id });
-        syncPending(); setMessage("原提案已提交，尚未生效。等超级管理员批准。");
+        syncPending(); setMessage("原提案已提交，等待审批后执行。");
       }
     } catch (failure) {
       if (owns()) {

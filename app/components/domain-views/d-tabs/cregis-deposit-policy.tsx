@@ -5,9 +5,9 @@ import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
 import { useRef, type ReactNode } from "react";
 import { RefreshCw, Scale } from "lucide-react";
-import { BlockState, Button, ConfigList, ConfigRow, DiffList, Notice, Panel, StatusTag } from "@/app/components/rd";
+import { BlockState, Button, ConfigList, ConfigRow, DiffList, Fact, Facts, Notice, Panel, StatusTag } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { depositPolicyUnits, validDepositPolicy as valid, type DepositPolicy as Policy } from "@/lib/admin/cregis-deposit-policy";
+import { depositPolicyUnits, type DepositPolicy as Policy } from "@/lib/admin/cregis-deposit-policy";
 import { canSubmitCregisDepositPolicy, pendingBeforePolicy, pendingPolicyText, useCregisDepositPolicy, type DepositProposalActivity } from "@/lib/admin/cregis-deposit-proposals";
 import { businessStamp } from "@/lib/admin/business-time";
 import { usdt, zoneLabel } from "./d1-shared";
@@ -111,13 +111,22 @@ function openDepositEditor(openActionConfirm: DCtx["openActionConfirm"], current
       detail: `当前：最低 ${amountDisplay(current.minDepositUsdt)} USDT（固定，不能修改）；手续费 ${amountDisplay(current.feeUsdt)} USDT；确认数 ${current.confirmations}；版本 ${current.version}。提交后需审批，批准前不生效。`,
       completionCopy: APPROVAL_TEXT,
       getPendingBusinessValue: () => draft,
+      facts: (_value, business) => {
+        const fee = (business?.fee ?? "").trim();
+        const feeNow = depositPolicyUnits(fee) === null ? current.feeUsdt : fee;
+        return <Facts>
+          <Fact k="最低充值额">{amountDisplay(current.minDepositUsdt)} USDT（固定）</Fact>
+          <Fact k="手续费">每笔到账扣 {amountDisplay(feeNow)} USDT</Fact>
+          <Fact k="适用">批准后新发现的到账</Fact>
+        </Facts>;
+      },
       reasonMin: 10, reasonMax: 200,
       businessForm: { kind: "multi-field", requireAnyChange: form => changeCount(form) > 0,
         feedback: (form) => {
           const changed = changeCount(form);
           const count = { message: changed ? `改了 ${changed} 项` : "", invalid: false };
-          if (!/^\d+$/.test(form.confirmations ?? "")) return count;
-          return valid(current.minDepositUsdt, form.fee?.trim() ?? "", Number(form.confirmations)) ? count : { field: "fee", message: `手续费要低于最低充值额 ${amountDisplay(current.minDepositUsdt)} USDT，最多六位小数`, invalid: true };
+          const fee = depositPolicyUnits(form.fee?.trim() ?? ""), minimum = depositPolicyUnits(current.minDepositUsdt);
+          return fee !== null && minimum !== null && fee < minimum ? count : { field: "fee", message: `手续费要低于最低充值额 ${amountDisplay(current.minDepositUsdt)} USDT，最多六位小数`, invalid: true };
         },
         fields: [
           { key: "fee", label: "固定手续费（USDT）", inputKind: "text", current: current.feeUsdt, pattern: "^(0|[1-9]\\d{0,11})(\\.\\d{1,6})?$", patternMessage: "填不小于 0 的数，最多六位小数", showDiff: true, required: true, help: `现在 ${amountDisplay(current.feeUsdt)} USDT`,
