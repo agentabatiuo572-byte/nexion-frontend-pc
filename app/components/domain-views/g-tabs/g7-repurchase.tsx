@@ -1148,16 +1148,16 @@ function G7RepurchasePage() {
                 ))}
               </tbody>
             </Table>
-            {moreError && <Notice tone="warn" title="更早的锁定计划订单加载失败">{moreError}</Notice>}
           </>}
         {!ordersError && orders.length > 0 && (
               <div className="rd-pager">
-                <div className="rd-pager-tools">
+                <div className="rd-pager-tools g7x-load-more-tools">
+                  {moreError && <span className="g7x-load-more-error" role="alert">更早的锁定计划订单加载失败：{moreError}</span>}
                   <span className="rd-pager-size">
                     <Select aria-label="锁定订单每页条数" value={String(orderSize.pageSize)} disabled={ordersLoading || loadingMore} onChange={value => orderSize.onPageSize(Number(value))}
                       options={orderSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
                   </span>
-                  {hasMore && nextCursor !== null && <Button size="sm" disabled={ordersLoading} loading={loadingMore} loadingText="正在加载…" onClick={() => void loadMore()}>加载更多</Button>}
+                  {hasMore && nextCursor !== null && <Button size="sm" disabled={ordersLoading} loading={loadingMore} loadingText="正在加载…" onClick={() => void loadMore()}>{moreError ? "重试" : "加载更多"}</Button>}
                 </div>
               </div>
             )}

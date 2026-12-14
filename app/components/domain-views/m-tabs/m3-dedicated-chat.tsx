@@ -2519,7 +2519,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             </div>;
           })}
         </div>
-        {conversationsAvailable && (filtered.length > 0 || query.trim()) && <div className="rd-pager m3s-inbox-foot">{query.trim() && countsRead && <span>搜到 {filtered.length} 位</span>}{filtered.length > 0 && <div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="会话收件箱每页条数" value={String(inboxSize.pageSize)} onChange={value => inboxSize.onPageSize(Number(value))} options={inboxSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span>{listLimit < filtered.length && <Button size="sm" variant="ghost" onClick={() => setListLimit(n => n + inboxSize.pageSize)}>加载更多</Button>}</div>}</div>}
+        {conversationsAvailable && (filtered.length > 0 || query.trim()) && <div className="rd-pager m3s-inbox-foot">{query.trim() && countsRead && <span>搜到 {filtered.length} 位</span>}{filtered.length > 0 && <div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="会话收件箱每页条数" value={String(inboxSize.pageSize)} onChange={value => inboxSize.onPageSize(Number(value))} options={inboxSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span>{listLimit < filtered.length && <Button size="sm" onClick={() => setListLimit(n => n + inboxSize.pageSize)}>加载更多</Button>}</div>}</div>}
       </div>
 
       <div ref={chatColumnRef} className="m3s-chat">

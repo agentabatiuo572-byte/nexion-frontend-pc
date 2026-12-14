@@ -9,7 +9,7 @@ import { supportClient, SupportClientError, type PerformanceMetric, type Support
 import { supportAnalyticsClient, supportPerformanceAnalyticsClient, type SupportAnalyticsDetailView, type SupportAnalyticsCustomer, type SupportAnalyticsQuery, type SupportAnalyticsResponse } from "@/lib/admin/support-analytics-client";
 import type { performanceMeasured } from "@/lib/admin/support-performance-contract";
 import "./m1-statistic-details.css";
-import { amountDisplay } from "@/lib/format";
+import { amountDisplay, fmtNum } from "@/lib/format";
 
 export const maintenanceLabels = { EXECUTION: "已执行维护", SUCCESSFUL_CYCLE: "成功周期", SUCCESSFUL_CUSTOMER: "成功客户", STOPPED: "暂停主动维护" } as const;
 export const fundLabels = { balance: "当前余额", successPrincipal: "成功提现金额", successNet: "成功提现实到", processingPrincipal: "处理中提现金额", net: "有效净额" } as const;
@@ -195,7 +195,7 @@ export function M1StatisticDetails({ source, onClose, onInvalid }: { source: Sta
     setResult(null);
     setPage(1);
   });
-  const [pager, setPager] = useState<{ page: number; pageSize: number; next: boolean } | null>(null);
+  const [pager, setPager] = useState<{ page: number; pageSize: number; total: number; next: boolean } | null>(null);
   const [page, setPage] = useState(1), [retry, setRetry] = useState(0);
   const [result, setResult] = useState<Result | null>(null), [error, setError] = useState<"" | "read" | "unreconciled" | "historyIncomplete">("");
   const version = useRef<string | undefined>(undefined), successList = useRef<SuccessList | null>(null);
@@ -204,7 +204,7 @@ export function M1StatisticDetails({ source, onClose, onInvalid }: { source: Sta
     setResult(null); setError("");
     const task = source.kind === "maintenance" ? maintenancePage(source, page, detailSize.pageSize, version.current, successList, controller.signal) : fundPage(source, page, detailSize.pageSize, version.current, controller.signal);
     void task.then(next => { if (!controller.signal.aborted) { version.current = next.version;
-      setPager(next.total !== null && (next.total > 0 || next.rows.length > 0) ? { page, pageSize: detailSize.pageSize, next: next.next } : null);
+      setPager(next.total !== null && (next.total > 0 || next.rows.length > 0) ? { page, pageSize: detailSize.pageSize, total: next.total, next: next.next } : null);
       setResult(next); } }).catch(cause => {
       if (controller.signal.aborted) return;
       if (cause instanceof SupportClientError && [401, 403, 404, 409].includes(cause.status)) {
@@ -228,7 +228,7 @@ export function M1StatisticDetails({ source, onClose, onInvalid }: { source: Sta
     : source.kind !== "fund" ? "没有你能看到的记录"
     : periodEvent ? <>所选月份没有你能看到的{title}记录。<button type="button" className="rd-link" onClick={onClose}>返回工作台换个月份</button></>
     : <>{source.metric === "net" ? "当前范围" : "当前筛选"}里没有你能看到的客户。<button type="button" className="rd-link" onClick={onClose}>{source.metric === "net" ? "返回工作台" : "返回工作台改筛选"}</button></>;
-  return <Drawer open title={title + "明细"} sub={`统计截至 ${formatBusinessTimeCompact(cutoff, "—")}（${zoneLabel}）`} onClose={onClose} footer={<div className="m1-stat-footer"><Button type="button" onClick={onClose}>返回工作台</Button>{!error && pager && <div className="rd-pager m1-stat-pager"><span className="rd-pager-size"><Select aria-label={`${title}明细每页条数`} value={String(pager.pageSize)} disabled={!result} onChange={value => detailSize.onPageSize(Number(value))} options={detailSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span><Button type="button" disabled={!result} disabledReason={pager.page === 1 ? "已经是第一页" : undefined} onClick={() => move(page - 1)}>上一页</Button><span>第 {pager.page} 页</span><Button type="button" disabled={!result} disabledReason={pager.next ? undefined : "已经是最后一页"} onClick={() => move(page + 1)}>下一页</Button></div>}</div>}>
+  return <Drawer open title={title + "明细"} sub={`统计截至 ${formatBusinessTimeCompact(cutoff, "—")}（${zoneLabel}）`} onClose={onClose} footer={<div className="m1-stat-footer"><Button type="button" onClick={onClose}>返回工作台</Button>{!error && pager && <div className="rd-pager m1-stat-pager"><span className="rd-pager-range">第 {pager.page} / {Math.max(1, Math.ceil(pager.total / Math.max(1, pager.pageSize)))} 页 · 共 {fmtNum(pager.total)} 条</span><div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label={`${title}明细每页条数`} value={String(pager.pageSize)} disabled={!result} onChange={value => detailSize.onPageSize(Number(value))} options={detailSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span><Button type="button" size="sm" aria-label={`${title}明细 上一页`} disabled={!result} disabledReason={pager.page === 1 ? "已经是第一页" : undefined} onClick={() => move(page - 1)}>上一页</Button><Button type="button" size="sm" aria-label={`${title}明细 下一页`} disabled={!result} disabledReason={pager.next ? undefined : "已经是最后一页"} onClick={() => move(page + 1)}>下一页</Button></div></div>}</div>}>
     <section className="m1-stat-detail" data-kind={source.kind} aria-label={title + "核对"}>
       {source.kind === "fund" && <p className="rd-note">{source.query.groupId != null ? group?.name ?? "组编号 " + source.query.groupId : "当前获准范围"}{source.query.agentId != null && " · 客服编号 " + source.query.agentId} · {nexGridBrandText(source.query.currency ?? "USDT")}{source.metric === "net" && source.query.from && source.query.to && ` · 统计区间（${zoneLabel}）${formatBusinessTimeCompact(source.query.from, "—")} 至 ${formatBusinessTimeCompact(source.query.to, "—")}，不含结束时刻。`}</p>}
       {!result && !error && <BlockState state="loading" title="正在加载明细…" />}

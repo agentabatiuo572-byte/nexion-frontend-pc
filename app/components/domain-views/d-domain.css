@@ -328,6 +328,7 @@ a.d2-rule-pill:focus-visible { outline: 2px solid var(--rd-focus); outline-offse
 .d1-user-block [data-mono] { font-family: var(--rd-font-mono); }
 /* 入金复核「加载更早工单」：失败原因留在按钮旁，再点就是重试（ST-10）；原因是给人读的句子，用正文字号（VS-51），橙黄表示要注意（VS-107）。 */
 .d1-load-more { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.d1-load-more .rd-pager-tools { flex-wrap: wrap; justify-content: flex-end; }
 .d1-switch-now { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 20px; }  /* 全局紧急停用：现在的开关，名称加开关标签一排 */
 .d1-switch-now > span:not(.d1-aux) { display: inline-flex; align-items: center; gap: 8px; color: var(--rd-text-2); }
 .d1-load-more-error { color: var(--rd-warn); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }

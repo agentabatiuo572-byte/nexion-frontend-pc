@@ -204,6 +204,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     if (!loading && !errors.refund) onReadRefundCases(refunds.records);
   }, [errors.refund, loading, onReadRefundCases, refunds.records]);
   const [busy, setBusy] = useState(false);
+  const [loadingMoreKind, setLoadingMoreKind] = useState<CaseKind | null>(null);
   const [opened, setOpened] = useState<{ kind: CaseKind; id: string } | null>(null);
   /** 四张处置表各自「加载更早」失败的原因，留在各自按钮旁，再点就是重试（ST-10，同入金复核工单）。 */
   const [moreErrors, setMoreErrors] = useState<Partial<Record<CaseKind, string>>>({});
@@ -337,7 +338,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const pageMore = async (kind: CaseKind, page: ExceptionPage) => {
     if (busy || rereadingCase(kind) || activeRetries.current.has(kind)) return;
     const scope = scopeFor(); scope.assertOwner();
-    setBusy(true); setMoreErrors(previous => ({ ...previous, [kind]: "" }));
+    setBusy(true); setLoadingMoreKind(kind); setMoreErrors(previous => ({ ...previous, [kind]: "" }));
     try {
       const next = await exceptionList(CASE_PATH[kind], page.nextBeforeId ?? undefined, scope, limits.current[kind]);
       scope.assertOwner();
@@ -351,7 +352,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         setErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) }));
       } else setMoreErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) }));
     }
-    finally { if (owns()) setBusy(false); }
+    finally { if (owns()) { setBusy(false); setLoadingMoreKind(null); } }
   };
   const feeCasesPath = "/refunds/fee-policy/cases";
   const openFeeForm = (base: ExceptionRecord, review?: { before: FeeFormValues; draft: FeeFormValues }) => {
@@ -525,12 +526,14 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         </Tr>; })}</tbody>
       </Table>}
       {!failure && page.records.length > 0 && <div className="rd-pager d1-load-more">
-        <span className="rd-pager-size">
-          <Select aria-label={`${CASE_TITLE[kind]}每页条数`} value={String(limits.current[kind])} disabled={busy || rereading} onChange={value => void retrySection(kind, Number(value))}
-            options={caseSizes(kind).map(size => ({ value: String(size), label: `${size} 条/页` }))} />
-        </span>
-        {page.hasMore && <Button size="sm" disabled={busy || rereading} onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>}
-        {moreErrors[kind] && <span className="d1-load-more-error" role="alert">更早的{CASE_TITLE[kind]}加载失败：{moreErrors[kind]}</span>}
+        <div className="rd-pager-tools">
+          {moreErrors[kind] && <span className="d1-load-more-error" role="alert">更早的{CASE_TITLE[kind]}加载失败：{moreErrors[kind]}</span>}
+          <span className="rd-pager-size">
+            <Select aria-label={`${CASE_TITLE[kind]}每页条数`} value={String(limits.current[kind])} disabled={busy || rereading} onChange={value => void retrySection(kind, Number(value))}
+              options={caseSizes(kind).map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+          </span>
+          {page.hasMore && <Button size="sm" disabled={busy || rereading} loading={loadingMoreKind === kind} loadingText="正在加载…" onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>}
+        </div>
       </div>}
     </Fold>;
   };

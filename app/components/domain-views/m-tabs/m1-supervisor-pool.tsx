@@ -1,5 +1,6 @@
 "use client";
 import { useListSize, usePagerSnapshot } from "@/app/components/rd/use-list-size";
+import { fmtNum } from "@/lib/format";
 import { m1CustomerCode } from "./m1-customer-code";
 import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -390,7 +391,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
       {agentsLoading && <p className="rd-note" role="status">正在加载专属客服…</p>}
       {agentsError && <Notice tone="danger" action={<Button type="button" size="sm" onClick={() => setAgentsReload((n) => n + 1)}>重试</Button>}>专属客服列表不可用。</Notice>}
       {!agentsLoading && !agentsError && candidates.length === 0 && <Notice tone="warn">本页没有可分配的专属客服，请翻页或先配置专属客服资格。</Notice>}
-      {agentPager && agentPager.total > 0 && <nav className="rd-pager m1-group-pager m1-inline-pager" aria-label="专属客服分页"><span>专属客服第 {agentPager.page} / {Math.max(1, Math.ceil(agentPager.total / agentPager.size))} 页</span><div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="专属客服每页条数" value={String(agentPager.size)} disabled={agentsLoading || Boolean(pending)} onChange={value => agentSize.onPageSize(Number(value))} options={agentSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span><Button type="button" size="sm" disabled={agentsLoading || agentPage <= 1 || Boolean(pending)} onClick={() => setAgentPage((n) => n - 1)}>上一页专属客服</Button><Button type="button" size="sm" disabled={agentsLoading || agentPage >= Math.ceil(agentPager.total / agentPager.size) || Boolean(pending)} onClick={() => setAgentPage((n) => n + 1)}>下一页专属客服</Button></div></nav>}
+      {agentPager && agentPager.total > 0 && <nav className="rd-pager m1-group-pager m1-inline-pager" aria-label="专属客服分页"><span className="rd-pager-range">第 {agentPager.page} / {Math.max(1, Math.ceil(agentPager.total / agentPager.size))} 页 · 共 {fmtNum(agentPager.total)} 条</span><div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="专属客服每页条数" value={String(agentPager.size)} disabled={agentsLoading || Boolean(pending)} onChange={value => agentSize.onPageSize(Number(value))} options={agentSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span><Button type="button" size="sm" disabled={agentsLoading || agentPage <= 1 || Boolean(pending)} onClick={() => setAgentPage((n) => n - 1)}>上一页专属客服</Button><Button type="button" size="sm" disabled={agentsLoading || agentPage >= Math.ceil(agentPager.total / agentPager.size) || Boolean(pending)} onClick={() => setAgentPage((n) => n + 1)}>下一页专属客服</Button></div></nav>}
       {target && <Facts><Fact k="目标专属客服">{target.name}</Fact><Fact k="已绑定客户">{target.assignedUserCount} 人</Fact><Fact k="当前会话负载">{target.currentActiveSessions ?? "—"}</Fact><Fact k="同时接待上限">{target.maxConcurrent ?? "不限"}</Fact></Facts>}
       {target && !targetFresh && <Notice tone="danger">已选专属客服不在当前有效名单或资料已变化，请返回相应页重新选择。</Notice>}
       {target && <p className="rd-note">专属客服当前{target.busy ? "忙碌" : "可接待"}；忙碌或离线不会自动改派。绑定人数没有额外上限。</p>}
