@@ -1,0 +1,424 @@
+/* H6 礼品码新建批次抽屉与顶部横幅样式：只用共用 --rd-* 变量，不写裸色值、裸 px 字号或页面私有 token。 */
+
+/* ── 新建抽屉主体表单 ── */
+.h6c-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.h6c-fieldset {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.h6c-fieldset > legend {
+  padding: 0;
+  margin-bottom: var(--rd-space-1);
+}
+
+.h6c-rewards {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.h6c-rw {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr);
+  align-items: center;
+  gap: var(--rd-space-1) var(--rd-space-3);
+  padding: 6px 0;
+  border-top: 1px solid var(--rd-line);
+}
+
+.h6c-rw:first-child {
+  border-top: 0;
+  padding-top: var(--rd-space-1);
+}
+
+.h6c-rw:last-child {
+  padding-bottom: var(--rd-space-1);
+}
+
+.h6c-rw-chk {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: var(--rd-weight-medium);
+  color: var(--rd-text);
+  cursor: pointer;
+}
+
+.h6c-rw[data-off] .h6c-rw-chk {
+  color: var(--rd-text-2);
+  font-weight: var(--rd-weight-regular);
+}
+
+.h6c-rw-ctls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.h6c-rw-sublabel {
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-text-2);
+  white-space: nowrap;
+}
+
+.h6c-wait-txt {
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-text-3);
+}
+
+.h6c-rw-err {
+  grid-column: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: var(--rd-weight-medium);
+  color: var(--rd-warn);
+}
+
+.h6c-rw-err > svg {
+  flex: none;
+}
+
+/* 对齐 4 项奖励与限领的紧凑数字框，输入超长时随内容自然加宽不裁切 */
+.h6c-num-sm-wrap {
+  display: inline-block;
+  max-width: 100%;
+}
+
+.h6c-num-sm-wrap > .rd-number {
+  min-width: 152px;
+}
+
+.h6c-num-sm-wrap > .rd-number .rd-input {
+  min-width: 152px;
+}
+
+/* 两列张数与有效天数输入框占满各自列宽 */
+.h6c-num-full-wrap {
+  min-width: 0;
+}
+
+.h6c-num-full-wrap > .rd-number {
+  display: block;
+  width: 100%;
+}
+
+.h6c-num-full-wrap > .rd-number .rd-input {
+  width: 100%;
+}
+
+/* 试用商品单选列表（第 2 层浅色舱，无外框） */
+.h6c-pick-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  margin-top: var(--rd-space-1);
+  min-width: 0;
+}
+
+.h6c-pick {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.h6c-pk {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  padding: 7px var(--rd-space-3);
+  border: 0;
+  border-radius: var(--rd-radius-control);
+  background: var(--rd-surface-subtle);
+  color: var(--rd-text);
+  cursor: pointer;
+  transition: background-color 0.12s;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .h6c-pk:not([data-selected]):hover {
+    background: var(--rd-surface-hover);
+  }
+}
+
+.h6c-pk[data-selected] {
+  background: var(--rd-sel-bg);
+}
+
+.h6c-pk:has(.h6c-radio:focus-visible) {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+}
+
+/* 独立原生圆形单选按钮，避免命中 rd.css 的高特异性勾选框样式 */
+.h6c-radio {
+  appearance: none;
+  position: relative;
+  flex: none;
+  box-sizing: border-box;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  padding: 0;
+  border: 1.5px solid var(--rd-control-line);
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-surface);
+  cursor: pointer;
+}
+
+.h6c-radio:focus-visible {
+  outline: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .h6c-pk:hover .h6c-radio:not(:checked) {
+    border-color: var(--rd-brand-ink);
+  }
+}
+
+.h6c-radio:checked {
+  border-color: var(--rd-brand-ink);
+  background: var(--rd-surface);
+}
+
+.h6c-radio:checked::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: 8px;
+  height: 8px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-brand-ink);
+}
+
+.h6c-pk-main {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--rd-space-1) var(--rd-space-2);
+  min-width: 0;
+}
+
+.h6c-pk-name {
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-text);
+}
+
+.h6c-pk-meta {
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-text-3);
+}
+
+.h6c-pk-right {
+  margin-left: auto;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-text-2);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.h6c-pk-right b {
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-text);
+}
+
+.h6c-pick-loading {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  padding: var(--rd-space-2) 0;
+}
+
+.h6c-pick-skel {
+  height: 40px;
+  border-radius: var(--rd-radius-control);
+}
+
+/* 两列张数与有效天数 */
+.h6c-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rd-space-4);
+  min-width: 0;
+}
+
+.h6c-grid-2 .rd-form-label {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 var(--rd-space-1);
+}
+
+.h6c-grid-2 .rd-form-hint {
+  margin-left: var(--rd-space-1);
+}
+
+/* 每位用户最多领 */
+.h6c-limit-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rd-space-3);
+}
+
+.h6c-limit-row .rd-segs {
+  flex: none;
+}
+
+/* 字段内联错误（与 VS-107 统一用橙黄） */
+.h6c-inline-err {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: var(--rd-weight-medium);
+  color: var(--rd-warn);
+}
+
+.h6c-inline-err > svg {
+  flex: none;
+}
+
+/* 估值核对区（第 2 层无框浅底舱） */
+.h6c-val-sec {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.h6c-val-box {
+  padding: var(--rd-space-3) var(--rd-space-4);
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-panel-inner);
+  border: 0;
+}
+
+.h6c-val-formula {
+  margin: 0;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-text-3);
+}
+
+/* 抽屉底栏 */
+.h6c-foot {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.h6c-foot-note {
+  margin-right: auto;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-text-3);
+  min-width: 0;
+}
+
+/* ── 列表顶部结果 / 结果未知横幅（共用 Notice variant="bordered"） ── */
+.h6c-banner .rd-notice-title {
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6c-banner .rd-notice-action {
+  align-self: center;
+}
+
+.h6c-banner-body {
+  margin: 0;
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+}
+
+.h6c-banner-err {
+  margin: var(--rd-space-1) 0 0;
+  color: var(--rd-warn);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: var(--rd-weight-medium);
+}
+
+.h6c-mono {
+  font-family: var(--rd-font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-text);
+}
+
+.h6c-tech {
+  margin-top: var(--rd-space-2);
+}
+
+.h6c-tech-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  list-style: none;
+  cursor: pointer;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: var(--rd-weight-medium);
+  color: var(--rd-text-2);
+  user-select: none;
+}
+
+.h6c-tech-summary::-webkit-details-marker {
+  display: none;
+}
+
+.h6c-tech-summary:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+  border-radius: var(--rd-radius-tile-sm);
+}
+
+.h6c-tech-chev {
+  flex: none;
+  color: var(--rd-text-3);
+  transition: transform 0.14s;
+}
+
+.h6c-tech[open] .h6c-tech-chev {
+  transform: rotate(90deg);
+}
+
+.h6c-tech-body {
+  margin-top: var(--rd-space-1);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-text-2);
+  overflow-wrap: anywhere;
+}

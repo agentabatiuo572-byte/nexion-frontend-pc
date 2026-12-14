@@ -4177,6 +4177,33 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   AVATAR_READ_FAILED: "原头像暂时没加载出来，原来选的头像还在，点「重试」再加载。",
   // 共用账务服务的原因（USDT 入金、已入账冲突冻结都会写出），不带域前缀，说法不限定充值。
   TRON_ADDRESS_INVALID: "TRC20 地址格式不对，这次没有生效；请核对地址。",
+  // H6 礼品码（建批、审批、批次/码操作与查询，对应后端 GiftCode* 码表；仅补文案，接线留给后续逻辑项）。
+  GIFT_CODE_FORBIDDEN: "当前账号没有这项礼品码操作权限，请联系超级管理员在「角色管理」里核对授权。",
+  GIFT_CODE_SUPER_ADMIN_REQUIRED: "这项操作只有超级管理员能做，请由超级管理员处理。",
+  GIFT_CODE_BATCH_INVALID: "批次奖励内容、张数、限领或有效天数不符合要求，这次没有提交。请逐项核对后重试。",
+  GIFT_CODE_COVERAGE_UNAVAILABLE: "兑付覆盖率暂时读不到，这次没有执行。请稍后再试；一直读不到请联系值班人员。",
+  GIFT_CODE_COVERAGE_BELOW_REDLINE: "兑付覆盖率低于红线，这次没有执行。等覆盖率恢复后再试。",
+  GIFT_CODE_PRODUCT_UNAVAILABLE: "所选试用商品已不能选（不在售或试用条件有变），这次没有提交。请重新选择试用商品后再提交。",
+  GIFT_CODE_OUT_OF_STOCK: "所选试用商品当前库存为 0，这次没有提交。请先到「商品管理与上架条件」补库存，或换一个有库存的试用商品。",
+  GIFT_CODE_PROPOSAL_STALE: "这张审批单的状态刚刚变化，这次操作没有生效。请刷新后核对最新审批结果。",
+  GIFT_CODE_PROPOSAL_NOT_FOUND: "没有找到这张礼品码审批单，请刷新「操作记录与审批」核对。",
+  GIFT_CODE_APPROVAL_UPDATE_FAILED: "审批结果没有保存成功，当前状态需要核对。请刷新「操作记录与审批」，一直失败请联系值班人员。",
+  GIFT_CODE_BATCH_NOT_FOUND: "找不到这个礼品码批次，请刷新批次列表核对。",
+  GIFT_CODE_BATCH_NOT_FAILED: "这一批当前不是「生成失败」状态，不需要重试。请刷新列表查看最新状态。",
+  GIFT_CODE_BATCH_INCOMPLETE: "这一批还没有整批生成完成，暂时不能查看、复制、导出原码或按张作废。请等全部生成完再操作。",
+  GIFT_CODE_SERIAL_NOT_FOUND: "找不到这个序号的礼品码，请刷新批次详情核对。",
+  GIFT_CODE_NOT_VOIDABLE: "当前状态不能作废，这次没有生效。请刷新后核对批次和码的最新状态。",
+  GIFT_CODE_PURPOSE_INVALID: "这次查看或复制原码的请求无效，没有显示原码。请重新点「查看」或「复制」。",
+  GIFT_CODE_REASON_REQUIRED: "操作理由要写 8–200 字，这次没有提交。",
+  GIFT_CODE_REQUEST_KEY_INVALID: "这次提交缺少有效的操作编号，这次没有提交。请刷新页面后重新操作。",
+  GIFT_CODE_REQUEST_CONFLICT: "这个操作编号之前提交过不同的内容，这次没有提交。请先查询原操作，查到结果后再决定是否新建。",
+  GIFT_CODE_AUDIT_UNAVAILABLE: "这次的操作记录没写进去，原码没有显示，操作也没有执行。请稍后重试，一直失败请联系值班人员。",
+  GIFT_CODE_EXPORT_INVALID: "导出分段、导出内容或理由不符合要求，这次没有导出。请重新选择后重试。",
+  GIFT_CODE_EXPORT_INCOMPLETE: "这批码的导出结果不完整，文件没有保存。请重新导出，一直失败请联系值班人员。",
+  GIFT_CODE_CIPHERTEXT_INVALID: "原码数据暂时无法读取，没有显示或导出。请稍后重试，一直失败请联系值班人员。",
+  GIFT_CODE_PAGE_INVALID: "页码或每页条数超出范围，请重新选择后查询。",
+  GIFT_CODE_FILTER_INVALID: "筛选条件无效，请重新选择状态或批次后查询。",
+  GIFT_CODE_USER_INVALID: "用户编码或系统编号格式不对，请核对后重新查询。",
 };
 
 const ERROR_MESSAGES_BY_CODE_LENGTH = Object.entries(ADMIN_ERROR_MESSAGES)
@@ -4332,6 +4359,10 @@ const ADMIN_READ_ERROR_MESSAGES: Record<string, string> = {
   REPORT_ID_REQUIRED: "缺少导出任务编号，请从导出任务列表重新打开。",
   BI_REPORT_NOT_FOUND: "没有读到这份导出任务，请重试；持续失败请联系值班人员。",
   REPORT_SNAPSHOT_NOT_AVAILABLE: "没有读到这份导出的文件，请联系值班人员。",
+  GIFT_CODE_FORBIDDEN: "当前账号没有查看这项礼品码数据的权限，请联系超级管理员在「角色管理」里核对授权。",
+  GIFT_CODE_BATCH_NOT_FOUND: "没有读到这个礼品码批次，请刷新批次列表核对。",
+  GIFT_CODE_PROPOSAL_NOT_FOUND: "没有读到这张礼品码审批单，请刷新后核对。",
+  GIFT_CODE_SERIAL_NOT_FOUND: "没有读到这个序号的礼品码，请刷新批次详情核对。",
 };
 
 // Older readers may pass an error that was formatted before it reached the display boundary.
