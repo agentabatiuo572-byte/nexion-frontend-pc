@@ -104,6 +104,7 @@ export function FilterBar({ scope, children, more, moreCount = 0, onClearMore, o
             variant="ghost"
             disabled={!canClear && !clearDisabledReason}
             disabledReason={!canClear ? clearDisabledReason : undefined}
+            stableReason={Boolean(clearDisabledReason)}
             onClick={onClear}
           >
             {clearLabel}

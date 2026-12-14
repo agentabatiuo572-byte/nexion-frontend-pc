@@ -12,7 +12,7 @@
  * 层级照 Ant Design Typography：三个分区（这页管什么、最常做的三件事、用到的术语）是 16/600 的 h3，
  * 每件事的小标题是 14/500 的 h4，步骤是正文。技术信息收在折叠里，是第三层。
  */
-import { Fragment, useCallback, useEffect, useId, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { ArrowDown, BookOpen } from "lucide-react";
 import { getPageGuide, type PageGuideBlock, type PageGuideContent, type PageGuideLongSection, type PageGuideWidth } from "@/lib/admin/page-guides";
@@ -45,20 +45,20 @@ function renderLongBlock(block: PageGuideBlock, keep: readonly string[], key: nu
   }
   if (block.kind === "flow") {
     return (
-      <div key={key} className="rd-guide-flow" role="img" aria-label={block.ariaLabel}>
+      <ol key={key} className="rd-guide-flow" aria-label={block.ariaLabel}>
         {block.steps.map((step, idx) => (
-          <Fragment key={idx}>
-            {idx > 0 && <div className="rd-guide-farrow" aria-hidden><ArrowDown size={14} /></div>}
+          <li key={idx} className="rd-guide-fitem">
+            {idx > 0 && <div className="rd-guide-farrow" aria-hidden="true"><ArrowDown size={14} /></div>}
             <div className="rd-guide-fstep">
-              <span className="rd-guide-fno">{idx + 1}</span>
+              <span className="rd-guide-fno" aria-hidden="true">{idx + 1}</span>
               <span className="rd-guide-ftx">
                 <b>{step.title}</b>
                 {step.detail && <span><KeepText text={step.detail} phrases={keep} /></span>}
               </span>
             </div>
-          </Fragment>
+          </li>
         ))}
-      </div>
+      </ol>
     );
   }
   return (

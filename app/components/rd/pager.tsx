@@ -19,6 +19,19 @@ import { fmtNum } from "@/lib/format";
 import { Button } from "./button";
 import { Select } from "./select";
 
+function validateJump(draft: string, pages: number): { target: number | null; error: string | null } {
+  const raw = draft.trim();
+  if (!raw) return { target: null, error: null };
+  if (!/^\d+$/.test(raw)) {
+    return { target: null, error: `请输入 1–${fmtNum(pages)} 之间的整数页码` };
+  }
+  const target = Number(raw);
+  if (!Number.isSafeInteger(target) || target < 1 || target > pages) {
+    return { target: null, error: `页码超出范围，请输入 1–${fmtNum(pages)} 之间的整数` };
+  }
+  return { target, error: null };
+}
+
 export function Pager({
   label,
   sizeLabel,
@@ -60,9 +73,11 @@ export function Pager({
   const loadingNow = useRef(loading);
   loadingNow.current = loading;
   const [jumpDraft, setJumpDraft] = useState("");
-  const [jumpError, setJumpError] = useState<string | null>(null);
+  const [jumpTouched, setJumpTouched] = useState(false);
+  const [jumpAttempted, setJumpAttempted] = useState(false);
   const jumpId = useId();
   const jumpErrorId = useId();
+  const jumpStatusId = useId();
   const safeSize = Math.max(1, pageSize);
   const pages = Math.max(1, Math.ceil(total / safeSize));
 
@@ -76,7 +91,8 @@ export function Pager({
 
   useEffect(() => {
     setJumpDraft("");
-    setJumpError(null);
+    setJumpTouched(false);
+    setJumpAttempted(false);
   }, [page, pages]);
 
   if (total <= 0) return null;
@@ -89,21 +105,38 @@ export function Pager({
       ? `第 ${fmtNum(from)}–${fmtNum(to)} ${unit}`
       : null;
 
+  const jumpLocked = loading || pages <= 1;
+  const jumpLockReason = loading ? "正在加载，暂不能跳转" : pages <= 1 ? "当前只有 1 页" : null;
+  const trimmedJump = jumpDraft.trim();
+  const hasJumpDraft = trimmedJump.length > 0;
+  const jumpValidation = validateJump(jumpDraft, pages);
+  const jumpInvalid = hasJumpDraft && jumpValidation.error !== null;
+  const emptyJumpError = `请输入 1–${fmtNum(pages)} 之间的整数页码`;
+  const shownJumpError = jumpLocked
+    ? null
+    : jumpInvalid && (jumpTouched || jumpAttempted)
+      ? jumpValidation.error
+      : !hasJumpDraft && jumpAttempted
+        ? emptyJumpError
+        : null;
+  const jumpButtonReason = jumpLockReason
+    ?? (jumpInvalid ? jumpValidation.error : !hasJumpDraft ? "请先输入页码" : undefined);
+
   const submitJump = () => {
-    if (loading || pages <= 1) return;
-    const raw = jumpDraft.trim();
-    if (!/^\d+$/.test(raw)) {
-      setJumpError(`请输入 1–${fmtNum(pages)} 之间的整数页码`);
+    if (jumpLocked) return;
+    if (!hasJumpDraft || jumpValidation.error !== null || jumpValidation.target === null) {
+      setJumpAttempted(true);
       return;
     }
-    const target = Number(raw);
-    if (!Number.isSafeInteger(target) || target < 1 || target > pages) {
-      setJumpError(`页码超出范围，请输入 1–${fmtNum(pages)} 之间的整数`);
-      return;
-    }
-    setJumpError(null);
     setJumpDraft("");
-    if (target !== page) onPage(target);
+    setJumpTouched(false);
+    setJumpAttempted(false);
+    if (jumpValidation.target !== page) onPage(jumpValidation.target);
+  };
+
+  const handleBlockedJump = () => {
+    if (jumpLocked) return;
+    setJumpAttempted(true);
   };
 
   return (
@@ -131,14 +164,22 @@ export function Pager({
               inputMode="numeric"
               className="rd-input rd-pager-jump-input"
               aria-label={`${label} 跳转页码，范围 1 到 ${pages}`}
-              aria-invalid={jumpError ? true : undefined}
-              aria-describedby={jumpError ? jumpErrorId : undefined}
-              placeholder={String(page)}
+              aria-invalid={shownJumpError ? true : undefined}
+              aria-disabled={jumpLocked || undefined}
+              aria-describedby={shownJumpError ? jumpErrorId : jumpLockReason ? jumpStatusId : undefined}
+              readOnly={jumpLocked}
               value={jumpDraft}
-              disabled={loading || pages <= 1}
               onChange={(event) => {
-                setJumpDraft(event.target.value);
-                if (jumpError) setJumpError(null);
+                if (jumpLocked) return;
+                const next = event.target.value;
+                setJumpDraft(next);
+                if (next.trim().length === 0) {
+                  setJumpTouched(false);
+                  setJumpAttempted(false);
+                }
+              }}
+              onBlur={() => {
+                if (!jumpLocked && jumpDraft.trim().length > 0) setJumpTouched(true);
               }}
               onKeyDown={(event) => {
                 if (event.key === "Enter") {
@@ -147,13 +188,23 @@ export function Pager({
                 }
               }}
             />
+            {jumpLockReason && <span id={jumpStatusId} hidden>{jumpLockReason}</span>}
             <span className="rd-pager-jump-unit" aria-hidden>页</span>
-            <Button size="sm" aria-label={`${label} 跳转`} aria-disabled={loading || pages <= 1} onClick={submitJump}>跳转</Button>
+            <Button
+              size="sm"
+              stableReason
+              aria-label={`${label} 跳转`}
+              disabledReason={jumpButtonReason}
+              onBlockedClick={handleBlockedJump}
+              onClick={submitJump}
+            >
+              跳转
+            </Button>
           </span>
         )}
       </div>
-      {jump && jumpError && (
-        <span id={jumpErrorId} className="rd-pager-jump-error" role="alert">{jumpError}</span>
+      {jump && shownJumpError && (
+        <span id={jumpErrorId} className="rd-pager-jump-error" role="alert">{shownJumpError}</span>
       )}
     </div>
   );
