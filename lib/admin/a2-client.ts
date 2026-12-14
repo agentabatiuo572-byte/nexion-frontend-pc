@@ -335,6 +335,7 @@ export type A2H6Decision =
 
 export interface A2OperationRow {
   giftCodeBatch?: A2H6Batch;
+  h6ReviewIncomplete?: true;
   /** 批准时复核驳回的原因码（PLAN §3c #6）。人工驳回、撤回没有，处理理由在处理过程里。 */
   approvalFailureReason?: string;
   createRequestId?: string;
@@ -872,6 +873,12 @@ function h6Recheck(code: unknown, message: unknown): H6CheckReason | undefined {
   if (code === 409) return H6_REJECTIONS.find(reason => reason === message);
 }
 
+// A partial receipt can identify a different ticket even when it has no usable state.
+function h6BatchConflicts(value: unknown, proposalId: string, batchId: string) {
+  return isSnapshotRecord(value) && (value.proposalId != null && value.proposalId !== proposalId
+    || value.batchId != null && value.batchId !== batchId);
+}
+
 function readH6Batch(value: unknown): A2H6Batch | undefined {
   if (!isSnapshotRecord(value)) return undefined;
   const state = H6_BATCH_STATES.find(item => item === value.state);
@@ -915,7 +922,14 @@ function h6ReviewComplete(batch: A2H6Batch | undefined) {
   if (!batch.usdt && !batch.uvt && !batch.tickets && !batch.productNo) return false;
   if (!!batch.productNo !== !!batch.trialDays) return false;
   const v = batch.submittedValue;
-  return !!(v?.directUsdt && v.dailyEstimateUsdt && v.deviceEstimateUsdt && v.coverageIncrementUsdt && v.uvt && v.tickets);
+  if (!v?.directUsdt || !v.dailyEstimateUsdt || !v.deviceEstimateUsdt || !v.coverageIncrementUsdt || !v.uvt || !v.tickets) return false;
+  // Valuations are validated decimal strings. A nonzero component requires its per-code reward.
+  const nonzero = (amount: string) => /[1-9]/.test(amount);
+  if (nonzero(v.directUsdt) && !batch.usdt) return false;
+  if (nonzero(v.uvt) && !batch.uvt) return false;
+  if (nonzero(v.tickets) && !batch.tickets) return false;
+  if ((nonzero(v.dailyEstimateUsdt) || nonzero(v.deviceEstimateUsdt)) && !batch.productNo) return false;
+  return true;
 }
 
 function readSponsorSnapshot(ticket: Pick<BackendTicket, "operationCode" | "sponsorChangeSnapshot" | "sponsorChangeResult" | "staleReasons">, status: string) {
@@ -931,10 +945,10 @@ function readSponsorSnapshot(ticket: Pick<BackendTicket, "operationCode" | "spon
 function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2OperationRow {
   const h6 = ticket.operationCode === H6_BATCH_OPERATION;
   if (h6 && (!hasProposalTicketFacts(ticket) || !isH6ProposalId(ticket.id) || !optionalIdentifier(ticket.obj)
-    || ticket.status === "expired")) throw new A2ProposalReceiptIncompleteError();
+    || ticket.status === "expired" || h6BatchConflicts(ticket.giftCodeBatch, ticket.id, ticket.obj))) throw new A2ProposalReceiptIncompleteError();
   const giftCodeBatch = h6 ? readH6Batch(ticket.giftCodeBatch) : undefined;
-  if (giftCodeBatch && (giftCodeBatch.proposalId !== ticket.id || giftCodeBatch.batchId !== ticket.obj
-    || a2H6Status(giftCodeBatch) !== ticket.status)) throw new A2ProposalReceiptIncompleteError();
+  if (giftCodeBatch && a2H6Status(giftCodeBatch) !== ticket.status) throw new A2ProposalReceiptIncompleteError();
+  const h6ReviewIncomplete = h6 && ticket.status === "pending" && !h6ReviewComplete(giftCodeBatch);
   if (typeof ticket.canApprove !== "boolean" || typeof ticket.canReject !== "boolean") throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
   if (ticket.objDisplayName != null && typeof ticket.objDisplayName !== "string") throw new Error("A2_TICKET_OBJECT_DISPLAY_NAME_INVALID");
   const ambassadorTicket = !!ticket.ambassadorMaterialProposal
@@ -983,6 +997,7 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
   return {
     ...payoutResults,
     ...(giftCodeBatch ? { giftCodeBatch } : {}),
+    ...(h6ReviewIncomplete ? { h6ReviewIncomplete: true } : {}),
     ...(ticket.approvalFailureReason ? { approvalFailureReason: ticket.approvalFailureReason } : {}),
     missionTarget: readH3MissionTarget(ticket.missionTarget),
     roleGrantsDiff,
@@ -993,14 +1008,15 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
       sponsorChangeSnapshot: readSponsorSnapshot(ticket, normalizeStatus(ticket.status)),
     } : {}),
     ruleTaskAction: ticket.ruleTaskAction ?? undefined,
-    approveDeniedMessage: ticket.approveDeniedMessage ? formatAdminApiError(ticket.approveDeniedMessage, "这个账号没有批准这张单的权限") : undefined,
+    approveDeniedMessage: ticket.approveDeniedMessage ? formatAdminApiError(ticket.approveDeniedMessage, "这个账号没有批准这张单的权限")
+      : h6ReviewIncomplete ? ADMIN_ERROR_MESSAGES.A2_TICKET_DECISION_CAPABILITY_INVALID : undefined,
     rejectDeniedMessage: ticket.rejectDeniedMessage ? formatAdminApiError(ticket.rejectDeniedMessage, "这个账号没有驳回这张单的权限") : undefined,
     ...(ambassadorMaterialProposal ? { ambassadorMaterialProposal } : {}),
     ...(ambassadorMaterialError ? { ambassadorMaterialError } : {}),
     ...(phoneCalibrationProposal ? { phoneCalibrationProposal } : {}),
     ...(phoneCalibrationError ? { phoneCalibrationError } : {}),
     canApprove: ticket.canApprove && (!h6 || !ticket.mine && ticket.status === "pending"
-      && ticket.coverageCheckOnApproval === true && h6ReviewComplete(giftCodeBatch)),
+      && ticket.coverageCheckOnApproval === true && !h6ReviewIncomplete),
     canReject: ticket.canReject && (!h6 || !ticket.mine && ticket.status === "pending"),
     ...(ticket.coverageCheckOnApproval === true ? { coverageCheckOnApproval: true } : {}),
     ...(ticket.operationCode ? { operationCode: ticket.operationCode } : {}),
@@ -1459,10 +1475,10 @@ export async function approveA2H6Operation(target: A2H6Target, reason: string, c
     // A replay may carry just the rejection. If a ticket was supplied, verify it before rereading.
     if (error.data != null) {
       if (!isSnapshotRecord(error.data) || error.data.id !== target.proposalId
-        || error.data.obj !== target.batchId || error.data.operationCode !== H6_BATCH_OPERATION) return H6_UNKNOWN;
+        || error.data.obj !== target.batchId || error.data.operationCode !== H6_BATCH_OPERATION
+        || h6BatchConflicts(error.data.giftCodeBatch, target.proposalId, target.batchId)) return H6_UNKNOWN;
       const batch = readH6Batch(error.data.giftCodeBatch);
-      if (batch && (batch.proposalId !== target.proposalId || batch.batchId !== target.batchId
-        || batch.checkResult !== error.reason || a2H6Status(batch) !== error.data.status)) return H6_UNKNOWN;
+      if (batch && (batch.checkResult !== error.reason || a2H6Status(batch) !== error.data.status)) return H6_UNKNOWN;
     }
     receipt = { state: "REJECTED", businessCode: error.code, businessMessage: error.reason };
   }
