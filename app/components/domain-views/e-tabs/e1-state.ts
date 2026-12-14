@@ -138,7 +138,7 @@ export function e1LegacyObject(record: E1Legacy): string {
 }
 
 /** Read-only field list also drives full, untruncated before/after review. */
-export const E1_SKU_FIELDS: readonly { key: keyof OpsSku; label: string; unit?: string }[] = [
+export const E1_SKU_FIELDS: readonly { key: keyof OpsSku; label: string; displayLabel?: string; unit?: string }[] = [
   { key: "name", label: "型号名称" }, { key: "id", label: "商品编号" }, { key: "tier", label: "档位" }, { key: "seriesCode", label: "所属系列" },
   { key: "status", label: "商城状态" }, { key: "lifecycle", label: "生命周期" }, { key: "storeSortOrder", label: "商城排序" },
   { key: "price", label: "售价", unit: "USD" }, { key: "computePoints", label: "每件算力点" },
@@ -148,7 +148,7 @@ export const E1_SKU_FIELDS: readonly { key: keyof OpsSku; label: string; unit?: 
   { key: "phoneDailyEarn", label: "手机每日收益 USDT", unit: "USDT/天" }, { key: "phoneDailyEarnNEX", label: "手机每日收益 UVT", unit: "UVT/天" },
   { key: "shareYieldMin", label: "Share参考年奖励率下限", unit: "%" }, { key: "shareYieldMax", label: "Share参考年奖励率上限", unit: "%" },
   { key: "inventoryMode", label: "库存模式" }, { key: "stock", label: "剩余库存" },
-  { key: "displaySoldBase", label: "展示基础销量" }, { key: "liveActivityVisible", label: "显示购买动态" }, { key: "trialEligible", label: "允许试用" },
+  { key: "displaySoldBase", label: "展示基础销量" }, { key: "liveActivityVisible", label: "显示购买动态" }, { key: "trialEligible", label: "允许试用", displayLabel: "免费试用设置" },
   { key: "unlock", label: "开放阶段" }, { key: "purchaseGate", label: "购买条件与配额" },
   { key: "gpu", label: "GPU" }, { key: "vram", label: "显存" }, { key: "hashRate", label: "算力" },
   { key: "power", label: "功耗 / 功率说明" }, { key: "uptime", label: "在线率" }, { key: "warranty", label: "质保期限" },
@@ -161,12 +161,25 @@ export const E1_SKU_FIELDS: readonly { key: keyof OpsSku; label: string; unit?: 
   { key: "generation", label: "代际" }, { key: "supersededBy", label: "替代商品" }, { key: "tradeinDiscount", label: "置换折扣" }, { key: "tag", label: "历史标签" },
 ];
 
-/** 显示用：购买条件这一行换成人话。没有购买条件的一侧保留原来的「未创建」「未设置」，新增商品的「只列填了的项」照旧生效。 */
-export function e1ShownDiff<Row extends { key: string; before?: string; after?: string }>(rows: Row[], before: OpsSku | undefined, after: OpsSku | undefined): Row[] {
-  return rows.map(row => row.key !== "purchaseGate" ? row : {
-    ...row,
-    before: before?.purchaseGate ? e1GateText(before.purchaseGate) : before && after?.purchaseGate ? e1GateText(null) : row.before,
-    after: after?.purchaseGate ? e1GateText(after.purchaseGate) : before?.purchaseGate ? e1GateText(null) : row.after,
+/** 显示用：购买条件与免费试用设置换成人话。没有购买条件的一侧保留原来的「未创建」「未设置」，新增商品的「只列填了的项」照旧生效。 */
+export function e1ShownDiff<Row extends { key: string; label?: string; before?: string; after?: string }>(rows: Row[], before: OpsSku | undefined, after: OpsSku | undefined): Row[] {
+  return rows.map(row => {
+    if (row.key === "purchaseGate") {
+      return {
+        ...row,
+        before: before?.purchaseGate ? e1GateText(before.purchaseGate) : before && after?.purchaseGate ? e1GateText(null) : row.before,
+        after: after?.purchaseGate ? e1GateText(after.purchaseGate) : before?.purchaseGate ? e1GateText(null) : row.after,
+      };
+    }
+    if (row.key === "trialEligible") {
+      return {
+        ...row,
+        ...(row.label !== undefined ? { label: "免费试用设置" } : {}),
+        before: before?.trialEligible !== undefined ? (before.trialEligible ? "可选" : "不可选") : row.before,
+        after: after?.trialEligible !== undefined ? (after.trialEligible ? "可选" : "不可选") : row.after,
+      };
+    }
+    return row;
   });
 }
 

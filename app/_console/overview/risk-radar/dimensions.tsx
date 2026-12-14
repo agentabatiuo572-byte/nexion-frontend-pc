@@ -6,7 +6,7 @@
  * 有事的项排前面、展开成卡片，写清数字和线、为什么、去哪页；正常的项收成一行，安静（DP-05）。
  */
 import type { ReactNode } from "react";
-import { AlertTriangle, ArrowLeftRight, Ban, CircleHelp, Gauge, Gem, Hourglass, Landmark, Layers, Power, Scale, ShieldAlert, Ticket, UserX, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeftRight, Ban, CircleHelp, Gauge, Gem, Gift, Hourglass, Landmark, Layers, Power, Scale, ShieldAlert, Ticket, UserX, type LucideIcon } from "lucide-react";
 import { BarList, Fact, Facts, Figure, StatusTag, ThresholdMeter } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { B5Radar } from "@/lib/admin/b5-client";
@@ -24,9 +24,9 @@ type Level = "danger" | "warn" | "ok" | "neutral";
 const LEVEL_TAG: Record<Level, string> = { danger: "告警", warn: "注意", ok: "正常", neutral: "无法计算" };
 const LEVEL_RANK: Record<Level, number> = { danger: 0, warn: 1, neutral: 2, ok: 3 };
 
-/** 和「紧急停用开关」同名同序（J1、B0 一致）：提现、试用、兑换、创世节点、质押。 */
+/** 和「紧急停用开关」同名同序（J1、B0 一致）：提现、试用、兑换、创世节点、礼品码、质押。 */
 export const GATE_NAMES = J1_GATE_NAMES;
-const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Layers, genesis: Gem, exchange: ArrowLeftRight, trial: Ticket };
+const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Layers, genesis: Gem, exchange: ArrowLeftRight, trial: Ticket, gift_code: Gift };
 
 /** 接口给的比率不舍入，大数加千分位（DT-14）：0.5234 写 52.34%，10981.9 写 10,981.9%。 */
 const groupedPct = (pct: number) => `${amountDisplay(Number(pct.toFixed(6)))}%`;
@@ -204,7 +204,7 @@ function switchesDimension(data: B5Radar): Dimension {
         })}
       </ul>
     ),
-    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到紧急停用开关页办。开关还没设置过时系统按关闭处理，也写已关停；设置有误时这页会读不出来。地区限制不在这里，到「地区访问限制」看。",
+    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到「紧急停用开关」页办。关停礼品码开关只暂停领取，不影响批次审批、生成、有效期和到期收回；开关还没设置过时系统按关闭处理，也写已关停；设置有误时这页会读不出来。地区限制不在这里，到「地区访问限制」看。",
   };
 }
 

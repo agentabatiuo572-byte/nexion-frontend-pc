@@ -565,7 +565,7 @@
 .e5-group-choices > button { justify-content: flex-start; }
 .e5-table-host { container: e5-devices / inline-size; --e5-product-width: 0px; --e5-source-width: 0px; }
 .e5-table-host[data-product] { --e5-product-width: 176px; }
-.e5-table-host[data-source] { --e5-source-width: 80px; }
+.e5-table-host[data-source] { --e5-source-width: 96px; }
 .e5-table-host { --e5-slots-width: 104px; }  /* 已激活名额：「6/6 ↗」加表头问号；和操作列一样按固定宽从可分的宽度里扣掉 */
 .e5-table { width: 100%; table-layout: fixed; --e5-column-space: calc(100cqw - 60px - var(--e5-slots-width) - var(--e5-product-width) - var(--e5-source-width)); }
 .e5-table :is(th, td) { padding-left: 6px; padding-right: 6px; }

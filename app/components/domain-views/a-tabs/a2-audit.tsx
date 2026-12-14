@@ -1,5 +1,6 @@
 "use client";
 import { permName } from "@/lib/admin/rbac-labels";
+import { GIFT_CODE_GATE } from "@/lib/admin/j1-gates";
 import { BANK_WITHDRAW_ENABLE_OP } from "@/lib/admin/withdrawal-config-approval";
 import { approvalShownObject } from "@/lib/admin/a2-approval-summary";
 import {
@@ -176,6 +177,7 @@ const COVERAGE_ON_APPROVAL_COPY = "批准执行时，系统会检查兑付覆盖
 const K1_CLUSTER_COVERAGE_COPY = "批准执行时，系统会检查兑付覆盖率。低于红线时，审批单继续待处理，账户组状态和提现限制保持原样。";
 const isK1ClusterTicket = (w: A2OperationRow) => ["k1_cluster_release", "k1_cluster_cleared"].includes(w.operationCode ?? "") || /^(?:解除误判|判定为正常)(?: · |$)/.test(w.action);
 const J1_RESTORE_COVERAGE_COPY = "批准执行时，系统会检查兑付覆盖率。低于红线时，审批单继续待处理，开关保持关闭，业务继续暂停。";
+const J1_GIFT_CODE_RESTORE_COVERAGE_COPY = "批准执行时，系统会检查当前兑付覆盖率（不叠加未领取的礼品码金额）。低于红线时，审批单继续待处理，开关保持关闭，礼品码继续暂停领取。";
 const PENDING_LOCK = "这张单有一次操作结果未知，先到页面上方核对";
 const RELOADING = "审批单还在读取，读完再处理";
 const SUBMITTING = "正在提交";
@@ -196,7 +198,7 @@ function approvalCoverageCopy(w: A2OperationRow) {
   if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) return "提交和批准时都比较开关原值和版本，批准时再看兑付覆盖率：版本已变或确定低于红线就拒绝；覆盖率暂时读不到就留着票、写明原因，读到后可以再批。";
   return w.ambassadorMaterialProposal?.applicationDecision === "APPROVE"
     ? "批准时系统会重新核对材料、核验结论、认可金额和兑付覆盖率；有一项不满足就不执行，审批单继续待处理，申请和预算额度不变。"
-    : w.operationCode === "j1_gate_resume" ? J1_RESTORE_COVERAGE_COPY : isK1ClusterTicket(w) ? K1_CLUSTER_COVERAGE_COPY : COVERAGE_ON_APPROVAL_COPY;
+    : w.operationCode === "j1_gate_resume" ? (w.obj === GIFT_CODE_GATE.key ? J1_GIFT_CODE_RESTORE_COVERAGE_COPY : J1_RESTORE_COVERAGE_COPY) : isK1ClusterTicket(w) ? K1_CLUSTER_COVERAGE_COPY : COVERAGE_ON_APPROVAL_COPY;
 }
 
 function superadminApprovalPermissions(w: A2OperationRow): string | undefined {

@@ -13,7 +13,7 @@ import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
  */
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, Ban, CalendarClock, Clock3, Coins, Gem, Landmark, Layers, ListChecks, Power, RefreshCw, ScrollText, ShieldAlert, ShieldCheck, SlidersHorizontal, Siren, Ticket, type LucideIcon } from "lucide-react";
+import { ArrowLeftRight, Ban, CalendarClock, Clock3, Coins, Gem, Gift, Landmark, Layers, ListChecks, Power, RefreshCw, ScrollText, ShieldAlert, ShieldCheck, SlidersHorizontal, Siren, Ticket, type LucideIcon } from "lucide-react";
 import { BatchBar, BlockState, Button, Cell, Change, Checkbox, Conclusion, ConfigList, ConfigRow, ControlCard, ControlGrid, Explain, Fact, Facts, KeepText, Figure, Fold, ListBand, ListTime, Notice, PageHeader, Panel, RecordList, StatusTag, Table, Td, Th, ThresholdMeter, Tr } from "@/app/components/rd";
 import { AutoGloss } from "@/app/components/kit/gloss";
 import { businessClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -43,11 +43,12 @@ const restoreAttempts = createPendingMutationStore<RestoreAttempt>({
 const IMPACT_LABEL: Record<string, string> = { immediate: "即时资金流出", delayed: "未来负债增加", none: "不直接影响兑付" };
 // 1024 下这列窄：后半个词整块换行，不留「流出」「响兑付」这种孤字。
 const IMPACT_KEEP = ["资金流出", "负债增加", "影响兑付"];
-const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Layers, genesis: Gem, exchange: ArrowLeftRight, trial: Ticket };
+const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Layers, genesis: Gem, exchange: ArrowLeftRight, trial: Ticket, gift_code: Gift };
 /** 只覆盖本页显示，等待后端同步开关说明。 */
 const GATE_COPY: Record<string, { cap: string; desc: string }> = {
   withdraw: { cap: "新提现申请、审核放行和未派发的链上打款", desc: "已交给打款渠道的单照常处理，不保证撤回。" },
-  trial: { cap: "新试用领取和试用转购", desc: "已在试用的用户仍可取消；到期的试用要等恢复后才结束。" },
+  trial: { cap: "免费试用的新领取和试用转购", desc: "和礼品码开关分开；已在试用的用户仍可取消，到期的试用要等恢复后才结束。" },
+  gift_code: { cap: "所有礼品码的新领取", desc: "只暂停领取，码保留且不算输错；批次审批、生成、有效期和已发试用设备的到期收回照常。" },
 };
 function gateCopy(gate: JGate) {
   return GATE_COPY[gate.key] ?? { cap: operatorCopyText(gate.cap), desc: operatorCopyText(gate.desc) };
@@ -537,10 +538,10 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
     openActionConfirm({ briefKind: "emergency",
       action: `关停业务开关 · ${name}`,
       title: `关停${name.replace(/开关$/, "")}`,
-      facts: <Facts><Fact k="业务">{name}，控制{cap}</Fact><Fact k="状态变化"><Change from="在线" to="已关停" /></Fact>{gate.key === "withdraw" && <Fact k="关停范围" tone="warn">{gateCopy(gate).desc}</Fact>}</Facts>,
+      facts: <Facts><Fact k="业务">{name}，控制{cap}</Fact><Fact k="状态变化"><Change from="在线" to="已关停" /></Fact>{gate.key === "withdraw" && <Fact k="关停范围" tone="warn">{gateCopy(gate).desc}</Fact>}{gate.key === "gift_code" && <Fact k="关停范围">{gateCopy(gate).desc}</Fact>}</Facts>,
       detail: "关停不会多付钱，不需要先检查备付金。",
       effect: IMMEDIATE,
-      statedBrief: { impact: gate.key === "withdraw" ? "立即停止新提现申请、审核放行和未派发的链上打款。恢复要回到这页提交审批，由另一位超级管理员批准。" : gate.key === "trial" ? "立即停止新试用领取和试用转购，用户仍可取消。恢复要回到这页提交审批，由另一位超级管理员批准。" : gate.key === "genesis" ? `全站马上停止${cap}，节点收益也停发。恢复要回到这页提交审批，由另一位超级管理员批准。` : `全站马上停止${cap}。恢复要回到这页提交审批，由另一位超级管理员批准。`, check: "核对业务和触发依据，理由写清监管通知、工单或事件编号。" },
+      statedBrief: { impact: gate.key === "withdraw" ? "立即停止新提现申请、审核放行和未派发的链上打款。恢复要回到这页提交审批，由另一位超级管理员批准。" : gate.key === "trial" ? "立即停止免费试用的新领取和试用转购，用户仍可取消。恢复要回到这页提交审批，由另一位超级管理员批准。" : gate.key === "gift_code" ? "立即暂停所有礼品码领取。恢复要回到这页提交审批，由另一位超级管理员批准。" : gate.key === "genesis" ? `全站马上停止${cap}，节点收益也停发。恢复要回到这页提交审批，由另一位超级管理员批准。` : `全站马上停止${cap}。恢复要回到这页提交审批，由另一位超级管理员批准。`, check: "核对业务和触发依据，理由写清监管通知、工单或事件编号。" },
       confirmTone: "danger",
       confirmLabel: "确认关停，立即生效",
       reasonPlaceholder: REASON_HINT,
@@ -574,7 +575,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       facts: <Facts>
         <Fact k="业务">{name}</Fact>
         {gate.key === "withdraw" && <Fact k="关停范围" tone="warn"><KeepText text={gateCopy(gate).desc} /></Fact>}
-        <Fact k="备付金检查"><KeepText text={gate.coveragePrecheckRequired ? "提交时和批准时各查一次覆盖率；批准时不通过则保留待批工单，业务继续关停" : "试用免查，不直接付钱"} /></Fact>
+        <Fact k="备付金检查"><KeepText text={gate.coveragePrecheckRequired ? (gate.key === "gift_code" ? "提交时和批准时各查当前覆盖率（不叠加未领取的码）；批准时不通过则保留待批工单，业务继续关停" : "提交时和批准时各查一次覆盖率；批准时不通过则保留待批工单，业务继续关停") : "免费试用免查，不直接付钱"} /></Fact>
         <Fact k="谁来批准">另一位超级管理员，需有审批和恢复业务的权限</Fact>
       </Facts>,
       detail: "恢复申请排在应急审批队列最前。",
@@ -602,7 +603,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
     openActionConfirm({ briefKind: "emergency",
       action: "应急批量停用 · 监管点名场景",
       title: `批量关停 ${targets.length} 项业务`,
-      facts: <div className="rd-stack"><Facts>{targets.length === 1 ? <Fact k="关停业务">{names}</Fact> : <Fact k="关停业务" unit="项">{targets.length}</Fact>}<Fact k="状态变化"><Change from="在线" to="已关停" /></Fact>{targets.some((gate) => gate.key === "withdraw") && <Fact k="提现关停范围" tone="warn">{GATE_COPY.withdraw.desc}</Fact>}</Facts>
+      facts: <div className="rd-stack"><Facts>{targets.length === 1 ? <Fact k="关停业务">{names}</Fact> : <Fact k="关停业务" unit="项">{targets.length}</Fact>}<Fact k="状态变化"><Change from="在线" to="已关停" /></Fact>{targets.some((gate) => gate.key === "withdraw") && <Fact k="提现关停范围" tone="warn">{GATE_COPY.withdraw.desc}</Fact>}{targets.some((gate) => gate.key === "gift_code") && <Fact k="礼品码关停范围">{GATE_COPY.gift_code.desc}</Fact>}</Facts>
         {targets.length > 1 && <Fold inset title="本次关停业务" summary={`${targets.length} 项`}><RecordList label="本次关停业务" records={targets.map((gate) => ({ id: gate.key, value: operatorCopyText(gate.name), object: gateCopy(gate).cap }))} /></Fold>}</div>,
       detail: "用于监管点名、法务事件等重大场景。提交即生效，不走审批；每项业务各记一条操作记录。",
       effect: IMMEDIATE,
@@ -757,7 +758,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       { k: "最近变更", v: gate.lastChange || "—" },
       { k: "操作后果", v: gate.enabled ? "关停不查覆盖率，确认后立即生效。"
         : backfill ? "先补录结论才能恢复，补录不会恢复业务。"
-          : gate.coveragePrecheckRequired ? "提交应急审批，批准后生效；批准时重查覆盖率，失败仍待批。" : "提交应急审批，批准后生效；试用免查覆盖率。" },
+          : gate.coveragePrecheckRequired ? (gate.key === "gift_code" ? "提交应急审批，批准后生效；批准时重查当前覆盖率（不叠加未领取的码），失败仍待批。" : "提交应急审批，批准后生效；批准时重查覆盖率，失败仍待批。") : "提交应急审批，批准后生效；免费试用免查覆盖率。" },
       { k: "谁能恢复", v: "另一位超级管理员批准，不能批自己的申请。" },
     ];
   };
@@ -775,7 +776,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       { key: "live", label: "在线 / 可用业务", dot: liveCount < availableGates.length ? "warn" : "ok", tone: liveCount < availableGates.length ? "warn" : "ok", value: `${liveCount} / ${availableGates.length}`, explain: { label: "在线 / 可用业务的口径", content: "只算可用的业务，暂不可用的不算在内。" } },
       { key: "emergency", label: "自动或批量关停", dot: data.stats.emergencyGateCount > 0 ? "warn" : "neutral", tone: data.stats.emergencyGateCount > 0 ? "warn" : "neutral", value: String(data.stats.emergencyGateCount), unit: "项", explain: { label: "自动或批量关停的口径", content: "由自动规则、批量应急或应急预案联动关停的业务。" } },
       { key: "blocked", label: "未能恢复", dot: "neutral", value: String(data.stats.coverageBlockedCount), unit: "次", explain: { label: "未能恢复的口径", content: "因覆盖率或估值检查没通过、没能恢复的累计次数，不是现在受限的业务数。" } },
-      { key: "coverage", label: "兑付覆盖率", dot: covPass ? "ok" : "danger", tone: covPass ? "ok" : "danger", value: coverageReady ? pct(COV) : "暂时无法判断", sub: `红线 ${RED}%`, explain: { label: "兑付覆盖率的口径", content: `储备除以应付款，${coverageGapText}。恢复提现、兑换或创世节点批准时，系统重查覆盖率；试用免查。` } },
+      { key: "coverage", label: "兑付覆盖率", dot: covPass ? "ok" : "danger", tone: covPass ? "ok" : "danger", value: coverageReady ? pct(COV) : "暂时无法判断", sub: `红线 ${RED}%`, explain: { label: "兑付覆盖率的口径", content: `储备除以应付款，${coverageGapText}。恢复提现、兑换、创世节点或礼品码开关批准时，系统重查当前覆盖率（礼品码不叠加未领取金额）；只有免费试用免查。` } },
     ]} />
   );
 
@@ -859,7 +860,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
         </Panel>
       )}
 
-      <Fold title="恢复业务前 · 备付金检查" explain="资金业务恢复需提交应急审批。批准时重查覆盖率，检查不通过仍待批，业务继续关停；试用免查。"
+      <Fold title="恢复业务前 · 备付金检查" explain="提现、兑换、创世节点和礼品码开关恢复需提交应急审批。批准时重查当前覆盖率（礼品码不叠加未领取金额），检查不通过仍待批，业务继续关停；只有免费试用免查。"
         icon={ShieldCheck} tone={covPass ? "role-1" : "danger"}
         summary={covPass ? "可以发起恢复审批" : data.coverage.valuationReliable ? "现在不能发起恢复审批" : "估值不可靠，禁止发起恢复审批"}
         alert={!covPass} alertTone="danger"

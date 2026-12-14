@@ -5,14 +5,14 @@
  * 读取范围分开：客服走 support-workbench，隐藏处理入口和写动作，支付安全解除是唯一例外（W05）。
  * 页面只消费后端聚合的 360 画像和操作接口，缺的区块不显示，权限裁剪不靠前端补造（C1-P10）。
  */
-import { GIFT_CODE_TRIAL_NAME, GIFT_CODE_TRIAL_REASON, isGiftCodeTrial } from "@/lib/admin/device-source";
+import { GIFT_CODE_TRIAL, GIFT_CODE_TRIAL_NAME, GIFT_CODE_TRIAL_REASON, isGiftCodeTrial } from "@/lib/admin/device-source";
 import { permName } from "@/lib/admin/rbac-labels";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { tabPath } from "@/lib/nav/page-tab-record";
 import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
-import { AlertTriangle, ArrowLeft, ChevronRight, Cpu, FileClock, Lock, Network, RefreshCcw, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, User, UserCog, Wallet, type LucideIcon } from "lucide-react";
+import { AlertTriangle, ArrowLeft, ChevronRight, Cpu, FileClock, Gift, Lock, Network, RefreshCcw, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, User, UserCog, Wallet, type LucideIcon } from "lucide-react";
 import {
   fetchUser360,
   fetchSupportCustomerFullProfile,
@@ -201,8 +201,13 @@ const C1_SESSION_STATUS_FILTERS: ReadonlyArray<readonly [SessionStatusFilter, st
   ["EXPIRED", "已过期"],
 ];
 const FINAL_DEVICE_STATUS = ["RECYCLED", "DEACTIVATED", "INACTIVE", "RETIRED"];
+const DEVICE_SOURCES: Record<string, string> = { ORDER: "购买", TRADE_IN: "置换", TRIAL: "试用转正", PROMOTION_GIFT: "赠送", [GIFT_CODE_TRIAL]: GIFT_CODE_TRIAL_NAME };
 const deviceSource = (row: JsonRecord) => isGiftCodeTrial(row.sourceChannel) ? GIFT_CODE_TRIAL_NAME
   : asText(row.sourceChannel, "").toUpperCase() === "TRIAL" ? "试用转正" : "";
+const deviceSourceDetail = (row: JsonRecord) => {
+  const raw = asText(row.sourceChannel, "").trim().toUpperCase();
+  return raw ? DEVICE_SOURCES[raw] ?? "" : "";
+};
 const phoneDevice = (row: JsonRecord) => ["PHONE", "MOBILE"].includes(asText(row.productTier, "").toUpperCase()) || ["phone", "mobile"].includes(asText(row.productCode, "").toLowerCase());
 /** 后台「设备回收」的设备仍归原用户，可以到设备运行管理申请撤销回收；App 升级置换的归属已变，后台「回收并记录置换」的撤销后也不派单，手机后台没有撤销入口，都不开放。 */
 const restorableDevice = (row: JsonRecord) => asText(row.status, "").toUpperCase() === "RECYCLED" && asText(row.ownershipStatus, "") === "OWNED"
@@ -710,6 +715,7 @@ const RECORD: Record<RecordKind, { title: string; sub: (row: JsonRecord) => Reac
   ] },
   device: { title: "设备明细", sub: (row) => mono(row.instanceNo), facts: (row) => [
     ["状态", deviceTag(row)], ["运行状态", formatC1RuntimeStatus(row.runtimeStatus)], ["名称", asText(row.name)], ["规格", formatC1DeviceTier(row.productTier)],
+    ...(deviceSourceDetail(row) ? [["来源", isGiftCodeTrial(row.sourceChannel) ? <StatusTag tone="neutral" icon={Gift}>{GIFT_CODE_TRIAL_NAME}</StatusTag> : deviceSourceDetail(row)] as const] : []),
     ["设定日收益 USDT", amountValue(row.dailyUsdt)], ["设定日收益 UVT", amountValue(row.dailyNex)],
   ] },
   earning: { title: "收益明细", sub: (row) => mono(row.bizNo), facts: (row) => [
@@ -743,7 +749,7 @@ function recordConclusion(kind: RecordKind, row: JsonRecord): { tone: StateTone;
     : withdrawalTone(row) === "warn" ? { tone: "warn", text: "这笔提现等待审核或复查，请到提现审核处理。" }
     : withdrawalTone(row) === "ok" ? { tone: "ok", text: "这笔提现已到账，无需重复放行。" }
     : withdrawalTone(row) === "progress" ? { tone: "progress", text: "这笔提现正在处理中，请到提现审核跟进原单。" } : undefined;
-  if (kind === "device" && isGiftCodeTrial(row.sourceChannel)) return { tone: "neutral", text: GIFT_CODE_TRIAL_REASON };
+  if (kind === "device" && isGiftCodeTrial(row.sourceChannel)) return { tone: "neutral", text: `${GIFT_CODE_TRIAL_REASON}，不能回收、置换或撤销回收；需要止损请到「账户操作」冻结账号。` };
   if (kind === "device") return deviceAbnormal(row) ? { tone: "danger", text: "这台设备有异常，请到设备运行管理核对。" }
     : restorableDevice(row) ? { tone: "neutral", text: "这台设备已被运营回收，仍归这位用户。回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效。" }
     : FINAL_DEVICE_STATUS.includes(String(row.status).toUpperCase()) ? { tone: "neutral", text: "这台设备已回收或停用，不能再回收或记录置换。" } : undefined;
@@ -2083,7 +2089,7 @@ export default function UserDetailPage() {
     { label: "设定日收益", align: "right", cell: (row) => <Cell num main={catAmount("hold", row.dailyUsdt, "USDT")} sub={catAmount("hold", row.dailyNex, "UVT")} /> },
     ...(canWriteC2 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const deviceId = asNumber(row.id);
-      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return isRobot || isGiftCodeTrial(row.sourceChannel) ? <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : GIFT_CODE_TRIAL_REASON}>撤销回收</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
+      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return isRobot || isGiftCodeTrial(row.sourceChannel) ? <Cell full main={<Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : GIFT_CODE_TRIAL_REASON}>撤销回收</Button>} sub={!isRobot && isGiftCodeTrial(row.sourceChannel) ? GIFT_CODE_TRIAL_REASON : undefined} /> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
       if (!deviceId || FINAL_DEVICE_STATUS.includes(asText(row.status, "").toUpperCase())) return "—";
       return <Cell full main={<span className="rd-row-actions">
         <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "replace")}>回收并记录置换</Button>
