@@ -19,6 +19,13 @@ export type InvitationCountsCellView =
   | { kind: "unavailable"; reason: string }
   | { kind: "absent" };
 
+/** 列头「邀请人数」说明：按当前表是否传了名单回调区分，无权看名单时不写「点非零数字看名单」。 */
+export function invitationCountsHeaderExplain(canOpenList: boolean): string {
+  return canOpenList
+    ? "直接邀请是他直接邀请的人（第 1 层），间接邀请是第 2 层及以下全部；点非零数字看名单。"
+    : "直接邀请是他直接邀请的人（第 1 层），间接邀请是第 2 层及以下全部。";
+}
+
 const REASON_FAILED = "这次没读出邀请人数，稍后刷新再看。";
 const REASON_PARTIAL = "部分成员暂时读不到，人数未统计完整，暂不显示；稍后刷新再看。";
 const REASON_UPGRADING = "邀请人数正在统计升级中，稍后刷新再看。";

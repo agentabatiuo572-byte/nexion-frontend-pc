@@ -180,3 +180,5 @@ span.m1-tile-value{cursor:default}
 /* 抽屉顶部「资料 / 资金」切换和切不了的原因（OP-126）。 */
 .m1-view-switch{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
 .m1-view-lock{font-size:var(--rd-text-aux);line-height:var(--rd-lh-aux);color:var(--rd-text-2)}
+.m1-history-pager{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:8px}
+.m1-history-pager .rd-select{height:28px;border-radius:8px}

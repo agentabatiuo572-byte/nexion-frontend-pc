@@ -70,7 +70,8 @@
 .sa-active-conditions>span:first-child{font-size:var(--rd-text-aux);color:var(--rd-text-3)}
 .sa-pager{justify-content:space-between}
 .sa-pager>p{margin:0;font-size:var(--rd-text-aux);color:var(--rd-text-3);font-variant-numeric:tabular-nums}
-.sa-pager>div{display:flex;gap:8px}
+.sa-pager>div,.sa-pager-tools{display:inline-flex;align-items:center;gap:8px;flex-wrap:wrap}
+.sa-pager .rd-select{height:28px;border-radius:8px}
 .sa-pager+.sa-disclosure{margin:-8px 0 0;font-size:var(--rd-text-aux);color:var(--rd-text-3)}
 .sa-nowrap{white-space:nowrap}
 
@@ -218,8 +219,9 @@
 .m1-customer-table-5:not([data-invites]) col:nth-child(5) { width: 16%; }
 
 /* 业绩额明细抽屉底栏：关闭在左，翻页在右。 */
-.m1-perf-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-3); width: 100%; }
-.m1-perf-foot .m1-perf-pager { display: inline-flex; align-items: center; gap: var(--rd-space-2); margin-left: 0; }
+.m1-perf-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-3); flex-wrap: wrap; width: 100%; }
+.m1-perf-foot .m1-perf-pager { display: inline-flex; align-items: center; gap: var(--rd-space-2); flex-wrap: wrap; margin-left: 0; }
+.m1-perf-pager .rd-select { height: 28px; border-radius: 8px; }
 .m1-perf-inline { display: inline-flex; align-items: center; gap: var(--rd-space-1); }
 
 .m1-perf-count { color: var(--rd-text-3); font-weight: var(--rd-weight-regular); }

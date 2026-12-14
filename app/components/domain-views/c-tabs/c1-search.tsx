@@ -18,7 +18,7 @@ import {
   useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
-import { InvitationCountsCell, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
+import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
 import { inviterView } from "@/app/components/invitation/wiring";
 import type { InviteeRelation } from "@/lib/admin/invitees-client";
@@ -1429,7 +1429,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             <Th key="user" sticky="start" className="c1-col-user">用户</Th>,
             <Th key="status" className="c1-col-short">状态 · 等级</Th>,
             showInviter && <Th key="inviter" className="c1-col-inviter" title="邀请这位用户注册的人。能点时打开邀请人的资料。">邀请人</Th>,
-            showInviteCounts && <Th key="inviteCounts" align="right" className="c1-col-invites" title="直接邀请是第 1 层，间接邀请是第 2 层及以下全部；点非零数字看名单。">邀请人数</Th>,
+            showInviteCounts && <Th key="inviteCounts" align="right" className="c1-col-invites" title={invitationCountsHeaderExplain(true)}>邀请人数</Th>,
             advisorVisible && <Th key="advisor" className="c1-col-advisor" title={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"}>专属客服</Th>,
             canReadRisk && <Th key="risk" className="c1-col-short" title="上面是风险档，下面是风险分，取最近 24 小时内的评分；没有评分写「—」。">风险</Th>,
             showBalance && <Th key="balance" align="right" className="c1-col-num" title={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"}>可用余额</Th>,

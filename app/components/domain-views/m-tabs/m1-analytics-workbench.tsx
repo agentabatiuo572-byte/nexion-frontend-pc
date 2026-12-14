@@ -42,7 +42,7 @@ import { compactSupportBoardValue } from "./support-leaderboard";
 import { AnalyticsFreshness } from "./analytics-freshness";
 import type { MCtx } from "./types";
 import "./m1-analytics-workbench.css";
-import { amountDisplay } from "@/lib/format";
+import { amountDisplay, fmtNum } from "@/lib/format";
 import { PERF_UNAVAILABLE_VALUE, perfNote, perfText, type AnalyticsPerf, type PerfValue } from "./perf-view";
 import { analyticsPerf, boardTotals, eventsPerf } from "./perf-wiring";
 import { NO_EXPORT_GROUP_REASON, UPGRADING_EXPORT_REASON, usePerformanceExportPorts } from "./perf-export-ports";
@@ -50,7 +50,7 @@ import { AnalyticsReadDenied, PerfEventsDrawer, PeriodPerfPanel } from "./m1-per
 import { PerfExportDialog } from "./perf-export";
 import { PerfExportRecords } from "./perf-export-records";
 import { InviterCell } from "@/app/components/invitation/invitation-view";
-import { InvitationCountsCell, countsCellFromSupportView } from "@/app/components/invitation/invitation-counts-cell";
+import { InvitationCountsCell, countsCellFromSupportView, invitationCountsHeaderExplain } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
 import { inviterView, supportCountsView } from "@/app/components/invitation/wiring";
 import { canReadSupportTeam, type InviteeRelation } from "@/lib/admin/invitees-client";
@@ -79,6 +79,14 @@ type Money = SupportAnalyticsCustomer["lifetime"][number]["deposits"];
 type Basis = NonNullable<SupportAnalyticsQuery["basis"]>;
 type Currency = NonNullable<SupportAnalyticsQuery["currency"]>;
 const ANALYTICS_SIZES = [20, 50, 100];
+const ANALYTICS_VIEW_LABEL: Record<SupportAnalyticsView, string> = {
+  OVERVIEW: "总览",
+  AGENTS: "客服统计",
+  FINANCE: "授权客户资金事件",
+  DEVICES: "当前托管设备",
+  CUSTOMERS: "客户统计",
+  ACTIVITY: "活跃统计",
+};
 export type AnalyticsQueryState = Omit<SupportAnalyticsQuery, "signal" | "pageNum"> & { month: string; pageNum: number };
 const DATASETS: Array<{ value: SupportAnalyticsView; label: string }> = [{ value: "OVERVIEW", label: "总览" }, { value: "AGENTS", label: "客服" }, { value: "CUSTOMERS", label: "客户" }, { value: "FINANCE", label: "资金" }, { value: "DEVICES", label: "设备" }, { value: "ACTIVITY", label: "活跃" }];
 const BASIS_OPTIONS: Array<{ value: Basis; label: string }> = [{ value: "PERIOD_EVENT", label: "按发生时归属" }, { value: "CURRENT_CUSTOMER_HISTORY", label: "按现在的客户" }, { value: "CURRENT_ASSET", label: "按当前设备" }];
@@ -418,7 +426,7 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
   // 旧版统计也返回 invitations。真人列表明确缺少新投影时，两个页签都不显示名单入口。
   const showInviteCounts = invitationProjection !== false && data.records.some(row => row.invitations !== undefined);
   // 客户、总览、活动三个视角共用这张客户表：邀请人后放邀请人数，服务状态和最近活动合成一格两行。
-  return <Table label="客户统计" className={`m1-analytics-table m1-customer-table${showInviter ? "" : " m1-customer-table-5"}`} data-inviter={showInviter ? "" : undefined} data-invites={showInviteCounts ? "" : undefined}><colgroup><col className="m1-cust-col-customer" />{showInviter && <col className="m1-cust-col-inviter" />}{showInviteCounts && <col className="m1-cust-col-invites" />}<col className="m1-cust-col-first" /><col className="m1-cust-col-perf" /><col className="m1-cust-col-status" /><col className="m1-cust-col-op" /></colgroup><thead><Tr><Th>{personal ? "客户" : "客户 / 专属客服"}</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。" /></Th>}{showInviteCounts && <Th align="right" className="m1-cust-th-invites">邀请人数<Explain label="邀请人数的说明" content="直接邀请是第 1 层，间接邀请是第 2 层及以下全部；点非零数字看名单。" /></Th>}<Th className="m1-cust-th-first">首充</Th><Th align="right">{personal ? "累计业绩额（USDT）" : <span className="m1-th-title">累计业绩额（USDT）<Explain label="累计业绩额怎么算" content="这位客户自 2026-11-20 22:57 起的入金减提现，跟着客户走：转来之前在别的客服名下的也算在这里。" /></span>}</Th><Th>服务状态 / 最近活动</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{data.records.map(row => {
+  return <Table label="客户统计" className={`m1-analytics-table m1-customer-table${showInviter ? "" : " m1-customer-table-5"}`} data-inviter={showInviter ? "" : undefined} data-invites={showInviteCounts ? "" : undefined}><colgroup><col className="m1-cust-col-customer" />{showInviter && <col className="m1-cust-col-inviter" />}{showInviteCounts && <col className="m1-cust-col-invites" />}<col className="m1-cust-col-first" /><col className="m1-cust-col-perf" /><col className="m1-cust-col-status" /><col className="m1-cust-col-op" /></colgroup><thead><Tr><Th>{personal ? "客户" : "客户 / 专属客服"}</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。" /></Th>}{showInviteCounts && <Th align="right" className="m1-cust-th-invites">邀请人数<Explain label="邀请人数的说明" content={invitationCountsHeaderExplain(Boolean(openInvitees))} /></Th>}<Th className="m1-cust-th-first">首充</Th><Th align="right">{personal ? "累计业绩额（USDT）" : <span className="m1-th-title">累计业绩额（USDT）<Explain label="累计业绩额怎么算" content="这位客户自 2026-11-20 22:57 起的入金减提现，跟着客户走：转来之前在别的客服名下的也算在这里。" /></span>}</Th><Th>服务状态 / 最近活动</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{data.records.map(row => {
     const [status, statusTone] = serviceTag(row.task), checking = session?.checkingId === row.customerId;
     const invView = countsCellFromSupportView(supportCountsView(row.invitations), row.invitations.reasons);
     return <Tr key={row.customerId} selected={selectedInviteesId === row.customerId}><Td><div className="sa-identity" title={`${name(row)} · ${m1CustomerCode(row.customerId)}`}><SupportAvatar name={name(row)} path={row.avatar ?? undefined} /><div><Button variant="ghost" size="sm" title={`${name(row)}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{name(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span>{personal ? "" : ` · ${row.owner.agentName || (row.category === "PENDING" ? "无专属客服" : "归属未知")}`}</span></div></div></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}{showInviteCounts && <Td align="right" className="m1-cust-td-invites"><InvitationCountsCell view={invView} subjectName={name(row)} onOpen={openInvitees ? (relation) => openInvitees({ relation, subject: { targetId: row.customerId, name: name(row), userNo: row.customerNo ?? m1CustomerCode(row.customerId), directCount: invView.kind === "ready" ? invView.direct : null, indirectCount: invView.kind === "ready" ? invView.indirect : null } }) : undefined} /></Td>}<Td className="m1-cust-td-first">{row.first.state === "CONFIRMED" ? <><StatusTag tone="ok">有</StatusTag><span className="rd-note">{row.first.kind ? row.first.kind === "DEPOSIT" ? "充值" : "购机" : "来源未知"}</span></> : row.first.state === "NONE" ? <span className="rd-weak">无</span> : <span className="sa-nowrap" title="首充历史尚未同步">历史未同步</span>}</Td><Td align="right"><PerfAmount value={perf.customers[row.customerId]} label="累计业绩额" onClick={() => openProfile(row.customerId)} /></Td><Td><Cell main={<StatusTag tone={statusTone}>{status}</StatusTag>} sub={<><span className="sa-nowrap"><ListTime value={row.activity.lastEffectiveAt} /></span> · {row.activity.state === "ACTIVE" ? "本统计期活跃" : row.activity.state === "INACTIVE" ? "本统计期未活跃" : "活动未知"}</>} /></Td><Td sticky="end">{session && row.category === "BOUND" ? <Button size="sm" loading={checking} onClick={() => session.start(row)}>发起会话</Button> : <Button size="sm" onClick={() => openProfile(row.customerId)}>查看资料</Button>}</Td></Tr>;
@@ -441,12 +449,37 @@ export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx 
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   return <ResolvedAnalyticsWorkbench key={adminShellSessionKey(session, epoch)} {...props} />;
 }
-// 分页保留总数未知、版本不可用的表现。每页条数控件由界面项接入。
-function AnalyticsPagination({ data, page, pageSize, onPage }: {
+// 分页保留总数未知、版本不可用的表现；有数据才显示，加载中保持显示但禁用（ST-13 / ST-14 / CP-36）。
+function AnalyticsPagination({ data, page, pageSize, sizes, loading = false, onPage, onPageSize }: {
   data: SupportAnalyticsResponse; page: number; pageSize: number; sizes: readonly number[];
-  onPage: (number: number) => void; onPageSize: (size: number) => void;
+  loading?: boolean; onPage: (number: number) => void; onPageSize: (size: number) => void;
 }) {
-  return <footer className="sa-pager"><p>{data.total === null ? `第 ${page} 页 · 共 — 条（已数到 ${data.observedTotal ?? "—"} 条）` : `第 ${page} / ${Math.max(1, Math.ceil(data.total / pageSize))} 页 · 共 ${data.total} 条`}</p><div><Button type="button" disabled={page <= 1 || data.versionState !== "READY"} onClick={() => onPage(page - 1)}>上一页</Button><Button type="button" disabled={!data.canContinue || data.versionState !== "READY"} onClick={() => onPage(page + 1)}>下一页</Button></div></footer>;
+  if (data.total === 0 || (data.records.length === 0 && !data.canContinue)) return null;
+  const label = ANALYTICS_VIEW_LABEL[data.view];
+  return (
+    <footer className="sa-pager" data-list-pager="" data-list-label={label}>
+      <p>
+        {data.total === null
+          ? `第 ${page} 页 · 共 — 条（已数到 ${data.observedTotal === null ? "—" : fmtNum(data.observedTotal)} 条）`
+          : `第 ${page} / ${Math.max(1, Math.ceil(data.total / pageSize))} 页 · 共 ${fmtNum(data.total)} 条`}
+      </p>
+      <div className="sa-pager-tools">
+        {sizes.length > 1 && (
+          <span className="rd-pager-size">
+            <Select
+              aria-label={`${label}每页条数`}
+              value={String(pageSize)}
+              disabled={loading}
+              onChange={(value) => onPageSize(Number(value))}
+              options={sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))}
+            />
+          </span>
+        )}
+        <Button size="sm" type="button" aria-label={`${label} 上一页`} disabled={loading || page <= 1 || data.versionState !== "READY"} onClick={() => onPage(page - 1)}>上一页</Button>
+        <Button size="sm" type="button" aria-label={`${label} 下一页`} disabled={loading || !data.canContinue || data.versionState !== "READY"} onClick={() => onPage(page + 1)}>下一页</Button>
+      </div>
+    </footer>
+  );
 }
 
 function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permission; ctx: MCtx }) {
@@ -1247,7 +1280,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           {noManagedGroups && <BlockState state="empty" title="当前没有负责组。" />}
         </> : <>{queryState.view === "CUSTOMERS" && <div className="sa-legend"><span>金额单位 {nexGridBrandText(currency)}</span><span><span className="sa-dot on" aria-hidden="true" />本统计期活跃</span><span><span className="sa-dot off" aria-hidden="true" />本统计期未活跃</span><span><span className="sa-cell-unknown">—</span> 数据还在同步</span><span>点客户名查看资料与记录</span></div>}
           {sessionError && <TodoHoldNotice name={customerName(sessionError)} onRead={() => { const row = sessionError; setSessionError(null); openSessions(row); }} onDismiss={() => setSessionError(null)} />}
-          <AnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target) => { setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={!isPersonal && queryState.view === "CUSTOMERS" ? sessionStart : undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} /><AnalyticsPagination data={data} page={queryState.pageNum} pageSize={data.pageSize} sizes={ANALYTICS_SIZES} onPage={page} onPageSize={pageSize => change({ pageSize })} />{data.versionState === "UNKNOWN" && <p className="sa-disclosure">这份数据还在变，暂时不能翻页；请刷新后重试。</p>}</>}
+          <AnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target) => { setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={!isPersonal && queryState.view === "CUSTOMERS" ? sessionStart : undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} /><AnalyticsPagination data={data} page={queryState.pageNum} pageSize={data.pageSize} sizes={ANALYTICS_SIZES} loading={loading} onPage={page} onPageSize={pageSize => change({ pageSize })} />{data.versionState === "UNKNOWN" && <p className="sa-disclosure">这份数据还在变，暂时不能翻页；请刷新后重试。</p>}</>}
       </>}
     </Panel>}
     {unavailableAgentDrawer}

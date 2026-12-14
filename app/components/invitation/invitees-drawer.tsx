@@ -220,6 +220,7 @@ export function InviteesDrawer({
     setData(null);
     setError("");
     setForbidden("");
+    setLoading(true);
   };
 
   const retry = () => setRetryTick((tick) => tick + 1);
@@ -227,6 +228,7 @@ export function InviteesDrawer({
   const zoneLabel = businessZone().label;
   const showLayer = relation === "INDIRECT";
   const colCount = showLayer ? 4 : 3;
+  const isLoading = loading || (!data && !error && !forbidden && Boolean(targetId));
   const showPager = !forbidden && !error && data !== null && data.total !== null && data.total > 0;
   const hasUnnavigable = scope === "support" && Boolean(data?.records.some((row) => !row.navigable));
   const displayName = subject?.name.trim() || "";
@@ -255,10 +257,17 @@ export function InviteesDrawer({
             page={page}
             pageSize={pageSize}
             sizes={INVITEE_PAGE_SIZES}
-            loading={loading}
-            onPage={setPage}
+            loading={isLoading}
+            onPage={(nextPage) => {
+              if (nextPage === page) return;
+              setLoading(true);
+              setPage(nextPage);
+            }}
             onPageSize={(size) => {
-              setPageSize(size as InviteePageSize);
+              const nextSize = size as InviteePageSize;
+              if (nextSize === pageSize && page === 1) return;
+              setLoading(true);
+              setPageSize(nextSize);
               setPage(1);
             }}
           />
@@ -297,14 +306,12 @@ export function InviteesDrawer({
               detail={error}
               onRetry={retry}
             />
-          ) : loading && !data ? (
-            <BlockState state="loading" title="正在加载邀请名单…" />
-          ) : data && (
+          ) : (isLoading || data) && (
             <>
-              {data.status === "PARTIAL" && (
+              {data?.status === "PARTIAL" && (
                 <Notice tone="warn">部分成员暂时读不到，名单可能不全</Notice>
               )}
-              {data.status === "UNKNOWN" && (
+              {data?.status === "UNKNOWN" && (
                 <Notice tone="warn" action={<Button size="sm" onClick={retry}>重试</Button>}>
                   邀请关系数据暂时无法完整核对，当前名单可能不完整。
                 </Notice>
@@ -314,7 +321,7 @@ export function InviteesDrawer({
                   带下划线的客户在你的查看范围内，可点开资料；其余仅显示基本资料。
                 </p>
               )}
-              {!loading && data.records.length === 0 && data.status === "AVAILABLE" ? (
+              {!isLoading && data && data.records.length === 0 && data.status === "AVAILABLE" ? (
                 <BlockState
                   state="empty"
                   title={relation === "DIRECT" ? "暂无直接邀请成员" : "暂无间接邀请成员"}
@@ -327,7 +334,7 @@ export function InviteesDrawer({
                   <Table
                     label={relation === "DIRECT" ? "直接邀请名单" : "间接邀请名单"}
                     className={showLayer ? "inv-list-table inv-list-indirect" : "inv-list-table inv-list-direct"}
-                    aria-busy={loading}
+                    aria-busy={isLoading}
                   >
                     <colgroup>
                       <col className="inv-col-user" />
@@ -349,9 +356,9 @@ export function InviteesDrawer({
                       </Tr>
                     </thead>
                     <tbody>
-                      {loading ? (
+                      {isLoading ? (
                         <TableLoading columns={colCount} rows={Math.min(pageSize, 10)} />
-                      ) : data.records.map((row) => {
+                      ) : (data?.records ?? []).map((row) => {
                         const nickname = operatorNicknameText(row.nickname ?? "");
                         const who = nickname ? `${nickname} ${row.userNo}` : row.userNo;
                         const target = targetHref(row, scope, canOpenUserDetail, returnTo);
