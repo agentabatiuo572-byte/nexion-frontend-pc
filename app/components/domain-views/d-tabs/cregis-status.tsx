@@ -812,6 +812,8 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const [recoveredChallenge, setRecoveredChallenge] = useState<RecoveredChallenge | null>(null);
   const [manualCid, setManualCid] = useState("");
   const [childKey, setChildKey] = useState(0);
+  const [dustReloadKey, setDustReloadKey] = useState(0);
+  const reloadDust = () => setDustReloadKey(value => value + 1);
   const sequence = useRef(0);
   const reviewIntent = useRef(0);
   const [switchPending, setSwitchPending] = useState<D1PendingCommand[]>([]);
@@ -916,7 +918,10 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       });
       // 入金复核的回执已在 financeAdminRequest 里校验过（坏回执按结果未知处理，到不了这里），成功提示按回执写（OP-60）。
       if (authEpoch === adminAuthLifecycleEpoch()) toast(success ? success(result as D1ReviewReceipt) : "已提交", "success");
-      if (path.startsWith("/cregis/dust-observations/")) setDustDrafts(current => current.filter(draft => draft.path !== path));
+      if (path.startsWith("/cregis/dust-observations/") && authEpoch === adminAuthLifecycleEpoch()) {
+        setDustDrafts(current => current.filter(draft => draft.path !== path));
+        reloadDust();
+      }
     } catch (failure) {
       if (path.startsWith("/cregis/dust-observations/") && failure instanceof DRequestError
         && (failure.reasonCode === "CREGIS_DUST_OBSERVATION_CHANGED" || failure.reasonCode === "CREGIS_DUST_OBSERVATION_MISSING")) {
@@ -1144,7 +1149,10 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       queryOriginal: receiptRecovery && (!dustClose || canRetry) ? async () => {
         const found = await readD1CregisCommandResult(record.commandKey);
         if (found?.status === "SUCCEEDED") {
-          if (found.result.status === "DUST_CLOSED") return { settled: true, line: DUST_SUCCESS };
+          if (found.result.status === "DUST_CLOSED") {
+            reloadDust();
+            return { settled: true, line: DUST_SUCCESS };
+          }
           const done = found.result.status === "MAKER_DONE" ? "入金复核已提交，等另一位管理员复核" : found.result.status === "RESOLVED" ? "复核已通过" : "复核已驳回";
           return { settled: true, line: `原操作已执行：工单 #${found.result.caseId} ${done}。记录已解除，不要再做一次。` };
         }
@@ -1177,7 +1185,10 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         setBusy(true);
         try {
           const result = await retryD1PendingCommand(record.commandKey);
-          if (dustClose && authEpoch === adminAuthLifecycleEpoch()) toast(DUST_SUCCESS, "success");
+          if (dustClose && authEpoch === adminAuthLifecycleEpoch()) {
+            reloadDust();
+            toast(DUST_SUCCESS, "success");
+          }
           if (authEpoch === adminAuthLifecycleEpoch() && record.path === "/cregis/exception-ownership/challenges") {
             const request = exceptionObject(JSON.parse(record.body));
             request.sourceId = String(request.sourceId);
@@ -1203,7 +1214,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         } finally { if (authEpoch === adminAuthLifecycleEpoch()) setBusy(false); }
       } : undefined,
       release: () => releaseD1PendingCommand(record.commandKey),
-      after: () => { syncPending(); void refresh(); setChildKey(value => value + 1); },
+      after: () => { syncPending(); void refresh(); if (!dustClose) setChildKey(value => value + 1); },
     };
   };
   const switchItem = (record: D1PendingCommand): D1PendingItem => {
@@ -1726,7 +1737,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     </div>
 
     <div {...subIds.panel("dust")} hidden={sub !== "dust"} className="rd-tab-pane">
-      <CregisDustRecords reloadKey={childKey} onOpenExceptions={() => setSub("exceptions")} />
+      <CregisDustRecords reloadKey={reloadTick + dustReloadKey} onOpenExceptions={() => setSub("exceptions")} />
     </div>
 
     <div {...subIds.panel("settings")} hidden={sub !== "settings"} className="rd-tab-pane">

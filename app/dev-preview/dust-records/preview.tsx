@@ -29,7 +29,8 @@ import {
 } from "@/app/components/domain-views/d-tabs/cregis-dust-records";
 import "@/app/components/domain-views/d-domain.css";
 import "@/app/components/domain-views/advisor-scope.css";
-import { DUST_RECORDS_FIXTURE, DUST_RECORDS_OLDER_FIXTURE } from "./fixtures";
+import { formatBusinessDateTimeInput } from "@/lib/admin/business-time";
+import { DUST_RECORDS_FIXTURE } from "./fixtures";
 
 export const STATES = [
   "data",
@@ -60,9 +61,9 @@ const STATE_OPTIONS: readonly SelectOption[] = [
   { value: "loading-more", label: "加载更早记录中" },
   { value: "load-more-error", label: "加载更早失败" },
   { value: "refreshing", label: "刷新保留旧数据（ST-32）" },
-  { value: "switching", label: "换条件保留旧数据（ST-32）" },
+  { value: "switching", label: "换条件加载中（ST-32）" },
   { value: "drawer-auto", label: "详情抽屉 · 自动结案" },
-  { value: "drawer-manual", label: "详情抽屉 · 人工结案（无归属）" },
+  { value: "drawer-manual", label: "详情抽屉 · 人工结案（已分配给用户）" },
 ];
 
 interface PreviewState {
@@ -80,144 +81,57 @@ interface PreviewState {
   selectedId: string | null;
 }
 
+const PAGE_SIZE = 20;
+
+function readPage(name: StateName, applied: DustRecordsFilter, offset = 0) {
+  const rows = name === "empty" || name === "unavailable" ? [] : DUST_RECORDS_FIXTURE.filter(row => {
+    const day = formatBusinessDateTimeInput(Date.parse(row.observedAt)).slice(0, 10);
+    return (!applied.network || row.network === applied.network)
+      && (!applied.from || day >= applied.from) && (!applied.to || day <= applied.to);
+  });
+  return { items: rows.slice(offset, offset + PAGE_SIZE), hasMore: rows.length > offset + PAGE_SIZE };
+}
+
+function firstPage(name: StateName, applied: DustRecordsFilter, draft = applied): PreviewState {
+  return {
+    status: name === "unavailable" ? "unavailable" : "ready",
+    ...readPage(name, applied),
+    applied,
+    draft,
+    loadingMore: false,
+    selectedId: null,
+  };
+}
+
 function initialForState(name: StateName): PreviewState {
-  const bepRows = DUST_RECORDS_FIXTURE.filter((row) => row.network === "BEP20");
+  const initial = firstPage(name, EMPTY_DUST_FILTER);
   switch (name) {
     case "loading":
-      return {
-        status: "loading",
-        items: [],
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        hasMore: false,
-        loadingMore: false,
-        selectedId: null,
-      };
-    case "unavailable":
-      return {
-        status: "unavailable",
-        items: [],
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        hasMore: false,
-        loadingMore: false,
-        selectedId: null,
-      };
+    case "switching": {
+      const applied: DustRecordsFilter = name === "switching"
+        ? { network: "ERC20", from: "2026-12-12", to: "2026-12-14" } : EMPTY_DUST_FILTER;
+      return { ...initial, status: "loading", items: [], hasMore: false, applied, draft: applied };
+    }
     case "error":
-      return {
-        status: "error",
-        items: [],
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        error: "网络连接失败，请检查网络后重试。",
-        hasMore: false,
-        loadingMore: false,
-        selectedId: null,
-      };
-    case "empty":
-      return {
-        status: "ready",
-        items: [],
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        hasMore: false,
-        loadingMore: false,
-        selectedId: null,
-      };
+      return { ...initial, status: "error", items: [], hasMore: false, error: "网络连接失败，请检查网络后重试。" };
     case "empty-filtered":
-      return {
-        status: "ready",
-        items: [],
-        draft: { network: "TRC20", from: "2026-12-01", to: "2026-12-05" },
-        applied: { network: "TRC20", from: "2026-12-01", to: "2026-12-05" },
-        hasMore: false,
-        loadingMore: false,
-        selectedId: null,
-      };
-    case "filtered":
-      return {
-        status: "ready",
-        items: bepRows,
-        draft: { network: "ERC20", from: "2026-12-06", to: "2026-12-14" },
-        applied: { network: "BEP20", from: "2026-12-06", to: "2026-12-14" },
-        hasMore: true,
-        loadingMore: false,
-        selectedId: null,
-      };
+      return firstPage(name, { network: "TRC20", from: "2026-12-01", to: "2026-12-05" });
+    case "filtered": {
+      const applied: DustRecordsFilter = { network: "BEP20", from: "2026-12-06", to: "2026-12-14" };
+      return firstPage(name, applied, { ...applied, network: "ERC20" });
+    }
     case "loading-more":
-      return {
-        status: "ready",
-        items: DUST_RECORDS_FIXTURE,
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        hasMore: true,
-        loadingMore: true,
-        selectedId: null,
-      };
+      return { ...initial, loadingMore: true };
     case "load-more-error":
-      return {
-        status: "ready",
-        items: DUST_RECORDS_FIXTURE,
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        hasMore: true,
-        loadingMore: false,
-        loadMoreError: "服务响应超时，请稍后重试。",
-        selectedId: null,
-      };
+      return { ...initial, loadMoreError: "服务响应超时，请稍后重试。" };
     case "refreshing":
-      return {
-        status: "ready",
-        items: DUST_RECORDS_FIXTURE,
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        reloading: "refresh",
-        hasMore: true,
-        loadingMore: false,
-        selectedId: null,
-      };
-    case "switching":
-      return {
-        status: "ready",
-        items: DUST_RECORDS_FIXTURE,
-        draft: { network: "ERC20", from: "2026-12-12", to: "2026-12-14" },
-        applied: { network: "ERC20", from: "2026-12-12", to: "2026-12-14" },
-        reloading: "filter",
-        hasMore: false,
-        loadingMore: false,
-        selectedId: null,
-      };
+      return { ...initial, reloading: "refresh" };
     case "drawer-auto":
-      return {
-        status: "ready",
-        items: DUST_RECORDS_FIXTURE,
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        hasMore: true,
-        loadingMore: false,
-        selectedId: "84",
-      };
+      return { ...initial, selectedId: "84" };
     case "drawer-manual":
-      return {
-        status: "ready",
-        items: DUST_RECORDS_FIXTURE,
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        hasMore: true,
-        loadingMore: false,
-        selectedId: "80",
-      };
-    case "data":
+      return { ...initial, selectedId: "80" };
     default:
-      return {
-        status: "ready",
-        items: DUST_RECORDS_FIXTURE,
-        draft: EMPTY_DUST_FILTER,
-        applied: EMPTY_DUST_FILTER,
-        hasMore: true,
-        loadingMore: false,
-        selectedId: null,
-      };
+      return initial;
   }
 }
 
@@ -275,20 +189,25 @@ function PreviewSample({
       setState((current) => ({ ...current, dateInvalid: true, filterNotice: problem }));
       return;
     }
-    const filtered = DUST_RECORDS_FIXTURE.filter((row) => !next.network || row.network === next.network);
-    setState((current) => ({
-      ...current,
-      status: "ready",
-      items: filtered,
-      applied: next,
-      draft: next,
-      dateInvalid: false,
-      filterNotice: undefined,
-      reloading: null,
-      loadMoreError: undefined,
-      hasMore: !next.network && !next.from && !next.to,
-    }));
+    setState(firstPage(name, next));
   };
+
+  const refresh = () => setState(current => ({
+    ...firstPage(name, current.applied, current.draft),
+    filterNotice: current.filterNotice,
+    dateInvalid: current.dateInvalid,
+  }));
+
+  const loadMore = () => setState(current => {
+    if (!current.hasMore || current.loadingMore || current.reloading) return current;
+    const page = readPage(name, current.applied, current.items.length);
+    return {
+      ...current,
+      items: [...current.items, ...page.items],
+      hasMore: page.hasMore,
+      loadMoreError: undefined,
+    };
+  });
 
   return (
     <div
@@ -329,9 +248,9 @@ function PreviewSample({
               ids={subIds}
               level={2}
               label="USDT 操作分区"
-              value="dust"
+              value={switchedToExceptions ? "exceptions" : "dust"}
               onChange={(tab) => {
-                if (tab === "exceptions") setSwitchedToExceptions(true);
+                if (tab === "exceptions" || tab === "dust") setSwitchedToExceptions(tab === "exceptions");
               }}
               items={[
                 { value: "records", label: "收款记录" },
@@ -343,12 +262,14 @@ function PreviewSample({
             />
 
             {switchedToExceptions && (
-              <Notice tone="progress" action={<button type="button" className="rd-link rd-link-button" onClick={() => setSwitchedToExceptions(false)}>关闭提示</button>}>
-                已触发「异常处理」页签切换回调（样张页仅保留在当前视图）。
-              </Notice>
+              <div {...subIds.panel("exceptions")} className="rd-tab-pane">
+                <Notice tone="progress" action={<button type="button" className="rd-link rd-link-button" onClick={() => setSwitchedToExceptions(false)}>返回粉尘记录</button>}>
+                  已切换到「异常处理」页签（开发样张）。
+                </Notice>
+              </div>
             )}
 
-            <div {...subIds.panel("dust")} className="rd-tab-pane">
+            <div {...subIds.panel("dust")} hidden={switchedToExceptions} className="rd-tab-pane">
               <CregisDustRecordsView
                 status={state.status}
                 items={state.items}
@@ -375,34 +296,16 @@ function PreviewSample({
                 onClear={() => applyFilter(EMPTY_DUST_FILTER)}
                 onRemoveFilter={(key) => {
                   const patch: Partial<DustRecordsFilter> = key === "network" ? { network: "" } : { from: "", to: "" };
-                  applyFilter({ ...state.applied, ...patch });
+                  setState(current => ({
+                    ...firstPage(name, { ...current.applied, ...patch }, { ...current.draft, ...patch }),
+                    filterNotice: key === "date" ? undefined : current.filterNotice,
+                    dateInvalid: key === "date" ? false : current.dateInvalid,
+                  }));
                 }}
-                onLoadMore={() =>
-                  setState((current) => ({
-                    ...current,
-                    items: [...current.items, ...DUST_RECORDS_OLDER_FIXTURE.filter((row) => !current.items.some((item) => item.observationId === row.observationId))],
-                    hasMore: false,
-                    loadingMore: false,
-                    loadMoreError: undefined,
-                  }))
-                }
-                onRetry={() => setState(initialForState("data"))}
-                onRetryMore={() =>
-                  setState((current) => ({
-                    ...current,
-                    items: [...current.items, ...DUST_RECORDS_OLDER_FIXTURE.filter((row) => !current.items.some((item) => item.observationId === row.observationId))],
-                    hasMore: false,
-                    loadingMore: false,
-                    loadMoreError: undefined,
-                  }))
-                }
-                onRefresh={() =>
-                  setState((current) => ({
-                    ...current,
-                    status: current.status === "unavailable" ? "unavailable" : "ready",
-                    reloading: null,
-                  }))
-                }
+                onLoadMore={loadMore}
+                onRetry={refresh}
+                onRetryMore={loadMore}
+                onRefresh={refresh}
                 onSelect={(observationId) => setState((current) => ({ ...current, selectedId: observationId }))}
                 onOpenExceptions={() => setSwitchedToExceptions(true)}
               />

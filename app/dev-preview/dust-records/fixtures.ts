@@ -63,16 +63,14 @@ export const DUST_RECORDS_FIXTURE: readonly CregisDustRecord[] = [
     txid: "0x5e3a8d19b2c4f607e8a9b0c1d2e3f4a5b6c7d8e9f0a1b2c3d4e5f6a7b8c9d080",
     logIndex: 311,
     address: "0x4b9e2c71d8a35f60c1b2a3d4e5f6a7b8c9d08e3a",
-    userId: null,
+    userId: "803123262",
     fromAddress: null,
     rawAmount: "0.000096510405479979",
     observedAt: "2026-12-13T04:12:33Z",
     result: "MANUAL_CLOSED",
     closedAt: "2026-12-13T09:16:05Z",
   },
-];
 
-export const DUST_RECORDS_OLDER_FIXTURE: readonly CregisDustRecord[] = [
   {
     observationId: "79",
     network: "BEP20",
@@ -99,4 +97,21 @@ export const DUST_RECORDS_OLDER_FIXTURE: readonly CregisDustRecord[] = [
     result: "MANUAL_CLOSED",
     closedAt: "2026-12-12T17:30:00Z",
   },
+  // 补足 BEP20 筛选后的第二批，按到账时间倒序排列。
+  ...Array.from({ length: 18 }, (_, index): CregisDustRecord => {
+    const time = Date.UTC(2026, 11, 12, 12 - index * 6);
+    return {
+      observationId: String(77 - index),
+      network: "BEP20",
+      txid: "0x" + (77 - index).toString(16).repeat(32),
+      logIndex: index,
+      address: "0x8c2a4f901b3d7e65a210c4b8e9f01234a56b9f1e",
+      userId: "751355348",
+      fromAddress: null,
+      rawAmount: "0.000001",
+      observedAt: new Date(time).toISOString(),
+      result: "AUTO_CLOSED",
+      closedAt: new Date(time + 2000).toISOString(),
+    };
+  }),
 ];
