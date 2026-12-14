@@ -1690,7 +1690,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
       <PaginationExemptionList
         items={[
           { label: "文案位置", kind: "reference-catalog", maxRows: COPY_POSITION_ROWS.length, reason: "按模块筛选后查看和编辑" },
-          { label: "内容历史", maxRows: VERSION_PAGE_SIZE, reason: "每页 20 条，可按文案和状态筛选" },
+          { label: "内容历史", maxRows: versionPageSize, reason: "每页 20/50/100 条，可按文案和状态筛选" },
           { label: "对比实验", maxRows: EXPS.length, reason: "这里只显示实验摘要" },
         ]}
       />
