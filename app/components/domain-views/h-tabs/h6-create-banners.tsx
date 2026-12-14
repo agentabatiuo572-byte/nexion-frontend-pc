@@ -63,11 +63,12 @@ export function H6CreateBanner({
 }) {
   if (banner.kind === "submitted") {
     const outcome = banner.batchState === "PENDING" ? null : describeFoundBatchOutcome(banner.batchState);
+    const isEndedNeutral = banner.batchState === "REJECTED" || banner.batchState === "WITHDRAWN";
     return (
       <div className="h6c-banner">
         <Notice
           variant="bordered"
-          tone="ok"
+          tone={isEndedNeutral ? "done" : "ok"}
           title={outcome?.label ?? "已提交，等待审批后执行"}
           action={
             onDismiss ? (
@@ -82,6 +83,11 @@ export function H6CreateBanner({
             <span className="h6c-mono">{banner.proposalId}</span> · {outcome
               ? `${outcome.label}。${outcome.nextStep}`
               : "待审批。下一步：另一位超级管理员在「操作记录与审批」批准后开始生成。"}
+            {banner.batchState === "REJECTED" && (
+              <>
+                驳回原因在「操作记录与审批」的审批单 <span className="h6c-mono">{banner.proposalId}</span>。
+              </>
+            )}
           </p>
         </Notice>
       </div>
@@ -170,11 +176,12 @@ export function H6CreateBanner({
   // unknown-found：按真实批次状态反馈结果（不硬编码「待审批」）
   const submittedClock = businessClock(banner.submittedAt);
   const outcome = describeFoundBatchOutcome(banner.batchState);
+  const isEndedNeutral = banner.batchState === "REJECTED" || banner.batchState === "WITHDRAWN";
   return (
     <div className="h6c-banner">
       <Notice
         variant="bordered"
-        tone="ok"
+        tone={isEndedNeutral ? "done" : "ok"}
         title={`查到了：${submittedClock} 的新建批次已提交`}
         action={
           onDismiss ? (
@@ -187,6 +194,11 @@ export function H6CreateBanner({
         <p className="h6c-banner-body">
           批次 <span className="h6c-mono">{banner.batchId}</span> · 审批单{" "}
           <span className="h6c-mono">{banner.proposalId}</span> · {outcome.label}。{outcome.nextStep}
+          {banner.batchState === "REJECTED" && (
+            <>
+              驳回原因在「操作记录与审批」的审批单 <span className="h6c-mono">{banner.proposalId}</span>。
+            </>
+          )}
         </p>
         <BannerTechInfo commandKey={banner.commandKey} defaultOpen={false} />
       </Notice>
