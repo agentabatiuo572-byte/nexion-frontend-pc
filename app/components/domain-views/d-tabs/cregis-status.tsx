@@ -195,7 +195,7 @@ function AlertType({ row }: { row: ExceptionRow }) {
   if (deposit || direct) {
     explanation = <>
       <p>{deposit ? "充值记录存在冲突" : "订单付款记录存在冲突"}。{Object.hasOwn(CONFLICT_REASON, reason) ? CONFLICT_REASON[reason] : "具体原因待核对。"}</p>
-      {deposit && cid && <p>充值编号（CID） {cid}</p>}
+      {deposit && cid && <p>充值编号 {cid}</p>}
       {direct && intent && <p>付款单号 {intent}</p>}
       <p>{deposit ? "请先核对收款记录，再到「异常处理」查看对应的入金记录或重组事件。" : "请到「订单付款」核对付款单和到账记录。"}</p>
     </>;
@@ -203,7 +203,7 @@ function AlertType({ row }: { row: ExceptionRow }) {
     const observation = evidence.match(/^observation=(\d+)$/)?.[1];
     explanation = <>
       <p>{reason === "BEFORE_ALLOCATION" ? "款项在分配收款地址前转入，请核对付款单和转账时间。" : "请对照收款服务记录和链上转账，核实收款地址、金额与归属。"}</p>
-      {cid && <p>充值编号（CID） {cid}</p>}
+      {cid && <p>充值编号 {cid}</p>}
       {intent && <p>付款单号 {intent}</p>}
       {observation && <p>链上记录编号 {observation}</p>}
     </>;
