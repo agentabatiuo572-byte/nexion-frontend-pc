@@ -109,7 +109,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
   };
   const check = async () => {
     const request = scope(true); request.assertOwner(); if (mutation.current) return;
-    let body; try { body = payload(); } catch (failure) { setFormError((failure as Error).message); return; }
+    let body; try { body = payload(); } catch (failure) { setFormError(displayAdminError(failure)); return; }
     const at = selection.current; mutation.current = true; setBusy(true); setFormError(""); setPreflight(null);
     try {
       const response = exceptionObject(await financeAdminRequest<unknown>(`/cregis${ROOT}/preflight`, {
@@ -151,7 +151,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         facts: <Facts><Fact k="金额" lead tone="role-1" unit="USDT">{usdt(body.amountUsdt)}</Fact><Fact k="类型">{kindLabel(kind)}</Fact><Fact k="网络">{network}</Fact><Fact k="来源"><LongValue value={body.sourceAddress} kind="address" label="来源地址" /></Fact><Fact k="接收"><LongValue value={target} kind="address" label="接收地址" /></Fact><Fact k="业务参考">{snapshot.businessReference}</Fact></Facts>,
         detail: `${network} · 提交后等另一位管理员复核；真实转账须另行授权，在收款服务后台执行。`,
         reasonMin: 10, reasonMax: 300, completionCopy: "不发送资金。", run: async reason => { await command("/plans", { ...snapshot, reason }, network); setCreating(false); } });
-    } catch (failure) { setFormError((failure as Error).message); }
+    } catch (failure) { setFormError(displayAdminError(failure)); }
   };
   const decide = (row: ExceptionRecord, decision: "REVIEW" | "CANCEL") => {
     assertOwner(true);
