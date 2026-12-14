@@ -4,7 +4,6 @@ import type { ReactNode } from "react";
 import type { StateTone } from "@/app/components/rd";
 import { H6_REJECT_REASONS, type H6Batch, type H6BatchState, type H6Claim, type H6Group, type H6Rewards } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
-import { listAmounts } from "./h-list-colors";
 
 /** 下游子模块（新建批次抽屉、批次详情与码抽屉、重试/导出/作废确认弹窗、建批未知恢复条）接线契约。 */
 export interface H6ListHooks {
@@ -87,33 +86,65 @@ export function formatH6Decimal(raw: string): string {
   return frac ? `${whole}.${frac}` : whole;
 }
 
-/** 批次表「每张内容」双行拆分：首行放 USDT/UVT（若无则放转盘票或试用设备），次行放其余项。 */
-export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?: string; plain: string } {
-  const moneyParts: string[] = [];
-  if (rewards.usdt) moneyParts.push(`${formatH6Decimal(rewards.usdt)} USDT`);
-  if (rewards.uvt) moneyParts.push(`${formatH6Decimal(rewards.uvt)} UVT`);
+export interface H6MoneyItem {
+  amount: string;
+  unit: "USDT" | "UVT";
+  text: string;
+}
 
-  const extraParts: string[] = [];
-  if (rewards.tickets !== null) extraParts.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
-  if (rewards.productNo !== null && rewards.trialDays !== null) {
-    extraParts.push(`试用设备 ${rewards.productName ?? rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
+/** 将奖励拆分为金额项（USDT/UVT，永远完整显示不截断）和其余项（转盘票、试用设备）。 */
+export function splitH6Rewards(rewards: H6Rewards): { money: H6MoneyItem[]; extras: string[] } {
+  const money: H6MoneyItem[] = [];
+  if (rewards.usdt) {
+    const amount = formatH6Decimal(rewards.usdt);
+    money.push({ amount, unit: "USDT", text: `${amount} USDT` });
+  }
+  if (rewards.uvt) {
+    const amount = formatH6Decimal(rewards.uvt);
+    money.push({ amount, unit: "UVT", text: `${amount} UVT` });
   }
 
-  if (moneyParts.length > 0) {
-    const mainText = moneyParts.join(" + ");
-    const subText = extraParts.length > 0 ? extraParts.join(" · ") : undefined;
+  const extras: string[] = [];
+  if (rewards.tickets !== null) extras.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
+  if (rewards.productNo !== null && rewards.trialDays !== null) {
+    extras.push(`试用设备 ${rewards.productName ?? rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
+  }
+  return { money, extras };
+}
+
+/** 批次表「每张内容」拆分：每个币种单独一行且永不省略，转盘票和试用设备接在后面（放不下可单行省略并给全文）。 */
+export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?: string; plain: string } {
+  const { money, extras } = splitH6Rewards(rewards);
+
+  if (money.length > 0) {
+    const mainText = money.map((item) => item.text).join(" + ");
+    const subText = extras.length > 0 ? extras.join(" · ") : undefined;
     return {
-      main: <span className="h6-main-strong">{listAmounts(mainText, false)}</span>,
+      main: (
+        <span className="h6-reward-money">
+          {money.map((item, idx) => (
+            <span key={item.unit} className="h6-money-line">
+              {idx > 0 && <span className="rd-weak h6-money-plus">+{"\u00A0"}</span>}
+              <span className="h6-main-strong h6-money-num">{item.amount}</span>
+              <span className="rd-weak h6-money-unit">{"\u00A0"}{item.unit}</span>
+            </span>
+          ))}
+        </span>
+      ),
       sub: subText,
       plain: subText ? `${mainText} + ${subText}` : mainText,
     };
   }
 
-  const [first, ...rest] = extraParts;
+  const [first, ...rest] = extras;
   const mainText = first ?? "—";
   const subText = rest.length > 0 ? rest.join(" · ") : undefined;
   return {
-    main: <span className="h6-main-strong">{mainText}</span>,
+    main: (
+      <span className="h6-main-strong h6-sub-ellipsis" title={mainText} aria-label={mainText}>
+        {mainText}
+      </span>
+    ),
     sub: subText,
     plain: subText ? `${mainText} · ${subText}` : mainText,
   };
@@ -121,14 +152,8 @@ export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?:
 
 /** 领取记录表「整组内容」分项数组（每项内不断行，便于按「+」边界换行）。 */
 export function formatClaimRewardParts(rewards: H6Rewards): string[] {
-  const parts: string[] = [];
-  if (rewards.usdt) parts.push(`${formatH6Decimal(rewards.usdt)} USDT`);
-  if (rewards.uvt) parts.push(`${formatH6Decimal(rewards.uvt)} UVT`);
-  if (rewards.tickets !== null) parts.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
-  if (rewards.productNo !== null && rewards.trialDays !== null) {
-    parts.push(`试用设备 ${rewards.productName ?? rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
-  }
-  return parts;
+  const { money, extras } = splitH6Rewards(rewards);
+  return [...money.map((item) => item.text), ...extras];
 }
 
 /** 领取记录表「整组内容」单行摘要。 */

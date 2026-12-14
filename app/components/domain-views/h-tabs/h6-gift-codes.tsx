@@ -45,7 +45,7 @@ import {
   type MoreMenuItem,
   type SearchOption,
 } from "@/app/components/rd";
-import { businessClock, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
+import { businessClock, businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchH6Batches, fetchH6Claims } from "@/lib/admin/h-client";
 import {
@@ -74,6 +74,7 @@ import {
   formatClaimDeviceState,
   formatClaimRewardParts,
   h6A2Href,
+  splitH6Rewards,
   type H6ListHooks,
 } from "./h6-display";
 import type { H6Ctx } from "./types";
@@ -849,8 +850,9 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
   const renderStatusCell = (batch: H6Batch) => {
     const stateMeta = H6_STATE_META[batch.state];
     const checkNote = formatCheckResultNote(batch);
-    const expiryTitle = batch.endsAt
-      ? `有效期至 ${batch.endsAt}（${zone.label}）· 有效 ${fmtNum(batch.validDays)} 天`
+    const formattedEndsAt = batch.endsAt ? businessListTime(batch.endsAt, zone.zoneId).full : null;
+    const expiryTitle = formattedEndsAt
+      ? `有效期至 ${formattedEndsAt}（${zone.label}）· 有效 ${fmtNum(batch.validDays)} 天`
       : `未起算 · 有效 ${fmtNum(batch.validDays)} 天`;
     const noteTitle = checkNote ? `${checkNote} · ${expiryTitle}` : expiryTitle;
     return (
@@ -1143,6 +1145,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                             </Td>
                             <Td className="h6-col-reward">
                               <Cell
+                                full
                                 main={reward.main}
                                 sub={
                                   reward.sub ? (
@@ -1325,13 +1328,13 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 <Table label="礼品码领取记录列表" className="h6-table h6-claims-table">
                   <thead>
                     <tr>
-                      <Th>{`领取时间（${zone.label}）`}</Th>
-                      <Th>用户编码</Th>
-                      <Th>批次</Th>
-                      <Th>码（打码）</Th>
+                      <Th className="h6-claim-col-time">{`领取时间（${zone.label}）`}</Th>
+                      <Th className="h6-claim-col-user">用户编码</Th>
+                      <Th className="h6-claim-col-batch">批次</Th>
+                      <Th className="h6-claim-col-code">码（打码）</Th>
                       <Th className="h6-claim-col-reward">整组内容</Th>
-                      <Th>直发 USDT（领取时）</Th>
-                      <Th>试用设备 · 当前状态</Th>
+                      <Th className="h6-claim-col-usdt">直发 USDT（领取时）</Th>
+                      <Th className="h6-claim-col-device">试用设备 · 当前状态</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1339,19 +1342,29 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                       <TableLoading columns={7} rows={6} />
                     ) : (
                       (claimData?.items ?? []).map((claim) => {
+                        const { money: claimMoney, extras: claimExtras } = splitH6Rewards(claim);
                         const rewardParts = formatClaimRewardParts(claim);
                         const rewardSummary = rewardParts.length > 0 ? rewardParts.join(" + ") : "—";
+                        const extrasText = claimExtras.length > 0 ? claimExtras.join(" + ") : null;
+                        const extrasLabel = extrasText ? (claimMoney.length > 0 ? `+ ${extrasText}` : extrasText) : null;
+                        const usdtFoldText =
+                          claim.usdtStatus === "AVAILABLE"
+                            ? "直发 USDT 已到账"
+                            : claim.usdtStatus === "PENDING_REVIEW"
+                              ? "直发 USDT 待审核"
+                              : null;
+                        const codeBatchFold = `${claim.batchId} · 序号 ${fmtNum(claim.serial)}`;
                         const hasTrial = Boolean(claim.instanceNo || claim.deviceState);
                         const deviceStateText = formatClaimDeviceState(claim);
                         return (
                           <Tr key={claim.claimId}>
-                            <Td>
+                            <Td className="h6-claim-col-time">
                               <ListTime value={claim.claimedAt} />
                             </Td>
-                            <Td>
+                            <Td className="h6-claim-col-user">
                               <Cell num full main={<span className="h6-main-strong">{claim.userCode}</span>} />
                             </Td>
-                            <Td>
+                            <Td className="h6-claim-col-batch">
                               <Cell
                                 mono
                                 full
@@ -1359,8 +1372,22 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                 sub={`序号 ${fmtNum(claim.serial)}`}
                               />
                             </Td>
-                            <Td>
-                              <MaskedGiftCode code={claim.maskedCode} />
+                            <Td className="h6-claim-col-code">
+                              <Cell
+                                full
+                                main={<MaskedGiftCode code={claim.maskedCode} />}
+                                sub={
+                                  <span
+                                    className="h6-fold-only h6-sub-ellipsis"
+                                    title={codeBatchFold}
+                                    aria-label={codeBatchFold}
+                                  >
+                                    <span data-mono="">{claim.batchId}</span>
+                                    {` · 序号 ${fmtNum(claim.serial)}`}
+                                  </span>
+                                }
+                                title={`${claim.maskedCode} · ${codeBatchFold}`}
+                              />
                             </Td>
                             <Td className="h6-claim-col-reward">
                               <Cell
@@ -1368,21 +1395,56 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                 main={
                                   rewardParts.length > 0 ? (
                                     <span className="h6-claim-reward" aria-label={rewardSummary}>
-                                      {rewardParts.map((part, idx) => (
-                                        <Fragment key={idx}>
-                                          {idx > 0 && <span className="h6-reward-sep" aria-hidden="true"> + </span>}
-                                          <span className="h6-reward-part">{part}</span>
+                                      {claimMoney.map((item, idx) => (
+                                        <Fragment key={item.unit}>
+                                          {idx > 0 && <span className="h6-claim-inline-space" aria-hidden="true"> </span>}
+                                          <span className="h6-claim-money-part">
+                                            {idx > 0 && <span className="h6-money-plus">+{"\u00A0"}</span>}
+                                            <span className="h6-money-num">{item.amount}</span>
+                                            <span className="h6-money-unit">{"\u00A0"}{item.unit}</span>
+                                          </span>
                                         </Fragment>
                                       ))}
+                                      {extrasLabel && (
+                                        <>
+                                          {claimMoney.length > 0 && (
+                                            <span className="h6-claim-inline-space" aria-hidden="true"> </span>
+                                          )}
+                                          <span
+                                            className="h6-claim-extra"
+                                            title={extrasText ?? undefined}
+                                            aria-label={extrasText ?? undefined}
+                                          >
+                                            {extrasLabel}
+                                          </span>
+                                        </>
+                                      )}
                                     </span>
                                   ) : (
                                     <span className="h6-zero">—</span>
                                   )
                                 }
-                                title={rewardSummary}
+                                sub={
+                                  usdtFoldText ? (
+                                    <span
+                                      className="h6-fold-only h6-sub-ellipsis"
+                                      title={usdtFoldText}
+                                      aria-label={usdtFoldText}
+                                    >
+                                      {claim.usdtStatus === "PENDING_REVIEW" ? (
+                                        <>
+                                          直发 USDT <span className="h6-warn-text">待审核</span>
+                                        </>
+                                      ) : (
+                                        usdtFoldText
+                                      )}
+                                    </span>
+                                  ) : undefined
+                                }
+                                title={usdtFoldText ? `${rewardSummary} · ${usdtFoldText}` : rewardSummary}
                               />
                             </Td>
-                            <Td>
+                            <Td className="h6-claim-col-usdt">
                               {claim.usdtStatus === "AVAILABLE" ? (
                                 "已到账"
                               ) : claim.usdtStatus === "PENDING_REVIEW" ? (
@@ -1391,7 +1453,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                 <span className="h6-zero">—</span>
                               )}
                             </Td>
-                            <Td>
+                            <Td className="h6-claim-col-device">
                               {hasTrial ? (
                                 <Cell
                                   mono
