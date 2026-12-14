@@ -97,6 +97,7 @@ function emptyEvents(events: PerfEvents) {
 
 /** 业绩额明细：先三行核对「本月合计 = 现在名下的客户 + 已转走的客户」，再列能看的每一笔。 */
 export function PerfEventsDrawer({ events, page, pageSize, total, observedTotal, canContinue, loading, onPage, onClose }: {
+  sizes: readonly number[]; onPageSize: (size: number) => void;
   events: PerfEvents; page: number; pageSize: number; total: number | null; observedTotal: number;
   canContinue: boolean; loading: boolean; onPage: (page: number) => void; onClose: () => void;
 }) {

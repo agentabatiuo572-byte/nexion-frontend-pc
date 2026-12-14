@@ -53,7 +53,7 @@ import { InviterCell } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, countsCellFromSupportView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
 import { inviterView, supportCountsView } from "@/app/components/invitation/wiring";
-import type { InviteeRelation } from "@/lib/admin/invitees-client";
+import { canReadSupportTeam, type InviteeRelation } from "@/lib/admin/invitees-client";
 
 
 const M1SupervisorPool = dynamic(() => import("./m1-supervisor-pool").then(m => m.M1SupervisorPool), { loading: DomainModuleLoading });
@@ -78,7 +78,8 @@ type Count = SupportAnalyticsResponse["scopeSummary"]["current"]["firstConfirmed
 type Money = SupportAnalyticsCustomer["lifetime"][number]["deposits"];
 type Basis = NonNullable<SupportAnalyticsQuery["basis"]>;
 type Currency = NonNullable<SupportAnalyticsQuery["currency"]>;
-export type AnalyticsQueryState = Omit<SupportAnalyticsQuery, "signal" | "pageNum" | "pageSize" | "expectedVersion"> & { month: string; pageNum: number; expectedVersion?: string };
+const ANALYTICS_SIZES = [20, 50, 100];
+export type AnalyticsQueryState = Omit<SupportAnalyticsQuery, "signal" | "pageNum"> & { month: string; pageNum: number };
 const DATASETS: Array<{ value: SupportAnalyticsView; label: string }> = [{ value: "OVERVIEW", label: "总览" }, { value: "AGENTS", label: "客服" }, { value: "CUSTOMERS", label: "客户" }, { value: "FINANCE", label: "资金" }, { value: "DEVICES", label: "设备" }, { value: "ACTIVITY", label: "活跃" }];
 const BASIS_OPTIONS: Array<{ value: Basis; label: string }> = [{ value: "PERIOD_EVENT", label: "按发生时归属" }, { value: "CURRENT_CUSTOMER_HISTORY", label: "按现在的客户" }, { value: "CURRENT_ASSET", label: "按当前设备" }];
 const FIRST_OPTIONS: Array<{ value: NonNullable<SupportAnalyticsQuery["firstState"]>; label: string }> = [{ value: "ALL", label: "全部首充状态" }, { value: "CONFIRMED", label: "有" }, { value: "NONE", label: "无" }, { value: "UNKNOWN", label: "历史未同步" }];
@@ -123,6 +124,7 @@ export function analyticsEntryAgent(search: string): string | undefined {
 }
 export function changeAnalyticsQuery(state: AnalyticsQueryState, changes: Partial<AnalyticsQueryState>): AnalyticsQueryState {
   const next = { ...state, ...changes, pageNum: 1, expectedVersion: undefined };
+  if (next.view !== state.view) next.pageSize = ANALYTICS_SIZES[0];
   if (changes.groupId !== undefined || Object.hasOwn(changes, "groupId")) next.agentId = undefined;
   if (changes.view !== undefined || changes.basis !== undefined || changes.firstState !== undefined || changes.filter !== undefined || changes.category !== undefined) next.sortKey = undefined;
   // Finance has no current-asset projection. A dataset click changes that inherited basis,
@@ -141,7 +143,7 @@ export function changeAnalyticsQuery(state: AnalyticsQueryState, changes: Partia
 }
 export function analyticsWireQuery(state: AnalyticsQueryState, calendar: readonly SupportAnalyticsMonth[]): SupportAnalyticsQuery {
   const { month, ...query } = state;
-  return { ...query, pageSize: state.view === "OVERVIEW" ? 1 : 20, ...(state.basis === "PERIOD_EVENT" ? analyticsMonthWindow(month, calendar) : {}) };
+  return { ...query, pageSize: state.view === "OVERVIEW" ? 1 : state.pageSize ?? ANALYTICS_SIZES[0], ...(state.basis === "PERIOD_EVENT" ? analyticsMonthWindow(month, calendar) : {}) };
 }
 export function nextAnalyticsPage(state: AnalyticsQueryState, data: SupportAnalyticsResponse, pageNum: number): AnalyticsQueryState | null {
   if (!Number.isSafeInteger(pageNum) || pageNum < 1 || Math.abs(pageNum - state.pageNum) !== 1 || data.versionState !== "READY" || !data.queryVersion || pageNum > state.pageNum && !data.canContinue) return null;
@@ -308,7 +310,7 @@ function agentScopeDenied(cause: unknown) {
   const status = analyticsResponseStatus(cause);
   return status === 403 || status === 404 && cause.backendMessage === "SUPPORT_GROUP_NOT_FOUND";
 }
-export function AnalyticsTable({ data, currency, drill, openProfile, openInvitees, selectedInviteesId, session, perf, query, onSourceRefreshed, onSourceDenied, onAgentMissing }: { data: SupportAnalyticsResponse; currency: Currency; drill: Drill; openProfile: (customerId: string) => void; openInvitees?: (target: { subject: InviteesSubject; relation: InviteeRelation }) => void; selectedInviteesId?: string; session?: CustomerSessionStart; perf: AnalyticsPerf; query: AnalyticsQueryState; onSourceRefreshed: (data: SupportAnalyticsResponse) => void; onSourceDenied: () => void; onAgentMissing: (accountId: string) => void }) {
+export function AnalyticsTable({ data, currency, drill, openProfile, invitationProjection, openInvitees, selectedInviteesId, session, perf, query, onSourceRefreshed, onSourceDenied, onAgentMissing }: { data: SupportAnalyticsResponse; currency: Currency; drill: Drill; openProfile: (customerId: string) => void; invitationProjection?: boolean; openInvitees?: (target: { subject: InviteesSubject; relation: InviteeRelation }) => void; selectedInviteesId?: string; session?: CustomerSessionStart; perf: AnalyticsPerf; query: AnalyticsQueryState; onSourceRefreshed: (data: SupportAnalyticsResponse) => void; onSourceDenied: () => void; onAgentMissing: (accountId: string) => void }) {
   const { month, groupId } = query;
   const [selection, setSelection] = useState<{ subject: AgentSubject; origin: SupportAnalyticsResponse } | null>(null);
   const [read, setRead] = useState<AgentStatisticsRead>({ status: "loading" });
@@ -413,7 +415,8 @@ export function AnalyticsTable({ data, currency, drill, openProfile, openInvitee
   if (data.view === "DEVICES") return <Table label="当前托管设备" className="m1-analytics-table m1-device-table"><colgroup><col /><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th>设备 / 用户编码</Th><Th>类型</Th><Th align="right">算力</Th><Th>持有 / 连接</Th><Th>取得来源</Th><Th sticky="end" fit>详情</Th></Tr></thead><tbody>{data.records.map(row => <Tr key={row.deviceId}><Td><span title={row.deviceId}>{row.deviceId.length > 20 ? `${row.deviceId.slice(0, 8)}…${row.deviceId.slice(-8)}` : row.deviceId}</span><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></Td><Td>{row.deviceType === "SHARE" || row.deviceType === "CLOUD_SHARE" ? "云份额" : row.deviceType === "DEVICE" ? "实体设备" : row.deviceType === "SERVER" ? "服务器" : "未知"}</Td><Td align="right"><Numeric value={row.hashrate} kind="hashrate" label="设备算力" onClick={() => openProfile(row.customerId)} places={amountPlaces(data.records.map(item => item.hashrate))} /></Td><Td>{row.holdingStatus === "AVAILABLE" ? "已核实" : "未知"}<span className="rd-note">{row.connectionStatus === "ONLINE" ? "在网" : row.connectionStatus === "OFFLINE" ? "离线" : row.connectionStatus === "NOT_APPLICABLE" ? "不适用" : "未知"}</span></Td><Td>{row.acquisition === "PAID_PURCHASE" ? "付费购买" : row.acquisition === GIFT_CODE_TRIAL ? GIFT_CODE_TRIAL_NAME : "未知"}</Td><Td sticky="end" fit><Button size="sm" onClick={() => openProfile(row.customerId)}>客户设备详情</Button></Td></Tr>)}</tbody></Table>;
   const personal = data.scopeSummary.mode === "PERSONAL";
   const showInviter = data.records.some(row => row.inviter !== undefined);
-  const showInviteCounts = data.records.some(row => row.invitations !== undefined);
+  // 旧版统计也返回 invitations。真人列表明确缺少新投影时，两个页签都不显示名单入口。
+  const showInviteCounts = invitationProjection !== false && data.records.some(row => row.invitations !== undefined);
   // 客户、总览、活动三个视角共用这张客户表：邀请人后放邀请人数，服务状态和最近活动合成一格两行。
   return <Table label="客户统计" className={`m1-analytics-table m1-customer-table${showInviter ? "" : " m1-customer-table-5"}`} data-inviter={showInviter ? "" : undefined} data-invites={showInviteCounts ? "" : undefined}><colgroup><col className="m1-cust-col-customer" />{showInviter && <col className="m1-cust-col-inviter" />}{showInviteCounts && <col className="m1-cust-col-invites" />}<col className="m1-cust-col-first" /><col className="m1-cust-col-perf" /><col className="m1-cust-col-status" /><col className="m1-cust-col-op" /></colgroup><thead><Tr><Th>{personal ? "客户" : "客户 / 专属客服"}</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。" /></Th>}{showInviteCounts && <Th align="right" className="m1-cust-th-invites">邀请人数<Explain label="邀请人数的说明" content="直接邀请是第 1 层，间接邀请是第 2 层及以下全部；点非零数字看名单。" /></Th>}<Th className="m1-cust-th-first">首充</Th><Th align="right">{personal ? "累计业绩额（USDT）" : <span className="m1-th-title">累计业绩额（USDT）<Explain label="累计业绩额怎么算" content="这位客户自 2026-11-20 22:57 起的入金减提现，跟着客户走：转来之前在别的客服名下的也算在这里。" /></span>}</Th><Th>服务状态 / 最近活动</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{data.records.map(row => {
     const [status, statusTone] = serviceTag(row.task), checking = session?.checkingId === row.customerId;
@@ -438,6 +441,14 @@ export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx 
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);
   return <ResolvedAnalyticsWorkbench key={adminShellSessionKey(session, epoch)} {...props} />;
 }
+// 分页保留总数未知、版本不可用的表现。每页条数控件由界面项接入。
+function AnalyticsPagination({ data, page, pageSize, onPage }: {
+  data: SupportAnalyticsResponse; page: number; pageSize: number; sizes: readonly number[];
+  onPage: (number: number) => void; onPageSize: (size: number) => void;
+}) {
+  return <footer className="sa-pager"><p>{data.total === null ? `第 ${page} 页 · 共 — 条（已数到 ${data.observedTotal ?? "—"} 条）` : `第 ${page} / ${Math.max(1, Math.ceil(data.total / pageSize))} 页 · 共 ${data.total} 条`}</p><div><Button type="button" disabled={page <= 1 || data.versionState !== "READY"} onClick={() => onPage(page - 1)}>上一页</Button><Button type="button" disabled={!data.canContinue || data.versionState !== "READY"} onClick={() => onPage(page + 1)}>下一页</Button></div></footer>;
+}
+
 function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permission; ctx: MCtx }) {
   const router = useRouter();
   const searchParams = useSearchParams();
@@ -449,13 +460,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const [exportOpen, setExportOpen] = useState(false);
   const [eventsOpen, setEventsOpen] = useState(false);
   const [events, setEvents] = useState<Awaited<ReturnType<typeof analytics.events>> | null>(null);
-  const [eventPage, setEventPage] = useState<{ number: number; version?: string }>({ number: 1 });
+  const [eventPage, setEventPage] = useState<{ number: number; size: number; version?: string }>({ number: 1, size: ANALYTICS_SIZES[0] });
   const [eventError, setEventError] = useState("");
   const eventPairRetried = useRef(false);
-  const closeEvents = () => { setEventsOpen(false); setEvents(null); setEventError(""); setEventPage({ number: 1 }); };
-  const openEvents = () => { eventPairRetried.current = false; setEventError(""); setEventPage({ number: 1 }); setEventsOpen(true); };
+  const closeEvents = () => { setEventsOpen(false); setEvents(null); setEventError(""); setEventPage({ number: 1, size: ANALYTICS_SIZES[0] }); };
+  const openEvents = () => { eventPairRetried.current = false; setEventError(""); setEventPage({ number: 1, size: ANALYTICS_SIZES[0] }); setEventsOpen(true); };
   useEffect(() => { const update = () => setRecoveryRevision(n => n + 1); window.addEventListener("m1-pending-changed", update); window.addEventListener("nexion-payment-security-updated", update); return () => { window.removeEventListener("m1-pending-changed", update); window.removeEventListener("nexion-payment-security-updated", update); }; }, []);
   const authSession = useAdminAuth(state => state.session);
+  const canOpenInvitees = canReadSupportTeam(authSession);
   const canManageTodo = permission !== "agent" && Boolean(authSession?.authorities.includes("service_m1_read"));
   const tabIds = useTabIds();
   const pendingTabFocus = useRef<M1Tab | null>(null);
@@ -475,6 +487,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const todoActive = canManageTodo && section === "todo";
   const lastDataView = useRef<SupportAnalyticsView>("OVERVIEW");
   const [profileId, setProfileId] = useState<string | null>(null);
+  const [invitationProjection, setInvitationProjection] = useState<boolean>();
   const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: InviteeRelation } | null>(null);
   const [agentDrawerStatus, setAgentDrawerStatus] = useState<"denied" | "missing" | null>(null);
   const [periodDetail, setPeriodDetail] = useState<SupportAnalyticsDetailView | null>(null);
@@ -644,6 +657,15 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       }
       if (remembered && remembered.view === restored.view && restored.basis !== "CURRENT_ASSET" && (remembered.sortKey !== "PERFORMANCE_AMOUNT" || next.generation === "READY")) restored.sortKey = remembered.sortKey;
       if (remembered === sessionReturn && sessionReturn && restored.groupId === sessionReturn.groupId && sessionReturn.pageNum > 1 && sessionReturn.expectedVersion) Object.assign(restored, { pageNum: sessionReturn.pageNum, expectedVersion: sessionReturn.expectedVersion });
+      if (!remembered && !lostGroupId && restored.view !== "OVERVIEW" && ["my-data", "customers", "data"].includes(params.get("view") ?? "")) {
+        restored.pageSize = ANALYTICS_SIZES.find(size => String(size) === params.get("pageSize")) ?? ANALYTICS_SIZES[0];
+        // 分析表第二页起必须携带同一份查询版本，失效时沿用 409 的回首页处理。
+        const page = Number(params.get("page")), version = params.get("expectedVersion");
+        if (Number.isSafeInteger(page) && page > 1 && version && /^saq-v1:[0-9a-f]{64}$/.test(version)) {
+          restored.pageNum = page;
+          restored.expectedVersion = version;
+        }
+      }
       if (lostGroupId !== undefined) {
         setUnavailableGroupId(lostGroupId);
         setRestoreNotice("原组已不在当前负责范围，请重新选择分组。");
@@ -696,6 +718,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     })().then(next => {
       if (controller.signal.aborted || current !== generation.current) return;
       if (next.scopeSummary.mode !== scope?.scopeSummary.mode) { setScope(null); setScopeRetry(n => n + 1); return; }
+      if (next.total !== null && next.queryVersion) {
+        const last = Math.max(1, Math.ceil(next.total / next.pageSize));
+        if (queryState.pageNum > last) {
+          setQueryState({ ...queryState, pageNum: last, expectedVersion: last > 1 ? next.queryVersion : undefined });
+          return;
+        }
+      }
       setData(next);
     }).catch(cause => {
       if (controller.signal.aborted || current !== generation.current || isSupportSessionExpired(cause)) return;
@@ -715,7 +744,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     if (!eventsOpen || !origin || !period || !monthCalendar?.some(entry => entry.month === queryState.month)) return;
     const controller = new AbortController();
     const calendar = analyticsMonthWindow(queryState.month, monthCalendar);
-    void analytics.events({ ...calendar, pageNum: eventPage.number, pageSize: 20, expectedVersion: eventPage.version, signal: controller.signal }).then(next => {
+    void analytics.events({ ...calendar, pageNum: eventPage.number, pageSize: eventPage.size, expectedVersion: eventPage.version, signal: controller.signal }).then(next => {
       if (controller.signal.aborted) return;
       if (!samePerformanceWindow(next.window, period.window)) throw new SupportClientError(409, undefined, "SUPPORT_ANALYTICS_QUERY_CHANGED");
       if (!samePerformanceWindow(next.window, origin.window)
@@ -727,7 +756,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       setEvents(null);
       if (cause instanceof SupportClientError && (cause.status === 409 || cause.apiCode === 409) && !eventPairRetried.current) {
         eventPairRetried.current = true;
-        setEventPage({ number: 1 });
+        setEventPage({ number: 1, size: eventPage.size });
         setPersonalPeriod(null);
         setPersonalPeriodRetry(value => value + 1);
         return;
@@ -851,7 +880,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const url = new URL(window.location.href);
     const tab = section === "exports" ? "exports" : isPersonal ? section === "stats" ? "my-data" : personalView === "customers" ? "my-customers" : "home" : section === "stats" ? queryState.view === "CUSTOMERS" ? "customers" : "data" : section;
     if (!restoreExports.current) url.searchParams.set("view", tab);
-    const fields = { dataset: queryState.view, basis: queryState.basis, currency: queryState.currency, month: queryState.month, groupId: unavailableGroupId ?? queryState.groupId, category: queryState.category, firstState: queryState.firstState, filter: queryState.filter, sortKey: queryState.sortKey, direction: queryState.direction };
+    const paging = section === "stats" && queryState.view !== "OVERVIEW"
+      ? { page: queryState.pageNum, pageSize: queryState.pageSize ?? ANALYTICS_SIZES[0], expectedVersion: queryState.expectedVersion }
+      : { expectedVersion: undefined };
+    const fields = { ...paging, dataset: queryState.view, basis: queryState.basis, currency: queryState.currency, month: queryState.month, groupId: unavailableGroupId ?? queryState.groupId, category: queryState.category, firstState: queryState.firstState, filter: queryState.filter, sortKey: queryState.sortKey, direction: queryState.direction };
     for (const [key, value] of Object.entries(fields)) { if (key === "filter" && section !== "stats") continue; if (value === undefined) url.searchParams.delete(key); else url.searchParams.set(key, String(value)); }
     window.history.replaceState(null, "", url);
     try { sessionStorage.setItem(`nexion-m1-keyword:${adminId}`, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
@@ -988,7 +1020,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       <Fact k={`邀请累充 / ${currency}`}><MoneyValue plain money={profileStats.invitations.deposits.find(x => x.currency === currency)?.deposits} label="邀请累充" onClick={() => setProfileId(profileStats.customerId)} /></Fact>
     </Facts></Fold>}<M3CustomerProfile key={profileId} ctx={ctx} customerId={profileId} source="M1" onHistory={no => router.push(`/service/sessions?conversationNo=${encodeURIComponent(no)}`)} onRetryMessages={() => void ctx.refreshConversations()} /></Drawer>}
     <InviteesDrawer
-      open={inviteesView !== null}
+      open={canOpenInvitees && inviteesView !== null}
       subject={inviteesView?.subject ?? null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="support"
@@ -996,7 +1028,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       onClose={() => setInviteesView(null)}
     />
   </>;
-  const ownWorkbench = <M1PersonalWorkbench permission="supervisor" ctx={ctx} view={personalView} onViewChange={setPersonalView} onTransfer={setTransferCustomer} transferRevision={transferRevision} />;
+  const ownWorkbench = <M1PersonalWorkbench onInvitationProjection={setInvitationProjection} permission="supervisor" ctx={ctx} view={personalView} onViewChange={setPersonalView} onTransfer={setTransferCustomer} transferRevision={transferRevision} />;
   if (todoActive && adminId !== undefined) return <section ref={workbenchRef} className="sa-workbench" {...tabIds.panel("todo")}>
     {header}
     <M1LiveService ctx={ctx} sessionsReachable={sessionsReachable} />
@@ -1086,7 +1118,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     {recoveryNotice}
     {!(isPersonal && currentTab === "home") && navigation}
     {transferNotes}
-{isPersonal && <div hidden={section === "stats" || section === "exports"}><M1PersonalWorkbench permission="agent" ctx={ctx} view={personalView} active={section !== "stats" && section !== "exports"} onViewChange={next => { setSection("personal"); setPersonalView(next); }}
+{isPersonal && <div hidden={section === "stats" || section === "exports"}><M1PersonalWorkbench onInvitationProjection={setInvitationProjection} permission="agent" ctx={ctx} view={personalView} active={section !== "stats" && section !== "exports"} onViewChange={next => { setSection("personal"); setPersonalView(next); }}
   onBrowseCustomers={filter => { if (queryState.view === "CUSTOMERS" && queryState.basis === "CURRENT_CUSTOMER_HISTORY" && queryState.filter === filter) { setSection("stats"); return; } drill({ view: "CUSTOMERS", category: "BOUND", basis: "CURRENT_CUSTOMER_HISTORY", filter, firstState: "ALL", keyword: undefined }); }}
   navigation={currentTab === "home" ? navigation : undefined} primarySummary={<section className="sa-personal-summary" aria-label="本人客户与期间业绩">
     <div className="sa-personal-head"><h3>期间业绩</h3><Explain label="期间业绩的说明" content={<>{queryState.month} · {nexGridBrandText(currency)} · {businessZoneText()}；绑定与活跃按当前客户统计，首充和净贡献按所选自然月统计。</>} /><div className="sa-personal-period-controls"><AnalyticsSelect label="业绩自然月" value={queryState.month} options={monthOptions} onChange={month => change({ month })} /><AnalyticsSelect label="业绩币种" value={currency} options={[{ value: "USDT", label: "USDT" }, { value: "UVT", label: "UVT" }]} onChange={value => { if (value === "USDT" || value === "UVT") change({ currency: value }); }} /></div></div>
@@ -1120,8 +1152,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       onDetail={personalPeriod?.performance?.period ? openEvents : undefined} />}
     {eventsOpen && events && <PerfEventsDrawer events={eventsPerf(events)} page={events.pageNum} pageSize={events.pageSize}
       total={events.total} observedTotal={events.observedTotal} canContinue={events.canContinue && events.version !== null}
-      loading={events.pageNum !== eventPage.number}
-      onPage={number => { if (events.version) setEventPage({ number, version: events.version }); }}
+      loading={events.pageNum !== eventPage.number || events.pageSize !== eventPage.size}
+      sizes={ANALYTICS_SIZES} onPageSize={size => setEventPage({ number: 1, size })}
+      onPage={number => { if (events.version) setEventPage({ number, size: events.pageSize, version: events.version }); }}
       onClose={closeEvents} />}
     {showStatistics && <Panel className="sa-stats" title={isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}
       sub={<>{waitingForGroup ? "—" : selectedGroup?.name || (queryState.groupId ? "组名未同步" : isPersonal ? "本人当前客户" : mode === "ALL" ? "全部获准客服范围" : `全部负责组 · ${groups.length} 个`)}{queryState.basis === "CURRENT_ASSET" ? "" : ` · ${nexGridBrandText(currency)}`}{data ? <> · <AnalyticsFreshness asOf={data.asOf} label="" explain={false} onRefresh={() => refreshScope()} />{data.versionState === "READY" || queryState.view === "FINANCE" ? "" : " · 数据仍在同步"}</> : <> · {businessZone().label}</>}</>}
@@ -1214,7 +1247,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           {noManagedGroups && <BlockState state="empty" title="当前没有负责组。" />}
         </> : <>{queryState.view === "CUSTOMERS" && <div className="sa-legend"><span>金额单位 {nexGridBrandText(currency)}</span><span><span className="sa-dot on" aria-hidden="true" />本统计期活跃</span><span><span className="sa-dot off" aria-hidden="true" />本统计期未活跃</span><span><span className="sa-cell-unknown">—</span> 数据还在同步</span><span>点客户名查看资料与记录</span></div>}
           {sessionError && <TodoHoldNotice name={customerName(sessionError)} onRead={() => { const row = sessionError; setSessionError(null); openSessions(row); }} onDismiss={() => setSessionError(null)} />}
-          <AnalyticsTable data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={(target) => { setProfileId(null); setInviteesView(target); }} selectedInviteesId={inviteesView?.subject.targetId} session={!isPersonal && queryState.view === "CUSTOMERS" ? sessionStart : undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} /><footer className="sa-pager"><p>{data.total === null ? `第 ${queryState.pageNum} 页 · 共 — 条（已数到 ${data.observedTotal ?? "—"} 条）` : `第 ${queryState.pageNum} / ${Math.max(1, Math.ceil(data.total / data.pageSize))} 页 · 共 ${data.total} 条`}</p><div><Button type="button" disabled={queryState.pageNum <= 1 || data.versionState !== "READY"} onClick={() => page(queryState.pageNum - 1)}>上一页</Button><Button type="button" disabled={!data.canContinue || data.versionState !== "READY"} onClick={() => page(queryState.pageNum + 1)}>下一页</Button></div></footer>{data.versionState === "UNKNOWN" && <p className="sa-disclosure">这份数据还在变，暂时不能翻页；请刷新后重试。</p>}</>}
+          <AnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target) => { setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={!isPersonal && queryState.view === "CUSTOMERS" ? sessionStart : undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} /><AnalyticsPagination data={data} page={queryState.pageNum} pageSize={data.pageSize} sizes={ANALYTICS_SIZES} onPage={page} onPageSize={pageSize => change({ pageSize })} />{data.versionState === "UNKNOWN" && <p className="sa-disclosure">这份数据还在变，暂时不能翻页；请刷新后重试。</p>}</>}
       </>}
     </Panel>}
     {unavailableAgentDrawer}

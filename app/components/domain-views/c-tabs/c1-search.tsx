@@ -21,7 +21,7 @@ import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view"
 import { InvitationCountsCell, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
 import { inviterView } from "@/app/components/invitation/wiring";
-import { readInvitationCounts, type InviteeRelation } from "@/lib/admin/invitees-client";
+import type { InviteeRelation } from "@/lib/admin/invitees-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
 import { C1FundsDrawer } from "./c1-funds-drawer";
@@ -408,7 +408,7 @@ function downloadBlob(blob: Blob, fileName: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1200);
 }
 
-export function C1Search({ ctx, showInviteCounts: showInviteCountsProp }: { ctx: CCtx; showInviteCounts?: boolean }) {
+export function C1Search({ ctx }: { ctx: CCtx }) {
   const router = useRouter();
   const reach = useReach();
   const searchParams = useSearchParams();
@@ -466,6 +466,7 @@ export function C1Search({ ctx, showInviteCounts: showInviteCountsProp }: { ctx:
   const [exportCountLoading, setExportCountLoading] = useState(false);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 后端按角色裁掉字段（UserProfileListView）：读到相应字段才显示列及选项；零行不推断可见，读取中沿用上一次。
+  const [inviteScope, setInviteScope] = useState<string | null>(null);
   const [shape, setShape] = useState({ balance: false, device: false, funds: false });
   // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
@@ -575,6 +576,7 @@ export function C1Search({ ctx, showInviteCounts: showInviteCountsProp }: { ctx:
     if (!canRead) {
       setList(null); setListLoading(false); setReadAt(null);
       setLastExportOptions(null);
+      setInviteScope(null);
       setShape({ balance: false, device: false, funds: false });
       setListError(displayAdminReadError(new Error("ADMIN_PERMISSION_DENIED")));
       return;
@@ -595,6 +597,10 @@ export function C1Search({ ctx, showInviteCounts: showInviteCountsProp }: { ctx:
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
       setReadAt(Date.now());
+      // 只有真人行能反映本账号的团队投影，空页和纯机器人页沿用上一次。
+      if (data.records.some(row => !isRobotRow(row))) {
+        setInviteScope(data.records.some(row => row.invitationCounts !== undefined) ? scope : null);
+      }
       if (data.records.length) setShape({ balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined), device: data.records.some((row) => present(row.deviceCount)),
         funds: data.records.some((row) => row.funds !== undefined) });
       const pages = Math.max(1, Math.ceil(data.total / pageSize));
@@ -1002,8 +1008,7 @@ export function C1Search({ ctx, showInviteCounts: showInviteCountsProp }: { ctx:
   // ---- 显示 ----
   const rows = shown?.records ?? [];
   const showInviter = rows.some(row => row.inviter !== undefined);
-  // 待接线：Codex 核对 C1 团队读权与零行/纯机器人页的列显隐；未传 prop 时按当前页是否有行返回 invitationCounts 判断。
-  const showInviteCounts = showInviteCountsProp ?? rows.some(row => readInvitationCounts(row) !== undefined);
+  const showInviteCounts = canOpenDetail && inviteScope === scope;
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
   const visibleFilterKeys = presenceSupported ? FILTER_KEYS : FILTER_KEYS.filter((key) => key !== "presence");
@@ -1473,7 +1478,7 @@ export function C1Search({ ctx, showInviteCounts: showInviteCountsProp }: { ctx:
             const sponsorLocked = sponsorPending.some(item => !sponsorTerminal(item.phase)
               && (item.record.subject.userNo === userNo || item.record.newSponsor.userNo === userNo));
             const robotHref = isRobotRow(row) ? robotAdminHref(row) : null;
-            const inviteCounts = isRobotRow(row) ? undefined : readInvitationCounts(row);
+            const inviteCounts = isRobotRow(row) ? undefined : row.invitationCounts;
             return (
               <Tr key={userNo || textOf(row.id, String(index))} selected={(fundsUser !== null && fundsUser.userKey === userNo) || (inviteesView !== null && inviteesView.subject.targetId === userNo)}
                 onOpen={canOpenDetail ? () => openProfile(row) : robotHref ? () => router.push(robotHref) : undefined}>

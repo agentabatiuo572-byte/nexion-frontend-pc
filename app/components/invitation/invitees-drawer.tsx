@@ -17,14 +17,15 @@ import {
 } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
-import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { useReach } from "@/lib/nav/use-reach";
+import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import {
   DEFAULT_INVITEE_PAGE_SIZE,
   fetchC1Invitees,
   fetchSupportInvitees,
   INVITEE_PAGE_SIZES,
-  InviteesRequestError,
-  isSupportTeamReadForbidden,
+  inviteesDenial,
   type InviteePageSize,
   type InviteeRecord,
   type InviteeRelation,
@@ -56,7 +57,7 @@ export interface InviteesDrawerProps {
   onClose: () => void;
   /** 客服工作台可选回调：点可点行时直接打开客户资料抽屉；不传时跳完整客户档案路由。 */
   onOpenCustomer?: (customerId: string) => void;
-  /** 可选自定义分页加载函数（不传时默认调用 invitees-client 的占位请求）。 */
+  /** 可选自定义分页加载函数（不传时默认调用 invitees-client 的请求）。 */
   loadPage?: (params: {
     targetId: string;
     scope: "c1" | "support";
@@ -123,6 +124,7 @@ export function InviteesDrawer({
   loadPage,
 }: InviteesDrawerProps) {
   const tabIds = useTabIds();
+  const reach = useReach();
   const [relation, setRelation] = useState<InviteeRelation>(initialRelation);
   const [page, setPage] = useState(initialPage);
   const [pageSize, setPageSize] = useState<InviteePageSize>(DEFAULT_INVITEE_PAGE_SIZE);
@@ -138,7 +140,10 @@ export function InviteesDrawer({
 
   const subjectKey = open && subject ? `${subject.targetId}:${initialRelation}:${initialPage}` : "";
 
+  // 打开另一个对象或从另一列进入时，先重置查询，再发请求。
+  const [activeKey, setActiveKey] = useState(subjectKey);
   useEffect(() => {
+    setActiveKey(subjectKey);
     if (!open || !subject) return;
     setRelation(initialRelation);
     setPage(initialPage);
@@ -156,13 +161,12 @@ export function InviteesDrawer({
   const targetId = open && subject ? subject.targetId : "";
 
   useEffect(() => {
-    if (!open || !targetId) return;
+    if (!open || !targetId || activeKey !== subjectKey) return;
     const controller = new AbortController();
     setLoading(true);
     setError("");
     setForbidden("");
 
-    // 待接线：Codex 接线时将 fetchC1Invitees / fetchSupportInvitees 替换为正式请求与会话失效处理
     const task = loadPage
       ? loadPage({ targetId, scope, relation, pageNum: page, pageSize, signal: controller.signal })
       : scope === "c1"
@@ -185,7 +189,7 @@ export function InviteesDrawer({
               : { ...prev, indirect: result.total }
           ));
           const maxPage = Math.max(1, Math.ceil(result.total / pageSize));
-          if (result.total > 0 && page > maxPage) {
+          if (page > maxPage) {
             setPage(maxPage);
           }
         }
@@ -193,22 +197,21 @@ export function InviteesDrawer({
       (cause) => {
         if (controller.signal.aborted) return;
         setData(null);
-        if (isSupportTeamReadForbidden(cause)) {
-          setForbidden("support-team");
+        const denial = inviteesDenial(cause);
+        if (denial === "session") return;
+        if (denial) {
+          setForbidden(denial);
+          announcePermissionDenied({ silent: true });
           return;
         }
-        if (cause instanceof InviteesRequestError && cause.status === 403) {
-          setForbidden("generic");
-          return;
-        }
-        setError(displayAdminReadError(cause));
+        setError(supportContractReadError(cause) ?? displayAdminReadError(cause));
       },
     ).finally(() => {
       if (!controller.signal.aborted) setLoading(false);
     });
 
     return () => controller.abort();
-  }, [open, targetId, scope, relation, page, pageSize, retryTick]);
+  }, [open, targetId, activeKey, subjectKey, scope, relation, page, pageSize, retryTick]);
 
   const switchRelation = (next: InviteeRelation) => {
     if (next === relation) return;
@@ -311,7 +314,7 @@ export function InviteesDrawer({
                   带下划线的客户在你的查看范围内，可点开资料；其余仅显示基本资料。
                 </p>
               )}
-              {!loading && data.records.length === 0 ? (
+              {!loading && data.records.length === 0 && data.status === "AVAILABLE" ? (
                 <BlockState
                   state="empty"
                   title={relation === "DIRECT" ? "暂无直接邀请成员" : "暂无间接邀请成员"}
@@ -351,7 +354,8 @@ export function InviteesDrawer({
                       ) : data.records.map((row) => {
                         const nickname = operatorNicknameText(row.nickname ?? "");
                         const who = nickname ? `${nickname} ${row.userNo}` : row.userNo;
-                        const href = targetHref(row, scope, canOpenUserDetail, returnTo);
+                        const target = targetHref(row, scope, canOpenUserDetail, returnTo);
+                        const href = scope === "support" && target && !reach(target, ["service_m1_read", "service_m3_read"]) ? null : target;
                         const canOpenViaCallback = scope === "support" && row.navigable && row.customerId != null && Boolean(onOpenCustomer);
                         const st = accountStatusMeta(row.status);
                         const userBody = (

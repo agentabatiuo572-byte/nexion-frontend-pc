@@ -21,7 +21,7 @@ import {
   type UserPresenceFilter, type UserPresenceSummary, type UserSessionPresence,
 } from "./user-presence-contract";
 import {
-  parseInvitationCountReason, parseInvitationInviter, parseInvitationInviterDetail, parseSupportInvitationInviterDetail,
+  parseInvitationCountReason, parseInvitationCounts, type InvitationCounts, parseInvitationInviter, parseInvitationInviterDetail, parseSupportInvitationInviterDetail,
   type InvitationCountReason, type InvitationInviter, type InvitationInviterDetail, type SupportInvitationInviterDetail,
 } from "./invitation-read-contract.ts";
 
@@ -93,6 +93,7 @@ export interface User360Profile extends JsonRecord, CustomerPhoneFields {
   nickname?: string | null;
   robot?: boolean;
   presence?: UserPresence | null;
+  invitationCounts?: InvitationCounts;
   inviter?: InvitationInviter & { navigable?: boolean };
   supportAdvisor?: SupportAdvisor;
   funds?: SupportListFunds;
@@ -1172,12 +1173,13 @@ export async function fetchUserProfilesPage(query: UserProfilePresenceQuery = {}
   }
   const records = normalized.records.map(profile => {
     const inviter = profile?.inviter === undefined ? undefined : supportObject(profile.inviter, "profile.inviter");
-    const { presence, ...fields } = profile;
+    const { presence, invitationCounts, ...fields } = profile;
     const robot = profile.robot === true;
     return {
       ...withCustomerPhoneFields(fields),
       robot,
       ...(robot ? {} : { presence: parseUserPresence(presence) }),
+      ...(invitationCounts === undefined ? {} : { invitationCounts: parseInvitationCounts(invitationCounts) }),
       ...(inviter === undefined ? {} : { inviter: Object.hasOwn(inviter, "navigable")
         ? parseInvitationInviterDetail(inviter) : parseInvitationInviter(inviter) }),
       ...(profile?.supportAdvisor === undefined ? {} : { supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) }),
