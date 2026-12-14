@@ -840,8 +840,10 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
             >
               刷新
             </Button>
-            {ctx.access.create && batchesFailed && (
-              <span className="h6-head-reason">列表没加载成功，暂时不能新建</span>
+            {ctx.access.create && (hooks?.createPendingReason ?? (batchesFailed ? "列表没加载成功，暂时不能新建" : null)) && (
+              <span className="h6-head-reason">
+                {hooks?.createPendingReason ?? "列表没加载成功，暂时不能新建"}
+              </span>
             )}
             {ctx.access.create && (
               <Button
@@ -963,7 +965,13 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 </p>
                 <div className="h6-state-actions">
                   {ctx.access.create && (
-                    <Button variant="primary" icon={<Plus size={15} aria-hidden />} onClick={handleOpenCreate}>
+                    <Button
+                      variant="primary"
+                      icon={<Plus size={15} aria-hidden />}
+                      stableReason
+                      disabledReason={createDisabledReason ?? undefined}
+                      onClick={handleOpenCreate}
+                    >
                       新建批次
                     </Button>
                   )}
