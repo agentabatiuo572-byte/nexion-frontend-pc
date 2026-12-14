@@ -34,6 +34,7 @@ export type H6ActiveModal =
       batch: H6Batch;
       code: H6Code;
       traceFail?: boolean;
+      resetReason?: number;
       initialReason?: string;
       error?: string | null;
     }
@@ -42,6 +43,7 @@ export type H6ActiveModal =
       batch: H6Batch;
       code: H6Code;
       traceFail?: boolean;
+      resetReason?: number;
       initialReason?: string;
       error?: string | null;
     }
@@ -211,7 +213,7 @@ export function H6DetailModals({
     reasonPlaceholder = "写清工单号和核对原因";
     footerNote = "记录写不进去就不显示原码";
     confirmLabel = modal.traceFail ? "再试一次" : "显示原码";
-    inputScope = `view:${modal.batch.batchId}:${modal.code.serial}`;
+    inputScope = `view:${modal.batch.batchId}:${modal.code.serial}:${modal.resetReason ?? 0}`;
   } else if (modal.kind === "copy") {
     title = "复制原码";
     action = "复制礼品码原码";
@@ -249,7 +251,7 @@ export function H6DetailModals({
     reasonPlaceholder = "写清工单号和核对原因";
     footerNote = "复制后系统外的转发无法记录";
     confirmLabel = modal.traceFail ? "再试一次" : "复制原码";
-    inputScope = `copy:${modal.batch.batchId}:${modal.code.serial}`;
+    inputScope = `copy:${modal.batch.batchId}:${modal.code.serial}:${modal.resetReason ?? 0}`;
   } else if (modal.kind === "export") {
     const selectedSeg = exportSegments.find((s) => s.segment === modal.segment) ?? exportSegments[0];
     wide = true;

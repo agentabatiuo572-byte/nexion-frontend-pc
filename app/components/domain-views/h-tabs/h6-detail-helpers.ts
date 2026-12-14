@@ -3,6 +3,7 @@
 import type { StateTone } from "@/app/components/rd";
 import {
   H6_SEGMENT_SIZE,
+  type H6Access,
   type H6Batch,
   type H6Code,
   type H6CodeState,
@@ -71,46 +72,28 @@ export interface H6PendingDirectWrite {
   checkError?: string | null;
   verifying?: boolean;
   retrying?: boolean;
+  expiresAt: number;
+  replayRejected?: boolean;
+  verifiedActions?: H6Batch["actions"] | H6Code["actions"];
 }
-
-export type H6PlaintextViewResult =
-  | { status: "ok"; code: string; recordedAt: string }
-  | { status: "audit_unavailable" }
-  | { status: "error"; message: string };
-
-export type H6PlaintextCopyResult =
-  | { status: "ok"; code: string; recordedAt: string }
-  | { status: "audit_unavailable" }
-  | { status: "error"; message: string };
 
 export type H6ExportResult =
   | { status: "ok"; mode: H6ExportMode; rangeStart: number; rangeEnd: number; rows: number; recordedAt: string }
-  | ({ status: "header_mismatch" } & H6ExportMismatchState)
-  | { status: "error"; message: string };
+  | ({ status: "header_mismatch" } & H6ExportMismatchState);
 
 export type H6DirectWriteResult =
-  | { status: "ok"; recordedAt: string; summary?: string }
-  | { status: "unknown"; pending: H6PendingDirectWrite }
+  | { status: "ok"; recordedAt: string; summary: string }
+  | { status: "blocked"; reasonCode: H6RecheckFailureCode }
+  | { status: "unknown"; pending: H6PendingDirectWrite; refusal?: unknown }
   | { status: "error"; message: string };
 
-export type H6RetryResult =
-  | { status: "ok"; recordedAt: string; summary?: string }
-  | { status: "blocked"; reasonCode: H6RecheckFailureCode; detail?: string }
-  | { status: "unknown"; pending: H6PendingDirectWrite }
-  | { status: "error"; message: string };
+type CodeRequest = { batch: H6Batch; code: H6Code; reason: string };
+type BatchRequest = { batch: H6Batch; reason: string };
 
-/**
- * 下游业务写操作接线契约（均由后续逻辑任务接入，当前 UI 层留出清晰占位）。
- * - 读接口（fetchH6BatchDetail / fetchH6Codes）由详情抽屉直接调用；
- * - 所有原码读取、导出、作废、重试及结果未知持久化/重放均通过此接口注入。
- */
 export interface H6DetailActionHandlers {
-  /** 待接线：POST /batches/{batchId}/codes/{serial}/plaintext (purpose="VIEW")，新理由新键。 */
-  onViewPlaintext?: (req: { batch: H6Batch; code: H6Code; reason: string }) => Promise<H6PlaintextViewResult>;
-  /** 待接线：POST /batches/{batchId}/codes/{serial}/plaintext (purpose="COPY")，独立审计并写入剪贴板（去空格 24 位）。 */
-  onCopyPlaintext?: (req: { batch: H6Batch; code: H6Code; reason: string }) => Promise<H6PlaintextCopyResult>;
-  /** 待接线：POST /batches/{batchId}/codes/export，核对响应头模式与范围后再保存 CSV。 */
-  onExportCodes?: (req: {
+  onViewPlaintext: (req: CodeRequest) => Promise<{ code: string; recordedAt: string }>;
+  onCopyPlaintext: (req: CodeRequest) => Promise<{ recordedAt: string }>;
+  onExportCodes: (req: {
     batch: H6Batch;
     mode: H6ExportMode;
     segment: number;
@@ -119,18 +102,14 @@ export interface H6DetailActionHandlers {
     rows: number;
     reason: string;
   }) => Promise<H6ExportResult>;
-  /** 待接线：POST /batches/{batchId}/void，支持结果未知（OP-91/93）返回 pending 记录。 */
-  onVoidBatch?: (req: { batch: H6Batch; reason: string }) => Promise<H6DirectWriteResult>;
-  /** 待接线：POST /batches/{batchId}/codes/{serial}/void，支持结果未知（OP-91/93）返回 pending 记录。 */
-  onVoidCode?: (req: { batch: H6Batch; code: H6Code; reason: string }) => Promise<H6DirectWriteResult>;
-  /** 待接线：POST /batches/{batchId}/retry，处理复检失败（blocked）与结果未知（OP-91/93）。 */
-  onRetryBatch?: (req: { batch: H6Batch; reason: string }) => Promise<H6RetryResult>;
-  /** 待接线：刷新核对直接写操作待确认状态（重新读取批次详情/码列表）。 */
-  onVerifyPendingDirectWrite?: (pending: H6PendingDirectWrite) => Promise<void>;
-  /** 待接线：使用原 Idempotency-Key + 原参数按原操作重试（仅在动作仍在 actions 中时暴露）。 */
-  onRetryPendingDirectWrite?: (pending: H6PendingDirectWrite) => Promise<void>;
-  /** 待接线：人工核实后本地解除待确认条（不撤销服务端已生效操作）。 */
-  onReleasePendingDirectWrite?: (pending: H6PendingDirectWrite) => void;
+  onVoidBatch: (req: BatchRequest) => Promise<H6DirectWriteResult>;
+  onVoidCode: (req: CodeRequest) => Promise<H6DirectWriteResult>;
+  onRetryBatch: (req: BatchRequest) => Promise<H6DirectWriteResult>;
+  onVerifyPendingDirectWrite: (pending: H6PendingDirectWrite) => Promise<{
+    applied: boolean; actions: H6PendingDirectWrite["verifiedActions"];
+  }>;
+  onRetryPendingDirectWrite: (pending: H6PendingDirectWrite, access: H6Access) => Promise<H6DirectWriteResult>;
+  onReleasePendingDirectWrite: (pending: H6PendingDirectWrite) => boolean;
 }
 
 /**
@@ -358,16 +337,8 @@ export function isRecheckFailureCode(code: string | null | undefined): code is H
 /** 判断待确认直接写操作是否仍允许按原操作重试（contract.md：先刷新批次状态，仅当对应动作仍在 actions 中时才显示）。 */
 export function isPendingDirectWriteRetryable(
   pending: H6PendingDirectWrite,
-  batch: H6Batch | null,
-  codes?: readonly H6Code[],
+  access: H6Access,
 ): boolean {
-  if (!batch || batch.batchId !== pending.batchId) return false;
-  if (pending.kind === "RETRY") return batch.actions.includes("RETRY");
-  if (pending.kind === "VOID_BATCH") return batch.actions.includes("VOID");
-  if (pending.kind === "VOID_CODE") {
-    if (pending.serial == null || !codes) return false;
-    const match = codes.find((item) => item.serial === pending.serial);
-    return Boolean(match && match.actions.includes("VOID"));
-  }
-  return false;
+  if (pending.replayRejected || pending.expiresAt <= Date.now() || !pending.verifiedActions) return false;
+  return access.action(pending.kind === "RETRY" ? "RETRY" : "VOID", pending.verifiedActions).enabled;
 }
