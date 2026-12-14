@@ -25,9 +25,11 @@ import { permLabel, menuLabel } from "@/lib/admin/rbac-labels";
 import type { DisclosureVersionItemView } from "@/lib/admin/i-client";
 import { INTERFACE_LANGUAGES } from "@/lib/admin/platform-experience-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import type { DirectCommandReceipt } from "./direct-command-receipt";
 import { parseSponsorTicketSnapshot, SPONSOR_OP, type SponsorTicketSnapshot } from "./c1-sponsor-contract";
 import {
   buildA2FilterQuery,
+  isH6ProposalId,
   resolveA2AuditObject,
   resolveA2AuditDomain,
   type A2AuditDomain,
@@ -93,6 +95,7 @@ type A2FundEffect = "REWARD_SUSPENSION" | "REWARD_RESUMPTION" | "ORDER_REFUND";
 export type A2RuleTaskAction = "CREATE" | "UPDATE" | "ENABLE" | "DISABLE";
 
 interface BackendTicket {
+  giftCodeBatch?: unknown;
   /** 批准时复核驳回的原因码；只有 rejected 且是复核驳回时才有。 */
   approvalFailureReason?: string | null;
   createRequestId?: string | null;
@@ -282,7 +285,56 @@ export class F4ApprovalBlockedError extends Error {
   }
 }
 
+export const H6_BATCH_OPERATION = "h6_gift_code_batch";
+const H6_BATCH_STATES = ["PENDING", "REJECTED", "WITHDRAWN", "APPROVED", "GENERATING", "FAILED", "ACTIVE", "EXPIRED", "VOIDED"] as const;
+const H6_REJECTIONS = ["GIFT_CODE_PRODUCT_UNAVAILABLE", "GIFT_CODE_OUT_OF_STOCK", "GIFT_CODE_COVERAGE_BELOW_REDLINE"] as const;
+const H6_UNAVAILABLE = "GIFT_CODE_COVERAGE_UNAVAILABLE";
+type H6Rejection = typeof H6_REJECTIONS[number];
+type H6CheckReason = H6Rejection | typeof H6_UNAVAILABLE;
+
+type H6Valuation = {
+  directUsdt?: string;
+  dailyEstimateUsdt?: string;
+  deviceEstimateUsdt?: string;
+  coverageIncrementUsdt?: string;
+  uvt?: string;
+  tickets?: string;
+};
+
+export type A2H6Target = { proposalId: string; batchId: string };
+
+export interface A2H6Batch extends A2H6Target {
+  state: typeof H6_BATCH_STATES[number];
+  total?: number;
+  generated?: number;
+  perUser?: number | null; // explicit null = unlimited, absent = unknown
+  validDays?: number;
+  usdt?: string;
+  uvt?: string;
+  tickets?: number;
+  productNo?: string;
+  trialDays?: number;
+  makerId?: number;
+  maker?: string;
+  submittedAt?: string;
+  checkerId?: number;
+  checker?: string;
+  approvedAt?: string;
+  submittedValue?: H6Valuation;
+  checkedValue?: H6Valuation;
+  checkResult?: "APPROVED" | H6CheckReason;
+}
+
+export type A2H6Proposal = { operationCode: typeof H6_BATCH_OPERATION; giftCodeBatch: A2H6Batch };
+
+export type A2H6Decision =
+  | { kind: "APPROVED_GENERATING"; batch: A2H6Batch }
+  | { kind: "AUTO_REJECTED"; reason: H6Rejection; batch: A2H6Batch }
+  | { kind: "STILL_PENDING_COVERAGE_UNREADABLE"; batch: A2H6Batch }
+  | { kind: "UNKNOWN" };
+
 export interface A2OperationRow {
+  giftCodeBatch?: A2H6Batch;
   /** 批准时复核驳回的原因码（PLAN §3c #6）。人工驳回、撤回没有，处理理由在处理过程里。 */
   approvalFailureReason?: string;
   createRequestId?: string;
@@ -340,6 +392,7 @@ export interface A2OperationRow {
 }
 
 export interface A2OperationHistory {
+  giftCodeBatch?: A2H6Batch;
   sponsorChangeSnapshot?: SponsorTicketSnapshot;
   ruleTaskAction?: A2RuleTaskAction | null;
   operationCode?: string | null;
@@ -792,6 +845,79 @@ function optionalIdentifier(value: unknown) {
   return typeof value === "string" && value.trim() ? value.trim() : undefined;
 }
 
+function h6Amount(value: unknown) {
+  return typeof value === "string" && /^\d{1,12}(?:\.\d{1,6})?$/.test(value) ? value : undefined;
+}
+
+function h6PositiveInt(value: unknown) {
+  return isQuotaCount(value) && value > 0 ? value : undefined;
+}
+
+function h6Valuation(value: unknown): H6Valuation | undefined {
+  if (!isSnapshotRecord(value)) return undefined;
+  // B294 emits all six totals as strings, including tickets. Estimates can have twelve decimal places.
+  const estimate = (v: unknown) => typeof v === "string" && /^\d+(?:\.\d{1,12})?$/.test(v) ? v : undefined;
+  return {
+    directUsdt: estimate(value.directUsdt),
+    dailyEstimateUsdt: estimate(value.dailyEstimateUsdt),
+    deviceEstimateUsdt: estimate(value.deviceEstimateUsdt),
+    coverageIncrementUsdt: estimate(value.coverageIncrementUsdt),
+    uvt: estimate(value.uvt),
+    tickets: typeof value.tickets === "string" && /^\d+$/.test(value.tickets) ? value.tickets : undefined,
+  };
+}
+
+function h6Recheck(code: unknown, message: unknown): H6CheckReason | undefined {
+  if (code === 503 && message === H6_UNAVAILABLE) return message;
+  if (code === 409) return H6_REJECTIONS.find(reason => reason === message);
+}
+
+function readH6Batch(value: unknown): A2H6Batch | undefined {
+  if (!isSnapshotRecord(value)) return undefined;
+  const state = H6_BATCH_STATES.find(item => item === value.state);
+  const batchId = optionalIdentifier(value.batchId);
+  if (!state || !batchId || !isH6ProposalId(value.proposalId)) return undefined;
+  const check = value.checkResult;
+  return {
+    batchId, proposalId: value.proposalId, state,
+    total: h6PositiveInt(value.total),
+    generated: isQuotaCount(value.generated) ? value.generated : undefined,
+    perUser: value.perUser === null ? null : h6PositiveInt(value.perUser),
+    validDays: h6PositiveInt(value.validDays),
+    usdt: h6Amount(value.usdt),
+    uvt: h6Amount(value.uvt),
+    tickets: h6PositiveInt(value.tickets),
+    productNo: optionalIdentifier(value.productNo),
+    trialDays: h6PositiveInt(value.trialDays),
+    makerId: h6PositiveInt(value.makerId),
+    maker: optionalIdentifier(value.maker),
+    submittedAt: optionalIdentifier(value.submittedAt),
+    checkerId: h6PositiveInt(value.checkerId),
+    checker: optionalIdentifier(value.checker),
+    approvedAt: optionalIdentifier(value.approvedAt),
+    submittedValue: h6Valuation(value.submittedValue),
+    checkedValue: h6Valuation(value.checkedValue),
+    checkResult: check === "APPROVED" || check === H6_UNAVAILABLE ? check : H6_REJECTIONS.find(reason => reason === check),
+  };
+}
+
+export function a2H6Status(batch: A2H6Batch): A2OperationRow["status"] {
+  switch (batch.state) {
+    case "PENDING": return "pending";
+    case "REJECTED": return "rejected";
+    case "WITHDRAWN": return "withdrawn";
+    default: return "approved"; // FAILED and EXPIRED describe generation and validity, not the approval.
+  }
+}
+
+function h6ReviewComplete(batch: A2H6Batch | undefined) {
+  if (batch?.state !== "PENDING" || !batch.total || !batch.validDays || batch.perUser === undefined) return false;
+  if (!batch.usdt && !batch.uvt && !batch.tickets && !batch.productNo) return false;
+  if (!!batch.productNo !== !!batch.trialDays) return false;
+  const v = batch.submittedValue;
+  return !!(v?.directUsdt && v.dailyEstimateUsdt && v.deviceEstimateUsdt && v.coverageIncrementUsdt && v.uvt && v.tickets);
+}
+
 function readSponsorSnapshot(ticket: Pick<BackendTicket, "operationCode" | "sponsorChangeSnapshot" | "sponsorChangeResult" | "staleReasons">, status: string) {
   if (ticket.operationCode !== SPONSOR_OP) return undefined;
   const snapshot = ticket.sponsorChangeSnapshot;
@@ -803,6 +929,12 @@ function readSponsorSnapshot(ticket: Pick<BackendTicket, "operationCode" | "spon
 }
 
 function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2OperationRow {
+  const h6 = ticket.operationCode === H6_BATCH_OPERATION;
+  if (h6 && (!hasProposalTicketFacts(ticket) || !isH6ProposalId(ticket.id) || !optionalIdentifier(ticket.obj)
+    || ticket.status === "expired")) throw new A2ProposalReceiptIncompleteError();
+  const giftCodeBatch = h6 ? readH6Batch(ticket.giftCodeBatch) : undefined;
+  if (giftCodeBatch && (giftCodeBatch.proposalId !== ticket.id || giftCodeBatch.batchId !== ticket.obj
+    || a2H6Status(giftCodeBatch) !== ticket.status)) throw new A2ProposalReceiptIncompleteError();
   if (typeof ticket.canApprove !== "boolean" || typeof ticket.canReject !== "boolean") throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
   if (ticket.objDisplayName != null && typeof ticket.objDisplayName !== "string") throw new Error("A2_TICKET_OBJECT_DISPLAY_NAME_INVALID");
   const ambassadorTicket = !!ticket.ambassadorMaterialProposal
@@ -850,6 +982,7 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
   }
   return {
     ...payoutResults,
+    ...(giftCodeBatch ? { giftCodeBatch } : {}),
     ...(ticket.approvalFailureReason ? { approvalFailureReason: ticket.approvalFailureReason } : {}),
     missionTarget: readH3MissionTarget(ticket.missionTarget),
     roleGrantsDiff,
@@ -866,8 +999,9 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
     ...(ambassadorMaterialError ? { ambassadorMaterialError } : {}),
     ...(phoneCalibrationProposal ? { phoneCalibrationProposal } : {}),
     ...(phoneCalibrationError ? { phoneCalibrationError } : {}),
-    canApprove: ticket.canApprove,
-    canReject: ticket.canReject,
+    canApprove: ticket.canApprove && (!h6 || !ticket.mine && ticket.status === "pending"
+      && ticket.coverageCheckOnApproval === true && h6ReviewComplete(giftCodeBatch)),
+    canReject: ticket.canReject && (!h6 || !ticket.mine && ticket.status === "pending"),
     ...(ticket.coverageCheckOnApproval === true ? { coverageCheckOnApproval: true } : {}),
     ...(ticket.operationCode ? { operationCode: ticket.operationCode } : {}),
     createRequestId: optionalIdentifier(ticket.createRequestId),
@@ -887,15 +1021,15 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
     before: ticket.beforeValue?.trim() || "—",
     after: ticket.afterValue?.trim() || "—",
     ...(withdrawalSource && ticket.changes != null ? { withdrawalChanges: readWithdrawalProposalChanges(withdrawalSource, ticket.changes) } : {}),
-    operator: ticket.operator?.trim() || "系统",
-    operatorRole: ticket.operatorRole?.trim() || "super",
+    operator: ticket.operator?.trim() || (h6 ? "—" : "系统"),
+    operatorRole: ticket.operatorRole?.trim() || (h6 ? "—" : "super"),
     type: normalizeType(ticket.type),
     amplifies: !!ticket.amplifies,
     sos: !!ticket.sos,
     ts: formatTime(ticket.ts),
     rawTs: ticket.ts ?? undefined,
     mine: !!ticket.mine,
-    roleGate: ticket.roleGate?.trim() || "超管",
+    roleGate: ticket.roleGate?.trim() || (h6 ? "—" : "超管"),
     reason: ticket.reason?.trim() || "—",
     status: normalizeStatus(ticket.status),
     rawStatus: ticket.status ?? undefined,
@@ -1041,9 +1175,12 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
   };
 }
 
-async function normalizeOverview(data: BackendOverview | null | undefined): Promise<A2Overview> {
+async function normalizeOverview(data: BackendOverview | null | undefined, validatedQueue?: A2OperationRow[]): Promise<A2Overview> {
   if (!data || !Array.isArray(data.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
   const stats = data?.stats ?? {};
+  const operationQueue = await withRoleGrantsNames(validatedQueue ?? data.operationQueue.map(ticket => fromTicket(ticket, true)));
+  // History has no giftCodeBatch. The overview queue also includes processed tickets.
+  const h6Batches = new Map(operationQueue.filter(ticket => ticket.giftCodeBatch).map(ticket => [ticket.id, ticket.giftCodeBatch]));
   return {
     stats: {
       pendingTickets: toNumber(stats.pendingTickets),
@@ -1055,11 +1192,13 @@ async function normalizeOverview(data: BackendOverview | null | undefined): Prom
       weeklyExpired: toNumber(stats.weeklyExpired),
       weeklyWithdrawn: toNumber(stats.weeklyWithdrawn),
     },
-    operationQueue: await withRoleGrantsNames(data.operationQueue.map(ticket => fromTicket(ticket, true))),
+    operationQueue,
     operationHistory: (data?.operationHistory ?? []).map(row => {
       const { sponsorChangeSnapshot, sponsorChangeResult, staleReasons, ...history } = row;
+      const giftCodeBatch = row.operationCode === H6_BATCH_OPERATION ? h6Batches.get(row.id) : undefined;
       return {
         ...history,
+        ...(giftCodeBatch && a2H6Status(giftCodeBatch) === row.st ? { giftCodeBatch } : {}),
         ...(row.operationCode === SPONSOR_OP ? { sponsorChangeSnapshot: readSponsorSnapshot(row, row.st) } : {}),
         resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,
       };
@@ -1086,7 +1225,7 @@ function preserveF4BusinessResultAmounts(text: string) {
   });
 }
 
-async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; commandKey?: string; strictOutcome?: boolean | "proposal"; f5Status?: boolean; f4Payout?: boolean; createRequestId?: string }) {
+async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPrefix?: string; commandKey?: string; strictOutcome?: boolean | "proposal"; f5Status?: boolean; f4Payout?: boolean; h6Approval?: boolean; createRequestId?: string }) {
   const headers = new Headers(init?.headers);
   if (init?.body && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
@@ -1117,6 +1256,12 @@ async function a2Request<T>(path: string, init?: RequestInit & { idempotencyPref
   // 41a552fa checks coverage before the first F4 payout write. Other 503s remain unknown.
   const f4PayoutCoverageRefusal = init?.f4Payout === true && response.status === 503
     && result?.code === 503 && result.message === "COVERAGE_SNAPSHOT_UNAVAILABLE";
+  // B294 reports its recheck via 409/503. Only these exact results warrant a
+  // ticket readback. Keep the original key pending until that read agrees.
+  const recheck = init?.h6Approval && response.status === result?.code ? h6Recheck(response.status, result.message) : undefined;
+  if (recheck && init?.commandKey && response.headers.get("X-Nexion-Upstream-Outcome")?.trim().toLowerCase() !== "unknown") {
+    throw new H6RecheckPending(init.commandKey, response.status, recheck, result?.data);
+  }
   // classification-ok: Strict recovery rejects malformed envelopes and wrapped business 5xx even under HTTP 200; HTTP failure classification below remains shared.
   if (init?.commandKey && init.strictOutcome && (!result || !Number.isInteger(result.code)
       || result.code >= 500 && !f4PayoutCoverageRefusal || init.strictOutcome === true && result.code !== 0 && result.code < 400)) {
@@ -1220,7 +1365,7 @@ export async function fetchA2Overview(filter: A2AuditFilter = {}, requireQueue =
     try { operationQueue.push(fromTicket(row, true)); }
     catch { operationQueueInvalidCount += 1; }
   }
-  return { ...await normalizeOverview({ ...data, operationQueue: [] }), operationQueue: await withRoleGrantsNames(operationQueue), operationQueueInvalidCount };
+  return { ...await normalizeOverview(data, operationQueue), operationQueueInvalidCount };
 }
 
 /** The proposal audit record contains the server-frozen before/after snapshots. */
@@ -1232,6 +1377,98 @@ export async function fetchA2ProposalLog(operationId: string, signal?: AbortSign
   return row ? fromLog(row) : undefined;
 }
 
+/** The growth lookup has A2 read scope, but no A2 decision capabilities or submission reason. */
+export async function fetchA2H6Proposal(proposalId: string, signal?: AbortSignal): Promise<A2H6Proposal | null> {
+  if (!isH6ProposalId(proposalId)) throw new Error("REQUEST_PARAMETER_INVALID");
+  const response = await guardedFetch(`/api/admin/growth/gift-codes/proposals/${encodeURIComponent(proposalId)}`, {
+    cache: "no-store", signal,
+  });
+  const result: unknown = await response.json().catch(() => null);
+  if (!isSnapshotRecord(result)) throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
+  if (response.status === 404 && result.code === 404 && result.message === "GIFT_CODE_PROPOSAL_NOT_FOUND") return null;
+  if (!response.ok || result.code !== 0) {
+    const message = typeof result.message === "string" ? result.message : undefined;
+    throw Object.assign(new Error(formatAdminApiError(message, "A2_TICKET_DECISION_CAPABILITY_INVALID", "read")), {
+      status: response.status, backendMessage: message,
+    });
+  }
+  const row = result.data;
+  if (!isSnapshotRecord(row) || row.operationCode !== H6_BATCH_OPERATION) throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
+  const giftCodeBatch = readH6Batch(row.giftCodeBatch);
+  if (giftCodeBatch?.proposalId !== proposalId) throw new Error("A2_TICKET_DECISION_CAPABILITY_INVALID");
+  return { operationCode: H6_BATCH_OPERATION, giftCodeBatch };
+}
+
+const H6_UNKNOWN = { kind: "UNKNOWN" } as const;
+
+class H6RecheckPending extends A2OutcomeUncertainError {
+  constructor(key: string, readonly code: number, readonly reason: H6CheckReason, readonly data: unknown) {
+    super("A2_OPERATION_WRITE_NOT_CONFIRMED", key);
+  }
+}
+
+type H6Receipt = A2OperationRow | A2H6Proposal | DirectCommandReceipt;
+
+function matchesH6Target(target: A2H6Target, receipt: A2OperationRow | A2H6Proposal) {
+  const batch = receipt.giftCodeBatch;
+  return receipt.operationCode === H6_BATCH_OPERATION
+    && (!("id" in receipt) || receipt.id === target.proposalId && receipt.obj === target.batchId)
+    && (!batch || batch.proposalId === target.proposalId && batch.batchId === target.batchId);
+}
+
+/** Use the same state and checkResult pair for A2 tickets and the dedicated readback. */
+export function parseA2H6Approval(target: A2H6Target, receipt: H6Receipt): A2H6Decision {
+  if ("state" in receipt || !matchesH6Target(target, receipt)) return H6_UNKNOWN;
+  const batch = receipt.giftCodeBatch;
+  if (!batch) return H6_UNKNOWN;
+  const status = a2H6Status(batch);
+  if (status === "approved" && batch.checkResult === "APPROVED") return { kind: "APPROVED_GENERATING", batch };
+  if (status === "pending" && batch.checkResult === H6_UNAVAILABLE) return { kind: "STILL_PENDING_COVERAGE_UNREADABLE", batch };
+  const reason = H6_REJECTIONS.find(code => code === batch.checkResult);
+  if (status === "rejected" && reason) return { kind: "AUTO_REJECTED", reason, batch };
+  return H6_UNKNOWN;
+}
+
+/** A2_COMMAND SUCCEEDED is a reason to read the ticket, never evidence of approval. */
+export async function resolveA2H6Approval(target: A2H6Target, receipt: H6Receipt): Promise<A2H6Decision> {
+  let expected: A2H6Batch["checkResult"];
+  if ("state" in receipt) {
+    if (receipt.state === "REJECTED") {
+      expected = h6Recheck(receipt.businessCode, receipt.businessMessage);
+      if (!expected) return H6_UNKNOWN;
+    } else if (receipt.state !== "SUCCEEDED") return H6_UNKNOWN;
+  } else {
+    if (!matchesH6Target(target, receipt)) return H6_UNKNOWN;
+    const original = parseA2H6Approval(target, receipt);
+    if (original.kind !== "UNKNOWN") expected = original.batch.checkResult;
+  }
+  const current = await fetchA2H6Proposal(target.proposalId).catch(() => null);
+  if (!current || expected && current.giftCodeBatch.checkResult !== expected) return H6_UNKNOWN;
+  return parseA2H6Approval(target, current);
+}
+
+/** First submission and retry both use the stored command key and original reason. */
+export async function approveA2H6Operation(target: A2H6Target, reason: string, commandKey: string): Promise<A2H6Decision> {
+  if (!isH6ProposalId(target.proposalId) || !target.batchId.trim() || !commandKey.trim()) throw new A2ProposalReceiptIncompleteError();
+  let receipt: A2OperationRow | DirectCommandReceipt;
+  try {
+    receipt = await approveA2Operation(target.proposalId, reason, commandKey, H6_BATCH_OPERATION);
+    if (receipt.giftCodeBatch?.checkResult && receipt.giftCodeBatch.checkResult !== "APPROVED") return H6_UNKNOWN;
+  } catch (error) {
+    if (!(error instanceof H6RecheckPending)) throw error;
+    // A replay may carry just the rejection. If a ticket was supplied, verify it before rereading.
+    if (error.data != null) {
+      if (!isSnapshotRecord(error.data) || error.data.id !== target.proposalId
+        || error.data.obj !== target.batchId || error.data.operationCode !== H6_BATCH_OPERATION) return H6_UNKNOWN;
+      const batch = readH6Batch(error.data.giftCodeBatch);
+      if (batch && (batch.proposalId !== target.proposalId || batch.batchId !== target.batchId
+        || batch.checkResult !== error.reason || a2H6Status(batch) !== error.data.status)) return H6_UNKNOWN;
+    }
+    receipt = { state: "REJECTED", businessCode: error.code, businessMessage: error.reason };
+  }
+  return resolveA2H6Approval(target, receipt);
+}
+
 export async function approveA2Operation(operationId: string, reason: string, commandKey?: string, operationCode?: string, createRequestId?: string) {
   let ticket: A2OperationRow;
   try {
@@ -1240,11 +1477,13 @@ export async function approveA2Operation(operationId: string, reason: string, co
       body: JSON.stringify({ reason }),
       f5Status: operationCode === "f_commission_status",
       f4Payout: isF4SettlementOperation(operationCode),
+      ...(operationCode === H6_BATCH_OPERATION ? { h6Approval: true, strictOutcome: true } : {}),
       createRequestId,
       ...(commandKey ? { commandKey } : { idempotencyPrefix: "a2-operation-approve" }),
     });
     try { ticket = fromTicket(row); }
     catch (error) {
+      if (commandKey && operationCode === H6_BATCH_OPERATION) throw new A2OutcomeUncertainError("A2_OPERATION_WRITE_NOT_CONFIRMED", commandKey);
       if (commandKey && operationCode === "e1_sku_create") throw new A2OutcomeUncertainError(E1_CREATE_NUMBER_UNREAD, commandKey);
       if (commandKey && operationCode === SPONSOR_OP) throw new A2OutcomeUncertainError("C1_SPONSOR_RESPONSE_INVALID", commandKey);
       throw error;
