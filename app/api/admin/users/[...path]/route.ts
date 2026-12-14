@@ -24,7 +24,7 @@ function isNonEmpty(value: string | undefined) {
 
 function isC1ReadPath(parts: string[]) {
   return (parts.length === 1 && parts[0] === "presence-summary") || (parts[0] === "profiles" && isNonEmpty(parts[1]) && (
-    parts.length === 3 && ["fund-summary", "flows", "login-devices"].includes(parts[2])
+    parts.length === 3 && ["fund-summary", "flows", "login-devices", "invitees"].includes(parts[2])
     || parts.length === 4 && parts[2] === "sponsor-change" && ["candidate", "preview"].includes(parts[3])
   ));
 }

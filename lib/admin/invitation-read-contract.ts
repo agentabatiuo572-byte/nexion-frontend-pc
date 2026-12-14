@@ -48,3 +48,38 @@ export function parseInvitationInviterDetail(row: Record<string, unknown>): Invi
 export function parseSupportInvitationInviterDetail(row: Record<string, unknown>): SupportInvitationInviterDetail {
   return { ...parseInvitationInviterDetail(row), customerId: nullableText(row.customerId) };
 }
+
+const COUNT_STATUSES = ["AVAILABLE", "PARTIAL", "UNKNOWN", "FAILED"] as const;
+export type InvitationCountsStatus = typeof COUNT_STATUSES[number];
+export type InvitationCounts = {
+  status: InvitationCountsStatus;
+  reasons: readonly string[];
+  direct: number | null;
+  indirect: number | null;
+};
+
+export function parseInvitationCoverage(row: Record<string, unknown>) {
+  const status = COUNT_STATUSES.find(value => value === row.status);
+  if (!status || !Array.isArray(row.reasons) || !row.reasons.every(reason => typeof reason === "string" && reason.trim())) {
+    throw new Error("INVITATION_RESPONSE_INVALID");
+  }
+  return { status, reasons: row.reasons.map(parseInvitationCountReason) };
+}
+
+export function isInvitationCount(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+/** 旧接口和未授权的投影省略整个字段。字段存在时，只有完整统计可以给人数。 */
+export function parseInvitationCounts(value: unknown): InvitationCounts {
+  if (!value || typeof value !== "object" || Array.isArray(value)) throw new Error("INVITATION_RESPONSE_INVALID");
+  const row = value as Record<string, unknown>;
+  const coverage = parseInvitationCoverage(row);
+  const { direct, indirect } = row;
+  if (coverage.status === "AVAILABLE") {
+    if (!isInvitationCount(direct) || !isInvitationCount(indirect)) throw new Error("INVITATION_RESPONSE_INVALID");
+  } else if (direct !== null || indirect !== null) {
+    throw new Error("INVITATION_RESPONSE_INVALID");
+  }
+  return { ...coverage, direct, indirect };
+}

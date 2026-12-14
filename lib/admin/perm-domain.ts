@@ -59,7 +59,7 @@ export function domainOfPermission(code: string): NavDomain {
 
 /** 权限码第二段 → L2 {id,name}(含 c1hub/i7/k6 fallback,大小写不敏感)。 */
 export function pageLabelFromCode(code: string): { id: string; name: string } {
-  const seg = code.split("_")[1];
+  const seg = code.toLowerCase() === "service_customer_team_read" ? "m1" : code.split("_")[1];
   if (!seg) return { id: "—", name: "通用" };
   const fb = PAGE_FALLBACK[seg.toLowerCase()];
   if (fb) return fb;

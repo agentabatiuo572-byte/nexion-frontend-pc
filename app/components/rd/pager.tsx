@@ -19,7 +19,7 @@ import { fmtNum } from "@/lib/format";
 import { Button } from "./button";
 import { Select } from "./select";
 
-export function Pager({ label, sizeLabel, total, page, pageSize, sizes, loading = false, note, onPage, onPageSize }: {
+export function Pager({ label, sizeLabel, total, page, pageSize, sizes, loading = false, canNext, note, onPage, onPageSize }: {
   label: string;
   sizeLabel?: string;
   total: number;
@@ -27,6 +27,8 @@ export function Pager({ label, sizeLabel, total, page, pageSize, sizes, loading 
   pageSize: number;
   sizes: readonly number[];
   loading?: boolean;
+  /** 可选：服务端部分可读时由调用方显式控制下一页是否可用，不传时按 page < pages 判断。 */
+  canNext?: boolean;
   note?: ReactNode;
   onPage: (page: number) => void;
   onPageSize: (size: number) => void;
@@ -45,6 +47,7 @@ export function Pager({ label, sizeLabel, total, page, pageSize, sizes, loading 
   }, [loading]);
   if (total <= 0) return null;
   const pages = Math.max(1, Math.ceil(total / Math.max(1, pageSize)));
+  const nextDisabled = loading || page >= pages || canNext === false;
   return (
     <div className="rd-pager" data-list-pager="" data-list-label={label}>
       <span className="rd-pager-range">第 {page} / {pages} 页 · 共 {fmtNum(total)} 条</span>
@@ -55,7 +58,7 @@ export function Pager({ label, sizeLabel, total, page, pageSize, sizes, loading 
             options={sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
         </span>}
         <Button size="sm" aria-label={`${label} 上一页`} aria-disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
-        <Button size="sm" aria-label={`${label} 下一页`} aria-disabled={loading || page >= pages} onClick={() => onPage(page + 1)}>下一页</Button>
+        <Button size="sm" aria-label={`${label} 下一页`} aria-disabled={nextDisabled} onClick={() => onPage(page + 1)}>下一页</Button>
       </div>
     </div>
   );
