@@ -113,7 +113,8 @@ function openDepositEditor(openActionConfirm: DCtx["openActionConfirm"], current
       getPendingBusinessValue: () => draft,
       facts: (_value, business) => {
         const fee = (business?.fee ?? "").trim();
-        const feeNow = depositPolicyUnits(fee) === null ? current.feeUsdt : fee;
+        const units = depositPolicyUnits(fee), minimum = depositPolicyUnits(current.minDepositUsdt);
+        const feeNow = units !== null && minimum !== null && units < minimum ? fee : current.feeUsdt;
         return <Facts>
           <Fact k="最低充值额">{amountDisplay(current.minDepositUsdt)} USDT（固定）</Fact>
           <Fact k="手续费">每笔到账扣 {amountDisplay(feeNow)} USDT</Fact>
