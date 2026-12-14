@@ -285,12 +285,14 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
 
   // 外部写操作刷新信号
   const externalRefresh = hooks?.refreshToken ?? 0;
+  const { onBatchPage, onReadFailure } = hooks ?? {};
 
   // 拉取批次列表（ST-27 请求竞态取消）
   useEffect(() => {
     if (!routeReady || !ctx.access.read || tab !== "batches") return;
     const seq = ++batchReqSeqRef.current;
     setBatchLoading(true);
+    onBatchPage?.(null, true);
     setBatchError(null);
     const query = batchApplied.state
       ? {
@@ -309,6 +311,13 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
     void fetchH6Batches(query)
       .then((res) => {
         if (seq !== batchReqSeqRef.current) return;
+        const lastPage = Math.ceil(res.total / batchApplied.pageSize);
+        if (!res.items.length && lastPage > 0 && batchApplied.page > lastPage) {
+          // ST-13：写后原页已越界，保持加载，按原筛选取新的末页。
+          setBatchApplied({ ...batchApplied, page: lastPage });
+          return;
+        }
+        onBatchPage?.(res.items, false);
         setBatchData(res);
         setBatchError(null);
         setBatchErrorAt(null);
@@ -324,6 +333,8 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       })
       .catch((err: unknown) => {
         if (seq !== batchReqSeqRef.current) return;
+        onReadFailure?.(err);
+        onBatchPage?.(null, false);
         // ST-30：读取失败时不留旧数字，以免拿过期数字做判断。
         setBatchData(null);
         setBatchReadAt(null);
@@ -331,7 +342,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
         setBatchErrorAt(Date.now());
         setBatchLoading(false);
       });
-  }, [routeReady, ctx.access.read, tab, batchApplied, batchReloadTick, externalRefresh]);
+  }, [routeReady, ctx.access.read, tab, batchApplied, batchReloadTick, externalRefresh, onBatchPage, onReadFailure]);
 
   // 拉取领取记录（ST-27 请求竞态取消）
   useEffect(() => {
@@ -363,13 +374,14 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       })
       .catch((err: unknown) => {
         if (seq !== claimReqSeqRef.current) return;
+        onReadFailure?.(err);
         setClaimData(null);
         setClaimReadAt(null);
         setClaimError(displayAdminReadError(err));
         setClaimErrorAt(Date.now());
         setClaimLoading(false);
       });
-  }, [routeReady, ctx.access.read, tab, claimApplied, claimReloadTick, externalRefresh]);
+  }, [routeReady, ctx.access.read, tab, claimApplied, claimReloadTick, externalRefresh, onReadFailure]);
 
   // 权限与角色说明
   const isSuper = session?.role === "superadmin" || session?.role === "super";

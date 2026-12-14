@@ -9,6 +9,8 @@ import { fmtNum } from "@/lib/format";
 export interface H6ListHooks {
   pendingBatchIds?: readonly string[];
   onRefreshDetail?: () => void;
+  onReadFailure?: (error: unknown) => void;
+  onBatchPage?: (items: readonly H6Batch[] | null, loading: boolean) => void;
   /** 待接线：打开「新建批次」抽屉；提交成功后由外层递增 refreshToken 或回调刷新。 */
   onOpenCreate?: () => void;
   /** 打开批次详情与码列表抽屉（传入当前批次与当前页批次列表，供抽屉「上一批/下一批」导航）。 */

@@ -109,7 +109,7 @@ function renderExportMismatchNotice(mismatch: H6ExportMismatchState, segmentNumb
   const expectedRangePart = formatExportRangeWithRows(mismatch.expectedRange);
   const actualRangePart = formatExportRangeWithRows(mismatch.actualRange);
   const expectedText = `${exportModeLabel(mismatch.expectedMode)} · ${expectedRangePart}`;
-  const actualText = `${exportModeLabel(mismatch.actualMode)} · ${actualRangePart}`;
+  const actualText = `${mismatch.actualMode ? exportModeLabel(mismatch.actualMode) : "缺失"} · ${mismatch.actualRange ? actualRangePart : "缺失"}`;
   const mismatchKind =
     mismatch.actualMode
     && mismatch.actualMode !== mismatch.expectedMode
@@ -117,7 +117,7 @@ function renderExportMismatchNotice(mismatch: H6ExportMismatchState, segmentNumb
       ? "模式不符"
       : "范围不符";
   const detail = mismatch.missingHeader
-    ? `选的是「${expectedText}」，无法核对实际下载到的模式和序号范围。请重新导出第 ${fmtNum(segmentNumber)} 段，理由要重新填。`
+    ? `选的是「${expectedText}」，无法核对实际下载到的模式和序号范围。${actualText}。请重新导出第 ${fmtNum(segmentNumber)} 段，理由要重新填。`
     : `选的是「${expectedText}」，实际下载到的文件是「${actualText}」，${mismatchKind}。请重新导出第 ${fmtNum(segmentNumber)} 段，理由要重新填。`;
   return (
     <Notice variant="bordered" tone="danger" title="这次导出不算成功，文件没有保存。">

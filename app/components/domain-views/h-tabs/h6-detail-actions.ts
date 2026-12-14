@@ -6,8 +6,10 @@ import {
   exportH6Codes, fetchH6BatchDetail, fetchH6Codes, requestH6Plaintext,
   retryH6Batch, voidH6Batch, voidH6Code,
 } from "@/lib/admin/h-client";
-import { H6_AUDIT_UNAVAILABLE, H6InvalidResponseError, type H6Batch } from "@/lib/admin/h6-contract";
-import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
+import { explicitRejectionCode } from "@/lib/admin/explicit-rejection";
+import { H6InvalidResponseError, type H6Batch } from "@/lib/admin/h6-contract";
+import { isAdminAuthFailure } from "@/lib/admin/auth-session";
+import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import {
   createPendingMutationStore, isRetryExpired, ORIGINAL_UNKNOWN_TEXT, RETRY_EXPIRED_TEXT,
   type PendingMutationRecord,
@@ -46,9 +48,8 @@ function pendingFor(record: Original): H6PendingDirectWrite {
   return {
     commandKey, kind, batchId, serial, actionLabel, expiresAt,
     submittedAt: new Date(createdAt).toISOString(),
-    summary: `${businessStamp(createdAt)} · ${target} · ${actionLabel}。${isRetryExpired(record) ? RETRY_EXPIRED_TEXT : ""}`,
-    replayRejected: !!replayRejection,
-    checkError: rejection,
+    summary: `${businessStamp(createdAt)} · ${target} · ${actionLabel}。`,
+    replayRejection: rejection,
   };
 }
 
@@ -62,11 +63,18 @@ export function h6Failure(error: unknown) {
   };
 }
 
-export function h6Unknown(error: unknown) {
-  const { status, apiCode, reasonCode, bodyUnreadable, unknownOutcome } = h6Failure(error);
-  return !!unknownOutcome || !!bodyUnreadable || isIdempotencyOutcomeOpen(reasonCode)
-    || (reasonCode !== H6_AUDIT_UNAVAILABLE && !isRecheckFailureCode(reasonCode)
-      && outcomeStaysUnknown(status ?? 0, apiCode));
+export function h6Denied(error: unknown) {
+  const { status, apiCode, reasonCode } = h6Failure(error);
+  return isAdminAuthFailure(status ?? 0, reasonCode) || status === 403 || apiCode === 401 || apiCode === 403
+    || isPermissionDenied(error) || reasonCode === "GIFT_CODE_FORBIDDEN" || reasonCode === "GIFT_CODE_SUPER_ADMIN_REQUIRED";
+}
+
+// B294 的 ApiResult.code 与 HTTP 错误状态一致。矛盾回包、权限和同键冲突都不能证明原命令没有执行。
+export function h6Rejection(error: unknown) {
+  const { status, apiCode, bodyUnreadable } = h6Failure(error);
+  if (!status || status >= 500 || status !== apiCode || bodyUnreadable || h6Denied(error)) return;
+  const code = explicitRejectionCode(error);
+  if (code && code !== "GIFT_CODE_REQUEST_CONFLICT" && code.trim()) return code;
 }
 
 function originalFor(pending: Pick<H6PendingDirectWrite, "batchId" | "commandKey">) {
@@ -102,13 +110,12 @@ async function execute(record: Original, replay: boolean): Promise<H6DirectWrite
     originals.forget(batchId, commandKey);
     return { status: "ok", recordedAt: recordedTime(recordedAt), summary };
   } catch (error) {
-    const { reasonCode } = h6Failure(error);
-    if (h6Unknown(error)) return { status: "unknown", pending: pendingFor(record) };
+    const reasonCode = h6Rejection(error);
+    if (!reasonCode) return { status: "unknown", pending: pendingFor(record), refusal: error };
     if (replay) {
-      // OP-93(8)：这次明确拒绝也不能断言第一次没执行。只允许人工核实后解除。
-      const rejection = reasonCode || displayAdminError(error);
-      originals.markReplayRejected(batchId, commandKey, rejection);
-      return { status: "unknown", pending: pendingFor({ ...record, replayRejection: rejection }), refusal: error };
+      // OP-93(8)：明确拒绝后仍要人工核实才能解除。
+      originals.markReplayRejected(batchId, commandKey, reasonCode);
+      return { status: "unknown", pending: pendingFor({ ...record, replayRejection: reasonCode }) };
     }
     originals.forget(batchId, commandKey);
     if (kind === "RETRY" && isRecheckFailureCode(reasonCode)) return { status: "blocked", reasonCode };
@@ -174,8 +181,8 @@ export const h6DetailActions: H6DetailActionHandlers = {
       const serial = record.serial!;
       const { items } = await fetchH6Codes(record.batchId, { fromSerial: serial, limit: 1 });
       if (items.length !== 1 || items[0].serial !== serial) throw new H6InvalidResponseError();
-      actions = items[0].actions;
-      applied = items[0].state === "VOIDED" && !actions.includes("VOID");
+      applied = items[0].state === "VOIDED" && !items[0].actions.includes("VOID");
+      actions = items[0].state === "UNCLAIMED" ? items[0].actions : [];
     } else if (record.kind === "VOID_BATCH") {
       applied = batch.state === "VOIDED" && !batch.actions.includes("VOID");
     } else {

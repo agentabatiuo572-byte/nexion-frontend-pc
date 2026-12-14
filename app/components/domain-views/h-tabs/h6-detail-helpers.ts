@@ -73,8 +73,11 @@ export interface H6PendingDirectWrite {
   verifying?: boolean;
   retrying?: boolean;
   expiresAt: number;
-  replayRejected?: boolean;
-  verifiedActions?: H6Batch["actions"] | H6Code["actions"];
+  replayRejection?: string;
+  retryError?: string;
+  detailUnavailable?: boolean;
+  // undefined 尚未成功核对，null 表示核对后有更新的读取在途或失败。
+  verifiedActions?: H6Batch["actions"] | H6Code["actions"] | null;
 }
 
 export type H6ExportResult =
@@ -339,6 +342,6 @@ export function isPendingDirectWriteRetryable(
   pending: H6PendingDirectWrite,
   access: H6Access,
 ): boolean {
-  if (pending.replayRejected || pending.expiresAt <= Date.now() || !pending.verifiedActions) return false;
+  if (pending.detailUnavailable || pending.replayRejection || pending.expiresAt <= Date.now() || !pending.verifiedActions) return false;
   return access.action(pending.kind === "RETRY" ? "RETRY" : "VOID", pending.verifiedActions).enabled;
 }
