@@ -139,11 +139,6 @@ export function splitPlaintextGroups(raw: string): string[] {
   return clean.match(/.{1,4}/g) ?? [];
 }
 
-/** 24 位原码展示按 4 位一组加空格；复制时务必使用 stripPlaintextSpaces 去掉空格。 */
-export function formatPlaintextGrouped(raw: string): string {
-  return splitPlaintextGroups(raw).join(" ");
-}
-
 export function stripPlaintextSpaces(raw: string): string {
   return raw.replace(/\s+/g, "").toUpperCase();
 }
