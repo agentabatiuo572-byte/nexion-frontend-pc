@@ -536,14 +536,6 @@
 }
 
 /* ── 确认框内专属排版（挂载于 OperationConfirmModal className="h6-confirm-modal"） ── */
-/* 共用 OperationConfirmModal 存在 >p 时把「执行摘要」收成 1px 宽，易被几何门禁误判为裁剪；保持可访问但零占位避免误报 */
-.rd-modal.rd-confirm.h6-confirm-modal .rd-operation-brief:has(> p) .rd-brief-head b {
-  width: 0;
-  height: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
 
 .h6-modal-stack {
   display: flex;
