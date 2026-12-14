@@ -1,7 +1,7 @@
 "use client";
 
 import { permName } from "@/lib/admin/rbac-labels";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import Link from "next/link";
 import { ArrowUpRight, Boxes, CirclePause, Clock3, Copy, Gift, Play, RefreshCw } from "lucide-react";
@@ -23,9 +23,8 @@ import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-
 import { getCustomerPhonePageGuide } from "@/lib/admin/page-guides";
 import { amountDisplay } from "@/lib/format";
 
-const SOURCES: Record<string, string> = { ORDER: "购买", TRADE_IN: "置换", TRIAL: "试用转正", PROMOTION_GIFT: "赠送" };
-// 旧后端暂不接受按礼品码试用筛选，网址还原和筛选选项仍只用 SOURCES。
-const SOURCE_NAMES: Record<string, string> = { ...SOURCES, [GIFT_CODE_TRIAL]: GIFT_CODE_TRIAL_NAME };
+const LEGACY_SOURCES: Record<string, string> = { ORDER: "购买", TRADE_IN: "置换", TRIAL: "试用转正", PROMOTION_GIFT: "赠送" };
+const SOURCE_NAMES: Record<string, string> = { ...LEGACY_SOURCES, [GIFT_CODE_TRIAL]: GIFT_CODE_TRIAL_NAME };
 const WAITING: E5SimState[] = ["WAITING_ACTIVATION", "WAITING_INIT", "LEGACY_PENDING"];
 const OTHER: E5SimState[] = ["WAITING_CONFIG", "PAUSED", "CLOSING", "UNBOUND", "ERROR", "SIM_OFF"];
 /** Backend counts by each device's effective state; they are a separate measure from the four overview numbers. */
@@ -65,7 +64,7 @@ function readQuery(params: URLSearchParams, lostCustomer: boolean): Query {
     query.simState = DEFAULT_QUERY.simState;
     params.delete("simState");
   }
-  if (query.source !== DEFAULT_QUERY.source && !Object.hasOwn(SOURCES, query.source)) {
+  if (query.source !== DEFAULT_QUERY.source && !Object.hasOwn(SOURCE_NAMES, query.source)) {
     query.source = DEFAULT_QUERY.source;
     params.delete("source");
   }
@@ -142,6 +141,8 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   const canReadE1 = useAdminAuth(s => s.session?.authorities.includes("device_e1_read"));
   const [ready, setReady] = useState(false);
   const [query, setQuery] = useState<Query>(DEFAULT_QUERY);
+  const [sourceOptions, setSourceOptions] = useState(LEGACY_SOURCES);
+  const pendingGiftSource = useRef(false);
   const [keyword, setKeyword] = useState("");
   const [keywordLost, setKeywordLost] = useState(false);
   const customerFilter = useCustomerFilter("E5_DEVICES");
@@ -171,6 +172,13 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
   const columns = useTableColumns("e5-devices", [{ key: "device", label: "设备", locked: "设备不能收起" }, { key: "user", label: "用户", locked: "用户不能收起" }, { key: "status", label: "状态", locked: "状态不能收起" }, { key: "income", label: "本月收益", locked: "收益不能收起" }, { key: "task", label: "当前任务", locked: "当前任务不能收起" }, { key: "actions", label: "操作", locked: "操作不能收起" }, { key: "product", label: "商品 · 托管机房", extra: true }, { key: "source", label: "来源", extra: true }]);
   const showProduct = columns.isVisible("product"), showSource = columns.isVisible("source");
   const extraColumns = showProduct || showSource;
+  // B294 没有单独的能力标记。网址不能作为支持依据，先按全部来源读，见到该来源再恢复筛选。
+  const restoreQuery = useEffectEvent((params: URLSearchParams, lost: boolean) => {
+    const restored = readQuery(params, lost);
+    pendingGiftSource.current = restored.source === GIFT_CODE_TRIAL && !Object.hasOwn(sourceOptions, GIFT_CODE_TRIAL);
+    if (pendingGiftSource.current) restored.source = DEFAULT_QUERY.source;
+    return restored;
+  });
   useEffect(() => {
     let firstRead = true;
     const restore = () => {
@@ -180,7 +188,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
       const lost = customerKeywordLostFromUrl(url.searchParams.get("keyword"));
       if (lost) url.searchParams.delete("keyword");
       const lostCustomer = firstRead ? customerFilter.lostOnEntry : customerFilterLostFromUrl(url.searchParams.get("customer"));
-      const restored = readQuery(url.searchParams, lost || lostCustomer);
+      const restored = restoreQuery(url.searchParams, lost || lostCustomer);
       if (lost) url.searchParams.delete("pageNum");
       firstRead = false;
       if (url.href !== original) window.history.replaceState(null, "", url);
@@ -194,6 +202,7 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
     restore(); window.addEventListener("popstate", restore); return () => window.removeEventListener("popstate", restore);
   }, [customerFilter.lostOnEntry]);
   const change = useCallback((patch: Partial<Query>) => {
+    pendingGiftSource.current = false;
     const next = { ...query, pageNum: 1, ...patch }; const url = new URL(window.location.href);
     if (patch.keyword !== undefined) setKeywordLost(false);
     for (const [key, value] of Object.entries({ ...next, keyword: customerKeywordUrlValue(next.keyword) })) {
@@ -211,6 +220,20 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
     try {
       const result = await fetchE5Devices({ ...query, includeRobots: query.includeRobots ? true : undefined, ...customerParams, userId: query.userId || customerParams.userId });
       if (request.current !== id) return;
+      const hasGiftTrial = result.records.some(row => isGiftCodeTrial(row.sourceChannel));
+      if (hasGiftTrial) setSourceOptions(SOURCE_NAMES);
+      if (pendingGiftSource.current) {
+        pendingGiftSource.current = false;
+        if (hasGiftTrial) {
+          // 不展示探测结果，也不拿它的总数校正筛选后的页码。
+          request.current++;
+          setQuery({ ...query, source: GIFT_CODE_TRIAL });
+          return;
+        }
+        const url = new URL(window.location.href);
+        url.searchParams.delete("source");
+        window.history.replaceState(null, "", url);
+      }
       const lastPage = Math.max(1, Math.ceil(result.total / query.pageSize));
       setError("");
       setTotal(result.total);
@@ -344,9 +367,9 @@ export function E5DevicePage({ ctx }: { ctx: EViewCtx }) {
       <Panel title="用户设备" flush className="e5-list-panel" actions={<ColumnPicker columns={columns} />}>
         <FilterBar onClear={clear} canClear={!!activeFilters.length || query.includeRobots || !!customerFilter.value || customerFilter.changed} onSubmit={submitFilters} querying={loading} moreCount={Number(query.productCode !== "all") + Number(query.source !== "all") + Number(!!customerFilter.value)}
           result={customerFilter.changed ? "条件未应用" : undefined}
-          applied={[...customerFilterChip(customerFilter, () => change({})), ...activeFilters.map(([key, value]) => ({ key, label: key === "simState" ? E5_STATES[value as E5SimState]?.label ?? String(value) : key === "source" ? SOURCES[String(value)] ?? String(value) : key === "productCode" ? products.get(String(value)) ?? String(value) : key === "userId" ? `只看用户 ${rows.find(row => row.userId === String(value))?.userNo ?? `系统编号 ${value}`}` : String(value), onRemove: () => { if (key === "keyword") setKeyword(""); change({ [key]: key === "keyword" || key === "userId" ? "" : "all" }); } })), ...(includeRobots ? [{ key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : [])]}
+          applied={[...customerFilterChip(customerFilter, () => change({})), ...activeFilters.map(([key, value]) => ({ key, label: key === "simState" ? E5_STATES[value as E5SimState]?.label ?? String(value) : key === "source" ? SOURCE_NAMES[String(value)] ?? String(value) : key === "productCode" ? products.get(String(value)) ?? String(value) : key === "userId" ? `只看用户 ${rows.find(row => row.userId === String(value))?.userNo ?? `系统编号 ${value}`}` : String(value), onRemove: () => { if (key === "keyword") setKeyword(""); change({ [key]: key === "keyword" || key === "userId" ? "" : "all" }); } })), ...(includeRobots ? [{ key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : [])]}
           notice={phoneNotice ? <CustomerFilterNotice reason={phoneNotice} /> : undefined}
-          more={<><CustomerFilterField inMore list="E5_DEVICES" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} onSubmit={submitFilters} /><FilterField label="商品"><Select aria-label="商品筛选" value={query.productCode} onChange={productCode => change({ productCode })} options={[{ value: "all", label: "全部商品" }, ...Array.from(productOptions).map(([value, label]) => ({ value, label }))]} /></FilterField><FilterField label="来源"><Select aria-label="设备来源筛选" value={query.source} onChange={source => change({ source })} options={[{ value: "all", label: "全部来源" }, ...Object.entries(SOURCES).map(([value, label]) => ({ value, label }))]} /></FilterField></>}
+          more={<><CustomerFilterField inMore list="E5_DEVICES" reveal={customerFilter.lostOnEntry} invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} onSubmit={submitFilters} /><FilterField label="商品"><Select aria-label="商品筛选" value={query.productCode} onChange={productCode => change({ productCode })} options={[{ value: "all", label: "全部商品" }, ...Array.from(productOptions).map(([value, label]) => ({ value, label }))]} /></FilterField><FilterField label="来源"><Select aria-label="设备来源筛选" value={query.source} onChange={source => change({ source })} options={[{ value: "all", label: "全部来源" }, ...Object.entries(sourceOptions).map(([value, label]) => ({ value, label }))]} /></FilterField></>}
           // 主条露出含机器人、设备状态和搜索三个（ST-15）；来源最少用，和商品一起收进「更多筛选」，选了照样立即生效。
           scope={<>
             {/* 「含机器人」是范围控件：勾上立即重查、回第 1 页（ST-16），放查询区最左、算进露出的 3 个（ST-15）；默认不含，清除筛选回到不含（ST-21、ST-22）。四页同一个写法。 */}
