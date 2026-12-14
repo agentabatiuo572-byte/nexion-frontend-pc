@@ -437,6 +437,7 @@ export function valueText(key: string | undefined, value: unknown, labels = CHAN
   }
   if (value === null || value === undefined) {
     if (key === "clearMonthlyTarget") return "否";
+    if (key === "trialEligible") return "不可选";
     return "未设置";
   }
   if (key === "tagline" || key?.startsWith("taglineTranslations.")) return String(value);
