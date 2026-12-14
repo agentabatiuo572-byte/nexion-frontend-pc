@@ -120,7 +120,7 @@ export const DUST_RESULT_EXPLANATION: Record<DustRecordResult, string> = {
   MANUAL_CLOSED: "这笔粉尘由管理员人工结案，没有入账。",
 };
 
-/** 粉尘金额按返回原样保留完整精度（对 DESIGN-CORE 红线 3、03 ST-02 / 05 TX-20 同列同位数的有意例外，不补零对齐：每行都小于 0.01，需原值核对链上浏览器）；0 写「0」。 */
+/** 粉尘金额按返回原样保留完整精度（对 DESIGN-CORE 红线 3、03 ST-02 / 05 TX-20 同列同位数的有意例外，不补零对齐：金额多为极小值，人工结案的旧记录也可能超过 0.01，都要按原值核对链上浏览器）；0 写「0」。 */
 export function formatDustAmount(rawAmount: string): string {
   const trimmed = rawAmount.trim();
   if (!trimmed) return "—";
