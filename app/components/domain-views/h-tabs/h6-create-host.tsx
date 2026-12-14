@@ -10,7 +10,7 @@ import {
 import { isH6ProposalId } from "@/lib/admin/a2-policy";
 import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-messages";
 import { createH6Batch } from "@/lib/admin/h-client";
-import { H6_OPERATION_CODE, H6InvalidResponseError, type H6CreateRequest } from "@/lib/admin/h6-contract";
+import { H6_OPERATION_CODE, H6InvalidResponseError, type H6Batch, type H6CreateRequest } from "@/lib/admin/h6-contract";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "@/lib/admin/outcome-classification";
 import {
@@ -60,7 +60,9 @@ function isCreateRejection(error: unknown): error is GrowthError {
   if (!(error instanceof Error)) return false;
   const { status, apiCode, apiMessage, bodyUnreadable, unknownOutcome } = error as GrowthError;
   return typeof status === "number" && isDeterministicRejection(status, apiCode)
-    && !bodyUnreadable && !unknownOutcome && typeof apiCode === "number" && apiCode < 500
+    // 兼容 2xx 包业务拒绝。HTTP 错误与正文不一致、任一层超时都不能证明未建批。
+    && !bodyUnreadable && !unknownOutcome && typeof apiCode === "number" && Number.isInteger(apiCode)
+    && apiCode >= 400 && apiCode < 500 && apiCode !== 408 && (status < 300 || status === apiCode)
     && !isIdempotencyOutcomeOpen(apiMessage) && apiMessage !== "OPERATION_RESULT_UNKNOWN";
 }
 
@@ -107,7 +109,7 @@ export function H6CreateHost({
         const receipt = await createH6Batch(body, commandKey);
         if (!isH6ProposalId(receipt.proposalId)) throw new H6InvalidResponseError();
         pending.forget(H6_OPERATION_CODE, commandKey);
-        setBanner({ kind: "submitted", ...receipt });
+        setBanner({ kind: "submitted", ...receipt, batchState: "PENDING" });
         setRefreshToken(value => value + 1);
       } catch (cause) {
         if (isCreateRejection(cause)) {
@@ -161,7 +163,11 @@ export function H6CreateHost({
         });
         setRefreshToken(value => value + 1);
       } catch (error) {
-        setBanner({ ...original, queryError: displayAdminReadError(error) });
+        const forbidden = error instanceof Error && "status" in error && error.status === 403;
+        setBanner({ ...original, queryError: forbidden
+          ? ADMIN_ERROR_MESSAGES.A2_PROPOSAL_READ_FORBIDDEN
+          : displayAdminReadError(error) });
+        if (forbidden) announcePermissionDenied({ silent: true });
       }
     },
     [],
@@ -188,6 +194,14 @@ export function H6CreateHost({
     },
     [release],
   );
+
+  const handleBatchesLoaded = useCallback((items: readonly H6Batch[]) => {
+    setBanner(current => {
+      if (current?.kind !== "submitted" && current?.kind !== "unknown-found") return current;
+      const batch = items.find(item => item.batchId === current.batchId && item.proposalId === current.proposalId);
+      return batch && batch.state !== current.batchState ? { ...current, batchState: batch.state } : current;
+    });
+  }, []);
 
   const highlightedBatchId =
     hooks?.selectedBatchId
@@ -218,7 +232,8 @@ export function H6CreateHost({
     createPendingReason,
     topNotice,
     selectedBatchId: highlightedBatchId,
-    refreshToken: (hooks?.refreshToken ?? 0) + refreshToken,
+    batchRefreshToken: refreshToken,
+    onBatchesLoaded: handleBatchesLoaded,
   };
 
   return (

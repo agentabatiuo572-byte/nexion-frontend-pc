@@ -25,6 +25,9 @@ export interface H6ListHooks {
   topNotice?: ReactNode;
   /** 待接线：写操作完成后递增以触发当前页签静默重新读取。 */
   refreshToken?: number;
+  /** 建批成功或查回时，即使在领取记录页签也要重读批次和四格。 */
+  batchRefreshToken?: number;
+  onBatchesLoaded?: (items: readonly H6Batch[]) => void;
 }
 
 export const H6_PAGE_SIZES = [10, 20, 50] as const;
