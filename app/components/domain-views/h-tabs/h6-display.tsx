@@ -1,0 +1,216 @@
+"use client";
+
+import type { ReactNode } from "react";
+import type { StateTone } from "@/app/components/rd";
+import type { H6Batch, H6BatchState, H6Claim, H6Group, H6Rewards } from "@/lib/admin/h6-contract";
+import { fmtNum } from "@/lib/format";
+import { listAmounts } from "./h-list-colors";
+
+/** 下游子模块（新建批次抽屉、批次详情与码抽屉、重试/导出/作废确认弹窗、建批未知恢复条）接线契约。 */
+export interface H6ListHooks {
+  /** 待接线：打开「新建批次」抽屉；提交成功后由外层递增 refreshToken 或回调刷新。 */
+  onOpenCreate?: () => void;
+  /** 待接线：打开批次详情与码列表抽屉（传入当前批次与当前页批次列表，供抽屉「上一批/下一批」导航）。 */
+  onOpenDetail?: (batch: H6Batch, pageItems: readonly H6Batch[]) => void;
+  /** 待接线：详情抽屉当前打开的批次号，用于保持列表选中行高亮（PG-63）。 */
+  selectedBatchId?: string | null;
+  /** 待接线：打开「重试生成」理由确认弹窗。 */
+  onRetryBatch?: (batch: H6Batch) => void;
+  /** 待接线：打开「导出码（CSV）」理由确认弹窗。 */
+  onExportBatch?: (batch: H6Batch) => void;
+  /** 待接线：打开「整批作废」危险确认弹窗。 */
+  onVoidBatch?: (batch: H6Batch) => void;
+  /** 待接线：新建批次提交结果未知时锁住「新建批次」按钮的原因（OP-91）。 */
+  createPendingReason?: string | null;
+  /** 待接线：页头下方提示条插槽（建批结果未知恢复条、已提交/已作废提示条，统一用 Notice variant="bordered"）。 */
+  topNotice?: ReactNode;
+  /** 待接线：写操作完成后递增以触发当前页签静默重新读取。 */
+  refreshToken?: number;
+}
+
+export const H6_PAGE_SIZES = [10, 20, 50] as const;
+
+export const H6_GROUP_LABEL: Record<H6Group, string> = {
+  PENDING: "等批准或生成中",
+  FAILED: "生成失败",
+  ACTIVE: "可领取",
+  ENDED: "已结束",
+};
+
+export const H6_STATE_META: Record<H6BatchState, { label: string; tone: StateTone }> = {
+  PENDING: { label: "待审批", tone: "warn" },
+  APPROVED: { label: "已批准", tone: "progress" },
+  GENERATING: { label: "生成中", tone: "progress" },
+  FAILED: { label: "生成失败", tone: "danger" },
+  ACTIVE: { label: "可领取", tone: "ok" },
+  EXPIRED: { label: "已过期", tone: "done" },
+  VOIDED: { label: "已作废", tone: "done" },
+  REJECTED: { label: "已驳回", tone: "done" },
+  WITHDRAWN: { label: "已撤回", tone: "done" },
+};
+
+export const H6_STATE_FILTER_GROUPS = [
+  {
+    label: "等批准或生成中",
+    options: [
+      { value: "PENDING", label: "待审批" },
+      { value: "APPROVED", label: "已批准" },
+      { value: "GENERATING", label: "生成中" },
+    ],
+  },
+  {
+    label: "异常",
+    options: [{ value: "FAILED", label: "生成失败" }],
+  },
+  {
+    label: "可领取",
+    options: [{ value: "ACTIVE", label: "可领取" }],
+  },
+  {
+    label: "已结束",
+    options: [
+      { value: "EXPIRED", label: "已过期" },
+      { value: "VOIDED", label: "已作废" },
+      { value: "REJECTED", label: "已驳回" },
+      { value: "WITHDRAWN", label: "已撤回" },
+    ],
+  },
+] as const;
+
+/** 规范化数字金额显示（去掉后端小数末尾多余的 0，保留千分位）。 */
+export function formatH6Decimal(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
+  const [wholeRaw, fracRaw = ""] = trimmed.split(".");
+  const whole = wholeRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const frac = fracRaw.replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+/** 批次表「每张内容」双行拆分：首行放 USDT/UVT（若无则放转盘票或试用设备），次行放其余项。 */
+export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?: string; plain: string } {
+  const moneyParts: string[] = [];
+  if (rewards.usdt) moneyParts.push(`${formatH6Decimal(rewards.usdt)} USDT`);
+  if (rewards.uvt) moneyParts.push(`${formatH6Decimal(rewards.uvt)} UVT`);
+
+  const extraParts: string[] = [];
+  if (rewards.tickets !== null) extraParts.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
+  if (rewards.productNo !== null && rewards.trialDays !== null) {
+    // 后端批次 DTO 当前仅返回 productNo（无商品名称），先以商品编号展示。
+    extraParts.push(`试用 ${rewards.productNo} · ${fmtNum(rewards.trialDays)} 天`);
+  }
+
+  if (moneyParts.length > 0) {
+    const mainText = moneyParts.join(" + ");
+    const subText = extraParts.length > 0 ? extraParts.join(" · ") : undefined;
+    return {
+      main: <span className="h6-main-strong">{listAmounts(mainText, false)}</span>,
+      sub: subText,
+      plain: subText ? `${mainText} + ${subText}` : mainText,
+    };
+  }
+
+  const [first, ...rest] = extraParts;
+  const mainText = first ?? "—";
+  const subText = rest.length > 0 ? rest.join(" · ") : undefined;
+  return {
+    main: <span className="h6-main-strong">{mainText}</span>,
+    sub: subText,
+    plain: subText ? `${mainText} · ${subText}` : mainText,
+  };
+}
+
+/** 领取记录表「整组内容」单行摘要。 */
+export function formatClaimRewards(rewards: H6Rewards): string {
+  const parts: string[] = [];
+  if (rewards.usdt) parts.push(`${formatH6Decimal(rewards.usdt)} USDT`);
+  if (rewards.uvt) parts.push(`${formatH6Decimal(rewards.uvt)} UVT`);
+  if (rewards.tickets !== null) parts.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
+  if (rewards.productNo !== null && rewards.trialDays !== null) {
+    parts.push(`试用设备 ${rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
+  }
+  return parts.length > 0 ? parts.join(" + ") : "—";
+}
+
+/** 提交与批准次行文字。 */
+export function formatBatchActors(batch: H6Batch): string {
+  const maker = batch.maker ?? `管理员 #${batch.makerId}`;
+  if (batch.state === "REJECTED") {
+    if (batch.checker) return `提交 ${maker} · 驳回 ${batch.checker}`;
+    if (batch.checkerId) return `提交 ${maker} · 驳回 #${batch.checkerId}`;
+    return `提交 ${maker} · 未批准`;
+  }
+  if (batch.state === "PENDING" || batch.state === "WITHDRAWN") {
+    return `提交 ${maker} · 未批准`;
+  }
+  if (batch.checker) return `提交 ${maker} · 批准 ${batch.checker}`;
+  if (batch.checkerId) return `提交 ${maker} · 批准 #${batch.checkerId}`;
+  return `提交 ${maker} · 未批准`;
+}
+
+/** 批次是否已进入生成（用于判断已领/未领/已作废/已过期列是否显示数字还是「—」）。 */
+export function batchHasGeneratedCodes(batch: H6Batch): boolean {
+  if (batch.generated > 0) return true;
+  return batch.state === "ACTIVE" || batch.state === "EXPIRED";
+}
+
+/** 审批自动检查结果的简洁中文说明（仅在需要提醒时展示在状态下方）。 */
+export function formatCheckResultNote(batch: H6Batch): string | null {
+  if (batch.state === "PENDING" && batch.checkResult === "GIFT_CODE_COVERAGE_UNAVAILABLE") {
+    return "覆盖率读不出，仍待审";
+  }
+  if (batch.state === "REJECTED") {
+    if (batch.checkResult === "GIFT_CODE_PRODUCT_UNAVAILABLE") return "试用商品不可选，自动驳回";
+    if (batch.checkResult === "GIFT_CODE_OUT_OF_STOCK") return "试用库存不足，自动驳回";
+    if (batch.checkResult === "GIFT_CODE_COVERAGE_BELOW_REDLINE") return "覆盖率不足，自动驳回";
+  }
+  return null;
+}
+
+/** 拆分后端打码串（XXXX****************YYYY）为前 4 位 + 分组圆点 + 后 4 位。 */
+export function MaskedGiftCode({ code }: { code: string }) {
+  const head = code.slice(0, 4);
+  const tail = code.slice(-4);
+  return (
+    <span className="h6-mask" aria-label={code}>
+      <span>{head}</span>
+      <span className="h6-mask-dots" aria-hidden="true">•••• •••• •••• ••••</span>
+      <span>{tail}</span>
+    </span>
+  );
+}
+
+/** 领取记录中的试用设备当前状态映射。 */
+export function formatClaimDeviceState(claim: Pick<H6Claim, "deviceState" | "endReason">): string {
+  if (claim.deviceState === "ACTIVE") return "试用中";
+  if (claim.deviceState === "ENDED") {
+    const raw = claim.endReason?.trim() ?? "";
+    if (!raw) return "已结束";
+    const upper = raw.toUpperCase();
+    if (upper === "EXPIRED" || upper === "AUTO_EXPIRED" || upper === "MATURED" || raw === "到期收回" || raw === "已到期收回") {
+      return "已到期收回";
+    }
+    if (upper === "USER_STOPPED" || upper === "STOPPED" || upper === "EARLY_STOPPED" || upper === "USER_ENDED" || raw === "用户提前停用") {
+      return "用户提前停用";
+    }
+    return raw;
+  }
+  return "—";
+}
+
+/**
+ * 跳转 A2「操作记录与审批」待审批队列。
+ * 待接线：待 A2 侧合入 H6 提案深链定位（ticket / returnTo 参数）后，可自动高亮对应审批单并展示「← 返回礼品码」。
+ */
+export function h6A2Href(batch: Pick<H6Batch, "proposalId" | "batchId">, returnTo?: string): string {
+  const params = new URLSearchParams({
+    tab: "pending",
+    domain: "H",
+    ticket: batch.proposalId,
+    object: batch.batchId,
+  });
+  if (returnTo && returnTo.startsWith("/growth/gift-codes")) {
+    params.set("returnTo", returnTo);
+  }
+  return `/platform/audit?${params.toString()}`;
+}
