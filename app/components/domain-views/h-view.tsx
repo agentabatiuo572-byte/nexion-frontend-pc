@@ -22,7 +22,7 @@ import H2Trial from "./h-tabs/h2-trial";
 import H3QuestTasks from "./h-tabs/h3-quest-tasks";
 import H4LegacyCenter from "./h-tabs/h4-legacy-center";
 import H5DailyMilestones from "./h-tabs/h5-daily-milestones";
-import H6GiftCodes from "./h-tabs/h6-gift-codes";
+import { H6GiftCodesWorkspace } from "./h-tabs/h6-detail-controller";
 import H7VoucherConfig from "./h-tabs/h7-voucher-config";
 import H8ReferralRewards from "./h-tabs/h8-referral-rewards";
 import H9PublicStats from "./h-tabs/h9-public-stats";
@@ -75,7 +75,7 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
       {tab === "H3" && <H3QuestTasks ctx={ctx} />}
       {tab === "H4" && <H4Promotions ctx={ctx} legacy={(section, go) => <H4LegacyCenter ctx={ctx} section={section} onSection={go} />} />}
       {tab === "H5" && <H5DailyMilestones ctx={ctx} />}
-      {tab === "H6" && <H6GiftCodes ctx={{
+      {tab === "H6" && <H6GiftCodesWorkspace ctx={{
         access: h6Access(giftSession),
         toast: ctx.toast,
         openActionConfirm: ctx.openActionConfirm,
