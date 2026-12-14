@@ -8,7 +8,7 @@ import {
   CHANGE_LABELS, CHANGE_UNAVAILABLE, changeAfter, changeBefore, changeSummary, derivedBaseRateShown, e1CreateClassification, e1CreateReviewAfter, e1CreateSnapshot,
   F5_STATE_FROM, F5_STATE_NAME, F_BATCH_DIGEST, F_CONFIG_CODES, f1VoucherReverse, fBatchLabel, fBatchLogItems, fBatchPages, fBatchTicket, fundTicket,
   G_PARAM_ACTION, g3PolicyExecutionTiming, gParamText, h3ConfigName, h3MissionView,
-  H6_COVERAGE_UNAVAILABLE_CODE, H6_COVERAGE_UNAVAILABLE_TEXT, h6AutoRejectReason, h6BatchOutcome, h6CheckReasonText, h6ContentSummary, h6HistorySubtitle, h6PerUserText, h6TotalText, h6ValidDaysText, h6ValuationRows,
+  H6_COVERAGE_UNAVAILABLE_CODE, H6_COVERAGE_UNAVAILABLE_TEXT, h6AutoRejectReason, h6BatchOutcome, h6CheckReasonText, h6ContentParts, h6ContentSummary, h6HistorySubtitle, h6PerUserText, h6TotalText, h6ValidDaysText, h6ValuationRows,
   isG3Policy, isGParamTicket, isH6BatchTicket, isRecord,
   isActivePendingApproval, isRetiredExportApproval, isRoleGrantsTicket, isRowList, isV8PromotionAction, isV8PromotionTicket, j1GateName, k1Amount, k1Source, k1TicketView,
   kindNames, objectText, parseReview, REWARD_RANGE_OP, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, shortensH8RewardDelay, userCode, valueText,
@@ -782,8 +782,8 @@ function approvalTiming(w: A2OperationRow) {
   if (isH6BatchTicket(w)) {
     return {
       tag: "复检通过后开始生成",
-      impact: "批准时按当时资金叠加本批再算一次，低于红线自动驳回、读不出资金留在待审。",
-      drawer: "点「批准」后系统按当时资金叠加本批再算一次，低于红线自动驳回、读不出资金留在待审；点「驳回」原操作不执行。",
+      impact: "批准时复检：资金叠加本批低于红线、试用商品不可选或库存为 0 时自动驳回；资金读不出留在待审。",
+      drawer: "点「批准」后系统复检资金和试用商品库存：低于红线、商品不可选或库存为 0 时自动驳回；资金读不出留在待审；点「驳回」原操作不执行。",
     };
   }
   if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) {
@@ -1348,7 +1348,7 @@ export function A2ChangeReview({ before, after, omit = [], operationCode, amount
 
 /**
  * H6 礼品码批次审批单的详情与处理历史内容区：
- * - pending（待审批抽屉）：只显示提交时估值（不画批准时列），字段缺失写「—」，不合成总价值，不显示原码。
+ * - pending（待审批抽屉）：只显示提交时估值（不画批准时列），字段缺失写「—」。
  * - history（处理过程抽屉）：批次内容与估值表平级展示（避免三层卡片嵌套），未批准写「未批准」，重算有变化标出。
  */
 function A2H6BatchReview({ batch, mode, status, submitReason }: {
@@ -1358,6 +1358,7 @@ function A2H6BatchReview({ batch, mode, status, submitReason }: {
   submitReason?: string;
 }) {
   const rows = h6ValuationRows(batch);
+  const hasExcludedRewards = rows.some((row) => row.key === "uvt" || row.key === "tickets");
   if (mode === "pending") {
     if (!batch) {
       return <Notice tone="warn">这张审批单的批次快照未加载，字段显示为「—」；请刷新后再核对。</Notice>;
@@ -1375,20 +1376,18 @@ function A2H6BatchReview({ batch, mode, status, submitReason }: {
             </Fact>
           ))}
         </Facts>
-        <p className="rd-note">计入兑付覆盖率 =（每张直发 USDT + 每张试用设备预估收益）× 张数；UVT 和转盘票分项列出，不计入。不合成总价值，不显示原码。</p>
+        <p className="rd-note">
+          {hasExcludedRewards
+            ? "计入兑付覆盖率 =（每张直发 USDT + 每张试用设备预估收益）× 张数；UVT 和转盘票分项列出，不计入兑付覆盖率。"
+            : "计入兑付覆盖率 =（每张直发 USDT + 每张试用设备预估收益）× 张数。"}
+        </p>
       </section>
     );
   }
-  const autoReason = status === "rejected" ? h6AutoRejectReason(batch?.checkResult) : undefined;
   const anyChanged = rows.some((row) => row.changed);
   const hasChecked = Boolean(batch?.checkedValue);
   return (
     <>
-      {autoReason && (
-        <Notice tone="warn" title="批准时复检未通过，系统已自动驳回">
-          原因：{autoReason}。这一批不生效，不会生成码。
-        </Notice>
-      )}
       {!batch ? (
         <Notice tone="warn">这张审批单的批次快照未加载，字段显示为「—」；请到「礼品码」页核对。</Notice>
       ) : (
@@ -1439,10 +1438,119 @@ function A2H6BatchReview({ batch, mode, status, submitReason }: {
                 })}
               </tbody>
             </Table>
-            <p className="rd-note">UVT 和转盘票分项列出，不计入兑付覆盖率。不合成总价值，不显示原码。</p>
+            {hasExcludedRewards && <p className="rd-note">UVT 和转盘票分项列出，不计入兑付覆盖率。</p>}
           </section>
         </>
       )}
+    </>
+  );
+}
+
+/**
+ * H6 礼品码批次批准确认框事实区（对齐 H6 发起审批原型 submit-light-1554）：
+ * - 读不出仍待审的单在第一行放注意事实「上次复检 · 读不出，仍待审」；
+ * - 逐行列出每张内容、张数、每位用户最多领、有效天数、分项估值（缺项不列）与计入兑付覆盖率（最后一行加粗领头），数字右对齐、单位弱化；
+ * - 批次、发起理由、审批单号排在后面。
+ */
+function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
+  ticket: A2OperationRow;
+  batch?: A2H6Batch;
+  roleLabelText: string;
+}) {
+  const unreadable = batch?.checkResult === H6_COVERAGE_UNAVAILABLE_CODE;
+  const rows = h6ValuationRows(batch);
+  const valueRows = rows.filter((row) => !row.isCoverage);
+  const coverageRow = rows.find((row) => row.isCoverage);
+  const hasExcludedRewards = rows.some((row) => row.key === "uvt" || row.key === "tickets");
+  const contentParts = h6ContentParts(batch);
+  const coverageVal = coverageRow?.submitted;
+  const coverageZero = typeof coverageVal === "string" && /^0(\.0+)?$/.test(coverageVal.trim());
+  const coverageLead = coverageVal !== undefined && !coverageZero && /\d/.test(coverageVal);
+  const rowStyle = (first = false, last = false) => ({
+    gridTemplateColumns: "auto minmax(0, 1fr)",
+    alignItems: "baseline",
+    paddingTop: first ? 0 : "var(--rd-space-2)",
+    paddingBottom: last ? 0 : "var(--rd-space-2)",
+    borderBottom: last ? undefined : "1px solid var(--rd-line)",
+  });
+  const dtStyle = { whiteSpace: "nowrap" as const };
+  const ddNumStyle = { textAlign: "right" as const, fontVariantNumeric: "tabular-nums" as const };
+  return (
+    <>
+      {unreadable && (
+        <div style={{ paddingBottom: "var(--rd-space-3)", marginBottom: "var(--rd-space-2)", borderBottom: "1px solid var(--rd-line)" }}>
+          <Facts>
+            <Fact k="上次复检" tone="warn">
+              读不出，仍待审
+              <span className="a2-fact-by">批准时兑付覆盖率暂时读不出；这次批准会再查一次</span>
+            </Fact>
+          </Facts>
+        </div>
+      )}
+      <dl style={{ display: "grid", margin: 0 }}>
+        <div className="rd-fact" data-empty={contentParts.length === 0 ? "" : undefined} style={rowStyle(true)}>
+          <dt style={dtStyle}>每张内容</dt>
+          <dd style={{ textAlign: "right" }}>
+            {contentParts.length > 0 ? contentParts.map((part, index) => (
+              <Fragment key={index}>
+                {index > 0 && " + "}
+                <span style={{ display: "inline-block" }}>{part}</span>
+              </Fragment>
+            )) : "—"}
+          </dd>
+        </div>
+        <div className="rd-fact" data-empty={batch?.total === undefined ? "" : undefined} style={rowStyle()}>
+          <dt style={dtStyle}>张数</dt>
+          <dd style={ddNumStyle}>
+            {batch?.total !== undefined ? <>{batch.total.toLocaleString("en-US")}<span className="rd-fact-unit">{" "}张</span></> : "—"}
+          </dd>
+        </div>
+        <div className="rd-fact" data-empty={!batch || batch.perUser === undefined ? "" : undefined} style={rowStyle()}>
+          <dt style={dtStyle}>每位用户最多领</dt>
+          <dd style={ddNumStyle}>
+            {!batch || batch.perUser === undefined ? "—"
+              : batch.perUser === null ? "不限"
+                : <>{batch.perUser.toLocaleString("en-US")}<span className="rd-fact-unit">{" "}张</span></>}
+          </dd>
+        </div>
+        <div className="rd-fact" data-empty={batch?.validDays === undefined ? "" : undefined} style={rowStyle()}>
+          <dt style={dtStyle}>有效天数</dt>
+          <dd style={ddNumStyle}>
+            {batch?.validDays !== undefined ? <>{batch.validDays.toLocaleString("en-US")}<span className="rd-fact-unit">{" "}天，整批生成完起算</span></> : "—"}
+          </dd>
+        </div>
+        {valueRows.map((row) => (
+          <div key={row.key} className="rd-fact" data-empty={row.submitted === undefined ? "" : undefined} style={rowStyle()}>
+            <dt style={dtStyle}><AutoGloss>{row.label}</AutoGloss></dt>
+            <dd style={ddNumStyle}>
+              {row.submitted !== undefined ? (
+                <>
+                  {row.submitted}
+                  <span className="rd-fact-unit">{" "}{row.unit}</span>
+                  {row.dailyNote && <span className="a2-fact-by">{row.dailyNote}</span>}
+                </>
+              ) : "—"}
+            </dd>
+          </div>
+        ))}
+        <div className="rd-fact" data-lead={coverageLead ? "" : undefined} data-tone={coverageLead ? "role-1" : undefined}
+          data-empty={coverageVal === undefined || coverageZero ? "" : undefined} style={rowStyle(false, true)}>
+          <dt style={{ ...dtStyle, display: "inline-flex", alignItems: "center", gap: "var(--rd-space-1)", color: "var(--rd-text-2)", fontWeight: "var(--rd-weight-semibold)" }}>
+            <span><AutoGloss>计入兑付覆盖率（提交时）</AutoGloss></span>
+            {hasExcludedRewards && <Explain label="计入兑付覆盖率的说明" content="UVT 和转盘票分项列出，不计入兑付覆盖率。" />}
+          </dt>
+          <dd style={ddNumStyle}>
+            {coverageVal !== undefined ? <>{coverageVal}<span className="rd-fact-unit">{" "}USDT</span></> : "—"}
+          </dd>
+        </div>
+      </dl>
+      <div style={{ marginTop: "var(--rd-space-3)", paddingTop: "var(--rd-space-3)", borderTop: "1px solid var(--rd-line)" }}>
+        <Facts>
+          <Fact k="批次"><span data-mono className="a2-code">{batch?.batchId ?? (ticket.obj || "—")}</span></Fact>
+          <Fact k="发起理由">{keepCodes(ticket.reason)}<span className="a2-fact-by">{`${ticket.operator}（${roleLabelText}）发起`}</span></Fact>
+          <Fact k="审批单"><span data-mono>{ticket.id}</span></Fact>
+        </Facts>
+      </div>
     </>
   );
 }
@@ -2812,30 +2920,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         ? { ...current, blockedReason, buttonDisabledReason } : current);
     }) ?? k1Spec ?? bootSpec;
     const h6Batch = isH6BatchTicket(w) ? w.giftCodeBatch : undefined;
-    const h6CoverageText = h6Batch?.submittedValue?.coverageIncrementUsdt !== undefined
-      ? amountDisplay(h6Batch.submittedValue.coverageIncrementUsdt) : undefined;
-    const h6ValuationBreakdown = (() => {
-      if (!h6Batch) return "—";
-      const rows = h6ValuationRows(h6Batch).filter((row) => !row.isCoverage);
-      const formatRow = (row: (typeof rows)[number]) => {
-        const val = row.submitted !== undefined ? `${row.submitted} ${row.unit}` : "—";
-        return `${row.label} ${val}${row.dailyNote ? `（${row.dailyNote}）` : ""}`;
-      };
-      const covered = rows.filter((row) => row.key === "directUsdt" || row.key === "deviceEstimateUsdt").map(formatRow);
-      const excluded = rows.filter((row) => row.key === "uvt" || row.key === "tickets").map(formatRow);
-      if (covered.length === 0 && excluded.length === 0) return "—";
-      if (covered.length > 0 && excluded.length > 0) {
-        return <>{covered.join(" · ")}<span className="a2-fact-by">{`不计入覆盖率：${excluded.join(" · ")}`}</span></>;
-      }
-      return covered.length > 0 ? covered.join(" · ") : `不计入覆盖率：${excluded.join(" · ")}`;
-    })();
     const request: A4ActionConfirmReq = {
       briefKind,
       title: "批准审批单",
       action: <>确认执行 · {w.id}({name})</>,
       effect: <>{subject(name)}<StatusTag tone={e1CreateUnlisted ? "neutral" : "progress"} filled>{timing.tag}</StatusTag>{(isRefund || fund?.irreversible) && <IrreversibleTag />}</>,
       detail: isH6BatchTicket(w)
-        ? <>批准前不生成码，也不占试用商品库存。{approvalCoverageCopy(w)}谁能批准：{approvalExecutorLabel(w)}。</>
+        ? <>批准前不生成码，也不占试用商品库存。谁能批准：{approvalExecutorLabel(w)}。</>
         : fund ? <>{fund.detail}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}</> : sponsorSnapshot
         // 修改邀请人：本人和团队成员的人数、批准时哪些变化照常改、哪些会驳回（B166），是补充说明，收在执行摘要里。
         ? <><SponsorCountNote preview={sponsorSnapshot.preview} approval />{timing.note}{`谁能批准：${approvalExecutorLabel(w)}。`}{decisionRule(w).backendChecks && backendChecksText("批准时", "。")}</> : j4
@@ -2844,17 +2935,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       completionCopy: fund?.completion,
       // 派奖、结算：这一次的结果放在关键信息层（和发起人那边同一块），审批单信息放在后面。
       facts: isH6BatchTicket(w)
-        ? <Facts>
-          {h6CoverageText !== undefined
-            ? <Fact k="计入兑付覆盖率（提交时）" lead tone="role-1" unit="USDT">{h6CoverageText}</Fact>
-            : <Fact k="计入兑付覆盖率（提交时）">—</Fact>}
-          <Fact k="估值分项（提交时）">{h6ValuationBreakdown}</Fact>
-          <Fact k="批次"><span data-mono className="a2-code">{h6Batch?.batchId ?? (w.obj || "—")}</span>{` · ${h6TotalText(h6Batch)}`}</Fact>
-          <Fact k="每张内容">{h6ContentSummary(h6Batch)}</Fact>
-          <Fact k="有效与限领">{`${h6Batch?.validDays !== undefined ? `${h6ValidDaysText(h6Batch)}（整批生成完起算）` : "—"} · 每位用户最多领 ${h6PerUserText(h6Batch)}`}</Fact>
-          <Fact k="发起理由">{keepCodes(w.reason)}<span className="a2-fact-by">{`${w.operator}（${roleText(w.operatorRole)}）发起`}</span></Fact>
-          <Fact k="审批单"><span data-mono>{w.id}</span></Fact>
-        </Facts>
+        ? <A2H6ApproveFacts ticket={w} batch={h6Batch} roleLabelText={roleText(w.operatorRole)} />
         : sponsorSnapshot
         ? <Facts>
           <SponsorApprovalRows snapshot={sponsorSnapshot} object={objectNode(w)} />
@@ -2862,15 +2943,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           <Fact k="审批单"><span data-mono>{w.id}</span></Fact>
         </Facts>
         : fund?.lead ?? ticketFacts(w, "approve", fund?.facts),
-      content: isH6BatchTicket(w) ? (
-        !h6Batch
-          ? <Notice tone="warn">这张审批单的批次快照未加载，估值显示为「—」；请刷新后再核对。</Notice>
-          : <p className="rd-note a2-confirm-note">
-            {h6Batch.productNo
-              ? "批准时还会复检试用商品和库存，不可选或库存为 0 时自动驳回；不合成总价值，不显示原码。"
-              : "批准前不生成码，不合成总价值，不显示原码。"}
-          </p>
-      )
+      content: isH6BatchTicket(w)
+        ? (!h6Batch ? <Notice tone="warn">这张审批单的批次快照未加载，估值显示为「—」；请刷新后再核对。</Notice> : undefined)
         : fund?.lead ? <div className="rd-confirm-facts">{ticketFacts(w, "approve")}</div> : fund?.facts && !fund.review ? fund.extra ?? undefined : (
         <div className="rd-stack">
           {fund?.extra}
@@ -2889,7 +2963,10 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         </div>
       ),
       statedBrief: isH6BatchTicket(w)
-        ? { impact: "批准时按当时资金叠加本批再算一次，低于红线自动驳回、读不出资金留在待审，不承诺结果。", check: "核对张数、每张内容、提交时估值和发起理由，理由写清依据或工单号。" }
+        ? {
+          impact: "批准时复检：资金叠加本批低于红线、试用商品不可选或库存为 0 时自动驳回；资金读不出留在待审。",
+          check: "核对张数、每张内容、提交时估值和发起理由，理由写清依据或工单号。",
+        }
         : fund ? { impact: fund.impact, check: fund.check } : { impact: shownImpact, check },
       amplifies,
       // 有覆盖率时事实区写「兑付覆盖率 X，红线 Y」，多付钱和检查时点进问号；读不到时橙黄写出来，不是一句白字（必须改 12）。
@@ -3418,9 +3495,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       return (
         <span className="rd-row-actions">
           {pendingTicketIds.has(w.id) && <StatusTag tone="warn" explain={PENDING_LOCK}>结果未知</StatusTag>}
-          {unreadable
-            ? <StatusTag tone="warn" icon={CloudOff}>读不出，仍待审</StatusTag>
-            : <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag>}
+          {w.h6ReviewIncomplete
+            ? <StatusTag tone="warn">暂不能批准</StatusTag>
+            : unreadable
+              ? <StatusTag tone="warn" icon={CloudOff}>读不出，仍待审</StatusTag>
+              : <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag>}
         </span>
       );
     }
@@ -3524,11 +3603,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                         sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
                       <Td><Cell main={w.operator} sub={`${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`} /></Td>
                       {/* 上次被挡下的原因常显；时间在悬停提示里，完整时间在详情（ST-04、TX-25）。 */}
-                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : h6Unreadable ? `上次复检：${H6_COVERAGE_UNAVAILABLE_TEXT}`
-                        : h6Incomplete ? "批次快照不完整，暂不能批准"
+                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : h6Incomplete ? "批次快照不完整，请刷新；仍这样联系值班"
+                        : h6Unreadable ? `上次复检：${H6_COVERAGE_UNAVAILABLE_TEXT}`
                         : (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
                           : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined)}
-                        title={quotaConflict ?? (h6Unreadable ? "上次批准复检时兑付覆盖率暂时读不出，审批单留在待审批，读到后可再次批准。"
+                        title={quotaConflict ?? (h6Incomplete ? "批次快照不完整，请刷新；仍这样联系值班"
+                          : h6Unreadable ? "上次批准复检时兑付覆盖率暂时读不出，审批单留在待审批，读到后可再次批准。"
                           : w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
                             : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined)} /></Td>
                       {showActions && <Td sticky="end" fit><span className="rd-row-actions">{rowActions(w)}</span></Td>}
@@ -3756,8 +3836,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const shownH6 = shown && isH6BatchTicket(shown) ? shown : undefined;
   const shownH6Batch = shownH6?.giftCodeBatch;
   const canOpenH6 = reach("/growth/gift-codes", "growth_h6_gift_read");
-  const h6BackLink = (batchId?: string) => batchId && canOpenH6
-    ? <Link className="rd-link" href={`/growth/gift-codes?batchId=${encodeURIComponent(batchId)}`} prefetch={false}>返回礼品码</Link>
+  const h6BatchLink = (batchId?: string) => batchId && canOpenH6
+    ? <Link className="rd-link" href={`/growth/gift-codes?batchId=${encodeURIComponent(batchId)}`} prefetch={false}>在礼品码查看</Link>
     : null;
   const shownA1Impact = shown ? a1StatusImpact(shown) : undefined;
   const shownTitle = shown ? approvalTitleParts(shown) : undefined;
@@ -3772,7 +3852,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       : shownQueue?.sub?.startsWith("原 ") && shownQueue.sub !== "原 见详情" ? { label: "改动", value: shownQueue.main, reason: shownQueue.sub } : undefined;
   const judgment: JudgmentRow[] = shown ? shownH6 ? [
     { label: "要做什么", value: approvalActionName(shownH6) },
-    { label: "批次号", value: <><span data-mono className="a2-code">{shownH6Batch?.batchId ?? (shownH6.obj || "—")}</span>{h6BackLink(shownH6Batch?.batchId ?? (shownH6.obj || undefined)) && <>{" · "}{h6BackLink(shownH6Batch?.batchId ?? (shownH6.obj || undefined))}</>}</> },
+    { label: "批次号", value: <><span data-mono className="a2-code">{shownH6Batch?.batchId ?? (shownH6.obj || "—")}</span>{h6BatchLink(shownH6Batch?.batchId ?? (shownH6.obj || undefined)) && <>{" · "}{h6BatchLink(shownH6Batch?.batchId ?? (shownH6.obj || undefined))}</>}</> },
     { label: "发多少张", value: h6TotalText(shownH6Batch) },
     { label: "每张内容", value: h6ContentSummary(shownH6Batch) },
     { label: "有效期", value: h6ValidDaysText(shownH6Batch), reason: shownH6Batch?.validDays !== undefined ? "整批生成完时起算，批准前不生成码" : undefined },
@@ -3911,11 +3991,23 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const historyH6Ticket = historyH6 ? records?.operationQueue.find(w => w.id === historyH6.id && isH6BatchTicket(w)) : undefined;
   const historyH6Batch = historyH6 ? (historyH6.giftCodeBatch ?? historyH6Ticket?.giftCodeBatch) : undefined;
   const historyH6Outcome = historyH6 ? h6BatchOutcome(historyH6Batch, historyH6.st) : undefined;
+  const historyH6AutoRejected = Boolean(historyH6 && historyH6.st === "rejected" && (
+    h6AutoRejectReason(historyH6Batch?.checkResult)
+    || /复核失败[:：]\s*GIFT_CODE_[A-Z_]+/.test(shownHistory?.note ?? "")
+  ));
+  const historyH6AutoRejectReason = historyH6AutoRejected && shownHistory
+    ? shownHistory.note
+      .replace(/^原因[:：]\s*/, "")
+      .replace(/\s*·\s*复核失败[:：]\s*[A-Z][A-Z0-9_]*/g, "")
+      .replace(/^\s*复核失败[:：]\s*[A-Z][A-Z0-9_]*\s*$/, "")
+      .trim() || "—"
+    : undefined;
   const historyH6CodeReplaced = Boolean(historyH6 && shownHistory && historyNoteText !== shownHistory.note);
   // 放宽单课奖励范围：后端单名和复核失败码换成显示名和白话，原文进技术信息（F19、OP-85、TX-05）。
   const historyRange = !!shownHistory && (shownHistory.operationCode === REWARD_RANGE_OP || shownHistory.action === "放宽课程奖励范围");
   const historyRangeCode = historyRange ? /复核失败[:：]\s*(LEARNING_[A-Z_]+)/.exec(shownHistory!.note)?.[1] : undefined;
-  const historyNote = historyRangeCode ? { label: "说明", text: historyRangeCode === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE" ? "复核未通过：批准时有课的奖励不在新范围里，没有执行"
+  const historyNote = historyH6AutoRejected ? { label: "批准理由", text: historyH6AutoRejectReason ?? "—" }
+    : historyRangeCode ? { label: "说明", text: historyRangeCode === "LEARNING_REWARD_RANGE_COURSES_OUTSIDE" ? "复核未通过：批准时有课的奖励不在新范围里，没有执行"
       : historyRangeCode === "LEARNING_COURSE_REVISION_CONFLICT" ? "复核未通过：批准前范围已变化，没有执行" : "复核未通过，没有执行" }
     : historyNoteText?.startsWith("原因:") ? { label: "原因", text: historyNoteText.slice(3).trim() || "—" } : { label: "说明", text: historyNoteText || "—" };
   // 已批准的券冲正：和历史表同一份总览里的审批单按单号对上，读批准时记下的结果（F1-BE-19）。
@@ -4067,7 +4159,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         {shownHistory && <>
           <JudgmentPoints title={`判断要点 · 时间为${zone}`} rows={historyH6 ? [
             { label: "操作", value: historyActionName(historyH6) },
-            { label: "批次号", value: <><span data-mono className="a2-code">{historyH6Batch?.batchId ?? (historyH6Ticket?.obj || "—")}</span>{h6BackLink(historyH6Batch?.batchId ?? (historyH6Ticket?.obj || undefined)) && <>{" · "}{h6BackLink(historyH6Batch?.batchId ?? (historyH6Ticket?.obj || undefined))}</>}</> },
+            { label: "批次号", value: <><span data-mono className="a2-code">{historyH6Batch?.batchId ?? (historyH6Ticket?.obj || "—")}</span>{h6BatchLink(historyH6Batch?.batchId ?? (historyH6Ticket?.obj || undefined)) && <>{" · "}{h6BatchLink(historyH6Batch?.batchId ?? (historyH6Ticket?.obj || undefined))}</>}</> },
             { label: "发起人", icon: Users, tone: "users", value: shownActors?.proposer ?? historyH6Batch?.maker ?? "—" },
             { label: "处理人", value: shownActors ? `${shownActors.role} ${shownActors.actor}` : historyActorText(historyH6.chain) },
             { label: "处理时间", value: bizTime(historyH6.t, historyH6.t) },
