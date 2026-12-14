@@ -181,9 +181,10 @@ function rewards(row: Record<string, unknown>) {
   const uvt = rewardAmount(row.uvt);
   const tickets = row.tickets == null ? null : positive(row.tickets);
   const productNo = optionalText(row.productNo);
+  const productName = optionalText(row.productName);
   const trialDays = row.trialDays == null ? null : positive(row.trialDays);
   if ((productNo === null) !== (trialDays === null) || !(usdt || uvt || tickets || productNo)) invalid();
-  return { usdt, uvt, tickets, productNo, trialDays };
+  return { usdt, uvt, tickets, productNo, productName, trialDays };
 }
 export type H6Rewards = ReturnType<typeof rewards>;
 

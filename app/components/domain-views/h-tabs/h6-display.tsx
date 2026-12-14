@@ -96,8 +96,7 @@ export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?:
   const extraParts: string[] = [];
   if (rewards.tickets !== null) extraParts.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
   if (rewards.productNo !== null && rewards.trialDays !== null) {
-    // 后端批次 DTO 当前仅返回 productNo（无商品名称），先以商品编号展示。
-    extraParts.push(`试用 ${rewards.productNo} · ${fmtNum(rewards.trialDays)} 天`);
+    extraParts.push(`试用 ${rewards.productName ?? rewards.productNo} · ${fmtNum(rewards.trialDays)} 天`);
   }
 
   if (moneyParts.length > 0) {
@@ -127,7 +126,7 @@ export function formatClaimRewards(rewards: H6Rewards): string {
   if (rewards.uvt) parts.push(`${formatH6Decimal(rewards.uvt)} UVT`);
   if (rewards.tickets !== null) parts.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
   if (rewards.productNo !== null && rewards.trialDays !== null) {
-    parts.push(`试用设备 ${rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
+    parts.push(`试用设备 ${rewards.productName ?? rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
   }
   return parts.length > 0 ? parts.join(" + ") : "—";
 }
