@@ -1,4 +1,5 @@
 "use client";
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY, operatorCopyText } from "@/lib/admin/operator-copy";
@@ -329,6 +330,7 @@ function G7RepurchasePage() {
       return next;
     });
   }, [overview, loading, readFailed, authorities]);
+  const orderSize = useListSize(20, undefined, [20, 50]);
   const ordersGeneration = useRef(0);
   const moreInFlight = useRef(false);
   const reloadOrders = useCallback(async () => {
@@ -336,7 +338,7 @@ function G7RepurchasePage() {
     setOrdersLoading(true);
     setOrdersError("");
     try {
-      const nextOrders = await fetchG7RepurchaseOrders();
+      const nextOrders = await fetchG7RepurchaseOrders("", null, orderSize.pageSize);
       if (generation !== ordersGeneration.current) return;
       setOrders(nextOrders.orders);
       setNextCursor(nextOrders.nextCursor);
@@ -346,7 +348,7 @@ function G7RepurchasePage() {
     } finally {
       if (generation === ordersGeneration.current) setOrdersLoading(false);
     }
-  }, []);
+  }, [orderSize.pageSize]);
 
   const paramApproval = {
     ...approval,
@@ -471,7 +473,7 @@ function G7RepurchasePage() {
     setMoreError("");
     const generation = ordersGeneration.current;
     try {
-      const page = await fetchG7RepurchaseOrders("", nextCursor);
+      const page = await fetchG7RepurchaseOrders("", nextCursor, orderSize.pageSize);
       if (generation !== ordersGeneration.current) return;
       setOrders((current) => {
         const seen = new Set(current.map((order) => order.orderNo));

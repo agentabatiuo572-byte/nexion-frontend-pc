@@ -87,13 +87,13 @@ async function request(query: string, intent?: PlacementIntent): Promise<unknown
   return result.data;
 }
 
-export async function readPlacements(ownerUserId: number, status: PlacementStatus = "ALL", page = 1, memberUserId?: number): Promise<PlacementPage> {
-  if (!id(ownerUserId) || !id(page) || !["ALL", "ASSIGNED", "UNASSIGNED"].includes(status) || (memberUserId !== undefined && !id(memberUserId))) throw invalid();
-  const query = new URLSearchParams({ ownerUserId: String(ownerUserId), status, page: String(page), pageSize: "20" });
+export async function readPlacements(ownerUserId: number, status: PlacementStatus = "ALL", page = 1, memberUserId?: number, pageSize = 20): Promise<PlacementPage> {
+  if (!id(ownerUserId) || !id(page) || ![20, 50, 100].includes(pageSize) || !["ALL", "ASSIGNED", "UNASSIGNED"].includes(status) || (memberUserId !== undefined && !id(memberUserId))) throw invalid();
+  const query = new URLSearchParams({ ownerUserId: String(ownerUserId), status, page: String(page), pageSize: String(pageSize) });
   if (memberUserId !== undefined) query.set("memberUserId", String(memberUserId));
   const value = await request(`?${query}`) as PlacementPage;
-  if (!value || value.ownerUserId !== ownerUserId || value.status !== status || value.page !== page || value.pageSize !== 20
-    || !Number.isSafeInteger(value.total) || value.total < 0 || !Array.isArray(value.records) || value.records.length > 20
+  if (!value || value.ownerUserId !== ownerUserId || value.status !== status || value.page !== page || value.pageSize !== pageSize
+    || !Number.isSafeInteger(value.total) || value.total < 0 || !Array.isArray(value.records) || value.records.length > pageSize
     || value.records.length > value.total || new Set(value.records.map(row => row.memberUserId)).size !== value.records.length) throw invalid();
   for (const row of value.records) {
     if (!row || row.ownerUserId !== ownerUserId || !id(row.memberUserId) || (memberUserId !== undefined && row.memberUserId !== memberUserId)

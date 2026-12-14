@@ -89,9 +89,11 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const [strongReminder,setStrongReminder]=useState(false);
   const [strongNotice,setStrongNotice]=useState("");
   const [image,setImage]=useState<{file:File;url:string;id:string;key:string;hash:string;assetId?:string;ttlSeconds:number|null;assetExpiresAt?:number}|null>(null),[uploading,setUploading]=useState(false),[uploadError,setUploadError]=useState("");
+  const [jobsPageSize, setJobsPageSize] = useState(10);
   const [job,setJob]=useState<ReadBulkJob|null>(null),[jobs,setJobs]=useState<ReadBulkJob[]|null>(null),[jobsTotal,setJobsTotal]=useState(0),[jobsPage,setJobsPage]=useState(1),[jobsError,setJobsError]=useState("");
   const [recoveryBatchId,setRecoveryBatchId]=useState<string|null>(null),[mutationFailure,setMutationFailure]=useState("");
   const [batchReadsRequired,setBatchReadsRequired]=useState<Record<string,{after:number;reason:string}>>({});
+  const [recipientPageSize, setRecipientPageSize] = useState(10);
   const [recipients,setRecipients]=useState<BulkRecipient[]|null>(null),[recipientTotal,setRecipientTotal]=useState(0),[recipientPage,setRecipientPage]=useState(1),[resultRetry,setResultRetry]=useState(0),[jobsRetry,setJobsRetry]=useState(0),[resultError,setResultError]=useState("");
   const [pending,setPending]=useState<Stored|null>(null),[mutationAction,setMutationAction]=useState<"cancel"|"retry"|null>(null),[mutationReason,setMutationReason]=useState("");
   const verifiedRelease = useVerifiedRelease(ctx.toast);
@@ -233,24 +235,24 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   },[query,scopeKey]);
   useEffect(()=>{
     const controller=new AbortController(),owner=stamp.current;setJobs(null);setJobsError("");
-    supportEnhancements.bulkJobs(jobsPage,controller.signal).then(p=>{if(!controller.signal.aborted&&owner===stamp.current){const readAt=new Date().toISOString();setJobs(p.records.map(row=>({...row,readAt})));setJobsTotal(p.total);}}).catch(e=>{
+    supportEnhancements.bulkJobs(jobsPage,controller.signal,jobsPageSize).then(p=>{if(!controller.signal.aborted&&owner===stamp.current){const readAt=new Date().toISOString();setJobs(p.records.map(row=>({...row,readAt})));setJobsTotal(p.total);}}).catch(e=>{
       if(controller.signal.aborted||owner!==stamp.current)return;
       if(isBulkAccessFailure(e)){setJobsTotal(0);refreshSupportAccess(e);}
       setJobsError(displayAdminReadError(e));
     });
     return()=>controller.abort();
-  },[jobsPage,resultRetry,jobsRetry,scopeKey]);
+  },[jobsPage,jobsPageSize,resultRetry,jobsRetry,scopeKey]);
   const resultBatchId=recoveryBatchId??job?.batchId;
   const batchReadBlock=job ? batchReadsRequired[job.batchId]?.reason : undefined;
   useEffect(()=>{
     if(!resultBatchId)return;const controller=new AbortController(),owner=stamp.current;let timer:ReturnType<typeof setTimeout>|undefined;
-    const recipientKey=JSON.stringify([scopeKey,resultBatchId,recipientPage]);
+    const recipientKey=JSON.stringify([scopeKey,resultBatchId,recipientPage,recipientPageSize]);
     let keepRecipients=batchReadsRequired[resultBatchId]!==undefined&&recipientsScope.current===recipientKey;
     const read=async()=>{
       const sequence=++resultReadSequence.current;
       const [batch,items]=await Promise.allSettled([
         supportEnhancements.bulkJob(resultBatchId,controller.signal).then(row => ({ ...row, readAt: new Date().toISOString() })),
-        supportEnhancements.bulkRecipients(resultBatchId,recipientPage,controller.signal),
+        supportEnhancements.bulkRecipients(resultBatchId,recipientPage,controller.signal,recipientPageSize),
       ]);
       if(controller.signal.aborted||owner!==stamp.current)return;
       // 两次读取各自按当时的权限查。同轮有拒绝就丢弃整份结果，批次编号只保留给只读刷新。
@@ -298,7 +300,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     };
     if(!keepRecipients)setRecipients(null);
     void read();return()=>{controller.abort();if(timer)clearTimeout(timer);};
-  },[resultBatchId,recipientPage,resultRetry,scopeKey]);
+  },[resultBatchId,recipientPage,recipientPageSize,resultRetry,scopeKey]);
   // 逐客结果只给客户编号，名字用已有资料，缺的按这一页去读。
   useEffect(()=>{
     const missing=(recipients??[]).map(r=>r.customerId).filter(id=>!identities[id]);if(!missing.length)return;
@@ -634,7 +636,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       {mutationAction&&<div className="rd-stack"><p>{mutationAction==="cancel"?"取消只影响未提交项，已经提交的消息保留。":"先核对原消息，已提交、客户分配已变化或不再维护项不重发。"}</p><Field label="操作理由" required hint="至少 8 字" explain="提交中或原结果未知时，不能重复操作。">{control=><Textarea {...control} rows={3} minLength={8} maxLength={200} value={mutationReason} count={`${visibleReasonLength(mutationReason)}/200`} onChange={e=>setMutationReason(e.target.value)}/>}</Field><div className="m-bulk-row-tools"><Button variant="primary" size="sm" disabled={busy||Boolean(pending)||!reasonRule.ok(mutationReason)||mutationReason.trim().length>200} disabledReason={mutationBlocked||undefined} onClick={()=>void mutate()}>确认{mutationAction==="cancel"?"取消剩余":"核对重试"}</Button><Button size="sm" disabled={busy} onClick={()=>setMutationAction(null)}>返回结果</Button></div></div>}
       {(mutationFailure||resultError&&!batchReadBlock)&&<Notice tone="danger">{mutationFailure}{resultError&&!batchReadBlock&&` 逐客明细加载失败：${resultError}`}</Notice>}
       {!recipients?<p role="status">逐客明细暂未读取</p>:<Table label="逐客结果"><thead><tr><Th>客户</Th><Th>结果</Th><Th>原因</Th><Th>原会话</Th></tr></thead><tbody>{recipients.map((r,i)=><Tr key={r.customerId+":"+i}><Td>{customerName(r.customerId)}</Td><Td><span className="m-bulk-result"><StatusTag tone={recipientTone(r)}>{r.resultCertainty==="UNKNOWN"?"未知":stateText[r.state]??"未知"}</StatusTag>{job.strongReminder&&<StrongTag/>}</span></Td><Td>{r.failureCode?{...conversationReasonText,[SUPPORT_STRONG_REMINDER_NOT_ALLOWED]:"不满足强提醒条件，本次跳过",NOT_BOUND_ADVISOR:"发起人不是这位客户的专属客服，不能设强提醒，本次跳过",NOT_TEXT:"只有纯文字能设强提醒，本次跳过",SUPPORT_ASSIGNMENT_CHANGED:"客户分配已变化，本次跳过",SUPPORT_CUSTOMER_NOT_FOUND:"发送时客户已不在发起人的可发送范围，本次跳过",SUPPORT_SESSION_BUSY:"客户正由其他客服接待，本次跳过",SUPPORT_MAINTENANCE_NOT_DUE:"联系维护未到期或未设置维护间隔，本次未发送",SUPPORT_WRITE_FORBIDDEN:"发送时没有发送权限，本次跳过",SUPPORT_PRODUCTION_PATH_FORBIDDEN:"当前环境不允许发送，本次跳过",SUPPORT_MAINTENANCE_STOPPED:"客户已停止维护",SUPPORT_AGENT_UNAVAILABLE:"专属客服当前不可发送",RESULT_UNKNOWN:"需核对原提交结果",SUPPORT_BULK_PAYLOAD_REVIEW_REQUIRED:"原内容需核对，暂不自动重发"}[r.failureCode]??"执行未通过，请核对客户与原消息":"—"}{r.retryable?" · 可核对重试":""}</Td><Td>{r.conversationNo?<a className="rd-link" href={`/service/sessions?conversationNo=${encodeURIComponent(r.conversationNo)}`}>打开原客户会话</a>:"—"}</Td></Tr>)}</tbody></Table>}
-      {recipientTotal>0&&<Pager label="逐客结果" total={recipientTotal} page={recipientPage} pageSize={10} sizes={[10]} onPage={setRecipientPage} onPageSize={()=>undefined}/>}</>}
+      {recipientTotal>0&&<Pager label="逐客结果" total={recipientTotal} page={recipientPage} pageSize={recipientPageSize} sizes={[10, 20, 50, 100]} onPage={setRecipientPage} onPageSize={size => { setRecipientPageSize(size); setRecipientPage(1); }}/>}</>}
     {step===4&&!job&&(mutationFailure||resultError)&&<Notice tone="danger" action={resultError ? <Button size="sm" onClick={()=>setResultRetry(n=>n+1)}>刷新原批次</Button> : undefined}>{mutationFailure}{resultError&&` ${resultError}`}</Notice>}
     {/* 「核实后解除」常显，不收进技术信息（OP-126）；操作编号仍在技术信息里（OP-154）。 */}
     {step===4&&rejectedCommand&&<div className="m-bulk-row-tools"><VerifiedReleaseButton disabled={busy} onClick={()=>askRelease(rejectedCommand)} /></div>}
@@ -643,7 +645,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     </Fold>}
     </div>
     {!picking&&uploading&&<p className="rd-note" role="status">已提交批次：图片正在上传，上传完再查看。</p>}
-    {!picking&&!uploading&&<Fold inset title="已提交批次" explain="关闭后可以在这里恢复查看。" open={historyOpen} onOpenChange={setHistoryOpen} summary={jobsError?"加载失败":jobs?`${jobsTotal} 批`:"正在加载…"}>{jobsError?<div role="alert" className="m-bulk-row"><span>已提交批次加载失败。{jobsError}</span><Button size="sm" onClick={()=>setJobsRetry(n=>n+1)}>重试</Button></div>:!jobs?<p role="status">正在加载…</p>:<>{!jobs.length&&<p role="status">暂无已提交批次，提交群发后会显示在这里。</p>}{jobs.map(j=><div className="m-bulk-row" key={j.batchId}><span>{stateText[j.state]??"未知"} · {j.frozenCount} 位{j.counts.failed>0?` · 失败 ${j.counts.failed}`:""}{j.strongReminder&&<StrongTag/>}</span><Button size="sm" data-batch={j.batchId} disabled={Boolean(pending)||busy} disabledReason={uploading?"图片正在上传，上传完再查看":undefined} onClick={()=>leave("放弃改动并查看结果",()=>{setStrongNotice("");setJob(j);setRecoveryBatchId(null);setMutationFailure("");setStep(4);setRecipientPage(1);setHistoryOpen(false);},()=>[...document.querySelectorAll<HTMLElement>("[data-batch]")].find(el=>el.dataset.batch===j.batchId)??cancelButton.current)}>查看结果</Button></div>)}{jobsTotal>0&&<Pager label="已提交批次" total={jobsTotal} page={jobsPage} pageSize={10} sizes={[10]} onPage={setJobsPage} onPageSize={()=>undefined}/>}</>}</Fold>}
+    {!picking&&!uploading&&<Fold inset title="已提交批次" explain="关闭后可以在这里恢复查看。" open={historyOpen} onOpenChange={setHistoryOpen} summary={jobsError?"加载失败":jobs?`${jobsTotal} 批`:"正在加载…"}>{jobsError?<div role="alert" className="m-bulk-row"><span>已提交批次加载失败。{jobsError}</span><Button size="sm" onClick={()=>setJobsRetry(n=>n+1)}>重试</Button></div>:!jobs?<p role="status">正在加载…</p>:<>{!jobs.length&&<p role="status">暂无已提交批次，提交群发后会显示在这里。</p>}{jobs.map(j=><div className="m-bulk-row" key={j.batchId}><span>{stateText[j.state]??"未知"} · {j.frozenCount} 位{j.counts.failed>0?` · 失败 ${j.counts.failed}`:""}{j.strongReminder&&<StrongTag/>}</span><Button size="sm" data-batch={j.batchId} disabled={Boolean(pending)||busy} disabledReason={uploading?"图片正在上传，上传完再查看":undefined} onClick={()=>leave("放弃改动并查看结果",()=>{setStrongNotice("");setJob(j);setRecoveryBatchId(null);setMutationFailure("");setStep(4);setRecipientPage(1);setHistoryOpen(false);},()=>[...document.querySelectorAll<HTMLElement>("[data-batch]")].find(el=>el.dataset.batch===j.batchId)??cancelButton.current)}>查看结果</Button></div>)}{jobsTotal>0&&<Pager label="已提交批次" total={jobsTotal} page={jobsPage} pageSize={jobsPageSize} sizes={[10, 20, 50, 100]} onPage={setJobsPage} onPageSize={size => { setJobsPageSize(size); setJobsPage(1); }}/>}</>}</Fold>}
     </div></div>
   </Modal></>;
 }

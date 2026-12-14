@@ -5,6 +5,7 @@
  * 奖励流水（筛选、勾选补发、点行看详情）、等价格、异常样本、暂停名单、处置历史。
  * 读取、筛选、翻批、导出和七个处置都调用 F 域外壳原有的函数，请求和改版前一样；这里只管排版和文字。
  */
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import type { BusinessFormValue } from "../design-kit";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -80,13 +81,17 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
   const [selected, setSelected] = useState<string[]>([]);
   // 已应用条件独立于正在编辑的草稿，并在翻批时保持不变。
   const [applied, setApplied] = useState<F5CommissionQuery>({});
+  const rewardSize = useListSize(20, size => {
+    setSelected([]);
+    load({ ...applied, cursor: undefined, limit: String(size) });
+  });
   const includeRobots = applied.includeRobots === true;
   const [tab, setActiveTab] = useState<F5Tab>("records");
   const setTab = (next: F5Tab) => {
     setActiveTab(next);
     replaceTeamFilterParams({ tab: next === "records" ? undefined : next });
     if (next === "records" && applied.includeRobots && !ctx.f5AppliedQuery?.includeRobots) {
-      void ctx.refreshF5({ ...applied, cursor: undefined, limit: "20" });
+      void ctx.refreshF5({ ...applied, cursor: undefined, limit: String(rewardSize.pageSize) });
     }
   };
   useEffect(() => {
@@ -192,7 +197,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     cohort: cohort.trim() || undefined,
     status: status || undefined,
     includeRobots: applied.includeRobots ? true : undefined,
-    limit: "20",
+    limit: String(rewardSize.pageSize),
   });
   const load = (next: F5CommissionQuery) => {
     if (f5QueryKey(next) !== f5QueryKey(applied)) setOpenId(null);
@@ -210,7 +215,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
   /** 含机器人是范围控件（ST-16）：勾选立即生效，不把未提交的草稿带上。 */
   const toggleIncludeRobots = (next: boolean) => {
     setSelected([]);
-    load({ ...applied, includeRobots: next ? true : undefined, cursor: undefined, limit: "20" });
+    load({ ...applied, includeRobots: next ? true : undefined, cursor: undefined, limit: String(rewardSize.pageSize) });
   };
 
   const applyKindFilter = (selectedKind: string) => {
@@ -218,7 +223,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     setKind(nextKind);
     setSelected([]);
     setTab("records");
-    load({ ...applied, kind: nextKind || undefined, cursor: undefined, limit: "20" });
+    load({ ...applied, kind: nextKind || undefined, cursor: undefined, limit: String(rewardSize.pageSize) });
   };
 
   /** 页级提示「看待追回」：查看全范围待追回，切到流水页签并滚到表格。 */
@@ -229,7 +234,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       setKind(""); setCurrency(""); setUserId(""); setCohort("");
       setUserQueryError(false);
       setSelected([]);
-      load({ status: "recovery_pending", limit: "20" });
+      load({ status: "recovery_pending", limit: String(rewardSize.pageSize) });
     }
     requestAnimationFrame(() => document.getElementById("f5-records")?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
@@ -238,7 +243,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     setStatus(nextStatus);
     setSelected([]);
     setTab("records");
-    load({ ...applied, status: nextStatus || undefined, cursor: undefined, limit: "20" });
+    load({ ...applied, status: nextStatus || undefined, cursor: undefined, limit: String(rewardSize.pageSize) });
   };
 
   const submitFilters = () => {
@@ -251,7 +256,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
   const clearFilters = () => {
     setUserQueryError(false);
     setKind(""); setCurrency(""); setUserId(""); setCohort(""); setStatus(""); setSelected([]);
-    load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, includeRobots: undefined, limit: "20" });
+    load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, includeRobots: undefined, limit: String(rewardSize.pageSize) });
   };
   const hasDraft = !!(kind || currency || userId.trim() || cohort.trim() || status || includeRobots);
   // 草稿和已应用条件不一致时在「查询」旁写「条件未应用」（ST-18）；用户输入按查询时的换算比。
@@ -590,7 +595,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       reloadExport: () => {
         setKind(filters.kind ?? ""); setCurrency(filters.currency ?? ""); setUserId(filters.userId ?? "");
         setCohort(filters.cohort ?? ""); setStatus(filters.status ?? "");
-        load({ ...filters, includeRobots: undefined, cursor: undefined, limit: "20" });
+        load({ ...filters, includeRobots: undefined, cursor: undefined, limit: String(rewardSize.pageSize) });
       },
       // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
       effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
@@ -977,10 +982,10 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
                     })}
             </tbody>
           </Table>
-        {data && recordsMatch && (f5NextQuery || events.length > 20) && (
+        {data && recordsMatch && (f5NextQuery || events.length > rewardSize.pageSize) && (
           <div className="f5-batch-nav">
             <span>{f5AppendError ?? `已加载 ${events.length} 笔，按新到旧`}</span>
-            {events.length > 20 && <Button size="sm" disabled={loading} icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setSelected([]); load(applied); }}>回到第一批</Button>}
+            {events.length > rewardSize.pageSize && <Button size="sm" disabled={loading} icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setSelected([]); load(applied); }}>回到第一批</Button>}
             {f5NextQuery && <Button size="sm" disabled={loading} onClick={() => void ctx.refreshF5(f5NextQuery)}>{f5AppendError ? "重试" : "加载更多"}</Button>}
           </div>
         )}

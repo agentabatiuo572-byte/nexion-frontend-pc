@@ -1,5 +1,6 @@
 "use client";
 
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, BellRing, Clock, Coins, FileSearch, Inbox, Power, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import {
@@ -497,6 +498,7 @@ function depositJudgment(row: DepositRow): { what?: ReactNode; where: string; wh
 
 /** USDT 入金记录。客服视图（B215）只留这张表和它的详情，D1 直接挂它。 */
 export function CregisDepositHistory({ advisors, reloadKey }: { advisors: AdvisorOptionsState; reloadKey: number }) {
+  const depositSize = useListSize(20, undefined, [20, 50]);
   const [page, setPage] = useState<DepositPage | null>(null);
   const [error, setError] = useState<{ detail: string; beforeId: string } | null>(null);
   const [reading, setLoading] = useState(false);
@@ -521,7 +523,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
     setError(null);
     if (beforeId === "0") setPage(null);
     try {
-      const next = await fetchD1CregisDeposits({ beforeId, ...depositFilters, ...customerParams });
+      const next = await fetchD1CregisDeposits({ beforeId, limit: depositSize.pageSize, ...depositFilters, ...customerParams });
       if (current === requestId.current) setPage((previous) => {
         if (beforeId === "0" || !previous) return next;
         const items = new Map(previous.items.map(item => [item.id, item]));
@@ -535,7 +537,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
     } finally {
       if (current === requestId.current) setLoading(false);
     }
-  }, [depositFilters, depositWaiting, customerParams]);
+  }, [depositSize.pageSize, depositFilters, depositWaiting, customerParams]);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, reloadKey]);
   const items = page?.items ?? [];
   const index = items.findIndex((row) => row.id === selected);

@@ -44,13 +44,13 @@ export function F3Placements() {
   useEffect(() => { generation.current++; setData(null); selectIntent(null); keepPending(adminId === undefined ? null : pendingPlacement(adminId)?.intent ?? null); setError(""); setNotice(""); setOwner(""); setBusy(false); working.current = false; }, [identity, adminId]);
   const current = (key: string, version: number) => active.current && key === stamp() && version === generation.current;
 
-  async function load(page = 1) {
+  async function load(page = 1, pageSize = data?.pageSize ?? 20) {
     if (!canRead || working.current || stamp() !== identity) return;
     const ownerUserId = Number(owner.trim());
     if (!/^\d+$/.test(owner.trim()) || !Number.isSafeInteger(ownerUserId) || ownerUserId <= 0) { setError("请输入有效的邀请人用户编号。"); return; }
     const key = stamp(), version = ++generation.current;
     working.current = true; setBusy(true); setData(null); setError(""); setNotice("");
-    try { const result = await readPlacements(ownerUserId, status, page); if (current(key, version)) setData(result); }
+    try { const result = await readPlacements(ownerUserId, status, page, undefined, pageSize); if (current(key, version)) setData(result); }
     catch (e) { if (current(key, version)) setError(displayAdminReadError(e)); }
     finally { if (current(key, version)) { working.current = false; setBusy(false); } }
   }
@@ -82,7 +82,7 @@ export function F3Placements() {
       setNotice(result.replayed ? "该成员已在这一组，不用重复分组。" : "成员分组成功。");
       selectIntent(null); forgetPlacement(adminId!); keepPending(null); setData(null);
       try {
-        const page = await readPlacements(intent.ownerUserId, status, data.page);
+        const page = await readPlacements(intent.ownerUserId, status, data.page, undefined, data.pageSize);
         if (current(key, version)) setData(page);
       } catch { if (current(key, version)) setError("分组成功，但列表刷新失败，请重新查询。"); }
     } catch (e) {

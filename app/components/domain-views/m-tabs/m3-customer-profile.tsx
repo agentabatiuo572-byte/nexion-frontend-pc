@@ -1,5 +1,6 @@
 "use client";
 
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { GIFT_CODE_TRIAL_NAME, isGiftCodeTrial } from "@/lib/admin/device-source";
 import { customerPhoneDisplay } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
@@ -168,6 +169,10 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const [readingBack, setReadingBack] = useState(false);
   const [paymentIdentity, setPaymentIdentity] = useState<{ scope: string; label: string } | null>(null);
   const [reload, setReload] = useState(0), [profileRetry, setProfileRetry] = useState(0), [view360, setView360] = useState(false);
+  const deviceSize = useListSize(10, () => setDevicePage(1));
+  const historySize = useListSize(5, () => setHistoryPage(1));
+  const maintenanceSize = useListSize(10, () => setMaintenancePage(1));
+  const [flowPageSize, setFlowPageSize] = useState(10);
   const [devicePage, setDevicePage] = useState(1), [flowPage, setFlowPage] = useState(1);
   const [deviceGroup, setDeviceGroup] = useState<SupportGroup | null>(null), [flowGroup, setFlowGroup] = useState<SupportGroup | null>(null);
   const [pageError, setPageError] = useState({ devices: "", flows: "" }), [pageRetry, setPageRetry] = useState(0);
@@ -375,25 +380,25 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
     const controller = new AbortController(), saved = stamp.current; setDeviceGroup(null); setPageError(e => ({ ...e, devices: "" }));
-    supportEnhancements.devices(customerId, devicePage, controller.signal).then(g => { if (!controller.signal.aborted && saved === stamp.current) setDeviceGroup(g); }).catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, devices: displayAdminReadError(e) })); });
+    supportEnhancements.devices(customerId, devicePage, controller.signal, deviceSize.pageSize).then(g => { if (!controller.signal.aborted && saved === stamp.current) setDeviceGroup(g); }).catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, devices: displayAdminReadError(e) })); });
     return () => controller.abort();
-  }, [customerId, epoch, devicePage, pageRetry, reload, profileScope]);
+  }, [customerId, epoch, devicePage, deviceSize.pageSize, pageRetry, reload, profileScope]);
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
     const controller = new AbortController(), saved = stamp.current; setFlowGroup(null); setPageError(e => ({ ...e, flows: "" }));
-    supportEnhancements.flows(customerId, { pageNum: flowPage, currency: currency || undefined, status: flowStatus || undefined, from: from ? businessDayStart(from) : undefined, to: to ? businessDayStart(to) : undefined }, controller.signal)
+    supportEnhancements.flows(customerId, { pageNum: flowPage, pageSize: flowPageSize, currency: currency || undefined, status: flowStatus || undefined, from: from ? businessDayStart(from) : undefined, to: to ? businessDayStart(to) : undefined }, controller.signal)
       .then(g => {
         if (controller.signal.aborted || saved !== stamp.current) return;
         // 总数变少、这一页已超出最后一页：读取成功后退到最后一页再读（ST-13）；失败时页码不动。
-        const last = g.status === "READY" && typeof g.data?.total === "number" ? Math.max(1, Math.ceil(g.data.total / 10)) : flowPage;
+        const last = g.status === "READY" && typeof g.data?.total === "number" ? Math.max(1, Math.ceil(g.data.total / flowPageSize)) : flowPage;
         if (flowPage > last) { setFlowPage(last); return; }
         setFlowGroup(g);
       })
       .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setPageError(v => ({ ...v, flows: supportContractReadError(e) ?? displayAdminReadError(e) })); });
     return () => controller.abort();
-  }, [customerId, epoch, flowPage, currency, flowStatus, from, to, pageRetry, reload, profileScope]);
+  }, [customerId, epoch, flowPage, flowPageSize, currency, flowStatus, from, to, pageRetry, reload, profileScope]);
   // 换页、换条件时收起展开的行。
-  useEffect(() => { setFlowOpen(new Set()); }, [customerId, flowPage, currency, flowStatus, from, to]);
+  useEffect(() => { setFlowOpen(new Set()); }, [customerId, flowPage, flowPageSize, currency, flowStatus, from, to]);
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
     const controller = new AbortController(), saved = stamp.current; setFundRead(null);
@@ -410,11 +415,11 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   useEffect(() => {
     if (revokedScope.current === scopeKey) return;
     const controller = new AbortController(), saved = stamp.current; setMaintenance(null); setMaintenanceError("");
-    supportClient.maintenanceHistory(customerId, { pageNum: maintenancePage, pageSize: 10, signal: controller.signal })
+    supportClient.maintenanceHistory(customerId, { pageNum: maintenancePage, pageSize: maintenanceSize.pageSize, signal: controller.signal })
       .then(v => { if (!controller.signal.aborted && saved === stamp.current) setMaintenance(v); })
       .catch(e => { if (!controller.signal.aborted && saved === stamp.current && !denied(e, true)) setMaintenanceError(displayAdminReadError(e)); });
     return () => controller.abort();
-  }, [customerId, epoch, maintenancePage, reload, profileScope]);
+  }, [customerId, epoch, maintenancePage, maintenanceSize.pageSize, reload, profileScope]);
   useEffect(() => { setDevicePage(1); setFlowPage(1); setHistoryPage(1); setTicketPage(1); setMaintenancePage(1); setView360(false); setTag(""); setNote(""); annotationWrite.current = null; setWriting(false); setWriteError(""); }, [customerId, epoch]);
   useEffect(() => {
     const onInvalidated = (event: Event) => {
@@ -815,12 +820,12 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
               : !flows.length ? flowFiltered ? <TableMessage columns={4}>没有符合条件的流水。<Button size="sm" variant="ghost" onClick={clearFlowFilters}>清除筛选</Button></TableMessage> : <TableMessage columns={4}>暂无资金流水；客户充值或提现后会显示在这里。</TableMessage>
               : flows.map(flowRow)}</tbody>
           </Table>
-          {flowGroup?.status === "READY" && typeof flowGroup.data?.total === "number" && flowGroup.data.total > 0 && <Pager label="资金流水" total={flowGroup.data.total} page={flowPage} pageSize={10} sizes={[10]} onPage={setFlowPage} onPageSize={() => undefined} />}
+          {flowGroup?.status === "READY" && typeof flowGroup.data?.total === "number" && flowGroup.data.total > 0 && <Pager label="资金流水" total={flowGroup.data.total} page={flowPage} pageSize={flowPageSize} sizes={[10, 20, 50, 100]} onPage={setFlowPage} onPageSize={size => { setFlowPageSize(size); setFlowPage(1); }} />}
         </>}
     </Fold>
     <Group title="风险信息" open={opens("风险信息")} summary={isRobot ? "没有风险等级" : riskLevel} note="这里只有风险等级。风险案件和账户安全明细要有对应权限的账号在用户详情里看。" {...groupReadProps("risk")} failed={Boolean(error)}>{isRobot ? <p className="m-admin-muted">机器人不进风控，没有风险等级。</p> : <><NodeRow label="风险等级"><StatusTag tone={riskLevel === "低风险" ? "ok" : riskLevel === "中风险" ? "warn" : riskLevel === "高风险" ? "danger" : "neutral"}>{riskLevel.replace(/风险$/, "")}</StatusTag></NodeRow>{profile?.risk.data?.serviceExplanation ? <div className="m3-profile-explanation"><span>服务说明</span><p>{show(profile.risk.data.serviceExplanation)}</p></div> : <Row label="服务说明" value={null}/>}<Row label="评估时间" value={dates(profile?.risk.data?.evaluatedAt)}/></>}</Group>
     {view360 && paymentSecurityPort && <PaymentSecurityBlock key={`${paymentScope}|modal|${paymentSecurityPort.key}`} port={paymentSecurityPort} reloadKey={profileScope} userLabel={paymentUserLabel} canRelease={canReleasePayment} writeBlockedReason={accountActionsBlockedByRobot ? ROBOT_WRITE_BLOCKED : invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onOpenDetail={openPaySub} />}
-    <Fold inset title="设备信息" explain={deviceScope} {...recordFold("设备信息")} alert={Boolean(pageError.devices)} summary={pageError.devices ? "加载失败" : devicesRead ? `持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`} · 在网 ${onlineDevices === "-" ? EMPTY : `${onlineDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载…"}>{pageError.devices ? <div role="alert">{pageError.devices}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></div> : !deviceGroup ? <p role="status">正在加载设备…</p> : deviceGroup.status !== "READY" ? <p>{statusText[deviceGroup.status]}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></p> : <><Row numeric="count" label="持有设备" value={deviceStatuses?.heldCount==="READY"?deviceGroup.data?.heldCount:null}/><Row numeric="count" label="在网设备" value={deviceGroup.data?.onlineCount}/><Row numeric label="实际总算力" value={deviceGroup.data?.hashrateTotal}/><p className="m-admin-muted">设备记录（含历史）</p>{!devices.length&&<p>没有设备记录。</p>}{devices.map((r,i)=><Fold inset key={String(r.id??i)} title={show(r.name)} summary={isGiftCodeTrial(r.sourceChannel) ? `${GIFT_CODE_TRIAL_NAME} · ${show(r.instanceNo)}` : show(r.instanceNo)}>{isGiftCodeTrial(r.sourceChannel) && <Row label="来源" value={GIFT_CODE_TRIAL_NAME}/>}<Row label="在网情况" value={labelState(r.runtimeStatus)}/><Row numeric label="实际算力" value={r.hashrate}/><Row numeric amount label="实际收益" value={r.dailyUsdt}/><Row label="最近心跳" value={dates(r.heartbeatAt)}/><Row label="激活时间" value={dates(r.activatedAt)}/></Fold>)}{pager(devicePage,deviceGroup.data?.total,setDevicePage)}</>}</Fold>
+    <Fold inset title="设备信息" explain={deviceScope} {...recordFold("设备信息")} alert={Boolean(pageError.devices)} summary={pageError.devices ? "加载失败" : devicesRead ? `持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`} · 在网 ${onlineDevices === "-" ? EMPTY : `${onlineDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载…"}>{pageError.devices ? <div role="alert">{pageError.devices}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></div> : !deviceGroup ? <p role="status">正在加载设备…</p> : deviceGroup.status !== "READY" ? <p>{statusText[deviceGroup.status]}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></p> : <><Row numeric="count" label="持有设备" value={deviceStatuses?.heldCount==="READY"?deviceGroup.data?.heldCount:null}/><Row numeric="count" label="在网设备" value={deviceGroup.data?.onlineCount}/><Row numeric label="实际总算力" value={deviceGroup.data?.hashrateTotal}/><p className="m-admin-muted">设备记录（含历史）</p>{!devices.length&&<p>没有设备记录。</p>}{devices.map((r,i)=><Fold inset key={String(r.id??i)} title={show(r.name)} summary={isGiftCodeTrial(r.sourceChannel) ? `${GIFT_CODE_TRIAL_NAME} · ${show(r.instanceNo)}` : show(r.instanceNo)}>{isGiftCodeTrial(r.sourceChannel) && <Row label="来源" value={GIFT_CODE_TRIAL_NAME}/>}<Row label="在网情况" value={labelState(r.runtimeStatus)}/><Row numeric label="实际算力" value={r.hashrate}/><Row numeric amount label="实际收益" value={r.dailyUsdt}/><Row label="最近心跳" value={dates(r.heartbeatAt)}/><Row label="激活时间" value={dates(r.activatedAt)}/></Fold>)}{pager(devicePage,deviceGroup.data?.total,setDevicePage,deviceSize.pageSize)}</>}</Fold>
     <Group title="标签与内部备注" {...recordFold("标签与内部备注")} summary={`${tags.length} 个标签 · ${asRows(annotations?.notes).length} 条备注`} {...groupReadProps("annotations")} failed={Boolean(error)}
       available={(annotations || systemTags?.length || isRobot) ? <><p className="rd-form-group-title">系统标签（只读）</p><div className="m3-profile-tags">{isRobot && !systemTags?.includes(ROBOT_LABEL) && <span>{ROBOT_LABEL}</span>}{systemTags?.map(t=><span key={String(t)}>{show(t)}</span>)}</div></> : undefined}>
       {/* 资料重读期间标签和备注都不能改：原因在这一组顶上常显一次（OP-126）；有更优先的原因（不能写、正在保存、上次刷新失败）时不写。 */}
@@ -861,15 +866,15 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
           ...maintenance.cycles.map(r => ({ id: `cycle:${r.id}`, action: "维护周期开启", actor: "系统", at: r.occurredAt,
             detail: r.state === "SUCCEEDED" ? "成功周期" : r.state === "OPEN" ? "等待新的有效活动" : r.state === "STOPPED" ? "已停止" : r.state === "TRANSFERRED" ? "已正式转绑" : "未知", tone: r.state === "OPEN" ? "warn" as const : undefined })),
         ]} />
-        {pager(maintenancePage,Math.max(maintenance.totalCycles,maintenance.totalExecutions),setMaintenancePage,10,false)}
+        {pager(maintenancePage,Math.max(maintenance.totalCycles,maintenance.totalExecutions),setMaintenancePage,maintenanceSize.pageSize,false)}
       </>}
     </Fold>
     <Fold inset title="历史会话" explain="只显示你有权查看的。总数按这位客户的全部会话算。" {...recordFold("历史会话")} summary={typeof service?.conversationCount === "number" && service.conversationCount !== history.length ? `可看 ${history.length} / 共 ${service.conversationCount}` : `${history.length} 段`}>
-      <RecordList label="历史会话" records={history.slice((historyPage-1)*5,historyPage*5).map(c => ({ id: c.id,
+      <RecordList label="历史会话" records={history.slice((historyPage-1)*historySize.pageSize,historyPage*historySize.pageSize).map(c => ({ id: c.id,
         value: onHistory ? <Button size="sm" onClick={()=>{setView360(false);onHistory(c.id);}}>{c.status === "open" ? "进行中" : "已结束"}</Button> : c.status === "open" ? "进行中" : "已结束",
         object: c.owner !== "Unassigned" ? c.owner : c.ownerUnbound ? ownerLabel(c.owner) : c.ownerAgentId ? `${EMPTY} · 专属客服名字没读到` : EMPTY, at: Number.isFinite(c.lastTs) && c.lastTs > 0 ? new Date(c.lastTs).toISOString() : undefined, reference: c.id,
       }))} />
-      {pager(historyPage,history.length,setHistoryPage,5)}
+      {pager(historyPage,history.length,setHistoryPage,historySize.pageSize)}
     </Fold>
     {accountEntry && <Fold inset title="账户操作" defaultOpen={opens("账户操作")} summary={accountActionsBlockedByRobot ? (accountLinks.length ? "仅可查看 · 写操作不可用" : "写操作不可用") : hasAccountEntry ? `${accountActions.length + accountLinks.length} 项可用` : "这个账号不能办"}>
       {accountLinks.length > 0 && <div className="m3-profile-actions">

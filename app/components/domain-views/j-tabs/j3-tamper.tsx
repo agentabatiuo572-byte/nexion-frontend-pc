@@ -655,12 +655,12 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
   };
   const deltaPrevPct = statNumber("deltaPrevPct");
   const alertThreshold = data.alertConfig.effectiveThreshold;
-  const loadAccountPage = (nextPage: number) => {
+  const loadAccountPage = (nextPage: number, size = accountPager.pageSize) => {
     if (accountLoading || accountPager.pages === null) return;
     const targetPage = Math.max(1, Math.min(nextPage, Math.max(1, accountPager.pages)));
-    if (targetPage === accountPager.page) return;
+    if (targetPage === accountPager.page && size === accountPager.pageSize) return;
     setAccountLoading(true);
-    ctx.actions.loadJ3TamperPage(win, targetPage, accountPager.pageSize)
+    ctx.actions.loadJ3TamperPage(win, targetPage, size)
       .catch((error) => ctx.toast(`告警账户加载失败 · ${j3ErrorText(error)}`, "error"))
       .finally(() => setAccountLoading(false));
   };

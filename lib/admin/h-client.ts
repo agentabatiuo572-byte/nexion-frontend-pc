@@ -1279,8 +1279,8 @@ export function parseH8ReferralRewardOverview(value: unknown): H8ReferralRewardO
   return overview;
 }
 
-export async function fetchH8ReferralRewards(cursor = ""): Promise<H8ReferralRewardOverview> {
-  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}&pageSize=20` : "?pageSize=20";
+export async function fetchH8ReferralRewards(cursor = "", pageSize = 20): Promise<H8ReferralRewardOverview> {
+  const query = cursor ? `?cursor=${encodeURIComponent(cursor)}&pageSize=${pageSize}` : `?pageSize=${pageSize}`;
   return parseH8ReferralRewardOverview(await growthRequest<unknown>(`/referral-rewards${query}`));
 }
 

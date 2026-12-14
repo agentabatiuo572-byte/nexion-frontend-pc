@@ -1,4 +1,5 @@
 "use client";
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { m1CustomerCode } from "./m1-customer-code";
 import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
@@ -24,7 +25,6 @@ import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { supportGroupClient, type SupportGroup } from "../../../../lib/admin/support-group-client";
 import { setSupportPoolRoute, readSupportPoolCustomer, verifySupportTransfer, type SupportRouteInput, type SupportReadMode } from "../../../../lib/admin/m-support-client";
 
-const PAGE_SIZE = 8;
 const actorStamp = () => { const auth = useAdminAuth.getState(); return adminShellSessionKey(auth.session, auth.authEpoch); };
 const POOL_REASONS: Record<SupportPoolReason, string> = {
   NO_INVITER: "无邀请人", INVITER_UNBOUND: "邀请人未绑定", DEPTH_LIMIT: "已达自动继承的邀请次数上限", RULE_UNCONFIGURED: "继承规则未配置", AGENT_UNAVAILABLE: "专属客服暂不可接新继承", MIGRATION_REVIEW: "历史归属需人工确认",
@@ -149,6 +149,8 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
   const [scopeReload, setScopeReload] = useState(0);
   const [groupId, setGroupId] = useState<number | undefined>(initialGroupId);
   const [routeItem, setRouteItem] = useState<SupportBindingPoolItem | null>(null);
+  const poolSize = useListSize(8, () => setPage(1));
+  const agentSize = useListSize(100, () => setAgentPage(1));
   const [page, setPage] = useState(1);
   const [keywordInput, setKeywordInput] = useState("");
   const [keyword, setKeyword] = useState("");
@@ -203,7 +205,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
     const controller = new AbortController();
     setLoading(true);
     setPool(null);
-    supportClient.bindingPool({ pageNum: page, pageSize: PAGE_SIZE, groupId, keyword: keyword || undefined, reason: reasonFilter || undefined, signal: controller.signal })
+    supportClient.bindingPool({ pageNum: page, pageSize: poolSize.pageSize, groupId, keyword: keyword || undefined, reason: reasonFilter || undefined, signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
         setPool(result); setError("");
@@ -220,19 +222,19 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
       }).catch((cause: unknown) => { if (!controller.signal.aborted) setError(errorText(cause, true)); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [page, keyword, reasonFilter, reload, permission, groupId, readableScope, scope, authEpoch]);
+  }, [page, poolSize.pageSize, keyword, reasonFilter, reload, permission, groupId, readableScope, scope, authEpoch]);
 
   useEffect(() => {
     if (permission === "agent" || !readableScope) return;
     const controller = new AbortController();
     setAgentsLoading(true);
     setAgents(null);
-    supportClient.agents({ pageNum: agentPage, pageSize: 100, groupId, signal: controller.signal })
+    supportClient.agents({ pageNum: agentPage, pageSize: agentSize.pageSize, groupId, signal: controller.signal })
       .then((result) => { if (!controller.signal.aborted) { setAgents(result); setAgentsError(""); } })
       .catch((cause: unknown) => { if (!controller.signal.aborted) setAgentsError(errorText(cause, true)); })
       .finally(() => { if (!controller.signal.aborted) setAgentsLoading(false); });
     return () => controller.abort();
-  }, [agentPage, agentsReload, permission, groupId, readableScope, scope, authEpoch]);
+  }, [agentPage, agentSize.pageSize, agentsReload, permission, groupId, readableScope, scope, authEpoch]);
 
   useEffect(() => { window.dispatchEvent(new Event("m1-pending-changed")); }, [pending, confirm, routeItem, randomCustomers]);
   const records = pool?.records ?? [];
@@ -318,7 +320,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
         setScopeReload(n => n + 1);
       } else if (result.status === "SUCCEEDED") {
         await verifySupportTransfer(pending.payload, "SUCCEEDED", groupId);
-        const refreshed = await supportClient.bindingPool({ pageNum: page, pageSize: PAGE_SIZE, groupId, keyword: keyword || undefined, reason: reasonFilter || undefined });
+        const refreshed = await supportClient.bindingPool({ pageNum: page, pageSize: poolSize.pageSize, groupId, keyword: keyword || undefined, reason: reasonFilter || undefined });
         if (actor !== actorStamp()) return;
         poolCommands.forget(`pool-transfer:${pending.payload.customers.map((item) => item.id).sort().join(",")}`, pending.key);
         setPool(refreshed); setSelected(new Map()); setStaleIds(new Set()); setPending(null); setTarget(null); setConfirm(false); setReload(n => n + 1); setError("");
@@ -366,7 +368,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
           <Td sticky="end"><div className="m1-row-actions">{hasWrite && <Button size="sm" onClick={() => openFor(item)}>分配此客户</Button>}<MoreMenu label="客户池更多操作" items={[{ key: "detail", label: "入池详情", onSelect: () => setPoolDetail(item) }, ...(scope.mode === "ALL" && isSuper && hasWrite ? [{ key: "route", label: "调整组范围", disabledReason: item.routeState === "UNKNOWN" ? "这位客户的分组没读到，暂时不能调整" : undefined, onSelect: () => setRouteItem(item) }] : [])]} /></div></Td>
         </Tr>)}</tbody></Table>}
         {selected.size > 0 && hasWrite && <BatchBar summary={`已选择 ${selected.size} 位`} hint="跨页与搜索保留选择，换组清除；一次最多 100 位。"><Button disabled={selected.size > 100 || staleIds.size > 0} onClick={() => openFor()}>批量分配已选 {selected.size} 位</Button><Button variant="ghost" onClick={() => { setSelected(new Map()); setStaleIds(new Set()); }}>清空选择</Button><Button disabled={selected.size > 100 || staleIds.size > 0 || hasPendingRandomAssignment(adminId ?? 0)} onClick={() => setRandomCustomers([...selected.values()])}>预览已选客户随机分配</Button></BatchBar>}
-        {(page > 1 || pool.total > PAGE_SIZE) && <nav className="m1-group-pager" aria-label="待分配分页"><span>第 {page} / {Math.max(1, Math.ceil(pool.total / PAGE_SIZE))} 页</span><Button type="button" size="sm" disabled={page <= 1 || Boolean(pending)} onClick={() => setPage((n) => n - 1)}>上一页</Button><Button type="button" size="sm" disabled={page >= Math.ceil(pool.total / PAGE_SIZE) || Boolean(pending)} onClick={() => setPage((n) => n + 1)}>下一页</Button></nav>}
+        {(page > 1 || pool.total > poolSize.pageSize) && <nav className="m1-group-pager" aria-label="待分配分页"><span>第 {page} / {Math.max(1, Math.ceil(pool.total / poolSize.pageSize))} 页</span><Button type="button" size="sm" disabled={page <= 1 || Boolean(pending)} onClick={() => setPage((n) => n - 1)}>上一页</Button><Button type="button" size="sm" disabled={page >= Math.ceil(pool.total / poolSize.pageSize) || Boolean(pending)} onClick={() => setPage((n) => n + 1)}>下一页</Button></nav>}
       </>}
     </Panel>
     {poolDetail && <Drawer open title="入池详情" sub={operatorNicknameText(poolDetail.displayName || "") || poolDetail.customerNo || poolDetail.customerId} onClose={() => setPoolDetail(null)} footer={<div className="m1-drawer-actions"><Button onClick={() => setPoolDetail(null)}>返回</Button>{poolDetail.pendingMessageCount ? <Button onClick={() => { window.location.href = `/service/sessions?customerId=${encodeURIComponent(poolDetail.customerId)}`; }}>查看会话记录</Button> : null}{hasWrite && <Button variant="primary" onClick={() => { const item = poolDetail; setPoolDetail(null); openFor(item); }}>分配此客户</Button>}</div>}>
@@ -385,7 +387,7 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
       {agentsLoading && <p className="rd-note" role="status">正在加载专属客服…</p>}
       {agentsError && <Notice tone="danger" action={<Button type="button" size="sm" onClick={() => setAgentsReload((n) => n + 1)}>重试</Button>}>专属客服列表不可用。</Notice>}
       {!agentsLoading && !agentsError && candidates.length === 0 && <Notice tone="warn">本页没有可分配的专属客服，请翻页或先配置专属客服资格。</Notice>}
-      {agents && agents.total > 100 && <nav className="m1-group-pager m1-inline-pager" aria-label="专属客服分页"><span>专属客服第 {agentPage} / {Math.ceil(agents.total / 100)} 页</span><Button type="button" size="sm" disabled={agentPage <= 1 || Boolean(pending)} onClick={() => setAgentPage((n) => n - 1)}>上一页专属客服</Button><Button type="button" size="sm" disabled={agentPage >= Math.ceil(agents.total / 100) || Boolean(pending)} onClick={() => setAgentPage((n) => n + 1)}>下一页专属客服</Button></nav>}
+      {agents && agents.total > agentSize.pageSize && <nav className="m1-group-pager m1-inline-pager" aria-label="专属客服分页"><span>专属客服第 {agentPage} / {Math.ceil(agents.total / agentSize.pageSize)} 页</span><Button type="button" size="sm" disabled={agentPage <= 1 || Boolean(pending)} onClick={() => setAgentPage((n) => n - 1)}>上一页专属客服</Button><Button type="button" size="sm" disabled={agentPage >= Math.ceil(agents.total / agentSize.pageSize) || Boolean(pending)} onClick={() => setAgentPage((n) => n + 1)}>下一页专属客服</Button></nav>}
       {target && <Facts><Fact k="目标专属客服">{target.name}</Fact><Fact k="已绑定客户">{target.assignedUserCount} 人</Fact><Fact k="当前会话负载">{target.currentActiveSessions ?? "—"}</Fact><Fact k="同时接待上限">{target.maxConcurrent ?? "不限"}</Fact></Facts>}
       {target && !targetFresh && <Notice tone="danger">已选专属客服不在当前有效名单或资料已变化，请返回相应页重新选择。</Notice>}
       {target && <p className="rd-note">专属客服当前{target.busy ? "忙碌" : "可接待"}；忙碌或离线不会自动改派。绑定人数没有额外上限。</p>}

@@ -863,11 +863,11 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
   const [eventTotal, setEventTotal] = useState(INITIAL_SOCIAL_EVENTS.length);
   const [eventLoading, setEventLoading] = useState(false);
   const [eventRead, setEventRead] = useState<{
-    source: typeof data; type: string; status: string; page: number; error: string | null;
+    source: typeof data; type: string; status: string; page: number; pageSize: number; error: string | null;
   } | null>(null);
-  const EVENT_PAGE_SIZE = 20;
+  const [eventPageSize, setEventPageSize] = useState(20);
   const eventReadMatches = eventRead?.source === data && eventRead?.type === eventTypeFilter
-    && eventRead?.status === eventStatusFilter && eventRead?.page === eventPage;
+    && eventRead?.status === eventStatusFilter && eventRead?.page === eventPage && eventRead.pageSize === eventPageSize;
   const eventError = eventReadMatches ? eventRead?.error : null;
   const eventReadable = eventReadMatches && !eventError;
   const visibleEventTotal = eventReadable ? eventTotal : 0;
@@ -880,27 +880,27 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
     }
     let active = true;
     setEventLoading(true);
-    actions.listI2SocialEvents(eventTypeFilter, eventStatusFilter, eventPage, EVENT_PAGE_SIZE)
+    actions.listI2SocialEvents(eventTypeFilter, eventStatusFilter, eventPage, eventPageSize)
       .then((result) => {
         if (!active) return;
-        const lastPage = Math.max(1, Math.ceil(result.total / EVENT_PAGE_SIZE));
+        const lastPage = Math.max(1, Math.ceil(result.total / eventPageSize));
         if (eventPage > lastPage) {
           setEventPage(lastPage);
           return;
         }
         setSocialEvents(result.items);
         setEventTotal(result.total);
-        setEventRead({ source: data, type: eventTypeFilter, status: eventStatusFilter, page: eventPage, error: null });
+        setEventRead({ source: data, type: eventTypeFilter, status: eventStatusFilter, page: eventPage, pageSize: eventPageSize, error: null });
       })
       .catch((error) => {
         if (!active) return;
         const message = `事件列表加载失败:${displayAdminError(error)}`;
-        setEventRead({ source: data, type: eventTypeFilter, status: eventStatusFilter, page: eventPage, error: message });
+        setEventRead({ source: data, type: eventTypeFilter, status: eventStatusFilter, page: eventPage, pageSize: eventPageSize, error: message });
         toast(message);
       })
       .finally(() => active && setEventLoading(false));
     return () => { active = false; };
-  }, [actions.listI2SocialEvents, data, eventPage, eventRefreshKey, eventStatusFilter, eventTypeFilter, toast]);
+  }, [actions.listI2SocialEvents, data, eventPage, eventPageSize, eventRefreshKey, eventStatusFilter, eventTypeFilter, toast]);
   const optionLabel = (options: { value: string; label: string }[], value: string, unknown = "类型未知") =>
     options.find((option) => option.value === value)?.label ?? unknown;
   const statusLabel = (value: string) => SOCIAL_EVENT_STATUS_OPTIONS.find((option) => option.value === value)?.label
@@ -1338,7 +1338,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
             {templatePager.total === 0 && <TableMessage columns={canWriteI2 ? 6 : 5}>还没有模板</TableMessage>}
           </tbody>
         </Table>
-        {templatePager.total > templatePager.pageSize && <Pager label="消息模板" total={templatePager.total} page={templatePager.page} pageSize={templatePager.pageSize} sizes={[7]} onPage={templatePager.setPage} onPageSize={templatePager.setPageSize} />}
+        {templatePager.total > 0 && <Pager label="消息模板" total={templatePager.total} page={templatePager.page} pageSize={templatePager.pageSize} sizes={[7, 20, 50, 100]} onPage={templatePager.setPage} onPageSize={templatePager.setPageSize} />}
       </Panel>
 
       </div>
@@ -1416,8 +1416,8 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
                     ))}
             </tbody>
           </Table>}
-        {eventReadable && !eventLoading && visibleEventTotal > EVENT_PAGE_SIZE && (
-          <Pager label="真实事件" total={visibleEventTotal} page={eventPage} pageSize={EVENT_PAGE_SIZE} sizes={[EVENT_PAGE_SIZE]} onPage={setEventPage} onPageSize={() => undefined} />
+        {eventReadable && !eventLoading && visibleEventTotal > 0 && (
+          <Pager label="真实事件" total={visibleEventTotal} page={eventPage} pageSize={eventPageSize} sizes={[20, 50, 100]} onPage={setEventPage} onPageSize={size => { setEventPageSize(size); setEventPage(1); }} />
         )}
       </Panel>
 

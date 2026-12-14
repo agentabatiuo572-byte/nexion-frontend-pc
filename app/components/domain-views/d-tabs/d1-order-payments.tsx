@@ -98,7 +98,7 @@ const message = (failure: unknown) => displayAdminReadError(failure);
 const time = (value: string) => formatBusinessTimeCompact(value, "—");
 const allowed = (authority: string) => { const session = useAdminAuth.getState().session; return !!session && (session.authorities.includes(authority) || ["superadmin", "super"].includes(session.role)); };
 const RETRY_WINDOW_TEXT = "已超过 10 分钟，不能再重试，请到操作记录与审批核对";
-const PAGE_SIZE = 20;
+const PAYMENT_SIZES = [20, 50, 100];
 
 function refundCloseoutImpact(kind: PurchasePaymentRecord["kind"], moneyImpact: string) {
   const impact = `${moneyImpact}这笔付款结案并释放占用的名额`;
@@ -159,6 +159,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const [records, setRecords] = useState<PurchasePaymentPage | null>(null);
   const [status, setStatus] = useState(() => readParam("paymentStatus", [...STATE_GROUPS.flatMap(group => group.states)]) ?? "");
   const [method, setMethod] = useState(() => readParam("paymentMethod", purchasePaymentMethods) ?? "");
+  const [pageSize, setPageSize] = useState(() => PAYMENT_SIZES.find(size => String(size) === readParam("paymentPageSize")) ?? 20);
   const [page, setPage] = useState(() => customerFilterLostFromUrl(readParam("paymentCustomer")) ? 1 : readPage("paymentPage"));
   const [pending, setPending] = useState<PendingPurchasePayment[]>([]), [selected, setSelected] = useState<string | null>(null);
   const [walletReadbackTick, setWalletReadbackTick] = useState(0);
@@ -182,16 +183,16 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
     if (paymentWaiting) return;
     const sequence = ++recordSequence.current; setRecordsLoading(true); setRecordsError(""); setRecords(null);
     try {
-      const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize: PAGE_SIZE, ...paymentFilters, ...customerParams });
+      const next = await fetchPurchasePaymentRecords({ status, paymentMethod: method, pageNum: page, pageSize, ...paymentFilters, ...customerParams });
       if (owns() && sequence === recordSequence.current) {
-        const lastPage = Math.max(1, Math.ceil(next.total / PAGE_SIZE));
+        const lastPage = Math.max(1, Math.ceil(next.total / pageSize));
         if (page > lastPage) setPage(lastPage);
         else setRecords(next);
       }
     }
     catch (failure) { if (owns() && sequence === recordSequence.current) setRecordsError(message(failure)); }
     finally { if (owns() && sequence === recordSequence.current) setRecordsLoading(false); }
-  }, [status, method, page, owns, paymentFilters, paymentWaiting, customerParams]);
+  }, [status, method, page, pageSize, owns, paymentFilters, paymentWaiting, customerParams]);
   // 待人工处理是全量口径，和付款列表的筛选独立。
   const loadCount = useCallback(async () => {
     if (scoped) return;
@@ -207,7 +208,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   useEffect(() => { void loadCount(); return () => { countSequence.current++; }; }, [loadCount, reloadTick]);
   useEffect(() => { void loadRecords(); return () => { recordSequence.current++; }; }, [loadRecords, reloadTick]);
   useEffect(() => { onCount(manualCount); }, [onCount, manualCount]);
-  useEffect(() => { writeParams({ paymentStatus: status || null, paymentMethod: method || null, paymentPage: page > 1 ? page : null }); }, [status, method, page]);
+  useEffect(() => { writeParams({ paymentStatus: status || null, paymentMethod: method || null, paymentPage: page > 1 ? page : null, paymentPageSize: pageSize === 20 ? null : pageSize }); }, [status, method, page, pageSize]);
 
   // TRC20 的占位行不计入待配置数，兼容旧响应缺少该行。
   const missingMethods = policy ? purchasePaymentMethods.filter(method => !policy.channels.some(row => row.paymentMethod === method)) : [];
@@ -375,7 +376,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
                 })}
         </tbody>
       </Table>
-      {records && records.total > 0 && <Pager label="付款记录" total={records.total} page={records.pageNum} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} loading={recordsLoading} onPage={next => setPage(next)} onPageSize={() => setPage(1)} />}
+      {records && records.total > 0 && <Pager label="付款记录" total={records.total} page={records.pageNum} pageSize={pageSize} sizes={PAYMENT_SIZES} loading={recordsLoading} onPage={next => setPage(next)} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>
 
     {!scoped && <Fold title="付款手续费" icon={CreditCard} tone="role-other" summary={feeSummary} alert={unconfigured > 0 || !!policyError} alertTone={policyError ? "danger" : "warn"}

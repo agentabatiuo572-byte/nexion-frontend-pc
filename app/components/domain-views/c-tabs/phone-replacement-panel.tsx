@@ -1,4 +1,5 @@
 "use client";
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Clock3, Inbox, RefreshCw, ShieldCheck, Smartphone } from "lucide-react";
 import { ListTime, BlockState, Button, Cell, Change, Check, CheckGroup, Decision, Drawer, Fact, Facts, Field, Fold, IconButton, Input, Modal, Notice, Panel, Segments, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr } from "@/app/components/rd";
@@ -70,6 +71,8 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
     const canGrant = rights.includes(PHONE_GRANT), canRevoke = rights.includes(PHONE_REVOKE);
     const [overview, setOverview] = useState<PhoneOverview | null>(null);
     const [requests, setRequests] = useState<PhonePage<PhoneRequest> | null>(null);
+    const requestSize = useListSize(10, () => setRequestPage(1));
+    const historySize = useListSize(10, () => setPage(1));
     const [requestPage, setRequestPage] = useState(1);
     const [selected, setSelected] = useState<string>("");
     const [kind, setKind] = useState<"SUCCESS" | "REQUEST" | "GRANT">("SUCCESS");
@@ -154,7 +157,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         setRequests(null);
         setVerification(null);
         try {
-            const [summary, rows] = await Promise.all([fetchPhoneOverview(userId), fetchPhoneRequests(userId, requestPage)]);
+            const [summary, rows] = await Promise.all([fetchPhoneOverview(userId), fetchPhoneRequests(userId, requestPage, requestSize.pageSize)]);
             if (!live.current || id !== generation.current)
                 return;
             setReadAccess(current => current.phoneDenied ? { ...current, phoneDenied: false } : current);
@@ -171,14 +174,14 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             if (live.current && id === generation.current)
                 setLoading(false);
         }
-    }, [userId, requestPage, syncPending, fail, setReadAccess]);
+    }, [userId, requestPage, requestSize.pageSize, syncPending, fail, setReadAccess]);
     const loadHistory = useCallback(async () => {
         const id = ++historyGeneration.current;
         setHistoryLoading(true);
         setHistory(null);
         setHistoryError("");
         try {
-            const data = await fetchPhoneHistory(userId, kind, page);
+            const data = await fetchPhoneHistory(userId, kind, page, historySize.pageSize);
             if (live.current && id === historyGeneration.current)
                 setHistory(data);
         }
@@ -193,7 +196,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
             if (live.current && id === historyGeneration.current)
                 setHistoryLoading(false);
         }
-    }, [userId, kind, page, fail]);
+    }, [userId, kind, page, historySize.pageSize, fail]);
     useEffect(() => { live.current = true; syncPending(); void load(); return () => { live.current = false; generation.current++; }; }, [load]);
     useEffect(() => { void loadHistory(); return () => { historyGeneration.current++; }; }, [loadHistory]);
     function acceptResult(result: PhoneReceipt | PhoneVerification | null, independent = false) {
@@ -269,7 +272,7 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
         setBusy(true);
         setBindingConflict({ ...conflict, readError: undefined });
         try {
-            const [summary, rows] = await Promise.all([fetchPhoneOverview(userId), fetchPhoneRequests(userId, requestPage)]);
+            const [summary, rows] = await Promise.all([fetchPhoneOverview(userId), fetchPhoneRequests(userId, requestPage, requestSize.pageSize)]);
             if (!live.current || id !== generation.current) return;
             const originalId = conflict.originalRequest.requestId;
             const currentRequest = summary.pendingRequest?.request;
@@ -455,11 +458,11 @@ function AccountPhonePanel({ userId, userLabel, userCode, active, owner, rights,
       </>}
       {!denied && <>
         <div className="c5-detail-switch" aria-label="手机明细"><Button aria-pressed={detail === "requests"} onClick={() => setDetail(detail === "requests" ? "" : "requests")}>申请记录</Button><Button aria-pressed={detail === "models"} onClick={() => setDetail(detail === "models" ? "" : "models")}>手机机型锁</Button><Button aria-pressed={detail === "history"} onClick={() => setDetail(detail === "history" ? "" : "history")}>成功换机与特批历史</Button></div>
-        {detail === "requests" && <Panel title="申请记录" sub={`第 ${requestPage} 页 · 每页 10 条 · ${businessZoneText()}`} flush><Table aria-label="换机申请" label="换机申请" className="c5-phone-requests"><thead><tr><Th>申请</Th><Th>目标安装</Th><Th>状态</Th><Th sticky="end">操作</Th></tr></thead><tbody>{loading ? <TableLoading columns={4} /> : requests?.items.map(row => <Tr key={row.requestId} selected={row.requestId === selected}><Td><Cell main={<PhoneIdentifier value={row.requestNo} />} sub={<ListTime value={row.createdAt} />} title={row.requestNo} /></Td><Td><Cell mono main={<PhoneIdentifier value={row.targetInstallationId} />} title={row.targetInstallationId} /></Td><Td><StatusTag tone={row.status === "PENDING" ? "warn" : "done"} explain={phoneStatusHint(row.status)}>{statusCell(phoneStatusLabel(row.status))}</StatusTag></Td><Td sticky="end"><Button size="sm" disabled={blocked} onClick={() => { setSelected(row.requestId); setVerification(null); setWaiveCount(false); setWaiveInterval(false); setDetail(""); }}>选择申请</Button></Td></Tr>)}{!loading && !requests?.items.length && <TableMessage columns={4}>{error ? "申请尚未确认，请刷新" : "本页暂无换机申请"}</TableMessage>}</tbody></Table>{(requestPage > 1 || requests?.hasMore) && <div className="c5-pager"><span>第 {requestPage} 页</span><Button size="sm" disabled={blocked || requestPage === 1} onClick={() => setRequestPage(value => value - 1)}>上一页申请</Button><Button size="sm" disabled={blocked || !requests?.hasMore} onClick={() => setRequestPage(value => value + 1)}>下一页申请</Button></div>}</Panel>}
+        {detail === "requests" && <Panel title="申请记录" sub={`第 ${requestPage} 页 · 每页 ${requestSize.pageSize} 条 · ${businessZoneText()}`} flush><Table aria-label="换机申请" label="换机申请" className="c5-phone-requests"><thead><tr><Th>申请</Th><Th>目标安装</Th><Th>状态</Th><Th sticky="end">操作</Th></tr></thead><tbody>{loading ? <TableLoading columns={4} /> : requests?.items.map(row => <Tr key={row.requestId} selected={row.requestId === selected}><Td><Cell main={<PhoneIdentifier value={row.requestNo} />} sub={<ListTime value={row.createdAt} />} title={row.requestNo} /></Td><Td><Cell mono main={<PhoneIdentifier value={row.targetInstallationId} />} title={row.targetInstallationId} /></Td><Td><StatusTag tone={row.status === "PENDING" ? "warn" : "done"} explain={phoneStatusHint(row.status)}>{statusCell(phoneStatusLabel(row.status))}</StatusTag></Td><Td sticky="end"><Button size="sm" disabled={blocked} onClick={() => { setSelected(row.requestId); setVerification(null); setWaiveCount(false); setWaiveInterval(false); setDetail(""); }}>选择申请</Button></Td></Tr>)}{!loading && !requests?.items.length && <TableMessage columns={4}>{error ? "申请尚未确认，请刷新" : "本页暂无换机申请"}</TableMessage>}</tbody></Table>{(requestPage > 1 || requests?.hasMore) && <div className="c5-pager"><span>第 {requestPage} 页</span><Button size="sm" disabled={blocked || requestPage === 1} onClick={() => setRequestPage(value => value - 1)}>上一页申请</Button><Button size="sm" disabled={blocked || !requests?.hasMore} onClick={() => setRequestPage(value => value + 1)}>下一页申请</Button></div>}</Panel>}
         {detail === "models" && <PhoneModelLockSection active={active} userId={userId} userCode={userCode} userLabel={userLabel} rights={rights} readAccess={readAccess} setReadAccess={setReadAccess} onPendingChange={onPendingChange} onBusyChange={onBusyChange} />}
         {detail === "history" && <Panel aria-label="换机与处置历史" title="换机与处置历史" icon={Clock3} sub={businessZoneText()} actions={<Segments label="记录类型" value={kind} onChange={value => { setKind(value); setPage(1); }} items={[{ value: "SUCCESS", label: "成功换机" }, { value: "REQUEST", label: "申请记录" }, { value: "GRANT", label: "特批记录" }]} />} flush>
           {historyError && <BlockState state="error" title="历史记录未能读取" detail={historyError} onRetry={() => void loadHistory()} retryLabel="重试历史查询" />}
-          <Table aria-label="换机历史" label="换机历史" className="c5-phone-history"><thead><tr><Th>记录</Th><Th>对象</Th><Th>状态</Th><Th sticky="end">操作</Th></tr></thead><tbody>{historyLoading ? <TableLoading columns={4} /> : history?.items.map((row, index) => { const objectId = kind === "SUCCESS" ? row.sourceId : row.targetInstallationId; return <Tr key={index} selected={historyRow === row} onOpen={() => setHistoryRow(row)}><Td><Cell main={<PhoneIdentifier value={String(row.requestNo ?? row.grantId ?? row.operationId ?? row.requestId ?? "换机记录")} />} sub={<ListTime value={row.createdAt ?? row.issuedAt ?? row.committedAt} />} title={String(row.requestNo ?? row.grantId ?? row.operationId ?? row.requestId ?? "")} /></Td><Td>{objectId != null && <Cell mono main={<PhoneIdentifier value={String(objectId)} />} title={String(objectId)} />}</Td><Td><StatusTag tone={row.status === "PENDING" ? "warn" : row.status === "ACTIVE" ? "ok" : "done"} explain={phoneStatusHint(row.status)}>{row.status ? statusCell(phoneStatusLabel(row.status)) : kind === "SUCCESS" ? "换机成功" : "—"}</StatusTag></Td><Td sticky="end"><Button size="sm" onClick={() => setHistoryRow(row)}>查看详情</Button></Td></Tr>; })}{!historyLoading && !history?.items.length && <TableMessage columns={4}>{historyError ? "历史记录尚未确认" : "本页暂无此类记录"}</TableMessage>}</tbody></Table>{(page > 1 || history?.hasMore) && <div className="c5-pager"><span>第 {page} 页 · 每页 10 条</span><Button size="sm" disabled={historyLoading || page === 1} onClick={() => setPage(value => value - 1)}>上一页历史</Button><Button size="sm" disabled={historyLoading || !history?.hasMore} onClick={() => setPage(value => value + 1)}>下一页历史</Button></div>}
+          <Table aria-label="换机历史" label="换机历史" className="c5-phone-history"><thead><tr><Th>记录</Th><Th>对象</Th><Th>状态</Th><Th sticky="end">操作</Th></tr></thead><tbody>{historyLoading ? <TableLoading columns={4} /> : history?.items.map((row, index) => { const objectId = kind === "SUCCESS" ? row.sourceId : row.targetInstallationId; return <Tr key={index} selected={historyRow === row} onOpen={() => setHistoryRow(row)}><Td><Cell main={<PhoneIdentifier value={String(row.requestNo ?? row.grantId ?? row.operationId ?? row.requestId ?? "换机记录")} />} sub={<ListTime value={row.createdAt ?? row.issuedAt ?? row.committedAt} />} title={String(row.requestNo ?? row.grantId ?? row.operationId ?? row.requestId ?? "")} /></Td><Td>{objectId != null && <Cell mono main={<PhoneIdentifier value={String(objectId)} />} title={String(objectId)} />}</Td><Td><StatusTag tone={row.status === "PENDING" ? "warn" : row.status === "ACTIVE" ? "ok" : "done"} explain={phoneStatusHint(row.status)}>{row.status ? statusCell(phoneStatusLabel(row.status)) : kind === "SUCCESS" ? "换机成功" : "—"}</StatusTag></Td><Td sticky="end"><Button size="sm" onClick={() => setHistoryRow(row)}>查看详情</Button></Td></Tr>; })}{!historyLoading && !history?.items.length && <TableMessage columns={4}>{historyError ? "历史记录尚未确认" : "本页暂无此类记录"}</TableMessage>}</tbody></Table>{(page > 1 || history?.hasMore) && <div className="c5-pager"><span>第 {page} 页 · 每页 {historySize.pageSize} 条</span><Button size="sm" disabled={historyLoading || page === 1} onClick={() => setPage(value => value - 1)}>上一页历史</Button><Button size="sm" disabled={historyLoading || !history?.hasMore} onClick={() => setPage(value => value + 1)}>下一页历史</Button></div>}
         </Panel>}
         {overview && <Fold title="换机规则与登录设备" summary={`策略版本 ${overview.eligibility.policy.policyVersion ?? "待核实"}`}><Panel plain title="当前换机规则"><PhoneFacts value={overview.eligibility.policy} /></Panel><Panel plain title="登录设备">{overview.sessions.length ? overview.sessions.map((row, index) => <Fold key={index} title={row.sessionGroup === "APP" ? "手机应用" : "网页版"} summary={`${row.sessionCount} 条登录记录`}><Facts><Fact k="设备标识">{row.installationId || "—"}</Fact><Fact k="最近活跃">{formatBusinessTimeCompact(row.lastActiveAt)}</Fact><Fact k="应用版本">{row.appSessionVersion ?? "不适用"}</Fact><Fact k="手机执行">{row.executionSupported ? "支持" : "不支持"}</Fact></Facts></Fold>) : <BlockState state="empty" title="暂无有效登录记录" />}</Panel></Fold>}
         {(canGrant || canRevoke) && <Fold title="查询此前操作结果" summary="操作号或原操作标识" explain="只读查询，不会重新提交。可能查到其他用户的结果，须按申请号或特批号核对。"><div className="c5-query-grid"><Field label="查询方式"><Select aria-label="查询方式" value={lookupMode} onChange={setLookupMode} options={[{ value: "id", label: "操作号" }, { value: "key", label: "原操作标识" }]} /></Field>{lookupMode === "key" && <Field label="操作类型"><Select aria-label="操作类型" value={lookupType} onChange={value => setLookupType(value as PhoneCommand)} options={(["PHONE_GRANT_ISSUE", "PHONE_REQUEST_CLOSE", "PHONE_GRANT_REVOKE"] as PhoneCommand[]).filter(value => phoneCommandAllowed(value, rights)).map(value => ({ value, label: phoneLabel(value) }))} /></Field>}<Field label={lookupMode === "id" ? "原操作号" : "当前操作者的原操作标识"}><Input aria-label="原操作查询标识" value={lookup} maxLength={128} onChange={event => setLookup(event.target.value)} /></Field></div><div className="rd-toolbar" data-end=""><Button disabledReason={busy ? "正在查询" : !lookup.trim() ? "填写原操作号或原操作标识" : undefined} onClick={() => void query()}>只读查询</Button></div></Fold>}

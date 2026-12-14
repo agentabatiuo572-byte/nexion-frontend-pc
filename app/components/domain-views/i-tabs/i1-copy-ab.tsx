@@ -177,6 +177,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
   const [expFlt, setExpFlt] = useState<ExpFlt>("all");
   const [versionCopyFlt, setVersionCopyFlt] = useState("all");
   const [versionStatusFlt, setVersionStatusFlt] = useState<VersionStatusFlt>("all");
+  const [versionPageSize, setVersionPageSize] = useState(VERSION_PAGE_SIZE);
   const [versionPage, setVersionPage] = useState(1);
   const [deletingDraftKey, setDeletingDraftKey] = useState<string | null>(null);
   const deleteInFlightRef = useRef(false);
@@ -563,9 +564,9 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
   const filteredVersions = COPY_VERSIONS.filter((row) =>
     (versionCopyFlt === "all" || row.copyKey === versionCopyFlt)
     && (versionStatusFlt === "all" || row.st.toLowerCase() === versionStatusFlt));
-  const versionPages = Math.max(1, Math.ceil(filteredVersions.length / VERSION_PAGE_SIZE));
+  const versionPages = Math.max(1, Math.ceil(filteredVersions.length / versionPageSize));
   const safeVersionPage = Math.min(versionPage, versionPages);
-  const pagedVersions = filteredVersions.slice((safeVersionPage - 1) * VERSION_PAGE_SIZE, safeVersionPage * VERSION_PAGE_SIZE);
+  const pagedVersions = filteredVersions.slice((safeVersionPage - 1) * versionPageSize, safeVersionPage * versionPageSize);
   const filteredExps = EXPS.filter((e) => {
     if (expFlt === "all") return true;
     const st = liveExpState(e);
@@ -1491,8 +1492,8 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
             {filteredVersions.length === 0 && <TableMessage columns={6}>{COPY_VERSIONS.length === 0 ? "还没有版本记录" : "这个筛选下没有版本记录"}</TableMessage>}
           </tbody>
         </Table>
-        {filteredVersions.length > 0 && <Pager label="内容历史" total={filteredVersions.length} page={safeVersionPage} pageSize={VERSION_PAGE_SIZE} sizes={[VERSION_PAGE_SIZE]}
-          onPage={(page) => setVersionPage(Math.min(versionPages, Math.max(1, page)))} onPageSize={() => undefined} />}
+        {filteredVersions.length > 0 && <Pager label="内容历史" total={filteredVersions.length} page={safeVersionPage} pageSize={versionPageSize} sizes={[20, 50, 100]}
+          onPage={(page) => setVersionPage(Math.min(versionPages, Math.max(1, page)))} onPageSize={size => { setVersionPageSize(size); setVersionPage(1); }} />}
       </Panel>
     </div>
   );

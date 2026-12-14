@@ -123,18 +123,18 @@ type ExceptionReads = Record<CaseKind, ExceptionPage> & { fee: ExceptionRecord |
 type ReadSection = keyof ExceptionReads;
 const EMPTY_READS: ExceptionReads = { fee: null, feeCases: [], refund: EMPTY, claim: EMPTY, incident: EMPTY, reorg: EMPTY };
 
-const sectionReaders: { [K in ReadSection]: (scope: ExceptionRequestScope) => Promise<ExceptionReads[K]> } = {
+const sectionReaders: { [K in ReadSection]: (scope: ExceptionRequestScope, limit?: number) => Promise<ExceptionReads[K]> } = {
   fee: readRefundFeePolicy,
   feeCases: readRefundFeeCases,
-  refund: scope => exceptionList(CASE_PATH.refund, undefined, scope),
-  claim: scope => exceptionList(CASE_PATH.claim, undefined, scope),
-  incident: scope => exceptionList(CASE_PATH.incident, undefined, scope),
-  reorg: scope => exceptionList(CASE_PATH.reorg, undefined, scope),
+  refund: (scope, limit) => exceptionList(CASE_PATH.refund, undefined, scope, limit),
+  claim: (scope, limit) => exceptionList(CASE_PATH.claim, undefined, scope, limit),
+  incident: (scope, limit) => exceptionList(CASE_PATH.incident, undefined, scope, limit),
+  reorg: (scope, limit) => exceptionList(CASE_PATH.reorg, undefined, scope, limit),
 };
 
-async function readSection<K extends ReadSection>(section: K, scope: ExceptionRequestScope): Promise<{ value: ExceptionReads[K]; error?: string }> {
+async function readSection<K extends ReadSection>(section: K, scope: ExceptionRequestScope, limit?: number): Promise<{ value: ExceptionReads[K]; error?: string }> {
   try {
-    return { value: await sectionReaders[section](scope) };
+    return { value: await sectionReaders[section](scope, limit) };
   } catch (failure) {
     return { value: EMPTY_READS[section], error: displayAdminReadError(failure) };
   }
@@ -225,14 +225,15 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const ownsRead = useCallback((epoch: number) =>
     epoch === refreshEpoch.current && owns() && adminAuthLifecycleEpoch() === lifecycleEpoch, [owns, lifecycleEpoch]);
 
+  const limits = useRef<Record<CaseKind, number>>({ claim: 20, refund: 20, incident: 20, reorg: 20 });
   const refresh = useCallback(async () => {
     const scope = scopeFor(); scope.assertOwner();
     const epoch = ++refreshEpoch.current;
     refreshing.current = true;
     setLoading(true); setError(""); setMoreErrors({});
     const [p, pc, rf, cl, ri, rc] = await Promise.all([
-      readSection("fee", scope), readSection("feeCases", scope), readSection("refund", scope),
-      readSection("claim", scope), readSection("incident", scope), readSection("reorg", scope),
+      readSection("fee", scope), readSection("feeCases", scope), readSection("refund", scope, limits.current.refund),
+      readSection("claim", scope, limits.current.claim), readSection("incident", scope, limits.current.incident), readSection("reorg", scope, limits.current.reorg),
     ]);
     if (!ownsRead(epoch)) return;
     feeReadable.current = p.value !== null;
@@ -244,13 +245,15 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   }, [scopeFor, ownsRead]);
   useEffect(() => { live.current = true; void refresh(); return () => { live.current = false; refreshEpoch.current++; }; }, [refresh]);
 
-  const retrySection = async (section: ReadSection) => {
+  const retrySection = async (section: ReadSection, size?: number) => {
     if (refreshing.current || activeRetries.current.has(section) || !owns()) return;
     const epoch = refreshEpoch.current;
     activeRetries.current.add(section);
     setRetrying(new Set(activeRetries.current));
     try {
-      const result = await readSection(section, scopeFor());
+      const kind = section === "fee" || section === "feeCases" ? null : section;
+      if (kind && size !== undefined) limits.current[kind] = size;
+      const result = await readSection(section, scopeFor(), kind ? limits.current[kind] : undefined);
       if (!ownsRead(epoch)) return;
       setData(previous => ({ ...previous, [section]: result.value }));
       setErrors(previous => ({ ...previous, [section]: result.error }));
@@ -329,7 +332,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const scope = scopeFor(); scope.assertOwner();
     setBusy(true); setMoreErrors(previous => ({ ...previous, [kind]: "" }));
     try {
-      const next = await exceptionList(CASE_PATH[kind], page.nextBeforeId ?? undefined, scope);
+      const next = await exceptionList(CASE_PATH[kind], page.nextBeforeId ?? undefined, scope, limits.current[kind]);
       scope.assertOwner();
       setData(previous => ({ ...previous, [kind]: { ...next, records: [...page.records, ...next.records] } }));
     }

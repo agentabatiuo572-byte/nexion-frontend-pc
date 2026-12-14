@@ -5,6 +5,7 @@
  * 结果未知时转成页面上方的待确认条（OP-91～OP-96）。读写只认后端的精确码：读 user_c1_read，写 user_c1_write，角色不绕过。
  * 会话变化清列表和详情，晚到的响应不覆盖新的（代次判断原样）。
  */
+import { useListSize } from "@/app/components/rd/use-list-size";
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, Copy, FileText } from "lucide-react";
@@ -57,7 +58,6 @@ const BLOCK_REASONS: Record<string, string> = {
 };
 /** 系统拦下的两个原因码；列表里加「系统拦下：」，分得清是系统拦的还是运营拒的。 */
 const SYSTEM_BLOCKS = ["UNSETTLED_FUNDS_OR_ORDERS", "UNSETTLED_STATE_UNAVAILABLE"];
-const PAGE_SIZE = 20;
 const LOCKED = "这张申请有一次操作结果未知，先到页面上方查询原操作";
 const SUBMITTING = "正在提交，稍候";
 /** 状态已被别人或系统改了：框不关，读回写最新状态（D2-C89）。 */
@@ -146,6 +146,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const [selected, setSelected] = useState<AccountDeletionRequest | null>(null);
   const [detailRead, setDetailRead] = useState<DetailRead>(null);
   const [blockedNote, setBlockedNote] = useState<{ requestNo: string; text: string } | null>(null);
+  const deletionSize = useListSize(20, () => setPage(1));
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState<number | null>(null);
   const [loading, setLoading] = useState(false);
@@ -211,7 +212,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     }
     setError(null);
     try {
-      const result = await fetchAccountDeletions(status, page, PAGE_SIZE, customer);
+      const result = await fetchAccountDeletions(status, page, deletionSize.pageSize, customer);
       if (sessionKey !== currentSessionKey() || !isCurrentAccountDeletionListRead(listGenerationRef.current, generation)) return;
       setList({ customer, rows: result.records });
       setTotal(result.total);
@@ -231,7 +232,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
         setLoading(false);
       }
     }
-  }, [page, status, sessionKey, customerParams]);
+  }, [page, deletionSize.pageSize, status, sessionKey, customerParams]);
 
   useEffect(() => { void refresh(); }, [refresh]);
 
@@ -363,7 +364,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const index = selected ? rows.findIndex((row) => row.requestNo === selected.requestNo) : -1;
   const prevRow = index > 0 ? rows[index - 1] : undefined;
   const nextRow = index >= 0 ? rows[index + 1] : undefined;
-  const lastPage = total === null ? rows.length < PAGE_SIZE : page * PAGE_SIZE >= total;
+  const lastPage = total === null ? rows.length < deletionSize.pageSize : page * deletionSize.pageSize >= total;
   const actions = selected && canWrite && detailReady ? availableActions(selected.status) : [];
   const actionBlock = selected && locked(selected.requestNo) ? LOCKED : submitting ? SUBMITTING : undefined;
   const copyNo = (value: string) => {

@@ -8,6 +8,7 @@
  * 两笔分开结：结算记录每行标这一次发了哪几笔。首购解冻开关在 K1 改，这页只读。
  * 手动的两种结算都只提交审批，另一位超级管理员批准后才发，不受到账时效限制。结果未知保存完整原请求和确认事实，恢复不依赖概览。
  */
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { fetchA2Overview } from "@/lib/admin/a2-client";
@@ -318,6 +319,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const readAt = useMemo(() => (data ? Date.now() : 0), [data]);
   currentRead.current = { data, ready: readReady && !loading };
 
+  const rewardSize = useListSize(20);
   const load = useCallback(async (cursor = "", append = false, keepSaved = false) => {
     const request = ++loadGeneration.current;
     if (append) setLoadingMore(true);
@@ -325,7 +327,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
     try {
       const actor = useAdminAuth.getState().session;
       const [next, queue] = await Promise.all([
-        fetchH8ReferralRewards(cursor),
+        fetchH8ReferralRewards(cursor, rewardSize.pageSize),
         !append && actor?.authorities.includes("platform_a2_read")
           ? fetchA2Overview({}, true).then(value => ({ value }), error => ({ error: displayAdminReadError(error) })) : null,
       ]);
@@ -373,7 +375,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         setLoadingMore(false);
       }
     }
-  }, [readTargetEligibility]);
+  }, [readTargetEligibility, rewardSize.pageSize]);
 
   useEffect(() => {
     void load();

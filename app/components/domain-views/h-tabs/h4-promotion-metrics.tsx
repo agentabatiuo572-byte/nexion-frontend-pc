@@ -1,4 +1,5 @@
 "use client";
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { H4DateTimeField } from './h4-date-time-field';
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useEffect, useRef, useState } from 'react';
@@ -62,6 +63,12 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
     finally {
         setLoading(false);
     } };
+    const metricsSize = useListSize(20, limit => {
+        if (!query) return;
+        setPrevious([]);
+        setJob(null);
+        void read({ ...freshQuery(query), limit });
+    });
     const changeGroup = (groupBy: string) => {
         if (!query) return;
         const next = { ...query };
@@ -104,7 +111,7 @@ export default function PromotionMetrics({ activity, catalog, can, onBack, recov
     const failure = !!readError&&<ReadError target={recovery?.target || "统计时段"} title={reportFailed ? "活动效果查询加载失败" : undefined}
         describeError={snapshotExpired ? () => "数据已更新，请重新查询" : reportFailed ? displayAdminReadError : undefined} error={readError} retryLabel={snapshotExpired ? "重新查询" : recovery?.target === '原导出任务' ? "重查原任务" : recovery ? "重试" : "继续修改"} retry={()=>{if(recovery)recovery.retry();else setError(null);}}/>;
     const sales=data?.salesBySku;
-    return <><section className="card"><form className="filter metrics-filter" onSubmit={e=>{e.preventDefault();setPrevious([]);setJob(null);void read({...filter,limit:20});}}><Field label="活动"><select value={activity.activityId} onChange={()=>undefined}><option value={activity.activityId}>{activity.name||'未命名活动'}</option></select></Field><Field label="活动版本"><select value={filter.version} onChange={e=>setFilter({...filter,version:e.target.value})}><option value="">合并所有版本</option>{(versions.data?.items||[]).map(v=><option value={v.version} key={v.version}>v{v.version}</option>)}</select></Field><H4DateTimeField label="开始时间" required timeZone={filter.timezone} value={dateInput(filter.from,filter.timezone)} onChange={value=>{try{setFilter({...filter,from:utcInput(value,filter.timezone)||''});}catch(f){failedRead.current=null;setError(f);}}}/><H4DateTimeField label="结束时间" required timeZone={filter.timezone} value={dateInput(filter.to,filter.timezone)} onChange={value=>{try{setFilter({...filter,to:utcInput(value,filter.timezone)||''});}catch(f){failedRead.current=null;setError(f);}}}/><Button kind="primary" type="submit" disabled={loading||!can('growth_promotion_metrics_read')}>查询</Button></form></section>
+    return <><section className="card"><form className="filter metrics-filter" onSubmit={e=>{e.preventDefault();setPrevious([]);setJob(null);void read({...filter,limit:metricsSize.pageSize});}}><Field label="活动"><select value={activity.activityId} onChange={()=>undefined}><option value={activity.activityId}>{activity.name||'未命名活动'}</option></select></Field><Field label="活动版本"><select value={filter.version} onChange={e=>setFilter({...filter,version:e.target.value})}><option value="">合并所有版本</option>{(versions.data?.items||[]).map(v=><option value={v.version} key={v.version}>v{v.version}</option>)}</select></Field><H4DateTimeField label="开始时间" required timeZone={filter.timezone} value={dateInput(filter.from,filter.timezone)} onChange={value=>{try{setFilter({...filter,from:utcInput(value,filter.timezone)||''});}catch(f){failedRead.current=null;setError(f);}}}/><H4DateTimeField label="结束时间" required timeZone={filter.timezone} value={dateInput(filter.to,filter.timezone)} onChange={value=>{try{setFilter({...filter,to:utcInput(value,filter.timezone)||''});}catch(f){failedRead.current=null;setError(f);}}}/><Button kind="primary" type="submit" disabled={loading||!can('growth_promotion_metrics_read')}>查询</Button></form></section>
     {!rewardsOpen&&failure}{loading?<Loading/>:!data?(failedQuery.current ? null : <Empty title="选择统计范围后查询">请选择统计范围后查询。</Empty>):<><Stats items={[[ '净实收（USDT）',<Amount value={data.netReceivedUsdt}/>,'实付减已确认退款'],['实付订单',data.paidOrders,'当前统计范围内的实付订单'],['已确认退款（USDT）',<Amount value={data.refundUsdt}/>,'整单钱包退款事实'],['转化率',data.conversionRate??'未提供','当前统计范围；缺来源时写未提供']]}/><Notice title={'统计截止 '+formatTime(data.asOf,data.timezone)+'（'+zoneLabel(data.timezone)+'）'} kind={data.completeness==='COMPLETE'?'':'warn'}>{data.completeness==='COMPLETE'?'统计资料已汇总':data.completeness==='DELAYED'?'部分统计资料延迟':'部分统计资料暂不可用'}。建单按创建时间，成交按付款时间，退款截至这次统计。</Notice>
     <div className="h4-versions-grid">
       <Panel title="收入和成本（USDT）" icon={Scale} tone="role-1" explain="同一币种放一起比：卖出去净收到多少、送出去的赠品按原订单应付算多少、USDT 奖励发了多少。UVT 奖励不折算、不相加，在下面按资产单独列。">{(() => { const usdt = data.assets.find(x => x.asset === 'USDT'); const rows = [{ key: 'net', label: '净实收', value: num(data.netReceivedUsdt), text: <Amount value={data.netReceivedUsdt} unit="USDT"/> }, { key: 'gift', label: '赠品成本', value: data.giftCostUsdt === null ? null : num(data.giftCostUsdt), text: data.giftCostUsdt === null ? '未提供（原订单缺证据）' : <Amount value={data.giftCostUsdt} unit="USDT"/> }, { key: 'usdt', label: 'USDT 奖励已发', value: usdt?.issued == null ? null : num(usdt.issued), text: <Amount value={usdt?.issued} unit="USDT"/> }]; return rows.every(r => !r.value) ? <BlockState state="empty" title="这个时段没有收入和成本"/> : <BarList label="收入和成本" rows={rows}/>; })()}</Panel>

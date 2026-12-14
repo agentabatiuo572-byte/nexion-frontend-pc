@@ -1,5 +1,6 @@
 "use client";
 
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ListTime, Drawer, Button, BlockState, Cell, Explain, Fact, Facts, Fold, Notice, Table, TableMessage, Th, Tr, Td } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
@@ -22,7 +23,6 @@ type PairCell = { main: string; sub?: string; code?: boolean };
 /** facts 有值时代替一行「核对摘要」；tech 放进折叠的技术信息。 */
 type Result = { headings: string[]; firstColumnIsTime?: true; rows: (string | PairCell)[][]; total: number | null; next: boolean; summary: string; note?: string; version?: string; facts?: readonly { k: string; v: ReactNode }[]; tech?: string; historyIncomplete?: boolean };
 type SuccessList = { version: string; rows: string[][]; restricted: number };
-const PAGE_SIZE = 10;
 const beijingTime = new Intl.DateTimeFormat("en-CA", { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", timeZone: "Asia/Shanghai", hourCycle: "h23" });
 /** TX-26 full time in Beijing time, 2026-11-05 14:30:00; callers state the zone once. */
 export const beijing = (time: string) => { const parts = Object.fromEntries(beijingTime.formatToParts(new Date(time)).map(part => [part.type, part.value])); return `${parts.year}-${parts.month}-${parts.day} ${parts.hour}:${parts.minute}`; };
@@ -30,20 +30,20 @@ const changed = () => new SupportClientError(409, undefined, "SUPPORT_STATISTIC_
 /** 统计、能看到、看不到各是一条事实，分三行写，不拼进一个值（VS-109）。 */
 const countFacts = (total: number, visible: number, restricted: number, unit: string) => [{ k: "统计总数", v: total + unit }, { k: "你能看到", v: visible + unit }, { k: "看不到的", v: restricted ? restricted + unit : <span className="rd-weak">无</span> }];
 
-async function maintenancePage(source: Extract<StatisticSource, { kind: "maintenance" }>, page: number, version: string | undefined, cache: { current: SuccessList | null }, signal: AbortSignal): Promise<Result> {
+async function maintenancePage(source: Extract<StatisticSource, { kind: "maintenance" }>, page: number, size: number, version: string | undefined, cache: { current: SuccessList | null }, signal: AbortSignal): Promise<Result> {
   const { overview, choice: { metric, day } } = source;
   const { scope, performance } = overview;
   if (metric === "STOPPED") {
-    const current = await supportClient.snapshot({ mode: scope.mode, groupId: scope.groupId ?? undefined, agentId: scope.agentAdminId ?? undefined, filter: "STOPPED", pageNum: page, pageSize: PAGE_SIZE, signal });
+    const current = await supportClient.snapshot({ mode: scope.mode, groupId: scope.groupId ?? undefined, agentId: scope.agentAdminId ?? undefined, filter: "STOPPED", pageNum: page, pageSize: size, signal });
     const list = current.customers;
     if (!list.available || list.filter !== "STOPPED" || list.records.some(row => row.maintenanceEnabled)) throw new Error("STOPPED_LIST_UNAVAILABLE");
     if (current.overview.scope.actorId !== scope.actorId || list.total !== current.overview.counts.stoppedMaintenanceCustomers) throw changed();
-    return { headings: ["客户编号", "客户名称", "当前归属客服编号"], rows: list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.displayName ?? "") || "—", String(row.agentAdminId ?? "—")]), total: list.total, next: page * PAGE_SIZE < list.total, summary: "当前暂停主动维护 " + list.total + " 人", note: `按当前归属逐页核对 · 本页核对时间（${businessZone().label}） ${formatBusinessTimeCompact(current.overview.evaluatedAt, "—")}` };
+    return { headings: ["客户编号", "客户名称", "当前归属客服编号"], rows: list.records.map(row => [row.customerNo ?? row.customerId, operatorNicknameText(row.displayName ?? "") || "—", String(row.agentAdminId ?? "—")]), total: list.total, next: page * size < list.total, summary: "当前暂停主动维护 " + list.total + " 人", note: `按当前归属逐页核对 · 本页核对时间（${businessZone().label}） ${formatBusinessTimeCompact(current.overview.evaluatedAt, "—")}` };
   }
   const byCustomer = metric === "SUCCESSFUL_CUSTOMER";
   if (!performance.scopeVersion) return { headings: [], rows: [], total: null, next: false, summary: "明细还在同步", note: "这项维护统计还在同步，暂时核对不了明细，稍后刷新工作台再看。" };
   const rawMetric: PerformanceMetric = byCustomer ? "SUCCESSFUL_CYCLE" : metric;
-  const pageSize = byCustomer ? 100 : PAGE_SIZE;
+  const pageSize = byCustomer ? 100 : size;
   const first = await supportClient.performanceDetails(overview, rawMetric, day, { pageNum: byCustomer ? 1 : page, pageSize, expectedQueryVersion: version, signal });
   const period = (day ? "业务日 " + day + " · " : "") + `业务时区 ${first.timeZone} · 统计区间（${businessZone().label}）${formatBusinessTimeCompact(first.windowFrom, "—")} 至 ${formatBusinessTimeCompact(first.windowTo, "—")}，不含结束时刻。`;
   if (byCustomer) {
@@ -64,10 +64,10 @@ async function maintenancePage(source: Extract<StatisticSource, { kind: "mainten
       cache.current = { version: first.queryVersion, restricted, rows: Array.from(customers, ([customer, row]) => [row.lastAt, customer, String(row.cycles)]) };
     }
     const list = cache.current;
-    return { headings: ["最近成功时间", "客户编号", "成功周期数"], firstColumnIsTime: true, rows: list.rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE), total: list.rows.length, next: page * PAGE_SIZE < list.rows.length, summary: "", facts: countFacts(performance.successfulCustomerCount, list.rows.length, list.restricted, " 人"), note: period, version: first.queryVersion };
+    return { headings: ["最近成功时间", "客户编号", "成功周期数"], firstColumnIsTime: true, rows: list.rows.slice((page - 1) * size, page * size), total: list.rows.length, next: page * size < list.rows.length, summary: "", facts: countFacts(performance.successfulCustomerCount, list.rows.length, list.restricted, " 人"), note: period, version: first.queryVersion };
   }
   return { headings: ["事件时间", "客户编号", "原客服编号", "关联记录编号"], firstColumnIsTime: true,
-    rows: first.records.map(row => [row.eventAt, row.customerId, row.agentId, (metric === "EXECUTION" ? "执行 " + row.id + " · 周期 " + row.cycleId + " · 消息 " : "周期 " + row.id + " · 成功事件 ") + (row.sourceId ?? "—") + " · 归属 " + row.assignmentId]), total: first.visibleCount, next: page * PAGE_SIZE < first.visibleCount,
+    rows: first.records.map(row => [row.eventAt, row.customerId, row.agentId, (metric === "EXECUTION" ? "执行 " + row.id + " · 周期 " + row.cycleId + " · 消息 " : "周期 " + row.id + " · 成功事件 ") + (row.sourceId ?? "—") + " · 归属 " + row.assignmentId]), total: first.visibleCount, next: page * size < first.visibleCount,
     summary: "", facts: countFacts(first.total, first.visibleCount, first.restrictedCount, " 条"), note: period, version: first.queryVersion };
 }
 
@@ -104,7 +104,7 @@ function measuredText<T>(metric: ReturnType<typeof performanceMeasured<T>>, disp
   return metric.observed === null ? "—" : <>{display(metric.observed)}（已核小计）</>;
 }
 
-async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page: number, version: string | undefined, signal: AbortSignal): Promise<Result> {
+async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page: number, size: number, version: string | undefined, signal: AbortSignal): Promise<Result> {
   const { origin, metric, query } = source;
   const currency = query.currency ?? "USDT";
   const amountOf = (receipt: SupportAnalyticsResponse) => metric === "net" ? receipt.scopeSummary.financial.currencies.find(row => row.currency === currency)?.net : fundAmount(receipt.funds, metric, currency);
@@ -125,7 +125,7 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
   if (source.detailView || metric === "net" && query.basis === "PERIOD_EVENT") {
     const view = source.detailView ?? "NET_CONTRIBUTIONS";
     const options = { basis: "PERIOD_EVENT", from: query.from, to: query.to, groupId: query.groupId, agentId: query.agentId,
-      currency: query.currency, sortKey: "SUCCEEDED_AT", direction: "DESC", pageNum: page, pageSize: PAGE_SIZE, expectedVersion: version, signal } as const;
+      currency: query.currency, sortKey: "SUCCEEDED_AT", direction: "DESC", pageNum: page, pageSize: size, expectedVersion: version, signal } as const;
     const list = origin.performance && view !== "NET_CONTRIBUTIONS"
       ? await supportPerformanceAnalyticsClient.firstDetails({ ...options, view }, origin.performance.window)
       : await supportAnalyticsClient.details({ ...options, view });
@@ -174,8 +174,8 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
       version: list.queryVersion ?? undefined };
   }
   // Net uses the entire authorized scope. Wallet and withdrawal totals use the selected current customers.
-  // Without a query version there is no next page, so this one read takes everything the backend allows instead of cutting the list at PAGE_SIZE.
-  const projection: SupportAnalyticsQuery = { ...query, view: "CUSTOMERS", sortKey: undefined, direction: undefined, pageNum: page, pageSize: origin.queryVersion ? PAGE_SIZE : 100, expectedVersion: version, signal };
+  // Without a query version there is no next page, so this one read takes everything the backend allows instead of cutting the list at size.
+  const projection: SupportAnalyticsQuery = { ...query, view: "CUSTOMERS", sortKey: undefined, direction: undefined, pageNum: page, pageSize: origin.queryVersion ? size : 100, expectedVersion: version, signal };
   if (metric === "net") Object.assign(projection, { keyword: undefined, firstState: "ALL", category: "ALL", filter: "ALL" });
   const list = await supportPerformanceAnalyticsClient.query(projection, origin.generation);
   if (origin.performance && list.performance?.window.sourceVersion !== origin.performance.window.sourceVersion) throw changed();
@@ -190,13 +190,14 @@ async function fundPage(source: Extract<StatisticSource, { kind: "fund" }>, page
 }
 
 export function M1StatisticDetails({ source, onClose, onInvalid }: { source: StatisticSource; onClose: () => void; onInvalid: (status: number) => void }) {
+  const detailSize = useListSize(10, () => setPage(1));
   const [page, setPage] = useState(1), [retry, setRetry] = useState(0);
   const [result, setResult] = useState<Result | null>(null), [error, setError] = useState<"" | "read" | "unreconciled" | "historyIncomplete">("");
   const version = useRef<string | undefined>(undefined), successList = useRef<SuccessList | null>(null);
   useEffect(() => {
     const controller = new AbortController();
     setResult(null); setError("");
-    const task = source.kind === "maintenance" ? maintenancePage(source, page, version.current, successList, controller.signal) : fundPage(source, page, version.current, controller.signal);
+    const task = source.kind === "maintenance" ? maintenancePage(source, page, detailSize.pageSize, version.current, successList, controller.signal) : fundPage(source, page, detailSize.pageSize, version.current, controller.signal);
     void task.then(next => { if (!controller.signal.aborted) { version.current = next.version; setResult(next); } }).catch(cause => {
       if (controller.signal.aborted) return;
       if (cause instanceof SupportClientError && [401, 403, 404, 409].includes(cause.status)) {
@@ -207,7 +208,7 @@ export function M1StatisticDetails({ source, onClose, onInvalid }: { source: Sta
         : cause instanceof SupportClientError && cause.backendMessage === "SUPPORT_ANALYTICS_HISTORY_INCOMPLETE" ? "historyIncomplete" : "read");
     });
     return () => controller.abort();
-  }, [source, page, retry, onInvalid]);
+  }, [source, page, detailSize.pageSize, retry, onInvalid]);
   const title = source.kind === "maintenance" ? maintenanceLabels[source.choice.metric] : source.detailView === "FIRST_DEPOSITS" ? "充值首充" : source.detailView === "FIRST_PURCHASES" ? "付费购机首充" : fundLabels[source.metric];
   const zoneLabel = businessZone().label;
   const cutoff = source.kind === "maintenance" ? source.overview.evaluatedAt : source.origin.asOf;

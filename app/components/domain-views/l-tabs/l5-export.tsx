@@ -7,6 +7,7 @@
  * 读取、筛选、翻页、四种提交和下载的请求沿用改版前的写法（请求逐字节不变），这里只换界面。
  * 明文敏感字段导出保持服务端阻断。
  */
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
@@ -179,7 +180,6 @@ const L5_TASK_FILTERS = [
   { value: "GENERATING", label: "生成中" },
   { value: "READY", label: "已就绪" },
 ] as const;
-const L5_TASK_PAGE_SIZE = 8;
 type L5TaskFilter = typeof L5_TASK_FILTERS[number]["value"];
 const isNetworkTree = (task: LExportTask) => task.reportType.trim().toUpperCase() === "NETWORK_TREE";
 /** 团队关系明细的列名按文件里的叫法翻：V-Rank 是会员等级，团队GMV 是关系记录上的累计量，不是已支付成交额；部分脱敏另有一行写。 */
@@ -237,6 +237,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const { toast } = ctx;
   const reach = useReach();
   const [filterStatus, setFilterStatus] = useState<L5TaskFilter>("");
+  const taskSize = useListSize(8, () => setTaskPageNum(1));
   const [taskPageNum, setTaskPageNum] = useState(1);
   const [taskPageResult, setTaskPage] = useState<{
     source: unknown; status: string; pageNum: number; page: AdminPage<LExportTask>;
@@ -362,7 +363,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     }
   }
   const taskPage = taskPageResult && taskPageResult.source === data
-    && taskPageResult.status === filterStatus && taskPageResult.pageNum === taskPageNum
+    && taskPageResult.status === filterStatus && taskPageResult.pageNum === taskPageNum && taskPageResult.page.pageSize === taskSize.pageSize
     ? taskPageResult.page : null;
   const financeRecoveryState = (record: PendingL5Task) => financeRerunState(
     record, taskPage?.records.find(task => task.id === record.task.id),
@@ -378,7 +379,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     setTaskPage(null);
     setTaskLoading(true);
     setTaskError(null);
-    fetchL5ExportTasks(filterStatus, taskPageNum, L5_TASK_PAGE_SIZE)
+    fetchL5ExportTasks(filterStatus, taskPageNum, taskSize.pageSize)
       .then((page) => {
         if (!alive || !isCurrent()) return;
         for (const record of l5TaskCommands.list()) {
@@ -403,7 +404,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
     return () => {
       alive = false;
     };
-  }, [filterStatus, taskPageNum, data, owner]);
+  }, [filterStatus, taskPageNum, taskSize.pageSize, data, owner]);
   useEffect(() => {
     if (!data) {
       setRegulatoryOptions(null);
@@ -956,7 +957,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const effSt = (t: LExportTask): string => t.st.toUpperCase();
   const effActs = (t: LExportTask): LExportTask["acts"] => t.acts;
   const visibleTasks = EXPORT_TASKS;
-  const taskPageSize = taskPage?.pageSize ?? L5_TASK_PAGE_SIZE;
+  const taskPageSize = taskPage?.pageSize ?? taskSize.pageSize;
   const taskTotal = taskPage?.total ?? visibleTasks.length;
   const taskPages = l5PageCount(taskTotal, taskPageSize);
   // 重新发起由操作者填理由（OP-115 L5-A05），理由原样传进请求；结果未知后「按原操作重试」沿用已存的那条命令，不再问理由（OP-94）。
