@@ -12,7 +12,7 @@ import { ADMIN_ERROR_MESSAGES, displayAdminReadError } from "@/lib/admin/error-m
 import { createH6Batch } from "@/lib/admin/h-client";
 import { H6_OPERATION_CODE, H6InvalidResponseError, type H6Batch, type H6CreateRequest } from "@/lib/admin/h6-contract";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
-import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "@/lib/admin/outcome-classification";
+import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import {
   createPendingMutationStore,
   isRetryExpired,
@@ -48,22 +48,25 @@ function unknownBanner(record: PendingCreate) {
   };
 }
 
-type GrowthError = Error & {
-  status?: number;
-  apiCode?: number;
-  apiMessage?: string;
-  bodyUnreadable?: boolean;
-  unknownOutcome?: boolean;
-};
-
-function isCreateRejection(error: unknown): error is GrowthError {
-  if (!(error instanceof Error)) return false;
-  const { status, apiCode, apiMessage, bodyUnreadable, unknownOutcome } = error as GrowthError;
-  return typeof status === "number" && isDeterministicRejection(status, apiCode)
-    // 兼容 2xx 包业务拒绝。HTTP 错误与正文不一致、任一层超时都不能证明未建批。
-    && !bodyUnreadable && !unknownOutcome && typeof apiCode === "number" && Number.isInteger(apiCode)
-    && apiCode >= 400 && apiCode < 500 && apiCode !== 408 && (status < 300 || status === apiCode)
-    && !isIdempotencyOutcomeOpen(apiMessage) && apiMessage !== "OPERATION_RESULT_UNKNOWN";
+function createFailure(error: unknown) {
+  if (!(error instanceof Error)) return "unknown";
+  const { status, apiCode, reasonCode, bodyUnreadable, unknownOutcome } = error as Error & {
+    status?: number;
+    apiCode?: number;
+    reasonCode?: string;
+    bodyUnreadable?: boolean;
+    unknownOutcome?: boolean;
+  };
+  // 兼容 2xx 包业务错误。HTTP 错误与正文矛盾时，不能按其中一方清掉原键。
+  if (bodyUnreadable || unknownOutcome || typeof status !== "number" || typeof apiCode !== "number"
+    || !Number.isInteger(apiCode) || apiCode < 400 || apiCode >= 500
+    || (status !== apiCode && !(status >= 200 && status < 300))) return "unknown";
+  if (apiCode === 401) return "unauthorized";
+  if (apiCode === 403 || isPermissionDenied(error)) return "forbidden";
+  // H6 建批专例：A2 明确拒绝这次不同的内容，不能把原键对应的旧审批单当成本次提交。
+  if (apiCode === 409 && reasonCode === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH") return "conflict";
+  if (reasonCode === "OPERATION_RESULT_UNKNOWN") return "unknown";
+  return isExplicitRejection(status === apiCode ? error : { status: apiCode, reasonCode }) ? "rejected" : "unknown";
 }
 
 /** H6「礼品码」建批宿主：将新建批次抽屉、提交审批确认框与顶部结果/未知横幅接到列表页的 H6ListHooks。 */
@@ -112,22 +115,15 @@ export function H6CreateHost({
         setBanner({ kind: "submitted", ...receipt, batchState: "PENDING" });
         setRefreshToken(value => value + 1);
       } catch (cause) {
-        if (isCreateRejection(cause)) {
-          const { status, apiCode, apiMessage } = cause;
+        const failure = createFailure(cause);
+        if (failure === "rejected" || failure === "conflict") {
           pending.forget(H6_OPERATION_CODE, commandKey);
-          if (status === 401 || apiCode === 401) {
-            useAdminAuth.getState().signOut();
-          } else if (status === 403 || apiCode === 403 || isPermissionDenied(cause)) {
-            announcePermissionDenied("GIFT_CODE_FORBIDDEN");
-          } else if (apiMessage === "IDEMPOTENCY_KEY_PAYLOAD_MISMATCH") {
-            // 建批经 A2 提案，异参冲突的原始错误码与礼品码直接写不同。
-            throw new Error("GIFT_CODE_REQUEST_CONFLICT");
-          } else {
-            throw cause;
-          }
-        } else {
-          setBanner(unknownBanner(record));
+          if (failure === "conflict") throw new Error("GIFT_CODE_REQUEST_CONFLICT");
+          throw cause;
         }
+        setBanner(unknownBanner(record));
+        if (failure === "unauthorized") useAdminAuth.getState().signOut();
+        if (failure === "forbidden") announcePermissionDenied("GIFT_CODE_FORBIDDEN");
       }
       setCreateOpen(false);
     },
