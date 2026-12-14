@@ -2209,7 +2209,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     return confirmed;
   };
 
-  const showH6Approval = (decision: Exclude<A2H6Decision, { kind: "UNKNOWN" }>, reason: string) => {
+  const showH6Approval = (decision: Exclude<A2H6Decision, { kind: "UNKNOWN" }>, reason: string, pendingTarget: "dialog" | "page") => {
     const { batch } = decision;
     const result = h6BatchOutcome(batch, a2H6Status(batch));
     const prefix = `${batch.proposalId}：`;
@@ -2222,14 +2222,14 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     setRefusals(current => {
       const others = current.filter(item => typeof item === "string" ? !item.startsWith(prefix)
         : item.proposalId !== batch.proposalId || item.batchId !== batch.batchId);
-      if (pending) return [...others, { proposalId: batch.proposalId, batchId: batch.batchId, text }];
+      if (pending) return pendingTarget === "dialog" ? others : [...others, { proposalId: batch.proposalId, batchId: batch.batchId, text }];
       return blocked ? [...others, text] : others;
     });
     if (!blocked) toast(text, result.tone === "done" || result.tone === "danger" ? "info" : "success");
     return pending ? text : undefined;
   };
 
-  const runDecision = async (kind: A2DecisionKind, w: DecisionTicket, reason: string, by = operator, refreshFailure?: RefreshDecisionFailure) => {
+  const runDecision = async (kind: A2DecisionKind, w: DecisionTicket, reason: string, by = operator, refreshFailure?: RefreshDecisionFailure, pendingTarget: "dialog" | "page" = "page") => {
     if (kind === "approve") {
       const quotaConflict = quotaApprovalConflicts.get(w.id);
       if (quotaConflict) throw new ConfirmReadConflict(undefined, quotaConflict, true);
@@ -2264,7 +2264,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     },
     async (receipt) => {
       if (receipt && "kind" in receipt) {
-        if (receipt.kind !== "UNKNOWN") h6PendingMessage = showH6Approval(receipt, reason);
+        if (receipt.kind !== "UNKNOWN") h6PendingMessage = showH6Approval(receipt, reason, pendingTarget);
         await refreshAfterWrite();
         return receipt.kind !== "UNKNOWN";
       }
@@ -2422,7 +2422,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       syncPending();
       clearDecisionPendingNote(record);
       if (decision) {
-        showH6Approval(decision, record.reason);
+        showH6Approval(decision, record.reason, "page");
         await refreshAfterWrite();
       } else toast(DECISION_DONE(DECISION_VERB[kind], record.target), "success");
       return receipt;
@@ -3113,10 +3113,23 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             e1CoverageRefused = true;
             e1CoverageRefusalReasons.current.set(draftKey, reason);
             return refreshE1ApprovalCoverage(w, request);
-          } : undefined);
+          } : undefined, "dialog");
           if (outcome === "ok") {
             // 原命令已经明确未执行并解除，交给确认框显示原因、保留输入。
-            if (h6PendingMessage) throw new Error(h6PendingMessage);
+            if (h6PendingMessage) {
+              // 按号读不含批准资格，留框再批须以重读的总览为准。
+              const latest = mainRef.current?.operationQueue.find(row => row.id === w.id && isH6BatchTicket(row) && row.obj === w.obj);
+              if (!latest || latest.rawStatus !== "pending" || !latest.giftCodeBatch || !canDecide(latest, "approve")) {
+                const block = latest && latest.status !== "pending" && Object.hasOwn(HIST_LABEL, latest.status)
+                  ? `这张审批单当前为「${HIST_LABEL[latest.status]}」。关闭确认框后查看最新状态。`
+                  : latest?.rawStatus === "pending" && latest.giftCodeBatch
+                    ? latest.approveDeniedMessage ?? NO_DECIDE
+                    : "这张审批单的最新状态未确认。关闭确认框并刷新审批列表后再核对。";
+                blockAfterWrite(block);
+                return false;
+              }
+              throw new Error(h6PendingMessage);
+            }
             if (e1Create) e1CoverageRefusalReasons.current.delete(draftKey);
             if (sponsorStale) setRefusals(current => [...current, sponsorStale]);
             else if (businessResult) toast(`${w.id} 已批准，${f4ApprovalResultText(businessResult)}`, businessResult.status === "NOT_EXECUTED" ? "info" : "success");
