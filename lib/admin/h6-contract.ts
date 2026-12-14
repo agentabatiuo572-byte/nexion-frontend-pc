@@ -111,7 +111,6 @@ export const h6Paths = {
   },
   create: H6_BATCHES,
   detail: h6BatchPath,
-  proposal: (proposalId: string) => `/${H6_HEAD}/proposals/${encodeURIComponent(proposalId)}`,
   codes(batchId: string, { fromSerial, limit }: H6CodeQuery) {
     if (!Number.isSafeInteger(fromSerial) || fromSerial < 1 || !Number.isSafeInteger(limit) || limit < 1 || limit > 100) throw new Error("REQUEST_PARAMETER_INVALID");
     const query = new URLSearchParams({ fromSerial: String(fromSerial), limit: String(limit) });
@@ -221,25 +220,6 @@ export function parseH6BatchSnapshot(value: unknown) {
     submittedValue: parseH6Valuation(row.submittedValue),
     checkedValue: row.checkedValue == null ? null : parseH6Valuation(row.checkedValue),
   };
-}
-export type H6BatchSnapshot = ReturnType<typeof parseH6BatchSnapshot>;
-
-export function parseH6Proposal(value: unknown, proposalId: string) {
-  const row = object(value);
-  const giftCodeBatch = parseH6BatchSnapshot(row.giftCodeBatch);
-  if (row.operationCode !== H6_OPERATION_CODE || giftCodeBatch.proposalId !== proposalId) invalid();
-  return { operationCode: H6_OPERATION_CODE, giftCodeBatch } as const;
-}
-export type H6Proposal = ReturnType<typeof parseH6Proposal>;
-
-/** 批准回包必须同时核对 HTTP 和业务裁决。按单号读取时直接看快照，不套用批准的 HTTP 状态。 */
-export function h6ApprovalResult(httpStatus: number, { state, checkResult }: H6BatchSnapshot) {
-  if (httpStatus === 200 && checkResult === "APPROVED" && state !== "PENDING" && state !== "REJECTED" && state !== "WITHDRAWN") {
-    return "APPROVED";
-  }
-  if (httpStatus === 503 && state === "PENDING" && checkResult === "GIFT_CODE_COVERAGE_UNAVAILABLE") return "PENDING";
-  if (httpStatus === 409 && state === "REJECTED" && H6_REJECT_REASONS.some(reason => reason === checkResult)) return "REJECTED";
-  return null;
 }
 
 function batch(row: Record<string, unknown>) {

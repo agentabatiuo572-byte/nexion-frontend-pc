@@ -1022,9 +1022,9 @@ export function H6DetailDrawer({
                   ) : (
                     codes.map((code) => {
                       const codeMeta = H6_CODE_STATE_META[code.state];
-                      const revealed = revealedCodes[code.serial];
-                      const highlighted = Boolean(revealed) || highlightedSerial === code.serial;
                       const viewAct = ctx.access.action("VIEW", code.actions);
+                      const revealed = viewAct.visible ? revealedCodes[code.serial] : undefined;
+                      const highlighted = Boolean(revealed) || highlightedSerial === code.serial;
                       const copyAct = ctx.access.action("COPY", code.actions);
                       const voidAct = ctx.access.action("VOID", code.actions);
                       const canVoidThis = voidAct.visible && voidAct.enabled;

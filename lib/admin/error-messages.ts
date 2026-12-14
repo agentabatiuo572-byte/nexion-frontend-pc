@@ -4181,7 +4181,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   AVATAR_READ_FAILED: "原头像暂时没加载出来，原来选的头像还在，点「重试」再加载。",
   // 共用账务服务的原因（USDT 入金、已入账冲突冻结都会写出），不带域前缀，说法不限定充值。
   TRON_ADDRESS_INVALID: "TRC20 地址格式不对，这次没有生效；请核对地址。",
-  // H6 礼品码（建批、审批、批次/码操作与查询，对应后端 GiftCode* 码表；仅补文案，接线留给后续逻辑项）。
+  // H6 礼品码（建批、审批、批次/码操作与查询，对应后端 GiftCode* 码表）。
   GIFT_CODE_FORBIDDEN: "当前账号没有这项礼品码操作权限，请联系超级管理员在「角色管理」里核对授权。",
   GIFT_CODE_SUPER_ADMIN_REQUIRED: "这项操作只有超级管理员能做，请由超级管理员处理。",
   GIFT_CODE_BATCH_INVALID: "批次奖励内容、张数、限领或有效天数不符合要求，这次没有提交。请逐项核对后重试。",

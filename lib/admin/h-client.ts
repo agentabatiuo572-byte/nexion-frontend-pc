@@ -4,7 +4,7 @@ import { h5RuleWriteRefusal } from "./h5-contract";
 import {
   H6_EXPORT_HEADERS, H6InvalidResponseError, h6Paths,
   parseH6Batches, parseH6BatchDetail, parseH6BatchVoid, parseH6Claims, parseH6Codes, parseH6CodeVoid,
-  parseH6Created, parseH6Plaintext, parseH6Proposal, parseH6Retry, parseH6TrialProducts,
+  parseH6Created, parseH6Plaintext, parseH6Retry, parseH6TrialProducts,
   type H6BatchQuery, type H6ClaimQuery, type H6CodeQuery, type H6CreateRequest, type H6ExportFile,
   type H6ExportRequest, type H6PlaintextRequest, type H6Reason,
 } from "./h6-contract";
@@ -763,10 +763,6 @@ export async function createH6Batch(body: H6CreateRequest, key: string) {
 
 export async function fetchH6BatchDetail(batchId: string) {
   return parseH6BatchDetail(await growthRequest(h6Paths.detail(batchId)), batchId);
-}
-
-export async function fetchH6Proposal(proposalId: string) {
-  return parseH6Proposal(await growthRequest(h6Paths.proposal(proposalId)), proposalId);
 }
 
 export async function fetchH6Codes(batchId: string, query: H6CodeQuery) {

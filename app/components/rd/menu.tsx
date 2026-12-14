@@ -23,8 +23,6 @@ export interface MoreMenuItem {
   /** 可选前置图标。 */
   icon?: ReactNode;
   danger?: boolean;
-  /** 可选分组分隔：在这一项之前插入一条真正的 role="separator" 分隔线（首项自动忽略，不放假菜单项）。 */
-  separatorBefore?: boolean;
   disabledReason?: ReactNode;
   onSelect: () => void;
 }
@@ -54,7 +52,7 @@ export function MoreMenu({ label = "更多操作", items, disabled = false, sepa
       <Popover.Portal>
         <Popover.Content className="rd-pop rd-menu" role="menu" aria-label={label} align="end" sideOffset={6} collisionPadding={12} onClick={(event) => event.stopPropagation()} onKeyDown={moveFocus}>
           {items.map((item, index) => {
-            const showSep = index > 0 && (item.separatorBefore || (separateDanger && Boolean(item.danger) && !items[index - 1]?.danger));
+            const showSep = index > 0 && separateDanger && Boolean(item.danger) && !items[index - 1]?.danger;
             return (
               <Fragment key={item.key}>
                 {showSep && <div role="separator" className="rd-menu-sep" />}

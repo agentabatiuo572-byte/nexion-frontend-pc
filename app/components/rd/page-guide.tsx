@@ -15,7 +15,7 @@
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { ArrowDown, BookOpen } from "lucide-react";
-import { getPageGuide, type PageGuideBlock, type PageGuideContent, type PageGuideLongSection, type PageGuideWidth } from "@/lib/admin/page-guides";
+import { getPageGuide, type PageGuideBlock, type PageGuideContent, type PageGuideLongSection } from "@/lib/admin/page-guides";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { Fold } from "./fold";
 import { Drawer } from "./overlay";
@@ -108,10 +108,6 @@ export function PageGuide({
   content,
   open: controlledOpen,
   onOpenChange,
-  title,
-  subtitle,
-  width,
-  body,
 }: {
   pageId: string;
   guideId?: string;
@@ -120,14 +116,6 @@ export function PageGuide({
   /** 可选受控开关：供空态「先看运营指南」与页头共用同一个抽屉开关。 */
   open?: boolean;
   onOpenChange?: (open: boolean) => void;
-  /** 可选抽屉标题；不传取 content.title 或默认「这页怎么用」。 */
-  title?: ReactNode;
-  /** 可选抽屉副标题；不传取 content.subtitle。 */
-  subtitle?: ReactNode;
-  /** 可选抽屉宽度："default"（540）或 "long" / 640（640，DP-34 长文破例）。 */
-  width?: PageGuideWidth | 640;
-  /** 可选整段替换长文内容（可放流程图和表格）；传了就整段替换标准三段正文。 */
-  body?: ReactNode;
 }) {
   const guide = content ?? getPageGuide(guideId);
   const adminId = useAdminAuth((state) => state.session?.adminId);
@@ -161,20 +149,15 @@ export function PageGuide({
     if (open) dismissHint();
   }, [open, dismissHint]);
   const standardGuide = guide && guide.mode !== "replace" ? guide : null;
-  const hasReplacement = body !== undefined || guide?.mode === "replace";
-  if (!guide && body === undefined) return null;
+  const hasReplacement = guide?.mode === "replace";
+  if (!guide) return null;
   // 一句一行：技术信息是查证时才看的，不能是一整段（DT-08、VS-51）。
   const more = guide?.more?.split(/(?<=[。；])/).map((line) => line.trim()).filter(Boolean);
-  const drawerTitle = title ?? guide?.title ?? "这页怎么用";
-  const drawerSub = subtitle ?? guide?.subtitle;
-  const resolvedWidth = width ?? guide?.width ?? "default";
-  const isLongWidth = resolvedWidth === "long" || resolvedWidth === 640;
+  const drawerTitle = guide.title ?? "这页怎么用";
+  const drawerSub = guide.subtitle;
+  const resolvedWidth = guide.width ?? "default";
+  const isLongWidth = resolvedWidth === "long";
   const keep = guide?.keep ?? [];
-  const replaceNode = body !== undefined
-    ? body
-    : guide?.mode === "replace"
-      ? (guide.body ?? (guide.sections ? <LongGuideSections sections={guide.sections} keep={keep} /> : null))
-      : null;
   return (
     <>
       <Tooltip.Provider delayDuration={100}>
@@ -200,7 +183,7 @@ export function PageGuide({
       >
         {hasReplacement ? (
           <>
-            {replaceNode}
+            <LongGuideSections sections={guide.sections} keep={keep} />
             {extra}
             {more && <Fold key={guideId} inset title="技术信息" summary={`${more.length} 条`}><ul className="rd-guide-more">{more.map((line) => <li key={line}><KeepText text={line} phrases={keep} /></li>)}</ul></Fold>}
           </>

@@ -69,6 +69,10 @@ export function H6GiftCodesWorkspace({
   const [refreshToken, setRefreshToken] = useState(0);
   const topNoticeRef = useRef<HTMLDivElement>(null);
 
+  useEffect(() => {
+    setRevealedCodes({});
+  }, [ctx.access]);
+
   // 打开页面期间越过 24 小时也要收起重放入口，不删除原记录。
   useEffect(() => {
     const now = Date.now();

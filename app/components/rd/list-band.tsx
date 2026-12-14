@@ -49,7 +49,6 @@ export function ListBand({
   mode = "summary",
   value,
   onChange,
-  filterAnnouncement,
   items,
   className,
 }: {
@@ -60,8 +59,6 @@ export function ListBand({
   value?: string | null;
   /** mode="filter" 下点击未选格传入该格 key、再点已选格传入 null。若格本身传了 onSelect 则优先调用格的 onSelect。 */
   onChange?: (next: string | null) => void;
-  /** mode="filter" 切换选择态时的读屏播报文本覆盖。 */
-  filterAnnouncement?: (item: ListBandItem, selected: boolean) => string;
   items: readonly ListBandItem[];
   className?: string;
 }) {
@@ -79,8 +76,6 @@ export function ListBand({
 
   const selectedItemRef = useRef(selectedItem);
   selectedItemRef.current = selectedItem;
-  const filterAnnouncementRef = useRef(filterAnnouncement);
-  filterAnnouncementRef.current = filterAnnouncement;
   const prevSelectedRef = useRef<{ key: string | null; item: ListBandItem | null } | null>(null);
 
   useEffect(() => {
@@ -95,10 +90,10 @@ export function ListBand({
     if (!prev || prev.key === selectedKey) return;
     if (currentItem) {
       const labelText = typeof currentItem.label === "string" ? currentItem.label : currentItem.key;
-      setAnnouncement(filterAnnouncementRef.current?.(currentItem, true) ?? `已按「${labelText}」筛选`);
+      setAnnouncement(`已按「${labelText}」筛选`);
     } else if (prev.item) {
       const prevLabelText = typeof prev.item.label === "string" ? prev.item.label : prev.item.key;
-      setAnnouncement(filterAnnouncementRef.current?.(prev.item, false) ?? `已取消「${prevLabelText}」筛选`);
+      setAnnouncement(`已取消「${prevLabelText}」筛选`);
     } else {
       setAnnouncement("");
     }

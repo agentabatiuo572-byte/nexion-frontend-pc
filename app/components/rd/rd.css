@@ -842,8 +842,6 @@ body:has(.rd-drawer[data-state="open"][data-size="long"]) .rd-toast-host { left:
 .rd-guide-table tbody th { font-weight: 600; color: var(--rd-text); }
 .rd-guide-table tbody td { color: var(--rd-text); }
 .rd-guide-table tbody td[data-tone="ok"] { color: var(--rd-ok); font-weight: 500; }
-.rd-guide-table tbody td[data-tone="warn"] { color: var(--rd-warn); font-weight: 500; }
-.rd-guide-table tbody td[data-tone="danger"] { color: var(--rd-danger); font-weight: 500; }
 .rd-guide-table tbody td[data-tone="muted"] { color: var(--rd-text-2); }
 .rd-guide-table tbody tr:last-child :is(th, td) { border-bottom: 0; }
 

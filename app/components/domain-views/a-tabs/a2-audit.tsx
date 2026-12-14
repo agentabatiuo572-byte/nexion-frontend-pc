@@ -1014,7 +1014,7 @@ function readRoute(search: string) {
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: LOG_PAGE_SIZES.some((size) => size === pageSize) ? pageSize : 10,
     // 只认站内用户详情或礼品码页的地址，别的不当返回入口（PG-17）。
-    returnTo: /^(?:\/users\/search\/[^/?#]+|\/growth\/gift-codes(?:[?#].*)?)$/.test(returnTo) ? returnTo : "",
+    returnTo: /^(?:\/users\/search\/[^/?#]+|\/growth\/gift-codes)(?:[?#].*)?$/.test(returnTo) ? returnTo : "",
   };
 }
 

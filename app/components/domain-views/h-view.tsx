@@ -38,9 +38,12 @@ const FOLD: Record<string, string> = { H1: "H1", H2: "H2", H3: "H3", H4: "H4", H
 
 export function HDomainView({ meta }: { meta: DomainViewMeta }) {
   const [toastNode, setToast] = useToast();
-  const access = useAdminAuth(useShallow((state) => [state.authEpoch, state.session?.role, ...(state.session?.authorities ?? [])]));
+  const access = useAdminAuth(useShallow((state) => [state.authEpoch, state.session?.role, ...(state.session?.authorities ?? [])] as const));
   const tab = useMemo(() => FOLD[meta.l2Id] ?? "H1", [meta.l2Id]);
-  const giftSession = useAdminAuth(state => tab === "H6" ? state.session : null);
+  const giftAccess = useMemo(() => {
+    const [, role, ...authorities] = access;
+    return h6Access(role ? { role, authorities } : null);
+  }, [access]);
   const [rhythm, setRhythm] = useState<H1RhythmOverview | null>(null);
   const [mc, setActionConfirm] = useState<ActionConfirmReq | null>(null);
   // 页签自己关框时记下来：框关了才需要轻提示，框开着错误就写在框里。
@@ -76,7 +79,7 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
       {tab === "H4" && <H4Promotions ctx={ctx} legacy={(section, go) => <H4LegacyCenter ctx={ctx} section={section} onSection={go} />} />}
       {tab === "H5" && <H5DailyMilestones ctx={ctx} />}
       {tab === "H6" && <H6CreateHost ctx={{
-        access: h6Access(giftSession),
+        access: giftAccess,
         toast: ctx.toast,
         openActionConfirm: ctx.openActionConfirm,
         confirmOpen: ctx.confirmOpen,
@@ -101,7 +104,7 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
           confirmLabelForValue={mc.confirmLabelForValue}
           confirmTone={mc.confirmTone}
           statedBrief={mc.statedBrief}
-          coverageCheck={mc.coverageCheck}
+          coverageCheck={tab === "H6" ? mc.coverageCheck : undefined}
           coverageLead={mc.coverageLead}
           reasonPlaceholder={mc.reasonPlaceholder}
           reasonPolicyOptional={mc.reasonPolicyOptional}

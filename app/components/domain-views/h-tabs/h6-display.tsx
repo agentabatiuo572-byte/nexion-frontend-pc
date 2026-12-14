@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { StateTone } from "@/app/components/rd";
-import { H6_REJECT_REASONS, type H6Batch, type H6BatchState, type H6Claim, type H6Group, type H6Rewards } from "@/lib/admin/h6-contract";
+import { H6_REJECT_REASONS, type H6Batch, type H6BatchState, type H6Claim, type H6Rewards } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
 
 /** 下游子模块（新建批次抽屉、批次详情与码抽屉、重试/导出/作废确认弹窗、建批未知恢复条）接线契约。 */
@@ -35,13 +35,6 @@ export interface H6ListHooks {
 }
 
 export const H6_PAGE_SIZES = [10, 20, 50] as const;
-
-export const H6_GROUP_LABEL: Record<H6Group, string> = {
-  PENDING: "等批准或生成中",
-  FAILED: "生成失败",
-  ACTIVE: "可领取",
-  ENDED: "已结束",
-};
 
 export const H6_STATE_META: Record<H6BatchState, { label: string; tone: StateTone }> = {
   PENDING: { label: "待审批", tone: "warn" },

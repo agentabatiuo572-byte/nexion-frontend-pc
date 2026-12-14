@@ -5,7 +5,6 @@ import {
   type H6TrialProduct,
 } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
-import { formatFixedAmount } from "../d-tabs/d-amount";
 import { H6_STATE_META, formatH6Decimal } from "./h6-display";
 
 /** 后端 Java Integer 最大值；张数、转盘票、限领、天数均需落在正整数范围内。 */
@@ -126,11 +125,6 @@ export function formatExactInt(rawInt: string): string {
   const trimmed = rawInt.trim();
   if (!/^\d+$/.test(trimmed)) return trimmed;
   return trimmed.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-}
-
-/** 估值小数格式化：纯十进制四舍五入统一显示 2 位小数，保留千分位（TX-20）。 */
-export function formatH6EstimateDecimal(raw: string): string {
-  return formatFixedAmount(raw.replace(/,/g, "").trim(), { decimals: 2 }).display;
 }
 
 /** 解析正整数（<= Java Integer.MAX_VALUE）。 */

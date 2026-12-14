@@ -1,4 +1,3 @@
-import type { ReactNode } from "react";
 import { permName } from "@/lib/admin/rbac-labels";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY } from "../operator-copy";
 import type { CustomerFilterMode } from "../customer-phone";
@@ -51,11 +50,10 @@ export interface StandardPageGuideContent extends PageGuidePresentation {
   terms: readonly { name: string; text: string }[];
 }
 
-/** 整段替换长文指南（DP-34 破例页，如 H6）：支持结构化区块（含流程图、表格）或自定义 body。 */
+/** 整段替换长文指南（DP-34 破例页，如 H6）：支持结构化区块（含流程图、表格）。 */
 export interface LongPageGuideContent extends PageGuidePresentation {
   mode: "replace";
-  sections?: readonly PageGuideLongSection[];
-  body?: ReactNode;
+  sections: readonly PageGuideLongSection[];
 }
 
 export type PageGuideContent = StandardPageGuideContent | LongPageGuideContent;
