@@ -2,7 +2,7 @@
 
 import type { ReactNode } from "react";
 import type { StateTone } from "@/app/components/rd";
-import type { H6Batch, H6BatchState, H6Claim, H6Group, H6Rewards } from "@/lib/admin/h6-contract";
+import { H6_REJECT_REASONS, type H6Batch, type H6BatchState, type H6Claim, type H6Group, type H6Rewards } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
 import { listAmounts } from "./h-list-colors";
 
@@ -96,7 +96,7 @@ export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?:
   const extraParts: string[] = [];
   if (rewards.tickets !== null) extraParts.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
   if (rewards.productNo !== null && rewards.trialDays !== null) {
-    extraParts.push(`试用 ${rewards.productName ?? rewards.productNo} · ${fmtNum(rewards.trialDays)} 天`);
+    extraParts.push(`试用设备 ${rewards.productName ?? rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
   }
 
   if (moneyParts.length > 0) {
@@ -119,8 +119,8 @@ export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?:
   };
 }
 
-/** 领取记录表「整组内容」单行摘要。 */
-export function formatClaimRewards(rewards: H6Rewards): string {
+/** 领取记录表「整组内容」分项数组（每项内不断行，便于按「+」边界换行）。 */
+export function formatClaimRewardParts(rewards: H6Rewards): string[] {
   const parts: string[] = [];
   if (rewards.usdt) parts.push(`${formatH6Decimal(rewards.usdt)} USDT`);
   if (rewards.uvt) parts.push(`${formatH6Decimal(rewards.uvt)} UVT`);
@@ -128,13 +128,22 @@ export function formatClaimRewards(rewards: H6Rewards): string {
   if (rewards.productNo !== null && rewards.trialDays !== null) {
     parts.push(`试用设备 ${rewards.productName ?? rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
   }
+  return parts;
+}
+
+/** 领取记录表「整组内容」单行摘要。 */
+export function formatClaimRewards(rewards: H6Rewards): string {
+  const parts = formatClaimRewardParts(rewards);
   return parts.length > 0 ? parts.join(" + ") : "—";
 }
 
-/** 提交与批准次行文字。 */
+/** 提交与批准次行文字。自动驳回写「提交 {提交人} · 未批准」，人工驳回保留「驳回 {人}」。 */
 export function formatBatchActors(batch: H6Batch): string {
   const maker = batch.maker ?? `管理员 #${batch.makerId}`;
   if (batch.state === "REJECTED") {
+    const isAutoReject = batch.checkResult !== null
+      && (H6_REJECT_REASONS as readonly string[]).includes(batch.checkResult);
+    if (isAutoReject) return `提交 ${maker} · 未批准`;
     if (batch.checker) return `提交 ${maker} · 驳回 ${batch.checker}`;
     if (batch.checkerId) return `提交 ${maker} · 驳回 #${batch.checkerId}`;
     return `提交 ${maker} · 未批准`;
@@ -179,20 +188,14 @@ export function MaskedGiftCode({ code }: { code: string }) {
   );
 }
 
-/** 领取记录中的试用设备当前状态映射。 */
+/** 领取记录中的试用设备当前状态映射（仅识别 USER_STOPPED / EXPIRED，其余统一「已结束」，不露原码）。 */
 export function formatClaimDeviceState(claim: Pick<H6Claim, "deviceState" | "endReason">): string {
   if (claim.deviceState === "ACTIVE") return "试用中";
   if (claim.deviceState === "ENDED") {
-    const raw = claim.endReason?.trim() ?? "";
-    if (!raw) return "已结束";
-    const upper = raw.toUpperCase();
-    if (upper === "EXPIRED" || upper === "AUTO_EXPIRED" || upper === "MATURED" || raw === "到期收回" || raw === "已到期收回") {
-      return "已到期收回";
-    }
-    if (upper === "USER_STOPPED" || upper === "STOPPED" || upper === "EARLY_STOPPED" || upper === "USER_ENDED" || raw === "用户提前停用") {
-      return "用户提前停用";
-    }
-    return raw;
+    const reason = claim.endReason?.trim();
+    if (reason === "EXPIRED") return "已到期收回";
+    if (reason === "USER_STOPPED") return "用户提前停用";
+    return "已结束";
   }
   return "—";
 }

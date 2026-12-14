@@ -21,42 +21,42 @@
   white-space: nowrap;
 }
 
-/* 4 格统计带骨架：与 ListBand 几何一致，无内嵌硬边卡片 */
-.h6-band-skel-panel {
-  padding: 0;
-  overflow: hidden;
-}
-
-.h6-band-skel-grid {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-
-.h6-band-skel-cell {
-  display: flex;
-  flex-direction: column;
+.h6-head-readonly {
+  display: inline-flex;
+  align-items: center;
   gap: var(--rd-space-2);
-  padding: var(--rd-space-3) var(--rd-space-5) var(--rd-space-4);
-  min-width: 0;
+  white-space: nowrap;
 }
 
-.h6-band-skel-cell + .h6-band-skel-cell {
-  border-left: 1px solid var(--rd-line);
+.h6-readonly-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  height: var(--rd-control-h-sm);
+  padding: 0 var(--rd-space-2);
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-surface);
+  border: 1px solid var(--rd-border);
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-medium);
+  white-space: nowrap;
 }
 
-.h6-band-skel-hd {
-  width: 52%;
-  height: 14px;
+.h6-readonly-text {
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  white-space: nowrap;
 }
 
+/* 4 格统计带数字骨架：保留真实标签与副标题，仅数字位占位 */
 .h6-band-skel-val {
-  width: 34%;
+  width: 56px;
   height: 28px;
-}
-
-.h6-band-skel-sub {
-  width: 78%;
-  height: 12px;
+  margin-block: 4px;
+  border-radius: var(--rd-radius-tag);
 }
 
 /* 主列表面板：顶栏（页签 + 计数 + 角色说明）+ 筛选条 + 表格 + 分页 */
@@ -129,11 +129,17 @@
 }
 
 .h6-batch-select {
-  min-width: 176px;
+  display: inline-flex;
+  flex: none;
 }
 
 .h6-batch-picker {
   min-width: 210px;
+}
+
+.h6-batch-picker .rd-input::placeholder {
+  color: var(--rd-text);
+  opacity: 1;
 }
 
 .h6-load-line {
@@ -160,8 +166,28 @@
   padding-right: var(--rd-panel-pad-x);
 }
 
-.h6-wrap-sub {
-  white-space: normal;
+.h6-sub-ellipsis {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.h6-fold-only {
+  display: none;
+}
+
+.h6-unclaimed-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.h6-batch-table :is(th, td).h6-col-expiry {
+  padding-left: var(--rd-space-3);
 }
 
 .h6-main-strong {
@@ -179,17 +205,44 @@
   font-weight: var(--rd-weight-semibold);
 }
 
+/* 实色张数进度条（对齐原型 .gen-prog，对比度 >= 4:1，无渐变） */
 .h6-prog {
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
   gap: var(--rd-space-2);
+  max-width: 100%;
   white-space: nowrap;
 }
 
-/* 保证非零进度主段在紧凑条里仍满足 >=4px 最小段宽（H5） */
-.h6-prog .rd-ratio[data-size="compact"] > .rd-ratio-main {
+.h6-prog-track {
+  position: relative;
+  width: 40px;
+  height: 5px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-seg-track);
+  overflow: hidden;
+  flex: none;
+}
+
+.h6-prog-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
   min-width: 4px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-ink-2);
+}
+
+.h6-prog-fill-bad {
+  background: var(--rd-rose-bar);
+}
+
+.h6-prog-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .h6-status-cell {
@@ -197,14 +250,45 @@
   flex-direction: column;
   align-items: flex-start;
   gap: var(--rd-space-1);
+  max-width: 100%;
   min-width: 0;
 }
 
 .h6-status-note {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--rd-text-3);
   font-size: var(--rd-text-axis);
   line-height: var(--rd-lh-axis);
   white-space: nowrap;
+}
+
+.h6-fold-only,
+.h6-fold-only.h6-status-note {
+  display: none;
+}
+
+.h6-claim-col-reward .rd-cell-main {
+  white-space: normal;
+}
+
+.h6-claim-reward {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal;
+}
+
+.h6-reward-part {
+  display: inline-block;
+  white-space: nowrap;
+}
+
+.h6-reward-sep {
+  white-space: pre;
 }
 
 .h6-row-actions {
@@ -285,10 +369,14 @@
 
 .h6-state-desc {
   margin: 0;
-  max-width: 500px;
+  max-width: 600px;
   color: var(--rd-text-2);
   font-size: var(--rd-text-body);
   line-height: var(--rd-lh-body);
+}
+
+.h6-state-line {
+  display: block;
 }
 
 .h6-state-actions {
@@ -321,8 +409,17 @@
 }
 
 @media (max-width: 1420px) {
-  .h6-table {
-    --rd-cell-pad: 5px;
+  .h6-batch-table {
+    table-layout: fixed;
+    width: 100%;
+    --rd-cell-pad: 4px;
+    --rd-cell-pad-y: 10px;
+    font-size: var(--rd-text-aux);
+    line-height: var(--rd-lh-aux);
+  }
+
+  .h6-claims-table {
+    --rd-cell-pad: 8px;
     --rd-cell-pad-y: 10px;
     font-size: var(--rd-text-aux);
     line-height: var(--rd-lh-aux);
@@ -341,12 +438,57 @@
     line-height: var(--rd-lh-axis);
   }
 
+  /* 1280 下按 ST-75 重新分配列宽：10 列精确落入 100% 宽度，张数与状态单行完整可读，零横向滚动 */
+  .h6-batch-table .h6-col-batch {
+    width: 14.2%;
+  }
+
+  .h6-batch-table .h6-col-reward {
+    width: 12.6%;
+  }
+
+  .h6-batch-table .h6-col-qty {
+    width: 16.4%;
+  }
+
+  .h6-batch-table .h6-col-claimed {
+    width: 5.2%;
+  }
+
+  .h6-batch-table .h6-col-unclaimed {
+    width: 5.4%;
+  }
+
+  .h6-batch-table .h6-col-voided {
+    width: 5.4%;
+  }
+
+  .h6-batch-table .h6-col-expired {
+    width: 4.8%;
+  }
+
+  .h6-batch-table .h6-col-expiry {
+    width: 13.0%;
+  }
+
+  .h6-batch-table .h6-col-status {
+    width: 12.4%;
+  }
+
+  .h6-batch-table .h6-col-actions {
+    width: 10.6%;
+  }
+
+  .h6-batch-table .rd-cell {
+    max-width: 100%;
+  }
+
   .h6-prog {
     gap: var(--rd-space-1);
   }
 
-  .h6-prog .rd-ratio[data-size="compact"] {
-    width: 44px;
+  .h6-prog-track {
+    width: 34px;
   }
 
   .h6-mask {
@@ -358,26 +500,80 @@
   .h6-mask-dots {
     letter-spacing: 0;
   }
-
-  .h6-status-note {
-    white-space: normal;
-  }
-
-  .h6-claim-reward {
-    white-space: normal;
-  }
 }
 
 @media (max-width: 1180px) {
-  .h6-band-skel-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .h6-batch-table {
+    table-layout: fixed;
+    width: 100%;
+    --rd-cell-pad: 4px;
+    --rd-cell-pad-y: 10px;
   }
 
-  .h6-band-skel-cell:nth-child(odd) {
-    border-left: 0;
+  .h6-batch-table :is(th, td):first-child {
+    padding-left: var(--rd-space-3);
   }
 
-  .h6-band-skel-cell:nth-child(n + 3) {
-    border-top: 1px solid var(--rd-line);
+  .h6-batch-table :is(th, td):last-child {
+    padding-right: var(--rd-space-3);
+  }
+
+  /* ≤1180 折叠已作废、已过期（并入未领）与有效期（并入状态），保证 1024 无横向滚动且状态常显 */
+  .h6-batch-table .h6-col-voided,
+  .h6-batch-table .h6-col-expired,
+  .h6-batch-table .h6-col-expiry,
+  .h6-batch-table tbody tr[aria-hidden] td:nth-child(6),
+  .h6-batch-table tbody tr[aria-hidden] td:nth-child(7),
+  .h6-batch-table tbody tr[aria-hidden] td:nth-child(8) {
+    display: none;
+  }
+
+  .h6-fold-only,
+  .h6-fold-only.h6-status-note {
+    display: block;
+  }
+
+  .h6-unclaimed-cell .h6-fold-only {
+    color: var(--rd-text-3);
+    font-size: var(--rd-text-axis);
+    line-height: var(--rd-lh-axis);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .h6-batch-table :is(th, td).h6-col-status {
+    padding-left: var(--rd-space-3);
+  }
+
+  /* 7 列精确落入 100% 宽度（1024px 下内容区 760px，零溢出） */
+  .h6-batch-table .h6-col-batch {
+    width: 18.0%;
+  }
+
+  .h6-batch-table .h6-col-reward {
+    width: 15.2%;
+  }
+
+  .h6-batch-table .h6-col-qty {
+    width: 17.6%;
+  }
+
+  .h6-batch-table .h6-col-claimed {
+    width: 7.0%;
+  }
+
+  .h6-batch-table .h6-col-unclaimed {
+    width: 10.4%;
+  }
+
+  .h6-batch-table .h6-col-status {
+    width: 17.8%;
+  }
+
+  .h6-batch-table .h6-col-actions {
+    width: 14.0%;
+  }
+
+  .h6-prog-track {
+    width: 28px;
   }
 }

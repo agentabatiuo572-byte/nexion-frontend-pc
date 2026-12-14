@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   AlertTriangle,
   Ban,
@@ -24,6 +24,7 @@ import {
   FilterBar,
   FilterField,
   Input,
+  KeepText,
   ListBand,
   ListTime,
   MoreMenu,
@@ -31,7 +32,6 @@ import {
   PageTabs,
   Pager,
   Panel,
-  RatioBar,
   SearchSelect,
   Select,
   StatusTag,
@@ -72,7 +72,7 @@ import {
   formatBatchRewards,
   formatCheckResultNote,
   formatClaimDeviceState,
-  formatClaimRewards,
+  formatClaimRewardParts,
   h6A2Href,
   type H6ListHooks,
 } from "./h6-display";
@@ -164,18 +164,197 @@ function readInitialRoute(search: string): {
   };
 }
 
+const BAND_SKELETON_META = [
+  { key: "PENDING", label: "等批准或生成中", dot: "warn", sub: "待审批、已批准和正在生成" },
+  { key: "FAILED", label: "生成失败", dot: "danger", sub: "超级管理员重试或整批作废" },
+  { key: "ACTIVE", label: "可领取", dot: "ok", sub: "已生成完，在有效期内" },
+  { key: "ENDED", label: "已结束", dot: "neutral", sub: "已驳回、已撤回、已过期和已作废" },
+] as const;
+
 function BandSkeleton() {
   return (
-    <div className="rd-panel h6-band-skel-panel" aria-hidden="true">
-      <div className="h6-band-skel-grid">
-        {[0, 1, 2, 3].map((idx) => (
-          <div key={idx} className="h6-band-skel-cell">
-            <span className="rd-skeleton h6-band-skel-hd" />
-            <span className="rd-skeleton h6-band-skel-val" />
-            <span className="rd-skeleton h6-band-skel-sub" />
+    <section className="rd-panel d-band-panel" aria-label="礼品码批次状态统计" aria-busy="true">
+      <div className="d-band" data-cols={4} data-mode="summary" role="group" aria-label="礼品码批次状态统计">
+        {BAND_SKELETON_META.map((item) => (
+          <div key={item.key} className="d-gtab" data-item-key={item.key} data-cp="stat" data-tone="neutral">
+            <div className="d-gtab-hd">
+              <i className="d-gdot" data-tone={item.dot} aria-hidden="true" />
+              <span className="d-gtab-name">{item.label}</span>
+            </div>
+            <div className="d-gtab-v">
+              <span className="rd-skeleton h6-band-skel-val" aria-hidden="true" />
+            </div>
+            <div className="d-gtab-s">{item.sub}</div>
           </div>
         ))}
       </div>
+    </section>
+  );
+}
+
+function validateJumpPage(draft: string, pages: number): { target: number | null; error: string | null } {
+  const raw = draft.trim();
+  if (!raw) return { target: null, error: null };
+  if (!/^\d+$/.test(raw)) {
+    return { target: null, error: `请输入 1–${fmtNum(pages)} 之间的整数页码` };
+  }
+  const target = Number(raw);
+  if (!Number.isSafeInteger(target) || target < 1 || target > pages) {
+    return { target: null, error: `页码超出范围，请输入 1–${fmtNum(pages)} 之间的整数` };
+  }
+  return { target, error: null };
+}
+
+/** 批次列表分页：列表抬头已写「共 N 批」，分页只写页码与本页范围（DP-61 同屏总数只出现一次），样式与行为对齐共用 Pager。 */
+function H6BatchPager({
+  total,
+  page,
+  pageSize,
+  sizes,
+  loading,
+  onPage,
+  onPageSize,
+}: {
+  total: number;
+  page: number;
+  pageSize: number;
+  sizes: readonly number[];
+  loading: boolean;
+  onPage: (page: number) => void;
+  onPageSize: (size: number) => void;
+}) {
+  const sizeBox = useRef<HTMLSpanElement>(null);
+  const sizeFocused = useRef(false);
+  const loadingNow = useRef(loading);
+  loadingNow.current = loading;
+  const [jumpDraft, setJumpDraft] = useState("");
+  const [jumpTouched, setJumpTouched] = useState(false);
+  const [jumpAttempted, setJumpAttempted] = useState(false);
+  const jumpId = useId();
+  const jumpErrorId = useId();
+  const jumpStatusId = useId();
+  const safeSize = Math.max(1, pageSize);
+  const pages = Math.max(1, Math.ceil(total / safeSize));
+
+  useEffect(() => {
+    if (loading || !sizeFocused.current) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) sizeBox.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    sizeFocused.current = !!sizeBox.current?.contains(document.activeElement);
+  }, [loading]);
+
+  useEffect(() => {
+    setJumpDraft("");
+    setJumpTouched(false);
+    setJumpAttempted(false);
+  }, [page, pages]);
+
+  if (total <= 0) return null;
+
+  const from = Math.min(total, (Math.max(1, page) - 1) * safeSize + 1);
+  const to = Math.min(total, Math.max(1, page) * safeSize);
+  const jumpLocked = loading || pages <= 1;
+  const jumpLockReason = loading ? "正在加载，暂不能跳转" : pages <= 1 ? "当前只有 1 页" : null;
+  const trimmedJump = jumpDraft.trim();
+  const hasJumpDraft = trimmedJump.length > 0;
+  const jumpValidation = validateJumpPage(jumpDraft, pages);
+  const jumpInvalid = hasJumpDraft && jumpValidation.error !== null;
+  const emptyJumpError = `请输入 1–${fmtNum(pages)} 之间的整数页码`;
+  const shownJumpError = jumpLocked
+    ? null
+    : jumpInvalid && (jumpTouched || jumpAttempted)
+      ? jumpValidation.error
+      : !hasJumpDraft && jumpAttempted
+        ? emptyJumpError
+        : null;
+  const jumpButtonReason = jumpLockReason
+    ?? (jumpInvalid ? jumpValidation.error : !hasJumpDraft ? "请先输入页码" : undefined);
+
+  const submitJump = () => {
+    if (jumpLocked) return;
+    if (!hasJumpDraft || jumpValidation.error !== null || jumpValidation.target === null) {
+      setJumpAttempted(true);
+      return;
+    }
+    setJumpDraft("");
+    setJumpTouched(false);
+    setJumpAttempted(false);
+    if (jumpValidation.target !== page) onPage(jumpValidation.target);
+  };
+
+  return (
+    <div className="rd-pager" data-list-pager="" data-list-label="礼品码批次">
+      <span className="rd-pager-range">
+        第 {page} / {pages} 页
+        <span className="rd-pager-items">{` · 第 ${fmtNum(from)}–${fmtNum(to)} 批`}</span>
+      </span>
+      <div className="rd-pager-tools">
+        {sizes.length > 1 && (
+          <span
+            ref={sizeBox}
+            className="rd-pager-size"
+            onFocus={() => { sizeFocused.current = true; }}
+            onBlur={() => { if (!loadingNow.current) sizeFocused.current = false; }}
+          >
+            <Select
+              aria-label="礼品码批次每页批数"
+              value={String(pageSize)}
+              disabled={loading}
+              onChange={(value) => onPageSize(Number(value))}
+              options={sizes.map((size) => ({ value: String(size), label: `${size} 批/页` }))}
+            />
+          </span>
+        )}
+        <Button size="sm" aria-label="礼品码批次 上一页" aria-disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>
+          上一页
+        </Button>
+        <Button size="sm" aria-label="礼品码批次 下一页" aria-disabled={loading || page >= pages} onClick={() => onPage(page + 1)}>
+          下一页
+        </Button>
+        <span className="rd-pager-jump">
+          <label htmlFor={jumpId} className="rd-pager-jump-label">跳至</label>
+          <input
+            id={jumpId}
+            type="text"
+            inputMode="numeric"
+            className="rd-input rd-pager-jump-input"
+            aria-label={`礼品码批次 跳转页码，范围 1 到 ${pages}`}
+            aria-invalid={shownJumpError ? true : undefined}
+            aria-disabled={jumpLocked || undefined}
+            aria-describedby={shownJumpError ? jumpErrorId : jumpLockReason ? jumpStatusId : undefined}
+            readOnly={jumpLocked}
+            value={jumpDraft}
+            onChange={(event) => {
+              if (jumpLocked) return;
+              setJumpDraft(event.target.value);
+            }}
+            onBlur={() => {
+              if (!jumpLocked && jumpDraft.trim().length > 0) setJumpTouched(true);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                submitJump();
+              }
+            }}
+          />
+          {jumpLockReason && <span id={jumpStatusId} hidden>{jumpLockReason}</span>}
+          <span className="rd-pager-jump-unit" aria-hidden>页</span>
+          <Button
+            size="sm"
+            stableReason
+            aria-label="礼品码批次 跳转"
+            disabledReason={jumpButtonReason}
+            onBlockedClick={() => { if (!jumpLocked) setJumpAttempted(true); }}
+            onClick={submitJump}
+          >
+            跳转
+          </Button>
+        </span>
+      </div>
+      {shownJumpError && (
+        <span id={jumpErrorId} className="rd-pager-jump-error" role="alert">{shownJumpError}</span>
+      )}
     </div>
   );
 }
@@ -373,10 +552,10 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
   const hasAnyClaimFilterInput = hasAppliedClaimFilter || claimBatchDraft.trim().length > 0 || claimUserKeyDraft.trim().length > 0;
   const claimDraftDirty = claimBatchDraft.trim() !== claimApplied.batchId || claimUserKeyDraft.trim() !== claimApplied.userKey;
 
-  // 「新建批次」按钮禁用原因（ST-31 / OP-91 / error）
+  // 「新建批次」按钮禁用原因（OP-91 / 读取失败；加载时不禁用，建批不依赖列表）
   const createDisabledReason = hooks?.createPendingReason
-    ?? (batchesInitialLoading ? "批次列表正在加载，请稍候" : null)
     ?? (batchesFailed ? "列表没加载成功，暂时不能新建" : null);
+  const hideHeaderCreate = tab === "batches" && isTrueEmptyBatches;
 
   // 待接线操作触发器（未接下游组件时给出明确提示，不静默无响应）
   const handleOpenCreate = useCallback(() => {
@@ -542,7 +721,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
         key: "PENDING",
         label: "等批准或生成中",
         dot: "warn",
-        tone: "warn",
+        tone: "neutral",
         value: fmtNum(PENDING),
         unit: "批",
         zero: PENDING === 0,
@@ -567,7 +746,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
         value: fmtNum(ACTIVE),
         unit: "批",
         zero: ACTIVE === 0,
-        sub: "已生效，用户在有效期内可领",
+        sub: "已生成完，在有效期内",
       },
       {
         key: "ENDED",
@@ -577,7 +756,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
         value: fmtNum(ENDED),
         unit: "批",
         zero: ENDED === 0,
-        sub: "已过期、已作废、已驳回、已撤回",
+        sub: "已驳回、已撤回、已过期和已作废",
       },
     ];
   }, [batchData]);
@@ -596,7 +775,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
           <BlockState
             state="denied"
             title="没有这个页面的查看权限"
-            detail="这页需要「礼品码 · 查看」权限。请联系超级管理员在「角色管理」里开通。"
+            detail={<KeepText text="这页需要「礼品码 · 查看」权限。请联系超级管理员在「角色管理」里开通。" />}
           />
         </Panel>
       </div>
@@ -672,7 +851,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       const menuItems: MoreMenuItem[] = [
         { key: "detail", label: "查看详情", icon: <FileText size={14} aria-hidden />, onSelect: () => handleOpenDetail(batch) },
         ...(canVoid
-          ? [{ key: "void", label: "整批作废", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) }]
+          ? [{ key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) }]
           : []),
       ];
       return (
@@ -689,7 +868,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       const menuItems: MoreMenuItem[] = [
         { key: "detail", label: "详情和码", icon: <FileText size={14} aria-hidden />, onSelect: () => handleOpenDetail(batch) },
         ...(canVoid
-          ? [{ key: "void", label: "整批作废", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) }]
+          ? [{ key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) }]
           : []),
       ];
       return (
@@ -704,7 +883,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
 
     if (batch.state === "GENERATING" && canVoid) {
       const menuItems: MoreMenuItem[] = [
-        { key: "void", label: "整批作废", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) },
+        { key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) },
       ];
       return (
         <span className="h6-row-actions">
@@ -728,7 +907,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
 
     if (canVoid) {
       const menuItems: MoreMenuItem[] = [
-        { key: "void", label: "整批作废", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) },
+        { key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) },
       ];
       return (
         <span className="h6-row-actions">
@@ -749,31 +928,38 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
     );
   };
 
-  // 渲染批次「张数」列（含生成进度 / 停止生成说明）
+  // 渲染批次「张数」列（含实色生成进度条 / 单行省略停止生成说明）
   const renderQuantityCell = (batch: H6Batch) => {
     let sub: React.ReactNode;
+    let cellTitle: string | undefined;
     if (batch.state === "GENERATING" || batch.state === "FAILED") {
       if (batch.generated > 0) {
         const progressText = `已生成 ${fmtNum(batch.generated)} 张，共 ${fmtNum(batch.total)} 张`;
+        const pct = Math.min(100, Math.max(0, (batch.generated / batch.total) * 100));
+        cellTitle = progressText;
         sub = (
-          <span className="h6-prog" title={progressText}>
-            <RatioBar
-              compact
-              quiet
-              label="生成进度"
-              value={batch.generated}
-              total={batch.total}
-              valueText={progressText}
-              tone={batch.state === "FAILED" ? "danger" : "role-2"}
-            />
-            <span className="rd-num">已生成 {fmtNum(batch.generated)}</span>
+          <span className="h6-prog" title={progressText} aria-label={progressText}>
+            <span className="h6-prog-track" aria-hidden="true">
+              <span
+                className={batch.state === "FAILED" ? "h6-prog-fill h6-prog-fill-bad" : "h6-prog-fill"}
+                style={{ width: `${pct}%` }}
+              />
+            </span>
+            <span className="rd-num h6-prog-text">已生成 {fmtNum(batch.generated)}</span>
           </span>
         );
       } else {
         sub = batch.state === "FAILED" ? "首张前失败" : "排队生成中";
       }
     } else if (batch.stopped > 0) {
-      sub = <span className="h6-wrap-sub">{`已生成 ${fmtNum(batch.generated)} · 停止生成 ${fmtNum(batch.stopped)}`}</span>;
+      const stoppedShort = `已生成 ${fmtNum(batch.generated)} · 停止生成 ${fmtNum(batch.stopped)}`;
+      const stoppedFull = `已生成 ${fmtNum(batch.generated)} 张，停止生成 ${fmtNum(batch.stopped)} 张`;
+      cellTitle = stoppedFull;
+      sub = (
+        <span className="h6-sub-ellipsis" title={stoppedFull} aria-label={stoppedFull}>
+          {stoppedShort}
+        </span>
+      );
     } else if (batch.state === "PENDING") {
       sub = "批准前不生成";
     } else if (batch.state === "APPROVED") {
@@ -781,7 +967,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
     } else if (batch.state === "REJECTED" || batch.state === "WITHDRAWN") {
       sub = "不生成";
     }
-    return <Cell num main={<span className="h6-main-strong">{fmtNum(batch.total)}</span>} sub={sub} />;
+    return <Cell num full main={<span className="h6-main-strong">{fmtNum(batch.total)}</span>} sub={sub} title={cellTitle} />;
   };
 
   const renderCountCell = (batch: H6Batch, value: number) => {
@@ -789,6 +975,52 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       return <span className="h6-zero" title="还没生成码">—</span>;
     }
     return <span className={value === 0 ? "h6-zero" : "rd-num"}>{fmtNum(value)}</span>;
+  };
+
+  // ≤1180px 时「已作废」「已过期」并入「未领」次行，保证 1024 下不横向滚动且信息不丢
+  const renderUnclaimedCell = (batch: H6Batch) => {
+    if (!batchHasGeneratedCodes(batch)) {
+      return <span className="h6-zero" title="还没生成码">—</span>;
+    }
+    const foldParts: string[] = [];
+    if (batch.voided > 0) foldParts.push(`作废 ${fmtNum(batch.voided)}`);
+    if (batch.expired > 0) foldParts.push(`过期 ${fmtNum(batch.expired)}`);
+    const foldSummary = foldParts.join(" · ");
+    const foldFull = `未领 ${fmtNum(batch.unclaimed)} · 已作废 ${fmtNum(batch.voided)} · 已过期 ${fmtNum(batch.expired)}`;
+    return (
+      <span className="h6-unclaimed-cell">
+        <span className={batch.unclaimed === 0 ? "h6-zero" : "rd-num"}>{fmtNum(batch.unclaimed)}</span>
+        {foldSummary && (
+          <span className="h6-fold-only h6-sub-ellipsis" title={foldFull} aria-label={foldFull}>
+            {foldSummary}
+          </span>
+        )}
+      </span>
+    );
+  };
+
+  // 状态格：最多两行，次行单行省略；≤1180px 时把有效期并入状态格次行（无自动驳回说明时）
+  const renderStatusCell = (batch: H6Batch) => {
+    const stateMeta = H6_STATE_META[batch.state];
+    const checkNote = formatCheckResultNote(batch);
+    const expiryTitle = batch.endsAt
+      ? `有效期至 ${batch.endsAt}（${zone.label}）· 有效 ${fmtNum(batch.validDays)} 天`
+      : `未起算 · 有效 ${fmtNum(batch.validDays)} 天`;
+    const noteTitle = checkNote ? `${checkNote} · ${expiryTitle}` : expiryTitle;
+    return (
+      <span className="h6-status-cell">
+        <StatusTag tone={stateMeta.tone}>{stateMeta.label}</StatusTag>
+        {checkNote ? (
+          <span className="h6-status-note" title={noteTitle} aria-label={noteTitle}>
+            {checkNote}
+          </span>
+        ) : (
+          <span className="h6-fold-only h6-status-note" title={expiryTitle} aria-label={expiryTitle}>
+            {batch.endsAt ? <ListTime value={batch.endsAt} /> : `未起算 · ${fmtNum(batch.validDays)} 天`}
+          </span>
+        )}
+      </span>
+    );
   };
 
   // 角色说明文案（面板栏右侧）
@@ -836,14 +1068,24 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
               size="sm"
               icon={<RefreshCw size={14} aria-hidden />}
               loading={activeLoading}
+              loadingText={<><RefreshCw size={14} className="rd-spin" aria-hidden />刷新</>}
               onClick={handleRefresh}
             >
               刷新
             </Button>
+            {isReadOnlyViewer && (
+              <span className="h6-head-readonly">
+                <span className="h6-readonly-tag">
+                  <Lock size={12} aria-hidden />
+                  只读
+                </span>
+                <span className="h6-readonly-text">你只能查看；码打码显示，不能新建、导出或作废。</span>
+              </span>
+            )}
             {ctx.access.create && batchesFailed && (
               <span className="h6-head-reason">列表没加载成功，暂时不能新建</span>
             )}
-            {ctx.access.create && (
+            {ctx.access.create && !hideHeaderCreate && (
               <Button
                 variant="primary"
                 icon={<Plus size={15} aria-hidden />}
@@ -856,7 +1098,6 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
             )}
           </>
         }
-        readOnly={isReadOnlyViewer ? "只读查看 · 不能新建批次或看原码" : undefined}
       />
 
       {/* 待接线：页头下方提示条插槽（建批结果未知恢复条、已提交/已作废提示条，统一使用 Notice variant="bordered"） */}
@@ -911,6 +1152,11 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 }
                 onSubmit={handleBatchSubmit}
                 querying={batchLoading}
+                action={
+                  <Button type="submit" loading={batchLoading} loadingText="查询">
+                    查询
+                  </Button>
+                }
                 onClear={handleBatchClear}
                 canClear={hasAnyBatchFilterInput}
                 clearDisabledReason="没有筛选条件"
@@ -937,7 +1183,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 </span>
                 <h2 className="h6-state-title">批次列表加载失败</h2>
                 <p className="h6-state-desc">
-                  这次没拿到数据，页面不显示旧的数字。可以重试；一直读不出请联系技术支持。
+                  <KeepText text="这次没拿到数据，页面不显示旧的数字。可以重试；一直读不出请联系技术支持。" />
                 </p>
                 <div className="h6-state-actions">
                   <Button icon={<RefreshCw size={14} aria-hidden />} onClick={handleRefresh}>
@@ -957,9 +1203,17 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 </span>
                 <h2 className="h6-state-title">还没有礼品码批次</h2>
                 <p className="h6-state-desc">
-                  {ctx.access.create
-                    ? "新建批次后，经另一位超级管理员批准即可生成码，发给用户在「我的奖励」页领取。"
-                    : "超级管理员或增长运营新建并提交后，批次会出现在这里。你可以查看进度和打码后的码。"}
+                  {ctx.access.create ? (
+                    <>
+                      <span className="h6-state-line">新建一批码并提交，另一位超级管理员批准后系统才生成。</span>
+                      <span className="h6-state-line">生成完后在这里看进度、导出和领取记录。</span>
+                    </>
+                  ) : (
+                    <>
+                      <span className="h6-state-line">超级管理员或增长运营新建并提交后，批次会出现在这里。</span>
+                      <span className="h6-state-line">你可以查看进度和打码后的码。</span>
+                    </>
+                  )}
                 </p>
                 <div className="h6-state-actions">
                   {ctx.access.create && (
@@ -967,7 +1221,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                       新建批次
                     </Button>
                   )}
-                  <Button icon={<BookOpen size={14} aria-hidden />} onClick={() => setGuideOpen(true)}>
+                  <Button variant="ghost" icon={<BookOpen size={14} aria-hidden />} onClick={() => setGuideOpen(true)}>
                     先看运营指南
                   </Button>
                 </div>
@@ -981,10 +1235,13 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 <p className="h6-state-desc">
                   {batchApplied.batchId ? (
                     <>
-                      没有找到批次号为 <span className="h6-state-inline-code">{batchApplied.batchId}</span> 的记录。请核对完整批次号，或清除筛选查看全部批次。
+                      <span className="rd-keep">
+                        没有找到批次号为 <span className="h6-state-inline-code">{batchApplied.batchId}</span> 的记录。
+                      </span>
+                      <span className="rd-keep">请核对完整批次号，或清除筛选查看全部批次。</span>
                     </>
                   ) : (
-                    "当前筛选条件下没有礼品码批次，可以切换状态或清除筛选查看全部。"
+                    <KeepText text="当前筛选条件下没有礼品码批次，可以切换状态或清除筛选查看全部。" />
                   )}
                 </p>
                 <div className="h6-state-actions">
@@ -997,19 +1254,19 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
             ) : (
               <>
                 {batchesInitialLoading && <div className="h6-load-line" role="status">正在加载…</div>}
-                <Table label="礼品码批次列表" className="h6-table">
+                <Table label="礼品码批次列表" className="h6-table h6-batch-table">
                   <thead>
                     <tr>
-                      <Th sticky="start">批次 · 提交与批准</Th>
-                      <Th>每张内容</Th>
-                      <Th align="right">张数</Th>
-                      <Th align="right">已领</Th>
-                      <Th align="right">未领</Th>
-                      <Th align="right">已作废</Th>
-                      <Th align="right">已过期</Th>
-                      <Th>{`有效期至（${zone.label}）`}</Th>
-                      <Th>状态</Th>
-                      <Th sticky="end">操作</Th>
+                      <Th sticky="start" className="h6-col-batch">批次 · 提交与批准</Th>
+                      <Th className="h6-col-reward">每张内容</Th>
+                      <Th align="right" className="h6-col-qty">张数</Th>
+                      <Th align="right" className="h6-col-claimed">已领</Th>
+                      <Th align="right" className="h6-col-unclaimed">未领</Th>
+                      <Th align="right" className="h6-col-voided">已作废</Th>
+                      <Th align="right" className="h6-col-expired">已过期</Th>
+                      <Th className="h6-col-expiry">{`有效期至（${zone.label}）`}</Th>
+                      <Th className="h6-col-status">状态</Th>
+                      <Th sticky="end" className="h6-col-actions">操作</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1018,44 +1275,54 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                     ) : (
                       (batchData?.items ?? []).map((batch) => {
                         const reward = formatBatchRewards(batch);
-                        const stateMeta = H6_STATE_META[batch.state];
-                        const checkNote = formatCheckResultNote(batch);
+                        const actorsText = formatBatchActors(batch);
                         return (
                           <Tr
                             key={batch.batchId}
                             selected={hooks?.selectedBatchId === batch.batchId}
                             onOpen={() => handleOpenDetail(batch)}
                           >
-                            <Td sticky="start">
+                            <Td sticky="start" className="h6-col-batch">
                               <Cell
                                 mono
                                 full
                                 main={<span className="h6-main-strong">{batch.batchId}</span>}
-                                sub={formatBatchActors(batch)}
+                                sub={
+                                  <span className="h6-sub-ellipsis" title={actorsText} aria-label={actorsText}>
+                                    {actorsText}
+                                  </span>
+                                }
+                                title={`${batch.batchId} · ${actorsText}`}
                               />
                             </Td>
-                            <Td>
-                              <Cell main={reward.main} sub={reward.sub} title={reward.plain} />
+                            <Td className="h6-col-reward">
+                              <Cell
+                                main={reward.main}
+                                sub={
+                                  reward.sub ? (
+                                    <span className="h6-sub-ellipsis" title={reward.sub} aria-label={reward.sub}>
+                                      {reward.sub}
+                                    </span>
+                                  ) : undefined
+                                }
+                                title={reward.plain}
+                              />
                             </Td>
-                            <Td align="right">{renderQuantityCell(batch)}</Td>
-                            <Td align="right">{renderCountCell(batch, batch.claimed)}</Td>
-                            <Td align="right">{renderCountCell(batch, batch.unclaimed)}</Td>
-                            <Td align="right">{renderCountCell(batch, batch.voided)}</Td>
-                            <Td align="right">{renderCountCell(batch, batch.expired)}</Td>
-                            <Td>
+                            <Td align="right" className="h6-col-qty">{renderQuantityCell(batch)}</Td>
+                            <Td align="right" className="h6-col-claimed">{renderCountCell(batch, batch.claimed)}</Td>
+                            <Td align="right" className="h6-col-unclaimed">{renderUnclaimedCell(batch)}</Td>
+                            <Td align="right" className="h6-col-voided">{renderCountCell(batch, batch.voided)}</Td>
+                            <Td align="right" className="h6-col-expired">{renderCountCell(batch, batch.expired)}</Td>
+                            <Td className="h6-col-expiry">
                               <Cell
                                 num
+                                full
                                 main={batch.endsAt ? <ListTime value={batch.endsAt} /> : <span className="h6-zero">未起算</span>}
                                 sub={`有效 ${fmtNum(batch.validDays)} 天`}
                               />
                             </Td>
-                            <Td>
-                              <span className="h6-status-cell">
-                                <StatusTag tone={stateMeta.tone}>{stateMeta.label}</StatusTag>
-                                {checkNote && <span className="h6-status-note">{checkNote}</span>}
-                              </span>
-                            </Td>
-                            <Td sticky="end">{renderRowActions(batch)}</Td>
+                            <Td className="h6-col-status">{renderStatusCell(batch)}</Td>
+                            <Td sticky="end" className="h6-col-actions">{renderRowActions(batch)}</Td>
                           </Tr>
                         );
                       })
@@ -1065,11 +1332,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
 
                 {batchData && batchData.total > 0 && (
                   <div className="h6-pager-wrap">
-                    <Pager
-                      label="礼品码批次"
-                      unit="批"
-                      showRange
-                      jump
+                    <H6BatchPager
                       total={batchData.total}
                       page={batchApplied.page}
                       pageSize={batchApplied.pageSize}
@@ -1109,6 +1372,11 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 }
                 onSubmit={handleClaimSubmit}
                 querying={claimLoading}
+                action={
+                  <Button type="submit" loading={claimLoading} loadingText="查询">
+                    查询
+                  </Button>
+                }
                 onClear={handleClaimClear}
                 canClear={hasAnyClaimFilterInput}
                 clearDisabledReason="没有筛选条件"
@@ -1139,7 +1407,8 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 </span>
                 <h2 className="h6-state-title">领取记录加载失败</h2>
                 <p className="h6-state-desc">
-                  这次没拿到数据，页面不显示旧的记录。筛选条件已保留，可以重试；一直读不出请联系技术支持。
+                  <span className="h6-state-line">这次没拿到数据，页面不显示旧的记录。</span>
+                  <span className="h6-state-line">筛选条件已保留，可以重试；一直读不出请联系技术支持。</span>
                 </p>
                 <div className="h6-state-actions">
                   <Button icon={<RefreshCw size={14} aria-hidden />} onClick={handleRefresh}>
@@ -1163,19 +1432,33 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 <p className="h6-state-desc">
                   {claimApplied.batchId && claimApplied.userKey ? (
                     <>
-                      批次 <span className="h6-state-inline-code">{claimApplied.batchId}</span> 下，用户编码{" "}
-                      <span className="h6-state-inline-num">{claimApplied.userKey}</span> 还没有成功领取过。只记成功领取，输错和被拒的不在这里。
+                      <span className="rd-keep">
+                        批次 <span className="h6-state-inline-code">{claimApplied.batchId}</span> 下，
+                      </span>
+                      <span className="rd-keep">
+                        用户编码 <span className="h6-state-inline-num">{claimApplied.userKey}</span> 还没有成功领取过。
+                      </span>
+                      <span className="rd-keep">只记成功领取，输错和被拒的不在这里。</span>
                     </>
                   ) : claimApplied.batchId ? (
                     <>
-                      批次 <span className="h6-state-inline-code">{claimApplied.batchId}</span> 下还没有成功领取记录。只记成功领取，输错和被拒的不在这里。
+                      <span className="rd-keep">
+                        批次 <span className="h6-state-inline-code">{claimApplied.batchId}</span> 下还没有成功领取记录。
+                      </span>
+                      <span className="rd-keep">只记成功领取，输错和被拒的不在这里。</span>
                     </>
                   ) : claimApplied.userKey ? (
                     <>
-                      用户 <span className="h6-state-inline-num">{claimApplied.userKey}</span> 还没有成功领取过礼品码。只记成功领取，输错和被拒的不在这里。
+                      <span className="rd-keep">
+                        用户 <span className="h6-state-inline-num">{claimApplied.userKey}</span> 还没有成功领取过礼品码。
+                      </span>
+                      <span className="rd-keep">只记成功领取，输错和被拒的不在这里。</span>
                     </>
                   ) : (
-                    "用户成功领取礼品码后，记录会出现在这里。只记成功领取，输错和被拒的不在这里。"
+                    <>
+                      <span className="h6-state-line">用户成功领取礼品码后，记录会出现在这里。</span>
+                      <span className="h6-state-line">只记成功领取，输错和被拒的不在这里。</span>
+                    </>
                   )}
                 </p>
                 <div className="h6-state-actions">
@@ -1188,14 +1471,14 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
             ) : (
               <>
                 {claimLoading && !claimData && <div className="h6-load-line" role="status">正在加载…</div>}
-                <Table label="礼品码领取记录列表" className="h6-table">
+                <Table label="礼品码领取记录列表" className="h6-table h6-claims-table">
                   <thead>
                     <tr>
                       <Th>{`领取时间（${zone.label}）`}</Th>
                       <Th>用户编码</Th>
                       <Th>批次</Th>
                       <Th>码（打码）</Th>
-                      <Th>整组内容</Th>
+                      <Th className="h6-claim-col-reward">整组内容</Th>
                       <Th>直发 USDT（领取时）</Th>
                       <Th>试用设备 · 当前状态</Th>
                     </tr>
@@ -1205,8 +1488,10 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                       <TableLoading columns={7} rows={6} />
                     ) : (
                       (claimData?.items ?? []).map((claim) => {
-                        const rewardSummary = formatClaimRewards(claim);
+                        const rewardParts = formatClaimRewardParts(claim);
+                        const rewardSummary = rewardParts.length > 0 ? rewardParts.join(" + ") : "—";
                         const hasTrial = Boolean(claim.instanceNo || claim.deviceState);
+                        const deviceStateText = formatClaimDeviceState(claim);
                         return (
                           <Tr key={claim.claimId}>
                             <Td>
@@ -1226,8 +1511,25 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                             <Td>
                               <MaskedGiftCode code={claim.maskedCode} />
                             </Td>
-                            <Td>
-                              <Cell main={<span className="h6-claim-reward">{rewardSummary}</span>} title={rewardSummary} />
+                            <Td className="h6-claim-col-reward">
+                              <Cell
+                                full
+                                main={
+                                  rewardParts.length > 0 ? (
+                                    <span className="h6-claim-reward" aria-label={rewardSummary}>
+                                      {rewardParts.map((part, idx) => (
+                                        <Fragment key={idx}>
+                                          {idx > 0 && <span className="h6-reward-sep" aria-hidden="true"> + </span>}
+                                          <span className="h6-reward-part">{part}</span>
+                                        </Fragment>
+                                      ))}
+                                    </span>
+                                  ) : (
+                                    <span className="h6-zero">—</span>
+                                  )
+                                }
+                                title={rewardSummary}
+                              />
                             </Td>
                             <Td>
                               {claim.usdtStatus === "AVAILABLE" ? (
@@ -1244,7 +1546,12 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                   mono
                                   full
                                   main={<span className="h6-main-strong">{claim.instanceNo ?? "—"}</span>}
-                                  sub={formatClaimDeviceState(claim)}
+                                  sub={
+                                    <span className="h6-sub-ellipsis" title={deviceStateText} aria-label={deviceStateText}>
+                                      {deviceStateText}
+                                    </span>
+                                  }
+                                  title={`${claim.instanceNo ?? "—"} · ${deviceStateText}`}
                                 />
                               ) : (
                                 <span className="h6-zero">—</span>
