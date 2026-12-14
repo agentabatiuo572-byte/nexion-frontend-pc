@@ -19,7 +19,7 @@ import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { normalizePurchasePaymentRefundTxid, purchasePaymentHasConfirmedBankFunds, purchasePaymentMethods, purchaseWasDelivered, validPurchasePaymentRefundLogIndex, type PurchasePaymentMethod, type PurchasePaymentPolicy, type PurchasePaymentPage, type PurchasePaymentRecord, type PurchasePaymentState, type PurchasePaymentWalletBlock } from "@/lib/admin/purchase-payment-contract";
 import { fetchPurchasePaymentPolicy, fetchPurchasePaymentRecords, fetchPurchasePaymentRecord, revalidatePurchasePayment, closeoutPurchasePaymentRefund, pendingPurchasePayments, retryPurchasePayment, releasePurchasePayment, canRetryPurchasePayment, purchasePaymentRetryDeadline, PurchasePaymentApiError, type PendingPurchasePayment } from "@/lib/admin/purchase-payment-client";
 import { purchasePaymentChangesTrc20, TRC20_CLOSED, TRC20_PAYMENT_METHOD } from "@/lib/admin/trc20-closed";
-import { LongValue, MidId, PendingNotices, withD1Recovery, fixedCatAmount, readPage, readParam, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { LongValue, MidId, PendingNotices, withD1Recovery, fixedCatAmount, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { formatFixedAmount } from "./d-amount";
 import type { DCtx } from "./types";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdvisorColumn } from "./d1-user";
@@ -145,7 +145,9 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   // 客服视图（B215）：只留付款记录和详情，不读手续费和需人工处理的数，不显示结果未知的操作。
   const { d1d2ReadOnly: scoped } = useAdvisorScope();
   // 创建日期和专属客服（B216）。
-  const paymentScope = useScopeFilter({ from: "paymentFrom", to: "paymentTo", advisor: "paymentAdvisor" }, advisors);
+  const url = useD1Params();
+  const { readParam, readPage } = url;
+  const paymentScope = useScopeFilter({ from: "paymentFrom", to: "paymentTo", advisor: "paymentAdvisor" }, advisors, true, url);
   const { options: advisorOptions, retry: retryAdvisorOptions } = advisors;
   /** 两个下拉加日期、专属客服里实际出现的：一共不超过 3 个时全放主条（ST-15）。 */
   const customerFilter = useCustomerFilter("D1_PAYMENTS", "paymentCustomer");

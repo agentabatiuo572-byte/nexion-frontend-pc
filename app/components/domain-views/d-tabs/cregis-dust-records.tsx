@@ -34,7 +34,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { isBusinessDay } from "../advisor-scope";
 import "../advisor-scope.css";
-import { catAmount, LongValue, readParam, writeParams, zoneLabel } from "./d1-shared";
+import { catAmount, LongValue, useD1Params, writeParams, zoneLabel } from "./d1-shared";
 import { D1UserText, type D1UserRow } from "./d1-user";
 
 export type DustRecordNetwork = FundsNetwork;
@@ -499,7 +499,7 @@ export function CregisDustRecordsView({
   );
 }
 
-function readDustFilter(): DustRecordsFilter {
+function readDustFilter(readParam: (name: string) => string | null): DustRecordsFilter {
   const savedNetwork = readParam("dustNetwork");
   const network = FUNDS_NETWORKS.find(value => value === savedNetwork) ?? "";
   const from = readParam("dustFrom") ?? "";
@@ -528,7 +528,8 @@ export function CregisDustRecords({
   onOpenExceptions: () => void;
 }) {
   const userHref = useD1UserDetailHref();
-  const [applied, setApplied] = useState(readDustFilter);
+  const { readParam } = useD1Params();
+  const [applied, setApplied] = useState(() => readDustFilter(readParam));
   const [draft, setDraft] = useState(applied);
   const [filterNotice, setFilterNotice] = useState<string>();
   const [dateInvalid, setDateInvalid] = useState(false);

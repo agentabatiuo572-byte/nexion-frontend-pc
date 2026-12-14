@@ -2,6 +2,7 @@
 
 /** 充值与收款对账四个区共用的小件：网址参数、要处理的数、金额写法、结果未知的提醒条。 */
 import { useState, type ReactNode } from "react";
+import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Copy, PowerOff } from "lucide-react";
 import { Button, Explain, IconButton, KeepText, Notice, ReleaseModal, StatusTag } from "@/app/components/rd";
@@ -25,17 +26,18 @@ export const D1_SECTIONS: readonly D1Section[] = ["payments", "bank", "usdt", "l
 export const D1_SECTION_NAME: Record<D1Section, string> = { payments: "订单付款", bank: "银行卡充值", usdt: "USDT 充值", ledger: "充值流水与对账" };
 const RETURN_LABEL: Record<D1Section, string> = { payments: "返回订单付款", bank: "返回银行卡充值", usdt: "返回 USDT 充值", ledger: "返回充值流水与对账" };
 
-/** 网址里的参数，不在允许值里的不认。 */
-export function readParam(name: string, allowed?: readonly string[]): string | null {
-  if (typeof window === "undefined") return null;
-  const value = new URLSearchParams(window.location.search).get(name);
-  if (value === null) return null;
-  return !allowed || allowed.includes(value) ? value : null;
-}
-
-export function readPage(name: string, fallback = 1): number {
-  const value = Number(readParam(name));
-  return Number.isSafeInteger(value) && value >= 1 ? value : fallback;
+/** 客户端返回时地址栏还可能停在详情页。各列表从目标路由初始化，后续只写回已应用条件。 */
+export function useD1Params() {
+  const params = useSearchParams();
+  function readParam(name: string, allowed?: readonly string[]): string | null {
+    const value = params?.get(name) ?? null;
+    return value !== null && (!allowed || allowed.includes(value)) ? value : null;
+  }
+  function readPage(name: string, fallback = 1): number {
+    const value = Number(readParam(name));
+    return Number.isSafeInteger(value) && value >= 1 ? value : fallback;
+  }
+  return { readParam, readPage, writeParams };
 }
 
 /** 替换写入，不增加浏览器历史；别的参数（比如临时的 theme）原样留着（SPM-12、X19）。 */

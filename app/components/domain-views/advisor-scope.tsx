@@ -86,9 +86,9 @@ const reversed = (from: string, to: string) => from !== "" && to !== "" && from 
 const advisorId = (value: string): SupportAdminIdFilter | undefined => value === ADVISOR_NONE ? value : value ? Number(value) : undefined;
 const advisorValid = (value: string) => value === ADVISOR_NONE || (/^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)));
 
-function urlParam(name: string | undefined) {
-  if (!name || typeof window === "undefined") return "";
-  return new URLSearchParams(window.location.search).get(name)?.trim() ?? "";
+function urlParam(name: string) {
+  if (typeof window === "undefined") return "";
+  return new URLSearchParams(window.location.search).get(name);
 }
 
 /** 替换写入，不加浏览器历史（ST-23）；默认值不写，别的参数原样留着。 */
@@ -105,13 +105,19 @@ const EMPTY: ScopeFilterValue = { from: "", to: "", advisor: "" };
  * 一张表的时间范围和专属客服：草稿和已应用分开（ST-18），点「查询」才生效（ST-16），写进网址（ST-23）。
  * names.from / names.to 不传时只管专属客服（D2 已有自己的提交日期）。
  */
-export function useScopeFilter(names: { from?: string; to?: string; advisor: string }, advisors: AdvisorOptionsState, active = true) {
+export function useScopeFilter(
+  names: { from?: string; to?: string; advisor: string },
+  advisors: AdvisorOptionsState,
+  active = true,
+  { readParam, writeParams } = { readParam: urlParam, writeParams: writeUrl },
+) {
   const [saved, setApplied] = useState<ScopeFilterValue>(() => {
-    const rawFrom = urlParam(names.from);
-    const rawTo = urlParam(names.to);
+    const read = (name?: string) => name ? readParam(name)?.trim() ?? "" : "";
+    const rawFrom = read(names.from);
+    const rawTo = read(names.to);
     const from = isBusinessDay(rawFrom) ? rawFrom : "";
     const to = isBusinessDay(rawTo) ? rawTo : "";
-    const advisor = urlParam(names.advisor);
+    const advisor = read(names.advisor);
     // 网址参数不合法时回默认值，不筛空页面（ST-26）。
     return reversed(from, to) ? { from: "", to: "", advisor } : { from, to, advisor };
   });
@@ -148,8 +154,8 @@ export function useScopeFilter(names: { from?: string; to?: string; advisor: str
       setApplied((current) => ({ ...current, ...patch }));
       setDraft((current) => ({ ...current, ...patch }));
     }
-    writeUrl({ ...(names.from ? { [names.from]: urlFrom } : {}), ...(names.to ? { [names.to]: urlTo } : {}), [names.advisor]: urlAdvisor });
-  }, [active, delivered, names.from, names.to, names.advisor, urlFrom, urlTo, urlAdvisor, dropDates, dropAdvisor]);
+    writeParams({ ...(names.from ? { [names.from]: urlFrom } : {}), ...(names.to ? { [names.to]: urlTo } : {}), [names.advisor]: urlAdvisor });
+  }, [active, writeParams, delivered, names.from, names.to, names.advisor, urlFrom, urlTo, urlAdvisor, dropDates, dropAdvisor]);
   const resetDates = () => { setDateError(null); setRevision((value) => value + 1); };
   // 去掉一个条件只动这一项：已应用的其余条件不变，另一项没点「查询」的草稿也不顺带生效（ST-18）。
   const remove = (patch: Partial<ScopeFilterValue>) => { setDraft((current) => ({ ...current, ...patch })); setApplied((current) => ({ ...current, ...patch })); };
