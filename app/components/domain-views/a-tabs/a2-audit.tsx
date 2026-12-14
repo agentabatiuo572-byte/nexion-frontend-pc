@@ -3120,11 +3120,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
               // 按号读不含批准资格，留框再批须以重读的总览为准。
               const latest = mainRef.current?.operationQueue.find(row => row.id === w.id && isH6BatchTicket(row) && row.obj === w.obj);
               if (!latest || latest.rawStatus !== "pending" || !latest.giftCodeBatch || !canDecide(latest, "approve")) {
+                // 读到终态以终态为准；否则先说本次已确认没执行的结果，再说为什么不能再批。
                 const block = latest && latest.status !== "pending" && Object.hasOwn(HIST_LABEL, latest.status)
                   ? `这张审批单当前为「${HIST_LABEL[latest.status]}」。关闭确认框后查看最新状态。`
-                  : latest?.rawStatus === "pending" && latest.giftCodeBatch
+                  : `${h6PendingMessage}。${latest?.rawStatus === "pending" && latest.giftCodeBatch
                     ? latest.approveDeniedMessage ?? NO_DECIDE
-                    : "这张审批单的最新状态未确认。关闭确认框并刷新审批列表后再核对。";
+                    : "这张审批单的最新状态未确认。关闭确认框并刷新审批列表后再核对。"}`;
                 blockAfterWrite(block);
                 return false;
               }
