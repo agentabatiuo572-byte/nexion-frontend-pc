@@ -48,6 +48,9 @@ function unknownBanner(record: PendingCreate) {
   };
 }
 
+// 建批专用（R04）：异参冲突说明这次没提交，旧单要运营自己到 A2 核对，不按通用冲突句提示「查询原操作」。
+const H6_CREATE_CONFLICT_TEXT = "这个操作编号之前提交过不同的内容，这次没有提交。请到「操作记录与审批」核对你提交过的礼品码审批单，再决定是否新建。";
+
 function createFailure(error: unknown) {
   if (!(error instanceof Error)) return "unknown";
   const { status, apiCode, reasonCode, bodyUnreadable, unknownOutcome } = error as Error & {
@@ -118,7 +121,7 @@ export function H6CreateHost({
         const failure = createFailure(cause);
         if (failure === "rejected" || failure === "conflict") {
           pending.forget(H6_OPERATION_CODE, commandKey);
-          if (failure === "conflict") throw new Error("GIFT_CODE_REQUEST_CONFLICT");
+          if (failure === "conflict") throw new Error(H6_CREATE_CONFLICT_TEXT);
           throw cause;
         }
         setBanner(unknownBanner(record));
