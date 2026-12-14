@@ -103,7 +103,7 @@ export const PERM_DISPLAY_NAMES = {
   finance_d1_channel_manage: "通道管理-改充值渠道和费率",
   finance_d1_chargeback_refund: "充值与收款对账-拒付追回",
   finance_d1_config_manage: "充值与收款对账-改银行卡风控参数",
-  finance_d1_fx_manage: "充值与收款对账-改直付费用和最低充值额",
+  finance_d1_fx_manage: "充值与收款对账-改直付费用和银行卡最低充值额",
   finance_d1_psp_switch: "充值与收款对账-切换主备支付商",
   finance_d1_read: "充值与收款对账-查看",
   finance_d1_reconcile: "充值与收款对账-核销差异",
