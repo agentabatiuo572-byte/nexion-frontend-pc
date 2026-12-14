@@ -204,7 +204,7 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
           </>}
           moreCount={inlineScope ? undefined : bankScope.count}
           applied={[...scopeChips(bankScope, "创建日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPageNum(1); } })), ...customerFilterChip(customerFilter, () => setPageNum(1))]}
-          result={bankScope.changed || customerFilter.changed ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
+          result={bankScope.changed || customerFilter.changed || keyword.trim() !== query ? "条件未应用" : data && filtered ? `当前筛选 ${data.total} 张` : undefined}
           notice={withCustomerNotice(bankScope.dateError ? `${scopeDateProblem(bankScope, "创建日期")}这次没有查询${error ? "。" : "，下面仍是上次的结果。"}` : bankScope.urlNotice, customerFilter.notice)}
         >
           <FilterField grow><Input data-search aria-label="银行订单查询：付款单或附言" placeholder="付款单 / 附言" value={keyword} onChange={event => setKeyword(event.target.value)} /></FilterField>

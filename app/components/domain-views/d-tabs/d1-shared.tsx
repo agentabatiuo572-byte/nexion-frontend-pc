@@ -1,7 +1,7 @@
 "use client";
 
 /** 充值与收款对账四个区共用的小件：网址参数、要处理的数、金额写法、结果未知的提醒条。 */
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { Copy, PowerOff } from "lucide-react";
@@ -38,6 +38,16 @@ export function useD1Params() {
     return Number.isSafeInteger(value) && value >= 1 ? value : fallback;
   }
   return { readParam, readPage, writeParams };
+}
+
+/** 归集与转入两张表各自记住网络，默认网络不写入网址。 */
+export function useD1Network<T extends string>(key: "forwardNetwork" | "prepNetwork", allowed: readonly T[]) {
+  const { readParam } = useD1Params();
+  const [network, setNetwork] = useState<T | "BEP20">(() => allowed.find(value => value === readParam(key)) ?? "BEP20");
+  useEffect(() => {
+    writeParams({ [key]: network === "BEP20" ? null : network });
+  }, [key, network]);
+  return [network, setNetwork] as const;
 }
 
 /** 替换写入，不增加浏览器历史；别的参数（比如临时的 theme）原样留着（SPM-12、X19）。 */

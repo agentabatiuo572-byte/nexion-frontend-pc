@@ -10,7 +10,7 @@ import { DRequestError, d1PendingObjectReason, financeAdminRequest } from "@/lib
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { exceptionId, exceptionObject, exceptionPage, exceptionRead, type ExceptionPage, type ExceptionRecord, type ExceptionRequestScope } from "@/lib/admin/cregis-exceptions";
 import { preparationAmount, preparationConfig, PREPARATION_BLOCKER, PREPARATION_GAS, PREPARATION_NETWORKS, PREPARATION_STATE, type PreparationConfig, type PreparationKind, type PreparationNetwork } from "@/lib/admin/cregis-funds-preparation";
-import { LongValue, catAmount, d1MakerLabel, usdt, zoneLabel } from "./d1-shared";
+import { LongValue, catAmount, d1MakerLabel, usdt, useD1Network, zoneLabel } from "./d1-shared";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { businessStamp, parseBusinessTime } from "@/lib/admin/business-time";
 import type { DCtx } from "./types";
@@ -45,7 +45,7 @@ export async function readPreparationPlans(network: PreparationNetwork, beforeId
 }
 
 export function CregisFundsPreparation(props: Props) {
-  const [network, setNetwork] = useState<PreparationNetwork>("BEP20");
+  const [network, setNetwork] = useD1Network("prepNetwork", PREPARATION_NETWORKS);
   // 切网络会换掉整块（key 带网络），新块挂上后把焦点还给网络选择，键盘用户不丢位置。
   const switched = useRef(false);
   const session = useAdminAuth(state => state.session), epoch = useAdminAuth(state => state.authEpoch);

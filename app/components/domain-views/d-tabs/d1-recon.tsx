@@ -816,7 +816,7 @@ function RechargeAreas({ ctx, advisors, section, tabIds, onGo, reloadTick, onBan
             </>}
             moreCount={flowScope.count}
             applied={[...scopeChips(flowScope, "提交日期", advisorOptions).map(chip => ({ ...chip, onRemove: () => { chip.onRemove(); setPage(1); } })), ...customerFilterChip(customerFilter, () => setPage(1))]}
-            result={flowScope.changed || customerFilter.changed ? "条件未应用" : undefined}
+            result={flowScope.changed || customerFilter.changed || keyword.trim() !== query ? "条件未应用" : undefined}
             notice={withCustomerNotice(flowScope.dateError ? `${scopeDateProblem(flowScope, "提交日期")}这次没有查询${flowsError ? "。" : "，下面仍是上次的结果。"}` : flowScope.urlNotice, customerFilter.notice)}
           >
             <CustomerFilterField list="D1_TOPUP_FLOWS" id="d1-flow-user" invalid={customerFilter.refused} value={customerFilter.draft} onChange={customerFilter.setDraft} />
