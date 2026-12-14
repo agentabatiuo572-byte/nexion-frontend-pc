@@ -7,7 +7,7 @@
  */
 import type { ReactNode } from "react";
 import { AlertTriangle, ArrowLeftRight, Ban, CircleHelp, Gauge, Gem, Gift, Hourglass, Landmark, Layers, Power, Scale, ShieldAlert, Ticket, UserX, type LucideIcon } from "lucide-react";
-import { BarList, Fact, Facts, Figure, StatusTag, ThresholdMeter } from "@/app/components/rd";
+import { BarList, Explain, Fact, Facts, Figure, StatusTag, ThresholdMeter } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { B5Radar } from "@/lib/admin/b5-client";
 import { J1_GATE_NAMES } from "@/lib/admin/j1-gates";
@@ -204,7 +204,7 @@ function switchesDimension(data: B5Radar): Dimension {
         })}
       </ul>
     ),
-    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到「紧急停用开关」页办。关停礼品码开关只暂停领取，不影响批次审批、生成、有效期和到期收回；开关还没设置过时系统按关闭处理，也写已关停；设置有误时这页会读不出来。地区限制不在这里，到「地区访问限制」看。",
+    explainText: "和「紧急停用开关」读同一份开关设置。这页只能看，开关和恢复到「紧急停用开关」页办。关停礼品码开关只暂停领取，批次审批、生成照常，码的有效期照常计时，到期收回照常；开关还没设置过时系统按关闭处理，也写已关停；设置有误时这页会读不出来。地区限制不在这里，到「地区访问限制」看。",
   };
 }
 
@@ -279,7 +279,8 @@ export function IssueCard({ item, actions, extra }: { item: BuiltDimension; acti
     <section className="b5-issue" data-tone={item.level} aria-labelledby={`b5-dim-${item.key}`}>
       <div className="b5-issue-head">
         <span className="b5-c-ic b5-c-ic-tone" aria-hidden><Icon size={14} strokeWidth={1.9} /></span>
-        <h2 id={`b5-dim-${item.key}`} className="b5-issue-name" title={item.explainText}>{item.name}</h2>
+        <h2 id={`b5-dim-${item.key}`} className="b5-issue-name" title={item.key === "kill-switches" ? undefined : item.explainText}>{item.name}</h2>
+        {item.key === "kill-switches" && <Explain label={`${item.name}说明`} content={item.explainText} />}
         <StatusTag tone={TAG_TONE[item.level]} icon={TAG_ICON[item.level]}>{LEVEL_TAG[item.level]}</StatusTag>
         {extra}
       </div>
@@ -300,7 +301,7 @@ export function QuietRow({ item, actions, extra }: { item: BuiltDimension; actio
       <div className="b5-quiet-top">
         <span className="b5-quiet-title">
           <span className="b5-quiet-ic" aria-hidden><Icon size={15} strokeWidth={1.85} /></span>
-          <span className="b5-quiet-name" title={item.explainText}>{item.name}</span>
+          <span className="b5-quiet-name" title={item.key === "kill-switches" ? undefined : item.explainText}>{item.name}{item.key === "kill-switches" && <Explain label={`${item.name}说明`} content={item.explainText} />}</span>
         </span>
         <span className="b5-quiet-state">
           <StatusTag tone={TAG_TONE[item.level]} icon={TAG_ICON[item.level]}>{item.level === "neutral" && item.key === "coverage" ? "不用算" : LEVEL_TAG[item.level]}</StatusTag>

@@ -749,7 +749,7 @@ function recordConclusion(kind: RecordKind, row: JsonRecord): { tone: StateTone;
     : withdrawalTone(row) === "warn" ? { tone: "warn", text: "这笔提现等待审核或复查，请到提现审核处理。" }
     : withdrawalTone(row) === "ok" ? { tone: "ok", text: "这笔提现已到账，无需重复放行。" }
     : withdrawalTone(row) === "progress" ? { tone: "progress", text: "这笔提现正在处理中，请到提现审核跟进原单。" } : undefined;
-  if (kind === "device" && isGiftCodeTrial(row.sourceChannel)) return { tone: "neutral", text: `${GIFT_CODE_TRIAL_REASON}，不能回收、置换或撤销回收；需要止损请到「账户操作」冻结账号。` };
+  if (kind === "device" && isGiftCodeTrial(row.sourceChannel)) return { tone: "neutral", text: "不能回收、置换或撤销回收；需要止损到「账户操作」冻结账号。" };
   if (kind === "device") return deviceAbnormal(row) ? { tone: "danger", text: "这台设备有异常，请到设备运行管理核对。" }
     : restorableDevice(row) ? { tone: "neutral", text: "这台设备已被运营回收，仍归这位用户。回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效。" }
     : FINAL_DEVICE_STATUS.includes(String(row.status).toUpperCase()) ? { tone: "neutral", text: "这台设备已回收或停用，不能再回收或记录置换。" } : undefined;

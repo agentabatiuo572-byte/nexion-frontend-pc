@@ -1520,7 +1520,12 @@ button.rd-dist-item[aria-pressed="true"] { background: var(--rd-selected); color
 }
 .rd-config-link { margin-left: 8px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: 400; }
 /* 应急页业务卡（control-card.tsx）：名称、状态、动作，说明在气泡里（DP-06）。 */
+.rd-control-grid-wrap { container: control-grid / inline-size; min-width: 0; }
 .rd-control-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(188px, 1fr)); gap: 12px; }
+/* 六项时：1554 视口（内容区约 1275px）及以上一行 6 张；内容区窄于 1240px（1280/1400/1440 视口）排 3+3，避免 5+1 留白；五项保持原排法。 */
+@container control-grid (max-width: 1239.98px) and (min-width: 588px) {
+  .rd-control-grid:has(> :nth-child(6):last-child) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
 .rd-control-card { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 16px; border-radius: var(--rd-radius-panel); background: var(--rd-panel); }
 .rd-control-card[data-attention] { background: var(--tone-bg); }
 .rd-control-head { display: flex; align-items: center; gap: 8px; min-width: 0; }

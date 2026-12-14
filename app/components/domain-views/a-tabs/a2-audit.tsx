@@ -177,7 +177,7 @@ const COVERAGE_ON_APPROVAL_COPY = "批准执行时，系统会检查兑付覆盖
 const K1_CLUSTER_COVERAGE_COPY = "批准执行时，系统会检查兑付覆盖率。低于红线时，审批单继续待处理，账户组状态和提现限制保持原样。";
 const isK1ClusterTicket = (w: A2OperationRow) => ["k1_cluster_release", "k1_cluster_cleared"].includes(w.operationCode ?? "") || /^(?:解除误判|判定为正常)(?: · |$)/.test(w.action);
 const J1_RESTORE_COVERAGE_COPY = "批准执行时，系统会检查兑付覆盖率。低于红线时，审批单继续待处理，开关保持关闭，业务继续暂停。";
-const J1_GIFT_CODE_RESTORE_COVERAGE_COPY = "批准执行时，系统会检查当前兑付覆盖率（不叠加未领取的礼品码金额）。低于红线时，审批单继续待处理，开关保持关闭，礼品码继续暂停领取。";
+const J1_GIFT_CODE_RESTORE_COVERAGE_COPY = "批准执行时，系统会检查当前兑付覆盖率（不叠加未领取礼品码的金额）。低于红线时，审批单继续待处理，开关保持关闭，礼品码继续暂停领取。";
 const PENDING_LOCK = "这张单有一次操作结果未知，先到页面上方核对";
 const RELOADING = "审批单还在读取，读完再处理";
 const SUBMITTING = "正在提交";

@@ -48,7 +48,7 @@ const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Lay
 const GATE_COPY: Record<string, { cap: string; desc: string }> = {
   withdraw: { cap: "新提现申请、审核放行和未派发的链上打款", desc: "已交给打款渠道的单照常处理，不保证撤回。" },
   trial: { cap: "免费试用的新领取和试用转购", desc: "和礼品码开关分开；已在试用的用户仍可取消，到期的试用要等恢复后才结束。" },
-  gift_code: { cap: "所有礼品码的新领取", desc: "只暂停领取，码保留且不算输错；批次审批、生成、有效期和已发试用设备的到期收回照常。" },
+  gift_code: { cap: "所有礼品码的新领取", desc: "只暂停领取，码保留且不算输错；批次审批、生成照常，码的有效期照常计时，已发试用设备的到期收回照常。" },
 };
 function gateCopy(gate: JGate) {
   return GATE_COPY[gate.key] ?? { cap: operatorCopyText(gate.cap), desc: operatorCopyText(gate.desc) };
@@ -575,7 +575,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       facts: <Facts>
         <Fact k="业务">{name}</Fact>
         {gate.key === "withdraw" && <Fact k="关停范围" tone="warn"><KeepText text={gateCopy(gate).desc} /></Fact>}
-        <Fact k="备付金检查"><KeepText text={gate.coveragePrecheckRequired ? (gate.key === "gift_code" ? "提交时和批准时各查当前覆盖率（不叠加未领取的码）；批准时不通过则保留待批工单，业务继续关停" : "提交时和批准时各查一次覆盖率；批准时不通过则保留待批工单，业务继续关停") : "免费试用免查，不直接付钱"} /></Fact>
+        <Fact k="备付金检查"><KeepText text={gate.coveragePrecheckRequired ? (gate.key === "gift_code" ? "提交时和批准时各查当前覆盖率（不叠加未领取礼品码的金额）；批准时不通过则保留待批工单，业务继续关停" : "提交时和批准时各查一次覆盖率；批准时不通过则保留待批工单，业务继续关停") : "免费试用免查，不直接付钱"} /></Fact>
         <Fact k="谁来批准">另一位超级管理员，需有审批和恢复业务的权限</Fact>
       </Facts>,
       detail: "恢复申请排在应急审批队列最前。",
@@ -758,7 +758,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       { k: "最近变更", v: gate.lastChange || "—" },
       { k: "操作后果", v: gate.enabled ? "关停不查覆盖率，确认后立即生效。"
         : backfill ? "先补录结论才能恢复，补录不会恢复业务。"
-          : gate.coveragePrecheckRequired ? (gate.key === "gift_code" ? "提交应急审批，批准后生效；批准时重查当前覆盖率（不叠加未领取的码），失败仍待批。" : "提交应急审批，批准后生效；批准时重查覆盖率，失败仍待批。") : "提交应急审批，批准后生效；免费试用免查覆盖率。" },
+          : gate.coveragePrecheckRequired ? (gate.key === "gift_code" ? "提交应急审批，批准后生效；批准时重查当前覆盖率（不叠加未领取礼品码的金额），失败仍待批。" : "提交应急审批，批准后生效；批准时重查覆盖率，失败仍待批。") : "提交应急审批，批准后生效；免费试用免查覆盖率。" },
       { k: "谁能恢复", v: "另一位超级管理员批准，不能批自己的申请。" },
     ];
   };
@@ -776,7 +776,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
       { key: "live", label: "在线 / 可用业务", dot: liveCount < availableGates.length ? "warn" : "ok", tone: liveCount < availableGates.length ? "warn" : "ok", value: `${liveCount} / ${availableGates.length}`, explain: { label: "在线 / 可用业务的口径", content: "只算可用的业务，暂不可用的不算在内。" } },
       { key: "emergency", label: "自动或批量关停", dot: data.stats.emergencyGateCount > 0 ? "warn" : "neutral", tone: data.stats.emergencyGateCount > 0 ? "warn" : "neutral", value: String(data.stats.emergencyGateCount), unit: "项", explain: { label: "自动或批量关停的口径", content: "由自动规则、批量应急或应急预案联动关停的业务。" } },
       { key: "blocked", label: "未能恢复", dot: "neutral", value: String(data.stats.coverageBlockedCount), unit: "次", explain: { label: "未能恢复的口径", content: "因覆盖率或估值检查没通过、没能恢复的累计次数，不是现在受限的业务数。" } },
-      { key: "coverage", label: "兑付覆盖率", dot: covPass ? "ok" : "danger", tone: covPass ? "ok" : "danger", value: coverageReady ? pct(COV) : "暂时无法判断", sub: `红线 ${RED}%`, explain: { label: "兑付覆盖率的口径", content: `储备除以应付款，${coverageGapText}。恢复提现、兑换、创世节点或礼品码开关批准时，系统重查当前覆盖率（礼品码不叠加未领取金额）；只有免费试用免查。` } },
+      { key: "coverage", label: "兑付覆盖率", dot: covPass ? "ok" : "danger", tone: covPass ? "ok" : "danger", value: coverageReady ? pct(COV) : "暂时无法判断", sub: `红线 ${RED}%`, explain: { label: "兑付覆盖率的口径", content: `储备除以应付款，${coverageGapText}。恢复提现、兑换、创世节点或礼品码开关批准时，系统重查当前覆盖率（不叠加未领取礼品码的金额）；只有免费试用免查。` } },
     ]} />
   );
 
@@ -860,7 +860,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
         </Panel>
       )}
 
-      <Fold title="恢复业务前 · 备付金检查" explain="提现、兑换、创世节点和礼品码开关恢复需提交应急审批。批准时重查当前覆盖率（礼品码不叠加未领取金额），检查不通过仍待批，业务继续关停；只有免费试用免查。"
+      <Fold title="恢复业务前 · 备付金检查" explain="提现、兑换、创世节点和礼品码开关恢复需提交应急审批。批准时重查当前覆盖率（不叠加未领取礼品码的金额），检查不通过仍待批，业务继续关停；只有免费试用免查。"
         icon={ShieldCheck} tone={covPass ? "role-1" : "danger"}
         summary={covPass ? "可以发起恢复审批" : data.coverage.valuationReliable ? "现在不能发起恢复审批" : "估值不可靠，禁止发起恢复审批"}
         alert={!covPass} alertTone="danger"
