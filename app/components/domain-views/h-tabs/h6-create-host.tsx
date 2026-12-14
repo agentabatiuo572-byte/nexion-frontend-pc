@@ -40,12 +40,16 @@ const pending = createPendingMutationStore<PendingCreate>({
   isValidRecord: row => row.fingerprint === H6_OPERATION_CODE && typeof row.summary === "string" && !!row.summary,
 });
 
+// 查原操作被拒（403）后外壳会重读权限并重挂本页，组件状态会丢；按原键记在本标签页内存里，重挂后横幅仍说明没有权限查。
+const forbiddenQueries = new Map<string, string>();
+
 function unknownBanner(record: PendingCreate) {
   return {
     kind: "unknown" as const,
     commandKey: record.commandKey,
     summary: record.summary,
     submittedAt: record.createdAt,
+    queryError: forbiddenQueries.get(record.commandKey) ?? null,
   };
 }
 
@@ -140,6 +144,7 @@ export function H6CreateHost({
       if (record?.commandKey !== commandKey) return;
       const original = unknownBanner(record);
       const expired = isRetryExpired(record);
+      forbiddenQueries.delete(commandKey);
       setBanner(current => current?.kind === "unknown-miss"
         ? { ...current, querying: true, queryError: null }
         : { ...original, querying: true });
@@ -164,6 +169,7 @@ export function H6CreateHost({
         setRefreshToken(value => value + 1);
       } catch (error) {
         const forbidden = error instanceof Error && "status" in error && error.status === 403;
+        if (forbidden) forbiddenQueries.set(commandKey, ADMIN_ERROR_MESSAGES.A2_PROPOSAL_READ_FORBIDDEN);
         setBanner({ ...original, queryError: forbidden
           ? ADMIN_ERROR_MESSAGES.A2_PROPOSAL_READ_FORBIDDEN
           : displayAdminReadError(error) });
