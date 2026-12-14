@@ -242,7 +242,9 @@ export function InviteesDrawer({
   const isLoading = loading || (!data && !error && !forbidden && Boolean(targetId));
   // PARTIAL.total 仅表示已读数。分页范围和页签只使用同一关系上次确切的人数。
   const exactTotal = relation === "DIRECT" ? tabTotals.direct : tabTotals.indirect;
-  const showPager = !forbidden && !error && data && (data.status === "AVAILABLE" || data.status === "PARTIAL") && data.records.length > 0;
+  const showPager = !forbidden && !error && data && data.status !== "FAILED";
+  // 读取范围可能在翻页时缩小。确切人数只用于展示，不能据此继续请求不可读的页。
+  const lastReadablePage = data?.total == null ? 1 : Math.max(1, Math.ceil(data.total / pageSize));
   const hasUnnavigable = scope === "support" && Boolean(data?.records.some((row) => !row.navigable));
   const displayName = subject?.name.trim() || "";
 
@@ -272,9 +274,9 @@ export function InviteesDrawer({
             sizes={INVITEE_PAGE_SIZES}
             loading={isLoading}
             onPage={(nextPage) => {
-              if (nextPage === page) return;
+              if (nextPage === page || (nextPage > page && nextPage > lastReadablePage)) return;
               setLoading(true);
-              setPage(nextPage);
+              setPage(Math.min(nextPage, lastReadablePage));
             }}
             onPageSize={(size) => {
               const nextSize = size as InviteePageSize;

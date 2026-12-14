@@ -101,6 +101,16 @@ const SORT_OPTIONS: Record<SupportAnalyticsView, Array<{ value: NonNullable<Supp
   DEVICES: [{ value: "HASHRATE", label: "算力" }, { value: "LAST_ACTIVE_AT", label: "客户最近活动" }, { value: "DEVICE_COUNT", label: "客户设备数" }],
   ACTIVITY: [{ value: "LAST_ACTIVE_AT", label: "最近活动" }, { value: "REGISTERED_AT", label: "注册时间" }],
 };
+function analyticsSortOptions(queryState: AnalyticsQueryState) {
+  return queryState.view === "OVERVIEW" ? [] : SORT_OPTIONS[queryState.view].filter(x => x.value !== "NET_CONTRIBUTION" && (queryState.basis !== "CURRENT_ASSET" || !["PERSONAL_DEPOSIT", "TEAM_DEPOSIT", "FIRST_CONFIRMED_CUSTOMER_COUNT"].includes(x.value)));
+}
+function allowsPerformanceSort(queryState: AnalyticsQueryState, scope: SupportAnalyticsResponse) {
+  return scope.generation === "READY" && queryState.view === "CUSTOMERS" && queryState.basis === "CURRENT_CUSTOMER_HISTORY" && queryState.currency === "USDT" && scope.scopeSummary.mode !== "PERSONAL";
+}
+function analyticsFields(state: AnalyticsQueryState) {
+  const { view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction } = state;
+  return { dataset: view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction };
+}
 export function analyticsBusinessMonth(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: businessZone().zoneId, year: "numeric", month: "2-digit" }).formatToParts(now);
   return `${parts.find(p => p.type === "year")?.value}-${parts.find(p => p.type === "month")?.value}`;
@@ -679,7 +689,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       const restored: AnalyticsQueryState = remembered ? { ...changeAnalyticsQuery(remembered, { groupId, view: next.scopeSummary.mode === "PERSONAL" && ["OVERVIEW", "AGENTS"].includes(remembered.view) ? "CUSTOMERS" : remembered.view }), agentId: groupId === remembered.groupId ? remembered.agentId : undefined } : { ...initialAnalyticsQuery(next.scopeSummary.mode), ...(agentId === undefined ? {} : { view: "CUSTOMERS" as const, category: "BOUND" as const }) };
       if (!remembered) {
         if (next.generation !== "LEGACY" && restored.view === "OVERVIEW" && agentId === undefined) restored.basis = "PERIOD_EVENT";
-        const fields = { dataset: ["OVERVIEW", "AGENTS", "CUSTOMERS", "FINANCE", "DEVICES", "ACTIVITY"], basis: BASIS_OPTIONS.map(x => x.value), currency: ["USDT", "UVT"], category: ["ALL", "BOUND", "PENDING", "ANOMALY"], firstState: FIRST_OPTIONS.map(x => x.value), filter: PERSONAL_FILTER_OPTIONS.map(x => x.value), direction: ["ASC", "DESC"] };
+        const fields = { dataset: ["OVERVIEW", "AGENTS", "CUSTOMERS", "FINANCE", "DEVICES", "ACTIVITY"], basis: BASIS_OPTIONS.map(x => x.value), currency: ["USDT", "UVT"], category: ["ALL", "BOUND", "PENDING", "ANOMALY"], firstState: FIRST_OPTIONS.map(x => x.value), filter: PERSONAL_FILTER_OPTIONS.map(x => x.value) };
         const changes: Partial<AnalyticsQueryState> = {};
         for (const [key, choices] of Object.entries(fields)) {
           const value = params.get(key); if (!value) continue;
@@ -693,20 +703,32 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         Object.assign(restored, changeAnalyticsQuery(restored, changes));
         if (!lostGroupId) restored.agentId = agentId;
         if (params.get("view") === "customers" && !personal) restored.view = "CUSTOMERS";
-        const sortKey = params.get("sortKey");
-        if (restored.basis !== "CURRENT_ASSET" && sortKey && SORT_OPTIONS[restored.view].some(x => x.value === sortKey)) restored.sortKey = sortKey as AnalyticsQueryState["sortKey"];
-        if ((sortKey === "NET_CONTRIBUTION" || sortKey === "PERFORMANCE_AMOUNT") && next.generation === "READY" && restored.view === "CUSTOMERS" && restored.basis === "CURRENT_CUSTOMER_HISTORY" && restored.currency === "USDT") restored.sortKey = "PERFORMANCE_AMOUNT";
-        if (restored.basis === "CURRENT_ASSET") restored.direction = undefined;
         try { const savedKeyword = sessionStorage.getItem(`nexion-m1-keyword:${adminId}`); if (savedKeyword && savedKeyword.length <= 200) { restored.keyword = savedKeyword; setKeyword(savedKeyword); } } catch { /* Search remains usable without memory. */ }
       }
-      if (remembered && remembered.view === restored.view && restored.basis !== "CURRENT_ASSET" && (remembered.sortKey !== "PERFORMANCE_AMOUNT" || next.generation === "READY")) restored.sortKey = remembered.sortKey;
-      if (remembered === sessionReturn && sessionReturn && restored.groupId === sessionReturn.groupId && restored.agentId === sessionReturn.agentId && restored.view === sessionReturn.view && restored.sortKey === sessionReturn.sortKey && sessionReturn.pageNum > 1 && sessionReturn.expectedVersion) Object.assign(restored, { pageNum: sessionReturn.pageNum, expectedVersion: sessionReturn.expectedVersion });
+      // 切视角时重置排序，恢复时按该视角实际提供的选项重新配对。
+      const sortKey = remembered ? remembered.sortKey : params.get("sortKey");
+      const direction = remembered ? remembered.direction : params.get("direction");
+      const option = analyticsSortOptions(restored).find(item => item.value === sortKey);
+      if ((sortKey === "NET_CONTRIBUTION" || sortKey === "PERFORMANCE_AMOUNT") && allowsPerformanceSort(restored, next)) {
+        restored.sortKey = "PERFORMANCE_AMOUNT";
+        restored.direction = "DESC";
+      } else {
+        if (option) restored.sortKey = option.value;
+        restored.direction = (!sortKey || option) && (direction === "ASC" || direction === "DESC") ? direction : undefined;
+      }
+      const fields = analyticsFields(restored);
+      if (remembered === sessionReturn && sessionReturn && sessionReturn.pageNum > 1 && sessionReturn.expectedVersion) {
+        const saved = analyticsFields(sessionReturn);
+        if (Object.entries(fields).every(([key, value]) => saved[key as keyof typeof saved] === value)) {
+          Object.assign(restored, { pageNum: sessionReturn.pageNum, expectedVersion: sessionReturn.expectedVersion });
+        }
+      }
       if (!remembered && !lostGroupId && restored.view !== "OVERVIEW" && ["my-data", "customers", "data"].includes(params.get("view") ?? "")) {
         restored.pageSize = ANALYTICS_SIZES.find(size => String(size) === params.get("pageSize")) ?? ANALYTICS_SIZES[0];
         // 分析表第二页起必须携带同一份查询版本，失效时沿用 409 的回首页处理。
         const page = Number(params.get("page")), version = params.get("expectedVersion");
-        const sameQuery = params.get("dataset") === restored.view && params.get("pageSize") === String(restored.pageSize)
-          && params.get("agentId") === (restored.agentId ?? null) && params.get("groupId") === (restored.groupId ?? null);
+        const sameQuery = Object.entries({ ...fields, pageSize: restored.pageSize }).every(([key, value]) =>
+          value === undefined ? !params.has(key) : params.getAll(key).length === 1 && params.get(key) === String(value));
         if (sameQuery && Number.isSafeInteger(page) && page > 1 && version && /^saq-v1:[0-9a-f]{64}$/.test(version)) {
           restored.pageNum = page;
           restored.expectedVersion = version;
@@ -931,7 +953,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const paging = section === "stats" && queryState.view !== "OVERVIEW"
       ? { page: queryState.pageNum, pageSize: queryState.pageSize ?? ANALYTICS_SIZES[0], expectedVersion: queryState.expectedVersion }
       : { expectedVersion: undefined };
-    const fields = { ...paging, agentId: section === "stats" ? queryState.agentId : undefined, dataset: queryState.view, basis: queryState.basis, currency: queryState.currency, month: queryState.month, groupId: unavailableGroupId ?? queryState.groupId, category: queryState.category, firstState: queryState.firstState, filter: queryState.filter, sortKey: queryState.sortKey, direction: queryState.direction };
+    const fields = { ...paging, ...analyticsFields(queryState), agentId: section === "stats" ? queryState.agentId : undefined, groupId: unavailableGroupId ?? queryState.groupId };
     for (const [key, value] of Object.entries(fields)) { if (key === "filter" && section !== "stats") continue; if (value === undefined) url.searchParams.delete(key); else url.searchParams.set(key, String(value)); }
     window.history.replaceState(null, "", url);
     try { sessionStorage.setItem(`nexion-m1-keyword:${adminId}`, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
@@ -1158,9 +1180,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const basisField = <FilterField label={<span className="m1-field-label">统计规则<Explain label="统计规则的说明" content={basisExplain} /></span>}><Select aria-label="统计规则" value={queryState.basis ?? "CURRENT_CUSTOMER_HISTORY"} options={BASIS_OPTIONS.filter(x => queryState.view !== "FINANCE" || x.value !== "CURRENT_ASSET")} onChange={value => { const found = BASIS_OPTIONS.find(x => x.value === value && (queryState.view !== "FINANCE" || x.value !== "CURRENT_ASSET")); if (found) change({ basis: found.value }); }} /></FilterField>;
   const monthField = <AnalyticsSelect label="月份" value={queryState.month} options={(monthCalendar ?? []).map(({ month }) => ({ value: month, label: month }))} onChange={month => change({ month })} />;
   // 排序项和方向共用一个下拉（ST-05）。
-  const sortChoices = queryState.view === "OVERVIEW" ? [] : SORT_OPTIONS[queryState.view].filter(x => x.value !== "NET_CONTRIBUTION" && (queryState.basis !== "CURRENT_ASSET" || !["PERSONAL_DEPOSIT", "TEAM_DEPOSIT", "FIRST_CONFIRMED_CUSTOMER_COUNT"].includes(x.value)))
+  const sortChoices = analyticsSortOptions(queryState)
     .flatMap(x => { const [down, up] = sortDirectionText(x.value); return [{ value: `${x.value}:DESC`, label: `${x.label} · ${down}` }, { value: `${x.value}:ASC`, label: `${x.label} · ${up}` }]; });
-  const perfSortShown = scope.generation === "READY" && queryState.view === "CUSTOMERS" && queryState.basis === "CURRENT_CUSTOMER_HISTORY" && queryState.currency === "USDT" && !isPersonal;
+  const perfSortShown = allowsPerformanceSort(queryState, scope);
   const sortValue = queryState.sortKey ? `${queryState.sortKey}:${queryState.direction ?? "DESC"}` : queryState.view === "AGENTS" ? "BOUND_CUSTOMER_COUNT:DESC" : "";
   const sortField = queryState.view !== "OVERVIEW" && <FilterField label="排序"><Select aria-label="排序" value={sortValue} options={[...(queryState.view === "AGENTS" ? [] : [{ value: "", label: "默认顺序" }]), ...(perfSortShown ? [{ value: "PERFORMANCE_AMOUNT:DESC", label: "累计业绩额 · 从高到低" }] : []), ...sortChoices]}
     onChange={value => { if (value === "PERFORMANCE_AMOUNT:DESC") { change({ sortKey: "PERFORMANCE_AMOUNT", direction: "DESC" }); return; } if (!value) { change({ sortKey: undefined, direction: undefined }); return; } const [key, direction] = value.split(":"); const found = SORT_OPTIONS[queryState.view].find(x => x.value === key); if (found) change({ sortKey: found.value, direction: direction === "ASC" ? "ASC" : "DESC" }); }} /></FilterField>;

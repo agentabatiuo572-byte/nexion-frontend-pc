@@ -445,12 +445,17 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     if (!detailId) return;
     const generation = detailsGeneration.current;
     setHistoryError(null); setHistoryLoading(true);
-    if (pageNum === 1) { setHistoryPageSize(size); setHistory(null); }
+    if (pageNum === 1) setHistoryPageSize(size);
     try {
       const result = await supportClient.maintenanceHistory(detailId, { pageNum, pageSize: size });
       if (detailsGeneration.current === generation) setHistory((old) => pageNum === 1 || !old ? result : { ...result, cycles: [...old.cycles, ...result.cycles], executions: [...old.executions, ...result.executions] });
     }
-    catch (error) { if (detailsGeneration.current === generation && !invalidateCustomerOnDenied(detailId, error)) setHistoryError(errorText(error)); }
+    catch (error) {
+      if (detailsGeneration.current === generation && !invalidateCustomerOnDenied(detailId, error)) {
+        if (pageNum === 1) setHistory(null);
+        setHistoryError(errorText(error));
+      }
+    }
     finally { if (detailsGeneration.current === generation) setHistoryLoading(false); }
   };
   const retryInvitations = async () => {
@@ -772,8 +777,8 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
           router.push(`/service/customers/${detail.customerId}?${query}`);
         }}>查看完整客户档案</button>
         <Fold title="维护记录" summary={history ? `周期 ${history.totalCycles} · 主动联系 ${history.totalExecutions}` : historyError ? "加载失败" : "尚未加载"} onOpenChange={open => { if (open && !history && !historyLoading) void loadHistory(); }}>
-          <Button size="sm" disabled={historyLoading} onClick={() => void loadHistory()}>查看维护记录</Button>{historyError && <Notice tone="danger">{historyError}</Notice>}
-          {history && <><Timeline entries={[...history.cycles, ...history.executions].map(item => ({ id: `${item.kind}:${item.id}`, action: historyLabel(item.kind, HISTORY_KINDS), actor: item.agentAdminId ? `客服账号 ${item.agentAdminId}` : "操作者未提供", at: item.occurredAt, detail: item.state ? historyLabel(item.state, HISTORY_STATES) : undefined }))} />{!historyError && (history.cycles.length > 0 || history.executions.length > 0) && <div className="m1-history-pager"><span className="rd-pager-size"><Select aria-label="维护记录每页条数" value={String(historyPageSize)} disabled={historyLoading} onChange={value => void loadHistory(1, Number(value))} options={PAGE_SIZES.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span>{(history.cycles.length < history.totalCycles || history.executions.length < history.totalExecutions) && <Button size="sm" disabled={historyLoading} onClick={() => void loadHistory(history.pageNum + 1)}>加载更多维护记录</Button>}</div>}</>}
+          <Button size="sm" disabled={historyLoading} loading={historyLoading} onClick={() => void loadHistory()}>查看维护记录</Button>{historyError && <Notice tone="danger">{historyError}</Notice>}
+          {history && <><Timeline entries={[...history.cycles, ...history.executions].map(item => ({ id: `${item.kind}:${item.id}`, action: historyLabel(item.kind, HISTORY_KINDS), actor: item.agentAdminId ? `客服账号 ${item.agentAdminId}` : "操作者未提供", at: item.occurredAt, detail: item.state ? historyLabel(item.state, HISTORY_STATES) : undefined }))} />{(history.cycles.length > 0 || history.executions.length > 0) && <div className="m1-history-pager">{!historyError && <span className="rd-pager-size"><Select aria-label="维护记录每页条数" value={String(historyPageSize)} disabled={historyLoading} onChange={value => void loadHistory(1, Number(value))} options={PAGE_SIZES.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span>}{(history.cycles.length < history.totalCycles || history.executions.length < history.totalExecutions) && <Button size="sm" disabled={historyLoading} onClick={() => void loadHistory(history.pageNum + 1, history.pageSize)}>加载更多维护记录</Button>}</div>}</>}
         </Fold>
         <Fold title="技术信息" summary="客户、绑定与维护版本"><Facts><Fact k="系统编号">{detail.customerId}</Fact><Fact k="绑定编号">{detail.assignmentId || "—"}</Fact><Fact k="维护版本">{detail.maintenanceVersion}</Fact></Facts></Fold>
       </>}
