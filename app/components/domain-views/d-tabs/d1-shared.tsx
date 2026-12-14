@@ -8,7 +8,7 @@ import { Copy, PowerOff } from "lucide-react";
 import { Button, Explain, IconButton, KeepText, Notice, ReleaseModal, StatusTag } from "@/app/components/rd";
 import { businessZone } from "@/lib/admin/business-time";
 import { isDOutcomeUnknownError } from "@/lib/admin/d-client";
-import { displayAdminError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useReach } from "@/lib/nav/use-reach";
@@ -20,6 +20,31 @@ import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import type { DCtx } from "./types";
 import { amountDisplay } from "@/lib/format";
 import { formatFixedAmount } from "./d-amount";
+
+// 普通提示只解释业务原因。技术值不进标题、悬停文案或读屏标签，展开后仍能查原文。
+export function D1ErrorInfo({ label, explanation, raw }: { label: string; explanation: ReactNode; raw: ReactNode }) {
+  return <Explain label={label} content={<>
+    {explanation}
+    <details className="mt-2">
+      <summary className="cursor-pointer">技术详情</summary>
+      <div className="break-all whitespace-pre-wrap" data-mono>{raw}</div>
+    </details>
+  </>} />;
+}
+
+export function d1ReasonText(raw: string, fallback: string) {
+  const reason = raw.trim();
+  if (Object.hasOwn(ADMIN_ERROR_MESSAGES, reason)) return ADMIN_ERROR_MESSAGES[reason];
+  // 保留支付商的中文说明及币种、网络，未翻译的代码和英文句子只留在技术详情。
+  const prose = reason.replace(/\b(?:USDT|VND|BEP20|TRC20|ERC20|BSC|TRON|ETH|HDPAY|ALLPAY|VietQR|App|UVEL|CID)\b/gi, "")
+    .replace(/(?:订单|付款单|充值单|交易)(?:编号|号)?[：:\s]*[A-Z]{2,12}-(?=[A-Z0-9-]*\d)[A-Z0-9-]+\b/g, "");
+  return /[\u3400-\u9fff]/.test(prose) && !/[a-z_]/i.test(prose) ? reason : fallback;
+}
+
+export function D1Reason({ reason, message }: { reason: string; message: string }) {
+  return <>{message}{message !== reason.trim() && <D1ErrorInfo label="查看原因说明"
+    explanation="如需进一步核对，请提供订单编号和原始原因。" raw={reason} />}</>;
+}
 
 export type D1Section = "payments" | "bank" | "usdt" | "ledger";
 export const D1_SECTIONS: readonly D1Section[] = ["payments", "bank", "usdt", "ledger"];

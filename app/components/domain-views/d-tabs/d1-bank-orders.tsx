@@ -11,7 +11,7 @@ import { adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
 import { businessListTime, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { fetchD1BankOrders, type D1BankOrder, type D1BankOrdersPage } from "@/lib/admin/d-client";
 import { d1UserIdFromInput } from "@/lib/admin/d1-user-identity";
-import { fixedCatAmount, MidId, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
+import { D1Reason, d1ReasonText, fixedCatAmount, MidId, useD1Params, usdt, vnd, writeParams, zoneLabel, type D1Count } from "./d1-shared";
 import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, useAdvisorColumn } from "./d1-user";
 import { CustomerFilterField, withCustomerNotice } from "../customer-cell";
 import { customerFilterChip, useCustomerFilter } from "@/lib/admin/use-customer-filter";
@@ -279,7 +279,8 @@ export function D1BankOrders({ refreshKey, onCount, allManualReviewCount, onRefr
           <KeyValues rows={[
             { key: "submit", label: "提交", value: submissionStatusText(current.submissionStatus) },
             { key: "provider", label: "支付商", value: providerStatusText(current.providerStatus) },
-            ...(current.paymentRail === "HDPAY" && current.submissionStatus === "REJECTED" ? [{ key: "reject", label: "支付商拒绝原因", value: current.providerReason || "—" }] : []),
+            ...(current.paymentRail === "HDPAY" && current.submissionStatus === "REJECTED" ? [{ key: "reject", label: "支付商拒绝原因", value: current.providerReason.trim()
+              ? <D1Reason reason={current.providerReason} message={d1ReasonText(current.providerReason, "支付商拒绝原因待核实")} /> : "—" }] : []),
             { key: "settle", label: "本地结算", value: settlementStatusText(current.settlementStatus) },
             { key: "source", label: "确认来源", value: confirmationSourceText(current.confirmationSource) },
             { key: "confirm", label: "人工确认单号", value: current.manualConfirmationNo || "—", mono: !!current.manualConfirmationNo },

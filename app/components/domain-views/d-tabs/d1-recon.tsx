@@ -185,6 +185,7 @@ const D1_STATUS_LABELS: Record<string, string> = {
   REJECTED: "已拒绝",
   ABNORMAL: "账务异常",
   CHARGEBACK: "拒付待处理",
+  CHARGEBACK_ENTERED: "拒付待处理",
   DISPUTED: "拒付争议中",
   CHARGEBACK_REVIEW: "拒付复核中",
   CHARGEBACK_REFUNDED: "拒付已退款",

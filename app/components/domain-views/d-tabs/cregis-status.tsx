@@ -13,7 +13,7 @@ import { adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "@/lib/admin
 import { useReach } from "@/lib/nav/use-reach";
 import { financeChannelHref } from "@/lib/nav/finance-channel-link";
 import Link from "next/link";
-import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, formatAdminApiError } from "@/lib/admin/error-messages";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
 import { ConfirmReadConflict } from "@/lib/admin/h-conflict-review";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -28,10 +28,11 @@ import { cregisExceptionReader } from "./cregis-recovery";
 import { CregisExceptionOperations, type ClaimSource, type RecoveredChallenge } from "./cregis-exceptions";
 import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-preparation";
 import { CregisAutoForward } from "./cregis-auto-forward";
+import { AUTO_ERRORS } from "@/lib/admin/cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
 import { CregisDustRecords } from "./cregis-dust-records";
-import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, catAmount, fixedCatAmount, useD1Params, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
+import { D1ErrorInfo, LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, catAmount, fixedCatAmount, useD1Params, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
 import { amountDisplay } from "@/lib/format";
@@ -164,11 +165,69 @@ function payoutCapabilityText(data: CregisExceptions): string {
 
 const onOff = (value: unknown, unknownText = "保持现值") => value === true || value === 1 ? "开" : value === false || value === 0 ? "关" : unknownText;
 const MODE_TEXT: Record<string, string> = { PROVIDER: "已接入收款服务", provider: "已接入收款服务", MOCK: "模拟模式", DISABLED: "未接入" };
-/** 告警类型中文，按后端写入的 kind（CregisDepositService、CregisDepositSwitchService、CregisExceptionRefundService、自动归集）。 */
 const ALERT_KIND: Record<string, string> = {
-  PROVIDER_ORPHAN: "收款服务有记录、平台没有", PLATFORM_ORPHAN: "平台有记录、收款服务没有", UNRESOLVED_EXPOSURE: "待处理资金过多",
-  MANUAL_EMERGENCY_OFF: "管理员紧急停用", CREGIS_SWITCH_EMERGENCY_OFF: "紧急停用", REFUND_LATE_EVIDENCE: "退款后链上证据又变化", AUTO_FORWARD_UNKNOWN: "自动归集结果未知",
+  PROVIDER_ORPHAN: "入金归属待核实", PLATFORM_ORPHAN: "收款服务记录未匹配", UNRESOLVED_EXPOSURE: "待处理资金过多",
+  MANUAL_EMERGENCY_OFF: "管理员紧急停用", CREGIS_SWITCH_EMERGENCY_OFF: "紧急停用", REFUND_LATE_EVIDENCE: "退款后链上证据又变化", AUTO_FORWARD_UNKNOWN: "自动资金流程结果未知",
+  DEPOSIT_CONFLICT: "充值核对异常", DIRECT_CONFLICT: "订单付款核对异常", ADDRESS_INTEGRITY: "收款地址核验异常",
 };
+
+// 对账也会复查已入账的交易。不能复用回调挂起时的「本次没有入账」。
+const CONFLICT_REASON: Record<string, string> = {
+  CHAIN_MISMATCH_HOLD: "链上交易核验未通过，需人工复核。",
+  PROVIDER_MISMATCH_HOLD: "收款服务返回的交易记录不一致，需人工复核。",
+  PROVIDER_FAILED_HOLD: "收款服务报告交易失败，请核对链上结果。",
+  PROVIDER_CONFLICT_HOLD: "收款服务的记录与已有记录不一致，需人工复核。",
+  TRADE_AMBIGUOUS: "无法确定对应的转账记录，需人工复核。",
+  AMOUNT_PRECISION_EXCEEDED: "付款金额的小数位数超出支持范围，需人工复核。",
+  CHAIN_REORG: "链上交易所在的区块发生变化，需重新核对。",
+};
+
+function AlertType({ row }: { row: ExceptionRow }) {
+  const kind = text(row.kind);
+  const evidence = text(row.evidence);
+  const title = Object.hasOwn(ALERT_KIND, kind) ? ALERT_KIND[kind] : "其他告警";
+  const deposit = kind === "DEPOSIT_CONFLICT";
+  const direct = kind === "DIRECT_CONFLICT";
+  const reason = evidence.split(/[,@]/, 1)[0].trim();
+  const cid = evidence.match(/(?:^|,)\s*cid=(\d+)(?:,|$)/)?.[1];
+  const intent = evidence.match(/(?:^|,)\s*intent=([\w-]+)(?:,|$)/)?.[1];
+  let explanation: ReactNode = <p>{title}。请按告警对象和时间核对相关记录，原因不明时联系值班人员。</p>;
+  if (deposit || direct) {
+    explanation = <>
+      <p>{deposit ? "充值记录存在冲突" : "订单付款记录存在冲突"}。{Object.hasOwn(CONFLICT_REASON, reason) ? CONFLICT_REASON[reason] : "具体原因待核对。"}</p>
+      {deposit && cid && <p>充值编号（CID） {cid}</p>}
+      {direct && intent && <p>付款单号 {intent}</p>}
+      <p>{deposit ? "请先核对收款记录，再到「异常处理」查看对应的入金记录或重组事件。" : "请到「订单付款」核对付款单和到账记录。"}</p>
+    </>;
+  } else if (kind === "PROVIDER_ORPHAN" || kind === "PLATFORM_ORPHAN") {
+    const observation = evidence.match(/^observation=(\d+)$/)?.[1];
+    explanation = <>
+      <p>{reason === "BEFORE_ALLOCATION" ? "款项在分配收款地址前转入，请核对付款单和转账时间。" : "请对照收款服务记录和链上转账，核实收款地址、金额与归属。"}</p>
+      {cid && <p>充值编号（CID） {cid}</p>}
+      {intent && <p>付款单号 {intent}</p>}
+      {observation && <p>链上记录编号 {observation}</p>}
+    </>;
+  } else if (kind === "AUTO_FORWARD_UNKNOWN") {
+    const task = evidence.match(/"taskId"\s*:\s*"?(\d+)/)?.[1];
+    const error = evidence.match(/"reason"\s*:\s*"([^"]+)"/)?.[1];
+    explanation = <>
+      <p>{error && Object.hasOwn(AUTO_ERRORS, error) ? AUTO_ERRORS[error] : "请到「归集与转入」核对原任务，勿重复发送。"}</p>
+      {task && <p>任务编号 {task}</p>}
+    </>;
+  }
+  return <>{title}<D1ErrorInfo label="告警证据" explanation={explanation}
+    raw={<><p>类型编号 {kind}</p><p>原始证据 {evidence}</p></>} /></>;
+}
+
+function ReconcileResult({ row }: { row: ExceptionRow }) {
+  const code = row.failureCode ? text(row.failureCode) : "";
+  const message = code ? getCregisExceptionErrorMessage(code) ?? "对账未完成，请联系值班人员核对原因。" : undefined;
+  return <Cell main={<>
+    <StatusTag tone={row.status === "COMPLETE" ? "ok" : row.status === "RUNNING" ? "progress" : "warn"}>{cregisStateText(row.status)}</StatusTag>
+    {message && <D1ErrorInfo label="对账失败说明" explanation={message} raw={`失败码 ${code}`} />}
+  </>} sub={message} title={message} />;
+}
+
 /** 挂起的充值在异常表和收款记录表用同一个名字，和 C2 用户操作页一致（TX-32、DT-14）。 */
 const HOLD_STATE_TEXT: Record<string, string> = { DUST_HOLD: "低额充值待处理", REVIEW_HOLD: "待人工复核", MATCHED_PRECISION_HOLD: "已核对，待入账", REORG_INVESTIGATING: "链重组调查中", PROVIDER_CONFLICT_HOLD: "收款服务与链上记录冲突待处理" };
 /** 不认识的状态写「状态未知」；「状态」列和字段里传「未知」（TX-32、TX-40）。 */
@@ -551,7 +610,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
           // 认不出的原因码给查证的人看，收进问号，不在「链上交易」里露出（TX-05、copy3 NEEDS 4）。
           { label: "状态", state: depositTone(row) === "progress" ? undefined : depositTone(row), value: depositLabel(row),
             reason: row.holdReason != null && !Object.hasOwn(HOLD_REASON, row.holdReason)
-              ? <>{judgment.what ?? "记录的原因暂时无法识别"}<Explain label="技术信息" content={`原因码 ${row.holdReason}`} /></> : judgment.what },
+              ? <>{judgment.what ?? "记录的原因暂时无法识别"}<D1ErrorInfo label="原因说明" explanation="未识别此原因，请按充值编号核对原始记录。" raw={`原因码 ${row.holdReason}`} /></> : judgment.what },
           { label: "钱在哪", value: judgment.where, reason: judgment.whereNote },
           { label: "下一步", value: judgment.next },
           { label: "净额", icon: Coins, tone: "money", value: row.creditedAt ? `${usdt(row.netAmount)} USDT` : "—",
@@ -695,11 +754,11 @@ function entryWhat(entry: ExceptionEntry): ReactNode {
     if (cregisExceptionErrorCode(row) === "AWAITING_CONFIRMATIONS") return "链上确认数还没达到要求，系统在等";
     if (cregisExceptionErrorCode(row)) return entryErrorMessage(entry);
   }
-  if (row.lastError) return "有错误记录，错误码在问号里";
+  if (row.lastError) return entryErrorMessage(entry);
   if (!entry.counted) return entry.queue === "providerMissing" ? "收款服务还没有这笔转账的记录，系统在继续核对" : cregisStateText(row.state ?? row.status);
   return undefined;
 }
-/** 原因码和错误码给查证的人看，放在「状态」后的问号里（TX-05、TX-16）。 */
+/** 保留原始原因、状态及错误码，仅供展开技术详情时查证。 */
 function entryCodes(entry: ExceptionEntry) {
   const { row, queue } = entry;
   if (queue === "dustObservations") return `原因码 ${text(row.holdReason)}`;
@@ -1170,12 +1229,12 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           return { line: `按原号没有查到这次操作。${next.canRetry ? "可以按原操作重试，不会重复执行。" : next.block}` };
         }
         if (found?.conclusion === "rejected") {
-          return { line: `查到原操作当时被系统拒绝：${formatAdminApiError(found.error.message, "系统没有说明原因")} 记录已解除，原理由已保留，可以重新核对后再提交。` };
+          return { line: `查到原操作当时被系统拒绝：${displayAdminError(found.error.message)} 记录已解除，原理由已保留，可以重新核对后再提交。` };
         }
         // 其余 FAILED 不解锁：明确拒绝但还没核实可以解除的，照实写被拒；其他按结果未知。
         if (found?.status === "FAILED" && found.error) {
           const refused = isExplicitRejection({ status: found.error.code, reasonCode: found.error.message });
-          return { line: refused ? `查到原操作当时被系统拒绝：${formatAdminApiError(found.error.message, "系统没有说明原因")} 记录继续保留，到操作记录与审批核对。`
+          return { line: refused ? `查到原操作当时被系统拒绝：${displayAdminError(found.error.message)} 记录继续保留，到操作记录与审批核对。`
             : "查到原操作当时没有拿到明确结果，现在仍算结果未知，记录继续保留，到操作记录与审批核对。" };
         }
         if (found?.status === "PROCESSING") return { line: "原操作还在执行，记录继续保留，稍后再查。" };
@@ -1462,7 +1521,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
       : lowAmount && original.sourceType === "EVENT" && isExceptionId(String(original.sourceId)) ? String(original.sourceId) : undefined;
     const observationId = params.get("observationId") ?? undefined;
     const label = cregisCommandLabel(record.path);
-    const refusal = formatAdminApiError(record.reviewRejection.message, "系统没有说明原因");
+    const refusal = displayAdminError(record.reviewRejection.message);
     const draft: ReviewDraft = { label, refusal, reason: typeof original.reason === "string" ? original.reason : "",
       decision: original.decision === "APPROVE" || original.decision === "REJECT" ? original.decision : undefined };
     const block = readBlock ?? (caseId && !caseRow ? `工单 #${caseId} 不在已加载的待复核工单里，可能已经处理完；刷新或加载更早工单后再看` : undefined);
@@ -1823,7 +1882,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
             <thead><tr><Th>网络</Th><Th>结果</Th><Th>时间（{zone}）</Th></tr></thead>
             <tbody>{(data.reconcileRuns ?? []).slice(0, 6).map((row, index) => <tr key={index}>
               <Td><Cell main={rowNetwork(row) ?? "—"} /></Td>
-              <Td><Cell main={<StatusTag tone={row.status === "COMPLETE" ? "ok" : row.status === "RUNNING" ? "progress" : "warn"}>{cregisStateText(row.status)}</StatusTag>} sub={row.failureCode ? <>{ADMIN_ERROR_MESSAGES[text(row.failureCode)] ?? "对账没完成，原因待核对"}<Explain label="失败码" content={`失败码 ${text(row.failureCode)}`} /></> : undefined} /></Td>
+              <Td><ReconcileResult row={row} /></Td>
               <Td><Cell num main={<ListTime value={row.completedAt ?? row.startedAt} />} /></Td>
             </tr>)}</tbody>
           </Table>}
@@ -1838,8 +1897,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
               const network = row.network != null || row.chainId != null || row.chain_id != null ? rowNetwork(row) : null;
               return <tr key={String(row.id)}>
                 <Td><Cell main={<StatusTag tone={tone}>{label}</StatusTag>} /></Td>
-                {/* 类型写中文；编号和原始证据收进提示，不在表里放 key=value（DP-30、DT-17）。 */}
-                <Td><Cell main={<>{ALERT_KIND[text(row.kind)] ?? "其他告警"}<Explain label="告警证据" content={<><p>类型编号 {text(row.kind)}</p><p>{text(row.evidence)}</p></>} /></>} /></Td>
+                <Td><Cell main={<AlertType row={row} />} /></Td>
                 {/* 时间并进对象一格：抽屉里三列放得下，不横滚（DT-17）。 */}
                 {/* 地址、哈希和异常表对象列同一种写法：省略显示，旁边复制给全值，Tab 到复制按钮看全值（TX-29、ST-04）。行不可点，不涉及 OP-06。 */}
                 <Td><Cell mono main={row.txid != null ? <LongValue value={object} kind="hash" label="交易哈希" tip /> : row.address != null ? <LongValue value={object} kind="address" label="地址" tip /> : object} sub={<>{network && <>{network} · </>}<ListTime value={row.createdAt} /></>} title={object} /></Td>
@@ -1877,9 +1935,9 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           { label: "类型", value: entry.label },
           { label: "金额", icon: Coins, tone: "money", value: entry.queue === "dustObservations" ? `${text(entry.row.rawAmount)} USDT`
             : entryAmount(entry.row) == null ? "—" : `${usdt(String(entryAmount(entry.row)))} USDT` },
-          // 颜色和列表标签一致（entryTag、look2 N3）；原因码、错误码收进问号（look2 N4、TX-05），查证时再看。
+          // 原始码只在技术详情内显示。
           { label: "状态", value: entryState(entry), state: !entry.counted ? "progress" : entry.queue === "failedDeliveries" ? "danger" : String(entry.row.state ?? entry.row.status) === "UNKNOWN" ? "warn" : undefined,
-            reason: entryWhat(entry) || entryCodes(entry) ? <>{entryWhat(entry)}{entryCodes(entry) && <Explain label="技术信息" content={entryCodes(entry)} />}</> : undefined },
+            reason: entryWhat(entry) || entryCodes(entry) ? <>{entryWhat(entry)}{entryCodes(entry) && <D1ErrorInfo label="异常处理说明" explanation={entryConclusion(entry) ?? "请联系值班人员核对这条记录。"} raw={entryCodes(entry)} />}</> : undefined },
           { label: "网络", value: rowNetwork(entry.row) ?? "待核实" },
         ]} />
         {entryUser && <D1UserBlock row={entryUser} href={userHref(entryUser)} />}
