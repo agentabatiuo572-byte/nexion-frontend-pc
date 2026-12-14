@@ -782,7 +782,7 @@ function approvalTiming(w: A2OperationRow) {
   if (isH6BatchTicket(w)) {
     return {
       tag: "复检通过后开始生成",
-      impact: "批准时复检：资金叠加本批低于红线、试用商品不可选或库存为 0 时自动驳回；资金读不出留在待审。",
+      impact: "批准时复检资金和试用商品，不达标自动驳回；资金读不出留在待审。",
       drawer: "点「批准」后系统复检资金和试用商品库存：低于红线、商品不可选或库存为 0 时自动驳回；资金读不出留在待审；点「驳回」原操作不执行。",
     };
   }
@@ -1465,7 +1465,6 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
   const contentParts = h6ContentParts(batch);
   const coverageVal = coverageRow?.submitted;
   const coverageZero = typeof coverageVal === "string" && /^0(\.0+)?$/.test(coverageVal.trim());
-  const coverageLead = coverageVal !== undefined && !coverageZero && /\d/.test(coverageVal);
   const rowStyle = (first = false, last = false) => ({
     gridTemplateColumns: "auto minmax(0, 1fr)",
     alignItems: "baseline",
@@ -1533,13 +1532,12 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
             </dd>
           </div>
         ))}
-        <div className="rd-fact" data-lead={coverageLead ? "" : undefined} data-tone={coverageLead ? "role-1" : undefined}
-          data-empty={coverageVal === undefined || coverageZero ? "" : undefined} style={rowStyle(false, true)}>
+        <div className="rd-fact" data-empty={coverageVal === undefined || coverageZero ? "" : undefined} style={rowStyle(false, true)}>
           <dt style={{ ...dtStyle, display: "inline-flex", alignItems: "center", gap: "var(--rd-space-1)", color: "var(--rd-text-2)", fontWeight: "var(--rd-weight-semibold)" }}>
             <span><AutoGloss>计入兑付覆盖率（提交时）</AutoGloss></span>
             {hasExcludedRewards && <Explain label="计入兑付覆盖率的说明" content="UVT 和转盘票分项列出，不计入兑付覆盖率。" />}
           </dt>
-          <dd style={ddNumStyle}>
+          <dd style={{ ...ddNumStyle, fontWeight: "var(--rd-weight-semibold)" }}>
             {coverageVal !== undefined ? <>{coverageVal}<span className="rd-fact-unit">{" "}USDT</span></> : "—"}
           </dd>
         </div>
@@ -2964,8 +2962,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       ),
       statedBrief: isH6BatchTicket(w)
         ? {
-          impact: "批准时复检：资金叠加本批低于红线、试用商品不可选或库存为 0 时自动驳回；资金读不出留在待审。",
-          check: "核对张数、每张内容、提交时估值和发起理由，理由写清依据或工单号。",
+          impact: "批准时复检资金和试用商品，不达标自动驳回；资金读不出留在待审。",
+          check: "核对张数、每张内容、估值和发起理由（写清依据或工单号）。",
         }
         : fund ? { impact: fund.impact, check: fund.check } : { impact: shownImpact, check },
       amplifies,
@@ -3603,11 +3601,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                         sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
                       <Td><Cell main={w.operator} sub={`${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`} /></Td>
                       {/* 上次被挡下的原因常显；时间在悬停提示里，完整时间在详情（ST-04、TX-25）。 */}
-                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : h6Incomplete ? "批次快照不完整，请刷新；仍这样联系值班"
+                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : h6Incomplete ? "批次快照不完整，请重新查询；一直这样请联系值班人员"
                         : h6Unreadable ? `上次复检：${H6_COVERAGE_UNAVAILABLE_TEXT}`
                         : (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
                           : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined)}
-                        title={quotaConflict ?? (h6Incomplete ? "批次快照不完整，请刷新；仍这样联系值班"
+                        title={quotaConflict ?? (h6Incomplete ? "批次快照不完整，请重新查询；一直这样请联系值班人员"
                           : h6Unreadable ? "上次批准复检时兑付覆盖率暂时读不出，审批单留在待审批，读到后可再次批准。"
                           : w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
                             : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined)} /></Td>
