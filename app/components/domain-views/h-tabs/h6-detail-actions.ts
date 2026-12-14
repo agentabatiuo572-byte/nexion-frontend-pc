@@ -69,9 +69,13 @@ export function h6Denied(error: unknown) {
     || isPermissionDenied(error) || reasonCode === "GIFT_CODE_FORBIDDEN" || reasonCode === "GIFT_CODE_SUPER_ADMIN_REQUIRED";
 }
 
+// B294 GiftCodeOperations.mutate 改状态前先做资金复检，读不出覆盖率时 503 拒绝、不写入，这一个 503 可以确定没执行。
+const H6_REJECTED_BEFORE_WRITE_503 = "GIFT_CODE_COVERAGE_UNAVAILABLE";
+
 // B294 的 ApiResult.code 与 HTTP 错误状态一致。矛盾回包、权限和同键冲突都不能证明原命令没有执行。
 export function h6Rejection(error: unknown) {
-  const { status, apiCode, bodyUnreadable } = h6Failure(error);
+  const { status, apiCode, bodyUnreadable, reasonCode } = h6Failure(error);
+  if (status === 503 && apiCode === 503 && !bodyUnreadable && reasonCode === H6_REJECTED_BEFORE_WRITE_503) return reasonCode;
   if (!status || status >= 500 || status !== apiCode || bodyUnreadable || h6Denied(error)) return;
   const code = explicitRejectionCode(error);
   if (code && code !== "GIFT_CODE_REQUEST_CONFLICT" && code.trim()) return code;

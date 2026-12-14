@@ -100,6 +100,11 @@ export interface H6DetailDrawerProps {
   onReleasePendingDirectWrite?: (pending: H6PendingDirectWrite) => void;
 }
 
+// 原因句自带句号时去掉，再由外层句子接上，避免「。。」。
+function withoutEndStop(text: string): string {
+  return text.replace(/[。.]\s*$/, "");
+}
+
 function formatClock(raw: string): string {
   const ts = Date.parse(raw);
   return Number.isFinite(ts) ? businessClock(ts) : raw;
@@ -246,14 +251,17 @@ export function H6PendingDirectWriteBanner({
     >
       <p>
         {pending.summary}
-        {expired && RETRY_EXPIRED_TEXT}
-        {pending.replayRejection}
-        {!expired && pending.retryError}
-        {!expired && !pending.checkError && !pending.retryError && !pending.replayRejection && (retryable
-          ? " 请先刷新核对当前状态；确认未生效后可按原操作重试，不会重复执行。"
-          : " 请先刷新核对当前状态；刷新后若原操作仍可执行，会显示重试入口。")}
+        {pending.replayRejection
+          ? ` 按原操作重试被拒绝：${withoutEndStop(pending.replayRejection)}。原操作没有生效；核实批次当前状态后，可点「核实后解除」。`
+          : expired
+            ? ` ${RETRY_EXPIRED_TEXT}请先刷新核对当前状态。`
+            : pending.retryError
+              ? ` ${pending.retryError}`
+              : retryable
+                ? " 请先刷新核对当前状态；确认未生效后可按原操作重试，不会重复执行。"
+                : " 请先刷新核对当前状态；刷新后若原操作仍可执行，会显示重试入口。"}
       </p>
-      {pending.checkError && <p>{`最近核对失败：${pending.checkError}`}</p>}
+      {pending.checkError && <p>{`刚才没读到批次当前状态：${withoutEndStop(pending.checkError)}。可以再点「刷新核对」。`}</p>}
       <details className="h6-pending-tech">
         <summary>
           <ChevronRight size={13} className="h6-pending-chevron" aria-hidden />

@@ -117,7 +117,7 @@ function renderExportMismatchNotice(mismatch: H6ExportMismatchState, segmentNumb
       ? "模式不符"
       : "范围不符";
   const detail = mismatch.missingHeader
-    ? `选的是「${expectedText}」，无法核对实际下载到的模式和序号范围。${actualText}。请重新导出第 ${fmtNum(segmentNumber)} 段，理由要重新填。`
+    ? `选的是「${expectedText}」，实际收到的模式是「${mismatch.actualMode ? exportModeLabel(mismatch.actualMode) : "缺失"}」、序号范围是「${mismatch.actualRange ? actualRangePart : "缺失"}」，无法确认是这一段。请重新导出第 ${fmtNum(segmentNumber)} 段，理由要重新填。`
     : `选的是「${expectedText}」，实际下载到的文件是「${actualText}」，${mismatchKind}。请重新导出第 ${fmtNum(segmentNumber)} 段，理由要重新填。`;
   return (
     <Notice variant="bordered" tone="danger" title="这次导出不算成功，文件没有保存。">
@@ -373,10 +373,10 @@ export function H6DetailModals({
             check: "核对批次号、已生成待作废张数与停止生成张数，理由写清作废依据。",
           };
     const voidBatchNote = isActive
-      ? "只作废未领取的码；作废后用户再输入这些码会看到「已作废」。"
+      ? "只作废未领取的码；作废后用户再输入这些码会看到「已作废」。一次完成：确认那一刻仍未领的码全部作废，没成功就一张都不作废。"
       : isGenerating
-        ? "还没人领过，作废后这一批不再生成，也不能恢复。以确认时的实际数为准。"
-        : "作废后不再重试，剩余张数不再生成，也不能恢复。";
+        ? "还没人领过，作废后这一批不再生成，也不能恢复。以确认时的实际数为准。一次完成：已生成的码全部作废、剩下的停止生成，没成功就都不变。"
+        : "作废后不再重试，剩余张数不再生成，也不能恢复。一次完成：已生成的码全部作废、剩下的停止生成，没成功就都不变。";
     // VS-106：生效方式用进行中蓝「立即生效」，不可逆配红底「不可撤销」（定稿文案 h6-copy）
     effect = (
       <>
