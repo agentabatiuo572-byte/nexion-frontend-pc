@@ -793,7 +793,7 @@ function i5MatrixVersionText(version: string, countries?: string[] | null) {
  * K1 人工放行的净额另由 k1Amount 按字段显示。其余字段、不认识的键、没有字段键的文字（文本型前后值、摘要句、标语、角标、话术、通知文案）一律照原文。
  */
 const A2_AMOUNT_FIELDS = new Set(["price", "monthlyTargetUsdt", "dailyEarn", "F.binary.threshold", "F.pool.periodPrize", "F.leaderboard.poolUsd", "F.leaderboard.minUsd", "F.pool.monthlyCap", "d_cregis_deposit_policy"]);
-const D1_POLICY_AMOUNT = /(^|[，；]\s*)(最低|手续费) ((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?: USDT)?(?=\s*(?:[，；]|$))/g;
+const D1_POLICY_AMOUNT = /(^BEP20、ERC20、TRC20 共用|^|[，；]\s*)(最低|手续费) ((?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+-]?\d+)?)(?: USDT)?(?=\s*(?:[，；]|$))/g;
 const isA2Amount = (key: string | undefined, value?: unknown) => key !== undefined
   && (A2_AMOUNT_FIELDS.has(key) || key === "baseRate" && isRecord(value) && typeof value.derivedDaily === "string");
 /**

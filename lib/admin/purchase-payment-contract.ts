@@ -1,4 +1,5 @@
 import { parseD1UserIdentity, type D1UserIdentity } from "./d1-user-identity";
+import { depositPolicyUnits } from "./cregis-deposit-policy";
 
 export const purchasePaymentMethods = ["HDPAY_BANK", "CREGIS_USDT_BSC", "CREGIS_USDT_ERC20", "CREGIS_USDT_TRC20"] as const;
 export type PurchasePaymentMethod = typeof purchasePaymentMethods[number];
@@ -102,13 +103,20 @@ export function purchasePaymentHasConfirmedBankFunds(record: PurchasePaymentReco
 export function purchaseMoney(value: string) { const [whole, fraction = ""] = value.split("."); return `${whole}.${fraction.padEnd(2, "0")}`; }
 const cents = (value: string) => { const [whole, fraction = ""] = value.split("."); return BigInt(whole) * BigInt(100) + BigInt(fraction.padEnd(2, "0")); };
 const within = (value: string, range: { min: string; max: string }) => cents(value) >= cents(range.min) && cents(value) <= cents(range.max);
+// minTopupPrincipal 的整数范围只管银行卡。三条 USDT 通道都镜像共同充值规则，包括尚未配置费用的通道。
+function validChannelMinimum(method: unknown, value: unknown): boolean {
+  if (method === "HDPAY_BANK") return purchaseTopupMinimum(value);
+  const units = typeof value === "string" ? depositPolicyUnits(value) : null;
+  return units !== null && units > BigInt(0);
+}
 export function validPurchaseChannel(row: PurchasePaymentChannel | PurchasePaymentChannelInput, constraints?: PurchasePaymentConstraints): row is PurchasePaymentChannelInput {
   if (!purchasePaymentMethods.includes(row.paymentMethod) || !purchasePaymentDecimal(row.channelFeeRatePct)
     || Number(row.channelFeeRatePct) > 100 || !purchasePaymentDecimal(row.channelFeeFixed)
-    || !purchasePaymentDecimal(row.networkConfirmFeeUsdt) || !purchaseTopupMinimum(row.minTopupPrincipal)
+    || !purchasePaymentDecimal(row.networkConfirmFeeUsdt) || !validChannelMinimum(row.paymentMethod, row.minTopupPrincipal)
     || row.paymentMethod === "HDPAY_BANK" && Number(row.networkConfirmFeeUsdt) !== 0) return false;
   return !constraints || within(row.channelFeeRatePct, constraints.ratePct) && within(row.channelFeeFixed, constraints.feeUsdt)
-    && within(row.networkConfirmFeeUsdt, constraints.feeUsdt) && within(row.minTopupPrincipal, constraints.minTopupPrincipal);
+    && within(row.networkConfirmFeeUsdt, constraints.feeUsdt)
+    && (row.paymentMethod !== "HDPAY_BANK" || within(row.minTopupPrincipal, constraints.minTopupPrincipal));
 }
 export function parsePurchasePaymentPolicy(raw: unknown): PurchasePaymentPolicy {
   if (!object(raw) || !integer(raw.version) || !Array.isArray(raw.channels)) throw new Error("手续费数据不完整，请刷新后再试，暂时不能修改。");
@@ -121,9 +129,9 @@ export function parsePurchasePaymentPolicy(raw: unknown): PurchasePaymentPolicy 
       || cents(c.minTopupPrincipal.min) > cents(c.minTopupPrincipal.max)) throw new Error("可填范围不完整，请刷新后再试，暂时不能修改。");
   }
   if (![2, 3, 4].includes(channels.length) || !purchasePaymentMethods.slice(0, 2).every(method => channels.filter(row => object(row) && row.paymentMethod === method).length === 1)
-    || channels.some((row, index) => !object(row) || !purchasePaymentMethods.includes(row.paymentMethod as PurchasePaymentMethod) || channels.findIndex(item => object(item) && item.paymentMethod === row.paymentMethod) !== index || typeof row.configured !== "boolean" || !purchaseTopupMinimum(row.minTopupPrincipal)
+    || channels.some((row, index) => !object(row) || !purchasePaymentMethods.includes(row.paymentMethod as PurchasePaymentMethod) || channels.findIndex(item => object(item) && item.paymentMethod === row.paymentMethod) !== index || typeof row.configured !== "boolean"
       || (row.configured ? !validPurchaseChannel(row as PurchasePaymentChannel, raw.constraints as PurchasePaymentConstraints | undefined)
-        : row.channelFeeRatePct !== null || row.channelFeeFixed !== null || row.networkConfirmFeeUsdt !== null))) throw new Error("手续费数据不完整，请刷新后再试，暂时不能修改。");
+        : !validChannelMinimum(row.paymentMethod, row.minTopupPrincipal) || row.channelFeeRatePct !== null || row.channelFeeFixed !== null || row.networkConfirmFeeUsdt !== null))) throw new Error("手续费数据不完整，请刷新后再试，暂时不能修改。");
   return raw as PurchasePaymentPolicy;
 }
 export function parsePurchasePaymentRecord(raw: unknown, intentNo?: string): PurchasePaymentRecord {

@@ -574,7 +574,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
       inputsFrozen: !c,
       reasonMin: 10, reasonMax: 200,
       effect: <StatusTag tone="progress" filled>立即生效</StatusTag>,
-      detail: bank ? undefined : "只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。",
+      detail: bank ? undefined : "只对之后走直付的新报价有效：已建的付款单按当时的费用不变；已报价还没建单的，要重新报价；路由开着时新订单不走直付。",
       completionCopy: "新手续费只用于之后发起的付款，已下单的按原费用。只修改手续费，不会收款、退款或改动用户余额。",
       facts: (_value, business) => {
         const value = business ?? {};
@@ -1246,14 +1246,14 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
     ),
     "usdt-deposit": () => (
       <Panel title="USDT · 充值规则" sub="超级管理员批准后生效"
-        explain={<><p>三个网络共用这三项，三项一起提交审批。TRC20 客户端未开放。</p><p>超级管理员批准后生效，超级管理员发起的由另一位超级管理员批准。批准前当前规则不变。已发现的交易保留原规则。未入账交易仍须满足环境安全确认数下限，TRC20 还须通过固化区块核验。</p>{policy && <p>{"现在生效的是第 " + policy.version + " 版。"}</p>}</>}
+        explain={<><p>三个网络共用这三项。最低充值额固定 0.01 USDT，不能修改；手续费和确认数一起提交审批。TRC20 客户端未开放。</p><p>超级管理员批准后生效，超级管理员发起的由另一位超级管理员批准。批准前当前规则不变。已发现的交易保留原规则。未入账交易仍须满足环境安全确认数下限，TRC20 还须通过固化区块核验。</p>{policy && <p>{"现在生效的是第 " + policy.version + " 版。"}</p>}</>}
         actions={depositControls?.canSubmit ? <RowAction label="调整" disabledReason={depositControls.pending ? "已有提案待核实，请先查询原提案。" : policySrc.state === "ready" ? busyReason : "规则没读到，刷新后再试"} onClick={depositControls.openEditor} /> : undefined}>
         {depositControls?.recovery}
         {policySrc.state === "failed" ? <BlockState state="error" title="充值规则加载失败" detail={policySrc.error} onRetry={depositControls?.refresh} />
           : policySrc.state === "loading" ? <BlockState state="loading" title="正在加载…" />
             : policy && <ConfigList label="USDT · 充值规则">
-              <ConfigRow id="d8-row-deposit-minimum" name="最低充值金额" what="USDT 充值的最低金额" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「最低充值」" effect="低于它的到账不自动入账" value={amount(policy.minDepositUsdt)} />
-              <ConfigRow id="d8-row-deposit-fee" name="固定手续费" what="USDT 充值每笔扣的手续费" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「手续费」" effect="改成 1：每笔到账少入 1 USDT" value={amount(policy.feeUsdt)} />
+              <ConfigRow id="d8-row-deposit-minimum" name="最低充值金额" what="USDT 充值的最低金额" when="固定，不能修改" where="App 充值页 › USDT 链上「最低充值」" effect="低于 0.01 USDT 的转入按粉尘自动结案，不入账" value={amount(policy.minDepositUsdt)} />
+              <ConfigRow id="d8-row-deposit-fee" name="固定手续费" what="USDT 充值每笔扣的手续费" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「手续费」" effect="改成 0.005：每笔到账少入 0.005 USDT" value={amount(policy.feeUsdt)} />
               <ConfigRow id="d8-row-deposit-confirmations" name="链上确认数" what="到账前要等的区块确认数" when="超级管理员批准后生效" where="App 充值页 › USDT 链上「确认数」" effect="调大：到账更慢" value={policy.confirmations + " 次"} />
             </ConfigList>}
       </Panel>
@@ -1298,7 +1298,7 @@ function D8Content({ ctx, tick, refreshSources, d5Controls, d7Controls, depositC
           <ConfigRow name="三类购买" note="付款路线是部署设置，这里只读。" value={routeValue(deployment?.purchaseUsdtTopupEnabled)} sub="试用转正、以旧换新、保留旧机购机" />
         </ConfigList>
         <div className="d8-block">
-          <h3 className="d8-subhead">付款手续费<Explain label="付款手续费的说明" content="只对之后走直付的新报价有效：已取得的报价和已建的付款单按当时的费用不变；路由开着时新订单不走直付。" side="bottom" align="start" />
+          <h3 className="d8-subhead">付款手续费<Explain label="付款手续费的说明" content="只对之后走直付的新报价有效：已建的付款单按当时的费用不变；已报价还没建单的，要重新报价；路由开着时新订单不走直付。" side="bottom" align="start" />
             {policy && <span className="d8-subnote">{"最低充值金额跟着「USDT · 充值规则」：" + amount(policy.minDepositUsdt)}</span>}</h3>
           <ConfigList label="付款手续费">
             {NETS.map((net) => {
