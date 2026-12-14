@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Coins, Inbox, RefreshCw } from "lucide-react";
 import {
   Button,
+  Explain,
   Cell,
   Drawer,
   FilterBar,
@@ -198,7 +199,7 @@ export function CregisDustRecordsView({
 
   const appliedChips = [
     ...(applied.network ? [{ key: "network", label: `网络：${applied.network}`, onRemove: () => onRemoveFilter("network") }] : []),
-    ...(applied.from || applied.to ? [{ key: "date", label: dateRangeLabel(applied.from, applied.to, zone), onRemove: () => onRemoveFilter("date") }] : []),
+    ...(applied.from || applied.to ? [{ key: "date", label: dateRangeLabel(applied.from, applied.to, "越南时间"), onRemove: () => onRemoveFilter("date") }] : []),
   ];
 
   const selectedIndex = selectedId == null ? -1 : items.findIndex((row) => row.observationId === selectedId);
@@ -210,6 +211,7 @@ export function CregisDustRecordsView({
       <Panel
         flush
         title="链上粉尘记录"
+        sub="按到账先后，新的在前"
         explain="低于 0.01 USDT 的转入自动结案，不入账；也含人工结案。"
         actions={
           <Button
@@ -247,8 +249,8 @@ export function CregisDustRecordsView({
             </FilterField>
             <FilterField>
               <span className="scope-inline">
-                <span className="scope-inline-name" aria-hidden>到账日期（{zone}）</span>
-                <span className="rd-filter-range" role="group" aria-label={`到账日期（${zone}，含起止当天）`}>
+                <span className="scope-inline-name" aria-hidden>到账日期（越南时间）</span>
+                <span className="rd-filter-range" role="group" aria-label="到账日期（越南时间，含起止当天）">
                   <Input
                     aria-label="到账日期起"
                     aria-invalid={dateInvalid || undefined}
@@ -267,6 +269,7 @@ export function CregisDustRecordsView({
                     onChange={(event) => onDraftChange({ to: event.target.value })}
                   />
                 </span>
+                <Explain label="到账日期的说明" content="按越南时间（UTC+7）算日期，含起止当天。只填开始日期，查这天起的记录；只填结束日期，查到这天为止。" />
               </span>
             </FilterField>
           </FilterBar>
@@ -309,7 +312,7 @@ export function CregisDustRecordsView({
               <TableMessage columns={COLUMNS} role="status">
                 {hasApplied
                   ? <>没有符合条件的粉尘记录。 <Button size="sm" onClick={onClear}>清除筛选</Button></>
-                  : "暂无链上粉尘记录。"}
+                  : "暂无链上粉尘记录。低于 0.01 USDT 的转入结案后会显示在这里。"}
               </TableMessage>
             ) : (
               items.map((item) => {
@@ -318,7 +321,7 @@ export function CregisDustRecordsView({
                   <Tr
                     key={item.observationId}
                     selected={item.observationId === selectedId}
-                    onOpen={() => onSelect(item.observationId)}
+                    onOpen={reloading ? undefined : () => onSelect(item.observationId)}
                   >
                     <Td sticky="start">
                       <Cell
@@ -350,7 +353,7 @@ export function CregisDustRecordsView({
                       />
                     </Td>
                     <Td sticky="end" align="right">
-                      <Button size="sm" variant="ghost" onClick={() => onSelect(item.observationId)}>查看详情</Button>
+                      <Button size="sm" variant="ghost" disabled={Boolean(reloading)} onClick={() => onSelect(item.observationId)}>查看详情</Button>
                     </Td>
                   </Tr>
                 );
