@@ -794,7 +794,7 @@ export function H6ValuationFacts({
       includeSchedule={includeSchedule}
       perUser={valuation.perUser}
       validDays={valuation.validDays}
-      validDaysUnit="天，生成完时起算"
+      validDaysUnit="天，整批生成完时起算"
       rows={rows}
       coverageLabel="计入兑付覆盖率"
       coverageRaw={valuation.coverageIncrementUsdt}

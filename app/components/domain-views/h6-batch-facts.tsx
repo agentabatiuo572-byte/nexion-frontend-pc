@@ -61,7 +61,7 @@ export function H6BatchFacts({
   includeSchedule = false,
   perUser,
   validDays,
-  validDaysUnit = "天，生成完时起算",
+  validDaysUnit = "天，整批生成完时起算",
   rows,
   coverageLabel = "计入兑付覆盖率",
   coverageRaw,

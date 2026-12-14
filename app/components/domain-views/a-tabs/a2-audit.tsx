@@ -1503,7 +1503,7 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
         includeSchedule
         perUser={batch?.perUser}
         validDays={batch?.validDays}
-        validDaysUnit="天，整批生成完起算"
+        validDaysUnit="天，整批生成完时起算"
         rows={factRows}
         coverageLabel="计入兑付覆盖率（提交时，批准时重算）"
         coverageRaw={batch?.submittedValue?.coverageIncrementUsdt}
