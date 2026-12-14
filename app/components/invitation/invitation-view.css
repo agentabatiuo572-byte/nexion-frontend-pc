@@ -25,3 +25,59 @@
 .inv-failed-reason { color: var(--rd-text-2); }
 .inv-counts + .rd-notice { margin-top: var(--rd-space-2); }
 .inv-counts + .rd-notice .rd-notice-text { text-wrap: balance; word-break: keep-all; overflow-wrap: anywhere; }
+
+/* 列表「邀请人数」单元格：一列两行（直接 / 间接），数字右对齐且等宽；非 0 为安静下划线按钮，0 弱化不可点。 */
+.inv-cnt-cell { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 1px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.inv-cnt-row { display: inline-flex; align-items: baseline; justify-content: flex-end; gap: 5px; white-space: nowrap; }
+.inv-cnt-main { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.inv-cnt-sub { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
+.inv-cnt-k { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-regular); color: var(--rd-ink-3); }
+.inv-cnt-val { font-weight: var(--rd-weight-medium); color: var(--rd-ink); }
+.inv-cnt-sub .inv-cnt-val { color: var(--rd-ink-2); }
+.inv-cnt-zero { font-weight: var(--rd-weight-regular); color: var(--rd-ink-zero); }
+.inv-cnt-btn { padding: 0; border: 0; background: none; font: inherit; font-weight: var(--rd-weight-medium); font-variant-numeric: tabular-nums; color: var(--rd-ink); text-decoration: underline; text-decoration-color: var(--rd-text-3); text-underline-offset: 2px; cursor: pointer; }
+.inv-cnt-sub .inv-cnt-btn { color: var(--rd-ink-2); }
+@media (hover: hover) and (pointer: fine) {
+  .inv-cnt-btn:hover { color: var(--rd-ink); text-decoration-color: var(--rd-ink); text-decoration-thickness: 1.5px; }
+}
+.inv-cnt-btn:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 2px; }
+.inv-cnt-tip { display: inline-flex; }
+.inv-cnt-dash { color: var(--rd-ink-3); cursor: help; }
+.inv-cnt-tip > .rd-explain[data-term]:has(> .inv-cnt-dash) { border-bottom: 0; }
+
+/* 邀请名单抽屉：仅 .rd-drawer-body 单层滚动，表格固定列宽不触发内层横滚，分页固定在抽屉底栏。 */
+.inv-drawer-who { color: var(--rd-ink-2); font-weight: var(--rd-weight-medium); }
+.inv-drawer-content { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
+.inv-drawer-pane { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
+.inv-drawer-scope-note { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
+.inv-drawer-table { min-width: 0; }
+.inv-drawer-table > .rd-table-scroll { overflow-x: visible; background: none; }
+.inv-list-table { table-layout: fixed; width: 100%; font-variant-numeric: tabular-nums; }
+.inv-list-table :is(th, td) { padding-inline: 6px; }
+.inv-list-table :is(th, td):first-child { padding-left: 0; }
+.inv-list-table :is(th, td):last-child { padding-right: 0; }
+.inv-list-direct .inv-col-user { width: 48%; }
+.inv-list-direct .inv-col-status { width: 22%; }
+.inv-list-direct .inv-col-reg { width: 30%; }
+.inv-list-indirect .inv-col-user { width: 39%; }
+.inv-list-indirect .inv-col-status { width: 20%; }
+.inv-list-indirect .inv-col-layer { width: 15%; }
+.inv-list-indirect .inv-col-reg { width: 26%; }
+.inv-th-time { display: inline-flex; flex-direction: column; }
+.inv-th-time small { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-regular); color: var(--rd-ink-3); }
+.inv-td-user { min-width: 0; }
+.inv-drawer-user-link, .inv-drawer-user-plain { display: flex; flex-direction: column; align-items: flex-start; max-width: 100%; min-width: 0; padding: 0; border: 0; background: none; text-align: left; text-decoration: none; font: inherit; }
+.inv-drawer-user-link { cursor: pointer; color: var(--rd-ink); }
+.inv-drawer-user-plain { color: var(--rd-ink-2); }
+.inv-drawer-user-main { display: inline-block; max-width: 100%; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inv-drawer-user-link .inv-drawer-user-main { font-weight: var(--rd-weight-medium); color: var(--rd-ink); border-bottom: 1px solid var(--rd-text-3); padding-bottom: 1px; }
+@media (hover: hover) and (pointer: fine) {
+  .inv-drawer-user-link:hover .inv-drawer-user-main { border-bottom-color: var(--rd-ink); }
+}
+.inv-drawer-user-link:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 4px; }
+.inv-drawer-user-sub { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-family: var(--rd-font-mono); white-space: nowrap; }
+.inv-td-layer, .inv-td-reg, .inv-td-status { white-space: nowrap; }
+.inv-layer-text { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-2); font-variant-numeric: tabular-nums; }
+.inv-drawer-footer { width: 100%; }
+.inv-drawer-footer > .rd-pager { padding: 0; gap: var(--rd-space-2); }
+.inv-partial-actions { gap: var(--rd-space-2); flex-wrap: wrap; justify-content: center; }

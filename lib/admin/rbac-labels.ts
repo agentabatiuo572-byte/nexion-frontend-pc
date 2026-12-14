@@ -312,6 +312,7 @@ export const PERM_DISPLAY_NAMES = {
   risk_k4_user_override: "风险评分规则-手动改分",
   risk_k4_user_recompute: "风险评分规则-恢复系统评分",
   risk_k4_write: "风险评分规则-改评分模型",
+  service_customer_team_read: "客户资料 · 团队与互动",
   service_m1_read: "客服工作台-查看",
   service_m1_write: "客服工作台-调度坐席",
   service_m3_read: "专属会话-查看",

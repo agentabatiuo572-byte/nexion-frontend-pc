@@ -1,4 +1,6 @@
 "use client";
+import { useListSize, usePagerSnapshot } from "@/app/components/rd/use-list-size";
+import { fmtNum } from "@/lib/format";
 import { ADMIN_ERROR_MESSAGES, displayAdminError } from "@/lib/admin/error-messages";
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -9,7 +11,7 @@ import { Btn, Modal, useOperationReasonPolicy, usePendingReplayDeadline } from "
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { RETRY_EXPIRED_TEXT, type PendingRecoveryConclusion } from "@/lib/admin/pending-mutation-store";
-import { BlockState, Button, Change, Explain, Fact, Facts, Field, Fold, Input, MoreMenu, Notice, PageTabs, Panel, ReleaseModal, Select, StatusTag, Table, Th, Tr, Td, Textarea } from "@/app/components/rd";
+import { BlockState, Button, Change, Explain, Fact, Facts, Field, Fold, Input, MoreMenu, Notice, PageTabs, Pager, Panel, ReleaseModal, Select, StatusTag, Table, Th, Tr, Td, Textarea } from "@/app/components/rd";
 import { ChevronLeft, Network, SearchCheck, UsersRound } from "lucide-react";
 import { pendingReplayReason, RecoveryPanel, recoveryTitle, type RecoveryItem } from "../recovery-panel";
 import { isSupportSessionExpired, SupportClientError } from "@/lib/admin/m-support-client";
@@ -18,7 +20,6 @@ import { M_RECOVERY } from "@/lib/admin/m-recovery-copy";
 import "./m-support-admin.css";
 import "./m1-group-management.css";
 
-const PAGE_SIZE = 20;
 const STATUS_TEXT = { ENABLED: "已启用", DISABLED: "已停用", ARCHIVED: "已归档", REMOVED: "已移除" };
 const KIND_TEXT = { SERVICE: "专属客服", SUPERVISOR: "主管" };
 const QUAL_OPTIONS = [{ value: "ENABLED", label: "启用" }, { value: "DISABLED", label: "停用" }, { value: "REMOVED", label: "移除" }];
@@ -57,7 +58,13 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
       : !reasonRule.ok(draft.reason) ? reasonRule.hint(draft.reason)
         : !draftReason?.valid ? "理由包含的字符总数不能超过 200 字。" : undefined
     : undefined;
+  const groupSize = useListSize(20, () => setPage(1));
+  const memberSize = useListSize(20, () => setPage(1));
+  const directorySize = selectedId ? memberSize : groupSize;
+  const candidateSize = useListSize(20, () => setCandidatePage(1));
+  const unassignedSize = useListSize(20, () => setUnassignedPage(1));
   const [candidatePage, setCandidatePage] = useState(1), [candidateScope, setCandidateScope] = useState<string>(mode === "ALL" ? "global" : initialGroupId ?? ""), [candidateId, setCandidateId] = useState("");
+  const [candidatesLoading, setCandidatesLoading] = useState(false);
   const [candidates, setCandidates] = useState<Awaited<ReturnType<typeof supportGroupClient.candidates>>>();
   const [inviteReasonTouched, setInviteReasonTouched] = useState(false);
   const [inviteRevoke, setInviteRevoke] = useState<{ adminId: string; reason: string }>(), [inviteBusy, setInviteBusy] = useState(false), [inviteError, setInviteError] = useState(""), [inviteStoreTick, setInviteStoreTick] = useState(0), [inviteUnresolved, setInviteUnresolved] = useState<string[]>([]), inviteGen = useRef(0);
@@ -83,18 +90,21 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
   }, [allowed, readKey]);
   useEffect(() => {
     const controller = new AbortController(); setNames(undefined); if (!currentDetail) return () => controller.abort();
-    void Promise.all(currentDetail.members.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(m => supportGroupClient.member(m.adminId, controller.signal))).then(projections => {
+    void Promise.all(currentDetail.members.slice((page - 1) * directorySize.pageSize, page * directorySize.pageSize).map(m => supportGroupClient.member(m.adminId, controller.signal))).then(projections => {
       if (controller.signal.aborted || liveKey.current !== readKey) return;
       if (projections.some(m => m.currentMember.state !== "AVAILABLE" || m.currentMember.groupId !== selectedId)) throw new Error("成员所属组已变化");
       setNames({ key: `${readKey}|${page}`, rows: Object.fromEntries(projections.map(m => [m.adminId, m])) });
     }).catch(cause => { if (!controller.signal.aborted && liveKey.current === readKey) { setNames(undefined); if ([401,403,404].includes(errorStatus(cause))) revoke(); setError("成员名单已变化或暂不可读，请刷新当前组。" ); } }); return () => controller.abort();
-  }, [currentDetail, page, readKey]);
+  }, [currentDetail, page, directorySize.pageSize, readKey]);
   useEffect(() => { const controller = new AbortController(); setSupervisors([]); if (allowed && ownerAllowed && draft && (draft.kind === "CREATE" || draft.kind === "OWNER")) void supportGroupClient.supervisors(controller.signal).then(next => { if (!controller.signal.aborted && authStamp() === identity) setSupervisors(next.items.filter(s => s.state === "ENABLED" && s.accountStatus === 1)); }).catch(cause => { if (!controller.signal.aborted && authStamp() === identity) { setSupervisors([]); setError("主管目录暂不可读，不能选择新的组负责人。" + errorText(cause)); } }); return () => controller.abort(); }, [allowed, ownerAllowed, draft?.kind, identity]);
   useEffect(() => {
     const controller = new AbortController(); setCandidates(undefined);
-    if (allowed && draft?.kind === "MEMBER" && !draft.member && (mode === "ALL" && candidateScope === "global" || rows.some(g => g.id === candidateScope))) void supportGroupClient.candidates({ pageNum: candidatePage, pageSize: PAGE_SIZE, groupId: candidateScope === "global" ? undefined : candidateScope }, controller.signal).then(next => { if (!controller.signal.aborted && authStamp() === identity) setCandidates(next); }).catch(cause => { if (!controller.signal.aborted && authStamp() === identity) { setCandidates(undefined); setError(errorText(cause)); } });
+    const readCandidates = allowed && draft?.kind === "MEMBER" && !draft.member && (mode === "ALL" && candidateScope === "global" || rows.some(g => g.id === candidateScope));
+    setCandidatesLoading(readCandidates);
+    if (readCandidates) void supportGroupClient.candidates({ pageNum: candidatePage, pageSize: candidateSize.pageSize, groupId: candidateScope === "global" ? undefined : candidateScope }, controller.signal).then(next => { if (!controller.signal.aborted && authStamp() === identity) setCandidates(next); }).catch(cause => { if (!controller.signal.aborted && authStamp() === identity) { setCandidates(undefined); setError(errorText(cause)); } }).finally(() => { if (!controller.signal.aborted) setCandidatesLoading(false); });
     return () => controller.abort();
-  }, [allowed, draft?.kind, draft?.member, candidateScope, candidatePage, readKey]);
+  }, [allowed, draft?.kind, draft?.member, candidateScope, candidatePage, candidateSize.pageSize, readKey]);
+  const candidatePager = usePagerSnapshot(candidates ? { total: candidates.total, page: candidates.pageNum, size: candidates.pageSize } : null, candidatesLoading, identity);
   const open = (kind: Draft["kind"], member?: SupportGroupMember, targetStatus?: Draft["status"]) => { if (!writeAllowed || pending || saving) return; setError(""); setCandidateId(""); setCandidatePage(1); setCandidateScope(mode === "ALL" ? "global" : selectedId ?? rows[0]?.id ?? ""); setReasonLeft(false); setNameLeft(false); setDraft({ actorStamp: identity, kind, group: currentDetail?.group, name: currentDetail?.group.name ?? "", ownerId: mode === "MANAGED" ? String(session?.adminId) : "", targetGroupId: kind === "MEMBER" && member ? "" : selectedId ?? "", status: targetStatus ?? "DISABLED", reason: "", member, stale: kind === "MEMBER" && !!member }); };
   const previewMove = async (adminId: string, targetGroupId: string, saved = draft) => {
     if (!saved || saved.kind !== "MEMBER" || pending || !writeAllowed) return;
@@ -133,13 +143,20 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
     } catch (cause) { if (authStamp() !== identity || controller.signal.aborted) return; if (!written && commandRejected(cause)) { groupPendingCommands.forget(saved.fingerprint, saved.commandKey); setPending(undefined); } if (!written && errorStatus(cause) === 409) setDraft(old => old ? { ...old, stale: true } : old); if ([401,403,404].includes(errorStatus(cause))) revoke(); setError(errorText(cause)); } finally { if (authStamp() === identity) setSaving(false); }
   };
   // Leaving the group, page or account invalidates any in-flight invite result for this view (late answers must not touch the new one).
-  useEffect(() => { inviteGen.current++; setInviteRevoke(undefined); setInviteError(""); setInviteBusy(false); }, [identity, selectedId, page, unassignedPage]);
+  useEffect(() => { inviteGen.current++; setInviteRevoke(undefined); setInviteError(""); setInviteBusy(false); }, [identity, selectedId, page, directorySize.pageSize, unassignedPage, unassignedSize.pageSize]);
   // 待分组 agents sit in no group, so the super admin pages the global agent list and reads each code by agent.
-  const unassignedKey = `${identity}|${refresh}|${unassignedPage}|${unassignedReload}`, unassignedRows = unassigned?.key === unassignedKey ? unassigned.rows : [];
+  const unassignedKey = `${identity}|${refresh}|${unassignedPage}|${unassignedSize.pageSize}|${unassignedReload}`, unassignedRows = unassigned?.key === unassignedKey ? unassigned.rows : [];
+  const showingUnassigned = allowed && !selectedId && mode === "ALL" && directoryView === "unassigned";
+  const [unassignedReading, setUnassignedReading] = useState(false);
+  const unassignedLoading = unassignedReading || (!unassignedError && unassigned?.key !== unassignedKey);
+  const unassignedPager = usePagerSnapshot(unassigned && !unassignedError ? { total: unassigned.total, page: unassignedPage, pageSize: unassignedSize.pageSize } : null, unassignedLoading, identity);
   useEffect(() => {
-    const controller = new AbortController(); setUnassignedError("");
-    if (!directoryReady || selectedId || mode !== "ALL" || directoryView !== "unassigned") return () => controller.abort();
-    void supportGroupClient.candidates({ pageNum: unassignedPage, pageSize: PAGE_SIZE }, controller.signal).then(async result => {
+    const shouldRead = directoryReady && showingUnassigned;
+    setUnassignedReading(shouldRead);
+    if (!shouldRead) return;
+    const controller = new AbortController();
+    setUnassignedError("");
+    void supportGroupClient.candidates({ pageNum: unassignedPage, pageSize: unassignedSize.pageSize }, controller.signal).then(async result => {
       // Each agent is read on its own: unreadable or unconfirmed membership stays listed; only agents confirmed in a group are left out.
       const members = await Promise.all(result.records.map(c => supportGroupClient.member(c.adminId, controller.signal).catch(() => null)));
       const listed = result.records.flatMap((c, i) => { const m = members[i]; return m?.currentMember.state === "AVAILABLE" && m.currentMember.groupId !== null ? [] : [{ adminId: c.adminId, name: m?.name ?? c.name, accountStatus: m?.accountStatus ?? null, membership: !m ? "FAILED" as const : m.currentMember.state === "UNKNOWN" ? "UNKNOWN" as const : "UNASSIGNED" as const }]; });
@@ -147,9 +164,10 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
       const codes = await Promise.all(listed.map(row => supportGroupClient.inviteCode(row.adminId, controller.signal).catch(() => null)));
       if (controller.signal.aborted || authStamp() !== identity) return;
       setUnassigned({ key: unassignedKey, total: result.total, rows: listed.map((row, i) => ({ ...row, inviteCode: codes[i] })) });
-    }).catch(() => { if (!controller.signal.aborted && authStamp() === identity) setUnassignedError("待分组客服暂不可读，请刷新资料后重试。"); });
+    }).catch(() => { if (!controller.signal.aborted && authStamp() === identity) setUnassignedError("待分组客服暂不可读，请刷新资料后重试。"); })
+      .finally(() => { if (!controller.signal.aborted) setUnassignedReading(false); });
     return () => controller.abort();
-  }, [directoryReady, selectedId, mode, directoryView, unassignedKey]);
+  }, [directoryReady, showingUnassigned, unassignedKey]);
   const inviteRows: Record<string, InviteRow> = selectedId ? memberNames : Object.fromEntries(unassignedRows.map(row => [row.adminId, row]));
   // Unsettled revokes stay frozen (trimmed reason, target, version, key) until the original command is queried.
   // Store changes re-render even when a late answer may not touch the current view's state.
@@ -266,7 +284,7 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
   const groupNameRequired = draft?.kind === "CREATE" || draft?.kind === "RENAME";
   const draftReady = !!draft && !draft.stale && !reasonBlock && (draft.kind === "CREATE" || draft.kind === "RENAME" ? groupNameValid : true) && (draft.kind === "CREATE" || draft.kind === "OWNER" ? mode === "MANAGED" || supervisors.some(s => s.adminId === draft.ownerId) : true) && (draft.kind !== "MEMBER" || !!draft.member && draft.member.currentMember.state !== "UNKNOWN" && draft.member.currentMember.groupId !== (draft.targetGroupId || null) && (!draft.member.currentMember.groupId || !!draft.source) && (!draft.targetGroupId || !!draft.target) && (mode === "ALL" || !!draft.source && !!draft.target));
   const reasonError = reasonRule.error || (reasonRule.ready && reasonLeft ? reasonBlock : undefined);
-  const pageCount = Math.max(1, Math.ceil((selectedId ? currentDetail?.memberCount ?? 0 : rows.length) / PAGE_SIZE));
+  const pageCount = Math.max(1, Math.ceil((selectedId ? currentDetail?.memberCount ?? 0 : rows.length) / directorySize.pageSize));
   return <Panel className="m1-group-management" aria-label="客服组管理" icon={selectedId ? UsersRound : Network} tone="role-1"
     title={<>{selectedId && <Button variant="ghost" size="sm" className="m1-back" icon={<ChevronLeft size={16} aria-hidden />} disabled={saving} onClick={() => { closeDraft(); setSelectedId(undefined); setPage(1); }}>返回组目录</Button>}{selectedId ? currentDetail?.group.name ?? "组成员" : "组管理"}</>} explainLabel="组管理"
     sub={selectedId ? currentDetail ? `负责人 ${rows.find(g => g.id === currentDetail.group.id)?.supervisorName || "尚未读取"}` : undefined : directoryReady && !loading ? `${rows.length} 个组` : undefined}
@@ -274,11 +292,15 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
         ...(mode === "ALL" ? [{ key: "owner", label: "移交负责人", disabledReason: ownerAllowed ? undefined : "读取主管目录需要账号读取权限", onSelect: () => open("OWNER") }] : []),
         ...(currentDetail.group.status === "ENABLED" ? [{ key: "disable", label: "停用组", disabledReason: currentDetail.blockers.canExit ? undefined : "先处理全部成员、待分配客户和未结束管理任务", onSelect: () => open("STATUS", undefined, "DISABLED") }] : currentDetail.group.status === "DISABLED" ? [{ key: "enable", label: "启用组", onSelect: () => open("STATUS", undefined, "ENABLED") }, { key: "archive", label: "归档组", danger: true, disabledReason: currentDetail.blockers.canExit ? undefined : "先处理全部成员、待分配客户和未结束管理任务", onSelect: () => open("STATUS", undefined, "ARCHIVED") }] : []),
       ]} /></>}</>}>
-    {mode === "ALL" && !selectedId && <PageTabs level={2} label="分组目录" value={directoryView} onChange={value => { setDirectoryView(value); setPage(1); }} items={[{ value: "groups", label: "客服组" }, { value: "unassigned", label: "待分组客服" }]} />}
+    {mode === "ALL" && !selectedId && <PageTabs level={2} label="分组目录" value={directoryView} onChange={value => {
+      if (value === directoryView) return;
+      if (value === "unassigned") setUnassignedReading(true);
+      setDirectoryView(value); setPage(1);
+    }} items={[{ value: "groups", label: "客服组" }, { value: "unassigned", label: "待分组客服" }]} />}
     {!allowed && <Notice tone="danger">当前账号不能管理客服组。主管只能管理本人负责的组。</Notice>}{notice && <Notice tone={notice === INVITE_READBACK_FAILED ? "warn" : "ok"}>{notice}</Notice>}{error && <Notice tone={pending ? "warn" : "danger"}>{error}</Notice>}
     {allowed && loading && <p className="m1-group-state" role="status">正在加载获准组资料…</p>}
     <RecoveryPanel title={recoveryTitle(recoveryItems.length)} explainLabel="结果未知怎么处理" explain="这些操作发出后没收到明确结果，可能已经生效。先查询原操作；有结果前，相关的组、成员或邀请码不能再修改或重新提交。" items={recoveryItems} />{!invitePanel && inviteError && <Notice tone={inviteRejected.length || !revokePendings.length ? "danger" : "warn"}>{inviteError}</Notice>}
-    {directoryReady && !loading && !selectedId && directoryView === "groups" && <div className="m-admin-table-wrap"><Table label="客服与分组" className="m1-group-directory"><thead><Tr><Th>组 / 负责人</Th><Th align="right">客服（人）</Th><Th align="right">绑定客户（人）</Th><Th align="right">待分配（人）</Th><Th>状态</Th><Th sticky="end" fit>操作</Th></Tr></thead><tbody>{rows.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(g => <Tr key={g.id}>
+    {directoryReady && !loading && !selectedId && directoryView === "groups" && <div className="m-admin-table-wrap"><Table label="客服与分组" className="m1-group-directory"><thead><Tr><Th>组 / 负责人</Th><Th align="right">客服（人）</Th><Th align="right">绑定客户（人）</Th><Th align="right">待分配（人）</Th><Th>状态</Th><Th sticky="end" fit>操作</Th></Tr></thead><tbody>{rows.slice((page - 1) * directorySize.pageSize, page * directorySize.pageSize).map(g => <Tr key={g.id}>
       <Td data-label="组 / 负责人"><span className="m-group-name" title={g.name}>{g.name}</span><span className="rd-note" title={g.supervisorName ?? undefined}>{g.supervisorName ?? "未同步"}</span></Td>
       <Td align="right" data-label="客服（人）"><Button variant="ghost" size="sm" className={`m-group-count${g.memberCount ? "" : " m-group-quiet"}`} type="button" disabled={saving} title={g.memberCount == null ? "客服数量暂不可用，查看名单" : `${g.memberCount} 人`} aria-label={`查看${g.name}的客服名单，${g.memberCount == null ? "数量暂不可用" : `${g.memberCount} 人`}`} onClick={() => { closeDraft(); setSelectedId(g.id); setPage(1); }}>{g.memberCount == null ? "—" : g.memberCount.toLocaleString("en-US")}</Button></Td>
       <Td align="right" data-label="绑定客户（人）"><Button variant="ghost" size="sm" className={`m-group-count${g.boundCustomers ? "" : " m-group-quiet"}`} type="button" disabled={saving} title={g.boundCustomers == null ? "绑定客户数量暂不可用，查看名单" : `${g.boundCustomers} 人`} aria-label={`查看${g.name}的绑定客户，${g.boundCustomers == null ? "数量暂不可用" : `${g.boundCustomers} 人`}`} onClick={() => onViewCustomers(g.id, "BOUND")}>{g.boundCustomers == null ? "—" : g.boundCustomers.toLocaleString("en-US")}</Button></Td>
@@ -289,16 +311,16 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
       <dl className="m1-group-facts" aria-label="组概况"><div><dt>状态</dt><dd><StatusTag tone={currentDetail.group.status === "ENABLED" ? "ok" : "done"}>{STATUS_TEXT[currentDetail.group.status]}</StatusTag></dd></div><div><dt>成员</dt><dd>{currentDetail.memberCount}<small>人</small></dd></div><div><dt>绑定客户</dt><dd>{rows.find(g => g.id === selectedId)?.boundCustomers ?? "—"}{rows.find(g => g.id === selectedId)?.boundCustomers != null && <small>人</small>}</dd></div><div><dt>待分配</dt><dd>{currentDetail.routedCustomers}<small>人</small></dd></div><div><dt>未结束管理任务</dt><dd>{currentDetail.pendingOperations}<small>项</small></dd></div></dl>
       {!currentDetail.blockers.canExit && <Notice tone="neutral">停用或归档前，先将成员调出、处理本组待分配客户，并结束或核对未完成的管理任务。</Notice>}
       <div className="m1-group-subhead"><h3>成员</h3><Explain label="成员邀请码的说明" content="邀请码由客服本人生成，主管可作废" /></div>
-      <div className="m-admin-table-wrap"><Table label="客服与分组" className="m1-group-members"><thead><Tr><Th>专属客服</Th><Th>账号 / 交接</Th><Th align="right">当前绑定客户</Th><Th>邀请码</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{currentDetail.members.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE).map(m => { const invite = memberNames[m.adminId]?.inviteCode; return <Tr key={m.adminId} className={inviteRevoke?.adminId === m.adminId && invitePanel ? "m-invite-selected" : undefined}><Td>{memberNames[m.adminId]?.name ?? "正在核对成员…"}</Td><Td>{m.accountStatus === 1 ? "启用" : "停用"}{m.handoverRequired ? " · 待交接" : ""}</Td><Td align="right">{m.boundCustomers} 人</Td><Td>{inviteCell(invite, m.accountStatus === 1)}</Td><Td sticky="end"><div className="m-invite-ops"><Btn sm disabled={!writeAllowed || saving || !!pending || !memberNames[m.adminId]} onClick={() => { const member = memberNames[m.adminId]; if (member) open("MEMBER", member); }}>成员调组</Btn>{revokeButton(m.adminId, invite)}</div></Td></Tr>; })}</tbody></Table>{!currentDetail.members.length && <BlockState state="empty" title="本组当前没有成员。" />}</div>
+      <div className="m-admin-table-wrap"><Table label="客服与分组" className="m1-group-members"><thead><Tr><Th>专属客服</Th><Th>账号 / 交接</Th><Th align="right">当前绑定客户</Th><Th>邀请码</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{currentDetail.members.slice((page - 1) * directorySize.pageSize, page * directorySize.pageSize).map(m => { const invite = memberNames[m.adminId]?.inviteCode; return <Tr key={m.adminId} className={inviteRevoke?.adminId === m.adminId && invitePanel ? "m-invite-selected" : undefined}><Td>{memberNames[m.adminId]?.name ?? "正在核对成员…"}</Td><Td>{m.accountStatus === 1 ? "启用" : "停用"}{m.handoverRequired ? " · 待交接" : ""}</Td><Td align="right">{m.boundCustomers} 人</Td><Td>{inviteCell(invite, m.accountStatus === 1)}</Td><Td sticky="end"><div className="m-invite-ops"><Btn sm disabled={!writeAllowed || saving || !!pending || !memberNames[m.adminId]} onClick={() => { const member = memberNames[m.adminId]; if (member) open("MEMBER", member); }}>成员调组</Btn>{revokeButton(m.adminId, invite)}</div></Td></Tr>; })}</tbody></Table>{!currentDetail.members.length && <BlockState state="empty" title="本组当前没有成员。" />}</div>
       {invitePanel}
     </>}
-    {directoryReady && !loading && (selectedId || directoryView === "groups") && (page > 1 || pageCount > 1) && <nav className="m1-group-pager" aria-label={selectedId ? "成员分页" : "组分页"}><span>第 {page} / {selectedId && !currentDetail ? "—" : Math.max(1, Math.ceil((selectedId ? currentDetail!.memberCount : rows.length) / PAGE_SIZE))} 页</span><Btn sm disabled={saving || page <= 1} onClick={() => setPage(n => n - 1)}>上一页</Btn><Btn sm disabled={saving || page >= Math.ceil((selectedId ? currentDetail?.memberCount ?? 0 : rows.length) / PAGE_SIZE)} onClick={() => setPage(n => n + 1)}>下一页</Btn></nav>}
-    {directoryReady && !loading && !selectedId && mode === "ALL" && directoryView === "unassigned" && <>
+    {directoryReady && !loading && (selectedId ? Boolean(currentDetail) : directoryView === "groups") && <Pager label={selectedId ? "组内成员" : "客服组目录"} total={selectedId ? currentDetail?.memberCount ?? 0 : rows.length} page={page} pageSize={directorySize.pageSize} sizes={directorySize.sizes} loading={saving} onPage={setPage} onPageSize={directorySize.onPageSize} />}
+    {directoryReady && !loading && showingUnassigned && <>
       <div className="m1-group-subhead"><h3>待分组客服</h3><Explain label="待分组客服的说明" content="还没确认分到组的客服，按全部候选分页。" /></div>
       {unassignedError ? <Notice tone="danger">{unassignedError}</Notice> : !unassigned || unassigned.key !== unassignedKey ? <p className="m1-group-state" role="status">正在加载待分组客服…</p> : <div className="m-admin-table-wrap"><Table label="客服与分组" className="m1-group-members"><thead><Tr><Th>专属客服</Th><Th>账号 / 归属</Th><Th>邀请码</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{unassignedRows.map(row => <Tr key={row.adminId} className={inviteRevoke?.adminId === row.adminId && invitePanel ? "m-invite-selected" : undefined}><Td>{row.name}</Td><Td>{row.membership === "FAILED" ? <span className="m-invite-muted">读取失败</span> : <>{row.accountStatus === 1 ? "启用" : "停用"}{row.membership === "UNKNOWN" && <span className="m-invite-muted"> · 待确认</span>}</>}</Td><Td>{inviteCell(row.inviteCode, row.accountStatus !== 0)}</Td><Td sticky="end"><div className="m-invite-ops">{revokeButton(row.adminId, row.inviteCode)}</div></Td></Tr>)}</tbody></Table>{!unassignedRows.length && <BlockState state="empty" title="本页没有待分组客服。" />}</div>}
       {invitePanel}
-      {unassigned && <nav className="m1-group-pager" aria-label="待分组客服分页"><span>第 {unassignedPage} / {Math.max(1, Math.ceil(unassigned.total / PAGE_SIZE))} 页 · 候选共 {unassigned.total} 位</span><Btn sm disabled={unassignedPage <= 1} onClick={() => setUnassignedPage(n => n - 1)}>上一页</Btn><Btn sm disabled={unassignedPage >= Math.ceil(unassigned.total / PAGE_SIZE)} onClick={() => setUnassignedPage(n => n + 1)}>下一页</Btn></nav>}
     </>}
+    {showingUnassigned && (directoryReady || loading || !error) && unassignedPager && <Pager label="待分组客服" {...unassignedPager} loading={unassignedLoading} sizes={unassignedSize.sizes} onPage={setUnassignedPage} onPageSize={unassignedSize.onPageSize} />}
     {inviteRelease && <ReleaseModal label={inviteRelease.label} onCancel={() => setInviteRelease(undefined)} onConfirm={() => { settleInviteCommand(inviteRelease.fingerprint, inviteRelease.commandKey); setInviteRelease(undefined); setInviteError(""); afterInviteChange(); }} />}
     {draft && directoryReady && !pending && <Modal title={draft.kind === "CREATE" ? "创建客服组" : draft.kind === "MEMBER" ? "成员调组" : draft.kind === "OWNER" ? "移交组负责人" : draft.kind === "STATUS" ? `${draft.status === "ENABLED" ? "启用" : draft.status === "DISABLED" ? "停用" : "归档"}客服组` : "重命名客服组"} busy={saving || previewBusy} onClose={() => { if (!saving && !previewBusy) closeDraft(); }} footer={<><Btn disabled={saving || previewBusy} onClick={closeDraft}>返回</Btn>{draft.stale && <Btn disabled={saving || previewBusy} onClick={() => void refreshDraft()}>重读预览</Btn>}<Btn variant={draft.kind === "STATUS" && draft.status === "ARCHIVED" ? "danger" : "primary"} disabled={saving || previewBusy} disabledReason={!writeAllowed ? "组资料还没读到，先刷新" : groupNameRequired && !groupNameValid ? "请填写 1–120 字的组名" : reasonBlock ?? (!draftReady ? draft.kind === "CREATE" ? "选好负责人后才能确认" : "选好目标并核对预览后才能确认" : undefined)} onClick={() => void submit()}>{saving ? "正在提交…" : draft.kind === "CREATE" ? "确认创建组" : draft.kind === "RENAME" ? "确认重命名" : draft.kind === "OWNER" ? "确认移交负责人" : draft.kind === "MEMBER" ? "确认成员调组" : draft.status === "ENABLED" ? "确认启用组" : draft.status === "DISABLED" ? "确认停用组" : "确认归档组"}</Btn></>}>
       <div className="m1-group-form">
@@ -307,7 +329,7 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
       {(draft.kind === "CREATE" || draft.kind === "RENAME") && <Field label="组名" required help={nameLeft && !groupNameValid ? undefined : "请填写 1–120 字的组名。"} error={nameLeft && !groupNameValid ? "请填写 1–120 字的组名。" : undefined}>{control => <Input {...control} aria-label="组名" value={draft.name} maxLength={120} disabled={saving || !!pending} onBlur={() => setNameLeft(true)} onChange={e => setDraft({ ...draft, name: e.target.value })} />}</Field>}
       {(draft.kind === "CREATE" || draft.kind === "OWNER") && <Field label="组负责人">{mode === "MANAGED" ? <p className="m1-field-value">当前主管本人 · {session?.operator || "当前账号"}</p> : saving || pending ? <p className="m1-field-value">{supervisors.find(s => s.adminId === draft.ownerId)?.name ?? "原选择已锁定"}</p> : <Select aria-label="组负责人" value={draft.ownerId} options={supervisors.map(s => ({ value: s.adminId, label: s.name }))} placeholder="选择启用的主管" onChange={ownerId => setDraft({ ...draft, ownerId })} />}</Field>}
       {draft.kind === "MEMBER" && <>
-        {!draft.member && <><Field label="选择成员来源">{saving || pending ? <p className="m1-field-value">原来源已锁定</p> : <Select aria-label="选择成员来源" value={candidateScope} options={[...(mode === "ALL" ? [{ value: "global", label: "全部获准专属客服（含待分组）" }] : []), ...rows.map(g => ({ value: g.id, label: g.name }))]} onChange={value => { setCandidateScope(value); setCandidatePage(1); setCandidateId(""); }} />}</Field><Field label="选择专属客服"><Select aria-label="选择专属客服" value={candidateId} options={(candidates?.records ?? []).map(c => ({ value: c.adminId, label: c.name }))} placeholder="逐页选择成员" onChange={value => { if (!saving && !pending && !previewBusy) { setCandidateId(value); void previewMove(value, draft.targetGroupId); } }} /><nav className="m1-group-pager m1-inline-pager" aria-label="成员候选分页"><span>第 {candidatePage} / {!candidates ? "—" : Math.max(1, Math.ceil(candidates.total / PAGE_SIZE))} 页</span><Btn sm disabled={candidatePage <= 1 || previewBusy || !!pending} onClick={() => setCandidatePage(n => n - 1)}>上一页成员</Btn><Btn sm disabled={!candidates || candidatePage >= Math.ceil(candidates.total / PAGE_SIZE) || previewBusy || !!pending} onClick={() => setCandidatePage(n => n + 1)}>下一页成员</Btn></nav></Field></>}
+        {!draft.member && <><Field label="选择成员来源">{saving || pending ? <p className="m1-field-value">原来源已锁定</p> : <Select aria-label="选择成员来源" value={candidateScope} options={[...(mode === "ALL" ? [{ value: "global", label: "全部获准专属客服（含待分组）" }] : []), ...rows.map(g => ({ value: g.id, label: g.name }))]} onChange={value => { setCandidateScope(value); setCandidatePage(1); setCandidateId(""); }} />}</Field><Field label="选择专属客服"><Select aria-label="选择专属客服" value={candidateId} options={(candidates?.records ?? []).map(c => ({ value: c.adminId, label: c.name }))} placeholder="逐页选择成员" onChange={value => { if (!saving && !pending && !previewBusy) { setCandidateId(value); void previewMove(value, draft.targetGroupId); } }} />{candidatePager && candidatePager.total > 0 && <nav className="rd-pager m1-group-pager m1-inline-pager" aria-label="成员候选分页"><span className="rd-pager-range">第 {candidatePager.page} / {Math.max(1, Math.ceil(candidatePager.total / candidatePager.size))} 页 · 共 {fmtNum(candidatePager.total)} 条</span><div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="添加成员候选每页条数" value={String(candidatePager.size)} disabled={candidatesLoading || previewBusy || !!pending} onChange={value => candidateSize.onPageSize(Number(value))} options={candidateSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span><Btn sm disabled={candidatesLoading || candidatePage <= 1 || previewBusy || !!pending} onClick={() => setCandidatePage(n => n - 1)}>上一页成员</Btn><Btn sm disabled={candidatesLoading || candidatePage >= Math.ceil(candidatePager.total / candidatePager.size) || previewBusy || !!pending} onClick={() => setCandidatePage(n => n + 1)}>下一页成员</Btn></div></nav>}</Field></>}
         {draft.member && <p className="m1-field-value">{draft.member.name} · 当前绑定 {draft.member.boundCustomers} 位客户 · 原组 {draft.source?.name ?? rows.find(g => g.id === draft.member?.currentMember.groupId)?.name ?? (draft.member.currentMember.state === "ABSENT" ? "确证未入组" : draft.member.currentMember.groupId ? "正在核对" : "待分组")}<Explain label="成员调组的说明" content="调组不改客服已绑定的客户，历史记录不搬；客户资产按客服现在所在的组统计。" /></p>}
         <Field label="目标组">{saving || pending ? <p className="m1-field-value">{draft.target?.name ?? "待分组"}</p> : <Select aria-label="目标组" value={draft.targetGroupId} options={[...(mode === "ALL" ? [{ value: "", label: "待分组" }] : []), ...targetGroups.map(g => ({ value: g.id, label: g.name }))]} placeholder="选择启用的目标组" onChange={targetGroupId => { setDraft({ ...draft, targetGroupId, target: undefined, stale: true }); if (draft.member) void previewMove(draft.member.adminId, targetGroupId, draft); }} />}</Field>
       </>}

@@ -5,9 +5,9 @@
  */
 import type { ReactNode } from "react";
 import { BarChart3, ListChecks } from "lucide-react";
-import { ListTime, BlockState, Button, Cell, Drawer, Explain, Fact, Facts, Fold, ListBand, Panel, Table, Td, Th, Tr } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Drawer, Explain, Fact, Facts, Fold, ListBand, Panel, Select, Table, Td, Th, Tr } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { amountDisplay } from "@/lib/format";
+import { amountDisplay, fmtNum } from "@/lib/format";
 import { perfCountText, perfNote, perfObservedText, perfText, type PerfCount, type PerfEvents, type PerfValue, type PeriodPerf } from "./perf-view";
 
 /** 业绩额的问号：公式常显在名称行（CP-40 具名例外），口径和归属进问号。 */
@@ -96,14 +96,15 @@ function emptyEvents(events: PerfEvents) {
 }
 
 /** 业绩额明细：先三行核对「本月合计 = 现在名下的客户 + 已转走的客户」，再列能看的每一笔。 */
-export function PerfEventsDrawer({ events, page, pageSize, total, observedTotal, canContinue, loading, onPage, onClose }: {
+export function PerfEventsDrawer({ events, page, pageSize, sizes, total, observedTotal, canContinue, loading, onPage, onPageSize, onClose }: {
+  sizes: readonly number[]; onPageSize: (size: number) => void;
   events: PerfEvents; page: number; pageSize: number; total: number | null; observedTotal: number;
   canContinue: boolean; loading: boolean; onPage: (page: number) => void; onClose: () => void;
 }) {
   const zoneLabel = businessZone().label;
   const range = `${formatBusinessTimeCompact(events.from, "—")} 至 ${formatBusinessTimeCompact(events.to, "—")}（${zoneLabel}）`;
   return <Drawer open title="业绩额明细" sub="本人 · USDT" onClose={onClose}
-    footer={<div className="m1-perf-foot"><Button onClick={onClose}>关闭</Button>{events.rows.length > 0 && <span className="m1-perf-pager"><Button size="sm" disabledReason={loading ? "正在加载…" : page === 1 ? "已经是第一页" : undefined} onClick={() => onPage(page - 1)}>上一页</Button>第 {page} / {total === null ? "—" : Math.max(1, Math.ceil(observedTotal / pageSize))} 页 · 共 {total ?? "—"} 条<Button size="sm" disabledReason={loading ? "正在加载…" : canContinue ? undefined : "已经是最后一页"} onClick={() => onPage(page + 1)}>下一页</Button></span>}</div>}>
+    footer={<div className="m1-perf-foot"><Button onClick={onClose}>关闭</Button>{events.rows.length > 0 && <span className="m1-perf-pager"><span>第 {page} / {total === null ? "—" : Math.max(1, Math.ceil(observedTotal / pageSize))} 页 · 共 {total === null ? "—" : fmtNum(total)} 条</span>{sizes.length > 1 && <span className="rd-pager-size"><Select aria-label="业绩额明细每页条数" value={String(pageSize)} disabled={loading} onChange={value => onPageSize(Number(value))} options={sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span>}<Button size="sm" aria-label="业绩额明细 上一页" disabledReason={loading ? "正在加载…" : page === 1 ? "已经是第一页" : undefined} onClick={() => onPage(page - 1)}>上一页</Button><Button size="sm" aria-label="业绩额明细 下一页" disabledReason={loading ? "正在加载…" : canContinue ? undefined : "已经是最后一页"} onClick={() => onPage(page + 1)}>下一页</Button></span>}</div>}>
     <Facts>
       <Fact k="统计区间">{range}</Fact>
       <Fact k="本月合计">{summaryText(events.total)}{!transferred(events) && events.total.amount.state === "complete" && <span className="m1-fact-reason">全部是现在名下客户的记录</span>}</Fact>

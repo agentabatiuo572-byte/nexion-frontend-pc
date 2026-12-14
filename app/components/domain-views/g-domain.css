@@ -363,6 +363,8 @@
 .g7x-no { display: flex; min-width: 0; max-width: 100%; }
 .g7x-no-head { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .g7x-no-tail { flex: none; white-space: nowrap; }
+.g7x-load-more-tools { flex-wrap: wrap; justify-content: flex-end; }
+.g7x-load-more-error { color: var(--rd-warn); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .g7x-order-table { table-layout: fixed; }
 .g7x-order-table th:nth-child(1) { width: 21%; }
 .g7x-order-table th:nth-child(2) { width: 19%; }

@@ -313,8 +313,8 @@ export async function fetchG7RepurchaseOverview() {
   return normalizeOverview(await g7Request<BackendOverview>("/nex/repurchase"));
 }
 
-export async function fetchG7RepurchaseOrders(status = "", cursor: number | null = null) {
-  const query = new URLSearchParams();
+export async function fetchG7RepurchaseOrders(status = "", cursor: number | null = null, limit = 20) {
+  const query = new URLSearchParams({ limit: String(limit) });
   if (status) query.set("status", status);
   if (cursor !== null) query.set("cursor", String(cursor));
   const data = await g7Request<BackendOrderPage>(`/nex/repurchase/orders${query.size ? `?${query.toString()}` : ""}`);

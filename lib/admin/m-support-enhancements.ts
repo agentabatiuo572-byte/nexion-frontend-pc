@@ -156,7 +156,7 @@ export function parseFundSummary(v: unknown, strict = false): SupportFundSummary
 }
 /** 资金视图的日期是业务时区的自然日、开始和结束当天都算；接口要 [from, to) 的时刻（后端按时刻换成存储时区再比 createdAt，SupportCustomerProfileService.parseTime、FinanceSupportReadService.businessTime）。 */
 const dayStart = (day: string, plusDays = 0) => new Date(Date.parse(`${day}T00:00:00Z`) + plusDays * 86_400_000 - businessOffsetMinutes() * 60_000).toISOString();
-export type FundFlowsAsk = { pageNum: number; currency: string; kind: SupportFlowKind; group?: SupportFlowGroup; from?: string; to?: string };
+export type FundFlowsAsk = { pageNum: number; pageSize: number; currency: string; kind: SupportFlowKind; group?: SupportFlowGroup; from?: string; to?: string };
 const decimalText = (v: unknown, field: string) => { if (typeof v !== "string" || !/^-?\d+(\.\d+)?$/.test(v)) throw new Error(`SUPPORT_CONTRACT_MALFORMED:${field}`); return v; };
 const nullableDecimal = (v: unknown, field: string) => v === null || v === undefined ? null : decimalText(v, field);
 /** 回显的 from、to 必须带时区（Z 或 ±hh:mm，B153）；按时刻比，等价偏移和毫秒位数不同都算一致。不带时区的按回显不一致处理。 */
@@ -175,7 +175,6 @@ function parseLegacyFlows(v: unknown): SupportGroup {
  * B153 资金视图记录：先看分组本身的状态，READY 时核对回显（kind、group、currency、from、to 都要和这次请求一致，没有回显算不一致）和每一行
  * （类型、币种、提现阶段和分组相符、条数和页码对得上），对不上按收到的数据不完整处理（ST-37）。
  */
-const FUND_FLOW_PAGE_SIZE = 10;
 const REQUIRED_NULLABLE_FLOW_FIELDS = ["fee", "net", "completedAt", "paymentCurrency", "paymentAmount"];
 function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; to?: string }, strict: boolean): SupportFundFlowsGroup {
   const g = parseSupportGroup(v);
@@ -199,8 +198,8 @@ function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; t
       ...(withdrawal ? { withdrawalStage: stage, payoutMethod: enumOf(r.payoutMethod, ["CHAIN", "BANK"] as const), ...(r.settledPaymentAmount == null ? {} : { settledPaymentAmount: decimalText(r.settledPaymentAmount, "row.settledPaymentAmount") }) } : {}),
     };
   });
-  if (pageNum !== ask.pageNum || strict && d.pageSize !== FUND_FLOW_PAGE_SIZE
-    || records.length !== Math.min(FUND_FLOW_PAGE_SIZE, Math.max(0, total - (pageNum - 1) * FUND_FLOW_PAGE_SIZE))
+  if (pageNum !== ask.pageNum || strict && d.pageSize !== ask.pageSize
+    || records.length !== Math.min(ask.pageSize, Math.max(0, total - (pageNum - 1) * ask.pageSize))
     || new Set(records.map(row => row.sourceId)).size !== records.length) malformed("page");
   return { status: "READY", data: { records, total, pageNum, kind: ask.kind, group: ask.group ?? null, currency: ask.currency, from: range.from ?? null, to: range.to ?? null }, evaluatedAt: g.evaluatedAt };
 }
@@ -208,7 +207,7 @@ function parseFundFlows(v: unknown, ask: FundFlowsAsk, range: { from?: string; t
 export function fundFlowsRequest(filters: FundFlowsAsk, strict = false) {
   const range = { from: filters.from ? dayStart(filters.from) : undefined, to: filters.to ? dayStart(filters.to, 1) : undefined };
   return {
-    search: query({ pageNum: filters.pageNum, pageSize: FUND_FLOW_PAGE_SIZE, currency: filters.currency, kind: filters.kind, group: filters.group, ...range }),
+    search: query({ pageNum: filters.pageNum, pageSize: filters.pageSize, currency: filters.currency, kind: filters.kind, group: filters.group, ...range }),
     parse: (value: unknown) => parseFundFlows(value, filters, range, strict),
   };
 }
@@ -233,8 +232,8 @@ export const supportEnhancements = {
     const performance = profilePerformance(response);
     return performance.generation === "LEGACY" ? legacy() : parseSupportProfile(response, performance);
   },
-  devices: (customerId: string, pageNum: number, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/devices${query({ pageNum, pageSize: 10 })}`, parseSupportGroup, { signal }),
-  flows: (customerId: string, filters: { pageNum: number; currency?: string; status?: string; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query({ ...filters, pageSize: 10 })}`, parseLegacyFlows, { signal }),
+  devices: (customerId: string, pageNum: number, signal?: AbortSignal, pageSize = 10) => supportRequest(`${customer(customerId)}/devices${query({ pageNum, pageSize })}`, parseSupportGroup, { signal }),
+  flows: (customerId: string, filters: { pageNum: number; pageSize: number; currency?: string; status?: string; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query(filters)}`, parseLegacyFlows, { signal }),
   /** B153 单客户资金概要。null 是旧后端：路由不存在（404 RESOURCE_NOT_FOUND，GlobalExceptionHandler.handleNoResource），页面写「这里暂时看不到资金」，不当成客户范围被收回。 */
   async fundSummary(customerId: string, signal?: AbortSignal): Promise<SupportFundSummary | null> {
     try {
@@ -249,13 +248,13 @@ export const supportEnhancements = {
     const { search, parse } = fundFlowsRequest(filters);
     return supportRequest(`${customer(customerId)}/flows${search}`, parse, { signal });
   },
-  skus: (pageNum: number, keyword: string, signal?: AbortSignal) => supportRequest(`/support-workbench/skus${query({ pageNum, pageSize: 10, keyword })}`, v => page(v, v => { const r = obj(v, "sku"); return { id: text(r.skuId ?? r.id), name: text(r.name), price: typeof r.price === "number" ? r.price : undefined }; }), { signal }),
+  skus: (pageNum: number, keyword: string, signal?: AbortSignal, pageSize = 10) => supportRequest(`/support-workbench/skus${query({ pageNum, pageSize, keyword })}`, v => page(v, v => { const r = obj(v, "sku"); return { id: text(r.skuId ?? r.id), name: text(r.name), price: typeof r.price === "number" ? r.price : undefined }; }), { signal }),
   bulkPreview: (input: { filters: BulkFilters; customerIds: string[]; excludedIds: string[]; selectionMode: string }, signal?: AbortSignal) => supportRequest(`${bulk}/preview`, parseBulkPreview, { method: "POST", body: JSON.stringify({ ...input, customerIds: input.customerIds.map(v => supportWireId(v, "customer")), excludedIds: input.excludedIds.map(v => supportWireId(v, "excluded")) }), signal }),
   bulkCandidates: (filters: BulkFilters, pageNum: number, signal?: AbortSignal) => supportRequest(`${bulk}/candidates`, parseBulkCandidatePage, { method: "POST", body: JSON.stringify({ filters, pageNum: count(pageNum, "pageNum"), pageSize: 10 }), signal }),
   bulkCreate: (input: BulkContent, key: string) => supportRequest(bulk, parseBulkJob, json("POST", input, key)),
-  bulkJobs: (pageNum: number, signal?: AbortSignal) => supportRequest(`${bulk}${query({ pageNum, pageSize: 10 })}`, v => page(v, parseBulkJob), { signal }),
+  bulkJobs: (pageNum: number, signal?: AbortSignal, pageSize = 10) => supportRequest(`${bulk}${query({ pageNum, pageSize })}`, v => page(v, parseBulkJob), { signal }),
   bulkJob: (batchId: string, signal?: AbortSignal) => supportRequest(`${bulk}/${encodeURIComponent(batchId)}`, parseBulkJob, { signal }),
-  bulkRecipients: (batchId: string, pageNum: number, signal?: AbortSignal) => supportRequest(`${bulk}/${encodeURIComponent(batchId)}/recipients${query({ pageNum, pageSize: 10 })}`, v => page(v, parseRecipient), { signal }),
+  bulkRecipients: (batchId: string, pageNum: number, signal?: AbortSignal, pageSize = 10) => supportRequest(`${bulk}/${encodeURIComponent(batchId)}/recipients${query({ pageNum, pageSize })}`, v => page(v, parseRecipient), { signal }),
   bulkMutate: (batchId: string, action: "cancel" | "retry", input: { expectedVersion: number; reason: string }, key: string) => supportRequest(`${bulk}/${encodeURIComponent(batchId)}/${action}`, parseBulkJob, json("POST", { ...input, expectedVersion: count(input.expectedVersion, "version") }, key)),
   bulkUpload: (file: File, clientUploadId: string, key: string, signal?: AbortSignal) => { const body = new FormData(); body.set("file", file); body.set("clientUploadId", clientUploadId); return supportRequest(`${bulk}/attachments`, v => { const r = obj(v, "asset"); if (r.status !== "READY") throw new Error("SUPPORT_ASSET_NOT_READY"); return { assetId: text(r.assetId) }; }, { method: "POST", body, headers: { "Idempotency-Key": key }, signal }); },
   randomPreview: (customers: Array<{ id: string; poolVersion: number }>, reason?: string) => supportRequest("/support-agents/assignments/random-preview", parseRandomPreview, { method: "POST", body: JSON.stringify({ customers: customers.map(c => ({ id: supportWireId(c.id, "id"), poolVersion: count(c.poolVersion, "poolVersion") })), reason }) }),

@@ -1,5 +1,7 @@
 "use client";
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
+import { fmtNum } from "@/lib/format";
 import { H4DateTimeField } from './h4-date-time-field';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'next/navigation';
@@ -55,6 +57,15 @@ export default function H4Promotions({ ctx, legacy }: {
     useEffect(()=>{const refreshPending=()=>pendingChanged(v=>v+1);window.addEventListener('admin-promotion-pending-changed',refreshPending);window.addEventListener('admin-h4-pending-changed',refreshPending);return()=>{window.removeEventListener('admin-promotion-pending-changed',refreshPending);window.removeEventListener('admin-h4-pending-changed',refreshPending);};},[]);
     const [activity, setActivity] = useState<Promotion | null>(null), [activityError, setActivityError] = useState<unknown>(null), [activityBusy, setActivityBusy] = useState(false), [creating, setCreating] = useState(false), [template, setTemplate] = useState<Template | null>(null), [copy, setCopy] = useState<PromotionListItem | null>(null), [pending, setPending] = useState<PendingPromotion | null>(null), [notice, setNotice] = useState(''), [policiesOpen, setPoliciesOpen] = useState(false);
     const [filters, setFilters] = useState({ query: '', category: '', template: '', state: '', from: '', to: '', timezone: 'Asia/Tokyo', sort: 'UPDATED_DESC' }), [query, setQuery] = useState<Record<string, string | number>>({ limit: 20 }), [previous, setPrevious] = useState<Array<Record<string, string | number>>>([]);
+    const promotionSize = useListSize(20, limit => {
+        setPrevious([]);
+        setQuery(current => {
+            const next = { ...current };
+            delete next.cursor;
+            delete next.querySnapshot;
+            return { ...next, limit };
+        });
+    });
     const [discardedEditor, setDiscardedEditor] = useState(0);
     const [selectedTab, setSelectedTab] = useState<ListTab | null>(null), tabIds = useTabIds();
     const canReadPromotion = session?.authorities.includes('growth_promotion_read') ?? false;
@@ -75,7 +86,7 @@ export default function H4Promotions({ ctx, legacy }: {
     const ongoing = useRef({ creating, template, copy, deleting, policiesOpen, screen, id });
     ongoing.current = { creating, template, copy, deleting, policiesOpen, screen, id };
     const catalog = useRead(() => promotionRead<Catalog>('/promotion-catalog'), [ctx.can], canReadPromotion);
-    const list = useRead(() => promotionRead<PromotionPage>('/promotions', query), [JSON.stringify(query), ctx.can], canReadPromotion && screen === 'list' && !old);
+    const list = useRead(() => promotionRead<PromotionPage>('/promotions', query).then(page => ({ ...page, pageSize: promotionSize.pageSize })), [JSON.stringify(query), ctx.can], canReadPromotion && screen === 'list' && !old);
     const reloadList = () => {
         setPrevious([]);
         setQuery(current => { const next = { ...current }; delete next.querySnapshot; delete next.cursor; return next; });
@@ -172,7 +183,7 @@ export default function H4Promotions({ ctx, legacy }: {
         { value: 'legacy-plays', label: '玩法与抽奖' },
         { value: 'legacy-wheel', label: '转盘奖池' },
     ] satisfies PageTabItem<ListTab>[]).filter(item => canReadTab(item.value));
-    const submitFilters = () => { const q: Record<string, string | number> = { limit: 20, query: filters.query, category: filters.category, template: filters.template, state: filters.state, sort: filters.sort }; if (filters.from && filters.to)
+    const submitFilters = () => { const q: Record<string, string | number> = { limit: promotionSize.pageSize, query: filters.query, category: filters.category, template: filters.template, state: filters.state, sort: filters.sort }; if (filters.from && filters.to)
         Object.assign(q, { from: filters.from, to: filters.to, timezone: filters.timezone }); setQuery(q); setPrevious([]); };
     const canEditDraft = session?.authorities.includes('growth_promotion_edit') ?? false;
     const canCreateActivity = canReadPromotion && canEditDraft;
@@ -209,7 +220,7 @@ export default function H4Promotions({ ctx, legacy }: {
             <FilterField><Select aria-label="活动状态" value={filters.state} onChange={v => setFilters({ ...filters, state: v })} options={[{ value: '', label: '全部状态' }, ...['DRAFT', 'SCHEDULED', 'ACTIVE', 'PAUSED', 'ENDED', 'ARCHIVED'].map(v => ({ value: v, label: labelState(v) }))]}/></FilterField>
         </FilterBar>
         {list.loading ? <Loading /> : list.error ? <ReadError target="活动列表" error={list.error} retry={reloadList}/> : !list.data?.items.length ? <Empty title="还没有匹配的活动" action={canCreateActivity && <Button disabled={!!createDisabledReason} onClick={() => setCreating(true)}>新建活动</Button>}>从五种模板开始，逐步保存配置；未批准政策不能发布。</Empty> : <><ZoneSwitch beijing={beijing} onChange={setBeijing} zones={list.data.items.map(i => i.displayTimezone || 'UTC')}/><div className="h4-cards">{list.data.items.map(p => <PromotionCard key={p.activityId} zone={displayZone} item={p} catalog={catalog.data} onDetail={() => navigate('detail', p.activityId)} onEdit={() => navigate('edit', p.activityId)} onReview={() => navigate('review', p.activityId)} onRewards={() => navigate('rewards', p.activityId)} canEditDraft={canEditDraft} canEditNow={can('growth_promotion_edit')} rewardsDisabled={rewardsReason} more={moreItems(p)}/>)}</div></>}
-        {list.data && !list.loading && <div className="h4-pager"><span>共 <span className="h4-num">{list.data.total}</span> 个 · 每页 20 个 · 数据时间 <ListTime value={list.data.asOf} />（{businessZone().label}）</span><span className="h4-row"><Button disabled={!previous.length} onClick={() => { setQuery(previous.at(-1)!); setPrevious(previous.slice(0, -1)); }}>上一页</Button><Button disabled={!list.data.hasMore} onClick={() => { setPrevious([...previous, { ...query, querySnapshot: list.data!.querySnapshot }]); setQuery({ ...query, querySnapshot: list.data!.querySnapshot, cursor: list.data!.nextCursor! }); }}>下一页</Button></span></div>}
+        {list.data && !list.error && list.data.items.length > 0 && <div className="rd-pager h4-pager" data-list-pager="" data-list-label="活动列表"><span className="rd-pager-range">第 {previous.length + 1} / {Math.max(1, Math.ceil(list.data.total / list.data.pageSize))} 页 · 共 {fmtNum(list.data.total)} 条 · 数据时间 <ListTime value={list.data.asOf} />（{businessZone().label}）</span><span className="h4-row"><span className="rd-pager-size"><Select aria-label="活动列表每页条数" value={String(list.data.pageSize)} disabled={list.loading} onChange={v => promotionSize.onPageSize(Number(v))} options={promotionSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))}/></span><Button aria-label="活动列表 上一页" disabled={list.loading || !previous.length} onClick={() => { setQuery(previous.at(-1)!); setPrevious(previous.slice(0, -1)); }}>上一页</Button><Button aria-label="活动列表 下一页" disabled={list.loading || !list.data.hasMore} onClick={() => { setPrevious([...previous, { ...query, querySnapshot: list.data!.querySnapshot }]); setQuery({ ...query, querySnapshot: list.data!.querySnapshot, cursor: list.data!.nextCursor! }); }}>下一页</Button></span></div>}
     </Panel>;
     const rewardsPanel = <Panel title="奖励台账" icon={Gift} tone="role-2" sub={list.data ? `本页 ${list.data.items.length} 个活动` : undefined} explain="奖励台账按活动查看：点一个活动进入它的台账，按订单、资产、受益账户和状态筛选，逐笔处置。台账里「整单奖励」能看同一订单在所有活动下的奖励。">
         {list.loading ? <Loading /> : list.error ? <ReadError target="活动列表" error={list.error} retry={reloadList}/> : !list.data?.items.length ? <Empty title="还没有活动，也就没有奖励"/> : <RewardEntries items={list.data.items} allowed={can('growth_promotion_reward_read')} onOpen={id => navigate('rewards', id)}/>}

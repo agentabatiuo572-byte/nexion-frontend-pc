@@ -18,7 +18,10 @@ import {
   useReleaseCheck, useTableColumns, type StateTone,
 } from "@/app/components/rd";
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
+import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
+import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
 import { inviterView } from "@/app/components/invitation/wiring";
+import type { InviteeRelation } from "@/lib/admin/invitees-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
 import { C1FundsDrawer } from "./c1-funds-drawer";
@@ -463,9 +466,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [exportCountLoading, setExportCountLoading] = useState(false);
   const [readAt, setReadAt] = useState<number | null>(null);
   // 后端按角色裁掉字段（UserProfileListView）：读到相应字段才显示列及选项；零行不推断可见，读取中沿用上一次。
+  const [inviteScope, setInviteScope] = useState<string | null>(null);
   const [shape, setShape] = useState({ balance: false, device: false, funds: false });
   // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
+  // 邀请名单抽屉：从这一行「邀请人数」列的直接/间接数字打开。
+  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: InviteeRelation } | null>(null);
+  const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
   // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
   const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
   /** 待确认条上点「重新发起」时带上的原查找方式（codex F09）；从「⋯」打开时不带。 */
@@ -489,6 +496,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       if (useAdminAuth.getState().session?.adminId === adminId) setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
     });
     setInviterFor(null);
+    setInviteesView(null);
   }, [adminId]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [overviewFailed, setOverviewFailed] = useState(false);
@@ -569,6 +577,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     if (!canRead) {
       setList(null); setListLoading(false); setReadAt(null);
       setLastExportOptions(null);
+      setInviteScope(null);
       setShape({ balance: false, device: false, funds: false });
       setListError(displayAdminReadError(new Error("ADMIN_PERMISSION_DENIED")));
       return;
@@ -589,6 +598,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
       setReadAt(Date.now());
+      // 只有真人行能反映本账号的团队投影，空页和纯机器人页沿用上一次。
+      if (data.records.some(row => !isRobotRow(row))) {
+        setInviteScope(data.records.some(row => row.invitationCounts !== undefined) ? scope : null);
+      }
       if (data.records.length) setShape({ balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined), device: data.records.some((row) => present(row.deviceCount)),
         funds: data.records.some((row) => row.funds !== undefined) });
       const pages = Math.max(1, Math.ceil(data.total / pageSize));
@@ -996,6 +1009,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // ---- 显示 ----
   const rows = shown?.records ?? [];
   const showInviter = rows.some(row => row.inviter !== undefined);
+  const showInviteCounts = canOpenDetail && inviteScope === scope;
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
   const visibleFilterKeys = presenceSupported ? FILTER_KEYS : FILTER_KEYS.filter((key) => key !== "presence");
@@ -1025,6 +1039,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     { key: "user", label: "用户", locked: "第一列不能关" },
     { key: "status", label: "状态 · 等级", locked: "状态和等级不能关" },
     ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人不能关" }] : []),
+    ...(showInviteCounts ? [{ key: "inviteCounts", label: "邀请人数", locked: "邀请人数不能关" }] : []),
     ...(advisorAccount ? [{ key: "advisor", label: "专属客服" }] : []),
     ...(canReadRisk ? [{ key: "risk", label: "风险", locked: "风险列不能关" }] : []),
     ...(showBalance ? [{ key: "balance", label: "可用余额", locked: "余额不能关" }] : []),
@@ -1045,7 +1060,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const deviceVisible = showDevice && columns.isVisible("device");
   // 回包没带的列不进列选择（选了也看不到）；偏好键照旧保留。
   const pickerColumns = { ...columns, all: columns.all.filter(column => (column.key !== "advisor" || advisorData) && (column.key !== "totals" || showFunds) && (column.key !== "device" || showDevice)) };
-  const columnCount = 2 + Number(showInviter) + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (showFunds ? 1 : 0) + Number(totalsVisible)
+  const columnCount = 2 + Number(showInviter) + Number(showInviteCounts) + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (showFunds ? 1 : 0) + Number(totalsVisible)
     + Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible) + (showActionColumn ? 1 : 0);
   // 用表头的名字，新手才对得上（DT-14）。
   const hidden = [
@@ -1126,7 +1141,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     changeSeg(next);
     segBandRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[segTabs.indexOf(next)]?.focus();
   };
-  const userGroupCols = 2 + Number(showInviter) + Number(advisorVisible);
+  const userGroupCols = 2 + Number(showInviter) + Number(showInviteCounts) + Number(advisorVisible);
   const financeGroupCols = Number(canReadRisk) + Number(showBalance) + Number(showFunds) + Number(totalsVisible);
   const activityGroupCols = Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible);
   const tableGroups: { key: string; label: string; cols: number }[] = [
@@ -1414,7 +1429,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           <tr>{gapped("th", [
             <Th key="user" sticky="start" className="c1-col-user">用户</Th>,
             <Th key="status" className="c1-col-short">状态 · 等级</Th>,
-            showInviter && <Th key="inviter" className="c1-col-inviter" title="邀请这位用户注册的人。能点时打开邀请人的资料；人数在用户资料里看。">邀请人</Th>,
+            showInviter && <Th key="inviter" className="c1-col-inviter" title="邀请这位用户注册的人。能点时打开邀请人的资料。">邀请人</Th>,
+            showInviteCounts && <Th key="inviteCounts" align="right" className="c1-col-invites" title={invitationCountsHeaderExplain(true)}>邀请人数</Th>,
             advisorVisible && <Th key="advisor" className="c1-col-advisor" title={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"}>专属客服</Th>,
             canReadRisk && <Th key="risk" className="c1-col-short" title="上面是风险档，下面是风险分，取最近 24 小时内的评分；没有评分写「—」。">风险</Th>,
             showBalance && <Th key="balance" align="right" className="c1-col-num" title={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"}>可用余额</Th>,
@@ -1463,8 +1479,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             const sponsorLocked = sponsorPending.some(item => !sponsorTerminal(item.phase)
               && (item.record.subject.userNo === userNo || item.record.newSponsor.userNo === userNo));
             const robotHref = isRobotRow(row) ? robotAdminHref(row) : null;
+            const inviteCounts = isRobotRow(row) ? undefined : row.invitationCounts;
             return (
-              <Tr key={userNo || textOf(row.id, String(index))} selected={fundsUser !== null && fundsUser.userKey === userNo}
+              <Tr key={userNo || textOf(row.id, String(index))} selected={(fundsUser !== null && fundsUser.userKey === userNo) || (inviteesView !== null && inviteesView.subject.targetId === userNo)}
                 onOpen={canOpenDetail ? () => openProfile(row) : robotHref ? () => router.push(robotHref) : undefined}>
                 {gapped("td", [
                 <Td key="user" sticky="start" className="c1-col-user">
@@ -1477,6 +1494,29 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 <Td key="status"><StatusLevelCell status={row.status} level={`${textOf(row.userLevel)} · ${textOf(row.vRank)}`} /></Td>,
                 showInviter && <Td key="inviter" className="c1-col-inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
                   unknownNote={inviter?.state === "UNKNOWN" && inviter.reason === "DANGLING_SPONSOR" ? "原记录里的邀请人已不存在。" : undefined} /></Td>,
+                showInviteCounts && (
+                  <Td key="inviteCounts" align="right" className="c1-col-invites">
+                    <InvitationCountsCell
+                      view={invitationCountsView(inviteCounts)}
+                      subjectName={nickname || userNo}
+                      triggerKey={userNo || undefined}
+                      onOpen={userNo ? (relation, trigger) => {
+                        inviteesTrigger.current = trigger;
+                        setFundsUser(null);
+                        setInviteesView({
+                          relation,
+                          subject: {
+                            targetId: userNo,
+                            name: nickname,
+                            userNo,
+                            directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null,
+                            indirectCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.indirect : null,
+                          },
+                        });
+                      } : undefined}
+                    />
+                  </Td>
+                ),
                 advisorVisible && <Td key="advisor" className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>,
                 canReadRisk && (
                   <Td key="risk">
@@ -1488,7 +1528,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 ),
                 showBalance && <Td key="balance" align="right"><BalanceCell funds={funds} alone={fundErrorRows < rows.length} legacy={funds ? undefined : { usdt: rawAmount(row.walletUsdt), uvt: rawAmount(row.walletNex) }} /></Td>,
                 showFunds && <Td key="unfinished" align="right"><UnfinishedCell funds={funds} name={nickname || userNo}
-                  onOpen={() => setFundsUser({ userKey: userNo, name: nickname, userNo })} /></Td>,
+                  onOpen={() => { setInviteesView(null); setFundsUser({ userKey: userNo, name: nickname, userNo }); }} /></Td>,
                 totalsVisible && <Td key="totals" align="right"><TotalsCell funds={funds} /></Td>,
                 loginVisible && (
                   <Td key="login" className="c1-col-login" data-presence={presenceSupported ? "" : undefined}>
@@ -1504,23 +1544,38 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 registeredVisible && <Td key="registered" className="c1-aux"><ListTime value={row.registeredAt} /></Td>,
                 deviceVisible && <Td key="device" align="right"><Cell num main={textOf(row.deviceCount)} sub={present(row.activeDeviceCount) ? `活跃 ${row.activeDeviceCount}` : undefined} /></Td>,
                 showActionColumn && (
-                  // 「查看资料」次要小号；「⋯」只给能改邀请人的账号（OP-05、CP-31）。没有 C1 详情读权但有 C7 读权的机器人行给去机器人管理入口（PRD §6.5）。
+                  // 显示邀请人数列时列表较挤，按用户要求把「查看资料」收进「⋯」；不显示这一列的角色（如财务）「查看资料」照规范写在行尾，「⋯」只在有「修改邀请人」时出现（ST-06、OP-05、CP-31）。没有 C1 详情读权但有 C7 读权的机器人行仍保留去机器人管理入口（PRD §6.5）。
                   <Td key="action" sticky="end" data-fit="">
-                    {canOpenDetail ? (
-                      <span className="c1-ops">
-                        <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
-                        {canChangeInviter && <MoreMenu label={`更多操作 ${userNo}`} items={[{
-                          key: "inviter", label: "修改邀请人",
-                          disabledReason: isRobotRow(row) ? ROBOT_WRITE_BLOCKED
-                            : deleted ? "这位用户已删除或已注销，不能修改邀请人。"
-                            : status === "DISABLED" ? "已注销的用户不能修改邀请人"
-                              : sponsorUnavailable ? "暂不可用"
-                                : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
-                                  : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
-                          onSelect: () => { if (isRobotRow(row)) return; setRestartFind(undefined); setInviterFor(row); },
-                        }]} />}
-                      </span>
-                    ) : robotHref ? (
+                    {canOpenDetail ? (() => {
+                      const inviterAction = canChangeInviter ? [{
+                        key: "inviter", label: "修改邀请人",
+                        disabledReason: isRobotRow(row) ? ROBOT_WRITE_BLOCKED
+                          : deleted ? "这位用户已删除或已注销，不能修改邀请人。"
+                          : status === "DISABLED" ? "已注销的用户不能修改邀请人"
+                            : sponsorUnavailable ? "暂不可用"
+                              : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
+                                : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
+                        onSelect: () => { if (isRobotRow(row)) return; setRestartFind(undefined); setInviterFor(row); },
+                      }] : [];
+                      return (
+                        <span className="c1-ops">
+                          {showInviteCounts ? (
+                            <MoreMenu
+                              label={`更多操作 ${userNo || "未生成"}`}
+                              items={[
+                                { key: "profile", label: "查看资料", onSelect: () => openProfile(row) },
+                                ...inviterAction,
+                              ]}
+                            />
+                          ) : (
+                            <>
+                              <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
+                              {inviterAction.length > 0 && <MoreMenu label={`更多操作 ${userNo || "未生成"}`} items={inviterAction} />}
+                            </>
+                          )}
+                        </span>
+                      );
+                    })() : robotHref ? (
                       <span className="c1-ops"><RobotAdminLink href={robotHref} /></span>
                     ) : <span className="rd-weak">—</span>}
                   </Td>
@@ -1539,6 +1594,20 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     </Panel>
     <C1FundsDrawer user={fundsUser} onClose={() => setFundsUser(null)}
       onOpenDetail={canOpenDetail && fundsUser ? () => router.push(profileHref(fundsUser.userNo, listReturnTo)) : undefined} />
+    <InviteesDrawer
+      open={inviteesView !== null}
+      subject={inviteesView?.subject ?? null}
+      initialRelation={inviteesView?.relation ?? "DIRECT"}
+      scope="c1"
+      canOpenUserDetail={canOpenDetail}
+      returnTo={listReturnTo}
+      returnFocus={() => {
+        if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
+        if (!inviteesView) return null;
+        return document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${inviteesView.subject.targetId}:${inviteesView.relation}`)}"]`);
+      }}
+      onClose={() => setInviteesView(null)}
+    />
 
     {links.length > 0 && (
       <nav className="rd-links" aria-label="相关页面">

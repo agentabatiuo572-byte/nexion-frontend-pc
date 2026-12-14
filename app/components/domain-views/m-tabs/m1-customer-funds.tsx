@@ -5,6 +5,7 @@
  * 本地选择状态（币种、分段、日期、勾选、页码、展开行）在这里；回包在 m-support-enhancements 按 B153 校验。换客户时整块重挂，旧请求随之作废；
  * 记录表的结果记着是哪次请求的，切分段、币种、日期、勾选、翻页后旧结果不会落到新条件上（ST-27）；日期倒序时只留同币种、同分段、同页的上次结果（ST-19）。
  */
+import { usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
 import { ListTime, BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
@@ -20,7 +21,6 @@ import "./m1-personal-workbench.css";
 export type FundsSegment = "UNFINISHED" | "WITHDRAWAL" | "DEPOSIT";
 /** 币种按 fund-summary 给的列（USDT、UVT 之外的照列，显示原代码，ST-21）。 */
 type Currency = string;
-const PAGE_SIZE = 10;
 const time = (value: string | null | undefined) => value ? formatBusinessTimeCompact(value, "—") : "—";
 const payout = (method: "CHAIN" | "BANK" | null | undefined) => method === "CHAIN" ? "链上" : method === "BANK" ? "银行" : "—";
 
@@ -45,6 +45,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   const [onlyCredited, setOnlyCredited] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [pageSize, setPageSize] = useState(10);
   const [page, setPage] = useState(1);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
   const [flowsRead_, setFlows] = useState<{ key: string; scope: string; state: FlowsState } | null>(null);
@@ -92,9 +93,9 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   const kind: SupportFlowKind = segment === "DEPOSIT" ? "DEPOSIT" : "WITHDRAWAL";
   const group: SupportFlowGroup | undefined = segment === "UNFINISHED" ? "UNFINISHED" : segment === "WITHDRAWAL" ? (onlySucceeded ? "SUCCEEDED" : undefined) : onlyCredited ? "CREDITED" : undefined;
   const range = segment === "UNFINISHED" ? { from: "", to: "" } : { from, to };
-  const asked = { pageNum: page, currency, kind, group, from: range.from || undefined, to: range.to || undefined };
+  const asked = { pageNum: page, pageSize, currency, kind, group, from: range.from || undefined, to: range.to || undefined };
   const askedKey = JSON.stringify([asked, flowsRead]);
-  const scopeKey = JSON.stringify([currency, segment, page]);
+  const scopeKey = JSON.stringify([currency, segment, page, pageSize]);
   // 只显示这次条件的结果；条件一变，旧结果和展开行都不再显示，等新请求回来。
   // 日期倒序时不发请求：只有同币种、同分段、同页的上次结果留着（ST-19），别的币种、分段或页的旧记录不留。
   const flows: FlowsState = flowsRead_ && flowsRead_.key === askedKey ? flowsRead_.state
@@ -111,7 +112,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
         if (controller.signal.aborted) return;
         const data = result.data;
         // 总数变少、这一页已超出最后一页：读取成功后退到最后一页再读（ST-13）；失败时页码不动。
-        const last = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+        const last = data ? Math.max(1, Math.ceil(data.total / pageSize)) : 1;
         if (result.status === "READY" && data && asked.pageNum > last) { setPage(last); return; }
         setFlows({ key: askedKey, scope: scopeKey, state: result.status === "FORBIDDEN" ? { kind: "denied" } : result.status !== "READY" || !data
           ? { kind: "error", message: "资金记录暂时无法加载，请稍后重试。" }
@@ -132,6 +133,8 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   const refresh = () => { setSummaryRead(n => n + 1); setFlowsRead(n => n + 1); };
   const toggle = (id: string) => setExpanded(old => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
+  const flowPager = usePagerSnapshot(flows.kind === "ready" ? { total: flows.total, page, pageSize } : null,
+    flows.kind === "loading", customerId);
   if (summary.kind === "absent") return <div className="m1-funds"><BlockState state="empty" title="这里暂时看不到资金" detail="资料视图照常可用。" /></div>;
 
   const unit = currency;
@@ -251,7 +254,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
         </div>}
         {flows.kind !== "denied" && <p className="m1-funds-sort">{sortNote}</p>}
         {table}
-        {flows.kind === "ready" && flows.total > 0 && <Pager label="资金记录" total={flows.total} page={page} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} onPage={setPage} onPageSize={() => undefined} />}
+        {flowPager && <Pager label="资金记录" {...flowPager} loading={flows.kind === "loading"} sizes={[10, 20, 50, 100]} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
       </>}
   </div>;
 }

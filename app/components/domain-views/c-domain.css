@@ -254,7 +254,8 @@ td[data-align="right"] > .c1-two { align-items: flex-end; }
 /* 默认 / 正常状态不加粗：风险档「低」400（层级表修订第 5 条）。 */
 .c1-risk-calm .rd-tag { font-weight: 400; }
 .c1-time { white-space: nowrap; }
-/* 右对齐的「累计充值 / 提现」后面紧跟左对齐的「最近登录」：两列之间至少 12px（层级表修订第 6 条），满列没有余宽时也一样。 */
+/* 右对齐的数字列后紧接左对齐文字列时，两列之间至少留 12px（ST-75，层级表修订第 6 条），满列没有余宽时也一样。 */
+.rd-table.c1-list > * > tr > :is(th, td).c1-col-invites { padding-right: 7px; }
 .rd-table.c1-list > * > tr > :is(th, td).c1-col-login { padding-left: 7px; }
 
 /* C1 顶部「当前在线」全站存量条：物理分域于下方筛选列表，纯用 --rd-* 令牌；加载、正常、失败三态同高不跳版。 */
@@ -371,8 +372,8 @@ tr:hover .rd-tag.c1-bot-tag[data-filled] { background: var(--rd-control); }
 .c1-list-panel > .rd-filter { margin: 0 var(--rd-panel-pad-x) 10px; gap: 8px; }
 .c1-list-panel > .rd-filter > .rd-filter-row + .rd-filter-row { padding: 0; background: transparent; border-radius: 0; }
 .c1-list-panel .rd-check-item:has(.rd-check:disabled) > label { color: var(--rd-ink-3); cursor: not-allowed; }
-/* C1 表格横滚时键盘焦点避开两侧固定列（首列用户 190px + 8px、操作列 131px + 8px；ST-03、DT-11）。 */
-.c1-list-panel > .rd-table-scroll { scroll-padding-inline: 198px 139px; }
+/* C1 表格横滚时键盘焦点避开两侧固定列（首列用户 190px + 8px、操作列 ⋯ 48px + 8px；ST-03、DT-11）。 */
+.c1-list-panel > .rd-table-scroll { scroll-padding-inline: 198px 56px; }
 
 /* 分组表头（M-01）：组间空列跟 --tbl-gap 同步，不参与 useEvenGaps 计数；首列与操作列上方同步固定，避免横滚时分组标签压到固定列上。 */
 .rd-table.c1-list thead tr.c1-grp-row th { padding-top: 6px; padding-bottom: 4px; font-size: 11px; font-weight: 600; letter-spacing: .02em; color: var(--rd-ink-3); border-bottom: 0; }

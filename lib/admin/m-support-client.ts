@@ -5,7 +5,7 @@ import { parseBusinessTime } from "./business-time.ts";
 import { guardedFetch } from "./error-messages.ts";
 import { isAdminAuthFailure, resetAdminSession } from "./auth-session.ts";
 import { explicitRejectionCode, isExplicitRejection, parseSupportStrongReminderReason, SUPPORT_STRONG_REMINDER_NOT_ALLOWED, type SupportStrongReminderReason } from "./explicit-rejection";
-import { parseInvitationInviter, type InvitationInviter } from "./invitation-read-contract.ts";
+import { parseInvitationCounts, type InvitationCounts, parseInvitationInviter, type InvitationInviter } from "./invitation-read-contract.ts";
 import { LIST_FUND_LEAVES, UNFINISHED_STAGES, WITHDRAWAL_STAGES, type FundEarliestWithdrawal, type FundFieldStatus, type FundLeafKind, type SupportListFunds } from "./support-funds";
 
 const BASE = "/api/admin/content";
@@ -52,6 +52,7 @@ export type SupportCustomer = {
   customerNo?: string;
   displayName?: string;
   inviter?: InvitationInviter;
+  invitationCounts?: InvitationCounts;
   /** B153 本人客户表的资金块；旧后端和不带 includeFunds 的调用方没有这一项。 */
   funds?: SupportListFunds;
   agentName?: string;
@@ -486,6 +487,7 @@ function customer(value: unknown, evaluatedAt: string): SupportCustomer {
     version: count(row.preferenceVersion, "customer.preferenceVersion"),
     customerNo: optionalString(row.customerNo, "customer.customerNo"),
     displayName: nullableString(row.nickname, "customer.nickname") ?? undefined,
+    ...(row.invitationCounts === undefined ? {} : { invitationCounts: parseInvitationCounts(row.invitationCounts) }),
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
     ...(row.funds === undefined ? {} : { funds: parseSupportListFunds(row.funds) }),
     agentName: row.agentName==null?undefined:nonempty(row.agentName,"customer.agentName"),

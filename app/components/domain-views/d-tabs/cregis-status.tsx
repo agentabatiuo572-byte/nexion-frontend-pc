@@ -1,10 +1,11 @@
 "use client";
 
+import { useListSize, usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, BellRing, Clock, Coins, FileSearch, Inbox, Power, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import {
   BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
-  PageTabs, Panel, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
+  PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
 } from "@/app/components/rd";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 import type { StateTone } from "@/app/components/rd";
@@ -193,9 +194,15 @@ function AlertType({ row }: { row: ExceptionRow }) {
   const intent = evidence.match(/(?:^|,)\s*intent=([\w-]+)(?:,|$)/)?.[1];
   let explanation: ReactNode = <p>{title}。请按告警对象和时间核对相关记录，原因不明时联系值班人员。</p>;
   if (deposit || direct) {
+    // Only show the backend's Chinese comparison, never raw provider or RPC messages.
+    const detail = deposit ? evidence.match(/^[A-Z_]+,cid=\d+,detail=(.+)$/)?.[1] : undefined;
+    const comparison = detail && /^[\u3400-\u9fff0-9，。 .]+$/.test(detail.replace(/[a-zA-Z0-9]{6}…[a-zA-Z0-9]{6}/g, ""))
+      ? detail : undefined;
     explanation = <>
-      <p>{deposit ? "充值记录存在冲突" : "订单付款记录存在冲突"}。{Object.hasOwn(CONFLICT_REASON, reason) ? CONFLICT_REASON[reason] : "具体原因待核对。"}</p>
-      {deposit && cid && <p>充值编号（CID） {cid}</p>}
+      {comparison ? <p>{comparison}请人工复核。</p> :
+        <p>{deposit ? "充值记录存在冲突" : "订单付款记录存在冲突"}。{Object.hasOwn(CONFLICT_REASON, reason) ? CONFLICT_REASON[reason] : "具体原因待核对。"}</p>}
+      {deposit && !comparison && <p>当时未记录具体差异。</p>}
+      {deposit && cid && <p>充值编号 {cid}</p>}
       {direct && intent && <p>付款单号 {intent}</p>}
       <p>{deposit ? "请先核对收款记录，再到「异常处理」查看对应的入金记录或重组事件。" : "请到「订单付款」核对付款单和到账记录。"}</p>
     </>;
@@ -203,7 +210,7 @@ function AlertType({ row }: { row: ExceptionRow }) {
     const observation = evidence.match(/^observation=(\d+)$/)?.[1];
     explanation = <>
       <p>{reason === "BEFORE_ALLOCATION" ? "款项在分配收款地址前转入，请核对付款单和转账时间。" : "请对照收款服务记录和链上转账，核实收款地址、金额与归属。"}</p>
-      {cid && <p>充值编号（CID） {cid}</p>}
+      {cid && <p>充值编号 {cid}</p>}
       {intent && <p>付款单号 {intent}</p>}
       {observation && <p>链上记录编号 {observation}</p>}
     </>;
@@ -491,6 +498,7 @@ function depositJudgment(row: DepositRow): { what?: ReactNode; where: string; wh
 
 /** USDT 入金记录。客服视图（B215）只留这张表和它的详情，D1 直接挂它。 */
 export function CregisDepositHistory({ advisors, reloadKey }: { advisors: AdvisorOptionsState; reloadKey: number }) {
+  const depositSize = useListSize(20, undefined, [20, 50]);
   const [page, setPage] = useState<DepositPage | null>(null);
   const [error, setError] = useState<{ detail: string; beforeId: string } | null>(null);
   const [reading, setLoading] = useState(false);
@@ -515,7 +523,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
     setError(null);
     if (beforeId === "0") setPage(null);
     try {
-      const next = await fetchD1CregisDeposits({ beforeId, ...depositFilters, ...customerParams });
+      const next = await fetchD1CregisDeposits({ beforeId, limit: depositSize.pageSize, ...depositFilters, ...customerParams });
       if (current === requestId.current) setPage((previous) => {
         if (beforeId === "0" || !previous) return next;
         const items = new Map(previous.items.map(item => [item.id, item]));
@@ -529,9 +537,10 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
     } finally {
       if (current === requestId.current) setLoading(false);
     }
-  }, [depositFilters, depositWaiting, customerParams]);
+  }, [depositSize.pageSize, depositFilters, depositWaiting, customerParams]);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, reloadKey]);
   const items = page?.items ?? [];
+  const depositPager = usePagerSnapshot(page?.available && items.length ? { hasMore: page.hasMore, beforeId: page.nextBeforeId } : null, loading);
   const index = items.findIndex((row) => row.id === selected);
   const row = index >= 0 ? items[index] : null;
   const zone = zoneLabel();
@@ -601,7 +610,17 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
           {error && error.beforeId !== "0" && readError}
         </tbody>
       </Table>
-      {page?.available && page.hasMore && <div className="rd-panel-foot"><Button size="sm" loading={loading} onClick={() => void load(page.nextBeforeId)}>加载更早记录</Button></div>}
+      {depositPager && error?.beforeId !== "0" && (
+        <div className="rd-pager" data-list-pager="" data-list-label="链上入金记录">
+          <div className="rd-pager-tools">
+            <span className="rd-pager-size">
+              <Select aria-label="链上入金记录每页条数" value={String(depositSize.pageSize)} disabled={loading} onChange={(value) => depositSize.onPageSize(Number(value))}
+                options={depositSize.sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
+            </span>
+            {depositPager.hasMore && <Button size="sm" loading={loading} onClick={() => void load(depositPager.beforeId)}>加载更早记录</Button>}
+          </div>
+        </div>
+      )}
     </Panel>
     <Drawer open={!!row} onClose={() => setSelected(null)} title="收款记录" sub={row ? `CID ${row.cid}` : undefined} icon={Inbox} tone="role-other"
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.id ?? selected), onNext: () => setSelected(items[index + 1]?.id ?? selected) }}>
