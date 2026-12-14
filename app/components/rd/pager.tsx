@@ -45,6 +45,7 @@ export function Pager({
   showRange = false,
   rangeLabel,
   jump = false,
+  hideTotal = false,
   onPage,
   onPageSize,
 }: {
@@ -64,6 +65,8 @@ export function Pager({
   rangeLabel?: ReactNode | ((range: { from: number; to: number; total: number; unit: string }) => ReactNode);
   /** 可选有界跳页（输入页码，校验 1..totalPages，越界明确提示，不静默取整）。 */
   jump?: boolean;
+  /** 页面别处已显示总数时不再写「共 N」（DP-61 同屏每个数只出现一次）。 */
+  hideTotal?: boolean;
   onPage: (page: number) => void;
   onPageSize: (size: number) => void;
 }) {
@@ -142,7 +145,7 @@ export function Pager({
   return (
     <div className="rd-pager" data-list-pager="" data-list-label={label}>
       <span className="rd-pager-range">
-        第 {page} / {pages} 页 · 共 {fmtNum(total)} {unit}
+        第 {page} / {pages} 页{!hideTotal && <> · 共 {fmtNum(total)} {unit}</>}
         {extraRange !== null && extraRange !== undefined && extraRange !== false && (
           <span className="rd-pager-items"> · {extraRange}</span>
         )}

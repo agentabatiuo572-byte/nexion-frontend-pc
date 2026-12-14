@@ -22,6 +22,7 @@ import H2Trial from "./h-tabs/h2-trial";
 import H3QuestTasks from "./h-tabs/h3-quest-tasks";
 import H4LegacyCenter from "./h-tabs/h4-legacy-center";
 import H5DailyMilestones from "./h-tabs/h5-daily-milestones";
+import H6GiftCodes from "./h-tabs/h6-gift-codes";
 import H7VoucherConfig from "./h-tabs/h7-voucher-config";
 import H8ReferralRewards from "./h-tabs/h8-referral-rewards";
 import H9PublicStats from "./h-tabs/h9-public-stats";
@@ -34,11 +35,6 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 
 /** L2 映射:H3/H4 分别渲染高保真里的任务分段/活动分段;H5 承载签到与里程碑。 */
 const FOLD: Record<string, string> = { H1: "H1", H2: "H2", H3: "H3", H4: "H4", H5: "H5", H6: "H6", H7: "H7", H8: "H8", H9: "H9" };
-
-// ui-h6-list 接入时由 ./h-tabs/h6-gift-codes 同签名组件替换。
-function H6GiftCodes({ ctx }: { ctx: H6Ctx }) {
-  return ctx.access.read ? <div data-module="H6" /> : null;
-}
 
 export function HDomainView({ meta }: { meta: DomainViewMeta }) {
   const [toastNode, setToast] = useToast();

@@ -1,0 +1,243 @@
+"use client";
+
+import type { ReactNode } from "react";
+import type { StateTone } from "@/app/components/rd";
+import { H6_REJECT_REASONS, type H6Batch, type H6BatchState, type H6Claim, type H6Group, type H6Rewards } from "@/lib/admin/h6-contract";
+import { fmtNum } from "@/lib/format";
+
+/** 下游子模块（新建批次抽屉、批次详情与码抽屉、重试/导出/作废确认弹窗、建批未知恢复条）接线契约。 */
+export interface H6ListHooks {
+  /** 待接线：打开「新建批次」抽屉；提交成功后由外层递增 refreshToken 或回调刷新。 */
+  onOpenCreate?: () => void;
+  /** 待接线：打开批次详情与码列表抽屉（传入当前批次与当前页批次列表，供抽屉「上一批/下一批」导航）。 */
+  onOpenDetail?: (batch: H6Batch, pageItems: readonly H6Batch[]) => void;
+  /** 待接线：详情抽屉当前打开的批次号，用于保持列表选中行高亮（PG-63）。 */
+  selectedBatchId?: string | null;
+  /** 待接线：打开「重试生成」理由确认弹窗。 */
+  onRetryBatch?: (batch: H6Batch) => void;
+  /** 待接线：打开「导出码（CSV）」理由确认弹窗。 */
+  onExportBatch?: (batch: H6Batch) => void;
+  /** 待接线：打开「整批作废」危险确认弹窗。 */
+  onVoidBatch?: (batch: H6Batch) => void;
+  /** 待接线：新建批次提交结果未知时锁住「新建批次」按钮的原因（OP-91）。 */
+  createPendingReason?: string | null;
+  /** 待接线：页头下方提示条插槽（建批结果未知恢复条、已提交/已作废提示条，统一用 Notice variant="bordered"）。 */
+  topNotice?: ReactNode;
+  /** 待接线：写操作完成后递增以触发当前页签静默重新读取。 */
+  refreshToken?: number;
+}
+
+export const H6_PAGE_SIZES = [10, 20, 50] as const;
+
+export const H6_GROUP_LABEL: Record<H6Group, string> = {
+  PENDING: "等批准或生成中",
+  FAILED: "生成失败",
+  ACTIVE: "可领取",
+  ENDED: "已结束",
+};
+
+export const H6_STATE_META: Record<H6BatchState, { label: string; tone: StateTone }> = {
+  PENDING: { label: "待审批", tone: "warn" },
+  APPROVED: { label: "已批准", tone: "progress" },
+  GENERATING: { label: "生成中", tone: "progress" },
+  FAILED: { label: "生成失败", tone: "danger" },
+  ACTIVE: { label: "可领取", tone: "ok" },
+  EXPIRED: { label: "已过期", tone: "done" },
+  VOIDED: { label: "已作废", tone: "done" },
+  REJECTED: { label: "已驳回", tone: "done" },
+  WITHDRAWN: { label: "已撤回", tone: "done" },
+};
+
+export const H6_STATE_FILTER_GROUPS = [
+  {
+    label: "等批准或生成中",
+    options: [
+      { value: "PENDING", label: "待审批" },
+      { value: "APPROVED", label: "已批准" },
+      { value: "GENERATING", label: "生成中" },
+    ],
+  },
+  {
+    label: "异常",
+    options: [{ value: "FAILED", label: "生成失败" }],
+  },
+  {
+    label: "可领取",
+    options: [{ value: "ACTIVE", label: "可领取" }],
+  },
+  {
+    label: "已结束",
+    options: [
+      { value: "EXPIRED", label: "已过期" },
+      { value: "VOIDED", label: "已作废" },
+      { value: "REJECTED", label: "已驳回" },
+      { value: "WITHDRAWN", label: "已撤回" },
+    ],
+  },
+] as const;
+
+/** 规范化数字金额显示（去掉后端小数末尾多余的 0，保留千分位）。 */
+export function formatH6Decimal(raw: string): string {
+  const trimmed = raw.trim();
+  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
+  const [wholeRaw, fracRaw = ""] = trimmed.split(".");
+  const whole = wholeRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  const frac = fracRaw.replace(/0+$/, "");
+  return frac ? `${whole}.${frac}` : whole;
+}
+
+export interface H6MoneyItem {
+  amount: string;
+  unit: "USDT" | "UVT";
+  text: string;
+}
+
+/** 将奖励拆分为金额项（USDT/UVT，永远完整显示不截断）和其余项（转盘票、试用设备）。 */
+export function splitH6Rewards(rewards: H6Rewards): { money: H6MoneyItem[]; extras: string[] } {
+  const money: H6MoneyItem[] = [];
+  if (rewards.usdt) {
+    const amount = formatH6Decimal(rewards.usdt);
+    money.push({ amount, unit: "USDT", text: `${amount} USDT` });
+  }
+  if (rewards.uvt) {
+    const amount = formatH6Decimal(rewards.uvt);
+    money.push({ amount, unit: "UVT", text: `${amount} UVT` });
+  }
+
+  const extras: string[] = [];
+  if (rewards.tickets !== null) extras.push(`转盘票 ${fmtNum(rewards.tickets)} 张`);
+  if (rewards.productNo !== null && rewards.trialDays !== null) {
+    extras.push(`试用设备 ${rewards.productName ?? rewards.productNo} ${fmtNum(rewards.trialDays)} 天`);
+  }
+  return { money, extras };
+}
+
+/** 批次表「每张内容」拆分：每个币种单独一行且永不省略，转盘票和试用设备接在后面（放不下可单行省略并给全文）。 */
+export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?: string; plain: string } {
+  const { money, extras } = splitH6Rewards(rewards);
+
+  if (money.length > 0) {
+    const mainText = money.map((item) => item.text).join(" + ");
+    const subText = extras.length > 0 ? extras.join(" · ") : undefined;
+    return {
+      main: (
+        <span className="h6-reward-money">
+          {money.map((item, idx) => (
+            <span key={item.unit} className="h6-money-line">
+              {idx > 0 && <span className="rd-weak h6-money-plus">+{"\u00A0"}</span>}
+              <span className="h6-main-strong h6-money-num">{item.amount}</span>
+              <span className="rd-weak h6-money-unit">{"\u00A0"}{item.unit}</span>
+            </span>
+          ))}
+        </span>
+      ),
+      sub: subText,
+      plain: subText ? `${mainText} + ${subText}` : mainText,
+    };
+  }
+
+  const [first, ...rest] = extras;
+  const mainText = first ?? "—";
+  const subText = rest.length > 0 ? rest.join(" · ") : undefined;
+  return {
+    main: (
+      <span className="h6-main-strong h6-sub-ellipsis" title={mainText} aria-label={mainText}>
+        {mainText}
+      </span>
+    ),
+    sub: subText,
+    plain: subText ? `${mainText} · ${subText}` : mainText,
+  };
+}
+
+/** 领取记录表「整组内容」分项数组（每项内不断行，便于按「+」边界换行）。 */
+export function formatClaimRewardParts(rewards: H6Rewards): string[] {
+  const { money, extras } = splitH6Rewards(rewards);
+  return [...money.map((item) => item.text), ...extras];
+}
+
+/** 领取记录表「整组内容」单行摘要。 */
+export function formatClaimRewards(rewards: H6Rewards): string {
+  const parts = formatClaimRewardParts(rewards);
+  return parts.length > 0 ? parts.join(" + ") : "—";
+}
+
+/** 提交与批准次行文字。自动驳回写「提交 {提交人} · 未批准」，人工驳回保留「驳回 {人}」。 */
+export function formatBatchActors(batch: H6Batch): string {
+  const maker = batch.maker ?? `管理员 #${batch.makerId}`;
+  if (batch.state === "REJECTED") {
+    const isAutoReject = batch.checkResult !== null
+      && (H6_REJECT_REASONS as readonly string[]).includes(batch.checkResult);
+    if (isAutoReject) return `提交 ${maker} · 未批准`;
+    if (batch.checker) return `提交 ${maker} · 驳回 ${batch.checker}`;
+    if (batch.checkerId) return `提交 ${maker} · 驳回 #${batch.checkerId}`;
+    return `提交 ${maker} · 未批准`;
+  }
+  if (batch.state === "PENDING" || batch.state === "WITHDRAWN") {
+    return `提交 ${maker} · 未批准`;
+  }
+  if (batch.checker) return `提交 ${maker} · 批准 ${batch.checker}`;
+  if (batch.checkerId) return `提交 ${maker} · 批准 #${batch.checkerId}`;
+  return `提交 ${maker} · 未批准`;
+}
+
+/** 批次是否已进入生成（用于判断已领/未领/已作废/已过期列是否显示数字还是「—」）。 */
+export function batchHasGeneratedCodes(batch: H6Batch): boolean {
+  if (batch.generated > 0) return true;
+  return batch.state === "ACTIVE" || batch.state === "EXPIRED";
+}
+
+/** 审批自动检查结果的简洁中文说明（仅在需要提醒时展示在状态下方）。 */
+export function formatCheckResultNote(batch: H6Batch): string | null {
+  if (batch.state === "PENDING" && batch.checkResult === "GIFT_CODE_COVERAGE_UNAVAILABLE") {
+    return "覆盖率读不出，仍待审";
+  }
+  if (batch.state === "REJECTED") {
+    if (batch.checkResult === "GIFT_CODE_PRODUCT_UNAVAILABLE") return "试用商品不可选，自动驳回";
+    if (batch.checkResult === "GIFT_CODE_OUT_OF_STOCK") return "试用库存不足，自动驳回";
+    if (batch.checkResult === "GIFT_CODE_COVERAGE_BELOW_REDLINE") return "覆盖率不足，自动驳回";
+  }
+  return null;
+}
+
+/** 拆分后端打码串（XXXX****************YYYY）为前 4 位 + 分组圆点 + 后 4 位。 */
+export function MaskedGiftCode({ code }: { code: string }) {
+  const head = code.slice(0, 4);
+  const tail = code.slice(-4);
+  return (
+    <span className="h6-mask" aria-label={code}>
+      <span>{head}</span>
+      <span className="h6-mask-dots" aria-hidden="true">•••• •••• •••• ••••</span>
+      <span>{tail}</span>
+    </span>
+  );
+}
+
+/** 领取记录中的试用设备当前状态映射（仅识别 USER_STOPPED / EXPIRED，其余统一「已结束」，不露原码）。 */
+export function formatClaimDeviceState(claim: Pick<H6Claim, "deviceState" | "endReason">): string {
+  if (claim.deviceState === "ACTIVE") return "试用中";
+  if (claim.deviceState === "ENDED") {
+    const reason = claim.endReason?.trim();
+    if (reason === "EXPIRED") return "已到期收回";
+    if (reason === "USER_STOPPED") return "用户提前停用";
+    return "已结束";
+  }
+  return "—";
+}
+
+/**
+ * 跳转 A2「操作记录与审批」待审批队列。
+ * 待接线：待 A2 侧合入 H6 提案深链定位（ticket / returnTo 参数）后，可自动高亮对应审批单并展示「← 返回礼品码」。
+ */
+export function h6A2Href(batch: Pick<H6Batch, "proposalId" | "batchId">, returnTo?: string): string {
+  const params = new URLSearchParams({
+    tab: "pending",
+    domain: "H",
+    ticket: batch.proposalId,
+    object: batch.batchId,
+  });
+  if (returnTo && returnTo.startsWith("/growth/gift-codes")) {
+    params.set("returnTo", returnTo);
+  }
+  return `/platform/audit?${params.toString()}`;
+}
