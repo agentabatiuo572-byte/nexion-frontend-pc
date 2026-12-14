@@ -186,12 +186,36 @@
 /* 期间业绩：业绩额的名称行写公式，一行写完；第一格按内容宽。 */
 .m1-perf-panel .rd-stat-label { white-space: nowrap; }
 .m1-perf-break .rd-table-scroll { background: none; }
-/* 客户表没有邀请人列时是 5 列：客户、首充、累计业绩额、服务状态 / 最近活动、操作。 */
-.m1-customer-table-5 col:nth-child(1) { width: 26%; }
-.m1-customer-table-5 col:nth-child(2) { width: 14%; }
-.m1-customer-table-5 col:nth-child(3) { width: 16%; }
-.m1-customer-table-5 col:nth-child(4) { width: 28%; }
-.m1-customer-table-5 col:nth-child(5) { width: 16%; }
+/* 客户表（含邀请人 + 邀请人数 7 列；缺邀请人时 6 列；都没有时 5 列）。右对齐「邀请人数」后紧接左对齐「首充」，留足 ≥12px 间距（ST-75）。 */
+.m1-customer-table[data-invites] .m1-cust-col-customer { width: 24%; }
+.m1-customer-table[data-invites] .m1-cust-col-invites { width: 10%; }
+.m1-customer-table[data-invites] .m1-cust-col-first { width: 12%; }
+.m1-customer-table[data-invites] .m1-cust-col-perf { width: 15%; }
+.m1-customer-table[data-invites] .m1-cust-col-status { width: 25%; }
+.m1-customer-table[data-invites] .m1-cust-col-op { width: 14%; }
+.m1-customer-table[data-inviter][data-invites] .m1-cust-col-customer { width: 21%; }
+.m1-customer-table[data-inviter][data-invites] .m1-cust-col-inviter { width: 13%; }
+.m1-customer-table[data-inviter][data-invites] .m1-cust-col-invites { width: 9%; }
+.m1-customer-table[data-inviter][data-invites] .m1-cust-col-first { width: 10%; }
+.m1-customer-table[data-inviter][data-invites] .m1-cust-col-perf { width: 13%; }
+.m1-customer-table[data-inviter][data-invites] .m1-cust-col-status { width: 21%; }
+.m1-customer-table[data-inviter][data-invites] .m1-cust-col-op { width: 13%; }
+.m1-customer-table :is(.m1-cust-th-first, .m1-cust-td-first) { padding-left: 20px; }
+@media (max-width: 1100px) {
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-customer { width: 19%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-inviter { width: 12%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-invites { width: 9.5%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-first { width: 11.5%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-perf { width: 13%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-status { width: 21%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-op { width: 14%; }
+}
+/* 客户表没有邀请人列且没有邀请人数列时是 5 列：客户、首充、累计业绩额、服务状态 / 最近活动、操作。 */
+.m1-customer-table-5:not([data-invites]) col:nth-child(1) { width: 26%; }
+.m1-customer-table-5:not([data-invites]) col:nth-child(2) { width: 14%; }
+.m1-customer-table-5:not([data-invites]) col:nth-child(3) { width: 16%; }
+.m1-customer-table-5:not([data-invites]) col:nth-child(4) { width: 28%; }
+.m1-customer-table-5:not([data-invites]) col:nth-child(5) { width: 16%; }
 
 /* 业绩额明细抽屉底栏：关闭在左，翻页在右。 */
 .m1-perf-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--rd-space-3); width: 100%; }

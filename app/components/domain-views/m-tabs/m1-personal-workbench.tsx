@@ -39,7 +39,10 @@ import { ListTime, BlockState, Button, Cell, Change, Check, Conclusion, Drawer, 
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
 import { COUNTS_FAILED_REASON, CountsFacts, InviterCell, InviterValue, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
+import { InvitationCountsCell, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
+import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
 import { INVITATION_REREAD_BLOCK, inviterDetailView, inviterView, supportCountsView } from "@/app/components/invitation/wiring";
+import { readInvitationCounts, type InviteeRelation } from "@/lib/admin/invitees-client";
 
 type Permission = "agent" | "supervisor" | "superadmin";
 export type PersonalWorkbenchView = "dashboard" | "customers";
@@ -273,6 +276,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const recentController = useRef<AbortController | null>(null);
   const [maintenanceTab, setMaintenanceTab] = useState("summary");
   const [reasonLeft, setReasonLeft] = useState(false);
+  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: InviteeRelation } | null>(null);
   const invalidateStatistic = useCallback((status: number) => {
     snapshotController.current?.abort();
     setSnapshot(null);
@@ -290,7 +294,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   }, [detail, detailLoading, detailError, detailId, detailActorKey, sessionKey, isRobotDetail]);
 
   useEffect(() => {
-    setSelfAvatarSnapshot(null); setMaintenanceChoice(null);
+    setSelfAvatarSnapshot(null); setMaintenanceChoice(null); setInviteesView(null);
     setDetailId(null); setDetail(null); setSnapshot(null); setFundsMissing(false);
   }, [authEpoch]);
 
@@ -392,7 +396,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     detailsGeneration.current += 1; setDetailId(null); setDetail(null); setHistory(null); setMaintenanceAction(null); setReason(""); setSaveError(null); setMaintenancePending(null); setTransferInScope(null); setMaintenanceNeedsRefresh(false);
     setDrawerView("profile"); setFundsFor(null); setPaySub(null); setPayFrame(null); setPayState(null);
   }, []);
-  const openCustomer = (customerId: string, nextView: "profile" | "funds") => { setDrawerView(nextView); setFundsFor(nextView === "funds" ? customerId : null); void openDetail(customerId); };
+  const openCustomer = (customerId: string, nextView: "profile" | "funds") => { setInviteesView(null); setDrawerView(nextView); setFundsFor(nextView === "funds" ? customerId : null); void openDetail(customerId); };
   useEffect(() => { closeDetail(); }, [authEpoch, closeDetail]);
   // A finished transfer moves the customer away from this list; drop the open drawer and reload.
   useEffect(() => { if (transferRevision) { closeDetail(); setRowsRefresh((value) => value + 1); } }, [transferRevision, closeDetail]);
@@ -584,6 +588,8 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
 
   const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
   const showInviter = listRecords.some(row => row.inviter !== undefined);
+  // 待接线：Codex 在 m-support-client.ts 的 customer() 中正式解析透传 invitationCounts 字段。
+  const showInviteCounts = listRecords.some(row => readInvitationCounts(row) !== undefined);
   const withdrawingFilter = filter === "WITHDRAWING";
   const filterUnavailable = Boolean(snapshot && !snapshot.customers.available);
   // 旧后端：带 includeFunds 读回来的这一页每行都没有 funds（新后端每行都有，整块读不出也是 status=ERROR）。首页待办卡不带 includeFunds、空页看不出来，都不算旧后端，资金视图照常问 fund-summary。
@@ -695,10 +701,21 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       </FilterBar>
       {!customersState && fundsHidden && <Notice tone="neutral">这里暂时看不到资金，资金列先显示「—」，也不能按「提现中」筛选。</Notice>}
       {!customersState && fundErrorRows > 0 && <Notice tone="warn" action={<Button size="sm" onClick={() => setRowsRefresh(n => n + 1)}>重试</Button>}>{fundErrorRows} 位客户的资金没有加载出来，其他资金照常显示。</Notice>}
-      {customersState ?? <Table label="我的客户" className="m1-personal-table" data-inviter={showInviter ? "" : undefined}><colgroup><col className="m1-col-customer" /><col className="m1-col-status" />{showInviter && <col className="m1-col-inviter" />}<col className="m1-col-funds" /><col className="m1-col-login" /><col className="m1-col-op" /></colgroup><thead><Tr><Th>客户</Th><Th>状态</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。人数在客户资料里看。" /></Th>}<Th align="right">资金（USDT）<Explain label="资金列的说明" rows={[{ k: "第一行", v: "可用余额" }, { k: "提现中标签", v: "钱已从余额扣出，还没到账也没退回" }, { k: "第二行", v: "累计充值、累计提现的笔数和金额，提现只算已到账" }, { k: "点这一格", v: "打开这位客户的资金明细" }]} /></Th><Th>上次登录</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => <Tr key={row.customerId} data-customer-row={row.customerId} selected={row.customerId === detailId} onOpen={() => openCustomer(row.customerId, "profile")}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><RobotNamed robot={row.robot === true}><CustomerNameButton name={customerName(row)} onOpen={() => openCustomer(row.customerId, "profile")} /></RobotNamed><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td><Td><span className="m1-status-cell"><span className="m1-tags"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag></span>{(row.waitingReply || row.maintenanceEnabled && row.firstContact) && <span className="m1-tags">{row.waitingReply && <StatusTag tone="warn" icon={MessageSquare}>待回复</StatusTag>}{row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral" icon={UserRoundPlus}>首次待联系</StatusTag>}</span>}</span></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}<Td align="right"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => openCustomer(row.customerId, "funds")} /></Td><Td><span className="m1-nowrap"><ListTime value={row.lastEffectiveAt} /></span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>)}</tbody></Table>}
+      {customersState ?? <Table label="我的客户" className="m1-personal-table" data-inviter={showInviter ? "" : undefined} data-invites={showInviteCounts ? "" : undefined}><colgroup><col className="m1-col-customer" /><col className="m1-col-status" />{showInviter && <col className="m1-col-inviter" />}{showInviteCounts && <col className="m1-col-invites" />}<col className="m1-col-funds" /><col className="m1-col-login" /><col className="m1-col-op" /></colgroup><thead><Tr><Th>客户</Th><Th>状态</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。" /></Th>}{showInviteCounts && <Th align="right">邀请人数<Explain label="邀请人数的说明" content="直接邀请是第 1 层，间接邀请是第 2 层及以下全部；点非零数字看名单。" /></Th>}<Th align="right">资金（USDT）<Explain label="资金列的说明" rows={[{ k: "第一行", v: "可用余额" }, { k: "提现中标签", v: "钱已从余额扣出，还没到账也没退回" }, { k: "第二行", v: "累计充值、累计提现的笔数和金额，提现只算已到账" }, { k: "点这一格", v: "打开这位客户的资金明细" }]} /></Th><Th>上次登录</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => {
+        const inviteCounts = row.robot ? undefined : readInvitationCounts(row);
+        return <Tr key={row.customerId} data-customer-row={row.customerId} selected={row.customerId === detailId || inviteesView?.subject.targetId === row.customerId} onOpen={() => openCustomer(row.customerId, "profile")}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><RobotNamed robot={row.robot === true}><CustomerNameButton name={customerName(row)} onOpen={() => openCustomer(row.customerId, "profile")} /></RobotNamed><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td><Td><span className="m1-status-cell"><span className="m1-tags"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag></span>{(row.waitingReply || row.maintenanceEnabled && row.firstContact) && <span className="m1-tags">{row.waitingReply && <StatusTag tone="warn" icon={MessageSquare}>待回复</StatusTag>}{row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral" icon={UserRoundPlus}>首次待联系</StatusTag>}</span>}</span></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}{showInviteCounts && <Td align="right"><InvitationCountsCell view={invitationCountsView(inviteCounts)} subjectName={customerName(row)} onOpen={(relation) => { closeDetail(); setInviteesView({ relation, subject: { targetId: row.customerId, name: customerName(row), userNo: row.customerNo ?? m1CustomerCode(row.customerId), directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null, indirectCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.indirect : null } }); }} /></Td>}<Td align="right"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => openCustomer(row.customerId, "funds")} /></Td><Td><span className="m1-nowrap"><ListTime value={row.lastEffectiveAt} /></span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>;
+      })}</tbody></Table>}
       {rows && rows.total > 0 && <Pager label="我的客户" total={rows.total} page={page} pageSize={PAGE_SIZE} sizes={[PAGE_SIZE]} onPage={setPage} onPageSize={() => undefined} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
+    <InviteesDrawer
+      open={inviteesView !== null}
+      subject={inviteesView?.subject ?? null}
+      initialRelation={inviteesView?.relation ?? "DIRECT"}
+      scope="support"
+      returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
+      onClose={() => setInviteesView(null)}
+    />
     {detailId && <Drawer open title="客户资料" sub={detail ? <>{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span>{isRobotDetail && <> <RobotBadge /></>}</> : "正在加载"} busy={saving || Boolean(payFrame?.busy)} onClose={closeFromDrawer}
       nav={{ onPrev: () => goToCustomer(-1), onNext: () => goToCustomer(1), hasPrev: navIndex > 0, hasNext: navIndex >= 0 && navIndex < listRecords.length - 1, unavailable: switchLock ?? (navIndex < 0 ? rowsLoading ? "客户列表正在加载" : "这位客户不在当前列表里" : undefined) }}
       footer={paySub ? payFrame?.footer ? <div ref={setPayFooter} className="m1-pay-foot" /> : undefined : drawerView === "funds" ? <div className="m1-drawer-actions"><Button onClick={() => openChat(detailId)}>联系客户</Button></div> : detail && <div className="m1-drawer-actions">{isRobotDetail
