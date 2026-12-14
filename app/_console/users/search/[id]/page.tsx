@@ -192,7 +192,6 @@ const COMMAND_FAILURE: Record<C1CommandKind, string> = {
 const outcomeUnknown = (cause: unknown) => cause instanceof UsersOutcomeUnknownError || cause instanceof UsersRequestError && cause.code === "IDEMPOTENCY_RESULT_UNKNOWN";
 
 /** C1 画像「登录安全」默认每页条数：后端下发最近最多 50 条会话，首屏只渲染最近一页。 */
-const C1_SESSION_PAGE_SIZE = 5;
 type SessionStatusFilter = "ALL" | "ACTIVE" | "REVOKED" | "EXPIRED";
 const C1_SESSION_STATUS_FILTERS: ReadonlyArray<readonly [SessionStatusFilter, string]> = [
   ["ALL", "全部"],
@@ -991,7 +990,9 @@ export default function UserDetailPage() {
   const [paymentMethods, setPaymentMethods] = useState<UserPaymentMethodPage | null>(null);
   const [paymentLoading, setPaymentLoading] = useState(false);
   const [includeUnbound, setIncludeUnbound] = useState(false);
+  const [paymentPageSize, setPaymentPageSize] = useState(10);
   const [paymentPage, setPaymentPage] = useState(1);
+  const [sessionPageSize, setSessionPageSize] = useState(5);
   const [sessionPage, setSessionPage] = useState(1);
   const [sessionStatusFilter, setSessionStatusFilter] = useState<SessionStatusFilter>("ALL");
   const [loginListChoice, setLoginListChoice] = useState<{ key: string; view: LoginListView }>({ key: "", view: "devices" });
@@ -1313,13 +1314,13 @@ export default function UserDetailPage() {
         if (next.items.length === 0 || all.length >= next.total) return all;
       }
     };
-    const [listed, scanned] = await Promise.allSettled([fetchUserPaymentMethods(userId, includeUnbound, paymentPage, 10), scan()]);
+    const [listed, scanned] = await Promise.allSettled([fetchUserPaymentMethods(userId, includeUnbound, paymentPage, paymentPageSize), scan()]);
     if (seq !== paymentReadSeq.current) return;
-    if (listed.status === "fulfilled") { setPaymentMethods(listed.value); setPaymentShownKey(`${userId}|${includeUnbound}|${paymentPage}`); setPaymentError(null); } else setPaymentError(displayAdminReadError(listed.reason));
+    if (listed.status === "fulfilled") { setPaymentMethods(listed.value); setPaymentShownKey(`${userId}|${includeUnbound}|${paymentPage}|${paymentPageSize}`); setPaymentError(null); } else setPaymentError(displayAdminReadError(listed.reason));
     setRevokeScan(scanned.status === "fulfilled" ? scanned.value : null);
     setRevokeScanFailed(scanned.status === "rejected");
     setPaymentLoading(false);
-  }, [includeUnbound, paymentPage, userId, paymentMethodsApplicable, detailKey, readKey]);
+  }, [includeUnbound, paymentPage, paymentPageSize, userId, paymentMethodsApplicable, detailKey, readKey]);
 
   useEffect(() => { void loadPaymentMethods(); }, [loadPaymentMethods, reloadTick]);
   useEffect(() => { setPaymentPage(1); }, [userId]);
@@ -1339,12 +1340,12 @@ export default function UserDetailPage() {
     if (sessionStatusFilter === "ALL") return sessions;
     return sessions.filter((row) => asText(row.status, "").toUpperCase() === sessionStatusFilter);
   }, [sessionStatusFilter, sessions]);
-  const sessionPageCount = Math.max(1, Math.ceil(filteredSessions.length / C1_SESSION_PAGE_SIZE));
+  const sessionPageCount = Math.max(1, Math.ceil(filteredSessions.length / sessionPageSize));
   // 会话重读后条数变少时，页码收回到现有末页（ST-13），表体和分页用同一个页码。
   const currentSessionPage = Math.min(sessionPage, sessionPageCount);
   const visibleSessions = useMemo(
-    () => filteredSessions.slice((currentSessionPage - 1) * C1_SESSION_PAGE_SIZE, currentSessionPage * C1_SESSION_PAGE_SIZE),
-    [filteredSessions, currentSessionPage],
+    () => filteredSessions.slice((currentSessionPage - 1) * sessionPageSize, currentSessionPage * sessionPageSize),
+    [filteredSessions, currentSessionPage, sessionPageSize],
   );
   useEffect(() => { setSessionPage(1); }, [sessionStatusFilter, userKey]);
   const earningsRecords = useMemo(() => asArray(detail?.earnings?.records), [detail?.earnings?.records]);
@@ -1354,7 +1355,7 @@ export default function UserDetailPage() {
   // 超过 5 条只先列最近 5 条，其余收在「查看全部」后面（VS-109）；和时间线同样按时间排，再取前 5 条。
   const auditRecent = useMemo(() => [...auditEntries].sort((a, b) => parseBusinessTime(b.at) - parseBusinessTime(a.at)).slice(0, 5), [auditEntries]);
   // 不看 paymentLoading：换条件后的第一帧读取还没开始，也不能画旧条件的行。
-  const paymentConditionStale = paymentShownKey !== `${userId}|${includeUnbound}|${paymentPage}`;
+  const paymentConditionStale = paymentShownKey !== `${userId}|${includeUnbound}|${paymentPage}|${paymentPageSize}`;
   const methods = useMemo(() => paymentConditionStale ? [] : paymentMethods?.items ?? [], [paymentConditionStale, paymentMethods]);
   const unfinishedRevokes = useMemo(() => (revokeScan ?? []).filter(revokeUnfinished), [revokeScan]);
   const devices = useMemo(() => asArray(detail?.devices?.records), [detail?.devices?.records]);
@@ -2242,7 +2243,7 @@ export default function UserDetailPage() {
   ) : (
     <>
       <RecordTable label="登录记录" rows={visibleSessions} columns={SESSION_COLUMNS} empty={sessionStatusFilter === "ALL" ? "暂无登录记录" : "当前筛选下没有登录记录"} {...recordProps("session")} />
-      {filteredSessions.length > C1_SESSION_PAGE_SIZE && <Pager label="登录记录" total={filteredSessions.length} page={currentSessionPage} pageSize={C1_SESSION_PAGE_SIZE} sizes={[C1_SESSION_PAGE_SIZE]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={() => undefined} />}
+      {filteredSessions.length > 0 && <Pager label="登录记录" total={filteredSessions.length} page={currentSessionPage} pageSize={sessionPageSize} sizes={[5, 20, 50, 100]} onPage={(page) => { setRecord(null); setSessionPage(Math.min(sessionPageCount, Math.max(1, page))); }} onPageSize={size => { setRecord(null); setSessionPageSize(size); setSessionPage(1); }} />}
     </>
   );
   const sessionListContent = (
@@ -2251,7 +2252,7 @@ export default function UserDetailPage() {
       {sessionRecordsBody}
     </>
   );
-  const sessionSub = sessionsFailed || filteredSessions.length > C1_SESSION_PAGE_SIZE ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`;
+  const sessionSub = sessionsFailed || filteredSessions.length > 0 ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`;
   const sessionNote = "这是最近最多 50 条样本，不是全部历史，没有记录不能证明没登录过。";
   const securitySumTitle = !securityFailed && !securityAlert && detail.sessions ? onlineSummary.title : undefined;
   const detailTabs: { id: DetailTabId; label: string; desc: string; sum: string; sumTitle?: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean; retryOnline?: boolean }[] = [
@@ -2673,7 +2674,7 @@ export default function UserDetailPage() {
                       </Notice>
                     ))}
                     <RecordTable label="支付方式" rows={methods} columns={paymentColumns} empty={paymentLoading || paymentConditionStale ? "正在加载支付方式…" : "该用户暂无支付方式"} {...recordProps("payment")} />
-                    {!!paymentMethods && paymentMethods.total > paymentMethods.pageSize && <Pager label="支付方式" total={paymentMethods.total} page={paymentMethods.page} pageSize={paymentMethods.pageSize} sizes={[paymentMethods.pageSize]} loading={paymentLoading} onPage={(page) => { setRecord(null); setPaymentPage(page); }} onPageSize={() => undefined} />}
+                    {!!paymentMethods && paymentMethods.total > 0 && <Pager label="支付方式" total={paymentMethods.total} page={paymentMethods.page} pageSize={paymentMethods.pageSize} sizes={[10, 20, 50]} loading={paymentLoading} onPage={(page) => { setRecord(null); setPaymentPage(page); }} onPageSize={size => { setRecord(null); setPaymentPageSize(size); setPaymentPage(1); }} />}
                   </Block>
                 )}
               </div>

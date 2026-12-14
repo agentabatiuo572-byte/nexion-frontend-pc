@@ -1,5 +1,6 @@
 "use client";
 
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from "react";
 import { ClipboardList, Plus, RefreshCw } from "lucide-react";
 import { BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, Field, Fold, Input, JudgmentPoints, KeyValues, Notice, Panel, Segments, Select, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
@@ -35,8 +36,8 @@ const sourceUser = (row: PreparationConfig["sources"][number]) => {
 const planTone = (state: unknown): StateTone => state === "DRAFT" ? "warn" : state === "REVIEWED" ? "ok" : "done";
 type Props = { canManage: boolean; openActionConfirm: DCtx["openActionConfirm"]; onChanged?: () => void; reloadKey?: number };
 
-export async function readPreparationPlans(network: PreparationNetwork, beforeId: string | null, request: ExceptionRequestScope) {
-  const result = await exceptionRead(`${ROOT}/plans?network=${network}&limit=20&beforeId=${beforeId ? exceptionId(beforeId) : "0"}`, request);
+export async function readPreparationPlans(network: PreparationNetwork, beforeId: string | null, request: ExceptionRequestScope, limit = 20) {
+  const result = await exceptionRead(`${ROOT}/plans?network=${network}&limit=${limit}&beforeId=${beforeId ? exceptionId(beforeId) : "0"}`, request);
   const page = exceptionPage(result);
   if (result.preparationNetwork !== network || page.records.some(row => row.network !== network)) {
     throw new Error("资金准备列表读取失败，请刷新核对");
@@ -60,6 +61,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
   const lifecycle = useRef(adminAuthLifecycleEpoch()).current;
   const live = useRef(true), mutation = useRef(false), selection = useRef(0), readEpoch = useRef(0);
   const [config, setConfig] = useState<PreparationConfig | null>(null);
+  const planSize = useListSize(20, undefined, [20, 50]);
   const [page, setPage] = useState<ExceptionPage>(EMPTY);
   const [kind, setKind] = useState<PreparationKind>("COLLECTION");
   const [source, setSource] = useState(""), [amount, setAmount] = useState(""), [reference, setReference] = useState("");
@@ -83,7 +85,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
   const refresh = useCallback(async () => {
     const request = scope(); request.assertOwner(); const at = ++readEpoch.current; setLoading(true); setError(""); setUnconfigured(false);
     try {
-      const [nextConfig, nextPage] = await Promise.all([exceptionRead(`${ROOT}/status?network=${network}`, request), readPreparationPlans(network, null, request)]);
+      const [nextConfig, nextPage] = await Promise.all([exceptionRead(`${ROOT}/status?network=${network}`, request), readPreparationPlans(network, null, request, planSize.pageSize)]);
       request.assertOwner(); if (at !== readEpoch.current) return;
       setConfig(preparationConfig(nextConfig, network)); setPage(nextPage); setPreflight(null); selection.current++;
     } catch (failure) {
@@ -93,7 +95,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
         else setError(displayAdminReadError(failure));
       }
     } finally { if (owns() && at === readEpoch.current) setLoading(false); }
-  }, [scope, owns, network]);
+  }, [scope, owns, network, planSize.pageSize]);
   useEffect(() => { live.current = true; void refresh(); return () => { live.current = false; selection.current++; }; }, [refresh]);
   useEffect(() => {
     if (!switched.current) return;
@@ -170,7 +172,7 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
   };
   const more = async () => {
     const request = scope(); request.assertOwner(); setBusy(true);
-    try { const next = await readPreparationPlans(network, page.nextBeforeId, request); request.assertOwner(); setPage({ ...next, records: [...page.records,...next.records] }); }
+    try { const next = await readPreparationPlans(network, page.nextBeforeId, request, planSize.pageSize); request.assertOwner(); setPage({ ...next, records: [...page.records,...next.records] }); }
     catch (failure) { if (owns()) setError(displayAdminReadError(failure)); }
     finally { if (owns()) setBusy(false); }
   };
@@ -215,7 +217,17 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
               <Td sticky="end" align="right">{actions[0] ? <Button size="sm" disabledReason={planBlock(row)} onClick={actions[0].run}>{actions[0].label}</Button> : <Button size="sm" variant="ghost" onClick={() => setSelected(String(row.planNo))}>查看详情</Button>}</Td>
             </Tr>; })}</tbody>
           </Table>}
-          {page.hasMore && <div><Button size="sm" disabled={busy || loading} onClick={() => void more()}>加载更早准备单</Button></div>}
+          {records.length > 0 && (
+            <div className="rd-pager">
+              <div className="rd-pager-tools">
+                <span className="rd-pager-size">
+                  <Select aria-label="资金准备单每页条数" value={String(planSize.pageSize)} disabled={busy || loading} onChange={value => planSize.onPageSize(Number(value))}
+                    options={planSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+                </span>
+                {page.hasMore && <Button size="sm" disabled={busy || loading} onClick={() => void more()}>加载更早准备单</Button>}
+              </div>
+            </div>
+          )}
         </div>}
 
     <Drawer open={creating} onClose={() => setCreating(false)} title="新建准备单" sub={network} icon={ClipboardList} tone="role-2" busy={busy}

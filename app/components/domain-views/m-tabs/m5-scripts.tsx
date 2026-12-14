@@ -63,10 +63,7 @@ const SCRIPT_LIST_KEY = "I.session.scripts";
 const REPLY_TEMPLATE_LIST_KEY = "I.session.replyTemplates";
 const AGENT_LIST_KEY = "I.support.agents";
 const ASSIGNMENT_LIST_KEY = "I.support.advisorAssignments";
-const SUPPORT_AGENT_PAGE_SIZE = 5;
 const SUPPORT_USER_PAGE_SIZE = 8;
-const SCRIPT_PAGE_SIZE = 5;
-const REPLY_TEMPLATE_PAGE_SIZE = 5;
 const scriptI18nKey = (id: string) => `conversation.script.${id.toLowerCase()}`;
 const templateI18nKey = (id: string) => `conversation.template.${id.toLowerCase()}`;
 
@@ -247,8 +244,11 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const [profileAgent, setProfileAgent] = useState<MSupportAgent | null>(null);
   const [assignAgent, setAssignAgent] = useState<MSupportAgent | null>(null);
   const [releasingBinding, setReleasingBinding] = useState<{ record: MCommandRecord; name: string; change: string }>();
+  const [agentPageSize, setAgentPageSize] = useState(5);
   const [agentPage, setAgentPage] = useState(1);
+  const [scriptPageSize, setScriptPageSize] = useState(5);
   const [scriptPage, setScriptPage] = useState(1);
+  const [replyTemplatePageSize, setReplyTemplatePageSize] = useState(5);
   const [replyTemplatePage, setReplyTemplatePage] = useState(1);
   const [agentSnapshot, setAgentSnapshot] = useState<{ forPage: number; page: MSupportAgentPage } | null>(null);
   const [agentPageLoading, setAgentPageLoading] = useState(false);
@@ -258,7 +258,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const [overviewReading, setOverviewReading] = useState(false);
   const overviewRead = useRef<Promise<MSupportAgent[] | undefined> | null>(null);
   const [scopeError, setScopeError] = useState("");
-  const agentRead = useRef<{ forPage: number; promise: Promise<boolean> } | null>(null);
+  const agentRead = useRef<{ forPage: number; size: number; promise: Promise<boolean> } | null>(null);
   const requestedAgentPage = useRef(agentPage);
   requestedAgentPage.current = agentPage;
   const [writePending, setWritePending] = useState(false);
@@ -274,12 +274,12 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
 
   const currentAudience = policyVal("audience", defaultAudience);
   const masterOn = policyVal("enabled", DEFAULT_ADVISOR_POLICY.enabled) === "on";
-  const agentPageData = agentSnapshot?.forPage === agentPage ? agentSnapshot.page : null;
+  const agentPageData = agentSnapshot?.forPage === agentPage && agentSnapshot.page.pageSize === agentPageSize ? agentSnapshot.page : null;
   const rosterBusy = rosterReading || overviewReading || agentPageLoading || ctx.contentLoading;
   const agentTotal = agentPageData?.total ?? supportAgents.length;
   const visibleSupportAgents = useMemo(
-    () => agentPageData?.records ?? pageSlice(supportAgents, agentPage, SUPPORT_AGENT_PAGE_SIZE),
-    [agentPageData, supportAgents, agentPage],
+    () => agentPageData?.records ?? pageSlice(supportAgents, agentPage, agentPageSize),
+    [agentPageData, supportAgents, agentPage, agentPageSize],
   );
   const visibleAdvisorAssignments = agentPageData?.advisorAssignments ?? advisorAssignments;
   const isSuperAdmin = currentRoleKey === "superadmin" || currentRoleKey === "super";
@@ -343,8 +343,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   // 完整集来自 overview 的全量列表(与服务端分页同源),因此不改变数据权威性。
   const scriptTotal = keptScripts.length;
   const replyTemplateTotal = keptReplyTemplates.length;
-  const visibleScripts = pageSlice(keptScripts, scriptPage, SCRIPT_PAGE_SIZE);
-  const visibleReplyTemplates = pageSlice(keptReplyTemplates, replyTemplatePage, REPLY_TEMPLATE_PAGE_SIZE);
+  const visibleScripts = pageSlice(keptScripts, scriptPage, scriptPageSize);
+  const visibleReplyTemplates = pageSlice(keptReplyTemplates, replyTemplatePage, replyTemplatePageSize);
 
   const readTemplates = (fresh = false) => joinRead(templateRead, async isCurrent => {
     if (!authorities?.includes("service_m5_read")) return true;
@@ -366,13 +366,13 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   }, fresh);
 
   const readAgentPage = (pageNum: number, overview = agentsListed ? supportAgents : undefined, fresh = false): Promise<boolean> => {
-    if (!fresh && agentRead.current?.forPage === pageNum) return agentRead.current.promise;
+    if (!fresh && agentRead.current?.forPage === pageNum && agentRead.current.size === agentPageSize) return agentRead.current.promise;
     setAgentPageLoading(true);
     setAgentPageError("");
     const request = (async () => {
-      let page = await fetchMSupportAgentsPage(pageNum, SUPPORT_AGENT_PAGE_SIZE);
+      let page = await fetchMSupportAgentsPage(pageNum, agentPageSize);
       while (isCurrent()) {
-        const effectivePage = clampPage(page.pageNum, page.total, SUPPORT_AGENT_PAGE_SIZE);
+        const effectivePage = clampPage(page.pageNum, page.total, agentPageSize);
         if (effectivePage === page.pageNum) {
           if (overview && conflictingRosterPage(page, overview)) throw new Error("M1_SUPPORT_AGENT_PAGE_MALFORMED");
           setAgentSnapshot({ forPage: effectivePage, page });
@@ -382,7 +382,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           }
           return true;
         }
-        page = await fetchMSupportAgentsPage(effectivePage, SUPPORT_AGENT_PAGE_SIZE);
+        page = await fetchMSupportAgentsPage(effectivePage, agentPageSize);
       }
       return false;
     })()
@@ -399,7 +399,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     function isCurrent() {
       return sameActor() && requestedAgentPage.current === pageNum && agentRead.current?.promise === request;
     }
-    agentRead.current = { forPage: pageNum, promise: request };
+    agentRead.current = { forPage: pageNum, size: agentPageSize, promise: request };
     return request;
   };
 
@@ -522,8 +522,8 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
 
   useEffect(() => {
     if (hasM1ReadAuthority && hasData && (showSeatProfiles || showSeatOperations)
-      && agentSnapshot?.forPage !== agentPage && !rosterRead.current) void readAgentPage(agentPage);
-  }, [agentPage, hasM1ReadAuthority, actorStamp, hasData, showSeatProfiles, showSeatOperations]);
+      && !agentPageData && !rosterRead.current) void readAgentPage(agentPage);
+  }, [agentPage, agentPageSize, hasM1ReadAuthority, actorStamp, hasData, showSeatProfiles, showSeatOperations]);
   const profileVersionConflict = formatAdminApiError("SUPPORT_AGENT_PROFILE_VERSION_CONFLICT", "SUPPORT_AGENT_PROFILE_VERSION_CONFLICT");
   const checkedProfile = (adminId: number) => {
     const current = agentPageData?.records.find(agent => agent.adminId === adminId);
@@ -537,11 +537,11 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     return current.version === profile.version ? undefined : profileVersionConflict;
   };
   useEffect(() => {
-    setScriptPage((page) => clampPage(page, scriptTotal, SCRIPT_PAGE_SIZE));
-  }, [scriptTotal]);
+    setScriptPage((page) => clampPage(page, scriptTotal, scriptPageSize));
+  }, [scriptTotal, scriptPageSize]);
   useEffect(() => {
-    setReplyTemplatePage((page) => clampPage(page, replyTemplateTotal, REPLY_TEMPLATE_PAGE_SIZE));
-  }, [replyTemplateTotal]);
+    setReplyTemplatePage((page) => clampPage(page, replyTemplateTotal, replyTemplatePageSize));
+  }, [replyTemplateTotal, replyTemplatePageSize]);
 
   const unbindAdvisor = (agent: MSupportAgent, row: MAdvisorAssignment) => {
     if (!canManageSupportSeats || writePending) return;
@@ -714,7 +714,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           reason,
           commandKey: `m5:create-script:${text}:${audience}`,
         }, "话术已创建 · 待发布确认");
-        if (succeeded) setScriptPage(totalPages(scriptTotal + 1, SCRIPT_PAGE_SIZE));
+        if (succeeded) setScriptPage(totalPages(scriptTotal + 1, scriptPageSize));
         return succeeded;
       },
     });
@@ -778,7 +778,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
         }, "即时回复模板已创建 · 待发布确认");
         if (succeeded) {
           pendingReplyTemplateDraftIds.current.delete(commandKey);
-          setReplyTemplatePage(totalPages(replyTemplateTotal + 1, REPLY_TEMPLATE_PAGE_SIZE));
+          setReplyTemplatePage(totalPages(replyTemplateTotal + 1, replyTemplatePageSize));
         }
         return succeeded;
       },
@@ -814,7 +814,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       {overviewFailure && <Notice tone="warn" action={<Button size="sm" loading={overviewReading} onClick={() => void readRosterOverview()}>重试</Button>}>客服名册概要加载失败，暂时不能修改接待设置。{overviewFailure}</Notice>}
       <Notice tone="neutral">暂停接新单的客服，自动分配、人工转接和主管随机分配都选不到；邀请来的新用户仍可能分给他。同时接待上限只管自动分配，「不限」就不看名下客户数。</Notice>
       <Panel flush title="客服接待名册" sub={agentPageAvailable ? `${agentTotal} 位` : undefined}
-        explain="列出你能管的客服，每页 5 位。分组、在不在线到客服工作台的「客服与分组」看；接待资格和主管资格在账号管理里改，这里不改。">
+        explain={`列出你能管的客服，每页 ${agentPageSize} 位。分组、在不在线到客服工作台的「客服与分组」看；接待资格和主管资格在账号管理里改，这里不改。`}>
         <Table label="客服接待名册" className="m5-roster">
           <thead><tr>
             <Th>客服</Th>
@@ -825,7 +825,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
             {canManageSupportSeats && <Th sticky="end">操作</Th>}
           </tr></thead>
           <tbody>
-            {!agentPageData && !rosterFailure && (rosterBusy || hasData) ? <TableLoading columns={rosterColumns} rows={SUPPORT_AGENT_PAGE_SIZE} />
+            {!agentPageData && !rosterFailure && (rosterBusy || hasData) ? <TableLoading columns={rosterColumns} rows={agentPageSize} />
               : rosterFailure ? <TableMessage columns={rosterColumns} role="alert" title="客服名册加载失败">客服名册读不到：{rosterFailure} <Button size="sm" loading={rosterReading || agentPageLoading} onClick={() => void readAgentPage(agentPage)}>重新加载客服</Button></TableMessage>
                 : !agentPageAvailable ? <TableMessage columns={rosterColumns} role="status">客服名册暂时不可用，读到后再列出。</TableMessage>
                   : agentTotal === 0 ? <TableMessage columns={rosterColumns} role="status">还没有客服。先在平台管理员里给账号分配客服角色。</TableMessage>
@@ -867,7 +867,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                     })}
           </tbody>
         </Table>
-        {agentPageAvailable && agentTotal > 0 && <RdPager label="客服接待名册" total={agentTotal} page={clampPage(agentPage, agentTotal, SUPPORT_AGENT_PAGE_SIZE)} pageSize={SUPPORT_AGENT_PAGE_SIZE} sizes={[SUPPORT_AGENT_PAGE_SIZE]} loading={rosterBusy} onPage={page => { if (!rosterBusy && !rosterRead.current) setAgentPage(page); }} onPageSize={() => undefined} />}
+        {hasM1ReadAuthority && !rosterFailure && agentSnapshot && <RdPager label="客服接待名册" total={agentSnapshot.page.total} page={agentSnapshot.forPage} pageSize={agentSnapshot.page.pageSize} sizes={[5, 20, 50, 100]} loading={rosterBusy || !agentPageData} onPage={page => { if (!rosterBusy && !rosterRead.current) setAgentPage(page); }} onPageSize={size => { if (rosterBusy || rosterRead.current) return; setAgentPageSize(size); setAgentPage(1); }} />}
       </Panel>
     </>;
 
@@ -919,7 +919,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
               })}
         </tbody>
       </Table>
-      {templateSnapshot && scriptTotal > 0 && <RdPager label="专属客服话术" total={scriptTotal} page={clampPage(scriptPage, scriptTotal, SCRIPT_PAGE_SIZE)} pageSize={SCRIPT_PAGE_SIZE} sizes={[SCRIPT_PAGE_SIZE]} onPage={setScriptPage} onPageSize={() => undefined} />}
+      {templateSnapshot && scriptTotal > 0 && <RdPager label="专属客服话术" total={scriptTotal} page={clampPage(scriptPage, scriptTotal, scriptPageSize)} pageSize={scriptPageSize} sizes={[5, 20, 50, 100]} onPage={setScriptPage} onPageSize={size => { setScriptPageSize(size); setScriptPage(1); }} />}
     </Panel>
     </div>
     <div {...contentIds.panel("templates")} hidden={contentView !== "templates"} className="rd-tab-pane">
@@ -947,7 +947,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
               })}
         </tbody>
       </Table>
-      {templateSnapshot && replyTemplateTotal > 0 && <RdPager label="即时回复模板" total={replyTemplateTotal} page={clampPage(replyTemplatePage, replyTemplateTotal, REPLY_TEMPLATE_PAGE_SIZE)} pageSize={REPLY_TEMPLATE_PAGE_SIZE} sizes={[REPLY_TEMPLATE_PAGE_SIZE]} onPage={setReplyTemplatePage} onPageSize={() => undefined} />}
+      {templateSnapshot && replyTemplateTotal > 0 && <RdPager label="即时回复模板" total={replyTemplateTotal} page={clampPage(replyTemplatePage, replyTemplateTotal, replyTemplatePageSize)} pageSize={replyTemplatePageSize} sizes={[5, 20, 50, 100]} onPage={setReplyTemplatePage} onPageSize={size => { setReplyTemplatePageSize(size); setReplyTemplatePage(1); }} />}
     </Panel>
     </div>
   </>;

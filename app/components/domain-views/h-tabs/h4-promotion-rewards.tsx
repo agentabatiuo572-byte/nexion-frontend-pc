@@ -1,7 +1,8 @@
 "use client";
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { nexGridBrandText } from "@/lib/admin/brand-copy";
 import { useState } from 'react';
-import { promotionRead } from '@/lib/admin/promotion-client';
+import { promotionRead, PromotionApiError, promotionErrorMessage } from '@/lib/admin/promotion-client';
 import type { Catalog, Promotion, RewardAdmin, RewardAdminPage, ResolveInput } from '@/lib/admin/promotion-types';
 import { ConfirmCommand, DeviceRightsSummary, Dialog, Empty, Field, Loading, Notice, ReadError, Stats, Summary, Table, Tag, text, labelState, labelStatus, rewardText, useRead } from './h4-promotion-ui';
 import { businessReadClock, businessZone } from '@/lib/admin/business-time';
@@ -18,27 +19,51 @@ export default function PromotionRewards({ activity, can, onBack, onRefresh }: {
     onBack: () => void;
     onRefresh: () => Promise<void>;
 }) {
-    const [filter, setFilter] = useState({ orderNo: '', type: '', state: '', beneficiaryId: '' }), [query, setQuery] = useState<Record<string, string | number>>({ activityId: activity.activityId, limit: 20 }), [previous, setPrevious] = useState<Array<Record<string, string | number>>>([]), [selected, setSelected] = useState<string | null>(null);
-    const list = useRead(() => promotionRead<RewardAdminPage>('/promotion-rewards', query), [JSON.stringify(query)]), impact = activity.impact;
+    const [filter, setFilter] = useState({ orderNo: '', type: '', state: '', beneficiaryId: '' });
+    const [selected, setSelected] = useState<string | null>(null);
+    type RewardQuery = Record<string, string | number>;
+    const [requested, setRequested] = useState<RewardQuery[]>([{ activityId: activity.activityId, limit: 20 }]);
+    const rewardSize = useListSize(20, limit => setRequested(([first]) => [{ ...first, limit }]));
+    const list = useRead(async () => {
+        // total 按筛选计数，items 还受游标限制。整段退页读完才发布结果和对应的历史栈。
+        const stack = [...requested];
+        while (stack.length) {
+            const page = await promotionRead<RewardAdminPage>('/promotion-rewards', stack.at(-1)!);
+            if (page.items.length || page.total === 0) {
+                return { ...page, pageSize: rewardSize.pageSize, stack: page.total === 0 ? stack.slice(0, 1) : stack };
+            }
+            stack.pop();
+        }
+        throw new PromotionApiError(promotionErrorMessage('AUTHORITATIVE_PAGE_INVALID'));
+    }, [requested]);
+    const impact = activity.impact;
+    const stack = list.data?.stack ?? requested;
     const [refreshError, setRefreshError] = useState<unknown>(null);
-    const refreshRewards = async () => { setRefreshError(null); list.reload(); await onRefresh(); };
-    const queryRewards = (next: Record<string, string | number>) => {
-        setPrevious([]); setQuery(next); void refreshRewards().catch(setRefreshError);
+    const refreshRewards = async () => {
+        setRefreshError(null);
+        if (!list.error && stack.length < requested.length) setRequested(stack);
+        else list.reload();
+        await onRefresh();
+    };
+    const queryRewards = (next: RewardQuery) => {
+        setRequested([next]);
+        setRefreshError(null);
+        void onRefresh().catch(setRefreshError);
     };
     const closeDetail = () => { setSelected(null); void refreshRewards().catch(setRefreshError); };
 
     const rows = list.data ? [...list.data.items].sort((x, y) => PRIORITY(x.state) - PRIORITY(y.state)) : [];
     return <><Stats items={[['活动已确认发放', impact.issued, '资金或设备发放凭证'], ['活动待发 / 处理中', impact.pendingRewards, '等待原奖励处理'], ['活动需恢复或核账', impact.failedRewards + impact.unknownRewards, '失败与结果未知'], ['活动冲正 / 人工审阅', impact.reversingRewards + impact.manualReviewRewards, '保留原承诺与证据']]}/>
     <Panel title="奖励明细" icon={Gift} tone="role-2" sub={`${activity.name || activity.activityId}${list.data ? ` · 共 ${list.data.total} 项` : ''}`} explain="每一行是一笔奖励义务：从下单预留、付款后待发、发放到到账；失败、结果未知、追回和人工审阅排在这一页最前（只排这一页，不跨页）。取消、冲正需要关联且已确认的退款或批准依据，活动结束本身不构成依据。" actions={<RdButton size="sm" variant="ghost" onClick={onBack}>返回活动</RdButton>}>
-    <FilterBar onSubmit={() => queryRewards({ activityId: activity.activityId, limit: 20, ...filter })} querying={list.loading}>
+    <FilterBar onSubmit={() => queryRewards({ activityId: activity.activityId, limit: rewardSize.pageSize, ...filter })} querying={list.loading}>
         <FilterField grow><Input aria-label="订单" placeholder="订单号" value={filter.orderNo} onChange={e => setFilter({ ...filter, orderNo: e.target.value })}/></FilterField>
         <FilterField><Select aria-label="资产类型" value={filter.type} onChange={v => setFilter({ ...filter, type: v })} options={[{ value: '', label: '全部类型' }, { value: 'DEVICE', label: '设备赠礼' }, { value: 'USDT', label: 'USDT' }, { value: 'UVT', label: 'UVT' }]}/></FilterField>
         <FilterField><Input aria-label="受益账户" placeholder="受益账户" type="number" min={1} value={filter.beneficiaryId} onChange={e => setFilter({ ...filter, beneficiaryId: e.target.value })}/></FilterField>
         <FilterField><Select aria-label="发放状态" value={filter.state} onChange={v => setFilter({ ...filter, state: v })} options={[{ value: '', label: '全部状态' }, ...REWARD_STATES.map(v => ({ value: v, label: labelState(v) }))]}/></FilterField>
     </FilterBar>
     {!!refreshError && <ReadError target="活动奖励统计" error={refreshError} retry={() => { void refreshRewards().catch(setRefreshError); }}/>} {!!list.error && <ReadError target="奖励台账" error={list.error} retry={() => { void refreshRewards().catch(setRefreshError); }}/>} {!!list.error && list.data && <Notice title="保留上次读取结果" kind="warn">刷新未成功，以下奖励内容不是最新确认状态。</Notice>} {list.loading && (list.data ? <Notice title="正在刷新奖励台账">当前保留上次读取内容，请等待最新结果。</Notice> : <Loading />)}
-    {list.data && (!list.data.items.length ? <Empty title="没有符合条件的奖励">保留当前筛选，可调整条件后重新查询。</Empty> : <div className="h4-table"><RdTable label="奖励明细"><thead><tr><Th scope="col">订单 / 奖励项</Th><Th scope="col">受益人</Th><Th scope="col">原承诺</Th><Th scope="col">状态</Th><Th scope="col">发放凭证</Th><Th scope="col">操作</Th></tr></thead><tbody>{rows.map(r => <Tr key={r.obligationId} mark={['RETRYABLE_FAILED'].includes(r.state) ? 'danger' : undefined}><Td><Cell mono main={r.orderNo} sub={`购买行 ${r.orderLineId} · 第 ${r.unitSeq + 1} 组`}/></Td><Td><Cell main={labelState(r.beneficiaryRole)} sub={r.beneficiaryId}/></Td><Td>{r.reward?.type === 'DEVICE' ? rewardText(r.reward, r.disclosure.deviceName) : listAmounts(rewardText(r.reward, r.disclosure.deviceName), true)}</Td><Td><Cell main={<Tag value={r.state} field/>} sub={r.refundHold ? '售后挂起' : undefined}/></Td><Td>{r.assetReceipt ? <Cell main={r.assetReceipt.earningsEntryNo || r.assetReceipt.instanceNos.join('、') || r.assetReceipt.ledgerBizNo || '已有凭证'} sub={<ListTime value={r.assetReceipt.issuedAt}/>}/> : <span className="h4-dim">—</span>}</Td><Td data-fit=""><span className="h4-row"><RdButton size="sm" onClick={() => setSelected(r.obligationId)}>查看与处置</RdButton><RdButton size="sm" variant="ghost" onClick={() => { setFilter({ ...filter, orderNo: r.orderNo }); queryRewards({ orderNo: r.orderNo, limit: 20 }); }}>整单奖励</RdButton></span></Td></Tr>)}</tbody></RdTable></div>)}
-    {list.data && !list.loading && <div className="h4-pager"><span>共 <span className="h4-num">{list.data.total}</span> 项 · <span className="h4-num">{businessReadClock(list.data.asOf)}</span> 加载（{businessZone().label}）</span><span className="h4-row"><RdButton disabled={list.loading || !!list.error || !previous.length} onClick={() => { setQuery(previous.at(-1)!); setPrevious(previous.slice(0, -1)); }}>上一页</RdButton><RdButton disabled={list.loading || !!list.error || !list.data.hasMore} onClick={() => { setPrevious([...previous, query]); setQuery({ ...query, cursor: list.data!.nextCursor! }); }}>下一页</RdButton></span></div>}</Panel>
+    {list.data && (!list.data.items.length ? <Empty title="没有符合条件的奖励">保留当前筛选，可调整条件后重新查询。</Empty> : <div className="h4-table"><RdTable label="奖励明细"><thead><tr><Th scope="col">订单 / 奖励项</Th><Th scope="col">受益人</Th><Th scope="col">原承诺</Th><Th scope="col">状态</Th><Th scope="col">发放凭证</Th><Th scope="col">操作</Th></tr></thead><tbody>{rows.map(r => <Tr key={r.obligationId} mark={['RETRYABLE_FAILED'].includes(r.state) ? 'danger' : undefined}><Td><Cell mono main={r.orderNo} sub={`购买行 ${r.orderLineId} · 第 ${r.unitSeq + 1} 组`}/></Td><Td><Cell main={labelState(r.beneficiaryRole)} sub={r.beneficiaryId}/></Td><Td>{r.reward?.type === 'DEVICE' ? rewardText(r.reward, r.disclosure.deviceName) : listAmounts(rewardText(r.reward, r.disclosure.deviceName), true)}</Td><Td><Cell main={<Tag value={r.state} field/>} sub={r.refundHold ? '售后挂起' : undefined}/></Td><Td>{r.assetReceipt ? <Cell main={r.assetReceipt.earningsEntryNo || r.assetReceipt.instanceNos.join('、') || r.assetReceipt.ledgerBizNo || '已有凭证'} sub={<ListTime value={r.assetReceipt.issuedAt}/>}/> : <span className="h4-dim">—</span>}</Td><Td data-fit=""><span className="h4-row"><RdButton size="sm" onClick={() => setSelected(r.obligationId)}>查看与处置</RdButton><RdButton size="sm" variant="ghost" onClick={() => { setFilter({ ...filter, orderNo: r.orderNo }); queryRewards({ orderNo: r.orderNo, limit: rewardSize.pageSize }); }}>整单奖励</RdButton></span></Td></Tr>)}</tbody></RdTable></div>)}
+    {list.data && !list.error && list.data.items.length > 0 && <div className="rd-pager h4-pager"><span>共 <span className="h4-num">{list.data.total}</span> 项 · <span className="h4-num">{businessReadClock(list.data.asOf)}</span> 加载（{businessZone().label}）</span><span className="h4-row"><span className="rd-pager-size"><Select aria-label="奖励台账每页条数" value={String(list.data.pageSize)} disabled={list.loading || !!list.error} onChange={v => rewardSize.onPageSize(Number(v))} options={rewardSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))}/></span><RdButton size="sm" aria-label="奖励台账 上一页" disabled={list.loading || !!list.error || stack.length <= 1} onClick={() => setRequested(stack.slice(0, -1))}>上一页</RdButton><RdButton size="sm" aria-label="奖励台账 下一页" disabled={list.loading || !!list.error || !list.data.hasMore} onClick={() => setRequested([...stack, { ...stack.at(-1)!, cursor: list.data!.nextCursor! }])}>下一页</RdButton></span></div>}</Panel>
     {selected && <RewardDetail id={selected} can={can} onClose={closeDetail} onChanged={refreshRewards}/>}</>;
 }
 const PROBLEM = ['RETRYABLE_FAILED', 'OUTCOME_UNKNOWN', 'MANUAL_REVIEW', 'REVERSAL_PENDING'];

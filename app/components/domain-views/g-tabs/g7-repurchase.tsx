@@ -1,4 +1,5 @@
 "use client";
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY, operatorCopyText } from "@/lib/admin/operator-copy";
@@ -19,7 +20,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeepText, Notice,
-  PageHeader, Panel, RatioBar, RdPage, SegmentBar, ListBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, ListTime,
+  PageHeader, Panel, RatioBar, RdPage, SegmentBar, Select, ListBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, ListTime,
 } from "@/app/components/rd";
 import { compareEditDecimals, OperationConfirmModal, useToast } from "../design-kit";
 import {
@@ -329,14 +330,16 @@ function G7RepurchasePage() {
       return next;
     });
   }, [overview, loading, readFailed, authorities]);
+  const orderSize = useListSize(20, undefined, [20, 50]);
   const ordersGeneration = useRef(0);
   const moreInFlight = useRef(false);
   const reloadOrders = useCallback(async () => {
     const generation = ++ordersGeneration.current;
     setOrdersLoading(true);
+    setMoreError("");
     setOrdersError("");
     try {
-      const nextOrders = await fetchG7RepurchaseOrders();
+      const nextOrders = await fetchG7RepurchaseOrders("", null, orderSize.pageSize);
       if (generation !== ordersGeneration.current) return;
       setOrders(nextOrders.orders);
       setNextCursor(nextOrders.nextCursor);
@@ -346,7 +349,7 @@ function G7RepurchasePage() {
     } finally {
       if (generation === ordersGeneration.current) setOrdersLoading(false);
     }
-  }, []);
+  }, [orderSize.pageSize]);
 
   const paramApproval = {
     ...approval,
@@ -471,7 +474,7 @@ function G7RepurchasePage() {
     setMoreError("");
     const generation = ordersGeneration.current;
     try {
-      const page = await fetchG7RepurchaseOrders("", nextCursor);
+      const page = await fetchG7RepurchaseOrders("", nextCursor, orderSize.pageSize);
       if (generation !== ordersGeneration.current) return;
       setOrders((current) => {
         const seen = new Set(current.map((order) => order.orderNo));
@@ -1073,7 +1076,7 @@ function G7RepurchasePage() {
       <Panel title="锁定计划订单"
         sub={ordersLoading || ordersError ? undefined : `已显示 ${fmtCount(orders.length)} 单${hasMore ? " · 还有更早的" : ""} · 时间为${businessZone().label}`}
         explain={<>
-          <p>全部锁定计划订单，从新到旧，每次读 20 单，点「加载更多」接着读更早的。这页只能查看，不能领取、提前解锁或退款。</p>
+          <p>全部锁定计划订单，从新到旧，每次读 {orderSize.pageSize} 单，点「加载更多」接着读更早的。这页只能查看，不能领取、提前解锁或退款。</p>
           <p>每单的年奖励率、期限和预计奖励是下单时记下的，改规则不会重算。</p>
           <p>账单流水编号是「订单号-*」；不是这个写法的，在订单号下面写出来。</p>
         </>}>
@@ -1145,11 +1148,19 @@ function G7RepurchasePage() {
                 ))}
               </tbody>
             </Table>
-            {hasMore && nextCursor !== null && <div className="g7x-more">
-              {moreError && <Notice tone="warn" title="更早的锁定计划订单加载失败">{moreError}</Notice>}
-              <Button size="sm" loading={loadingMore} loadingText="正在加载…" onClick={() => void loadMore()}>加载更多</Button>
-            </div>}
           </>}
+        {!ordersError && orders.length > 0 && (
+              <div className="rd-pager">
+                <div className="rd-pager-tools g7x-load-more-tools">
+                  {moreError && <span className="g7x-load-more-error" role="alert">更早的锁定计划订单加载失败：{moreError}</span>}
+                  <span className="rd-pager-size">
+                    <Select aria-label="锁定订单每页条数" value={String(orderSize.pageSize)} disabled={ordersLoading || loadingMore} onChange={value => orderSize.onPageSize(Number(value))}
+                      options={orderSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+                  </span>
+                  {hasMore && nextCursor !== null && <Button size="sm" disabled={ordersLoading} loading={loadingMore} loadingText="正在加载…" onClick={() => void loadMore()}>{moreError ? "重试" : "加载更多"}</Button>}
+                </div>
+              </div>
+            )}
       </Panel>
     );
   }

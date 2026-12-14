@@ -1,7 +1,8 @@
 "use client";
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { useCallback,useEffect,useRef,useState } from "react";
 import { ArrowRightLeft, RefreshCw } from "lucide-react";
-import { BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, KeyValues, Notice, Panel, Segments, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
+import { BlockState, Button, Cell, Change, ConfigList, ConfigRow, Decision, Drawer, Fact, Facts, Fold, JudgmentPoints, KeyValues, Notice, Panel, Segments, Select, StatusTag, Table, Td, Th, Tr } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { adminAuthActivityAllowed,adminAuthLifecycleEpoch } from "@/lib/admin/auth-lifecycle";
@@ -25,6 +26,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   const networkQuery=network==="BEP20"?"":`?network=${network}`;
   const lifecycle=useRef(adminAuthLifecycleEpoch()).current,live=useRef(true),mutation=useRef(false);
   const statusRead=useRef(0),taskRead=useRef(0);
+  const taskSize = useListSize(20, undefined, [20, 50]);
   const [status,setStatus]=useState<ExceptionRecord|null>(null),[page,setPage]=useState<ExceptionPage>(EMPTY);
   const [statusLoading,setStatusLoading]=useState(true),[tasksLoading,setTasksLoading]=useState(true);
   const [statusError,setStatusError]=useState(""),[tasksError,setTasksError]=useState(""),[moreError,setMoreError]=useState("");
@@ -54,11 +56,11 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
     const current=()=>owns()&&at===taskRead.current;
     setTasksLoading(true);setTasksError("");setMoreError("");
     try {
-      const next=autoForwardPage(await exceptionList(`${ROOT}/tasks${networkQuery}`,undefined,request),network);
+      const next=autoForwardPage(await exceptionList(`${ROOT}/tasks${networkQuery}`,undefined,request,taskSize.pageSize),network);
       if(current())setPage(next);
     }catch(failure){if(current()){setPage(EMPTY);setTasksError(displayAdminReadError(failure));}}
     finally{if(current())setTasksLoading(false);}
-  },[scope,owns,network,networkQuery]);
+  },[scope,owns,network,networkQuery,taskSize.pageSize]);
   const refresh=useCallback(async()=>{
     setError("");
     await Promise.all([loadStatus(),loadTasks()]);
@@ -141,7 +143,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
   };
   const more=async()=>{
     const request=scope();request.assertOwner();const at=++taskRead.current;setTasksLoading(true);setMoreError("");
-    try{const next=await exceptionList(`${ROOT}/tasks${networkQuery}`,page.nextBeforeId??undefined,request);request.assertOwner();if(at===taskRead.current){const checked=autoForwardPage(next,network);setPage({...checked,records:[...page.records,...checked.records]});}}
+    try{const next=await exceptionList(`${ROOT}/tasks${networkQuery}`,page.nextBeforeId??undefined,request,taskSize.pageSize);request.assertOwner();if(at===taskRead.current){const checked=autoForwardPage(next,network);setPage({...checked,records:[...page.records,...checked.records]});}}
     catch(failure){if(owns()&&at===taskRead.current)setMoreError(displayAdminReadError(failure));}
     finally{if(owns()&&at===taskRead.current)setTasksLoading(false);}
   };
@@ -215,7 +217,7 @@ function Owned({canManage,openActionConfirm,onChanged,owner,epoch,network,onNetw
               </Tr>;})}</tbody>
             </Table>}
             {moreError&&<Notice tone="warn">{moreError}</Notice>}
-            {page.hasMore&&<Button size="sm" disabled={busy||tasksLoading} onClick={()=>void more()}>加载更早自动任务</Button>}
+            {records.length>0&&<div className="rd-pager"><div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="自动任务每页条数" value={String(taskSize.pageSize)} disabled={busy||tasksLoading} onChange={value=>taskSize.onPageSize(Number(value))} options={taskSize.sizes.map(size=>({value:String(size),label:`${size} 条/页`}))}/></span>{page.hasMore&&<Button size="sm" disabled={busy||tasksLoading} onClick={()=>void more()}>加载更早自动任务</Button>}</div></div>}
           </Fold>}
     </div>
     </div>

@@ -1,4 +1,5 @@
 "use client";
+import { usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { businessZone } from "@/lib/admin/business-time";
 
 import { useEffect, useRef, useState } from "react";
@@ -8,7 +9,7 @@ import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-mess
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { assignPlacement, checkPlacement, readPlacements, rememberPlacement, pendingPlacement, forgetPlacement, PlacementError, type PlacementIntent, type PlacementPage, type PlacementStatus } from "@/lib/admin/f3-placements-client";
 import { CircleDashed, Eye, Users } from "lucide-react";
-import { Button, Cell, Explain, Panel, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, Modal, Notice, Select, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
+import { Button, Cell, Explain, Pager, Panel, Fact, Facts, FilterBar, FilterField, Input, IrreversibleTag, Modal, Notice, Select, StatusTag, Table, TableMessage, Td, Th, Tr, ListTime } from "@/app/components/rd";
 
 const stamp = () => { const s = useAdminAuth.getState(); return adminShellSessionKey(s.session, s.authEpoch); };
 
@@ -44,13 +45,15 @@ export function F3Placements() {
   useEffect(() => { generation.current++; setData(null); selectIntent(null); keepPending(adminId === undefined ? null : pendingPlacement(adminId)?.intent ?? null); setError(""); setNotice(""); setOwner(""); setBusy(false); working.current = false; }, [identity, adminId]);
   const current = (key: string, version: number) => active.current && key === stamp() && version === generation.current;
 
-  async function load(page = 1) {
+  const [selectedSize, setSelectedSize] = useState(20);
+  const pager = usePagerSnapshot(data && { total: data.total, page: data.page, pageSize: data.pageSize }, busy, identity);
+  async function load(page = 1, pageSize = selectedSize) {
     if (!canRead || working.current || stamp() !== identity) return;
     const ownerUserId = Number(owner.trim());
     if (!/^\d+$/.test(owner.trim()) || !Number.isSafeInteger(ownerUserId) || ownerUserId <= 0) { setError("请输入有效的邀请人用户编号。"); return; }
     const key = stamp(), version = ++generation.current;
-    working.current = true; setBusy(true); setData(null); setError(""); setNotice("");
-    try { const result = await readPlacements(ownerUserId, status, page); if (current(key, version)) setData(result); }
+    working.current = true; setBusy(true); setSelectedSize(pageSize); setData(null); setError(""); setNotice("");
+    try { const result = await readPlacements(ownerUserId, status, page, undefined, pageSize); if (current(key, version)) setData(result); }
     catch (e) { if (current(key, version)) setError(displayAdminReadError(e)); }
     finally { if (current(key, version)) { working.current = false; setBusy(false); } }
   }
@@ -82,7 +85,7 @@ export function F3Placements() {
       setNotice(result.replayed ? "该成员已在这一组，不用重复分组。" : "成员分组成功。");
       selectIntent(null); forgetPlacement(adminId!); keepPending(null); setData(null);
       try {
-        const page = await readPlacements(intent.ownerUserId, status, data.page);
+        const page = await readPlacements(intent.ownerUserId, status, data.page, undefined, data.pageSize);
         if (current(key, version)) setData(page);
       } catch { if (current(key, version)) setError("分组成功，但列表刷新失败，请重新查询。"); }
     } catch (e) {
@@ -106,14 +109,13 @@ export function F3Placements() {
   const counts = data && data.total <= data.records.length && data.status === "ALL"
     ? { A: data.records.filter(r => r.leg === "A").length, B: data.records.filter(r => r.leg === "B").length, none: data.records.filter(r => !r.leg).length }
     : null;
-  const pages = data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1;
   return <Panel title="成员分组" icon={Users} tone="role-3" className="f3-members" aria-label="成员分组"
     explain={<>
       <p>查一位邀请人的直接好友，看谁在 A 组、谁在 B 组、谁还没分组；把没分组的分到一边。</p>
-      <p>分组直接写入，不走审批，也不会触发结算；分了就不能换到另一组。只列这位邀请人现在还有效的直接好友，一页 20 人。</p>
+      <p>分组直接写入，不走审批，也不会触发结算；分了就不能换到另一组。只列这位邀请人现在还有效的直接好友，默认每页 20 人，可在列表下方切换每页条数。</p>
     </>}
     actions={!canWrite ? <StatusTag tone="neutral" icon={Eye}>只读</StatusTag> : undefined}>
-    <FilterBar onSubmit={() => void load()} querying={busy} sort={<span className="rd-filter-result">一页 20 人，按成员编号排</span>}
+    <FilterBar onSubmit={() => void load()} querying={busy} sort={<span className="rd-filter-result">每页 {selectedSize} 人，按成员编号排</span>}
       action={<Button type="submit" variant="primary" disabledReason={pending ? "有一条分组结果未知，先读取当前分组核对" : undefined} loading={busy} disabled={busy || !!pending}>查询成员</Button>}>
       <FilterField>
         <Input inputMode="numeric" value={owner} disabled={busy || !!pending} placeholder="邀请人用户编号" aria-label="邀请人用户编号" size={16}
@@ -152,12 +154,9 @@ export function F3Placements() {
           {data.records.length === 0 && <TableMessage columns={6}>没有符合条件的成员。</TableMessage>}
         </tbody>
       </Table>
-      {data.total > data.pageSize && <div className="f3-members-pager">
-        <Button size="sm" disabled={busy || data.page <= 1} onClick={() => void load(data.page - 1)}>上一页</Button>
-        <span>第 {data.page} 页，共 {pages} 页</span>
-        <Button size="sm" disabled={busy || data.page * data.pageSize >= data.total} onClick={() => void load(data.page + 1)}>下一页</Button>
-      </div>}
     </>}
+    {pager && <Pager label="直接好友的分组" {...pager} sizes={[20, 50, 100]} loading={busy}
+        onPage={next => void load(next)} onPageSize={size => void load(1, size)} />}
     {selected && <Modal title={`把成员分到 ${selected.leg} 组`} icon={Users} tone="danger" sub={<IrreversibleTag>归了就不能换</IrreversibleTag>} busy={busy}
       onClose={() => { if (!working.current) selectIntent(null); }}
       footer={<><Button disabled={busy} onClick={() => selectIntent(null)}>取消</Button><Button variant="danger" loading={busy} loadingText="提交中…" disabled={busy || !canWrite || !!pending} onClick={() => void submit()}>确认分组</Button></>}>

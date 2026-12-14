@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import {
   BarList, BlockState, Button, Cell, ChartReadout, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListBand, ListTime, Modal,
-  Notice, NumberInput, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type ListBandItem,
+  Notice, NumberInput, PageHeader, Pager, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type ListBandItem,
 } from "@/app/components/rd";
 import type { JCtx } from "./types";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
@@ -443,7 +443,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       </>}
       meta={<span className="rd-toolbar">
         {readAt && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开页面、切换时间范围、翻页和点「刷新」时加载，不自动刷新。" /></span>}
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading} onClick={reload}>刷新</Button>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading} disabled={accountLoading} onClick={reload}>刷新</Button>
       </span>}
       readOnly={!canExport && !canConfigure ? `你只能查看；修改需要「${permName("emergency_j3_alert_config")}」或「${permName("emergency_j3_export")}」权限`
         : canExport && exportDisabledReason === exportEmptyReason ? exportEmptyReason : undefined}
@@ -618,7 +618,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     {savedNotice}
     {reportNotice}
     {fallbackNotice}
-    <J3Board data={data} ctx={ctx} accountLoading={accountLoading} setAccountLoading={setAccountLoading} accountsRef={accountsRef}
+    <J3Board data={data} ctx={ctx} accountLoading={accountLoading || ctx.contentLoading} setAccountLoading={setAccountLoading} accountsRef={accountsRef}
       canViewK1={canViewK1} canFreezeC2={canFreezeC2} reach={reach} />
     {modal}
   </div>;
@@ -641,6 +641,8 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
   const d = TAMPER_TREND[win];
   const totalPath = TAMPER_PATHS.reduce((s, p) => s + p.ct, 0);
   const total7d = TAMPER_TREND["7d"].pts.reduce((s, p) => s + p, 0);
+  const [pageFailure, setPageFailure] = useState<{ source: TamperOverview; page: number; size: number; detail: string } | null>(null);
+  const accountFailure = pageFailure?.source === data ? pageFailure : null;
   const accountPager = data.accountPage;
   const accountTotal = accountPager.total === null ? null : Number(data.stats.highFrequencyAccounts ?? accountPager.total);
   const alertUnavailable = data.alertConfig.threshold === null ? j3ErrorText(new Error(data.alertConfig.unknownReason)) : undefined;
@@ -655,13 +657,14 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
   };
   const deltaPrevPct = statNumber("deltaPrevPct");
   const alertThreshold = data.alertConfig.effectiveThreshold;
-  const loadAccountPage = (nextPage: number) => {
+  const loadAccountPage = (nextPage: number, size = accountPager.pageSize) => {
     if (accountLoading || accountPager.pages === null) return;
     const targetPage = Math.max(1, Math.min(nextPage, Math.max(1, accountPager.pages)));
-    if (targetPage === accountPager.page) return;
+    if (targetPage === accountPager.page && size === accountPager.pageSize) return;
     setAccountLoading(true);
-    ctx.actions.loadJ3TamperPage(win, targetPage, accountPager.pageSize)
-      .catch((error) => ctx.toast(`告警账户加载失败 · ${j3ErrorText(error)}`, "error"))
+    ctx.actions.loadJ3TamperPage(win, targetPage, size)
+      .then(() => setPageFailure(null))
+      .catch(error => setPageFailure({ source: data, page: targetPage, size, detail: j3ErrorText(error) }))
       .finally(() => setAccountLoading(false));
   };
   const loadWindow = (nextWindow: J3Window) => {
@@ -810,6 +813,8 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
           <p>{W}内被拦次数达到门槛的账户，按次数从多到少排。本页不冻结账户，处理请去账户操作或多账户排查。</p>
           <p>风险评分：这个范围里的拦截事件有没有计入风险评分，写的是这些事件加了多少分（分数到上限时可能是 0），不是账户现在的总分。风险提醒：有没有送进「风险提醒」页的最近风险信号，在那里显示为「篡改风险」。</p>
         </>}>
+        {accountFailure ? <BlockState state="error" title="告警账户加载失败" detail={accountFailure.detail}
+          retrying={accountLoading} onRetry={() => loadAccountPage(accountFailure.page, accountFailure.size)} /> : <>
         {TAMPER_ACCTS.length > 0 && (
           <p className="j3-feed">
             本页 {TAMPER_ACCTS.length} 个账户：风险评分已计入 <b>{fedCount}</b> 个，风险提醒已送到 <b>{b5Count}</b> 个
@@ -835,14 +840,10 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
               ))}
           </tbody>
         </Table>
-        {TAMPER_ACCTS.length > 0 && (
-          <div className="rd-pager j3-pager">
-            <span className="rd-pager-range">第 {accountPager.page} / {accountPager.pages} 页 · 共 {num(accountPager.total)} 个账户</span>
-            <div className="rd-pager-tools">
-              <Button size="sm" aria-label="告警账户 上一页" disabled={accountLoading || !accountPager.hasPrev} onClick={() => loadAccountPage(accountPager.page - 1)}>上一页</Button>
-              <Button size="sm" aria-label="告警账户 下一页" disabled={accountLoading || !accountPager.hasNext} onClick={() => loadAccountPage(accountPager.page + 1)}>下一页</Button>
-            </div>
-          </div>
+        </>}
+        {!accountFailure && TAMPER_ACCTS.length > 0 && accountPager.total !== null && (
+          <Pager label="告警账户" total={accountPager.total} page={accountPager.page} pageSize={accountPager.pageSize} sizes={[5, 20, 50]} loading={accountLoading}
+            onPage={(next) => loadAccountPage(next)} onPageSize={(size) => loadAccountPage(1, size)} />
         )}
       </Panel>
     </div>

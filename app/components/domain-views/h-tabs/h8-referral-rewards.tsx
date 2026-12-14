@@ -8,6 +8,7 @@
  * 两笔分开结：结算记录每行标这一次发了哪几笔。首购解冻开关在 K1 改，这页只读。
  * 手动的两种结算都只提交审批，另一位超级管理员批准后才发，不受到账时效限制。结果未知保存完整原请求和确认事实，恢复不依赖概览。
  */
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import { useFReconfirmations } from "@/lib/admin/f-reconfirmation";
 import { fetchA2Overview } from "@/lib/admin/a2-client";
@@ -26,7 +27,7 @@ import Link from "next/link";
 import { ArrowLeftRight, Check, CircleAlert, Clock3, Gift, Hourglass, ListChecks, Lock, LockOpen, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users, RefreshCw } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
-  IrreversibleTag, KeepText, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
+  IrreversibleTag, KeepText, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
   ListTime,
   type StateTone,
 } from "@/app/components/rd";
@@ -318,14 +319,16 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
   const readAt = useMemo(() => (data ? Date.now() : 0), [data]);
   currentRead.current = { data, ready: readReady && !loading };
 
+  const rewardSize = useListSize(20);
   const load = useCallback(async (cursor = "", append = false, keepSaved = false) => {
+    if (append && !currentRead.current.ready) return false;
     const request = ++loadGeneration.current;
     if (append) setLoadingMore(true);
     else { currentRead.current.ready = false; setLoading(true); setReadReady(false); }
     try {
       const actor = useAdminAuth.getState().session;
       const [next, queue] = await Promise.all([
-        fetchH8ReferralRewards(cursor),
+        fetchH8ReferralRewards(cursor, rewardSize.pageSize),
         !append && actor?.authorities.includes("platform_a2_read")
           ? fetchA2Overview({}, true).then(value => ({ value }), error => ({ error: displayAdminReadError(error) })) : null,
       ]);
@@ -373,7 +376,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
         setLoadingMore(false);
       }
     }
-  }, [readTargetEligibility]);
+  }, [readTargetEligibility, rewardSize.pageSize]);
 
   useEffect(() => {
     void load();
@@ -1411,9 +1414,15 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           </tbody>
         </Table>
         {error && <div className="h8-more-error"><Notice tone="danger" title="更早的记录没读到">已读到的记录还在，列表还不完整。<Explain label="失败原因" content={error} /></Notice></div>}
-        {(data.settlementHasMore || auditHref || eventsHref || ledgerHref) && (
-          <div className="h8-records-foot">
-            {data.settlementHasMore && <Button size="sm" loading={loadingMore} loadingText="正在加载…" onClick={() => void load(data.settlementNextCursor, true)}>{error ? "重试读取更早记录" : "读取更早记录"}</Button>}
+        {(data.recentSettlements.length > 0 || auditHref || eventsHref || ledgerHref) && (
+          <div className="rd-pager h8-records-foot">
+            {data.recentSettlements.length > 0 && (
+              <span className="rd-pager-size">
+                <Select aria-label="邀请奖励结算每页条数" value={String(rewardSize.pageSize)} disabled={loading || loadingMore} onChange={value => rewardSize.onPageSize(Number(value))}
+                  options={rewardSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+              </span>
+            )}
+            {data.settlementHasMore && <Button size="sm" disabled={loading || !readReady} loading={loadingMore} loadingText="正在加载…" onClick={() => void load(data.settlementNextCursor, true)}>{error ? "重试读取更早记录" : "读取更早记录"}</Button>}
             {(auditHref || eventsHref || ledgerHref) && <div className="rd-links" aria-label="相关页面">
               <span>相关页面</span>
               {auditHref && <Link className="rd-link" href="/platform/audit" prefetch={false}>操作记录与审批</Link>}

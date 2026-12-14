@@ -1,5 +1,6 @@
 "use client";
 
+import { useListSize, usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { customerPhoneDisplay, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { permName } from "@/lib/admin/rbac-labels";
@@ -10,7 +11,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
 import { Bell, BellOff, BellRing, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
-import { ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
@@ -235,17 +236,18 @@ function SupportMessage({message,previous,customerId,customerAvatarRef,customerN
 
 function SupportContactPicker({onClose,onSelect}:{onClose:()=>void;onSelect:(id:string)=>void}) {
   const adminId=useAdminAuth(s=>s.session?.adminId),epoch=useAdminAuth(s=>s.authEpoch);
+  const customerSize = useListSize(10, () => setPage(1));
   const [keyword,setKeyword]=useState(""),[page,setPage]=useState(1),[retry,setRetry]=useState(0);
-  const search=keyword.trim(),requestKey=JSON.stringify([adminId,epoch,page,search]);
+  const search=keyword.trim(),requestKey=JSON.stringify([adminId,epoch,page,customerSize.pageSize,search]);
   const [response,setResponse]=useState<{key:string;data:Awaited<ReturnType<typeof supportClient.customers>>|null;error:string}|null>(null);
   const rows=response?.key===requestKey?response.data:null,error=response?.key===requestKey?response.error:"";
   useEffect(()=>{
     const controller=new AbortController();
     setResponse(null);
-    const load=()=>supportClient.customers({mode:"PERSONAL",pageNum:page,pageSize:10,filter:"ALL",keyword:search,signal:controller.signal})
+    const load=()=>supportClient.customers({mode:"PERSONAL",pageNum:page,pageSize:customerSize.pageSize,filter:"ALL",keyword:search,signal:controller.signal})
       .then(data=>{
         if(controller.signal.aborted)return;
-        const lastPage=Math.max(1,Math.ceil(data.total/10));
+        const lastPage=Math.max(1,Math.ceil(data.total/customerSize.pageSize));
         if(page>lastPage){setPage(lastPage);return;}
         setResponse({key:requestKey,data,error:""});
       })
@@ -254,24 +256,20 @@ function SupportContactPicker({onClose,onSelect}:{onClose:()=>void;onSelect:(id:
     if(!search)void load();
     return()=>{controller.abort();clearTimeout(timer);};
   },[search,page,retry,epoch,adminId,requestKey]);
-  const pages=Math.max(1,Math.ceil((rows?.total??0)/10));
+  const contactPager = usePagerSnapshot(rows && { total: rows.total, page, pageSize: customerSize.pageSize }, !rows && !error, epoch);
   return <Modal title="主动联系本人客户" icon="users" onClose={onClose}>
     <div className="m3s-picker">
       <Field label="搜索客户" explain="只能选你名下的客户，选中后只打开对话、不发消息；不再维护的客户在原会话里照常回复。">{control=><Input {...control} data-search aria-label="搜索客户" placeholder="昵称、手机号或用户编码" maxLength={200} value={keyword} onChange={e=>{setKeyword(e.target.value);setPage(1);}}/>}</Field>
       {error?<Notice tone="danger" action={<Button size="sm" onClick={()=>setRetry(n=>n+1)}>重试客户列表</Button>}>{error}</Notice>:!rows?<BlockState state="loading" title="正在加载客户…"/>:<>
-        <p className="m3s-aux" role="status">共 {rows.total} 位客户 · 每页 10 条</p>
+        <p className="m3s-aux" role="status">共 {rows.total} 位客户 · 每页 {customerSize.pageSize} 条</p>
         {!rows.records.length?<BlockState state="empty" title="暂无匹配的客户。"/>:<ul className="m3s-picker-list" aria-label="可联系客户">
           {rows.records.map(c=><li key={c.customerId}><button type="button" disabled={c.agentAdminId!==adminId||!c.maintenanceEnabled} onClick={()=>onSelect(c.customerId)}>
             <span><strong>{c.displayName||c.customerNo||c.customerId}</strong><small>用户编码：U{c.customerId.padStart(8,"0")}</small></span>
             <span className="m3s-aux">{!c.maintenanceEnabled?"不再维护":c.agentAdminId!==adminId?"已归其他专属客服":"选择"}</span>
           </button></li>)}
         </ul>}
-        <nav className="m3s-picker-pager" aria-label="客户分页">
-          <Button size="sm" disabled={page<=1} onClick={()=>setPage(n=>n-1)}>上一页</Button>
-          <span className="m3s-aux">第 {page} / {pages} 页</span>
-          <Button size="sm" disabled={page>=pages} onClick={()=>setPage(n=>n+1)}>下一页</Button>
-        </nav>
       </>}
+      {contactPager && <Pager label="主动联系本人客户" {...contactPager} loading={!rows} sizes={customerSize.sizes} onPage={setPage} onPageSize={customerSize.onPageSize} />}
     </div>
   </Modal>;
 }
@@ -279,7 +277,6 @@ function SupportContactPicker({onClose,onSelect}:{onClose:()=>void;onSelect:(id:
 type ListTab = "holding" | "pending" | "unassigned" | "open" | "all" | "archived";
 const LIST_TABS: Array<[ListTab, string]> = [["holding", "我接待中"], ["pending", "待回复"], ["unassigned", "待分配"], ["open", "进行中"], ["all", "全部"], ["archived", "归档"]];
 const TAB_ORDER: ListTab[] = ["pending", "unassigned", "holding", "open", "all", "archived"];
-const LIST_CHUNK = 30;
 // 列表状态的解释（DP-35）：这是什么意思、下一步谁来做。
 const STATE_HELP: Record<string, string> = {
   late: "客户等待超过了超时策略的时长。回复后清除。",
@@ -346,7 +343,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
   const followSelection = useRef(false);
   const [screen, setScreen] = useState<"list" | "chat" | "profile">("list");
   const [query, setQuery] = useState("");
-  const [listTab, setListTab] = useState<ListTab>(() => { const tab = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab"); return LIST_TABS.some(([value]) => value === tab) ? tab as ListTab : "pending"; }), [listLimit, setListLimit] = useState(LIST_CHUNK), [archiveIds, setArchiveIds] = useState<Set<string>>(new Set());
+  const inboxSize = useListSize(30, size => setListLimit(size), [20, 30, 50, 100]);
+  const [listTab, setListTab] = useState<ListTab>(() => { const tab = typeof window === "undefined" ? null : new URLSearchParams(window.location.search).get("tab"); return LIST_TABS.some(([value]) => value === tab) ? tab as ListTab : "pending"; }), [listLimit, setListLimit] = useState(inboxSize.pageSize), [archiveIds, setArchiveIds] = useState<Set<string>>(new Set());
   const [contentChoice, setContentChoice] = useState<SelectedSupportContent | null>(null);
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const refocusComposer = useRef(false);
@@ -1156,7 +1154,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       else sessionStorage.removeItem(replyTargetsKey);
     } catch { setSendError("回复范围无法保存在浏览器里，请在本页核对后操作。"); }
   }, [replyTargetsKey, metaTarget, selectedClosedIds, includeCurrentReply, intent]);
-  useEffect(()=>{setListLimit(LIST_CHUNK);setArchiveIds(new Set());},[query,listTab,authEpoch]);
+  useEffect(()=>{setListLimit(inboxSize.pageSize);setArchiveIds(new Set());},[query,listTab,authEpoch,inboxSize.pageSize]);
   useEffect(() => {
     if (!adminId) return;
     try {
@@ -2479,7 +2477,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
         {sharedWriteItems.length > 0 && <div ref={sharedPanelRef} className="m3s-pending"><RecoveryPanel label={sharedWriteHasFailure ? "会话操作" : "结果未知的会话操作"} title={sharedWriteHasFailure ? `${sharedWriteItems.length} 项会话操作` : `${sharedWriteItems.length} 项操作结果未知`} explainLabel="这些记录怎么处理"
             explain="重试被拒绝不等于原操作没生效，先核实原操作的结果再解除。" note={sharedWriteLocks ? "处理完这些记录前，相关会话暂停发消息、标记已解决、归档和改客户标签备注。" : undefined} items={sharedWriteItems} /></div>}
         {recoveryNotice && <div className="m3s-pending"><Notice tone={recoveryNotice.tone} actionBelow action={<Button size="sm" onClick={() => setRecoveryNotice(null)}>知道了</Button>}>{recoveryNotice.text}</Notice></div>}
-        <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + LIST_CHUNK); }}>
+        <div ref={rowsRef} className="m3s-rows" onScroll={event => { const el = event.currentTarget; if (listLimit < filtered.length && el.scrollTop + el.clientHeight >= el.scrollHeight - 80) setListLimit(n => n + inboxSize.pageSize); }}>
           {!conversationsAvailable && <div className="m3s-empty"><p>{readDenied ? "看不到会话。" : ctx.contentLoading || convRetrying ? "正在加载会话…" : "读不到会话。"}</p></div>}
           {/* 一行写完：名字长就在名字里省略，悬停看 title、键盘聚焦「看全部」看气泡（ST-04）；名字是客户填的，标 data-user-content。 */}
           {openElsewhere && <p className="m3s-row-note" title={`打开的${title}不符合当前筛选`}>打开的<span className="m3s-row-note-name" data-user-content="">{title}</span>不符合当前筛选<FocusFullText text={`打开的${title}不符合当前筛选`} clipped={button => button.parentElement?.querySelector(".m3s-row-note-name")}><button type="button" className="rd-link rd-link-button" onClick={() => { setQuery(""); changeTab(selected?.archived ? "archived" : "all"); }}>{selected?.archived ? "看归档" : "看全部"}</button></FocusFullText></p>}
@@ -2521,7 +2519,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             </div>;
           })}
         </div>
-        {(query.trim() || listLimit < filtered.length) && <div className="m3s-inbox-foot"><span>{query.trim() && countsRead ? `搜到 ${filtered.length} 位` : ""}</span>{listLimit < filtered.length && <Button size="sm" variant="ghost" onClick={() => setListLimit(n => n + LIST_CHUNK)}>加载更多</Button>}</div>}
+        {conversationsAvailable && (filtered.length > 0 || query.trim()) && <div className="rd-pager m3s-inbox-foot">{query.trim() && countsRead && <span>搜到 {filtered.length} 位</span>}{filtered.length > 0 && <div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="会话收件箱每页条数" value={String(inboxSize.pageSize)} onChange={value => inboxSize.onPageSize(Number(value))} options={inboxSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span>{listLimit < filtered.length && <Button size="sm" onClick={() => setListLimit(n => n + inboxSize.pageSize)}>加载更多</Button>}</div>}</div>}
       </div>
 
       <div ref={chatColumnRef} className="m3s-chat">

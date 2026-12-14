@@ -31,11 +31,11 @@ function readJ3LocationState(): { window: J3Window; page: number; pageSize: numb
   const rawWindow = params.get("window");
   const selectedWindow: J3Window = rawWindow === "7d" || rawWindow === "30d" ? rawWindow : "24h";
   const parsedPage = Number(params.get("accountPage"));
-  const parsedPageSize = Number(params.get("accountPageSize"));
+  const parsedPageSize = params.getAll("accountPageSize");
   return {
     window: selectedWindow,
     page: Number.isInteger(parsedPage) && parsedPage > 0 ? parsedPage : 1,
-    pageSize: Number.isInteger(parsedPageSize) && parsedPageSize >= 1 && parsedPageSize <= 100 ? parsedPageSize : 5,
+    pageSize: parsedPageSize.length === 1 && ["5", "20", "50"].includes(parsedPageSize[0]) ? Number(parsedPageSize[0]) : 5,
   };
 }
 
@@ -44,7 +44,8 @@ function persistJ3LocationState(windowKey: J3Window, page: number, pageSize: num
   const url = new URL(window.location.href);
   url.searchParams.set("window", windowKey);
   url.searchParams.set("accountPage", String(page));
-  url.searchParams.set("accountPageSize", String(pageSize));
+  if (pageSize === 5) url.searchParams.delete("accountPageSize");
+  else url.searchParams.set("accountPageSize", String(pageSize));
   window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
 }
 

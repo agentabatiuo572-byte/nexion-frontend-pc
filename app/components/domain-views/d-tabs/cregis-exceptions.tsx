@@ -24,6 +24,7 @@ import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdv
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { amountDisplay } from "@/lib/format";
 
+const caseSizes = (kind: CaseKind) => kind === "refund" ? [20, 50] : [20, 50, 100];
 const EMPTY: ExceptionPage = { records: [], hasMore: false, nextBeforeId: null };
 const ACTION: Record<string, string> = { REVERSE: "核实重组并冲正", RESTORE: "原入金恢复后还原账务", RELEASE_HOLD: "解除本事件误报冻结", COLLECT_DEBT: "追偿本事件欠款", UNFREEZE: "检查并解除本事件账户冻结" };
 const label = (value: unknown) => value == null || value === "" ? "—" : String(value);
@@ -123,18 +124,18 @@ type ExceptionReads = Record<CaseKind, ExceptionPage> & { fee: ExceptionRecord |
 type ReadSection = keyof ExceptionReads;
 const EMPTY_READS: ExceptionReads = { fee: null, feeCases: [], refund: EMPTY, claim: EMPTY, incident: EMPTY, reorg: EMPTY };
 
-const sectionReaders: { [K in ReadSection]: (scope: ExceptionRequestScope) => Promise<ExceptionReads[K]> } = {
+const sectionReaders: { [K in ReadSection]: (scope: ExceptionRequestScope, limit?: number) => Promise<ExceptionReads[K]> } = {
   fee: readRefundFeePolicy,
   feeCases: readRefundFeeCases,
-  refund: scope => exceptionList(CASE_PATH.refund, undefined, scope),
-  claim: scope => exceptionList(CASE_PATH.claim, undefined, scope),
-  incident: scope => exceptionList(CASE_PATH.incident, undefined, scope),
-  reorg: scope => exceptionList(CASE_PATH.reorg, undefined, scope),
+  refund: (scope, limit) => exceptionList(CASE_PATH.refund, undefined, scope, limit),
+  claim: (scope, limit) => exceptionList(CASE_PATH.claim, undefined, scope, limit),
+  incident: (scope, limit) => exceptionList(CASE_PATH.incident, undefined, scope, limit),
+  reorg: (scope, limit) => exceptionList(CASE_PATH.reorg, undefined, scope, limit),
 };
 
-async function readSection<K extends ReadSection>(section: K, scope: ExceptionRequestScope): Promise<{ value: ExceptionReads[K]; error?: string }> {
+async function readSection<K extends ReadSection>(section: K, scope: ExceptionRequestScope, limit?: number): Promise<{ value: ExceptionReads[K]; error?: string }> {
   try {
-    return { value: await sectionReaders[section](scope) };
+    return { value: await sectionReaders[section](scope, limit) };
   } catch (failure) {
     return { value: EMPTY_READS[section], error: displayAdminReadError(failure) };
   }
@@ -203,6 +204,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     if (!loading && !errors.refund) onReadRefundCases(refunds.records);
   }, [errors.refund, loading, onReadRefundCases, refunds.records]);
   const [busy, setBusy] = useState(false);
+  const [loadingMoreKind, setLoadingMoreKind] = useState<CaseKind | null>(null);
   const [opened, setOpened] = useState<{ kind: CaseKind; id: string } | null>(null);
   /** 四张处置表各自「加载更早」失败的原因，留在各自按钮旁，再点就是重试（ST-10，同入金复核工单）。 */
   const [moreErrors, setMoreErrors] = useState<Partial<Record<CaseKind, string>>>({});
@@ -225,14 +227,15 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   const ownsRead = useCallback((epoch: number) =>
     epoch === refreshEpoch.current && owns() && adminAuthLifecycleEpoch() === lifecycleEpoch, [owns, lifecycleEpoch]);
 
+  const limits = useRef<Record<CaseKind, number>>({ claim: 20, refund: 20, incident: 20, reorg: 20 });
   const refresh = useCallback(async () => {
     const scope = scopeFor(); scope.assertOwner();
     const epoch = ++refreshEpoch.current;
     refreshing.current = true;
     setLoading(true); setError(""); setMoreErrors({});
     const [p, pc, rf, cl, ri, rc] = await Promise.all([
-      readSection("fee", scope), readSection("feeCases", scope), readSection("refund", scope),
-      readSection("claim", scope), readSection("incident", scope), readSection("reorg", scope),
+      readSection("fee", scope), readSection("feeCases", scope), readSection("refund", scope, limits.current.refund),
+      readSection("claim", scope, limits.current.claim), readSection("incident", scope, limits.current.incident), readSection("reorg", scope, limits.current.reorg),
     ]);
     if (!ownsRead(epoch)) return;
     feeReadable.current = p.value !== null;
@@ -244,13 +247,19 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
   }, [scopeFor, ownsRead]);
   useEffect(() => { live.current = true; void refresh(); return () => { live.current = false; refreshEpoch.current++; }; }, [refresh]);
 
-  const retrySection = async (section: ReadSection) => {
+  const retrySection = async (section: ReadSection, size?: number) => {
     if (refreshing.current || activeRetries.current.has(section) || !owns()) return;
     const epoch = refreshEpoch.current;
     activeRetries.current.add(section);
     setRetrying(new Set(activeRetries.current));
     try {
-      const result = await readSection(section, scopeFor());
+      const kind = section === "fee" || section === "feeCases" ? null : section;
+      if (kind && size !== undefined) {
+        if (!caseSizes(kind).includes(size)) return;
+        limits.current[kind] = size;
+        setMoreErrors(previous => ({ ...previous, [kind]: "" }));
+      }
+      const result = await readSection(section, scopeFor(), kind ? limits.current[kind] : undefined);
       if (!ownsRead(epoch)) return;
       setData(previous => ({ ...previous, [section]: result.value }));
       setErrors(previous => ({ ...previous, [section]: result.error }));
@@ -325,11 +334,13 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       }
     },
   }); };
+  const rereadingCase = (kind: CaseKind) => loading || retrying.has(kind);
   const pageMore = async (kind: CaseKind, page: ExceptionPage) => {
+    if (busy || rereadingCase(kind) || activeRetries.current.has(kind)) return;
     const scope = scopeFor(); scope.assertOwner();
-    setBusy(true); setMoreErrors(previous => ({ ...previous, [kind]: "" }));
+    setBusy(true); setLoadingMoreKind(kind); setMoreErrors(previous => ({ ...previous, [kind]: "" }));
     try {
-      const next = await exceptionList(CASE_PATH[kind], page.nextBeforeId ?? undefined, scope);
+      const next = await exceptionList(CASE_PATH[kind], page.nextBeforeId ?? undefined, scope, limits.current[kind]);
       scope.assertOwner();
       setData(previous => ({ ...previous, [kind]: { ...next, records: [...page.records, ...next.records] } }));
     }
@@ -341,7 +352,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
         setErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) }));
       } else setMoreErrors(previous => ({ ...previous, [kind]: displayAdminReadError(failure) }));
     }
-    finally { if (owns()) setBusy(false); }
+    finally { if (owns()) { setBusy(false); setLoadingMoreKind(null); } }
   };
   const feeCasesPath = "/refunds/fee-policy/cases";
   const openFeeForm = (base: ExceptionRecord, review?: { before: FeeFormValues; draft: FeeFormValues }) => {
@@ -499,7 +510,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const inProgress = kind === "refund" ? page.records.filter(row => ["APPROVED", "SUBMITTING", "SENT"].includes(stateOf(row))).length - held : 0;
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
-    const rereading = loading || retrying.has(kind);
+    const rereading = rereadingCase(kind);
     return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-other" alert={waiting > 0 || held > 0 || !!failure} defaultOpen={held > 0} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "0 条" : caseSummary(page, waiting, held, inProgress)}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
@@ -514,9 +525,15 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
           <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setOpened({ kind, id: String(row.id) })}>打开</Button></Td>
         </Tr>; })}</tbody>
       </Table>}
-      {page.hasMore && <div className="d1-load-more">
-        <Button size="sm" disabled={busy || loading} onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>
-        {moreErrors[kind] && <span className="d1-load-more-error" role="alert">更早的{CASE_TITLE[kind]}加载失败：{moreErrors[kind]}</span>}
+      {!failure && page.records.length > 0 && <div className="rd-pager d1-load-more">
+        <div className="rd-pager-tools">
+          {moreErrors[kind] && <span className="d1-load-more-error" role="alert">更早的{CASE_TITLE[kind]}加载失败：{moreErrors[kind]}</span>}
+          <span className="rd-pager-size">
+            <Select aria-label={`${CASE_TITLE[kind]}每页条数`} value={String(limits.current[kind])} disabled={busy || rereading} onChange={value => void retrySection(kind, Number(value))}
+              options={caseSizes(kind).map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+          </span>
+          {page.hasMore && <Button size="sm" disabled={busy || rereading} loading={loadingMoreKind === kind} loadingText="正在加载…" onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>}
+        </div>
       </div>}
     </Fold>;
   };

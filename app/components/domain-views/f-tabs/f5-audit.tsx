@@ -5,6 +5,7 @@
  * 奖励流水（筛选、勾选补发、点行看详情）、等价格、异常样本、暂停名单、处置历史。
  * 读取、筛选、翻批、导出和七个处置都调用 F 域外壳原有的函数，请求和改版前一样；这里只管排版和文字。
  */
+import { useListSize } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import type { BusinessFormValue } from "../design-kit";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -80,13 +81,17 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
   const [selected, setSelected] = useState<string[]>([]);
   // 已应用条件独立于正在编辑的草稿，并在翻批时保持不变。
   const [applied, setApplied] = useState<F5CommissionQuery>({});
+  const rewardSize = useListSize(20, size => {
+    setSelected([]);
+    load({ ...applied, cursor: undefined, limit: String(size) });
+  });
   const includeRobots = applied.includeRobots === true;
   const [tab, setActiveTab] = useState<F5Tab>("records");
   const setTab = (next: F5Tab) => {
     setActiveTab(next);
     replaceTeamFilterParams({ tab: next === "records" ? undefined : next });
     if (next === "records" && applied.includeRobots && !ctx.f5AppliedQuery?.includeRobots) {
-      void ctx.refreshF5({ ...applied, cursor: undefined, limit: "20" });
+      void ctx.refreshF5({ ...applied, cursor: undefined, limit: String(rewardSize.pageSize) });
     }
   };
   useEffect(() => {
@@ -192,7 +197,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     cohort: cohort.trim() || undefined,
     status: status || undefined,
     includeRobots: applied.includeRobots ? true : undefined,
-    limit: "20",
+    limit: String(rewardSize.pageSize),
   });
   const load = (next: F5CommissionQuery) => {
     if (f5QueryKey(next) !== f5QueryKey(applied)) setOpenId(null);
@@ -210,7 +215,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
   /** 含机器人是范围控件（ST-16）：勾选立即生效，不把未提交的草稿带上。 */
   const toggleIncludeRobots = (next: boolean) => {
     setSelected([]);
-    load({ ...applied, includeRobots: next ? true : undefined, cursor: undefined, limit: "20" });
+    load({ ...applied, includeRobots: next ? true : undefined, cursor: undefined, limit: String(rewardSize.pageSize) });
   };
 
   const applyKindFilter = (selectedKind: string) => {
@@ -218,7 +223,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     setKind(nextKind);
     setSelected([]);
     setTab("records");
-    load({ ...applied, kind: nextKind || undefined, cursor: undefined, limit: "20" });
+    load({ ...applied, kind: nextKind || undefined, cursor: undefined, limit: String(rewardSize.pageSize) });
   };
 
   /** 页级提示「看待追回」：查看全范围待追回，切到流水页签并滚到表格。 */
@@ -229,7 +234,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       setKind(""); setCurrency(""); setUserId(""); setCohort("");
       setUserQueryError(false);
       setSelected([]);
-      load({ status: "recovery_pending", limit: "20" });
+      load({ status: "recovery_pending", limit: String(rewardSize.pageSize) });
     }
     requestAnimationFrame(() => document.getElementById("f5-records")?.scrollIntoView({ block: "start", behavior: "smooth" }));
   };
@@ -238,7 +243,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     setStatus(nextStatus);
     setSelected([]);
     setTab("records");
-    load({ ...applied, status: nextStatus || undefined, cursor: undefined, limit: "20" });
+    load({ ...applied, status: nextStatus || undefined, cursor: undefined, limit: String(rewardSize.pageSize) });
   };
 
   const submitFilters = () => {
@@ -251,7 +256,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
   const clearFilters = () => {
     setUserQueryError(false);
     setKind(""); setCurrency(""); setUserId(""); setCohort(""); setStatus(""); setSelected([]);
-    load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, includeRobots: undefined, limit: "20" });
+    load({ kind: undefined, currency: undefined, userId: undefined, cohort: undefined, status: undefined, includeRobots: undefined, limit: String(rewardSize.pageSize) });
   };
   const hasDraft = !!(kind || currency || userId.trim() || cohort.trim() || status || includeRobots);
   // 草稿和已应用条件不一致时在「查询」旁写「条件未应用」（ST-18）；用户输入按查询时的换算比。
@@ -590,7 +595,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       reloadExport: () => {
         setKind(filters.kind ?? ""); setCurrency(filters.currency ?? ""); setUserId(filters.userId ?? "");
         setCohort(filters.cohort ?? ""); setStatus(filters.status ?? "");
-        load({ ...filters, includeRobots: undefined, cursor: undefined, limit: "20" });
+        load({ ...filters, includeRobots: undefined, cursor: undefined, limit: String(rewardSize.pageSize) });
       },
       // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
       effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
@@ -600,7 +605,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       reasonPlaceholder: "例如：月度对账，工单号",
       facts: <Facts>
         <Fact k="筛选条件">{scope.length ? scope.join("、") : "未应用筛选，导出全部记录"}</Fact>
-        <Fact k="导出多少">符合条件的全部记录，不只是这一批 20 笔{includeRobots ? "；不含机器人" : ""}</Fact>
+        <Fact k="导出多少">符合条件的全部记录，不限于页面上已加载的记录{includeRobots ? "；不含机器人" : ""}</Fact>
         <Fact k="上限" tone="warn">5 万行、10 MiB，超了不给文件，请缩小筛选</Fact>
         {/* 列数和后端一致：F5CommissionService.java:237–240 写 16 列（OP-116）。 */}
         <Fact k="内容">{choice ? <>16 列，<MaskingText choice={choice} full={userText(false)} masked={userText(true)} /></>
@@ -893,14 +898,14 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
   const currencyOptions = [{ value: "", label: "全部币种" }, { value: "USDT", label: "USDT" }, { value: "UVT", label: "UVT" }];
   const moreCount = Number(!!applied.kind) + Number(!!applied.currency) + Number(!!applied.cohort);
   const recordCounts = loading && data ? "正在更新，暂不能查询或处理"
-    : data && recordsMatch ? data.total === events.length ? `共 ${data.total.toLocaleString("en-US")} 笔 · 时间为${zoneNote()}` : `共 ${data.total.toLocaleString("en-US")} 笔符合条件 · 这一批 ${events.length} 笔 · 时间为${zoneNote()}` : undefined;
+    : data && recordsMatch ? data.total === events.length ? `共 ${data.total.toLocaleString("en-US")} 笔 · 时间为${zoneNote()}` : `共 ${data.total.toLocaleString("en-US")} 笔符合条件 · 已加载 ${events.length} 笔 · 时间为${zoneNote()}` : undefined;
 
   const recordsPanel = (
     <div className="f5-records" id="f5-records">
       <Panel flush icon={ListChecks} tone="role-1" title="奖励流水" className="f5-records-panel"
         sub={[recordCounts, canExport && !exportCount ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
         explain={<>
-          <p>按上面的筛选查，一批 20 笔，新的在前；「共 N 笔」是符合筛选的总数。点一行看这一笔是怎么来的、现在到哪一步。</p>
+          <p>按上面的筛选查，每批最多 {rewardSize.pageSize} 笔，新的在前；「共 N 笔」是符合筛选的总数。点一行看这一笔是怎么来的、现在到哪一步。</p>
           <p>同一个结算组的 USDT 和 UVT 两笔，左边用竖线连在一起。结算时间是这笔最后一次变动的时间，不一定是发奖的时刻。</p>
           <p>导出使用已应用且读取成功的筛选条件，包含全部匹配记录。</p>
           {canReissue && <p>行首勾选已冲正的记录，可以一起补发；好友奖励、来源已经退款的不能勾。</p>}
@@ -977,11 +982,17 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
                     })}
             </tbody>
           </Table>
-        {data && recordsMatch && (f5NextQuery || events.length > 20) && (
-          <div className="f5-batch-nav">
+        {data && recordsMatch && events.length > 0 && (
+          <div className="rd-pager f5-batch-nav">
             <span>{f5AppendError ?? `已加载 ${events.length} 笔，按新到旧`}</span>
-            {events.length > 20 && <Button size="sm" disabled={loading} icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setSelected([]); load(applied); }}>回到第一批</Button>}
-            {f5NextQuery && <Button size="sm" disabled={loading} onClick={() => void ctx.refreshF5(f5NextQuery)}>{f5AppendError ? "重试" : "加载更多"}</Button>}
+            <div className="rd-pager-tools">
+              <span className="rd-pager-size">
+                <Select aria-label="奖励记录每页条数" value={String(rewardSize.pageSize)} disabled={loading} onChange={value => rewardSize.onPageSize(Number(value))}
+                  options={rewardSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+              </span>
+              {events.length > rewardSize.pageSize && <Button size="sm" disabled={loading} icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setSelected([]); load(applied); }}>回到第一批</Button>}
+              {f5NextQuery && <Button size="sm" disabled={loading} onClick={() => void ctx.refreshF5(f5NextQuery)}>{f5AppendError ? "重试" : "加载更多"}</Button>}
+            </div>
           </div>
         )}
       </Panel>

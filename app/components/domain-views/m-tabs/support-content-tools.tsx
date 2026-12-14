@@ -23,6 +23,7 @@ export function SupportContentTools({ ctx, disabled, onInsert, onSelect, popover
   const triggerRef = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<CSSProperties>();
   const [templateType, setTemplateType] = useState("reply"), [keyword, setKeyword] = useState(""), [group, setGroup] = useState("");
+  const [skuPageSize, setSkuPageSize] = useState(10);
   const [picker, setPicker] = useState<"template" | "sku" | "link" | "faq" | null>(null), [skuPage, setSkuPage] = useState(1), [skuQuery, setSkuQuery] = useState(""), [skuRetry, setSkuRetry] = useState(0);
   const [skus, setSkus] = useState<Array<{ id: string; name: string; price?: number }> | null>(null), [total, setTotal] = useState(0), [error, setError] = useState("");
   const [skuBusy, setSkuBusy] = useState(false);
@@ -109,9 +110,9 @@ export function SupportContentTools({ ctx, disabled, onInsert, onSelect, popover
   useEffect(() => {
     if (picker !== "sku" || disabled) return;
     const controller = new AbortController(); setSkus(null); setError(""); setSkuBusy(true);
-    supportEnhancements.skus(skuPage, skuQuery, controller.signal).then(p => { if (!controller.signal.aborted) { setSkus(p.records); setTotal(p.total); } }).catch(e => { if (!controller.signal.aborted) setError(displayAdminError(e)); }).finally(() => { if (!controller.signal.aborted) setSkuBusy(false); });
+    supportEnhancements.skus(skuPage, skuQuery, controller.signal, skuPageSize).then(p => { if (!controller.signal.aborted) { setSkus(p.records); setTotal(p.total); } }).catch(e => { if (!controller.signal.aborted) setError(displayAdminError(e)); }).finally(() => { if (!controller.signal.aborted) setSkuBusy(false); });
     return () => { controller.abort(); setSkuBusy(false); };
-  }, [picker, skuPage, skuQuery, skuRetry, disabled]);
+  }, [picker, skuPage, skuPageSize, skuQuery, skuRetry, disabled]);
   useEffect(() => {
     const close = () => { show(null); setKeyword(""); setGroup(""); setTemplateType("reply"); setSkus(null); setTotal(0); setSkuQuery(""); setSkuPage(1); setError(""); setTemplateError(""); };
     window.addEventListener("support-scope-invalidated", close);
@@ -166,7 +167,7 @@ export function SupportContentTools({ ctx, disabled, onInsert, onSelect, popover
           <div className="sku-pop-list" data-short="">{skus.map(s=><Button className="support-content-result" key={s.id} title="选这件商品，发送前可以取消" disabled={disabled} onClick={()=>{onSelect({kind:"SKU",skuId:s.id,name:(s.name)});show(null);}}><span className="sku-pop-info"><span className="sku-pop-title">{(s.name)}</span></span>{s.price!==undefined&&<span className="support-content-price">{amountDisplay(s.price, 3)} USDT</span>}<Icon name="arrow" size={15}/></Button>)}</div>
         </>}
         {/* 翻页时分页条留着、按钮禁用；读取失败不显示（CP-36、ST-13）。不能发消息时也不翻页：这时不读新的一页。 */}
-        {!error&&<Pager label="在售商品" total={total} page={skuPage} pageSize={10} sizes={[10]} loading={skuBusy||disabled} onPage={setSkuPage} onPageSize={()=>undefined}/>}
+        {!error&&<Pager label="在售商品" total={total} page={skuPage} pageSize={skuPageSize} sizes={[10, 20, 50, 100]} loading={skuBusy||disabled} onPage={setSkuPage} onPageSize={size => { setSkuPageSize(size); setSkuPage(1); }}/>}
       </div> : <div className="sku-pop-list">{(["HOME","WALLET","SUPPORT"] as const).map(type=><Button className="support-content-result" key={type} title="选这个页面，发送前可以取消" disabled={disabled} onClick={()=>{onSelect({kind:"LINK",linkTarget:{type,params:{}},name:{HOME:"首页",WALLET:"钱包",SUPPORT:"在线客服"}[type]});show(null);}}><span className="sku-pop-info"><span className="sku-pop-title">{ {HOME:"首页",WALLET:"钱包",SUPPORT:"在线客服"}[type]}</span></span><Icon name="arrow" size={15}/></Button>)}</div>}
       </div>
   </>;
