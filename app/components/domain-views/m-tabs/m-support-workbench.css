@@ -160,9 +160,14 @@
 .ui-support-workflow .m-bulk-strong svg { flex: none; }
 .ui-support-workflow .m-bulk-result { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px var(--rd-space-2); }
 .ui-support-workflow .m-bulk-result .m-bulk-strong { margin-left: 0; }
-.ui-support-workflow .m-bulk-strong-note { margin: var(--rd-space-3) 0; color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.ui-support-workflow > .m-bulk-steps > p.m-bulk-strong-note { margin: var(--rd-space-3) 0; color: var(--rd-text-2); font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
 .ui-support-workflow .m-bulk-strong-note .m-bulk-strong { margin: 0 var(--rd-space-2) 0 0; }
 .ui-support-workflow .rd-check-item:has(.rd-check:disabled) > label { color: var(--rd-text-disabled); cursor: not-allowed; }
 .ui-support-workflow .rd-check-item:has(> .rd-form-help) { grid-template-columns: 16px auto minmax(0, 1fr); }
 .ui-support-workflow .rd-check-item > .rd-form-help { grid-column: 3; grid-row: 1; align-self: center; }
 .rd-modal .ui-support-workflow textarea.rd-textarea { max-height: 240px; overflow-y: auto; }
+/* 带字数的多行框：ui-consistency.css 的通用内边距会盖掉 rd-reason-box 给字数留的 28px，正文压到右下角的字数上；左右 12px 和输入框一致（CP-55） */
+.rd-modal.rd-modal .ui-support-workflow .rd-reason-box > textarea.rd-textarea { padding: 8px 12px 28px; }
+/* 强提醒勾选跟着「本条消息用途」，和下面的内容工具拉开（亲密性，VS-65） */
+.rd-modal .ui-support-workflow .rd-form-field:has(+ .rd-check-item) { margin-bottom: 0; }
+.rd-modal .ui-support-workflow .rd-check-item + .support-content-tools { margin-top: var(--rd-space-3); }
