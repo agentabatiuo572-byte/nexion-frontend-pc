@@ -20,7 +20,7 @@ import { auditActionFieldLabel, AUDIT_ACTION_NAMES as A2_ACTION_NAMES, AUDIT_RES
 import { H2_BUY_LIST_ACTION } from "@/lib/admin/h2-trial-purchase";
 import { a2ActionText, DIV_BASE_TEXT, operatorCopyText } from "@/lib/admin/operator-copy";
 import { PromotionRefundImpact } from "../promotion-refund-impact";
-import { H6BatchFacts, type H6BatchFactAmountRow } from "../h6-batch-facts";
+import { formatH6FixedUsdt, H6BatchFacts, type H6BatchFactAmountRow } from "../h6-batch-facts";
 import { PhoneCalibrationReview } from "../e-tabs/phone-calibration-review";
 import { AmbassadorMaterialSummary } from "../f-tabs/f4-ambassador-materials";
 import { V8PromotionFacts } from "../f-tabs/v8-promotion-facts";
@@ -1365,6 +1365,21 @@ function A2H6BatchReview({ batch, mode, status, submitReason }: {
 }) {
   const rows = h6ValuationRows(batch);
   const hasExcludedRewards = rows.some((row) => row.key === "uvt" || row.key === "tickets");
+  const renderDailyNote = (raw?: string) => {
+    if (raw === undefined) return undefined;
+    const daily = formatH6FixedUsdt(raw);
+    if (daily.empty) return undefined;
+    return (
+      <>
+        日收益估值{" "}
+        {daily.rounded ? (
+          <span title={daily.full} aria-label={daily.full}>{daily.display} USDT</span>
+        ) : (
+          <>{daily.display} USDT</>
+        )}
+      </>
+    );
+  };
   if (mode === "pending") {
     if (!batch) {
       return <Notice tone="warn">这张审批单的批次快照未加载，字段显示为「—」；请刷新后再核对。</Notice>;
@@ -1373,14 +1388,56 @@ function A2H6BatchReview({ batch, mode, status, submitReason }: {
       <section className="a2-change-review" aria-label="提交时估值">
         <div className="a2-change-title">提交时估值<span className="rd-weak"> · 批准前只有提交时估值，批准时再算一次</span></div>
         <Facts>
-          {rows.map((row) => (
-            <Fact key={row.key} k={row.label} lead={row.isCoverage} tone={row.isCoverage ? "role-1" : undefined}
-              unit={!row.dailyNote && row.submitted !== undefined ? row.unit : undefined}>
-              {row.submitted !== undefined && row.dailyNote
-                ? <>{row.submitted}<span className="rd-fact-unit">{" "}{row.unit}</span><span className="a2-fact-by">{row.dailyNote}</span></>
-                : (row.submitted ?? "—")}
-            </Fact>
-          ))}
+          {rows.map((row) => {
+            const isEstimate = row.key === "deviceEstimateUsdt" || row.key === "coverageIncrementUsdt";
+            if (!isEstimate) {
+              return (
+                <Fact key={row.key} k={row.label} lead={row.isCoverage} tone={row.isCoverage ? "role-1" : undefined}
+                  unit={row.submitted !== undefined ? row.unit : undefined}>
+                  {row.submitted ?? "—"}
+                </Fact>
+              );
+            }
+            const fixed = formatH6FixedUsdt(batch.submittedValue?.[row.key]);
+            const dailyNode = row.key === "deviceEstimateUsdt"
+              ? renderDailyNote(batch.submittedValue?.dailyEstimateUsdt)
+              : undefined;
+            if (fixed.empty) {
+              return (
+                <Fact key={row.key} k={row.label} lead={row.isCoverage} tone={row.isCoverage ? "role-1" : undefined}>
+                  —
+                </Fact>
+              );
+            }
+            if (dailyNode) {
+              return (
+                <Fact key={row.key} k={row.label} lead={row.isCoverage} tone={row.isCoverage ? "role-1" : undefined}>
+                  {fixed.rounded ? (
+                    <span title={fixed.full} aria-label={fixed.full}>
+                      {fixed.display}<span className="rd-fact-unit">{" "}{row.unit}</span>
+                    </span>
+                  ) : (
+                    <>{fixed.display}<span className="rd-fact-unit">{" "}{row.unit}</span></>
+                  )}
+                  <span className="a2-fact-by">{dailyNode}</span>
+                </Fact>
+              );
+            }
+            if (fixed.rounded) {
+              return (
+                <Fact key={row.key} k={row.label} lead={row.isCoverage} tone={row.isCoverage ? "role-1" : undefined}>
+                  <span title={fixed.full} aria-label={fixed.full}>
+                    {fixed.display}<span className="rd-fact-unit">{" "}{row.unit}</span>
+                  </span>
+                </Fact>
+              );
+            }
+            return (
+              <Fact key={row.key} k={row.label} lead={row.isCoverage} tone={row.isCoverage ? "role-1" : undefined} unit={row.unit}>
+                {fixed.display}
+              </Fact>
+            );
+          })}
         </Facts>
         <p className="rd-note">
           {hasExcludedRewards
@@ -1423,16 +1480,34 @@ function A2H6BatchReview({ batch, mode, status, submitReason }: {
               </tr></thead>
               <tbody>
                 {rows.map((row) => {
-                  const subText = row.submitted !== undefined ? `${row.submitted} ${row.unit}` : "—";
-                  const chkText = row.checked !== undefined ? `${row.checked} ${row.unit}` : "—";
+                  const isEstimate = row.key === "deviceEstimateUsdt" || row.key === "coverageIncrementUsdt";
+                  const subFixed = isEstimate ? formatH6FixedUsdt(batch.submittedValue?.[row.key]) : null;
+                  const chkFixed = isEstimate ? formatH6FixedUsdt(batch.checkedValue?.[row.key]) : null;
+                  const subText = subFixed
+                    ? (subFixed.empty ? "—" : `${subFixed.display} ${row.unit}`)
+                    : (row.submitted !== undefined ? `${row.submitted} ${row.unit}` : "—");
+                  const chkText = chkFixed
+                    ? (chkFixed.empty ? "—" : `${chkFixed.display} ${row.unit}`)
+                    : (row.checked !== undefined ? `${row.checked} ${row.unit}` : "—");
+                  const subFull = subFixed?.rounded ? subFixed.full : undefined;
+                  const chkFull = chkFixed?.rounded ? chkFixed.full : undefined;
+                  const subMain = row.isCoverage || subFull
+                    ? <span className={row.isCoverage ? "a2-amount" : undefined} title={subFull} aria-label={subFull}>{subText}</span>
+                    : subText;
+                  const chkClass = row.changed ? "a2-amount a2-warn-text" : row.isCoverage ? "a2-amount" : undefined;
+                  const chkMain = chkClass || chkFull
+                    ? <span className={chkClass} title={chkFull} aria-label={chkFull}>{chkText}</span>
+                    : chkText;
+                  const dailySub = row.key === "deviceEstimateUsdt"
+                    ? renderDailyNote(batch.submittedValue?.dailyEstimateUsdt)
+                    : row.dailyNote;
                   return (
                     <Tr key={row.key}>
-                      <Td><Cell main={row.isCoverage ? <strong>{row.label}</strong> : row.label} sub={row.dailyNote} /></Td>
-                      <Td align="right"><Cell num main={row.isCoverage ? <span className="a2-amount">{subText}</span> : subText} /></Td>
+                      <Td><Cell main={row.isCoverage ? <strong>{row.label}</strong> : row.label} sub={dailySub} /></Td>
+                      <Td align="right"><Cell num main={subMain} /></Td>
                       <Td align="right">
                         {hasChecked ? (
-                          <Cell num main={row.changed ? <span className="a2-amount a2-warn-text">{chkText}</span> : row.isCoverage ? <span className="a2-amount">{chkText}</span> : chkText}
-                            sub={row.changed ? "与提交时不同" : undefined} />
+                          <Cell num main={chkMain} sub={row.changed ? "与提交时不同" : undefined} />
                         ) : status !== "approved" ? (
                           <Cell main={<span className="rd-weak">未批准</span>} />
                         ) : (

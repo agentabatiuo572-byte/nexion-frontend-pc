@@ -13,6 +13,7 @@ import {
 
 export type H6ExportMode = H6ExportRequest["mode"];
 import { fmtNum } from "@/lib/format";
+import { formatH6FixedUsdt } from "../h6-batch-facts";
 import { formatH6Decimal } from "./h6-display";
 
 export const H6_CODE_PAGE_SIZES = [10, 20, 50, 100] as const;
@@ -30,8 +31,11 @@ export interface H6ValuationRow {
   key: string;
   label: string;
   subLabel?: string;
+  subLabelFull?: string;
   submittedText: string;
+  submittedFull?: string;
   checkedText: string | null;
+  checkedFull?: string;
   changed: boolean;
   isCoverage?: boolean;
 }
@@ -233,30 +237,49 @@ export function buildValuationRows(batch: H6Batch): { rows: H6ValuationRow[]; ch
   }
 
   if (batch.productNo !== null || decimalNum(sub.deviceEstimateUsdt) > 0 || (chk && decimalNum(chk.deviceEstimateUsdt) > 0)) {
-    const dailySub = decimalNum(sub.dailyEstimateUsdt) > 0 ? formatH6Decimal(sub.dailyEstimateUsdt) : null;
-    const dailyChk = chk && decimalNum(chk.dailyEstimateUsdt) > 0 ? formatH6Decimal(chk.dailyEstimateUsdt) : null;
+    const dailySub = decimalNum(sub.dailyEstimateUsdt) > 0 ? formatH6FixedUsdt(sub.dailyEstimateUsdt) : null;
+    const dailyChk = chk && decimalNum(chk.dailyEstimateUsdt) > 0 ? formatH6FixedUsdt(chk.dailyEstimateUsdt) : null;
     const dailyChanged = chk !== null && decimalsDiffer(sub.dailyEstimateUsdt, chk.dailyEstimateUsdt);
+    const subLabel = dailyChanged && dailySub && dailyChk
+      ? `日均 ${dailySub.display} → ${dailyChk.display} USDT`
+      : dailyChk
+        ? `日均 ${dailyChk.display} USDT`
+        : dailySub
+          ? `日均 ${dailySub.display} USDT`
+          : undefined;
+    const subLabelFull = dailyChanged && dailySub && dailyChk && chk
+      ? (dailySub.rounded || dailyChk.rounded
+        ? `日均 ${formatH6Decimal(sub.dailyEstimateUsdt)} → ${formatH6Decimal(chk.dailyEstimateUsdt)} USDT`
+        : undefined)
+      : dailyChk && chk
+        ? (dailyChk.rounded ? `日均 ${formatH6Decimal(chk.dailyEstimateUsdt)} USDT` : undefined)
+        : dailySub
+          ? (dailySub.rounded ? `日均 ${formatH6Decimal(sub.dailyEstimateUsdt)} USDT` : undefined)
+          : undefined;
+    const devSub = formatH6FixedUsdt(sub.deviceEstimateUsdt);
+    const devChk = chk ? formatH6FixedUsdt(chk.deviceEstimateUsdt) : null;
     rows.push({
       key: "device",
       label: "试用设备预估收益",
-      subLabel: dailyChanged && dailySub && dailyChk
-        ? `日均 ${dailySub} → ${dailyChk} USDT`
-        : dailyChk
-          ? `日均 ${dailyChk} USDT`
-          : dailySub
-            ? `日均 ${dailySub} USDT`
-            : undefined,
-      submittedText: `${formatH6Decimal(sub.deviceEstimateUsdt)} USDT`,
-      checkedText: chk ? `${formatH6Decimal(chk.deviceEstimateUsdt)} USDT` : null,
+      subLabel,
+      subLabelFull,
+      submittedText: devSub.empty ? "—" : `${devSub.display} USDT`,
+      submittedFull: devSub.rounded ? devSub.full : undefined,
+      checkedText: devChk ? (devChk.empty ? "—" : `${devChk.display} USDT`) : null,
+      checkedFull: devChk?.rounded ? devChk.full : undefined,
       changed: chk !== null && (decimalsDiffer(sub.deviceEstimateUsdt, chk.deviceEstimateUsdt) || dailyChanged),
     });
   }
 
+  const covSub = formatH6FixedUsdt(sub.coverageIncrementUsdt);
+  const covChk = chk ? formatH6FixedUsdt(chk.coverageIncrementUsdt) : null;
   rows.push({
     key: "coverage",
     label: "计入兑付覆盖率",
-    submittedText: `${formatH6Decimal(sub.coverageIncrementUsdt)} USDT`,
-    checkedText: chk ? `${formatH6Decimal(chk.coverageIncrementUsdt)} USDT` : null,
+    submittedText: covSub.empty ? "—" : `${covSub.display} USDT`,
+    submittedFull: covSub.rounded ? covSub.full : undefined,
+    checkedText: covChk ? (covChk.empty ? "—" : `${covChk.display} USDT`) : null,
+    checkedFull: covChk?.rounded ? covChk.full : undefined,
     changed: chk !== null && decimalsDiffer(sub.coverageIncrementUsdt, chk.coverageIncrementUsdt),
     isCoverage: true,
   });

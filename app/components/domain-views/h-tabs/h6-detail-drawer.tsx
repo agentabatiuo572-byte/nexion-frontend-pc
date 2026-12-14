@@ -491,12 +491,38 @@ export function H6DetailDrawer({
                 <tr key={row.key} data-coverage={row.isCoverage ? "true" : undefined}>
                   <td>
                     {row.label}
-                    {row.subLabel && <span className="h6-val-sub">{row.subLabel}</span>}
+                    {row.subLabel && (
+                      <span
+                        className="h6-val-sub"
+                        title={row.subLabelFull}
+                        aria-label={row.subLabelFull}
+                      >
+                        {row.subLabel}
+                      </span>
+                    )}
                   </td>
-                  <td>{row.submittedText}</td>
+                  <td>
+                    {row.submittedFull ? (
+                      <span title={row.submittedFull} aria-label={row.submittedFull}>
+                        {row.submittedText}
+                      </span>
+                    ) : (
+                      row.submittedText
+                    )}
+                  </td>
                   {valuation.approved ? (
                     <td data-changed={row.changed ? "true" : undefined}>
-                      {row.checkedText ?? "—"}
+                      {row.checkedText ? (
+                        row.checkedFull ? (
+                          <span title={row.checkedFull} aria-label={row.checkedFull}>
+                            {row.checkedText}
+                          </span>
+                        ) : (
+                          row.checkedText
+                        )
+                      ) : (
+                        "—"
+                      )}
                     </td>
                   ) : index === 0 ? (
                     <td rowSpan={valuation.rows.length} data-unapproved="true">
