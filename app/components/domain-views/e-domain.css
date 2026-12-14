@@ -565,7 +565,7 @@
 .e5-group-choices > button { justify-content: flex-start; }
 .e5-table-host { container: e5-devices / inline-size; --e5-product-width: 0px; --e5-source-width: 0px; }
 .e5-table-host[data-product] { --e5-product-width: 176px; }
-.e5-table-host[data-source] { --e5-source-width: 80px; }
+.e5-table-host[data-source] { --e5-source-width: 96px; }
 .e5-table-host { --e5-slots-width: 104px; }  /* 已激活名额：「6/6 ↗」加表头问号；和操作列一样按固定宽从可分的宽度里扣掉 */
 .e5-table { width: 100%; table-layout: fixed; --e5-column-space: calc(100cqw - 60px - var(--e5-slots-width) - var(--e5-product-width) - var(--e5-source-width)); }
 .e5-table :is(th, td) { padding-left: 6px; padding-right: 6px; }
@@ -580,9 +580,11 @@
 .e5-table-host[data-extra] .e5-table { min-width: calc(1146px + var(--e5-slots-width) + var(--e5-product-width) + var(--e5-source-width)); --e5-column-space: max(1086px, calc(100cqw - 60px - var(--e5-slots-width) - var(--e5-product-width) - var(--e5-source-width))); }
 .e5-table-host .rd-table-scroll { scroll-padding-inline: clamp(126px, 20cqw, 340px) 60px; }
 .e5-table :is(.e5-device-col, .e5-user-col) .rd-cell { max-width: none; }
-.e5-table .e5-device-col .rd-cell-main { white-space: nowrap; overflow: hidden; }
+.e5-table .e5-device-col .rd-cell-main { white-space: nowrap; overflow: visible; }
 .e5-device-name { display: flex; align-items: center; gap: 4px; min-width: 0; }
-.e5-device-name > span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.e5-device-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.e5-device-title:focus-visible, .e5-gift-mark:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 3px; }
+.e5-gift-mark { flex: none; display: inline-flex; align-items: center; color: var(--rd-text-3); }
 .e5-pending-mark { flex: none; color: var(--rd-warn); font-size: var(--rd-text-aux); }
 .e5-table .e5-device-col .rd-cell-sub { overflow: visible; }
 .e5-serial { display: flex; max-width: 100%; }
@@ -882,7 +884,9 @@
 .e1-catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: var(--rd-space-4); }
 .e1-product { --rd-track-w: 100%; display: flex; flex-direction: column; gap: var(--rd-space-2); min-width: 0; padding: var(--rd-space-3); background: var(--rd-panel); border: 1px solid var(--rd-line); border-radius: var(--rd-radius-panel); color: var(--rd-text); }
 .e1-product[data-hit] { border-color: var(--rd-progress); }
-.e1-product-identity { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: start; gap: var(--rd-space-3); }
+.e1-product-identity { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: start; gap: var(--rd-space-2) var(--rd-space-3); }
+.e1-product-status-tags { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--rd-space-2); min-width: 0; }
+.e1-product-status-tags .rd-tag { flex: none; }
 .e1-product-media { position: relative; width: 64px; height: 64px; border-radius: var(--rd-radius-control); background: var(--rd-panel-inner); }
 /* 卡身保持面板底，和页面分得开；卡头（图、名称、售价）跟着商城状态上色：在售（已过发布门）浅绿，已下架灰，草稿、上架受阻和待核实不上色。 */
 :is(.e1-product[data-status="on"]:not([data-blocked]), .e1-product[data-status="off"]) > .e1-product-identity { margin: calc(-1 * var(--rd-space-3)) calc(-1 * var(--rd-space-3)) var(--rd-space-1); padding: var(--rd-space-3); border-radius: calc(var(--rd-radius-panel) - 1px) calc(var(--rd-radius-panel) - 1px) 0 0; }
@@ -907,7 +911,7 @@
 .e1-middle-text > :first-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .e1-middle-text > :last-child, .e1-product-name .rd-tag { flex: none; }
 .e1-middle-text > :first-child, .e1-middle-text > :last-child { white-space: pre; }  /* 断点落在空格上时空格不丢（「Pro v2」不读成「Prov2」） */
-.e1-product:is([data-status="on"], [data-status="off"]) .e1-product-name > .rd-tag { margin-inline-start: auto; font-weight: 700; }
+.e1-product:is([data-status="on"], [data-status="off"]) .e1-product-status-tags > .rd-tag:last-child { font-weight: 700; }
 .e1-product-id { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .e1-product-id > :first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .e1-product-id > :not(:first-child) { flex: none; color: var(--rd-text-2); }

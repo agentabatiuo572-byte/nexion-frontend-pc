@@ -1,3 +1,4 @@
+import { GIFT_CODE_GATE, hasCompleteGateKeys, type J1GateKey } from "./j1-gates";
 import { isDeterministicRejection, isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
@@ -764,13 +765,11 @@ export const UNAVAILABLE_GATES: Record<string, { note: string; detail: string }>
   staking: { note: "App 已下线质押功能", detail: "App 已下线质押功能，这一项暂不可用。" },
 };
 
-/** 业务开关的显示顺序（产品 2026-11-07）：提现、试用、兑换、创世节点、质押；暂不可用的永远排最后。紧急停用开关和今日概览都按它排。 */
-const GATE_DISPLAY_ORDER: readonly string[] = ["withdraw", "trial", "exchange", "genesis", "staking"];
+/** 业务开关的显示顺序（产品 2026-11-07）：提现、试用、兑换、创世节点、礼品码、质押；暂不可用的永远排最后。紧急停用开关和今日概览都按它排。 */
+const GATE_DISPLAY_ORDER: readonly string[] = ["withdraw", "trial", "exchange", "genesis", GIFT_CODE_GATE.key, "staking"];
 export const byGateDisplayOrder = (a: string, b: string) =>
   Number(!!UNAVAILABLE_GATES[a]) - Number(!!UNAVAILABLE_GATES[b]) || GATE_DISPLAY_ORDER.indexOf(a) - GATE_DISPLAY_ORDER.indexOf(b);
 
-const J1_GATE_KEYS = ["withdraw", "staking", "genesis", "exchange", "trial"] as const;
-const J1_GATE_KEY_SET = new Set<string>(J1_GATE_KEYS);
 const J1_EMERGENCY_SLA_IDS = ["autoConfirmMins", "recoverGate"] as const;
 const J1_AUTO_RULE_IDS = ["withdrawSurge", "maturityGap", "tamperCluster", "regulatoryDirective"] as const;
 const J1_GATE_SEMANTICS: Record<string, { coveragePrecheckRequired: boolean; coverageImpactCategory: "immediate" | "delayed" | "none" }> = {
@@ -779,6 +778,7 @@ const J1_GATE_SEMANTICS: Record<string, { coveragePrecheckRequired: boolean; cov
   genesis: { coveragePrecheckRequired: true, coverageImpactCategory: "immediate" },
   exchange: { coveragePrecheckRequired: true, coverageImpactCategory: "immediate" },
   trial: { coveragePrecheckRequired: false, coverageImpactCategory: "none" },
+  [GIFT_CODE_GATE.key]: GIFT_CODE_GATE,
 };
 
 function contractError(field: string): never {
@@ -818,7 +818,7 @@ function exactRowIds(rows: Record<string, unknown>[], expectedIds: readonly stri
 }
 
 export type JGate = {
-  key: string;
+  key: J1GateKey;
   name: string;
   cap: string;
   desc: string;
@@ -1275,11 +1275,11 @@ function normalizeKillSwitch(raw: unknown): KillSwitchOverview {
   const coverage = rec(data.coverage);
   const activeGateCount = requiredNum(data.activeGateCount, "killSwitch.activeGateCount");
   const rawGates = requiredRows<Record<string, unknown>>(data.activeGates, "killSwitch.activeGates");
-  if (activeGateCount !== J1_GATE_KEYS.length || rawGates.length !== J1_GATE_KEYS.length) {
+  if (activeGateCount !== rawGates.length) {
     contractError("killSwitch.activeGates.count");
   }
   const activeGates = rawGates.map((gate, index) => {
-    const key = requiredText(gate.key, `killSwitch.activeGates.${index}.key`);
+    const key = requiredText(gate.key, `killSwitch.activeGates.${index}.key`) as J1GateKey;
     const enabled = requiredBool(gate.enabled, `killSwitch.activeGates.${index}.enabled`);
     const on = requiredBool(gate.on, `killSwitch.activeGates.${index}.on`);
     const status = requiredText(gate.status, `killSwitch.activeGates.${index}.status`);
@@ -1288,8 +1288,14 @@ function normalizeKillSwitch(raw: unknown): KillSwitchOverview {
     const amplifies = requiredBool(gate.amplifies, `killSwitch.activeGates.${index}.amplifies`);
     const emergency = requiredBool(gate.emergency, `killSwitch.activeGates.${index}.emergency`);
     const expected = J1_GATE_SEMANTICS[key];
-    if (!J1_GATE_KEY_SET.has(key)
-      || !expected
+    if (key === GIFT_CODE_GATE.key && (gate.key !== GIFT_CODE_GATE.key
+      || gate.configKey !== GIFT_CODE_GATE.configKey || gate.name !== GIFT_CODE_GATE.name
+      || gate.amplifies !== GIFT_CODE_GATE.amplifies || gate.coveragePrecheckRequired !== GIFT_CODE_GATE.coveragePrecheckRequired
+      || gate.coverageImpactCategory !== GIFT_CODE_GATE.coverageImpactCategory
+      || gate.enabled !== enabled || gate.on !== on || gate.status !== status || gate.emergency !== emergency)) {
+      contractError(`killSwitch.activeGates.${index}`);
+    }
+    if (!expected
       || on !== enabled
       || status !== (enabled ? "enabled" : "disabled")
       || !["immediate", "delayed", "none"].includes(coverageImpactCategory)
@@ -1314,8 +1320,7 @@ function normalizeKillSwitch(raw: unknown): KillSwitchOverview {
       emergency,
     };
   });
-  if (new Set(activeGates.map((gate) => gate.key)).size !== J1_GATE_KEYS.length
-    || J1_GATE_KEYS.some((key) => !activeGates.some((gate) => gate.key === key))) {
+  if (!hasCompleteGateKeys(activeGates.map((gate) => gate.key))) {
     contractError("killSwitch.activeGates.keys");
   }
   const coverageRatio = requiredNum(coverage.coverageRatio, "coverage.coverageRatio");

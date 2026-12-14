@@ -227,15 +227,26 @@ function receiptFieldRows(text: string) {
   return rows.length ? rows : undefined;
 }
 
+function shownReceiptField(row: { label: string; value: string }) {
+  if (row.label !== "允许试用") return row;
+  const value = row.value === "开" || row.value === "是" ? "可选"
+    : row.value === "关" || row.value === "否" ? "不可选" : row.value;
+  return { label: "免费试用设置", value };
+}
+
 /** 新增商品只列填了的值；编辑按字段对上原值和新值。对不上时返回空，抽屉照旧写整串。 */
 function receiptChanges(receipt: E1Receipt) {
   const after = receiptFieldRows(receiptAfter(receipt));
   const before = receiptFieldRows(receipt.before);
   if (!after || !before) return undefined;
   // 新增和确认框「完整商品资料」同一个口径：没填的不列。
-  if (before.every(row => row.value === "未创建")) return { kind: "create" as const, rows: after.filter(row => !["未设置", "未填写", "未配置"].includes(row.value)) };
+  if (before.every(row => row.value === "未创建")) return { kind: "create" as const, rows: after.filter(row => !["未设置", "未填写", "未配置"].includes(row.value)).map(shownReceiptField) };
   if (before.some(row => !after.some(next => next.label === row.label))) return undefined;
-  return { kind: "update" as const, rows: after.map(row => ({ key: row.label, label: row.label, before: before.find(old => old.label === row.label)?.value ?? "—", after: row.value })) };
+  return { kind: "update" as const, rows: after.map(row => {
+    const old = before.find(item => item.label === row.label);
+    const next = shownReceiptField(row);
+    return { key: row.label, label: next.label, before: old ? shownReceiptField(old).value : "—", after: next.value };
+  }) };
 }
 
 function e1Error(error: unknown) {

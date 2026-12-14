@@ -1,3 +1,4 @@
+import { GIFT_CODE_TRIAL_REASON, isGiftCodeTrial } from "./device-source";
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
@@ -1580,7 +1581,9 @@ export async function executeUserDeviceTradein(
   reason: string,
   operator = currentAdminOperator(),
   commandKey = idempotencyKey("c2-user-device-tradein"),
+  sourceChannel?: string,
 ) {
+  if (isGiftCodeTrial(sourceChannel)) throw new Error(GIFT_CODE_TRIAL_REASON);
   const response = await guardedFetch(
     `/api/admin/devices/users/${encodeURIComponent(String(userId))}/tradein/${operation}`,
     {

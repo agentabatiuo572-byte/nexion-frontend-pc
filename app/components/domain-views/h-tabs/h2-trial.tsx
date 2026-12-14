@@ -348,7 +348,7 @@ function ParamRow({ ctx, param, trialProducts, trialTarget, send, reach, blocked
   const hasOtherProduct = isProduct && trialProducts.some((product) => product.selectable && product.productNo !== current);
   // 没有别的可选时没什么好改，不开框。当前商品可选就写「只有这一个」，也不可选就写「没有可选商品」。
   const deadEndLead = !isProduct || hasOtherProduct ? undefined : currentProduct?.selectable ? "现在只有这一个可选" : "没有可选商品";
-  const productDeadEnd = deadEndLead && `${deadEndLead}。要换，先到「商品管理与上架条件」给别的在售商品开「允许试用」`;
+  const productDeadEnd = deadEndLead && `${deadEndLead}。要换，先到「商品管理与上架条件」给别的在售商品勾选「免费试用设置可选」`;
   // 商品退出「允许试用」后不会出现在候选列表里，这里读不到它（REV2-03）。
   const productMissing = isProduct && !currentProduct;
 
@@ -999,7 +999,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
               <li>用户没有被风控判定为循环试用</li>
               <li>用户没有进行中的试用，试用也没转成过购买</li>
               <li>以前领过的，上次试用已取消或扣款失败，并过了冷却期</li>
-              <li>目标商品是允许试用且已上架的可用实物商品</li>
+              <li>目标商品勾选了「免费试用设置可选」、已上架的可用实物商品</li>
               <li>今天还有免费名额，用户的实物设备位够</li>
               <li>用户带了支付方式时，这个方式要可用；不要求先绑卡</li>
             </ol>
@@ -1226,7 +1226,7 @@ export function H2Trial({ ctx }: { ctx: HCtx }) {
   if (j1Closed) issues.push({ key: "j1", tone: "danger", title: "试用已被紧急停用开关关闭", body: <>用户现在不能开始试用。{reach(j1Href) && <Link className="rd-link" href={j1Href} prefetch={false}>去紧急停用开关 →</Link>}</> });
   if (productBlocked) issues.push({ key: "product", tone: "danger", title: "试用目标商品不可用", body: product
     ? <>{stockText(product)} · {trialProductReason(product.unavailableReason)}</>
-    : productNo ? <>商品编号 {productNo} 不在可选列表，用户现在不能开始试用，请核对这款商品有没有开「允许试用」。{reach(pricingHref) && <Link className="rd-link" href={pricingHref} prefetch={false}>去商品管理与上架条件 →</Link>}</>
+    : productNo ? <>商品编号 {productNo} 不在可选列表，用户现在不能开始试用，请核对这款商品有没有勾选「免费试用设置可选」。{reach(pricingHref) && <Link className="rd-link" href={pricingHref} prefetch={false}>去商品管理与上架条件 →</Link>}</>
     : <>商品编号未配置，用户现在不能开始试用。{canWrite && "在「常改参数」的「试用目标商品」选一款。"}</> });
   if (blockedTarget) issues.push({ key: "product", tone: "danger", title: "试用目标商品不可用", body: <>{buyProductReason(blockedTarget.unavailableReason, blockedTarget.status)}，用户现在不能开始试用。{reach(pricingHref) && <Link className="rd-link" href={pricingHref} prefetch={false}>去商品管理与上架条件 →</Link>}</> });
   if (phaseClosed) issues.push({ key: "phase", tone: "warn", title: "当前运营阶段不开放试用", body: <>用户现在不能开始试用。{reach(phaseHref) && <Link className="rd-link" href={phaseHref} prefetch={false}>去运营阶段设置 →</Link>}</> });

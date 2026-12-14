@@ -6,14 +6,10 @@
  * 但多处「7闸/6闸/7-7/六功能闸/七闸/七个熔断闸」漏改、含运营可见 stat 卡 + 首页驾驶舱告警;
  * 典型「修一处≠修全部」,且旧 grep 只盯「N 闸」漏掉了「N/N」「N 功能闸」「中文数字 N 闸」)。
  *
- * 单源 = EXPECTED_KEYS(当前后端功能闸集合)。如新增/移除功能闸,同步改此常量与可见文案。
- * 断言:
- *   计数:app/ lib/ 代码里所有「断言式功能闸计数」的数字 == 功能闸数 N。覆盖形态:
- *      N 道熔断闸 / N 个?熔断闸 / N 功能闸 / N 大业务闸门 / N 闸(全开|全部在线|矩阵|只读|在线)/
- *      Kill[-Switch] N 闸 / Kill[-Switch] N/N / N/N 熔断(总数=N)/ 中文数字「N个熔断闸·N功能闸·NN闸」。
- *      旧 7/6(含已下线两闸)即违例。
- *   (geo-block「6 闸(5+geo)」框架只在 PRD 文档,不在 app/lib 代码,故此处不豁免 6;若未来代码引入需加例外。)
+ * 兼容期只允许原五项，或原五项加符合契约的礼品码开关。文案、分母和网格按两种总数检查。
+ * 仍检查阿拉伯数字、中文数字、在线数越界和旧的七闸残留。
  */
+import { GIFT_CODE_GATE, REQUIRED_GATE_KEYS } from "../lib/admin/j1-gates.ts";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,7 +21,18 @@ const CN = { 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九
 const read = (f) => fs.readFileSync(f, "utf8");
 
 const failures = [];
-const N = EXPECTED_KEYS.length;
+const expectedGift = {
+  key: "gift_code", configKey: "killswitch.gift_code", name: "礼品码开关",
+  amplifies: true, coveragePrecheckRequired: true, coverageImpactCategory: "immediate",
+};
+if (REQUIRED_GATE_KEYS.length !== EXPECTED_KEYS.length || !EXPECTED_KEYS.every(key => REQUIRED_GATE_KEYS.includes(key))) {
+  failures.push("J1 原五项开关不完整");
+}
+if (Object.entries(expectedGift).some(([key, value]) => GIFT_CODE_GATE[key] !== value)) {
+  failures.push("J1 礼品码开关契约不符");
+}
+const counts = [EXPECTED_KEYS.length, EXPECTED_KEYS.length + 1];
+const N = counts.join(" 或 ");
 
 // ---- 扫描 app/ lib/ 的断言式闸计数,必 == N ----
 const ARABIC = [
@@ -62,21 +69,21 @@ for (const dir of scanDirs) {
     for (const re of ARABIC) {
       for (const m of src.matchAll(re)) {
         const c = parseInt(m[1], 10);
-        if (c !== N) viol.push(`${rel}: "${m[0].trim()}" 计数 ${c} ≠ 功能闸数 ${N}`);
+        if (!counts.includes(c)) viol.push(`${rel}: "${m[0].trim()}" 计数 ${c} ≠ 功能闸数 ${N}`);
       }
     }
     for (const m of src.matchAll(KILL_RATIO)) {
       const online = parseInt(m[1], 10), total = parseInt(m[2], 10);
-      if (total !== N || online > N) viol.push(`${rel}: "${m[0].trim()}" Kill 计数 ${online}/${total} 与功能闸数 ${N} 不符`);
+      if (!counts.includes(total) || online > total) viol.push(`${rel}: "${m[0].trim()}" Kill 计数 ${online}/${total} 与功能闸数 ${N} 不符`);
     }
     for (const m of src.matchAll(MELT_RATIO)) {
-      const total = parseInt(m[2], 10);
-      if (total !== N) viol.push(`${rel}: "${m[0].trim()}" 总闸数 ${total} ≠ ${N}`);
+      const online = parseInt(m[1], 10), total = parseInt(m[2], 10);
+      if (!counts.includes(total) || online > total) viol.push(`${rel}: "${m[0].trim()}" 熔断计数 ${online}/${total} 与功能闸数 ${N} 不符`);
     }
     for (const re of [CN_NAMED, CN_BARE]) {
       for (const m of src.matchAll(re)) {
         const c = CN[m[1]];
-        if (c !== undefined && c !== N) viol.push(`${rel}: "${m[0].trim()}"(中文 ${m[1]}=${c})≠ 功能闸数 ${N}`);
+        if (c !== undefined && !counts.includes(c)) viol.push(`${rel}: "${m[0].trim()}"(中文 ${m[1]}=${c})≠ 功能闸数 ${N}`);
       }
     }
   }
@@ -93,7 +100,7 @@ function walkCss(dir, out = []) {
 for (const dir of scanDirs) {
   for (const file of walkCss(dir)) {
     const reps = [...read(file).matchAll(/gates-strip[^{}]*\{[^}]*repeat\((\d+)\s*,/g)].map((m) => +m[1]);
-    if (reps.length && Math.max(...reps) !== N) viol.push(`${path.relative(ROOT, file)}: .gates-strip 基准网格 repeat(${Math.max(...reps)},…) ≠ 功能闸数 ${N}(闸卡条按旧闸数布局)`);
+    if (reps.length && !counts.includes(Math.max(...reps))) viol.push(`${path.relative(ROOT, file)}: .gates-strip 基准网格 repeat(${Math.max(...reps)},…) ≠ 功能闸数 ${N}(闸卡条按旧闸数布局)`);
   }
 }
 
@@ -101,7 +108,8 @@ failures.push(...viol);
 
 const result = {
   status: failures.length === 0 ? "passed" : "failed",
-  functionalGateCount: N,
+  functionalGateCounts: counts,
+  optionalGate: expectedGift,
   expectedKeys: EXPECTED_KEYS,
   scanned: scanDirs.map((d) => path.relative(ROOT, d)),
   failureCount: failures.length,

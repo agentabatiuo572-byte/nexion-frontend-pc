@@ -1,3 +1,4 @@
+import { GIFT_CODE_GATE, hasCompleteGateKeys, type J1GateKey } from "./j1-gates.ts";
 import { parseStrictFiniteNumber } from "./strict-number.ts";
 import { isConsecutiveDayLabels } from "./time-series-contract.ts";
 import { requiredReadAuthority } from "./cross-domain-authority.ts";
@@ -5,7 +6,6 @@ import { readB5Amount } from "./b5-money.ts";
 import { isOffsetDateTime, isSignalCategory, type SignalCategory } from "./risk-feed.ts";
 
 export const PRESSURE_RED_LINE = 0.7;
-const GATE_KEYS = ["withdraw", "staking", "genesis", "exchange", "trial"] as const;
 const BACKLOG_STATES = ["submitted", "review-passed", "processing"] as const;
 const ABNORMAL_CATEGORIES = ["multi-account", "arbitrage", "trial-cycle", "withdraw-held"] as const;
 
@@ -59,7 +59,7 @@ export type B5Radar = {
     overSlaCount: number;
     light: Light;
   };
-  killSwitches: Array<{ key: typeof GATE_KEYS[number]; enabled: boolean; light: Light }>;
+  killSwitches: Array<{ key: J1GateKey; enabled: boolean; light: Light }>;
   coverage: {
     ratio: number | null;
     light: Light | "unavailable";
@@ -268,17 +268,19 @@ export function normalizeB5Radar(value: unknown): B5Radar {
 
   const gates = arr(source.killSwitches, "killSwitches").map((value, index) => {
     const item = row(value, `killSwitches.${index}`);
+    const key = text(item.key, `killSwitches.${index}.key`) as J1GateKey;
+    if (key === GIFT_CODE_GATE.key && item.key !== key) invalid(`killSwitches.${index}.key`);
+    const enabled = bool(item.enabled, `killSwitches.${index}.enabled`);
+    // 礼品码开关缺配置按关闭处理（KillSwitchState 缺值为 false），defaulted 和开启同时出现是矛盾回包。
+    if (key === GIFT_CODE_GATE.key && item.defaulted != null
+      && bool(item.defaulted, `killSwitches.${index}.defaulted`) && enabled) invalid(`killSwitches.${index}.defaulted`);
     return {
-      key: text(item.key, `killSwitches.${index}.key`) as typeof GATE_KEYS[number],
-      enabled: bool(item.enabled, `killSwitches.${index}.enabled`),
+      key,
+      enabled,
       light: light(item.light, `killSwitches.${index}.light`),
     };
   });
-  const actualGateKeys = gates.map((gate) => gate.key);
-  if (actualGateKeys.includes("geo-block" as typeof GATE_KEYS[number])
-      || gates.length !== GATE_KEYS.length
-      || new Set(actualGateKeys).size !== GATE_KEYS.length
-      || GATE_KEYS.some((key) => !actualGateKeys.includes(key))) {
+  if (!hasCompleteGateKeys(gates.map((gate) => gate.key))) {
     invalid("killSwitches");
   }
   if (gates.some((gate) => gate.light !== (gate.enabled ? "green" : "red"))) invalid("killSwitches.light");

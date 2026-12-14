@@ -106,7 +106,7 @@ const E1_FIELD_LABELS: Record<string, string> = {
   aiImageGenPerMin: "图片生成速度", aiLlmTokensPerSec: "文本生成速度", aiVideoMinPerHour: "视频生成速度", aiFineTuneMins: "微调时长",
   monthlyTargetUsdt: "月收益目标", monthlyTargetBandPct: "月收益允许波动", derivedDailyEarnUsdt: "推算日收益",
   derivedShareYieldMinPct: "推算份额收益率下限", derivedShareYieldMaxPct: "推算份额收益率上限", allowedPoolCodes: "任务等级",
-  features: "特性清单", purchaseGate: "购买条件", trialEligible: "试用资格", publishBlocked: "上架受阻状态", publishBlockReason: "上架受阻原因",
+  features: "特性清单", purchaseGate: "购买条件", trialEligible: "免费试用设置", publishBlocked: "上架受阻状态", publishBlockReason: "上架受阻原因",
 };
 
 /** 所属系列：只显示名称；没有系列写「未设系列」，不按编号推导。锁定时问号里说明为什么不能改。 */
@@ -135,9 +135,9 @@ function e1QuotaLeftValue(sku: OpsSku) {
   return <>{e1Number(left)} 件{block === "used-up" && <>{" "}<StatusTag tone="warn" icon={PackageX}>配额用完</StatusTag></>}</>;
 }
 
-/** 「库存与购买条件」折叠的结论：有没有条件、配额还能不能卖、能不能试用。 */
+/** 「库存与购买条件」折叠的结论：有没有条件、配额还能不能卖、免费试用设置能不能选。 */
 function e1GateSummary(sku: OpsSku) {
-  const gate = sku.purchaseGate, trial = sku.trialEligible ? "允许试用" : "不可试用";
+  const gate = sku.purchaseGate, trial = sku.trialEligible ? "免费试用设置可选" : "免费试用设置不可选";
   const block = e1QuotaBlock(sku);
   if (!gate) return `无购买条件或配额 · ${trial}`;
   if (block === "month") return `按月配额已停用 · ${trial}`;
@@ -462,9 +462,13 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
       const quotaLeft = e1QuotaLeftValue(s);
       return <article key={s.id} className="e1-product" data-status={s.status} data-blocked={s.publishBlocked === false ? undefined : ""} data-hit={skuLink === s.id ? "" : undefined} aria-label={s.name}>
         <div className="e1-product-identity">
+          <div className="e1-product-status-tags">
+            <StatusTag tone={s.trialEligible ? "ok" : "neutral"} icon={s.trialEligible ? CheckCircle2 : Ban} explain="只控制「免费试用设置」能不能选这件商品；礼品码试用选品不看这项。">{s.trialEligible ? "免费试用设置可选" : "免费试用设置不可选"}</StatusTag>
+            <StatusTag tone={s.status === "on" && s.publishBlocked === false ? "ok" : s.status === "off" ? "done" : "neutral"} icon={s.status === "on" ? CheckCircle2 : s.status === "off" ? Archive : FileText}>{e1Value(s.status)}</StatusTag>
+          </div>
           <div className="e1-product-media"><SkuMediaThumb sku={s} />{s.badge && <span className="e1-badge" title={nexGridBrandText(skuBadgeReviewText(s.badge) ?? s.badge)}>{skuBadgeKind(s.badge) === "custom" ? nexGridBrandText(s.badge) : SKU_BADGE_OPTIONS.find(option => option.value === skuBadgeKind(s.badge))?.label}</span>}</div>
           <div className="e1-product-title">
-            <div className="e1-product-name"><h3>{canWrite ? <E1MiddleText text={s.name} /> : <button className="rd-link e1-detail-link" aria-label={`商品资料 ${s.name}`} onClick={() => openDetail(s.id)}><E1MiddleText text={s.name} /></button>}</h3><StatusTag tone={s.status === "on" && s.publishBlocked === false ? "ok" : s.status === "off" ? "done" : "neutral"} icon={s.status === "on" ? CheckCircle2 : s.status === "off" ? Archive : FileText}>{e1Value(s.status)}</StatusTag></div>
+            <div className="e1-product-name"><h3>{canWrite ? <E1MiddleText text={s.name} /> : <button className="rd-link e1-detail-link" aria-label={`商品资料 ${s.name}`} onClick={() => openDetail(s.id)}><E1MiddleText text={s.name} /></button>}</h3></div>
             <div className="e1-product-id"><span title={s.id}>{s.id}</span><span>{operatorSkuTier(s.tier ?? "")}</span>{hasUnsupportedSeries(s) ? <StatusTag tone="warn" icon={ShieldAlert}>{skuSeriesText(s.seriesCode)}</StatusTag> : <span>{s.catalogSeriesName ?? skuSeriesText(s.seriesCode)} 系列</span>}{s.lifecycle === "legacy" && <StatusTag tone="done" icon={Archive}>已停产</StatusTag>}</div>
             <div className="e1-product-price"><strong><E1Amount value={s.price} /> <small>USD</small></strong></div>
           </div>
@@ -479,7 +483,6 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
         <div className="e1-product-conditions">
           <div className="e1-product-meta">
             <span className="e1-meta-item">{s.dailyEarnNEX == null ? "— · 未填写 UVT/天" : <E1Amount value={s.dailyEarnNEX} unit="UVT/天" />}</span>
-            <StatusTag tone={s.trialEligible ? "ok" : "neutral"} icon={s.trialEligible ? CheckCircle2 : Ban}>{s.trialEligible ? "允许试用" : "不可试用"}</StatusTag>
             {s.purchaseGate && <Explain label={`${s.name}购买条件`} content={<E1PurchaseConditions sku={s} />}><span className="e1-gate-trigger"><ShieldCheck size={14} aria-hidden />购买条件</span></Explain>}
             <StatusTag tone="neutral" icon={open ? CheckCircle2 : Clock3}>{s.unlock ? ctx.e1Gates ? phaseLabel(s.unlock) : "开放阶段未读取" : "无需阶段"}</StatusTag>
           </div>
@@ -574,7 +577,7 @@ export function E1Catalog({ ctx, detailId, onDetailChange: setDetailId }: { ctx:
         { title: "收益与任务", summary: "等级、目标与托管", keys: ["price", "computePoints", "allowedPoolCodes", "monthlyTargetUsdt", "monthlyTargetBandPct", "datacenter", "dailyEarn", "dailyEarnNEX", "phoneDailyEarn", "phoneDailyEarnNEX", ...(detail.tier === "Share" ? ["shareYieldMin", "shareYieldMax"] : [])] },
         { title: "库存与购买条件", summary: e1GateSummary(detail), keys: ["inventoryMode", ...(detail.inventoryMode === "UNLIMITED" ? [] : ["stock"]), ...(ctx.e1Gates?.storeDisplayControlsSupported === true ? ["displaySoldBase", "liveActivityVisible"] : []), "trialEligible", "unlock", "purchaseGate"] },
         { title: "规格与资料", summary: "硬件、资料与完整特性", keys: ["gpu", "vram", ...(detail.tier === "Share" ? [] : ["hashRate", "power", "aiImageGenPerMin", "aiLlmTokensPerSec", "aiVideoMinPerHour", "aiFineTuneMins"]), "uptime", "warranty", "features", "specDocumentTitle", "specDocumentUrl", "imageAssetId", "imageObjectKey", "aiUnlocks", "rating", "reviews", "generation", "supersededBy", "tradeinDiscount"] },
-      ].map(group => <Fold inset key={group.title} title={group.title} summary={group.summary} alert={group.title === "库存与购买条件" && e1QuotaBlock(detail) !== null}><Facts>{E1_SKU_FIELDS.filter(f => group.keys.includes(f.key)).map(f => <Fragment key={f.key}>{f.key === "tagline" && <Fact k={SKU_TAGLINE_LABELS.zh}>{detail.taglineTranslations?.zh || "—"}</Fact>}<Fact k={f.label}>{f.key === "badge" ? skuBadgeReviewText(detail.badge) ?? "—" : f.key === "purchaseGate" ? <E1PurchaseConditions sku={detail} hideLeft={e1QuotaLeftValue(detail) != null} /> : f.key === "seriesCode" ? <E1SeriesValue sku={detail} /> : f.key === "datacenter" ? detail.datacenter?.trim() ? `按托管机房清单分配（原填 ${datacenterNameText(detail.datacenter)}）` : "按托管机房清单分配" : f.key === "vram" && detail.tier === "Share" && !detail.vram?.trim() ? "不适用（共享份额）" : f.key === "unlock" ? detail.unlock ? phaseLabel(detail.unlock) : "无" : f.key === "features" ? detail.features?.length ? <ul>{detail.features.map((item, i) => <li key={i}>{item}</li>)}</ul> : "—" : f.unit || f.key === "tradeinDiscount" ? detail[f.key] == null ? f.key === "monthlyTargetUsdt" ? "未配置" : "—" : <E1Amount value={detail[f.key] as number} precision={f.key === "monthlyTargetUsdt" ? e1TargetPrecision(detail) : f.unit === "%" ? e1Precision([detail[f.key] as number], 0) : undefined} unit={f.unit} /> : detail[f.key] == null || detail[f.key] === "" ? "—" : e1Value(detail[f.key])}</Fact>{f.key === "tagline" && <Fact k={SKU_TAGLINE_LABELS.vi}>{detail.taglineTranslations?.vi || "—"}</Fact>}</Fragment>)}</Facts>
+      ].map(group => <Fold inset key={group.title} title={group.title} summary={group.summary} alert={group.title === "库存与购买条件" && e1QuotaBlock(detail) !== null}><Facts>{E1_SKU_FIELDS.filter(f => group.keys.includes(f.key)).map(f => <Fragment key={f.key}>{f.key === "tagline" && <Fact k={SKU_TAGLINE_LABELS.zh}>{detail.taglineTranslations?.zh || "—"}</Fact>}<Fact k={f.displayLabel ?? f.label}>{f.key === "badge" ? skuBadgeReviewText(detail.badge) ?? "—" : f.key === "purchaseGate" ? <E1PurchaseConditions sku={detail} hideLeft={e1QuotaLeftValue(detail) != null} /> : f.key === "seriesCode" ? <E1SeriesValue sku={detail} /> : f.key === "datacenter" ? detail.datacenter?.trim() ? `按托管机房清单分配（原填 ${datacenterNameText(detail.datacenter)}）` : "按托管机房清单分配" : f.key === "trialEligible" ? detail.trialEligible == null ? "—" : <>{detail.trialEligible ? "可选" : "不可选"}<Explain label="免费试用设置说明" content="只控制「免费试用设置」能不能选这件商品；礼品码试用选品不看这项。" /></> : f.key === "dailyEarnNEX" ? detail.dailyEarnNEX == null ? "—" : <><E1Amount value={detail.dailyEarnNEX} unit={f.unit} /><Explain label="每日收益 UVT 说明" content="付费激活的设备每个 UTC 日首个任务完成时发一次，按购买时的每日 UVT 和当时产能计算；只影响新订单，手机和 Cloud Share 不适用。礼品码试用设备也按 UTC 日发放。" /></> : f.key === "vram" && detail.tier === "Share" && !detail.vram?.trim() ? "不适用（共享份额）" : f.key === "unlock" ? detail.unlock ? phaseLabel(detail.unlock) : "无" : f.key === "features" ? detail.features?.length ? <ul>{detail.features.map((item, i) => <li key={i}>{item}</li>)}</ul> : "—" : f.unit || f.key === "tradeinDiscount" ? detail[f.key] == null ? f.key === "monthlyTargetUsdt" ? "未配置" : "—" : <E1Amount value={detail[f.key] as number} precision={f.key === "monthlyTargetUsdt" ? e1TargetPrecision(detail) : f.unit === "%" ? e1Precision([detail[f.key] as number], 0) : undefined} unit={f.unit} /> : detail[f.key] == null || detail[f.key] === "" ? "—" : e1Value(detail[f.key])}</Fact>{f.key === "tagline" && <Fact k={SKU_TAGLINE_LABELS.vi}>{detail.taglineTranslations?.vi || "—"}</Fact>}</Fragment>)}</Facts>
         {group.title === "收益与任务" && <Facts><Fact k="派生日均"><E1Amount value={detail.derivedDailyEarnUsdt} unit="USDT/天" /></Fact>{detail.tier === "Share" && detail.monthlyTargetUsdt != null && detail.monthlyTargetBandPct != null && <><Fact k="预估日收益下限"><E1Amount value={(Number(e1Range(detail.monthlyTargetUsdt, detail.monthlyTargetBandPct).low) / 30).toFixed(6)} unit="USDT/天" /></Fact><Fact k="预估日收益上限"><E1Amount value={(Number(e1Range(detail.monthlyTargetUsdt, detail.monthlyTargetBandPct).high) / 30).toFixed(6)} unit="USDT/天" /></Fact><Fact k="派生年奖励率下限"><E1Amount value={detail.derivedShareYieldMinPct} unit="%" /></Fact><Fact k="派生年奖励率上限"><E1Amount value={detail.derivedShareYieldMaxPct} unit="%" /></Fact></>}</Facts>}
       </Fold>)}
       <Fold inset title="策略与修订" summary={`策略版本 ${detail.productTaskPolicyVersion ?? "—"}`}><Facts><Fact k="任务策略版本">{e1Number(detail.productTaskPolicyVersion)}</Fact><Fact k="策略生效时间">{zonedTime(detail.productTaskPolicyEffectiveAt)}</Fact><Fact k="修订时间">{zonedTime(detail.updatedAt)}</Fact></Facts></Fold>

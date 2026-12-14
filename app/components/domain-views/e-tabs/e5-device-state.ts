@@ -1,4 +1,5 @@
 import { CirclePause, PowerOff, type LucideIcon } from "lucide-react";
+import { GIFT_CODE_TRIAL_REASON, isGiftCodeTrial } from "@/lib/admin/device-source";
 import { canActivateE5Device, type E5Device, type E5SimState } from "@/lib/admin/e5-client";
 import type { StateTone } from "@/app/components/rd";
 
@@ -48,8 +49,9 @@ export const E5_STATES: Record<E5SimState, { label: string; tone: StateTone; rea
  * 早期解绑、但仍归原用户的设备后端允许强制激活，所以不叫「已解绑」。
  * 审批申请里的原状态和页面显示的用同一个 label。
  */
-function stoppedNote(d: Pick<E5Device, "simState" | "rawStatus" | "ownershipStatus" | "pausedReason">, phone = false): { label: string; sub?: string; reason: string } {
+function stoppedNote(d: Pick<E5Device, "simState" | "rawStatus" | "ownershipStatus" | "pausedReason" | "sourceChannel">, phone = false): { label: string; sub?: string; reason: string } {
   const raw = d.rawStatus.trim().toUpperCase();
+  if (isGiftCodeTrial(d.sourceChannel)) return { label: d.simState === "UNBOUND" ? "已解绑" : "已停用", reason: GIFT_CODE_TRIAL_REASON };
   const again = "可以重新激活";
   if (canActivateE5Device(d)) return { label: "已停用", sub: again, reason: "设备已停用；要再用可以点「激活」，每人最多 6 台，包含手机。" };
   if (canActivateE5Device(d, true)) return { label: "已停用", sub: again, reason: raw === "UNBOUND" ? "早期解绑的设备，仍归原用户；可以申请强制激活，另一位超级管理员批准后生效。" : "设备已停用；要再用可以申请强制激活，另一位超级管理员批准后生效。" };
@@ -71,9 +73,10 @@ function stoppedNote(d: Pick<E5Device, "simState" | "rawStatus" | "ownershipStat
  * 激活说明与行上的入口共用归属和原始状态判断；缺少归属时保留旧规则。
  * label 是列表、详情、确认框里显示的状态（不传时用 E5_STATES），sub 是列表里状态下面的一行，reason 是详情里的说明。
  */
-export function e5StateNote(d: Pick<E5Device, "simState" | "rawStatus" | "ownershipStatus" | "pausedReason">): { label?: string; sub?: string; reason: string } {
+export function e5StateNote(d: Pick<E5Device, "simState" | "rawStatus" | "ownershipStatus" | "pausedReason" | "sourceChannel">): { label?: string; sub?: string; reason: string } {
   const raw = d.rawStatus.trim().toUpperCase();
   if (d.simState === "WAITING_ACTIVATION") {
+    if (isGiftCodeTrial(d.sourceChannel)) return { reason: GIFT_CODE_TRIAL_REASON };
     if (canActivateE5Device(d)) return { reason: "可以点「激活」；每人最多 6 台，包含手机。" };
     if (raw === "INACTIVE" && canActivateE5Device(d, true)) return { reason: "不能直接激活，可以申请强制激活，批准后生效；每人最多 6 台，包含手机。" };
     return { reason: "这台设备不能在这页激活。" };

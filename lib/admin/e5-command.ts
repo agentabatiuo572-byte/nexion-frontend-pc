@@ -6,6 +6,7 @@ import { isDeterministicRejection, isIdempotencyOutcomeOpen } from "./outcome-cl
 import { withLegacyReplayRejection, canCreateRecoveryProposal, currentRecoveryActor, recoveryQueryConclusion } from "./abe-recovery-access";
 import { fetchDirectCommandReceipt } from "./direct-command-receipt";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { GIFT_CODE_TRIAL_REASON, isGiftCodeTrial } from "./device-source";
 import type { E5Device } from "./e5-client";
 import type { LegacyUnknownCandidate } from "./legacy-unknown-resolution";
 import { discoverECommand, investigateECommand, eCommandSettled, type ECommandEvidence } from "./e-command-investigation";
@@ -43,7 +44,13 @@ export const e5Commands = createPendingMutationStore<E5Command>({
 
 const isProposal = (record: E5Command) => ["force-activate", "unbind", "legacy", "restore"].includes(record.intent);
 
+// 暂停、恢复以用户为对象，覆盖礼品码试用设备。单台设备的操作一律不开放。
+export function e5SourceBlock(device: E5Device, intent: E5Intent) {
+  return intent !== "pause" && intent !== "resume" && isGiftCodeTrial(device.sourceChannel) ? GIFT_CODE_TRIAL_REASON : undefined;
+}
+
 export function canSendE5Command(record: E5Command) {
+  if (e5SourceBlock(record.device, record.intent)) return false;
   const session = currentRecoveryActor(record.actorId);
   const rights = session?.authorities ?? [];
   if (!rights.includes("device_e5_read")) return false;
@@ -133,6 +140,8 @@ export async function queryE5Proposal(record: E5Command) {
 
 /** Only this saved envelope is sent, including on retries after a refresh. */
 async function sendOriginal(record: E5Command, retry: boolean) {
+  const blocked = e5SourceBlock(record.device, record.intent);
+  if (blocked) throw new Error(blocked);
   const auth = useAdminAuth.getState();
   if (String(auth.session?.adminId ?? "") !== record.actorId || !retry && auth.authEpoch !== record.authEpoch) throw new Error("管理员会话已变化，请重新进入设备页面。");
   if (isRetryExpired(record)) throw new Error("已超过 24 小时，只能读回核对，原操作仍保留。");

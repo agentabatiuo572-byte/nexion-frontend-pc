@@ -39,7 +39,7 @@ export const TRIAL_PARAM_HELP: Record<string, TrialParamHelp> = {
     what: "用户免费试用的是哪台设备",
     when: NEW_TRIAL,
     impact: "之后开始的试用用新商品，进行中的不变",
-    howMore: "只能选「商品管理与上架条件」里开启了「允许试用」的在售实物商品；试用价格就是该商品的当前售价。",
+    howMore: "只能选「商品管理与上架条件」里勾选了「免费试用设置可选」的在售实物商品；试用价格就是该商品的当前售价。",
     where: "App 首页「我的福利」的试用卡、领取弹窗「试用设备」",
   },
   trialDays: {

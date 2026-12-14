@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { displayAdminError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
+import { GIFT_CODE_GATE, hasCompleteGateKeys } from "./j1-gates";
 import { f4Decimal } from "@/lib/admin/f4-money";
 import { isOptionalTreasuryDueUsdt7d } from "@/lib/admin/treasury-cover-days";
 import { isOffsetDateTime, isSignalCategory, RISK_SEVERITIES, SCORE_BANDS, TAMPER_SIGNAL_TYPE, type RiskFeedItem, type RiskSev, type ScoreBand } from "./risk-feed";
@@ -549,18 +550,25 @@ function normalizeRisk(raw: Record<string, unknown>) {
   const red = preciseNumber(raw.bankRunRedlinePct, "riskRadar.bankRunRedlinePct");
   const risk: BRiskRadar = {
     gates: requiredArr<Record<string, unknown>>(raw.gates, "riskRadar.gates").map((item, index) => {
+      const dom = requiredText(item.dom, `riskRadar.gates.${index}.dom`);
+      const gift = dom === GIFT_CODE_GATE.key;
       const rawState = text(item.state);
+      if (gift && (item.dom !== dom || item.nm !== GIFT_CODE_GATE.name || item.configKey !== GIFT_CODE_GATE.configKey
+        || item.state !== rawState || !["on", "off", "default_off", "missing"].includes(rawState)
+        || item.on !== (rawState === "on"))) {
+        throw new Error(`B_DOMAIN_FIELD_INVALID:riskRadar.gates.${index}`);
+      }
       const state = (["on", "off", "missing"].includes(rawState)
         ? rawState
         : requiredBool(item.on, `riskRadar.gates.${index}.on`) ? "on" : "off") as "on" | "off" | "missing";
       return {
         nm: requiredText(item.nm, `riskRadar.gates.${index}.nm`),
-        dom: requiredText(item.dom, `riskRadar.gates.${index}.dom`),
-        on: state === "missing" ? true : state === "on",
+        dom,
+        on: state === "missing" ? !gift : state === "on",
         state,
         configKey: text(item.configKey, ""),
         // 没有配置行时后端发 default_off，业务按关闭处理（KillSwitchState 失败关闭），页面写「已关停」，原因放问号。
-        unset: rawState === "default_off",
+        unset: rawState === "default_off" || (gift && state === "missing"),
       };
     }),
     trippedGateCount: requiredNum(raw.trippedGateCount, "riskRadar.trippedGateCount"),
@@ -590,11 +598,7 @@ function normalizeRisk(raw: Record<string, unknown>) {
     bankRunYellowPct: yellow.number,
     bankRunRedlinePct: red.number,
   };
-  const expectedGateKeys = ["withdraw", "staking", "genesis", "exchange", "trial"];
-  const actualGateKeys = risk.gates.map((gate) => gate.dom);
-  if (actualGateKeys.length !== expectedGateKeys.length
-      || new Set(actualGateKeys).size !== expectedGateKeys.length
-      || expectedGateKeys.some((key) => !actualGateKeys.includes(key))) {
+  if (!hasCompleteGateKeys(risk.gates.map((gate) => gate.dom))) {
     throw new Error("B_DOMAIN_FIELD_INVALID:riskRadar.gates");
   }
   const trippedGateCount = risk.gates.filter((gate) => !gate.on).length;
