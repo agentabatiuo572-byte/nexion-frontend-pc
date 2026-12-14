@@ -450,11 +450,16 @@ export function M1AnalyticsWorkbench(props: { permission: Permission; ctx: MCtx 
   return <ResolvedAnalyticsWorkbench key={adminShellSessionKey(session, epoch)} {...props} />;
 }
 // 分页保留总数未知、版本不可用的表现；有数据才显示，加载中保持显示但禁用（ST-13 / ST-14 / CP-36）。
+function paginationFor(data: SupportAnalyticsResponse) {
+  const { view, total, observedTotal, versionState, canContinue } = data;
+  if (view === "OVERVIEW" || total === 0 || (!data.records.length && !canContinue)) return null;
+  return { view, total, observedTotal, versionState, canContinue };
+}
+
 function AnalyticsPagination({ data, page, pageSize, sizes, loading = false, onPage, onPageSize }: {
-  data: SupportAnalyticsResponse; page: number; pageSize: number; sizes: readonly number[];
+  data: NonNullable<ReturnType<typeof paginationFor>>; page: number; pageSize: number; sizes: readonly number[];
   loading?: boolean; onPage: (number: number) => void; onPageSize: (size: number) => void;
 }) {
-  if (data.total === 0 || (data.records.length === 0 && !data.canContinue)) return null;
   const label = ANALYTICS_VIEW_LABEL[data.view];
   return (
     <footer className="sa-pager" data-list-pager="" data-list-label={label}>
@@ -514,6 +519,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const [scopeRetry, setScopeRetry] = useState(0), [queryState, setQueryState] = useState(initialAnalyticsQuery("PERSONAL"));
   const [data, setData] = useState<SupportAnalyticsResponse | null>(null), [error, setError] = useState("");
   const [loading, setLoading] = useState(false), [retry, setRetry] = useState(0), [cancelled, setCancelled] = useState(false);
+  const [pendingPager, setPendingPager] = useState<ReturnType<typeof paginationFor>>(null);
+  const pager = data ? paginationFor(data) : pendingPager?.view === queryState.view ? pendingPager : null;
   const restoreExports = useRef(searchParams.get("view") === "exports");
   const [section, setSection] = useState<Section>(() => canManageTodo && searchParams.get("view") === "todo" ? "todo" : "stats");
   const [personalView, setPersonalView] = useState<PersonalWorkbenchView>("dashboard");
@@ -634,6 +641,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   }, [needsCalendar, scopeRetry, calendarRetry]);
   useEffect(() => {
     if (noStatisticsMode) return;
+    setPendingPager(null);
     const controller = new AbortController(); scopeControllerRef.current = controller; entryStatistics.current = null; if (!targetedRefresh.current) setScope(null); targetedRefresh.current = false; setScopeError(""); setScopeDenied(false); setData(null); setProfileId(null);
     (async () => {
       const agentId = analyticsEntryAgent(window.location.search);
@@ -668,7 +676,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       const groupId = requestedGroup && !personal && next.scopeSummary.groups.some(group => group.groupId === String(requestedGroup)) ? requestedGroup : undefined;
       if (customerGroup && String(groupId) !== customerGroup) throw new SupportClientError(403, undefined, undefined);
       const lostGroupId = requestedGroup && groupId === undefined && (!remembered || remembered === sessionReturn) ? String(requestedGroup) : undefined;
-      const restored: AnalyticsQueryState = remembered ? { ...changeAnalyticsQuery(remembered, { groupId, view: next.scopeSummary.mode === "PERSONAL" && ["OVERVIEW", "AGENTS"].includes(remembered.view) ? "CUSTOMERS" : remembered.view }), agentId: groupId === remembered.groupId ? remembered.agentId : undefined } : { ...initialAnalyticsQuery(next.scopeSummary.mode), ...(agentId === undefined ? {} : { view: "CUSTOMERS" as const, category: "BOUND" as const, agentId }) };
+      const restored: AnalyticsQueryState = remembered ? { ...changeAnalyticsQuery(remembered, { groupId, view: next.scopeSummary.mode === "PERSONAL" && ["OVERVIEW", "AGENTS"].includes(remembered.view) ? "CUSTOMERS" : remembered.view }), agentId: groupId === remembered.groupId ? remembered.agentId : undefined } : { ...initialAnalyticsQuery(next.scopeSummary.mode), ...(agentId === undefined ? {} : { view: "CUSTOMERS" as const, category: "BOUND" as const }) };
       if (!remembered) {
         if (next.generation !== "LEGACY" && restored.view === "OVERVIEW" && agentId === undefined) restored.basis = "PERIOD_EVENT";
         const fields = { dataset: ["OVERVIEW", "AGENTS", "CUSTOMERS", "FINANCE", "DEVICES", "ACTIVITY"], basis: BASIS_OPTIONS.map(x => x.value), currency: ["USDT", "UVT"], category: ["ALL", "BOUND", "PENDING", "ANOMALY"], firstState: FIRST_OPTIONS.map(x => x.value), filter: PERSONAL_FILTER_OPTIONS.map(x => x.value), direction: ["ASC", "DESC"] };
@@ -681,7 +689,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         if (next.scopeSummary.mode === "PERSONAL" && (changes.view === "AGENTS" || changes.view === "OVERVIEW")) changes.view = "CUSTOMERS";
         if (groupId !== undefined) changes.groupId = groupId;
         const month = params.get("month"); if (month && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) changes.month = month;
+        // 切组会清客服，恢复时先核对组，再还原同一组下的客服。
         Object.assign(restored, changeAnalyticsQuery(restored, changes));
+        if (!lostGroupId) restored.agentId = agentId;
+        if (params.get("view") === "customers" && !personal) restored.view = "CUSTOMERS";
         const sortKey = params.get("sortKey");
         if (restored.basis !== "CURRENT_ASSET" && sortKey && SORT_OPTIONS[restored.view].some(x => x.value === sortKey)) restored.sortKey = sortKey as AnalyticsQueryState["sortKey"];
         if ((sortKey === "NET_CONTRIBUTION" || sortKey === "PERFORMANCE_AMOUNT") && next.generation === "READY" && restored.view === "CUSTOMERS" && restored.basis === "CURRENT_CUSTOMER_HISTORY" && restored.currency === "USDT") restored.sortKey = "PERFORMANCE_AMOUNT";
@@ -689,12 +700,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         try { const savedKeyword = sessionStorage.getItem(`nexion-m1-keyword:${adminId}`); if (savedKeyword && savedKeyword.length <= 200) { restored.keyword = savedKeyword; setKeyword(savedKeyword); } } catch { /* Search remains usable without memory. */ }
       }
       if (remembered && remembered.view === restored.view && restored.basis !== "CURRENT_ASSET" && (remembered.sortKey !== "PERFORMANCE_AMOUNT" || next.generation === "READY")) restored.sortKey = remembered.sortKey;
-      if (remembered === sessionReturn && sessionReturn && restored.groupId === sessionReturn.groupId && sessionReturn.pageNum > 1 && sessionReturn.expectedVersion) Object.assign(restored, { pageNum: sessionReturn.pageNum, expectedVersion: sessionReturn.expectedVersion });
+      if (remembered === sessionReturn && sessionReturn && restored.groupId === sessionReturn.groupId && restored.agentId === sessionReturn.agentId && restored.view === sessionReturn.view && restored.sortKey === sessionReturn.sortKey && sessionReturn.pageNum > 1 && sessionReturn.expectedVersion) Object.assign(restored, { pageNum: sessionReturn.pageNum, expectedVersion: sessionReturn.expectedVersion });
       if (!remembered && !lostGroupId && restored.view !== "OVERVIEW" && ["my-data", "customers", "data"].includes(params.get("view") ?? "")) {
         restored.pageSize = ANALYTICS_SIZES.find(size => String(size) === params.get("pageSize")) ?? ANALYTICS_SIZES[0];
         // 分析表第二页起必须携带同一份查询版本，失效时沿用 409 的回首页处理。
         const page = Number(params.get("page")), version = params.get("expectedVersion");
-        if (Number.isSafeInteger(page) && page > 1 && version && /^saq-v1:[0-9a-f]{64}$/.test(version)) {
+        const sameQuery = params.get("dataset") === restored.view && params.get("pageSize") === String(restored.pageSize)
+          && params.get("agentId") === (restored.agentId ?? null) && params.get("groupId") === (restored.groupId ?? null);
+        if (sameQuery && Number.isSafeInteger(page) && page > 1 && version && /^saq-v1:[0-9a-f]{64}$/.test(version)) {
           restored.pageNum = page;
           restored.expectedVersion = version;
         }
@@ -713,9 +726,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (agentId !== undefined) setSection("stats");
       else if (!remembered) {
         const tab = entryTab(personal, next.scopeSummary.mode === "MANAGED" && Boolean(readModes?.includes("PERSONAL")), params.get("view"));
-        if (tab === "customers") restored.view = "CUSTOMERS";
         setSection(personal ? tab === "my-data" ? "stats" : tab === "exports" ? "exports" : "personal" : tab === "data" || tab === "customers" ? "stats" : tab as Section);
-        if (personal) setPersonalView(tab === "my-customers" ? "customers" : "dashboard");
+        if (personal || tab === "mine") setPersonalView(tab === "my-customers" || tab === "mine" ? "customers" : "dashboard");
       } else setSection(current => current === "exports" || personal === (current === "personal") || current === "stats" ? current : personal ? "personal" : "stats");
       if (scopeRetry > 0 && next.scopeSummary.mode === "MANAGED" && next.scopeSummary.groups.length === 0 && !readModes?.includes("PERSONAL")) {
         setExportScopeRevision(revision => revision + 1);
@@ -758,10 +770,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           return;
         }
       }
+      setPendingPager(null);
       setData(next);
     }).catch(cause => {
       if (controller.signal.aborted || current !== generation.current || isSupportSessionExpired(cause)) return;
-      setData(null); setError(analyticsErrorText(cause));
+      setPendingPager(null); setData(null); setError(analyticsErrorText(cause));
       if (cause instanceof SupportClientError && (cause.status === 409 || cause.apiCode === 409)) {
         setEventsOpen(false); setFundMetric(null); setProfileId(null);
         if (queryState.expectedVersion) setQueryState(previous => changeAnalyticsQuery(previous, {}));
@@ -809,6 +822,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     }
   }, [scope, noScopedContent, exportsPorts, section, isPersonal]);
   const change: Drill = changes => {
+    setPendingPager(data && changes.pageSize !== undefined ? paginationFor(data) : null);
     setAgentDrawerStatus(null);
     controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null); setFundMetric(null); setError("");
     if (changes.month !== undefined || changes.currency !== undefined) closeEvents();
@@ -905,6 +919,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const next = nextAnalyticsPage(queryState, data, number);
     if (!next) return;
     controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null);
+    setPendingPager(paginationFor(data));
     // Paging keeps the signed query; all other edits use the reset reducer.
     setQueryState(next);
   }
@@ -916,7 +931,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const paging = section === "stats" && queryState.view !== "OVERVIEW"
       ? { page: queryState.pageNum, pageSize: queryState.pageSize ?? ANALYTICS_SIZES[0], expectedVersion: queryState.expectedVersion }
       : { expectedVersion: undefined };
-    const fields = { ...paging, dataset: queryState.view, basis: queryState.basis, currency: queryState.currency, month: queryState.month, groupId: unavailableGroupId ?? queryState.groupId, category: queryState.category, firstState: queryState.firstState, filter: queryState.filter, sortKey: queryState.sortKey, direction: queryState.direction };
+    const fields = { ...paging, agentId: section === "stats" ? queryState.agentId : undefined, dataset: queryState.view, basis: queryState.basis, currency: queryState.currency, month: queryState.month, groupId: unavailableGroupId ?? queryState.groupId, category: queryState.category, firstState: queryState.firstState, filter: queryState.filter, sortKey: queryState.sortKey, direction: queryState.direction };
     for (const [key, value] of Object.entries(fields)) { if (key === "filter" && section !== "stats") continue; if (value === undefined) url.searchParams.delete(key); else url.searchParams.set(key, String(value)); }
     window.history.replaceState(null, "", url);
     try { sessionStorage.setItem(`nexion-m1-keyword:${adminId}`, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
@@ -986,6 +1001,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     ? section === "stats" ? "my-data" : personalView === "customers" ? "my-customers" : "home"
     : section === "stats" ? queryState.view === "CUSTOMERS" ? "customers" : "data" : section === "personal" ? "data" : section;
   function openTab(tab: M1Tab) {
+    setPendingPager(null);
     setAgentDrawerStatus(null);
     setInviteesView(null);
     // Group changes in 客服与分组 feed the scope (group chips, names); re-read it once the supervisor leaves that tab.
@@ -996,6 +1012,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     if (tab === "todo") window.history.replaceState(null, "", todoListHref());
     else {
       const url = new URL(todoActive ? "/service/overview" : window.location.href, window.location.origin);
+      if (url.searchParams.get("view") !== tab) {
+        for (const key of ["page", "pageSize", "expectedVersion", "agentId", "filter"]) url.searchParams.delete(key);
+      }
       url.searchParams.set("view", tab);
       window.history.replaceState(null, "", url);
     }
@@ -1057,6 +1076,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       subject={inviteesView?.subject ?? null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="support"
+      onCustomerMissing={id => ctx.invalidateScope(undefined, id)}
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       onClose={() => setInviteesView(null)}
     />
@@ -1220,7 +1240,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       {queryState.basis === "PERIOD_EVENT" && !monthCalendar && (calendarDenied ? <AnalyticsReadDenied compact /> : calendarError ? <BlockState state="error" compact title="统计月份加载失败" detail={calendarError} onRetry={() => setCalendarRetry(n => n + 1)} retryLabel="重试" />
         : <div className="sa-state" role="status">正在加载统计月份…</div>)}
       {queryState.basis === "PERIOD_EVENT" && monthCalendar?.length === 0 && <BlockState state="empty" title={calendarGeneration === "UPGRADING" ? "数据正在升级" : PERF_UNAVAILABLE_VALUE.reason} onRetry={() => setCalendarRetry(n => n + 1)} />}
-      {loading && <div className="sa-state" role="status">正在加载…<Button type="button" size="sm" onClick={() => { controllerRef.current?.abort(); generation.current++; setLoading(false); setCancelled(true); setData(null); }}>取消</Button></div>}
+      {loading && <div className="sa-state" role="status">正在加载…<Button type="button" size="sm" onClick={() => { controllerRef.current?.abort(); generation.current++; setLoading(false); setCancelled(true); setPendingPager(null); setData(null); }}>取消</Button></div>}
       {error ? <BlockState state="error" title={isCustomerStatistics ? "客户统计加载失败" : "统计数据加载失败"} detail={error}
         onRetry={reloadFirstPage} retryLabel={error.includes("第一页") ? "从第一页重新加载" : "重试"} /> : cancelled && <div className="sa-state" role="status">已取消加载，筛选条件不变。<Button type="button" size="sm" onClick={reloadFirstPage}>重试</Button></div>}
       {data && current && personnel && <>
@@ -1280,8 +1300,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           {noManagedGroups && <BlockState state="empty" title="当前没有负责组。" />}
         </> : <>{queryState.view === "CUSTOMERS" && <div className="sa-legend"><span>金额单位 {nexGridBrandText(currency)}</span><span><span className="sa-dot on" aria-hidden="true" />本统计期活跃</span><span><span className="sa-dot off" aria-hidden="true" />本统计期未活跃</span><span><span className="sa-cell-unknown">—</span> 数据还在同步</span><span>点客户名查看资料与记录</span></div>}
           {sessionError && <TodoHoldNotice name={customerName(sessionError)} onRead={() => { const row = sessionError; setSessionError(null); openSessions(row); }} onDismiss={() => setSessionError(null)} />}
-          <AnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target) => { setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={!isPersonal && queryState.view === "CUSTOMERS" ? sessionStart : undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} /><AnalyticsPagination data={data} page={queryState.pageNum} pageSize={data.pageSize} sizes={ANALYTICS_SIZES} loading={loading} onPage={page} onPageSize={pageSize => change({ pageSize })} />{data.versionState === "UNKNOWN" && <p className="sa-disclosure">这份数据还在变，暂时不能翻页；请刷新后重试。</p>}</>}
+          <AnalyticsTable invitationProjection={invitationProjection} data={data} currency={currency} drill={change} openProfile={(id) => { setInviteesView(null); setProfileId(id); }} openInvitees={canOpenInvitees ? (target) => { setProfileId(null); setInviteesView(target); } : undefined} selectedInviteesId={inviteesView?.subject.targetId} session={!isPersonal && queryState.view === "CUSTOMERS" ? sessionStart : undefined} perf={perf} query={queryState} onSourceRefreshed={setData} onSourceDenied={invalidateAgentScope} onAgentMissing={reloadAfterMissingAgent} /></>}
       </>}
+      {pager && <AnalyticsPagination data={pager} page={queryState.pageNum} pageSize={queryState.pageSize ?? ANALYTICS_SIZES[0]} sizes={ANALYTICS_SIZES} loading={loading || !data} onPage={page} onPageSize={pageSize => change({ pageSize })} />}
+      {data && queryState.view !== "OVERVIEW" && data.versionState === "UNKNOWN" && <p className="sa-disclosure">这份数据还在变，暂时不能翻页；请刷新后重试。</p>}
     </Panel>}
     {unavailableAgentDrawer}
     {(showStatistics || periodDetail) && fundSource && <M1StatisticDetails key={`${periodDetail ?? fundMetric}:${fundSource.kind === "fund" ? fundSource.origin.asOf : ""}`} source={fundSource} onClose={() => { setFundMetric(null); setPeriodDetail(null); }} onInvalid={invalidateFund} />}

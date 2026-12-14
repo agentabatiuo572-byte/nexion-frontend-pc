@@ -116,6 +116,7 @@ function CountLine({
         <span
           className={value === 0 ? "inv-cnt-zero" : "inv-cnt-val"}
           aria-label={`${relationName} ${formatted} 人`}
+          onClick={event => event.stopPropagation()}
         >
           {formatted}
         </span>

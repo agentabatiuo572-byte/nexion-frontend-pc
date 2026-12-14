@@ -218,6 +218,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const statSource = useMemo<StatisticSource | null>(() => overview && maintenanceChoice && (!maintenanceChoice.day || overview.performance.trend.some(day => day.day === maintenanceChoice.day))
     ? { kind: "maintenance", overview, choice: maintenanceChoice } : null, [overview, maintenanceChoice]);
   const rows = snapshot?.customers.available ? snapshot.customers : null;
+  const [customerTotal, setCustomerTotal] = useState(0);
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -230,15 +231,15 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const [recent, setRecent] = useState<Awaited<ReturnType<typeof fetchMRecentAdvisorConversations>> | null>(null);
   const [recentError, setRecentError] = useState<string | null>(null);
   const [recentRefresh, setRecentRefresh] = useState(0);
-  const [filter, setFilter] = useState<SupportCustomerFilter>(() => { if (typeof window === "undefined") return "TODO"; const value = new URLSearchParams(window.location.search).get("filter"); return filters.find(x => x.value === value)?.value ?? "TODO"; });
+  const [filter, setFilter] = useState<SupportCustomerFilter>(() => { if (typeof window === "undefined" || !active || view !== "customers") return "TODO"; const value = new URLSearchParams(window.location.search).get("filter"); return filters.find(x => x.value === value)?.value ?? "TODO"; });
   const [page, setPage] = useState(() => {
-    if (typeof window === "undefined" || !active) return 1;
+    if (typeof window === "undefined" || !active || view !== "customers") return 1;
     const value = new URLSearchParams(window.location.search).get("page");
     const number = Number(value);
     return value && /^[1-9]\d*$/.test(value) && Number.isSafeInteger(number) ? number : 1;
   });
   const [pageSize, setPageSize] = useState(() => {
-    const size = typeof window === "undefined" || !active ? null : new URLSearchParams(window.location.search).get("pageSize");
+    const size = typeof window === "undefined" || !active || view !== "customers" ? null : new URLSearchParams(window.location.search).get("pageSize");
     return PAGE_SIZES.find(value => String(value) === size) ?? PAGE_SIZES[0];
   });
   const [keywordDraft, setKeywordDraft] = useState("");
@@ -301,6 +302,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
 
   useEffect(() => {
     setSelfAvatarSnapshot(null); setMaintenanceChoice(null); setInviteesView(null);
+    setCustomerTotal(0);
     setDetailId(null); setDetail(null); setSnapshot(null); setFundsMissing(false);
   }, [authEpoch]);
 
@@ -345,6 +347,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
           const lastPage = Math.max(1, Math.ceil(next.customers.total / pageSize));
           if (page > lastPage) { setPage(lastPage); return; }
         }
+        setCustomerTotal(view === "customers" && next.customers.available ? next.customers.total : 0);
         setSnapshot(next);
         const real = next.customers.records.find(row => !row.robot);
         if (real) onInvitationProjection?.(real.invitationCounts !== undefined);
@@ -352,7 +355,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
         if (!next.customers.available) setRowsError("当前筛选条件暂不可用，请调整服务规则后重试。");
       })
       // 旧后端不认「提现中」：422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），和算不出（available=false）、0 人分开写（customersState）。
-      .catch((error) => { if (!controller.signal.aborted) { setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); setRowsFilterRejected(error instanceof SupportClientError && (error.status === 422 || error.status === 200 && error.apiCode === 422) && error.backendMessage === "SUPPORT_FILTER_INVALID"); } })
+      .catch((error) => { if (!controller.signal.aborted) { setCustomerTotal(0); setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error)); setRowsFilterRejected(error instanceof SupportClientError && (error.status === 422 || error.status === 200 && error.apiCode === 422) && error.backendMessage === "SUPPORT_FILTER_INVALID"); } })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
     return () => { controller.abort(); if (snapshotController.current === controller) snapshotController.current = null; };
   }, [authEpoch, view, page, pageSize, keyword, activeFilter, rowsRefresh, withFunds, onInvitationProjection]);
@@ -381,7 +384,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     const actorKey = actorStamp();
     const pending = maintenanceCommands.list().find((row) => row.actorId === adminId && row.payload.customerId === customerId) ?? null;
     setInvitationRetrying(false); setInvitationError(null);
-    setDetailId(customerId); setDetail(null); setHistory(null); setDetailLoading(true); setDetailError(null); setMaintenanceAction(null); setSaveError(null); setReason(""); setMaintenancePending(pending);
+    setDetailId(customerId); setDetail(null); setHistory(null); setHistoryLoading(false); setHistoryError(null); setDetailLoading(true); setDetailError(null); setMaintenanceAction(null); setSaveError(null); setReason(""); setMaintenancePending(pending);
     setTransferInScope(null); setMaintenanceNeedsRefresh(false);
     try {
       const next = await supportEnhancements.customerDetail(customerId);
@@ -403,7 +406,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   }, [adminId, permission, invalidateCustomerOnDenied]);
   const closeDetail = useCallback(() => {
     setInvitationRetrying(false); setInvitationError(null);
-    detailsGeneration.current += 1; setDetailId(null); setDetail(null); setHistory(null); setMaintenanceAction(null); setReason(""); setSaveError(null); setMaintenancePending(null); setTransferInScope(null); setMaintenanceNeedsRefresh(false);
+    detailsGeneration.current += 1; setDetailId(null); setDetail(null); setHistory(null); setHistoryLoading(false); setHistoryError(null); setMaintenanceAction(null); setReason(""); setSaveError(null); setMaintenancePending(null); setTransferInScope(null); setMaintenanceNeedsRefresh(false);
     setDrawerView("profile"); setFundsFor(null); setPaySub(null); setPayFrame(null); setPayState(null);
   }, []);
   const openCustomer = (customerId: string, nextView: "profile" | "funds") => { setInviteesView(null); setDrawerView(nextView); setFundsFor(nextView === "funds" ? customerId : null); void openDetail(customerId); };
@@ -716,7 +719,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
         const inviteCounts = row.robot ? undefined : row.invitationCounts;
         return <Tr key={row.customerId} data-customer-row={row.customerId} selected={row.customerId === detailId || inviteesView?.subject.targetId === row.customerId} onOpen={() => openCustomer(row.customerId, "profile")}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><RobotNamed robot={row.robot === true}><CustomerNameButton name={customerName(row)} onOpen={() => openCustomer(row.customerId, "profile")} /></RobotNamed><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td><Td><span className="m1-status-cell"><span className="m1-tags"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag></span>{(row.waitingReply || row.maintenanceEnabled && row.firstContact) && <span className="m1-tags">{row.waitingReply && <StatusTag tone="warn" icon={MessageSquare}>待回复</StatusTag>}{row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral" icon={UserRoundPlus}>首次待联系</StatusTag>}</span>}</span></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}{showInviteCounts && <Td align="right"><InvitationCountsCell view={invitationCountsView(inviteCounts)} subjectName={customerName(row)} onOpen={canOpenInvitees ? (relation) => { closeDetail(); setInviteesView({ relation, subject: { targetId: row.customerId, name: customerName(row), userNo: row.customerNo ?? m1CustomerCode(row.customerId), directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null, indirectCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.indirect : null } }); } : undefined} /></Td>}<Td align="right"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => openCustomer(row.customerId, "funds")} /></Td><Td><span className="m1-nowrap"><ListTime value={row.lastEffectiveAt} /></span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>;
       })}</tbody></Table>}
-      {rows && rows.total > 0 && <Pager label="我的客户" total={rows.total} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
+      {customerTotal > 0 && <Pager label="我的客户" total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
     <InviteesDrawer
@@ -724,6 +727,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       subject={inviteesView?.subject ?? null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="support"
+      onCustomerMissing={id => ctx.invalidateScope(undefined, id)}
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       onClose={() => setInviteesView(null)}
     />

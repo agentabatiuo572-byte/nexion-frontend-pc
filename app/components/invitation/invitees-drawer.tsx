@@ -8,13 +8,14 @@
  * - 抽屉内仅 `.rd-drawer-body` 一层滚动，分页固定在 Drawer 底栏；
  * - 完整覆盖加载、读取失败可重试、0 人、名单不全（PARTIAL）、客服无权（403 SUPPORT_TEAM_READ_FORBIDDEN）与不可点行。
  */
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import Link from "next/link";
 import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, Users, type LucideIcon } from "lucide-react";
 import {
   BlockState, Button, Drawer, ListTime, Notice, Pager, PageTabs, StatusTag,
   Table, TableLoading, Td, Th, Tr, useTabIds, type StateTone,
 } from "@/app/components/rd";
+import { supportCustomerNotFound } from "@/lib/admin/m-support-client";
 import { businessZone } from "@/lib/admin/business-time";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -55,6 +56,7 @@ export interface InviteesDrawerProps {
   /** 跳转详情页时携带的返回地址（ST-60）。 */
   returnTo?: string;
   onClose: () => void;
+  onCustomerMissing?: (customerId: string) => void;
   /** 客服工作台可选回调：点可点行时直接打开客户资料抽屉；不传时跳完整客户档案路由。 */
   onOpenCustomer?: (customerId: string) => void;
   /** 可选自定义分页加载函数（不传时默认调用 invitees-client 的请求）。 */
@@ -120,6 +122,7 @@ export function InviteesDrawer({
   canOpenUserDetail = true,
   returnTo,
   onClose,
+  onCustomerMissing,
   onOpenCustomer,
   loadPage,
 }: InviteesDrawerProps) {
@@ -158,6 +161,10 @@ export function InviteesDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjectKey]);
 
+  const customerMissing = useEffectEvent((customerId: string) => {
+    onClose();
+    onCustomerMissing?.(customerId);
+  });
   const targetId = open && subject ? subject.targetId : "";
 
   useEffect(() => {
@@ -182,7 +189,7 @@ export function InviteesDrawer({
           return;
         }
         setData(result);
-        if (result.total !== null) {
+        if (result.status === "AVAILABLE" && result.total !== null) {
           setTabTotals((prev) => (
             relation === "DIRECT"
               ? { ...prev, direct: result.total }
@@ -197,6 +204,10 @@ export function InviteesDrawer({
       (cause) => {
         if (controller.signal.aborted) return;
         setData(null);
+        if (scope === "support" && supportCustomerNotFound(cause)) {
+          customerMissing(targetId);
+          return;
+        }
         const denial = inviteesDenial(cause);
         if (denial === "session") return;
         if (denial) {
@@ -229,7 +240,9 @@ export function InviteesDrawer({
   const showLayer = relation === "INDIRECT";
   const colCount = showLayer ? 4 : 3;
   const isLoading = loading || (!data && !error && !forbidden && Boolean(targetId));
-  const showPager = !forbidden && !error && data !== null && data.total !== null && data.total > 0;
+  // PARTIAL.total 仅表示已读数。分页范围和页签只使用同一关系上次确切的人数。
+  const exactTotal = relation === "DIRECT" ? tabTotals.direct : tabTotals.indirect;
+  const showPager = !forbidden && !error && data && (data.status === "AVAILABLE" || data.status === "PARTIAL") && data.records.length > 0;
   const hasUnnavigable = scope === "support" && Boolean(data?.records.some((row) => !row.navigable));
   const displayName = subject?.name.trim() || "";
 
@@ -248,12 +261,12 @@ export function InviteesDrawer({
           <span data-mono="">{subject.userNo}</span>
         </>
       )}
-      footer={showPager && data && data.total !== null ? (
+      footer={showPager && exactTotal !== null && exactTotal > 0 ? (
         <div className="inv-drawer-footer">
           <Pager
             label="邀请名单"
             sizeLabel="邀请名单"
-            total={data.total}
+            total={exactTotal}
             page={page}
             pageSize={pageSize}
             sizes={INVITEE_PAGE_SIZES}
