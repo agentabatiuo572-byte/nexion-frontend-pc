@@ -280,13 +280,13 @@
   border: 0;
   border-radius: var(--rd-r-tile);
   background: var(--rd-panel-inner);
-  overflow: hidden;
   min-width: 0;
 }
 
 .h6-val-table {
   width: 100%;
-  border-collapse: collapse;
+  border-collapse: separate;
+  border-spacing: 0;
   font-size: var(--rd-text-aux);
   line-height: var(--rd-lh-aux);
   font-variant-numeric: tabular-nums;
@@ -306,12 +306,14 @@
 .h6-val-table thead th:first-child {
   padding-left: var(--rd-space-3);
   padding-right: var(--rd-space-2);
+  border-top-left-radius: var(--rd-r-tile);
   text-align: left;
 }
 
 .h6-val-table thead th:last-child {
   padding-left: var(--rd-space-2);
   padding-right: var(--rd-space-3);
+  border-top-right-radius: var(--rd-r-tile);
 }
 
 .h6-val-table tbody td {
@@ -320,7 +322,7 @@
   font-weight: var(--rd-weight-medium);
   text-align: right;
   border-bottom: 1px solid var(--rd-line);
-  white-space: nowrap;
+  white-space: normal;
 }
 
 .h6-val-table tbody td:first-child {
@@ -339,6 +341,18 @@
 }
 
 .h6-val-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.h6-val-table tbody tr:last-child td:first-child {
+  border-bottom-left-radius: var(--rd-r-tile);
+}
+
+.h6-val-table tbody tr:last-child td:last-child {
+  border-bottom-right-radius: var(--rd-r-tile);
+}
+
+.h6-val-table tbody tr:has(+ tr[data-coverage="true"]) td:not([data-unapproved="true"]) {
   border-bottom: 0;
 }
 
@@ -364,6 +378,18 @@
   text-align: center;
   vertical-align: middle;
   border-left: 1px solid var(--rd-line);
+  border-bottom: 0;
+  border-bottom-right-radius: var(--rd-r-tile);
+  white-space: nowrap;
+}
+
+.h6-val-cell {
+  display: inline;
+}
+
+.h6-val-num,
+.h6-val-unit {
+  white-space: nowrap;
 }
 
 .h6-val-label {
@@ -480,6 +506,10 @@
   font-weight: var(--rd-weight-semibold);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.h6-code-plain-group {
   white-space: nowrap;
 }
 
@@ -806,6 +836,7 @@
     padding: var(--rd-space-1);
     font-size: var(--rd-text-axis);
     line-height: var(--rd-lh-axis);
+    white-space: normal;
   }
 }
 

@@ -33,8 +33,11 @@ export interface H6ValuationRow {
   label: string;
   subLabel?: string;
   subLabelFull?: string;
+  unit: string;
+  submittedNum: string | null;
   submittedText: string;
   submittedFull?: string;
+  checkedNum: string | null;
   checkedText: string | null;
   checkedFull?: string;
   changed: boolean;
@@ -130,10 +133,15 @@ export function isCompletedH6Batch(batch: Pick<H6Batch, "state" | "generated" | 
   return batch.state === "VOIDED" && batch.stopped === 0 && batch.generated === batch.total && batch.total > 0;
 }
 
+/** 24 位原码展示按 4 位一组拆分，供明文格在窄宽下按组折行（每组内不折行）。 */
+export function splitPlaintextGroups(raw: string): string[] {
+  const clean = stripPlaintextSpaces(raw);
+  return clean.match(/.{1,4}/g) ?? [];
+}
+
 /** 24 位原码展示按 4 位一组加空格；复制时务必使用 stripPlaintextSpaces 去掉空格。 */
 export function formatPlaintextGrouped(raw: string): string {
-  const clean = stripPlaintextSpaces(raw);
-  return clean.replace(/(.{4})(?=.)/g, "$1 ");
+  return splitPlaintextGroups(raw).join(" ");
 }
 
 export function stripPlaintextSpaces(raw: string): string {
@@ -189,31 +197,46 @@ export function buildValuationRows(batch: H6Batch): { rows: H6ValuationRow[]; ch
   const rows: H6ValuationRow[] = [];
 
   if (batch.usdt !== null || decimalNum(sub.directUsdt) > 0 || (chk && decimalNum(chk.directUsdt) > 0)) {
+    const subNum = formatH6Decimal(sub.directUsdt);
+    const chkNum = chk ? formatH6Decimal(chk.directUsdt) : null;
     rows.push({
       key: "usdt",
       label: "USDT 合计",
-      submittedText: `${formatH6Decimal(sub.directUsdt)} USDT`,
-      checkedText: chk ? `${formatH6Decimal(chk.directUsdt)} USDT` : null,
+      unit: "USDT",
+      submittedNum: subNum,
+      submittedText: `${subNum} USDT`,
+      checkedNum: chkNum,
+      checkedText: chkNum !== null ? `${chkNum} USDT` : null,
       changed: chk !== null && decimalsDiffer(sub.directUsdt, chk.directUsdt),
     });
   }
 
   if (batch.uvt !== null || decimalNum(sub.uvt) > 0 || (chk && decimalNum(chk.uvt) > 0)) {
+    const subNum = formatH6Decimal(sub.uvt);
+    const chkNum = chk ? formatH6Decimal(chk.uvt) : null;
     rows.push({
       key: "uvt",
       label: "UVT 合计",
-      submittedText: `${formatH6Decimal(sub.uvt)} UVT`,
-      checkedText: chk ? `${formatH6Decimal(chk.uvt)} UVT` : null,
+      unit: "UVT",
+      submittedNum: subNum,
+      submittedText: `${subNum} UVT`,
+      checkedNum: chkNum,
+      checkedText: chkNum !== null ? `${chkNum} UVT` : null,
       changed: chk !== null && decimalsDiffer(sub.uvt, chk.uvt),
     });
   }
 
   if (batch.tickets !== null || decimalNum(sub.tickets) > 0 || (chk && decimalNum(chk.tickets) > 0)) {
+    const subNum = formatH6Decimal(sub.tickets);
+    const chkNum = chk ? formatH6Decimal(chk.tickets) : null;
     rows.push({
       key: "tickets",
       label: "转盘票合计",
-      submittedText: `${formatH6Decimal(sub.tickets)} 张`,
-      checkedText: chk ? `${formatH6Decimal(chk.tickets)} 张` : null,
+      unit: "张",
+      submittedNum: subNum,
+      submittedText: `${subNum} 张`,
+      checkedNum: chkNum,
+      checkedText: chkNum !== null ? `${chkNum} 张` : null,
       changed: chk !== null && decimalsDiffer(sub.tickets, chk.tickets),
     });
   }
@@ -245,10 +268,13 @@ export function buildValuationRows(batch: H6Batch): { rows: H6ValuationRow[]; ch
       label: "试用设备预估收益",
       subLabel,
       subLabelFull,
+      unit: "USDT",
+      submittedNum: devSub.empty ? null : devSub.display,
       submittedText: devSub.empty ? "—" : `${devSub.display} USDT`,
-      submittedFull: devSub.rounded ? devSub.full : undefined,
+      submittedFull: devSub.empty ? undefined : devSub.full,
+      checkedNum: devChk && !devChk.empty ? devChk.display : null,
       checkedText: devChk ? (devChk.empty ? "—" : `${devChk.display} USDT`) : null,
-      checkedFull: devChk?.rounded ? devChk.full : undefined,
+      checkedFull: devChk && !devChk.empty ? devChk.full : undefined,
       changed: chk !== null && (decimalsDiffer(sub.deviceEstimateUsdt, chk.deviceEstimateUsdt) || dailyChanged),
     });
   }
@@ -258,10 +284,13 @@ export function buildValuationRows(batch: H6Batch): { rows: H6ValuationRow[]; ch
   rows.push({
     key: "coverage",
     label: "计入兑付覆盖率",
+    unit: "USDT",
+    submittedNum: covSub.empty ? null : covSub.display,
     submittedText: covSub.empty ? "—" : `${covSub.display} USDT`,
-    submittedFull: covSub.rounded ? covSub.full : undefined,
+    submittedFull: covSub.empty ? undefined : covSub.full,
+    checkedNum: covChk && !covChk.empty ? covChk.display : null,
     checkedText: covChk ? (covChk.empty ? "—" : `${covChk.display} USDT`) : null,
-    checkedFull: covChk?.rounded ? covChk.full : undefined,
+    checkedFull: covChk && !covChk.empty ? covChk.full : undefined,
     changed: chk !== null && decimalsDiffer(sub.coverageIncrementUsdt, chk.coverageIncrementUsdt),
     isCoverage: true,
   });

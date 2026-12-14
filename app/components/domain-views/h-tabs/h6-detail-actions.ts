@@ -16,7 +16,7 @@ import {
 } from "@/lib/admin/pending-mutation-store";
 import { fmtNum } from "@/lib/format";
 import {
-  describeRetryBlocked, isPendingDirectWriteRetryable, isRecheckFailureCode, stripPlaintextSpaces,
+  batchTrialProductLabel, isPendingDirectWriteRetryable, isRecheckFailureCode, stripPlaintextSpaces,
   type H6DetailActionHandlers, type H6DirectWriteKind, type H6DirectWriteResult, type H6PendingDirectWrite,
 } from "./h6-detail-helpers";
 
@@ -38,13 +38,35 @@ const originals = createPendingMutationStore<Original>({
       : (r.kind === "VOID_BATCH" || r.kind === "RETRY") && r.serial == null),
 });
 
+const REPLAY_REJECTION_REASONS: Readonly<Record<string, string>> = {
+  GIFT_CODE_NOT_VOIDABLE: "当前状态不能作废",
+  GIFT_CODE_SERIAL_NOT_FOUND: "找不到这个序号的礼品码",
+  GIFT_CODE_BATCH_NOT_FOUND: "找不到这个礼品码批次",
+  GIFT_CODE_BATCH_INCOMPLETE: "这一批还没有整批生成完成",
+  GIFT_CODE_BATCH_NOT_FAILED: "这一批当前不是「生成失败」状态",
+  GIFT_CODE_COVERAGE_BELOW_REDLINE: "当前兑付覆盖率低于红线",
+  GIFT_CODE_COVERAGE_UNAVAILABLE: "兑付覆盖率暂时读不到",
+};
+
+function replayRejectionReason(
+  code: string | undefined,
+  record: Pick<Original, "productName" | "productNo">,
+): string | undefined {
+  if (!code) return undefined;
+  if (code === "GIFT_CODE_OUT_OF_STOCK") {
+    return `试用商品 ${batchTrialProductLabel(record)} 现在库存 0 件`;
+  }
+  if (code === "GIFT_CODE_PRODUCT_UNAVAILABLE") {
+    return `试用商品「${batchTrialProductLabel(record)}」当前已停售或不可选`;
+  }
+  return REPLAY_REJECTION_REASONS[code] ?? displayAdminError(code);
+}
+
 function pendingFor(record: Original): H6PendingDirectWrite {
   const { commandKey, kind, batchId, serial, createdAt, expiresAt, replayRejection } = record;
   const actionLabel = { RETRY: "重试生成", VOID_BATCH: "整批作废", VOID_CODE: "作废这张码" }[kind];
   const target = serial == null ? batchId : `${batchId} · 序号\u00A0${fmtNum(serial)}`;
-  const rejection = isRecheckFailureCode(replayRejection)
-    ? describeRetryBlocked({ reasonCode: replayRejection }, record).body
-    : replayRejection && displayAdminError(replayRejection);
+  const rejection = replayRejectionReason(replayRejection, record);
   return {
     commandKey, kind, batchId, serial, actionLabel, expiresAt,
     submittedAt: new Date(createdAt).toISOString(),
