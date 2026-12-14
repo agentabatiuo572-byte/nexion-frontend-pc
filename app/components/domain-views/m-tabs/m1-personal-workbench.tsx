@@ -607,7 +607,6 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
 
   const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
   const showInviter = listRecords.some(row => row.inviter !== undefined);
-  // 待接线：Codex 在 m-support-client.ts 的 customer() 中正式解析透传 invitationCounts 字段。
   const canOpenInvitees = canReadSupportTeam(session);
   const showInviteCounts = listRecords.some(row => row.invitationCounts !== undefined);
   const withdrawingFilter = filter === "WITHDRAWING";
