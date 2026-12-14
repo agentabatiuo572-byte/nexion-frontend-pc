@@ -37,7 +37,8 @@ import {
 import { businessClock, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchH6BatchDetail, fetchH6Codes } from "@/lib/admin/h-client";
-import type { H6Batch, H6Code } from "@/lib/admin/h6-contract";
+import { isRetryExpired, ORIGINAL_UNKNOWN_TEXT, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
+import { H6InvalidResponseError, type H6Batch, type H6Code } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
 import { useH6A2Action, useReach } from "@/lib/nav/use-reach";
 import {
@@ -65,8 +66,7 @@ import "./h6-detail.css";
 export type H6DrawerNotice =
   | { kind: "shown"; serial: number; recordedAt: string }
   | { kind: "copied"; serial: number; recordedAt: string }
-  | { kind: "export-done"; mode: H6ExportMode; rangeStart: number; rangeEnd: number; rows: number; recordedAt: string }
-  | { kind: "void-code-done"; serial: number; recordedAt: string };
+  | { kind: "export-done"; mode: H6ExportMode; rangeStart: number; rangeEnd: number; rows: number; recordedAt: string };
 
 export interface H6DetailDrawerProps {
   open: boolean;
@@ -83,8 +83,11 @@ export interface H6DetailDrawerProps {
   pendingDirectWrite: H6PendingDirectWrite | null;
   onClose: () => void;
   onSelectBatch: (batch: H6Batch) => void;
-  onBatchLoaded?: (batch: H6Batch) => void;
-  onCodesLoaded?: (codes: readonly H6Code[]) => void;
+  closeAfterVoid: boolean;
+  onPageChange: () => void;
+  onReadFailure: (error: unknown) => void;
+  onDetailRead: (id: string, batch: H6Batch | null) => void;
+  onCodesRead: (id: string, from: number, limit: number, rows: H6Code[] | null) => void;
   onHidePlaintext: (serial: number) => void;
   onOpenViewCode: (batch: H6Batch, code: H6Code) => void;
   onOpenCopyCode: (batch: H6Batch, code: H6Code) => void;
@@ -95,6 +98,11 @@ export interface H6DetailDrawerProps {
   onVerifyPendingDirectWrite?: (pending: H6PendingDirectWrite) => void;
   onRetryPendingDirectWrite?: (pending: H6PendingDirectWrite) => void;
   onReleasePendingDirectWrite?: (pending: H6PendingDirectWrite) => void;
+}
+
+// 原因句自带句号时去掉，再由外层句子接上，避免「。。」。
+function withoutEndStop(text: string): string {
+  return text.replace(/[。.]\s*$/, "");
 }
 
 function formatClock(raw: string): string {
@@ -182,12 +190,6 @@ function renderDrawerNotice(notice: H6DrawerNotice) {
           {`已导出并保存：${exportModeLabel(notice.mode)} · 序号 ${fmtNum(notice.rangeStart)}–${fmtNum(notice.rangeEnd)} · ${fmtNum(notice.rows)} 行（已和所选一致）。${clock} 已记录。`}
         </Notice>
       );
-    case "void-code-done":
-      return (
-        <Notice variant="bordered" tone="ok">
-          {`序号 ${fmtNum(notice.serial)} 已作废，当前状态：已作废。${clock} 已记录。`}
-        </Notice>
-      );
   }
 }
 
@@ -204,6 +206,7 @@ export function H6PendingDirectWriteBanner({
   onRetry?: (pending: H6PendingDirectWrite) => void;
   onRelease?: (pending: H6PendingDirectWrite) => void;
 }) {
+  const expired = isRetryExpired(pending);
   return (
     <Notice
       variant="bordered"
@@ -233,7 +236,7 @@ export function H6PendingDirectWriteBanner({
               按原操作重试
             </Button>
           )}
-          {onRelease && (
+          {onRelease && pending.replayRejection && (
             <Button
               size="sm"
               variant="ghost"
@@ -248,11 +251,17 @@ export function H6PendingDirectWriteBanner({
     >
       <p>
         {pending.summary}
-        {retryable
-          ? " 请先刷新核对当前状态；确认未生效后可按原操作重试，不会重复执行。"
-          : " 请先刷新核对当前状态；刷新后若原操作仍可执行，会显示重试入口。"}
+        {pending.replayRejection
+          ? ` 按原操作重试被拒绝：${withoutEndStop(pending.replayRejection)}。原操作没有生效；核实批次当前状态后，可点「核实后解除」。`
+          : expired
+            ? ` ${RETRY_EXPIRED_TEXT}请先刷新核对当前状态。`
+            : pending.retryError
+              ? ` ${pending.retryError}`
+              : retryable
+                ? " 请先刷新核对当前状态；确认未生效后可按原操作重试，不会重复执行。"
+                : " 请先刷新核对当前状态；刷新后若原操作仍可执行，会显示重试入口。"}
       </p>
-      {pending.checkError && <p>{`最近核对失败：${pending.checkError}`}</p>}
+      {pending.checkError && <p>{`刚才没读到批次当前状态：${withoutEndStop(pending.checkError)}。可以再点「刷新核对」。`}</p>}
       <details className="h6-pending-tech">
         <summary>
           <ChevronRight size={13} className="h6-pending-chevron" aria-hidden />
@@ -292,8 +301,11 @@ export function H6DetailDrawer({
   pendingDirectWrite,
   onClose,
   onSelectBatch,
-  onBatchLoaded,
-  onCodesLoaded,
+  closeAfterVoid,
+  onPageChange,
+  onReadFailure,
+  onDetailRead,
+  onCodesRead,
   onHidePlaintext,
   onOpenViewCode,
   onOpenCopyCode,
@@ -347,24 +359,27 @@ export function H6DetailDrawer({
   useEffect(() => {
     if (!open || !batchId) return;
     const seq = ++detailSeqRef.current;
+    onDetailRead(batchId, null);
     setDetailLoading(true);
     setDetailError(null);
 
     void fetchH6BatchDetail(batchId)
       .then((fresh) => {
         if (seq !== detailSeqRef.current) return;
+        onDetailRead(batchId, fresh);
         setDetail(fresh);
         setDetailError(null);
         setDetailLoading(false);
-        onBatchLoaded?.(fresh);
       })
       .catch((err: unknown) => {
         if (seq !== detailSeqRef.current) return;
         setDetail(null);
+        onReadFailure(err);
         setDetailError(displayAdminReadError(err));
         setDetailLoading(false);
       });
-  }, [open, batchId, refreshToken, detailReloadTick, onBatchLoaded]);
+    return () => { detailSeqRef.current++; };
+  }, [open, batchId, refreshToken, detailReloadTick, onReadFailure, onDetailRead]);
 
   // 完整批次拉取按序号分页码列表（ST-27 竞态取消；未完成或中途停止批次绝不请求码表）
   const activeBatchId = activeBatch?.batchId ?? null;
@@ -379,24 +394,34 @@ export function H6DetailDrawer({
     }
     const seq = ++codesSeqRef.current;
     const fromSerial = (codePage - 1) * codePageSize + 1;
+    onCodesRead(activeBatchId, fromSerial, codePageSize, null);
     setCodesLoading(true);
     setCodesError(null);
 
     void fetchH6Codes(activeBatchId, { fromSerial, limit: codePageSize })
       .then((res) => {
         if (seq !== codesSeqRef.current) return;
+        if (res.items.length !== Math.min(codePageSize, activeGenerated - fromSerial + 1)
+          || res.items.some((item, i) => item.serial !== fromSerial + i)) throw new H6InvalidResponseError();
+        onCodesRead(activeBatchId, fromSerial, codePageSize, res.items);
         setCodes(res.items);
         setCodesError(null);
         setCodesLoading(false);
-        onCodesLoaded?.(res.items);
       })
       .catch((err: unknown) => {
         if (seq !== codesSeqRef.current) return;
         setCodes([]);
+        onReadFailure(err);
         setCodesError(displayAdminReadError(err));
         setCodesLoading(false);
       });
-  }, [open, activeBatchId, completed, activeGenerated, codePage, codePageSize, refreshToken, codesReloadTick, onCodesLoaded]);
+    return () => { codesSeqRef.current++; };
+  }, [open, activeBatchId, completed, activeGenerated, codePage, codePageSize, refreshToken, codesReloadTick, onReadFailure, onCodesRead]);
+
+  // 已确认的整批作废先同步打开的详情和码页，读回失败时保留原位重试入口。
+  useEffect(() => {
+    if (closeAfterVoid && detail?.batchId === batchId && detail?.state === "VOIDED" && !codesLoading && !codesError) onClose();
+  }, [closeAfterVoid, detail, batchId, codesLoading, codesError, onClose]);
 
   const reloadDetail = useCallback(() => setDetailReloadTick((n) => n + 1), []);
   const reloadCodes = useCallback(() => setCodesReloadTick((n) => n + 1), []);
@@ -458,9 +483,13 @@ export function H6DetailDrawer({
   const matchingPending = pendingDirectWrite && activeBatch && pendingDirectWrite.batchId === activeBatch.batchId
     ? pendingDirectWrite
     : null;
-  const pendingRetryable = matchingPending
-    ? isPendingDirectWriteRetryable(matchingPending, activeBatch, codes)
+  const pendingRetryable = matchingPending && !detailLoading && !detailError
+    ? isPendingDirectWriteRetryable(matchingPending, ctx.access)
     : false;
+
+  const blocked = matchingPending ? ORIGINAL_UNKNOWN_TEXT
+    : detailLoading || detail?.batchId !== batchId || closeAfterVoid ? "正在加载批次详情…" : undefined;
+  const codeBlocked = blocked ?? (codesLoading ? "正在加载…" : undefined);
 
   const renderValuationSection = (batch: H6Batch) => {
     if (!valuation) return null;
@@ -703,6 +732,7 @@ export function H6DetailDrawer({
                   <Button
                     variant="danger-outline"
                     icon={<Ban size={14} aria-hidden />}
+                    disabledReason={blocked}
                     onClick={() => onOpenVoidBatch(batch)}
                   >
                     整批作废…
@@ -714,6 +744,7 @@ export function H6DetailDrawer({
                 {canExport && (
                   <Button
                     icon={<Download size={14} aria-hidden />}
+                    disabledReason={blocked}
                     onClick={() => onOpenExport(batch)}
                   >
                     导出…
@@ -744,6 +775,7 @@ export function H6DetailDrawer({
               {canExport && (
                 <Button
                   icon={<Download size={14} aria-hidden />}
+                  disabledReason={blocked}
                   onClick={() => onOpenExport(batch)}
                 >
                   导出…
@@ -770,6 +802,7 @@ export function H6DetailDrawer({
               <Button
                 variant="danger-outline"
                 icon={<Ban size={14} aria-hidden />}
+                disabledReason={blocked}
                 onClick={() => onOpenVoidBatch(batch)}
               >
                 整批作废…
@@ -794,6 +827,7 @@ export function H6DetailDrawer({
                 <Button
                   variant="danger-outline"
                   icon={<Ban size={14} aria-hidden />}
+                  disabledReason={blocked}
                   onClick={() => onOpenVoidBatch(batch)}
                 >
                   整批作废…
@@ -806,6 +840,7 @@ export function H6DetailDrawer({
                 <Button
                   variant="primary"
                   icon={<RotateCcw size={14} aria-hidden />}
+                  disabledReason={blocked}
                   onClick={() => onOpenRetry(batch)}
                 >
                   重试…
@@ -863,19 +898,6 @@ export function H6DetailDrawer({
               >
                 <span className="rd-btn-face">
                   去审批
-                  <ExternalLink size={13} aria-hidden />
-                </span>
-              </Link>
-            )}
-            {a2Action === null && canReachA2 && (
-              <Link
-                className="rd-btn h6-row-link"
-                data-variant="secondary"
-                href={h6A2Href(batch, returnTo)}
-                prefetch={false}
-              >
-                <span className="rd-btn-face">
-                  打开审批单
                   <ExternalLink size={13} aria-hidden />
                 </span>
               </Link>
@@ -1002,6 +1024,7 @@ export function H6DetailDrawer({
                               label: "作废这张码…",
                               icon: <Ban size={14} aria-hidden />,
                               danger: true,
+                              disabledReason: codeBlocked,
                               onSelect: () => onOpenVoidCode(batch, code),
                             },
                           ]
@@ -1053,6 +1076,7 @@ export function H6DetailDrawer({
                                       size="sm"
                                       icon={<Eye size={13} aria-hidden />}
                                       disabled={!viewAct.enabled}
+                                      disabledReason={codeBlocked}
                                       onClick={() => onOpenViewCode(batch, code)}
                                     >
                                       查看
@@ -1065,6 +1089,7 @@ export function H6DetailDrawer({
                                     size="sm"
                                     icon={<Copy size={13} aria-hidden />}
                                     disabled={!copyAct.enabled}
+                                    disabledReason={codeBlocked}
                                     onClick={() => onOpenCopyCode(batch, code)}
                                   >
                                     复制
@@ -1101,8 +1126,10 @@ export function H6DetailDrawer({
                     pageSize={codePageSize}
                     sizes={H6_CODE_PAGE_SIZES}
                     loading={codesLoading}
-                    onPage={(nextPage) => setCodePage(nextPage)}
+                    onPage={(nextPage) => { onPageChange(); setCodes([]); setCodePage(nextPage); }}
                     onPageSize={(nextSize) => {
+                      onPageChange();
+                      setCodes([]);
                       setCodePageSize(nextSize);
                       setCodePage(1);
                     }}

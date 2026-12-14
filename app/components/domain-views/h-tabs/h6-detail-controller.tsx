@@ -3,7 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button, Notice } from "@/app/components/rd";
 import { businessClock } from "@/lib/admin/business-time";
-import type { H6Batch, H6Code } from "@/lib/admin/h6-contract";
+import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
+import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { ORIGINAL_UNKNOWN_TEXT } from "@/lib/admin/pending-mutation-store";
+import { h6DetailActions, h6Denied, h6Failure, h6Rejection, restoreH6Pending } from "./h6-detail-actions";
+import { H6_AUDIT_UNAVAILABLE, type H6Batch, type H6Code } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
 import H6GiftCodes from "./h6-gift-codes";
 import type { H6ListHooks } from "./h6-display";
@@ -11,7 +16,8 @@ import {
   computeExportSegments,
   exportModeLabel,
   isPendingDirectWriteRetryable,
-  type H6DetailActionHandlers,
+  type H6DirectWriteResult,
+  type H6DirectWriteKind,
   type H6ExportMode,
   type H6PendingDirectWrite,
 } from "./h6-detail-helpers";
@@ -24,7 +30,7 @@ import { H6DetailModals, type H6ActiveModal } from "./h6-detail-modals";
 import type { H6Ctx } from "./types";
 
 type H6PageBanner =
-  | { kind: "voided"; batchId: string; summary: string; recordedAt: string }
+  | { kind: "voided" | "void-code"; batchId: string; summary: string; recordedAt: string }
   | { kind: "retried"; batchId: string; summary: string; recordedAt: string }
   | { kind: "exported"; batchId: string; mode: H6ExportMode; rangeStart: number; rangeEnd: number; rows: number; recordedAt: string };
 
@@ -37,33 +43,41 @@ export interface H6GiftCodesWorkspaceProps {
   ctx: H6Ctx;
   /** 新建批次外壳（H6CreateHost）传入的 hooks：建批入口、建批结果横幅、新批次高亮。 */
   externalHooks?: H6ListHooks;
-  /** 待接线：后续逻辑任务通过 handlers 注入原码查看/复制、导出、作废、重试与结果未知重放实现。 */
-  handlers?: H6DetailActionHandlers;
 }
 
 export function H6GiftCodesWorkspace({
   ctx,
   externalHooks,
-  handlers,
 }: H6GiftCodesWorkspaceProps) {
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [activeBatchId, setActiveBatchId] = useState<string | null>(null);
   const [seedBatch, setSeedBatch] = useState<H6Batch | null>(null);
-  const [loadedBatch, setLoadedBatch] = useState<H6Batch | null>(null);
-  const [loadedCodes, setLoadedCodes] = useState<readonly H6Code[]>([]);
   const [pageItems, setPageItems] = useState<readonly H6Batch[]>([]);
+  const [listLoading, setListLoading] = useState(false);
 
   const [revealedCodes, setRevealedCodes] = useState<Record<number, string>>({});
   const [highlightedSerial, setHighlightedSerial] = useState<number | null>(null);
   const [drawerNotice, setDrawerNotice] = useState<H6DrawerNotice | null>(null);
   const [pageBanner, setPageBanner] = useState<H6PageBanner | null>(null);
-  const [pendingDirectWrite, setPendingDirectWrite] = useState<H6PendingDirectWrite | null>(null);
+  const [pendingWrites, setPendingWrites] = useState(restoreH6Pending);
+  const pendingDirectWrite = pendingWrites.find(item => item.batchId === activeBatchId) ?? null;
+  const [closeAfterVoid, setCloseAfterVoid] = useState(false);
+  const currentBatch = useRef<string | null>(null);
   const [releaseTarget, setReleaseTarget] = useState<H6PendingDirectWrite | null>(null);
   const [modal, setModal] = useState<H6ActiveModal | null>(null);
   const [refreshToken, setRefreshToken] = useState(0);
   const topNoticeRef = useRef<HTMLDivElement>(null);
 
-  // 整批作废/重试/导出产生页级提示条后，若列表曾向下滚过，自动滚回可见位置以免遗漏结果反馈
+  // 打开页面期间越过 24 小时也要收起重放入口，不删除原记录。
+  useEffect(() => {
+    const now = Date.now();
+    const next = Math.min(...pendingWrites.map(p => p.expiresAt).filter(t => t > now));
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => setPendingWrites(prev => [...prev]), next - now);
+    return () => window.clearTimeout(timer);
+  }, [pendingWrites]);
+
+  // 作废/重试/导出产生页级提示条后，若列表曾向下滚过，自动滚回可见位置以免遗漏结果反馈
   useEffect(() => {
     if (!pageBanner) return;
     topNoticeRef.current?.scrollIntoView({ block: "nearest" });
@@ -78,28 +92,28 @@ export function H6GiftCodesWorkspace({
   const handleOpenDetail = useCallback((batch: H6Batch, items: readonly H6Batch[]) => {
     clearTransientDrawerState();
     setPageItems(items);
+    currentBatch.current = batch.batchId;
+    setCloseAfterVoid(false);
     setSeedBatch(batch);
-    setLoadedBatch(null);
-    setLoadedCodes([]);
     setActiveBatchId(batch.batchId);
     setDrawerOpen(true);
   }, [clearTransientDrawerState]);
 
   const handleSelectBatch = useCallback((batch: H6Batch) => {
     clearTransientDrawerState();
+    currentBatch.current = batch.batchId;
+    setCloseAfterVoid(false);
     setSeedBatch(batch);
-    setLoadedBatch(null);
-    setLoadedCodes([]);
     setActiveBatchId(batch.batchId);
   }, [clearTransientDrawerState]);
 
   const handleCloseDrawer = useCallback(() => {
     clearTransientDrawerState();
+    currentBatch.current = null;
+    setCloseAfterVoid(false);
     setDrawerOpen(false);
     setActiveBatchId(null);
     setSeedBatch(null);
-    setLoadedBatch(null);
-    setLoadedCodes([]);
   }, [clearTransientDrawerState]);
 
   const handleHidePlaintext = useCallback((serial: number) => {
@@ -146,237 +160,208 @@ export function H6GiftCodesWorkspace({
   }, []);
 
   const handleChangeExportMode = useCallback((mode: H6ExportMode) => {
-    setModal((prev) => (prev?.kind === "export" ? { ...prev, mode, error: null } : prev));
+    setModal((prev) => (prev?.kind === "export" ? { ...prev, mode, mismatch: null, error: null } : prev));
   }, []);
 
   const handleChangeExportSegment = useCallback((segment: number) => {
-    setModal((prev) => (prev?.kind === "export" ? { ...prev, segment, error: null } : prev));
+    setModal((prev) => (prev?.kind === "export" ? { ...prev, segment, mismatch: null, error: null } : prev));
   }, []);
 
   const handleSwapRetryToVoidBatch = useCallback((batch: H6Batch) => {
     setModal({ kind: "void-batch", batch, error: null });
   }, []);
 
+  const updatePending = useCallback((pending: H6PendingDirectWrite) => {
+    setPendingWrites(prev => [...prev.filter(item => item.commandKey !== pending.commandKey), pending]);
+  }, []);
+
+  const forgetPending = useCallback((pending: H6PendingDirectWrite) => {
+    setPendingWrites(prev => prev.filter(item => item.commandKey !== pending.commandKey));
+  }, []);
+
+  const handleDenial = useCallback((error: unknown) => {
+    if (!h6Denied(error)) return false;
+    const { status, reasonCode } = h6Failure(error);
+    clearTransientDrawerState();
+    setModal(null);
+    announcePermissionDenied(reasonCode ? displayAdminError(error) : undefined);
+    if (isAdminAuthFailure(status ?? 0, reasonCode)) resetAdminSession();
+    return true;
+  }, [clearTransientDrawerState]);
+
+  const handleBatchPage = useCallback((items: readonly H6Batch[] | null, loading: boolean) => {
+    setListLoading(loading);
+    if (loading) return;
+    setPageItems(items ?? []);
+    // 抽屉内用详情和目标序号，页级的整批操作用最新列表行。读列表不能代替首次主动核对。
+    const activeId = currentBatch.current;
+    setPendingWrites(prev => prev.map(p => {
+      if (p.batchId === activeId || p.kind === "VOID_CODE" || p.verifiedActions === undefined) return p;
+      const row = items?.find(item => item.batchId === p.batchId);
+      if (items && !row) return p;
+      return { ...p, verifiedActions: row?.actions ?? null };
+    }));
+  }, []);
+
+  const handleDetailRead = useCallback((id: string, batch: H6Batch | null) => {
+    setPendingWrites(prev => prev.map(p => {
+      if (p.batchId !== id || p.verifiedActions === undefined) return p;
+      if (p.kind === "VOID_CODE") return { ...p, detailUnavailable: batch?.state !== "ACTIVE" };
+      return { ...p, verifiedActions: batch?.actions ?? null };
+    }));
+  }, []);
+
+  const handleCodesRead = useCallback((id: string, from: number, limit: number, rows: H6Code[] | null) => {
+    setPendingWrites(prev => prev.map(p => {
+      if (p.batchId !== id || p.verifiedActions === undefined || p.kind !== "VOID_CODE"
+        || p.serial == null || p.serial < from || p.serial >= from + limit) return p;
+      const row = rows?.find(item => item.serial === p.serial);
+      return { ...p, verifiedActions: row?.state === "UNCLAIMED" ? row.actions : null };
+    }));
+  }, []);
+
+  const recordSuccess = useCallback((
+    kind: H6DirectWriteKind, batchId: string, serial: number | undefined,
+    result: Extract<H6DirectWriteResult, { status: "ok" }>,
+  ) => {
+    const { recordedAt, summary } = result;
+    const banner = kind === "VOID_CODE" ? "void-code" : kind === "VOID_BATCH" ? "voided" : "retried";
+    setPageBanner({ kind: banner, batchId, summary, recordedAt });
+    if (currentBatch.current === batchId) {
+      if (kind === "VOID_CODE" && serial != null) {
+        setHighlightedSerial(serial);
+        setDrawerNotice(null);
+      }
+      if (kind === "VOID_BATCH") setCloseAfterVoid(true);
+    }
+    setRefreshToken(n => n + 1);
+  }, []);
+
   const handleSubmitModal = useCallback(async (active: H6ActiveModal, reason: string) => {
-    if (active.kind === "view") {
-      if (!handlers?.onViewPlaintext) {
-        // 待接线：调用 requestH6Plaintext(batchId, serial, { purpose: "VIEW", reason }, key)
-        ctx.toast(`查看序号 ${fmtNum(active.code.serial)} 原码接口待接线`, "info");
-        return;
-      }
-      const res = await handlers.onViewPlaintext({ batch: active.batch, code: active.code, reason });
-      if (res.status === "ok") {
-        setRevealedCodes((prev) => ({ ...prev, [active.code.serial]: res.code }));
-        setHighlightedSerial(active.code.serial);
-        setDrawerNotice({ kind: "shown", serial: active.code.serial, recordedAt: res.recordedAt });
-        setModal(null);
-      } else if (res.status === "audit_unavailable") {
-        setModal((prev) => (prev?.kind === "view" ? { ...prev, traceFail: true, error: null } : prev));
-      } else {
-        setModal((prev) => (prev?.kind === "view" ? { ...prev, traceFail: false, error: res.message } : prev));
-      }
+    const { batch } = active;
+    const { batchId } = batch;
+    if (pendingWrites.some(item => item.batchId === batchId)) throw new Error(ORIGINAL_UNKNOWN_TEXT);
+    const action = { view: "VIEW", copy: "COPY", export: "EXPORT", retry: "RETRY", "void-code": "VOID", "void-batch": "VOID" } as const;
+    if (!ctx.access.action(action[active.kind], "code" in active ? active.code.actions : batch.actions).enabled) {
+      handleDenial(Object.assign(new Error("GIFT_CODE_FORBIDDEN"), { status: 403 }));
       return;
     }
-
-    if (active.kind === "copy") {
-      if (!handlers?.onCopyPlaintext) {
-        // 待接线：调用 requestH6Plaintext(batchId, serial, { purpose: "COPY", reason }, key) 并写入剪贴板（去空格 24 位）
-        ctx.toast(`复制序号 ${fmtNum(active.code.serial)} 原码接口待接线`, "info");
-        return;
-      }
-      const res = await handlers.onCopyPlaintext({ batch: active.batch, code: active.code, reason });
-      if (res.status === "ok") {
-        setDrawerNotice({ kind: "copied", serial: active.code.serial, recordedAt: res.recordedAt });
-        setModal(null);
-      } else if (res.status === "audit_unavailable") {
-        setModal((prev) => (prev?.kind === "copy" ? { ...prev, traceFail: true, error: null } : prev));
-      } else {
-        setModal((prev) => (prev?.kind === "copy" ? { ...prev, traceFail: false, error: res.message } : prev));
-      }
-      return;
-    }
-
-    if (active.kind === "export") {
-      const segments = computeExportSegments(active.batch.generated);
-      const seg = segments.find((s) => s.segment === active.segment) ?? segments[0];
-      if (!seg) return;
-      if (!handlers?.onExportCodes) {
-        // 待接线：调用 exportH6Codes(batchId, { mode, segment, reason }, key)，校验响应头后保存 CSV
-        ctx.toast(`导出第 ${seg.segment} 段（${fmtNum(seg.rows)} 行）接口待接线`, "info");
-        return;
-      }
-      const res = await handlers.onExportCodes({
-        batch: active.batch,
-        mode: active.mode,
-        segment: seg.segment,
-        rangeStart: seg.start,
-        rangeEnd: seg.end,
-        rows: seg.rows,
-        reason,
-      });
-      if (res.status === "ok") {
-        if (drawerOpen && activeBatchId === active.batch.batchId) {
-          setDrawerNotice({
-            kind: "export-done",
-            mode: res.mode,
-            rangeStart: res.rangeStart,
-            rangeEnd: res.rangeEnd,
-            rows: res.rows,
-            recordedAt: res.recordedAt,
-          });
+    try {
+      if (active.kind === "view" || active.kind === "copy") {
+        const { code } = active;
+        const req = { batch, code, reason };
+        if (active.kind === "view") {
+          const result = await h6DetailActions.onViewPlaintext(req);
+          if (currentBatch.current !== batchId) return;
+          setRevealedCodes(prev => ({ ...prev, [code.serial]: result.code }));
+          setHighlightedSerial(code.serial);
+          setDrawerNotice({ kind: "shown", serial: code.serial, recordedAt: result.recordedAt });
         } else {
-          setPageBanner({
-            kind: "exported",
-            batchId: active.batch.batchId,
-            mode: res.mode,
-            rangeStart: res.rangeStart,
-            rangeEnd: res.rangeEnd,
-            rows: res.rows,
-            recordedAt: res.recordedAt,
-          });
+          const result = await h6DetailActions.onCopyPlaintext(req);
+          if (currentBatch.current !== batchId) return;
+          setDrawerNotice({ kind: "copied", serial: code.serial, recordedAt: result.recordedAt });
         }
-        setModal(null);
-      } else if (res.status === "header_mismatch") {
-        setModal((prev) => (
-          prev?.kind === "export"
-            ? {
-                ...prev,
-                attemptSeq: prev.attemptSeq + 1,
-                mismatch: {
-                  expectedMode: res.expectedMode,
-                  expectedRange: res.expectedRange,
-                  actualMode: res.actualMode,
-                  actualRange: res.actualRange,
-                  missingHeader: res.missingHeader,
-                },
-                error: null,
-              }
-            : prev
-        ));
-      } else {
-        setModal((prev) => (prev?.kind === "export" ? { ...prev, error: res.message } : prev));
-      }
-      return;
-    }
-
-    if (active.kind === "void-batch") {
-      if (!handlers?.onVoidBatch) {
-        // 待接线：调用 voidH6Batch(batchId, { reason }, key)，处理明确结果与结果未知（OP-91/93）
-        ctx.toast(`整批作废 ${active.batch.batchId} 接口待接线`, "info");
-        return;
-      }
-      const res = await handlers.onVoidBatch({ batch: active.batch, reason });
-      if (res.status === "ok") {
-        const summary = res.summary ?? (
-          active.batch.state === "ACTIVE"
-            ? `${fmtNum(active.batch.unclaimed)} 张未领码已作废；已领取的奖励不收回。`
-            : `已生成的 ${fmtNum(active.batch.generated)} 张全部作废，剩余 ${fmtNum(Math.max(0, active.batch.total - active.batch.generated))} 张停止生成。`
-        );
-        setPageBanner({
-          kind: "voided",
-          batchId: active.batch.batchId,
-          summary,
-          recordedAt: res.recordedAt,
+      } else if (active.kind === "export") {
+        const seg = computeExportSegments(batch.generated).find(s => s.segment === active.segment);
+        if (!seg) throw new Error("GIFT_CODE_EXPORT_INVALID");
+        const result = await h6DetailActions.onExportCodes({
+          batch, mode: active.mode, segment: seg.segment, rangeStart: seg.start, rangeEnd: seg.end, rows: seg.rows, reason,
         });
-        setPendingDirectWrite((prev) => (prev?.batchId === active.batch.batchId ? null : prev));
-        setModal(null);
-        handleCloseDrawer();
-        setRefreshToken((n) => n + 1);
-      } else if (res.status === "unknown") {
-        setPendingDirectWrite(res.pending);
-        setModal(null);
+        if (result.status === "header_mismatch") {
+          setModal({ ...active, attemptSeq: active.attemptSeq + 1, mismatch: result, error: null });
+          return;
+        }
+        if (currentBatch.current === batchId) setDrawerNotice({ ...result, kind: "export-done" });
+        else setPageBanner({ ...result, kind: "exported", batchId });
       } else {
-        setModal((prev) => (prev?.kind === "void-batch" ? { ...prev, error: res.message } : prev));
+        const req = { batch, reason };
+        const result = active.kind === "void-code"
+          ? await h6DetailActions.onVoidCode({ ...req, code: active.code })
+          : active.kind === "void-batch" ? await h6DetailActions.onVoidBatch(req) : await h6DetailActions.onRetryBatch(req);
+        if (result.status === "blocked" && active.kind === "retry") {
+          setModal({ ...active, blocked: { reasonCode: result.reasonCode }, error: null });
+          return;
+        }
+        if (result.status === "error") {
+          setModal({ ...active, error: result.message });
+          return;
+        }
+        if (result.status === "unknown") {
+          updatePending(result.pending);
+          handleDenial(result.refusal);
+        }
+        if (result.status === "ok") {
+          const kind = active.kind === "retry" ? "RETRY" : active.kind === "void-code" ? "VOID_CODE" : "VOID_BATCH";
+          recordSuccess(kind, batchId, active.kind === "void-code" ? active.code.serial : undefined, result);
+        }
       }
-      return;
-    }
-
-    if (active.kind === "void-code") {
-      if (!handlers?.onVoidCode) {
-        // 待接线：调用 voidH6Code(batchId, serial, { reason }, key)，处理明确结果与结果未知（OP-91/93）
-        ctx.toast(`作废序号 ${fmtNum(active.code.serial)} 接口待接线`, "info");
-        return;
-      }
-      const res = await handlers.onVoidCode({ batch: active.batch, code: active.code, reason });
-      if (res.status === "ok") {
-        setHighlightedSerial(active.code.serial);
-        setDrawerNotice({ kind: "void-code-done", serial: active.code.serial, recordedAt: res.recordedAt });
-        setPendingDirectWrite((prev) => (
-          prev?.batchId === active.batch.batchId && prev.serial === active.code.serial ? null : prev
-        ));
-        setModal(null);
-        setRefreshToken((n) => n + 1);
-      } else if (res.status === "unknown") {
-        setPendingDirectWrite(res.pending);
-        setModal(null);
+      setModal(null);
+    } catch (error) {
+      if (handleDenial(error)) return;
+      const message = displayAdminError(error);
+      if (active.kind === "view" || active.kind === "copy") {
+        const traceFail = h6Failure(error).reasonCode === H6_AUDIT_UNAVAILABLE;
+        const lostReceipt = !traceFail && !h6Rejection(error) && !(error instanceof Error && "delivered" in error);
+        setModal({ ...active, traceFail, error: traceFail ? null : message,
+          resetReason: lostReceipt ? (active.resetReason ?? 0) + 1 : active.resetReason });
+      } else if (active.kind === "export") {
+        setModal({ ...active, attemptSeq: active.attemptSeq + 1, mismatch: null, error: message });
       } else {
-        setModal((prev) => (prev?.kind === "void-code" ? { ...prev, error: res.message } : prev));
+        setModal({ ...active, error: message });
       }
-      return;
     }
+  }, [ctx.access, pendingWrites, recordSuccess, updatePending, handleDenial]);
 
-    if (active.kind === "retry") {
-      if (!handlers?.onRetryBatch) {
-        // 待接线：调用 retryH6Batch(batchId, { reason }, key)，处理复检失败与结果未知（OP-91/93）
-        ctx.toast(`重试生成 ${active.batch.batchId} 接口待接线`, "info");
-        return;
-      }
-      const res = await handlers.onRetryBatch({ batch: active.batch, reason });
-      if (res.status === "ok") {
-        setPageBanner({
-          kind: "retried",
-          batchId: active.batch.batchId,
-          summary: res.summary ?? `已重新发起补生成 ${fmtNum(Math.max(0, active.batch.total - active.batch.generated))} 张。`,
-          recordedAt: res.recordedAt,
-        });
-        setPendingDirectWrite((prev) => (prev?.batchId === active.batch.batchId ? null : prev));
-        setModal(null);
-        setRefreshToken((n) => n + 1);
-      } else if (res.status === "blocked") {
-        setModal((prev) => (
-          prev?.kind === "retry"
-            ? {
-                ...prev,
-                blocked: { reasonCode: res.reasonCode, detail: res.detail },
-                error: null,
-              }
-            : prev
-        ));
-      } else if (res.status === "unknown") {
-        setPendingDirectWrite(res.pending);
-        setModal(null);
+  const handleVerifyPending = useCallback(async (pending: H6PendingDirectWrite) => {
+    if (pending.verifying || pending.retrying) return;
+    const checking = { ...pending, verifiedActions: undefined, retryError: undefined };
+    updatePending({ ...checking, verifying: true });
+    try {
+      const { applied, actions } = await h6DetailActions.onVerifyPendingDirectWrite(pending);
+      if (applied) {
+        forgetPending(pending);
+        // 只读核对没有操作回执，不用提交时间冒充服务端记录时间或推算作废张数。
+        const result = pending.kind === "VOID_CODE" ? `序号 ${fmtNum(pending.serial!)} 已作废。`
+          : pending.kind === "VOID_BATCH" ? "已整批作废。" : "已发起重试生成。";
+        ctx.toast(`批次 ${pending.batchId} ${result}`, "success");
       } else {
-        setModal((prev) => (prev?.kind === "retry" ? { ...prev, error: res.message } : prev));
+        updatePending({ ...checking, checkedAt: new Date().toISOString(), verifiedActions: actions, detailUnavailable: false,
+          checkError: null });
       }
+      setRefreshToken(n => n + 1);
+    } catch (error) {
+      handleDenial(error);
+      updatePending({ ...checking, checkError: displayAdminReadError(error) });
     }
-  }, [handlers, ctx, drawerOpen, activeBatchId, handleCloseDrawer]);
+  }, [ctx, forgetPending, updatePending, handleDenial]);
 
-  const handleVerifyPending = useCallback((pending: H6PendingDirectWrite) => {
-    if (!handlers?.onVerifyPendingDirectWrite) {
-      // 待接线：刷新批次详情/码列表核对直接写操作结果，并更新待确认记录状态
-      setRefreshToken((n) => n + 1);
-      ctx.toast("已触发刷新核对；待确认状态回写逻辑待接线", "info");
-      return;
+  const handleRetryPending = useCallback(async (pending: H6PendingDirectWrite) => {
+    if (pending.verifying || pending.retrying || !isPendingDirectWriteRetryable(pending, ctx.access)) return;
+    updatePending({ ...pending, retrying: true });
+    try {
+      const result = await h6DetailActions.onRetryPendingDirectWrite(pending, ctx.access);
+      if (result.status === "ok") {
+        forgetPending(pending);
+        recordSuccess(pending.kind, pending.batchId, pending.serial, result);
+      } else if (result.status === "unknown") {
+        if (result.refusal) handleDenial(result.refusal);
+        updatePending({ ...result.pending, checkedAt: pending.checkedAt });
+      } else if (result.status === "error") {
+        updatePending({ ...pending, verifiedActions: undefined, retryError: result.message });
+      }
+    } catch (error) {
+      handleDenial(error);
+      updatePending({ ...pending, verifiedActions: undefined, retryError: displayAdminError(error) });
     }
-    void handlers.onVerifyPendingDirectWrite(pending);
-  }, [handlers, ctx]);
-
-  const handleRetryPending = useCallback((pending: H6PendingDirectWrite) => {
-    if (!handlers?.onRetryPendingDirectWrite) {
-      // 待接线：携带原 Idempotency-Key 与原参数按原操作重试（仅在 actions 仍包含该动作时可触发）
-      ctx.toast(`按原操作重试「${pending.actionLabel}」接口待接线`, "info");
-      return;
-    }
-    void handlers.onRetryPendingDirectWrite(pending);
-  }, [handlers, ctx]);
+  }, [ctx.access, updatePending, forgetPending, recordSuccess, handleDenial]);
 
   const handleConfirmRelease = useCallback((pending: H6PendingDirectWrite) => {
-    if (handlers?.onReleasePendingDirectWrite) {
-      handlers.onReleasePendingDirectWrite(pending);
+    if (pending.replayRejection && h6DetailActions.onReleasePendingDirectWrite(pending)) {
+      forgetPending(pending);
+      setRefreshToken(n => n + 1);
     }
-    setPendingDirectWrite((prev) => (prev?.commandKey === pending.commandKey ? null : prev));
     setReleaseTarget(null);
-  }, [handlers]);
+  }, [forgetPending]);
 
   const modalCanVoidBatch = useMemo(() => {
     if (!modal) return false;
@@ -384,31 +369,25 @@ export function H6GiftCodesWorkspace({
     return act.visible && act.enabled;
   }, [modal, ctx.access]);
 
-  const pagePendingBatch = useMemo(() => {
-    if (!pendingDirectWrite) return null;
-    if (loadedBatch && loadedBatch.batchId === pendingDirectWrite.batchId) return loadedBatch;
-    if (seedBatch && seedBatch.batchId === pendingDirectWrite.batchId) return seedBatch;
-    return pageItems.find((item) => item.batchId === pendingDirectWrite.batchId) ?? null;
-  }, [pendingDirectWrite, loadedBatch, seedBatch, pageItems]);
-
   const topNoticeNode = useMemo(() => {
-    const showPagePending = pendingDirectWrite && (!drawerOpen || activeBatchId !== pendingDirectWrite.batchId);
-    const hasOwn = Boolean(pageBanner || showPagePending);
+    const pagePending = pendingWrites.filter(item => item.batchId !== activeBatchId);
+    const hasOwn = Boolean(pageBanner || pagePending.length);
     if (!hasOwn && !externalHooks?.topNotice) return undefined;
 
     return (
       <div ref={topNoticeRef} className="h6-modal-stack">
         {externalHooks?.topNotice}
-        {showPagePending && (
+        {pagePending.map(pending => (
           <H6PendingDirectWriteBanner
-            pending={pendingDirectWrite}
-            retryable={isPendingDirectWriteRetryable(pendingDirectWrite, pagePendingBatch, loadedCodes)}
+            key={pending.commandKey}
+            pending={pending}
+            retryable={!listLoading && isPendingDirectWriteRetryable(pending, ctx.access)}
             onVerify={handleVerifyPending}
             onRetry={handleRetryPending}
             onRelease={(p) => setReleaseTarget(p)}
           />
-        )}
-        {pageBanner?.kind === "voided" && (
+        ))}
+        {(pageBanner?.kind === "voided" || pageBanner?.kind === "void-code") && (
           <Notice
             variant="bordered"
             tone="ok"
@@ -418,7 +397,7 @@ export function H6GiftCodesWorkspace({
               </Button>
             }
           >
-            {`批次 ${pageBanner.batchId} 已整批作废。${pageBanner.summary} ${formatBannerClock(pageBanner.recordedAt)} 已记录。`}
+            {`批次 ${pageBanner.batchId} ${pageBanner.kind === "voided" ? "已整批作废。" : ""}${pageBanner.summary} ${formatBannerClock(pageBanner.recordedAt)} 已记录。`}
           </Notice>
         )}
         {pageBanner?.kind === "retried" && (
@@ -451,11 +430,10 @@ export function H6GiftCodesWorkspace({
     );
   }, [
     externalHooks?.topNotice,
-    pendingDirectWrite,
-    drawerOpen,
+    pendingWrites,
+    listLoading,
+    ctx.access,
     activeBatchId,
-    pagePendingBatch,
-    loadedCodes,
     handleVerifyPending,
     handleRetryPending,
     pageBanner,
@@ -469,16 +447,23 @@ export function H6GiftCodesWorkspace({
     onExportBatch: externalHooks?.onExportBatch ?? handleOpenExport,
     onVoidBatch: externalHooks?.onVoidBatch ?? handleOpenVoidBatch,
     topNotice: topNoticeNode,
+    pendingBatchIds: pendingWrites.map(item => item.batchId),
+    onReadFailure: handleDenial,
+    onBatchPage: handleBatchPage,
+    onRefreshDetail: () => setRefreshToken(n => n + 1),
     refreshToken: (externalHooks?.refreshToken ?? 0) + refreshToken,
   }), [
     externalHooks,
     handleOpenDetail,
+    handleDenial,
+    handleBatchPage,
     drawerOpen,
     activeBatchId,
     handleOpenRetry,
     handleOpenExport,
     handleOpenVoidBatch,
     topNoticeNode,
+    pendingWrites,
     refreshToken,
   ]);
 
@@ -495,6 +480,9 @@ export function H6GiftCodesWorkspace({
         batchId={activeBatchId}
         seedBatch={seedBatch}
         pageItems={pageItems}
+        listLoading={listLoading}
+        onDetailRead={handleDetailRead}
+        onCodesRead={handleCodesRead}
         ctx={ctx}
         returnTo={currentReturnTo}
         refreshToken={(externalHooks?.refreshToken ?? 0) + refreshToken}
@@ -504,8 +492,9 @@ export function H6GiftCodesWorkspace({
         pendingDirectWrite={pendingDirectWrite}
         onClose={handleCloseDrawer}
         onSelectBatch={handleSelectBatch}
-        onBatchLoaded={setLoadedBatch}
-        onCodesLoaded={setLoadedCodes}
+        closeAfterVoid={closeAfterVoid}
+        onPageChange={clearTransientDrawerState}
+        onReadFailure={handleDenial}
         onHidePlaintext={handleHidePlaintext}
         onOpenViewCode={handleOpenViewCode}
         onOpenCopyCode={handleOpenCopyCode}

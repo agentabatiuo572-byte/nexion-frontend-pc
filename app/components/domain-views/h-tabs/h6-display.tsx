@@ -7,23 +7,27 @@ import { fmtNum } from "@/lib/format";
 
 /** 下游子模块（新建批次抽屉、批次详情与码抽屉、重试/导出/作废确认弹窗、建批未知恢复条）接线契约。 */
 export interface H6ListHooks {
+  pendingBatchIds?: readonly string[];
+  onRefreshDetail?: () => void;
+  onReadFailure?: (error: unknown) => void;
+  onBatchPage?: (items: readonly H6Batch[] | null, loading: boolean) => void;
   /** 待接线：打开「新建批次」抽屉；提交成功后由外层递增 refreshToken 或回调刷新。 */
   onOpenCreate?: () => void;
-  /** 待接线：打开批次详情与码列表抽屉（传入当前批次与当前页批次列表，供抽屉「上一批/下一批」导航）。 */
+  /** 打开批次详情与码列表抽屉（传入当前批次与当前页批次列表，供抽屉「上一批/下一批」导航）。 */
   onOpenDetail?: (batch: H6Batch, pageItems: readonly H6Batch[]) => void;
-  /** 待接线：详情抽屉当前打开的批次号，用于保持列表选中行高亮（PG-63）。 */
+  /** 详情抽屉当前打开的批次号，用于保持列表选中行高亮（PG-63）。 */
   selectedBatchId?: string | null;
-  /** 待接线：打开「重试生成」理由确认弹窗。 */
+  /** 打开「重试生成」理由确认弹窗。 */
   onRetryBatch?: (batch: H6Batch) => void;
-  /** 待接线：打开「导出码（CSV）」理由确认弹窗。 */
+  /** 打开「导出码（CSV）」理由确认弹窗。 */
   onExportBatch?: (batch: H6Batch) => void;
-  /** 待接线：打开「整批作废」危险确认弹窗。 */
+  /** 打开「整批作废」危险确认弹窗。 */
   onVoidBatch?: (batch: H6Batch) => void;
   /** 待接线：新建批次提交结果未知时锁住「新建批次」按钮的原因（OP-91）。 */
   createPendingReason?: string | null;
-  /** 待接线：页头下方提示条插槽（建批结果未知恢复条、已提交/已作废提示条，统一用 Notice variant="bordered"）。 */
+  /** 页头下方提示条插槽（建批结果未知恢复条、已提交/已作废提示条，统一用 Notice variant="bordered"）。 */
   topNotice?: ReactNode;
-  /** 待接线：写操作完成后递增以触发当前页签静默重新读取。 */
+  /** 写操作完成后递增以触发当前页签静默重新读取。 */
   refreshToken?: number;
   /** 建批成功或查回时，即使在领取记录页签也要重读批次和四格。 */
   batchRefreshToken?: number;

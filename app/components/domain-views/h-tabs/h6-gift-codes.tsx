@@ -47,6 +47,7 @@ import {
 } from "@/app/components/rd";
 import { businessClock, businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { displayAdminReadError } from "@/lib/admin/error-messages";
+import { ORIGINAL_UNKNOWN_TEXT } from "@/lib/admin/pending-mutation-store";
 import { fetchH6Batches, fetchH6Claims } from "@/lib/admin/h-client";
 import {
   H6_BATCH_STATES,
@@ -284,6 +285,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
 
   // 外部写操作刷新信号
   const externalRefresh = hooks?.refreshToken ?? 0;
+  const { onBatchPage, onReadFailure } = hooks ?? {};
 
   const batchRefresh = hooks?.batchRefreshToken ?? 0;
   const lastBatchRefresh = useRef(batchRefresh);
@@ -296,6 +298,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
     lastBatchRefresh.current = batchRefresh;
     const seq = ++batchReqSeqRef.current;
     setBatchLoading(true);
+    onBatchPage?.(null, true);
     setBatchError(null);
     const query = batchApplied.state
       ? {
@@ -314,6 +317,13 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
     void fetchH6Batches(query)
       .then((res) => {
         if (seq !== batchReqSeqRef.current) return;
+        const lastPage = Math.ceil(res.total / batchApplied.pageSize);
+        if (!res.items.length && lastPage > 0 && batchApplied.page > lastPage) {
+          // ST-13：写后原页已越界，保持加载，按原筛选取新的末页。
+          setBatchApplied({ ...batchApplied, page: lastPage });
+          return;
+        }
+        onBatchPage?.(res.items, false);
         setBatchData(res);
         onBatchesLoaded?.(res.items);
         setBatchError(null);
@@ -330,6 +340,8 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       })
       .catch((err: unknown) => {
         if (seq !== batchReqSeqRef.current) return;
+        onReadFailure?.(err);
+        onBatchPage?.(null, false);
         // ST-30：读取失败时不留旧数字，以免拿过期数字做判断。
         setBatchData(null);
         setBatchReadAt(null);
@@ -337,7 +349,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
         setBatchErrorAt(Date.now());
         setBatchLoading(false);
       });
-  }, [routeReady, ctx.access.read, tab, batchApplied, batchReloadTick, externalRefresh, batchRefresh, onBatchesLoaded]);
+  }, [routeReady, ctx.access.read, tab, batchApplied, batchReloadTick, externalRefresh, batchRefresh, onBatchesLoaded, onBatchPage, onReadFailure]);
 
   // 拉取领取记录（ST-27 请求竞态取消）
   useEffect(() => {
@@ -369,13 +381,14 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       })
       .catch((err: unknown) => {
         if (seq !== claimReqSeqRef.current) return;
+        onReadFailure?.(err);
         setClaimData(null);
         setClaimReadAt(null);
         setClaimError(displayAdminReadError(err));
         setClaimErrorAt(Date.now());
         setClaimLoading(false);
       });
-  }, [routeReady, ctx.access.read, tab, claimApplied, claimReloadTick, externalRefresh]);
+  }, [routeReady, ctx.access.read, tab, claimApplied, claimReloadTick, externalRefresh, onReadFailure]);
 
   // 权限与角色说明
   const isSuper = session?.role === "superadmin" || session?.role === "super";
@@ -421,46 +434,16 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
     ctx.toast("「新建批次」抽屉待接线", "info");
   }, [hooks, ctx]);
 
-  const handleOpenDetail = useCallback((batch: H6Batch) => {
-    if (hooks?.onOpenDetail) {
-      hooks.onOpenDetail(batch, batchData?.items ?? []);
-      return;
-    }
-    // 待接线：批次详情与码列表抽屉（detail drawer 模块接入后由 hooks.onOpenDetail 打开）
-    ctx.toast(`批次 ${batch.batchId} 详情与码抽屉待接线`, "info");
-  }, [hooks, batchData, ctx]);
-
-  const handleRetryBatch = useCallback((batch: H6Batch) => {
-    if (hooks?.onRetryBatch) {
-      hooks.onRetryBatch(batch);
-      return;
-    }
-    // 待接线：生成失败重试理由确认弹窗（write actions 模块接入后由 hooks.onRetryBatch 打开）
-    ctx.toast(`批次 ${batch.batchId} 重试确认弹窗待接线`, "info");
-  }, [hooks, ctx]);
-
-  const handleExportBatch = useCallback((batch: H6Batch) => {
-    if (hooks?.onExportBatch) {
-      hooks.onExportBatch(batch);
-      return;
-    }
-    // 待接线：导出原码（CSV）理由确认弹窗（write actions 模块接入后由 hooks.onExportBatch 打开）
-    ctx.toast(`批次 ${batch.batchId} 导出确认弹窗待接线`, "info");
-  }, [hooks, ctx]);
-
-  const handleVoidBatch = useCallback((batch: H6Batch) => {
-    if (hooks?.onVoidBatch) {
-      hooks.onVoidBatch(batch);
-      return;
-    }
-    // 待接线：整批作废危险确认弹窗（write actions 模块接入后由 hooks.onVoidBatch 打开）
-    ctx.toast(`批次 ${batch.batchId} 整批作废确认弹窗待接线`, "info");
-  }, [hooks, ctx]);
+  const handleOpenDetail = (batch: H6Batch) => hooks?.onOpenDetail?.(batch, batchData?.items ?? []);
+  const handleRetryBatch = (batch: H6Batch) => hooks?.onRetryBatch?.(batch);
+  const handleExportBatch = (batch: H6Batch) => hooks?.onExportBatch?.(batch);
+  const handleVoidBatch = (batch: H6Batch) => hooks?.onVoidBatch?.(batch);
 
   const handleRefresh = useCallback(() => {
-    if (tab === "batches") setBatchReloadTick((n) => n + 1);
-    else setClaimReloadTick((n) => n + 1);
-  }, [tab]);
+    if (tab !== "batches") setClaimReloadTick(n => n + 1);
+    else if (hooks?.onRefreshDetail) hooks.onRefreshDetail();
+    else setBatchReloadTick(n => n + 1);
+  }, [tab, hooks?.onRefreshDetail]);
 
   // 批次筛选动作
   const handleGroupToggle = useCallback((next: string | null) => {
@@ -694,6 +677,8 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       );
     }
 
+    const disabledReason = hooks?.pendingBatchIds?.includes(batch.batchId) ? ORIGINAL_UNKNOWN_TEXT
+      : batchLoading ? "正在加载…" : undefined;
     const retryAct = ctx.access.action("RETRY", batch.actions);
     const exportAct = ctx.access.action("EXPORT", batch.actions);
     const voidAct = ctx.access.action("VOID", batch.actions);
@@ -705,12 +690,12 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       const menuItems: MoreMenuItem[] = [
         { key: "detail", label: "查看详情", icon: <FileText size={14} aria-hidden />, onSelect: () => handleOpenDetail(batch) },
         ...(canVoid
-          ? [{ key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) }]
+          ? [{ key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, disabledReason, onSelect: () => handleVoidBatch(batch) }]
           : []),
       ];
       return (
         <span className="h6-row-actions">
-          <Button size="sm" icon={<RotateCcw size={13} aria-hidden />} onClick={() => handleRetryBatch(batch)}>
+          <Button size="sm" icon={<RotateCcw size={13} aria-hidden />} disabledReason={disabledReason} onClick={() => handleRetryBatch(batch)}>
             重试
           </Button>
           <MoreMenu label={`批次 ${batch.batchId} 更多操作`} items={menuItems} separateDanger />
@@ -722,12 +707,12 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       const menuItems: MoreMenuItem[] = [
         { key: "detail", label: "详情和码", icon: <FileText size={14} aria-hidden />, onSelect: () => handleOpenDetail(batch) },
         ...(canVoid
-          ? [{ key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) }]
+          ? [{ key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, disabledReason, onSelect: () => handleVoidBatch(batch) }]
           : []),
       ];
       return (
         <span className="h6-row-actions">
-          <Button size="sm" icon={<Download size={13} aria-hidden />} onClick={() => handleExportBatch(batch)}>
+          <Button size="sm" icon={<Download size={13} aria-hidden />} disabledReason={disabledReason} onClick={() => handleExportBatch(batch)}>
             导出
           </Button>
           <MoreMenu label={`批次 ${batch.batchId} 更多操作`} items={menuItems} separateDanger />
@@ -737,7 +722,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
 
     if (batch.state === "GENERATING" && canVoid) {
       const menuItems: MoreMenuItem[] = [
-        { key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) },
+        { key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, disabledReason, onSelect: () => handleVoidBatch(batch) },
       ];
       return (
         <span className="h6-row-actions">
@@ -752,7 +737,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
     if (canExport) {
       return (
         <span className="h6-row-actions">
-          <Button size="sm" icon={<Download size={13} aria-hidden />} onClick={() => handleExportBatch(batch)}>
+          <Button size="sm" icon={<Download size={13} aria-hidden />} disabledReason={disabledReason} onClick={() => handleExportBatch(batch)}>
             导出
           </Button>
         </span>
@@ -761,7 +746,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
 
     if (canVoid) {
       const menuItems: MoreMenuItem[] = [
-        { key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, onSelect: () => handleVoidBatch(batch) },
+        { key: "void", label: "整批作废…", icon: <Ban size={14} aria-hidden />, danger: true, disabledReason, onSelect: () => handleVoidBatch(batch) },
       ];
       return (
         <span className="h6-row-actions">
@@ -957,7 +942,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
         }
       />
 
-      {/* 待接线：页头下方提示条插槽（建批结果未知恢复条、已提交/已作废提示条，统一使用 Notice variant="bordered"） */}
+      {/* 页头下方提示条插槽（建批结果未知恢复条、已提交/已作废提示条，统一使用 Notice variant="bordered"） */}
       {hooks?.topNotice}
 
       {/* 4 格状态统计筛选带：仅在「批次」页签展示，全空或失败时不展示空/旧计数 */}
