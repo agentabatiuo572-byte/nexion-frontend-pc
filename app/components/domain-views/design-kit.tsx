@@ -529,6 +529,7 @@ export interface ThreadMessage {
   scriptTag?: string; // 话术标记
   cta?: ThreadCta; // 富 CTA(产品卡 / 链接)
   receipt?: string; // 送达回执(已读 / 未读)—— 仅最后一条坐席消息由调用方填,镜像前端 iMessage 惯例
+  strongReminder?: boolean; // 强提醒:气泡下一行带底标签,和回执分开
 }
 
 // 真人头像(对齐设计稿 Avatar):按名字猜性别 → randomuser.me;name-hash 取固定编号;加载失败露首字母。
@@ -610,7 +611,7 @@ export function MessageThread({ messages, relWhen, resetKey, agentName, agentAva
               {!m.cta && m.ctaHref && m.ctaHref !== "—" && (
                 <span className="msg-script" style={{ marginTop: 6 }}>点击后跳转 → {m.ctaHref}</span>
               )}
-              {m.receipt && <span className="msg-receipt">{m.receipt}</span>}
+              {(m.strongReminder || m.receipt) && <span className="msg-receipt">{m.strongReminder && <span className="msg-strong">强提醒</span>}{m.strongReminder && m.receipt && " · "}{m.receipt}</span>}
             </div>
           </div>
         );
