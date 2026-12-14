@@ -1,7 +1,7 @@
 /**
  * 域 H 已 port 视图注册表。
  * 模块:H1 运营阶段设置 · H2 免费试用设置 · H3 用户任务管理 · H4 活动中心 · H5 签到 & NEX ·
- *       H7 代金券 · H8 新人礼与邀请奖励 · H9 历史数据展示设置。
+ *       H6 礼品码 · H7 代金券 · H8 新人礼与邀请奖励 · H9 历史数据展示设置。
  * 真渲染面在 h-view.tsx / h-tabs/*;本文件只保留路由 summary。
  * content 固定为空,避免 ModulePage 复活旧静态/样本业务数据。
  */
@@ -34,8 +34,8 @@ export const DOMAIN_H: ModuleEntry[] = [
     content: PORTED_EMPTY_CONTENT,
   },
   {
-    path: "/growth/milestones",
-    summary: "用户累计收益达到档位时自动发放 UVT 奖励，共 5 档。在签到页一起设置。",
+    path: "/growth/gift-codes",
+    summary: "批次经另一位超级管理员批准后生成；这里看进度、码和领取记录",
     content: PORTED_EMPTY_CONTENT,
   },
   {

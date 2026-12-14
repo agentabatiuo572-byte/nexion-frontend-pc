@@ -1,6 +1,7 @@
 import type { A7MenuTreeNode } from "@/lib/admin/a7-client";
 import type { A8Permission } from "@/lib/admin/a8-client";
 import { F4_MATERIAL_PERMISSIONS } from "@/lib/admin/f4-ambassador-display";
+import { H6_PERMISSIONS } from "@/lib/admin/h6-contract";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 
 /**
@@ -182,6 +183,13 @@ export const PERM_DISPLAY_NAMES = {
   growth_h5_rule_write: "签到与UVT奖励-调幸运概率",
   growth_h5_tick_write: "签到与UVT奖励-改收益检查间隔",
   growth_h5_write: "签到与UVT奖励-改签到和里程碑",
+  [H6_PERMISSIONS.read]: "礼品码-查看",
+  [H6_PERMISSIONS.create]: "礼品码-建批提交",
+  [H6_PERMISSIONS.retry]: "礼品码-失败重试",
+  [H6_PERMISSIONS.view]: "礼品码-查看原码",
+  [H6_PERMISSIONS.copy]: "礼品码-复制原码",
+  [H6_PERMISSIONS.export]: "礼品码-导出",
+  [H6_PERMISSIONS.void]: "礼品码-作废",
   growth_h7_read: "代金券-查看",
   growth_h7_write: "代金券-编辑和投放",
   growth_h8_read: "新人礼与邀请奖励-查看",

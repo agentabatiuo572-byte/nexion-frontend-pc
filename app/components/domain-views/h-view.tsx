@@ -26,22 +26,25 @@ import H7VoucherConfig from "./h-tabs/h7-voucher-config";
 import H8ReferralRewards from "./h-tabs/h8-referral-rewards";
 import H9PublicStats from "./h-tabs/h9-public-stats";
 import H4Promotions from "./h-tabs/h4-promotions";
-import type { ConfirmReq, HCtx, ActionConfirmReq } from "./h-tabs/types";
-import { describeH1Schedule, type H1RhythmOverview } from "@/lib/admin/h-client";
+import type { ConfirmReq, HCtx, H6Ctx, ActionConfirmReq } from "./h-tabs/types";
+import { describeH1Schedule, h6ReasonLength, type H1RhythmOverview } from "@/lib/admin/h-client";
+import { h6Access } from "@/lib/admin/h6-contract";
 import { displayAdminError } from "@/lib/admin/error-messages";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 
 /** L2 映射:H3/H4 分别渲染高保真里的任务分段/活动分段;H5 承载签到与里程碑。 */
-// H6 折进 H5 同页（里程碑配置就在签到页里）；侧栏只保留服务端登记的 H5，
-// H5 页面内用明确分区承载里程碑，旧 /growth/milestones 地址只做兼容迁移。
-const FOLD: Record<string, string> = { H1: "H1", H2: "H2", H3: "H3", H4: "H4", H5: "H5", H6: "H5", H7: "H7", H8: "H8", H9: "H9" };
+const FOLD: Record<string, string> = { H1: "H1", H2: "H2", H3: "H3", H4: "H4", H5: "H5", H6: "H6", H7: "H7", H8: "H8", H9: "H9" };
 
-
+// ui-h6-list 接入时由 ./h-tabs/h6-gift-codes 同签名组件替换。
+function H6GiftCodes({ ctx }: { ctx: H6Ctx }) {
+  return ctx.access.read ? <div data-module="H6" /> : null;
+}
 
 export function HDomainView({ meta }: { meta: DomainViewMeta }) {
   const [toastNode, setToast] = useToast();
   const access = useAdminAuth(useShallow((state) => [state.authEpoch, state.session?.role, ...(state.session?.authorities ?? [])]));
   const tab = useMemo(() => FOLD[meta.l2Id] ?? "H1", [meta.l2Id]);
+  const giftSession = useAdminAuth(state => tab === "H6" ? state.session : null);
   const [rhythm, setRhythm] = useState<H1RhythmOverview | null>(null);
   const [mc, setActionConfirm] = useState<ActionConfirmReq | null>(null);
   // 页签自己关框时记下来：框关了才需要轻提示，框开着错误就写在框里。
@@ -68,7 +71,7 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
 
   const page = (
     <>
-      {tab !== "H4" && tab !== "H2" && tab !== "H1" && tab !== "H3" && tab !== "H5" && tab !== "H7" && tab !== "H8" && tab !== "H9" && <DomainHeader {...meta} right={right} />}
+      {tab !== "H4" && tab !== "H2" && tab !== "H1" && tab !== "H3" && tab !== "H5" && tab !== "H6" && tab !== "H7" && tab !== "H8" && tab !== "H9" && <DomainHeader {...meta} right={right} />}
 
 
       {tab === "H1" && <H1Phase ctx={ctx} onRhythmChange={setRhythm} />}
@@ -76,6 +79,13 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
       {tab === "H3" && <H3QuestTasks ctx={ctx} />}
       {tab === "H4" && <H4Promotions ctx={ctx} legacy={(section, go) => <H4LegacyCenter ctx={ctx} section={section} onSection={go} />} />}
       {tab === "H5" && <H5DailyMilestones ctx={ctx} />}
+      {tab === "H6" && <H6GiftCodes ctx={{
+        access: h6Access(giftSession),
+        toast: ctx.toast,
+        openActionConfirm: ctx.openActionConfirm,
+        confirmOpen: ctx.confirmOpen,
+        currentActionConfirm: ctx.currentActionConfirm,
+      }} />}
       {tab === "H7" && <H7VoucherConfig ctx={ctx} />}
       {tab === "H8" && <H8ReferralRewards ctx={ctx} />}
       {tab === "H9" && <H9PublicStats ctx={ctx} />}
@@ -99,11 +109,12 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
           reasonPlaceholder={mc.reasonPlaceholder}
           reasonPolicyOptional={mc.reasonPolicyOptional}
           inlineApproval={mc.inlineApproval}
-          reasonMin={mc.inlineApproval ? mc.reasonMin : undefined}
-          reasonMax={mc.inlineApproval ? mc.reasonMax : undefined}
-          getPendingReason={mc.inlineApproval || tab === "H4" || tab === "H9" ? mc.getPendingReason : undefined}
+          measureReason={tab === "H6" ? h6ReasonLength : undefined}
+          reasonMin={mc.inlineApproval || tab === "H6" ? mc.reasonMin : undefined}
+          reasonMax={mc.inlineApproval || tab === "H6" ? mc.reasonMax : undefined}
+          getPendingReason={mc.inlineApproval || tab === "H4" || tab === "H6" || tab === "H9" ? mc.getPendingReason : undefined}
           getPendingRecovery={mc.getPendingRecovery}
-          blockedReason={tab === "H2" || tab === "H4" || tab === "H9" ? mc.blockedReason : undefined}
+          blockedReason={tab === "H2" || tab === "H4" || tab === "H6" || tab === "H9" ? mc.blockedReason : undefined}
           getPendingBusinessValue={tab === "H4" ? mc.getPendingBusinessValue : undefined}
           completionCopy={mc.inlineApproval ? mc.completionCopy : undefined}
           onClose={() => { mc.onDismiss?.(); setActionConfirm(current => current === mc ? null : current); }}
@@ -123,7 +134,7 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
       {toastNode}
     </>
   );
-  if (tab === "H2" || tab === "H1" || tab === "H3" || tab === "H4" || tab === "H5" || tab === "H7" || tab === "H8" || tab === "H9") return <RdPage className="hdom">{page}</RdPage>;
+  if (tab === "H2" || tab === "H1" || tab === "H3" || tab === "H4" || tab === "H5" || tab === "H6" || tab === "H7" || tab === "H8" || tab === "H9") return <RdPage className="hdom">{page}</RdPage>;
 
   return <div className={tab === "H4" ? "hdom" : "dkpage hdom"}>{page}</div>;
 }

@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared } from "@/lib/admin/require-password-change-cleared";
 import { allowedPromotionRoute, isPromotionHead } from "@/lib/admin/promotion-routes";
+import { H6_EXPORT_HEADERS, H6_HEAD } from "@/lib/admin/h6-contract";
 
 const BACKEND_BASE_URL = process.env.NEXION_BACKEND_URL || "http://127.0.0.1:8110";
 const IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
@@ -19,6 +20,7 @@ function isNonEmpty(value: string | undefined) {
 
 function backendPath(parts: string[], method: string) {
   if (!parts.length) return null;
+  if (parts[0] === H6_HEAD && method !== "GET" && method !== "POST") return null;
   if (parts.join("/") === "public-stats/app-display") return method === "GET" ? "/api/admin/growth/public-stats/app-display" : null;
   if (parts[0] === "device-rank-config") return parts.length === 1 && (method === "GET" || method === "PATCH") ? "/api/admin/growth/device-rank-config" : null;
   if (isPromotionHead(parts[0])) return allowedPromotionRoute(parts, method) ? `/api/admin/growth/${parts.map(encodeURIComponent).join("/")}` : null;
@@ -31,6 +33,7 @@ function backendPath(parts: string[], method: string) {
     "genesis-raffle",
     "check-in",
     "earn-milestones",
+    H6_HEAD,
     "withdraw-gate",
     "vouchers",
     "referral-rewards",
@@ -84,6 +87,18 @@ async function proxy(request: Request, context: RouteContext) {
       body: hasBody ? await request.text() : undefined,
       cache: "no-store",
     });
+    if (upstream.ok && request.method === "POST" && path.length === 4
+      && path[0] === H6_HEAD && path[1] === "batches" && path[3] === "exports") {
+      const responseHeaders = new Headers({
+        "Content-Type": upstream.headers.get("Content-Type") || "application/json",
+        "Cache-Control": "no-store",
+      });
+      for (const name of Object.values(H6_EXPORT_HEADERS)) {
+        const value = upstream.headers.get(name);
+        if (value !== null) responseHeaders.set(name, value);
+      }
+      return new Response(upstream.body, { status: upstream.status, headers: responseHeaders });
+    }
     return new Response(await upstream.text(), {
       status: upstream.status,
       headers: {
