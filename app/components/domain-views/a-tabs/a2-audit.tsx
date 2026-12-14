@@ -1539,7 +1539,7 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
         ))}
         <div className="rd-fact" data-empty={coverageVal === undefined || coverageZero ? "" : undefined} style={rowStyle(false, true)}>
           <dt style={{ ...dtStyle, display: "inline-flex", alignItems: "center", gap: "var(--rd-space-1)", color: "var(--rd-text-2)", fontWeight: "var(--rd-weight-semibold)" }}>
-            <span><AutoGloss>计入兑付覆盖率（提交时）</AutoGloss></span>
+            <span><AutoGloss>计入兑付覆盖率（提交时，批准时重算）</AutoGloss></span>
             {hasExcludedRewards && <Explain label="计入兑付覆盖率的说明" content="UVT 和转盘票分项列出，不计入兑付覆盖率。" />}
           </dt>
           <dd style={{ ...ddNumStyle, fontWeight: "var(--rd-weight-semibold)" }}>
