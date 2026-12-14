@@ -83,6 +83,7 @@ function CountLine({
   value,
   relation,
   subjectLabel,
+  triggerKey,
   secondary,
   onOpen,
 }: {
@@ -90,8 +91,9 @@ function CountLine({
   value: number;
   relation: InviteeRelation;
   subjectLabel: string;
+  triggerKey?: string;
   secondary?: boolean;
-  onOpen?: (relation: InviteeRelation) => void;
+  onOpen?: (relation: InviteeRelation, trigger: HTMLButtonElement) => void;
 }) {
   const formatted = fmtNum(value);
   const clickable = value > 0 && Boolean(onOpen);
@@ -103,11 +105,12 @@ function CountLine({
         <button
           type="button"
           className="inv-cnt-btn"
+          data-invite-trigger={triggerKey ? `${triggerKey}:${relation}` : undefined}
           aria-label={`查看${subjectLabel}的${relationName}名单，共 ${formatted} 人`}
           title={`查看${relationName}名单（${formatted} 人）`}
           onClick={(event) => {
             event.stopPropagation();
-            onOpen?.(relation);
+            onOpen?.(relation, event.currentTarget);
           }}
         >
           {formatted}
@@ -128,11 +131,13 @@ function CountLine({
 export function InvitationCountsCell({
   view,
   subjectName,
+  triggerKey,
   onOpen,
 }: {
   view: InvitationCountsCellView;
   subjectName: string;
-  onOpen?: (relation: InviteeRelation) => void;
+  triggerKey?: string;
+  onOpen?: (relation: InviteeRelation, trigger: HTMLButtonElement) => void;
 }) {
   if (view.kind === "absent") {
     return <span className="rd-weak">—</span>;
@@ -149,8 +154,8 @@ export function InvitationCountsCell({
   const label = subjectName.trim() || "该用户";
   return (
     <span className="inv-cnt-cell">
-      <CountLine kindLabel="直接" value={view.direct} relation="DIRECT" subjectLabel={label} onOpen={onOpen} />
-      <CountLine kindLabel="间接" value={view.indirect} relation="INDIRECT" subjectLabel={label} secondary onOpen={onOpen} />
+      <CountLine kindLabel="直接" value={view.direct} relation="DIRECT" subjectLabel={label} triggerKey={triggerKey} onOpen={onOpen} />
+      <CountLine kindLabel="间接" value={view.indirect} relation="INDIRECT" subjectLabel={label} triggerKey={triggerKey} secondary onOpen={onOpen} />
     </span>
   );
 }

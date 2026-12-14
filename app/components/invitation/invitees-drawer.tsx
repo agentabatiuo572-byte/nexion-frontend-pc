@@ -55,6 +55,8 @@ export interface InviteesDrawerProps {
   canOpenUserDetail?: boolean;
   /** 跳转详情页时携带的返回地址（ST-60）。 */
   returnTo?: string;
+  /** 关闭抽屉后把焦点交回触发人数按钮（OP-46）。 */
+  returnFocus?: () => HTMLElement | null;
   onClose: () => void;
   onCustomerMissing?: (customerId: string) => void;
   /** 客服工作台可选回调：点可点行时直接打开客户资料抽屉；不传时跳完整客户档案路由。 */
@@ -121,6 +123,7 @@ export function InviteesDrawer({
   scope,
   canOpenUserDetail = true,
   returnTo,
+  returnFocus,
   onClose,
   onCustomerMissing,
   onOpenCustomer,
@@ -236,6 +239,15 @@ export function InviteesDrawer({
 
   const retry = () => setRetryTick((tick) => tick + 1);
 
+  const handleClose = () => {
+    const active = document.activeElement;
+    if (active instanceof HTMLElement && active.closest(".rd-drawer")) {
+      const target = returnFocus?.();
+      if (target?.isConnected) target.focus({ preventScroll: true });
+    }
+    onClose();
+  };
+
   const zoneLabel = businessZone().label;
   const showLayer = relation === "INDIRECT";
   const colCount = showLayer ? 4 : 3;
@@ -245,13 +257,14 @@ export function InviteesDrawer({
   const showPager = !forbidden && !error && data && data.status !== "FAILED";
   // 读取范围可能在翻页时缩小。确切人数只用于展示，不能据此继续请求不可读的页。
   const lastReadablePage = data?.total == null ? 1 : Math.max(1, Math.ceil(data.total / pageSize));
+  const isPartialEmpty = !isLoading && data?.status === "PARTIAL" && data.records.length === 0;
   const hasUnnavigable = scope === "support" && Boolean(data?.records.some((row) => !row.navigable));
   const displayName = subject?.name.trim() || "";
 
   return (
     <Drawer
       open={open && Boolean(subject)}
-      onClose={onClose}
+      onClose={handleClose}
       title="邀请名单"
       icon={Users}
       tone="role-3"
@@ -273,6 +286,7 @@ export function InviteesDrawer({
             pageSize={pageSize}
             sizes={INVITEE_PAGE_SIZES}
             loading={isLoading}
+            canNext={page < lastReadablePage}
             onPage={(nextPage) => {
               if (nextPage === page || (nextPage > page && nextPage > lastReadablePage)) return;
               setLoading(true);
@@ -323,8 +337,10 @@ export function InviteesDrawer({
             />
           ) : (isLoading || data) && (
             <>
-              {data?.status === "PARTIAL" && (
-                <Notice tone="warn">部分成员暂时读不到，名单可能不全</Notice>
+              {data?.status === "PARTIAL" && !isPartialEmpty && (
+                <Notice tone="warn" action={<Button size="sm" onClick={retry}>重试</Button>}>
+                  部分成员暂时读不到，名单可能不全，可稍后重试
+                </Notice>
               )}
               {data?.status === "UNKNOWN" && (
                 <Notice tone="warn" action={<Button size="sm" onClick={retry}>重试</Button>}>
@@ -344,6 +360,23 @@ export function InviteesDrawer({
                     ? "这位用户还没有直接邀请注册的成员。"
                     : "这位用户的直接邀请成员还没有继续邀请他人。"}
                 />
+              ) : isPartialEmpty ? (
+                <div className="rd-block-state inv-partial-empty" data-state="empty" role="status">
+                  <div className="rd-block-state-body">
+                    <div className="rd-block-state-title">这一页的成员暂时读不到</div>
+                    <div className="rd-block-state-detail">
+                      {page > 1
+                        ? "部分邀请关系暂时无法读取，可稍后重试，或回到第 1 页查看已读到的成员。"
+                        : "部分邀请关系暂时无法读取，可稍后重试。"}
+                    </div>
+                  </div>
+                  <div className="rd-block-state-action inv-partial-actions">
+                    <Button size="sm" onClick={retry}>重试</Button>
+                    {page > 1 && (
+                      <Button size="sm" onClick={() => { setLoading(true); setPage(1); }}>回到第 1 页</Button>
+                    )}
+                  </div>
+                </div>
               ) : (
                 <div className="inv-drawer-table">
                   <Table
@@ -353,13 +386,14 @@ export function InviteesDrawer({
                   >
                     <colgroup>
                       <col className="inv-col-user" />
+                      <col className="inv-col-status" />
                       {showLayer && <col className="inv-col-layer" />}
                       <col className="inv-col-reg" />
-                      <col className="inv-col-status" />
                     </colgroup>
                     <thead>
                       <Tr>
                         <Th>用户</Th>
+                        <Th>账户状态</Th>
                         {showLayer && <Th>层级</Th>}
                         <Th>
                           <span className="inv-th-time">
@@ -367,7 +401,6 @@ export function InviteesDrawer({
                             <small>{zoneLabel}</small>
                           </span>
                         </Th>
-                        <Th>账户状态</Th>
                       </Tr>
                     </thead>
                     <tbody>
@@ -417,6 +450,11 @@ export function InviteesDrawer({
                                 </span>
                               )}
                             </Td>
+                            <Td className="inv-td-status">
+                              <StatusTag tone={st.tone} icon={st.icon} filled={st.abnormal}>
+                                {st.label}
+                              </StatusTag>
+                            </Td>
                             {showLayer && (
                               <Td className="inv-td-layer">
                                 <span className="inv-layer-text">第 {row.layer} 层</span>
@@ -424,11 +462,6 @@ export function InviteesDrawer({
                             )}
                             <Td className="inv-td-reg">
                               <ListTime value={row.registeredAt} />
-                            </Td>
-                            <Td className="inv-td-status">
-                              <StatusTag tone={st.tone} icon={st.icon} filled={st.abnormal}>
-                                {st.label}
-                              </StatusTag>
                             </Td>
                           </Tr>
                         );

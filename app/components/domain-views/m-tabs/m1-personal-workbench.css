@@ -21,8 +21,9 @@
 /* 窄屏：头像收起，上次登录和操作按钮一行放下，资金让出宽度，放不下的第二行截在末尾。 */
 @media(max-width:1100px){.m1-personal-table .m1-col-customer{width:19%}.m1-personal-table .m1-col-status{width:19%}.m1-personal-table .m1-col-funds{width:38%}.m1-personal-table .m1-col-login{width:13%}.m1-personal-table .m1-col-op{width:11%}
   .m1-personal-table[data-inviter] .m1-col-customer{width:17%}.m1-personal-table[data-inviter] .m1-col-status{width:17%}.m1-personal-table[data-inviter] .m1-col-inviter{width:9%}.m1-personal-table[data-inviter] .m1-col-funds{width:33%}
-  .m1-personal-table[data-invites] .m1-col-customer{width:17.5%}.m1-personal-table[data-invites] .m1-col-status{width:17.5%}.m1-personal-table[data-invites] .m1-col-invites{width:9%}.m1-personal-table[data-invites] .m1-col-funds{width:32%}
-  .m1-personal-table[data-inviter][data-invites] .m1-col-customer{width:15.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-status{width:16.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-inviter{width:8.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-invites{width:8.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-funds{width:28%}.m1-personal-table[data-inviter][data-invites] .m1-col-login{width:12%}}
+  .m1-personal-table[data-invites] .m1-col-customer{width:17.5%}.m1-personal-table[data-invites] .m1-col-status{width:17.5%}.m1-personal-table[data-invites] .m1-col-invites{width:14%}.m1-personal-table[data-invites] .m1-col-funds{width:27%}
+  .m1-personal-table[data-inviter][data-invites] .m1-col-customer{width:15.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-status{width:16.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-inviter{width:8.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-invites{width:14%}.m1-personal-table[data-inviter][data-invites] .m1-col-funds{width:22.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-login{width:12%}}
+.m1-personal-table .m1-th-invites{white-space:nowrap}
 /* 状态：第一行账户和维护，第二行待回复、首次待联系（每格最多两行，ST-04）。 */
 .m1-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
 .m1-tags{display:flex;align-items:center;gap:6px;min-width:0;max-width:100%;white-space:nowrap;overflow:hidden}

@@ -201,15 +201,23 @@
 .m1-customer-table[data-inviter][data-invites] .m1-cust-col-perf { width: 13%; }
 .m1-customer-table[data-inviter][data-invites] .m1-cust-col-status { width: 21%; }
 .m1-customer-table[data-inviter][data-invites] .m1-cust-col-op { width: 13%; }
+.m1-customer-table .m1-cust-th-invites { white-space: nowrap; }
 .m1-customer-table :is(.m1-cust-th-first, .m1-cust-td-first) { padding-left: 20px; }
 @media (max-width: 1100px) {
-  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-customer { width: 19%; }
-  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-inviter { width: 12%; }
-  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-invites { width: 9.5%; }
+  .m1-customer-table[data-invites] .m1-cust-col-customer { width: 22%; }
+  .m1-customer-table[data-invites] .m1-cust-col-invites { width: 14%; }
+  .m1-customer-table[data-invites] .m1-cust-col-first { width: 12%; }
+  .m1-customer-table[data-invites] .m1-cust-col-perf { width: 13%; }
+  .m1-customer-table[data-invites] .m1-cust-col-status { width: 25%; }
+  .m1-customer-table[data-invites] .m1-cust-col-op { width: 14%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-customer { width: 18%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-inviter { width: 11.5%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-invites { width: 14%; }
   .m1-customer-table[data-inviter][data-invites] .m1-cust-col-first { width: 11.5%; }
-  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-perf { width: 13%; }
-  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-status { width: 21%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-perf { width: 11.5%; }
+  .m1-customer-table[data-inviter][data-invites] .m1-cust-col-status { width: 19.5%; }
   .m1-customer-table[data-inviter][data-invites] .m1-cust-col-op { width: 14%; }
+  .m1-customer-table :is(.m1-cust-th-first, .m1-cust-td-first) { padding-left: 14px; }
 }
 /* 客户表没有邀请人列且没有邀请人数列时是 5 列：客户、首充、累计业绩额、服务状态 / 最近活动、操作。 */
 .m1-customer-table-5:not([data-invites]) col:nth-child(1) { width: 26%; }

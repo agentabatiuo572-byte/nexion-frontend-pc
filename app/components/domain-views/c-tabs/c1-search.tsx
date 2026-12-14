@@ -472,6 +472,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
   // 邀请名单抽屉：从这一行「邀请人数」列的直接/间接数字打开。
   const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: InviteeRelation } | null>(null);
+  const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
   // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
   const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
   /** 待确认条上点「重新发起」时带上的原查找方式（codex F09）；从「⋯」打开时不带。 */
@@ -1498,7 +1499,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                     <InvitationCountsCell
                       view={invitationCountsView(inviteCounts)}
                       subjectName={nickname || userNo}
-                      onOpen={userNo ? (relation) => {
+                      triggerKey={userNo || undefined}
+                      onOpen={userNo ? (relation, trigger) => {
+                        inviteesTrigger.current = trigger;
                         setFundsUser(null);
                         setInviteesView({
                           relation,
@@ -1541,28 +1544,38 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 registeredVisible && <Td key="registered" className="c1-aux"><ListTime value={row.registeredAt} /></Td>,
                 deviceVisible && <Td key="device" align="right"><Cell num main={textOf(row.deviceCount)} sub={present(row.activeDeviceCount) ? `活跃 ${row.activeDeviceCount}` : undefined} /></Td>,
                 showActionColumn && (
-                  // 整行点击已打开资料，行尾收成唯一「⋯」菜单（查看资料、修改邀请人，原有禁用原因全部保留；OP-05、CP-31）。没有 C1 详情读权但有 C7 读权的机器人行仍保留去机器人管理入口（PRD §6.5）。
+                  // 显示邀请人数列时列表较挤，按用户要求把「查看资料」收进「⋯」；不显示这一列的角色（如财务）「查看资料」照规范写在行尾，「⋯」只在有「修改邀请人」时出现（ST-06、OP-05、CP-31）。没有 C1 详情读权但有 C7 读权的机器人行仍保留去机器人管理入口（PRD §6.5）。
                   <Td key="action" sticky="end" data-fit="">
-                    {canOpenDetail ? (
-                      <span className="c1-ops">
-                        <MoreMenu
-                          label={`更多操作 ${userNo || "未生成"}`}
-                          items={[
-                            { key: "profile", label: "查看资料", onSelect: () => openProfile(row) },
-                            ...(canChangeInviter ? [{
-                              key: "inviter", label: "修改邀请人",
-                              disabledReason: isRobotRow(row) ? ROBOT_WRITE_BLOCKED
-                                : deleted ? "这位用户已删除或已注销，不能修改邀请人。"
-                                : status === "DISABLED" ? "已注销的用户不能修改邀请人"
-                                  : sponsorUnavailable ? "暂不可用"
-                                    : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
-                                      : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
-                              onSelect: () => { if (isRobotRow(row)) return; setRestartFind(undefined); setInviterFor(row); },
-                            }] : []),
-                          ]}
-                        />
-                      </span>
-                    ) : robotHref ? (
+                    {canOpenDetail ? (() => {
+                      const inviterAction = canChangeInviter ? [{
+                        key: "inviter", label: "修改邀请人",
+                        disabledReason: isRobotRow(row) ? ROBOT_WRITE_BLOCKED
+                          : deleted ? "这位用户已删除或已注销，不能修改邀请人。"
+                          : status === "DISABLED" ? "已注销的用户不能修改邀请人"
+                            : sponsorUnavailable ? "暂不可用"
+                              : lockFor(userNo, "") ? "这位用户已有待审批的修改邀请人申请"
+                                : sponsorLocked ? "先查清上一次修改邀请人的结果" : undefined,
+                        onSelect: () => { if (isRobotRow(row)) return; setRestartFind(undefined); setInviterFor(row); },
+                      }] : [];
+                      return (
+                        <span className="c1-ops">
+                          {showInviteCounts ? (
+                            <MoreMenu
+                              label={`更多操作 ${userNo || "未生成"}`}
+                              items={[
+                                { key: "profile", label: "查看资料", onSelect: () => openProfile(row) },
+                                ...inviterAction,
+                              ]}
+                            />
+                          ) : (
+                            <>
+                              <Button size="sm" aria-label={`查看用户详情 ${userNo || "未生成"}`} onClick={() => openProfile(row)}>查看资料</Button>
+                              {inviterAction.length > 0 && <MoreMenu label={`更多操作 ${userNo || "未生成"}`} items={inviterAction} />}
+                            </>
+                          )}
+                        </span>
+                      );
+                    })() : robotHref ? (
                       <span className="c1-ops"><RobotAdminLink href={robotHref} /></span>
                     ) : <span className="rd-weak">—</span>}
                   </Td>
@@ -1588,6 +1601,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       scope="c1"
       canOpenUserDetail={canOpenDetail}
       returnTo={listReturnTo}
+      returnFocus={() => {
+        if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
+        if (!inviteesView) return null;
+        return document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${inviteesView.subject.targetId}:${inviteesView.relation}`)}"]`);
+      }}
       onClose={() => setInviteesView(null)}
     />
 
