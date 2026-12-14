@@ -258,7 +258,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const [overviewReading, setOverviewReading] = useState(false);
   const overviewRead = useRef<Promise<MSupportAgent[] | undefined> | null>(null);
   const [scopeError, setScopeError] = useState("");
-  const agentRead = useRef<{ forPage: number; promise: Promise<boolean> } | null>(null);
+  const agentRead = useRef<{ forPage: number; size: number; promise: Promise<boolean> } | null>(null);
   const requestedAgentPage = useRef(agentPage);
   requestedAgentPage.current = agentPage;
   const [writePending, setWritePending] = useState(false);
@@ -366,7 +366,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   }, fresh);
 
   const readAgentPage = (pageNum: number, overview = agentsListed ? supportAgents : undefined, fresh = false): Promise<boolean> => {
-    if (!fresh && agentRead.current?.forPage === pageNum) return agentRead.current.promise;
+    if (!fresh && agentRead.current?.forPage === pageNum && agentRead.current.size === agentPageSize) return agentRead.current.promise;
     setAgentPageLoading(true);
     setAgentPageError("");
     const request = (async () => {
@@ -399,7 +399,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     function isCurrent() {
       return sameActor() && requestedAgentPage.current === pageNum && agentRead.current?.promise === request;
     }
-    agentRead.current = { forPage: pageNum, promise: request };
+    agentRead.current = { forPage: pageNum, size: agentPageSize, promise: request };
     return request;
   };
 
@@ -522,7 +522,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
 
   useEffect(() => {
     if (hasM1ReadAuthority && hasData && (showSeatProfiles || showSeatOperations)
-      && agentSnapshot?.forPage !== agentPage && !rosterRead.current) void readAgentPage(agentPage);
+      && !agentPageData && !rosterRead.current) void readAgentPage(agentPage);
   }, [agentPage, agentPageSize, hasM1ReadAuthority, actorStamp, hasData, showSeatProfiles, showSeatOperations]);
   const profileVersionConflict = formatAdminApiError("SUPPORT_AGENT_PROFILE_VERSION_CONFLICT", "SUPPORT_AGENT_PROFILE_VERSION_CONFLICT");
   const checkedProfile = (adminId: number) => {

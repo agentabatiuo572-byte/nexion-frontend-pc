@@ -443,7 +443,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
       </>}
       meta={<span className="rd-toolbar">
         {readAt && <span>{businessClock(readAt)} 加载（{businessZone().label}）<Explain label="数据时间说明" content="打开页面、切换时间范围、翻页和点「刷新」时加载，不自动刷新。" /></span>}
-        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading} onClick={reload}>刷新</Button>
+        <Button variant="ghost" size="sm" icon={<RefreshCw size={14} aria-hidden />} loading={ctx.contentLoading} disabled={accountLoading} onClick={reload}>刷新</Button>
       </span>}
       readOnly={!canExport && !canConfigure ? `你只能查看；修改需要「${permName("emergency_j3_alert_config")}」或「${permName("emergency_j3_export")}」权限`
         : canExport && exportDisabledReason === exportEmptyReason ? exportEmptyReason : undefined}
@@ -618,7 +618,7 @@ export function J3Tamper({ ctx }: { ctx: JCtx }) {
     {savedNotice}
     {reportNotice}
     {fallbackNotice}
-    <J3Board data={data} ctx={ctx} accountLoading={accountLoading} setAccountLoading={setAccountLoading} accountsRef={accountsRef}
+    <J3Board data={data} ctx={ctx} accountLoading={accountLoading || ctx.contentLoading} setAccountLoading={setAccountLoading} accountsRef={accountsRef}
       canViewK1={canViewK1} canFreezeC2={canFreezeC2} reach={reach} />
     {modal}
   </div>;

@@ -146,11 +146,16 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
   useEffect(() => { inviteGen.current++; setInviteRevoke(undefined); setInviteError(""); setInviteBusy(false); }, [identity, selectedId, page, directorySize.pageSize, unassignedPage, unassignedSize.pageSize]);
   // 待分组 agents sit in no group, so the super admin pages the global agent list and reads each code by agent.
   const unassignedKey = `${identity}|${refresh}|${unassignedPage}|${unassignedSize.pageSize}|${unassignedReload}`, unassignedRows = unassigned?.key === unassignedKey ? unassigned.rows : [];
-  const unassignedLoading = unassigned?.key !== unassignedKey && !unassignedError;
+  const showingUnassigned = allowed && !selectedId && mode === "ALL" && directoryView === "unassigned";
+  const [unassignedReading, setUnassignedReading] = useState(false);
+  const unassignedLoading = unassignedReading || (!unassignedError && unassigned?.key !== unassignedKey);
   const unassignedPager = usePagerSnapshot(unassigned && !unassignedError ? { total: unassigned.total, page: unassignedPage, pageSize: unassignedSize.pageSize } : null, unassignedLoading, identity);
   useEffect(() => {
-    const controller = new AbortController(); setUnassignedError("");
-    if (!directoryReady || selectedId || mode !== "ALL" || directoryView !== "unassigned") return () => controller.abort();
+    const shouldRead = directoryReady && showingUnassigned;
+    setUnassignedReading(shouldRead);
+    if (!shouldRead) return;
+    const controller = new AbortController();
+    setUnassignedError("");
     void supportGroupClient.candidates({ pageNum: unassignedPage, pageSize: unassignedSize.pageSize }, controller.signal).then(async result => {
       // Each agent is read on its own: unreadable or unconfirmed membership stays listed; only agents confirmed in a group are left out.
       const members = await Promise.all(result.records.map(c => supportGroupClient.member(c.adminId, controller.signal).catch(() => null)));
@@ -159,9 +164,10 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
       const codes = await Promise.all(listed.map(row => supportGroupClient.inviteCode(row.adminId, controller.signal).catch(() => null)));
       if (controller.signal.aborted || authStamp() !== identity) return;
       setUnassigned({ key: unassignedKey, total: result.total, rows: listed.map((row, i) => ({ ...row, inviteCode: codes[i] })) });
-    }).catch(() => { if (!controller.signal.aborted && authStamp() === identity) setUnassignedError("待分组客服暂不可读，请刷新资料后重试。"); });
+    }).catch(() => { if (!controller.signal.aborted && authStamp() === identity) setUnassignedError("待分组客服暂不可读，请刷新资料后重试。"); })
+      .finally(() => { if (!controller.signal.aborted) setUnassignedReading(false); });
     return () => controller.abort();
-  }, [directoryReady, selectedId, mode, directoryView, unassignedKey]);
+  }, [directoryReady, showingUnassigned, unassignedKey]);
   const inviteRows: Record<string, InviteRow> = selectedId ? memberNames : Object.fromEntries(unassignedRows.map(row => [row.adminId, row]));
   // Unsettled revokes stay frozen (trimmed reason, target, version, key) until the original command is queried.
   // Store changes re-render even when a late answer may not touch the current view's state.
@@ -286,7 +292,11 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
         ...(mode === "ALL" ? [{ key: "owner", label: "移交负责人", disabledReason: ownerAllowed ? undefined : "读取主管目录需要账号读取权限", onSelect: () => open("OWNER") }] : []),
         ...(currentDetail.group.status === "ENABLED" ? [{ key: "disable", label: "停用组", disabledReason: currentDetail.blockers.canExit ? undefined : "先处理全部成员、待分配客户和未结束管理任务", onSelect: () => open("STATUS", undefined, "DISABLED") }] : currentDetail.group.status === "DISABLED" ? [{ key: "enable", label: "启用组", onSelect: () => open("STATUS", undefined, "ENABLED") }, { key: "archive", label: "归档组", danger: true, disabledReason: currentDetail.blockers.canExit ? undefined : "先处理全部成员、待分配客户和未结束管理任务", onSelect: () => open("STATUS", undefined, "ARCHIVED") }] : []),
       ]} /></>}</>}>
-    {mode === "ALL" && !selectedId && <PageTabs level={2} label="分组目录" value={directoryView} onChange={value => { setDirectoryView(value); setPage(1); }} items={[{ value: "groups", label: "客服组" }, { value: "unassigned", label: "待分组客服" }]} />}
+    {mode === "ALL" && !selectedId && <PageTabs level={2} label="分组目录" value={directoryView} onChange={value => {
+      if (value === directoryView) return;
+      if (value === "unassigned") setUnassignedReading(true);
+      setDirectoryView(value); setPage(1);
+    }} items={[{ value: "groups", label: "客服组" }, { value: "unassigned", label: "待分组客服" }]} />}
     {!allowed && <Notice tone="danger">当前账号不能管理客服组。主管只能管理本人负责的组。</Notice>}{notice && <Notice tone={notice === INVITE_READBACK_FAILED ? "warn" : "ok"}>{notice}</Notice>}{error && <Notice tone={pending ? "warn" : "danger"}>{error}</Notice>}
     {allowed && loading && <p className="m1-group-state" role="status">正在加载获准组资料…</p>}
     <RecoveryPanel title={recoveryTitle(recoveryItems.length)} explainLabel="结果未知怎么处理" explain="这些操作发出后没收到明确结果，可能已经生效。先查询原操作；有结果前，相关的组、成员或邀请码不能再修改或重新提交。" items={recoveryItems} />{!invitePanel && inviteError && <Notice tone={inviteRejected.length || !revokePendings.length ? "danger" : "warn"}>{inviteError}</Notice>}
@@ -305,12 +315,12 @@ export function M1GroupManagement({ mode, initialGroupId, actions, onChanged, on
       {invitePanel}
     </>}
     {directoryReady && !loading && (selectedId ? Boolean(currentDetail) : directoryView === "groups") && <Pager label={selectedId ? "组内成员" : "客服组目录"} total={selectedId ? currentDetail?.memberCount ?? 0 : rows.length} page={page} pageSize={directorySize.pageSize} sizes={directorySize.sizes} loading={saving} onPage={setPage} onPageSize={directorySize.onPageSize} />}
-    {directoryReady && !loading && !selectedId && mode === "ALL" && directoryView === "unassigned" && <>
+    {directoryReady && !loading && showingUnassigned && <>
       <div className="m1-group-subhead"><h3>待分组客服</h3><Explain label="待分组客服的说明" content="还没确认分到组的客服，按全部候选分页。" /></div>
       {unassignedError ? <Notice tone="danger">{unassignedError}</Notice> : !unassigned || unassigned.key !== unassignedKey ? <p className="m1-group-state" role="status">正在加载待分组客服…</p> : <div className="m-admin-table-wrap"><Table label="客服与分组" className="m1-group-members"><thead><Tr><Th>专属客服</Th><Th>账号 / 归属</Th><Th>邀请码</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{unassignedRows.map(row => <Tr key={row.adminId} className={inviteRevoke?.adminId === row.adminId && invitePanel ? "m-invite-selected" : undefined}><Td>{row.name}</Td><Td>{row.membership === "FAILED" ? <span className="m-invite-muted">读取失败</span> : <>{row.accountStatus === 1 ? "启用" : "停用"}{row.membership === "UNKNOWN" && <span className="m-invite-muted"> · 待确认</span>}</>}</Td><Td>{inviteCell(row.inviteCode, row.accountStatus !== 0)}</Td><Td sticky="end"><div className="m-invite-ops">{revokeButton(row.adminId, row.inviteCode)}</div></Td></Tr>)}</tbody></Table>{!unassignedRows.length && <BlockState state="empty" title="本页没有待分组客服。" />}</div>}
       {invitePanel}
-      {unassignedPager && <Pager label="待分组客服" {...unassignedPager} loading={unassignedLoading} sizes={unassignedSize.sizes} onPage={setUnassignedPage} onPageSize={unassignedSize.onPageSize} />}
     </>}
+    {showingUnassigned && (directoryReady || loading || !error) && unassignedPager && <Pager label="待分组客服" {...unassignedPager} loading={unassignedLoading} sizes={unassignedSize.sizes} onPage={setUnassignedPage} onPageSize={unassignedSize.onPageSize} />}
     {inviteRelease && <ReleaseModal label={inviteRelease.label} onCancel={() => setInviteRelease(undefined)} onConfirm={() => { settleInviteCommand(inviteRelease.fingerprint, inviteRelease.commandKey); setInviteRelease(undefined); setInviteError(""); afterInviteChange(); }} />}
     {draft && directoryReady && !pending && <Modal title={draft.kind === "CREATE" ? "创建客服组" : draft.kind === "MEMBER" ? "成员调组" : draft.kind === "OWNER" ? "移交组负责人" : draft.kind === "STATUS" ? `${draft.status === "ENABLED" ? "启用" : draft.status === "DISABLED" ? "停用" : "归档"}客服组` : "重命名客服组"} busy={saving || previewBusy} onClose={() => { if (!saving && !previewBusy) closeDraft(); }} footer={<><Btn disabled={saving || previewBusy} onClick={closeDraft}>返回</Btn>{draft.stale && <Btn disabled={saving || previewBusy} onClick={() => void refreshDraft()}>重读预览</Btn>}<Btn variant={draft.kind === "STATUS" && draft.status === "ARCHIVED" ? "danger" : "primary"} disabled={saving || previewBusy} disabledReason={!writeAllowed ? "组资料还没读到，先刷新" : groupNameRequired && !groupNameValid ? "请填写 1–120 字的组名" : reasonBlock ?? (!draftReady ? draft.kind === "CREATE" ? "选好负责人后才能确认" : "选好目标并核对预览后才能确认" : undefined)} onClick={() => void submit()}>{saving ? "正在提交…" : draft.kind === "CREATE" ? "确认创建组" : draft.kind === "RENAME" ? "确认重命名" : draft.kind === "OWNER" ? "确认移交负责人" : draft.kind === "MEMBER" ? "确认成员调组" : draft.status === "ENABLED" ? "确认启用组" : draft.status === "DISABLED" ? "确认停用组" : "确认归档组"}</Btn></>}>
       <div className="m1-group-form">

@@ -95,7 +95,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const [batchReadsRequired,setBatchReadsRequired]=useState<Record<string,{after:number;reason:string}>>({});
   const [recipientPager, setRecipientPager] = useState<{total:number;page:number;pageSize:number;batchId:string;scope:string}|null>(null);
   const [recipientsLoading, setRecipientsLoading] = useState(false);
-  const [recipientsError, setRecipientsError] = useState("");
+  const [recipientsError, setRecipientsError] = useState<{ message: string; retry: () => void } | null>(null);
   const [recipientPageSize, setRecipientPageSize] = useState(10);
   const [recipients,setRecipients]=useState<BulkRecipient[]|null>(null),[recipientPage,setRecipientPage]=useState(1),[resultRetry,setResultRetry]=useState(0),[jobsRetry,setJobsRetry]=useState(0),[resultError,setResultError]=useState("");
   const [pending,setPending]=useState<Stored|null>(null),[mutationAction,setMutationAction]=useState<"cancel"|"retry"|null>(null),[mutationReason,setMutationReason]=useState("");
@@ -252,11 +252,15 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     if(!resultBatchId)return;const controller=new AbortController(),owner=stamp.current;let timer:ReturnType<typeof setTimeout>|undefined;
     const recipientKey=JSON.stringify([scopeKey,resultBatchId,recipientPage,recipientPageSize]);
     let keepRecipients=batchReadsRequired[resultBatchId]!==undefined&&recipientsScope.current===recipientKey;
-    const read=async()=>{
+    const read=async(onlyRecipients=false)=>{
+      if(controller.signal.aborted||owner!==stamp.current)return;
+      const resumePolling=onlyRecipients && timer!==undefined;
+      if(timer)clearTimeout(timer);
+      timer=undefined;
       const sequence=++resultReadSequence.current;
-      setRecipientsLoading(true); setRecipientsError("");
+      setRecipientsLoading(true); setRecipientsError(null);
       const [batch,items]=await Promise.allSettled([
-        supportEnhancements.bulkJob(resultBatchId,controller.signal).then(row => ({ ...row, readAt: new Date().toISOString() })),
+        onlyRecipients ? null : supportEnhancements.bulkJob(resultBatchId,controller.signal).then(row => ({ ...row, readAt: new Date().toISOString() })),
         supportEnhancements.bulkRecipients(resultBatchId,recipientPage,controller.signal,recipientPageSize),
       ]);
       if(controller.signal.aborted||owner!==stamp.current)return;
@@ -274,9 +278,11 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
         refreshSupportAccess(denials.find(result => isSupportSessionExpired(result.reason))?.reason ?? denials[0].reason);
         return;
       }
-      const currentBatch=batch.status==="fulfilled"&&batch.value.batchId===resultBatchId?batch.value:null;
-      let failure="";
-      if(currentBatch){
+      const currentBatch=batch.status==="fulfilled"&&batch.value?.batchId===resultBatchId?batch.value:null;
+      if(onlyRecipients){
+        if(resumePolling)timer=setTimeout(()=>void read(),3000);
+      }else if(currentBatch){
+        setResultError("");
         setJob(currentBatch);
         setBatchReadsRequired(current=>{
           // An in-flight read started before the refusal cannot unlock this batch.
@@ -288,7 +294,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
         });
         if(["QUEUED","RUNNING"].includes(currentBatch.state))timer=setTimeout(()=>void read(),3000);
       }else{
-        failure=batch.status==="rejected"?displayAdminReadError(batch.reason):"批次资料与当前查询不一致，请重试。";
+        setResultError(batch.status==="rejected"?displayAdminReadError(batch.reason):"批次资料与当前查询不一致，请重试。");
         setBatchReadsRequired(current=>({...current,[resultBatchId]:{
           after:sequence,reason:"批次最新状态读取失败，当前显示上次核对值。请刷新原批次后再操作。",
         }}));
@@ -300,10 +306,9 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
         // 暂时读失败且批次可见范围没变时，才沿用已有逐客行。
         if(!keepRecipients||currentBatch?.contentRestricted)setRecipients(null);
         setRecipientPager(null);
-        setRecipientsError(displayAdminReadError(items.reason));
+        setRecipientsError({message:displayAdminReadError(items.reason),retry:()=>void read(true)});
       }
       if(currentBatch)keepRecipients=false;
-      setResultError(failure);
     };
     if(!keepRecipients)setRecipients(null);
     void read();return()=>{controller.abort();if(timer)clearTimeout(timer);};
@@ -639,9 +644,9 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
     {step===3&&<>{pending?<div className="rd-stack"><Notice tone="warn" action={pending.replayRejection?<VerifiedReleaseButton disabled={busy} onClick={()=>askRelease(pending)} />:undefined}>{permissionRefused ? replayFailure(pending) : isRetryExpired(pending)?RETRY_EXPIRED_TEXT:"已保存原操作号，查询和重试使用完全相同的名单及内容。"}</Notice><Facts><Fact k="原操作">{pending.action ? mutationLabel(pending.action) : "提交群发"}</Fact><Fact k="发出时间">{beijing(new Date(pending.createdAt).toISOString())}（北京时间）</Fact><Fact k={pending.batchId ? "原批次" : "原名单快照"}><span data-mono>{pending.batchId ?? pending.payload.selectionId}</span></Fact><Fact k="原理由">{permissionRefused ? "—" : pending.mutation?.reason ?? pending.payload.reason}</Fact>{pending.mutation && <Fact k="原批次版本">{pending.mutation.expectedVersion}</Fact>}{!pending.action && !pending.readOnlyRecovery && !permissionRefused && <><Fact k="原用途">{pending.payload.intent === "MAINTENANCE" ? "联系维护" : "普通服务"}</Fact>{pending.payload.strongReminder && <Fact k="原强提醒">是</Fact>}<Fact k="原发送内容"><span className="rd-pre">{pending.payload.content}</span></Fact></>}</Facts><Fold inset title="技术信息" summary="操作编号与内容编号"><Facts><Fact k="操作编号"><span data-mono>{pending.commandKey}</span></Fact>{pending.payload.assetId && <Fact k="原图片编号"><span data-mono>{pending.payload.assetId}</span></Fact>}</Facts></Fold></div>:selection&&<>{selectionExpired&&<Notice tone="warn">名单已过期，请返回选人重新核对。</Notice>}<Facts><Fact k="发送给" lead unit="位客户">{selection.count}</Fact><Fact k="发送身份">当前专属客服本人</Fact><Fact k="用途">{intent==="SERVICE"?"普通服务":"联系维护"}</Fact><Fact k="内容类型">{image?"图片":choice?.kind==="SKU"?"商品推荐":choice?.kind==="LINK"?"页面链接":"文字"}</Fact><Fact k="发送内容"><span className="rd-pre">{text}</span>{choice&&<div>{choice.name}</div>}{image&&<img src={image.url} alt="确认群发图片" className="rd-thumb"/>}</Fact><Fact k="预览有效期至">{formatBusinessTimeCompact(selection.expiresAt)}（{businessZone().label}）<Explain label="预览过期怎么办" content="过期请返回选人重新核对。"/></Fact></Facts>{strongOn&&<p className="m-bulk-strong-note"><StrongTag/>将给这 {selection.count} 位客户发强提醒。发送成功且符合展示条件时，客户的 App 或 H5 Lite 会弹窗或显示顶部提醒条。发送结果以逐客结果为准。<Explain label="强提醒怎么显示" content="每位客户只提醒最新一条待查看的强提醒。客户在客服会话页里时不弹窗，也不显示提醒条；在充值、提现等资金页或有其他弹层时只显示提醒条；旧版 App 和 H5 Lite 按普通消息显示。"/></p>}<Fold inset title="发送名单" open={previewList === "included"} onOpenChange={open=>setPreviewList(open ? "included" : "")} summary={`${selection.count} 位 · 都是你本人的客户（已核对）`}><RecordList label="发送名单" records={recipientRecords(selection)}/></Fold>{excluded(selection)}<Field label="操作理由" required hint={`至少 ${reasonRule.min} 字`} error={reasonLeft?reasonRule.hint(reason)||undefined:undefined}>{control=><Textarea {...control} ref={reasonRef} rows={3} value={reason} maxLength={reasonRule.max} disabled={busy} count={`${visibleReasonLength(reason)}/${reasonRule.max}`} onChange={e=>setReason(e.target.value)} onBlur={()=>setReasonLeft(true)}/>}</Field><Check label="已核对名单、当前专属客服、用途和内容，确认逐客独立发送。" checked={ack} disabled={busy} onChange={e=>setAck(e.target.checked)}/></>}</>}
     {step===4&&job&&<>{strongNotice&&<Notice tone="warn">{strongNotice}</Notice>}{resultError&&batchReadBlock&&<Notice tone="warn">批次结果加载失败，下面是 {beijing(job.readAt)}（北京时间）核对的批次值：{resultError}</Notice>}<Facts><Fact k="批次状态">{stateText[job.state]??"未知"}<Explain label="执行结束是什么意思" content="执行结束不代表全部成功，逐客结果看下面。"/></Fact><Fact k="批次"><span data-mono="">{job.batchId}</span>{job.strongReminder&&<StrongTag/>}</Fact><Fact k="名单">共 {job.frozenCount} 位 · 当前可读 {job.visibleCount} 位</Fact><Fact k="发送内容">{job.contentRestricted?"客户归属已变化，部分内容、附件和明细受限；不显示旧缓存。":job.content}</Fact></Facts>
       <div className="m-bulk-counts"><span>总数 <b>{job.counts.total}</b></span>{job.counts.failed>0&&<StatusTag tone="danger">失败 {job.counts.failed}</StatusTag>}{job.counts.unknown>0&&<StatusTag tone="warn">结果未知 {job.counts.unknown}</StatusTag>}<span>已提交 <b>{job.counts.sent}</b></span>{job.counts.failed===0&&<span>失败 <b>0</b></span>}<span>跳过 <b>{job.counts.skipped}</b></span><span>取消 <b>{job.counts.cancelled}</b></span><span>待处理（已知）<b>{job.counts.pending-job.counts.unknown}</b></span></div>
-      <div className="m-bulk-row"><Button size="sm" onClick={()=>setResultRetry(n=>n+1)}>刷新原批次</Button><span className="m-bulk-row-tools"><Button size="sm" disabledReason={cancelBlocked||undefined} onClick={()=>setMutationAction("cancel")}>取消未提交项</Button><Button size="sm" disabledReason={retryBlocked||undefined} onClick={()=>setMutationAction("retry")}>核对并重试失败项</Button></span></div>
+      <div className="m-bulk-row"><Button size="sm" onClick={recipientsError && !resultError && !batchReadBlock && !mutationFailure ? recipientsError.retry : ()=>setResultRetry(n=>n+1)}>刷新原批次</Button><span className="m-bulk-row-tools"><Button size="sm" disabledReason={cancelBlocked||undefined} onClick={()=>setMutationAction("cancel")}>取消未提交项</Button><Button size="sm" disabledReason={retryBlocked||undefined} onClick={()=>setMutationAction("retry")}>核对并重试失败项</Button></span></div>
       {mutationAction&&<div className="rd-stack"><p>{mutationAction==="cancel"?"取消只影响未提交项，已经提交的消息保留。":"先核对原消息，已提交、客户分配已变化或不再维护项不重发。"}</p><Field label="操作理由" required hint="至少 8 字" explain="提交中或原结果未知时，不能重复操作。">{control=><Textarea {...control} rows={3} minLength={8} maxLength={200} value={mutationReason} count={`${visibleReasonLength(mutationReason)}/200`} onChange={e=>setMutationReason(e.target.value)}/>}</Field><div className="m-bulk-row-tools"><Button variant="primary" size="sm" disabled={busy||Boolean(pending)||!reasonRule.ok(mutationReason)||mutationReason.trim().length>200} disabledReason={mutationBlocked||undefined} onClick={()=>void mutate()}>确认{mutationAction==="cancel"?"取消剩余":"核对重试"}</Button><Button size="sm" disabled={busy} onClick={()=>setMutationAction(null)}>返回结果</Button></div></div>}
-      {(mutationFailure||recipientsError)&&<Notice tone="danger">{mutationFailure}{recipientsError&&` 逐客明细加载失败：${recipientsError}`}</Notice>}
+      {(mutationFailure||recipientsError)&&<Notice tone="danger">{mutationFailure}{recipientsError&&` 逐客明细加载失败：${recipientsError.message}`}</Notice>}
       {!recipients?<p role="status">逐客明细暂未读取</p>:<Table label="逐客结果"><thead><tr><Th>客户</Th><Th>结果</Th><Th>原因</Th><Th>原会话</Th></tr></thead><tbody>{recipients.map((r,i)=><Tr key={r.customerId+":"+i}><Td>{customerName(r.customerId)}</Td><Td><span className="m-bulk-result"><StatusTag tone={recipientTone(r)}>{r.resultCertainty==="UNKNOWN"?"未知":stateText[r.state]??"未知"}</StatusTag>{job.strongReminder&&<StrongTag/>}</span></Td><Td>{r.failureCode?{...conversationReasonText,[SUPPORT_STRONG_REMINDER_NOT_ALLOWED]:"不满足强提醒条件，本次跳过",NOT_BOUND_ADVISOR:"发起人不是这位客户的专属客服，不能设强提醒，本次跳过",NOT_TEXT:"只有纯文字能设强提醒，本次跳过",SUPPORT_ASSIGNMENT_CHANGED:"客户分配已变化，本次跳过",SUPPORT_CUSTOMER_NOT_FOUND:"发送时客户已不在发起人的可发送范围，本次跳过",SUPPORT_SESSION_BUSY:"客户正由其他客服接待，本次跳过",SUPPORT_MAINTENANCE_NOT_DUE:"联系维护未到期或未设置维护间隔，本次未发送",SUPPORT_WRITE_FORBIDDEN:"发送时没有发送权限，本次跳过",SUPPORT_PRODUCTION_PATH_FORBIDDEN:"当前环境不允许发送，本次跳过",SUPPORT_MAINTENANCE_STOPPED:"客户已停止维护",SUPPORT_AGENT_UNAVAILABLE:"专属客服当前不可发送",RESULT_UNKNOWN:"需核对原提交结果",SUPPORT_BULK_PAYLOAD_REVIEW_REQUIRED:"原内容需核对，暂不自动重发"}[r.failureCode]??"执行未通过，请核对客户与原消息":"—"}{r.retryable?" · 可核对重试":""}</Td><Td>{r.conversationNo?<a className="rd-link" href={`/service/sessions?conversationNo=${encodeURIComponent(r.conversationNo)}`}>打开原客户会话</a>:"—"}</Td></Tr>)}</tbody></Table>}
       {recipientPager && recipientPager.scope===scopeKey && recipientPager.batchId===job.batchId && !recipientsError && <Pager label="逐客结果" total={recipientPager.total} page={recipientPager.page} pageSize={recipientPager.pageSize} loading={recipientsLoading} sizes={[10, 20, 50, 100]} onPage={setRecipientPage} onPageSize={size => { setRecipientPageSize(size); setRecipientPage(1); }}/>}</>}
     {step===4&&!job&&(mutationFailure||resultError)&&<Notice tone="danger" action={resultError ? <Button size="sm" onClick={()=>setResultRetry(n=>n+1)}>刷新原批次</Button> : undefined}>{mutationFailure}{resultError&&` ${resultError}`}</Notice>}

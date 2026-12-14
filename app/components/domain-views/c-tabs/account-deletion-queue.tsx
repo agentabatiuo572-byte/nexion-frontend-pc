@@ -148,8 +148,8 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const [blockedNote, setBlockedNote] = useState<{ requestNo: string; text: string } | null>(null);
   const deletionSize = useListSize(20, () => setPage(1));
   const [page, setPage] = useState(1);
-  const [total, setTotal] = useState<number | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [pager, setPager] = useState<{ page: number; pageSize: number; total: number | null; count: number } | null>(null);
+  const [reading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const selectedRef = useRef<AccountDeletionRequest | null>(null);
   const detailReadRef = useRef<DetailRead>(null);
@@ -161,6 +161,8 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const customerFilter = useCustomerFilter("C1_ACCOUNT_DELETIONS", "deletionCustomer");
   const customerParams = customerFilter.params;
   const customerOn = customerFilter.mode !== "none";
+  const changingCustomer = Boolean(customerParams && list && customerParams.customer !== list.customer);
+  const loading = reading || changingCustomer;
   const rows = customerParams && list && customerParams.customer === list.customer ? list.rows : [];
 
   const publishDetailRead = (next: DetailRead) => {
@@ -176,7 +178,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     setSelected(null);
     publishDetailRead(null);
     setList(null);
-    setTotal(null);
+    setPager(null);
     setError(null);
     setLoading(false);
     return () => {
@@ -196,7 +198,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
       listLoadingRef.current = false;
       setLoading(false);
       setList(null);
-      setTotal(null);
+      setPager(null);
       setError(null);
       return;
     }
@@ -215,7 +217,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
       const result = await fetchAccountDeletions(status, page, deletionSize.pageSize, customer);
       if (sessionKey !== currentSessionKey() || !isCurrentAccountDeletionListRead(listGenerationRef.current, generation)) return;
       setList({ customer, page, pageSize: deletionSize.pageSize, status, rows: result.records });
-      setTotal(result.total);
+      setPager({ page, pageSize: deletionSize.pageSize, total: result.total, count: result.records.length });
       const current = selectedRef.current;
       const next = syncSelectedAccountDeletion(current, result.records);
       if (next !== current) {
@@ -225,7 +227,10 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
         publishDetailRead({ status: "stale", sessionKey });
       }
     } catch (cause) {
-      if (sessionKey === currentSessionKey() && isCurrentAccountDeletionListRead(listGenerationRef.current, generation)) setError(displayAdminReadError(cause));
+      if (sessionKey === currentSessionKey() && isCurrentAccountDeletionListRead(listGenerationRef.current, generation)) {
+        setPager(null);
+        setError(displayAdminReadError(cause));
+      }
     } finally {
       if (sessionKey === currentSessionKey() && listLoadingRef.current && loadingListGenerationRef.current === generation) {
         listLoadingRef.current = false;
@@ -365,7 +370,6 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const prevRow = index > 0 ? rows[index - 1] : undefined;
   const nextRow = index >= 0 ? rows[index + 1] : undefined;
   const changingPage = list && (list.page !== page || list.pageSize !== deletionSize.pageSize || list.status !== status);
-  const lastPage = total === null ? rows.length < deletionSize.pageSize : page * deletionSize.pageSize >= total;
   const actions = selected && canWrite && detailReady ? availableActions(selected.status) : [];
   const actionBlock = selected && locked(selected.requestNo) ? LOCKED : submitting ? SUBMITTING : undefined;
   const copyNo = (value: string) => {
@@ -445,18 +449,18 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
                 ))}
         </tbody>
       </Table>
-      {!error && list && customerParams && list.customer === customerParams.customer && (total !== null && total > 0 ? (
-        <Pager label="注销申请" total={total} page={list.page} pageSize={list.pageSize} sizes={deletionSize.sizes} loading={loading} onPage={setPage} onPageSize={deletionSize.onPageSize} />
-      ) : total === null && (rows.length > 0 || list.page > 1) && (
+      {!error && pager && customerParams && (pager.total !== null && pager.total > 0 ? (
+        <Pager label="注销申请" total={pager.total} page={pager.page} pageSize={pager.pageSize} sizes={deletionSize.sizes} loading={loading} onPage={setPage} onPageSize={deletionSize.onPageSize} />
+      ) : pager.total === null && (pager.count > 0 || pager.page > 1) && (
         <div className="rd-pager" data-list-pager="" data-list-label="注销申请">
-          <span className="rd-pager-range">第 {list.page} 页 · {total === null ? "共 — 条" : `共 ${total} 条`}</span>
+          <span className="rd-pager-range">第 {pager.page} 页 · 共 — 条</span>
           <div className="rd-pager-tools">
             <span className="rd-pager-size">
-              <Select aria-label="注销申请每页条数" value={String(list.pageSize)} disabled={loading} onChange={(value) => deletionSize.onPageSize(Number(value))}
+              <Select aria-label="注销申请每页条数" value={String(pager.pageSize)} disabled={loading} onChange={(value) => deletionSize.onPageSize(Number(value))}
                 options={deletionSize.sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
             </span>
-            <Button size="sm" aria-label="注销申请 上一页" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>上一页</Button>
-            <Button size="sm" aria-label="注销申请 下一页" disabled={lastPage || loading} onClick={() => setPage(page + 1)}>下一页</Button>
+            <Button size="sm" aria-label="注销申请 上一页" disabled={pager.page <= 1 || loading} onClick={() => setPage(page - 1)}>上一页</Button>
+            <Button size="sm" aria-label="注销申请 下一页" disabled={pager.count < pager.pageSize || loading} onClick={() => setPage(page + 1)}>下一页</Button>
           </div>
         </div>
       ))}
