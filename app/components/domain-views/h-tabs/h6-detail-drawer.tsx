@@ -64,6 +64,7 @@ import type { H6Ctx } from "./types";
 import "./h6-detail.css";
 
 export type H6DrawerNotice =
+  | { kind: "void-code-done"; summary: string; recordedAt: string }
   | { kind: "shown"; serial: number; recordedAt: string }
   | { kind: "copied"; serial: number; recordedAt: string }
   | { kind: "export-done"; mode: H6ExportMode; rangeStart: number; rangeEnd: number; rows: number; recordedAt: string };
@@ -182,6 +183,12 @@ function renderDrawerNotice(notice: H6DrawerNotice) {
       return (
         <Notice variant="bordered" tone="ok">
           {`序号 ${fmtNum(notice.serial)} 原码已复制（不含空格）。${clock} 已记录。`}
+        </Notice>
+      );
+    case "void-code-done":
+      return (
+        <Notice variant="bordered" tone="ok">
+          {`${notice.summary} ${clock} 已记录。`}
         </Notice>
       );
     case "export-done":

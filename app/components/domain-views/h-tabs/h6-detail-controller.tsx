@@ -230,7 +230,7 @@ export function H6GiftCodesWorkspace({
     if (currentBatch.current === batchId) {
       if (kind === "VOID_CODE" && serial != null) {
         setHighlightedSerial(serial);
-        setDrawerNotice(null);
+        setDrawerNotice({ kind: "void-code-done", summary, recordedAt });
       }
       if (kind === "VOID_BATCH") setCloseAfterVoid(true);
     }
