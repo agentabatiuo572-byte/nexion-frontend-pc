@@ -194,17 +194,13 @@ export function h6CheckReasonText(code?: string | null): string | undefined {
   return h6AutoRejectReason(code) ?? (code === H6_COVERAGE_UNAVAILABLE_CODE ? H6_COVERAGE_UNAVAILABLE_TEXT : undefined);
 }
 
-type A2H6BatchWithName = A2H6Batch & { productName?: string | null };
-
-export function h6ContentParts(batch?: A2H6BatchWithName): string[] {
+export function h6ContentParts(batch?: A2H6Batch): string[] {
   if (!batch) return [];
   const parts: string[] = [];
   if (batch.usdt && h6NonZero(batch.usdt)) parts.push(`${amountDisplay(batch.usdt)} USDT`);
   if (batch.uvt && h6NonZero(batch.uvt)) parts.push(`${amountDisplay(batch.uvt)} UVT`);
   if (batch.tickets !== undefined && batch.tickets > 0) parts.push(`转盘票 ${batch.tickets.toLocaleString("en-US")} 张`);
-  const productLabel = typeof batch.productName === "string" && batch.productName.trim()
-    ? batch.productName.trim()
-    : batch.productNo;
+  const productLabel = batch.productName ?? batch.productNo;
   if (productLabel || batch.trialDays !== undefined) {
     const days = batch.trialDays !== undefined ? `${batch.trialDays.toLocaleString("en-US")} 天` : "—";
     parts.push(`试用设备 ${productLabel ?? "—"} · ${days}`);
@@ -212,7 +208,7 @@ export function h6ContentParts(batch?: A2H6BatchWithName): string[] {
   return parts;
 }
 
-export function h6ContentSummary(batch?: A2H6BatchWithName): string {
+export function h6ContentSummary(batch?: A2H6Batch): string {
   const parts = h6ContentParts(batch);
   return parts.length ? parts.join(" + ") : "—";
 }
@@ -274,7 +270,7 @@ export function h6ValuationRows(batch?: A2H6Batch): H6ValuationRow[] {
   if (h6NonZero(batch?.usdt) || h6NonZero(s?.directUsdt) || h6NonZero(c?.directUsdt)) rows.push(row("directUsdt", "USDT 合计", "USDT"));
   if (h6NonZero(batch?.uvt) || h6NonZero(s?.uvt) || h6NonZero(c?.uvt)) rows.push(row("uvt", "UVT 合计", "UVT"));
   if ((batch?.tickets !== undefined && batch.tickets > 0) || h6NonZero(s?.tickets) || h6NonZero(c?.tickets)) rows.push(row("tickets", "转盘票合计", "张"));
-  if (batch?.productNo || (batch as A2H6BatchWithName | undefined)?.productName || batch?.trialDays !== undefined || h6NonZero(s?.deviceEstimateUsdt) || h6NonZero(c?.deviceEstimateUsdt)) {
+  if (batch?.productNo || batch?.productName || batch?.trialDays !== undefined || h6NonZero(s?.deviceEstimateUsdt) || h6NonZero(c?.deviceEstimateUsdt)) {
     const daily = s?.dailyEstimateUsdt !== undefined ? `日收益估值 ${amountDisplay(s.dailyEstimateUsdt)} USDT` : undefined;
     rows.push(row("deviceEstimateUsdt", "试用设备预估收益", "USDT", false, daily));
   }
