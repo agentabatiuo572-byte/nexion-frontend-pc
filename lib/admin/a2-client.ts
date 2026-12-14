@@ -313,6 +313,7 @@ export interface A2H6Batch extends A2H6Target {
   uvt?: string;
   tickets?: number;
   productNo?: string;
+  productName?: string;
   trialDays?: number;
   makerId?: number;
   maker?: string;
@@ -895,6 +896,7 @@ function readH6Batch(value: unknown): A2H6Batch | undefined {
     uvt: h6Amount(value.uvt),
     tickets: h6PositiveInt(value.tickets),
     productNo: optionalIdentifier(value.productNo),
+    productName: optionalIdentifier(value.productName),
     trialDays: h6PositiveInt(value.trialDays),
     makerId: h6PositiveInt(value.makerId),
     maker: optionalIdentifier(value.maker),
