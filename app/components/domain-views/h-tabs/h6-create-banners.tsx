@@ -14,6 +14,7 @@ export const H6_CREATE_PENDING_LOCK_REASON = "先查询原操作，查到结果�
 export type H6CreateBannerState =
   | {
       kind: "submitted";
+      batchState: H6BatchState;
       batchId: string;
       proposalId: string;
     }
@@ -53,20 +54,21 @@ export function H6CreateBanner({
   onDismiss,
 }: {
   banner: H6CreateBannerState;
-  /** 待接线：只读查询原建批操作（fetchA2ProposalByKey，不重发）。 */
+  /** 只读查询原建批操作，不重发。 */
   onQueryOriginal?: (commandKey: string) => void;
-  /** 待接线：超过 24 小时且明确查无后打开 OP-153「解除原操作记录」核实弹窗。 */
+  /** 超过 24 小时且明确查无后打开 OP-153「解除原操作记录」核实弹窗。 */
   onRequestRelease?: (banner: Extract<H6CreateBannerState, { kind: "unknown-miss" }>) => void;
   /** 关闭已确认结果横幅（仅 submitted / unknown-found 允许关闭；结果未知横幅不可手动关闭）。 */
   onDismiss?: () => void;
 }) {
   if (banner.kind === "submitted") {
+    const outcome = banner.batchState === "PENDING" ? null : describeFoundBatchOutcome(banner.batchState);
     return (
       <div className="h6c-banner">
         <Notice
           variant="bordered"
           tone="ok"
-          title="已提交，等待审批后执行"
+          title={outcome?.label ?? "已提交，等待审批后执行"}
           action={
             onDismiss ? (
               <IconButton data-size="sm" aria-label="关闭提示" onClick={onDismiss}>
@@ -77,7 +79,9 @@ export function H6CreateBanner({
         >
           <p className="h6c-banner-body">
             批次 <span className="h6c-mono">{banner.batchId}</span> · 审批单{" "}
-            <span className="h6c-mono">{banner.proposalId}</span> · 待审批。下一步：另一位超级管理员在「操作记录与审批」批准后开始生成。
+            <span className="h6c-mono">{banner.proposalId}</span> · {outcome
+              ? `${outcome.label}。${outcome.nextStep}`
+              : "待审批。下一步：另一位超级管理员在「操作记录与审批」批准后开始生成。"}
           </p>
         </Notice>
       </div>

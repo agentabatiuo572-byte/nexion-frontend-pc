@@ -63,8 +63,7 @@ export function H6CreateDrawer({
   ctx: H6Ctx;
   /** 可选初始草稿（默认空白草稿，便于后续恢复草稿复用）。 */
   initialDraft?: H6CreateDraft;
-  /** 待接线：在提交审批确认框点击「提交审批」后调用真实建批提交逻辑（createH6Batch + pending-mutation-store）。 */
-  onSubmitBatch?: (payload: H6CreateSubmitPayload) => Promise<void> | void;
+  onSubmitBatch: (payload: H6CreateSubmitPayload) => Promise<void>;
 }) {
   const baseline = initialDraft ?? EMPTY_H6_CREATE_DRAFT;
   const [draft, setDraft] = useState<H6CreateDraft>(baseline);
@@ -274,14 +273,7 @@ export function H6CreateDrawer({
         </>
       ),
       facts: <H6ValuationFacts valuation={computed} includeSchedule />,
-      run: async (reason) => {
-        if (onSubmitBatch) {
-          await onSubmitBatch({ values, valuation: computed, reason });
-          return;
-        }
-        // 待接线：提交建批审批（先写 pending-mutation-store，再调 createH6Batch，按结果切换 submitted / unknown 横幅）
-        ctx.toast("建批提交审批接口待接线", "info");
-      },
+      run: (reason) => onSubmitBatch({ values, valuation: computed, reason }),
     });
   }, [
     allErrors,

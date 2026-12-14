@@ -285,9 +285,15 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
   // 外部写操作刷新信号
   const externalRefresh = hooks?.refreshToken ?? 0;
 
+  const batchRefresh = hooks?.batchRefreshToken ?? 0;
+  const lastBatchRefresh = useRef(batchRefresh);
+  const onBatchesLoaded = hooks?.onBatchesLoaded;
+
   // 拉取批次列表（ST-27 请求竞态取消）
   useEffect(() => {
-    if (!routeReady || !ctx.access.read || tab !== "batches") return;
+    if (!routeReady || !ctx.access.read) return;
+    if (tab !== "batches" && batchRefresh === lastBatchRefresh.current) return;
+    lastBatchRefresh.current = batchRefresh;
     const seq = ++batchReqSeqRef.current;
     setBatchLoading(true);
     setBatchError(null);
@@ -309,6 +315,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
       .then((res) => {
         if (seq !== batchReqSeqRef.current) return;
         setBatchData(res);
+        onBatchesLoaded?.(res.items);
         setBatchError(null);
         setBatchErrorAt(null);
         setBatchReadAt(Date.now());
@@ -330,7 +337,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
         setBatchErrorAt(Date.now());
         setBatchLoading(false);
       });
-  }, [routeReady, ctx.access.read, tab, batchApplied, batchReloadTick, externalRefresh]);
+  }, [routeReady, ctx.access.read, tab, batchApplied, batchReloadTick, externalRefresh, batchRefresh, onBatchesLoaded]);
 
   // 拉取领取记录（ST-27 请求竞态取消）
   useEffect(() => {
