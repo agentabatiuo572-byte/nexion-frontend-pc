@@ -119,6 +119,7 @@ export function H6CreateBanner({
   }
 
   if (banner.kind === "unknown-miss") {
+    const submittedClock = businessClock(banner.submittedAt);
     const checkedClock = businessClock(banner.checkedAt);
     return (
       <div className="h6c-banner">
@@ -148,8 +149,8 @@ export function H6CreateBanner({
         >
           <p className="h6c-banner-body">
             {banner.expired
-              ? `${checkedClock} 查询：原申请已超过 24 小时，仍没有查到这次提交，原操作已保留。请先到「操作记录与审批」核实结果，核实后可解除本页记录；不要盲目重新新建。`
-              : `${checkedClock} 查询：还没有查到这次提交，原操作已保留。不要重新新建，稍后再查一次；一直查不到请联系值班人员。`}
+              ? `${submittedClock} 提交的「${banner.summary}」已超过 24 小时，仍没有查到（${checkedClock} 查询）。请先到「操作记录与审批」核实结果，核实后可解除本页记录，不要直接重新新建。`
+              : `${submittedClock} 提交的「${banner.summary}」还没有查到（${checkedClock} 查询）。原操作已保留，不要重新新建，稍后再查一次；一直查不到请联系值班人员。`}
           </p>
           {banner.queryError && (
             <p className="h6c-banner-err" role="alert">

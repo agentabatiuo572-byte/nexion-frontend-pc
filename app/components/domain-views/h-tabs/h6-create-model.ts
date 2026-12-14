@@ -5,6 +5,7 @@ import {
   type H6TrialProduct,
 } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
+import { formatFixedAmount } from "../d-tabs/d-amount";
 import { H6_STATE_META, formatH6Decimal } from "./h6-display";
 
 /** 后端 Java Integer 最大值；张数、转盘票、限领、天数均需落在正整数范围内。 */
@@ -46,8 +47,12 @@ export type H6CreateErrors = Partial<Record<H6CreateFieldKey, string>>;
 export interface H6CreateValuation {
   /** 每张码内容摘要（如「2 USDT + 10 UVT + 试用设备 S9 Pro 7 天」）。 */
   perCodeSummary: string;
+  /** 每张码内容分项列表（供共用估值事实块按项折行展示）。 */
+  perCodeParts: string[];
   /** 张数（正整数）。 */
   total: number;
+  /** 每位用户最多领原始值（null 表示不限）。 */
+  perUser: number | null;
   /** 每位用户最多领文案（如「1 张」或「不限」）。 */
   perUserText: string;
   /** 有效天数（正整数）。 */
@@ -123,16 +128,9 @@ export function formatExactInt(rawInt: string): string {
   return trimmed.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
-/** 日收益估值小数格式化：保留千分位，若存在小数位则至少保留 2 位有效小数（如 3.20、1.10），不截断更高精度位。 */
+/** 估值小数格式化：纯十进制四舍五入统一显示 2 位小数，保留千分位（TX-20）。 */
 export function formatH6EstimateDecimal(raw: string): string {
-  const trimmed = raw.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return trimmed;
-  const [wholeRaw, fracRaw = ""] = trimmed.split(".");
-  const whole = wholeRaw.replace(/\B(?=(\d{3})+(?!\d))/g, ",");
-  const stripped = fracRaw.replace(/0+$/, "");
-  if (!stripped) return whole;
-  const frac = stripped.length < 2 ? stripped.padEnd(2, "0") : stripped;
-  return `${whole}.${frac}`;
+  return formatFixedAmount(raw.replace(/,/g, "").trim(), { decimals: 2 }).display;
 }
 
 /** 解析正整数（<= Java Integer.MAX_VALUE）。 */
@@ -329,7 +327,9 @@ export function computeH6CreateValuation(
 
   return {
     perCodeSummary: parts.join(" + "),
+    perCodeParts: parts,
     total: values.total,
+    perUser: values.perUser,
     perUserText: values.perUser === null ? "不限" : `${fmtNum(values.perUser)} 张`,
     validDays: values.validDays,
     usdtTotal,

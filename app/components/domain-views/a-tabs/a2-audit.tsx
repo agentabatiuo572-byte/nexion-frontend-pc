@@ -20,6 +20,7 @@ import { auditActionFieldLabel, AUDIT_ACTION_NAMES as A2_ACTION_NAMES, AUDIT_RES
 import { H2_BUY_LIST_ACTION } from "@/lib/admin/h2-trial-purchase";
 import { a2ActionText, DIV_BASE_TEXT, operatorCopyText } from "@/lib/admin/operator-copy";
 import { PromotionRefundImpact } from "../promotion-refund-impact";
+import { H6BatchFacts, type H6BatchFactAmountRow } from "../h6-batch-facts";
 import { PhoneCalibrationReview } from "../e-tabs/phone-calibration-review";
 import { AmbassadorMaterialSummary } from "../f-tabs/f4-ambassador-materials";
 import { V8PromotionFacts } from "../f-tabs/v8-promotion-facts";
@@ -1465,20 +1466,25 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
   const unreadable = batch?.checkResult === H6_COVERAGE_UNAVAILABLE_CODE;
   const rows = h6ValuationRows(batch);
   const valueRows = rows.filter((row) => !row.isCoverage);
-  const coverageRow = rows.find((row) => row.isCoverage);
   const hasExcludedRewards = rows.some((row) => row.key === "uvt" || row.key === "tickets");
   const contentParts = h6ContentParts(batch);
-  const coverageVal = coverageRow?.submitted;
-  const coverageZero = typeof coverageVal === "string" && /^0(\.0+)?$/.test(coverageVal.trim());
-  const rowStyle = (first = false, last = false) => ({
-    gridTemplateColumns: "auto minmax(0, 1fr)",
-    alignItems: "baseline",
-    paddingTop: first ? 0 : "var(--rd-space-2)",
-    paddingBottom: last ? 0 : "var(--rd-space-2)",
-    borderBottom: last ? undefined : "1px solid var(--rd-line)",
-  });
-  const dtStyle = { whiteSpace: "nowrap" as const };
-  const ddNumStyle = { textAlign: "right" as const, fontVariantNumeric: "tabular-nums" as const };
+  const factRows: H6BatchFactAmountRow[] = valueRows.map((row) =>
+    row.key === "deviceEstimateUsdt"
+      ? {
+          key: row.key,
+          label: row.label,
+          value: batch?.submittedValue?.deviceEstimateUsdt,
+          fixed2: true,
+          unit: row.unit,
+          dailyEstimateRaw: batch?.submittedValue?.dailyEstimateUsdt,
+        }
+      : {
+          key: row.key,
+          label: row.label,
+          value: row.submitted,
+          unit: row.unit,
+        },
+  );
   return (
     <>
       {unreadable && (
@@ -1491,62 +1497,22 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
           </Facts>
         </div>
       )}
-      <dl style={{ display: "grid", margin: 0 }}>
-        <div className="rd-fact" data-empty={contentParts.length === 0 ? "" : undefined} style={rowStyle(true)}>
-          <dt style={dtStyle}>每张内容</dt>
-          <dd style={{ textAlign: "right" }}>
-            {contentParts.length > 0 ? contentParts.map((part, index) => (
-              <Fragment key={index}>
-                {index > 0 && " + "}
-                <span style={{ display: "inline-block" }}>{part}</span>
-              </Fragment>
-            )) : "—"}
-          </dd>
-        </div>
-        <div className="rd-fact" data-empty={batch?.total === undefined ? "" : undefined} style={rowStyle()}>
-          <dt style={dtStyle}>张数</dt>
-          <dd style={ddNumStyle}>
-            {batch?.total !== undefined ? <>{batch.total.toLocaleString("en-US")}<span className="rd-fact-unit">{" "}张</span></> : "—"}
-          </dd>
-        </div>
-        <div className="rd-fact" data-empty={!batch || batch.perUser === undefined ? "" : undefined} style={rowStyle()}>
-          <dt style={dtStyle}>每位用户最多领</dt>
-          <dd style={ddNumStyle}>
-            {!batch || batch.perUser === undefined ? "—"
-              : batch.perUser === null ? "不限"
-                : <>{batch.perUser.toLocaleString("en-US")}<span className="rd-fact-unit">{" "}张</span></>}
-          </dd>
-        </div>
-        <div className="rd-fact" data-empty={batch?.validDays === undefined ? "" : undefined} style={rowStyle()}>
-          <dt style={dtStyle}>有效天数</dt>
-          <dd style={ddNumStyle}>
-            {batch?.validDays !== undefined ? <>{batch.validDays.toLocaleString("en-US")}<span className="rd-fact-unit">{" "}天，整批生成完起算</span></> : "—"}
-          </dd>
-        </div>
-        {valueRows.map((row) => (
-          <div key={row.key} className="rd-fact" data-empty={row.submitted === undefined ? "" : undefined} style={rowStyle()}>
-            <dt style={dtStyle}><AutoGloss>{row.label}</AutoGloss></dt>
-            <dd style={ddNumStyle}>
-              {row.submitted !== undefined ? (
-                <>
-                  {row.submitted}
-                  <span className="rd-fact-unit">{" "}{row.unit}</span>
-                  {row.dailyNote && <span className="a2-fact-by">{row.dailyNote}</span>}
-                </>
-              ) : "—"}
-            </dd>
-          </div>
-        ))}
-        <div className="rd-fact" data-empty={coverageVal === undefined || coverageZero ? "" : undefined} style={rowStyle(false, true)}>
-          <dt style={{ ...dtStyle, display: "inline-flex", alignItems: "center", gap: "var(--rd-space-1)", color: "var(--rd-text-2)", fontWeight: "var(--rd-weight-semibold)" }}>
-            <span><AutoGloss>计入兑付覆盖率（提交时，批准时重算）</AutoGloss></span>
-            {hasExcludedRewards && <Explain label="计入兑付覆盖率的说明" content="UVT 和转盘票分项列出，不计入兑付覆盖率。" />}
-          </dt>
-          <dd style={{ ...ddNumStyle, fontWeight: "var(--rd-weight-semibold)" }}>
-            {coverageVal !== undefined ? <>{coverageVal}<span className="rd-fact-unit">{" "}USDT</span></> : "—"}
-          </dd>
-        </div>
-      </dl>
+      <H6BatchFacts
+        contentParts={contentParts}
+        total={batch?.total}
+        includeSchedule
+        perUser={batch?.perUser}
+        validDays={batch?.validDays}
+        validDaysUnit="天，整批生成完起算"
+        rows={factRows}
+        coverageLabel="计入兑付覆盖率（提交时，批准时重算）"
+        coverageRaw={batch?.submittedValue?.coverageIncrementUsdt}
+        coverageExplain={
+          hasExcludedRewards
+            ? <Explain label="计入兑付覆盖率的说明" content="UVT 和转盘票分项列出，不计入兑付覆盖率。" />
+            : undefined
+        }
+      />
       <div style={{ marginTop: "var(--rd-space-3)", paddingTop: "var(--rd-space-3)", borderTop: "1px solid var(--rd-line)" }}>
         <Facts>
           <Fact k="批次"><span data-mono className="a2-code">{batch?.batchId ?? (ticket.obj || "—")}</span></Fact>

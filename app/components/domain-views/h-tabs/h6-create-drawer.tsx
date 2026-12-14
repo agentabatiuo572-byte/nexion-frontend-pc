@@ -7,8 +7,6 @@ import {
   Button,
   Checkbox,
   Drawer,
-  Fact,
-  Facts,
   Field,
   Notice,
   NumberInput,
@@ -19,6 +17,11 @@ import { displayAdminReadError } from "@/lib/admin/error-messages";
 import { fetchH6TrialProducts } from "@/lib/admin/h-client";
 import type { H6CreateValues, H6TrialProduct } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
+import {
+  H6BatchFacts,
+  formatH6FixedUsdt,
+  type H6BatchFactAmountRow,
+} from "../h6-batch-facts";
 import { LeaveDialog, useLeaveGuard } from "../i-tabs/i5-writes";
 import { formatH6Decimal } from "./h6-display";
 import {
@@ -26,7 +29,6 @@ import {
   buildH6CreateValues,
   computeH6CreateValuation,
   formatExactInt,
-  formatH6EstimateDecimal,
   isH6CreateDraftDirty,
   trialProductName,
   trialProductTypeLabel,
@@ -75,9 +77,11 @@ export function H6CreateDrawer({
   const [trialReloadTick, setTrialReloadTick] = useState(0);
 
   const trialRadioName = useId();
+  const trialEmptyNoticeId = useId();
   const usdtInputRef = useRef<HTMLInputElement>(null);
   const uvtInputRef = useRef<HTMLInputElement>(null);
   const ticketsInputRef = useRef<HTMLInputElement>(null);
+  const trialCheckboxRef = useRef<HTMLInputElement>(null);
   const trialDaysInputRef = useRef<HTMLInputElement>(null);
   const totalInputRef = useRef<HTMLInputElement>(null);
   const validDaysInputRef = useRef<HTMLInputElement>(null);
@@ -150,6 +154,7 @@ export function H6CreateDrawer({
   const totalErrorCount = Object.keys(allErrors).length;
   const hasVisibleErrors = visibleErrorCount > 0;
   const trialLoadingWhileSelected = draft.useTrial && (trialStatus === "loading" || trialStatus === "idle");
+  const trialEmptySelected = draft.useTrial && trialStatus === "ready" && trialProducts.length === 0;
 
   const valuation = useMemo(
     () => (totalErrorCount === 0 && !trialLoadingWhileSelected ? computeH6CreateValuation(draft, trialProducts) : null),
@@ -178,6 +183,10 @@ export function H6CreateDrawer({
         trialDaysInputRef.current?.focus();
         return;
       }
+      if (errors.productNo && trialEmptySelected) {
+        trialCheckboxRef.current?.focus();
+        return;
+      }
       if (errors.total) {
         totalInputRef.current?.focus();
         return;
@@ -190,7 +199,7 @@ export function H6CreateDrawer({
         perUserInputRef.current?.focus();
       }
     },
-    [],
+    [trialEmptySelected],
   );
 
   const handleToggleUsdt = (checked: boolean) => {
@@ -286,7 +295,7 @@ export function H6CreateDrawer({
   ]);
 
   const submitDisabledReason = trialLoadingWhileSelected
-    ? "正在加载可选试用商品，请稍候"
+    ? "正在加载可选试用商品…"
     : hasVisibleErrors
       ? `还有 ${visibleErrorCount} 处要改，改好后才能提交`
       : undefined;
@@ -461,7 +470,10 @@ export function H6CreateDrawer({
               <div className="h6c-rw" data-off={!draft.useTrial ? "" : undefined}>
                 <label className="h6c-rw-chk">
                   <Checkbox
+                    ref={trialCheckboxRef}
                     checked={draft.useTrial}
+                    aria-invalid={trialEmptySelected && visibleErrors.productNo ? true : undefined}
+                    aria-describedby={trialEmptySelected ? trialEmptyNoticeId : undefined}
                     onChange={(event) => handleToggleTrial(event.target.checked)}
                   />
                   <span>试用设备</span>
@@ -517,9 +529,11 @@ export function H6CreateDrawer({
                     onRetry={() => setTrialReloadTick((n) => n + 1)}
                   />
                 ) : trialProducts.length === 0 ? (
-                  <Notice variant="bordered" tone="warn">
-                    当前没有符合条件的在售试用商品。请先在「商品管理与上架条件」补齐库存后再选，或取消勾选试用设备。
-                  </Notice>
+                  <div id={trialEmptyNoticeId}>
+                    <Notice variant="bordered" tone="warn">
+                      当前没有符合条件的在售试用商品。请先在「商品管理与上架条件」补齐库存后再选，或取消勾选试用设备。
+                    </Notice>
+                  </div>
                 ) : (
                   <fieldset className="h6c-pick">
                     <legend className="rd-sr-only">试用商品</legend>
@@ -528,10 +542,10 @@ export function H6CreateDrawer({
                       const label = trialProductName(product);
                       const typeLabel = trialProductTypeLabel(product.productType);
                       const uvtText = product.dailyUvt === null ? "—" : formatH6Decimal(product.dailyUvt);
-                      const estText =
+                      const dailyEst =
                         product.dailyEstimateUsdt === null
-                          ? "—"
-                          : formatH6EstimateDecimal(product.dailyEstimateUsdt);
+                          ? null
+                          : formatH6FixedUsdt(product.dailyEstimateUsdt);
                       return (
                         <label
                           key={product.productNo}
@@ -554,8 +568,17 @@ export function H6CreateDrawer({
                             <span className="h6c-pk-meta">{`${typeLabel} · 每日 UVT ${uvtText}`}</span>
                           </span>
                           <span className="h6c-pk-right">
-                            库存 <b>{fmtNum(product.stock)}</b> 件 · 日收益估值 <b>{estText}</b>
-                            {product.dailyEstimateUsdt !== null ? " USDT" : ""}
+                            库存 <b>{fmtNum(product.stock)}</b> 件 · 日收益估值{" "}
+                            {dailyEst && !dailyEst.empty ? (
+                              <span
+                                title={dailyEst.rounded ? dailyEst.full : undefined}
+                                aria-label={dailyEst.rounded ? dailyEst.full : undefined}
+                              >
+                                <b>{dailyEst.display}</b> USDT
+                              </span>
+                            ) : (
+                              <b>—</b>
+                            )}
                           </span>
                         </label>
                       );
@@ -563,7 +586,7 @@ export function H6CreateDrawer({
                   </fieldset>
                 )}
 
-                {visibleErrors.productNo && (
+                {visibleErrors.productNo && !trialEmptySelected && (
                   <div className="h6c-inline-err" role="alert">
                     <AlertTriangle size={13} aria-hidden />
                     <span>{visibleErrors.productNo}</span>
@@ -721,7 +744,7 @@ export function H6CreateDrawer({
   );
 }
 
-/** 抽屉「提交前核对」与提交审批确认框共用的分项估值事实块（不合并总价值）。 */
+/** 抽屉「提交前核对」与提交审批确认框共用的分项估值事实块（复用 H6BatchFacts，与 A2 批准框结构一致）。 */
 export function H6ValuationFacts({
   valuation,
   includeSchedule = false,
@@ -729,47 +752,52 @@ export function H6ValuationFacts({
   valuation: H6CreateValuation;
   includeSchedule?: boolean;
 }) {
+  const rows: H6BatchFactAmountRow[] = [];
+  if (valuation.usdtTotal !== null) {
+    rows.push({
+      key: "usdt",
+      label: "USDT 合计",
+      value: formatH6Decimal(valuation.usdtTotal),
+      unit: "USDT",
+    });
+  }
+  if (valuation.uvtTotal !== null) {
+    rows.push({
+      key: "uvt",
+      label: "UVT 合计",
+      value: formatH6Decimal(valuation.uvtTotal),
+      unit: "UVT",
+    });
+  }
+  if (valuation.ticketsTotal !== null) {
+    rows.push({
+      key: "tickets",
+      label: "转盘票合计",
+      value: formatExactInt(valuation.ticketsTotal),
+      unit: "张",
+    });
+  }
+  if (valuation.trialEstimateUsdt !== undefined) {
+    rows.push({
+      key: "trial",
+      label: "试用设备预估收益",
+      value: valuation.trialEstimateUsdt,
+      fixed2: true,
+      unit: "USDT",
+    });
+  }
+
   return (
-    <div className="h6c-facts-wrap">
-      <Facts>
-        <Fact k="每张内容">{valuation.perCodeSummary}</Fact>
-        <Fact k="张数" unit="张">
-          {fmtNum(valuation.total)}
-        </Fact>
-        {includeSchedule && <Fact k="每位用户最多领">{valuation.perUserText}</Fact>}
-        {includeSchedule && <Fact k="有效天数">{`${fmtNum(valuation.validDays)} 天，生成完时起算`}</Fact>}
-        {valuation.usdtTotal !== null && (
-          <Fact k="USDT 合计" unit="USDT">
-            {formatH6Decimal(valuation.usdtTotal)}
-          </Fact>
-        )}
-        {valuation.uvtTotal !== null && (
-          <Fact k="UVT 合计" unit="UVT">
-            {formatH6Decimal(valuation.uvtTotal)}
-          </Fact>
-        )}
-        {valuation.ticketsTotal !== null && (
-          <Fact k="转盘票合计" unit="张">
-            {formatExactInt(valuation.ticketsTotal)}
-          </Fact>
-        )}
-        {valuation.trialEstimateUsdt !== undefined && (
-          <Fact
-            k="试用设备预估收益"
-            unit={valuation.trialEstimateUsdt === null ? undefined : "USDT"}
-          >
-            {valuation.trialEstimateUsdt === null ? "—" : formatH6Decimal(valuation.trialEstimateUsdt)}
-          </Fact>
-        )}
-        <Fact
-          k="计入兑付覆盖率"
-          unit={valuation.coverageIncrementUsdt === null ? undefined : "USDT"}
-        >
-          {valuation.coverageIncrementUsdt === null
-            ? "—"
-            : formatH6Decimal(valuation.coverageIncrementUsdt)}
-        </Fact>
-      </Facts>
-    </div>
+    <H6BatchFacts
+      contentParts={valuation.perCodeParts}
+      total={valuation.total}
+      includeSchedule={includeSchedule}
+      perUser={valuation.perUser}
+      validDays={valuation.validDays}
+      validDaysUnit="天，生成完时起算"
+      rows={rows}
+      coverageLabel="计入兑付覆盖率"
+      coverageRaw={valuation.coverageIncrementUsdt}
+    />
   );
 }

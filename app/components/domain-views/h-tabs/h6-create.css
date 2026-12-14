@@ -319,40 +319,10 @@
 }
 
 .h6c-val-box {
-  padding: 10px var(--rd-space-4);
+  padding: var(--rd-space-3) var(--rd-space-4);
   border-radius: var(--rd-r-tile);
   background: var(--rd-panel-inner);
   border: 0;
-}
-
-.h6c-facts-wrap .rd-facts {
-  --rd-fact-name-max: 124px;
-  gap: 6px var(--rd-space-4);
-}
-
-.h6c-facts-wrap .rd-fact dd {
-  font-variant-numeric: tabular-nums;
-}
-
-.h6c-facts-wrap .rd-fact:last-child {
-  padding-top: var(--rd-space-2);
-  margin-top: var(--rd-space-1);
-  border-top: 1px solid var(--rd-line);
-}
-
-.h6c-facts-wrap .rd-fact:last-child dt {
-  color: var(--rd-text-2);
-  font-weight: var(--rd-weight-medium);
-}
-
-.h6c-facts-wrap .rd-fact:last-child dd {
-  font-weight: var(--rd-weight-semibold);
-  color: var(--rd-text);
-}
-
-.h6c-facts-wrap .rd-fact:last-child[data-empty] dd {
-  font-weight: var(--rd-weight-regular);
-  color: var(--rd-text-3);
 }
 
 .h6c-val-formula {

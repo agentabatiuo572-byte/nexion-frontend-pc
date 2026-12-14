@@ -1,0 +1,65 @@
+/* H6 礼品码批次核对 / 提交 / 批准共用的分项估值事实块（只用共用 --rd-* 变量） */
+
+.h6bf-list {
+  display: grid;
+  margin: 0;
+}
+
+.h6bf-list > .h6bf-row {
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  padding-top: var(--rd-space-2);
+  padding-bottom: var(--rd-space-2);
+  border-bottom: 1px solid var(--rd-line);
+}
+
+.h6bf-list > .h6bf-row:first-child {
+  padding-top: 0;
+}
+
+.h6bf-list > .h6bf-row:last-child {
+  padding-bottom: 0;
+  border-bottom: 0;
+}
+
+.h6bf-row > dt.h6bf-dt {
+  white-space: nowrap;
+}
+
+.h6bf-row > dd.h6bf-dd {
+  text-align: right;
+}
+
+.h6bf-row > dd.h6bf-dd-num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.h6bf-part {
+  display: inline-block;
+}
+
+.h6bf-sub {
+  display: block;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-regular);
+  color: var(--rd-text-2);
+}
+
+.h6bf-row > dt.h6bf-cov-dt {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  color: var(--rd-text-2);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6bf-row > dd.h6bf-cov-dd {
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6bf-row[data-empty] > dd.h6bf-cov-dd {
+  color: var(--rd-text-3);
+  font-weight: var(--rd-weight-regular);
+}
