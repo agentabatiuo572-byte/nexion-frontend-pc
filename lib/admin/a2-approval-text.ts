@@ -1,4 +1,4 @@
-import type { A2OperationRow, A2RoleGrantsReview } from "./a2-client";
+import { H6_BATCH_OPERATION, type A2H6Batch, type A2OperationRow, type A2RoleGrantsReview } from "./a2-client";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 import { nexGridBrandText } from "./brand-copy";
 import { J1_GATE_NAMES } from "./j1-gates";
@@ -176,7 +176,190 @@ export const fBatchLabel = (item: FBatchItem, pages: readonly string[]) => item.
 export const kindNames = (kinds: readonly string[]) => kinds.map((kind) => F5_KIND_LABELS[kind] ?? "未知奖励类型").join("、");
 export const userCode = (id: string) => `U${id.padStart(8, "0")}`;
 
+export const isH6BatchTicket = (ticket: { operationCode?: string | null }) => ticket.operationCode === H6_BATCH_OPERATION;
+
+export const H6_AUTO_REJECT_REASONS: Record<string, string> = {
+  GIFT_CODE_PRODUCT_UNAVAILABLE: "试用商品已不可选",
+  GIFT_CODE_OUT_OF_STOCK: "试用商品库存为 0",
+  GIFT_CODE_COVERAGE_BELOW_REDLINE: "兑付覆盖率低于红线",
+};
+export const H6_COVERAGE_UNAVAILABLE_CODE = "GIFT_CODE_COVERAGE_UNAVAILABLE";
+export const H6_COVERAGE_UNAVAILABLE_TEXT = "兑付覆盖率暂时读不出";
+
+export function h6AutoRejectReason(code?: string | null): string | undefined {
+  return code && Object.hasOwn(H6_AUTO_REJECT_REASONS, code) ? H6_AUTO_REJECT_REASONS[code] : undefined;
+}
+
+export function h6CheckReasonText(code?: string | null): string | undefined {
+  return h6AutoRejectReason(code) ?? (code === H6_COVERAGE_UNAVAILABLE_CODE ? H6_COVERAGE_UNAVAILABLE_TEXT : undefined);
+}
+
+export function h6ContentSummary(batch?: A2H6Batch): string {
+  if (!batch) return "—";
+  const parts: string[] = [];
+  if (batch.usdt) parts.push(`${amountDisplay(batch.usdt)} USDT`);
+  if (batch.uvt) parts.push(`${amountDisplay(batch.uvt)} UVT`);
+  if (batch.tickets !== undefined) parts.push(`转盘票 ${batch.tickets.toLocaleString("en-US")} 张`);
+  if (batch.productNo || batch.trialDays !== undefined) {
+    parts.push(`试用设备 ${batch.productNo ?? "—"} ${batch.trialDays !== undefined ? `${batch.trialDays.toLocaleString("en-US")} 天` : "—"}`);
+  }
+  return parts.length ? parts.join(" + ") : "—";
+}
+
+export function h6TotalText(batch?: A2H6Batch): string {
+  return batch?.total !== undefined ? `${batch.total.toLocaleString("en-US")} 张` : "—";
+}
+
+export function h6PerUserText(batch?: A2H6Batch): string {
+  if (!batch || batch.perUser === undefined) return "—";
+  return batch.perUser === null ? "不限" : `${batch.perUser.toLocaleString("en-US")} 张`;
+}
+
+export function h6ValidDaysText(batch?: A2H6Batch): string {
+  return batch?.validDays !== undefined ? `${batch.validDays.toLocaleString("en-US")} 天` : "—";
+}
+
+export function h6CoverageIncrementText(value?: A2H6Batch["submittedValue"]): string {
+  return value?.coverageIncrementUsdt !== undefined ? `${amountDisplay(value.coverageIncrementUsdt)} USDT` : "—";
+}
+
+export interface H6ValuationRow {
+  key: "directUsdt" | "uvt" | "tickets" | "deviceEstimateUsdt" | "coverageIncrementUsdt";
+  label: string;
+  unit: string;
+  submitted?: string;
+  checked?: string;
+  changed: boolean;
+  isCoverage?: boolean;
+  dailyNote?: string;
+}
+
+const h6NonZero = (value?: string) => typeof value === "string" && /[1-9]/.test(value);
+
+export function h6ValuationRows(batch?: A2H6Batch): H6ValuationRow[] {
+  const s = batch?.submittedValue;
+  const c = batch?.checkedValue;
+  const row = (
+    key: H6ValuationRow["key"],
+    label: string,
+    unit: string,
+    isCoverage = false,
+    dailyNote?: string,
+  ): H6ValuationRow => {
+    const submitted = s?.[key];
+    const checked = c?.[key];
+    return {
+      key,
+      label,
+      unit,
+      submitted: submitted !== undefined ? amountDisplay(submitted) : undefined,
+      checked: checked !== undefined ? amountDisplay(checked) : undefined,
+      changed: submitted !== undefined && checked !== undefined && amountDisplay(submitted) !== amountDisplay(checked),
+      isCoverage,
+      dailyNote,
+    };
+  };
+  const rows: H6ValuationRow[] = [];
+  if (batch?.usdt || h6NonZero(s?.directUsdt) || h6NonZero(c?.directUsdt)) rows.push(row("directUsdt", "USDT 合计", "USDT"));
+  if (batch?.uvt || h6NonZero(s?.uvt) || h6NonZero(c?.uvt)) rows.push(row("uvt", "UVT 合计", "UVT"));
+  if (batch?.tickets !== undefined || h6NonZero(s?.tickets) || h6NonZero(c?.tickets)) rows.push(row("tickets", "转盘票合计", "张"));
+  if (batch?.productNo || batch?.trialDays !== undefined || h6NonZero(s?.deviceEstimateUsdt) || h6NonZero(c?.deviceEstimateUsdt)) {
+    const daily = s?.dailyEstimateUsdt !== undefined ? `日收益估值 ${amountDisplay(s.dailyEstimateUsdt)} USDT` : undefined;
+    rows.push(row("deviceEstimateUsdt", "试用设备预估收益", "USDT", false, daily));
+  }
+  rows.push(row("coverageIncrementUsdt", "计入兑付覆盖率", "USDT", true));
+  return rows;
+}
+
+export function h6BatchOutcome(batch: A2H6Batch | undefined, status: string): {
+  label: string;
+  tone: "ok" | "progress" | "warn" | "danger" | "done";
+  sub?: string;
+  detail?: string;
+} {
+  if (status === "rejected") {
+    const autoReason = h6AutoRejectReason(batch?.checkResult);
+    if (autoReason) {
+      return {
+        label: "已自动驳回",
+        tone: "warn",
+        sub: autoReason,
+        detail: `批准时复检未通过（${autoReason}），系统已自动驳回；批次不生效，不会生成码。`,
+      };
+    }
+    return { label: "已驳回", tone: "done", detail: "已驳回，这一批不生效，不会生成码。" };
+  }
+  if (status === "withdrawn") {
+    return { label: "已撤回", tone: "done", detail: "发起人已撤回，这一批不生效，不会生成码。" };
+  }
+  if (status === "pending") {
+    if (batch?.checkResult === H6_COVERAGE_UNAVAILABLE_CODE) {
+      return {
+        label: "读不出，仍待审",
+        tone: "warn",
+        sub: H6_COVERAGE_UNAVAILABLE_TEXT,
+        detail: "最近一次批准复检时兑付覆盖率暂时读不出，审批单留在待审批，读到后可再次批准。",
+      };
+    }
+    return { label: "待审批", tone: "warn", detail: "批准前不生成码，也不占试用商品库存。" };
+  }
+  if (status === "approved") {
+    const progress = batch?.generated !== undefined && batch?.total !== undefined
+      ? `${batch.generated.toLocaleString("en-US")} / ${batch.total.toLocaleString("en-US")} 张`
+      : undefined;
+    switch (batch?.state) {
+      case "APPROVED":
+        return {
+          label: "已批准",
+          tone: "ok",
+          sub: batch.total !== undefined ? `排队生成（0 / ${batch.total.toLocaleString("en-US")} 张）` : "已批准，排队生成",
+          detail: batch.total !== undefined
+            ? `已批准并开始排队生成（共 ${batch.total.toLocaleString("en-US")} 张），整批生成完才能领取。`
+            : "已批准并开始排队生成，整批生成完才能领取。",
+        };
+      case "GENERATING":
+        return {
+          label: "批准后生成中",
+          tone: "progress",
+          sub: progress ? `已生成 ${progress}` : "正在生成",
+          detail: progress
+            ? `已批准并开始生成（已生成 ${progress}），整批生成完才能领取。`
+            : "已批准并正在生成，整批生成完才能领取。",
+        };
+      case "FAILED":
+        return {
+          label: "生成失败",
+          tone: "danger",
+          sub: progress ? `已生成 ${progress} · 待重试或作废` : "生成失败 · 待处理",
+          detail: progress
+            ? `生成失败（已生成 ${progress}），由超级管理员在「礼品码」页重试或整批作废。`
+            : "生成失败，由超级管理员在「礼品码」页重试或整批作废。",
+        };
+      case "ACTIVE":
+        return {
+          label: "已批准",
+          tone: "ok",
+          sub: batch.total !== undefined ? `已生成完（${batch.total.toLocaleString("en-US")} 张）· 可领取` : "已生成完 · 可领取",
+          detail: "已批准且整批生成完成，当前可领取。",
+        };
+      case "EXPIRED":
+        return { label: "已批准", tone: "ok", sub: "已生成完 · 已过期", detail: "已批准且已生成完，当前已过有效期。" };
+      case "VOIDED":
+        return { label: "已批准", tone: "ok", sub: "批次已作废", detail: "批准后已由超级管理员整批作废。" };
+      default:
+        return { label: "已批准", tone: "ok" };
+    }
+  }
+  return { label: "状态未知", tone: "done" };
+}
+
+export function h6HistorySubtitle(batch?: A2H6Batch): string | undefined {
+  if (!batch) return undefined;
+  return `批次 ${batch.batchId} · ${h6TotalText(batch)} · ${h6ContentSummary(batch)}`;
+}
+
 export function actionName(ticket: string | { action: string; obj?: string; after?: string; operationCode?: string | null; ruleTaskAction?: A2OperationRow["ruleTaskAction"] | null }) {
+  if (typeof ticket !== "string" && ticket.operationCode === H6_BATCH_OPERATION) return "新建礼品码批次";
   if (typeof ticket !== "string" && ticket.operationCode === "e1_sku_create" && ticket.after) {
     const frozen = e1CreateSnapshot(ticket.after);
     if (typeof frozen?.name === "string" && frozen.name.trim()) return `新增商品 · ${frozen.name}`;
@@ -367,6 +550,7 @@ export function objectText(w: { action: string; obj: string; after?: string; obj
   // 对象是系统键 current 时只写名称，不露 current（TX-05、DP-30）。
   if (w.objDisplayName && w.obj === "current") return w.objDisplayName;
   if (w.objDisplayName) return a2ObjectText(w);
+  if (w.operationCode === H6_BATCH_OPERATION) return w.obj ? `批次 ${w.obj}` : "礼品码批次";
   if (w.operationCode === "k1_release_param") return K1_APPROVAL_PARAM_NAMES[w.obj] ?? w.obj;
   if (w.operationCode === "k1_earnings_release") return `收益记录 ${w.obj}`;
   if (w.operationCode === "j1_gate_resume") return j1GateName(w.obj);
@@ -999,6 +1183,19 @@ function weeklyRegionChange(ticket: A2OperationRow) {
 type QueueChange = { main: string; sub?: string; title?: string; objectId?: string };
 
 function queueChange(ticket: A2OperationRow): (QueueChange & { preserveText?: boolean }) | undefined {
+  if (ticket.operationCode === H6_BATCH_OPERATION) {
+    const h6 = ticket.giftCodeBatch;
+    if (!h6) return { main: "批次快照未加载", sub: SEE_APPROVAL_DETAIL, preserveText: true };
+    const total = h6TotalText(h6);
+    const content = h6ContentSummary(h6);
+    const cov = h6CoverageIncrementText(h6.submittedValue);
+    return {
+      main: `${total} · ${content}`,
+      sub: `计入覆盖率 ${cov}`,
+      title: `张数：${total}\n每张内容：${content}\n计入兑付覆盖率（提交时）：${cov}`,
+      preserveText: true,
+    };
+  }
   if (ticket.operationCode === "e1_sku_create") {
     const number = e1CreateNumberLabel(ticket);
     const main = number && e1CreateClassification(ticket.after);

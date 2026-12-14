@@ -7,7 +7,9 @@ import {
   a2AccountStatusText, a2Pair, a2Shown, a2TicketKey, actionName, approvalActionName, approvalDisplayChanges, approvalQueueChange, approvalReviewValues, approvalTitleParts,
   CHANGE_LABELS, CHANGE_UNAVAILABLE, changeAfter, changeBefore, changeSummary, derivedBaseRateShown, e1CreateClassification, e1CreateReviewAfter, e1CreateSnapshot,
   F5_STATE_FROM, F5_STATE_NAME, F_BATCH_DIGEST, F_CONFIG_CODES, f1VoucherReverse, fBatchLabel, fBatchLogItems, fBatchPages, fBatchTicket, fundTicket,
-  G_PARAM_ACTION, g3PolicyExecutionTiming, gParamText, h3ConfigName, h3MissionView, isG3Policy, isGParamTicket, isRecord,
+  G_PARAM_ACTION, g3PolicyExecutionTiming, gParamText, h3ConfigName, h3MissionView,
+  H6_COVERAGE_UNAVAILABLE_CODE, H6_COVERAGE_UNAVAILABLE_TEXT, h6AutoRejectReason, h6BatchOutcome, h6CheckReasonText, h6ContentSummary, h6HistorySubtitle, h6PerUserText, h6TotalText, h6ValidDaysText, h6ValuationRows,
+  isG3Policy, isGParamTicket, isH6BatchTicket, isRecord,
   isActivePendingApproval, isRetiredExportApproval, isRoleGrantsTicket, isRowList, isV8PromotionAction, isV8PromotionTicket, j1GateName, k1Amount, k1Source, k1TicketView,
   kindNames, objectText, parseReview, REWARD_RANGE_OP, reviewOperation, reviewPair, ROW_UNIT, rowsRawCells, same, shortensH8RewardDelay, userCode, valueText,
   type FBatchItem, type FundTicket, type K1TicketView,
@@ -66,6 +68,7 @@ import {
   fetchA2RetentionPreview,
   fetchA2Overview,
   F4ApprovalBlockedError,
+  H6_BATCH_OPERATION,
   a2VoucherReversalResult,
   isA2OutcomeUncertainError,
   readF4QuotaApprovalConflict,
@@ -76,6 +79,7 @@ import {
   type A2AuditDomain,
   type A2AuditFilter,
   type A2AuditLogRow,
+  type A2H6Batch,
   type A2OperationHistory,
   type A2OperationRow,
   type A2OperationType,
@@ -195,6 +199,11 @@ const RETRY_EXPIRED = "已超过 24 小时，不能再重试，请在「操作�
 const RETRY_NO_PERMISSION = "这个账号现在没有这项操作的权限，不能重试，请在「操作记录」里按操作编号核对。";
 
 function approvalCoverageCopy(w: A2OperationRow) {
+  if (isH6BatchTicket(w)) {
+    return w.giftCodeBatch?.productNo
+      ? "批准时按当时资金叠加本批再算一次，并复检试用商品和库存：低于红线或商品不可选、库存为 0 时自动驳回；读不出资金留在待审，不承诺结果。"
+      : "批准时按当时资金叠加本批再算一次：低于红线自动驳回；读不出资金留在待审，不承诺结果。";
+  }
   if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) return "提交和批准时都比较开关原值和版本，批准时再看兑付覆盖率：版本已变或确定低于红线就拒绝；覆盖率暂时读不到就留着票、写明原因，读到后可以再批。";
   return w.ambassadorMaterialProposal?.applicationDecision === "APPROVE"
     ? "批准时系统会重新核对材料、核验结论、认可金额和兑付覆盖率；有一项不满足就不执行，审批单继续待处理，申请和预算额度不变。"
@@ -236,6 +245,7 @@ const F4_SETTLEMENT_CONFIG_HOLD = "团队激励池设置不完整，补齐后再
 const F4_RESULT_UNREADABLE = "这次结果读不到，以操作记录为准";
 
 function approvalExecutorLabel(w: A2OperationRow) {
+  if (isH6BatchTicket(w)) return "另一位有审批批准权限的超级管理员";
   if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) return "另一位有审批权限和银行卡提现开关权限的超级管理员";
   if (isH7VoucherApproval(w.operationCode)) return `${H7_VOUCHER_APPROVER}（需要${H7_VOUCHER_APPROVAL_PERMISSIONS}）`;
   if (w.operationCode === "f_vrank_override") return "发起人以外、同时有 A2 批准权限和人工调级权限的管理员";
@@ -288,7 +298,7 @@ function approvalCoverageMode(w: A2OperationRow) {
     const amplifies = h5PowerUpAmplifies(w);
     if (amplifies !== undefined) return amplifies ? "amplifies" : undefined;
   }
-  if (w.coverageCheckOnApproval || w.operationCode === BANK_WITHDRAW_ENABLE_OP) return "onApproval";
+  if (isH6BatchTicket(w) || w.coverageCheckOnApproval || w.operationCode === BANK_WITHDRAW_ENABLE_OP) return "onApproval";
   if (w.amplifies) return "amplifies";
 }
 
@@ -697,7 +707,7 @@ function g4ChangesSupply(w: Pick<A2OperationRow, "before" | "after">) {
 /** Presentation-only: retain existing backend-check notes without copying business permissions. */
 function decisionRule(w: TicketIdentity): DecisionRule {
   const code = w.operationCode ?? "";
-  if (code === BANK_WITHDRAW_ENABLE_OP || code === "d_cregis_deposit_policy") return {};
+  if (code === BANK_WITHDRAW_ENABLE_OP || code === "d_cregis_deposit_policy" || code === H6_BATCH_OPERATION) return {};
   if (["e1_hosting_centers_update", "h5_earn_milestone_create", "f4_quota_tier_create"].includes(code)) return {};
   if (["h1_phase_dial", "c2_session_revoke_all", "h5_power_up_config", "h5_earn_milestone", "h5_streak_milestone", "g2_exchange_param", "g7_repurchase_param", "g4_genesis_param", "e4_order_refund", "j1_gate_resume", "f5_commission_suspension", "h2_trial_charge"].includes(code)
     || !code && w.action.startsWith("强制登出 · ") || w.fundEffect === "ORDER_REFUND" || A4_REGISTRY_CODES.includes(code) || isH7VoucherApproval(code)
@@ -769,6 +779,13 @@ function isSharedCregisDepositTicket(w: A2OperationRow) {
 
 function approvalTiming(w: A2OperationRow) {
   const coverageMode = approvalCoverageMode(w);
+  if (isH6BatchTicket(w)) {
+    return {
+      tag: "复检通过后开始生成",
+      impact: "批准时按当时资金叠加本批再算一次，低于红线自动驳回、读不出资金留在待审。",
+      drawer: "点「批准」后系统按当时资金叠加本批再算一次，低于红线自动驳回、读不出资金留在待审；点「驳回」原操作不执行。",
+    };
+  }
   if (w.operationCode === BANK_WITHDRAW_ENABLE_OP) {
     return { tag: "通过覆盖率检查后执行", impact: "批准后开启银行卡提现。", note: "批准前银行卡提现保持关。", drawer: approvalCoverageCopy(w) };
   }
@@ -990,8 +1007,8 @@ function readRoute(search: string) {
     role: (OPERATOR_OPTIONS.some((item) => item.value === role) ? role : "all") as QOperator,
     page: Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: LOG_PAGE_SIZES.some((size) => size === pageSize) ? pageSize : 10,
-    // 只认站内用户详情的地址，别的不当返回入口（PG-17）。
-    returnTo: /^\/users\/search\/[^/?#]+/.test(returnTo) ? returnTo : "",
+    // 只认站内用户详情或礼品码页的地址，别的不当返回入口（PG-17）。
+    returnTo: /^(?:\/users\/search\/[^/?#]+|\/growth\/gift-codes(?:[?#].*)?)$/.test(returnTo) ? returnTo : "",
   };
 }
 
@@ -1326,6 +1343,107 @@ export function A2ChangeReview({ before, after, omit = [], operationCode, amount
       {body}
       {children}
     </section>
+  );
+}
+
+/**
+ * H6 礼品码批次审批单的详情与处理历史内容区：
+ * - pending（待审批抽屉）：只显示提交时估值（不画批准时列），字段缺失写「—」，不合成总价值，不显示原码。
+ * - history（处理过程抽屉）：批次内容与估值表平级展示（避免三层卡片嵌套），未批准写「未批准」，重算有变化标出。
+ */
+function A2H6BatchReview({ batch, mode, status, submitReason }: {
+  batch?: A2H6Batch;
+  mode: "pending" | "history";
+  status?: string;
+  submitReason?: string;
+}) {
+  const rows = h6ValuationRows(batch);
+  if (mode === "pending") {
+    if (!batch) {
+      return <Notice tone="warn">这张审批单的批次快照未加载，字段显示为「—」；请刷新后再核对。</Notice>;
+    }
+    return (
+      <section className="a2-change-review" aria-label="提交时估值">
+        <div className="a2-change-title">提交时估值<span className="rd-weak"> · 批准前只有提交时估值，批准时再算一次</span></div>
+        <Facts>
+          {rows.map((row) => (
+            <Fact key={row.key} k={row.label} lead={row.isCoverage} tone={row.isCoverage ? "role-1" : undefined}
+              unit={!row.dailyNote && row.submitted !== undefined ? row.unit : undefined}>
+              {row.submitted !== undefined && row.dailyNote
+                ? <>{row.submitted}<span className="rd-fact-unit">{" "}{row.unit}</span><span className="a2-fact-by">{row.dailyNote}</span></>
+                : (row.submitted ?? "—")}
+            </Fact>
+          ))}
+        </Facts>
+        <p className="rd-note">计入兑付覆盖率 =（每张直发 USDT + 每张试用设备预估收益）× 张数；UVT 和转盘票分项列出，不计入。不合成总价值，不显示原码。</p>
+      </section>
+    );
+  }
+  const autoReason = status === "rejected" ? h6AutoRejectReason(batch?.checkResult) : undefined;
+  const anyChanged = rows.some((row) => row.changed);
+  const hasChecked = Boolean(batch?.checkedValue);
+  return (
+    <>
+      {autoReason && (
+        <Notice tone="warn" title="批准时复检未通过，系统已自动驳回">
+          原因：{autoReason}。这一批不生效，不会生成码。
+        </Notice>
+      )}
+      {!batch ? (
+        <Notice tone="warn">这张审批单的批次快照未加载，字段显示为「—」；请到「礼品码」页核对。</Notice>
+      ) : (
+        <>
+          <section className="a2-change-review" aria-label="批次内容">
+            <div className="a2-change-title">批次内容</div>
+            <Facts>
+              <Fact k="张数">{h6TotalText(batch)}</Fact>
+              <Fact k="每张内容">{h6ContentSummary(batch)}</Fact>
+              <Fact k="有效天数">{h6ValidDaysText(batch)}</Fact>
+              <Fact k="每位用户最多领">{h6PerUserText(batch)}</Fact>
+              {submitReason && <Fact k="发起理由">{keepCodes(submitReason)}</Fact>}
+            </Facts>
+          </section>
+          <section className="rd-stack" aria-label="礼品码批次估值">
+            <div className="a2-change-title">
+              估值
+              {anyChanged
+                ? <span className="a2-warn-text"> · 批准时重算过，以批准时为准</span>
+                : <span className="rd-weak"> · 按提交时和批准时各算一次</span>}
+            </div>
+            <Table label="礼品码批次估值" data-tight="">
+              <thead><tr>
+                <Th>项</Th>
+                <Th align="right">提交时</Th>
+                <Th align="right">批准时</Th>
+              </tr></thead>
+              <tbody>
+                {rows.map((row) => {
+                  const subText = row.submitted !== undefined ? `${row.submitted} ${row.unit}` : "—";
+                  const chkText = row.checked !== undefined ? `${row.checked} ${row.unit}` : "—";
+                  return (
+                    <Tr key={row.key}>
+                      <Td><Cell main={row.isCoverage ? <strong>{row.label}</strong> : row.label} sub={row.dailyNote} /></Td>
+                      <Td align="right"><Cell num main={row.isCoverage ? <span className="a2-amount">{subText}</span> : subText} /></Td>
+                      <Td align="right">
+                        {hasChecked ? (
+                          <Cell num main={row.changed ? <span className="a2-amount a2-warn-text">{chkText}</span> : row.isCoverage ? <span className="a2-amount">{chkText}</span> : chkText}
+                            sub={row.changed ? "与提交时不同" : undefined} />
+                        ) : status !== "approved" ? (
+                          <Cell main={<span className="rd-weak">未批准</span>} />
+                        ) : (
+                          <Cell main={<span className="rd-weak">—</span>} />
+                        )}
+                      </Td>
+                    </Tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+            <p className="rd-note">UVT 和转盘票分项列出，不计入兑付覆盖率。不合成总价值，不显示原码。</p>
+          </section>
+        </>
+      )}
+    </>
   );
 }
 
@@ -2085,6 +2203,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const hasOriginal = () => owner !== undefined && isPendingCommandOwnedBy(record, owner)
       && record.fingerprint === `${kind}|${record.target}` && a2Commands.isDurablyStored(record.fingerprint, record.commandKey);
     if (owner === undefined || !hasOriginal()) return;
+    // 待接线：H6 批次单（operationCode === H6_BATCH_OPERATION）的待确认查回由后续接线项接入 resolveA2H6Approval，不走通用 SUCCEEDED 分支。
     const receipt = await fetchDirectCommandReceiptDetails("A2_COMMAND", record.commandKey, owner)
       .catch((error: unknown) => ({ state: "READ_FAILED" as const, error }));
     if (!hasOriginal()) return;
@@ -2224,6 +2343,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     }
     setRetryRejected((current) => current.filter((key) => key !== record.commandKey));
     try {
+      // 待接线：H6 批次单的按原操作重试由后续接线项接入 approveA2H6Operation 并区分三路业务结果。
       const queued = recordTicket(record);
       const ticketLike = { id: record.target, action: record.action ?? queued?.action ?? record.target, obj: record.obj ?? queued?.obj ?? "",
         createRequestId: record.createRequestId ?? queued?.createRequestId,
@@ -2412,6 +2532,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     if (w.operationCode === "h3_mission_create") return <>任务 <span data-mono className="a2-code">{w.obj}</span></>;
     if (w.operationCode === "h3_quest_config" && h3ConfigName(w.obj)) return h3ConfigName(w.obj);
     // 收益记录号是 ER- 加 32 位，不能整串不换行：写全、允许在号里换行，框不出横向滚动。
+    if (w.operationCode === H6_BATCH_OPERATION) return <>批次 <span data-mono className="a2-code">{w.giftCodeBatch?.batchId ?? (w.obj || "—")}</span></>;
     if (w.operationCode === "k1_earnings_release") return <>收益记录 <span data-mono className="a2-long-code">{w.obj}</span></>;
     // 发放单号带连字符，按正文写，在连字符处换行，不出横向滚动。
     if (w.operationCode === "f_reward_payout_action") return objectText(w);
@@ -2690,26 +2811,67 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         && (current.blockedReason !== blockedReason || current.buttonDisabledReason !== buttonDisabledReason)
         ? { ...current, blockedReason, buttonDisabledReason } : current);
     }) ?? k1Spec ?? bootSpec;
+    const h6Batch = isH6BatchTicket(w) ? w.giftCodeBatch : undefined;
+    const h6CoverageText = h6Batch?.submittedValue?.coverageIncrementUsdt !== undefined
+      ? amountDisplay(h6Batch.submittedValue.coverageIncrementUsdt) : undefined;
+    const h6ValuationBreakdown = (() => {
+      if (!h6Batch) return "—";
+      const rows = h6ValuationRows(h6Batch).filter((row) => !row.isCoverage);
+      const formatRow = (row: (typeof rows)[number]) => {
+        const val = row.submitted !== undefined ? `${row.submitted} ${row.unit}` : "—";
+        return `${row.label} ${val}${row.dailyNote ? `（${row.dailyNote}）` : ""}`;
+      };
+      const covered = rows.filter((row) => row.key === "directUsdt" || row.key === "deviceEstimateUsdt").map(formatRow);
+      const excluded = rows.filter((row) => row.key === "uvt" || row.key === "tickets").map(formatRow);
+      if (covered.length === 0 && excluded.length === 0) return "—";
+      if (covered.length > 0 && excluded.length > 0) {
+        return <>{covered.join(" · ")}<span className="a2-fact-by">{`不计入覆盖率：${excluded.join(" · ")}`}</span></>;
+      }
+      return covered.length > 0 ? covered.join(" · ") : `不计入覆盖率：${excluded.join(" · ")}`;
+    })();
     const request: A4ActionConfirmReq = {
       briefKind,
       title: "批准审批单",
       action: <>确认执行 · {w.id}({name})</>,
       effect: <>{subject(name)}<StatusTag tone={e1CreateUnlisted ? "neutral" : "progress"} filled>{timing.tag}</StatusTag>{(isRefund || fund?.irreversible) && <IrreversibleTag />}</>,
-      detail: fund ? <>{fund.detail}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}</> : sponsorSnapshot
+      detail: isH6BatchTicket(w)
+        ? <>批准前不生成码，也不占试用商品库存。{approvalCoverageCopy(w)}谁能批准：{approvalExecutorLabel(w)}。</>
+        : fund ? <>{fund.detail}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}</> : sponsorSnapshot
         // 修改邀请人：本人和团队成员的人数、批准时哪些变化照常改、哪些会驳回（B166），是补充说明，收在执行摘要里。
         ? <><SponsorCountNote preview={sponsorSnapshot.preview} approval />{timing.note}{`谁能批准：${approvalExecutorLabel(w)}。`}{decisionRule(w).backendChecks && backendChecksText("批准时", "。")}</> : j4
         ? <>中途失败时，前面的步骤可能已经生效。到「监管要求应急处理」的执行追溯里核对每一步。谁能批准：{approvalExecutorLabel(w)}。</>
         : coverageMode === "onApproval" ? <>{timing.note}{approvalCoverageCopy(w)}</> : <>{a1StatusImpact(w)?.detail}{timing.note}{!ticketPermissionText(w) && `谁能批准：${approvalExecutorLabel(w)}。`}{decisionRule(w).backendChecks && backendChecksText("批准时", "。")}</>,
       completionCopy: fund?.completion,
       // 派奖、结算：这一次的结果放在关键信息层（和发起人那边同一块），审批单信息放在后面。
-      facts: sponsorSnapshot
+      facts: isH6BatchTicket(w)
+        ? <Facts>
+          {h6CoverageText !== undefined
+            ? <Fact k="计入兑付覆盖率（提交时）" lead tone="role-1" unit="USDT">{h6CoverageText}</Fact>
+            : <Fact k="计入兑付覆盖率（提交时）">—</Fact>}
+          <Fact k="估值分项（提交时）">{h6ValuationBreakdown}</Fact>
+          <Fact k="批次"><span data-mono className="a2-code">{h6Batch?.batchId ?? (w.obj || "—")}</span>{` · ${h6TotalText(h6Batch)}`}</Fact>
+          <Fact k="每张内容">{h6ContentSummary(h6Batch)}</Fact>
+          <Fact k="有效与限领">{`${h6Batch?.validDays !== undefined ? `${h6ValidDaysText(h6Batch)}（整批生成完起算）` : "—"} · 每位用户最多领 ${h6PerUserText(h6Batch)}`}</Fact>
+          <Fact k="发起理由">{keepCodes(w.reason)}<span className="a2-fact-by">{`${w.operator}（${roleText(w.operatorRole)}）发起`}</span></Fact>
+          <Fact k="审批单"><span data-mono>{w.id}</span></Fact>
+        </Facts>
+        : sponsorSnapshot
         ? <Facts>
           <SponsorApprovalRows snapshot={sponsorSnapshot} object={objectNode(w)} />
           <Fact k="发起理由">{keepCodes(w.reason)}<span className="a2-fact-by">{`${w.operator}（${roleText(w.operatorRole)}）发起`}</span></Fact>
           <Fact k="审批单"><span data-mono>{w.id}</span></Fact>
         </Facts>
         : fund?.lead ?? ticketFacts(w, "approve", fund?.facts),
-      content: fund?.lead ? <div className="rd-confirm-facts">{ticketFacts(w, "approve")}</div> : fund?.facts && !fund.review ? fund.extra ?? undefined : (
+      content: isH6BatchTicket(w) ? (
+        !h6Batch
+          ? <Notice tone="warn">这张审批单的批次快照未加载，估值显示为「—」；请刷新后再核对。</Notice>
+          : <p className="rd-note a2-confirm-note">
+            {h6Batch.productNo
+              ? "批准时还会复检试用商品和库存，不可选或库存为 0 时自动驳回；不合成总价值，不显示原码。"
+              : "批准前不生成码，不合成总价值，不显示原码。"}
+          </p>
+      )
+        : fund?.lead ? <div className="rd-confirm-facts">{ticketFacts(w, "approve")}</div> : fund?.facts && !fund.review ? fund.extra ?? undefined : (
         <div className="rd-stack">
           {fund?.extra}
           {isSponsorTicket(w) ? <A2SponsorChangeReview ticket={w} idPrefix="a2sp-approve" compact />
@@ -2726,7 +2888,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           {isRefund && w.refundOrderNo && <PromotionRefundImpact orderNo={w.refundOrderNo} />}
         </div>
       ),
-      statedBrief: fund ? { impact: fund.impact, check: fund.check } : { impact: shownImpact, check },
+      statedBrief: isH6BatchTicket(w)
+        ? { impact: "批准时按当时资金叠加本批再算一次，低于红线自动驳回、读不出资金留在待审，不承诺结果。", check: "核对张数、每张内容、提交时估值和发起理由，理由写清依据或工单号。" }
+        : fund ? { impact: fund.impact, check: fund.check } : { impact: shownImpact, check },
       amplifies,
       // 有覆盖率时事实区写「兑付覆盖率 X，红线 Y」，多付钱和检查时点进问号；读不到时橙黄写出来，不是一句白字（必须改 12）。
       // 低于红线时共用框写的是发起人的话（「暂时不能提交」）：这里不把读数交给共用框，自己写读数和批准人的话，按钮照样禁用。
@@ -2746,6 +2910,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       // 直接动钱的确认用红（决定 50）。
       confirmTone: (w.amplifies || isRefund) && !e1CreateUnlisted && !rangeTicket ? "danger" : "primary",
       run: async (reason) => {
+        // 待接线：礼品码批次批准由后续接线项接入 approveA2H6Operation / resolveA2H6Approval，处理已批准生成中、自动驳回、读不出仍待审与结果未知查回。
+        if (isH6BatchTicket(w)) throw new Error("礼品码批次批准逻辑待接线");
         if (f4Payout) refusedPayoutReasons.current.delete(draftKey);
         if (oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
         const block = w.operationCode === D5_APPROVAL_OP ? d5Trc20ApprovalBlock(w.before, w.after) : undefined;
@@ -2855,6 +3021,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     effect: <>{subject(actionName(w))}{immediate}</>,
     detail: <>{w.retiredOperation ? "此操作已退役。驳回后保留历史记录，不能重新发起。" : "驳回后这张单结束，要做需重新发起。"}</>,
     facts: ticketFacts(w, "reject", (() => {
+      if (isH6BatchTicket(w)) {
+        return <>
+          <Fact k="张数">{h6TotalText(w.giftCodeBatch)}</Fact>
+          <Fact k="每张内容">{h6ContentSummary(w.giftCodeBatch)}</Fact>
+        </>;
+      }
       const v = k1TicketView(w);
       return v && (v.kind === "release" ? <Fact k="净额" lead tone="role-1" unit={nexGridBrandText(v.asset)}>{k1Amount(v.net)}</Fact>
         : <Fact k={v.name}><Change from={`${v.from} 个账户`} to={`${v.to} 个账户`} /></Fact>);
@@ -2867,6 +3039,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     reasonMax: 200,
     confirmLabel: "确认驳回",
     run: async (reason) => {
+      // 待接线：礼品码批次驳回由后续接线项接入并处理待确认读回。
+      if (isH6BatchTicket(w)) throw new Error("礼品码批次驳回逻辑待接线");
       try {
         const { outcome } = await runDecision("reject", w, reason);
         if (outcome === "ok") { decisionToast("reject", w.id); setTicketId(null); }
@@ -2886,13 +3060,22 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     action: <>撤回我的申请 · {w.id}</>,
     effect: <>{subject(actionName(w))}{immediate}</>,
     detail: <>撤回后原操作不会执行。只有申请人本人能撤回。</>,
-    facts: <Facts><Fact k="审批单"><span data-mono>{w.id}</span></Fact><Fact k="对象">{objectNode(w)}</Fact></Facts>,
+    facts: <Facts>
+      <Fact k="审批单"><span data-mono>{w.id}</span></Fact>
+      <Fact k="对象">{objectNode(w)}</Fact>
+      {isH6BatchTicket(w) && <>
+        <Fact k="张数">{h6TotalText(w.giftCodeBatch)}</Fact>
+        <Fact k="每张内容">{h6ContentSummary(w.giftCodeBatch)}</Fact>
+      </>}
+    </Facts>,
     statedBrief: { impact: "改为已撤回，原操作不执行。", check: "理由写清撤回原因或工单号。" },
     amplifies: false,
     reasonMin,
     reasonMax: 200,
     confirmLabel: "确认撤回",
     run: async (reason) => {
+      // 待接线：礼品码批次撤回由后续接线项接入并处理待确认读回。
+      if (isH6BatchTicket(w)) throw new Error("礼品码批次撤回逻辑待接线");
       try {
         const { outcome } = await runDecision("withdraw", w, reason);
         if (outcome === "ok") { decisionToast("withdraw", w.id); setTicketId(null); }
@@ -3230,6 +3413,17 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
 
   /** 有结果未确认的操作时这一行也标出来，滚下去看不到上方的待确认条也知道（建议 4）。 */
   const markers = (w: A2OperationRow) => {
+    if (isH6BatchTicket(w)) {
+      const unreadable = w.giftCodeBatch?.checkResult === H6_COVERAGE_UNAVAILABLE_CODE;
+      return (
+        <span className="rd-row-actions">
+          {pendingTicketIds.has(w.id) && <StatusTag tone="warn" explain={PENDING_LOCK}>结果未知</StatusTag>}
+          {unreadable
+            ? <StatusTag tone="warn" icon={CloudOff}>读不出，仍待审</StatusTag>
+            : <StatusTag tone="warn" icon={Coins}>批准时查覆盖率</StatusTag>}
+        </span>
+      );
+    }
     const amplifies = (w.operationCode === "h5_power_up_config" ? h5PowerUpAmplifies(w) : undefined) ?? w.amplifies;
     const { unlisted: e1CreateUnlisted } = e1CreateApprovalState(w);
     const tags = <>
@@ -3321,6 +3515,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                   // 和首页、消息中心同一个判断（approvalChangeSummary）；objectText 认不出时原样返回系统键（current、配置键），这种不写。
                   const showObject = approvalShownObject(w);
                   const quotaConflict = canDecide(w, "approve") ? quotaApprovalConflicts.get(w.id) : undefined;
+                  const h6Unreadable = isH6BatchTicket(w) && w.giftCodeBatch?.checkResult === H6_COVERAGE_UNAVAILABLE_CODE;
+                  const h6Incomplete = isH6BatchTicket(w) && w.h6ReviewIncomplete;
                   return (
                     <Tr key={w.id} selected={w.id === ticketId} onOpen={() => { if (!submitting) setTicketId(w.id); }}>
                       <Td sticky="start"><Cell main={name} sub={showObject ? object : undefined} title={`${name}\n对象：${object || "—"}\n${w.id} · ${bizTime(w.rawTs, w.ts)}（${zone}）${isH7VoucherApproval(w.operationCode) ? `\n谁能批准：${approvalExecutorLabel(w)}` : ""}`} /></Td>
@@ -3328,10 +3524,13 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                         sub={change.sub} title={change.title ?? `${change.main}${change.sub ? `\n${change.sub}` : ""}`} /></Td>
                       <Td><Cell main={w.operator} sub={`${roleText(w.operatorRole)}${isMine(w) ? " · 你发起的" : ""}`} /></Td>
                       {/* 上次被挡下的原因常显；时间在悬停提示里，完整时间在详情（ST-04、TX-25）。 */}
-                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
-                        : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined)}
-                        title={quotaConflict ?? (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
-                          : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined)} /></Td>
+                      <Td fit={!showActions}><Cell main={markers(w)} sub={quotaConflict ? QUOTA_CONFLICT_ROW_NOTE : h6Unreadable ? `上次复检：${H6_COVERAGE_UNAVAILABLE_TEXT}`
+                        : h6Incomplete ? "批次快照不完整，暂不能批准"
+                        : (w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}`
+                          : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : w.retiredOperation ? <StatusTag tone="done">已退役</StatusTag> : undefined)}
+                        title={quotaConflict ?? (h6Unreadable ? "上次批准复检时兑付覆盖率暂时读不出，审批单留在待审批，读到后可再次批准。"
+                          : w.lastApprovalAttemptResult ? `上次批准没有执行：${f4ResultReason(w.lastApprovalAttemptResult)}\n${bizTime(w.lastApprovalAttemptResult.attemptedAt, "—")}（${zone}）`
+                            : w.f4ResultUnreadable ? F4_RESULT_UNREADABLE : undefined)} /></Td>
                       {showActions && <Td sticky="end" fit><span className="rd-row-actions">{rowActions(w)}</span></Td>}
                     </Tr>
                   );
@@ -3452,12 +3651,18 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
                 : histPageRows.length === 0 ? (
                   <TableMessage columns={5} role="status">{hasApplied ? "当前筛选下暂无处理历史" : "暂无处理历史"}</TableMessage>
                 ) : histPageRows.map((h) => {
-                  const resultText = historyResult(h.id);
-                  const status = <StatusTag tone={HIST_TONE[h.st] ?? "done"}>{HIST_LABEL[h.st] ?? "状态未知"}</StatusTag>;
+                  const h6 = isH6BatchTicket(h);
+                  const h6Batch = h6 ? (h.giftCodeBatch ?? records?.operationQueue.find(w => w.id === h.id && isH6BatchTicket(w))?.giftCodeBatch) : undefined;
+                  const h6Out = h6 ? h6BatchOutcome(h6Batch, h.st) : undefined;
+                  const h6Sub = h6 ? h6HistorySubtitle(h6Batch) : undefined;
+                  const resultText = h6Out ? h6Out.sub : historyResult(h.id);
+                  const status = h6Out
+                    ? <StatusTag tone={h6Out.tone}>{h6Out.label}</StatusTag>
+                    : <StatusTag tone={HIST_TONE[h.st] ?? "done"}>{HIST_LABEL[h.st] ?? "状态未知"}</StatusTag>;
                   return <Tr key={h.id} selected={h.id === historyId} onOpen={() => setHistoryId(h.id)}>
                     <Td sticky="start"><Cell mono full main={h.id} /></Td>
-                    <Td grow><Cell main={historyActionName(h)} title={historyActionName(h)} /></Td>
-                    <Td>{resultText ? <Cell main={status} sub={historyResultCell(h.id)} title={resultText} /> : status}</Td>
+                    <Td grow><Cell main={historyActionName(h)} sub={h6Sub} title={h6Sub ? `${historyActionName(h)}\n${h6Sub}` : historyActionName(h)} /></Td>
+                    <Td>{resultText ? <Cell main={status} sub={h6Out ? resultText : historyResultCell(h.id)} title={h6Out?.detail ?? resultText} /> : status}</Td>
                     <Td><Cell main={historyActorText(h.chain)} /></Td>
                     <Td><Cell num main={businessListTime(h.t).iso ? <ListTime value={h.t} /> : h.t} /></Td>
                   </Tr>;
@@ -3548,18 +3753,34 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         ?? (isMine(shown) ? OWN_TICKET_REASON : !shownCanApprove ? shown.approveDeniedMessage ?? NO_DECIDE
           : shownAmount && shownAmount.state !== "ok" && shownAmount.state !== "loading" ? REFUND_AMOUNT_REQUIRED : quotaApprovalConflicts.get(shown.id) ?? shownD5Block ?? h5ApproveBlock(shown)));
   const shownK1 = shown ? k1TicketView(shown) : undefined;
+  const shownH6 = shown && isH6BatchTicket(shown) ? shown : undefined;
+  const shownH6Batch = shownH6?.giftCodeBatch;
+  const canOpenH6 = reach("/growth/gift-codes", "growth_h6_gift_read");
+  const h6BackLink = (batchId?: string) => batchId && canOpenH6
+    ? <Link className="rd-link" href={`/growth/gift-codes?batchId=${encodeURIComponent(batchId)}`} prefetch={false}>返回礼品码</Link>
+    : null;
   const shownA1Impact = shown ? a1StatusImpact(shown) : undefined;
   const shownTitle = shown ? approvalTitleParts(shown) : undefined;
   const shownBoot = shown?.operationCode === "f_unilevel_bootstrap" ? parseF2BootstrapAfter(shown.after) : undefined;
   // 改值类单：判断要点直接写第一项的「原值 → 新值」，多项写「等 N 项」，完整变更留在下面（OP-149）。
   // 提现参数和账号启停有逐项的前后值；其余用队列同一句（新值一行、原值一行），队列写不出原值时不加这一行。K1 自己有「改动」。
-  const shownFacts = shown && !shownK1 ? approvalDisplayChanges(shown) : undefined;
+  const shownFacts = shown && !shownK1 && !shownH6 ? approvalDisplayChanges(shown) : undefined;
   const shownFirst = shownFacts?.facts[0];
-  const shownQueue = shown && !shownK1 && shownFacts === undefined ? approvalQueueChange(shown) : undefined;
+  const shownQueue = shown && !shownK1 && !shownH6 && shownFacts === undefined ? approvalQueueChange(shown) : undefined;
   const shownChange: JudgmentRow | undefined = shownFacts === null ? { label: "改动", state: "warn", value: CHANGE_UNAVAILABLE }
     : shownFacts && shownFirst ? { label: "改动", value: <>{shownFirst.label} <Change from={shownFirst.before} to={shownFirst.after} />{shownFacts.facts.length > 1 && ` 等 ${shownFacts.facts.length} 项`}{shownFacts.forced && " · 强制保存倒挂价"}</> }
       : shownQueue?.sub?.startsWith("原 ") && shownQueue.sub !== "原 见详情" ? { label: "改动", value: shownQueue.main, reason: shownQueue.sub } : undefined;
-  const judgment: JudgmentRow[] = shown ? [
+  const judgment: JudgmentRow[] = shown ? shownH6 ? [
+    { label: "要做什么", value: approvalActionName(shownH6) },
+    { label: "批次号", value: <><span data-mono className="a2-code">{shownH6Batch?.batchId ?? (shownH6.obj || "—")}</span>{h6BackLink(shownH6Batch?.batchId ?? (shownH6.obj || undefined)) && <>{" · "}{h6BackLink(shownH6Batch?.batchId ?? (shownH6.obj || undefined))}</>}</> },
+    { label: "发多少张", value: h6TotalText(shownH6Batch) },
+    { label: "每张内容", value: h6ContentSummary(shownH6Batch) },
+    { label: "有效期", value: h6ValidDaysText(shownH6Batch), reason: shownH6Batch?.validDays !== undefined ? "整批生成完时起算，批准前不生成码" : undefined },
+    { label: "每位用户最多领", value: h6PerUserText(shownH6Batch) },
+    { label: "发起理由", value: keepCodes(shownH6.reason), reason: `${shownH6.operator} · ${roleText(shownH6.operatorRole)}${isMine(shownH6) ? "（你发起的）" : ""} · ${bizTime(shownH6.rawTs, shownH6.ts)} 发起` },
+    ...(shownH6Batch?.checkResult === H6_COVERAGE_UNAVAILABLE_CODE
+      ? [{ label: "最近一次复检", state: "warn" as const, value: "读不出，仍待审", reason: "批准时兑付覆盖率暂时读不出，审批单留在待审批，读到后可再次批准" }] : []),
+  ] : [
     // 批准退款是直接出钱、收不回的操作，第一行就是这笔钱（必须改 1，DP-03）。
     ...(shownAmount ? [shownAmount.state === "ok"
       ? { label: "退款金额", value: <span className="a2-amount">{orderAmount(shownAmount.amount)} USDT</span> }
@@ -3603,7 +3824,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const changeReworded = !!shown && !!shownValues && (shownValues.withdrawalChanges !== undefined || shownValues.before !== shown.before || shownValues.after !== shown.after
     || [shown.before, shown.after].some((text) => { const parsed = parseReview(text); return !!parsed && parsed.kind !== "text"; }));
   // 这个抽屉里技术信息只有一种样子：底部的折叠（对象一格、完整变更标题旁不再放气泡）。
-  const shownTech = !shown ? [] : [
+  const shownTech = !shown ? [] : shownH6 ? [
+    ...(shownH6.action !== approvalActionName(shownH6) ? [{ k: "原动作名", v: shownH6.action }] : []),
+    { k: "操作码", v: H6_BATCH_OPERATION },
+    ...(shownH6Batch?.productNo ? [{ k: "试用商品编号", v: shownH6Batch.productNo }] : []),
+    ...(shownH6Batch?.checkResult ? [{ k: "复检结果码", v: shownH6Batch.checkResult }] : []),
+  ] : [
     ...(shown.action !== approvalActionName(shown) ? [{ k: "原动作名", v: shown.action }] : []),
     ...(shownFundKind?.kind === "fConfig" ? [{ k: "配置键", v: shownFundKind.key }]
       : isGParamTicket(shown) ? [{ k: "参数键", v: shown.obj }]
@@ -3676,8 +3902,16 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const historyResultText = shownHistory ? historyResult(shownHistory.id) : undefined;
   const historyIndex = shownHistory ? histPageRows.findIndex((h) => h.id === shownHistory.id) : -1;
   const shownActors = shownHistory ? historyActors(shownHistory.chain) : null;
-  // 后端在批准复核失败时给说明加「 · 复核失败:原因码」，原因码换成中文，不把代码放进判断区（OP-85）。
-  const historyNoteText = shownHistory?.note.replace(/\s*·\s*复核失败:([A-Z][A-Z0-9_]*)/, (_, code: string) => ` · ${displayAdminError(code)}`);
+  // 后端在批准复核失败时给说明加「 · 复核失败:原因码」或「复核失败:原因码」，原因码换成中文，不把代码放进判断区（OP-85）。
+  const historyNoteText = shownHistory?.note
+    .replace(/\s*·\s*复核失败:([A-Z][A-Z0-9_]*)/, (_, code: string) => ` · ${h6CheckReasonText(code) ?? displayAdminError(code)}`)
+    .replace(/复核失败:([A-Z][A-Z0-9_]*)/g, (_, code: string) => `复核失败：${h6CheckReasonText(code) ?? displayAdminError(code)}`)
+    .replace(/\b(GIFT_CODE_[A-Z_]+)\b/g, (code) => h6CheckReasonText(code) ?? code);
+  const historyH6 = shownHistory && isH6BatchTicket(shownHistory) ? shownHistory : undefined;
+  const historyH6Ticket = historyH6 ? records?.operationQueue.find(w => w.id === historyH6.id && isH6BatchTicket(w)) : undefined;
+  const historyH6Batch = historyH6 ? (historyH6.giftCodeBatch ?? historyH6Ticket?.giftCodeBatch) : undefined;
+  const historyH6Outcome = historyH6 ? h6BatchOutcome(historyH6Batch, historyH6.st) : undefined;
+  const historyH6CodeReplaced = Boolean(historyH6 && shownHistory && historyNoteText !== shownHistory.note);
   // 放宽单课奖励范围：后端单名和复核失败码换成显示名和白话，原文进技术信息（F19、OP-85、TX-05）。
   const historyRange = !!shownHistory && (shownHistory.operationCode === REWARD_RANGE_OP || shownHistory.action === "放宽课程奖励范围");
   const historyRangeCode = historyRange ? /复核失败[:：]\s*(LEARNING_[A-Z_]+)/.exec(shownHistory!.note)?.[1] : undefined;
@@ -3699,7 +3933,12 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const historyTech = !shownHistory ? [] : [
     { k: "处理链原文", v: shownHistory.chain },
     ...(historyRange ? [{ k: "原动作名", v: shownHistory.action }] : []),
-    ...(historyRangeCode ? [{ k: "处理说明原文", v: shownHistory.note }] : []),
+    ...(historyRangeCode || historyH6CodeReplaced ? [{ k: "处理说明原文", v: shownHistory.note }] : []),
+    ...(historyH6 ? [
+      { k: "操作码", v: H6_BATCH_OPERATION },
+      ...(historyH6Batch?.productNo ? [{ k: "试用商品编号", v: historyH6Batch.productNo }] : []),
+      ...(historyH6Batch?.checkResult ? [{ k: "复检结果码", v: historyH6Batch.checkResult }] : []),
+    ] : []),
     ...(historyV8Ticket && historyV8Ticket.obj !== objectText(historyV8Ticket) ? [{ k: "对象原文", v: historyV8Ticket.obj }] : []),
     ...(voucherResult?.state === "available" ? [
       { k: "券处置原文", v: voucherResult.disposition ?? "—" },
@@ -3714,7 +3953,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   return (
     <>
       <PageHeader pageId="A2" align="summary" title="操作记录与审批" summary={<AutoGloss>批准待执行的操作，查谁在什么时候改了什么。</AutoGloss>}
-        back={returnTo ? <Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> 返回用户详情</Link> : undefined}
+        back={returnTo ? <Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> {returnTo.startsWith("/growth/gift-codes") ? "返回礼品码" : "返回用户详情"}</Link> : undefined}
         guideExtra={canApprove ? undefined : <p>{cannotApprove}「处理一张审批单」的第二步不适用。</p>}
         actions={tab === "records" && canExport ? <Button icon={<Download size={14} aria-hidden />} disabledReason={submitting ? SUBMITTING : exportBlock} onClick={exportAudit}>导出记录</Button> : undefined}
         meta={<span className="rd-toolbar">
@@ -3759,7 +3998,8 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
           {shown.sos && <Notice tone="danger">{isJ4Execution(shown)
             ? "应急预案逐步执行：中途失败时，前面的步骤可能已经生效。批准前核对值班授权和影响范围，失败后到「监管要求应急处理」的执行追溯里核对每一步。"
             : "应急操作：涉及紧急停用或恢复，请核对值班授权、影响范围和恢复条件后再处理。"}</Notice>}
-          {isSponsorTicket(shown) ? <A2SponsorChangeReview key={shown.id} ticket={shown} idPrefix="a2sp-drawer" />
+          {shownH6 ? <A2H6BatchReview batch={shownH6Batch} mode="pending" />
+            : isSponsorTicket(shown) ? <A2SponsorChangeReview key={shown.id} ticket={shown} idPrefix="a2sp-drawer" />
             : shownK1 ? <section className="a2-change-review" aria-label="完整变更内容">
               <div className="a2-change-title">完整变更内容</div>
               <Facts><K1TicketFacts v={shownK1} /></Facts>
@@ -3822,10 +4062,23 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       </Drawer>
 
       <Drawer open={Boolean(history)} onClose={() => setHistoryId(null)} title="处理过程" icon={History} tone="role-3"
-        sub={shownHistory && <><span data-mono>{shownHistory.id}</span> <StatusTag tone={HIST_TONE[shownHistory.st] ?? "done"}>{HIST_LABEL[shownHistory.st] ?? "状态未知"}</StatusTag></>}
+        sub={shownHistory && <><span data-mono>{shownHistory.id}</span> <StatusTag tone={historyH6Outcome?.tone ?? HIST_TONE[shownHistory.st] ?? "done"}>{historyH6Outcome?.label ?? HIST_LABEL[shownHistory.st] ?? "状态未知"}</StatusTag></>}
         nav={{ hasPrev: historyIndex > 0, hasNext: historyIndex >= 0 && historyIndex < histPageRows.length - 1, onPrev: () => { if (historyIndex > 0) setHistoryId(histPageRows[historyIndex - 1].id); }, onNext: () => { if (historyIndex >= 0 && histPageRows[historyIndex + 1]) setHistoryId(histPageRows[historyIndex + 1].id); } }}>
         {shownHistory && <>
-          <JudgmentPoints title={`判断要点 · 时间为${zone}`} rows={[
+          <JudgmentPoints title={`判断要点 · 时间为${zone}`} rows={historyH6 ? [
+            { label: "操作", value: historyActionName(historyH6) },
+            { label: "批次号", value: <><span data-mono className="a2-code">{historyH6Batch?.batchId ?? (historyH6Ticket?.obj || "—")}</span>{h6BackLink(historyH6Batch?.batchId ?? (historyH6Ticket?.obj || undefined)) && <>{" · "}{h6BackLink(historyH6Batch?.batchId ?? (historyH6Ticket?.obj || undefined))}</>}</> },
+            { label: "发起人", icon: Users, tone: "users", value: shownActors?.proposer ?? historyH6Batch?.maker ?? "—" },
+            { label: "处理人", value: shownActors ? `${shownActors.role} ${shownActors.actor}` : historyActorText(historyH6.chain) },
+            { label: "处理时间", value: bizTime(historyH6.t, historyH6.t) },
+            {
+              label: "业务结果",
+              state: historyH6Outcome && (historyH6Outcome.tone === "warn" || historyH6Outcome.tone === "danger" || historyH6Outcome.tone === "progress") ? historyH6Outcome.tone : undefined,
+              value: historyH6Outcome?.label ?? (HIST_LABEL[historyH6.st] ?? "状态未知"),
+              reason: historyH6Outcome?.detail,
+            },
+            { label: historyNote.label, value: historyNote.text },
+          ] : [
             { label: "操作", value: historyActionName(shownHistory) },
             { label: "发起人", icon: Users, tone: "users", value: shownActors?.proposer ?? "—" },
             { label: "处理人", value: shownActors ? `${shownActors.role} ${shownActors.actor}` : historyActorText(shownHistory.chain) },
@@ -3833,6 +4086,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
             ...(historyResultText ? [{ label: "实际结果", value: historyResultText }] : []),
             { label: historyV8Ticket ? "处理理由" : historyNote.label, value: historyNote.text },
           ]} />
+          {historyH6 && <A2H6BatchReview batch={historyH6Batch} mode="history" status={historyH6.st} submitReason={historyH6Ticket?.reason} />}
           {historyV8Ticket && <A2ChangeReview before={changeBefore(historyV8Ticket)} after={changeAfter(historyV8Ticket)}
             operationCode={reviewOperation(historyV8Ticket)} amountKey={a2TicketKey(historyV8Ticket)} facts={<>
               <Fact k="对象">{objectNode(historyV8Ticket)}</Fact>
