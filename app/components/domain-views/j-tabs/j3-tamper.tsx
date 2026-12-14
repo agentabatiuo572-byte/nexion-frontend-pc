@@ -641,6 +641,8 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
   const d = TAMPER_TREND[win];
   const totalPath = TAMPER_PATHS.reduce((s, p) => s + p.ct, 0);
   const total7d = TAMPER_TREND["7d"].pts.reduce((s, p) => s + p, 0);
+  const [pageFailure, setPageFailure] = useState<{ source: TamperOverview; page: number; size: number; detail: string } | null>(null);
+  const accountFailure = pageFailure?.source === data ? pageFailure : null;
   const accountPager = data.accountPage;
   const accountTotal = accountPager.total === null ? null : Number(data.stats.highFrequencyAccounts ?? accountPager.total);
   const alertUnavailable = data.alertConfig.threshold === null ? j3ErrorText(new Error(data.alertConfig.unknownReason)) : undefined;
@@ -661,7 +663,8 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
     if (targetPage === accountPager.page && size === accountPager.pageSize) return;
     setAccountLoading(true);
     ctx.actions.loadJ3TamperPage(win, targetPage, size)
-      .catch((error) => ctx.toast(`告警账户加载失败 · ${j3ErrorText(error)}`, "error"))
+      .then(() => setPageFailure(null))
+      .catch(error => setPageFailure({ source: data, page: targetPage, size, detail: j3ErrorText(error) }))
       .finally(() => setAccountLoading(false));
   };
   const loadWindow = (nextWindow: J3Window) => {
@@ -810,6 +813,8 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
           <p>{W}内被拦次数达到门槛的账户，按次数从多到少排。本页不冻结账户，处理请去账户操作或多账户排查。</p>
           <p>风险评分：这个范围里的拦截事件有没有计入风险评分，写的是这些事件加了多少分（分数到上限时可能是 0），不是账户现在的总分。风险提醒：有没有送进「风险提醒」页的最近风险信号，在那里显示为「篡改风险」。</p>
         </>}>
+        {accountFailure ? <BlockState state="error" title="告警账户加载失败" detail={accountFailure.detail}
+          retrying={accountLoading} onRetry={() => loadAccountPage(accountFailure.page, accountFailure.size)} /> : <>
         {TAMPER_ACCTS.length > 0 && (
           <p className="j3-feed">
             本页 {TAMPER_ACCTS.length} 个账户：风险评分已计入 <b>{fedCount}</b> 个，风险提醒已送到 <b>{b5Count}</b> 个
@@ -835,7 +840,8 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
               ))}
           </tbody>
         </Table>
-        {TAMPER_ACCTS.length > 0 && accountPager.total !== null && (
+        </>}
+        {!accountFailure && TAMPER_ACCTS.length > 0 && accountPager.total !== null && (
           <Pager label="告警账户" total={accountPager.total} page={accountPager.page} pageSize={accountPager.pageSize} sizes={[5, 20, 50]} loading={accountLoading}
             onPage={(next) => loadAccountPage(next)} onPageSize={(size) => loadAccountPage(1, size)} />
         )}

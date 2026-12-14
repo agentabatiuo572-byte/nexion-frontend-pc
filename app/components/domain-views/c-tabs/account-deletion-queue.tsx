@@ -142,7 +142,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const authEpoch = useAdminAuth((state) => state.authEpoch);
   const sessionKey = `${adminShellSessionKey(session, authEpoch)}|${session?.role ?? ""}`;
   const zone = businessZone().label;
-  const [list, setList] = useState<{ customer?: string; rows: AccountDeletionRequest[] } | null>(null);
+  const [list, setList] = useState<{ customer?: string; page: number; pageSize: number; status: string; rows: AccountDeletionRequest[] } | null>(null);
   const [selected, setSelected] = useState<AccountDeletionRequest | null>(null);
   const [detailRead, setDetailRead] = useState<DetailRead>(null);
   const [blockedNote, setBlockedNote] = useState<{ requestNo: string; text: string } | null>(null);
@@ -214,7 +214,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
     try {
       const result = await fetchAccountDeletions(status, page, deletionSize.pageSize, customer);
       if (sessionKey !== currentSessionKey() || !isCurrentAccountDeletionListRead(listGenerationRef.current, generation)) return;
-      setList({ customer, rows: result.records });
+      setList({ customer, page, pageSize: deletionSize.pageSize, status, rows: result.records });
       setTotal(result.total);
       const current = selectedRef.current;
       const next = syncSelectedAccountDeletion(current, result.records);
@@ -364,6 +364,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
   const index = selected ? rows.findIndex((row) => row.requestNo === selected.requestNo) : -1;
   const prevRow = index > 0 ? rows[index - 1] : undefined;
   const nextRow = index >= 0 ? rows[index + 1] : undefined;
+  const changingPage = list && (list.page !== page || list.pageSize !== deletionSize.pageSize || list.status !== status);
   const lastPage = total === null ? rows.length < deletionSize.pageSize : page * deletionSize.pageSize >= total;
   const actions = selected && canWrite && detailReady ? availableActions(selected.status) : [];
   const actionBlock = selected && locked(selected.requestNo) ? LOCKED : submitting ? SUBMITTING : undefined;
@@ -429,7 +430,7 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
           <Th>最近理由 <Explain label="最近理由的说明" content="每次审核、拒绝或取消都会换成那一次填的理由；被系统拦下的写拦下原因。" /></Th>
         </tr></thead>
         <tbody>
-          {loading && rows.length === 0 && !error ? <TableLoading columns={4} rows={4} />
+          {loading && (changingPage || rows.length === 0) && !error ? <TableLoading columns={4} rows={4} />
             : error ? <TableMessage columns={4} role="alert" title="注销申请加载失败">注销申请读取失败，不显示旧数据：{error} <Button size="sm" onClick={() => void refresh()}>重试</Button></TableMessage>
               : rows.length === 0 ? <TableMessage columns={4}>{status !== "" || customerFilter.value
                 ? <>没有符合条件的注销申请。<Button size="sm" onClick={clearFilters}>清除筛选</Button></>
@@ -444,14 +445,14 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
                 ))}
         </tbody>
       </Table>
-      {!error && (total !== null && total > 0 && page === 1 || total !== null && total > 0 && rows.length > 0 ? (
-        <Pager label="注销申请" total={total} page={page} pageSize={deletionSize.pageSize} sizes={deletionSize.sizes} loading={loading} onPage={setPage} onPageSize={deletionSize.onPageSize} />
-      ) : (rows.length > 0 || page > 1) && (
+      {!error && list && customerParams && list.customer === customerParams.customer && (total !== null && total > 0 ? (
+        <Pager label="注销申请" total={total} page={list.page} pageSize={list.pageSize} sizes={deletionSize.sizes} loading={loading} onPage={setPage} onPageSize={deletionSize.onPageSize} />
+      ) : total === null && (rows.length > 0 || list.page > 1) && (
         <div className="rd-pager" data-list-pager="" data-list-label="注销申请">
-          <span className="rd-pager-range">第 {page} 页 · {total === null ? "共 — 条" : `共 ${total} 条`}</span>
+          <span className="rd-pager-range">第 {list.page} 页 · {total === null ? "共 — 条" : `共 ${total} 条`}</span>
           <div className="rd-pager-tools">
             <span className="rd-pager-size">
-              <Select aria-label="注销申请每页条数" value={String(deletionSize.pageSize)} disabled={loading} onChange={(value) => deletionSize.onPageSize(Number(value))}
+              <Select aria-label="注销申请每页条数" value={String(list.pageSize)} disabled={loading} onChange={(value) => deletionSize.onPageSize(Number(value))}
                 options={deletionSize.sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
             </span>
             <Button size="sm" aria-label="注销申请 上一页" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>上一页</Button>

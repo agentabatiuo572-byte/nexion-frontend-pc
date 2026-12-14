@@ -46,7 +46,8 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   const zone = businessZone().label;
   const [rows, setRows] = useState<ExportTask[] | null>(null);
   const [readError, setReadError] = useState("");
-  const [page, setPage] = useState(exportListPage), [pageSize, setPageSize] = useState(exportListSize), [total, setTotal] = useState(0);
+  const [page, setPage] = useState(exportListPage), [pageSize, setPageSize] = useState(exportListSize);
+  const [pager, setPager] = useState<{ total: number; page: number; pageSize: number } | null>(null);
   const [refresh, setRefresh] = useState(0);
   const [refreshing, setRefreshing] = useState(false);
   const listQuery = useMemo(() => ({ read: ports.tasks, page, pageSize }), [ports.tasks, page, pageSize]);
@@ -116,7 +117,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   }, [page, pageSize, canReadList]);
 
   const clearPrivateRead = () => {
-    setRows(null); setDetail(null); setOpenId(null); setDownloadFailed(null);
+    setRows(null); setPager(null); setDetail(null); setOpenId(null); setDownloadFailed(null);
   };
   const permissionLost = (refreshShell = true) => {
     clearPrivateRead();
@@ -147,11 +148,11 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
       if (controller.signal.aborted) return;
       const lastPage = Math.max(1, Math.ceil(result.total / pageSize));
       if (page > lastPage) { setRows(null); setPage(lastPage); return; }
-      setRows(result.rows); setTotal(result.total);
+      setRows(result.rows); setPager({ total: result.total, page, pageSize });
     }, error => {
       if (controller.signal.aborted || isSupportSessionExpired(error)) return;
       if (isExportPermissionDenied(error)) { permissionLost(); return; }
-      setRows(null);
+      setRows(null); setPager(null);
       setReadError(displayAdminReadError(error) || "导出记录没加载出来，请重试。");
     }).finally(() => {
       if (controller.signal.aborted) return;
@@ -251,7 +252,7 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
   ];
   const acceptedOriginals = pendingSubmit?.acceptedRequestId ? 1 : 0;
   const anyExpired = now >= (pendingSubmit?.expiresAt ?? Infinity);
-  const sub = rows ? `本人提交的 · ${total} 条` : undefined;
+  const sub = rows && pager ? `本人提交的 · ${pager.total} 条` : undefined;
   const open = detail?.taskId === openId ? detail : null;
 
   const recoveryPanel = <>
@@ -291,8 +292,8 @@ export function PerfExportRecords({ ports, refreshKey = 0, onRefreshingChange, r
                 : <Button size="sm" disabledReason={refreshing ? REFRESHING : undefined} onClick={() => setOpenId(task.taskId)}>查看</Button>}</Td>
             </Tr>;
           })}</tbody></Table>
-          <Pager label="导出记录" sizeLabel="导出记录每页条数" total={total} page={page} pageSize={pageSize} sizes={EXPORT_SIZES} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />
         </>}
+      {canReadList && !readError && pager && <Pager label="导出记录" sizeLabel="导出记录每页条数" {...pager} loading={!rows || refreshing} sizes={EXPORT_SIZES} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>
 
     {openId && detailStatus && <Drawer open title="导出记录" onClose={() => setOpenId(null)}>

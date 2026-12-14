@@ -1,5 +1,6 @@
 "use client";
 
+import { usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { nextRecoveryDeadline } from "@/lib/admin/abe-recovery-access";
 import { usePendingReplayDeadline } from "../design-kit";
 import { useReach } from "@/lib/nav/use-reach";
@@ -167,6 +168,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
   const [policyError, setPolicyError] = useState(""), [recordsError, setRecordsError] = useState("");
   const [policyLoading, setPolicyLoading] = useState(true), [recordsReading, setRecordsLoading] = useState(true), [busy, setBusy] = useState(false);
   const recordsLoading = recordsReading || paymentWaiting;
+  const paymentPager = usePagerSnapshot(records && { total: records.total, page: records.pageNum, pageSize: records.pageSize }, recordsLoading, epoch);
   const [manualCount, setManualCount] = useState<D1Count>(undefined);
   const [feeOpen, setFeeOpen] = useState<boolean | null>(null);
   const live = useRef(true), policySequence = useRef(0), recordSequence = useRef(0), countSequence = useRef(0), mutation = useRef(false);
@@ -376,7 +378,7 @@ function Workspace({ ctx, advisors, owner, epoch, onCount, onActivity, onUnconfi
                 })}
         </tbody>
       </Table>
-      {records && records.total > 0 && <Pager label="付款记录" total={records.total} page={records.pageNum} pageSize={pageSize} sizes={PAYMENT_SIZES} loading={recordsLoading} onPage={next => setPage(next)} onPageSize={size => { setPageSize(size); setPage(1); }} />}
+      {paymentPager && <Pager label="付款记录" {...paymentPager} sizes={PAYMENT_SIZES} loading={recordsLoading} onPage={next => setPage(next)} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>
 
     {!scoped && <Fold title="付款手续费" icon={CreditCard} tone="role-other" summary={feeSummary} alert={unconfigured > 0 || !!policyError} alertTone={policyError ? "danger" : "warn"}

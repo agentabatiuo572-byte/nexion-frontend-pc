@@ -24,6 +24,7 @@ import { D1AdvisorCell, D1AdvisorTh, D1UserBlock, D1UserCell, D1UserText, useAdv
 import { useD1UserDetailHref } from "@/lib/nav/use-d1-user-detail-href";
 import { amountDisplay } from "@/lib/format";
 
+const caseSizes = (kind: CaseKind) => kind === "refund" ? [20, 50] : [20, 50, 100];
 const EMPTY: ExceptionPage = { records: [], hasMore: false, nextBeforeId: null };
 const ACTION: Record<string, string> = { REVERSE: "核实重组并冲正", RESTORE: "原入金恢复后还原账务", RELEASE_HOLD: "解除本事件误报冻结", COLLECT_DEBT: "追偿本事件欠款", UNFREEZE: "检查并解除本事件账户冻结" };
 const label = (value: unknown) => value == null || value === "" ? "—" : String(value);
@@ -252,7 +253,11 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     setRetrying(new Set(activeRetries.current));
     try {
       const kind = section === "fee" || section === "feeCases" ? null : section;
-      if (kind && size !== undefined) limits.current[kind] = size;
+      if (kind && size !== undefined) {
+        if (!caseSizes(kind).includes(size)) return;
+        limits.current[kind] = size;
+        setMoreErrors(previous => ({ ...previous, [kind]: "" }));
+      }
       const result = await readSection(section, scopeFor(), kind ? limits.current[kind] : undefined);
       if (!ownsRead(epoch)) return;
       setData(previous => ({ ...previous, [section]: result.value }));
@@ -328,7 +333,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       }
     },
   }); };
+  const rereadingCase = (kind: CaseKind) => loading || retrying.has(kind);
   const pageMore = async (kind: CaseKind, page: ExceptionPage) => {
+    if (busy || rereadingCase(kind) || activeRetries.current.has(kind)) return;
     const scope = scopeFor(); scope.assertOwner();
     setBusy(true); setMoreErrors(previous => ({ ...previous, [kind]: "" }));
     try {
@@ -502,7 +509,7 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
     const inProgress = kind === "refund" ? page.records.filter(row => ["APPROVED", "SUBMITTING", "SENT"].includes(stateOf(row))).length - held : 0;
     const failure = errors[kind];
     // 重读中卡片写「正在加载…」，摘要跟着写、不再标红（ST-30、ST-31）。
-    const rereading = loading || retrying.has(kind);
+    const rereading = rereadingCase(kind);
     return <Fold key={kind} title={CASE_TITLE[kind]} icon={icon} tone="role-other" alert={waiting > 0 || held > 0 || !!failure} defaultOpen={held > 0} alertTone={failure ? (rereading ? "neutral" : "danger") : undefined} summary={failure ? (rereading ? "正在加载…" : "读取失败") : page.records.length === 0 ? "0 条" : caseSummary(page, waiting, held, inProgress)}>
       {failure ? <BlockState state="error" compact title={`${CASE_TITLE[kind]}加载失败`} detail={failure} retrying={rereading} onRetry={() => void retrySection(kind)} />
         : page.records.length === 0 ? <p className="rd-note">暂无记录</p> : <Table label={CASE_TITLE[kind]} className="d-num-gap">
@@ -520,9 +527,9 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
       {!failure && page.records.length > 0 && <div className="rd-pager d1-load-more">
         <span className="rd-pager-size">
           <Select aria-label={`${CASE_TITLE[kind]}每页条数`} value={String(limits.current[kind])} disabled={busy || rereading} onChange={value => void retrySection(kind, Number(value))}
-            options={[20, 50, 100].map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+            options={caseSizes(kind).map(size => ({ value: String(size), label: `${size} 条/页` }))} />
         </span>
-        {page.hasMore && <Button size="sm" disabled={busy || loading} onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>}
+        {page.hasMore && <Button size="sm" disabled={busy || rereading} onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>}
         {moreErrors[kind] && <span className="d1-load-more-error" role="alert">更早的{CASE_TITLE[kind]}加载失败：{moreErrors[kind]}</span>}
       </div>}
     </Fold>;

@@ -1534,7 +1534,7 @@ const batchActionTarget = (batch: { title?: string; newDomains?: Array<{ name: s
             {!shownSchemas.length && <TableMessage columns={6}>{SCHEMA_REGISTRATIONS.length ? `没有处在「${LIFECYCLE_TEXT[lifeFilter as A4Lifecycle]}」的事件` : "最近没有登记的事件"}</TableMessage>}
           </tbody>
         </Table>
-        {shownSchemas.length > 10 && <Pager label="最近登记的事件分页" total={shownSchemas.length} page={schemaPage} pageSize={schemaPageSize} sizes={[10, 20, 50]}
+        {shownSchemas.length > 0 && <Pager label="最近登记的事件分页" total={shownSchemas.length} page={schemaPage} pageSize={schemaPageSize} sizes={[10, 20, 50]}
           onPage={setSchemaPage} onPageSize={(size) => { setSchemaPageSize(size); setSchemaPage(1); }} />}
         <div className="a4-lookup">
           <FilterBar onSubmit={() => void lookupSchemaRegistration()} querying={schemaLookupLoading}

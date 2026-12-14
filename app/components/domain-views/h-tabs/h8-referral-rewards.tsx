@@ -321,6 +321,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
 
   const rewardSize = useListSize(20);
   const load = useCallback(async (cursor = "", append = false, keepSaved = false) => {
+    if (append && !currentRead.current.ready) return false;
     const request = ++loadGeneration.current;
     if (append) setLoadingMore(true);
     else { currentRead.current.ready = false; setLoading(true); setReadReady(false); }
@@ -1421,7 +1422,7 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
                   options={rewardSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
               </span>
             )}
-            {data.settlementHasMore && <Button size="sm" loading={loadingMore} loadingText="正在加载…" onClick={() => void load(data.settlementNextCursor, true)}>{error ? "重试读取更早记录" : "读取更早记录"}</Button>}
+            {data.settlementHasMore && <Button size="sm" disabled={loading || !readReady} loading={loadingMore} loadingText="正在加载…" onClick={() => void load(data.settlementNextCursor, true)}>{error ? "重试读取更早记录" : "读取更早记录"}</Button>}
             {(auditHref || eventsHref || ledgerHref) && <div className="rd-links" aria-label="相关页面">
               <span>相关页面</span>
               {auditHref && <Link className="rd-link" href="/platform/audit" prefetch={false}>操作记录与审批</Link>}

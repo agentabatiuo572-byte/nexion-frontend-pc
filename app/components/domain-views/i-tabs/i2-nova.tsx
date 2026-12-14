@@ -1,4 +1,5 @@
 "use client";
+import { usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import { mapContentTitleBody, type LocalizedTitleBody } from "@/lib/admin/content-language-rules";
 import { getRequiredContentLanguages, OPERATING_LANGUAGE_CODES, type OperatingLanguageCode } from "@/lib/admin/platform-experience-client";
@@ -871,6 +872,8 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
   const eventError = eventReadMatches ? eventRead?.error : null;
   const eventReadable = eventReadMatches && !eventError;
   const visibleEventTotal = eventReadable ? eventTotal : 0;
+  const eventsBusy = eventLoading || !eventReadMatches;
+  const eventPager = usePagerSnapshot(eventReadable ? { total: eventTotal, page: eventPage, pageSize: eventPageSize } : null, eventsBusy);
   const visibleSocialEvents = eventReadable ? SOCIAL_EVENTS : [];
   useEffect(() => {
     setEventRead(null);
@@ -1338,7 +1341,7 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
             {templatePager.total === 0 && <TableMessage columns={canWriteI2 ? 6 : 5}>还没有模板</TableMessage>}
           </tbody>
         </Table>
-        {templatePager.total > 0 && <Pager label="消息模板" total={templatePager.total} page={templatePager.page} pageSize={templatePager.pageSize} sizes={[7, 20, 50, 100]} onPage={templatePager.setPage} onPageSize={templatePager.setPageSize} />}
+        {!contentError && templatePager.total > 0 && <Pager label="消息模板" loading={contentLoading} total={templatePager.total} page={templatePager.page} pageSize={templatePager.pageSize} sizes={[7, 20, 50, 100]} onPage={templatePager.setPage} onPageSize={templatePager.setPageSize} />}
       </Panel>
 
       </div>
@@ -1416,8 +1419,8 @@ export function I2Nova({ ctx }: { ctx: ICtx }) {
                     ))}
             </tbody>
           </Table>}
-        {eventReadable && !eventLoading && visibleEventTotal > 0 && (
-          <Pager label="真实事件" total={visibleEventTotal} page={eventPage} pageSize={eventPageSize} sizes={[20, 50, 100]} onPage={setEventPage} onPageSize={size => { setEventPageSize(size); setEventPage(1); }} />
+        {eventPager && (
+          <Pager label="真实事件" {...eventPager} loading={eventsBusy} sizes={[20, 50, 100]} onPage={setEventPage} onPageSize={size => { setEventPageSize(size); setEventPage(1); }} />
         )}
       </Panel>
 

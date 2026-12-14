@@ -7,7 +7,7 @@
  * 读取、筛选、翻页、四种提交和下载的请求沿用改版前的写法（请求逐字节不变），这里只换界面。
  * 明文敏感字段导出保持服务端阻断。
  */
-import { useListSize } from "@/app/components/rd/use-list-size";
+import { useListSize, usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { permName } from "@/lib/admin/rbac-labels";
 import { useEffect, useRef, useState, type ReactNode, useMemo } from "react";
 import Link from "next/link";
@@ -365,6 +365,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const taskPage = taskPageResult && taskPageResult.source === data
     && taskPageResult.status === filterStatus && taskPageResult.pageNum === taskPageNum && taskPageResult.page.pageSize === taskSize.pageSize
     ? taskPageResult.page : null;
+  const taskPager = usePagerSnapshot(taskPage && { total: taskPage.total, page: taskPageNum, pageSize: taskPage.pageSize },
+    taskLoading || (!taskPage && !taskError && !!data), owner);
   const financeRecoveryState = (record: PendingL5Task) => financeRerunState(
     record, taskPage?.records.find(task => task.id === record.task.id),
   );
@@ -1156,7 +1158,7 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
   const taskPanel = (
     <div ref={listRef} className="l5-anchor">
       <Panel title={<span tabIndex={-1} data-l5-focus="">导出任务</span>} explainLabel="导出任务"
-        sub={taskPage ? `共 ${taskTotal} 份 · 每页 8 份${visibleTasks.some((t) => reportScopeParts(t.scope, t.reportType).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
+        sub={taskPage ? `共 ${taskTotal} 份 · 每页 ${taskPageSize} 份${visibleTasks.some((t) => reportScopeParts(t.scope, t.reportType).sub) ? ` · 时间为${businessZone().label}` : ""}` : undefined}
         explain={<>
           <p>各报表页和这页创建的导出都在这里，提交后就能下载。</p>
           <p>资金明细在「{l3Name}」提交，在这里下载。团队关系明细在「{pageName(L4_PAGE, "设备、任务与团队报表")}」提交，当场下载，这里也能下载。</p>
@@ -1197,8 +1199,8 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
             </Table>
           </>
         )}
-        {taskPage && !taskError && (
-          <Pager label="导出任务" total={taskTotal} page={taskPageNum} pageSize={taskPageSize} sizes={taskSize.sizes} loading={taskLoading}
+        {taskPager && !taskError && (
+          <Pager label="导出任务" {...taskPager} sizes={taskSize.sizes} loading={listState === "loading"}
             onPage={setTaskPageNum} onPageSize={taskSize.onPageSize} />
         )}
       </Panel>

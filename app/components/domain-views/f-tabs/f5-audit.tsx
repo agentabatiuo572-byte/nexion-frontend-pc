@@ -605,7 +605,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       reasonPlaceholder: "例如：月度对账，工单号",
       facts: <Facts>
         <Fact k="筛选条件">{scope.length ? scope.join("、") : "未应用筛选，导出全部记录"}</Fact>
-        <Fact k="导出多少">符合条件的全部记录，不只是这一批 20 笔{includeRobots ? "；不含机器人" : ""}</Fact>
+        <Fact k="导出多少">符合条件的全部记录，不只是这一批 {rewardSize.pageSize} 笔{includeRobots ? "；不含机器人" : ""}</Fact>
         <Fact k="上限" tone="warn">5 万行、10 MiB，超了不给文件，请缩小筛选</Fact>
         {/* 列数和后端一致：F5CommissionService.java:237–240 写 16 列（OP-116）。 */}
         <Fact k="内容">{choice ? <>16 列，<MaskingText choice={choice} full={userText(false)} masked={userText(true)} /></>
@@ -905,7 +905,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       <Panel flush icon={ListChecks} tone="role-1" title="奖励流水" className="f5-records-panel"
         sub={[recordCounts, canExport && !exportCount ? exportOpenBlock : undefined].filter(Boolean).join(" · ") || undefined}
         explain={<>
-          <p>按上面的筛选查，一批 20 笔，新的在前；「共 N 笔」是符合筛选的总数。点一行看这一笔是怎么来的、现在到哪一步。</p>
+          <p>按上面的筛选查，一批 {rewardSize.pageSize} 笔，新的在前；「共 N 笔」是符合筛选的总数。点一行看这一笔是怎么来的、现在到哪一步。</p>
           <p>同一个结算组的 USDT 和 UVT 两笔，左边用竖线连在一起。结算时间是这笔最后一次变动的时间，不一定是发奖的时刻。</p>
           <p>导出使用已应用且读取成功的筛选条件，包含全部匹配记录。</p>
           {canReissue && <p>行首勾选已冲正的记录，可以一起补发；好友奖励、来源已经退款的不能勾。</p>}

@@ -1,6 +1,6 @@
 "use client";
 
-import { useListSize } from "@/app/components/rd/use-list-size";
+import { useListSize, usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AlertTriangle, BellRing, Clock, Coins, FileSearch, Inbox, Power, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import {
@@ -540,6 +540,7 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
   }, [depositSize.pageSize, depositFilters, depositWaiting, customerParams]);
   useEffect(() => { void load(); return () => { requestId.current++; }; }, [load, reloadKey]);
   const items = page?.items ?? [];
+  const depositPager = usePagerSnapshot(page?.available && items.length ? { hasMore: page.hasMore, beforeId: page.nextBeforeId } : null, loading);
   const index = items.findIndex((row) => row.id === selected);
   const row = index >= 0 ? items[index] : null;
   const zone = zoneLabel();
@@ -609,14 +610,14 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
           {error && error.beforeId !== "0" && readError}
         </tbody>
       </Table>
-      {page?.available && error?.beforeId !== "0" && items.length > 0 && (
+      {depositPager && error?.beforeId !== "0" && (
         <div className="rd-pager" data-list-pager="" data-list-label="链上入金记录">
           <div className="rd-pager-tools">
             <span className="rd-pager-size">
               <Select aria-label="链上入金记录每页条数" value={String(depositSize.pageSize)} disabled={loading} onChange={(value) => depositSize.onPageSize(Number(value))}
                 options={depositSize.sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
             </span>
-            {page.hasMore && <Button size="sm" loading={loading} onClick={() => void load(page.nextBeforeId)}>加载更早记录</Button>}
+            {depositPager.hasMore && <Button size="sm" loading={loading} onClick={() => void load(depositPager.beforeId)}>加载更早记录</Button>}
           </div>
         </div>
       )}

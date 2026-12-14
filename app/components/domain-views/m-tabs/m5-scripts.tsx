@@ -274,7 +274,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
 
   const currentAudience = policyVal("audience", defaultAudience);
   const masterOn = policyVal("enabled", DEFAULT_ADVISOR_POLICY.enabled) === "on";
-  const agentPageData = agentSnapshot?.forPage === agentPage ? agentSnapshot.page : null;
+  const agentPageData = agentSnapshot?.forPage === agentPage && agentSnapshot.page.pageSize === agentPageSize ? agentSnapshot.page : null;
   const rosterBusy = rosterReading || overviewReading || agentPageLoading || ctx.contentLoading;
   const agentTotal = agentPageData?.total ?? supportAgents.length;
   const visibleSupportAgents = useMemo(
@@ -814,7 +814,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       {overviewFailure && <Notice tone="warn" action={<Button size="sm" loading={overviewReading} onClick={() => void readRosterOverview()}>重试</Button>}>客服名册概要加载失败，暂时不能修改接待设置。{overviewFailure}</Notice>}
       <Notice tone="neutral">暂停接新单的客服，自动分配、人工转接和主管随机分配都选不到；邀请来的新用户仍可能分给他。同时接待上限只管自动分配，「不限」就不看名下客户数。</Notice>
       <Panel flush title="客服接待名册" sub={agentPageAvailable ? `${agentTotal} 位` : undefined}
-        explain="列出你能管的客服，每页 5 位。分组、在不在线到客服工作台的「客服与分组」看；接待资格和主管资格在账号管理里改，这里不改。">
+        explain={`列出你能管的客服，每页 ${agentPageSize} 位。分组、在不在线到客服工作台的「客服与分组」看；接待资格和主管资格在账号管理里改，这里不改。`}>
         <Table label="客服接待名册" className="m5-roster">
           <thead><tr>
             <Th>客服</Th>
@@ -867,7 +867,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                     })}
           </tbody>
         </Table>
-        {agentPageAvailable && agentTotal > 0 && <RdPager label="客服接待名册" total={agentTotal} page={clampPage(agentPage, agentTotal, agentPageSize)} pageSize={agentPageSize} sizes={[5, 20, 50, 100]} loading={rosterBusy} onPage={page => { if (!rosterBusy && !rosterRead.current) setAgentPage(page); }} onPageSize={size => { if (rosterBusy || rosterRead.current) return; setAgentSnapshot(null); setAgentPageSize(size); setAgentPage(1); }} />}
+        {hasM1ReadAuthority && !rosterFailure && agentSnapshot && <RdPager label="客服接待名册" total={agentSnapshot.page.total} page={agentSnapshot.forPage} pageSize={agentSnapshot.page.pageSize} sizes={[5, 20, 50, 100]} loading={rosterBusy || !agentPageData} onPage={page => { if (!rosterBusy && !rosterRead.current) setAgentPage(page); }} onPageSize={size => { if (rosterBusy || rosterRead.current) return; setAgentPageSize(size); setAgentPage(1); }} />}
       </Panel>
     </>;
 

@@ -1492,7 +1492,7 @@ export function I1CopyAb({ ctx, errorText }: { ctx: ICtx; errorText?: string | n
             {filteredVersions.length === 0 && <TableMessage columns={6}>{COPY_VERSIONS.length === 0 ? "还没有版本记录" : "这个筛选下没有版本记录"}</TableMessage>}
           </tbody>
         </Table>
-        {filteredVersions.length > 0 && <Pager label="内容历史" total={filteredVersions.length} page={safeVersionPage} pageSize={versionPageSize} sizes={[20, 50, 100]}
+        {!errorText && filteredVersions.length > 0 && <Pager label="内容历史" loading={contentLoading} total={filteredVersions.length} page={safeVersionPage} pageSize={versionPageSize} sizes={[20, 50, 100]}
           onPage={(page) => setVersionPage(Math.min(versionPages, Math.max(1, page)))} onPageSize={size => { setVersionPageSize(size); setVersionPage(1); }} />}
       </Panel>
     </div>

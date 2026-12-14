@@ -1,6 +1,6 @@
 "use client";
 
-import { useListSize } from "@/app/components/rd/use-list-size";
+import { useListSize, usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { customerPhoneDisplay, parseCustomerPhoneFields } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { permName } from "@/lib/admin/rbac-labels";
@@ -256,7 +256,7 @@ function SupportContactPicker({onClose,onSelect}:{onClose:()=>void;onSelect:(id:
     if(!search)void load();
     return()=>{controller.abort();clearTimeout(timer);};
   },[search,page,retry,epoch,adminId,requestKey]);
-  const pages=Math.max(1,Math.ceil((rows?.total??0)/customerSize.pageSize));
+  const contactPager = usePagerSnapshot(rows && { total: rows.total, page, pageSize: customerSize.pageSize }, !rows && !error, epoch);
   return <Modal title="主动联系本人客户" icon="users" onClose={onClose}>
     <div className="m3s-picker">
       <Field label="搜索客户" explain="只能选你名下的客户，选中后只打开对话、不发消息；不再维护的客户在原会话里照常回复。">{control=><Input {...control} data-search aria-label="搜索客户" placeholder="昵称、手机号或用户编码" maxLength={200} value={keyword} onChange={e=>{setKeyword(e.target.value);setPage(1);}}/>}</Field>
@@ -268,8 +268,8 @@ function SupportContactPicker({onClose,onSelect}:{onClose:()=>void;onSelect:(id:
             <span className="m3s-aux">{!c.maintenanceEnabled?"不再维护":c.agentAdminId!==adminId?"已归其他专属客服":"选择"}</span>
           </button></li>)}
         </ul>}
-        <Pager label="主动联系本人客户" total={rows.total} page={page} pageSize={customerSize.pageSize} sizes={customerSize.sizes} onPage={setPage} onPageSize={customerSize.onPageSize} />
       </>}
+      {contactPager && <Pager label="主动联系本人客户" {...contactPager} loading={!rows} sizes={customerSize.sizes} onPage={setPage} onPageSize={customerSize.onPageSize} />}
     </div>
   </Modal>;
 }

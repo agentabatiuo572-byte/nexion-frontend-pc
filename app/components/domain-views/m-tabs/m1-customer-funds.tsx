@@ -5,6 +5,7 @@
  * 本地选择状态（币种、分段、日期、勾选、页码、展开行）在这里；回包在 m-support-enhancements 按 B153 校验。换客户时整块重挂，旧请求随之作废；
  * 记录表的结果记着是哪次请求的，切分段、币种、日期、勾选、翻页后旧结果不会落到新条件上（ST-27）；日期倒序时只留同币种、同分段、同页的上次结果（ST-19）。
  */
+import { usePagerSnapshot } from "@/app/components/rd/use-list-size";
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, CircleHelp, RefreshCw, TriangleAlert } from "lucide-react";
 import { ListTime, BlockState, Button, Check, Explain, IconButton, Input, Pager, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr } from "@/app/components/rd";
@@ -132,6 +133,8 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
   const refresh = () => { setSummaryRead(n => n + 1); setFlowsRead(n => n + 1); };
   const toggle = (id: string) => setExpanded(old => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; });
 
+  const flowPager = usePagerSnapshot(flows.kind === "ready" ? { total: flows.total, page, pageSize } : null,
+    flows.kind === "loading", customerId);
   if (summary.kind === "absent") return <div className="m1-funds"><BlockState state="empty" title="这里暂时看不到资金" detail="资料视图照常可用。" /></div>;
 
   const unit = currency;
@@ -251,7 +254,7 @@ export function M1CustomerFunds({ customerId, absent = false, onDenied, reader =
         </div>}
         {flows.kind !== "denied" && <p className="m1-funds-sort">{sortNote}</p>}
         {table}
-        {flows.kind === "ready" && flows.total > 0 && <Pager label="资金记录" total={flows.total} page={page} pageSize={pageSize} sizes={[10, 20, 50, 100]} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
+        {flowPager && <Pager label="资金记录" {...flowPager} loading={flows.kind === "loading"} sizes={[10, 20, 50, 100]} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
       </>}
   </div>;
 }
