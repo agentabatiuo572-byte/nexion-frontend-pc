@@ -69,6 +69,8 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const [historyOpen,setHistoryOpen]=useState(Boolean(createBlocked)),[previewList,setPreviewList]=useState("included");
   // 提交被明确拒绝（不是结果未知）时第 3 步画成没走成；换步或再次提交就清掉（CP-47 只用现有失败状态）。
   const [submitFailed,setSubmitFailed]=useState(false);
+  // 重进后查实未发出的原因独立于第 1 步的名单加载、筛选和重试。
+  const [restoredFailure,setRestoredFailure]=useState("");
   const [step,setStep]=useState(1),[filters,setFilters]=useState<BulkFilters>({}),[storedQuery,setQuery]=useState<(BulkCandidatePage & {requestKey:string})|null>(null),[selection,setSelection]=useState<FrozenBulkPreview|null>(null);
   useEffect(()=>setSubmitFailed(false),[step]);
   const [selected,setSelected]=useState<Set<string>>(new Set()),[page,setPage]=useState(1),[profiles,setProfiles]=useState<Record<string,SupportProfile>>({});
@@ -184,6 +186,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   }, [actorId, scopeKey, selected, selection, pending, onClose]);
   useEffect(()=>{if(scopeOwner===scopeKey)return;setScopeOwner(scopeKey);setStrongReminder(false);setStrongNotice("");setPreviewIntent(null);setSelected(new Set());setIdentities({});setProfiles({});setSelection(null);setQuery(null);setJob(null);setRecoveryBatchId(null);setMutationFailure("");setBatchReadsRequired({});setRecipients(null);setJobs(null);setPending(null);setStep(1);setBusy(false);setUploading(false);setFilters({});setFilterDraft({});setPage(1);setChoice(null);setReason("");setAck(false);setUploadError("");imageSelection.current++;if(imageRef.current)URL.revokeObjectURL(imageRef.current.url);setImage(null);},[scopeKey]);
   useEffect(()=>{
+    setRestoredFailure("");
     const old=commands.list().find(r=>r.actorId===actorId);
     if(!old)return;
     setPending(old);
@@ -332,7 +335,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   async function generatePreview(intent: PreviewIntent, previous?: BulkPreview) {
     if (busy || previewDenied || pending) return;
     const saved = stamp.current;
-    setBusy(true); setError(""); setSelection(null); setAck(false); setPreviewUnknown(false); setPreviewIntent(intent);
+    setBusy(true); setError(""); setRestoredFailure(""); setSelection(null); setAck(false); setPreviewUnknown(false); setPreviewIntent(intent);
     let previewRequested = false;
     try {
       const current = await supportEnhancements.bulkCandidates(intent.input.filters, 1);
@@ -442,6 +445,11 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       setError("");setResultError("");setHistoryOpen(false);setStep(4);setResultRetry(n=>n+1);
       return;
     }
+    if(!record.action&&!replayRefusal&&!selection){
+      setRestoredFailure(reason);
+      setStep(1);
+      return;
+    }
     setSubmitFailed(true);setError(replayRefusal ? replayFailure({...record,replayRejection:replayRefusal}) : reason);
   }
   function releaseRejected(record: Stored) {
@@ -504,7 +512,9 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
             return;
           }
         }
-        rejectSubmission(record,record.action?"请核对原批次的最新状态后再操作。":"原操作确认失败，输入已保留，请重新核对。");
+        rejectSubmission(record,record.action?"请核对原批次的最新状态后再操作。"
+          :selection?"原操作确认失败，输入已保留，请重新核对。"
+          :displayAdminError(recovered.failureCode));
         return;
       }
       const block = !recovered && recover && !record.action ? readRecipientLocks().forRecipients(record.recipientIds) : undefined;
@@ -557,6 +567,7 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
       const refusal = missingAttachment ? "ATTACHMENT_NOT_FOUND" : submitted && status !== 404 ? explicitRejectionCode(e) : undefined;
       if(refusal&&(!recover||record.action&&record.batchId||missingAttachment))rejectSubmission(record,displayAdminError(e),recover?refusal:undefined);
       else if(record.replayRejection)(record.action ? setMutationFailure : setError)(replayFailure(record)+displayAdminReadError(e));
+      else if(!submitted)setError(displayAdminReadError(e));
       else setError(requestedStrong?bulkUnknown:displayAdminError(e));
     }finally{if(saved===stamp.current)setBusy(false);}
   }
@@ -581,13 +592,14 @@ export function SupportBulkComposer({ctx,onClose,createBlocked}:{ctx:MCtx;onClos
   const rejectedCommand = pending?.replayRejection ? pending : null;
   // 名单读取失败时名单区自己写错误卡和「重试」（ST-34、ST-35），框顶不再重复同一句（DT-12）；名单区看不见时仍写在框顶。
   const listFailed=step===1&&!createBlocked&&!historyOpen&&previewList!=="selected"&&!query&&Boolean(error)&&!previewDenied;
+  const notice=error&&!listFailed?error:step===1?restoredFailure:"";
   const leave=(action:string,then:()=>void,returnTo:()=>HTMLElement|null)=>{afterSubmit.current=null;if(!lost.length){then();return;}setLeaving({action,then,returnTo});};
   const requestClose=()=>{if(releaseView){releaseView.cancel();return;}if(asking){cancelLeave();return;}if(picking){closePicker.current?.();return;}const from=document.activeElement;leave("放弃改动并离开",onClose,()=>from instanceof HTMLElement&&from.isConnected?from:cancelButton.current);};
   // 提交群发后继续：收起提示和已提交批次，第 2 步进第 3 步（同「下一步：确认名单」），焦点落到操作理由。
   const submitThenLeave=()=>{if(!asking)return;afterSubmit.current={then:asking.then,cancel:asking.cancel,returnTo:asking.returnTo};focusNext.current=()=>[reasonRef.current];wasAsking.current=null;setLeaving(null);setHistoryOpen(false);if(step===2){setStep(3);setAck(false);setPreviewList("included");}};
   const leaveFooter=asking&&<><Button className="rd-leave-discard" variant="danger-outline" onClick={()=>{const then=asking.then;wasAsking.current=null;setLeaving(null);then();}}>{asking.action}</Button><Button ref={stayButton} onClick={cancelLeave}>继续编辑</Button><Button ref={submitButton} variant="primary" disabledReason={leaveSubmitBlocked} onClick={submitThenLeave}>提交群发后继续</Button></>;
   return <><Modal title={releaseView?"解除原操作记录":asking?"有未保存的修改":"圈选客户群发"} icon={releaseView||asking?"shield":"users"} wide busy={busy||uploading} dirty={releaseView?releaseVerified:!asking&&!picking&&lost.length>0} inputScope={releaseView?"release":"compose"} onClose={requestClose} footer={releaseView?releaseView.footer:asking?leaveFooter:<div className="m-admin-toolbar"><Button ref={cancelButton} disabled={busy||uploading} disabledReason={uploading?"图片正在上传，上传完再关闭":undefined} onClick={requestClose}>{step===4?"知道了":"取消"}</Button>{!historyOpen&&<>{step>1&&step<4&&!pending&&!picking&&<Button disabled={busy} disabledReason={uploading?"图片正在上传，上传完再返回":undefined} onClick={()=>setStep(n=>n-1)}>上一步</Button>}{step===1&&!createBlocked&&<Button variant="primary" disabledReason={!selected.size?"先勾选客户":undefined} disabled={busy||previewDenied||Boolean(pending)} onClick={()=>void freeze()}>{busy?"核对名单…":"下一步：编写内容"}</Button>}{step===2&&!picking&&<Button variant="primary" disabledReason={contentBlocked} onClick={()=>{setStep(3);setAck(false);setPreviewList("included");}}>下一步：确认名单</Button>}{step===3&&!pending&&<Button variant="primary" disabled={busy} disabledReason={!ready&&!busy?contentBlocked??(selectionExpired?"名单已过期，请返回选人重新核对":"先写操作理由并勾选核对"):undefined} onClick={()=>void submit()}>{busy?"提交中…":"确认提交群发"}</Button>}</>}{pending&&notReceived&&!isRetryExpired(pending)&&!pending.readOnlyRecovery&&!pending.replayRejection&&<Button disabled={busy} disabledReason={retryRecipientBlock} onClick={()=>void submit(true,true)}>按原操作重试</Button>}{pending&&<Button variant="primary" disabled={busy} onClick={()=>void submit(true)}>查询原操作</Button>}</div>}>
-    {releaseView&&<section ref={releaseBox} className="m-bulk-release" tabIndex={-1} aria-label="解除原操作记录" onInput={e=>e.stopPropagation()}>{releaseView.body}{releaseEscHint&&<p className="rd-note" role="status">已勾选核实，按 Esc 不会返回；要返回请点「取消」。</p>}</section>}{asking&&<p>{asking.action==="放弃改动并刷新"?"刷新":"离开"}后{lost.join("、")}不会保留{text.trim()?"；文案留在这个浏览器标签页，下次打开还在":""}。</p>}{asking&&leaveSubmitBlocked&&<Notice tone="warn">现在不能提交：{leaveSubmitBlocked}。</Notice>}<div hidden={Boolean(asking||releaseView)}><div className="ui-support-workflow ui-support-contact-picker rd-stack"><Steps label="群发步骤" items={["圈选客户","编写内容","确认提交","逐客结果"].map((title,index) => ({ label: title, state: step > index + 1 ? "done" as const : step === index + 1 ? submitFailed && step === 3 ? "failed" as const : "current" as const : "todo" as const }))}/><p className="rd-sr-only" role="status">第 {step} 步：{["","圈选客户","编写内容","确认提交","逐客结果"][step]}</p>{error&&!listFailed&&!(pending&&isRetryExpired(pending)&&error===RETRY_EXPIRED_TEXT)&&<Notice tone={pending?"warn":"danger"}>{error}</Notice>}{uploadPending && !uploading && <Notice tone="warn">原图片上传结果未知。请选择同一张图片后按原操作重试；超过图片有效期或 24 小时，请联系管理员核对。</Notice>}
+    {releaseView&&<section ref={releaseBox} className="m-bulk-release" tabIndex={-1} aria-label="解除原操作记录" onInput={e=>e.stopPropagation()}>{releaseView.body}{releaseEscHint&&<p className="rd-note" role="status">已勾选核实，按 Esc 不会返回；要返回请点「取消」。</p>}</section>}{asking&&<p>{asking.action==="放弃改动并刷新"?"刷新":"离开"}后{lost.join("、")}不会保留{text.trim()?"；文案留在这个浏览器标签页，下次打开还在":""}。</p>}{asking&&leaveSubmitBlocked&&<Notice tone="warn">现在不能提交：{leaveSubmitBlocked}。</Notice>}<div hidden={Boolean(asking||releaseView)}><div className="ui-support-workflow ui-support-contact-picker rd-stack"><Steps label="群发步骤" items={["圈选客户","编写内容","确认提交","逐客结果"].map((title,index) => ({ label: title, state: step > index + 1 ? "done" as const : step === index + 1 ? submitFailed && step === 3 ? "failed" as const : "current" as const : "todo" as const }))}/><p className="rd-sr-only" role="status">第 {step} 步：{["","圈选客户","编写内容","确认提交","逐客结果"][step]}</p>{notice&&!(pending&&isRetryExpired(pending)&&notice===RETRY_EXPIRED_TEXT)&&<Notice tone={pending?"warn":"danger"}>{notice}</Notice>}{uploadPending && !uploading && <Notice tone="warn">原图片上传结果未知。请选择同一张图片后按原操作重试；超过图片有效期或 24 小时，请联系管理员核对。</Notice>}
     <div className="m-bulk-steps rd-stack" hidden={historyOpen}>
     {previewIntent&&!pending&&<Notice tone="warn" action={<Button disabled={busy} onClick={()=>void generatePreview(previewIntent)}>{previewUnknown?"重新生成预览":"刷新原名单"}</Button>}>按上次{previewIntent.input.selectionMode==="ALL_FILTERED"?"全部筛选结果":"明确选中名单"}刷新并生成新快照，旧预览的确认作废；这会生成新的预览。</Notice>}
     {step===1&&createBlocked&&<Notice tone="warn">{createBlocked}</Notice>}
