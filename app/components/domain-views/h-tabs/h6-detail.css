@@ -1,0 +1,781 @@
+/* H6 礼品码批次详情抽屉与操作确认框样式：100% 复用 --rd-* 变量，无裸色值、无裸 px 字号、无页面私有 token。 */
+
+/* ── 抽屉头部副标题（批次号 + 带底状态标签） ── */
+.h6-drawer-sub-row {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+}
+
+.h6-drawer-sub-row [data-mono] {
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-text-2);
+}
+
+/* ── 完整详情 1180px 双栏布局（左侧 360px 信息栏 + 右侧码表） ── */
+.h6-detail-wide-grid {
+  display: grid;
+  grid-template-columns: 360px minmax(0, 1fr);
+  gap: var(--rd-space-6);
+  align-items: start;
+  min-width: 0;
+}
+
+.h6-detail-col {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-4);
+  min-width: 0;
+}
+
+.h6-detail-narrow {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.h6-detail-narrow .h6-detail-kv-row {
+  padding: 6px 0;
+}
+
+.h6-detail-narrow .h6-detail-kv-row:first-child {
+  padding-top: 0;
+}
+
+.h6-detail-narrow .h6-detail-kv-row:last-child {
+  padding-bottom: 0;
+}
+
+/* ── 区块小标题行 ── */
+.h6-detail-sec-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--rd-space-1) var(--rd-space-3);
+  min-width: 0;
+}
+
+.h6-detail-sec-title {
+  margin: 0;
+  color: var(--rd-text);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6-detail-sec-sub {
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.h6-detail-sec-changed {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.h6-val-changed-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-amber-dot);
+  flex: none;
+}
+
+/* ── 每张内容（顶部摘要，无外框） ── */
+.h6-detail-rewards {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  min-width: 0;
+}
+
+.h6-detail-kicker {
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.h6-detail-reward-list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--rd-space-1) var(--rd-space-4);
+  color: var(--rd-text);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-detail-reward-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--rd-space-1);
+  white-space: nowrap;
+}
+
+.h6-detail-reward-item b {
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-text);
+}
+
+.h6-detail-reward-unit {
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+/* ── 第 2 层无边内舱（事实块、进度块、估值表容器）：border: 0，仅靠底色分层（VS-72） ── */
+.h6-detail-chamber {
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-panel-inner);
+  padding: var(--rd-space-3) var(--rd-space-4);
+  min-width: 0;
+}
+
+.h6-detail-kv-list {
+  display: flex;
+  flex-direction: column;
+  margin: 0;
+  padding: 0;
+}
+
+.h6-detail-kv-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rd-space-3);
+  padding: var(--rd-space-2) 0;
+  min-width: 0;
+}
+
+.h6-detail-kv-row:first-child {
+  padding-top: 0;
+}
+
+.h6-detail-kv-row:last-child {
+  padding-bottom: 0;
+}
+
+.h6-detail-kv-row + .h6-detail-kv-row {
+  border-top: 1px solid var(--rd-line);
+}
+
+.h6-detail-kv-row dt {
+  flex: none;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  white-space: nowrap;
+}
+
+.h6-detail-kv-row dd {
+  margin: 0;
+  min-width: 0;
+  color: var(--rd-text);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: var(--rd-weight-medium);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+
+.h6-detail-kv-row dd[data-weak] {
+  color: var(--rd-text-3);
+  font-weight: var(--rd-weight-regular);
+}
+
+.h6-detail-kv-time {
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-regular);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-detail-kv-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: var(--rd-space-1);
+}
+
+.h6-a2-link {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-medium);
+}
+
+.h6-a2-link > svg {
+  flex: none;
+}
+
+/* ── 生成进度块（GENERATING / FAILED） ── */
+.h6-progress-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-panel-inner);
+  padding: var(--rd-space-3) var(--rd-space-4);
+  min-width: 0;
+}
+
+.h6-progress-num-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--rd-space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-progress-big {
+  color: var(--rd-text);
+  font-size: var(--rd-text-title);
+  line-height: var(--rd-lh-title);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6-progress-total {
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+}
+
+.h6-progress-bar-wrap {
+  --rd-track-w: 100%;
+  min-width: 0;
+}
+
+.h6-progress-caption {
+  margin: 0;
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+/* ── 估值两列对照表（提交时 vs 批准时） ── */
+.h6-val-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.h6-val-wrap {
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-panel-inner);
+  overflow: hidden;
+  min-width: 0;
+}
+
+.h6-val-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-val-table thead th {
+  padding: var(--rd-space-2) var(--rd-space-3);
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-medium);
+  text-align: right;
+  border-bottom: 1px solid var(--rd-line);
+  white-space: nowrap;
+}
+
+.h6-val-table thead th:first-child {
+  text-align: left;
+}
+
+.h6-val-table tbody td {
+  padding: var(--rd-space-2) var(--rd-space-3);
+  color: var(--rd-text);
+  font-weight: var(--rd-weight-medium);
+  text-align: right;
+  border-bottom: 1px solid var(--rd-line);
+  white-space: nowrap;
+}
+
+.h6-val-table tbody td:first-child {
+  color: var(--rd-text-2);
+  font-weight: var(--rd-weight-regular);
+  text-align: left;
+  white-space: normal;
+}
+
+.h6-val-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.h6-val-table tbody tr[data-coverage="true"] td {
+  border-top: 1px solid var(--rd-line-strong);
+  color: var(--rd-text);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6-val-table tbody tr[data-coverage="true"] td:first-child {
+  white-space: nowrap;
+}
+
+.h6-val-table tbody td[data-changed="true"] {
+  background: var(--rd-amber-soft);
+  color: var(--rd-text);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6-val-table tbody td[data-unapproved="true"] {
+  color: var(--rd-text-3);
+  font-weight: var(--rd-weight-regular);
+  text-align: center;
+  vertical-align: middle;
+  border-left: 1px solid var(--rd-line);
+}
+
+.h6-val-sub {
+  display: block;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-regular);
+}
+
+/* ── 右栏：码状态 4 分段条 + 4 列计数图例 ── */
+.h6-dist-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.h6-dist-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--rd-space-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.h6-dist-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  min-width: 0;
+}
+
+.h6-dist-label {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  white-space: nowrap;
+}
+
+.h6-dist-value {
+  color: var(--rd-text);
+  font-size: var(--rd-text-section);
+  line-height: var(--rd-lh-section);
+  font-weight: var(--rd-weight-semibold);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-dist-cell[data-zero="true"] .h6-dist-value {
+  color: var(--rd-ink-zero);
+  font-weight: var(--rd-weight-medium);
+}
+
+/* ── 码表（1180px 右栏） ── */
+.h6-code-table-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.h6-code-table {
+  --rd-cell-pad-y: 7px;
+}
+
+.h6-code-table th {
+  white-space: nowrap;
+}
+
+.h6-code-table td {
+  vertical-align: middle;
+}
+
+.h6-code-table tbody tr[data-highlighted="true"] > td {
+  background: var(--rd-warn-bg);
+}
+
+.h6-code-serial {
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-text-2);
+  white-space: nowrap;
+}
+
+.h6-code-plain {
+  display: inline-block;
+  margin-left: calc(-1 * var(--rd-space-2));
+  padding: var(--rd-space-1) var(--rd-space-2);
+  border-radius: var(--rd-radius-tag);
+  background: var(--rd-amber-soft);
+  color: var(--rd-text);
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+}
+
+.h6-code-user {
+  font-family: var(--rd-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-code-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--rd-space-1);
+  white-space: nowrap;
+}
+
+.h6-code-more-gap {
+  display: inline-block;
+  width: var(--rd-control-h);
+  height: var(--rd-control-h);
+  flex: none;
+}
+
+.h6-code-pager .rd-pager {
+  margin-top: 0;
+  border-top: 1px solid var(--rd-line);
+  padding: var(--rd-space-3) 0 0;
+}
+
+/* ── 抽屉底部操作栏 ── */
+.h6-drawer-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2) var(--rd-space-3);
+  min-width: 0;
+}
+
+.h6-drawer-footer-left {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.h6-drawer-footer-note {
+  flex: 1 1 auto;
+  min-width: 0;
+  margin: 0;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.h6-drawer-footer-right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  margin-left: auto;
+  flex: none;
+}
+
+/* ── 未知结果「待确认」条内的技术信息折叠 ── */
+.h6-pending-tech {
+  margin-top: var(--rd-space-2);
+}
+
+.h6-pending-tech > summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  cursor: pointer;
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-medium);
+  list-style: none;
+}
+
+.h6-pending-tech > summary::-webkit-details-marker {
+  display: none;
+}
+
+.h6-pending-chevron {
+  flex: none;
+  color: var(--rd-text-3);
+  transition: transform 0.15s ease;
+}
+
+.h6-pending-tech[open] .h6-pending-chevron {
+  transform: rotate(90deg);
+}
+
+.h6-pending-tech-body {
+  display: grid;
+  gap: var(--rd-space-1);
+  margin-top: var(--rd-space-2);
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.h6-pending-mono {
+  font-family: var(--rd-font-mono);
+  overflow-wrap: anywhere;
+  color: var(--rd-text);
+}
+
+/* ── 确认框内专属排版（挂载于 OperationConfirmModal className="h6-confirm-modal"） ── */
+
+.h6-modal-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.h6-tnum {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 整批作废 2 格影响舱（Layer-2 无边色块，border: 0） */
+.h6-impact-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.h6-impact-tile {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-panel-inner);
+  padding: var(--rd-space-3) var(--rd-space-4);
+  min-width: 0;
+}
+
+.h6-impact-tile[data-tone="danger"] {
+  background: var(--rd-danger-bg);
+}
+
+.h6-impact-label {
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.h6-impact-tile[data-tone="danger"] .h6-impact-label {
+  color: var(--rd-danger);
+  font-weight: var(--rd-weight-medium);
+}
+
+.h6-impact-num-row {
+  display: flex;
+  align-items: baseline;
+  gap: var(--rd-space-1);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-impact-num {
+  color: var(--rd-text);
+  font-size: var(--rd-text-title);
+  line-height: var(--rd-lh-title);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6-impact-tile[data-tone="danger"] .h6-impact-num {
+  color: var(--rd-danger);
+}
+
+.h6-impact-unit {
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.h6-impact-sub {
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-impact-note {
+  margin: 0;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+/* 导出弹窗：分段单选列表 */
+.h6-export-group {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.h6-export-label {
+  display: inline-flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+  color: var(--rd-text);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: var(--rd-weight-medium);
+}
+
+.h6-export-label-hint {
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-regular);
+}
+
+.h6-export-hint {
+  margin: 0;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+}
+
+.h6-seg-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  max-height: 220px;
+  overflow-y: auto;
+  min-width: 0;
+}
+
+.h6-seg-option {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-3);
+  padding: var(--rd-space-2) var(--rd-space-3);
+  border: 1px solid var(--rd-line);
+  border-radius: var(--rd-radius-control);
+  background: var(--rd-surface);
+  color: var(--rd-text);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  cursor: pointer;
+}
+
+.h6-seg-option[data-selected="true"] {
+  border-color: var(--rd-line-strong);
+  background: var(--rd-selected);
+}
+
+.h6-seg-option input[type="radio"] {
+  flex: none;
+  margin: 0;
+}
+
+.h6-seg-name {
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-text);
+  white-space: nowrap;
+}
+
+.h6-seg-range {
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-seg-rows {
+  margin-left: auto;
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-medium);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.h6-locked-help {
+  margin: 0;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+/* 1280px 视口宽抽屉（calc(100vw - 216px) = 1064px）：略收紧左栏与间距，保证 0 横向溢出 */
+@media (max-width: 1420px) {
+  .h6-detail-wide-grid {
+    grid-template-columns: 332px minmax(0, 1fr);
+    gap: var(--rd-space-4);
+  }
+
+  .h6-val-table thead th,
+  .h6-val-table tbody td {
+    padding: var(--rd-space-2);
+  }
+
+  .h6-code-table {
+    --rd-cell-pad: 6px;
+    --rd-cell-pad-y: 7px;
+    font-size: var(--rd-text-aux);
+    line-height: var(--rd-lh-aux);
+  }
+
+  .h6-code-plain {
+    margin-left: calc(-1 * var(--rd-space-1));
+    padding: var(--rd-space-1);
+    font-size: var(--rd-text-axis);
+    line-height: var(--rd-lh-axis);
+  }
+}
+
+/* 1024px 及以下视口（宽抽屉可用宽 ≤ 964px，放不下 332px 左栏 + 码表双栏）：改为单栏上下排（PG-20） */
+@media (max-width: 1220px) {
+  .h6-detail-wide-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--rd-space-5);
+  }
+}
+
+@media (max-width: 960px) {
+  .h6-impact-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

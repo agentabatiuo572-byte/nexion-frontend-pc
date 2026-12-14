@@ -2,7 +2,8 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { useVerifiedRelease } from "../verified-release";
-import H6GiftCodes, { type H6ListHooks } from "./h6-gift-codes";
+import type { H6ListHooks } from "./h6-gift-codes";
+import { H6GiftCodesWorkspace } from "./h6-detail-controller";
 import {
   H6CreateBanner,
   H6_CREATE_PENDING_LOCK_REASON,
@@ -108,7 +109,7 @@ export function H6CreateHost({
 
   return (
     <>
-      <H6GiftCodes ctx={ctx} hooks={mergedHooks} />
+      <H6GiftCodesWorkspace ctx={ctx} externalHooks={mergedHooks} />
       <H6CreateDrawer
         open={createOpen}
         onClose={() => setCreateOpen(false)}
