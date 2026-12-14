@@ -203,7 +203,7 @@ export function h6ContentParts(batch?: A2H6Batch): string[] {
   const productLabel = batch.productName ?? batch.productNo;
   if (productLabel || batch.trialDays !== undefined) {
     const days = batch.trialDays !== undefined ? `${batch.trialDays.toLocaleString("en-US")} 天` : "—";
-    parts.push(`试用设备 ${productLabel ?? "—"} · ${days}`);
+    parts.push(`试用设备 ${productLabel ?? "—"} ${days}`);
   }
   return parts;
 }

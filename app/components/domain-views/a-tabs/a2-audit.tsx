@@ -60,6 +60,8 @@ import {
   TableMessage, Td, Th, Tr, useTabIds, type DiffRow, type JudgmentRow, type SegmentItem, type StateTone,
 } from "@/app/components/rd";
 import {
+  a2H6Status,
+  approveA2H6Operation,
   approveA2Operation,
   createA2CommandKey,
   exportA2Audit,
@@ -73,6 +75,7 @@ import {
   isA2OutcomeUncertainError,
   readF4QuotaApprovalConflict,
   rejectA2Operation,
+  resolveA2H6Approval,
   runA2RetentionNow,
   updateA2MechanismParam,
   withdrawA2Operation,
@@ -80,6 +83,7 @@ import {
   type A2AuditFilter,
   type A2AuditLogRow,
   type A2H6Batch,
+  type A2H6Decision,
   type A2OperationHistory,
   type A2OperationRow,
   type A2OperationType,
@@ -372,6 +376,7 @@ function F2LayerLimitNotice({ level, after }: { level: string; after: string }) 
 }
 
 function isCurrentOperator(w: A2OperationRow, username: string | undefined) {
+  if (isH6BatchTicket(w)) return w.mine;
   return w.mine || (!!username && username === w.operator);
 }
 const F4_COVERAGE_COPY = "批准时如果该周期未结算，先查兑付覆盖率。读不到或低于红线就不发钱，审批单留着待审批。";
@@ -1534,7 +1539,7 @@ function A2H6ApproveFacts({ ticket, batch, roleLabelText }: {
         ))}
         <div className="rd-fact" data-empty={coverageVal === undefined || coverageZero ? "" : undefined} style={rowStyle(false, true)}>
           <dt style={{ ...dtStyle, display: "inline-flex", alignItems: "center", gap: "var(--rd-space-1)", color: "var(--rd-text-2)", fontWeight: "var(--rd-weight-semibold)" }}>
-            <span><AutoGloss>计入兑付覆盖率（提交时）</AutoGloss></span>
+            <span><AutoGloss>计入兑付覆盖率（提交时，批准时重算）</AutoGloss></span>
             {hasExcludedRewards && <Explain label="计入兑付覆盖率的说明" content="UVT 和转盘票分项列出，不计入兑付覆盖率。" />}
           </dt>
           <dd style={{ ...ddNumStyle, fontWeight: "var(--rd-weight-semibold)" }}>
@@ -1564,6 +1569,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const { toast, openActionConfirm } = ctx;
   const oldPayoutTickets = useRef(new Set<string>());
   const refusedPayoutReasons = useRef(new Map<string, string>());
+  const h6ApprovalReasons = useRef(new Map<string, string>());
   const e1CoverageRefusalReasons = useRef(new Map<string, string>());
   const [, redrawApprovalBlocks] = useState(0);
   useEffect(() => {
@@ -1594,8 +1600,10 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     authorities: session?.authorities ?? [],
   } as AuthPrincipal;
   const canApprove = canApprovePending(principal);
-  const canDecide = (ticket: TicketIdentity, kind: "approve" | "reject") => {
+  const canDecide = (ticket: A2OperationRow, kind: "approve" | "reject") => {
     const qualified = kind === "approve" ? ticket.canApprove : ticket.canReject;
+    if (isH6BatchTicket(ticket)) return canApprove && qualified === true && session?.role === "superadmin"
+      && !ticket.mine && ticket.giftCodeBatch?.makerId !== session.adminId && ticket.status === "pending";
     return canApprove && qualified === true && (!isSponsorTicket(ticket) || session?.role === "superadmin");
   };
   const canExport = canAccessA2Export(principal.authorities);
@@ -1631,7 +1639,10 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const canPropose = principal.authorities.includes("platform_a2_proposal_create");
   const canMakeV8 = canWrite && ["network_f1_read", "network_f1_promote_user"].every((code) => principal.authorities.includes(code));
   /** V8 晋升单按发起它要的权限撤回（B88-BE-03），其余单要通用发起权限。 */
-  const canWithdraw = (w: A2OperationRow) => isV8PromotionTicket(w) ? canMakeV8 : canPropose;
+  const canWithdraw = (w: A2OperationRow) => isH6BatchTicket(w)
+    ? canPropose && w.mine && w.status === "pending" && (session?.role === "growth" || session?.role === "superadmin")
+      && (w.giftCodeBatch?.makerId === undefined || w.giftCodeBatch.makerId === session.adminId)
+    : isV8PromotionTicket(w) ? canMakeV8 : canPropose;
   const isMine = (w: A2OperationRow) => isCurrentOperator(w, session?.username);
   const zone = businessZone().label;
 
@@ -1639,7 +1650,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const [ready, setReady] = useState(false);
   const [tab, setTab] = useState<A2Tab>("pending");
   // 决定被拒的提示：记录已解除，原因只在这里；留在页签上方直到点「知道了」或切页签，不盖页头和统计。
-  const [refusals, setRefusals] = useState<string[]>([]);
+  type PendingH6Notice = { proposalId: string; batchId: string; text: string };
+  const [notices, setRefusals] = useState<(string | PendingH6Notice)[]>([]);
+  const refusals = notices.map(item => typeof item === "string" ? item : item.text);
   const [view, setView] = useState<RecordView>("logs");
   const [qType, setQType] = useState<QType>("all");
   const [qOperator, setQOperator] = useState<QOperator>("all");
@@ -1649,6 +1662,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const [appliedFilter, setAppliedFilter] = useState<A2AuditFilter>({});
   const [enteredFilter, setEnteredFilter] = useState<A2AuditFilter | null>(null);
   const [linkedTicketId, setLinkedTicketId] = useState("");
+  const [linkedH6Object, setLinkedH6Object] = useState<string | null>(null);
   const [linkedPendingObject, setLinkedPendingObject] = useState("");
   const [linkedTicketMiss, setLinkedTicketMiss] = useState<{ ticketId: string; object: string } | null>(null);
   const [rangeError, setRangeError] = useState("");
@@ -1716,6 +1730,14 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       const next = await fetchA2Overview({});
       if (seq === mainSeq.current) {
         setMain(next);
+        // 总览包含已处理的票。缺快照、单批不符或复检结果矛盾时保留待审提示。
+        setRefusals(current => current.filter(item => typeof item === "string" || !next.operationQueue.some(row => {
+          const batch = row.giftCodeBatch;
+          if (!isH6BatchTicket(row) || row.id !== item.proposalId || row.obj !== item.batchId || !batch) return false;
+          if (row.status === "approved") return batch.checkResult === "APPROVED";
+          if (row.status === "rejected") return !batch.checkResult || !!h6AutoRejectReason(batch.checkResult);
+          return row.status === "withdrawn" && !batch.checkResult;
+        })));
         mainRef.current = next;
         setMainError("");
         setReadAt(Date.now());
@@ -1792,13 +1814,17 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const route = readRoute(window.location.search);
     const id = new URLSearchParams(window.location.search).get("ticket")?.trim();
     const sponsorLink = route.filter.domain === "C" && (id || route.tab === "pending" && route.filter.object);
-    const pendingLink = sponsorLink && route.tab === "pending";
+    const h6Link = id && (route.filter.domain === "H" || !route.filter.domain && route.returnTo.startsWith("/growth/gift-codes"));
+    const pendingLink = h6Link || sponsorLink && route.tab === "pending";
     const recordFilter = pendingLink ? {} : route.filter;
-    if (sponsorLink) {
+    if (h6Link) {
+      setLinkedTicketId(id);
+      setLinkedH6Object(route.filter.object ?? "");
+    } else if (sponsorLink) {
       if (id) setLinkedTicketId(id);
       if (pendingLink) setLinkedPendingObject(route.filter.object ?? "");
     }
-    setTab(route.tab);
+    setTab(h6Link ? "pending" : route.tab);
     setView(route.view);
     setQType(route.type);
     setQOperator(route.role);
@@ -1808,7 +1834,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     setEnteredFilter(pendingLink ? null : route.entered);
     setLogPage(route.page);
     setLogPageSize(route.pageSize);
-    setReturnTo(route.returnTo);
+    setReturnTo(route.returnTo.startsWith("/growth/gift-codes") && !reach(route.returnTo, "growth_h6_gift_read") ? "" : route.returnTo);
     setReady(true);
     syncPending();
     void loadMain().catch(() => undefined);
@@ -2010,7 +2036,28 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       setQPage(1);
       setTab("pending");
     };
-    if (tab === "pending" && !mainLoading && main) {
+    if (linkedH6Object !== null) {
+      if (mainLoading || !main) return;
+      // 总览含全部可见审批单，只有这里有发起理由、本人标记和当前决定权限。
+      const matches = (w: A2OperationRow) => w.id === linkedTicketId && isH6BatchTicket(w)
+        && (!linkedH6Object || w.obj === linkedH6Object);
+      const index = pendingQueue.findIndex(matches);
+      const historyIndex = main.operationHistory.findIndex(h => h.id === linkedTicketId && isH6BatchTicket(h)
+        && main.operationQueue.some(w => matches(w) && w.status === h.st));
+      if (index >= 0) {
+        setQType("all");
+        setQOperator("all");
+        setQPage(Math.floor(index / qPageSize) + 1);
+        setTicketId(linkedTicketId);
+      } else if (historyIndex >= 0) {
+        setTab("records");
+        setView("history");
+        setHistPage(Math.floor(historyIndex / histPageSize) + 1);
+        setHistoryId(linkedTicketId);
+      } else fallback("");
+      setLinkedH6Object(null);
+      setLinkedTicketId("");
+    } else if (tab === "pending" && !mainLoading && main) {
       const found = pendingQueue.find(item => item.id === linkedTicketId && isSponsorTicket(item));
       if (found) setTicketId(found.id);
       else fallback(linkedPendingObject);
@@ -2028,7 +2075,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       }
       setLinkedTicketId("");
     }
-  }, [ready, linkedTicketId, linkedPendingObject, tab, mainLoading, main, pendingQueue, recordsLoading, records, historyRows, appliedFilter.object]);
+  }, [ready, linkedTicketId, linkedH6Object, linkedPendingObject, tab, mainLoading, main, pendingQueue, qPageSize, histPageSize, recordsLoading, records, historyRows, appliedFilter.object]);
   // 关抽屉时内容还要跟着滑出去。
   const ticketShown = useRef<A2OperationRow | null>(null);
   if (ticket) ticketShown.current = ticket;
@@ -2038,7 +2085,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   if (history) historyShown.current = history;
 
   const closeDrawers = () => { setTicketId(null); setLogId(null); setHistoryId(null); setConfirmListOpen(false); };
-  const clearLinkedTicket = () => { setLinkedPendingObject(""); setLinkedTicketId(""); setLinkedTicketMiss(null); };
+  const clearLinkedTicket = () => { setLinkedPendingObject(""); setLinkedH6Object(null); setLinkedTicketId(""); setLinkedTicketMiss(null); };
   const chooseTab = (next: A2Tab) => { closeDrawers(); setRefusals([]); clearLinkedTicket(); setTab(next); };
   const clearQueueFilters = () => { clearLinkedTicket(); setQType("all"); setQOperator("all"); setQPage(1); };
 
@@ -2115,7 +2162,9 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
         result = await send(key);
       } catch (cause) {
         if (!isCurrent()) return "unknown";
-        const unknown = isA2OutcomeUncertainError(cause);
+        // H6 驳回、撤回的成功包也可能在解析审批单时失败，不能因此丢掉原键。
+        const unknown = isA2OutcomeUncertainError(cause)
+          || isH6BatchTicket(extra) && (!isRecord(cause) || typeof cause.status !== "number");
         const retentionRefused = extra.kind === "retention" && isExplicitRejection(cause)
           && ["RETENTION_PARAMETERS_STALE", "RETENTION_EXPECTED_MONTHS_REQUIRED"].includes((cause as { backendMessage?: string }).backendMessage ?? "");
         if (!unknown && (!retained || retentionRefused)) a2Commands.forget(scope, key);
@@ -2151,7 +2200,36 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     overview.operationQueue.find(item => item.id === id && item.status === status && isSponsorTicket(item))?.sponsorChangeSnapshot
       ?? overview.operationHistory.find(item => item.id === id && item.st === status && isSponsorTicket(item))?.sponsorChangeSnapshot;
 
-  const runDecision = async (kind: A2DecisionKind, w: DecisionTicket, reason: string, by = operator, refreshFailure?: RefreshDecisionFailure) => {
+  // 人工驳回和撤回没有复检码，不能把同一张单的自动驳回认成人工决定。
+  const confirmH6Manual = async (kind: "reject" | "withdraw", id: string, batchId: string) => {
+    const [latest] = await refreshAfterWrite();
+    const confirmed = !!latest?.operationQueue.some(row => row.id === id && isH6BatchTicket(row) && row.obj === batchId
+      && row.status === DECISION_STATUS[kind] && row.giftCodeBatch && !row.giftCodeBatch.checkResult);
+    if (confirmed) h6ApprovalReasons.current.delete(`${session?.adminId}:${id}`);
+    return confirmed;
+  };
+
+  const showH6Approval = (decision: Exclude<A2H6Decision, { kind: "UNKNOWN" }>, reason: string, pendingTarget: "dialog" | "page") => {
+    const { batch } = decision;
+    const result = h6BatchOutcome(batch, a2H6Status(batch));
+    const prefix = `${batch.proposalId}：`;
+    const text = `${prefix}${result.label}${result.sub ? ` · ${result.sub}` : ""}`;
+    const blocked = decision.kind !== "APPROVED_GENERATING";
+    const pending = decision.kind === "STILL_PENDING_COVERAGE_UNREADABLE";
+    const key = `${session?.adminId}:${batch.proposalId}`;
+    if (pending) h6ApprovalReasons.current.set(key, reason);
+    else h6ApprovalReasons.current.delete(key);
+    setRefusals(current => {
+      const others = current.filter(item => typeof item === "string" ? !item.startsWith(prefix)
+        : item.proposalId !== batch.proposalId || item.batchId !== batch.batchId);
+      if (pending) return pendingTarget === "dialog" ? others : [...others, { proposalId: batch.proposalId, batchId: batch.batchId, text }];
+      return blocked ? [...others, text] : others;
+    });
+    if (!blocked) toast(text, result.tone === "done" || result.tone === "danger" ? "info" : "success");
+    return pending ? text : undefined;
+  };
+
+  const runDecision = async (kind: A2DecisionKind, w: DecisionTicket, reason: string, by = operator, refreshFailure?: RefreshDecisionFailure, pendingTarget: "dialog" | "page" = "page") => {
     if (kind === "approve") {
       const quotaConflict = quotaApprovalConflicts.get(w.id);
       if (quotaConflict) throw new ConfirmReadConflict(undefined, quotaConflict, true);
@@ -2160,6 +2238,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     let businessResult: F4ApprovalBusinessResult | undefined;
     let receiptBusinessResult: F4ApprovalBusinessResult | undefined;
     let sponsorStale: string | undefined;
+    let h6PendingMessage: string | undefined;
     const createApproval = kind === "approve" && w.operationCode === "e1_sku_create";
     const sponsorApproval = kind === "approve" && isSponsorTicket(w);
     const outcome = await sendCommand(
@@ -2170,6 +2249,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     async (key) => {
       if (kind === "reject") return rejectA2Operation(w.id, reason, key);
       if (kind === "withdraw") return withdrawA2Operation(w.id, reason, by, key);
+      if (isH6BatchTicket(w)) return approveA2H6Operation({ proposalId: w.id, batchId: w.obj }, reason, key);
       try { return await approveA2Operation(w.id, reason, key, w.operationCode, w.createRequestId); }
       catch (cause) {
         if (sponsorApproval && backendCode(cause) === "SPONSOR_CHANGE_STALE") return null;
@@ -2183,6 +2263,16 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       }
     },
     async (receipt) => {
+      if (receipt && "kind" in receipt) {
+        if (receipt.kind !== "UNKNOWN") h6PendingMessage = showH6Approval(receipt, reason, pendingTarget);
+        await refreshAfterWrite();
+        return receipt.kind !== "UNKNOWN";
+      }
+      if (isH6BatchTicket(w)) {
+        return kind !== "approve" && !!receipt && isH6BatchTicket(receipt) && receipt.id === w.id
+          && receipt.obj === w.obj && receipt.status === DECISION_STATUS[kind] && !receipt.giftCodeBatch?.checkResult
+          && confirmH6Manual(kind, w.id, w.obj);
+      }
       if (sponsorApproval && (!receipt || receipt.id === w.id && receipt.status === "rejected")) {
         const latest = await loadMain();
         void loadFiltered(appliedRef.current);
@@ -2214,7 +2304,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       const retained = a2Commands.list().find(row => row.fingerprint === `approve|${w.id}`);
       if (retained) notePending(retained, `${E1_CREATE_NUMBER_UNREAD}，请查询原操作。`, "unconfirmed");
     }
-    return { outcome, businessResult, receiptBusinessResult, sponsorStale };
+    return { outcome, businessResult, receiptBusinessResult, sponsorStale, h6PendingMessage };
   };
 
   const runParam = (key: "ttl" | "retention" | "schema", value: string, reason: string, by = operator) => sendCommand(
@@ -2309,12 +2399,32 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     const hasOriginal = () => owner !== undefined && isPendingCommandOwnedBy(record, owner)
       && record.fingerprint === `${kind}|${record.target}` && a2Commands.isDurablyStored(record.fingerprint, record.commandKey);
     if (owner === undefined || !hasOriginal()) return;
-    // 待接线：H6 批次单（operationCode === H6_BATCH_OPERATION）的待确认查回由后续接线项接入 resolveA2H6Approval，不走通用 SUCCEEDED 分支。
     const receipt = await fetchDirectCommandReceiptDetails("A2_COMMAND", record.commandKey, owner)
       .catch((error: unknown) => ({ state: "READ_FAILED" as const, error }));
     if (!hasOriginal()) return;
     if (receipt.state === "READ_FAILED") {
       notePending(record, displayAdminReadError(receipt.error), "readFailed");
+      return receipt;
+    }
+    // 查到原命令才核对业务结果。处理中、查无和普通拒绝仍遵守 A2 原命令规则。
+    if (isH6BatchTicket(record) && (receipt.state === "SUCCEEDED"
+      || kind === "approve" && receipt.state === "REJECTED" && h6CheckReasonText(receipt.businessMessage))) {
+      const batchId = record.obj ?? "";
+      const decision = kind === "approve"
+        ? await resolveA2H6Approval({ proposalId: record.target, batchId }, receipt) : undefined;
+      const manualConfirmed = kind === "approve" || await confirmH6Manual(kind, record.target, batchId);
+      if (!hasOriginal()) return;
+      if (!manualConfirmed || decision?.kind === "UNKNOWN") {
+        notePending(record, DECISION_CHECK.unconfirmed.text!(DECISION_VERB[kind], false), "unconfirmed");
+        return;
+      }
+      a2Commands.forget(record.fingerprint, record.commandKey);
+      syncPending();
+      clearDecisionPendingNote(record);
+      if (decision) {
+        showH6Approval(decision, record.reason, "page");
+        await refreshAfterWrite();
+      } else toast(DECISION_DONE(DECISION_VERB[kind], record.target), "success");
       return receipt;
     }
     if (receipt.state === "SUCCEEDED" && kind === "approve" && record.operationCode === "e1_sku_create") {
@@ -2369,6 +2479,11 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   /** 重试也是写操作，按这个账号现在的权限判断，和原入口一样（OP-124）。读回核对不受影响。 */
   const canOfferRetry = (record: A2PendingCommand) => {
     if (!isPendingCommandOwnedBy(record)) return false;
+    if (isH6BatchTicket(record) && isDecisionKind(record.kind)) {
+      const queued = recordTicket(record);
+      return !mainLoading && !!queued && isH6BatchTicket(queued) && queued.obj === record.obj
+        && (record.kind === "withdraw" ? canWithdraw(queued) : canDecide(queued, record.kind));
+    }
     if (isRetiredExportApproval(record.operationCode)
       || main?.operationQueue.some(w => w.id === record.target && isRetiredExportApproval(w.operationCode))) return false;
     if (isSponsorTicket(record) && session?.role !== "superadmin") return false;
@@ -2449,7 +2564,6 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     }
     setRetryRejected((current) => current.filter((key) => key !== record.commandKey));
     try {
-      // 待接线：H6 批次单的按原操作重试由后续接线项接入 approveA2H6Operation 并区分三路业务结果。
       const queued = recordTicket(record);
       const ticketLike = { id: record.target, action: record.action ?? queued?.action ?? record.target, obj: record.obj ?? queued?.obj ?? "",
         createRequestId: record.createRequestId ?? queued?.createRequestId,
@@ -2465,6 +2579,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       // 导出和清理自己会提示「已下载」「清理完成」，不再多弹一条。
       if (outcome === "ok") {
         if (isDecisionKind(record.kind)) clearDecisionPendingNote(record);
+        if (record.kind === "approve" && isH6BatchTicket(ticketLike)) return;
         // 披露发布批准只封存这一版，不说「已生效」（和 approvalTiming 同一单类判断）。
         const sealed = record.kind === "approve" && (record.operationCode === "i5_disclosure_publish" || record.operationCode === "i4_disclosure_publish");
         const fund = record.kind === "approve" ? fundTicket(ticketLike) : undefined;
@@ -2978,33 +3093,48 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
       requiresH5ApprovalCoverage,
       blockedReason: oldPayoutBlock ?? (fund?.waitsForLatestRead ? undefined : coverageBlock),
       buttonDisabledReason: fund?.waitsForLatestRead && !oldPayoutBlock ? latestReadBlock : undefined,
-      initialReason: f4Payout ? refusedPayoutReasons.current.get(draftKey) : e1Create ? e1CoverageRefusalReasons.current.get(draftKey) : undefined,
+      initialReason: isH6BatchTicket(w) ? h6ApprovalReasons.current.get(draftKey)
+        : f4Payout ? refusedPayoutReasons.current.get(draftKey) : e1Create ? e1CoverageRefusalReasons.current.get(draftKey) : undefined,
       reasonMin,
       reasonMax: 200,
       confirmLabel: "确认批准",
       // 直接动钱的确认用红（决定 50）。
       confirmTone: (w.amplifies || isRefund) && !e1CreateUnlisted && !rangeTicket ? "danger" : "primary",
       run: async (reason) => {
-        // 待接线：礼品码批次批准由后续接线项接入 approveA2H6Operation / resolveA2H6Approval，处理已批准生成中、自动驳回、读不出仍待审与结果未知查回。
-        if (isH6BatchTicket(w)) throw new Error("礼品码批次批准逻辑待接线");
         if (f4Payout) refusedPayoutReasons.current.delete(draftKey);
         if (oldPayoutTickets.current.has(w.id)) throw new Error(F4_PAYOUT_REVIEW_REQUIRED);
         const block = w.operationCode === D5_APPROVAL_OP ? d5Trc20ApprovalBlock(w.before, w.after) : undefined;
         if (block) throw new Error(d5Trc20Reason(block, false));
         let e1CoverageRefused = false;
         try {
-          const { outcome, businessResult, sponsorStale } = await runDecision("approve", w, reason, operator, e1Create ? cause => {
+          const { outcome, businessResult, sponsorStale, h6PendingMessage } = await runDecision("approve", w, reason, operator, e1Create ? cause => {
             if (backendCode(cause) !== "COVERAGE_BELOW_REDLINE" || !(cause instanceof Error
               && "apiCode" in cause && cause.apiCode === 409 && "status" in cause && cause.status === 409)) return;
             e1CoverageRefused = true;
             e1CoverageRefusalReasons.current.set(draftKey, reason);
             return refreshE1ApprovalCoverage(w, request);
-          } : undefined);
+          } : undefined, "dialog");
           if (outcome === "ok") {
+            // 原命令已经明确未执行并解除，交给确认框显示原因、保留输入。
+            if (h6PendingMessage) {
+              // 按号读不含批准资格，留框再批须以重读的总览为准。
+              const latest = mainRef.current?.operationQueue.find(row => row.id === w.id && isH6BatchTicket(row) && row.obj === w.obj);
+              if (!latest || latest.rawStatus !== "pending" || !latest.giftCodeBatch || !canDecide(latest, "approve")) {
+                // 读到终态以终态为准；否则先说本次已确认没执行的结果，再说为什么不能再批。
+                const block = latest && latest.status !== "pending" && Object.hasOwn(HIST_LABEL, latest.status)
+                  ? `这张审批单当前为「${HIST_LABEL[latest.status]}」。关闭确认框后查看最新状态。`
+                  : `${h6PendingMessage}。${latest?.rawStatus === "pending" && latest.giftCodeBatch
+                    ? latest.approveDeniedMessage ?? NO_DECIDE
+                    : "这张审批单的最新状态未确认。关闭确认框并刷新审批列表后再核对。"}`;
+                blockAfterWrite(block);
+                return false;
+              }
+              throw new Error(h6PendingMessage);
+            }
             if (e1Create) e1CoverageRefusalReasons.current.delete(draftKey);
             if (sponsorStale) setRefusals(current => [...current, sponsorStale]);
             else if (businessResult) toast(`${w.id} 已批准，${f4ApprovalResultText(businessResult)}`, businessResult.status === "NOT_EXECUTED" ? "info" : "success");
-            else decisionToast("approve", w.id);
+            else if (!isH6BatchTicket(w)) decisionToast("approve", w.id);
             setTicketId(null);
           }
         } catch (cause) {
@@ -3114,8 +3244,6 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     reasonMax: 200,
     confirmLabel: "确认驳回",
     run: async (reason) => {
-      // 待接线：礼品码批次驳回由后续接线项接入并处理待确认读回。
-      if (isH6BatchTicket(w)) throw new Error("礼品码批次驳回逻辑待接线");
       try {
         const { outcome } = await runDecision("reject", w, reason);
         if (outcome === "ok") { decisionToast("reject", w.id); setTicketId(null); }
@@ -3149,8 +3277,6 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
     reasonMax: 200,
     confirmLabel: "确认撤回",
     run: async (reason) => {
-      // 待接线：礼品码批次撤回由后续接线项接入并处理待确认读回。
-      if (isH6BatchTicket(w)) throw new Error("礼品码批次撤回逻辑待接线");
       try {
         const { outcome } = await runDecision("withdraw", w, reason);
         if (outcome === "ok") { decisionToast("withdraw", w.id); setTicketId(null); }
@@ -3989,10 +4115,7 @@ export function A2Audit({ ctx, coverage, h5CoverageBlock, refreshCoverage }: {
   const historyH6Ticket = historyH6 ? records?.operationQueue.find(w => w.id === historyH6.id && isH6BatchTicket(w)) : undefined;
   const historyH6Batch = historyH6 ? (historyH6.giftCodeBatch ?? historyH6Ticket?.giftCodeBatch) : undefined;
   const historyH6Outcome = historyH6 ? h6BatchOutcome(historyH6Batch, historyH6.st) : undefined;
-  const historyH6AutoRejected = Boolean(historyH6 && historyH6.st === "rejected" && (
-    h6AutoRejectReason(historyH6Batch?.checkResult)
-    || /复核失败[:：]\s*GIFT_CODE_[A-Z_]+/.test(shownHistory?.note ?? "")
-  ));
+  const historyH6AutoRejected = historyH6?.st === "rejected" && !!h6AutoRejectReason(historyH6Batch?.checkResult);
   const historyH6AutoRejectReason = historyH6AutoRejected && shownHistory
     ? shownHistory.note
       .replace(/^原因[:：]\s*/, "")
