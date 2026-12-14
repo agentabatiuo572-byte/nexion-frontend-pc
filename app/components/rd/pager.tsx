@@ -173,10 +173,6 @@ export function Pager({
                 if (jumpLocked) return;
                 const next = event.target.value;
                 setJumpDraft(next);
-                if (next.trim().length === 0) {
-                  setJumpTouched(false);
-                  setJumpAttempted(false);
-                }
               }}
               onBlur={() => {
                 if (!jumpLocked && jumpDraft.trim().length > 0) setJumpTouched(true);
