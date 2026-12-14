@@ -1,3 +1,4 @@
+import { formatFixedAmount } from "@/app/components/domain-views/d-tabs/d-amount";
 import { H6_BATCH_OPERATION, type A2H6Batch, type A2OperationRow, type A2RoleGrantsReview } from "./a2-client";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 import { nexGridBrandText } from "./brand-copy";
@@ -1195,11 +1196,11 @@ function queueChange(ticket: A2OperationRow): (QueueChange & { preserveText?: bo
     if (!h6) return { main: "批次快照未加载", sub: SEE_APPROVAL_DETAIL, preserveText: true };
     const total = h6TotalText(h6);
     const content = h6ContentSummary(h6);
-    const cov = h6CoverageIncrementText(h6.submittedValue);
+    const cov = formatFixedAmount(h6.submittedValue?.coverageIncrementUsdt, { decimals: 2 });
     return {
       main: `${total} · ${content}`,
-      sub: `计入覆盖率 ${cov}`,
-      title: `张数：${total}\n每张内容：${content}\n计入兑付覆盖率（提交时）：${cov}`,
+      sub: `计入覆盖率 ${cov.empty ? "—" : `${cov.display} USDT`}`,
+      title: `张数：${total}\n每张内容：${content}\n计入兑付覆盖率（提交时）：${h6CoverageIncrementText(h6.submittedValue)}`,
       preserveText: true,
     };
   }
