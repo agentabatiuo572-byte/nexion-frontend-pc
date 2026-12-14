@@ -310,7 +310,7 @@
   text-align: left;
 }
 
-.h6-val-table thead th:last-child {
+.h6-val-table thead th:nth-child(3) {
   padding-left: var(--rd-space-2);
   padding-right: var(--rd-space-3);
   border-top-right-radius: var(--rd-r-tile);
@@ -335,7 +335,8 @@
   white-space: nowrap;
 }
 
-.h6-val-table tbody td:last-child {
+.h6-val-table tbody td:nth-child(3),
+.h6-val-table tbody td[data-unapproved="true"] {
   padding-left: var(--rd-space-2);
   padding-right: var(--rd-space-3);
 }
@@ -348,7 +349,7 @@
   border-bottom-left-radius: var(--rd-r-tile);
 }
 
-.h6-val-table tbody tr:last-child td:last-child {
+.h6-val-table tbody tr:last-child td:nth-child(3) {
   border-bottom-right-radius: var(--rd-r-tile);
 }
 
@@ -390,6 +391,13 @@
 .h6-val-num,
 .h6-val-unit {
   white-space: nowrap;
+}
+
+.h6-val-unit {
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-medium);
 }
 
 .h6-val-label {
@@ -818,8 +826,9 @@
     padding-right: var(--rd-space-2);
   }
 
-  .h6-val-table thead th:last-child,
-  .h6-val-table tbody td:last-child {
+  .h6-val-table thead th:nth-child(3),
+  .h6-val-table tbody td:nth-child(3),
+  .h6-val-table tbody td[data-unapproved="true"] {
     padding-left: var(--rd-space-2);
     padding-right: var(--rd-space-2);
   }
