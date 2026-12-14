@@ -519,6 +519,8 @@
 .mdom .msg-handler .av { box-shadow: 0 0 0 1px var(--border); }
 /* 送达回执(坐席消息底部「已读 / 未读」)+ 用户「正在输入」三点气泡 */
 .mdom .msg-receipt { margin-top: 3px; font-size: 10.5px; color: var(--ink-4); align-self: flex-end; }
+/* 强提醒：和专属会话气泡下的标签同一形态（带底、不和回执读成一句） */
+.mdom .msg-strong { display: inline-flex; align-items: center; gap: 4px; padding: 0 6px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); border-radius: var(--rd-radius-tag); background: var(--rd-control); color: var(--rd-text-2); white-space: nowrap; }
 .mdom .msg-typing { padding: 11px 14px; display: inline-flex; }
 .mdom .msg-typing-dots { display: inline-flex; gap: 4px; }
 .mdom .msg-typing-dots span { width: 6px; height: 6px; border-radius: 999px; background: var(--ink-3); animation: m-typing-blink 1.2s ease-in-out infinite; }
