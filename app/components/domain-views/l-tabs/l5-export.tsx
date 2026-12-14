@@ -16,7 +16,7 @@ import {
   ScrollText, ShieldCheck, ShieldQuestion,
 } from "lucide-react";
 import {
-  BlockState, Button, Cell, Conclusion, Explain, Fact, Facts, Fold, ListBand, Notice, PageHeader, PageTabs, Panel,
+  BlockState, Button, Cell, Conclusion, Explain, Fact, Facts, Fold, ListBand, Notice, PageHeader, PageTabs, Pager, Panel,
   Segments, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
@@ -1197,14 +1197,9 @@ export function L5Export({ ctx, title, summary }: { ctx: LCtx; title: ReactNode;
             </Table>
           </>
         )}
-        {taskPage && (
-          <div className="rd-pager" data-list-pager="" data-list-label="导出任务管理">
-            <span className="rd-pager-range">第 {taskPageNum} / {taskPages} 页 · 共 {taskTotal} 条</span>
-            <div className="rd-pager-tools">
-              <Button size="sm" aria-label="导出任务 上一页" disabled={!taskPage || taskPageNum <= 1 || taskLoading} onClick={() => setTaskPageNum((p) => Math.max(1, p - 1))}>上一页</Button>
-              <Button size="sm" aria-label="导出任务 下一页" disabled={!taskPage || taskPageNum >= taskPages || taskLoading} onClick={() => setTaskPageNum((p) => Math.min(taskPages, p + 1))}>下一页</Button>
-            </div>
-          </div>
+        {taskPage && !taskError && (
+          <Pager label="导出任务" total={taskTotal} page={taskPageNum} pageSize={taskPageSize} sizes={taskSize.sizes} loading={taskLoading}
+            onPage={setTaskPageNum} onPageSize={taskSize.onPageSize} />
         )}
       </Panel>
     </div>

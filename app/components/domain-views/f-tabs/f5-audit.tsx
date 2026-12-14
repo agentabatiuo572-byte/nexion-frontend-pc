@@ -982,11 +982,17 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
                     })}
             </tbody>
           </Table>
-        {data && recordsMatch && (f5NextQuery || events.length > rewardSize.pageSize) && (
-          <div className="f5-batch-nav">
+        {data && recordsMatch && events.length > 0 && (
+          <div className="rd-pager f5-batch-nav">
             <span>{f5AppendError ?? `已加载 ${events.length} 笔，按新到旧`}</span>
-            {events.length > rewardSize.pageSize && <Button size="sm" disabled={loading} icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setSelected([]); load(applied); }}>回到第一批</Button>}
-            {f5NextQuery && <Button size="sm" disabled={loading} onClick={() => void ctx.refreshF5(f5NextQuery)}>{f5AppendError ? "重试" : "加载更多"}</Button>}
+            <div className="rd-pager-tools">
+              <span className="rd-pager-size">
+                <Select aria-label="奖励记录每页条数" value={String(rewardSize.pageSize)} disabled={loading} onChange={value => rewardSize.onPageSize(Number(value))}
+                  options={rewardSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+              </span>
+              {events.length > rewardSize.pageSize && <Button size="sm" disabled={loading} icon={<RotateCcw size={14} aria-hidden />} onClick={() => { setSelected([]); load(applied); }}>回到第一批</Button>}
+              {f5NextQuery && <Button size="sm" disabled={loading} onClick={() => void ctx.refreshF5(f5NextQuery)}>{f5AppendError ? "重试" : "加载更多"}</Button>}
+            </div>
           </div>
         )}
       </Panel>

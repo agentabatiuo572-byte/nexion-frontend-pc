@@ -16,7 +16,7 @@ import {
 } from "lucide-react";
 import {
   BarList, BlockState, Button, Cell, ChartReadout, ColumnChart, Conclusion, DiffField, Explain, Fact, Facts, Field, FilterBar, Fold, ListBand, ListTime, Modal,
-  Notice, NumberInput, PageHeader, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type ListBandItem,
+  Notice, NumberInput, PageHeader, Pager, Panel, Segments, StatusTag, Table, TableMessage, Td, Textarea, Th, Tr, type ListBandItem,
 } from "@/app/components/rd";
 import type { JCtx } from "./types";
 import { isConfirmedNonExecution, rebaseTerminalDraft, useTerminalDrafts, type TerminalDraft } from "@/lib/admin/use-terminal-drafts";
@@ -835,14 +835,9 @@ function J3Board({ data, ctx, accountLoading, setAccountLoading, accountsRef, ca
               ))}
           </tbody>
         </Table>
-        {TAMPER_ACCTS.length > 0 && (
-          <div className="rd-pager j3-pager">
-            <span className="rd-pager-range">第 {accountPager.page} / {accountPager.pages} 页 · 共 {num(accountPager.total)} 个账户</span>
-            <div className="rd-pager-tools">
-              <Button size="sm" aria-label="告警账户 上一页" disabled={accountLoading || !accountPager.hasPrev} onClick={() => loadAccountPage(accountPager.page - 1)}>上一页</Button>
-              <Button size="sm" aria-label="告警账户 下一页" disabled={accountLoading || !accountPager.hasNext} onClick={() => loadAccountPage(accountPager.page + 1)}>下一页</Button>
-            </div>
-          </div>
+        {TAMPER_ACCTS.length > 0 && accountPager.total !== null && (
+          <Pager label="告警账户" total={accountPager.total} page={accountPager.page} pageSize={accountPager.pageSize} sizes={[5, 20, 50]} loading={accountLoading}
+            onPage={(next) => loadAccountPage(next)} onPageSize={(size) => loadAccountPage(1, size)} />
         )}
       </Panel>
     </div>

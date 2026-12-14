@@ -11,7 +11,7 @@ import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useMemo, useRe
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { useSearchParams } from "next/navigation";
 import { Bell, BellOff, BellRing, Check as CheckIcon, Clock3, Copy, Image as ImageIcon, Lock, Megaphone, Plus, Search, SendHorizontal, Square, TimerOff } from "lucide-react";
-import { ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Check, Checkbox, Conclusion, Explain, Fact, Facts, Field, Fold, IconButton, Input, Modal as RdModal, MoreMenu, Notice, PageHeader, Pager, Panel, RecordList, Segments, Select, StatusTag, Textarea, type MoreMenuItem, type StateTone } from "@/app/components/rd";
 import { rejectedTag, useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { RETRY_REJECTED_TEXT } from "@/lib/admin/retry-rejected";
 import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
@@ -268,11 +268,7 @@ function SupportContactPicker({onClose,onSelect}:{onClose:()=>void;onSelect:(id:
             <span className="m3s-aux">{!c.maintenanceEnabled?"不再维护":c.agentAdminId!==adminId?"已归其他专属客服":"选择"}</span>
           </button></li>)}
         </ul>}
-        <nav className="m3s-picker-pager" aria-label="客户分页">
-          <Button size="sm" disabled={page<=1} onClick={()=>setPage(n=>n-1)}>上一页</Button>
-          <span className="m3s-aux">第 {page} / {pages} 页</span>
-          <Button size="sm" disabled={page>=pages} onClick={()=>setPage(n=>n+1)}>下一页</Button>
-        </nav>
+        <Pager label="主动联系本人客户" total={rows.total} page={page} pageSize={customerSize.pageSize} sizes={customerSize.sizes} onPage={setPage} onPageSize={customerSize.onPageSize} />
       </>}
     </div>
   </Modal>;
@@ -2523,7 +2519,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
             </div>;
           })}
         </div>
-        {(query.trim() || listLimit < filtered.length) && <div className="m3s-inbox-foot"><span>{query.trim() && countsRead ? `搜到 ${filtered.length} 位` : ""}</span>{listLimit < filtered.length && <Button size="sm" variant="ghost" onClick={() => setListLimit(n => n + inboxSize.pageSize)}>加载更多</Button>}</div>}
+        {conversationsAvailable && (filtered.length > 0 || query.trim()) && <div className="rd-pager m3s-inbox-foot">{query.trim() && countsRead && <span>搜到 {filtered.length} 位</span>}{filtered.length > 0 && <div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="会话收件箱每页条数" value={String(inboxSize.pageSize)} onChange={value => inboxSize.onPageSize(Number(value))} options={inboxSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span>{listLimit < filtered.length && <Button size="sm" variant="ghost" onClick={() => setListLimit(n => n + inboxSize.pageSize)}>加载更多</Button>}</div>}</div>}
       </div>
 
       <div ref={chatColumnRef} className="m3s-chat">

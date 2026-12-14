@@ -11,7 +11,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { AlertTriangle, Copy, FileText } from "lucide-react";
 import {
   ListTime,
-  BlockState, Button, Cell, Change, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, IconButton, IrreversibleTag, JudgmentPoints, KeepText, Notice, Panel,
+  BlockState, Button, Cell, Change, Decision, Drawer, Explain, Fact, Facts, FilterBar, FilterField, IconButton, IrreversibleTag, JudgmentPoints, KeepText, Notice, Pager, Panel,
   Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, type JudgmentRow, type StateTone,
 } from "@/app/components/rd";
 import {
@@ -444,15 +444,21 @@ export function AccountDeletionQueue({ ctx, canWrite, status, onStatus, refreshK
                 ))}
         </tbody>
       </Table>
-      {!error && (rows.length > 0 || page > 1) && (
+      {!error && (total !== null && total > 0 && page === 1 || total !== null && total > 0 && rows.length > 0 ? (
+        <Pager label="注销申请" total={total} page={page} pageSize={deletionSize.pageSize} sizes={deletionSize.sizes} loading={loading} onPage={setPage} onPageSize={deletionSize.onPageSize} />
+      ) : (rows.length > 0 || page > 1) && (
         <div className="rd-pager" data-list-pager="" data-list-label="注销申请">
           <span className="rd-pager-range">第 {page} 页 · {total === null ? "共 — 条" : `共 ${total} 条`}</span>
           <div className="rd-pager-tools">
+            <span className="rd-pager-size">
+              <Select aria-label="注销申请每页条数" value={String(deletionSize.pageSize)} disabled={loading} onChange={(value) => deletionSize.onPageSize(Number(value))}
+                options={deletionSize.sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
+            </span>
             <Button size="sm" aria-label="注销申请 上一页" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>上一页</Button>
             <Button size="sm" aria-label="注销申请 下一页" disabled={lastPage || loading} onClick={() => setPage(page + 1)}>下一页</Button>
           </div>
         </div>
-      )}
+      ))}
 
       <Drawer open={Boolean(selected) && detailRead?.sessionKey === sessionKey} onClose={closeDetail} title="注销申请详情" icon={FileText} tone="role-3" busy={submitting}
         sub={selected && <><span data-mono>{selected.requestNo}</span> <IconButton aria-label="复制申请号" data-size="sm" onClick={() => copyNo(selected.requestNo)}><Copy size={13} aria-hidden /></IconButton>

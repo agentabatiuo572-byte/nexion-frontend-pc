@@ -2,7 +2,7 @@
 
 import { useListSize } from "@/app/components/rd/use-list-size";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ListTime, Drawer, Button, BlockState, Cell, Explain, Fact, Facts, Fold, Notice, Table, TableMessage, Th, Tr, Td } from "@/app/components/rd";
+import { ListTime, Drawer, Button, BlockState, Cell, Explain, Fact, Facts, Fold, Notice, Select, Table, TableMessage, Th, Tr, Td } from "@/app/components/rd";
 import { businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { nexGridBrandText, operatorNicknameText } from "@/lib/admin/brand-copy";
 import { supportClient, SupportClientError, type PerformanceMetric, type SupportOverview } from "@/lib/admin/m-support-client";
@@ -221,7 +221,7 @@ export function M1StatisticDetails({ source, onClose, onInvalid }: { source: Sta
     : source.kind !== "fund" ? "没有你能看到的记录"
     : periodEvent ? <>所选月份没有你能看到的{title}记录。<button type="button" className="rd-link" onClick={onClose}>返回工作台换个月份</button></>
     : <>{source.metric === "net" ? "当前范围" : "当前筛选"}里没有你能看到的客户。<button type="button" className="rd-link" onClick={onClose}>{source.metric === "net" ? "返回工作台" : "返回工作台改筛选"}</button></>;
-  return <Drawer open title={title + "明细"} sub={`统计截至 ${formatBusinessTimeCompact(cutoff, "—")}（${zoneLabel}）`} onClose={onClose} footer={<div className="m1-stat-footer"><Button type="button" onClick={onClose}>返回工作台</Button>{result && result.total !== null && <div className="m1-stat-pager"><Button type="button" disabledReason={page === 1 ? "已经是第一页" : undefined} onClick={() => move(page - 1)}>上一页</Button><span>第 {page} 页</span><Button type="button" disabledReason={result.next ? undefined : "已经是最后一页"} onClick={() => move(page + 1)}>下一页</Button></div>}</div>}>
+  return <Drawer open title={title + "明细"} sub={`统计截至 ${formatBusinessTimeCompact(cutoff, "—")}（${zoneLabel}）`} onClose={onClose} footer={<div className="m1-stat-footer"><Button type="button" onClick={onClose}>返回工作台</Button>{!error && result && result.total !== null && (result.total > 0 || result.rows.length > 0 || page > 1) && <div className="rd-pager m1-stat-pager"><span className="rd-pager-size"><Select aria-label={`${title}明细每页条数`} value={String(detailSize.pageSize)} onChange={value => detailSize.onPageSize(Number(value))} options={detailSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span><Button type="button" disabledReason={page === 1 ? "已经是第一页" : undefined} onClick={() => move(page - 1)}>上一页</Button><span>第 {page} 页</span><Button type="button" disabledReason={result.next ? undefined : "已经是最后一页"} onClick={() => move(page + 1)}>下一页</Button></div>}</div>}>
     <section className="m1-stat-detail" data-kind={source.kind} aria-label={title + "核对"}>
       {source.kind === "fund" && <p className="rd-note">{source.query.groupId != null ? group?.name ?? "组编号 " + source.query.groupId : "当前获准范围"}{source.query.agentId != null && " · 客服编号 " + source.query.agentId} · {nexGridBrandText(source.query.currency ?? "USDT")}{source.metric === "net" && source.query.from && source.query.to && ` · 统计区间（${zoneLabel}）${formatBusinessTimeCompact(source.query.from, "—")} 至 ${formatBusinessTimeCompact(source.query.to, "—")}，不含结束时刻。`}</p>}
       {!result && !error && <BlockState state="loading" title="正在加载明细…" />}

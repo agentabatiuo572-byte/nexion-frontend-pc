@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type React
 import { AlertTriangle, BellRing, Clock, Coins, FileSearch, Inbox, Power, RefreshCw, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
 import {
   BlockState, Button, Cell, ConfigList, ConfigRow, Decision, Drawer, Explain, Fact, Facts, Fold, Input, IrreversibleTag, JudgmentPoints, KeyValues, MoreMenu, Notice,
-  PageTabs, Panel, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
+  PageTabs, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr, useTabIds, FilterBar, FilterField, Change, ListTime,
 } from "@/app/components/rd";
 import { ScopeAdvisorField, ScopeDateField, scopeChips, scopeDateProblem, useAdvisorScope, useScopeFilter, type AdvisorOptionsState } from "../advisor-scope";
 import type { StateTone } from "@/app/components/rd";
@@ -609,7 +609,17 @@ export function CregisDepositHistory({ advisors, reloadKey }: { advisors: Adviso
           {error && error.beforeId !== "0" && readError}
         </tbody>
       </Table>
-      {page?.available && page.hasMore && <div className="rd-panel-foot"><Button size="sm" loading={loading} onClick={() => void load(page.nextBeforeId)}>加载更早记录</Button></div>}
+      {page?.available && error?.beforeId !== "0" && items.length > 0 && (
+        <div className="rd-pager" data-list-pager="" data-list-label="链上入金记录">
+          <div className="rd-pager-tools">
+            <span className="rd-pager-size">
+              <Select aria-label="链上入金记录每页条数" value={String(depositSize.pageSize)} disabled={loading} onChange={(value) => depositSize.onPageSize(Number(value))}
+                options={depositSize.sizes.map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
+            </span>
+            {page.hasMore && <Button size="sm" loading={loading} onClick={() => void load(page.nextBeforeId)}>加载更早记录</Button>}
+          </div>
+        </div>
+      )}
     </Panel>
     <Drawer open={!!row} onClose={() => setSelected(null)} title="收款记录" sub={row ? `CID ${row.cid}` : undefined} icon={Inbox} tone="role-other"
       nav={{ hasPrev: index > 0, hasNext: index >= 0 && index < items.length - 1, onPrev: () => setSelected(items[index - 1]?.id ?? selected), onNext: () => setSelected(items[index + 1]?.id ?? selected) }}>

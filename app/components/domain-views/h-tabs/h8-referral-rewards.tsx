@@ -27,7 +27,7 @@ import Link from "next/link";
 import { ArrowLeftRight, Check, CircleAlert, Clock3, Gift, Hourglass, ListChecks, Lock, LockOpen, PauseCircle, Power, Route, ShieldAlert, SlidersHorizontal, UserPlus, Users, RefreshCw } from "lucide-react";
 import {
   BlockState, Button, Change, Conclusion, ConfigList, ConfigRow, DiffField, Explain, Fact, Facts, Field, Input,
-  IrreversibleTag, KeepText, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
+  IrreversibleTag, KeepText, ListBand, Notice, NumberInput, PageHeader, Panel, ReleaseModal, Segments, Select, Stat, StatBand, StatusTag, Table, TableMessage, Td, Th, Tr,
   ListTime,
   type StateTone,
 } from "@/app/components/rd";
@@ -1413,8 +1413,14 @@ export default function H8ReferralRewards({ ctx }: { ctx: HCtx }) {
           </tbody>
         </Table>
         {error && <div className="h8-more-error"><Notice tone="danger" title="更早的记录没读到">已读到的记录还在，列表还不完整。<Explain label="失败原因" content={error} /></Notice></div>}
-        {(data.settlementHasMore || auditHref || eventsHref || ledgerHref) && (
-          <div className="h8-records-foot">
+        {(data.recentSettlements.length > 0 || auditHref || eventsHref || ledgerHref) && (
+          <div className="rd-pager h8-records-foot">
+            {data.recentSettlements.length > 0 && (
+              <span className="rd-pager-size">
+                <Select aria-label="邀请奖励结算每页条数" value={String(rewardSize.pageSize)} disabled={loading || loadingMore} onChange={value => rewardSize.onPageSize(Number(value))}
+                  options={rewardSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+              </span>
+            )}
             {data.settlementHasMore && <Button size="sm" loading={loadingMore} loadingText="正在加载…" onClick={() => void load(data.settlementNextCursor, true)}>{error ? "重试读取更早记录" : "读取更早记录"}</Button>}
             {(auditHref || eventsHref || ledgerHref) && <div className="rd-links" aria-label="相关页面">
               <span>相关页面</span>

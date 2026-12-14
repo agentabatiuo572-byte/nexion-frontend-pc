@@ -217,7 +217,17 @@ function OwnedPreparation({ canManage, openActionConfirm, onChanged, owner, owne
               <Td sticky="end" align="right">{actions[0] ? <Button size="sm" disabledReason={planBlock(row)} onClick={actions[0].run}>{actions[0].label}</Button> : <Button size="sm" variant="ghost" onClick={() => setSelected(String(row.planNo))}>查看详情</Button>}</Td>
             </Tr>; })}</tbody>
           </Table>}
-          {page.hasMore && <div><Button size="sm" disabled={busy || loading} onClick={() => void more()}>加载更早准备单</Button></div>}
+          {records.length > 0 && (
+            <div className="rd-pager">
+              <div className="rd-pager-tools">
+                <span className="rd-pager-size">
+                  <Select aria-label="资金准备单每页条数" value={String(planSize.pageSize)} disabled={busy || loading} onChange={value => planSize.onPageSize(Number(value))}
+                    options={planSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+                </span>
+                {page.hasMore && <Button size="sm" disabled={busy || loading} onClick={() => void more()}>加载更早准备单</Button>}
+              </div>
+            </div>
+          )}
         </div>}
 
     <Drawer open={creating} onClose={() => setCreating(false)} title="新建准备单" sub={network} icon={ClipboardList} tone="role-2" busy={busy}

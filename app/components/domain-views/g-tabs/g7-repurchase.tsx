@@ -20,7 +20,7 @@ import {
 } from "lucide-react";
 import {
   BlockState, Button, Cell, Change, ConfigList, ConfigRow, Conclusion, Explain, Fact, Facts, Fold, KeepText, Notice,
-  PageHeader, Panel, RatioBar, RdPage, SegmentBar, ListBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, ListTime,
+  PageHeader, Panel, RatioBar, RdPage, SegmentBar, Select, ListBand, StatusDistributionBar, StatusTag, Table, TableMessage, Td, Th, ListTime,
 } from "@/app/components/rd";
 import { compareEditDecimals, OperationConfirmModal, useToast } from "../design-kit";
 import {
@@ -1147,10 +1147,18 @@ function G7RepurchasePage() {
                 ))}
               </tbody>
             </Table>
-            {hasMore && nextCursor !== null && <div className="g7x-more">
-              {moreError && <Notice tone="warn" title="更早的锁定计划订单加载失败">{moreError}</Notice>}
-              <Button size="sm" loading={loadingMore} loadingText="正在加载…" onClick={() => void loadMore()}>加载更多</Button>
-            </div>}
+            {moreError && <Notice tone="warn" title="更早的锁定计划订单加载失败">{moreError}</Notice>}
+            {orders.length > 0 && (
+              <div className="rd-pager">
+                <div className="rd-pager-tools">
+                  <span className="rd-pager-size">
+                    <Select aria-label="锁定订单每页条数" value={String(orderSize.pageSize)} disabled={ordersLoading || loadingMore} onChange={value => orderSize.onPageSize(Number(value))}
+                      options={orderSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+                  </span>
+                  {hasMore && nextCursor !== null && <Button size="sm" loading={loadingMore} loadingText="正在加载…" onClick={() => void loadMore()}>加载更多</Button>}
+                </div>
+              </div>
+            )}
           </>}
       </Panel>
     );

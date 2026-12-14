@@ -517,8 +517,12 @@ function OwnedExceptionOperations({ canManage, openActionConfirm, sources, claim
           <Td sticky="end" align="right"><Button size="sm" variant="ghost" onClick={() => setOpened({ kind, id: String(row.id) })}>打开</Button></Td>
         </Tr>; })}</tbody>
       </Table>}
-      {page.hasMore && <div className="d1-load-more">
-        <Button size="sm" disabled={busy || loading} onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>
+      {!failure && page.records.length > 0 && <div className="rd-pager d1-load-more">
+        <span className="rd-pager-size">
+          <Select aria-label={`${CASE_TITLE[kind]}每页条数`} value={String(limits.current[kind])} disabled={busy || rereading} onChange={value => void retrySection(kind, Number(value))}
+            options={[20, 50, 100].map(size => ({ value: String(size), label: `${size} 条/页` }))} />
+        </span>
+        {page.hasMore && <Button size="sm" disabled={busy || loading} onClick={() => void pageMore(kind, page)}>{moreErrors[kind] ? "重试" : `加载更早${CASE_TITLE[kind]}`}</Button>}
         {moreErrors[kind] && <span className="d1-load-more-error" role="alert">更早的{CASE_TITLE[kind]}加载失败：{moreErrors[kind]}</span>}
       </div>}
     </Fold>;
