@@ -53,7 +53,7 @@ export function FilterField({ label, grow, wide, children }: { label?: ReactNode
 
 const UNAPPLIED = "条件未应用";
 
-export function FilterBar({ scope, children, more, moreCount = 0, onClearMore, onSubmit, querying = false, onClear, canClear = false, clearLabel = "清除筛选", action, sort, result, end, applied, notice }: {
+export function FilterBar({ scope, children, more, moreCount = 0, onClearMore, onSubmit, querying = false, onClear, canClear = false, clearLabel = "清除筛选", clearDisabledReason, action, sort, result, end, applied, notice }: {
   scope?: ReactNode;
   children?: ReactNode;
   more?: ReactNode;
@@ -64,6 +64,8 @@ export function FilterBar({ scope, children, more, moreCount = 0, onClearMore, o
   onClear?: () => void;
   canClear?: boolean;
   clearLabel?: string;
+  /** 没有筛选条件时的禁用原因（如「没有筛选条件」）：传了后「清除」按钮保持可聚焦，悬停与键盘都能读到原因（OP-126）。不传时沿用原生 disabled。 */
+  clearDisabledReason?: ReactNode;
   /** 换掉「查询」这个位置的按钮。报表页的重读不读草稿，放在这里；Enter 仍走 onSubmit。 */
   action?: ReactNode;
   sort?: ReactNode;
@@ -97,7 +99,16 @@ export function FilterBar({ scope, children, more, moreCount = 0, onClearMore, o
         )}
         {action ?? (onSubmit && <Button type="submit" disabled={querying}>查询</Button>)}
         {unapplied && <span className="rd-filter-unapplied" role="status">{UNAPPLIED}</span>}
-        {onClear && <Button variant="ghost" disabled={!canClear} onClick={onClear}>{clearLabel}</Button>}
+        {onClear && (
+          <Button
+            variant="ghost"
+            disabled={!canClear && !clearDisabledReason}
+            disabledReason={!canClear ? clearDisabledReason : undefined}
+            onClick={onClear}
+          >
+            {clearLabel}
+          </Button>
+        )}
         {sort && <span className="rd-filter-sort">{sort}</span>}
         {end && <span className="rd-filter-count" role="status">{end}</span>}
       </div>

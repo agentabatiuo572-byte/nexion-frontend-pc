@@ -21,11 +21,11 @@
  *   facts 另起一行，标签在上、值在下，按项数等分占满一行，项多时列数跟着项数走（后加的事实自然排进去）。
  */
 import type { ReactNode } from "react";
-import type { PageGuideContent } from "@/lib/admin/page-guides";
+import type { PageGuideContent, PageGuideWidth } from "@/lib/admin/page-guides";
 import { useConsoleMenuTitle } from "@/app/components/shell/console-menu";
 import { PageGuide } from "./page-guide";
 
-export function PageHeader({ title, summary, pageId, useMenuName = true, guideId = pageId, actions, meta, readOnly, back, guideExtra, guideContent, status, level, facts, align }: {
+export function PageHeader({ title, summary, pageId, useMenuName = true, guideId = pageId, actions, meta, readOnly, back, guideExtra, guideContent, guideOpen, onGuideOpenChange, guideTitle, guideSubtitle, guideWidth, guideBody, status, level, facts, align }: {
   title: ReactNode;
   summary?: ReactNode;
   pageId?: string;
@@ -37,6 +37,14 @@ export function PageHeader({ title, summary, pageId, useMenuName = true, guideId
   back?: ReactNode;
   guideExtra?: ReactNode;
   guideContent?: PageGuideContent;
+  /** 可选受控指南开关，让页头入口与空态「先看运营指南」共用同一个开关。 */
+  guideOpen?: boolean;
+  onGuideOpenChange?: (open: boolean) => void;
+  /** 可选指南抽屉标题、副标题、宽度和整段替换正文（DP-34 破例页，如 H6）。 */
+  guideTitle?: ReactNode;
+  guideSubtitle?: ReactNode;
+  guideWidth?: PageGuideWidth | 640;
+  guideBody?: ReactNode;
   /** 详情页：标题后的状态标签。 */
   status?: ReactNode;
   /** 详情页：状态后的等级，弱字。 */
@@ -57,7 +65,20 @@ export function PageHeader({ title, summary, pageId, useMenuName = true, guideId
             <h1 className="rd-head-title">{menuTitle ?? title}</h1>
             {status}
             {level && <span className="rd-head-level">{level}</span>}
-            {pageId && <PageGuide pageId={pageId} guideId={guideId} extra={guideExtra} content={guideContent} />}
+            {pageId && (
+              <PageGuide
+                pageId={pageId}
+                guideId={guideId}
+                extra={guideExtra}
+                content={guideContent}
+                open={guideOpen}
+                onOpenChange={onGuideOpenChange}
+                title={guideTitle}
+                subtitle={guideSubtitle}
+                width={guideWidth}
+                body={guideBody}
+              />
+            )}
           </div>
           {summary && <p className="rd-head-summary">{summary}</p>}
         </div>

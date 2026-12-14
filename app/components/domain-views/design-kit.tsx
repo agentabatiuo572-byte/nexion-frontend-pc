@@ -4007,7 +4007,7 @@ export type InlineOperationApproval = {
   fieldLayout?: "compact";
 };
 
-export function OperationConfirmModal({ action, title, detail, content, amplifies, coverage, coverageReliable, coverageUnavailableBlocks, edit, businessForm, businessFormRevision, completionCopy: directCompletionCopy, approval: approvalSpec, inlineApproval, reasonMin: requestedReasonMin, reasonMax: requestedReasonMax, requireReason: reasonRequested = true, reasonReadOnly, inputsFrozen, initialReason, initialRejection, returnFocus, permissionDeniedDetail, measureReason, getPendingReason, getPendingRecovery, getPendingBusinessValue, auditSink, briefKind, onBusinessSelectionChange, onClose, onConfirm, effect, confirmLabel = "确认提交", cancelLabel = "取消", confirmLabelForValue, blockedReason, buttonDisabledReason, statedBrief, facts, reviewedFacts, confirmTone = "primary", coverageLead = "这项操作会让平台多付钱", coverageCheck = "提交时会先检查兑付覆盖率。", reasonPlaceholder = "写清工单号和处理依据", reasonPolicyOptional, hideProposalPreview, icon: titleIcon, className: dialogClass, validateReason }: { /** 页面自己的理由规则（比如去掉首尾空格后不超过 200 字）：返回错误句时写在理由框下、确认不可用，框里的字不删；不传时照旧。 */ validateReason?: (reason: string) => string | undefined; /** 弹窗外层加的类名，页面用它限定自己的排版；不传时照旧。 */ className?: string; /** 标题前的图标：不传时改值框（有 edit）用滑杆、其余用盾牌；业务表单里改一个值的框传 "sliders"（VS-101）。危险确认始终是警告图标。 */ icon?: IconName; /** 系统什么时候查覆盖率，写真实路径；走审批的后端不在提交时查，传批准时的说法。 */ coverageCheck?: string; /** 框上写的标题，只写动作和对象；长单号放 facts。不传就用 action。action 照旧是记进操作记录的名字（VS-101）。 */ title?: ReactNode; reasonPlaceholder?: string; /** 紧急关停不能被规则服务挡住：规则读不到时按默认 8–200 继续（Q-06）。 */ reasonPolicyOptional?: boolean; /** 隐藏无法执行的提案预览，保留输入和阻断原因。 */ hideProposalPreview?: boolean; effect?: ReactNode | ((value: BusinessFormValue, editValue?: string) => ReactNode); confirmLabel?: string; cancelLabel?: string; confirmLabelForValue?: (value?: string, businessValue?: BusinessFormValue) => string; blockedReason?: ReactNode; /** 短暂等待等状态只禁用确认按钮，原因进按钮提示。 */ buttonDisabledReason?: ReactNode; statedBrief?: { impact: string; check: string } | ((value: BusinessFormValue, reviewedValue?: string) => { impact: string; check: string }); /** 传函数时随输入变：参数是填好的新值，没填好是 undefined；每次都要返回事实块，没填好时写现在的值。 */ facts?: ReactNode | ((value?: string, businessValue?: BusinessFormValue) => ReactNode); confirmTone?: "primary" | "danger"; coverageLead?: ReactNode; action: ReactNode; detail: ReactNode; content?: ReactNode; amplifies?: boolean; coverage?: CoverageSnapshot; coverageReliable?: boolean; coverageUnavailableBlocks?: boolean; edit?: EditSpec; businessForm?: BusinessFormSpec; businessFormRevision?: number | null; completionCopy?: string; approval?: OperationApproval; inlineApproval?: InlineOperationApproval; reasonMin?: number; reasonMax?: number; requireReason?: boolean; reasonReadOnly?: boolean; /** 提交结果未知后冻结这个框里的理由和业务输入，保持原请求的样子（OP-81）；不传时照旧。 */ inputsFrozen?: boolean; initialReason?: string; initialRejection?: ConfirmReadConflict | PendingConfirmRejected; returnFocus?: () => HTMLElement | null; permissionDeniedDetail?: string; measureReason?: (reason: string) => number; getPendingReason?: () => string | undefined; getPendingRecovery?: () => PendingConfirmRecovery | undefined; reviewedFacts?: EditReviewResult["facts"]; getPendingBusinessValue?: () => BusinessFormValue | undefined; auditSink?: "a2" | "local-history"; briefKind: OperatorBriefKind | ((value: BusinessFormValue) => OperatorBriefKind); onBusinessSelectionChange?: (next: BusinessFormValue) => Promise<BusinessFormSpec | undefined>; onClose: () => void; onConfirm: (reason: string, newValue?: string, businessValue?: BusinessFormValue) => void | Promise<void> }) {
+export function OperationConfirmModal({ action, title, detail, content, amplifies, coverage, coverageReliable, coverageUnavailableBlocks, edit, businessForm, businessFormRevision, completionCopy: directCompletionCopy, approval: approvalSpec, inlineApproval, reasonMin: requestedReasonMin, reasonMax: requestedReasonMax, requireReason: reasonRequested = true, reasonReadOnly, inputsFrozen, initialReason, initialRejection, returnFocus, permissionDeniedDetail, measureReason, getPendingReason, getPendingRecovery, getPendingBusinessValue, auditSink, briefKind, onBusinessSelectionChange, onClose, onConfirm, effect, confirmLabel = "确认提交", cancelLabel = "取消", confirmLabelForValue, blockedReason, buttonDisabledReason, statedBrief, facts, reviewedFacts, confirmTone = "primary", coverageLead = "这项操作会让平台多付钱", coverageCheck = "提交时会先检查兑付覆盖率。", reasonPlaceholder = "写清工单号和处理依据", reasonPolicyOptional, hideProposalPreview, icon: titleIcon, className: dialogClass, validateReason, wide, inputScope, footerNote, footerAction }: { /** 页面自己的理由规则（比如去掉首尾空格后不超过 200 字）：返回错误句时写在理由框下、确认不可用，框里的字不删；不传时照旧。 */ validateReason?: (reason: string) => string | undefined; /** 弹窗外层加的类名，页面用它限定自己的排版；不传时照旧。 */ className?: string; /** 可选加宽（680px），传给 Modal；不传时默认 520px。 */ wide?: boolean; /** 可选步骤标识：在同一个确认框里切换动作（如「重发失败 → 转整批作废」）时传不同值，自动重置理由、表单、错误和 dirty 状态，不叠第二个确认框。不传时照旧。 */ inputScope?: unknown; /** 底栏左侧的简短说明（如「补库存后重新打开再试」）；不传时底栏照旧右对齐。 */ footerNote?: ReactNode; /** 底栏左侧的次要操作（如「整批作废…」切换按钮）；提交或读取冲突期间自动禁用，不传时照旧。 */ footerAction?: ReactNode; /** 标题前的图标：不传时改值框（有 edit）用滑杆、其余用盾牌；业务表单里改一个值的框传 "sliders"（VS-101）。危险确认始终是警告图标。 */ icon?: IconName; /** 系统什么时候查覆盖率，写真实路径；走审批的后端不在提交时查，传批准时的说法。 */ coverageCheck?: string; /** 框上写的标题，只写动作和对象；长单号放 facts。不传就用 action。action 照旧是记进操作记录的名字（VS-101）。 */ title?: ReactNode; reasonPlaceholder?: string; /** 紧急关停不能被规则服务挡住：规则读不到时按默认 8–200 继续（Q-06）。 */ reasonPolicyOptional?: boolean; /** 隐藏无法执行的提案预览，保留输入和阻断原因。 */ hideProposalPreview?: boolean; effect?: ReactNode | ((value: BusinessFormValue, editValue?: string) => ReactNode); confirmLabel?: string; cancelLabel?: string; confirmLabelForValue?: (value?: string, businessValue?: BusinessFormValue) => string; blockedReason?: ReactNode; /** 短暂等待等状态只禁用确认按钮，原因进按钮提示。 */ buttonDisabledReason?: ReactNode; statedBrief?: { impact: string; check: string } | ((value: BusinessFormValue, reviewedValue?: string) => { impact: string; check: string }); /** 传函数时随输入变：参数是填好的新值，没填好是 undefined；每次都要返回事实块，没填好时写现在的值。 */ facts?: ReactNode | ((value?: string, businessValue?: BusinessFormValue) => ReactNode); confirmTone?: "primary" | "danger"; coverageLead?: ReactNode; action: ReactNode; detail: ReactNode; content?: ReactNode; amplifies?: boolean; coverage?: CoverageSnapshot; coverageReliable?: boolean; coverageUnavailableBlocks?: boolean; edit?: EditSpec; businessForm?: BusinessFormSpec; businessFormRevision?: number | null; completionCopy?: string; approval?: OperationApproval; inlineApproval?: InlineOperationApproval; reasonMin?: number; reasonMax?: number; requireReason?: boolean; reasonReadOnly?: boolean; /** 提交结果未知后冻结这个框里的理由和业务输入，保持原请求的样子（OP-81）；不传时照旧。 */ inputsFrozen?: boolean; initialReason?: string; initialRejection?: ConfirmReadConflict | PendingConfirmRejected; returnFocus?: () => HTMLElement | null; permissionDeniedDetail?: string; measureReason?: (reason: string) => number; getPendingReason?: () => string | undefined; getPendingRecovery?: () => PendingConfirmRecovery | undefined; reviewedFacts?: EditReviewResult["facts"]; getPendingBusinessValue?: () => BusinessFormValue | undefined; auditSink?: "a2" | "local-history"; briefKind: OperatorBriefKind | ((value: BusinessFormValue) => OperatorBriefKind); onBusinessSelectionChange?: (next: BusinessFormValue) => Promise<BusinessFormSpec | undefined>; onClose: () => void; onConfirm: (reason: string, newValue?: string, businessValue?: BusinessFormValue) => void | Promise<void> }) {
   const surface = useRdSurface();
   const [pendingReason, setPendingReason] = useState(() => getPendingReason?.());
   const pendingRecovery = usePendingConfirmRecovery(pendingReason, getPendingRecovery);
@@ -4061,8 +4061,40 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const [attempted, setAttempted] = useState(false);
   const [reasonLeft, setReasonLeft] = useState(false);
   const [editLeft, setEditLeft] = useState(false);
-  const [openedForm] = useState(() => JSON.stringify([newVal, businessValue]));
+  const [openedForm, setOpenedForm] = useState(() => JSON.stringify([newVal, businessValue]));
   const [approvalRecovery, setApprovalRecovery] = useState<"lookup" | "retry" | null>(inlineApproval?.pending ? inlineApproval.initialRecovery ?? "lookup" : null);
+  const [lastScope, setLastScope] = useState(inputScope);
+  // 同框切换动作（inputScope 变化）时同步重置内部状态，让 Modal 的 inputScope effect 读到新步骤的输入框值。
+  if (!Object.is(lastScope, inputScope)) {
+    const nextPendingReason = getPendingReason?.();
+    const nextVal = initEditValue(edit);
+    const nextBusinessValue = getPendingBusinessValue?.() ?? initBusinessForm(businessForm);
+    setLastScope(inputScope);
+    setPendingReason(nextPendingReason);
+    setReason(nextPendingReason ?? initialReason ?? "");
+    setNewVal(nextVal);
+    setEditReview(rejectedEdit ? { kind: "conflict" } : null);
+    setReviewBaseline(rejectedEdit && review?.conflictOnly ? { kind: "unread" } : null);
+    setNumberBad(false);
+    setEmptyChosen(!!edit?.emptyOption && edit.initialValue === "");
+    setActiveBusinessForm(businessForm);
+    setBusinessValue(nextBusinessValue);
+    setUploadStates({});
+    setBusinessSelectionLoading(false);
+    setSubmitError(initialRejection && !rejectedEdit
+      && !(initialRejection instanceof ConfirmReadConflict && initialRejection.review) ? displayAdminError(initialRejection) : null);
+    setReadConflict(initialRejection instanceof ConfirmReadConflict ? initialRejection : null);
+    setSubmitUnknown(false);
+    setAttempted(false);
+    setReasonLeft(false);
+    setEditLeft(false);
+    setOpenedForm(JSON.stringify([nextVal, nextBusinessValue]));
+    setApprovalRecovery(inlineApproval?.pending ? inlineApproval.initialRecovery ?? "lookup" : null);
+  }
+  useEffect(() => {
+    reviewRequest.current?.abort();
+    reviewRequest.current = null;
+  }, [inputScope]);
   const { policy: reasonPolicy, error: reasonPolicyError } = useOperationReasonPolicy(checkReasonPolicy, reasonPolicyOptional);
   const authoritativeReasonMin = reasonPolicy?.minChars ?? null;
   const authoritativeReasonMax = reasonPolicy?.maxChars ?? null;
@@ -4437,8 +4469,18 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     </div>
   );
   return (
-    <Modal title={title ?? action} icon={confirmTone === "danger" ? "alert" : titleIcon ?? (spec ? "sliders" : "shield")} tone={confirmTone === "danger" ? "danger" : "neutral"} sub={finalConflict || evidenceOnly || hideProposalPreview ? undefined : readyReview?.effect ?? (rdApproval ? effectiveEffect ?? <RdStatusTag tone="progress" filled explain={completionCopy}>批准后生效</RdStatusTag> : effectiveEffect)} onClose={handleClose} returnFocus={returnFocus} className={["rd-confirm", inlineApproval?.dialogClassName, dialogClass].filter(Boolean).join(" ")} busy={submitting || readingConflict} dirty={JSON.stringify([newVal, businessValue]) !== openedForm}
+    <Modal title={title ?? action} icon={confirmTone === "danger" ? "alert" : titleIcon ?? (spec ? "sliders" : "shield")} tone={confirmTone === "danger" ? "danger" : "neutral"} sub={finalConflict || evidenceOnly || hideProposalPreview ? undefined : readyReview?.effect ?? (rdApproval ? effectiveEffect ?? <RdStatusTag tone="progress" filled explain={completionCopy}>批准后生效</RdStatusTag> : effectiveEffect)} onClose={handleClose} returnFocus={returnFocus} wide={wide} inputScope={inputScope} className={["rd-confirm", inlineApproval?.dialogClassName, dialogClass].filter(Boolean).join(" ")} busy={submitting || readingConflict} dirty={JSON.stringify([newVal, businessValue]) !== openedForm}
       footer={<>
+        {(footerAction || footerNote) && (
+          <div className="rd-modal-foot-lead">
+            {footerAction && (
+              <fieldset disabled={submitting || readingConflict} style={{ display: "contents", border: 0, padding: 0, margin: 0 }}>
+                {footerAction}
+              </fieldset>
+            )}
+            {footerNote && <span className="rd-modal-foot-note">{footerNote}</span>}
+          </div>
+        )}
         <Btn disabled={submitting || readingConflict} onClick={handleClose}>{cancelLabel}</Btn>
         {pendingRecovery?.query && <Btn disabled={submitting || readingConflict} onClick={() => void queryPending()}>{pendingRecovery.queryLabel ?? "查询原操作"}</Btn>}
         {approvalRecovery && recoverApproval && (

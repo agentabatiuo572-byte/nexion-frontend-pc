@@ -8,11 +8,12 @@
  * 颜色、字号、圆角、间距全部走 --rd-* 变量（见 list-band.css）。
  */
 import Link from "next/link";
-import { useRef, type KeyboardEvent, type ReactNode } from "react";
+import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { Explain } from "./explain";
 import "./list-band.css";
 
 export type BandTone = "warn" | "danger" | "progress" | "done" | "ok" | "all" | "neutral";
+export type ListBandMode = "tabs" | "summary" | "filter";
 
 export interface ListBandItem {
   key: string;
@@ -25,6 +26,8 @@ export interface ListBandItem {
   valueAriaLabel?: string;
   zero?: boolean;
   sub?: ReactNode;
+  /** 常驻浅红底警示（如「生成失败 > 0」）：未选中时也保持浅红底，与当前选中区分开；值为 0 或「—」时自动静默。 */
+  alert?: boolean;
   /** 常驻格内的状态播报文本（始终挂载 role="status"，只换文字，不挂 aria-busy）。 */
   liveStatus?: string;
   explain?: { label: string; content: ReactNode };
@@ -42,20 +45,32 @@ export function ListBand({
   label,
   ariaLabel,
   mode = "summary",
+  value,
+  onChange,
+  filterAnnouncement,
   items,
   className,
 }: {
   label: string;
   ariaLabel?: string;
-  mode?: "tabs" | "summary";
+  mode?: ListBandMode;
+  /** 可选受控当前选中键（主要用于 mode="filter"，null / undefined 表示全不选）。 */
+  value?: string | null;
+  /** mode="filter" 下点击未选格传入该格 key、再点已选格传入 null。若格本身传了 onSelect 则优先调用格的 onSelect。 */
+  onChange?: (next: string | null) => void;
+  /** mode="filter" 切换选择态时的读屏播报文本覆盖。 */
+  filterAnnouncement?: (item: ListBandItem, selected: boolean) => string;
   items: readonly ListBandItem[];
   className?: string;
 }) {
   const buttonRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const [announcement, setAnnouncement] = useState("");
   const isTabs = mode === "tabs";
+  const isFilter = mode === "filter";
+  const hasAnySelected = items.some((item) => item.selected ?? (value !== undefined && value !== null && value === item.key));
 
-  const handleTabKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
-    if (!isTabs || items.length < 2) return;
+  const handleKeyDown = (event: KeyboardEvent<HTMLButtonElement>, index: number) => {
+    if ((!isTabs && !isFilter) || items.length < 2) return;
     let next = -1;
     if (event.key === "ArrowRight" || event.key === "ArrowDown") next = (index + 1) % items.length;
     else if (event.key === "ArrowLeft" || event.key === "ArrowUp") next = (index - 1 + items.length) % items.length;
@@ -63,7 +78,7 @@ export function ListBand({
     else if (event.key === "End") next = items.length - 1;
     if (next < 0) return;
     event.preventDefault();
-    items[next]?.onSelect?.();
+    if (isTabs) items[next]?.onSelect?.();
     buttonRefs.current[next]?.focus();
   };
 
@@ -80,14 +95,32 @@ export function ListBand({
           const isZero = item.zero ?? (typeof item.value === "number" ? item.value === 0 : typeof item.value === "string" && ZERO_TEXT.test(item.value.trim()));
           const isWords = !isZero && typeof item.value === "string" && !/\d/.test(item.value);
           const showUnit = item.unit !== undefined && item.unit !== null && !(typeof item.value === "string" && item.value.trim() === "—");
-          const href = isTabs ? undefined : item.href;
-          const interactive = Boolean(href || item.onSelect);
+          const isSelected = item.selected ?? (isFilter && value !== undefined && value !== null && value === item.key);
+          const href = isTabs || isFilter ? undefined : item.href;
+          const clickable = Boolean(item.onSelect || (isFilter && onChange));
+          const interactive = Boolean(href || clickable);
+          const labelText = typeof item.label === "string" ? item.label : item.key;
           const openLabel = item.openLabel ?? (typeof item.label === "string" ? item.label : undefined);
           const isDash = typeof item.value === "string" && item.value.trim() === "—";
           // 值读不到（「—」）时不显示状态色
           const muted = (t?: BandTone) => isDash && (t === "ok" || t === "done" || t === "warn" || t === "danger") ? "neutral" : t;
           const dot = muted(item.dot);
           const tone = muted(item.tone ?? item.dot) ?? "neutral";
+          const isAlert = Boolean(item.alert) && !isZero && !isDash;
+          const handleActivate = () => {
+            const nextSelected = !isSelected;
+            if (isFilter) {
+              setAnnouncement(
+                filterAnnouncement?.(item, nextSelected)
+                  ?? (nextSelected ? `已按「${labelText}」筛选` : `已取消「${labelText}」筛选`),
+              );
+            }
+            if (item.onSelect) item.onSelect();
+            else if (isFilter && onChange) onChange(nextSelected ? item.key : null);
+          };
+          const buttonTabIndex = isTabs
+            ? (isSelected || (!hasAnySelected && index === 0) ? 0 : -1)
+            : 0;
           return (
             <div
               key={item.key}
@@ -95,22 +128,24 @@ export function ListBand({
               data-item-key={item.key}
               data-cp="stat"
               data-tone={tone}
-              data-selected={item.selected ? "" : undefined}
+              data-alert={isAlert ? "" : undefined}
+              data-selected={isSelected ? "" : undefined}
               data-interactive={interactive ? "" : undefined}
             >
-              {href ? <Link href={href} prefetch={false} aria-label={openLabel} className="d-gtab-hit" /> : item.onSelect && (
+              {href ? <Link href={href} prefetch={false} aria-label={openLabel} className="d-gtab-hit" /> : clickable && (
                 <button
                   ref={(node) => { buttonRefs.current[index] = node; }}
                   type="button"
                   id={item.id}
                   role={isTabs ? "tab" : undefined}
-                  aria-selected={isTabs ? Boolean(item.selected) : undefined}
+                  aria-selected={isTabs ? Boolean(isSelected) : undefined}
+                  aria-pressed={isFilter ? Boolean(isSelected) : undefined}
                   aria-controls={isTabs ? item.ariaControls : undefined}
                   aria-label={openLabel}
-                  tabIndex={isTabs ? (item.selected ? 0 : -1) : 0}
+                  tabIndex={buttonTabIndex}
                   className="d-gtab-hit"
-                  onClick={item.onSelect}
-                  onKeyDown={(event) => handleTabKeyDown(event, index)}
+                  onClick={handleActivate}
+                  onKeyDown={(event) => handleKeyDown(event, index)}
                 />
               )}
               <div className="d-gtab-hd">
@@ -139,6 +174,7 @@ export function ListBand({
           );
         })}
       </div>
+      {isFilter && <span className="rd-sr-only" role="status" aria-live="polite">{announcement}</span>}
     </section>
   );
 }

@@ -1,5 +1,5 @@
 export { Bars, type BarSeries } from "./bars";
-export { BlockState, InlineRetry, Notice } from "./block-state";
+export { BlockState, InlineRetry, Notice, type NoticeVariant } from "./block-state";
 export { Button, IconButton, IconTip, type ButtonVariant } from "./button";
 export { BarList, ChartLegend, ChartReadout, ColumnChart, Donut, Figure, SegmentBar, Sparkline, TrendLine, TrendLines, type ChartSlot } from "./chart";
 export { InlineMeter, ThresholdMeter, TierBand } from "./meter";
@@ -22,7 +22,7 @@ export { KeyValues, type KeyValueRow } from "./key-values";
 export { KeepText } from "./keep-text";
 export { LevelList } from "./level-list";
 export { LevelStrip, type Level } from "./level-strip";
-export { ListBand, type ListBandItem, type BandTone } from "./list-band";
+export { ListBand, type ListBandItem, type ListBandMode, type BandTone } from "./list-band";
 export { LocaleTabs } from "./locale-tabs";
 export { MoreMenu, type MoreMenuItem } from "./menu";
 export { NumberInput } from "./number-input";

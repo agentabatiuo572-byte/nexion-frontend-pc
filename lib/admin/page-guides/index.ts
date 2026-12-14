@@ -1,25 +1,64 @@
+import type { ReactNode } from "react";
 import { permName } from "@/lib/admin/rbac-labels";
 import { G_PARAM_APPROVAL_RECOVERY, G_PARAM_RECOVERY } from "../operator-copy";
 import type { CustomerFilterMode } from "../customer-phone";
 import { showsB0Flow, type B0Blocks, type B0PollingSources } from "../b0-access";
+
+/** 指南抽屉宽度：默认 540；"long" 为 640（DP-34 破例页，如 H6）。 */
+export type PageGuideWidth = "default" | "long";
+
+/** 长文指南区块：只给 DP-34 破例页（如 H6）用，支持段落、列表、流程图和表格。 */
+export type PageGuideBlock =
+  | { kind: "paragraph"; text: string }
+  | { kind: "list"; ordered?: boolean; items: readonly (string | { lead: string; text: string })[] }
+  | { kind: "flow"; ariaLabel: string; steps: readonly { title: string; detail?: string }[] }
+  | {
+      kind: "table";
+      columns: readonly { label: string; width?: string }[];
+      rows: readonly (readonly (string | { text: string; tone?: "ok" | "muted" })[])[];
+    };
+
+export interface PageGuideLongSection {
+  title: string;
+  blocks: readonly PageGuideBlock[];
+}
+
+export interface PageGuidePresentation {
+  /** 可选抽屉标题；不传默认「这页怎么用」。 */
+  title?: string;
+  /** 可选抽屉副标题（如「这页怎么用 · 运营指南全文」）。 */
+  subtitle?: string;
+  /** 抽屉宽度：默认 540；"long" 为 640。 */
+  width?: PageGuideWidth;
+  /** 底部「技术信息」：口径全文这类第三层内容（TX-37）。一句一行显示，句号和分号处换行。 */
+  more?: string;
+  /** 量尺确认需要保持在一起的短句或词组，不改变原文。 */
+  keep?: readonly string[];
+}
 
 /**
  * 「这页怎么用」的内容，按页面编号取（CP-89，TX-37）。
  * 只写现有功能，步骤里的按钮名和页面一致，写不准的标「待确认」（DP-33）。
  * 每页迁移时在这里加一条；原来页底的规则说明、长页头说明写进三块正文，口径全文放 more。
  */
-export interface PageGuideContent {
+export interface StandardPageGuideContent extends PageGuidePresentation {
+  mode?: "standard";
   /** 这页管什么，一句话，不超过 30 字。 */
   purpose: string;
   /** 最常做的三件事，每件不超过 3 步。 */
   tasks: readonly { title: string; steps: readonly string[] }[];
   /** 这页特有的词，不超过 5 个。 */
   terms: readonly { name: string; text: string }[];
-  /** 底部「技术信息」：口径全文这类第三层内容（TX-37）。一句一行显示，句号和分号处换行。 */
-  more?: string;
-  /** 量尺确认需要保持在一起的短句或词组，不改变原文。 */
-  keep?: readonly string[];
 }
+
+/** 整段替换长文指南（DP-34 破例页，如 H6）：支持结构化区块（含流程图、表格）或自定义 body。 */
+export interface LongPageGuideContent extends PageGuidePresentation {
+  mode: "replace";
+  sections?: readonly PageGuideLongSection[];
+  body?: ReactNode;
+}
+
+export type PageGuideContent = StandardPageGuideContent | LongPageGuideContent;
 
 const EXPORT_RECORDS_PURPOSE = "看提交过的业绩导出，下载文件。";
 const MY_EXPORTS_TASK = {
@@ -53,7 +92,7 @@ const B0_MORE = {
   exportCsv: "资金总览的对账 CSV 要另一项对账导出权限。",
 };
 
-const PAGE_GUIDES: Record<string, PageGuideContent> = {
+const PAGE_GUIDES: Record<string, StandardPageGuideContent> = {
   "A3-app-versions": {
     purpose: "管理 Android 和 iOS 的更新提示与最低支持版本。",
     tasks: [
@@ -1511,8 +1550,11 @@ const PAGE_GUIDES: Record<string, PageGuideContent> = {
   },
 };
 
+/** 整段替换长文指南注册表（DP-34 破例页，如 H6 在页面项注册于此）。 */
+const LONG_PAGE_GUIDES: Record<string, LongPageGuideContent> = {};
+
 export function getPageGuide(pageId: string): PageGuideContent | undefined {
-  return PAGE_GUIDES[pageId];
+  return LONG_PAGE_GUIDES[pageId] ?? PAGE_GUIDES[pageId];
 }
 
 /** B6「这页怎么用」底部的口径说明，每段一个小标题（copy 第 12 节）；技术信息（页面编号、路径）由页面放在它下面。 */
@@ -1669,7 +1711,7 @@ export function getA8PageGuide(canReadRoles: boolean): PageGuideContent {
 }
 
 /** 客服按范围只读打开 D1、D2 时的这页怎么用（B215）：能看什么、看谁的，没有处理步骤（TX-37、ST-39）。 */
-const SUPPORT_READER_GUIDES: Record<"D1" | "D2", PageGuideContent> = {
+const SUPPORT_READER_GUIDES: Record<"D1" | "D2", StandardPageGuideContent> = {
   D2: {
     keep: ["链上单叫已发出。"],
     purpose: "查看客户的提现单和到账进度，只能看。",

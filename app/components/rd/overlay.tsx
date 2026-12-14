@@ -47,7 +47,7 @@
  */
 import { Children, Fragment, isValidElement, useEffect, useLayoutEffect, useRef, useState, type ComponentProps, type KeyboardEvent, type ReactNode, type CSSProperties } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ChevronDown, ChevronUp, ShieldCheck, X, type LucideIcon } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, ShieldCheck, X, type LucideIcon } from "lucide-react";
 import { focusFrame, releaseOnLeave } from "./block-state";
 import { Button, IconButton, TipSide } from "./button";
 import { Explain } from "./explain";
@@ -233,9 +233,21 @@ export interface DrawerNav {
   hasNext: boolean;
   /** 上一条、下一条现在都不能用的原因：列表正在加载、这一条不在当前结果里。不传时按首末条写（BUG-746 I07）。 */
   unavailable?: string;
+  /** 可选切换状态：区分加载中（loading）、脱离当前结果（detached）和首末条（ready，默认）。unavailable 优先。 */
+  state?: "ready" | "loading" | "detached";
+  /** 可选切换方向：vertical（默认，上下箭头）或 horizontal（左右箭头，如「上一批 / 下一批」）。 */
+  orientation?: "vertical" | "horizontal";
+  /** 可选按钮标签，默认「上一条」「下一条」。 */
+  prevLabel?: string;
+  nextLabel?: string;
+  /** 可选禁用原因覆盖，默认依次为「列表正在加载」「不在当前结果里」「已经是第一条」「已经是最后一条」。 */
+  loadingReason?: string;
+  detachedReason?: string;
+  firstReason?: string;
+  lastReason?: string;
 }
 
-export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-other", nav, footer, busy = false, wide = false, keepOnControls = false, children, onKeyDown, onPointerDownOutside, ...rest }: Omit<ComponentProps<typeof Dialog.Content>, "title"> & {
+export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-other", nav, footer, busy = false, wide = false, size, keepOnControls = false, children, onKeyDown, onPointerDownOutside, ...rest }: Omit<ComponentProps<typeof Dialog.Content>, "title"> & {
   open: boolean;
   onClose: () => void;
   title: ReactNode;
@@ -249,6 +261,8 @@ export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-
   footer?: ReactNode;
   busy?: boolean;
   wide?: boolean;
+  /** 可选宽度档：default（540px）、long（640px，DP-34 长文指南破例）、wide（1180px，同 wide=true）。不传时沿用 wide。 */
+  size?: "default" | "long" | "wide";
   /** 抽屉有没保存的改动、页面自己管离开时传 true：点外面的控件由控件自己先问再去，不顺手关抽屉；点空白处照旧。 */
   keepOnControls?: boolean;
 }) {
@@ -258,6 +272,14 @@ export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-
   const stillOpen = useRef(open);
   stillOpen.current = open;
   const close = () => { if (!busy) onClose(); };
+  const resolvedWide = size ? size === "wide" : wide;
+  const resolvedSize = size === "long" ? "long" : undefined;
+  const navStateReason = nav
+    ? nav.unavailable ?? (nav.state === "loading" ? (nav.loadingReason ?? "列表正在加载") : nav.state === "detached" ? (nav.detachedReason ?? "不在当前结果里") : undefined)
+    : undefined;
+  const navHorizontal = nav?.orientation === "horizontal";
+  const PrevIcon = navHorizontal ? ChevronLeft : ChevronUp;
+  const NextIcon = navHorizontal ? ChevronRight : ChevronDown;
   // 切过条再关时回到当前高亮行，不跳回最早点开的那行。
   useEffect(() => {
     const row = open ? (surface?.container ?? document).querySelector<HTMLElement>("tr[data-selected]") : null;
@@ -270,8 +292,9 @@ export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-
         <Dialog.Content
           {...rest}
           ref={focus.ref}
-          className="rd-drawer"
-          data-wide={wide ? "" : undefined}
+          className={rest.className ? `rd-drawer ${rest.className}` : "rd-drawer"}
+          data-wide={resolvedWide ? "" : undefined}
+          data-size={resolvedSize}
           aria-busy={busy}
           aria-describedby={undefined}
           onOpenAutoFocus={focus.onOpenAutoFocus}
@@ -311,10 +334,17 @@ export function Drawer({ open, onClose, title, sub, explain, icon, tone = "role-
             </div>
             <div className="rd-drawer-tools">
               {nav && (
-                <>
-                  <IconButton aria-label="上一条" disabledReason={busy ? "正在提交" : nav.unavailable ?? (nav.hasPrev ? undefined : "已经是第一条")} onClick={nav.onPrev}><ChevronUp size={16} aria-hidden /></IconButton>
-                  <IconButton aria-label="下一条" disabledReason={busy ? "正在提交" : nav.unavailable ?? (nav.hasNext ? undefined : "已经是最后一条")} onClick={nav.onNext}><ChevronDown size={16} aria-hidden /></IconButton>
-                </>
+                navHorizontal ? (
+                  <span className="rd-drawer-nav" data-orientation="horizontal">
+                    <IconButton aria-label={nav.prevLabel ?? "上一条"} disabledReason={busy ? "正在提交" : navStateReason ?? (nav.hasPrev ? undefined : (nav.firstReason ?? "已经是第一条"))} onClick={nav.onPrev}><PrevIcon size={16} aria-hidden /></IconButton>
+                    <IconButton aria-label={nav.nextLabel ?? "下一条"} disabledReason={busy ? "正在提交" : navStateReason ?? (nav.hasNext ? undefined : (nav.lastReason ?? "已经是最后一条"))} onClick={nav.onNext}><NextIcon size={16} aria-hidden /></IconButton>
+                  </span>
+                ) : (
+                  <>
+                    <IconButton aria-label={nav.prevLabel ?? "上一条"} disabledReason={busy ? "正在提交" : navStateReason ?? (nav.hasPrev ? undefined : (nav.firstReason ?? "已经是第一条"))} onClick={nav.onPrev}><PrevIcon size={16} aria-hidden /></IconButton>
+                    <IconButton aria-label={nav.nextLabel ?? "下一条"} disabledReason={busy ? "正在提交" : navStateReason ?? (nav.hasNext ? undefined : (nav.lastReason ?? "已经是最后一条"))} onClick={nav.onNext}><NextIcon size={16} aria-hidden /></IconButton>
+                  </>
+                )
               )}
               <IconButton aria-label="关闭" disabled={busy} onClick={close}><X size={16} aria-hidden /></IconButton>
             </div>
@@ -398,6 +428,10 @@ export function Modal({ title, sub, icon, tone = "neutral", onClose, children, f
     picked.current = false;
     typed.current = [...(focus.content.current?.querySelectorAll<HTMLInputElement | HTMLTextAreaElement>("input, textarea") ?? [])].some(textFilled);
     setEscHinted(false);
+    // 换步骤后原触发按钮可能被替换掉（比如底栏左侧切换动作），焦点落在 body 时收回到弹窗内，键盘继续可走。
+    if (focus.content.current && (!document.activeElement || !focus.content.current.contains(document.activeElement))) {
+      focus.content.current.focus({ preventScroll: true });
+    }
   }, [inputScope]); // eslint-disable-line react-hooks/exhaustive-deps
   const close = () => { if (!busy) onClose(); };
   const escText = "填过内容，按 Esc 不会关闭；要放弃请点右上角 ×";
