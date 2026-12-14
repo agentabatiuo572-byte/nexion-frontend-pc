@@ -72,9 +72,9 @@ export function useCregisDepositPolicy({ owner, epoch, operator, canManage, onAc
 
 
   async function submit(current: Policy, reason: string, form?: Record<string, string>) {
-    const min = form?.min?.trim() ?? "", fee = form?.fee?.trim() ?? "", confirmations = form?.confirmations?.trim() ?? "";
-    if (!/^[1-9]\d*$/.test(min) || !/^\d+$/.test(confirmations) || !valid(min, fee, Number(confirmations))) throw new Error("规则填得不对，请按输入框下的提示改");
-    if (units(min) === units(current.minDepositUsdt) && units(fee) === units(current.feeUsdt) && Number(confirmations) === current.confirmations) throw new Error("和现在的规则一样，没有改动");
+    const min = current.minDepositUsdt, fee = form?.fee?.trim() ?? "", confirmations = form?.confirmations?.trim() ?? "";
+    if (!/^\d+$/.test(confirmations) || !valid(min, fee, Number(confirmations))) throw new Error("规则填得不对，请按输入框下的提示改");
+    if (units(fee) === units(current.feeUsdt) && Number(confirmations) === current.confirmations) throw new Error("和现在的规则一样，没有改动");
     const auth = useAdminAuth.getState().session;
     if (!owns() || !auth || !canSubmitCregisDepositPolicy(auth.authorities)) throw new Error("登录身份或权限已变化，请重新打开页面。");
     if (mutation.current || proposals.list().some(row => row.owner === owner)) throw new Error("已有提案待核实，请先查询原提案。");

@@ -7,7 +7,7 @@ import { useRef, type ReactNode } from "react";
 import { RefreshCw, Scale } from "lucide-react";
 import { BlockState, Button, ConfigList, ConfigRow, DiffList, Notice, Panel, StatusTag } from "@/app/components/rd";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { validDepositPolicy as valid, type DepositPolicy as Policy } from "@/lib/admin/cregis-deposit-policy";
+import { depositPolicyUnits, validDepositPolicy as valid, type DepositPolicy as Policy } from "@/lib/admin/cregis-deposit-policy";
 import { canSubmitCregisDepositPolicy, pendingBeforePolicy, pendingPolicyText, useCregisDepositPolicy, type DepositProposalActivity } from "@/lib/admin/cregis-deposit-proposals";
 import { businessStamp } from "@/lib/admin/business-time";
 import { usdt, zoneLabel } from "./d1-shared";
@@ -62,7 +62,7 @@ function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivi
         } catch (error) {
           if (!(error instanceof Error && "status" in error && error.status === 409
             && "backendMessage" in error && error.backendMessage === "CREGIS_DEPOSIT_POLICY_VERSION_CONFLICT")) throw error;
-          conflictDraft.current = Object.fromEntries(Object.entries(form ?? {}).filter(([key, value]) => Number(value) !== Number(current[key])));
+          conflictDraft.current = changedDepositFields(snapshot, form ?? {});
           void refresh();
           throw new ConfirmReadConflict(undefined, displayAdminError(error));
         }
@@ -93,28 +93,35 @@ function Editor({ owner, epoch, operator, canManage, openActionConfirm, onActivi
 }
 
 function depositFields(policy: Policy): Record<string, string> {
-  return { min: String(Number(policy.minDepositUsdt)), fee: policy.feeUsdt, confirmations: String(policy.confirmations) };
+  return { min: policy.minDepositUsdt, fee: policy.feeUsdt, confirmations: String(policy.confirmations) };
+}
+
+function changedDepositFields(policy: Policy, form: Record<string, string>) {
+  const changed: Record<string, string> = {};
+  if (depositPolicyUnits(form.fee?.trim() ?? "") !== depositPolicyUnits(policy.feeUsdt)) changed.fee = form.fee;
+  if (Number(form.confirmations) !== policy.confirmations) changed.confirmations = form.confirmations;
+  return changed;
 }
 
 function openDepositEditor(openActionConfirm: DCtx["openActionConfirm"], current: Policy, draft: Record<string, string>,
   submit: ReturnType<typeof useCregisDepositPolicy>["submit"]) {
-    const minText = String(Number(current.minDepositUsdt));
+    const minText = current.minDepositUsdt;
+    const changeCount = (form: Record<string, string>) => Object.keys(changedDepositFields(current, form)).length;
     openActionConfirm({ briefKind: "config", action: "提交 USDT BEP20 / ERC20 / TRC20 共同充值规则", title: "调整共同充值规则", confirmLabel: "提交审批",
       effect: <StatusTag tone="progress" filled>超级管理员批准后生效</StatusTag>,
       detail: `当前：最低 ${amountDisplay(current.minDepositUsdt)} USDT；手续费 ${amountDisplay(current.feeUsdt)} USDT；确认数 ${current.confirmations}；版本 ${current.version}。提交后需审批，批准前不生效。`,
       completionCopy: APPROVAL_TEXT,
       getPendingBusinessValue: () => draft,
       reasonMin: 10, reasonMax: 200,
-      businessForm: { kind: "multi-field", requireAnyChange: true,
+      businessForm: { kind: "multi-field", requireAnyChange: form => changeCount(form) > 0,
         feedback: (form) => {
-          const min = form.min ?? "", fee = form.fee ?? "", confirmations = Number(form.confirmations);
-          const changed = [min !== minText, fee !== current.feeUsdt, form.confirmations !== String(current.confirmations)].filter(Boolean).length;
+          const changed = changeCount(form);
           const count = { message: changed ? `改了 ${changed} 项` : "", invalid: false };
-          if (!/^[1-9]\d*$/.test(min) || !/^\d+$/.test(form.confirmations ?? "")) return count;
-          return valid(min, fee, confirmations) ? count : { field: "fee", message: "手续费要低于最低充值额，最多六位小数", invalid: true };
+          if (!/^\d+$/.test(form.confirmations ?? "")) return count;
+          return valid(current.minDepositUsdt, form.fee?.trim() ?? "", Number(form.confirmations)) ? count : { field: "fee", message: "手续费要低于最低充值额，最多六位小数", invalid: true };
         },
         fields: [
-          { key: "min", label: "最低充值额（USDT）", inputKind: "number", current: minText, min: 1, step: 1, showDiff: true, required: true, help: `现在 ${minText} USDT`,
+          { key: "min", label: "最低充值额（USDT）", inputKind: "number", current: minText, min: Number(minText), max: Number(minText), step: 1, showDiff: true, required: true, help: `现在 ${minText} USDT`,
             explain: "正整数。低于它的到账不自动入账。显示位置：App 充值页 › USDT 链上「最低充值」。" },
           { key: "fee", label: "固定手续费（USDT）", inputKind: "text", current: current.feeUsdt, pattern: "^(0|[1-9]\\d{0,11})(\\.\\d{1,6})?$", patternMessage: "填不小于 0 的数，最多六位小数", showDiff: true, required: true, help: `现在 ${amountDisplay(current.feeUsdt)} USDT`,
             explain: "每笔到账扣的手续费，要低于最低充值额。改成 1：每笔到账少入 1 USDT。显示位置：App 充值页 › USDT 链上「手续费」。" },
