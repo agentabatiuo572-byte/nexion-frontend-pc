@@ -270,9 +270,13 @@ export function normalizeB5Radar(value: unknown): B5Radar {
     const item = row(value, `killSwitches.${index}`);
     const key = text(item.key, `killSwitches.${index}.key`) as J1GateKey;
     if (key === GIFT_CODE_GATE.key && item.key !== key) invalid(`killSwitches.${index}.key`);
+    const enabled = bool(item.enabled, `killSwitches.${index}.enabled`);
+    // 礼品码开关缺配置按关闭处理（KillSwitchState 缺值为 false），defaulted 和开启同时出现是矛盾回包。
+    if (key === GIFT_CODE_GATE.key && item.defaulted != null
+      && bool(item.defaulted, `killSwitches.${index}.defaulted`) && enabled) invalid(`killSwitches.${index}.defaulted`);
     return {
       key,
-      enabled: bool(item.enabled, `killSwitches.${index}.enabled`),
+      enabled,
       light: light(item.light, `killSwitches.${index}.light`),
     };
   });
