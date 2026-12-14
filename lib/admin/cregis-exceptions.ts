@@ -551,7 +551,7 @@ export function parseExceptionUserRows(value: unknown): ExceptionRow[] {
   });
 }
 
-/** B295 已结案记录与待处理观察分开。金额只校验十进制文本和粉尘范围，不转换精度。 */
+/** B295 历史人工结案可能超过现行粉尘门槛，金额只校验非负十进制文本。 */
 export async function fetchD1CregisDustRecords(
   { network, from, to }: { network: FundsNetwork | ""; from: string; to: string },
   cursor: string | null = null,
@@ -577,10 +577,10 @@ export async function fetchD1CregisDustRecords(
       || typeof txid !== "string" || !txid.trim() || typeof address !== "string" || !address.trim()
       || typeof logIndex !== "number" || !Number.isSafeInteger(logIndex) || logIndex < 0
       || (fromAddress !== null && (typeof fromAddress !== "string" || !fromAddress.trim()))
-      || typeof rawAmount !== "string" || !/^0+(?:\.0(?:0\d*)?)?$/.test(rawAmount)
+      || typeof rawAmount !== "string" || !/^\d+(?:\.\d+)?$/.test(rawAmount)
       || (result !== "AUTO_CLOSED" && result !== "MANUAL_CLOSED")
-      || typeof observedAt !== "string" || typeof closedAt !== "string"
-      || !(parseBusinessTime(observedAt) <= parseBusinessTime(closedAt))) return invalid();
+      || typeof observedAt !== "string" || !Number.isFinite(parseBusinessTime(observedAt))
+      || typeof closedAt !== "string" || !Number.isFinite(parseBusinessTime(closedAt))) return invalid();
     return { observationId, network: chain, txid, logIndex, address, userId, fromAddress,
       rawAmount, observedAt, result, closedAt } as const;
   });
