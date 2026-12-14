@@ -41,7 +41,7 @@ const originals = createPendingMutationStore<Original>({
 function pendingFor(record: Original): H6PendingDirectWrite {
   const { commandKey, kind, batchId, serial, createdAt, expiresAt, replayRejection } = record;
   const actionLabel = { RETRY: "重试生成", VOID_BATCH: "整批作废", VOID_CODE: "作废这张码" }[kind];
-  const target = serial == null ? batchId : `${batchId} · 序号 ${fmtNum(serial)}`;
+  const target = serial == null ? batchId : `${batchId} · 序号\u00A0${fmtNum(serial)}`;
   const rejection = isRecheckFailureCode(replayRejection)
     ? describeRetryBlocked({ reasonCode: replayRejection }, record).body
     : replayRejection && displayAdminError(replayRejection);
@@ -109,7 +109,7 @@ async function execute(record: Original, replay: boolean): Promise<H6DirectWrite
     } else {
       const result = await voidH6Code(batchId, record.serial!, { reason }, commandKey);
       recordedAt = result.recordedAt;
-      summary = `序号 ${fmtNum(result.serial)} 已作废，当前状态：已作废。`;
+      summary = `序号\u00A0${fmtNum(result.serial)} 已作废，当前状态：已作废。`;
     }
     originals.forget(batchId, commandKey);
     return { status: "ok", recordedAt: recordedTime(recordedAt), summary };

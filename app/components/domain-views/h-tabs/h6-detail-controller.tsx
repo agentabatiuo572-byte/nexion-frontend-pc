@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Button, Notice } from "@/app/components/rd";
+import { X } from "lucide-react";
+import { IconButton, Notice } from "@/app/components/rd";
 import { businessClock } from "@/lib/admin/business-time";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { displayAdminError, displayAdminReadError } from "@/lib/admin/error-messages";
@@ -321,7 +322,7 @@ export function H6GiftCodesWorkspace({
       if (applied) {
         forgetPending(pending);
         // 只读核对没有操作回执，不用提交时间冒充服务端记录时间或推算作废张数。
-        const result = pending.kind === "VOID_CODE" ? `序号 ${fmtNum(pending.serial!)} 已作废。`
+        const result = pending.kind === "VOID_CODE" ? `序号\u00A0${fmtNum(pending.serial!)} 已作废。`
           : pending.kind === "VOID_BATCH" ? "已整批作废。" : "已发起重试生成。";
         ctx.toast(`批次 ${pending.batchId} ${result}`, "success");
       } else {
@@ -374,6 +375,12 @@ export function H6GiftCodesWorkspace({
     const hasOwn = Boolean(pageBanner || pagePending.length);
     if (!hasOwn && !externalHooks?.topNotice) return undefined;
 
+    const dismissPageBanner = (
+      <IconButton data-size="sm" aria-label="关闭提示" onClick={() => setPageBanner(null)}>
+        <X size={14} aria-hidden />
+      </IconButton>
+    );
+
     return (
       <div ref={topNoticeRef} className="h6-modal-stack">
         {externalHooks?.topNotice}
@@ -388,42 +395,18 @@ export function H6GiftCodesWorkspace({
           />
         ))}
         {(pageBanner?.kind === "voided" || pageBanner?.kind === "void-code") && (
-          <Notice
-            variant="bordered"
-            tone="ok"
-            action={
-              <Button size="sm" variant="ghost" onClick={() => setPageBanner(null)}>
-                知道了
-              </Button>
-            }
-          >
-            {`批次 ${pageBanner.batchId} ${pageBanner.kind === "voided" ? "已整批作废。" : ""}${pageBanner.summary} ${formatBannerClock(pageBanner.recordedAt)} 已记录。`}
+          <Notice variant="bordered" tone="ok" action={dismissPageBanner}>
+            {`批次 ${pageBanner.batchId} ${pageBanner.kind === "voided" ? "已整批作废。" : ""}${pageBanner.summary}${formatBannerClock(pageBanner.recordedAt)} 已记录。`}
           </Notice>
         )}
         {pageBanner?.kind === "retried" && (
-          <Notice
-            variant="bordered"
-            tone="ok"
-            action={
-              <Button size="sm" variant="ghost" onClick={() => setPageBanner(null)}>
-                知道了
-              </Button>
-            }
-          >
-            {`批次 ${pageBanner.batchId} 已发起重试生成。${pageBanner.summary} ${formatBannerClock(pageBanner.recordedAt)} 已记录。`}
+          <Notice variant="bordered" tone="ok" action={dismissPageBanner}>
+            {`批次 ${pageBanner.batchId} 已发起重试生成。${pageBanner.summary}${formatBannerClock(pageBanner.recordedAt)} 已记录。`}
           </Notice>
         )}
         {pageBanner?.kind === "exported" && (
-          <Notice
-            variant="bordered"
-            tone="ok"
-            action={
-              <Button size="sm" variant="ghost" onClick={() => setPageBanner(null)}>
-                知道了
-              </Button>
-            }
-          >
-            {`批次 ${pageBanner.batchId} 已导出并保存：${exportModeLabel(pageBanner.mode)} · 序号 ${fmtNum(pageBanner.rangeStart)}–${fmtNum(pageBanner.rangeEnd)} · ${fmtNum(pageBanner.rows)} 行（已和所选一致）。${formatBannerClock(pageBanner.recordedAt)} 已记录。`}
+          <Notice variant="bordered" tone="ok" action={dismissPageBanner}>
+            {`批次 ${pageBanner.batchId} 已导出并保存：${exportModeLabel(pageBanner.mode)} · 序号\u00A0${fmtNum(pageBanner.rangeStart)}–${fmtNum(pageBanner.rangeEnd)} · ${fmtNum(pageBanner.rows)} 行（已和所选一致）。${formatBannerClock(pageBanner.recordedAt)} 已记录。`}
           </Notice>
         )}
       </div>

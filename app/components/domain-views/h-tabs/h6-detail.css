@@ -15,10 +15,10 @@
   color: var(--rd-text-2);
 }
 
-/* ── 完整详情 1180px 双栏布局（左侧 360px 信息栏 + 右侧码表） ── */
+/* ── 完整详情 1180px 双栏布局（左侧 404px 信息栏 + 右侧码表） ── */
 .h6-detail-wide-grid {
   display: grid;
-  grid-template-columns: 360px minmax(0, 1fr);
+  grid-template-columns: 404px minmax(0, 1fr);
   gap: var(--rd-space-6);
   align-items: start;
   min-width: 0;
@@ -293,7 +293,7 @@
 }
 
 .h6-val-table thead th {
-  padding: var(--rd-space-2);
+  padding: var(--rd-space-2) var(--rd-space-1);
   color: var(--rd-text-3);
   font-size: var(--rd-text-aux);
   line-height: var(--rd-lh-aux);
@@ -305,15 +305,17 @@
 
 .h6-val-table thead th:first-child {
   padding-left: var(--rd-space-3);
+  padding-right: var(--rd-space-2);
   text-align: left;
 }
 
 .h6-val-table thead th:last-child {
+  padding-left: var(--rd-space-2);
   padding-right: var(--rd-space-3);
 }
 
 .h6-val-table tbody td {
-  padding: var(--rd-space-2);
+  padding: var(--rd-space-2) var(--rd-space-1);
   color: var(--rd-text);
   font-weight: var(--rd-weight-medium);
   text-align: right;
@@ -323,13 +325,16 @@
 
 .h6-val-table tbody td:first-child {
   padding-left: var(--rd-space-3);
+  padding-right: var(--rd-space-2);
   color: var(--rd-text-2);
   font-weight: var(--rd-weight-regular);
   text-align: left;
-  white-space: normal;
+  min-width: 8.5em;
+  white-space: nowrap;
 }
 
 .h6-val-table tbody td:last-child {
+  padding-left: var(--rd-space-2);
   padding-right: var(--rd-space-3);
 }
 
@@ -361,12 +366,20 @@
   border-left: 1px solid var(--rd-line);
 }
 
+.h6-val-label {
+  display: block;
+  white-space: nowrap;
+}
+
 .h6-val-sub {
   display: block;
   color: var(--rd-text-3);
   font-size: var(--rd-text-axis);
   line-height: var(--rd-lh-axis);
   font-weight: var(--rd-weight-regular);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 /* ── 右栏：码状态 4 分段条 + 4 列计数图例 ── */
@@ -434,6 +447,14 @@
 
 .h6-code-table td {
   vertical-align: middle;
+}
+
+.h6-code-table :is(th, td):last-child {
+  padding-right: var(--rd-space-1);
+}
+
+.h6-code-actions .rd-iconbtn:focus-visible {
+  outline-offset: 1px;
 }
 
 .h6-code-table tbody tr[data-highlighted="true"] > td {
@@ -752,13 +773,25 @@
 /* 1280px 视口宽抽屉（calc(100vw - 216px) = 1064px）：略收紧左栏与间距，保证 0 横向溢出 */
 @media (max-width: 1420px) {
   .h6-detail-wide-grid {
-    grid-template-columns: 356px minmax(0, 1fr);
+    grid-template-columns: 392px minmax(0, 1fr);
     gap: var(--rd-space-4);
   }
 
   .h6-val-table thead th,
   .h6-val-table tbody td {
-    padding: var(--rd-space-2);
+    padding: var(--rd-space-2) var(--rd-space-1);
+  }
+
+  .h6-val-table thead th:first-child,
+  .h6-val-table tbody td:first-child {
+    padding-left: var(--rd-space-2);
+    padding-right: var(--rd-space-2);
+  }
+
+  .h6-val-table thead th:last-child,
+  .h6-val-table tbody td:last-child {
+    padding-left: var(--rd-space-2);
+    padding-right: var(--rd-space-2);
   }
 
   .h6-code-table {

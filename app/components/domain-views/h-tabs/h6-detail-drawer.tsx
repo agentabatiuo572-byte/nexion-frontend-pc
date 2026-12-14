@@ -211,7 +211,7 @@ export function H6PendingDirectWriteBanner({
     <Notice
       variant="bordered"
       tone="warn"
-      title={`上次「${pending.actionLabel}」结果待确认`}
+      title={pending.replayRejection ? `上次「${pending.actionLabel}」没有生效` : `上次「${pending.actionLabel}」结果待确认`}
       actionBelow
       action={
         <>
@@ -252,14 +252,14 @@ export function H6PendingDirectWriteBanner({
       <p>
         {pending.summary}
         {pending.replayRejection
-          ? ` 按原操作重试被拒绝：${withoutEndStop(pending.replayRejection)}。原操作没有生效；核实批次当前状态后，可点「核实后解除」。`
+          ? `按原操作重试被拒绝：${withoutEndStop(pending.replayRejection)}。核实批次当前状态后，可点「核实后解除」。`
           : expired
-            ? ` ${RETRY_EXPIRED_TEXT}请先刷新核对当前状态。`
+            ? `${RETRY_EXPIRED_TEXT}请先刷新核对当前状态。`
             : pending.retryError
-              ? ` ${pending.retryError}`
+              ? pending.retryError
               : retryable
-                ? " 请先刷新核对当前状态；确认未生效后可按原操作重试，不会重复执行。"
-                : " 请先刷新核对当前状态；刷新后若原操作仍可执行，会显示重试入口。"}
+                ? "请先刷新核对当前状态；确认未生效后可按原操作重试，不会重复执行。"
+                : "请先刷新核对当前状态；刷新后若原操作仍可执行，会显示重试入口。"}
       </p>
       {pending.checkError && <p>{`刚才没读到批次当前状态：${withoutEndStop(pending.checkError)}。可以再点「刷新核对」。`}</p>}
       <details className="h6-pending-tech">
@@ -519,12 +519,12 @@ export function H6DetailDrawer({
               {valuation.rows.map((row, index) => (
                 <tr key={row.key} data-coverage={row.isCoverage ? "true" : undefined}>
                   <td>
-                    {row.label}
+                    <span className="h6-val-label">{row.label}</span>
                     {row.subLabel && (
                       <span
                         className="h6-val-sub"
-                        title={row.subLabelFull}
-                        aria-label={row.subLabelFull}
+                        title={row.subLabelFull ?? row.subLabel}
+                        aria-label={row.subLabelFull ?? row.subLabel}
                       >
                         {row.subLabel}
                       </span>
@@ -1300,24 +1300,44 @@ export function H6DetailDrawer({
                   )}
                 </dd>
               </div>
-              <div className="h6-detail-kv-row">
-                <dt>{activeBatch.state === "REJECTED" && activeBatch.checker ? "驳回人" : "批准人"}</dt>
-                <dd data-weak={activeBatch.checker || activeBatch.checkerId ? undefined : ""}>
-                  {activeBatch.checker || activeBatch.checkerId ? (
-                    <>
-                      <span>{activeBatch.checker ?? `管理员 #${activeBatch.checkerId}`}</span>
-                      {activeBatch.approvedAt && (
-                        <span className="h6-detail-kv-time">
-                          {" · "}
-                          <ListTime value={activeBatch.approvedAt} />
+              {(() => {
+                const autoRejected = activeBatch.state === "REJECTED" && describeRejectedReason(activeBatch).auto;
+                const checkerName = activeBatch.checker ?? (activeBatch.checkerId ? `管理员 #${activeBatch.checkerId}` : null);
+                return (
+                  <div className="h6-detail-kv-row">
+                    <dt>{autoRejected ? "驳回" : activeBatch.state === "REJECTED" && activeBatch.checker ? "驳回人" : "批准人"}</dt>
+                    {autoRejected ? (
+                      <dd>
+                        <span>
+                          {checkerName ? `系统自动（${checkerName} 批准时复检未通过）` : "系统自动（批准时复检未通过）"}
                         </span>
-                      )}
-                    </>
-                  ) : (
-                    "未批准"
-                  )}
-                </dd>
-              </div>
+                        {activeBatch.approvedAt && (
+                          <span className="h6-detail-kv-time">
+                            {" · "}
+                            <ListTime value={activeBatch.approvedAt} />
+                          </span>
+                        )}
+                      </dd>
+                    ) : (
+                      <dd data-weak={checkerName ? undefined : ""}>
+                        {checkerName ? (
+                          <>
+                            <span>{checkerName}</span>
+                            {activeBatch.approvedAt && (
+                              <span className="h6-detail-kv-time">
+                                {" · "}
+                                <ListTime value={activeBatch.approvedAt} />
+                              </span>
+                            )}
+                          </>
+                        ) : (
+                          "未批准"
+                        )}
+                      </dd>
+                    )}
+                  </div>
+                );
+              })()}
               <div className="h6-detail-kv-row">
                 <dt>审批单</dt>
                 <dd>
