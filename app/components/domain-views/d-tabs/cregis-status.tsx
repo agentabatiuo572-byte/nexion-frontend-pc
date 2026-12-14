@@ -30,6 +30,7 @@ import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-pre
 import { CregisAutoForward } from "./cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
+import { CregisDustRecords } from "./cregis-dust-records";
 import { LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, catAmount, fixedCatAmount, readParam, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
 import { DListBand } from "./d-list-band";
 import { formatFixedAmount } from "./d-amount";
@@ -787,7 +788,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
   const [loading, setLoading] = useState(true);
   const { data, hasMore: heldHasMore, loadMore: loadMoreHeld, loadingMore: heldLoadingMore, loadMoreError: heldMoreError } = useCregisHeldDeliveryPagination(firstPage, loading);
   const [busy, setBusy] = useState(false);
-  const [sub, setSub] = useState(() => readParam("sub", ["records", "exceptions", "settings", "funds"]) ?? "records");
+  const [sub, setSub] = useState(() => readParam("sub", ["records", "exceptions", "dust", "settings", "funds"]) ?? "records");
   const subIds = useTabIds();
   const [extraAlerts, setExtraAlerts] = useState<ExceptionRow[]>([]);
   const [extraReviewCases, setExtraReviewCases] = useState<ExceptionRow[]>([]);
@@ -1619,6 +1620,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
     <PageTabs ids={subIds} level={2} label="USDT 操作分区" value={sub} onChange={setSub} items={[
       { value: "records", label: "收款记录" },
       { value: "exceptions", label: "异常处理", count: exceptionsCountText },
+      { value: "dust", label: "粉尘记录" },
       { value: "settings", label: "充值与地址设置" },
       { value: "funds", label: "归集与转入" },
     ]} />
@@ -1721,6 +1723,10 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
           openReviewForProposal({ cid: source.cid, network: source.network, lowAmount: true, sourceId: source.sourceId, draft: draftFor(source.cid) }, { kind: "low-amount" });
         }}
         claim={claim} onClaimClose={() => { reviewIntent.current++; setReviewLookup(null); closeClaim(); }} onChanged={() => { syncPending(); void refresh(); }} />}
+    </div>
+
+    <div {...subIds.panel("dust")} hidden={sub !== "dust"} className="rd-tab-pane">
+      <CregisDustRecords reloadKey={childKey} onOpenExceptions={() => setSub("exceptions")} />
     </div>
 
     <div {...subIds.panel("settings")} hidden={sub !== "settings"} className="rd-tab-pane">
