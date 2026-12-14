@@ -293,7 +293,7 @@
 }
 
 .h6-val-table thead th {
-  padding: var(--rd-space-2) var(--rd-space-3);
+  padding: var(--rd-space-2);
   color: var(--rd-text-3);
   font-size: var(--rd-text-aux);
   line-height: var(--rd-lh-aux);
@@ -304,11 +304,16 @@
 }
 
 .h6-val-table thead th:first-child {
+  padding-left: var(--rd-space-3);
   text-align: left;
 }
 
+.h6-val-table thead th:last-child {
+  padding-right: var(--rd-space-3);
+}
+
 .h6-val-table tbody td {
-  padding: var(--rd-space-2) var(--rd-space-3);
+  padding: var(--rd-space-2);
   color: var(--rd-text);
   font-weight: var(--rd-weight-medium);
   text-align: right;
@@ -317,10 +322,15 @@
 }
 
 .h6-val-table tbody td:first-child {
+  padding-left: var(--rd-space-3);
   color: var(--rd-text-2);
   font-weight: var(--rd-weight-regular);
   text-align: left;
   white-space: normal;
+}
+
+.h6-val-table tbody td:last-child {
+  padding-right: var(--rd-space-3);
 }
 
 .h6-val-table tbody tr:last-child td {
@@ -742,7 +752,7 @@
 /* 1280px 视口宽抽屉（calc(100vw - 216px) = 1064px）：略收紧左栏与间距，保证 0 横向溢出 */
 @media (max-width: 1420px) {
   .h6-detail-wide-grid {
-    grid-template-columns: 332px minmax(0, 1fr);
+    grid-template-columns: 356px minmax(0, 1fr);
     gap: var(--rd-space-4);
   }
 
