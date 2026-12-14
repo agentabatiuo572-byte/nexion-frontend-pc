@@ -5,6 +5,7 @@
  * 读取范围分开：客服走 support-workbench，隐藏处理入口和写动作，支付安全解除是唯一例外（W05）。
  * 页面只消费后端聚合的 360 画像和操作接口，缺的区块不显示，权限裁剪不靠前端补造（C1-P10）。
  */
+import { GIFT_CODE_TRIAL_NAME, GIFT_CODE_TRIAL_REASON, isGiftCodeTrial } from "@/lib/admin/device-source";
 import { permName } from "@/lib/admin/rbac-labels";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { tabPath } from "@/lib/nav/page-tab-record";
@@ -123,6 +124,7 @@ type C1Command = PendingMutationRecord & {
   version?: number;
   deviceId?: number;
   deviceStatus?: string;
+  sourceChannel?: string;
   /** 重试被后端明确拒绝过，只有这时才给「解除待确认」（OP-93 第 8 条）。存在记录里，刷新和过期后还在。 */
   rejection?: { status: number; reasonCode?: string; backendMessage?: string };
   /** 改版前留下的记录：只有命令号和目标，没存理由，不能原样重试（OP-94），但原操作可能已经生效，要留着核对。 */
@@ -199,6 +201,8 @@ const C1_SESSION_STATUS_FILTERS: ReadonlyArray<readonly [SessionStatusFilter, st
   ["EXPIRED", "已过期"],
 ];
 const FINAL_DEVICE_STATUS = ["RECYCLED", "DEACTIVATED", "INACTIVE", "RETIRED"];
+const deviceSource = (row: JsonRecord) => isGiftCodeTrial(row.sourceChannel) ? GIFT_CODE_TRIAL_NAME
+  : asText(row.sourceChannel, "").toUpperCase() === "TRIAL" ? "试用转正" : "";
 const phoneDevice = (row: JsonRecord) => ["PHONE", "MOBILE"].includes(asText(row.productTier, "").toUpperCase()) || ["phone", "mobile"].includes(asText(row.productCode, "").toLowerCase());
 /** 后台「设备回收」的设备仍归原用户，可以到设备运行管理申请撤销回收；App 升级置换的归属已变，后台「回收并记录置换」的撤销后也不派单，手机后台没有撤销入口，都不开放。 */
 const restorableDevice = (row: JsonRecord) => asText(row.status, "").toUpperCase() === "RECYCLED" && asText(row.ownershipStatus, "") === "OWNED"
@@ -739,6 +743,7 @@ function recordConclusion(kind: RecordKind, row: JsonRecord): { tone: StateTone;
     : withdrawalTone(row) === "warn" ? { tone: "warn", text: "这笔提现等待审核或复查，请到提现审核处理。" }
     : withdrawalTone(row) === "ok" ? { tone: "ok", text: "这笔提现已到账，无需重复放行。" }
     : withdrawalTone(row) === "progress" ? { tone: "progress", text: "这笔提现正在处理中，请到提现审核跟进原单。" } : undefined;
+  if (kind === "device" && isGiftCodeTrial(row.sourceChannel)) return { tone: "neutral", text: GIFT_CODE_TRIAL_REASON };
   if (kind === "device") return deviceAbnormal(row) ? { tone: "danger", text: "这台设备有异常，请到设备运行管理核对。" }
     : restorableDevice(row) ? { tone: "neutral", text: "这台设备已被运营回收，仍归这位用户。回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效。" }
     : FINAL_DEVICE_STATUS.includes(String(row.status).toUpperCase()) ? { tone: "neutral", text: "这台设备已回收或停用，不能再回收或记录置换。" } : undefined;
@@ -1369,6 +1374,9 @@ export default function UserDetailPage() {
 
   /** 结果未知时转成页面上方的待确认条，这个对象在确认前不能再操作（OP-93）。做法同提现审核的 sendCommand。 */
   /** 结果提示里的设备写「设备名 · 尾号」（BUG-643，复审 F06）：按 deviceId 从这次读到的设备明细取；取不到时用标签，旧记录的标签存的是完整编号，只写尾号。 */
+  const deviceSourceBlock = (deviceId?: number, sourceChannel?: string) =>
+    isGiftCodeTrial(sourceChannel) || isGiftCodeTrial(devices.find(row => asNumber(row.id) === deviceId)?.sourceChannel)
+      ? GIFT_CODE_TRIAL_REASON : undefined;
   const deviceResult = (command: C1CommandInput) => {
     const row = devices.find((item) => asNumber(item.id) === command.deviceId);
     const instance = asText(row?.instanceNo, "");
@@ -1382,6 +1390,10 @@ export default function UserDetailPage() {
     if (isRobot) return;
     if (String(useAdminAuth.getState().session?.adminId) !== command.adminKey) throw new Error("COMMAND_INVESTIGATION_FORBIDDEN");
     if (staleWriteReason) throw new Error(staleWriteReason);
+    if (command.kind === "replace" || command.kind === "recycle") {
+      const block = deviceSourceBlock(command.deviceId, command.sourceChannel);
+      if (block) throw new Error(block);
+    }
     const slot = commandSlot(command);
     const saved = c1UserCommands.list().find(record => record.fingerprint === slot && record.adminKey === command.adminKey);
     const retained = saved?.commandKey;
@@ -1399,7 +1411,7 @@ export default function UserDetailPage() {
         if (command.kind === "nickname") nextNickname = (await resetUserNickname(command.userId, command.nickname ?? "", command.reason, command.operator, commandKey)).nickname;
         if (command.kind === "unbind") await unbindUserPaymentMethod(command.userId, command.methodId ?? 0, command.version ?? 0, command.reason, command.operator, commandKey);
         if (command.kind === "rebind") await notifyUserPaymentMethodRebind(command.userId, command.methodId ?? 0, command.version ?? 0, command.reason, command.operator, commandKey);
-        if (command.kind === "replace" || command.kind === "recycle") await executeUserDeviceTradein(command.userId, command.deviceId ?? 0, command.kind, command.reason, command.operator, commandKey);
+        if (command.kind === "replace" || command.kind === "recycle") await executeUserDeviceTradein(command.userId, command.deviceId ?? 0, command.kind, command.reason, command.operator, commandKey, command.sourceChannel);
       } catch (cause) {
         const unknown = outcomeUnknown(cause);
         // 新号被明确拒绝才丢号。结果未知必须保号；重试的是原命令时，明确失败也证明不了原命令的结果，继续保留。
@@ -1437,6 +1449,7 @@ export default function UserDetailPage() {
   const busyReason = loading || referralRetrying ? PROFILE_REREAD_BLOCK : actionPending ? `正在执行：${actionPending}` : undefined;
   // 先查原结果，明确查不到才开放「按原操作重试」（OP-93 第 7 条），设备和账户操作一样。
   const pendingRetryBlock = (command: C1Command) => {
+    if (isDeviceCommand(command) && deviceSourceBlock(command.deviceId, command.sourceChannel)) return GIFT_CODE_TRIAL_REASON;
     if (isExplicitRejection(command.rejection)) return "重试被明确拒绝";
     const result = pendingFound[command.commandKey];
     // 已经查到的说清是哪种情况，不把「查到了别的结论」说成「还没查」。
@@ -1530,7 +1543,7 @@ export default function UserDetailPage() {
   const methodBlock = (method: UserPaymentMethod) => pendingCommands.some((command) => command.methodId === method.id)
     ? "这张卡有结果未知的操作，先到页面上方核对"
     : paymentLoading ? "正在加载支付方式，读完再操作" : busyReason;
-  const deviceBlock = (deviceId: number) => pendingCommands.some((command) => command.deviceId === deviceId) ? "这台设备有结果未知的操作，先到页面上方核对" : busyReason ?? staleWriteReason;
+  const deviceBlock = (deviceId: number) => deviceSourceBlock(deviceId) ?? (pendingCommands.some((command) => command.deviceId === deviceId) ? "这台设备有结果未知的操作，先到页面上方核对" : busyReason ?? staleWriteReason);
 
   const openNicknameReset = () => {
     if (isRobot) return;
@@ -1561,7 +1574,7 @@ export default function UserDetailPage() {
   });
   };
   const openDeviceAction = (device: JsonRecord, operation: "replace" | "recycle") => {
-    if (isRobot) return;
+    if (isRobot || isGiftCodeTrial(device.sourceChannel)) return;
     const deviceId = asNumber(device.id);
     const instance = asText(device.instanceNo);
     // 结果提示和「正在执行」写「动作 · 设备名 · 尾号」，不露 PG- 这类前缀（TX-05、BUG-643）；待确认条对象格只写其中的设备名和尾号，动作写进同一行的结论（见 recoveryItems）。完整编号在悬停里。只改新写入的记录，旧记录照原样显示。
@@ -1587,7 +1600,7 @@ export default function UserDetailPage() {
       confirmTone: "danger",
       irreversible: operation === "replace" || phoneDevice(device),
       statedBrief: { impact: operation === "replace" ? "和设备回收的差别：多记一张已完成的置换单，留下这次置换的记录；回收后不能撤销。部分设备有任务没结束时系统会拒绝，按提示处理。" : phoneDevice(device) ? "和回收并记录置换的差别：不留置换单。这是手机，后台不提供手机的撤销回收，回收后不能撤销。部分设备有任务没结束时系统会拒绝，按提示处理。" : "和回收并记录置换的差别：不留置换单；回收错了可以申请撤销回收。部分设备有任务没结束时系统会拒绝，按提示处理。", check: "核对设备编号尾号和用户，理由写清依据或工单号。" },
-      run: (reason) => execute({ kind: operation, label: `${operation === "replace" ? "回收并记录置换" : "设备回收"} · ${deviceText}`, adminKey, userId: c3UserId, reason, operator: currentAdminOperator(), deviceId, deviceStatus: asText(device.status) }),
+      run: (reason) => execute({ kind: operation, label: `${operation === "replace" ? "回收并记录置换" : "设备回收"} · ${deviceText}`, adminKey, userId: c3UserId, reason, operator: currentAdminOperator(), deviceId, deviceStatus: asText(device.status), sourceChannel: asText(device.sourceChannel, "") }),
     });
   };
 
@@ -2046,28 +2059,31 @@ export default function UserDetailPage() {
   // 机器人的记录不在提现审核、对账这些页，设备和订单页默认也不含机器人：不给这些入口（ST-62、PRD §6.5）。
   const goTarget = isRobot ? undefined : record?.kind === "withdrawal" && current && canReadD2 && withdrawalTone(current) !== "ok" ? { label: "去提现审核 →", pathname: "/finance/withdrawals", query: { group: "all", q: asText(current.withdrawalNo, ""), returnTo: selfHref } }
     : record?.kind === "device" && current && deviceAbnormal(current) && reach("/devices/ops") ? { label: "去设备运行管理 →", pathname: "/devices/ops", query: { returnTo: selfHref } }
-    : record?.kind === "device" && current && restorableDevice(current) && canProposeRestore && reach("/devices/ops", "device_e5_read") ? { label: "去撤销回收 →", pathname: "/devices/ops", query: { keyword: asText(current.instanceNo, ""), returnTo: selfHref } }
+    : record?.kind === "device" && current && !isGiftCodeTrial(current.sourceChannel) && restorableDevice(current) && canProposeRestore && reach("/devices/ops", "device_e5_read") ? { label: "去撤销回收 →", pathname: "/devices/ops", query: { keyword: asText(current.instanceNo, ""), returnTo: selfHref } }
     : record?.kind === "order" && current && orderTone(current) === "danger" && reach("/devices/orders") ? { label: "去订单进度 →", pathname: "/devices/orders", query: { returnTo: selfHref } }
     : record?.kind === "topup" && current && current.sourceType === "DIRECT_PURCHASE" && reach("/finance/recon") ? { label: "去订单付款核对 →", pathname: "/finance/recon", query: { section: "payments", returnTo: selfHref } }
     : (record?.kind === "deposit" || record?.kind === "topup") && current && depositTone(current) === "danger" && reach("/finance/recon") ? { label: "去充值与收款对账 →", pathname: "/finance/recon", query: { returnTo: selfHref } }
     : undefined;
   const goLink = goTarget && <Link className="rd-btn" data-variant="secondary" data-size="md" href={{ pathname: goTarget.pathname, query: goTarget.query }} prefetch={false}><span className="rd-btn-face">{goTarget.label}</span></Link>;
   const robotAdminFooterLink = isRobot && robotAdminHref && <Link className="rd-btn" data-variant="secondary" data-size="md" href={robotAdminHref} prefetch={false}><span className="rd-btn-face">{ROBOT_ADMIN_LINK}</span></Link>;
-  const robotRestore = isRobot && record?.kind === "device" && !!current && restorableDevice(current) && canProposeRestore && reach("/devices/ops", "device_e5_read");
+  const restoreBlock = currentDevice && restorableDevice(currentDevice) && canProposeRestore && reach("/devices/ops", "device_e5_read")
+    ? isRobot ? ROBOT_WRITE_BLOCKED : isGiftCodeTrial(currentDevice.sourceChannel) ? GIFT_CODE_TRIAL_REASON : undefined
+    : undefined;
   const recordProps = (kind: RecordKind) => ({ selected: record?.kind === kind && !record.latest ? record.index : undefined, onOpen: (index: number) => setRecord({ kind, index }) });
   const deviceColumns: Column[] = [
     // 第一行设备名和规格，第二行编号尾号，完整编号在悬停和抽屉里（TX-05，不露 PG-、NEX-ORD-、TRIAL-DEV- 这类前缀）。
     // 试用转正的设备叫法和设备运行管理同一个（来源 TRIAL）。操作列是「回收并记录置换」加「设备回收」，五列在 1024 放不下（DT-16）。
     { label: "设备 · 编号尾号", cell: (row) => {
       const instance = asText(row.instanceNo, "");
+      const source = deviceSource(row);
       return <Cell main={[asText(row.name, ""), formatC1DeviceTier(row.productTier)].filter((text) => text && text !== "—").join(" · ") || "—"}
-        sub={instance ? <>{asText(row.sourceChannel, "").toUpperCase() === "TRIAL" ? "试用转正 · " : ""}<span data-mono>{instance.slice(-6)}</span></> : "—"} title={instance || undefined} />;
+        sub={instance ? <>{source && `${source} · `}<span data-mono>{instance.slice(-6)}</span></> : source || "—"} title={instance || undefined} />;
     } },
     { label: "状态", cell: (row) => <Cell main={deviceTag(row)} sub={formatC1RuntimeStatus(row.runtimeStatus)} /> },
     { label: "设定日收益", align: "right", cell: (row) => <Cell num main={catAmount("hold", row.dailyUsdt, "USDT")} sub={catAmount("hold", row.dailyNex, "UVT")} /> },
     ...(canWriteC2 ? [{ label: "操作", align: "right" as const, end: true, cell: (row: JsonRecord) => {
       const deviceId = asNumber(row.id);
-      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return isRobot ? <Button size="sm" disabledReason={ROBOT_WRITE_BLOCKED}>撤销回收</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
+      if (deviceId && restorableDevice(row) && canProposeRestore && reach("/devices/ops", "device_e5_read")) return isRobot || isGiftCodeTrial(row.sourceChannel) ? <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : GIFT_CODE_TRIAL_REASON}>撤销回收</Button> : <Link className="rd-btn" data-variant="secondary" data-size="sm" href={{ pathname: "/devices/ops", query: { keyword: asText(row.instanceNo, ""), returnTo: selfHref } }} prefetch={false}><span className="rd-btn-face">撤销回收 →</span></Link>;
       if (!deviceId || FINAL_DEVICE_STATUS.includes(asText(row.status, "").toUpperCase())) return "—";
       return <Cell full main={<span className="rd-row-actions">
         <Button size="sm" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(deviceId)} onClick={() => openDeviceAction(row, "replace")}>回收并记录置换</Button>
@@ -2808,11 +2824,11 @@ export default function UserDetailPage() {
         } : undefined}
         footer={currentDevice && currentDeviceWritable
           ? <Decision note={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))}
-              explain={isRobot ? undefined : "两个操作都让设备回收并离线，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，不能撤销；设备回收不留单，回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效；手机不能撤销。"}
+              explain={isRobot || isGiftCodeTrial(currentDevice.sourceChannel) ? undefined : "两个操作都让设备回收并离线，不退钱，不发新设备。回收并记录置换多记一张已完成的置换单，不能撤销；设备回收不留单，回收错了可以到设备运行管理申请撤销回收，另一位超级管理员批准后生效；手机不能撤销。"}
               danger={<Button variant="danger-outline" disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "recycle")}>设备回收</Button>}
               others={<>{robotAdminFooterLink}{goLink}<Button disabledReason={isRobot ? ROBOT_WRITE_BLOCKED : deviceBlock(asNumber(currentDevice.id))} onClick={() => openDeviceAction(currentDevice, "replace")}>回收并记录置换</Button></>} />
-          : robotRestore
-            ? <Decision note={ROBOT_WRITE_BLOCKED} others={<>{robotAdminFooterLink}<Button disabledReason={ROBOT_WRITE_BLOCKED}>撤销回收</Button></>} />
+          : restoreBlock
+            ? <Decision note={restoreBlock} others={<>{robotAdminFooterLink}<Button disabledReason={restoreBlock}>撤销回收</Button></>} />
           : canReadNotificationEvidence && Number.isSafeInteger(currentNotificationId) && currentNotificationId > 0
             ? <Decision primary={<Button onClick={() => { setRecord(null); setNotificationEvidence({ userKey, authEpoch, id: currentNotificationId }); }}>查看时间证据</Button>} />
             : goLink ? <Decision primary={goLink} /> : undefined}>

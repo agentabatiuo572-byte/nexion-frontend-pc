@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { GIFT_CODE_GATE, hasCompleteGateKeys } from "./j1-gates";
 import { UNAVAILABLE_GATES } from "@/lib/admin/j-client";
 
 type ApiResult<T> = {
@@ -25,8 +26,6 @@ export type OpsDashboardAlert = {
   /** 关闭且待补录的可用业务，只有 J1-AUTO-CONFIRM 带。 */
   closedPending?: { key: string; name: string }[];
 };
-
-const J1_ALERT_GATE_KEYS = ["withdraw", "staking", "genesis", "exchange", "trial"] as const;
 
 function requiredText(value: unknown, field: string) {
   if (typeof value !== "string" || !value.trim()) {
@@ -212,7 +211,7 @@ async function readKillSwitchAlerts() {
   if (!Array.isArray(payload.data.activeGates)) {
     throw new Error("J1_ALERTS_FIELD_REQUIRED:activeGates");
   }
-  if (payload.data.activeGateCount !== J1_ALERT_GATE_KEYS.length) {
+  if (payload.data.activeGateCount !== payload.data.activeGates.length) {
     throw new Error("J1_ALERTS_CONTRACT_INVALID:activeGateCount");
   }
   const gates = payload.data.activeGates.map((value, index) => {
@@ -223,17 +222,18 @@ async function readKillSwitchAlerts() {
     if (typeof row.enabled !== "boolean" || typeof row.emergency !== "boolean") {
       throw new Error(`J1_ALERTS_FIELD_REQUIRED:activeGates.${index}.status`);
     }
+    const key = requiredText(row.key, `activeGates.${index}.key`);
+    if (key === GIFT_CODE_GATE.key && (row.key !== key || row.name !== GIFT_CODE_GATE.name || (row.enabled && row.emergency))) {
+      throw new Error(`J1_ALERTS_CONTRACT_INVALID:activeGates.${index}`);
+    }
     return {
-      key: requiredText(row.key, `activeGates.${index}.key`),
+      key,
       name: requiredText(row.name, `activeGates.${index}.name`),
       enabled: row.enabled,
       emergency: row.emergency,
     };
   });
-  const gateKeys = new Set(gates.map((gate) => gate.key));
-  if (gates.length !== J1_ALERT_GATE_KEYS.length
-    || gateKeys.size !== J1_ALERT_GATE_KEYS.length
-    || J1_ALERT_GATE_KEYS.some((key) => !gateKeys.has(key))) {
+  if (!hasCompleteGateKeys(gates.map((gate) => gate.key))) {
     throw new Error("J1_ALERTS_CONTRACT_INVALID:activeGates.keys");
   }
   const pending = payload.data.autoConfirmations.map((value, index) => {

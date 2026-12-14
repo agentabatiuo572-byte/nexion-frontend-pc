@@ -4,7 +4,7 @@ import { isRetryExpired } from "@/lib/admin/pending-mutation-store";
 import { eCommandClosureOffer } from "@/lib/admin/e-command-investigation";
 
 /**
- * J1 紧急停用开关（应急控制页，PG-48）。五项业务：提现、质押、创世节点、兑换、试用。
+ * J1 紧急停用开关（应急控制页，PG-48）。原五项业务及可选的礼品码开关。
  * 第一层：结论、待补录、统计、业务卡、批量关停。总表、参数、规则收起；有业务已关停时备付金检查展开。
  * 业务卡是控制区：关停和恢复入口不收进折叠组。关停不查覆盖率，恢复前查覆盖率（等于红线算通过），补录不恢复业务（OP-56）。
  * 恢复提交 A2 应急审批，另一位有权超管批准后生效；资金业务批准时重查覆盖率，试用免查（BE-08）。
@@ -24,6 +24,7 @@ import { fProposalEndText } from "../f-tabs/f-release";
 import { compareEditDecimals } from "../design-kit";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { EmergencyOutcomeUncertainError, UNAVAILABLE_GATES, canRequestJ1Restore, createJEmergencyCommandKey, isEmergencyOutcomeUncertain } from "@/lib/admin/j-client";
+import type { J1GateKey } from "@/lib/admin/j1-gates";
 import type { AutoConfirmationRow, AutoRuleRow, EmergencySlaRow, JGate, KillSwitchOverview } from "@/lib/admin/j-client";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { createPendingMutationStore, isPendingCommandOwnedBy, type PendingMutationExtra, type PendingMutationRecord } from "@/lib/admin/pending-mutation-store";
@@ -173,7 +174,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
   const covPass = data?.coverage.valuationReliable === true && data.coverage.recoveryAllowedByServer === true;
 
   // 运营勾选要批量关停的业务。
-  const [sel, setSel] = useState<Record<string, boolean>>({});
+  const [sel, setSel] = useState<Partial<Record<J1GateKey, boolean>>>({});
   const [readAt, setReadAt] = useState("");
   /** 上次读到的状态：读取失败时给人看，控制项不露（PG-48）。 */
   const lastRead = useRef<KillSwitchOverview | null>(null);
@@ -349,7 +350,7 @@ export function J1KillSwitch({ ctx }: { ctx: JCtx }) {
   /** 读回只给现在的事实。状态变了可能是别人改的，不能当成原命令的回执（OP-95 丙档）。 */
   const verifyPending = async (record: J1Pending) => { await checkInvestigation(record).catch(() => undefined); };
 
-  const submitRestore = async (g: Pick<JGate, "key" | "name" | "amplifies">, reason?: string) => {
+  const submitRestore = async (g: Pick<JGate, "name" | "amplifies"> & { key: string }, reason?: string) => {
     if (!session || !canResume) throw new Error("当前账号没有发起恢复审批的权限。");
     const slot = `${session.adminId}:${g.key}`;
     const previous = restoreAttempts.list().find((record) => record.fingerprint === slot);

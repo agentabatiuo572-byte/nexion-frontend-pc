@@ -1,6 +1,7 @@
 import type { A2OperationRow, A2RoleGrantsReview } from "./a2-client";
 import { isFirstA2DisclosurePublish } from "./disclosure-publication-diagnostic";
 import { nexGridBrandText } from "./brand-copy";
+import { J1_GATE_NAMES } from "./j1-gates";
 import { k1EarningSourceName } from "./k1-earning-sources";
 import { parseK1ReleaseTicketBefore } from "./k1-release-ticket";
 import { operatorDeviceStatus } from "./e-operator-display";
@@ -51,8 +52,8 @@ const REVIEW_OPERATION_BY_ACTION: Record<string, string> = {
 };
 
 /** J1 恢复单后端存的对象是开关代号（「恢复业务开关 · withdraw」）；显示成紧急停用开关页卡片上的名字（OpsKillSwitchService 的 GATE_SEEDS）。 */
-const J1_GATE_NAMES: Record<string, string> = { withdraw: "提现开关", staking: "质押开关", genesis: "创世节点开关", exchange: "兑换开关", trial: "试用开关" };
-export const j1GateName = (key: string) => J1_GATE_NAMES[key] ?? key;
+const gateNames: Record<string, string> = J1_GATE_NAMES;
+export const j1GateName = (key: string) => gateNames[key] ?? key;
 
 /** F1 写入的动作后缀区分晋升和降级（可以选「降级」和 V8），只有晋升才免覆盖率、按发起权限撤回。 */
 export function isV8PromotionAction(operationCode: string | null | undefined, action: string) {

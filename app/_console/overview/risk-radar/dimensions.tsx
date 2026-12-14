@@ -10,6 +10,7 @@ import { AlertTriangle, ArrowLeftRight, Ban, CircleHelp, Gauge, Gem, Hourglass, 
 import { BarList, Fact, Facts, Figure, StatusTag, ThresholdMeter } from "@/app/components/rd";
 import type { StateTone } from "@/app/components/rd";
 import type { B5Radar } from "@/lib/admin/b5-client";
+import { J1_GATE_NAMES } from "@/lib/admin/j1-gates";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
 import { amountText } from "@/lib/admin/treasury-amount";
@@ -24,7 +25,7 @@ const LEVEL_TAG: Record<Level, string> = { danger: "告警", warn: "注意", ok:
 const LEVEL_RANK: Record<Level, number> = { danger: 0, warn: 1, neutral: 2, ok: 3 };
 
 /** 和「紧急停用开关」同名同序（J1、B0 一致）：提现、试用、兑换、创世节点、质押。 */
-export const GATE_NAMES: Record<string, string> = { withdraw: "提现开关", trial: "试用开关", exchange: "兑换开关", genesis: "创世节点开关", staking: "质押开关" };
+export const GATE_NAMES = J1_GATE_NAMES;
 const GATE_ICON: Record<string, LucideIcon> = { withdraw: Landmark, staking: Layers, genesis: Gem, exchange: ArrowLeftRight, trial: Ticket };
 
 /** 接口给的比率不舍入，大数加千分位（DT-14）：0.5234 写 52.34%，10981.9 写 10,981.9%。 */

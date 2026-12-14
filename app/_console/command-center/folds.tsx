@@ -27,6 +27,7 @@ import { compareDecimal } from "@/lib/admin/f1-rank-benefit";
 import { liabilityDisplayName } from "@/lib/admin/liability-labels";
 import { B5_PATH } from "@/lib/admin/risk-feed";
 import { operatorCopyText } from "@/lib/admin/operator-copy";
+import { GIFT_CODE_GATE } from "@/lib/admin/j1-gates";
 import { UNAVAILABLE_GATES, byGateDisplayOrder } from "@/lib/admin/j-client";
 import { amountDisplay, fmtAmount, fmtAmountCompact, fmtConfigPct, fmtNum, fmtPct } from "@/lib/format";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -441,7 +442,7 @@ export function FundFold({ ledger, liquidity, error, retrying, onRetry, alert, l
 
 /* ══════════ 2. 风险与开关 ══════════ */
 
-const GATE_NAMES: Record<string, string> = { withdraw: "提现", exchange: "兑换", staking: "质押", genesis: "创世节点", trial: "免费试用" };
+const GATE_NAMES: Record<string, string> = { withdraw: "提现", exchange: "兑换", staking: "质押", genesis: "创世节点", trial: "免费试用", [GIFT_CODE_GATE.key]: GIFT_CODE_GATE.name };
 
 /** 暂不可用的业务和 J1 用同一份清单：不列、不计数、不提醒。 */
 export function availableGates(risk: BRiskRadar) {

@@ -1,3 +1,4 @@
+import { GIFT_CODE_TRIAL } from "./device-source.ts";
 import { parsePhonePolicy, type PhonePolicy } from "./phone-replacement-contract.ts";
 type UnknownRecord = Record<string, unknown>;
 
@@ -85,7 +86,7 @@ function validateE5Device(value: unknown, message: string, phones: boolean) {
   if (row.status != null) text(row.status, message);
   if (!phones) {
     if (!["WAITING_ACTIVATION", "WAITING_INIT", "LEGACY_PENDING", "RUNNING", "WAITING_CONFIG", "PAUSED", "CLOSING", "STOPPED", "UNBOUND", "ERROR", "SIM_OFF"].includes(String(row.simState))) throw new Error(message);
-    if (!["ORDER", "TRADE_IN", "TRIAL", "PROMOTION_GIFT"].includes(String(row.sourceChannel))) throw new Error(message);
+    if (typeof row.sourceChannel !== "string" || !["ORDER", "TRADE_IN", "TRIAL", "PROMOTION_GIFT", GIFT_CODE_TRIAL].includes(row.sourceChannel)) throw new Error(message);
     if (row.hostingLabel !== null) text(row.hostingLabel, message, true);
     nonNegativeInteger(row.activeDevicesForUser, message);
     nonNegativeInteger(row.maxDevicesPerUser, message, 1);
