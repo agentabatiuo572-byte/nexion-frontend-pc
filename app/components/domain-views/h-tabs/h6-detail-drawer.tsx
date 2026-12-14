@@ -188,7 +188,7 @@ function renderDrawerNotice(notice: H6DrawerNotice) {
     case "void-code-done":
       return (
         <Notice variant="bordered" tone="ok">
-          {`${notice.summary} ${clock} 已记录。`}
+          {`${notice.summary}${clock} 已记录。`}
         </Notice>
       );
     case "export-done":
