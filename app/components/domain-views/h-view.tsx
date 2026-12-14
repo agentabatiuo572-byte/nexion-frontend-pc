@@ -105,6 +105,7 @@ export function HDomainView({ meta }: { meta: DomainViewMeta }) {
           confirmLabelForValue={mc.confirmLabelForValue}
           confirmTone={mc.confirmTone}
           statedBrief={mc.statedBrief}
+          coverageCheck={mc.coverageCheck}
           coverageLead={mc.coverageLead}
           reasonPlaceholder={mc.reasonPlaceholder}
           reasonPolicyOptional={mc.reasonPolicyOptional}
