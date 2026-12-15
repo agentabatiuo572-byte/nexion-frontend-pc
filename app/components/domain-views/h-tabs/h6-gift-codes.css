@@ -272,26 +272,54 @@
   color: inherit;
 }
 
-/* 领取单号（用户编码次行）：宽屏尽量完整显示，放不下时按 ST-04 中间省略，旁配 24px 复制按钮且不撑高行高 */
+.h6-claim-device-sub {
+  display: flex;
+  align-items: baseline;
+  max-width: 100%;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+}
+
+.h6-claim-device-state {
+  flex: none;
+  white-space: pre;
+}
+
+.h6-claim-device-time {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.h6-claim-device-time .rd-list-time {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 领取记录表：宽屏 7 列，超宽屏展开领取单号全文；放不下时固定前缀 +「…」+ 末 8 位，配 24px 复制按钮由容器垂直居中对齐 */
 .h6-claims-table {
   table-layout: fixed;
   width: 100%;
 }
 
 .h6-claims-table .h6-claim-col-time {
-  width: 11.2%;
+  width: 12.2%;
 }
 
 .h6-claims-table .h6-claim-col-user {
-  width: 15.2%;
+  width: 11.6%;
 }
 
 .h6-claims-table .h6-claim-col-batch {
-  width: 11.2%;
+  width: 10.6%;
 }
 
 .h6-claims-table .h6-claim-col-code {
-  width: 20.4%;
+  width: 20.6%;
 }
 
 .h6-claims-table .h6-claim-col-reward {
@@ -299,11 +327,41 @@
 }
 
 .h6-claims-table .h6-claim-col-usdt {
-  width: 10.2%;
+  width: 10.4%;
 }
 
 .h6-claims-table .h6-claim-col-device {
-  width: 17.4%;
+  width: 18.2%;
+}
+
+@media (min-width: 1780px) {
+  .h6-claims-table .h6-claim-col-time {
+    width: 10.2%;
+  }
+
+  .h6-claims-table .h6-claim-col-user {
+    width: 21.6%;
+  }
+
+  .h6-claims-table .h6-claim-col-batch {
+    width: 9.2%;
+  }
+
+  .h6-claims-table .h6-claim-col-code {
+    width: 17.6%;
+  }
+
+  .h6-claims-table .h6-claim-col-reward {
+    width: auto;
+  }
+
+  .h6-claims-table .h6-claim-col-usdt {
+    width: 9.2%;
+  }
+
+  .h6-claims-table .h6-claim-col-device {
+    width: 15.4%;
+  }
 }
 
 .h6-claim-col-user .rd-cell-sub {
@@ -312,41 +370,88 @@
 }
 
 .h6-claim-id-row {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: var(--rd-space-1);
-  max-width: 100%;
+  width: 100%;
   min-width: 0;
-  vertical-align: middle;
 }
 
 .h6-mid-id {
+  position: relative;
   display: inline-flex;
+  align-items: center;
   flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
   font-family: var(--rd-font-mono);
 }
 
-.h6-mid-head {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+.h6-mid-fixed,
+.h6-mid-full {
   white-space: nowrap;
 }
 
-.h6-mid-tail {
-  flex: none;
+.h6-mid-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
   white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
 }
 
 .h6-claim-copy {
   flex: none;
-  margin-block: -3px;
 }
 
 .h6-claim-copy[data-copied] {
   color: var(--rd-ok);
+}
+
+.h6-copy-tip {
+  display: flex;
+  flex-direction: column;
+}
+
+.h6-copy-tip-id {
+  font-family: var(--rd-font-mono);
+}
+
+.h6-claim-copy-fail-row td {
+  border-top: 0;
+  padding-top: 0;
+  padding-bottom: var(--rd-space-3);
+}
+
+.h6-claim-copy-fail {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+}
+
+.h6-claim-copy-fail-id {
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  color: var(--rd-text);
+  background: var(--rd-surface-subtle);
+  border: 0;
+  border-radius: var(--rd-radius-tag);
+  padding: var(--rd-space-1) var(--rd-space-2);
+  user-select: all;
+  white-space: nowrap;
+}
+
+.h6-claim-copy-fail-msg {
+  color: var(--rd-danger);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
 }
 
 .h6-fold-only,
@@ -376,6 +481,8 @@
   font-variant-numeric: tabular-nums;
 }
 
+.h6-money-lead,
+.h6-money-tail,
 .h6-money-plus,
 .h6-money-unit {
   white-space: nowrap;
@@ -541,8 +648,8 @@
   .h6-claims-table {
     table-layout: fixed;
     width: 100%;
-    --rd-cell-pad: 4px;
-    --rd-cell-pad-y: 10px;
+    --rd-cell-pad: var(--rd-space-1);
+    --rd-cell-pad-y: var(--rd-space-2);
     font-size: var(--rd-text-aux);
     line-height: var(--rd-lh-aux);
   }
@@ -555,12 +662,13 @@
     padding-right: var(--rd-space-4);
   }
 
+  /* 领取记录在 ≤1420 折叠为 5 列后宽裕，保持与筛选栏、分页（--rd-panel-pad-x）左右对齐（00 对齐、VS-62） */
   .h6-claims-table :is(th, td):first-child {
-    padding-left: var(--rd-space-2);
+    padding-left: var(--rd-panel-pad-x);
   }
 
   .h6-claims-table :is(th, td):last-child {
-    padding-right: var(--rd-space-2);
+    padding-right: var(--rd-panel-pad-x);
   }
 
   .h6-table .rd-cell-sub {
@@ -609,33 +717,38 @@
     width: 10.6%;
   }
 
-  /* 领取记录 1280 下 7 列固定分配：其余 6 列合计 87.4%，整组内容列自适应余量约 12.6%，批次/打码/单号/设备状态时间完整可读 */
+  /* ≤1420 领取记录表提前执行 F13 折列：折叠批次（并入码次行）与直发 USDT（并入整组内容次行），保证 1280 下金额单行与跨年试用时间完整可读 */
+  .h6-claims-table .h6-claim-col-batch,
+  .h6-claims-table .h6-claim-col-usdt,
+  .h6-claims-table tbody tr[aria-hidden] td:nth-child(3),
+  .h6-claims-table tbody tr[aria-hidden] td:nth-child(6) {
+    display: none;
+  }
+
+  .h6-claims-table .h6-fold-only,
+  .h6-claims-table .rd-cell-sub:has(> .h6-fold-only) {
+    display: block;
+  }
+
+  /* 领取记录 1280 下 5 列分配：其余 4 列合计 72.6%，整组内容列自适应余量约 27.4%（≥160px），跨年试用时间与单号均完整可读 */
   .h6-claims-table .h6-claim-col-time {
-    width: 13.2%;
+    width: 15.0%;
   }
 
   .h6-claims-table .h6-claim-col-user {
-    width: 12.0%;
-  }
-
-  .h6-claims-table .h6-claim-col-batch {
-    width: 13.0%;
+    width: 13.4%;
   }
 
   .h6-claims-table .h6-claim-col-code {
-    width: 19.6%;
+    width: 22.0%;
   }
 
   .h6-claims-table .h6-claim-col-reward {
     width: auto;
   }
 
-  .h6-claims-table .h6-claim-col-usdt {
-    width: 12.4%;
-  }
-
   .h6-claims-table .h6-claim-col-device {
-    width: 17.2%;
+    width: 22.2%;
   }
 
   .h6-claim-money-part,
@@ -660,13 +773,13 @@
   }
 
   .h6-mask {
-    gap: 2px;
+    gap: var(--rd-space-1);
     font-size: var(--rd-text-axis);
     line-height: var(--rd-lh-axis);
   }
 
   .h6-mask-dots {
-    letter-spacing: -0.05em;
+    letter-spacing: 0;
   }
 }
 
@@ -716,8 +829,8 @@
   .h6-claims-table {
     table-layout: fixed;
     width: 100%;
-    --rd-cell-pad: 4px;
-    --rd-cell-pad-y: 10px;
+    --rd-cell-pad: var(--rd-space-1);
+    --rd-cell-pad-y: var(--rd-space-2);
   }
 
   .h6-batch-table :is(th, td):first-child {
@@ -729,11 +842,11 @@
   }
 
   .h6-claims-table :is(th, td):first-child {
-    padding-left: var(--rd-space-2);
+    padding-left: var(--rd-space-3);
   }
 
   .h6-claims-table :is(th, td):last-child {
-    padding-right: var(--rd-space-2);
+    padding-right: var(--rd-space-3);
   }
 
   /* ≤1180 批次表折叠已作废、已过期（并入未领）与有效期（并入状态），保证 1024 无横向滚动且状态常显 */
@@ -743,14 +856,6 @@
   .h6-batch-table tbody tr[aria-hidden] td:nth-child(6),
   .h6-batch-table tbody tr[aria-hidden] td:nth-child(7),
   .h6-batch-table tbody tr[aria-hidden] td:nth-child(8) {
-    display: none;
-  }
-
-  /* ≤1180 领取记录表折叠批次（并入码次行）与直发 USDT（并入整组内容次行），保证 1024 无横向滚动 */
-  .h6-claims-table .h6-claim-col-batch,
-  .h6-claims-table .h6-claim-col-usdt,
-  .h6-claims-table tbody tr[aria-hidden] td:nth-child(3),
-  .h6-claims-table tbody tr[aria-hidden] td:nth-child(6) {
     display: none;
   }
 
@@ -805,17 +910,17 @@
     width: 14.2%;
   }
 
-  /* 领取记录表 5 列：其余 4 列合计 83.2%，整组内容列自适应余量约 16.8%，总宽严格贴合 100%，零溢出 */
+  /* 领取记录表 5 列：其余 4 列合计 78.6%，整组内容列自适应余量约 21.4%（≥160px），总宽严格贴合 100%，零溢出 */
   .h6-claims-table .h6-claim-col-time {
-    width: 17.6%;
+    width: 18.9%;
   }
 
   .h6-claims-table .h6-claim-col-user {
-    width: 16.2%;
+    width: 16.5%;
   }
 
   .h6-claims-table .h6-claim-col-code {
-    width: 26.4%;
+    width: 28.3%;
   }
 
   .h6-claims-table .h6-claim-col-reward {
@@ -823,7 +928,12 @@
   }
 
   .h6-claims-table .h6-claim-col-device {
-    width: 23.0%;
+    width: 14.9%;
+  }
+
+  .h6-claims-table .h6-claim-col-device .h6-mid-id {
+    font-size: var(--rd-text-axis);
+    line-height: var(--rd-lh-axis);
   }
 
   .h6-prog-track {

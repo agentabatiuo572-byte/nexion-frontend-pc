@@ -25,7 +25,7 @@ import {
   Explain,
   FilterBar,
   FilterField,
-  IconButton,
+  IconTip,
   Input,
   KeepText,
   ListBand,
@@ -66,12 +66,15 @@ import {
 import { fmtNum } from "@/lib/format";
 import { useH6A2Action } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { useUI } from "@/lib/store/ui";
 import {
   ClaimIdText,
+  H6MoneyAmount,
   H6_PAGE_SIZES,
   H6_STATE_FILTER_GROUPS,
   H6_STATE_META,
   MaskedGiftCode,
+  MiddleIdText,
   batchHasGeneratedCodes,
   formatBatchActors,
   formatBatchRewards,
@@ -246,28 +249,75 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
   const [claimReloadTick, setClaimReloadTick] = useState(0);
   const claimReqSeqRef = useRef(0);
   const [copiedClaimId, setCopiedClaimId] = useState<string | null>(null);
+  const [copyFailedClaimId, setCopyFailedClaimId] = useState<string | null>(null);
+  const [isClaimsFolded, setIsClaimsFolded] = useState(false);
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
 
-  useEffect(() => () => {
-    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const mql = window.matchMedia("(max-width: 1420px)");
+    const sync = () => setIsClaimsFolded(mql.matches);
+    sync();
+    mql.addEventListener("change", sync);
+    return () => mql.removeEventListener("change", sync);
+  }, []);
+
+  const clearCopyFeedback = useCallback(() => {
+    if (copyTimerRef.current) {
+      clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
+    }
+    setCopiedClaimId(null);
+    setCopyFailedClaimId(null);
   }, []);
 
   const handleCopyClaimId = useCallback((claimId: string) => {
-    if (!navigator.clipboard) {
-      ctx.toast("复制失败，请手动选择", "error");
+    const markFailed = () => {
+      if (!mountedRef.current) return;
+      if (copyTimerRef.current) {
+        clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+      const ui = useUI.getState();
+      for (const item of ui.toasts) {
+        if (item.kind === "success" && item.title === "已复制") {
+          ui.dismissToast(item.id);
+        }
+      }
+      setCopiedClaimId(null);
+      setCopyFailedClaimId(claimId);
+    };
+
+    if (!navigator.clipboard || typeof navigator.clipboard.writeText !== "function") {
+      markFailed();
       return;
     }
-    void navigator.clipboard.writeText(claimId).then(
-      () => {
-        setCopiedClaimId(claimId);
-        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-        copyTimerRef.current = setTimeout(() => {
-          setCopiedClaimId((prev) => (prev === claimId ? null : prev));
-        }, 2000);
-        ctx.toast("已复制", "success");
-      },
-      () => ctx.toast("复制失败，请手动选择", "error"),
-    );
+    try {
+      void navigator.clipboard.writeText(claimId).then(
+        () => {
+          if (!mountedRef.current) return;
+          setCopyFailedClaimId(null);
+          setCopiedClaimId(claimId);
+          if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+          copyTimerRef.current = setTimeout(() => {
+            if (!mountedRef.current) return;
+            setCopiedClaimId((prev) => (prev === claimId ? null : prev));
+          }, 2000);
+          ctx.toast("已复制", "success");
+        },
+        markFailed,
+      );
+    } catch {
+      markFailed();
+    }
   }, [ctx]);
 
   // 已知批次号缓存（用于「领取记录」页签批次下拉候选）
@@ -379,6 +429,11 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
         setBatchLoading(false);
       });
   }, [routeReady, ctx.access.read, tab, batchApplied, batchReloadTick, externalRefresh, batchRefresh, onBatchesLoaded, onBatchPage, onReadFailure]);
+
+  // 切页签、翻页、换筛选或刷新领取记录时收起复制反馈
+  useEffect(() => {
+    clearCopyFeedback();
+  }, [tab, claimApplied, claimReloadTick, externalRefresh, clearCopyFeedback]);
 
   // 拉取领取记录（ST-27 请求竞态取消）
   useEffect(() => {
@@ -1002,7 +1057,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
             />
             {batchCountLabel && <span className="h6-total-count">{batchCountLabel}</span>}
           </div>
-          {tab === "batches" ? batchRoleNote : <span className="h6-role-note">只记成功领取 · 码打码显示</span>}
+          {tab === "batches" ? batchRoleNote : <span className="h6-role-note">{`只记成功领取 · 码打码显示 · 时间按${zone.label}`}</span>}
         </div>
 
         {/* 批次页签 */}
@@ -1357,13 +1412,13 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                 <Table label="礼品码领取记录列表" className="h6-table h6-claims-table">
                   <thead>
                     <tr>
-                      <Th className="h6-claim-col-time">{`领取时间（${zone.label}）`}</Th>
+                      <Th className="h6-claim-col-time">领取时间</Th>
                       <Th className="h6-claim-col-user">用户编码 · 领取单号</Th>
                       <Th className="h6-claim-col-batch">批次</Th>
                       <Th className="h6-claim-col-code">码（打码）</Th>
                       <Th className="h6-claim-col-reward">整组内容</Th>
                       <Th className="h6-claim-col-usdt">直发 USDT（领取时）</Th>
-                      <Th className="h6-claim-col-device">{`试用设备 · 状态（${zone.label}）`}</Th>
+                      <Th className="h6-claim-col-device">试用设备 · 状态</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1384,6 +1439,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                               : null;
                         const codeBatchFold = `${claim.batchId} · 序号 ${fmtNum(claim.serial)}`;
                         const isCopied = copiedClaimId === claim.claimId;
+                        const isCopyFailed = copyFailedClaimId === claim.claimId;
                         const hasTrial = Boolean(claim.instanceNo || claim.deviceState);
                         const deviceStateText = formatClaimDeviceState(claim);
                         const deviceEnd = getClaimDeviceEndTime(claim);
@@ -1393,148 +1449,178 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                           ? `${deviceStateText} · ${deviceEnd.prefix}${deviceEndFmt.full}`
                           : deviceStateText;
                         return (
-                          <Tr key={claim.claimId}>
-                            <Td className="h6-claim-col-time">
-                              <ListTime value={claim.claimedAt} />
-                            </Td>
-                            <Td className="h6-claim-col-user">
-                              <Cell
-                                num
-                                full
-                                main={<span className="h6-main-strong">{claim.userCode}</span>}
-                                sub={
-                                  <span className="h6-claim-id-row">
-                                    <ClaimIdText claimId={claim.claimId} />
-                                    <IconButton
-                                      className="h6-claim-copy"
-                                      data-size="sm"
-                                      data-copied={isCopied ? "" : undefined}
-                                      aria-label={isCopied ? `已复制 ${claim.claimId}` : `复制领取单号 ${claim.claimId}`}
-                                      onClick={() => handleCopyClaimId(claim.claimId)}
-                                    >
-                                      {isCopied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
-                                    </IconButton>
-                                  </span>
-                                }
-                              />
-                            </Td>
-                            <Td className="h6-claim-col-batch">
-                              <Cell
-                                mono
-                                full
-                                main={<span className="h6-main-strong">{claim.batchId}</span>}
-                                sub={`序号 ${fmtNum(claim.serial)}`}
-                              />
-                            </Td>
-                            <Td className="h6-claim-col-code">
-                              <Cell
-                                full
-                                main={<MaskedGiftCode code={claim.maskedCode} />}
-                                sub={
-                                  <span
-                                    className="h6-fold-only h6-sub-ellipsis rd-cell-clip"
-                                    title={codeBatchFold}
-                                    aria-label={codeBatchFold}
-                                  >
-                                    <span data-mono="">{claim.batchId}</span>
-                                    {` · 序号 ${fmtNum(claim.serial)}`}
-                                  </span>
-                                }
-                                title={`${claim.maskedCode} · ${codeBatchFold}`}
-                              />
-                            </Td>
-                            <Td className="h6-claim-col-reward">
-                              <Cell
-                                full
-                                main={
-                                  rewardParts.length > 0 ? (
-                                    <span className="h6-claim-reward" aria-label={rewardSummary}>
-                                      {claimMoney.map((item, idx) => (
-                                        <Fragment key={item.unit}>
-                                          {idx > 0 && <span className="h6-claim-inline-space" aria-hidden="true"> </span>}
-                                          <span className="h6-claim-money-part">
-                                            {idx > 0 && <span className="h6-money-plus">+{"\u00A0"}</span>}
-                                            <span className="h6-money-num">{item.amount}</span>
-                                            <span className="h6-money-unit">{"\u00A0"}{item.unit}</span>
+                          <Fragment key={claim.claimId}>
+                            <Tr>
+                              <Td className="h6-claim-col-time">
+                                <ListTime value={claim.claimedAt} />
+                              </Td>
+                              <Td className="h6-claim-col-user">
+                                <Cell
+                                  num
+                                  full
+                                  main={<span className="h6-main-strong">{claim.userCode}</span>}
+                                  sub={
+                                    <span className="h6-claim-id-row">
+                                      <ClaimIdText claimId={claim.claimId} />
+                                      <IconTip
+                                        label={
+                                          <span className="h6-copy-tip">
+                                            <span>{isCopied ? "已复制" : "复制领取单号"}</span>
+                                            <span className="h6-copy-tip-id" data-mono="">{claim.claimId}</span>
                                           </span>
-                                        </Fragment>
-                                      ))}
-                                      {extrasLabel && (
-                                        <>
-                                          {claimMoney.length > 0 && (
-                                            <span className="h6-claim-inline-space" aria-hidden="true"> </span>
-                                          )}
-                                          <span
-                                            className="h6-claim-extra rd-cell-clip"
-                                            title={extrasText ?? undefined}
-                                            aria-label={extrasText ?? undefined}
-                                          >
-                                            {extrasLabel}
-                                          </span>
-                                        </>
-                                      )}
+                                        }
+                                      >
+                                        <button
+                                          type="button"
+                                          className="rd-iconbtn h6-claim-copy"
+                                          data-size="sm"
+                                          data-copied={isCopied ? "" : undefined}
+                                          aria-label={isCopied ? `已复制 ${claim.claimId}` : `复制领取单号 ${claim.claimId}`}
+                                          onClick={() => handleCopyClaimId(claim.claimId)}
+                                        >
+                                          {isCopied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+                                        </button>
+                                      </IconTip>
                                     </span>
-                                  ) : (
-                                    <span className="h6-zero">—</span>
-                                  )
-                                }
-                                sub={
-                                  usdtFoldText ? (
-                                    <span
-                                      className="h6-fold-only h6-sub-ellipsis rd-cell-clip"
-                                      title={usdtFoldText}
-                                      aria-label={usdtFoldText}
-                                    >
-                                      {claim.usdtStatus === "PENDING_REVIEW" ? (
-                                        <>
-                                          直发 USDT <span className="h6-warn-text">待审核</span>
-                                        </>
-                                      ) : (
-                                        usdtFoldText
-                                      )}
-                                    </span>
-                                  ) : undefined
-                                }
-                                title={usdtFoldText ? `${rewardSummary} · ${usdtFoldText}` : rewardSummary}
-                              />
-                            </Td>
-                            <Td className="h6-claim-col-usdt">
-                              {claim.usdtStatus === "AVAILABLE" ? (
-                                "已到账"
-                              ) : claim.usdtStatus === "PENDING_REVIEW" ? (
-                                <span className="h6-warn-text">待审核</span>
-                              ) : (
-                                <span className="h6-zero">—</span>
-                              )}
-                            </Td>
-                            <Td className="h6-claim-col-device">
-                              {hasTrial ? (
+                                  }
+                                />
+                              </Td>
+                              <Td className="h6-claim-col-batch">
                                 <Cell
                                   mono
                                   full
-                                  main={<span className="h6-main-strong">{claim.instanceNo ?? "—"}</span>}
+                                  main={<span className="h6-main-strong">{claim.batchId}</span>}
+                                  sub={`序号 ${fmtNum(claim.serial)}`}
+                                  title={codeBatchFold}
+                                />
+                              </Td>
+                              <Td className="h6-claim-col-code">
+                                <Cell
+                                  full
+                                  main={<MaskedGiftCode code={claim.maskedCode} />}
                                   sub={
                                     <span
-                                      className="h6-sub-ellipsis h6-claim-device-sub rd-cell-clip"
-                                      title={deviceSubTitle}
-                                      aria-label={deviceSubTitle}
+                                      className="h6-fold-only h6-sub-ellipsis rd-cell-clip"
+                                      title={codeBatchFold}
+                                      aria-label={codeBatchFold}
                                     >
-                                      {deviceStateText}
-                                      {showDeviceEnd && deviceEnd && (
-                                        <>
-                                          {` · ${deviceEnd.prefix}`}
-                                          <ListTime value={deviceEnd.timeValue} />
-                                        </>
-                                      )}
+                                      <span data-mono="">{claim.batchId}</span>
+                                      {` · 序号 ${fmtNum(claim.serial)}`}
                                     </span>
                                   }
-                                  title={`${claim.instanceNo ?? "—"} · ${deviceSubTitle}`}
+                                  title={`${claim.maskedCode} · ${codeBatchFold}`}
                                 />
-                              ) : (
-                                <span className="h6-zero">—</span>
-                              )}
-                            </Td>
-                          </Tr>
+                              </Td>
+                              <Td className="h6-claim-col-reward">
+                                <Cell
+                                  full
+                                  main={
+                                    rewardParts.length > 0 ? (
+                                      <span className="h6-claim-reward" aria-label={rewardSummary}>
+                                        {claimMoney.map((item, idx) => (
+                                          <Fragment key={item.unit}>
+                                            {idx > 0 && <span className="h6-claim-inline-space" aria-hidden="true"> </span>}
+                                            <span className="h6-claim-money-part">
+                                              <H6MoneyAmount amount={item.amount} unit={item.unit} plus={idx > 0} />
+                                            </span>
+                                          </Fragment>
+                                        ))}
+                                        {extrasLabel && (
+                                          <>
+                                            {claimMoney.length > 0 && (
+                                              <span className="h6-claim-inline-space" aria-hidden="true"> </span>
+                                            )}
+                                            <span
+                                              className="h6-claim-extra rd-cell-clip"
+                                              title={extrasText ?? undefined}
+                                              aria-label={extrasText ?? undefined}
+                                            >
+                                              {extrasLabel}
+                                            </span>
+                                          </>
+                                        )}
+                                      </span>
+                                    ) : (
+                                      <span className="h6-zero">—</span>
+                                    )
+                                  }
+                                  sub={
+                                    usdtFoldText ? (
+                                      <span
+                                        className="h6-fold-only h6-sub-ellipsis rd-cell-clip"
+                                        title={usdtFoldText}
+                                        aria-label={usdtFoldText}
+                                      >
+                                        {claim.usdtStatus === "PENDING_REVIEW" ? (
+                                          <>
+                                            直发 USDT <span className="h6-warn-text">待审核</span>
+                                          </>
+                                        ) : (
+                                          usdtFoldText
+                                        )}
+                                      </span>
+                                    ) : undefined
+                                  }
+                                  title={usdtFoldText ? `${rewardSummary} · ${usdtFoldText}` : rewardSummary}
+                                />
+                              </Td>
+                              <Td className="h6-claim-col-usdt">
+                                {claim.usdtStatus === "AVAILABLE" ? (
+                                  "已到账"
+                                ) : claim.usdtStatus === "PENDING_REVIEW" ? (
+                                  <span className="h6-warn-text">待审核</span>
+                                ) : (
+                                  <span className="h6-zero">—</span>
+                                )}
+                              </Td>
+                              <Td className="h6-claim-col-device">
+                                {hasTrial ? (
+                                  <Cell
+                                    mono
+                                    full
+                                    main={
+                                      claim.instanceNo ? (
+                                        <MiddleIdText value={claim.instanceNo} className="h6-main-strong" />
+                                      ) : (
+                                        <span className="h6-main-strong">—</span>
+                                      )
+                                    }
+                                    sub={
+                                      <span
+                                        className="h6-claim-device-sub"
+                                        title={deviceSubTitle}
+                                        aria-label={deviceSubTitle}
+                                      >
+                                        <span className="h6-claim-device-state">
+                                          {showDeviceEnd && deviceEnd
+                                            ? `${deviceStateText} · ${deviceEnd.prefix}`
+                                            : deviceStateText}
+                                        </span>
+                                        {showDeviceEnd && deviceEnd && (
+                                          <span className="h6-claim-device-time rd-cell-clip">
+                                            <ListTime value={deviceEnd.timeValue} />
+                                          </span>
+                                        )}
+                                      </span>
+                                    }
+                                    title={`${claim.instanceNo ?? "—"} · ${deviceSubTitle}`}
+                                  />
+                                ) : (
+                                  <span className="h6-zero">—</span>
+                                )}
+                              </Td>
+                            </Tr>
+                            {isCopyFailed && (
+                              <tr className="h6-claim-copy-fail-row">
+                                <td colSpan={isClaimsFolded ? 5 : 7} className="h6-claim-copy-fail-cell">
+                                  <div className="h6-claim-copy-fail" role="alert">
+                                    <code className="h6-claim-copy-fail-id">{claim.claimId}</code>
+                                    <span className="h6-claim-copy-fail-msg">复制失败，请选中后手动复制</span>
+                                  </div>
+                                </td>
+                              </tr>
+                            )}
+                          </Fragment>
                         );
                       })
                     )}
