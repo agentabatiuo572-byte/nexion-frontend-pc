@@ -67,6 +67,7 @@ const SUBTYPE_LABELS: Record<string, string> = {
   genesis_emission: "创世节点产出",
   genesis_secondary_sell: "创世节点转让卖出",
   genesis_secondary_buy: "创世节点转让买入",
+  gift_code_reward: "礼品码奖励",
 };
 
 /** 带动作后缀的业务类型按开头归类（CREGIS_REORG_<动作>）。 */
@@ -117,6 +118,7 @@ const REMARK_LABELS: Record<string, string> = {
   "h4 lucky spin reward": "活动中心 · 幸运转盘奖励",
   "genesis raffle reward": "创世节点抽奖奖励",
   "f3 binary commission cooling payout": "团队平衡奖励 · 冷却期后发放",
+  "gift code reward": "礼品码奖励",
 };
 
 /**
