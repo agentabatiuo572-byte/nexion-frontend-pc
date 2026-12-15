@@ -227,7 +227,7 @@ requireSnippets(e5Command, readCode(e5Command), "E5 原请求发送", [
 
 const e6Config = "app/components/domain-views/e-tabs/e6-compute-config.tsx";
 requireSnippets(e6Config, readCode(e6Config), "E6 在役单项与批量确认", [
-  "<PhoneReplacementPolicyPanel configReadFailed=", "<E6Estimates ctx={ctx}",
+  /<PhoneReplacementPolicyPanel\s*\/>/, "<E6Estimates ctx={ctx}",
   "onClick={()=>setEdit({key:e6YieldKey(p.key)", "{edit&&<E6ConfirmModal",
   'findHighOp("e6_compute_config")!,params={paramKey:edit.key,value}',
   'await m.proposal(scope,"calibration",', "command:def.buildCommand(params)",
@@ -238,8 +238,16 @@ requireSnippets(e6Mutations, readCode(e6Mutations), "E6 单项配置后端提案
   "await createA2OperationProposal(record.payload.input, record.commandKey, true)",
 ]);
 const e6Policy = "app/components/domain-views/e-tabs/phone-replacement-policy-panel.tsx";
+// 换机面板独立读取策略。没有有效版本时，按钮和离开页面时的保存入口都不能进入确认。
 requireSnippets(e6Policy, readCode(e6Policy), "E6 批量配置后端提案", [
-  "onClick={preview}", "onConfirm={submit}", 'findHighOp("e6_compute_config_batch")',
+  /setPolicy\(null\);\s*try\s*\{\s*const response = await fetchE6ComputeConfig\(\)/,
+  "const next = parsePhonePolicy(response.phoneBinding)", "setPolicy(next)",
+  "const blocked = loading || busy || !!confirm || !!activePending || !canWrite || !policy?.policyVersion || denied",
+  /const previewBlock = activePending \? "[^"]+" : blocked\s*\? "[^"]+" : draftError/,
+  /async function submit\(reason: string\)\s*\{\s*if \(mutation\.current \|\| !confirm \|\| !ack \|\| reason\.trim\(\)\.length < 8 \|\| reason\.trim\(\)\.length > 200 \|\| !canWrite \|\| activePending\)\s*return;/,
+  "disabledReason={previewBlock} onClick={() => preview()}", "saveBlocked={previewBlock} onSave={preview}",
+  /function preview\([^)]*\)\s*\{\s*if \(previewBlock \|\| !policy\?\.policyVersion\) \{ cancelPageDeparture\(afterSubmitted\); return; \}\s*setConfirm\(\{ values: phonePolicyValues\(allow, values\), version: policy\.policyVersion,/,
+  "onConfirm={submit}", 'findHighOp("e6_compute_config_batch")',
   "command: def.buildCommand({ values: confirm.values, expectedPolicyVersion: confirm.version })",
   "await createA2OperationProposal(input, key, true)",
 ]);

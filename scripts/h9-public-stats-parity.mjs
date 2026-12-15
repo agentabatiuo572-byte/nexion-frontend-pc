@@ -12,7 +12,7 @@
  * 另外两处同样静默的坑,一并焊在这里(新增 L2 的位置栈漏一处就是死链):
  *   D. nav 条目 / registry summary / FOLD↔RO_COPY 配对 / 分发分支 / growth 代理白名单
  *      —— 少 FOLD↔RO 的配对会在切 Tab 时解构 undefined 直接白屏,少代理白名单则读写一律 404。
- *   E. 面板用到的 class 在 `.hdom` scope(或 globals)里真有样式 —— 各域 CSS 互相独立,
+ *   E. 面板用到的 class 在 `.hdom` scope、globals 或根布局实际导入的共享样式里有定义 —— 各域 CSS 互相独立,
  *      从别的域抄个 class 名过来选择器根本不命中,tsc / build / 类型都绿,页面却是裸的。
  *   E2. `param-grid` 族:凡 `{x}-tabs` 面板用到 `param-grid` 的域,`{x}-domain.css` 里必须有
  *      主语位 `.{x}dom .param-grid { display: grid }` 基础规则(消费面扫出来的,不手写名单;
@@ -201,9 +201,14 @@ if (!/import HomeDisplayStats from "@\/components\/home\/home-display-stats\.vue
 if (introMounts.length === 0) failures.push("A App 介绍页 HomeDisplayStats 在模板中不可渲染，检查组件及外层的 v-if / v-show");
 else if (!introMounts.some(attributes => (attributes.get(":active") ?? attributes.get("v-bind:active"))?.trim() === "statsActive")
   || !/import\s*\{\s*onShow\s*,\s*onHide\s*\}\s*from\s*"@dcloudio\/uni-app"/.test(introPage)
-  || !/const\s+statsActive\s*=\s*ref\(\s*true\s*\)/.test(introPage)
-  || !/onShow\(\s*\(\)\s*=>\s*\{\s*statsActive\.value\s*=\s*true;?\s*\}\s*\)/.test(introPage)
-  || !/onHide\(\s*\(\)\s*=>\s*\{\s*statsActive\.value\s*=\s*false;?\s*\}\s*\)/.test(introPage)
+  // App 页面生命周期与 H5 文档可见性共同决定是否播放共享批次。
+  || !/const pageShown = ref\(true\);\s*const docHidden = ref\(typeof document !== "undefined" && document\.hidden\);/.test(introPage)
+  || !/const pageActive = computed\(\(\) => pageShown\.value && !docHidden\.value\);\s*const statsActive = pageActive;/.test(introPage)
+  || !/const syncDocVisibility = \(\) => \{\s*if \(typeof document !== "undefined"\) docHidden\.value = document\.hidden;\s*\}/.test(introPage)
+  || !/onShow\(\(\) => \{\s*pageShown\.value = true;\s*syncDocVisibility\(\);\s*\}\)/.test(introPage)
+  || !/onHide\(\(\) => \{\s*pageShown\.value = false;\s*\}\)/.test(introPage)
+  || !/onMounted\(\(\) => \{\s*syncDocVisibility\(\);\s*if \(typeof document !== "undefined"\) document\.addEventListener\("visibilitychange", syncDocVisibility\);\s*\}\)/.test(introPage)
+  || !/onUnmounted\(\(\) => \{\s*if \(typeof document !== "undefined"\) document\.removeEventListener\("visibilitychange", syncDocVisibility\);\s*\}\)/.test(introPage)
   || !/const\s+value\s*=\s*useHomeDisplay\(\s*\(\)\s*=>\s*props\.active\s*\)/.test(homeComponent)) {
   failures.push("A App 介绍页共享批次消费者未接入前台生命周期，须随页面显示和隐藏启停");
 }
@@ -382,7 +387,7 @@ for (const [needle, why] of PANEL_WIRING) {
   }
 }
 
-// ── E. H9 面板用到的 class 必须在 H 域 scope 里真有样式 ────────────────────
+// ── E. H9 面板用到的 class 必须有 H 域或页面实际加载的共享样式 ───────────
 // 各域 CSS 互相独立:抄别的域的 class 名过来,选择器根本不命中,页面只是「没样式」——
 // tsc / build / 截图之外的任何静态检查都看不出来。
 const classTokens = new Set();
@@ -400,10 +405,16 @@ const globalsSource = read(path.join(ROOT, "app", "globals.css"), "globals.css")
 const stripCss = (source) => source.replace(/\/\*[\s\S]*?\*\//g, "");
 const hdomCss = stripCss(cssSource);
 const globalsCss = stripCss(globalsSource);
+// 只认根布局确实加载的共享样式。父级限定的子选择器不能代替工具栏的基础布局。
+const layout = ts.createSourceFile("layout.tsx", read(path.join(ROOT, "app", "layout.tsx"), "根布局"), ts.ScriptTarget.Latest);
+const importsRd = layout.statements.some(node => ts.isImportDeclaration(node) && !node.importClause
+  && node.moduleSpecifier.text === "./components/rd/rd.css");
+const rdCss = importsRd ? stripCss(read(path.join(ROOT, "app", "components", "rd", "rd.css"), "共享组件样式")) : "";
 for (const token of classTokens) {
   const selector = new RegExp(`\\.${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?![\\w-])`);
-  if (!selector.test(hdomCss) && !selector.test(globalsCss)) {
-    failures.push(`E class "${token}" 在 .hdom scope 与 globals 里都没有样式 —— 页面上这块是裸的`);
+  const sharedToolbar = token === "rd-toolbar" && /(?:^|\})\s*\.rd-toolbar\s*\{[^{}]*\bdisplay\s*:\s*flex\s*[;}]/.test(rdCss);
+  if (!selector.test(hdomCss) && !selector.test(globalsCss) && !sharedToolbar) {
+    failures.push(`E class "${token}" 在 .hdom、globals 和根布局导入的共享样式中均未找到可用规则`);
   }
 }
 
@@ -509,5 +520,5 @@ console.log(
   + `运营控制项 ${fieldKeys.size} 个全覆盖 · 值域与规格 ③ 逐字段相等(含月增长率后端写入校验)· `
   + `分位表档数与 tops 下限随权威侧 · 共享校验/常量在面板用途位接线 ${PANEL_WIRING.length} 处 · `
   + `默认种子与规格 ③ 逐键相等(${specRows.size} 行)· 位置栈接线齐(nav/registry/FOLD↔RO/分支/代理白名单)· `
-  + `面板 ${classTokens.size} 个 class 在 .hdom 均有样式 · param-grid 基础规则覆盖 ${paramGridDomains.size} 个消费域`,
+  + `面板 ${classTokens.size} 个 class 在 H 域或共享样式中有定义 · param-grid 基础规则覆盖 ${paramGridDomains.size} 个消费域`,
 );

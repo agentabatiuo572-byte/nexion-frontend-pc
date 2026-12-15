@@ -51,6 +51,9 @@ const LEDGER = {
   "/api/admin/platform/audit/retention-preview":
     "route: app/api/admin/platform/[...path]/route.ts(audit 分支白名单;上游 nexion-backend 的 OpsAuditController#retentionPreview 已实现 —— zentao #201 就是本路由漏放行该子路径)",
   "/api/admin/users/profiles": "route: app/api/admin/users/[...path]/route.ts",
+  "GET /api/admin/finance/cregis/dust-records":
+    "route: app/api/admin/finance/[...path]/route.ts(由 lib/admin/cregis-exception-routes.ts 限定为 GET)",
+  "GET /api/admin/bi/client-downloads": "route: app/api/admin/bi/[...path]/route.ts(client-downloads)",
 };
 
 // ── 扫描 ────────────────────────────────────────────────────────────────
