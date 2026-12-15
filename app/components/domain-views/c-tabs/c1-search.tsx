@@ -7,7 +7,7 @@
  */
 import { permName } from "@/lib/admin/rbac-labels";
 import Link from "next/link";
-import { Fragment, useEffect, useMemo, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, CircleHelp, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -15,7 +15,7 @@ import { nextTabValue } from "@/app/components/kit/tab-group-keyboard";
 import {
   BlockState, Button, Cell, Check, ColumnPicker, Decision, Explain, Fact, Facts, Field, FilterBar, FilterField, InlineRetry, Input, KeepText, ListTime, Modal, MoreMenu, Notice, PageHeader,
   Fold, Pager, Panel, ReleaseBody, Select, StatusTag, Table, TableLoading, TableMessage, Td, Textarea, Th, Tr,
-  useReleaseCheck, useTableColumns, type StateTone,
+  useReleaseCheck, type StateTone,
 } from "@/app/components/rd";
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
@@ -26,7 +26,9 @@ import {
 } from "@/app/components/invitation/team-cells";
 import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
-import { teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
+import { useTeamTableColumns } from "@/app/components/invitation/team-columns";
+import { rememberTeamReturn, readTeamReturn, clearTeamReturn, type TeamResume } from "./c1-team-return";
+import { TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
@@ -71,7 +73,7 @@ import { amountDisplay } from "@/lib/format";
 import {
   c1KeywordQuery as keywordQuery, c1KeywordUrlValue, c1PhoneExportBlockedReason, canSearchCustomerPhone,
   CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_PHONE_ACCESS_UNREAD, customerPhoneUnavailableReason,
-  customerFilterMode, isPhoneKeyword, isPossibleCustomerPhone, type CustomerPhoneAccess,
+  customerFilterMode, readMaskedCustomerPhone, isPhoneKeyword, isPossibleCustomerPhone, type CustomerPhoneAccess,
 } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { CustomerCell, withCustomerNotice } from "../customer-cell";
@@ -146,28 +148,9 @@ const UNKNOWN_STATUS = { label: "状态未知", tone: "warn" as StateTone, icon:
 const SEARCH_EXPLAIN_CODE = "可搜用户编码（U 加数字或系统编号）、昵称、邀请码、脱敏手机号（如 138****8010）或手机号加密编号。";
 const SEARCH_EXPLAIN_NO_FULL = `${SEARCH_EXPLAIN_CODE} 你没有查看客户完整手机号的权限，不能按手机号查。`;
 const SEARCH_EXPLAIN_PHONE = "可搜手机号（完整号或末尾至少 4 位）、用户编码、昵称、邀请码、脱敏手机号或手机号加密编号。纯数字同时按用户编码和手机号查。";
-/** 能看最近登录 IP 的角色（B164 §4）：超级管理员、风控、审计。 */
 /** 列偏好 v3（PRD 4.1 团队裂变二期）：继承同账号 v2（或 v1）对已有列的选择，新增 5 个团队附加列默认隐藏。 */
 const COLUMNS_ID = "c1-users-v3";
 const EXTRA_TEAM_COLS = ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment"] as const;
-function inheritColumnChoice(adminId: number | undefined, advisorAccount: boolean) {
-  const key = (id: string) => `nexion-admin-table-columns-v1:${adminId ?? "anonymous"}:${id}`;
-  try {
-    if (window.localStorage.getItem(key(COLUMNS_ID)) !== null) return;
-    const v2: unknown = JSON.parse(window.localStorage.getItem(key("c1-users-v2")) ?? "null");
-    if (Array.isArray(v2)) {
-      const hidden = [...new Set([...v2.filter((item): item is string => typeof item === "string"), ...EXTRA_TEAM_COLS])];
-      window.localStorage.setItem(key(COLUMNS_ID), JSON.stringify(hidden));
-      return;
-    }
-    const old: unknown = JSON.parse(window.localStorage.getItem(key("c1-users")) ?? "null");
-    if (!Array.isArray(old)) return;
-    const hidden = [...EXTRA_TEAM_COLS, "registered", ...(old.includes("device") ? ["device"] : []), ...(advisorAccount && old.includes("advisor") ? ["advisor"] : [])];
-    window.localStorage.setItem(key(COLUMNS_ID), JSON.stringify(hidden));
-  } catch {
-    // 读不到或存不下时用新默认列（CP-85）。
-  }
-}
 const RETRY_EXPLAIN = "按原操作重发。原操作已经生成过文件时，直接给回那个文件，不会再记一条导出。";
 
 const exportStore = createPendingMutationStore<StoredExport>({
@@ -285,14 +268,14 @@ function exportScopeLines({ presence, ...filters }: ExportQuery, hidePhoneKeywor
 }
 
 /** 进页时逐个校验网址参数，不合法的回默认；成对的反了两个都丢（ST-26）。 */
-function readQuery(params: URLSearchParams, canReadRisk: boolean) {
+function readQuery(params: URLSearchParams, canReadRisk: boolean, canReadTeam: boolean, scoped: boolean) {
   const text = (value: string | null) => value?.trim() ?? "";
   const amount = (value: string | null) => amountOk(text(value)) ? text(value) : "";
   const date = (value: string | null) => dateOk(text(value)) ? text(value) : "";
   const rawSeg = text(params.get("seg"));
   const seg: Seg = rawSeg === "frozen" ? "frozen" : rawSeg === "highrisk" && canReadRisk ? "highrisk" : "all";
   const rawKeyword = text(params.get("q"));
-  const safeKeyword = c1KeywordUrlValue(rawKeyword);
+  const safeKeyword = listKeyword(rawKeyword, scoped);
   const lostPhone = params.get("qPhone") === "1" || (safeKeyword === CUSTOMER_FILTER_URL_MARKER && rawKeyword !== safeKeyword);
   const q = !lostPhone && keywordAccepted(safeKeyword, null) ? safeKeyword : "";
   const tier = text(params.get("tier"));
@@ -321,17 +304,27 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean) {
   const page = Number(text(params.get("page")));
   const pageSize = Number(text(params.get("pageSize")));
   const includeRobots = text(params.get("includeRobots")) === "true";
+  const sort = TEAM_SORTS.find(value => value === params.get("teamSort"));
+  const direction = params.get("teamDirection");
+  const teamSort = canReadTeam && sort && (direction === "ASC" || direction === "DESC") ? sort : "DEFAULT";
+  const teamDirection: TeamDirection = teamSort !== "DEFAULT" && direction === "DESC" ? "DESC" : "ASC";
   return {
-    // [Codex 占位] 后续接入网址恢复非敏感排序 teamSort / teamDirection，失效或无权时回退 DEFAULT。
-    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters, includeRobots, teamSort: "DEFAULT" as TeamSort, teamDirection: "ASC" as TeamDirection },
+    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters, includeRobots, teamSort, teamDirection },
     lostPhone,
     page: !lostPhone && Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: PAGE_SIZES.some((size) => size === pageSize) ? pageSize : DEFAULT_PAGE_SIZE,
   };
 }
 
-function writeKeywordToParams(params: URLSearchParams, keyword: string) {
+function listKeyword(keyword: string, scoped: boolean) {
+  if (readMaskedCustomerPhone(keyword)) return CUSTOMER_FILTER_URL_MARKER;
   const safe = c1KeywordUrlValue(keyword);
+  // 受限客服的自由文本可能是客户昵称，只把明确的用户编码写入地址。
+  return scoped && safe !== CUSTOMER_FILTER_URL_MARKER && !/^U\d+$/i.test(safe) ? "" : safe;
+}
+
+function writeKeywordToParams(params: URLSearchParams, keyword: string, scoped: boolean) {
+  const safe = listKeyword(keyword, scoped);
   if (safe === CUSTOMER_FILTER_URL_MARKER && keyword !== safe) {
     params.delete("q");
     params.set("qPhone", "1");
@@ -344,9 +337,9 @@ function writeKeywordToParams(params: URLSearchParams, keyword: string) {
 
 /** 写已应用的条件，替换方式，默认值不写，别的参数不动（ST-23）。可能是手机号的已应用值只写标记。 */
 // 列表条件写进地址参数；地址栏和「返回列表」链接共用，免得两处带的条件不一样（ST-60）。
-function writeQueryParams(params: URLSearchParams, applied: Applied, page: number, pageSize: number) {
+function writeQueryParams(params: URLSearchParams, applied: Applied, page: number, pageSize: number, scoped: boolean) {
   if (applied.seg === "all") params.delete("seg"); else params.set("seg", applied.seg);
-  writeKeywordToParams(params, applied.keyword);
+  writeKeywordToParams(params, applied.keyword, scoped);
   if (page === 1) params.delete("page"); else params.set("page", String(page));
   if (pageSize === DEFAULT_PAGE_SIZE) params.delete("pageSize"); else params.set("pageSize", String(pageSize));
   for (const key of FILTER_KEYS) {
@@ -355,12 +348,18 @@ function writeQueryParams(params: URLSearchParams, applied: Applied, page: numbe
   }
   if (applied.includeRobots) params.set("includeRobots", "true");
   else params.delete("includeRobots");
-  // [Codex 占位] 后续将已应用的非敏感排序 teamSort / teamDirection 写入网址参数。
+  if (applied.teamSort === "DEFAULT") {
+    params.delete("teamSort");
+    params.delete("teamDirection");
+  } else {
+    params.set("teamSort", applied.teamSort);
+    params.set("teamDirection", applied.teamDirection);
+  }
 }
 
-function writeQuery(applied: Applied, page: number, pageSize: number) {
+function writeQuery(applied: Applied, page: number, pageSize: number, scoped: boolean) {
   const params = new URLSearchParams(window.location.search);
-  writeQueryParams(params, applied, page, pageSize);
+  writeQueryParams(params, applied, page, pageSize, scoped);
   const search = params.toString();
   window.history.replaceState(window.history.state, "", `${window.location.pathname}${search ? `?${search}` : ""}${window.location.hash}`);
 }
@@ -450,7 +449,24 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const phoneSearch = customerFilterMode(phoneAccess, "C1_PROFILES") === "phone-or-user-code";
   const scoped = session?.supportScopedReader ?? (session?.role === "support");
 
-  const [initial] = useState(() => readQuery(searchParams, canReadRisk));
+  const [deniedEpoch, setDeniedEpoch] = useState<number>();
+  const canReadTeam = canOpenDetail && (!scoped || authorities.includes("service_customer_team_read")) && deniedEpoch !== phoneEpoch;
+  const adminId = session?.adminId;
+  const [initial, setInitial] = useState(() => {
+    const query = readQuery(searchParams, canReadRisk, canReadTeam, scoped);
+    const path = `/users/search${searchParams.size ? `?${searchParams}` : ""}`;
+    const saved = adminId && canReadTeam ? readTeamReturn(adminId, path) : undefined;
+    const keyword = saved?.scopedKeyword;
+    if (scoped && keyword && !query.applied.keyword && !query.lostPhone && !listKeyword(keyword, true) && keywordAccepted(keyword, null, true)) {
+      query.applied.keyword = keyword;
+      query.applied.keywordParams = keywordQuery(keyword, null, true);
+    }
+    return { ...query, resume: saved?.resume };
+  });
+  useEffect(() => {
+    clearTeamReturn();
+    setInitial(value => value.resume ? { ...value, resume: undefined } : value);
+  }, [adminId]);
   const [applied, setApplied] = useState<Applied>(initial.applied);
   const [draftKeyword, setDraftKeyword] = useState(initial.applied.keyword);
   const [customerNotice, setCustomerNotice] = useState(initial.lostPhone ? CUSTOMER_FILTER_NOT_RETAINED : "");
@@ -468,7 +484,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const [list, setList] = useState<{ key: string; data: C1TeamProfilesPage } | null>(null);
   const [lastTeam, setLastTeam] = useState<{ scope: string; team: TeamContext } | null>(null);
-  // [Codex 占位] 409 TEAM_STATISTICS_CHANGED 重读完成后写入，用于展示绿色「统计已更新」提示条。
+  const [teamProblem, setTeamProblem] = useState("");
+  const changingTeam = useRef(false);
+  const pendingTeam = useRef<TeamResume | null>(initial.resume ?? null);
+  const memberView = useRef<TeamResume["view"] | null>(null);
   const [teamUpdatedNotice, setTeamUpdatedNotice] = useState<{ asOfText: string } | null>(null);
   const [freshNow, setFreshNow] = useState(() => Date.now());
   const teamView = useRef<{ scope: string; epoch: typeof phoneEpoch; team: TeamContext } | null>(null);
@@ -502,7 +521,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
   // 邀请名单抽屉：从这一行「团队」列的直接 / 间接 / 共 T 人按钮打开对应页签。
-  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: TeamRelation } | null>(null);
+  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: TeamRelation; resume?: TeamResume } | null>(null);
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
   // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
   const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
@@ -513,7 +532,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     record: SponsorPendingRecord; phase: SponsorBarPhase; ticketId?: string; staleReasons?: readonly string[];
     replayRejection?: ReturnType<typeof sponsorReplayRejection>; querying: boolean; retrying: boolean;
   }[]>([]);
-  const adminId = session?.adminId;
   const [knownSponsor, setKnownSponsor] = useState<{ adminId?: number; tickets: ReturnType<typeof listKnownSponsorTickets> }>({ tickets: [] });
   const [sponsorAccessLost, setSponsorAccessLost] = useState<{ adminId?: number; cause: "permission" | "unavailable" } | null>(null);
   const sponsorPending = sponsorAttempts.filter(item => item.record.commandOwnerId === adminId);
@@ -527,8 +545,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       if (useAdminAuth.getState().session?.adminId === adminId) setKnownSponsor({ adminId, tickets: listKnownSponsorTickets(adminId) });
     });
     setInviterFor(null);
-    setInviteesView(null);
   }, [adminId]);
+
+  useEffect(() => {
+    setInviteesView(null);
+    memberView.current = null;
+    inviteesTrigger.current = null;
+    setInviteScope(null);
+    setTeamUpdatedNotice(null);
+  }, [phoneEpoch]);
   const [overview, setOverview] = useState<Overview | null>(null);
   const [overviewFailed, setOverviewFailed] = useState(false);
   const [overviewLoading, setOverviewLoading] = useState(true);
@@ -560,7 +585,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const exportCooldownUntil = useRef(0);
 
   const queryKey = JSON.stringify([applied, page, pageSize]);
-  const listKey = JSON.stringify([scope, queryKey, activePresence]);
+  useEffect(() => { if (canReadTeam) setTeamProblem(""); }, [queryKey, canReadTeam]);
+  const listKey = JSON.stringify([scope, phoneEpoch, queryKey, activePresence]);
   const exportCountKey = JSON.stringify(appliedQuery);
   useEffect(() => {
     if (!lostAppliedPhone) return;
@@ -603,6 +629,74 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     return () => controller.abort();
   }, [canRead, scope, queryKey, presenceReload]);
 
+  const resetSort = () => {
+    setApplied(current => current.teamSort === "DEFAULT" ? current : { ...current, teamSort: "DEFAULT", teamDirection: "ASC" });
+  };
+
+  const closeMembers = () => {
+    memberView.current = null;
+    setInviteesView(null);
+  };
+
+  const currentTeam = (): TeamResume | null => {
+    const team = inviteesView?.subject.team;
+    if (!inviteesView || team?.mode !== "PUBLISHED" || !memberView.current) return null;
+    return { root: inviteesView.subject.targetId, trigger: inviteesView.relation, view: memberView.current, version: team.teamVersion };
+  };
+
+  const restartTeam = () => {
+    const resume = currentTeam() ?? pendingTeam.current;
+    pendingTeam.current = resume ? { ...resume, view: { ...resume.view, page: 1 }, version: undefined } : null;
+    changingTeam.current = true;
+    teamView.current = null;
+    setTeamUpdatedNotice(null);
+    setLastTeam(null);
+    setInviteScope(null);
+    setList(null);
+    setListLoading(true);
+    closeMembers();
+    setPage(1);
+    setListReload(value => value + 1);
+  };
+
+  const handleTeamFailure = (failure: ReturnType<typeof teamReadFailure>) => {
+    if (failure.kind === "changed") {
+      restartTeam();
+      return;
+    }
+    if (failure.kind !== "out-of-scope" && failure.kind !== "user-missing" && failure.kind !== "user-forbidden") return;
+    pendingTeam.current = null;
+    changingTeam.current = false;
+    clearTeamReturn();
+    closeMembers();
+    inviteesTrigger.current = null;
+    setTeamUpdatedNotice(null);
+    setList(null);
+    setListLoading(true);
+    if (failure.kind === "user-forbidden") {
+      setTeamProblem("无权查看");
+      setDeniedEpoch(phoneEpoch ?? undefined);
+      teamView.current = null;
+      setLastTeam(null);
+      setInviteScope(null);
+      resetSort();
+    } else {
+      setTeamProblem(failure.kind === "out-of-scope" ? "客户不在你的范围" : ADMIN_ERROR_MESSAGES.USER_NOT_FOUND);
+    }
+    setListReload(value => value + 1);
+  };
+
+  // 列表请求期间抽屉可能已经打开或关闭，以冲突发生时仍在查看的对象为准。
+  const onListTeamFailure = useEffectEvent(handleTeamFailure);
+
+  useEffect(() => {
+    if (!canReadTeam) {
+      pendingTeam.current = null;
+      closeMembers();
+      resetSort();
+    }
+  }, [canReadTeam]);
+
   useEffect(() => {
     const requestId = ++listRequest.current;
     if (!canRead) {
@@ -627,18 +721,42 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }
     setListLoading(true);
     setListFailure(null);
-    const previous = teamView.current?.scope === scope && teamView.current.epoch === phoneEpoch ? teamView.current.team : undefined;
+    const previous = canReadTeam && teamView.current?.scope === scope && teamView.current.epoch === phoneEpoch ? teamView.current.team : undefined;
+    if (!canReadTeam && applied.teamSort !== "DEFAULT") return;
     void fetchC1TeamProfilesPage({
       ...appliedQuery,
       ...(includeRobots ? { includeRobots: true } : {}),
       teamSort: applied.teamSort,
       teamDirection: applied.teamDirection,
+      expectedTeamVersion: pendingTeam.current?.version,
       pageNum: page,
       pageSize,
     }, previous).then((data) => {
       if (requestId !== listRequest.current) return;
       teamView.current = { scope, epoch: phoneEpoch, team: data.team };
       setLastTeam({ scope, team: data.team });
+      const published = canReadTeam && data.team.mode === "PUBLISHED";
+      if (!published) resetSort();
+      const resume = pendingTeam.current;
+      pendingTeam.current = null;
+      if (changingTeam.current && canReadTeam && data.team.mode === "PUBLISHED") {
+        const stamp = data.team.teamAsOf.slice(0, 16);
+        setTeamUpdatedNotice({ asOfText: businessStamp(Date.now()).slice(0, 10) === stamp.slice(0, 10) ? stamp.slice(11) : stamp });
+      } else {
+        setTeamUpdatedNotice(null);
+      }
+      changingTeam.current = false;
+      if (published && resume) {
+        // 根不一定在新首页。只用原编码请求，由名单接口再次核对范围并返回最新名字和汇总。
+        inviteesTrigger.current = null;
+        setInviteesView({
+          relation: resume.trigger,
+          subject: { targetId: resume.root, userNo: resume.root, name: "", team: data.team },
+          resume,
+        });
+      } else if (!published) {
+        closeMembers();
+      }
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
       setReadAt(Date.now());
@@ -646,7 +764,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       // 新路由即使没有真人行也能判断资格。仅旧路由沿用人数投影探测。
       if (data.team.mode !== "LEGACY") {
         setInviteScope(data.team.mode === "NO_ACCESS" ? null : scope);
-        if (data.team.mode === "NO_ACCESS") setInviteesView(null);
       } else if (data.records.some(row => !isRobotRow(row))) {
         setInviteScope(data.records.some(row => row.invitationCounts !== undefined) ? scope : null);
       }
@@ -657,7 +774,20 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }, (error) => {
       if (requestId !== listRequest.current) return;
       setList(null);
-      if (teamReadFailure(error).kind === "changed") teamView.current = null;
+      const failure = teamReadFailure(error);
+      if (failure.kind === "changed" && !changingTeam.current) {
+        onListTeamFailure(failure);
+        return;
+      }
+      if (failure.kind === "user-forbidden" && canReadTeam) {
+        announcePermissionDenied({ silent: true });
+        onListTeamFailure(failure);
+        return;
+      }
+      if (failure.code === "TEAM_SORT_INVALID" && applied.teamSort !== "DEFAULT") {
+        resetSort();
+        return;
+      }
       setListFailure(error);
     }).finally(() => {
       if (requestId === listRequest.current) setListLoading(false);
@@ -665,7 +795,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     return () => { listRequest.current += 1; };
     // listKey 已含 applied、page、pageSize 和实际发给接口的 presence。
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [canRead, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
+  }, [canRead, canReadTeam, listKey, listReload, scope, phoneEpoch, lostAppliedPhone, requiresQuery, presenceWaiting]);
 
   // 含机器人时，导出范围仍永远不含机器人（PRD §6.5、OP-116、OP-119）：用同一已应用条件另取不含机器人的权威总数。
   useEffect(() => {
@@ -717,8 +847,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   }, [canRead, overviewReload]);
 
   useEffect(() => {
-    writeQuery(lostAppliedPhone ? { ...applied, keyword: "", keywordParams: {} } : applied, page, pageSize);
-  }, [applied, page, pageSize, lostAppliedPhone]);
+    writeQuery(lostAppliedPhone ? { ...applied, keyword: "", keywordParams: {} } : applied, page, pageSize, scoped);
+  }, [applied, page, pageSize, lostAppliedPhone, scoped]);
 
   useEffect(() => {
     setPending(exportStore.list().find((record) => record.fingerprint === scope) ?? null);
@@ -838,7 +968,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   };
 
   const rereadTeamList = () => {
-    // [Codex 占位] 延迟 / 更新失败 / 暂不可用提示条的重读动作，只重读不触发重算；409 换版联动由下一项接管。
     setListReload((value) => value + 1);
   };
 
@@ -857,7 +986,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   // writeQuery 用 replaceState 改地址，useSearchParams 读不到改后的值，返回地址按当前条件重写一遍。
   const safeReturnTo = (params: URLSearchParams) => {
-    writeQueryParams(params, lostAppliedPhone ? { ...applied, keyword: "", keywordParams: {} } : applied, page, pageSize);
+    writeQueryParams(params, lostAppliedPhone ? { ...applied, keyword: "", keywordParams: {} } : applied, page, pageSize, scoped);
     return `/users/search${params.size ? `?${params}` : ""}`;
   };
   const profileHref = (userNo: string, returnTo: string) =>
@@ -1092,7 +1221,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // ---- 显示 ----
   const rows = shown?.records ?? [];
   const showInviter = rows.some(row => row.inviter !== undefined);
-  const showInviteCounts = canOpenDetail && inviteScope === scope;
+  const showInviteCounts = canReadTeam && inviteScope === scope;
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
   const visibleFilterKeys = presenceSupported ? FILTER_KEYS : FILTER_KEYS.filter((key) => key !== "presence");
@@ -1121,7 +1250,6 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     return () => window.clearInterval(timer);
   }, [isTeamPublished]);
   // 选列偏好：可切换的列一直留在偏好里（读到数据前不当成坏记录清掉，CP-85），没数据的不进列选择。
-  useMemo(() => inheritColumnChoice(session?.adminId, advisorAccount), [session?.adminId, advisorAccount]);
   const isRobotRow = (row: User360Profile) => row.robot === true;
   const robotAdminHref = (row: User360Profile) => {
     const code = textOf(row.userNo, "");
@@ -1129,7 +1257,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   };
   const showActionColumn = canOpenDetail || (canOpenRobotAdmin && rows.some((row) => isRobotRow(row) && !!robotAdminHref(row)));
   const generalGroup = showTeamExtra ? "资金与活跃" : undefined;
-  const columns = useTableColumns(COLUMNS_ID, [
+  const columns = useTeamTableColumns(COLUMNS_ID, [
     { key: "user", label: "用户", locked: "第一列不能关" },
     { key: "status", label: "状态 · 等级", locked: "状态和等级不能关" },
     ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人不能关" }] : []),
@@ -1143,7 +1271,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
     { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
     { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
-    ...(advisorAccount ? [{ key: "advisor", label: "专属客服", group: generalGroup }] : []),
+    { key: "advisor", label: "专属客服", group: generalGroup },
     ...(canReadRisk ? [{ key: "risk", label: "风险", locked: "风险列不能关" }] : []),
     ...(showBalance ? [{ key: "balance", label: "可用余额", locked: "余额不能关" }] : []),
     ...(showFunds ? [{ key: "unfinished", label: "提现中", locked: "提现中不能关" }] : []),
@@ -1537,7 +1665,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         applied={includeRobots ? [...chips, { key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : chips}
         result={draftChanged ? "条件未应用" : undefined}
         notice={(() => {
-          const reason = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
+          const reason = customerNotice || teamProblem || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
           const refused = problem && <span data-proof="c1-filter-refused">{problem.text}这次没有查询。{!listError && shown ? "下面仍是上次的结果。" : ""}</span>;
           // 被拒的原因就是能力没读到那句时只写一行，「重试」跟在这一行后面，同一句不出现两次。
           return problem && reason && problem.text === `${reason}。` ? withCustomerNotice(null, refused) : withCustomerNotice(refused, reason);
@@ -1744,6 +1872,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         triggerKey={userNo || undefined}
                         activeSort={applied.teamSort}
                         onOpen={userNo ? (relation, trigger) => {
+                          setTeamProblem("");
                           inviteesTrigger.current = trigger;
                           setFundsUser(null);
                           setInviteesView({
@@ -1767,6 +1896,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         subjectName={nickname || userNo}
                         triggerKey={userNo || undefined}
                         onOpen={userNo ? (relation, trigger) => {
+                          setTeamProblem("");
                           inviteesTrigger.current = trigger;
                           setFundsUser(null);
                           setInviteesView({
@@ -1790,6 +1920,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         subjectName={nickname || userNo}
                         triggerKey={userNo || undefined}
                         onOpen={userNo ? (relation, trigger) => {
+                          setTeamProblem("");
                           inviteesTrigger.current = trigger;
                           setFundsUser(null);
                           setInviteesView({
@@ -1911,23 +2042,30 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     <C1FundsDrawer user={fundsUser} onClose={() => setFundsUser(null)}
       onOpenDetail={canOpenDetail && fundsUser ? () => router.push(profileHref(fundsUser.userNo, listReturnTo)) : undefined} />
     <InviteesDrawer
-      open={inviteesView !== null}
-      subject={inviteesView?.subject ?? null}
+      open={showInviteCounts && inviteesView !== null}
+      subject={showInviteCounts ? inviteesView?.subject ?? null : null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="c1"
       canOpenUserDetail={canOpenDetail}
       returnTo={listReturnTo}
-      teamUpdatedNotice={teamUpdatedNotice}
-      onTeamReadFailure={(failure) => {
-        // [Codex 占位] 409 TEAM_STATISTICS_CHANGED 同版回第 1 页联动、撤销权限与移出范围列表反馈由后一项接管。
-        void failure;
+      teamUpdatedNotice={inviteesView?.resume && !inviteesView.resume.version ? teamUpdatedNotice : null}
+      scopedReader={scoped}
+      initialViewState={inviteesView?.resume?.view}
+      onViewStateChange={view => { memberView.current = view; }}
+      onProfileNavigate={(member, column) => {
+        const resume = currentTeam();
+        if (adminId && resume) {
+          const keyword = scoped && !listKeyword(applied.keyword, true) ? applied.keyword : undefined;
+          rememberTeamReturn(adminId, listReturnTo, { ...resume, focus: { member, column } }, keyword);
+        }
       }}
+      onTeamReadFailure={handleTeamFailure}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
         if (!inviteesView) return null;
         return document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${inviteesView.subject.targetId}:${inviteesView.relation}`)}"]`);
       }}
-      onClose={() => setInviteesView(null)}
+      onClose={closeMembers}
     />
 
     {links.length > 0 && (

@@ -71,11 +71,13 @@ export interface InviteesDrawerProps {
   initialRelation: TeamRelation;
   /** 可选：初始页码，默认第 1 页。 */
   initialPage?: number;
-  /** [Codex 占位] 外部恢复抽屉筛选、排序、分页状态（如 returnTo 往返）。 */
+  /** 外部恢复抽屉筛选、排序、分页状态（如 returnTo 往返）。 */
   initialViewState?: Partial<TeamMembersViewState>;
-  /** [Codex 占位] 抽屉筛选、排序、分页状态变化通知。 */
+  /** 抽屉筛选、排序、分页状态变化通知。 */
   onViewStateChange?: (state: TeamMembersViewState) => void;
-  /** [Codex 占位] 409 TEAM_STATISTICS_CHANGED 自动回到第 1 页重读后的联动提示条。 */
+  onProfileNavigate?: (member: string, column: "member" | "inviter") => void;
+  scopedReader?: boolean;
+  /** 409 TEAM_STATISTICS_CHANGED 自动回到第 1 页重读后的联动提示条。 */
   teamUpdatedNotice?: { asOfText: string; onDismiss?: () => void } | null;
   scope: "c1" | "support";
   /** C1 中当前账号是否有权打开用户详情（user_c1hub_read）；无权时即使 navigable=true 也显示为纯文字。 */

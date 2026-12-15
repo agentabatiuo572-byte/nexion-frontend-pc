@@ -9,15 +9,16 @@
  * - 筛选条：付费情况分段 + 关键字搜索（300ms 防抖 / Enter）+ 「更多筛选」弹层（精确层级、V0–V8）+ 清除筛选；
  * - 成员表：用户列固定首列（CustomerCell 悬停/聚焦看手机号），行不可点，仅可点成员名字链接打开资料；
  * - 6 个关键状态：加载中（首屏不放分页条）、0 人（含筛选空与无成员空）、只读到一部分（PARTIAL）、读取失败、无权查看、客户不在你的范围；
- * - 预留 409 换版提示槽（teamUpdatedNotice）与视图状态回调（initialViewState / onViewStateChange）交由后续编排接入。
+ * - 换版及资料往返由来源列表提供已应用的名单条件。
  */
 import { useEffect, useEffectEvent, useId, useMemo, useState, useSyncExternalStore } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { Clock3, Filter, Info, Lock, Search, TriangleAlert, Users, X } from "lucide-react";
 import {
   Button, ColumnPicker, Drawer, Notice, Pager, PageTabs, Segments, Select,
-  Table, TableLoading, Td, Th, Tr, useTabIds, useTableColumns,
+  Table, TableLoading, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
+import { useTeamTableColumns } from "./team-columns";
 import { CustomerCell } from "@/app/components/domain-views/customer-cell";
 import {
   BalanceCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell,
@@ -108,6 +109,8 @@ export function TeamMembersDrawer({
   initialPage = 1,
   initialViewState,
   onViewStateChange,
+  onProfileNavigate,
+  scopedReader,
   teamUpdatedNotice,
   scope,
   canOpenUserDetail = true,
@@ -215,12 +218,12 @@ export function TeamMembersDrawer({
     return () => window.clearTimeout(timer);
   }, [draftKeyword, keyword]);
 
-  // [Codex 占位] 把抽屉当前筛选、排序、分页状态同步给外层用于 returnTo 持久化。
+  // 把抽屉当前筛选、排序、分页状态同步给外层用于 returnTo 持久化。
   const notifyViewState = useEffectEvent((state: TeamMembersViewState) => onViewStateChange?.(state));
   useEffect(() => {
-    if (!open || !subject) return;
+    if (!open || !subject || activeKey !== subjectKey) return;
     notifyViewState({ relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize });
-  }, [open, subject, relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize]);
+  }, [open, subject, activeKey, subjectKey, relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize]);
 
   const reportFailure = useEffectEvent((failure: ReturnType<typeof teamReadFailure>) => onTeamReadFailure?.(failure));
   const notifyMissing = useEffectEvent((targetId: string) => onCustomerMissing?.(targetId));
@@ -259,7 +262,7 @@ export function TeamMembersDrawer({
         }
         setData(result);
         setFreshNow(Date.now());
-        if (result.teamStats) setRootStats(result.teamStats);
+        setRootStats(result.teamStats);
         setRootIdentity({ name: operatorNicknameText(result.nickname ?? ""), userNo: result.userNo });
         if (result.status === "UNAVAILABLE") {
           setError(teamMembersView(result).reason ?? "团队统计暂不可用");
@@ -304,7 +307,7 @@ export function TeamMembersDrawer({
           return;
         }
         if (failure.kind === "changed") {
-          // [Codex 占位] 409 TEAM_STATISTICS_CHANGED 联动由后一项编排接管；UI 层先给出明确重读提示。
+          if (scope === "c1" && onTeamReadFailure) return;
           setError("团队统计已更新，点「重试」重新读取最新统计。");
           return;
         }
@@ -318,7 +321,7 @@ export function TeamMembersDrawer({
   }, [open, targetId, activeKey, subjectKey, outOfScope, scope, relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize, retryTick, team]);
 
   // 列配置（按账号记偏好；用户列固定首列不进勾选列表，标题副文案写明「用户列不能关」）。
-  const columns = useTableColumns(DRAWER_COLUMNS_ID, [
+  const columns = useTeamTableColumns(DRAWER_COLUMNS_ID, [
     { key: "status", label: "状态 · 等级", group: "默认列" },
     { key: "layer", label: "层级", group: "默认列" },
     { key: "total", label: "团队合计", group: "默认列" },
@@ -437,6 +440,11 @@ export function TeamMembersDrawer({
     setPage(1);
   };
 
+  const navigate = (member: string, column: "member" | "inviter") => {
+    onProfileNavigate?.(member, column);
+    onClose();
+  };
+
   const retry = () => setRetryTick((tick) => tick + 1);
 
   const handleClose = () => {
@@ -457,7 +465,7 @@ export function TeamMembersDrawer({
   const isEmpty = !isLoading && Boolean(data) && records.length === 0 && data?.status === "AVAILABLE";
   const isPartialEmpty = !isLoading && data?.status === "PARTIAL" && records.length === 0;
   const hasUnnavigable = records.some((row) => !row.navigable);
-  const showScopeHint = !isFirstLoading && !forbidden && !outOfScope && (scope === "support" || hasUnnavigable);
+  const showScopeHint = !isFirstLoading && !forbidden && !outOfScope && (scope === "support" || scopedReader || hasUnnavigable);
 
   const fundsReadableRows = fundsVisible ? records.filter((row) => !row.fundsOutOfScope).length : 0;
   const fundErrorRows = fundsVisible ? records.filter((row) => !row.fundsOutOfScope && row.funds?.status === "ERROR").length : 0;
@@ -1013,7 +1021,7 @@ export function TeamMembersDrawer({
                                     }}
                                     href={canOpenViaCallback ? undefined : href ?? undefined}
                                     onActivate={canOpenViaCallback ? () => onOpenCustomer?.(String(row.customerId)) : undefined}
-                                    onNavigate={onClose}
+                                    onNavigate={() => navigate(row.userNo, "member")}
                                   />
                                 </Td>,
                                 statusVisible && (
@@ -1081,7 +1089,7 @@ export function TeamMembersDrawer({
                                       inviter={row.inviter}
                                       href={invLink}
                                       onOpenCustomer={scope === "support" ? onOpenCustomer : undefined}
-                                      onNavigate={onClose}
+                                      onNavigate={() => navigate(row.userNo, "inviter")}
                                     />
                                   </Td>
                                 ),
