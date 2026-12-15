@@ -401,8 +401,12 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const latestDetailSuccess = useRef(new Map<string, number>());
   const refreshAssignments = useRef(ctx.refreshConversations);
   refreshAssignments.current = ctx.refreshConversations;
+  const dismissScopeNotice = useRef(ctx.scopeNotice?.dismiss);
+  dismissScopeNotice.current = ctx.scopeNotice?.dismiss;
   const openDetail = useCallback(async (customerId: string) => {
     const generation = ++detailsGeneration.current;
+    // 打开下一位客户时撤下上一位的失权提示，免得读成这一位的结论（rev-m1-personal-gift F01）。
+    dismissScopeNotice.current?.();
     const actorKey = actorStamp();
     const pending = maintenanceCommands.list().find((row) => row.actorId === adminId && row.payload.customerId === customerId) ?? null;
     setInvitationRetrying(false); setInvitationError(null);
