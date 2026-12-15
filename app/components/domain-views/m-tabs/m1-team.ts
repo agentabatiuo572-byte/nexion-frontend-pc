@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { drawerReturn, drawerSourceState, drawerSourceUrl, forgetDrawerSource, startDrawerTrip } from "@/lib/nav/team-drawer-trip";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { TEAM_SORTS, type TeamContext, type TeamRelation } from "@/lib/admin/team-statistics";
 import { businessStamp } from "@/lib/admin/business-time";
-import { CUSTOMER_FILTER_NOT_RETAINED } from "@/lib/admin/customer-phone";
-import { safeResume, validResume, type TeamResume as Resume } from "../c-tabs/c1-team-return";
+import { CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
+import { listKeyword, safeResume, validResume, type TeamResume as Resume } from "../c-tabs/c1-team-return";
 import type { MCtx } from "./types";
 import { m1CustomerCode } from "./m1-customer-code";
 
@@ -26,8 +27,12 @@ export function useMissingCustomerNotice(source: Source, active: boolean, text: 
   return () => { pendingMissing = { source, epoch }; };
 }
 
-type ReturnState = { version?: string; queryVersion?: string; resume?: Resume };
+type ReturnState = { version?: string; queryVersion?: string; resume?: Resume; keyword?: string };
 export type M1Invitees = { subject: InviteesSubject; relation: TeamRelation; resume?: Resume };
+
+function sourceKeyword(value: unknown) {
+  return typeof value === "string" && listKeyword(value, false) !== CUSTOMER_FILTER_URL_MARKER ? value : "";
+}
 
 export function readTeamOrder(params: URLSearchParams, source: Source): SupportTeamOrder {
   const teamSort = TEAM_SORTS.find(sort => sort === params.get("teamSort"));
@@ -38,15 +43,21 @@ export function readTeamOrder(params: URLSearchParams, source: Source): SupportT
   return { teamSort, teamDirection: teamDirection ?? "ASC" };
 }
 
-function readReturn(key: string, adminId: number): ReturnState | undefined {
+function readReturn(key: string, source: Source, adminId: number): ReturnState | undefined {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
-    if (!adminId || saved?.adminId !== adminId || saved.returnTo !== location.pathname + location.search
+    const trip = drawerReturn(key);
+    const saved = JSON.parse(trip ?? sessionStorage.getItem(key) ?? "null");
+    const href = location.pathname + location.search;
+    if (!adminId || saved?.adminId !== adminId || typeof saved.returnTo !== "string"
+      || (trip ? drawerSourceUrl(saved.returnTo, source) !== drawerSourceUrl(href, source) : saved.returnTo !== href)
       || (saved.version === undefined ? !saved.resume?.analysisEntry : typeof saved.version !== "string" || !saved.version.trim())
       || saved.queryVersion !== undefined && !/^saq-v1:[0-9a-f]{64}$/.test(saved.queryVersion)
       || saved.resume !== undefined && (!/^[1-9]\d*$/.test(saved.resume.root) || !Number.isSafeInteger(Number(saved.resume.root))
         || !validResume(saved.resume, saved.version))) return;
-    return { version: saved.version, queryVersion: saved.queryVersion, resume: saved.resume && safeResume(saved.resume) };
+    // 校正后的历史按当前网址续读，不再把原续页的失效查询版补回首页。
+    const queryVersion = !trip || drawerSourceUrl(saved.returnTo) === drawerSourceUrl(href) ? saved.queryVersion : undefined;
+    return { version: saved.version, queryVersion, resume: saved.resume && safeResume(saved.resume),
+      keyword: saved.resume?.analysisEntry ? sourceKeyword(saved.keyword) : undefined };
   } catch { return; }
 }
 
@@ -62,7 +73,17 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   const version = useRef<string | undefined>(undefined);
   const known = useRef(false);
   const returnedQuery = useRef<string | undefined>(undefined);
+  const returnedKeyword = useRef<string | undefined>(undefined);
+  const sourceQuery = useRef<string | undefined>(undefined);
   const allowed = authorized && !denied;
+
+  // 两张表都会在初次读取时写回网址；仅更换已应用查询时解除这条历史的绑定。
+  function replaceQuery(url: URL, keyword = "") {
+    const query = JSON.stringify([drawerSourceUrl(url.pathname + url.search, source), keyword]);
+    if (sourceQuery.current !== undefined && sourceQuery.current !== query) forgetDrawerSource();
+    sourceQuery.current = query;
+    window.history.replaceState(drawerSourceState(), "", url);
+  }
 
   function clearReturn() {
     try { sessionStorage.removeItem(key); } catch { /* 无会话存储仍能按网址返回 */ }
@@ -71,13 +92,15 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   // 可见范围读完、来源表确定后再接回原版本。首次渲染时地址或会话可能还没就绪。
   function restore() {
     if (!adminId || location.pathname !== "/service/overview") return;
-    const saved = allowed ? readReturn(key, adminId) : undefined;
+    const saved = allowed ? readReturn(key, source, adminId) : undefined;
     clearReturn();
     if (!saved) return;
     version.current = saved.version;
     known.current = true;
     returnedQuery.current = saved.queryVersion;
+    returnedKeyword.current = saved.keyword;
     pending.current = saved.resume;
+    return saved.keyword;
   }
 
   function close() {
@@ -90,15 +113,22 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     return { root: inviteesView.subject.targetId, trigger: inviteesView.relation, view: view.current };
   }
 
-  function remember(team?: TeamContext, queryVersion?: string | null, focus?: Resume["focus"] | "analysis") {
-    if (!allowed || !adminId || !team || team.mode === "NO_ACCESS" || (team.mode !== "PUBLISHED" && focus !== "analysis")) return;
+  function remember(team?: TeamContext, queryVersion?: string | null, focus?: Resume["focus"] | { tripId: string; keyword?: string }) {
+    const trip = focus && "tripId" in focus ? focus : undefined;
+    if (!allowed || !adminId || !team || team.mode === "NO_ACCESS" || (team.mode !== "PUBLISHED" && !trip)) return;
     const resume = focus && currentResume();
+    if (trip && !resume) return;
     try {
-      sessionStorage.setItem(key, JSON.stringify({
-        adminId, returnTo: location.pathname + location.search, version: team.mode === "PUBLISHED" ? team.teamVersion : undefined,
+      const returnTo = location.pathname + location.search;
+      const raw = JSON.stringify({
+        adminId, returnTo: trip ? drawerSourceUrl(returnTo) : returnTo,
+        version: team.mode === "PUBLISHED" ? team.teamVersion : undefined,
         queryVersion: queryVersion ?? undefined,
-        resume: resume && safeResume(focus === "analysis" ? { ...resume, analysisEntry: true } : { ...resume, focus }),
-      }));
+        keyword: trip && sourceKeyword(trip.keyword),
+        resume: resume && safeResume(focus && "tripId" in focus ? { ...resume, analysisEntry: true } : { ...resume, focus }),
+      });
+      if (trip) startDrawerTrip(trip.tripId, key, raw);
+      else sessionStorage.setItem(key, raw);
     } catch { /* 无会话存储仍能按网址返回 */ }
   }
 
@@ -159,7 +189,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     onClose: close,
   };
   const dismissUpdated = () => setUpdated(undefined);
-  return { allowed, version, known, returnedQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
+  return { allowed, version, known, returnedQuery, returnedKeyword, replaceQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
 }
 
 export type TeamFailure = ReturnType<typeof teamReadFailure>;

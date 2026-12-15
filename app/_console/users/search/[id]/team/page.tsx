@@ -12,6 +12,7 @@ import { teamStatsView } from "@/lib/admin/team-display";
 import type { TeamMember } from "@/lib/admin/team-members-client";
 import { fmtNum } from "@/lib/format";
 import { teamHref, teamSource } from "@/lib/nav/team-analysis";
+import { drawerTripId } from "@/lib/nav/team-drawer-trip";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { analysisAddress, clearProfileTrip, readAnalysisVisit, rememberProfileTrip } from "./analysis-visit";
@@ -71,6 +72,7 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
   const version = active?.team?.teamVersion;
   const source = teamSource(target.scope, params.get("returnTo"), reach);
   const returnTo = source?.href;
+  const tripId = source && !source.detail ? drawerTripId(params.get("teamTrip")) : undefined;
   const reportTabRead = useContext(PageTabDetailRead);
   const code = active?.identity.data?.userNo ?? active?.analysis.data?.root.userNo ?? active?.members.data?.userNo;
   const reading = !code && active?.busy;
@@ -80,31 +82,31 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
     else if (!code) reportTabRead(pathname, { state: "error" });
     else reportTabRead(pathname, { state: "ready", objectId: code, code });
   }, [pathname, reportTabRead, reading, code, model.state]);
+  const address = view && analysisAddress(pathname, view, returnTo, tripId);
   useEffect(() => {
-    if (!view || window.location.pathname !== pathname) return;
-    if (view.keyword) setLostKeyword(false);
-    const address = analysisAddress(pathname, view, returnTo);
+    if (!address || window.location.pathname !== pathname) return;
+    if (view?.keyword) setLostKeyword(false);
     if (address !== pathname + window.location.search) window.history.replaceState(null, "", address);
-  }, [view, pathname, returnTo]);
+  }, [view, pathname, address]);
 
   const terminal = ["outscope", "notfound", "deleted", "robot"].includes(model.state);
   // 被拒的根不能再把人送回其档案。其余来源（包括上级/成员跳转前的档案）按原地址返回。
   const unavailable = terminal && source?.detail && source.href.split(/[?#]/)[0] === pathname.slice(0, -5);
   const fallbackExit = terminal && (!source || unavailable);
   const exit = fallbackExit ? terminalExit(reach) : source;
-  const back = exit && model.state !== "outscope" ? (
-    <Link href={exit.href} prefetch={false}>
+  const exitHref = exit && tripId ? `${exit.href}${exit.href.includes("?") ? "&" : "?"}teamTrip=${tripId}` : exit?.href;
+  const back = exit && exitHref && model.state !== "outscope" ? (
+    <Link href={exitHref} prefetch={false}>
       <ArrowLeft size={14} aria-hidden />
       {`返回${exit.name}`}
     </Link>
   ) : undefined;
-  const terminalAction = exit && model.state === "outscope" ? (
-    <Link href={exit.href} prefetch={false} className="rd-btn" data-variant="secondary">
+  const terminalAction = exit && exitHref && model.state === "outscope" ? (
+    <Link href={exitHref} prefetch={false} className="rd-btn" data-variant="secondary">
       <ArrowLeft size={14} aria-hidden />
       {`${fallbackExit ? "去" : "返回"}${exit.name}`}
     </Link>
   ) : undefined;
-  const address = view && analysisAddress(pathname, view, returnTo);
   const profileLink = (href: string | null) => href && reach(href, target.scope === "support"
     ? ["service_m1_read", "service_m3_read"] : "user_c1hub_read") ? href : null;
 
@@ -137,10 +139,10 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
       onPickLayer={showScope}
       onDeepExpandedChange={expanded => setExpandedVersion(expanded && version ? version : null)}
       pagerRangeLabelOverride={active && rangeLabel(active, Boolean(version && expandedVersion === version))}
-      ancestorHref={ancestor => teamHref(target.scope, ancestor.targetId, reach, returnTo)}
+      ancestorHref={ancestor => teamHref(target.scope, ancestor.targetId, reach, returnTo, tripId)}
       memberTeamHref={row => {
         const id = memberTeamTarget(target.scope, row);
-        return id ? teamHref(target.scope, id, reach, returnTo) : null;
+        return id ? teamHref(target.scope, id, reach, returnTo, tripId) : null;
       }}
       memberProfileHref={row => profileLink(memberHref(row, target.scope, true, address))}
       inviterProfileHref={inviter => profileLink(inviterHref(inviter, target.scope, true, address))}

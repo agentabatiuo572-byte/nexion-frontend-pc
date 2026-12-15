@@ -7,8 +7,9 @@
  */
 import { permName } from "@/lib/admin/rbac-labels";
 import { userTeamQualification } from "@/lib/nav/console-nav";
+import { claimDrawerSource, forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 import Link from "next/link";
-import { Fragment, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { CheckCircle2, CircleHelp, Download, Lock, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, TriangleAlert, type LucideIcon } from "lucide-react";
 import { AutoGloss } from "@/app/components/kit/gloss";
@@ -481,7 +482,10 @@ function downloadBlob(blob: Blob, fileName: string) {
 export function C1Search({ ctx }: { ctx: CCtx }) {
   const router = useRouter();
   const reach = useReach();
-  const searchParams = useSearchParams();
+  const searchParams = new URLSearchParams(useSearchParams().toString());
+  const incomingTrip = searchParams.get("teamTrip");
+  searchParams.delete("teamTrip");
+  useLayoutEffect(claimDrawerSource, []);
   const session = useAdminAuth((state) => state.session);
   const authorities = session?.authorities ?? [];
   const canRead = session?.role === "superadmin" || authorities.includes("user_c1_read");
@@ -502,7 +506,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [initial, setInitial] = useState(() => {
     const query = readQuery(searchParams, canReadRisk, canReadTeam, scoped);
     const path = `/users/search${searchParams.size ? `?${searchParams}` : ""}`;
-    const saved = adminId ? readTeamReturn(adminId, path) : undefined;
+    const saved = adminId ? readTeamReturn(adminId, path, incomingTrip) : undefined;
     const keyword = saved?.scopedKeyword;
     if (scoped && keyword && !query.applied.keyword && !query.lostPhone && !listKeyword(keyword, true) && keywordAccepted(keyword, null, true)) {
       query.applied.keyword = keyword;
@@ -635,6 +639,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const exportCooldownUntil = useRef(0);
 
   const queryKey = JSON.stringify([applied, page, pageSize]);
+  // 换版和越界也会调用 setPage；仅操作员翻页时解除来源绑定。
+  const sourceFilters = JSON.stringify([applied, pageSize]);
+  const sourceQuery = useRef(sourceFilters);
+  useEffect(() => {
+    if (sourceFilters !== sourceQuery.current) forgetDrawerSource();
+    sourceQuery.current = sourceFilters;
+  }, [sourceFilters]);
   useEffect(() => { if (canReadTeam) setTeamProblem(null); }, [queryKey, canReadTeam]);
   const listKey = JSON.stringify([scope, phoneEpoch, queryKey, activePresence]);
   const exportCountKey = JSON.stringify(appliedQuery);
@@ -1067,12 +1078,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const drawerRoot = inviteesView && shown?.records.find(row => row.userNo === inviteesView.subject.userNo);
   const blockedRoot = drawerRoot && (drawerRoot.robot || drawerRoot.status?.toUpperCase() === "DELETED"
     || drawerRoot.isDeleted === true || drawerRoot.isDeleted === 1);
-  const rememberListReturn = (resume?: TeamResume) => {
+  const rememberListReturn = (resume?: TeamResume, tripId?: string) => {
     if (!adminId) return;
     const team = resume ? inviteesView?.subject.team : shown?.team;
     const version = canReadTeam && team?.mode === "PUBLISHED" ? team.teamVersion : undefined;
     const keyword = scoped && !listKeyword(applied.keyword, true) ? applied.keyword : undefined;
-    rememberTeamReturn(adminId, listReturnTo, { version, resume }, keyword);
+    rememberTeamReturn(adminId, listReturnTo, { version, resume }, keyword, tripId);
   };
   const openProfile = (profile: Pick<User360Profile, "userNo">) => {
     const userNo = textOf(profile.userNo, "");
@@ -2142,7 +2153,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       {/* 服务端分页：总数只在这里写一次（DP-61），换条件时暂留上一次的总数（ST-32）。 */}
       {!listError && list && list.data.total > 0 && (
         <Pager label="用户列表" total={list.data.total} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={listLoading}
-          onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
+          onPage={next => { forgetDrawerSource(); setPage(next); }} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
       )}
     </Panel>
     <C1FundsDrawer user={fundsUser} onClose={() => setFundsUser(null)}
@@ -2159,9 +2170,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       initialViewState={inviteesView?.resume?.view}
       initialFocus={inviteesView?.resume?.focus}
       focusAnalysis={inviteesView?.resume?.analysisEntry}
-      onOpenAnalysis={blockedRoot ? undefined : () => {
+      onOpenAnalysis={blockedRoot ? undefined : tripId => {
         const resume = currentTeam();
-        if (resume) rememberListReturn({ ...resume, analysisEntry: true });
+        if (resume) rememberListReturn({ ...resume, analysisEntry: true }, tripId);
       }}
       onViewStateChange={view => { memberView.current = view; }}
       onProfileNavigate={(member, column) => {

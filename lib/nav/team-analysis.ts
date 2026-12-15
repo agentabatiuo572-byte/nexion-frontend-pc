@@ -17,11 +17,14 @@ export function teamPageName(path: string) {
 type Reach = ReturnType<typeof useReach>;
 
 /** 目标编号来自已授权的根、成员或上级。换人只转交最初来源，不传当前名单条件。 */
-export function teamHref(scope: AnalysisScope, target: string, reach: Reach, source?: string) {
+export function teamHref(scope: AnalysisScope, target: string, reach: Reach, source?: string, tripId?: string) {
   if (!target || /[/?#]/.test(target)) return null;
   const path = scope === "support" ? `/service/customers/${target}/team` : `/users/search/${target}/team`;
   if (!reach(path)) return null;
-  return source ? `${path}?${new URLSearchParams({ returnTo: source })}` : path;
+  if (!source) return path;
+  const params = new URLSearchParams({ returnTo: source });
+  if (tripId) params.set("teamTrip", tripId);
+  return `${path}?${params}`;
 }
 
 /** PG-17：仅接受同域的两种档案和三张来源表，不接受上一个分析页。 */

@@ -40,9 +40,10 @@ export function readAnalysisVisit(adminId: number, pathname: string, search: str
   return { view, lostPhone, lostPrivate, focus: resume?.focus, version: resume?.version };
 }
 
-export function analysisAddress(pathname: string, view: TeamMembersViewState, returnTo?: string | null) {
+export function analysisAddress(pathname: string, view: TeamMembersViewState, returnTo?: string | null, tripId?: string) {
   const url = new URL(pathname, "https://console.invalid");
   if (returnTo) url.searchParams.set("returnTo", returnTo);
+  if (tripId) url.searchParams.set("teamTrip", tripId);
   if (view.keyword && !listKeyword(view.keyword, true)) url.searchParams.set("qPrivate", "1");
   return writeView(url, view, true);
 }

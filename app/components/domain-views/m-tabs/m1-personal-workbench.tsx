@@ -18,6 +18,7 @@ import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/li
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReach } from "@/lib/nav/use-reach";
+import { forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { SupportSeatRoleModal } from "./m1-overview";
 import "./m-support-workbench.css";
@@ -266,7 +267,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     try {
       const params = new URLSearchParams(window.location.search);
       if (params.get("view") === "my-customers" && params.get("entry") === "overview") return "";
-      return sessionStorage.getItem(personalSearchKey) ?? "";
+      return teamList.returnedKeyword.current ?? sessionStorage.getItem(personalSearchKey) ?? "";
     } catch { return ""; }
   });
   const [keywordDraft, setKeywordDraft] = useState(keyword);
@@ -425,7 +426,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       url.searchParams.delete("teamSort");
       url.searchParams.delete("teamDirection");
     }
-    window.history.replaceState(null, "", url);
+    teamList.replaceQuery(url, keyword);
     try { sessionStorage.setItem(personalSearchKey, keyword); } catch { /* Search still works without memory. */ }
   }, [active, view, filter, page, pageSize, keyword, personalSearchKey, teamOrder, teamList.allowed]);
   const conversationSnapshot = ctx.pget("I.session.convos");
@@ -1163,7 +1164,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           })}
         </tbody>
       </Table>
-      {customerTotal > 0 && <Pager label="我的客户" hideTotal total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
+      {customerTotal > 0 && <Pager label="我的客户" hideTotal total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={next => { forgetDrawerSource(); setPage(next); }} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
     <InviteesDrawer
@@ -1181,7 +1182,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       {...teamList.drawer}
       onTeamReadFailure={onTeamFailure}
       onProfileNavigate={(member, column) => teamList.remember(team, undefined, { member, column })}
-      onOpenAnalysis={() => teamList.remember(team, undefined, "analysis")}
+      onOpenAnalysis={tripId => teamList.remember(team, undefined, { tripId, keyword })}
     />
     {detailId && <Drawer open title="客户资料" sub={detail ? <>{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span>{isRobotDetail && <> <RobotBadge /></>}</> : "正在加载"} busy={saving || Boolean(payFrame?.busy)} onClose={closeFromDrawer}
       nav={{ onPrev: () => goToCustomer(-1), onNext: () => goToCustomer(1), hasPrev: navIndex > 0, hasNext: navIndex >= 0 && navIndex < listRecords.length - 1, unavailable: switchLock ?? (navIndex < 0 ? rowsLoading ? "客户列表正在加载" : "这位客户不在当前列表里" : undefined) }}

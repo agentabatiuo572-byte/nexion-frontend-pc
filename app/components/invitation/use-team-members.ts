@@ -12,6 +12,7 @@ import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { fmtNum } from "@/lib/format";
+import { forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 import type { InviteesDrawerProps, TeamMembersViewState } from "./invitees-drawer";
 
 const TEAM_V_RANKS = ["V0", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"] as const;
@@ -547,11 +548,15 @@ export function useTeamMembers({
     vRank && `团队等级 ${vRank}`,
   ].filter(Boolean) as string[];
 
+  const selectPage = (nextPage: number) => {
+    if (!embedded && nextPage !== page) forgetDrawerSource();
+    setPage(nextPage);
+  };
   const changePage = (nextPage: number) => {
     if (nextPage === page || (nextPage > page && nextPage > lastReadablePage)) return;
     pendingFocusRef.current = null;
     setLoading(true);
-    setPage(Math.min(nextPage, lastReadablePage));
+    selectPage(Math.min(nextPage, lastReadablePage));
   };
   const changePageSize = (size: number) => {
     const nextSize = size as InviteePageSize;
@@ -575,7 +580,7 @@ export function useTeamMembers({
       setKeywordBlocked("");
       setDraftKeyword(value);
     },
-    sortBy, sortDirection, page, setPage, pageSize, moreOpen,
+    sortBy, sortDirection, page, setPage: selectPage, pageSize, moreOpen,
     draftLayer, setDraftLayer, draftVRank, setDraftVRank, loading, setLoading,
     rootIdentity: sameSubject ? rootIdentity : null, error, forbidden, outOfScope, data,
     hasMeta, fundsVisibility, showIp, pickerColumns,
