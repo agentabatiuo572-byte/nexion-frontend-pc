@@ -7,7 +7,7 @@ import { teamFreshness, teamFreshUntil, teamMembersView, teamStatsView } from "@
 import type { TeamDirection, TeamRelation, TeamSort, TeamStats } from "@/lib/admin/team-statistics";
 import { DEFAULT_INVITEE_PAGE_SIZE, inviteesDenial, type InviteePageSize } from "@/lib/admin/invitees-client";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
-import { canSearchCustomerPhone, customerPhoneUnavailableReason, isPossibleCustomerPhone } from "@/lib/admin/customer-phone";
+import { canSearchCustomerPhone, customerPhoneUnavailableReason, isPhoneKeyword, isPossibleCustomerPhone } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
@@ -83,7 +83,7 @@ export function useTeamMembers({
   const [paymentStatus, setPaymentStatus] = useState<PaymentFilter>(initPayment);
   const [draftKeyword, setDraftKeyword] = useState(initKeyword);
   const [keyword, setKeyword] = useState(initKeyword);
-  const [keywordBlocked, setKeywordBlocked] = useState(false);
+  const [keywordBlocked, setKeywordBlocked] = useState<"" | "phone" | "format">("");
   const [layer, setLayer] = useState<number | undefined>(initLayer);
   const [vRank, setVRank] = useState(initVRank);
   const [sortBy, setSortBy] = useState<TeamSort>(initSortBy);
@@ -138,7 +138,7 @@ export function useTeamMembers({
     setPaymentStatus(initialViewState?.paymentStatus ?? "ALL");
     setDraftKeyword(initialViewState?.keyword ?? "");
     setKeyword(initialViewState?.keyword ?? "");
-    setKeywordBlocked(false);
+    setKeywordBlocked("");
     setLayer(nextRel === "DIRECT" ? undefined : nextLayer);
     setVRank(initialViewState?.vRank ?? "");
     setSortBy(nextSort);
@@ -178,16 +178,23 @@ export function useTeamMembers({
 
   // 防抖和回车只应用合法条件。受限读者仍能按脱敏号和 12 位以内的数字编码查询。
   const phoneAllowed = canSearchCustomerPhone(phoneAccess, "C1_PROFILES");
-  const keywordProblem = keywordBlocked && !phoneAllowed
-    ? `${customerPhoneUnavailableReason(phoneAccess, "teamMembers")}。这次没有查询。` : "";
+  // 能力恢复后被拦的号码仍没查过，提示要一直留到回车、改写或清空。
+  const keywordProblem = keywordBlocked === "format" ? "手机号请输 4 到 15 位数字，可带 +、空格或 -。这次没有查询。"
+    : keywordBlocked !== "phone" ? ""
+    : phoneAllowed ? "现在可以按手机号查了，这个号码还没有查询，按回车查询。"
+    : `${customerPhoneUnavailableReason(phoneAccess, "teamMembers")}。这次没有查询。`;
   const submitKeyword = useCallback(() => {
     const trimmed = draftKeyword.trim();
     if (trimmed === keyword) return false;
-    if (isPossibleCustomerPhone(trimmed) && !/^\d{1,12}$/.test(trimmed) && !phoneAllowed) {
-      setKeywordBlocked(true);
-      return false;
+    if (isPossibleCustomerPhone(trimmed) && !/^\d{1,12}$/.test(trimmed)) {
+      // 和 C1 用户列表同一判断：不完整的号码后端会整表拒读，就地拦下。
+      const blocked = !phoneAllowed ? "phone" : trimmed.length <= 32 && (isPhoneKeyword(trimmed) || /^\d{1,15}$/.test(trimmed)) ? "" : "format";
+      if (blocked) {
+        setKeywordBlocked(blocked);
+        return false;
+      }
     }
-    setKeywordBlocked(false);
+    setKeywordBlocked("");
     pendingFocusRef.current = null;
     setKeyword(trimmed);
     setPage(1);
@@ -416,7 +423,7 @@ export function useTeamMembers({
 
   const clearFilters = () => {
     pendingFocusRef.current = null;
-    setKeywordBlocked(false);
+    setKeywordBlocked("");
     setPaymentStatus("ALL");
     setDraftKeyword("");
     setKeyword("");
@@ -521,9 +528,9 @@ export function useTeamMembers({
   };
   return {
     relation, paymentStatus, draftKeyword, keywordProblem, layer, vRank, changingVersion,
-    canRetryPhone: keywordBlocked && phoneAccess?.status === "failed",
+    canRetryPhone: keywordBlocked === "phone" && phoneAccess?.status === "failed",
     setDraftKeyword(value: string) {
-      setKeywordBlocked(false);
+      setKeywordBlocked("");
       setDraftKeyword(value);
     },
     sortBy, sortDirection, page, setPage, pageSize, moreOpen,
