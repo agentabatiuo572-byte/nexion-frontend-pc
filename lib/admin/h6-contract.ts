@@ -6,7 +6,7 @@ const H6_BATCHES = `/${H6_HEAD}/batches`;
 export const H6_EXPORT_HEADERS = {
   mode: "X-Export-Mode",
   range: "X-Export-Range",
-  recordedAt: "X-Recorded-At",
+  recordedAt: "X-Export-Recorded-At",
 } as const;
 export const H6_SEGMENT_SIZE = 100_000;
 export const H6_PAGE_SIZE = 20;
