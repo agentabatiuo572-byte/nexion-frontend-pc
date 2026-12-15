@@ -119,7 +119,7 @@ export const canReadC1Funds = (role: string, authorities: readonly string[]) =>
   (canReadC1LoginIp(role) || ["FINANCE", "FINANCE_LEAD", "SUPPORT"].includes(role.toUpperCase()))
   && (authorities.includes("user_c1_read") || authorities.includes("user_c1hub_read"));
 
-function readLastLoginIp(value: unknown): string | null {
+export function readLastLoginIp(value: unknown): string | null {
   if (typeof value !== "string") return null;
   if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(value) && value.split(".").every(part => Number(part) <= 255)) return value;
   if (!value.includes(":") || !/^[0-9a-f:.]+$/i.test(value)) return null;
