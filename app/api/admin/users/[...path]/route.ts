@@ -23,6 +23,11 @@ function isNonEmpty(value: string | undefined) {
 }
 
 function isC1ReadPath(parts: string[]) {
+  if (parts.length === 2 && parts[0] === "team-stats" && parts[1] === "profiles") return true;
+  if (parts[0] === "profiles" && /^[Uu]?[0-9]+$/.test(parts[1] ?? "") && (
+    parts.length === 3 && parts[2] === "team-members"
+    || parts.length === 4 && parts[2] === "360" && parts[3] === "team-stats"
+  )) return true;
   return (parts.length === 1 && parts[0] === "presence-summary") || (parts[0] === "profiles" && isNonEmpty(parts[1]) && (
     parts.length === 3 && ["fund-summary", "flows", "login-devices", "invitees"].includes(parts[2])
     || parts.length === 4 && parts[2] === "sponsor-change" && ["candidate", "preview"].includes(parts[3])
@@ -87,6 +92,7 @@ function sanitizePhoneMasked(value: unknown): unknown {
 
 function backendPath(parts: string[]) {
   if (parts.length === 1 && parts[0] === "presence-summary") return PRESENCE_SUMMARY_PATH;
+  if (parts.length === 2 && parts[0] === "team-stats" && parts[1] === "profiles") return "/api/admin/users/team-stats/profiles";
   if (isC1ReadPath(parts)) return `/api/admin/users/profiles/${encodeURIComponent(parts[1])}/${parts.slice(2).join("/")}`;
   const paymentPassword = paymentPasswordRoute(parts);
   if (paymentPassword) return paymentPassword.path;
@@ -308,9 +314,9 @@ async function proxy(request: Request, context: RouteContext) {
     ) {
       try {
         const text = new TextDecoder().decode(body);
-        const detail360 = request.method === "GET" && /^\/api\/admin\/users\/profiles\/[^/]+\/360$/.test(targetPath);
+        const detail360 = request.method === "GET" && /^\/api\/admin\/users\/profiles\/[^/]+\/360(?:\/team-stats)?$/.test(targetPath);
         const exact = detail360 ? preserveUserFundAmounts(text)
-          : request.method === "GET" && targetPath === "/api/admin/users/profiles"
+          : request.method === "GET" && (targetPath === "/api/admin/users/profiles" || targetPath === "/api/admin/users/team-stats/profiles")
             ? text.replace(/("(?:walletUsdt|walletNex)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"') : text;
         const sanitized = sanitizePhoneMasked(JSON.parse(exact));
         return new Response(JSON.stringify(sanitized), {
