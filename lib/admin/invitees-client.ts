@@ -1,7 +1,7 @@
 import { useAdminAuth, type AdminSession } from "@/lib/store/admin-auth";
 import { parseBusinessTime } from "./business-time";
 import { isInvitationCount, parseInvitationCounts, parseInvitationCoverage, type InvitationCounts, type InvitationCountsStatus } from "./invitation-read-contract";
-import type { SupportListFunds } from "./support-funds";
+import { LIST_FUND_LEAVES, type SupportListFunds } from "./support-funds";
 import { isUserTimestamp, parseUserPresence, userPresenceLine, type UserPresence, type UserPresenceLine } from "./user-presence-contract";
 import { parseSupportListFunds, parseSupportId, supportObject, supportRequest, SupportClientError, isSupportSessionExpired } from "./m-support-client";
 import { canReadC1LoginIp, readLastLoginIp, usersRequest, usersErrorStatus, UsersRequestError } from "./user360-client";
@@ -90,6 +90,23 @@ function nullableText(value: unknown) {
   return invalid();
 }
 
+function parseInviteeFunds(value: unknown): SupportListFunds {
+  const row = supportObject(value, "invitees.funds");
+  // 共享解析器会把格式异常也降级为 ERROR，名单须先核实是否为真实的整批读取失败。
+  if (row.status === "ERROR") {
+    if (row.evaluatedAt !== null || row.usdtAvailable !== null || row.uvtAvailable !== null
+        || row.deposit !== null || row.withdrawal !== null || row.unfinished !== null) invalid();
+    const statuses = supportObject(row.fieldStatuses, "invitees.funds.fieldStatuses");
+    const reasons = supportObject(row.reasons, "invitees.funds.reasons");
+    const paths = Object.keys(LIST_FUND_LEAVES);
+    if (Object.keys(statuses).length !== paths.length || Object.keys(reasons).length !== paths.length
+        || paths.some(path => statuses[path] !== "ERROR" || reasons[path] !== "READ_FAILED")) invalid();
+  }
+  const funds = parseSupportListFunds(row, true);
+  if (funds.status !== row.status) invalid();
+  return funds;
+}
+
 function parseInviteesPage(raw: unknown, query: InviteesQuery, support: boolean): InviteesPage {
   const row = supportObject(raw, "invitees");
   const { relation, pageNum, pageSize } = query;
@@ -125,9 +142,7 @@ function parseInviteesPage(raw: unknown, query: InviteesQuery, support: boolean)
     const fundsOutOfScope = fundsVisibility === "OWN_CUSTOMERS" && !navigable;
     const hasFunds = fundsVisibility !== "NONE" && !fundsOutOfScope;
     if (Object.hasOwn(item, "funds") !== hasFunds) invalid();
-    const funds = hasFunds ? parseSupportListFunds(item.funds, true) : undefined;
-    // C1 的解析器也把格式异常降级成 ERROR；名单只接受后端明确返回的 ERROR。
-    if (funds && funds.status !== supportObject(item.funds, "invitees.funds").status) invalid();
+    const funds = hasFunds ? parseInviteeFunds(item.funds) : undefined;
 
     const userLevel = nullableText(item.userLevel);
     const vRank = nullableText(item.vRank);
