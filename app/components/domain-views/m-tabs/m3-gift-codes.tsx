@@ -147,6 +147,8 @@ export interface M3GiftCodesProps {
   /** 受控展开（用于弹窗 recordFold 互斥组）；不传时由组件自管（默认收起，有锁定或读取失败自动展开）。 */
   open?: boolean;
   defaultOpen?: boolean;
+  /** 相邻分组不是 inset 折叠时（客服「我的客户」抽屉）传 false，和它们同一种折叠。 */
+  inset?: boolean;
   onOpenChange?: (open: boolean) => void;
   /** 仅重试「兑换记录」这一路。 */
   onRetryClaims?: () => void;
@@ -726,6 +728,7 @@ export function M3GiftCodes({
   attempts,
   open,
   defaultOpen = false,
+  inset = true,
   onOpenChange,
   onRetryClaims,
   onRetryAttempts,
@@ -943,7 +946,7 @@ export function M3GiftCodes({
   return (
     <div className="m3-gc-root">
       <Fold
-        inset
+        inset={inset}
         title="礼品码"
         explain={explainContent}
         summary={summaryNode}
