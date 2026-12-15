@@ -6,18 +6,34 @@
  */
 import { useLayoutEffect, useRef } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
-import { ChevronRight } from "lucide-react";
+import { usePathname, useSearchParams } from "next/navigation";
+import { TEAM_TITLES, teamSource, teamTabType } from "@/lib/nav/team-analysis";
 import { findByPath, type NavDomain } from "@/lib/nav/console-nav";
+import { useReach } from "@/lib/nav/use-reach";
+import { ChevronRight } from "lucide-react";
 import { ROBOT_PENDING_PATH, tabPath } from "@/lib/nav/page-tab-record";
 import { PAGE_TABS_TEXT } from "./page-tabs";
 
 export function Breadcrumb({ domains }: { domains: NavDomain[] }) {
   const pathname = usePathname() ?? "";
+  const params = useSearchParams();
+  const reach = useReach();
+  const team = teamTabType(tabPath(pathname));
   const crumbs: { label: string }[] = [{ label: "UVEL 运营控制台" }];
 
   if (pathname === "/" || pathname === "") {
     crumbs.push({ label: "今日概览" });
+  } else if (team) {
+    if (team === "userTeam") {
+      const parent = findByPath("/users/search", domains) ?? findByPath("/users/search");
+      if (parent) crumbs.push({ label: parent.domain.name }, { label: parent.l2.name });
+    } else {
+      const parent = findByPath("/service/overview", domains) ?? findByPath("/service/sessions", domains);
+      const source = teamSource("support", params.get("returnTo"), reach);
+      if (parent) crumbs.push({ label: parent.domain.name });
+      if (source) crumbs.push({ label: source.name });
+    }
+    crumbs.push({ label: TEAM_TITLES[team] });
   } else if (/^\/service\/customers\/[1-9]\d*\/?$/.test(pathname)) {
     const parent = findByPath("/service/overview", domains) ?? findByPath("/service/sessions", domains) ?? findByPath("/service/overview");
     if (parent) crumbs.push({ label: parent.domain.name });

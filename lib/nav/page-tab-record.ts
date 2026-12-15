@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { teamTabType } from "./team-analysis";
 
 export const PAGE_TAB_STORAGE_KEY = "nexion-console-page-tabs";
 export const ROBOT_PENDING_PATH = "/users/robots/pending";
@@ -28,6 +29,7 @@ export const detailTabType = (path: string) => {
   if (/^\/users\/search\/[^/]+$/.test(path)) return "user";
   if (/^\/service\/customers\/[^/]+$/.test(path)) return "customer";
   if (path !== ROBOT_PENDING_PATH && /^\/users\/robots\/[^/]+$/.test(path)) return "robot";
+  return teamTabType(path);
 };
 export const tabUserCode = (value: string | undefined) => value && /^U\d{8,19}$/.test(value) ? value : undefined;
 

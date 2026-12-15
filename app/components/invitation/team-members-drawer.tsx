@@ -14,7 +14,7 @@ import { useTeamMembers } from "./use-team-members";
 import { TeamMembersContent, TeamMembersPager } from "./team-members-content";
 import { TEAM_SORT_LABELS, TeamAmountText, TeamDash } from "./team-cells";
 import { fmtNum } from "@/lib/format";
-import { defaultTeamAnalysisHref, type InviteesDrawerProps } from "./invitees-drawer";
+import { focusAnalysisEntry, type InviteesDrawerProps } from "./invitees-drawer";
 import "./invitation-view.css";
 import "./team-view.css";
 
@@ -40,6 +40,7 @@ export function TeamMembersDrawer({
   onTeamReadFailure,
   onOpenCustomer,
   analysisHref,
+  focusAnalysis,
   onOpenAnalysis,
 }: InviteesDrawerProps) {
   const zoneLabel = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone).label;
@@ -76,9 +77,8 @@ export function TeamMembersDrawer({
 
   const displayName = rootIdentity?.name ?? (subject?.name.trim() || "");
   const displayUserNo = rootIdentity?.userNo ?? subject?.userNo ?? "";
-  const resolvedAnalysisHref = analysisHref === undefined
-    ? defaultTeamAnalysisHref(scope, subject)
-    : analysisHref;
+  // 恢复时只有存下的定位键，等名单确认根仍在可读范围再开放入口。
+  const confirmedRoot = !initialViewState || !!rootIdentity;
 
   const drawerExplain = sortBy === "DEFAULT"
     ? "直接邀请为第 1 层，间接邀请为第 2 层及以下全部，全部含所有层。默认按层级从低到高、同层新注册在前、再按用户编码排列。"
@@ -104,14 +104,15 @@ export function TeamMembersDrawer({
             {displayName && <span aria-hidden>·</span>}
             <span data-mono="">{displayUserNo}</span>
           </span>
-          {resolvedAnalysisHref && !forbidden && (
+          {analysisHref && confirmedRoot && !forbidden && (
             <Link
-              href={resolvedAnalysisHref}
+              ref={focusAnalysis ? focusAnalysisEntry : undefined}
+              href={analysisHref}
               prefetch={false}
               className="rd-btn inv-analysis-entry"
               data-variant="secondary"
               data-size="sm"
-              onClick={onOpenAnalysis}
+              onNavigate={onOpenAnalysis}
             >
               打开团队分析
             </Link>

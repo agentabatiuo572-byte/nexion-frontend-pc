@@ -26,6 +26,7 @@ import {
   type TeamAnalysis,
 } from "@/lib/admin/team-analysis-client";
 import { teamMembersView } from "@/lib/admin/team-display";
+import { teamTitle } from "@/lib/nav/team-analysis";
 import type { MemberInviter, TeamMember } from "@/lib/admin/team-members-client";
 import { TeamAnalysisIdentityCard } from "./team-analysis-header";
 import { TeamAnalysisOverview, TeamAnalysisOverviewSkeleton } from "./team-analysis-overview";
@@ -113,7 +114,7 @@ function TerminalView({
   guideContent?: PageGuideContent;
   notFoundCode?: string;
 }) {
-  const pageTitle = scope === "support" ? "客户团队分析" : "团队分析";
+  const pageTitle = teamTitle(scope);
   const icon = state === "deleted"
     ? <UserX size={22} strokeWidth={1.9} aria-hidden />
     : state === "robot"
@@ -162,7 +163,7 @@ function ResolvingView({
   guidePageId?: string;
   guideContent?: PageGuideContent;
 }) {
-  const pageTitle = scope === "support" ? "客户团队分析" : "团队分析";
+  const pageTitle = teamTitle(scope);
   return (
     <div className="rd-page ta-page" aria-busy="true">
       <PageHeader
@@ -237,7 +238,7 @@ function ActiveTeamAnalysisView({
   const membersTitleRef = externalMembersTitleRef ?? localMembersHeadingRef;
 
   const { scope, identity, analysis, team, fresh, busy, refresh, members } = model;
-  const pageTitle = scope === "support" ? "客户团队分析" : "团队分析";
+  const pageTitle = teamTitle(scope);
 
   const isNoStats = analysis.data?.rootStatus === "NO_STATS" || team?.mode === "NO_STATS";
   const isInitialLoading = !team

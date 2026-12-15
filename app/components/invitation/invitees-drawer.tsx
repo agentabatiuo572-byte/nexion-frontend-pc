@@ -30,6 +30,7 @@ import { businessListTime, businessZone, subscribeBusinessZone } from "@/lib/adm
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useReach } from "@/lib/nav/use-reach";
+import { teamHref, teamSource } from "@/lib/nav/team-analysis";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import {
   DEFAULT_INVITEE_PAGE_SIZE,
@@ -93,8 +94,9 @@ export interface InviteesDrawerProps {
   onCustomerMissing?: (customerId: string) => void;
   /** 客服工作台可选回调：点可点行时直接打开客户资料抽屉；不传时跳完整客户档案路由。 */
   onOpenCustomer?: (customerId: string) => void;
-  /** 打开团队分析入口链接（显示条件与返回由调用方决定；未传时按路由拼装占位链接，传 null 时隐藏）。 */
+  /** 只有允许从这张表进入分析且能保存返回坐标的调用方才传 onOpenAnalysis。 */
   analysisHref?: string | null;
+  focusAnalysis?: boolean;
   onOpenAnalysis?: () => void;
   /** 可选自定义分页加载函数（不传时默认调用 invitees-client 的请求）。 */
   loadPage?: (params: {
@@ -153,21 +155,21 @@ function targetHref(
   return `${base}?${query.toString()}`;
 }
 
-export function defaultTeamAnalysisHref(scope: "c1" | "support", subject: InviteesSubject | null): string | null {
-  if (!subject) return null;
-  if (scope === "support") {
-    const id = String(subject.targetId ?? "").trim();
-    return /^[1-9]\d*$/.test(id) ? `/service/customers/${encodeURIComponent(id)}/team` : null;
-  }
-  const code = (subject.userNo || subject.targetId || "").trim();
-  return /^U\d+$/.test(code) ? `/users/search/${encodeURIComponent(code)}/team` : null;
+export function focusAnalysisEntry(link: HTMLAnchorElement | null) {
+  // 抽屉通过 portal 挂载，等外框的初始聚焦完成后再交给入口。
+  if (link) requestAnimationFrame(() => { if (link.isConnected) link.focus({ preventScroll: true }); });
 }
 
 export function InviteesDrawer(props: InviteesDrawerProps) {
-  if (props.subject?.team?.mode === "PUBLISHED" && !props.loadPage) {
-    return <TeamMembersDrawer {...props} />;
+  const reach = useReach();
+  const { open, scope, subject, returnTo, onOpenAnalysis } = props;
+  const source = open && onOpenAnalysis && teamSource(scope, returnTo ?? null, reach);
+  const analysisHref = source && !source.detail && subject && subject.team?.mode !== "NO_ACCESS"
+    ? teamHref(scope, scope === "support" ? subject.targetId : subject.userNo, reach, source.href) : null;
+  if (subject?.team?.mode === "PUBLISHED" && !props.loadPage) {
+    return <TeamMembersDrawer {...props} analysisHref={analysisHref} />;
   }
-  return <LegacyInviteesDrawer {...props} />;
+  return <LegacyInviteesDrawer {...props} analysisHref={analysisHref} />;
 }
 
 function LegacyInviteesDrawer({
@@ -175,6 +177,9 @@ function LegacyInviteesDrawer({
   subject,
   initialRelation,
   initialPage = 1,
+  initialViewState,
+  onViewStateChange,
+  focusAnalysis,
   scope,
   canOpenUserDetail = true,
   returnTo,
@@ -187,12 +192,14 @@ function LegacyInviteesDrawer({
   onOpenAnalysis,
   loadPage,
 }: InviteesDrawerProps) {
-  const legacyInitialRelation: InviteeRelation = initialRelation === "INDIRECT" ? "INDIRECT" : "DIRECT";
+  const legacyInitialRelation: InviteeRelation = (initialViewState?.relation ?? initialRelation) === "INDIRECT" ? "INDIRECT" : "DIRECT";
+  const startPage = initialViewState?.page ?? initialPage;
+  const startSize = initialViewState?.pageSize ?? DEFAULT_INVITEE_PAGE_SIZE;
   const tabIds = useTabIds();
   const reach = useReach();
   const [relation, setRelation] = useState<InviteeRelation>(legacyInitialRelation);
-  const [page, setPage] = useState(initialPage);
-  const [pageSize, setPageSize] = useState<InviteePageSize>(DEFAULT_INVITEE_PAGE_SIZE);
+  const [page, setPage] = useState(startPage);
+  const [pageSize, setPageSize] = useState<InviteePageSize>(startSize);
   const [retryTick, setRetryTick] = useState(0);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<InviteesPage | TeamMembersPage | null>(null);
@@ -214,8 +221,8 @@ function LegacyInviteesDrawer({
     setActiveKey(subjectKey);
     if (!open || !subject) return;
     setRelation(legacyInitialRelation);
-    setPage(initialPage);
-    setPageSize(DEFAULT_INVITEE_PAGE_SIZE);
+    setPage(startPage);
+    setPageSize(startSize);
     setData(null);
     setLastMeta(null);
     setError("");
@@ -226,6 +233,12 @@ function LegacyInviteesDrawer({
     });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjectKey]);
+
+  const notifyView = useEffectEvent((state: TeamMembersViewState) => onViewStateChange?.(state));
+  useEffect(() => {
+    if (subjectKey && activeKey === subjectKey) notifyView({ relation, page, pageSize, paymentStatus: "ALL",
+      keyword: "", vRank: "", sortBy: "DEFAULT", sortDirection: "ASC" });
+  }, [subjectKey, activeKey, relation, page, pageSize]);
 
   const reportFailure = useEffectEvent((failure: ReturnType<typeof teamReadFailure>) => onTeamReadFailure?.(failure));
   const customerMissing = useEffectEvent((customerId: string) => {
@@ -373,9 +386,6 @@ function LegacyInviteesDrawer({
       ? "资金列只显示你名下客户的资金。"
       : "");
   const displayName = subject?.name.trim() || "";
-  const resolvedAnalysisHref = analysisHref === undefined
-    ? defaultTeamAnalysisHref(scope, subject)
-    : analysisHref;
 
   useEvenGaps(tableId, [open, hasMeta, data, isLoading, colCount, pageSize]);
 
@@ -395,14 +405,15 @@ function LegacyInviteesDrawer({
             {displayName && <span aria-hidden>·</span>}
             <span data-mono="">{subject.userNo}</span>
           </span>
-          {resolvedAnalysisHref && !forbidden && (
+          {analysisHref && !forbidden && (
             <Link
-              href={resolvedAnalysisHref}
+              ref={focusAnalysis ? focusAnalysisEntry : undefined}
+              href={analysisHref}
               prefetch={false}
               className="rd-btn inv-analysis-entry"
               data-variant="secondary"
               data-size="sm"
-              onClick={onOpenAnalysis}
+              onNavigate={onOpenAnalysis}
             >
               打开团队分析
             </Link>

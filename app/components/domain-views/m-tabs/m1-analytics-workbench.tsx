@@ -1535,7 +1535,15 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           setQueryState(previous => changeAnalyticsQuery(previous, { teamSort: undefined, teamDirection: undefined }));
           return;
         }
-        teamList.accept(next.team);
+        teamList.accept(next.team, id => {
+          if (next.view !== "CUSTOMERS") return;
+          const row = next.records.find(item => item.customerId === id);
+          if (!row) return;
+          const counts = countsCellFromSupportView(supportCountsView(row.invitations), row.invitations.reasons);
+          if (counts.kind !== "ready") return;
+          return { team: next.team, targetId: id, name: operatorNicknameText(row.nickname || "") || m1CustomerCode(id),
+            userNo: row.customerNo ?? m1CustomerCode(id), directCount: counts.direct, indirectCount: counts.indirect };
+        });
         if (bootstrapPage) {
           const last = next.total === null ? queryState.pageNum : Math.ceil(next.total / next.pageSize);
           const pageNum = next.canContinue && next.queryVersion ? Math.min(queryState.pageNum, last) : 1;
@@ -1895,6 +1903,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       {...teamList.drawer}
       onTeamReadFailure={data?.view === "CUSTOMERS" ? onTeamFailure : undefined}
       onProfileNavigate={(member, column) => teamList.remember(data?.team, data?.queryVersion, { member, column })}
+      onOpenAnalysis={data?.view === "CUSTOMERS" ? () => teamList.remember(data.team, data.queryVersion, "analysis") : undefined}
     />
   </>;
   const ownWorkbench = <M1PersonalWorkbench teamList={personalTeam} onInvitationProjection={setInvitationProjection} permission="supervisor" ctx={ctx} view={personalView} onViewChange={setPersonalView} onTransfer={setTransferCustomer} transferRevision={transferRevision} />;

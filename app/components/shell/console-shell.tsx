@@ -23,7 +23,8 @@ import { requestAdminLogout } from "@/lib/admin/logout-request";
 import { ADMIN_SESSION_EXPIRED_EVENT, resetAdminSession } from "@/lib/admin/auth-session";
 import { B0_SUPPORT_TODO_PATH, b0Blocks, b0HasAnyBlock } from "@/lib/admin/b0-access";
 import { B5_PATH } from "@/lib/admin/risk-feed";
-import { canAccessResolvedPath, defaultConsolePath, effectiveMenuPageName, findByPath, isRedesignedPath, isTeamAnalysisPath, resolveVisibleDomains, staticMenuPageName } from "@/lib/nav/console-nav";
+import { canAccessResolvedPath, defaultConsolePath, effectiveMenuPageName, findByPath, isRedesignedPath, resolveVisibleDomains, staticMenuPageName } from "@/lib/nav/console-nav";
+import { teamPageName } from "@/lib/nav/team-analysis";
 import { useAdminTheme } from "@/app/components/rd/theme-switch";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
@@ -137,7 +138,7 @@ function PermissionDeniedToast() {
 /** 只有后台页面挂外壳（会话校验、续会话和外壳的读取都在里面）；404 等非后台路径原样透传。 */
 export function ConsoleShell({ children }: { children: React.ReactNode }) {
   const path = tabPath(usePathname() ?? "/");
-  if (!isPageTabPath(path) && !isTeamAnalysisPath(path)) return <>{children}</>;
+  if (!isPageTabPath(path)) return <>{children}</>;
   return <ConsoleShellFrame>{children}</ConsoleShellFrame>;
 }
 
@@ -538,7 +539,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
             <PageTransition>
               <Fragment key={`${sessionKey}|${zoneKey}|${pageTabs.reloadRevision}`}>
                 <PageTabDetailRead.Provider value={pageTabs.detailRead}>
-                  {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes) ?? staticMenuPageName(pathname)} /> : children}
+                  {denied ? <AdminNoAccessPage pathname={pathname} landingPath={landingPath} pageName={teamPageName(pathname) ?? menu?.name ?? effectiveMenuPageName(pathname, session?.menuNodes) ?? staticMenuPageName(pathname)} /> : children}
                 </PageTabDetailRead.Provider>
               </Fragment>
             </PageTransition>

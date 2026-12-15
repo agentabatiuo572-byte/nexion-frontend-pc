@@ -469,7 +469,13 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
             changeTeamOrder({});
             return;
           }
-          teamList.accept(next.team);
+          teamList.accept(next.team, id => {
+            const row = next.customers.records.find(item => item.customerId === id);
+            const counts = row?.invitationCounts;
+            if (!row || row.robot || counts?.status !== "AVAILABLE") return;
+            return { team: next.team, targetId: id, name: customerName(row), userNo: row.customerNo ?? m1CustomerCode(id),
+              directCount: counts.direct, indirectCount: counts.indirect };
+          });
         }
         if (view === "customers" && next.customers.available) {
           const lastPage = Math.max(1, Math.ceil(next.customers.total / pageSize));
@@ -1175,6 +1181,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       {...teamList.drawer}
       onTeamReadFailure={onTeamFailure}
       onProfileNavigate={(member, column) => teamList.remember(team, undefined, { member, column })}
+      onOpenAnalysis={() => teamList.remember(team, undefined, "analysis")}
     />
     {detailId && <Drawer open title="客户资料" sub={detail ? <>{customerName(detail)} · <span data-mono>{m1CustomerCode(detail.customerId)}</span>{isRobotDetail && <> <RobotBadge /></>}</> : "正在加载"} busy={saving || Boolean(payFrame?.busy)} onClose={closeFromDrawer}
       nav={{ onPrev: () => goToCustomer(-1), onNext: () => goToCustomer(1), hasPrev: navIndex > 0, hasNext: navIndex >= 0 && navIndex < listRecords.length - 1, unavailable: switchLock ?? (navIndex < 0 ? rowsLoading ? "客户列表正在加载" : "这位客户不在当前列表里" : undefined) }}

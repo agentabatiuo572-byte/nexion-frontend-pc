@@ -25,6 +25,7 @@ import {
 } from "@/app/components/rd";
 import { inviterHref, memberHref, type useTeamMembers } from "./use-team-members";
 import { CustomerCell, CustomerFilterNotice } from "@/app/components/domain-views/customer-cell";
+import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
 import {
   BalanceCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell,
 } from "@/app/components/domain-views/c-tabs/c1-user-cells";
@@ -300,6 +301,7 @@ export function TeamMembersContent({
       const cell = container.querySelector<HTMLElement>(`[data-team-focus="${CSS.escape(key)}"]`);
       return cell?.querySelector<HTMLElement>("a[href], button, [tabindex='0']") ?? null;
     };
+    if (analysisMode) prioritizeExplicitPageScroll(container);
     const primary = findControl(`${focusTarget.member}:${focusTarget.column}`);
     const fallback = !primary && focusTarget.column === "inviter" ? findControl(`${focusTarget.member}:member`) : null;
     const target = primary ?? fallback;
@@ -310,7 +312,7 @@ export function TeamMembersContent({
       titleRef.current.scrollIntoView({ block: "nearest" });
       titleRef.current.focus({ preventScroll: true });
     }
-  }, [embedded, focusTarget, isLoading, records, titleRef]);
+  }, [analysisMode, embedded, focusTarget, isLoading, records, titleRef]);
 
   const totalSortMark = sortBy !== "DEFAULT" && (
     sortBy === "TEAM_COUNT"

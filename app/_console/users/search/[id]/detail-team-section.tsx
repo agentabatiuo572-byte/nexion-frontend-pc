@@ -517,7 +517,7 @@ export function DetailTeamSection({
                 className="rd-btn ud-team-analysis-btn"
                 data-variant="secondary"
                 data-size="sm"
-                onClick={onOpenAnalysis}
+                onNavigate={onOpenAnalysis}
               >
                 打开团队分析
               </Link>

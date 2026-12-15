@@ -12,7 +12,7 @@ import {
 } from "@/lib/admin/team-analysis-client";
 import { teamFreshness, teamFreshUntil } from "@/lib/admin/team-display";
 import { fetchTeamMembersAtPage, teamReadFailure, type TeamMembersPage, type TeamMembersQuery } from "@/lib/admin/team-members-client";
-import { invalidTeamResponse, teamVersionQuery, type TeamPublication } from "@/lib/admin/team-statistics";
+import { invalidTeamResponse, type TeamPublication } from "@/lib/admin/team-statistics";
 import { fetchTeamIdentity } from "@/lib/admin/user360-client";
 
 type Identity = Extract<Awaited<ReturnType<typeof fetchTeamIdentity>>, { robot: false }>;
@@ -73,7 +73,7 @@ function useFreshness(team?: TeamPublication) {
 }
 
 /** 页面按权限代次、入口和目标重新挂载。新开只消费一次网址，局部重试不重新进入握手。 */
-export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMembersViewState) {
+export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMembersViewState, initialVersion?: string) {
   const { scope, targetId, scoped } = target;
   const pathname = usePathname();
   const [terminal, setTerminal] = useState<AnalysisTerminal | null>(null);
@@ -81,7 +81,10 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
   const active = !terminal;
   const rootCode = useRef(scope === "c1" ? targetId : undefined);
   const publication = useRef<TeamPublication | undefined>(undefined);
-  const opening = useRef(true);
+  // 明确从资料返回时，第一次读取也要核版；拿到发布信息后只认这份发布。
+  const returning = useRef(initialVersion);
+  const expectedVersion = () => publication.current?.teamVersion ?? returning.current;
+  const opening = useRef(!initialVersion);
   const recovering = useRef(false);
   const [waitingForAnalysis, setWaitingForAnalysis] = useState(true);
   const [changedFrom, setChangedFrom] = useState<string>();
@@ -93,7 +96,10 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
     if (known?.mode === "PUBLISHED" && team && (known.teamVersion !== team.teamVersion || known.teamAsOf !== team.teamAsOf)) invalidTeamResponse();
     rootCode.current = userNo;
     // 同版后一次读取仍可能带回新的发布失败/延迟标志。
-    if (team) publication.current = team;
+    if (team) {
+      returning.current = undefined;
+      publication.current = team;
+    }
   }
 
   function reject(failure: Failure, analysisRoute = false): ReturnType<typeof analysisFailure> {
@@ -101,7 +107,8 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
     if (kind === "changed") {
       if (!recovering.current) {
         recovering.current = true;
-        const previous = opening.current ? undefined : publication.current?.teamVersion ?? undefined;
+        const previous = opening.current ? undefined : expectedVersion();
+        returning.current = undefined;
         publication.current = undefined;
         setUpdatedView(undefined);
         setChangedFrom(previous);
@@ -123,7 +130,7 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
   }, [terminal, pathname]);
 
   const identity = useRead<Identity>(active && !userMissing && !(waitingForAnalysis && changedFrom), async signal => {
-    const profile = await fetchTeamIdentity(targetId, scope === "support", signal, publication.current?.teamVersion ?? undefined);
+    const profile = await fetchTeamIdentity(targetId, scope === "support", signal, expectedVersion());
     signal.throwIfAborted();
     if (profile.robot) {
       setTerminal(scoped ? "outscope" : "robot");
@@ -133,7 +140,7 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
     return profile;
   }, reject);
   const analysis = useRead<TeamAnalysis>(active, async signal => {
-    const data = await fetchTeamAnalysis(target, publication.current?.teamVersion ?? undefined, signal);
+    const data = await fetchTeamAnalysis(target, expectedVersion(), signal);
     signal.throwIfAborted();
     const page = members.data;
     const firstPublication = page?.team.mode === "NO_STATS" && data.team.mode === "PUBLISHED";
@@ -148,7 +155,7 @@ export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMe
   }, [userMissing, analysis.busy, active]);
 
   async function readAnalysisPage(query: TeamMembersQuery): Promise<TeamMembersPage> {
-    const page = await fetchTeamMembersAtPage(scope, targetId, { ...query, ...teamVersionQuery(publication.current) }, accept);
+    const page = await fetchTeamMembersAtPage(scope, targetId, { ...query, expectedTeamVersion: expectedVersion() }, accept);
     query.signal?.throwIfAborted();
     // 无首版时两次不带版本的读取之间可能刚好发布。用名单取得的首版重读上方，绝不与旧的 NO_STATS 对平。
     const firstPublication = analysis.data?.rootStatus === "NO_STATS" && page.team.mode === "PUBLISHED";

@@ -9,6 +9,7 @@
  * status: flagship=高保真已建 · scaffold=规格就绪待开发 · planned=规格撰写中。
  */
 import { D5_MENU_NAME, D6_MENU_NAME, D7_MENU_NAME } from "./console-nav-labels";
+import { teamTabType } from "./team-analysis";
 import type { LucideIcon } from "lucide-react";
 import {
   Settings,
@@ -506,10 +507,8 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
     return upper.includes(`_${code}_`) && /_(WRITE|MANAGE|PUBLISH|EDIT)(_|$)/.test(upper);
   });
   const readOnlyConfig = new Set(snapshot.role === "support" && !supportScopeUnknown ? ["M4", "M5"].filter((code) => !supportWrites(code)) : []);
-  const scoped = snapshot.supportScopedReader ?? snapshot.role === "support";
   const customerTeam = snapshot.authorities?.includes("service_customer_team_read");
-  const userTeam = snapshot.authorities?.includes("user_c1hub_read") && (scoped ? customerTeam
-    : ["SUPER_ADMIN", "RISK", "AUDITOR", "GROWTH"].includes(snapshot.roleCode ?? ""));
+  const userTeam = snapshot.authorities?.includes("user_c1hub_read") && userTeamQualification(snapshot);
   const canReadB5 = snapshot.authorities?.includes("overview_b5_read");
   const canReadB6 = explicit !== undefined && !isSupportScopedReader(snapshot.supportScopedReader)
     && snapshot.authorities?.includes("finance_d1_read") && snapshot.authorities.includes("finance_d2_read");
@@ -591,17 +590,21 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
     .map(({ sortOrder: _ignored, ...domain }) => domain);
 }
 
-export function isTeamAnalysisPath(path: string) {
-  return /^\/(?:users\/search|service\/customers)\/[^/]+\/team$/.test(path);
+/** 与 TeamMemberReadService.profileRole 一致。旧会话没给资格时，列表等实际投影，不预授权分析页。 */
+export function userTeamQualification(snapshot: NavAccessSnapshot) {
+  if (snapshot.supportScopedReader ?? snapshot.role === "support") return snapshot.authorities?.includes("service_customer_team_read");
+  return snapshot.roleCode ? ["SUPER_ADMIN", "RISK", "AUDITOR", "GROWTH"].includes(snapshot.roleCode) : undefined;
 }
 
 /** Enforce the resolved menu grant on every known console-domain URL. */
 export function canAccessResolvedPath(domains: NavDomain[], pathname: string | null): boolean {
   const path = (pathname || "/").replace(/\/+$/, "") || "/";
   if (path === "/") return domains.some(domain => domain.l2.length > 0);
-  if (isTeamAnalysisPath(path)) {
-    const domainCode = /^\/users\/search\/U\d+\/team$/.test(path) ? "C"
-      : /^\/service\/customers\/[1-9]\d*\/team$/.test(path) ? "M" : null;
+  const team = teamTabType(path);
+  if (team) {
+    const target = path.split("/")[3];
+    const domainCode = team === "userTeam" ? /^U\d+$/.test(target) && "C"
+      : /^[1-9]\d*$/.test(target) && Number.isSafeInteger(Number(target)) && "M";
     return domains.some(domain => domain.code === domainCode && domain.teamAnalysis);
   }
   if (/^\/service\/customers\/[^/]+$/.test(path)) return domains.find(domain => domain.code === "M")?.l2.some(item => item.id === "M1" || item.id === "M3") ?? false;
