@@ -1445,6 +1445,11 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                         const deviceEnd = getClaimDeviceEndTime(claim);
                         const deviceEndFmt = deviceEnd ? businessListTime(deviceEnd.timeValue, zone.zoneId) : null;
                         const showDeviceEnd = Boolean(deviceEnd && deviceEndFmt && deviceEndFmt.short !== "—");
+                        const deviceEndSpaceIdx = deviceEndFmt ? deviceEndFmt.short.indexOf(" ") : -1;
+                        const deviceEndDate =
+                          deviceEndFmt && deviceEndSpaceIdx > 0 ? deviceEndFmt.short.slice(0, deviceEndSpaceIdx) : null;
+                        const deviceEndClock =
+                          deviceEndFmt && deviceEndSpaceIdx > 0 ? deviceEndFmt.short.slice(deviceEndSpaceIdx + 1) : null;
                         const deviceSubTitle = showDeviceEnd && deviceEnd && deviceEndFmt
                           ? `${deviceStateText} · ${deviceEnd.prefix}${deviceEndFmt.full}`
                           : deviceStateText;
@@ -1489,7 +1494,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                 <Cell
                                   mono
                                   full
-                                  main={<span className="h6-main-strong">{claim.batchId}</span>}
+                                  main={<MiddleIdText value={claim.batchId} className="h6-main-strong" title={codeBatchFold} />}
                                   sub={`序号 ${fmtNum(claim.serial)}`}
                                   title={codeBatchFold}
                                 />
@@ -1499,16 +1504,12 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                   full
                                   main={<MaskedGiftCode code={claim.maskedCode} />}
                                   sub={
-                                    <span
-                                      className="h6-fold-only h6-sub-ellipsis rd-cell-clip"
-                                      title={codeBatchFold}
-                                      aria-label={codeBatchFold}
-                                    >
-                                      <span data-mono="">{claim.batchId}</span>
-                                      {` · 序号 ${fmtNum(claim.serial)}`}
+                                    <span className="h6-fold-only h6-claim-batch-fold" title={codeBatchFold}>
+                                      <MiddleIdText value={claim.batchId} reserveSibling title={codeBatchFold} />
+                                      <span className="h6-claim-batch-serial">{` · 序号 ${fmtNum(claim.serial)}`}</span>
                                     </span>
                                   }
-                                  title={`${claim.maskedCode} · ${codeBatchFold}`}
+                                  title={isClaimsFolded ? codeBatchFold : undefined}
                                 />
                               </Td>
                               <Td className="h6-claim-col-reward">
@@ -1586,20 +1587,29 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                       )
                                     }
                                     sub={
-                                      <span
-                                        className="h6-claim-device-sub"
-                                        title={deviceSubTitle}
-                                        aria-label={deviceSubTitle}
-                                      >
-                                        <span className="h6-claim-device-state">
-                                          {showDeviceEnd && deviceEnd
-                                            ? `${deviceStateText} · ${deviceEnd.prefix}`
-                                            : deviceStateText}
-                                        </span>
-                                        {showDeviceEnd && deviceEnd && (
-                                          <span className="h6-claim-device-time rd-cell-clip">
-                                            <ListTime value={deviceEnd.timeValue} />
-                                          </span>
+                                      <span className="h6-claim-device-sub" title={deviceSubTitle}>
+                                        <span className="h6-claim-device-state">{deviceStateText}</span>
+                                        {showDeviceEnd && deviceEnd && deviceEndFmt && (
+                                          <>
+                                            <span className="h6-claim-device-sep" aria-hidden="true">{" · "}</span>
+                                            <span className="h6-claim-device-time rd-cell-clip">
+                                              {deviceEndFmt.iso ? (
+                                                <time className="rd-list-time" dateTime={deviceEndFmt.iso} title={deviceEndFmt.full}>
+                                                  {deviceEndDate && deviceEndClock ? (
+                                                    <>
+                                                      <span className="h6-time-date">{`${deviceEnd.prefix}${deviceEndDate}`}</span>
+                                                      {" "}
+                                                      <span className="h6-time-clock">{deviceEndClock}</span>
+                                                    </>
+                                                  ) : (
+                                                    `${deviceEnd.prefix}${deviceEndFmt.short}`
+                                                  )}
+                                                </time>
+                                              ) : (
+                                                <span className="rd-list-time">{`${deviceEnd.prefix}${deviceEndFmt.short}`}</span>
+                                              )}
+                                            </span>
+                                          </>
                                         )}
                                       </span>
                                     }

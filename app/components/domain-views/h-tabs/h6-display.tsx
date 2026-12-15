@@ -282,15 +282,17 @@ function splitFixedMiddleId(value: string): { prefix: string; tail: string } | n
   return { prefix, tail: value.slice(-MIDDLE_ID_TAIL_LEN) };
 }
 
-/** 等宽单号 / 实例编号展示：放得下显示完整值，放不下显示固定前缀 +「…」+ 末 8 位，前后两段都不裁切、不留空隙，悬停与聚焦可见全文。 */
+/** 等宽单号 / 实例编号 / 批次号展示：放得下显示完整值，放不下显示固定前缀 +「…」+ 末 8 位，前后两段都不裁切、不留空隙；可见缩短片段与探针 aria-hidden，读屏通过 .rd-sr-only 读完整值。 */
 export function MiddleIdText({
   value,
   className,
   reserveSibling = false,
+  title,
 }: {
   value: string;
   className?: string;
   reserveSibling?: boolean;
+  title?: string;
 }) {
   const parts = splitFixedMiddleId(value);
   const wrapRef = useRef<HTMLSpanElement>(null);
@@ -326,6 +328,11 @@ export function MiddleIdText({
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(container);
+    if (reserveSibling) {
+      for (const child of Array.from(container.children)) {
+        if (child !== wrap && child instanceof HTMLElement) observer.observe(child);
+      }
+    }
     let cancelled = false;
     if (typeof document !== "undefined" && document.fonts?.ready) {
       void document.fonts.ready.then(() => {
@@ -344,15 +351,17 @@ export function MiddleIdText({
       className={className ? `h6-mid-id ${className}` : "h6-mid-id"}
       data-mono=""
       data-shortened={shortened ? "" : undefined}
-      title={value}
-      aria-label={value}
+      title={title ?? value}
     >
       {shortened && parts ? (
-        <span className="h6-mid-fixed">
-          <span>{parts.prefix}</span>
-          <span aria-hidden="true">{"\u2026"}</span>
-          <span>{parts.tail}</span>
-        </span>
+        <>
+          <span className="h6-mid-fixed" aria-hidden="true">
+            <span>{parts.prefix}</span>
+            <span>{"\u2026"}</span>
+            <span>{parts.tail}</span>
+          </span>
+          <span className="rd-sr-only">{value}</span>
+        </>
       ) : (
         <span className="h6-mid-full">{value}</span>
       )}

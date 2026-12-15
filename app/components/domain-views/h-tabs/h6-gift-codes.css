@@ -283,6 +283,11 @@
 
 .h6-claim-device-state {
   flex: none;
+  white-space: nowrap;
+}
+
+.h6-claim-device-sep {
+  flex: none;
   white-space: pre;
 }
 
@@ -298,6 +303,12 @@
   display: block;
   overflow: hidden;
   text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.h6-time-date,
+.h6-time-clock {
+  white-space: nowrap;
 }
 
 /* 领取记录表：宽屏 7 列，超宽屏展开领取单号全文；放不下时固定前缀 +「…」+ 末 8 位，配 24px 复制按钮由容器垂直居中对齐 */
@@ -730,6 +741,18 @@
     display: block;
   }
 
+  .h6-claims-table .h6-fold-only.h6-claim-batch-fold {
+    display: flex;
+    align-items: baseline;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .h6-claim-batch-serial {
+    flex: none;
+    white-space: pre;
+  }
+
   /* 领取记录 1280 下 5 列分配：其余 4 列合计 72.6%，整组内容列自适应余量约 27.4%（≥160px），跨年试用时间与单号均完整可读 */
   .h6-claims-table .h6-claim-col-time {
     width: 15.0%;
@@ -934,6 +957,39 @@
   .h6-claims-table .h6-claim-col-device .h6-mid-id {
     font-size: var(--rd-text-axis);
     line-height: var(--rd-lh-axis);
+  }
+
+  .h6-claims-table .h6-claim-col-device .rd-cell-sub {
+    white-space: normal;
+    overflow: visible;
+    text-overflow: clip;
+  }
+
+  .h6-claims-table .h6-claim-device-sub {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    overflow: visible;
+    white-space: normal;
+  }
+
+  .h6-claims-table .h6-claim-device-sep {
+    display: none;
+  }
+
+  .h6-claims-table .h6-claim-device-time {
+    display: block;
+    max-width: 100%;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
+  }
+
+  .h6-claims-table .h6-claim-device-time .rd-list-time {
+    display: block;
+    overflow: visible;
+    text-overflow: clip;
+    white-space: normal;
   }
 
   .h6-prog-track {
