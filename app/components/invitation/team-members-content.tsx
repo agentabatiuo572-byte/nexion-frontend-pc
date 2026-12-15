@@ -132,6 +132,7 @@ export function TeamMembersContent({
   onProfileNavigate,
   teamUpdatedNotice,
   lostPhoneNotice = false,
+  lostKeywordText,
   focusTarget,
   analysisMode = false,
   analysisAvailable = false,
@@ -155,6 +156,8 @@ export function TeamMembersContent({
   onProfileNavigate?: (member: string, column: "member" | "inviter") => void;
   teamUpdatedNotice?: { asOfText: string; onDismiss?: () => void } | null;
   lostPhoneNotice?: boolean;
+  /** 分析页：网址里的昵称关键字没带过来时的提示，不传用手机号那句。 */
+  lostKeywordText?: string;
   focusTarget?: TeamMembersFocus;
   /** 团队分析页专用：只调整分析页真实状态文案、紫底层级标签与操作列，不影响 C1 抽屉与用户详情内嵌名单。 */
   analysisMode?: boolean;
@@ -943,7 +946,7 @@ export function TeamMembersContent({
       {(members.keywordProblem || (embedded && lostPhoneNotice)) && (
         <Notice tone="neutral">{members.canRetryPhone
           ? <CustomerFilterNotice reason={members.keywordProblem} />
-          : members.keywordProblem || CUSTOMER_FILTER_NOT_RETAINED}</Notice>
+          : members.keywordProblem || lostKeywordText || CUSTOMER_FILTER_NOT_RETAINED}</Notice>
       )}
 
       {showScopeHint && !unavailableState && (

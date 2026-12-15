@@ -49,6 +49,7 @@ export interface TeamAnalysisViewProps {
   updatedNotice?: { asOfText: string; membersOnly?: boolean } | null;
   /** 恢复访问时手机号筛选未保留的提示。 */
   lostPhoneNotice?: boolean;
+  lostKeywordText?: string;
   /** 逐层分布当前被成员表选中的层号（1..N），用于整行高亮与「成员表」标记。 */
   selectedLayer?: number | null;
   /** 成员表条件条右侧来源提示（如「来自逐层分布 · 第 n 层」）。 */
@@ -218,6 +219,7 @@ function ActiveTeamAnalysisView({
   guideContent,
   updatedNotice,
   lostPhoneNotice,
+  lostKeywordText,
   selectedLayer,
   layerOriginNote,
   onShowAll,
@@ -660,6 +662,7 @@ function ActiveTeamAnalysisView({
           onProfileNavigate={onMemberProfileNavigate}
           focusTarget={memberFocusTarget}
           lostPhoneNotice={lostPhoneNotice}
+          lostKeywordText={lostKeywordText}
           layerOriginNote={layerOriginNote}
           actionColumn={actionColumn}
           unavailableState={memberUnavailableState}

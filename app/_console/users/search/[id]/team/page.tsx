@@ -127,6 +127,8 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
       notFoundCode={target.scoped ? undefined : target.targetId}
       updatedNotice={updatedNotice}
       lostPhoneNotice={lostKeyword}
+      lostKeywordText={visit.lostPrivate && !visit.lostPhone ? "昵称关键字没有保留，请重新输入" : undefined}
+      guidePageId={target.scope === "support" ? "C1ST" : "C1T"}
       membersTitleRef={membersTitleRef}
       selectedLayer={selectedLayer}
       layerOriginNote={picked && `来自逐层分布 · 第 ${picked} 层`}
