@@ -324,6 +324,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   }
   function onTeamFailure(failure: TeamFailure) {
     if (failure.kind === "changed") {
+      setLastTeam(null);
       teamList.restart(true);
       setPage(1);
     } else if (teamForbidden(failure)) {
@@ -333,11 +334,12 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       changeTeamOrder({});
     } else if (failure.kind === "out-of-scope") {
       teamList.reset();
+      setSnapshot(null); setCustomerTotal(0);
       setNotice("客户不在你的范围，名单已关闭，正在重新核对列表。");
       return; // onCustomerMissing 让外壳复核归属并重读。
     } else return;
     snapshotController.current?.abort();
-    setSnapshot(null);
+    setSnapshot(null); setCustomerTotal(0);
     setRowsRefresh(n => n + 1);
   }
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
@@ -415,10 +417,16 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const activeFilter = view === "dashboard" ? "TODO" : filter;
   // 只有本人客户表（在用的「我的客户」）带 includeFunds（B153）；首页待办卡、其他调用方都不带。
   const withFunds = active && view === "customers";
+  // 条件变化清行，保留上次总数给加载中的分页。同条件重读沿用原行。
+  useEffect(() => {
+    setSnapshot(null);
+    if (!withFunds) setCustomerTotal(0);
+  }, [authEpoch, view, page, pageSize, keyword, activeFilter, active, withFunds, teamOrder]);
   useEffect(() => {
     const controller = new AbortController();
     snapshotController.current = controller;
-    setSnapshot(null); setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
+    if (!withFunds) setSnapshot(null);
+    setRowsLoading(true); setOverviewLoading(true); setRowsError(null); setOverviewError(null); setRowsFilterRejected(false);
     if (!active) return () => controller.abort();
     const load = async () => {
       const signal = controller.signal;
@@ -440,6 +448,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           setFreshNow(Date.now());
           if (next.team.mode !== "PUBLISHED" && teamOrder.teamSort) {
             teamList.reset();
+            setSnapshot(null); setCustomerTotal(0);
             changeTeamOrder({});
             return;
           }
@@ -465,13 +474,14 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         if (controller.signal.aborted) return;
         const failure = teamReadFailure(error);
         if (withFunds && failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
+        setSnapshot(null);
         if (withFunds && failure.code === "TEAM_SORT_INVALID" && teamOrder.teamSort) return changeTeamOrder({});
         if (withFunds && teamForbidden(failure)) {
           teamList.reset(true);
           setLastTeam({ key: sessionKey, team: { mode: "NO_ACCESS" } });
         }
         else if (withFunds) teamList.drawer.onClose();
-        setCustomerTotal(0); setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error));
+        setCustomerTotal(0); setRowsError(errorText(error)); setOverviewError(errorText(error));
         setRowsFilterRejected(error instanceof SupportClientError && (error.status === 422 || error.status === 200 && error.apiCode === 422) && error.backendMessage === "SUPPORT_FILTER_INVALID");
       })
       .finally(() => { if (!controller.signal.aborted) { setRowsLoading(false); setOverviewLoading(false); } });
@@ -541,7 +551,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       setMaintenanceChoice(null);
       if (!customerId || detailId === customerId) { closeDetail(); setNotice("客户归属已变化，详情已关闭。"); }
       snapshotController.current?.abort(); recentController.current?.abort();
-      setSnapshot(null); setRowsRefresh((value) => value + 1);
+      setSnapshot(null); setCustomerTotal(0); setRowsRefresh((value) => value + 1);
       setRecent(null); setRecentRefresh((value) => value + 1);
     };
     window.addEventListener("support-scope-invalidated", onScope);
@@ -729,13 +739,12 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
   const team = snapshot?.team;
   const activeTeam = team ?? (lastTeam?.key === sessionKey ? lastTeam.team : undefined);
-  const canOpenInvitees = teamList.allowed && activeTeam?.mode !== "NO_ACCESS";
+  const canOpenInvitees = teamList.allowed && !!activeTeam && activeTeam.mode !== "NO_ACCESS" && !rowsError;
   const isTeamLegacy = activeTeam?.mode === "LEGACY";
   const isTeamNoStats = teamList.allowed && activeTeam?.mode === "NO_STATS";
-  const isTeamNoAccess = !teamList.allowed || activeTeam?.mode === "NO_ACCESS";
+  const isTeamNoAccess = !teamList.allowed || !activeTeam || activeTeam.mode === "NO_ACCESS";
   const isTeamPublished = teamList.allowed && activeTeam?.mode === "PUBLISHED";
-  // 首次加载与首次失败期间保持团队表头、已存选列和排序控件完整，读完若是无权限/无首份/旧端再收起。
-  const isTeamShell = teamList.allowed && (!activeTeam || activeTeam.mode === "PUBLISHED");
+  const teamControlsDisabled = rowsLoading || !!rowsError;
   const teamFresh = activeTeam && teamList.allowed ? teamFreshness(activeTeam, freshNow) : null;
   useEffect(() => {
     if (!isTeamPublished) return;
@@ -760,27 +769,27 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     { key: "login", label: "上次登录", locked: "上次登录列不能关" },
     { key: "action", label: "操作", locked: "操作列不能关" },
   ]);
-  const teamAmountVisible = isTeamShell && personalColumns.isVisible("teamAmount");
-  const directTeamVisible = isTeamShell && personalColumns.isVisible("directTeam");
-  const indirectTeamVisible = isTeamShell && personalColumns.isVisible("indirectTeam");
-  const firstSevenTeamVisible = isTeamShell && personalColumns.isVisible("firstSevenTeam");
-  const selfPaymentVisible = isTeamShell && personalColumns.isVisible("selfPayment");
+  const teamAmountVisible = isTeamPublished && personalColumns.isVisible("teamAmount");
+  const directTeamVisible = isTeamPublished && personalColumns.isVisible("directTeam");
+  const indirectTeamVisible = isTeamPublished && personalColumns.isVisible("indirectTeam");
+  const firstSevenTeamVisible = isTeamPublished && personalColumns.isVisible("firstSevenTeam");
+  const selfPaymentVisible = isTeamPublished && personalColumns.isVisible("selfPayment");
   const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible) + Number(firstSevenTeamVisible) + Number(selfPaymentVisible);
   const personalPickerColumns = {
     ...personalColumns,
-    all: personalColumns.all.filter(col => !PERSONAL_EXTRA_TEAM_COLS.includes(col.key as (typeof PERSONAL_EXTRA_TEAM_COLS)[number]) || isTeamShell),
+    all: personalColumns.all.filter(col => !PERSONAL_EXTRA_TEAM_COLS.includes(col.key as (typeof PERSONAL_EXTRA_TEAM_COLS)[number]) || isTeamPublished),
   };
   const personalColumnCount = 5 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount;
   const activeTeamSort = teamOrder.teamSort ?? "DEFAULT";
   const activeTeamDirection = teamOrder.teamDirection ?? "DESC";
   const personalDirLabels: readonly [string, string] = activeTeamSort === "TEAM_AMOUNT_USDT" ? ["从高到低", "从低到高"] : ["从多到少", "从少到多"];
-  const teamColSortMark = isTeamShell && activeTeamSort !== "DEFAULT" && (
+  const teamColSortMark = isTeamPublished && activeTeamSort !== "DEFAULT" && (
     activeTeamSort === "TEAM_COUNT"
     || activeTeamSort === "TEAM_PAID_COUNT"
     || (activeTeamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
     || (activeTeamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
   ) ? <TeamSortMark sort={activeTeamSort} direction={activeTeamDirection} directionLabels={personalDirLabels} /> : undefined;
-  const teamHeaderSub = !isTeamShell ? undefined
+  const teamHeaderSub = !isTeamPublished ? undefined
     : teamFresh?.text ?? (rowsLoading ? "统计截至 —" : "累计");
   const teamHeaderSubTone = teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" as const : undefined;
   function openInvitees(row: SupportCustomer, relation: TeamRelation, trigger: HTMLButtonElement) {
@@ -896,17 +905,17 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     {view === "customers" && <Panel
       title="我的客户"
       sub={<>
-        <span>共 {rows ? fmtNum(rows.total) : "—"} 位 · {businessZone().label}</span>
-        {(isTeamShell || isTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
+        <span>共 {rows ? fmtNum(rows.total) : rowsLoading && customerTotal ? fmtNum(customerTotal) : "—"} 位 · {businessZone().label}</span>
+        {(isTeamPublished || isTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
       </>}
-      explain={isTeamShell || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
+      explain={isTeamPublished || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
       actions={<>
-        {isTeamShell && (
+        {isTeamPublished && (
           <>
             <TeamSortControls
               sort={activeTeamSort}
               direction={activeTeamDirection}
-              disabled={rowsLoading}
+              disabled={teamControlsDisabled}
               label="我的客户排序"
               directionLabels={personalDirLabels}
               onSortChange={next => changeTeamOrder(next === "DEFAULT" ? {} : { teamSort: next, teamDirection: teamOrder.teamSort ? (teamOrder.teamDirection ?? "DESC") : "DESC" })}
@@ -920,7 +929,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
               sub="按账号记住你的选择。"
               groupHints={{ 团队: "只显示，不能点" }}
               showLockedAsNote
-              disabled={rowsLoading}
+              disabled={teamControlsDisabled}
             />
           </>
         )}
@@ -1039,8 +1048,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
             <Th sticky="end" className="m1-col-op">操作</Th>
           </Tr>
         </thead>
-        <tbody>
-          {rowsLoading ? (
+        <tbody inert={rowsLoading && listRecords.length > 0}>
+          {rowsLoading && !listRecords.length ? (
             <>
               <TableLoading columns={personalColumnCount} rows={Math.min(pageSize, 6)} />
               <tr className="m1-load-tr">

@@ -1,10 +1,13 @@
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { TEAM_SORTS, type TeamContext, type TeamRelation } from "@/lib/admin/team-statistics";
 import { businessStamp } from "@/lib/admin/business-time";
+import { CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
+import { listKeyword } from "../c-tabs/c1-team-return";
+import type { MCtx } from "./types";
 import { m1CustomerCode } from "./m1-customer-code";
 
 type Source = "personal" | "analytics";
@@ -12,6 +15,7 @@ type Resume = {
   root: string;
   trigger: TeamRelation;
   view: TeamMembersViewState;
+  qPhone?: true;
   focus?: { member: string; column: "member" | "inviter" };
 };
 type ReturnState = { version: string; queryVersion?: string; resume?: Resume };
@@ -38,36 +42,53 @@ function validResume({ root, trigger, view, focus }: Resume) {
     && focus && /^U?\d+$/i.test(focus.member) && (focus.column === "member" || focus.column === "inviter");
 }
 
-function readReturn(key: string, adminId?: number): ReturnState | undefined {
+function safeResume(resume: Resume): Resume {
+  const { view } = resume;
+  const phone = view.keyword !== CUSTOMER_FILTER_URL_MARKER && listKeyword(view.keyword, false) === CUSTOMER_FILTER_URL_MARKER;
+  if (resume.qPhone !== true && !phone) return resume;
+  return { ...resume, qPhone: true, view: { ...view, keyword: "", page: 1 } };
+}
+
+function readReturn(key: string, adminId: number): ReturnState | undefined {
   try {
     const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
     if (!adminId || saved?.adminId !== adminId || saved.returnTo !== location.pathname + location.search
       || typeof saved.version !== "string" || !saved.version.trim()
       || saved.queryVersion !== undefined && !/^saq-v1:[0-9a-f]{64}$/.test(saved.queryVersion)
       || saved.resume !== undefined && !validResume(saved.resume)) return;
-    return saved;
+    return { version: saved.version, queryVersion: saved.queryVersion, resume: saved.resume && safeResume(saved.resume) };
   } catch { return; }
 }
 
 // 每张表各自持有一次查看的版本。只在去完整档案时保存返回坐标，不保存客户行、金额或姓名。
-export function useM1Team(source: Source, adminId: number | undefined, authorized: boolean) {
+export function useM1Team(source: Source, adminId: number | undefined, authorized: boolean, toast: MCtx["toast"]) {
   const key = "nexion-m1-team-return:" + source;
-  const [saved] = useState(() => authorized ? readReturn(key, adminId) : undefined);
   const [inviteesView, setInviteesView] = useState<M1Invitees | null>(null);
   const [updated, setUpdated] = useState<string>();
   const [denied, setDenied] = useState(false);
   const view = useRef<TeamMembersViewState | null>(null);
-  const pending = useRef(saved?.resume);
+  const pending = useRef<Resume | undefined>(undefined);
   const changing = useRef(false);
-  const version = useRef(saved?.version);
-  const known = useRef(Boolean(saved));
-  const returnedQuery = useRef(saved?.queryVersion);
+  const version = useRef<string | undefined>(undefined);
+  const known = useRef(false);
+  const returnedQuery = useRef<string | undefined>(undefined);
   const allowed = authorized && !denied;
 
   function clearReturn() {
     try { sessionStorage.removeItem(key); } catch { /* 无会话存储仍能按网址返回 */ }
   }
-  useEffect(clearReturn, [key, adminId]);
+
+  // 可见范围读完、来源表确定后再接回原版本。首次渲染时地址或会话可能还没就绪。
+  function restore() {
+    if (!adminId || location.pathname !== "/service/overview") return;
+    const saved = allowed ? readReturn(key, adminId) : undefined;
+    clearReturn();
+    if (!saved) return;
+    version.current = saved.version;
+    known.current = true;
+    returnedQuery.current = saved.queryVersion;
+    pending.current = saved.resume;
+  }
 
   function close() {
     view.current = null;
@@ -85,7 +106,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     try {
       sessionStorage.setItem(key, JSON.stringify({
         adminId, returnTo: location.pathname + location.search, version: team.teamVersion,
-        queryVersion: queryVersion ?? undefined, resume: resume && { ...resume, focus },
+        queryVersion: queryVersion ?? undefined, resume: resume && safeResume({ ...resume, focus }),
       }));
     } catch { /* 无会话存储仍能按网址返回 */ }
   }
@@ -121,6 +142,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
         setUpdated(undefined);
       }
       if (resume) {
+        if (resume.qPhone) toast(CUSTOMER_FILTER_NOT_RETAINED, "info");
         setInviteesView({ relation: resume.trigger, resume,
           subject: { targetId: resume.root, userNo: m1CustomerCode(resume.root), name: "", team } });
       }
@@ -139,7 +161,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     onClose: close,
   };
   const dismissUpdated = () => setUpdated(undefined);
-  return { allowed, version, known, returnedQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, reset, restart, accept };
+  return { allowed, version, known, returnedQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, restore, reset, restart, accept };
 }
 
 export type TeamFailure = ReturnType<typeof teamReadFailure>;
