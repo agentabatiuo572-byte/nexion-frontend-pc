@@ -3,9 +3,9 @@
 /**
  * 客户身份（PRD customer-phone 第 4、5 条，B254）：C1、D1、D2、E4 的用户列和抽屉里的手机号，后续 C2、C3、C5、E5、K1 也用它。
  *
- * - 用户格两行：第一行昵称（没有写弱化的「—」，TX-31），第二行手机号、等宽（PRD 第 4 条，TX-28）：
- *   有权限且有完整号写完整号，否则写脱敏号，都没有写用户编码。悬停和键盘聚焦写用户编码全值（ST-04），不加复制（TX-29）。
- * - 能进用户详情时整格是一个链接（一个 Tab 停靠点），点昵称或手机号都进；不能进时格子本身能 Tab 聚焦看用户编码。
+ * - 用户格两行：第一行昵称（没有写弱化的「—」，TX-31），第二行用户编码、等宽（PRD 第 4 条，2026-12-15 改，TX-28）。
+ *   悬停和键盘聚焦看手机号：有权限且有完整号写完整号，否则写脱敏号，没有绑定手机号写「没有手机号」（ST-04），不加复制（TX-29）。
+ * - 能进用户详情时整格是一个链接（一个 Tab 停靠点），点昵称或用户编码都进；不能进时格子本身能 Tab 聚焦看手机号。
  *   能不能进由页面按原来的可达判断传 href（ST-58、CP-30），组件不判断。
  * - 显示哪一种号码由 lib/admin/customer-phone.ts 的 customerIdentityDisplay 决定，能力在本会话只读一次（useCustomerPhoneAccess）。
  */
@@ -33,20 +33,21 @@ export function useCustomerIdentity(row: CustomerRow) {
 /** 列表用户格。lead 放在两行左边（D1 的头像）。 */
 export function CustomerCell({ row, href, lead }: { row: CustomerRow; href?: string; lead?: ReactNode }) {
   const id = useCustomerIdentity(row);
-  const second = id.value ?? "—";
-  const codeShown = id.kind === "user-code";
+  const phone = id.kind === "full" || id.kind === "masked" ? id.value : undefined;
+  // 旧后端没给手机号字段时不说「没有手机号」，只是不出提示。
+  const phoneText = phone ? <>手机号 <span data-mono="">{phone}</span></> : id.hasPhoneFields ? "没有手机号" : undefined;
   const text = (
     <span className="rd-cell cust-cell-text">
       <span className={id.nick ? "rd-cell-main cust-cell-nick" : "rd-cell-main"}>{id.nick ?? <span className="cust-none">—</span>}</span>
-      <span className="rd-cell-sub" data-mono="">{second}</span>
-      {id.userNo && !codeShown && <span className="rd-sr-only">，用户编码 {id.userNo}</span>}
+      <span className="rd-cell-sub" data-mono="">{id.userNo ?? "—"}</span>
+      {phone && <span className="rd-sr-only">，手机号 {phone}</span>}
     </span>
   );
   const face = href
     ? <Link className="cust-cell-face" data-link="" href={href} prefetch={false}>{text}</Link>
-    : <span className="cust-cell-face" tabIndex={id.userNo ? 0 : undefined}>{text}</span>;
-  const tipped = id.userNo
-    ? <IconTip label={<span className="cust-tip">{id.nick && <span className="cust-tip-nick">{id.nick}</span>}<span>用户编码 <span data-mono="">{id.userNo}</span></span></span>}>{face}</IconTip>
+    : <span className="cust-cell-face" tabIndex={phoneText ? 0 : undefined}>{text}</span>;
+  const tipped = phoneText
+    ? <IconTip label={<span className="cust-tip">{id.nick && <span className="cust-tip-nick">{id.nick}</span>}<span>{phoneText}</span></span>}>{face}</IconTip>
     : face;
   return <span className="cust-cell">{lead}{tipped}</span>;
 }

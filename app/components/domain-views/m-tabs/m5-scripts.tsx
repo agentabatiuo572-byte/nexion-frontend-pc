@@ -1409,9 +1409,10 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
             const boundAssignment = activeAssignmentByUserId.get(id);
             const alreadyBound = Boolean(boundAssignment);
             const boundToCurrent = boundAssignment?.agentAdminId === agent.adminId;
-            // 第二行先写手机号，没有号码写用户编码；用户编码在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
+            // 第二行写用户编码；手机号在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
+            const phone = phoneOf(user);
             return (
-              <IconTip key={`${userNoOf(user)}-${id}`} label={`用户编码 ${userNoOf(user)}`}>
+              <IconTip key={`${userNoOf(user)}-${id}`} label={phone ? `手机号 ${phone}` : "没有手机号"}>
               <button
                 type="button"
                 data-proof="advisor-user-option"
@@ -1421,7 +1422,7 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{user.nickname || "未命名用户"}</span>
-                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{phoneOf(user) || userNoOf(user)}</span>
+                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)}</span>
                 </span>
                 {alreadyBound && <span className="chip m5-bound-chip">{boundToCurrent ? "已绑定" : "已绑定其他客服"}</span>}
                 {checked && <Icon name="check" size={15} />}

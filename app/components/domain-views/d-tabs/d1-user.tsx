@@ -43,7 +43,7 @@ export function useAdvisorColumn(rows: readonly D1UserIdentity[]) {
   return scope === "personal" ? false : shown.current;
 }
 
-/** 列表用户格：头像 + 昵称（主）/ 手机号（次，等宽；没有手机号写用户编码），悬停和聚焦看用户编码，能进用户详情时整格可点（customer-cell.tsx，同 D2）。
+/** 列表用户格：头像 + 昵称（主）/ 用户编码（次，等宽），悬停和聚焦看手机号，能进用户详情时整格可点（customer-cell.tsx，同 D2）。
  *  row 为 null：这一行没有用户，写弱化的「—」。旧后端（没有 userNo）和用户信息没读到的行照旧写系统编号。 */
 export function D1UserCell({ row, href }: { row: D1UserRow | null; href?: string }) {
   if (!row) return <Cell main={<NoNick />} />;
