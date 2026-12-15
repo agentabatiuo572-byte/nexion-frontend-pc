@@ -24,7 +24,7 @@ import {
   Table, TableLoading, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
 import { inviterHref, memberHref, type useTeamMembers } from "./use-team-members";
-import { CustomerCell } from "@/app/components/domain-views/customer-cell";
+import { CustomerCell, CustomerFilterNotice } from "@/app/components/domain-views/customer-cell";
 import {
   BalanceCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell,
 } from "@/app/components/domain-views/c-tabs/c1-user-cells";
@@ -903,7 +903,9 @@ export function TeamMembersContent({
       )}
 
       {(members.keywordProblem || (embedded && lostPhoneNotice)) && (
-        <Notice tone="neutral">{members.keywordProblem || CUSTOMER_FILTER_NOT_RETAINED}</Notice>
+        <Notice tone="neutral">{members.canRetryPhone
+          ? <CustomerFilterNotice reason={members.keywordProblem} />
+          : members.keywordProblem || CUSTOMER_FILTER_NOT_RETAINED}</Notice>
       )}
 
       {showScopeHint && (
@@ -1314,7 +1316,7 @@ export function TeamMembersContent({
               <TeamMembersPager
                 variant="embedded"
                 members={members}
-                loadingLabel={loadingLabel}
+                loadingLabel={members.changingVersion ? "正在按新统计重读第 1 页…" : loadingLabel}
                 onPage={onPageChange}
                 onPageSize={onPageSizeChange}
               />

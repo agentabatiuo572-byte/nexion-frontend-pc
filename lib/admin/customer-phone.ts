@@ -127,6 +127,7 @@ export function customerKeywordLostFromUrl(value: string | null | undefined): bo
 const CUSTOMER_BOX_INPUTS = {
   filter: { enter: "用户编码（如 U00001234）或系统编号", use: "用户编码" },
   C1: { enter: "用户编码、系统编号、昵称、邀请码、脱敏手机号或手机号加密编号", use: "用户编码、昵称或邀请码" },
+  teamMembers: { enter: "编码或昵称", use: "编码或昵称" },
   C3: { enter: "用户编码、昵称或邀请码", use: "用户编码、昵称或邀请码" },
   C5: { enter: "用户编码、昵称、邀请码或完整手机号", use: "用户编码、昵称或邀请码" },
 } as const;

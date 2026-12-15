@@ -25,9 +25,12 @@ export function useDetailTeam({
   const reach = useReach();
   const scope = support ? "support" : "c1";
   const canList = projection?.mode === "READY";
-  const subject = canList ? { userNo, name: nickname, targetId: userKey, team: projection.publication } : null;
+  const updating = projection?.mode === "UPDATING";
+  const subject = canList || updating
+    ? { userNo, name: nickname, targetId: userKey, team: canList ? projection.publication : undefined }
+    : null;
   const members = useTeamMembers({
-    open: selected && canList, paused: pending, identity, subject, scope, scopedReader: scoped,
+    open: selected && !!subject, paused: pending || updating, identity, subject, scope, scopedReader: scoped,
     tableKey: "detail-team-members-v2", initialRelation: "ALL", initialViewState: visit.view,
     onViewStateChange: visit.apply, onTeamReadFailure: onFailure,
   });

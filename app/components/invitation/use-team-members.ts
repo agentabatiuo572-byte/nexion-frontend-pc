@@ -83,12 +83,12 @@ export function useTeamMembers({
   const [paymentStatus, setPaymentStatus] = useState<PaymentFilter>(initPayment);
   const [draftKeyword, setDraftKeyword] = useState(initKeyword);
   const [keyword, setKeyword] = useState(initKeyword);
-  const [keywordProblem, setKeywordProblem] = useState("");
+  const [keywordBlocked, setKeywordBlocked] = useState(false);
   const [layer, setLayer] = useState<number | undefined>(initLayer);
   const [vRank, setVRank] = useState(initVRank);
   const [sortBy, setSortBy] = useState<TeamSort>(initSortBy);
   const [sortDirection, setSortDirection] = useState<TeamDirection>(initSortDir);
-  const [page, setPage] = useState(initPage);
+  const [requestedPage, setPage] = useState(initPage);
   const [pageSize, setPageSize] = useState<InviteePageSize>(initPageSize);
   const [retryTick, setRetryTick] = useState(0);
 
@@ -110,16 +110,22 @@ export function useTeamMembers({
 
   const team = subject?.team;
   const version = team?.mode === "PUBLISHED" ? team.teamVersion : "";
-  const subjectKey = open && subject ? `${identity}:${scope}:${subject.targetId}:${initialRelation}:${initialPage}:${version}` : "";
+  // 详情换版仍在查看同一个人。只让版本控制读取和页码，不重置查询区。
+  const subjectKey = open && subject ? `${identity}:${scope}:${subject.targetId}:${initialRelation}:${initialPage}:${embedded ? "" : version}` : "";
   const [activeKey, setActiveKey] = useState(subjectKey);
+  const sameSubject = open && activeKey === subjectKey;
+  const previous = sameSubject ? lastRead : null;
+  const changingVersion = embedded && sameSubject && (!version || (previous !== null && previous.result.team.teamVersion !== version));
+  const page = changingVersion ? 1 : requestedPage;
+  useEffect(() => {
+    if (changingVersion) setPage(1);
+  }, [changingVersion]);
 
   // 重读不改变已应用条件。条件变化时只有分页器沿用上次成功的范围。
   const view = useMemo<TeamMembersViewState>(() => ({
     relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize,
   }), [relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize]);
-  const sameSubject = open && activeKey === subjectKey;
-  const previous = sameSubject ? lastRead : null;
-  const data = previous?.view === view ? previous.result : null;
+  const data = !changingVersion && previous?.view === view ? previous.result : null;
 
   // 打开另一个对象或从另一个入口进入时重置抽屉状态。
   useEffect(() => {
@@ -132,7 +138,7 @@ export function useTeamMembers({
     setPaymentStatus(initialViewState?.paymentStatus ?? "ALL");
     setDraftKeyword(initialViewState?.keyword ?? "");
     setKeyword(initialViewState?.keyword ?? "");
-    setKeywordProblem("");
+    setKeywordBlocked(false);
     setLayer(nextRel === "DIRECT" ? undefined : nextLayer);
     setVRank(initialViewState?.vRank ?? "");
     setSortBy(nextSort);
@@ -171,26 +177,29 @@ export function useTeamMembers({
   }, [open, summaryAsOf]);
 
   // 防抖和回车只应用合法条件。受限读者仍能按脱敏号和 12 位以内的数字编码查询。
+  const phoneAllowed = canSearchCustomerPhone(phoneAccess, "C1_PROFILES");
+  const keywordProblem = keywordBlocked && !phoneAllowed
+    ? `${customerPhoneUnavailableReason(phoneAccess, "teamMembers")}。这次没有查询。` : "";
   const submitKeyword = useCallback(() => {
     const trimmed = draftKeyword.trim();
     if (trimmed === keyword) return false;
-    if (isPossibleCustomerPhone(trimmed) && !/^\d{1,12}$/.test(trimmed) && !canSearchCustomerPhone(phoneAccess, "C1_PROFILES")) {
-      setKeywordProblem(`${customerPhoneUnavailableReason(phoneAccess, "C1")}。这次没有查询。`);
+    if (isPossibleCustomerPhone(trimmed) && !/^\d{1,12}$/.test(trimmed) && !phoneAllowed) {
+      setKeywordBlocked(true);
       return false;
     }
-    setKeywordProblem("");
+    setKeywordBlocked(false);
     pendingFocusRef.current = null;
     setKeyword(trimmed);
     setPage(1);
     return true;
-  }, [draftKeyword, keyword, phoneAccess]);
+  }, [draftKeyword, keyword, phoneAllowed]);
 
+  // 重读权限只更新提示。被拦的输入要等用户再编辑或按回车才提交。
   useEffect(() => {
-    setKeywordProblem("");
-    if (draftKeyword.trim() === keyword) return;
+    if (keywordBlocked || draftKeyword.trim() === keyword) return;
     const timer = window.setTimeout(submitKeyword, 300);
     return () => window.clearTimeout(timer);
-  }, [draftKeyword, keyword, submitKeyword]);
+  }, [draftKeyword, keyword, keywordBlocked, submitKeyword]);
 
   // 把当前筛选、排序、分页状态同步给外层用于 returnTo 持久化。
   const notifyViewState = useEffectEvent((state: TeamMembersViewState) => onViewStateChange?.(state));
@@ -248,8 +257,8 @@ export function useTeamMembers({
       },
       (cause) => {
         if (controller.signal.aborted) return;
-        setLastRead(null);
         const failure = teamReadFailure(cause);
+        if (!embedded || failure.kind !== "changed") setLastRead(null);
         reportFailure(failure);
         if (failure.kind === "out-of-scope") {
           // 移出查看范围：清空该客户的名字、汇总与成员数据，不保留旧画面。
@@ -290,7 +299,7 @@ export function useTeamMembers({
     });
 
     return () => controller.abort();
-  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded]);
+  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded, version]);
 
   // 列配置（按账号记偏好；用户列固定首列不进勾选列表，标题副文案写明「用户列不能关」）。
   const columns = useTeamTableColumns(tableKey, [
@@ -407,6 +416,7 @@ export function useTeamMembers({
 
   const clearFilters = () => {
     pendingFocusRef.current = null;
+    setKeywordBlocked(false);
     setPaymentStatus("ALL");
     setDraftKeyword("");
     setKeyword("");
@@ -444,7 +454,7 @@ export function useTeamMembers({
 
   const effectiveTeam = data?.team ?? team;
   const fresh = effectiveTeam ? teamFreshness(effectiveTeam, freshNow) : null;
-  const rootView = sameSubject && rootStats ? teamStatsView(rootStats) : null;
+  const rootView = sameSubject && !changingVersion && rootStats ? teamStatsView(rootStats) : null;
 
   // 分页：首屏加载、失败、无权、移出范围或 0 人时不渲染（probe §6）；PARTIAL 写「已读到 N 人」；同屏去重（DP-61）。
   const pagingTotal = previous?.result.total ?? null;
@@ -510,7 +520,12 @@ export function useTeamMembers({
     setMoreOpen(false);
   };
   return {
-    relation, paymentStatus, draftKeyword, setDraftKeyword, keywordProblem, layer, vRank,
+    relation, paymentStatus, draftKeyword, keywordProblem, layer, vRank, changingVersion,
+    canRetryPhone: keywordBlocked && phoneAccess?.status === "failed",
+    setDraftKeyword(value: string) {
+      setKeywordBlocked(false);
+      setDraftKeyword(value);
+    },
     sortBy, sortDirection, page, setPage, pageSize, moreOpen,
     draftLayer, setDraftLayer, draftVRank, setDraftVRank, loading, setLoading,
     rootIdentity: sameSubject ? rootIdentity : null, error, forbidden, outOfScope, data,
