@@ -5,6 +5,7 @@ import { useAdminAuth } from "@/lib/store/admin-auth";
 const previous = {
   "c1-users-v3": ["c1-users-v2", "c1-users"],
   "invitees-members-v2": ["invitees-members-v1", "invitees-members"],
+  "detail-team-members-v2": [],
 };
 
 // 旧偏好记录的是隐藏列。先迁移再由 useTableColumns 按当前列定义读取和校验。

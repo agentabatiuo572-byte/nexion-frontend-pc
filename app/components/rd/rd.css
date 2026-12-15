@@ -1189,6 +1189,7 @@ a.rd-todo-row:focus-visible { outline: 2px solid var(--rd-focus); outline-offset
 .rd-panel[data-flush] > .rd-pager { padding: 12px var(--rd-panel-pad-x) 14px; border-top: 1px solid var(--rd-line); }
 .rd-pager-range { font-variant-numeric: tabular-nums; }
 .rd-pager-items { color: var(--rd-text-2); }
+.rd-pager-loading { color: var(--rd-text-3); }
 .rd-pager-tools { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .rd-pager-size { display: inline-flex; }
 .rd-pager .rd-select { height: 28px; border-radius: 8px; }

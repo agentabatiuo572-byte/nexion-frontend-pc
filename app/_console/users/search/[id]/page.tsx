@@ -9,13 +9,12 @@ import { GIFT_CODE_TRIAL, GIFT_CODE_TRIAL_NAME, GIFT_CODE_TRIAL_REASON, isGiftCo
 import { permName } from "@/lib/admin/rbac-labels";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { tabPath } from "@/lib/nav/page-tab-record";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ChevronRight, Cpu, FileClock, Gift, Lock, Network, RefreshCcw, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, User, UserCog, Wallet, type LucideIcon } from "lucide-react";
 import {
-  fetchUser360,
-  fetchSupportCustomerFullProfile,
+  fetchTeamProfile,
   fetchUserPaymentMethods,
   executeUserDeviceTradein,
   notifyUserPaymentMethodRebind,
@@ -26,11 +25,16 @@ import {
   type JsonRecord,
   type UserPaymentMethod,
   type UserPaymentMethodPage,
-  type User360Detail,
   type User360Profile,
   type User360Section,
   type User360Summary,
 } from "@/lib/admin/user360-client";
+import { withDetailTeam, type TeamProfile } from "@/lib/admin/user360-team";
+import { teamReadFailure } from "@/lib/admin/team-members-client";
+import { inviteesDenial } from "@/lib/admin/invitees-client";
+import { createTeamVisit } from "./detail-team-visit";
+import { useDetailTeam } from "./use-detail-team";
+import { DetailTeamSection } from "./detail-team-section";
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
 import { OperationConfirmModal, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
 import { CustomerPhone } from "@/app/components/domain-views/customer-cell";
@@ -54,13 +58,13 @@ import { canInvestigateECommand } from "@/lib/admin/e-command-investigation";
 import { FAILED_EXPIRED_LINE, FundClosureModal, PROCESSING_LINE, UNKNOWN_LINE, closureKnown } from "@/app/components/domain-views/fund-command-check";
 import { roleLabel, type AdminRole } from "@/lib/nav/console-nav";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
-import { isSupportScopeDenial, SupportClientError, supportCustomerNotFound } from "@/lib/admin/m-support-client";
+import { ADMIN_ERROR_MESSAGES, displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
+import { SupportClientError, supportCustomerNotFound } from "@/lib/admin/m-support-client";
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
 import { canReadC1Funds, canReadC1LoginIp, fetchC1FundSummary, isC1CustomerOutOfScope, isUsersRouteAbsent, usersErrorStatus } from "@/lib/admin/user360-client";
 import { fundReasonText, type SupportFundCurrencySummary, type SupportFundSummary } from "@/lib/admin/support-funds";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
-import { isPermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { announcePermissionDenied, isPermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { currentAdminOperator } from "@/lib/admin/current-operator";
 import { AUDIT_ACTION_NAMES } from "@/lib/admin/audit-action-names";
@@ -952,16 +956,26 @@ export default function UserDetailPage() {
   const sourceReturnLabel = returnPath === "/overview/risk-radar" && reach(returnPath) ? "返回风险提醒"
     : returnPath === "/risk/scoring" && canReadK4 ? "返回风险评分规则"
     : returnPath === "/finance/recon" && reach(returnPath, "finance_d1_read") ? "返回充值与收款对账" : null;
-  const returnTo = supportScope ? conversationNo ? `/service/sessions?conversationNo=${encodeURIComponent(conversationNo)}` : supportReturnPath(requestedReturnTo) ?? "/service/overview"
+  const parentRoute = (supportScope ? /^\/service\/customers\/\d+$/ : /^\/users\/search\/U?\d+$/i).test(returnPath);
+  const parentDetail = parentRoute && reach(returnPath, supportScope ? ["service_m1_read", "service_m3_read"] : "user_c1hub_read");
+  const returnTo = parentRoute ? parentDetail ? requestedReturnTo : supportScope ? "/service/overview" : "/users/search"
+    : supportScope ? conversationNo ? `/service/sessions?conversationNo=${encodeURIComponent(conversationNo)}` : supportReturnPath(requestedReturnTo) ?? "/service/overview"
     : sourceReturnLabel || returnPath === "/users/search" || returnPath.startsWith("/users/search/") ? requestedReturnTo : "/users/search";
-  const returnLabel = supportScope ? conversationNo ? "返回原会话" : "返回工作台" : sourceReturnLabel ?? "返回用户列表";
+  const returnLabel = parentDetail ? supportScope ? "返回完整客户档案" : "返回用户详情"
+    : supportScope ? conversationNo && !parentRoute ? "返回原会话" : "返回工作台" : sourceReturnLabel ?? "返回用户列表";
   const pageName = supportScope ? "完整客户档案" : "用户详情";
   const selectedTab = parseDetailTab(searchParams?.get("tab") ?? searchParams?.get("section"));
   const readKey = `${adminShellSessionKey(session, authEpoch)}|${supportScope}|${userKey}`;
   const currentReadKey = useRef(readKey), requestGeneration = useRef(0), loadedKey = useRef("");
   currentReadKey.current = readKey;
   const [detailKey, setDetailKey] = useState("");
-  const [detail, setDetail] = useState<User360Detail | null>(null);
+  const [detail, setDetail] = useState<TeamProfile | null>(null);
+  const scoped = supportScope || (session?.supportScopedReader ?? session?.role === "support");
+  // 切换页签或改名单条件不重新消费来源。账号、权限、入口、用户变化才开启另一次查看。
+  const teamEligible = !scoped || !!session?.authorities.includes("service_customer_team_read");
+  const teamRoute = `${pathname}${searchParams?.size ? `?${searchParams}` : ""}`;
+  const visit = useMemo(() => createTeamVisit(session?.adminId ?? 0, scoped, teamRoute),
+    [readKey, session?.adminId, scoped, pathname, requestedReturnTo]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [writeResult, setWriteResult] = useState<{ key: string; text: string; tone: StateTone } | null>(null);
@@ -1052,6 +1066,7 @@ export default function UserDetailPage() {
   }, []);
   const denyRead = useCallback((message: string) => {
     requestGeneration.current++;
+    visit.clear();
     loadedKey.current = "";
     stopReferralRetry();
     stopLoginSecurityRetry();
@@ -1066,17 +1081,66 @@ export default function UserDetailPage() {
     setDenied(true);
     setError(message);
     setLoading(false);
-  }, [readKey, stopReferralRetry, stopLoginSecurityRetry]);
+  }, [readKey, stopReferralRetry, stopLoginSecurityRetry, visit]);
   const denyLoginDevicesRead = useCallback(() => denyRead(supportScope ? CUSTOMER_READ_DENIED : USER_READ_DENIED), [denyRead, supportScope]);
-  const readProfile = useCallback((signal?: AbortSignal) => supportScope
-    ? fetchSupportCustomerFullProfile(userKey, signal)
-    : fetchUser360(userKey, signal), [supportScope, userKey]);
-  const denialMessage = useCallback((error: unknown) => {
-    if (supportScope) return isSupportScopeDenial(error) ? CUSTOMER_READ_DENIED : null;
-    if (!(error instanceof UsersRequestError)) return null;
-    if (isC1CustomerOutOfScope(error)) return USER_READ_DENIED;
-    return usersErrorStatus(error) === 403 ? displayAdminReadError(error) : null;
-  }, [supportScope]);
+  const revokeTeam = useCallback(() => {
+    visit.clear();
+    visit.revoked = true;
+    setDetail(current => current && withDetailTeam(current, { mode: "NO_ACCESS" }));
+    setNotificationEvidence(null);
+    setRecord(null);
+    announcePermissionDenied("无权查看");
+  }, [visit]);
+  const restartTeam = useCallback(() => {
+    visit.resetPage();
+    setDetail(current => current && withDetailTeam(current, { mode: "UPDATING" }));
+  }, [visit]);
+  const readProfile = useCallback(async (active: () => boolean, signal?: AbortSignal) => {
+    let next: TeamProfile;
+    try {
+      next = await fetchTeamProfile(userKey, supportScope, visit.version, signal);
+    } catch (error) {
+      if (!active() || teamReadFailure(error).kind !== "changed" || visit.changing) throw error;
+      restartTeam();
+      next = await fetchTeamProfile(userKey, supportScope, undefined, signal);
+    }
+    if (!active()) return next;
+    // 名单拒读后，整档重核期间仍不能靠旧权限或旧投影重新打开。
+    if (visit.revoked || !teamEligible) {
+      next = withDetailTeam(next, { mode: "NO_ACCESS" });
+    }
+    const projection = next.detailTeam;
+    if (projection.mode === "NO_ACCESS" || projection.mode === "OUT_OF_SCOPE") {
+      if (projection.mode === "NO_ACCESS" && visit.version && loadedKey.current === readKey && !visit.revoked) {
+        announcePermissionDenied("无权查看");
+      }
+      visit.clear();
+    }
+    if (projection.mode !== "ERROR") {
+      visit.version = "publication" in projection ? projection.publication.teamVersion ?? undefined : undefined;
+      visit.updated = visit.changing && projection.mode === "READY";
+      visit.changing = false;
+    }
+    return next;
+  }, [userKey, supportScope, teamEligible, visit, restartTeam, readKey]);
+  const handleProfileDenial = useCallback((error: unknown) => {
+    const failure = teamReadFailure(error);
+    if (failure.kind === "out-of-scope") {
+      denyRead("客户不在你的范围");
+      return true;
+    }
+    if (failure.kind === "user-missing") {
+      denyRead(ADMIN_ERROR_MESSAGES.USER_NOT_FOUND);
+      setDenied(false);
+      return true;
+    }
+    const denial = inviteesDenial(error);
+    if (denial === "session") return true;
+    if (!denial) return false;
+    announcePermissionDenied({ silent: true });
+    denyRead(supportScope ? CUSTOMER_READ_DENIED : displayAdminReadError(error));
+    return true;
+  }, [supportScope, denyRead]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     if (currentReadKey.current !== readKey) return;
@@ -1107,7 +1171,7 @@ export default function UserDetailPage() {
       return false;
     }
     try {
-      const next = await readProfile(signal);
+      const next = await readProfile(active, signal);
       if (active()) {
         loadedKey.current = readKey;
         setDetail(next);
@@ -1118,9 +1182,11 @@ export default function UserDetailPage() {
       }
     } catch (err) {
       if (active()) {
-        const message = denialMessage(err);
-        if (message) denyRead(message);
-        else {
+        if (handleProfileDenial(err)) return false;
+        if (visit.changing && loadedKey.current === readKey) {
+          setDetail(current => current && withDetailTeam(current, { mode: "ERROR" }));
+          setReferralError(displayAdminReadError(err));
+        } else {
           loadedKey.current = "";
           setDetail(null);
           setReferralError(null);
@@ -1132,7 +1198,7 @@ export default function UserDetailPage() {
       if (active()) setLoading(false);
     }
     return false;
-  }, [userKey, readKey, readProfile, denialMessage, denyRead, stopReferralRetry, stopLoginSecurityRetry]);
+  }, [userKey, readKey, readProfile, handleProfileDenial, visit, stopReferralRetry, stopLoginSecurityRetry]);
 
   const retryLoginSecurity = async () => {
     if (loading || referralRequest.current || loginSecurityRequest.current || loadedKey.current !== readKey) return;
@@ -1141,10 +1207,11 @@ export default function UserDetailPage() {
     const active = () => loginSecurityRequest.current === controller && currentReadKey.current === readKey && !controller.signal.aborted;
     setLoginSecurityRetrying(true);
     try {
-      const next = await readProfile(controller.signal);
+      const next = await readProfile(active, controller.signal);
       if (!active()) return;
-      setRecord((current) => current?.kind === "session" ? null : current);
-      setDetail((current) => current && replaceLoginSecurityFields(current, {
+      if (next.detailTeam.mode === "NO_ACCESS") { setNotificationEvidence(null); setRecord(null); }
+      else setRecord((current) => current?.kind === "session" || current?.kind === "member" ? null : current);
+      setDetail((current) => current && replaceLoginSecurityFields(withDetailTeam(current, next.detailTeam, next), {
         sessions: next.sessions,
         sessionsStatus: next.sessionsStatus,
         acquisitionStatus: next.acquisitionStatus,
@@ -1157,36 +1224,38 @@ export default function UserDetailPage() {
       }));
     } catch (error) {
       if (!active()) return;
-      const message = denialMessage(error);
-      if (message) denyRead(message);
+      if (!handleProfileDenial(error) && visit.changing) {
+        setDetail(current => current && withDetailTeam(current, { mode: "ERROR" }));
+        setReferralError(displayAdminReadError(error));
+      }
     } finally {
       if (active()) stopLoginSecurityRetry();
     }
   };
 
-  const retryReferral = async () => {
-    if (loading || writeBusy || referralRequest.current || loadedKey.current !== readKey) return;
+  const retryReferral = async (changed = false) => {
+    if (loading || (!changed && writeBusy) || referralRequest.current || loadedKey.current !== readKey) return;
     stopLoginSecurityRetry();
     const controller = new AbortController();
+    if (changed) restartTeam();
     referralRequest.current = controller;
     const generation = requestGeneration.current;
     const active = () => generation === requestGeneration.current && currentReadKey.current === readKey && !controller.signal.aborted;
     setReferralRetrying(true);
     try {
-      const next = await readProfile(controller.signal);
+      const next = await readProfile(active, controller.signal);
       if (!active()) return;
       referralTopBeforeRetry.current = referralHeading()?.getBoundingClientRect().top ?? null;
-      setActionConfirm(null);
-      // The time evidence drawer reads by notification id and submits on its own, so it stays open like after a header refresh.
-      setRecord(null);
-      setDetail(next);
-      setReadAt(Date.now());
+      setRecord(current => current?.kind === "member" ? null : current);
+      if (next.detailTeam.mode === "NO_ACCESS") { setNotificationEvidence(null); setRecord(null); }
+      setDetail(current => current && withDetailTeam(current, next.detailTeam, next));
       setReferralError(null);
     } catch (error) {
-      if (!active()) return;
-      const message = denialMessage(error);
-      if (message) denyRead(message);
-      else setReferralError(displayAdminReadError(error));
+      if (!active() || handleProfileDenial(error)) return;
+      if (detail?.detailTeam.mode !== "LEGACY" || visit.changing) {
+        setDetail(current => current && withDetailTeam(current, { mode: "ERROR" }));
+      }
+      setReferralError(displayAdminReadError(error));
     } finally {
       if (active()) {
         referralRequest.current = null;
@@ -1233,7 +1302,7 @@ export default function UserDetailPage() {
       nickname: profile.nickname?.trim() ? displayNickname : undefined });
   }, [pathname, detailKey, readKey, loading, denied, error, c3UserId, userNo, profile, displayNickname, reportTabRead]);
   const hasDetail = detail !== null;
-  const staleWriteReason = detailKey === readKey && hasDetail && referralError ? STALE_PROFILE_WRITE_BLOCK : undefined;
+  const staleWriteReason = detailKey === readKey && detail?.detailTeam.mode === "LEGACY" && referralError ? STALE_PROFILE_WRITE_BLOCK : undefined;
   // 挡不挡写和原来一样（资料旧了或推荐团队在重读）；只有原因的说法按在途与否换（R30）。
   const profileWriteBlockedReason = staleWriteReason || referralRetrying ? loading || referralRetrying ? PROFILE_REREAD_BLOCK : staleWriteReason : undefined;
   const paymentSecurityPort = useMemo(() => {
@@ -1670,14 +1739,37 @@ export default function UserDetailPage() {
   const devicesFailed = failedSection(detail?.devices, detail?.earnings) || ledgerUnread && !!detail?.earnings;
   const devicesAlert = deviceExceptions > 0;
   const referralRetry = { onRetry: () => { referralFocus.arm(); void retryReferral(); }, retrying: referralRetrying || loading || writeBusy, rereading: referralRetrying };
-  const referralSourceFailed = sectionFailed(detail?.referral);
+  const team = useDetailTeam({
+    visit, route: teamRoute, projection: detailKey === readKey ? detail?.detailTeam : undefined, selected: activeTab === "team",
+    pending: loading || referralRetrying, identity: readKey, userKey, userNo, nickname, support: supportScope, scoped,
+    onFailure(failure) {
+      if (currentReadKey.current !== readKey || loadedKey.current !== readKey) return;
+      if (failure.kind === "changed") {
+        void retryReferral(true);
+      } else if (failure.kind === "out-of-scope") {
+        visit.clear();
+        setDetail(current => current && withDetailTeam(current, { mode: "OUT_OF_SCOPE" }));
+      } else if (failure.kind === "user-missing") {
+        denyRead(ADMIN_ERROR_MESSAGES.USER_NOT_FOUND);
+        setDenied(false);
+      } else if (failure.kind === "support-forbidden" || failure.kind === "user-forbidden"
+          || (failure.status === 200 ? failure.apiCode : failure.status) === 403) {
+        revokeTeam();
+        void load();
+      }
+    },
+  });
+  const legacyTeam = team.mode === "LEGACY";
+  const referralSourceFailed = legacyTeam ? sectionFailed(detail?.referral) : team.mode === "ERROR";
   const counts: CountsView = referralSourceFailed ? { kind: "absent" }
-    : referralError ? { kind: "failed", reason: referralError, ...referralRetry }
+    : legacyTeam && referralError ? { kind: "failed", reason: referralError, ...referralRetry }
+    : team.counts?.status === "PARTIAL" ? { kind: "partial", ...referralRetry }
+    : team.counts && team.counts.status !== "AVAILABLE" ? { kind: "failed", reason: ADMIN_ERROR_MESSAGES.INVITATION_RESPONSE_INVALID, ...referralRetry }
     : referralCountsView(detail?.referral, referralRetry);
-  const countsAlert = counts.kind === "anomaly" || counts.kind === "partial" || counts.kind === "failed";
+  const countsAlert = team.mode === "RELATION_ERROR" || team.mode === "OUT_OF_SCOPE" || counts.kind === "anomaly" || counts.kind === "partial" || counts.kind === "failed";
   const referralFocus = useCountsRetryFocus(referralRetrying, counts.kind === "ready");
   const inviter = inviterDetailView(detail?.profile?.inviter, supportScope, reach);
-  const teamFailed = referralSourceFailed || failedSection(detail?.engagement, detail?.vrank);
+  const teamFailed = referralSourceFailed || team.canList && !!team.members.error || failedSection(detail?.engagement, detail?.vrank);
   const recordsFailed = failedSection(detail?.notifications, detail?.commerce);
   const failedPushCount = asNumber(detail?.notifications?.failedPushCount);
   const recordsAlert = failedPushCount > 0 || orderExceptions > 0 || corrections.length > 0;
@@ -2172,13 +2264,52 @@ export default function UserDetailPage() {
         detail.devices && `在线 ${numberLabel(detail.devices.onlineCount)} / 活跃 ${numberLabel(detail.devices.activeCount)}`,
         detail.earnings && `收益合计 ${amountText(detail.earnings.totalUsdt)}`,
       ]);
-  // 未选中页签的摘要按详情样板写「全部团队成员 N 人 · 直接邀请 M 人」（选中后切为说明句，全页只留一处，DP-61 / review F03）；团队等级已在页头胶囊展示（look F11）。
+  // 仅旧版摘要用一期人数和等级金额。新版的一个金额位与推荐块共用全层统计；NO_STATS 仅确认人数可读时加「人数照常」（probe §6）。
   const countsHead = counts.kind === "anomaly" ? "人数暂不显示" : counts.kind === "partial" ? "人数没有读全" : counts.kind === "failed" ? "人数加载失败" : null;
   const countsPhrase = (key: "total" | "direct") => `${COUNT_LABELS[key]} ${counts.kind === "ready" ? `${counts[key]} 人` : "—"}`;
-  const teamText = referralSourceFailed ? "推荐团队加载失败" : teamFailed ? "有区块加载失败" : joined([
+  const teamAmount = team.stats?.total.amountUsdt.value;
+  const teamFreshNotice = team.mode === "READY" && (team.members.fresh?.state === "delayed" || team.members.fresh?.state === "failed")
+    ? team.members.fresh.text
+    : null;
+  const teamSummaryReason = team.mode === "NO_STATS"
+    ? (team.counts?.status === "AVAILABLE" ? "团队统计暂不可用，人数照常" : "团队统计暂不可用")
+    : team.mode === "RELATION_ERROR"
+      ? "邀请关系数据异常"
+      : team.mode === "UPDATING"
+        ? "正在更新统计…"
+        : team.reason;
+  const teamSummaryParts: { text: string; nowrap?: boolean }[] = !legacyTeam ? [
+    ...(team.stats ? [{ text: `全部团队成员 ${numberLabel(team.stats.total.count.value)} 人`, nowrap: true }] : []),
+    { text: `团队订单额 ${teamAmount == null ? "—" : `${formatUniformAmount(teamAmount, 2).text} USDT`}`, nowrap: true },
+    ...(teamFreshNotice ? [{ text: teamFreshNotice, nowrap: teamFreshNotice.length <= 22 }] : []),
+    ...(teamSummaryReason ? [{ text: teamSummaryReason, nowrap: teamSummaryReason.length <= 16 }] : []),
+    ...(team.mode === "READY" && failedSection(detail.engagement, detail.vrank) ? [{ text: "部分区块加载失败", nowrap: true }] : []),
+  ] : [];
+  const teamText = !legacyTeam ? joined(teamSummaryParts.map((part) => part.text)) : referralSourceFailed ? "推荐团队加载失败" : teamFailed ? "有区块加载失败" : joined([
     detail.referral && (countsHead ?? joined([countsPhrase("total"), countsPhrase("direct")])),
     !detail.referral && detail.vrank && `团队订单额 ${amountText(detail.vrank.teamVolumeUsd)}`,
   ]);
+  const teamSumNode: ReactNode = !legacyTeam && teamSummaryParts.length > 0
+    ? teamSummaryParts.map((part, index) => (
+      <Fragment key={index}>
+        {index > 0 && " · "}
+        {part.nowrap ? <span className="ud-tb-nw">{part.text}</span> : part.text}
+      </Fragment>
+    ))
+    : (teamText || "推荐团队和互动参与");
+  const teamSumTitle = !legacyTeam && teamAmount != null
+    ? joined([
+        team.stats && `全部团队成员 ${numberLabel(team.stats.total.count.value)} 人`,
+        `团队订单额 ${formatUniformAmount(teamAmount, 2).full} USDT`,
+        teamFreshNotice,
+        teamSummaryReason,
+      ])
+    : (teamText || undefined);
+  const teamTabAlert = countsAlert || (!legacyTeam && (
+    team.mode === "NO_STATS"
+    || team.members.fresh?.state === "delayed"
+    || team.members.fresh?.state === "failed"
+  ));
   const recordsText = recordsFailed
     ? "有区块加载失败"
     : recordsAlert
@@ -2255,11 +2386,11 @@ export default function UserDetailPage() {
   const sessionSub = sessionsFailed || filteredSessions.length > 0 ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`;
   const sessionNote = "这是最近最多 50 条样本，不是全部历史，没有记录不能证明没登录过。";
   const securitySumTitle = !securityFailed && !securityAlert && detail.sessions ? onlineSummary.title : undefined;
-  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: string; sumTitle?: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean; retryOnline?: boolean }[] = [
+  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: ReactNode; sumTitle?: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean; retryOnline?: boolean }[] = [
     ...(securityPresent ? [{ id: "security" as const, label: "安全", desc: "登录、支付安全和支付方式", sum: securityText || "登录、支付安全和支付方式", sumTitle: securitySumTitle, icon: ShieldCheck, tone: "users" as const, failed: securityFailed, alert: securityAlert, retryOnline: onlineCountFailed }] : []),
     ...(fundsPresent ? [{ id: "funds" as const, label: "资金", desc: "充值、提现、兑换和账户状态", sum: fundsText || "充值、提现、兑换和账户状态", icon: Wallet, tone: "money" as const, failed: fundsFailed, alert: fundsAlert }] : []),
     ...(devicesPresent ? [{ id: "devices" as const, label: "设备与收益", desc: "设备、回收和置换、收益", sum: devicesText || "设备、回收和置换、收益", icon: Cpu, tone: "devices" as const, failed: devicesFailed, alert: devicesAlert }] : []),
-    ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamText || "推荐团队和互动参与", icon: Network, tone: "users" as const, failed: referralSourceFailed && !referralRetrying || failedSection(detail?.engagement, detail?.vrank), alert: countsAlert }] : []),
+    ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamSumNode, sumTitle: teamSumTitle, icon: Network, tone: "users" as const, failed: teamFailed && !referralRetrying, alert: teamTabAlert }] : []),
     ...(recordsPresent ? [{ id: "records" as const, label: "记录", desc: "通知、订单和后台操作", sum: recordsText || "通知、订单和后台操作", icon: FileClock, tone: "system" as const, failed: recordsFailed, alert: recordsAlert }] : []),
   ];
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -2747,22 +2878,37 @@ export default function UserDetailPage() {
           {teamPresent && (
             <div className="ud-tp" role="tabpanel" id="ud-tp-team" aria-labelledby="ud-tab-team" hidden={activeTab !== "team"}>
               <div className="ud-tp-grid">
-                <Block span2 id="hub-referral" title="推荐团队" section={detail.referral} sub="成员最多 20 位"
-                  issue={counts.kind === "failed" ? countsHead ?? undefined : undefined}
-                  reloading={referralRetrying} live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
-                  sectionRetry={{ detail: referralError ?? displayAdminReadError(undefined), ...referralRetry }}
-                  note="下面最多列 20 位成员，是注册时记下的样本，不是完整名单；上面的人数另算，对不上是正常的。">
-                  {referralError && !referralSourceFailed && !referralRetrying && <p className="rd-toolbar-note" data-tone="warn">以下是 {readAt !== null && businessStamp(readAt)}（{businessZone().label}）的数据，刷新失败</p>}
-                  <Values rows={[
-                    [COUNT_LABELS.direct, countText(counts, "direct")],
-                    [<>{COUNT_LABELS.within}<CountsExplain /></>, countText(counts, "within")],
-                    [COUNT_LABELS.beyond, countText(counts, "beyond")],
-                    [COUNT_LABELS.total, countText(counts, "total")],
-                    ["团队订单额", <SplitAmount key="teamvol" value={detail.referral?.teamVolumeUsd} unit="USDT" size="18" />],
-                  ]} />
-                  {counts.kind === "failed" ? <CountsFacts view={counts} /> : <CountsNotice view={counts} />}
-                  <RecordTable label="推荐团队" rows={members} columns={MEMBER_COLUMNS} {...recordProps("member")} />
-                </Block>
+                {legacyTeam ? (
+                  <Block span2 id="hub-referral" title="推荐团队" section={detail.referral}
+                    sub="成员最多 20 位"
+                    issue={counts.kind === "failed" ? countsHead ?? undefined : undefined}
+                    reloading={referralRetrying} live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
+                    sectionRetry={{ detail: referralError ?? displayAdminReadError(undefined), ...referralRetry }}
+                    note="下面最多列 20 位成员，是注册时记下的样本，不是完整名单；上面的人数另算，对不上是正常的。">
+                    {referralError && !referralSourceFailed && !referralRetrying && <p className="rd-toolbar-note" data-tone="warn">以下是 {readAt !== null && businessStamp(readAt)}（{businessZone().label}）的数据，刷新失败</p>}
+                    <Values rows={[
+                      [COUNT_LABELS.direct, countText(counts, "direct")],
+                      [<>{COUNT_LABELS.within}<CountsExplain /></>, countText(counts, "within")],
+                      [COUNT_LABELS.beyond, countText(counts, "beyond")],
+                      [COUNT_LABELS.total, countText(counts, "total")],
+                      ["团队订单额", <SplitAmount key="teamvol" value={detail.referral?.teamVolumeUsd} unit="USDT" size="18" />],
+                    ]} />
+                    {counts.kind === "failed" ? <CountsFacts view={counts} /> : <CountsNotice view={counts} />}
+                    <RecordTable label="推荐团队" rows={members} columns={MEMBER_COLUMNS} {...recordProps("member")} />
+                  </Block>
+                ) : detail.detailTeam && (
+                  <DetailTeamSection
+                    projection={detail.detailTeam}
+                    team={team}
+                    counts={counts}
+                    supportScope={supportScope}
+                    active={activeTab === "team"}
+                    readAt={readAt}
+                    referralError={referralError}
+                    referralRetry={referralRetry}
+                    live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
+                  />
+                )}
                 <Block span2={Boolean(detail.referral && !sectionFailed(detail.vrank))} id="hub-engagement" title="互动与参与" section={detail.engagement ? { sourceStatus: asText(detail.engagement.sourceStatus, "READY") } : undefined}>
                   <RecordTable label="互动与参与" rows={engagement} columns={ENGAGEMENT_COLUMNS} {...recordProps("engagement")} />
                 </Block>

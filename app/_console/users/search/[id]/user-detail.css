@@ -210,6 +210,7 @@
 .ud-tabs button[aria-selected="true"] .ud-tb-tx small { color: var(--rd-ink-3); }
 .ud-tabs button[data-alert="danger"] .ud-tb-sum { color: var(--rd-danger); font-weight: 500; }
 .ud-tabs button[data-alert="warn"] .ud-tb-sum { color: var(--rd-amber-deep); font-weight: 500; }
+.ud-tb-nw { white-space: nowrap; }
 
 /* 页签内容区：平铺区块（不套第二层外卡） */
 .ud-tp { padding: 14px 20px 18px; min-width: 0; }
@@ -236,8 +237,97 @@
 /* 区块弱说明 + 表格内细微对齐 */
 .ud-note { margin: 0; font-size: var(--rd-text-axis); line-height: 18px; color: var(--rd-ink-3); }
 .ud-blk > .rd-table-scroll { max-width: 100%; }
-.ud-tp .rd-table :is(th, td)[data-align="right"] + :is(th, td):not([data-align="right"]) { padding-left: 24px; }
+.ud-tp .rd-table:not(.tm-embed-list) :is(th, td)[data-align="right"] + :is(th, td):not([data-align="right"]) { padding-left: 24px; }
 .ud-tp .rd-segs { width: fit-content; max-width: 100%; }
+
+/* 第二期推荐团队块（对齐原型 fission-detail.html，严格使用 --rd-* 令牌，第 2 层舱体 border: 0） */
+.ud-team-blk:focus { outline: none; }
+.ud-team-hd h3 { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); }
+.ud-team-rule { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); }
+.ud-team-asof {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-surface-subtle);
+  color: var(--rd-ink);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-semibold);
+  white-space: nowrap;
+}
+.ud-team-asof[data-tone="warn"] { background: var(--rd-amber-soft); color: var(--rd-amber-deep); }
+[data-theme="dark"] .ud-team-asof[data-tone="warn"] { color: var(--rd-amber); }
+
+.ud-team-led { display: grid; grid-template-columns: minmax(0, 1.85fr) minmax(0, 1fr); gap: var(--rd-space-2); min-width: 0; }
+@media (max-width: 1040px) { .ud-team-led { grid-template-columns: minmax(0, 1fr); } }
+
+.ud-team-tile { background: var(--rd-surface-subtle); border: 0; border-radius: var(--rd-r-tile); padding: 14px 18px 13px; min-width: 0; }
+.ud-team-cnt3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ud-team-cnt2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.ud-team-cc { padding: 0 20px; border-left: 1px solid var(--rd-border); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ud-team-cc:first-child { padding-left: 2px; border-left: 0; }
+.ud-team-cc:last-child { padding-right: 2px; }
+@media (max-width: 720px) {
+  .ud-team-cnt3, .ud-team-cnt2 { grid-template-columns: minmax(0, 1fr); gap: var(--rd-space-3); }
+  .ud-team-cc { padding: 0; border-left: 0; }
+  .ud-team-cc + .ud-team-cc { padding-top: var(--rd-space-3); border-top: 1px solid var(--rd-border); }
+}
+
+.ud-team-cap { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); margin-bottom: 4px; }
+.ud-team-kv { display: flex; align-items: baseline; justify-content: space-between; gap: var(--rd-space-3); padding: 3px 0; white-space: nowrap; }
+.ud-team-kv .k { display: inline-flex; align-items: center; gap: 5px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-2); }
+.ud-team-kv.is-one .k { color: var(--rd-ink-3); }
+.ud-team-v { display: inline-flex; align-items: baseline; font-size: var(--rd-text-section); line-height: var(--rd-lh-section); font-weight: 700; color: var(--rd-ink); font-variant-numeric: tabular-nums; letter-spacing: -.01em; }
+.ud-team-v.is-lg { font-size: var(--rd-text-kpi); line-height: var(--rd-lh-kpi); }
+.ud-team-v.is-zero { color: var(--rd-ink-zero); font-weight: var(--rd-weight-medium); }
+.ud-team-v small,
+.ud-team-big small,
+.ud-team-big-cnt small { font-size: var(--rd-text-axis); font-weight: var(--rd-weight-medium); color: var(--rd-ink-2); margin-left: 3px; letter-spacing: 0; }
+
+/* 右侧焦点订单额舱（第 2 层无边，走 --rd-spine-* 令牌，与上方资产焦点舱同源） */
+.ud-team-focal { background-color: var(--rd-spine-base); background-image: var(--rd-spine-bg); color: var(--rd-spine-fg); display: flex; flex-direction: column; justify-content: space-between; }
+.ud-team-focal .ud-team-cap { color: var(--rd-spine-muted); }
+.ud-team-big { display: inline-flex; align-items: baseline; font-size: var(--rd-text-subhero); line-height: 1.15; font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; margin: 2px 0 var(--rd-space-2); color: var(--rd-spine-fg); }
+.ud-team-big .tm-amt { color: var(--rd-spine-fg); font-weight: 700; }
+.ud-team-big .tm-amt.tm-zero { color: var(--rd-spine-muted); font-weight: var(--rd-weight-semibold); }
+.ud-team-big small { color: var(--rd-spine-muted); }
+.ud-team-focal .ud-team-kv { border-top: 1px solid var(--rd-spine-line); padding-top: 7px; }
+.ud-team-focal .ud-team-kv .k { color: var(--rd-spine-muted); }
+.ud-team-focal .ud-team-kv .ud-team-v { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-spine-fg); }
+.ud-team-focal .ud-team-kv .tm-amt { color: var(--rd-spine-fg); font-weight: 700; }
+.ud-team-focal .ud-team-kv .tm-amt.tm-zero { color: var(--rd-spine-muted); font-weight: var(--rd-weight-medium); }
+.ud-team-focal .ud-team-kv small { color: var(--rd-spine-muted); }
+.ud-team-focal .tm-dash { color: var(--rd-spine-fg); text-decoration-color: var(--rd-spine-muted); font-size: inherit; }
+.ud-team-why { display: flex; align-items: flex-start; gap: 6px; margin: var(--rd-space-2) 0 0; font-size: var(--rd-text-axis); line-height: var(--rd-lh-aux); color: var(--rd-spine-muted); }
+.ud-team-why > svg { flex: none; margin-top: 2px; }
+
+/* 无首份统计（NO_STATS）双舱 */
+.ud-team-big-cnt { display: inline-flex; align-items: baseline; margin-top: 4px; font-size: var(--rd-text-title); line-height: var(--rd-lh-title); font-weight: 700; letter-spacing: -.02em; font-variant-numeric: tabular-nums; color: var(--rd-ink); }
+.ud-team-big-cnt.is-zero { color: var(--rd-ink-zero); font-weight: var(--rd-weight-medium); }
+.ud-team-nsbox { display: flex; align-items: flex-start; gap: 10px; }
+.ud-team-ns-ico { color: var(--rd-amber); display: inline-flex; flex: none; margin-top: 2px; }
+.ud-team-ns-body { flex: 1; min-width: 0; }
+.ud-team-ns-body b { display: block; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.ud-team-ns-body p { margin: 4px 0 0; font-size: var(--rd-text-aux); line-height: 1.55; color: var(--rd-ink-2); }
+.ud-team-nsbox > .rd-btn { margin-left: auto; flex: none; }
+
+/* 区块级状态卡（加载失败 / 关系异常 / 待统计 / 客户不在范围，border: 0 第 2 层色阶舱） */
+.ud-team-bstate { display: flex; align-items: flex-start; gap: var(--rd-space-3); padding: 18px 20px; border: 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); min-width: 0; }
+.ud-team-bstate.is-error { background: var(--rd-rose-soft); }
+.ud-team-bstate.is-warn { background: var(--rd-amber-soft); }
+.ud-team-bstate-ico { display: inline-flex; flex: none; margin-top: 2px; color: var(--rd-ink-2); }
+.ud-team-bstate.is-error .ud-team-bstate-ico { color: var(--rd-rose); }
+.ud-team-bstate.is-warn .ud-team-bstate-ico { color: var(--rd-amber); }
+.ud-team-bstate-body { flex: 1; min-width: 0; }
+.ud-team-bstate-body b { display: block; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.ud-team-bstate-body p { margin: 4px 0 0; font-size: var(--rd-text-aux); line-height: 1.55; color: var(--rd-ink-2); }
+.ud-team-bstate > .rd-btn { margin-left: auto; flex: none; }
+
+.ud-team-kv .tm-sum-sk { margin-top: 0; }
+.ud-team-focal .tm-sum-sk { background: var(--rd-spine-track); }
 
 /* 登录安全：在线登录设备读取失败 / 旧版后端样本说明 */
 .ud-inline-fail { display: inline-flex; align-items: baseline; flex-wrap: wrap; gap: var(--rd-space-2); font-size: var(--rd-text-note); line-height: var(--rd-lh-note); font-weight: 500; }

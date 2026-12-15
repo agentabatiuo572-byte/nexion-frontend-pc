@@ -40,6 +40,7 @@ export function Pager({
   pageSize,
   sizes,
   loading = false,
+  loadingLabel,
   canNext,
   note,
   unit = "条",
@@ -57,6 +58,8 @@ export function Pager({
   pageSize: number;
   sizes: readonly number[];
   loading?: boolean;
+  /** 可选：读取中附加在原页码范围后的提示（如「正在读取第 3 / 18 页…」），不传时只显示原页码文字。 */
+  loadingLabel?: ReactNode;
   /** 可选：服务端部分可读时由调用方显式控制下一页是否可用，不传时按 page < pages 判断。 */
   canNext?: boolean;
   note?: ReactNode;
@@ -152,6 +155,9 @@ export function Pager({
         第 {page} / {pages} 页{!hideTotal && <> · 共 {fmtNum(total)} {unit}</>}
         {extraRange !== null && extraRange !== undefined && extraRange !== false && (
           <span className="rd-pager-items"> · {extraRange}</span>
+        )}
+        {loading && loadingLabel && (
+          <span className="rd-pager-loading"> · {loadingLabel}</span>
         )}
       </span>
       {note && <span className="rd-pager-note">{note}</span>}
