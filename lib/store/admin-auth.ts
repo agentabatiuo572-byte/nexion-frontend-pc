@@ -10,6 +10,7 @@ import type { AdminRole, EffectiveMenuNode } from "@/lib/nav/console-nav";
 import type { SupportReadMode } from "@/lib/admin/session-role";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { clearPageTabAccount, hidePageTabAccount, selectPageTabAccount } from "@/lib/nav/page-tab-record";
+import { selectDrawerTripSession } from "@/lib/nav/team-drawer-trip";
 import { useUI } from "@/lib/store/ui";
 
 export interface AdminSession {
@@ -68,8 +69,12 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
         state.session == null
         || state.session.adminId !== session.adminId
         || state.session.username !== session.username;
-      const accessChanged = adminShellSessionKey(state.session) !== adminShellSessionKey(session);
-      if (identityChanged || accessChanged) renewAdminAuthLifecycle();
+      const sessionKey = adminShellSessionKey(session);
+      const accessChanged = adminShellSessionKey(state.session) !== sessionKey;
+      if (identityChanged || accessChanged) {
+        renewAdminAuthLifecycle();
+        selectDrawerTripSession(sessionKey);
+      }
       if (identityChanged) useUI.getState().dismissPersistentToasts();
       selectPageTabAccount(session.adminId);
       claimPendingCommandOwner(session.passwordChangeRequired ? "" : String(session.adminId));
@@ -117,6 +122,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
   signOut: (confirmedLogout) => {
     if (confirmedLogout) clearPageTabAccount();
     else hidePageTabAccount();
+    selectDrawerTripSession();
     completeAdminLogout();
     clearPendingCommandRecords();
     useUI.getState().dismissPersistentToasts();
