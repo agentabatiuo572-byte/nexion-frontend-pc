@@ -9,7 +9,8 @@ import { normalizeC3Adjustment } from "@/lib/admin/c3-adjustment-contract";
 import { parseStrictFiniteNumber } from "@/lib/admin/strict-number";
 import { parseBusinessTime } from "@/lib/admin/business-time";
 import { parseCustomerPhoneFields, type CustomerListQuery, type CustomerPhoneFields } from "./customer-phone";
-import { supportRequest, supportObject, parseSupportId, parseSupportListFunds } from "./m-support-client.ts";
+import { parseDetailTeam, withDetailTeam, type TeamProfile } from "./user360-team";
+import { SupportClientError, supportRequest, supportObject, parseSupportId, parseSupportListFunds } from "./m-support-client.ts";
 import { fundFlowsRequest, parseFundSummary, type FundFlowsAsk } from "./m-support-enhancements";
 import type { SupportListFunds } from "./support-funds";
 import { parseUserLatestFunds, preserveUserFundAmounts, type UserLatestFundActivity } from "./user-latest-funds-contract";
@@ -783,7 +784,7 @@ export async function usersRequest<T>(path: string, init?: RequestInit & { idemp
     throw error;
   }
   const result = (await response.text().then(text => {
-    const exact = path.endsWith("/360") ? preserveUserFundAmounts(text) : text;
+    const exact = /\/360(?:\/team-stats)?(?:\?|$)/.test(path) ? preserveUserFundAmounts(text) : text;
     return JSON.parse(path.startsWith("/profiles") || path.startsWith("/team-stats/profiles")
       ? exact.replace(/("(?:walletUsdt|walletNex)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"')
       : exact);
@@ -924,22 +925,58 @@ export async function fetchUserLoginDevices(
   }
 }
 
+function normalizeSupportProfile(value: unknown, id: string) {
+  const detail = { ...supportObject(value, "full-profile") } as User360Detail<SupportInvitationInviterDetail>;
+  const profile = supportObject(detail.profile, "full-profile.profile");
+  if (parseSupportId(profile.id ?? profile.userId, "full-profile.customerId") !== id) throw new Error("SUPPORT_PROFILE_CUSTOMER_MISMATCH");
+  for (const [key, section] of Object.entries(detail)) {
+    if (section && typeof section === "object" && !Array.isArray(section)) {
+      const status = String((section as JsonRecord).sourceStatus ?? "READY").toUpperCase();
+      if (status === "HIDDEN" || status === "FORBIDDEN") detail[key] = null;
+      else if (status !== "READY") detail[key] = { sourceStatus: status === "ERROR" ? "ERROR" : "UNKNOWN" };
+    }
+  }
+  if (detail.profile) detail.profile = withCustomerPhoneFields(detail.profile);
+  return normalizeUser360Detail(detail, parseSupportInvitationInviterDetail);
+}
+
 export async function fetchSupportCustomerFullProfile(customerId: string, signal?: AbortSignal): Promise<User360Detail<SupportInvitationInviterDetail>> {
   const id = parseSupportId(customerId, "customerId");
-  return supportRequest(`/support-workbench/customers/${encodeURIComponent(id)}/full-profile`, value => {
-    const detail = { ...supportObject(value, "full-profile") } as User360Detail<SupportInvitationInviterDetail>;
-    const profile = supportObject(detail.profile, "full-profile.profile");
-    if (parseSupportId(profile.id ?? profile.userId, "full-profile.customerId") !== id) throw new Error("SUPPORT_PROFILE_CUSTOMER_MISMATCH");
-    for (const [key, section] of Object.entries(detail)) {
-      if (section && typeof section === "object" && !Array.isArray(section)) {
-        const status = String((section as JsonRecord).sourceStatus ?? "READY").toUpperCase();
-        if (status === "HIDDEN" || status === "FORBIDDEN") detail[key] = null;
-        else if (status !== "READY") detail[key] = { sourceStatus: status === "ERROR" ? "ERROR" : "UNKNOWN" };
-      }
-    }
-    if (detail.profile) detail.profile = withCustomerPhoneFields(detail.profile);
-    return normalizeUser360Detail(detail, parseSupportInvitationInviterDetail);
-  }, { signal, transformResponseText: preserveUserFundAmounts });
+  return supportRequest(`/support-workbench/customers/${encodeURIComponent(id)}/full-profile`,
+    value => normalizeSupportProfile(value, id), { signal, transformResponseText: preserveUserFundAmounts });
+}
+
+/** 两个新入口都返回整档。仅明确的 HTTP 缺路由才重读一期整档。 */
+export async function fetchTeamProfile(userKey: string, support: boolean, expectedTeamVersion?: string, signal?: AbortSignal): Promise<TeamProfile> {
+  const timeout = AbortSignal.timeout(30_000);
+  const init = { signal: signal ? AbortSignal.any([signal, timeout]) : timeout };
+  const query = queryString({ expectedTeamVersion });
+  const key = support ? parseSupportId(userKey, "customerId") : userKey;
+  let raw: unknown;
+  try {
+    raw = support
+      ? await supportRequest(`/support-workbench/customers/${key}/full-profile/team-stats${query}`,
+        value => value, { ...init, transformResponseText: preserveUserFundAmounts })
+      : await usersRequest<unknown>(`/profiles/${encodeURIComponent(key)}/360/team-stats${query}`, init);
+  } catch (error) {
+    const absent = error instanceof SupportClientError ? error.status === 404 && error.backendMessage === "RESOURCE_NOT_FOUND"
+      : error instanceof UsersRequestError && error.status === 404 && error.code === "RESOURCE_NOT_FOUND";
+    if (!absent) throw error;
+    const legacy = support ? await fetchSupportCustomerFullProfile(key, init.signal) : await fetchUser360(key, init.signal);
+    return withDetailTeam(legacy, { mode: support && legacy.acquisition?.h5DownloadClicks?.notCounted === "SANDBOX" ? "OUT_OF_SCOPE" : "LEGACY" });
+  }
+  if (!isJsonRecord(raw) || !isJsonRecord(raw.profile)) throw new Error("USER360_RESPONSE_INVALID:profile");
+  const profile = raw.profile;
+  if (!support && (!/^U?\d+$/i.test(key) || typeof profile.userNo !== "string" || !/^U\d+$/.test(profile.userNo)
+      || (key.replace(/^u?0*/i, "") !== profile.userNo.replace(/^U0*/, "") && String(profile.id) !== key))) {
+    throw new Error("USER360_RESPONSE_INVALID:profile");
+  }
+  // 在旧客户端归一 sourceStatus 和 countReasons 之前识别待统计、无首版及关系异常。
+  const projection = parseDetailTeam(raw, support, expectedTeamVersion);
+  const detail = withDetailTeam(raw, projection);
+  if (support) return { ...normalizeSupportProfile(detail, key), detailTeam: projection };
+  detail.profile = withCustomerPhoneFields(profile);
+  return { ...normalizeUser360Detail(detail, parseInvitationInviterDetail), detailTeam: projection };
 }
 
 export type NotificationTimeEvidence = {

@@ -1,0 +1,513 @@
+"use client";
+
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useTeamTableColumns } from "./team-columns";
+import { fetchInviteesForTeam, teamReadFailure, type TeamMembersPage, type TeamMembersQuery, type MemberInviter, type TeamMember } from "@/lib/admin/team-members-client";
+import { teamFreshness, teamMembersView, teamStatsView } from "@/lib/admin/team-display";
+import type { TeamDirection, TeamRelation, TeamSort, TeamStats } from "@/lib/admin/team-statistics";
+import { DEFAULT_INVITEE_PAGE_SIZE, inviteesDenial, type InviteePageSize } from "@/lib/admin/invitees-client";
+import { operatorNicknameText } from "@/lib/admin/brand-copy";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
+import { fmtNum } from "@/lib/format";
+import type { InviteesDrawerProps, TeamMembersViewState } from "./invitees-drawer";
+
+const TEAM_V_RANKS = ["V0", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"] as const;
+type PaymentFilter = "ALL" | "PAID" | "UNPAID";
+type MembersMeta = Pick<TeamMembersPage, "showFunds" | "fundsVisibility" | "showIp">;
+
+export function memberHref(
+  row: TeamMember,
+  scope: "c1" | "support",
+  canOpenUserDetail: boolean,
+  returnTo?: string,
+): string | null {
+  if (!row.navigable) return null;
+  if (scope === "c1") {
+    if (!canOpenUserDetail || !row.userNo) return null;
+    const base = `/users/search/${encodeURIComponent(row.userNo)}`;
+    return returnTo ? `${base}?${new URLSearchParams({ returnTo }).toString()}` : base;
+  }
+  if (row.customerId === undefined || row.customerId === null || String(row.customerId).trim() === "") return null;
+  const base = `/service/customers/${encodeURIComponent(String(row.customerId))}`;
+  const query = new URLSearchParams({ source: "M1" });
+  if (returnTo) query.set("returnTo", returnTo);
+  return `${base}?${query.toString()}`;
+}
+
+export function inviterHref(
+  inviter: MemberInviter | undefined,
+  scope: "c1" | "support",
+  canOpenUserDetail: boolean,
+  returnTo?: string,
+): string | null {
+  if (!inviter || inviter.state !== "PRESENT" || !inviter.navigable) return null;
+  if (scope === "c1") {
+    if (!canOpenUserDetail || !inviter.userNo) return null;
+    const base = `/users/search/${encodeURIComponent(inviter.userNo)}`;
+    return returnTo ? `${base}?${new URLSearchParams({ returnTo }).toString()}` : base;
+  }
+  if (inviter.customerId === undefined || inviter.customerId === null) return null;
+  const base = `/service/customers/${encodeURIComponent(String(inviter.customerId))}`;
+  const query = new URLSearchParams({ source: "M1" });
+  if (returnTo) query.set("returnTo", returnTo);
+  return `${base}?${query.toString()}`;
+}
+
+type MembersOptions = Pick<InviteesDrawerProps, "open" | "subject" | "scope" | "initialRelation" | "initialPage"
+  | "initialFocus" | "initialViewState" | "scopedReader" | "onViewStateChange" | "onTeamReadFailure" | "onCustomerMissing"> & {
+  tableKey: "invitees-members-v2" | "detail-team-members-v2";
+  identity?: string;
+  paused?: boolean;
+};
+
+export function useTeamMembers({
+  open, subject, scope, initialRelation, initialPage = 1, initialViewState, initialFocus, scopedReader,
+  onViewStateChange, onTeamReadFailure, onCustomerMissing, tableKey, identity = "", paused = false,
+}: MembersOptions) {
+  const embedded = tableKey === "detail-team-members-v2";
+  const initRelation = initialViewState?.relation ?? initialRelation;
+  const initPayment = initialViewState?.paymentStatus ?? "ALL";
+  const initKeyword = initialViewState?.keyword ?? "";
+  const initLayer = initialViewState?.layer;
+  const initVRank = initialViewState?.vRank ?? "";
+  const initSortBy = initialViewState?.sortBy ?? "DEFAULT";
+  const initSortDir = initialViewState?.sortDirection ?? (initSortBy === "DEFAULT" ? "ASC" : "DESC");
+  const initPage = initialViewState?.page ?? initialPage;
+  const initPageSize = initialViewState?.pageSize ?? DEFAULT_INVITEE_PAGE_SIZE;
+
+  const [relation, setRelation] = useState<TeamRelation>(initRelation);
+  const [paymentStatus, setPaymentStatus] = useState<PaymentFilter>(initPayment);
+  const [draftKeyword, setDraftKeyword] = useState(initKeyword);
+  const [keyword, setKeyword] = useState(initKeyword);
+  const [layer, setLayer] = useState<number | undefined>(initLayer);
+  const [vRank, setVRank] = useState(initVRank);
+  const [sortBy, setSortBy] = useState<TeamSort>(initSortBy);
+  const [sortDirection, setSortDirection] = useState<TeamDirection>(initSortDir);
+  const [page, setPage] = useState(initPage);
+  const [pageSize, setPageSize] = useState<InviteePageSize>(initPageSize);
+  const [retryTick, setRetryTick] = useState(0);
+
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [draftLayer, setDraftLayer] = useState(initLayer ? String(initLayer) : "");
+  const [draftVRank, setDraftVRank] = useState(initVRank);
+
+  const [loading, setLoading] = useState(false);
+  const [lastRead, setLastRead] = useState<{ view: TeamMembersViewState; result: TeamMembersPage } | null>(null);
+  const [rootStats, setRootStats] = useState<TeamStats | null>(null);
+  const [rootIdentity, setRootIdentity] = useState<{ name: string; userNo: string } | null>(null);
+  const [lastMeta, setLastMeta] = useState<MembersMeta | null>(null);
+  const [error, setError] = useState("");
+  const [forbidden, setForbidden] = useState<"" | "support-team" | "generic">("");
+  const [outOfScope, setOutOfScope] = useState(false);
+  const [freshNow, setFreshNow] = useState(() => Date.now());
+
+  const pendingFocusRef = useRef(initialFocus ?? null);
+
+  const team = subject?.team;
+  const version = team?.mode === "PUBLISHED" ? team.teamVersion : "";
+  const subjectKey = open && subject ? `${identity}:${scope}:${subject.targetId}:${initialRelation}:${initialPage}:${version}` : "";
+  const [activeKey, setActiveKey] = useState(subjectKey);
+
+  // 重读不改变已应用条件。条件变化时只有分页器沿用上次成功的范围。
+  const view = useMemo<TeamMembersViewState>(() => ({
+    relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize,
+  }), [relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize]);
+  const sameSubject = open && activeKey === subjectKey;
+  const previous = sameSubject ? lastRead : null;
+  const data = previous?.view === view ? previous.result : null;
+
+  // 打开另一个对象或从另一个入口进入时重置抽屉状态。
+  useEffect(() => {
+    setActiveKey(subjectKey);
+    setLoading(false);
+    const nextRel = initialViewState?.relation ?? initialRelation;
+    const nextSort = initialViewState?.sortBy ?? "DEFAULT";
+    const nextLayer = initialViewState?.layer;
+    setRelation(nextRel);
+    setPaymentStatus(initialViewState?.paymentStatus ?? "ALL");
+    setDraftKeyword(initialViewState?.keyword ?? "");
+    setKeyword(initialViewState?.keyword ?? "");
+    setLayer(nextRel === "DIRECT" ? undefined : nextLayer);
+    setVRank(initialViewState?.vRank ?? "");
+    setSortBy(nextSort);
+    setSortDirection(initialViewState?.sortDirection ?? (nextSort === "DEFAULT" ? "ASC" : "DESC"));
+    setPage(initialViewState?.page ?? initialPage);
+    setPageSize(initialViewState?.pageSize ?? DEFAULT_INVITEE_PAGE_SIZE);
+    setMoreOpen(false);
+    setDraftLayer(nextRel === "DIRECT" || !nextLayer ? "" : String(nextLayer));
+    setDraftVRank(initialViewState?.vRank ?? "");
+    setLastRead(null);
+    setRootStats(null);
+    setRootIdentity(null);
+    setLastMeta(null);
+    setError("");
+    setForbidden("");
+    setOutOfScope(false);
+    setFreshNow(Date.now());
+    pendingFocusRef.current = initialFocus ?? null;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [subjectKey]);
+
+  // 时钟刷新统计新鲜度文案（15 秒一次）。
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => setFreshNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [open]);
+
+  // 关键字输入 300ms 防抖查询，回第 1 页。
+  useEffect(() => {
+    const trimmed = draftKeyword.trim();
+    if (trimmed === keyword) return;
+    const timer = window.setTimeout(() => {
+      pendingFocusRef.current = null;
+      setKeyword(trimmed);
+      setPage(1);
+    }, 300);
+    return () => window.clearTimeout(timer);
+  }, [draftKeyword, keyword]);
+
+  // 把当前筛选、排序、分页状态同步给外层用于 returnTo 持久化。
+  const notifyViewState = useEffectEvent((state: TeamMembersViewState) => onViewStateChange?.(state));
+  useEffect(() => {
+    if (!subjectKey || activeKey !== subjectKey) return;
+    notifyViewState(view);
+  }, [activeKey, subjectKey, view]);
+
+  const reportFailure = useEffectEvent((failure: ReturnType<typeof teamReadFailure>) => onTeamReadFailure?.(failure));
+  const notifyMissing = useEffectEvent((targetId: string) => onCustomerMissing?.(targetId));
+  const targetId = open && subject ? subject.targetId : "";
+  const userNo = subject?.userNo;
+  const read = useEffectEvent((query: TeamMembersQuery) => fetchInviteesForTeam(scope, targetId, query, team));
+
+  useEffect(() => {
+    if (paused || !open || !targetId || activeKey !== subjectKey || outOfScope) return;
+    const controller = new AbortController();
+    setLoading(true);
+    setError("");
+    setForbidden("");
+
+    const { page: pageNum, ...filters } = view;
+    void read({
+      ...filters,
+      keyword: filters.keyword || undefined,
+      layer: filters.relation === "DIRECT" ? undefined : filters.layer,
+      vRank: filters.vRank || undefined,
+      pageNum,
+      signal: controller.signal,
+    }).then(
+      (result) => {
+        if (controller.signal.aborted) return;
+        if (!("team" in result) || (embedded && result.userNo !== userNo)) {
+          setLastRead(null);
+          setError("暂时没读出邀请名单，请稍后重试。");
+          return;
+        }
+        setLastRead({ view, result });
+        setFreshNow(Date.now());
+        setRootStats(result.teamStats);
+        setRootIdentity({ name: operatorNicknameText(result.nickname ?? ""), userNo: result.userNo });
+        if (result.status === "UNAVAILABLE") {
+          setError(teamMembersView(result).reason ?? "团队统计暂不可用");
+          return;
+        }
+        setLastMeta({
+          showFunds: result.showFunds,
+          fundsVisibility: result.fundsVisibility,
+          showIp: result.showIp,
+        });
+        const pages = teamMembersView(result).pageCount;
+        if (pages !== null && pageNum > Math.max(1, pages)) {
+          setPage(Math.max(1, pages));
+        }
+      },
+      (cause) => {
+        if (controller.signal.aborted) return;
+        setLastRead(null);
+        const failure = teamReadFailure(cause);
+        reportFailure(failure);
+        if (failure.kind === "out-of-scope") {
+          // 移出查看范围：清空该客户的名字、汇总与成员数据，不保留旧画面。
+          setRootStats(null);
+          setRootIdentity(null);
+          setLastMeta(null);
+          setOutOfScope(true);
+          notifyMissing(targetId);
+          return;
+        }
+        if (failure.kind === "support-forbidden" || failure.kind === "user-forbidden") {
+          setRootStats(null);
+          setRootIdentity(null);
+          setLastMeta(null);
+          setForbidden(failure.kind === "support-forbidden" ? "support-team" : "generic");
+          if (!embedded) announcePermissionDenied({ silent: true });
+          return;
+        }
+        const denial = inviteesDenial(cause);
+        if (denial === "session") return;
+        if (denial) {
+          setRootStats(null);
+          setRootIdentity(null);
+          setLastMeta(null);
+          setForbidden(denial);
+          if (!embedded) announcePermissionDenied({ silent: true });
+          return;
+        }
+        if (failure.kind === "changed") {
+          if ((scope === "c1" || embedded) && onTeamReadFailure) return;
+          setError("团队统计已更新，点「重试」重新读取最新统计。");
+          return;
+        }
+        setError(supportContractReadError(cause) ?? displayAdminReadError(cause));
+      },
+    ).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
+    });
+
+    return () => controller.abort();
+  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded]);
+
+  // 列配置（按账号记偏好；用户列固定首列不进勾选列表，标题副文案写明「用户列不能关」）。
+  const columns = useTeamTableColumns(tableKey, [
+    { key: "status", label: "状态 · 等级", group: "默认列" },
+    { key: "layer", label: "层级", group: "默认列" },
+    { key: "total", label: "团队合计", group: "默认列" },
+    { key: "directIndirect", label: "直接邀请 · 间接邀请", group: "默认列" },
+    { key: "registered", label: "注册日期", group: "默认列" },
+    { key: "selfPayment", label: "本人付费", extra: true, group: "更多列" },
+    { key: "firstPaidAt", label: "首次付款时间", extra: true, group: "更多列" },
+    { key: "inviter", label: "邀请人", extra: true, group: "更多列" },
+    { key: "firstSeven", label: "第 1–7 层", extra: true, group: "更多列" },
+    { key: "maxDepth", label: "最深层级", extra: true, group: "更多列" },
+    { key: "funds", label: "可用余额 · 提现中 · 累计充值 / 提现", extra: true, group: "更多列" },
+    { key: "login", label: "在线 · 最近登录", extra: true, group: "更多列" },
+  ]);
+
+  const activeMeta = sameSubject ? data ?? lastMeta : null;
+  const hasMeta = activeMeta !== null;
+  const showFunds = activeMeta?.showFunds ?? false;
+  const fundsVisibility = activeMeta?.fundsVisibility ?? "NONE";
+  const showIp = activeMeta?.showIp ?? false;
+  const inviterAvailable = relation !== "DIRECT";
+
+  const pickerColumns = useMemo(() => {
+    const all = columns.all.filter((column) =>
+      (column.key !== "inviter" || inviterAvailable)
+      && (column.key !== "funds" || showFunds),
+    );
+    return { ...columns, all, extraSelected: all.filter(column => column.extra && columns.isVisible(column.key)).length };
+  }, [columns, inviterAvailable, showFunds]);
+
+  const statusVisible = columns.isVisible("status");
+  const layerVisible = columns.isVisible("layer");
+  const totalVisible = columns.isVisible("total");
+  const directIndirectVisible = columns.isVisible("directIndirect");
+  const selfPaymentVisible = columns.isVisible("selfPayment");
+  const firstPaidVisible = columns.isVisible("firstPaidAt");
+  const inviterVisible = inviterAvailable && columns.isVisible("inviter");
+  const firstSevenVisible = columns.isVisible("firstSeven");
+  const maxDepthVisible = columns.isVisible("maxDepth");
+  const fundsVisible = showFunds && columns.isVisible("funds");
+  const loginVisible = columns.isVisible("login");
+  const registeredVisible = columns.isVisible("registered");
+
+  const colCount = 1
+    + Number(statusVisible)
+    + Number(layerVisible)
+    + Number(totalVisible)
+    + (directIndirectVisible ? 2 : 0)
+    + Number(selfPaymentVisible)
+    + Number(firstPaidVisible)
+    + Number(inviterVisible)
+    + Number(firstSevenVisible)
+    + Number(maxDepthVisible)
+    + (fundsVisible ? 3 : 0)
+    + Number(loginVisible)
+    + Number(registeredVisible);
+
+  const switchRelation = (next: TeamRelation) => {
+    if (next === relation) return;
+    pendingFocusRef.current = null;
+    setRelation(next);
+    // 切页签清掉冲突的层级条件（PRD 4.2）：直接邀请无层级筛选，间接邀请从第 2 层起。
+    if (next === "DIRECT") {
+      setLayer(undefined);
+      setDraftLayer("");
+    } else if (next === "INDIRECT") {
+      if (layer === 1) setLayer(undefined);
+      if (draftLayer === "1" || (!embedded && layer === 1)) setDraftLayer("");
+    }
+    setPage(1);
+    setError("");
+    setForbidden("");
+    setLoading(true);
+  };
+
+  const handlePaymentChange = (next: PaymentFilter) => {
+    if (next === paymentStatus) return;
+    pendingFocusRef.current = null;
+    setPaymentStatus(next);
+    setPage(1);
+  };
+
+  const handleSortChange = (next: TeamSort) => {
+    pendingFocusRef.current = null;
+    setSortBy(next);
+    setSortDirection(next === "DEFAULT" ? "ASC" : (sortBy === "DEFAULT" ? "DESC" : sortDirection));
+    setPage(1);
+  };
+
+  const handleDirectionToggle = () => {
+    pendingFocusRef.current = null;
+    setSortDirection((cur) => (cur === "DESC" ? "ASC" : "DESC"));
+    setPage(1);
+  };
+
+  const openMorePopover = (nextOpen: boolean) => {
+    if (nextOpen && !embedded) {
+      setDraftLayer(layer !== undefined ? String(layer) : "");
+      setDraftVRank(vRank);
+    }
+    setMoreOpen(nextOpen);
+  };
+
+  const applyMoreFilters = () => {
+    pendingFocusRef.current = null;
+    const parsedLayer = relation === "DIRECT" || !draftLayer ? undefined : Number(draftLayer);
+    setLayer(parsedLayer);
+    setVRank(draftVRank);
+    setPage(1);
+    setMoreOpen(false);
+  };
+
+  const clearFilters = () => {
+    pendingFocusRef.current = null;
+    setPaymentStatus("ALL");
+    setDraftKeyword("");
+    setKeyword("");
+    setLayer(undefined);
+    setVRank("");
+    setDraftLayer("");
+    setDraftVRank("");
+    setPage(1);
+  };
+
+  // 手动刷新与局部重试共用当前页和原版本。换版由上面的 409 分支通知列表。
+  const refreshMembers = () => {
+    if (loading || paused) return;
+    setLoading(true);
+    setRetryTick((tick) => tick + 1);
+  };
+
+  const isLoading = paused || activeKey !== subjectKey || loading || (!data && !error && !forbidden && !outOfScope && Boolean(targetId));
+  const isRefreshing = isLoading && data !== null && data.status !== "UNAVAILABLE";
+  const isFirstLoading = isLoading && !hasMeta && (!sameSubject || !rootStats);
+  const records = data?.records ?? [];
+  const hasFilters = paymentStatus !== "ALL" || keyword !== "" || layer !== undefined || vRank !== "";
+  const canClear = hasFilters || draftKeyword !== "";
+  const moreFilterCount = Number(layer !== undefined && relation !== "DIRECT") + Number(vRank !== "");
+  const isEmpty = records.length === 0 && data?.status === "AVAILABLE";
+  const isPartialEmpty = data?.status === "PARTIAL" && records.length === 0;
+  const hasUnnavigable = records.some((row) => !row.navigable);
+  const showScopeHint = !isFirstLoading && !forbidden && !outOfScope && (scope === "support" || scopedReader || hasUnnavigable || (embedded && fundsVisibility === "OWN_CUSTOMERS"));
+
+  const fundsReadableRows = fundsVisible ? records.filter((row) => !row.fundsOutOfScope).length : 0;
+  const fundErrorRows = fundsVisible ? records.filter((row) => !row.fundsOutOfScope && row.funds?.status === "ERROR").length : 0;
+  const allFundsFailed = fundsReadableRows > 0 && fundErrorRows === fundsReadableRows;
+  const partialFundsFailed = fundErrorRows > 0 && !allFundsFailed;
+  const fundsScopeNote = fundsVisibility === "OWN_CUSTOMERS" ? "只显示你名下客户的资金。" : "";
+
+  const effectiveTeam = data?.team ?? team;
+  const fresh = effectiveTeam ? teamFreshness(effectiveTeam, freshNow) : null;
+  const rootView = sameSubject && rootStats ? teamStatsView(rootStats) : null;
+
+  // 分页：首屏加载、失败、无权、移出范围或 0 人时不渲染（probe §6）；PARTIAL 写「已读到 N 人」；同屏去重（DP-61）。
+  const pagingTotal = previous?.result.total ?? null;
+  const pagingView = previous?.view ?? view;
+  const showPager = !isFirstLoading && !forbidden && !outOfScope && !error && pagingTotal !== null && pagingTotal > 0;
+  const lastReadablePage = pagingTotal == null ? 1 : Math.max(1, Math.ceil(pagingTotal / pagingView.pageSize));
+  const rootGroup = pagingView.relation === "DIRECT" ? rootView?.direct : rootView?.indirect;
+  const matchesRoot = previous?.result.status === "AVAILABLE"
+    && !pagingView.keyword && pagingView.layer === undefined && !pagingView.vRank
+    && ((pagingView.paymentStatus === "ALL" && (pagingView.relation === "ALL"
+        ? pagingTotal === rootView?.total.count.value
+        : embedded && pagingTotal === rootGroup?.count.value))
+      || (pagingView.relation === "ALL" && pagingView.paymentStatus === "PAID" && pagingTotal === rootView?.total.paidCount.value));
+  const pagerRangeLabel = previous?.result.status === "PARTIAL" && pagingTotal !== null
+    ? `已读到 ${fmtNum(pagingTotal)} 人`
+    : (!matchesRoot && pagingTotal !== null ? `共 ${fmtNum(pagingTotal)} 人` : undefined);
+
+  const maxLayerOption = Math.max(10, embedded ? rootStats?.maxDepth ?? 0 : Math.min(50, rootStats?.maxDepth ?? 0), embedded ? 0 : layer ?? 0);
+  const layerOptions = useMemo(() => {
+    if (relation === "DIRECT") return [{ value: "", label: "仅第 1 层" }];
+    const start = relation === "ALL" ? 1 : 2;
+    const opts = [{ value: "", label: relation === "ALL" ? "全部层级" : "全部间接层级" }];
+    for (let lv = start; lv <= maxLayerOption; lv += 1) {
+      opts.push({ value: String(lv), label: `第 ${lv} 层` });
+    }
+    if (embedded && layer && layer > maxLayerOption) opts.push({ value: String(layer), label: `第 ${layer} 层` });
+    return opts;
+  }, [relation, maxLayerOption, embedded, layer]);
+
+  const vRankOptions = useMemo(
+    () => [{ value: "", label: "全部团队等级" }, ...TEAM_V_RANKS.map((rank) => ({ value: rank, label: rank }))],
+    [],
+  );
+
+  const relationLabel = relation === "DIRECT" ? "直接邀请" : relation === "INDIRECT" ? "间接邀请" : "全部团队";
+  const emptyFilterParts = [
+    paymentStatus === "PAID" && "已付费",
+    paymentStatus === "UNPAID" && "未付费",
+    keyword && `含「${keyword}」`,
+    layer !== undefined && relation !== "DIRECT" && `第 ${layer} 层`,
+    vRank && `团队等级 ${vRank}`,
+  ].filter(Boolean) as string[];
+
+  const changePage = (nextPage: number) => {
+    if (nextPage === page || (nextPage > page && nextPage > lastReadablePage)) return;
+    pendingFocusRef.current = null;
+    setLoading(true);
+    setPage(Math.min(nextPage, lastReadablePage));
+  };
+  const changePageSize = (size: number) => {
+    const nextSize = size as InviteePageSize;
+    if (nextSize === pageSize && page === 1) return;
+    pendingFocusRef.current = null;
+    setLoading(true);
+    setPageSize(nextSize);
+    setPage(1);
+  };
+  const submitKeyword = () => {
+    const trimmed = draftKeyword.trim();
+    if (trimmed !== keyword) {
+      pendingFocusRef.current = null;
+      setKeyword(trimmed);
+      setPage(1);
+    }
+  };
+  const removeLayer = () => { setLayer(undefined); setDraftLayer(""); setPage(1); };
+  const removeVRank = () => { setVRank(""); setDraftVRank(""); setPage(1); };
+  const cancelMore = () => {
+    setDraftLayer(layer === undefined ? "" : String(layer));
+    setDraftVRank(vRank);
+    setMoreOpen(false);
+  };
+  return {
+    relation, paymentStatus, draftKeyword, setDraftKeyword, layer, vRank,
+    sortBy, sortDirection, page, setPage, pageSize, moreOpen,
+    draftLayer, setDraftLayer, draftVRank, setDraftVRank, loading, setLoading,
+    rootIdentity: sameSubject ? rootIdentity : null, error, forbidden, outOfScope, data,
+    hasMeta, fundsVisibility, showIp, pickerColumns,
+    statusVisible, layerVisible, totalVisible, directIndirectVisible, selfPaymentVisible, firstPaidVisible,
+    inviterVisible, firstSevenVisible, maxDepthVisible, fundsVisible, loginVisible, registeredVisible,
+    colCount, switchRelation, handlePaymentChange, handleSortChange, handleDirectionToggle, openMorePopover,
+    applyMoreFilters, clearFilters, refreshMembers, isRefreshing, isLoading, isFirstLoading, records,
+    hasFilters, canClear, moreFilterCount, isEmpty, isPartialEmpty, showScopeHint,
+    allFundsFailed, partialFundsFailed, fundsScopeNote, fresh, rootView, pagingTotal,
+    showPager, lastReadablePage, pagerRangeLabel, layerOptions, vRankOptions, relationLabel,
+    emptyFilterParts, changePage, changePageSize, submitKeyword, removeLayer, removeVRank,
+    cancelMore,
+    view, pagingView, pendingFocusRef, freshNow,
+  };
+}
