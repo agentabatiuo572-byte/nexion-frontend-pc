@@ -38,20 +38,25 @@ import { ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotBadge, RobotNamed } from "../
 import { RecoveryPanel, recoveryTitle } from "../recovery-panel";
 import { PaymentSecurityBlock, type PaymentSecurityState } from "@/app/components/payment-security/payment-security-block";
 import { PaymentSecurityDetail, type PaymentSecurityFrame } from "@/app/components/payment-security/payment-security-card";
-import { ListTime, BlockState, Button, Cell, Change, Check, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, ListBand, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatusTag, Table, Th, Td, Tr, Textarea, Timeline, type StateTone } from "@/app/components/rd";
+import { ListTime, BlockState, Button, Cell, Change, Check, ColumnPicker, Conclusion, Drawer, Explain, Facts, Fact, Field, FilterBar, FilterField, Fold, Input, JudgmentPoints, ListBand, Modal, Notice, PageTabs, Panel, useTabIds, Pager, Select, StatusTag, Table, TableLoading, TableMessage, Th, Td, Tr, Textarea, Timeline, useTableColumns, type StateTone } from "@/app/components/rd";
 import { isExplicitRejection } from "@/lib/admin/explicit-rejection";
 import { paymentSecurityPorts } from "@/lib/admin/payment-password-client";
 import { COUNTS_FAILED_REASON, CountsFacts, InviterCell, InviterValue, useCountsRetryFocus, type CountsView } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
+import { TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell, TeamSelfPaymentListCell, TeamSortControls, TeamSortMark, TeamTh } from "@/app/components/invitation/team-cells";
+import { formatUniformAmount } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { INVITATION_REREAD_BLOCK, inviterDetailView, inviterView, supportCountsView } from "@/app/components/invitation/wiring";
+import { teamFreshness } from "@/lib/admin/team-display";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
-import { teamInvitationCounts, type TeamRelation } from "@/lib/admin/team-statistics";
+import { teamInvitationCounts, type TeamContext, type TeamRelation } from "@/lib/admin/team-statistics";
 import { readTeamOrder, teamForbidden, type useM1Team, type TeamFailure } from "./m1-team";
 
 type Permission = "agent" | "supervisor" | "superadmin";
 export type PersonalWorkbenchView = "dashboard" | "customers";
 const PAGE_SIZES = [10, 20, 50, 100];
+const PERSONAL_COLUMNS_ID = "m1-personal-customers-v1";
+const PERSONAL_EXTRA_TEAM_COLS = ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment"] as const;
 const metricDefs = [
   { key: "boundCustomers", label: "绑定客户", filter: "ALL", icon: Users, hint: "当前归属的客户" },
   { key: "windowActiveCustomers", label: "活跃客户", filter: "WINDOW_ACTIVE", icon: Activity, hint: "按活跃统计天数算" },
@@ -127,17 +132,26 @@ function FundCell({ funds, name, onOpen }: { funds: SupportListFunds | undefined
   if (funds.status === "ERROR") return <button type="button" className="m1-fund m1-fund-failed" aria-label={`${name}的资金没有加载出来，打开资金明细`} onClick={onOpen}><span className="m1-fund-line"><span className="m1-fund-balance"><TriangleAlert size={14} strokeWidth={1.9} aria-hidden />加载失败</span></span><ChevronRight className="m1-fund-open" size={14} aria-hidden /></button>;
   const status = (path: ListFundPath) => funds.fieldStatuses[path];
   const ready = (path: ListFundPath) => status(path) === "READY" || status(path) === "PARTIAL";
-  const balance: FundPiece | null = status("usdtAvailable") === "FORBIDDEN" ? null : ready("usdtAvailable") && funds.usdtAvailable !== null ? { kind: "value", text: <span className={`rd-cat-hold${Number(funds.usdtAvailable) === 0 ? " rd-cat-zero" : ""}`}>{amountDisplay(funds.usdtAvailable)}</span> } : fundDash(funds, ["usdtAvailable"]);
+  const uniform = (raw: string) => formatUniformAmount(raw, 2);
+  const balance: FundPiece | null = status("usdtAvailable") === "FORBIDDEN" ? null : ready("usdtAvailable") && funds.usdtAvailable !== null ? (() => {
+    const fmt = uniform(funds.usdtAvailable);
+    const fullLabel = `${fmt.full} USDT`;
+    return { kind: "value" as const, text: <span className={`rd-cat-hold${fmt.zero ? " rd-cat-zero" : ""}`} title={fullLabel} aria-label={fullLabel}>{fmt.text}</span> };
+  })() : fundDash(funds, ["usdtAvailable"]);
   const total = (label: string, count: number | null | undefined, amount: string | null | undefined, paths: [ListFundPath, ListFundPath]): FundPiece | null =>
-    status(paths[0]) === "FORBIDDEN" ? null : ready(paths[0]) && ready(paths[1]) && count != null && amount != null ? { kind: "value", text: <>{label} {fmtNum(count)} 笔 <span className={`rd-cat-flow${Number(amount) === 0 ? " rd-cat-zero" : ""}`}>{amountDisplay(amount)}</span></> } : fundDash(funds, paths, label);
+    status(paths[0]) === "FORBIDDEN" ? null : ready(paths[0]) && ready(paths[1]) && count != null && amount != null ? (() => {
+      const fmt = uniform(amount);
+      const fullLabel = `${fmt.full} USDT`;
+      return { kind: "value" as const, text: <>{label} {fmtNum(count)} 笔 <span className={`rd-cat-flow${fmt.zero ? " rd-cat-zero" : ""}`} title={fullLabel} aria-label={fullLabel}>{fmt.text}</span></> };
+    })() : fundDash(funds, paths, label);
   const deposit = total("充值", funds.deposit?.count, funds.deposit?.totalUsdt, ["deposit.totalUsdt", "deposit.count"]);
   const withdrawal = total("提现", funds.withdrawal?.count, funds.withdrawal?.principalTotalUsdt, ["withdrawal.principalTotalUsdt", "withdrawal.count"]);
   const unfinished = funds.unfinished;
   const unknownCount = unfinished?.unknownCount ?? 0;
   const known = unfinished && ready("unfinished.count") && ready("unfinished.principalTotalUsdt") && unfinished.count != null && unfinished.principalTotalUsdt != null ? unfinished : null;
-  const tag: { kind: "progress"; count: number; amount: string } | { kind: "unknownOnly" } | { kind: "dash"; piece: FundPiece } | null =
+  const tag: { kind: "progress"; count: number; amount: string; full: string } | { kind: "unknownOnly" } | { kind: "dash"; piece: FundPiece } | null =
     status("unfinished.count") === "FORBIDDEN" ? null
-      : known ? (known.count! > 0 ? { kind: "progress", count: known.count!, amount: amountDisplay(known.principalTotalUsdt!) } : unknownCount > 0 ? { kind: "unknownOnly" } : null)
+      : known ? (known.count! > 0 ? (() => { const fmt = uniform(known.principalTotalUsdt!); return { kind: "progress" as const, count: known.count!, amount: fmt.text, full: fmt.full }; })() : unknownCount > 0 ? { kind: "unknownOnly" } : null)
       : unknownCount > 0 ? { kind: "unknownOnly" } : { kind: "dash", piece: fundDash(funds, ["unfinished.count", "unfinished.principalTotalUsdt"]) };
   const dashes = [tag?.kind === "dash" ? tag.piece : null, balance, deposit, withdrawal].filter((piece): piece is Extract<FundPiece, { kind: "dash" }> => piece?.kind === "dash");
   const allReasons = dashes.map(piece => piece.reason);
@@ -153,7 +167,7 @@ function FundCell({ funds, name, onOpen }: { funds: SupportListFunds | undefined
     <button type="button" className="m1-fund" aria-describedby={reasonsId} onClick={onOpen} onFocus={event => setFocused(event.currentTarget.matches(":focus-visible"))} onBlur={() => setFocused(false)}>
       <span className="m1-fund-line">
         <span className="m1-fund-tag">
-          {tag?.kind === "progress" && <><StatusTag tone="progress">提现中 {fmtNum(tag.count)} 笔 · {tag.amount}</StatusTag>{unknownCount > 0 && <span className="m1-fund-extra">另 {fmtNum(unknownCount)} 笔状态未知</span>}</>}
+          {tag?.kind === "progress" && <><span title={`${tag.full} USDT`}><StatusTag tone="progress">提现中 {fmtNum(tag.count)} 笔 · {tag.amount}</StatusTag></span>{unknownCount > 0 && <span className="m1-fund-extra">另 {fmtNum(unknownCount)} 笔状态未知</span>}</>}
           {tag?.kind === "unknownOnly" && <StatusTag tone="neutral" icon={CircleHelp}>{fmtNum(unknownCount)} 笔提现状态未知</StatusTag>}
           {tag?.kind === "dash" && <StatusTag tone="neutral">提现中 {show(tag.piece)}</StatusTag>}
         </span>
@@ -297,6 +311,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const [maintenanceTab, setMaintenanceTab] = useState("summary");
   const [reasonLeft, setReasonLeft] = useState(false);
   const { inviteesView, setInviteesView } = teamList;
+  const [lastTeam, setLastTeam] = useState<{ key: string; team: TeamContext } | null>(null);
+  const [knownInviter, setKnownInviter] = useState<boolean | null>(null);
+  const [knownInvites, setKnownInvites] = useState<boolean | null>(null);
+  const [freshNow, setFreshNow] = useState(() => Date.now());
   const [teamOrder, setTeamOrder] = useState<SupportTeamOrder>(() =>
     typeof window !== "undefined" && active && view === "customers" && teamList.allowed
       ? readTeamOrder(new URLSearchParams(window.location.search), "personal") : {});
@@ -307,15 +325,15 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   function onTeamFailure(failure: TeamFailure) {
     if (failure.kind === "changed") {
       teamList.restart(true);
-      setNotice("统计已更新");
       setPage(1);
     } else if (teamForbidden(failure)) {
       teamList.reset(true);
-      setNotice("无权查看");
+      setLastTeam({ key: sessionKey, team: { mode: "NO_ACCESS" } });
+      setNotice("无权查看团队统计，已关闭名单并收回团队扩展列和排序。");
       changeTeamOrder({});
     } else if (failure.kind === "out-of-scope") {
       teamList.reset();
-      setNotice("客户不在你的范围");
+      setNotice("客户不在你的范围，名单已关闭，正在重新核对列表。");
       return; // onCustomerMissing 让外壳复核归属并重读。
     } else return;
     snapshotController.current?.abort();
@@ -360,6 +378,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     setSelfAvatarSnapshot(null); setMaintenanceChoice(null); setInviteesView(null);
     setCustomerTotal(0);
     setDetailId(null); setDetail(null); setSnapshot(null); setFundsMissing(false);
+    setLastTeam(null); setKnownInviter(null); setKnownInvites(null);
   }, [authEpoch]);
 
   useEffect(() => {
@@ -417,12 +436,13 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       .then((next) => {
         if (controller.signal.aborted) return;
         if (next.team) {
+          setLastTeam({ key: sessionKey, team: next.team });
+          setFreshNow(Date.now());
           if (next.team.mode !== "PUBLISHED" && teamOrder.teamSort) {
             teamList.reset();
             changeTeamOrder({});
             return;
           }
-          if (teamList.changing.current) setNotice("统计已更新");
           teamList.accept(next.team);
         }
         if (view === "customers" && next.customers.available) {
@@ -433,7 +453,11 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         setSnapshot(next);
         const real = next.customers.records.find(row => !row.robot);
         if (real && next.team?.mode !== "PUBLISHED") onInvitationProjection?.(real.invitationCounts !== undefined);
-        if (withFunds && next.customers.available && next.customers.records.length) setFundsMissing(next.customers.records.every(row => row.funds === undefined));
+        if (withFunds && next.customers.available && next.customers.records.length) {
+          setFundsMissing(next.customers.records.every(row => row.funds === undefined));
+          setKnownInviter(next.customers.records.some(row => row.inviter !== undefined));
+          setKnownInvites(next.team?.mode !== "LEGACY" || next.customers.records.some(row => row.invitationCounts !== undefined));
+        }
         if (!next.customers.available) setRowsError("当前筛选条件暂不可用，请调整服务规则后重试。");
       })
       // 旧后端不认「提现中」：422 SUPPORT_FILTER_INVALID（SupportWorkbenchService.java:60），和算不出（available=false）、0 人分开写（customersState）。
@@ -442,7 +466,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
         const failure = teamReadFailure(error);
         if (withFunds && failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
         if (withFunds && failure.code === "TEAM_SORT_INVALID" && teamOrder.teamSort) return changeTeamOrder({});
-        if (withFunds && teamForbidden(failure)) teamList.reset(true);
+        if (withFunds && teamForbidden(failure)) {
+          teamList.reset(true);
+          setLastTeam({ key: sessionKey, team: { mode: "NO_ACCESS" } });
+        }
         else if (withFunds) teamList.drawer.onClose();
         setCustomerTotal(0); setSnapshot(null); setRowsError(errorText(error)); setOverviewError(errorText(error));
         setRowsFilterRejected(error instanceof SupportClientError && (error.status === 422 || error.status === 200 && error.apiCode === 422) && error.backendMessage === "SUPPORT_FILTER_INVALID");
@@ -700,10 +727,62 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const listState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" /> : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={rowsError} onRetry={() => setRowsRefresh(n => n + 1)} /> : !listRecords.length ? <BlockState state="empty" title="当前筛选下没有客户。可切换筛选或等待主管分配。" /> : null;
 
   const invitationWriteBlock = invitationRetrying ? INVITATION_REREAD_BLOCK : undefined;
-  const showInviter = listRecords.some(row => row.inviter !== undefined);
   const team = snapshot?.team;
-  const canOpenInvitees = teamList.allowed && team?.mode !== "NO_ACCESS";
-  const showInviteCounts = team?.mode === "PUBLISHED" || listRecords.some(row => row.invitationCounts !== undefined);
+  const activeTeam = team ?? (lastTeam?.key === sessionKey ? lastTeam.team : undefined);
+  const canOpenInvitees = teamList.allowed && activeTeam?.mode !== "NO_ACCESS";
+  const isTeamLegacy = activeTeam?.mode === "LEGACY";
+  const isTeamNoStats = teamList.allowed && activeTeam?.mode === "NO_STATS";
+  const isTeamNoAccess = !teamList.allowed || activeTeam?.mode === "NO_ACCESS";
+  const isTeamPublished = teamList.allowed && activeTeam?.mode === "PUBLISHED";
+  // 首次加载与首次失败期间保持团队表头、已存选列和排序控件完整，读完若是无权限/无首份/旧端再收起。
+  const isTeamShell = teamList.allowed && (!activeTeam || activeTeam.mode === "PUBLISHED");
+  const teamFresh = activeTeam && teamList.allowed ? teamFreshness(activeTeam, freshNow) : null;
+  useEffect(() => {
+    if (!isTeamPublished) return;
+    const timer = window.setInterval(() => setFreshNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [isTeamPublished]);
+  const showInviter = listRecords.length > 0 ? listRecords.some(row => row.inviter !== undefined) : (knownInviter ?? true);
+  const showInviteCounts = isTeamLegacy
+    ? (listRecords.length > 0 ? listRecords.some(row => row.invitationCounts !== undefined) : (knownInvites ?? false))
+    : true;
+  const personalColumns = useTableColumns(PERSONAL_COLUMNS_ID, [
+    { key: "customer", label: "客户", locked: "第一列不能关" },
+    { key: "status", label: "状态", locked: "状态列不能关" },
+    ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人列不能关" }] : []),
+    ...(showInviteCounts ? [{ key: "team", label: isTeamLegacy ? "邀请人数" : "团队", locked: isTeamLegacy ? "邀请人数列不能关" : "团队列不能关" }] : []),
+    { key: "teamAmount", label: "团队订单额", extra: true, group: "团队" },
+    { key: "directTeam", label: "直接邀请付费人数和订单额", extra: true, group: "团队" },
+    { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
+    { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
+    { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
+    { key: "funds", label: "资金", locked: "资金列不能关" },
+    { key: "login", label: "上次登录", locked: "上次登录列不能关" },
+    { key: "action", label: "操作", locked: "操作列不能关" },
+  ]);
+  const teamAmountVisible = isTeamShell && personalColumns.isVisible("teamAmount");
+  const directTeamVisible = isTeamShell && personalColumns.isVisible("directTeam");
+  const indirectTeamVisible = isTeamShell && personalColumns.isVisible("indirectTeam");
+  const firstSevenTeamVisible = isTeamShell && personalColumns.isVisible("firstSevenTeam");
+  const selfPaymentVisible = isTeamShell && personalColumns.isVisible("selfPayment");
+  const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible) + Number(firstSevenTeamVisible) + Number(selfPaymentVisible);
+  const personalPickerColumns = {
+    ...personalColumns,
+    all: personalColumns.all.filter(col => !PERSONAL_EXTRA_TEAM_COLS.includes(col.key as (typeof PERSONAL_EXTRA_TEAM_COLS)[number]) || isTeamShell),
+  };
+  const personalColumnCount = 5 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount;
+  const activeTeamSort = teamOrder.teamSort ?? "DEFAULT";
+  const activeTeamDirection = teamOrder.teamDirection ?? "DESC";
+  const personalDirLabels: readonly [string, string] = activeTeamSort === "TEAM_AMOUNT_USDT" ? ["从高到低", "从低到高"] : ["从多到少", "从少到多"];
+  const teamColSortMark = isTeamShell && activeTeamSort !== "DEFAULT" && (
+    activeTeamSort === "TEAM_COUNT"
+    || activeTeamSort === "TEAM_PAID_COUNT"
+    || (activeTeamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
+    || (activeTeamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
+  ) ? <TeamSortMark sort={activeTeamSort} direction={activeTeamDirection} directionLabels={personalDirLabels} /> : undefined;
+  const teamHeaderSub = !isTeamShell ? undefined
+    : teamFresh?.text ?? (rowsLoading ? "统计截至 —" : "累计");
+  const teamHeaderSubTone = teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" as const : undefined;
   function openInvitees(row: SupportCustomer, relation: TeamRelation, trigger: HTMLButtonElement) {
     if (!canOpenInvitees || row.robot || relation === "ALL" && team?.mode !== "PUBLISHED") return;
     const counts = team?.mode === "PUBLISHED" ? teamInvitationCounts(row.teamStats) : row.invitationCounts;
@@ -719,15 +798,12 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const fundsHidden = withFunds && fundsMissing;
   const fundErrorRows = listRecords.filter(row => row.funds?.status === "ERROR").length;
   const clearFilters = () => { setFilter("TODO"); setKeyword(""); setKeywordDraft(""); setPage(1); };
-  // 我的客户的五种状态（ST-30、ST-33、ST-34）：加载、旧后端不认「提现中」、加载失败（「提现中」算不出时保留选择可重试）、空（本来没有和筛选后没有分开写）。
-  const customersState = rowsLoading ? <BlockState state="loading" title="正在加载客户列表…" />
-    : rowsFilterRejected && withdrawingFilter ? <BlockState state="empty" title="现在还不能按「提现中」筛选" detail="这里暂时看不到资金。可以清除筛选，或在「服务状态」里选「全部客户」。" onRetry={clearFilters} retryLabel="清除筛选" />
-    : rowsError ? <BlockState state="error" title="客户列表加载失败" detail={filterUnavailable && withdrawingFilter ? "提现中的客户暂时筛不出来。筛选条件已保留，可以稍后重试。" : rowsError} onRetry={() => setRowsRefresh(n => n + 1)} />
-    : listRecords.length ? null
-    : keyword ? <BlockState state="empty" title="没有符合条件的客户。" onRetry={clearFilters} retryLabel="清除筛选" />
-    : filter === "TODO" ? <BlockState state="empty" title="当前没有待办客户。" />
-    : filter === "ALL" ? <BlockState state="empty" title="暂无本人客户。主管分配后会显示在这里。" />
-    : <BlockState state="empty" title={withdrawingFilter ? "没有提现中的客户。" : "没有符合条件的客户。"} onRetry={clearFilters} retryLabel="清除筛选" />;
+  const hasCustomersBodyMessage = rowsLoading || (rowsFilterRejected && withdrawingFilter) || Boolean(rowsError) || listRecords.length === 0;
+  const personalEmptyTitle = keyword ? "没有符合条件的客户。"
+    : filter === "TODO" ? "当前没有待办客户。"
+    : filter === "ALL" ? "暂无本人客户。主管分配后会显示在这里。"
+    : withdrawingFilter ? "没有提现中的客户。" : "没有符合条件的客户。";
+  const personalEmptyCanClear = Boolean(keyword) || (filter !== "TODO" && filter !== "ALL");
   const drawerProfile = detailActorKey === sessionKey ? detail?.profile : undefined;
   const drawerInviter = inviterDetailView(drawerProfile?.identity.data?.inviter, true, reach);
   const drawerStats = drawerProfile?.statistics;
@@ -817,18 +893,243 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       {statSource && <M1StatisticDetails key={overview?.snapshotId} source={statSource} onClose={() => setMaintenanceChoice(null)} onInvalid={invalidateStatistic} />}
     </>}
     {view === "customers" && permission !== "agent" && identity}
-    {view === "customers" && <Panel title="我的客户" sub={`共 ${rows ? fmtNum(rows.total) : "—"} 位 · ${businessZone().label}`} actions={canBulk ? <Button onClick={() => setBulkOpen(true)}>圈选群发</Button> : undefined}>
+    {view === "customers" && <Panel
+      title="我的客户"
+      sub={<>
+        <span>共 {rows ? fmtNum(rows.total) : "—"} 位 · {businessZone().label}</span>
+        {(isTeamShell || isTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
+      </>}
+      explain={isTeamShell || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
+      actions={<>
+        {isTeamShell && (
+          <>
+            <TeamSortControls
+              sort={activeTeamSort}
+              direction={activeTeamDirection}
+              disabled={rowsLoading}
+              label="我的客户排序"
+              directionLabels={personalDirLabels}
+              onSortChange={next => changeTeamOrder(next === "DEFAULT" ? {} : { teamSort: next, teamDirection: teamOrder.teamSort ? (teamOrder.teamDirection ?? "DESC") : "DESC" })}
+              onDirectionToggle={() => {
+                if (activeTeamSort !== "DEFAULT") changeTeamOrder({ teamSort: activeTeamSort, teamDirection: activeTeamDirection === "DESC" ? "ASC" : "DESC" });
+              }}
+            />
+            <ColumnPicker
+              columns={personalPickerColumns}
+              title="显示更多列"
+              sub="按账号记住你的选择。"
+              groupHints={{ 团队: "只显示，不能点" }}
+              showLockedAsNote
+              disabled={rowsLoading}
+            />
+          </>
+        )}
+        {canBulk && <Button onClick={() => setBulkOpen(true)}>圈选群发</Button>}
+      </>}
+    >
       <FilterBar onSubmit={() => { setPage(1); setKeyword(keywordDraft.trim()); }} onClear={clearFilters} canClear={filter !== "TODO" || Boolean(keyword)} action={<Button type="submit">查询</Button>}>
         <FilterField label="客户" grow><Input aria-label="查询客户名称或用户编码" value={keywordDraft} onChange={e => setKeywordDraft(e.target.value)} placeholder="客户名称或用户编码" /></FilterField>
         <FilterField label="服务状态"><Select aria-label="筛选客户" value={filter} options={[{ value: "ALL", label: filterLabel("ALL") }]} groups={filterGroups(fundsHidden)} onChange={value => { setFilter(value as SupportCustomerFilter); setPage(1); }} /></FilterField>
       </FilterBar>
-      {!customersState && fundsHidden && <Notice tone="neutral">这里暂时看不到资金，资金列先显示「—」，也不能按「提现中」筛选。</Notice>}
-      {!customersState && fundErrorRows > 0 && <Notice tone="warn" action={<Button size="sm" onClick={() => setRowsRefresh(n => n + 1)}>重试</Button>}>{fundErrorRows} 位客户的资金没有加载出来，其他资金照常显示。</Notice>}
-      {customersState ?? <Table label="我的客户" className="m1-personal-table" data-inviter={showInviter ? "" : undefined} data-invites={showInviteCounts ? "" : undefined}><colgroup><col className="m1-col-customer" /><col className="m1-col-status" />{showInviter && <col className="m1-col-inviter" />}{showInviteCounts && <col className="m1-col-invites" />}<col className="m1-col-funds" /><col className="m1-col-login" /><col className="m1-col-op" /></colgroup><thead><Tr><Th>客户</Th><Th>状态</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。" /></Th>}{showInviteCounts && <Th align="right" className="m1-th-invites">邀请人数<Explain label="邀请人数的说明" content={invitationCountsHeaderExplain(canOpenInvitees)} /></Th>}<Th align="right">资金（USDT）<Explain label="资金列的说明" rows={[{ k: "第一行", v: "可用余额" }, { k: "提现中标签", v: "钱已从余额扣出，还没到账也没退回" }, { k: "第二行", v: "累计充值、累计提现的笔数和金额，提现只算已到账" }, { k: "点这一格", v: "打开这位客户的资金明细" }]} /></Th><Th>上次登录</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{listRecords.map(row => {
-        const inviteCounts = row.robot ? undefined : team?.mode === "PUBLISHED" ? teamInvitationCounts(row.teamStats) : row.invitationCounts;
-        return <Tr key={row.customerId} data-customer-row={row.customerId} selected={row.customerId === detailId || inviteesView?.subject.targetId === row.customerId} onOpen={() => openCustomer(row.customerId, "profile")}><Td><div className="m1-customer-name"><SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} /><div><RobotNamed robot={row.robot === true}><CustomerNameButton name={customerName(row)} onOpen={() => openCustomer(row.customerId, "profile")} /></RobotNamed><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span></div></div></Td><Td><span className="m1-status-cell"><span className="m1-tags"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag></span>{(row.waitingReply || row.maintenanceEnabled && row.firstContact) && <span className="m1-tags">{row.waitingReply && <StatusTag tone="warn" icon={MessageSquare}>待回复</StatusTag>}{row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral" icon={UserRoundPlus}>首次待联系</StatusTag>}</span>}</span></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}{showInviteCounts && <Td align="right"><InvitationCountsCell view={invitationCountsView(inviteCounts)} subjectName={customerName(row)} triggerKey={row.customerId} onOpen={canOpenInvitees ? (relation, trigger) => openInvitees(row, relation, trigger) : undefined} /></Td>}<Td align="right"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => openCustomer(row.customerId, "funds")} /></Td><Td><span className="m1-nowrap"><ListTime value={row.lastEffectiveAt} /></span></Td><Td sticky="end"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td></Tr>;
-      })}</tbody></Table>}
-      {customerTotal > 0 && <Pager label="我的客户" total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
+      {isTeamPublished && teamList.updated && !rowsLoading && (
+        <Notice tone="ok" action={<Button size="sm" onClick={teamList.dismissUpdated}>知道了</Button>}>
+          <b>统计已更新到 {teamList.updated}。</b>按原来的筛选和排序回到第 1 页重读，没有把两份统计拼在一张表里。
+        </Notice>
+      )}
+      {teamFresh?.state === "delayed" && (
+        <Notice tone="warn" action={<Button size="sm" loading={rowsLoading} onClick={() => setRowsRefresh(n => n + 1)}>刷新</Button>}>
+          <b>{teamFresh.text}。</b>团队人数、付费人数和订单额停在这一刻，刷新只重读，不会触发重算。
+        </Notice>
+      )}
+      {teamFresh?.state === "failed" && (
+        <Notice tone="warn" action={<Button size="sm" loading={rowsLoading} onClick={() => setRowsRefresh(n => n + 1)}>刷新</Button>}>
+          <b>{teamFresh.text}。</b>最近一次团队统计没有算完，下一份算好后刷新就能看到。
+        </Notice>
+      )}
+      {teamFresh?.state === "unavailable" && (
+        <Notice tone="warn" action={<Button size="sm" loading={rowsLoading} onClick={() => setRowsRefresh(n => n + 1)}>重读</Button>}>
+          <b>团队统计暂不可用。</b>首份团队统计还没算出来，现在只显示直接、间接人数，可点开名单；付费人数、订单额和团队排序等统计出来后才有。
+        </Notice>
+      )}
+      {!hasCustomersBodyMessage && fundsHidden && <Notice tone="neutral">这里暂时看不到资金，资金列先显示「—」，也不能按「提现中」筛选。</Notice>}
+      {!hasCustomersBodyMessage && fundErrorRows > 0 && <Notice tone="warn" action={<Button size="sm" onClick={() => setRowsRefresh(n => n + 1)}>重试</Button>}>{fundErrorRows} 位客户的资金没有加载出来，其他资金照常显示。</Notice>}
+      <Table
+        label="我的客户"
+        aria-busy={rowsLoading}
+        className="m1-personal-table"
+        data-team-v2={!isTeamLegacy ? "" : undefined}
+        data-extra-cols={teamExtraCount > 0 ? String(teamExtraCount) : undefined}
+        data-inviter={showInviter ? "" : undefined}
+        data-invites={showInviteCounts ? "" : undefined}
+      >
+        <thead>
+          <Tr>
+            <Th sticky="start" className="m1-col-customer">客户</Th>
+            <Th className="m1-col-status">状态</Th>
+            {showInviter && (
+              <Th className="m1-col-inviter" title="当前直接邀请人；被改过邀请人时显示的是新的上级。">
+                <TeamTh main="邀请人" sub="当前直接邀请人" />
+              </Th>
+            )}
+            {showInviteCounts && (
+              isTeamLegacy ? (
+                <Th align="right" className="m1-th-invites">
+                  邀请人数<Explain label="邀请人数的说明" content={invitationCountsHeaderExplain(canOpenInvitees)} />
+                </Th>
+              ) : isTeamNoStats ? (
+                <Th className="m1-col-team" title={invitationCountsHeaderExplain(canOpenInvitees)}>
+                  <TeamTh main="团队" sub="团队统计暂不可用" subTone="warn" />
+                </Th>
+              ) : isTeamNoAccess ? (
+                <Th className="m1-col-team" title={invitationCountsHeaderExplain(false)}>
+                  <TeamTh main="团队" sub="直接、间接人数" />
+                </Th>
+              ) : (
+                <Th
+                  className="m1-col-team"
+                  title="按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；带下划线的人数可点开名单，其余团队数和金额只显示。"
+                >
+                  <TeamTh main="团队" sortMark={teamColSortMark} sub={teamHeaderSub} subTone={teamHeaderSubTone} />
+                </Th>
+              )
+            )}
+            {teamAmountVisible && (
+              <Th align="right" className="m1-col-team-num" title="团队累计有效付款订单额（USDT），按当前邀请关系统计，只显示，不能点。">
+                <TeamTh
+                  align="right"
+                  main="团队订单额"
+                  sortMark={activeTeamSort === "TEAM_AMOUNT_USDT" ? <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={activeTeamDirection} directionLabels={["从高到低", "从低到高"]} compact /> : undefined}
+                  sub="累计 · USDT"
+                />
+              </Th>
+            )}
+            {directTeamVisible && (
+              <Th align="right" className="m1-col-team-num" title="直接邀请（第 1 层）付费人数和累计订单额（USDT），只显示，不能点。">
+                <TeamTh
+                  align="right"
+                  main="直接邀请"
+                  sortMark={activeTeamSort === "DIRECT_PAID_COUNT" ? <TeamSortMark sort="DIRECT_PAID_COUNT" direction={activeTeamDirection} compact /> : undefined}
+                  sub="付费人数 · 订单额 USDT"
+                />
+              </Th>
+            )}
+            {indirectTeamVisible && (
+              <Th align="right" className="m1-col-team-num" title="间接邀请（第 2 层及以下）付费人数和累计订单额（USDT），只显示，不能点。">
+                <TeamTh align="right" main="间接邀请" sub="付费人数 · 订单额 USDT" />
+              </Th>
+            )}
+            {firstSevenTeamVisible && (
+              <Th align="right" className="m1-col-team-num" title="第 1–7 层总人数和累计订单额（USDT），只显示，不能点。第 7 层以下超出 1–7 层统计范围；团队等级、七层奖励和对碰各按原规则计算，这里的人数和金额只用于观察。">
+                <TeamTh align="right" main="第 1–7 层" sub="人数 · 订单额 USDT" />
+              </Th>
+            )}
+            {selfPaymentVisible && (
+              <Th align="right" className="m1-col-team-num" title="这位客户本人的累计有效付款订单额（USDT）和单数，只显示，不能点。">
+                <TeamTh align="right" main="本人付费" sub="累计 · USDT" />
+              </Th>
+            )}
+            <Th align="right" className="m1-col-funds">
+              <TeamTh
+                align="right"
+                main={<span className="m1-th-title">资金<Explain label="资金列的说明" rows={[{ k: "第一行", v: "可用余额" }, { k: "提现中标签", v: "钱已从余额扣出，还没到账也没退回" }, { k: "第二行", v: "累计充值、累计提现的笔数和金额，提现只算已到账" }, { k: "点这一格", v: "打开这位客户的资金明细" }]} /></span>}
+                sub="USDT"
+              />
+            </Th>
+            <Th className="m1-col-login">上次登录</Th>
+            <Th sticky="end" className="m1-col-op">操作</Th>
+          </Tr>
+        </thead>
+        <tbody>
+          {rowsLoading ? (
+            <>
+              <TableLoading columns={personalColumnCount} rows={Math.min(pageSize, 6)} />
+              <tr className="m1-load-tr">
+                <td colSpan={personalColumnCount}>
+                  <div className="m1-load-line" role="status">
+                    <RefreshCw size={14} className="m1-spin" aria-hidden />
+                    <span>正在加载客户列表…</span>
+                  </div>
+                </td>
+              </tr>
+            </>
+          ) : rowsFilterRejected && withdrawingFilter ? (
+            <TableMessage columns={personalColumnCount} role="status">
+              <BlockState state="empty" title="现在还不能按「提现中」筛选" detail="这里暂时看不到资金。可以清除筛选，或在「服务状态」里选「全部客户」。" onRetry={clearFilters} retryLabel="清除筛选" />
+            </TableMessage>
+          ) : rowsError ? (
+            <TableMessage columns={personalColumnCount} role="alert">
+              <BlockState state="error" title="客户列表加载失败" detail={filterUnavailable && withdrawingFilter ? "提现中的客户暂时筛不出来。筛选条件已保留，可以稍后重试。" : rowsError} onRetry={() => setRowsRefresh(n => n + 1)} />
+            </TableMessage>
+          ) : listRecords.length === 0 ? (
+            <TableMessage columns={personalColumnCount} role="status">
+              <BlockState state="empty" title={personalEmptyTitle} onRetry={personalEmptyCanClear ? clearFilters : undefined} retryLabel={personalEmptyCanClear ? "清除筛选" : undefined} />
+            </TableMessage>
+          ) : listRecords.map(row => {
+            const inviteCounts = row.robot ? undefined : team?.mode === "PUBLISHED" ? teamInvitationCounts(row.teamStats) : row.invitationCounts;
+            return (
+              <Tr key={row.customerId} data-customer-row={row.customerId} selected={row.customerId === detailId || inviteesView?.subject.targetId === row.customerId} onOpen={() => openCustomer(row.customerId, "profile")}>
+                <Td sticky="start" className="m1-col-customer">
+                  <div className="m1-customer-name">
+                    <SupportAvatar name={customerName(row)} path={row.customerAvatarRef ?? undefined} />
+                    <div>
+                      <RobotNamed robot={row.robot === true}><CustomerNameButton name={customerName(row)} onOpen={() => openCustomer(row.customerId, "profile")} /></RobotNamed>
+                      <span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span></span>
+                    </div>
+                  </div>
+                </Td>
+                <Td className="m1-col-status">
+                  <span className="m1-status-cell">
+                    <span className="m1-tags"><StatusTag tone={accountTone(row)}>{labelForAccount(row.accountState)}</StatusTag><StatusTag tone={maintenanceTone(row)}>{labelForMaintenance(row)}</StatusTag></span>
+                    {(row.waitingReply || row.maintenanceEnabled && row.firstContact) && (
+                      <span className="m1-tags">
+                        {row.waitingReply && <StatusTag tone="warn" icon={MessageSquare}>待回复</StatusTag>}
+                        {row.maintenanceEnabled && row.firstContact && <StatusTag tone="neutral" icon={UserRoundPlus}>首次待联系</StatusTag>}
+                      </span>
+                    )}
+                  </span>
+                </Td>
+                {showInviter && <Td className="m1-col-inviter"><InviterCell view={inviterView(row.inviter)} /></Td>}
+                {showInviteCounts && (
+                  isTeamLegacy ? (
+                    <Td align="right">
+                      <InvitationCountsCell view={invitationCountsView(inviteCounts)} subjectName={customerName(row)} triggerKey={row.customerId} onOpen={canOpenInvitees ? (relation, trigger) => openInvitees(row, relation, trigger) : undefined} />
+                    </Td>
+                  ) : isTeamPublished ? (
+                    <Td className="m1-col-team">
+                      <TeamListCell
+                        row={row}
+                        canReadList={canOpenInvitees}
+                        subjectName={customerName(row)}
+                        triggerKey={row.customerId}
+                        activeSort={activeTeamSort}
+                        onOpen={canOpenInvitees ? (relation, trigger) => openInvitees(row, relation, trigger) : undefined}
+                      />
+                    </Td>
+                  ) : (
+                    <Td className="m1-col-team">
+                      <TeamNoStatsCell
+                        view={invitationCountsView(row.invitationCounts)}
+                        subjectName={customerName(row)}
+                        triggerKey={row.customerId}
+                        onOpen={isTeamNoStats && canOpenInvitees ? (relation, trigger) => openInvitees(row, relation, trigger) : undefined}
+                      />
+                    </Td>
+                  )
+                )}
+                {teamAmountVisible && <Td align="right" className="m1-col-team-num"><TeamAmountListCell row={row} lead={activeTeamSort === "TEAM_AMOUNT_USDT"} /></Td>}
+                {directTeamVisible && <Td align="right" className="m1-col-team-num"><TeamPaidGroupListCell row={row} group="direct" leadPaid={activeTeamSort === "DIRECT_PAID_COUNT"} /></Td>}
+                {indirectTeamVisible && <Td align="right" className="m1-col-team-num"><TeamPaidGroupListCell row={row} group="indirect" /></Td>}
+                {firstSevenTeamVisible && <Td align="right" className="m1-col-team-num"><TeamFirstSevenListCell row={row} /></Td>}
+                {selfPaymentVisible && <Td align="right" className="m1-col-team-num"><TeamSelfPaymentListCell row={row} /></Td>}
+                <Td align="right" className="m1-col-funds"><FundCell funds={row.funds} name={customerName(row)} onOpen={() => openCustomer(row.customerId, "funds")} /></Td>
+                <Td className="m1-col-login"><span className="m1-nowrap"><ListTime value={row.lastEffectiveAt} /></span></Td>
+                <Td sticky="end" className="m1-col-op"><Button size="sm" onClick={() => openChat(row.customerId, !row.waitingReply && row.maintenanceEnabled && row.maintenanceStatus === "DUE")}>{actionFor(row)}</Button></Td>
+              </Tr>
+            );
+          })}
+        </tbody>
+      </Table>
+      {customerTotal > 0 && <Pager label="我的客户" hideTotal total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
     <InviteesDrawer

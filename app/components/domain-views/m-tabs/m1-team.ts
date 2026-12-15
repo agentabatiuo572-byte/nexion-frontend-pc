@@ -117,6 +117,8 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
       if (changing.current) {
         const at = team.teamAsOf.slice(0, 16);
         setUpdated(businessStamp(Date.now()).slice(0, 10) === at.slice(0, 10) ? at.slice(11) : at);
+      } else {
+        setUpdated(undefined);
       }
       if (resume) {
         setInviteesView({ relation: resume.trigger, resume,
@@ -131,11 +133,13 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
 
   const drawer = {
     initialViewState: inviteesView?.resume?.view,
+    initialFocus: inviteesView?.resume?.focus,
     onViewStateChange: (state: TeamMembersViewState) => { view.current = state; },
     teamUpdatedNotice: inviteesView?.resume && updated ? { asOfText: updated, onDismiss: () => setUpdated(undefined) } : null,
     onClose: close,
   };
-  return { allowed, version, known, returnedQuery, changing, inviteesView, setInviteesView, drawer, remember, reset, restart, accept };
+  const dismissUpdated = () => setUpdated(undefined);
+  return { allowed, version, known, returnedQuery, changing, updated, dismissUpdated, inviteesView, setInviteesView, drawer, remember, reset, restart, accept };
 }
 
 export type TeamFailure = ReturnType<typeof teamReadFailure>;

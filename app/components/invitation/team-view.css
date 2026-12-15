@@ -16,6 +16,7 @@
 .tm-th-sub { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-regular); color: var(--rd-ink-3); }
 .tm-th-sub[data-tone="warn"] { color: var(--rd-warn); }
 .tm-sort-mark { display: inline-flex; align-items: center; gap: 2px; height: 18px; padding: 0 6px 0 4px; border-radius: var(--rd-radius-tag); background: var(--rd-surface-subtle); color: var(--rd-ink); font-size: var(--rd-text-axis); font-weight: var(--rd-weight-semibold); }
+.tm-sort-mark[data-compact] { padding: 0 4px; }
 
 /* 团队格与数字 */
 .tm-cell-wrap { display: inline-flex; flex-direction: column; max-width: 100%; }
