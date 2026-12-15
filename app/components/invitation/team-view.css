@@ -76,8 +76,9 @@
 .c1-team-notice b { font-weight: var(--rd-weight-semibold); color: inherit; }
 
 /* ── 邀请名单抽屉（二期） ── */
-.tm-drawer-body { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
-.tm-drawer-body > .rd-notice { align-items: center; }
+.tm-drawer-body,
+.tm-drawer-content { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
+.tm-drawer-content > .rd-notice { align-items: center; }
 .tm-drawer-body .rd-notice b { font-weight: var(--rd-weight-semibold); color: inherit; }
 
 /* 根汇总条：第 2 层浅色色阶舱（border: 0，内部竖线分隔，与原型 .sum 一致） */
@@ -162,3 +163,77 @@
 @media (max-width: 960px) {
   .tm-sum-asof { margin-left: 0; align-items: flex-start; text-align: left; }
 }
+
+/* ── 用户详情内嵌团队名单（整页单层滚动 + 自适应吸顶表头 + 高度保持） ── */
+.tm-embed { margin-top: var(--rd-space-3); display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.tm-embed .tm-row-a { scroll-margin-top: var(--rd-space-3); }
+.tm-embed .tm-row-a:focus { outline: none; }
+.tm-embed .tm-row-a:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: var(--rd-radius-control); }
+.tm-embed-title { margin: 0 6px 0 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 700; color: var(--rd-ink); white-space: nowrap; }
+.tm-fbar-embed .tm-fbar-sort { margin-left: auto; display: inline-flex; align-items: center; }
+.tm-readat-note { display: flex; align-items: center; gap: 6px; margin: -2px 2px 0; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+
+/* 加载中保持原高度；0 人与读取失败最少半屏（动态跟随视口，不写死 450px） */
+.tm-embed-stage { min-width: 0; }
+.tm-embed-stage.is-state { display: grid; place-items: center; min-height: 50vh; }
+
+/* 内嵌表不截断于局部滚动，默认无横滚时释放 .rd-table-scroll 的 overflow-x 让原生 thead 吸顶于 <main> 顶部 */
+.tm-embed-table { position: relative; min-width: 0; margin-left: 0; }
+.tm-embed-table[data-no-hscroll] > .rd-table-scroll { overflow-x: visible; background: none; }
+.tm-embed-table[data-no-hscroll] .rd-table.tm-embed-list thead th {
+  position: sticky;
+  top: calc(-1 * var(--admin-gutter, 0px));
+  z-index: 4;
+  background: var(--rd-panel);
+  border-bottom: 1px solid var(--rd-border);
+  box-shadow: 0 1px 0 var(--rd-border);
+}
+.tm-embed-table[data-no-hscroll] .rd-table.tm-embed-list thead th[data-sticky="start"] { z-index: 5; }
+
+/* 需要横向滚动时：保留 .rd-table-scroll 与首列固定，并在外层挂一份与列宽、scrollLeft 同步的镜像吸顶表头（读屏隐藏） */
+.tm-sticky-mirror {
+  position: sticky;
+  top: calc(-1 * var(--admin-gutter, 0px));
+  z-index: 6;
+  height: 0;
+  overflow: visible;
+  pointer-events: none;
+}
+.tm-sticky-mirror-scroll {
+  overflow: hidden;
+  background: var(--rd-panel);
+  border-bottom: 1px solid var(--rd-border);
+  box-shadow: var(--rd-shadow-card);
+  opacity: 0;
+  visibility: hidden;
+}
+.tm-sticky-mirror[data-stuck] .tm-sticky-mirror-scroll { opacity: 1; visibility: visible; }
+.tm-sticky-mirror-table { table-layout: fixed; }
+.tm-sticky-mirror-table thead th { background: var(--rd-panel); }
+.tm-sticky-mirror-scroll[data-more-start] .tm-sticky-mirror-table th[data-sticky="start"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: -10px;
+  width: 10px;
+  background: linear-gradient(to right, var(--rd-table-edge), transparent);
+  pointer-events: none;
+}
+
+/* 守住 .tbl-gap 零内边距，防止用户详情 .ud-tp 对右对齐列后一格附加 padding-left 干扰 useEvenGaps；右对齐列后紧跟的左对齐数据列保底留 16px 左距 */
+.rd-table.tm-embed-list :is(th, td).tbl-gap { padding: 0; }
+.rd-table.tm-embed-list :is(th, td)[data-align="right"] + .tbl-gap + :is(th, td):not([data-align="right"]) { padding-left: 16px; }
+.rd-table.tm-embed-list thead th { border-bottom: 1px solid var(--rd-border); }
+.rd-table.tm-embed-list tbody tr:first-child td { border-top: 0; }
+
+/* 内嵌表骨架行：与真实成员两行行高一致，加载中列表高度不跳变 */
+.tm-sk-row > td { height: 57px; }
+.tm-sk-cell { display: inline-flex; flex-direction: column; gap: 7px; }
+.tm-sk-cell[data-align="right"] { align-items: flex-end; }
+.tm-sk { display: block; height: 10px; border-radius: 5px; background: var(--rd-surface-hover); animation: rd-pulse 1.4s ease-in-out infinite; }
+.tm-sk.is-sub { height: 8px; }
+
+/* 内嵌分页条：紧贴名单下方 */
+.tm-embed-pager { border-top: 1px solid var(--rd-border); padding-top: var(--rd-space-1); }
+.tm-embed-pager > .rd-pager { padding: var(--rd-space-2) 2px 2px; }

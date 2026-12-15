@@ -34,6 +34,7 @@ import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { inviteesDenial } from "@/lib/admin/invitees-client";
 import { createTeamVisit } from "./detail-team-visit";
 import { useDetailTeam } from "./use-detail-team";
+import { DetailTeamSection } from "./detail-team-section";
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
 import { OperationConfirmModal, type OperatorBriefKind } from "@/app/components/domain-views/design-kit";
 import { CustomerPhone } from "@/app/components/domain-views/customer-cell";
@@ -2270,18 +2271,38 @@ export default function UserDetailPage() {
         detail.devices && `在线 ${numberLabel(detail.devices.onlineCount)} / 活跃 ${numberLabel(detail.devices.activeCount)}`,
         detail.earnings && `收益合计 ${amountText(detail.earnings.totalUsdt)}`,
       ]);
-  // 仅旧版摘要用一期人数和等级金额。新版的一个金额位与推荐块共用全层统计。
+  // 仅旧版摘要用一期人数和等级金额。新版的一个金额位与推荐块共用全层统计；NO_STATS 仅确认人数可读时加「人数照常」（probe §6）。
   const countsHead = counts.kind === "anomaly" ? "人数暂不显示" : counts.kind === "partial" ? "人数没有读全" : counts.kind === "failed" ? "人数加载失败" : null;
   const countsPhrase = (key: "total" | "direct") => `${COUNT_LABELS[key]} ${counts.kind === "ready" ? `${counts[key]} 人` : "—"}`;
   const teamAmount = team.stats?.total.amountUsdt.value;
+  const teamSummaryReason = team.mode === "NO_STATS"
+    ? (team.counts?.status === "AVAILABLE" ? "团队统计暂不可用，人数照常" : "团队统计暂不可用")
+    : team.mode === "RELATION_ERROR"
+      ? "邀请关系数据异常"
+      : team.mode === "UPDATING"
+        ? "正在更新统计…"
+        : team.reason;
   const teamText = !legacyTeam ? joined([
     team.stats && `全部团队成员 ${numberLabel(team.stats.total.count.value)} 人`,
-    `团队订单额 ${teamAmount == null ? "—" : formatUniformAmount(teamAmount, 2).text + " USDT"}`,
-    team.reason,
+    `团队订单额 ${teamAmount == null ? "—" : `${formatUniformAmount(teamAmount, 2).text} USDT`}`,
+    teamSummaryReason,
+    team.mode === "READY" && failedSection(detail.engagement, detail.vrank) && "部分区块加载失败",
   ]) : referralSourceFailed ? "推荐团队加载失败" : teamFailed ? "有区块加载失败" : joined([
     detail.referral && (countsHead ?? joined([countsPhrase("total"), countsPhrase("direct")])),
     !detail.referral && detail.vrank && `团队订单额 ${amountText(detail.vrank.teamVolumeUsd)}`,
   ]);
+  const teamSumTitle = !legacyTeam && teamAmount != null
+    ? joined([
+        team.stats && `全部团队成员 ${numberLabel(team.stats.total.count.value)} 人`,
+        `团队订单额 ${formatUniformAmount(teamAmount, 2).full} USDT`,
+        teamSummaryReason,
+      ])
+    : (teamText || undefined);
+  const teamTabAlert = countsAlert || (!legacyTeam && (
+    team.mode === "NO_STATS"
+    || team.members.fresh?.state === "delayed"
+    || team.members.fresh?.state === "failed"
+  ));
   const recordsText = recordsFailed
     ? "有区块加载失败"
     : recordsAlert
@@ -2362,7 +2383,7 @@ export default function UserDetailPage() {
     ...(securityPresent ? [{ id: "security" as const, label: "安全", desc: "登录、支付安全和支付方式", sum: securityText || "登录、支付安全和支付方式", sumTitle: securitySumTitle, icon: ShieldCheck, tone: "users" as const, failed: securityFailed, alert: securityAlert, retryOnline: onlineCountFailed }] : []),
     ...(fundsPresent ? [{ id: "funds" as const, label: "资金", desc: "充值、提现、兑换和账户状态", sum: fundsText || "充值、提现、兑换和账户状态", icon: Wallet, tone: "money" as const, failed: fundsFailed, alert: fundsAlert }] : []),
     ...(devicesPresent ? [{ id: "devices" as const, label: "设备与收益", desc: "设备、回收和置换、收益", sum: devicesText || "设备、回收和置换、收益", icon: Cpu, tone: "devices" as const, failed: devicesFailed, alert: devicesAlert }] : []),
-    ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamText || "推荐团队和互动参与", icon: Network, tone: "users" as const, failed: teamFailed && !referralRetrying, alert: countsAlert }] : []),
+    ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamText || "推荐团队和互动参与", sumTitle: teamSumTitle, icon: Network, tone: "users" as const, failed: teamFailed && !referralRetrying, alert: teamTabAlert }] : []),
     ...(recordsPresent ? [{ id: "records" as const, label: "记录", desc: "通知、订单和后台操作", sum: recordsText || "通知、订单和后台操作", icon: FileClock, tone: "system" as const, failed: recordsFailed, alert: recordsAlert }] : []),
   ];
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
@@ -2850,26 +2871,37 @@ export default function UserDetailPage() {
           {teamPresent && (
             <div className="ud-tp" role="tabpanel" id="ud-tp-team" aria-labelledby="ud-tab-team" hidden={activeTab !== "team"}>
               <div className="ud-tp-grid">
-                <Block span2 id="hub-referral" title="推荐团队" section={legacyTeam || referralSourceFailed ? detail.referral : detail.referral && {}}
-                  sub={legacyTeam ? "成员最多 20 位" : team.reason}
-                  issue={counts.kind === "failed" ? countsHead ?? undefined : undefined}
-                  reloading={referralRetrying} live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
-                  sectionRetry={{ detail: referralError ?? (legacyTeam ? displayAdminReadError(undefined) : ADMIN_ERROR_MESSAGES.INVITATION_RESPONSE_INVALID), ...referralRetry }}
-                  note={legacyTeam ? "下面最多列 20 位成员，是注册时记下的样本，不是完整名单；上面的人数另算，对不上是正常的。" : undefined}>
-                  {referralError && !referralSourceFailed && !referralRetrying && <p className="rd-toolbar-note" data-tone="warn">以下是 {readAt !== null && businessStamp(readAt)}（{businessZone().label}）的数据，刷新失败</p>}
-                  <Values rows={team.counts ? [
-                    [COUNT_LABELS.direct, team.counts.direct == null ? "—" : `${fmtNum(team.counts.direct)} 人`],
-                    ["间接邀请", team.counts.indirect == null ? "—" : `${fmtNum(team.counts.indirect)} 人`],
-                  ] : [
-                    [COUNT_LABELS.direct, countText(counts, "direct")],
-                    [<>{COUNT_LABELS.within}<CountsExplain /></>, countText(counts, "within")],
-                    [COUNT_LABELS.beyond, countText(counts, "beyond")],
-                    [COUNT_LABELS.total, countText(counts, "total")],
-                    ["团队订单额", <SplitAmount key="teamvol" value={detail.referral?.teamVolumeUsd} unit="USDT" size="18" />],
-                  ]} />
-                  {counts.kind === "failed" ? <CountsFacts view={counts} /> : <CountsNotice view={counts} />}
-                  {legacyTeam && <RecordTable label="推荐团队" rows={members} columns={MEMBER_COLUMNS} {...recordProps("member")} />}
-                </Block>
+                {legacyTeam ? (
+                  <Block span2 id="hub-referral" title="推荐团队" section={detail.referral}
+                    sub="成员最多 20 位"
+                    issue={counts.kind === "failed" ? countsHead ?? undefined : undefined}
+                    reloading={referralRetrying} live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
+                    sectionRetry={{ detail: referralError ?? displayAdminReadError(undefined), ...referralRetry }}
+                    note="下面最多列 20 位成员，是注册时记下的样本，不是完整名单；上面的人数另算，对不上是正常的。">
+                    {referralError && !referralSourceFailed && !referralRetrying && <p className="rd-toolbar-note" data-tone="warn">以下是 {readAt !== null && businessStamp(readAt)}（{businessZone().label}）的数据，刷新失败</p>}
+                    <Values rows={[
+                      [COUNT_LABELS.direct, countText(counts, "direct")],
+                      [<>{COUNT_LABELS.within}<CountsExplain /></>, countText(counts, "within")],
+                      [COUNT_LABELS.beyond, countText(counts, "beyond")],
+                      [COUNT_LABELS.total, countText(counts, "total")],
+                      ["团队订单额", <SplitAmount key="teamvol" value={detail.referral?.teamVolumeUsd} unit="USDT" size="18" />],
+                    ]} />
+                    {counts.kind === "failed" ? <CountsFacts view={counts} /> : <CountsNotice view={counts} />}
+                    <RecordTable label="推荐团队" rows={members} columns={MEMBER_COLUMNS} {...recordProps("member")} />
+                  </Block>
+                ) : detail.detailTeam && (
+                  <DetailTeamSection
+                    projection={detail.detailTeam}
+                    team={team}
+                    counts={counts}
+                    supportScope={supportScope}
+                    active={activeTab === "team"}
+                    readAt={readAt}
+                    referralError={referralError}
+                    referralRetry={referralRetry}
+                    live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
+                  />
+                )}
                 <Block span2={Boolean(detail.referral && !sectionFailed(detail.vrank))} id="hub-engagement" title="互动与参与" section={detail.engagement ? { sourceStatus: asText(detail.engagement.sourceStatus, "READY") } : undefined}>
                   <RecordTable label="互动与参与" rows={engagement} columns={ENGAGEMENT_COLUMNS} {...recordProps("engagement")} />
                 </Block>
