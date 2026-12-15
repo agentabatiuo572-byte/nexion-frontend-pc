@@ -544,6 +544,10 @@ a.ta-cn.is-link:focus-visible,
   align-items: center;
 }
 
+.ta-notices > .rd-notice:is([data-tone="neutral"], [data-tone="progress"])::before {
+  display: none;
+}
+
 .ta-notices > .rd-notice > .rd-notice-icon {
   margin-top: 0;
 }

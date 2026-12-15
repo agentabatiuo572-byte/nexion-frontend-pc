@@ -211,7 +211,7 @@ function LineageStrip({
             <Info size={16} strokeWidth={1.9} />
           </span>
           <div>
-            <b>上级链路：团队统计暂不可用</b>
+            <b>团队统计暂不可用</b>
           </div>
         </div>
       </div>
@@ -229,7 +229,7 @@ function LineageStrip({
             <Clock3 size={16} strokeWidth={1.9} />
           </span>
           <div>
-            <b>上级链路：待统计，下一份统计后出现</b>
+            <b>待统计，下一份统计后出现</b>
           </div>
         </div>
       </div>
@@ -398,9 +398,14 @@ export function TeamAnalysisIdentityCard({
   const selfCode = user?.userNo ?? userNo;
 
   const analysisStillNormal = analysis.state === "ready" || analysis.state === "refreshing" || analysis.state === "stale" || analysis.state === "loading";
+  const identityErr = identity.error
+    ?.trim()
+    .replace(/[。.;；，,]*请重试[。.;；]*$/, "")
+    .replace(/[。.;；]+$/, "")
+    .trim();
 
   return (
-    <section className="rd-panel ta-idp" aria-label="被看的用户" data-identity={identity.state}>
+    <section className="rd-panel ta-idp" aria-label={scope === "support" ? "被看的客户" : "被看的用户"} data-identity={identity.state}>
       {identity.state === "loading" && !user ? (
         <div className="ta-idrow" aria-busy="true">
           <span className="ta-sk is-av" />
@@ -448,11 +453,14 @@ export function TeamAnalysisIdentityCard({
             <User size={18} strokeWidth={1.9} />
           </span>
           {selfCode && <span className="ta-id-fail-code">{selfCode}</span>}
-          <StatusTag tone="warn" filled>身份信息读取失败</StatusTag>
+          <StatusTag tone="warn" filled>身份信息加载失败</StatusTag>
           <span className="ta-id-fail-text">
-            {analysisStillNormal
-              ? "名字、账户状态、等级和注册时间这次没读出来，下面的团队数照常。"
-              : "名字、账户状态、等级和注册时间这次没读出来。"}
+            {(() => {
+              const base = analysisStillNormal
+                ? "名字、账户状态、等级和注册时间这次没读出来，下面的团队数照常"
+                : "名字、账户状态、等级和注册时间这次没读出来";
+              return identityErr ? `${base} · ${identityErr}。` : `${base}。`;
+            })()}
           </span>
           <span className="ta-id-retry">
             <Button

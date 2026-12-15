@@ -90,7 +90,8 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
   const terminal = ["outscope", "notfound", "deleted", "robot"].includes(model.state);
   // 被拒的根不能再把人送回其档案。其余来源（包括上级/成员跳转前的档案）按原地址返回。
   const unavailable = terminal && source?.detail && source.href.split(/[?#]/)[0] === pathname.slice(0, -5);
-  const exit = terminal && (!source || unavailable) ? terminalExit(reach) : source;
+  const fallbackExit = terminal && (!source || unavailable);
+  const exit = fallbackExit ? terminalExit(reach) : source;
   const back = exit && model.state !== "outscope" ? (
     <Link href={exit.href} prefetch={false}>
       <ArrowLeft size={14} aria-hidden />
@@ -100,7 +101,7 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
   const terminalAction = exit && model.state === "outscope" ? (
     <Link href={exit.href} prefetch={false} className="rd-btn" data-variant="secondary">
       <ArrowLeft size={14} aria-hidden />
-      {`返回${exit.name}`}
+      {`${fallbackExit ? "去" : "返回"}${exit.name}`}
     </Link>
   ) : undefined;
   const address = view && analysisAddress(pathname, view, returnTo);

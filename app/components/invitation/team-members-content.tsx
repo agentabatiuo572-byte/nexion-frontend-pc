@@ -75,6 +75,7 @@ function scrollBackToTitleIfNeeded(titleEl: HTMLElement | null) {
 
 export function TeamMembersPager({
   variant,
+  analysisMode = false,
   members,
   loadingLabel,
   rangeLabelOverride,
@@ -82,6 +83,7 @@ export function TeamMembersPager({
   onPageSize,
 }: {
   variant: "drawer" | "embedded";
+  analysisMode?: boolean;
   members: TeamMembersController;
   loadingLabel?: ReactNode;
   rangeLabelOverride?: string | null;
@@ -91,7 +93,7 @@ export function TeamMembersPager({
   const { showPager, pagingTotal, pagingView: { page, pageSize }, isLoading, pagerRangeLabel, lastReadablePage } = members;
   if (!showPager || pagingTotal === null) return null;
   const isEmbedded = variant === "embedded";
-  const label = isEmbedded ? "团队名单" : "邀请名单";
+  const label = analysisMode ? "成员表" : (isEmbedded ? "团队名单" : "邀请名单");
   const resolvedRangeLabel = rangeLabelOverride !== undefined ? (rangeLabelOverride ?? undefined) : pagerRangeLabel;
   return (
     <div className={isEmbedded ? "tm-embed-pager" : "inv-drawer-footer"}>
@@ -478,7 +480,7 @@ export function TeamMembersContent({
       ? (sortBy === "DEFAULT"
         ? "正在按「默认顺序」重读…"
         : `正在按「${TEAM_SORT_LABELS[sortBy]} · ${sortDirection === "DESC" ? "从多到少" : "从少到多"}」重读…`)
-      : "正在重读团队名单…";
+      : (analysisMode ? "正在加载成员表…" : "正在重读团队名单…");
 
   const inviterHeaderTitle = embedded
     ? "当前直接邀请人（改过邀请人后显示新的上级）；能否点开取决于邀请人是否在你的查看范围内。"
@@ -724,12 +726,19 @@ export function TeamMembersContent({
   const readAtSubject = fundsVisible && loginVisible ? "资金、在线" : fundsVisible ? "资金" : "在线与最近登录";
 
   const errorTitle = analysisMode
-    ? "成员表读取失败"
+    ? "成员表加载失败"
     : (embedded ? "团队名单加载失败" : "邀请名单加载失败");
+  const cleanAnalysisError = analysisMode
+    ? error.trim().replace(/[。.;；，,]*请重试[。.;；]*$/, "").replace(/[。.;；]+$/, "").trim()
+    : "";
   const errorDetail = analysisMode
-    ? (analysisAvailable
-      ? "这次没读出成员，上面的汇总和逐层照常。点「重试」只重读成员表，页签、筛选和排序不变。"
-      : "这次没读出成员。点「重试」只重读成员表，页签、筛选和排序不变。")
+    ? (() => {
+      const lead = cleanAnalysisError ? `${cleanAnalysisError}。` : "";
+      const rest = analysisAvailable
+        ? "上面的汇总和逐层照常。点「重试」只重读成员表，页签、筛选和排序不变。"
+        : "点「重试」只重读成员表，页签、筛选和排序不变。";
+      return `${lead}${rest}`;
+    })()
     : embedded
       ? (data?.status === "UNAVAILABLE" && error
         ? error
@@ -745,7 +754,7 @@ export function TeamMembersContent({
       sort={sortBy}
       direction={sortDirection}
       disabled={isFirstLoading}
-      label={embedded ? "团队名单排序" : "邀请名单排序"}
+      label={analysisMode ? "成员表排序" : (embedded ? "团队名单排序" : "邀请名单排序")}
       onSortChange={onSortChange}
       onDirectionToggle={onDirectionToggle}
     />
@@ -779,7 +788,7 @@ export function TeamMembersContent({
 
       {/* Row B：付费情况分段 + 关键字 + 更多筛选弹层 + 清除筛选 + 排序（抽屉与内嵌一致，ST-15） */}
       <div className="tm-fbar-host">
-        <div className="tm-fbar" role="search" aria-label={embedded ? "筛选团队名单" : "筛选邀请名单"}>
+        <div className="tm-fbar" role="search" aria-label={analysisMode ? "筛选成员表" : (embedded ? "筛选团队名单" : "筛选邀请名单")}>
           <div className="tm-fbar-main">
             <span className="tm-flab">付费情况</span>
             <Segments
@@ -1092,11 +1101,11 @@ export function TeamMembersContent({
                         ? `${relationLabel}里没有符合条件的成员（${emptyFilterParts.join("、")}）。${analysisAvailable ? "上面的汇总和逐层不随筛选变。" : ""}`
                         : `${relationLabel}里没有符合条件的成员（${emptyFilterParts.join("、")}）。上方团队汇总不随筛选变。`
                       : relation === "DIRECT"
-                        ? "这位用户还没有直接邀请注册的成员。"
+                        ? `${analysisMode && scope === "support" ? "这位客户" : "这位用户"}还没有直接邀请注册的成员。`
                         : relation === "INDIRECT"
-                          ? "这位用户的直接邀请成员还没有继续邀请他人。"
+                          ? `${analysisMode && scope === "support" ? "这位客户" : "这位用户"}的直接邀请成员还没有继续邀请他人。`
                           : (analysisMode
-                            ? "这位用户还没有邀请到人。有人用他的邀请码注册后，下一份统计里会出现在这里。"
+                            ? `${scope === "support" ? "这位客户" : "这位用户"}还没有邀请到人。有人用他的邀请码注册后，下一份统计里会出现在这里。`
                             : "这位用户还没有邀请注册的团队成员。")}
                   </p>
                   {hasFilters && (
@@ -1182,10 +1191,14 @@ export function TeamMembersContent({
                       </div>
                     </div>
                   )}
-                  {(isLoading || updating) && <span className="rd-sr-only" role="status">正在加载{embedded ? "团队" : "邀请"}名单…</span>}
+                  {(isLoading || updating) && (
+                    <span className="rd-sr-only" role="status">
+                      {analysisMode ? "正在加载成员表…" : `正在加载${embedded ? "团队" : "邀请"}名单…`}
+                    </span>
+                  )}
                   <Table
                     id={tableId}
-                    label={`${relationLabel}名单`}
+                    label={analysisMode ? `${relationLabel}成员表` : `${relationLabel}名单`}
                     density="compact"
                     className={embedded ? "inv-list-table tm-embed-list" : "inv-list-table"}
                     aria-busy={isLoading || updating}
@@ -1404,6 +1417,7 @@ export function TeamMembersContent({
             {embedded && (
               <TeamMembersPager
                 variant="embedded"
+                analysisMode={analysisMode}
                 members={members}
                 loadingLabel={members.changingVersion ? "正在按新统计重读第 1 页…" : loadingLabel}
                 rangeLabelOverride={pagerRangeLabelOverride}

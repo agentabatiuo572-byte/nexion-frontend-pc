@@ -88,14 +88,27 @@ export function formatAsOfShort(asOf: string): string {
   return stamp.slice(0, 10) === today ? stamp.slice(11) : stamp;
 }
 
-function relationErrorDetail(reason: Extract<TeamAnalysis, { rootStatus: "RELATION_ERROR" }>["reason"]): string {
+export function cleanReadErrorReason(error: string | null | undefined): string {
+  const trimmed = error?.trim();
+  if (!trimmed) return "";
+  return trimmed
+    .replace(/[。.;；，,]*请重试[。.;；]*$/, "")
+    .replace(/[。.;；]+$/, "")
+    .trim();
+}
+
+function relationErrorDetail(
+  reason: Extract<TeamAnalysis, { rootStatus: "RELATION_ERROR" }>["reason"],
+  scope: AnalysisScope,
+): string {
+  const subject = scope === "support" ? "这位客户" : "这位用户";
   if (reason === "CYCLE") {
-    return "这位用户的邀请关系出现成环异常，团队人数、付费人数、订单额和逐层暂不显示（不当 0），不影响别人的团队数。请联系值班人员核对。";
+    return `${subject}的邀请关系出现成环异常，团队人数、付费人数、订单额和逐层暂不显示（不当 0），不影响别人的团队数。请联系值班人员核对。`;
   }
   if (reason === "ENVIRONMENT_CONFLICT") {
-    return "这位用户的邀请关系存在跨测试与正式环境冲突，团队人数、付费人数、订单额和逐层暂不显示（不当 0），不影响别人的团队数。请联系值班人员核对。";
+    return `${subject}的邀请关系存在跨测试与正式环境冲突，团队人数、付费人数、订单额和逐层暂不显示（不当 0），不影响别人的团队数。请联系值班人员核对。`;
   }
-  return "这位用户的邀请关系环境数据异常，团队人数、付费人数、订单额和逐层暂不显示（不当 0），不影响别人的团队数。请联系值班人员核对。";
+  return `${subject}的邀请关系环境数据异常，团队人数、付费人数、订单额和逐层暂不显示（不当 0），不影响别人的团队数。请联系值班人员核对。`;
 }
 
 function TerminalView({
@@ -173,12 +186,6 @@ function ResolvingView({
         back={back}
         pageId={guidePageId}
         guideContent={guideContent}
-        meta={(
-          <span className="ta-asofp is-dim">
-            <Clock3 size={13} strokeWidth={2} aria-hidden />
-            读取中…
-          </span>
-        )}
         actions={(
           <Button
             variant="ghost"
@@ -189,7 +196,7 @@ function ResolvingView({
           </Button>
         )}
       />
-      <section className="rd-panel ta-idp" aria-label="被看的用户加载中">
+      <section className="rd-panel ta-idp" aria-label={scope === "support" ? "被看的客户加载中" : "被看的用户加载中"}>
         <div className="ta-idrow">
           <span className="ta-sk is-av" />
           <div className="ta-skl" style={{ gap: 8, width: 420, maxWidth: "100%" }}>
@@ -260,6 +267,16 @@ function ActiveTeamAnalysisView({
   const asOfShort = team?.mode === "PUBLISHED" ? formatAsOfShort(team.teamAsOf) : null;
   const staleTimeLabel = asOfShort ?? (staleReadAt !== null ? businessStamp(staleReadAt).slice(11, 16) : null);
 
+  const staleReasons = Array.from(
+    new Set(
+      staleBranches
+        .map((branch) => cleanReadErrorReason(branch.error))
+        .filter(Boolean),
+    ),
+  );
+  const staleReasonText = staleReasons.join("；");
+  const subjectLabel = scope === "support" ? "这位客户" : "这位用户";
+
   const retryStale = () => {
     if (busy) return;
     if (identity.state === "stale") identity.retry();
@@ -267,16 +284,11 @@ function ActiveTeamAnalysisView({
     if (members.state === "stale") members.retry();
   };
 
-  // 页头统计截至胶囊：不与下方 Notice 重复同一时刻（probe §8）。
+  // 页头统计截至胶囊：不与下方 Notice 重复同一时刻（probe §8）；首次加载读回前留空（ST-31）。
   let headerMeta: ReactNode = null;
   if (!isNoStats) {
     if (isInitialLoading || (!team && (analysis.state === "loading" || members.state === "loading"))) {
-      headerMeta = (
-        <span className="ta-asofp is-dim">
-          <Clock3 size={13} strokeWidth={2} aria-hidden />
-          读取中…
-        </span>
-      );
+      headerMeta = null;
     } else if (isRefreshing) {
       headerMeta = (
         <span className="ta-asofp is-prog" title="整页的团队数来自同一份统计">
@@ -346,7 +358,7 @@ function ActiveTeamAnalysisView({
     if (isMemNoStats) {
       return {
         title: "团队统计暂不可用",
-        detail: "首份团队统计还没算出来，成员表等统计出来后才有。重读只重新读取，不会触发重算。",
+        detail: "首份团队统计还没算出来，成员表等统计出来后才有。点「重读」只看统计是否就绪，不会触发重算。",
         onRetry: members.retry,
         retryLabel: "重读",
         retrying: members.isRefreshing,
@@ -355,7 +367,7 @@ function ActiveTeamAnalysisView({
     if (isMemPending) {
       return {
         title: "待统计，下一份统计后出现",
-        detail: "这位用户刚注册，还没进团队统计。下一份统计里有了就照常显示。",
+        detail: `${subjectLabel}刚注册，还没进团队统计。下一份统计里有了就照常显示。`,
         onRetry: members.retry,
         retryLabel: "重读",
         retrying: members.isRefreshing,
@@ -364,7 +376,7 @@ function ActiveTeamAnalysisView({
     if (isMemRelationErr) {
       return {
         title: "团队关系异常，成员表暂不列出",
-        detail: "这位用户的邀请关系有异常，成员表暂不列出。请联系值班人员核对。",
+        detail: `${subjectLabel}的邀请关系有异常，成员表暂不列出。请联系值班人员核对。`,
         onRetry: members.retry,
         retryLabel: "重读",
         retrying: members.isRefreshing,
@@ -450,7 +462,7 @@ function ActiveTeamAnalysisView({
                 </Button>
               )}
             >
-              <b>统计已更新。</b>当前查看的是上一份统计，点「刷新」按最新一份统计重新读取整页。
+              <b>统计已更新。</b>当前查看的是上一份统计，点「刷新」按最新一份统计刷新整页。
             </Notice>
           )}
 
@@ -472,9 +484,9 @@ function ActiveTeamAnalysisView({
               <b>
                 刷新失败
                 {staleTimeLabel ? `，显示的是 ${staleTimeLabel} 的统计` : ""}
-                。
               </b>
-              这次重读没成功，上一次的结果保留着。
+              {staleReasonText ? ` · ${staleReasonText}。` : "。"}
+              上一次的结果保留着。
             </Notice>
           )}
 
@@ -535,19 +547,17 @@ function ActiveTeamAnalysisView({
             </div>
           </section>
         ) : analysis.state === "failed" && !analysis.data ? (
-          <section className="rd-panel ta-state-panel" aria-label="团队分析读取失败">
+          <section className="rd-panel ta-state-panel" aria-label="团队分析加载失败">
             {(() => {
-              const cleanErr = analysis.error?.trim().replace(/[。.;；]+$/, "");
-              const errClause = cleanErr ? `（${cleanErr}）` : "";
+              const cleanErr = cleanReadErrorReason(analysis.error);
+              const base = cleanErr
+                ? `汇总、上级链路和逐层分布这次没读出来 · ${cleanErr}。`
+                : "汇总、上级链路和逐层分布这次没读出来。";
               return (
                 <BlockState
                   state="error"
-                  title="团队分析读取失败"
-                  detail={
-                    membersAlsoFailed
-                      ? `汇总、上级链路和逐层这次没读出来${errClause}。`
-                      : `汇总、上级链路和逐层这次没读出来${errClause}。成员表照常，可以先看成员。`
-                  }
+                  title="团队分析加载失败"
+                  detail={membersAlsoFailed ? base : `${base}成员表照常，可以先看成员。`}
                   onRetry={analysis.retry}
                   retrying={analysis.busy}
                   retryLabel="重试"
@@ -564,7 +574,7 @@ function ActiveTeamAnalysisView({
               </span>
               <div className="ta-bstate-body">
                 <b>团队统计暂不可用</b>
-                <p>首份团队统计还没算出来，汇总、上级链路、逐层和成员表等统计出来后才有。重读只重新读取，不会触发重算。</p>
+                <p>首份团队统计还没算出来，汇总、上级链路、逐层和成员表等统计出来后才有。点「重读」只看统计是否就绪，不会触发重算。</p>
               </div>
               <div className="ta-bstate-act">
                 <Button
@@ -587,7 +597,7 @@ function ActiveTeamAnalysisView({
               </span>
               <div className="ta-bstate-body">
                 <b>待统计，下一份统计后出现</b>
-                <p>这位用户刚注册，还没进团队统计。下一份统计里有了，汇总、链路、逐层和成员表就照常显示。</p>
+                <p>{subjectLabel}刚注册，还没进团队统计。下一份统计里有了，汇总、链路、逐层和成员表就照常显示。</p>
               </div>
               <div className="ta-bstate-act">
                 <Button
@@ -610,7 +620,7 @@ function ActiveTeamAnalysisView({
               </span>
               <div className="ta-bstate-body">
                 <b>团队关系异常，团队数暂不显示</b>
-                <p>{relationErrorDetail(analysis.data.reason)}</p>
+                <p>{relationErrorDetail(analysis.data.reason, scope)}</p>
               </div>
               <div className="ta-bstate-act">
                 <Button
@@ -652,7 +662,7 @@ function ActiveTeamAnalysisView({
         <TeamMembersContent
           variant="embedded"
           analysisMode
-          analysisAvailable={showSameStatsHint}
+          analysisAvailable={Boolean(analysisReady)}
           scope={scope}
           updating={members.isRefreshing}
           members={effectiveMembers}

@@ -158,7 +158,7 @@ function LayerRow({
         ) : (
           <UnknownCell
             reason={view.paidCount.reason ?? "这一层有成员订单没读全，付费情况未知；付费人数和订单额都暂不显示，人数照常。"}
-            shortLabel="付款情况未知"
+            shortLabel="付费情况未知"
           />
         )}
       </td>
@@ -182,7 +182,7 @@ function LayerRow({
                     ? "这一层有成员订单退款金额待确认，订单额暂不显示；人数和付费人数照常。"
                     : "这一层有成员订单没读全，付费情况未知；付费人数和订单额都暂不显示，人数照常。")
                 }
-                shortLabel={row.reason === "REFUND_AMOUNT_UNKNOWN" ? "金额待确认" : "付款情况未知"}
+                shortLabel={row.reason === "REFUND_AMOUNT_UNKNOWN" ? "金额待确认" : "付费情况未知"}
               />
             )}
           </span>
@@ -204,16 +204,16 @@ function SubtotalCells({
   spark?: React.ReactNode;
 }) {
   const view = teamGroupView(group);
-  const paidHint = formatSubHint(affectedPaidLayers, "付款情况未知");
+  const paidHint = formatSubHint(affectedPaidLayers, "付费情况未知");
   const amtHint = formatSubHint(
     affectedAmtLayers,
-    group.reason === "REFUND_AMOUNT_UNKNOWN" ? "金额待确认" : "付款情况未知",
+    group.reason === "REFUND_AMOUNT_UNKNOWN" ? "金额待确认" : "付费情况未知",
   );
   const paidReason = affectedPaidLayers.length > 0
-    ? `包含${formatLayerList(affectedPaidLayers)}，对应层级有成员付款情况未知，付费人数暂不显示。`
-    : (view.paidCount.reason ?? "包含付款情况未知的层级，付费人数暂不显示。");
+    ? `包含${formatLayerList(affectedPaidLayers)}，对应层级有成员付费情况未知，付费人数暂不显示。`
+    : (view.paidCount.reason ?? "包含付费情况未知的层级，付费人数暂不显示。");
   const amtReason = affectedAmtLayers.length > 0
-    ? `包含${formatLayerList(affectedAmtLayers)}，${group.reason === "REFUND_AMOUNT_UNKNOWN" ? "对应层级有成员订单退款金额待确认" : "对应层级有成员付款情况未知"}，订单额暂不显示。`
+    ? `包含${formatLayerList(affectedAmtLayers)}，${group.reason === "REFUND_AMOUNT_UNKNOWN" ? "对应层级有成员订单退款金额待确认" : "对应层级有成员付费情况未知"}，订单额暂不显示。`
     : (view.amountUsdt.reason ?? "包含订单金额暂无法确认的层级，订单额暂不显示。");
 
   return (
@@ -290,8 +290,8 @@ export function TeamAnalysisOverview({
 
   const totalView = teamGroupView(total);
   const totalPaidWhy = paidUnknownAll.length > 0
-    ? `${formatLayerList(paidUnknownAll)}有成员付款情况未知`
-    : "有成员付款情况未知";
+    ? `${formatLayerList(paidUnknownAll)}有成员付费情况未知`
+    : "有成员付费情况未知";
   const totalAmtWhy = total.reason === "REFUND_AMOUNT_UNKNOWN"
     ? `${formatLayerList(refundOnlyAll.length > 0 ? refundOnlyAll : amtUnknownAll)}有成员订单退款金额待确认`
     : totalPaidWhy;
@@ -360,11 +360,13 @@ export function TeamAnalysisOverview({
           </div>
           <div className="ta-bv">
             {total.paidCount !== undefined ? (
-              <span className={total.paidCount === 0 ? "ta-zero" : undefined}>{fmtNum(total.paidCount)}</span>
+              <>
+                <span className={total.paidCount === 0 ? "ta-zero" : undefined}>{fmtNum(total.paidCount)}</span>
+                <small>人</small>
+              </>
             ) : (
               <TeamDash reason={totalView.paidCount.reason ?? `${totalPaidWhy}，付费人数暂不显示。`} />
             )}
-            <small>人</small>
           </div>
           <div className="ta-st-sub">
             {total.paidCount !== undefined
@@ -382,11 +384,13 @@ export function TeamAnalysisOverview({
           </div>
           <div className="ta-bv">
             {total.amountUsdt !== undefined ? (
-              <TeamAmountText raw={total.amountUsdt} lead />
+              <>
+                <TeamAmountText raw={total.amountUsdt} lead />
+                <small>USDT</small>
+              </>
             ) : (
               <TeamDash reason={totalView.amountUsdt.reason ?? `${totalAmtWhy}，订单额暂不显示。`} />
             )}
-            <small>USDT</small>
           </div>
           <div className="ta-st-sub">
             {total.amountUsdt !== undefined

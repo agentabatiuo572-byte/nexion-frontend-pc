@@ -28,7 +28,7 @@ export function Breadcrumb({ domains }: { domains: NavDomain[] }) {
       const parent = findByPath("/users/search", domains) ?? findByPath("/users/search");
       if (parent) crumbs.push({ label: parent.domain.name }, { label: parent.l2.name });
     } else {
-      const parent = findByPath("/service/overview", domains) ?? findByPath("/service/sessions", domains);
+      const parent = findByPath("/service/overview", domains) ?? findByPath("/service/sessions", domains) ?? findByPath("/service/overview");
       const source = teamSource("support", params.get("returnTo"), reach);
       if (parent) crumbs.push({ label: parent.domain.name });
       if (source) crumbs.push({ label: source.name });
