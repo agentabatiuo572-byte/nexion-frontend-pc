@@ -13,7 +13,7 @@ import { createPendingMutationStore, type PendingMutationRecord } from "@/lib/ad
 import { businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { fetchMRecentAdvisorConversations, type MSupportAgent } from "@/lib/admin/m-client";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { supportClient, isSupportFundDenial, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot } from "@/lib/admin/m-support-client";
+import { supportClient, isSupportFundDenial, isSupportSessionExpired, isSupportScopeDenial, SupportClientError, isIndeterminateSupportError, type SupportAgentCandidate, type SupportCustomer, type SupportCustomerFilter, type SupportMaintenanceHistory, type SupportWorkbenchSnapshot } from "@/lib/admin/m-support-client";
 import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/lib/admin/m-support-enhancements";
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
@@ -28,6 +28,9 @@ import { SelfAvatarEditor } from "./self-avatar-editor";
 import { SelfInviteCodeBar } from "./m1-invite-code";
 import { M1CustomerFunds } from "./m1-customer-funds";
 import { readTransferTargets } from "./m1-customer-transfer";
+import { invalidateProfileRead } from "./m3-customer-profile";
+import { M3GiftCodes } from "./m3-gift-codes";
+import { useM3GiftCodes } from "./use-m3-gift-codes";
 import { M1StatisticDetails, maintenanceLabels, type MaintenanceChoice, type StatisticSource } from "./m1-statistic-details";
 import type { SelfAvatarSnapshot } from "@/lib/admin/a1-client";
 import type { MCtx } from "./types";
@@ -250,6 +253,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const [fundsFor, setFundsFor] = useState<string | null>(null);
   const drawerTabs = useTabIds();
   const [detail, setDetail] = useState<SupportCustomerDetailWithProfile | null>(null);
+  const [detailGeneration, setDetailGeneration] = useState(0);
   const [detailActorKey, setDetailActorKey] = useState("");
   const [detailLoading, setDetailLoading] = useState(false);
   const [detailError, setDetailError] = useState<string | null>(null);
@@ -293,6 +297,23 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
     setRowsRefresh(n => n + 1);
   }, []);
   const isRobotDetail = Boolean(detail?.robot || detail?.profile?.identity.data?.robot);
+  const canReadGifts = session?.authorities.some(code => code === "service_m1_read" || code === "service_m3_read");
+  const giftCustomerId = canReadGifts && detail && detail.customerId === detailId && detailActorKey === sessionKey
+    ? detail.customerId : "";
+  const giftStamp = `${sessionKey}|${giftCustomerId}|${detailGeneration}`;
+  const gifts = useM3GiftCodes({
+    customerId: giftCustomerId, authorization: giftCustomerId ? giftStamp : null,
+    requestStamp: giftStamp, isRobot: isRobotDetail,
+    isCurrent: () => detailsGeneration.current === detailGeneration && actorStamp() === sessionKey,
+    onDenied: cause => {
+      if (isSupportSessionExpired(cause)) return true;
+      if (!isSupportFundDenial(cause)) return false;
+      // 撤域事件同步关闭抽屉、推进代次。页头已有失权原因，清掉本地的归属变化提示。
+      invalidateProfileRead(ctx, cause, "M1", giftCustomerId);
+      setNotice(null);
+      return true;
+    },
+  });
   const canOpenRobotAdmin = reach("/users/robots");
   const robotDetailKey = detail?.customerNo || (typeof detail?.profile?.identity.data?.userNo === "string" ? detail.profile.identity.data.userNo : undefined) || detail?.customerId;
   const robotAdminHref = isRobotDetail && canOpenRobotAdmin && robotDetailKey ? `/users/robots/${encodeURIComponent(robotDetailKey)}` : undefined;
@@ -380,8 +401,12 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
   const latestDetailSuccess = useRef(new Map<string, number>());
   const refreshAssignments = useRef(ctx.refreshConversations);
   refreshAssignments.current = ctx.refreshConversations;
+  const dismissScopeNotice = useRef(ctx.scopeNotice?.dismiss);
+  dismissScopeNotice.current = ctx.scopeNotice?.dismiss;
   const openDetail = useCallback(async (customerId: string) => {
     const generation = ++detailsGeneration.current;
+    // 打开下一位客户时撤下上一位的失权提示，免得读成这一位的结论（rev-m1-personal-gift F01）。
+    dismissScopeNotice.current?.();
     const actorKey = actorStamp();
     const pending = maintenanceCommands.list().find((row) => row.actorId === adminId && row.payload.customerId === customerId) ?? null;
     setInvitationRetrying(false); setInvitationError(null);
@@ -392,7 +417,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
       if (actorStamp() !== actorKey) return;
       latestDetailSuccess.current.set(customerId, Math.max(generation, latestDetailSuccess.current.get(customerId) ?? 0));
       if (detailsGeneration.current !== generation) return;
-      setDetail(next); setDetailActorKey(actorKey);
+      setDetail(next); setDetailActorKey(actorKey); setDetailGeneration(generation);
       if (permission !== "agent") void readTransferTargets(next.agentAdminId, "MANAGED").then((targets) => { if (detailsGeneration.current === generation) setTransferInScope(targets !== null); }).catch(() => undefined);
     }
     catch (error) {
@@ -774,6 +799,7 @@ export function M1PersonalWorkbench({ permission, ctx, view, onViewChange, prima
           </div>
         </Fold>
         {paymentSecurityPort && <PaymentSecurityBlock key={`${sessionKey}|${paymentSecurityPort.key}`} port={paymentSecurityPort} userLabel={customerName(detail)} canRelease={Boolean(session?.authorities.includes("user_c5_payment_password_release"))} writeBlockedReason={isRobotDetail ? ROBOT_WRITE_BLOCKED : invitationWriteBlock} onWriteBusy={setPaymentWriteBusy} retryMissingRelease onState={onPayState} onOpenDetail={setPaySub} group />}
+        {giftCustomerId && gifts && <M3GiftCodes key={giftStamp} {...gifts} inset={false} />}
         {maintenanceBlocked && <Notice tone="warn">{maintenanceBlocked}</Notice>}
         {detail.accountState === "UNKNOWN" && <Notice tone="warn">账户活动数据不完整，无法判断沉睡或活跃。</Notice>}
         <button type="button" className="rd-link m1-profile-link" onClick={() => {
