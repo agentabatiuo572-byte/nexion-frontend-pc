@@ -305,7 +305,7 @@ export function InviteesDrawer({
   const fundsScopeNote = fundsVisibility === "OWN_CUSTOMERS" ? "只显示你名下客户的资金。" : "";
   const scopeNote = hasUnnavigable
     ? (fundsVisibility === "OWN_CUSTOMERS"
-      ? "带下划线的客户在你的查看范围内，可点开资料并查看资金；其余仅显示基本资料，资金写「—」。"
+      ? "带下划线的客户在你的查看范围内，可点开资料；其余仅显示基本资料。资金只显示你名下的客户，其余写「—」。"
       : "带下划线的客户在你的查看范围内，可点开资料；其余仅显示基本资料。")
     : (fundsVisibility === "OWN_CUSTOMERS" && !isLoading && records.length > 0
       ? "资金列只显示你名下客户的资金。"
