@@ -417,9 +417,7 @@ export function TeamMembersContent({
     clearFilters();
   };
   const onSubmitKeyword = () => {
-    const trimmed = draftKeyword.trim();
-    if (trimmed !== members.view.keyword) captureBeforeQuery("query", true);
-    submitKeyword();
+    if (submitKeyword()) captureBeforeQuery("query", true);
   };
   const onPageChange = (nextPage: number) => {
     if (nextPage === page || (nextPage > page && nextPage > lastReadablePage)) return;
@@ -877,8 +875,8 @@ export function TeamMembersContent({
         </Notice>
       )}
 
-      {embedded && lostPhoneNotice && (
-        <Notice tone="neutral">{CUSTOMER_FILTER_NOT_RETAINED}</Notice>
+      {(members.keywordProblem || (embedded && lostPhoneNotice)) && (
+        <Notice tone="neutral">{members.keywordProblem || CUSTOMER_FILTER_NOT_RETAINED}</Notice>
       )}
 
       {showScopeHint && (

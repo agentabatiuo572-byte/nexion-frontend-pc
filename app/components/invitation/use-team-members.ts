@@ -1,12 +1,14 @@
 "use client";
 
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from "react";
 import { useTeamTableColumns } from "./team-columns";
 import { fetchInviteesForTeam, teamReadFailure, type TeamMembersPage, type TeamMembersQuery, type MemberInviter, type TeamMember } from "@/lib/admin/team-members-client";
-import { teamFreshness, teamMembersView, teamStatsView } from "@/lib/admin/team-display";
+import { teamFreshness, teamFreshUntil, teamMembersView, teamStatsView } from "@/lib/admin/team-display";
 import type { TeamDirection, TeamRelation, TeamSort, TeamStats } from "@/lib/admin/team-statistics";
 import { DEFAULT_INVITEE_PAGE_SIZE, inviteesDenial, type InviteePageSize } from "@/lib/admin/invitees-client";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
+import { canSearchCustomerPhone, customerPhoneUnavailableReason, isPossibleCustomerPhone } from "@/lib/admin/customer-phone";
+import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { fmtNum } from "@/lib/format";
@@ -66,6 +68,7 @@ export function useTeamMembers({
   onViewStateChange, onTeamReadFailure, onCustomerMissing, tableKey, identity = "", paused = false,
 }: MembersOptions) {
   const embedded = tableKey === "detail-team-members-v2";
+  const { access: phoneAccess } = useCustomerPhoneAccess(open);
   const initRelation = initialViewState?.relation ?? initialRelation;
   const initPayment = initialViewState?.paymentStatus ?? "ALL";
   const initKeyword = initialViewState?.keyword ?? "";
@@ -80,6 +83,7 @@ export function useTeamMembers({
   const [paymentStatus, setPaymentStatus] = useState<PaymentFilter>(initPayment);
   const [draftKeyword, setDraftKeyword] = useState(initKeyword);
   const [keyword, setKeyword] = useState(initKeyword);
+  const [keywordProblem, setKeywordProblem] = useState("");
   const [layer, setLayer] = useState<number | undefined>(initLayer);
   const [vRank, setVRank] = useState(initVRank);
   const [sortBy, setSortBy] = useState<TeamSort>(initSortBy);
@@ -128,6 +132,7 @@ export function useTeamMembers({
     setPaymentStatus(initialViewState?.paymentStatus ?? "ALL");
     setDraftKeyword(initialViewState?.keyword ?? "");
     setKeyword(initialViewState?.keyword ?? "");
+    setKeywordProblem("");
     setLayer(nextRel === "DIRECT" ? undefined : nextLayer);
     setVRank(initialViewState?.vRank ?? "");
     setSortBy(nextSort);
@@ -149,24 +154,43 @@ export function useTeamMembers({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjectKey]);
 
-  // 时钟刷新统计新鲜度文案（15 秒一次）。
+  // 名单关闭后详情仍显示摘要，只在跨过两分钟时更新，不定期重绘整档或请求名单。
+  const summaryAsOf = embedded && !open && team?.mode === "PUBLISHED" ? team.teamAsOf : null;
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      if (!summaryAsOf) return;
+      const now = Date.now();
+      setFreshNow(now);
+      const remaining = teamFreshUntil(summaryAsOf) - now;
+      if (remaining < 0) return;
+      const timer = window.setTimeout(() => setFreshNow(Date.now()), remaining + 1);
+      return () => window.clearTimeout(timer);
+    }
     const timer = window.setInterval(() => setFreshNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
-  }, [open]);
+  }, [open, summaryAsOf]);
 
-  // 关键字输入 300ms 防抖查询，回第 1 页。
-  useEffect(() => {
+  // 防抖和回车只应用合法条件。受限读者仍能按脱敏号和 12 位以内的数字编码查询。
+  const submitKeyword = useCallback(() => {
     const trimmed = draftKeyword.trim();
-    if (trimmed === keyword) return;
-    const timer = window.setTimeout(() => {
-      pendingFocusRef.current = null;
-      setKeyword(trimmed);
-      setPage(1);
-    }, 300);
+    if (trimmed === keyword) return false;
+    if (isPossibleCustomerPhone(trimmed) && !/^\d{1,12}$/.test(trimmed) && !canSearchCustomerPhone(phoneAccess, "C1_PROFILES")) {
+      setKeywordProblem(`${customerPhoneUnavailableReason(phoneAccess, "C1")}。这次没有查询。`);
+      return false;
+    }
+    setKeywordProblem("");
+    pendingFocusRef.current = null;
+    setKeyword(trimmed);
+    setPage(1);
+    return true;
+  }, [draftKeyword, keyword, phoneAccess]);
+
+  useEffect(() => {
+    setKeywordProblem("");
+    if (draftKeyword.trim() === keyword) return;
+    const timer = window.setTimeout(submitKeyword, 300);
     return () => window.clearTimeout(timer);
-  }, [draftKeyword, keyword]);
+  }, [draftKeyword, keyword, submitKeyword]);
 
   // 把当前筛选、排序、分页状态同步给外层用于 returnTo 持久化。
   const notifyViewState = useEffectEvent((state: TeamMembersViewState) => onViewStateChange?.(state));
@@ -478,14 +502,6 @@ export function useTeamMembers({
     setPageSize(nextSize);
     setPage(1);
   };
-  const submitKeyword = () => {
-    const trimmed = draftKeyword.trim();
-    if (trimmed !== keyword) {
-      pendingFocusRef.current = null;
-      setKeyword(trimmed);
-      setPage(1);
-    }
-  };
   const removeLayer = () => { setLayer(undefined); setDraftLayer(""); setPage(1); };
   const removeVRank = () => { setVRank(""); setDraftVRank(""); setPage(1); };
   const cancelMore = () => {
@@ -494,7 +510,7 @@ export function useTeamMembers({
     setMoreOpen(false);
   };
   return {
-    relation, paymentStatus, draftKeyword, setDraftKeyword, layer, vRank,
+    relation, paymentStatus, draftKeyword, setDraftKeyword, keywordProblem, layer, vRank,
     sortBy, sortDirection, page, setPage, pageSize, moreOpen,
     draftLayer, setDraftLayer, draftVRank, setDraftVRank, loading, setLoading,
     rootIdentity: sameSubject ? rootIdentity : null, error, forbidden, outOfScope, data,

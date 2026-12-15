@@ -1126,12 +1126,7 @@ export default function UserDetailPage() {
   const handleProfileDenial = useCallback((error: unknown) => {
     const failure = teamReadFailure(error);
     if (failure.kind === "out-of-scope") {
-      visit.clear();
-      if (loadedKey.current === readKey) {
-        setDetail(current => current && withDetailTeam(current, { mode: "OUT_OF_SCOPE" }));
-        setReferralError(null);
-        setRecord(current => current?.kind === "member" ? null : current);
-      } else denyRead("客户不在你的范围");
+      denyRead("客户不在你的范围");
       return true;
     }
     if (failure.kind === "user-missing") {
@@ -1142,13 +1137,10 @@ export default function UserDetailPage() {
     const denial = inviteesDenial(error);
     if (denial === "session") return true;
     if (!denial) return false;
-    if (failure.kind === "support-forbidden" || failure.kind === "user-forbidden") {
-      revokeTeam();
-      if (loadedKey.current === readKey) return true;
-    } else announcePermissionDenied({ silent: true });
+    announcePermissionDenied({ silent: true });
     denyRead(supportScope ? CUSTOMER_READ_DENIED : displayAdminReadError(error));
     return true;
-  }, [readKey, supportScope, visit, denyRead, revokeTeam]);
+  }, [supportScope, denyRead]);
 
   const load = useCallback(async (signal?: AbortSignal) => {
     if (currentReadKey.current !== readKey) return;

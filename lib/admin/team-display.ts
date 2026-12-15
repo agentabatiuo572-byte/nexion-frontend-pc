@@ -91,13 +91,16 @@ export function teamStatsView(stats?: TeamStats | TeamCounts | null) {
 }
 
 /** now 由页面时钟传入。只改提示，不改变同版统计和查询资格。 */
+export function teamFreshUntil(asOf: string) {
+  return parseBusinessDateTimeInput(asOf.replace(" ", "T")) + 120_000;
+}
+
 export function teamFreshness(team: TeamContext, now: number) {
   if (team.mode === "NO_STATS") return { state: "unavailable", text: "团队统计暂不可用" } as const;
   if (team.mode !== "PUBLISHED") return null;
-  const at = parseBusinessDateTimeInput(team.teamAsOf.replace(" ", "T"));
   const stamp = team.teamAsOf.slice(0, 16);
   const time = businessStamp(now).slice(0, 10) === stamp.slice(0, 10) ? stamp.slice(11) : stamp;
-  if (team.teamStatus === "DELAYED" || now - at > 120_000) return { state: "delayed", text: `统计延迟，截至 ${time}` } as const;
+  if (team.teamStatus === "DELAYED" || now > teamFreshUntil(team.teamAsOf)) return { state: "delayed", text: `统计延迟，截至 ${time}` } as const;
   if (team.teamStatus === "FAILED" || team.teamLastUpdateFailed) return { state: "failed", text: `更新失败，显示的是 ${time} 的统计` } as const;
   return { state: "ready", text: `统计截至 ${time}` } as const;
 }
