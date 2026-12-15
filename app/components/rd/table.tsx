@@ -351,16 +351,22 @@ export function ColumnPicker({
   title,
   sub,
   groupHints,
+  groupNotes,
   showLockedAsNote = false,
+  disabled = false,
 }: {
   columns: TableColumns;
   title?: string;
   sub?: string;
   groupHints?: Readonly<Record<string, string>>;
+  /** 可选组级说明：排在组名行下方（如客户统计「累计 USDT，不随月份、统计规则、币种变」）。 */
+  groupNotes?: Readonly<Record<string, ReactNode>>;
   /** 为 true 时，锁定列不在选项列表里占勾选行，改为底部一行「固定显示：…」。 */
   showLockedAsNote?: boolean;
+  disabled?: boolean;
 }) {
   const [open, setOpen] = useState(false);
+  useEffect(() => { if (disabled) setOpen(false); }, [disabled]);
   const extraSelected = columns.all.filter((column) => column.extra && columns.isVisible(column.key)).length;
   const lockedColumns = columns.all.filter((column) => Boolean(column.locked));
   const listColumns = showLockedAsNote ? columns.all.filter((column) => !column.locked) : columns.all;
@@ -383,9 +389,9 @@ export function ColumnPicker({
     </label>
   );
   return (
-    <Popover.Root open={open} onOpenChange={setOpen}>
+    <Popover.Root open={open && !disabled} onOpenChange={(next) => { if (!disabled) setOpen(next); }}>
       <Popover.Trigger asChild>
-        <Button variant="ghost" size="sm" icon={<Columns3 size={14} aria-hidden />} aria-expanded={open}>
+        <Button variant="ghost" size="sm" disabled={disabled} icon={<Columns3 size={14} aria-hidden />} aria-expanded={open && !disabled}>
           {extraSelected > 0 ? `显示更多列 · 已选 ${extraSelected}` : "显示更多列"}
         </Button>
       </Popover.Trigger>
@@ -401,6 +407,9 @@ export function ColumnPicker({
                     <span>{group.name}</span>
                     {groupHints?.[group.name] && <span className="rd-col-group-hint">{groupHints[group.name]}</span>}
                   </div>
+                )}
+                {group.name && groupNotes?.[group.name] && (
+                  <p className="rd-col-group-note">{groupNotes[group.name]}</p>
                 )}
                 {group.items.map(renderOption)}
               </div>

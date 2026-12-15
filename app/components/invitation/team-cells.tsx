@@ -47,12 +47,13 @@ export const TEAM_FIRST_SEVEN_HEADER_TITLE = "第 1–7 层统计（USDT），�
 
 const stopRow = (event: SyntheticEvent) => event.stopPropagation();
 
-/** 排序项下拉 + 方向按钮（选默认顺序时不显示方向按钮，与原型一致）。 */
+/** 排序项下拉 + 方向按钮（选默认顺序时不显示方向按钮，与原型一致）。directionLabels 默认保留 C1 人数方向文案。 */
 export function TeamSortControls({
   sort,
   direction,
   disabled,
   label = "排序项",
+  directionLabels = ["从多到少", "从少到多"],
   onSortChange,
   onDirectionToggle,
 }: {
@@ -60,9 +61,11 @@ export function TeamSortControls({
   direction: TeamDirection;
   disabled?: boolean;
   label?: string;
+  directionLabels?: readonly [string, string];
   onSortChange: (next: TeamSort) => void;
   onDirectionToggle: () => void;
 }) {
+  const [descLabel, ascLabel] = directionLabels;
   return (
     <span className="tm-sort-ctl">
       <span className="tm-sort-label">排序</span>
@@ -78,23 +81,34 @@ export function TeamSortControls({
           size="sm"
           className="tm-sort-dir"
           disabled={disabled}
-          aria-label={direction === "DESC" ? "当前从多到少，点此切换为从少到多" : "当前从少到多，点此切换为从多到少"}
+          aria-label={direction === "DESC" ? `当前${descLabel}，点此切换为${ascLabel}` : `当前${ascLabel}，点此切换为${descLabel}`}
           icon={direction === "DESC" ? <ArrowDown size={13} aria-hidden /> : <ArrowUp size={13} aria-hidden />}
           onClick={onDirectionToggle}
         >
-          {direction === "DESC" ? "从多到少" : "从少到多"}
+          {direction === "DESC" ? descLabel : ascLabel}
         </Button>
       )}
     </span>
   );
 }
 
-/** 当前排序列的表头小标（只示意，不是排序按钮，ST-05 / CP-61）。 */
-export function TeamSortMark({ sort, direction }: { sort: Exclude<TeamSort, "DEFAULT">; direction: TeamDirection }) {
+/** 当前排序列的表头小标（只示意，不是排序按钮，ST-05 / CP-61）。compact 为 true 时仅保留箭头，用于独立列头。 */
+export function TeamSortMark({
+  sort,
+  direction,
+  directionLabels = ["从多到少", "从少到多"],
+  compact = false,
+}: {
+  sort: Exclude<TeamSort, "DEFAULT">;
+  direction: TeamDirection;
+  directionLabels?: readonly [string, string];
+  compact?: boolean;
+}) {
+  const [descLabel, ascLabel] = directionLabels;
   return (
-    <span className="tm-sort-mark" aria-label={`当前按${TEAM_SORT_LABELS[sort]}${direction === "DESC" ? "从多到少" : "从少到多"}排序`}>
+    <span className="tm-sort-mark" data-compact={compact ? "" : undefined} aria-label={`当前按${TEAM_SORT_LABELS[sort]}${direction === "DESC" ? descLabel : ascLabel}排序`}>
       {direction === "DESC" ? <ArrowDown size={11} strokeWidth={2} aria-hidden /> : <ArrowUp size={11} strokeWidth={2} aria-hidden />}
-      {TEAM_SORT_BADGES[sort]}
+      {!compact && TEAM_SORT_BADGES[sort]}
     </span>
   );
 }

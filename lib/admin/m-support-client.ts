@@ -1,3 +1,4 @@
+import { checkTeamSort, parseTeamContext, parseTeamRow, type TeamContext, type TeamDirection, type TeamRow, type TeamSort } from "./team-statistics";
 import { parseCustomerPhoneFields, type CustomerPhoneFields } from "./customer-phone";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
 import { MContentReadError, parseMContentApiEnvelope } from "./m-support-read-contract.ts";
@@ -42,8 +43,8 @@ export type SupportOverview = {
 export type PerformanceMetric = "EXECUTION" | "SUCCESSFUL_CYCLE";
 export type PerformanceFact = { id: string; customerId: string; agentId: string; assignmentId: string; cycleId: string; sourceId: string | null; eventAt: string };
 export type PerformanceDetails = SupportPage<PerformanceFact> & { visibleCount: number; restrictedCount: number; windowFrom: string; windowTo: string; timeZone: string; queryVersion: string };
-export type SupportWorkbenchSnapshot = { overview: SupportOverview; customers: SupportPage<SupportCustomer> & { evaluatedAt: string; available: boolean; filter: SupportCustomerFilter }; completeness: { unknownCount: number; unknownWindowCount: number; coverageStartAt: string; observedThroughAt: string; observationLagMillis: number; activitySource: "INTERACTIVE_LOGIN" } };
-export type SupportCustomer = {
+export type SupportWorkbenchSnapshot = { team?: TeamContext; overview: SupportOverview; customers: SupportPage<SupportCustomer> & { evaluatedAt: string; available: boolean; filter: SupportCustomerFilter }; completeness: { unknownCount: number; unknownWindowCount: number; coverageStartAt: string; observedThroughAt: string; observationLagMillis: number; activitySource: "INTERACTIVE_LOGIN" } };
+export type SupportCustomer = TeamRow & {
   customerId: string;
   assignmentId: string | null;
   assignmentVersion: number;
@@ -465,7 +466,7 @@ export function parseSupportListFunds(value: unknown, strict = false): SupportLi
     return FUNDS_UNREADABLE;
   }
 }
-function customer(value: unknown, evaluatedAt: string): SupportCustomer {
+function customer(value: unknown, evaluatedAt: string, team?: TeamContext): SupportCustomer {
   const row = object(value, "customer");
   const enabled = bool(row.enabled, "customer.enabled");
   const due = row.due === null ? null : bool(row.due, "customer.due");
@@ -487,6 +488,7 @@ function customer(value: unknown, evaluatedAt: string): SupportCustomer {
     version: count(row.preferenceVersion, "customer.preferenceVersion"),
     customerNo: optionalString(row.customerNo, "customer.customerNo"),
     displayName: nullableString(row.nickname, "customer.nickname") ?? undefined,
+    ...(team?.mode === "PUBLISHED" && row.robot !== true ? parseTeamRow(row) : {}),
     ...(row.invitationCounts === undefined ? {} : { invitationCounts: parseInvitationCounts(row.invitationCounts) }),
     ...(row.inviter === undefined ? {} : { inviter: parseInvitationInviter(object(row.inviter, "customer.inviter")) }),
     ...(row.funds === undefined ? {} : { funds: parseSupportListFunds(row.funds) }),
@@ -545,7 +547,7 @@ function detail(value: unknown): SupportCustomerDetail {
     maintenanceVersion: parsed.version,
   };
 }
-function workbenchSnapshot(value: unknown): SupportWorkbenchSnapshot {
+function workbenchSnapshot(value: unknown, team?: TeamContext): SupportWorkbenchSnapshot {
   const row = object(value, "workbench");
   const scope = object(row.scope, "workbench.scope");
   const mode = enumValue(scope.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "workbench.scope.mode");
@@ -588,7 +590,7 @@ function workbenchSnapshot(value: unknown): SupportWorkbenchSnapshot {
   };
   const available = bool(rawPage.available, "workbench.customers.available");
   // B153：「提现中」算不出时 available=false、total=null；旧后端其他不可用的筛选给 0。不可用时页面不读总数（名单区是可重试的错误卡，总数写「—」），按 0 记。
-  const customers = { ...page(!available && rawPage.total === null ? { ...rawPage, total: 0 } : rawPage, value => customer(value, overview.evaluatedAt)), evaluatedAt: overview.evaluatedAt, available, filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
+  const customers = { ...page(!available && rawPage.total === null ? { ...rawPage, total: 0 } : rawPage, value => customer(value, overview.evaluatedAt, team)), evaluatedAt: overview.evaluatedAt, available, filter: enumValue(rawPage.filter, FILTERS, "workbench.customers.filter") };
   if (!customers.available && (customers.total !== 0 || customers.records.length !== 0)) malformed("workbench.customers.records");
   if (!customers.available && ["TODO", "WAITING_REPLY", "FIRST_CONTACT"].includes(customers.filter)) malformed("workbench.customers.available");
   const completenessValue = {
@@ -600,7 +602,7 @@ function workbenchSnapshot(value: unknown): SupportWorkbenchSnapshot {
     activitySource: enumValue(completeness.activitySource, ["INTERACTIVE_LOGIN"] as const, "workbench.completeness.activitySource"),
   };
   if (completenessValue.unknownWindowCount !== unknownWindowCount) malformed("workbench.completeness.unknownWindowCount");
-  return { overview, customers, completeness: completenessValue };
+  return { overview, customers, completeness: completenessValue, ...(team && { team }) };
 }
 function rules(value: unknown): SupportRules {
   const row = object(value, "rules");
@@ -704,7 +706,51 @@ export function supportSessionBusy(error: unknown): SupportSessionHold | null {
   } catch { return null; }
 }
 
+export type SupportTeamOrder = { teamSort?: TeamSort; teamDirection?: TeamDirection };
+export type SupportTeamQuery = SupportTeamOrder & { expectedTeamVersion?: string };
+
+export function supportTeamParams({ teamSort, teamDirection, expectedTeamVersion }: SupportTeamQuery) {
+  if (expectedTeamVersion !== undefined) nonempty(expectedTeamVersion, "expectedTeamVersion");
+  if (!teamSort || teamSort === "DEFAULT") return { expectedTeamVersion };
+  const direction = teamDirection ?? "ASC";
+  checkTeamSort(teamSort, direction);
+  return { teamSort, teamDirection: direction, expectedTeamVersion };
+}
+
+export function missingSupportTeamRoute(error: unknown) {
+  return error instanceof SupportClientError && error.backendMessage === "RESOURCE_NOT_FOUND"
+    && (error.status === 404 || error.status === 200 && error.apiCode === 404);
+}
+
+type PersonalCustomersQuery = { pageNum: number; pageSize: number; keyword?: string; filter: SupportCustomerFilter; signal?: AbortSignal };
+
+async function teamCustomers(options: PersonalCustomersQuery, team: SupportTeamQuery): Promise<SupportWorkbenchSnapshot> {
+  const { signal, ...params } = options;
+  const pageNum = positive(options.pageNum, "pageNum");
+  const pageSize = positive(options.pageSize, "pageSize");
+  if (pageSize > 100 || !FILTERS.includes(options.filter)) malformed("workbench.customers.query");
+  const path = "/support-workbench/customers/team-stats";
+  const search = query({ ...params, mode: "PERSONAL", includeFunds: "true", ...supportTeamParams(team) });
+  try {
+    return await request(path + search, value => {
+      const context = parseTeamContext(object(value, "workbench"), team.expectedTeamVersion);
+      const result = workbenchSnapshot(value, context);
+      if (result.overview.scope.mode !== "PERSONAL" || result.customers.filter !== options.filter
+        || result.customers.pageNum !== pageNum || result.customers.pageSize !== pageSize) malformed("workbench.customers.queryMismatch");
+      return result;
+    }, { signal });
+  } catch (error) {
+    // cd70b4faf 把这个固定路径匹配到 /customers/{customerId: Long}。新入口的类型参数均由上方固定或校验。
+    const oldDetailBinding = error instanceof SupportClientError && error.status === 400
+      && error.apiCode === 400 && error.backendMessage === "REQUEST_PARAMETER_INVALID";
+    if (!oldDetailBinding && !missingSupportTeamRoute(error)) throw error;
+    const result = await supportClient.snapshot({ ...options, mode: "PERSONAL", includeFunds: true });
+    return { ...result, team: { mode: "LEGACY" } };
+  }
+}
+
 export const supportClient = {
+  teamCustomers,
   /** includeFunds（B153 名单资金块）和「提现中」筛选只给本人客户表用，只在 mode=PERSONAL 时发。 */
   snapshot: (options: { pageNum: number; pageSize: number; keyword?: string; filter?: SupportCustomerFilter; agentId?: number; mode?: SupportReadMode; groupId?: number; from?: string; to?: string; includeFunds?: boolean; signal?: AbortSignal }) =>
     request(`/support-workbench/customers${query({ pageNum: positive(options.pageNum, "pageNum"), pageSize: positive(options.pageSize, "pageSize"), keyword: options.keyword, filter: options.filter === "WITHDRAWING" && options.mode !== "PERSONAL" ? malformed("filter") : options.filter, includeFunds: options.includeFunds ? options.mode === "PERSONAL" ? "true" : malformed("includeFunds") : undefined, agentId: options.agentId, mode: options.mode === undefined ? undefined : enumValue(options.mode, ["PERSONAL", "MANAGED", "ALL"] as const, "mode"), groupId: options.groupId === undefined ? undefined : positive(options.groupId, "groupId"), from: options.from, to: options.to })}`, value => {

@@ -488,6 +488,7 @@ main:has(.rd-page) { scrollbar-gutter: stable; }  /* 给滚动条留位，内容
 .rd-col-group + .rd-col-group { margin-top: 8px; }
 .rd-col-group-hd { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin: 4px 0 4px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
 .rd-col-group-hint { font-weight: var(--rd-weight-regular); color: var(--rd-ink-3); }
+.rd-col-group-note { margin: -2px 0 6px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }
 .rd-col-option { display: flex; align-items: center; gap: 8px; min-height: var(--rd-control-h-sm); color: var(--rd-text); cursor: pointer; }
 .rd-col-pop .rd-col-option { min-height: 28px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); }
 .rd-col-option[data-locked] { color: var(--rd-text-3); cursor: not-allowed; }

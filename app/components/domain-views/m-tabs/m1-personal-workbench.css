@@ -12,17 +12,41 @@
 .m1-recent-list>li{display:grid;grid-template-columns:minmax(100px,1fr) minmax(100px,2fr) auto;align-items:center;gap:12px;padding-block:12px;border-bottom:1px solid var(--rd-line)}
 .m1-recent-list>li>span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .m1-personal-table{table-layout:fixed;width:100%}
+/* 二期「我的客户」支持「显示更多列」展开与横向滚动，首列（客户）和末列（操作）固定；采用自动按内容排布，保证数值、资金和团队格不截断，窄屏或多列自然横滚。 */
+.m1-personal-table[data-team-v2]{table-layout:auto;width:100%}
+.m1-personal-table[data-team-v2] thead tr:last-child th{vertical-align:bottom}
+.m1-personal-table[data-team-v2] :is(th,td){white-space:nowrap;overflow:visible}
+.m1-personal-table[data-team-v2] .m1-col-customer{min-width:156px;max-width:210px}
+.m1-personal-table[data-team-v2] .m1-col-status{min-width:136px}
+.m1-personal-table[data-team-v2] .m1-col-inviter{min-width:108px;max-width:168px}
+.m1-personal-table[data-team-v2] .m1-col-team{min-width:168px}
+.m1-personal-table[data-team-v2] .m1-col-team-num{min-width:110px}
+.m1-personal-table[data-team-v2] .m1-col-funds{min-width:248px}
+.m1-personal-table[data-team-v2] .m1-col-login{min-width:96px}
+.m1-personal-table[data-team-v2] .m1-col-op{min-width:84px}
+.m1-personal-table[data-team-v2] .m1-fund{width:auto;min-width:236px;margin:-4px 0 -4px auto}
+.m1-personal-table[data-team-v2] .m1-customer-name .rd-btn-face{max-width:140px}
+.m1-personal-table[data-team-v2] .m1-col-inviter .rd-cell{max-width:152px}
+.m1-personal-table .m1-th-title{display:inline-flex;align-items:center;gap:4px}
+.m1-personal .rd-panel-sub{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
+.m1-panel-hint{color:var(--rd-ink-3);font-size:var(--rd-text-axis)}
+.m1-personal .rd-filter + .rd-table-scroll,.m1-personal .rd-notice + .rd-table-scroll{margin-top:12px}
+.m1-load-tr td{border-top:0;padding-top:4px;padding-bottom:6px}
+.m1-load-line{display:flex;align-items:center;gap:8px;color:var(--rd-ink-2);font-size:var(--rd-text-aux)}
+.m1-spin{animation:m1-spin 1s linear infinite}
+@keyframes m1-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.m1-spin{animation:none}}
 /* 客户、状态、邀请人、资金（USDT）、上次登录、操作（ST-01；排法 B 列宽 18 / 14.5 / 9.5 / 39 / 11.5 / 7.5，压力行在 1440 不截）。没有邀请人列时它的宽度给客户、状态和资金。 */
-.m1-personal-table .m1-col-customer{width:20%}.m1-personal-table .m1-col-status{width:16%}.m1-personal-table .m1-col-funds{width:45%}.m1-personal-table .m1-col-login{width:11.5%}.m1-personal-table .m1-col-op{width:7.5%}
+.m1-personal-table:not([data-team-v2]) .m1-col-customer{width:20%}.m1-personal-table:not([data-team-v2]) .m1-col-status{width:16%}.m1-personal-table:not([data-team-v2]) .m1-col-funds{width:45%}.m1-personal-table:not([data-team-v2]) .m1-col-login{width:11.5%}.m1-personal-table:not([data-team-v2]) .m1-col-op{width:7.5%}
 /* 实测 1440 下面板内容宽 1125（画板量的是 1136）：状态第二行「待回复 首次待联系」要 154，资金压力行要 382；状态从客户和资金各借 0.5%。 */
-.m1-personal-table[data-inviter] .m1-col-customer{width:17.5%}.m1-personal-table[data-inviter] .m1-col-status{width:15.5%}.m1-personal-table[data-inviter] .m1-col-inviter{width:9.5%}.m1-personal-table[data-inviter] .m1-col-funds{width:38.5%}
-.m1-personal-table[data-invites] .m1-col-customer{width:18%}.m1-personal-table[data-invites] .m1-col-status{width:15.5%}.m1-personal-table[data-invites] .m1-col-invites{width:9%}.m1-personal-table[data-invites] .m1-col-funds{width:38.5%}
-.m1-personal-table[data-inviter][data-invites] .m1-col-customer{width:16.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-status{width:15%}.m1-personal-table[data-inviter][data-invites] .m1-col-inviter{width:9%}.m1-personal-table[data-inviter][data-invites] .m1-col-invites{width:8.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-funds{width:32.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-login{width:11%}
+.m1-personal-table:not([data-team-v2])[data-inviter] .m1-col-customer{width:17.5%}.m1-personal-table:not([data-team-v2])[data-inviter] .m1-col-status{width:15.5%}.m1-personal-table:not([data-team-v2])[data-inviter] .m1-col-inviter{width:9.5%}.m1-personal-table:not([data-team-v2])[data-inviter] .m1-col-funds{width:38.5%}
+.m1-personal-table:not([data-team-v2])[data-invites] .m1-col-customer{width:18%}.m1-personal-table:not([data-team-v2])[data-invites] .m1-col-status{width:15.5%}.m1-personal-table:not([data-team-v2])[data-invites] .m1-col-invites{width:9%}.m1-personal-table:not([data-team-v2])[data-invites] .m1-col-funds{width:38.5%}
+.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-customer{width:16.5%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-status{width:15%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-inviter{width:9%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-invites{width:8.5%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-funds{width:32.5%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-login{width:11%}
 /* 窄屏：头像收起，上次登录和操作按钮一行放下，资金让出宽度，放不下的第二行截在末尾。 */
-@media(max-width:1100px){.m1-personal-table .m1-col-customer{width:19%}.m1-personal-table .m1-col-status{width:19%}.m1-personal-table .m1-col-funds{width:38%}.m1-personal-table .m1-col-login{width:13%}.m1-personal-table .m1-col-op{width:11%}
-  .m1-personal-table[data-inviter] .m1-col-customer{width:17%}.m1-personal-table[data-inviter] .m1-col-status{width:17%}.m1-personal-table[data-inviter] .m1-col-inviter{width:9%}.m1-personal-table[data-inviter] .m1-col-funds{width:33%}
-  .m1-personal-table[data-invites] .m1-col-customer{width:17.5%}.m1-personal-table[data-invites] .m1-col-status{width:17.5%}.m1-personal-table[data-invites] .m1-col-invites{width:14%}.m1-personal-table[data-invites] .m1-col-funds{width:27%}
-  .m1-personal-table[data-inviter][data-invites] .m1-col-customer{width:15.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-status{width:16.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-inviter{width:8.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-invites{width:14%}.m1-personal-table[data-inviter][data-invites] .m1-col-funds{width:22.5%}.m1-personal-table[data-inviter][data-invites] .m1-col-login{width:12%}}
+@media(max-width:1100px){.m1-personal-table:not([data-team-v2]) .m1-col-customer{width:19%}.m1-personal-table:not([data-team-v2]) .m1-col-status{width:19%}.m1-personal-table:not([data-team-v2]) .m1-col-funds{width:38%}.m1-personal-table:not([data-team-v2]) .m1-col-login{width:13%}.m1-personal-table:not([data-team-v2]) .m1-col-op{width:11%}
+  .m1-personal-table:not([data-team-v2])[data-inviter] .m1-col-customer{width:17%}.m1-personal-table:not([data-team-v2])[data-inviter] .m1-col-status{width:17%}.m1-personal-table:not([data-team-v2])[data-inviter] .m1-col-inviter{width:9%}.m1-personal-table:not([data-team-v2])[data-inviter] .m1-col-funds{width:33%}
+  .m1-personal-table:not([data-team-v2])[data-invites] .m1-col-customer{width:17.5%}.m1-personal-table:not([data-team-v2])[data-invites] .m1-col-status{width:17.5%}.m1-personal-table:not([data-team-v2])[data-invites] .m1-col-invites{width:14%}.m1-personal-table:not([data-team-v2])[data-invites] .m1-col-funds{width:27%}
+  .m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-customer{width:15.5%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-status{width:16.5%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-inviter{width:8.5%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-invites{width:14%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-funds{width:22.5%}.m1-personal-table:not([data-team-v2])[data-inviter][data-invites] .m1-col-login{width:12%}}
 .m1-personal-table .m1-th-invites{white-space:nowrap}
 /* 状态：第一行账户和维护，第二行待回复、首次待联系（每格最多两行，ST-04）。 */
 .m1-status-cell{display:flex;flex-direction:column;align-items:flex-start;gap:4px;min-width:0}
