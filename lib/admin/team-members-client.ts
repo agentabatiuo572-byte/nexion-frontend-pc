@@ -183,6 +183,16 @@ export async function fetchTeamMembers(scope: Scope, targetId: string, query: Te
   return parseMembersPage(await usersRequest<unknown>(path, init), query, false);
 }
 
+/** 分析页独立读取二期名单。深页没有版本时先取同条件首页，只交付目标页或不可用状态。 */
+export async function fetchTeamMembersAtPage(scope: Scope, targetId: string, query: TeamMembersQuery) {
+  const first = !query.expectedTeamVersion && query.pageNum > 1
+    ? await fetchTeamMembers(scope, targetId, { ...query, pageNum: 1 }) : null;
+  if (first?.status === "UNAVAILABLE") return first;
+  const page = await fetchTeamMembers(scope, targetId, first ? { ...query, ...teamVersionQuery(first.team) } : query);
+  if (first && (first.userNo !== page.userNo || first.team.teamAsOf !== page.team.teamAsOf)) invalid();
+  return page;
+}
+
 /** 从列表打开时由列表决定版本。未接二期的调用方保持一期，不把有版本的名单降级。 */
 export async function fetchInviteesForTeam(scope: Scope, targetId: string, query: TeamMembersQuery, team?: TeamContext) {
   if (team?.mode === "NO_ACCESS") throw new Error(scope === "c1" ? "USER_TEAM_READ_FORBIDDEN" : "SUPPORT_TEAM_READ_FORBIDDEN");

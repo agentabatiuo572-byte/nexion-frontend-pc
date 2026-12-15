@@ -68,6 +68,8 @@ export interface NavDomain {
   roles?: BuiltinAdminRole[]; // 仅作为真实授权数据不可用时的静态 IA fallback
   l2: NavL2[];
   landingSortOrder?: number;
+  /** 无独立菜单的团队分析详情，按入口分别核验。 */
+  teamAnalysis?: boolean;
 }
 
 const PLATFORM_NAV_ORDER = 14;
@@ -439,6 +441,7 @@ export function visibleDomains(role: AdminRole): NavDomain[] {
 
 export interface NavAccessSnapshot {
   role: AdminRole;
+  roleCode?: string;
   /** 后端 nx_admin_role_menu 的有效菜单码；存在时（即使为空）具有最高优先级。 */
   menuCodes?: string[];
   /** A7 metadata already filtered by the authenticated admin's A6 grants. */
@@ -503,6 +506,10 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
     return upper.includes(`_${code}_`) && /_(WRITE|MANAGE|PUBLISH|EDIT)(_|$)/.test(upper);
   });
   const readOnlyConfig = new Set(snapshot.role === "support" && !supportScopeUnknown ? ["M4", "M5"].filter((code) => !supportWrites(code)) : []);
+  const scoped = snapshot.supportScopedReader ?? snapshot.role === "support";
+  const customerTeam = snapshot.authorities?.includes("service_customer_team_read");
+  const userTeam = snapshot.authorities?.includes("user_c1hub_read") && (scoped ? customerTeam
+    : ["SUPER_ADMIN", "RISK", "AUDITOR", "GROWTH"].includes(snapshot.roleCode ?? ""));
   const canReadB5 = snapshot.authorities?.includes("overview_b5_read");
   const canReadB6 = explicit !== undefined && !isSupportScopedReader(snapshot.supportScopedReader)
     && snapshot.authorities?.includes("finance_d1_read") && snapshot.authorities.includes("finance_d2_read");
@@ -573,6 +580,9 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
       name: !domainNode?.menuName?.trim() || domainNode.menuName.trim() === LEGACY_DOMAIN_NAMES[domain.code]
         ? domain.name : domainNode.menuName.trim(),
       l2,
+      teamAnalysis: domain.code === "C" ? userTeam && l2.some(item => item.id === "C1")
+        : domain.code === "M" && customerTeam && l2.some(item => (item.id === "M1" || item.id === "M3")
+          && snapshot.authorities?.includes(`service_${item.id.toLowerCase()}_read`)),
       landingSortOrder: platform && domainNode?.sortOrder === PLATFORM_NAV_ORDER ? 1 : order(domainNode, domainIndex),
       sortOrder,
     }];
@@ -581,10 +591,19 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
     .map(({ sortOrder: _ignored, ...domain }) => domain);
 }
 
+export function isTeamAnalysisPath(path: string) {
+  return /^\/(?:users\/search|service\/customers)\/[^/]+\/team$/.test(path);
+}
+
 /** Enforce the resolved menu grant on every known console-domain URL. */
 export function canAccessResolvedPath(domains: NavDomain[], pathname: string | null): boolean {
   const path = (pathname || "/").replace(/\/+$/, "") || "/";
   if (path === "/") return domains.some(domain => domain.l2.length > 0);
+  if (isTeamAnalysisPath(path)) {
+    const domainCode = /^\/users\/search\/U\d+\/team$/.test(path) ? "C"
+      : /^\/service\/customers\/[1-9]\d*\/team$/.test(path) ? "M" : null;
+    return domains.some(domain => domain.code === domainCode && domain.teamAnalysis);
+  }
   if (/^\/service\/customers\/[^/]+$/.test(path)) return domains.find(domain => domain.code === "M")?.l2.some(item => item.id === "M1" || item.id === "M3") ?? false;
   const knownDomain = CONSOLE_NAV.find((domain) => path === `/${domain.slug}` || path.startsWith(`/${domain.slug}/`));
   if (!knownDomain) return true;

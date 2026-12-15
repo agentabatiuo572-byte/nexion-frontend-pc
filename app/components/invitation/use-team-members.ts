@@ -58,16 +58,19 @@ export function inviterHref(
 
 type MembersOptions = Pick<InviteesDrawerProps, "open" | "subject" | "scope" | "initialRelation" | "initialPage"
   | "initialFocus" | "initialViewState" | "scopedReader" | "onViewStateChange" | "onTeamReadFailure" | "onCustomerMissing"> & {
-  tableKey: "invitees-members-v2" | "detail-team-members-v2";
+  tableKey: "invitees-members-v2" | "detail-team-members-v2" | "analysis-team-members-v1";
+  /** 分析页自行校验根和统计版本，未发布或没有分析接口也不退到一期。 */
+  readAnalysisPage?: (query: TeamMembersQuery) => Promise<TeamMembersPage>;
   identity?: string;
   paused?: boolean;
 };
 
 export function useTeamMembers({
   open, subject, scope, initialRelation, initialPage = 1, initialViewState, initialFocus, scopedReader,
-  onViewStateChange, onTeamReadFailure, onCustomerMissing, tableKey, identity = "", paused = false,
+  onViewStateChange, onTeamReadFailure, onCustomerMissing, tableKey, identity = "", paused = false, readAnalysisPage,
 }: MembersOptions) {
-  const embedded = tableKey === "detail-team-members-v2";
+  const analysis = tableKey === "analysis-team-members-v1";
+  const embedded = tableKey === "detail-team-members-v2" || analysis;
   const { access: phoneAccess } = useCustomerPhoneAccess(open);
   const initRelation = initialViewState?.relation ?? initialRelation;
   const initPayment = initialViewState?.paymentStatus ?? "ALL";
@@ -115,7 +118,7 @@ export function useTeamMembers({
   const [activeKey, setActiveKey] = useState(subjectKey);
   const sameSubject = open && activeKey === subjectKey;
   const previous = sameSubject ? lastRead : null;
-  const changingVersion = embedded && sameSubject && (!version || (previous !== null && previous.result.team.teamVersion !== version));
+  const changingVersion = embedded && !analysis && sameSubject && (!version || (previous !== null && previous.result.team.teamVersion !== version));
   const page = changingVersion ? 1 : requestedPage;
   useEffect(() => {
     if (changingVersion) setPage(1);
@@ -219,7 +222,8 @@ export function useTeamMembers({
   const notifyMissing = useEffectEvent((targetId: string) => onCustomerMissing?.(targetId));
   const targetId = open && subject ? subject.targetId : "";
   const userNo = subject?.userNo;
-  const read = useEffectEvent((query: TeamMembersQuery) => fetchInviteesForTeam(scope, targetId, query, team));
+  const read = useEffectEvent((query: TeamMembersQuery) => readAnalysisPage
+    ? readAnalysisPage(query) : fetchInviteesForTeam(scope, targetId, query, team));
 
   useEffect(() => {
     if (paused || !open || !targetId || activeKey !== subjectKey || outOfScope) return;
@@ -239,7 +243,7 @@ export function useTeamMembers({
     }).then(
       (result) => {
         if (controller.signal.aborted) return;
-        if (!("team" in result) || (embedded && result.userNo !== userNo)) {
+        if (!("team" in result) || (embedded && !analysis && result.userNo !== userNo)) {
           setLastRead(null);
           setError("暂时没读出邀请名单，请稍后重试。");
           return;
@@ -248,6 +252,7 @@ export function useTeamMembers({
         setFreshNow(Date.now());
         setRootStats(result.teamStats);
         setRootIdentity({ name: operatorNicknameText(result.nickname ?? ""), userNo: result.userNo });
+        if (result.status === "UNAVAILABLE" && analysis) return;
         if (result.status === "UNAVAILABLE") {
           setError(teamMembersView(result).reason ?? "团队统计暂不可用");
           return;
@@ -265,7 +270,9 @@ export function useTeamMembers({
       (cause) => {
         if (controller.signal.aborted) return;
         const failure = teamReadFailure(cause);
-        if (!embedded || failure.kind !== "changed") setLastRead(null);
+        if (analysis) {
+          setLastRead(last => failure.kind === "other" && last?.view === view ? last : null);
+        } else if (!embedded || failure.kind !== "changed") setLastRead(null);
         reportFailure(failure);
         if (failure.kind === "out-of-scope") {
           // 移出查看范围：清空该客户的名字、汇总与成员数据，不保留旧画面。
@@ -295,7 +302,7 @@ export function useTeamMembers({
           return;
         }
         if (failure.kind === "changed") {
-          if ((scope === "c1" || embedded) && onTeamReadFailure) return;
+          if (!analysis && (scope === "c1" || embedded) && onTeamReadFailure) return;
           setError("团队统计已更新，点「重试」重新读取最新统计。");
           return;
         }
@@ -306,7 +313,7 @@ export function useTeamMembers({
     });
 
     return () => controller.abort();
-  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded, version]);
+  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded, analysis, version]);
 
   // 列配置（按账号记偏好；用户列固定首列不进勾选列表，标题副文案写明「用户列不能关」）。
   const columns = useTeamTableColumns(tableKey, [
