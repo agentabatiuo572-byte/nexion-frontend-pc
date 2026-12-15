@@ -457,12 +457,17 @@ export interface EffectiveMenuNode {
   sortOrder?: number | null;
 }
 
+/** H6 是礼品码的内部页面编号。数据库中的 H6 仍属于已退役的里程碑。 */
+export function menuCodeForPage(pageId: string): string {
+  return pageId === "H6" ? "H6_GIFT_CODES" : pageId;
+}
+
 /** 从细粒度权限码提取页面码，例如 platform_a6_read -> A6。 */
 export function menuCodesFromAuthorities(authorities: string[]): string[] {
   const found = new Set<string>();
   for (const authority of authorities) {
     for (const match of authority.toUpperCase().matchAll(/(?:^|_)([A-M]\d+)(?:_|$)/g)) {
-      found.add(match[1] === "I7" ? "I6" : match[1]);
+      found.add(match[1] === "I7" ? "I6" : menuCodeForPage(match[1]));
     }
   }
   // PHONE tools moved to E6; DB menu grants remain authoritative when supplied.
@@ -530,7 +535,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
   return CONSOLE_NAV.flatMap((domain, domainIndex) => {
     const staticOrder = new Map(domain.l2.map((item, index) => [item.id, index]));
     const l2 = domain.l2
-      .filter((item) => item.id !== "M6" && allowed.has(item.id.toUpperCase()) && !readOnlyConfig.has(item.id)
+      .filter((item) => item.id !== "M6" && allowed.has(menuCodeForPage(item.id)) && !readOnlyConfig.has(item.id)
         && (item.id !== "D7" || snapshot.authorities?.includes("finance_d7_read") && (explicit !== undefined || nodes.has("D7")))
         && (item.id !== "D8" || snapshot.authorities?.some(code => /^finance_d[157]_read$/.test(code)))
         && (item.id !== "B5" || canReadB5)
@@ -541,7 +546,7 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
         && (item.id !== "C7" || snapshot.authorities?.includes("user_c7_read"))
         && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReadOwnPerformanceExports))
       .flatMap((item) => {
-        const node = findNode(item.id.toUpperCase(), (candidate) =>
+        const node = findNode(menuCodeForPage(item.id), (candidate) =>
           candidate.routePath === item.path
           && candidate.parentCode?.trim().toUpperCase() === domain.code);
         if (hasMenuMetadata && !node) return [];

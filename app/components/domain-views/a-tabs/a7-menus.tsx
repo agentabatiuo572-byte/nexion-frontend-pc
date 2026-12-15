@@ -27,7 +27,8 @@ import { rbacClosureConclusions, rbacPendingConfirmation, rbacRecoveryView, rbac
 import { useRecoveryDraftDiscard } from "../recovery-draft-discard";
 import { useVerifiedRelease, VerifiedReleaseButton } from "../verified-release";
 import { businessClock, businessZone } from "@/lib/admin/business-time";
-import { CONSOLE_NAV, resolveVisibleDomains, type EffectiveMenuNode, type NavDomain } from "@/lib/nav/console-nav";
+import { H6_PERMISSIONS } from "@/lib/admin/h6-contract";
+import { CONSOLE_NAV, menuCodeForPage, resolveVisibleDomains, type EffectiveMenuNode, type NavDomain } from "@/lib/nav/console-nav";
 import { useReach } from "@/lib/nav/use-reach";
 import {
   ListTime,
@@ -73,7 +74,7 @@ function submenuRouteProblem(path: string, parentCode: string | undefined, menuC
   const page = ONLINE_PAGES.get(path);
   if (!page) return { kind: "unlisted", message: path ? "这个地址没有上线，请改选一个已上线的页面。" : "请选择一个已上线的页面。" } as const;
   if (page.domain.code !== parentCode) return { kind: "mismatch", message: `这个页面在「${page.domain.name}」下，和上一级对不上。` } as const;
-  if (page.item.id !== menuCode) return { kind: "mismatch", message: `这个页面的编号是 ${page.item.id}，和菜单标识对不上。` } as const;
+  if (menuCodeForPage(page.item.id) !== menuCode) return { kind: "mismatch", message: `这个页面的编号是 ${menuCodeForPage(page.item.id)}，和菜单标识对不上。` } as const;
 }
 
 function menuReferenceProblem(node: A7MenuTreeNode) {
@@ -109,15 +110,15 @@ function navPreview(tree: readonly A7MenuTreeNode[]) {
       nodes.push({ menuCode: child.menuCode, menuName: child.menuNameZh || child.menuName, routePath: child.routePath, parentCode: root.menuCode, sortOrder: child.sortOrder });
     }
   }
-  // 客服排行榜按客服读权限插在客服中心里；风险提醒还要它自己的读权才进侧栏。拥有全部菜单的账号这两项权限都有。
+  // 预览模拟拥有全部菜单和对应读取权限的账号。
   const domains = resolveVisibleDomains({ role: "super", menuCodes: codes, menuNodes: nodes,
-    authorities: ["service_m1_read", "overview_b5_read", "bi_l5_read", "finance_d1_read", "finance_d2_read", "finance_d5_read", "finance_d7_read"],
+    authorities: ["service_m1_read", "overview_b5_read", "bi_l5_read", "finance_d1_read", "finance_d2_read", "finance_d5_read", "finance_d7_read", H6_PERMISSIONS.read],
   });
   const shownPages = new Set<string>();
   const shownDomains = new Set<string>();
   for (const domain of domains) {
     shownDomains.add(domain.code);
-    for (const item of domain.l2) shownPages.add(`${domain.code}/${item.id}`);
+    for (const item of domain.l2) shownPages.add(`${domain.code}/${menuCodeForPage(item.id)}`);
   }
   return { domains, shownPages, shownDomains };
 }
@@ -133,7 +134,7 @@ function navStateOf(node: A7MenuTreeNode, parent: A7MenuTreeNode | undefined, pr
     return { shown: false, reason: registered ? "下面没有能显示的页面" : "不是导航里登记的一级菜单" };
   }
   if (preview.shownPages.has(`${parent.menuCode}/${node.menuCode}`)) return { shown: true };
-  const registered = CONSOLE_NAV.find((domain) => domain.code === parent.menuCode)?.l2.find((item) => item.id === node.menuCode);
+  const registered = CONSOLE_NAV.find((domain) => domain.code === parent.menuCode)?.l2.find((item) => menuCodeForPage(item.id) === node.menuCode);
   if (!registered) return { shown: false, reason: "不是导航里登记的页面" };
   if (registered.path !== node.routePath) return { shown: false, reason: `地址没对上已上线的页面 ${registered.path}` };
   return { shown: false, reason: "导航里不显示" };
@@ -796,7 +797,7 @@ function NavPreviewPanel({ preview, hidden, selected }: {
               {open && (
                 <ul>
                   {domain.l2.map((item) => (
-                    <li key={item.id} data-current={selected?.node.menuCode === item.id && selected.parent ? "" : undefined}>{item.name}</li>
+                    <li key={item.id} data-current={selected?.node.menuCode === menuCodeForPage(item.id) && selected.parent ? "" : undefined}>{item.name}</li>
                   ))}
                 </ul>
               )}
@@ -1036,7 +1037,7 @@ function MenuFormDrawer({ mode, tree, isSuperAdmin, onClose, onSubmit }: {
                 onSelect={(next) => {
                   setRouteTyping(null); setRoutePath(next);
                   // 新建时带出这个页面的编号当菜单标识，导航按它找页面。
-                  if (isCreate) setMenuCode(ONLINE_PAGES.get(next)?.item.id ?? menuCode);
+                  if (isCreate) setMenuCode(menuCodeForPage(ONLINE_PAGES.get(next)?.item.id ?? menuCode));
                   if (errorField === "route") { setErrorField(null); setValidationError(""); }
                 }} />
             </div>
