@@ -133,19 +133,25 @@ export function InvitationCountsCell({
   subjectName,
   triggerKey,
   onOpen,
+  unavailableHint,
 }: {
   view: InvitationCountsCellView;
   subjectName: string;
   triggerKey?: string;
   onOpen?: (relation: InviteeRelation, trigger: HTMLButtonElement) => void;
+  /** 可选：人数不可用时替换「稍后刷新再看」的引导文案（如抽屉内改为「点上方『重试』再读一次」）；不传时 C1/M1 原文不变。 */
+  unavailableHint?: string;
 }) {
   if (view.kind === "absent") {
     return <span className="rd-weak">—</span>;
   }
   if (view.kind === "unavailable") {
+    const reason = unavailableHint && view.reason.includes("稍后刷新再看")
+      ? view.reason.replace("稍后刷新再看", unavailableHint)
+      : view.reason;
     return (
       <span className="inv-cnt-tip" onClick={stopRow} onKeyDown={stopRow}>
-        <Explain label={`邀请人数暂不显示：${view.reason}`} content={view.reason}>
+        <Explain label={`邀请人数暂不显示：${reason}`} content={reason}>
           <span className="inv-cnt-dash">—</span>
         </Explain>
       </span>

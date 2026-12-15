@@ -1,0 +1,70 @@
+/* C1 用户列表与邀请名单抽屉共用的单元格样式（c1-user-cells.tsx）。
+ * 拆出独立样式表后，C1 列表与 M1 客服工作台打开的邀请名单抽屉都能加载，两套主题统一走 --rd-* 令牌。 */
+
+.c1-two { display: inline-flex; flex-direction: column; align-items: inherit; min-width: 0; }
+td[data-align="right"] > .c1-two { align-items: flex-end; }
+.c1-main { font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-text); white-space: nowrap; }
+.c1-sub, .c1-aux, .c1-aux .c1-two > span { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-text-3); white-space: nowrap; }
+.c1-strong { font-weight: 500; }
+.c1-num { font-variant-numeric: tabular-nums; }
+.c1-unit { font-size: inherit; font-weight: 400; color: var(--rd-text-3); }  /* 单位和它那一行的数字同字号、400、弱色（VS-52） */
+.c1-strong .rd-weak { font-weight: 400; }  /* 0 和「—」不加粗 */
+.c1-warn { color: var(--rd-warn); }
+.c1-main .c1-count { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+/* 等级是次要信息（ST-76）：辅助字号；颜色按类别用角色三紫（人和等级，VS-17），正常状态靠图标、异常状态图标加文字标签。 */
+.c1-level { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-role-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c1-status-abnormal { gap: 2px; }
+.c1-status-tip { display: inline-flex; }
+.c1-status-tip > .rd-explain[data-term] { border-bottom: 0; }
+.c1-none { font-size: var(--rd-text-aux); color: var(--rd-text-3); }
+.c1-dash { color: var(--rd-text-3); cursor: help; }
+.c1-tip > .rd-explain[data-term]:has(> .c1-dash) { border-bottom: 0; }  /* 只有「—」的解释不画虚线：一列「—」下面各挂一条虚线像两道横线；点开、Enter、悬停照旧 */
+.c1-failed { color: var(--rd-text-3); cursor: help; }
+.c1-failed[data-alone] { color: var(--rd-warn); }  /* 只有这一行失败：橙黄（层级表修订第 4 条） */
+/* 第二行的金额（UVT、累计提现）和第一行同一个类别色（VS-17），只靠辅助字号分主次；单位和「· N 笔」仍是最弱色。 */
+.c1-sub .c1-amt .c1-unit, .c1-sub .c1-amt .c1-count { color: var(--rd-text-3); }
+
+/* 在线 · 最近登录单元格 */
+.c1-login-presence { display: flex; width: 100%; min-width: 264px; }
+.c1-presence-line { display: flex; align-items: center; gap: 4px; width: 100%; max-width: 100%; min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); }
+.c1-presence-cell-dot { width: 6px; height: 6px; border-radius: 50%; flex: none; background: var(--rd-emerald-bar); }
+.c1-presence-online { flex: none; color: var(--rd-emerald); font-weight: 500; }
+.c1-presence-state { flex: none; color: var(--rd-ink); }
+.c1-presence-offline { flex: none; color: var(--rd-ink-2); }
+.c1-presence-client { flex: none; white-space: nowrap; }
+.c1-presence-ago { flex: none; white-space: nowrap; }
+.c1-presence-model { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.c1-presence-device { color: var(--rd-ink); }
+.c1-presence-weak { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; }
+.c1-login-sub { display: inline-flex; align-items: baseline; gap: 4px; max-width: 100%; min-width: 0; white-space: nowrap; }
+.c1-login-at { flex: none; }
+.c1-login-ip { flex: none; white-space: nowrap; }
+.c1-login-sep { color: var(--rd-ink-3); }
+.rd-tag.c1-bot-tag[data-filled] { height: 20px; line-height: 20px; padding-inline: 6px; font-size: var(--rd-text-axis); font-weight: 500; color: var(--rd-ink-2); }
+tr:hover .rd-tag.c1-bot-tag[data-filled] { background: var(--rd-control); }
+
+/* 「提现中」金额在传 onOpen 时是这一行唯一的资金按钮：正文色、直下划线（VS-06）。 */
+.c1-fund-open.rd-weak { color: var(--rd-text-3); }
+.c1-fund-open { padding: 0; border: 0; background: none; color: var(--rd-text); font: inherit; font-variant-numeric: tabular-nums; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.c1-fund-open:hover { text-decoration-thickness: 2px; }
+.c1-fund-open:focus-visible, .c1-ip:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* DESIGN-CORE v3.1 红线 3 / M-04：可用余额与往来资金均用中性墨色，零值用 --rd-ink-zero，不以琥珀/青色替代普通金额。 */
+.c1-hold .c1-amt { color: var(--rd-ink); }
+.c1-hold .c1-zero { color: var(--rd-ink-zero); }
+.c1-flow .c1-amt, .c1-flow .c1-fund-open:not(.rd-weak) { color: var(--rd-ink); }
+.c1-flow .c1-zero, .c1-flow .c1-fund-open.c1-zero { color: var(--rd-ink-zero); }
+.c1-flow .c1-count { color: var(--rd-ink-3); }
+
+/* 邀请人文字格（M-04）：两行显示昵称和编码，长昵称省略、编码不截。 */
+.c1-inviter-link, .c1-inviter-text { display: inline-flex; flex-direction: column; min-width: 0; max-width: 100%; text-decoration: none; color: var(--rd-ink); }
+.c1-inviter-main { display: block; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); color: var(--rd-ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.c1-inviter-sub { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-family: var(--rd-font-mono); white-space: nowrap; }
+.c1-inviter-link .c1-inviter-main { font-weight: 500; text-decoration: underline; text-decoration-color: var(--rd-border-strong); text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) { .c1-inviter-link:hover .c1-inviter-main { text-decoration-color: var(--rd-ink); } }
+.c1-inviter-link:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 4px; }
+.c1-inviter-warn { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); color: var(--rd-warn); white-space: nowrap; }
+
+/* IP：等宽，弱色；点一下选中整段（复制拿完整 IP），悬停和聚焦看全文。 */
+.c1-ip { font-family: var(--rd-font-mono); user-select: all; cursor: text; }
+.c1-ip:hover { color: var(--rd-text-2); }
