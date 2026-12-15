@@ -12,7 +12,7 @@
  * - disabledReason 写在这一项下面，不只放悬停（OP-126）。
  * - 放在可点的表格行里时，点菜单不会打开这一行。
  */
-import { useState, type KeyboardEvent, type ReactNode, useRef } from "react";
+import { Fragment, useState, type KeyboardEvent, type ReactNode, useRef } from "react";
 import * as Popover from "@radix-ui/react-popover";
 import { MoreHorizontal } from "lucide-react";
 import { IconTip } from "./button";
@@ -20,6 +20,8 @@ import { IconTip } from "./button";
 export interface MoreMenuItem {
   key: string;
   label: ReactNode;
+  /** 可选前置图标。 */
+  icon?: ReactNode;
   danger?: boolean;
   disabledReason?: ReactNode;
   onSelect: () => void;
@@ -35,7 +37,13 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
   items[next].focus();
 }
 
-export function MoreMenu({ label = "更多操作", items, disabled = false }: { label?: string; items: readonly MoreMenuItem[]; disabled?: boolean }) {
+export function MoreMenu({ label = "更多操作", items, disabled = false, separateDanger = false }: {
+  label?: string;
+  items: readonly MoreMenuItem[];
+  disabled?: boolean;
+  /** 可选自动在普通项与危险项之间插入分组分隔线（菜单只有危险项时不出现前导分隔线）。默认 false，不改变旧页。 */
+  separateDanger?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
   return (
@@ -43,19 +51,25 @@ export function MoreMenu({ label = "更多操作", items, disabled = false }: { 
       <IconTip label={label}><Popover.Trigger ref={trigger} className="rd-iconbtn" aria-label={label} disabled={disabled}><MoreHorizontal size={16} aria-hidden /></Popover.Trigger></IconTip>
       <Popover.Portal>
         <Popover.Content className="rd-pop rd-menu" role="menu" aria-label={label} align="end" sideOffset={6} collisionPadding={12} onClick={(event) => event.stopPropagation()} onKeyDown={moveFocus}>
-          {items.map((item) => (
-            <button key={item.key} type="button" role="menuitem" className="rd-menu-item" data-danger={item.danger ? "" : undefined} aria-disabled={item.disabledReason ? true : undefined}
-              onClick={() => {
-                if (item.disabledReason) return;
-                setOpen(false);
-                // 先把焦点还给「⋯」：菜单项随即卸载，由它打开的弹窗或抽屉关闭后才有地方把焦点还回来。
-                trigger.current?.focus();
-                item.onSelect();
-              }}>
-              {item.label}
-              {item.disabledReason && <span className="rd-menu-reason">{item.disabledReason}</span>}
-            </button>
-          ))}
+          {items.map((item, index) => {
+            const showSep = index > 0 && separateDanger && Boolean(item.danger) && !items[index - 1]?.danger;
+            return (
+              <Fragment key={item.key}>
+                {showSep && <div role="separator" className="rd-menu-sep" />}
+                <button type="button" role="menuitem" className="rd-menu-item" data-danger={item.danger ? "" : undefined} aria-disabled={item.disabledReason ? true : undefined}
+                  onClick={() => {
+                    if (item.disabledReason) return;
+                    setOpen(false);
+                    // 先把焦点还给「⋯」：菜单项随即卸载，由它打开的弹窗或抽屉关闭后才有地方把焦点还回来。
+                    trigger.current?.focus();
+                    item.onSelect();
+                  }}>
+                  {item.icon ? <span className="rd-menu-label">{item.icon}{item.label}</span> : item.label}
+                  {item.disabledReason && <span className="rd-menu-reason">{item.disabledReason}</span>}
+                </button>
+              </Fragment>
+            );
+          })}
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>

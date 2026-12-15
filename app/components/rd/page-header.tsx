@@ -25,7 +25,7 @@ import type { PageGuideContent } from "@/lib/admin/page-guides";
 import { useConsoleMenuTitle } from "@/app/components/shell/console-menu";
 import { PageGuide } from "./page-guide";
 
-export function PageHeader({ title, summary, pageId, useMenuName = true, guideId = pageId, actions, meta, readOnly, back, guideExtra, guideContent, status, level, facts, align }: {
+export function PageHeader({ title, summary, pageId, useMenuName = true, guideId = pageId, actions, meta, readOnly, back, guideExtra, guideContent, guideOpen, onGuideOpenChange, status, level, facts, align }: {
   title: ReactNode;
   summary?: ReactNode;
   pageId?: string;
@@ -37,6 +37,9 @@ export function PageHeader({ title, summary, pageId, useMenuName = true, guideId
   back?: ReactNode;
   guideExtra?: ReactNode;
   guideContent?: PageGuideContent;
+  /** 可选受控指南开关，让页头入口与空态「先看运营指南」共用同一个开关。 */
+  guideOpen?: boolean;
+  onGuideOpenChange?: (open: boolean) => void;
   /** 详情页：标题后的状态标签。 */
   status?: ReactNode;
   /** 详情页：状态后的等级，弱字。 */
@@ -57,7 +60,16 @@ export function PageHeader({ title, summary, pageId, useMenuName = true, guideId
             <h1 className="rd-head-title">{menuTitle ?? title}</h1>
             {status}
             {level && <span className="rd-head-level">{level}</span>}
-            {pageId && <PageGuide pageId={pageId} guideId={guideId} extra={guideExtra} content={guideContent} />}
+            {pageId && (
+              <PageGuide
+                pageId={pageId}
+                guideId={guideId}
+                extra={guideExtra}
+                content={guideContent}
+                open={guideOpen}
+                onOpenChange={onGuideOpenChange}
+              />
+            )}
           </div>
           {summary && <p className="rd-head-summary">{summary}</p>}
         </div>

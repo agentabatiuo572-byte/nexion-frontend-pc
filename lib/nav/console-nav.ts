@@ -28,6 +28,7 @@ import {
 
 import { B0_BANK_REVIEW_PATH, B0_SUPPORT_TODO_PATH, b0Blocks, b0HasDailyWork } from "@/lib/admin/b0-access";
 import { isSupportScopedReader } from "@/lib/admin/session-role";
+import { H6_PERMISSIONS } from "@/lib/admin/h6-contract";
 import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY } from "@/lib/admin/support-performance-contract";
 
 export type BuiltinAdminRole =
@@ -200,7 +201,7 @@ export const CONSOLE_NAV: NavDomain[] = [
       { id: "H3", name: "用户任务管理", path: "/growth/quest", prdAnchor: "H3", batch: "V3", status: "flagship" },
       { id: "H4", name: "活动中心", path: "/growth/events", prdAnchor: "H4", batch: "V3", status: "flagship" },
       { id: "H5", name: "签到与UVT奖励", path: "/growth/daily", prdAnchor: "H5", batch: "V3", status: "flagship" },
-      // H6 已折入 H5 同页，里程碑在 H5 页面内明确分区展示；不再声明一个后端未登记的独立菜单。
+      { id: "H6", name: "礼品码", path: "/growth/gift-codes", prdAnchor: "H6", batch: "V3", status: "flagship" },
       { id: "H7", name: "代金券", path: "/growth/vouchers", prdAnchor: "H7", batch: "V3", status: "flagship" },
       { id: "H8", name: "新人礼与邀请奖励", path: "/growth/referral-rewards", prdAnchor: "H8", batch: "V3", status: "flagship" },
       { id: "H9", name: "首页与网络展示设置", path: "/growth/public-stats", prdAnchor: "H9", batch: "V3", status: "flagship" },
@@ -456,12 +457,17 @@ export interface EffectiveMenuNode {
   sortOrder?: number | null;
 }
 
+/** H6 是礼品码的内部页面编号。数据库中的 H6 仍属于已退役的里程碑。 */
+export function menuCodeForPage(pageId: string): string {
+  return pageId === "H6" ? "H6_GIFT_CODES" : pageId;
+}
+
 /** 从细粒度权限码提取页面码，例如 platform_a6_read -> A6。 */
 export function menuCodesFromAuthorities(authorities: string[]): string[] {
   const found = new Set<string>();
   for (const authority of authorities) {
     for (const match of authority.toUpperCase().matchAll(/(?:^|_)([A-M]\d+)(?:_|$)/g)) {
-      found.add(match[1] === "I7" ? "I6" : match[1]);
+      found.add(match[1] === "I7" ? "I6" : menuCodeForPage(match[1]));
     }
   }
   // PHONE tools moved to E6; DB menu grants remain authoritative when supplied.
@@ -529,17 +535,18 @@ export function resolveVisibleDomains(snapshot: NavAccessSnapshot): NavDomain[] 
   return CONSOLE_NAV.flatMap((domain, domainIndex) => {
     const staticOrder = new Map(domain.l2.map((item, index) => [item.id, index]));
     const l2 = domain.l2
-      .filter((item) => item.id !== "M6" && allowed.has(item.id.toUpperCase()) && !readOnlyConfig.has(item.id)
+      .filter((item) => item.id !== "M6" && allowed.has(menuCodeForPage(item.id)) && !readOnlyConfig.has(item.id)
         && (item.id !== "D7" || snapshot.authorities?.includes("finance_d7_read") && (explicit !== undefined || nodes.has("D7")))
         && (item.id !== "D8" || snapshot.authorities?.some(code => /^finance_d[157]_read$/.test(code)))
         && (item.id !== "B5" || canReadB5)
         && (item.id !== "B6" || canReadB6)
+        && (item.id !== "H6" || snapshot.authorities?.includes(H6_PERMISSIONS.read))
         && (item.id !== "L5" || canReadL5)
         && (item.id !== "L7" || explicit !== undefined && snapshot.authorities?.includes("bi_l7_read"))
         && (item.id !== "C7" || snapshot.authorities?.includes("user_c7_read"))
         && (!supportScopeUnknown || !["M1", "M2", "M3"].includes(item.id) || item.id === "M1" && canReadOwnPerformanceExports))
       .flatMap((item) => {
-        const node = findNode(item.id.toUpperCase(), (candidate) =>
+        const node = findNode(menuCodeForPage(item.id), (candidate) =>
           candidate.routePath === item.path
           && candidate.parentCode?.trim().toUpperCase() === domain.code);
         if (hasMenuMetadata && !node) return [];
@@ -616,6 +623,7 @@ export const REDESIGNED_PATHS: readonly string[] = ["/", "/finance/withdrawals",
   "/finance-products/staking",
   "/growth/vouchers",
   "/growth/daily",
+  "/growth/gift-codes",
   "/platform/config",
   "/platform/events",
   "/platform/params-registry",

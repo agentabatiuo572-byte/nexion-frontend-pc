@@ -1,0 +1,745 @@
+/* H6 礼品码列表页布局与单元格样式：全部复用 --rd-* 变量，不定义页面私有 token，不写裸色值或裸字号。 */
+
+.h6-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-4);
+  min-width: 0;
+}
+
+.h6-head-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  white-space: nowrap;
+}
+
+.h6-head-reason {
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  white-space: nowrap;
+}
+
+.h6-head-readonly {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  white-space: nowrap;
+}
+
+.h6-readonly-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  height: var(--rd-control-h-sm);
+  padding: 0 var(--rd-space-2);
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-surface);
+  border: 1px solid var(--rd-border);
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: var(--rd-weight-medium);
+  white-space: nowrap;
+}
+
+.h6-readonly-text {
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  white-space: nowrap;
+}
+
+/* 4 格统计带数字骨架：保留真实标签与副标题，仅数字位占位 */
+.h6-band-skel-val {
+  width: 56px;
+  height: 28px;
+  margin-block: 4px;
+  border-radius: var(--rd-radius-tag);
+}
+
+/* 主列表面板：顶栏（页签 + 计数 + 角色说明）+ 筛选条 + 表格 + 分页 */
+.h6-panel-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--rd-space-3);
+  padding: var(--rd-space-4) var(--rd-space-5) var(--rd-space-3);
+}
+
+.h6-panel-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-3);
+  min-width: 0;
+}
+
+.h6-total-count {
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: var(--rd-weight-semibold);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.h6-role-note {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+.h6-role-note > svg {
+  flex: none;
+}
+
+.h6-filter-zone {
+  padding: 0 var(--rd-space-5) var(--rd-space-3);
+  border-bottom: 1px solid var(--rd-line);
+}
+
+.h6-filter-zone .rd-filter {
+  margin: 0;
+}
+
+.h6-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-width: 0;
+}
+
+.h6-search-ico {
+  position: absolute;
+  left: var(--rd-space-3);
+  color: var(--rd-text-3);
+  pointer-events: none;
+  flex: none;
+}
+
+.h6-search-wrap .rd-input {
+  width: 100%;
+  padding-left: calc(var(--rd-space-3) + var(--rd-icon-sm) + var(--rd-space-2));
+}
+
+.h6-batch-select {
+  display: inline-flex;
+  flex: none;
+}
+
+.h6-batch-picker {
+  min-width: 210px;
+}
+
+.h6-batch-picker .rd-input::placeholder {
+  color: var(--rd-text);
+  opacity: 1;
+}
+
+.h6-load-line {
+  padding: var(--rd-space-3) var(--rd-space-5) 0;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+}
+
+/* 表格单元格细节 */
+.h6-table th {
+  white-space: nowrap;
+}
+
+.h6-table td {
+  vertical-align: middle;
+}
+
+.h6-table :is(th, td):first-child {
+  padding-left: var(--rd-panel-pad-x);
+}
+
+.h6-table :is(th, td):last-child {
+  padding-right: var(--rd-panel-pad-x);
+}
+
+.h6-sub-ellipsis {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.h6-fold-only {
+  display: none;
+}
+
+.h6-unclaimed-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.h6-batch-table :is(th, td).h6-col-expiry {
+  padding-left: var(--rd-space-3);
+}
+
+.h6-main-strong {
+  font-weight: var(--rd-weight-semibold);
+  color: var(--rd-text);
+}
+
+.h6-zero {
+  color: var(--rd-ink-zero);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-warn-text {
+  color: var(--rd-warn);
+  font-weight: var(--rd-weight-semibold);
+}
+
+/* 实色张数进度条（对齐原型 .gen-prog，对比度 >= 4:1，无渐变） */
+.h6-prog {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--rd-space-2);
+  max-width: 100%;
+  white-space: nowrap;
+}
+
+.h6-prog-track {
+  position: relative;
+  width: 40px;
+  height: 5px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-seg-track);
+  overflow: hidden;
+  flex: none;
+}
+
+.h6-prog-fill {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  min-width: 4px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-ink-2);
+}
+
+.h6-prog-fill-bad {
+  background: var(--rd-rose-bar);
+}
+
+.h6-prog-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.h6-status-cell {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--rd-space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.h6-status-note {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  white-space: nowrap;
+}
+
+.h6-status-note .rd-list-time {
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.h6-fold-only,
+.h6-fold-only.h6-status-note,
+.h6-table .rd-cell-sub:has(> .h6-fold-only) {
+  display: none;
+}
+
+/* 金额展示：永不省略、永不截断；每个币种独立一行，数字与单位不拆开，极端合法长数允许在格内折行显示全文 */
+.h6-col-reward .rd-cell-main,
+.h6-claim-col-reward .rd-cell-main {
+  white-space: normal;
+  overflow: visible;
+  text-overflow: clip;
+}
+
+.h6-reward-money {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.h6-money-line {
+  display: block;
+  min-width: 0;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-money-plus,
+.h6-money-unit {
+  white-space: nowrap;
+}
+
+.h6-money-num {
+  overflow-wrap: anywhere;
+}
+
+.h6-claim-reward {
+  display: block;
+  min-width: 0;
+  white-space: normal;
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-claim-money-part {
+  display: inline-block;
+  max-width: 100%;
+  white-space: normal;
+}
+
+.h6-claim-inline-space {
+  display: inline;
+}
+
+.h6-claim-extra {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  vertical-align: bottom;
+}
+
+.h6-row-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--rd-space-1);
+  white-space: nowrap;
+}
+
+.h6-row-link {
+  text-decoration: none;
+}
+
+/* 打码码值显示：前 4 位 + 分组圆点 + 后 4 位，圆点使用 --rd-ink-3 确保 >=4.5:1 对比度 */
+.h6-mask {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-text);
+  white-space: nowrap;
+}
+
+.h6-mask-dots {
+  color: var(--rd-ink-3);
+  letter-spacing: 0.04em;
+}
+
+.h6-pager-wrap {
+  padding: 0 var(--rd-space-5) var(--rd-space-4);
+}
+
+.h6-pager-wrap .rd-pager {
+  margin-top: 0;
+  border-top: 1px solid var(--rd-line);
+  padding-top: var(--rd-space-3);
+}
+
+/* 面板内空态 / 失败态（居中排布，小图标底低于 H2 容器阈值） */
+.h6-state-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: var(--rd-space-2);
+  padding: calc(var(--rd-space-8) + var(--rd-space-2)) var(--rd-space-6);
+  min-height: 280px;
+}
+
+.h6-state-icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+  color: var(--rd-text-2);
+  margin-bottom: var(--rd-space-1);
+}
+
+.h6-state-icon[data-tone="error"] {
+  background: var(--rd-rose-soft);
+  color: var(--rd-rose);
+}
+
+.h6-state-title {
+  margin: 0;
+  color: var(--rd-text);
+  font-size: var(--rd-text-section);
+  line-height: var(--rd-lh-section);
+  font-weight: var(--rd-weight-semibold);
+}
+
+.h6-state-desc {
+  margin: 0;
+  max-width: 600px;
+  color: var(--rd-text-2);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+}
+
+.h6-state-line {
+  display: block;
+}
+
+.h6-state-actions {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: var(--rd-space-2);
+  margin-top: var(--rd-space-2);
+}
+
+.h6-state-meta {
+  margin-top: var(--rd-space-1);
+  color: var(--rd-text-3);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-variant-numeric: tabular-nums;
+}
+
+.h6-state-inline-code {
+  font-family: var(--rd-font-mono);
+  color: var(--rd-text);
+  font-weight: var(--rd-weight-medium);
+}
+
+.h6-state-inline-num {
+  font-variant-numeric: tabular-nums;
+  color: var(--rd-text);
+  font-weight: var(--rd-weight-medium);
+}
+
+@media (max-width: 1420px) {
+  .h6-batch-table {
+    table-layout: fixed;
+    width: 100%;
+    --rd-cell-pad: 4px;
+    --rd-cell-pad-y: 10px;
+    font-size: var(--rd-text-aux);
+    line-height: var(--rd-lh-aux);
+  }
+
+  .h6-claims-table {
+    table-layout: fixed;
+    width: 100%;
+    --rd-cell-pad: 5px;
+    --rd-cell-pad-y: 10px;
+    font-size: var(--rd-text-aux);
+    line-height: var(--rd-lh-aux);
+  }
+
+  .h6-table :is(th, td):first-child {
+    padding-left: var(--rd-space-4);
+  }
+
+  .h6-table :is(th, td):last-child {
+    padding-right: var(--rd-space-4);
+  }
+
+  .h6-table .rd-cell-sub {
+    font-size: var(--rd-text-axis);
+    line-height: var(--rd-lh-axis);
+  }
+
+  /* 1280 下按 ST-75 重新分配列宽：其余 9 列合计 85.0%，每张内容列自适应余量约 15.0%，金额与有效期完整可读、零溢出 */
+  .h6-batch-table .h6-col-batch {
+    width: 14.0%;
+  }
+
+  .h6-batch-table .h6-col-reward {
+    width: auto;
+  }
+
+  .h6-batch-table .h6-col-qty {
+    width: 13.4%;
+  }
+
+  .h6-batch-table .h6-col-claimed {
+    width: 5.2%;
+  }
+
+  .h6-batch-table .h6-col-unclaimed {
+    width: 5.4%;
+  }
+
+  .h6-batch-table .h6-col-voided {
+    width: 5.4%;
+  }
+
+  .h6-batch-table .h6-col-expired {
+    width: 4.8%;
+  }
+
+  .h6-batch-table .h6-col-expiry {
+    width: 14.8%;
+  }
+
+  .h6-batch-table .h6-col-status {
+    width: 11.4%;
+  }
+
+  .h6-batch-table .h6-col-actions {
+    width: 10.6%;
+  }
+
+  /* 领取记录 1280 下 7 列固定分配：其余 6 列合计 84.4%，整组内容列自适应余量约 15.6%，打码码值与每币种均完整可读 */
+  .h6-claims-table .h6-claim-col-time {
+    width: 14.2%;
+  }
+
+  .h6-claims-table .h6-claim-col-user {
+    width: 8.8%;
+  }
+
+  .h6-claims-table .h6-claim-col-batch {
+    width: 12.8%;
+  }
+
+  .h6-claims-table .h6-claim-col-code {
+    width: 22.6%;
+  }
+
+  .h6-claims-table .h6-claim-col-reward {
+    width: auto;
+  }
+
+  .h6-claims-table .h6-claim-col-usdt {
+    width: 12.6%;
+  }
+
+  .h6-claims-table .h6-claim-col-device {
+    width: 13.4%;
+  }
+
+  .h6-claim-money-part,
+  .h6-claim-extra {
+    display: block;
+  }
+
+  .h6-claim-inline-space {
+    display: none;
+  }
+
+  .h6-table .rd-cell {
+    max-width: 100%;
+  }
+
+  .h6-prog {
+    gap: var(--rd-space-1);
+  }
+
+  .h6-prog-track {
+    width: 34px;
+  }
+
+  .h6-mask {
+    gap: var(--rd-space-1);
+    font-size: var(--rd-text-axis);
+    line-height: var(--rd-lh-axis);
+  }
+
+  .h6-mask-dots {
+    letter-spacing: 0;
+  }
+}
+
+@media (max-width: 1380px) {
+  /* N5：审计员 1280 等中窄屏保持「只读」标签紧挨刷新，说明句收在下一行贴右，避免把左栏页头说明挤出孤字 */
+  .h6-stack .rd-head-main:has(.h6-head-readonly) {
+    padding-bottom: calc(var(--rd-lh-aux) + var(--rd-space-1));
+  }
+
+  .h6-stack .rd-head-main:has(.h6-head-readonly) > .rd-head-side {
+    margin-bottom: calc(-1 * (var(--rd-lh-aux) + var(--rd-space-1)));
+  }
+
+  .h6-stack .rd-head-actions:has(.h6-head-readonly) {
+    display: grid;
+    grid-template-columns: auto auto;
+    justify-content: end;
+    justify-items: end;
+    align-items: center;
+    row-gap: var(--rd-space-1);
+    column-gap: var(--rd-space-2);
+  }
+
+  .h6-stack .rd-head-actions:has(.rd-head-time):has(.h6-head-readonly) {
+    grid-template-columns: auto auto auto;
+  }
+
+  .h6-head-readonly {
+    display: contents;
+  }
+
+  .h6-readonly-text {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+}
+
+@media (max-width: 1180px) {
+  .h6-batch-table {
+    table-layout: fixed;
+    width: 100%;
+    --rd-cell-pad: 3px;
+    --rd-cell-pad-y: 10px;
+  }
+
+  .h6-claims-table {
+    table-layout: fixed;
+    width: 100%;
+    --rd-cell-pad: 4px;
+    --rd-cell-pad-y: 10px;
+  }
+
+  .h6-batch-table :is(th, td):first-child {
+    padding-left: var(--rd-space-2);
+  }
+
+  .h6-batch-table :is(th, td):last-child {
+    padding-right: var(--rd-space-2);
+  }
+
+  .h6-claims-table :is(th, td):first-child {
+    padding-left: var(--rd-space-3);
+  }
+
+  .h6-claims-table :is(th, td):last-child {
+    padding-right: var(--rd-space-3);
+  }
+
+  /* ≤1180 批次表折叠已作废、已过期（并入未领）与有效期（并入状态），保证 1024 无横向滚动且状态常显 */
+  .h6-batch-table .h6-col-voided,
+  .h6-batch-table .h6-col-expired,
+  .h6-batch-table .h6-col-expiry,
+  .h6-batch-table tbody tr[aria-hidden] td:nth-child(6),
+  .h6-batch-table tbody tr[aria-hidden] td:nth-child(7),
+  .h6-batch-table tbody tr[aria-hidden] td:nth-child(8) {
+    display: none;
+  }
+
+  /* ≤1180 领取记录表折叠批次（并入码次行）与直发 USDT（并入整组内容次行），保证 1024 无横向滚动 */
+  .h6-claims-table .h6-claim-col-batch,
+  .h6-claims-table .h6-claim-col-usdt,
+  .h6-claims-table tbody tr[aria-hidden] td:nth-child(3),
+  .h6-claims-table tbody tr[aria-hidden] td:nth-child(6) {
+    display: none;
+  }
+
+  .h6-fold-only,
+  .h6-fold-only.h6-status-note,
+  .h6-table .rd-cell-sub:has(> .h6-fold-only) {
+    display: block;
+  }
+
+  .h6-unclaimed-cell .h6-fold-only {
+    color: var(--rd-text-3);
+    font-size: var(--rd-text-axis);
+    line-height: var(--rd-lh-axis);
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* 右对齐未领列（右距 3px）与左对齐状态列（左距 9px）之间保持 ST-75 12px 最小间距 */
+  .h6-batch-table :is(th, td).h6-col-status {
+    padding-left: calc(var(--rd-space-2) + 1px);
+  }
+
+  .h6-batch-table .h6-row-actions > .rd-iconbtn:last-child {
+    margin-right: calc(-1 * var(--rd-space-1));
+  }
+
+  /* 批次表 7 列：其余 6 列合计 80.5%，每张内容列自适应余量约 19.5%，总宽严格贴合 100%，零 1px 溢出 */
+  .h6-batch-table .h6-col-batch {
+    width: 17.4%;
+  }
+
+  .h6-batch-table .h6-col-reward {
+    width: auto;
+  }
+
+  .h6-batch-table .h6-col-qty {
+    width: 14.6%;
+  }
+
+  .h6-batch-table .h6-col-claimed {
+    width: 7.0%;
+  }
+
+  .h6-batch-table .h6-col-unclaimed {
+    width: 10.1%;
+  }
+
+  .h6-batch-table .h6-col-status {
+    width: 17.2%;
+  }
+
+  .h6-batch-table .h6-col-actions {
+    width: 14.2%;
+  }
+
+  /* 领取记录表 5 列：其余 4 列合计 78.6%，整组内容列自适应余量约 21.4%，总宽严格贴合 100%，零溢出 */
+  .h6-claims-table .h6-claim-col-time {
+    width: 18.0%;
+  }
+
+  .h6-claims-table .h6-claim-col-user {
+    width: 11.8%;
+  }
+
+  .h6-claims-table .h6-claim-col-code {
+    width: 29.8%;
+  }
+
+  .h6-claims-table .h6-claim-col-reward {
+    width: auto;
+  }
+
+  .h6-claims-table .h6-claim-col-device {
+    width: 19.0%;
+  }
+
+  .h6-prog-track {
+    width: 18px;
+  }
+}

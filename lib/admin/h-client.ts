@@ -1,6 +1,14 @@
 import { H3_PRODUCT_DETAIL_ROUTE_PREFIX, h3QuestConfigWriteRefusal, type H3Model } from "./h3-contract";
 import { SKU_SERIES_CODES } from "./device-monthly-target";
 import { h5RuleWriteRefusal } from "./h5-contract";
+import {
+  H6_EXPORT_HEADERS, H6InvalidResponseError, h6Paths,
+  parseH6Batches, parseH6BatchDetail, parseH6BatchVoid, parseH6Claims, parseH6Codes, parseH6CodeVoid,
+  parseH6Created, parseH6Plaintext, parseH6Retry, parseH6TrialProducts,
+  type H6BatchQuery, type H6ClaimQuery, type H6CodeQuery, type H6CreateRequest, type H6ExportFile,
+  type H6ExportRequest, type H6PlaintextRequest, type H6Reason,
+} from "./h6-contract";
+import { assertAdminExportSession, captureAdminExportSession } from "./export-masking";
 import { parseH4StatisticsJson, readH4Statistics } from "./h4-statistics";
 import { h4CommandRequest } from "./h4-mutations";
 import { validEventCopyReadiness, type EventCopyReadiness } from "./event-rule-form";
@@ -15,6 +23,8 @@ import { depositPolicyUnits } from "@/lib/admin/cregis-deposit-policy";
 import { validateH7VoucherMoneyPrecision } from "./h7-voucher-money";
 import { buyListProductNos, H2_BUY_LIST_PATH, isBuyListReceipt, type BuyListWrite } from "./h2-trial-purchase";
 import { businessStamp, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
+
+export { visibleReasonLength as h6ReasonLength } from "./a2-client";
 
 interface ApiResult<T> {
   code: number;
@@ -194,6 +204,10 @@ export async function growthRequest<T>(path: string, init?: RequestInit, idempot
     headers,
     cache: "no-store",
   });
+  return readGrowthResult<T>(response, path, init, strictOutcome);
+}
+
+async function readGrowthResult<T>(response: Response, path: string, init?: RequestInit, strictOutcome = false): Promise<T> {
   // 与兄弟 client(e1/f1/a4…)同款:2xx 但响应体不是 JSON(网关 HTML 错误页)时
   // 原写法会抛英文 SyntaxError,绕过下面这条已备中文的归因分支。
   const result = (await (path === "/quest-events/tasks"
@@ -727,6 +741,83 @@ export async function updateH5EarnTickInterval(value: string | number, reason: s
     { method: "PATCH", body: commandBody("tick", value, reason) },
     "h5-earn-tick",
   );
+}
+
+// H6：建批未知只查 A2，重试生成和作废可带原键原参重发。明文、导出再次申请要新理由和新键。
+function h6Post(body: H6Reason, key: string): RequestInit {
+  if (!key?.trim()) throw new Error("IDEMPOTENCY_KEY_REQUIRED");
+  if (key.length > 128) throw new Error("REQUEST_PARAMETER_INVALID");
+  return {
+    method: "POST", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", "Idempotency-Key": key },
+  };
+}
+
+export async function fetchH6Batches(filters: H6BatchQuery = {}) {
+  return parseH6Batches(await growthRequest(h6Paths.batches(filters)));
+}
+
+export async function createH6Batch(body: H6CreateRequest, key: string) {
+  return parseH6Created(await growthRequest(h6Paths.create, h6Post(body, key), undefined, true));
+}
+
+export async function fetchH6BatchDetail(batchId: string) {
+  return parseH6BatchDetail(await growthRequest(h6Paths.detail(batchId)), batchId);
+}
+
+export async function fetchH6Codes(batchId: string, query: H6CodeQuery) {
+  return parseH6Codes(await growthRequest(h6Paths.codes(batchId, query)));
+}
+
+export async function requestH6Plaintext(batchId: string, serial: number, body: H6PlaintextRequest, key: string) {
+  const isCurrent = captureAdminExportSession();
+  const path = h6Paths.plaintext(batchId, serial);
+  const result = await growthRequest(path, h6Post(body, key), undefined, true);
+  assertAdminExportSession(isCurrent);
+  return parseH6Plaintext(result, serial);
+}
+
+export async function exportH6Codes(batchId: string, body: H6ExportRequest, key: string): Promise<H6ExportFile> {
+  const isCurrent = captureAdminExportSession();
+  const path = h6Paths.export(batchId);
+  const init = h6Post(body, key);
+  const response = await guardedFetch(`/api/admin/growth${path}`, { ...init, cache: "no-store" });
+  const { headers } = response;
+  if (!response.ok || headers.get("Content-Type")?.split(";")[0].trim().toLowerCase() !== "text/csv") {
+    // 和其他 H 域请求一样抛出带 status、apiCode、apiMessage、details 的 ApiResult 错误。
+    await readGrowthResult(response, path, init, true);
+    throw new H6InvalidResponseError();
+  }
+  const bytes = await response.arrayBuffer();
+  assertAdminExportSession(isCurrent);
+  if (!bytes.byteLength) throw new H6InvalidResponseError();
+  return {
+    bytes,
+    mode: headers.get(H6_EXPORT_HEADERS.mode),
+    range: headers.get(H6_EXPORT_HEADERS.range),
+    recordedAt: headers.get(H6_EXPORT_HEADERS.recordedAt),
+  };
+}
+
+export async function retryH6Batch(batchId: string, body: H6Reason, key: string) {
+  return parseH6Retry(await growthRequest(h6Paths.retry(batchId), h6Post(body, key), undefined, true));
+}
+
+export async function voidH6Batch(batchId: string, body: H6Reason, key: string) {
+  return parseH6BatchVoid(await growthRequest(h6Paths.voidBatch(batchId), h6Post(body, key), undefined, true));
+}
+
+export async function voidH6Code(batchId: string, serial: number, body: H6Reason, key: string) {
+  const path = h6Paths.voidCode(batchId, serial);
+  return parseH6CodeVoid(await growthRequest(path, h6Post(body, key), undefined, true), serial);
+}
+
+export async function fetchH6Claims(filters: H6ClaimQuery = {}) {
+  return parseH6Claims(await growthRequest(h6Paths.claims(filters)));
+}
+
+export async function fetchH6TrialProducts() {
+  return parseH6TrialProducts(await growthRequest(h6Paths.trialProducts));
 }
 
 export type H7PendingApproval = {

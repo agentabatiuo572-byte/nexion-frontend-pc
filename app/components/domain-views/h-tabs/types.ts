@@ -16,6 +16,7 @@ import type { DCtx } from "../d-tabs/types";
 import type { ActionConfirmReq as BaseActionConfirmReq } from "../k-tabs/types";
 import type { BusinessFormValue, IconName, InlineOperationApproval } from "../design-kit";
 import type { ToastKind } from "@/lib/store/ui";
+import type { H6Access } from "@/lib/admin/h6-contract";
 
 export type { ConfirmReq, ConfirmChip } from "../k-tabs/types";
 
@@ -34,4 +35,9 @@ export type HCtx = Omit<DCtx, "openActionConfirm" | "toast"> & {
   currentActionConfirm: () => ActionConfirmReq | null;
   /** UI convenience only; the backend remains the final authority boundary. */
   can: (authority: string) => boolean;
+};
+
+/** H6 不提供通用 can，敏感操作统一按 access.action 和当前对象判断。 */
+export type H6Ctx = Pick<HCtx, "toast" | "openActionConfirm" | "confirmOpen" | "currentActionConfirm"> & {
+  access: H6Access;
 };

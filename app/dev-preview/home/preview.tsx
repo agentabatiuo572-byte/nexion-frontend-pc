@@ -19,7 +19,7 @@ import { DAILY_REPORT_PATH, type HomeYesterdayIssue } from "@/lib/admin/daily-re
 import { getB0PageGuide } from "@/lib/admin/page-guides";
 import { B5_FROM_HOME, B5_PATH } from "@/lib/admin/risk-feed";
 import { coverDaysText } from "@/lib/admin/treasury-cover-days";
-import { canAccessResolvedPath, CONSOLE_NAV, menuCodesFromAuthorities, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { canAccessResolvedPath, CONSOLE_NAV, menuCodeForPage, menuCodesFromAuthorities, resolveVisibleDomains } from "@/lib/nav/console-nav";
 import { B0ReadError, type B0BusinessSummary, type B0Kpi, type B0SummaryPeriod } from "@/lib/admin/b0-client";
 import { readB3Dashboard } from "@/lib/admin/b3-client";
 import { HomeBento, HomeBusiness, HomeCurrent, HomeFund, HomePending, HomeStatusBanner, HomeYesterdayCard, type HomeBusinessData, type HomeYesterday } from "@/app/_console/command-center/home";
@@ -76,7 +76,7 @@ const PREVIEW_AUTHORITIES = [
   "overview_b1_read", "overview_b2_read", "overview_b3_read", "overview_b5_read", "overview_b0_export",
   "emergency_j1_read", "risk_k4_read",
   "device_e4_read", "device_e5_read", "user_c1_read", "bi_l1_read", "bi_l2_read", "bi_l3_read",
-  "finprod_g2_read", "growth_h8_read", "growth_promotion_read", "platform_a2_read", "service_m1_read",
+  "finprod_g2_read", "growth_h8_read", "growth_promotion_read", "growth_h6_gift_read", "platform_a2_read", "service_m1_read",
 ];
 
 const EXTRA_VARIANTS: Record<string, Variant> = {
@@ -230,7 +230,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
   const variant = ALL_VARIANTS[stateName];
   const foldsData = foldsDataset(stateName, variant?.base);
   const authorities = variant?.authorities ?? PREVIEW_AUTHORITIES;
-  const menuCodes = variant?.authorities ? menuCodesFromAuthorities(authorities) : CONSOLE_NAV.flatMap((domain) => domain.l2.map((item) => item.id));
+  const menuCodes = variant?.authorities ? menuCodesFromAuthorities(authorities) : CONSOLE_NAV.flatMap((domain) => domain.l2.map((item) => menuCodeForPage(item.id)));
   if (variant?.b6Menu !== false) menuCodes.push("B6");
   const role = "superadmin";
   const domains = variant?.authorities ? resolveVisibleDomains({ role, authorities, menuCodes }) : CONSOLE_NAV;

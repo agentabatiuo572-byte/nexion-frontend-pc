@@ -164,11 +164,21 @@ export const InlineRetry = forwardRef<HTMLButtonElement, { onRetry: () => void; 
 
 const NOTICE_ICON: Record<StateTone, LucideIcon> = { ok: CheckCircle2, warn: AlertTriangle, danger: ShieldAlert, progress: Clock3, done: Info, neutral: Info };
 
-/** actionBelow：正文超过一行、动作不止一个时，动作排到正文下面，和正文左边对齐，正文占满整条宽（DT-09）。多段正文用 <p>。 */
-export function Notice({ tone, title, action, actionBelow, children }: { tone: StateTone; title?: ReactNode; action?: ReactNode; actionBelow?: boolean; children?: ReactNode }) {
+export type NoticeVariant = "default" | "bordered";
+
+/** actionBelow：正文超过一行、动作不止一个时，动作排到正文下面，和正文左边对齐，正文占满整条宽（DT-09）。多段正文用 <p>。variant="bordered" 为状态浅底加同色 1px 边、无左侧色条（VS-94）。 */
+export function Notice({ tone, title, action, actionBelow, variant = "default", children }: {
+  tone: StateTone;
+  title?: ReactNode;
+  action?: ReactNode;
+  actionBelow?: boolean;
+  /** 可选合规外观："bordered" 为状态浅底 + 同色 1px 边、无左侧色条（VS-94）；默认 "default" 外观不变。 */
+  variant?: NoticeVariant;
+  children?: ReactNode;
+}) {
   const Icon = NOTICE_ICON[tone];
   return (
-    <div className="rd-notice" data-tone={tone} role={tone === "danger" ? "alert" : "status"}>
+    <div className="rd-notice" data-tone={tone} data-variant={variant === "bordered" ? "bordered" : undefined} role={tone === "danger" ? "alert" : "status"}>
       <Icon className="rd-notice-icon" size={16} strokeWidth={1.9} aria-hidden />
       <div className="rd-notice-text">
         {title && <div className="rd-notice-title">{title}</div>}
