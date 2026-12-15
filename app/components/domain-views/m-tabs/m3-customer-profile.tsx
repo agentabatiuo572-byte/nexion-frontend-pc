@@ -159,6 +159,12 @@ function mergeProfileGroups(previous: CustomerProfile, next: SupportProfile, gro
   return updated;
 }
 
+// 撤域事件同步使会话详情和资料各路的请求戳失效，后到的拒绝不再通知。
+export function invalidateProfileRead(ctx: MCtx, cause: unknown, page: "M1" | "M3", customerId: string, conversationNo?: string) {
+  ctx.invalidateScope(conversationNo, customerId, { text: "你没有查看这位客户的权限", page });
+  if (!supportCustomerNotFound(cause)) announcePermissionDenied({ silent: true });
+}
+
 export function M3CustomerProfile({ ctx, customerId, source, transferEntry = true, conversation, firstContactRobot = false, scopeVersion, onHistory, messageError, onRetryMessages, openRequest = 0, onShowLockedOperation }: { ctx: MCtx; customerId: string; source: "M1" | "M3"; transferEntry?: boolean; conversation?: SessionConvo; firstContactRobot?: boolean; scopeVersion?: number; onHistory?: (no: string) => void; messageError?: string; onRetryMessages: () => void; /** 每加一次打开一次全部资料：窄宽时入口在对话头的菜单里。 */ openRequest?: number; /** 标签和备注被原操作锁住时「去看原操作」的去处；不传就不显示这个按钮。 */ onShowLockedOperation?: () => void }) {
   const pathname = usePathname(), searchParams = useSearchParams();
   const reach = useReach();
@@ -268,9 +274,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     if (fromRead ? !isSupportFundDenial(cause) : !isSupportScopeDenial(cause)) return false;
     if (revokedScope.current !== scopeKey) {
       revokeScope();
-      ctx.invalidateScope(conversation?.id, customerId, fromRead
-        ? { text: "你没有查看这位客户的权限", page: source } : undefined);
-      if (fromRead && !supportCustomerNotFound(cause)) announcePermissionDenied({ silent: true });
+      if (fromRead) invalidateProfileRead(ctx, cause, source, customerId, conversation?.id);
+      else ctx.invalidateScope(conversation?.id, customerId);
     }
     return true;
   };
