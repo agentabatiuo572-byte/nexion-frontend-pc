@@ -1975,7 +1975,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const customerCondFollow = queryState.basis === "PERIOD_EVENT"
     ? `期间按 ${queryState.month} 发生时归属 · 首充按注册以来 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`
     : queryState.basis === "CURRENT_ASSET"
-      ? `按当前设备 · 不取历史首充和累计业绩额 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`
+      ? `按当前设备 · 不取历史首充和累计业绩额 · 活跃按${activityWindowText}`
       : `按现在名下客户 · 首充按注册以来 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`;
   const customerTeamExplain = isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats)
     ? <p>团队列（含更多列）固定为累计 USDT，按当前邀请关系统计，和奖励结算记录不一定一致；带下划线的人数可点开名单，其余团队数和金额只显示。</p>
