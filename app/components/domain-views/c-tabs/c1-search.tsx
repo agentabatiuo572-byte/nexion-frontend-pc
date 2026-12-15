@@ -639,11 +639,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const exportCooldownUntil = useRef(0);
 
   const queryKey = JSON.stringify([applied, page, pageSize]);
-  const sourceQuery = useRef(queryKey);
+  // 换版和越界也会调用 setPage；仅操作员翻页时解除来源绑定。
+  const sourceFilters = JSON.stringify([applied, pageSize]);
+  const sourceQuery = useRef(sourceFilters);
   useEffect(() => {
-    if (queryKey !== sourceQuery.current) forgetDrawerSource();
-    sourceQuery.current = queryKey;
-  }, [queryKey]);
+    if (sourceFilters !== sourceQuery.current) forgetDrawerSource();
+    sourceQuery.current = sourceFilters;
+  }, [sourceFilters]);
   useEffect(() => { if (canReadTeam) setTeamProblem(null); }, [queryKey, canReadTeam]);
   const listKey = JSON.stringify([scope, phoneEpoch, queryKey, activePresence]);
   const exportCountKey = JSON.stringify(appliedQuery);
@@ -2151,7 +2153,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       {/* 服务端分页：总数只在这里写一次（DP-61），换条件时暂留上一次的总数（ST-32）。 */}
       {!listError && list && list.data.total > 0 && (
         <Pager label="用户列表" total={list.data.total} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={listLoading}
-          onPage={setPage} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
+          onPage={next => { forgetDrawerSource(); setPage(next); }} onPageSize={(size) => { setPageSize(size); setPage(1); }} />
       )}
     </Panel>
     <C1FundsDrawer user={fundsUser} onClose={() => setFundsUser(null)}

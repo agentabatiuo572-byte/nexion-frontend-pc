@@ -18,6 +18,7 @@ import { supportEnhancements, type SupportCustomerDetailWithProfile } from "@/li
 import { useReasonRule } from "@/lib/admin/use-reason-rule";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { useReach } from "@/lib/nav/use-reach";
+import { forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { SupportSeatRoleModal } from "./m1-overview";
 import "./m-support-workbench.css";
@@ -1163,7 +1164,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           })}
         </tbody>
       </Table>
-      {customerTotal > 0 && <Pager label="我的客户" hideTotal total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
+      {customerTotal > 0 && <Pager label="我的客户" hideTotal total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={next => { forgetDrawerSource(); setPage(next); }} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
     <InviteesDrawer

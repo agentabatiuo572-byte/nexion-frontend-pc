@@ -8,6 +8,18 @@ type Trip = { id: string; key: string; raw: string };
 let owner: string | undefined;
 let trips: Trip[] = [];
 
+// 只规范化比较用的副本，不改地址栏或分析页的 returnTo。翻页由操作入口解绑，
+// 系统校正的页码和客户统计续页版本不决定是否仍是这次往返的来源。
+export function drawerSourceUrl(href: string, source?: "c1" | "personal" | "analytics") {
+  const split = href.indexOf("?");
+  if (split < 0) return href;
+  const params = new URLSearchParams(href.slice(split + 1));
+  if (source) params.delete("page");
+  if (source === "analytics") params.delete("expectedVersion");
+  params.sort();
+  return href.slice(0, split) + (params.size ? `?${params}` : "");
+}
+
 // M1 写回查询时原本会覆盖整个自定义 state。只传本页用的编号，路由状态由外壳照常合入。
 export function drawerSourceState() {
   const id = history.state?.[STATE_KEY];

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
-import { drawerReturn, drawerSourceState, forgetDrawerSource, startDrawerTrip } from "@/lib/nav/team-drawer-trip";
+import { drawerReturn, drawerSourceState, drawerSourceUrl, forgetDrawerSource, startDrawerTrip } from "@/lib/nav/team-drawer-trip";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
@@ -43,15 +43,20 @@ export function readTeamOrder(params: URLSearchParams, source: Source): SupportT
   return { teamSort, teamDirection: teamDirection ?? "ASC" };
 }
 
-function readReturn(key: string, adminId: number): ReturnState | undefined {
+function readReturn(key: string, source: Source, adminId: number): ReturnState | undefined {
   try {
-    const saved = JSON.parse(drawerReturn(key) ?? sessionStorage.getItem(key) ?? "null");
-    if (!adminId || saved?.adminId !== adminId || saved.returnTo !== location.pathname + location.search
+    const trip = drawerReturn(key);
+    const saved = JSON.parse(trip ?? sessionStorage.getItem(key) ?? "null");
+    const href = location.pathname + location.search;
+    if (!adminId || saved?.adminId !== adminId || typeof saved.returnTo !== "string"
+      || (trip ? drawerSourceUrl(saved.returnTo, source) !== drawerSourceUrl(href, source) : saved.returnTo !== href)
       || (saved.version === undefined ? !saved.resume?.analysisEntry : typeof saved.version !== "string" || !saved.version.trim())
       || saved.queryVersion !== undefined && !/^saq-v1:[0-9a-f]{64}$/.test(saved.queryVersion)
       || saved.resume !== undefined && (!/^[1-9]\d*$/.test(saved.resume.root) || !Number.isSafeInteger(Number(saved.resume.root))
         || !validResume(saved.resume, saved.version))) return;
-    return { version: saved.version, queryVersion: saved.queryVersion, resume: saved.resume && safeResume(saved.resume),
+    // 校正后的历史按当前网址续读，不再把原续页的失效查询版补回首页。
+    const queryVersion = !trip || drawerSourceUrl(saved.returnTo) === drawerSourceUrl(href) ? saved.queryVersion : undefined;
+    return { version: saved.version, queryVersion, resume: saved.resume && safeResume(saved.resume),
       keyword: saved.resume?.analysisEntry ? sourceKeyword(saved.keyword) : undefined };
   } catch { return; }
 }
@@ -74,7 +79,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
 
   // 两张表都会在初次读取时写回网址；仅更换已应用查询时解除这条历史的绑定。
   function replaceQuery(url: URL, keyword = "") {
-    const query = JSON.stringify([url.search, keyword]);
+    const query = JSON.stringify([drawerSourceUrl(url.pathname + url.search, source), keyword]);
     if (sourceQuery.current !== undefined && sourceQuery.current !== query) forgetDrawerSource();
     sourceQuery.current = query;
     window.history.replaceState(drawerSourceState(), "", url);
@@ -87,7 +92,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   // 可见范围读完、来源表确定后再接回原版本。首次渲染时地址或会话可能还没就绪。
   function restore() {
     if (!adminId || location.pathname !== "/service/overview") return;
-    const saved = allowed ? readReturn(key, adminId) : undefined;
+    const saved = allowed ? readReturn(key, source, adminId) : undefined;
     clearReturn();
     if (!saved) return;
     version.current = saved.version;
@@ -116,7 +121,8 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     try {
       const returnTo = location.pathname + location.search;
       const raw = JSON.stringify({
-        adminId, returnTo, version: team.mode === "PUBLISHED" ? team.teamVersion : undefined,
+        adminId, returnTo: trip ? drawerSourceUrl(returnTo) : returnTo,
+        version: team.mode === "PUBLISHED" ? team.teamVersion : undefined,
         queryVersion: queryVersion ?? undefined,
         keyword: trip && sourceKeyword(trip.keyword),
         resume: resume && safeResume(focus && "tripId" in focus ? { ...resume, analysisEntry: true } : { ...resume, focus }),

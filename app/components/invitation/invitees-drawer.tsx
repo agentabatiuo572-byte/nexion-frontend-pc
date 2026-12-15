@@ -176,7 +176,8 @@ export function InviteesDrawer(props: Omit<InviteesDrawerProps, "analysisHref" |
     onClose: () => { forgetDrawerSource(); props.onClose(); },
     onViewStateChange: view => {
       const initial = props.initialViewState;
-      if (props.focusAnalysis && initial && (Object.keys(view) as (keyof TeamMembersViewState)[]).some(key => initial[key] !== view[key])) {
+      // 名单读取成功也可能收回越界页码；主动翻页在翻页入口解绑。
+      if (props.focusAnalysis && initial && (Object.keys(view) as (keyof TeamMembersViewState)[]).some(key => key !== "page" && initial[key] !== view[key])) {
         forgetDrawerSource();
       }
       props.onViewStateChange?.(view);
@@ -449,6 +450,7 @@ function LegacyInviteesDrawer({
             canNext={page < lastReadablePage}
             onPage={(nextPage) => {
               if (nextPage === page || (nextPage > page && nextPage > lastReadablePage)) return;
+              forgetDrawerSource();
               setLoading(true);
               setPage(Math.min(nextPage, lastReadablePage));
             }}
@@ -548,7 +550,7 @@ function LegacyInviteesDrawer({
                   <div className="rd-block-state-action inv-partial-actions">
                     <Button size="sm" onClick={retry}>重试</Button>
                     {page > 1 && (
-                      <Button size="sm" onClick={() => { setLoading(true); setPage(1); }}>回到第 1 页</Button>
+                      <Button size="sm" onClick={() => { forgetDrawerSource(); setLoading(true); setPage(1); }}>回到第 1 页</Button>
                     )}
                   </div>
                 </div>

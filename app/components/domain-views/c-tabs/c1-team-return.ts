@@ -1,4 +1,4 @@
-import { drawerReturn, startDrawerTrip } from "@/lib/nav/team-drawer-trip";
+import { drawerReturn, drawerSourceUrl, startDrawerTrip } from "@/lib/nav/team-drawer-trip";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import { c1KeywordUrlValue, CUSTOMER_FILTER_URL_MARKER, readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
 import { TEAM_SORTS, type TeamRelation } from "@/lib/admin/team-statistics";
@@ -38,7 +38,8 @@ export function safeResume(resume: TeamResume): TeamResume {
 // 资料返回用一次性记录，分析页按往返编号取原入口；姓名、汇总和行数据都重新读取。
 export function rememberTeamReturn(adminId: number, returnTo: string, { version, resume }: TeamReturn, scopedKeyword?: string, tripId?: string) {
   try {
-    const raw = JSON.stringify({ adminId, returnTo, version, resume: resume && safeResume(resume), scopedKeyword });
+    const raw = JSON.stringify({ adminId, returnTo: tripId ? drawerSourceUrl(returnTo) : returnTo,
+      version, resume: resume && safeResume(resume), scopedKeyword });
     if (tripId) startDrawerTrip(tripId, KEY, raw);
     else sessionStorage.setItem(KEY, raw);
   } catch {
@@ -69,7 +70,8 @@ export function readTeamReturn(adminId: number, returnTo: string, incomingTrip?:
     const raw = trip ?? sessionStorage.getItem(KEY);
     if (!raw) return;
     const saved = JSON.parse(raw);
-    if (saved?.adminId !== adminId || saved.returnTo !== returnTo) return;
+    if (saved?.adminId !== adminId || typeof saved.returnTo !== "string") return;
+    if (trip ? drawerSourceUrl(saved.returnTo, "c1") !== drawerSourceUrl(returnTo, "c1") : saved.returnTo !== returnTo) return;
     const { version, resume }: TeamReturn = saved;
     const scopedKeyword = typeof saved.scopedKeyword === "string" ? saved.scopedKeyword as string : "";
     if (version !== undefined && (typeof version !== "string" || !version.trim())) return;

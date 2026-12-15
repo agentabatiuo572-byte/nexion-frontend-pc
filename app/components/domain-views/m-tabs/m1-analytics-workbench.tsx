@@ -64,7 +64,7 @@ import { teamFreshness } from "@/lib/admin/team-display";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
 import { readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
-import { claimDrawerSource } from "@/lib/nav/team-drawer-trip";
+import { claimDrawerSource, forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 
 
 const M1SupervisorPool = dynamic(() => import("./m1-supervisor-pool").then(m => m.M1SupervisorPool), { loading: DomainModuleLoading });
@@ -1736,6 +1736,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     if (!data) return;
     const next = nextAnalyticsPage(queryState, data, number);
     if (!next) return;
+    forgetDrawerSource();
     controllerRef.current?.abort(); generation.current++; setData(null); setProfileId(null);
     setPendingPager(paginationFor(data));
     // Paging keeps the signed query; all other edits use the reset reducer.
