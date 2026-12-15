@@ -16,6 +16,7 @@ import { fundReasonText, type FundReasonCode, type ListFundPath, type SupportLis
 import type { SupportAdvisor } from "@/lib/admin/support-advisor-contract";
 import { ASSIGNMENT_SOURCE_LABELS } from "@/lib/admin/support-advisor-contract";
 import { AdvisorName, AdvisorNone, advisorFullText } from "@/app/components/support-advisor-view";
+import "./c1-user-cells.css";
 
 const DECIMAL_STR = /^([+-]?)(\d+)(?:\.(\d*))?$/;
 
@@ -187,10 +188,10 @@ export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds
 }
 
 /**
- * 提现中：金额是这一行唯一的资金按钮，打开资金明细（落在「提现中」段，决定 1-7）；第二行笔数和「另 n 笔未知」。
- * 只有状态未知的单：金额「—」（悬停原因）仍是打开资金明细的按钮（codex F01），第二行「n 笔状态未知」。同列统一 2 位小数，完整值放 title 与 aria-label。
+ * 提现中：传 onOpen 时金额是这一行唯一的资金按钮，打开资金明细（落在「提现中」段，决定 1-7）；省略 onOpen 时纯文本展示不下钻（CP-35 反例）。
+ * 第二行笔数和「另 n 笔未知」。只有状态未知的单：有 onOpen 时金额「—」（悬停原因）仍是打开资金明细的按钮（codex F01），省略 onOpen 时走只读 Dash；第二行「n 笔状态未知」。同列统一 2 位小数，完整值放 title 与 aria-label。
  */
-export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFunds; name: string; onOpen: () => void }) {
+export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFunds; name: string; onOpen?: () => void }) {
   if (!funds || funds.status === "ERROR") return <span className="rd-weak">—</span>;
   const u = funds.unfinished;
   const amount = piece(funds, ["unfinished.count", "unfinished.principalTotalUsdt"], u?.principalTotalUsdt);
@@ -198,7 +199,7 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
   const unknown = u?.unknownCount ?? 0;
   if (amount.kind === "denied") return <Denied />;
   if (amount.kind === "dash") {
-    const open = unknown > 0
+    const open = unknown > 0 && onOpen
       ? <IconTip label={amount.why}><button type="button" className="c1-fund-open rd-weak" aria-label={`${name}的提现中金额暂时无法确认，${fmtNum(unknown)} 笔状态未知，打开资金明细`}
         onClick={(event) => { event.stopPropagation(); onOpen(); }}>—</button></IconTip>
       : <Dash why={amount.why} />;
@@ -208,14 +209,17 @@ export function UnfinishedCell({ funds, name, onOpen }: { funds?: SupportListFun
   const isEmptyZero = fmt.zero && (count ?? 0) === 0 && unknown === 0;
   // 列表格写已批的短句「另 n 笔未知」（copy.md 01A）：写全「状态未知」这一列要宽 26px，1440 满列会横滚；悬停看全句，资金明细和详情写全。
   const sub = <>{fmtNum(count ?? 0)} 笔{unknown > 0 && <> · <span className="c1-warn" title={`另 ${fmtNum(unknown)} 笔提现状态暂时无法确认，不算进金额`}>另 {fmtNum(unknown)} 笔未知</span></>}</>;
+  const fullLabel = `${fmt.full} USDT`;
   return (
     <span className="c1-two c1-num c1-flow">
       <span className="c1-main">
         {isEmptyZero ? (
-          <span className="rd-weak c1-zero" title={`${fmt.full} USDT`} aria-label={`${fmt.full} USDT`}>{fmt.text}</span>
-        ) : (
-          <button type="button" className={fmt.zero ? "c1-fund-open rd-weak c1-zero" : "c1-fund-open"} title={`${fmt.full} USDT`} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
+          <span className="rd-weak c1-zero" title={fullLabel} aria-label={fullLabel}>{fmt.text}</span>
+        ) : onOpen ? (
+          <button type="button" className={fmt.zero ? "c1-fund-open rd-weak c1-zero" : "c1-fund-open"} title={fullLabel} aria-label={`${name}的提现中 ${amountDisplay(amount.text)} USDT，打开资金明细`}
             onClick={(event) => { event.stopPropagation(); onOpen(); }}>{fmt.text}</button>
+        ) : (
+          <span className={fmt.zero ? "rd-weak c1-zero" : "c1-amt"} title={fullLabel} aria-label={fullLabel}>{fmt.text}</span>
         )}
       </span>
       <span className="c1-sub">{sub}</span>

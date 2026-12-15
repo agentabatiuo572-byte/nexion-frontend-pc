@@ -2,21 +2,27 @@
 
 /**
  * 邀请名单抽屉（共用件：C1 用户列表、M1「我的客户」、M1「客户统计」）。
- * 版式与层次对齐 M1 统计明细抽屉（Drawer + PageTabs + Table + Pager）：
+ * 版式与层次对齐 M1 统计明细抽屉（Drawer wide + PageTabs + Table + Pager）：
  * - 标题带对象名字与用户编码；
  * - 「直接邀请 N」「间接邀请 N」两页签，点哪个数字就开哪个页签，切页签回第 1 页；
- * - 抽屉内仅 `.rd-drawer-body` 一层滚动，分页固定在 Drawer 底栏；
- * - 完整覆盖加载、读取失败可重试、0 人、名单不全（PARTIAL）、客服无权（403 SUPPORT_TEAM_READ_FORBIDDEN）与不可点行。
+ * - 列序与 C1 用户列表对齐，窄屏抽屉内表格横向滚动、首列固定、两侧影子提示，分页固定在 Drawer 底栏；
+ * - 完整覆盖加载、读取失败可重试、0 人、名单不全（PARTIAL）、客服无权（403 SUPPORT_TEAM_READ_FORBIDDEN）、资金范围、旧版响应与不可点行。
  */
-import { useEffect, useEffectEvent, useState } from "react";
+import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { Ban, CheckCircle2, CircleHelp, Lock, OctagonX, Snowflake, Users, type LucideIcon } from "lucide-react";
+import { Users } from "lucide-react";
 import {
-  BlockState, Button, Drawer, ListTime, Notice, Pager, PageTabs, StatusTag,
-  Table, TableLoading, Td, Th, Tr, useTabIds, type StateTone,
+  BlockState, Button, Drawer, Notice, Pager, PageTabs,
+  Table, TableLoading, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
+import {
+  BalanceCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell,
+} from "@/app/components/domain-views/c-tabs/c1-user-cells";
+import {
+  InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView,
+} from "./invitation-counts-cell";
 import { supportCustomerNotFound } from "@/lib/admin/m-support-client";
-import { businessZone } from "@/lib/admin/business-time";
+import { businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useReach } from "@/lib/nav/use-reach";
@@ -72,24 +78,15 @@ export interface InviteesDrawerProps {
   }) => Promise<InviteesPage>;
 }
 
-type AccountStatusMeta = { label: string; tone: StateTone; icon: LucideIcon; abnormal?: boolean };
-
-const ACCOUNT_STATUS_MAP: Record<string, AccountStatusMeta> = {
-  ACTIVE: { label: "正常", tone: "neutral", icon: CheckCircle2 },
-  FROZEN: { label: "冻结", tone: "warn", icon: Snowflake, abnormal: true },
-  RESTRICTED: { label: "受限", tone: "warn", icon: Lock, abnormal: true },
-  BANNED: { label: "封禁", tone: "danger", icon: OctagonX, abnormal: true },
-  DISABLED: { label: "已注销", tone: "done", icon: Ban },
-  DELETED: { label: "已删除", tone: "done", icon: Ban },
-};
-
-/** TX-40：列头为「账户状态」，含「状态」二字，未知状态写「未知」。 */
-const ACCOUNT_STATUS_UNKNOWN: AccountStatusMeta = { label: "未知", tone: "warn", icon: CircleHelp, abnormal: true };
-
-function accountStatusMeta(raw: string | null | undefined): AccountStatusMeta {
-  const key = String(raw ?? "").trim().toUpperCase();
-  return ACCOUNT_STATUS_MAP[key] ?? ACCOUNT_STATUS_UNKNOWN;
+/** 注册日期：按业务时区只显示 YYYY-MM-DD，悬停看完整时间（TX-26 / ST-04），时区由列头注明一次。 */
+function InviteeRegDate({ value }: { value: unknown }) {
+  useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
+  const time = businessListTime(value);
+  if (!time.iso) return <span className="rd-list-time">{time.short}</span>;
+  return <time className="rd-list-time" dateTime={time.iso} title={time.full}>{time.full.slice(0, 10)}</time>;
 }
+
+type InviteesDisplayMeta = Pick<InviteesPage, "showFunds" | "fundsVisibility" | "hasMemberDetails" | "showIp">;
 
 function tabCountValue(value: number | null | undefined): number | string {
   if (value === null || value === undefined) return "—";
@@ -137,6 +134,7 @@ export function InviteesDrawer({
   const [retryTick, setRetryTick] = useState(0);
   const [loading, setLoading] = useState(false);
   const [data, setData] = useState<InviteesPage | null>(null);
+  const [lastMeta, setLastMeta] = useState<InviteesDisplayMeta | null>(null);
   const [error, setError] = useState("");
   const [forbidden, setForbidden] = useState<"" | "support-team" | "generic">("");
   const [tabTotals, setTabTotals] = useState<{ direct: number | null; indirect: number | null }>({
@@ -155,6 +153,7 @@ export function InviteesDrawer({
     setPage(initialPage);
     setPageSize(DEFAULT_INVITEE_PAGE_SIZE);
     setData(null);
+    setLastMeta(null);
     setError("");
     setForbidden("");
     setTabTotals({
@@ -192,6 +191,12 @@ export function InviteesDrawer({
           return;
         }
         setData(result);
+        setLastMeta({
+          showFunds: result.showFunds,
+          fundsVisibility: result.fundsVisibility,
+          hasMemberDetails: result.hasMemberDetails,
+          showIp: result.showIp,
+        });
         if (result.status === "AVAILABLE" && result.total !== null) {
           setTabTotals((prev) => (
             relation === "DIRECT"
@@ -248,21 +253,39 @@ export function InviteesDrawer({
     onClose();
   };
 
-  const zoneLabel = businessZone().label;
+  const zoneLabel = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone).label;
   const showLayer = relation === "INDIRECT";
-  const colCount = showLayer ? 4 : 3;
+  const activeMeta = data ?? lastMeta;
+  const showFunds = activeMeta?.showFunds ?? false;
+  const fundsVisibility = activeMeta?.fundsVisibility ?? "NONE";
+  const hasMemberDetails = activeMeta?.hasMemberDetails ?? false;
+  const showIp = activeMeta?.showIp ?? false;
+  const colCount = 5 + (showLayer ? 1 : 0) + (showFunds ? 3 : 0);
   const isLoading = loading || (!data && !error && !forbidden && Boolean(targetId));
   // PARTIAL.total 仅表示已读数。分页范围和页签只使用同一关系上次确切的人数。
   const exactTotal = relation === "DIRECT" ? tabTotals.direct : tabTotals.indirect;
   const showPager = !forbidden && !error && data && data.status !== "FAILED";
   // 读取范围可能在翻页时缩小。确切人数只用于展示，不能据此继续请求不可读的页。
   const lastReadablePage = data?.total == null ? 1 : Math.max(1, Math.ceil(data.total / pageSize));
-  const isPartialEmpty = !isLoading && data?.status === "PARTIAL" && data.records.length === 0;
-  const hasUnnavigable = scope === "support" && Boolean(data?.records.some((row) => !row.navigable));
+  const records = data?.records ?? [];
+  const isPartialEmpty = !isLoading && data?.status === "PARTIAL" && records.length === 0;
+  const hasUnnavigable = scope === "support" && records.some((row) => !row.navigable);
+  const fundsReadableRows = showFunds ? records.filter((row) => !row.fundsOutOfScope).length : 0;
+  const fundErrorRows = showFunds ? records.filter((row) => !row.fundsOutOfScope && row.funds?.status === "ERROR").length : 0;
+  const allFundsFailed = !isLoading && fundsReadableRows > 0 && fundErrorRows === fundsReadableRows;
+  const fundsScopeNote = fundsVisibility === "OWN_CUSTOMERS" ? "只显示你名下客户的资金。" : "";
+  const scopeNote = hasUnnavigable
+    ? (fundsVisibility === "OWN_CUSTOMERS"
+      ? "带下划线的客户在你的查看范围内，可点开资料并查看资金；其余仅显示基本资料，资金写「—」。"
+      : "带下划线的客户在你的查看范围内，可点开资料；其余仅显示基本资料。")
+    : (fundsVisibility === "OWN_CUSTOMERS" && !isLoading && records.length > 0
+      ? "资金列只显示你名下客户的资金。"
+      : "");
   const displayName = subject?.name.trim() || "";
 
   return (
     <Drawer
+      wide
       open={open && Boolean(subject)}
       onClose={handleClose}
       title="邀请名单"
@@ -347,12 +370,15 @@ export function InviteesDrawer({
                   邀请关系数据暂时无法完整核对，当前名单可能不完整。
                 </Notice>
               )}
-              {hasUnnavigable && (
-                <p className="inv-drawer-scope-note">
-                  带下划线的客户在你的查看范围内，可点开资料；其余仅显示基本资料。
-                </p>
+              {allFundsFailed && (
+                <Notice tone="warn" title="资金加载失败" action={<Button size="sm" onClick={retry}>重试</Button>}>
+                  可用余额、提现中和累计数据加载失败，其余资料照常。点「重试」重新加载这一页。
+                </Notice>
               )}
-              {!isLoading && data && data.records.length === 0 && data.status === "AVAILABLE" ? (
+              {scopeNote && (
+                <p className="inv-drawer-scope-note">{scopeNote}</p>
+              )}
+              {!isLoading && data && records.length === 0 && data.status === "AVAILABLE" ? (
                 <BlockState
                   state="empty"
                   title={relation === "DIRECT" ? "暂无直接邀请成员" : "暂无间接邀请成员"}
@@ -381,23 +407,60 @@ export function InviteesDrawer({
                 <div className="inv-drawer-table">
                   <Table
                     label={relation === "DIRECT" ? "直接邀请名单" : "间接邀请名单"}
-                    className={showLayer ? "inv-list-table inv-list-indirect" : "inv-list-table inv-list-direct"}
+                    density="compact"
+                    className="inv-list-table"
                     aria-busy={isLoading}
                   >
-                    <colgroup>
-                      <col className="inv-col-user" />
-                      <col className="inv-col-status" />
-                      {showLayer && <col className="inv-col-layer" />}
-                      <col className="inv-col-reg" />
-                    </colgroup>
                     <thead>
                       <Tr>
-                        <Th>用户</Th>
-                        <Th>账户状态</Th>
-                        {showLayer && <Th>层级</Th>}
-                        <Th>
+                        <Th sticky="start" className="inv-col-user">用户</Th>
+                        <Th className="inv-col-status">状态 · 等级</Th>
+                        {showLayer && <Th className="inv-col-layer">层级</Th>}
+                        <Th
+                          align="right"
+                          className="inv-col-invites"
+                          title={invitationCountsHeaderExplain(false)}
+                        >
+                          邀请人数
+                        </Th>
+                        {showFunds && (
+                          <Th
+                            align="right"
+                            className="inv-col-num"
+                            title={`${fundsScopeNote}钱包里现在能用的钱：上面 USDT，下面 UVT。`}
+                          >
+                            可用余额
+                          </Th>
+                        )}
+                        {showFunds && (
+                          <Th
+                            align="right"
+                            className="inv-col-num"
+                            title={`${fundsScopeNote}钱已从余额扣出、还没到账也没退回的提现，下面是笔数。状态暂时无法确认的单另写，不算进金额。`}
+                          >
+                            <span className="inv-th-two">提现中<span>（USDT）</span></span>
+                          </Th>
+                        )}
+                        {showFunds && (
+                          <Th
+                            align="right"
+                            className="inv-col-num"
+                            title={`${fundsScopeNote}上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。`}
+                          >
+                            <span className="inv-th-two">累计充值 / 提现<span>（USDT）</span></span>
+                          </Th>
+                        )}
+                        <Th
+                          className="inv-col-login"
+                          title={showIp
+                            ? "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间和 IP。"
+                            : "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间。"}
+                        >
+                          在线 · 最近登录
+                        </Th>
+                        <Th className="inv-col-reg">
                           <span className="inv-th-time">
-                            注册时间
+                            注册日期
                             <small>{zoneLabel}</small>
                           </span>
                         </Th>
@@ -406,13 +469,12 @@ export function InviteesDrawer({
                     <tbody>
                       {isLoading ? (
                         <TableLoading columns={colCount} rows={Math.min(pageSize, 10)} />
-                      ) : (data?.records ?? []).map((row) => {
+                      ) : records.map((row) => {
                         const nickname = operatorNicknameText(row.nickname ?? "");
                         const who = nickname ? `${nickname} ${row.userNo}` : row.userNo;
                         const target = targetHref(row, scope, canOpenUserDetail, returnTo);
                         const href = scope === "support" && target && !reach(target, ["service_m1_read", "service_m3_read"]) ? null : target;
                         const canOpenViaCallback = scope === "support" && row.navigable && row.customerId != null && Boolean(onOpenCustomer);
-                        const st = accountStatusMeta(row.status);
                         const userBody = (
                           <>
                             <span className="inv-drawer-user-main">{nickname || <span data-mono="">{row.userNo}</span>}</span>
@@ -421,7 +483,7 @@ export function InviteesDrawer({
                         );
                         return (
                           <Tr key={`${row.layer}:${row.userNo}`}>
-                            <Td className="inv-td-user">
+                            <Td sticky="start" className="inv-col-user inv-td-user">
                               {canOpenViaCallback ? (
                                 <button
                                   type="button"
@@ -450,18 +512,58 @@ export function InviteesDrawer({
                                 </span>
                               )}
                             </Td>
-                            <Td className="inv-td-status">
-                              <StatusTag tone={st.tone} icon={st.icon} filled={st.abnormal}>
-                                {st.label}
-                              </StatusTag>
+                            <Td className="inv-col-status inv-td-status">
+                              <StatusLevelCell status={row.status} level={row.level} />
                             </Td>
                             {showLayer && (
-                              <Td className="inv-td-layer">
+                              <Td className="inv-col-layer inv-td-layer">
                                 <span className="inv-layer-text">第 {row.layer} 层</span>
                               </Td>
                             )}
-                            <Td className="inv-td-reg">
-                              <ListTime value={row.registeredAt} />
+                            <Td align="right" className="inv-col-invites inv-td-invites">
+                              <InvitationCountsCell
+                                view={invitationCountsView(row.invitationCounts)}
+                                subjectName={nickname || row.userNo}
+                              />
+                            </Td>
+                            {showFunds && (
+                              <Td align="right" className="inv-col-num inv-td-num">
+                                {row.fundsOutOfScope ? (
+                                  <span className="rd-weak">—</span>
+                                ) : (
+                                  <BalanceCell funds={row.funds} alone={!allFundsFailed} />
+                                )}
+                              </Td>
+                            )}
+                            {showFunds && (
+                              <Td align="right" className="inv-col-num inv-td-num">
+                                {row.fundsOutOfScope ? (
+                                  <span className="rd-weak">—</span>
+                                ) : (
+                                  <UnfinishedCell funds={row.funds} name={nickname || row.userNo} />
+                                )}
+                              </Td>
+                            )}
+                            {showFunds && (
+                              <Td align="right" className="inv-col-num inv-td-num">
+                                {row.fundsOutOfScope ? (
+                                  <span className="rd-weak">—</span>
+                                ) : (
+                                  <TotalsCell funds={row.funds} />
+                                )}
+                              </Td>
+                            )}
+                            <Td className="inv-col-login inv-td-login">
+                              <LoginCell
+                                at={row.lastLoginAt}
+                                ip={row.lastLoginIp}
+                                showIp={showIp}
+                                presence={row.presenceLine}
+                                presenceSupported={hasMemberDetails}
+                              />
+                            </Td>
+                            <Td className="inv-col-reg inv-td-reg">
+                              <InviteeRegDate value={row.registeredAt} />
                             </Td>
                           </Tr>
                         );
