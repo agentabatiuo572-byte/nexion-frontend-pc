@@ -1157,7 +1157,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           })}
         </tbody>
       </Table>
-      {customerTotal > 0 && <Pager label="我的客户" total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
+      {customerTotal > 0 && <Pager label="我的客户" hideTotal total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
     <InviteesDrawer
