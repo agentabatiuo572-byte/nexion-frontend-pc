@@ -720,7 +720,9 @@ export function TeamMembersDrawer({
                         {fresh.state === "delayed" || fresh.state === "failed"
                           ? <TriangleAlert size={13} strokeWidth={2} aria-hidden />
                           : <Clock3 size={13} strokeWidth={1.9} aria-hidden />}
-                        {fresh.text}
+                        {!isFirstLoading && !error && fresh.state === "delayed" ? "统计延迟"
+                          : !isFirstLoading && !error && fresh.state === "failed" ? "更新失败"
+                            : fresh.text}
                       </span>
                       <span className="tm-sum-a2">按当前邀请关系统计，和奖励结算记录不一定一致</span>
                       {showReadAtLine && readTime?.iso && (

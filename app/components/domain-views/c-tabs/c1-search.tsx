@@ -148,7 +148,7 @@ function teamProblemNotice(kind: ReturnType<typeof teamReadFailure>["kind"]): Te
   }
   return {
     lead: "名单已关闭：",
-    detail: ADMIN_ERROR_MESSAGES.USER_NOT_FOUND,
+    detail: "没有找到这位用户，可能已被删除。",
   };
 }
 type DialogNotice = { tone: "danger" | "warn"; title: string; text: string };
