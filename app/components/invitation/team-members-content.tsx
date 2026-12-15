@@ -704,7 +704,7 @@ export function TeamMembersContent({
     <TeamSortControls
       sort={sortBy}
       direction={sortDirection}
-      disabled={embedded ? (isFirstLoading || updating) : isLoading}
+      disabled={isFirstLoading}
       label={embedded ? "团队名单排序" : "邀请名单排序"}
       onSortChange={onSortChange}
       onDirectionToggle={onDirectionToggle}

@@ -30,7 +30,7 @@ function positive(value: string | null) {
 }
 
 function readView(params: URLSearchParams, scoped: boolean, saved?: Saved): TeamMembersViewState {
-  const relation = saved?.relation ?? "ALL";
+  const relation = (["DIRECT", "INDIRECT"] as const).find(key => key === params.get("relation")) ?? saved?.relation ?? "ALL";
   const payment = params.get("paymentStatus");
   const layer = positive(params.get("layer"));
   const rank = params.get("vRank") ?? "";
@@ -52,6 +52,7 @@ function writeView(url: URL, view: TeamMembersViewState, scoped: boolean) {
   const params = url.searchParams;
   const keyword = listKeyword(view.keyword, scoped);
   const values = {
+    relation: view.relation !== "ALL" && view.relation,
     q: keyword !== CUSTOMER_FILTER_URL_MARKER && keyword, qPhone: keyword === CUSTOMER_FILTER_URL_MARKER && "1",
     paymentStatus: view.paymentStatus !== "ALL" && view.paymentStatus, vRank: view.vRank, layer: view.layer,
     sort: view.sortBy !== "DEFAULT" && view.sortBy, dir: view.sortBy !== "DEFAULT" && view.sortDirection,
@@ -64,7 +65,7 @@ function writeView(url: URL, view: TeamMembersViewState, scoped: boolean) {
   return url.pathname + url.search + url.hash;
 }
 
-// 每次进入档案取一次。名单内部页签和客服昵称只在同一账号的本次资料往返中保留。
+// 每次进入档案取一次。名单页签和条件写网址（ST-23），客服昵称只在同一账号的本次资料往返中保留。
 export function createTeamVisit(adminId: number, scoped: boolean, path: string) {
   const url = new URL(path, "https://console.invalid");
   const parent = url.searchParams.get("returnTo") ?? "";
