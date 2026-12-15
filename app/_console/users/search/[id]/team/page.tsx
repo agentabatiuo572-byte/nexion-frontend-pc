@@ -12,6 +12,7 @@ import { teamStatsView } from "@/lib/admin/team-display";
 import type { TeamMember } from "@/lib/admin/team-members-client";
 import { fmtNum } from "@/lib/format";
 import { teamHref, teamSource } from "@/lib/nav/team-analysis";
+import { enterDrawerAnalysis, returnToDrawer } from "@/lib/nav/team-drawer-trip";
 import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { analysisAddress, clearProfileTrip, readAnalysisVisit, rememberProfileTrip } from "./analysis-visit";
@@ -71,6 +72,11 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
   const version = active?.team?.teamVersion;
   const source = teamSource(target.scope, params.get("returnTo"), reach);
   const returnTo = source?.href;
+  const drawerSource = !source?.detail ? returnTo : undefined;
+  useEffect(() => {
+    if (drawerSource) return enterDrawerAnalysis(adminId, drawerSource);
+  }, [adminId, drawerSource, pathname]);
+  const onReturn = drawerSource ? () => returnToDrawer(adminId, drawerSource) : undefined;
   const reportTabRead = useContext(PageTabDetailRead);
   const code = active?.identity.data?.userNo ?? active?.analysis.data?.root.userNo ?? active?.members.data?.userNo;
   const reading = !code && active?.busy;
@@ -93,13 +99,13 @@ function AnalysisReader({ adminId, ...target }: AnalysisTarget & { adminId: numb
   const fallbackExit = terminal && (!source || unavailable);
   const exit = fallbackExit ? terminalExit(reach) : source;
   const back = exit && model.state !== "outscope" ? (
-    <Link href={exit.href} prefetch={false}>
+    <Link href={exit.href} prefetch={false} onNavigate={onReturn}>
       <ArrowLeft size={14} aria-hidden />
       {`返回${exit.name}`}
     </Link>
   ) : undefined;
   const terminalAction = exit && model.state === "outscope" ? (
-    <Link href={exit.href} prefetch={false} className="rd-btn" data-variant="secondary">
+    <Link href={exit.href} prefetch={false} onNavigate={onReturn} className="rd-btn" data-variant="secondary">
       <ArrowLeft size={14} aria-hidden />
       {`${fallbackExit ? "去" : "返回"}${exit.name}`}
     </Link>

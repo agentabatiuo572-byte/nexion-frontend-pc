@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { drawerReturn, finishDrawerReturn, startDrawerTrip } from "@/lib/nav/team-drawer-trip";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
@@ -40,7 +41,7 @@ export function readTeamOrder(params: URLSearchParams, source: Source): SupportT
 
 function readReturn(key: string, adminId: number): ReturnState | undefined {
   try {
-    const saved = JSON.parse(sessionStorage.getItem(key) ?? "null");
+    const saved = JSON.parse(drawerReturn(key) ?? sessionStorage.getItem(key) ?? "null");
     if (!adminId || saved?.adminId !== adminId || saved.returnTo !== location.pathname + location.search
       || (saved.version === undefined ? !saved.resume?.analysisEntry : typeof saved.version !== "string" || !saved.version.trim())
       || saved.queryVersion !== undefined && !/^saq-v1:[0-9a-f]{64}$/.test(saved.queryVersion)
@@ -65,6 +66,7 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
   const allowed = authorized && !denied;
 
   function clearReturn() {
+    finishDrawerReturn(key);
     try { sessionStorage.removeItem(key); } catch { /* 无会话存储仍能按网址返回 */ }
   }
 
@@ -94,11 +96,14 @@ export function useM1Team(source: Source, adminId: number | undefined, authorize
     if (!allowed || !adminId || !team || team.mode === "NO_ACCESS" || (team.mode !== "PUBLISHED" && focus !== "analysis")) return;
     const resume = focus && currentResume();
     try {
-      sessionStorage.setItem(key, JSON.stringify({
-        adminId, returnTo: location.pathname + location.search, version: team.mode === "PUBLISHED" ? team.teamVersion : undefined,
+      const returnTo = location.pathname + location.search;
+      const raw = JSON.stringify({
+        adminId, returnTo, version: team.mode === "PUBLISHED" ? team.teamVersion : undefined,
         queryVersion: queryVersion ?? undefined,
         resume: resume && safeResume(focus === "analysis" ? { ...resume, analysisEntry: true } : { ...resume, focus }),
-      }));
+      });
+      if (focus === "analysis" && resume) startDrawerTrip(key, adminId, returnTo, raw);
+      else sessionStorage.setItem(key, raw);
     } catch { /* 无会话存储仍能按网址返回 */ }
   }
 

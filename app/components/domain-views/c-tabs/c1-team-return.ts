@@ -1,3 +1,4 @@
+import { drawerReturn, finishDrawerReturn, startDrawerTrip } from "@/lib/nav/team-drawer-trip";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import { c1KeywordUrlValue, CUSTOMER_FILTER_URL_MARKER, readMaskedCustomerPhone } from "@/lib/admin/customer-phone";
 import { TEAM_SORTS, type TeamRelation } from "@/lib/admin/team-statistics";
@@ -37,13 +38,16 @@ export function safeResume(resume: TeamResume): TeamResume {
 // 只为这次资料往返保存入口和已应用条件。姓名、汇总、行数据都由新请求提供。
 export function rememberTeamReturn(adminId: number, returnTo: string, { version, resume }: TeamReturn, scopedKeyword?: string) {
   try {
-    sessionStorage.setItem(KEY, JSON.stringify({ adminId, returnTo, version, resume: resume && safeResume(resume), scopedKeyword }));
+    const raw = JSON.stringify({ adminId, returnTo, version, resume: resume && safeResume(resume), scopedKeyword });
+    if (resume?.analysisEntry) startDrawerTrip(KEY, adminId, returnTo, raw);
+    else sessionStorage.setItem(KEY, raw);
   } catch {
     // 会话存储不可用时仍可按 returnTo 回到列表。
   }
 }
 
 export function clearTeamReturn() {
+  finishDrawerReturn(KEY);
   try { sessionStorage.removeItem(KEY); } catch { /* 会话存储不可用 */ }
 }
 
@@ -62,7 +66,7 @@ export function validResume(resume: TeamResume, version?: string) {
 
 export function readTeamReturn(adminId: number, returnTo: string) {
   try {
-    const raw = sessionStorage.getItem(KEY);
+    const raw = drawerReturn(KEY) ?? sessionStorage.getItem(KEY);
     if (!raw) return;
     const saved = JSON.parse(raw);
     if (saved?.adminId !== adminId || saved.returnTo !== returnTo) return;
