@@ -20,10 +20,14 @@ import {
 import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view";
 import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
+import {
+  TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
+  TeamSelfPaymentListCell, TeamSortControls, TeamSortMark, TeamTh,
+} from "@/app/components/invitation/team-cells";
 import { inviterView } from "@/app/components/invitation/wiring";
-import { teamInvitationCounts, type TeamContext } from "@/lib/admin/team-statistics";
+import { teamFreshness } from "@/lib/admin/team-display";
+import { teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
-import type { InviteeRelation } from "@/lib/admin/invitees-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
 import { C1FundsDrawer } from "./c1-funds-drawer";
@@ -76,8 +80,17 @@ import { ROBOT_EXPORT_NOTE, ROBOT_WRITE_BLOCKED, RobotAdminLink, RobotNamed } fr
 type Seg = "all" | "frozen" | "highrisk";
 type FilterKey = "presence" | "tier" | "vRank" | "referralCode" | "depositMin" | "depositMax" | "usdtMin" | "usdtMax" | "nexMin" | "nexMax" | "riskBand" | "joinedFrom" | "joinedTo";
 type Filters = Record<FilterKey, string>;
-/** 已应用的条件：列表、导出、网址都用这一份（ST-24、BUG-203）。 */
-type Applied = { seg: Seg; keyword: string; keywordParams: ReturnType<typeof keywordQuery>; filters: Filters; includeRobots: boolean; usesFullPhoneSearch?: boolean };
+/** 已应用的条件：列表、导出、网址都用这一份（ST-24、BUG-203）。团队排序不传导到导出（PRD 4.4）。 */
+type Applied = {
+  seg: Seg;
+  keyword: string;
+  keywordParams: ReturnType<typeof keywordQuery>;
+  filters: Filters;
+  includeRobots: boolean;
+  usesFullPhoneSearch?: boolean;
+  teamSort: TeamSort;
+  teamDirection: TeamDirection;
+};
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
 type ExportQuery = Omit<UserProfilePresenceQuery, "pageNum" | "pageSize" | "includeRobots">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
@@ -134,15 +147,22 @@ const SEARCH_EXPLAIN_CODE = "可搜用户编码（U 加数字或系统编号）�
 const SEARCH_EXPLAIN_NO_FULL = `${SEARCH_EXPLAIN_CODE} 你没有查看客户完整手机号的权限，不能按手机号查。`;
 const SEARCH_EXPLAIN_PHONE = "可搜手机号（完整号或末尾至少 4 位）、用户编码、昵称、邀请码、脱敏手机号或手机号加密编号。纯数字同时按用户编码和手机号查。";
 /** 能看最近登录 IP 的角色（B164 §4）：超级管理员、风控、审计。 */
-/** 列偏好 v2（PLAN P11）：第一次用时继承同账号在 v1 里对专属客服、设备两列的选择，新列用新默认。 */
-const COLUMNS_ID = "c1-users-v2";
+/** 列偏好 v3（PRD 4.1 团队裂变二期）：继承同账号 v2（或 v1）对已有列的选择，新增 5 个团队附加列默认隐藏。 */
+const COLUMNS_ID = "c1-users-v3";
+const EXTRA_TEAM_COLS = ["teamAmount", "directTeam", "indirectTeam", "firstSevenTeam", "selfPayment"] as const;
 function inheritColumnChoice(adminId: number | undefined, advisorAccount: boolean) {
   const key = (id: string) => `nexion-admin-table-columns-v1:${adminId ?? "anonymous"}:${id}`;
   try {
     if (window.localStorage.getItem(key(COLUMNS_ID)) !== null) return;
+    const v2: unknown = JSON.parse(window.localStorage.getItem(key("c1-users-v2")) ?? "null");
+    if (Array.isArray(v2)) {
+      const hidden = [...new Set([...v2.filter((item): item is string => typeof item === "string"), ...EXTRA_TEAM_COLS])];
+      window.localStorage.setItem(key(COLUMNS_ID), JSON.stringify(hidden));
+      return;
+    }
     const old: unknown = JSON.parse(window.localStorage.getItem(key("c1-users")) ?? "null");
     if (!Array.isArray(old)) return;
-    const hidden = ["registered", ...(old.includes("device") ? ["device"] : []), ...(advisorAccount && old.includes("advisor") ? ["advisor"] : [])];
+    const hidden = [...EXTRA_TEAM_COLS, "registered", ...(old.includes("device") ? ["device"] : []), ...(advisorAccount && old.includes("advisor") ? ["advisor"] : [])];
     window.localStorage.setItem(key(COLUMNS_ID), JSON.stringify(hidden));
   } catch {
     // 读不到或存不下时用新默认列（CP-85）。
@@ -302,7 +322,8 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean) {
   const pageSize = Number(text(params.get("pageSize")));
   const includeRobots = text(params.get("includeRobots")) === "true";
   return {
-    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters, includeRobots },
+    // [Codex 占位] 后续接入网址恢复非敏感排序 teamSort / teamDirection，失效或无权时回退 DEFAULT。
+    applied: { seg, keyword: q, keywordParams: keywordQuery(q), filters, includeRobots, teamSort: "DEFAULT" as TeamSort, teamDirection: "ASC" as TeamDirection },
     lostPhone,
     page: !lostPhone && Number.isSafeInteger(page) && page > 0 ? page : 1,
     pageSize: PAGE_SIZES.some((size) => size === pageSize) ? pageSize : DEFAULT_PAGE_SIZE,
@@ -334,6 +355,7 @@ function writeQueryParams(params: URLSearchParams, applied: Applied, page: numbe
   }
   if (applied.includeRobots) params.set("includeRobots", "true");
   else params.delete("includeRobots");
+  // [Codex 占位] 后续将已应用的非敏感排序 teamSort / teamDirection 写入网址参数。
 }
 
 function writeQuery(applied: Applied, page: number, pageSize: number) {
@@ -445,6 +467,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [pageSize, setPageSize] = useState(initial.pageSize);
 
   const [list, setList] = useState<{ key: string; data: C1TeamProfilesPage } | null>(null);
+  const [lastTeam, setLastTeam] = useState<{ scope: string; team: TeamContext } | null>(null);
+  // [Codex 占位] 409 TEAM_STATISTICS_CHANGED 重读完成后写入，用于展示绿色「统计已更新」提示条。
+  const [teamUpdatedNotice, setTeamUpdatedNotice] = useState<{ asOfText: string } | null>(null);
+  const [freshNow, setFreshNow] = useState(() => Date.now());
   const teamView = useRef<{ scope: string; epoch: typeof phoneEpoch; team: TeamContext } | null>(null);
   const [lastExportOptions, setLastExportOptions] = useState<{ scope: string; options: UserProfileExportOptions | undefined } | null>(null);
   const exportOptions = canRead && canExport && lastExportOptions?.scope === scope ? lastExportOptions.options : undefined;
@@ -475,8 +501,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [shape, setShape] = useState({ balance: false, device: false, funds: false });
   // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
-  // 邀请名单抽屉：从这一行「邀请人数」列的直接/间接数字打开。
-  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: InviteeRelation } | null>(null);
+  // 邀请名单抽屉：从这一行「团队」列的直接 / 间接 / 共 T 人按钮打开对应页签。
+  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: TeamRelation } | null>(null);
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
   // 修改邀请人（boards 05a–05d）：从这一行「⋯」打开弹窗。
   const [inviterFor, setInviterFor] = useState<User360Profile | null>(null);
@@ -582,6 +608,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     if (!canRead) {
       setList(null); setListLoading(false); setReadAt(null);
       setLastExportOptions(null);
+      setLastTeam(null);
+      setTeamUpdatedNotice(null);
       setInviteScope(null);
       setShape({ balance: false, device: false, funds: false });
       teamView.current = null;
@@ -600,12 +628,21 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setListLoading(true);
     setListFailure(null);
     const previous = teamView.current?.scope === scope && teamView.current.epoch === phoneEpoch ? teamView.current.team : undefined;
-    void fetchC1TeamProfilesPage({ ...appliedQuery, ...(includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }, previous).then((data) => {
+    void fetchC1TeamProfilesPage({
+      ...appliedQuery,
+      ...(includeRobots ? { includeRobots: true } : {}),
+      teamSort: applied.teamSort,
+      teamDirection: applied.teamDirection,
+      pageNum: page,
+      pageSize,
+    }, previous).then((data) => {
       if (requestId !== listRequest.current) return;
       teamView.current = { scope, epoch: phoneEpoch, team: data.team };
+      setLastTeam({ scope, team: data.team });
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
       setReadAt(Date.now());
+      setFreshNow(Date.now());
       // 新路由即使没有真人行也能判断资格。仅旧路由沿用人数投影探测。
       if (data.team.mode !== "LEGACY") {
         setInviteScope(data.team.mode === "NO_ACCESS" ? null : scope);
@@ -730,6 +767,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       usesFullPhoneSearch: phoneSearch && isPhoneKeyword(draftKeyword.trim()) || undefined,
       filters: { ...draftFilters, referralCode: draftFilters.referralCode.trim() },
       includeRobots: current.includeRobots,
+      teamSort: current.teamSort,
+      teamDirection: current.teamDirection,
     }));
     setDraftFilters((current) => ({ ...current, referralCode: current.referralCode.trim() }));
     setRiskTouched(false);
@@ -767,8 +806,40 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setCustomerNotice("");
     setRequiresQuery(false);
     setDraftFilters(EMPTY_FILTERS);
-    setApplied({ seg: "all", keyword: "", keywordParams: {}, filters: EMPTY_FILTERS, includeRobots: false });
+    setApplied((current) => ({
+      seg: "all",
+      keyword: "",
+      keywordParams: {},
+      filters: EMPTY_FILTERS,
+      includeRobots: false,
+      teamSort: current.teamSort,
+      teamDirection: current.teamDirection,
+    }));
     setPage(1);
+  };
+
+  const changeTeamSort = (next: TeamSort) => {
+    setProblem(null);
+    setApplied((current) => ({
+      ...current,
+      teamSort: next,
+      teamDirection: next === "DEFAULT" ? "ASC" : (current.teamSort === "DEFAULT" ? "DESC" : current.teamDirection),
+    }));
+    setPage(1);
+  };
+
+  const toggleTeamDirection = () => {
+    setProblem(null);
+    setApplied((current) => ({
+      ...current,
+      teamDirection: current.teamDirection === "DESC" ? "ASC" : "DESC",
+    }));
+    setPage(1);
+  };
+
+  const rereadTeamList = () => {
+    // [Codex 占位] 延迟 / 更新失败 / 暂不可用提示条的重读动作，只重读不触发重算；409 换版联动由下一项接管。
+    setListReload((value) => value + 1);
   };
 
   const editFilter = (key: FilterKey, value: string, badInput = false) => {
@@ -1039,6 +1110,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const showDevice = shape.device;
   const showFunds = shape.funds;
   const showIp = canReadC1LoginIp(session?.role) && rows.some(row => Object.hasOwn(row, "lastLoginIp"));
+  const activeTeam = shown?.team ?? (lastTeam?.scope === scope ? lastTeam.team : undefined);
+  const isTeamPublished = activeTeam?.mode === "PUBLISHED";
+  const isTeamNoStats = activeTeam?.mode === "NO_STATS";
+  const showTeamExtra = showInviteCounts && isTeamPublished;
+  const teamFresh = activeTeam ? teamFreshness(activeTeam, freshNow) : null;
+  useEffect(() => {
+    if (!isTeamPublished) return;
+    const timer = window.setInterval(() => setFreshNow(Date.now()), 15_000);
+    return () => window.clearInterval(timer);
+  }, [isTeamPublished]);
   // 选列偏好：可切换的列一直留在偏好里（读到数据前不当成坏记录清掉，CP-85），没数据的不进列选择。
   useMemo(() => inheritColumnChoice(session?.adminId, advisorAccount), [session?.adminId, advisorAccount]);
   const isRobotRow = (row: User360Profile) => row.robot === true;
@@ -1047,32 +1128,56 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     return canOpenRobotAdmin && code ? `/users/robots/${encodeURIComponent(code)}` : null;
   };
   const showActionColumn = canOpenDetail || (canOpenRobotAdmin && rows.some((row) => isRobotRow(row) && !!robotAdminHref(row)));
+  const generalGroup = showTeamExtra ? "资金与活跃" : undefined;
   const columns = useTableColumns(COLUMNS_ID, [
     { key: "user", label: "用户", locked: "第一列不能关" },
     { key: "status", label: "状态 · 等级", locked: "状态和等级不能关" },
     ...(showInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请人不能关" }] : []),
-    ...(showInviteCounts ? [{ key: "inviteCounts", label: "邀请人数", locked: "邀请人数不能关" }] : []),
-    ...(advisorAccount ? [{ key: "advisor", label: "专属客服" }] : []),
+    ...(showInviteCounts ? [{
+      key: "inviteCounts",
+      label: isTeamPublished || isTeamNoStats ? "团队" : "邀请人数",
+      locked: isTeamPublished || isTeamNoStats ? "团队列不能关" : "邀请人数不能关",
+    }] : []),
+    { key: "teamAmount", label: "团队订单额", extra: true, group: "团队" },
+    { key: "directTeam", label: "直接邀请付费人数和订单额", extra: true, group: "团队" },
+    { key: "indirectTeam", label: "间接邀请付费人数和订单额", extra: true, group: "团队" },
+    { key: "firstSevenTeam", label: "第 1–7 层人数和订单额", extra: true, group: "团队" },
+    { key: "selfPayment", label: "本人付费订单额", extra: true, group: "团队" },
+    ...(advisorAccount ? [{ key: "advisor", label: "专属客服", group: generalGroup }] : []),
     ...(canReadRisk ? [{ key: "risk", label: "风险", locked: "风险列不能关" }] : []),
     ...(showBalance ? [{ key: "balance", label: "可用余额", locked: "余额不能关" }] : []),
     ...(showFunds ? [{ key: "unfinished", label: "提现中", locked: "提现中不能关" }] : []),
-    { key: "totals", label: "累计充值 / 提现" },
-    { key: "login", label: presenceSupported ? "在线 · 最近登录" : (showIp ? "最近登录 / IP" : "最近登录") },
-    { key: "registered", label: "注册时间", extra: true },
-    { key: "device", label: "设备", extra: true },
+    { key: "totals", label: "累计充值 / 提现", group: generalGroup },
+    { key: "login", label: presenceSupported ? "在线 · 最近登录" : (showIp ? "最近登录 / IP" : "最近登录"), group: generalGroup },
+    { key: "registered", label: "注册时间", extra: true, group: generalGroup },
+    { key: "device", label: "设备", extra: true, group: generalGroup },
     ...(showActionColumn ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
   ]);
   const advisorData = advisorAccount && rows.some(row => row.supportAdvisor !== undefined);
   // 新后端（B180）给了客服账号才在问号里说名字后面是什么；旧后端只有名字。
   const advisorAccounts = rows.some(row => row.supportAdvisor?.state === "BOUND" && row.supportAdvisor.agentAccount !== undefined);
+  const teamAmountVisible = showTeamExtra && columns.isVisible("teamAmount");
+  const directTeamVisible = showTeamExtra && columns.isVisible("directTeam");
+  const indirectTeamVisible = showTeamExtra && columns.isVisible("indirectTeam");
+  const firstSevenTeamVisible = showTeamExtra && columns.isVisible("firstSevenTeam");
+  const selfPaymentVisible = showTeamExtra && columns.isVisible("selfPayment");
+  const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible) + Number(firstSevenTeamVisible) + Number(selfPaymentVisible);
   const advisorVisible = advisorData && columns.isVisible("advisor");
   const totalsVisible = showFunds && columns.isVisible("totals");
   const loginVisible = columns.isVisible("login");
   const registeredVisible = columns.isVisible("registered");
   const deviceVisible = showDevice && columns.isVisible("device");
   // 回包没带的列不进列选择（选了也看不到）；偏好键照旧保留。
-  const pickerColumns = { ...columns, all: columns.all.filter(column => (column.key !== "advisor" || advisorData) && (column.key !== "totals" || showFunds) && (column.key !== "device" || showDevice)) };
-  const columnCount = 2 + Number(showInviter) + Number(showInviteCounts) + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (showFunds ? 1 : 0) + Number(totalsVisible)
+  const pickerColumns = {
+    ...columns,
+    all: columns.all.filter(column =>
+      (!EXTRA_TEAM_COLS.includes(column.key as (typeof EXTRA_TEAM_COLS)[number]) || showTeamExtra)
+      && (column.key !== "advisor" || advisorData)
+      && (column.key !== "totals" || showFunds)
+      && (column.key !== "device" || showDevice)
+    ),
+  };
+  const columnCount = 2 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount + Number(advisorVisible) + (canReadRisk ? 1 : 0) + (showBalance ? 1 : 0) + (showFunds ? 1 : 0) + Number(totalsVisible)
     + Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible) + (showActionColumn ? 1 : 0);
   // 用表头的名字，新手才对得上（DT-14）。
   const hidden = [
@@ -1081,7 +1186,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     !canReadC1LoginIp(session?.role) && "最近登录 IP",
   ].filter(Boolean);
   // 列间隙均分：行、列变了重新量（层级表「通用写法」）。
-  useEvenGaps("c1-users-table", [shown, columnCount, listError, listLoading, presenceSupported]);
+  useEvenGaps("c1-users-table", [shown, columnCount, listError, listLoading, presenceSupported, applied.teamSort, applied.teamDirection]);
   const fundErrorRows = rows.filter(row => row.funds?.status === "ERROR").length;
   const sponsorAccess = sponsorAccessLost && sponsorAccessLost.adminId === adminId ? sponsorAccessLost.cause : undefined;
   const canChangeInviter = canProposeSponsorChange(session) && sponsorAccess !== "permission";
@@ -1153,7 +1258,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     changeSeg(next);
     segBandRef.current?.querySelectorAll<HTMLElement>('[role="tab"]')[segTabs.indexOf(next)]?.focus();
   };
-  const userGroupCols = 2 + Number(showInviter) + Number(showInviteCounts) + Number(advisorVisible);
+  const userGroupCols = 2 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount + Number(advisorVisible);
   const financeGroupCols = Number(canReadRisk) + Number(showBalance) + Number(showFunds) + Number(totalsVisible);
   const activityGroupCols = Number(loginVisible) + Number(registeredVisible) + Number(deviceVisible);
   const tableGroups: { key: string; label: string; cols: number }[] = [
@@ -1330,9 +1435,34 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       </Notice>
     )}
 
-    <Panel flush className="c1-list-panel" title="用户" sub={`新注册的在前 · 时间为${businessZone().label}`}
+    <Panel flush className="c1-list-panel" title="用户"
+      sub={showInviteCounts && isTeamPublished ? (
+        <>带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示 · 时间为{businessZone().label}</>
+      ) : showInviteCounts && isTeamNoStats ? (
+        <>新注册的在前 · 带<span className="tm-hint-u">下划线</span>的人数可点开名单 · 时间为{businessZone().label}</>
+      ) : `新注册的在前 · 时间为${businessZone().label}`}
       explain={tableExplain}
-      actions={<ColumnPicker columns={pickerColumns} />}>
+      actions={(
+        <>
+          {showTeamExtra && (
+            <TeamSortControls
+              sort={applied.teamSort}
+              direction={applied.teamDirection}
+              disabled={listLoading}
+              label="用户列表团队排序"
+              onSortChange={changeTeamSort}
+              onDirectionToggle={toggleTeamDirection}
+            />
+          )}
+          <ColumnPicker
+            columns={pickerColumns}
+            title={showTeamExtra ? "显示更多列" : undefined}
+            sub={showTeamExtra ? "按账号记住你的选择，不影响导出。" : undefined}
+            groupHints={showTeamExtra ? { 团队: "只显示，不能点" } : undefined}
+            showLockedAsNote={showTeamExtra}
+          />
+        </>
+      )}>
       {/* 筛选条放进表格面板，作为第 2 层浅色色阶舱（M-01）。 */}
       <FilterBar
         scope={<FilterField><Check label={activePresence ? <span title="选了在线状态时，结果不含机器人">含机器人</span> : "含机器人"} checked={applied.includeRobots} disabled={!!activePresence}
@@ -1419,6 +1549,36 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </FilterField>
       </FilterBar>
 
+      {/* 团队统计新鲜度与换版提示条（置于筛选条和表格之间，与原型 delayed/failed/nostats/updated 对齐）。 */}
+      {showInviteCounts && teamUpdatedNotice && (
+        <div className="c1-team-notice">
+          <Notice tone="ok">
+            <b>统计已更新到 {teamUpdatedNotice.asOfText}。</b>按原来的筛选和排序回到第 1 页重读，没有把两份统计拼在一张表里。
+          </Notice>
+        </div>
+      )}
+      {showInviteCounts && teamFresh?.state === "delayed" && (
+        <div className="c1-team-notice">
+          <Notice tone="warn" action={<Button size="sm" loading={listLoading} onClick={rereadTeamList}>刷新</Button>}>
+            <b>{teamFresh.text}。</b>团队人数、付费人数和订单额停在这一刻，刷新只重读，不会触发重算。
+          </Notice>
+        </div>
+      )}
+      {showInviteCounts && teamFresh?.state === "failed" && (
+        <div className="c1-team-notice">
+          <Notice tone="warn" action={<Button size="sm" loading={listLoading} onClick={rereadTeamList}>刷新</Button>}>
+            <b>{teamFresh.text}。</b>最近一次团队统计没有算完，下一份算好后刷新就能看到。
+          </Notice>
+        </div>
+      )}
+      {showInviteCounts && teamFresh?.state === "unavailable" && (
+        <div className="c1-team-notice">
+          <Notice tone="warn" action={<Button size="sm" loading={listLoading} onClick={rereadTeamList}>重读</Button>}>
+            <b>团队统计暂不可用。</b>首份团队统计还没算出来，现在只显示直接、间接人数，可点开名单；付费人数、订单额和团队排序等统计出来后才有。
+          </Notice>
+        </div>
+      )}
+
       {/* C1 这张表列多：单元格用紧凑档（6/5），1440 不横滚（ST-03、ST-75）；字号按 ST-76 主次分档。 */}
       <Table id="c1-users-table" label="用户列表" aria-busy={listLoading} data-page-module-loading={listLoading || overviewLoading ? "" : undefined} density="compact" className="c1-list">
         <thead>
@@ -1441,8 +1601,75 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
           <tr>{gapped("th", [
             <Th key="user" sticky="start" className="c1-col-user">用户</Th>,
             <Th key="status" className="c1-col-short">状态 · 等级</Th>,
-            showInviter && <Th key="inviter" className="c1-col-inviter" title="邀请这位用户注册的人。能点时打开邀请人的资料。">邀请人</Th>,
-            showInviteCounts && <Th key="inviteCounts" align="right" className="c1-col-invites" title={invitationCountsHeaderExplain(true)}>邀请人数</Th>,
+            showInviter && (
+              <Th key="inviter" className="c1-col-inviter" title="邀请这位用户注册的人。能点时打开邀请人的资料。">
+                {isTeamPublished || isTeamNoStats ? <TeamTh main="邀请人" sub="当前直接邀请人" /> : "邀请人"}
+              </Th>
+            ),
+            showInviteCounts && (
+              isTeamPublished ? (
+                <Th
+                  key="inviteCounts"
+                  className="c1-col-invites"
+                  title="直接邀请为第 1 层，间接邀请为第 2 层及以下全部；带下划线的人数可点开邀请名单，付费人数和金额只显示。"
+                >
+                  <TeamTh
+                    main="团队"
+                    sortMark={
+                      applied.teamSort !== "DEFAULT" && (
+                        applied.teamSort === "TEAM_COUNT"
+                        || applied.teamSort === "TEAM_PAID_COUNT"
+                        || (applied.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
+                        || (applied.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
+                      ) ? <TeamSortMark sort={applied.teamSort} direction={applied.teamDirection} /> : undefined
+                    }
+                    sub={teamFresh?.state === "delayed" ? "统计延迟" : teamFresh?.state === "failed" ? "更新失败" : teamFresh?.text}
+                    subTone={teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" : undefined}
+                  />
+                </Th>
+              ) : isTeamNoStats ? (
+                <Th key="inviteCounts" className="c1-col-invites" title={invitationCountsHeaderExplain(true)}>
+                  <TeamTh main="团队" sub="团队统计暂不可用" subTone="warn" />
+                </Th>
+              ) : (
+                <Th key="inviteCounts" align="right" className="c1-col-invites" title={invitationCountsHeaderExplain(true)}>邀请人数</Th>
+              )
+            ),
+            teamAmountVisible && (
+              <Th key="teamAmount" align="right" className="c1-col-num" title="团队累计有效付款订单额（USDT），只显示，不能点。">
+                <TeamTh
+                  align="right"
+                  main="团队订单额"
+                  sortMark={applied.teamSort === "TEAM_AMOUNT_USDT" ? <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={applied.teamDirection} /> : undefined}
+                  sub="累计 · USDT"
+                />
+              </Th>
+            ),
+            directTeamVisible && (
+              <Th key="directTeam" align="right" className="c1-col-num" title="直接邀请（第 1 层）付费人数和累计订单额（USDT），只显示，不能点。">
+                <TeamTh
+                  align="right"
+                  main="直接邀请"
+                  sortMark={applied.teamSort === "DIRECT_PAID_COUNT" ? <TeamSortMark sort="DIRECT_PAID_COUNT" direction={applied.teamDirection} /> : undefined}
+                  sub="付费人数 · 订单额 USDT"
+                />
+              </Th>
+            ),
+            indirectTeamVisible && (
+              <Th key="indirectTeam" align="right" className="c1-col-num" title="间接邀请（第 2 层及以下）付费人数和累计订单额（USDT），只显示，不能点。">
+                <TeamTh align="right" main="间接邀请" sub="付费人数 · 订单额 USDT" />
+              </Th>
+            ),
+            firstSevenTeamVisible && (
+              <Th key="firstSevenTeam" align="right" className="c1-col-num" title="第 1–7 层总人数和累计订单额（USDT），只显示，不能点。">
+                <TeamTh align="right" main="第 1–7 层" sub="人数 · 订单额 USDT" />
+              </Th>
+            ),
+            selfPaymentVisible && (
+              <Th key="selfPayment" align="right" className="c1-col-num" title="该用户本人的累计有效付款订单额（USDT）和单数，只显示，不能点。">
+                <TeamTh align="right" main="本人付费" sub="累计 · USDT" />
+              </Th>
+            ),
             advisorVisible && <Th key="advisor" className="c1-col-advisor" title={advisorAccounts ? "现在负责这位用户的专属客服，名字后面是客服账号；下面一行是怎么分到的。" : "现在负责这位用户的专属客服，下面一行是怎么分到的。"}>专属客服</Th>,
             canReadRisk && <Th key="risk" className="c1-col-short" title="上面是风险档，下面是风险分，取最近 24 小时内的评分；没有评分写「—」。">风险</Th>,
             showBalance && <Th key="balance" align="right" className="c1-col-num" title={showFunds ? "钱包里现在能用的钱：上面 USDT，下面 UVT。" : "钱包里现在能用的钱：上面 USDT，下面 UVT。提现中和累计数据要等系统升级后才显示。"}>可用余额</Th>,
@@ -1508,27 +1735,102 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 showInviter && <Td key="inviter" className="c1-col-inviter"><InviterIconCell view={inviterView(row.inviter)} href={inviterHref} blockedNote={inviterBlocked}
                   unknownNote={inviter?.state === "UNKNOWN" && inviter.reason === "DANGLING_SPONSOR" ? "原记录里的邀请人已不存在。" : undefined} /></Td>,
                 showInviteCounts && (
-                  <Td key="inviteCounts" align="right" className="c1-col-invites">
-                    <InvitationCountsCell
-                      view={invitationCountsView(inviteCounts)}
-                      subjectName={nickname || userNo}
-                      triggerKey={userNo || undefined}
-                      onOpen={userNo ? (relation, trigger) => {
-                        inviteesTrigger.current = trigger;
-                        setFundsUser(null);
-                        setInviteesView({
-                          relation,
-                          subject: {
-                            targetId: userNo,
-                            team: shown?.team,
-                            name: nickname,
-                            userNo,
-                            directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null,
-                            indirectCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.indirect : null,
-                          },
-                        });
-                      } : undefined}
-                    />
+                  shown?.team.mode === "PUBLISHED" ? (
+                    <Td key="inviteCounts" className="c1-col-invites">
+                      <TeamListCell
+                        row={row}
+                        canReadList={canOpenDetail && Boolean(userNo)}
+                        subjectName={nickname || userNo}
+                        triggerKey={userNo || undefined}
+                        activeSort={applied.teamSort}
+                        onOpen={userNo ? (relation, trigger) => {
+                          inviteesTrigger.current = trigger;
+                          setFundsUser(null);
+                          setInviteesView({
+                            relation,
+                            subject: {
+                              targetId: userNo,
+                              team: shown.team,
+                              name: nickname,
+                              userNo,
+                              directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null,
+                              indirectCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.indirect : null,
+                            },
+                          });
+                        } : undefined}
+                      />
+                    </Td>
+                  ) : shown?.team.mode === "NO_STATS" ? (
+                    <Td key="inviteCounts" className="c1-col-invites">
+                      <TeamNoStatsCell
+                        view={invitationCountsView(inviteCounts)}
+                        subjectName={nickname || userNo}
+                        triggerKey={userNo || undefined}
+                        onOpen={userNo ? (relation, trigger) => {
+                          inviteesTrigger.current = trigger;
+                          setFundsUser(null);
+                          setInviteesView({
+                            relation,
+                            subject: {
+                              targetId: userNo,
+                              team: shown.team,
+                              name: nickname,
+                              userNo,
+                              directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null,
+                              indirectCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.indirect : null,
+                            },
+                          });
+                        } : undefined}
+                      />
+                    </Td>
+                  ) : (
+                    <Td key="inviteCounts" align="right" className="c1-col-invites">
+                      <InvitationCountsCell
+                        view={invitationCountsView(inviteCounts)}
+                        subjectName={nickname || userNo}
+                        triggerKey={userNo || undefined}
+                        onOpen={userNo ? (relation, trigger) => {
+                          inviteesTrigger.current = trigger;
+                          setFundsUser(null);
+                          setInviteesView({
+                            relation,
+                            subject: {
+                              targetId: userNo,
+                              team: shown?.team,
+                              name: nickname,
+                              userNo,
+                              directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null,
+                              indirectCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.indirect : null,
+                            },
+                          });
+                        } : undefined}
+                      />
+                    </Td>
+                  )
+                ),
+                teamAmountVisible && (
+                  <Td key="teamAmount" align="right" className="c1-col-num">
+                    <TeamAmountListCell row={row} lead={applied.teamSort === "TEAM_AMOUNT_USDT"} />
+                  </Td>
+                ),
+                directTeamVisible && (
+                  <Td key="directTeam" align="right" className="c1-col-num">
+                    <TeamPaidGroupListCell row={row} group="direct" leadPaid={applied.teamSort === "DIRECT_PAID_COUNT"} />
+                  </Td>
+                ),
+                indirectTeamVisible && (
+                  <Td key="indirectTeam" align="right" className="c1-col-num">
+                    <TeamPaidGroupListCell row={row} group="indirect" />
+                  </Td>
+                ),
+                firstSevenTeamVisible && (
+                  <Td key="firstSevenTeam" align="right" className="c1-col-num">
+                    <TeamFirstSevenListCell row={row} />
+                  </Td>
+                ),
+                selfPaymentVisible && (
+                  <Td key="selfPayment" align="right" className="c1-col-num">
+                    <TeamSelfPaymentListCell row={row} />
                   </Td>
                 ),
                 advisorVisible && <Td key="advisor" className="c1-col-advisor">{row.supportAdvisor ? <AdvisorShortCell advisor={row.supportAdvisor} /> : <span className="rd-weak">—</span>}</Td>,
@@ -1615,6 +1917,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       scope="c1"
       canOpenUserDetail={canOpenDetail}
       returnTo={listReturnTo}
+      teamUpdatedNotice={teamUpdatedNotice}
+      onTeamReadFailure={(failure) => {
+        // [Codex 占位] 409 TEAM_STATISTICS_CHANGED 同版回第 1 页联动、撤销权限与移出范围列表反馈由后一项接管。
+        void failure;
+      }}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
         if (!inviteesView) return null;

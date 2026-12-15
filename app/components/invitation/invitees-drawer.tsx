@@ -24,7 +24,8 @@ import {
 } from "./invitation-counts-cell";
 import { fetchInviteesForTeam, teamReadFailure, type TeamMembersPage } from "@/lib/admin/team-members-client";
 import { teamMembersView } from "@/lib/admin/team-display";
-import type { TeamContext } from "@/lib/admin/team-statistics";
+import type { TeamContext, TeamDirection, TeamRelation, TeamSort } from "@/lib/admin/team-statistics";
+import { TeamMembersDrawer } from "./team-members-drawer";
 import { businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -52,12 +53,30 @@ export interface InviteesSubject {
   indirectCount?: number | null;
 }
 
+export interface TeamMembersViewState {
+  relation: TeamRelation;
+  paymentStatus: "ALL" | "PAID" | "UNPAID";
+  keyword: string;
+  layer?: number;
+  vRank: string;
+  sortBy: TeamSort;
+  sortDirection: TeamDirection;
+  page: number;
+  pageSize: InviteePageSize;
+}
+
 export interface InviteesDrawerProps {
   open: boolean;
   subject: InviteesSubject | null;
-  initialRelation: InviteeRelation;
+  initialRelation: TeamRelation;
   /** 可选：初始页码，默认第 1 页。 */
   initialPage?: number;
+  /** [Codex 占位] 外部恢复抽屉筛选、排序、分页状态（如 returnTo 往返）。 */
+  initialViewState?: Partial<TeamMembersViewState>;
+  /** [Codex 占位] 抽屉筛选、排序、分页状态变化通知。 */
+  onViewStateChange?: (state: TeamMembersViewState) => void;
+  /** [Codex 占位] 409 TEAM_STATISTICS_CHANGED 自动回到第 1 页重读后的联动提示条。 */
+  teamUpdatedNotice?: { asOfText: string; onDismiss?: () => void } | null;
   scope: "c1" | "support";
   /** C1 中当前账号是否有权打开用户详情（user_c1hub_read）；无权时即使 navigable=true 也显示为纯文字。 */
   canOpenUserDetail?: boolean;
@@ -127,7 +146,14 @@ function targetHref(
   return `${base}?${query.toString()}`;
 }
 
-export function InviteesDrawer({
+export function InviteesDrawer(props: InviteesDrawerProps) {
+  if (props.subject?.team?.mode === "PUBLISHED" && !props.loadPage) {
+    return <TeamMembersDrawer {...props} />;
+  }
+  return <LegacyInviteesDrawer {...props} />;
+}
+
+function LegacyInviteesDrawer({
   open,
   subject,
   initialRelation,
@@ -142,9 +168,10 @@ export function InviteesDrawer({
   onOpenCustomer,
   loadPage,
 }: InviteesDrawerProps) {
+  const legacyInitialRelation: InviteeRelation = initialRelation === "INDIRECT" ? "INDIRECT" : "DIRECT";
   const tabIds = useTabIds();
   const reach = useReach();
-  const [relation, setRelation] = useState<InviteeRelation>(initialRelation);
+  const [relation, setRelation] = useState<InviteeRelation>(legacyInitialRelation);
   const [page, setPage] = useState(initialPage);
   const [pageSize, setPageSize] = useState<InviteePageSize>(DEFAULT_INVITEE_PAGE_SIZE);
   const [retryTick, setRetryTick] = useState(0);
@@ -167,7 +194,7 @@ export function InviteesDrawer({
   useEffect(() => {
     setActiveKey(subjectKey);
     if (!open || !subject) return;
-    setRelation(initialRelation);
+    setRelation(legacyInitialRelation);
     setPage(initialPage);
     setPageSize(DEFAULT_INVITEE_PAGE_SIZE);
     setData(null);

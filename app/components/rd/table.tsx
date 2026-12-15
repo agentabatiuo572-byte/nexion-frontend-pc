@@ -283,6 +283,8 @@ export interface TableColumn {
   extra?: boolean;
   /** 不能关的列写原因：第一列、操作列、风险和阻断列（DP-03）。 */
   locked?: string;
+  /** 可选分组名：传入时「显示更多列」弹层按组显示。 */
+  group?: string;
 }
 
 export interface TableColumns {
@@ -344,26 +346,72 @@ export function useTableColumns(tableId: string, columns: readonly TableColumn[]
 }
 
 /** 「显示更多列 · 已选 {n}」，没选时只写「显示更多列」。Esc 收起回到按钮。 */
-export function ColumnPicker({ columns }: { columns: TableColumns }) {
+export function ColumnPicker({
+  columns,
+  title,
+  sub,
+  groupHints,
+  showLockedAsNote = false,
+}: {
+  columns: TableColumns;
+  title?: string;
+  sub?: string;
+  groupHints?: Readonly<Record<string, string>>;
+  /** 为 true 时，锁定列不在选项列表里占勾选行，改为底部一行「固定显示：…」。 */
+  showLockedAsNote?: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const extraSelected = columns.all.filter((column) => column.extra && columns.isVisible(column.key)).length;
+  const lockedColumns = columns.all.filter((column) => Boolean(column.locked));
+  const listColumns = showLockedAsNote ? columns.all.filter((column) => !column.locked) : columns.all;
+  const hasGroups = listColumns.some((column) => Boolean(column.group));
+  const groups = useMemo(() => {
+    if (!hasGroups) return [];
+    const grouped: { name: string; items: TableColumn[] }[] = [];
+    for (const column of listColumns) {
+      const name = column.group ?? "";
+      const bucket = grouped.find((item) => item.name === name);
+      if (bucket) bucket.items.push(column);
+      else grouped.push({ name, items: [column] });
+    }
+    return grouped;
+  }, [hasGroups, listColumns]);
+  const renderOption = (column: TableColumn) => (
+    <label key={column.key} className="rd-col-option" data-locked={column.locked ? "" : undefined} title={column.locked}>
+      <input type="checkbox" checked={columns.isVisible(column.key)} disabled={Boolean(column.locked)} onChange={() => columns.toggle(column.key)} />
+      <span>{column.label}</span>
+    </label>
+  );
   return (
     <Popover.Root open={open} onOpenChange={setOpen}>
       <Popover.Trigger asChild>
         <Button variant="ghost" size="sm" icon={<Columns3 size={14} aria-hidden />} aria-expanded={open}>
-          {columns.extraSelected > 0 ? `显示更多列 · 已选 ${columns.extraSelected}` : "显示更多列"}
+          {extraSelected > 0 ? `显示更多列 · 已选 ${extraSelected}` : "显示更多列"}
         </Button>
       </Popover.Trigger>
       <Popover.Portal>
-        <Popover.Content className="rd-pop" align="end" sideOffset={6} collisionPadding={12}>
+        <Popover.Content className={hasGroups || title ? "rd-pop rd-col-pop" : "rd-pop"} align="end" sideOffset={6} collisionPadding={12}>
+          {title && <h3 className="rd-col-title">{title}</h3>}
+          {sub && <p className="rd-col-sub">{sub}</p>}
           <div className="rd-col-list" role="group" aria-label="选择显示的列">
-            {columns.all.map((column) => (
-              <label key={column.key} className="rd-col-option" data-locked={column.locked ? "" : undefined} title={column.locked}>
-                <input type="checkbox" checked={columns.isVisible(column.key)} disabled={Boolean(column.locked)} onChange={() => columns.toggle(column.key)} />
-                {column.label}
-              </label>
-            ))}
+            {hasGroups ? groups.map((group) => (
+              <div key={group.name || "__default"} className="rd-col-group">
+                {group.name && (
+                  <div className="rd-col-group-hd">
+                    <span>{group.name}</span>
+                    {groupHints?.[group.name] && <span className="rd-col-group-hint">{groupHints[group.name]}</span>}
+                  </div>
+                )}
+                {group.items.map(renderOption)}
+              </div>
+            )) : listColumns.map(renderOption)}
           </div>
-          <div className="rd-col-foot"><Button variant="ghost" size="sm" onClick={columns.reset}>恢复默认</Button></div>
+          {showLockedAsNote && lockedColumns.length > 0 && (
+            <p className="rd-col-fixed">固定显示：{lockedColumns.map((column) => column.label).join("、")}</p>
+          )}
+          <div className="rd-col-foot" data-start={hasGroups || title ? "" : undefined}>
+            <Button variant="ghost" size="sm" onClick={columns.reset}>恢复默认</Button>
+          </div>
         </Popover.Content>
       </Popover.Portal>
     </Popover.Root>
