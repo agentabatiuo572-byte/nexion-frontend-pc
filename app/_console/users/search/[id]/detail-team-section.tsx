@@ -113,7 +113,14 @@ export function DetailTeamSection({
         </span>
       );
     }
-    if (mode === "RELATION_ERROR") return <StatusTag tone="warn" filled>关系异常</StatusTag>;
+    if (mode === "RELATION_ERROR") {
+      return (
+        <span className="ud-team-asof" data-tone="warn">
+          <TriangleAlert size={13} strokeWidth={2} aria-hidden />
+          关系异常
+        </span>
+      );
+    }
     if (mode === "ERROR") return <StatusTag tone="danger" filled>加载失败</StatusTag>;
     if (mode === "UPDATING") {
       return (
@@ -300,20 +307,6 @@ export function DetailTeamSection({
             )}
           </div>
         </div>
-
-        <TeamMembersContent
-          variant="embedded"
-          open={active}
-          members={team.members}
-          scope={supportScope ? "support" : "c1"}
-          title="团队名单"
-          memberLink={team.memberLink}
-          inviterLink={team.inviterLink}
-          onProfileNavigate={team.onProfileNavigate}
-          teamUpdatedNotice={team.updatedAt ? { asOfText: team.updatedAt } : null}
-          lostPhoneNotice={team.lostPhone}
-          focusTarget={team.focus}
-        />
       </>
     );
   };
@@ -469,36 +462,33 @@ export function DetailTeamSection({
   );
 
   const renderUpdating = () => (
-    <>
-      <div className="ud-team-led" aria-busy="true">
-        <div className="ud-team-tile ud-team-cnt3">
-          <div className="ud-team-cc">
-            <div className="ud-team-cap">按邀请关系</div>
-            <span className="tm-sum-sk" />
-            <span className="tm-sum-sk" />
-          </div>
-          <div className="ud-team-cc">
-            <div className="ud-team-cap">按层级</div>
-            <span className="tm-sum-sk" />
-            <span className="tm-sum-sk" />
-          </div>
-          <div className="ud-team-cc is-tot">
-            <div className="ud-team-cap">合计</div>
-            <span className="tm-sum-sk" />
-            <span className="tm-sum-sk" />
-          </div>
+    <div className="ud-team-led" aria-busy="true">
+      <div className="ud-team-tile ud-team-cnt3">
+        <div className="ud-team-cc">
+          <div className="ud-team-cap">按邀请关系</div>
+          <div className="ud-team-kv"><span className="k">直接邀请</span><span className="tm-sum-sk" /></div>
+          <div className="ud-team-kv"><span className="k">间接邀请</span><span className="tm-sum-sk" /></div>
         </div>
-        <div className="ud-team-tile ud-team-focal">
-          <div className="ud-team-cap">团队订单额 · 全部层级</div>
-          <span className="tm-sum-sk is-wide" />
-          <span className="tm-sum-sk" />
+        <div className="ud-team-cc">
+          <div className="ud-team-cap">按层级</div>
+          <div className="ud-team-kv"><span className="k">第 1–7 层</span><span className="tm-sum-sk" /></div>
+          <div className="ud-team-kv"><span className="k">第 8 层及以后</span><span className="tm-sum-sk" /></div>
+        </div>
+        <div className="ud-team-cc is-tot">
+          <div className="ud-team-cap">合计</div>
+          <div className="ud-team-kv"><span className="k">全部团队成员</span><span className="tm-sum-sk" /></div>
+          <div className="ud-team-kv"><span className="k">付费成员</span><span className="tm-sum-sk" /></div>
         </div>
       </div>
-      <p className="ud-team-updating-note" role="status">
-        团队统计已更新，正在按原有页签、筛选和排序重新读取最新汇总与团队名单第 1 页…
-      </p>
-    </>
+      <div className="ud-team-tile ud-team-focal">
+        <div className="ud-team-cap">团队订单额 · 全部层级</div>
+        <div className="ud-team-big"><span className="tm-sum-sk is-wide" /></div>
+        <div className="ud-team-kv"><span className="k">第 1–7 层</span><span className="tm-sum-sk" /></div>
+      </div>
+    </div>
   );
+
+  const showEmbeddedList = (mode === "READY" && Boolean(team.stats)) || mode === "UPDATING";
 
   return (
     <section
@@ -521,6 +511,23 @@ export function DetailTeamSection({
       {mode === "ERROR" && renderError()}
       {mode === "OUT_OF_SCOPE" && renderOutOfScope()}
       {mode === "UPDATING" && renderUpdating()}
+
+      {showEmbeddedList && (
+        <TeamMembersContent
+          variant="embedded"
+          open={active}
+          updating={mode === "UPDATING"}
+          members={team.members}
+          scope={supportScope ? "support" : "c1"}
+          title="团队名单"
+          memberLink={team.memberLink}
+          inviterLink={team.inviterLink}
+          onProfileNavigate={team.onProfileNavigate}
+          teamUpdatedNotice={mode === "READY" && team.updatedAt ? { asOfText: team.updatedAt } : null}
+          lostPhoneNotice={team.lostPhone}
+          focusTarget={team.focus}
+        />
+      )}
 
       {live}
     </section>

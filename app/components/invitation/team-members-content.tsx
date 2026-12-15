@@ -72,12 +72,6 @@ function scrollBackToTitleIfNeeded(titleEl: HTMLElement | null) {
   }
 }
 
-function halfViewportHeight(el: HTMLElement | null) {
-  const scroller = el?.closest<HTMLElement>("main");
-  const base = scroller?.clientHeight || (typeof window !== "undefined" ? window.innerHeight : 900);
-  return Math.max(320, Math.round(base * 0.5));
-}
-
 export function TeamMembersPager({
   variant,
   members,
@@ -121,6 +115,7 @@ type LoadingIntent = "page" | "sort" | "query";
 export function TeamMembersContent({
   variant,
   open = true,
+  updating = false,
   members,
   scope,
   title,
@@ -137,6 +132,7 @@ export function TeamMembersContent({
 }: {
   variant: "drawer" | "embedded";
   open?: boolean;
+  updating?: boolean;
   members: TeamMembersController;
   scope: "c1" | "support";
   title?: ReactNode;
@@ -182,12 +178,13 @@ export function TeamMembersContent({
   const mirrorScrollRef = useRef<HTMLDivElement>(null);
   const mirrorTableRef = useRef<HTMLTableElement>(null);
 
-  // 内嵌模式：记录换查询前高度与行数，加载中保持原高度不塌陷，0 人 / 失败保持至少半屏。
+  // 内嵌模式：记录换查询前的实际表区高度（含短页、空态与失败重试），加载中严格锁高不跳动；最少半屏仅用于最终 0 人与读取失败。
   const prevHeightRef = useRef<number>(0);
-  const prevRowsRef = useRef<number>(0);
+  const prevTheadHeightRef = useRef<number>(48);
   const [lockedHeight, setLockedHeight] = useState<number | null>(null);
   const [loadingIntent, setLoadingIntent] = useState<LoadingIntent>("query");
   const prevKeywordRef = useRef(members.view.keyword);
+  const wasUpdatingRef = useRef(false);
 
   // 内嵌模式：动态检测是否需要横向滚动，以及需横滚时的镜像吸顶表头可见态与列宽。
   const [hasHScroll, setHasHScroll] = useState(false);
@@ -199,29 +196,46 @@ export function TeamMembersContent({
 
   const captureBeforeQuery = (intent: LoadingIntent, shouldScroll = true) => {
     if (!embedded) return;
-    if (!isLoading && stageRef.current && records.length > 0) {
-      const h = Math.round(stageRef.current.getBoundingClientRect().height);
+    if (!isLoading && !updating && stageRef.current) {
+      const h = stageRef.current.getBoundingClientRect().height;
       if (h > 0) prevHeightRef.current = h;
-      prevRowsRef.current = records.length;
+      const thH = stageRef.current.querySelector("thead")?.getBoundingClientRect().height;
+      if (thH && thH > 0) prevTheadHeightRef.current = thH;
     }
     setLoadingIntent(intent);
     if (prevHeightRef.current > 0) {
-      setLockedHeight(Math.max(prevHeightRef.current, halfViewportHeight(stageRef.current)));
+      setLockedHeight(prevHeightRef.current);
     }
     if (shouldScroll) scrollBackToTitleIfNeeded(titleRef.current);
   };
 
   useLayoutEffect(() => {
     if (!embedded) return;
-    if (!isLoading && records.length > 0 && stageRef.current) {
-      const h = Math.round(stageRef.current.getBoundingClientRect().height);
-      if (h > 0) prevHeightRef.current = h;
-      prevRowsRef.current = records.length;
+    if (!isLoading && !updating) {
+      if (stageRef.current) {
+        const h = stageRef.current.getBoundingClientRect().height;
+        if (h > 0) prevHeightRef.current = h;
+        const thH = stageRef.current.querySelector("thead")?.getBoundingClientRect().height;
+        if (thH && thH > 0) prevTheadHeightRef.current = thH;
+      }
       setLockedHeight(null);
-    } else if (!isLoading) {
-      setLockedHeight(null);
+    } else if (lockedHeight === null && prevHeightRef.current > 0) {
+      setLockedHeight(prevHeightRef.current);
     }
-  }, [embedded, isLoading, records.length, pageSize, colCount]);
+  }, [embedded, isLoading, updating, records.length, error, isEmpty, isPartialEmpty, pageSize, colCount, lockedHeight]);
+
+  // 统计换版（UPDATING → READY）读完后照普通翻页规则：仅当标题滚出视口时回滚到标题下 12px，让「统计已更新」提示可见。
+  useLayoutEffect(() => {
+    if (!embedded) return;
+    if (updating) {
+      wasUpdatingRef.current = true;
+      return;
+    }
+    if (wasUpdatingRef.current && !isLoading) {
+      wasUpdatingRef.current = false;
+      scrollBackToTitleIfNeeded(titleRef.current);
+    }
+  }, [embedded, updating, isLoading, titleRef]);
 
   // 关键字 300ms 防抖触发查询时同步检查是否需回滚标题与锁高度。
   useLayoutEffect(() => {
@@ -429,6 +443,10 @@ export function TeamMembersContent({
     captureBeforeQuery("query", true);
     changePageSize(size);
   };
+  const onRefreshMembers = () => {
+    captureBeforeQuery("query", true);
+    refreshMembers();
+  };
 
   const loadingLabel = loadingIntent === "page"
     ? `正在读取第 ${page} / ${lastReadablePage} 页…`
@@ -541,8 +559,12 @@ export function TeamMembersContent({
     ),
   ]);
 
+  const activeLockedHeight = embedded && (isLoading || updating) ? lockedHeight : null;
+
   const skeletonRowCount = embedded
-    ? (isFirstLoading ? Math.min(pageSize, 10) : Math.max(8, prevRowsRef.current || Math.min(pageSize, 20)))
+    ? (activeLockedHeight !== null
+      ? Math.max(1, Math.floor((activeLockedHeight - prevTheadHeightRef.current) / 55.5))
+      : Math.min(pageSize, 10))
     : Math.min(pageSize, 8);
 
   const renderEmbeddedSkeletonRows = () => Array.from({ length: skeletonRowCount }, (_, rowIdx) => (
@@ -674,15 +696,15 @@ export function TeamMembersContent({
       : "这次没读出名单，上方团队汇总照常。点「重试」只重读名单，页签、筛选和排序不变。")
     : (error || "这次没读出名单和团队汇总，点「重试」再读一次。");
 
-  const stageStyle = embedded && isLoading && lockedHeight
-    ? { minHeight: lockedHeight }
+  const stageStyle = activeLockedHeight
+    ? { height: activeLockedHeight, overflow: "hidden" as const }
     : undefined;
 
   const sortControl = (
     <TeamSortControls
       sort={sortBy}
       direction={sortDirection}
-      disabled={embedded ? isFirstLoading : isLoading}
+      disabled={embedded ? (isFirstLoading || updating) : isLoading}
       label={embedded ? "团队名单排序" : "邀请名单排序"}
       onSortChange={onSortChange}
       onDirectionToggle={onDirectionToggle}
@@ -691,7 +713,7 @@ export function TeamMembersContent({
 
   return (
     <div ref={rootRef} className={embedded ? "tm-embed" : "tm-drawer-content"}>
-      {/* Row A：页签 + 选列（抽屉保留排序在右侧，内嵌态按 ST-15 / CP-61 将排序置于筛选条「清除筛选」之后） */}
+      {/* Row A：页签 + 选列（抽屉与内嵌统一按 ST-15 / CP-61 将排序置于筛选条末尾） */}
       <div ref={titleRef} tabIndex={embedded ? -1 : undefined} className="tm-row-a">
         {title && <h4 className="tm-embed-title">{title}</h4>}
         <PageTabs
@@ -706,7 +728,6 @@ export function TeamMembersContent({
           ]}
         />
         <div className="tm-row-a-right">
-          {!embedded && sortControl}
           <ColumnPicker
             columns={pickerColumns}
             title="显示更多列"
@@ -716,90 +737,96 @@ export function TeamMembersContent({
         </div>
       </div>
 
-      {/* Row B：付费情况分段 + 关键字 + 更多筛选弹层 + 清除筛选（+ 内嵌态排序） */}
-      <div className={embedded ? "tm-fbar tm-fbar-embed" : "tm-fbar"} role="search" aria-label={embedded ? "筛选团队名单" : "筛选邀请名单"}>
-        <span className="tm-flab">付费情况</span>
-        <Segments
-          label="付费情况"
-          value={paymentStatus}
-          onChange={onPaymentChange}
-          items={[
-            { value: "ALL", label: "全部" },
-            { value: "PAID", label: "已付费" },
-            { value: "UNPAID", label: "未付费" },
-          ]}
-        />
-        <div className="tm-search-wrap">
-          <Search size={14} className="tm-search-ico" aria-hidden />
-          <input
-            type="search"
-            className="tm-search-input"
-            aria-label="按编码、昵称或手机号搜索成员"
-            placeholder="编码、昵称或手机号"
-            value={draftKeyword}
-            onChange={(event) => setDraftKeyword(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter") {
-                event.preventDefault();
-                onSubmitKeyword();
-              }
-            }}
-          />
-        </div>
-        <Popover.Root open={moreOpen} onOpenChange={openMorePopover}>
-          <Popover.Trigger asChild>
-            <Button icon={<Filter size={13} aria-hidden />} aria-expanded={moreOpen}>
-              更多筛选
-              {moreFilterCount > 0 && <span className="tm-filter-cnt">{moreFilterCount}</span>}
-            </Button>
-          </Popover.Trigger>
-          <Popover.Portal>
-            <Popover.Content className="rd-pop tm-filter-pop" align="start" sideOffset={6} collisionPadding={12}>
-              <h3>更多筛选</h3>
-              <p className="tm-filter-pop-sub">和上面的付费情况、关键字一起生效。</p>
-              <div className="tm-filter-pop-field">
-                <label htmlFor={layerSelectId}>层级</label>
-                <Select
-                  id={layerSelectId}
-                  aria-label="层级"
-                  value={relation === "DIRECT" ? "" : draftLayer}
-                  disabled={relation === "DIRECT"}
-                  onChange={setDraftLayer}
-                  options={layerOptions}
-                />
-                {relation === "DIRECT" && (
-                  <p className="tm-filter-pop-hint">直接邀请页签没有这一项。</p>
-                )}
-              </div>
-              <div className="tm-filter-pop-field">
-                <label htmlFor={vRankSelectId}>团队等级</label>
-                <Select
-                  id={vRankSelectId}
-                  aria-label="团队等级"
-                  value={draftVRank}
-                  onChange={setDraftVRank}
-                  options={vRankOptions}
-                />
-              </div>
-              <div className="tm-filter-pop-foot">
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  disabled={!draftLayer && !draftVRank}
-                  onClick={() => { setDraftLayer(""); setDraftVRank(""); }}
-                >
-                  清除这两项
+      {/* Row B：付费情况分段 + 关键字 + 更多筛选弹层 + 清除筛选 + 排序（抽屉与内嵌一致，ST-15） */}
+      <div className="tm-fbar-host">
+        <div className="tm-fbar" role="search" aria-label={embedded ? "筛选团队名单" : "筛选邀请名单"}>
+          <div className="tm-fbar-main">
+            <span className="tm-flab">付费情况</span>
+            <Segments
+              label="付费情况"
+              value={paymentStatus}
+              onChange={onPaymentChange}
+              items={[
+                { value: "ALL", label: "全部" },
+                { value: "PAID", label: "已付费" },
+                { value: "UNPAID", label: "未付费" },
+              ]}
+            />
+            <div className="tm-search-wrap">
+              <Search size={14} className="tm-search-ico" aria-hidden />
+              <input
+                type="search"
+                className="tm-search-input"
+                aria-label="按编码、昵称或手机号搜索成员"
+                placeholder="编码、昵称或手机号"
+                value={draftKeyword}
+                onChange={(event) => setDraftKeyword(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    onSubmitKeyword();
+                  }
+                }}
+              />
+            </div>
+          </div>
+          <div className="tm-fbar-tail">
+            <Popover.Root open={moreOpen} onOpenChange={openMorePopover}>
+              <Popover.Trigger asChild>
+                <Button icon={<Filter size={13} aria-hidden />} aria-expanded={moreOpen}>
+                  更多筛选
+                  {moreFilterCount > 0 && <span className="tm-filter-cnt">{moreFilterCount}</span>}
                 </Button>
-                <div className="tm-filter-pop-actions">
-                  <Button size="sm" onClick={cancelMore}>取消</Button>
-                  <Button variant="primary" size="sm" onClick={onApplyMore}>应用</Button>
-                </div>
-              </div>
-            </Popover.Content>
-          </Popover.Portal>
-        </Popover.Root>
-        <Button variant="ghost" disabled={!canClear} onClick={onClearFilters}>清除筛选</Button>
-        {embedded && <span className="tm-fbar-sort">{sortControl}</span>}
+              </Popover.Trigger>
+              <Popover.Portal>
+                <Popover.Content className="rd-pop tm-filter-pop" align="start" sideOffset={6} collisionPadding={12}>
+                  <h3>更多筛选</h3>
+                  <p className="tm-filter-pop-sub">和上面的付费情况、关键字一起生效。</p>
+                  <div className="tm-filter-pop-field">
+                    <label htmlFor={layerSelectId}>层级</label>
+                    <Select
+                      id={layerSelectId}
+                      aria-label="层级"
+                      value={relation === "DIRECT" ? "" : draftLayer}
+                      disabled={relation === "DIRECT"}
+                      onChange={setDraftLayer}
+                      options={layerOptions}
+                    />
+                    {relation === "DIRECT" && (
+                      <p className="tm-filter-pop-hint">直接邀请页签没有这一项。</p>
+                    )}
+                  </div>
+                  <div className="tm-filter-pop-field">
+                    <label htmlFor={vRankSelectId}>团队等级</label>
+                    <Select
+                      id={vRankSelectId}
+                      aria-label="团队等级"
+                      value={draftVRank}
+                      onChange={setDraftVRank}
+                      options={vRankOptions}
+                    />
+                  </div>
+                  <div className="tm-filter-pop-foot">
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      disabled={!draftLayer && !draftVRank}
+                      onClick={() => { setDraftLayer(""); setDraftVRank(""); }}
+                    >
+                      清除这两项
+                    </Button>
+                    <div className="tm-filter-pop-actions">
+                      <Button size="sm" onClick={cancelMore}>取消</Button>
+                      <Button variant="primary" size="sm" onClick={onApplyMore}>应用</Button>
+                    </div>
+                  </div>
+                </Popover.Content>
+              </Popover.Portal>
+            </Popover.Root>
+            <Button variant="ghost" disabled={!canClear} onClick={onClearFilters}>清除筛选</Button>
+            <span className="tm-fbar-sort">{sortControl}</span>
+          </div>
+        </div>
       </div>
 
       {moreFilterCount > 0 && (
@@ -900,35 +927,79 @@ export function TeamMembersContent({
 
       <div {...tabIds.panel(relation)} className="inv-drawer-pane">
         {error ? (
-          <div className={embedded ? "tm-embed-stage is-state" : undefined}>
+          <div ref={stageRef} className={embedded ? "tm-embed-stage is-state" : undefined}>
             <div className="tm-state-box" role="alert">
               <div className="tm-state-title">{errorTitle}</div>
               <p className="tm-state-detail">{errorDetail}</p>
               <div className="tm-state-actions">
-                <Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>
+                <Button
+                  size="sm"
+                  icon={embedded ? <RefreshCw size={13} aria-hidden /> : undefined}
+                  loading={isRefreshing}
+                  onClick={onRefreshMembers}
+                >
+                  重试
+                </Button>
               </div>
             </div>
           </div>
         ) : (
           <>
             {data?.status === "PARTIAL" && !isPartialEmpty && (
-              <Notice tone="warn" action={<Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>}>
+              <Notice
+                tone="warn"
+                action={(
+                  <Button
+                    size="sm"
+                    icon={embedded ? <RefreshCw size={13} aria-hidden /> : undefined}
+                    loading={isRefreshing}
+                    onClick={onRefreshMembers}
+                  >
+                    重试
+                  </Button>
+                )}
+              >
                 <b>名单只读到一部分。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
               </Notice>
             )}
             {allFundsFailed && (
-              <Notice tone="warn" title="资金加载失败" action={<Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>}>
+              <Notice
+                tone="warn"
+                title="资金加载失败"
+                action={(
+                  <Button
+                    size="sm"
+                    icon={embedded ? <RefreshCw size={13} aria-hidden /> : undefined}
+                    loading={isRefreshing}
+                    onClick={onRefreshMembers}
+                  >
+                    重试
+                  </Button>
+                )}
+              >
                 可用余额、提现中和累计数据加载失败，其余资料照常。点「重试」重新加载这一页。
               </Notice>
             )}
             {partialFundsFailed && (
-              <Notice tone="neutral" action={<Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>}>
+              <Notice
+                tone="neutral"
+                action={(
+                  <Button
+                    size="sm"
+                    icon={embedded ? <RefreshCw size={13} aria-hidden /> : undefined}
+                    loading={isRefreshing}
+                    onClick={onRefreshMembers}
+                  >
+                    重试
+                  </Button>
+                )}
+              >
                 部分成员的资金暂时没读出来，其余资料照常。
               </Notice>
             )}
 
             {isEmpty ? (
-              <div className={embedded ? "tm-embed-stage is-state" : undefined}>
+              <div ref={stageRef} className={embedded ? "tm-embed-stage is-state" : undefined}>
                 <div className="tm-state-box" role="status">
                   <div className="tm-state-title">
                     {hasFilters
@@ -956,7 +1027,7 @@ export function TeamMembersContent({
                 </div>
               </div>
             ) : isPartialEmpty ? (
-              <div className={embedded ? "tm-embed-stage is-state" : undefined}>
+              <div ref={stageRef} className={embedded ? "tm-embed-stage is-state" : undefined}>
                 <div className="tm-state-box" role="status">
                   <div className="tm-state-title">这一页的成员暂时读不到</div>
                   <p className="tm-state-detail">
@@ -965,7 +1036,14 @@ export function TeamMembersContent({
                       : "部分邀请关系暂时无法读取，可稍后重试。"}
                   </p>
                   <div className="tm-state-actions">
-                    <Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>
+                    <Button
+                      size="sm"
+                      icon={embedded ? <RefreshCw size={13} aria-hidden /> : undefined}
+                      loading={isRefreshing}
+                      onClick={onRefreshMembers}
+                    >
+                      重试
+                    </Button>
                     {page > 1 && (
                       <Button
                         size="sm"
@@ -1018,19 +1096,19 @@ export function TeamMembersContent({
                       </div>
                     </div>
                   )}
-                  {isLoading && <span className="rd-sr-only" role="status">正在加载{embedded ? "团队" : "邀请"}名单…</span>}
+                  {(isLoading || updating) && <span className="rd-sr-only" role="status">正在加载{embedded ? "团队" : "邀请"}名单…</span>}
                   <Table
                     id={tableId}
                     label={`${relationLabel}名单`}
                     density="compact"
                     className={embedded ? "inv-list-table tm-embed-list" : "inv-list-table"}
-                    aria-busy={isLoading}
+                    aria-busy={isLoading || updating}
                   >
                     <thead>
                       <Tr>{renderHeaderCells(false)}</Tr>
                     </thead>
                     <tbody inert={isRefreshing}>
-                      {isLoading && !isRefreshing ? (
+                      {(isLoading || updating) && !isRefreshing ? (
                         embedded ? renderEmbeddedSkeletonRows() : (
                           <TableLoading columns={colCount * 2 - 1} rows={skeletonRowCount} />
                         )

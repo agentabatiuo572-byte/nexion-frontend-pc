@@ -9,7 +9,7 @@ import { GIFT_CODE_TRIAL, GIFT_CODE_TRIAL_NAME, GIFT_CODE_TRIAL_REASON, isGiftCo
 import { permName } from "@/lib/admin/rbac-labels";
 import { PageTabDetailRead } from "@/app/components/shell/use-page-tabs";
 import { tabPath } from "@/lib/nav/page-tab-record";
-import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { Fragment, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { AlertTriangle, ArrowLeft, ChevronRight, Cpu, FileClock, Gift, Lock, Network, RefreshCcw, RefreshCw, ShieldAlert, ShieldCheck, Snowflake, User, UserCog, Wallet, type LucideIcon } from "lucide-react";
@@ -2268,6 +2268,9 @@ export default function UserDetailPage() {
   const countsHead = counts.kind === "anomaly" ? "人数暂不显示" : counts.kind === "partial" ? "人数没有读全" : counts.kind === "failed" ? "人数加载失败" : null;
   const countsPhrase = (key: "total" | "direct") => `${COUNT_LABELS[key]} ${counts.kind === "ready" ? `${counts[key]} 人` : "—"}`;
   const teamAmount = team.stats?.total.amountUsdt.value;
+  const teamFreshNotice = team.mode === "READY" && (team.members.fresh?.state === "delayed" || team.members.fresh?.state === "failed")
+    ? team.members.fresh.text
+    : null;
   const teamSummaryReason = team.mode === "NO_STATS"
     ? (team.counts?.status === "AVAILABLE" ? "团队统计暂不可用，人数照常" : "团队统计暂不可用")
     : team.mode === "RELATION_ERROR"
@@ -2275,19 +2278,30 @@ export default function UserDetailPage() {
       : team.mode === "UPDATING"
         ? "正在更新统计…"
         : team.reason;
-  const teamText = !legacyTeam ? joined([
-    team.stats && `全部团队成员 ${numberLabel(team.stats.total.count.value)} 人`,
-    `团队订单额 ${teamAmount == null ? "—" : `${formatUniformAmount(teamAmount, 2).text} USDT`}`,
-    teamSummaryReason,
-    team.mode === "READY" && failedSection(detail.engagement, detail.vrank) && "部分区块加载失败",
-  ]) : referralSourceFailed ? "推荐团队加载失败" : teamFailed ? "有区块加载失败" : joined([
+  const teamSummaryParts: { text: string; nowrap?: boolean }[] = !legacyTeam ? [
+    ...(team.stats ? [{ text: `全部团队成员 ${numberLabel(team.stats.total.count.value)} 人`, nowrap: true }] : []),
+    { text: `团队订单额 ${teamAmount == null ? "—" : `${formatUniformAmount(teamAmount, 2).text} USDT`}`, nowrap: true },
+    ...(teamFreshNotice ? [{ text: teamFreshNotice, nowrap: teamFreshNotice.length <= 22 }] : []),
+    ...(teamSummaryReason ? [{ text: teamSummaryReason, nowrap: teamSummaryReason.length <= 16 }] : []),
+    ...(team.mode === "READY" && failedSection(detail.engagement, detail.vrank) ? [{ text: "部分区块加载失败", nowrap: true }] : []),
+  ] : [];
+  const teamText = !legacyTeam ? joined(teamSummaryParts.map((part) => part.text)) : referralSourceFailed ? "推荐团队加载失败" : teamFailed ? "有区块加载失败" : joined([
     detail.referral && (countsHead ?? joined([countsPhrase("total"), countsPhrase("direct")])),
     !detail.referral && detail.vrank && `团队订单额 ${amountText(detail.vrank.teamVolumeUsd)}`,
   ]);
+  const teamSumNode: ReactNode = !legacyTeam && teamSummaryParts.length > 0
+    ? teamSummaryParts.map((part, index) => (
+      <Fragment key={index}>
+        {index > 0 && " · "}
+        {part.nowrap ? <span className="ud-tb-nw">{part.text}</span> : part.text}
+      </Fragment>
+    ))
+    : (teamText || "推荐团队和互动参与");
   const teamSumTitle = !legacyTeam && teamAmount != null
     ? joined([
         team.stats && `全部团队成员 ${numberLabel(team.stats.total.count.value)} 人`,
         `团队订单额 ${formatUniformAmount(teamAmount, 2).full} USDT`,
+        teamFreshNotice,
         teamSummaryReason,
       ])
     : (teamText || undefined);
@@ -2372,11 +2386,11 @@ export default function UserDetailPage() {
   const sessionSub = sessionsFailed || filteredSessions.length > 0 ? "最近 50 条登录记录" : `最近 50 条登录记录 · 筛选后 ${filteredSessions.length} 条`;
   const sessionNote = "这是最近最多 50 条样本，不是全部历史，没有记录不能证明没登录过。";
   const securitySumTitle = !securityFailed && !securityAlert && detail.sessions ? onlineSummary.title : undefined;
-  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: string; sumTitle?: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean; retryOnline?: boolean }[] = [
+  const detailTabs: { id: DetailTabId; label: string; desc: string; sum: ReactNode; sumTitle?: string; icon: LucideIcon; tone: "users" | "money" | "devices" | "system"; failed: boolean; alert: boolean; retryOnline?: boolean }[] = [
     ...(securityPresent ? [{ id: "security" as const, label: "安全", desc: "登录、支付安全和支付方式", sum: securityText || "登录、支付安全和支付方式", sumTitle: securitySumTitle, icon: ShieldCheck, tone: "users" as const, failed: securityFailed, alert: securityAlert, retryOnline: onlineCountFailed }] : []),
     ...(fundsPresent ? [{ id: "funds" as const, label: "资金", desc: "充值、提现、兑换和账户状态", sum: fundsText || "充值、提现、兑换和账户状态", icon: Wallet, tone: "money" as const, failed: fundsFailed, alert: fundsAlert }] : []),
     ...(devicesPresent ? [{ id: "devices" as const, label: "设备与收益", desc: "设备、回收和置换、收益", sum: devicesText || "设备、回收和置换、收益", icon: Cpu, tone: "devices" as const, failed: devicesFailed, alert: devicesAlert }] : []),
-    ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamText || "推荐团队和互动参与", sumTitle: teamSumTitle, icon: Network, tone: "users" as const, failed: teamFailed && !referralRetrying, alert: teamTabAlert }] : []),
+    ...(teamPresent ? [{ id: "team" as const, label: "团队与互动", desc: "推荐团队和互动参与", sum: teamSumNode, sumTitle: teamSumTitle, icon: Network, tone: "users" as const, failed: teamFailed && !referralRetrying, alert: teamTabAlert }] : []),
     ...(recordsPresent ? [{ id: "records" as const, label: "记录", desc: "通知、订单和后台操作", sum: recordsText || "通知、订单和后台操作", icon: FileClock, tone: "system" as const, failed: recordsFailed, alert: recordsAlert }] : []),
   ];
   const onTabKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
