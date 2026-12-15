@@ -50,7 +50,7 @@ import { INVITATION_REREAD_BLOCK, inviterDetailView, inviterView, supportCountsV
 import { teamFreshness } from "@/lib/admin/team-display";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { teamInvitationCounts, type TeamContext, type TeamRelation } from "@/lib/admin/team-statistics";
-import { readTeamOrder, teamForbidden, type useM1Team, type TeamFailure } from "./m1-team";
+import { readTeamOrder, teamForbidden, useMissingCustomerNotice, type useM1Team, type TeamFailure } from "./m1-team";
 
 type Permission = "agent" | "supervisor" | "superadmin";
 export type PersonalWorkbenchView = "dashboard" | "customers";
@@ -324,6 +324,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   }
   const noticeActionRef = useRef<HTMLButtonElement | null>(null);
   const [noticeFocusTick, setNoticeFocusTick] = useState(0);
+  const rememberMissingCustomer = useMissingCustomerNotice("personal", active && view === "customers",
+    "客户不在你的范围，名单已关闭，正在重新核对列表。", setNotice, setNoticeFocusTick);
   function onTeamFailure(failure: TeamFailure) {
     if (failure.kind === "changed") {
       setLastTeam(null);
@@ -338,8 +340,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     } else if (failure.kind === "out-of-scope") {
       teamList.reset();
       setSnapshot(null); setCustomerTotal(0);
-      setNotice("客户不在你的范围，名单已关闭，正在重新核对列表。");
-      setNoticeFocusTick(n => n + 1);
+      rememberMissingCustomer();
       return; // onCustomerMissing 让外壳复核归属并重读。
     } else return;
     snapshotController.current?.abort();
@@ -1166,10 +1167,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       subject={inviteesView?.subject ?? null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="support"
-      onCustomerMissing={id => {
-        setNoticeFocusTick(n => n + 1);
-        ctx.invalidateScope(undefined, id, "客户不在你的范围");
-      }}
+      onCustomerMissing={id => ctx.invalidateScope(undefined, id)}
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;

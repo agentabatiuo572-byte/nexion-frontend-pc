@@ -1,4 +1,5 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { useAdminAuth } from "@/lib/store/admin-auth";
 import type { InviteesSubject, TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import type { SupportTeamOrder } from "@/lib/admin/m-support-client";
@@ -11,6 +12,21 @@ import type { MCtx } from "./types";
 import { m1CustomerCode } from "./m1-customer-code";
 
 type Source = "personal" | "analytics";
+// 范围复核会让外壳卸载工作台。只把越界提示交回同一会话的来源表，不保留客户数据。
+let pendingMissing: { source: Source; epoch: number } | undefined;
+
+export function useMissingCustomerNotice(source: Source, active: boolean, text: string,
+  setNotice: (text: string) => void, setFocusTick: Dispatch<SetStateAction<number>>) {
+  const epoch = useAdminAuth(state => state.authEpoch);
+  useEffect(() => {
+    if (!active || pendingMissing?.source !== source || pendingMissing.epoch !== epoch) return;
+    pendingMissing = undefined;
+    setNotice(text);
+    setFocusTick(n => n + 1);
+  }, [active, source, epoch, text, setNotice, setFocusTick]);
+  return () => { pendingMissing = { source, epoch }; };
+}
+
 type Resume = {
   root: string;
   trigger: TeamRelation;

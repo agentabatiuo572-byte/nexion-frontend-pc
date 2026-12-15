@@ -63,7 +63,7 @@ import { canReadSupportTeam } from "@/lib/admin/invitees-client";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
-import { readTeamOrder, teamForbidden, useM1Team, type M1Invitees, type TeamFailure } from "./m1-team";
+import { readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
 
 
 const M1SupervisorPool = dynamic(() => import("./m1-supervisor-pool").then(m => m.M1SupervisorPool), { loading: DomainModuleLoading });
@@ -1447,12 +1447,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
   }, [queryState, todoActive]);
+  const rememberMissingCustomer = useMissingCustomerNotice("analytics", showStatistics && isCustomerStatistics,
+    "客户不在你的范围，名单已关闭。", setRestoreNotice, setRestoreNoticeFocusTick);
   function onTeamFailure(failure: TeamFailure) {
     if (failure.kind === "out-of-scope") {
       teamList.reset();
       setData(null); setPendingPager(null);
-      setRestoreNotice("客户不在你的范围，名单已关闭。");
-      setRestoreNoticeFocusTick(n => n + 1);
+      rememberMissingCustomer();
       return;
     }
     if (teamForbidden(failure)) {
@@ -1482,7 +1483,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     return () => window.cancelAnimationFrame(frame);
   }, [restoreNoticeFocusTick]);
   useEffect(() => {
-    if (!showStatistics || waitingForGroup) { entryStatistics.current = null; return; }
+    if (!showStatistics || waitingForGroup) {
+      entryStatistics.current = null;
+      if (loadedCustomers.current) {
+        loadedCustomers.current = null;
+        setData(null);
+      }
+      return;
+    }
     if (queryState.basis === "PERIOD_EVENT" && !statisticsCalendar?.some(month => month.month === queryState.month)) return;
     const current = ++generation.current, controller = new AbortController(); controllerRef.current = controller;
     // 提示中的刷新只递增 retry。条件或页码改变后不能沿用之前的行。
@@ -1872,10 +1880,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       subject={inviteesView?.subject ?? null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="support"
-      onCustomerMissing={id => {
-        setRestoreNoticeFocusTick(n => n + 1);
-        ctx.invalidateScope(undefined, id, "客户不在你的范围");
-      }}
+      onCustomerMissing={id => ctx.invalidateScope(undefined, id)}
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
