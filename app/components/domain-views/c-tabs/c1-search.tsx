@@ -28,7 +28,7 @@ import {
 import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { useTeamTableColumns } from "@/app/components/invitation/team-columns";
-import { rememberTeamReturn, readTeamReturn, clearTeamReturn, type TeamResume, type TeamReturn } from "./c1-team-return";
+import { listKeyword, rememberTeamReturn, readTeamReturn, clearTeamReturn, type TeamResume, type TeamReturn } from "./c1-team-return";
 import { TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
@@ -72,9 +72,9 @@ import type { CCtx } from "./types";
 import { TechInfo } from "../recovery-panel";
 import { amountDisplay } from "@/lib/format";
 import {
-  c1KeywordQuery as keywordQuery, c1KeywordUrlValue, c1PhoneExportBlockedReason, canSearchCustomerPhone,
+  c1KeywordQuery as keywordQuery, c1PhoneExportBlockedReason, canSearchCustomerPhone,
   CUSTOMER_FILTER_NOT_RETAINED, CUSTOMER_FILTER_URL_MARKER, CUSTOMER_PHONE_ACCESS_UNREAD, customerPhoneUnavailableReason,
-  customerFilterMode, readMaskedCustomerPhone, isPhoneKeyword, isPossibleCustomerPhone, type CustomerPhoneAccess,
+  customerFilterMode, isPhoneKeyword, isPossibleCustomerPhone, type CustomerPhoneAccess,
 } from "@/lib/admin/customer-phone";
 import { useCustomerPhoneAccess } from "@/lib/admin/customer-phone-access";
 import { CustomerCell, withCustomerNotice } from "../customer-cell";
@@ -101,8 +101,8 @@ type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: strin
 type StoredExport = Omit<PendingExport, "masked" | "advisorColumns"> & { masked?: boolean; advisorColumns?: boolean };
 type Problem = { text: string; fields: readonly FilterKey[]; keyword?: boolean };
 type TeamProblemNotice = { lead: string; detail: string };
-type ListShape = { inviter: boolean; balance: boolean; device: boolean; funds: boolean };
-const EMPTY_SHAPE: ListShape = { inviter: false, balance: false, device: false, funds: false };
+type ListShape = { inviter: boolean; advisor: boolean; balance: boolean; device: boolean; funds: boolean };
+const EMPTY_SHAPE: ListShape = { inviter: false, advisor: false, balance: false, device: false, funds: false };
 const shapeStorageKey = (scope: string) => `nexion-admin-c1-shape-v1:${scope}`;
 function readCachedShape(scope: string): ListShape {
   try {
@@ -111,6 +111,7 @@ function readCachedShape(scope: string): ListShape {
     const parsed = JSON.parse(raw) as Partial<ListShape>;
     return {
       inviter: parsed.inviter === true,
+      advisor: parsed.advisor === true,
       balance: parsed.balance === true,
       device: parsed.device === true,
       funds: parsed.funds === true,
@@ -367,13 +368,6 @@ function readQuery(params: URLSearchParams, canReadRisk: boolean, canReadTeam: b
   };
 }
 
-function listKeyword(keyword: string, scoped: boolean) {
-  if (readMaskedCustomerPhone(keyword)) return CUSTOMER_FILTER_URL_MARKER;
-  const safe = c1KeywordUrlValue(keyword);
-  // 受限客服的自由文本可能是客户昵称，只把明确的用户编码写入地址。
-  return scoped && safe !== CUSTOMER_FILTER_URL_MARKER && !/^U\d+$/i.test(safe) ? "" : safe;
-}
-
 function writeKeywordToParams(params: URLSearchParams, keyword: string, scoped: boolean) {
   const safe = listKeyword(keyword, scoped);
   if (safe === CUSTOMER_FILTER_URL_MARKER && keyword !== safe) {
@@ -501,7 +495,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const scoped = session?.supportScopedReader ?? (session?.role === "support");
 
   const [deniedEpoch, setDeniedEpoch] = useState<number>();
-  const canReadTeam = canOpenDetail && (!scoped || authorities.includes("service_customer_team_read")) && deniedEpoch !== phoneEpoch;
+  // 与 TeamMemberReadService.profileRole 一致。旧会话缺角色码时等列表实际投影。
+  const teamQualified = scoped ? authorities.includes("service_customer_team_read")
+    : session?.roleCode ? ["SUPER_ADMIN", "RISK", "AUDITOR", "GROWTH"].includes(session.roleCode) : undefined;
+  const canReadTeam = canOpenDetail && teamQualified !== false && deniedEpoch !== phoneEpoch;
   const adminId = session?.adminId;
   const [initial, setInitial] = useState(() => {
     const query = readQuery(searchParams, canReadRisk, canReadTeam, scoped);
@@ -801,6 +798,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       }
       changingTeam.current = false;
       if (published && resume) {
+        if (resume.qPhone) ctx.toast(CUSTOMER_FILTER_NOT_RETAINED, "info");
         // 根不一定在新首页。只用原编码请求，由名单接口再次核对范围并返回最新名字和汇总。
         inviteesTrigger.current = null;
         setInviteesView({
@@ -824,6 +822,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       if (data.records.length) {
         const nextShape: ListShape = {
           inviter: data.records.some((row) => row.inviter !== undefined),
+          advisor: data.records.some((row) => row.supportAdvisor !== undefined),
           balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined),
           device: data.records.some((row) => present(row.deviceCount)),
           funds: data.records.some((row) => row.funds !== undefined),
@@ -1291,8 +1290,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   // ---- 显示 ----
   const rows = shown?.records ?? [];
   const activeTeam = shown?.team ?? (lastTeam?.scope === scope ? lastTeam.team : undefined);
-  // 首次读取中或首次读取失败（尚未拿到接口的团队模式）先按已发布态保留完整表头与控件，读完无团队资格再收起（V4）。
-  const teamUnresolved = canReadTeam && activeTeam === undefined;
+  // 只有已确认团队资格的账号在首读中、首读失败时保留完整团队表头和控件。
+  const teamUnresolved = canReadTeam && teamQualified === true && activeTeam === undefined;
   const showInviter = shape.inviter || rows.some(row => row.inviter !== undefined);
   const showInviteCounts = canReadTeam && (inviteScope === scope || teamUnresolved);
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
@@ -1353,7 +1352,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     { key: "device", label: "设备", extra: true, group: generalGroup },
     ...(showActionColumn ? [{ key: "action", label: "操作", locked: "操作列不能关" }] : []),
   ]);
-  const advisorData = advisorAccount && rows.some(row => row.supportAdvisor !== undefined);
+  const advisorData = advisorAccount && (shown ? rows.some(row => row.supportAdvisor !== undefined) : shape.advisor);
   // 新后端（B180）给了客服账号才在问号里说名字后面是什么；旧后端只有名字。
   const advisorAccounts = rows.some(row => row.supportAdvisor?.state === "BOUND" && row.supportAdvisor.agentAccount !== undefined);
   const teamAmountVisible = showTeamExtra && columns.isVisible("teamAmount");
