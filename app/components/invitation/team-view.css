@@ -20,6 +20,7 @@
 /* 团队格与数字 */
 .tm-cell-wrap { display: inline-flex; flex-direction: column; max-width: 100%; }
 .tm-team { display: inline-flex; flex-direction: column; gap: 3px; line-height: 1.35; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tm-team-r { align-items: flex-end; }
 .tm-two { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; }
 .tm-two-r { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .tm-line { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
@@ -73,6 +74,8 @@
 
 /* ── 邀请名单抽屉（二期） ── */
 .tm-drawer-body { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
+.tm-drawer-body > .rd-notice { align-items: center; }
+.tm-drawer-body .rd-notice b { font-weight: var(--rd-weight-semibold); color: inherit; }
 
 /* 根汇总条：第 2 层浅色色阶舱（border: 0，内部竖线分隔，与原型 .sum 一致） */
 .tm-sum { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); padding: 12px 4px; }
@@ -89,6 +92,7 @@
 .tm-sum-a1 { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); white-space: nowrap; }
 .tm-sum-a1[data-tone="warn"] { color: var(--rd-warn); }
 .tm-sum-a2 { font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
+.tm-sum-readat { color: var(--rd-ink-2); font-variant-numeric: tabular-nums; }
 
 /* 抽屉页签 + 排序/选列行 */
 .tm-row-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
@@ -141,6 +145,15 @@
 /* 两行表头与其他表头底对齐，和原型一致 */
 .rd-table.c1-list thead tr:last-child th,
 .rd-table.inv-list-table thead tr:last-child th { vertical-align: bottom; }
+
+/* C1 列表宽表在 1024 等窄视口横滚时，表身失败卡与空状态留在可视宽度内，不把「重试」推到滚动条外（V4）。 */
+.c1-list-panel > .rd-table-scroll { container-type: inline-size; }
+.c1-list-panel .rd-table-message {
+  position: sticky;
+  left: var(--rd-panel-pad-x);
+  width: calc(100cqi - var(--rd-panel-pad-x) * 2);
+  box-sizing: border-box;
+}
 
 /* 抽屉内表格在窄屏/多列时自然横滚 */
 @media (max-width: 960px) {

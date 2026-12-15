@@ -42,6 +42,9 @@ export const TEAM_SORT_BADGES: Record<Exclude<TeamSort, "DEFAULT">, string> = {
   DIRECT_PAID_COUNT: "直邀付费",
 };
 
+export const TEAM_INVITER_HEADER_TITLE = "当前直接邀请人（被改过邀请人时显示的是新的上级）；能否点开取决于邀请人是否在你的查看范围内。";
+export const TEAM_FIRST_SEVEN_HEADER_TITLE = "第 1–7 层统计（USDT），只显示，不能点。第 7 层以下超出 1–7 层统计范围；团队等级、七层奖励和对碰各按原规则计算，这里的人数和金额只用于观察。";
+
 const stopRow = (event: SyntheticEvent) => event.stopPropagation();
 
 /** 排序项下拉 + 方向按钮（选默认顺序时不显示方向按钮，与原型一致）。 */
@@ -131,17 +134,19 @@ export function TeamDash({
   reason,
   text = "—",
   tone,
+  ariaLabel,
 }: {
   reason?: string;
   text?: string;
   tone?: "muted" | "warn";
+  ariaLabel?: string;
 }) {
   if (!reason) {
     return <span className={tone === "warn" ? "tm-plain-warn" : "tm-plain-dash"}>{text}</span>;
   }
   return (
     <span className="tm-dash-wrap" onClick={stopRow} onKeyDown={stopRow}>
-      <Explain label={`${text === "—" ? "暂不显示" : text}：${reason}`} content={reason}>
+      <Explain label={ariaLabel ?? `${text === "—" ? "暂不显示" : text}：${reason}`} content={reason}>
         <span className="tm-dash" data-tone={tone}>{text}</span>
       </Explain>
     </span>
@@ -243,7 +248,7 @@ export function TeamListCell({
   if (cell.state === "unavailable") {
     return (
       <span className="tm-cell-wrap" onClick={stopRow}>
-        <TeamDash reason={stats.total.count.reason ?? "邀请关系数据有异常，团队数暂不显示。"} />
+        <TeamDash reason={stats.total.count.reason ?? "邀请关系数据有异常，团队数暂不显示；请联系值班人员核对。"} />
       </span>
     );
   }
@@ -471,6 +476,7 @@ export function TeamMemberGroupCell({
   leadCount = false,
   leadPaid = false,
   leadAmount = false,
+  align,
 }: {
   group: ReturnType<typeof teamStatsView>["total"];
   teamStatus?: string;
@@ -478,8 +484,9 @@ export function TeamMemberGroupCell({
   leadCount?: boolean;
   leadPaid?: boolean;
   leadAmount?: boolean;
+  align?: "right";
 }) {
-  if (teamStatus === "PENDING") return <TeamPending />;
+  if (teamStatus === "PENDING") return <TeamPending align={align} />;
   if (teamStatus === "UNAVAILABLE") return <TeamDash reason={group.count.reason} />;
   if (group.count.value === null) {
     return navigable ? <TeamDash reason={group.count.reason} /> : <span className="tm-plain-dash">—</span>;
@@ -487,9 +494,11 @@ export function TeamMemberGroupCell({
   if (group.count.value === 0) {
     return <span className="tm-zero">共 0 人</span>;
   }
+  const right = align === "right";
+  const lineClass = right ? "tm-line tm-line-r" : "tm-line";
   return (
-    <div className="tm-team">
-      <span className="tm-line">
+    <div className={right ? "tm-team tm-team-r" : "tm-team"}>
+      <span className={lineClass}>
         <span className="tm-k">付费</span>
         {!navigable ? (
           <span className="tm-plain-dash">—</span>
@@ -505,7 +514,7 @@ export function TeamMemberGroupCell({
         <span className={leadCount ? "tm-val tm-lead" : "tm-val"}>{fmtNum(group.count.value)}</span>
         <span className="tm-k">人</span>
       </span>
-      <span className="tm-line">
+      <span className={lineClass}>
         {!navigable ? (
           <span className="tm-plain-dash">—</span>
         ) : group.amountUsdt.value === null ? (
@@ -596,9 +605,9 @@ export function TeamMemberFirstPaidCell({
     );
   }
   if (first.label === "无") {
-    return <TeamDash text="无" reason={first.reason ?? "当前没有有效付款订单"} tone="muted" />;
+    return <TeamDash text="无" reason={first.reason ?? "这位成员当前没有有效付款订单，没有首次付款时间。"} tone="muted" />;
   }
-  return <TeamDash text="未知" reason={first.reason ?? "无法确认首次付款时间"} tone="warn" />;
+  return <TeamDash text="未知" reason={first.reason ?? "这位成员的付款记录暂时无法确认，首次付款时间暂不显示。"} tone="warn" />;
 }
 
 /** 抽屉成员表「邀请人」格：按邀请人自身的 navigable 与目标页权限决定链接，独立于成员本人（PRD 2.1）。 */

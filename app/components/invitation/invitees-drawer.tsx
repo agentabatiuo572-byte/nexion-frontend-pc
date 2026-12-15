@@ -73,6 +73,8 @@ export interface InviteesDrawerProps {
   initialPage?: number;
   /** 外部恢复抽屉筛选、排序、分页状态（如 returnTo 往返）。 */
   initialViewState?: Partial<TeamMembersViewState>;
+  /** 外部从资料页返回抽屉时恢复焦点到原成员或邀请人链接（F02）。 */
+  initialFocus?: { member: string; column: "member" | "inviter" };
   /** 抽屉筛选、排序、分页状态变化通知。 */
   onViewStateChange?: (state: TeamMembersViewState) => void;
   onProfileNavigate?: (member: string, column: "member" | "inviter") => void;

@@ -11,9 +11,9 @@
  * - 6 个关键状态：加载中（首屏不放分页条）、0 人（含筛选空与无成员空）、只读到一部分（PARTIAL）、读取失败、无权查看、客户不在你的范围；
  * - 换版及资料往返由来源列表提供已应用的名单条件。
  */
-import { useEffect, useEffectEvent, useId, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as Popover from "@radix-ui/react-popover";
-import { Clock3, Filter, Info, Lock, Search, TriangleAlert, Users, X } from "lucide-react";
+import { Clock3, Filter, Info, Lock, RefreshCw, Search, TriangleAlert, Users, X } from "lucide-react";
 import {
   Button, ColumnPicker, Drawer, Notice, Pager, PageTabs, Segments, Select,
   Table, TableLoading, Td, Th, Tr, useTabIds,
@@ -25,6 +25,7 @@ import {
 } from "@/app/components/domain-views/c-tabs/c1-user-cells";
 import { gapped, useEvenGaps } from "@/app/components/domain-views/even-gaps";
 import {
+  TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_INVITER_HEADER_TITLE,
   TEAM_SORT_LABELS, TeamAmountText, TeamDash, TeamMemberFirstPaidCell,
   TeamMemberGroupCell, TeamMemberInviterCell, TeamMemberPaymentCell,
   TeamPending, TeamSortControls, TeamSortMark, TeamTh,
@@ -38,7 +39,7 @@ import type { TeamDirection, TeamRelation, TeamSort, TeamStats } from "@/lib/adm
 import {
   DEFAULT_INVITEE_PAGE_SIZE, INVITEE_PAGE_SIZES, inviteesDenial, type InviteePageSize,
 } from "@/lib/admin/invitees-client";
-import { businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
+import { businessListTime, businessStamp, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
@@ -53,6 +54,7 @@ const TEAM_V_RANKS = ["V0", "V1", "V2", "V3", "V4", "V5", "V6", "V7", "V8"] as c
 const DRAWER_FUND_FAILED_REASON = "这一行资金加载失败，点上方「重试」再读一次。";
 const DRAWER_ALL_FUNDS_FAILED_REASON = "这一页的资金都没读出来，点上方「重试」重新加载这一页。";
 const DRAWER_FUNDS_OUT_OF_SCOPE_REASON = "不是你名下的客户，不显示资金。";
+const DRAWER_FUNDS_OUT_OF_SCOPE_ARIA = "不显示资金：不是你名下的客户。";
 
 type PaymentFilter = "ALL" | "PAID" | "UNPAID";
 type MembersMeta = Pick<TeamMembersPage, "showFunds" | "fundsVisibility" | "showIp">;
@@ -108,6 +110,7 @@ export function TeamMembersDrawer({
   initialRelation,
   initialPage = 1,
   initialViewState,
+  initialFocus,
   onViewStateChange,
   onProfileNavigate,
   scopedReader,
@@ -163,6 +166,7 @@ export function TeamMembersDrawer({
   const [forbidden, setForbidden] = useState<"" | "support-team" | "generic">("");
   const [outOfScope, setOutOfScope] = useState(false);
   const [freshNow, setFreshNow] = useState(() => Date.now());
+  const pendingFocusRef = useRef<{ member: string; column: "member" | "inviter" } | null>(initialFocus ?? null);
 
   const team = subject?.team;
   const version = team?.mode === "PUBLISHED" ? team.teamVersion : "";
@@ -204,6 +208,7 @@ export function TeamMembersDrawer({
     setForbidden("");
     setOutOfScope(false);
     setFreshNow(Date.now());
+    pendingFocusRef.current = initialFocus ?? null;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjectKey]);
 
@@ -388,6 +393,7 @@ export function TeamMembersDrawer({
 
   const switchRelation = (next: TeamRelation) => {
     if (next === relation) return;
+    pendingFocusRef.current = null;
     setRelation(next);
     // 切页签清掉冲突的层级条件（PRD 4.2）：直接邀请无层级筛选，间接邀请从第 2 层起。
     if (next === "DIRECT") {
@@ -405,17 +411,20 @@ export function TeamMembersDrawer({
 
   const handlePaymentChange = (next: PaymentFilter) => {
     if (next === paymentStatus) return;
+    pendingFocusRef.current = null;
     setPaymentStatus(next);
     setPage(1);
   };
 
   const handleSortChange = (next: TeamSort) => {
+    pendingFocusRef.current = null;
     setSortBy(next);
     setSortDirection(next === "DEFAULT" ? "ASC" : (sortBy === "DEFAULT" ? "DESC" : sortDirection));
     setPage(1);
   };
 
   const handleDirectionToggle = () => {
+    pendingFocusRef.current = null;
     setSortDirection((cur) => (cur === "DESC" ? "ASC" : "DESC"));
     setPage(1);
   };
@@ -429,6 +438,7 @@ export function TeamMembersDrawer({
   };
 
   const applyMoreFilters = () => {
+    pendingFocusRef.current = null;
     const parsedLayer = relation === "DIRECT" || !draftLayer ? undefined : Number(draftLayer);
     setLayer(parsedLayer);
     setVRank(draftVRank);
@@ -437,6 +447,7 @@ export function TeamMembersDrawer({
   };
 
   const clearFilters = () => {
+    pendingFocusRef.current = null;
     setPaymentStatus("ALL");
     setDraftKeyword("");
     setKeyword("");
@@ -489,6 +500,38 @@ export function TeamMembersDrawer({
   const effectiveTeam = data?.team ?? team;
   const fresh = effectiveTeam ? teamFreshness(effectiveTeam, freshNow) : null;
   const rootView = sameSubject && rootStats ? teamStatsView(rootStats) : null;
+  const readTime = data?.readAt ? businessListTime(data.readAt) : null;
+  const readAtText = readTime?.iso
+    ? (businessStamp(freshNow).slice(0, 10) === readTime.full.slice(0, 10) ? readTime.full.slice(11) : readTime.full)
+    : null;
+  const showReadAtLine = Boolean((fundsVisible || loginVisible) && readAtText && readTime?.iso);
+  const readAtLabel = fundsVisible && loginVisible ? "资金与在线" : fundsVisible ? "资金" : "在线";
+
+  // 从资料页返回抽屉恢复到原页后，一次性把焦点落回原成员或邀请人链接；那人已不在本页时留在抽屉（F02 / ST-56）。
+  useEffect(() => {
+    if (!open || !pendingFocusRef.current || isLoading || !data) return;
+    const raf = window.requestAnimationFrame(() => {
+      const target = pendingFocusRef.current;
+      if (!target) return;
+      pendingFocusRef.current = null;
+      const table = document.getElementById(tableId);
+      const drawer = table?.closest<HTMLElement>(".rd-drawer")
+        ?? document.querySelector<HTMLElement>('.rd-drawer[data-state="open"]');
+      const active = document.activeElement;
+      if (active && active !== document.body && drawer && !drawer.contains(active)) return;
+      const selector = target.column === "inviter"
+        ? `[data-inviter-cell="${CSS.escape(target.member)}"] .c1-inviter-link`
+        : `[data-member-cell="${CSS.escape(target.member)}"] .cust-cell-face[data-link]`;
+      const link = table?.querySelector<HTMLElement>(selector);
+      if (link) {
+        link.focus();
+        link.scrollIntoView({ block: "nearest", inline: "nearest" });
+      } else if (drawer && (!active || !drawer.contains(active))) {
+        drawer.focus({ preventScroll: true });
+      }
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [open, data, isLoading, tableId]);
 
   // 分页：首屏加载、失败、无权、移出范围或 0 人时不渲染（probe §6）；PARTIAL 写「已读到 N 人」；同屏去重（DP-61）。
   const pagingTotal = previous?.result.total ?? null;
@@ -580,12 +623,14 @@ export function TeamMembersDrawer({
             canNext={pagingView.page < lastReadablePage}
             onPage={(nextPage) => {
               if (nextPage === page || (nextPage > page && nextPage > lastReadablePage)) return;
+              pendingFocusRef.current = null;
               setLoading(true);
               setPage(Math.min(nextPage, lastReadablePage));
             }}
             onPageSize={(size) => {
               const nextSize = size as InviteePageSize;
               if (nextSize === pageSize && page === 1) return;
+              pendingFocusRef.current = null;
               setLoading(true);
               setPageSize(nextSize);
               setPage(1);
@@ -678,6 +723,11 @@ export function TeamMembersDrawer({
                         {fresh.text}
                       </span>
                       <span className="tm-sum-a2">按当前邀请关系统计，和奖励结算记录不一定一致</span>
+                      {showReadAtLine && readTime?.iso && (
+                        <span className="tm-sum-a2 tm-sum-readat">
+                          {readAtLabel}读取于 <time dateTime={readTime.iso} title={readTime.full}>{readAtText}</time>（{zoneLabel}）
+                        </span>
+                      )}
                     </>
                   ) : (
                     <span className="tm-sum-a2">正在读取团队统计…</span>
@@ -838,10 +888,44 @@ export function TeamMembersDrawer({
               </div>
             )}
 
-            {/* [Codex 占位] 409 换版联动提示条 */}
+            {/* 409 换版联动提示条与统计延迟 / 更新失败刷新提示条 */}
             {teamUpdatedNotice && (
               <Notice tone="ok">
                 <b>统计已更新到 {teamUpdatedNotice.asOfText}。</b>按原来的页签、筛选和排序回到第 1 页重读，没有把两份统计拼在一张表里。
+              </Notice>
+            )}
+            {!isFirstLoading && !error && fresh?.state === "delayed" && (
+              <Notice
+                tone="warn"
+                action={(
+                  <Button
+                    size="sm"
+                    icon={<RefreshCw size={13} aria-hidden />}
+                    loading={isLoading}
+                    onClick={refreshMembers}
+                  >
+                    刷新
+                  </Button>
+                )}
+              >
+                <b>{fresh.text}。</b>团队人数、付费人数和订单额停在这一刻，刷新只重读，不会触发重算。
+              </Notice>
+            )}
+            {!isFirstLoading && !error && fresh?.state === "failed" && (
+              <Notice
+                tone="warn"
+                action={(
+                  <Button
+                    size="sm"
+                    icon={<RefreshCw size={13} aria-hidden />}
+                    loading={isLoading}
+                    onClick={refreshMembers}
+                  >
+                    刷新
+                  </Button>
+                )}
+              >
+                <b>{fresh.text}。</b>最近一次团队统计没有算完，下一份算好后刷新就能看到。
               </Notice>
             )}
 
@@ -941,18 +1025,18 @@ export function TeamMembersDrawer({
                             statusVisible && <Th key="status" className="inv-col-status">状态 · 等级</Th>,
                             layerVisible && <Th key="layer" className="inv-col-layer">层级</Th>,
                             totalVisible && (
-                              <Th key="total" title="这位成员自己的团队统计：上行付费与总人数，下行团队累计订单额（USDT），只显示，不能点。">
-                                <TeamTh main="团队合计" sortMark={totalSortMark} sub="付费 / 共 · 订单额 USDT" />
+                              <Th key="total" align="right" className="tm-col-num" title="这位成员自己的团队统计：上行付费与总人数，下行团队累计订单额（USDT），只显示，不能点。">
+                                <TeamTh align="right" main="团队合计" sortMark={totalSortMark} sub="付费 / 共 · 订单额 USDT" />
                               </Th>
                             ),
                             directIndirectVisible && (
-                              <Th key="direct" title="这位成员的直接邀请（第 1 层）人数、付费人数和订单额（USDT），只显示，不能点。">
-                                <TeamTh main="直接邀请" sortMark={directSortMark} sub="第 1 层" />
+                              <Th key="direct" align="right" className="tm-col-num" title="这位成员的直接邀请（第 1 层）人数、付费人数和订单额（USDT），只显示，不能点。">
+                                <TeamTh align="right" main="直接邀请" sortMark={directSortMark} sub="第 1 层" />
                               </Th>
                             ),
                             directIndirectVisible && (
-                              <Th key="indirect" title="这位成员的间接邀请（第 2 层及以下）人数、付费人数和订单额（USDT），只显示，不能点。">
-                                <TeamTh main="间接邀请" sub="第 2 层及以下" />
+                              <Th key="indirect" align="right" className="tm-col-num" title="这位成员的间接邀请（第 2 层及以下）人数、付费人数和订单额（USDT），只显示，不能点。">
+                                <TeamTh align="right" main="间接邀请" sub="第 2 层及以下" />
                               </Th>
                             ),
                             selfPaymentVisible && (
@@ -966,13 +1050,13 @@ export function TeamMembersDrawer({
                               </Th>
                             ),
                             inviterVisible && (
-                              <Th key="inviter" title="邀请这位成员注册的人；能否点开取决于邀请人是否在你的查看范围内。">
+                              <Th key="inviter" title={TEAM_INVITER_HEADER_TITLE}>
                                 邀请人
                               </Th>
                             ),
                             firstSevenVisible && (
-                              <Th key="firstSeven" title="这位成员团队的第 1–7 层人数、付费人数和订单额（USDT）。第 7 层以下超出 1–7 层统计范围，这里的数只用于观察。">
-                                <TeamTh main="第 1–7 层" sub="付费 / 共 · 订单额 USDT" />
+                              <Th key="firstSeven" align="right" className="tm-col-num" title={TEAM_FIRST_SEVEN_HEADER_TITLE}>
+                                <TeamTh align="right" main="第 1–7 层" sub="付费 / 共 · 订单额 USDT" />
                               </Th>
                             ),
                             maxDepthVisible && (
@@ -1026,7 +1110,7 @@ export function TeamMembersDrawer({
                             const invLink = scope === "support" && invTarget && !reach(invTarget, ["service_m1_read", "service_m3_read"]) ? null : invTarget;
                             return (
                               <Tr key={`${row.layer}:${row.userNo}`}>{gapped("td", [
-                                <Td key="user" sticky="start" className="inv-col-user inv-td-user">
+                                <Td key="user" sticky="start" className="inv-col-user inv-td-user" data-member-cell={row.userNo}>
                                   <CustomerCell
                                     row={{
                                       nickname,
@@ -1050,7 +1134,7 @@ export function TeamMembersDrawer({
                                   </Td>
                                 ),
                                 totalVisible && (
-                                  <Td key="total">
+                                  <Td key="total" align="right" className="tm-col-num">
                                     <TeamMemberGroupCell
                                       group={stats.total}
                                       teamStatus={row.teamStatus}
@@ -1058,25 +1142,28 @@ export function TeamMembersDrawer({
                                       leadCount={sortBy === "TEAM_COUNT"}
                                       leadPaid={sortBy === "TEAM_PAID_COUNT"}
                                       leadAmount={sortBy === "TEAM_AMOUNT_USDT"}
+                                      align="right"
                                     />
                                   </Td>
                                 ),
                                 directIndirectVisible && (
-                                  <Td key="direct">
+                                  <Td key="direct" align="right" className="tm-col-num">
                                     <TeamMemberGroupCell
                                       group={stats.direct}
                                       teamStatus={row.teamStatus}
                                       navigable={row.navigable}
                                       leadPaid={sortBy === "DIRECT_PAID_COUNT"}
+                                      align="right"
                                     />
                                   </Td>
                                 ),
                                 directIndirectVisible && (
-                                  <Td key="indirect">
+                                  <Td key="indirect" align="right" className="tm-col-num">
                                     <TeamMemberGroupCell
                                       group={stats.indirect}
                                       teamStatus={row.teamStatus}
                                       navigable={row.navigable}
+                                      align="right"
                                     />
                                   </Td>
                                 ),
@@ -1099,7 +1186,7 @@ export function TeamMembersDrawer({
                                   </Td>
                                 ),
                                 inviterVisible && (
-                                  <Td key="inviter">
+                                  <Td key="inviter" data-inviter-cell={row.userNo}>
                                     <TeamMemberInviterCell
                                       inviter={row.inviter}
                                       href={invLink}
@@ -1109,11 +1196,12 @@ export function TeamMembersDrawer({
                                   </Td>
                                 ),
                                 firstSevenVisible && (
-                                  <Td key="firstSeven">
+                                  <Td key="firstSeven" align="right" className="tm-col-num">
                                     <TeamMemberGroupCell
                                       group={stats.firstSeven}
                                       teamStatus={row.teamStatus}
                                       navigable={row.navigable}
+                                      align="right"
                                     />
                                   </Td>
                                 ),
@@ -1134,18 +1222,29 @@ export function TeamMembersDrawer({
                                 ),
                                 fundsVisible && (
                                   <Td key="balance" align="right" className="inv-col-num inv-td-num">
-                                    <BalanceCell
-                                      funds={row.funds}
-                                      alone={!allFundsFailed}
-                                      failedReason={allFundsFailed ? DRAWER_ALL_FUNDS_FAILED_REASON : DRAWER_FUND_FAILED_REASON}
-                                      outOfScopeReason={row.fundsOutOfScope ? DRAWER_FUNDS_OUT_OF_SCOPE_REASON : undefined}
-                                    />
+                                    {row.fundsOutOfScope ? (
+                                      <TeamDash
+                                        reason={DRAWER_FUNDS_OUT_OF_SCOPE_REASON}
+                                        tone="muted"
+                                        ariaLabel={DRAWER_FUNDS_OUT_OF_SCOPE_ARIA}
+                                      />
+                                    ) : (
+                                      <BalanceCell
+                                        funds={row.funds}
+                                        alone={!allFundsFailed}
+                                        failedReason={allFundsFailed ? DRAWER_ALL_FUNDS_FAILED_REASON : DRAWER_FUND_FAILED_REASON}
+                                      />
+                                    )}
                                   </Td>
                                 ),
                                 fundsVisible && (
                                   <Td key="unfinished" align="right" className="inv-col-num inv-td-num">
                                     {row.fundsOutOfScope ? (
-                                      <TeamDash reason={DRAWER_FUNDS_OUT_OF_SCOPE_REASON} />
+                                      <TeamDash
+                                        reason={DRAWER_FUNDS_OUT_OF_SCOPE_REASON}
+                                        tone="muted"
+                                        ariaLabel={DRAWER_FUNDS_OUT_OF_SCOPE_ARIA}
+                                      />
                                     ) : (
                                       <UnfinishedCell funds={row.funds} name={nickname || row.userNo} />
                                     )}
@@ -1154,7 +1253,11 @@ export function TeamMembersDrawer({
                                 fundsVisible && (
                                   <Td key="totals" align="right" className="inv-col-num inv-td-num">
                                     {row.fundsOutOfScope ? (
-                                      <TeamDash reason={DRAWER_FUNDS_OUT_OF_SCOPE_REASON} />
+                                      <TeamDash
+                                        reason={DRAWER_FUNDS_OUT_OF_SCOPE_REASON}
+                                        tone="muted"
+                                        ariaLabel={DRAWER_FUNDS_OUT_OF_SCOPE_ARIA}
+                                      />
                                     ) : (
                                       <TotalsCell funds={row.funds} />
                                     )}

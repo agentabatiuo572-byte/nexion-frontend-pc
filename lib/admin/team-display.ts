@@ -2,15 +2,21 @@ import { businessListTime, businessStamp, parseBusinessDateTimeInput } from "./b
 import type { TeamMembersPage } from "./team-members-client";
 import type { TeamContext, TeamCounts, TeamGroup, TeamPayment, TeamRelation, TeamStats } from "./team-statistics";
 
-const REASONS = {
-  CYCLE: "邀请关系成环",
-  UNKNOWN_ENVIRONMENT: "无法确认用户所在环境",
-  ENVIRONMENT_CONFLICT: "邀请关系跨环境",
-  MEMBER_PAYMENT_UNKNOWN: "有成员的付费情况未知",
-  REFUND_AMOUNT_UNKNOWN: "有订单退款金额无法确认",
-  ORDER_READ_INCOMPLETE: "订单未读全",
-  FIRST_PAYMENT_UNKNOWN: "无法确认首次付款时间",
-  NO_VALID_PAID_ORDER: "当前没有有效付款订单",
+const RELATION_REASON = "邀请关系数据有异常，团队数暂不显示；请联系值班人员核对。";
+
+const GROUP_REASONS = {
+  CYCLE: RELATION_REASON,
+  UNKNOWN_ENVIRONMENT: RELATION_REASON,
+  ENVIRONMENT_CONFLICT: RELATION_REASON,
+  MEMBER_PAYMENT_UNKNOWN: "团队里有成员的付款暂时无法确认，付费人数和订单额暂不显示；人数照常。",
+  REFUND_AMOUNT_UNKNOWN: "团队里有成员的订单退款金额暂时无法确认，订单额暂不显示；人数和付费人数照常。",
+};
+
+const PAYMENT_REASONS = {
+  REFUND_AMOUNT_UNKNOWN: "这位成员有订单退款金额暂时无法确认，本人付费情况暂不显示。",
+  ORDER_READ_INCOMPLETE: "这位成员的订单这次没读全，本人付费情况暂不显示。",
+  FIRST_PAYMENT_UNKNOWN: "这位成员的付款记录暂时无法确认，首次付款时间暂不显示。",
+  NO_VALID_PAID_ORDER: "这位成员当前没有有效付款订单，没有首次付款时间。",
 };
 
 function metric<T extends number | string>(value: T | null | undefined, reason?: string) {
@@ -19,7 +25,7 @@ function metric<T extends number | string>(value: T | null | undefined, reason?:
 
 /** 组内的缺值独立解释。范围外的行只给 count，其余三项不附付款原因。 */
 export function teamGroupView(group?: TeamGroup) {
-  const reason = group?.reason && REASONS[group.reason];
+  const reason = group?.reason && GROUP_REASONS[group.reason];
   return {
     count: metric(group?.count, reason),
     paidCount: metric(group?.paidCount, reason),
@@ -54,7 +60,7 @@ export function teamCellView(row: {
 /** firstPaidAt 是已换算的业务墙钟。与单数、金额是否有确数分开处理。 */
 export function teamPaymentView(payment?: TeamPayment) {
   if (!payment) return null;
-  const reason = payment.reason && REASONS[payment.reason];
+  const reason = payment.reason && PAYMENT_REASONS[payment.reason];
   const first = payment.firstPaidAt;
   return {
     status: payment.status,
@@ -65,7 +71,7 @@ export function teamPaymentView(payment?: TeamPayment) {
     firstPaidAt: {
       value: first, time: first ? businessListTime(parseBusinessDateTimeInput(first.replace(" ", "T"))) : null,
       label: first ? null : payment.firstPaidReason === "NO_VALID_PAID_ORDER" ? "无" : "未知",
-      reason: payment.firstPaidReason && REASONS[payment.firstPaidReason],
+      reason: payment.firstPaidReason && PAYMENT_REASONS[payment.firstPaidReason],
     },
   };
 }
@@ -75,7 +81,7 @@ export function teamStatsView(stats?: TeamStats | TeamCounts | null) {
   return {
     direct: teamGroupView(stats?.direct), indirect: teamGroupView(stats?.indirect), total: teamGroupView(stats?.total),
     firstSeven: teamGroupView(full?.firstSeven), beyondSeven: teamGroupView(full?.beyondSeven),
-    maxDepth: metric(full?.maxDepth, full?.reason && REASONS[full.reason]),
+    maxDepth: metric(full?.maxDepth, full?.reason && GROUP_REASONS[full.reason]),
     payment: teamPaymentView(full?.payment),
   };
 }
@@ -98,7 +104,7 @@ export function teamMembersView(page: TeamMembersPage) {
   const unavailable = page.status === "UNAVAILABLE";
   return {
     partial, unavailable,
-    reason: reason ? REASONS[reason] : page.team.teamStatus === "PENDING" ? "待统计" : unavailable ? "团队统计暂不可用" : undefined,
+    reason: reason ? GROUP_REASONS[reason] : page.team.teamStatus === "PENDING" ? "待统计" : unavailable ? "团队统计暂不可用" : undefined,
     exactTotal: page.status === "AVAILABLE" ? page.total : null,
     readTotal: partial ? page.total : null,
     empty: page.status === "AVAILABLE" && page.total === 0,

@@ -21,6 +21,7 @@ import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view"
 import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
 import {
+  TEAM_FIRST_SEVEN_HEADER_TITLE, TEAM_INVITER_HEADER_TITLE,
   TeamAmountListCell, TeamFirstSevenListCell, TeamListCell, TeamNoStatsCell, TeamPaidGroupListCell,
   TeamSelfPaymentListCell, TeamSortControls, TeamSortMark, TeamTh,
 } from "@/app/components/invitation/team-cells";
@@ -99,6 +100,56 @@ type ExportQuery = Omit<UserProfilePresenceQuery, "pageNum" | "pageSize" | "incl
 type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean; advisorColumns: boolean };
 type StoredExport = Omit<PendingExport, "masked" | "advisorColumns"> & { masked?: boolean; advisorColumns?: boolean };
 type Problem = { text: string; fields: readonly FilterKey[]; keyword?: boolean };
+type TeamProblemNotice = { lead: string; detail: string };
+type ListShape = { inviter: boolean; balance: boolean; device: boolean; funds: boolean };
+const EMPTY_SHAPE: ListShape = { inviter: false, balance: false, device: false, funds: false };
+const shapeStorageKey = (scope: string) => `nexion-admin-c1-shape-v1:${scope}`;
+function readCachedShape(scope: string): ListShape {
+  try {
+    const raw = window.sessionStorage.getItem(shapeStorageKey(scope));
+    if (!raw) return EMPTY_SHAPE;
+    const parsed = JSON.parse(raw) as Partial<ListShape>;
+    return {
+      inviter: parsed.inviter === true,
+      balance: parsed.balance === true,
+      device: parsed.device === true,
+      funds: parsed.funds === true,
+    };
+  } catch {
+    return EMPTY_SHAPE;
+  }
+}
+function writeCachedShape(scope: string, next: ListShape) {
+  try {
+    window.sessionStorage.setItem(shapeStorageKey(scope), JSON.stringify(next));
+  } catch {
+    // 会话存储不可用时只在本次内存生效。
+  }
+}
+function teamProblemNotice(kind: ReturnType<typeof teamReadFailure>["kind"]): TeamProblemNotice {
+  if (kind === "user-forbidden") {
+    return {
+      lead: "无权查看：团队列和团队排序已收回。",
+      detail: "当前账号没有查看团队统计和邀请名单的权限，请联系超级管理员。",
+    };
+  }
+  if (kind === "support-forbidden") {
+    return {
+      lead: "无权查看：团队列和团队排序已收回。",
+      detail: "需要「客户资料 · 团队与互动」权限，请联系管理员在「角色管理」里开通。",
+    };
+  }
+  if (kind === "out-of-scope") {
+    return {
+      lead: "客户不在你的范围：",
+      detail: "这位客户已转出你的查看范围，名单已关闭，之前读到的内容不再显示。",
+    };
+  }
+  return {
+    lead: "名单已关闭：",
+    detail: ADMIN_ERROR_MESSAGES.USER_NOT_FOUND,
+  };
+}
 type DialogNotice = { tone: "danger" | "warn"; title: string; text: string };
 /** 导出框三种样子：新导出、原操作、解除待确认。解除在同一个框里换内容，不叠第二个框。 */
 type Dialog = { mode: "new"; query: ExportQuery; total: number } | { mode: "pending" } | { mode: "release" };
@@ -484,7 +535,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   const [list, setList] = useState<{ key: string; data: C1TeamProfilesPage } | null>(null);
   const [lastTeam, setLastTeam] = useState<{ scope: string; team: TeamContext } | null>(null);
-  const [teamProblem, setTeamProblem] = useState("");
+  const [teamProblem, setTeamProblem] = useState<TeamProblemNotice | null>(null);
   const changingTeam = useRef(false);
   const pendingTeam = useRef<TeamReturn | null>(initial.teamReturn ?? null);
   const memberView = useRef<TeamResume["view"] | null>(null);
@@ -517,7 +568,10 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [readAt, setReadAt] = useState<number | null>(null);
   // 后端按角色裁掉字段（UserProfileListView）：读到相应字段才显示列及选项；零行不推断可见，读取中沿用上一次。
   const [inviteScope, setInviteScope] = useState<string | null>(null);
-  const [shape, setShape] = useState({ balance: false, device: false, funds: false });
+  const [shape, setShape] = useState<ListShape>(EMPTY_SHAPE);
+  useEffect(() => {
+    setShape(canRead ? readCachedShape(scope) : EMPTY_SHAPE);
+  }, [canRead, scope]);
   // 资金明细抽屉（boards 04）：从这一行「提现中」打开。
   const [fundsUser, setFundsUser] = useState<{ userKey: string; name: string; userNo: string } | null>(null);
   // 邀请名单抽屉：从这一行「团队」列的直接 / 间接 / 共 T 人按钮打开对应页签。
@@ -585,7 +639,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const exportCooldownUntil = useRef(0);
 
   const queryKey = JSON.stringify([applied, page, pageSize]);
-  useEffect(() => { if (canReadTeam) setTeamProblem(""); }, [queryKey, canReadTeam]);
+  useEffect(() => { if (canReadTeam) setTeamProblem(null); }, [queryKey, canReadTeam]);
   const listKey = JSON.stringify([scope, phoneEpoch, queryKey, activePresence]);
   const exportCountKey = JSON.stringify(appliedQuery);
   useEffect(() => {
@@ -674,14 +728,14 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     setList(null);
     setListLoading(true);
     if (failure.kind === "user-forbidden") {
-      setTeamProblem("无权查看");
+      setTeamProblem(teamProblemNotice("user-forbidden"));
       setDeniedEpoch(phoneEpoch ?? undefined);
       teamView.current = null;
       setLastTeam(null);
       setInviteScope(null);
       resetSort();
     } else {
-      setTeamProblem(failure.kind === "out-of-scope" ? "客户不在你的范围" : ADMIN_ERROR_MESSAGES.USER_NOT_FOUND);
+      setTeamProblem(teamProblemNotice(failure.kind));
     }
     setListReload(value => value + 1);
   };
@@ -705,7 +759,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setLastTeam(null);
       setTeamUpdatedNotice(null);
       setInviteScope(null);
-      setShape({ balance: false, device: false, funds: false });
+      setShape(EMPTY_SHAPE);
       teamView.current = null;
       setListFailure(new Error("ADMIN_PERMISSION_DENIED"));
       return;
@@ -767,8 +821,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       } else if (data.records.some(row => !isRobotRow(row))) {
         setInviteScope(data.records.some(row => row.invitationCounts !== undefined) ? scope : null);
       }
-      if (data.records.length) setShape({ balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined), device: data.records.some((row) => present(row.deviceCount)),
-        funds: data.records.some((row) => row.funds !== undefined) });
+      if (data.records.length) {
+        const nextShape: ListShape = {
+          inviter: data.records.some((row) => row.inviter !== undefined),
+          balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined),
+          device: data.records.some((row) => present(row.deviceCount)),
+          funds: data.records.some((row) => row.funds !== undefined),
+        };
+        setShape(nextShape);
+        writeCachedShape(scope, nextShape);
+      }
       const pages = Math.max(1, Math.ceil(data.total / pageSize));
       if (page > pages) setPage(pages);
     }, (error) => {
@@ -1228,8 +1290,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
 
   // ---- 显示 ----
   const rows = shown?.records ?? [];
-  const showInviter = rows.some(row => row.inviter !== undefined);
-  const showInviteCounts = canReadTeam && inviteScope === scope;
+  const activeTeam = shown?.team ?? (lastTeam?.scope === scope ? lastTeam.team : undefined);
+  // 首次读取中或首次读取失败（尚未拿到接口的团队模式）先按已发布态保留完整表头与控件，读完无团队资格再收起（V4）。
+  const teamUnresolved = canReadTeam && activeTeam === undefined;
+  const showInviter = shape.inviter || rows.some(row => row.inviter !== undefined);
+  const showInviteCounts = canReadTeam && (inviteScope === scope || teamUnresolved);
   // 专属客服只发给超管和客服主管（B158）。列键一直留在偏好里（回包带了字段才显示列和列选项），免得读到数据前把用户关掉这列的选择当成坏记录清掉。
   const advisorAccount = session?.role === "superadmin" || Boolean(session?.supportReadModes?.includes("MANAGED"));
   const visibleFilterKeys = presenceSupported ? FILTER_KEYS : FILTER_KEYS.filter((key) => key !== "presence");
@@ -1247,16 +1312,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const showDevice = shape.device;
   const showFunds = shape.funds;
   const showIp = canReadC1LoginIp(session?.role) && rows.some(row => Object.hasOwn(row, "lastLoginIp"));
-  const activeTeam = shown?.team ?? (lastTeam?.scope === scope ? lastTeam.team : undefined);
-  const isTeamPublished = activeTeam?.mode === "PUBLISHED";
+  const isTeamPublished = activeTeam?.mode === "PUBLISHED" || teamUnresolved;
   const isTeamNoStats = activeTeam?.mode === "NO_STATS";
   const showTeamExtra = showInviteCounts && isTeamPublished;
   const teamFresh = activeTeam ? teamFreshness(activeTeam, freshNow) : null;
   useEffect(() => {
-    if (!isTeamPublished) return;
+    if (activeTeam?.mode !== "PUBLISHED") return;
     const timer = window.setInterval(() => setFreshNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
-  }, [isTeamPublished]);
+  }, [activeTeam?.mode]);
   // 选列偏好：可切换的列一直留在偏好里（读到数据前不当成坏记录清掉，CP-85），没数据的不进列选择。
   const isRobotRow = (row: User360Profile) => row.robot === true;
   const robotAdminHref = (row: User360Profile) => {
@@ -1673,7 +1737,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         applied={includeRobots ? [...chips, { key: "includeRobots", label: "含机器人", onRemove: () => setIncludeRobots(false) }] : chips}
         result={draftChanged ? "条件未应用" : undefined}
         notice={(() => {
-          const reason = customerNotice || teamProblem || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
+          const reason = customerNotice || (phoneAccess?.status === "failed" ? CUSTOMER_PHONE_ACCESS_UNREAD : "");
           const refused = problem && <span data-proof="c1-filter-refused">{problem.text}这次没有查询。{!listError && shown ? "下面仍是上次的结果。" : ""}</span>;
           // 被拒的原因就是能力没读到那句时只写一行，「重试」跟在这一行后面，同一句不出现两次。
           return problem && reason && problem.text === `${reason}。` ? withCustomerNotice(null, refused) : withCustomerNotice(refused, reason);
@@ -1685,6 +1749,15 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         </FilterField>
       </FilterBar>
 
+      {/* 权限收回、客户移出查看范围等团队读取异常提示条（V3：与统计延迟同款 Notice tone="warn"）。 */}
+      {teamProblem && (
+        <div className="c1-team-notice">
+          <Notice tone="warn">
+            <b>{teamProblem.lead}</b>{teamProblem.detail}
+          </Notice>
+        </div>
+      )}
+
       {/* 团队统计新鲜度与换版提示条（置于筛选条和表格之间，与原型 delayed/failed/nostats/updated 对齐）。 */}
       {showInviteCounts && teamUpdatedNotice && (
         <div className="c1-team-notice">
@@ -1695,14 +1768,14 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       )}
       {showInviteCounts && teamFresh?.state === "delayed" && (
         <div className="c1-team-notice">
-          <Notice tone="warn" action={<Button size="sm" loading={listLoading} onClick={rereadTeamList}>刷新</Button>}>
+          <Notice tone="warn" action={<Button size="sm" icon={<RefreshCw size={13} aria-hidden />} loading={listLoading} onClick={rereadTeamList}>刷新</Button>}>
             <b>{teamFresh.text}。</b>团队人数、付费人数和订单额停在这一刻，刷新只重读，不会触发重算。
           </Notice>
         </div>
       )}
       {showInviteCounts && teamFresh?.state === "failed" && (
         <div className="c1-team-notice">
-          <Notice tone="warn" action={<Button size="sm" loading={listLoading} onClick={rereadTeamList}>刷新</Button>}>
+          <Notice tone="warn" action={<Button size="sm" icon={<RefreshCw size={13} aria-hidden />} loading={listLoading} onClick={rereadTeamList}>刷新</Button>}>
             <b>{teamFresh.text}。</b>最近一次团队统计没有算完，下一份算好后刷新就能看到。
           </Notice>
         </div>
@@ -1738,7 +1811,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             <Th key="user" sticky="start" className="c1-col-user">用户</Th>,
             <Th key="status" className="c1-col-short">状态 · 等级</Th>,
             showInviter && (
-              <Th key="inviter" className="c1-col-inviter" title="邀请这位用户注册的人。能点时打开邀请人的资料。">
+              <Th key="inviter" className="c1-col-inviter" title={TEAM_INVITER_HEADER_TITLE}>
                 {isTeamPublished || isTeamNoStats ? <TeamTh main="邀请人" sub="当前直接邀请人" /> : "邀请人"}
               </Th>
             ),
@@ -1759,7 +1832,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         || (applied.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
                       ) ? <TeamSortMark sort={applied.teamSort} direction={applied.teamDirection} /> : undefined
                     }
-                    sub={teamFresh?.state === "delayed" ? "统计延迟" : teamFresh?.state === "failed" ? "更新失败" : teamFresh?.text}
+                    sub={teamFresh?.state === "delayed" ? "统计延迟" : teamFresh?.state === "failed" ? "更新失败" : teamFresh?.text ?? "统计截至 —"}
                     subTone={teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" : undefined}
                   />
                 </Th>
@@ -1797,7 +1870,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
               </Th>
             ),
             firstSevenTeamVisible && (
-              <Th key="firstSevenTeam" align="right" className="c1-col-num" title="第 1–7 层总人数和累计订单额（USDT），只显示，不能点。">
+              <Th key="firstSevenTeam" align="right" className="c1-col-num" title={TEAM_FIRST_SEVEN_HEADER_TITLE}>
                 <TeamTh align="right" main="第 1–7 层" sub="人数 · 订单额 USDT" />
               </Th>
             ),
@@ -1846,9 +1919,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             <TableLoading columns={columnCount * 2 - 1} rows={Math.min(pageSize, 10)} />
           ) : rows.length === 0 ? (
             <TableMessage columns={columnCount * 2 - 1} role="status">
-              {hasConditions
-                ? <>没有找到用户，换个关键词或筛选条件试试 <Button size="sm" onClick={clearAll}>清除筛选</Button></>
-                : "暂无注册用户"}
+              {teamProblem
+                ? (hasConditions
+                  ? <>当前条件下没有可查看的用户 <Button size="sm" onClick={clearAll}>清除筛选</Button></>
+                  : "当前没有可查看的用户")
+                : hasConditions
+                  ? <>没有找到用户，换个关键词或筛选条件试试 <Button size="sm" onClick={clearAll}>清除筛选</Button></>
+                  : "暂无注册用户"}
             </TableMessage>
           ) : rows.map((row, index) => {
             const userNo = textOf(row.userNo, "");
@@ -1889,7 +1966,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         triggerKey={userNo || undefined}
                         activeSort={applied.teamSort}
                         onOpen={userNo ? (relation, trigger) => {
-                          setTeamProblem("");
+                          setTeamProblem(null);
                           inviteesTrigger.current = trigger;
                           setFundsUser(null);
                           setInviteesView({
@@ -1913,7 +1990,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         subjectName={nickname || userNo}
                         triggerKey={userNo || undefined}
                         onOpen={userNo ? (relation, trigger) => {
-                          setTeamProblem("");
+                          setTeamProblem(null);
                           inviteesTrigger.current = trigger;
                           setFundsUser(null);
                           setInviteesView({
@@ -1937,7 +2014,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                         subjectName={nickname || userNo}
                         triggerKey={userNo || undefined}
                         onOpen={userNo ? (relation, trigger) => {
-                          setTeamProblem("");
+                          setTeamProblem(null);
                           inviteesTrigger.current = trigger;
                           setFundsUser(null);
                           setInviteesView({
@@ -2068,6 +2145,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       teamUpdatedNotice={inviteesView?.resume ? teamUpdatedNotice : null}
       scopedReader={scoped}
       initialViewState={inviteesView?.resume?.view}
+      initialFocus={inviteesView?.resume?.focus}
       onViewStateChange={view => { memberView.current = view; }}
       onProfileNavigate={(member, column) => {
         const resume = currentTeam();
