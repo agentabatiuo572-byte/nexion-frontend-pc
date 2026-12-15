@@ -322,6 +322,8 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     setTeamOrder(order.teamSort && order.teamSort !== "DEFAULT" ? order : {});
     setPage(1);
   }
+  const noticeActionRef = useRef<HTMLButtonElement | null>(null);
+  const [noticeFocusTick, setNoticeFocusTick] = useState(0);
   function onTeamFailure(failure: TeamFailure) {
     if (failure.kind === "changed") {
       setLastTeam(null);
@@ -331,11 +333,13 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       teamList.reset(true);
       setLastTeam({ key: sessionKey, team: { mode: "NO_ACCESS" } });
       setNotice("无权查看团队统计，已关闭名单并收回团队扩展列和排序。");
+      setNoticeFocusTick(n => n + 1);
       changeTeamOrder({});
     } else if (failure.kind === "out-of-scope") {
       teamList.reset();
       setSnapshot(null); setCustomerTotal(0);
       setNotice("客户不在你的范围，名单已关闭，正在重新核对列表。");
+      setNoticeFocusTick(n => n + 1);
       return; // onCustomerMissing 让外壳复核归属并重读。
     } else return;
     snapshotController.current?.abort();
@@ -343,6 +347,20 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     setRowsRefresh(n => n + 1);
   }
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (noticeFocusTick === 0) return;
+    const focusFallback = () => {
+      const target = inviteesTrigger.current?.isConnected
+        ? inviteesTrigger.current
+        : noticeActionRef.current?.isConnected
+          ? noticeActionRef.current
+          : document.querySelector<HTMLElement>("[data-m-operation-notice-dismiss]");
+      target?.focus();
+    };
+    focusFallback();
+    const frame = window.requestAnimationFrame(focusFallback);
+    return () => window.cancelAnimationFrame(frame);
+  }, [noticeFocusTick]);
   const invalidateStatistic = useCallback((status: number) => {
     snapshotController.current?.abort();
     setSnapshot(null);
@@ -846,7 +864,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       actions: <Button size="sm" icon={<Search size={14} aria-hidden />} disabled={saving} onClick={() => void checkMaintenance(record)}>查询原操作</Button>,
       // 原命令号放第三层的「技术信息」折叠，可以复制给值班同事（OP-154）。
       tech: <Fold inset title="技术信息" summary="操作编号"><Facts><Fact k="操作编号"><span data-mono>{record.commandKey}</span><Button size="sm" variant="ghost" aria-label="复制操作编号" onClick={() => { void navigator.clipboard.writeText(record.commandKey).then(() => ctx.toast("已复制操作编号", "success"), () => ctx.toast("复制失败，请手动选择", "error")); }}>复制</Button></Fact></Facts></Fold> }))} />
-    {notice && <Notice tone="warn" action={<Button size="sm" onClick={() => setNotice(null)}>关闭提示</Button>}>{notice}</Notice>}
+    {notice && <Notice tone="warn" action={<Button ref={noticeActionRef} size="sm" onClick={() => setNotice(null)}>关闭提示</Button>}>{notice}</Notice>}
     {view === "dashboard" && <>
       {identity}
       {/* 结果未知只在页面上方的恢复面板说（OP-93 第 1 项写原操作和时间），结论句照常说待办，不再写一遍（DT-12）。 */}
@@ -1140,7 +1158,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
           })}
         </tbody>
       </Table>
-      {customerTotal > 0 && <Pager label="我的客户" hideTotal total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
+      {customerTotal > 0 && <Pager label="我的客户" total={customerTotal} page={page} pageSize={pageSize} sizes={PAGE_SIZES} loading={rowsLoading} onPage={setPage} onPageSize={size => { setPageSize(size); setPage(1); }} />}
     </Panel>}
     {bulkOpen && <SupportBulkComposer ctx={ctx} onClose={() => setBulkOpen(false)} />}
     <InviteesDrawer
@@ -1148,7 +1166,10 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       subject={inviteesView?.subject ?? null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="support"
-      onCustomerMissing={id => ctx.invalidateScope(undefined, id, "客户不在你的范围")}
+      onCustomerMissing={id => {
+        setNoticeFocusTick(n => n + 1);
+        ctx.invalidateScope(undefined, id, "客户不在你的范围");
+      }}
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;

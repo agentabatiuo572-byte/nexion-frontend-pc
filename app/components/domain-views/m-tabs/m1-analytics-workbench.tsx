@@ -485,6 +485,7 @@ type CustomerSortOption =
 function CustomerSortControls({
   query,
   currency,
+  personal,
   perfSortShown,
   teamMode,
   canTeamSort,
@@ -493,6 +494,7 @@ function CustomerSortControls({
 }: {
   query: AnalyticsQueryState;
   currency: Currency;
+  personal: boolean;
   perfSortShown: boolean;
   teamMode?: TeamContext["mode"];
   canTeamSort: boolean;
@@ -626,7 +628,9 @@ function CustomerSortControls({
               )}
             </div>
             <div className="m1-sort-foot">
-              方向在右边的按钮里选。「累计业绩额」排序仅在业绩数据可用、「按现在的客户」、USDT 且非本人视角时提供，仅支持从高到低。
+              {personal
+                ? "方向在右边的按钮里选。「本人客户画像」不提供「累计业绩额」排序。"
+                : "方向在右边的按钮里选。「累计业绩额」排序仅在业绩数据可用、「按现在的客户」、USDT 时提供，仅支持从高到低。"}
             </div>
           </Popover.Content>
         </Popover.Portal>
@@ -1196,6 +1200,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   useEffect(() => { if (!todoActive) clearSessionFeedback(); }, [queryState, section, todoActive]);
   // 9) A saved group that is no longer in this operator's scope is not widened silently.
   const [restoreNotice, setRestoreNotice] = useState("");
+  const restoreNoticeActionRef = useRef<HTMLButtonElement | null>(null);
+  const [restoreNoticeFocusTick, setRestoreNoticeFocusTick] = useState(0);
   const [unavailableGroupId, setUnavailableGroupId] = useState<string>();
   const waitingForGroup = unavailableGroupId !== undefined;
   useEffect(() => { if (!waitingForGroup) setRestoreNotice(""); }, [queryState.groupId, section]);
@@ -1445,12 +1451,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       teamList.reset();
       setData(null); setPendingPager(null);
       setRestoreNotice("客户不在你的范围，名单已关闭。");
+      setRestoreNoticeFocusTick(n => n + 1);
       return;
     }
     if (teamForbidden(failure)) {
       teamList.reset(true);
       setLastCustomerTeam({ mode: "NO_ACCESS" });
       setRestoreNotice("无权查看团队统计，已关闭名单并收回团队扩展列和新增团队排序。");
+      setRestoreNoticeFocusTick(n => n + 1);
       change({ teamSort: undefined, teamDirection: undefined }, true);
     } else if (failure.kind === "changed") {
       teamList.restart(true);
@@ -1458,6 +1466,20 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       change({}, true);
     }
   }
+  useEffect(() => {
+    if (restoreNoticeFocusTick === 0) return;
+    const focusFallback = () => {
+      const target = inviteesTrigger.current?.isConnected
+        ? inviteesTrigger.current
+        : restoreNoticeActionRef.current?.isConnected
+          ? restoreNoticeActionRef.current
+          : document.querySelector<HTMLElement>("[data-m-operation-notice-dismiss]");
+      target?.focus();
+    };
+    focusFallback();
+    const frame = window.requestAnimationFrame(focusFallback);
+    return () => window.cancelAnimationFrame(frame);
+  }, [restoreNoticeFocusTick]);
   useEffect(() => {
     if (!showStatistics || waitingForGroup) { entryStatistics.current = null; return; }
     if (queryState.basis === "PERIOD_EVENT" && !statisticsCalendar?.some(month => month.month === queryState.month)) return;
@@ -1849,7 +1871,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       subject={inviteesView?.subject ?? null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="support"
-      onCustomerMissing={id => ctx.invalidateScope(undefined, id, "客户不在你的范围")}
+      onCustomerMissing={id => {
+        setRestoreNoticeFocusTick(n => n + 1);
+        ctx.invalidateScope(undefined, id, "客户不在你的范围");
+      }}
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
@@ -1946,11 +1971,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const caption = queryState.basis === "PERIOD_EVENT" ? `统计 ${queryState.month} 当月发生的业务（${businessZone().label}）；绑定和设备按当前状态` : queryState.basis === "CURRENT_ASSET" ? "按当前设备和活跃状态统计；不含首充和累计资金" : "按客户注册以来的累计数据统计，不是本月新增";
   const activityDays = (data?.selectedCurrent ?? data?.scopeSummary.current ?? scopeCurrent)?.activity.window.days ?? null;
   const activityWindowText = activityDays ? `近 ${activityDays} 天` : "当前统计期";
+  const currencyUnit = nexGridBrandText(currency);
   const customerCondFollow = queryState.basis === "PERIOD_EVENT"
-    ? `期间按 ${queryState.month} 发生时归属 · 首充按注册以来 · 活跃按${activityWindowText}`
+    ? `期间按 ${queryState.month} 发生时归属 · 首充按注册以来 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`
     : queryState.basis === "CURRENT_ASSET"
-      ? `按当前设备 · 不取历史首充和累计业绩额 · 活跃按${activityWindowText}`
-      : `按现在名下客户 · 首充按注册以来 · 活跃按${activityWindowText}`;
+      ? `按当前设备 · 不取历史首充和累计业绩额 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`
+      : `按现在名下客户 · 首充按注册以来 · 活跃按${activityWindowText} · 充值、邀请累充排序按 ${currencyUnit}`;
   const customerTeamExplain = isCustomerStatistics && (isCustomerTeamShell || isCustomerTeamNoStats)
     ? <p>团队列（含更多列）固定为累计 USDT，按当前邀请关系统计，和奖励结算记录不一定一致；带下划线的人数可点开名单，其余团队数和金额只显示。</p>
     : null;
@@ -2016,6 +2042,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         <CustomerSortControls
           query={queryState}
           currency={currency}
+          personal={isPersonal}
           perfSortShown={perfSortShown}
           teamMode={customerTeam?.mode}
           canTeamSort={isCustomerTeamShell}
@@ -2038,7 +2065,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         : mode === "MANAGED" ? currentTab === "customers" ? <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。别的组、未分配和归属未知的业绩不在这里。</p><p>统计约每分钟更新一次，刷新读最近算好的一版。</p>{customerTeamExplain}</>
           : <><p>只算你负责的组：{groups.map(g => g.name || "组名未同步").join("、") || "—"}。</p><p>别的组不在这里。</p><p>未分配和归属未知的业绩只有超级管理员能看。</p></>
         : <><p>期间业绩按所选月份里发生的业务和当时的归属算；当前客户累计按现在的客户算，自 2026-11-20 22:57 起。</p><p>{caption}。统计约每分钟更新一次，刷新读最近算好的一版。</p>{customerTeamExplain}</>} explainLabel={`${isPersonal ? "本人客户画像" : currentTab === "customers" ? mode === "ALL" ? "全部客户" : "负责组客户" : mode === "ALL" ? "平台运营总览" : "我的分组数据"}的说明`}>
-      {restoreNotice && <Notice tone="warn" action={<Button size="sm" type="button" onClick={() => setRestoreNotice("")}>知道了</Button>}>{restoreNotice}</Notice>}
+      {restoreNotice && <Notice tone="warn" action={<Button ref={restoreNoticeActionRef} size="sm" type="button" onClick={() => setRestoreNotice("")}>知道了</Button>}>{restoreNotice}</Notice>}
       {(isPersonal || queryState.view !== "CUSTOMERS") && <PageTabs level={2} label="数据视角" value={queryState.view} items={DATASETS.filter(x => isPersonal ? !["OVERVIEW", "AGENTS"].includes(x.value) : x.value !== "CUSTOMERS")} onChange={value => change({ view: value, ...(value === "DEVICES" ? { basis: "CURRENT_ASSET" as const } : {}) })} />}
       {/* 总览只有三个范围控件：包一层让三格等宽铺开（样式见 m1-analytics-workbench.css）。 */}
       <div className={queryState.view === "OVERVIEW" ? "m1-overview-filter" : undefined}>
@@ -2064,7 +2091,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       </div>
       {isCustomerStatistics && (
         <div className="m1-cond-strip" aria-label="统计条件与说明">
-          <div className="m1-cond-row">
+          <div className="m1-cond-row" data-has-month={queryState.basis === "PERIOD_EVENT" ? "" : undefined}>
             <span className="m1-cond-lab">统计条件</span>
             <span className="m1-cond-field">
               <span className="m1-cond-k">统计规则</span>

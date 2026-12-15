@@ -27,21 +27,6 @@
 .m1-personal-table[data-team-v2] .m1-fund{width:auto;min-width:236px;margin:-4px 0 -4px auto}
 .m1-personal-table[data-team-v2] .m1-customer-name .rd-btn-face{max-width:140px}
 .m1-personal-table[data-team-v2] .m1-col-inviter .rd-cell{max-width:152px}
-@media (max-width: 1360px){
-  .m1-personal-table[data-team-v2] :is(th,td){padding-inline:8px}
-  .m1-personal-table[data-team-v2] .support-avatar{display:none!important}
-  .m1-personal-table[data-team-v2] .m1-customer-name{gap:0}
-  .m1-personal-table[data-team-v2] .m1-col-customer{min-width:108px;max-width:148px}
-  .m1-personal-table[data-team-v2] .m1-customer-name .rd-btn-face{max-width:128px}
-  .m1-personal-table[data-team-v2] .m1-col-status{min-width:112px}
-  .m1-personal-table[data-team-v2] .m1-col-inviter{min-width:86px;max-width:124px}
-  .m1-personal-table[data-team-v2] .m1-col-inviter .rd-cell{max-width:112px}
-  .m1-personal-table[data-team-v2] .m1-col-team{min-width:148px}
-  .m1-personal-table[data-team-v2] .m1-col-funds{min-width:210px}
-  .m1-personal-table[data-team-v2] .m1-fund{min-width:204px}
-  .m1-personal-table[data-team-v2] .m1-col-login{min-width:84px}
-  .m1-personal-table[data-team-v2] .m1-col-op{min-width:76px}
-}
 .m1-personal-table .m1-th-title{display:inline-flex;align-items:center;gap:4px}
 .m1-personal .rd-panel-sub{display:inline-flex;align-items:center;flex-wrap:wrap;gap:4px 10px}
 .m1-panel-hint{color:var(--rd-ink-3);font-size:var(--rd-text-axis)}
