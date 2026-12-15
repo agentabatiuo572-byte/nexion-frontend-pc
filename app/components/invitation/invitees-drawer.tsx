@@ -8,7 +8,7 @@
  * - 列序与 C1 用户列表对齐，窄屏抽屉内表格横向滚动、首列固定、两侧影子提示，分页固定在 Drawer 底栏；
  * - 完整覆盖加载、读取失败可重试、0 人、名单不全（PARTIAL）、客服无权（403 SUPPORT_TEAM_READ_FORBIDDEN）、资金范围、旧版响应与不可点行。
  */
-import { useEffect, useEffectEvent, useId, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useId, useMemo, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Users } from "lucide-react";
 import {
@@ -31,6 +31,7 @@ import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { useReach } from "@/lib/nav/use-reach";
 import { teamHref, teamSource } from "@/lib/nav/team-analysis";
+import { forgetDrawerSource } from "@/lib/nav/team-drawer-trip";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import {
   DEFAULT_INVITEE_PAGE_SIZE,
@@ -160,16 +161,31 @@ export function focusAnalysisEntry(link: HTMLAnchorElement | null) {
   if (link) requestAnimationFrame(() => { if (link.isConnected) link.focus({ preventScroll: true }); });
 }
 
-export function InviteesDrawer(props: InviteesDrawerProps) {
+export function InviteesDrawer(props: Omit<InviteesDrawerProps, "analysisHref" | "onOpenAnalysis"> & {
+  onOpenAnalysis?: (tripId: string) => void;
+}) {
   const reach = useReach();
   const { open, scope, subject, returnTo, onOpenAnalysis } = props;
   const source = open && onOpenAnalysis && teamSource(scope, returnTo ?? null, reach);
+  // 链接先拿到编号，真正导航时才保存这次已应用的条件。
+  const tripId = useMemo(() => open ? crypto.getRandomValues(new Uint32Array(4)).join("-") : "", [open, subject?.targetId]);
   const analysisHref = source && !source.detail && subject && subject.team?.mode !== "NO_ACCESS"
-    ? teamHref(scope, scope === "support" ? subject.targetId : subject.userNo, reach, source.href) : null;
+    ? teamHref(scope, scope === "support" ? subject.targetId : subject.userNo, reach, source.href, tripId) : null;
+  const drawer: InviteesDrawerProps = {
+    ...props, analysisHref, onOpenAnalysis: () => onOpenAnalysis?.(tripId),
+    onClose: () => { forgetDrawerSource(); props.onClose(); },
+    onViewStateChange: view => {
+      const initial = props.initialViewState;
+      if (props.focusAnalysis && initial && (Object.keys(view) as (keyof TeamMembersViewState)[]).some(key => initial[key] !== view[key])) {
+        forgetDrawerSource();
+      }
+      props.onViewStateChange?.(view);
+    },
+  };
   if (subject?.team?.mode === "PUBLISHED" && !props.loadPage) {
-    return <TeamMembersDrawer {...props} analysisHref={analysisHref} />;
+    return <TeamMembersDrawer {...drawer} />;
   }
-  return <LegacyInviteesDrawer {...props} analysisHref={analysisHref} />;
+  return <LegacyInviteesDrawer {...drawer} />;
 }
 
 function LegacyInviteesDrawer({

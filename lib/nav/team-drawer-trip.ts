@@ -1,88 +1,64 @@
-import type { LegacyHistoryCursor } from "./legacy-history";
+import { TEAM_TRIP_STATE as STATE_KEY } from "./legacy-history";
 
-// 同一个网址也能从侧栏、标签打开。用历史条目区分这些访问和真正的名单往返，
-// replaceState 改查询时条目不变。旧浏览器沿用外壳的历史游标。
-type HistoryWindow = Window & {
-  navigation?: EventTarget & { currentEntry: { key: string } | null };
-  nexionHistoryCursor?: LegacyHistoryCursor;
-};
-
-function entryKey() {
-  const { navigation, nexionHistoryCursor } = window as HistoryWindow;
-  return navigation?.currentEntry?.key ?? nexionHistoryCursor?.index;
-}
-
-// 只存这次往返的条件和历史条目，不存「正在返回」：刷新来源页本身不能打开抽屉。
+// 分析页随网址转交往返编号。来源页只在自己的历史条目里记编号，
+// 关闭名单、改查或刷新来源不能抹掉分析页的最初来源。
 const STORAGE_KEY = "nexion-team-drawer-trips";
-type Trip = { key: string; adminId: number; returnTo: string; raw: string; entries: ReturnType<typeof entryKey>[] };
+const LIMIT = 20;
+type Trip = { id: string; key: string; raw: string };
 let owner: string | undefined;
 let trips: Trip[] = [];
-let active: Trip | undefined;
-let returning: Trip | undefined;
 
-// 文档刷新后登录计数会重置。外壳确认账号及权限后才读同一标签的记录，退出或换人就清掉。
+// M1 写回查询时原本会覆盖整个自定义 state。只传本页用的编号，路由状态由外壳照常合入。
+export function drawerSourceState() {
+  const id = history.state?.[STATE_KEY];
+  return id ? { [STATE_KEY]: id } : null;
+}
+
+export function forgetDrawerSource() {
+  if (!history.state?.[STATE_KEY]) return;
+  const state = { ...history.state };
+  delete state[STATE_KEY];
+  history.replaceState(state, "");
+}
+
+// 新文档首次确认会话时区分整页刷新和浏览器历史遍历；之后的站内跳转不看文档加载类型。
 export function selectDrawerTripSession(sessionKey?: string) {
+  if (!owner && sessionKey && (performance.getEntriesByType("navigation")[0] as PerformanceNavigationTiming)?.type === "reload") {
+    forgetDrawerSource();
+  }
   owner = sessionKey;
-  active = returning = undefined;
   trips = [];
   try {
     const saved = sessionKey && JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? "null");
     if (sessionKey && saved?.owner === sessionKey && Array.isArray(saved.trips)) {
-      trips = saved.trips.filter((trip: Trip) => typeof trip?.key === "string" && typeof trip.raw === "string"
-        && typeof trip.returnTo === "string" && Array.isArray(trip.entries));
+      trips = saved.trips.filter((trip: Trip) => typeof trip?.id === "string" && /^\d+(-\d+){3}$/.test(trip.id) && typeof trip.key === "string"
+        && typeof trip.raw === "string").slice(0, LIMIT);
     } else sessionStorage.removeItem(STORAGE_KEY);
   } catch { /* 存储不可用时仍支持当前文档内的往返。 */ }
 }
 
-function currentTrip() {
-  const entry = entryKey();
-  return trips.find(trip => trip.entries.includes(entry));
-}
-
-function bindEntry(trip: Trip) {
-  const entry = entryKey();
-  if (trip.entries.includes(entry)) return;
-  trip.entries.push(entry);
+export function startDrawerTrip(id: string, key: string, raw: string) {
+  trips = [{ id, key, raw }, ...trips].slice(0, LIMIT);
+  history.replaceState({ ...history.state, [STATE_KEY]: id }, "");
   try { sessionStorage.setItem(STORAGE_KEY, JSON.stringify({ owner, trips })); }
   catch { /* 存储不可用时仍支持当前文档内的往返。 */ }
 }
 
-export function startDrawerTrip(key: string, adminId: number, returnTo: string, raw: string) {
-  active = { key, adminId, returnTo, raw, entries: [] };
-  trips.unshift(active);
-  bindEntry(active);
+export function drawerTripId(id: string | null) {
+  return trips.find(trip => trip.id === id)?.id;
 }
 
-// 分析页换人时沿用最初来源；历史前进、后退则按当时那次进入恢复，不能只看网址。
-export function enterDrawerAnalysis(adminId: number, returnTo: string) {
-  const trip = currentTrip() ?? active;
-  if (trip?.adminId !== adminId || trip.returnTo !== returnTo) return;
-  active = trip;
-  bindEntry(trip);
-  // 路由可能在 popstate 前已卸载分析页，优先在浏览器切换历史条目时交接。
-  const { navigation } = window as HistoryWindow;
-  const target = navigation ?? window;
-  const event = navigation ? "currententrychange" : "popstate";
-  const traverse = (e: Event) => {
-    if ("navigationType" in e && e.navigationType !== "traverse") return;
-    if (location.pathname + location.search === returnTo && currentTrip() === trip) returning = trip;
-  };
-  target.addEventListener(event, traverse, true);
-  return () => target.removeEventListener(event, traverse, true);
+// 页头返回新建来源历史。消费参数后，侧栏、命令面板和页面标签只会记住原列表网址。
+export function claimDrawerSource() {
+  const url = new URL(location.href);
+  if (!url.searchParams.has("teamTrip")) return;
+  const id = drawerTripId(url.searchParams.get("teamTrip"));
+  url.searchParams.delete("teamTrip");
+  history.replaceState({ ...history.state, [STATE_KEY]: id }, "", url);
 }
 
-export function returnToDrawer(adminId: number, returnTo: string) {
-  const trip = currentTrip();
-  if (trip?.adminId === adminId && trip.returnTo === returnTo) returning = trip;
-}
-
-export function drawerReturn(key: string) {
-  return returning?.key === key ? returning.raw : undefined;
-}
-
-// 页头返回新建了一条来源历史。初始化可重复读，挂载后才结束本次交接。
-export function finishDrawerReturn(key: string) {
-  if (returning?.key !== key) return;
-  bindEntry(returning);
-  returning = undefined;
+export function drawerReturn(key: string, incoming?: string | null) {
+  // C1 初始化时 location 可能仍是离开的分析页，页头交接只读目标路由参数。
+  const id = incoming ?? history.state?.[STATE_KEY];
+  return trips.find(trip => trip.id === id && trip.key === key)?.raw;
 }

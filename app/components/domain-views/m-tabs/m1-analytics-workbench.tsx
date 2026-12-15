@@ -64,6 +64,7 @@ import { teamFreshness } from "@/lib/admin/team-display";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { teamInvitationCounts, type TeamContext, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
 import { readTeamOrder, teamForbidden, useM1Team, useMissingCustomerNotice, type M1Invitees, type TeamFailure } from "./m1-team";
+import { claimDrawerSource } from "@/lib/nav/team-drawer-trip";
 
 
 const M1SupervisorPool = dynamic(() => import("./m1-supervisor-pool").then(m => m.M1SupervisorPool), { loading: DomainModuleLoading });
@@ -1108,6 +1109,7 @@ function AnalyticsPagination({ data, page, pageSize, sizes, loading = false, onP
 function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permission; ctx: MCtx }) {
   const router = useRouter();
   const searchParams = useSearchParams();
+  useLayoutEffect(claimDrawerSource, []);
   const [, setRecoveryRevision] = useState(0);
   const [bulkRecovery, setBulkRecovery] = useState(false);
   const [exportScopeRevision, setExportScopeRevision] = useState(0);
@@ -1413,7 +1415,13 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       }
       if (!remembered && !lostGroupId) {
         if (["mine", "my-customers"].includes(params.get("view") ?? "")) personalTeam.restore();
-        else if (analyticsEntry && restored.view === "CUSTOMERS") teamList.restore();
+        else if (analyticsEntry && restored.view === "CUSTOMERS") {
+          const originalKeyword = teamList.restore();
+          if (originalKeyword !== undefined) {
+            restored.keyword = originalKeyword || undefined;
+            setKeyword(originalKeyword);
+          }
+        }
       }
       if (lostGroupId !== undefined) {
         setUnavailableGroupId(lostGroupId);
@@ -1747,7 +1755,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       if (value === undefined) url.searchParams.delete(key);
       else url.searchParams.set(key, String(value));
     }
-    window.history.replaceState(null, "", url);
+    teamList.replaceQuery(url, queryState.keyword);
     try { sessionStorage.setItem(`nexion-m1-keyword:${adminId}`, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
   }, [scope, noScopedContent, section, todoActive, personalView, isPersonal, queryState, unavailableGroupId, adminId, exportsPorts]);
   useLayoutEffect(() => {
@@ -1903,7 +1911,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       {...teamList.drawer}
       onTeamReadFailure={data?.view === "CUSTOMERS" ? onTeamFailure : undefined}
       onProfileNavigate={(member, column) => teamList.remember(data?.team, data?.queryVersion, { member, column })}
-      onOpenAnalysis={data?.view === "CUSTOMERS" ? () => teamList.remember(data.team, data.queryVersion, "analysis") : undefined}
+      onOpenAnalysis={data?.view === "CUSTOMERS" ? tripId => teamList.remember(data.team, data.queryVersion, { tripId, keyword: queryState.keyword }) : undefined}
     />
   </>;
   const ownWorkbench = <M1PersonalWorkbench teamList={personalTeam} onInvitationProjection={setInvitationProjection} permission="supervisor" ctx={ctx} view={personalView} onViewChange={setPersonalView} onTransfer={setTransferCustomer} transferRevision={transferRevision} />;
