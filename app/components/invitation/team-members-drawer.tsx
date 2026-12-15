@@ -6,6 +6,7 @@
  * 工具条、筛选、提示、表格与分页内容复用 TeamMembersContent / TeamMembersPager。
  */
 import { useSyncExternalStore } from "react";
+import Link from "next/link";
 import { businessListTime, businessStamp, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { Clock3, Lock, TriangleAlert, Users } from "lucide-react";
 import { Button, Drawer } from "@/app/components/rd";
@@ -13,7 +14,7 @@ import { useTeamMembers } from "./use-team-members";
 import { TeamMembersContent, TeamMembersPager } from "./team-members-content";
 import { TEAM_SORT_LABELS, TeamAmountText, TeamDash } from "./team-cells";
 import { fmtNum } from "@/lib/format";
-import type { InviteesDrawerProps } from "./invitees-drawer";
+import { focusAnalysisEntry, type InviteesDrawerProps } from "./invitees-drawer";
 import "./invitation-view.css";
 import "./team-view.css";
 
@@ -38,6 +39,9 @@ export function TeamMembersDrawer({
   onCustomerMissing,
   onTeamReadFailure,
   onOpenCustomer,
+  analysisHref,
+  focusAnalysis,
+  onOpenAnalysis,
 }: InviteesDrawerProps) {
   const zoneLabel = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone).label;
   const members = useTeamMembers({
@@ -73,6 +77,8 @@ export function TeamMembersDrawer({
 
   const displayName = rootIdentity?.name ?? (subject?.name.trim() || "");
   const displayUserNo = rootIdentity?.userNo ?? subject?.userNo ?? "";
+  // 恢复时只有存下的定位键，等名单确认根仍在可读范围再开放入口。
+  const confirmedRoot = !initialViewState || !!rootIdentity;
 
   const drawerExplain = sortBy === "DEFAULT"
     ? "直接邀请为第 1 层，间接邀请为第 2 层及以下全部，全部含所有层。默认按层级从低到高、同层新注册在前、再按用户编码排列。"
@@ -92,11 +98,26 @@ export function TeamMembersDrawer({
       tone="role-3"
       explain={drawerExplain}
       sub={!outOfScope && subject ? (
-        <>
-          {displayName && <span className="inv-drawer-who">{displayName}</span>}
-          {displayName && <span aria-hidden>·</span>}
-          <span data-mono="">{displayUserNo}</span>
-        </>
+        <span className="inv-drawer-sub-row">
+          <span className="inv-drawer-sub-id">
+            {displayName && <span className="inv-drawer-who">{displayName}</span>}
+            {displayName && <span aria-hidden>·</span>}
+            <span data-mono="">{displayUserNo}</span>
+          </span>
+          {analysisHref && confirmedRoot && !forbidden && (
+            <Link
+              ref={focusAnalysis ? focusAnalysisEntry : undefined}
+              href={analysisHref}
+              prefetch={false}
+              className="rd-btn inv-analysis-entry"
+              data-variant="secondary"
+              data-size="sm"
+              onNavigate={onOpenAnalysis}
+            >
+              打开团队分析
+            </Link>
+          )}
+        </span>
       ) : undefined}
       footer={footerNode}
     >

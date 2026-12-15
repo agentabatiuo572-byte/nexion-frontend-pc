@@ -25,6 +25,7 @@ import {
 } from "@/app/components/rd";
 import { inviterHref, memberHref, type useTeamMembers } from "./use-team-members";
 import { CustomerCell, CustomerFilterNotice } from "@/app/components/domain-views/customer-cell";
+import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
 import {
   BalanceCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell,
 } from "@/app/components/domain-views/c-tabs/c1-user-cells";
@@ -74,21 +75,26 @@ function scrollBackToTitleIfNeeded(titleEl: HTMLElement | null) {
 
 export function TeamMembersPager({
   variant,
+  analysisMode = false,
   members,
   loadingLabel,
+  rangeLabelOverride,
   onPage,
   onPageSize,
 }: {
   variant: "drawer" | "embedded";
+  analysisMode?: boolean;
   members: TeamMembersController;
   loadingLabel?: ReactNode;
+  rangeLabelOverride?: string | null;
   onPage?: (page: number) => void;
   onPageSize?: (size: number) => void;
 }) {
   const { showPager, pagingTotal, pagingView: { page, pageSize }, isLoading, pagerRangeLabel, lastReadablePage } = members;
   if (!showPager || pagingTotal === null) return null;
   const isEmbedded = variant === "embedded";
-  const label = isEmbedded ? "团队名单" : "邀请名单";
+  const label = analysisMode ? "成员表" : (isEmbedded ? "团队名单" : "邀请名单");
+  const resolvedRangeLabel = rangeLabelOverride !== undefined ? (rangeLabelOverride ?? undefined) : pagerRangeLabel;
   return (
     <div className={isEmbedded ? "tm-embed-pager" : "inv-drawer-footer"}>
       <Pager
@@ -101,7 +107,7 @@ export function TeamMembersPager({
         loading={isLoading}
         loadingLabel={isEmbedded ? loadingLabel : undefined}
         hideTotal
-        rangeLabel={pagerRangeLabel}
+        rangeLabel={resolvedRangeLabel}
         canNext={page < lastReadablePage}
         onPage={onPage ?? members.changePage}
         onPageSize={onPageSize ?? members.changePageSize}
@@ -128,7 +134,14 @@ export function TeamMembersContent({
   onProfileNavigate,
   teamUpdatedNotice,
   lostPhoneNotice = false,
+  lostKeywordText,
   focusTarget,
+  analysisMode = false,
+  analysisAvailable = false,
+  layerOriginNote,
+  actionColumn,
+  unavailableState,
+  pagerRangeLabelOverride,
 }: {
   variant: "drawer" | "embedded";
   open?: boolean;
@@ -136,7 +149,7 @@ export function TeamMembersContent({
   members: TeamMembersController;
   scope: "c1" | "support";
   title?: ReactNode;
-  titleRef?: RefObject<HTMLDivElement | null>;
+  titleRef?: RefObject<HTMLElement | null>;
   canOpenUserDetail?: boolean;
   returnTo?: string;
   memberLink?: (row: TeamMember) => string | null;
@@ -145,7 +158,16 @@ export function TeamMembersContent({
   onProfileNavigate?: (member: string, column: "member" | "inviter") => void;
   teamUpdatedNotice?: { asOfText: string; onDismiss?: () => void } | null;
   lostPhoneNotice?: boolean;
+  /** 分析页：网址里的昵称关键字没带过来时的提示，不传用手机号那句。 */
+  lostKeywordText?: string;
   focusTarget?: TeamMembersFocus;
+  /** 团队分析页专用：只调整分析页真实状态文案、紫底层级标签与操作列，不影响 C1 抽屉与用户详情内嵌名单。 */
+  analysisMode?: boolean;
+  analysisAvailable?: boolean;
+  layerOriginNote?: ReactNode;
+  actionColumn?: { header?: string; renderCell: (row: TeamMember) => ReactNode };
+  unavailableState?: { title: string; detail: string; onRetry?: () => void; retryLabel?: string; retrying?: boolean } | null;
+  pagerRangeLabelOverride?: string | null;
 }) {
   const embedded = variant === "embedded";
   const tabIds = useTabIds();
@@ -284,6 +306,7 @@ export function TeamMembersContent({
       const cell = container.querySelector<HTMLElement>(`[data-team-focus="${CSS.escape(key)}"]`);
       return cell?.querySelector<HTMLElement>("a[href], button, [tabindex='0']") ?? null;
     };
+    if (analysisMode) prioritizeExplicitPageScroll(container);
     const primary = findControl(`${focusTarget.member}:${focusTarget.column}`);
     const fallback = !primary && focusTarget.column === "inviter" ? findControl(`${focusTarget.member}:member`) : null;
     const target = primary ?? fallback;
@@ -294,7 +317,7 @@ export function TeamMembersContent({
       titleRef.current.scrollIntoView({ block: "nearest" });
       titleRef.current.focus({ preventScroll: true });
     }
-  }, [embedded, focusTarget, isLoading, records, titleRef]);
+  }, [analysisMode, embedded, focusTarget, isLoading, records, titleRef]);
 
   const totalSortMark = sortBy !== "DEFAULT" && (
     sortBy === "TEAM_COUNT"
@@ -307,11 +330,14 @@ export function TeamMembersContent({
     ? <TeamSortMark sort="DIRECT_PAID_COUNT" direction={sortDirection} />
     : undefined;
 
-  useEvenGaps(tableId, [open, hasMeta, data, isLoading, colCount, pageSize, sortBy, sortDirection]);
+  const hasActionCol = Boolean(actionColumn);
+  const totalColCount = colCount + (hasActionCol ? 1 : 0);
+
+  useEvenGaps(tableId, [open, hasMeta, data, isLoading, totalColCount, pageSize, sortBy, sortDirection]);
 
   // 内嵌模式：监测横向溢出与主滚动区位置，在无横滚时用原生 sticky 表头，有横滚时保留原滚动区与固定首列并同步镜像吸顶表头。
   useLayoutEffect(() => {
-    if (!embedded || error || isEmpty || isPartialEmpty) {
+    if (!embedded || error || unavailableState || isEmpty || isPartialEmpty) {
       setHasHScroll(false);
       setMirrorStuck(false);
       return;
@@ -385,7 +411,7 @@ export function TeamMembersContent({
       scroller?.removeEventListener("scroll", syncLayout);
       window.removeEventListener("resize", syncLayout);
     };
-  }, [embedded, tableId, error, isEmpty, isPartialEmpty, data, isLoading, colCount, pageSize, sortBy, sortDirection]);
+  }, [embedded, tableId, error, unavailableState, isEmpty, isPartialEmpty, data, isLoading, totalColCount, pageSize, sortBy, sortDirection]);
 
   // 同步刚进入 stuck 时的初始 scrollLeft。
   useLayoutEffect(() => {
@@ -454,7 +480,7 @@ export function TeamMembersContent({
       ? (sortBy === "DEFAULT"
         ? "正在按「默认顺序」重读…"
         : `正在按「${TEAM_SORT_LABELS[sortBy]} · ${sortDirection === "DESC" ? "从多到少" : "从少到多"}」重读…`)
-      : "正在重读团队名单…";
+      : (analysisMode ? "正在加载成员表…" : "正在重读团队名单…");
 
   const inviterHeaderTitle = embedded
     ? "当前直接邀请人（改过邀请人后显示新的上级）；能否点开取决于邀请人是否在你的查看范围内。"
@@ -555,6 +581,11 @@ export function TeamMembersContent({
     registeredVisible && (
       <Th key="registered" className="inv-col-reg">
         <TeamTh main="注册日期" sub={zoneLabel} />
+      </Th>
+    ),
+    actionColumn && (
+      <Th key="actions" sticky="end" className="tm-col-actions">
+        {actionColumn.header ?? "操作"}
       </Th>
     ),
   ]);
@@ -681,6 +712,11 @@ export function TeamMembersContent({
             <span className="tm-sk" style={{ width: 78 }} />
           </Td>
         ),
+        actionColumn && (
+          <Td key="actions" sticky="end" className="tm-col-actions">
+            <span className="tm-sk" style={{ width: 58 }} />
+          </Td>
+        ),
       ])}
     </Tr>
   ));
@@ -689,12 +725,25 @@ export function TeamMembersContent({
   const readAtTime = embedded && (fundsVisible || loginVisible) && data?.readAt ? teamMembersView(data).readAt : null;
   const readAtSubject = fundsVisible && loginVisible ? "资金、在线" : fundsVisible ? "资金" : "在线与最近登录";
 
-  const errorTitle = embedded ? "团队名单加载失败" : "邀请名单加载失败";
-  const errorDetail = embedded
-    ? (data?.status === "UNAVAILABLE" && error
-      ? error
-      : "这次没读出名单，上方团队汇总照常。点「重试」只重读名单，页签、筛选和排序不变。")
-    : (error || "这次没读出名单和团队汇总，点「重试」再读一次。");
+  const errorTitle = analysisMode
+    ? "成员表加载失败"
+    : (embedded ? "团队名单加载失败" : "邀请名单加载失败");
+  const cleanAnalysisError = analysisMode
+    ? error.trim().replace(/[。.;；，,]*请重试[。.;；]*$/, "").replace(/[。.;；]+$/, "").trim()
+    : "";
+  const errorDetail = analysisMode
+    ? (() => {
+      const lead = cleanAnalysisError ? `${cleanAnalysisError}。` : "";
+      const rest = analysisAvailable
+        ? "上面的汇总和逐层照常。点「重试」只重读成员表，页签、筛选和排序不变。"
+        : "点「重试」只重读成员表，页签、筛选和排序不变。";
+      return `${lead}${rest}`;
+    })()
+    : embedded
+      ? (data?.status === "UNAVAILABLE" && error
+        ? error
+        : "这次没读出名单，上方团队汇总照常。点「重试」只重读名单，页签、筛选和排序不变。")
+      : (error || "这次没读出名单和团队汇总，点「重试」再读一次。");
 
   const stageStyle = activeLockedHeight
     ? { height: activeLockedHeight, overflow: "hidden" as const }
@@ -705,7 +754,7 @@ export function TeamMembersContent({
       sort={sortBy}
       direction={sortDirection}
       disabled={isFirstLoading}
-      label={embedded ? "团队名单排序" : "邀请名单排序"}
+      label={analysisMode ? "成员表排序" : (embedded ? "团队名单排序" : "邀请名单排序")}
       onSortChange={onSortChange}
       onDirectionToggle={onDirectionToggle}
     />
@@ -714,7 +763,7 @@ export function TeamMembersContent({
   return (
     <div ref={rootRef} className={embedded ? "tm-embed" : "tm-drawer-content"}>
       {/* Row A：页签 + 选列（抽屉与内嵌统一按 ST-15 / CP-61 将排序置于筛选条末尾） */}
-      <div ref={titleRef} tabIndex={embedded ? -1 : undefined} className="tm-row-a">
+      <div ref={externalTitleRef ? undefined : localTitleRef} tabIndex={embedded && !externalTitleRef ? -1 : undefined} className="tm-row-a">
         {title && <h4 className="tm-embed-title">{title}</h4>}
         <PageTabs
           label="邀请关系"
@@ -731,7 +780,7 @@ export function TeamMembersContent({
           <ColumnPicker
             columns={pickerColumns}
             title="显示更多列"
-            sub="按账号记住你的选择；用户列不能关。"
+            sub={hasActionCol ? "按账号记住你的选择；用户和操作列不能关。" : "按账号记住你的选择；用户列不能关。"}
             groupHints={{ 更多列: "付款相关只显示，不能点" }}
           />
         </div>
@@ -739,7 +788,7 @@ export function TeamMembersContent({
 
       {/* Row B：付费情况分段 + 关键字 + 更多筛选弹层 + 清除筛选 + 排序（抽屉与内嵌一致，ST-15） */}
       <div className="tm-fbar-host">
-        <div className="tm-fbar" role="search" aria-label={embedded ? "筛选团队名单" : "筛选邀请名单"}>
+        <div className="tm-fbar" role="search" aria-label={analysisMode ? "筛选成员表" : (embedded ? "筛选团队名单" : "筛选邀请名单")}>
           <div className="tm-fbar-main">
             <span className="tm-flab">付费情况</span>
             <Segments
@@ -829,12 +878,12 @@ export function TeamMembersContent({
         </div>
       </div>
 
-      {moreFilterCount > 0 && (
+      {(moreFilterCount > 0 || Boolean(layerOriginNote)) && (
         <div className="tm-chips">
-          <span>已应用</span>
+          {moreFilterCount > 0 && <span>已应用</span>}
           {layer !== undefined && relation !== "DIRECT" && (
-            <span className="rd-chip">
-              层级 第 {layer} 层
+            <span className={analysisMode ? "rd-chip tm-chip-vio" : "rd-chip"}>
+              {analysisMode ? `层级：第 ${layer} 层` : `层级 第 ${layer} 层`}
               <button
                 type="button"
                 className="rd-chip-x"
@@ -858,6 +907,7 @@ export function TeamMembersContent({
               </button>
             </span>
           )}
+          {layerOriginNote && <span className="tm-chip-origin">{layerOriginNote}</span>}
         </div>
       )}
 
@@ -905,15 +955,17 @@ export function TeamMembersContent({
       {(members.keywordProblem || (embedded && lostPhoneNotice)) && (
         <Notice tone="neutral">{members.canRetryPhone
           ? <CustomerFilterNotice reason={members.keywordProblem} />
-          : members.keywordProblem || CUSTOMER_FILTER_NOT_RETAINED}</Notice>
+          : members.keywordProblem || lostKeywordText || CUSTOMER_FILTER_NOT_RETAINED}</Notice>
       )}
 
-      {showScopeHint && (
+      {showScopeHint && !unavailableState && (
         <div className="tm-scope-hint">
           <Info size={14} strokeWidth={1.9} aria-hidden />
           <span>
             <b>只筛你能查看的成员。</b>
-            带下划线的成员在你的查看范围内，可点开资料；其余只显示基本资料和团队人数，付款相关写「—」。
+            {analysisMode
+              ? "带下划线的成员在你的查看范围内，可点开资料，符合条件的成员可点「看团队」；其余只显示基本资料和团队人数，付款相关写「—」。"
+              : "带下划线的成员在你的查看范围内，可点开资料；其余只显示基本资料和团队人数，付款相关写「—」。"}
             {fundsVisibility === "OWN_CUSTOMERS" ? "资金列只显示你名下的客户。" : ""}
           </span>
         </div>
@@ -928,7 +980,26 @@ export function TeamMembersContent({
       )}
 
       <div {...tabIds.panel(relation)} className="inv-drawer-pane">
-        {error ? (
+        {unavailableState ? (
+          <div ref={stageRef} className={embedded ? "tm-embed-stage is-state" : undefined}>
+            <div className="tm-state-box" role="status">
+              <div className="tm-state-title">{unavailableState.title}</div>
+              <p className="tm-state-detail">{unavailableState.detail}</p>
+              {unavailableState.onRetry && (
+                <div className="tm-state-actions">
+                  <Button
+                    size="sm"
+                    icon={<RefreshCw size={13} aria-hidden />}
+                    loading={unavailableState.retrying}
+                    onClick={unavailableState.onRetry}
+                  >
+                    {unavailableState.retryLabel ?? "重读"}
+                  </Button>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : error ? (
           <div ref={stageRef} className={embedded ? "tm-embed-stage is-state" : undefined}>
             <div className="tm-state-box" role="alert">
               <div className="tm-state-title">{errorTitle}</div>
@@ -938,6 +1009,7 @@ export function TeamMembersContent({
                   size="sm"
                   icon={embedded ? <RefreshCw size={13} aria-hidden /> : undefined}
                   loading={isRefreshing}
+                  aria-label={analysisMode ? "重试读取成员表" : undefined}
                   onClick={onRefreshMembers}
                 >
                   重试
@@ -961,7 +1033,18 @@ export function TeamMembersContent({
                   </Button>
                 )}
               >
-                <b>名单只读到一部分。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
+                {analysisMode ? (
+                  <>
+                    <b>成员表只读到一部分。</b>
+                    {analysisAvailable
+                      ? "其余成员这次没读出来，只能翻已读到的部分；上面的汇总和逐层来自完整统计，照常。"
+                      : "其余成员这次没读出来，只能翻已读到的部分。"}
+                  </>
+                ) : (
+                  <>
+                    <b>名单只读到一部分。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
+                  </>
+                )}
               </Notice>
             )}
             {allFundsFailed && (
@@ -1010,16 +1093,20 @@ export function TeamMembersContent({
                         ? "暂无直接邀请成员"
                         : relation === "INDIRECT"
                           ? "暂无间接邀请成员"
-                          : "暂无团队成员"}
+                          : (analysisMode ? "还没有团队成员" : "暂无团队成员")}
                   </div>
                   <p className="tm-state-detail">
                     {hasFilters
-                      ? `${relationLabel}里没有符合条件的成员（${emptyFilterParts.join("、")}）。上方团队汇总不随筛选变。`
+                      ? analysisMode
+                        ? `${relationLabel}里没有符合条件的成员（${emptyFilterParts.join("、")}）。${analysisAvailable ? "上面的汇总和逐层不随筛选变。" : ""}`
+                        : `${relationLabel}里没有符合条件的成员（${emptyFilterParts.join("、")}）。上方团队汇总不随筛选变。`
                       : relation === "DIRECT"
-                        ? "这位用户还没有直接邀请注册的成员。"
+                        ? `${analysisMode && scope === "support" ? "这位客户" : "这位用户"}还没有直接邀请注册的成员。`
                         : relation === "INDIRECT"
-                          ? "这位用户的直接邀请成员还没有继续邀请他人。"
-                          : "这位用户还没有邀请注册的团队成员。"}
+                          ? `${analysisMode && scope === "support" ? "这位客户" : "这位用户"}的直接邀请成员还没有继续邀请他人。`
+                          : (analysisMode
+                            ? `${scope === "support" ? "这位客户" : "这位用户"}还没有邀请到人。有人用他的邀请码注册后，下一份统计里会出现在这里。`
+                            : "这位用户还没有邀请注册的团队成员。")}
                   </p>
                   {hasFilters && (
                     <div className="tm-state-actions">
@@ -1031,11 +1118,17 @@ export function TeamMembersContent({
             ) : isPartialEmpty ? (
               <div ref={stageRef} className={embedded ? "tm-embed-stage is-state" : undefined}>
                 <div className="tm-state-box" role="status">
-                  <div className="tm-state-title">这一页的成员暂时读不到</div>
+                  <div className="tm-state-title">
+                    {analysisMode && data?.total === 0 ? "已读到 0 人" : "这一页的成员暂时读不到"}
+                  </div>
                   <p className="tm-state-detail">
-                    {page > 1
-                      ? "部分邀请关系暂时无法读取，可稍后重试，或回到第 1 页查看已读到的成员。"
-                      : "部分邀请关系暂时无法读取，可稍后重试。"}
+                    {analysisMode && data?.total === 0
+                      ? "成员表只读到一部分（已读到 0 人），不能确认没有成员；可稍后重试。"
+                      : page > 1
+                        ? (analysisMode && data?.total != null
+                          ? `成员表只读到一部分（已读到 ${fmtNum(data.total)} 人），可稍后重试，或回到第 1 页查看已读到的成员。`
+                          : "部分邀请关系暂时无法读取，可稍后重试，或回到第 1 页查看已读到的成员。")
+                        : "部分邀请关系暂时无法读取，可稍后重试。"}
                   </p>
                   <div className="tm-state-actions">
                     <Button
@@ -1098,10 +1191,14 @@ export function TeamMembersContent({
                       </div>
                     </div>
                   )}
-                  {(isLoading || updating) && <span className="rd-sr-only" role="status">正在加载{embedded ? "团队" : "邀请"}名单…</span>}
+                  {(isLoading || updating) && (
+                    <span className="rd-sr-only" role="status">
+                      {analysisMode ? "正在加载成员表…" : `正在加载${embedded ? "团队" : "邀请"}名单…`}
+                    </span>
+                  )}
                   <Table
                     id={tableId}
-                    label={`${relationLabel}名单`}
+                    label={analysisMode ? `${relationLabel}成员表` : `${relationLabel}名单`}
                     density="compact"
                     className={embedded ? "inv-list-table tm-embed-list" : "inv-list-table"}
                     aria-busy={isLoading || updating}
@@ -1112,7 +1209,7 @@ export function TeamMembersContent({
                     <tbody inert={isRefreshing}>
                       {(isLoading || updating) && !isRefreshing ? (
                         embedded ? renderEmbeddedSkeletonRows() : (
-                          <TableLoading columns={colCount * 2 - 1} rows={skeletonRowCount} />
+                          <TableLoading columns={totalColCount * 2 - 1} rows={skeletonRowCount} />
                         )
                       ) : records.map((row) => {
                         const nickname = operatorNicknameText(row.nickname ?? "");
@@ -1303,6 +1400,11 @@ export function TeamMembersContent({
                                 <InviteeRegDate value={row.registeredAt} />
                               </Td>
                             ),
+                            actionColumn && (
+                              <Td key="actions" sticky="end" className="tm-col-actions">
+                                {actionColumn.renderCell(row)}
+                              </Td>
+                            ),
                           ])}</Tr>
                         );
                       })}
@@ -1315,8 +1417,10 @@ export function TeamMembersContent({
             {embedded && (
               <TeamMembersPager
                 variant="embedded"
+                analysisMode={analysisMode}
                 members={members}
                 loadingLabel={members.changingVersion ? "正在按新统计重读第 1 页…" : loadingLabel}
+                rangeLabelOverride={pagerRangeLabelOverride}
                 onPage={onPageChange}
                 onPageSize={onPageSizeChange}
               />

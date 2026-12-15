@@ -1,3 +1,6 @@
+import { useEffect } from "react";
+import { prioritizeExplicitPageScroll } from "@/app/components/shell/use-page-tab-scroll";
+import { teamHref } from "@/lib/nav/team-analysis";
 import { useReach } from "@/lib/nav/use-reach";
 import { businessStamp } from "@/lib/admin/business-time";
 import { teamGroupView, teamStatsView } from "@/lib/admin/team-display";
@@ -36,6 +39,16 @@ export function useDetailTeam({
   });
 
   const returnTo = visit.returnTo(members.view, route);
+  const source = visit.analysisSource(members.view, route);
+  useEffect(() => {
+    if (visit.focus !== "analysis" || !selected || pending || !projection || updating) return;
+    const block = document.getElementById("hub-referral");
+    if (!block) return;
+    visit.focus = undefined;
+    prioritizeExplicitPageScroll(block);
+    block.scrollIntoView({ block: "start" });
+    block.querySelector<HTMLElement>(".ud-team-analysis-btn")?.focus({ preventScroll: true });
+  }, [visit, selected, pending, projection, updating]);
   const reachable = (href: string | null) => href && !members.isLoading
     && reach(href, support ? ["service_m1_read", "service_m3_read"] : "user_c1hub_read") ? href : null;
   const stats = canList ? teamStatsView(projection.stats) : null;
@@ -51,7 +64,10 @@ export function useDetailTeam({
     mode: projection?.mode, stats, reason, canList, members,
     counts: projection?.mode === "NO_STATS" ? projection.counts : null,
     updatedAt: stamp && (businessStamp(Date.now()).slice(0, 10) === stamp.slice(0, 10) ? stamp.slice(11) : stamp),
-    lostPhone: visit.lostPhone, focus: visit.focus, revoked: visit.revoked,
+    lostPhone: visit.lostPhone, focus: visit.focus === "analysis" ? undefined : visit.focus, revoked: visit.revoked,
+    analysisHref: projection && projection.mode !== "NO_ACCESS" && projection.mode !== "OUT_OF_SCOPE" && !visit.revoked
+      ? teamHref(scope, support ? userKey : userNo, reach, source) : null,
+    onOpenAnalysis: () => visit.remember(members.view, "analysis", source),
     memberLink: (row: TeamMember) => reachable(memberHref(row, scope, canList, returnTo)),
     inviterLink: (inviter: MemberInviter | undefined) => reachable(inviterHref(inviter, scope, canList, returnTo)),
     onProfileNavigate: (member: string, column: "member" | "inviter") => visit.remember(members.view, { member, column }, returnTo),

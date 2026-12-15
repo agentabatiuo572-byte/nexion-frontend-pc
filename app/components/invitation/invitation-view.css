@@ -48,6 +48,9 @@
 /* 邀请名单抽屉（wide 1180px）：窄屏在抽屉内横向滚动，首列用户固定，两侧影子提示（CP-35、ST-03、VS-66），分页固定在底栏。
  * 列间距走 useEvenGaps（ST-75）：所有数据列左右统一 6px（相邻基础间隙 12px 守住下限），剩余宽度均分给 .tbl-gap。 */
 .inv-drawer-who { color: var(--rd-ink-2); font-weight: var(--rd-weight-medium); }
+.inv-drawer-sub-row { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.inv-drawer-sub-id { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.inv-analysis-entry { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .inv-drawer-content { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
 .inv-drawer-pane { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
 .inv-drawer-scope-note { margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); }

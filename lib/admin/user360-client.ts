@@ -17,7 +17,7 @@ import { parseUserLatestFunds, preserveUserFundAmounts, type UserLatestFundActiv
 import { parseSupportAdvisor, type SupportAdvisor } from "./support-advisor-contract";
 import {
   parseUser360Session, parseUserAcquisition, parseUserExportRowCount, parseUserLoginDevice,
-  parseUserOnlineSessionCount, parseUserPresence, parseUserPresenceSummary,
+  isUserTimestamp, parseUserOnlineSessionCount, parseUserPresence, parseUserPresenceSummary,
   type UserAcquisitionRead, type UserLoginDevice, type UserOnlineSessionCount, type UserPresence,
   type UserPresenceFilter, type UserPresenceSummary, type UserSessionPresence,
 } from "./user-presence-contract";
@@ -26,7 +26,7 @@ import {
   type InvitationCountReason, type InvitationInviter, type InvitationInviterDetail, type SupportInvitationInviterDetail,
 } from "./invitation-read-contract.ts";
 import {
-  checkTeamSort, parseTeamContext, parseTeamRow, teamVersionQuery,
+  checkTeamSort, invalidTeamResponse, parseTeamContext, parseTeamRow, teamVersionQuery,
   type TeamContext, type TeamDirection, type TeamRow, type TeamSort,
 } from "./team-statistics";
 
@@ -946,6 +946,30 @@ export async function fetchSupportCustomerFullProfile(customerId: string, signal
     value => normalizeSupportProfile(value, id), { signal, transformResponseText: preserveUserFundAmounts });
 }
 
+function readTeamProfile(key: string, support: boolean, query: string, signal: AbortSignal) {
+  return support
+    ? supportRequest(`/support-workbench/customers/${key}/full-profile/team-stats${query}`,
+      value => value, { signal, transformResponseText: preserveUserFundAmounts })
+    : usersRequest<unknown>(`/profiles/${encodeURIComponent(key)}/360/team-stats${query}`, { signal });
+}
+
+/** 团队分析只取同范围二期身份。旧整档的范围判断不同，缺路由也不能回落。 */
+export async function fetchTeamIdentity(targetId: string, support: boolean, signal?: AbortSignal, expectedTeamVersion?: string) {
+  const key = support ? parseSupportId(targetId, "customerId") : targetId;
+  if (!support && !/^U\d+$/.test(key)) invalidTeamResponse();
+  const timeout = AbortSignal.timeout(30_000);
+  const raw = await readTeamProfile(key, support, queryString({ expectedTeamVersion }), signal ? AbortSignal.any([signal, timeout]) : timeout);
+  if (!isJsonRecord(raw) || !isJsonRecord(raw.profile)) invalidTeamResponse();
+  const { id, userId, userNo, nickname, userLevel, vRank, status, registeredAt, sourceStatus } = raw.profile;
+  if ((sourceStatus !== undefined && sourceStatus !== "READY") || typeof userNo !== "string" || !/^U\d+$/.test(userNo)
+    || (support ? parseSupportId(id ?? userId, "customerId") !== key : userNo !== key)) invalidTeamResponse();
+  if (raw.robot === true || raw.profile.robot === true) return { robot: true } as const;
+  if ((nickname !== null && typeof nickname !== "string") || typeof status !== "string" || !status.trim()
+    || (userLevel !== null && typeof userLevel !== "string") || (vRank !== null && typeof vRank !== "string")
+    || (registeredAt !== null && !isUserTimestamp(registeredAt))) invalidTeamResponse();
+  return { robot: false, userNo, nickname, userLevel, vRank, status, registeredAt } as const;
+}
+
 /** 两个新入口都返回整档。仅明确的 HTTP 缺路由才重读一期整档。 */
 export async function fetchTeamProfile(userKey: string, support: boolean, expectedTeamVersion?: string, signal?: AbortSignal): Promise<TeamProfile> {
   const timeout = AbortSignal.timeout(30_000);
@@ -954,10 +978,7 @@ export async function fetchTeamProfile(userKey: string, support: boolean, expect
   const key = support ? parseSupportId(userKey, "customerId") : userKey;
   let raw: unknown;
   try {
-    raw = support
-      ? await supportRequest(`/support-workbench/customers/${key}/full-profile/team-stats${query}`,
-        value => value, { ...init, transformResponseText: preserveUserFundAmounts })
-      : await usersRequest<unknown>(`/profiles/${encodeURIComponent(key)}/360/team-stats${query}`, init);
+    raw = await readTeamProfile(key, support, query, init.signal);
   } catch (error) {
     const absent = error instanceof SupportClientError ? error.status === 404 && error.backendMessage === "RESOURCE_NOT_FOUND"
       : error instanceof UsersRequestError && error.status === 404 && error.code === "RESOURCE_NOT_FOUND";

@@ -3,14 +3,15 @@ import type { TeamMembersViewState } from "@/app/components/invitation/invitees-
 import { CUSTOMER_FILTER_URL_MARKER } from "@/lib/admin/customer-phone";
 import { INVITEE_PAGE_SIZES } from "@/lib/admin/invitees-client";
 import { TEAM_SORTS } from "@/lib/admin/team-statistics";
+import { teamTabType } from "@/lib/nav/team-analysis";
 
 type Focus = { member: string; column: "member" | "inviter" };
 type Saved = {
   returnTo: string;
-  version: string;
+  version?: string;
   relation: TeamMembersViewState["relation"];
   keyword?: string;
-  focus: Focus;
+  focus: Focus | "analysis";
 };
 
 const storageKey = (adminId: number, path: string) => `nexion-admin-detail-team-return-v1:${adminId}:${path}`;
@@ -18,10 +19,11 @@ const storageKey = (adminId: number, path: string) => `nexion-admin-detail-team-
 function savedVisit(adminId: number, path: string): Saved | undefined {
   try {
     const data = JSON.parse(sessionStorage.getItem(storageKey(adminId, path.split(/[?#]/)[0])) ?? "null");
-    if (data?.returnTo === path && typeof data.version === "string" && data.version.trim()
+    if (data?.returnTo === path && (typeof data.version === "string" && data.version.trim()
+        || data.version === undefined && data.focus === "analysis")
         && ["DIRECT", "INDIRECT", "ALL"].includes(data.relation)
         && (data.keyword === undefined || typeof data.keyword === "string")
-        && /^U\d+$/.test(data.focus?.member) && ["member", "inviter"].includes(data.focus.column)) return data;
+        && (data.focus === "analysis" || /^U\d+$/.test(data.focus?.member) && ["member", "inviter"].includes(data.focus.column))) return data;
   } catch { /* 会话存储不可用仍按网址查询。 */ }
 }
 
@@ -29,7 +31,7 @@ function positive(value: string | null) {
   if (value && /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647) return Number(value);
 }
 
-function readView(params: URLSearchParams, scoped: boolean, saved?: Saved): TeamMembersViewState {
+export function readView(params: URLSearchParams, scoped: boolean, saved?: Saved): TeamMembersViewState {
   const relation = (["DIRECT", "INDIRECT"] as const).find(key => key === params.get("relation")) ?? saved?.relation ?? "ALL";
   const payment = params.get("paymentStatus");
   const layer = positive(params.get("layer"));
@@ -48,7 +50,7 @@ function readView(params: URLSearchParams, scoped: boolean, saved?: Saved): Team
   };
 }
 
-function writeView(url: URL, view: TeamMembersViewState, scoped: boolean) {
+export function writeView(url: URL, view: TeamMembersViewState, scoped: boolean) {
   const params = url.searchParams;
   const keyword = listKeyword(view.keyword, scoped);
   const values = {
@@ -90,7 +92,7 @@ export function createTeamVisit(adminId: number, scoped: boolean, path: string) 
       visit.version = undefined;
       visit.changing = true;
       visit.updated = false;
-      visit.focus = undefined;
+      if (visit.focus !== "analysis") visit.focus = undefined;
       visit.apply({ ...visit.view, page: 1 });
     },
     clear() {
@@ -107,16 +109,22 @@ export function createTeamVisit(adminId: number, scoped: boolean, path: string) 
       const before = current.href;
       writeView(current, view, scoped);
       if (before !== current.href) window.history.replaceState(null, "", current);
-      forget();
+      if (saved) forget();
     },
     returnTo(view: TeamMembersViewState, route: string) {
       const current = new URL(route, url);
       current.searchParams.set("tab", "team");
       return writeView(current, view, scoped);
     },
-    remember(view: TeamMembersViewState, focus: Focus, returnTo: string) {
+    analysisSource(view: TeamMembersViewState, route: string) {
+      const current = new URL(visit.returnTo(view, route), url);
+      // 从分析进资料后再点标题入口，是以这份资料为新来源，并非「返回团队分析」。
+      if (teamTabType(parent.split(/[?#]/)[0])) current.searchParams.delete("returnTo");
+      return current.pathname + current.search;
+    },
+    remember(view: TeamMembersViewState, focus: Saved["focus"], returnTo: string) {
       const { version } = visit;
-      if (!version) return;
+      if (!version && focus !== "analysis") return;
       const data: Saved = {
         returnTo, version, relation: view.relation, focus,
         keyword: scoped && view.keyword && !listKeyword(view.keyword, true) ? view.keyword : undefined,

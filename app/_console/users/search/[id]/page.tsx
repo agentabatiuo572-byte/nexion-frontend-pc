@@ -33,6 +33,8 @@ import { withDetailTeam, type TeamProfile } from "@/lib/admin/user360-team";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { inviteesDenial } from "@/lib/admin/invitees-client";
 import { createTeamVisit } from "./detail-team-visit";
+import { teamTabType } from "@/lib/nav/team-analysis";
+import { returnFromProfile } from "./team/analysis-visit";
 import { useDetailTeam } from "./use-detail-team";
 import { DetailTeamSection } from "./detail-team-section";
 import { withdrawalRecordLabel } from "@/lib/admin/withdrawal-status";
@@ -958,11 +960,16 @@ export default function UserDetailPage() {
     : returnPath === "/finance/recon" && reach(returnPath, "finance_d1_read") ? "返回充值与收款对账" : null;
   const parentRoute = (supportScope ? /^\/service\/customers\/\d+$/ : /^\/users\/search\/U?\d+$/i).test(returnPath);
   const parentDetail = parentRoute && reach(returnPath, supportScope ? ["service_m1_read", "service_m3_read"] : "user_c1hub_read");
-  const returnTo = parentRoute ? parentDetail ? requestedReturnTo : supportScope ? "/service/overview" : "/users/search"
+  const analysisRoute = teamTabType(returnPath);
+  const fromAnalysis = analysisRoute === (supportScope ? "customerTeam" : "userTeam") && reach(returnPath);
+  const returnTo = fromAnalysis ? requestedReturnTo
+    : parentRoute || analysisRoute ? parentDetail ? requestedReturnTo : supportScope ? "/service/overview" : "/users/search"
     : supportScope ? conversationNo ? `/service/sessions?conversationNo=${encodeURIComponent(conversationNo)}` : supportReturnPath(requestedReturnTo) ?? "/service/overview"
     : sourceReturnLabel || returnPath === "/users/search" || returnPath.startsWith("/users/search/") ? requestedReturnTo : "/users/search";
-  const returnLabel = parentDetail ? supportScope ? "返回完整客户档案" : "返回用户详情"
+  const returnLabel = fromAnalysis ? "返回团队分析" : parentDetail ? supportScope ? "返回完整客户档案" : "返回用户详情"
     : supportScope ? conversationNo && !parentRoute ? "返回原会话" : "返回工作台" : sourceReturnLabel ?? "返回用户列表";
+  const back = <Link href={returnTo} prefetch={false} onNavigate={fromAnalysis && session
+    ? () => returnFromProfile(session.adminId, pathname, returnTo) : undefined}><ArrowLeft size={14} aria-hidden /> {returnLabel}</Link>;
   const pageName = supportScope ? "完整客户档案" : "用户详情";
   const selectedTab = parseDetailTab(searchParams?.get("tab") ?? searchParams?.get("section"));
   const readKey = `${adminShellSessionKey(session, authEpoch)}|${supportScope}|${userKey}`;
@@ -1786,7 +1793,7 @@ export default function UserDetailPage() {
   if (detailKey !== readKey || loading && !detail) {
     return (
       <RdPage>
-        <PageHeader title={pageName} back={<Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> {returnLabel}</Link>} />
+        <PageHeader title={pageName} back={back} />
         {/* 和下面失败时同一个 key：重试时这一块不卸下重挂，焦点留在这一块（BUG-710）。 */}
         <BlockState key="profile-read" state="loading" title="正在加载…" />
         {writeResultNotice}
@@ -1797,7 +1804,7 @@ export default function UserDetailPage() {
   if (error && !detail) {
     return (
       <RdPage>
-        <PageHeader title={pageName} back={<Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> {returnLabel}</Link>} />
+        <PageHeader title={pageName} back={back} />
         {writeResultNotice}
         {/* 无权限卡也用同一个 key：重试回 403 时这一块不卸下，焦点留在这张卡上，不掉到整页外框（BUG-746）。 */}
         {denied
@@ -1810,7 +1817,7 @@ export default function UserDetailPage() {
   if (!profile || !detail) {
     return (
       <RdPage>
-        <PageHeader title={pageName} back={<Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> {returnLabel}</Link>} />
+        <PageHeader title={pageName} back={back} />
         <BlockState retryKey="page-1339" state="error" title="客户资料加载失败，请重新加载。" onRetry={() => void load()} />
       </RdPage>
     );
@@ -2406,7 +2413,7 @@ export default function UserDetailPage() {
   return (
     <RdPage className="ud-page">
       <PageHeader pageId={supportScope ? "C1S" : "C1D"} useMenuName={false} title={displayNickname}
-        back={<Link href={returnTo} prefetch={false}><ArrowLeft size={14} aria-hidden /> {returnLabel}</Link>}
+        back={back}
         status={<><StatusTag tone={statusTone(status)} icon={STATUS_ICON[status]} filled>{statusLabel(status)}</StatusTag>{isRobot && <RobotBadge />}</>}
         level={<span className="ud-lvl">用户分层 <b>{asText(profile.userLevel)}</b><i aria-hidden />团队等级 <b>{asText(profile.vRank)}</b></span>}
         meta={<span className="rd-toolbar">
@@ -2875,12 +2882,20 @@ export default function UserDetailPage() {
             </div>
           )}
 
-          {teamPresent && (
+          {teamPresent && (() => {
+            const deleted = status === "DELETED" || profile.isDeleted === true || profile.isDeleted === 1;
+            const teamAnalysisHref = isRobot || deleted ? null : team.analysisHref;
+            return (
             <div className="ud-tp" role="tabpanel" id="ud-tp-team" aria-labelledby="ud-tab-team" hidden={activeTab !== "team"}>
               <div className="ud-tp-grid">
                 {legacyTeam ? (
                   <Block span2 id="hub-referral" title="推荐团队" section={detail.referral}
                     sub="成员最多 20 位"
+                    actions={teamAnalysisHref ? (
+                      <Link href={teamAnalysisHref} onNavigate={team.onOpenAnalysis} prefetch={false} className="rd-btn ud-team-analysis-btn" data-variant="secondary" data-size="sm">
+                        打开团队分析
+                      </Link>
+                    ) : undefined}
                     issue={counts.kind === "failed" ? countsHead ?? undefined : undefined}
                     reloading={referralRetrying} live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
                     sectionRetry={{ detail: referralError ?? displayAdminReadError(undefined), ...referralRetry }}
@@ -2906,6 +2921,8 @@ export default function UserDetailPage() {
                     readAt={readAt}
                     referralError={referralError}
                     referralRetry={referralRetry}
+                    analysisHref={teamAnalysisHref}
+                    onOpenAnalysis={team.onOpenAnalysis}
                     live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
                   />
                 )}
@@ -2924,7 +2941,8 @@ export default function UserDetailPage() {
                 )}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {recordsPresent && (
             <div className="ud-tp" role="tabpanel" id="ud-tp-records" aria-labelledby="ud-tab-records" hidden={activeTab !== "records"}>

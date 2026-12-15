@@ -58,16 +58,20 @@ export function inviterHref(
 
 type MembersOptions = Pick<InviteesDrawerProps, "open" | "subject" | "scope" | "initialRelation" | "initialPage"
   | "initialFocus" | "initialViewState" | "scopedReader" | "onViewStateChange" | "onTeamReadFailure" | "onCustomerMissing"> & {
-  tableKey: "invitees-members-v2" | "detail-team-members-v2";
+  tableKey: "invitees-members-v2" | "detail-team-members-v2" | "analysis-team-members-v1";
+  /** 分析页自行校验根和统计版本，未发布或没有分析接口也不退到一期。 */
+  readAnalysisPage?: (query: TeamMembersQuery) => Promise<TeamMembersPage>;
+  analysisDepth?: number | null;
   identity?: string;
   paused?: boolean;
 };
 
 export function useTeamMembers({
   open, subject, scope, initialRelation, initialPage = 1, initialViewState, initialFocus, scopedReader,
-  onViewStateChange, onTeamReadFailure, onCustomerMissing, tableKey, identity = "", paused = false,
+  onViewStateChange, onTeamReadFailure, onCustomerMissing, tableKey, identity = "", paused = false, readAnalysisPage, analysisDepth,
 }: MembersOptions) {
-  const embedded = tableKey === "detail-team-members-v2";
+  const analysis = tableKey === "analysis-team-members-v1";
+  const embedded = tableKey === "detail-team-members-v2" || analysis;
   const { access: phoneAccess } = useCustomerPhoneAccess(open);
   const initRelation = initialViewState?.relation ?? initialRelation;
   const initPayment = initialViewState?.paymentStatus ?? "ALL";
@@ -85,6 +89,7 @@ export function useTeamMembers({
   const [keyword, setKeyword] = useState(initKeyword);
   const [keywordBlocked, setKeywordBlocked] = useState<"" | "phone" | "format">("");
   const [layer, setLayer] = useState<number | undefined>(initLayer);
+  const [pickedLayer, setPickedLayer] = useState<number>();
   const [vRank, setVRank] = useState(initVRank);
   const [sortBy, setSortBy] = useState<TeamSort>(initSortBy);
   const [sortDirection, setSortDirection] = useState<TeamDirection>(initSortDir);
@@ -107,6 +112,7 @@ export function useTeamMembers({
   const [freshNow, setFreshNow] = useState(() => Date.now());
 
   const pendingFocusRef = useRef(initialFocus ?? null);
+  const activeRequest = useRef<AbortController | null>(null);
 
   const team = subject?.team;
   const version = team?.mode === "PUBLISHED" ? team.teamVersion : "";
@@ -115,7 +121,7 @@ export function useTeamMembers({
   const [activeKey, setActiveKey] = useState(subjectKey);
   const sameSubject = open && activeKey === subjectKey;
   const previous = sameSubject ? lastRead : null;
-  const changingVersion = embedded && sameSubject && (!version || (previous !== null && previous.result.team.teamVersion !== version));
+  const changingVersion = embedded && !analysis && sameSubject && (!version || (previous !== null && previous.result.team.teamVersion !== version));
   const page = changingVersion ? 1 : requestedPage;
   useEffect(() => {
     if (changingVersion) setPage(1);
@@ -172,9 +178,10 @@ export function useTeamMembers({
       const timer = window.setTimeout(() => setFreshNow(Date.now()), remaining + 1);
       return () => window.clearTimeout(timer);
     }
+    if (analysis) return; // 分析页按整页统计截至时间统一计时。
     const timer = window.setInterval(() => setFreshNow(Date.now()), 15_000);
     return () => window.clearInterval(timer);
-  }, [open, summaryAsOf]);
+  }, [open, summaryAsOf, analysis]);
 
   // 防抖和回车只应用合法条件。受限读者仍能按脱敏号和 12 位以内的数字编码查询。
   const phoneAllowed = canSearchCustomerPhone(phoneAccess, "C1_PROFILES");
@@ -219,11 +226,13 @@ export function useTeamMembers({
   const notifyMissing = useEffectEvent((targetId: string) => onCustomerMissing?.(targetId));
   const targetId = open && subject ? subject.targetId : "";
   const userNo = subject?.userNo;
-  const read = useEffectEvent((query: TeamMembersQuery) => fetchInviteesForTeam(scope, targetId, query, team));
+  const read = useEffectEvent((query: TeamMembersQuery) => readAnalysisPage
+    ? readAnalysisPage(query) : fetchInviteesForTeam(scope, targetId, query, team));
 
   useEffect(() => {
     if (paused || !open || !targetId || activeKey !== subjectKey || outOfScope) return;
     const controller = new AbortController();
+    activeRequest.current = controller;
     setLoading(true);
     setError("");
     setForbidden("");
@@ -239,7 +248,7 @@ export function useTeamMembers({
     }).then(
       (result) => {
         if (controller.signal.aborted) return;
-        if (!("team" in result) || (embedded && result.userNo !== userNo)) {
+        if (!("team" in result) || (embedded && !analysis && result.userNo !== userNo)) {
           setLastRead(null);
           setError("暂时没读出邀请名单，请稍后重试。");
           return;
@@ -248,6 +257,7 @@ export function useTeamMembers({
         setFreshNow(Date.now());
         setRootStats(result.teamStats);
         setRootIdentity({ name: operatorNicknameText(result.nickname ?? ""), userNo: result.userNo });
+        if (result.status === "UNAVAILABLE" && analysis) return;
         if (result.status === "UNAVAILABLE") {
           setError(teamMembersView(result).reason ?? "团队统计暂不可用");
           return;
@@ -265,8 +275,11 @@ export function useTeamMembers({
       (cause) => {
         if (controller.signal.aborted) return;
         const failure = teamReadFailure(cause);
-        if (!embedded || failure.kind !== "changed") setLastRead(null);
+        if (analysis) {
+          setLastRead(last => failure.kind === "other" && last?.view === view ? last : null);
+        } else if (!embedded || failure.kind !== "changed") setLastRead(null);
         reportFailure(failure);
+        if (controller.signal.aborted) return;
         if (failure.kind === "out-of-scope") {
           // 移出查看范围：清空该客户的名字、汇总与成员数据，不保留旧画面。
           setRootStats(null);
@@ -295,7 +308,7 @@ export function useTeamMembers({
           return;
         }
         if (failure.kind === "changed") {
-          if ((scope === "c1" || embedded) && onTeamReadFailure) return;
+          if (!analysis && (scope === "c1" || embedded) && onTeamReadFailure) return;
           setError("团队统计已更新，点「重试」重新读取最新统计。");
           return;
         }
@@ -306,7 +319,7 @@ export function useTeamMembers({
     });
 
     return () => controller.abort();
-  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded, version]);
+  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, paused, userNo, embedded, analysis, version]);
 
   // 列配置（按账号记偏好；用户列固定首列不进勾选列表，标题副文案写明「用户列不能关」）。
   const columns = useTeamTableColumns(tableKey, [
@@ -370,6 +383,7 @@ export function useTeamMembers({
     if (next === relation) return;
     pendingFocusRef.current = null;
     setRelation(next);
+    setPickedLayer(undefined);
     // 切页签清掉冲突的层级条件（PRD 4.2）：直接邀请无层级筛选，间接邀请从第 2 层起。
     if (next === "DIRECT") {
       setLayer(undefined);
@@ -415,6 +429,7 @@ export function useTeamMembers({
   const applyMoreFilters = () => {
     pendingFocusRef.current = null;
     const parsedLayer = relation === "DIRECT" || !draftLayer ? undefined : Number(draftLayer);
+    if (parsedLayer !== layer) setPickedLayer(undefined);
     setLayer(parsedLayer);
     setVRank(draftVRank);
     setPage(1);
@@ -425,6 +440,7 @@ export function useTeamMembers({
     pendingFocusRef.current = null;
     setKeywordBlocked("");
     setPaymentStatus("ALL");
+    setPickedLayer(undefined);
     setDraftKeyword("");
     setKeyword("");
     setLayer(undefined);
@@ -432,6 +448,33 @@ export function useTeamMembers({
     setDraftLayer("");
     setDraftVRank("");
     setPage(1);
+  };
+
+  // 分析页的范围选择一次性提交：同页签也清草稿，防抖 effect 随输入一起取消。
+  const showScope = (level?: number) => {
+    clearFilters();
+    setMoreOpen(false);
+    setRelation(level === undefined ? "ALL" : level === 1 ? "DIRECT" : "INDIRECT");
+    setPickedLayer(level);
+    if (level && level >= 2) {
+      setLayer(level);
+      setDraftLayer(String(level));
+    }
+    setError("");
+    setRetryTick(tick => tick + 1);
+  };
+
+  // 只丢弃旧统计，不重建查询区。重新取版期间由分析页暂停请求。
+  const resetPublication = (firstPage: boolean) => {
+    activeRequest.current?.abort();
+    setLastRead(null);
+    setLastMeta(null);
+    setRootStats(null);
+    setRootIdentity(null);
+    setError("");
+    setLoading(true);
+    if (firstPage) setPage(1);
+    setRetryTick(tick => tick + 1);
   };
 
   // 手动刷新与局部重试共用当前页和原版本。换版由上面的 409 分支通知列表。
@@ -479,7 +522,7 @@ export function useTeamMembers({
     ? `已读到 ${fmtNum(pagingTotal)} 人`
     : (!matchesRoot && pagingTotal !== null ? `共 ${fmtNum(pagingTotal)} 人` : undefined);
 
-  const maxLayerOption = Math.max(10, embedded ? rootStats?.maxDepth ?? 0 : Math.min(50, rootStats?.maxDepth ?? 0), embedded ? 0 : layer ?? 0);
+  const maxLayerOption = analysisDepth !== undefined ? analysisDepth ?? 0 : rootView?.maxDepth.value ?? 0;
   const layerOptions = useMemo(() => {
     if (relation === "DIRECT") return [{ value: "", label: "仅第 1 层" }];
     const start = relation === "ALL" ? 1 : 2;
@@ -487,9 +530,8 @@ export function useTeamMembers({
     for (let lv = start; lv <= maxLayerOption; lv += 1) {
       opts.push({ value: String(lv), label: `第 ${lv} 层` });
     }
-    if (embedded && layer && layer > maxLayerOption) opts.push({ value: String(layer), label: `第 ${layer} 层` });
     return opts;
-  }, [relation, maxLayerOption, embedded, layer]);
+  }, [relation, maxLayerOption]);
 
   const vRankOptions = useMemo(
     () => [{ value: "", label: "全部团队等级" }, ...TEAM_V_RANKS.map((rank) => ({ value: rank, label: rank }))],
@@ -519,7 +561,7 @@ export function useTeamMembers({
     setPageSize(nextSize);
     setPage(1);
   };
-  const removeLayer = () => { setLayer(undefined); setDraftLayer(""); setPage(1); };
+  const removeLayer = () => { setPickedLayer(undefined); setLayer(undefined); setDraftLayer(""); setPage(1); };
   const removeVRank = () => { setVRank(""); setDraftVRank(""); setPage(1); };
   const cancelMore = () => {
     setDraftLayer(layer === undefined ? "" : String(layer));
@@ -545,7 +587,7 @@ export function useTeamMembers({
     allFundsFailed, partialFundsFailed, fundsScopeNote, fresh, rootView, pagingTotal,
     showPager, lastReadablePage, pagerRangeLabel, layerOptions, vRankOptions, relationLabel,
     emptyFilterParts, changePage, changePageSize, submitKeyword, removeLayer, removeVRank,
-    cancelMore,
-    view, pagingView, pendingFocusRef, freshNow,
+    cancelMore, showScope, pickedLayer, resetPublication,
+    view, pagingView, pagingResult: previous?.result, pendingFocusRef, freshNow,
   };
 }

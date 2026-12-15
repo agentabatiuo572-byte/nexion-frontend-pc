@@ -8,6 +8,7 @@ import { pageNavigation, requestPageDeparture, requestPageRefresh } from "@/lib/
 import {
   detailTabType, ROBOT_PENDING_PATH, tabPath, tabUserCode, updatePageTabRecord, usePageTabRecord, type PageTabRecord,
 } from "@/lib/nav/page-tab-record";
+import { TEAM_TITLES } from "@/lib/nav/team-analysis";
 import { useUI } from "@/lib/store/ui";
 import { DOMAIN_TONE } from "@/app/components/rd/tone";
 import { PAGE_TABS_TEXT, type PageTabItem, type PageTabOutcome, type PageTabsProps } from "./page-tabs";
@@ -35,12 +36,13 @@ function describe(path: string, domains: NavDomain[]) {
   if (path === "/") return { label: HOME_LABEL, domainName: HOME_LABEL, icon: LayoutGrid, tone: "system" as const };
   const kind = detailTabType(path);
   if (kind || path === ROBOT_PENDING_PATH) {
-    const code = kind === "customer" ? "M" : "C";
+    const code = kind === "customer" || kind === "customerTeam" ? "M" : "C";
     const domain = domains.find(item => item.code === code) ?? CONSOLE_NAV.find(item => item.code === code)!;
     const label = {
       user: PAGE_TABS_TEXT.userDetail,
       customer: PAGE_TABS_TEXT.customerProfile,
       robot: PAGE_TABS_TEXT.robotDetail,
+      ...TEAM_TITLES,
     };
     return { label: kind ? label[kind] : PAGE_TABS_TEXT.robotPending, ...domainInfo(domain) };
   }
@@ -50,8 +52,10 @@ function describe(path: string, domains: NavDomain[]) {
 
 function codeFor(entry: PageTabRecord) {
   const path = tabPath(entry.href);
-  if (!detailTabType(path)) return;
-  return (entry.read === "ready" ? entry.code : undefined) ?? tabUserCode(path.split("/").at(-1)) ?? entry.lastCode;
+  const kind = detailTabType(path);
+  if (!kind) return;
+  const routeCode = tabUserCode(path.split("/").at(kind === "userTeam" ? -2 : -1));
+  return (entry.read === "ready" ? entry.code : undefined) ?? routeCode ?? entry.lastCode;
 }
 
 function notify(title: string) {

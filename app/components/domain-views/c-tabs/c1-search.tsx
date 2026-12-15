@@ -6,6 +6,7 @@
  * 点一行进 /users/search/<userNo> 的用户详情；冻结、调余额、安全处理在 C2、C3、C5 和详情的处理入口。
  */
 import { permName } from "@/lib/admin/rbac-labels";
+import { userTeamQualification } from "@/lib/nav/console-nav";
 import Link from "next/link";
 import { Fragment, useEffect, useEffectEvent, useRef, useState, type KeyboardEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -495,9 +496,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const scoped = session?.supportScopedReader ?? (session?.role === "support");
 
   const [deniedEpoch, setDeniedEpoch] = useState<number>();
-  // 与 TeamMemberReadService.profileRole 一致。旧会话缺角色码时等列表实际投影。
-  const teamQualified = scoped ? authorities.includes("service_customer_team_read")
-    : session?.roleCode ? ["SUPER_ADMIN", "RISK", "AUDITOR", "GROWTH"].includes(session.roleCode) : undefined;
+  const teamQualified = session && userTeamQualification(session);
   const canReadTeam = canOpenDetail && teamQualified !== false && deniedEpoch !== phoneEpoch;
   const adminId = session?.adminId;
   const [initial, setInitial] = useState(() => {
@@ -690,8 +689,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   };
 
   const currentTeam = (): TeamResume | null => {
-    const team = inviteesView?.subject.team;
-    if (!inviteesView || team?.mode !== "PUBLISHED" || !memberView.current) return null;
+    if (!inviteesView || !memberView.current) return null;
     return { root: inviteesView.subject.targetId, trigger: inviteesView.relation, view: memberView.current };
   };
 
@@ -789,6 +787,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       const published = canReadTeam && data.team.mode === "PUBLISHED";
       if (!published) resetSort();
       const resume = pendingTeam.current?.resume;
+      const firstPublication = published && resume?.analysisEntry && !pendingTeam.current?.version;
       pendingTeam.current = null;
       if (changingTeam.current && canReadTeam && data.team.mode === "PUBLISHED") {
         const stamp = data.team.teamAsOf.slice(0, 16);
@@ -804,8 +803,19 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
         setInviteesView({
           relation: resume.trigger,
           subject: { targetId: resume.root, userNo: resume.root, name: "", team: data.team },
-          resume,
+          resume: firstPublication ? { ...resume, view: { ...resume.view, page: 1 } } : resume,
         });
+      } else if (canReadTeam && resume?.analysisEntry && (data.team.mode === "LEGACY" || data.team.mode === "NO_STATS")) {
+        // 一期名单不回根资料，从本次列表重新取得身份和两个页签的人数。
+        const row = data.records.find(item => item.userNo === resume.root);
+        const counts = row?.invitationCounts;
+        if (row && !isRobotRow(row) && counts?.status === "AVAILABLE") {
+          setInviteesView({ relation: resume.trigger, resume, subject: {
+            targetId: resume.root, userNo: resume.root, team: data.team,
+            name: userNicknameText(textOf(row.nickname, ""), row.phoneMasked),
+            directCount: counts.direct, indirectCount: counts.indirect,
+          } });
+        }
       } else if (!published) {
         closeMembers();
       }
@@ -1054,6 +1064,9 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     `/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
   const shown = !lostAppliedPhone && !requiresQuery && !presenceWaiting && list?.key === listKey ? list.data : null;
   const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
+  const drawerRoot = inviteesView && shown?.records.find(row => row.userNo === inviteesView.subject.userNo);
+  const blockedRoot = drawerRoot && (drawerRoot.robot || drawerRoot.status?.toUpperCase() === "DELETED"
+    || drawerRoot.isDeleted === true || drawerRoot.isDeleted === 1);
   const rememberListReturn = (resume?: TeamResume) => {
     if (!adminId) return;
     const team = resume ? inviteesView?.subject.team : shown?.team;
@@ -2145,6 +2158,11 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       scopedReader={scoped}
       initialViewState={inviteesView?.resume?.view}
       initialFocus={inviteesView?.resume?.focus}
+      focusAnalysis={inviteesView?.resume?.analysisEntry}
+      onOpenAnalysis={blockedRoot ? undefined : () => {
+        const resume = currentTeam();
+        if (resume) rememberListReturn({ ...resume, analysisEntry: true });
+      }}
       onViewStateChange={view => { memberView.current = view; }}
       onProfileNavigate={(member, column) => {
         const resume = currentTeam();

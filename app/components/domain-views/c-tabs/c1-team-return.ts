@@ -8,6 +8,7 @@ export type TeamResume = {
   trigger: TeamRelation;
   view: TeamMembersViewState;
   qPhone?: true;
+  analysisEntry?: true;
   focus?: { member: string; column: "member" | "inviter" };
 };
 
@@ -26,7 +27,7 @@ export function listKeyword(keyword: string, scoped: boolean) {
 }
 
 // 写入和读取共用，旧版记录里的原号也不能回填或重查。
-function safeResume(resume: TeamResume): TeamResume {
+export function safeResume(resume: TeamResume): TeamResume {
   const { view } = resume;
   const phone = view.keyword !== CUSTOMER_FILTER_URL_MARKER && listKeyword(view.keyword, false) === CUSTOMER_FILTER_URL_MARKER;
   if (resume.qPhone !== true && !phone) return resume;
@@ -46,6 +47,19 @@ export function clearTeamReturn() {
   try { sessionStorage.removeItem(KEY); } catch { /* 会话存储不可用 */ }
 }
 
+export function validResume(resume: TeamResume, version?: string) {
+  if (!relation(resume?.trigger)) return false;
+  const { view, focus } = resume;
+  if (!relation(view?.relation) || !["ALL", "PAID", "UNPAID"].includes(view.paymentStatus)
+      || typeof view.keyword !== "string" || typeof view.vRank !== "string" || (view.vRank && !/^V[0-8]$/.test(view.vRank))
+      || !TEAM_SORTS.includes(view.sortBy) || !["ASC", "DESC"].includes(view.sortDirection)
+      || !Number.isInteger(view.page) || view.page < 1 || view.page > 2147483647 || !INVITEE_PAGE_SIZES.includes(view.pageSize)
+      || (view.layer !== undefined && (!Number.isInteger(view.layer) || view.layer > 2147483647
+        || view.relation === "DIRECT" || view.layer < (view.relation === "INDIRECT" ? 2 : 1)))) return false;
+  if (resume.analysisEntry === true) return !focus && (!!version || view.relation !== "ALL");
+  return !!version && userCode(focus?.member) && (focus?.column === "member" || focus?.column === "inviter");
+}
+
 export function readTeamReturn(adminId: number, returnTo: string) {
   try {
     const raw = sessionStorage.getItem(KEY);
@@ -56,15 +70,7 @@ export function readTeamReturn(adminId: number, returnTo: string) {
     const scopedKeyword = typeof saved.scopedKeyword === "string" ? saved.scopedKeyword as string : "";
     if (version !== undefined && (typeof version !== "string" || !version.trim())) return;
     if (resume === undefined) return { version, scopedKeyword, resume };
-    if (!version || !userCode(resume?.root) || !relation(resume.trigger)) return;
-    const { view, focus } = resume;
-    if (!relation(view?.relation) || !["ALL", "PAID", "UNPAID"].includes(view.paymentStatus)
-        || typeof view.keyword !== "string" || typeof view.vRank !== "string" || (view.vRank && !/^V[0-8]$/.test(view.vRank))
-        || !TEAM_SORTS.includes(view.sortBy) || !["ASC", "DESC"].includes(view.sortDirection)
-        || !Number.isInteger(view.page) || view.page < 1 || view.page > 2147483647 || !INVITEE_PAGE_SIZES.includes(view.pageSize)
-        || (view.layer !== undefined && (!Number.isInteger(view.layer) || view.layer > 2147483647
-          || view.relation === "DIRECT" || view.layer < (view.relation === "INDIRECT" ? 2 : 1)))) return;
-    if (!userCode(focus?.member) || (focus?.column !== "member" && focus?.column !== "inviter")) return;
+    if (!userCode(resume?.root) || !validResume(resume, version)) return;
     return { version, scopedKeyword, resume: safeResume(resume) };
   } catch {
     return;
