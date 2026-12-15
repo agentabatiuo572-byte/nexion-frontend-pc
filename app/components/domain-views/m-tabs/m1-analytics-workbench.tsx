@@ -767,6 +767,7 @@ function CustomerStatisticsTable({
       data-inviter={showInviter ? "" : undefined}
       data-invites={showInviteCounts ? "" : undefined}
     >
+      {isTeamLegacy && <colgroup><col className="m1-cust-col-customer" />{showInviter && <col className="m1-cust-col-inviter" />}{showInviteCounts && <col className="m1-cust-col-invites" />}<col className="m1-cust-col-first" /><col className="m1-cust-col-perf" /><col className="m1-cust-col-status" /><col className="m1-cust-col-op" /></colgroup>}
       <thead>
         <Tr>
           <Th sticky="start" className="m1-cust-c-customer">{personal ? "客户" : "客户 / 专属客服"}</Th>
