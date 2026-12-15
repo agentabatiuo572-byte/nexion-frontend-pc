@@ -188,7 +188,7 @@ const MIDDLE_15_CLAIMS: readonly M3GiftClaimRecord[] = Array.from({ length: 15 }
   const batchId = isUsdt ? BATCH_IDS.usdt10 : BATCH_IDS.uvt150Tickets5;
   const rewards: M3GiftClaimRewards = isUsdt
     ? { usdt: { amount: "10", status: "CREDITED" } }
-    : { uvt: { amount: "150", status: "CREDITED" }, tickets: { granted: 5, used: 2 } };
+    : { uvt: { amount: "150", status: "CREDITED" }, tickets: { granted: 5, used: 5 } };
   return {
     claimNo,
     claimedAt: `2026-${month}-${day}T15:${String(45 - index * 2).padStart(2, "0")}:00+08:00`,

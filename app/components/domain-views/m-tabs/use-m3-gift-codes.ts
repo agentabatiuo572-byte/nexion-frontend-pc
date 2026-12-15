@@ -65,7 +65,8 @@ export function useM3GiftCodes({
     const controller = new AbortController();
     const { signal } = controller;
     setClaims(previous => {
-      if (!previous.data) return { status: "loading" };
+      // 没有旧数据时，读取失败后的重试留着失败卡片，只把重试按钮置为忙。
+      if (!previous.data) return previous.status === "error" ? { ...previous, refreshing: true } : { status: "loading" };
       if (previous.paging || previous.data.page !== page) {
         return { status: "ready", data: { ...previous.data, records: [], page }, paging: true };
       }
@@ -90,7 +91,7 @@ export function useM3GiftCodes({
     if (!ready || !isCurrent()) return;
     const controller = new AbortController();
     const { signal } = controller;
-    setAttempts(previous => previous.data ? { ...previous, refreshing: true } : { status: "loading" });
+    setAttempts(previous => previous.data || previous.status === "error" ? { ...previous, refreshing: true } : { status: "loading" });
     supportEnhancements.giftCodeAttempts(customerId, signal).then(data => {
       if (!signal.aborted && isCurrent()) setAttempts({ status: "ready", data });
     }).catch(cause => {

@@ -759,7 +759,9 @@ export function M3GiftCodes({
   const claimsData = claimsEffectiveStatus === "ready" ? claims.data ?? null : null;
   const claimsTotal = claimsData ? claimsData.total : null;
   const showClaimsPager = Boolean(claimsData && claimsData.total > 0);
-  const refDay = referenceBusinessDay(claims.data?.evaluatedAt ?? attempts.data?.evaluatedAt, zone.zoneId);
+  // 「今天 / 明天」各按自己那一路的读取时刻算：兑换记录和失败记录分开读取、分开重试。
+  const claimsRefDay = referenceBusinessDay(claims.data?.evaluatedAt ?? attempts.data?.evaluatedAt, zone.zoneId);
+  const attemptsRefDay = referenceBusinessDay(attempts.data?.evaluatedAt ?? claims.data?.evaluatedAt, zone.zoneId);
 
   // 折叠标题行摘要：每段按各自语义上色（F6 / DT-13）；重试中写「正在加载…」（F3 / ST-31）；展开且分页条已显示「共 N 笔」时不重复总数（DP-61）。
   const summaryParts: Array<{ text: string; tone: "neutral" | "warn" | "danger" }> = [];
@@ -840,7 +842,7 @@ export function M3GiftCodes({
   };
 
   const lockInfo = activeLockedUntil
-    ? formatGiftBlockTime(activeLockedUntil, refDay, zone)
+    ? formatGiftBlockTime(activeLockedUntil, attemptsRefDay, zone)
     : null;
 
   const attemptsData = attemptsEffectiveStatus === "ready" ? attempts.data ?? null : null;
@@ -938,12 +940,12 @@ export function M3GiftCodes({
                       return (
                         <li className="m3-gc-claim" key={claim.claimNo}>
                           <div className="m3-gc-time">
-                            <GiftListTime time={formatGiftBlockTime(claim.claimedAt, refDay, zone)} />
+                            <GiftListTime time={formatGiftBlockTime(claim.claimedAt, claimsRefDay, zone)} />
                           </div>
                           <div className="m3-gc-claim-body">
                             <ClaimRewardLine claim={claim} />
                             {claim.rewards.trialDevice && (
-                              <TrialDeviceChamber trial={claim.rewards.trialDevice} refDay={refDay} zone={zone} />
+                              <TrialDeviceChamber trial={claim.rewards.trialDevice} refDay={claimsRefDay} zone={zone} />
                             )}
                             <div className="m3-gc-line">
                               <span className="m3-gc-k">码</span>
@@ -1069,7 +1071,7 @@ export function M3GiftCodes({
                 <ol className="m3-gc-att-list">
                   {attemptRows.map((attempt) => (
                     <li key={attempt.id}>
-                      <GiftListTime time={formatGiftBlockTime(attempt.attemptedAt, refDay, zone)} />
+                      <GiftListTime time={formatGiftBlockTime(attempt.attemptedAt, attemptsRefDay, zone)} />
                       <span className="m3-gc-att-reason">{formatM3GiftAttemptCategory(attempt.category)}</span>
                     </li>
                   ))}
