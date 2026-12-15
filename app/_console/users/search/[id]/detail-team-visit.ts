@@ -29,7 +29,7 @@ function positive(value: string | null) {
   if (value && /^[1-9]\d*$/.test(value) && Number(value) <= 2147483647) return Number(value);
 }
 
-function readView(params: URLSearchParams, scoped: boolean, saved?: Saved): TeamMembersViewState {
+export function readView(params: URLSearchParams, scoped: boolean, saved?: Saved): TeamMembersViewState {
   const relation = (["DIRECT", "INDIRECT"] as const).find(key => key === params.get("relation")) ?? saved?.relation ?? "ALL";
   const payment = params.get("paymentStatus");
   const layer = positive(params.get("layer"));
@@ -48,7 +48,7 @@ function readView(params: URLSearchParams, scoped: boolean, saved?: Saved): Team
   };
 }
 
-function writeView(url: URL, view: TeamMembersViewState, scoped: boolean) {
+export function writeView(url: URL, view: TeamMembersViewState, scoped: boolean) {
   const params = url.searchParams;
   const keyword = listKeyword(view.keyword, scoped);
   const values = {

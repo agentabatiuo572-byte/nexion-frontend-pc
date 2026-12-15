@@ -954,11 +954,11 @@ function readTeamProfile(key: string, support: boolean, query: string, signal: A
 }
 
 /** 团队分析只取同范围二期身份。旧整档的范围判断不同，缺路由也不能回落。 */
-export async function fetchTeamIdentity(targetId: string, support: boolean, signal?: AbortSignal) {
+export async function fetchTeamIdentity(targetId: string, support: boolean, signal?: AbortSignal, expectedTeamVersion?: string) {
   const key = support ? parseSupportId(targetId, "customerId") : targetId;
   if (!support && !/^U\d+$/.test(key)) invalidTeamResponse();
   const timeout = AbortSignal.timeout(30_000);
-  const raw = await readTeamProfile(key, support, "", signal ? AbortSignal.any([signal, timeout]) : timeout);
+  const raw = await readTeamProfile(key, support, queryString({ expectedTeamVersion }), signal ? AbortSignal.any([signal, timeout]) : timeout);
   if (!isJsonRecord(raw) || !isJsonRecord(raw.profile)) invalidTeamResponse();
   const { id, userId, userNo, nickname, userLevel, vRank, status, registeredAt, sourceStatus } = raw.profile;
   if ((sourceStatus !== undefined && sourceStatus !== "READY") || typeof userNo !== "string" || !/^U\d+$/.test(userNo)

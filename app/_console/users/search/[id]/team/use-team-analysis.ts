@@ -2,6 +2,7 @@
 
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import type { TeamMembersViewState } from "@/app/components/invitation/invitees-drawer";
 import { useTeamMembers } from "@/app/components/invitation/use-team-members";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -10,7 +11,7 @@ import {
   type AnalysisTarget, type AnalysisTerminal, type TeamAnalysis,
 } from "@/lib/admin/team-analysis-client";
 import { teamFreshness, teamFreshUntil } from "@/lib/admin/team-display";
-import { fetchTeamMembersAtPage, teamReadFailure, type TeamMembersQuery } from "@/lib/admin/team-members-client";
+import { fetchTeamMembersAtPage, teamReadFailure, type TeamMembersPage, type TeamMembersQuery } from "@/lib/admin/team-members-client";
 import { invalidTeamResponse, teamVersionQuery, type TeamPublication } from "@/lib/admin/team-statistics";
 import { fetchTeamIdentity } from "@/lib/admin/user360-client";
 
@@ -22,11 +23,13 @@ type Failure = ReturnType<typeof teamReadFailure>;
 function useRead<T>(active: boolean, load: (signal: AbortSignal) => Promise<T>, classify: (failure: Failure) => ReturnType<typeof analysisFailure>) {
   const [current, setCurrent] = useState<Read<T>>({ state: "loading", data: null, error: null, readAt: null });
   const [attempt, setAttempt] = useState(0);
+  const request = useRef<AbortController | null>(null);
   const start = useEffectEvent(load);
   const failed = useEffectEvent(classify);
   useEffect(() => {
     if (!active) return;
     const controller = new AbortController();
+    request.current = controller;
     const { signal } = controller;
     setCurrent(old => ({ ...old, error: null, state: old.data ? "refreshing" : "loading" }));
     void start(signal).then(data => {
@@ -34,9 +37,10 @@ function useRead<T>(active: boolean, load: (signal: AbortSignal) => Promise<T>, 
     }, cause => {
       if (signal.aborted) return;
       const kind = failed(teamReadFailure(cause));
-      if (kind === "not-open" || kind === "changed") {
+      if (signal.aborted) return; // 整页已接管换版。
+      if (kind === "not-open") {
         setCurrent({ state: kind, data: null, error: null, readAt: null });
-      } else if (kind === "failed") {
+      } else if (kind === "failed" || kind === "changed") {
         const error = supportContractReadError(cause) ?? displayAdminReadError(cause);
         setCurrent(old => ({ ...old, state: old.data ? "stale" : "failed", error }));
       }
@@ -44,7 +48,12 @@ function useRead<T>(active: boolean, load: (signal: AbortSignal) => Promise<T>, 
     return () => controller.abort();
   }, [active, attempt]);
   const busy = current.state === "loading" || current.state === "refreshing";
-  return { ...current, busy, retry: () => { if (!busy) setAttempt(n => n + 1); } };
+  function restart() {
+    request.current?.abort();
+    setCurrent({ state: "loading", data: null, error: null, readAt: null });
+    setAttempt(n => n + 1);
+  }
+  return { ...current, busy, restart, retry: () => { if (!busy) setAttempt(n => n + 1); } };
 }
 
 // 只更新时效提示，既不换版也不发请求。
@@ -63,8 +72,8 @@ function useFreshness(team?: TeamPublication) {
   return team ? teamFreshness(team, now) : null;
 }
 
-/** 页面按权限代次、入口和目标重新挂载。分析和名单共用一次访问的统计版本，身份不依赖统计。 */
-export function useTeamAnalysis(target: AnalysisTarget) {
+/** 页面按权限代次、入口和目标重新挂载。新开只消费一次网址，局部重试不重新进入握手。 */
+export function useTeamAnalysis(target: AnalysisTarget, initialViewState: TeamMembersViewState) {
   const { scope, targetId, scoped } = target;
   const pathname = usePathname();
   const [terminal, setTerminal] = useState<AnalysisTerminal | null>(null);
@@ -72,26 +81,49 @@ export function useTeamAnalysis(target: AnalysisTarget) {
   const active = !terminal;
   const rootCode = useRef(scope === "c1" ? targetId : undefined);
   const publication = useRef<TeamPublication | undefined>(undefined);
+  const opening = useRef(true);
+  const recovering = useRef(false);
+  const [waitingForAnalysis, setWaitingForAnalysis] = useState(true);
+  const [changedFrom, setChangedFrom] = useState<string>();
+  const [updatedView, setUpdatedView] = useState<TeamMembersViewState>();
+
   function accept(userNo: string, team?: TeamPublication) {
     if (rootCode.current && rootCode.current !== userNo) invalidTeamResponse();
     const known = publication.current;
     if (known?.mode === "PUBLISHED" && team && (known.teamVersion !== team.teamVersion || known.teamAsOf !== team.teamAsOf)) invalidTeamResponse();
     rootCode.current = userNo;
+    // 同版后一次读取仍可能带回新的发布失败/延迟标志。
     if (team) publication.current = team;
   }
-  function reject(failure: Failure, analysisRoute = false) {
+
+  function reject(failure: Failure, analysisRoute = false): ReturnType<typeof analysisFailure> {
     const kind = analysisFailure(failure, scoped, analysisRoute);
+    if (kind === "changed") {
+      if (!recovering.current) {
+        recovering.current = true;
+        const previous = opening.current ? undefined : publication.current?.teamVersion ?? undefined;
+        publication.current = undefined;
+        setUpdatedView(undefined);
+        setChangedFrom(previous);
+        setWaitingForAnalysis(true);
+        // 同步取消其余两支，不能让同一轮的多个 409 分别重启。
+        identity.restart();
+        analysis.restart();
+        members.resetPublication(Boolean(previous));
+      }
+      return kind;
+    }
     // 旧资料和名单的 USER_NOT_FOUND 不能区分删除与不存在，等分析给出明确原因。
     if (!analysisRoute && kind === "notfound") setUserMissing(true);
-    else if (kind !== "failed" && kind !== "not-open" && kind !== "changed") setTerminal(kind);
+    else if (kind !== "failed" && kind !== "not-open") setTerminal(kind);
     return kind;
   }
   useEffect(() => {
     if (terminal === "denied") announcePermissionDenied(pathname);
   }, [terminal, pathname]);
 
-  const identity = useRead<Identity>(active && !userMissing, async signal => {
-    const profile = await fetchTeamIdentity(targetId, scope === "support", signal);
+  const identity = useRead<Identity>(active && !userMissing && !(waitingForAnalysis && changedFrom), async signal => {
+    const profile = await fetchTeamIdentity(targetId, scope === "support", signal, publication.current?.teamVersion ?? undefined);
     signal.throwIfAborted();
     if (profile.robot) {
       setTerminal(scoped ? "outscope" : "robot");
@@ -103,45 +135,75 @@ export function useTeamAnalysis(target: AnalysisTarget) {
   const analysis = useRead<TeamAnalysis>(active, async signal => {
     const data = await fetchTeamAnalysis(target, publication.current?.teamVersion ?? undefined, signal);
     signal.throwIfAborted();
+    const page = members.data;
+    const firstPublication = page?.team.mode === "NO_STATS" && data.team.mode === "PUBLISHED";
+    if (page && !firstPublication) checkAnalysisMembers(data, page, { ...members.view, pageNum: members.page });
     accept(data.root.userNo, data.team);
+    if (firstPublication) members.resetPublication(false);
     return data;
   }, failure => reject(failure, true));
   useEffect(() => {
+    if (!analysis.busy) setWaitingForAnalysis(false);
     if (userMissing && !analysis.busy && active) setTerminal("notfound");
   }, [userMissing, analysis.busy, active]);
 
-  async function readAnalysisPage(query: TeamMembersQuery) {
-    const page = await fetchTeamMembersAtPage(scope, targetId, { ...query, ...teamVersionQuery(publication.current) });
+  async function readAnalysisPage(query: TeamMembersQuery): Promise<TeamMembersPage> {
+    const page = await fetchTeamMembersAtPage(scope, targetId, { ...query, ...teamVersionQuery(publication.current) }, accept);
     query.signal?.throwIfAborted();
-    if (analysis.data) checkAnalysisMembers(analysis.data, page, query);
+    // 无首版时两次不带版本的读取之间可能刚好发布。用名单取得的首版重读上方，绝不与旧的 NO_STATS 对平。
+    const firstPublication = analysis.data?.rootStatus === "NO_STATS" && page.team.mode === "PUBLISHED";
+    if (analysis.data && !firstPublication) checkAnalysisMembers(analysis.data, page, query);
     accept(page.userNo, page.team);
+    if (firstPublication) analysis.restart();
     return page;
   }
   const members = useTeamMembers({
     open: active && !userMissing, scope, scopedReader: scoped, tableKey: "analysis-team-members-v1", initialRelation: "ALL",
     subject: { targetId, userNo: scope === "c1" ? targetId : "", name: "" },
-    // 首读优先带分析返回的版本；分析缺路由或读取失败也要独立进入二期名单。
-    paused: analysis.state === "loading" && !publication.current,
-    readAnalysisPage, onTeamReadFailure: failure => reject(failure),
+    initialViewState, analysisDepth: analysis.data?.rootStatus === "READY" ? analysis.data.summary.maxDepth : undefined,
+    paused: waitingForAnalysis, readAnalysisPage, onTeamReadFailure: failure => reject(failure),
   });
-  const team = analysis.data?.team ?? members.data?.team ?? publication.current;
+  const team = publication.current;
   const fresh = useFreshness(team);
   const busy = identity.busy || analysis.busy || members.isLoading;
+  useEffect(() => {
+    if (busy) return;
+    opening.current = false;
+    recovering.current = false;
+    if (!changedFrom) return;
+    setChangedFrom(undefined);
+    if (team?.teamVersion && team.teamVersion !== changedFrom && identity.state === "ready"
+        && (analysis.state === "ready" || analysis.state === "not-open") && !members.error
+        && members.page === 1 && members.data?.team.teamVersion === team.teamVersion) {
+      setUpdatedView(members.view);
+    }
+  }, [busy, changedFrom, team, identity.state, analysis.state, members.error, members.data, members.page, members.view]);
+
   const refresh = () => {
     if (busy) return;
+    setUpdatedView(undefined);
     identity.retry();
-    analysis.retry();
-    members.refreshMembers();
+    if (team?.mode === "PUBLISHED") {
+      analysis.retry();
+      members.refreshMembers();
+    } else {
+      // 首份发布没有 409。与首开相同，先取分析版本，失败时让名单自行取版。
+      setWaitingForAnalysis(true);
+      analysis.restart();
+      members.resetPublication(false);
+    }
   };
   if (terminal) return { state: terminal } as const;
   if (userMissing) return { state: "resolving" } as const;
   const memberState: ReadState = members.error ? members.data ? "stale" : "failed"
     : members.isRefreshing ? "refreshing" : members.isLoading ? "loading" : "ready";
+  const updated = updatedView === members.view && !busy && memberState === "ready";
   return {
     state: "active", scope, targetId, scoped, userNo: identity.data?.userNo ?? analysis.data?.root.userNo ?? members.data?.userNo
       ?? (scope === "c1" ? targetId : null),
-    identity, analysis, team, fresh, busy, refresh,
-    members: { ...members, state: memberState, retry: members.refreshMembers,
+    identity, analysis: { ...analysis, retry: analysis.data?.rootStatus === "NO_STATS" && !analysis.error ? refresh : analysis.retry },
+    team, fresh, busy, refresh, updated,
+    members: { ...members, state: memberState, retry: members.data?.team.mode === "NO_STATS" && !members.error ? refresh : members.refreshMembers,
       readAt: members.data?.readAt ? Date.parse(members.data.readAt) : null },
   } as const;
 }

@@ -1,15 +1,19 @@
 "use client";
 
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, usePathname, useSearchParams } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import type { AnalysisScope, AnalysisTarget } from "@/lib/admin/team-analysis-client";
 import { teamStatsView } from "@/lib/admin/team-display";
 import type { TeamMember } from "@/lib/admin/team-members-client";
+import { fmtNum } from "@/lib/format";
+import { useReach } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { TeamAnalysisView } from "./team-analysis-view";
-import { useTeamAnalysis } from "./use-team-analysis";
+import { analysisAddress, readAnalysisVisit } from "./analysis-visit";
+import { formatAsOfShort, TeamAnalysisView } from "./team-analysis-view";
+import { useTeamAnalysis, type TeamAnalysisModel } from "./use-team-analysis";
 
 export default function TeamAnalysisPage({ scope }: { scope: AnalysisScope }) {
   const { id } = useParams<{ id: string }>();
@@ -19,22 +23,54 @@ export default function TeamAnalysisPage({ scope }: { scope: AnalysisScope }) {
   return <AnalysisReader key={`${adminShellSessionKey(session, epoch)}:${scope}:${id}`} scope={scope} targetId={id} scoped={scoped} />;
 }
 
-/** 占位路由拼装：最终显示条件、回退链与来源参数由下一项接线替换。 */
-function placeholderMemberTeamHref(scope: AnalysisScope, row: TeamMember): string | null {
+function memberTeamPath(scope: AnalysisScope, row: TeamMember): string | null {
   if (!row.navigable) return null;
-  if (row.teamStatus === "PENDING" || row.teamStatus === "UNAVAILABLE") return null;
   const total = teamStatsView(row.teamStats).total.count.value;
   if (total === null || total <= 0) return null;
   if (scope === "support") {
-    return row.customerId != null && String(row.customerId).trim()
-      ? `/service/customers/${encodeURIComponent(String(row.customerId))}/team`
-      : null;
+    const id = String(row.customerId ?? "");
+    return /^[1-9]\d*$/.test(id) && Number.isSafeInteger(Number(id)) ? `/service/customers/${id}/team` : null;
   }
-  return row.userNo ? `/users/search/${encodeURIComponent(row.userNo)}/team` : null;
+  return /^U\d+$/.test(row.userNo) ? `/users/search/${row.userNo}/team` : null;
+}
+
+type ActiveModel = Extract<TeamAnalysisModel, { state: "active" }>;
+
+// 加载时分页器沿用上次范围，去重也必须比较那一次的条件和版本，而非正在请求的条件。
+function rangeLabel({ analysis, members }: ActiveModel, expanded: boolean) {
+  const { pagingView: view, pagingResult: result } = members;
+  if (!result || result.total === null) return null;
+  if (result.status === "PARTIAL") return members.pagerRangeLabel;
+  const data = analysis.data;
+  if (data?.rootStatus === "READY" && data.team.teamVersion === result.team.teamVersion
+      && view.paymentStatus === "ALL" && !view.keyword && !view.vRank) {
+    const layer = view.relation === "DIRECT" ? 1 : view.layer;
+    if (layer && (layer <= 7 || data.layers.length === 8 || expanded)) {
+      if (data.layers[layer - 1]?.count === result.total) return null;
+    } else if (!layer && view.relation === "ALL" && data.summary.total.count === result.total) return null;
+  }
+  return `共 ${fmtNum(result.total)} 人`;
 }
 
 function AnalysisReader(target: AnalysisTarget) {
-  const model = useTeamAnalysis(target);
+  const pathname = usePathname();
+  const params = useSearchParams();
+  const reach = useReach();
+  const [visit] = useState(() => readAnalysisVisit(params.toString()));
+  const [lostKeyword, setLostKeyword] = useState(visit.lostPhone || visit.lostPrivate);
+  const [expandedVersion, setExpandedVersion] = useState<string | null>(null);
+  const membersTitleRef = useRef<HTMLHeadingElement>(null);
+  const model = useTeamAnalysis(target, visit.view);
+  const active = model.state === "active" ? model : null;
+  const view = active?.members.view;
+  const version = active?.team?.teamVersion;
+  const returnTo = params.get("returnTo");
+  useEffect(() => {
+    if (!view || window.location.pathname !== pathname) return;
+    if (view.keyword) setLostKeyword(false);
+    const address = analysisAddress(pathname, view, returnTo);
+    if (address !== pathname + window.location.search) window.history.replaceState(null, "", address);
+  }, [view, pathname, returnTo]);
 
   // 占位回退出口与返回链：实际来源判断与权限可达检查由下一项接线替换。
   const fallbackHref = target.scope === "support" ? "/service/workbench" : "/users/search";
@@ -52,21 +88,16 @@ function AnalysisReader(target: AnalysisTarget) {
     </Link>
   ) : undefined;
 
-  // 仅映射当前成员表已选层号用于高亮预览；点层/点汇总联动逻辑由下一项接线替换。
-  const selectedLayer = model.state === "active"
-    ? model.members.relation === "DIRECT"
-      ? (model.members.paymentStatus === "ALL" && !model.members.vRank && !model.members.view.keyword ? 1 : null)
-      : (model.members.layer !== undefined && model.members.paymentStatus === "ALL" && !model.members.vRank && !model.members.view.keyword
-        ? model.members.layer
-        : null)
-    : null;
-
-  const handleShowAll = () => {
-    // 占位回调：汇总「团队人数」点选切全部成员由下一项接线实现。
+  const selectedLayer = view && view.paymentStatus === "ALL" && !view.vRank && !view.keyword
+    ? view.relation === "DIRECT" ? 1 : view.layer : null;
+  const picked = active?.members.pickedLayer;
+  const showScope = (layer?: number) => {
+    active?.members.showScope(layer);
+    membersTitleRef.current?.scrollIntoView({ block: "start" });
+    membersTitleRef.current?.focus({ preventScroll: true });
   };
-  const handlePickLayer = (_layer: number) => {
-    // 占位回调：逐层分布点层联动成员表由下一项接线实现。
-  };
+  const updatedNotice = active?.updated && active.fresh?.state === "ready" && active.team?.mode === "PUBLISHED"
+    ? { asOfText: formatAsOfShort(active.team.teamAsOf), membersOnly: active.analysis.state === "not-open" } : null;
 
   return (
     <TeamAnalysisView
@@ -75,10 +106,19 @@ function AnalysisReader(target: AnalysisTarget) {
       back={back}
       terminalAction={terminalAction}
       notFoundCode={target.scoped ? undefined : target.targetId}
+      updatedNotice={updatedNotice}
+      lostPhoneNotice={lostKeyword}
+      membersTitleRef={membersTitleRef}
       selectedLayer={selectedLayer}
-      onShowAll={handleShowAll}
-      onPickLayer={handlePickLayer}
-      memberTeamHref={(row) => placeholderMemberTeamHref(target.scope, row)}
+      layerOriginNote={picked && `来自逐层分布 · 第 ${picked} 层`}
+      onShowAll={() => showScope()}
+      onPickLayer={showScope}
+      onDeepExpandedChange={expanded => setExpandedVersion(expanded && version ? version : null)}
+      pagerRangeLabelOverride={active && rangeLabel(active, Boolean(version && expandedVersion === version))}
+      memberTeamHref={row => {
+        const path = memberTeamPath(target.scope, row);
+        return path && reach(path) ? path : null;
+      }}
     />
   );
 }

@@ -80,7 +80,7 @@ export interface TeamAnalysisViewProps {
   scope: AnalysisScope;
 }
 
-function formatAsOfShort(asOf: string): string {
+export function formatAsOfShort(asOf: string): string {
   const stamp = asOf.slice(0, 16);
   const today = businessStamp(Date.now()).slice(0, 10);
   return stamp.slice(0, 10) === today ? stamp.slice(11) : stamp;
@@ -331,7 +331,8 @@ function ActiveTeamAnalysisView({
   // 分析区状态判定
   const analysisReady = analysis.data?.rootStatus === "READY" ? analysis.data : null;
   const membersAlsoFailed = members.state === "failed";
-  const showSameStatsHint = Boolean(analysisReady) && members.data?.status !== "UNAVAILABLE";
+  const showSameStatsHint = Boolean(analysisReady && members.data && members.data.status !== "UNAVAILABLE"
+    && analysisReady.team.teamVersion === members.data.team.teamVersion);
 
   // 成员表 UNAVAILABLE 映射（NO_STATS / PENDING / RELATION_ERROR）
   const memberUnavailableState = (() => {
@@ -384,7 +385,7 @@ function ActiveTeamAnalysisView({
     updatedNotice
     || analysis.state === "changed"
     || hasStale
-    || (!isNoStats && !isInitialLoading && !hasStale && (fresh?.state === "delayed" || fresh?.state === "failed"))
+    || (!isNoStats && !isInitialLoading && (fresh?.state === "delayed" || fresh?.state === "failed"))
     || analysis.data?.root.sandbox,
   );
 
@@ -474,7 +475,7 @@ function ActiveTeamAnalysisView({
             </Notice>
           )}
 
-          {!isNoStats && !isInitialLoading && !hasStale && fresh?.state === "delayed" && (
+          {!isNoStats && !isInitialLoading && fresh?.state === "delayed" && (
             <Notice
               tone="warn"
               action={(
@@ -492,7 +493,7 @@ function ActiveTeamAnalysisView({
             </Notice>
           )}
 
-          {!isNoStats && !isInitialLoading && !hasStale && fresh?.state === "failed" && (
+          {!isNoStats && !isInitialLoading && fresh?.state === "failed" && (
             <Notice tone="warn">
               <b>{fresh.text}。</b>最近一次统计没有发布成功，系统会自动再算；不用操作。
             </Notice>
@@ -650,7 +651,7 @@ function ActiveTeamAnalysisView({
           analysisMode
           analysisAvailable={showSameStatsHint}
           scope={scope}
-          updating={isRefreshing}
+          updating={members.isRefreshing}
           members={effectiveMembers}
           titleRef={membersTitleRef}
           memberLink={memberProfileHref}

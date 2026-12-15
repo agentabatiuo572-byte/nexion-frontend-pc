@@ -184,10 +184,15 @@ export async function fetchTeamMembers(scope: Scope, targetId: string, query: Te
 }
 
 /** 分析页独立读取二期名单。深页没有版本时先取同条件首页，只交付目标页或不可用状态。 */
-export async function fetchTeamMembersAtPage(scope: Scope, targetId: string, query: TeamMembersQuery) {
+export async function fetchTeamMembersAtPage(scope: Scope, targetId: string, query: TeamMembersQuery,
+  onVersion?: (userNo: string, team: TeamPublication) => void) {
   const first = !query.expectedTeamVersion && query.pageNum > 1
     ? await fetchTeamMembers(scope, targetId, { ...query, pageNum: 1 }) : null;
   if (first?.status === "UNAVAILABLE") return first;
+  if (first) {
+    query.signal?.throwIfAborted();
+    onVersion?.(first.userNo, first.team);
+  }
   const page = await fetchTeamMembers(scope, targetId, first ? { ...query, ...teamVersionQuery(first.team) } : query);
   if (first && (first.userNo !== page.userNo || first.team.teamAsOf !== page.team.teamAsOf)) invalid();
   return page;
