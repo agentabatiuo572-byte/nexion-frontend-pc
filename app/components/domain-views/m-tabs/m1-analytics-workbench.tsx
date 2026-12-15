@@ -688,6 +688,7 @@ function CustomerStatisticsTable({
   openInvitees,
   onRetry,
   onCancel,
+  waitingForGroup,
 }: {
   data: Extract<SupportAnalyticsResponse, { records: SupportAnalyticsCustomer[] }> | null;
   loading: boolean;
@@ -709,6 +710,7 @@ function CustomerStatisticsTable({
   openInvitees?: (target: M1Invitees, trigger?: HTMLButtonElement) => void;
   onRetry: () => void;
   onCancel: () => void;
+  waitingForGroup: boolean;
 }) {
   const isCurrentAsset = query.basis === "CURRENT_ASSET";
   const isTeamNoStats = team?.mode === "NO_STATS";
@@ -762,12 +764,11 @@ function CustomerStatisticsTable({
       label="客户统计"
       aria-busy={loading}
       className="m1-analytics-table m1-customer-table"
-      data-team-v2={!isTeamLegacy ? "" : undefined}
+      data-team-v2=""
       data-extra-cols={extraCount > 0 ? String(extraCount) : undefined}
       data-inviter={showInviter ? "" : undefined}
       data-invites={showInviteCounts ? "" : undefined}
     >
-      {isTeamLegacy && <colgroup><col className="m1-cust-col-customer" />{showInviter && <col className="m1-cust-col-inviter" />}{showInviteCounts && <col className="m1-cust-col-invites" />}<col className="m1-cust-col-first" /><col className="m1-cust-col-perf" /><col className="m1-cust-col-status" /><col className="m1-cust-col-op" /></colgroup>}
       <thead>
         <Tr>
           <Th sticky="start" className="m1-cust-c-customer">{personal ? "客户" : "客户 / 专属客服"}</Th>
@@ -900,6 +901,10 @@ function CustomerStatisticsTable({
               <span>已取消加载，筛选条件不变。</span>
               <Button type="button" size="sm" onClick={onRetry}>重试</Button>
             </div>
+          </TableMessage>
+        ) : waitingForGroup ? (
+          <TableMessage columns={visibleColumnCount} role="status">
+            <BlockState state="empty" title="原组已不在当前负责范围，请在上方「负责组」重新选择。" />
           </TableMessage>
         ) : records.length === 0 ? (
           <TableMessage columns={visibleColumnCount} role="status">
@@ -1447,8 +1452,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
   }, [queryState, todoActive]);
+  // 复核时原组也失效：两句并成一条，保留重新选组的说明。
+  const setMissingNotice = useCallback((text: string) => setRestoreNotice(prev => prev && prev !== text ? text + prev : text), []);
   const rememberMissingCustomer = useMissingCustomerNotice("analytics", showStatistics && isCustomerStatistics,
-    "客户不在你的范围，名单已关闭。", setRestoreNotice, setRestoreNoticeFocusTick);
+    "客户不在你的范围，名单已关闭。", setMissingNotice, setRestoreNoticeFocusTick);
   function onTeamFailure(failure: TeamFailure) {
     if (failure.kind === "out-of-scope") {
       teamList.reset();
@@ -2202,6 +2209,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           openInvitees={canOpenInvitees ? (target, trigger) => { inviteesTrigger.current = trigger ?? null; setProfileId(null); setInviteesView(target); } : undefined}
           onRetry={reloadFirstPage}
           onCancel={cancelLoading}
+          waitingForGroup={waitingForGroup}
         />
       </> : <>
       {loading && <div className="sa-state" role="status">正在加载…<Button type="button" size="sm" onClick={cancelLoading}>取消</Button></div>}
