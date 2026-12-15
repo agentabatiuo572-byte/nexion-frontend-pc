@@ -1,6 +1,7 @@
 /* 客户身份（customer-cell.tsx）：用户格两行沿用表格的 rd-cell（ST-04、ST-76），这里只管整格链接、聚焦和提示。 */
 .cust-cell { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .cust-cell-face { display: block; min-width: 0; color: inherit; text-decoration: none; border-radius: var(--rd-radius-tag); }
+.cust-cell-btn { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
 .cust-cell-face:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
 /* 能进详情：昵称带下划线认出能点（VS-06），第二行用户编码跟着变亮。 */
 /* 没有昵称时「—」不画下划线，改由第二行带下划线认出能点。 */

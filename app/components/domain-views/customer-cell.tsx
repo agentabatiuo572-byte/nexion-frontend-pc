@@ -30,8 +30,8 @@ export function useCustomerIdentity(row: CustomerRow) {
   return { ...customerIdentityDisplay(row, access), nick: nickOf(row) };
 }
 
-/** 列表用户格。lead 放在两行左边（D1 的头像）。 */
-export function CustomerCell({ row, href, lead }: { row: CustomerRow; href?: string; lead?: ReactNode }) {
+/** 列表用户格。lead 放在两行左边（D1 的头像）。onActivate 用于抽屉内通过回调打开客户资料；onNavigate 用于链接点击时收起外层抽屉。 */
+export function CustomerCell({ row, href, lead, onActivate, onNavigate }: { row: CustomerRow; href?: string; lead?: ReactNode; onActivate?: () => void; onNavigate?: () => void }) {
   const id = useCustomerIdentity(row);
   const phone = id.kind === "full" || id.kind === "masked" ? id.value : undefined;
   // 旧后端没给手机号字段时不说「没有手机号」，只是不出提示。
@@ -43,9 +43,11 @@ export function CustomerCell({ row, href, lead }: { row: CustomerRow; href?: str
       {phone && <span className="rd-sr-only">，手机号 {phone}</span>}
     </span>
   );
-  const face = href
-    ? <Link className="cust-cell-face" data-link="" href={href} prefetch={false}>{text}</Link>
-    : <span className="cust-cell-face" tabIndex={phoneText ? 0 : undefined}>{text}</span>;
+  const face = onActivate
+    ? <button type="button" className="cust-cell-face cust-cell-btn" data-link="" onClick={onActivate}>{text}</button>
+    : href
+      ? <Link className="cust-cell-face" data-link="" href={href} prefetch={false} onClick={onNavigate}>{text}</Link>
+      : <span className="cust-cell-face" tabIndex={phoneText ? 0 : undefined}>{text}</span>;
   const tipped = phoneText
     ? <IconTip label={<span className="cust-tip">{id.nick && <span className="cust-tip-nick">{id.nick}</span>}<span>{phoneText}</span></span>}>{face}</IconTip>
     : face;

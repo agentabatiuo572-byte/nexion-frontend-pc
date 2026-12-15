@@ -1,0 +1,161 @@
+/* 团队裂变统计（二期）共用样式：严格使用 --rd-* 令牌，双主题对称，外卡描边、内舱 border: 0。 */
+
+/* 表标题行提示下划线 */
+.tm-hint-u { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rd-ink-3); color: var(--rd-ink-2); }
+
+/* 排序控件（表标题行右侧 / 抽屉页签行右侧） */
+.tm-sort-ctl { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-axis); color: var(--rd-ink-3); white-space: nowrap; }
+.tm-sort-label { color: var(--rd-ink-3); font-size: var(--rd-text-axis); }
+.tm-sort-ctl > .rd-select { height: 28px; min-width: 112px; padding: 0 8px 0 10px; border-radius: var(--rd-radius-control); background: var(--rd-cta-bg); box-shadow: inset 0 0 0 1px var(--rd-cta-border); color: var(--rd-cta-fg); font-size: var(--rd-text-aux); }
+.tm-sort-dir { color: var(--rd-ink-2); font-weight: var(--rd-weight-medium); }
+
+/* 两行表头 + 当前排序列示意标 */
+.tm-th { display: inline-flex; flex-direction: column; align-items: flex-start; gap: 1px; line-height: 1.3; }
+.tm-th[data-align="right"] { align-items: flex-end; }
+.tm-th-main { display: inline-flex; align-items: center; gap: 5px; color: var(--rd-ink-2); font-weight: var(--rd-weight-semibold); }
+.tm-th-sub { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-regular); color: var(--rd-ink-3); }
+.tm-th-sub[data-tone="warn"] { color: var(--rd-warn); }
+.tm-sort-mark { display: inline-flex; align-items: center; gap: 2px; height: 18px; padding: 0 6px 0 4px; border-radius: var(--rd-radius-tag); background: var(--rd-surface-subtle); color: var(--rd-ink); font-size: var(--rd-text-axis); font-weight: var(--rd-weight-semibold); }
+
+/* 团队格与数字 */
+.tm-cell-wrap { display: inline-flex; flex-direction: column; max-width: 100%; }
+.tm-team { display: inline-flex; flex-direction: column; gap: 3px; line-height: 1.35; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tm-team-r { align-items: flex-end; }
+.tm-two { display: inline-flex; flex-direction: column; gap: 2px; min-width: 0; }
+.tm-two-r { display: inline-flex; flex-direction: column; align-items: flex-end; gap: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tm-line { display: inline-flex; align-items: baseline; gap: 4px; white-space: nowrap; }
+.tm-line-r { justify-content: flex-end; }
+.tm-k { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); font-weight: var(--rd-weight-regular); }
+.tm-sep { color: var(--rd-ink-3); margin: 0 1px; }
+.tm-val { color: var(--rd-ink); font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; }
+.tm-lead { font-weight: 700; }
+.tm-zero { color: var(--rd-ink-zero); font-weight: var(--rd-weight-regular); font-variant-numeric: tabular-nums; }
+.tm-plain-dash { color: var(--rd-ink-3); font-weight: var(--rd-weight-regular); }
+.tm-plain-warn { color: var(--rd-warn); font-weight: var(--rd-weight-medium); }
+.tm-amt { font-variant-numeric: tabular-nums; color: var(--rd-ink); font-weight: var(--rd-weight-medium); }
+.tm-amt-lead { font-weight: 700; }
+.tm-sub-text { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tm-mono { font-family: var(--rd-font-mono); font-size: var(--rd-text-axis); }
+
+/* 可点人数按钮（N、M、T）：安静实线下划线，不靠颜色区分 */
+.tm-num-btn { padding: 0; border: 0; background: none; font: inherit; font-weight: var(--rd-weight-semibold); font-variant-numeric: tabular-nums; color: var(--rd-ink); text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--rd-ink-3); text-underline-offset: 3px; cursor: pointer; }
+.tm-num-btn.tm-lead { font-weight: 700; }
+@media (hover: hover) and (pointer: fine) {
+  .tm-num-btn:hover { color: var(--rd-ink); text-decoration-color: var(--rd-ink); text-decoration-thickness: 1.5px; }
+}
+.tm-num-btn:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; border-radius: 2px; }
+
+/* 虚线下划线解释入口（「—」/ 无 / 未知） */
+.tm-dash-wrap { display: inline-flex; align-items: baseline; }
+.tm-dash-wrap > .rd-explain[data-term] { border-bottom: 0; }
+.tm-dash { color: var(--rd-ink-2); text-decoration: underline dashed; text-decoration-color: var(--rd-border-strong); text-underline-offset: 4px; cursor: help; }
+.tm-dash[data-tone="muted"] { color: var(--rd-ink-3); }
+.tm-dash[data-tone="warn"] { color: var(--rd-warn); text-decoration-color: var(--rd-warn); }
+
+/* 待统计 */
+.tm-pend { display: inline-flex; align-items: center; gap: 5px; color: var(--rd-ink-2); font-size: var(--rd-text-aux); white-space: nowrap; }
+.tm-pend[data-align="right"] { justify-content: flex-end; }
+.tm-pend > svg { flex: none; color: var(--rd-ink-3); }
+
+/* 本人付费状态 */
+.tm-paytag { display: inline-flex; align-items: center; gap: 4px; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-semibold); white-space: nowrap; }
+.tm-paytag.is-paid { color: var(--rd-emerald); }
+.tm-paytag.is-unpaid { color: var(--rd-ink-2); font-weight: var(--rd-weight-regular); }
+.tm-paytag.is-unknown { color: var(--rd-warn); }
+
+/* 抽屉邀请人按钮（客服回调打开资料） */
+.tm-inviter-btn { padding: 0; border: 0; background: none; font: inherit; text-align: left; cursor: pointer; }
+
+/* C1 列表面板内团队提示条（延迟 / 更新失败 / 暂不可用 / 已更新） */
+.c1-team-notice { margin: 0 var(--rd-panel-pad-x) 10px; }
+.c1-team-notice > .rd-notice { padding: 10px 14px; align-items: center; }
+.c1-team-notice > .rd-notice > .rd-notice-icon { margin-top: 0; }
+.c1-team-notice b { font-weight: var(--rd-weight-semibold); color: inherit; }
+
+/* ── 邀请名单抽屉（二期） ── */
+.tm-drawer-body { display: flex; flex-direction: column; gap: var(--rd-space-3); min-width: 0; }
+.tm-drawer-body > .rd-notice { align-items: center; }
+.tm-drawer-body .rd-notice b { font-weight: var(--rd-weight-semibold); color: inherit; }
+
+/* 根汇总条：第 2 层浅色色阶舱（border: 0，内部竖线分隔，与原型 .sum 一致） */
+.tm-sum { display: flex; align-items: stretch; flex-wrap: wrap; gap: 8px 0; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); padding: 12px 4px; }
+.tm-sum-it { display: flex; flex-direction: column; gap: 2px; padding: 0 18px; border-right: 1px solid var(--rd-border); }
+.tm-sum-it[data-last] { border-right: 0; }
+.tm-sum-k { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); }
+.tm-sum-v { display: inline-flex; align-items: baseline; font-size: var(--rd-text-kpi); line-height: 1.25; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; color: var(--rd-ink); white-space: nowrap; }
+.tm-sum-v small { font-size: var(--rd-text-axis); font-weight: var(--rd-weight-medium); color: var(--rd-ink-2); margin-left: 3px; }
+.tm-sum-v .tm-sum-pre { margin: 0 3px 0 0; }
+.tm-sum-v .tm-dash { font-size: var(--rd-text-kpi); font-weight: 700; }
+.tm-sum-sk { display: block; height: 18px; width: 64px; margin-top: 4px; border-radius: 5px; background: var(--rd-surface-hover); animation: rd-pulse 1.4s ease-in-out infinite; }
+.tm-sum-sk.is-wide { width: 132px; }
+.tm-sum-asof { margin-left: auto; display: flex; flex-direction: column; align-items: flex-end; justify-content: center; gap: 2px; padding: 0 16px; text-align: right; }
+.tm-sum-a1 { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-aux); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); white-space: nowrap; }
+.tm-sum-a1[data-tone="warn"] { color: var(--rd-warn); }
+.tm-sum-a2 { font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
+.tm-sum-readat { color: var(--rd-ink-2); font-variant-numeric: tabular-nums; }
+
+/* 抽屉页签 + 排序/选列行 */
+.tm-row-a { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; }
+.tm-row-a-right { margin-left: auto; display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* 抽屉筛选条：第 2 层浅色色阶舱（border: 0） */
+.tm-fbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px; border-radius: var(--rd-r-tile); background: var(--rd-surface-subtle); }
+.tm-flab { font-size: var(--rd-text-axis); color: var(--rd-ink-3); padding: 0 2px 0 6px; white-space: nowrap; }
+.tm-search-wrap { position: relative; flex: 0 1 240px; min-width: 180px; }
+.tm-search-ico { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--rd-ink-3); pointer-events: none; }
+.tm-search-input { width: 100%; height: var(--rd-control-h); padding: 0 10px 0 32px; border: 0; border-radius: var(--rd-radius-control); background: var(--rd-surface); box-shadow: inset 0 0 0 1px var(--rd-border-strong); color: var(--rd-ink); font: inherit; font-size: var(--rd-text-aux); }
+.tm-search-input::placeholder { color: var(--rd-ink-3); opacity: 1; }
+.tm-search-input:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
+.tm-filter-cnt { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--rd-r-pill); background: var(--rd-ink); color: var(--rd-surface); font-size: var(--rd-text-axis); font-weight: 700; font-variant-numeric: tabular-nums; }
+.tm-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -4px; font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
+
+/* 抽屉「更多筛选」弹层 */
+.tm-filter-pop { width: 320px; max-width: calc(100vw - 24px); padding: 14px 16px; }
+.tm-filter-pop h3 { margin: 0 0 2px; font-size: var(--rd-text-body); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.tm-filter-pop-sub { margin: 0 0 10px; font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
+.tm-filter-pop-field { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; }
+.tm-filter-pop-field label { font-size: var(--rd-text-axis); font-weight: var(--rd-weight-semibold); color: var(--rd-ink-2); }
+.tm-filter-pop-field > .rd-select { width: 100%; }
+.tm-filter-pop-hint { margin: 0; font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
+.tm-filter-pop-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--rd-line); }
+.tm-filter-pop-foot > .rd-btn[data-variant="ghost"] { padding-inline: 0; }
+.tm-filter-pop-actions { display: inline-flex; align-items: center; gap: 8px; }
+
+/* 客服裁剪提示行 */
+.tm-scope-hint { display: flex; align-items: flex-start; gap: 6px; margin: -4px 2px 0; font-size: var(--rd-text-axis); line-height: var(--rd-lh-aux); color: var(--rd-ink-2); }
+.tm-scope-hint > svg { flex: none; margin-top: 2px; color: var(--rd-ink-3); }
+
+/* 抽屉中心状态卡（无权 / 越界 / 空 / 失败） */
+.tm-state-box { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 56px 20px; text-align: center; color: var(--rd-ink-2); }
+.tm-state-title { display: inline-flex; align-items: center; gap: 6px; font-size: var(--rd-text-section); font-weight: var(--rd-weight-semibold); color: var(--rd-ink); }
+.tm-state-detail { max-width: 520px; margin: 0; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-2); }
+.tm-state-actions { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; }
+
+/* 抽屉表格里的用户列（CustomerCell）与邀请人链接：可点成员名带安静下划线，和客服裁剪提示「带下划线的成员可点开资料」一致 */
+.rd-table.inv-list-table .inv-td-user .cust-cell-text { max-width: 156px; }
+.rd-table.inv-list-table .inv-td-user .cust-cell-nick { font-weight: var(--rd-weight-semibold); }
+.rd-table.inv-list-table .inv-td-user .cust-cell-face[data-link] .cust-cell-nick,
+.rd-table.inv-list-table .c1-inviter-link .c1-inviter-main { text-decoration: underline; text-decoration-thickness: 1px; text-decoration-color: var(--rd-ink-3); text-underline-offset: 3px; }
+@media (hover: hover) and (pointer: fine) {
+  .rd-table.inv-list-table .inv-td-user .cust-cell-face[data-link]:hover .cust-cell-nick,
+  .rd-table.inv-list-table .c1-inviter-link:hover .c1-inviter-main { text-decoration-color: var(--rd-ink); text-decoration-thickness: 1.5px; }
+}
+.rd-table.inv-list-table td.tm-col-num { text-align: right; }
+
+/* 两行表头与其他表头底对齐，和原型一致 */
+.rd-table.c1-list thead tr:last-child th,
+.rd-table.inv-list-table thead tr:last-child th { vertical-align: bottom; }
+
+/* C1 列表宽表在 1024 等窄视口横滚时，表身失败卡与空状态留在可视宽度内，不把「重试」推到滚动条外（V4）。 */
+.c1-list-panel > .rd-table-scroll { container-type: inline-size; }
+.c1-list-panel .rd-table-message {
+  position: sticky;
+  left: var(--rd-panel-pad-x);
+  width: calc(100cqi - var(--rd-panel-pad-x) * 2);
+  box-sizing: border-box;
+}
+
+/* 抽屉内表格在窄屏/多列时自然横滚 */
+@media (max-width: 960px) {
+  .tm-sum-asof { margin-left: 0; align-items: flex-start; text-align: left; }
+}
