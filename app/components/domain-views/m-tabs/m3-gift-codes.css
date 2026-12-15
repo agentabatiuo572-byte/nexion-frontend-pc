@@ -1,0 +1,696 @@
+/* M3 客户资料 · 礼品码块布局与容器查询样式。
+ * 全部复用 app/components/rd/tokens.css 的 --rd-* 变量，不定义页面私有变量，不写裸色值或裸字号。
+ * 第 2 层内舱（试用设备舱、失败记录列表、锁定条、旧数据提示、复制回退块）全部 border: 0，仅靠底色阶与左侧状态色条分层。
+ */
+
+.m3-gc-root {
+  container-type: inline-size;
+  container-name: m3-gc;
+  min-width: 0;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 放在 M3 客户资料相邻 Fold 之间时保持与相邻 Fold 一致的分隔线与间距 */
+.m3-profile-body > .rd-fold + .m3-gc-root,
+.m3-profile-body > .m3-gc-root + .rd-fold {
+  margin-top: 0;
+}
+
+/* 摘要可能同时露出锁定与读取失败：允许按段换行、右对齐，避免 276px 窄栏溢出 */
+.m3-gc-root .rd-fold > summary {
+  min-width: 0;
+}
+
+.m3-gc-root .rd-fold-title {
+  white-space: nowrap;
+}
+
+.m3-gc-root .rd-fold-summary {
+  display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: center;
+  column-gap: var(--rd-space-1);
+  row-gap: 0;
+  min-width: 0;
+  white-space: normal;
+  text-align: right;
+  line-height: var(--rd-lh-aux);
+}
+
+.m3-gc-sum-part {
+  white-space: nowrap;
+}
+
+.m3-gc-sum-sep {
+  color: var(--rd-ink-3);
+}
+
+/* 窄栏默认（< 440px，如 M3 侧栏 276px）：内容贴齐左缘，最大化水平空间 */
+.m3-gc-root .rd-fold[data-inset] > .rd-fold-body {
+  padding-left: 0;
+  padding-right: 0;
+  padding-bottom: var(--rd-space-4);
+}
+
+.m3-gc-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-4);
+  min-width: 0;
+}
+
+/* 块首锁定条（位于兑换记录之上；浅琥珀舱 + 左侧 4px 状态色条，border: 0） */
+.m3-gc-lock {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--rd-space-2);
+  padding: var(--rd-space-3) var(--rd-space-3) var(--rd-space-3) calc(var(--rd-space-3) + var(--rd-space-1));
+  border: 0;
+  border-radius: var(--rd-r-note);
+  background: var(--rd-amber-soft);
+  box-shadow: inset 4px 0 0 var(--rd-amber-bar);
+  min-width: 0;
+}
+
+.m3-gc-lock-ic {
+  flex: none;
+  display: inline-flex;
+  margin-top: 2px;
+  color: var(--rd-amber);
+}
+
+.m3-gc-lock-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.m3-gc-lock-title {
+  margin: 0;
+  color: var(--rd-ink);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: var(--rd-weight-medium);
+}
+
+.m3-gc-lock-title strong {
+  font-weight: var(--rd-weight-semibold);
+}
+
+.m3-gc-lock-desc {
+  margin: 2px 0 0;
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+/* 分区标题行（兑换记录 / 最近兑换失败） */
+.m3-gc-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.m3-gc-sub-hd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--rd-space-1) var(--rd-space-2);
+  min-width: 0;
+}
+
+.m3-gc-sub-hd h5 {
+  margin: 0;
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: var(--rd-weight-semibold);
+  white-space: nowrap;
+}
+
+.m3-gc-sub-meta {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+}
+
+/* 刷新中 / 刷新失败保留旧数据提示条（ST-32 / ST-36） */
+.m3-gc-refreshing {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  margin: 0;
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.m3-gc-stale {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--rd-space-2) var(--rd-space-3);
+  padding: var(--rd-space-2) var(--rd-space-3);
+  border: 0;
+  border-radius: var(--rd-r-note);
+  background: var(--rd-amber-soft);
+  box-shadow: inset 3px 0 0 var(--rd-amber-bar);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.m3-gc-stale-copy {
+  flex: 1 1 160px;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m3-gc-stale-title {
+  color: var(--rd-ink);
+  font-weight: var(--rd-weight-medium);
+}
+
+.m3-gc-stale-detail {
+  color: var(--rd-ink-2);
+  overflow-wrap: anywhere;
+}
+
+/* 区块状态（复用 BlockState，适配窄栏与卡内紧凑节奏） */
+.m3-gc-section .rd-block-state[data-compact]:not([data-state="error"]) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2px;
+  padding: var(--rd-space-1) 0;
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.m3-gc-section .rd-block-state[data-compact][data-state="loading"] {
+  flex-direction: row;
+  align-items: center;
+  gap: var(--rd-space-2);
+}
+
+.m3-gc-section .rd-block-state[data-compact]:not([data-state="error"]) .rd-block-state-title {
+  color: var(--rd-ink-2);
+  font-weight: var(--rd-weight-regular);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.m3-gc-section .rd-block-state[data-compact]:not([data-state="error"]) .rd-block-state-detail {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+}
+
+.m3-gc-section .rd-block-state[data-state="error"]:not([data-compact]) {
+  padding: var(--rd-space-3);
+  gap: var(--rd-space-2) var(--rd-space-3);
+}
+
+.m3-gc-section .rd-block-state[data-state="error"]:not([data-compact]) > .rd-block-state-body {
+  flex: 1 1 180px;
+}
+
+.m3-gc-section .rd-block-state[data-state="error"]:not([data-compact]) > .rd-block-state-action {
+  margin-left: calc(var(--rd-icon) + var(--rd-space-3));
+}
+
+.m3-gc-section .rd-block-state[data-state="error"] .rd-block-state-title {
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+}
+
+.m3-gc-section .rd-block-state[data-state="error"] .rd-block-state-detail {
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+/* BlockState 重试中切换为 loading 时，保持贴左的轻柔单行/两行舱，不跳成高居中空盒 */
+.m3-gc-section .rd-block-state[data-state="loading"]:not([data-compact]) {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-start;
+  gap: var(--rd-space-2) var(--rd-space-3);
+  padding: var(--rd-space-3);
+  border: 0;
+  border-radius: var(--rd-r-note);
+  background: var(--rd-surface-subtle);
+  text-align: left;
+}
+
+.m3-gc-section .rd-block-state[data-state="loading"]:not([data-compact]) > .rd-block-state-body {
+  flex: 1 1 120px;
+  align-items: flex-start;
+  gap: 0;
+}
+
+.m3-gc-section .rd-block-state[data-state="loading"]:not([data-compact]) .rd-block-state-title {
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: var(--rd-weight-medium);
+}
+
+/* 兑换记录多行卡片列表（窄栏与宽栏由容器查询切换列数） */
+.m3-gc-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+
+.m3-gc-claim {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  row-gap: var(--rd-space-1);
+  padding: var(--rd-space-3) 0;
+  border-top: 1px solid var(--rd-border);
+  min-width: 0;
+}
+
+.m3-gc-claim:first-child {
+  border-top: 0;
+  padding-top: var(--rd-space-1);
+}
+
+.m3-gc-time {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  white-space: nowrap;
+}
+
+.m3-gc-time .rd-list-time {
+  font-size: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+.m3-gc-claim-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  min-width: 0;
+}
+
+/* 奖励内容行：窄栏纵排（每项一行不挤压），宽栏横排换行 */
+.m3-gc-content {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  column-gap: var(--rd-space-2);
+  row-gap: var(--rd-space-1);
+  color: var(--rd-ink);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  min-width: 0;
+}
+
+.m3-gc-part {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--rd-space-1);
+  max-width: 100%;
+  min-width: 0;
+}
+
+.m3-gc-plus {
+  color: var(--rd-ink-3);
+}
+
+.m3-gc-amt {
+  color: var(--rd-ink);
+  font-weight: var(--rd-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.m3-gc-unit {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.m3-gc-extra {
+  color: var(--rd-ink);
+}
+
+.m3-gc-extra strong {
+  font-weight: var(--rd-weight-semibold);
+}
+
+.m3-gc-sep {
+  margin: 0 var(--rd-space-1);
+  color: var(--rd-ink-3);
+}
+
+.m3-gc-was {
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  white-space: nowrap;
+}
+
+.m3-gc-part .rd-tag[data-filled],
+.m3-gc-trial-hd .rd-tag[data-filled] {
+  flex: none;
+  font-weight: var(--rd-weight-medium);
+}
+
+/* 试用设备内舱（无进度条、无边框，纯靠 --rd-surface-subtle 柔和底色阶分舱） */
+.m3-gc-trial {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  margin: var(--rd-space-1) 0;
+  padding: var(--rd-space-2) var(--rd-space-3);
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+  min-width: 0;
+}
+
+.m3-gc-trial-hd {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.m3-gc-trial-hd .m3-gc-k {
+  min-width: 0;
+}
+
+.m3-gc-trial-no {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.m3-gc-trial-hd .rd-tag {
+  margin-left: auto;
+  flex: none;
+}
+
+.m3-gc-trial-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  column-gap: var(--rd-space-3);
+  row-gap: var(--rd-space-1);
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+}
+
+.m3-gc-trial-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: var(--rd-space-1);
+  white-space: nowrap;
+}
+
+.m3-gc-trial-item .rd-list-time {
+  color: var(--rd-ink-2);
+  font-weight: var(--rd-weight-medium);
+  font-size: inherit;
+  line-height: inherit;
+}
+
+/* 码 / 批次 / 领取单号元信息行 */
+.m3-gc-line {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-width: 0;
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+.m3-gc-line-failed {
+  align-items: flex-start;
+}
+
+.m3-gc-k {
+  flex: none;
+  min-width: 52px;
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.m3-gc-mask {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.m3-gc-mask .h6-mask {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-ink-2);
+  white-space: nowrap;
+}
+
+.m3-gc-mask .h6-mask-dots {
+  color: var(--rd-ink-3);
+  letter-spacing: -0.04em;
+}
+
+/* 等宽编号（批次、领取单号、实例编号）：放不下按 ST-04 末尾省略，悬停和聚焦看全文 */
+.m3-gc-mono {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-ink-2);
+  border-radius: var(--rd-radius-tile-sm);
+}
+
+.m3-gc-mono-strong {
+  color: var(--rd-ink);
+}
+
+.m3-gc-mono[data-cut] {
+  cursor: help;
+}
+
+.m3-gc-mono:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+  background: var(--rd-surface-hover);
+}
+
+.m3-gc-mono-tip {
+  max-width: calc(100vw - var(--rd-space-6));
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* 复制按钮与成功/失败反馈 */
+.m3-gc-no-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.m3-gc-copy.rd-iconbtn {
+  flex: none;
+  width: 26px;
+  height: 26px;
+  min-width: 26px;
+  min-height: 26px;
+  padding: 0;
+  color: var(--rd-ink-3);
+}
+
+.m3-gc-copy.rd-iconbtn:hover {
+  background: var(--rd-surface-hover);
+  color: var(--rd-ink);
+}
+
+.m3-gc-copied {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  color: var(--rd-emerald);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: var(--rd-weight-medium);
+  white-space: nowrap;
+}
+
+.m3-gc-copy-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--rd-space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.m3-gc-copy-raw-row {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--rd-space-1);
+  width: 100%;
+  min-width: 0;
+}
+
+.m3-gc-copy-raw {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: var(--rd-space-1) var(--rd-space-2);
+  border: 0;
+  border-radius: var(--rd-radius-tag);
+  background: var(--rd-surface-subtle);
+  color: var(--rd-ink);
+  font-family: var(--rd-font-mono);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  white-space: normal;
+  word-break: break-all;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+
+.m3-gc-copy-raw:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+}
+
+.m3-gc-copy-fail {
+  color: var(--rd-rose);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+}
+
+/* 兑换记录分页（共用 Pager 紧凑适配） */
+.m3-gc-section .rd-pager {
+  padding: var(--rd-space-2) 0 0;
+  gap: var(--rd-space-2);
+  border-top: 1px solid var(--rd-border);
+}
+
+.m3-gc-section .rd-pager-tools {
+  gap: var(--rd-space-1);
+}
+
+/* 最近兑换失败列表内舱（border: 0 柔和底色） */
+.m3-gc-att-list {
+  list-style: none;
+  margin: 0;
+  padding: var(--rd-space-2) var(--rd-space-3);
+  border: 0;
+  border-radius: var(--rd-r-tile);
+  background: var(--rd-surface-subtle);
+  min-width: 0;
+}
+
+.m3-gc-att-list li {
+  display: grid;
+  grid-template-columns: 78px minmax(0, 1fr);
+  column-gap: var(--rd-space-2);
+  padding: var(--rd-space-1) 0;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  min-width: 0;
+}
+
+.m3-gc-att-list .rd-list-time {
+  color: var(--rd-ink-3);
+  font-size: inherit;
+  line-height: inherit;
+  white-space: nowrap;
+}
+
+.m3-gc-att-reason {
+  color: var(--rd-ink-2);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.m3-gc-foot {
+  margin: 0;
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+}
+
+/* 宽版容器（>= 440px，覆盖 M1 客户抽屉 ~499px 与「在本页展开资料」弹窗 ~632px） */
+@container m3-gc (min-width: 440px) {
+  .m3-gc-root .rd-fold[data-inset] > .rd-fold-body {
+    padding-left: calc(var(--rd-icon-sm) + var(--rd-space-2));
+  }
+
+  .m3-gc-claim {
+    grid-template-columns: 80px minmax(0, 1fr);
+    column-gap: var(--rd-space-3);
+    row-gap: 0;
+  }
+
+  .m3-gc-time {
+    line-height: var(--rd-lh-body);
+    white-space: normal;
+  }
+
+  .m3-gc-content {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: center;
+  }
+
+  .m3-gc-k {
+    min-width: 56px;
+  }
+
+  .m3-gc-mask .h6-mask {
+    gap: var(--rd-space-2);
+  }
+
+  .m3-gc-att-list li {
+    grid-template-columns: 88px minmax(0, 1fr);
+    column-gap: var(--rd-space-3);
+  }
+
+  .m3-gc-section .rd-block-state[data-state="error"]:not([data-compact]) {
+    flex-wrap: nowrap;
+    align-items: center;
+  }
+
+  .m3-gc-section .rd-block-state[data-state="error"]:not([data-compact]) > .rd-block-state-icon {
+    margin-top: 0;
+  }
+
+  .m3-gc-section .rd-block-state[data-state="error"]:not([data-compact]) > .rd-block-state-action {
+    margin-left: 0;
+  }
+
+  .m3-gc-section .rd-block-state[data-state="loading"]:not([data-compact]) {
+    justify-content: space-between;
+  }
+}
