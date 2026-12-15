@@ -24,7 +24,7 @@ import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { isExplicitRejection, type SupportStrongReminderReason } from "@/lib/admin/explicit-rejection";
 import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 import { userNicknameText } from "@/lib/admin/brand-copy";
-import { supportClient, isSupportScopeDenial, isSupportSessionExpired, supportAssignmentChanged, supportCustomerNotFound, querySupportMessage, SupportClientError, readSupportPoolCustomer, isIndeterminateSupportError, supportAttachmentUnavailableText, supportSessionBusy, agentSwitchText, SUPPORT_SESSION_ROLE_LABEL, type SupportAttachmentPolicy, type SupportCustomerDetail, type SupportReadMode, type SupportSessionHold } from "@/lib/admin/m-support-client";
+import { supportClient, isSupportFundDenial, isSupportScopeDenial, isSupportSessionExpired, supportAssignmentChanged, supportCustomerNotFound, querySupportMessage, SupportClientError, readSupportPoolCustomer, isIndeterminateSupportError, supportAttachmentUnavailableText, supportSessionBusy, agentSwitchText, SUPPORT_SESSION_ROLE_LABEL, type SupportAttachmentPolicy, type SupportCustomerDetail, type SupportReadMode, type SupportSessionHold } from "@/lib/admin/m-support-client";
 import { readStrongReminderDowngrade, supportStrongReminderRejection, type SupportMessageResult } from "@/lib/admin/m-support-client";
 import { fetchMConversationDetail, markM3MessagePageRead, resolveMConversationContinuation, fetchMConversationTimeoutPolicy, updateMConversationTimeoutPolicy, parseMConversationTimeoutPolicy, type ConversationTimeoutPolicy } from "@/lib/admin/m-client";
 import { businessClock, businessStamp, businessZone, parseBusinessTime } from "@/lib/admin/business-time";
@@ -32,7 +32,7 @@ import { RETRY_EXPIRED_TEXT, createPendingMutationStore, isPendingCommandOwnedBy
 import { shouldSendOnEnter } from "@/lib/keyboard-submit";
 import type { ConversationWriteState, SessionConvo, SessionMsg } from "./data";
 import type { MCtx } from "./types";
-import { M3CustomerProfile } from "./m3-customer-profile";
+import { invalidateProfileRead, M3CustomerProfile } from "./m3-customer-profile";
 import { SupportContentTools, type SelectedSupportContent } from "./support-content-tools";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { IdlePolicyModal } from "./m3-modals";
@@ -1301,8 +1301,8 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
       if (controller.signal.aborted || requestStamp !== identityRef.current || isSupportSessionExpired(cause)) return;
       if (checkingContinuation.current === selected.id && supportCustomerNotFound(cause)) {
         leaveUnavailableConversation(selected.id, selected.customerId, CONTINUATION_REASSIGNED);
-      } else if (supportCustomerNotFound(cause)) {
-        ctx.invalidateScope(selected.id, String(selected.customerId), { text: "你没有查看这位客户的权限", page: "M3" });
+      } else if (isSupportFundDenial(cause)) {
+        invalidateProfileRead(ctx, cause, "M3", String(selected.customerId), selected.id);
       } else if (lostPermission(cause)) {
         ctx.invalidateScope(selected.id, String(selected.customerId));
       } else setProfileError(displayAdminError(cause));
@@ -2673,7 +2673,7 @@ export function M3DedicatedChat({ ctx, snapshotRevision, back, summary, banner, 
 
       <aside className="m3s-profile" aria-label="客户资料">
         <div className="m3s-profile-narrow"><h2>客户资料</h2><Button size="sm" onClick={() => setScreen("chat")}>返回会话</Button></div>
-        {selectedUnbound ? <BlockState state="empty" title="待分配专属客服，还没有维护状态。" /> : profileCustomerId ? <M3CustomerProfile key={`${authEpoch}:${profileCustomerId}`} ctx={ctx} customerId={profileCustomerId} source="M3" onShowLockedOperation={showLockedOperation} openRequest={profileOpen} transferEntry={!canReviewAll || canTransfer} conversation={selected ?? undefined} scopeVersion={profileScopeRevision} messageError={conversationError} onRetryMessages={() => { void messagePages.retry(); }} onHistory={no => { if (visible.some(convo => convo.id === no)) select(no); }} /> : !conversationsAvailable || reviewScopeError ? <p className="m3s-blank">读不到客户资料</p> : <BlockState state="empty" title={requestedCustomerId ? "客户归属尚未核对，资料暂时加载不出来。" : "选择客户后查看资料。"} />}
+        {selectedUnbound ? <BlockState state="empty" title="待分配专属客服，还没有维护状态。" /> : profileCustomerId ? <M3CustomerProfile key={`${authEpoch}:${profileCustomerId}`} ctx={ctx} customerId={profileCustomerId} source="M3" onShowLockedOperation={showLockedOperation} openRequest={profileOpen} transferEntry={!canReviewAll || canTransfer} conversation={selected ?? undefined} firstContactRobot={firstProfileCustomer?.robot} scopeVersion={profileScopeRevision} messageError={conversationError} onRetryMessages={() => { void messagePages.retry(); }} onHistory={no => { if (visible.some(convo => convo.id === no)) select(no); }} /> : !conversationsAvailable || reviewScopeError ? <p className="m3s-blank">读不到客户资料</p> : <BlockState state="empty" title={requestedCustomerId ? "客户归属尚未核对，资料暂时加载不出来。" : "选择客户后查看资料。"} />}
       </aside>
       {assignOpen && canAssign && selected?.customerId && <AssignAdvisorDialog key={`${scopeIdentity}:${selected.customerId}`} adminId={adminId} canWrite={canWriteAssignment} customerId={String(selected.customerId)} customerName={title} onClose={() => setAssignOpen(false)} onAssigned={name => { setAssignOpen(false); setActionError(""); setActionResult(`已确认原分配，专属客服为 ${name}。`); void ctx.refreshConversations().catch(() => setActionResult(`已确认原分配，专属客服为 ${name}。会话刷新失败，请刷新会话核对。`)); }} />}
       {bulkOpen && <SupportBulkComposer ctx={ctx} createBlocked={baseBlocked ?? noOwnCustomers} onClose={() => { setBulkOpen(false); setEntryCheck(value => value + 1); }} />}

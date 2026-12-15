@@ -1,3 +1,4 @@
+import { readGiftPage, setGiftPage } from "./m-support-gift-codes";
 import { overviewEntryState } from "@/lib/nav/use-overview-entry";
 
 export const SUPPORT_TODO_PATH = "/service/overview";
@@ -39,11 +40,12 @@ export function isOverviewTodoEntry(params: Pick<URLSearchParams, "get" | "getAl
   return params.get("view") === "todo" && entries.length === 1 && entries[0] === "overview";
 }
 
-export function todoListHref(location = readTodoLocation(new URLSearchParams()), fromOverview = false): string {
+export function todoListHref(location = readTodoLocation(new URLSearchParams()), fromOverview = false, gift: ReturnType<typeof readGiftPage> = null): string {
   const params = new URLSearchParams({ view: "todo", filter: location.reason, page: String(location.page), pageSize: String(location.pageSize) });
   if (location.groupId) params.set("groupId", location.groupId);
   if (location.agentId) params.set("agentId", location.agentId);
   if (fromOverview) params.set("entry", "overview");
+  if (gift) setGiftPage(params, gift.customerId, gift.page);
   return SUPPORT_TODO_PATH + "?" + params;
 }
 
@@ -59,5 +61,5 @@ export function todoSessionReturnHref(returnTo: string | null): string {
   const [path, query] = returnTo?.split("?") ?? [];
   if (path !== SUPPORT_TODO_PATH || !query) return todoListHref();
   const params = new URLSearchParams(query);
-  return params.get("view") === "todo" ? todoListHref(readTodoLocation(params), isOverviewTodoEntry(params)) : todoListHref();
+  return params.get("view") === "todo" ? todoListHref(readTodoLocation(params), isOverviewTodoEntry(params), readGiftPage(params)) : todoListHref();
 }

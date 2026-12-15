@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { supportClient, SupportClientError, isSupportSessionExpired, type SupportCustomer } from "@/lib/admin/m-support-client";
+import { readGiftPage } from "@/lib/admin/m-support-gift-codes";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { isOverviewTodoEntry, readTodoLocation, SUPPORT_TODO_PATH, todoListHref, type TodoListLocation } from "@/lib/admin/support-todo-route";
@@ -104,7 +105,8 @@ export function M1TodoTab({ adminId, mode, groups, revision, conversationSnapsho
   useEffect(() => {
     if (entry.fromOverview && query === entry.query) return;
     const source = query.keyword ? null : overviewEntryState(SUPPORT_TODO_PATH);
-    window.history.replaceState(source, "", todoListHref(query));
+    const gift = readGiftPage(new URLSearchParams(window.location.search));
+    window.history.replaceState(source, "", todoListHref(query, false, gift));
   }, [entry, query]);
 
   useEffect(() => {

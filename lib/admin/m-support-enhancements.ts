@@ -1,3 +1,4 @@
+import { GIFT_CLAIMS_PAGE_SIZE, parseGiftAttempts, parseGiftClaims } from "./m-support-gift-codes.ts";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, profilePerformance, type ProfilePerformance } from "./support-performance-contract";
 import { supportClient, supportRequest, SupportClientError, parseSupportFundLeaves, parseOptionalDepositSplit, type SupportCustomerDetail, supportObject as obj, parseSupportId as id, parseSupportCount as count, parseSupportPage as page, supportJson as json, supportQuery as query, parseSupportTime as time, supportWireId } from "./m-support-client.ts";
 import { parseSupportCustomerStatistics, type SupportCustomerStatistics } from "./support-analytics-client.ts";
@@ -232,6 +233,12 @@ export const supportEnhancements = {
     const performance = profilePerformance(response);
     return performance.generation === "LEGACY" ? legacy() : parseSupportProfile(response, performance);
   },
+  giftCodes: (customerId: string, pageNum: number, signal?: AbortSignal) => {
+    const search = query({ pageNum: supportWireId(pageNum, "pageNum"), pageSize: GIFT_CLAIMS_PAGE_SIZE });
+    return supportRequest(`${customer(customerId)}/gift-codes${search}`, value => parseGiftClaims(value, customerId, pageNum), { signal });
+  },
+  giftCodeAttempts: (customerId: string, signal?: AbortSignal) =>
+    supportRequest(`${customer(customerId)}/gift-code-attempts`, value => parseGiftAttempts(value, customerId), { signal }),
   devices: (customerId: string, pageNum: number, signal?: AbortSignal, pageSize = 10) => supportRequest(`${customer(customerId)}/devices${query({ pageNum, pageSize })}`, parseSupportGroup, { signal }),
   flows: (customerId: string, filters: { pageNum: number; pageSize: number; currency?: string; status?: string; from?: string; to?: string }, signal?: AbortSignal) => supportRequest(`${customer(customerId)}/flows${query(filters)}`, parseLegacyFlows, { signal }),
   /** B153 单客户资金概要。null 是旧后端：路由不存在（404 RESOURCE_NOT_FOUND，GlobalExceptionHandler.handleNoResource），页面写「这里暂时看不到资金」，不当成客户范围被收回。 */
