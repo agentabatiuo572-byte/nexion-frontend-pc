@@ -39,6 +39,13 @@
   line-height: var(--rd-lh-aux);
 }
 
+.m3-gc-sum-item {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-1);
+  white-space: nowrap;
+}
+
 .m3-gc-sum-part {
   white-space: nowrap;
 }
@@ -312,6 +319,10 @@
   color: inherit;
 }
 
+.m3-gc-time-seg {
+  white-space: nowrap;
+}
+
 .m3-gc-claim-body {
   display: flex;
   flex-direction: column;
@@ -363,6 +374,10 @@
 
 .m3-gc-extra strong {
   font-weight: var(--rd-weight-semibold);
+}
+
+.m3-gc-extra-tail {
+  white-space: nowrap;
 }
 
 .m3-gc-sep {
@@ -420,6 +435,7 @@
 }
 
 .m3-gc-trial-meta {
+  position: relative;
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -436,6 +452,14 @@
   align-items: baseline;
   gap: var(--rd-space-1);
   white-space: nowrap;
+}
+
+.m3-gc-trial-actual {
+  flex-basis: 100%;
+}
+
+.m3-gc-trial-actual > .m3-gc-trial-sep {
+  display: none;
 }
 
 .m3-gc-trial-sep {
@@ -460,6 +484,7 @@
 
 /* 码 / 批次 / 领取单号元信息行 */
 .m3-gc-line {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--rd-space-2);
@@ -481,7 +506,9 @@
 }
 
 .m3-gc-mask {
+  flex: 0 1 auto;
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
 }
 
@@ -489,6 +516,8 @@
   display: inline-flex;
   align-items: center;
   gap: var(--rd-space-1);
+  max-width: 100%;
+  min-width: 0;
   font-family: var(--rd-font-mono);
   font-size: var(--rd-text-note);
   line-height: var(--rd-lh-note);
@@ -496,7 +525,14 @@
   white-space: nowrap;
 }
 
+.m3-gc-mask .h6-mask > span:not(.h6-mask-dots) {
+  flex: none;
+}
+
 .m3-gc-mask .h6-mask-dots {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
   color: var(--rd-ink-3);
   letter-spacing: -0.04em;
 }
@@ -575,11 +611,19 @@
 }
 
 /* 复制按钮与成功/失败反馈 */
+.m3-gc-copy-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
 .m3-gc-no-wrap {
   display: flex;
   align-items: center;
   gap: var(--rd-space-1);
-  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
 }
 
@@ -611,36 +655,8 @@
   font-family: var(--rd-font-mono);
 }
 
-.m3-gc-copied {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  color: var(--rd-emerald);
-  font-size: var(--rd-text-note);
-  line-height: var(--rd-lh-note);
-  font-weight: var(--rd-weight-medium);
-  white-space: nowrap;
-}
-
-.m3-gc-copied:empty {
-  display: none;
-}
-
-.m3-gc-copy-fallback {
-  display: flex;
-  flex-direction: column;
+.m3-gc-no-wrap.m3-gc-copy-raw-row {
   align-items: flex-start;
-  gap: var(--rd-space-1);
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.m3-gc-copy-raw-row {
-  display: flex;
-  align-items: flex-start;
-  gap: var(--rd-space-1);
-  width: 100%;
-  min-width: 0;
 }
 
 .m3-gc-copy-raw {
@@ -695,7 +711,7 @@
 
 .m3-gc-att-list li {
   display: grid;
-  grid-template-columns: 78px minmax(0, 1fr);
+  grid-template-columns: 84px minmax(0, 1fr);
   column-gap: var(--rd-space-2);
   padding: var(--rd-space-1) 0;
   font-size: var(--rd-text-note);
@@ -708,6 +724,11 @@
   font-size: inherit;
   line-height: inherit;
   white-space: nowrap;
+}
+
+.m3-gc-att-list .m3-gc-list-time-wrap {
+  display: block;
+  white-space: normal;
 }
 
 .m3-gc-att-reason {
@@ -723,6 +744,17 @@
   line-height: var(--rd-lh-axis);
 }
 
+/* 极窄侧栏（<= 268px，如 1280–1439 屏宽且滚动条占位时 256px）：收紧打码中段点距，保证首尾 4 位永不裁切（D1） */
+@container m3-gc (max-width: 268px) {
+  .m3-gc-mask .h6-mask {
+    gap: calc(var(--rd-space-1) / 2);
+  }
+
+  .m3-gc-mask .h6-mask-dots {
+    letter-spacing: -0.08em;
+  }
+}
+
 /* 宽版容器（>= 480px，覆盖 M1 客户抽屉 499px 与「在本页展开资料」弹窗 590px；按实测保证宽版一行放下 35 位编号） */
 @container m3-gc (min-width: 480px) {
   .m3-gc-root .rd-fold[data-inset] > .rd-fold-body {
@@ -730,7 +762,7 @@
   }
 
   .m3-gc-claim {
-    grid-template-columns: 80px minmax(0, 1fr);
+    grid-template-columns: 84px minmax(0, 1fr);
     column-gap: var(--rd-space-3);
     row-gap: 0;
   }
@@ -738,6 +770,21 @@
   .m3-gc-time {
     line-height: var(--rd-lh-body);
     white-space: normal;
+  }
+
+  .m3-gc-time .m3-gc-list-time-wrap {
+    display: block;
+    padding-top: 2px;
+    line-height: var(--rd-lh-note);
+    white-space: normal;
+  }
+
+  .m3-gc-trial-actual {
+    flex-basis: auto;
+  }
+
+  .m3-gc-trial-actual > .m3-gc-trial-sep {
+    display: inline;
   }
 
   .m3-gc-content {

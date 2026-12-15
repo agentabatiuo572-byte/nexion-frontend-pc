@@ -7,7 +7,7 @@
  * 布局按容器宽度（@container m3-gc）自动切窄版与宽版（侧栏约 276 用窄版，M1 抽屉约 499 与弹窗 680 用宽版，放不下自动折行）。
  * 组件例外说明：窄栏下以多行卡片配合共用 Pager 展示可翻页的兑换记录（对 04 CP-46「翻页用表格」的已登记例外）。
  */
-import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { forwardRef, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { Check, Copy, Loader2, Lock } from "lucide-react";
 import { BlockState, Fold, IconTip, InlineRetry, Pager, StatusTag, type StateTone } from "@/app/components/rd";
@@ -222,6 +222,9 @@ function formatDecimalAmount(raw: string | null | undefined): string {
 
 interface FormattedGiftTime {
   display: string;
+  datePart?: string;
+  clockPart?: string;
+  crossYear?: boolean;
   fullWithZone: string;
   iso?: string;
 }
@@ -256,6 +259,7 @@ function formatGiftBlockTime(
   const clock = time.full.slice(11, 16);
   const nextDay = addCalendarDays(refDay, 1);
   let display: string;
+  let crossYear = false;
   if (day === refDay) {
     display = `今天 ${clock}`;
   } else if (day === nextDay) {
@@ -264,9 +268,13 @@ function formatGiftBlockTime(
     display = time.full.slice(5);
   } else {
     display = time.full;
+    crossYear = true;
   }
   return {
     display,
+    datePart: crossYear ? day : undefined,
+    clockPart: crossYear ? clock : undefined,
+    crossYear,
     fullWithZone: `${time.full}（${zone.label}）`,
     iso: time.iso,
   };
@@ -352,9 +360,18 @@ function GiftTimeTip({
   );
 }
 
-/** 列表时间（不额外占 Tab 停点），块内同套「今天 / 明天 / MM-DD」写法，悬停给完整时间（含时区）。 */
+/** 列表时间（不额外占 Tab 停点），块内同套「今天 / 明天 / MM-DD」写法，跨年时只在日期与时刻间折行（R06），悬停给完整时间（含时区）。 */
 function GiftListTime({ time }: { time: FormattedGiftTime }) {
   if (!time.iso) return <span className="rd-list-time">{time.display}</span>;
+  if (time.crossYear && time.datePart && time.clockPart) {
+    return (
+      <time className="rd-list-time m3-gc-list-time-wrap" dateTime={time.iso} title={time.fullWithZone}>
+        <span className="m3-gc-time-seg">{time.datePart}</span>
+        {" "}
+        <span className="m3-gc-time-seg">{time.clockPart}</span>
+      </time>
+    );
+  }
   return (
     <time className="rd-list-time" dateTime={time.iso} title={time.fullWithZone}>
       {time.display}
@@ -456,21 +473,22 @@ function FocusMiddleId({
   );
 }
 
-/** 领取单号复制按钮（F1 / F8 / CP-29）：常驻不卸载，悬停与聚焦提示两行（「复制领取单号」+ 独立一行的完整单号）。 */
-function ClaimCopyButton({
-  claimNo,
-  copied,
-  retry = false,
-  forceTooltip = false,
-  onClick,
-}: {
-  claimNo: string;
-  copied: boolean;
-  retry?: boolean;
-  forceTooltip?: boolean;
-  onClick: () => void;
-}) {
-  const tipTitle = retry ? "重新复制领取单号" : "复制领取单号";
+function selectAllNodeContents(el: HTMLElement) {
+  window.getSelection()?.selectAllChildren(el);
+}
+
+/** 领取单号复制按钮（F1 / F8 / D5 / R09 / CP-29）：常驻不卸载，悬停与聚焦提示两行（复制成功 2.4s 内切换为「已复制」+ 独立一行的完整单号）。 */
+const ClaimCopyButton = forwardRef<
+  HTMLButtonElement,
+  {
+    claimNo: string;
+    copied: boolean;
+    retry?: boolean;
+    forceTooltip?: boolean;
+    onClick: () => void;
+  }
+>(function ClaimCopyButton({ claimNo, copied, retry = false, forceTooltip = false, onClick }, ref) {
+  const tipTitle = copied ? "已复制" : retry ? "重新复制领取单号" : "复制领取单号";
   const tipLabel = (
     <span className="m3-gc-copy-tip">
       <span>{tipTitle}</span>
@@ -479,6 +497,7 @@ function ClaimCopyButton({
   );
   const button = (
     <button
+      ref={ref}
       type="button"
       className="rd-iconbtn m3-gc-copy"
       data-copied={copied ? "" : undefined}
@@ -505,25 +524,33 @@ function ClaimCopyButton({
   }
 
   return <IconTip label={tipLabel}>{button}</IconTip>;
-}
+});
 
-/** 领取单号行（MiddleIdText + 常驻复制按钮 + 旁侧 role=status 已复制）。 */
+/** 领取单号行（MiddleIdText / 失败回退 + 常驻复制按钮；同一按钮在失败、重试与成功间保持挂载，不丢焦点）。 */
 function ClaimNoRow({
   claimNo,
-  copied,
+  feedback,
   previewTooltip,
   onCopy,
+  setCellRef,
+  setButtonRef,
+  setRawRef,
 }: {
   claimNo: string;
-  copied: boolean;
+  feedback: "copied" | "failed" | null;
   previewTooltip: boolean;
   onCopy: () => void;
+  setCellRef: (el: HTMLDivElement | null) => void;
+  setButtonRef: (el: HTMLButtonElement | null) => void;
+  setRawRef: (el: HTMLElement | null) => void;
 }) {
+  const copied = feedback === "copied";
+  const failed = feedback === "failed";
   const wrapRef = useRef<HTMLDivElement>(null);
   const [shortened, setShortened] = useState(false);
 
   useLayoutEffect(() => {
-    if (!previewTooltip) {
+    if (!previewTooltip || failed) {
       setShortened(false);
       return;
     }
@@ -534,20 +561,35 @@ function ClaimNoRow({
     const observer = new MutationObserver(sync);
     observer.observe(mid, { attributes: true, attributeFilter: ["data-shortened"] });
     return () => observer.disconnect();
-  }, [claimNo, previewTooltip]);
+  }, [claimNo, previewTooltip, failed]);
 
   return (
-    <div ref={wrapRef} className="m3-gc-no-wrap">
-      <MiddleIdText value={claimNo} className="m3-gc-mono m3-gc-mono-strong" reserveSibling />
-      <ClaimCopyButton
-        claimNo={claimNo}
-        copied={copied}
-        forceTooltip={previewTooltip && shortened}
-        onClick={onCopy}
-      />
-      <span className="m3-gc-copied" role="status">
-        {copied ? "已复制" : null}
-      </span>
+    <div ref={setCellRef} className={failed ? "m3-gc-copy-cell m3-gc-copy-fallback" : "m3-gc-copy-cell"}>
+      <div ref={wrapRef} className={failed ? "m3-gc-no-wrap m3-gc-copy-raw-row" : "m3-gc-no-wrap"}>
+        {failed ? (
+          <code
+            ref={setRawRef}
+            className="m3-gc-copy-raw"
+            tabIndex={0}
+            onFocus={(event) => selectAllNodeContents(event.currentTarget)}
+          >
+            {claimNo}
+          </code>
+        ) : (
+          <MiddleIdText value={claimNo} className="m3-gc-mono m3-gc-mono-strong" reserveSibling />
+        )}
+        <ClaimCopyButton
+          ref={setButtonRef}
+          claimNo={claimNo}
+          copied={copied}
+          retry={failed}
+          forceTooltip={!failed && previewTooltip && shortened}
+          onClick={onCopy}
+        />
+      </div>
+      {failed && (
+        <span className="m3-gc-copy-fail" role="alert">复制失败，请选中后手动复制</span>
+      )}
     </div>
   );
 }
@@ -604,8 +646,10 @@ function ClaimRewardLine({ claim }: { claim: M3GiftClaimRecord }) {
       "tickets",
       <span className="m3-gc-extra">
         转盘票 <strong>{fmtNum(tickets.granted)}</strong> 张
-        <span className="m3-gc-sep" aria-hidden="true">·</span>
-        已用 {fmtNum(tickets.used)} 张
+        <span className="m3-gc-extra-tail">
+          <span className="m3-gc-sep" aria-hidden="true">·</span>
+          已用 {fmtNum(tickets.used)} 张
+        </span>
       </span>,
     );
   }
@@ -657,19 +701,19 @@ function TrialDeviceChamber({
       </div>
       <p className="m3-gc-trial-meta">
         <span className="m3-gc-trial-item">领取即开始</span>
-        <span className="m3-gc-trial-sep" aria-hidden="true">·</span>
-        <span className="rd-sr-only">，</span>
         <span className="m3-gc-trial-item">
-          计划结束 <GiftTimeTip time={plannedEnd} className="m3-gc-trial-time" />
+          <span className="m3-gc-trial-sep" aria-hidden="true">·</span>
+          <span className="rd-sr-only">，</span>
+          <span>计划结束</span>
+          <GiftTimeTip time={plannedEnd} className="m3-gc-trial-time" />
         </span>
         {actualEnd && (
-          <>
+          <span className="m3-gc-trial-item m3-gc-trial-actual">
             <span className="m3-gc-trial-sep" aria-hidden="true">·</span>
             <span className="rd-sr-only">，</span>
-            <span className="m3-gc-trial-item">
-              实际结束 <GiftTimeTip time={actualEnd} className="m3-gc-trial-time" />
-            </span>
-          </>
+            <span>实际结束</span>
+            <GiftTimeTip time={actualEnd} className="m3-gc-trial-time" />
+          </span>
         )}
       </p>
     </div>
@@ -692,7 +736,10 @@ export function M3GiftCodes({
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
   const [copyFeedback, setCopyFeedback] = useState<M3GiftCopyFeedback | null>(initialCopyFeedback);
   const copyTimer = useRef<number | undefined>(undefined);
-  const pendingFocusFailedClaimNo = useRef<string | null>(null);
+  const copyOpSeq = useRef(0);
+  const pendingFocusAction = useRef<{ claimNo: string; target: "raw" | "button" } | null>(null);
+  const copyCellRefs = useRef(new Map<string, HTMLDivElement>());
+  const copyButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const copyRawRefs = useRef(new Map<string, HTMLElement>());
 
   useEffect(() => {
@@ -700,13 +747,27 @@ export function M3GiftCodes({
   }, [initialCopyFeedback]);
 
   useLayoutEffect(() => {
-    if (copyFeedback?.status !== "failed") return;
-    if (pendingFocusFailedClaimNo.current !== copyFeedback.claimNo) return;
-    pendingFocusFailedClaimNo.current = null;
-    copyRawRefs.current.get(copyFeedback.claimNo)?.focus();
+    const action = pendingFocusAction.current;
+    if (!action || !copyFeedback || copyFeedback.claimNo !== action.claimNo) return;
+    if (action.target === "raw" && copyFeedback.status === "failed") {
+      pendingFocusAction.current = null;
+      const rawEl = copyRawRefs.current.get(action.claimNo);
+      if (rawEl) {
+        rawEl.focus();
+        selectAllNodeContents(rawEl);
+      }
+      return;
+    }
+    if (action.target === "button" && copyFeedback.status === "copied") {
+      pendingFocusAction.current = null;
+      copyButtonRefs.current.get(action.claimNo)?.focus();
+    }
   }, [copyFeedback]);
 
-  useEffect(() => () => window.clearTimeout(copyTimer.current), []);
+  useEffect(() => () => {
+    copyOpSeq.current += 1;
+    window.clearTimeout(copyTimer.current);
+  }, []);
 
   // 判断两路各自是否处于「有旧数据且刷新失败（ST-36）」，缺有效 evaluatedAt 时不展示旧数据（改为错误卡）。
   const claimsStaleClock = claims.status === "ready" && claims.data && claims.error
@@ -759,6 +820,19 @@ export function M3GiftCodes({
   const claimsData = claimsEffectiveStatus === "ready" ? claims.data ?? null : null;
   const claimsTotal = claimsData ? claimsData.total : null;
   const showClaimsPager = Boolean(claimsData && claimsData.total > 0);
+  const visibleClaimNos = claimsData && !claims.paging ? claimsData.records.map((record) => record.claimNo) : [];
+  const visibleClaimNosRef = useRef<Set<string>>(new Set(visibleClaimNos));
+  visibleClaimNosRef.current = new Set(visibleClaimNos);
+  const claimsPageKey = claimsData && !claims.paging ? `${claimsData.page}:${visibleClaimNos.join(",")}` : "";
+  const prevClaimsPageKey = useRef(claimsPageKey);
+  useEffect(() => {
+    if (prevClaimsPageKey.current === claimsPageKey) return;
+    prevClaimsPageKey.current = claimsPageKey;
+    copyOpSeq.current += 1;
+    window.clearTimeout(copyTimer.current);
+    pendingFocusAction.current = null;
+    setCopyFeedback(null);
+  }, [claimsPageKey]);
   // 「今天 / 明天」各按自己那一路的读取时刻算：兑换记录和失败记录分开读取、分开重试。
   const claimsRefDay = referenceBusinessDay(claims.data?.evaluatedAt ?? attempts.data?.evaluatedAt, zone.zoneId);
   const attemptsRefDay = referenceBusinessDay(attempts.data?.evaluatedAt ?? claims.data?.evaluatedAt, zone.zoneId);
@@ -799,7 +873,7 @@ export function M3GiftCodes({
 
   const summaryNode = summaryParts.length > 0
     ? summaryParts.map((part, index) => (
-      <Fragment key={`${part.text}-${index}`}>
+      <span key={`${part.text}-${index}`} className="m3-gc-sum-item">
         {index > 0 && (
           <>
             <span className="m3-gc-sum-sep" aria-hidden="true">·</span>
@@ -807,7 +881,7 @@ export function M3GiftCodes({
           </>
         )}
         <span className="m3-gc-sum-part" data-tone={part.tone}>{part.text}</span>
-      </Fragment>
+      </span>
     ))
     : null;
 
@@ -819,6 +893,8 @@ export function M3GiftCodes({
   );
 
   const handleCopy = async (claimNo: string) => {
+    const opId = ++copyOpSeq.current;
+    const triggerButton = copyButtonRefs.current.get(claimNo) ?? null;
     window.clearTimeout(copyTimer.current);
     let ok = false;
     try {
@@ -832,10 +908,21 @@ export function M3GiftCodes({
     } catch {
       ok = false;
     }
-    pendingFocusFailedClaimNo.current = ok ? null : claimNo;
+    if (copyOpSeq.current !== opId || !visibleClaimNosRef.current.has(claimNo)) return;
+    const activeEl = document.activeElement;
+    if (ok) {
+      const cellEl = copyCellRefs.current.get(claimNo);
+      const focusInFallback = Boolean(cellEl && activeEl && cellEl.contains(activeEl));
+      pendingFocusAction.current = focusInFallback ? { claimNo, target: "button" } : null;
+    } else {
+      const currentButton = copyButtonRefs.current.get(claimNo) ?? triggerButton;
+      const focusOnTrigger = Boolean(currentButton && activeEl === currentButton);
+      pendingFocusAction.current = focusOnTrigger ? { claimNo, target: "raw" } : null;
+    }
     setCopyFeedback({ claimNo, status: ok ? "copied" : "failed" });
     if (ok) {
       copyTimer.current = window.setTimeout(() => {
+        if (copyOpSeq.current !== opId) return;
         setCopyFeedback((current) => (current?.claimNo === claimNo && current.status === "copied" ? null : current));
       }, 2400);
     }
@@ -963,35 +1050,30 @@ export function M3GiftCodes({
                               <span className="m3-gc-k">领取单号</span>
                               {claimNo === "—" ? (
                                 <span className="m3-gc-mono">—</span>
-                              ) : feedback === "failed" ? (
-                                <div className="m3-gc-copy-fallback">
-                                  <div className="m3-gc-copy-raw-row">
-                                    <code
-                                      ref={(el) => {
-                                        if (el) copyRawRefs.current.set(claimNo, el);
-                                        else copyRawRefs.current.delete(claimNo);
-                                      }}
-                                      className="m3-gc-copy-raw"
-                                      tabIndex={0}
-                                    >
-                                      {claimNo}
-                                    </code>
-                                    <ClaimCopyButton
-                                      claimNo={claimNo}
-                                      copied={false}
-                                      retry
-                                      onClick={() => void handleCopy(claimNo)}
-                                    />
-                                  </div>
-                                  <span className="m3-gc-copy-fail" role="alert">复制失败，请选中后手动复制</span>
-                                </div>
                               ) : (
-                                <ClaimNoRow
-                                  claimNo={claimNo}
-                                  copied={feedback === "copied"}
-                                  previewTooltip={previewTooltipClaimNo === claimNo}
-                                  onCopy={() => void handleCopy(claimNo)}
-                                />
+                                <>
+                                  <ClaimNoRow
+                                    claimNo={claimNo}
+                                    feedback={feedback}
+                                    previewTooltip={previewTooltipClaimNo === claimNo}
+                                    onCopy={() => void handleCopy(claimNo)}
+                                    setCellRef={(el) => {
+                                      if (el) copyCellRefs.current.set(claimNo, el);
+                                      else copyCellRefs.current.delete(claimNo);
+                                    }}
+                                    setButtonRef={(el) => {
+                                      if (el) copyButtonRefs.current.set(claimNo, el);
+                                      else copyButtonRefs.current.delete(claimNo);
+                                    }}
+                                    setRawRef={(el) => {
+                                      if (el) copyRawRefs.current.set(claimNo, el);
+                                      else copyRawRefs.current.delete(claimNo);
+                                    }}
+                                  />
+                                  <span className="rd-sr-only" role="status">
+                                    {feedback === "copied" ? "已复制" : null}
+                                  </span>
+                                </>
                               )}
                             </div>
                           </div>

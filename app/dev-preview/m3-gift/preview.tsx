@@ -6,7 +6,7 @@
  * 网址参数：
  * - state：原型的 12 种状态（默认 peak）及 4 种扩展核验态
  * - theme：light | dark
- * - width：narrow（侧栏内容宽 276）| wide（弹窗宽 680）| drawer（M1 抽屉宽 540 / 内容宽 499）| both（默认并排对照）
+ * - width：narrow（侧栏内容宽 276）| narrow256（1280–1439 极窄侧栏内容宽 256）| wide（弹窗宽 680）| drawer（M1 抽屉宽 540 / 内容宽 499）| both（默认并排对照）
  */
 import { useEffect, useState, type ReactNode } from "react";
 import { useSearchParams } from "next/navigation";
@@ -22,12 +22,15 @@ import {
 import "@/app/components/domain-views/m-tabs/m3-customer-profile.css";
 import {
   ALL_23_CLAIMS,
+  ATTEMPTS_CROSS_YEAR,
   ATTEMPTS_EMPTY_LOCKED,
   ATTEMPTS_LOCKED_CROSS_DAY,
   ATTEMPTS_LOCKED_PEAK,
   ATTEMPTS_UNLOCKED_CAP,
   ATTEMPTS_UNLOCKED_SHORT,
   CROSS_DAY_EVALUATED_AT,
+  CROSS_YEAR_CLAIMS,
+  CROSS_YEAR_EVALUATED_AT,
   FIXTURE_EVALUATED_AT,
   FIXTURE_LOCKED_CROSS_DAY,
   FIXTURE_LOCKED_UNTIL,
@@ -53,6 +56,7 @@ export const PROTO_STATES = [
 ] as const;
 
 export const EXTRA_STATES = [
+  "cross-year",
   "pending-review",
   "refreshing",
   "refresh-stale",
@@ -61,7 +65,7 @@ export const EXTRA_STATES = [
 
 export const ALL_STATES = [...PROTO_STATES, ...EXTRA_STATES] as const;
 export type PreviewStateName = (typeof ALL_STATES)[number];
-export type PreviewWidthMode = "narrow" | "wide" | "drawer" | "both";
+export type PreviewWidthMode = "narrow" | "narrow256" | "wide" | "drawer" | "both";
 
 const STATE_META: Record<PreviewStateName, { title: string; desc: string }> = {
   peak: {
@@ -110,7 +114,11 @@ const STATE_META: Record<PreviewStateName, { title: string; desc: string }> = {
   },
   copied: {
     title: "礼品码 · 复制与看全单号",
-    desc: "第 1 笔复制成功保留按钮仅图标变对勾并在旁显示「已复制」；第 2 笔窄栏省略单号时复制按钮悬停/聚焦展示完整单号，宽栏完整显示不省略。",
+    desc: "第 1 笔复制成功保留按钮仅图标变对勾，提示文字换为「已复制」（不占行宽、单号不变）；第 2 笔窄栏省略单号时复制按钮悬停/聚焦展示完整单号，宽栏完整显示不省略。",
+  },
+  "cross-year": {
+    title: "礼品码 · 跨年时间样例",
+    desc: "读取时刻 2027-01-05：兑换记录与失败记录同屏含当年与 2026 年时间，跨年时间在固定时间列内只在日期与时刻间折行、不压右侧。",
   },
   "pending-review": {
     title: "礼品码 · 待审核与跨日锁定",
@@ -138,6 +146,7 @@ const STATE_OPTIONS: readonly SelectOption[] = ALL_STATES.map((value) => ({
 const WIDTH_OPTIONS: readonly SelectOption[] = [
   { value: "both", label: "并排对照（276 + 680）" },
   { value: "narrow", label: "窄版 · M3 侧栏（276）" },
+  { value: "narrow256", label: "极窄 · M3 侧栏（256）" },
   { value: "wide", label: "宽版 · 展开弹窗（680）" },
   { value: "drawer", label: "宽版 · M1 抽屉（499）" },
 ];
@@ -285,6 +294,28 @@ function buildScenario(state: PreviewStateName): ScenarioData {
         initialCopyFeedback: { claimNo: PEAK_CLAIMS[0].claimNo, status: "copied" },
         previewTooltipClaimNo: PEAK_CLAIMS[1].claimNo,
       };
+    case "cross-year":
+      return {
+        claims: {
+          status: "ready",
+          data: {
+            records: CROSS_YEAR_CLAIMS,
+            total: CROSS_YEAR_CLAIMS.length,
+            page: 1,
+            pageSize: M3_GIFT_PAGE_SIZE,
+            evaluatedAt: CROSS_YEAR_EVALUATED_AT,
+          },
+        },
+        attempts: {
+          status: "ready",
+          data: {
+            records: ATTEMPTS_CROSS_YEAR,
+            lockedUntil: null,
+            evaluatedAt: CROSS_YEAR_EVALUATED_AT,
+          },
+        },
+        defaultOpen: true,
+      };
     case "pending-review":
       return {
         claims: {
@@ -338,7 +369,7 @@ export function M3GiftPreview() {
     : "peak";
   const requestedWidth = query.get("width") ?? "";
   const urlWidth: PreviewWidthMode =
-    requestedWidth === "narrow" || requestedWidth === "wide" || requestedWidth === "drawer" || requestedWidth === "both"
+    requestedWidth === "narrow" || requestedWidth === "narrow256" || requestedWidth === "wide" || requestedWidth === "drawer" || requestedWidth === "both"
       ? requestedWidth
       : "both";
   const urlTheme = query.get("theme");
@@ -393,11 +424,15 @@ export function M3GiftPreview() {
   );
 }
 
-function SidebarShell({ children }: { children: ReactNode }) {
+function SidebarShell({ children, compact = false }: { children: ReactNode; compact?: boolean }) {
   return (
     <div className="m3-gc-pv-col">
-      <p className="m3-gc-pv-cap">M3 专属会话 · 右栏客户资料（内容宽 276）</p>
-      <aside className="m3-gc-pv-sb rd-panel" aria-label="客户资料">
+      <p className="m3-gc-pv-cap">
+        {compact
+          ? "M3 专属会话 · 右栏客户资料（1280–1439 极窄内容宽 256）"
+          : "M3 专属会话 · 右栏客户资料（内容宽 276）"}
+      </p>
+      <aside className={compact ? "m3-gc-pv-sb m3-gc-pv-sb-256 rd-panel" : "m3-gc-pv-sb rd-panel"} aria-label="客户资料">
         <div className="m3-customer-sidebar">
           <header className="m3-profile-identity">
             <span className="m3-gc-pv-av" aria-hidden="true">TK</span>
@@ -647,6 +682,9 @@ function PreviewBoard({
           border: 1px solid var(--rd-border);
           box-shadow: var(--rd-shadow-card);
         }
+        .m3-gc-pv-sb-256 {
+          width: 302px;
+        }
         .m3-gc-pv-av {
           flex: none;
           display: grid;
@@ -768,8 +806,8 @@ function PreviewBoard({
           </header>
 
           <div className="m3-gc-pv-row">
-            {(widthMode === "both" || widthMode === "narrow") && (
-              <SidebarShell>
+            {(widthMode === "both" || widthMode === "narrow" || widthMode === "narrow256") && (
+              <SidebarShell compact={widthMode === "narrow256"}>
                 <M3GiftCodes
                   claims={claims}
                   attempts={narrowAttempts}

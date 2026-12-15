@@ -17,6 +17,7 @@ export const FIXTURE_EVALUATED_AT = "2026-12-15T16:52:00+08:00";
 export const FIXTURE_LOCKED_UNTIL = "2026-12-15T17:42:00+08:00";
 export const FIXTURE_LOCKED_CROSS_DAY = "2026-12-16T00:15:00+08:00";
 export const CROSS_DAY_EVALUATED_AT = "2026-12-15T23:25:00+08:00";
+export const CROSS_YEAR_EVALUATED_AT = "2027-01-05T10:30:00+08:00";
 export const FIXTURE_NET_ERROR = "网络连接失败，请检查网络后重试。";
 
 export const BATCH_IDS = {
@@ -281,4 +282,85 @@ export const ATTEMPTS_UNLOCKED_CAP: readonly M3GiftAttemptRecord[] = [
   { id: "att-418", attemptedAt: "2026-12-03T19:55:00+08:00", category: "CODE_VOIDED" },
   { id: "att-419", attemptedAt: "2026-12-01T22:16:00+08:00", category: "ACCOUNT_INELIGIBLE" },
   { id: "att-420", attemptedAt: "2026-11-28T13:30:00+08:00", category: "OTHER" },
+];
+
+/** 跨年样例（读取时刻 2027-01-05）：兑换记录含当年当日、当年跨日及上一年记录，验证跨年时间只在日期与时刻间折行（R06）。 */
+export const CROSS_YEAR_CLAIMS: readonly M3GiftClaimRecord[] = [
+  {
+    claimNo: "GC-9a4e1c7b2d8f40a39e5c1b7d3f8a20e1",
+    claimedAt: "2027-01-05T09:15:00+08:00",
+    maskedCode: "V4KP****************9MTR",
+    batchId: BATCH_IDS.comboA,
+    rewards: {
+      usdt: { amount: "25.500000", status: "CREDITED" },
+      uvt: { amount: "300.00", status: "CREDITED" },
+      tickets: { granted: 3, used: 1 },
+    },
+  },
+  {
+    claimNo: "GC-6c2d8f4a1e9b47c58a3f0d2e6b9c41f2",
+    claimedAt: "2027-01-02T14:20:00+08:00",
+    maskedCode: "R8NJ****************3HXD",
+    batchId: BATCH_IDS.trialS100_7d,
+    rewards: {
+      trialDevice: {
+        productName: "S100",
+        instanceNo: "GCT-GC-6c2d8f4a1e9b47c58a3f0d2e6b9c41f2",
+        state: "ACTIVE",
+        plannedEndAt: "2027-01-09T14:20:00+08:00",
+      },
+    },
+  },
+  {
+    claimNo: "GC-2b7f4a9c6e1d48e39b5a0c7f2d8e63a4",
+    claimedAt: "2026-12-28T20:31:00+08:00",
+    maskedCode: "K7QM****************R2PX",
+    batchId: BATCH_IDS.usdt100,
+    enteredReviewAtClaim: true,
+    rewards: {
+      usdt: { amount: "100", status: "RELEASED" },
+    },
+  },
+  {
+    claimNo: "GC-4f8a2c6e9b1d43a78c5e0f2b9d6a14c8",
+    claimedAt: "2026-12-10T14:40:00+08:00",
+    maskedCode: "P2HV****************Q7KN",
+    batchId: BATCH_IDS.trialS300_30d,
+    rewards: {
+      trialDevice: {
+        productName: "S300",
+        instanceNo: "GCT-GC-4f8a2c6e9b1d43a78c5e0f2b9d6a14c8",
+        state: "ENDED",
+        plannedEndAt: "2027-01-09T14:40:00+08:00",
+        endedAt: "2026-12-22T09:12:00+08:00",
+        endReason: "USER_STOPPED",
+      },
+    },
+  },
+  {
+    claimNo: "GC-8d3b5e1f7a2c49d6a0b4e8f1c3d792e5",
+    claimedAt: "2026-11-18T19:22:00+08:00",
+    maskedCode: "W6RD****************J3KA",
+    batchId: BATCH_IDS.trialS100_7d,
+    rewards: {
+      trialDevice: {
+        productName: "S100",
+        instanceNo: "GCT-GC-8d3b5e1f7a2c49d6a0b4e8f1c3d792e5",
+        state: "ENDED",
+        plannedEndAt: "2026-11-25T19:22:00+08:00",
+        endedAt: "2026-11-25T19:22:00+08:00",
+        endReason: "EXPIRED",
+      },
+    },
+  },
+];
+
+/** 跨年样例失败记录（最近 30 天内，含 2027-01 与 2026-12 记录，严格倒序）。 */
+export const ATTEMPTS_CROSS_YEAR: readonly M3GiftAttemptRecord[] = [
+  { id: "att-501", attemptedAt: "2027-01-05T09:42:00+08:00", category: "CODE_NOT_FOUND" },
+  { id: "att-502", attemptedAt: "2027-01-03T18:15:00+08:00", category: "CODE_EXPIRED" },
+  { id: "att-503", attemptedAt: "2026-12-30T22:22:00+08:00", category: "ALREADY_CLAIMED_BY_OTHER" },
+  { id: "att-504", attemptedAt: "2026-12-28T16:40:00+08:00", category: "USER_BATCH_LIMIT_EXCEEDED" },
+  { id: "att-505", attemptedAt: "2026-12-19T11:05:00+08:00", category: "DEVICE_SLOT_FULL" },
+  { id: "att-506", attemptedAt: "2026-12-11T08:47:00+08:00", category: "ACCOUNT_INELIGIBLE" },
 ];
