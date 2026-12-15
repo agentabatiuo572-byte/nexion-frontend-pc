@@ -40,6 +40,11 @@ const VIEWS = "app/components/domain-views";
 
 /** 已迁到共享 store 的文件:必须仍 import 它,且不得再出现裸内存态幂等键。 */
 const MIGRATED = [
+  // B6 日报备注与导出、L7 下载统计导出、H6 礼品码批次操作均保留原命令供查回。
+  "app/_console/overview/daily-report/operations.ts",
+  "app/components/domain-views/l-tabs/use-l7-export.ts",
+  "app/components/domain-views/h-tabs/h6-create-host.tsx",
+  "app/components/domain-views/h-tabs/h6-detail-actions.ts",
   "lib/admin/a4-client.ts",
   // C7 robot writes keep the original command per receipt scope for checks after unknown outcomes; same-key retry within 24h.
   "app/components/domain-views/c7/c7-command.ts",
@@ -183,6 +188,17 @@ const MIGRATED = [
  * key = `<相对路径>#<标识符>`(**不写行号**:并发改动会漂移)。
  */
 const KNOWN = {
+  "app/_console/users/search/[id]/page.tsx#DETAIL_ANCHOR_TABS": { verdict: "not-idempotency", reason: "用户详情的锚点到页签映射" },
+  "app/components/domain-views/a-tabs/a2-audit.tsx#h6ApprovalReasons": { verdict: "not-idempotency", reason: "礼品码批次复检后供重新确认的理由草稿，原审批命令由 a2Commands 保存" },
+  "app/components/domain-views/h-tabs/h6-create-host.tsx#forbiddenQueries": { verdict: "not-idempotency", reason: "仅按已有命令号缓存无权查询的提示，原申请由 pending 保存" },
+  "app/components/domain-views/m-tabs/m1-live-service.tsx#pendingKeyRef": { verdict: "not-idempotency", reason: "记录键盘触发重试的区域和按钮，供恢复焦点" },
+  "app/components/domain-views/m-tabs/m3-gift-codes.tsx#pendingFocusAction": { verdict: "not-idempotency", reason: "记录复制礼品码后要聚焦的元素和兑换单号" },
+  "app/components/domain-views/m-tabs/m3-gift-codes.tsx#copyCellRefs": { verdict: "not-idempotency", reason: "按兑换单号索引复制单元格，供判断焦点位置" },
+  "app/components/domain-views/m-tabs/m3-gift-codes.tsx#copyButtonRefs": { verdict: "not-idempotency", reason: "按兑换单号索引复制按钮，供恢复焦点" },
+  "app/components/domain-views/m-tabs/m3-gift-codes.tsx#copyRawRefs": { verdict: "not-idempotency", reason: "按兑换单号索引手动复制的文本元素，供聚焦和选中" },
+  "app/components/shell/use-service-badges.ts#reads": { verdict: "not-idempotency", reason: "按会话复用在途客服待办读取请求，刷新后重新读取" },
+  "app/components/shell/use-service-badges.ts#polls": { verdict: "not-idempotency", reason: "按会话共享客服待办轮询和订阅，最后一个订阅退出后释放" },
+  "app/dev-preview/home/folds-fixtures.ts#PEAK_ROLLED_REGISTRATIONS": { verdict: "not-idempotency", reason: "首页开发预览按日期读取的注册人数样例" },
   "app/components/domain-views/c7/c7-command.ts#observations": { verdict: "not-idempotency", reason: "只存回执查询的显示结果（已生效、被拒绝、没有查到等），原命令和命令号由 pending-mutation-store 保存，刷新后重新查询" },
   "app/components/domain-views/d-tabs/d2-withdrawals.tsx#failedReviewDrafts": { verdict: "not-idempotency", reason: "查到原操作失败后仅回填新确认的理由与表单，原命令与恢复由 pendingKeys 管理" },
   "app/components/domain-views/a-tabs/a2-audit.tsx#refusedPayoutReasons": { verdict: "not-idempotency", reason: "发放审批明确拒绝后供再次确认的理由草稿，原决定仍由 a2Commands 保存" },

@@ -15,7 +15,7 @@
  * 新增一条业务代理路由却忘了接 guard → 第 2 条红。
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, posix, relative } from "node:path";
 import ts from "typescript";
 
 const ROOT = process.cwd();
@@ -87,8 +87,7 @@ function readsFullToken(node) {
   return !!key && ts.isIdentifier(key) && key.text === "ADMIN_TOKEN_COOKIE";
 }
 
-function guardWiring(rel, source) {
-  const tree = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest);
+function guardWiring(tree, proxyBody) {
   let called = false;
   let returned = false;
   let tokenBeforeReturn = false;
@@ -129,12 +128,79 @@ function guardWiring(rel, source) {
       // The SSE HEAD preflight returns only the guard's status.
       if (response === name || response === `newResponse(null,{status:${name}.status})`) {
         blocked = true;
-        returned = true;
+        // 日报代理开头依次取 cookie、执行检查、返回拦截结果，不能由内部分支或无关函数代替。
+        if (!proxyBody || (node === proxyBody && statement === proxyBody.statements[2] && response === name)) returned = true;
       }
     }
   }
   visit(tree);
   return { called, returned, tokenBeforeReturn };
+}
+
+// 日报六个 HTTP 入口共用同一个改密检查。逐项核对导出、导入路径和实际返回的调用。
+const DAILY = "app/api/admin/overview/daily-report";
+const dailyRoutes = new Map([
+  [DAILY + "/route.ts", ["GET"]],
+  [DAILY + "/exports/route.ts", ["POST"]],
+  [DAILY + "/remarks/route.ts", ["GET", "POST"]],
+  [DAILY + "/remarks/[id]/route.ts", ["PUT", "DELETE"]],
+]);
+
+function dailyDelegates(tree, methods) {
+  const [binding, ...handlers] = tree.statements;
+  if (!binding || !ts.isImportDeclaration(binding) || !ts.isStringLiteral(binding.moduleSpecifier)
+    || !binding.moduleSpecifier.text.startsWith(".")
+    || posix.join(posix.dirname(tree.fileName), binding.moduleSpecifier.text) !== DAILY + "/_proxy"
+    || !/^\{\s*proxyDailyReport\s*\}$/.test(binding.importClause?.getText(tree))) return false;
+  const byId = methods.includes("PUT");
+  if (byId) {
+    const aliases = handlers.pop();
+    if (!aliases || !ts.isExportDeclaration(aliases) || aliases.isTypeOnly || aliases.moduleSpecifier
+      || !/^\{\s*mutate as PUT,\s*mutate as DELETE\s*\}$/.test(aliases.exportClause?.getText(tree))) return false;
+  }
+  const expected = byId ? ["mutate"] : methods;
+  if (handlers.length !== expected.length) return false;
+  return handlers.every((fn, i) => {
+    if (!ts.isFunctionDeclaration(fn) || fn.name?.text !== expected[i] || !fn.body
+      || fn.parameters.length !== (byId ? 2 : 1) || fn.parameters[0].name.getText(tree) !== "request"
+      || (byId && !/^\{\s*params\s*\}$/.test(fn.parameters[1].name.getText(tree)))
+      || fn.modifiers?.some(mod => mod.kind === ts.SyntaxKind.DefaultKeyword)
+      || (!byId && !fn.modifiers?.some(mod => mod.kind === ts.SyntaxKind.ExportKeyword))) return false;
+    const statements = fn.body.statements;
+    // 修改或删除只允许在代理前解析 id，并对非法 id 提前返回 404。
+    if (byId) {
+      const [params, invalid] = statements;
+      if (statements.length !== 3 || params.getText(tree) !== "const { id } = await params;"
+        || !ts.isIfStatement(invalid) || invalid.elseStatement || !ts.isReturnStatement(invalid.thenStatement)
+        || invalid.expression.getText(tree) !== "!/^[1-9]\\d*$/.test(id)"
+        || !/^Response\.json\(.+, \{ status: 404 \}\)$/.test(invalid.thenStatement.expression?.getText(tree))) return false;
+    } else if (statements.length !== 1) return false;
+    const last = statements.at(-1);
+    const call = ts.isReturnStatement(last) && last.expression;
+    if (!call || !ts.isCallExpression(call) || !ts.isIdentifier(call.expression)
+      || call.expression.text !== "proxyDailyReport" || call.arguments[0]?.getText(tree) !== "request") return false;
+    const suffix = posix.dirname(tree.fileName).slice(DAILY.length);
+    if (!suffix) return call.arguments.length === 1;
+    return call.arguments.length === 2 && (byId
+      ? call.arguments[1].getText(tree) === '`/remarks/${id}`'
+      : ts.isStringLiteral(call.arguments[1]) && call.arguments[1].text === suffix);
+  });
+}
+
+function dailyProxyGuard() {
+  const file = DAILY + "/_proxy.ts";
+  if (!existsSync(join(ROOT, file))) return null;
+  const tree = ts.createSourceFile(file, readFileSync(join(ROOT, file), "utf8"), ts.ScriptTarget.Latest);
+  const proxy = tree.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === "proxyDailyReport"
+    && !node.modifiers?.some(mod => mod.kind === ts.SyntaxKind.DefaultKeyword)
+    && node.modifiers?.some(mod => mod.kind === ts.SyntaxKind.ExportKeyword));
+  const importsGuard = tree.statements.some(node => ts.isImportDeclaration(node)
+    && node.moduleSpecifier.text === "@/lib/admin/require-password-change-cleared"
+    && node.importClause?.getText(tree) === "{ ADMIN_TOKEN_COOKIE, requirePasswordChangeCleared }");
+  const importsCookies = tree.statements.some(node => ts.isImportDeclaration(node)
+    && node.moduleSpecifier.text === "next/headers" && node.importClause?.getText(tree) === "{ cookies }");
+  if (!importsGuard || !importsCookies || !proxy?.body) return null;
+  return guardWiring(tree, proxy.body);
 }
 
 if (!existsSync(API_ROOT)) {
@@ -159,10 +225,21 @@ if (routes.length === 0) {
   process.exit(1);
 }
 
+const dailyGuard = dailyProxyGuard();
+for (const rel of dailyRoutes.keys()) {
+  if (!routes.includes(rel)) fail("日报代理入口缺失:" + rel);
+}
 let guardedCount = 0;
 for (const rel of routes) {
   const source = readFileSync(join(ROOT, rel), "utf8");
-  const { called, returned, tokenBeforeReturn } = guardWiring(rel, source);
+  const tree = ts.createSourceFile(rel, source, ts.ScriptTarget.Latest);
+  const routeGuard = guardWiring(tree);
+  const methods = dailyRoutes.get(rel);
+  if (methods && (!dailyGuard || !dailyDelegates(tree, methods))) {
+    fail(rel + ":日报入口未完整返回受保护的 proxyDailyReport 调用，或共享代理缺失");
+    continue;
+  }
+  const { called, returned, tokenBeforeReturn } = methods ? dailyGuard : routeGuard;
   const exemptReason = EXEMPT[rel];
 
   if (exemptReason) {
@@ -180,7 +257,7 @@ for (const rel of routes) {
     fail(`${rel}:调用了闸门却没有按同一个结果提前 return,判定结果被丢弃(声明 ≠ 消费)。`);
     continue;
   }
-  if (tokenBeforeReturn) {
+  if (tokenBeforeReturn || routeGuard.tokenBeforeReturn) {
     fail(`${rel}:读取全权 token 前没有 return 闸门结果,改密态无法保证先返回明确原因。`);
     continue;
   }
