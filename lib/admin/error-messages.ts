@@ -4166,6 +4166,8 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   PROMOTION_METRICS_RESPONSE_INVALID: "收到的数据不完整，已停止显示",
   TREASURY_WATER_LEVEL_RESPONSE_INVALID: "收到的数据不完整，已停止显示",
   INVITATION_RESPONSE_INVALID: "收到的数据不完整，已停止显示。请重试。",
+  TEAM_STATISTICS_CHANGED: "统计已更新",
+  TEAM_SORT_INVALID: "团队排序条件无效，请重新选择。",
   INVITEE_QUERY_INVALID: "邀请名单查询条件无效，请重新打开名单。",
   USER_TEAM_READ_FORBIDDEN: "当前账号无权查看这位用户的邀请名单，请联系超级管理员。",
   SUPPORT_TEAM_READ_FORBIDDEN: "需要「客户资料 · 团队与互动」权限，请联系管理员在「角色管理」里开通。",

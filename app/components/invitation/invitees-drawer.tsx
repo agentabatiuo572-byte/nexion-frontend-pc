@@ -22,7 +22,9 @@ import { gapped, useEvenGaps } from "@/app/components/domain-views/even-gaps";
 import {
   InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView,
 } from "./invitation-counts-cell";
-import { supportCustomerNotFound } from "@/lib/admin/m-support-client";
+import { fetchInviteesForTeam, teamReadFailure, type TeamMembersPage } from "@/lib/admin/team-members-client";
+import { teamMembersView } from "@/lib/admin/team-display";
+import type { TeamContext } from "@/lib/admin/team-statistics";
 import { businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { operatorNicknameText } from "@/lib/admin/brand-copy";
 import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
@@ -30,8 +32,6 @@ import { useReach } from "@/lib/nav/use-reach";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
 import {
   DEFAULT_INVITEE_PAGE_SIZE,
-  fetchC1Invitees,
-  fetchSupportInvitees,
   INVITEE_PAGE_SIZES,
   inviteesDenial,
   type InviteePageSize,
@@ -45,6 +45,7 @@ import "./invitation-view.css";
 export interface InviteesSubject {
   /** 接口定位键：C1 为 userNo / userKey，客服为 customerId。 */
   targetId: string;
+  team?: TeamContext;
   name: string;
   userNo: string;
   directCount?: number | null;
@@ -65,6 +66,7 @@ export interface InviteesDrawerProps {
   /** 关闭抽屉后把焦点交回触发人数按钮（OP-46）。 */
   returnFocus?: () => HTMLElement | null;
   onClose: () => void;
+  onTeamReadFailure?: (failure: ReturnType<typeof teamReadFailure>) => void;
   onCustomerMissing?: (customerId: string) => void;
   /** 客服工作台可选回调：点可点行时直接打开客户资料抽屉；不传时跳完整客户档案路由。 */
   onOpenCustomer?: (customerId: string) => void;
@@ -136,6 +138,7 @@ export function InviteesDrawer({
   returnFocus,
   onClose,
   onCustomerMissing,
+  onTeamReadFailure,
   onOpenCustomer,
   loadPage,
 }: InviteesDrawerProps) {
@@ -146,7 +149,7 @@ export function InviteesDrawer({
   const [pageSize, setPageSize] = useState<InviteePageSize>(DEFAULT_INVITEE_PAGE_SIZE);
   const [retryTick, setRetryTick] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [data, setData] = useState<InviteesPage | null>(null);
+  const [data, setData] = useState<InviteesPage | TeamMembersPage | null>(null);
   const [lastMeta, setLastMeta] = useState<InviteesDisplayMeta | null>(null);
   const [error, setError] = useState("");
   const [forbidden, setForbidden] = useState<"" | "support-team" | "generic">("");
@@ -155,7 +158,9 @@ export function InviteesDrawer({
     indirect: subject?.indirectCount ?? null,
   });
 
-  const subjectKey = open && subject ? `${subject.targetId}:${initialRelation}:${initialPage}` : "";
+  const team = subject?.team;
+  const version = team?.mode === "PUBLISHED" ? team.teamVersion : team?.mode;
+  const subjectKey = open && subject ? `${subject.targetId}:${initialRelation}:${initialPage}:${version}` : "";
 
   // 打开另一个对象或从另一列进入时，先重置查询，再发请求。
   const [activeKey, setActiveKey] = useState(subjectKey);
@@ -176,6 +181,7 @@ export function InviteesDrawer({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [subjectKey]);
 
+  const reportFailure = useEffectEvent((failure: ReturnType<typeof teamReadFailure>) => onTeamReadFailure?.(failure));
   const customerMissing = useEffectEvent((customerId: string) => {
     onClose();
     onCustomerMissing?.(customerId);
@@ -191,9 +197,7 @@ export function InviteesDrawer({
 
     const task = loadPage
       ? loadPage({ targetId, scope, relation, pageNum: page, pageSize, signal: controller.signal })
-      : scope === "c1"
-        ? fetchC1Invitees(targetId, { relation, pageNum: page, pageSize, signal: controller.signal })
-        : fetchSupportInvitees(targetId, { relation, pageNum: page, pageSize, signal: controller.signal });
+      : fetchInviteesForTeam(scope, targetId, { relation, pageNum: page, pageSize, signal: controller.signal }, team);
 
     void task.then(
       (result) => {
@@ -204,12 +208,20 @@ export function InviteesDrawer({
           return;
         }
         setData(result);
+        if (result.status === "UNAVAILABLE") {
+          setError(teamMembersView(result).reason ?? "");
+          return;
+        }
         setLastMeta({
           showFunds: result.showFunds,
           fundsVisibility: result.fundsVisibility,
           hasMemberDetails: result.hasMemberDetails,
           showIp: result.showIp,
         });
+        if ("team" in result && result.status === "PARTIAL") {
+          const pages = teamMembersView(result).pageCount;
+          if (pages !== null && page > Math.max(1, pages)) setPage(Math.max(1, pages));
+        }
         if (result.status === "AVAILABLE" && result.total !== null) {
           setTabTotals((prev) => (
             relation === "DIRECT"
@@ -225,7 +237,9 @@ export function InviteesDrawer({
       (cause) => {
         if (controller.signal.aborted) return;
         setData(null);
-        if (scope === "support" && supportCustomerNotFound(cause)) {
+        const failure = teamReadFailure(cause);
+        reportFailure(failure);
+        if (failure.kind === "out-of-scope") {
           customerMissing(targetId);
           return;
         }
@@ -243,7 +257,7 @@ export function InviteesDrawer({
     });
 
     return () => controller.abort();
-  }, [open, targetId, activeKey, subjectKey, scope, relation, page, pageSize, retryTick]);
+  }, [open, targetId, activeKey, subjectKey, scope, relation, page, pageSize, retryTick, team]);
 
   const switchRelation = (next: InviteeRelation) => {
     if (next === relation) return;
@@ -279,8 +293,8 @@ export function InviteesDrawer({
   const colCount = 3 + (showLayer ? 1 : 0) + (showDetailColumns ? 2 : 0) + (showFunds ? 3 : 0);
   const isLoading = loading || (!data && !error && !forbidden && Boolean(targetId));
   const isFirstLoading = isLoading && !hasMeta;
-  // PARTIAL.total 仅表示已读数。分页范围和页签只使用同一关系上次确切的人数。
-  const exactTotal = relation === "DIRECT" ? tabTotals.direct : tabTotals.indirect;
+  // 二期按本次已读且命中的条数分页，根汇总不变。第一期仍用页签人数。
+  const pagingTotal = data && "team" in data ? data.total : relation === "DIRECT" ? tabTotals.direct : tabTotals.indirect;
   const showPager = !forbidden && !error && data && data.status !== "FAILED";
   // 读取范围可能在翻页时缩小。确切人数只用于展示，不能据此继续请求不可读的页。
   const lastReadablePage = data?.total == null ? 1 : Math.max(1, Math.ceil(data.total / pageSize));
@@ -332,12 +346,12 @@ export function InviteesDrawer({
           <span data-mono="">{subject.userNo}</span>
         </>
       )}
-      footer={showPager && exactTotal !== null && exactTotal > 0 ? (
+      footer={showPager && pagingTotal !== null && pagingTotal > 0 ? (
         <div className="inv-drawer-footer">
           <Pager
             label="邀请名单"
             sizeLabel="邀请名单"
-            total={exactTotal}
+            total={pagingTotal}
             page={page}
             pageSize={pageSize}
             sizes={INVITEE_PAGE_SIZES}

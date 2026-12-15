@@ -2,7 +2,7 @@
 
 /**
  * C1 查找用户与查看资料（列表页，PG-43）。
- * 列表、统计读 /api/admin/users/profiles、/overview；导出走 /profiles/export，带幂等键，原操作先存会话存储再发（OP-92）。
+ * 列表、统计读 /api/admin/users/team-stats/profiles、/overview；导出走 /profiles/export，带幂等键，原操作先存会话存储再发（OP-92）。
  * 点一行进 /users/search/<userNo> 的用户详情；冻结、调余额、安全处理在 C2、C3、C5 和详情的处理入口。
  */
 import { permName } from "@/lib/admin/rbac-labels";
@@ -21,6 +21,8 @@ import { INVITER_SCOPE_NOTE } from "@/app/components/invitation/invitation-view"
 import { InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
 import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
 import { inviterView } from "@/app/components/invitation/wiring";
+import { teamInvitationCounts, type TeamContext } from "@/lib/admin/team-statistics";
+import { teamReadFailure } from "@/lib/admin/team-members-client";
 import type { InviteeRelation } from "@/lib/admin/invitees-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
 import { C1PresenceBar, type PresenceSummaryState } from "./c1-presence-bar";
@@ -39,9 +41,10 @@ import {
   fetchC1Overview,
   fetchUserPresenceSummary,
   fetchUserProfilesPage,
+  fetchC1TeamProfilesPage,
   UsersRequestError,
   type User360Profile,
-  type UserPage,
+  type C1TeamProfilesPage,
   type UserProfileExportOptions,
   type UserProfilePresenceQuery,
 } from "@/lib/admin/user360-client";
@@ -441,10 +444,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [page, setPage] = useState(initial.page);
   const [pageSize, setPageSize] = useState(initial.pageSize);
 
-  const [list, setList] = useState<{ key: string; data: UserPage<User360Profile> } | null>(null);
+  const [list, setList] = useState<{ key: string; data: C1TeamProfilesPage } | null>(null);
+  const teamView = useRef<{ scope: string; epoch: typeof phoneEpoch; team: TeamContext } | null>(null);
   const [lastExportOptions, setLastExportOptions] = useState<{ scope: string; options: UserProfileExportOptions | undefined } | null>(null);
   const exportOptions = canRead && canExport && lastExportOptions?.scope === scope ? lastExportOptions.options : undefined;
-  const [listError, setListError] = useState("");
+  const [listFailure, setListFailure] = useState<unknown>(null);
+  const listError = listFailure ? displayAdminReadError(listFailure) : "";
   const [listLoading, setListLoading] = useState(true);
   const [listReload, setListReload] = useState(0);
   const [presenceRead, setPresenceRead] = useState<{ scope: string; state: PresenceSummaryState; reading: boolean } | null>(null);
@@ -579,27 +584,33 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setLastExportOptions(null);
       setInviteScope(null);
       setShape({ balance: false, device: false, funds: false });
-      setListError(displayAdminReadError(new Error("ADMIN_PERMISSION_DENIED")));
+      teamView.current = null;
+      setListFailure(new Error("ADMIN_PERMISSION_DENIED"));
       return;
     }
     if (lostAppliedPhone || requiresQuery) {
-      setList(null); setListLoading(false); setListError(""); setReadAt(null);
+      setList(null); setListLoading(false); setListFailure(null); setReadAt(null);
       return;
     }
     if (presenceWaiting) {
       setListLoading(true);
-      setListError("");
+      setListFailure(null);
       return;
     }
     setListLoading(true);
-    setListError("");
-    void fetchUserProfilesPage({ ...appliedQuery, ...(includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }).then((data) => {
+    setListFailure(null);
+    const previous = teamView.current?.scope === scope && teamView.current.epoch === phoneEpoch ? teamView.current.team : undefined;
+    void fetchC1TeamProfilesPage({ ...appliedQuery, ...(includeRobots ? { includeRobots: true } : {}), pageNum: page, pageSize }, previous).then((data) => {
       if (requestId !== listRequest.current) return;
+      teamView.current = { scope, epoch: phoneEpoch, team: data.team };
       setList({ key: listKey, data });
       setLastExportOptions({ scope, options: data.exportOptions });
       setReadAt(Date.now());
-      // 只有真人行能反映本账号的团队投影，空页和纯机器人页沿用上一次。
-      if (data.records.some(row => !isRobotRow(row))) {
+      // 新路由即使没有真人行也能判断资格。仅旧路由沿用人数投影探测。
+      if (data.team.mode !== "LEGACY") {
+        setInviteScope(data.team.mode === "NO_ACCESS" ? null : scope);
+        if (data.team.mode === "NO_ACCESS") setInviteesView(null);
+      } else if (data.records.some(row => !isRobotRow(row))) {
         setInviteScope(data.records.some(row => row.invitationCounts !== undefined) ? scope : null);
       }
       if (data.records.length) setShape({ balance: data.records.some((row) => present(row.walletUsdt) || present(row.walletNex) || row.funds !== undefined), device: data.records.some((row) => present(row.deviceCount)),
@@ -609,7 +620,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     }, (error) => {
       if (requestId !== listRequest.current) return;
       setList(null);
-      setListError(displayAdminReadError(error));
+      if (teamReadFailure(error).kind === "changed") teamView.current = null;
+      setListFailure(error);
     }).finally(() => {
       if (requestId === listRequest.current) setListLoading(false);
     });
@@ -1479,7 +1491,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             const sponsorLocked = sponsorPending.some(item => !sponsorTerminal(item.phase)
               && (item.record.subject.userNo === userNo || item.record.newSponsor.userNo === userNo));
             const robotHref = isRobotRow(row) ? robotAdminHref(row) : null;
-            const inviteCounts = isRobotRow(row) ? undefined : row.invitationCounts;
+            const inviteCounts = isRobotRow(row) ? undefined
+              : shown?.team.mode === "PUBLISHED" ? teamInvitationCounts(row.teamStats) : row.invitationCounts;
             return (
               <Tr key={userNo || textOf(row.id, String(index))} selected={(fundsUser !== null && fundsUser.userKey === userNo) || (inviteesView !== null && inviteesView.subject.targetId === userNo)}
                 onOpen={canOpenDetail ? () => openProfile(row) : robotHref ? () => router.push(robotHref) : undefined}>
@@ -1507,6 +1520,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                           relation,
                           subject: {
                             targetId: userNo,
+                            team: shown?.team,
                             name: nickname,
                             userNo,
                             directCount: inviteCounts?.status === "AVAILABLE" ? inviteCounts.direct : null,

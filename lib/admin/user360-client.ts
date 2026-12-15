@@ -24,6 +24,10 @@ import {
   parseInvitationCountReason, parseInvitationCounts, type InvitationCounts, parseInvitationInviter, parseInvitationInviterDetail, parseSupportInvitationInviterDetail,
   type InvitationCountReason, type InvitationInviter, type InvitationInviterDetail, type SupportInvitationInviterDetail,
 } from "./invitation-read-contract.ts";
+import {
+  checkTeamSort, parseTeamContext, parseTeamRow, teamVersionQuery,
+  type TeamContext, type TeamDirection, type TeamRow, type TeamSort,
+} from "./team-statistics";
 
 interface ApiResult<T> {
   code: number;
@@ -54,6 +58,17 @@ export interface UserProfileExportOptions {
 
 export interface UserProfilesPage extends UserPage<User360Profile> {
   exportOptions?: UserProfileExportOptions;
+}
+
+export interface C1TeamProfilesPage extends UserProfilesPage {
+  team: TeamContext;
+  records: (User360Profile & TeamRow)[];
+}
+
+export interface C1TeamProfilesQuery extends UserProfilePresenceQuery {
+  teamSort?: TeamSort;
+  teamDirection?: TeamDirection;
+  expectedTeamVersion?: string;
 }
 
 export type UserProfileExportMasking = "MASKED" | "NONE";
@@ -769,7 +784,7 @@ export async function usersRequest<T>(path: string, init?: RequestInit & { idemp
   }
   const result = (await response.text().then(text => {
     const exact = path.endsWith("/360") ? preserveUserFundAmounts(text) : text;
-    return JSON.parse(path.startsWith("/profiles")
+    return JSON.parse(path.startsWith("/profiles") || path.startsWith("/team-stats/profiles")
       ? exact.replace(/("(?:walletUsdt|walletNex)"\s*:\s*)(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)(?=\s*[,}])/g, '$1"$2"')
       : exact);
   }).catch(() => null)) as ApiResult<T> | null;
@@ -802,7 +817,8 @@ export async function usersRequest<T>(path: string, init?: RequestInit & { idemp
     const serverMessage = response.status >= 500 && !invalidReadResponse ? "INTERNAL_SERVER_ERROR" : result?.message;
     throw Object.assign(new UsersRequestError(
       response.status,
-      serverMessage,
+      (path.startsWith("/team-stats/profiles") || path.includes("/team-members?")) && typeof result?.message === "string"
+        && /^[A-Z][A-Z0-9_]+$/.test(result.message) ? result.message : serverMessage,
       formatAdminApiError(serverMessage, `USERS_REQUEST_FAILED_${response.status}`, method === "GET" || init?.readOnly ? "read" : "write"),
       result?.code,
       init?.includeRejectionData ? result?.data : undefined,
@@ -1149,10 +1165,35 @@ export async function fetchUserAccountActionContext(userKey: string) {
 }
 
 export async function fetchUserProfilesPage(query: UserProfilePresenceQuery = {}): Promise<UserProfilesPage> {
+  return readProfiles(query, false);
+}
+
+/** C1 主表独用。导出计数、C5 与 F1 保留原入口。 */
+export async function fetchC1TeamProfilesPage(query: C1TeamProfilesQuery = {}, previous?: TeamContext): Promise<C1TeamProfilesPage> {
+  const { teamSort = "DEFAULT", teamDirection = "ASC", expectedTeamVersion, ...base } = query;
+  checkTeamSort(teamSort, teamDirection);
+  const request = { ...base, teamSort, teamDirection, expectedTeamVersion: expectedTeamVersion ?? teamVersionQuery(previous).expectedTeamVersion };
+  try {
+    // 直接恢复深页时先取首页的版本，首屏结果不拼进目标页。
+    if ((base.pageNum ?? 1) > 1 && !request.expectedTeamVersion && previous?.mode !== "NO_STATS" && previous?.mode !== "NO_ACCESS") {
+      const first = await readProfiles({ ...request, pageNum: 1 }, true);
+      Object.assign(request, teamVersionQuery(first.team));
+    }
+    return await readProfiles(request, true);
+  } catch (error) {
+    if (error instanceof UsersRequestError && error.status === 404 && isUsersRouteAbsent(error)) {
+      return readProfiles(base, false);
+    }
+    throw error;
+  }
+}
+
+async function readProfiles(query: C1TeamProfilesQuery, withTeam: boolean): Promise<C1TeamProfilesPage> {
+  const path = withTeam ? "/team-stats/profiles" : "/profiles";
   const pageNum = query.pageNum ?? 1;
   const pageSize = query.pageSize ?? 50;
   const { usdtMin, usdtMax, nexMin, nexMax, includeRobots, ...rest } = query;
-  const page = await usersRequest<PageResult<User360Profile> & { exportOptions?: unknown }>(`/profiles${queryString({
+  const page = await usersRequest<PageResult<User360Profile> & JsonRecord>(`${path}${queryString({
     ...rest,
     ...(includeRobots !== undefined ? { includeRobots } : {}),
     walletUsdtMin: usdtMin,
@@ -1164,19 +1205,21 @@ export async function fetchUserProfilesPage(query: UserProfilePresenceQuery = {}
   })}`);
   const normalized = normalizePage(page, pageNum, pageSize);
   let exportOptions: UserProfileExportOptions | undefined;
-  if (Object.hasOwn(page, "exportOptions")) {
+  if (page.exportOptions != null) {
     const options = page.exportOptions;
     if (!isJsonRecord(options) || typeof options.advisorColumns !== "boolean" || typeof options.maskingSelectable !== "boolean") {
       throw new Error("AUTHORITATIVE_PAGE_INVALID:exportOptions");
     }
     exportOptions = { advisorColumns: options.advisorColumns, maskingSelectable: options.maskingSelectable };
   }
+  const team: TeamContext = withTeam ? parseTeamContext(page, query.expectedTeamVersion) : { mode: "LEGACY" };
   const records = normalized.records.map(profile => {
     const inviter = profile?.inviter === undefined ? undefined : supportObject(profile.inviter, "profile.inviter");
-    const { presence, invitationCounts, ...fields } = profile;
+    const { presence, invitationCounts, teamStatus, teamStats, ...fields } = profile;
     const robot = profile.robot === true;
     return {
       ...withCustomerPhoneFields(fields),
+      ...(team.mode === "PUBLISHED" && !robot ? parseTeamRow({ teamStatus, teamStats }) : {}),
       robot,
       ...(robot ? {} : { presence: parseUserPresence(presence) }),
       ...(invitationCounts === undefined ? {} : { invitationCounts: parseInvitationCounts(invitationCounts) }),
@@ -1187,7 +1230,7 @@ export async function fetchUserProfilesPage(query: UserProfilePresenceQuery = {}
       ...(profile && Object.hasOwn(profile, "lastLoginIp") ? { lastLoginIp: readLastLoginIp(profile.lastLoginIp) } : {}),
     };
   });
-  return { ...normalized, records, exportOptions };
+  return { ...normalized, records, exportOptions, team };
 }
 
 function filenameFromDisposition(disposition: string | null, fallback: string) {
