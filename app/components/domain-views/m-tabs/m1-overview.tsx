@@ -986,13 +986,15 @@ function SeatAssignmentModal({
             const boundAssignment = activeAssignmentByUserId.get(id);
             const alreadyBound = Boolean(boundAssignment);
             const boundToCurrent = boundAssignment?.agentAdminId === agent?.adminId;
-            // 第二行先写手机号，没有号码写用户编码；用户编码在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
+            // 第二行写用户编码；手机号在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
+            const phone = phoneOf(user);
+            const phoneTip = phone ? `手机号 ${phone}` : Object.hasOwn(user, "phoneMasked") && Object.hasOwn(user, "phoneFull") ? "没有可显示的手机号" : undefined;
             return (
-              <IconTip key={`${userNoOf(user)}-${id}`} label={`用户编码 ${userNoOf(user)}`}>
+              <IconTip key={`${userNoOf(user)}-${id}`} label={phoneTip ?? `用户编码 ${userNoOf(user)}`}>
               <div
                 data-proof="m1-seat-user-option"
                 role={alreadyBound ? undefined : "button"}
-                tabIndex={alreadyBound ? undefined : 0}
+                tabIndex={0}
                 onClick={() => {
                   if (!alreadyBound) toggleUser(user);
                 }}
@@ -1006,7 +1008,8 @@ function SeatAssignmentModal({
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{user.nickname || "未命名用户"}</span>
-                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{phoneOf(user) || userNoOf(user)}</span>
+                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)}</span>
+                  {phone && <span className="rd-sr-only">，手机号 {phone}</span>}
                 </span>
                 {alreadyBound && <span className="chip" style={{ height: 20, fontSize: 11, border: "none" }}>{boundToCurrent ? "已绑定" : "已绑定其他客服"}</span>}
                 {boundAssignment && boundToCurrent && (

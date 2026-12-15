@@ -202,7 +202,7 @@ export function D2AddressUsers({ open, onClose, scope, canReadUserDetail, onFilt
                       </tr></thead>
                       <tbody>
                         {page.records.map((record) => <Tr key={record.userId}>
-                          {/* 昵称 / 手机号两行，悬停看用户编码，能进用户详情时整格可点（PRD 第 4 条，customer-cell.tsx）。 */}
+                          {/* 昵称 / 用户编码两行，悬停看手机号，能进用户详情时整格可点（PRD 第 4 条，customer-cell.tsx）。 */}
                           <Td sticky="start" className="d2-addr-col-user"><CustomerCell row={record}
                             href={canReadUserDetail && record.userNo ? `/users/search/${encodeURIComponent(record.userNo)}` : undefined} /></Td>
                           {showAdvisor && <Td className="d2-addr-col-adv"><AdvisorCell record={record} /></Td>}

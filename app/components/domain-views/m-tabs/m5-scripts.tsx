@@ -1409,19 +1409,23 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
             const boundAssignment = activeAssignmentByUserId.get(id);
             const alreadyBound = Boolean(boundAssignment);
             const boundToCurrent = boundAssignment?.agentAdminId === agent.adminId;
-            // 第二行先写手机号，没有号码写用户编码；用户编码在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
+            // 第二行写用户编码；手机号在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
+            const phone = phoneOf(user);
+            const phoneTip = phone ? `手机号 ${phone}` : Object.hasOwn(user, "phoneMasked") && Object.hasOwn(user, "phoneFull") ? "没有可显示的手机号" : undefined;
+            const blocked = inputsLocked || alreadyBound;
             return (
-              <IconTip key={`${userNoOf(user)}-${id}`} label={`用户编码 ${userNoOf(user)}`}>
+              <IconTip key={`${userNoOf(user)}-${id}`} label={phoneTip ?? `用户编码 ${userNoOf(user)}`}>
               <button
                 type="button"
                 data-proof="advisor-user-option"
-                disabled={inputsLocked || alreadyBound}
-                onClick={() => toggleUser(user)}
+                aria-disabled={blocked || undefined}
+                onClick={() => { if (!blocked) toggleUser(user); }}
                 style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 10, border: `1px solid ${checked ? "var(--m-hd-border)" : "var(--border)"}`, background: checked ? "var(--m-hd-soft)" : alreadyBound ? "var(--bg-2)" : "transparent", cursor: alreadyBound ? "not-allowed" : "pointer", textAlign: "left", fontFamily: "inherit", opacity: alreadyBound ? 0.62 : 1 }}
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{user.nickname || "未命名用户"}</span>
-                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{phoneOf(user) || userNoOf(user)}</span>
+                  <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)}</span>
+                  {phone && <span className="rd-sr-only">，手机号 {phone}</span>}
                 </span>
                 {alreadyBound && <span className="chip m5-bound-chip">{boundToCurrent ? "已绑定" : "已绑定其他客服"}</span>}
                 {checked && <Icon name="check" size={15} />}

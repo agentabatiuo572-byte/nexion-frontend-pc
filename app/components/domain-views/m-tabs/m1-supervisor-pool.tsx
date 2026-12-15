@@ -356,17 +356,19 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
       {!loading && pool && !error && <>
         {records.length === 0 ? <BlockState state="empty" title={keyword || reasonFilter || groupId !== undefined ? "当前筛选下没有待分配客户，可调整或清除筛选。" : "当前没有待分配客户。"} /> : <Table label="待分配客户" className="m1-pool-table"><colgroup><col /><col /><col /><col /><col /><col /></colgroup><thead><Tr><Th control><Checkbox checked={wholePageSelected} indeterminate={visibleSelected > 0 && !wholePageSelected} disabled={!hasWrite || hasPendingRandomAssignment(adminId ?? 0)} onChange={toggleVisible} aria-label="选择或取消当前页客户" /></Th><Th>客户</Th><Th>入池原因</Th><Th>等待起点</Th><Th>客户留言</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{records.map(item => <Tr key={item.customerId} selected={selected.has(item.customerId)}>
           <Td><Checkbox checked={selected.has(item.customerId)} disabled={!hasWrite || hasPendingRandomAssignment(adminId ?? 0)} onChange={() => toggle(item)} aria-label={`选择客户 ${item.customerNo || item.customerId}`} /></Td>
-          {/* 昵称和手机号两行是同一个入口，点开入池详情；悬停和键盘聚焦看用户编码（同 customer-cell 的用户格）。没有号码时第二行写用户编码，没有昵称也没有号码时编码只写一次。 */}
+          {/* 昵称和用户编码两行是同一个入口，点开入池详情；悬停和键盘聚焦看手机号（同 customer-cell 的用户格）。没有昵称时编码只写一次。 */}
           <Td>{(() => {
             const nick = operatorNicknameText(item.displayName || "");
             const phone = customerPhoneDisplay(item, phoneAccess);
             const code = m1CustomerCode(item.customerId);
-            return <IconTip label={<span className="cust-tip">{nick && <span className="cust-tip-nick">{nick}</span>}<span>用户编码 <span className="m-user-code">{code}</span></span></span>}>
-              <button type="button" className="m1-pool-customer" onClick={() => setPoolDetail(item)}>
-                <span className="m1-pool-customer-main">{nick || (phone ? item.customerNo || item.customerId : code)}</span>
-                {(nick || phone) && <span className="rd-note m-user-code">{phone ?? code}</span>}
-              </button>
-            </IconTip>;
+            const phoneText = phone ? <>手机号 <span className="m-user-code">{phone}</span></>
+              : Object.hasOwn(item, "phoneMasked") && Object.hasOwn(item, "phoneFull") ? "没有可显示的手机号" : undefined;
+            const face = <button type="button" className="m1-pool-customer" onClick={() => setPoolDetail(item)}>
+              <span className="m1-pool-customer-main">{nick || code}</span>
+              {nick && <span className="rd-note m-user-code">{code}</span>}
+              {phone && <span className="rd-sr-only">，手机号 {phone}</span>}
+            </button>;
+            return phoneText ? <IconTip label={<span className="cust-tip">{nick && <span className="cust-tip-nick">{nick}</span>}<span>{phoneText}</span></span>}>{face}</IconTip> : face;
           })()}</Td>
           <Td><span title={POOL_REASONS[item.reason]}>{POOL_REASONS[item.reason]}</span><span className="rd-note">{item.autoEligible == null ? "自动资格未知" : item.autoEligible ? "可自动重试" : "需主管处理"}</span></Td>
           <Td><span className="sa-nowrap"><ListTime value={item.waitingSince || item.enteredAt} /></span><span className="rd-note">{item.waitingSince ? "客户留言后等待" : "进入待分配池"}</span></Td>
