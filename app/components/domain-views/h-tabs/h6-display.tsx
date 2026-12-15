@@ -1,6 +1,6 @@
 "use client";
 
-import type { ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { StateTone } from "@/app/components/rd";
 import { H6_REJECT_REASONS, type H6Batch, type H6BatchState, type H6Claim, type H6Rewards } from "@/lib/admin/h6-contract";
 import { fmtNum } from "@/lib/format";
@@ -112,6 +112,68 @@ export function splitH6Rewards(rewards: H6Rewards): { money: H6MoneyItem[]; extr
   return { money, extras };
 }
 
+/** 金额单行渲染：至少把末 3 位数字与单位绑在同一不换行片段内，数字与单位永不拆开、绝不出现行首空格；仅 12 位整数等极端金额允许在数字前段内部折行。 */
+export function H6MoneyAmount({
+  amount,
+  unit,
+  plus = false,
+  strong = false,
+}: {
+  amount: string;
+  unit: "USDT" | "UVT";
+  plus?: boolean;
+  strong?: boolean;
+}) {
+  const numCls = strong ? "h6-main-strong" : undefined;
+  const weakCls = strong ? "rd-weak" : undefined;
+  const plusCls = weakCls ? `${weakCls} h6-money-plus` : "h6-money-plus";
+  const unitCls = weakCls ? `${weakCls} h6-money-unit` : "h6-money-unit";
+
+  if (amount.length <= 4) {
+    return (
+      <span className="h6-money-tail">
+        {plus && (
+          <>
+            <span className={plusCls}>+</span>
+            {" "}
+          </>
+        )}
+        <span className={numCls}>{amount}</span>
+        {" "}
+        <span className={unitCls}>{unit}</span>
+      </span>
+    );
+  }
+
+  const tailStart = amount.length - 3;
+  const head = amount.slice(0, tailStart);
+  const tail = amount.slice(tailStart);
+
+  return (
+    <>
+      {plus ? (
+        <>
+          <span className="h6-money-lead">
+            <span className={plusCls}>+</span>
+            {" "}
+            <span className={numCls}>{head[0]}</span>
+          </span>
+          {head.length > 1 && (
+            <span className={numCls ? `${numCls} h6-money-num` : "h6-money-num"}>{head.slice(1)}</span>
+          )}
+        </>
+      ) : (
+        <span className={numCls ? `${numCls} h6-money-num` : "h6-money-num"}>{head}</span>
+      )}
+      <span className="h6-money-tail">
+        <span className={numCls}>{tail}</span>
+        {" "}
+        <span className={unitCls}>{unit}</span>
+      </span>
+    </>
+  );
+}
+
 /** 批次表「每张内容」拆分：每个币种单独一行且永不省略，转盘票和试用设备接在后面（放不下可单行省略并给全文）。 */
 export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?: string; plain: string } {
   const { money, extras } = splitH6Rewards(rewards);
@@ -124,9 +186,7 @@ export function formatBatchRewards(rewards: H6Rewards): { main: ReactNode; sub?:
         <span className="h6-reward-money">
           {money.map((item, idx) => (
             <span key={item.unit} className="h6-money-line">
-              {idx > 0 && <span className="rd-weak h6-money-plus">+{"\u00A0"}</span>}
-              <span className="h6-main-strong h6-money-num">{item.amount}</span>
-              <span className="rd-weak h6-money-unit">{"\u00A0"}{item.unit}</span>
+              <H6MoneyAmount amount={item.amount} unit={item.unit} plus={idx > 0} strong />
             </span>
           ))}
         </span>
@@ -213,6 +273,116 @@ export function MaskedGiftCode({ code }: { code: string }) {
   );
 }
 
+const MIDDLE_ID_TAIL_LEN = 8;
+
+function splitFixedMiddleId(value: string): { prefix: string; tail: string } | null {
+  const dashIdx = value.indexOf("-");
+  const prefix = dashIdx > 0 && dashIdx <= 4 ? value.slice(0, dashIdx + 1) : value.slice(0, 3);
+  if (value.length <= prefix.length + 1 + MIDDLE_ID_TAIL_LEN) return null;
+  return { prefix, tail: value.slice(-MIDDLE_ID_TAIL_LEN) };
+}
+
+/** 等宽单号 / 实例编号 / 批次号展示：放得下显示完整值，放不下显示固定前缀 +「…」+ 末 8 位，前后两段都不裁切、不留空隙；可见缩短片段与探针 aria-hidden，读屏通过 .rd-sr-only 读完整值。 */
+export function MiddleIdText({
+  value,
+  className,
+  reserveSibling = false,
+  title,
+}: {
+  value: string;
+  className?: string;
+  reserveSibling?: boolean;
+  title?: string;
+}) {
+  const parts = splitFixedMiddleId(value);
+  const wrapRef = useRef<HTMLSpanElement>(null);
+  const probeRef = useRef<HTMLSpanElement>(null);
+  const [shortened, setShortened] = useState(() => parts !== null);
+
+  useLayoutEffect(() => {
+    if (!parts) {
+      setShortened(false);
+      return;
+    }
+    const wrap = wrapRef.current;
+    const probe = probeRef.current;
+    const container = wrap?.parentElement;
+    if (!wrap || !probe || !container) return;
+
+    const measure = () => {
+      let siblingWidth = 0;
+      if (reserveSibling) {
+        const cs = getComputedStyle(container);
+        const gap = parseFloat(cs.columnGap || cs.gap || "0") || 0;
+        for (const child of Array.from(container.children)) {
+          if (child !== wrap && child instanceof HTMLElement) {
+            siblingWidth += child.offsetWidth + gap;
+          }
+        }
+      }
+      const available = container.clientWidth - siblingWidth;
+      const needed = probe.scrollWidth;
+      setShortened(available > 0 ? needed > available + 0.5 : true);
+    };
+
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    if (reserveSibling) {
+      for (const child of Array.from(container.children)) {
+        if (child !== wrap && child instanceof HTMLElement) observer.observe(child);
+      }
+    }
+    let cancelled = false;
+    if (typeof document !== "undefined" && document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (!cancelled) measure();
+      });
+    }
+    return () => {
+      cancelled = true;
+      observer.disconnect();
+    };
+  }, [value, parts !== null, reserveSibling]);
+
+  return (
+    <span
+      ref={wrapRef}
+      className={className ? `h6-mid-id ${className}` : "h6-mid-id"}
+      data-mono=""
+      data-shortened={shortened ? "" : undefined}
+      title={title ?? value}
+    >
+      {shortened && parts ? (
+        <>
+          <span className="h6-mid-fixed" aria-hidden="true">
+            <span>{parts.prefix}</span>
+            <span>{"\u2026"}</span>
+            <span>{parts.tail}</span>
+          </span>
+          <span className="rd-sr-only">{value}</span>
+        </>
+      ) : (
+        <span className="h6-mid-full">{value}</span>
+      )}
+      {parts && (
+        <span
+          ref={probeRef}
+          className={shortened ? "h6-mid-probe rd-cell-clip" : "h6-mid-probe"}
+          aria-hidden="true"
+        >
+          {value}
+        </span>
+      )}
+    </span>
+  );
+}
+
+/** 领取单号等宽展示：有空间时完整显示，放不下时显示固定「GC-…」加末 8 位，悬停可读全文。 */
+export function ClaimIdText({ claimId }: { claimId: string }) {
+  return <MiddleIdText value={claimId} reserveSibling />;
+}
+
 /** 领取记录中的试用设备当前状态映射（仅识别 USER_STOPPED / EXPIRED，其余统一「已结束」，不露原码）。 */
 export function formatClaimDeviceState(claim: Pick<H6Claim, "deviceState" | "endReason">): string {
   if (claim.deviceState === "ACTIVE") return "试用中";
@@ -223,6 +393,19 @@ export function formatClaimDeviceState(claim: Pick<H6Claim, "deviceState" | "end
     return "已结束";
   }
   return "—";
+}
+
+/** 领取记录试用设备的结束时间语义（开始时间即首列领取时间，不重复；试用中取计划结束 endsAt，已结束取实际结束 endedAt）。 */
+export function getClaimDeviceEndTime(
+  claim: Pick<H6Claim, "deviceState" | "endsAt" | "endedAt">,
+): { prefix: string; timeValue: string } | null {
+  if (claim.deviceState === "ACTIVE" && claim.endsAt) {
+    return { prefix: "至 ", timeValue: claim.endsAt };
+  }
+  if (claim.deviceState === "ENDED" && claim.endedAt) {
+    return { prefix: "", timeValue: claim.endedAt };
+  }
+  return null;
 }
 
 /**
