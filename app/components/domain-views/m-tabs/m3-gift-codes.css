@@ -26,6 +26,7 @@
 }
 
 .m3-gc-root .rd-fold-summary {
+  position: relative;
   display: inline-flex;
   flex-wrap: wrap;
   justify-content: flex-end;
@@ -42,11 +43,27 @@
   white-space: nowrap;
 }
 
-.m3-gc-sum-sep {
-  color: var(--rd-ink-3);
+.m3-gc-sum-part[data-tone="danger"] {
+  color: var(--rd-rose);
+  font-weight: var(--rd-weight-medium);
 }
 
-/* 窄栏默认（< 440px，如 M3 侧栏 276px）：内容贴齐左缘，最大化水平空间 */
+.m3-gc-sum-part[data-tone="warn"] {
+  color: var(--rd-amber);
+  font-weight: var(--rd-weight-medium);
+}
+
+.m3-gc-sum-part[data-tone="neutral"] {
+  color: var(--rd-ink-3);
+  font-weight: var(--rd-weight-regular);
+}
+
+.m3-gc-sum-sep {
+  color: var(--rd-ink-3);
+  font-weight: var(--rd-weight-regular);
+}
+
+/* 窄栏默认（< 480px，如 M3 侧栏 276px）：内容贴齐左缘，最大化水平空间 */
 .m3-gc-root .rd-fold[data-inset] > .rd-fold-body {
   padding-left: 0;
   padding-right: 0;
@@ -406,8 +423,9 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  column-gap: var(--rd-space-3);
+  column-gap: var(--rd-space-1);
   row-gap: var(--rd-space-1);
+  margin: 0;
   color: var(--rd-ink-3);
   font-size: var(--rd-text-axis);
   line-height: var(--rd-lh-axis);
@@ -420,11 +438,24 @@
   white-space: nowrap;
 }
 
-.m3-gc-trial-item .rd-list-time {
+.m3-gc-trial-sep {
+  color: var(--rd-ink-3);
+}
+
+.m3-gc-trial-time {
   color: var(--rd-ink-2);
   font-weight: var(--rd-weight-medium);
-  font-size: inherit;
-  line-height: inherit;
+}
+
+.m3-gc-time-tip {
+  border-radius: var(--rd-radius-tile-sm);
+  cursor: help;
+}
+
+.m3-gc-time-tip:focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+  background: var(--rd-surface-hover);
 }
 
 /* 码 / 批次 / 领取单号元信息行 */
@@ -470,14 +501,41 @@
   letter-spacing: -0.04em;
 }
 
-/* 等宽编号（批次、领取单号、实例编号）：放不下按 ST-04 末尾省略，悬停和聚焦看全文 */
-.m3-gc-mono {
-  display: block;
+/* 等宽编号（批次、领取单号、实例编号）：统一走 MiddleIdText，放得下完整显示，放不下「GC-…」「GCT-…」加末 8 位 */
+.m3-gc-root .h6-mid-id {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
   min-width: 0;
   max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  font-family: var(--rd-font-mono);
+}
+
+.m3-gc-root .h6-mid-fixed,
+.m3-gc-root .h6-mid-full {
   white-space: nowrap;
+}
+
+/* 缩短片段只给眼睛看：选中整格复制时只拿到 .rd-sr-only 里的完整值（ST-04） */
+.m3-gc-root .h6-mid-fixed {
+  user-select: none;
+}
+
+.m3-gc-root .h6-mid-probe {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  white-space: nowrap;
+  pointer-events: none;
+  user-select: none;
+}
+
+.m3-gc-mono {
   font-family: var(--rd-font-mono);
   font-size: var(--rd-text-note);
   line-height: var(--rd-lh-note);
@@ -489,11 +547,19 @@
   color: var(--rd-ink);
 }
 
-.m3-gc-mono[data-cut] {
+.m3-gc-id-trigger {
+  display: flex;
+  align-items: center;
+  flex: 1 1 0%;
+  min-width: 0;
+  outline: none;
+}
+
+.m3-gc-id-trigger[data-cut] > .h6-mid-id {
   cursor: help;
 }
 
-.m3-gc-mono:focus-visible {
+.m3-gc-id-trigger:focus-visible > .h6-mid-id {
   outline: 2px solid var(--rd-focus);
   outline-offset: 2px;
   background: var(--rd-surface-hover);
@@ -532,16 +598,32 @@
   color: var(--rd-ink);
 }
 
+.m3-gc-copy.rd-iconbtn[data-copied] {
+  color: var(--rd-emerald);
+}
+
+.m3-gc-copy-tip {
+  display: flex;
+  flex-direction: column;
+}
+
+.m3-gc-copy-tip-id {
+  font-family: var(--rd-font-mono);
+}
+
 .m3-gc-copied {
   flex: none;
   display: inline-flex;
   align-items: center;
-  gap: var(--rd-space-1);
   color: var(--rd-emerald);
   font-size: var(--rd-text-note);
   line-height: var(--rd-lh-note);
   font-weight: var(--rd-weight-medium);
   white-space: nowrap;
+}
+
+.m3-gc-copied:empty {
+  display: none;
 }
 
 .m3-gc-copy-fallback {
@@ -641,8 +723,8 @@
   line-height: var(--rd-lh-axis);
 }
 
-/* 宽版容器（>= 440px，覆盖 M1 客户抽屉 ~499px 与「在本页展开资料」弹窗 ~632px） */
-@container m3-gc (min-width: 440px) {
+/* 宽版容器（>= 480px，覆盖 M1 客户抽屉 499px 与「在本页展开资料」弹窗 590px；按实测保证宽版一行放下 35 位编号） */
+@container m3-gc (min-width: 480px) {
   .m3-gc-root .rd-fold[data-inset] > .rd-fold-body {
     padding-left: calc(var(--rd-icon-sm) + var(--rd-space-2));
   }

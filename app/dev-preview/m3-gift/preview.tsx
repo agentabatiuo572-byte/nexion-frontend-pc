@@ -110,7 +110,7 @@ const STATE_META: Record<PreviewStateName, { title: string; desc: string }> = {
   },
   copied: {
     title: "礼品码 · 复制与看全单号",
-    desc: "第 1 笔复制成功原位变「已复制」；第 2 笔窄栏省略单号悬停/聚焦显示完整值，宽栏完整显示不省略。",
+    desc: "第 1 笔复制成功保留按钮仅图标变对勾并在旁显示「已复制」；第 2 笔窄栏省略单号时复制按钮悬停/聚焦展示完整单号，宽栏完整显示不省略。",
   },
   "pending-review": {
     title: "礼品码 · 待审核与跨日锁定",
@@ -723,8 +723,9 @@ function PreviewBoard({
           border-top: 1px solid var(--rd-border);
         }
         .m3-gc-pv-drawer {
-          width: 540px;
+          width: 541px;
           max-width: 100%;
+          padding: 0;
           border-radius: var(--rd-r-panel);
           background: var(--rd-surface);
           border: 1px solid var(--rd-border);

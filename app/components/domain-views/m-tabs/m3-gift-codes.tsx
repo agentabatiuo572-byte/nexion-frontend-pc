@@ -7,12 +7,12 @@
  * 布局按容器宽度（@container m3-gc）自动切窄版与宽版（侧栏约 276 用窄版，M1 抽屉约 499 与弹窗 680 用宽版，放不下自动折行）。
  * 组件例外说明：窄栏下以多行卡片配合共用 Pager 展示可翻页的兑换记录（对 04 CP-46「翻页用表格」的已登记例外）。
  */
-import { Fragment, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { Check, Copy, Loader2, Lock } from "lucide-react";
-import { BlockState, Fold, IconButton, InlineRetry, ListTime, Pager, StatusTag, type StateTone } from "@/app/components/rd";
-import { MaskedGiftCode, formatH6Decimal } from "@/app/components/domain-views/h-tabs/h6-display";
-import { businessClock, businessDay, businessListTime, businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
+import { BlockState, Fold, IconTip, InlineRetry, Pager, StatusTag, type StateTone } from "@/app/components/rd";
+import { MaskedGiftCode, MiddleIdText, formatH6Decimal } from "@/app/components/domain-views/h-tabs/h6-display";
+import { businessClock, businessDay, businessListTime, businessZone, subscribeBusinessZone, type BusinessZone } from "@/lib/admin/business-time";
 import { fmtNum } from "@/lib/format";
 import "./m3-gift-codes.css";
 
@@ -220,6 +220,12 @@ function formatDecimalAmount(raw: string | null | undefined): string {
   return DECIMAL_PATTERN.test(trimmed) ? formatH6Decimal(trimmed) : trimmed;
 }
 
+interface FormattedGiftTime {
+  display: string;
+  fullWithZone: string;
+  iso?: string;
+}
+
 /** 业务时区参考日期（优先取服务端 evaluatedAt 当天，未给时回退当前业务日）。 */
 function referenceBusinessDay(evaluatedAt: string | null | undefined, zoneId: string): string {
   if (evaluatedAt) {
@@ -229,18 +235,41 @@ function referenceBusinessDay(evaluatedAt: string | null | undefined, zoneId: st
   return businessDay(0, zoneId);
 }
 
-/** 锁定解锁时间：同业务日写「今天 HH:mm」，跨日写日期（今年 MM-DD HH:mm，跨年 YYYY-MM-DD HH:mm）。 */
-function formatLockUntil(
-  lockedUntil: string,
-  evaluatedAt: string | null | undefined,
-  zoneId: string,
-): { display: string; full: string; iso?: string } {
-  const time = businessListTime(lockedUntil, zoneId);
-  if (!time.iso) return { display: time.short, full: time.full };
-  const refDay = referenceBusinessDay(evaluatedAt, zoneId);
-  const lockDay = time.full.slice(0, 10);
-  const display = lockDay === refDay ? `今天 ${businessClock(Date.parse(time.iso), zoneId)}` : time.short;
-  return { display, full: time.full, iso: time.iso };
+function addCalendarDays(ymd: string, days: number): string {
+  const [year, month, day] = ymd.split("-").map(Number);
+  return new Date(Date.UTC(year, month - 1, day + days)).toISOString().slice(0, 10);
+}
+
+/**
+ * 块内统一时间写法（F4 / DT-22）：
+ * 当天「今天 HH:mm」，次日「明天 HH:mm」，今年其余「MM-DD HH:mm」，非今年「YYYY-MM-DD HH:mm」；
+ * fullWithZone 保留完整绝对时间与业务时区名，用于悬停与聚焦提示。
+ */
+function formatGiftBlockTime(
+  value: unknown,
+  refDay: string,
+  zone: BusinessZone,
+): FormattedGiftTime {
+  const time = businessListTime(value, zone.zoneId);
+  if (!time.iso) return { display: time.short, fullWithZone: time.full };
+  const day = time.full.slice(0, 10);
+  const clock = time.full.slice(11, 16);
+  const nextDay = addCalendarDays(refDay, 1);
+  let display: string;
+  if (day === refDay) {
+    display = `今天 ${clock}`;
+  } else if (day === nextDay) {
+    display = `明天 ${clock}`;
+  } else if (day.slice(0, 4) === refDay.slice(0, 4)) {
+    display = time.full.slice(5);
+  } else {
+    display = time.full;
+  }
+  return {
+    display,
+    fullWithZone: `${time.full}（${zone.label}）`,
+    iso: time.iso,
+  };
 }
 
 /** 刷新失败旧数据时间戳（ST-36）：同业务日写 HH:mm，跨日写短日期；无有效 evaluatedAt 返回 null。 */
@@ -258,91 +287,268 @@ function formatErrorDetail(error: string | null | undefined, unaffectedSentence:
   return `${trimmed}。${unaffectedSentence}`;
 }
 
-/**
- * 等宽编号显示（ST-04 / TX-28）：DOM 放完整原值，放不下时由 CSS 末尾省略；
- * 仅在确实被省略（scrollWidth > clientWidth）时进 Tab 顺序并在悬停与键盘聚焦时弹出全文。
- */
-function OverflowMono({
-  value,
-  label,
-  strong = false,
+/** 悬停与聚焦均通过 Radix Tooltip 展示完整时间（含时区）；不叠原生 title（F10）。 */
+function GiftTimeTip({
+  time,
   className,
-  forceTooltip = false,
 }: {
-  value: string;
-  label: string;
-  strong?: boolean;
+  time: FormattedGiftTime;
   className?: string;
-  forceTooltip?: boolean;
 }) {
-  const textRef = useRef<HTMLSpanElement>(null);
-  const [cut, setCut] = useState(false);
   const [hovered, setHovered] = useState(false);
   const [focused, setFocused] = useState(false);
   const [dismissed, setDismissed] = useState(false);
 
-  useEffect(() => {
-    const el = textRef.current;
-    if (!el) return;
-    const measure = () => {
-      setCut(el.scrollWidth > el.clientWidth + 1);
-    };
-    measure();
-    const observer = new ResizeObserver(measure);
-    observer.observe(el);
-    return () => observer.disconnect();
-  }, [value]);
+  if (!time.iso) {
+    return <span className={className ? `m3-gc-time-val ${className}` : "m3-gc-time-val"}>{time.display}</span>;
+  }
 
-  const tipOpen = cut && (forceTooltip || (focused && !dismissed) || hovered);
-  const classes = [
-    "m3-gc-mono",
-    strong ? "m3-gc-mono-strong" : "",
-    className ?? "",
-  ].filter(Boolean).join(" ");
-
-  const node = (
-    <span
-      ref={textRef}
-      className={classes}
-      data-cut={cut ? "" : undefined}
-      tabIndex={cut || forceTooltip ? 0 : undefined}
-      title={value}
-      aria-label={`${label} ${value}`}
-      onPointerEnter={(event) => {
-        if (event.pointerType === "mouse") {
-          setHovered(true);
-          setDismissed(false);
-        }
-      }}
-      onPointerLeave={(event) => {
-        if (event.pointerType === "mouse") setHovered(false);
-      }}
-      onFocus={() => {
-        setFocused(true);
-        setDismissed(false);
-      }}
-      onBlur={() => setFocused(false)}
-      onKeyDown={(event) => {
-        if (event.key === "Escape") setDismissed(true);
-      }}
-    >
-      {value}
-    </span>
-  );
+  const tipOpen = (focused && !dismissed) || hovered;
+  const triggerClass = className ? `m3-gc-time-tip ${className}` : "m3-gc-time-tip";
 
   return (
     <Tooltip.Provider delayDuration={100}>
       <Tooltip.Root open={tipOpen} onOpenChange={(next) => { if (!next) setDismissed(true); }}>
         <Tooltip.Trigger asChild onPointerMove={(event) => event.preventDefault()} onFocus={(event) => event.preventDefault()}>
-          {node}
+          <time
+            className={triggerClass}
+            dateTime={time.iso}
+            tabIndex={0}
+            onPointerEnter={(event) => {
+              if (event.pointerType === "mouse") {
+                setHovered(true);
+                setDismissed(false);
+              }
+            }}
+            onPointerLeave={(event) => {
+              if (event.pointerType === "mouse") setHovered(false);
+            }}
+            onFocus={() => {
+              setFocused(true);
+              setDismissed(false);
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setDismissed(true);
+            }}
+          >
+            {time.display}
+          </time>
         </Tooltip.Trigger>
         <Tooltip.Portal>
-          <Tooltip.Content className="rd-tip m3-gc-mono-tip" side="top" align="start" sideOffset={6} collisionPadding={12}>
+          <Tooltip.Content
+            className="rd-tip"
+            data-keyboard={focused && !hovered ? "" : undefined}
+            side="top"
+            align="start"
+            sideOffset={6}
+            collisionPadding={12}
+          >
+            {time.fullWithZone}
+          </Tooltip.Content>
+        </Tooltip.Portal>
+      </Tooltip.Root>
+    </Tooltip.Provider>
+  );
+}
+
+/** 列表时间（不额外占 Tab 停点），块内同套「今天 / 明天 / MM-DD」写法，悬停给完整时间（含时区）。 */
+function GiftListTime({ time }: { time: FormattedGiftTime }) {
+  if (!time.iso) return <span className="rd-list-time">{time.display}</span>;
+  return (
+    <time className="rd-list-time" dateTime={time.iso} title={time.fullWithZone}>
+      {time.display}
+    </time>
+  );
+}
+
+/**
+ * 批次号 / 实例编号展示（MiddleIdText + ST-04）：
+ * 放得下显示完整值，放不下由 MiddleIdText 显示固定前缀 +「…」+ 末 8 位，读屏通过 .rd-sr-only 读完整值；
+ * 被缩短时可键盘聚焦并通过 Radix Tooltip 展示全文；内部 MiddleIdText 传 title="" 避免叠原生提示（F10），
+ * 不在 generic span 上写 aria-label（F7(c)）。
+ */
+function FocusMiddleId({
+  value,
+  className,
+  slotClassName,
+}: {
+  value: string;
+  className?: string;
+  slotClassName?: string;
+}) {
+  const triggerRef = useRef<HTMLSpanElement>(null);
+  const [shortened, setShortened] = useState(false);
+  const [hovered, setHovered] = useState(false);
+  const [focused, setFocused] = useState(false);
+  const [dismissed, setDismissed] = useState(false);
+
+  useLayoutEffect(() => {
+    const trigger = triggerRef.current;
+    const mid = trigger?.querySelector<HTMLElement>(".h6-mid-id");
+    if (!mid) return;
+    const sync = () => {
+      const next = mid.hasAttribute("data-shortened");
+      setShortened(next);
+      if (!next) {
+        setHovered(false);
+        setFocused(false);
+      }
+    };
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(mid, { attributes: true, attributeFilter: ["data-shortened"] });
+    return () => observer.disconnect();
+  }, [value]);
+
+  const tipOpen = shortened && ((focused && !dismissed) || hovered);
+  const triggerClasses = ["m3-gc-id-trigger", slotClassName ?? ""].filter(Boolean).join(" ");
+
+  return (
+    <Tooltip.Provider delayDuration={100}>
+      <Tooltip.Root open={tipOpen} onOpenChange={(next) => { if (!next) setDismissed(true); }}>
+        <Tooltip.Trigger asChild onPointerMove={(event) => event.preventDefault()} onFocus={(event) => event.preventDefault()}>
+          <span
+            ref={triggerRef}
+            className={triggerClasses}
+            data-cut={shortened ? "" : undefined}
+            tabIndex={shortened ? 0 : undefined}
+            onPointerOver={(event) => {
+              if (event.pointerType === "mouse" && (event.target as Element | null)?.closest(".h6-mid-id")) {
+                setHovered(true);
+                setDismissed(false);
+              }
+            }}
+            onPointerOut={(event) => {
+              if (event.pointerType === "mouse") {
+                const related = event.relatedTarget as Element | null;
+                if (!related?.closest(".h6-mid-id") || !event.currentTarget.contains(related)) {
+                  setHovered(false);
+                }
+              }
+            }}
+            onFocus={() => {
+              setFocused(true);
+              setDismissed(false);
+            }}
+            onBlur={() => setFocused(false)}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") setDismissed(true);
+            }}
+          >
+            <MiddleIdText value={value} title="" className={className} />
+          </span>
+        </Tooltip.Trigger>
+        <Tooltip.Portal>
+          <Tooltip.Content
+            className="rd-tip m3-gc-mono-tip"
+            data-keyboard={focused && !hovered ? "" : undefined}
+            side="top"
+            align="start"
+            sideOffset={6}
+            collisionPadding={12}
+          >
             {value}
           </Tooltip.Content>
         </Tooltip.Portal>
       </Tooltip.Root>
     </Tooltip.Provider>
+  );
+}
+
+/** 领取单号复制按钮（F1 / F8 / CP-29）：常驻不卸载，悬停与聚焦提示两行（「复制领取单号」+ 独立一行的完整单号）。 */
+function ClaimCopyButton({
+  claimNo,
+  copied,
+  retry = false,
+  forceTooltip = false,
+  onClick,
+}: {
+  claimNo: string;
+  copied: boolean;
+  retry?: boolean;
+  forceTooltip?: boolean;
+  onClick: () => void;
+}) {
+  const tipTitle = retry ? "重新复制领取单号" : "复制领取单号";
+  const tipLabel = (
+    <span className="m3-gc-copy-tip">
+      <span>{tipTitle}</span>
+      <span className="m3-gc-copy-tip-id" data-mono="">{claimNo}</span>
+    </span>
+  );
+  const button = (
+    <button
+      type="button"
+      className="rd-iconbtn m3-gc-copy"
+      data-copied={copied ? "" : undefined}
+      aria-label={`${tipTitle} ${claimNo}`}
+      onClick={onClick}
+    >
+      {copied ? <Check size={14} strokeWidth={2.2} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+    </button>
+  );
+
+  if (forceTooltip) {
+    return (
+      <Tooltip.Provider delayDuration={100}>
+        <Tooltip.Root open>
+          <Tooltip.Trigger asChild>{button}</Tooltip.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Content className="rd-tip" side="top" align="center" sideOffset={6} collisionPadding={12}>
+              {tipLabel}
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      </Tooltip.Provider>
+    );
+  }
+
+  return <IconTip label={tipLabel}>{button}</IconTip>;
+}
+
+/** 领取单号行（MiddleIdText + 常驻复制按钮 + 旁侧 role=status 已复制）。 */
+function ClaimNoRow({
+  claimNo,
+  copied,
+  previewTooltip,
+  onCopy,
+}: {
+  claimNo: string;
+  copied: boolean;
+  previewTooltip: boolean;
+  onCopy: () => void;
+}) {
+  const wrapRef = useRef<HTMLDivElement>(null);
+  const [shortened, setShortened] = useState(false);
+
+  useLayoutEffect(() => {
+    if (!previewTooltip) {
+      setShortened(false);
+      return;
+    }
+    const mid = wrapRef.current?.querySelector<HTMLElement>(".h6-mid-id");
+    if (!mid) return;
+    const sync = () => setShortened(mid.hasAttribute("data-shortened"));
+    sync();
+    const observer = new MutationObserver(sync);
+    observer.observe(mid, { attributes: true, attributeFilter: ["data-shortened"] });
+    return () => observer.disconnect();
+  }, [claimNo, previewTooltip]);
+
+  return (
+    <div ref={wrapRef} className="m3-gc-no-wrap">
+      <MiddleIdText value={claimNo} className="m3-gc-mono m3-gc-mono-strong" reserveSibling />
+      <ClaimCopyButton
+        claimNo={claimNo}
+        copied={copied}
+        forceTooltip={previewTooltip && shortened}
+        onClick={onCopy}
+      />
+      <span className="m3-gc-copied" role="status">
+        {copied ? "已复制" : null}
+      </span>
+    </div>
   );
 }
 
@@ -426,9 +632,19 @@ function ClaimRewardLine({ claim }: { claim: M3GiftClaimRecord }) {
   );
 }
 
-function TrialDeviceChamber({ trial }: { trial: M3GiftTrialDeviceReward }) {
+function TrialDeviceChamber({
+  trial,
+  refDay,
+  zone,
+}: {
+  trial: M3GiftTrialDeviceReward;
+  refDay: string;
+  zone: BusinessZone;
+}) {
   const status = formatM3GiftTrialStatus(trial);
   const instanceNo = trial.instanceNo?.trim() || "—";
+  const plannedEnd = formatGiftBlockTime(trial.plannedEndAt, refDay, zone);
+  const actualEnd = trial.state === "ENDED" ? formatGiftBlockTime(trial.endedAt, refDay, zone) : null;
 
   return (
     <div className="m3-gc-trial">
@@ -436,20 +652,26 @@ function TrialDeviceChamber({ trial }: { trial: M3GiftTrialDeviceReward }) {
         <span className="m3-gc-k">实例</span>
         {instanceNo === "—"
           ? <span className="m3-gc-mono m3-gc-trial-no">—</span>
-          : <OverflowMono value={instanceNo} label="实例编号" className="m3-gc-trial-no" />}
+          : <FocusMiddleId value={instanceNo} className="m3-gc-mono" slotClassName="m3-gc-trial-no" />}
         <StatusTag tone={status.tone} filled>{status.label}</StatusTag>
       </div>
-      <div className="m3-gc-trial-meta">
-        <span className="m3-gc-trial-item">领取时开始</span>
+      <p className="m3-gc-trial-meta">
+        <span className="m3-gc-trial-item">领取即开始</span>
+        <span className="m3-gc-trial-sep" aria-hidden="true">·</span>
+        <span className="rd-sr-only">，</span>
         <span className="m3-gc-trial-item">
-          计划结束 <ListTime value={trial.plannedEndAt} />
+          计划结束 <GiftTimeTip time={plannedEnd} className="m3-gc-trial-time" />
         </span>
-        {trial.state === "ENDED" && (
-          <span className="m3-gc-trial-item">
-            实际结束 <ListTime value={trial.endedAt} />
-          </span>
+        {actualEnd && (
+          <>
+            <span className="m3-gc-trial-sep" aria-hidden="true">·</span>
+            <span className="rd-sr-only">，</span>
+            <span className="m3-gc-trial-item">
+              实际结束 <GiftTimeTip time={actualEnd} className="m3-gc-trial-time" />
+            </span>
+          </>
         )}
-      </div>
+      </p>
     </div>
   );
 }
@@ -470,10 +692,19 @@ export function M3GiftCodes({
   const zone = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone);
   const [copyFeedback, setCopyFeedback] = useState<M3GiftCopyFeedback | null>(initialCopyFeedback);
   const copyTimer = useRef<number | undefined>(undefined);
+  const pendingFocusFailedClaimNo = useRef<string | null>(null);
+  const copyRawRefs = useRef(new Map<string, HTMLElement>());
 
   useEffect(() => {
     setCopyFeedback(initialCopyFeedback);
   }, [initialCopyFeedback]);
+
+  useLayoutEffect(() => {
+    if (copyFeedback?.status !== "failed") return;
+    if (pendingFocusFailedClaimNo.current !== copyFeedback.claimNo) return;
+    pendingFocusFailedClaimNo.current = null;
+    copyRawRefs.current.get(copyFeedback.claimNo)?.focus();
+  }, [copyFeedback]);
 
   useEffect(() => () => window.clearTimeout(copyTimer.current), []);
 
@@ -498,8 +729,11 @@ export function M3GiftCodes({
     : null;
   const isLocked = Boolean(activeLockedUntil);
 
-  const claimsHardError = claimsEffectiveStatus === "error";
-  const attemptsHardError = attemptsEffectiveStatus === "error";
+  const claimsRetryingError = claimsEffectiveStatus === "error" && Boolean(claims.refreshing);
+  const attemptsRetryingError = attemptsEffectiveStatus === "error" && Boolean(attempts.refreshing);
+  const claimsHardError = claimsEffectiveStatus === "error" && !claimsRetryingError;
+  const attemptsHardError = attemptsEffectiveStatus === "error" && !attemptsRetryingError;
+  const bothErrorStatus = claimsEffectiveStatus === "error" && attemptsEffectiveStatus === "error";
   const bothHardError = claimsHardError && attemptsHardError;
   const hasDanger = claimsHardError || attemptsHardError;
   const hasWarn = isLocked || claimsStale || attemptsStale;
@@ -525,42 +759,52 @@ export function M3GiftCodes({
   const claimsData = claimsEffectiveStatus === "ready" ? claims.data ?? null : null;
   const claimsTotal = claimsData ? claimsData.total : null;
   const showClaimsPager = Boolean(claimsData && claimsData.total > 0);
+  const refDay = referenceBusinessDay(claims.data?.evaluatedAt ?? attempts.data?.evaluatedAt, zone.zoneId);
 
-  // 折叠标题行摘要：同时露出锁定与读取失败（互不覆盖）；展开且分页条已显示「共 N 笔」时不重复总数（DP-61）。
-  const summaryParts: string[] = [];
+  // 折叠标题行摘要：每段按各自语义上色（F6 / DT-13）；重试中写「正在加载…」（F3 / ST-31）；展开且分页条已显示「共 N 笔」时不重复总数（DP-61）。
+  const summaryParts: Array<{ text: string; tone: "neutral" | "warn" | "danger" }> = [];
+  const claimsLoadingLike = claimsEffectiveStatus === "loading" || claimsRetryingError;
+  const attemptsLoadingLike = attemptsEffectiveStatus === "loading" || attemptsRetryingError;
   if (bothHardError) {
-    summaryParts.push("加载失败");
-  } else if (claimsEffectiveStatus === "loading" && attemptsEffectiveStatus === "loading") {
-    summaryParts.push("正在加载…");
+    summaryParts.push({ text: "加载失败", tone: "danger" });
+  } else if (claimsLoadingLike && attemptsLoadingLike) {
+    summaryParts.push({ text: "正在加载…", tone: "neutral" });
   } else {
     if (claimsHardError) {
-      summaryParts.push("兑换记录加载失败");
+      summaryParts.push({ text: "兑换记录加载失败", tone: "danger" });
     } else if (claimsStale) {
-      summaryParts.push("兑换记录刷新失败");
-    } else if (claimsEffectiveStatus === "loading") {
-      summaryParts.push("正在加载…");
+      summaryParts.push({ text: "兑换记录刷新失败", tone: "warn" });
+    } else if (claimsLoadingLike) {
+      summaryParts.push({ text: "正在加载…", tone: "neutral" });
     } else if (claimsTotal === 0) {
-      summaryParts.push("没有兑换记录");
+      summaryParts.push({ text: "没有兑换记录", tone: "neutral" });
     } else if (claimsTotal !== null && claimsTotal > 0 && !isOpen) {
-      summaryParts.push(`${fmtNum(claimsTotal)} 笔`);
+      summaryParts.push({ text: `${fmtNum(claimsTotal)} 笔`, tone: "neutral" });
     }
 
     if (attemptsHardError) {
-      summaryParts.push("失败记录加载失败");
+      summaryParts.push({ text: "失败记录加载失败", tone: "danger" });
     } else if (attemptsStale) {
-      summaryParts.push("失败记录刷新失败");
+      summaryParts.push({ text: "失败记录刷新失败", tone: "warn" });
+    } else if (attemptsRetryingError) {
+      summaryParts.push({ text: "正在加载…", tone: "neutral" });
     } else if (isLocked) {
-      summaryParts.push("兑换锁定中");
+      summaryParts.push({ text: "兑换锁定中", tone: "warn" });
     } else if (attemptsEffectiveStatus === "loading" && summaryParts.length === 0) {
-      summaryParts.push("正在加载…");
+      summaryParts.push({ text: "正在加载…", tone: "neutral" });
     }
   }
 
   const summaryNode = summaryParts.length > 0
     ? summaryParts.map((part, index) => (
-      <Fragment key={`${part}-${index}`}>
-        {index > 0 && <span className="m3-gc-sum-sep" aria-hidden="true">·</span>}
-        <span className="m3-gc-sum-part">{part}</span>
+      <Fragment key={`${part.text}-${index}`}>
+        {index > 0 && (
+          <>
+            <span className="m3-gc-sum-sep" aria-hidden="true">·</span>
+            <span className="rd-sr-only">，</span>
+          </>
+        )}
+        <span className="m3-gc-sum-part" data-tone={part.tone}>{part.text}</span>
       </Fragment>
     ))
     : null;
@@ -586,6 +830,7 @@ export function M3GiftCodes({
     } catch {
       ok = false;
     }
+    pendingFocusFailedClaimNo.current = ok ? null : claimNo;
     setCopyFeedback({ claimNo, status: ok ? "copied" : "failed" });
     if (ok) {
       copyTimer.current = window.setTimeout(() => {
@@ -595,7 +840,7 @@ export function M3GiftCodes({
   };
 
   const lockInfo = activeLockedUntil
-    ? formatLockUntil(activeLockedUntil, attempts.data?.evaluatedAt, zone.zoneId)
+    ? formatGiftBlockTime(activeLockedUntil, refDay, zone)
     : null;
 
   const attemptsData = attemptsEffectiveStatus === "ready" ? attempts.data ?? null : null;
@@ -624,9 +869,7 @@ export function M3GiftCodes({
                 <p className="m3-gc-lock-title">
                   兑换锁定中，
                   <strong>
-                    {lockInfo.iso
-                      ? <time dateTime={lockInfo.iso} title={lockInfo.full}>{lockInfo.display}</time>
-                      : lockInfo.display}
+                    <GiftTimeTip time={lockInfo} />
                   </strong>
                   {" "}解锁
                 </p>
@@ -669,7 +912,7 @@ export function M3GiftCodes({
               <BlockState
                 state="error"
                 title="兑换记录加载失败"
-                detail={formatErrorDetail(claims.error, bothHardError ? "其他客户资料不受影响。" : "最近兑换失败不受影响。")}
+                detail={formatErrorDetail(claims.error, bothErrorStatus ? "其他客户资料不受影响。" : "最近兑换失败不受影响。")}
                 onRetry={onRetryClaims}
                 retrying={Boolean(claims.refreshing)}
                 retryLabel="重试"
@@ -695,12 +938,12 @@ export function M3GiftCodes({
                       return (
                         <li className="m3-gc-claim" key={claim.claimNo}>
                           <div className="m3-gc-time">
-                            <ListTime value={claim.claimedAt} />
+                            <GiftListTime time={formatGiftBlockTime(claim.claimedAt, refDay, zone)} />
                           </div>
                           <div className="m3-gc-claim-body">
                             <ClaimRewardLine claim={claim} />
                             {claim.rewards.trialDevice && (
-                              <TrialDeviceChamber trial={claim.rewards.trialDevice} />
+                              <TrialDeviceChamber trial={claim.rewards.trialDevice} refDay={refDay} zone={zone} />
                             )}
                             <div className="m3-gc-line">
                               <span className="m3-gc-k">码</span>
@@ -712,7 +955,7 @@ export function M3GiftCodes({
                               <span className="m3-gc-k">批次</span>
                               {batchId === "—"
                                 ? <span className="m3-gc-mono">—</span>
-                                : <OverflowMono value={batchId} label="批次号" />}
+                                : <FocusMiddleId value={batchId} className="m3-gc-mono" />}
                             </div>
                             <div className={feedback === "failed" ? "m3-gc-line m3-gc-line-failed" : "m3-gc-line"}>
                               <span className="m3-gc-k">领取单号</span>
@@ -721,40 +964,32 @@ export function M3GiftCodes({
                               ) : feedback === "failed" ? (
                                 <div className="m3-gc-copy-fallback">
                                   <div className="m3-gc-copy-raw-row">
-                                    <code className="m3-gc-copy-raw" tabIndex={0} aria-label={`完整领取单号 ${claimNo}`}>{claimNo}</code>
-                                    <IconButton
-                                      className="m3-gc-copy"
-                                      aria-label={`重新复制领取单号 ${claimNo}`}
-                                      onClick={() => void handleCopy(claimNo)}
+                                    <code
+                                      ref={(el) => {
+                                        if (el) copyRawRefs.current.set(claimNo, el);
+                                        else copyRawRefs.current.delete(claimNo);
+                                      }}
+                                      className="m3-gc-copy-raw"
+                                      tabIndex={0}
                                     >
-                                      <Copy size={14} aria-hidden="true" />
-                                    </IconButton>
+                                      {claimNo}
+                                    </code>
+                                    <ClaimCopyButton
+                                      claimNo={claimNo}
+                                      copied={false}
+                                      retry
+                                      onClick={() => void handleCopy(claimNo)}
+                                    />
                                   </div>
                                   <span className="m3-gc-copy-fail" role="alert">复制失败，请选中后手动复制</span>
                                 </div>
                               ) : (
-                                <div className="m3-gc-no-wrap">
-                                  <OverflowMono
-                                    value={claimNo}
-                                    label="领取单号"
-                                    strong
-                                    forceTooltip={previewTooltipClaimNo === claimNo}
-                                  />
-                                  {feedback === "copied" ? (
-                                    <span className="m3-gc-copied" role="status">
-                                      <Check size={14} strokeWidth={2.2} aria-hidden="true" />
-                                      已复制
-                                    </span>
-                                  ) : (
-                                    <IconButton
-                                      className="m3-gc-copy"
-                                      aria-label={`复制领取单号 ${claimNo}`}
-                                      onClick={() => void handleCopy(claimNo)}
-                                    >
-                                      <Copy size={14} aria-hidden="true" />
-                                    </IconButton>
-                                  )}
-                                </div>
+                                <ClaimNoRow
+                                  claimNo={claimNo}
+                                  copied={feedback === "copied"}
+                                  previewTooltip={previewTooltipClaimNo === claimNo}
+                                  onCopy={() => void handleCopy(claimNo)}
+                                />
                               )}
                             </div>
                           </div>
@@ -816,7 +1051,7 @@ export function M3GiftCodes({
               <BlockState
                 state="error"
                 title="失败记录加载失败"
-                detail={formatErrorDetail(attempts.error, bothHardError ? "其他客户资料不受影响。" : "兑换记录不受影响。")}
+                detail={formatErrorDetail(attempts.error, bothErrorStatus ? "其他客户资料不受影响。" : "兑换记录不受影响。")}
                 onRetry={onRetryAttempts}
                 retrying={Boolean(attempts.refreshing)}
                 retryLabel="重试"
@@ -834,7 +1069,7 @@ export function M3GiftCodes({
                 <ol className="m3-gc-att-list">
                   {attemptRows.map((attempt) => (
                     <li key={attempt.id}>
-                      <ListTime value={attempt.attemptedAt} />
+                      <GiftListTime time={formatGiftBlockTime(attempt.attemptedAt, refDay, zone)} />
                       <span className="m3-gc-att-reason">{formatM3GiftAttemptCategory(attempt.category)}</span>
                     </li>
                   ))}
