@@ -7,9 +7,10 @@ import { memberHref, inviterHref, useTeamMembers } from "@/app/components/invita
 import type { createTeamVisit } from "./detail-team-visit";
 
 export function useDetailTeam({
-  visit, projection, selected, pending, identity, userKey, userNo, nickname, support, scoped, onFailure,
+  visit, route, projection, selected, pending, identity, userKey, userNo, nickname, support, scoped, onFailure,
 }: {
   visit: ReturnType<typeof createTeamVisit>;
+  route: string;
   projection?: DetailTeam;
   selected: boolean;
   pending: boolean;
@@ -31,7 +32,7 @@ export function useDetailTeam({
     onViewStateChange: visit.apply, onTeamReadFailure: onFailure,
   });
 
-  const returnTo = visit.returnTo(members.view);
+  const returnTo = visit.returnTo(members.view, route);
   const reachable = (href: string | null) => href && !members.isLoading
     && reach(href, support ? ["service_m1_read", "service_m3_read"] : "user_c1hub_read") ? href : null;
   const stats = canList ? teamStatsView(projection.stats) : null;
@@ -50,6 +51,6 @@ export function useDetailTeam({
     lostPhone: visit.lostPhone, focus: visit.focus, revoked: visit.revoked,
     memberLink: (row: TeamMember) => reachable(memberHref(row, scope, canList, returnTo)),
     inviterLink: (inviter: MemberInviter | undefined) => reachable(inviterHref(inviter, scope, canList, returnTo)),
-    onProfileNavigate: (member: string, column: "member" | "inviter") => visit.remember(members.view, { member, column }),
+    onProfileNavigate: (member: string, column: "member" | "inviter") => visit.remember(members.view, { member, column }, returnTo),
   };
 }

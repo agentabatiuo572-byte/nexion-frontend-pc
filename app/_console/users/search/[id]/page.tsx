@@ -973,8 +973,9 @@ export default function UserDetailPage() {
   const scoped = supportScope || (session?.supportScopedReader ?? session?.role === "support");
   // 切换页签或改名单条件不重新消费来源。账号、权限、入口、用户变化才开启另一次查看。
   const teamEligible = !scoped || !!session?.authorities.includes("service_customer_team_read");
-  const visit = useMemo(() => createTeamVisit(session?.adminId ?? 0, scoped, requestedReturnTo),
-    [readKey, session?.adminId, scoped, requestedReturnTo]);
+  const teamRoute = `${pathname}${searchParams?.size ? `?${searchParams}` : ""}`;
+  const visit = useMemo(() => createTeamVisit(session?.adminId ?? 0, scoped, teamRoute),
+    [readKey, session?.adminId, scoped, pathname, requestedReturnTo]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [writeResult, setWriteResult] = useState<{ key: string; text: string; tone: StateTone } | null>(null);
@@ -1747,7 +1748,7 @@ export default function UserDetailPage() {
   const devicesAlert = deviceExceptions > 0;
   const referralRetry = { onRetry: () => { referralFocus.arm(); void retryReferral(); }, retrying: referralRetrying || loading || writeBusy, rereading: referralRetrying };
   const team = useDetailTeam({
-    visit, projection: detailKey === readKey ? detail?.detailTeam : undefined, selected: activeTab === "team",
+    visit, route: teamRoute, projection: detailKey === readKey ? detail?.detailTeam : undefined, selected: activeTab === "team",
     pending: loading || referralRetrying, identity: readKey, userKey, userNo, nickname, support: supportScope, scoped,
     onFailure(failure) {
       if (currentReadKey.current !== readKey || loadedKey.current !== readKey) return;
