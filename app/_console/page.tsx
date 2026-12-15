@@ -8,7 +8,7 @@
  */
 import "./overview/b-domain.css";
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Download, RefreshCw } from "lucide-react";
 import { Button, Fact, Facts, InlineRetry, Notice, PageHeader, RdPage, StatusTag } from "@/app/components/rd";
 import { BDomainWarnings } from "@/app/components/dashboard/b-domain-state";
@@ -24,7 +24,8 @@ import { fetchB2Reserve } from "@/lib/admin/b2-client";
 import { businessClock, businessReadClock, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
 import { DAILY_REPORT_PATH, fetchHomeYesterday } from "@/lib/admin/daily-report-client";
 import { fetchD1TopupOverview, fetchD2Withdrawals } from "@/lib/admin/d-client";
-import { supportClient } from "@/lib/admin/m-support-client";
+import { countSupportTodo, watchSupportTodo } from "@/app/components/shell/use-service-badges";
+import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { PERSONAL_TODO_HOME, SUPPORT_TODO_HOME } from "@/lib/admin/support-todo-route";
 import { opsAlertHref, refreshJ1DutyAlerts, useJ1DutyAlerts } from "@/lib/admin/ops-dashboard-client";
 import { B5_FROM_HOME, B5_PATH } from "@/lib/admin/risk-feed";
@@ -60,7 +61,6 @@ const countOrphaned = async () => (await fetchD2Withdrawals({ status: TX_ORPHANE
 /** 提现审核页「系统处理中」分组的状态（d2-withdrawals.tsx STATUS_GROUPS），那页也是一个状态一个请求，数一致。 */
 const SYSTEM_PROCESSING = ["SUBMITTED", "EXTENDED_HOLD", "REVIEW_PASSED", "PROCESSING", "SENT"];
 const countSystemProcessing = async () => (await Promise.all(SYSTEM_PROCESSING.map((status) => fetchD2Withdrawals({ status, pageNum: 1, pageSize: 1 })))).reduce((sum, page) => sum + page.total, 0);
-const countSupportTodo = async () => (await supportClient.customers({ pageNum: 1, pageSize: 1, filter: "TODO" })).total;
 
 /** 接口给的角色，认不出写「其他」，不丢这一条（B0-H06）。 */
 function approvalOwner(row: A2OperationRow): PendingRow["owner"] {
@@ -119,7 +119,10 @@ export default function CommandCenter() {
   const orphaned = useBlock(countOrphaned, Boolean(withdrawHref), refreshKey);
   // 有 M 读权限但没有客服读取范围的账号，接口回 403，这一行不出现，不算读取失败。
   const canReadSupportTodo = blocks.support;
-  const supportTodo = useBlock(countSupportTodo, canReadSupportTodo, refreshKey, true);
+  const authEpoch = useAdminAuth((state) => state.authEpoch);
+  const sessionKey = adminShellSessionKey(session, authEpoch);
+  const loadSupportTodo = useCallback(() => countSupportTodo(sessionKey), [sessionKey]);
+  const supportTodo = useBlock(loadSupportTodo, canReadSupportTodo, refreshKey, true);
   const supportPolling = canReadSupportTodo && !supportTodo.denied;
   const polling = { supportPolling, j1Polling: canReadJ1 };
   const j1 = useJ1DutyAlerts(canReadJ1);
@@ -130,9 +133,8 @@ export default function CommandCenter() {
   const reloadSupport = supportTodo.reload;
   useEffect(() => {
     if (!supportPolling) return undefined;
-    const timer = window.setInterval(reloadSupport, 30_000);
-    return () => window.clearInterval(timer);
-  }, [supportPolling, reloadSupport]);
+    return watchSupportTodo(sessionKey, reloadSupport);
+  }, [supportPolling, sessionKey, reloadSupport]);
 
   const { ledger, liquidity, rhythm, riskRadar, warnings, alerts } = bDomain;
   // 刷新失败时不用旧的资金数据下结论（T05 第 4 条）。
