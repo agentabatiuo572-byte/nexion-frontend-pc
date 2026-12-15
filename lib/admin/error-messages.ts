@@ -4183,6 +4183,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   TRON_ADDRESS_INVALID: "TRC20 地址格式不对，这次没有生效；请核对地址。",
   // H6 礼品码（建批、审批、批次/码操作与查询，对应后端 GiftCode* 码表）。
   GIFT_CODE_FORBIDDEN: "当前账号没有这项礼品码操作权限，请联系超级管理员在「角色管理」里核对授权。",
+  GIFT_TRIAL_ACTION_FORBIDDEN: "这台是礼品码试用设备，后台不能单独操作；到期或用户停用后会自动收回。",
   GIFT_CODE_SUPER_ADMIN_REQUIRED: "这项操作只有超级管理员能做，请由超级管理员处理。",
   GIFT_CODE_BATCH_INVALID: "批次奖励内容、张数、限领或有效天数不符合要求，这次没有提交。请逐项核对后重试。",
   GIFT_CODE_COVERAGE_UNAVAILABLE: "兑付覆盖率暂时读不到，这次没有执行。请稍后再试；一直读不到请联系值班人员。",
