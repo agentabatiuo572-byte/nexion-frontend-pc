@@ -29,6 +29,8 @@ import { ListTime, BlockState, Button, Explain, Fact, Facts, Field, Fold, IconBu
 import { AlertTriangle, ChevronDown } from "lucide-react";
 import { WITHDRAWAL_STAGE_LABEL, fundReasonText, withdrawalStageTone, type FundReasonCode, type SupportFundCurrencySummary, type SupportFundSummary, type WithdrawalStage } from "@/lib/admin/support-funds";
 import { OrderNo, STAGE_ICON, depositTone, flowStatusLabel, flowStatusLabels, sumEquals } from "./support-fund-parts";
+import { M3GiftCodes } from "./m3-gift-codes";
+import { useM3GiftCodes } from "./use-m3-gift-codes";
 import "./m3-customer-profile.css";
 import { ROBOT_LABEL, ROBOT_WRITE_BLOCKED, RobotAdminLink } from "../c7/robot-badge";
 
@@ -189,8 +191,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   const [fundReadState, setFundRead] = useState<{ scope: string; summary?: SupportFundSummary; absent?: true; error?: string } | null>(null);
   const [fundRetry, setFundRetry] = useState(0);
   const [detailSection, setDetailSection] = useState("");
-  const [recordSection, setRecordSection] = useState("");
-  const open360 = (section = "") => { setDetailSection(section); setRecordSection(section); setView360(true); };
+  const [recordSection, setRecordSection] = useState<string | null>(null);
+  const open360 = (section = "") => { setDetailSection(section); setRecordSection(section || null); setView360(true); };
   /** 支付安全详情是「客户资料全部分组」弹窗里的子页，确认这一步也在同一个弹窗里换内容，不叠层（BUG-826，09）。侧栏点「查看详情」也打开这个弹窗。 */
   const [paySub, setPaySub] = useState<{ id: string; release: boolean } | null>(null);
   const [payFrame, setPayFrame] = useState<PaymentSecurityFrame | null>(null);
@@ -256,7 +258,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     setTag(""); setNote(""); annotationWrite.current = null; setWriting(false); setWriteError("");
     setError(message);
   };
-  const denied = (cause: unknown, fromRead = false) => {
+  const denied = (cause: unknown, fromRead: boolean | "gift" = false) => {
     if (isSupportSessionExpired(cause)) {
       if (!fromRead) revokeScope(displayAdminReadError(cause));
       return true;
@@ -264,11 +266,18 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     if (!isSupportScopeDenial(cause)) return false;
     if (revokedScope.current !== scopeKey) {
       revokeScope();
-      ctx.invalidateScope(conversation?.id, customerId, fromRead && source === "M3" && supportCustomerNotFound(cause)
-        ? { text: "你没有查看这位客户的权限", page: "M3" } : undefined);
+      ctx.invalidateScope(conversation?.id, customerId, fromRead === "gift" || (fromRead && source === "M3" && supportCustomerNotFound(cause))
+        ? { text: "你没有查看这位客户的权限", page: source } : undefined);
     }
     return true;
   };
+  const canReadGifts = session?.authorities.some(code => code === "service_m1_read" || code === "service_m3_read");
+  const gifts = useM3GiftCodes({
+    customerId, requestStamp, authorization: canReadGifts && !scopeDenied ? profileAuthorization : null,
+    isCurrent: () => stamp.current === requestStamp,
+    onDenied: cause => denied(cause, "gift"),
+  });
+  const giftAlert = Boolean(gifts && (gifts.claims.error || gifts.attempts.error || gifts.attempts.data?.lockedUntil));
   // 资料卡的「重试」只重读 /360；设备、流水、维护记录各有自己的读取和参数，读成的不重来（ST-35，复审 F04）。范围被收回时各块都已清空，才全部重读。
   const retryProfile = () => { if (stamp.current !== requestStamp) return; if (revokedScope.current === scopeKey) { revokedScope.current = ""; setReload(n => n + 1); } else setProfileRetry(n => n + 1); };
   const applyPaymentIdentity = (group: SupportProfile["identity"]) => {
@@ -834,6 +843,8 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     <Fold inset title="设备信息" explain={deviceScope} {...recordFold("设备信息")} alert={Boolean(pageError.devices)} summary={pageError.devices ? "加载失败" : devicesRead ? `持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`} · 在网 ${onlineDevices === "-" ? EMPTY : `${onlineDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载…"}>{pageError.devices ? <div role="alert">{pageError.devices}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></div> : !deviceGroup ? <p role="status">正在加载设备…</p> : deviceGroup.status !== "READY" ? <p>{statusText[deviceGroup.status]}<Button size="sm" onClick={()=>setPageRetry(n=>n+1)}>重试设备</Button></p> : <><Row numeric="count" label="持有设备" value={deviceStatuses?.heldCount==="READY"?deviceGroup.data?.heldCount:null}/><Row numeric="count" label="在网设备" value={deviceGroup.data?.onlineCount}/><Row numeric label="实际总算力" value={deviceGroup.data?.hashrateTotal}/><p className="m-admin-muted">设备记录（含历史）</p>{!devices.length&&<p>没有设备记录。</p>}{devices.map((r,i)=><Fold inset key={String(r.id??i)} title={show(r.name)} summary={isGiftCodeTrial(r.sourceChannel) ? `${GIFT_CODE_TRIAL_NAME} · ${show(r.instanceNo)}` : show(r.instanceNo)}>{isGiftCodeTrial(r.sourceChannel) && <Row label="来源" value={GIFT_CODE_TRIAL_NAME}/>}<Row label="在网情况" value={labelState(r.runtimeStatus)}/><Row numeric label="实际算力" value={r.hashrate}/><Row numeric amount label="实际收益" value={r.dailyUsdt}/><Row label="最近心跳" value={dates(r.heartbeatAt)}/><Row label="激活时间" value={dates(r.activatedAt)}/></Fold>)}</>}
       {devicePager && (typeof devicePager.total === "number" ? <Pager label="设备信息" total={devicePager.total} page={devicePager.page} pageSize={devicePager.pageSize} loading={!deviceGroup} sizes={deviceSize.sizes} onPage={setDevicePage} onPageSize={deviceSize.onPageSize} /> : devicePager.hasRows && <div className="rd-pager" data-list-pager="" data-list-label="设备信息"><span className="rd-pager-range">第 {devicePager.page} 页 · 共 — 条</span><div className="rd-pager-tools"><span className="rd-pager-size"><Select aria-label="设备信息每页条数" disabled={!deviceGroup} value={String(devicePager.pageSize)} onChange={value => deviceSize.onPageSize(Number(value))} options={deviceSize.sizes.map(size => ({ value: String(size), label: `${size} 条/页` }))} /></span><Button size="sm" aria-label="设备信息 上一页" disabled={!deviceGroup || devicePage<=1} onClick={()=>setDevicePage(devicePage-1)}>上一页</Button><Button size="sm" aria-label="设备信息 下一页" disabled onClick={()=>setDevicePage(devicePage+1)}>下一页</Button></div></div>)}
     </Fold>
+    {gifts && <M3GiftCodes key={profileAuthorization} {...gifts} {...recordFold("礼品码")}
+      open={recordSection === null ? giftAlert : recordSection === "礼品码"} />}
     <Group title="标签与内部备注" {...recordFold("标签与内部备注")} summary={`${tags.length} 个标签 · ${asRows(annotations?.notes).length} 条备注`} {...groupReadProps("annotations")} failed={Boolean(error)}
       available={(annotations || systemTags?.length || isRobot) ? <><p className="rd-form-group-title">系统标签（只读）</p><div className="m3-profile-tags">{isRobot && !systemTags?.includes(ROBOT_LABEL) && <span>{ROBOT_LABEL}</span>}{systemTags?.map(t=><span key={String(t)}>{show(t)}</span>)}</div></> : undefined}>
       {/* 资料重读期间标签和备注都不能改：原因在这一组顶上常显一次（OP-126）；有更优先的原因（不能写、正在保存、上次刷新失败）时不写。 */}
@@ -929,6 +940,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
         </>}
         <Fold inset title="账户与设备" explain={<><p>{deviceScope}</p><p>时间为{businessZone().label}。</p></>} actions={detailLink("设备信息")} alert={Boolean(pageError.devices)||deviceGroup?.status==="ERROR"} summary={pageError.devices ? "设备读取失败" : devicesRead ? `在网 ${onlineDevices === "-" ? EMPTY : heldDevices === "-" ? `${onlineDevices} 台` : onlineDevices} / 持有 ${heldDevices === "-" ? EMPTY : `${heldDevices} 台`}` : deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}>{pageError.devices ? <p className="m3-profile-state" role="alert">{pageError.devices}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重试设备</button></p> : !deviceGroup || deviceGroup.status !== "READY" ? <p className="m3-profile-state">{deviceGroup ? statusText[deviceGroup.status] : "正在加载设备…"}<button type="button" className="m3-profile-link" onClick={()=>setPageRetry(n=>n+1)}>重新加载</button></p> : <><Row label="持有设备" value={heldDevices}/><Row label="在网设备" value={compactSupportBoardValue(deviceGroup.data?.onlineCount, "count")}/><Row label="实际总算力" value={show(deviceGroup.data?.hashrateTotal)}/></>}{!profileFailed && <><Row label="地区" value={identity?.region}/><Row label="注册时间" value={dates(identity?.registeredAt)}/><Row label="最近登录" value={dates(identity?.lastLoginAt)}/><Row label="最近有效活动" value={dates(service?.lastEffectiveAt)}/></>}</Fold>
         {!profileFailed && (statisticsGroup?.status === "FORBIDDEN" ? <DeniedRow title="首充与邀请" /> : <Fold inset title="首充与邀请" actions={detailLink("首充与邀请统计")} alert={statisticsGroup?.status === "ERROR" || !!countsHead || statisticsSummaryStale} alertTone={statisticsGroup?.status === "ERROR" ? "danger" : "warn"} summary={statisticsGroup?.status === "READY" ? statisticsSummaryStale ? "刷新失败" : countsHead || `首充：${firstState}` : statisticsGroup ? statusText[statisticsGroup.status] : "正在加载…"}>{statisticsState ?? <div className="m3-invite-group" aria-busy={statisticsInFlight || undefined}>{statisticsStale(true)}<NodeRow label="首充状态">{firstStateNode}</NodeRow>{countRows(true)}<NodeRow label={`邀请累充（${nexGridBrandText(summaryCurrency)}）`}>{statisticMoney(statistics?.invitations.deposits.find(row=>row.currency===summaryCurrency)?.deposits, true)}</NodeRow><Row label="账户活跃" value={statistics?.activity.status === "AVAILABLE" ? statistics.activity.state === "ACTIVE" ? "活跃" : statistics.activity.state === "INACTIVE" ? "近期未活跃" : EMPTY : EMPTY}/></div>}{statisticsLive}</Fold>)}
+        {gifts && <M3GiftCodes key={profileAuthorization} {...gifts} />}
         <section className="m3-profile-section"><div className="m3-profile-heading"><h4>快捷操作</h4></div><nav className="m3-profile-shortcuts" aria-label="客户快捷入口">{([["历史会话","历史会话","clock",undefined],["重置密码","账户操作","lock",accountActionsBlockedByRobot?ROBOT_WRITE_BLOCKED:canResetPassword?undefined:passwordHelp],["账户操作","账户操作","wallet",accountActionsBlockedByRobot?ROBOT_WRITE_BLOCKED:hasAccountEntry?undefined:accountHelp],[readOnlyAnnotations?"查看备注":"添加备注","标签与内部备注","doc",undefined]] as const).filter(([,section]) => accountEntry || section !== "账户操作").map(([label,section,icon,blocked])=><Button key={label} aria-label={`打开客户资料查看${label}`} disabledReason={blocked} onClick={()=>open360(section)}><span aria-hidden="true"><Icon name={icon} size={15}/></span>{label}</Button>)}</nav>{accountEntry && !accountActionsBlockedByRobot && (!canResetPassword || !hasAccountEntry) && <p className="m3-profile-state">账户操作受限 <Explain label="账户操作受限的说明" content={!canResetPassword && !hasAccountEntry ? "这个账号不能重置密码和办账户操作，把鼠标放到按钮上看谁能办。" : !canResetPassword ? "这个账号不能重置密码，把鼠标放到按钮上看谁能办。" : "这个账号不能办账户操作，把鼠标放到按钮上看谁能办。"} /></p>}</section>
       </>}
     </div>

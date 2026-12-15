@@ -147,6 +147,7 @@ export interface M3GiftCodesProps {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
+  onRefresh?: () => void;
   /** 仅重试「兑换记录」这一路。 */
   onRetryClaims?: () => void;
   /** 仅重试「最近兑换失败」这一路。 */
@@ -690,7 +691,7 @@ export function M3GiftCodes({
                   <ol className="m3-gc-list">
                     {claimsData.records.map((claim) => {
                       const feedback = copyFeedback?.claimNo === claim.claimNo ? copyFeedback.status : null;
-                      const claimNo = claim.claimNo?.trim() || "—";
+                      const claimNo = claim.claimNo?.trim() ? claim.claimNo : "—";
                       const batchId = claim.batchId?.trim() || "—";
                       return (
                         <li className="m3-gc-claim" key={claim.claimNo}>
