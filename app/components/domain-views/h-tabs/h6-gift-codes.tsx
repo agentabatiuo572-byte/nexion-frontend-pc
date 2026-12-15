@@ -6,6 +6,8 @@ import {
   AlertTriangle,
   Ban,
   BookOpen,
+  Check,
+  Copy,
   Download,
   ExternalLink,
   FileText,
@@ -23,6 +25,7 @@ import {
   Explain,
   FilterBar,
   FilterField,
+  IconButton,
   Input,
   KeepText,
   ListBand,
@@ -64,6 +67,7 @@ import { fmtNum } from "@/lib/format";
 import { useH6A2Action } from "@/lib/nav/use-reach";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import {
+  ClaimIdText,
   H6_PAGE_SIZES,
   H6_STATE_FILTER_GROUPS,
   H6_STATE_META,
@@ -74,6 +78,7 @@ import {
   formatCheckResultNote,
   formatClaimDeviceState,
   formatClaimRewardParts,
+  getClaimDeviceEndTime,
   h6A2Href,
   splitH6Rewards,
   type H6ListHooks,
@@ -240,6 +245,30 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
   const [claimErrorAt, setClaimErrorAt] = useState<number | null>(null);
   const [claimReloadTick, setClaimReloadTick] = useState(0);
   const claimReqSeqRef = useRef(0);
+  const [copiedClaimId, setCopiedClaimId] = useState<string | null>(null);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => () => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+  }, []);
+
+  const handleCopyClaimId = useCallback((claimId: string) => {
+    if (!navigator.clipboard) {
+      ctx.toast("复制失败，请手动选择", "error");
+      return;
+    }
+    void navigator.clipboard.writeText(claimId).then(
+      () => {
+        setCopiedClaimId(claimId);
+        if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = setTimeout(() => {
+          setCopiedClaimId((prev) => (prev === claimId ? null : prev));
+        }, 2000);
+        ctx.toast("已复制", "success");
+      },
+      () => ctx.toast("复制失败，请手动选择", "error"),
+    );
+  }, [ctx]);
 
   // 已知批次号缓存（用于「领取记录」页签批次下拉候选）
   // 待接线：若后续后端新增独立「全部批次下拉」接口，替换当前从已加载批次页汇总的候选来源。
@@ -1329,12 +1358,12 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                   <thead>
                     <tr>
                       <Th className="h6-claim-col-time">{`领取时间（${zone.label}）`}</Th>
-                      <Th className="h6-claim-col-user">用户编码</Th>
+                      <Th className="h6-claim-col-user">用户编码 · 领取单号</Th>
                       <Th className="h6-claim-col-batch">批次</Th>
                       <Th className="h6-claim-col-code">码（打码）</Th>
                       <Th className="h6-claim-col-reward">整组内容</Th>
                       <Th className="h6-claim-col-usdt">直发 USDT（领取时）</Th>
-                      <Th className="h6-claim-col-device">试用设备 · 当前状态</Th>
+                      <Th className="h6-claim-col-device">{`试用设备 · 状态（${zone.label}）`}</Th>
                     </tr>
                   </thead>
                   <tbody>
@@ -1354,15 +1383,40 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                               ? "直发 USDT 待审核"
                               : null;
                         const codeBatchFold = `${claim.batchId} · 序号 ${fmtNum(claim.serial)}`;
+                        const isCopied = copiedClaimId === claim.claimId;
                         const hasTrial = Boolean(claim.instanceNo || claim.deviceState);
                         const deviceStateText = formatClaimDeviceState(claim);
+                        const deviceEnd = getClaimDeviceEndTime(claim);
+                        const deviceEndFmt = deviceEnd ? businessListTime(deviceEnd.timeValue, zone.zoneId) : null;
+                        const showDeviceEnd = Boolean(deviceEnd && deviceEndFmt && deviceEndFmt.short !== "—");
+                        const deviceSubTitle = showDeviceEnd && deviceEnd && deviceEndFmt
+                          ? `${deviceStateText} · ${deviceEnd.prefix}${deviceEndFmt.full}`
+                          : deviceStateText;
                         return (
                           <Tr key={claim.claimId}>
                             <Td className="h6-claim-col-time">
                               <ListTime value={claim.claimedAt} />
                             </Td>
                             <Td className="h6-claim-col-user">
-                              <Cell num full main={<span className="h6-main-strong">{claim.userCode}</span>} />
+                              <Cell
+                                num
+                                full
+                                main={<span className="h6-main-strong">{claim.userCode}</span>}
+                                sub={
+                                  <span className="h6-claim-id-row">
+                                    <ClaimIdText claimId={claim.claimId} />
+                                    <IconButton
+                                      className="h6-claim-copy"
+                                      data-size="sm"
+                                      data-copied={isCopied ? "" : undefined}
+                                      aria-label={isCopied ? `已复制 ${claim.claimId}` : `复制领取单号 ${claim.claimId}`}
+                                      onClick={() => handleCopyClaimId(claim.claimId)}
+                                    >
+                                      {isCopied ? <Check size={13} aria-hidden /> : <Copy size={13} aria-hidden />}
+                                    </IconButton>
+                                  </span>
+                                }
+                              />
                             </Td>
                             <Td className="h6-claim-col-batch">
                               <Cell
@@ -1378,7 +1432,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                 main={<MaskedGiftCode code={claim.maskedCode} />}
                                 sub={
                                   <span
-                                    className="h6-fold-only h6-sub-ellipsis"
+                                    className="h6-fold-only h6-sub-ellipsis rd-cell-clip"
                                     title={codeBatchFold}
                                     aria-label={codeBatchFold}
                                   >
@@ -1411,7 +1465,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                             <span className="h6-claim-inline-space" aria-hidden="true"> </span>
                                           )}
                                           <span
-                                            className="h6-claim-extra"
+                                            className="h6-claim-extra rd-cell-clip"
                                             title={extrasText ?? undefined}
                                             aria-label={extrasText ?? undefined}
                                           >
@@ -1427,7 +1481,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                 sub={
                                   usdtFoldText ? (
                                     <span
-                                      className="h6-fold-only h6-sub-ellipsis"
+                                      className="h6-fold-only h6-sub-ellipsis rd-cell-clip"
                                       title={usdtFoldText}
                                       aria-label={usdtFoldText}
                                     >
@@ -1460,11 +1514,21 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                   full
                                   main={<span className="h6-main-strong">{claim.instanceNo ?? "—"}</span>}
                                   sub={
-                                    <span className="h6-sub-ellipsis" title={deviceStateText} aria-label={deviceStateText}>
+                                    <span
+                                      className="h6-sub-ellipsis h6-claim-device-sub rd-cell-clip"
+                                      title={deviceSubTitle}
+                                      aria-label={deviceSubTitle}
+                                    >
                                       {deviceStateText}
+                                      {showDeviceEnd && deviceEnd && (
+                                        <>
+                                          {` · ${deviceEnd.prefix}`}
+                                          <ListTime value={deviceEnd.timeValue} />
+                                        </>
+                                      )}
                                     </span>
                                   }
-                                  title={`${claim.instanceNo ?? "—"} · ${deviceStateText}`}
+                                  title={`${claim.instanceNo ?? "—"} · ${deviceSubTitle}`}
                                 />
                               ) : (
                                 <span className="h6-zero">—</span>

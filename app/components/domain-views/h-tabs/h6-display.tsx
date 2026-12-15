@@ -213,6 +213,24 @@ export function MaskedGiftCode({ code }: { code: string }) {
   );
 }
 
+/** 领取单号等宽展示：有空间时完整显示，放不下时按 ST-04 中间省略并保留末 6 位，悬停可读全文。 */
+export function ClaimIdText({ claimId }: { claimId: string }) {
+  const tail = 6;
+  if (claimId.length <= tail + 8) {
+    return (
+      <span className="h6-mid-id" data-mono="" title={claimId} aria-label={claimId}>
+        <span className="h6-mid-head rd-cell-clip">{claimId}</span>
+      </span>
+    );
+  }
+  return (
+    <span className="h6-mid-id" data-mono="" title={claimId} aria-label={claimId}>
+      <span className="h6-mid-head rd-cell-clip">{claimId.slice(0, -tail)}</span>
+      <span className="h6-mid-tail">{claimId.slice(-tail)}</span>
+    </span>
+  );
+}
+
 /** 领取记录中的试用设备当前状态映射（仅识别 USER_STOPPED / EXPIRED，其余统一「已结束」，不露原码）。 */
 export function formatClaimDeviceState(claim: Pick<H6Claim, "deviceState" | "endReason">): string {
   if (claim.deviceState === "ACTIVE") return "试用中";
@@ -223,6 +241,19 @@ export function formatClaimDeviceState(claim: Pick<H6Claim, "deviceState" | "end
     return "已结束";
   }
   return "—";
+}
+
+/** 领取记录试用设备的结束时间语义（开始时间即首列领取时间，不重复；试用中取计划结束 endsAt，已结束取实际结束 endedAt）。 */
+export function getClaimDeviceEndTime(
+  claim: Pick<H6Claim, "deviceState" | "endsAt" | "endedAt">,
+): { prefix: string; timeValue: string } | null {
+  if (claim.deviceState === "ACTIVE" && claim.endsAt) {
+    return { prefix: "至 ", timeValue: claim.endsAt };
+  }
+  if (claim.deviceState === "ENDED" && claim.endedAt) {
+    return { prefix: "", timeValue: claim.endedAt };
+  }
+  return null;
 }
 
 /**
