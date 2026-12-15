@@ -403,6 +403,11 @@
   white-space: nowrap;
 }
 
+/* 缩短片段只给眼睛看：选中整格复制时只拿到 .rd-sr-only 里的完整值（ST-04）。 */
+.h6-mid-fixed {
+  user-select: none;
+}
+
 .h6-mid-probe {
   position: absolute;
   left: 0;

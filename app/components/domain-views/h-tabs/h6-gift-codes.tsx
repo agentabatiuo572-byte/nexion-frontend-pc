@@ -1613,7 +1613,7 @@ export default function H6GiftCodes({ ctx, hooks }: { ctx: H6Ctx; hooks?: H6List
                                         )}
                                       </span>
                                     }
-                                    title={`${claim.instanceNo ?? "—"} · ${deviceSubTitle}`}
+                                    title={`${claim.instanceNo ?? "—"}\n${deviceSubTitle}`}
                                   />
                                 ) : (
                                   <span className="h6-zero">—</span>
