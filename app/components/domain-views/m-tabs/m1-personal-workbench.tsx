@@ -742,9 +742,11 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
   const canOpenInvitees = teamList.allowed && !!activeTeam && activeTeam.mode !== "NO_ACCESS" && !rowsError;
   const isTeamLegacy = activeTeam?.mode === "LEGACY";
   const isTeamNoStats = teamList.allowed && activeTeam?.mode === "NO_STATS";
-  const isTeamNoAccess = !teamList.allowed || !activeTeam || activeTeam.mode === "NO_ACCESS";
+  const isTeamNoAccess = !teamList.allowed || activeTeam?.mode === "NO_ACCESS";
   const isTeamPublished = teamList.allowed && activeTeam?.mode === "PUBLISHED";
-  const teamControlsDisabled = rowsLoading || !!rowsError;
+  const teamUnresolved = teamList.allowed && activeTeam === undefined;
+  const isTeamShell = isTeamPublished || teamUnresolved;
+  const teamControlsDisabled = !isTeamPublished || rowsLoading || !!rowsError;
   const teamFresh = activeTeam && teamList.allowed ? teamFreshness(activeTeam, freshNow) : null;
   useEffect(() => {
     if (!isTeamPublished) return;
@@ -769,28 +771,28 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     { key: "login", label: "上次登录", locked: "上次登录列不能关" },
     { key: "action", label: "操作", locked: "操作列不能关" },
   ]);
-  const teamAmountVisible = isTeamPublished && personalColumns.isVisible("teamAmount");
-  const directTeamVisible = isTeamPublished && personalColumns.isVisible("directTeam");
-  const indirectTeamVisible = isTeamPublished && personalColumns.isVisible("indirectTeam");
-  const firstSevenTeamVisible = isTeamPublished && personalColumns.isVisible("firstSevenTeam");
-  const selfPaymentVisible = isTeamPublished && personalColumns.isVisible("selfPayment");
+  const teamAmountVisible = isTeamShell && personalColumns.isVisible("teamAmount");
+  const directTeamVisible = isTeamShell && personalColumns.isVisible("directTeam");
+  const indirectTeamVisible = isTeamShell && personalColumns.isVisible("indirectTeam");
+  const firstSevenTeamVisible = isTeamShell && personalColumns.isVisible("firstSevenTeam");
+  const selfPaymentVisible = isTeamShell && personalColumns.isVisible("selfPayment");
   const teamExtraCount = Number(teamAmountVisible) + Number(directTeamVisible) + Number(indirectTeamVisible) + Number(firstSevenTeamVisible) + Number(selfPaymentVisible);
   const personalPickerColumns = {
     ...personalColumns,
-    all: personalColumns.all.filter(col => !PERSONAL_EXTRA_TEAM_COLS.includes(col.key as (typeof PERSONAL_EXTRA_TEAM_COLS)[number]) || isTeamPublished),
+    all: personalColumns.all.filter(col => !PERSONAL_EXTRA_TEAM_COLS.includes(col.key as (typeof PERSONAL_EXTRA_TEAM_COLS)[number]) || isTeamShell),
   };
   const personalColumnCount = 5 + Number(showInviter) + Number(showInviteCounts) + teamExtraCount;
   const activeTeamSort = teamOrder.teamSort ?? "DEFAULT";
   const activeTeamDirection = teamOrder.teamDirection ?? "DESC";
   const personalDirLabels: readonly [string, string] = activeTeamSort === "TEAM_AMOUNT_USDT" ? ["从高到低", "从低到高"] : ["从多到少", "从少到多"];
-  const teamColSortMark = isTeamPublished && activeTeamSort !== "DEFAULT" && (
+  const teamColSortMark = isTeamShell && activeTeamSort !== "DEFAULT" && (
     activeTeamSort === "TEAM_COUNT"
     || activeTeamSort === "TEAM_PAID_COUNT"
     || (activeTeamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible)
     || (activeTeamSort === "DIRECT_PAID_COUNT" && !directTeamVisible)
   ) ? <TeamSortMark sort={activeTeamSort} direction={activeTeamDirection} directionLabels={personalDirLabels} /> : undefined;
-  const teamHeaderSub = !isTeamPublished ? undefined
-    : teamFresh?.text ?? (rowsLoading ? "统计截至 —" : "累计");
+  const teamHeaderSub = !isTeamShell ? undefined
+    : teamFresh?.text ?? (teamUnresolved || rowsLoading ? "统计截至 —" : "累计");
   const teamHeaderSubTone = teamFresh?.state === "delayed" || teamFresh?.state === "failed" ? "warn" as const : undefined;
   function openInvitees(row: SupportCustomer, relation: TeamRelation, trigger: HTMLButtonElement) {
     if (!canOpenInvitees || row.robot || relation === "ALL" && team?.mode !== "PUBLISHED") return;
@@ -906,11 +908,11 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
       title="我的客户"
       sub={<>
         <span>共 {rows ? fmtNum(rows.total) : rowsLoading && customerTotal ? fmtNum(customerTotal) : "—"} 位 · {businessZone().label}</span>
-        {(isTeamPublished || isTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
+        {(isTeamShell || isTeamNoStats) && <span className="m1-panel-hint">团队列里带<span className="tm-hint-u">下划线</span>的人数可点开名单，其余团队数和金额只显示</span>}
       </>}
-      explain={isTeamPublished || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
+      explain={isTeamShell || isTeamNoStats ? "按当前邀请关系统计，和奖励结算记录不一定一致。直接邀请为第 1 层，间接邀请为第 2 层及以下全部；团队订单额为累计有效付款净额（USDT）。" : undefined}
       actions={<>
-        {isTeamPublished && (
+        {isTeamShell && (
           <>
             <TeamSortControls
               sort={activeTeamSort}

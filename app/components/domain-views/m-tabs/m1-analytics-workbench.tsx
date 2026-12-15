@@ -673,6 +673,7 @@ function CustomerStatisticsTable({
   perf,
   team,
   teamFresh,
+  isTeamShell,
   columns,
   showInviter,
   showInviteCounts,
@@ -693,6 +694,7 @@ function CustomerStatisticsTable({
   perf: AnalyticsPerf;
   team?: TeamContext;
   teamFresh: ReturnType<typeof teamFreshness>;
+  isTeamShell: boolean;
   columns: TableColumns;
   showInviter: boolean;
   showInviteCounts: boolean;
@@ -705,23 +707,22 @@ function CustomerStatisticsTable({
   onCancel: () => void;
 }) {
   const isCurrentAsset = query.basis === "CURRENT_ASSET";
-  const isTeamPublished = team?.mode === "PUBLISHED";
   const isTeamNoStats = team?.mode === "NO_STATS";
-  const isTeamNoAccess = !team || team.mode === "NO_ACCESS";
+  const isTeamNoAccess = team?.mode === "NO_ACCESS";
   const isTeamLegacy = team?.mode === "LEGACY";
 
-  const teamAmountVisible = isTeamPublished && showInviteCounts && columns.isVisible("teamAmount");
-  const directTeamVisible = isTeamPublished && showInviteCounts && columns.isVisible("directTeam");
-  const indirectTeamVisible = isTeamPublished && showInviteCounts && columns.isVisible("indirectTeam");
-  const firstSevenTeamVisible = isTeamPublished && showInviteCounts && columns.isVisible("firstSevenTeam");
-  const selfPaymentVisible = isTeamPublished && showInviteCounts && columns.isVisible("selfPayment");
+  const teamAmountVisible = isTeamShell && showInviteCounts && columns.isVisible("teamAmount");
+  const directTeamVisible = isTeamShell && showInviteCounts && columns.isVisible("directTeam");
+  const indirectTeamVisible = isTeamShell && showInviteCounts && columns.isVisible("indirectTeam");
+  const firstSevenTeamVisible = isTeamShell && showInviteCounts && columns.isVisible("firstSevenTeam");
+  const selfPaymentVisible = isTeamShell && showInviteCounts && columns.isVisible("selfPayment");
   const extraCount = [teamAmountVisible, directTeamVisible, indirectTeamVisible, firstSevenTeamVisible, selfPaymentVisible].filter(Boolean).length;
   const visibleColumnCount = 5 + (showInviter ? 1 : 0) + (showInviteCounts ? 1 : 0) + extraCount;
 
   const activeTeamListSort: TeamSort | undefined = query.sortKey === "TEAM_CUSTOMER_COUNT"
     ? "TEAM_COUNT"
-    : isTeamPublished ? query.teamSort : undefined;
-  const activeDirection: "ASC" | "DESC" = query.teamSort && isTeamPublished
+    : isTeamShell ? query.teamSort : undefined;
+  const activeDirection: "ASC" | "DESC" = query.teamSort && isTeamShell
     ? (query.teamDirection ?? "DESC")
     : query.sortKey === "PERFORMANCE_AMOUNT" ? "DESC" : (query.direction ?? "DESC");
 
@@ -730,7 +731,7 @@ function CustomerStatisticsTable({
     ? teamHeaderSubTone === "warn"
       ? teamFresh.text
       : <span className="m1-th-lock"><Lock size={11} aria-hidden /><span>{teamFresh.text}</span></span>
-    : <span className="m1-th-lock"><Lock size={11} aria-hidden /><span>累计 · USDT</span></span>;
+    : <span className="m1-th-lock"><Lock size={11} aria-hidden /><span>{team ? "累计 · USDT" : "统计截至 —"}</span></span>;
 
   const teamColSortMark: ReactNode = query.sortKey === "DIRECT_INVITATION_COUNT" ? (
     <span className="tm-sort-mark" aria-label={`当前按直接邀请${activeDirection === "DESC" ? "从多到少" : "从少到多"}排序`}>
@@ -739,11 +740,11 @@ function CustomerStatisticsTable({
     </span>
   ) : query.sortKey === "TEAM_CUSTOMER_COUNT" ? (
     <TeamSortMark sort="TEAM_COUNT" direction={activeDirection} />
-  ) : isTeamPublished && query.teamSort === "TEAM_PAID_COUNT" ? (
+  ) : isTeamShell && query.teamSort === "TEAM_PAID_COUNT" ? (
     <TeamSortMark sort="TEAM_PAID_COUNT" direction={activeDirection} />
-  ) : isTeamPublished && query.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible ? (
+  ) : isTeamShell && query.teamSort === "DIRECT_PAID_COUNT" && !directTeamVisible ? (
     <TeamSortMark sort="DIRECT_PAID_COUNT" direction={activeDirection} />
-  ) : isTeamPublished && query.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible ? (
+  ) : isTeamShell && query.teamSort === "TEAM_AMOUNT_USDT" && !teamAmountVisible ? (
     <TeamSortMark sort="TEAM_AMOUNT_USDT" direction={activeDirection} directionLabels={["从高到低", "从低到高"]} />
   ) : undefined;
 
@@ -1149,7 +1150,9 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const isCustomerTeamNoStats = customerTeam?.mode === "NO_STATS";
   const isCustomerTeamNoAccess = customerTeam?.mode === "NO_ACCESS" || !teamList.allowed;
   const isCustomerTeamLegacy = customerTeam?.mode === "LEGACY";
-  const isCustomerTeamShell = isCustomerTeamPublished && teamList.allowed;
+  const teamUnresolved = teamList.allowed && customerTeam === undefined;
+  const isCustomerTeamShell = isCustomerTeamPublished || teamUnresolved;
+  const teamControlsDisabled = !isCustomerTeamPublished || loading || !!error || cancelled;
   const canOpenInvitees = teamList.allowed && (isCustomerStatistics
     ? !!customerTeam && !isCustomerTeamNoAccess && !error && !cancelled
     : data?.team?.mode !== "NO_ACCESS");
@@ -1205,7 +1208,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     : (knownCustInviter ?? true);
   const custShowInviteCounts = custRecords && custRecords.length > 0
     ? ((customerTeam && customerTeam.mode !== "LEGACY" || invitationProjection !== false) && custRecords.some(row => row.invitations !== undefined))
-    : (knownCustInvites ?? (invitationProjection !== false));
+    : teamUnresolved || (knownCustInvites ?? (invitationProjection !== false));
   const customerColumnDefs = useMemo<readonly TableColumn[]>(() => [
     { key: "customer", label: isPersonal ? "客户" : "客户 / 专属客服", locked: "第一列不能关" },
     ...(custShowInviter ? [{ key: "inviter", label: "邀请人", locked: "邀请关系不能关" }] : []),
@@ -2016,7 +2019,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           perfSortShown={perfSortShown}
           teamMode={customerTeam?.mode}
           canTeamSort={isCustomerTeamShell}
-          disabled={loading || (isCustomerTeamShell && (!!error || cancelled))}
+          disabled={isCustomerTeamShell ? teamControlsDisabled : loading}
           onChange={change}
         />
         {isCustomerTeamShell && (
@@ -2027,7 +2030,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
             groupHints={{ 团队: "只显示，不能点" }}
             groupNotes={{ 团队: "累计 USDT，不随月份、统计规则、币种变" }}
             showLockedAsNote
-            disabled={loading || !!error || cancelled}
+            disabled={teamControlsDisabled}
           />
         )}
       </> : undefined}
@@ -2155,6 +2158,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           perf={perf}
           team={customerTeam}
           teamFresh={customerTeamFresh}
+          isTeamShell={isCustomerTeamShell}
           columns={customerColumns}
           showInviter={custShowInviter}
           showInviteCounts={custShowInviteCounts}
