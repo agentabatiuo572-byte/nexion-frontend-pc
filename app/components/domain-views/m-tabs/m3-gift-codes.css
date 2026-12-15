@@ -746,6 +746,25 @@
 
 /* 极窄侧栏（<= 268px，如 1280–1439 屏宽且滚动条占位时 256px）：收紧打码中段点距，保证首尾 4 位永不裁切（D1） */
 @container m3-gc (max-width: 268px) {
+  /* 块宽 256 时缩短后的实例编号也放不下状态标签：标签换到第二行（visrev-m3-gift3 F1）。 */
+  .m3-gc-trial-hd {
+    flex-wrap: wrap;
+    row-gap: 0;
+  }
+
+  .m3-gc-trial-hd::after {
+    content: "";
+    flex-basis: 100%;
+    height: 0;
+    order: 1;
+  }
+
+  .m3-gc-trial-hd .rd-tag {
+    order: 2;
+    margin-top: var(--rd-space-1);
+    margin-left: 0;
+  }
+
   .m3-gc-mask .h6-mask {
     gap: calc(var(--rd-space-1) / 2);
   }

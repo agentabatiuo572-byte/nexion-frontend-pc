@@ -545,7 +545,7 @@ function PreviewBoard({
   onChangeWidth: (next: PreviewWidthMode) => void;
   onChangeTheme: (next: "light" | "dark") => void;
 }) {
-  const initial = buildScenario(stateName);
+  const [initial] = useState(() => buildScenario(stateName));
   const [claims, setClaims] = useState<M3GiftClaimsState>(initial.claims);
   const [narrowAttempts, setNarrowAttempts] = useState<M3GiftAttemptsState>(initial.attempts);
   const [wideAttempts, setWideAttempts] = useState<M3GiftAttemptsState>(initial.wideAttemptsOverride ?? initial.attempts);

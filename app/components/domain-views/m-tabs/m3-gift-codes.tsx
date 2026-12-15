@@ -11,6 +11,7 @@ import { forwardRef, useEffect, useLayoutEffect, useRef, useState, useSyncExtern
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { Check, Copy, Loader2, Lock } from "lucide-react";
 import { BlockState, Fold, IconTip, InlineRetry, Pager, StatusTag, type StateTone } from "@/app/components/rd";
+import { useUI } from "@/lib/store/ui";
 import { MaskedGiftCode, MiddleIdText, formatH6Decimal } from "@/app/components/domain-views/h-tabs/h6-display";
 import { businessClock, businessDay, businessListTime, businessZone, subscribeBusinessZone, type BusinessZone } from "@/lib/admin/business-time";
 import { fmtNum } from "@/lib/format";
@@ -919,6 +920,10 @@ export function M3GiftCodes({
       const focusOnTrigger = Boolean(currentButton && activeEl === currentButton);
       pendingFocusAction.current = focusOnTrigger ? { claimNo, target: "raw" } : null;
     }
+    // 成功照 H6 领取记录弹「已复制」提示条（TX-29），失败时收起它。
+    const ui = useUI.getState();
+    if (ok) ui.pushToast({ kind: "success", title: "已复制", key: "m3-gift-copy" });
+    else for (const item of ui.toasts) if (item.key === "m3-gift-copy") ui.dismissToast(item.id);
     setCopyFeedback({ claimNo, status: ok ? "copied" : "failed" });
     if (ok) {
       copyTimer.current = window.setTimeout(() => {
@@ -1070,9 +1075,6 @@ export function M3GiftCodes({
                                       else copyRawRefs.current.delete(claimNo);
                                     }}
                                   />
-                                  <span className="rd-sr-only" role="status">
-                                    {feedback === "copied" ? "已复制" : null}
-                                  </span>
                                 </>
                               )}
                             </div>
