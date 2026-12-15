@@ -23,9 +23,11 @@ import "@/app/components/domain-views/m-tabs/m3-customer-profile.css";
 import {
   ALL_23_CLAIMS,
   ATTEMPTS_EMPTY_LOCKED,
+  ATTEMPTS_LOCKED_CROSS_DAY,
   ATTEMPTS_LOCKED_PEAK,
   ATTEMPTS_UNLOCKED_CAP,
   ATTEMPTS_UNLOCKED_SHORT,
+  CROSS_DAY_EVALUATED_AT,
   FIXTURE_EVALUATED_AT,
   FIXTURE_LOCKED_CROSS_DAY,
   FIXTURE_LOCKED_UNTIL,
@@ -292,15 +294,15 @@ function buildScenario(state: PreviewStateName): ScenarioData {
             total: PENDING_REVIEW_CLAIMS.length,
             page: 1,
             pageSize: M3_GIFT_PAGE_SIZE,
-            evaluatedAt: FIXTURE_EVALUATED_AT,
+            evaluatedAt: CROSS_DAY_EVALUATED_AT,
           },
         },
         attempts: {
           status: "ready",
           data: {
-            records: ATTEMPTS_LOCKED_PEAK,
+            records: ATTEMPTS_LOCKED_CROSS_DAY,
             lockedUntil: FIXTURE_LOCKED_CROSS_DAY,
-            evaluatedAt: FIXTURE_EVALUATED_AT,
+            evaluatedAt: CROSS_DAY_EVALUATED_AT,
           },
         },
         defaultOpen: true,
@@ -565,9 +567,8 @@ function PreviewBoard({
   const handleCopy = async (claimNo: string): Promise<boolean> => {
     if (initial.simulateCopyFail) return false;
     try {
-      if (navigator.clipboard?.writeText) {
-        await navigator.clipboard.writeText(claimNo);
-      }
+      if (!navigator.clipboard?.writeText) return false;
+      await navigator.clipboard.writeText(claimNo);
       return true;
     } catch {
       return false;

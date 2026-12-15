@@ -1,22 +1,14 @@
 import { useEffectEvent, useLayoutEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
-import { isSupportFundDenial, isSupportSessionExpired, supportCustomerNotFound } from "@/lib/admin/m-support-client";
 import { supportEnhancements } from "@/lib/admin/m-support-enhancements";
-import { GIFT_CLAIMS_PAGE_SIZE } from "@/lib/admin/m-support-gift-codes";
-import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { GIFT_CLAIMS_PAGE_SIZE, readGiftPage, setGiftPage } from "@/lib/admin/m-support-gift-codes";
 import type { M3GiftAttemptsState, M3GiftClaimsState } from "./m3-gift-codes";
 
-function writePage(page: number) {
+function writePage(customerId: string, page: number) {
   const url = new URL(window.location.href);
   const before = url.href;
-  if (page === 1) {
-    if (!url.searchParams.has("giftPage") && !url.searchParams.has("giftPageSize")) return;
-    url.searchParams.delete("giftPage");
-    url.searchParams.delete("giftPageSize");
-  } else {
-    url.searchParams.set("giftPage", String(page));
-    url.searchParams.set("giftPageSize", String(GIFT_CLAIMS_PAGE_SIZE));
-  }
+  setGiftPage(url.searchParams, customerId, page);
   if (before !== url.href) window.history.replaceState(null, "", url);
 }
 
@@ -25,14 +17,16 @@ function readFailure(cause: unknown) {
 }
 
 export function useM3GiftCodes({
-  customerId, authorization, requestStamp, isCurrent, onDenied,
+  customerId, authorization, requestStamp, isRobot, isCurrent, onDenied,
 }: {
   customerId: string;
   authorization: string | null;
   requestStamp: string;
+  isRobot: boolean;
   isCurrent: () => boolean;
-  onDenied: (cause: unknown) => void;
+  onDenied: (cause: unknown) => boolean;
 }) {
+  const params = useSearchParams();
   const [query, setQuery] = useState<{ owner: string; page: number } | null>(null);
   const [claims, setClaims] = useState<M3GiftClaimsState>({ status: "loading" });
   const [attempts, setAttempts] = useState<M3GiftAttemptsState>({ status: "loading" });
@@ -40,38 +34,34 @@ export function useM3GiftCodes({
   const [attemptsRetry, retryAttempts] = useState(0);
   const page = query?.owner === authorization ? query.page : undefined;
 
-  // 旧资料卸载先撤销自己的分页参数，下一位客户不能继承。浏览器重载可从网址恢复。
+  // 网址只恢复同一客户的页码，不打开抽屉。机器人没有兑换或失败记录。
   useLayoutEffect(() => {
-    setClaims({ status: "loading" });
-    setAttempts({ status: "loading" });
+    setClaims(isRobot
+      ? { status: "ready", data: { records: [], total: 0, page: 1, pageSize: GIFT_CLAIMS_PAGE_SIZE } }
+      : { status: "loading" });
+    setAttempts(isRobot
+      ? { status: "ready", data: { records: [], lockedUntil: null } }
+      : { status: "loading" });
     if (!authorization) { setQuery(null); return; }
-    const params = new URLSearchParams(window.location.search);
-    const raw = params.get("giftPage") ?? "";
-    const initial = /^[1-9]\d*$/.test(raw) && Number.isSafeInteger(Number(raw)) ? Number(raw) : 1;
+    const saved = readGiftPage(params);
+    const initial = !isRobot && saved?.customerId === customerId ? saved.page : 1;
     setQuery({ owner: authorization, page: initial });
-    writePage(initial);
+    writePage(customerId, initial);
     const path = window.location.pathname;
-    return () => { if (path === window.location.pathname) writePage(1); };
-  }, [authorization]);
+    return () => { if (path === window.location.pathname) writePage(customerId, 1); };
+  }, [authorization, customerId, isRobot]);
 
   function changePage(next: number) {
     if (!authorization || !Number.isSafeInteger(next) || next < 1) return;
-    writePage(next);
+    writePage(customerId, next);
     setQuery({ owner: authorization, page: next });
   }
 
-  const handleDenial = useEffectEvent((cause: unknown) => {
-    if (!isCurrent() || isSupportSessionExpired(cause)) return true;
-    // 同资金读取，只接受精确范围 404 或 403，缺路由是本路读取失败。
-    if (!isSupportFundDenial(cause)) return false;
-    onDenied(cause);
-    if (!supportCustomerNotFound(cause)) announcePermissionDenied({ silent: true });
-    return true;
-  });
+  const handleDenial = useEffectEvent((cause: unknown) => !isCurrent() || onDenied(cause));
 
   // 各路独立取消。快照重读保留最近一次成功结果，翻页只留下已知总数。
   useLayoutEffect(() => {
-    if (!page || !isCurrent()) return;
+    if (isRobot || !page || !isCurrent()) return;
     const controller = new AbortController();
     const { signal } = controller;
     setClaims(previous => {
@@ -93,9 +83,9 @@ export function useM3GiftCodes({
         ? { status: "ready", data: previous.data, error } : { status: "error", error });
     });
     return () => controller.abort();
-  }, [customerId, requestStamp, page, claimsRetry]);
+  }, [customerId, requestStamp, isRobot, page, claimsRetry]);
 
-  const ready = Boolean(page);
+  const ready = Boolean(page) && !isRobot;
   useLayoutEffect(() => {
     if (!ready || !isCurrent()) return;
     const controller = new AbortController();
@@ -112,11 +102,10 @@ export function useM3GiftCodes({
     return () => controller.abort();
   }, [customerId, requestStamp, ready, attemptsRetry]);
 
-  if (!ready) return null;
+  if (!page) return null;
   const onRetryClaims = () => retryClaims(n => n + 1);
   const onRetryAttempts = () => retryAttempts(n => n + 1);
   return {
     claims, attempts, onClaimsPageChange: changePage, onRetryClaims, onRetryAttempts,
-    onRefresh: () => { onRetryClaims(); onRetryAttempts(); },
   };
 }

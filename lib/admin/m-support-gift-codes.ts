@@ -6,6 +6,26 @@ import { supportContractMalformed as invalid } from "./m-support-read-contract.t
 
 export const GIFT_CLAIMS_PAGE_SIZE = 20;
 
+export function readGiftPage(params: Pick<URLSearchParams, "getAll">) {
+  const owners = params.getAll("giftCustomerId");
+  const pages = params.getAll("giftPage");
+  if (owners.length !== 1 || pages.length !== 1 ||
+      ![owners[0], pages[0]].every(value => /^[1-9]\d*$/.test(value) && Number.isSafeInteger(Number(value)))) return null;
+  return { customerId: owners[0], page: Number(pages[0]) };
+}
+
+export function setGiftPage(params: URLSearchParams, customerId: string, page: number) {
+  if (page === 1) {
+    params.delete("giftCustomerId");
+    params.delete("giftPage");
+    params.delete("giftPageSize");
+  } else {
+    params.set("giftCustomerId", customerId);
+    params.set("giftPage", String(page));
+    params.set("giftPageSize", String(GIFT_CLAIMS_PAGE_SIZE));
+  }
+}
+
 const attemptCategories = {
   ALREADY_REDEEMED_BY_SELF: "SELF_ALREADY_CLAIMED",
   CLAIMED_BY_OTHER: "ALREADY_CLAIMED_BY_OTHER",
@@ -38,59 +58,57 @@ function readMetadata(row: Record<string, unknown>, customerId: string) {
   return instant(row.evaluatedAt, "evaluatedAt");
 }
 
-function currency(value: unknown, held: boolean) {
-  if (value == null) return null;
-  const { amount, status } = supportObject(value, "currency");
+function currency(amount: unknown, status: unknown) {
+  if (amount === null) {
+    if (status !== null) invalid("status");
+    return null;
+  }
   if (typeof amount !== "string" || !isH6RewardAmount(amount)) invalid("amount");
-  if (status !== "AVAILABLE" && status !== "PENDING_REVIEW" && status !== "RELEASED") invalid("status");
-  if (held !== (status !== "AVAILABLE")) invalid("heldAtClaim");
+  if (status !== null && status !== "AVAILABLE" && status !== "PENDING_REVIEW" && status !== "RELEASED") invalid("status");
   return { amount, status: status === "AVAILABLE" ? "CREDITED" : status };
 }
 
-function spinTickets(value: unknown) {
-  if (value == null) return null;
-  const row = supportObject(value, "tickets");
-  const granted = parseSupportCount(row.granted, "granted");
-  const used = parseSupportCount(row.used, "used");
-  if (!granted || used > granted) invalid("tickets");
-  return { granted, used };
+function spinTickets(tickets: unknown, usedTickets: unknown) {
+  const granted = parseSupportCount(tickets, "tickets");
+  const used = parseSupportCount(usedTickets, "usedTickets");
+  if (used > granted) invalid("usedTickets");
+  return granted === 0 ? null : { granted, used };
 }
 
 function trial(value: unknown, claimedAt: string) {
-  if (value == null) return null;
-  const row = supportObject(value, "trialDevice");
+  if (value === null) return null;
+  const row = supportObject(value, "device");
   parseSupportId(row.deviceId, "deviceId");
-  const productName = text(row.productName, "productName");
-  const instanceNo = text(row.instanceNo, "instanceNo");
-  const plannedEndAt = instant(row.plannedEndAt, "plannedEndAt");
+  const productName = row.productName === null ? null : text(row.productName, "productName");
+  const instanceNo = row.instanceNo === null ? null : text(row.instanceNo, "instanceNo");
+  const plannedEndAt = instant(row.trialEndsAt, "trialEndsAt");
   const start = Date.parse(claimedAt);
-  if (Date.parse(instant(row.startedAt, "startedAt")) !== start || Date.parse(plannedEndAt) <= start) invalid("trialDevice.period");
-  const { state, endReason } = row;
-  if (state === "ACTIVE") {
-    if (row.endedAt != null || endReason != null) invalid("trialDevice.active");
-    return { productName, instanceNo, plannedEndAt, state } as const;
+  if (Date.parse(instant(row.startedAt, "startedAt")) !== start || Date.parse(plannedEndAt) <= start) invalid("device.period");
+  if (typeof row.active !== "boolean") invalid("device.active");
+  if (row.active) {
+    if (row.endedAt !== null || row.endReason !== null) invalid("device.active");
+    return { productName, instanceNo, plannedEndAt, state: "ACTIVE" } as const;
   }
-  if (state !== "ENDED" || (endReason !== "EXPIRED" && endReason !== "USER_STOPPED")) invalid("trialDevice.endReason");
   const endedAt = instant(row.endedAt, "endedAt");
   const end = Date.parse(endedAt);
-  if (end < start || (endReason === "EXPIRED") !== (end >= Date.parse(plannedEndAt))) invalid("trialDevice.endedAt");
-  return { productName, instanceNo, plannedEndAt, state, endReason, endedAt } as const;
+  const endReason = row.endReason === "EXPIRED" || row.endReason === "USER_STOPPED" ? row.endReason : null;
+  if (end < start || (endReason && (endReason === "EXPIRED") !== (end >= Date.parse(plannedEndAt)))) invalid("device.endedAt");
+  return { productName, instanceNo, plannedEndAt, state: "ENDED", endReason, endedAt } as const;
 }
 
 function claim(value: unknown) {
   const row = supportObject(value, "claim");
   const claimNo = text(row.claimNo, "claimNo");
-  const batchId = text(row.batchId, "batchId");
+  const batchId = text(row.batchNo, "batchNo");
   const claimedAt = instant(row.claimedAt, "claimedAt");
   const maskedCode = text(row.maskedCode, "maskedCode");
   if (!/^[A-HJKMNP-Z2-9]{4}\*{16}[A-HJKMNP-Z2-9]{4}$/.test(maskedCode)) invalid("maskedCode");
   const held = row.heldAtClaim;
-  if (typeof held !== "boolean") invalid("heldAtClaim");
-  const rewards = supportObject(row.rewards, "rewards");
-  const usdt = currency(rewards.usdt, held);
-  const uvt = currency(rewards.uvt, held);
-  const tickets = spinTickets(rewards.tickets);
-  const trialDevice = trial(rewards.trialDevice, claimedAt);
+  if (held !== null && typeof held !== "boolean") invalid("heldAtClaim");
+  const usdt = currency(row.usdt, row.usdtStatus);
+  const uvt = currency(row.uvt, row.uvtStatus);
+  const tickets = spinTickets(row.tickets, row.usedTickets);
+  const trialDevice = trial(row.device, claimedAt);
   if (!usdt && !uvt && !tickets && !trialDevice) invalid("rewards");
   return { claimNo, batchId, claimedAt, maskedCode, enteredReviewAtClaim: held, rewards: { usdt, uvt, tickets, trialDevice } };
 }

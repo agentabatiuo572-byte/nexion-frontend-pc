@@ -10,12 +10,13 @@ import type {
  * 1. 所有领取单号与批次号均为真实长度（GC- + 32 位十六进制），实例编号为 GCT- + 领取单号。
  * 2. 同一批次号对应的奖励配置完全一致。
  * 3. 兑换记录与最近兑换失败均按时间严格倒序，失败记录均在最近 30 天内。
- * 4. 所有「兑换锁定中」样例在触发锁定前 1 小时内具备 10 次计错尝试（16:22–16:42 触发 17:42 解锁）。
+ * 4. 所有「兑换锁定中」样例在 1 小时内有 10 次计错，第 10 次起锁定 1 小时。
  */
 
 export const FIXTURE_EVALUATED_AT = "2026-12-15T16:52:00+08:00";
 export const FIXTURE_LOCKED_UNTIL = "2026-12-15T17:42:00+08:00";
 export const FIXTURE_LOCKED_CROSS_DAY = "2026-12-16T00:15:00+08:00";
+export const CROSS_DAY_EVALUATED_AT = "2026-12-15T23:25:00+08:00";
 export const FIXTURE_NET_ERROR = "网络连接失败，请检查网络后重试。";
 
 export const BATCH_IDS = {
@@ -67,7 +68,7 @@ export const PEAK_CLAIMS: readonly M3GiftClaimRecord[] = [
   {
     claimNo: "GC-e2a9d6c3b0f74185a9c2e7d4b6f01a39",
     claimedAt: "2026-11-20T14:40:00+08:00",
-    maskedCode: "P2HV****************Q7LN",
+    maskedCode: "P2HV****************Q7KN",
     batchId: BATCH_IDS.trialS300_30d,
     rewards: {
       trialDevice: {
@@ -122,7 +123,19 @@ export const PENDING_REVIEW_CLAIMS: readonly M3GiftClaimRecord[] = [
       tickets: { granted: 3, used: 0 },
     },
   },
-  ...PEAK_CLAIMS.slice(1, 4),
+  // 跨日锁样张读取时，21:04 到期的试用已收回。
+  {
+    ...PEAK_CLAIMS[1],
+    rewards: {
+      trialDevice: {
+        ...PEAK_CLAIMS[1].rewards.trialDevice!,
+        state: "ENDED",
+        endedAt: PEAK_CLAIMS[1].rewards.trialDevice!.plannedEndAt,
+        endReason: "EXPIRED",
+      },
+    },
+  },
+  ...PEAK_CLAIMS.slice(2, 4),
 ];
 
 /** 第 2 页（共 23 笔中的第 21–23 笔），严格倒序且同批次奖励一致。 */
@@ -167,6 +180,7 @@ export const PAGE2_CLAIMS: readonly M3GiftClaimRecord[] = [
 /** 供 23 笔样例交互切回第 1 页时使用的前 20 笔（与 PAGE2_CLAIMS 严格衔接、倒序、同批次奖励一致）。 */
 const MIDDLE_15_CLAIMS: readonly M3GiftClaimRecord[] = Array.from({ length: 15 }, (_, index): M3GiftClaimRecord => {
   const seq = (index + 1).toString(16).padStart(2, "0");
+  const codeChar = "23456789ABCDEFG"[index];
   const claimNo = `GC-2026${seq}a4c1e8b43a6b0c5d9e2f4a71${seq}`;
   const isUsdt = index % 2 === 0;
   const day = String(30 - index).padStart(2, "0");
@@ -178,7 +192,7 @@ const MIDDLE_15_CLAIMS: readonly M3GiftClaimRecord[] = Array.from({ length: 15 }
   return {
     claimNo,
     claimedAt: `2026-${month}-${day}T15:${String(45 - index * 2).padStart(2, "0")}:00+08:00`,
-    maskedCode: `C${seq.toUpperCase()}M****************R${seq.toUpperCase()}K`,
+    maskedCode: `C7${codeChar}M****************R8${codeChar}K`,
     batchId,
     rewards,
   };
@@ -212,6 +226,11 @@ export const ATTEMPTS_LOCKED_PEAK: readonly M3GiftAttemptRecord[] = [
   { id: "att-114", attemptedAt: "2026-12-01T22:16:00+08:00", category: "ACCOUNT_INELIGIBLE" },
   { id: "att-115", attemptedAt: "2026-11-22T13:30:00+08:00", category: "OTHER" },
 ];
+
+/** 23:06–23:15 计错 10 次，23:16 锁内再试，仍在次日 00:15 解锁。 */
+export const ATTEMPTS_LOCKED_CROSS_DAY = ATTEMPTS_LOCKED_PEAK.map((attempt, index) =>
+  index < 11 ? { ...attempt, attemptedAt: `2026-12-15T23:${String(16 - index).padStart(2, "0")}:00+08:00` } : attempt,
+);
 
 /** 没兑换过 · 正锁着：16:28–16:42 一小时内 10 次计错触发 17:42 解锁 + 16:51 锁定期间再试，共 11 条。 */
 export const ATTEMPTS_EMPTY_LOCKED: readonly M3GiftAttemptRecord[] = [

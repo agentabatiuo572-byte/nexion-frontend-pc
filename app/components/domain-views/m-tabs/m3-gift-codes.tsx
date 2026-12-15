@@ -26,7 +26,7 @@ export interface M3GiftCurrencyReward {
   /** 十进制金额字符串（原样按字符串格式化，不做浮点或四舍五入）。 */
   amount: string;
   /** 当前状态：PENDING_REVIEW（待审核）/ RELEASED（已放行）/ CREDITED（已到账）。 */
-  status: M3GiftCurrencyStatus | string;
+  status: M3GiftCurrencyStatus | string | null;
 }
 
 export interface M3GiftTicketsReward {
@@ -40,9 +40,9 @@ export type M3GiftTrialEndReason = "EXPIRED" | "USER_STOPPED";
 
 export interface M3GiftTrialDeviceReward {
   /** 试用设备名称，如 S100 / S300。 */
-  productName: string;
+  productName: string | null;
   /** 实例编号，如 GCT-GC-…（等宽完整值，不用设备 ID 替代）。 */
-  instanceNo: string;
+  instanceNo: string | null;
   /** 后端下发的当前状态（不靠本机时钟推算）。 */
   state: "ACTIVE" | "ENDED";
   /** 计划结束时间。 */
@@ -70,7 +70,7 @@ export interface M3GiftClaimRecord {
   /** 批次号（完整原值）。 */
   batchId: string;
   /** 这次兑换领取时是否进过待审核（按一次兑换判定，不分币种）。 */
-  enteredReviewAtClaim?: boolean;
+  enteredReviewAtClaim?: boolean | null;
   /** 整组奖励内容。 */
   rewards: M3GiftClaimRewards;
 }
@@ -147,7 +147,6 @@ export interface M3GiftCodesProps {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
-  onRefresh?: () => void;
   /** 仅重试「兑换记录」这一路。 */
   onRetryClaims?: () => void;
   /** 仅重试「最近兑换失败」这一路。 */
@@ -192,8 +191,8 @@ export function isValidMaskedGiftCode(value: string | null | undefined): value i
   return typeof value === "string" && MASKED_CODE_PATTERN.test(value.trim());
 }
 
-export function formatM3GiftCurrencyStatus(status: string): { label: string; tone: StateTone } {
-  if (Object.hasOwn(M3_GIFT_CURRENCY_STATUS_LABEL, status)) {
+export function formatM3GiftCurrencyStatus(status: string | null): { label: string; tone: StateTone } {
+  if (status !== null && Object.hasOwn(M3_GIFT_CURRENCY_STATUS_LABEL, status)) {
     return M3_GIFT_CURRENCY_STATUS_LABEL[status as M3GiftCurrencyStatus];
   }
   return { label: "状态未知", tone: "neutral" };
@@ -409,7 +408,7 @@ function ClaimRewardLine({ claim }: { claim: M3GiftClaimRecord }) {
     pushPart(
       "trial",
       <span className="m3-gc-extra">
-        试用设备 <strong>{trialDevice.productName || "—"}</strong>
+        试用设备 <strong>{trialDevice.productName}</strong>
       </span>,
     );
   }

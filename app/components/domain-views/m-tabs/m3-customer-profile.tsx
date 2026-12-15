@@ -17,6 +17,7 @@ import { ownerLabel } from "./hd-ui";
 import { profilePerf } from "./perf-wiring";
 import { supportClient, SupportClientError, isSupportFundDenial, isSupportScopeDenial, isSupportSessionExpired, supportCustomerNotFound, type SupportMaintenanceHistory } from "@/lib/admin/m-support-client";
 import { displayAdminError, displayAdminReadError, supportContractReadError } from "@/lib/admin/error-messages";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
 import { businessClock, businessDay, businessListTime, businessOffsetMinutes, businessZone, formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { Icon, Modal } from "../design-kit";
 import type { SupportCustomerStatistics } from "@/lib/admin/support-analytics-client";
@@ -158,7 +159,7 @@ function mergeProfileGroups(previous: CustomerProfile, next: SupportProfile, gro
   return updated;
 }
 
-export function M3CustomerProfile({ ctx, customerId, source, transferEntry = true, conversation, scopeVersion, onHistory, messageError, onRetryMessages, openRequest = 0, onShowLockedOperation }: { ctx: MCtx; customerId: string; source: "M1" | "M3"; transferEntry?: boolean; conversation?: SessionConvo; scopeVersion?: number; onHistory?: (no: string) => void; messageError?: string; onRetryMessages: () => void; /** 每加一次打开一次全部资料：窄宽时入口在对话头的菜单里。 */ openRequest?: number; /** 标签和备注被原操作锁住时「去看原操作」的去处；不传就不显示这个按钮。 */ onShowLockedOperation?: () => void }) {
+export function M3CustomerProfile({ ctx, customerId, source, transferEntry = true, conversation, firstContactRobot = false, scopeVersion, onHistory, messageError, onRetryMessages, openRequest = 0, onShowLockedOperation }: { ctx: MCtx; customerId: string; source: "M1" | "M3"; transferEntry?: boolean; conversation?: SessionConvo; firstContactRobot?: boolean; scopeVersion?: number; onHistory?: (no: string) => void; messageError?: string; onRetryMessages: () => void; /** 每加一次打开一次全部资料：窄宽时入口在对话头的菜单里。 */ openRequest?: number; /** 标签和备注被原操作锁住时「去看原操作」的去处；不传就不显示这个按钮。 */ onShowLockedOperation?: () => void }) {
   const pathname = usePathname(), searchParams = useSearchParams();
   const reach = useReach();
   const session = useAdminAuth(s => s.session), epoch = useAdminAuth(s => s.authEpoch);
@@ -258,24 +259,27 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
     setTag(""); setNote(""); annotationWrite.current = null; setWriting(false); setWriteError("");
     setError(message);
   };
-  const denied = (cause: unknown, fromRead: boolean | "gift" = false) => {
+  const denied = (cause: unknown, fromRead = false) => {
     if (isSupportSessionExpired(cause)) {
       if (!fromRead) revokeScope(displayAdminReadError(cause));
       return true;
     }
-    if (!isSupportScopeDenial(cause)) return false;
+    // 资料各路只认精确的客户范围 404 和 403，缺路由留给本路报错。
+    if (fromRead ? !isSupportFundDenial(cause) : !isSupportScopeDenial(cause)) return false;
     if (revokedScope.current !== scopeKey) {
       revokeScope();
-      ctx.invalidateScope(conversation?.id, customerId, fromRead === "gift" || (fromRead && source === "M3" && supportCustomerNotFound(cause))
+      ctx.invalidateScope(conversation?.id, customerId, fromRead
         ? { text: "你没有查看这位客户的权限", page: source } : undefined);
+      if (fromRead && !supportCustomerNotFound(cause)) announcePermissionDenied({ silent: true });
     }
     return true;
   };
+  const isRobot = profile?.identity.data?.robot === true || conversation?.robot === true || firstContactRobot;
   const canReadGifts = session?.authorities.some(code => code === "service_m1_read" || code === "service_m3_read");
   const gifts = useM3GiftCodes({
-    customerId, requestStamp, authorization: canReadGifts && !scopeDenied ? profileAuthorization : null,
+    customerId, requestStamp, isRobot, authorization: canReadGifts && !scopeDenied ? profileAuthorization : null,
     isCurrent: () => stamp.current === requestStamp,
-    onDenied: cause => denied(cause, "gift"),
+    onDenied: cause => denied(cause, true),
   });
   const giftAlert = Boolean(gifts && (gifts.claims.error || gifts.attempts.error || gifts.attempts.data?.lockedUntil));
   // 资料卡的「重试」只重读 /360；设备、流水、维护记录各有自己的读取和参数，读成的不重来（ST-35，复审 F04）。范围被收回时各块都已清空，才全部重读。
@@ -416,7 +420,7 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
       .then(summary => { if (!controller.signal.aborted && saved === stamp.current) setFundRead(summary ? { scope: profileAuthorization, summary } : { scope: profileAuthorization, absent: true }); })
       .catch(e => {
         if (controller.signal.aborted || saved !== stamp.current) return;
-        if ((isSupportFundDenial(e) || isSupportSessionExpired(e)) && denied(e, true)) return;
+        if (denied(e, true)) return;
         setFundRead({ scope: profileAuthorization, error: supportContractReadError(e) ?? displayAdminReadError(e) });
       });
     return () => controller.abort();
@@ -513,7 +517,6 @@ export function M3CustomerProfile({ ctx, customerId, source, transferEntry = tru
   }
   const { access: phoneAccess } = useCustomerPhoneAccess();
   const identity = profile?.identity.data, finance = profile?.finance.data, service = profile?.service.data, annotations = profile?.annotations.data;
-  const isRobot = Boolean(identity?.robot === true || conversation?.robot === true);
   const canOpenRobotAdmin = reach("/users/robots");
   const robotKey = typeof identity?.userNo === "string" && identity.userNo ? identity.userNo : conversation?.profile?.uid && conversation.profile.uid !== "—" ? conversation.profile.uid : customerId;
   const robotAdminHref = isRobot && canOpenRobotAdmin && robotKey ? `/users/robots/${encodeURIComponent(robotKey)}` : undefined;
