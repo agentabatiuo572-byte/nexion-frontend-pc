@@ -122,7 +122,7 @@ function parseInviteesPage(raw: unknown, query: InviteesQuery, support: boolean)
   const hasMemberDetails = Object.hasOwn(row, "fundsVisibility");
   const fundsVisibility = hasMemberDetails ? row.fundsVisibility : "NONE";
   if (fundsVisibility !== "ALL" && fundsVisibility !== "OWN_CUSTOMERS" && fundsVisibility !== "NONE") invalid();
-  if (support && hasMemberDetails && fundsVisibility !== "OWN_CUSTOMERS") invalid();
+  if (support && fundsVisibility === "ALL") invalid();
 
   const readAt = Date.now();
   const members = records.map((entry): InviteeRecord => {
@@ -139,9 +139,11 @@ function parseInviteesPage(raw: unknown, query: InviteesQuery, support: boolean)
     };
     if (!hasMemberDetails) return { ...member, level: "—", fundsOutOfScope: false };
 
-    const fundsOutOfScope = fundsVisibility === "OWN_CUSTOMERS" && !navigable;
-    const hasFunds = fundsVisibility !== "NONE" && !fundsOutOfScope;
-    if (Object.hasOwn(item, "funds") !== hasFunds) invalid();
+    // 主管可打开组内客户资料，但只有本人名下客户带资金。
+    const hasFunds = Object.hasOwn(item, "funds");
+    if ((fundsVisibility === "ALL" && !hasFunds) || (fundsVisibility === "NONE" && hasFunds)
+        || (fundsVisibility === "OWN_CUSTOMERS" && hasFunds && !navigable)) invalid();
+    const fundsOutOfScope = fundsVisibility === "OWN_CUSTOMERS" && !hasFunds;
     const funds = hasFunds ? parseInviteeFunds(item.funds) : undefined;
 
     const userLevel = nullableText(item.userLevel);
