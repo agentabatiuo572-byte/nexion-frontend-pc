@@ -12,6 +12,8 @@ const GROUP_REASONS = {
   REFUND_AMOUNT_UNKNOWN: "团队里有成员的订单退款金额暂时无法确认，订单额暂不显示；人数和付费人数照常。",
 };
 
+const PAID_REFUND_UNKNOWN = "已确认付费，另有订单退款金额暂时无法确认，单数和订单额暂不显示。";
+
 const PAYMENT_REASONS = {
   REFUND_AMOUNT_UNKNOWN: "这位成员有订单退款金额暂时无法确认，本人付费情况暂不显示。",
   ORDER_READ_INCOMPLETE: "这位成员的订单这次没读全，本人付费情况暂不显示。",
@@ -60,7 +62,9 @@ export function teamCellView(row: {
 /** firstPaidAt 是已换算的业务墙钟。与单数、金额是否有确数分开处理。 */
 export function teamPaymentView(payment?: TeamPayment) {
   if (!payment) return null;
-  const reason = payment.reason && PAYMENT_REASONS[payment.reason];
+  const reason = payment.status === "PAID" && payment.reason === "REFUND_AMOUNT_UNKNOWN"
+    ? PAID_REFUND_UNKNOWN
+    : payment.reason && PAYMENT_REASONS[payment.reason];
   const first = payment.firstPaidAt;
   return {
     status: payment.status,
