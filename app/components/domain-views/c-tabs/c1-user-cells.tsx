@@ -168,10 +168,22 @@ function Dash({ why: reason }: { why: string }) {
 const Denied = () => <span className="rd-weak">无权限</span>;
 
 /** 可用余额：USDT 一行（主档，加粗），UVT 第二行（次要档）。同列统一 2 位小数，完整未舍入值放 title 和 aria-label（M-04）。 */
-export function BalanceCell({ funds, legacy, alone }: { funds?: SupportListFunds; legacy?: { usdt: string | null; uvt: string | null }; alone?: boolean }) {
+export function BalanceCell({
+  funds,
+  legacy,
+  alone,
+  failedReason,
+}: {
+  funds?: SupportListFunds;
+  legacy?: { usdt: string | null; uvt: string | null };
+  alone?: boolean;
+  /** 可选：资金读取失败时的提示文案；不传时默认沿用 C1 列表的「刷新」文案。 */
+  failedReason?: string;
+}) {
   if (funds?.status === "ERROR") {
     // 只有这一行失败（上方没有横幅）时用橙黄提醒；整表失败时上方已有横幅，格内弱色（层级表修订第 4 条）。都不用红。
-    return <CellExplain label="加载失败，这一行资金加载失败，点「刷新」重试。" reason="这一行资金加载失败，点「刷新」重试。"><span className="c1-failed" data-alone={alone ? "" : undefined}>加载失败</span></CellExplain>;
+    const reason = failedReason ?? "这一行资金加载失败，点「刷新」重试。";
+    return <CellExplain label={`加载失败，${reason}`} reason={reason}><span className="c1-failed" data-alone={alone ? "" : undefined}>加载失败</span></CellExplain>;
   }
   const usdt: Piece = funds ? piece(funds, ["usdtAvailable"], funds.usdtAvailable) : legacy?.usdt != null ? { kind: "value", text: legacy.usdt, zero: zeroAmount(legacy.usdt) } : { kind: "dash", why: "" };
   const uvt: Piece = funds ? piece(funds, ["uvtAvailable"], funds.uvtAvailable) : legacy?.uvt != null ? { kind: "value", text: legacy.uvt, zero: zeroAmount(legacy.uvt) } : { kind: "dash", why: "" };

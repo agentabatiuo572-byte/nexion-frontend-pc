@@ -8,16 +8,17 @@
  * - 列序与 C1 用户列表对齐，窄屏抽屉内表格横向滚动、首列固定、两侧影子提示，分页固定在 Drawer 底栏；
  * - 完整覆盖加载、读取失败可重试、0 人、名单不全（PARTIAL）、客服无权（403 SUPPORT_TEAM_READ_FORBIDDEN）、资金范围、旧版响应与不可点行。
  */
-import { useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
+import { useEffect, useEffectEvent, useId, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Users } from "lucide-react";
 import {
-  BlockState, Button, Drawer, Notice, Pager, PageTabs,
-  Table, TableLoading, Td, Th, Tr, useTabIds,
+  BlockState, Button, Cell, Drawer, Notice, Pager, PageTabs,
+  StatusTag, Table, TableLoading, Td, Th, Tr, useTabIds,
 } from "@/app/components/rd";
 import {
-  BalanceCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell,
+  BalanceCell, LoginCell, StatusLevelCell, statusView, TotalsCell, UnfinishedCell,
 } from "@/app/components/domain-views/c-tabs/c1-user-cells";
+import { gapped, useEvenGaps } from "@/app/components/domain-views/even-gaps";
 import {
   InvitationCountsCell, invitationCountsHeaderExplain, invitationCountsView,
 } from "./invitation-counts-cell";
@@ -85,6 +86,16 @@ function InviteeRegDate({ value }: { value: unknown }) {
   if (!time.iso) return <span className="rd-list-time">{time.short}</span>;
   return <time className="rd-list-time" dateTime={time.iso} title={time.full}>{time.full.slice(0, 10)}</time>;
 }
+
+/** 旧版响应（无等级字段）只显示账户状态，不画紫色「—」。 */
+function LegacyStatusCell({ status }: { status: unknown }) {
+  const key = String(status ?? "").toUpperCase();
+  const view = statusView(status);
+  return <StatusTag tone={view.tone} icon={view.icon} filled={key !== "ACTIVE"}>{view.label}</StatusTag>;
+}
+
+const DRAWER_RETRY_HINT = "点上方「重试」再读一次";
+const DRAWER_FUND_FAILED_REASON = "这一行资金加载失败，点上方「重试」再读一次。";
 
 type InviteesDisplayMeta = Pick<InviteesPage, "showFunds" | "fundsVisibility" | "hasMemberDetails" | "showIp">;
 
@@ -253,26 +264,44 @@ export function InviteesDrawer({
     onClose();
   };
 
+  const tableId = useId();
   const zoneLabel = useSyncExternalStore(subscribeBusinessZone, businessZone, businessZone).label;
   const showLayer = relation === "INDIRECT";
   const activeMeta = data ?? lastMeta;
+  const hasMeta = activeMeta !== null;
   const showFunds = activeMeta?.showFunds ?? false;
   const fundsVisibility = activeMeta?.fundsVisibility ?? "NONE";
   const hasMemberDetails = activeMeta?.hasMemberDetails ?? false;
   const showIp = activeMeta?.showIp ?? false;
-  const colCount = 5 + (showLayer ? 1 : 0) + (showFunds ? 3 : 0);
+  const showDetailColumns = hasMemberDetails;
+  const colCount = 3 + (showLayer ? 1 : 0) + (showDetailColumns ? 2 : 0) + (showFunds ? 3 : 0);
   const isLoading = loading || (!data && !error && !forbidden && Boolean(targetId));
+  const isFirstLoading = isLoading && !hasMeta;
   // PARTIAL.total 仅表示已读数。分页范围和页签只使用同一关系上次确切的人数。
   const exactTotal = relation === "DIRECT" ? tabTotals.direct : tabTotals.indirect;
   const showPager = !forbidden && !error && data && data.status !== "FAILED";
   // 读取范围可能在翻页时缩小。确切人数只用于展示，不能据此继续请求不可读的页。
   const lastReadablePage = data?.total == null ? 1 : Math.max(1, Math.ceil(data.total / pageSize));
   const records = data?.records ?? [];
+  const isEmpty = !isLoading && Boolean(data) && records.length === 0 && data?.status === "AVAILABLE";
   const isPartialEmpty = !isLoading && data?.status === "PARTIAL" && records.length === 0;
   const hasUnnavigable = scope === "support" && records.some((row) => !row.navigable);
   const fundsReadableRows = showFunds ? records.filter((row) => !row.fundsOutOfScope).length : 0;
   const fundErrorRows = showFunds ? records.filter((row) => !row.fundsOutOfScope && row.funds?.status === "ERROR").length : 0;
   const allFundsFailed = !isLoading && fundsReadableRows > 0 && fundErrorRows === fundsReadableRows;
+  const partialFundsFailed = !isLoading && fundErrorRows > 0 && !allFundsFailed;
+  const incompleteCountRows = !isLoading && showDetailColumns
+    ? records.filter((row) => invitationCountsView(row.invitationCounts).kind === "unavailable").length
+    : 0;
+  const showPartialRetryNotice = !allFundsFailed && (partialFundsFailed || incompleteCountRows > 0);
+  const partialRetryText = partialFundsFailed && incompleteCountRows > 0
+    ? "部分成员的资金和邀请人数暂时没读全，其余资料照常。"
+    : partialFundsFailed
+      ? "部分成员的资金暂时没读出来，其余资料照常。"
+      : "部分成员的邀请人数暂时没读全，其余资料照常。";
+  const legacyNote = hasMeta && !hasMemberDetails && !isEmpty && !isPartialEmpty
+    ? "成员的等级、人数和登录情况要等系统升级后才显示。"
+    : "";
   const fundsScopeNote = fundsVisibility === "OWN_CUSTOMERS" ? "只显示你名下客户的资金。" : "";
   const scopeNote = hasUnnavigable
     ? (fundsVisibility === "OWN_CUSTOMERS"
@@ -282,6 +311,8 @@ export function InviteesDrawer({
       ? "资金列只显示你名下客户的资金。"
       : "");
   const displayName = subject?.name.trim() || "";
+
+  useEvenGaps(tableId, [open, hasMeta, data, isLoading, colCount, pageSize]);
 
   return (
     <Drawer
@@ -375,10 +406,20 @@ export function InviteesDrawer({
                   可用余额、提现中和累计数据加载失败，其余资料照常。点「重试」重新加载这一页。
                 </Notice>
               )}
+              {showPartialRetryNotice && (
+                <Notice tone="neutral" action={<Button size="sm" onClick={retry}>重试</Button>}>
+                  {partialRetryText}
+                </Notice>
+              )}
+              {legacyNote && (
+                <p className="inv-drawer-scope-note">{legacyNote}</p>
+              )}
               {scopeNote && (
                 <p className="inv-drawer-scope-note">{scopeNote}</p>
               )}
-              {!isLoading && data && records.length === 0 && data.status === "AVAILABLE" ? (
+              {isFirstLoading ? (
+                <BlockState state="loading" title="正在加载邀请名单…" />
+              ) : isEmpty ? (
                 <BlockState
                   state="empty"
                   title={relation === "DIRECT" ? "暂无直接邀请成员" : "暂无间接邀请成员"}
@@ -405,167 +446,185 @@ export function InviteesDrawer({
                 </div>
               ) : (
                 <div className="inv-drawer-table">
+                  {isLoading && <span className="rd-sr-only" role="status">正在加载邀请名单…</span>}
                   <Table
+                    id={tableId}
                     label={relation === "DIRECT" ? "直接邀请名单" : "间接邀请名单"}
                     density="compact"
                     className="inv-list-table"
                     aria-busy={isLoading}
                   >
                     <thead>
-                      <Tr>
-                        <Th sticky="start" className="inv-col-user">用户</Th>
-                        <Th className="inv-col-status">状态 · 等级</Th>
-                        {showLayer && <Th className="inv-col-layer">层级</Th>}
-                        <Th
-                          align="right"
-                          className="inv-col-invites"
-                          title={invitationCountsHeaderExplain(false)}
-                        >
-                          邀请人数
-                        </Th>
-                        {showFunds && (
+                      <Tr>{gapped("th", [
+                        <Th key="user" sticky="start" className="inv-col-user">用户</Th>,
+                        <Th key="status" className="inv-col-status">{showDetailColumns ? "状态 · 等级" : "账户状态"}</Th>,
+                        showLayer && <Th key="layer" className="inv-col-layer">层级</Th>,
+                        showDetailColumns && (
                           <Th
+                            key="invites"
+                            align="right"
+                            className="inv-col-invites"
+                            title={invitationCountsHeaderExplain(false)}
+                          >
+                            邀请人数
+                          </Th>
+                        ),
+                        showFunds && (
+                          <Th
+                            key="balance"
                             align="right"
                             className="inv-col-num"
                             title={`${fundsScopeNote}钱包里现在能用的钱：上面 USDT，下面 UVT。`}
                           >
                             可用余额
                           </Th>
-                        )}
-                        {showFunds && (
+                        ),
+                        showFunds && (
                           <Th
+                            key="unfinished"
                             align="right"
                             className="inv-col-num"
                             title={`${fundsScopeNote}钱已从余额扣出、还没到账也没退回的提现，下面是笔数。状态暂时无法确认的单另写，不算进金额。`}
                           >
                             <span className="inv-th-two">提现中<span>（USDT）</span></span>
                           </Th>
-                        )}
-                        {showFunds && (
+                        ),
+                        showFunds && (
                           <Th
+                            key="totals"
                             align="right"
                             className="inv-col-num"
                             title={`${fundsScopeNote}上面是已入账的充值，下面是已到账的提现本金，各带笔数；状态未确认时写「—」。`}
                           >
                             <span className="inv-th-two">累计充值 / 提现<span>（USDT）</span></span>
                           </Th>
-                        )}
-                        <Th
-                          className="inv-col-login"
-                          title={showIp
-                            ? "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间和 IP。"
-                            : "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间。"}
-                        >
-                          在线 · 最近登录
-                        </Th>
-                        <Th className="inv-col-reg">
+                        ),
+                        showDetailColumns && (
+                          <Th
+                            key="login"
+                            className="inv-col-login"
+                            title={showIp
+                              ? "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间和 IP。"
+                              : "第一行是当前登录设备和在线情况；第二行是最近一次登录的时间。"}
+                          >
+                            在线 · 最近登录
+                          </Th>
+                        ),
+                        <Th key="reg" className="inv-col-reg">
                           <span className="inv-th-time">
                             注册日期
                             <small>{zoneLabel}</small>
                           </span>
-                        </Th>
-                      </Tr>
+                        </Th>,
+                      ])}</Tr>
                     </thead>
                     <tbody>
                       {isLoading ? (
-                        <TableLoading columns={colCount} rows={Math.min(pageSize, 10)} />
+                        <TableLoading columns={colCount * 2 - 1} rows={Math.min(pageSize, 10)} />
                       ) : records.map((row) => {
                         const nickname = operatorNicknameText(row.nickname ?? "");
                         const who = nickname ? `${nickname} ${row.userNo}` : row.userNo;
                         const target = targetHref(row, scope, canOpenUserDetail, returnTo);
                         const href = scope === "support" && target && !reach(target, ["service_m1_read", "service_m3_read"]) ? null : target;
                         const canOpenViaCallback = scope === "support" && row.navigable && row.customerId != null && Boolean(onOpenCustomer);
-                        const userBody = (
-                          <>
-                            <span className="inv-drawer-user-main">{nickname || <span data-mono="">{row.userNo}</span>}</span>
-                            {nickname && <span className="inv-drawer-user-sub" data-mono="">{row.userNo}</span>}
-                          </>
+                        const userTitle = (canOpenViaCallback || href)
+                          ? `${who} · 点开看资料`
+                          : (scope === "support" && !row.navigable ? `${who} · 不在你的客户范围内，不能打开资料` : who);
+                        const userMain = canOpenViaCallback ? (
+                          <button
+                            type="button"
+                            className="rd-cell-link inv-drawer-user-link"
+                            onClick={() => onOpenCustomer?.(String(row.customerId))}
+                          >
+                            {nickname || <span data-mono="">{row.userNo}</span>}
+                          </button>
+                        ) : href ? (
+                          <Link
+                            className="rd-cell-link inv-drawer-user-link"
+                            href={href}
+                            prefetch={false}
+                            onClick={onClose}
+                          >
+                            {nickname || <span data-mono="">{row.userNo}</span>}
+                          </Link>
+                        ) : (
+                          <span className="inv-drawer-user-plain-name rd-cell-clip">
+                            {nickname || <span data-mono="">{row.userNo}</span>}
+                          </span>
                         );
+                        const userSub = nickname
+                          ? <span className="inv-drawer-user-sub" data-mono="">{row.userNo}</span>
+                          : undefined;
                         return (
-                          <Tr key={`${row.layer}:${row.userNo}`}>
-                            <Td sticky="start" className="inv-col-user inv-td-user">
-                              {canOpenViaCallback ? (
-                                <button
-                                  type="button"
-                                  className="inv-drawer-user-link"
-                                  title={`${who} · 点开看资料`}
-                                  onClick={() => onOpenCustomer?.(String(row.customerId))}
-                                >
-                                  {userBody}
-                                </button>
-                              ) : href ? (
-                                <Link
-                                  className="inv-drawer-user-link"
-                                  href={href}
-                                  prefetch={false}
-                                  title={`${who} · 点开看资料`}
-                                  onClick={onClose}
-                                >
-                                  {userBody}
-                                </Link>
-                              ) : (
-                                <span
-                                  className="inv-drawer-user-plain"
-                                  title={scope === "support" && !row.navigable ? `${who} · 不在你的客户范围内，不能打开资料` : who}
-                                >
-                                  {userBody}
-                                </span>
-                              )}
-                            </Td>
-                            <Td className="inv-col-status inv-td-status">
-                              <StatusLevelCell status={row.status} level={row.level} />
-                            </Td>
-                            {showLayer && (
-                              <Td className="inv-col-layer inv-td-layer">
+                          <Tr key={`${row.layer}:${row.userNo}`}>{gapped("td", [
+                            <Td key="user" sticky="start" className="inv-col-user inv-td-user">
+                              <Cell main={userMain} sub={userSub} title={userTitle} />
+                            </Td>,
+                            <Td key="status" className="inv-col-status inv-td-status">
+                              {showDetailColumns
+                                ? <StatusLevelCell status={row.status} level={row.level} />
+                                : <LegacyStatusCell status={row.status} />}
+                            </Td>,
+                            showLayer && (
+                              <Td key="layer" className="inv-col-layer inv-td-layer">
                                 <span className="inv-layer-text">第 {row.layer} 层</span>
                               </Td>
-                            )}
-                            <Td align="right" className="inv-col-invites inv-td-invites">
-                              <InvitationCountsCell
-                                view={invitationCountsView(row.invitationCounts)}
-                                subjectName={nickname || row.userNo}
-                              />
-                            </Td>
-                            {showFunds && (
-                              <Td align="right" className="inv-col-num inv-td-num">
+                            ),
+                            showDetailColumns && (
+                              <Td key="invites" align="right" className="inv-col-invites inv-td-invites">
+                                <InvitationCountsCell
+                                  view={invitationCountsView(row.invitationCounts)}
+                                  subjectName={nickname || row.userNo}
+                                  unavailableHint={DRAWER_RETRY_HINT}
+                                />
+                              </Td>
+                            ),
+                            showFunds && (
+                              <Td key="balance" align="right" className="inv-col-num inv-td-num">
                                 {row.fundsOutOfScope ? (
                                   <span className="rd-weak">—</span>
                                 ) : (
-                                  <BalanceCell funds={row.funds} alone={!allFundsFailed} />
+                                  <BalanceCell
+                                    funds={row.funds}
+                                    alone={!allFundsFailed}
+                                    failedReason={DRAWER_FUND_FAILED_REASON}
+                                  />
                                 )}
                               </Td>
-                            )}
-                            {showFunds && (
-                              <Td align="right" className="inv-col-num inv-td-num">
+                            ),
+                            showFunds && (
+                              <Td key="unfinished" align="right" className="inv-col-num inv-td-num">
                                 {row.fundsOutOfScope ? (
                                   <span className="rd-weak">—</span>
                                 ) : (
                                   <UnfinishedCell funds={row.funds} name={nickname || row.userNo} />
                                 )}
                               </Td>
-                            )}
-                            {showFunds && (
-                              <Td align="right" className="inv-col-num inv-td-num">
+                            ),
+                            showFunds && (
+                              <Td key="totals" align="right" className="inv-col-num inv-td-num">
                                 {row.fundsOutOfScope ? (
                                   <span className="rd-weak">—</span>
                                 ) : (
                                   <TotalsCell funds={row.funds} />
                                 )}
                               </Td>
-                            )}
-                            <Td className="inv-col-login inv-td-login">
-                              <LoginCell
-                                at={row.lastLoginAt}
-                                ip={row.lastLoginIp}
-                                showIp={showIp}
-                                presence={row.presenceLine}
-                                presenceSupported={hasMemberDetails}
-                              />
-                            </Td>
-                            <Td className="inv-col-reg inv-td-reg">
+                            ),
+                            showDetailColumns && (
+                              <Td key="login" className="inv-col-login inv-td-login">
+                                <LoginCell
+                                  at={row.lastLoginAt}
+                                  ip={row.lastLoginIp}
+                                  showIp={showIp}
+                                  presence={row.presenceLine}
+                                  presenceSupported={hasMemberDetails}
+                                />
+                              </Td>
+                            ),
+                            <Td key="reg" className="inv-col-reg inv-td-reg">
                               <InviteeRegDate value={row.registeredAt} />
-                            </Td>
-                          </Tr>
+                            </Td>,
+                          ])}</Tr>
                         );
                       })}
                     </tbody>
