@@ -2875,12 +2875,26 @@ export default function UserDetailPage() {
             </div>
           )}
 
-          {teamPresent && (
+          {teamPresent && (() => {
+            // 占位路由拼装；完整入口资格与来源返回由下一项接（PRD 2.2 / probe §2）。
+            const teamAnalysisHref = !isRobot
+              && detail.detailTeam?.mode !== "NO_ACCESS"
+              && detail.detailTeam?.mode !== "OUT_OF_SCOPE"
+              ? (supportScope
+                ? (c3UserId && /^[1-9]\d*$/.test(c3UserId) ? `/service/customers/${encodeURIComponent(c3UserId)}/team` : null)
+                : (userNo && /^U\d+$/.test(userNo) ? `/users/search/${encodeURIComponent(userNo)}/team` : null))
+              : null;
+            return (
             <div className="ud-tp" role="tabpanel" id="ud-tp-team" aria-labelledby="ud-tab-team" hidden={activeTab !== "team"}>
               <div className="ud-tp-grid">
                 {legacyTeam ? (
                   <Block span2 id="hub-referral" title="推荐团队" section={detail.referral}
                     sub="成员最多 20 位"
+                    actions={teamAnalysisHref ? (
+                      <Link href={teamAnalysisHref} prefetch={false} className="rd-btn ud-team-analysis-btn" data-variant="secondary" data-size="sm">
+                        打开团队分析
+                      </Link>
+                    ) : undefined}
                     issue={counts.kind === "failed" ? countsHead ?? undefined : undefined}
                     reloading={referralRetrying} live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
                     sectionRetry={{ detail: referralError ?? displayAdminReadError(undefined), ...referralRetry }}
@@ -2906,6 +2920,7 @@ export default function UserDetailPage() {
                     readAt={readAt}
                     referralError={referralError}
                     referralRetry={referralRetry}
+                    analysisHref={teamAnalysisHref}
                     live={<span role="status" className="rd-sr-only">{referralFocus.status}</span>}
                   />
                 )}
@@ -2924,7 +2939,8 @@ export default function UserDetailPage() {
                 )}
               </div>
             </div>
-          )}
+            );
+          })()}
 
           {recordsPresent && (
             <div className="ud-tp" role="tabpanel" id="ud-tp-records" aria-labelledby="ud-tab-records" hidden={activeTab !== "records"}>

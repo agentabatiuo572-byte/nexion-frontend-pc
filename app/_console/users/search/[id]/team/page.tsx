@@ -1,16 +1,14 @@
 "use client";
 
+import Link from "next/link";
 import { useParams } from "next/navigation";
-import { BlockState, Button, Notice, PageHeader } from "@/app/components/rd";
-import { TeamAmountText } from "@/app/components/invitation/team-cells";
-import { TeamMembersContent } from "@/app/components/invitation/team-members-content";
-import { businessStamp, businessZone, formatBusinessTimeCompact } from "@/lib/admin/business-time";
-import { formatAccountStatus } from "@/lib/admin/c1-detail-display";
+import { ArrowLeft } from "lucide-react";
 import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
-import { analysisTerminalText, type AnalysisScope, type AnalysisTarget } from "@/lib/admin/team-analysis-client";
-import { teamGroupView, teamMembersView } from "@/lib/admin/team-display";
-import { fmtNum } from "@/lib/format";
+import type { AnalysisScope, AnalysisTarget } from "@/lib/admin/team-analysis-client";
+import { teamStatsView } from "@/lib/admin/team-display";
+import type { TeamMember } from "@/lib/admin/team-members-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
+import { TeamAnalysisView } from "./team-analysis-view";
 import { useTeamAnalysis } from "./use-team-analysis";
 
 export default function TeamAnalysisPage({ scope }: { scope: AnalysisScope }) {
@@ -21,49 +19,66 @@ export default function TeamAnalysisPage({ scope }: { scope: AnalysisScope }) {
   return <AnalysisReader key={`${adminShellSessionKey(session, epoch)}:${scope}:${id}`} scope={scope} targetId={id} scoped={scoped} />;
 }
 
-// 待下一项按 v3 搭。这里只把各支结果接到现有组件，保留状态和重读入口。
+/** 占位路由拼装：最终显示条件、回退链与来源参数由下一项接线替换。 */
+function placeholderMemberTeamHref(scope: AnalysisScope, row: TeamMember): string | null {
+  if (!row.navigable) return null;
+  if (row.teamStatus === "PENDING" || row.teamStatus === "UNAVAILABLE") return null;
+  const total = teamStatsView(row.teamStats).total.count.value;
+  if (total === null || total <= 0) return null;
+  if (scope === "support") {
+    return row.customerId != null && String(row.customerId).trim()
+      ? `/service/customers/${encodeURIComponent(String(row.customerId))}/team`
+      : null;
+  }
+  return row.userNo ? `/users/search/${encodeURIComponent(row.userNo)}/team` : null;
+}
+
 function AnalysisReader(target: AnalysisTarget) {
   const model = useTeamAnalysis(target);
-  if (model.state === "session" || model.state === "denied") return null;
-  if (model.state === "resolving") return <BlockState state="loading" title="正在加载…" />;
-  if (model.state !== "active") return <BlockState state="empty" title={analysisTerminalText[model.state]} />;
-  const { identity, analysis, members } = model;
-  const user = identity.data, data = analysis.data;
-  const chain = data && "chain" in data ? data.chain : null;
-  return <>
-    <PageHeader title={model.scope === "support" ? "客户团队分析" : "团队分析"} useMenuName={false}
-      meta={model.fresh?.text} actions={<Button loading={model.busy} onClick={model.refresh}>刷新</Button>} />
-    <div data-identity={identity.state}>
-      {identity.state === "loading" && <BlockState state="loading" title="正在加载身份…" />}
-      {user && <span>{user.nickname} · {formatAccountStatus(user.status).label} · {user.userLevel} · {user.vRank} · {formatBusinessTimeCompact(user.registeredAt, "—")}（{businessZone().label}） · </span>}{model.userNo}
-      {identity.error && <BlockState state="error" title="身份信息加载失败" detail={identity.error} onRetry={identity.retry} />}
-    </div>
-    <div data-analysis={analysis.state} data-root={data?.rootStatus} data-chain={chain?.state}>
-      {analysis.state === "loading" && <BlockState state="loading" title="正在加载团队分析…" />}
-      {analysis.state === "not-open" && <Notice tone="neutral">团队分析暂未开放</Notice>}
-      {analysis.state === "changed" && <Notice tone="warn">数据已更新，请重新查询</Notice>}
-      {analysis.error && <BlockState state="error" title="团队分析加载失败" detail={analysis.error} onRetry={analysis.retry} />}
-      {data?.root.sandbox && <Notice tone="warn">测试环境用户，只统计同环境的人</Notice>}
-      {chain?.state === "NONE" && <div>没有邀请人，是最上层</div>}
-      {chain?.state === "UNKNOWN" && <Notice tone="warn">上级链路无法确认</Notice>}
-      {chain?.state === "READY" && <div>{chain.ancestors.map(row => <span key={row.userNo}>{row.userNo} · {row.state === "DELETED" ? "已删除" : row.nickname} </span>)}</div>}
-      {data?.rootStatus === "RELATION_ERROR" && <Notice tone="warn">{teamGroupView({ reason: data.reason }).count.reason}</Notice>}
-      {(data?.rootStatus === "NO_STATS" || data?.rootStatus === "PENDING") && <BlockState state="empty"
-        title={data.rootStatus === "PENDING" ? "待统计，下一份统计后出现" : "团队统计暂不可用"} onRetry={analysis.retry} retryLabel="重读" />}
-      {data?.rootStatus === "READY" && <>
-        <div>最深层级：{data.summary.maxDepth ?? "—"}</div>
-        {[data.summary.total, ...data.layers].map((group, i) => <div key={i}>
-          {i ? `第 ${i} 层` : "团队人数"}：{fmtNum(group.count)} 人 · 付费 {group.paidCount === undefined ? "—" : fmtNum(group.paidCount)} · {group.amountUsdt === undefined
-            ? teamGroupView(group).amountUsdt.reason : <><TeamAmountText raw={group.amountUsdt} /> USDT</>}
-        </div>)}
-      </>}
-    </div>
-    {[identity, analysis, members].map((branch, i) => branch.state === "refreshing" ? <Notice key={i} tone="neutral">更新中</Notice>
-      : branch.state === "stale" && branch.readAt !== null && <Notice key={i} tone="warn">以下是 {businessStamp(branch.readAt)} 的数据，刷新失败</Notice>)}
-    <div data-members={members.state} data-result={members.data?.status}>
-      {members.state === "stale" && <BlockState state="error" title="团队名单加载失败" detail={members.error} onRetry={members.retry} />}
-      {members.data?.status === "UNAVAILABLE" ? <BlockState state="empty" title={teamMembersView(members.data).reason} onRetry={members.retry} retryLabel="重读" />
-        : <TeamMembersContent variant="embedded" scope={model.scope} title="团队成员" members={members.state === "stale" ? { ...members, error: "" } : members} />}
-    </div>
-  </>;
+
+  // 占位回退出口与返回链：实际来源判断与权限可达检查由下一项接线替换。
+  const fallbackHref = target.scope === "support" ? "/service/workbench" : "/users/search";
+  const fallbackLabel = target.scope === "support" ? "去工作台" : "返回用户列表";
+  const back = model.state === "outscope" ? undefined : (
+    <Link href={fallbackHref} prefetch={false}>
+      <ArrowLeft size={14} aria-hidden />
+      {fallbackLabel}
+    </Link>
+  );
+  const terminalAction = model.state === "outscope" ? (
+    <Link href={fallbackHref} prefetch={false} className="rd-btn" data-variant="secondary">
+      <ArrowLeft size={14} aria-hidden />
+      {fallbackLabel}
+    </Link>
+  ) : undefined;
+
+  // 仅映射当前成员表已选层号用于高亮预览；点层/点汇总联动逻辑由下一项接线替换。
+  const selectedLayer = model.state === "active"
+    ? model.members.relation === "DIRECT"
+      ? (model.members.paymentStatus === "ALL" && !model.members.vRank && !model.members.view.keyword ? 1 : null)
+      : (model.members.layer !== undefined && model.members.paymentStatus === "ALL" && !model.members.vRank && !model.members.view.keyword
+        ? model.members.layer
+        : null)
+    : null;
+
+  const handleShowAll = () => {
+    // 占位回调：汇总「团队人数」点选切全部成员由下一项接线实现。
+  };
+  const handlePickLayer = (_layer: number) => {
+    // 占位回调：逐层分布点层联动成员表由下一项接线实现。
+  };
+
+  return (
+    <TeamAnalysisView
+      model={model}
+      scope={target.scope}
+      back={back}
+      terminalAction={terminalAction}
+      notFoundCode={target.scoped ? undefined : target.targetId}
+      selectedLayer={selectedLayer}
+      onShowAll={handleShowAll}
+      onPickLayer={handlePickLayer}
+      memberTeamHref={(row) => placeholderMemberTeamHref(target.scope, row)}
+    />
+  );
 }

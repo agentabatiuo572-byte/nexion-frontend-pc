@@ -122,6 +122,9 @@
 .tm-search-input:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
 .tm-filter-cnt { display: inline-grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--rd-r-pill); background: var(--rd-ink); color: var(--rd-surface); font-size: var(--rd-text-axis); font-weight: 700; font-variant-numeric: tabular-nums; }
 .tm-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: -4px; font-size: var(--rd-text-axis); color: var(--rd-ink-3); }
+.tm-chip-vio { background: var(--rd-role-3-bg); color: var(--rd-role-3); box-shadow: none; font-weight: var(--rd-weight-semibold); }
+.tm-chip-vio > .rd-chip-x { color: var(--rd-role-3); }
+.tm-chip-origin { color: var(--rd-ink-3); font-size: var(--rd-text-axis); }
 
 /* 抽屉「更多筛选」弹层 */
 .tm-filter-pop { width: 320px; max-width: calc(100vw - 24px); padding: 14px 16px; }
@@ -233,6 +236,41 @@
   background: linear-gradient(to right, var(--rd-table-edge), transparent);
   pointer-events: none;
 }
+.tm-sticky-mirror-scroll[data-more-end] .tm-sticky-mirror-table th[data-sticky="end"]::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -10px;
+  width: 10px;
+  background: linear-gradient(to left, var(--rd-table-edge), transparent);
+  pointer-events: none;
+}
+.rd-table.inv-list-table :is(th, td)[data-sticky="end"] { background: var(--rd-panel); }
+.rd-table.inv-list-table :is(th, td).tm-col-actions { padding-left: 12px; }
+.rd-table-scroll[data-more-end] .rd-table.inv-list-table :is(th, td).tm-col-actions { box-shadow: inset 1px 0 0 var(--rd-border); }
+
+/* 团队分析页成员表行内「看团队」入口（次要小号 24px 链接按钮，带团队图标，role-3 小面积紫） */
+.tm-go-team {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: var(--rd-control-h-sm);
+  padding: 0 9px;
+  border-radius: var(--rd-radius-tag);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+  font-size: var(--rd-text-axis);
+  line-height: 1;
+  font-weight: var(--rd-weight-semibold);
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background-color .12s, box-shadow .12s;
+}
+@media (hover: hover) and (pointer: fine) {
+  .tm-go-team:hover { box-shadow: inset 0 0 0 1px var(--rd-role-3); }
+}
+.tm-go-team:focus-visible { outline: 2px solid var(--rd-focus); outline-offset: 2px; }
 
 /* 守住 .tbl-gap 零内边距，防止用户详情 .ud-tp 对右对齐列后一格附加 padding-left 干扰 useEvenGaps；右对齐列后紧跟的左对齐数据列保底留 16px 左距 */
 .rd-table.tm-embed-list :is(th, td).tbl-gap { padding: 0; }

@@ -6,6 +6,7 @@
  * 冲突项按 probe §6、PRD §4.3 与 DESIGN-CORE 处理；旧版后端（LEGACY）由 page.tsx 原样保留。
  */
 import type { ReactNode } from "react";
+import Link from "next/link";
 import { AlertCircle, Clock3, Info, Loader2, RefreshCw, TriangleAlert } from "lucide-react";
 import { Button, Explain, Notice, StatusTag } from "@/app/components/rd";
 import { TeamAmountText, TeamDash } from "@/app/components/invitation/team-cells";
@@ -61,6 +62,8 @@ export function DetailTeamSection({
   readAt,
   referralError,
   referralRetry,
+  analysisHref,
+  onOpenAnalysis,
   live,
 }: {
   projection: DetailTeam;
@@ -71,6 +74,9 @@ export function DetailTeamSection({
   readAt: number | null;
   referralError: string | null;
   referralRetry: { onRetry: () => void; retrying: boolean; rereading: boolean };
+  /** 推荐团队块标题行右侧「打开团队分析」链接（显示条件与返回由父页传入）。 */
+  analysisHref?: string | null;
+  onOpenAnalysis?: () => void;
   live?: ReactNode;
 }) {
   if (projection.mode === "NO_ACCESS" || projection.mode === "LEGACY") return null;
@@ -501,7 +507,23 @@ export function DetailTeamSection({
       <div className="ud-blk-hd ud-team-hd">
         <h3>推荐团队</h3>
         {renderHeaderBadge()}
-        {showRuleNote && <span className="ud-blk-end ud-team-rule">{RULE_NOTE}</span>}
+        {(showRuleNote || analysisHref) && (
+          <span className="ud-blk-end">
+            {showRuleNote && <span className="ud-team-rule">{RULE_NOTE}</span>}
+            {analysisHref && (
+              <Link
+                href={analysisHref}
+                prefetch={false}
+                className="rd-btn ud-team-analysis-btn"
+                data-variant="secondary"
+                data-size="sm"
+                onClick={onOpenAnalysis}
+              >
+                打开团队分析
+              </Link>
+            )}
+          </span>
+        )}
       </div>
 
       {mode === "READY" && renderReady()}

@@ -244,6 +244,7 @@
 .ud-team-blk:focus { outline: none; }
 .ud-team-hd h3 { font-size: var(--rd-text-section); line-height: var(--rd-lh-section); }
 .ud-team-rule { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); color: var(--rd-ink-3); }
+.ud-team-analysis-btn { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .ud-team-asof {
   display: inline-flex;
   align-items: center;

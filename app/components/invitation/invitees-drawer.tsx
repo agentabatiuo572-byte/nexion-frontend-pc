@@ -93,6 +93,9 @@ export interface InviteesDrawerProps {
   onCustomerMissing?: (customerId: string) => void;
   /** 客服工作台可选回调：点可点行时直接打开客户资料抽屉；不传时跳完整客户档案路由。 */
   onOpenCustomer?: (customerId: string) => void;
+  /** 打开团队分析入口链接（显示条件与返回由调用方决定；未传时按路由拼装占位链接，传 null 时隐藏）。 */
+  analysisHref?: string | null;
+  onOpenAnalysis?: () => void;
   /** 可选自定义分页加载函数（不传时默认调用 invitees-client 的请求）。 */
   loadPage?: (params: {
     targetId: string;
@@ -150,6 +153,16 @@ function targetHref(
   return `${base}?${query.toString()}`;
 }
 
+export function defaultTeamAnalysisHref(scope: "c1" | "support", subject: InviteesSubject | null): string | null {
+  if (!subject) return null;
+  if (scope === "support") {
+    const id = String(subject.targetId ?? "").trim();
+    return /^[1-9]\d*$/.test(id) ? `/service/customers/${encodeURIComponent(id)}/team` : null;
+  }
+  const code = (subject.userNo || subject.targetId || "").trim();
+  return /^U\d+$/.test(code) ? `/users/search/${encodeURIComponent(code)}/team` : null;
+}
+
 export function InviteesDrawer(props: InviteesDrawerProps) {
   if (props.subject?.team?.mode === "PUBLISHED" && !props.loadPage) {
     return <TeamMembersDrawer {...props} />;
@@ -170,6 +183,8 @@ function LegacyInviteesDrawer({
   onCustomerMissing,
   onTeamReadFailure,
   onOpenCustomer,
+  analysisHref,
+  onOpenAnalysis,
   loadPage,
 }: InviteesDrawerProps) {
   const legacyInitialRelation: InviteeRelation = initialRelation === "INDIRECT" ? "INDIRECT" : "DIRECT";
@@ -358,6 +373,9 @@ function LegacyInviteesDrawer({
       ? "资金列只显示你名下客户的资金。"
       : "");
   const displayName = subject?.name.trim() || "";
+  const resolvedAnalysisHref = analysisHref === undefined
+    ? defaultTeamAnalysisHref(scope, subject)
+    : analysisHref;
 
   useEvenGaps(tableId, [open, hasMeta, data, isLoading, colCount, pageSize]);
 
@@ -371,11 +389,25 @@ function LegacyInviteesDrawer({
       tone="role-3"
       explain="直接邀请为第 1 层，间接邀请为第 2 层及以下全部；按层级从低到高、同层新注册在前排列。"
       sub={subject && (
-        <>
-          {displayName && <span className="inv-drawer-who">{displayName}</span>}
-          {displayName && <span aria-hidden>·</span>}
-          <span data-mono="">{subject.userNo}</span>
-        </>
+        <span className="inv-drawer-sub-row">
+          <span className="inv-drawer-sub-id">
+            {displayName && <span className="inv-drawer-who">{displayName}</span>}
+            {displayName && <span aria-hidden>·</span>}
+            <span data-mono="">{subject.userNo}</span>
+          </span>
+          {resolvedAnalysisHref && !forbidden && (
+            <Link
+              href={resolvedAnalysisHref}
+              prefetch={false}
+              className="rd-btn inv-analysis-entry"
+              data-variant="secondary"
+              data-size="sm"
+              onClick={onOpenAnalysis}
+            >
+              打开团队分析
+            </Link>
+          )}
+        </span>
       )}
       footer={showPager && pagingTotal !== null && pagingTotal > 0 ? (
         <div className="inv-drawer-footer">
