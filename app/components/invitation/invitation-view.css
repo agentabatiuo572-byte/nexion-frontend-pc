@@ -62,7 +62,7 @@
 .rd-table.inv-list-table[data-density="compact"] :is(th, td):last-child { padding-right: 0; }
 .rd-table.inv-list-table > * > tr > :is(th, td):not(.tbl-gap):not(.inv-col-user):not(.inv-col-login) { white-space: nowrap; }
 /* 切页签的加载占位只画在业务列，列间隙（偶数格）留空且无内边距，同 M1 待跟进表。 */
-.rd-table.inv-list-table tbody tr[aria-hidden] > td:nth-child(even) { padding: 0; }
+.rd-table.inv-list-table[data-density] tbody tr[aria-hidden] > td:nth-child(even) { padding: 0; }
 .rd-table.inv-list-table tbody tr[aria-hidden] > td:nth-child(even) .rd-skeleton { visibility: hidden; }
 .inv-th-two { display: inline-flex; flex-direction: column; align-items: flex-end; }
 .inv-th-two > span { font-size: var(--rd-text-axis); line-height: var(--rd-lh-axis); font-weight: var(--rd-weight-regular); color: var(--rd-ink-3); }

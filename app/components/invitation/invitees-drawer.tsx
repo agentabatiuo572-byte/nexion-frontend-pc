@@ -579,7 +579,7 @@ export function InviteesDrawer({
                                 <InvitationCountsCell
                                   view={invitationCountsView(row.invitationCounts)}
                                   subjectName={nickname || row.userNo}
-                                  unavailableHint={DRAWER_RETRY_HINT}
+                                  unavailableHint={allFundsFailed ? "点上方「重试」重新加载这一页" : DRAWER_RETRY_HINT}
                                 />
                               </Td>
                             ),
