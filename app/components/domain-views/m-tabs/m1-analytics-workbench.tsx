@@ -1480,9 +1480,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     const focusFallback = () => {
       const target = inviteesTrigger.current?.isConnected
         ? inviteesTrigger.current
-        : restoreNoticeActionRef.current?.isConnected
-          ? restoreNoticeActionRef.current
-          : document.querySelector<HTMLElement>("[data-m-operation-notice-dismiss]");
+        : restoreNoticeActionRef.current;
       target?.focus();
     };
     focusFallback();

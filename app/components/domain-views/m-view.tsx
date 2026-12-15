@@ -903,22 +903,6 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const shownOperationNotice = operationNotice?.adminId === session?.adminId ? operationNotice?.text : "";
   const sessionsReachable = session?.authorities.includes("service_m3_read")
     && canAccessResolvedPath(resolveVisibleDomains(session), "/service/sessions");
-  const operationNoticeDismissRef = useRef<HTMLButtonElement | null>(null);
-  useEffect(() => {
-    if (tab === "M3" || !shownOperationNotice) return;
-    const focusIfLost = () => {
-      const active = document.activeElement;
-      if (!active || active === document.body || active.hasAttribute("data-retry-landing") || active.closest(".rd-drawer")) {
-        operationNoticeDismissRef.current?.focus();
-      }
-    };
-    const frame = window.requestAnimationFrame(focusIfLost);
-    const timer = window.setTimeout(focusIfLost, 80);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.clearTimeout(timer);
-    };
-  }, [tab, shownOperationNotice, operationNotice]);
   useSendJournalRevision();
   const hasM3Recovery = tab === "M3" && Boolean(session?.authorities.includes("service_m3_read")
     && (readSavedSends(session.adminId).length || ctx.sharedWriteRecoveries().some(({ objects }) => objects.some(path => path.startsWith("/conversations/")))));
@@ -940,7 +924,7 @@ export function MDomainView({ meta }: { meta: DomainViewMeta }) {
   const page = (
     <>
       {tab !== "M3" && tab !== "M1" && tab !== "M4" && tab !== "M5" && <DomainHeader {...meta} right={right} back={backToList} />}
-      {tab !== "M3" && shownOperationNotice && <Notice tone={operationNotice?.tone ?? "danger"} action={<>{operationNotice?.tone === "danger" && sessionsReachable && <Link className="rd-link" href="/service/sessions">去专属会话处理 →</Link>}<Button ref={operationNoticeDismissRef} size="sm" data-m-operation-notice-dismiss="" onClick={() => { lastOperationNotice = null; setOperationNotice(null); }}>知道了</Button></>}>{shownOperationNotice}</Notice>}
+      {tab !== "M3" && shownOperationNotice && <Notice tone={operationNotice?.tone ?? "danger"} action={<>{operationNotice?.tone === "danger" && sessionsReachable && <Link className="rd-link" href="/service/sessions">去专属会话处理 →</Link>}<Button size="sm" onClick={() => { lastOperationNotice = null; setOperationNotice(null); }}>知道了</Button></>}>{shownOperationNotice}</Notice>}
       {tab === "M3" && !safeMData && !hasM3Recovery && <PageHeader pageId="M3" title="专属会话" summary={M3_SUMMARY} back={backToList} />}
 
       {tab !== "M3" && tab !== "M4" && tab !== "M5" && mError && (

@@ -353,9 +353,7 @@ export function M1PersonalWorkbench({ permission, ctx, teamList, view, onViewCha
     const focusFallback = () => {
       const target = inviteesTrigger.current?.isConnected
         ? inviteesTrigger.current
-        : noticeActionRef.current?.isConnected
-          ? noticeActionRef.current
-          : document.querySelector<HTMLElement>("[data-m-operation-notice-dismiss]");
+        : noticeActionRef.current;
       target?.focus();
     };
     focusFallback();
