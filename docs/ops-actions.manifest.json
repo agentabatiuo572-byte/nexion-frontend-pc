@@ -706,7 +706,7 @@
           "mount": "A4",
           "sources": [
             {"type": "pc-runtime", "file": "app/components/domain-views/a-tabs/a4-events.tsx", "positivePatterns": ["onClick=\\{\\(\\) => redriveAuditedH3DeadEvent\\(\\)\\}", "run: \\(reason\\) => runDirect\\(saved \\?\\? \\{ kind: \"redrive\", snapshot: commandSnapshot \\}", "commands\\.send\\(record, !!retained\\)"]},
-            {"type": "pc-runtime", "file": "lib/admin/a4-mutations.ts", "positivePatterns": ["case \"redrive\":(?:[^\\n]*|\\s*\\{\\n[^\\n]+\\n[^\\n]*)await redriveAuditedH3DeadOutboxEvent\\("]},
+            {"type": "pc-runtime", "file": "lib/admin/a4-mutations.ts", "positivePatterns": ["^[ \\t]*case \"redrive\": \\{\\s*const s = input\\.snapshot;\\s*result = await redriveAuditedH3DeadOutboxEvent\\(s\\.eventId, s\\.retryCount, s\\.deliveryStatus, s\\.deliveryAttemptCount, record\\.reason, record\\.commandKey\\);"]},
             {"type": "pc-runtime", "file": "lib/admin/a4-client.ts", "positivePatterns": ["/events/outbox/\\$\\{encodeURIComponent\\(eventId\\)\\}/redrive[`\"],\\s*\\{\\s*method: \"POST\""]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/platform/web/OpsEventCenterController.java", "positivePatterns": ["@PostMapping\\(\"/outbox/\\{eventId\\}/redrive\"\\)"]}
           ]
@@ -3423,7 +3423,7 @@
         "submitKnowledgeFaqForm": {
           "mount": "M4",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m4-kb-sla.tsx", "positivePatterns": ["\\{\\(showAddFaq \\|\\| editFaq\\) && !releasing && <FaqModal[^\\n]*\\bonSave=\\{saveFaq\\} /\\>\\}", "onClick=\\{save\\}", "void onSave\\(\\{ category, surface, language, sortOrder, question, answer, status, reason \\},", "await commitM4Write\\(command,"]}
+            {"type": "pc-runtime", "file": "app/components/domain-views/m-tabs/m4-kb-sla.tsx", "positivePatterns": ["\\{\\(showAddFaq \\|\\| editFaq\\) && !releasing && <FaqModal[^\\n]*\\bonSave=\\{saveFaq\\} /\\>\\}", "data-proof=\"support-faq-save\"[^>\\r\\n]*\\s+disabledReason=\\{[^}\\r\\n]+\\} onClick=\\{\\(\\) => save\\(\\)\\}", "const save = \\(after\\?: \\(\\) => void\\) => \\{\\s*setTried\\(true\\);\\s*setFailure\\(null\\);\\s*if \\(!recovery && blocking\\) return;\\s*void onSave\\(", "void onSave\\(\\{ category, surface, language, sortOrder, question, answer, status, reason \\},", "await commitM4Write\\(command,"]}
           ]
         }
       }
@@ -3753,7 +3753,7 @@
       "actionEvidence": {
         "exportB3Cohort": {
           "sources": [
-            {"type": "pc-runtime", "file": "app/_console/overview/funnel/page.tsx", "positivePatterns": ["actions=\\{headerActions\\}", "onClick=\\{\\(\\) => void exportCohort\\(\\)\\}", "await exportB3Cohort\\(filters\\)"]},
+            {"type": "pc-runtime", "file": "app/_console/overview/funnel/page.tsx", "positivePatterns": ["actions=\\{headerActions\\}", "onClick=\\{\\(\\) => void exportCohort\\(\\)\\}", "^[ \\t]*const file = await exportB3Cohort\\(data\\.filters\\);"]},
             {"type": "pc-runtime", "file": "lib/admin/b3-client.ts", "positivePatterns": ["await guardedFetch\\(`/api/admin/funnel/export\\$\\{query\\(filters\\)\\}`"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/bi/web/OpsFunnelController.java", "positivePatterns": ["@GetMapping\\(\"/export\"\\)"]}
           ]
@@ -3995,7 +3995,9 @@
           "positivePatterns": [
             "purchase",
             "deviceEarning",
-            "await ctx\\.updateF2DirectPolicy\\(value, reason\\)",
+            "const amplify = directReferralAmplifies\\(policy, value\\);",
+            "const latest = await ctx\\.updateF2DirectPolicy\\(value, reason, amplify\\);",
+            "if \\(latest\\) \\{\\s*openConfirm\\(buildConfirm\\(latest, value, baseline\\)\\);\\s*throw new ConfirmReadConflict\\(",
             "!directReferralVersionMatches\\(policy, draft\\)"
           ],
           "negativePatterns": [
@@ -4461,14 +4463,14 @@
         "createH3Mission": {
           "mount": "H3",
           "sources": [
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h3-quest-tasks.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openMission\\(\\{ type: \"DAY_ONE\" \\}\\)\\}", "onClick=\\{\\(\\) => openMission\\(\\{ type: \"WEEKLY_T1\" \\}\\)\\}", "onClick=\\{\\(\\) => openMission\\(\\{ type: \"WEEKLY_T2\" \\}\\)\\}", "await runWrite\\(\\{ store: \"mission\", path: \"/quest-events/missions\", method: \"POST\"", "await mutations\\.run\\(\\{ \\.\\.\\.write, change: \\{ target: write\\.target", "const missionDrawer = creating && <H3MissionFormDrawer", "onReview=\\{\\(bv, reward\\) => runCreateMission\\(creating,[^\\n]+, bv, reward\\)\\}", "\\{missionDrawer\\}[\\s\\S]{0,750}\\{confirmModal\\}", "const approval = reward > 0;", "body: \\{ missionCode, missionName, missionType, rewardPoints: reward, category: bv\\.category\\.trim\\(\\), actionRoute: bv\\.actionRoute\\.trim\\(\\) \\}", "^\\s*onConfirm=\\{async \\(reason, newValue, businessValue\\) => \\{\\s*\\n[ \\t]*try \\{\\s*\\n[ \\t]*await mc\\.run\\(reason, newValue, businessValue\\);", "^\\s*if \\(error instanceof HApprovalRequired\\) \\{\\s*\\n[ \\t]*const \\{ write, reason: kept \\} = error\\.input as \\{ write: H3Write; reason: string \\};\\s*\\n[ \\t]*setMc\\(null\\);", "shellCtx\\.openConfirm\\(hApprovalReconfirm\\(error,"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h3-quest-tasks.tsx", "positivePatterns": ["onClick=\\{\\(\\) => openMission\\(\\{ type: \"DAY_ONE\" \\}\\)\\}", "onClick=\\{\\(\\) => openMission\\(\\{ type: \"WEEKLY_T1\" \\}\\)\\}", "onClick=\\{\\(\\) => openMission\\(\\{ type: \"WEEKLY_T2\" \\}\\)\\}", "await runWrite\\(\\{ store: \"mission\", path: \"/quest-events/missions\", method: \"POST\"", "await mutations\\.run\\(\\{ \\.\\.\\.write, change: \\{ target: write\\.target", "const missionDrawer = creating && <H3MissionFormDrawer", "onReview=\\{\\(bv, reward, afterSaved\\) => runCreateMission\\(creating, creating\\.type === \"DAY_ONE\" \\? \"[^\"]+\" : creating\\.type === \"WEEKLY_T1\" \\? \"[^\"]+\" : \"[^\"]+\", bv, reward, afterSaved\\)\\}", "\\{missionDrawer\\}[\\s\\S]{0,750}\\{confirmModal\\}", "const approval = reward > 0;", "body: \\{ missionCode, missionName, missionType, rewardPoints: reward, category: bv\\.category\\.trim\\(\\), actionRoute: bv\\.actionRoute\\.trim\\(\\) \\}", "^\\s*onConfirm=\\{async \\(reason, newValue, businessValue\\) => \\{\\s*\\n[ \\t]*try \\{\\s*\\n[ \\t]*await mc\\.run\\(reason, newValue, businessValue\\);", "^\\s*if \\(error instanceof HApprovalRequired\\) \\{\\s*\\n[ \\t]*const \\{ write, reason: kept \\} = error\\.input as \\{ write: H3Write; reason: string \\};\\s*\\n[ \\t]*setMc\\(null\\);", "shellCtx\\.openConfirm\\(hApprovalReconfirm\\(error,"]},
             {"type": "pc-runtime", "file": "lib/admin/use-h3-mutations.ts", "positivePatterns": [
               "^[ \\t]*const proposal = \\(approval: boolean\\): Proposal \\| undefined => \\{\\r?\\n[ \\t]*if \\(!approval\\) return undefined;\\r?\\n[ \\t]*const op = write\\.regionParams \\? \"h3_weekly_region_policy\" : write\\.configKey \\? \"h3_quest_config\" : \"h3_mission_create\";\\r?\\n[ \\t]*const values = write\\.regionParams \\?\\? \\(write\\.configKey \\? \\{ configKey: write\\.configKey, value: write\\.body\\.value, expectedValue: write\\.body\\.expectedValue \\} : write\\.body\\);\\r?\\n[ \\t]*const def = findHighOp\\(op\\)!;\\r?\\n[ \\t]*return \\{ action: change\\.action, obj: change\\.target, beforeValue: change\\.before, afterValue: change\\.after,\\r?\\n[ \\t]*operator,[^\\r\\n]*,\\r?\\n[ \\t]*reason, sourceDomain: write\\.regionParams \\? \"H\" : \"H3\", command: def\\.buildCommand\\(values\\), target: def\\.buildTarget\\(values\\) \\};\\r?\\n[ \\t]*\\};[ \\t]*\\r?$",
               "^[ \\t]*const create = \\(approval: boolean\\): H3PendingCommand => \\{\\r?\\n[ \\t]*const p = proposal\\(approval\\)(?:, [^\\r\\n;]+)?;\\r?\\n[ \\t]*return \\{ store: write\\.store,[^\\r\\n]*,\\r?\\n[ \\t]*createdAt:[^\\r\\n]*, change,\\r?\\n[ \\t]*request: p \\? \\{ kind: \"approval\", body: p \\} : \\{ kind: \"direct\", path: write\\.path, method: write\\.method, body: JSON\\.stringify\\(\\{ \\.\\.\\.write\\.body, reason, operator \\}\\) \\} \\};\\r?\\n[ \\t]*\\};\\r?\\n[ \\t]*const approval = approvalConfirmed \\|\\| !!write\\.regionParams \\|\\| \\(write\\.configKey \\? h3ConfigNeedsApproval\\(write\\.configKey, String\\(write\\.body\\.expectedValue\\), String\\(write\\.body\\.value\\)\\) : write\\.path === \"/quest-events/missions\" && Number\\(write\\.body\\.rewardPoints\\) > 0\\);\\r?\\n[ \\t]*const original = create\\(approval\\);\\r?\\n[ \\t]*onCommand\\?\\.\\(original\\.commandKey\\);\\r?\\n[ \\t]*try \\{ await send\\(original, false\\); \\} catch \\(error\\) \\{\\r?\\n[ \\t]*const code = \\(error as \\{ reasonCode\\?: string \\}\\)\\.reasonCode;\\r?\\n[ \\t]*if \\(!approval && firstRejection\\(error\\) && code === \"H3_APPROVAL_REQUIRED\" && \\(write\\.configKey \\|\\| write\\.path === \"/quest-events/missions\"\\)\\) throw new HApprovalRequired\\(\\(error as Error\\)\\.message, \\{ write, reason \\}, \\(\\) => run\\(write, reason, true, onCommand\\)\\);[ \\t]*\\r?$",
               "^\\s*if \\(r\\.request\\.kind === \"approval\"\\) \\{\\s*\\n[ \\t]*const receipt = await createA2OperationProposal\\(r\\.request\\.body, r\\.commandKey, true\\);\\s*\\n[ \\t]*checkTicket\\(r, receipt\\);\\s*\\n[ \\t]*\\} else \\{\\s*\\n[ \\t]*const result = await growthRequest<Record<string, unknown>>\\(r\\.request\\.path, \\{ method: r\\.request\\.method, body: r\\.request\\.body, headers: \\{ \"Idempotency-Key\": r\\.commandKey \\} \\}, undefined, true\\);"
             ]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/growth/web/OpsGrowthController.java", "positivePatterns": ["@PostMapping\\(\"/quest-events/missions\"\\)"]},
-            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h3-mission-form.tsx", "positivePatterns": ["onClick=\\{review\\}", "if \\(!readFailed && missing\\.length === 0 && reward !== null\\) onReview\\(value, reward\\);"]},
+            {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h3-mission-form.tsx", "positivePatterns": ["onClick=\\{\\(\\) => review\\(\\)\\}", "const review = \\(afterSaved\\?: PageDeparture\\) => \\{\\s*setAttempted\\(true\\);\\s*if \\(!readFailed && missing\\.length === 0 && reward !== null\\) onReview\\(value, reward, afterSaved\\);\\s*else cancelPageDeparture\\(afterSaved\\);"]},
             {"type": "pc-runtime", "file": "app/components/domain-views/h-tabs/h-approval-reconfirm.tsx", "positivePatterns": [
               "freezePendingInput: true",
               "initialReason: look\\.reason",
@@ -4663,19 +4665,42 @@
           "sources": [
             {"type": "uniapp-runtime", "file": "src/pages.json", "positivePatterns": ["\"path\": \"pages/store/checkout\""]},
             {"type": "uniapp-runtime", "file": "src/pages/store/checkout.vue", "positivePatterns": [
-              "deviceE3Api\\.eligibility\\(p\\.id\\), deviceE3Api\\.capacityQuote\\(p\\.id\\)",
+              "^[ \\t]*const eligibilityPromise = deviceE3Api\\.eligibility\\(p\\.id\\)\\.catch\\(\\(error\\) => \\{\\s*if \\(isRobotOperationForbidden\\(error\\)\\) \\{\\s*app\\.markDeviceControlPreflightDenied\\(requestScope\\.accountKey, requestScope\\.accountEpoch\\);\\s*\\}\\s*throw error;\\s*\\}\\);",
+              "^[ \\t]*const \\{ capacity, eligibility \\} = await resolveTradeinCheckoutPreflight\\(\\s*eligibilityPromise, deviceE3Api\\.capacityQuote\\(p\\.id\\),\\s*\\);\\s*return \\{ \\.\\.\\.capacity, eligibility \\};",
               "^[ \\t]*const recoveryScope = captureCheckoutRoute\\(\\);\\r?\\n[ \\t]*const confirmedAmount = confirmationTotal\\.value;[ \\t]*\\r?$",
               "^[ \\t]*function totalStillConfirmed\\(confirmed: number\\) \\{\\r?\\n[ \\t]*return trialView\\.value\\.applied \\? confirmationTotal\\.value <= confirmed : confirmationTotal\\.value === confirmed;\\r?\\n[ \\t]*\\}[ \\t]*\\r?$",
               "^[ \\t]*if \\(checkoutFullSlots\\.value\\) \\{\\r?\\n[ \\t]*const accepted = await confirmInventoryPlacement\\(t\\.value, \\{ count: 1, full: true \\}, \"order\", dialogOwner\\);\\r?\\n[ \\t]*if \\(!accepted \\|\\| !isCurrentCheckoutRoute\\(recoveryScope\\) \\|\\| step\\.value !== \"confirm\"\\) \\{ confirming = false; return; \\}\\r?\\n[ \\t]*if \\(!totalStillConfirmed\\(confirmedAmount\\)\\) \\{\\r?\\n[ \\t]*confirming = false;\\r?\\n[ \\t]*toast\\.warn\\(t\\.value\\.store\\.coTotalQuoteChanged\\);\\r?\\n[ \\t]*step\\.value = \"select-payment\";\\r?\\n[ \\t]*return;\\r?\\n[ \\t]*\\}\\r?\\n[ \\t]*\\}\\r?\\n[ \\t]*await submitRemoteOrder\\(\\);\\r?\\n[ \\t]*return;[ \\t]*\\r?$"
             ]},
-            {"type": "uniapp-runtime", "file": "src/api/device-e3-api.ts", "positivePatterns": ["return capacityQuote\\(await client\\.request<unknown>\\(\\{", "path: \"/api/app/trade-in/capacity-quote\"", "^\\s*\\} else if \\(decision === \"INVENTORY_ONLY\"\\) \\{\\s*\\n[ \\t]*if \\(parsed\\.sourceDeviceId !== null \\|\\| parsed\\.assignableSlots !== 0\\) return invalid\\(\\);"]},
-            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/web/AppTradeinController.java", "positivePatterns": ["@PostMapping\\(\"/api/app/trade-in/capacity-quote\"\\)"]},
+            {"type": "uniapp-runtime", "file": "src/domain/tradein-checkout-preflight.ts", "positivePatterns": [
+              "const \\[eligibilityResult, capacityResult\\] = await Promise\\.allSettled\\(\\[\\s*eligibilityPromise,\\s*capacityPromise,\\s*\\]\\);",
+              "if \\(capacityResult\\.status !== \"fulfilled\"\\) throw capacityResult\\.reason;\\s*return \\{\\s*eligibility: eligibilityResult\\.status === \"fulfilled\" \\? eligibilityResult\\.value : null,\\s*capacity: capacityResult\\.value,"
+            ]},
+            {"type": "uniapp-runtime", "file": "src/api/device-e3-api.ts", "positivePatterns": ["async eligibility\\(targetProductNo\\) \\{\\s*const normalizedTarget = validTargetNo\\(targetProductNo\\);", "method: \"POST\",\\s*path: \"/api/app/trade-in/eligibility\",\\s*body: \\{ targetProductNo: normalizedTarget \\}", "return capacityQuote\\(await client\\.request<unknown>\\(\\{", "path: \"/api/app/trade-in/capacity-quote\"", "^\\s*\\} else if \\(decision === \"INVENTORY_ONLY\"\\) \\{\\s*\\n[ \\t]*if \\(parsed\\.sourceDeviceId !== null \\|\\| parsed\\.assignableSlots !== 0\\) return invalid\\(\\);"]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/web/AppTradeinController.java", "positivePatterns": ["@PostMapping\\(\"/api/app/trade-in/eligibility\"\\)", "tradeinService\\.eligibility\\(userId, request\\)", "@PostMapping\\(\"/api/app/trade-in/capacity-quote\"\\)"]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/device/application/AppTradeinService.java", "positivePatterns": ["^\\s*Long userId, AppCapacityReplaceQuoteRequest request\\) \\{\\s*\\n[ \\t]*return externalCapacityQuote\\(userId, request, false, false, null\\);", "^\\s*int assignableSlots = \\(int\\) Math\\.max\\(0, slotCap - \\(long\\) activeDevices - reserved - trial\\);\\s*\\n[ \\t]*String decision = assignableSlots == 0 \\? \"INVENTORY_ONLY\" : \"CAPACITY_AVAILABLE\";\\s*\\n[ \\t]*if \\(assignableSlots == 0 && legacyReplacement\\) \\{", "decision, activeDevices, slotCap, assignableSlots,"]}
           ]
         },
         "resumeLegacyCapacityReplacement": {
           "sources": [
-            {"type": "uniapp-runtime", "file": "src/components/tradein-sheets.vue", "positivePatterns": ["let original=readCapacityPending\\(scope\\.accountKey, props\\.checkoutCapacityTarget \\?\\? undefined\\);", "^\\s*result = await readPaymentCommand\\(apiClient, kind, original\\.key\\);", "^\\s*capacityResumeKey\\.value = result\\.status === 'NOT_SEEN' && result\\.canResumeSameKey \\? original\\.key : null;\\s*\\n[ \\t]*if \\(result\\.status==='SUCCEEDED'\\) receipt=original\\.operation==='replace'\\s*\\n[ \\t]*\\?parseCanonicalTradeinResult\\(result\\.receipt\\):parseCanonicalCapacityKeepResult\\(result\\.receipt\\);", "else if \\(!capacityResumeAllowed\\.value \\|\\| !allowOriginalResume\\) return;", "if \\(effectiveOperation === \"replace\" && \\(!frozen \\|\\| !allowOriginalResume \\|\\| refused\\)\\) return;", "^\\s*if \\(walletAccess\\(\\)\\.status !== \"ready\"\\) return null;\\s*\\n[ \\t]*const key = command\\.key;\\s*\\n[ \\t]*if \\(effectiveOperation === \"keep\"\\) return deviceE3Api\\.replayCapacityKeep\\(target, key, payable, authorization\\);\\s*\\n[ \\t]*try \\{\\s*\\n[ \\t]*return await deviceE3Api\\.capacityReplace\\(frozen!\\.sourceDeviceId!,target,key,frozen!,authorization\\);", "if \\(!original && operation === \"keep\"\\) \\{", "if \\(!original\\) throw new Error\\(\"CAPACITY_ORIGINAL_UNRESOLVED\"\\);", "const command = original;", "&& readCapacityPending\\(scope\\.accountKey\\)\\?\\.key === command\\.key;"]},
+            {"type": "uniapp-runtime", "file": "src/components/tradein-sheets.vue", "positivePatterns": [
+              "let original=readCapacityPending\\(scope\\.accountKey, props\\.checkoutCapacityTarget \\?\\? undefined\\);",
+              "^\\s*result = await readPaymentCommand\\(apiClient, kind, original\\.key\\);",
+              "^\\s*capacityResumeKey\\.value = result\\.status === 'NOT_SEEN' && result\\.canResumeSameKey \\? original\\.key : null;\\s*\\n[ \\t]*if \\(result\\.status==='SUCCEEDED'\\) receipt=original\\.operation==='replace'\\s*\\n[ \\t]*\\?parseCanonicalTradeinResult\\(result\\.receipt\\):parseCanonicalCapacityKeepResult\\(result\\.receipt\\);",
+              "else if \\(!capacityResumeAllowed\\.value \\|\\| !allowOriginalResume\\) return;",
+              "if \\(effectiveOperation === \"replace\" && \\(!frozen \\|\\| !allowOriginalResume \\|\\| refused\\)\\) return;",
+              "const frozen = command\\.quote;\\s*const effectiveOperation = command\\.operation;\\s*const target = frozen \\? frozen\\.targetProductNo : \\(command as PendingKeepCommand\\)\\.targetProductNo;\\s*const payable = frozen \\? frozen\\.payableUsdt : \\(command as PendingKeepCommand\\)\\.payableUsdt;",
+              "const canAccess = \\(\\): PaymentAccess => purchaseIsCurrent\\(\\) \\? capacityAccess\\(command\\.key\\) : \\{ status: \"changed\" \\};\\s*const walletAccess = \\(\\) => \\{\\s*const access = canAccess\\(\\);\\s*return access\\.status === \"ready\" \\? walletPaymentAccess\\(payable\\) : access;",
+              "^[ \\t]*receipt = await executeSelectedPurchase\\(\\{ amount: payable, currency: \"USDT\", summary, canAccess: walletAccess \\}, async authorization => \\{\\s*if \\(walletAccess\\(\\)\\.status !== \"ready\"\\) return null;\\s*const key = command\\.key;\\s*try \\{\\s*if \\(effectiveOperation === \"keep\"\\) return await deviceE3Api\\.replayCapacityKeep\\(target, key, payable, authorization\\);\\s*return await deviceE3Api\\.capacityReplace\\(frozen!\\.sourceDeviceId!,target,key,frozen!,authorization\\);",
+              "if \\(!original && operation === \"keep\"\\) \\{",
+              "if \\(!original\\) throw new Error\\(\"CAPACITY_ORIGINAL_UNRESOLVED\"\\);",
+              "const command = original;",
+              "&& readCapacityPending\\(scope\\.accountKey\\)\\?\\.key === command\\.key;"
+            ]},
+            {"type": "uniapp-runtime", "file": "src/api/device-e3-api.ts", "positivePatterns": [
+              "async replayCapacityKeep\\(targetProductNo, idempotencyKey, expectedPayableUsdt, authorization\\) \\{\\s*return sendCapacityKeep\\(client, targetProductNo, idempotencyKey, expectedPayableUsdt, authorization\\);",
+              "method: \"POST\", path: \"/api/app/trade-in/capacity-keep\",\\s*retryAfterAuth: false,\\s*body: \\{ \\.\\.\\.authorization, targetProductNo: validTargetNo\\(targetProductNo\\), expectedPayableUsdt: payable \\}, idempotencyKey: key,",
+              "async capacityReplace\\(sourceDeviceId, targetProductNo, idempotencyKey, expectedQuote, authorization\\) \\{\\s*const key = idempotencyKey\\.trim\\(\\);"
+            ]},
             {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/auth/application/AppPaymentPasswordService.java", "positivePatterns": ["^\\s*Map<String,Object> row=repo\\.command\\(userId,kind,key,false\\);\\s*\\n[ \\t]*if \\(!digest\\.equals\\(row\\.get\\(\"request_hash\"\\)\\)\\) throw new BizException\\(409,\"PAYMENT_COMMAND_INPUT_CHANGED\"\\);\\s*\\n[ \\t]*if \\(row\\.get\\(\"response_json\"\\)!=null\\) return \\(ApiResult<T>\\) readCommandReceipt\\(userId, kind, key, row\\.get\\(\"response_json\"\\)\\);"]}
           ]
         },
@@ -4734,8 +4759,8 @@
     {
       "id": "OPS-I-16",
       "domain": "I",
-      "object": "通知左滑转化(I3)",
-      "action": "在 UniApp 接入 swipe_conversion 手势事件",
+      "object": "通知左滑操作与旧包兼容(I3)",
+      "action": "App 左滑只展开已读和确认删除，不跳转、不上报转化。服务端保留旧包 swipe_conversion 接口",
       "status": "built",
       "view": "i-tabs/i3-campaign.tsx",
       "batch": "done",
@@ -4743,11 +4768,92 @@
         {
           "type": "uniapp-runtime",
           "file": "src/pages/me/notifications.vue",
-          "positivePatterns": ["@touchstart", "@touchend", "recordSwipeConversion"],
-          "negativePatterns": ["uni has no swipe primitive"]
+          "positivePatterns": [
+            "import ConversationSwipeRow, \\{ type SwipeAction \\} from \"@/components/support/conversation-swipe-row\\.vue\";",
+            "<ConversationSwipeRow\\s*:label=\"noticeAriaLabel\\(row\\.notification\\)\"\\s*:actions=\"noticeSwipeActions\\(row\\)\"\\s*:open=\"openedSwipeKey === row\\.key\"\\s*:busy=\"deletingNoticeId === row\\.notification\\.id\"\\s*@swipe-start=\"onRowSwipeStart\\(row\\.key\\)\"\\s*@update:open=\"onRowSwipeToggle\\(row\\.key, \\$event\\)\"\\s*@action=\"onNoticeSwipeAction\\(row, \\$event\\)\"\\s*>",
+            "function noticeSwipeActions\\(row: NoticeRow\\): SwipeAction\\[\\] \\{\\s*const actions: SwipeAction\\[\\] = \\[\\];\\s*if \\(row\\.canMarkRead\\) \\{\\s*actions\\.push\\(\\{ key: \"read\",[^\\r\\n]+\\s*\\}\\s*if \\(row\\.canDelete\\) \\{\\s*actions\\.push\\(\\{ key: \"delete\",[^\\r\\n]+\\s*\\}\\s*return actions;",
+            "@click\\.stop=\"toggle\\(row\\.notification\\)\"",
+            "function onRowSwipeStart\\(key: string\\) \\{\\s*if \\(openedSwipeKey\\.value && openedSwipeKey\\.value !== key\\) openedSwipeKey\\.value = \"\";\\s*\\}",
+            "function onRowSwipeToggle\\(key: string, open: boolean\\) \\{\\s*if \\(open\\) openedSwipeKey\\.value = key;\\s*else if \\(openedSwipeKey\\.value === key\\) openedSwipeKey\\.value = \"\";\\s*\\}",
+            "if \\(result === false && isCurrentIntent\\(intent\\)\\) toast\\.error\\(centerCopy\\.value\\.markReadFailed\\);",
+            "else if \\(result === \"protected\"\\) \\{\\s*toast\\.error\\(centerCopy\\.value\\.deleteNoticeProtected\\);\\s*\\} else if \\(result === \"failed\"\\) \\{\\s*toast\\.error\\(centerCopy\\.value\\.deleteNoticeFailed\\);",
+            "async function onTap\\(n: Notification\\) \\{\\s*const intent = captureIntent\\(\\);\\s*if \\(!isCurrentIntent\\(intent\\)\\) return;\\s*if \\(n\\.ctaHref && hasNoticeAction\\(n\\)\\) \\{\\s*if \\(remoteApiEnabled\\) \\{\\s*const canonicalRoute = await notifs\\.recordCta\\(n\\.id\\);\\s*if \\(canonicalRoute && isCurrentIntent\\(intent\\)\\) navTo\\(canonicalRoute\\);",
+            "function toggle\\(n: Notification\\) \\{\\s*if \\(openedSwipeKey\\.value\\) \\{ closeOpenSwipe\\(\\); return; \\}"
+          ],
+          "negativePatterns": [
+            "uni has no swipe primitive",
+            "recordSwipeConversion|swipe_conversion",
+            "^(?:async )?function (?:onRowSwipeStart|onRowSwipeToggle|noticeSwipeActions|onNoticeSwipeAction)\\b(?:(?!^\\})[\\s\\S])*(?:\\b(?:navTo|navReplace|navReset|navigateTo|redirectTo|switchTab|reLaunch|onTap|toggle|openEarningDetail|recordCta|recordAction)\\s*\\(|\\.ctaHref\\b)",
+            "@(?:touch\\w+|swipe[\\w-]*|update:open|action)[^=\\n]*=\"[^\"\\n]*(?:\\b(?:navTo|navReplace|navReset|navigateTo|redirectTo|switchTab|reLaunch|onTap|toggle|openEarningDetail|recordCta|recordAction)\\s*\\(|\\.ctaHref\\b)"
+          ]
+        },
+        {
+          "type": "uniapp-runtime",
+          "file": "src/components/support/conversation-swipe-row.vue",
+          "positivePatterns": [
+            "@touchstart=\"startTouch\"\\s*@touchmove=\"moveTouch\"\\s*@touchend=\"end\"\\s*@touchcancel=\"cancel\"",
+            "if \\(axis !== 'horizontal'\\) return;\\s*event\\.preventDefault\\(\\);\\s*if \\(!dragging\\.value\\) emit\\('swipe-start'\\);",
+            "emit\\('update:open', keepOpen\\);\\s*suppressClickUntil = Date\\.now\\(\\) \\+ 300;",
+            "@click\\.capture=\"captureClick\"",
+            "if \\(Date\\.now\\(\\) < suppressClickUntil \\|\\| props\\.open\\) \\{\\s*event\\.preventDefault\\(\\);\\s*event\\.stopPropagation\\(\\);",
+            "@click\\.stop=\"trigger\\(action\\)\"",
+            "function trigger\\(action: SwipeAction\\) \\{\\s*if \\(isDisabled\\.value \\|\\| props\\.busy \\|\\| action\\.disabled\\) return;\\s*emit\\('action', action\\.key\\);"
+          ],
+          "negativePatterns": [
+            "recordSwipeConversion|swipe_conversion",
+            "\\b(?:navTo|navReplace|navReset|navigateTo|redirectTo|switchTab|reLaunch|onTap|toggle|openEarningDetail|recordCta|recordAction)\\s*\\(|\\.ctaHref\\b",
+            "^function (?:startTouch|moveTouch|begin|move|end)\\b(?:(?!^\\})[\\s\\S])*(?:emit\\(['\"](?:action|delete)['\"]|trigger\\()"
+          ]
         }
       ],
-      "note": "本轮已按遗留验收闭环可见入口、服务端权威写入/状态机、并发与幂等、审计回读及真实业务消费者；失败与结果未知路径均保持失败关闭"
+      "note": "B277 将左滑改为展开操作。点按通知仍可调用 CTA，旧包上报由后端继续处理。",
+      "actionEvidence": {
+        "readOrDeleteSwipedNotification": {
+          "sources": [
+            {"type": "uniapp-runtime", "file": "src/composables/use-message-center-rows.ts", "positivePatterns": [
+              "canMarkRead: notifications\\.canWrite && unread === 1,\\s*canDelete: notifications\\.canWrite && notification\\.deletable === true,"
+            ]},
+            {"type": "uniapp-runtime", "file": "src/pages/me/notifications.vue", "positivePatterns": [
+              "async function onNoticeSwipeAction\\(row: NoticeRow, actionKey: string\\) \\{\\s*const intent = captureIntent\\(\\);\\s*if \\(!isCurrentIntent\\(intent\\)\\) return;\\s*const n = row\\.notification;\\s*if \\(actionKey === \"read\"\\) \\{\\s*openedSwipeKey\\.value = \"\";\\s*const result = await notifs\\.markRead\\(n\\.id, \\{ reportCommandError: false \\}\\);",
+              "if \\(actionKey === \"delete\"\\) \\{\\s*if \\(confirmingNotice \\|\\| deletingNoticeId\\.value\\) return;\\s*confirmingNotice = intent;\\s*try \\{\\s*const accepted = await confirm\\(\\{\\s*owner: confirmOwner,\\s*title: centerCopy\\.value\\.deleteNoticeTitle,[^;]*danger: true,\\s*\\}\\);\\s*if \\(!accepted \\|\\| !isCurrentIntent\\(intent\\)\\) return;\\s*deletingNoticeId\\.value = n\\.id;\\s*const result = await notifs\\.deleteNotification\\(n\\.id, \\(\\) => isCurrentIntent\\(intent\\)\\);"
+            ]},
+            {"type": "uniapp-runtime", "file": "src/store/notifications.ts", "positivePatterns": [
+              "await notificationApi\\.markRead\\(Number\\(id\\)\\);",
+              "if \\(!remoteApiEnabled \\|\\| !owner\\(\\) \\|\\| !items\\.value\\.some\\(item => item\\.id === id && item\\.deletable === true\\)\\) return \"skipped\";",
+              "await notificationApi\\.deleteNotification\\(Number\\(id\\)\\);",
+              "await notificationApi\\.recordAction\\(numericId, \"cta\","
+            ], "negativePatterns": ["recordSwipeConversion|swipe_conversion"]},
+            {"type": "uniapp-runtime", "file": "src/api/notification-api.ts", "positivePatterns": [
+              "method: \"POST\",\\s*path: `/api/notifications/\\$\\{requiredId\\(notificationId\\)\\}/read`",
+              "method: \"DELETE\",\\s*path: `/api/notifications/\\$\\{requiredId\\(notificationId\\)\\}`"
+            ]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/web/AppNotificationController.java", "positivePatterns": [
+              "@PostMapping\\(\"/\\{notificationId\\}/read\"\\)",
+              "service\\.markRead\\(authenticatedUserId\\(authentication\\), notificationId\\)",
+              "@DeleteMapping\\(\"/\\{notificationId\\}\"\\)",
+              "return service\\.delete\\(userId, id, robot\\);"
+            ]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/application/AppNotificationService.java", "positivePatterns": [
+              "if \\(!AppNotificationView\\.isDeletable\\(fact\\.kind\\(\\), fact\\.priority\\(\\)\\)\\) \\{\\s*return ApiResult\\.fail\\(409, \"NOTIFICATION_PROTECTED\"\\);\\s*\\}\\s*repository\\.deleteNotification\\(userId, notificationId\\);"
+            ]}
+          ]
+        },
+        "recordLegacySwipeConversion": {
+          "sources": [
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/web/AppNotificationController.java", "positivePatterns": [
+              "@RequestMapping\\(\"/api/notifications\"\\)",
+              "@PostMapping\\(\"/\\{notificationId\\}/actions\"\\)\\s*public ApiResult<NotificationActionResult> recordAction\\(",
+              "service\\.recordAction\\(authenticatedUserId\\(authentication\\), notificationId, action, idempotencyKey\\);"
+            ]},
+            {"type": "backend-runtime", "file": "src/main/java/ffdd/opsconsole/content/application/AppNotificationService.java", "positivePatterns": [
+              "private static final Set<String> ACTIONS = Set\\.of\\(\"cta\", \"swipe_conversion\"\\);",
+              "if \\(!ACTIONS\\.contains\\(normalizedAction\\)\\) \\{\\s*return ApiResult\\.fail\\(422, \"NOTIFICATION_ACTION_INVALID\"\\);",
+              "\"swipe_conversion\"\\.equals\\(normalizedAction\\) && \"system\"\\.equalsIgnoreCase\\(fact\\.kind\\(\\)\\)",
+              "recorded = repository\\.recordNotificationAction\\(userId, notificationId, normalizedAction, route, key\\);"
+            ]}
+          ]
+        }
+      }
     },
     {
       "id": "OPS-M-18",
@@ -5403,8 +5509,8 @@
           "type": "uniapp-runtime",
           "file": "src/api/referral-reward-api.ts",
           "positivePatterns": [
-            "mode === \"prod\" \\|\\| mode === \"dev\"",
-            "row\\.source === \"ledger\" && row\\.sourceEnvironment === \"PRODUCTION\" && row\\.runId === null",
+            "if \\(mode === \"prod\" \\|\\| mode === \"dev\"\\) \\{\\s*return row\\.source === \"ledger\" && row\\.sourceEnvironment === \"PRODUCTION\" && row\\.runId === null;\\s*\\}\\s*return false;",
+            "!matchesRuntimeProvenance\\(row, mode\\)",
             "const snapshotPath = \\(limit: number\\) => `/api/app/referral-rewards\\?limit=",
             "path: snapshotPath\\(limit\\)",
             "environment !== sourceEnvironment"
@@ -5418,10 +5524,16 @@
           "type": "backend-runtime",
           "file": "src/main/java/ffdd/opsconsole/growth/application/AppReferralRewardService.java",
           "positivePatterns": [
-            "boolean sandboxFacts = strictSandboxProfile",
-            "String environment = sandboxFacts \\? \"SANDBOX\" : \"PRODUCTION\"",
-            "mapper\\.appVerifiedRewardSummary\\(userId, sourceType, environment, accountSandbox\\)",
-            "appRecentVerifiedRewards\\(userId, sourceType, environment, accountSandbox, limit\\)"
+            "var owner = requireAccount\\(userId\\);\\s*var account = owner\\.account\\(\\);\\s*boolean sandboxFacts = owner\\.sandboxFacts\\(\\);\\s*String runId = owner\\.runId\\(\\);",
+            "boolean sandbox = account\\.sandbox\\(\\) != null && account\\.sandbox\\(\\) == 1;\\s*String\\[\\] activeProfiles = environment\\.getActiveProfiles\\(\\);",
+            "boolean strictSandboxProfile = activeProfiles != null && activeProfiles\\.length == 1\\s*&& \"test\"\\.equalsIgnoreCase\\(activeProfiles\\[0\\]\\.trim\\(\\)\\);",
+            "if \\(!developmentProfile && !strictSandboxProfile && !productionProfile\\) \\{\\s*throw new BizException\\(503, \"H8_REWARD_RUNTIME_PROFILE_UNSUPPORTED\"\\);",
+            "if \\(strictSandboxProfile && !sandbox\\) \\{\\s*throw new BizException\\(403, \"H8_SANDBOX_ACCOUNT_REQUIRED\"\\);\\s*\\}\\s*if \\(\\(developmentProfile \\|\\| productionProfile\\) && sandbox\\) \\{\\s*throw new BizException\\(403, \"H8_PRODUCTION_SANDBOX_ACCOUNT_FORBIDDEN\"\\);\\s*\\}\\s*return new RewardAccount\\(account, strictSandboxProfile, strictSandboxProfile \\? requireAcceptanceRunId\\(\\) : null\\);",
+            "if \\(!H8AcceptanceSandboxProfileCondition\\.isStrictIsolatedProfile\\(environment\\.getActiveProfiles\\(\\)\\)\\) \\{\\s*throw new BizException\\(503, \"H8_SANDBOX_PROFILE_REQUIRED\"\\);",
+            "String runId = environment\\.getProperty\\(\"NEXION_ACCEPTANCE_RUN_ID\"\\);",
+            "String environment = sandboxFacts \\? \"SANDBOX\" : \"PRODUCTION\";\\s*String sourceType = sandboxFacts \\? \"MOCK_REFERRAL\" : \"H8_REFERRAL\";\\s*String source = sandboxFacts \\? \"mock\" : \"ledger\";\\s*int accountSandbox = sandboxFacts \\? 1 : 0;",
+            "AppReferralLedgerSummary summary = sandboxFacts\\s*\\? mapper\\.appVerifiedSandboxRewardSummary\\(userId, runId\\)\\s*: mapper\\.appVerifiedRewardSummary\\(userId, sourceType, environment, accountSandbox\\);",
+            "List<AppReferralLedgerRow> ledgerRows = sandboxFacts\\s*\\? mapper\\.appRecentVerifiedSandboxRewards\\(userId, runId, limit\\)\\s*: mapper\\.appRecentVerifiedRewards\\(userId, sourceType, environment, accountSandbox, limit\\);"
           ],
           "negativePatterns": [
             "estimate",
@@ -5429,7 +5541,7 @@
           ]
         }
       ],
-      "note": "Production live 与独立 H8 live 均已 PASS：App 奖励总额、账单和结算终态来自同一服务端账本；Sandbox 只接受 mock/SANDBOX 成对事实，响应混合或 malformed 即不可用。",
+      "note": "App 在 prod/dev 只接受 ledger、PRODUCTION 且无运行编号的账本，账单明细环境须一致。服务端仅在独立 test 环境接受沙箱账号并按运行编号查沙箱账本，prod/dev 拒绝沙箱账号。",
       "actionEvidence": {
         "readReferralRewardSnapshot": {
           "sources": [
