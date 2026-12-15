@@ -96,6 +96,8 @@ function LegacyStatusCell({ status }: { status: unknown }) {
 
 const DRAWER_RETRY_HINT = "点上方「重试」再读一次";
 const DRAWER_FUND_FAILED_REASON = "这一行资金加载失败，点上方「重试」再读一次。";
+const DRAWER_ALL_FUNDS_FAILED_REASON = "这一页的资金都没读出来，点上方「重试」重新加载这一页。";
+const DRAWER_FUNDS_OUT_OF_SCOPE_REASON = "不是你名下的客户，不显示资金。";
 
 type InviteesDisplayMeta = Pick<InviteesPage, "showFunds" | "fundsVisibility" | "hasMemberDetails" | "showIp">;
 
@@ -403,7 +405,9 @@ export function InviteesDrawer({
               )}
               {allFundsFailed && (
                 <Notice tone="warn" title="资金加载失败" action={<Button size="sm" onClick={retry}>重试</Button>}>
-                  可用余额、提现中和累计数据加载失败，其余资料照常。点「重试」重新加载这一页。
+                  {incompleteCountRows > 0
+                    ? "可用余额、提现中和累计数据加载失败，部分成员的邀请人数也没读全。点「重试」重新加载这一页。"
+                    : "可用余额、提现中和累计数据加载失败，其余资料照常。点「重试」重新加载这一页。"}
                 </Notice>
               )}
               {showPartialRetryNotice && (
@@ -581,15 +585,12 @@ export function InviteesDrawer({
                             ),
                             showFunds && (
                               <Td key="balance" align="right" className="inv-col-num inv-td-num">
-                                {row.fundsOutOfScope ? (
-                                  <span className="rd-weak">—</span>
-                                ) : (
-                                  <BalanceCell
-                                    funds={row.funds}
-                                    alone={!allFundsFailed}
-                                    failedReason={DRAWER_FUND_FAILED_REASON}
-                                  />
-                                )}
+                                <BalanceCell
+                                  funds={row.funds}
+                                  alone={!allFundsFailed}
+                                  failedReason={allFundsFailed ? DRAWER_ALL_FUNDS_FAILED_REASON : DRAWER_FUND_FAILED_REASON}
+                                  outOfScopeReason={row.fundsOutOfScope ? DRAWER_FUNDS_OUT_OF_SCOPE_REASON : undefined}
+                                />
                               </Td>
                             ),
                             showFunds && (

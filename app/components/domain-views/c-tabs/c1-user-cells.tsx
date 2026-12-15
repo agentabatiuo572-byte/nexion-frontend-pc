@@ -173,13 +173,19 @@ export function BalanceCell({
   legacy,
   alone,
   failedReason,
+  outOfScopeReason,
 }: {
   funds?: SupportListFunds;
   legacy?: { usdt: string | null; uvt: string | null };
   alone?: boolean;
   /** 可选：资金读取失败时的提示文案；不传时默认沿用 C1 列表的「刷新」文案。 */
   failedReason?: string;
+  /** 可选：不在本人资金可见范围内时的提示文案；不传时行为与 C1/M1 原样一致。 */
+  outOfScopeReason?: string;
 }) {
+  if (outOfScopeReason) {
+    return <Dash why={outOfScopeReason} />;
+  }
   if (funds?.status === "ERROR") {
     // 只有这一行失败（上方没有横幅）时用橙黄提醒；整表失败时上方已有横幅，格内弱色（层级表修订第 4 条）。都不用红。
     const reason = failedReason ?? "这一行资金加载失败，点「刷新」重试。";

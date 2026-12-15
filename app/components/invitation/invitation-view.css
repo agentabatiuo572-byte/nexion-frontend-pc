@@ -78,6 +78,13 @@
 .inv-drawer-user-sub { display: block; font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-3); font-family: var(--rd-font-mono); white-space: nowrap; }
 .inv-td-login > .c1-login-presence { min-width: 0; max-width: 248px; }
 .inv-td-login .rd-cell { max-width: none; width: 100%; }
+/* 表格横滚时（data-tight）不再截断登录设备型号，恢复不换行全显（V7）。 */
+.rd-table.inv-list-table[data-tight] .inv-td-login { white-space: nowrap; }
+.rd-table.inv-list-table[data-tight] .inv-td-login > .c1-login-presence { width: max-content; min-width: max-content; max-width: none; }
+.rd-table.inv-list-table[data-tight] .inv-td-login .rd-cell { width: auto; min-width: max-content; max-width: none; }
+.rd-table.inv-list-table[data-tight] .inv-td-login .rd-cell-main { overflow: visible; text-overflow: clip; }
+.rd-table.inv-list-table[data-tight] .inv-td-login .c1-presence-line { width: max-content; max-width: none; }
+.rd-table.inv-list-table[data-tight] .inv-td-login .c1-presence-model { flex: none; overflow: visible; text-overflow: clip; }
 .inv-layer-text { font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); color: var(--rd-ink-2); font-variant-numeric: tabular-nums; }
 .inv-drawer-footer { width: 100%; }
 .inv-drawer-footer > .rd-pager { padding: 0; gap: var(--rd-space-2); }
