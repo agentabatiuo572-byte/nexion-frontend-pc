@@ -74,7 +74,7 @@ function submenuRouteProblem(path: string, parentCode: string | undefined, menuC
   const page = ONLINE_PAGES.get(path);
   if (!page) return { kind: "unlisted", message: path ? "这个地址没有上线，请改选一个已上线的页面。" : "请选择一个已上线的页面。" } as const;
   if (page.domain.code !== parentCode) return { kind: "mismatch", message: `这个页面在「${page.domain.name}」下，和上一级对不上。` } as const;
-  if (menuCodeForPage(page.item.id) !== menuCode) return { kind: "mismatch", message: `这个页面的编号是 ${menuCodeForPage(page.item.id)}，和菜单标识对不上。` } as const;
+  if (menuCodeForPage(page.item.id) !== menuCode) return { kind: "mismatch", message: `这个页面的菜单标识应填 ${menuCodeForPage(page.item.id)}。` } as const;
 }
 
 function menuReferenceProblem(node: A7MenuTreeNode) {

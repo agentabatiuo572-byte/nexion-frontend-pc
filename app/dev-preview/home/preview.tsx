@@ -76,7 +76,7 @@ const PREVIEW_AUTHORITIES = [
   "overview_b1_read", "overview_b2_read", "overview_b3_read", "overview_b5_read", "overview_b0_export",
   "emergency_j1_read", "risk_k4_read",
   "device_e4_read", "device_e5_read", "user_c1_read", "bi_l1_read", "bi_l2_read", "bi_l3_read",
-  "finprod_g2_read", "growth_h8_read", "growth_promotion_read", "platform_a2_read", "service_m1_read",
+  "finprod_g2_read", "growth_h8_read", "growth_promotion_read", "growth_h6_gift_read", "platform_a2_read", "service_m1_read",
 ];
 
 const EXTRA_VARIANTS: Record<string, Variant> = {
