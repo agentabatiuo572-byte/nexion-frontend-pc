@@ -1487,7 +1487,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
                 <Td key="user" sticky="start" className="c1-col-user">
                   {/* 主档：对象（ST-76）。昵称 / 用户编码，悬停和聚焦看手机号，能打开详情时整格可点（customer-cell.tsx）。 */}
                   <RobotNamed robot={isRobotRow(row)}>
-                    <CustomerCell row={{ nickname, userNo: userNo || undefined, phoneFull: row.phoneFull, phoneMasked: row.phoneMasked }}
+                    <CustomerCell row={{ nickname, userNo: userNo || undefined, ...(Object.hasOwn(row, "phoneFull") ? { phoneFull: row.phoneFull } : {}), ...(Object.hasOwn(row, "phoneMasked") ? { phoneMasked: row.phoneMasked } : {}) }}
                       href={canOpenDetail && userNo ? profileHref(userNo, listReturnTo) : robotHref ?? undefined} />
                   </RobotNamed>
                 </Td>,

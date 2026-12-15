@@ -362,10 +362,11 @@ export function M1SupervisorPool({ permission, initialGroupId, toast }: { permis
             const phone = customerPhoneDisplay(item, phoneAccess);
             const code = m1CustomerCode(item.customerId);
             const phoneText = phone ? <>手机号 <span className="m-user-code">{phone}</span></>
-              : Object.hasOwn(item, "phoneMasked") || Object.hasOwn(item, "phoneFull") ? "没有手机号" : undefined;
+              : Object.hasOwn(item, "phoneMasked") && Object.hasOwn(item, "phoneFull") ? "没有可显示的手机号" : undefined;
             const face = <button type="button" className="m1-pool-customer" onClick={() => setPoolDetail(item)}>
               <span className="m1-pool-customer-main">{nick || code}</span>
               {nick && <span className="rd-note m-user-code">{code}</span>}
+              {phone && <span className="rd-sr-only">，手机号 {phone}</span>}
             </button>;
             return phoneText ? <IconTip label={<span className="cust-tip">{nick && <span className="cust-tip-nick">{nick}</span>}<span>{phoneText}</span></span>}>{face}</IconTip> : face;
           })()}</Td>

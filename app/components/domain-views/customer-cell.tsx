@@ -4,7 +4,7 @@
  * 客户身份（PRD customer-phone 第 4、5 条，B254）：C1、D1、D2、E4 的用户列和抽屉里的手机号，后续 C2、C3、C5、E5、K1 也用它。
  *
  * - 用户格两行：第一行昵称（没有写弱化的「—」，TX-31），第二行用户编码、等宽（PRD 第 4 条，2026-12-15 改，TX-28）。
- *   悬停和键盘聚焦看手机号：有权限且有完整号写完整号，否则写脱敏号，没有绑定手机号写「没有手机号」（ST-04），不加复制（TX-29）。
+ *   悬停和键盘聚焦看手机号：有权限且有完整号写完整号，否则写脱敏号，没有可显示的手机号时写明（ST-04），不加复制（TX-29）。
  * - 能进用户详情时整格是一个链接（一个 Tab 停靠点），点昵称或用户编码都进；不能进时格子本身能 Tab 聚焦看手机号。
  *   能不能进由页面按原来的可达判断传 href（ST-58、CP-30），组件不判断。
  * - 显示哪一种号码由 lib/admin/customer-phone.ts 的 customerIdentityDisplay 决定，能力在本会话只读一次（useCustomerPhoneAccess）。
@@ -35,7 +35,7 @@ export function CustomerCell({ row, href, lead }: { row: CustomerRow; href?: str
   const id = useCustomerIdentity(row);
   const phone = id.kind === "full" || id.kind === "masked" ? id.value : undefined;
   // 旧后端没给手机号字段时不说「没有手机号」，只是不出提示。
-  const phoneText = phone ? <>手机号 <span data-mono="">{phone}</span></> : id.hasPhoneFields ? "没有手机号" : undefined;
+  const phoneText = phone ? <>手机号 <span data-mono="">{phone}</span></> : id.hasPhoneFields ? "没有可显示的手机号" : undefined;
   const text = (
     <span className="rd-cell cust-cell-text">
       <span className={id.nick ? "rd-cell-main cust-cell-nick" : "rd-cell-main"}>{id.nick ?? <span className="cust-none">—</span>}</span>

@@ -1411,18 +1411,21 @@ function AdvisorAssignModal({ agent, ctx, onClose }: { agent: MSupportAgent; ctx
             const boundToCurrent = boundAssignment?.agentAdminId === agent.adminId;
             // 第二行写用户编码；手机号在悬停和键盘聚焦时看（同 customer-cell 的用户格）。
             const phone = phoneOf(user);
+            const phoneTip = phone ? `手机号 ${phone}` : Object.hasOwn(user, "phoneMasked") && Object.hasOwn(user, "phoneFull") ? "没有可显示的手机号" : undefined;
+            const blocked = inputsLocked || alreadyBound;
             return (
-              <IconTip key={`${userNoOf(user)}-${id}`} label={phone ? `手机号 ${phone}` : "没有手机号"}>
+              <IconTip key={`${userNoOf(user)}-${id}`} label={phoneTip ?? `用户编码 ${userNoOf(user)}`}>
               <button
                 type="button"
                 data-proof="advisor-user-option"
-                disabled={inputsLocked || alreadyBound}
-                onClick={() => toggleUser(user)}
+                aria-disabled={blocked || undefined}
+                onClick={() => { if (!blocked) toggleUser(user); }}
                 style={{ display: "flex", alignItems: "center", gap: 10, padding: "9px 10px", borderRadius: 10, border: `1px solid ${checked ? "var(--m-hd-border)" : "var(--border)"}`, background: checked ? "var(--m-hd-soft)" : alreadyBound ? "var(--bg-2)" : "transparent", cursor: alreadyBound ? "not-allowed" : "pointer", textAlign: "left", fontFamily: "inherit", opacity: alreadyBound ? 0.62 : 1 }}
               >
                 <span style={{ flex: 1, minWidth: 0 }}>
                   <span style={{ display: "block", fontSize: 13, fontWeight: 500, color: "var(--ink)" }}>{user.nickname || "未命名用户"}</span>
                   <span className="mono dim2" style={{ fontSize: 11.5 }}>{userNoOf(user)}</span>
+                  {phone && <span className="rd-sr-only">，手机号 {phone}</span>}
                 </span>
                 {alreadyBound && <span className="chip m5-bound-chip">{boundToCurrent ? "已绑定" : "已绑定其他客服"}</span>}
                 {checked && <Icon name="check" size={15} />}

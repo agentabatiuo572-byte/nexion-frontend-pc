@@ -2093,7 +2093,7 @@ export function K1MultiAccount({ ctx }: { ctx: KCtx }) {
                 {!earningsStale && protectedEntries.map((entry) => (
                   <Tr key={entry.entryNo}>
                     <Td><Cell mono full main={entry.entryNo} sub={<ListTime value={entry.createdAt} />} /></Td>
-                    {/* 昵称 / 手机号两行，悬停看用户编码（PRD 第 4 条）；账户组号单独一列，用户格不超过两行（ST-04）。 */}
+                    {/* 昵称 / 用户编码两行，悬停看手机号（PRD 第 4 条）；账户组号单独一列，用户格不超过两行（ST-04）。 */}
                     <Td><CustomerCell row={entry} href={entry.userNo && reach(`/users/search/${entry.userId}`, "user_c1hub_read") ? `/users/search/${entry.userId}` : undefined} /></Td>
                     <Td><Cell mono main={entry.clusterId} /></Td>
                     <Td><Cell main={sourceName(entry.sourceType)} sub={<span data-mono>{entry.sourceRef}</span>} /></Td>
