@@ -14,7 +14,7 @@ import { DomainModuleLoading } from "../domain-module-state";
 import { useRouter, useSearchParams } from "next/navigation";
 import { supportPerformanceAnalyticsClient as analytics, type SupportAnalyticsMonth, type SupportAnalyticsQuery, type SupportAnalyticsResponse, type SupportAnalyticsView, type SupportAnalyticsDetailView, type SupportAnalyticsCustomer } from "@/lib/admin/support-analytics-client";
 import { PERFORMANCE_EXPORT_DETAIL, PERFORMANCE_EXPORT_SUMMARY, sameCoveredPerformance, samePerformanceWindow } from "@/lib/admin/support-performance-contract";
-import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold } from "@/lib/admin/m-support-client";
+import { isSupportScopeDenial, isSupportSessionExpired, SupportClientError, supportClient, supportCustomerNotFound, SUPPORT_SESSION_ROLE_LABEL, type SupportSessionHold, type SupportTeamOrder } from "@/lib/admin/m-support-client";
 import { formatBusinessTimeCompact, parseBusinessTime } from "@/lib/admin/business-time";
 import { todoListHref, todoSessionsHref } from "@/lib/admin/support-todo-route";
 import { ServicePendingCount } from "@/app/components/shell/use-service-badges";
@@ -50,10 +50,13 @@ import { AnalyticsReadDenied, PerfEventsDrawer, PeriodPerfPanel } from "./m1-per
 import { PerfExportDialog } from "./perf-export";
 import { PerfExportRecords } from "./perf-export-records";
 import { InviterCell } from "@/app/components/invitation/invitation-view";
-import { InvitationCountsCell, countsCellFromSupportView, invitationCountsHeaderExplain } from "@/app/components/invitation/invitation-counts-cell";
-import { InviteesDrawer, type InviteesSubject } from "@/app/components/invitation/invitees-drawer";
+import { InvitationCountsCell, countsCellFromSupportView, invitationCountsHeaderExplain, invitationCountsView } from "@/app/components/invitation/invitation-counts-cell";
+import { InviteesDrawer } from "@/app/components/invitation/invitees-drawer";
 import { inviterView, supportCountsView } from "@/app/components/invitation/wiring";
-import { canReadSupportTeam, type InviteeRelation } from "@/lib/admin/invitees-client";
+import { canReadSupportTeam } from "@/lib/admin/invitees-client";
+import { teamReadFailure } from "@/lib/admin/team-members-client";
+import { teamInvitationCounts, type TeamRelation } from "@/lib/admin/team-statistics";
+import { readTeamOrder, teamForbidden, useM1Team, type M1Invitees, type TeamFailure } from "./m1-team";
 
 
 const M1SupervisorPool = dynamic(() => import("./m1-supervisor-pool").then(m => m.M1SupervisorPool), { loading: DomainModuleLoading });
@@ -87,7 +90,7 @@ const ANALYTICS_VIEW_LABEL: Record<SupportAnalyticsView, string> = {
   CUSTOMERS: "客户统计",
   ACTIVITY: "活跃统计",
 };
-export type AnalyticsQueryState = Omit<SupportAnalyticsQuery, "signal" | "pageNum"> & { month: string; pageNum: number };
+export type AnalyticsQueryState = Omit<SupportAnalyticsQuery, "signal" | "pageNum"> & SupportTeamOrder & { month: string; pageNum: number };
 const DATASETS: Array<{ value: SupportAnalyticsView; label: string }> = [{ value: "OVERVIEW", label: "总览" }, { value: "AGENTS", label: "客服" }, { value: "CUSTOMERS", label: "客户" }, { value: "FINANCE", label: "资金" }, { value: "DEVICES", label: "设备" }, { value: "ACTIVITY", label: "活跃" }];
 const BASIS_OPTIONS: Array<{ value: Basis; label: string }> = [{ value: "PERIOD_EVENT", label: "按发生时归属" }, { value: "CURRENT_CUSTOMER_HISTORY", label: "按现在的客户" }, { value: "CURRENT_ASSET", label: "按当前设备" }];
 const FIRST_OPTIONS: Array<{ value: NonNullable<SupportAnalyticsQuery["firstState"]>; label: string }> = [{ value: "ALL", label: "全部首充状态" }, { value: "CONFIRMED", label: "有" }, { value: "NONE", label: "无" }, { value: "UNKNOWN", label: "历史未同步" }];
@@ -108,8 +111,8 @@ function allowsPerformanceSort(queryState: AnalyticsQueryState, scope: SupportAn
   return scope.generation === "READY" && queryState.view === "CUSTOMERS" && queryState.basis === "CURRENT_CUSTOMER_HISTORY" && queryState.currency === "USDT" && scope.scopeSummary.mode !== "PERSONAL";
 }
 function analyticsFields(state: AnalyticsQueryState) {
-  const { view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction } = state;
-  return { dataset: view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction };
+  const { view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction, teamSort, teamDirection } = state;
+  return { dataset: view, basis, currency, month, groupId, agentId, category, firstState, filter, sortKey, direction, teamSort, teamDirection };
 }
 export function analyticsBusinessMonth(now: Date = new Date()): string {
   const parts = new Intl.DateTimeFormat("en-CA", { timeZone: businessZone().zoneId, year: "numeric", month: "2-digit" }).formatToParts(now);
@@ -145,6 +148,14 @@ export function changeAnalyticsQuery(state: AnalyticsQueryState, changes: Partia
   if (next.view !== state.view) next.pageSize = ANALYTICS_SIZES[0];
   if (changes.groupId !== undefined || Object.hasOwn(changes, "groupId")) next.agentId = undefined;
   if (changes.view !== undefined || changes.basis !== undefined || changes.firstState !== undefined || changes.filter !== undefined || changes.category !== undefined) next.sortKey = undefined;
+  if (next.view !== "CUSTOMERS" || Object.hasOwn(changes, "sortKey") || next.teamSort === "DEFAULT" || next.teamSort === "TEAM_COUNT") {
+    next.teamSort = undefined;
+    next.teamDirection = undefined;
+  } else if (next.teamSort) {
+    next.sortKey = undefined;
+    next.direction = undefined;
+    next.teamDirection ??= "ASC";
+  } else next.teamDirection = undefined;
   // Finance has no current-asset projection. A dataset click changes that inherited basis,
   // while keeping the selected group/agent/customer conditions.
   if (changes.view === "FINANCE" && changes.basis === undefined && next.basis === "CURRENT_ASSET") next.basis = "CURRENT_CUSTOMER_HISTORY";
@@ -160,7 +171,7 @@ export function changeAnalyticsQuery(state: AnalyticsQueryState, changes: Partia
   return next;
 }
 export function analyticsWireQuery(state: AnalyticsQueryState, calendar: readonly SupportAnalyticsMonth[]): SupportAnalyticsQuery {
-  const { month, ...query } = state;
+  const { month, teamSort, teamDirection, ...query } = state;
   return { ...query, pageSize: state.view === "OVERVIEW" ? 1 : state.pageSize ?? ANALYTICS_SIZES[0], ...(state.basis === "PERIOD_EVENT" ? analyticsMonthWindow(month, calendar) : {}) };
 }
 export function nextAnalyticsPage(state: AnalyticsQueryState, data: SupportAnalyticsResponse, pageNum: number): AnalyticsQueryState | null {
@@ -328,7 +339,7 @@ function agentScopeDenied(cause: unknown) {
   const status = analyticsResponseStatus(cause);
   return status === 403 || status === 404 && cause.backendMessage === "SUPPORT_GROUP_NOT_FOUND";
 }
-export function AnalyticsTable({ data, currency, drill, openProfile, invitationProjection, openInvitees, selectedInviteesId, session, perf, query, onSourceRefreshed, onSourceDenied, onAgentMissing }: { data: SupportAnalyticsResponse; currency: Currency; drill: Drill; openProfile: (customerId: string) => void; invitationProjection?: boolean; openInvitees?: (target: { subject: InviteesSubject; relation: InviteeRelation }, trigger?: HTMLButtonElement) => void; selectedInviteesId?: string; session?: CustomerSessionStart; perf: AnalyticsPerf; query: AnalyticsQueryState; onSourceRefreshed: (data: SupportAnalyticsResponse) => void; onSourceDenied: () => void; onAgentMissing: (accountId: string) => void }) {
+export function AnalyticsTable({ data, currency, drill, openProfile, invitationProjection, openInvitees, selectedInviteesId, session, perf, query, onSourceRefreshed, onSourceDenied, onAgentMissing }: { data: SupportAnalyticsResponse; currency: Currency; drill: Drill; openProfile: (customerId: string) => void; invitationProjection?: boolean; openInvitees?: (target: M1Invitees, trigger?: HTMLButtonElement) => void; selectedInviteesId?: string; session?: CustomerSessionStart; perf: AnalyticsPerf; query: AnalyticsQueryState; onSourceRefreshed: (data: SupportAnalyticsResponse) => void; onSourceDenied: () => void; onAgentMissing: (accountId: string) => void }) {
   const { month, groupId } = query;
   const [selection, setSelection] = useState<{ subject: AgentSubject; origin: SupportAnalyticsResponse } | null>(null);
   const [read, setRead] = useState<AgentStatisticsRead>({ status: "loading" });
@@ -434,12 +445,19 @@ export function AnalyticsTable({ data, currency, drill, openProfile, invitationP
   const personal = data.scopeSummary.mode === "PERSONAL";
   const showInviter = data.records.some(row => row.inviter !== undefined);
   // 旧版统计也返回 invitations。真人列表明确缺少新投影时，两个页签都不显示名单入口。
-  const showInviteCounts = invitationProjection !== false && data.records.some(row => row.invitations !== undefined);
+  const team = data.view === "CUSTOMERS" ? data.team : undefined;
+  const showInviteCounts = (team && team.mode !== "LEGACY" || invitationProjection !== false) && data.records.some(row => row.invitations !== undefined);
   // 客户、总览、活动三个视角共用这张客户表：邀请人后放邀请人数，服务状态和最近活动合成一格两行。
   return <Table label="客户统计" className={`m1-analytics-table m1-customer-table${showInviter ? "" : " m1-customer-table-5"}`} data-inviter={showInviter ? "" : undefined} data-invites={showInviteCounts ? "" : undefined}><colgroup><col className="m1-cust-col-customer" />{showInviter && <col className="m1-cust-col-inviter" />}{showInviteCounts && <col className="m1-cust-col-invites" />}<col className="m1-cust-col-first" /><col className="m1-cust-col-perf" /><col className="m1-cust-col-status" /><col className="m1-cust-col-op" /></colgroup><thead><Tr><Th>{personal ? "客户" : "客户 / 专属客服"}</Th>{showInviter && <Th>邀请人<Explain label="邀请人的说明" content="邀请这位客户注册的人。" /></Th>}{showInviteCounts && <Th align="right" className="m1-cust-th-invites">邀请人数<Explain label="邀请人数的说明" content={invitationCountsHeaderExplain(Boolean(openInvitees))} /></Th>}<Th className="m1-cust-th-first">首充</Th><Th align="right">{personal ? "累计业绩额（USDT）" : <span className="m1-th-title">累计业绩额（USDT）<Explain label="累计业绩额怎么算" content="这位客户自 2026-11-20 22:57 起的入金减提现，跟着客户走：转来之前在别的客服名下的也算在这里。" /></span>}</Th><Th>服务状态 / 最近活动</Th><Th sticky="end">操作</Th></Tr></thead><tbody>{data.records.map(row => {
     const [status, statusTone] = serviceTag(row.task), checking = session?.checkingId === row.customerId;
-    const invView = countsCellFromSupportView(supportCountsView(row.invitations), row.invitations.reasons);
-    return <Tr key={row.customerId} selected={selectedInviteesId === row.customerId}><Td><div className="sa-identity" title={`${name(row)} · ${m1CustomerCode(row.customerId)}`}><SupportAvatar name={name(row)} path={row.avatar ?? undefined} /><div><Button variant="ghost" size="sm" title={`${name(row)}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{name(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span>{personal ? "" : ` · ${row.owner.agentName || (row.category === "PENDING" ? "无专属客服" : "归属未知")}`}</span></div></div></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}{showInviteCounts && <Td align="right" className="m1-cust-td-invites"><InvitationCountsCell view={invView} subjectName={name(row)} triggerKey={row.customerId} onOpen={openInvitees ? (relation, trigger) => openInvitees({ relation, subject: { targetId: row.customerId, name: name(row), userNo: row.customerNo ?? m1CustomerCode(row.customerId), directCount: invView.kind === "ready" ? invView.direct : null, indirectCount: invView.kind === "ready" ? invView.indirect : null } }, trigger) : undefined} /></Td>}<Td className="m1-cust-td-first">{row.first.state === "CONFIRMED" ? <><StatusTag tone="ok">有</StatusTag><span className="rd-note">{row.first.kind ? row.first.kind === "DEPOSIT" ? "充值" : "购机" : "来源未知"}</span></> : row.first.state === "NONE" ? <span className="rd-weak">无</span> : <span className="sa-nowrap" title="首充历史尚未同步">历史未同步</span>}</Td><Td align="right"><PerfAmount value={perf.customers[row.customerId]} label="累计业绩额" onClick={() => openProfile(row.customerId)} /></Td><Td><Cell main={<StatusTag tone={statusTone}>{status}</StatusTag>} sub={<><span className="sa-nowrap"><ListTime value={row.activity.lastEffectiveAt} /></span> · {row.activity.state === "ACTIVE" ? "本统计期活跃" : row.activity.state === "INACTIVE" ? "本统计期未活跃" : "活动未知"}</>} /></Td><Td sticky="end">{session && row.category === "BOUND" ? <Button size="sm" loading={checking} onClick={() => session.start(row)}>发起会话</Button> : <Button size="sm" onClick={() => openProfile(row.customerId)}>查看资料</Button>}</Td></Tr>;
+    const invView = team?.mode === "PUBLISHED" ? invitationCountsView(teamInvitationCounts(row.teamStats))
+      : countsCellFromSupportView(supportCountsView(row.invitations), row.invitations.reasons);
+    const openMembers = openInvitees && ((relation: TeamRelation, trigger: HTMLButtonElement) => {
+      if (invView.kind !== "ready" || !(relation === "ALL" ? row.teamStats?.total.count : relation === "DIRECT" ? invView.direct : invView.indirect)) return;
+      openInvitees({ relation, subject: { team, targetId: row.customerId, name: name(row), userNo: row.customerNo ?? m1CustomerCode(row.customerId),
+        directCount: invView.direct, indirectCount: invView.indirect } }, trigger);
+    });
+    return <Tr key={row.customerId} selected={selectedInviteesId === row.customerId}><Td><div className="sa-identity" title={`${name(row)} · ${m1CustomerCode(row.customerId)}`}><SupportAvatar name={name(row)} path={row.avatar ?? undefined} /><div><Button variant="ghost" size="sm" title={`${name(row)}：查看资料与记录`} onClick={() => openProfile(row.customerId)}>{name(row)}</Button><span className="rd-note"><span className="m-user-code">{m1CustomerCode(row.customerId)}</span>{personal ? "" : ` · ${row.owner.agentName || (row.category === "PENDING" ? "无专属客服" : "归属未知")}`}</span></div></div></Td>{showInviter && <Td><InviterCell view={inviterView(row.inviter)} /></Td>}{showInviteCounts && <Td align="right" className="m1-cust-td-invites"><InvitationCountsCell view={invView} subjectName={name(row)} triggerKey={row.customerId} onOpen={openMembers} /></Td>}<Td className="m1-cust-td-first">{row.first.state === "CONFIRMED" ? <><StatusTag tone="ok">有</StatusTag><span className="rd-note">{row.first.kind ? row.first.kind === "DEPOSIT" ? "充值" : "购机" : "来源未知"}</span></> : row.first.state === "NONE" ? <span className="rd-weak">无</span> : <span className="sa-nowrap" title="首充历史尚未同步">历史未同步</span>}</Td><Td align="right"><PerfAmount value={perf.customers[row.customerId]} label="累计业绩额" onClick={() => openProfile(row.customerId)} /></Td><Td><Cell main={<StatusTag tone={statusTone}>{status}</StatusTag>} sub={<><span className="sa-nowrap"><ListTime value={row.activity.lastEffectiveAt} /></span> · {row.activity.state === "ACTIVE" ? "本统计期活跃" : row.activity.state === "INACTIVE" ? "本统计期未活跃" : "活动未知"}</>} /></Td><Td sticky="end">{session && row.category === "BOUND" ? <Button size="sm" loading={checking} onClick={() => session.start(row)}>发起会话</Button> : <Button size="sm" onClick={() => openProfile(row.customerId)}>查看资料</Button>}</Td></Tr>;
   })}</tbody></Table>;
 }
 
@@ -515,7 +533,6 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const openEvents = () => { eventPairRetried.current = false; setEventError(""); setEventPage({ number: 1, size: ANALYTICS_SIZES[0] }); setEventsOpen(true); };
   useEffect(() => { const update = () => setRecoveryRevision(n => n + 1); window.addEventListener("m1-pending-changed", update); window.addEventListener("nexion-payment-security-updated", update); return () => { window.removeEventListener("m1-pending-changed", update); window.removeEventListener("nexion-payment-security-updated", update); }; }, []);
   const authSession = useAdminAuth(state => state.session);
-  const canOpenInvitees = canReadSupportTeam(authSession);
   const canManageTodo = permission !== "agent" && Boolean(authSession?.authorities.includes("service_m1_read"));
   const tabIds = useTabIds();
   const pendingTabFocus = useRef<M1Tab | null>(null);
@@ -538,7 +555,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const lastDataView = useRef<SupportAnalyticsView>("OVERVIEW");
   const [profileId, setProfileId] = useState<string | null>(null);
   const [invitationProjection, setInvitationProjection] = useState<boolean>();
-  const [inviteesView, setInviteesView] = useState<{ subject: InviteesSubject; relation: InviteeRelation } | null>(null);
+  const personalTeam = useM1Team("personal", authSession?.adminId, canReadSupportTeam(authSession));
+  const teamList = useM1Team("analytics", authSession?.adminId, canReadSupportTeam(authSession));
+  const { inviteesView, setInviteesView } = teamList;
+  const canOpenInvitees = teamList.allowed && data?.team?.mode !== "NO_ACCESS";
   const inviteesTrigger = useRef<HTMLButtonElement | null>(null);
   const [agentDrawerStatus, setAgentDrawerStatus] = useState<"denied" | "missing" | null>(null);
   const [periodDetail, setPeriodDetail] = useState<SupportAnalyticsDetailView | null>(null);
@@ -553,12 +573,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   const adminId = useAdminAuth(state => state.session?.adminId);
   const operatorName = useAdminAuth(state => state.session?.operator || state.session?.username || "本人账号");
   // 「返回负责组客户」 from M3 brings back the list view, filters and page saved when 发起会话 was clicked.
-  const [sessionReturn] = useState<AnalyticsQueryState | null>(() => {
+  const [savedSession] = useState(() => {
     if (typeof window === "undefined" || todoActive || searchParams.get("restore") !== "customers") return null;
-    let saved: { adminId?: number; query?: AnalyticsQueryState } | null = null;
+    let saved: { adminId?: number; query?: AnalyticsQueryState; teamVersion?: string } | null = null;
     try { saved = JSON.parse(sessionStorage.getItem(SESSION_RETURN_KEY) ?? "null"); } catch { return null; }
-    return saved?.adminId === adminId && saved?.query?.view === "CUSTOMERS" ? saved.query : null;
+    if (saved?.adminId !== adminId || saved?.query?.view !== "CUSTOMERS") return null;
+    return saved;
   });
+  const sessionReturn = savedSession?.query ?? null;
   const managementReturnQuery = useRef<AnalyticsQueryState | null>(sessionReturn);
   const managementCustomerGroup = useRef<string | null>(null);
   const [keyword, setKeyword] = useState(sessionReturn?.keyword ?? "");
@@ -682,6 +704,12 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         setQueryState(nextQuery);
         return;
       }
+      const analyticsEntry = ["my-data", "customers", "data"].includes(params.get("view") ?? "");
+      if (remembered && remembered === sessionReturn && teamList.allowed
+        && typeof savedSession?.teamVersion === "string" && savedSession.teamVersion.trim()) {
+        teamList.version.current = savedSession.teamVersion;
+        teamList.known.current = true;
+      }
       const requestedGroup = remembered ? remembered.groupId : params.get("groupId");
       const personal = next.scopeSummary.mode === "PERSONAL";
       const groupId = requestedGroup && !personal && next.scopeSummary.groups.some(group => group.groupId === String(requestedGroup)) ? requestedGroup : undefined;
@@ -693,6 +721,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         const fields = { dataset: ["OVERVIEW", "AGENTS", "CUSTOMERS", "FINANCE", "DEVICES", "ACTIVITY"], basis: BASIS_OPTIONS.map(x => x.value), currency: ["USDT", "UVT"], category: ["ALL", "BOUND", "PENDING", "ANOMALY"], firstState: FIRST_OPTIONS.map(x => x.value), filter: PERSONAL_FILTER_OPTIONS.map(x => x.value) };
         const changes: Partial<AnalyticsQueryState> = {};
         for (const [key, choices] of Object.entries(fields)) {
+          if (key === "filter" && ["mine", "my-customers"].includes(params.get("view") ?? "")) continue;
           const value = params.get(key); if (!value) continue;
           if (params.getAll(key).length !== 1 || !choices.includes(value as never)) { setRestoreNotice("部分入口筛选无效，已恢复当前范围的默认条件。"); continue; }
           Object.assign(changes, { [key === "dataset" ? "view" : key]: value });
@@ -717,6 +746,14 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
         if (option) restored.sortKey = option.value;
         restored.direction = (!sortKey || option) && (direction === "ASC" || direction === "DESC") ? direction : undefined;
       }
+      const order = remembered ? readTeamOrder(new URLSearchParams({
+        teamSort: remembered.teamSort ?? "", teamDirection: remembered.teamDirection ?? "ASC",
+      }), "analytics") : analyticsEntry ? readTeamOrder(params, "analytics") : {};
+      if (teamList.allowed && restored.view === "CUSTOMERS" && order.teamSort) {
+        Object.assign(restored, order, { sortKey: undefined, direction: undefined });
+      } else {
+        restored.teamSort = restored.teamDirection = undefined;
+      }
       const fields = analyticsFields(restored);
       if (remembered === sessionReturn && sessionReturn && sessionReturn.pageNum > 1 && sessionReturn.expectedVersion) {
         const saved = analyticsFields(sessionReturn);
@@ -724,15 +761,17 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
           Object.assign(restored, { pageNum: sessionReturn.pageNum, expectedVersion: sessionReturn.expectedVersion });
         }
       }
-      if (!remembered && !lostGroupId && restored.view !== "OVERVIEW" && ["my-data", "customers", "data"].includes(params.get("view") ?? "")) {
+      if (!remembered && !lostGroupId && restored.view !== "OVERVIEW" && analyticsEntry) {
         restored.pageSize = ANALYTICS_SIZES.find(size => String(size) === params.get("pageSize")) ?? ANALYTICS_SIZES[0];
         // 分析表第二页起必须携带同一份查询版本，失效时沿用 409 的回首页处理。
         const page = Number(params.get("page")), version = params.get("expectedVersion");
         const sameQuery = Object.entries({ ...fields, pageSize: restored.pageSize }).every(([key, value]) =>
           value === undefined ? !params.has(key) : params.getAll(key).length === 1 && params.get(key) === String(value));
-        if (sameQuery && Number.isSafeInteger(page) && page > 1 && version && /^saq-v1:[0-9a-f]{64}$/.test(version)) {
+        const validVersion = version && /^saq-v1:[0-9a-f]{64}$/.test(version) ? version : undefined;
+        if (Number.isSafeInteger(page) && page > 1 && (sameQuery && validVersion
+          || restored.view === "CUSTOMERS" && (!params.has("teamSort") || restored.teamSort))) {
           restored.pageNum = page;
-          restored.expectedVersion = version;
+          restored.expectedVersion = sameQuery ? validVersion : undefined;
         }
       }
       if (lostGroupId !== undefined) {
@@ -772,20 +811,64 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
   }, [queryState, todoActive]);
+  function onTeamFailure(failure: TeamFailure) {
+    if (failure.kind === "out-of-scope") {
+      teamList.reset();
+      setRestoreNotice("客户不在你的范围");
+      return;
+    }
+    if (teamForbidden(failure)) {
+      teamList.reset(true);
+      setRestoreNotice("无权查看");
+      change({ teamSort: undefined, teamDirection: undefined });
+    } else if (failure.kind === "changed") {
+      teamList.restart(true);
+      setRestoreNotice("统计已更新");
+      change({});
+    }
+  }
   useEffect(() => {
     if (!showStatistics || waitingForGroup) { entryStatistics.current = null; return; }
     if (queryState.basis === "PERIOD_EVENT" && !statisticsCalendar?.some(month => month.month === queryState.month)) return;
     const current = ++generation.current, controller = new AbortController(); controllerRef.current = controller;
     setData(null); setProfileId(null); setError(""); setLoading(true); setCancelled(false);
+    let bootstrapPage = false;
     (async () => {
       const query = analyticsWireQuery(queryState, statisticsCalendar ?? []);
       const entry = entryStatistics.current;
       entryStatistics.current = null;
+      // 范围探测永远走原接口，不能充当带团队统计的客户表结果。
+      if (query.view === "CUSTOMERS") {
+        const read = (pageNum: number, expectedVersion?: string, expectedTeamVersion?: string) =>
+          analytics.teamCustomers({ ...query, pageNum, expectedVersion, signal: controller.signal },
+            teamList.allowed ? { teamSort: queryState.teamSort, teamDirection: queryState.teamDirection, expectedTeamVersion } : {}, scope?.generation);
+        const version = query.expectedVersion ?? teamList.returnedQuery.current;
+        if (queryState.pageNum === 1 || version && teamList.known.current) {
+          return read(queryState.pageNum, version, teamList.version.current);
+        }
+        // 直达续页先取得同一查询的两版，再以服务端允许的范围读取目标页。
+        bootstrapPage = true;
+        return read(1, version, teamList.version.current);
+      }
       // Reuse only this mount's just-authorized response for the identical first query.
       return entry?.query === JSON.stringify(query) ? entry.data : analytics.query({ ...query, signal: controller.signal }, scope?.generation);
     })().then(next => {
       if (controller.signal.aborted || current !== generation.current) return;
       if (next.scopeSummary.mode !== scope?.scopeSummary.mode) { setScope(null); setScopeRetry(n => n + 1); return; }
+      if (next.team) {
+        if (next.team.mode !== "PUBLISHED" && queryState.teamSort) {
+          teamList.reset();
+          setQueryState(previous => changeAnalyticsQuery(previous, { teamSort: undefined, teamDirection: undefined }));
+          return;
+        }
+        teamList.accept(next.team);
+        if (bootstrapPage) {
+          const last = next.total === null ? queryState.pageNum : Math.ceil(next.total / next.pageSize);
+          const pageNum = next.canContinue && next.queryVersion ? Math.min(queryState.pageNum, last) : 1;
+          setQueryState({ ...queryState, pageNum, expectedVersion: pageNum > 1 ? next.queryVersion ?? undefined : undefined });
+          return;
+        }
+      }
       if (next.total !== null && next.queryVersion) {
         const last = Math.max(1, Math.ceil(next.total / next.pageSize));
         if (queryState.pageNum > last) {
@@ -798,7 +881,20 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     }).catch(cause => {
       if (controller.signal.aborted || current !== generation.current || isSupportSessionExpired(cause)) return;
       setPendingPager(null); setData(null); setError(analyticsErrorText(cause));
-      if (cause instanceof SupportClientError && (cause.status === 409 || cause.apiCode === 409)) {
+      teamList.drawer.onClose();
+      if (queryState.view === "CUSTOMERS" && cause instanceof SupportClientError) {
+        const failure = teamReadFailure(cause);
+        if (failure.kind === "changed" && !teamList.changing.current) return onTeamFailure(failure);
+        if (failure.code === "TEAM_SORT_INVALID" && queryState.teamSort) return change({ teamSort: undefined, teamDirection: undefined });
+        if (analyticsResponseStatus(cause) === 409 && (failure.code === "SUPPORT_ANALYTICS_QUERY_CHANGED" || failure.code === "SUPPORT_ANALYTICS_VERSION_UNVERIFIABLE")
+          && (queryState.expectedVersion || teamList.returnedQuery.current || teamList.version.current || queryState.pageNum > 1)) {
+          teamList.restart(false);
+          setRestoreNotice(analyticsErrorText(cause));
+          change({});
+          return;
+        }
+        if (teamForbidden(failure)) teamList.reset(true);
+      } else if (cause instanceof SupportClientError && (cause.status === 409 || cause.apiCode === 409)) {
         setEventsOpen(false); setFundMetric(null); setProfileId(null);
         if (queryState.expectedVersion) setQueryState(previous => changeAnalyticsQuery(previous, {}));
       }
@@ -907,7 +1003,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     }
   }, [queryState]);
   function openSessions(row: TodoSessionTarget) {
-    try { sessionStorage.setItem(SESSION_RETURN_KEY, JSON.stringify({ adminId, query: queryState })); } catch { /* without storage the back link opens the default list */ }
+    try { sessionStorage.setItem(SESSION_RETURN_KEY, JSON.stringify({ adminId, query: queryState, teamVersion: teamList.version.current })); } catch { /* without storage the back link opens the default list */ }
     router.push(`/service/sessions?customerId=${encodeURIComponent(row.customerId)}&from=customers`);
   }
   function openTodoSessions(row: TodoSessionTarget) {
@@ -955,7 +1051,11 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       ? { page: queryState.pageNum, pageSize: queryState.pageSize ?? ANALYTICS_SIZES[0], expectedVersion: queryState.expectedVersion }
       : { expectedVersion: undefined };
     const fields = { ...paging, ...analyticsFields(queryState), agentId: section === "stats" ? queryState.agentId : undefined, groupId: unavailableGroupId ?? queryState.groupId };
-    for (const [key, value] of Object.entries(fields)) { if (key === "filter" && section !== "stats") continue; if (value === undefined) url.searchParams.delete(key); else url.searchParams.set(key, String(value)); }
+    for (const [key, value] of Object.entries(fields)) {
+      if (section !== "stats" && ["filter", "teamSort", "teamDirection"].includes(key)) continue;
+      if (value === undefined) url.searchParams.delete(key);
+      else url.searchParams.set(key, String(value));
+    }
     window.history.replaceState(null, "", url);
     try { sessionStorage.setItem(`nexion-m1-keyword:${adminId}`, queryState.keyword ?? ""); } catch { /* Search remains usable without memory. */ }
   }, [scope, noScopedContent, section, todoActive, personalView, isPersonal, queryState, unavailableGroupId, adminId, exportsPorts]);
@@ -1028,7 +1128,8 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   function openTab(tab: M1Tab) {
     setPendingPager(null);
     setAgentDrawerStatus(null);
-    setInviteesView(null);
+    teamList.drawer.onClose();
+    personalTeam.drawer.onClose();
     // Group changes in 客服与分组 feed the scope (group chips, names); re-read it once the supervisor leaves that tab.
     if (section === "team" && tab !== "team" && teamChanged.current) { teamChanged.current = false; setScope(null); setScopeRetry(n => n + 1); }
     restoreExports.current = false;
@@ -1038,7 +1139,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     else {
       const url = new URL(todoActive ? "/service/overview" : window.location.href, window.location.origin);
       if (url.searchParams.get("view") !== tab) {
-        for (const key of ["page", "pageSize", "expectedVersion", "agentId", "filter"]) url.searchParams.delete(key);
+        for (const key of ["page", "pageSize", "expectedVersion", "agentId", "filter", "teamSort", "teamDirection"]) url.searchParams.delete(key);
       }
       url.searchParams.set("view", tab);
       window.history.replaceState(null, "", url);
@@ -1095,23 +1196,25 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       <Fact k="全部团队成员"><CustomerValue kind="count" value={profileCounts.kind === "ready" ? String(profileCounts.total) : null} status={profileStats.invitations.descendants.status} label="全部团队成员" onClick={() => setProfileId(profileStats.customerId)} /></Fact>
       <Fact k={`本人累充 / ${currency}`}><MoneyValue plain money={profileStats.lifetime.find(x => x.currency === currency)?.deposits} label="本人累充" onClick={() => setProfileId(profileStats.customerId)} /></Fact>
       <Fact k={`邀请累充 / ${currency}`}><MoneyValue plain money={profileStats.invitations.deposits.find(x => x.currency === currency)?.deposits} label="邀请累充" onClick={() => setProfileId(profileStats.customerId)} /></Fact>
-    </Facts></Fold>}<M3CustomerProfile key={profileId} ctx={ctx} customerId={profileId} source="M1" onHistory={no => router.push(`/service/sessions?conversationNo=${encodeURIComponent(no)}`)} onRetryMessages={() => void ctx.refreshConversations()} /></Drawer>}
+    </Facts></Fold>}<M3CustomerProfile key={profileId} ctx={ctx} customerId={profileId} source="M1" onFullProfileNavigate={data?.view === "CUSTOMERS" ? () => teamList.remember(data.team, data.queryVersion) : undefined} onHistory={no => router.push(`/service/sessions?conversationNo=${encodeURIComponent(no)}`)} onRetryMessages={() => void ctx.refreshConversations()} /></Drawer>}
     <InviteesDrawer
       open={canOpenInvitees && inviteesView !== null}
       subject={inviteesView?.subject ?? null}
       initialRelation={inviteesView?.relation ?? "DIRECT"}
       scope="support"
-      onCustomerMissing={id => ctx.invalidateScope(undefined, id)}
+      onCustomerMissing={id => ctx.invalidateScope(undefined, id, "客户不在你的范围")}
       returnTo={typeof window !== "undefined" ? window.location.pathname + window.location.search : undefined}
       returnFocus={() => {
         if (inviteesTrigger.current?.isConnected) return inviteesTrigger.current;
         if (!inviteesView) return null;
         return document.querySelector<HTMLElement>(`[data-invite-trigger="${CSS.escape(`${inviteesView.subject.targetId}:${inviteesView.relation}`)}"]`);
       }}
-      onClose={() => setInviteesView(null)}
+      {...teamList.drawer}
+      onTeamReadFailure={data?.view === "CUSTOMERS" ? onTeamFailure : undefined}
+      onProfileNavigate={(member, column) => teamList.remember(data?.team, data?.queryVersion, { member, column })}
     />
   </>;
-  const ownWorkbench = <M1PersonalWorkbench onInvitationProjection={setInvitationProjection} permission="supervisor" ctx={ctx} view={personalView} onViewChange={setPersonalView} onTransfer={setTransferCustomer} transferRevision={transferRevision} />;
+  const ownWorkbench = <M1PersonalWorkbench teamList={personalTeam} onInvitationProjection={setInvitationProjection} permission="supervisor" ctx={ctx} view={personalView} onViewChange={setPersonalView} onTransfer={setTransferCustomer} transferRevision={transferRevision} />;
   if (todoActive && adminId !== undefined) return <section ref={workbenchRef} className="sa-workbench" {...tabIds.panel("todo")}>
     {header}
     <M1LiveService ctx={ctx} sessionsReachable={sessionsReachable} />
@@ -1201,7 +1304,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     {recoveryNotice}
     {!(isPersonal && currentTab === "home") && navigation}
     {transferNotes}
-{isPersonal && <div hidden={section === "stats" || section === "exports"}><M1PersonalWorkbench onInvitationProjection={setInvitationProjection} permission="agent" ctx={ctx} view={personalView} active={section !== "stats" && section !== "exports"} onViewChange={next => { setSection("personal"); setPersonalView(next); }}
+{isPersonal && <div hidden={section === "stats" || section === "exports"}><M1PersonalWorkbench teamList={personalTeam} onInvitationProjection={setInvitationProjection} permission="agent" ctx={ctx} view={personalView} active={section !== "stats" && section !== "exports"} onViewChange={next => { setSection("personal"); setPersonalView(next); }}
   onBrowseCustomers={filter => { if (queryState.view === "CUSTOMERS" && queryState.basis === "CURRENT_CUSTOMER_HISTORY" && queryState.filter === filter) { setSection("stats"); return; } drill({ view: "CUSTOMERS", category: "BOUND", basis: "CURRENT_CUSTOMER_HISTORY", filter, firstState: "ALL", keyword: undefined }); }}
   navigation={currentTab === "home" ? navigation : undefined} primarySummary={<section className="sa-personal-summary" aria-label="本人客户与期间业绩">
     <div className="sa-personal-head"><h3>期间业绩</h3><Explain label="期间业绩的说明" content={<>{queryState.month} · {nexGridBrandText(currency)} · {businessZoneText()}；绑定与活跃按当前客户统计，首充和净贡献按所选自然月统计。</>} /><div className="sa-personal-period-controls"><AnalyticsSelect label="业绩自然月" value={queryState.month} options={monthOptions} onChange={month => change({ month })} /><AnalyticsSelect label="业绩币种" value={currency} options={[{ value: "USDT", label: "USDT" }, { value: "UVT", label: "UVT" }]} onChange={value => { if (value === "USDT" || value === "UVT") change({ currency: value }); }} /></div></div>

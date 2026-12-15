@@ -1,6 +1,7 @@
 import { GIFT_CODE_TRIAL } from "./device-source.ts";
 import { PERFORMANCE_VERSION, legacyPerformanceSelectorError, performanceDecimal, performanceEvents, performanceGeneration, performanceMeasured, performanceInteger, performanceObject, performancePeriod, performanceText, performanceWindow, privatePerformance, samePerformanceWindow, type PerformanceWindow } from "./support-performance-contract";
-import { SupportClientError, supportRequest } from "./m-support-client.ts";
+import { parseTeamContext, parseTeamRow, type TeamContext, type TeamRow } from "./team-statistics";
+import { missingSupportTeamRoute, supportTeamParams, SupportClientError, supportRequest, type SupportTeamQuery } from "./m-support-client.ts";
 import { parseBusinessTime } from "./business-time.ts";
 import { parseInvitationCountReason, parseInvitationInviter } from "./invitation-read-contract.ts";
 import { supportContractMalformed } from "./m-support-read-contract.ts";
@@ -217,8 +218,8 @@ export function parseSupportCustomerStatistics(value: unknown, source: "analytic
   return { first: { state: enumeration(f.state, ["CONFIRMED", "NONE", "UNKNOWN"]), status: enumeration(f.status, STATUS), kind: f.kind === null ? null : enumeration(f.kind, FIRST_KINDS), currency: f.currency === null ? null : enumeration(f.currency, CURRENCIES), amount: decimal(f.amount), succeededAt: nullableInstant(f.succeededAt) }, lifetime: unique(array(r.lifetime, customerMoney), x => x.currency), lifetimeStatus: enumeration(r.lifetimeStatus, STATUS), invitations: invitations(r.invitations, fromProfile), activity: { state: enumeration(a.state, ["ACTIVE", "INACTIVE", "UNKNOWN"]), status: enumeration(a.status, STATUS), lastEffectiveAt: nullableInstant(a.lastEffectiveAt) } };
 }
 export type SupportCustomerStatistics = ReturnType<typeof parseSupportCustomerStatistics>;
-function customer(value: unknown) {
-  const r = object(value, "customerId customerNo nickname avatar level customTags systemTags systemTagsStatus profileRef registeredAt assignedAt category placement handoverRequired owner first lifetime lifetimeStatus invitations devices activity task funds inviter performance");
+function customer(value: unknown, published: boolean) {
+  const r = object(value, "customerId customerNo nickname avatar level customTags systemTags systemTagsStatus profileRef registeredAt assignedAt category placement handoverRequired owner first lifetime lifetimeStatus invitations devices activity task funds inviter performance" + (published ? " teamStatus teamStats" : ""));
   const customerId = id(r.customerId), profileRef = text(r.profileRef), avatarRef = nullableText(r.avatar);
   if (profileRef !== `/api/admin/content/support-workbench/customers/${customerId}` || avatarRef !== null && avatarRef !== `${profileRef}/avatar`) malformed("profileRef");
   const o = object(r.owner, "agentId groupId agentName advisorAvatar advisorAvatarRef");
@@ -237,6 +238,7 @@ function customer(value: unknown) {
     }
   }
   return {
+    ...(published ? parseTeamRow(r) : {}),
     ...(inviter === undefined ? {} : { inviter }),
     customerId, customerNo: nullableText(r.customerNo), nickname: nullableText(r.nickname), avatar: avatarRef, level: nullableText(r.level), customTags: array(r.customTags, text), systemTags: array(r.systemTags, text), systemTagsStatus: enumeration(r.systemTagsStatus, ["PARTIAL"]), profileRef, registeredAt: nullableInstant(r.registeredAt), assignedAt: nullableInstant(r.assignedAt), category: enumeration(r.category, ["BOUND", "PENDING", "ANOMALY"]), placement: enumeration(r.placement, ["GROUPED", "UNGROUPED", "GROUP_QUEUE", "GLOBAL_QUEUE", "UNKNOWN"]), handoverRequired: boolean(r.handoverRequired), owner: { agentId, groupId: nullableId(o.groupId), agentName: nullableText(o.agentName), advisorAvatar: avatar(o.advisorAvatar), advisorAvatarRef }, ...parseSupportCustomerStatistics({ first: r.first, lifetime: r.lifetime, lifetimeStatus: r.lifetimeStatus, invitations: r.invitations, activity: r.activity }), devices: devices(r.devices), task, funds: funds(r.funds),
   };
@@ -306,12 +308,12 @@ function deviceRow(value: unknown) {
   const r = object(value, "deviceId customerId deviceType hashrate holdingStatus connectionStatus acquisition activatedAt deactivatedAt");
   return { deviceId: id(r.deviceId), customerId: id(r.customerId), deviceType: nullableText(r.deviceType), hashrate: decimal(r.hashrate), holdingStatus: enumeration(r.holdingStatus, ["AVAILABLE", "UNKNOWN"]), connectionStatus: enumeration(r.connectionStatus, ["ONLINE", "OFFLINE", "UNKNOWN", "NOT_APPLICABLE"]), acquisition: enumeration(r.acquisition, ACQUISITIONS), activatedAt: nullableInstant(r.activatedAt), deactivatedAt: nullableInstant(r.deactivatedAt) };
 }
-export type SupportAnalyticsCustomer = ReturnType<typeof customer>;
+export type SupportAnalyticsCustomer = ReturnType<typeof customer> & TeamRow;
 export type SupportAnalyticsAgent = ReturnType<typeof agent>;
 export type SupportAnalyticsFinanceRow = ReturnType<typeof financeRow>;
 export type SupportAnalyticsDeviceRow = ReturnType<typeof deviceRow>;
 type Metadata = ReturnType<typeof metadata>;
-export type SupportAnalyticsResponse = Metadata & (
+export type SupportAnalyticsResponse = Metadata & { team?: TeamContext } & (
   { view: "OVERVIEW" | "CUSTOMERS" | "ACTIVITY"; records: (SupportAnalyticsCustomer & { performance?: ReturnType<typeof privatePerformance> })[] } |
   { view: "AGENTS"; records: (SupportAnalyticsAgent & { performance?: ReturnType<typeof privatePerformance>; periodPerformance?: ReturnType<typeof privatePerformance> })[] } |
   { view: "FINANCE"; records: SupportAnalyticsFinanceRow[] } |
@@ -355,9 +357,12 @@ function metadata(r: Record<string, unknown>, versioned = false) {
     selectedCurrent: missingSelection ? null : current(r.selectedCurrent),
     scopeSummary: scopeSummary(r.scopeSummary), funds: missingSelection ? null : selectedFunds(r.funds) };
 }
-export function parseSupportAnalyticsResponse(value: unknown, expected: { view: SupportAnalyticsView | SupportAnalyticsDetailView; basis: typeof BASES[number]; pageNum: number; pageSize: number; expectedVersion?: string; firstDependent?: boolean; firstFiltered?: boolean }, versioned = false): SupportAnalyticsResponse {
-  const r = object(value, "view basis businessZone asOf pageNum pageSize total observedTotal versionState queryVersion canContinue recordsStatus selectedCustomerCount selectedCurrent scopeSummary funds records performanceWindow metricVersion generation sourceVersion firstPaymentCoverage detailSummary exportReadiness");
+export function parseSupportAnalyticsResponse(value: unknown, expected: { view: SupportAnalyticsView | SupportAnalyticsDetailView; basis: typeof BASES[number]; pageNum: number; pageSize: number; expectedVersion?: string; firstDependent?: boolean; firstFiltered?: boolean }, versioned = false, teamQuery?: SupportTeamQuery): SupportAnalyticsResponse {
+  const r = object(value, "view basis businessZone asOf pageNum pageSize total observedTotal versionState queryVersion canContinue recordsStatus selectedCustomerCount selectedCurrent scopeSummary funds records performanceWindow metricVersion generation sourceVersion firstPaymentCoverage detailSummary exportReadiness" + (teamQuery ? " teamStatus teamAsOf teamVersion teamLastUpdateFailed" : ""));
+  const team = teamQuery && parseTeamContext(r, teamQuery.expectedTeamVersion);
   const view = enumeration(r.view, VIEWS), meta = metadata(r, versioned);
+  if (team && (view !== "CUSTOMERS" || meta.generation === "LEGACY"
+    || meta.generation === "READY" && meta.basis !== "CURRENT_ASSET" && (!meta.performance || !meta.firstCoverage))) malformed("teamQuery");
   if (view !== expected.view || meta.basis !== expected.basis || meta.pageNum !== expected.pageNum || meta.pageSize !== expected.pageSize) malformed("queryMismatch");
   if (expected.expectedVersion !== undefined && meta.queryVersion !== expected.expectedVersion) malformed("versionMismatch");
   const incompleteFirst = expected.firstDependent && meta.firstCoverage && meta.firstCoverage.status !== "COMPLETE";
@@ -380,9 +385,10 @@ export function parseSupportAnalyticsResponse(value: unknown, expected: { view: 
     }), x => x.accountId) };
     case "FINANCE": return { ...meta, view, records: rows.map(financeRow) };
     case "DEVICES": return { ...meta, view, records: unique(rows.map(deviceRow), x => x.deviceId) };
-    default: return { ...meta, view, records: unique(rows.map(value => {
-      const row = customer(value);
+    default: return { ...meta, view, ...(team && { team }), records: unique(rows.map(value => {
+      const row = customer(value, team?.mode === "PUBLISHED");
       const raw = value as { performance?: unknown };
+      if (team && meta.performance && raw.performance == null) malformed("customer.performance");
       return { ...row, performance: meta.performance && raw.performance != null ? privatePerformance(raw.performance, meta.performance.window.sourceVersion) : undefined };
     }), x => x.customerId) };
   }
@@ -458,6 +464,31 @@ const readAnalytics = (path: string, signal?: AbortSignal) => supportRequest(pat
 
 export const supportPerformanceAnalyticsClient = {
   ...supportAnalyticsClient,
+  async teamCustomers(options: SupportAnalyticsQuery, team: SupportTeamQuery, generation?: SupportAnalyticsResponse["generation"]): Promise<SupportAnalyticsResponse> {
+    if (options.view !== "CUSTOMERS" || team.teamSort === "TEAM_COUNT") malformed("teamQuery");
+    const order = supportTeamParams(team);
+    const base = order.teamSort ? { ...options, sortKey: undefined, direction: undefined } : options;
+    const expected = query(base);
+    const { params } = expected;
+    params.set("metricVersion", PERFORMANCE_VERSION);
+    params.delete("businessZone");
+    if (order.teamSort) {
+      // query() 给旧接口补条件默认排序。选了团队排序就交给服务端决定并列时的默认次序。
+      params.delete("sortKey");
+      params.delete("direction");
+      params.set("teamSort", order.teamSort);
+      params.set("teamDirection", order.teamDirection);
+    }
+    if (order.expectedTeamVersion) params.set("expectedTeamVersion", order.expectedTeamVersion);
+    try {
+      const result = await readAnalytics(`${analyticsPath}/team-stats?${params}`, options.signal);
+      return parseSupportAnalyticsResponse(result, expected, true, team);
+    } catch (error) {
+      if (!missingSupportTeamRoute(error)) throw error;
+      const result = await supportPerformanceAnalyticsClient.query(base, generation);
+      return { ...result, team: { mode: "LEGACY" } };
+    }
+  },
   async query(options: SupportAnalyticsQuery, generation?: "READY" | "UPGRADING" | "LEGACY"): Promise<SupportAnalyticsResponse> {
     if (generation === "LEGACY") return supportAnalyticsClient.query(options);
     const expected = query(options);
