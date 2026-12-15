@@ -27,7 +27,7 @@ import {
 import { inviterView } from "@/app/components/invitation/wiring";
 import { teamFreshness } from "@/lib/admin/team-display";
 import { useTeamTableColumns } from "@/app/components/invitation/team-columns";
-import { rememberTeamReturn, readTeamReturn, clearTeamReturn, type TeamResume } from "./c1-team-return";
+import { rememberTeamReturn, readTeamReturn, clearTeamReturn, type TeamResume, type TeamReturn } from "./c1-team-return";
 import { TEAM_SORTS, teamInvitationCounts, type TeamContext, type TeamDirection, type TeamRelation, type TeamSort } from "@/lib/admin/team-statistics";
 import { teamReadFailure } from "@/lib/admin/team-members-client";
 import { AdvisorShortCell, BalanceCell, InviterIconCell, LoginCell, StatusLevelCell, TotalsCell, UnfinishedCell } from "./c1-user-cells";
@@ -455,17 +455,17 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [initial, setInitial] = useState(() => {
     const query = readQuery(searchParams, canReadRisk, canReadTeam, scoped);
     const path = `/users/search${searchParams.size ? `?${searchParams}` : ""}`;
-    const saved = adminId && canReadTeam ? readTeamReturn(adminId, path) : undefined;
+    const saved = adminId ? readTeamReturn(adminId, path) : undefined;
     const keyword = saved?.scopedKeyword;
     if (scoped && keyword && !query.applied.keyword && !query.lostPhone && !listKeyword(keyword, true) && keywordAccepted(keyword, null, true)) {
       query.applied.keyword = keyword;
       query.applied.keywordParams = keywordQuery(keyword, null, true);
     }
-    return { ...query, resume: saved?.resume };
+    return { ...query, teamReturn: canReadTeam && saved ? { version: saved.version, resume: saved.resume } : undefined };
   });
   useEffect(() => {
     clearTeamReturn();
-    setInitial(value => value.resume ? { ...value, resume: undefined } : value);
+    setInitial(value => value.teamReturn ? { ...value, teamReturn: undefined } : value);
   }, [adminId]);
   const [applied, setApplied] = useState<Applied>(initial.applied);
   const [draftKeyword, setDraftKeyword] = useState(initial.applied.keyword);
@@ -486,7 +486,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const [lastTeam, setLastTeam] = useState<{ scope: string; team: TeamContext } | null>(null);
   const [teamProblem, setTeamProblem] = useState("");
   const changingTeam = useRef(false);
-  const pendingTeam = useRef<TeamResume | null>(initial.resume ?? null);
+  const pendingTeam = useRef<TeamReturn | null>(initial.teamReturn ?? null);
   const memberView = useRef<TeamResume["view"] | null>(null);
   const [teamUpdatedNotice, setTeamUpdatedNotice] = useState<{ asOfText: string } | null>(null);
   const [freshNow, setFreshNow] = useState(() => Date.now());
@@ -641,12 +641,12 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const currentTeam = (): TeamResume | null => {
     const team = inviteesView?.subject.team;
     if (!inviteesView || team?.mode !== "PUBLISHED" || !memberView.current) return null;
-    return { root: inviteesView.subject.targetId, trigger: inviteesView.relation, view: memberView.current, version: team.teamVersion };
+    return { root: inviteesView.subject.targetId, trigger: inviteesView.relation, view: memberView.current };
   };
 
   const restartTeam = () => {
-    const resume = currentTeam() ?? pendingTeam.current;
-    pendingTeam.current = resume ? { ...resume, view: { ...resume.view, page: 1 }, version: undefined } : null;
+    const resume = currentTeam() ?? pendingTeam.current?.resume;
+    pendingTeam.current = resume ? { resume: { ...resume, view: { ...resume.view, page: 1 } } } : null;
     changingTeam.current = true;
     teamView.current = null;
     setTeamUpdatedNotice(null);
@@ -737,7 +737,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       setLastTeam({ scope, team: data.team });
       const published = canReadTeam && data.team.mode === "PUBLISHED";
       if (!published) resetSort();
-      const resume = pendingTeam.current;
+      const resume = pendingTeam.current?.resume;
       pendingTeam.current = null;
       if (changingTeam.current && canReadTeam && data.team.mode === "PUBLISHED") {
         const stamp = data.team.teamAsOf.slice(0, 16);
@@ -991,17 +991,25 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   };
   const profileHref = (userNo: string, returnTo: string) =>
     `/users/search/${encodeURIComponent(userNo)}?returnTo=${encodeURIComponent(returnTo)}`;
-  const openProfile = (profile: User360Profile) => {
+  const shown = !lostAppliedPhone && !requiresQuery && !presenceWaiting && list?.key === listKey ? list.data : null;
+  const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
+  const rememberListReturn = (resume?: TeamResume) => {
+    if (!adminId) return;
+    const team = resume ? inviteesView?.subject.team : shown?.team;
+    const version = canReadTeam && team?.mode === "PUBLISHED" ? team.teamVersion : undefined;
+    const keyword = scoped && !listKeyword(applied.keyword, true) ? applied.keyword : undefined;
+    rememberTeamReturn(adminId, listReturnTo, { version, resume }, keyword);
+  };
+  const openProfile = (profile: Pick<User360Profile, "userNo">) => {
     const userNo = textOf(profile.userNo, "");
     if (!userNo) {
       ctx.toast("该用户没有用户编码，无法打开详情", "warn");
       return;
     }
-    router.push(profileHref(userNo, safeReturnTo(new URLSearchParams(window.location.search))));
+    rememberListReturn();
+    router.push(profileHref(userNo, listReturnTo));
   };
 
-  const shown = !lostAppliedPhone && !requiresQuery && !presenceWaiting && list?.key === listKey ? list.data : null;
-  const listReturnTo = safeReturnTo(new URLSearchParams(searchParams.toString()));
   const total = shown?.total ?? 0;
   const exportTotal = includeRobots
     ? (exportCount?.key === exportCountKey ? exportCount.total : null)
@@ -1820,7 +1828,16 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             showActionColumn && <Th key="action" sticky="end">操作</Th>,
           ])}</tr>
         </thead>
-        <tbody>
+        <tbody inert={listLoading && !!shown} onClickCapture={(event) => {
+          if (listLoading) {
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          // 昵称、编码、邀请人链接都直接走 Link，不经过整行的 openProfile。
+          if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey &&
+              event.target instanceof Element && event.target.closest('a[href^="/users/search/"]')) rememberListReturn();
+        }}>
           {listError ? (
             <TableMessage columns={columnCount * 2 - 1} role="alert" title="用户列表加载失败">
               <span data-proof="c1-list-failed">不显示旧数据：{listError}</span> <Button size="sm" onClick={() => setListReload((value) => value + 1)}>重试</Button>
@@ -2040,7 +2057,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       )}
     </Panel>
     <C1FundsDrawer user={fundsUser} onClose={() => setFundsUser(null)}
-      onOpenDetail={canOpenDetail && fundsUser ? () => router.push(profileHref(fundsUser.userNo, listReturnTo)) : undefined} />
+      onOpenDetail={canOpenDetail && fundsUser ? () => openProfile(fundsUser) : undefined} />
     <InviteesDrawer
       open={showInviteCounts && inviteesView !== null}
       subject={showInviteCounts ? inviteesView?.subject ?? null : null}
@@ -2048,16 +2065,13 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
       scope="c1"
       canOpenUserDetail={canOpenDetail}
       returnTo={listReturnTo}
-      teamUpdatedNotice={inviteesView?.resume && !inviteesView.resume.version ? teamUpdatedNotice : null}
+      teamUpdatedNotice={inviteesView?.resume ? teamUpdatedNotice : null}
       scopedReader={scoped}
       initialViewState={inviteesView?.resume?.view}
       onViewStateChange={view => { memberView.current = view; }}
       onProfileNavigate={(member, column) => {
         const resume = currentTeam();
-        if (adminId && resume) {
-          const keyword = scoped && !listKeyword(applied.keyword, true) ? applied.keyword : undefined;
-          rememberTeamReturn(adminId, listReturnTo, { ...resume, focus: { member, column } }, keyword);
-        }
+        if (resume) rememberListReturn({ ...resume, focus: { member, column } });
       }}
       onTeamReadFailure={handleTeamFailure}
       returnFocus={() => {

@@ -155,7 +155,7 @@ export function TeamMembersDrawer({
   const [draftVRank, setDraftVRank] = useState(initVRank);
 
   const [loading, setLoading] = useState(false);
-  const [data, setData] = useState<TeamMembersPage | null>(null);
+  const [lastRead, setLastRead] = useState<{ view: TeamMembersViewState; result: TeamMembersPage } | null>(null);
   const [rootStats, setRootStats] = useState<TeamStats | null>(null);
   const [rootIdentity, setRootIdentity] = useState<{ name: string; userNo: string } | null>(null);
   const [lastMeta, setLastMeta] = useState<MembersMeta | null>(null);
@@ -168,6 +168,13 @@ export function TeamMembersDrawer({
   const version = team?.mode === "PUBLISHED" ? team.teamVersion : "";
   const subjectKey = open && subject ? `${subject.targetId}:${initialRelation}:${initialPage}:${version}` : "";
   const [activeKey, setActiveKey] = useState(subjectKey);
+  // 重读不改变已应用条件。条件变化时只有分页器沿用上次成功的范围。
+  const view = useMemo<TeamMembersViewState>(() => ({
+    relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize,
+  }), [relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize]);
+  const sameSubject = activeKey === subjectKey;
+  const previous = sameSubject ? lastRead : null;
+  const data = previous?.view === view ? previous.result : null;
 
   // 打开另一个对象或从另一个入口进入时重置抽屉状态。
   useEffect(() => {
@@ -189,7 +196,7 @@ export function TeamMembersDrawer({
     setMoreOpen(false);
     setDraftLayer(nextRel === "DIRECT" || !nextLayer ? "" : String(nextLayer));
     setDraftVRank(initialViewState?.vRank ?? "");
-    setData(null);
+    setLastRead(null);
     setRootStats(null);
     setRootIdentity(null);
     setLastMeta(null);
@@ -222,8 +229,8 @@ export function TeamMembersDrawer({
   const notifyViewState = useEffectEvent((state: TeamMembersViewState) => onViewStateChange?.(state));
   useEffect(() => {
     if (!open || !subject || activeKey !== subjectKey) return;
-    notifyViewState({ relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize });
-  }, [open, subject, activeKey, subjectKey, relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize]);
+    notifyViewState(view);
+  }, [open, subject, activeKey, subjectKey, view]);
 
   const reportFailure = useEffectEvent((failure: ReturnType<typeof teamReadFailure>) => onTeamReadFailure?.(failure));
   const notifyMissing = useEffectEvent((targetId: string) => onCustomerMissing?.(targetId));
@@ -236,19 +243,16 @@ export function TeamMembersDrawer({
     setError("");
     setForbidden("");
 
+    const { page: pageNum, ...filters } = view;
     void fetchInviteesForTeam(
       scope,
       targetId,
       {
-        relation,
-        paymentStatus,
-        keyword: keyword || undefined,
-        layer: relation === "DIRECT" ? undefined : layer,
-        vRank: vRank || undefined,
-        sortBy,
-        sortDirection,
-        pageNum: page,
-        pageSize,
+        ...filters,
+        keyword: filters.keyword || undefined,
+        layer: filters.relation === "DIRECT" ? undefined : filters.layer,
+        vRank: filters.vRank || undefined,
+        pageNum,
         signal: controller.signal,
       },
       team,
@@ -256,11 +260,11 @@ export function TeamMembersDrawer({
       (result) => {
         if (controller.signal.aborted) return;
         if (!("team" in result)) {
-          setData(null);
+          setLastRead(null);
           setError("暂时没读出邀请名单，请稍后重试。");
           return;
         }
-        setData(result);
+        setLastRead({ view, result });
         setFreshNow(Date.now());
         setRootStats(result.teamStats);
         setRootIdentity({ name: operatorNicknameText(result.nickname ?? ""), userNo: result.userNo });
@@ -274,13 +278,13 @@ export function TeamMembersDrawer({
           showIp: result.showIp,
         });
         const pages = teamMembersView(result).pageCount;
-        if (pages !== null && page > Math.max(1, pages)) {
+        if (pages !== null && pageNum > Math.max(1, pages)) {
           setPage(Math.max(1, pages));
         }
       },
       (cause) => {
         if (controller.signal.aborted) return;
-        setData(null);
+        setLastRead(null);
         const failure = teamReadFailure(cause);
         reportFailure(failure);
         if (failure.kind === "out-of-scope") {
@@ -294,6 +298,8 @@ export function TeamMembersDrawer({
         }
         if (failure.kind === "support-forbidden" || failure.kind === "user-forbidden") {
           setRootStats(null);
+          setRootIdentity(null);
+          setLastMeta(null);
           setForbidden(failure.kind === "support-forbidden" ? "support-team" : "generic");
           announcePermissionDenied({ silent: true });
           return;
@@ -302,6 +308,8 @@ export function TeamMembersDrawer({
         if (denial === "session") return;
         if (denial) {
           setRootStats(null);
+          setRootIdentity(null);
+          setLastMeta(null);
           setForbidden(denial);
           announcePermissionDenied({ silent: true });
           return;
@@ -318,7 +326,7 @@ export function TeamMembersDrawer({
     });
 
     return () => controller.abort();
-  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, relation, paymentStatus, keyword, layer, vRank, sortBy, sortDirection, page, pageSize, retryTick, team]);
+  }, [open, targetId, activeKey, subjectKey, outOfScope, scope, view, retryTick, team]);
 
   // 列配置（按账号记偏好；用户列固定首列不进勾选列表，标题副文案写明「用户列不能关」）。
   const columns = useTeamTableColumns(DRAWER_COLUMNS_ID, [
@@ -336,7 +344,7 @@ export function TeamMembersDrawer({
     { key: "login", label: "在线 · 最近登录", extra: true, group: "更多列" },
   ]);
 
-  const activeMeta = data ?? lastMeta;
+  const activeMeta = sameSubject ? data ?? lastMeta : null;
   const hasMeta = activeMeta !== null;
   const showFunds = activeMeta?.showFunds ?? false;
   const fundsVisibility = activeMeta?.fundsVisibility ?? "NONE";
@@ -390,7 +398,6 @@ export function TeamMembersDrawer({
       setDraftLayer("");
     }
     setPage(1);
-    setData(null);
     setError("");
     setForbidden("");
     setLoading(true);
@@ -445,7 +452,12 @@ export function TeamMembersDrawer({
     onClose();
   };
 
-  const retry = () => setRetryTick((tick) => tick + 1);
+  // 手动刷新与局部重试共用当前页和原版本。换版由上面的 409 分支通知列表。
+  const refreshMembers = () => {
+    if (loading) return;
+    setLoading(true);
+    setRetryTick((tick) => tick + 1);
+  };
 
   const handleClose = () => {
     const active = document.activeElement;
@@ -457,40 +469,43 @@ export function TeamMembersDrawer({
   };
 
   const isLoading = loading || (!data && !error && !forbidden && !outOfScope && Boolean(targetId));
-  const isFirstLoading = isLoading && !hasMeta && !rootStats;
+  const isRefreshing = isLoading && data !== null && data.status !== "UNAVAILABLE";
+  const isFirstLoading = isLoading && !hasMeta && (!sameSubject || !rootStats);
   const records = data?.records ?? [];
   const hasFilters = paymentStatus !== "ALL" || keyword !== "" || layer !== undefined || vRank !== "";
   const canClear = hasFilters || draftKeyword !== "";
   const moreFilterCount = Number(layer !== undefined && relation !== "DIRECT") + Number(vRank !== "");
-  const isEmpty = !isLoading && Boolean(data) && records.length === 0 && data?.status === "AVAILABLE";
-  const isPartialEmpty = !isLoading && data?.status === "PARTIAL" && records.length === 0;
+  const isEmpty = records.length === 0 && data?.status === "AVAILABLE";
+  const isPartialEmpty = data?.status === "PARTIAL" && records.length === 0;
   const hasUnnavigable = records.some((row) => !row.navigable);
   const showScopeHint = !isFirstLoading && !forbidden && !outOfScope && (scope === "support" || scopedReader || hasUnnavigable);
 
   const fundsReadableRows = fundsVisible ? records.filter((row) => !row.fundsOutOfScope).length : 0;
   const fundErrorRows = fundsVisible ? records.filter((row) => !row.fundsOutOfScope && row.funds?.status === "ERROR").length : 0;
-  const allFundsFailed = !isLoading && fundsReadableRows > 0 && fundErrorRows === fundsReadableRows;
-  const partialFundsFailed = !isLoading && fundErrorRows > 0 && !allFundsFailed;
+  const allFundsFailed = fundsReadableRows > 0 && fundErrorRows === fundsReadableRows;
+  const partialFundsFailed = fundErrorRows > 0 && !allFundsFailed;
   const fundsScopeNote = fundsVisibility === "OWN_CUSTOMERS" ? "只显示你名下客户的资金。" : "";
 
   const effectiveTeam = data?.team ?? team;
   const fresh = effectiveTeam ? teamFreshness(effectiveTeam, freshNow) : null;
-  const rootView = rootStats ? teamStatsView(rootStats) : null;
+  const rootView = sameSubject && rootStats ? teamStatsView(rootStats) : null;
 
   // 分页：首屏加载、失败、无权、移出范围或 0 人时不渲染（probe §6）；PARTIAL 写「已读到 N 人」；同屏去重（DP-61）。
-  const pagingTotal = data?.total ?? null;
-  const showPager = !isFirstLoading && !forbidden && !outOfScope && !error && data !== null && pagingTotal !== null && pagingTotal > 0;
-  const lastReadablePage = pagingTotal == null ? 1 : Math.max(1, Math.ceil(pagingTotal / pageSize));
-  const rootTotalCount = rootView?.total.count.value ?? null;
-  const rootPaidCount = rootView?.total.paidCount.value ?? null;
-  const isSameAsRootTotal = data?.status === "AVAILABLE" && relation === "ALL" && !hasFilters && rootTotalCount !== null && pagingTotal === rootTotalCount;
-  const isSameAsRootPaid = data?.status === "AVAILABLE" && relation === "ALL" && paymentStatus === "PAID" && keyword === "" && layer === undefined && vRank === "" && rootPaidCount !== null && pagingTotal === rootPaidCount;
-  const pagerRangeLabel = data?.status === "PARTIAL" && pagingTotal !== null
+  const pagingTotal = previous?.result.total ?? null;
+  const pagingView = previous?.view ?? view;
+  const showPager = !isFirstLoading && !forbidden && !outOfScope && !error && pagingTotal !== null && pagingTotal > 0;
+  const lastReadablePage = pagingTotal == null ? 1 : Math.max(1, Math.ceil(pagingTotal / pagingView.pageSize));
+  const matchesRoot = previous?.result.status === "AVAILABLE" && pagingView.relation === "ALL"
+    && !pagingView.keyword && pagingView.layer === undefined && !pagingView.vRank
+    && ((pagingView.paymentStatus === "ALL" && pagingTotal === rootView?.total.count.value)
+      || (pagingView.paymentStatus === "PAID" && pagingTotal === rootView?.total.paidCount.value));
+  const pagerRangeLabel = previous?.result.status === "PARTIAL" && pagingTotal !== null
     ? `已读到 ${fmtNum(pagingTotal)} 人`
-    : (!isSameAsRootTotal && !isSameAsRootPaid && pagingTotal !== null ? `共 ${fmtNum(pagingTotal)} 人` : undefined);
+    : (!matchesRoot && pagingTotal !== null ? `共 ${fmtNum(pagingTotal)} 人` : undefined);
 
-  const displayName = rootIdentity?.name ?? (subject?.name.trim() || "");
-  const displayUserNo = rootIdentity?.userNo ?? subject?.userNo ?? "";
+  const identity = sameSubject ? rootIdentity : null;
+  const displayName = identity?.name ?? (subject?.name.trim() || "");
+  const displayUserNo = identity?.userNo ?? subject?.userNo ?? "";
 
   const drawerExplain = sortBy === "DEFAULT"
     ? "直接邀请为第 1 层，间接邀请为第 2 层及以下全部，全部含所有层。默认按层级从低到高、同层新注册在前、再按用户编码排列。"
@@ -556,13 +571,13 @@ export function TeamMembersDrawer({
             label="邀请名单"
             sizeLabel="邀请名单"
             total={pagingTotal}
-            page={page}
-            pageSize={pageSize}
+            page={pagingView.page}
+            pageSize={pagingView.pageSize}
             sizes={INVITEE_PAGE_SIZES}
             loading={isLoading}
             hideTotal
             rangeLabel={pagerRangeLabel}
-            canNext={page < lastReadablePage}
+            canNext={pagingView.page < lastReadablePage}
             onPage={(nextPage) => {
               if (nextPage === page || (nextPage > page && nextPage > lastReadablePage)) return;
               setLoading(true);
@@ -848,23 +863,23 @@ export function TeamMembersDrawer({
                   <div className="tm-state-title">邀请名单加载失败</div>
                   <p className="tm-state-detail">{error || "这次没读出名单和团队汇总，点「重试」再读一次。"}</p>
                   <div className="tm-state-actions">
-                    <Button size="sm" onClick={retry}>重试</Button>
+                    <Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>
                   </div>
                 </div>
               ) : (
                 <>
                   {data?.status === "PARTIAL" && !isPartialEmpty && (
-                    <Notice tone="warn" action={<Button size="sm" onClick={retry}>重试</Button>}>
+                    <Notice tone="warn" action={<Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>}>
                       <b>名单只读到一部分。</b>其余成员这次没读出来，只能翻已读到的部分；上方团队汇总来自完整统计，照常。
                     </Notice>
                   )}
                   {allFundsFailed && (
-                    <Notice tone="warn" title="资金加载失败" action={<Button size="sm" onClick={retry}>重试</Button>}>
+                    <Notice tone="warn" title="资金加载失败" action={<Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>}>
                       可用余额、提现中和累计数据加载失败，其余资料照常。点「重试」重新加载这一页。
                     </Notice>
                   )}
                   {partialFundsFailed && (
-                    <Notice tone="neutral" action={<Button size="sm" onClick={retry}>重试</Button>}>
+                    <Notice tone="neutral" action={<Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>}>
                       部分成员的资金暂时没读出来，其余资料照常。
                     </Notice>
                   )}
@@ -904,7 +919,7 @@ export function TeamMembersDrawer({
                           : "部分邀请关系暂时无法读取，可稍后重试。"}
                       </p>
                       <div className="tm-state-actions">
-                        <Button size="sm" onClick={retry}>重试</Button>
+                        <Button size="sm" loading={isRefreshing} onClick={refreshMembers}>重试</Button>
                         {page > 1 && (
                           <Button size="sm" onClick={() => { setLoading(true); setPage(1); }}>回到第 1 页</Button>
                         )}
@@ -998,8 +1013,8 @@ export function TeamMembersDrawer({
                             ),
                           ])}</Tr>
                         </thead>
-                        <tbody>
-                          {isLoading ? (
+                        <tbody inert={isRefreshing}>
+                          {isLoading && !isRefreshing ? (
                             <TableLoading columns={colCount * 2 - 1} rows={Math.min(pageSize, 8)} />
                           ) : records.map((row) => {
                             const nickname = operatorNicknameText(row.nickname ?? "");
