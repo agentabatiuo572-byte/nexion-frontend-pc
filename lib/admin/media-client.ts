@@ -1,5 +1,6 @@
 import { uploadH4Media, type H4UploadTarget } from "./h4-mutations";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
+import { isDeterministicRejection } from "@/lib/admin/outcome-classification";
 
 interface ApiResult<T> {
   code: number;
@@ -96,10 +97,11 @@ export async function uploadD1VietQrReceiptEvidence(file: File) {
   });
   const result = (await response.json().catch(() => null)) as ApiResult<UploadedAsset> | null;
   if (!response.ok || !result || result.code !== 0) {
-    throw new Error(formatAdminApiError(
+    // rejected：服务端明确拒绝，没有留下凭证，可以用同一文件重传；其余结果未知，不给重传（OP-113、OP-94）。
+    throw Object.assign(new Error(formatAdminApiError(
       result?.message,
       `VIETQR_RECEIPT_EVIDENCE_UPLOAD_FAILED_${response.status}`,
-    ));
+    )), { rejected: isDeterministicRejection(response.status, result?.code) });
   }
   return result.data as UploadedAsset;
 }

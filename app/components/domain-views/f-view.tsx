@@ -144,10 +144,13 @@ function f1ThresholdTarget(paramKey?: string) {
 }
 
 /** 提交审批成功句是文字契约，接口返回的票号跟在后面（OP-60）。 */
-const submittedText = (ticket: { id: string }) => `已提交，等待审批后执行 · 审批单 ${ticket.id}`;
+const SUBMITTED = "已提交，等待审批后执行";
 
 export function FDomainView({ meta }: { meta: DomainViewMeta }) {
   const [toastNode, setToast] = useToast();
+  // 带票号的成功句（OP-60）。子页提交返回后还会报一次不带号的同一句，紧跟着的那一次不再顶掉带号的（ST-57）。
+  const ticketToastAt = useRef(0);
+  const submittedText = (ticket: { id: string }) => { ticketToastAt.current = Date.now(); return `${SUBMITTED} · 审批单 ${ticket.id}`; };
   const rawPropose = usePropose();
   const nav = useDomainNav();
   const router = useRouter();
@@ -1462,7 +1465,7 @@ export function FDomainView({ meta }: { meta: DomainViewMeta }) {
       && (current.blockedReason !== blockedReason || current.buttonDisabledReason !== buttonDisabledReason)
       ? { ...current, blockedReason, buttonDisabledReason } : current),
     nav,
-    toast: (msg) => setToast(msg),
+    toast: (msg) => { if (msg !== SUBMITTED || Date.now() - ticketToastAt.current > 3000) setToast(msg); },
     can: tab === "F4" ? authority => session?.authorities.includes(authority) ?? false : can,
     vrankRows: f1Overview?.rows ?? [],
     leadership: f1Overview?.leadership ?? null,

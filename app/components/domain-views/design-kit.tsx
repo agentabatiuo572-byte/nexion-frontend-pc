@@ -2002,8 +2002,8 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
   const [assetNames, setAssetNames] = useState<Record<string, string>>({});
   const [assetErrors, setAssetErrors] = useState<Record<string, string>>({});
   const assetInputs = useRef<Record<string, HTMLInputElement | null>>({});
-  // 上传请求失败的那张图留着，重试用同一个文件（OP-113）。
-  const assetFiles = useRef<Record<string, File>>({});
+  // 上传请求失败的那张图留着，写出文件名；服务端明确拒绝的才给用同一文件重传（OP-113），结果未知的不重传（OP-94）。
+  const assetFiles = useRef<Record<string, { file: File; retry: boolean }>>({});
   const latestValueRef = useRef(value);
   useEffect(() => { latestValueRef.current = value; }, [value]);
   const set = (key: string, v: string) => {
@@ -2212,7 +2212,7 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                 setAssetNames((current) => ({ ...current, [f.key]: file.name }));
                 onUploadStateChange(f.key, undefined);
               }).catch((error) => {
-                assetFiles.current[f.key] = file;
+                assetFiles.current[f.key] = { file, retry: error instanceof Error && "rejected" in error && error.rejected === true };
                 onUploadStateChange(f.key, "failed");
                 setAssetErrors((current) => ({
                   ...current,
@@ -2253,15 +2253,15 @@ export function BusinessFormBlock({ spec, value, attempted = false, onChange, on
                   }}
                 />
                 <div className="rd-form-help">
-                  {assetUploading[f.key] ? "正在上传并校验图片…" : assetNames[f.key] ? `已上传：${assetNames[f.key]}` : assetErrors[f.key] && assetFiles.current[f.key] ? `没有上传成功：${assetFiles.current[f.key].name}` : (f.help ?? "请上传清晰的银行回单截图")}
+                  {assetUploading[f.key] ? "正在上传并校验图片…" : assetErrors[f.key] && assetFiles.current[f.key] ? `没有上传成功：${assetFiles.current[f.key].file.name}` : assetNames[f.key] ? `已上传：${assetNames[f.key]}` : (f.help ?? "请上传清晰的银行回单截图")}
                 </div>
                 {assetErrors[f.key] && <div role="alert" className="rd-form-error">{assetErrors[f.key]}</div>}
                 {!assetErrors[f.key] && !assetUploading[f.key] && error && <div role="alert" className="rd-form-error">{error}</div>}
                 {!assetUploading[f.key] && (value[f.key] || assetNames[f.key] || assetErrors[f.key]) && (
                   <div style={{ display: "flex", flexWrap: "wrap", gap: "var(--rd-space-2)" }}>
-                    {assetErrors[f.key] && assetFiles.current[f.key] && <RdButton size="sm" onClick={(event) => {
+                    {assetErrors[f.key] && assetFiles.current[f.key]?.retry && <RdButton size="sm" onClick={(event) => {
                       event.preventDefault();
-                      uploadAsset(assetFiles.current[f.key]);
+                      uploadAsset(assetFiles.current[f.key].file);
                     }}>重新上传这张图片</RdButton>}
                     <RdButton size="sm" onClick={(event) => {
                       event.preventDefault();
