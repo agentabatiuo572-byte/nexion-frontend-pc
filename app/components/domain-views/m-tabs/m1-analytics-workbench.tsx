@@ -1308,6 +1308,10 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
     if (!needsCalendar) return () => controller.abort();
     const pending = entryCalendar.current;
     entryCalendar.current = null;
+    if (!pending && entryStatistics.current?.period) {
+      entryStatistics.current.period.controller.abort();
+      entryStatistics.current = null;
+    }
     const calendar = pending ? pending.then(([result]) => {
       if (result.status === "rejected") throw result.reason;
       return result.value;
@@ -1483,6 +1487,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
       setScope(next); setQueryState(restored);
     }).catch(cause => {
       if (controller.signal.aborted || isSupportSessionExpired(cause)) return;
+      period?.controller.abort();
       setScope(null);
       if (cause instanceof SupportClientError && analyticsResponseStatus(cause) === 403) setScopeDenied(true);
       else setScopeError(analyticsErrorText(cause));
@@ -1534,6 +1539,7 @@ function ResolvedAnalyticsWorkbench({ permission, ctx }: { permission: Permissio
   }, [restoreNoticeFocusTick]);
   useEffect(() => {
     if (!showStatistics || waitingForGroup) {
+      entryStatistics.current?.period?.controller.abort();
       entryStatistics.current = null;
       if (loadedCustomers.current) {
         loadedCustomers.current = null;
