@@ -1,4 +1,16 @@
 import type { MSupportAgent } from "./m-client";
+import { readSupportImPair } from "./support-im-pair";
+
+type ImKeys = "imTool" | "imLink" | "imEditable";
+// IM 上线前的快照没有这三项，不能把它当作显式清空，也不能据此重建请求。
+export type M5ProfileSnapshot = MSupportAgent | (Omit<MSupportAgent, ImKeys> & Partial<Record<ImKeys, never>>);
+
+function validProfileIm(profile: M5ProfileSnapshot, body: Record<string, unknown>) {
+  const omitted = !Object.hasOwn(body, "imTool") && !Object.hasOwn(body, "imLink");
+  if (!["imTool", "imLink", "imEditable"].some(key => Object.hasOwn(profile, key))) return omitted;
+  return typeof profile.imEditable === "boolean" && !!readSupportImPair(profile)
+    && (omitted || (profile.imEditable && !!readSupportImPair(body)));
+}
 
 export type M5Command = {
   actorId: number;
@@ -11,7 +23,7 @@ export type M5Command = {
   beforeValue: string;
   text: string;
   audience: string;
-  profile?: MSupportAgent;
+  profile?: M5ProfileSnapshot;
   request: { method: "POST" | "PATCH"; path: string; body: string };
 };
 
@@ -37,6 +49,7 @@ export function isM5Command(value: unknown): value is M5Command {
     const body = JSON.parse(command.request.body);
     if (!body || typeof body !== "object" || Array.isArray(body) || typeof body.operator !== "string" || body.reason !== command.reason) return false;
     if (path.startsWith("/support-agents/")) return !!command.profile && body.adminId === command.profile.adminId
+      && path === `/support-agents/${body.adminId}/profile` && validProfileIm(command.profile, body)
       && body.expectedVersion === command.profile.version && Array.isArray(body.tags) && body.tags.every((tag: unknown) => typeof tag === "string")
       && (body.maxConcurrentUnlimited === true
         ? body.maxConcurrent === undefined

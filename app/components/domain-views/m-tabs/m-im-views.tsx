@@ -8,7 +8,9 @@ import { useEffect, useId, useRef, useState } from "react";
 import { AlertCircle, Copy, Eraser, Loader2, Lock, Undo2 } from "lucide-react";
 import { Button, Explain, Input, Notice, Segments, StatusTag } from "@/app/components/rd";
 
-export type MSupportImTool = "TELEGRAM" | "WHATSAPP" | "OTHER";
+import { supportImLinkError, type SupportImTool } from "@/lib/admin/support-im";
+
+export type MSupportImTool = SupportImTool;
 
 export const IM_TOOL_ITEMS: readonly { value: MSupportImTool; label: string }[] = [
   { value: "TELEGRAM", label: "Telegram" },
@@ -59,36 +61,7 @@ export type MImValidationResult = {
   footerReason?: string;
 };
 
-function parseStrictHttpsUri(raw: string): URL | null {
-  // 禁止空白、反斜杠、控制字符与非法百分号转义（避免浏览器 URL 自动修补后放行）
-  if (!raw || /[\s\\\u0000-\u001f\u007f]/.test(raw)) return null;
-  if (!/^https:\/\//i.test(raw)) return null;
-  if (/%(?![0-9a-fA-F]{2})/.test(raw)) return null;
-  try {
-    const parsed = new URL(raw);
-    if (parsed.protocol !== "https:") return null;
-    if (!parsed.hostname) return null;
-    if (parsed.username || parsed.password) return null;
-    if (parsed.port) {
-      const portNum = Number(parsed.port);
-      if (!Number.isInteger(portNum) || portNum < 1 || portNum > 65535) return null;
-    }
-    return parsed;
-  } catch {
-    return null;
-  }
-}
-
-function hasNonEmptyPresetPath(parsed: URL): boolean {
-  try {
-    const decoded = decodeURIComponent(parsed.pathname);
-    return decoded.replace(/\//g, "").trim().length > 0;
-  } catch {
-    return false;
-  }
-}
-
-/** 前端纯展示校验：与后端 SupportAgentIm 口径对齐，接线时可共用或替换。 */
+/** M5 允许整组留空，链接本身与重要消息模板共用校验。 */
 export function validateImDraft(tool: MSupportImTool | null, link: string, hasSaved: boolean): MImValidationResult {
   if (!tool && link === "") return { valid: true };
   if (tool && link.trim() === "") {
@@ -98,49 +71,19 @@ export function validateImDraft(tool: MSupportImTool | null, link: string, hasSa
       footerReason: "IM 工具和链接要一起填",
     };
   }
-  if (!tool && link.trim() !== "") {
+  if (!tool) {
     return {
       valid: false,
       groupError: "填了 IM 链接就要选 IM 工具。",
       footerReason: "IM 工具和链接要一起填",
     };
   }
-  if (Array.from(link).length > 500) {
-    return {
-      valid: false,
-      fieldError: "超过 500 个字符，请缩短。",
-      footerReason: "IM 链接格式不对",
-    };
-  }
-  const parsed = parseStrictHttpsUri(link);
-  if (tool === "TELEGRAM") {
-    if (!parsed || parsed.hostname.toLowerCase() !== "t.me" || !hasNonEmptyPresetPath(parsed)) {
-      return {
-        valid: false,
-        fieldError: "要以 https://t.me/ 开头，后面不能为空。",
-        footerReason: "IM 链接格式不对",
-      };
-    }
-    return { valid: true };
-  }
-  if (tool === "WHATSAPP") {
-    if (!parsed || parsed.hostname.toLowerCase() !== "wa.me" || !hasNonEmptyPresetPath(parsed)) {
-      return {
-        valid: false,
-        fieldError: "要以 https://wa.me/ 开头，后面不能为空。",
-        footerReason: "IM 链接格式不对",
-      };
-    }
-    return { valid: true };
-  }
-  if (!parsed) {
-    return {
-      valid: false,
-      fieldError: "要以 https:// 开头的完整链接。",
-      footerReason: "IM 链接格式不对",
-    };
-  }
-  return { valid: true };
+  if (!supportImLinkError(tool, link)) return { valid: true };
+  const fieldError = Array.from(link).length > 500 ? "超过 500 个字符，请缩短。"
+    : tool === "TELEGRAM" ? "要以 https://t.me/ 开头，后面不能为空。"
+      : tool === "WHATSAPP" ? "要以 https://wa.me/ 开头，后面不能为空。"
+        : "要以 https:// 开头的完整链接。";
+  return { valid: false, fieldError, footerReason: "IM 链接格式不对" };
 }
 
 /* ── 1. M5 名册「IM 链接」单元格 ─────────────────────────────────────── */

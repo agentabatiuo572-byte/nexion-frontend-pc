@@ -15,7 +15,10 @@ import {
 } from "@/app/components/rd";
 import { SupportAvatar, advisorAvatarPath } from "./support-avatar";
 import { ContentStatusTag, M5PendingWrites, type M5Tab } from "./m5-views";
-import { AgentProfileImSection, RosterImCell, validateImDraft, type MSupportImTool } from "./m-im-views";
+import { AgentProfileImSection, RosterImCell, imToolLabel, validateImDraft, type MSupportImTool } from "./m-im-views";
+import { useMOperationReason } from "./m-operation-reason";
+import { announcePermissionDenied } from "@/lib/admin/operation-confirm-error";
+import { MContentReadError } from "@/lib/admin/m-support-read-contract";
 import { MAuditLink, MReleaseModal } from "./m-release";
 import { VerifiedReleaseButton } from "../verified-release";
 import { mRecoveryView } from "@/lib/admin/m-recovery-copy";
@@ -38,7 +41,7 @@ import {
   type MSupportServiceType,
 } from "@/lib/admin/m-client";
 import { mCommands, type MCommandRecord } from "@/lib/admin/m-pending-commands";
-import type { M5Command } from "@/lib/admin/m5-command";
+import type { M5Command, M5ProfileSnapshot } from "@/lib/admin/m5-command";
 import { OutcomeUnknownError } from "@/lib/admin/outcome-classification";
 import { isRetryExpired, RETRY_EXPIRED_TEXT } from "@/lib/admin/pending-mutation-store";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -107,6 +110,7 @@ function conflictingRosterPage(page: MSupportAgentPage, overview: MSupportAgent[
     return match && match.version === agent.version && (
       match.seatType !== agent.seatType || match.maxConcurrent !== agent.maxConcurrent
       || match.enabled !== agent.enabled || match.transferable !== agent.transferable || match.busy !== agent.busy
+      || match.imTool !== agent.imTool || match.imLink !== agent.imLink
       || match.tags.length !== agent.tags.length || match.tags.some(tag => !agent.tags.includes(tag))
     );
   });
@@ -204,7 +208,6 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     return () => window.clearTimeout(timer);
   }, [pendingCommands]);
   const blocked = (key: string, adminId?: number) => pendingCommands.some(row => !row.m5 || row.m5.resource === (adminId ? `profile:${adminId}` : key));
-  const canRetry = (command: M5Command) => Boolean(useAdminAuth.getState().session?.authorities.includes(command.profile ? "service_m1_write" : "service_m5_write"));
   const openActionConfirm = (request: ActionConfirmReq) => {
     const state = { original: restoring.current };
     activeConfirm.current = state;
@@ -243,6 +246,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const scriptFact = (id: string) => <span className="m5-fact-text">{restoring.current?.m5?.text ?? scripts.find((row) => row.id === id)?.text ?? "—"}</span>;
   const templateFact = (id: string) => <span className="m5-fact-text">{restoring.current?.m5?.text ?? replyTemplates.find((row) => row.id === id)?.text ?? "—"}</span>;
   const [profileAgent, setProfileAgent] = useState<MSupportAgent | null>(null);
+  const modalProfile = profileRecovery?.m5?.profile ?? profileAgent;
   const [assignAgent, setAssignAgent] = useState<MSupportAgent | null>(null);
   const [releasingBinding, setReleasingBinding] = useState<{ record: MCommandRecord; name: string; change: string }>();
   const [agentPageSize, setAgentPageSize] = useState(5);
@@ -284,7 +288,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   );
   const visibleAdvisorAssignments = agentPageData?.advisorAssignments ?? advisorAssignments;
   const isSuperAdmin = currentRoleKey === "superadmin" || currentRoleKey === "super";
-  const hasM1ReadAuthority = isSuperAdmin || Boolean(authorities?.includes("service_m1_read"));
+  const hasM1ReadAuthority = Boolean(authorities?.includes("service_m1_read"));
   const agentsListed = pget("I.support.agentsAvailable") === "1" && !rosterError;
   const overviewStatus = pget("I.support.agentsError");
   const overviewFailure = rosterError || (!agentsListed && overviewStatus && overviewStatus !== "none"
@@ -301,7 +305,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const isSupportM5Supervisor = currentRoleKey === "support" && isSupportSupervisor(confirmedScope?.mode ?? null);
   const canManageM5Content = hasM5WriteAuthority && (isSuperAdmin || isContentOperator || isSupportM5Supervisor);
   const canManageM5Operations = hasM5WriteAuthority && (isSuperAdmin || isSupportM5Supervisor);
-  const canManageSupportSeats = (isSuperAdmin || Boolean(authorities?.includes("service_m1_write")))
+  const canManageSupportSeats = hasM1ReadAuthority && Boolean(authorities?.includes("service_m1_write"))
     && (isSuperAdmin || isSupportM5Supervisor);
   const poolPathReachable = reach("/service/scripts") && reach("/service/overview", "service_m1_read") && readModes?.length !== 0;
   const showPoolLink = poolPathReachable && (confirmedScope?.mode === "ALL"
@@ -310,6 +314,18 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const profileRestriction = (agent: MSupportAgent) => isSuperAdmin ? undefined
     : agent.adminId === currentAdminId ? displayAdminError(new Error("SUPPORT_SEAT_ASSIGNMENT_SELF_FORBIDDEN"))
       : agent.seatType === "MANAGER" ? displayAdminError(new Error("SUPPORT_SEAT_MANAGER_ASSIGNMENT_SUPER_ONLY")) : undefined;
+  // 编辑资格可独立于档案版本变化。两路都允许时才提交 IM；分歧不阻止只改其他项。
+  const canEditIm = (agent: MSupportAgent) => agent.adminId !== currentAdminId && agent.imEditable
+    && supportAgents.some(item => item.adminId === agent.adminId && item.imEditable);
+  const canRetry = (command: M5Command) => {
+    if (!command.profile) return Boolean(useAdminAuth.getState().session?.authorities.includes("service_m5_write"));
+    if (!canManageSupportSeats || !rosterWritable) return false;
+    const target = supportAgents.find(item => item.adminId === command.profile?.adminId);
+    if (!target || profileRestriction(target)) return false;
+    if (!Object.hasOwn(JSON.parse(command.request.body), "imTool")) return true;
+    const onPage = agentPageData?.records.find(item => item.adminId === target.adminId);
+    return canEditIm(onPage ?? target);
+  };
   const scopeRead = useRef<Promise<boolean> | null>(null);
   const sameActor = () => {
     const current = useAdminAuth.getState();
@@ -442,7 +458,9 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     if (isRetryExpired(record)) { toast(RETRY_EXPIRED_TEXT, "warn"); return false; }
     if (!mCommands.isDurablyStored(record.fingerprint, record.commandKey)) {
       if (!recovered) { mCommands.forget(record.fingerprint, record.commandKey); syncPending(); }
-      toast(recovered ? "浏览器没能记下这次操作，这次没有发出；之前发出的原操作结果仍未知，请先读取当前内容核对。" : "浏览器没能记下这次操作，这次没有发出；请关闭无痕模式或允许本站保存数据后再试。", "warn"); return false;
+      const message = recovered ? "浏览器没能记下这次操作，这次没有发出；之前发出的原操作结果仍未知，请先读取当前内容核对。" : "浏览器没能记下这次操作，这次没有发出；请关闭无痕模式或允许本站保存数据后再试。";
+      if (command.profile) throw new Error(message);
+      toast(message, "warn"); return false;
     }
     const owner = activeConfirm.current;
     const closeOwner = () => {
@@ -459,22 +477,34 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       owner.original = undefined;
       closeOwner();
       const read = await (command.profile ? readRoster(true) : readTemplates(true));
-      if (!read) toast("操作已成功，最新状态暂时读不到。", "warn");
-      else if (!command.profile) toast(command.successMessage);
+      if (!current()) return false;
+      if (!read) toast(command.profile ? "已保存，最新名册暂时读不到。" : "操作已成功，最新状态暂时读不到。", "warn");
+      else toast(command.profile ? `${command.profile.name} 客服接待设置已保存` : command.successMessage);
       return true;
     } catch (error) {
       if (!current()) return false;
-      if (explicitMContentRejectionCode(error) !== undefined) {
+      const forbidden = command.profile && error instanceof MContentReadError
+        && (error.status === 200 ? error.apiCode : error.status) === 403;
+      if (forbidden) announcePermissionDenied({ silent: true });
+      // IM 资格检查在幂等入口之前。重放被拒不能证明原操作没有执行。
+      const imForbidden = forbidden && error.backendMessage === "SUPPORT_AGENT_IM_FORBIDDEN";
+      if (recovered && command.profile && (forbidden || explicitMContentRejectionCode(error) !== undefined)) {
+        await readRoster(true);
+        throw error;
+      }
+      if (imForbidden || explicitMContentRejectionCode(error) !== undefined) {
         mCommands.forget(record.fingerprint, record.commandKey); syncPending();
         owner.original = undefined;
         if (recovered) closeOwner();
         await (command.profile ? readRoster(true) : readTemplates(true));
+        if (command.profile) throw error;
         toast(displayAdminError(error), "error");
         throw new Error(displayAdminError(error));
       }
       owner.original = record;
       if (command.profile && owner === activeConfirm.current) setProfileRecovery(record);
-      syncPending(); toast(`结果未知 · ${displayAdminError(error)}`, "warn");
+      syncPending();
+      if (!command.profile) toast(`结果未知 · ${displayAdminError(error)}`, "warn");
       throw new OutcomeUnknownError(displayAdminError(error));
     } finally { inFlight.current = false; if (current()) setWritePending(false); }
   };
@@ -494,6 +524,10 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     const profileProblem = profile && (profileRestriction(profile) ?? profileBlock(profile));
     if (profileProblem) throw new Error(profileProblem);
     const command = buildM5Command(key, value, ctx.params, meta, currentAdminId, successMessage, profile);
+    if (profile && Object.hasOwn(JSON.parse(command.request.body), "imTool")) {
+      const current = checkedProfile(profile.adminId);
+      if (!current || !canEditIm(current)) throw new Error("SUPPORT_AGENT_IM_FORBIDDEN");
+    }
     const fingerprint = `m5|${command.resource}`, commandKey = `m-${Date.now()}-${crypto.randomUUID()}`;
     mCommands.remember(fingerprint, commandKey, { m5: command });
     const record = mCommands.list().find(row => row.commandKey === commandKey)!;
@@ -504,7 +538,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
     if (!command) return;
     restoring.current = record;
     try {
-      if (command.profile) { activeConfirm.current = {}; setProfileRecovery(record); setProfileAgent(command.profile); }
+      if (command.profile) { activeConfirm.current = {}; setProfileRecovery(record); }
       else if (command.key === CAT_KEY("advisor")) toggleCat({ type: "advisor", name: command.text, enabled: command.beforeValue === "on" });
       else if (command.key === "I.session.script.__create") newScript();
       else if (command.key === REPLY_TEMPLATE_LIST_KEY) newReplyTemplate();
@@ -811,7 +845,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
   const roster = !hasM1ReadAuthority
     ? <BlockState state="denied" title="当前账号没有客服名册权限" detail="话术与模板照常能维护。" />
     : <>
-      {scopeError && <Notice tone="warn" action={<Button size="sm" onClick={() => void readScope()}>重试核对</Button>}>客服查看范围暂时没读到，管理入口先不显示。{scopeError}</Notice>}
+      {scopeError && <Notice tone="warn" action={<Button size="sm" onClick={() => void readScope()}>重试</Button>}>客服查看范围暂时没读到，管理入口先不显示。{scopeError}</Notice>}
       {overviewFailure && <Notice tone="warn" action={<Button size="sm" loading={overviewReading} onClick={() => void readRosterOverview()}>重试</Button>}>客服名册概要加载失败，暂时不能修改接待设置。{overviewFailure}</Notice>}
       <Notice tone="neutral">暂停接新单的客服，自动分配、人工转接和主管随机分配都选不到；邀请来的新用户仍可能分给他。同时接待上限只管自动分配，「不限」就不看名下客户数。</Notice>
       <Panel flush title="客服接待名册" sub={agentPageAvailable ? `${agentTotal} 位` : undefined}
@@ -828,7 +862,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
           </tr></thead>
           <tbody>
             {!agentPageData && !rosterFailure && (rosterBusy || hasData) ? <TableLoading columns={rosterColumns} rows={agentPageSize} />
-              : rosterFailure ? <TableMessage columns={rosterColumns} role="alert" title="客服名册加载失败">客服名册读不到：{rosterFailure} <Button size="sm" loading={rosterReading || agentPageLoading} onClick={() => void readAgentPage(agentPage)}>重新加载客服</Button></TableMessage>
+              : rosterFailure ? <TableMessage columns={rosterColumns} role="alert" title="客服名册加载失败">客服名册读不到：{rosterFailure} <Button size="sm" loading={rosterReading || agentPageLoading} onClick={() => void readAgentPage(agentPage)}>重试</Button></TableMessage>
                 : !agentPageAvailable ? <TableMessage columns={rosterColumns} role="status">客服名册暂时不可用，读到后再列出。</TableMessage>
                   : agentTotal === 0 ? <TableMessage columns={rosterColumns} role="status">还没有客服。先在平台管理员里给账号分配客服角色。</TableMessage>
                     : visibleSupportAgents.map((agent) => {
@@ -1008,7 +1042,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
         : command.key === CAT_KEY("advisor") ? `${command.text} · ${body.expectedEnabled ? "已启用" : "已停用"} → ${body.enabled ? "已启用" : "已停用"}`
           : command.key.startsWith("I.session.advisor.policy.") ? `${command.beforeValue} → ${body.value}`
             : `${statusName(body.expectedStatus)} → ${statusName(body.status)} · ${command.text}`;
-    return { key: record.commandKey, name: command?.action.split(" · admin.")[0] ?? "结果未知", change, submittedAt: record.createdAt, expired: isRetryExpired(record), actions: <>
+    return { key: record.commandKey, name: command?.profile ? "客服接待设置" : command?.action.split(" · admin.")[0] ?? "结果未知", change, submittedAt: record.createdAt, expired: isRetryExpired(record), actions: <>
       <Button size="sm" disabled={writePending} onClick={() => void (command?.profile ? readRoster() : readTemplates())}>读取当前内容</Button>
       {command && !isRetryExpired(record) && <Button size="sm" variant="primary" disabled={writePending || !canRetry(command)} onClick={() => recover(record)}>按原操作重试</Button>}
     </> };
@@ -1052,15 +1086,15 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
       {pane("content", content)}
       {pane("channels", channels)}
       </> : fallback}
-      {profileAgent && (canManageSupportSeats || profileRecovery) && <AgentProfileModal agent={profileAgent} agents={supportAgents} currentAdminId={currentAdminId} pending={profileRecovery}
-        latestAgent={rosterWritable && !writePending ? checkedProfile(profileAgent.adminId) : undefined}
+      {modalProfile && (canManageSupportSeats || profileRecovery) && <AgentProfileModal agent={modalProfile} agents={supportAgents} currentAdminId={currentAdminId} pending={profileRecovery}
+        latestAgent={rosterWritable && !writePending ? checkedProfile(modalProfile.adminId) : undefined}
+        canRetryPending={profileRecovery?.m5 && canRetry(profileRecovery.m5)}
         onReview={setProfileAgent}
-        submitBlock={!rosterWritable || writePending || blocked("I.support.agentProfile.__update", profileAgent.adminId)
+        submitBlock={!profileAgent || !rosterWritable || writePending || blocked("I.support.agentProfile.__update", modalProfile.adminId)
           || !authorities?.includes("service_m1_write") ? "名册没读到，或这位客服已不在你的范围" : profileBlock(profileAgent)}
-        ctx={{ ...ctx, setParam: async (key, value, meta) => {
-        try { return profileRecovery ? await commitOriginal(profileRecovery, true) : await commitM5Write(key, value, meta, `${profileAgent.name} 客服接待设置已保存`); }
-        catch (cause) { toast(displayAdminError(cause), "warn"); return false; }
-      } }} onClose={() => { setProfileAgent(null); setProfileRecovery(undefined); }} />}
+        ctx={{ ...ctx, setParam: (key, value, meta) => profileRecovery ? commitOriginal(profileRecovery, true)
+          : commitM5Write(key, value, meta, `${modalProfile.name} 客服接待设置已保存`) }}
+        onClose={() => { setProfileAgent(null); setProfileRecovery(undefined); }} />}
       {canManageSupportSeats && assignAgent && <AdvisorAssignModal agent={assignAgent} ctx={ctx} onClose={() => setAssignAgent(null)} />}
     </>
   );
@@ -1074,7 +1108,8 @@ const tagText = (tags: unknown) => Array.isArray(tags) && tags.length ? tags.joi
 const sameTags = (a: unknown, b: unknown) => Array.isArray(a) && Array.isArray(b) && [...a].sort().join("\u0000") === [...b].sort().join("\u0000");
 
 /** 结果未知记录的一行摘要：按存下的档案和原请求写实际改了什么，上限没变就不写上限。 */
-function profileChangeText(profile: MSupportAgent, body: Record<string, unknown>): string {
+function profileChangeText(profile: M5ProfileSnapshot, body: Record<string, unknown>): string {
+  const beforeIm = profile.imTool ? `${imToolLabel(profile.imTool)} ${profile.imLink}` : "未填";
   const capAfter = body.maxConcurrentUnlimited === true ? null : body.maxConcurrent;
   const changes = [
     profile.maxConcurrent !== capAfter && `同时接待上限 ${capShown(profile.maxConcurrent)} → ${capShown(capAfter)}`,
@@ -1082,6 +1117,8 @@ function profileChangeText(profile: MSupportAgent, body: Record<string, unknown>
     profile.transferable !== body.transferable && `允许被转交 ${onOff(profile.transferable)} → ${onOff(body.transferable)}`,
     profile.busy !== body.busy && `暂停接新单 ${onOff(profile.busy)} → ${onOff(body.busy)}`,
     !sameTags(profile.tags, body.tags) && `标签 ${tagText(profile.tags)} → ${tagText(body.tags)}`,
+    Object.hasOwn(body, "imTool") && (body.imTool === null ? `清除 IM 工具和链接（提交前 ${beforeIm}）`
+      : `IM 工具和链接 ${beforeIm} → ${imToolLabel(body.imTool as MSupportImTool)} ${body.imLink}`),
   ].filter(Boolean);
   return `${profile.name} · ${changes.length ? changes.join("，") : "没有改动"}`;
 }
@@ -1100,7 +1137,7 @@ export type AgentProfileImInit = {
 };
 
 export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending, latestAgent, onReview, submitBlock, submitError, canRetryPending, imInit, onClose }: {
-  agent: MSupportAgent;
+  agent: M5ProfileSnapshot;
   agents: MSupportAgent[];
   ctx: MCtx;
   currentAdminId?: number;
@@ -1135,8 +1172,8 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
   const hasSavedIm = Boolean(savedImTool && savedImLink);
   const actorId = currentAdminId ?? useAdminAuth.getState().session?.adminId ?? 0;
   const isSelfAgent = actorId > 0 && agent.adminId === actorId;
-  // TODO(codex-wiring): 后端读出 imEditable 后按实际权限收紧只读态，目前本人与显式 false 走只读。
-  const imReadOnly = !pending && (isSelfAgent || agent.imEditable === false);
+  const imReadOnly = !pending && (isSelfAgent || !(latestAgent ?? agent).imEditable
+    || !agents.some(row => row.adminId === agent.adminId && row.imEditable));
   const originalHasIm = Boolean(originalInput && (Object.hasOwn(originalInput, "imTool") || Object.hasOwn(originalInput, "imLink")));
   const originalImClear = Boolean(originalHasIm && originalInput.imTool === null && originalInput.imLink === null);
   const [imDraftTool, setImDraftTool] = useState<MSupportImTool | null>(
@@ -1156,10 +1193,21 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
   const [imClearPending, setImClearPending] = useState<boolean>(imInit?.clearPending ?? originalImClear);
   const [imBeforeClear, setImBeforeClear] = useState<{ tool: MSupportImTool | null; link: string } | null>(null);
   const [imTouched, setImTouched] = useState<boolean>(imInit?.touched ?? false);
+  const [imConflict, setImConflict] = useState(imInit?.conflict ?? false);
+  const [imRejection, setImRejection] = useState<string>();
+  const [failure, setFailure] = useState<{ message: string; conflict: boolean }>();
   const [reason, setReason] = useState(imInit?.initialReason ?? pending?.m5?.reason ?? "");
+  const [reasonLeft, setReasonLeft] = useState(false);
+  const reasonRule = useMOperationReason(!pending, reason);
   const [saving, setSaving] = useState(false);
+  const imChanged = imClearPending ? hasSavedIm : imDraftTool !== savedImTool || imDraftLink !== (savedImLink ?? "");
   useEffect(() => {
-    if (pending || saving || !latestAgent || latestAgent.version === agent.version) return;
+    if (pending || saving || !latestAgent) return;
+    if (latestAgent.version === agent.version) {
+      // 编辑资格不跟随档案版本。保存前的快照也要使用重读后的资格，草稿和理由不动。
+      if (latestAgent.imEditable !== agent.imEditable) onReview(latestAgent);
+      return;
+    }
     // Keep only this operator's edits when the verified roster advances.
     setTags(current => rebaseRecoverySet(agent.tags, current, latestAgent.tags));
     const originalCap = String(agent.maxConcurrent ?? "");
@@ -1170,43 +1218,49 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
     setEnabled(current => current === agent.enabled ? latestAgent.enabled : current);
     setTransferable(current => current === agent.transferable ? latestAgent.transferable : current);
     setBusy(current => current === agent.busy ? latestAgent.busy : current);
+    setImConflict(latestAgent.imTool !== savedImTool || latestAgent.imLink !== savedImLink);
+    if (!imChanged || (imClearPending && latestAgent.imTool === null)) {
+      setImDraftTool(latestAgent.imTool);
+      setImDraftLink(latestAgent.imLink ?? "");
+      setImClearPending(false);
+      setImBeforeClear(null);
+      setImTouched(false);
+    }
     setReason("");
+    setReasonLeft(false);
     onReview(latestAgent);
-  }, [agent, latestAgent, maxConcurrent, onReview, pending, saving, unlimited]);
+  }, [agent, latestAgent, maxConcurrent, onReview, pending, saving, unlimited, imChanged, imClearPending, savedImTool, savedImLink]);
   const capText = maxConcurrent.trim();
   const capNumber = Number(capText);
   const capProblem = !unlimited && (capText === "" || !Number.isInteger(capNumber) || capNumber < 0 || capNumber > 40) ? "要填 0–40 的整数" : "";
   const imValidation = imReadOnly || imClearPending || pending
     ? { valid: true }
     : validateImDraft(imDraftTool, imDraftLink, hasSavedIm);
-  const imChanged = !imReadOnly && (
-    imClearPending
-      ? hasSavedIm
-      : imDraftTool !== savedImTool || imDraftLink !== (savedImLink ?? "")
-  );
-  const showImError = !imReadOnly && !imClearPending && !pending && !imValidation.valid
-    && (imTouched || imDraftLink.length > 0);
+  const showImError = !imReadOnly && !imClearPending && !pending && !imValidation.valid && imTouched;
+  const imBlocked = imChanged && imReadOnly ? displayAdminError(new Error("SUPPORT_AGENT_IM_FORBIDDEN")) : imRejection;
   const changed = (unlimited ? null : capNumber) !== agent.maxConcurrent
     || enabled !== agent.enabled || transferable !== agent.transferable || busy !== agent.busy
     || tags.length !== agent.tags.length || tags.some(tag => !agent.tags.includes(tag))
     || imChanged;
-  const reasonOk = reason.trim().length >= 8 && reason.trim().length <= 200;
+  const tagProblem = tags.length > 10 ? "标签最多 10 个" : undefined;
   const canRetry = canRetryPending ?? Boolean(useAdminAuth.getState().session?.authorities.includes("service_m1_write"));
   const canSave = !saving && (pending
     ? !isRetryExpired(pending) && canRetry
-    : !submitBlock && reasonOk && !capProblem && imValidation.valid && changed);
+    : !submitBlock && reasonRule.ok && !capProblem && !tagProblem && !imBlocked && imValidation.valid && changed);
 
   const save = async () => {
     if (!canSave) return;
     setSaving(true);
     try {
-      // TODO(codex-wiring): 接线时按差异追加 imTool / imLink（未改省略、清除传双 null），并接入明确拒绝的弹窗内错误与冲突回填。
-      const succeeded = await ctx.setParam("I.support.agentProfile.__update", JSON.stringify({
+      setFailure(undefined);
+      setImConflict(false);
+      await ctx.setParam("I.support.agentProfile.__update", JSON.stringify({
         adminId: agent.adminId,
         expectedVersion: agent.version,
         // M-56: the displayed type ("advisor") is the canonical role; the stored legacy routing flag is
         // left alone, so saving tags or capacity no longer rewrites it.
         tags,
+        ...(imChanged && !imReadOnly ? { imTool: imClearPending ? null : imDraftTool, imLink: imClearPending ? null : imDraftLink } : {}),
         ...(unlimited ? { maxConcurrentUnlimited: true } : { maxConcurrent: capNumber }),
         enabled,
         transferable,
@@ -1215,10 +1269,11 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
         action: "客服接待设置",
         reason: reason.trim(),
       });
-      if (succeeded) {
-        ctx.toast(`${agent.name} 客服接待设置已保存`);
-        onClose();
-      }
+    } catch (cause) {
+      if (cause instanceof OutcomeUnknownError) return; // 待确认记录驱动原框锁定。
+      const code = explicitMContentRejectionCode(cause);
+      if (!pending && code === "SUPPORT_AGENT_IM_LINK_INVALID") setImRejection(displayAdminError(cause));
+      else setFailure({ message: displayAdminError(cause), conflict: code === "SUPPORT_AGENT_PROFILE_VERSION_CONFLICT" });
     } finally {
       setSaving(false);
     }
@@ -1230,17 +1285,10 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
       : capNumber === 0 ? "填 0：自动分配不再选他；已有客户、邀请继承和主管指定不受影响。"
         : capNumber !== agent.maxConcurrent ? `改成 ${capNumber}：名下有效绑定客户到 ${capNumber} 位，自动分配就不再选他。` : undefined;
   const capLocked = saving || Boolean(pending);
-  const saveDisabledReason = !saving && !pending && submitBlock
-    ? submitBlock
-    : !saving && !pending && capProblem
-      ? "同时接待上限要填 0–40 的整数"
-      : !saving && !pending && !imValidation.valid
-        ? imValidation.footerReason
-        : !saving && !pending && !changed
-          ? "还没有改动"
-          : !saving && !reasonOk
-            ? "操作理由要 8–200 字"
-            : undefined;
+  const saveDisabledReason = saving || pending ? undefined : submitBlock || tagProblem || imBlocked
+    || (capProblem ? "同时接待上限要填 0–40 的整数" : imValidation.footerReason)
+    || (!changed ? "还没有改动" : reasonRule.blocked);
+  const error = submitError ?? (failure?.conflict && imConflict && !imClearPending && !imReadOnly ? undefined : failure?.message);
 
   return (
     <RdModal title="客服接待设置" icon={SlidersHorizontal} wide busy={saving} dirty={changed} onClose={onClose}
@@ -1256,7 +1304,7 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
         <Fact k="现在服务">{agent.assignedUserCount} 位客户</Fact>
       </Facts>
       {pending && <Notice tone="warn" title="结果未知">{isRetryExpired(pending) ? "原请求超过 24 小时，不能再重试；只能读取当前内容核对，现在的内容证明不了原操作成没成。" : "上次保存可能已经生效。内容已锁定为原请求，按原操作重试不会重复执行。"}</Notice>}
-      {submitError && <Notice tone="danger" variant="bordered">{submitError}</Notice>}
+      {error && <Notice tone="danger" variant="bordered">{error}</Notice>}
       <p className="rd-note">接待资格和主管资格在账号管理里改。</p>
       <DiffField label="同时接待上限" explain={CAP_EXPLAIN} before={agent.maxConcurrent === null ? "不限" : String(agent.maxConcurrent)} unit={agent.maxConcurrent === null ? undefined : "位"} hint={unlimited ? undefined : "0–40 的整数"} error={capProblem && (capText !== "" || capLeft) ? capProblem : undefined} note={capNote}>
         {(control) => <>
@@ -1273,11 +1321,11 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
       </CheckGroup>
       <div className="m5-tag-checks">
         <CheckGroup legend="标签" explain="只能从名册里已有的标签里选，最多 10 个。" help={tagOptions.length === 0 ? "名册里还没有任何标签。" : undefined}>
-          {tagOptions.map((tag) => <Check key={tag} label={tag} checked={tags.includes(tag)} disabled={saving || Boolean(pending)} onChange={() => setTags((rows) => toggleList(rows, tag))} />)}
+          {tagOptions.map((tag) => <Check key={tag} label={tag} checked={tags.includes(tag)} disabled={saving || Boolean(pending) || (tags.length >= 10 && !tags.includes(tag))} onChange={() => setTags((rows) => toggleList(rows, tag))} />)}
         </CheckGroup>
       </div>
       </div>
-      <AgentProfileImSection
+      {(!pending || originalHasIm) && <AgentProfileImSection
         savedTool={savedImTool}
         savedLink={savedImLink}
         draftTool={imDraftTool}
@@ -1287,25 +1335,29 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
         isSelf={isSelfAgent}
         locked={Boolean(pending)}
         disabled={saving}
-        conflict={imInit?.conflict}
-        fieldError={showImError ? imValidation.fieldError : undefined}
+        conflict={imConflict}
+        fieldError={imRejection ?? (showImError ? imValidation.fieldError : undefined)}
         groupError={showImError ? imValidation.groupError : undefined}
         onToolChange={(tool) => {
+          setImRejection(undefined);
           setImDraftTool(tool);
           setImClearPending(false);
         }}
         onLinkChange={(link) => {
+          setImRejection(undefined);
           setImDraftLink(link);
           setImClearPending(false);
         }}
         onLinkBlur={() => setImTouched(true)}
         onResetDraft={() => {
+          setImRejection(undefined);
           setImDraftTool(null);
           setImDraftLink("");
           setImClearPending(false);
           setImTouched(false);
         }}
         onClear={() => {
+          setImRejection(undefined);
           setImBeforeClear({ tool: imDraftTool, link: imDraftLink });
           setImClearPending(true);
           setImTouched(false);
@@ -1320,9 +1372,9 @@ export function AgentProfileModal({ agent, agents, ctx, currentAdminId, pending,
           }
           setImClearPending(false);
         }}
-      />
-      <Field label="操作理由" required hint="8–200 字">
-        {(control) => <Textarea {...control} rows={3} maxLength={200} value={reason} disabled={saving || Boolean(pending)} count={`${reason.trim().length}/200`} onChange={(e) => setReason(e.target.value)} placeholder="例如：主管调整分工，这位客服本周只接高价值客户" />}
+      />}
+      <Field label="操作理由" required hint={pending ? undefined : reasonRule.hint} error={!pending && reasonLeft ? reasonRule.fieldError : undefined}>
+        {(control) => <Textarea {...control} rows={3} value={reason} disabled={saving || Boolean(pending)} count={reasonRule.count} onBlur={() => setReasonLeft(true)} onChange={(e) => setReason(e.target.value)} placeholder="例如：主管调整分工，这位客服本周只接高价值客户" />}
       </Field>
     </RdModal>
   );
