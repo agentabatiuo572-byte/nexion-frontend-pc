@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { createStableMutationExecutor, StableMutationFailure, stableMutationFingerprint, stableMutationHttpFailure } from "@/lib/admin/stable-mutation";
@@ -145,6 +146,7 @@ export interface G3ObjectReadState {
   pendingApproval: boolean;
   pendingOperationId: string | null;
   pendingOperator: string | null;
+  pendingOperatorIdentity?: AdminIdentity | null;
   pendingCreatedAt: string | null;
 }
 
@@ -407,7 +409,7 @@ function normalizeG3WriteStates(data: BackendOverview): Pick<G3Overview, "object
         || [row.pendingOperationId, row.pendingOperator, row.pendingCreatedAt].some(cell => cell !== null && typeof cell !== "string")
         || row.pendingApproval && (!row.locked || !row.pendingOperationId)) return invalid();
       seen.add(key);
-      return row as unknown as G3ObjectReadState;
+      return { ...row as unknown as G3ObjectReadState, pendingOperatorIdentity: parseAdminIdentity(row.pendingOperatorIdentity) };
     });
     // New overviews omit the three retired targets; old saved replies still include them.
     if (["nex_market_curve:weekly", "nex_market_control:schedule", "nex_market_control:pin", "nex_market_control:loop",
