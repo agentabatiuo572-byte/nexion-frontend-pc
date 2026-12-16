@@ -6,10 +6,19 @@
  * 不盖顶栏的搜索、覆盖率、时钟、面包屑，也不盖页面标签（S-08、DT-11）。
  * 抽屉开着时在抽屉左边那块居中（rd.css），不盖抽屉头。
  */
+import { useEffect, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CheckCircle2, Info, AlertTriangle, XCircle, X } from "lucide-react";
-import type { ToastKind } from "@/lib/store/ui";
+import type { Toast, ToastKind } from "@/lib/store/ui";
 import { useUI } from "@/lib/store/ui";
+
+const EMPTY_TOASTS: Toast[] = [];
+/** 兜底防线：正常由 AnimatePresence.onExitComplete 在 0.22s 退场结束后解除阻塞。 */
+const EXIT_FALLBACK_MS = 350;
+
+function sameToasts(a: Toast[], b: Toast[]) {
+  return a.length === b.length && a.every((item, index) => item === b[index]);
+}
 
 const KIND: Record<ToastKind, { varName: string; Icon: typeof Info }> = {
   success: { varName: "--rd-ok", Icon: CheckCircle2 },
@@ -24,13 +33,50 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
   const pause = useUI((s) => s.pauseToast);
   const resume = useUI((s) => s.resumeToast);
   const activeDialog = useUI((s) => s.dialogs.at(-1));
-  if (dialogId !== activeDialog) return null;
-  const visibleToasts = dialogId ? toasts.filter((toast) => toast.durationMs !== 0) : toasts;
-  if (!visibleToasts.length) return null;
+  const active = dialogId === activeDialog;
+  const visibleToasts = active
+    ? (dialogId ? toasts.filter((toast) => toast.durationMs !== 0) : toasts)
+    : EMPTY_TOASTS;
+
+  const [displayed, setDisplayed] = useState<Toast[]>(visibleToasts);
+  const [exiting, setExiting] = useState(false);
+
+  // 退场动画期间暂缓渲染新到达的提示，等旧提示退场完（onExitComplete）再入场，避免新旧提示同屏重叠；
+  // 出现、停留、退场时长保持不变。
+  let nextDisplayed = displayed;
+  let nextExiting = exiting;
+  if (!active) {
+    nextDisplayed = EMPTY_TOASTS;
+    nextExiting = false;
+  } else {
+    const visibleIds = new Set(visibleToasts.map((t) => t.id));
+    const hasRemoved = displayed.some((t) => !visibleIds.has(t.id));
+    if (hasRemoved || exiting) {
+      const displayedIds = new Set(displayed.map((t) => t.id));
+      nextDisplayed = visibleToasts.filter((t) => displayedIds.has(t.id));
+      nextExiting = true;
+    } else {
+      nextDisplayed = visibleToasts;
+      nextExiting = false;
+    }
+  }
+  if (!sameToasts(displayed, nextDisplayed)) setDisplayed(nextDisplayed);
+  if (exiting !== nextExiting) setExiting(nextExiting);
+
+  useEffect(() => {
+    if (!exiting) return;
+    const timer = setTimeout(() => setExiting(false), EXIT_FALLBACK_MS);
+    return () => clearTimeout(timer);
+  }, [exiting, displayed]);
+
+  if (!active) return null;
+  const hasVisual = displayed.length > 0 || exiting;
 
   return (
     <div
-      className={dialogId ? "rd-dialog-feedback flex flex-col gap-2" : "rd-toast-host pointer-events-none fixed left-1/2 flex -translate-x-1/2 flex-col items-center gap-2"}
+      className={dialogId
+        ? (hasVisual ? "rd-dialog-feedback flex flex-col gap-2" : undefined)
+        : "rd-toast-host pointer-events-none fixed left-1/2 flex -translate-x-1/2 flex-col items-center gap-2"}
       style={dialogId ? undefined : {
         zIndex: "var(--admin-z-toast)",
         top: "calc(var(--admin-topbar-h) + var(--rd-toast-tabbar, 0px) + 12px)",
@@ -38,8 +84,8 @@ export function ToastHost({ dialogId }: { dialogId?: string }) {
         maxWidth: "var(--rd-toast-room, calc(100vw - 40px))",
       }}
     >
-      <AnimatePresence initial={false}>
-        {visibleToasts.map((t) => {
+      <AnimatePresence initial={false} onExitComplete={() => setExiting(false)}>
+        {displayed.map((t) => {
           const { varName, Icon } = KIND[t.kind];
           const c = `var(${varName})`;
           return (
