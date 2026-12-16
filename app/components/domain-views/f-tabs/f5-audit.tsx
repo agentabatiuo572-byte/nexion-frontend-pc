@@ -600,7 +600,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
       effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
       completionCopy: original ? "不改奖励和余额，按原操作取回已生成的文件，不会再生成一份。" : "不改奖励和余额，提交后直接生成文件。",
-      statedBrief: { impact: choice || originalFull ? "按已应用且读取成功的筛选条件导出全部匹配的记录" : "按已应用且读取成功的筛选条件导出全部匹配的记录，敏感信息已隐藏", check: "核对筛选条件，理由写清导出用途。" },
+      statedBrief: { impact: original ? "按原操作取回当时生成的文件" : choice || originalFull ? "按已应用且读取成功的筛选条件导出全部匹配的记录" : "按已应用且读取成功的筛选条件导出全部匹配的记录，敏感信息已隐藏", check: "核对筛选条件，理由写清导出用途。" },
       detail: original ? "按原操作取回当时生成的文件，筛选条件和内容都按当时的。" : "导出符合筛选的全部奖励记录。",
       reasonPlaceholder: "例如：月度对账，工单号",
       facts: <Facts>
