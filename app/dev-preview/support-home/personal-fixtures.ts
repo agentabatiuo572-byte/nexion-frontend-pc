@@ -1,20 +1,38 @@
-import type {
-  SupportBindingsDay,
-  SupportConclusionBannerProps,
-  SupportCustomerCombo,
-  SupportCustomerComboOption,
-  SupportCustomerListPreviewProps,
-  SupportCustomerNetworkProps,
-  SupportCustomerPreviewRow,
-  SupportOpportunitiesProps,
-  SupportOpportunityGrowthRow,
-  SupportOpportunityPendingOrderRow,
-  SupportOpportunityTabItem,
-  SupportOpportunityTabKey,
-  SupportOpportunityTeamRow,
-  SupportQuickViewData,
-  SupportWaitLaneProps,
+import {
+  formatWaitMinutes,
+  type SupportActionSpec,
+  type SupportBindingsDay,
+  type SupportConclusionBannerProps,
+  type SupportCustomerCombo,
+  type SupportCustomerComboOption,
+  type SupportCustomerListPreviewProps,
+  type SupportCustomerNetworkProps,
+  type SupportCustomerPreviewRow,
+  type SupportOpportunitiesProps,
+  type SupportOpportunityGrowthRow,
+  type SupportOpportunityPendingOrderRow,
+  type SupportOpportunityTabItem,
+  type SupportOpportunityTabKey,
+  type SupportOpportunityTeamRow,
+  type SupportQuickViewData,
+  type SupportTodoReason,
+  type SupportWaitLaneProps,
 } from "@/app/_console/command-center/support";
+import type {
+  PersonalInviteCodeData,
+  PersonalMaintenanceCardProps,
+  PersonalMaintenanceDayPoint,
+  PersonalPerformanceCardProps,
+  PersonalPerformancePeriod,
+  PersonalProfileCardProps,
+  PersonalRankCardProps,
+  PersonalRecentSessionItem,
+  PersonalRecentSessionsCardProps,
+  PersonalRecoveryPanelProps,
+  PersonalTodoFilterKey,
+  PersonalTodoPanelProps,
+  PersonalTodoRow,
+} from "@/app/_console/command-center/support/personal";
 
 /**
  * 专属客服版显式状态名集合（30 个原型状态 + activity-verifying + todo-reconnecting = 32 态）。
@@ -58,21 +76,38 @@ export const PERSONAL_STATE_NAMES = [
 export type PersonalStateName = (typeof PERSONAL_STATE_NAMES)[number];
 export const PERSONAL_STATE_SET: ReadonlySet<string> = new Set(PERSONAL_STATE_NAMES);
 
-/** 留给 ui-personal 补齐独有块数据的空位结构。 */
+/** 专属客服版独有块样本结构（全部 32 态由 ui-personal 填充）。 */
 export interface PersonalExclusiveFixtureSlots {
-  /** 本月名次（ui-personal 填充） */
-  rank: unknown | null;
-  /** 我的业绩（ui-personal 填充） */
-  performance: unknown | null;
-  /** 结果未知面板（ui-personal 填充） */
-  recovery: unknown | null;
-  /** 待处理名单行与四筛（ui-personal 填充） */
-  todo: unknown | null;
-  /** 常开卡片：维护进展 / 最近会话 / 我的名片（ui-personal 填充） */
+  /** 本月名次（PRD §3.4） */
+  rank: PersonalRankCardProps;
+  /** 我的业绩（PRD §3.5） */
+  performance: PersonalPerformanceCardProps;
+  /** 四个时段预览切换样本 */
+  performanceByPeriod: Record<
+    PersonalPerformancePeriod,
+    Pick<
+      PersonalPerformanceCardProps,
+      | "netContributionUsdt"
+      | "depositUsdt"
+      | "depositCustomerCount"
+      | "withdrawUsdt"
+      | "withdrawCustomerCount"
+      | "firstPaymentCount"
+      | "firstPaymentBreakdown"
+      | "newBoundCount"
+    >
+  >;
+  /** 页头下结果未知面板（PRD §3.1 第 3 项） */
+  recovery: PersonalRecoveryPanelProps | null;
+  /** 待处理（PRD §3.3） */
+  todo: PersonalTodoPanelProps;
+  /** 四个待处理筛选切页样本 */
+  todoRowsByFilter: Record<PersonalTodoFilterKey, readonly PersonalTodoRow[]>;
+  /** 常开卡片：维护进展 / 最近会话（无 M3 读权时为 null）/ 我的名片（PRD §3.8） */
   cards: {
-    maintenance: unknown | null;
-    recentSessions: unknown | null;
-    profileCard: unknown | null;
+    maintenance: PersonalMaintenanceCardProps;
+    recentSessions: PersonalRecentSessionsCardProps | null;
+    profileCard: PersonalProfileCardProps;
   };
 }
 
@@ -571,6 +606,184 @@ function makeQuickViewData(partial: boolean, hasTeam: boolean): SupportQuickView
   };
 }
 
+const MAINT_DAILY_PEAK: readonly PersonalMaintenanceDayPoint[] = [
+  { day: "2026-12-10", label: "12-10", executionCount: 6, successfulCycleCount: 4 },
+  { day: "2026-12-11", label: "12-11", executionCount: 9, successfulCycleCount: 6 },
+  { day: "2026-12-12", label: "12-12", executionCount: 4, successfulCycleCount: 3 },
+  { day: "2026-12-13", label: "12-13", executionCount: 7, successfulCycleCount: 5 },
+  { day: "2026-12-14", label: "12-14", executionCount: 8, successfulCycleCount: 5 },
+  { day: "2026-12-15", label: "12-15", executionCount: 7, successfulCycleCount: 5 },
+  { day: "2026-12-16", label: "12-16", executionCount: 5, successfulCycleCount: 3 },
+];
+
+const MAINT_DAILY_ZERO: readonly PersonalMaintenanceDayPoint[] = MAINT_DAILY_PEAK.map((d) => ({
+  ...d,
+  executionCount: 0,
+  successfulCycleCount: 0,
+}));
+
+function makeRecentSessions(canOpen: boolean): PersonalRecentSessionItem[] {
+  const linkOf = (no: string) => (canOpen ? `#session-${no}` : undefined);
+  return [
+    {
+      conversationNo: "C20261216001",
+      customerName: "王浩然",
+      avatarTone: 0,
+      lastMessagePreview: "请问邀请码在哪里看？",
+      lastMessageKind: "TEXT",
+      lastTime: "12-16 14:19",
+      unreadCount: 1,
+      href: linkOf("C20261216001"),
+    },
+    {
+      conversationNo: "C20261216002",
+      customerName: "李思琪",
+      avatarTone: 4,
+      lastMessagePreview: "[图片]",
+      lastMessageKind: "IMAGE",
+      lastTime: "12-16 14:18",
+      unreadCount: 2,
+      href: linkOf("C20261216002"),
+    },
+    {
+      conversationNo: "C20261216003",
+      customerName: "Nguyen Van Hai",
+      avatarTone: 3,
+      lastMessagePreview: "Thanks, I will try again tonight",
+      lastMessageKind: "TEXT",
+      lastTime: "12-16 14:16",
+      unreadCount: 1,
+      href: linkOf("C20261216003"),
+    },
+    {
+      conversationNo: "C20261216004",
+      customerName: "黄志强",
+      avatarTone: 2,
+      lastMessagePreview: "提现申请提交了，大概多久能处理完",
+      lastMessageKind: "TEXT",
+      lastTime: "12-16 14:11",
+      unreadCount: 3,
+      href: linkOf("C20261216004"),
+    },
+    {
+      conversationNo: "C20261216005",
+      customerName: "Tran Minh Anh",
+      avatarTone: 1,
+      lastMessagePreview: "机器的收益今天怎么没有显示",
+      lastMessageKind: "TEXT",
+      lastTime: "12-16 14:01",
+      unreadCount: 2,
+      href: linkOf("C20261216005"),
+    },
+  ];
+}
+
+interface RawTodoSeed {
+  id: string;
+  name: string;
+  code: string;
+  tone: number;
+  reasons: readonly SupportTodoReason[];
+  waitMinutes?: number;
+  waitText?: string;
+  preview?: string;
+}
+
+const PEAK_TODO_SEEDS: readonly RawTodoSeed[] = [
+  {
+    id: "1048273",
+    name: "陈嘉怡",
+    code: "U01048273",
+    tone: 0,
+    reasons: ["reply"],
+    waitMinutes: 27,
+    preview: "你好，设备昨晚开始一直显示离线，重启了也不行，能帮我看看吗？",
+  },
+  { id: "1051906", name: "Tran Minh Anh", code: "U01051906", tone: 1, reasons: ["reply"], waitMinutes: 19 },
+  { id: "1039552", name: "黄志强", code: "U01039552", tone: 2, reasons: ["reply", "due"], waitMinutes: 9 },
+  { id: "1062417", name: "Nguyen Van Hai", code: "U01062417", tone: 3, reasons: ["reply"], waitMinutes: 4 },
+  { id: "1057730", name: "李思琪", code: "U01057730", tone: 4, reasons: ["reply"], waitMinutes: 2 },
+  { id: "1066081", name: "王浩然", code: "U01066081", tone: 0, reasons: ["reply"], waitMinutes: 1 },
+  { id: "1068890", name: "Pham Thu Ha", code: "U01068890", tone: 1, reasons: ["first"], waitText: "3 小时" },
+  { id: "1069021", name: "Bui Duc Long", code: "U01069021", tone: 3, reasons: ["first"], waitText: "5 小时" },
+  { id: "1044318", name: "孙雨桐", code: "U01044318", tone: 2, reasons: ["due"], waitText: "到期 1 天" },
+  { id: "1055092", name: "杨子涵", code: "U01055092", tone: 4, reasons: ["due"], waitText: "到期 2 天" },
+];
+
+const CALM_TODO_SEEDS: readonly RawTodoSeed[] = [
+  {
+    id: "1039552",
+    name: "黄志强",
+    code: "U01039552",
+    tone: 2,
+    reasons: ["reply"],
+    waitMinutes: 9,
+    preview: "提现申请提交了，大概多久能处理完",
+  },
+  { id: "1057730", name: "李思琪", code: "U01057730", tone: 4, reasons: ["reply"], waitMinutes: 3 },
+  { id: "1066081", name: "王浩然", code: "U01066081", tone: 0, reasons: ["reply"], waitMinutes: 1 },
+  { id: "1068890", name: "Pham Thu Ha", code: "U01068890", tone: 1, reasons: ["first"], waitText: "3 小时" },
+  { id: "1069021", name: "Bui Duc Long", code: "U01069021", tone: 3, reasons: ["first"], waitText: "5 小时" },
+  { id: "1044318", name: "孙雨桐", code: "U01044318", tone: 2, reasons: ["due"], waitText: "到期 1 天" },
+];
+
+const MANY_WAITING_SEEDS: readonly RawTodoSeed[] = [
+  {
+    id: "1060417",
+    name: "Nguyen Thi Hoa",
+    code: "U01060417",
+    tone: 3,
+    reasons: ["reply"],
+    waitMinutes: 180,
+    preview: "[图片]",
+  },
+  { id: "1039552", name: "黄志强", code: "U01039552", tone: 2, reasons: ["reply"], waitMinutes: 95 },
+  { id: "1051906", name: "Tran Minh Anh", code: "U01051906", tone: 1, reasons: ["reply"], waitMinutes: 62 },
+  { id: "1048273", name: "陈嘉怡", code: "U01048273", tone: 0, reasons: ["reply"], waitMinutes: 48 },
+  { id: "1066752", name: "Le Van Tam", code: "U01066752", tone: 4, reasons: ["reply"], waitMinutes: 41 },
+  { id: "1057730", name: "李思琪", code: "U01057730", tone: 4, reasons: ["reply"], waitMinutes: 33 },
+  { id: "1068890", name: "Pham Thu Ha", code: "U01068890", tone: 1, reasons: ["first"], waitText: "3 小时" },
+  { id: "1044318", name: "孙雨桐", code: "U01044318", tone: 2, reasons: ["due"], waitText: "到期 1 天" },
+];
+
+function buildTodoRows(
+  seeds: readonly RawTodoSeed[],
+  opts: { hasM3Read: boolean; hasM3Write: boolean; noPolicy: boolean },
+): PersonalTodoRow[] {
+  return seeds.map((seed, idx) => {
+    const primaryReason = seed.reasons[0] ?? "first";
+    const isReply = primaryReason === "reply";
+    let waitUrgency: "severe" | "warn" | "normal" = "normal";
+    if (isReply && opts.hasM3Read && !opts.noPolicy && seed.waitMinutes !== undefined) {
+      if (seed.waitMinutes >= 15) waitUrgency = "severe";
+      else if (seed.waitMinutes >= 5) waitUrgency = "warn";
+    }
+    let primaryAction: SupportActionSpec | undefined;
+    if (opts.hasM3Write) {
+      const label = primaryReason === "reply" ? "回复" : primaryReason === "due" ? "联系维护" : "发起会话";
+      primaryAction = {
+        label,
+        href: `#todo-session-${seed.code}`,
+        variant: idx === 0 ? "primary" : "secondary",
+      };
+    } else if (opts.hasM3Read) {
+      primaryAction = {
+        label: "查看会话",
+        href: `#todo-session-${seed.code}`,
+        variant: "secondary",
+      };
+    }
+    return {
+      customer: { customerId: seed.id, name: seed.name, code: seed.code, avatarTone: seed.tone },
+      reasons: seed.reasons,
+      waitText: seed.waitMinutes !== undefined ? formatWaitMinutes(seed.waitMinutes) : (seed.waitText ?? "—"),
+      waitUrgency,
+      latestMessagePreview: opts.hasM3Read ? (seed.preview ?? null) : null,
+      primaryAction,
+    };
+  });
+}
+
 export function buildPersonalFixture(stateName: PersonalStateName): PersonalPreviewFixture {
   const isLoading = stateName === "loading";
   const isPre = stateName === "pre-backend";
@@ -758,6 +971,355 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     }
   }
 
+  // 6. Personal Exclusive Blocks (all 32 states)
+  const isRankNone = stateName === "rank-none";
+  const isRankFirst = stateName === "rank-first";
+  const isRankDelay = stateName === "rank-delay";
+  const isUpgrading = stateName === "perf-upgrading";
+  const isPerfNeg = stateName === "perf-negative";
+  const isResultUnknown = stateName === "result-unknown";
+
+  const rankAsOf = isRankDelay ? "13:40" : "14:10";
+  const publishStatus = isRankDelay ? ("stale" as const) : ("fresh" as const);
+
+  const rank: PersonalRankCardProps = {
+    status: isLoading
+      ? "loading"
+      : isUpgrading
+        ? "upgrading"
+        : isRankNone
+          ? "unranked"
+          : "ready",
+    asOf: rankAsOf,
+    publishedAt: rankAsOf,
+    publishStatus,
+    rank: isNewbie ? 26 : isRankFirst ? 1 : 4,
+    isTied: isNewbie,
+    totalCandidates: 27,
+    movement: isNewbie
+      ? null
+      : isRankFirst
+        ? { direction: "up", places: 1 }
+        : { direction: "up", places: 2 },
+    gapToHigherUsdt: isRankFirst ? null : isNewbie ? "320.00" : "1280.50",
+    firstPaymentBoardRank: isNewbie ? "并列第 20" : isRankFirst ? "第 2" : "第 6",
+    customersBoardRank: isNewbie ? "第 27" : isRankFirst ? "第 1" : "第 3",
+    leaderboardLink: { label: "查看业绩榜", href: "#leaderboard" },
+  };
+
+  const makeBreakdown = (depositCount: number, purchaseCount: number) =>
+    isPre
+      ? ({ status: "unavailable", label: "充值 / 购机分项" } as const)
+      : ({ status: "ready", depositCount, purchaseCount } as const);
+
+  const performanceByPeriod: PersonalExclusiveFixtureSlots["performanceByPeriod"] = isNewbie
+    ? {
+        today: {
+          netContributionUsdt: "0.00",
+          depositUsdt: "0.00",
+          depositCustomerCount: 0,
+          withdrawUsdt: "0.00",
+          withdrawCustomerCount: 0,
+          firstPaymentCount: 0,
+          firstPaymentBreakdown: isPre ? { status: "unavailable", label: "充值 / 购机分项" } : null,
+          newBoundCount: 0,
+        },
+        week: {
+          netContributionUsdt: "0.00",
+          depositUsdt: "0.00",
+          depositCustomerCount: 0,
+          withdrawUsdt: "0.00",
+          withdrawCustomerCount: 0,
+          firstPaymentCount: 0,
+          firstPaymentBreakdown: isPre ? { status: "unavailable", label: "充值 / 购机分项" } : null,
+          newBoundCount: 0,
+        },
+        thisMonth: {
+          netContributionUsdt: "0.00",
+          depositUsdt: "0.00",
+          depositCustomerCount: 0,
+          withdrawUsdt: "0.00",
+          withdrawCustomerCount: 0,
+          firstPaymentCount: 0,
+          firstPaymentBreakdown: isPre ? { status: "unavailable", label: "充值 / 购机分项" } : null,
+          newBoundCount: 0,
+        },
+        lastMonth: {
+          netContributionUsdt: "0.00",
+          depositUsdt: "0.00",
+          depositCustomerCount: 0,
+          withdrawUsdt: "0.00",
+          withdrawCustomerCount: 0,
+          firstPaymentCount: 0,
+          firstPaymentBreakdown: isPre ? { status: "unavailable", label: "充值 / 购机分项" } : null,
+          newBoundCount: 0,
+        },
+      }
+    : {
+        today: {
+          netContributionUsdt: "1620.00",
+          depositUsdt: "2820.00",
+          depositCustomerCount: 5,
+          withdrawUsdt: "1200.00",
+          withdrawCustomerCount: 2,
+          firstPaymentCount: 1,
+          firstPaymentBreakdown: makeBreakdown(1, 0),
+          newBoundCount: 2,
+        },
+        week: isPerfNeg
+          ? {
+              netContributionUsdt: "-2310.40",
+              depositUsdt: "4120.00",
+              depositCustomerCount: 6,
+              withdrawUsdt: "6430.40",
+              withdrawCustomerCount: 5,
+              firstPaymentCount: 2,
+              firstPaymentBreakdown: makeBreakdown(1, 1),
+              newBoundCount: 6,
+            }
+          : {
+              netContributionUsdt: "6480.25",
+              depositUsdt: "11240.00",
+              depositCustomerCount: 16,
+              withdrawUsdt: "4759.75",
+              withdrawCustomerCount: 7,
+              firstPaymentCount: 4,
+              firstPaymentBreakdown: makeBreakdown(2, 2),
+              newBoundCount: 8,
+            },
+        thisMonth: {
+          netContributionUsdt: "18420.75",
+          depositUsdt: "31900.00",
+          depositCustomerCount: 38,
+          withdrawUsdt: "13479.25",
+          withdrawCustomerCount: 17,
+          firstPaymentCount: 12,
+          firstPaymentBreakdown: makeBreakdown(7, 5),
+          newBoundCount: 21,
+        },
+        lastMonth: {
+          netContributionUsdt: "24910.50",
+          depositUsdt: "41800.00",
+          depositCustomerCount: 44,
+          withdrawUsdt: "16889.50",
+          withdrawCustomerCount: 21,
+          firstPaymentCount: 15,
+          firstPaymentBreakdown: makeBreakdown(9, 6),
+          newBoundCount: 29,
+        },
+      };
+
+  const initialPeriod: PersonalPerformancePeriod = isPerfNeg ? "week" : "thisMonth";
+  const activePerf = performanceByPeriod[initialPeriod];
+
+  const performance: PersonalPerformanceCardProps = {
+    status: isLoading
+      ? "loading"
+      : isUpgrading
+        ? "upgrading"
+        : isRankNone
+          ? "unranked"
+          : "ready",
+    period: initialPeriod,
+    asOf: rankAsOf,
+    publishStatus,
+    ...activePerf,
+    leaderboardLink: { label: "查看业绩榜", href: "#leaderboard" },
+    myDataLink: !isDualSelf && hasM1 ? { label: "在我的数据看按月明细", href: "#my-data" } : undefined,
+  };
+
+  const recovery: PersonalRecoveryPanelProps | null = isResultUnknown
+    ? {
+        status: "ready",
+        items: [
+          {
+            id: "rec-maint-1",
+            title: "不再维护 · U01039552",
+            submittedAt: "14:02",
+            detail: "维护调整 · 原客户和理由已保留",
+            commandKey: "m1-maint-20261216-140218-a9c3e1",
+            actionKind: "link",
+            action: { label: "去「我的客户」核对", href: "#my-customers-maint" },
+          },
+          {
+            id: "rec-invite-1",
+            title: "重置邀请码",
+            submittedAt: "13:47",
+            detail: "邀请码 · 旧码可能已经失效",
+            commandKey: "m1-invite-reset-20261216-134705-7b2d",
+            actionKind: "query",
+            action: { label: "查询原操作", onClick: () => {} },
+          },
+          {
+            id: "rec-avatar-1",
+            title: "更换本人头像",
+            submittedAt: "13:30",
+            detail: "头像 · 上传的草稿已保留",
+            commandKey: "self-avatar-20261216-133012-4f8a",
+            actionKind: "query",
+            action: { label: "查询原操作", onClick: () => {} },
+          },
+          {
+            id: "rec-bulk-1",
+            title: "圈选群发 · 12 位客户",
+            submittedAt: "11:20",
+            detail: "群发 · 发送对象和内容已保留",
+            commandKey: "m1-bulk-20261216-112044-e301",
+            actionKind: "link",
+            action: { label: "去「我的客户」核对", href: "#my-customers-bulk" },
+          },
+        ],
+      }
+    : null;
+
+  const isTodoFailed = stateName === "todo-failed" || stateName === "todo-failed-overdue";
+  const isZeroTodo = stateName === "zero-todo";
+  const isFilterEmpty = stateName === "filter-empty";
+  const isNoCycle = stateName === "no-cycle";
+  const isTimeoutUnknown = stateName === "timeout-unknown";
+  const isStaleTodo = stateName === "stale-todo";
+  const isReconnecting = stateName === "todo-reconnecting";
+  const isManyWaiting = stateName === "many-waiting";
+
+  const todoSeeds =
+    stateName === "calm"
+      ? CALM_TODO_SEEDS
+      : isManyWaiting
+        ? MANY_WAITING_SEEDS
+        : isZeroTodo || isNewbie
+          ? []
+          : PEAK_TODO_SEEDS;
+
+  const todoOpts = { hasM3Read, hasM3Write, noPolicy: isTimeoutUnknown };
+  const allTodoRows = buildTodoRows(todoSeeds, todoOpts);
+  const todoRowsByFilter: Record<PersonalTodoFilterKey, readonly PersonalTodoRow[]> = {
+    all: allTodoRows,
+    reply: buildTodoRows(
+      todoSeeds.filter((s) => s.reasons.includes("reply")),
+      todoOpts,
+    ),
+    first: isFilterEmpty
+      ? []
+      : buildTodoRows(
+          todoSeeds.filter((s) => s.reasons.includes("first")),
+          todoOpts,
+        ),
+    due: isNoCycle
+      ? []
+      : buildTodoRows(
+          todoSeeds.filter((s) => s.reasons.includes("due")),
+          todoOpts,
+        ),
+  };
+
+  const initialTodoFilter: PersonalTodoFilterKey = isFilterEmpty
+    ? "first"
+    : isNoCycle
+      ? "due"
+      : "all";
+
+  const todoCounts =
+    stateName === "calm"
+      ? { all: 14, reply: 3, first: 6, due: 8 }
+      : isManyWaiting
+        ? { all: 55, reply: 40, first: 9, due: 11 }
+        : isZeroTodo || isNewbie
+          ? { all: 0, reply: 0, first: 0, due: 0 }
+          : isFilterEmpty
+            ? { all: 17, reply: 6, first: 0, due: 11 }
+            : isNoCycle
+              ? { all: 15, reply: 6, first: 9, due: null }
+              : { all: 23, reply: 6, first: 9, due: 11 };
+
+  const sharedInviteCode: PersonalInviteCodeData = isResultUnknown
+    ? {
+        status: "pending",
+        pendingMessage:
+          "上次重置邀请码结果未知（提交时间：13:47，北京时间）；查到结果前不能复制，也不显示链接和二维码。",
+        onReconcile: () => {},
+      }
+    : {
+        status: "ready",
+        code: "8K2QLX",
+        shareUrl: "https://uvel.app/r/8K2QLX",
+        onCopyCode: () => {},
+        onCopyLink: () => {},
+        onDownloadQr: () => {},
+        onReset: () => {},
+      };
+
+  const todo: PersonalTodoPanelProps = {
+    status: isLoading ? "loading" : isTodoFailed ? "error" : "ready",
+    readAt: isLoading || isTodoFailed ? null : isStaleTodo ? "14:12" : "14:20",
+    mode: isNewbie
+      ? "newAdvisor"
+      : isZeroTodo
+        ? "allClear"
+        : isFilterEmpty
+          ? "filterEmpty"
+          : isNoCycle
+            ? "noCycle"
+            : "list",
+    counts: isTodoFailed ? undefined : todoCounts,
+    activeFilter: initialTodoFilter,
+    waitLane,
+    alertSettings: hasM3Read ? { soundEnabled: true, desktopEnabled: true } : null,
+    timeoutPolicyError: isTimeoutUnknown
+      ? { message: "超时策略加载失败，等待时长照写、不按超时上色" }
+      : null,
+    staleNotice: isStaleTodo ? { readAt: "14:12" } : null,
+    reconnectNotice: isReconnecting ? { exhausted: false } : null,
+    rows: todoRowsByFilter[initialTodoFilter],
+    wideWait: isManyWaiting,
+    dormantAction:
+      isZeroTodo && hasM1 ? { label: "去联系沉睡客户", href: "#dormant-customers" } : undefined,
+    inviteCode: sharedInviteCode,
+    viewAllLink: hasM1 ? { label: "查看全部待办", href: "#my-customers-todo" } : undefined,
+  };
+
+  const maintenance: PersonalMaintenanceCardProps = {
+    status: isLoading ? "loading" : "ready",
+    periodText: "12-01 至 12-16（北京时间）· 执行后要出现新的账户活动才算成功",
+    summary: isNewbie
+      ? { executionCount: 0, successfulCycleCount: 0, successfulCustomerCount: 0, stoppedCustomerCount: 0 }
+      : { executionCount: 46, successfulCycleCount: 31, successfulCustomerCount: 27, stoppedCustomerCount: 5 },
+    daily: isNewbie ? MAINT_DAILY_ZERO : MAINT_DAILY_PEAK,
+  };
+
+  const recentSessions: PersonalRecentSessionsCardProps | null = hasM3Read
+    ? {
+        status: isLoading ? "loading" : isNewbie ? "empty" : "ready",
+        readAt: isLoading ? null : "14:20",
+        viewAllLink: { label: "查看会话", href: "#sessions" },
+        items: isNewbie ? [] : makeRecentSessions(hasM3Read),
+        emptyText: isNewbie
+          ? "暂无最近会话，有绑定客户后可从这里快速回到会话"
+          : "暂无最近会话，可从「我的客户」发起会话",
+      }
+    : null;
+
+  const profileCard: PersonalProfileCardProps = {
+    status: isLoading ? "loading" : "ready",
+    agent: { name: "林小雨", alias: "Rain", account: "lin.xy" },
+    avatarTone: 0,
+    roleLabel: isDualSelf ? "客服主管 · 兼专属客服" : "专属客服",
+    avatarAction: { label: "更换本人头像", onClick: () => {} },
+    avatarRecovery: isResultUnknown
+      ? {
+          tone: "warn",
+          message: "上次更换本人头像（13:30 提交）结果未知，请先查询保存结果",
+          action: { label: "查询保存结果", onClick: () => {} },
+        }
+      : null,
+    im: {
+      status: "ready",
+      toolLabel: "Telegram",
+      link: "https://t.me/linxiaoyu_uvel",
+      onCopyLink: () => {},
+    },
+    inviteCode: sharedInviteCode,
+  };
+
   return {
     stateName,
     operator: "林小雨",
@@ -791,14 +1353,16 @@ export function buildPersonalFixture(stateName: PersonalStateName): PersonalPrev
     quickViewOutNotice: stateName === "quickview-out" ? "客户不在你的范围，已关闭客户速览" : null,
     cardSlotTitles: hasM3Read ? ["维护进展", "最近会话", "我的名片"] : ["维护进展", "我的名片"],
     exclusive: {
-      rank: null,
-      performance: null,
-      recovery: null,
-      todo: null,
+      rank,
+      performance,
+      performanceByPeriod,
+      recovery,
+      todo,
+      todoRowsByFilter,
       cards: {
-        maintenance: null,
-        recentSessions: null,
-        profileCard: null,
+        maintenance,
+        recentSessions,
+        profileCard,
       },
     },
   };

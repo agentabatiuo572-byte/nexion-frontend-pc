@@ -1880,7 +1880,14 @@ export function getB0PageGuide(blocks: B0Blocks, access: B0PollingSources & {
   ];
   const fundSteps = fund.steps.filter((_, index) => [blocks.fund, canMentionCsv, access.exportFunds][index]);
   const tasks = [
-    ...(blocks.supportHome === "PERSONAL" ? [{ title: "处理本人待办", steps: ["需要核对客户时，点姓名打开资料"] }]
+    ...(blocks.supportHome === "PERSONAL" ? [{
+      title: "处理本人待办",
+      steps: [
+        "在待处理块头按待回复、首次待联系、待维护切换名单",
+        "点「回复」「联系维护」进专属会话继续处理；只能查看时点「查看会话」",
+        "需要核对客户时，点姓名打开资料",
+      ],
+    }]
       : pendingSteps.length ? [{ ...pending, steps: pendingSteps }] : []),
     ...(businessSteps.length ? [{ ...business, title: showBusiness ? business.title : "看当前存量", steps: businessSteps }] : []),
     ...(fundSteps.length ? [{

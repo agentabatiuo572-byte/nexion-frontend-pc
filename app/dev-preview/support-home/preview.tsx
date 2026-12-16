@@ -32,6 +32,17 @@ import {
   type SupportQuickViewData,
 } from "@/app/_console/command-center/support";
 import {
+  PersonalMaintenanceCard,
+  PersonalPerformanceCard,
+  PersonalProfileCard,
+  PersonalRankCard,
+  PersonalRecentSessionsCard,
+  PersonalRecoveryPanel,
+  PersonalTodoPanel,
+  type PersonalPerformancePeriod,
+  type PersonalTodoFilterKey,
+} from "@/app/_console/command-center/support/personal";
+import {
   MANAGED_STATE_SET,
   buildManagedFixture,
   type ManagedStateName,
@@ -108,6 +119,13 @@ export function SupportHomePreview() {
 
 function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) {
   const fixture = useMemo(() => buildPersonalFixture(stateName), [stateName]);
+  const [perfPeriod, setPerfPeriod] = useState<PersonalPerformancePeriod>(fixture.exclusive.performance.period);
+  const [todoFilter, setTodoFilter] = useState<PersonalTodoFilterKey>(fixture.exclusive.todo.activeFilter);
+  const [soundEnabled, setSoundEnabled] = useState(fixture.exclusive.todo.alertSettings?.soundEnabled ?? true);
+  const [desktopEnabled, setDesktopEnabled] = useState(fixture.exclusive.todo.alertSettings?.desktopEnabled ?? true);
+  const [todoRecovered, setTodoRecovered] = useState(false);
+  const [policyRecovered, setPolicyRecovered] = useState(false);
+  const [staleRecovered, setStaleRecovered] = useState(false);
   const [range, setRange] = useState<SupportBindingsRange>(fixture.network.bindings.range);
   const [combo, setCombo] = useState<SupportCustomerCombo>(fixture.customers?.activeCombo ?? "funds");
   const [oppTab, setOppTab] = useState<SupportOpportunityTabKey>(fixture.opportunities.activeTab);
@@ -116,6 +134,7 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
   const [outNoticeVisible, setOutNoticeVisible] = useState(Boolean(fixture.quickViewOutNotice));
   const [networkRecovered, setNetworkRecovered] = useState(false);
   const [fundsRecovered, setFundsRecovered] = useState(false);
+  const [recoveryCheckMap, setRecoveryCheckMap] = useState<Record<string, string>>({});
 
   const shellNav = useMemo(
     () => buildSupportDomains(fixture.hasM1, fixture.hasM3Read, false),
@@ -131,6 +150,47 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
     if (!drawerCustomer) return fixture.quickView.data;
     return { ...fixture.quickView.data, customer: drawerCustomer };
   }, [drawerCustomer, fixture.quickView.data]);
+
+  const activeBanner =
+    fixture.banner &&
+    !(todoRecovered && stateName === "todo-failed")
+      ? {
+          ...fixture.banner,
+          action:
+            fixture.banner.action && !fixture.banner.action.href && !fixture.banner.action.onClick
+              ? { ...fixture.banner.action, onClick: () => setTodoRecovered(true) }
+              : fixture.banner.action,
+        }
+      : null;
+
+  const activeRecovery = fixture.exclusive.recovery
+    ? {
+        ...fixture.exclusive.recovery,
+        items: fixture.exclusive.recovery.items.map((item) => ({
+          ...item,
+          checkMessage: recoveryCheckMap[item.id] ?? item.checkMessage,
+          action:
+            item.actionKind === "query" && item.action
+              ? {
+                  ...item.action,
+                  onClick: () =>
+                    setRecoveryCheckMap((prev) => ({
+                      ...prev,
+                      [item.id]: "刚查过，还没有结果，稍后再查。",
+                    })),
+                }
+              : item.action,
+        })),
+      }
+    : null;
+
+  const activePerfPeriodData = fixture.exclusive.performanceByPeriod[perfPeriod];
+  const perfProps = {
+    ...fixture.exclusive.performance,
+    ...activePerfPeriodData,
+    period: perfPeriod,
+    onPeriodChange: setPerfPeriod,
+  };
 
   const activeDays = range === "30d" ? fixture.bindingsDays30d : fixture.bindingsDays7d;
   const networkProps = {
@@ -193,6 +253,54 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
     : oppTab === "paidNoInvites" && oppTeamRows.length === 0
       ? ("empty" as const)
       : fixture.opportunities.tabStatus;
+
+  const baseTodo = fixture.exclusive.todo;
+  const filteredTodoRows = fixture.exclusive.todoRowsByFilter[todoFilter].map((row) => ({
+    ...row,
+    onOpenQuickView: () => openQuickView(row.customer),
+  }));
+  const resolvedTodoMode =
+    baseTodo.mode === "newAdvisor" || baseTodo.mode === "allClear"
+      ? baseTodo.mode
+      : todoFilter === "due" && baseTodo.counts?.due === null
+        ? ("noCycle" as const)
+        : filteredTodoRows.length === 0
+          ? ("filterEmpty" as const)
+          : ("list" as const);
+
+  const todoProps = {
+    ...baseTodo,
+    status: todoRecovered ? ("ready" as const) : baseTodo.status,
+    mode: resolvedTodoMode,
+    activeFilter: todoFilter,
+    onFilterChange: setTodoFilter,
+    onRetry: () => setTodoRecovered(true),
+    alertSettings: baseTodo.alertSettings
+      ? {
+          soundEnabled,
+          desktopEnabled,
+          onToggleSound: () => setSoundEnabled((prev) => !prev),
+          onToggleDesktop: () => setDesktopEnabled((prev) => !prev),
+        }
+      : null,
+    timeoutPolicyError:
+      policyRecovered || !baseTodo.timeoutPolicyError
+        ? null
+        : { ...baseTodo.timeoutPolicyError, onRetry: () => setPolicyRecovered(true) },
+    staleNotice:
+      staleRecovered || !baseTodo.staleNotice
+        ? null
+        : { ...baseTodo.staleNotice, onRetry: () => setStaleRecovered(true) },
+    rows: filteredTodoRows,
+  };
+
+  const personalCards = [
+    <PersonalMaintenanceCard key="maintenance" {...fixture.exclusive.cards.maintenance} />,
+    fixture.exclusive.cards.recentSessions ? (
+      <PersonalRecentSessionsCard key="recent" {...fixture.exclusive.cards.recentSessions} />
+    ) : null,
+    <PersonalProfileCard key="profile" {...fixture.exclusive.cards.profileCard} />,
+  ];
 
   return (
     <div
@@ -264,7 +372,14 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
               />
             )}
 
-            {fixture.banner && <SupportConclusionBanner {...fixture.banner} />}
+            {activeBanner && <SupportConclusionBanner {...activeBanner} />}
+
+            {activeRecovery && <PersonalRecoveryPanel {...activeRecovery} />}
+
+            <div className="shp-grid-top">
+              <PersonalRankCard {...fixture.exclusive.rank} />
+              <PersonalPerformanceCard {...perfProps} />
+            </div>
 
             <SupportCustomerNetwork {...networkProps} />
 
@@ -281,21 +396,9 @@ function PersonalPreviewSample({ stateName }: { stateName: PersonalStateName }) 
               growthRows={oppGrowthRows}
             />
 
-            {fixture.waitLane && (
-              <section className="sh-panel" aria-label="待处理等待轴预览">
-                <div className="sh-hd">
-                  <h2 className="sh-hd-title">待处理 · 等待轴</h2>
-                  <span className="sh-hd-sub">共用等待轴组件（待处理四筛与前 5 行由 ui-personal 接入）</span>
-                </div>
-                <SupportWaitLane {...fixture.waitLane} />
-              </section>
-            )}
+            <PersonalTodoPanel {...todoProps} />
 
-            <SupportCardsSection
-              cards={fixture.cardSlotTitles.map((slotTitle) => (
-                <ExclusiveSlotCard key={slotTitle} title={slotTitle} hint="常开卡片槽位（ui-personal）" />
-              ))}
-            />
+            <SupportCardsSection cards={personalCards} />
 
             <SupportExtraOpsSlot>{null}</SupportExtraOpsSlot>
 
