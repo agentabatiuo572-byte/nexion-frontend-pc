@@ -4237,7 +4237,9 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const blockIssues = blockForm?.kind === "multi-field" ? multiFieldIssues(blockForm, businessValue) : {};
   const businessShown = [
     ...(blockForm?.kind === "multi-field" ? [
-      ...multiFieldShownFields(blockForm, businessValue).map((f) => multiFieldShownError(blockForm, f.key, blockIssues, formFeedback, attempted, businessLeft)),
+      // 带搜索或增删对比的多选、图片上传不在字段下画这句错误，不算已亮出。
+      ...multiFieldShownFields(blockForm, businessValue).filter((f) => !(f.inputKind === "multi-select" && (f.searchable || f.showDiff)) && f.inputKind !== "asset-upload")
+        .map((f) => multiFieldShownError(blockForm, f.key, blockIssues, formFeedback, attempted, businessLeft)),
       // 不指向某一项的跨字段错误写在整组下面，时机和 BusinessFormBlock 一样。
       formFeedback?.invalid && !formFeedback.field && (attempted || businessLeft.form) ? formFeedback.message : undefined,
     ] : blockForm?.kind === "disclosure-jurisdiction" ? [
