@@ -483,7 +483,8 @@ export function M6Leaderboard() {
     : readFailed ? "榜单没读到，重试成功后才能导出"
     : data?.refreshFailed ? "最新一版没有发布成功，发布成功后才能导出"
     : data?.stale ? "榜单数据已过期，最新一版发布后才能导出"
-    : board === "customers" && pendingMonth ? "正在核对所选时间段…" : undefined;
+    // 客户榜不读财务月份，链接带来的月份要回财务榜才核得了（复审 F6）：写出去哪核，不当成在途。
+    : board === "customers" && pendingMonth ? `切到「${BOARD_LABEL.netContribution}」或「${BOARD_LABEL.firstPayment}」核对所选月份后才能导出` : undefined;
   // 导出被挡后要等读到健康的一版才恢复（OP-128、PRD B258）：读取中沿用上一次读完时的原因，换榜单也一样。
   if (!reading) settledBlock.current = { identity, reason: boardBlock };
   const lastBlock = settledBlock.current?.identity === identity ? settledBlock.current.reason : undefined;
