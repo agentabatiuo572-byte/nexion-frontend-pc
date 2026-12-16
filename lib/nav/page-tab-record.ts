@@ -11,6 +11,7 @@ export type PageTabRecord = {
   label: string;
   seen: number;
   scroll?: number;
+  expandedMenuIds?: number[];
   objectId?: string;
   code?: string;
   /** This session's last user code confirmed by a detail read. */
@@ -42,6 +43,7 @@ function isPageTabRecord(value: unknown): value is PageTabRecord {
     && !href.includes("\\")
     && typeof row.label === "string" && typeof row.seen === "number" && Number.isFinite(row.seen)
     && (row.scroll === undefined || Number.isFinite(row.scroll) && row.scroll >= 0)
+    && (row.expandedMenuIds === undefined || Array.isArray(row.expandedMenuIds) && row.expandedMenuIds.every(Number.isSafeInteger))
     && (row.objectId === undefined || typeof row.objectId === "string")
     && (row.detailAliases === undefined || Array.isArray(row.detailAliases)
       && !!detailTabType(tabPath(href)) && row.detailAliases.every(alias => typeof alias === "string"

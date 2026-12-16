@@ -31,6 +31,7 @@ import { CregisFundsPreparation, readPreparationPlans } from "./cregis-funds-pre
 import { CregisAutoForward } from "./cregis-auto-forward";
 import { AUTO_ERRORS } from "@/lib/admin/cregis-auto-forward";
 import { CregisPoolPolicy } from "./cregis-pool-policy";
+import { settledText } from "../fund-command-check";
 import { CregisDepositPolicy, type DepositProposalActivity } from "./cregis-deposit-policy";
 import { CregisDustRecords } from "./cregis-dust-records";
 import { D1ErrorInfo, LongValue, PendingNotices, withD1Recovery, longText, SwitchTag, countText, d1MakerLabel, catAmount, fixedCatAmount, useD1Params, usdt, writeParams, zoneLabel, type D1Activity, type D1Count, type D1PendingItem } from "./d1-shared";
@@ -78,6 +79,15 @@ function parseAddressResolution(value: unknown): AddressResolution {
 
 const ADDRESS_OUTCOME_LABEL = { NO_ADDRESS: "确认未建成", ADDRESS_CREATED: "确认已建成" };
 const ADDRESS_RESOLUTION_LABEL = { MAKER_DONE: "待复核", RESOLVED: "已结案", REJECTED: "已拒绝" };
+
+function cregisSubmissionText(path: string, result: unknown) {
+  if (!path.startsWith("/cregis/address-resolutions/") || !result || typeof result !== "object") return "已提交";
+  const { caseId, status } = result as Record<string, unknown>;
+  if (!isExceptionId(caseId)) return "已提交";
+  if (status === "MAKER_DONE") return `已提交，等待审批后执行（结案单 #${caseId}）`;
+  if (status === "RESOLVED" || status === "REJECTED") return `结案单 #${caseId} ${ADDRESS_RESOLUTION_LABEL[status]}`;
+  return `已提交（结案单 #${caseId}）`;
+}
 /** 原键回查确认被后台拒绝的复核：原理由和原决定带回抽屉，人重新核对后再确认（OP-93 第 5 条）。 */
 type ReviewDraft = { label: string; refusal: string; reason: string; decision?: "APPROVE" | "REJECT" };
 type ReviewTarget = { cid: string; network?: FundsNetwork | null; lowAmount?: boolean; sourceId?: string; observationId?: string; caseRow?: ExceptionRow; draft?: ReviewDraft };
@@ -997,7 +1007,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
         idempotencyPrefix: "cregis-ops", bankManualAuthEpoch: authEpoch, relatedObject,
       });
       // 入金复核的回执已在 financeAdminRequest 里校验过（坏回执按结果未知处理，到不了这里），成功提示按回执写（OP-60）。
-      if (authEpoch === adminAuthLifecycleEpoch()) toast(success ? success(result as D1ReviewReceipt) : "已提交", "success");
+      if (authEpoch === adminAuthLifecycleEpoch()) toast(success ? success(result as D1ReviewReceipt) : cregisSubmissionText(path, result), "success");
       if (path.startsWith("/cregis/dust-observations/") && authEpoch === adminAuthLifecycleEpoch()) {
         setDustDrafts(current => current.filter(draft => draft.path !== path));
         reloadDust();
@@ -1233,8 +1243,7 @@ export function CregisStatus({ ctx, advisors, onCount, onActivity, onAlert, relo
             reloadDust();
             return { settled: true, line: DUST_SUCCESS };
           }
-          const done = found.result.status === "MAKER_DONE" ? "入金复核已提交，等另一位管理员复核" : found.result.status === "RESOLVED" ? "复核已通过" : "复核已驳回";
-          return { settled: true, line: `原操作已执行：工单 #${found.result.caseId} ${done}。记录已解除，不要再做一次。` };
+          return { settled: true, line: `${settledText({ status: found.status })} ${reviewReceiptText(found.result)}` };
         }
         if (found?.conclusion === "not-executed") {
           const { reason } = exceptionObject(JSON.parse(record.body));
