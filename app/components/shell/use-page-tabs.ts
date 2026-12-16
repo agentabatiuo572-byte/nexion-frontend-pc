@@ -201,6 +201,14 @@ export function usePageTabs({
     sync.current();
   }, [adminId, pathname, domains, landingPath, canSeeHome, denied]);
 
+  // Warm only the empty C1 route for an open, authorized tab. Its data still loads on entry.
+  const warmC1 = !denied && (pathname === "/" || pathname === "/users/search")
+    && entries.some(tab => tab.href === "/users/search" && !tab.revoked)
+    && tabAllowed("/users/search", domains, canSeeHome);
+  useLayoutEffect(() => {
+    if (warmC1) router.prefetch("/users/search");
+  }, [adminId, pathname, router, warmC1]);
+
   useLayoutEffect(() => {
     const onAddress = () => sync.current();
     const events = ["nexion-address-changed", "popstate", "hashchange"];
