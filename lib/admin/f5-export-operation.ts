@@ -1,7 +1,7 @@
 import { createA2CommandKey } from "./a2-client";
 import { adminAuthActivityAllowed, adminAuthLifecycleEpoch, AdminAuthEpochChangedError } from "./auth-lifecycle";
 import { explicitRejectionCode } from "./explicit-rejection";
-import { downloadF5RedactedCsv, type F5CommissionQuery } from "./f1-client";
+import { downloadF5Csv, type F5CommissionQuery } from "./f1-client";
 import { fDirectCommands } from "./f1-stable-write";
 import { activeRecoveryActor } from "./f-proposal-recovery";
 import { createPendingRecovery } from "./pending-mutation-store";
@@ -58,12 +58,8 @@ export async function submitF5Export(adminId: number | undefined, query: F5Commi
   const original = pendingF5Export();
   if (original) {
     if (originalKey !== original.commandKey) throw new Error("PENDING_REPLAY_BLOCKED");
-    const result = await f5ExportRecovery.replay(original, record => {
-      const request = record.f5ExportRequest!;
-      const issue = blocked(request.filters);
-      if (issue) throw new Error(issue);
-      return downloadF5RedactedCsv(request.filters, request.reason, record.commandKey, request.masked);
-    });
+    const result = await f5ExportRecovery.replay(original, record =>
+      downloadF5Csv(record.commandKey, record.f5ExportRequest!.masked));
     settle(original);
     return result;
   }
@@ -83,7 +79,7 @@ export async function submitF5Export(adminId: number | undefined, query: F5Commi
   }
   onRemember?.(key);
   try {
-    const result = await downloadF5RedactedCsv(filters, reason, key, masked);
+    const result = await downloadF5Csv(key, masked, { filters, reason });
     settle(saved);
     return result;
   } catch (error) {

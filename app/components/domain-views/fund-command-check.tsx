@@ -103,7 +103,7 @@ function shown(row: Pick<FundRecoveryRow, "record" | "outcome" | "expired" | "ca
   if (!outcome) return row.expired
     ? { tone: "warn", label: "已过期", line: canQuery ? "超过 24 小时不能再重试，先查询原操作。" : `超过 24 小时不能再重试，到${where}核对。` }
     : { tone: "warn", label: "结果未知", line: canQuery ? `${maybe}，先查询原操作。` : block ? `${block}。` : `${maybe}，这个账号查不了原结果，到${where}核对。` };
-  if ("error" in outcome) return lookupStatus(row.expired, /只有原操作者或有调查权限/.test(outcome.error)
+  if ("error" in outcome) return lookupStatus(row.expired, outcome.backendMessage === "COMMAND_INVESTIGATION_FORBIDDEN"
     ? { tone: "danger", label: "没有查询权限", line: "请原操作者或有调查权限的超级管理员查询。" }
     : { tone: "danger", label: "查询失败", line: "这不代表没执行，记录保留，稍后再查。" });
   const receipt = outcome.receipt;

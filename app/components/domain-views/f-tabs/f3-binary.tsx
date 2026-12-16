@@ -524,7 +524,7 @@ export function F3Binary({ ctx }: { ctx: FViewCtx }) {
       </> : <>
       {ctx.f3Error && <Notice tone="warn" title="团队平衡奖励数据刷新失败">{ctx.f3Error}</Notice>}
       {ctx.f3ApprovalReadError && <Notice tone="warn" title="审批队列读取失败"
-        action={<Button size="sm" onClick={() => void ctx.retryF3Approvals()}>重试读取</Button>}>{ctx.f3ApprovalReadError}</Notice>}
+        action={<Button size="sm" onClick={() => void ctx.retryF3Approvals()}>重试</Button>}>{ctx.f3ApprovalReadError}</Notice>}
 
       <ListBand label="团队平衡奖励摘要" mode="summary" items={[
         {

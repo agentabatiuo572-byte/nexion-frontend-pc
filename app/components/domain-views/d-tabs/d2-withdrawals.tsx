@@ -2573,12 +2573,14 @@ export function D2Withdrawals({ ctx }: { ctx: DCtx }) {
       }));
       return { cleared: false };
     } catch (cause) {
-      const error = displayAdminError(cause);
+      const error = displayAdminReadError(cause);
+      const backendMessage = cause instanceof Error && "backendMessage" in cause && typeof cause.backendMessage === "string"
+        ? cause.backendMessage : undefined;
       // 结案失败由结案框自己说，不覆盖这一行上次查询的结果。
       if (!evidence) setInvestigationResults(current => {
         const previous = current[record.commandKey];
         if (previous && "receipt" in previous && fundCommandResult(previous.receipt) === "SUCCEEDED") return current;
-        return { ...current, [record.commandKey]: { error } };
+        return { ...current, [record.commandKey]: { error, backendMessage } };
       });
       throw cause;
     } finally { setSubmitting(""); }

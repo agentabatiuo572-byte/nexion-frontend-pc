@@ -233,7 +233,7 @@ export function F5ConfirmHost({ confirm, ctx, onClose }: { confirm: F5Confirm; c
     const record = pendingF5Export();
     return record?.commandKey === confirm.exportKey?.() ? record : undefined;
   };
-  const exportBlock = confirm.exportFilters && ctx.f5ExportBlocked(confirm.exportFilters);
+  const exportBlock = confirm.exportFilters && !exportOriginal() ? ctx.f5ExportBlocked(confirm.exportFilters) : undefined;
   const savedValue = (): BusinessFormValue | undefined => {
     const saved = getOriginal();
     if (!saved) return confirm.initial;

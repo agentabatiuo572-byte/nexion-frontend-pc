@@ -1,7 +1,7 @@
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { finiteDashboardNumber } from "@/lib/admin/dashboard-number";
 import { fileNameFromContentDisposition } from "@/lib/admin/download-filename";
-import { formatAdminApiError, guardedFetch, rawFetch } from "@/lib/admin/error-messages";
+import { displayAdminReadError, formatAdminApiError, guardedFetch, rawFetch } from "@/lib/admin/error-messages";
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { F1OutcomeUncertainError, f1StableWrite } from "@/lib/admin/f1-stable-write";
 import { verifyF5CsvArtifact } from "@/lib/admin/f5-export-verifier";
@@ -2472,14 +2472,13 @@ export interface F5ExportReceipt {
 }
 
 /**
- * Downloads the server-canonical result set for the active filters, redacted by default. The browser verifies
- * size, checksum, BOM/header and row count before exposing the artifact to the operator.
+ * Only generation sends filters and reason. Recovery reads the original artifact by key;
+ * both paths verify the file against the requested masking mode before download.
  */
-export async function downloadF5RedactedCsv(
-  filters: F5CommissionQuery,
-  reason: string,
+export async function downloadF5Csv(
   commandKey: string,
-  masked?: boolean,
+  masked: boolean | undefined,
+  generate?: { filters: F5CommissionQuery; reason: string },
 ): Promise<F5ExportReceipt> {
   const { session, authEpoch } = useAdminAuth.getState();
   const requestEpoch = adminAuthLifecycleEpoch();
@@ -2495,13 +2494,14 @@ export async function downloadF5RedactedCsv(
   let response: Response;
   try {
     response = await guardedFetch("/api/admin/teams/commissions/export", {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Idempotency-Key": commandKey },
-      body: JSON.stringify({ ...filters, reason, masked }),
+      method: generate ? "POST" : "GET",
+      headers: generate ? { "Content-Type": "application/json", "Idempotency-Key": commandKey } : { "Idempotency-Key": commandKey },
+      body: generate ? JSON.stringify({ ...generate.filters, reason: generate.reason, masked }) : undefined,
       cache: "no-store",
     });
   } catch {
     requireCurrentSession();
+    if (!generate) throw new Error(formatAdminApiError(undefined, "NETWORK_FAILURE", "read"));
     throw new F1OutcomeUncertainError(
       formatAdminApiError(undefined, "F1_REQUEST_OUTCOME_UNKNOWN"), commandKey,
     );
@@ -2517,12 +2517,12 @@ export async function downloadF5RedactedCsv(
     }
     requireCurrentSession();
     if (isAdminAuthFailure(response.status)) resetAdminSession();
-    if (outcomeStaysUnknown(response.status)) {
+    if (generate && outcomeStaysUnknown(response.status)) {
       throw new F1OutcomeUncertainError(
         formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`), commandKey,
       );
     }
-    throw Object.assign(new Error(formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`)), {
+    throw Object.assign(new Error(formatAdminApiError(message, `F1_REQUEST_FAILED_${response.status}`, generate ? "write" : "read")), {
       status: response.status, backendMessage: message,
     });
   }
@@ -2544,6 +2544,7 @@ export async function downloadF5RedactedCsv(
     }, masked));
   } catch {
     requireCurrentSession();
+    if (!generate) throw new Error(displayAdminReadError(undefined));
     throw new F1OutcomeUncertainError(
       formatAdminApiError(undefined, "F1_RESPONSE_UNREADABLE"), commandKey,
     );
