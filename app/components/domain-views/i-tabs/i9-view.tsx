@@ -1445,11 +1445,17 @@ export function I9View({
             </>
           }
         >
-          <p>「{I9_EVENT_META[conflict.eventKey].fullName}」在你打开后被别人保存过，这次没有保存，你的修改都还在。</p>
-          <ul className="i9-conflict-list">
-            <li><b>刷新：</b>加载最新内容并列出差别。你改过的项保留，没改过的换成最新的；操作理由要重新填。</li>
-            <li><b>先留在这里：</b>回到抽屉看自己填的内容，刷新前不能保存。</li>
-          </ul>
+          {editor?.eventKey === conflict.eventKey ? (
+            <>
+              <p>「{I9_EVENT_META[conflict.eventKey].fullName}」在你打开后被别人保存过，这次没有保存，你的修改都还在。</p>
+              <ul className="i9-conflict-list">
+                <li><b>刷新：</b>加载最新内容并列出差别。你改过的项保留，没改过的换成最新的；操作理由要重新填。</li>
+                <li><b>先留在这里：</b>回到抽屉看自己填的内容，刷新前不能保存。</li>
+              </ul>
+            </>
+          ) : (
+            <p>「{I9_EVENT_META[conflict.eventKey].fullName}」在你打开后被别人保存过，这次的开关没有改。刷新后看最新内容，再决定要不要操作。</p>
+          )}
           {conflict.refreshError && <Notice tone="warn">{conflict.refreshError}</Notice>}
         </Modal>
       )}

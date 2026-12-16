@@ -586,7 +586,7 @@ export function I9Editor({
   const daysRuleContent = (
     <div className="i9-pop-content">
       <b className="i9-pop-title">有效天数怎么算</b>
-      <p>从弹窗生成时算起，过了这么多天就不再自动弹出。</p>
+      <p>从事件发生时算起，过了这么多天就不再自动弹出。</p>
       <p>改天数只影响以后生成的弹窗，已经生成的按原来的天数到期。</p>
     </div>
   );
@@ -814,7 +814,7 @@ export function I9Editor({
                 </div>
               ) : (
                 <>
-                  <Segments<NoticeTargetType>
+                  {readOnly ? <div className="i9-ro-txt">{I9_TARGET_LABELS[effectiveTarget]}</div> : <Segments<NoticeTargetType>
                     label="按钮去向"
                     value={effectiveTarget}
                     onChange={updateTarget}
@@ -823,7 +823,7 @@ export function I9Editor({
                       { value: "SUPPORT_CHAT", label: "站内专属客服", disabled: inputsReadOnly },
                       { value: "PAGE", label: "站内页面", disabled: inputsReadOnly },
                     ]}
-                  />
+                  />}
                   {effectiveTarget === "IM" && (
                     <ol className="i9-chain" aria-label="点按钮时去哪">
                       <li><b>1</b>用户的专属客服自己的 IM 链接</li>
@@ -870,7 +870,7 @@ export function I9Editor({
                     {!readOnly && <i className="i9-req" aria-label="必填">*</i>}
                   </div>
                   <div className="i9-fb-tool" onBlur={() => onFieldBlur?.("imTool")}>
-                    <Select
+                    {readOnly ? <div className="i9-ro-txt" data-empty={!draft.imTool ? "" : undefined}>{draft.imTool ? I9_IM_TOOL_META[draft.imTool].label : "未填"}</div> : <Select
                       aria-label="兜底 IM 工具"
                       value={draft.imTool ?? ""}
                       placeholder="选择工具"
@@ -883,7 +883,7 @@ export function I9Editor({
                         const tool = (next || null) as SupportImTool | null;
                         onDraftChange({ ...draft, imTool: tool });
                       }}
-                    />
+                    />}
                     {fieldErrors.imTool && <p className="i9-err" role="alert">{fieldErrors.imTool}</p>}
                   </div>
                   <div className="i9-fb-link">
@@ -929,7 +929,7 @@ export function I9Editor({
                   {!readOnly && <i className="i9-req" aria-label="必填">*</i>}
                 </div>
                 <div className="i9-fb-page" onBlur={() => onFieldBlur?.("pageRoute")}>
-                  <Select
+                  {readOnly ? <div className="i9-ro-txt" data-empty={!draft.pageRoute ? "" : undefined}>{pageOptions.find((option) => option.value === draft.pageRoute)?.label ?? "未填"}</div> : <Select
                     aria-label="站内页面"
                     value={draft.pageRoute ?? ""}
                     placeholder="选择站内页面"
@@ -941,7 +941,7 @@ export function I9Editor({
                       if (inputsReadOnly) return;
                       onDraftChange({ ...draft, pageRoute: next || null });
                     }}
-                  />
+                  />}
                   {pageError ? (
                     <p className="i9-err" role="alert">{pageError}</p>
                   ) : !readOnly ? (
