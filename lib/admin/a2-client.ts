@@ -1382,6 +1382,16 @@ function downloadBlob(blob: Blob, fileName: string) {
   URL.revokeObjectURL(url);
 }
 
+/** The M1/M3 bell only renders pending approvals. Keep the same ticket parsing and enrich only these rows. */
+export async function readSupportBellApprovals(signal: AbortSignal): Promise<A2OperationRow[]> {
+  const data = await a2Request<BackendOverview>("/overview", {
+    signal, priority: "low", headers: { "X-Support-Bell": "1" },
+  });
+  if (!Array.isArray(data?.operationQueue)) throw new Error("F2_APPROVAL_RESPONSE_INVALID");
+  const rows = data.operationQueue.map(ticket => fromTicket(ticket, true));
+  return withRoleGrantsNames(rows.filter(ticket => ticket.status === "pending"));
+}
+
 export async function fetchA2Overview(filter: A2AuditFilter = {}, requireQueue = false): Promise<A2Overview> {
   const query = buildA2FilterQuery(filter).toString();
   const data = await a2Request<BackendOverview>(`/overview${query ? `?${query}` : ""}`);

@@ -16,7 +16,7 @@ import { Fold } from "@/app/components/rd/fold";
 import { Drawer } from "@/app/components/rd/overlay";
 import { ListTime } from "@/app/components/rd/list-time";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
-import { fetchA2Overview, type A2OperationRow } from "@/lib/admin/a2-client";
+import { fetchA2Overview, readSupportBellApprovals, type A2OperationRow } from "@/lib/admin/a2-client";
 import { businessZone, subscribeBusinessZone } from "@/lib/admin/business-time";
 import { opsAlertHref, type OpsDashboardAlert, useC2HighRiskAlerts, useJ1DutyAlerts, useJ2GeoAlerts, useJ3TamperConfigAlerts } from "@/lib/admin/ops-dashboard-client";
 import { useAdminAuth } from "@/lib/store/admin-auth";
@@ -129,10 +129,13 @@ export function NotificationBell() {
     }
     let alive = true;
     setA2Loading(true);
-    fetchA2Overview()
-      .then((overview) => {
+    const controller = new AbortController();
+    const pending = pathname === "/service/overview" || pathname === "/service/sessions"
+      ? readSupportBellApprovals(controller.signal)
+      : fetchA2Overview().then(overview => overview.operationQueue);
+    pending.then((rows) => {
         if (!alive) return;
-        setPendingOperations(overview.operationQueue.filter(isActivePendingApproval));
+        setPendingOperations(rows.filter(isActivePendingApproval));
         setA2Error(null);
       })
       .catch((error: unknown) => {
@@ -145,6 +148,7 @@ export function NotificationBell() {
       });
     return () => {
       alive = false;
+      controller.abort();
     };
   }, [canReadA2, a2ReadRequest, pathname]);
   const bDomain = useBDomainDashboard(canReadBDomain, "default", pathname);
