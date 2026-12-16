@@ -45,6 +45,7 @@ const VARIANT: Record<string, ButtonVariant> = { primary: 'primary', danger: 'da
 /** 旧调用方的 kind 映射到 rd 按钮：link 是行内的轻按钮，danger 是和主按钮并排的危险入口（实心危险只给最终确认）。 */
 export function Button({ kind = '', className = '', type = 'button', ...props }: ButtonHTMLAttributes<HTMLButtonElement> & {
     kind?: '' | 'primary' | 'link' | 'danger';
+    disabledReason?: ReactNode;
 }) { return <RdButton {...props} type={type} variant={VARIANT[kind]} size={kind === 'link' ? 'sm' : 'md'} className={className || undefined}/>; }
 export function Card({ title, action, children }: {
     title: string;

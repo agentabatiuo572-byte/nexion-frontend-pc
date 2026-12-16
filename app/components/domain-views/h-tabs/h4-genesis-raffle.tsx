@@ -446,11 +446,41 @@ export default function H4GenesisRaffle({ ctx, readback, onApprovalCompleted, co
     {stale && !draft && <Notice tone="warn" title={`没有保存：「${stale}」已被别人改过`} action={<Button size="sm" variant="ghost" onClick={() => setStale("")}>知道了</Button>}>{error ? "你这次改的没有提交。" : "已读到最新配置。你这次改的没有提交，关掉时已丢弃；要改就重新打开。"}</Notice>}
     {!loading && rows.length > 0 && <p className="h4l-note">时间为北京时间</p>}
     <Drawer open={!!draft} onClose={dirty ? leave.askClose : close} keepOnControls={dirty} busy={saving} title={base ? "这一期的配置" : "新建一期抽奖"} sub={base ? base.id : undefined} icon={Trophy} tone="role-4"
-      explain="保存前先在这里填完整：三语名称、时间和奖项。没保存的改动，关闭时会先问。"
+      explain={write ? "保存前先在这里填完整：三语名称、时间和奖项。没保存的改动，关闭时会先问。" : "只读查看这一期的配置与奖项。"}
       footer={<Decision note={!write ? undefined : saveBlocked ? (base?.status === "OPEN" ? "已有人报名：奖项和时间锁定，也不能关闭" : "已开奖或正在开奖，只能查看") : undefined}
-        others={<Button disabled={saving} onClick={leave.askClose}>取消</Button>}
+        others={<Button disabled={saving} onClick={leave.askClose}>{write ? "取消" : "关闭"}</Button>}
         primary={write ? <Button variant="primary" loading={saving} loadingText="正在保存…" disabledReason={saveReason} onClick={() => save()}>{saveLabel}</Button> : undefined} />}>
-      {draft && <div className="h4-dialog-body">
+      {draft && !write && <div className="h4-dialog-body">
+        <Notice tone="neutral">你只能查看；修改需要「{permName("growth_h4_write")}」权限。</Notice>
+        {locked && <Notice tone="neutral" title="这一期已不是草稿">{base?.status === "OPEN" ? (base.totalEntries > 0 ? "已有人报名：奖项和时间锁定，不能再关闭。" : "开放中：要改奖项和时间，先把「开放报名」选成关闭并保存，回到草稿再改。") : "已开奖或正在开奖，只能查看。"}</Notice>}
+        <Facts>
+          {base && <Fact k="开放报名">{enabled ? "开启" : "关闭"}</Fact>}
+          <Fact k="本期编号"><span className="h4-mono">{draft.id || "—"}</span></Fact>
+          {(["zh", "en", "vi"] as const).map(locale => {
+            const { label, suffix } = RAFFLE_LANGUAGES[locale];
+            return <Fact key={locale} k={`抽奖名称 · ${label}`}>{draft[`title${suffix}`] || "未配置"}</Fact>;
+          })}
+          <Fact k="报名开始（北京时间）">{draft.startsAt && Number.isFinite(Date.parse(draft.startsAt)) ? formatTime(draft.startsAt, "Asia/Shanghai") : "未配置"}</Fact>
+          <Fact k="开奖时间（北京时间）">{draft.drawAt && Number.isFinite(Date.parse(draft.drawAt)) ? formatTime(draft.drawAt, "Asia/Shanghai") : "未配置"}</Fact>
+        </Facts>
+        {draft.prizes.length > 0 ? <ol className="h4l-prizes" aria-label="奖项">
+          {draft.prizes.map((prize, index) => <li key={prize.id} className="h4l-prize">
+            <header><b>奖项 {index + 1}{(prize.nameZh.trim() || prize.nameEn.trim()) ? ` · ${prize.nameZh.trim() || prize.nameEn.trim()}` : ""}</b><span className="h4-dim">{prizeText(prize)} × {prize.quantity}</span></header>
+            <Facts>
+              {(["Zh", "En", "Vi"] as const).map((lang, i) => <Fact key={lang} k={`奖项名称 · ${["中文", "英文", "越南语"][i]}`}>{prize[`name${lang}`] || "未配置"}</Fact>)}
+              <Fact k="奖励类型">{prize.rewardType === "DEVICE" ? "设备" : prize.rewardType}</Fact>
+              {prize.rewardType === "DEVICE"
+                ? <Fact k="设备商品编号">{prize.productNo || "未配置"}</Fact>
+                : <Fact k={`每名奖励金额（${prize.rewardType}）`}>{prize.amount ? `${amountText(String(prize.amount))} ${PRIZE_UNIT[prize.rewardType]}` : "未配置"}</Fact>}
+              <Fact k="中奖名额">{prize.quantity} 名</Fact>
+            </Facts>
+          </li>)}
+        </ol> : <p className="h4-dim">还没配奖项</p>}
+        <div className="rd-toolbar" data-end="">
+          <span className="rd-toolbar-note" data-tone={seats(draft.prizes) > 100 ? "warn" : undefined}>本期总名额 <b className="h4-num">{seats(draft.prizes)}</b> / 100 · 奖项 {draft.prizes.length} / 20</span>
+        </div>
+      </div>}
+      {draft && write && <div className="h4-dialog-body">
         {review && <H4ConflictCompare groups={compareGroups} sections={prizeSections} mergeDisabledReason={mergeBlockedReason} onMerge={mergeConflict} />}
         {merged > 0 && <Notice tone="neutral" title="已合并，还没保存" action={<Button size="sm" variant="ghost" onClick={() => setMerged(0)}>知道了</Button>}>{`表单是最新的这一期，放回了你改的 ${merged} 项。核对后点「${saveLabel}」。`}</Notice>}
         <fieldset disabled={formLocked} className="h4-fieldset">

@@ -433,6 +433,47 @@ export default function H4EventRules({ ctx, eventContent, requiredLanguages = OP
     const unknown = !!h4PendingFor(scope) && !h4PendingFor(scope)?.acknowledged;
     const readiness = eventRuleReadiness(selected, eventContent, requiredLanguages);
     const enableBlocked = !readiness.ready ? `还没就绪，${readinessGapParts(readiness).join("；")}` : selected.rulesLocked && !selected.enabled ? "开过又关了的玩法不能再开" : undefined;
+    if (!canWrite) {
+      return <div className="h4-dialog-body">
+        <Notice tone="neutral">你只能查看；修改需要「{permName("growth_h4_write")}」权限。</Notice>
+        {!ended(selected) && !readiness.ready && <Notice tone="warn" title="还没就绪">{readinessGapParts(readiness).map(part => <div key={part}>{part.split("、").map((item, index, all) => <span key={index} className="rd-keep">{item}{index < all.length - 1 ? "、" : ""}</span>)}</div>)}</Notice>}
+        <Facts>
+          <Fact k="玩法">{PLAY_SENTENCE[playKey({ kind: selected.kind, rules: draft.rules })] ?? "—"}</Fact>
+          {(ended(selected) || readiness.ready) && <Fact k="就绪" tone={readiness.ready ? "ok" : "warn"}>{ended(selected) ? "活动已结束，参与条件与有效期保持原配置" : "配置已满足开启条件"}</Fact>}
+          <Fact k="改动范围">{selected.rulesLocked ? "玩法和时间已固定，只可关闭活动；关闭后不能重新开启" : "第一次开启后玩法和时间固定；关闭后不能重新开启"}</Fact>
+          <Fact k="开放状态">{draft.enabled ? "开启" : "关闭"}</Fact>
+          <Fact k="开始时间（北京时间）">{draft.startsAt ? formatTime(draft.startsAt, "Asia/Shanghai") : "未配置"}</Fact>
+          <Fact k="结束时间（北京时间）">{draft.endsAt ? formatTime(draft.endsAt, "Asia/Shanghai") : "未配置"}</Fact>
+          {selected.kind === "boost" && <Fact k="加成玩法">{draft.rules.action === "CHECKIN_MULTIPLIER" ? "周末签到加倍" : "锁定计划加抽奖券"}</Fact>}
+          {eventRuleFields({ kind: selected.kind, rules: draft.rules }).map((field): ReactNode => {
+            if (field.type === "voucher") {
+              const current = String(draft.rules[field.key] ?? "");
+              const matched = vouchers.find(v => v.id === current);
+              const display = matched
+                ? `${matched.name} · ${matched.id} · 减免 ${matched.percent}%${matched.status !== "active" ? " · 已停用" : ""}`
+                : current
+                  ? (voucherLoading ? `${current}（正在加载优惠券…）` : current)
+                  : "未配置";
+              return <Fact key={field.key} k={field.label}>{display}{voucherError ? <> <span className="h4-inline-reason">（优惠券目录加载失败）</span> <Button size="sm" onClick={() => setVoucherRetry(value => value + 1)}>重试</Button></> : null}</Fact>;
+            }
+            if (field.type === "regions") {
+              return <Fact key={field.key} k={field.label}><span className="h4-pre-text">{regions.trim() || "未配置"}</span></Fact>;
+            }
+            if (field.type === "weekdays") {
+              const days = Array.isArray(draft.rules.weekdays) && draft.rules.weekdays.length
+                ? (draft.rules.weekdays as number[]).map(day => `周${"一二三四五六日"[day - 1] ?? "?"}`).join("、")
+                : "未配置";
+              return <Fact key={field.key} k={field.label}>{days}</Fact>;
+            }
+            const rawVal = draft.rules[field.key];
+            return <Fact key={field.key} k={field.label}>{rawVal === undefined || rawVal === null || rawVal === "" ? "未配置" : String(rawVal)}</Fact>;
+          })}
+        </Facts>
+        {selected.kind === "boost" && draft.rules.action === "CHECKIN_MULTIPLIER" && <Notice tone="neutral">加成预算耗尽后恢复原有签到奖励，不影响用户继续签到。</Notice>}
+        {selected.kind === "wheel" && <Notice tone="neutral">抽奖奖项、概率和奖池限制在「转盘奖池」里维护。</Notice>}
+        {selected.kind === "regional" && <Notice tone="neutral">排名按加入活动后的有效支付订单金额统计；获胜地区内按个人有效支付金额比例分配奖池，并列第一的地区共同分享总奖池。</Notice>}
+      </div>;
+    }
     return <div className="h4-dialog-body">
       {review && <H4ConflictCompare groups={compareGroups} onMerge={mergeConflict} mergeDisabledReason={mergeLocked ? "玩法和时间已固定，只可关闭活动；关闭后不能重新开启" : undefined} />}
       {merged > 0 && <Notice tone="neutral" title="已合并，还没保存" action={<Button size="sm" variant="ghost" onClick={() => setMerged(0)}>知道了</Button>}>{`表单是最新配置，放回了你改的 ${merged} 项。核对后点「${saveLabel}」。`}</Notice>}
@@ -530,8 +571,8 @@ export default function H4EventRules({ ctx, eventContent, requiredLanguages = OP
     {stale && !selected && <Notice tone="warn" title={`没有保存：${stale} 已被别人改过`} action={<Button size="sm" variant="ghost" onClick={() => setStale("")}>知道了</Button>}>{error ? "你这次改的没有提交。" : "已读到最新配置。你这次改的没有提交，关掉时已丢弃；要改就重新打开。"}</Notice>}
     {!loading && <p className="h4l-note">时间为北京时间</p>}
     <Drawer open={!!editor} onClose={dirty ? leave.askClose : close} keepOnControls={dirty} busy={saving} title={selected ? `${EVENT_KIND_LABELS[selected.kind] ?? "其他活动"}${/[A-Za-z0-9]$/.test(EVENT_KIND_LABELS[selected.kind] ?? "") ? " " : ""}的配置` : "玩法配置"} sub={selected && <span aria-hidden="true">&nbsp;</span>} icon={Sparkles} tone="role-4"
-      explain="先保存完整配置，再开启活动。没保存的改动，关闭时会先问。"
-      footer={<Decision others={<Button disabled={saving} onClick={leave.askClose}>取消</Button>} primary={canWrite ? <Button variant="primary" loading={saving} loadingText="正在保存…" disabledReason={saveReason} onClick={() => save()}>{saveLabel}</Button> : undefined} />}>
+      explain={canWrite ? "先保存完整配置，再开启活动。没保存的改动，关闭时会先问。" : "只读查看玩法规则与当前配置。"}
+      footer={<Decision others={<Button disabled={saving} onClick={leave.askClose}>{canWrite ? "取消" : "关闭"}</Button>} primary={canWrite ? <Button variant="primary" loading={saving} loadingText="正在保存…" disabledReason={saveReason} onClick={() => save()}>{saveLabel}</Button> : undefined} />}>
       {editor}
     </Drawer>
   </Panel>;
