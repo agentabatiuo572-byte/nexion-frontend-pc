@@ -4,7 +4,7 @@
  * M6 业绩榜（改版）的展示件：前三名、全部排名、分页、公开成绩。只画接口给的数，不另算名次和差距。
  * 数字写法：金额按后端原值，千分位，去掉补的末尾 0，同一组按最多的小数位对齐（至少两位），不舍入、不缩写；人数千分位。
  */
-import { useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ListOrdered, Trophy } from "lucide-react";
 import { BlockState, Button, Cell, Explain, Fact, Facts, Notice, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
 import type { SupportBoardCount, SupportBoardKey, SupportBoardQualification, SupportBoardRow } from "./support-leaderboard";
@@ -329,15 +329,30 @@ function gapNote(metric: SupportBoardCount, fallback = "数据未同步"): { sub
   return metric.coverage === "partial" || PENDING_REASONS.includes(reason) ? { sub: "待核", title: `待核：${reason}` } : { sub: reason, title: reason };
 }
 
-/** 分页：覆盖不完整时不写总人数（M6-Q04），所以不用共用 Pager（它总写「共 N 条」）；样子和 Pager 一样。 */
+/** 分页：覆盖不完整时不写总人数（M6-Q04），所以不用共用 Pager（它总写「共 N 条」）；样子和 Pager 一样。
+ *  加载中和到首页、末页时用 disabledReason + stableReason（aria-disabled，不换按钮节点），按 Enter 后焦点留在按钮上（BUG-746、ST-56）。 */
 export function BoardPager({ page, pages, total, pageSize, loading, onPage, onPageSize }: { page: number; pages: number; total?: number; pageSize: number; loading: boolean; onPage: (page: number) => void; onPageSize: (size: number) => void }) {
+  const sizeBox = useRef<HTMLSpanElement>(null);
+  const sizeFocused = useRef(false);
+  const loadingNow = useRef(loading);
+  loadingNow.current = loading;
+  useEffect(() => {
+    if (loading || !sizeFocused.current) return;
+    const active = document.activeElement;
+    if (!active || active === document.body) sizeBox.current?.querySelector<HTMLElement>("button")?.focus({ preventScroll: true });
+    sizeFocused.current = !!sizeBox.current?.contains(document.activeElement);
+  }, [loading]);
+  const prevReason = loading ? "正在加载榜单" : page <= 1 ? "已经是第 1 页" : undefined;
+  const nextReason = loading ? "正在加载榜单" : page >= pages ? (pages <= 1 ? "当前只有 1 页" : "已经是最后一页") : undefined;
   return <div className="rd-pager" data-list-pager="" data-list-label="全部排名">
     <span className="rd-pager-range">第 {page} / {pages} 页 · 共 {total !== undefined ? total.toLocaleString("en-US") : "—"} 人</span>
     {total === undefined && <span className="rd-pager-note">参榜名单待核</span>}
     <div className="rd-pager-tools">
-      <Select aria-label="全部排名每页条数" value={String(pageSize)} disabled={loading} onChange={(value) => onPageSize(Number(value))} options={[5, 10, 20].map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
-      <Button size="sm" aria-label="全部排名 上一页" disabled={loading || page <= 1} onClick={() => onPage(page - 1)}>上一页</Button>
-      <Button size="sm" aria-label="全部排名 下一页" disabled={loading || page >= pages} onClick={() => onPage(page + 1)}>下一页</Button>
+      <span ref={sizeBox} className="rd-pager-size" onFocus={() => { sizeFocused.current = true; }} onBlur={() => { if (!loadingNow.current) sizeFocused.current = false; }}>
+        <Select aria-label="全部排名每页条数" value={String(pageSize)} disabled={loading} onChange={(value) => onPageSize(Number(value))} options={[5, 10, 20].map((size) => ({ value: String(size), label: `${size} 条/页` }))} />
+      </span>
+      <Button size="sm" stableReason aria-label="全部排名 上一页" disabledReason={prevReason} onClick={() => onPage(page - 1)}>上一页</Button>
+      <Button size="sm" stableReason aria-label="全部排名 下一页" disabledReason={nextReason} onClick={() => onPage(page + 1)}>下一页</Button>
     </div>
   </div>;
 }
