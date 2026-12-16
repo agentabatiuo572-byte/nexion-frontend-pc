@@ -1,3 +1,4 @@
+import { adminIdentityFromParts, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { GIFT_CODE_TRIAL_REASON, isGiftCodeTrial } from "./device-source";
 import { isIdempotencyOutcomeOpen, outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
@@ -54,6 +55,7 @@ export interface UserPage<T> {
 
 export interface UserProfileExportOptions {
   advisorColumns: boolean;
+  advisorAliasColumn: boolean;
   maskingSelectable: boolean;
 }
 
@@ -297,6 +299,7 @@ export interface UserAccountListEntry extends JsonRecord, CustomerPhoneFields {
   status?: string | null;
   expiresAt?: string | null;
   createdBy?: string | null;
+  createdByIdentity?: AdminIdentity | null;
   createdAt?: string | null;
   releasedBy?: string | null;
   releaseReason?: string | null;
@@ -311,11 +314,13 @@ export interface UserImpersonationSession extends JsonRecord {
   status?: string | null;
   ttlMinutes?: number | string | null;
   operator?: string | null;
+  operatorIdentity?: AdminIdentity | null;
   reason?: string | null;
   expiresAt?: string | null;
   createdAt?: string | null;
   endedAt?: string | null;
   endedBy?: string | null;
+  endedByIdentity?: AdminIdentity | null;
   endReason?: string | null;
   leftMinutes?: number | string | null;
 }
@@ -326,6 +331,7 @@ export interface UserAccountControlFact extends JsonRecord {
   freezeSourceRef?: string | null;
   freezeReason?: string | null;
   freezeOperator?: string | null;
+  freezeOperatorIdentity?: AdminIdentity | null;
   frozenAt?: string | null;
   d2FrozenWithdrawalCount?: number | string | null;
 }
@@ -361,6 +367,7 @@ export interface UserAccountActionRow extends JsonRecord, CustomerPhoneFields {
   freezeSourceRef: string | null;
   freezeReason: string | null;
   freezeOperator: string | null;
+  freezeOperatorIdentity?: AdminIdentity | null;
   frozenAt: string | null;
   d2FrozenWithdrawalCount: number;
 }
@@ -395,7 +402,9 @@ export interface UserAssetAdjustment extends JsonRecord {
   reversalOf?: string | null;
   reversedBy?: string | null;
   maker?: string | null;
+  makerIdentity?: AdminIdentity | null;
   checker?: string | null;
+  checkerIdentity?: AdminIdentity | null;
   status?: string | null;
   statusLabel?: string | null;
   statusTone?: string | null;
@@ -477,7 +486,10 @@ export type User360Summary = JsonRecord & UserOnlineSessionCount & {
  * 新增字段的正确姿势:先确认后端真的返回它(客户端类型 / contract / fixture 三者取证),
  * 再加到这里 —— 而不是在页面里直接点出来。
  */
+export type User360AuditRow = JsonRecord & { actorIdentity?: AdminIdentity | null };
+
 export interface User360Section {
+  activityAudit?: User360AuditRow[] | null;
   // —— 通用分区骨架 ——
   total?: number | string | null;
   records?: JsonRecord[] | null;
@@ -554,7 +566,7 @@ export type User360Detail<Inviter extends InvitationInviterDetail = InvitationIn
   engagement?: User360Section | null;
   commerce?: User360Section | null;
   account?: User360Section | null;
-  audit?: JsonRecord[] | null;
+  audit?: User360AuditRow[] | null;
   summary?: User360Summary | null;
   sources?: string[] | null;
   redlines?: string[] | null;
@@ -686,9 +698,19 @@ function c3Numeric(value: unknown) {
   return parseStrictFiniteNumber(value) !== null;
 }
 
+function withAdjustmentIdentities(row: UserAssetAdjustment): UserAssetAdjustment {
+  return { ...row, makerIdentity: parseAdminIdentity(row.makerIdentity), checkerIdentity: parseAdminIdentity(row.checkerIdentity) };
+}
+
+function readAdjustmentReceipt(detail: UserAssetAdjustmentDetail, key: string) {
+  if (!detail?.adjustment) return detail;
+  try { return { ...detail, adjustment: withAdjustmentIdentities(detail.adjustment) }; }
+  catch { throw new UsersOutcomeUnknownError(key); }
+}
+
 function requireC3Adjustment(value: unknown, expectedStatus?: string): UserAssetAdjustment {
   try {
-    return normalizeC3Adjustment(value, expectedStatus) as UserAssetAdjustment;
+    return withAdjustmentIdentities(normalizeC3Adjustment(value, expectedStatus));
   } catch {
     return c3ResponseInvalid();
   }
@@ -733,8 +755,7 @@ function requireC3Detail(value: unknown): UserAssetAdjustmentDetail {
     || !Array.isArray(value.reviewTrail)
     || !Array.isArray(value.redlines)
     || !Array.isArray(value.sources)) return c3ResponseInvalid();
-  requireC3Adjustment(value.adjustment);
-  return value as UserAssetAdjustmentDetail;
+  return { ...value, adjustment: requireC3Adjustment(value.adjustment) } as UserAssetAdjustmentDetail;
 }
 
 export class UsersOutcomeUnknownError extends Error {
@@ -843,6 +864,16 @@ function normalizeUser360Detail<Inviter extends InvitationInviterDetail>(
   }
   if (profile?.supportAdvisor !== undefined) {
     detail.profile = { ...detail.profile, supportAdvisor: parseSupportAdvisor(supportObject(profile.supportAdvisor, "profile.supportAdvisor")) };
+  }
+  if (detail.audit != null) {
+    detail.audit = detail.audit.map(row => ({ ...row, actorIdentity: parseAdminIdentity(row.actorIdentity) }));
+  }
+  if (detail.engagement?.activityAudit != null) {
+    detail.engagement.activityAudit = detail.engagement.activityAudit.map(row => {
+      if (row.actorAlias === undefined) return row;
+      if (typeof row.actorUsername !== "string" || typeof row.actorDisplayName !== "string") throw new Error("ADMIN_IDENTITY_INVALID");
+      return { ...row, actorIdentity: adminIdentityFromParts(row.actorDisplayName, row.actorUsername, row.actorAlias) };
+    });
   }
   if (profile && Object.hasOwn(profile, "lastLoginIp")) {
     detail.profile = { ...detail.profile, lastLoginIp: readLastLoginIp(profile.lastLoginIp) };
@@ -1144,6 +1175,18 @@ function normalizeC2ReadonlySessionTimes(session: JsonRecord) {
   return session;
 }
 
+function withImpersonationIdentities(row: UserImpersonationSession): UserImpersonationSession {
+  return { ...row, operatorIdentity: parseAdminIdentity(row.operatorIdentity), endedByIdentity: parseAdminIdentity(row.endedByIdentity) };
+}
+
+function withAccountListCreator(row: UserAccountListEntry): UserAccountListEntry {
+  return { ...withCustomerPhoneFields(row), createdByIdentity: parseAdminIdentity(row.createdByIdentity) };
+}
+
+function withFreezeOperator<T extends UserAccountControlFact>(row: T) {
+  return { ...row, freezeOperatorIdentity: parseAdminIdentity(row.freezeOperatorIdentity) };
+}
+
 function requireC2Overview(value: unknown): UserAccountActionOverview {
   if (!isJsonRecord(value)
     || !Array.isArray(value.accounts)
@@ -1189,7 +1232,8 @@ function requireC2Overview(value: unknown): UserAccountActionOverview {
     return c2ResponseInvalid();
   }
   value.impersonations.forEach(normalizeC2ReadonlySessionTimes);
-  return { ...value, accounts: value.accounts.map(withCustomerPhoneFields), accountLists: value.accountLists.map(withCustomerPhoneFields) } as UserAccountActionOverview;
+  return { ...value, accounts: value.accounts.map(withCustomerPhoneFields), accountLists: value.accountLists.map(withAccountListCreator),
+    impersonations: value.impersonations.map(withImpersonationIdentities), controlFacts: value.controlFacts.map(withFreezeOperator) } as UserAccountActionOverview;
 }
 
 export async function fetchUserAccountActionOverview() {
@@ -1206,7 +1250,7 @@ export async function fetchUserAccountActionPage(status: UserAccountActionStatus
     for (const key of ["nickname", "registeredAt", "freezeSource", "freezeSourceRef", "freezeReason", "freezeOperator", "frozenAt"]) {
       if (value[key] !== null && typeof value[key] !== "string") return c2ResponseInvalid();
     }
-    return withCustomerPhoneFields(value as UserAccountActionRow);
+    return withFreezeOperator(withCustomerPhoneFields(value as UserAccountActionRow));
   });
   return { ...page, records };
 }
@@ -1218,7 +1262,9 @@ export async function fetchUserAccountActionAccount(userKey: string) {
 export async function fetchUserAccountActionContext(userKey: string) {
   const context = await usersRequest<UserAccountActionContext>(`/account-actions/accounts/${encodeURIComponent(userKey)}/context`);
   if (context?.account) context.account = withCustomerPhoneFields(context.account);
-  if (context?.accountList) context.accountList = withCustomerPhoneFields(context.accountList);
+  if (context?.accountList) context.accountList = withAccountListCreator(context.accountList);
+  if (context?.controlFact) context.controlFact = withFreezeOperator(context.controlFact);
+  if (context?.impersonations) context.impersonations = context.impersonations.map(withImpersonationIdentities);
   return context;
 }
 
@@ -1265,10 +1311,12 @@ async function readProfiles(query: C1TeamProfilesQuery, withTeam: boolean): Prom
   let exportOptions: UserProfileExportOptions | undefined;
   if (page.exportOptions != null) {
     const options = page.exportOptions;
-    if (!isJsonRecord(options) || typeof options.advisorColumns !== "boolean" || typeof options.maskingSelectable !== "boolean") {
+    if (!isJsonRecord(options) || typeof options.advisorColumns !== "boolean" || typeof options.maskingSelectable !== "boolean"
+      || (options.advisorAliasColumn !== undefined && typeof options.advisorAliasColumn !== "boolean")
+      || (options.advisorAliasColumn && !options.advisorColumns)) {
       throw new Error("AUTHORITATIVE_PAGE_INVALID:exportOptions");
     }
-    exportOptions = { advisorColumns: options.advisorColumns, maskingSelectable: options.maskingSelectable };
+    exportOptions = { advisorColumns: options.advisorColumns, advisorAliasColumn: options.advisorAliasColumn === true, maskingSelectable: options.maskingSelectable };
   }
   const team: TeamContext = withTeam ? parseTeamContext(page, query.expectedTeamVersion) : { mode: "LEGACY" };
   const records = normalized.records.map(profile => {
@@ -1369,7 +1417,7 @@ export async function fetchUserAssetAdjustments(query: UserAssetAdjustmentQuery 
   const pageSize = query.pageSize ?? 10;
   const page = await usersRequest<PageResult<UserAssetAdjustment>>(`/asset-adjustments${queryString({ ...query, pageNum, pageSize })}`);
   const normalized = normalizePage(page, pageNum, pageSize);
-  normalized.records.forEach((record) => requireC3Adjustment(record, query.status));
+  normalized.records = normalized.records.map((record) => requireC3Adjustment(record, query.status));
   return normalized;
 }
 
@@ -1648,7 +1696,7 @@ export async function approveUserAssetAdjustment(
     method: "POST",
     body: JSON.stringify({ reason, operator }),
     idempotencyKey: commandKey,
-  });
+  }).then(detail => readAdjustmentReceipt(detail, commandKey));
 }
 
 export async function rejectUserAssetAdjustment(
@@ -1661,7 +1709,7 @@ export async function rejectUserAssetAdjustment(
     method: "POST",
     body: JSON.stringify({ reason, operator }),
     idempotencyKey: commandKey,
-  });
+  }).then(detail => readAdjustmentReceipt(detail, commandKey));
 }
 
 export async function withdrawUserAssetAdjustment(
@@ -1674,7 +1722,7 @@ export async function withdrawUserAssetAdjustment(
     method: "POST",
     body: JSON.stringify({ reason, operator }),
     idempotencyKey: commandKey,
-  });
+  }).then(detail => readAdjustmentReceipt(detail, commandKey));
 }
 
 export async function executeUserDeviceTradein(

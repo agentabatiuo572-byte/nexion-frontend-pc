@@ -35,6 +35,7 @@ import {
   type B5InboxItem,
 } from "@/lib/admin/b5-client";
 import { useBDomainDashboard } from "@/lib/admin/b-client";
+import type { AdminIdentity } from "@/lib/admin/admin-identity";
 import type { B5Signal } from "@/lib/admin/b5-radar-contract";
 import { visibleReasonLength } from "@/lib/admin/a2-client";
 import { EXPIRED_PROPOSAL_NOT_FOUND_LINE, recoveryNext } from "@/lib/admin/recovery-next";
@@ -292,6 +293,7 @@ export default function RiskRadarPage() {
   const statusRule = useReasonRule(!!statusDialog && !statusOriginal);
   const [subscriber, setSubscriber] = useState("");
   const [subscriberDisplayName, setSubscriberDisplayName] = useState<string | null>(null);
+  const [subscriberIdentity, setSubscriberIdentity] = useState<AdminIdentity | null>();
   const [needsFreshRadar, setNeedsFreshRadar] = useState(false);
   const [subscriptionNeedsRead, setSubscriptionNeedsRead] = useState(false);
   const [inboxNeedsRead, setInboxNeedsRead] = useState(false);
@@ -372,6 +374,7 @@ export default function RiskRadarPage() {
         setWebhookMode(next.webhookMode);
         setSubscriber(next.subscriber);
         setSubscriberDisplayName(next.subscriberDisplayName ?? null);
+        setSubscriberIdentity(next.subscriberIdentity);
         setSubscriptionNeedsRead(false);
       })
       .catch((cause) => {
@@ -748,7 +751,7 @@ export default function RiskRadarPage() {
       original ??= rememberB5Command(String(session.adminId), SUBSCRIPTION_SLOT, "b5-subscription", {
         kind: "subscription", method: "PUT", path: "/api/admin/risk/alert-subscription",
         body: JSON.stringify({ ...subscription, expectedVersion: subscriptionVersion, operator }),
-        facts: { ...savedSubscription, version: subscriptionVersion, subscriber, subscriberDisplayName, emailMode: "disabled", webhookMode, sharedWith: "B1" },
+        facts: { ...savedSubscription, version: subscriptionVersion, subscriber, subscriberDisplayName, subscriberIdentity, emailMode: "disabled", webhookMode, sharedWith: "B1" },
       }) as Extract<B5PendingWrite, { kind: "subscription" }>;
       setSubscriptionOriginal(original);
       await executeB5Command(original, !!subscriptionOriginal);
@@ -819,6 +822,7 @@ export default function RiskRadarPage() {
         setSavedSubscription({ inApp: current.data.inApp, email: current.data.email, webhook: current.data.webhook, webhookUrl: current.data.webhookUrl });
         setSubscriber(current.data.subscriber); setSubscriptionVersion(current.data.version); setWebhookMode(current.data.webhookMode);
         setSubscriberDisplayName(current.data.subscriberDisplayName ?? null);
+        setSubscriberIdentity(current.data.subscriberIdentity);
         setSubscriptionError(""); setSubscriptionLoading(false); setSubscriptionNeedsRead(false); setSubscriptionReadAt(new Date().toISOString());
       }
       setToast(`已查到现在的值，但说明不了原操作成没成。${line}`, next.canRetry ? undefined : "warn");

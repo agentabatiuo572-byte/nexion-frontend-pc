@@ -1,3 +1,4 @@
+import { adminAlias, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { ADMIN_ERROR_MESSAGES, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { assertAdminExportSession, captureAdminExportSession, parseExportMaskingHeader } from "@/lib/admin/export-masking";
 import { AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
@@ -122,6 +123,9 @@ interface BackendTicket {
   action: string;
   obj: string;
   objDisplayName?: string | null;
+  objIdentity?: unknown;
+  proposedAlias?: unknown;
+  operatorIdentity?: unknown;
   beforeValue?: string | null;
   afterValue?: string | null;
   changes?: unknown;
@@ -146,6 +150,8 @@ interface BackendTicket {
 }
 
 interface BackendHistory {
+  initiatorIdentity?: unknown;
+  handlerIdentity?: unknown;
   sponsorChangeSnapshot?: unknown;
   sponsorChangeResult?: unknown;
   staleReasons?: unknown;
@@ -186,6 +192,7 @@ interface BackendAuditLog {
   bizNo?: string | null;
   actorType?: string | null;
   actorUsername?: string | null;
+  actorIdentity?: unknown;
   clientIp?: string | null;
   result?: string | null;
   riskLevel?: string | null;
@@ -317,9 +324,11 @@ export interface A2H6Batch extends A2H6Target {
   trialDays?: number;
   makerId?: number;
   maker?: string;
+  makerIdentity?: AdminIdentity | null;
   submittedAt?: string;
   checkerId?: number;
   checker?: string;
+  checkerIdentity?: AdminIdentity | null;
   approvedAt?: string;
   submittedValue?: H6Valuation;
   checkedValue?: H6Valuation;
@@ -373,11 +382,14 @@ export interface A2OperationRow {
   action: string;
   obj: string;
   objDisplayName?: string;
+  objIdentity?: AdminIdentity | null;
+  proposedAlias?: string | null;
   before: string;
   after: string;
   /** Absent for legacy tickets. Null means a structured snapshot was present but unreadable. */
   withdrawalChanges?: WithdrawalProposalChanges | null;
   operator: string;
+  operatorIdentity?: AdminIdentity | null;
   operatorRole: string;
   type: A2OperationType;
   amplifies: boolean;
@@ -394,6 +406,8 @@ export interface A2OperationRow {
 }
 
 export interface A2OperationHistory {
+  initiatorIdentity?: AdminIdentity | null;
+  handlerIdentity?: AdminIdentity | null;
   giftCodeBatch?: A2H6Batch;
   sponsorChangeSnapshot?: SponsorTicketSnapshot;
   ruleTaskAction?: A2RuleTaskAction | null;
@@ -428,6 +442,7 @@ export interface A2AuditLogRow {
   ts: string;
   createdAt: string;
   actor: string;
+  actorIdentity?: AdminIdentity | null;
   role: string;
   action: string;
   actionLabel?: string;
@@ -902,9 +917,11 @@ function readH6Batch(value: unknown): A2H6Batch | undefined {
     trialDays: h6PositiveInt(value.trialDays),
     makerId: h6PositiveInt(value.makerId),
     maker: optionalIdentifier(value.maker),
+    makerIdentity: parseAdminIdentity(value.makerIdentity),
     submittedAt: optionalIdentifier(value.submittedAt),
     checkerId: h6PositiveInt(value.checkerId),
     checker: optionalIdentifier(value.checker),
+    checkerIdentity: parseAdminIdentity(value.checkerIdentity),
     approvedAt: optionalIdentifier(value.approvedAt),
     submittedValue: h6Valuation(value.submittedValue),
     checkedValue: h6Valuation(value.checkedValue),
@@ -943,7 +960,10 @@ function readSponsorSnapshot(ticket: Pick<BackendTicket, "operationCode" | "spon
   const value = "preview" in snapshot ? snapshot
     : { preview: snapshot, result: ticket.sponsorChangeResult, staleReasons: ticket.staleReasons };
   try { return parseSponsorTicketSnapshot(value, status); }
-  catch { return undefined; }
+  catch (error) {
+    if (error instanceof Error && error.message === "ADMIN_IDENTITY_INVALID") throw error;
+    return undefined;
+  }
 }
 
 function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2OperationRow {
@@ -1037,11 +1057,14 @@ function fromTicket(ticket: BackendTicket, tolerateUnreadableResult = false): A2
     id: ticket.id,
     action: ticket.action,
     obj: ticket.obj,
+    objIdentity: parseAdminIdentity(ticket.objIdentity),
+    proposedAlias: ticket.proposedAlias === undefined ? undefined : adminAlias(ticket.proposedAlias),
     objDisplayName: ticket.objDisplayName?.trim() || undefined,
     before: ticket.beforeValue?.trim() || "—",
     after: ticket.afterValue?.trim() || "—",
     ...(withdrawalSource && ticket.changes != null ? { withdrawalChanges: readWithdrawalProposalChanges(withdrawalSource, ticket.changes) } : {}),
     operator: ticket.operator?.trim() || (h6 ? "—" : "系统"),
+    operatorIdentity: parseAdminIdentity(ticket.operatorIdentity),
     operatorRole: ticket.operatorRole?.trim() || (h6 ? "—" : "super"),
     type: normalizeType(ticket.type),
     amplifies: !!ticket.amplifies,
@@ -1183,6 +1206,7 @@ function fromLog(log: BackendAuditLog): A2AuditLogRow {
     ts: asText(detail.tsLabel, formatTime(log.createdAt)),
     createdAt: log.createdAt?.trim() || "",
     actor: asText(detail.actor ?? log.actorUsername, "系统"),
+    actorIdentity: parseAdminIdentity(log.actorIdentity),
     role: asText(detail.role ?? log.actorType, "ADMIN"),
     action,
     actionLabel,
@@ -1232,6 +1256,8 @@ async function normalizeOverview(data: BackendOverview | null | undefined, valid
       const giftCodeBatch = row.operationCode === H6_BATCH_OPERATION ? h6Batches.get(row.id) : undefined;
       return {
         ...history,
+        initiatorIdentity: parseAdminIdentity(row.initiatorIdentity),
+        handlerIdentity: parseAdminIdentity(row.handlerIdentity),
         ...(giftCodeBatch && a2H6Status(giftCodeBatch) === row.st ? { giftCodeBatch } : {}),
         ...(row.operationCode === SPONSOR_OP ? { sponsorChangeSnapshot: readSponsorSnapshot(row, row.st) } : {}),
         resultSkuId: row.st === "approved" ? optionalIdentifier(row.resultSkuId) : undefined,

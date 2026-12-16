@@ -421,6 +421,7 @@ export function A9DeveloperAccess() {
       id: "review",
       action: ({ APPROVED: "批准访问", REJECTED: "驳回申请", REVOKED: "撤销访问" } as Record<string, string>)[shown.status] ?? "处理",
       actor: shown.reviewer || "—",
+      actorIdentity: shown.reviewerIdentity,
       at: shown.reviewedAt ?? "",
       detail: shown.reviewReason ? <span className="a9-reason">备注：{shown.reviewReason}</span> : undefined,
     }] : []),

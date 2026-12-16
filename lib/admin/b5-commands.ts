@@ -1,6 +1,6 @@
 "use client";
 
-import { B5OutcomeUnknownError, B5RequestError, fetchB5Inbox, fetchB5Radar, fetchB5Signal, fetchB5Subscription, normalizeB5Radar, normalizeB5Subscription, sendB5StoredWrite, type B5InboxItem, type B5Radar, type B5Subscription } from "./b5-client";
+import { B5OutcomeUnknownError, B5RequestError, fetchB5Inbox, fetchB5Radar, fetchB5Signal, fetchB5Subscription, normalizeB5Radar, normalizeB5Subscription, parseB5SignalReceipt, sendB5StoredWrite, type B5InboxItem, type B5Radar, type B5Subscription } from "./b5-client";
 import { isBCommandRejection } from "./b-command-rejection";
 import { createPendingMutationStore, createPendingRecovery, hasPersistedPendingCommandOwner, isRetryExpired, RETRY_EXPIRED_TEXT, type PendingMutationRecord, type SlotAttemptRecord } from "./pending-mutation-store";
 
@@ -127,7 +127,8 @@ async function sendOriginal(record: B5PendingWrite, retry: boolean) {
           && next.webhookUrl === (input.webhook ? input.webhookUrl.trim() : "") && next.version === input.expectedVersion + 1;
       } catch { throw new B5OutcomeUnknownError(record.commandKey); }
     } else if (value && typeof value === "object") {
-      const receipt = value as Record<string, unknown>;
+      const raw = value as Record<string, unknown>;
+      const receipt = record.kind === "signal" ? parseB5SignalReceipt(raw, record.commandKey) : raw;
       matches = record.kind === "signal" ? receipt.signalNo === record.facts.signalNo
         && receipt.handlingStatus === input.targetStatus && receipt.handlingVersion === input.expectedVersion + 1
         : receipt.deliveryId === record.facts.id && receipt.acknowledged === true;

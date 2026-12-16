@@ -99,8 +99,8 @@ type Applied = {
 type Overview = Awaited<ReturnType<typeof fetchC1Overview>>;
 type ExportQuery = Omit<UserProfilePresenceQuery, "pageNum" | "pageSize" | "includeRobots">;
 /** 导出的原操作：命令号、条件、理由、操作者都留着，重试只能原样（OP-94）。 */
-type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean; advisorColumns: boolean };
-type StoredExport = Omit<PendingExport, "masked" | "advisorColumns"> & { masked?: boolean; advisorColumns?: boolean };
+type PendingExport = PendingMutationRecord & { query: ExportQuery; reason: string; operator: string; masked: boolean; advisorColumns: boolean; advisorAliasColumn: boolean };
+type StoredExport = Omit<PendingExport, "masked" | "advisorColumns" | "advisorAliasColumn"> & { masked?: boolean; advisorColumns?: boolean; advisorAliasColumn?: boolean };
 type Problem = { text: string; fields: readonly FilterKey[]; keyword?: boolean };
 type TeamProblemNotice = { lead: string; detail: string };
 type ListShape = { inviter: boolean; advisor: boolean; balance: boolean; device: boolean; funds: boolean };
@@ -1223,7 +1223,8 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
     const commandKey = `c1-user-profile-export-${crypto.randomUUID()}`;
     const masked = exportOptions?.maskingSelectable === true ? exportMasked : true;
     const advisorColumns = exportOptions?.advisorColumns === true;
-    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator(), masked, advisorColumns };
+    const advisorAliasColumn = exportOptions?.advisorAliasColumn === true;
+    const record = { query: dialog.query, reason: reason.trim(), operator: currentAdminOperator(), masked, advisorColumns, advisorAliasColumn };
     exportStore.remember(scope, commandKey, record);
     if (!exportStore.isDurablyStored(scope, commandKey)) {
       exportStore.forget(scope, commandKey);
@@ -1464,13 +1465,14 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
   const reasonError = reasonProblem(reason, reasonRule);
   // 导出内容（OP-116、B180）：新导出按这次的选择，原操作按当时存下的选择（旧记录没存，按脱敏重试）。
   const exportPhoneMasked = dialog?.mode === "pending" ? pending?.masked ?? true : exportOptions?.maskingSelectable === true ? exportMasked : true;
-  // 列数和后端一致：权限范围的 15 / 9 列，带专属客服两列时再加 2（超管 17、客服主管 11）。旧后端（没有 exportOptions）照旧写「脱敏 CSV」。
-  // 原操作只看当时存下的客服两列（pendingExportAdvisorColumns），不看现在的列表；升级前的旧记录没存（undefined），不承诺列数：
+  // 权限范围的 15 / 9 列，专属客服另加 2 列，有花名列时加 3 列。
+  // 原操作只看当时存下的客服列，不看现在的列表；升级前的旧记录没存（undefined），不承诺列数：
   // 重试带原号，后端生成过就取回那份文件，没生成过才按原筛选现在生成（OpsUserService.exportProfileExcel 的 idempotencyService.execute）。
   const exportAdvisorColumns = dialog?.mode === "pending" ? pendingExportAdvisorColumns : exportOptions?.advisorColumns;
-  const exportFile = !exportOptions ? (fullExport ? "15 列脱敏 CSV，含风险分、设备数和余额" : "9 列脱敏 CSV")
+  const exportAdvisorAliasColumn = exportAdvisorColumns && (dialog?.mode === "pending" ? pending?.advisorAliasColumn : exportOptions?.advisorAliasColumn) === true;
+  const exportFile = !exportOptions && !exportAdvisorAliasColumn ? (fullExport ? "15 列脱敏 CSV，含风险分、设备数和余额" : "9 列脱敏 CSV")
     : exportAdvisorColumns === undefined ? "按原操作导出，生成过的取回当时那份文件"
-    : `${(fullExport ? 15 : 9) + (exportAdvisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
+    : `${(fullExport ? 15 : 9) + (exportAdvisorAliasColumn ? 3 : exportAdvisorColumns ? 2 : 0)} 列 CSV${fullExport ? "，含风险分、设备数和余额" : ""}`;
   const auditLink = auditHref ? <Link className="rd-link" href={auditHref}>操作记录与审批</Link> : "操作记录与审批";
   const readOnly = canExport || canChangeInviter ? undefined : `你只能查看；导出需要「${permName("user_c1_export")}」权限`;
   const segTabs: readonly Seg[] = canReadRisk ? ["all", "frozen", "highrisk"] : ["all", "frozen"];
@@ -2267,7 +2269,7 @@ export function C1Search({ ctx }: { ctx: CCtx }) {
             {/* 两件事各一行，520 宽的框里一句话折行会剩下「出过。」这类孤字。 */}
             <Fact k="导出内容">
               {exportFile}
-              {exportAdvisorColumns && <><br />专属客服昵称和账号各一列</>}
+              {exportAdvisorColumns && <><br />{exportAdvisorAliasColumn ? "专属客服昵称、花名和账号各一列" : "专属客服昵称和账号各一列"}</>}
               <br />{exportPhoneMasked ? "手机号只显示脱敏号" : "手机号是完整号码"}
             </Fact>
             <Fact k="去向">浏览器直接下载</Fact>

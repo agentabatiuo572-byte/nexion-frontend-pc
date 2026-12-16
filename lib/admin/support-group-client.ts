@@ -3,6 +3,7 @@ import { createPendingMutationStore, createPendingRecovery, PENDING_MUTATION_TTL
 import { explicitRejectionCode, isExplicitRejection } from "./explicit-rejection";
 import { useAdminAuth } from "@/lib/store/admin-auth";
 import { canAccessResolvedPath, resolveVisibleDomains } from "@/lib/nav/console-nav";
+import { adminAccountIdentity } from "./admin-identity";
 import { EXPECTED_ADMIN_ID_HEADER, verifySupportSelfReadOwner } from "./support-self-contract";
 
 const BASE = "/support-agents/groups";
@@ -76,10 +77,12 @@ export function parseGroupMember(value: unknown) {
 }
 export type SupportGroupMember = ReturnType<typeof parseGroupMember>;
 export function parseQualifications(value: unknown) {
-  const r = object(value, "adminId name accountStatus accountVersion qualifications"); accountVersion(r.accountVersion);
+  const r = object(value, "adminId name username alias accountStatus accountVersion qualifications"); accountVersion(r.accountVersion);
   const qualifications = unique(array(r.qualifications, value => { const q = object(value, "kind state observationState id version"), kind = enumeration(q.kind, ["SERVICE", "SUPERVISOR"] as const), observationState = enumeration(q.observationState, ["AVAILABLE", "ABSENT", "UNKNOWN"] as const), state = q.state === null ? null : enumeration(q.state, QUAL_STATES), qualificationId = nullableId(q.id), version = q.version === null ? null : positive(q.version);
     if (observationState === "AVAILABLE" ? state === null || qualificationId === null || version === null : state !== null || qualificationId !== null || version !== null) bad("qualificationObservation"); return { kind, state, observationState, id: qualificationId, version }; }), q => q.kind);
-  if (qualifications.length !== 2) bad("qualificationKinds"); return { adminId: id(r.adminId), name: nonempty(r.name), accountStatus: count(r.accountStatus), accountVersion: text(r.accountVersion), qualifications };
+  if (qualifications.length !== 2) bad("qualificationKinds");
+  const name = nonempty(r.name);
+  return { adminId: id(r.adminId), name, nameIdentity: adminAccountIdentity(name, r.username, r.alias), accountStatus: count(r.accountStatus), accountVersion: text(r.accountVersion), qualifications };
 }
 export type SupportQualifications = ReturnType<typeof parseQualifications>;
 export function observedVersion(fact: { state?: string | null; observationState?: string; version: number | null }): number { const observed = fact.observationState ?? fact.state; if (observed === "ABSENT") return 0; if (observed !== "AVAILABLE" || fact.version === null) bad("unverifiedVersion"); return positive(fact.version); }
@@ -90,7 +93,7 @@ export type OwnerGroupInput = { supervisorAdminId: string; expectedVersion: numb
 export type MoveGroupInput = { targetGroupId: string | null; expectedMemberVersion: number; sourceGroupVersion: number | null; targetGroupVersion: number | null; reason: string };
 export type QualificationInput = { qualificationKind: QualificationKind; state: QualificationStatus; expectedQualificationVersion: number; expectedAccountVersion: number; reason: string };
 type GroupIntent = { kind: "CREATE"; payload: CreateGroupInput } | { kind: "RENAME"; targetId: string; payload: RenameGroupInput } | { kind: "STATUS"; targetId: string; payload: StatusGroupInput } | { kind: "OWNER"; targetId: string; payload: OwnerGroupInput } | { kind: "MEMBER"; targetId: string; payload: MoveGroupInput } | { kind: "QUALIFICATION"; targetId: string; payload: QualificationInput };
-export type GroupPendingRecord = PendingMutationRecord & { actorId: number; intent: GroupIntent; label: string };
+export type GroupPendingRecord = PendingMutationRecord & { actorId: number; intent: GroupIntent; label: string; labelIdentity?: SupportQualifications["nameIdentity"] };
 export type QualificationPending = GroupPendingRecord & { intent: Extract<GroupIntent, { kind: "QUALIFICATION" }> };
 // B8 invite-code writes share the group command store: frozen payload plus key until the original command is settled.
 type InviteRecord = PendingMutationRecord & { actorId: number; label: string };

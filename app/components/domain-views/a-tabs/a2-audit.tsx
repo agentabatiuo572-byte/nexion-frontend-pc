@@ -1240,7 +1240,7 @@ const PARAM_ORDER = ["reason_required", "ttl", "retention", "schema", "confirm_l
 
 function ticketStatus(overview: A2Overview | null, id: string) {
   const history = overview?.operationHistory.find((item) => item.id === id);
-  if (history) return { status: history.st, actor: historyActors(history.chain)?.actor };
+  if (history) return { status: history.st, actor: historyActors(history.chain)?.actor, actorIdentity: history.handlerIdentity };
   const ticket = overview?.operationQueue.find((item) => item.id === id);
   return ticket ? { status: ticket.status, actor: undefined } : null;
 }

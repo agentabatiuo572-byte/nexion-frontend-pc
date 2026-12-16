@@ -1,3 +1,5 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity.ts";
+
 /** Java String.trim removes only leading/trailing UTF-16 units at or below U+0020. */
 export function trimPaymentReason(reason: string): string {
   return reason.replace(/^[\u0000-\u0020]+|[\u0000-\u0020]+$/g, "");
@@ -14,11 +16,12 @@ export type PaymentPolicy = {
   editable: boolean;
   updatedAt: string | null;
   updatedBy: string | null;
+  updatedByIdentity?: AdminIdentity | null;
 };
 export type PaymentPasswordStatus = { userId: string; state: "UNSET" | "SET" | "LOCKED"; updatedAt: string | null; lockedUntil: string | null; observedAt: string };
 export type PaymentPasswordAttempt = { id: string; occurredAt: string; purpose: "PAYMENT" | "CHANGE"; result: "SUCCEEDED" | "INCORRECT" | "LOCKED" | "BUSINESS_REJECTED"; channel: "APP" | "H5"; clientIpMasked: string | null };
 export type PaymentPasswordAttempts = { userId: string; records: PaymentPasswordAttempt[]; total: number; pageNum: number; pageSize: number };
-export type PaymentPolicyReceipt = { commandKey: string; status: "APPLIED" | "REJECTED" | "PENDING"; auditId: string | null; changedAt: string | null; changedBy: string | null; reason: string; oldValues: PaymentPolicyValues; newValues: PaymentPolicyValues; effectDescription: string | null };
+export type PaymentPolicyReceipt = { commandKey: string; status: "APPLIED" | "REJECTED" | "PENDING"; auditId: string | null; changedAt: string | null; changedBy: string | null; changedByIdentity?: AdminIdentity | null; reason: string; oldValues: PaymentPolicyValues; newValues: PaymentPolicyValues; effectDescription: string | null };
 
 const invalid = () => new Error("支付密码信息不完整，请重新加载；当前信息尚未确认。");
 export const isPaymentRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null && !Array.isArray(value);
@@ -43,7 +46,7 @@ export function parsePaymentPolicy(raw: unknown): PaymentPolicy {
       constraints[key] = { min: bounds.min, max: bounds.max };
     }
   }
-  return { version: raw.version, values, constraints, editable: raw.editable, effectDescription: raw.effectDescription as string | null, updatedAt: raw.updatedAt as string | null, updatedBy: raw.updatedBy as string | null };
+  return { version: raw.version, values, constraints, editable: raw.editable, effectDescription: raw.effectDescription as string | null, updatedAt: raw.updatedAt as string | null, updatedBy: raw.updatedBy as string | null, updatedByIdentity: parseAdminIdentity(raw.updatedByIdentity) };
 }
 export function parsePaymentStatus(raw: unknown, userId: string): PaymentPasswordStatus {
   if (!isPaymentRecord(raw) || raw.userId !== userId || !["UNSET", "SET", "LOCKED"].includes(String(raw.state)) || !optionalTime(raw.updatedAt) || !optionalTime(raw.lockedUntil) || !timestamp(raw.observedAt) || raw.state === "LOCKED" && !timestamp(raw.lockedUntil)) throw invalid();
@@ -59,7 +62,7 @@ export function parsePaymentAttempts(raw: unknown, userId: string): PaymentPassw
 }
 export function parsePaymentReceipt(raw: unknown, commandKey: string): PaymentPolicyReceipt {
   if (!isPaymentRecord(raw) || raw.commandKey !== commandKey || !["APPLIED", "REJECTED", "PENDING"].includes(String(raw.status)) || !optionalText(raw.auditId) || !optionalTime(raw.changedAt) || !optionalText(raw.changedBy) || typeof raw.reason !== "string" || raw.reason.trim().length < 8 || !optionalText(raw.effectDescription) || raw.status === "APPLIED" && (!raw.auditId || !raw.changedAt || !raw.changedBy || !raw.effectDescription)) throw invalid();
-  return { commandKey, status: raw.status as PaymentPolicyReceipt["status"], auditId: raw.auditId as string | null, changedAt: raw.changedAt as string | null, changedBy: raw.changedBy as string | null, reason: raw.reason, oldValues: parsePaymentValues(raw.oldValues), newValues: parsePaymentValues(raw.newValues), effectDescription: raw.effectDescription as string | null };
+  return { commandKey, status: raw.status as PaymentPolicyReceipt["status"], auditId: raw.auditId as string | null, changedAt: raw.changedAt as string | null, changedBy: raw.changedBy as string | null, changedByIdentity: parseAdminIdentity(raw.changedByIdentity), reason: raw.reason, oldValues: parsePaymentValues(raw.oldValues), newValues: parsePaymentValues(raw.newValues), effectDescription: raw.effectDescription as string | null };
 }
 
 export type PaymentSecurityType = "PAYMENT_PASSWORD_LOCK" | "PAYMENT_PASSWORD_EXCEPTION" | "UNSUPPORTED";
@@ -71,9 +74,9 @@ export type PaymentSecurityRecord = {
 };
 export type PaymentSecuritySummary = { userId: string; observedAt: string; record: PaymentSecurityRecord | null };
 export type PaymentSecurityPage = { records: PaymentSecurityRecord[]; total: number; pageNum: number; pageSize: number };
-export type PaymentSecurityAudit = { id: string; occurredAt: string; operator: string; action: string; reason: string };
+export type PaymentSecurityAudit = { id: string; occurredAt: string; operator: string; operatorIdentity?: AdminIdentity | null; action: string; reason: string };
 export type PaymentSecurityDetail = { record: PaymentSecurityRecord; attempts: PaymentPasswordAttempts; audit: PaymentSecurityAudit[] };
-export type PaymentReleaseReceipt = { commandKey: string; status: "APPLIED" | "REJECTED" | "PENDING" | "NOT_FOUND"; userId: string; recordId: string; operation: "RELEASE_LOCK" | "CLEAR_EXCEPTION"; auditId: string | null; changedAt: string | null; changedBy: string | null; reason: string | null; record: PaymentSecurityRecord | null };
+export type PaymentReleaseReceipt = { commandKey: string; status: "APPLIED" | "REJECTED" | "PENDING" | "NOT_FOUND"; userId: string; recordId: string; operation: "RELEASE_LOCK" | "CLEAR_EXCEPTION"; auditId: string | null; changedAt: string | null; changedBy: string | null; changedByIdentity?: AdminIdentity | null; reason: string | null; record: PaymentSecurityRecord | null };
 const stableId = (value: unknown): value is string => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value);
 const presentText = (value: unknown): value is string => typeof value === "string" && value.trim().length > 0;
 export function parsePaymentSecurityRecord(raw: unknown, userId?: string): PaymentSecurityRecord {
@@ -101,7 +104,7 @@ export function parsePaymentSecurityDetail(raw: unknown, userId: string, recordI
   if (record.id !== recordId) throw invalid();
   const audit = raw.audit.map(row => {
     if (!isPaymentRecord(row) || !stableId(row.id) || !timestamp(row.occurredAt) || !presentText(row.operator) || !presentText(row.action) || !presentText(row.reason)) throw invalid();
-    return { id: row.id, occurredAt: row.occurredAt, operator: row.operator, action: row.action, reason: row.reason };
+    return { id: row.id, occurredAt: row.occurredAt, operator: row.operator, operatorIdentity: parseAdminIdentity(row.operatorIdentity), action: row.action, reason: row.reason };
   });
   return { record, attempts: parsePaymentAttempts(raw.attempts, userId), audit };
 }
@@ -109,5 +112,5 @@ export function parsePaymentReleaseReceipt(raw: unknown, expected: { commandKey:
   if (!isPaymentRecord(raw) || raw.commandKey !== expected.commandKey || raw.userId !== expected.userId || raw.recordId !== expected.recordId || raw.operation !== expected.operation || !["APPLIED", "REJECTED", "PENDING", "NOT_FOUND"].includes(String(raw.status)) || !optionalText(raw.auditId) || !optionalTime(raw.changedAt) || !optionalText(raw.changedBy) || !optionalText(raw.reason)) throw invalid();
   const record = raw.record === null ? null : parsePaymentSecurityRecord(raw.record, expected.userId);
   if (record && (record.id !== expected.recordId || record.type !== (expected.operation === "RELEASE_LOCK" ? "PAYMENT_PASSWORD_LOCK" : "PAYMENT_PASSWORD_EXCEPTION")) || raw.status === "APPLIED" && (!raw.auditId || !raw.changedAt || !raw.changedBy || !presentText(raw.reason) || raw.reason.trim().length < 8 || !record || record.state !== "RELEASED")) throw invalid();
-  return { commandKey: expected.commandKey, userId: expected.userId, recordId: expected.recordId, operation: expected.operation, status: raw.status as PaymentReleaseReceipt["status"], auditId: raw.auditId as string | null, changedAt: raw.changedAt as string | null, changedBy: raw.changedBy as string | null, reason: raw.reason as string | null, record };
+  return { commandKey: expected.commandKey, userId: expected.userId, recordId: expected.recordId, operation: expected.operation, status: raw.status as PaymentReleaseReceipt["status"], auditId: raw.auditId as string | null, changedAt: raw.changedAt as string | null, changedBy: raw.changedBy as string | null, changedByIdentity: parseAdminIdentity(raw.changedByIdentity), reason: raw.reason as string | null, record };
 }

@@ -1,3 +1,4 @@
+import { parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { isAdminAuthFailure, resetAdminSession } from "@/lib/admin/auth-session";
 import { displayAdminReadError, formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { outcomeStaysUnknown } from "@/lib/admin/outcome-classification";
@@ -16,6 +17,7 @@ export type DeveloperAccessRequest = {
   sourceEnvironment: "PRODUCTION" | "SANDBOX";
   runId: string;
   reviewer: string | null;
+  reviewerIdentity?: AdminIdentity | null;
   reviewReason: string | null;
   reviewedAt: string | null;
   createdAt: string | null;
@@ -72,6 +74,7 @@ export function parseDeveloperAccessRequest(value: unknown): DeveloperAccessRequ
     requestNo: row.requestNo as string, userId: count(row.userId, 1), userNo: row.userNo == null ? null : text(row.userNo), company: text(row.company), email: text(row.email),
     useCase: text(row.useCase), status: status as DeveloperAccessStatus, sourceEnvironment: environment as DeveloperAccessRequest["sourceEnvironment"],
     runId: text(row.runId), reviewer: nullableText(row.reviewer), reviewReason: nullableText(row.reviewReason),
+    reviewerIdentity: parseAdminIdentity(row.reviewerIdentity),
     reviewedAt: timestamp(row.reviewedAt), createdAt: timestamp(row.createdAt), updatedAt: timestamp(row.updatedAt), source: "server",
   };
 }

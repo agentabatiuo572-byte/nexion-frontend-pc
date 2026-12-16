@@ -310,14 +310,14 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, onReturnTo, pendingS
   }, []);
 
   // 客服名单没读到时不把编号给运营看（TX-03）。
-  const agentName = (id: string) => options?.supportAgents.find((agent) => String(agent.id) === id)?.name ?? TEXT.agentUnknown;
+  const appliedAgent = options?.supportAgents.find((agent) => String(agent.id) === applied.supportAgentId);
   const chips = [
     applied.phoneNotice && { key: "phoneNotice", label: TEXT.phoneChip, onRemove: () => applyField("phoneNotice", false) },
     applied.keyword.trim() && { key: "keyword", label: `关键词：${applied.keyword.trim()}`, onRemove: () => applyField("keyword", "") },
     applied.status && { key: "status", label: `状态：${STATUS_LABEL[applied.status]}`, onRemove: () => applyField("status", "") },
     applied.tag && { key: "tag", label: `用途标签：${TAG_LABEL[applied.tag]}`, onRemove: () => applyField("tag", "") },
     applied.rank && { key: "rank", label: `${TEXT.rank}：${applied.rank}`, onRemove: () => applyField("rank", "") },
-    applied.supportAgentId && { key: "agent", label: `${TEXT.agent}：${agentName(applied.supportAgentId)}`, onRemove: () => applyField("supportAgentId", "") },
+    applied.supportAgentId && { key: "agent", label: `${TEXT.agent}：${appliedAgent?.name ?? TEXT.agentUnknown}`, labelIdentity: appliedAgent?.nameIdentity, onRemove: () => applyField("supportAgentId", "") },
   ].filter((chip): chip is { key: string; label: string; onRemove: () => void } => !!chip);
   const filtered = chips.length > 0;
   const unapplied = !sameFilters({ ...draft, keyword: draft.keyword.trim() }, { ...applied, keyword: applied.keyword.trim() });
@@ -475,7 +475,7 @@ export function C7ListBody({ reloadKey, onLoaded, onDenied, onReturnTo, pendingS
             </FilterField>
             <FilterField label={TEXT.agent}>
               <Select aria-label={TEXT.agent} value={draft.supportAgentId} onChange={(value) => setDraft({ ...draft, supportAgentId: value })}
-                options={[{ value: "", label: TEXT.allAgents }, ...(options?.supportAgents ?? []).map((agent) => ({ value: String(agent.id), label: agent.name }))]} />
+                options={[{ value: "", label: TEXT.allAgents }, ...(options?.supportAgents ?? []).map((agent) => ({ value: String(agent.id), label: agent.name, labelIdentity: agent.nameIdentity }))]} />
             </FilterField>
           </>}
           moreCount={moreCount}

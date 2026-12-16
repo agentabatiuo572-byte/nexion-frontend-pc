@@ -1,3 +1,4 @@
+import { adminAccountIdentity, parseAdminIdentity, type AdminIdentity } from "./admin-identity";
 import { fetchDirectCommandReceiptDetails, type DirectCommandReceiptState } from "./direct-command-receipt";
 import { formatAdminApiError } from "./error-messages";
 import { INTERFACE_LANGUAGES, type InterfaceLanguageCode } from "./platform-experience-client";
@@ -145,7 +146,17 @@ export type RobotTeamLeg = Output<typeof leg>;
 
 const robotIdentity = { userId: id, userNo, nickname: text };
 const robotRef = shape(robotIdentity);
-const supportAgent = shape({ id, name: text });
+const adminIdentity: Parser<AdminIdentity | null | undefined> = value => {
+  try { return parseAdminIdentity(value); }
+  catch { return INVALID; }
+};
+const supportAgent: Parser<{ id: number; name: string; nameIdentity?: AdminIdentity | null }> = value => {
+  if (!isRecord(value)) return INVALID;
+  const agentId = id(value.id), name = text(value.name);
+  if (agentId === INVALID || name === INVALID) return INVALID;
+  try { return { id: agentId, name, nameIdentity: adminAccountIdentity(name, value.username, value.alias) }; }
+  catch { return INVALID; }
+};
 const slots = shape({ used: count, cap: count });
 const balances = { usdt: decimal, uvt: decimal };
 const pendingCounts = shape({ withdrawals: count, ambassadorApplications: count });
@@ -205,7 +216,7 @@ const decidedBy: Parser<string | number> = (value) => {
 const ambassadorApplication = shape({
   applicationId: id, ...robotIdentity, rank, city: text, eventDate: date, budgetUsdt: decimal,
   bucket: oneOf("venue", "kol", "print", "dev"), materialState: oneOf("NOT_SUBMITTED", "PENDING", "NEEDS_MORE", "PASSED"),
-  submittedAt: instant, status: oneOf("PENDING", "APPROVED", "REJECTED"), decidedAt: optional(instant), decidedBy: optional(decidedBy),
+  submittedAt: instant, status: oneOf("PENDING", "APPROVED", "REJECTED"), decidedAt: optional(instant), decidedBy: optional(decidedBy), decidedByIdentity: adminIdentity,
 });
 const nonEmptyText = guard((value): value is string => isText(value) && value.trim().length > 0);
 const robotBank = shape({ code: nonEmptyText, name: nonEmptyText });
@@ -277,12 +288,19 @@ const payoutAccounts = shape({
 });
 const ambassadorApplications = shape({ records: list(ambassadorApplication) });
 
-export type RobotLogValue = null | boolean | string | number | RobotLogValue[] | { [key: string]: RobotLogValue };
+export type RobotLogValue = null | boolean | string | number | RobotLogValue[] | ({ [key: string]: RobotLogValue } & { supportAgentIdentity?: AdminIdentity | null });
 const jsonValue = guard((value): value is RobotLogValue =>
   value === null || typeof value === "boolean" || isText(value) || typeof value === "number"
   || Array.isArray(value) || isRecord(value));
+const logValue: Parser<RobotLogValue> = value => {
+  const parsed = jsonValue(value);
+  if (!isRecord(parsed) || parsed.supportAgentIdentity === undefined) return parsed;
+  const identity = adminIdentity(parsed.supportAgentIdentity);
+  if (identity === INVALID || identity === undefined) return INVALID;
+  return { ...parsed, supportAgentIdentity: identity && { ...identity } };
+};
 const robotLog = shape({
-  at: instant, operator: text, action: text, before: jsonValue, after: jsonValue,
+  at: instant, operator: text, operatorIdentity: adminIdentity, action: text, before: logValue, after: logValue,
   note: nullable(text), commandKey: nullable(text),
 });
 

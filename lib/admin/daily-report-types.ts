@@ -1,3 +1,5 @@
+import type { AdminIdentity } from "./admin-identity";
+
 export type Metrics = {
   walletTopupUsdt: string; walletTopupCount: number;
   directPurchaseUsdt: string; directPurchaseCount: number;
@@ -10,7 +12,7 @@ export type Metrics = {
   firstDepositCount: number;
 };
 
-export type Operator = { name: string; account: string };
+export type Operator = { name: string; account: string; alias?: string | null; nameIdentity?: AdminIdentity | null };
 export type Coverage = "full" | "partial" | "none";
 export type ReportDay = { date: string; coverage: Coverage; metrics: Metrics | null };
 
@@ -19,6 +21,7 @@ export type Remark = {
   id: number; version: number;
   startDate: string; endDate: string;
   name: string; description: string | null;
+  createdBy?: Operator;
   updatedBy: Operator; updatedAtText: { full: string; short: string };
   totalDays: number;
   /** 只有日报回包里的备注有：区间内的天数和小计。 */

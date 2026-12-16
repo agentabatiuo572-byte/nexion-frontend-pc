@@ -32,7 +32,7 @@ import { C7_TEXT } from "./c7-text";
 import "./c7-create-drawer.css";
 
 /** 「给它建下级」传当前机器人：上级预填为它，有专属客服、用途标签的一并预填（PRD §6.3）。RobotDetail 可以直接传。 */
-export type C7CreateSponsor = RobotRef & { supportAgent?: { id: number; name: string }; tags?: readonly RobotTag[] };
+export type C7CreateSponsor = RobotRef & { supportAgent?: RobotDetail["supportAgent"]; tags?: readonly RobotTag[] };
 
 export interface C7CreateDrawerProps {
   /** 预填的上级（团队页签「给它建下级」传当前机器人）；列表页头打开时不传。 */
@@ -284,14 +284,15 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlo
   const comparable = (value: Form) => JSON.stringify({ ...value, sponsorText: "" });
   const dirty = comparable(form) !== comparable(initial.current);
   const tags = options?.tags ?? (["DEMO", "TRAINING", "TEST"] as RobotTag[]);
-  const supportAgentName = options?.supportAgents.find((agent) => String(agent.id) === form.supportAgentId)?.name
-    ?? (sponsor?.supportAgent && String(sponsor.supportAgent.id) === form.supportAgentId ? sponsor.supportAgent.name : undefined);
+  const supportAgent = options?.supportAgents.find((agent) => String(agent.id) === form.supportAgentId)
+    ?? (sponsor?.supportAgent && String(sponsor.supportAgent.id) === form.supportAgentId ? sponsor.supportAgent : undefined);
+  const supportAgentName = supportAgent?.name;
   const supportAgentOptions = useMemo(() => {
-    const list = options?.supportAgents.map((agent) => ({ value: String(agent.id), label: agent.name })) ?? [];
+    const list = options?.supportAgents.map((agent) => ({ value: String(agent.id), label: agent.name, labelIdentity: agent.nameIdentity })) ?? [];
     // 预填的客服不在名单里（已停用）时照样显示，提交时后端按 ROBOT_SUPPORT_AGENT_INVALID 拒（OP-81）。
-    if (form.supportAgentId && supportAgentName && !list.some((option) => option.value === form.supportAgentId)) list.unshift({ value: form.supportAgentId, label: supportAgentName });
+    if (form.supportAgentId && supportAgentName && !list.some((option) => option.value === form.supportAgentId)) list.unshift({ value: form.supportAgentId, label: supportAgentName, labelIdentity: supportAgent?.nameIdentity });
     return list;
-  }, [options, form.supportAgentId, supportAgentName]);
+  }, [options, form.supportAgentId, supportAgentName, supportAgent]);
   const timeValue = registeredAtValue(form.registeredAt);
   // 已选的上级还在框里（预填或刚选中）：候选就是它自己，不再搜索。
   const sponsorList: SearchOption[] = sponsorSettled && form.sponsor ? [{ value: String(form.sponsor.userId), label: form.sponsor.nickname, extra: form.sponsor.userNo }] : keyword ? sponsorOptions : [];
@@ -306,7 +307,7 @@ export function C7CreateDrawer({ sponsor, onClose, onCreated, recovery, writeBlo
   const facts = [
     { label: T.nickname, value: form.nickname.trim() },
     { label: T.language, value: INTERFACE_LANGUAGES.find((language) => language.code === form.language)?.zhName ?? "—" },
-    { label: T.supportAgent, value: supportAgentName ?? "—" },
+    { label: T.supportAgent, value: supportAgentName ?? "—", valueIdentity: supportAgent?.nameIdentity },
     { label: T.factSponsor, value: form.sponsor ? <>{form.sponsor.nickname} <span data-mono="" className="rd-weak">{form.sponsor.userNo}</span></> : T.none },
     { label: T.tags, value: form.tags.length ? form.tags.map((tag) => TAG_LABEL[tag]).join("、") : T.none },
     { label: T.registeredAt, value: timeValue ? `${businessStamp(timeValue)}（${businessZone().label}）` : T.now },
