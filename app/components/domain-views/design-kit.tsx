@@ -4200,7 +4200,9 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   // 表单自己写了校验提示的，理由下面的清单不再写一遍（VS-105）。
   const formFeedback = surface && activeBusinessForm?.kind === "multi-field" ? activeBusinessForm.feedback?.(businessValue) : undefined;
   // 已经写在字段下的不再列一遍。
-  const shownInFields = surface && activeBusinessForm?.kind === "multi-field" ? [...Object.values(multiFieldIssues(activeBusinessForm, businessValue)), ...(formFeedback?.invalid ? [formFeedback.message] : [])]
+  // 图片上传失败时，BusinessFormBlock 画的字段下已写着失败原因（格式、大小或接口报错）；inlineApproval 自己画表单时这里不知道，不算。
+  const failedUploadFields = activeBusinessForm?.kind === "multi-field" && !inlineApproval?.renderForm ? multiFieldShownFields(activeBusinessForm, businessValue).filter((f) => f.inputKind === "asset-upload" && uploadStates[f.key] === "failed") : [];
+  const shownInFields = surface && activeBusinessForm?.kind === "multi-field" ? [...Object.values(multiFieldIssues(activeBusinessForm, businessValue)), ...(formFeedback?.invalid ? [formFeedback.message] : []), ...failedUploadFields.map((f) => f.label)]
     : surface && activeBusinessForm?.kind === "disclosure-jurisdiction" ? [appVisibleTextError(businessValue.name, "适用范围名称") ?? "", ...(activeBusinessForm.mode === "create" ? [DISCLOSURE_JURISDICTION_CODE_HELP] : [])] : [];
   const listedMissing = businessMissing.filter((message) => !shownInFields.includes(message));
   const submittedValue = spec?.submitEditValue
@@ -4211,6 +4213,8 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
   const reviewBlock = editReview?.kind === "loading" ? "正在加载…" : editReview?.kind === "conflict" ? "请先加载最新" : editReview?.kind === "error" ? editReview.message : undefined;
   const sameAsCurrent = !!spec?.disallowCurrent && !!newVal.trim() && (newVal.trim() === spec.current?.trim() || (kind === "number" && compareEditDecimals(newVal, spec.current ?? "") === 0));
   const uploadBlocked = Object.values(uploadStates).some(Boolean);
+  // 卡住提交的只有字段下已写明原因的上传失败时，不再出提示条（DT-12）；还在上传、或失败的字段下没写原因的照旧出。
+  const uploadFailedShown = Object.entries(uploadStates).every(([key, state]) => !state || failedUploadFields.some((f) => f.key === key));
   // 对象状态变了或已不在：框里只留橙黄提示和「取消」（VS-107），不再画过期的改动和理由框。
   const finalConflict = !!readConflict && !readConflict.review && readConflict.final;
   const canConfirm = !blockedReason && !buttonDisabledReason && !readConflict && !readingConflict && !recoveryQueryOnly && (retryApproval || pendingReason !== undefined ? !submitting && !approvalOnlyLookup && !inlineApproval?.disabledReason && !pendingRecovery?.blockedReason && !pendingRecovery?.state?.replayBlock
@@ -4242,6 +4246,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
         .map((f) => multiFieldShownError(blockForm, f.key, blockIssues, formFeedback, attempted, businessLeft)),
       // 不指向某一项的跨字段错误写在整组下面，时机和 BusinessFormBlock 一样。
       formFeedback?.invalid && !formFeedback.field && (attempted || businessLeft.form) ? formFeedback.message : undefined,
+      ...failedUploadFields.map((f) => f.label),
     ] : blockForm?.kind === "disclosure-jurisdiction" ? [
       appVisibleTextError(businessValue.name, "适用范围名称"),
       blockForm.mode === "create" && (attempted || businessLeft.fields.code) ? DISCLOSURE_JURISDICTION_CODE_HELP : undefined,
@@ -4263,7 +4268,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
     inlineApproval?.disabledReason && inNotice,
     businessSelectionLoading && inNotice,
     !editRejectedShown && reviewBlock && (editReview?.kind === "error" && editReview.rejected ? reviewBlock : inNotice),
-    uploadBlocked && inNotice,
+    uploadBlocked && (uploadFailedShown ? "先改好标出的项" : inNotice),
     markedShown && "先改好标出的项",
     !editValueOk && !(editShown && !editRejectedShown) && (editIssue ? editIssue : sameAsCurrent ? "和当前值一样，没有改动" : kind === "number" && (newVal.trim() || numberBad) ? editNumberError(spec!) : `填写${spec?.label ?? "新值"}`),
     ...businessMissing.filter((message) => !businessShown.includes(message)).map((message) => message.replace(/。+$/, "")),
@@ -4617,7 +4622,7 @@ export function OperationConfirmModal({ action, title, detail, content, amplifie
         )}
         </fieldset>
       )}
-      {uploadBlocked && (surface
+      {uploadBlocked && !uploadFailedShown && (surface
         ? <div role="alert" className="rd-confirm-alert"><RdNotice tone="warn">{Object.values(uploadStates).includes("uploading") ? "图片正在上传，请完成后再提交。" : "图片上传失败，请重新上传或明确清除图片后再提交。"}</RdNotice></div>
         : <div role="alert" className="itint" style={{ marginTop: 8 }}>
         {Object.values(uploadStates).includes("uploading") ? "图片正在上传，请完成后再提交。" : "图片上传失败，请重新上传或明确清除图片后再提交。"}
