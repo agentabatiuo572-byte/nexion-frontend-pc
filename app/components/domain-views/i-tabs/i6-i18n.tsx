@@ -2187,6 +2187,12 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const courseApprovalRows = (Array.isArray(courseApprovals) ? courseApprovals : []).filter(row => !courseRecords.some(record =>
     record.ticketStatus === "pending" && record.payload.kind === "proposal"
     && record.payload.input.obj === row.obj && record.payload.input.command.op === row.operationCode));
+  const rangeUnknownCount = rangeView.rows.filter(rangeRowNeedsAttention).length;
+  const unknownCount = courseRecords.filter((record) => record.ticketStatus !== "pending" && !record.receiptKnown).length + ordinaryRecords.length + rangeUnknownCount;
+  const submittedCount = courseRecords.filter((record) => record.ticketStatus !== "pending" && record.receiptKnown).length + Number(ownSubmitted);
+  // 页面结论已经写了审批进度没加载到时，面板里不再重复这句（VS-105）。
+  const approvalsFailedInConclusion = courseApprovalsFailed && !!data && unknownCount === 0 && submittedCount === 0;
+  const approvalsFailedInPanel = courseApprovalsFailed && !approvalsFailedInConclusion;
   const courseRecovery = (() => {
         if (view !== "learn") return null;
         const records = courseRecords;
@@ -2204,9 +2210,9 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
             release: () => { try { return expiredNotFound ? releaseExpiredRange(record) : releaseRejectedRange(record); } finally { updateRecovery(value => value + 1); } } }); },
           onReadjust: (row) => { dismissReceipt(row); openRangeDrawer(); }, onDismiss: dismissReceipt,
           onContinue: () => void continueRange(), onDiscard: () => { setRangeKept(null); setRangeCourse(null); } });
-        if (!records.length && !approvals.length && !ordinaryItems.length && !drafts.length && !rangeItems.length && !courseApprovalsFailed) return null;
+        if (!records.length && !approvals.length && !ordinaryItems.length && !drafts.length && !rangeItems.length && !approvalsFailedInPanel) return null;
         // 图标底跟最重的一行：有结果未知或超过 24 小时才橙黄，只有待审批、回执和草稿时中性（V06）。
-        const attention = rangeView.rows.some(rangeRowNeedsAttention) || records.some(record => record.ticketStatus !== "pending") || ordinaryItems.length > 0 || courseApprovalsFailed;
+        const attention = rangeView.rows.some(rangeRowNeedsAttention) || records.some(record => record.ticketStatus !== "pending") || ordinaryItems.length > 0 || approvalsFailedInPanel;
         const courseTitle = (id: string) => nexGridBrandText(allCourses.find((course) => course.id === id)?.title ?? id);
         const subject = (record: HIRewardCommand) => record.payload.kind === "proposal"
           ? `${record.payload.input.action.split(" · ")[0]} · ${courseTitle(record.payload.input.obj)} ${String(record.payload.input.command.params.version ?? "")}`.trim()
@@ -2285,7 +2291,7 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
           actions={canReadA2 && <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reloadCourseApprovals()}>刷新审批进度</Button>}>
           <ul className="i6-pending" aria-label="待处理的课程操作">
             {recoveryAll ? rows : rows.slice(0, 3)}
-            {courseApprovalsFailed && <li><Notice tone="danger">{COURSE_APPROVALS_READ_FAILED}，{COURSE_APPROVALS_REFRESH_NEXT}</Notice></li>}
+            {approvalsFailedInPanel && <li><Notice tone="danger">{COURSE_APPROVALS_READ_FAILED}，{COURSE_APPROVALS_REFRESH_NEXT}</Notice></li>}
           </ul>
           {recoveryMore(rows.length)}
         </Panel>;
@@ -2634,9 +2640,6 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   const weekly = operatorCopyText(I6_STATS.weeklyNexPayout);
   // 原精度文本只加千分位、补到两位，不舍入；不是数字时照原文显示。
   const weeklyValue = (raw => i6Amount(raw) === undefined ? raw : uvtText(raw))(weekly.replace(/\s*UVT$/, ""));
-  const rangeUnknownCount = rangeView.rows.filter(rangeRowNeedsAttention).length;
-  const unknownCount = courseRecords.filter((record) => record.ticketStatus !== "pending" && !record.receiptKnown).length + ordinaryRecords.length + rangeUnknownCount;
-  const submittedCount = courseRecords.filter((record) => record.ticketStatus !== "pending" && record.receiptKnown).length + Number(ownSubmitted);
   const rangePending = rangeView.rows.some((row) => row.kind === "pending" && !row.submitted);
   const pendingCourseCount = new Set([...courseApprovalRows.map(row => row.obj), ...courseRecords.filter(record => record.ticketStatus === "pending")
     .map(record => record.payload.kind === "proposal" ? record.payload.input.obj : "")].filter(Boolean)).size;
@@ -2740,7 +2743,8 @@ function I18nLearningPage({ ctx, view }: { ctx: ICtx; view: "i18n" | "learn" }) 
   };
 
   return <>
-    <Conclusion state={conclusion.state} icon={conclusion.state === "ok" ? BadgeCheck : conclusion.state === "warn" ? TriangleAlert : conclusion.state === "unknown" ? undefined : GraduationCap} hint={conclusion.hint}>{conclusion.text}</Conclusion>
+    <Conclusion state={conclusion.state} icon={conclusion.state === "ok" ? BadgeCheck : conclusion.state === "warn" ? TriangleAlert : conclusion.state === "unknown" ? undefined : GraduationCap} hint={conclusion.hint}
+      action={approvalsFailedInConclusion && !courseRecovery && <Button size="sm" icon={<RefreshCw size={14} aria-hidden />} onClick={() => void reloadCourseApprovals()}>刷新审批进度</Button>}>{conclusion.text}</Conclusion>
     {conflictUi}
     {courseRecovery}
     {ordinaryClosure}{recoveryDialogs}
