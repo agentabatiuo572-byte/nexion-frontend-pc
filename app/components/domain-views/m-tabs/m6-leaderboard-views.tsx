@@ -4,7 +4,7 @@
  * M6 业绩榜（改版）的展示件：前三名、全部排名、分页、公开成绩。只画接口给的数，不另算名次和差距。
  * 数字写法：金额按后端原值，千分位，去掉补的末尾 0，同一组按最多的小数位对齐（至少两位），不舍入、不缩写；人数千分位。
  */
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import { ListOrdered, Trophy } from "lucide-react";
 import { BlockState, Button, Cell, Explain, Fact, Facts, Notice, Panel, Select, StatusTag, Table, TableLoading, TableMessage, Td, Th, Tr } from "@/app/components/rd";
@@ -263,6 +263,61 @@ export function previousGapText(extra: BoardExtra | undefined, board: SupportBoa
   return board === "netContribution" ? <>{flowShown(amountDisplay(gap.value))} USDT</> : `${countText(gap.value)} 人`;
 }
 
+/** 全部排名五列成绩的比例（占内容区宽度的百分数）；宽屏（内容区 ≥1330）不用它，五列平分客服列以外的宽度（V8）。 */
+const RANKING_SHARES = { amount: 12.5, inflow: 12.5, withdrawal: 12.5, fp: 9.5, bound: 11 };
+
+/** 全部排名的列宽（ST-75、ST-03、ST-04 具名例外）：量出每列的下限写进表格的变量，再算五列一起收的比例 --m6-fit，样式按它们分宽度。
+ *  客服列下限：客服格两行里不能省略的部分（完整账号、资格标签、离前一名差、和名字相同时只写一份的账号）按原宽量，名字和组名只算省略后留下的两个字。
+ *  五列成绩下限：表头两行、这一页每格的两行（数值和第二行）都按原宽量。都加单元格内边距，取这一页最宽的一格。
+ *  分法：五列先按比例（宽屏按平分）；客服列放不下时五列按同一个比例一起收，收到下限的列停下，空出来的给客服列；全都收到下限还放不下，样式让表格在横滚区里变宽。 */
+function fitRankingColumns(table: HTMLTableElement) {
+  const head = table.tHead!.rows[0];
+  const textWidth = (element: Element) => { const range = document.createRange(); range.selectNodeContents(element); return range.getBoundingClientRect().width; };
+  const padding = (cell: Element) => { const style = getComputedStyle(cell); return parseFloat(style.paddingLeft) + parseFloat(style.paddingRight); };
+  let agentNeed = 0;
+  for (const identity of table.querySelectorAll(".m6-identity")) {
+    const text = identity.querySelector(".m6-identity-text")!, cell = identity.closest("td")!;
+    let line = 0;
+    for (const textLine of text.children) {
+      const items = [...textLine.children];
+      if (!items.length) continue;
+      let width = items[items.length - 1].getBoundingClientRect().right - items[0].getBoundingClientRect().left;
+      for (const item of items) {
+        const clip = item.classList.contains("m6-group") ? item : item.matches(".m6-name:not([data-whole])") ? item.querySelector(".rd-cell-clip") : null;
+        if (clip) width -= clip.clientWidth - Math.min(clip.scrollWidth, 3 * parseFloat(getComputedStyle(clip).fontSize));
+      }
+      line = Math.max(line, width);
+    }
+    agentNeed = Math.max(agentNeed, text.getBoundingClientRect().left - cell.getBoundingClientRect().left + line + parseFloat(getComputedStyle(cell).paddingRight));
+  }
+  const columns = Object.keys(RANKING_SHARES) as (keyof typeof RANKING_SHARES)[];
+  const needs = columns.map((column) => {
+    const th = head.querySelector<HTMLTableCellElement>(`th[data-col="${column}"]`)!;
+    let need = padding(th) + textWidth(th.querySelector(".m6-th")!);
+    for (const body of table.tBodies) for (const row of body.rows) {
+      if (row.cells.length !== head.cells.length) continue;  // 加载占位、空表、抽屉开着时合成一格的「见右侧」不算
+      const cell = row.cells[th.cellIndex];
+      for (const line of cell.querySelectorAll(".rd-cell-main, .rd-cell-sub")) need = Math.max(need, padding(cell) + textWidth(line));
+    }
+    return Math.ceil(need);
+  });
+  const page = table.closest(".m6-page")!, pageStyle = getComputedStyle(page);
+  const width = page.clientWidth - parseFloat(pageStyle.paddingLeft) - parseFloat(pageStyle.paddingRight);
+  const wide = width >= 1330, agent = wide ? Math.max(320, Math.ceil(agentNeed)) : Math.ceil(agentNeed);
+  const room = width - 104 - parseFloat(getComputedStyle(table).getPropertyValue("--m6-op")) - agent;
+  const prefs = columns.map((column) => wide ? room / columns.length : RANKING_SHARES[column] * width / 100);
+  // 收到下限的列按下限算，其余按同一个比例分剩下的宽度；收一次可能又有列碰到下限，所以多算几遍。少分 1px：列宽带小数时不多出一条横滚。
+  let fit = 1;
+  for (let pass = 0; pass <= columns.length; pass++) {
+    let floor = 0, flexible = 0;
+    prefs.forEach((pref, index) => { if (pref * fit <= needs[index]) floor += needs[index]; else flexible += pref; });
+    fit = Math.max(0, Math.min(1, (room - 1 - floor) / flexible || 0));
+  }
+  table.style.setProperty("--m6-agent-need", `${Math.ceil(agentNeed)}px`);
+  columns.forEach((column, index) => table.style.setProperty(`--m6-need-${column}`, `${needs[index]}px`));
+  table.style.setProperty("--m6-fit", String(Math.floor(fit * 1e4) / 1e4));
+}
+
 export function RankingTable({ board, movement: showMovement = true, state, perf, extra, delivered, mine, openId, mergedId, privateRead, onOpen, onCustomers }: {
   board: SupportBoardKey;
   /** 名次变化：后端新版只在「本月」给，其他时间段整项不显示，不留空也不写「—」（第 6 条）。 */
@@ -303,9 +358,9 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
         : shown(customers)} {...gapNote(row.customers)} /></Td>
     </>;
   };
-  /** 客服格两行（DP-13）：名字和「我」；第二行先写完整登录账号，再写组或离前一名差。账号不省略。
-   *  名字放不下时省略：名字那段带 rd-cell-clip，Cell 量得到；聚焦名字按钮时气泡写「名字 · 账号 · 组」，鼠标走原生 title（ST-04、CP-35），不多一个 Tab 停靠点。
-   *  账号和名字相同时只写名字这一份，它同时是账号：完整显示，放不下换行（data-whole，B259）。 */
+  /** 客服格两行（DP-13）：名字和「我」；第二行先写完整登录账号，再写组和资格或离前一名差。账号、资格、离前一名差都不省略、不折行。
+   *  名字、组名放不下时省略：两段都带 rd-cell-clip，Cell 量得到；聚焦名字按钮时气泡写「名字 · 账号 · 组」，鼠标走原生 title（ST-04、CP-35），不多一个 Tab 停靠点。
+   *  账号和名字相同时只写名字这一份，它同时是账号：一行写完，不省略（data-whole，B259）。 */
   const identity = (row: SupportBoardRow, note: ReactNode, self = false) => {
     const account = agentAccount(row);
     const full = `${agentText(row)} · ${row.groupName || "待分组"}`;
@@ -318,16 +373,30 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
     </span>} />;
   };
   const viewButton = (row: SupportBoardRow) => <Td sticky="end"><Button size="sm" onClick={() => onOpen(row.id)}>查看成绩<span className="rd-sr-only">：{agentText(row)}</span></Button></Td>;
-  const groupNote = (row: SupportBoardRow) => <>{row.groupName || "待分组"}<QualificationTag row={row} /></>;
+  const groupNote = (row: SupportBoardRow) => <><span className="m6-group rd-cell-clip">{row.groupName || "待分组"}</span><QualificationTag row={row} /></>;
   const mineGap = mine && previousGapText(extra(mine.id), board);
   /** 名次格第二行的名次变化：普通行和「我的成绩」共用；movement 为 false 时整项不写。 */
   const moveNote = (row: SupportBoardRow) => {
     const text = showMovement && row.rankStatus === "confirmed" ? movementText(row) : undefined;
     return text ? <span className="m6-move" data-kind={row.movement.kind}>{text.replace("较上一业务日", "").replace("和上一业务日", "")}</span> : undefined;
   };
+  // 列宽下限（fitRankingColumns）在这几种时候重量：内容区变宽变窄（头像在 ≤900 时收起、跨过 1330 换宽屏分法）、表头和行的内容变了（换页、搜索、换榜单、抽屉开着时成绩合成一格、数据读回）、字体加载完。
+  // 两个观察者都只在挂载时建一次：行和成绩每次渲染都是新对象，按 props 写依赖等于每次渲染都量，所以改看表格里的内容（节点、文字、主列标记 data-primary）有没有变。
+  const headRef = useRef<HTMLTableSectionElement>(null);
+  useLayoutEffect(() => {
+    const table = headRef.current!.parentElement as HTMLTableElement;
+    const fit = () => fitRankingColumns(table);
+    fit();
+    let alive = true;
+    void document.fonts?.ready.then(() => { if (alive) fit(); });
+    const resize = new ResizeObserver(fit), content = new MutationObserver(fit);
+    resize.observe(table.parentElement!);
+    content.observe(table, { subtree: true, childList: true, characterData: true, attributeFilter: ["data-primary"] });
+    return () => { alive = false; resize.disconnect(); content.disconnect(); };
+  }, []);
   return <Table label="全部排名" className="m6-table">
-    <thead><tr>
-      <Th data-col="rank">名次</Th>
+    <thead ref={headRef}><tr>
+      <Th data-col="rank" sticky="start">名次</Th>
       <Th data-col="agent">客服</Th>
       <Th data-col="amount" align="right" data-primary={primary("amount")}><span className="m6-th">业绩额<small>USDT</small></span></Th>
       <Th data-col="inflow" align="right"><span className="m6-th">客户入金<small>{delivered ? "USDT · 入金人数" : "USDT"}</small></span></Th>
@@ -338,8 +407,8 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
     </tr></thead>
     {mine && state.kind === "ready" && state.rows.length > 0 && <tbody className="m6-mine">
       <Tr onOpen={() => onOpen(mine.id)} selected={openId === mine.id} mark="hit">
-        <Td><Cell main={<span className="m6-mine-title">我的成绩</span>} sub={moveNote(mine)} /></Td>
-        <Td>{identity(mine, mergedId === mine.id ? undefined : mineGap ? <>离前一名差 {mineGap}</> : groupNote(mine))}</Td>
+        <Td sticky="start"><Cell main={<span className="m6-mine-title">我的成绩</span>} sub={moveNote(mine)} /></Td>
+        <Td>{identity(mine, mergedId === mine.id ? undefined : mineGap ? <span className="m6-gap">离前一名差 {mineGap}</span> : groupNote(mine))}</Td>
         {metricCells(mine)}
         {viewButton(mine)}
       </Tr>
@@ -350,7 +419,7 @@ export function RankingTable({ board, movement: showMovement = true, state, perf
         : state.rows.map((row) => {
           const self = row.id === state.selfId;
           return <Tr key={row.id} onOpen={() => onOpen(row.id)} selected={openId === row.id} mark={self ? "hit" : undefined} data-self={self ? "true" : undefined}>
-            <Td><Cell main={row.rankStatus === "confirmed" && row.rank !== null ? <span className="m6-rank">{row.isTied && <small>并列第</small>}{row.rank}</span> : shown("—")}
+            <Td sticky="start"><Cell main={row.rankStatus === "confirmed" && row.rank !== null ? <span className="m6-rank">{row.isTied && <small>并列第</small>}{row.rank}</span> : shown("—")}
               sub={moveNote(row)} /></Td>
             <Td>{identity(row, groupNote(row), self)}</Td>
             {metricCells(row)}

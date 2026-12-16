@@ -72,19 +72,39 @@
 /* 全部排名：搜索在面板标题行右边。 */
 .m6-page .m6-search { display: flex; align-items: center; gap: var(--rd-space-2); }
 .m6-page .m6-search .rd-input { width: 220px; }
-/* 列宽（ST-75）：名次 104、操作 120 定宽（含内边距）；五列成绩按比例；客服不写宽度、吃剩余。按列标识写，不按序号。 */
-.m6-page .m6-table { table-layout: fixed; }
+/* 列宽（ST-75、ST-03）：名次 104、操作 120 定宽（含内边距）；五列成绩按内容区宽度的比例分（cqw：表格被撑宽时它们不跟着变宽），客服列不写宽度、吃剩余。按列标识写，不按序号。
+   每列有下限，RankingTable 量好写上：五列成绩是表头两行和这一页最宽的数值完整可读（--m6-need-*），客服列是客服格里不能省略的部分（--m6-agent-need，ST-04 具名例外）。
+   客服列放不下时五列按同一个比例一起收（--m6-fit 从 1 往下），收到下限的列停下，空出来的给客服列；全都收到下限还放不下，整张表才在横滚区里变宽，名次和操作列固定。 */
+.m6-page .m6-table {
+  --m6-op: 120px;
+  --m6-agent: var(--m6-agent-need, 0px);
+  --m6-amount: max(var(--m6-need-amount, 0px), 12.5cqw * var(--m6-fit, 1));
+  --m6-inflow: max(var(--m6-need-inflow, 0px), 12.5cqw * var(--m6-fit, 1));
+  --m6-withdrawal: max(var(--m6-need-withdrawal, 0px), 12.5cqw * var(--m6-fit, 1));
+  --m6-fp: max(var(--m6-need-fp, 0px), 9.5cqw * var(--m6-fit, 1));
+  --m6-bound: max(var(--m6-need-bound, 0px), 11cqw * var(--m6-fit, 1));
+  table-layout: fixed;
+  min-width: calc(104px + var(--m6-op) + var(--m6-agent) + var(--m6-amount) + var(--m6-inflow) + var(--m6-withdrawal) + var(--m6-fp) + var(--m6-bound));
+}
 .m6-page .m6-table th { box-sizing: border-box; }
 .m6-page .m6-table th[data-col="rank"] { width: 104px; }
-.m6-page .m6-table th[data-col="amount"], .m6-page .m6-table th[data-col="inflow"], .m6-page .m6-table th[data-col="withdrawal"] { width: 12.5%; }
-.m6-page .m6-table th[data-col="fp"] { width: 9.5%; }
-.m6-page .m6-table th[data-col="bound"] { width: 11%; }
-.m6-page .m6-table th[data-col="op"] { width: 120px; }
-/* 宽屏：客服列最宽 320，余量平分给五列成绩（V8）。 */
+.m6-page .m6-table th[data-col="amount"] { width: var(--m6-amount); }
+.m6-page .m6-table th[data-col="inflow"] { width: var(--m6-inflow); }
+.m6-page .m6-table th[data-col="withdrawal"] { width: var(--m6-withdrawal); }
+.m6-page .m6-table th[data-col="fp"] { width: var(--m6-fp); }
+.m6-page .m6-table th[data-col="bound"] { width: var(--m6-bound); }
+.m6-page .m6-table th[data-col="op"] { width: var(--m6-op); }
+/* 宽屏：客服列 320（这一页的账号放不下时按需放宽），五列平分余下的宽度（V8）；下限和收法同上。 */
 @container m6-page (min-width: 1330px) {
-  .m6-page .m6-table th[data-col="agent"] { width: 320px; }
-  .m6-page .m6-table th[data-col="amount"], .m6-page .m6-table th[data-col="inflow"], .m6-page .m6-table th[data-col="withdrawal"],
-  .m6-page .m6-table th[data-col="fp"], .m6-page .m6-table th[data-col="bound"] { width: auto; }
+  .m6-page .m6-table {
+    --m6-agent: max(320px, var(--m6-agent-need, 0px));
+    --m6-share: calc((100cqw - 104px - var(--m6-op) - var(--m6-agent)) / 5 * var(--m6-fit, 1));
+    --m6-amount: max(var(--m6-need-amount, 0px), var(--m6-share));
+    --m6-inflow: max(var(--m6-need-inflow, 0px), var(--m6-share));
+    --m6-withdrawal: max(var(--m6-need-withdrawal, 0px), var(--m6-share));
+    --m6-fp: max(var(--m6-need-fp, 0px), var(--m6-share));
+    --m6-bound: max(var(--m6-need-bound, 0px), var(--m6-share));
+  }
 }
 /* 每格两行，第二行不折行（ST-04）。 */
 .m6-page .m6-table .rd-cell-sub { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -114,10 +134,14 @@
 .m6-page .m6-identity { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
 .m6-page .m6-identity-text { display: flex; flex-direction: column; min-width: 0; }
 .m6-page .m6-identity-text .sl-person-name { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; }
-.m6-page .m6-identity-text .rd-note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--rd-space-1) var(--rd-space-2); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-/* 第二行的登录账号（B259）：字号颜色跟这一行（辅助、弱文字）；完整显示，不省略。和组放不下一行时组换到下一行；账号单独一行还放不下才按字折行。 */
-.m6-page .m6-identity-text .m6-account { flex: 0 1 auto; min-width: 0; white-space: normal; overflow-wrap: anywhere; }
-/* 「账号 · 组」的点：flex 间距 8 两边各收成 4，和「名字 · 账号」的点一样宽；放不下时点留在账号后面，组换到下一行，账号不从中间断开。 */
+/* 第二行一行写完（每格最多两行，ST-04）：完整登录账号（B259，字号颜色跟这一行）、资格标签、「离前一名差 …」都不省略、不折行；只有组名放不下时省略，
+   组名带 rd-cell-clip，进 Cell 的截断测量，悬停和键盘聚焦名字都看得到全文。客服列按这些留宽，见列宽。 */
+.m6-page .m6-identity-text .rd-note { display: flex; align-items: center; gap: var(--rd-space-2); min-width: 0; white-space: nowrap; }
+.m6-page .m6-identity-text .rd-note > * { flex: none; }
+.m6-page .m6-identity-text .rd-note > .m6-group { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+/* 第二行里的标签跟第二行同字号，不撑高这一行（同 .rd-cell-sub .rd-tag）。 */
+.m6-page .m6-identity-text .rd-note .rd-tag { font-size: inherit; line-height: inherit; }
+/* 「账号 · 组」的点：flex 间距 8 两边各收成 4，和「名字 · 账号」的点一样宽。 */
 .m6-page .m6-identity-text .m6-account-sep { margin-inline: calc(var(--rd-space-1) - var(--rd-space-2)); }
 /* 公开成绩副标题里的账号整段换行，不在「-」处断开；比整行还长才按字折行。 */
 .m6-page .m6-sub-account { display: inline-block; max-width: 100%; overflow-wrap: anywhere; }
@@ -127,10 +151,9 @@
 .m6-page .m6-identity-text .m6-name .rd-cell-clip { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .m6-page .m6-table .rd-cell:has(> .rd-cell-main > .m6-identity) { max-width: none; }
 .m6-page .m6-table .rd-cell-main:has(> .m6-identity) { overflow: visible; }
-/* 账号和名字相同、只写一份时（B259），这一份也是账号：完整显示，放不下换行，不省略；按钮随行数长高，一行时仍是 24。
-   账号只有字母、数字和 . _ -，不带空格：按字折行，两行等长，不留两三个字的孤行。 */
-.m6-page .m6-identity-text .sl-person-name .m6-name[data-whole] { height: auto; min-height: var(--rd-control-h-sm); white-space: normal; text-align: left; }
-.m6-page .m6-identity-text .m6-name[data-whole] :is(.rd-btn-face, .rd-cell-clip) { overflow: visible; white-space: normal; word-break: break-all; text-wrap: balance; }
+/* 账号和名字相同、只写一份时（B259），这一份也是账号：一行写完，不省略、不折行，组写在第二行；客服列按它留宽。 */
+.m6-page .m6-identity-text .sl-person-name .m6-name[data-whole] { flex: none; max-width: none; overflow: visible; }
+.m6-page .m6-identity-text .m6-name[data-whole] :is(.rd-btn-face, .rd-cell-clip) { overflow: visible; text-overflow: clip; }
 .m6-page .m6-podium-name[data-whole] { word-break: break-all; text-wrap: balance; }
 .m6-page .m6-count-link { padding: 0; border: 0; background: none; font: inherit; cursor: pointer; }
 .m6-page .m6-empty { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: var(--rd-space-2); }
@@ -150,7 +173,7 @@
 @container m6-page (max-width: 900px) {
   .m6-page .m6-search .rd-input { width: 200px; }
   .m6-page .m6-table .m6-avatar { display: none; }
-  .m6-page .m6-table th[data-col="op"] { width: 104px; }
+  .m6-page .m6-table { --m6-op: 104px; }
   .m6-page .m6-podium[data-count="4"] { --m6-cols: 2; }
 }
 .m6-page .m6-me { flex: none; display: inline-flex; align-items: center; height: 18px; padding: 0 6px; border-radius: var(--rd-radius-tag); background: var(--rd-progress-bg); color: var(--rd-progress); font-size: var(--rd-text-aux); line-height: var(--rd-lh-aux); font-weight: var(--rd-weight-medium); }
