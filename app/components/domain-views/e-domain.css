@@ -762,15 +762,29 @@
 
 .e6-page .rd-table .rd-cell[data-full] { max-width: none; }
 .e6-page .rd-table .rd-cell[data-full] :is(.rd-cell-main,.rd-cell-sub) { white-space: normal; overflow-wrap: anywhere; }
-.e6-page :is(.e6-tasks-table,.e6-phones-table) tbody td:first-child { min-width: 180px; }
-/* 用户手机表列宽定在表头上：读取中、读取失败、空结果时表头不挪位（BUG-419 E6-19）；设备列拿剩下的宽度。 */
-.e6-page .e6-phones-table { table-layout: fixed; }
-.e6-page .e6-phones-table .e6-pcol-user { width: 200px; }
-.e6-page .e6-phones-table .e6-pcol-status { width: 136px; }
-.e6-page .e6-phones-table .e6-pcol-daily { width: 144px; }  /* 表头带单位「每日收益（USDT）」，格子里只写数字（TX-19、TX-40） */
-.e6-page .e6-phones-table .e6-pcol-battery { width: 120px; }
-.e6-page .e6-phones-table .e6-pcol-task { width: 240px; }
-.e6-page .e6-phones-table .e6-pcol-action { width: 96px; }
+.e6-page .e6-tasks-table tbody td:first-child { min-width: 180px; }
+/* 用户手机表列宽按可见列与内容定最小宽（BUG-892，ST-75、VS-66）：放得下时不横滚，设备列吃剩余；放不下时按 --e6-phones-min 展开横滚，首末列固定。 */
+.e6-page .e6-phones-table {
+  --e6-col-device: 180px;
+  --e6-col-user: 200px;
+  --e6-col-status: 136px;
+  --e6-col-daily: 144px;
+  --e6-col-battery: 120px;
+  --e6-col-task: 240px;
+  --e6-col-action: 80px;
+  table-layout: fixed;
+  min-width: var(--e6-phones-min, 180px);
+}
+.e6-page .e6-phones-table th { box-sizing: border-box; }
+.e6-page .e6-phones-table .e6-pcol-user { width: var(--e6-col-user); }
+.e6-page .e6-phones-table .e6-pcol-status { width: var(--e6-col-status); }
+.e6-page .e6-phones-table .e6-pcol-daily { width: var(--e6-col-daily); }  /* 表头带单位「每日收益（USDT）」，格子里只写数字（TX-19、TX-40） */
+.e6-page .e6-phones-table .e6-pcol-battery { width: var(--e6-col-battery); }
+.e6-page .e6-phones-table .e6-pcol-task { width: var(--e6-col-task); }
+.e6-page .e6-phones-table .e6-pcol-action { width: var(--e6-col-action); }
+/* 右对齐的电量和心跳后紧接左对齐的当前任务，至少留 12px 间距（ST-75）。 */
+.e6-page .e6-phones-table :is(th.e6-pcol-task, td.e6-phone-task) { padding-inline-start: var(--rd-space-4); }
+.e6-page .e6-phone-panel .rd-table-scroll { scroll-padding-inline: var(--e6-col-device, 180px) var(--e6-col-action, 80px); }
 
 .e6-page .e6-tier-long .rd-stepbar-list { grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); }
 
@@ -826,7 +840,7 @@
 .e6-device-slots { display: inline-flex; align-items: center; gap: 12px; }
 .e6-serial { font-size: var(--rd-text-aux); overflow-wrap: anywhere; word-break: break-all; }  /* 长实例号均匀折行，不在「PHONE-」后断开 */
 .e6-no-action, .e6-help { color: var(--rd-text-3); font-size: var(--rd-text-aux); line-height: var(--rd-lh-body); }
-.e6-no-action { display: block; width: 72px; min-width: 72px; max-width: 72px; line-height: var(--rd-lh-aux); }
+.e6-no-action { display: inline-block; line-height: var(--rd-lh-aux); }
 .e6-task-reward { display: inline-grid; justify-items: end; gap: 2px; font-variant-numeric: tabular-nums; }
 .e6-pending-list { display: grid; gap: 12px; }
 .e6-pending-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 16px; }
