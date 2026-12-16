@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import {
   beginAdminLogout,
+  beginAdminLogoutVerification,
   cancelAdminLogout,
   completeAdminLogout,
   renewAdminAuthLifecycle,
@@ -12,6 +13,7 @@ import { adminShellSessionKey } from "@/lib/admin/shell-authorities";
 import { clearPageTabAccount, hidePageTabAccount, selectPageTabAccount } from "@/lib/nav/page-tab-record";
 import { selectDrawerTripSession } from "@/lib/nav/team-drawer-trip";
 import { useUI } from "@/lib/store/ui";
+import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
 
 export interface AdminSession {
   adminId: number;
@@ -65,6 +67,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       // A session response that started before logout must not reopen the
       // shell while the revocation response is still being confirmed.
       if (state.logoutPending) return state;
+      if (state.logoutUnknown) cancelAdminLogout();
       const identityChanged =
         state.session == null
         || state.session.adminId !== session.adminId
@@ -74,6 +77,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       if (identityChanged || accessChanged) {
         renewAdminAuthLifecycle();
         selectDrawerTripSession(sessionKey);
+        useAdminUi.getState().setExpanded(DEFAULT_EXPANDED_GROUPS);
       }
       if (identityChanged) useUI.getState().dismissPersistentToasts();
       selectPageTabAccount(session.adminId);
@@ -107,10 +111,7 @@ export const useAdminAuth = create<AdminAuthState>()((set) => ({
       logoutError: message,
     }));
   },
-  beginLogoutVerification: () => {
-    // Keep the visual gate closed while allowing one authoritative session GET.
-    cancelAdminLogout();
-  },
+  beginLogoutVerification: beginAdminLogoutVerification,
   failLogoutUnknown: (message) => {
     set({
       logoutPending: false,

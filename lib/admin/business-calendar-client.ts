@@ -1,3 +1,4 @@
+import { adminAuthLifecycleEpoch, adminReadCurrent, AdminAuthEpochChangedError } from "@/lib/admin/auth-lifecycle";
 import { formatAdminApiError, guardedFetch } from "@/lib/admin/error-messages";
 import { parseBusinessTime, setBusinessZone } from "@/lib/admin/business-time";
 
@@ -14,6 +15,7 @@ export type BusinessCalendarView = {
 };
 type ApiResult<T> = { code: number; message?: string; data?: T };
 const BASE = "/api/admin/platform/business-calendar";
+let latestCalendarRead = 0;
 
 export function parseBusinessCalendar(raw: unknown): BusinessCalendarView {
   const object = (value: unknown): value is Record<string, unknown> => !!value && typeof value === "object" && !Array.isArray(value);
@@ -42,9 +44,15 @@ async function request(path: string, init?: RequestInit): Promise<BusinessCalend
 
 /** Reads the calendar and publishes the current zone to every time label in the console. */
 export async function fetchBusinessCalendar(options: { signal?: AbortSignal } = {}): Promise<BusinessCalendarView> {
+  const sequence = ++latestCalendarRead;
+  const epoch = adminAuthLifecycleEpoch();
   const view = await request("", options);
   options.signal?.throwIfAborted();
-  setBusinessZone({ zoneId: view.currentZoneId, label: view.currentZoneLabel, offset: view.currentOffset });
+  if (!adminReadCurrent(epoch)) throw new AdminAuthEpochChangedError();
+  // 各调用方仍拿到自己的日历，只有最后发出的读取能更新全站时区。
+  if (sequence === latestCalendarRead) {
+    setBusinessZone({ zoneId: view.currentZoneId, label: view.currentZoneLabel, offset: view.currentOffset });
+  }
   return view;
 }
 

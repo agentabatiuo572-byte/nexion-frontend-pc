@@ -27,7 +27,7 @@ import { canAccessResolvedPath, defaultConsolePath, effectiveMenuPageName, findB
 import { teamPageName } from "@/lib/nav/team-analysis";
 import { useAdminTheme } from "@/app/components/rd/theme-switch";
 import { useAdminAuth } from "@/lib/store/admin-auth";
-import { DEFAULT_EXPANDED_GROUPS, useAdminUi } from "@/lib/store/admin-ui";
+import { useAdminUi } from "@/lib/store/admin-ui";
 import { Sidebar } from "./sidebar";
 import { TopBar } from "./topbar";
 import { PageTransition } from "./page-transition";
@@ -147,9 +147,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   const [bootstrapState, setBootstrapState] = useState<AdminBootstrapState>("checking");
   const bootstrapStateRef = useRef(bootstrapState);
   bootstrapStateRef.current = bootstrapState;
-  const [maintenanceBanner, setMaintenanceBanner] = useState(false);
   const [narrow, setNarrow] = useState(false);
-  const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const bootstrapAttemptRef = useRef(0);
   const bootstrapReadRef = useRef<{ epoch: number } | null>(null);
   useEffect(() => setMounted(true), []);
@@ -160,13 +158,11 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   }, []);
   useEffect(() => {
     const media = window.matchMedia("(max-width: 640px)");
-    const update = () => { setNarrow(media.matches); if (!media.matches) setMobileNavOpen(false); };
+    const update = () => setNarrow(media.matches);
     update(); media.addEventListener("change", update);
     return () => media.removeEventListener("change", update);
   }, []);
   const pathname = tabPath(usePathname() ?? "/");
-  const main = useRef<HTMLElement>(null);
-  useEffect(() => setMobileNavOpen(false), [pathname]);
   const router = useRouter();
 
   const isAuthenticated = useAdminAuth((s) => s.isAuthenticated);
@@ -180,20 +176,12 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   const logoutPending = useAdminAuth((s) => s.logoutPending);
   const logoutUnknown = useAdminAuth((s) => s.logoutUnknown);
   const logoutError = useAdminAuth((s) => s.logoutError);
-  const operatorRaw = useAdminAuth((s) => s.operator);
   const signIn = useAdminAuth((s) => s.signIn);
   const signOut = useAdminAuth((s) => s.signOut);
-  const collapsedRaw = useAdminUi((s) => s.sidebarCollapsed);
-  const expandedRaw = useAdminUi((s) => s.expandedGroups);
   const authorities = session?.authorities ?? [];
-  const canReadA3 = authorities.includes("platform_a3_read");
-  const canReadMContent = authorities.includes("service_m1_read") || authRole === "superadmin" || authRole === "super";
   const sessionKey = adminShellSessionKey(session, authEpoch);
   // 登录后按这个账号记住的主题切换；登录前用本机最近一次的选择。
   useAdminTheme(session?.adminId);
-  // 还没迁移的页面内容区保持深色，侧栏和顶栏跟主题走（06 VS-95）。
-  const legacyPage = !isRedesignedPath(pathname);
-  const servicePending = useServicePendingCount(canReadMContent, sessionKey);
   const observedAuthEpochRef = useRef(authEpoch);
   const [justLoggedIn, setJustLoggedIn] = useState(false);
   const enterAfterLogin = () => {
@@ -214,6 +202,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
    * （和 60 秒刷新一样，页面上的草稿不被卸掉，接口仍由服务端把关）。外壳不在已登录状态时照常走校验门。
    */
   const restoreAdminSession = useCallback(async (signal?: AbortSignal, background = false) => {
+    if (useAdminAuth.getState().logoutPending) return;
     const attempt = ++bootstrapAttemptRef.current;
     const read = { epoch: adminAuthLifecycleEpoch() };
     bootstrapReadRef.current = read;
@@ -235,7 +224,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       }
     } catch (error) {
       if (signal?.aborted || attempt !== bootstrapAttemptRef.current) return;
-      if (quiet && !(error instanceof AdminAuthEpochChangedError)) return;
+      if (useAdminAuth.getState().logoutPending || (quiet && !(error instanceof AdminAuthEpochChangedError))) return;
       // Do not turn transport failures or malformed 200s into an anonymous
       // session. Protected content and the login form both stay closed.
       setBootstrapState("error");
@@ -268,6 +257,13 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     window.addEventListener("support-scope-invalidated", invalidate);
     return () => window.removeEventListener("support-scope-invalidated", invalidate);
   }, [mounted, restoreAdminSession]);
+
+  useEffect(() => {
+    if (!logoutPending) return;
+    // 取消退出后，退出前的切页校验也不能再把当前页切到错误门。
+    bootstrapAttemptRef.current += 1;
+    bootstrapReadRef.current = null;
+  }, [logoutPending]);
 
   useEffect(() => {
     if (observedAuthEpochRef.current === authEpoch) return;
@@ -308,14 +304,16 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     };
   }, [mounted, restoreAdminSession]);
 
+  // 退出核对由退出流程单独读取；取消退出后重新启动外壳读取。
+  const readsEnabled = mounted && bootstrapState === "authenticated" && isAuthenticated && !logoutPending && !logoutUnknown;
   // R-1: every time label follows the business time zone set in A3; refreshed on focus and on each page switch so a zone that just took effect shows up.
   useEffect(() => {
-    if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated) return;
+    if (!readsEnabled) return;
     const load = () => { void fetchBusinessCalendar().catch(() => undefined); };
     load();
     window.addEventListener("focus", load);
     return () => window.removeEventListener("focus", load);
-  }, [mounted, bootstrapState, isAuthenticated, pathname]);
+  }, [readsEnabled, pathname, sessionKey]);
   // Time labels and day / month cuts are computed during render (some once at mount): remount the page when the zone changes.
   const [zoneKey, setZoneKey] = useState(() => businessZone().zoneId);
   useEffect(() => subscribeBusinessZone(() => setZoneKey(businessZone().zoneId)), []);
@@ -323,7 +321,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
   // A6/A7 changes must reach an already-open console without requiring a full reload.
   // Focus refresh handles operators returning to the tab; the interval closes the long-open-tab gap.
   useEffect(() => {
-    if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated) return;
+    if (!readsEnabled) return;
     let disposed = false;
     let refreshing = false;
     let canRefreshAfterReadDenial = true;
@@ -368,7 +366,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       window.removeEventListener(PERMISSION_DENIED_EVENT, onDenied);
       window.clearInterval(timer);
     };
-  }, [authEpoch, bootstrapState, confirmAdminSession, isAuthenticated, mounted, signOut]);
+  }, [authEpoch, confirmAdminSession, readsEnabled, signOut]);
 
   useEffect(() => {
     if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || logoutPending || logoutUnknown || !session) return;
@@ -406,9 +404,92 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
     };
   }, [authEpoch, bootstrapState, isAuthenticated, logoutPending, logoutUnknown, mounted, session?.adminId, signIn, signOut, restoreAdminSession]);
 
-  // 维护提示：进后台、A3 改动后和每次切页各读一次，读回前保留当前提示。
+  const role = mounted ? authRole : "auditor";
+  const domains = useMemo(() => resolveVisibleDomains({
+    role,
+    roleCode: session?.roleCode,
+    menuCodes: session?.menuCodes,
+    menuNodes: session?.menuNodes,
+    authorities: session?.authorities ?? [],
+    supportReadModes: session?.supportReadModes,
+    supportScopedReader: session?.supportScopedReader,
+  }), [role, session?.roleCode, session?.authorities, session?.menuCodes, session?.menuNodes, session?.supportReadModes, session?.supportScopedReader]);
+  const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes, session?.supportScopedReader);
+  // 落地规则只在登录后用一次（Q-20）。刷新、书签直达、点侧栏都留在 /，一块都看不到的账号除外（PG-22）。
+  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
+  const canSeeHome = b0HasAnyBlock(blocks);
+  const canStayHome = !justLoggedIn && canSeeHome;
+  const shouldRedirectHome = pathname === "/" && landingPath !== null && landingPath !== "/" && !canStayHome;
+  const denied = !canAccessResolvedPath(domains, pathname)
+    || readDenied?.authEpoch === authEpoch && readDenied.pathname === pathname;
+  const redirecting = isAuthenticated && landingPath !== null && shouldRedirectHome;
+  const confirmedAccount = readsEnabled ? session?.adminId : undefined;
+
   useEffect(() => {
-    if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || !canReadA3) {
+    if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || landingPath === null) return;
+    if (shouldRedirectHome) router.replace(landingPath);
+    else setJustLoggedIn(false);
+  }, [
+    isAuthenticated,
+    mounted,
+    bootstrapState,
+    domains,
+    landingPath,
+    router,
+    shouldRedirectHome,
+  ]);
+
+  function sessionGate() {
+    if (logoutPending) return <AdminLogoutGate />;
+    if (logoutUnknown) return <AdminSessionRecoveryGate onRetry={() => void restoreAdminSession()} />;
+    if (sessionResolution === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
+    if (!mounted || bootstrapState === "checking") return <AdminSessionBootstrapGate />;
+    if (bootstrapState === "error") return <AdminSessionRecoveryGate error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
+    if (bootstrapState === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
+    if (!isAuthenticated) return <LoginGate onAuthenticated={enterAfterLogin} />;
+    if (landingPath === null) return <AdminSessionRecoveryGate noAccess error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
+    if (redirecting) return <AdminRouteRedirectGate />;
+    return null;
+  }
+
+  const gate = sessionGate();
+  return (
+    <>
+      {gate}
+      <SessionShell key={sessionKey} sessionKey={sessionKey} hidden={!!gate} narrow={narrow} zoneKey={zoneKey}
+        tabs={{ adminId: confirmedAccount, pathname, domains, landingPath, canSeeHome, denied }}>
+        {children}
+      </SessionShell>
+      {/* 权限变化和页面重开后仍保留提示。 */}
+      {!gate && <PermissionDeniedToast />}
+    </>
+  );
+}
+
+// 会话校验留在外层；身份或授权变化时连同页签的滚动监听一起重建，切页不重挂。
+function SessionShell({ sessionKey, hidden, narrow, zoneKey, tabs, children }: {
+  sessionKey: string; hidden: boolean; narrow: boolean; zoneKey: string;
+  tabs: Omit<Parameters<typeof usePageTabs>[0], "main">; children: React.ReactNode;
+}) {
+  const { pathname, domains, landingPath, canSeeHome, denied } = tabs;
+  const main = useRef<HTMLElement>(null);
+  const pageTabs = usePageTabs({ ...tabs, main });
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  useEffect(() => setMobileNavOpen(false), [pathname, narrow]);
+  const collapsedRaw = useAdminUi((s) => s.sidebarCollapsed);
+  const collapsed = narrow ? !mobileNavOpen : collapsedRaw;
+  const expanded = useAdminUi((s) => s.expandedGroups);
+  const role = useAdminAuth((s) => s.role);
+  const operator = useAdminAuth((s) => s.operator);
+  const session = useAdminAuth((s) => s.session);
+  const authorities = session?.authorities ?? [];
+  const canReadMContent = authorities.includes("service_m1_read") || role === "superadmin" || role === "super";
+  const servicePending = useServicePendingCount(tabs.adminId !== undefined && canReadMContent, sessionKey);
+  // 只在同一会话内切页、A3 改动后重读时保留原提示。新会话从关闭开始。
+  const canReadA3 = tabs.adminId !== undefined && authorities.includes("platform_a3_read");
+  const [maintenanceBanner, setMaintenanceBanner] = useState(false);
+  useEffect(() => {
+    if (!canReadA3) {
       setMaintenanceBanner(false);
       return;
     }
@@ -428,62 +509,16 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
       disposed = true;
       window.removeEventListener("a3:runtime-flags-changed", onChanged);
     };
-  }, [bootstrapState, canReadA3, isAuthenticated, mounted, pathname]);
+  }, [canReadA3, pathname]);
 
-  const role = mounted ? authRole : "auditor";
-  const operator = mounted ? operatorRaw : "总管理员";
-  const collapsed = mounted ? (narrow ? !mobileNavOpen : collapsedRaw) : false;
-  const expanded = mounted ? expandedRaw : DEFAULT_EXPANDED_GROUPS;
-  const domains = useMemo(() => resolveVisibleDomains({
-    role,
-    roleCode: session?.roleCode,
-    menuCodes: session?.menuCodes,
-    menuNodes: session?.menuNodes,
-    authorities: session?.authorities ?? [],
-    supportReadModes: session?.supportReadModes,
-    supportScopedReader: session?.supportScopedReader,
-  }), [role, session?.roleCode, session?.authorities, session?.menuCodes, session?.menuNodes, session?.supportReadModes, session?.supportScopedReader]);
-  const landingPath = defaultConsolePath(role, domains, authorities, session?.supportReadModes, session?.supportScopedReader);
-  // 落地规则只在登录后用一次（Q-20）。刷新、书签直达、点侧栏都留在 /，一块都看不到的账号除外（PG-22）。
-  const blocks = b0Blocks(authorities, role, canAccessResolvedPath(domains, B0_SUPPORT_TODO_PATH), session?.supportReadModes, session?.supportScopedReader);
-  const canSeeHome = b0HasAnyBlock(blocks);
-  const canStayHome = !justLoggedIn && canSeeHome;
-  const shouldRedirectHome = pathname === "/" && landingPath !== null && landingPath !== "/" && !canStayHome;
-  const denied = !canAccessResolvedPath(domains, pathname)
-    || readDenied?.authEpoch === authEpoch && readDenied.pathname === pathname;
-  const redirecting = isAuthenticated && landingPath !== null && shouldRedirectHome;
-  const confirmedAccount = mounted && bootstrapState === "authenticated" && isAuthenticated && !logoutPending && !logoutUnknown ? session?.adminId : undefined;
-  const pageTabs = usePageTabs({ adminId: confirmedAccount, pathname, domains, landingPath, canSeeHome, denied, main });
+  if (hidden || landingPath === null) return null;
   const menu = findByPath(pathname, domains)?.l2;
-
-  useEffect(() => {
-    if (!mounted || bootstrapState !== "authenticated" || !isAuthenticated || landingPath === null) return;
-    if (shouldRedirectHome) router.replace(landingPath);
-    else setJustLoggedIn(false);
-  }, [
-    isAuthenticated,
-    mounted,
-    bootstrapState,
-    domains,
-    landingPath,
-    router,
-    shouldRedirectHome,
-  ]);
-
-  if (logoutPending) return <AdminLogoutGate />;
-  if (logoutUnknown) return <AdminSessionRecoveryGate onRetry={() => void restoreAdminSession()} />;
-  if (sessionResolution === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
-  if (!mounted || bootstrapState === "checking") return <AdminSessionBootstrapGate />;
-  if (bootstrapState === "error") return <AdminSessionRecoveryGate error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
-  if (bootstrapState === "anonymous") return <LoginGate onAuthenticated={enterAfterLogin} />;
-  if (!isAuthenticated) return <LoginGate onAuthenticated={enterAfterLogin} />;
-  if (landingPath === null) return <AdminSessionRecoveryGate noAccess error={logoutError ?? undefined} onRetry={() => void restoreAdminSession()} onLogout={() => void logoutWithoutAccess()} />;
-  if (redirecting) return <AdminRouteRedirectGate />;
+  // 还没迁移的页面内容区保持深色，侧栏和顶栏跟主题走（06 VS-95）。
+  const legacyPage = !isRedesignedPath(pathname);
 
   return (
     <ConsoleMenuContext.Provider value={{ canSeeHome, current: menu, rememberedHrefs: pageTabs.rememberedHrefs }}>
     <div
-      key={session?.adminId}
       className="grid h-screen w-screen overflow-clip"
       data-royalty-shell={pathname === "/network/royalty" ? "" : undefined}
       style={{
@@ -530,7 +565,7 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
         }}
       >
         <div className="content-shell">
-          {maintenanceBanner && (
+          {canReadA3 && maintenanceBanner && (
             <div role="status" className="rd-maintenance">
               <b>平台维护提示已开启</b> · 当前后台可能正在进行维护操作，请谨慎提交高风险变更。
             </div>
@@ -547,8 +582,6 @@ function ConsoleShellFrame({ children }: { children: React.ReactNode }) {
         </div>
       </main>
     </div>
-    {/* 独立于业务内容，权限变化和页面重开后仍保留提示。 */}
-    <PermissionDeniedToast />
     </ConsoleMenuContext.Provider>
   );
 }

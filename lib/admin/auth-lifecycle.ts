@@ -100,7 +100,9 @@ async function guardedAdminRead(
   onUnauthorized: (() => void) | undefined,
 ) {
   const state = lifecycleState();
-  if (state.logoutPending) throw new AdminLogoutAbortError();
+  // During logout verification only the session probe may pass the gate.
+  const verifying = state.logoutPending && !state.readsBlocked && adminReadPath(input, init) === "/api/admin/auth/session";
+  if (state.logoutPending && !verifying) throw new AdminLogoutAbortError();
   if (state.readsBlocked) throw new AdminAuthEpochChangedError();
   const requestEpoch = state.epoch;
   const signals: AbortSignal[] = [];
@@ -113,11 +115,10 @@ async function guardedAdminRead(
       : AbortSignal.any(signals);
 
   const response = await nativeFetch(input, { ...init, signal });
-  const current = lifecycleState();
-  if (requestEpoch !== current.epoch) {
+  if (requestEpoch !== state.epoch || state.readsBlocked || (state.logoutPending && !verifying)) {
     // Let the browser transport consume and settle the real HTTP response.
     // The synthetic response is an explicit business-layer stale result: old
-    // old success/auth-failure data cannot be parsed or published, while DevTools records
+    // success/auth-failure data cannot be parsed or published, while DevTools records
     // the underlying request as completed rather than ERR_ABORTED.
     await response.arrayBuffer();
     return new Response(JSON.stringify({
@@ -133,7 +134,7 @@ async function guardedAdminRead(
       },
     });
   }
-  if (response.status === 401 && !current.logoutPending && !current.readsBlocked) onUnauthorized?.();
+  if (response.status === 401) onUnauthorized?.();
   return response;
 }
 
@@ -173,8 +174,15 @@ export function installAdminAuthFetchLifecycle(onUnauthorized: () => void) {
 export function beginAdminLogout() {
   const state = lifecycleState();
   if (state.logoutPending) return;
+  // Invalidate pre-logout reads even if verification later cancels logout.
+  state.epoch += 1;
   state.logoutPending = true;
   state.readsBlocked = true;
+}
+
+export function beginAdminLogoutVerification() {
+  const state = lifecycleState();
+  if (state.logoutPending) state.readsBlocked = false;
 }
 
 /** Snapshot used by full-envelope session readers, including body parsing. */
@@ -185,6 +193,11 @@ export function adminAuthLifecycleEpoch() {
 export function adminAuthActivityAllowed() {
   const state = lifecycleState();
   return !state.logoutPending && !state.readsBlocked;
+}
+
+/** Recheck after consuming the body, before publishing shared read results. */
+export function adminReadCurrent(epoch: number) {
+  return epoch === adminAuthLifecycleEpoch() && adminAuthActivityAllowed();
 }
 
 export function cancelAdminLogout() {
