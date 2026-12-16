@@ -278,6 +278,8 @@ a.hm-todo:hover { filter: brightness(.97); }
 .hm-todo[data-tone="danger"] { background: var(--rd-rose-soft); box-shadow: inset 3.5px 0 0 var(--rd-rose-bar); }
 .hm-todo[data-tone="danger"] .hm-todo-t { color: var(--rd-rose); }
 .hm-todo[data-failed] { background: var(--rd-surface-subtle); box-shadow: inset 3.5px 0 0 var(--rd-border-strong); }
+.hm-todo[data-unknown] { cursor: default; }
+.hm-todo[data-unknown] .hm-todo-t { color: var(--rd-ink-2); }
 .hm-todo-top { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .hm-own { display: inline-flex; align-items: center; gap: 3px; flex: none; height: 20px; padding: 0 7px; border-radius: var(--rd-r-pill); background: var(--rd-surface); color: var(--rd-ink-2); font-size: var(--rd-text-axis); font-weight: 600; white-space: nowrap; }
 .hm-todo-t { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: var(--rd-text-body); line-height: var(--rd-lh-body); font-weight: 700; color: var(--rd-ink); font-variant-numeric: tabular-nums; }

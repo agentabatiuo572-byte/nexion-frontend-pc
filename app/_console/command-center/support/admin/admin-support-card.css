@@ -1,0 +1,881 @@
+/*
+ * 超管今日概览 · 常开卡片「客服」（视觉合同 proto/home-admin.html + PRD §5 + DESIGN-CORE v3.1 + VS-46）。
+ * 约束：
+ * 1. 只使用 tokens.css 的 --rd-* 变量，零页面私有变量，零裸色值，零裸字号。
+ * 2. 外卡 1px 细边 + 16px 圆角；卡内所有子舱、覆盖格、图舱一律 border: 0，靠柔和底色分层（VS-72）。
+ * 3. 各组业绩横条为淡实色单条（[data-soft-flat]），按 --rd-soft-flat（65%）混进面板底色，负值往左画（VS-46）。
+ * 4. 卡头唯一问号「客服卡怎么算」，通过作用域布局样式隐藏 SupportBindingsChart 内置重复问号，保持全屏 ? ≤ 4。
+ */
+
+.adm-svc {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  padding: 16px 18px 18px;
+  background: var(--rd-surface);
+  border: 1px solid var(--rd-border);
+  border-radius: var(--rd-r-panel);
+  box-shadow: var(--rd-shadow-card);
+  color: var(--rd-ink);
+}
+
+.adm-svc :is(a, button):focus-visible {
+  outline: 2px solid var(--rd-focus);
+  outline-offset: 2px;
+}
+
+.adm-svc-hd {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--rd-space-2);
+  min-height: 24px;
+  white-space: nowrap;
+}
+
+.adm-svc-title {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: 700;
+  color: var(--rd-ink);
+}
+
+.adm-svc-title h2 {
+  margin: 0;
+  font: inherit;
+}
+
+.adm-svc-ic {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 7px;
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+  flex: none;
+}
+
+.adm-svc-sub {
+  margin-left: 2px;
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: 500;
+}
+
+/* ── 三分区横排（1554 主布局 + ≥1860 宽屏比例；按可见列数自适应） ── */
+.adm-svc-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.8fr) minmax(0, 1.26fr);
+  align-items: stretch;
+}
+
+.adm-svc-grid[data-cols="2"] {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.adm-svc-grid[data-cols="1"] {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.adm-svc-part {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-3);
+  min-width: 0;
+  padding: 0 18px;
+}
+
+.adm-svc-part:first-child {
+  padding-left: 0;
+}
+
+.adm-svc-part:last-child {
+  padding-right: 0;
+}
+
+.adm-svc-part + .adm-svc-part::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 2px;
+  bottom: 2px;
+  width: 1px;
+  background: var(--rd-border);
+}
+
+@media (max-width: 1200px) {
+  .adm-svc-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--rd-space-5);
+  }
+
+  .adm-svc-part {
+    padding: 0;
+  }
+
+  .adm-svc-part + .adm-svc-part::before {
+    left: 0;
+    right: 0;
+    top: -10px;
+    bottom: auto;
+    width: auto;
+    height: 1px;
+  }
+}
+
+/* ── 分区头 ── */
+.adm-zlab {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-height: 26px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.adm-zlab-title {
+  color: var(--rd-ink);
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: 700;
+}
+
+.adm-zlab-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+}
+
+.adm-zi {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  flex: none;
+}
+
+.adm-zi[data-tone="gold"] { background: var(--rd-role-1-bg); color: var(--rd-role-1); }
+.adm-zi[data-tone="blue"] { background: var(--rd-progress-bg); color: var(--rd-progress); }
+.adm-zi[data-tone="teal"] { background: var(--rd-role-2-bg); color: var(--rd-role-2); }
+
+.adm-status-note {
+  color: var(--rd-amber);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 600;
+}
+
+/* ── 分区 1：本月业绩（各组 + 待分组客服） ── */
+.adm-perf {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  flex: 1;
+  min-width: 0;
+}
+
+.adm-perf[data-loading] {
+  gap: 10px;
+}
+
+.adm-perf-blk {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-1);
+  min-width: 0;
+}
+
+.adm-perf-sub {
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+  min-height: 24px;
+  padding: 0 var(--rd-space-1);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.adm-perf-sub b {
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  font-weight: 600;
+  color: var(--rd-ink-2);
+}
+
+.adm-perf-sub-end {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--rd-space-2);
+}
+
+.adm-perf-note {
+  padding: 0 var(--rd-space-1);
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-2);
+}
+
+.adm-list {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+/* 各组行（只显示不可点） */
+.adm-grp-row {
+  display: grid;
+  grid-template-columns: 18px 64px minmax(52px, 1fr) 98px 52px;
+  gap: var(--rd-space-2);
+  align-items: center;
+  min-height: 36px;
+  padding: 0 var(--rd-space-1);
+  min-width: 0;
+}
+
+.adm-grp-row + .adm-grp-row {
+  box-shadow: inset 0 1px 0 var(--rd-border);
+}
+
+.adm-grp-row[data-cols-head] {
+  min-height: 22px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.adm-grp-row[data-cols-head] + .adm-grp-row {
+  box-shadow: none;
+}
+
+.adm-grp-col-w {
+  grid-column: span 2;
+  display: flex;
+  justify-content: space-between;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.adm-col-r {
+  text-align: right;
+}
+
+.adm-grp-rk {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--rd-radius-tag);
+  background: var(--rd-surface-subtle);
+  color: var(--rd-ink-2);
+  font-size: var(--rd-text-axis);
+  line-height: 1;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-grp-rk[data-first] {
+  background: var(--rd-role-1-bg);
+  color: var(--rd-role-1);
+}
+
+.adm-grp-nm {
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: 600;
+  color: var(--rd-ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 各组横条：淡实色单条（VS-46），零轴分叉、负值往左画 */
+.adm-grp-bar {
+  position: relative;
+  height: 4px;
+  min-width: 0;
+}
+
+.adm-grp-ax {
+  position: absolute;
+  top: -4px;
+  bottom: -4px;
+  width: 2px;
+  margin-left: -1px;
+  border-radius: 1px;
+  background: var(--rd-chart-axis);
+}
+
+.adm-grp-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  min-width: 4px;
+  border-radius: var(--rd-r-pill);
+}
+
+.adm-grp-fill[data-tone="pos"] {
+  --rd-hue: var(--rd-emerald-bar);
+}
+
+.adm-grp-fill[data-tone="neg"] {
+  --rd-hue: var(--rd-rose-bar);
+}
+
+.adm-grp-fill[data-soft-flat] {
+  background-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-flat), var(--rd-surface));
+  background-image: none;
+}
+
+.adm-grp-amt,
+.adm-grp-fc {
+  display: flex;
+  justify-content: flex-end;
+  min-width: 0;
+}
+
+/* 待分组客服 / 个人排行行（只显示不可点） */
+.adm-ppl-row {
+  display: grid;
+  grid-template-columns: 60px 24px minmax(0, 1fr) 98px 52px;
+  gap: var(--rd-space-2);
+  align-items: center;
+  min-height: 46px;
+  padding: 0 var(--rd-space-1);
+  min-width: 0;
+}
+
+.adm-ppl-row + .adm-ppl-row {
+  box-shadow: inset 0 1px 0 var(--rd-border);
+}
+
+.adm-ppl-row[data-cols-head] {
+  min-height: 22px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.adm-ppl-row[data-cols-head] + .adm-ppl-row {
+  box-shadow: none;
+}
+
+.adm-ppl-col-w {
+  grid-column: span 2;
+}
+
+.adm-ppl-rk {
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+  font-weight: 700;
+  color: var(--rd-ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.adm-ppl-rk small {
+  font-size: var(--rd-text-axis);
+  font-weight: 600;
+  color: var(--rd-ink-3);
+}
+
+.adm-ppl-rk[data-na] {
+  font-size: var(--rd-text-axis);
+  font-weight: 600;
+  color: var(--rd-ink-3);
+  cursor: help;
+}
+
+.adm-av {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--rd-r-pill);
+  background: var(--rd-role-3-bg);
+  color: var(--rd-role-3);
+  font-size: var(--rd-text-axis);
+  font-weight: 700;
+  overflow: hidden;
+  user-select: none;
+  flex: none;
+}
+
+.adm-av img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.adm-who {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.adm-who-1 {
+  display: flex;
+  align-items: baseline;
+  min-width: 0;
+  font-size: var(--rd-text-aux);
+  line-height: var(--rd-lh-aux);
+  font-weight: 600;
+  color: var(--rd-ink);
+  white-space: nowrap;
+}
+
+.adm-who-dn {
+  flex: 0 100000 auto;
+  min-width: 1.6em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-who-al {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-who-2 {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.adm-ppl-amt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+.adm-ppl-pending {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-amber);
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: help;
+}
+
+.adm-ppl-fc {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  min-width: 0;
+}
+
+/* 业绩数字与首充人数（金额使用表格紧致档，负值绯红，首充用紫角色色） */
+.adm-num {
+  display: inline-flex;
+  align-items: baseline;
+  font-family: var(--rd-font);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  white-space: nowrap;
+  color: var(--rd-ink);
+}
+
+.adm-num-i {
+  font-weight: 700;
+  color: var(--rd-ink);
+}
+
+.adm-num-d {
+  font-size: var(--rd-text-axis);
+  font-weight: 600;
+  color: var(--rd-ink-3);
+  letter-spacing: -0.01em;
+}
+
+.adm-num-u {
+  margin-left: 3px;
+  font-size: var(--rd-text-axis);
+  font-weight: 500;
+  color: var(--rd-ink-3);
+  letter-spacing: 0;
+}
+
+.adm-num[data-size="row"] {
+  font-size: var(--rd-text-body);
+  line-height: var(--rd-lh-body);
+}
+
+.adm-num[data-size="cov-lg"] {
+  font-size: var(--rd-text-title);
+  line-height: var(--rd-lh-title);
+}
+
+.adm-num[data-size="cov-md"] {
+  font-size: var(--rd-text-kpi);
+  line-height: var(--rd-lh-kpi);
+}
+
+.adm-num[data-size="cov-sm"] {
+  font-size: var(--rd-text-section);
+  line-height: var(--rd-lh-section);
+}
+
+.adm-num[data-size="cov-lg"] .adm-num-u,
+.adm-num[data-size="cov-md"] .adm-num-u,
+.adm-num[data-size="cov-sm"] .adm-num-u {
+  margin-left: 5px;
+  font-size: var(--rd-text-aux);
+}
+
+.adm-num[data-sign="neg"] .adm-num-i {
+  color: var(--rd-rose);
+}
+
+.adm-num[data-zero] .adm-num-i {
+  color: var(--rd-ink-zero);
+}
+
+.adm-num[data-tone="role3"] .adm-num-i {
+  color: var(--rd-role-3);
+}
+
+.adm-num[data-zero][data-tone="role3"] .adm-num-i {
+  color: var(--rd-ink-zero);
+}
+
+.adm-num-lt {
+  font-size: var(--rd-text-axis);
+  font-weight: 600;
+}
+
+.adm-empty-line {
+  padding: var(--rd-space-3) var(--rd-space-1);
+  color: var(--rd-ink-3);
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+}
+
+/* ── 分区 2：覆盖（2×2 互斥格 + 异常条，零边框靠柔和色分层，不可点） ── */
+.adm-cov {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr) minmax(0, 1fr);
+  gap: 6px;
+  flex: 1;
+}
+
+.adm-cov-ax {
+  display: flex;
+  align-items: center;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 600;
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.adm-cov-ax[data-axis="col"] {
+  justify-content: flex-start;
+  padding: 0 var(--rd-space-1) 0 var(--rd-space-3);
+  min-height: 18px;
+}
+
+.adm-cov-ax[data-axis="row"] {
+  padding-right: var(--rd-space-1);
+}
+
+.adm-cov-cell {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 6px;
+  min-height: 78px;
+  padding: 10px var(--rd-space-3);
+  border-radius: var(--rd-r-tile);
+  border: 0;
+  min-width: 0;
+}
+
+.adm-cov-k {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.adm-cov-k i {
+  width: 7px;
+  height: 7px;
+  border-radius: var(--rd-r-pill);
+  flex: none;
+  background: currentColor;
+}
+
+.adm-cov-cell[data-k="ok"] {
+  background: color-mix(in srgb, var(--rd-emerald) 5%, var(--rd-surface-subtle));
+}
+.adm-cov-cell[data-k="ok"] .adm-cov-k { color: var(--rd-emerald); }
+
+.adm-cov-cell[data-k="nogroup"] {
+  background: color-mix(in srgb, var(--rd-role-3) 5%, var(--rd-surface-subtle));
+}
+.adm-cov-cell[data-k="nogroup"] .adm-cov-k { color: var(--rd-role-3); }
+
+.adm-cov-cell[data-k="pool"] {
+  background: color-mix(in srgb, var(--rd-progress) 5%, var(--rd-surface-subtle));
+}
+.adm-cov-cell[data-k="pool"] .adm-cov-k { color: var(--rd-progress); }
+
+.adm-cov-cell[data-k="unrouted"] {
+  background: color-mix(in srgb, var(--rd-amber) 5%, var(--rd-surface-subtle));
+}
+.adm-cov-cell[data-k="unrouted"] .adm-cov-k { color: var(--rd-amber); }
+
+.adm-cov-abn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 38px;
+  padding: 0 var(--rd-space-3);
+  border-radius: 10px;
+  border: 0;
+  background: color-mix(in srgb, var(--rd-rose) 5%, var(--rd-surface-subtle));
+  white-space: nowrap;
+}
+
+.adm-cov-abn .adm-cov-k {
+  color: var(--rd-rose);
+}
+
+.adm-cov-abn .adm-num {
+  margin-left: auto;
+}
+
+/* 浅色模式用面板白混 5%，保持通透暖纸层次（对齐 proto/home-admin.html） */
+[data-theme="light"] .adm-cov-cell[data-k="ok"] {
+  background: color-mix(in srgb, var(--rd-emerald) 5%, var(--rd-surface));
+}
+[data-theme="light"] .adm-cov-cell[data-k="nogroup"] {
+  background: color-mix(in srgb, var(--rd-role-3) 5%, var(--rd-surface));
+}
+[data-theme="light"] .adm-cov-cell[data-k="pool"] {
+  background: color-mix(in srgb, var(--rd-progress) 5%, var(--rd-surface));
+}
+[data-theme="light"] .adm-cov-cell[data-k="unrouted"] {
+  background: color-mix(in srgb, var(--rd-amber) 5%, var(--rd-surface));
+}
+[data-theme="light"] .adm-cov-abn {
+  background: color-mix(in srgb, var(--rd-rose) 5%, var(--rd-surface));
+}
+
+.adm-cov-ft {
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+  color: var(--rd-ink-3);
+  white-space: nowrap;
+}
+
+.adm-cov-skl {
+  min-height: 78px;
+  height: 100%;
+  border-radius: var(--rd-r-tile);
+}
+
+/* ── 分区 3 上半：当前绑定来源（只显示不可点） ── */
+.adm-src {
+  display: flex;
+  flex-direction: column;
+  gap: var(--rd-space-2);
+  min-width: 0;
+}
+
+.adm-src-bar {
+  display: flex;
+  gap: 2px;
+  height: 6px;
+}
+
+.adm-src-bar > i {
+  display: block;
+  height: 6px;
+  min-width: 4px;
+  border-radius: 2px;
+  --rd-soft-start: var(--rd-soft-seg-from);
+}
+
+.adm-src-bar > i:first-child { border-radius: var(--rd-r-pill) 2px 2px var(--rd-r-pill); }
+.adm-src-bar > i:last-child { border-radius: 2px var(--rd-r-pill) var(--rd-r-pill) 2px; }
+.adm-src-bar > i:only-child { border-radius: var(--rd-r-pill); }
+
+.adm-src-bar > i[data-src="ADVISOR_CODE"] {
+  --rd-hue: var(--rd-chart-2);
+  background-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-to), var(--rd-surface));
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--rd-hue) var(--rd-soft-seg-from), var(--rd-surface)),
+    color-mix(in srgb, var(--rd-hue) var(--rd-soft-to), var(--rd-surface))
+  );
+}
+
+.adm-src-bar > i[data-src="INHERITED"] {
+  --rd-hue: var(--rd-chart-3);
+  background-color: color-mix(in srgb, var(--rd-hue) var(--rd-soft-to-chart-3), var(--rd-surface));
+  background-image: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--rd-hue) var(--rd-soft-seg-from), var(--rd-surface)),
+    color-mix(in srgb, var(--rd-hue) var(--rd-soft-to-chart-3), var(--rd-surface))
+  );
+}
+
+/* 灰段实色（VS-46） */
+.adm-src-bar > i[data-src="ASSIGNED"] {
+  background-color: var(--rd-soft-other);
+  background-image: none;
+}
+
+.adm-src-bar > i[data-src="MIGRATED"] {
+  background-color: var(--rd-dev-other);
+  background-image: none;
+}
+
+.adm-src-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  font-size: var(--rd-text-note);
+  line-height: var(--rd-lh-note);
+  color: var(--rd-ink-2);
+}
+
+.adm-src-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+
+.adm-src-legend b {
+  color: var(--rd-ink);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.adm-sw {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 3px;
+  flex: none;
+}
+
+.adm-sw[data-src="INHERITED"] { background: var(--rd-chart-3); }
+.adm-sw[data-src="ADVISOR_CODE"] { background: var(--rd-chart-2); }
+.adm-sw[data-src="ASSIGNED"] { background: var(--rd-soft-other); }
+.adm-sw[data-src="MIGRATED"] { background: var(--rd-dev-other); }
+
+/* ── 分区 3 下半：复用 ui-shared 的 SupportBindingsChart，窄列布局适配 ── */
+.adm-svc-binds {
+  flex: 1;
+}
+
+.adm-svc-binds .sh-z2-grid {
+  grid-template-columns: 128px minmax(0, 1fr);
+  gap: var(--rd-space-3);
+  align-items: end;
+  margin-top: auto;
+  margin-bottom: auto;
+}
+
+.adm-svc-binds .sh-z2-summary {
+  justify-content: flex-end;
+  padding-bottom: 22px;
+}
+
+.adm-svc-binds .sh-z2-legend span {
+  white-space: normal;
+  gap: 5px;
+  font-size: var(--rd-text-axis);
+  line-height: var(--rd-lh-axis);
+}
+
+.adm-svc-binds .sh-z2-chart {
+  justify-content: flex-end;
+}
+
+.adm-svc-binds .sh-bars {
+  gap: var(--rd-space-1);
+  height: 156px;
+  padding: 0 2px;
+}
+
+.adm-svc-binds .sh-bars[data-dense] {
+  gap: 3px;
+}
+
+.adm-svc-binds .sh-bars[data-dense] .sh-stk {
+  width: 8px;
+}
+
+.adm-svc-binds .sh-bxl {
+  gap: var(--rd-space-1);
+  padding: 0 2px;
+}
+
+.adm-svc-binds .sh-bxl > span {
+  white-space: nowrap;
+}
+
+.adm-svc-binds .sh-bxl[data-dense] {
+  gap: 3px;
+}
+
+/* 卡头已有唯一问号「客服卡怎么算」（含新增绑定完整口径），隐藏内置重复问号以保持全屏 ? ≤ 4 */
+.adm-svc-binds .sh-bcap .rd-explain {
+  display: none;
+}
+
+/* ── 宽屏 ≥1860px 微调 ── */
+@media (min-width: 1860px) {
+  .adm-svc-grid {
+    grid-template-columns: minmax(0, 1.02fr) minmax(0, 0.86fr) minmax(0, 1.2fr);
+  }
+
+  .adm-grp-row {
+    grid-template-columns: 18px 72px minmax(80px, 1fr) 114px 58px;
+    min-height: 40px;
+  }
+
+  .adm-ppl-row {
+    grid-template-columns: 64px 26px minmax(0, 1fr) 114px 58px;
+  }
+
+  .adm-svc-binds .sh-z2-grid {
+    grid-template-columns: 170px minmax(0, 1fr);
+  }
+
+  .adm-svc-binds .sh-bars,
+  .adm-svc-binds .sh-bxl {
+    gap: 12px;
+  }
+}

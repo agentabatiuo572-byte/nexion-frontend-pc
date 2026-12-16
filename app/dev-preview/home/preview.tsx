@@ -27,10 +27,19 @@ import { homeBusinessData } from "@/app/_console/command-center/home-business-da
 import { B0_EXPORT_READ_REQUIRED, HomeFundExplain, HomeHeaderMeta } from "@/app/_console/command-center/home-header";
 import { homeMetricHref, homeSystemWithdrawalsHref } from "@/app/_console/command-center/home-links";
 import { availableGates, FlowFold, FundFold, FunnelFold, HomeRiskLink, KpiFold, pressureLevel, RiskFold, runwayForecast, type B0Redemption } from "@/app/_console/command-center/folds";
-import type { PendingFailure, PendingRow } from "@/app/_console/command-center/pending";
+import { adminSupportPendingRows, insertAdminSupportPendingRows, type PendingFailure, type PendingRow } from "@/app/_console/command-center/pending";
+import { AdminSupportCard } from "@/app/_console/command-center/support/admin";
+import type { SupportBindingsRange } from "@/app/_console/command-center/support";
 import { usePeriodChoice } from "@/app/_console/command-center/period";
 import { fundLevel, statusSentence } from "@/app/_console/command-center/status";
 import { useBlock, type Block } from "@/app/_console/command-center/use-block";
+import {
+  ADMIN_SUPPORT_STATES,
+  buildAdminSupportCardProps,
+  buildAdminSupportPendingInput,
+  isAdminSupportState,
+  type AdminSupportPreviewRecovery,
+} from "./admin-support-fixtures";
 import { HOME_FIXTURES } from "./fixtures";
 import { foldsDataset } from "./folds-fixtures";
 
@@ -128,6 +137,15 @@ const EXTRA_VARIANTS: Record<string, Variant> = {
     pendingLoading: true,
     state: { pending: { ...FX.states.data.pending, items: FX.states.data.pending.items.slice(0, 4) } },
   },
+  ...Object.fromEntries(
+    ADMIN_SUPPORT_STATES.map((name) => [
+      name,
+      {
+        base: "data",
+        ...(name === "admin-loading" ? { pendingLoading: true } : {}),
+      } satisfies Variant,
+    ]),
+  ),
 };
 
 const ALL_VARIANTS: Record<string, Variant> = { ...FX.variants, ...EXTRA_VARIANTS };
@@ -275,6 +293,11 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     if (!pageLoading) setReadAt((previous) => anyRead ? (previous === null ? previewTime : previous + 60_000) : null);
   }, [pageLoading, anyRead, previewTime]);
   const [recovered, setRecovered] = useState({ bank: false, devices: false, reserve: false, promotion: false, fund: false });
+  const [adminRecovered, setAdminRecovered] = useState<AdminSupportPreviewRecovery>({ unassigned: false, severe: false, groups: false });
+  const [adminBindingsRange, setAdminBindingsRange] = useState<SupportBindingsRange>(() => (stateName === "admin-30d" ? "30d" : "7d"));
+  const recoverAdmin = (key: keyof AdminSupportPreviewRecovery) => {
+    setAdminRecovered((current) => ({ ...current, [key]: true }));
+  };
   const recover = (source: keyof typeof recovered) => {
     if (source === "fund" && blocks.fund) setFundReadAt((time) => time + 60_000);
     if (source === "reserve" && blocks.fund && blocks.coverDays) setReserveReadAt((time) => time + 60_000);
@@ -286,6 +309,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     if (blocks.fund && blocks.coverDays) setReserveReadAt((time) => time + 60_000);
     if (!showBusiness && !blocks.kpi && !blocks.redemption) setReadAt((time) => time === null ? null : time + 60_000);
     setRecovered({ bank: true, devices: true, reserve: true, promotion: true, fund: true });
+    setAdminRecovered({ unassigned: true, severe: true, groups: true });
   };
   const clock = readAt === null ? null : businessClock(readAt);
   const deviceError = !recovered.devices ? variant?.deviceError : undefined;
@@ -313,10 +337,20 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     }
   }
   if (blocks.devices && deviceError) rows.push({ key: "device", name: "设备数据", reason: deviceError, onRetry: () => recover("devices") });
+  const adminSupportActive = isAdminSupportState(stateName);
+  const finalRows = adminSupportActive
+    ? insertAdminSupportPendingRows(
+        rows,
+        adminSupportPendingRows(buildAdminSupportPendingInput(stateName, adminRecovered, recoverAdmin)),
+      )
+    : rows;
+  const adminSupportCardProps = adminSupportActive
+    ? buildAdminSupportCardProps(stateName, adminBindingsRange, setAdminBindingsRange, adminRecovered, recoverAdmin)
+    : null;
   const hasPendingSource = blocks.fund || blocks.devices || Boolean(withdrawHref) || blocks.approvals
     || polling.supportPolling || polling.j1Polling || canShowBankReview;
   const pendingLoading = Boolean(variant?.pendingLoading);
-  const failures = rows.filter((row) => "onRetry" in row).length;
+  const failures = finalRows.filter((row) => "onRetry" in row).length;
   const countUnknown = Boolean(deviceError);
   const reserveFailure = variant?.reserveError && !recovered.reserve ? { reason: variant.reserveError, onRetry: () => recover("reserve") } : undefined;
 
@@ -355,19 +389,19 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
     days: restoredReserve ? (dueUsdt === 0 ? "未来 7 天没有到期"
       : `可覆盖 ${coverDaysText(foldsData.ledger.reserveUsd / (dueUsdt / foldsData.liquidity.runway.length))}`) : null,
     advice: fundReady && level !== "ok" ? "建议收紧提现和奖励等支出设置" : null,
-    urgentRows: rows.filter((row) => !("onRetry" in row) && row.tone === "danger").length,
+    urgentRows: finalRows.filter((row) => !("onRetry" in row) && row.tone === "danger").length,
     fundFailed: Boolean(fundError || reserveFailure),
     pressure: pressure.worst,
     withdrawClosed: withdrawGate?.on === false,
     withdrawUnset: Boolean(withdrawGate?.unset),
     withdrawRows: 0,
     belowHealthy: Boolean(coverage && coverage.ratio < coverage.healthy),
-    pendingRows: rows.length - failures,
+    pendingRows: finalRows.length - failures,
     riskFeedUnavailable: reach(B5_PATH, "overview_b5_read") && !blocks.fund,
     fundSafe: fundReady && level === "ok" && !reserveFailure,
     failed: [
       ...(business.error ? ["经营数据"] : []),
-      ...rows.flatMap((row) => "onRetry" in row ? [row.name] : []),
+      ...finalRows.flatMap((row) => "onRetry" in row ? [row.name] : []),
     ],
     loading: statusLoading,
   });
@@ -415,7 +449,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
               title="今日概览"
               guideContent={getB0PageGuide(blocks, {
                 pending: hasPendingSource,
-                openPending: Boolean(rows[0] && !("onRetry" in rows[0]) && rows[0].href),
+                openPending: Boolean(finalRows[0] && !("onRetry" in finalRows[0]) && finalRows[0].href),
                 reserveCsv: reach(reservePage) && authorities.includes("finance_d3_export"),
                 exportFunds: canExport,
                 switchPage: reach("/emergency/kill-switch"),
@@ -441,10 +475,10 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
               />
             )}
             <HomeBento
-              pendingMode={rows.length || pendingLoading ? "busy" : hasPendingSource ? "calm" : "none"}
+              pendingMode={finalRows.length || pendingLoading ? "busy" : hasPendingSource ? "calm" : "none"}
               business={showBusiness ? <HomeBusiness period={period} onPeriodChange={setPeriod} switchable data={business.data ? businessData(state, period, blocks, business.data, stateName) : null} loading={business.loading} error={business.error} onRetry={business.reload} show={show} reserveFlowsBelow={blocks.netFlow}
                 hrefs={{ deposits: homeMetricHref("deposits", reach), withdrawals: withdrawHref, net: homeMetricHref("net", reach), sales: homeMetricHref("sales", reach), registrations: homeMetricHref("registrations", reach), active: homeMetricHref("active", reach) }} /> : undefined}
-              pending={hasPendingSource ? <HomePending rows={rows} failures={failures} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} besideBrief={showYesterday} /> : undefined}
+              pending={hasPendingSource ? <HomePending rows={finalRows} failures={failures} loading={pendingLoading} countUnknown={countUnknown} fund={fund} calmText={state.pending.emptyText} besideBrief={showYesterday} /> : undefined}
               yesterday={showYesterday ? <HomeYesterdayCard report={state.yesterday ? yesterdayData(state.yesterday) : null} issue={state.yesterdayIssue} href={reportHref} /> : undefined}
               current={showCurrent ? <HomeCurrent
                 devices={blocks.devices ? fixtureRead({ total: c.dev.total, running: c.dev.running, waitingActivation: c.dev.waiting, stopped: c.dev.stopped }, stockReadAt, deviceError ?? null, () => recover("devices")) : null}
@@ -455,6 +489,7 @@ function PreviewSample({ stateName, todosCount }: { stateName: string; todosCoun
                 hrefs={{ devices: homeMetricHref("devices", reach), withdraw: homeSystemWithdrawalsHref(withdrawHref), exchange: homeMetricHref("exchange", reach), reward: homeMetricHref(blocks.referralRewards ? "referral" : "promotion", reach), promotion: homeMetricHref("promotion", reach) }}
               /> : undefined}
             />
+            {adminSupportCardProps && <AdminSupportCard {...adminSupportCardProps} />}
             {showFolds && (
               <div className="fz" ref={foldsRef}>
                 {blocks.fund && (
