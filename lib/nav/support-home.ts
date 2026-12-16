@@ -111,6 +111,16 @@ export type SupportHomeM1Entry =
   | { view: "todo"; filter?: TodoFilter; agentId?: string }
   | { view: "pool" | "team" | "my-data" };
 
+export function isSupportHomeM1Entry(params: Params) {
+  return single(params, "entry") === "overview" || single(params, "from") === "overview";
+}
+
+/** 保留已应用的筛选和回程。绑定来源和机会查询尚未开放，不交给名单接口。 */
+export function consumeSupportHomeM1Entry(params: URLSearchParams) {
+  if (!isSupportHomeM1Entry(params)) return;
+  for (const key of ["entry", "from", "preset", "assignmentSource", "opportunity"]) params.delete(key);
+}
+
 /** entry 只在这次进入时清空旧搜索、重置分页并应用临时列；returnTo 留给页头返回。 */
 export function supportHomeM1Href(state: SupportHomeState, reach: Reach, entry: SupportHomeM1Entry) {
   const path = "/service/overview";

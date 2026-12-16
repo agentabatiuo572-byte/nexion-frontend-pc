@@ -9,11 +9,10 @@ export function analyticsUpdateDelayed(asOf: string, now = Date.now()): boolean 
   return now - Date.parse(asOf) > DELAY_MS;
 }
 
-/** Only this small status changes when the displayed snapshot passes two minutes. It sits inside a data line
- *  (panel sub or a section head), so it renders inline; the normal update cadence goes into the question mark. */
-export function AnalyticsFreshness({ asOf, label = "统计数据", explain = true, onRefresh }: { asOf: string; label?: string; explain?: boolean; onRefresh: () => void }) {
-  const [delayed, setDelayed] = useState(() => analyticsUpdateDelayed(asOf));
+export function useAnalyticsDelayed(asOf?: string) {
+  const [delayed, setDelayed] = useState(() => !!asOf && analyticsUpdateDelayed(asOf));
   useEffect(() => {
+    if (!asOf) return;
     const check = () => setDelayed(analyticsUpdateDelayed(asOf));
     check();
     const remaining = Date.parse(asOf) + DELAY_MS + 1 - Date.now();
@@ -21,6 +20,13 @@ export function AnalyticsFreshness({ asOf, label = "统计数据", explain = tru
     document.addEventListener("visibilitychange", check);
     return () => { window.clearTimeout(timer); document.removeEventListener("visibilitychange", check); };
   }, [asOf]);
+  return !!asOf && delayed;
+}
+
+/** Only this small status changes when the displayed snapshot passes two minutes. It sits inside a data line
+ *  (panel sub or a section head), so it renders inline; the normal update cadence goes into the question mark. */
+export function AnalyticsFreshness({ asOf, label = "统计数据", explain = true, onRefresh }: { asOf: string; label?: string; explain?: boolean; onRefresh: () => void }) {
+  const delayed = useAnalyticsDelayed(asOf);
   return <span className={`sa-freshness${delayed ? " sa-freshness-delayed" : ""}`} role="status">
     <span>{label}截至 <ListTime value={asOf} />（{businessZone().label}）</span>
     {delayed && <span>统计更新延迟，当前显示的数据已超过 2 分钟。</span>}
