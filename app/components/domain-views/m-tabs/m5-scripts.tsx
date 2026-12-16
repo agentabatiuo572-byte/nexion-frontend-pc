@@ -935,7 +935,7 @@ export function M5Scripts({ ctx, tab, ids, showSeatOperations = true, showSeatPr
                         <Td align="right"><span className="m5-cap" data-empty={agent.maxConcurrent === 0 ? "" : undefined}>{agent.maxConcurrent === null ? "不限" : compactSupportBoardValue(agent.maxConcurrent, "count") === "-" ? "—" : `${agent.maxConcurrent} 位`}</span></Td>
                         <Td>{agent.tags?.length ? <Cell main={agent.tags.map((tag) => <span key={tag} className="m5-chip">{tag}</span>)} title={agent.tags.join("、")} /> : <span className="rd-note">—</span>}</Td>
                         <Td><RosterImCell tool={agent.imTool} link={agent.imLink} /></Td>
-                        {canManageSupportSeats && <Td sticky="end" className="m5-op-cell"><div className="m5-op-wrap">{seatBlock && <span className="m5-seat-reason" title={seatBlock}>{seatBlock}</span>}<Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabled={writePending} disabledReason={seatBlock} onClick={() => {
+                        {canManageSupportSeats && <Td sticky="end" className="m5-op-cell"><div className="m5-op-wrap">{seatBlock && <span className="m5-seat-reason" title={seatBlock}><KeepText text={seatBlock} /></span>}<Button size="sm" icon={<SlidersHorizontal size={14} aria-hidden />} disabled={writePending} disabledReason={seatBlock} onClick={() => {
                           if (!rosterWritable || rosterRead.current || agentRead.current || profileBlock(agent)) return;
                           activeConfirm.current = {}; setProfileRecovery(undefined); setProfileAgent(agent);
                         }}>接待设置</Button></div></Td>}

@@ -755,13 +755,15 @@
 .m5-page .m5-roster[data-has-reason] th.m5-col-agent { width: 184px; }
 .m5-page .m5-roster[data-has-reason] th.m5-col-state { width: 118px; }
 .m5-page .m5-roster[data-has-reason] th.m5-col-served { min-width: 176px; }
-.m5-page .m5-roster[data-has-reason] th.m5-col-tags { width: 108px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-tags { width: 132px; }
 .m5-page .m5-roster[data-has-reason] th.m5-col-im { width: 158px; }
-.m5-page .m5-roster[data-has-reason] th.m5-col-op { width: 312px; }
+.m5-page .m5-roster[data-has-reason] th.m5-col-op { width: 288px; }
 .m5-page .m5-op-wrap { display: inline-flex; align-items: center; justify-content: flex-end; gap: var(--rd-space-2); max-width: 100%; }
 .m5-page .m5-op-wrap > .rd-btn { flex: none; }
+/* 原因按逗号分成两句各占一行，最长一句 12 字（OP-126 常显、ST-04 两行）。 */
 .m5-page .m5-seat-reason {
-  max-width: 184px;
+  flex: none;
+  width: 160px;
   font-size: var(--rd-text-aux);
   line-height: var(--rd-lh-aux);
   color: var(--rd-text-3);
