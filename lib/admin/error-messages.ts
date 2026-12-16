@@ -3690,7 +3690,7 @@ export const ADMIN_ERROR_MESSAGES: Record<string, string> = {
   F4_POOL_RATE_INVALID: "团队激励池比例须为 0-30 的百分比数值；1 表示 1%，本次未保存。",
   F_PERIOD_PRIZE_SCHEMA_INVALID: "各榜奖池没有保存：日榜、周榜、月榜、总榜都要填 0 或以上的金额，请核对后重试。",
   F_PARTNER_TIERS_SCHEMA_INVALID: "合作伙伴权益门槛没有保存：基础、认证、高级、钻石四档都要填数字，请核对后重试。",
-  F_PARTNER_TIERS_NOT_ASCENDING: "Partner 4 档门槛须非递减(bronze ≤ silver ≤ gold ≤ diamond)。",
+  F_PARTNER_TIERS_NOT_ASCENDING: "合作伙伴权益门槛没有保存：基础、认证、高级、钻石四档要从低到高填，后一档不能低于前一档，请核对后重试。",
   F_VRANK_TITLES_SCHEMA_INVALID: "各级头衔没有保存：每个等级的头衔都要填写，请补齐后重试。",
   // L4/L6 report and recovery contracts, backend 111e00cd.
   L4_PERIOD_INVALID: "报表周期无效，请选择日、周、月或有效的自定义日期。",

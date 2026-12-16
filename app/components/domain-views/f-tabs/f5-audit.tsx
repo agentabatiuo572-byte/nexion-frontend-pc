@@ -591,7 +591,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
     ].filter(Boolean);
     let commandKey = original?.commandKey;
     setConfirm({
-      action: "导出当前筛选的全部奖励", title: "导出筛选结果", briefKind: "export", confirmLabel: "导出 CSV", exportFilters: filters, exportKey: () => commandKey,
+      action: original ? "取回原导出文件" : "导出当前筛选的全部奖励", title: original ? "取回原导出文件" : "导出筛选结果", briefKind: "export", confirmLabel: original ? "取回原文件" : "导出 CSV", exportFilters: filters, exportKey: () => commandKey,
       reloadExport: () => {
         setKind(filters.kind ?? ""); setCurrency(filters.currency ?? ""); setUserId(filters.userId ?? "");
         setCohort(filters.cohort ?? ""); setStatus(filters.status ?? "");
@@ -599,9 +599,9 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
       },
       // 导出会生成文件、留记录，算写操作，用蓝色生效标签（VS-106）。
       effect: <StatusTag tone="progress" filled>直接下载 CSV</StatusTag>,
-      completionCopy: "不改奖励和余额，提交后直接生成文件。",
+      completionCopy: original ? "不改奖励和余额，按原操作取回已生成的文件，不会再生成一份。" : "不改奖励和余额，提交后直接生成文件。",
       statedBrief: { impact: choice || originalFull ? "按已应用且读取成功的筛选条件导出全部匹配的记录" : "按已应用且读取成功的筛选条件导出全部匹配的记录，敏感信息已隐藏", check: "核对筛选条件，理由写清导出用途。" },
-      detail: "导出符合筛选的全部奖励记录。",
+      detail: original ? "按原操作取回当时生成的文件，筛选条件和内容都按当时的。" : "导出符合筛选的全部奖励记录。",
       reasonPlaceholder: "例如：月度对账，工单号",
       facts: <Facts>
         <Fact k="筛选条件">{scope.length ? scope.join("、") : "未应用筛选，导出全部记录"}</Fact>
@@ -611,7 +611,7 @@ export function F5Audit({ ctx, exportCount }: { ctx: FViewCtx; exportCount?: { r
         <Fact k="内容">{choice ? <>16 列，<MaskingText choice={choice} full={userText(false)} masked={userText(true)} /></>
           : originalFull ? `16 列，${userText(false)}` : "16 列，用户编码只留后 4 位，单号保留"}</Fact>
         <Fact k="下载">核对完整后马上下载，不生成下载链接</Fact>
-        <Fact k="留痕">每生成一次记一条审计</Fact>
+        <Fact k="留痕">{original ? "取回原文件不再生成，不另记审计" : "每生成一次记一条审计"}</Fact>
       </Facts>,
       content: choice && <ExportMaskingChoiceField choice={choice} name="f5-export-masking" legend="获奖用户和来源用户的编码" />,
       submit: async (reason) => {
