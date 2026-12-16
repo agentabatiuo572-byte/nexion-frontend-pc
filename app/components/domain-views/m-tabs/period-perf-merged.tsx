@@ -116,6 +116,8 @@ export interface MergedPeriodPerfPanelProps {
   onOpenFirstSource?: (source: PeriodPerfFirstSourceKind) => void;
   /** 当前客户存量（当前本人绑定、近 N 天活跃），与月度时段物理分域展示。 */
   current?: PeriodPerfCurrentOverview;
+  /** 缺 current 时的不可用原因说明（ST-40）。 */
+  currentUnavailableReason?: string;
   /** 钻取 1：查看当前本人绑定客户。 */
   onDrillBound?: () => void;
   /** 钻取 2：查看当前统计期活跃客户。 */
@@ -127,8 +129,28 @@ export interface MergedPeriodPerfPanelProps {
   className?: string;
 }
 
-const AMOUNT_EXPLAIN =
-  "所选月份里你名下客户的入金减提现，可以是负数。客户入金含链上与越南银行卡充值到账及合格购机直接付款；客户提现按提现成功时钱包实际扣款（含手续费）算。每一笔算给发生时绑定的客服和所在的组；更正记在确认月。";
+const PANEL_EXPLAIN = (
+  <>
+    <p>
+      按所选月份里发生的入金和提现算。业绩额与收支构成固定按 USDT 统计，越南盾只在导出文件里作参考；首充金额来源可切换 USDT / UVT 查看并打开来源明细。下方当前客户按当前存量统计，不随月份变化。
+    </p>
+    <dl className="rd-pop-rows" data-after="">
+      <dt>业绩额</dt>
+      <dd>
+        所选月份里你名下客户的入金减提现，可以是负数。客户入金含链上与越南银行卡充值到账及合格购机直接付款；客户提现按提现成功时钱包实际扣款（含手续费）算。每一笔算给发生时绑定的客服和所在的组；更正记在确认月。
+      </dd>
+      <dt>期间首充</dt>
+      <dd>
+        成功充值或合格付费购机，含直付；每位客户只算第一次。算：链上、越南银行卡充值到账，用余额或直接付款买设备（含试用转正）；不算：赠送的设备、免费或零价设备、还在核对的付款。
+      </dd>
+    </dl>
+  </>
+);
+
+const INFLOW_BREAK_NOTE =
+  "四个渠道各自的净额，已含本期更正。退款退回余额不算；核实过的站外退款记成本期更正（负数）。";
+
+const WITHDRAWAL_BREAK_NOTE = "业绩按钱包扣款算；手续费和客户到手只作参考。";
 
 function statValue(value: PerfValue): string {
   return perfText(value);
@@ -231,6 +253,7 @@ export function MergedPeriodPerfPanel({
   firstSources,
   onOpenFirstSource,
   current,
+  currentUnavailableReason,
   onDrillBound,
   onDrillActive,
   onDrillFirstCharge,
@@ -271,7 +294,6 @@ export function MergedPeriodPerfPanel({
               : onDetail
                 ? "点此查看业绩额明细"
                 : undefined),
-          explain: { label: "业绩额的说明", content: AMOUNT_EXPLAIN },
           onSelect: onDetail,
           openLabel: "查看业绩额明细",
         },
@@ -318,24 +340,6 @@ export function MergedPeriodPerfPanel({
               : perf.first.state === "partial"
                 ? perf.first.missing
                 : perf.first.reason,
-          explain: {
-            label: "期间首充的说明",
-            content: (
-              <>
-                <p>成功充值或合格付费购机，含直付；每位客户只算第一次。</p>
-                <dl className="m1-perf-pop-rows">
-                  <div>
-                    <dt>算</dt>
-                    <dd>链上、越南银行卡充值到账；用余额或直接付款买设备，含试用转正</dd>
-                  </div>
-                  <div>
-                    <dt>不算</dt>
-                    <dd>赠送的设备、免费或零价设备、还在核对的付款</dd>
-                  </div>
-                </dl>
-              </>
-            ),
-          },
           onSelect: onDrillFirstCharge,
           openLabel: "查看期间首充客户",
         },
@@ -344,14 +348,37 @@ export function MergedPeriodPerfPanel({
 
   const depositInfo = formatMoneyItem(firstSources?.deposits, currencyUnit);
   const purchaseInfo = formatMoneyItem(firstSources?.purchases, currencyUnit);
-  const boundInfo = formatCountItem(current?.bound);
-  const activeInfo = formatCountItem(current?.active);
+  const missingCurrentReason = currentUnavailableReason ?? "当前客户统计暂不可用";
+  const boundInfo = current
+    ? formatCountItem(current.bound)
+    : { text: "—", zero: true, title: missingCurrentReason, hasValue: false };
+  const activeInfo = current
+    ? formatCountItem(current.active)
+    : { text: "—", zero: true, title: missingCurrentReason, hasValue: false };
   const activeLabel = current?.activityWindowDays
     ? `近 ${current.activityWindowDays} 天活跃`
     : "当前统计期活跃";
 
   const showSources = Boolean(firstSources);
-  const showCurrent = Boolean(current);
+  const periodStatusBlock =
+    status === "loading" ? (
+      <BlockState state="loading" title="正在加载期间业绩…" />
+    ) : status === "denied" ? (
+      <BlockState
+        state="denied"
+        title="无权限访问"
+        detail="这个账号没有业绩统计的读取权限，需要时联系超级管理员。"
+      />
+    ) : status ? (
+      <BlockState
+        state="error"
+        title={status.title ?? "期间业绩加载失败"}
+        detail={status.error}
+        onRetry={status.onRetry}
+      />
+    ) : !ready ? (
+      <BlockState state="empty" title={perf.unavailable} detail="名下客户和其他统计照常看。" />
+    ) : null;
 
   return (
     <Panel
@@ -359,7 +386,7 @@ export function MergedPeriodPerfPanel({
       icon={Wallet}
       tone="role-2"
       className={className ? `m1-perf-panel m1-perf-merged ${className}` : "m1-perf-panel m1-perf-merged"}
-      explain="按所选月份里发生的入金和提现算。业绩额与收支构成固定按 USDT 统计，越南盾只在导出文件里作参考；首充金额来源可切换 USDT / UVT 查看并打开来源明细。下方当前客户与活跃数按当前存量统计，不随月份变化。"
+      explain={PANEL_EXPLAIN}
       sub={
         status === "loading" ? undefined : (
           <>
@@ -412,23 +439,8 @@ export function MergedPeriodPerfPanel({
         </div>
       }
     >
-      {status === "loading" ? (
-        <BlockState state="loading" title="正在加载…" />
-      ) : status === "denied" ? (
-        <BlockState
-          state="denied"
-          title="无权限访问"
-          detail="这个账号没有业绩统计的读取权限，需要时联系超级管理员。"
-        />
-      ) : status ? (
-        <BlockState
-          state="error"
-          title={status.title ?? "期间业绩加载失败"}
-          detail={status.error}
-          onRetry={status.onRetry}
-        />
-      ) : !ready ? (
-        <BlockState state="empty" title={perf.unavailable} detail="名下客户和其他统计照常看。" />
+      {periodStatusBlock ? (
+        periodStatusBlock
       ) : (
         <>
           {isDelayed && (
@@ -462,310 +474,324 @@ export function MergedPeriodPerfPanel({
 
           {/* 月度期间主带：业绩额 / 客户入金 / 客户提现 / 期间首充（钻取 3） */}
           <ListBand className="m1-inset-band" label="期间业绩" mode="summary" items={bandItems} />
-
-          {/* 期间首充金额来源（月度时段域） + 当前客户（当前存量域） */}
-          {(showSources || showCurrent) && (
-            <div
-              className="m1-perf-subgrid"
-              data-single={showSources !== showCurrent ? "true" : undefined}
-            >
-              {showSources && (
-                <section className="m1-perf-chamber" aria-label="期间首充金额来源">
-                  <div className="m1-perf-chamber-hd">
-                    <span className="m1-perf-chamber-title">
-                      <span className="m1-perf-chip" data-tone="flow" aria-hidden="true">
-                        <Coins size={13} strokeWidth={2} />
-                      </span>
-                      <span>期间首充金额来源</span>
-                      <span className="m1-perf-pill" data-tone="flow">
-                        {currencyUnit}
-                      </span>
-                    </span>
-                    <span className="m1-perf-chamber-meta">
-                      {month ? `${month} · 按发生时归属` : "按所选自然月"}
-                    </span>
-                  </div>
-                  {currency === "UVT" && (
-                    <p className="m1-perf-chamber-note">
-                      上方业绩额与收支构成固定按 USDT 统计；此处首充金额来源已切为 UVT。
-                    </p>
-                  )}
-                  <div className="m1-perf-ledger">
-                    {onOpenFirstSource ? (
-                      <button
-                        type="button"
-                        className="m1-perf-cell"
-                        data-clickable="true"
-                        title={depositInfo.title}
-                        aria-label={`充值首充 ${depositInfo.title}；查看来源明细`}
-                        onClick={() => onOpenFirstSource("FIRST_DEPOSITS")}
-                      >
-                        <span className="m1-perf-cell-k">
-                          <i className="m1-perf-dot" data-tone="flow" aria-hidden="true" />
-                          充值首充
-                        </span>
-                        <span
-                          className="m1-perf-cell-val"
-                          data-tone="flow"
-                          data-zero={depositInfo.zero ? "true" : undefined}
-                        >
-                          <span>{depositInfo.text}</span>
-                          {depositInfo.hasValue && (
-                            <span className="m1-perf-cell-unit">{currencyUnit}</span>
-                          )}
-                        </span>
-                        <span className="m1-perf-cell-go">
-                          <span>查看来源明细</span>
-                          <ChevronRight size={13} aria-hidden="true" />
-                        </span>
-                      </button>
-                    ) : (
-                      <div className="m1-perf-cell" title={depositInfo.title}>
-                        <span className="m1-perf-cell-k">
-                          <i className="m1-perf-dot" data-tone="flow" aria-hidden="true" />
-                          充值首充
-                        </span>
-                        <span
-                          className="m1-perf-cell-val"
-                          data-tone="flow"
-                          data-zero={depositInfo.zero ? "true" : undefined}
-                        >
-                          <span>{depositInfo.text}</span>
-                          {depositInfo.hasValue && (
-                            <span className="m1-perf-cell-unit">{currencyUnit}</span>
-                          )}
-                        </span>
-                      </div>
-                    )}
-
-                    {onOpenFirstSource ? (
-                      <button
-                        type="button"
-                        className="m1-perf-cell"
-                        data-clickable="true"
-                        title={purchaseInfo.title}
-                        aria-label={`付费购机首充 ${purchaseInfo.title}；查看来源明细`}
-                        onClick={() => onOpenFirstSource("FIRST_PURCHASES")}
-                      >
-                        <span className="m1-perf-cell-k">
-                          <i className="m1-perf-dot" data-tone="purchase" aria-hidden="true" />
-                          付费购机首充
-                        </span>
-                        <span
-                          className="m1-perf-cell-val"
-                          data-tone="flow"
-                          data-zero={purchaseInfo.zero ? "true" : undefined}
-                        >
-                          <span>{purchaseInfo.text}</span>
-                          {purchaseInfo.hasValue && (
-                            <span className="m1-perf-cell-unit">{currencyUnit}</span>
-                          )}
-                        </span>
-                        <span className="m1-perf-cell-go">
-                          <span>查看来源明细</span>
-                          <ChevronRight size={13} aria-hidden="true" />
-                        </span>
-                      </button>
-                    ) : (
-                      <div className="m1-perf-cell" title={purchaseInfo.title}>
-                        <span className="m1-perf-cell-k">
-                          <i className="m1-perf-dot" data-tone="purchase" aria-hidden="true" />
-                          付费购机首充
-                        </span>
-                        <span
-                          className="m1-perf-cell-val"
-                          data-tone="flow"
-                          data-zero={purchaseInfo.zero ? "true" : undefined}
-                        >
-                          <span>{purchaseInfo.text}</span>
-                          {purchaseInfo.hasValue && (
-                            <span className="m1-perf-cell-unit">{currencyUnit}</span>
-                          )}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
-
-              {showCurrent && (
-                <section className="m1-perf-chamber" aria-label="当前客户存量">
-                  <div className="m1-perf-chamber-hd">
-                    <span className="m1-perf-chamber-title">
-                      <span className="m1-perf-chip" data-tone="people" aria-hidden="true">
-                        <Users size={13} strokeWidth={2} />
-                      </span>
-                      <span>当前客户</span>
-                      <span className="m1-perf-pill" data-tone="stock">
-                        当前存量
-                      </span>
-                    </span>
-                    <span className="m1-perf-chamber-meta">
-                      {current?.asOf ? (
-                        <>
-                          截至 <ListTime value={current.asOf} /> · 不随月份变
-                        </>
-                      ) : (
-                        "不随月份变化"
-                      )}
-                    </span>
-                  </div>
-                  <div className="m1-perf-ledger">
-                    {onDrillBound ? (
-                      <button
-                        type="button"
-                        className="m1-perf-cell"
-                        data-clickable="true"
-                        title={boundInfo.title}
-                        aria-label={`当前本人绑定 ${boundInfo.title}；查看客户列表`}
-                        onClick={onDrillBound}
-                      >
-                        <span className="m1-perf-cell-k">
-                          <i className="m1-perf-dot" data-tone="people" aria-hidden="true" />
-                          当前本人绑定
-                        </span>
-                        <span
-                          className="m1-perf-cell-val"
-                          data-zero={boundInfo.zero ? "true" : undefined}
-                        >
-                          <span>{boundInfo.text}</span>
-                          {boundInfo.hasValue && <span className="m1-perf-cell-unit">位</span>}
-                        </span>
-                        <span className="m1-perf-cell-go">
-                          <span>查看绑定客户</span>
-                          <ChevronRight size={13} aria-hidden="true" />
-                        </span>
-                      </button>
-                    ) : (
-                      <div className="m1-perf-cell" title={boundInfo.title}>
-                        <span className="m1-perf-cell-k">
-                          <i className="m1-perf-dot" data-tone="people" aria-hidden="true" />
-                          当前本人绑定
-                        </span>
-                        <span
-                          className="m1-perf-cell-val"
-                          data-zero={boundInfo.zero ? "true" : undefined}
-                        >
-                          <span>{boundInfo.text}</span>
-                          {boundInfo.hasValue && <span className="m1-perf-cell-unit">位</span>}
-                        </span>
-                      </div>
-                    )}
-
-                    {onDrillActive ? (
-                      <button
-                        type="button"
-                        className="m1-perf-cell"
-                        data-clickable="true"
-                        title={activeInfo.title}
-                        aria-label={`${activeLabel} ${activeInfo.title}；查看活跃客户`}
-                        onClick={onDrillActive}
-                      >
-                        <span className="m1-perf-cell-k">
-                          <i className="m1-perf-dot" data-tone="active" aria-hidden="true" />
-                          {activeLabel}
-                        </span>
-                        <span
-                          className="m1-perf-cell-val"
-                          data-zero={activeInfo.zero ? "true" : undefined}
-                        >
-                          <span>{activeInfo.text}</span>
-                          {activeInfo.hasValue && <span className="m1-perf-cell-unit">位</span>}
-                        </span>
-                        <span className="m1-perf-cell-go">
-                          <span>查看活跃客户</span>
-                          <ChevronRight size={13} aria-hidden="true" />
-                        </span>
-                      </button>
-                    ) : (
-                      <div className="m1-perf-cell" title={activeInfo.title}>
-                        <span className="m1-perf-cell-k">
-                          <i className="m1-perf-dot" data-tone="active" aria-hidden="true" />
-                          {activeLabel}
-                        </span>
-                        <span
-                          className="m1-perf-cell-val"
-                          data-zero={activeInfo.zero ? "true" : undefined}
-                        >
-                          <span>{activeInfo.text}</span>
-                          {activeInfo.hasValue && <span className="m1-perf-cell-unit">位</span>}
-                        </span>
-                      </div>
-                    )}
-                  </div>
-                </section>
-              )}
-            </div>
-          )}
-
-          {/* 原有入金和提现构成（默认展开，保持与原 PeriodPerfPanel 一致） */}
-          <Fold
-            title="入金和提现构成"
-            summary={breakSummary(perf)}
-            defaultOpen={
-              defaultBreakdownOpen ??
-              ![perf.totals.inflow, perf.totals.withdrawal].every(
-                (value) => value.state === "unavailable",
-              )
-            }
-          >
-            <div className="m1-perf-break">
-              <Panel plain headingLevel={3} title="入金构成" sub="4 个渠道 · 净额含本期更正">
-                <Table label="入金构成" className="m1-perf-table">
-                  <thead>
-                    <Tr>
-                      <Th>渠道</Th>
-                      <Th align="right">金额（USDT）</Th>
-                    </Tr>
-                  </thead>
-                  <tbody>
-                    {perf.inflow.map((row) => (
-                      <Tr key={row.label}>
-                        <Td>
-                          <span className={row.sub ? "m1-perf-sub-row" : undefined}>
-                            {row.label}
-                          </span>
-                        </Td>
-                        <Td align="right">
-                          <Cell
-                            num
-                            main={flowText(perfText(row.value))}
-                            sub={row.value.state === "partial" ? row.value.missing : undefined}
-                            title={perfNote(row.value)}
-                          />
-                        </Td>
-                      </Tr>
-                    ))}
-                  </tbody>
-                </Table>
-              </Panel>
-              <Panel plain headingLevel={3} title="提现构成" sub="按提现网络 · 业绩按钱包扣款算">
-                <Table label="提现构成" className="m1-perf-table">
-                  <thead>
-                    <Tr>
-                      <Th>网络</Th>
-                      <Th align="right">钱包扣款（USDT）</Th>
-                      <Th align="right">手续费（USDT）</Th>
-                      <Th align="right">客户到手（USDT）</Th>
-                    </Tr>
-                  </thead>
-                  <tbody>
-                    {perf.withdrawals.map((row) => (
-                      <Tr key={row.label}>
-                        <Td>{row.label}</Td>
-                        {[row.walletDebited, row.fee, row.received].map((value, index) => (
-                          <Td key={index} align="right">
-                            <Cell num main={flowText(perfText(value))} title={perfNote(value)} />
-                          </Td>
-                        ))}
-                      </Tr>
-                    ))}
-                  </tbody>
-                </Table>
-              </Panel>
-            </div>
-          </Fold>
         </>
+      )}
+
+      {/* 期间首充金额来源（月度时段域，随月度状态） + 当前客户（当前存量域，独立于月度状态，ST-40） */}
+      <div
+        className="m1-perf-subgrid"
+        data-single={periodStatusBlock || !showSources ? "true" : undefined}
+      >
+        {!periodStatusBlock && showSources && (
+          <section className="m1-perf-chamber" aria-label="期间首充金额来源">
+            <div className="m1-perf-chamber-hd">
+              <span className="m1-perf-chamber-title">
+                <span className="m1-perf-chip" data-tone="flow" aria-hidden="true">
+                  <Coins size={13} strokeWidth={2} />
+                </span>
+                <span>期间首充金额来源</span>
+                <span className="m1-perf-pill" data-tone="flow">
+                  {currencyUnit}
+                </span>
+              </span>
+              <span className="m1-perf-chamber-meta">
+                {month ? `${month} · 按发生时归属` : "按所选自然月"}
+              </span>
+            </div>
+            {currency === "UVT" && (
+              <p className="m1-perf-chamber-note">
+                上方业绩额与收支构成固定按 USDT 统计；此处首充金额来源已切为 UVT。
+              </p>
+            )}
+            <div className="m1-perf-ledger">
+              {onOpenFirstSource ? (
+                <button
+                  type="button"
+                  className="m1-perf-cell"
+                  data-clickable="true"
+                  title={depositInfo.title}
+                  aria-label={`充值首充 ${depositInfo.title}；查看来源明细`}
+                  onClick={() => onOpenFirstSource("FIRST_DEPOSITS")}
+                >
+                  <span className="m1-perf-cell-k">
+                    <i className="m1-perf-dot" data-tone="flow" aria-hidden="true" />
+                    充值首充
+                  </span>
+                  <span
+                    className="m1-perf-cell-val"
+                    data-tone="flow"
+                    data-zero={depositInfo.zero ? "true" : undefined}
+                  >
+                    <span>{depositInfo.text}</span>
+                    {depositInfo.hasValue && (
+                      <span className="m1-perf-cell-unit">{currencyUnit}</span>
+                    )}
+                  </span>
+                  <span className="m1-perf-cell-go">
+                    <span>查看来源明细</span>
+                    <ChevronRight size={13} aria-hidden="true" />
+                  </span>
+                </button>
+              ) : (
+                <div className="m1-perf-cell" title={depositInfo.title}>
+                  <span className="m1-perf-cell-k">
+                    <i className="m1-perf-dot" data-tone="flow" aria-hidden="true" />
+                    充值首充
+                  </span>
+                  <span
+                    className="m1-perf-cell-val"
+                    data-tone="flow"
+                    data-zero={depositInfo.zero ? "true" : undefined}
+                  >
+                    <span>{depositInfo.text}</span>
+                    {depositInfo.hasValue && (
+                      <span className="m1-perf-cell-unit">{currencyUnit}</span>
+                    )}
+                  </span>
+                </div>
+              )}
+
+              {onOpenFirstSource ? (
+                <button
+                  type="button"
+                  className="m1-perf-cell"
+                  data-clickable="true"
+                  title={purchaseInfo.title}
+                  aria-label={`付费购机首充 ${purchaseInfo.title}；查看来源明细`}
+                  onClick={() => onOpenFirstSource("FIRST_PURCHASES")}
+                >
+                  <span className="m1-perf-cell-k">
+                    <i className="m1-perf-dot" data-tone="purchase" aria-hidden="true" />
+                    付费购机首充
+                  </span>
+                  <span
+                    className="m1-perf-cell-val"
+                    data-tone="flow"
+                    data-zero={purchaseInfo.zero ? "true" : undefined}
+                  >
+                    <span>{purchaseInfo.text}</span>
+                    {purchaseInfo.hasValue && (
+                      <span className="m1-perf-cell-unit">{currencyUnit}</span>
+                    )}
+                  </span>
+                  <span className="m1-perf-cell-go">
+                    <span>查看来源明细</span>
+                    <ChevronRight size={13} aria-hidden="true" />
+                  </span>
+                </button>
+              ) : (
+                <div className="m1-perf-cell" title={purchaseInfo.title}>
+                  <span className="m1-perf-cell-k">
+                    <i className="m1-perf-dot" data-tone="purchase" aria-hidden="true" />
+                    付费购机首充
+                  </span>
+                  <span
+                    className="m1-perf-cell-val"
+                    data-tone="flow"
+                    data-zero={purchaseInfo.zero ? "true" : undefined}
+                  >
+                    <span>{purchaseInfo.text}</span>
+                    {purchaseInfo.hasValue && (
+                      <span className="m1-perf-cell-unit">{currencyUnit}</span>
+                    )}
+                  </span>
+                </div>
+              )}
+            </div>
+          </section>
+        )}
+
+        <section className="m1-perf-chamber" aria-label="当前客户存量">
+          <div className="m1-perf-chamber-hd">
+            <span className="m1-perf-chamber-title">
+              <span className="m1-perf-chip" data-tone="people" aria-hidden="true">
+                <Users size={13} strokeWidth={2} />
+              </span>
+              <span>当前客户</span>
+              <span className="m1-perf-pill" data-tone="stock">
+                当前存量
+              </span>
+            </span>
+            <span className="m1-perf-chamber-meta">
+              {current?.asOf ? (
+                <>
+                  截至 <ListTime value={current.asOf} /> · 不随月份变
+                </>
+              ) : (
+                "不随月份变化"
+              )}
+            </span>
+          </div>
+          {!current && <p className="m1-perf-chamber-note">{missingCurrentReason}</p>}
+          <div className="m1-perf-ledger">
+            {current && onDrillBound ? (
+              <button
+                type="button"
+                className="m1-perf-cell"
+                data-clickable="true"
+                title={boundInfo.title}
+                aria-label={`当前本人绑定 ${boundInfo.title}；查看客户列表`}
+                onClick={onDrillBound}
+              >
+                <span className="m1-perf-cell-k">
+                  <i className="m1-perf-dot" data-tone="people" aria-hidden="true" />
+                  当前本人绑定
+                </span>
+                <span
+                  className="m1-perf-cell-val"
+                  data-zero={boundInfo.zero ? "true" : undefined}
+                >
+                  <span>{boundInfo.text}</span>
+                  {boundInfo.hasValue && <span className="m1-perf-cell-unit">位</span>}
+                </span>
+                {!boundInfo.hasValue && (
+                  <span className="m1-perf-cell-reason">{boundInfo.title}</span>
+                )}
+                <span className="m1-perf-cell-go">
+                  <span>查看绑定客户</span>
+                  <ChevronRight size={13} aria-hidden="true" />
+                </span>
+              </button>
+            ) : (
+              <div className="m1-perf-cell" title={boundInfo.title}>
+                <span className="m1-perf-cell-k">
+                  <i className="m1-perf-dot" data-tone="people" aria-hidden="true" />
+                  当前本人绑定
+                </span>
+                <span
+                  className="m1-perf-cell-val"
+                  data-zero={boundInfo.zero ? "true" : undefined}
+                >
+                  <span>{boundInfo.text}</span>
+                  {boundInfo.hasValue && <span className="m1-perf-cell-unit">位</span>}
+                </span>
+                {current && !boundInfo.hasValue && (
+                  <span className="m1-perf-cell-reason">{boundInfo.title}</span>
+                )}
+              </div>
+            )}
+
+            {current && onDrillActive ? (
+              <button
+                type="button"
+                className="m1-perf-cell"
+                data-clickable="true"
+                title={activeInfo.title}
+                aria-label={`${activeLabel} ${activeInfo.title}；查看活跃客户`}
+                onClick={onDrillActive}
+              >
+                <span className="m1-perf-cell-k">
+                  <i className="m1-perf-dot" data-tone="active" aria-hidden="true" />
+                  {activeLabel}
+                </span>
+                <span
+                  className="m1-perf-cell-val"
+                  data-zero={activeInfo.zero ? "true" : undefined}
+                >
+                  <span>{activeInfo.text}</span>
+                  {activeInfo.hasValue && <span className="m1-perf-cell-unit">位</span>}
+                </span>
+                {!activeInfo.hasValue && (
+                  <span className="m1-perf-cell-reason">{activeInfo.title}</span>
+                )}
+                <span className="m1-perf-cell-go">
+                  <span>查看活跃客户</span>
+                  <ChevronRight size={13} aria-hidden="true" />
+                </span>
+              </button>
+            ) : (
+              <div className="m1-perf-cell" title={activeInfo.title}>
+                <span className="m1-perf-cell-k">
+                  <i className="m1-perf-dot" data-tone="active" aria-hidden="true" />
+                  {activeLabel}
+                </span>
+                <span
+                  className="m1-perf-cell-val"
+                  data-zero={activeInfo.zero ? "true" : undefined}
+                >
+                  <span>{activeInfo.text}</span>
+                  {activeInfo.hasValue && <span className="m1-perf-cell-unit">位</span>}
+                </span>
+                {current && !activeInfo.hasValue && (
+                  <span className="m1-perf-cell-reason">{activeInfo.title}</span>
+                )}
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      {/* 原有入金和提现构成（内嵌折叠，不套子卡；口径说明直接置于折叠内不另加问号） */}
+      {!periodStatusBlock && ready && (
+        <Fold
+          inset
+          title="入金和提现构成"
+          summary={breakSummary(perf)}
+          defaultOpen={
+            defaultBreakdownOpen ??
+            ![perf.totals.inflow, perf.totals.withdrawal].every(
+              (value) => value.state === "unavailable",
+            )
+          }
+        >
+          <div className="m1-perf-break">
+            <Panel plain headingLevel={3} title="入金构成" sub="4 个渠道">
+              <p className="m1-perf-break-note">{INFLOW_BREAK_NOTE}</p>
+              <Table label="入金构成" className="m1-perf-table">
+                <thead>
+                  <Tr>
+                    <Th>渠道</Th>
+                    <Th align="right">金额（USDT）</Th>
+                  </Tr>
+                </thead>
+                <tbody>
+                  {perf.inflow.map((row) => (
+                    <Tr key={row.label}>
+                      <Td>
+                        <span className={row.sub ? "m1-perf-sub-row" : undefined}>
+                          {row.label}
+                        </span>
+                      </Td>
+                      <Td align="right">
+                        <Cell
+                          num
+                          main={flowText(perfText(row.value))}
+                          sub={row.value.state === "partial" ? row.value.missing : undefined}
+                          title={perfNote(row.value)}
+                        />
+                      </Td>
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            </Panel>
+            <Panel plain headingLevel={3} title="提现构成" sub="按提现网络">
+              <p className="m1-perf-break-note">{WITHDRAWAL_BREAK_NOTE}</p>
+              <Table label="提现构成" className="m1-perf-table">
+                <thead>
+                  <Tr>
+                    <Th>网络</Th>
+                    <Th align="right">钱包扣款（USDT）</Th>
+                    <Th align="right">手续费（USDT）</Th>
+                    <Th align="right">客户到手（USDT）</Th>
+                  </Tr>
+                </thead>
+                <tbody>
+                  {perf.withdrawals.map((row) => (
+                    <Tr key={row.label}>
+                      <Td>{row.label}</Td>
+                      {[row.walletDebited, row.fee, row.received].map((value, index) => (
+                        <Td key={index} align="right">
+                          <Cell num main={flowText(perfText(value))} title={perfNote(value)} />
+                        </Td>
+                      ))}
+                    </Tr>
+                  ))}
+                </tbody>
+              </Table>
+            </Panel>
+          </div>
+        </Fold>
       )}
     </Panel>
   );
